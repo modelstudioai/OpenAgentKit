@@ -168,6 +168,7 @@
 	.menu[hidden] { display: none; }
 	#menu-main { width: 240px; }
 	#menu-sub { width: 300px; }
+	#menu-connector, #menu-kb { width: 310px; }
 	.m-item {
 		display: flex; align-items: center; gap: var(--m-item-gap);
 		min-height: var(--m-item-h); padding: var(--m-item-pad);
@@ -601,6 +602,7 @@
 			<li><code>PillButton</code> 右侧同规则：内置 chevron-down 只是 trailing 缺席时的默认值，计数展示 = 业务 <code>trailing={&lt;span&gt;3&lt;/span&gt;}</code> 接管，不设 count prop；无 active 态（设计稿无选中视觉证据，真出现单开形态再加）。</li>
 			<li><code>MenuLabel</code> 为 flex 行：「标题 + 已选 N 个」等附加物业务在 children 里组合（grow 标题 + 计数 span），不加 trailing prop。</li>
 			<li>知识库两行行 = <code>MenuItem</code> 复用：名称/元信息堆叠块业务在 children 里 flex-col 组合，<code>active</code> 提供 aria-checked / 内置勾 / <code>data-active</code> 钩子；单一调用方不新增 MenuRow，第二形态出现再提（同 Dock 条目逻辑）。</li>
+			<li>多选面板宽度由业务固定（<code>w-[310px]</code>，设计值）：active 勾出现/消失会改变行的固有宽度，不固定宽度时整个面板会随勾选抖动；行内文本 ellipsis 吸收。</li>
 		</ul>
 	</div>
 

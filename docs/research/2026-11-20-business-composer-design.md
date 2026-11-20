@@ -169,6 +169,8 @@ Switch 自研（不用 Radix）的理由：形态就是一个 button + 两段 CS
   `data-active` 钩子。不新增 MenuRow——单一调用方，第二形态出现再提（同 Dock 条目逻辑）。
 - **内置勾颜色统一 `--kit-accent`**（kit 皮 #4f46e5；连动添加菜单 active 勾，由 --kit-fg 改
   accent）；选中行底色业务经 `data-[active]` 钩子覆盖（设计值 `#F0F7FF`）。
+- 面板宽度由业务固定（设计值 310px，示例 `w-[310px]`）：active 勾的出现/消失会改变行的
+  固有宽度，多选面板不固定宽度时整个面板会随勾选抖动；行内文本 ellipsis 吸收。
 - 切换不关菜单：`onSelect` 里 `preventDefault`，模式同连接器。
 
 
