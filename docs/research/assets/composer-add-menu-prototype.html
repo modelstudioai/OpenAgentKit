@@ -76,46 +76,28 @@
 		border: 1px solid var(--card-border); border-radius: 14px;
 		box-shadow: 0 8px 28px rgb(16 19 34 / 8%);
 	}
-	/* ---------- 流光边框（Sender glow prop 示意）：履带式手法移植 agent-playground，
-	   镜像闭环渐变劈上下半环反向平移，不需要 @property；filter 只挂 halo 层不与光带同层 ---------- */
+	/* ---------- 流光边框（Sender glow prop 示意）：履带式手法移植 agent-playground（6s、
+	   上下半环反向平移、filter 只挂 halo 层）；颜色与光晕剖面按设计稿 68:26065「边框光晕」
+	   —— #2AFF98 3px blur(12px)，ramp 用 color-mix 自设计色衍生（不手造中间色）；
+	   设计稿卡边框保持灰色，绿光只在 halo 层 ---------- */
 	.composer[data-glow="true"] {
 		--glow-loop: 1400px; /* 周期 = 框宽 700 × 2（接缝对齐要求 loop = 2×宽）；落码由 JS 按 2×实测宽度写入 */
 		--glow-ring: linear-gradient(
 			90deg,
-			#ab8aff 0%, #cdb0f0 10%, #f1e3fb 20%, #ffffff 30%, #eafaf6 39%,
-			#9eebd8 46%, #4fdcb4 50%, #9eebd8 54%, #eafaf6 61%, #ffffff 70%,
-			#f1e3fb 80%, #cdb0f0 90%, #ab8aff 100%
+			#2aff98 0%,
+			color-mix(in srgb, #2aff98 40%, #ffffff) 25%,
+			#ffffff 50%,
+			color-mix(in srgb, #2aff98 40%, #ffffff) 75%,
+			#2aff98 100%
 		);
 	}
-	.composer[data-glow="true"]::before,
-	.composer[data-glow="true"]::after {
-		content: ""; position: absolute; inset: -1px; border-radius: inherit;
-		padding: 1px; /* 挖掉的正好是框的边框带 */
-		background-image: var(--glow-ring); background-repeat: repeat;
-		background-size: var(--glow-loop) 100%;
-		-webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-		-webkit-mask-composite: xor;
-		mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-		mask-composite: exclude;
-		pointer-events: none;
-		animation: glow-roll 6s linear infinite;
-	}
-	.composer[data-glow="true"]::before {
-		clip-path: inset(0 0 calc(50% - 1px) 0);
-		background-position-x: calc(-0.5 * var(--glow-loop));
-	}
-	.composer[data-glow="true"]::after {
-		clip-path: inset(50% 0 0 0);
-		background-position-x: calc(0.5 * var(--glow-loop));
-		animation-direction: reverse;
-	}
-	/* 光晕层 = 光带的模糊复制品；落码由 Sender glow=true 渲染 <span aria-hidden>（此处 .glow-halo） */
+	/* 光晕层 = 流动光带的模糊复制品；落码由 Sender glow=true 渲染 <span aria-hidden>（此处 .glow-halo） */
 	.composer .glow-halo { display: none; }
 	.composer[data-glow="true"] .glow-halo {
-		display: block; position: absolute; inset: -21px;
-		border-radius: 34px; /* 14 + 20 */
-		padding: 20px; /* ≈5σ 给 blur(4px) 留溢出空间 */
-		filter: blur(4px);
+		display: block; position: absolute; inset: -30px;
+		border-radius: 44px; /* 14 + 30 */
+		padding: 30px; /* ≈5σ 给 blur(12px) 留溢出空间 */
+		filter: blur(12px);
 		-webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
 		-webkit-mask-composite: xor;
 		mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
@@ -124,9 +106,9 @@
 	}
 	.composer[data-glow="true"] .glow-halo::before,
 	.composer[data-glow="true"] .glow-halo::after {
-		content: ""; position: absolute; inset: 17.5px; /* 20 - 2.5：光带落在边框盒外沿 */
-		border-radius: 16.5px; /* 14 + 2.5 */
-		padding: 2.5px;
+		content: ""; position: absolute; inset: 27px; /* 30 - 3：光带落在边框盒外沿 */
+		border-radius: 17px; /* 14 + 3 */
+		padding: 3px; /* 设计稿描边宽 3px */
 		background-image: var(--glow-ring); background-repeat: repeat;
 		background-size: var(--glow-loop) 100%;
 		-webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
@@ -150,11 +132,9 @@
 		to { background-position-x: calc(0.5 * var(--glow-loop)); }
 	}
 	@media (prefers-reduced-motion: reduce) {
-		.composer[data-glow="true"]::before,
-		.composer[data-glow="true"]::after,
 		.composer[data-glow="true"] .glow-halo::before,
 		.composer[data-glow="true"] .glow-halo::after {
-			animation: none; /* 冻结为静态彩环 + 静态光晕 */
+			animation: none; /* 冻结为静态绿色光晕（设计稿静态态） */
 		}
 	}
 	.composer-editor {
@@ -708,7 +688,7 @@
 			<li>kit 默认皮 Switch on 色 = <code>--kit-accent</code> <code>#4f46e5</code>（theme.css）；关态轨道色 kit 无冻结 token，取 <code>#d5d9e4</code> 示意，落码时随 Switch 定稿补充。plug 图标为中性示意。</li>
 			<li>知识库：面板 310px、两行行高 56px（名称 13/600 + 元信息 12px/18px）、选中底 <code>#F0F7FF</code>、勾 18px <code>#2564F8</code> 来自节点 53:13944；触发钮胶囊 32px、计数替代 chevron 来自 53:11910 / 53:11909。元信息色 <code>#14151C99</code> 按可读性替换为 <code>#5f656e</code>；kit 皮选中底无冻结 token，取 <code>--kit-bg-subtle</code> <code>#f6f7fb</code> 示意。</li>
 			<li>知识库名称与文档数仅「产品文档库 / 客服问答库」两行取自设计稿文案，其余三行为示意数据。记忆/联网搜钮为静态示意（同 PillButton 形态，未接演示数据）。</li>
-			<li>流光边框：手法与色表移植 agent-playground（设计师动效稿按设计稿渲染逐段取色）——镜像闭环渐变 <code>#4fdcb4 50%</code> ↔ <code>#ab8aff</code> 劈上下半环反向平移（履带式，无需 <code>@property</code>），周期 6s、描边带宽 1px、光晕带 2.5px + blur(4px)、外撑 20px ≈ 5σ；周期 <code>loop = 2×框宽</code>（接缝对齐要求），原型 700px 框静态写 1400px，落码由 JS 按实测宽度写入。composer 设计稿 DSL 的「边框光晕」（53:8949）为 <code>#2AFF98</code> 单色静态绿，与 playground 青紫色表不同源——kit 皮暂用 playground 色表演示，色表选择待拍板。RM 下 <code>animation: none</code> 冻结为静态彩环 + 静态光晕。</li>
+			<li>流光边框：颜色与光晕剖面按设计稿 68:26065「边框光晕」（Component 197「执行后」态）——<code>#2AFF98</code> 3px、<code>blur(12px)</code>，框体描边保持灰 <code>#E5E7EB</code>（绿光只在光晕层，不上边框）。动效手法移植 agent-playground（履带式：镜像闭环 ramp 劈上下半环反向平移，6s，无需 <code>@property</code>）；ramp 用 <code>color-mix</code> 自设计色衍生（40% 白混 + 白峰，示意值，设计师若出绿色动效色表以设计为准）；<code>loop = 2×框宽</code>（接缝对齐），原型 700px 静态写 1400px，落码由 JS 按实测宽度写入；halo 外撑 30px ≈ 5σ。RM 下 <code>animation: none</code> 冻结为静态绿色光晕。</li>
 			<li>内置勾色统一 accent：kit 皮 = <code>--kit-accent</code> <code>#4f46e5</code>（theme.css，连动添加菜单 active 勾），设计皮 = <code>#2564F8</code>。</li>
 		</ul>
 	</div>
