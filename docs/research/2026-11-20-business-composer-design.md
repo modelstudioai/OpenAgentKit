@@ -47,7 +47,7 @@
 | --- | --- | --- |
 | 工具栏行布局 | 复用现有 `Sender` workspace variant（`packages/chat-ui/src/components/sender/index.tsx`），不新增布局 | 已拍板 |
 | 编辑区高度行为 | 默认单行高度，内容超出跟随变高，**上限 200px**，再超出区域内滚动（`overflow-y: auto`）。复用 Sender 现有 `autoSize`（`minRows/maxRows × 行高 + 上下 padding` 折算 min/max-height，`useAutoRows`），200px 按 maxRows 折算：22px 行高 + 12px 上下 padding 时 8 行 = 188px、9 行 = 210px，落码按最终行高与 padding 取档或 px 覆盖 | 已拍板（2026-11-20，上限值用户定） |
-| 流光边框 | `Sender` 新增 `glow?: boolean`（默认 false，中性形态命名，可再议）：开启时渲染 halo 层 `<span aria-hidden>`。**颜色与光晕剖面按设计稿 68:26065「边框光晕」**：`#2AFF98` 3px、`blur(12px)`，框体描边保持灰 `#E5E7EB`（绿光只在光晕层，不上边框）。**手法移植 agent-playground 履带式**（设计师动效稿实现）：镜像闭环 ramp 劈上下半环 `background-position-x` 反向平移，无需 `@property`；`loop = 2×实测宽度` 由 JS 写入（接缝对齐要求），周期 6s；ramp 用 `color-mix` 自设计色衍生（不手造中间色，示意值）；halo = 独立 span 内光带复制 + 父层 `filter: blur(12px)` + mask 挖框内（filter 不与光带同层）。色表/周期/几何冻结 theme.css token；RM `animation: none` 冻结静态绿光晕 | 已拍板方向（2026-11-23，进组件 + prop + 履带式手法 + 设计稿绿色；ramp 比例原型确认中） |
+| 流光边框 | `Sender` 新增 `glow?: boolean`（默认 false，中性形态命名，可再议）：开启时根 form 追加状态类并渲染 halo 层 `<span aria-hidden>`。**手法移植 agent-playground（设计师动效稿）履带式**：镜像闭环渐变（`#4fdcb4` ↔ `#ab8aff` 色表）劈上下半环反向平移（`background-position-x` ±0.5 loop，`animation-direction: reverse`），无需 `@property`；`loop = 2×实测宽度` 由 JS 写入（接缝对齐要求），周期 6s；描边环走 form `::before/::after`（1px 带，盖住边框线），光晕 = halo 层内光带复制 + 父层 `filter: blur(4px)` + mask 挖框内（filter 不与光带同层）。**色表即设计稿色**：设计稿 68:26065 渲染态为薄荷绿↔蓝紫渐变环，与 playground 取样色表一致；DSL stroke `#2AFF98` 单色是渐变被拍平的假象，以渲染为准（2026-11-23 渲染图实证）。色表/周期/几何冻结 theme.css token；RM `animation: none` 冻结静态彩环 | 已拍板方向（2026-11-23，进组件 + prop + 履带式手法 + 渲染色表；渲染效果浏览器确认中） |
 | 胶囊触发钮 | 新 primitive，**命名 `PillButton`**（形态命名不绑宿主；与未来 `IconButton` 成族；否决 SenderPill/CapabilityButton），协议见下节 | 已拍板 |
 | 圆形图标钮（32×32） | 不做组件：普通 button + 现有 ACTION 类，业务 6 行组合；复用出现再提 `IconButton` | 已拍板 |
 | 底部附加条 | 新增 `Sender.Dock`（对齐 `Sender.Header` 先例）：渲染为 form 的兄弟区域（叠层几何要求 dock 在 form 元素外），组件固定 z 顺序（form 在上）+ 默认间距，业务经 `classNames.dock` 负 margin 实现设计稿「压边叠层」 | 待定 |
@@ -196,8 +196,8 @@ Switch 自研（不用 Radix）的理由：形态就是一个 button + 两段 CS
   MenuLabel 计数标题行（已选 N 个随勾选实时变）；两行行 active（勾 + 选中底色）；
   勾色统一 accent（连动添加菜单 active 勾）。
 - 编辑区高度演示：默认单行 → 输入多行内容跟随变高 → 200px 封顶 → 再超出区域内滚动。
-- 流光边框演示：demo-bar「流光」开关 = `glow` prop 开/关；履带式绿色光晕（设计稿
-  `#2AFF98`，playground 手法 6s 周流，blur 12px 光晕层）；RM 降级为静态绿光晕。
+- 流光边框演示：demo-bar「流光」开关 = `glow` prop 开/关；履带式彩环（playground 手法，
+  薄荷绿↔蓝紫镜像色表 = 设计稿渲染色，6s 周流）+ blur 光晕层；RM 降级为静态彩环。
 - 设计还原态 ↔ kit 默认态皮肤切换（演示原则 3：同一组合两种皮）。
 - 交付前 impeccable detect 通过（0 问题）。
 
@@ -212,4 +212,4 @@ Switch 自研（不用 Radix）的理由：形态就是一个 button + 两段 CS
 ## 待拍板队列
 
 1. Sender.Dock（溢出行为：换行 or 横滚未定）。
-2. 流光边框 ramp 比例原型确认（color-mix 白混 40% + 白峰为示意，设计师绿色动效色表若出以设计为准）；玻璃拟态仍业务加层，随新业务落地自定。
+2. 流光边框渲染效果浏览器确认（色表已按设计稿渲染态定为 playground 取样表；玻璃拟态仍业务加层，随新业务落地自定）。
