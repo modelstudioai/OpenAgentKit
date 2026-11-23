@@ -71,9 +71,41 @@
 	.bubble { max-width: 460px; background: #ffffff; border: 1px solid var(--card-border); border-radius: 12px; padding: 9px 14px; color: var(--ink-2); font-size: 13.5px; align-self: flex-start; }
 	.bubble.user { align-self: flex-end; background: #eef1fb; border-color: #dfe6f6; color: var(--ink); }
 	.composer {
+		position: relative;
 		width: 100%; max-width: 700px; margin: 0 auto; background: #ffffff;
 		border: 1px solid var(--card-border); border-radius: 14px;
 		box-shadow: 0 8px 28px rgb(16 19 34 / 8%);
+	}
+	/* ---------- 流光边框（Sender glow prop 示意）：两层 mask 成环，只画卡外不侵入卡内 ---------- */
+	.composer[data-glow="true"]::before,
+	.composer[data-glow="true"]::after {
+		content: ""; position: absolute; pointer-events: none;
+	}
+	.composer[data-glow="true"]::before {
+		inset: -10px; padding: 10px; border-radius: 24px;
+		background: color-mix(in srgb, var(--m-glow) 60%, transparent);
+		-webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+		-webkit-mask-composite: xor;
+		mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+		filter: blur(10px);
+	}
+	.composer[data-glow="true"]::after {
+		inset: -4px; padding: 3px; border-radius: 18px;
+		background: conic-gradient(from var(--glow-angle, 0deg), transparent 0deg 200deg, var(--m-glow) 295deg, transparent 360deg);
+		-webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+		-webkit-mask-composite: xor;
+		mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+		filter: blur(6px);
+		animation: glow-orbit 3.6s linear infinite;
+	}
+	@property --glow-angle {
+		syntax: "<angle>"; inherits: false; initial-value: 0deg;
+	}
+	@keyframes glow-orbit {
+		to { --glow-angle: 360deg; }
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.composer[data-glow="true"]::after { display: none; }
 	}
 	.composer-editor {
 		min-height: 58px; padding: 12px 16px 0; font-size: 14px; line-height: 22px;
@@ -138,6 +170,7 @@
 		--sw-off: #d5d9e4;
 		--m-accent: #4f46e5;
 		--m-active-fill: #f6f7fb;
+		--m-glow: #4f46e5;
 	}
 	body[data-skin="design"] {
 		--m-panel-radius: 16px;
@@ -158,6 +191,7 @@
 		--sw-off: rgb(20 21 28 / 24%);
 		--m-accent: #2564f8;
 		--m-active-fill: #f0f7ff;
+		--m-glow: #2aff98;
 	}
 	.menu {
 		position: fixed; z-index: 60; background: #ffffff;
@@ -297,9 +331,13 @@
 				<button type="button" id="skin-design" aria-pressed="true">设计还原态</button>
 				<button type="button" id="skin-default" aria-pressed="false">kit 默认态</button>
 			</div>
+			<div class="seg" role="group" aria-label="流光边框开关">
+				<button type="button" id="glow-toggle" aria-pressed="false">流光：关</button>
+			</div>
 			<span class="demo-note">
 				默认态 = 组件自带 token 皮肤（radius-sm 等）；还原态 = 业务侧 className 覆盖（演示原则 3）。
-				同一份业务组合代码，两种皮都成立。点「连接器」钮看形态切换与开关行，点「知识」钮看计数态与两行行。
+				同一份业务组合代码，两种皮都成立。点「连接器」钮看形态切换与开关行，点「知识」钮看计数态与两行行；
+				「流光」开关 = Sender glow prop 示意（视觉参数确认中）。
 			</span>
 		</div>
 		<div class="stage">
@@ -621,6 +659,7 @@
 			<li>kit 默认皮 Switch on 色 = <code>--kit-accent</code> <code>#4f46e5</code>（theme.css）；关态轨道色 kit 无冻结 token，取 <code>#d5d9e4</code> 示意，落码时随 Switch 定稿补充。plug 图标为中性示意。</li>
 			<li>知识库：面板 310px、两行行高 56px（名称 13/600 + 元信息 12px/18px）、选中底 <code>#F0F7FF</code>、勾 18px <code>#2564F8</code> 来自节点 53:13944；触发钮胶囊 32px、计数替代 chevron 来自 53:11910 / 53:11909。元信息色 <code>#14151C99</code> 按可读性替换为 <code>#5f656e</code>；kit 皮选中底无冻结 token，取 <code>--kit-bg-subtle</code> <code>#f6f7fb</code> 示意。</li>
 			<li>知识库名称与文档数仅「产品文档库 / 客服问答库」两行取自设计稿文案，其余三行为示意数据。记忆/联网搜钮为静态示意（同 PillButton 形态，未接演示数据）。</li>
+			<li>流光边框：设计稿「边框光晕」层（53:8949）= 与框体同尺寸的叠层，描边 <code>#2AFF98</code> 3px、圆角 24px、<code>blur(12px)</code>，垫在玻璃卡下方；Figma 为静态光晕，「流光」旋转弧为原型示意（周期 3.6s）。kit 默认皮光色取 <code>--kit-accent</code> <code>#4f46e5</code> 示意。落码方向：Sender <code>glow</code> prop（命名可再议）→ 根 form 类 + theme.css（token/keyframes 归口），mask 成环只画卡外；<code>@property</code> 不支持降级为静态光晕，RM 下隐藏旋转弧只留常亮光晕。</li>
 			<li>内置勾色统一 accent：kit 皮 = <code>--kit-accent</code> <code>#4f46e5</code>（theme.css，连动添加菜单 active 勾），设计皮 = <code>#2564F8</code>。</li>
 		</ul>
 	</div>
@@ -836,6 +875,18 @@
 			dflt.addEventListener("click", function () { body.dataset.skin = "default"; dflt.setAttribute("aria-pressed", "true"); design.setAttribute("aria-pressed", "false"); say("切换皮肤：kit 默认态"); });
 		}
 
+		function glowToggle() {
+			var btn = document.getElementById("glow-toggle");
+			var composerEl = document.querySelector(".composer");
+			btn.addEventListener("click", function () {
+				var on = btn.getAttribute("aria-pressed") !== "true";
+				btn.setAttribute("aria-pressed", String(on));
+				composerEl.setAttribute("data-glow", on ? "true" : "false");
+				btn.textContent = on ? "流光：开" : "流光：关";
+				say(on ? "Sender glow 开启：根 form 加 .kit-glow-border（data-glow 示意）" : "Sender glow 关闭");
+			});
+		}
+
 		function placeMain() {
 			var r = addBtn.getBoundingClientRect();
 			main.style.visibility = "hidden";
@@ -977,6 +1028,7 @@
 		});
 
 		skinButtons();
+		glowToggle();
 	})();
 
 	// 连接器演示：触发钮形态派生 + 行内 Switch 纯视觉 + 切换不关菜单（preventDefault 模式）

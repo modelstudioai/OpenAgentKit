@@ -28,9 +28,9 @@
    样式走 `className` + 语义 `classNames.*` 槽位 + `data-*` 状态钩子；结构走开放插槽，
    不用枚举 props 配置条目。二开根：组件只消费 CSS 变量 token，copy-in 后改业务主题变量即可换肤。
 3. **UI 不必还原设计稿，效果业务自加**：默认视觉只用现有冻结 token（朴素版）；
-   设计稿的流光边框/玻璃拟态不进组件，组件保证可加层的稳定锚点
-   （根元素为普通 form、无 overflow:hidden 夹层、语义 classNames 覆盖 root），
-   业务侧用包装层 + `:focus-within` + 自有 keyframes 实现，零组件改动。
+   组件保证可加层的稳定锚点（根元素为普通 form、无 overflow:hidden 夹层、语义 classNames
+   覆盖 root）。例外：流光边框 2026-11-23 已拍板进组件（`Sender` `glow` prop，见拆分表）；
+   玻璃拟态卡仍不进组件，业务侧用包装层 + `:focus-within` + 自有 keyframes 实现，零组件改动。
 
 ## 总体拆分
 
@@ -47,6 +47,7 @@
 | --- | --- | --- |
 | 工具栏行布局 | 复用现有 `Sender` workspace variant（`packages/chat-ui/src/components/sender/index.tsx`），不新增布局 | 已拍板 |
 | 编辑区高度行为 | 默认单行高度，内容超出跟随变高，**上限 200px**，再超出区域内滚动（`overflow-y: auto`）。复用 Sender 现有 `autoSize`（`minRows/maxRows × 行高 + 上下 padding` 折算 min/max-height，`useAutoRows`），200px 按 maxRows 折算：22px 行高 + 12px 上下 padding 时 8 行 = 188px、9 行 = 210px，落码按最终行高与 padding 取档或 px 覆盖 | 已拍板（2026-11-20，上限值用户定） |
+| 流光边框 | `Sender` 新增 `glow?: boolean`（默认 false，中性形态命名，可再议）：开启时根 form 追加状态类（`data-glow` 钩子）。两层实现：常亮光晕环 + 旋转流光弧（conic-gradient + `@property --angle`），均 mask 成环只画卡外、不动 overflow、不侵入卡内。颜色走 token `--kit-glow-color`（kit 默认 = accent，业务皮覆盖设计值 `#2AFF98`）；环几何（外扩 10px / 弧宽 3px / blur 12px / 周期 3.6s）与 keyframes 冻结在 theme.css。`@property` 不支持降级静态光晕，RM 下隐藏旋转弧只留常亮光晕；玻璃拟态卡仍业务加层 | 已拍板方向（2026-11-23，进组件 + prop；视觉参数原型确认中） |
 | 胶囊触发钮 | 新 primitive，**命名 `PillButton`**（形态命名不绑宿主；与未来 `IconButton` 成族；否决 SenderPill/CapabilityButton），协议见下节 | 已拍板 |
 | 圆形图标钮（32×32） | 不做组件：普通 button + 现有 ACTION 类，业务 6 行组合；复用出现再提 `IconButton` | 已拍板 |
 | 底部附加条 | 新增 `Sender.Dock`（对齐 `Sender.Header` 先例）：渲染为 form 的兄弟区域（叠层几何要求 dock 在 form 元素外），组件固定 z 顺序（form 在上）+ 默认间距，业务经 `classNames.dock` 负 margin 实现设计稿「压边叠层」 | 待定 |
@@ -195,6 +196,9 @@ Switch 自研（不用 Radix）的理由：形态就是一个 button + 两段 CS
   MenuLabel 计数标题行（已选 N 个随勾选实时变）；两行行 active（勾 + 选中底色）；
   勾色统一 accent（连动添加菜单 active 勾）。
 - 编辑区高度演示：默认单行 → 输入多行内容跟随变高 → 200px 封顶 → 再超出区域内滚动。
+- 流光边框演示：demo-bar「流光」开关 = `glow` prop 开/关；设计还原态光色 `#2AFF98`
+  （DSL「边框光晕」层）/ kit 默认态 accent 示意；两层（常亮光晕 + 旋转弧），
+  RM 降级为静态光晕。
 - 设计还原态 ↔ kit 默认态皮肤切换（演示原则 3：同一组合两种皮）。
 - 交付前 impeccable detect 通过（0 问题）。
 
@@ -209,4 +213,4 @@ Switch 自研（不用 Radix）的理由：形态就是一个 button + 两段 CS
 ## 待拍板队列
 
 1. Sender.Dock（溢出行为：换行 or 横滚未定）。
-2. 流光边框/玻璃拟态的业务加层示例文档化。
+2. 流光边框视觉参数原型确认（动效周期 / 弧形 / kit 默认光色）；玻璃拟态仍业务加层，随新业务落地自定。
