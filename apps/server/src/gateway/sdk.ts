@@ -49,6 +49,7 @@ import { createSdkPresetPackGateway } from "./sdk-preset-pack-resources.ts";
 import { createSdkRemoteSkillGateway } from "./sdk-remote-skills.ts";
 import { createSdkVaultGateway } from "./sdk-vaults.ts";
 import { withSendRejection } from "./send-error.ts";
+import { sessionEventError } from "./session-event-error.ts";
 import { listedMessageFromProvider } from "./session-messages.ts";
 import { sessionUsageFromAttributes } from "./session-usage.ts";
 import type { GatewaySendInput, GatewaySessionInfo, ProviderGateway } from "./types.ts";
@@ -439,16 +440,25 @@ export function createSdkGateway(credentials: BailianCredentials): ProviderGatew
 			await sendRemoteSessionEvents(await ctx(), sessionId, [{ type: "interrupt" }]);
 		},
 		async listEvents(sessionId, options = {}) {
-			const page = await listSessionEvents(await ctx(), sessionId, {
-				event_format: "snapshot",
-				order: "asc",
-				...(options.pageToken ? { page_token: options.pageToken } : {}),
-				...(options.signal ? { signal: options.signal } : {}),
-				...(options.afterId ? { after_id: options.afterId } : {}),
-				...(options.limit ? { limit: options.limit } : {}),
-			});
-			if (page.has_more && !page.next_page) throw new KitError("provider_error", "事件历史缺少下一页游标");
-			return { events: page.events.map(toContract), next_page_token: page.next_page ?? null };
+			try {
+				const page = await listSessionEvents(await ctx(), sessionId, {
+					event_format: "snapshot",
+					order: "asc",
+					page_token: options.pageToken,
+					signal: options.signal,
+					after_id: options.afterId,
+					limit: options.limit,
+				});
+				if (page.has_more && !page.next_page) throw new KitError("provider_error", "事件历史缺少下一页游标");
+				return { events: page.events.map(toContract), next_page_token: page.next_page ?? null };
+			} catch (error) {
+				options.signal?.throwIfAborted();
+				if (error instanceof Error && error.name === "AbortError") throw error;
+				throw sessionEventError(error, {
+					transient: "查询会话历史暂时失败，请稍后重试",
+					permanent: "上游拒绝查询会话历史或协议不兼容",
+				});
+			}
 		},
 		async listMessagePage(sessionId, options = {}) {
 			try {
@@ -496,7 +506,7 @@ export function createSdkGateway(credentials: BailianCredentials): ProviderGatew
 			const iterable = streamSessionEvents(await ctx(), sessionId, {
 				event_format: "snapshot",
 				event_deltas: ["message", "reasoning"],
-				reconnect: true,
+				reconnect: false,
 				...(options.signal ? { signal: options.signal } : {}),
 				...(options.onReady ? { onReady: options.onReady } : {}),
 				...(options.afterId ? { after_id: options.afterId } : {}),
