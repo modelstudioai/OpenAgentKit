@@ -46,6 +46,7 @@
 | 项 | 决策 | 状态 |
 | --- | --- | --- |
 | 工具栏行布局 | 复用现有 `Sender` workspace variant（`packages/chat-ui/src/components/sender/index.tsx`），不新增布局 | 已拍板 |
+| 编辑区高度行为 | 默认单行高度，内容超出跟随变高，**上限 200px**，再超出区域内滚动（`overflow-y: auto`）。复用 Sender 现有 `autoSize`（`minRows/maxRows × 行高 + 上下 padding` 折算 min/max-height，`useAutoRows`），200px 按 maxRows 折算：22px 行高 + 12px 上下 padding 时 8 行 = 188px、9 行 = 210px，落码按最终行高与 padding 取档或 px 覆盖 | 已拍板（2026-11-20，上限值用户定） |
 | 胶囊触发钮 | 新 primitive，**命名 `PillButton`**（形态命名不绑宿主；与未来 `IconButton` 成族；否决 SenderPill/CapabilityButton），协议见下节 | 已拍板 |
 | 圆形图标钮（32×32） | 不做组件：普通 button + 现有 ACTION 类，业务 6 行组合；复用出现再提 `IconButton` | 已拍板 |
 | 底部附加条 | 新增 `Sender.Dock`（对齐 `Sender.Header` 先例）：渲染为 form 的兄弟区域（叠层几何要求 dock 在 form 元素外），组件固定 z 顺序（form 在上）+ 默认间距，业务经 `classNames.dock` 负 margin 实现设计稿「压边叠层」 | 待定 |
@@ -193,6 +194,7 @@ Switch 自研（不用 Radix）的理由：形态就是一个 button + 两段 CS
 - 知识库演示：PillButton 触发钮（无选中时 chevron、有选中时计数接管右侧）；
   MenuLabel 计数标题行（已选 N 个随勾选实时变）；两行行 active（勾 + 选中底色）；
   勾色统一 accent（连动添加菜单 active 勾）。
+- 编辑区高度演示：默认单行 → 输入多行内容跟随变高 → 200px 封顶 → 再超出区域内滚动。
 - 设计还原态 ↔ kit 默认态皮肤切换（演示原则 3：同一组合两种皮）。
 - 交付前 impeccable detect 通过（0 问题）。
 
