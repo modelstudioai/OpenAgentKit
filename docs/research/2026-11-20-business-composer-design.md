@@ -51,7 +51,8 @@
 | 胶囊触发钮 | 新 primitive，**命名 `PillButton`**（形态命名不绑宿主；与未来 `IconButton` 成族；否决 SenderPill/CapabilityButton），协议见下节 | 已拍板 |
 | 圆形图标钮（32×32） | 不做组件：普通 button + 现有 ACTION 类，业务 6 行组合；复用出现再提 `IconButton` | 已拍板 |
 | 底部附加条 | 新增 `Sender.Dock`（对齐 `Sender.Header` 先例）：渲染为 form 的兄弟区域（叠层几何要求 dock 在 form 元素外），组件固定 z 顺序（form 在上）+ 默认间距，业务经 `classNames.dock` 负 margin 实现设计稿「压边叠层」 | 待定 |
-| Dock 条目 / 模型选择器 | 不预抽：形态单一且无第二调用方，业务组合现有 chip/Menu；等第二形态出现再提 `DockItem` | 已拍板 |
+| Dock 条目 | 不预抽：形态单一且无第二调用方，业务组合现有 chip/Menu；等第二形态出现再提 `DockItem` | 已拍板 |
+| 模型选择器 | 纯 Menu 组合，零新增导出（Tag/瓦片均业务组合，唯一协议增量 = MenuItem `disabled`），见下节 | 已拍板（2026-11-24） |
 | 「添加」菜单 | Menu 包装层扩展，见下节 | 已拍板（协议级） |
 | 连接器触发钮形态 | 业务组合：空态 = 圆形图标钮（同「不做组件」决策）+ plug 图标；已选态 = 业务在钮内渲染 `IconStack`，形态派生全在业务 | 已拍板 |
 | 连接器面板 | 纯组合：MenuLabel + 分隔线 + 滚动行（MenuItem + trailing Switch）+ 分隔线 + 钉底「管理连接器」，与「添加」菜单同构 | 已拍板 |
@@ -72,7 +73,7 @@
 | `MenuSub` | 二级菜单根 | Radix Sub 透传 |
 | `MenuSubTrigger` | 二级触发行 | `icon?` `children` `description?` `trailing?` `chevron?=true` |
 | `MenuSubContent` | 二级面板，自动避让翻面 | Radix SubContent 透传 |
-| `MenuItem`（扩展） | 菜单行 | `icon?` `children` `description?` `trailing?` `active?` |
+| `MenuItem`（扩展） | 菜单行 | `icon?` `children` `description?` `trailing?` `active?` `disabled?`（2026-11-24 补，模型选择器禁用态证据；Radix 透传 + `data-disabled` 灰显钩子） |
 
 ### MenuItem 行布局协议
 
@@ -176,6 +177,37 @@ Switch 自研（不用 Radix）的理由：形态就是一个 button + 两段 CS
 - 切换不关菜单：`onSelect` 里 `preventDefault`，模式同连接器。
 
 
+## 模型选择器面板（已拍板 2026-11-24）
+
+来源：Figma 节点 `108:44896`「Dropdown Raw Menu」（362×431，radius 12）。结论：**纯 Menu
+组合，零新增导出**——维持拆分表「模型选择器不预抽」决策，每一段都落在既有协议上。
+
+| 面板段 | 映射 | 说明 |
+| --- | --- | --- |
+| 模式行（AUTO/性能/均衡/经济，68px） | `MenuItem` | icon = 32×32 瓦片（业务组合，圆图标钮不做组件决策适用）；children = 名称 + 标签组合；description = 副文案；trailing = info-circle（悬浮说明业务侧实现，tooltip 组合） |
+| 分隔线 | `MenuSeparator` | 实线 |
+| 分组标题（推荐模型/官方推荐/图片视频识别推荐） | `MenuLabel` | 「更多模型」链接 = 业务 children 组合（grow 标题 + link），不加 trailing prop |
+| 模型行（56px） | `MenuItem` 两行行复用 | logo 瓦片 20×20 塞 icon；children flex-col（名称 + 描述），同知识库两行行 |
+| 选中态 | `active` | 内置勾统一 `--kit-accent`；选中底色业务 `data-[active]` 覆盖（设计值 `#F0F7FF`）；两层（模式/模型）都是 active 单选，互斥语义业务自管，组件不感知 |
+| 禁用态 | `disabled` | MenuItem 唯一协议增量（2026-11-24 拍板）：Radix 透传 + `data-disabled` 灰显钩子（设计稿整行 opacity 0.5） |
+| 面板宽度 | 业务固定 | 设计值 362px（勾抖动教训同知识库） |
+
+- 右侧插槽唯一规则的直接推论：模式行 trailing 被 info-circle 接管，选中态**只有底色无勾**；
+  模型行 trailing 缺席，选中出内置勾。设计稿该帧未画模式行选中态，此推论落码时以渲染为准补验。
+- Tag（描边 19px 能力标签）与 Hot mini（蓝底 `#2564F8` 白字）**不进组件库**：唯一调用方是
+  本面板，业务组合 span；模型标签第二场景出现（会话头部/消息元信息）再提 primitive。
+- 选中即关菜单：单选语义走 Radix 默认（对比连接器/知识库多选 preventDefault 不关）。
+- 触发钮：suffix 处普通 button + MenuTrigger asChild，文案 = 当前模型/模式名，业务派生
+  （该帧未画触发钮，形态沿用现有圆钮/胶囊规则）。
+- 可读性替换（落码同步标注）：Tag 文字 10px `#14151C66` 对比度不达标 → 11px `--kit-fg-muted`
+  档；Hot 文字 10px 低于 11px 功能文字下限 → 11px（白字不变）；名称 12px `#14151CCC` →
+  `--kit-text-caption` 档；分组标题 14px/500 → `--kit-text-label`
+  档；「更多模型」`#1677FF` 为设计稿 antd link 色，kit 皮由业务 token 覆盖。
+- 设计值出处：模式行 32 瓦片底 `#14151C0A`、Hot 底 `#2564F8`、Tag 边 `#E9E9ED` radius 4、
+  模式图标彩色（紫 `#531DAB`/青 `#08979C`/蓝 `#2564F8`/绿 `#A0D911`）、禁用 opacity 0.5，
+  均来自节点 108:44896 的 DSL；logo 为品牌图，业务以 img 注入。
+
+
 - 面板默认 kit token（`--kit-radius-sm` 9px、`--kit-shadow` 等）；设计稿的 16px 圆角、
   32px 行高等由业务 className 覆盖。同一份业务组合代码，两种皮都成立。
 - 可读性替换：设计稿弱化文字 `#14151C66` / `#14151C99` 对比度低于 4.5:1，
@@ -196,6 +228,10 @@ Switch 自研（不用 Radix）的理由：形态就是一个 button + 两段 CS
   MenuLabel 计数标题行（已选 N 个随勾选实时变）；两行行 active（勾 + 选中底色）；
   勾色统一 accent（连动添加菜单 active 勾）。
 - 编辑区高度演示：默认单行 → 输入多行内容跟随变高 → 200px 封顶 → 再超出区域内滚动。
+- 模型选择器演示：suffix 触发钮（旗舰）打开面板；模式区 4 行（32 瓦片 + 标签组 + Hot +
+  info trailing）与模型区单选（选中即关菜单、触发钮文案随选择派生）；模型行选中 = 内置勾
+  + 选中底色、模式行选中 = 只有底色无勾（trailing 被 info 接管）；禁用行灰显点击无效；
+  分组标题 MenuLabel + 「更多模型」链接。
 - 流光边框演示：demo-bar「流光」开关 = `glow` prop 开/关；履带式彩环（playground 手法，
   薄荷绿↔蓝紫镜像色表 = 设计稿渲染色，6s 周流）+ blur 光晕层；RM 降级为静态彩环。
 - 设计还原态 ↔ kit 默认态皮肤切换（演示原则 3：同一组合两种皮）。
@@ -203,7 +239,7 @@ Switch 自研（不用 Radix）的理由：形态就是一个 button + 两段 CS
 
 ## 落码清单（拍板完成后）
 
-1. chat-ui：Menu 导出族 + MenuItem anatomy + `active`；新增 `PillButton`、`IconStack`、`Switch`（自研，零新增依赖）、
+1. chat-ui：Menu 导出族 + MenuItem anatomy + `active` + `disabled`；新增 `PillButton`、`IconStack`、`Switch`（自研，零新增依赖）、
    `MenuLabel`；strings 无新增（菜单词条全业务）。
 2. chat-ui-vue：ADR-0028 同合同镜像，公开注入点同名插槽；`pnpm gen:chat-ui-vue` 同步主题/文案。
 3. registry.json 依赖闭包、`src/index.ts` 公开导出、开发 Skill catalog 同步（`pnpm gen:skills`）。
