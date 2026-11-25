@@ -133,18 +133,31 @@ function SectionToggle({
 }) {
 	return (
 		<>
-			{/* 标题带 min-h-8 与分组行等高。上下间距不挂在标题上：上方由前一内容收尾、下方由折叠容器
-			 * mt-3 负责——用 margin（相邻可塌缩），分区收起时不会与下一分区叠加出双倍空隙。 */}
+			{/* 标题行 32 = 6px 上下 + 20px 行高（设计稿 36:3374）。上下间距不挂在标题上：上方由前一内容
+			 * 收尾（列表 pb-3），标题→内容 2px 由折叠容器 mt-0.5 负责——用 margin（相邻可塌缩），分区
+			 * 收起时不会与下一分区叠加出双倍空隙。chevron 14px 跟在标题后 gap 4，展开转朝下。 */}
 			<button
 				type="button"
 				aria-expanded={open}
 				onClick={onToggle}
-				className={`flex min-h-8 w-full cursor-pointer items-center rounded-[var(--kit-radius-sm)] px-2 py-1 text-left text-[length:var(--kit-text-caption)] font-medium text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] ${FOCUS_RING}`}
+				className={`flex min-h-8 w-full cursor-pointer items-center gap-1 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-left text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] font-medium text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] ${FOCUS_RING}`}
 			>
 				{label}
+				<svg
+					aria-hidden="true"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					strokeWidth="2"
+					strokeLinecap="round"
+					strokeLinejoin="round"
+					className={`size-3.5 shrink-0 transition-transform duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
+				>
+					<path d="m9 18 6-6-6-6" />
+				</svg>
 			</button>
 			<div
-				className={`mt-3 grid transition-[grid-template-rows] duration-[var(--kit-duration-base)] ease-[var(--kit-ease-out)] motion-reduce:transition-none ${
+				className={`mt-0.5 grid transition-[grid-template-rows] duration-[var(--kit-duration-base)] ease-[var(--kit-ease-out)] motion-reduce:transition-none ${
 					open ? "grid-rows-[repeat(1,minmax(0,1fr))]" : "grid-rows-[0px]"
 				}`}
 			>
@@ -460,11 +473,12 @@ function AgentGroup({
 				) : null}
 			</div>
 			<div
-				className={`mt-1 grid transition-[grid-template-rows] duration-[var(--kit-duration-base)] ease-[var(--kit-ease-out)] motion-reduce:transition-none ${
+				className={`mt-0.5 grid transition-[grid-template-rows] duration-[var(--kit-duration-base)] ease-[var(--kit-ease-out)] motion-reduce:transition-none ${
 					open ? "grid-rows-[repeat(1,minmax(0,1fr))]" : "grid-rows-[0px]"
 				}`}
 			>
-				<div inert={!open || undefined} className="ml-5 min-h-0 overflow-hidden">
+				{/* 组内会话与标题同列平铺（设计稿 36:3374），不再额外缩进。 */}
+				<div inert={!open || undefined} className="min-h-0 overflow-hidden">
 					<DirectoryPageList
 						page={group}
 						title={strings.sessionsTitle}

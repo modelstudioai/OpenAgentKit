@@ -522,6 +522,16 @@
 		]
 	},
 	{
+		"name": "MenuSeparator",
+		"export": "MenuSeparator",
+		"description": "在菜单条目之间渲染分组分隔线，默认实线。",
+		"doc": "apps/storybook/content/docs/components/basic/menu.mdx",
+		"example": "examples/general.tsx",
+		"notes": [
+			"dashed 传 true 换虚线用于轻分组；上下 4px、左右 12px 留白由组件持有。"
+		]
+	},
+	{
 		"name": "Suggestion",
 		"export": "Suggestion",
 		"description": "将可用键盘操作的命令菜单与受控文本输入框组合。",

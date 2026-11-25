@@ -4,6 +4,7 @@ import {
 	Menu,
 	MenuContent,
 	MenuItem,
+	MenuSeparator,
 	MenuTrigger,
 	SessionSidebar as SessionDirectory,
 	type SessionSidebarGroup,
@@ -35,6 +36,58 @@ const ELLIPSIS_ICON = (
 		<circle cx="19" cy="12" r="1.5" />
 	</svg>
 );
+/** 菜单项 16px 图标：lucide 等价形（稿内百炼矢量未导出路径，形状语义一致，色随行内 currentColor）。 */
+const MENU_ICONS = {
+	rename: (
+		<svg
+			aria-hidden="true"
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="1.5"
+			strokeLinecap="round"
+			strokeLinejoin="round"
+			className="size-4 shrink-0"
+		>
+			<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+			<path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.513l-2.873.108a.5.5 0 0 1-.46-.46l.108-2.873a2 2 0 0 1 .513-.853z" />
+		</svg>
+	),
+	archive: (
+		<svg
+			aria-hidden="true"
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="1.5"
+			strokeLinecap="round"
+			strokeLinejoin="round"
+			className="size-4 shrink-0"
+		>
+			<rect width="20" height="5" x="2" y="3" rx="1" />
+			<path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
+			<path d="M10 12h4" />
+		</svg>
+	),
+	delete: (
+		<svg
+			aria-hidden="true"
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="1.5"
+			strokeLinecap="round"
+			strokeLinejoin="round"
+			className="size-4 shrink-0"
+		>
+			<path d="M3 6h18" />
+			<path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+			<path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+			<line x1="10" x2="10" y1="11" y2="17" />
+			<line x1="14" x2="14" y1="11" y2="17" />
+		</svg>
+	),
+} as const;
 
 function brandLogoSrc(value: string): string {
 	try {
@@ -71,7 +124,8 @@ function BrandLogo({ logoUrl, productName }: { logoUrl?: string; productName: st
 	);
 }
 
-/** 行尾「更多操作」菜单：重命名进 kit 的分区受控编辑，归档/删除走目录确认弹窗。 */
+/** 行尾「更多操作」菜单：重命名进 kit 的分区受控编辑，归档/删除走目录确认弹窗；
+ * 删除属危险操作，分隔线隔开常规与危险两组（设计稿 240:23403 的分组方式）。 */
 function SessionRowMenu({ onClick }: { onClick: (action: "rename" | "archive" | "delete") => void }) {
 	const { t } = useTranslation("layout");
 	return (
@@ -82,9 +136,17 @@ function SessionRowMenu({ onClick }: { onClick: (action: "rename" | "archive" | 
 				</button>
 			</MenuTrigger>
 			<MenuContent align="end">
-				<MenuItem onSelect={() => onClick("rename")}>{t("rename")}</MenuItem>
-				<MenuItem onSelect={() => onClick("archive")}>{t("archive")}</MenuItem>
+				<MenuItem onSelect={() => onClick("rename")}>
+					{MENU_ICONS.rename}
+					{t("rename")}
+				</MenuItem>
+				<MenuItem onSelect={() => onClick("archive")}>
+					{MENU_ICONS.archive}
+					{t("archive")}
+				</MenuItem>
+				<MenuSeparator />
 				<MenuItem className="text-[var(--kit-danger)]" onSelect={() => onClick("delete")}>
+					{MENU_ICONS.delete}
 					{t("delete")}
 				</MenuItem>
 			</MenuContent>
@@ -339,7 +401,7 @@ export function SessionSidebar({
 	return (
 		<aside
 			data-testid="experience-sidebar"
-			className="flex min-h-0 w-full shrink-0 flex-col border-r border-[var(--kit-border-subtle)] bg-[var(--kit-bg-subtle)] md:w-72"
+			className="flex min-h-0 w-full shrink-0 flex-col border-r border-[var(--kit-border-subtle)] bg-[var(--kit-bg-subtle)] md:w-[var(--kit-sidebar-width)]"
 		>
 			<div className="flex min-h-14 shrink-0 items-center gap-3 px-5 py-3">
 				<BrandLogo key={branding.logoUrl ?? "fallback"} logoUrl={branding.logoUrl} productName={productName} />

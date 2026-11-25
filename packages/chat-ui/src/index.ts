@@ -64,6 +64,7 @@ export {
 	Menu,
 	MenuContent,
 	MenuItem,
+	MenuSeparator,
 	MenuTrigger,
 } from "./components/menu/index.tsx";
 export { Mermaid, type MermaidProps } from "./components/mermaid/index.tsx";

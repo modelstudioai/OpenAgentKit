@@ -51,6 +51,7 @@
 - [MenuTrigger](#menutrigger)
 - [MenuContent](#menucontent)
 - [MenuItem](#menuitem)
+- [MenuSeparator](#menuseparator)
 - [Suggestion](#suggestion)
 - [ToolApprovalCard](#toolapprovalcard)
 - [ToolApprovalGroup](#toolapprovalgroup)
@@ -656,7 +657,7 @@ export function SessionSidebar({ groups, recent, loading, error, onReload, activ
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<SessionSidebarStrings> \| undefined` |
 
-<!-- source-sha256: 081ec7c5f40d597cb239be9f24424d24b954dde7c688dbbd54bcad09d4a6f7e1; doc-sha256: 904edfbb286fa103468775f1822e1bebd0bb00b84c28d3b84512a51ccbc7c178 -->
+<!-- source-sha256: 91135082a9b7ec10473bb4c049c5db9523a9b762691c2ba5ded93ece07590a5d; doc-sha256: 904edfbb286fa103468775f1822e1bebd0bb00b84c28d3b84512a51ccbc7c178 -->
 
 ## StatusIndicator
 
@@ -1215,7 +1216,7 @@ export function SessionList({ sessions, activeId, activeStatus, onSelect, menu, 
 | `strings` | 否 | `Partial<SessionListStrings> \| undefined` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: bde2e5f32fd6284c16453d739709b6c0a5cdec7b294305353d7c9c3306cd986e; doc-sha256: db7bf07a1f5723dec5d14a8a6bb7c1b728e246cef9b5f12d07348b5323a5bd7e -->
+<!-- source-sha256: c3aae4a2442f839ef4d7e1de4122d7e164c0be2427d8860d79959665d6515829; doc-sha256: db7bf07a1f5723dec5d14a8a6bb7c1b728e246cef9b5f12d07348b5323a5bd7e -->
 
 ## Tooltip
 
@@ -1260,7 +1261,7 @@ export function Menu(props: DropdownMenu.DropdownMenuProps): ReactNode | Promise
 ```
 
 
-<!-- source-sha256: c890a8622f2144663c23f8b7fae949f196a514da132c6accc8dc105b0a31a709; doc-sha256: f1fc3bcbb942bcc7fe7284dcc53571a0c57635a92940ce3860415b7facb39106 -->
+<!-- source-sha256: 18b7df166cf07961e1bbfbdecbb4000b497d5be50208b395fecc3f04841b5299; doc-sha256: a94bd3b4e0cac8da68c7978dff2df95947264c15d548d3fbe010cab57a1161b3 -->
 
 ## MenuTrigger
 
@@ -1278,7 +1279,7 @@ export function MenuTrigger(props: DropdownMenu.DropdownMenuTriggerProps & RefAt
 ```
 
 
-<!-- source-sha256: c890a8622f2144663c23f8b7fae949f196a514da132c6accc8dc105b0a31a709; doc-sha256: f1fc3bcbb942bcc7fe7284dcc53571a0c57635a92940ce3860415b7facb39106 -->
+<!-- source-sha256: 18b7df166cf07961e1bbfbdecbb4000b497d5be50208b395fecc3f04841b5299; doc-sha256: a94bd3b4e0cac8da68c7978dff2df95947264c15d548d3fbe010cab57a1161b3 -->
 
 ## MenuContent
 
@@ -1296,7 +1297,7 @@ export function MenuContent(props: Omit<DropdownMenu.DropdownMenuContentProps & 
 ```
 
 
-<!-- source-sha256: c890a8622f2144663c23f8b7fae949f196a514da132c6accc8dc105b0a31a709; doc-sha256: f1fc3bcbb942bcc7fe7284dcc53571a0c57635a92940ce3860415b7facb39106 -->
+<!-- source-sha256: 18b7df166cf07961e1bbfbdecbb4000b497d5be50208b395fecc3f04841b5299; doc-sha256: a94bd3b4e0cac8da68c7978dff2df95947264c15d548d3fbe010cab57a1161b3 -->
 
 ## MenuItem
 
@@ -1314,7 +1315,28 @@ export function MenuItem(props: Omit<DropdownMenu.DropdownMenuItemProps & RefAtt
 ```
 
 
-<!-- source-sha256: c890a8622f2144663c23f8b7fae949f196a514da132c6accc8dc105b0a31a709; doc-sha256: f1fc3bcbb942bcc7fe7284dcc53571a0c57635a92940ce3860415b7facb39106 -->
+<!-- source-sha256: 18b7df166cf07961e1bbfbdecbb4000b497d5be50208b395fecc3f04841b5299; doc-sha256: a94bd3b4e0cac8da68c7978dff2df95947264c15d548d3fbe010cab57a1161b3 -->
+
+## MenuSeparator
+
+在菜单条目之间渲染分组分隔线，默认实线。
+
+从 `@openagentpack/kit-chat-ui` 导入 `MenuSeparator`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/menu/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/menu.mdx`。
+[可编译示例](../examples/general.tsx)
+
+- dashed 传 true 换虚线用于轻分组；上下 4px、左右 12px 留白由组件持有。
+
+```ts
+export function MenuSeparator(props: Omit<DropdownMenu.DropdownMenuSeparatorProps & RefAttributes<HTMLDivElement> & { dashed?: boolean; }, "ref"> & RefAttributes<HTMLDivElement>): ReactNode;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `dashed` | 否 | `boolean \| undefined` |
+
+<!-- source-sha256: 18b7df166cf07961e1bbfbdecbb4000b497d5be50208b395fecc3f04841b5299; doc-sha256: a94bd3b4e0cac8da68c7978dff2df95947264c15d548d3fbe010cab57a1161b3 -->
 
 ## Suggestion
 

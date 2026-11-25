@@ -19,6 +19,8 @@
 	--kit-radius: 14px;
 	--kit-radius-sm: 9px;
 	--kit-radius-composer: 24px;
+	/* 交互内层圆角（会话选中行、浮层菜单条目）：设计稿 12，比常态 radius-sm 胖 2px。 */
+	--kit-radius-control: 12px;
 	--kit-composer-pane-max-height: 160px;
 	--kit-space-1: 4px;
 	--kit-space-2: 8px;
@@ -58,6 +60,9 @@
 	--kit-code-string: #217250;
 	--kit-code-number: #99602e;
 	--kit-leading-body: 1.625;
+	/* 侧导航行高对（设计稿 36:3373/3374）：标题行 12/20，条目 13/22（6px 上下 + 22 行高 = 34 条目高）。 */
+	--kit-leading-caption: 20px;
+	--kit-leading-label: 22px;
 	--kit-chat-width: 48rem;
 	/* 滚动区边缘淡出层的最大模糊半径；配合 mask 渐变实现由清晰到模糊的渐进过渡。 */
 	--kit-blur-overlay: 8px;
@@ -68,6 +73,8 @@
 	--kit-skeleton-sheen: rgb(255 255 255 / 70%);
 	/* 资源面板宽度（标准档）：大屏 25rem，笔记本随视口收缩，下限 15rem；面板内容按可读下限截断。 */
 	--kit-aside-width: clamp(15rem, 22vw, 25rem);
+	/* 体验页侧导航宽度（设计稿 36:3373）。 */
+	--kit-sidebar-width: 200px;
 	/* 子 Agent 卡展开体的最大高度，超出内部滚动。 */
 	--kit-sub-agent-body-height: 26rem;
 }

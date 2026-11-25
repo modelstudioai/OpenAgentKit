@@ -91,12 +91,14 @@ function sessionItemClasses(workspace: boolean, active: boolean) {
 				"flex size-7 shrink-0 items-center justify-center rounded opacity-60 transition-opacity duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:opacity-100",
 		};
 	}
+	// 选中态圆角比常态胖 2px（设计稿 36:3374）；条目高 34 = 6px 上下 + 22px 行高，条目间 2px。
+	const radiusClass = active ? "rounded-[var(--kit-radius-control)]" : "rounded-[var(--kit-radius-sm)]";
 	return {
-		row: `group/session mb-1 flex w-full items-stretch rounded-[var(--kit-radius-sm)] text-[length:var(--kit-text-label)] ${
+		row: `group/session mb-0.5 flex w-full items-stretch text-[length:var(--kit-text-label)] ${radiusClass} ${
 			active ? "bg-[var(--kit-nav-active)] font-medium" : "hover:bg-[var(--kit-nav-active)]/50"
 		}`,
-		select: `min-h-8 min-w-0 flex-1 cursor-pointer rounded-[var(--kit-radius-sm)] px-3 py-1.5 text-left ${focusClass}`,
-		edit: `min-h-8 min-w-0 flex-1 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-3 py-1.5 text-[length:var(--kit-text-label)] ${editFocusClass}`,
+		select: `min-h-8 min-w-0 flex-1 cursor-pointer ${radiusClass} px-2 py-1.5 text-left leading-[var(--kit-leading-label)] ${focusClass}`,
+		edit: `min-h-8 min-w-0 flex-1 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-2 py-1.5 text-[length:var(--kit-text-label)] leading-[var(--kit-leading-label)] ${editFocusClass}`,
 		// 仅无触摸输入的细指针设备收起操作；触发按钮由业务渲染（压掉 button 的 outline，键盘提示交给
 		// 行的 focus-within 显隐），操作槽只管显隐与占位。
 		actions: `flex w-9 shrink-0 items-center justify-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] transition-opacity duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none ${
@@ -243,9 +245,10 @@ export function SessionList({
 	strings: stringsOverride,
 }: SessionListProps) {
 	const strings = resolveStrings(sessionListStrings, useKitLocale(), stringsOverride);
+	// workspace 条目胶囊贯穿整列（设计稿 36:3374），默认档保留行内缩进。
 	return (
 		<nav
-			className={`min-h-0 flex-1 overflow-y-auto px-2 pb-3 ${className ?? ""}`}
+			className={`min-h-0 flex-1 overflow-y-auto pb-3 ${variant === "workspace" ? "" : "px-2"} ${className ?? ""}`}
 			aria-label={ariaLabel ?? strings.aria}
 		>
 			{sessions.length === 0 ? (

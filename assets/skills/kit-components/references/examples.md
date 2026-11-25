@@ -520,6 +520,7 @@ import {
 	Menu,
 	MenuContent,
 	MenuItem,
+	MenuSeparator,
 	MenuTrigger,
 	MessageAnchorRail,
 	MessageListSkeleton,
@@ -692,6 +693,7 @@ export function AttachmentMenu({ onPick }: { onPick: (accept?: string) => void }
 			<MenuContent>
 				<MenuItem onSelect={() => onPick("image/*")}>上传图片</MenuItem>
 				<MenuItem onSelect={() => onPick("video/*")}>上传视频</MenuItem>
+				<MenuSeparator />
 				<MenuItem onSelect={() => onPick()}>上传文件</MenuItem>
 			</MenuContent>
 		</Menu>
