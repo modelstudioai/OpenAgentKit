@@ -130,10 +130,10 @@ Vue 适配只管理订阅与生命周期，业务请求、SSE 与快照仍由同
 - 欢迎态复用 `EmptyState` 与 `Prompts` 整体居中，推荐问题按可用宽度排列；加载态使用
   `EmptyState loading`，错误态复用 `ErrorState`。广场、个人用量和成员登录共用主题卡片、
   控件与焦点样式，仍由原有 hooks 和页面编排持有数据、路由及认证状态。
-- 员工端在 `apps/web/index.html` 的根节点通过 `data-kit-appearance="workspace"` 选择独立
-  的暖灰视觉基础；亮暗色板、语义字号、实色表面、选中／焦点、状态色和圆角／阴影统一定义
-  在 `chat-ui/theme.css`。管理端与默认组件预览不启用该属性，保留原有色板；Portal 与
-  移动抽屉继承页面根节点主题。
+- 员工端在 `apps/web/index.html` 的根节点通过 `data-kit-appearance="bailian"` 选择百炼视觉
+  基础（颜色迁移自 console 的 antd-theme.ts 百炼 token，几何 token 沿用冻结默认）；亮暗色板、
+  语义字号、实色表面、选中／焦点、状态色和圆角／阴影统一定义在 `chat-ui/theme.css`。管理端与
+  默认组件预览不启用该属性，保留原有色板；Portal 与移动抽屉继承页面根节点主题。
 - `server`：使用 Kit SDK 的共享协议与允许的数据能力；上游 `@openagentpack/sdk` 的
   Provider 运行时访问集中在 gateway，不反向依赖 React 或应用 UI。
 - UI 组件栈边界：antd 仅限 `apps/console`（ADR-0015），其余 app 与全部 packages 禁止；

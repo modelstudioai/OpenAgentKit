@@ -21,6 +21,8 @@
 	--kit-radius-composer: 24px;
 	/* 交互内层圆角（会话选中行、浮层菜单条目）：设计稿 12，比常态 radius-sm 胖 2px。 */
 	--kit-radius-control: 12px;
+	/* 内容区容器圆角（聊天正文与资源面板共用的白底块，设计稿 301:40734）。 */
+	--kit-radius-panel: 12px;
 	--kit-composer-pane-max-height: 160px;
 	--kit-space-1: 4px;
 	--kit-space-2: 8px;
@@ -63,7 +65,8 @@
 	/* 侧导航行高对（设计稿 36:3373/3374）：标题行 12/20，条目 13/22（6px 上下 + 22 行高 = 34 条目高）。 */
 	--kit-leading-caption: 20px;
 	--kit-leading-label: 22px;
-	--kit-chat-width: 48rem;
+	/* workspace 阅读列宽（设计稿 68:22852 output 定宽 900）。 */
+	--kit-chat-width: 56.25rem;
 	/* 滚动区边缘淡出层的最大模糊半径；配合 mask 渐变实现由清晰到模糊的渐进过渡。 */
 	--kit-blur-overlay: 8px;
 	/* 骨架屏占位：消息块底色、助手卡面、卡内文字条与扫光高光；暗色在主题段覆盖。 */
@@ -73,6 +76,8 @@
 	--kit-skeleton-sheen: rgb(255 255 255 / 70%);
 	/* 资源面板宽度（标准档）：大屏 25rem，笔记本随视口收缩，下限 15rem；面板内容按可读下限截断。 */
 	--kit-aside-width: clamp(15rem, 22vw, 25rem);
+	/* 资源面板卡底色（设计稿 301:40733 面板卡灰）；workspace 黑白灰定稿「右侧面板纯白」在此覆盖。 */
+	--kit-aside-card: #fafafa;
 	/* 体验页侧导航宽度（设计稿 36:3373）。 */
 	--kit-sidebar-width: 200px;
 	/* 子 Agent 卡展开体的最大高度，超出内部滚动。 */
@@ -96,6 +101,7 @@
 	--kit-heat: #60a5fa;
 	--kit-user-bubble: #1d2440;
 	--kit-assistant-bubble: #141a2e;
+	--kit-aside-card: #141a2e;
 	--kit-skeleton: #1a2136;
 	--kit-skeleton-card: #141a2e;
 	--kit-skeleton-bar: #232b45;
@@ -123,6 +129,8 @@
 	--kit-nav-active: #ececec;
 	--kit-user-bubble: #efefef;
 	--kit-assistant-bubble: #f7f7f7;
+	/* 黑白灰定稿：内容区与右侧面板纯白，灰面只留给左侧栏。 */
+	--kit-aside-card: #ffffff;
 	--kit-danger: #ad372f;
 	--kit-danger-fg: #ffffff;
 	--kit-success: #217250;
@@ -159,6 +167,7 @@
 	--kit-nav-active: #383838;
 	--kit-user-bubble: #383838;
 	--kit-assistant-bubble: #292929;
+	--kit-aside-card: #292929;
 	--kit-skeleton: #303030;
 	--kit-skeleton-card: #292929;
 	--kit-skeleton-bar: #3d3d3d;
@@ -173,6 +182,34 @@
 	/* 技能 chip 拍板色板的暗色对应值（workspace 暗色）。 */
 	--kit-skill-chip-bg: rgb(129 140 248 / 14%);
 	--kit-skill-chip-fg: #a5b4fc;
+}
+
+/* 百炼主题：颜色迁移自 apps/console/src/lib/antd-theme.ts 的百炼 token（#2564f8 主色 +
+   #14151c 中性灰阶 + #f2f2f4 布局底色），选中底取百炼 Sidebar MenuItem 规格（#14151c0f）；
+   仅覆盖颜色，几何 token 沿用冻结默认值。console 的 antd 变量镜像归 apps/console/src/styles.css，
+   两处互不引用；与 console 一致不启用暗色，仅提供亮色值。 */
+[data-kit-appearance="bailian"] {
+	--kit-bg: #ffffff;
+	--kit-bg-subtle: #f2f2f4;
+	--kit-surface: #ffffff;
+	--kit-fg: rgb(20 21 28 / 90%);
+	--kit-fg-muted: #14151c99;
+	--kit-border: #e9e9ed;
+	--kit-border-subtle: #f2f2f4;
+	--kit-accent: #2564f8;
+	--kit-accent-fg: #ffffff;
+	--kit-focus: #2564f8;
+	--kit-nav-active: #14151c0f;
+	--kit-user-bubble: #f5f5f5;
+	--kit-assistant-bubble: #fafafa;
+	--kit-heat: #2564f8;
+	--kit-danger: #ff4d4f;
+	--kit-danger-fg: #ffffff;
+	--kit-success: #52c41a;
+	--kit-warning: #faad14;
+	--kit-warning-fg: #d48806;
+	--kit-overlay: rgb(20 21 28 / 30%);
+	--kit-shadow: 0 6px 16px rgb(0 0 0 / 8%), 0 3px 6px -4px rgb(0 0 0 / 12%), 0 9px 28px 8px rgb(0 0 0 / 5%);
 }
 
 /* 动效 token：组件状态变化必须有过渡（AGENTS.md UI 规范），时长/缓动/keyframes 冻结在此，

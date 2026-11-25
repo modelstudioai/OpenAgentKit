@@ -331,7 +331,7 @@ export function Layout({ sidebar, header, mobileTitle, sidebarLabel, dialogs, as
 | `children` | 是 | `ReactNode` |
 | `strings` | 否 | `Partial<LayoutStrings> \| undefined` |
 
-<!-- source-sha256: 9e6546cbe81d32103e527070ca672962ca7fc798bf82ddba5b37da5b6f6b9e57; doc-sha256: b4b2a358b40267f60e515aec2f94b74c8f2f7c4446cf7cfbf5a5b51e542fab74 -->
+<!-- source-sha256: c3e2dbc58a6ffd15246254494864fa902a50b6b0e30b1e8d006b744bbe7f0526; doc-sha256: b4b2a358b40267f60e515aec2f94b74c8f2f7c4446cf7cfbf5a5b51e542fab74 -->
 
 ## Chat
 
@@ -379,7 +379,7 @@ export function Chat({ messages, variant, turnRunning, sending, canSend, compose
 | `anchorRail` | 否 | `boolean \| undefined` |
 | `virtualize` | 否 | `boolean \| undefined` |
 
-<!-- source-sha256: 6fa1d000a572c779c8b211fc9cdd9bae0710d4c55eba14dda40057ed41dca90b; doc-sha256: 54361a1d58d6da70dcc5e8cac4dc89a5f700a3ce669abf5caf77601287bf831b -->
+<!-- source-sha256: c987d3bcaffb34fe8ed569265ba01179f5d4017e1e485d579d69b4f36b3a1e3b; doc-sha256: 54361a1d58d6da70dcc5e8cac4dc89a5f700a3ce669abf5caf77601287bf831b -->
 
 ## AgentHeader
 
@@ -709,7 +709,7 @@ export function SubAgentPanel({ multiAgent, className, strings: stringsOverride,
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<SubAgentPanelStrings> \| undefined` |
 
-<!-- source-sha256: 43a759780762ddb4e46e1a90b7bbc17cce74b12b8de5904b096a869dec577a42; doc-sha256: eb8bc408e3da4037865ed69071731708d27744bdf5b37c273ce7ab046908c2cd -->
+<!-- source-sha256: 5154a589c980e57ac3fb3e72fd13f1b5f99c6dcec9f406f9d8e488a1653b317c; doc-sha256: eb8bc408e3da4037865ed69071731708d27744bdf5b37c273ce7ab046908c2cd -->
 
 ## ThreadPanel
 
@@ -945,7 +945,7 @@ export function MessageList({ messages, variant, onArtifactDownload, onArtifactO
 | `skills` | 否 | `string[] \| undefined` |
 | `strings` | 否 | `Partial<MessageListStrings> \| undefined` |
 
-<!-- source-sha256: f778d38b03f4fcc1da5cedbc5173d3da0254de3bd0a214a01cf233312d15335b; doc-sha256: 8f73e7706168cde077440c1a133f7bae090ce7aef01a00c5d790c3e433a383ff -->
+<!-- source-sha256: 70fbc5b4de9b0492100ab0f4daca0b50c7ce80d091ccaab865fb0294541dd942; doc-sha256: 8f73e7706168cde077440c1a133f7bae090ce7aef01a00c5d790c3e433a383ff -->
 
 ## MessageAnchorRail
 
@@ -2978,7 +2978,6 @@ import type { SubAgentPanelStrings } from "@openagentpack/kit-chat-ui";
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `label` | 是 | `string` |
-| `dotCount` | 是 | `string` |
 | `timesCount` | 是 | `string` |
 | `statusRunning` | 是 | `string` |
 | `statusError` | 是 | `string` |

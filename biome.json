@@ -73,7 +73,8 @@
         "rules": {
           "correctness": {
             "noUnusedImports": "off",
-            "noUnusedVariables": "off"
+            "noUnusedVariables": "off",
+            "useHookAtTopLevel": "off"
           },
           "style": {
             "useVueMultiWordComponentNames": "off"
@@ -89,6 +90,12 @@
             "useHookAtTopLevel": "off"
           }
         }
+      }
+    },
+    {
+      "includes": ["docs/research/assets/**/*.html"],
+      "linter": {
+        "enabled": false
       }
     },
     {

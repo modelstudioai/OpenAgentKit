@@ -401,7 +401,7 @@ export function SessionSidebar({
 	return (
 		<aside
 			data-testid="experience-sidebar"
-			className="flex min-h-0 w-full shrink-0 flex-col border-r border-[var(--kit-border-subtle)] bg-[var(--kit-bg-subtle)] md:w-[var(--kit-sidebar-width)]"
+			className="flex min-h-0 w-full shrink-0 flex-col bg-[var(--kit-bg-subtle)] md:w-[var(--kit-sidebar-width)]"
 		>
 			<div className="flex min-h-14 shrink-0 items-center gap-3 px-5 py-3">
 				<BrandLogo key={branding.logoUrl ?? "fallback"} logoUrl={branding.logoUrl} productName={productName} />

@@ -395,21 +395,23 @@ function ChatView({
 		[artifactActions.download, t],
 	);
 
-	/** 资源面板：桌面为页头之下的停靠右列（Layout 注入微表面），直接以 Agent 信息开始；
-	 * 移动端覆盖层保留标题行与关闭按钮。分区（Agent 信息 / 记忆库 / 会话产物）用 details + .kit-collapse
-	 * 折叠，默认展开；「会话产物」消费 chat.artifacts 紧凑文件行，点击预览、行尾按钮直接下载
-	 * （与消息内 ArtifactCard 同一取数链路），无产物时保留空态占位；skills/MCP 需数据面支持（另行立项），不先上占位。 */
+	/** 资源面板：桌面为内容区容器内的圆角卡片右列（Layout 提供卡片壳与右上常驻开关，标题行
+	 * 不注入关闭按钮），移动端保留全屏覆盖层标题行。间距/圆角/字号对齐设计稿 68:28061：
+	 * 卡内边距 16、分区内边距 12/8，分区间 12px 间隔 + 左右内缩 4px 的 1px 虚线分隔
+	 * （稿内 gap 12 + 9px divider）、面板标题 16/500、分区标题 14/500、行文本 13/20。分区
+	 * （Agent 信息 / 记忆库 / 会话产物）用
+	 * details + .kit-collapse 折叠，默认展开；「会话产物」消费 chat.artifacts 紧凑文件行，
+	 * 点击预览、行尾按钮直接下载（与消息内 ArtifactCard 同一取数链路），无产物时保留空态占位；
+	 * skills/MCP 需数据面支持（另行立项），不先上占位。 */
 	const renderAsidePanel = ({ closeButton }: { closeButton: ReactNode }) => (
 		<div className="flex min-h-0 flex-1 flex-col">
-			{closeButton ? (
-				<div className="flex min-h-14 shrink-0 items-center gap-2 border-b border-[var(--kit-border-subtle)] px-4">
-					<span className="min-w-0 flex-1 truncate text-[length:var(--kit-text-label)] font-medium">
-						{t("header.asideTrigger")}
-					</span>
-					{closeButton}
-				</div>
-			) : null}
-			<div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:py-5">
+			<div className="flex min-h-14 shrink-0 items-center gap-2 border-b border-[var(--kit-border-subtle)] px-4 md:mt-4 md:min-h-8 md:border-b-0">
+				<span className="min-w-0 flex-1 truncate text-[length:var(--kit-text-heading)] font-medium">
+					{t("header.asideTrigger")}
+				</span>
+				{closeButton}
+			</div>
+			<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 md:pb-4 md:pt-3">
 				{agent ? (
 					<AsidePanelSections
 						agent={agent}
@@ -519,13 +521,15 @@ function ChatView({
 							/>
 						</span>
 					</div>
+					{/* 移动端资源面板开合保留页头入口（移动覆盖层无其他入口）；桌面开关由 Layout
+						常驻渲染在内容区右上，不随面板开合移动。 */}
 					<button
 						type="button"
 						aria-pressed={asideOpen}
 						aria-label={asideOpen ? t("header.asideCollapse") : t("header.asideExpand")}
 						title={asideOpen ? t("header.asideCollapse") : t("header.asideExpand")}
 						onClick={() => setAsideOpen((value) => !value)}
-						className={`grid size-9 shrink-0 place-items-center rounded-[var(--kit-radius-sm)] transition-colors hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] ${
+						className={`grid size-9 shrink-0 place-items-center rounded-[var(--kit-radius-sm)] transition-colors hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] md:hidden ${
 							asideOpen ? "bg-[var(--kit-bg-subtle)] text-[var(--kit-fg)]" : "text-[var(--kit-fg-muted)]"
 						}`}
 					>

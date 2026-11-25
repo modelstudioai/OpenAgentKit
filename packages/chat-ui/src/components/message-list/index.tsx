@@ -503,7 +503,7 @@ export function MessageList({
 			<section
 				ref={viewportRef}
 				aria-label={strings.listAriaLabel}
-				className={`min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${variant === "workspace" ? `px-4 md:px-6${anchorRail ? " md:pr-12" : ""}` : "p-4 pb-2"}${className ? ` ${className}` : ""}`}
+				className={`min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${variant === "workspace" ? `px-4 md:px-2.5${anchorRail ? " md:pr-12" : ""}` : "p-4 pb-2"}${className ? ` ${className}` : ""}`}
 				onScroll={(event) => {
 					if (!active) return;
 					virtual.handleScroll();

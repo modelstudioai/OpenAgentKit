@@ -60,6 +60,7 @@ function dialogStatusLabel(thread: ChatAgentThread, elapsed: string | null, stri
 /**
  * 右栏「子 Agent」分区：当前会话用到的子 Agent 按展示名去重，展开看每次派发；
  * 点任务行打开执行记录弹窗（读子线程自身事件，不依赖主消息流加载）。无数据不渲染。
+ * 渲染时自带分区间虚线分隔线（与体验页资源面板分区同规格，68:28061）。
  */
 export function SubAgentPanel({
 	multiAgent,
@@ -80,15 +81,15 @@ export function SubAgentPanel({
 	return (
 		<>
 			{groups.length > 0 ? (
-				<details open className={`kit-collapse group/subpanel mt-6 min-w-0 ${className}`}>
+				<div aria-hidden className="mx-1 my-1 border-t border-dashed border-[var(--kit-border)]" />
+			) : null}
+			{groups.length > 0 ? (
+				<details open className={`kit-collapse group/subpanel min-w-0 pt-3 pb-2 ${className}`}>
 					<summary
-						className={`-mx-2 flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden ${rowTransition}`}
+						className={`flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-control)] px-2 py-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden ${rowTransition}`}
 					>
-						<span className="text-[length:var(--kit-text-label)] font-medium text-[var(--kit-fg-muted)]">
-							{strings.label}
-						</span>
-						<span className="text-[length:var(--kit-text-meta)] text-[var(--kit-fg-muted)] tabular-nums">
-							{format(strings.dotCount, { count: groups.length })}
+						<span className="text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-medium text-[var(--kit-fg)]">
+							{strings.label} {groups.length}
 						</span>
 						<svg
 							aria-hidden="true"
@@ -103,7 +104,7 @@ export function SubAgentPanel({
 							<path d="m9 6 6 6-6 6" />
 						</svg>
 					</summary>
-					<ul className="mt-1.5 flex flex-col">
+					<ul className="mt-2 flex flex-col">
 						{groups.map((group) => (
 							<li key={group.name}>
 								<details className="kit-collapse group/sa">

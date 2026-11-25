@@ -12,7 +12,7 @@ export interface LayoutSidebarControls {
 }
 
 export interface LayoutAsideControls {
-	/** 面板头关闭按钮：仅移动端覆盖层注入（Dialog.Close）；桌面端为 null，开合只经页头的面板开关。 */
+	/** 面板头关闭按钮：仅移动端覆盖层注入（Dialog.Close）；桌面端为 null——开关由 Layout 常驻渲染在内容区右上。 */
 	closeButton: ReactNode;
 }
 
@@ -191,7 +191,51 @@ function renderAside(aside: LayoutProps["aside"], controls: LayoutAsideControls)
 	return typeof aside === "function" ? aside(controls) : aside;
 }
 
-/** 桌面停靠右列：页头之下、与正文同面（白色，不用灰面——灰色只留给左栏），开合走宽度过渡，内容保持挂载；收起后列宽 0 且不可聚焦。 */
+/** 桌面内容区右上的面板开关（32 pill，设计稿 68:28064）：常驻同一坐标，不随面板开合
+ * 移动——展开时覆盖在面板标题栏右端，收起后留在原位成为展开入口；不依赖 Dialog。
+ * top-6 对齐标题栏垂直中心（列上留白 8 + 面板卡顶距 16 + 32px 标题栏半高 16）。 */
+function AsideToggleButton({
+	label,
+	strings,
+	open,
+	onToggle,
+}: {
+	label: string;
+	strings: LayoutStrings;
+	open: boolean;
+	onToggle: () => void;
+}) {
+	const aria = open ? format(strings.closeAria, { label }) : format(strings.openAria, { label });
+	return (
+		<button
+			type="button"
+			aria-label={aria}
+			title={aria}
+			onClick={onToggle}
+			className="absolute top-6 right-10 z-10 grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
+		>
+			{/* 面板开关 16px 图标：lucide panel-right 等价形（稿内矢量未导出路径，语义一致）。 */}
+			<svg
+				aria-hidden="true"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				strokeWidth="1.5"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				className="size-4"
+			>
+				<rect width="18" height="18" x="3" y="3" rx="2" />
+				<path d="M15 3v18" />
+				<path d="m8 9 3 3-3 3" />
+			</svg>
+		</button>
+	);
+}
+
+/** 桌面停靠右列：页头之下、与正文同处内容区容器（白底圆角块）内——列内上 8 右 24 下 8 留白，
+ * 面板本体是与容器同圆角的内嵌灰卡（--kit-aside-card，设计稿 301:40733），开合走宽度过渡，内容保持挂载；
+ * 收起后列宽 0 且不可聚焦。 */
 function DesktopAside({ open, children }: { open: boolean; children: ReactNode }) {
 	return (
 		<div
@@ -200,33 +244,32 @@ function DesktopAside({ open, children }: { open: boolean; children: ReactNode }
 		>
 			<div
 				inert={!open || undefined}
-				className="flex h-full w-[var(--kit-aside-width)] min-h-0 flex-col bg-[var(--kit-bg)] transition-[opacity,transform] duration-[var(--kit-duration-base)] ease-[var(--kit-ease-out)] motion-reduce:transition-none"
+				className="flex h-full w-[var(--kit-aside-width)] min-h-0 flex-col pb-2 pr-6 pt-2 transition-[opacity,transform] duration-[var(--kit-duration-base)] ease-[var(--kit-ease-out)] motion-reduce:transition-none"
 				style={open ? undefined : { opacity: 0, transform: "translateX(12px)" }}
 			>
-				{children}
+				<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--kit-radius-panel)] border border-[var(--kit-border)] bg-[var(--kit-aside-card)]">
+					{children}
+				</div>
 			</div>
 		</div>
 	);
 }
 
-/** 面板区域：桌面为 main 内通高右列，移动端为右滑入的全屏覆盖层（Portal）。 */
-function AsideRegion({
-	isMobile,
+/** 移动端资源面板覆盖层：右滑入的全屏弹层（Portal，挂容器）；桌面面板由 DesktopAside
+ * 在内容区容器内渲染，不走弹层。 */
+function MobileAsideOverlay({
 	container,
 	open,
 	label,
 	onOpenChange,
 	children,
 }: {
-	isMobile: boolean;
 	container: HTMLDivElement | null;
 	open: boolean;
 	label: string;
 	onOpenChange?: (open: boolean) => void;
 	children: ReactNode;
 }) {
-	if (!children) return null;
-	if (!isMobile) return <DesktopAside open={open}>{children}</DesktopAside>;
 	if (!container) return null;
 	return (
 		<Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -305,6 +348,7 @@ export function Layout({
 	const asideText = asideLabel ?? strings.asideLabel;
 	const isMobile = useIsMobile();
 	const hasSidebar = sidebar !== null && sidebar !== undefined;
+	const hasAside = aside !== null && aside !== undefined;
 	const [open, setOpen] = useState(false);
 	const [container, setContainer] = useState<HTMLDivElement | null>(null);
 	useVisualViewport(container, isMobile && fitViewport);
@@ -338,20 +382,43 @@ export function Layout({
 					sidebarContent={sidebarContent}
 					dialogs={dialogs}
 				/>
-				<main className="flex min-h-0 min-w-0 flex-1 flex-col">
-					<LayoutHeader header={header} menuToggle={menuToggle} isMobile={isMobile} mobileTitle={mobileTitle} />
-					<div className="flex min-h-0 min-w-0 flex-1">
-						<div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
-						<AsideRegion
-							isMobile={isMobile}
-							container={container}
-							open={asideOpen}
-							label={asideText}
-							onOpenChange={onAsideOpenChange}
-						>
-							{asideContent}
-						</AsideRegion>
-					</div>
+				<main className="flex min-h-0 min-w-0 flex-1 flex-col md:bg-[var(--kit-bg-subtle)]">
+					{isMobile ? (
+						<>
+							<LayoutHeader header={header} menuToggle={menuToggle} isMobile={isMobile} mobileTitle={mobileTitle} />
+							<div className="flex min-h-0 min-w-0 flex-1">
+								<div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+								<MobileAsideOverlay
+									container={container}
+									open={asideOpen}
+									label={asideText}
+									onOpenChange={onAsideOpenChange}
+								>
+									{asideContent}
+								</MobileAsideOverlay>
+							</div>
+						</>
+					) : (
+						/* 内容区容器（设计稿 301:40733）：上 12 右 12 下 8 左 0，左缘贴侧导航；
+						 * 灰面由 main 提供，内部白底圆角块包住页头、正文与资源面板（页头属于圆角区域）。 */
+						<div className="flex min-h-0 min-w-0 flex-1 flex-col pb-2 pr-3 pt-3">
+							<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--kit-radius-panel)] bg-[var(--kit-bg)]">
+								<LayoutHeader header={header} menuToggle={menuToggle} isMobile={isMobile} mobileTitle={mobileTitle} />
+								<div className="relative flex min-h-0 min-w-0 flex-1">
+									{hasAside ? (
+										<AsideToggleButton
+											label={asideText}
+											strings={strings}
+											open={asideOpen}
+											onToggle={() => onAsideOpenChange?.(!asideOpen)}
+										/>
+									) : null}
+									<div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+									{hasAside ? <DesktopAside open={asideOpen}>{asideContent}</DesktopAside> : null}
+								</div>
+							</div>
+						</div>
+					)}
 				</main>
 			</div>
 		</Dialog.Root>

@@ -21,15 +21,33 @@ function artifactBadge(name: string | undefined, type: string | undefined): stri
 	return extension.slice(0, 4) || "FILE";
 }
 
-/** 资源面板「Agent 信息」分区：标题行点击折叠，内容为名称与描述（.kit-collapse 高度过渡）。 */
+/** 分区间虚线分隔线：设计稿 68:28061 的 DropdownItem divider（1px、左右内缩 4px、上下 4px 呼吸）。
+ * 放在各分区自身 fragment 里，随空分区一起不渲染。 */
+function SectionDivider() {
+	return <div aria-hidden className="mx-1 my-1 border-t border-dashed border-[var(--kit-border)]" />;
+}
+
+/** Agent 分区行首图标：lucide bot 等价形（24 viewBox、1.5 描边、currentColor，与资源行图标同族）。 */
+const BotIcon = ({ className }: { className: string }) => (
+	<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className={className}>
+		<path strokeLinecap="round" strokeLinejoin="round" d="M12 8V4H8" />
+		<rect x="4" y="8" width="16" height="12" rx="2" />
+		<path strokeLinecap="round" strokeLinejoin="round" d="M2 14h2" />
+		<path strokeLinecap="round" strokeLinejoin="round" d="M20 14h2" />
+		<path strokeLinecap="round" strokeLinejoin="round" d="M15 13v2" />
+		<path strokeLinecap="round" strokeLinejoin="round" d="M9 13v2" />
+	</svg>
+);
+
+/** 资源面板「Agent 信息」分区：标题行点击折叠，内容为 Agent 行（图标 + 名称）与描述（.kit-collapse 高度过渡）。 */
 import { useTranslation } from "react-i18next";
 
 function AsideAgentSection({ name, description }: { name: string; description: string | undefined }) {
 	const { t } = useTranslation("chat");
 	return (
-		<details open className="kit-collapse group/agent min-w-0">
-			<summary className="-mx-2 flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
-				<span className="text-[length:var(--kit-text-label)] font-medium text-[var(--kit-fg-muted)]">
+		<details open className="kit-collapse group/agent min-w-0 pt-3 pb-2">
+			<summary className="flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-control)] px-2 py-0 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
+				<span className="text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-medium text-[var(--kit-fg)]">
 					{t("aside.agentInfo")}
 				</span>
 				<svg
@@ -45,10 +63,15 @@ function AsideAgentSection({ name, description }: { name: string; description: s
 					<path d="m9 6 6 6-6 6" />
 				</svg>
 			</summary>
-			<div className="mt-1.5 min-w-0">
-				<div className="text-[length:var(--kit-text-label)] font-medium text-[var(--kit-fg)]">{name}</div>
+			<div className="mt-2 min-w-0">
+				<div className="flex min-h-9 items-center gap-2 rounded-[var(--kit-radius-control)] px-3 py-1.5">
+					<BotIcon className="size-4 shrink-0 text-[var(--kit-fg-muted)]" />
+					<div className="min-w-0 truncate text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg)]">
+						{name}
+					</div>
+				</div>
 				{description ? (
-					<p className="mt-1 text-[length:var(--kit-text-label)] leading-6 text-[var(--kit-fg-muted)] [overflow-wrap:anywhere]">
+					<p className="mt-1 px-3 text-[length:var(--kit-text-label)] leading-6 text-[var(--kit-fg-muted)] [overflow-wrap:anywhere]">
 						{description}
 					</p>
 				) : null}
@@ -70,85 +93,84 @@ function AsideArtifactsSection({
 }) {
 	const { t } = useTranslation("chat");
 	return (
-		<details open className="kit-collapse group/artifacts mt-6 min-w-0">
-			<summary className="-mx-2 flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
-				<span className="text-[length:var(--kit-text-label)] font-medium text-[var(--kit-fg-muted)]">
-					{t("aside.artifacts")}
-				</span>
-				{artifacts.length > 0 ? (
-					<span className="text-[length:var(--kit-text-meta)] text-[var(--kit-fg-muted)] tabular-nums">
-						· {artifacts.length}
+		<>
+			<SectionDivider />
+			<details open className="kit-collapse group/artifacts min-w-0 pt-3 pb-2">
+				<summary className="flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-control)] px-2 py-0 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
+					<span className="text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-medium text-[var(--kit-fg)]">
+						{t("aside.artifacts")}
+						{artifacts.length > 0 ? ` ${artifacts.length}` : ""}
 					</span>
-				) : null}
-				<svg
-					aria-hidden="true"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					strokeWidth="1.5"
-					strokeLinecap="round"
-					strokeLinejoin="round"
-					className="ml-auto size-3.5 shrink-0 text-[var(--kit-fg-muted)] transition-transform duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none group-open/artifacts:rotate-90"
-				>
-					<path d="m9 6 6 6-6 6" />
-				</svg>
-			</summary>
-			{artifacts.length > 0 ? (
-				<ul className="mt-1.5 flex flex-col">
-					{artifacts.map((artifact) => {
-						const name = artifact.filename ?? artifact.file_id;
-						return (
-							<li
-								key={artifact.file_id}
-								className="flex items-center gap-1 rounded-[var(--kit-radius-sm)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-bg-subtle)]"
-							>
-								<button
-									type="button"
-									title={name}
-									aria-label={t("aside.openFile", { name })}
-									onClick={() => onArtifactOpen(artifact.file_id, artifact.content_type)}
-									className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-[var(--kit-radius-sm)] px-1.5 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
+					<svg
+						aria-hidden="true"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						strokeWidth="1.5"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+						className="ml-auto size-3.5 shrink-0 text-[var(--kit-fg-muted)] transition-transform duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none group-open/artifacts:rotate-90"
+					>
+						<path d="m9 6 6 6-6 6" />
+					</svg>
+				</summary>
+				{artifacts.length > 0 ? (
+					<ul className="mt-2 flex flex-col gap-0.5">
+						{artifacts.map((artifact) => {
+							const name = artifact.filename ?? artifact.file_id;
+							return (
+								<li
+									key={artifact.file_id}
+									className="flex items-center gap-1 rounded-[var(--kit-radius-control)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-bg-subtle)]"
 								>
-									<span
-										aria-hidden
-										className="grid size-7 shrink-0 place-items-center rounded-[var(--kit-radius-xs)] bg-[var(--kit-bg-subtle)] text-[9px] font-semibold text-[var(--kit-fg-muted)]"
+									<button
+										type="button"
+										title={name}
+										aria-label={t("aside.openFile", { name })}
+										onClick={() => onArtifactOpen(artifact.file_id, artifact.content_type)}
+										className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-[var(--kit-radius-control)] px-3 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
 									>
-										{artifactBadge(artifact.filename, artifact.content_type)}
-									</span>
-									<span className="min-w-0 flex-1 truncate text-[length:var(--kit-text-label)] text-[var(--kit-fg)]">
-										{name}
-									</span>
-								</button>
-								<button
-									type="button"
-									aria-label={t("aside.downloadFile", { name })}
-									title={t("aside.download")}
-									onClick={() => onArtifactDownload(artifact.file_id)}
-									className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
-								>
-									<svg
-										aria-hidden="true"
-										viewBox="0 0 24 24"
-										fill="none"
-										stroke="currentColor"
-										strokeWidth="1.5"
-										strokeLinecap="round"
-										strokeLinejoin="round"
-										className="size-3.5"
+										<span
+											aria-hidden
+											className="grid size-6 shrink-0 place-items-center rounded-[var(--kit-radius-xs)] bg-[var(--kit-bg-subtle)] text-[9px] font-semibold text-[var(--kit-fg-muted)]"
+										>
+											{artifactBadge(artifact.filename, artifact.content_type)}
+										</span>
+										<span className="min-w-0 flex-1 truncate text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg)]">
+											{name}
+										</span>
+									</button>
+									<button
+										type="button"
+										aria-label={t("aside.downloadFile", { name })}
+										title={t("aside.download")}
+										onClick={() => onArtifactDownload(artifact.file_id)}
+										className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-[var(--kit-radius-control)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
 									>
-										<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
-									</svg>
-								</button>
-							</li>
-						);
-					})}
-				</ul>
-			) : (
-				<div className="mt-2 rounded-[var(--kit-radius-sm)] border border-dashed border-[var(--kit-border)] px-3 py-3 text-[length:var(--kit-text-caption)] leading-relaxed text-[var(--kit-fg-muted)]">
-					{t("aside.artifactsEmpty")}
-				</div>
-			)}
-		</details>
+										<svg
+											aria-hidden="true"
+											viewBox="0 0 24 24"
+											fill="none"
+											stroke="currentColor"
+											strokeWidth="1.5"
+											strokeLinecap="round"
+											strokeLinejoin="round"
+											className="size-3.5"
+										>
+											<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
+										</svg>
+									</button>
+								</li>
+							);
+						})}
+					</ul>
+				) : (
+					<div className="mt-2 rounded-[var(--kit-radius-sm)] border border-dashed border-[var(--kit-border)] px-3 py-3 text-[length:var(--kit-text-caption)] leading-relaxed text-[var(--kit-fg-muted)]">
+						{t("aside.artifactsEmpty")}
+					</div>
+				)}
+			</details>
+		</>
 	);
 }
 
@@ -241,46 +263,51 @@ function AsideResourceSection({ title, items }: { title: string; items: AgentRes
 	const { t } = useTranslation("chat");
 	if (items.length === 0) return null;
 	return (
-		<details open className="kit-collapse group/res mt-6 min-w-0">
-			<summary className="-mx-2 flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
-				<span className="text-[length:var(--kit-text-label)] font-medium text-[var(--kit-fg-muted)]">{title}</span>
-				<span className="text-[length:var(--kit-text-meta)] text-[var(--kit-fg-muted)] tabular-nums">
-					· {items.length}
-				</span>
-				<svg
-					aria-hidden="true"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					strokeWidth="1.5"
-					strokeLinecap="round"
-					strokeLinejoin="round"
-					className="ml-auto size-3.5 shrink-0 text-[var(--kit-fg-muted)] transition-transform duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none group-open/res:rotate-90"
-				>
-					<path d="m9 6 6 6-6 6" />
-				</svg>
-			</summary>
-			<ul className="mt-1.5 flex flex-col">
-				{items.map((item) => {
-					const Icon = RESOURCE_ICONS[item.kind];
-					return (
-						<li key={`${item.kind}:${item.name}`} className="rounded-[var(--kit-radius-sm)] px-1.5 py-1.5">
-							<div className="flex items-center gap-1.5">
-								<Icon className="size-3.5 shrink-0 text-[var(--kit-fg-muted)]" />
-								<div className="truncate text-[length:var(--kit-text-label)] font-medium text-[var(--kit-fg)]">
-									{item.name}
+		<>
+			<SectionDivider />
+			<details open className="kit-collapse group/res min-w-0 pt-3 pb-2">
+				<summary className="flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-control)] px-2 py-0 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
+					<span className="text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-medium text-[var(--kit-fg)]">
+						{title} {items.length}
+					</span>
+					<svg
+						aria-hidden="true"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						strokeWidth="1.5"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+						className="ml-auto size-3.5 shrink-0 text-[var(--kit-fg-muted)] transition-transform duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none group-open/res:rotate-90"
+					>
+						<path d="m9 6 6 6-6 6" />
+					</svg>
+				</summary>
+				<ul className="mt-2 flex flex-col gap-0.5">
+					{items.map((item) => {
+						const Icon = RESOURCE_ICONS[item.kind];
+						return (
+							<li
+								key={`${item.kind}:${item.name}`}
+								className="flex min-h-9 items-center rounded-[var(--kit-radius-control)] px-3 py-1.5"
+							>
+								<div className="flex min-w-0 flex-1 items-center gap-2">
+									<Icon className="size-4 shrink-0 text-[var(--kit-fg-muted)]" />
+									<div className="truncate text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg)]">
+										{item.name}
+									</div>
+									{item.permission ? (
+										<span className="ml-auto shrink-0 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">
+											{t(PERMISSION_KEYS[item.permission])}
+										</span>
+									) : null}
 								</div>
-								{item.permission ? (
-									<span className="ml-auto shrink-0 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">
-										{t(PERMISSION_KEYS[item.permission])}
-									</span>
-								) : null}
-							</div>
-						</li>
-					);
-				})}
-			</ul>
-		</details>
+							</li>
+						);
+					})}
+				</ul>
+			</details>
+		</>
 	);
 }
 
@@ -290,43 +317,45 @@ function AsideMemoryStoresSection({ stores }: { stores: AgentMemoryStore[] | nul
 	const { t } = useTranslation("chat");
 	if (!stores?.length) return null;
 	return (
-		<details open className="kit-collapse group/memory mt-6 min-w-0">
-			<summary className="-mx-2 flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
-				<span className="text-[length:var(--kit-text-label)] font-medium text-[var(--kit-fg-muted)]">
-					{t("aside.resources.memory")}
-				</span>
-				<span className="text-[length:var(--kit-text-meta)] text-[var(--kit-fg-muted)] tabular-nums">
-					· {stores.length}
-				</span>
-				<svg
-					aria-hidden="true"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					strokeWidth="1.5"
-					strokeLinecap="round"
-					strokeLinejoin="round"
-					className="ml-auto size-3.5 shrink-0 text-[var(--kit-fg-muted)] transition-transform duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none group-open/memory:rotate-90"
-				>
-					<path d="m9 6 6 6-6 6" />
-				</svg>
-			</summary>
-			<ul className="mt-1.5 flex flex-col gap-3">
-				{stores.map((store) => (
-					<li key={store.name} className="min-w-0 px-1.5">
-						<div className="text-[length:var(--kit-text-label)] font-medium text-[var(--kit-fg)]">{store.name}</div>
-						{store.description ? (
-							<Tooltip
-								className="mt-0.5 block truncate text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]"
-								content={store.description}
-								overflowOnly
-							>
-								{store.description}
-							</Tooltip>
-						) : null}
-					</li>
-				))}
-			</ul>
-		</details>
+		<>
+			<SectionDivider />
+			<details open className="kit-collapse group/memory min-w-0 pt-3 pb-2">
+				<summary className="flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-control)] px-2 py-0 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
+					<span className="text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-medium text-[var(--kit-fg)]">
+						{t("aside.resources.memory")} {stores.length}
+					</span>
+					<svg
+						aria-hidden="true"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						strokeWidth="1.5"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+						className="ml-auto size-3.5 shrink-0 text-[var(--kit-fg-muted)] transition-transform duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none group-open/memory:rotate-90"
+					>
+						<path d="m9 6 6 6-6 6" />
+					</svg>
+				</summary>
+				<ul className="mt-2 flex flex-col gap-3">
+					{stores.map((store) => (
+						<li key={store.name} className="min-w-0 px-3">
+							<div className="text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg)]">
+								{store.name}
+							</div>
+							{store.description ? (
+								<Tooltip
+									className="mt-0.5 block truncate text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]"
+									content={store.description}
+									overflowOnly
+								>
+									{store.description}
+								</Tooltip>
+							) : null}
+						</li>
+					))}
+				</ul>
+			</details>
+		</>
 	);
 }

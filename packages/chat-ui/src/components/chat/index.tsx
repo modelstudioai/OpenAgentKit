@@ -8,10 +8,11 @@ import { Sender, type SenderRef, type SenderSelection, type SenderSkill, SkillGl
 import { Suggestion } from "../suggestion/index.tsx";
 import chatStrings, { type ChatStrings } from "./strings.ts";
 
-/** workspace 变体的水平内缩；开锚点栏时右侧与消息区同留 md:pr-12 刻度位，让审批提示、
- * 输入区与消息列共用同一居中基准（否则 48rem 列中心差 12px，输入框和消息不对齐）。 */
+/** workspace 变体的水平内缩（桌面 10px，设计稿 68:22854 聊天列）；开锚点栏时右侧与消息区
+ * 同留 md:pr-12 刻度位，让审批提示、输入区与消息列共用同一居中基准（否则列中心差 12px，
+ * 输入框和消息不对齐）。 */
 function workspacePad(variant: "default" | "workspace", anchorRail: boolean): string {
-	return variant === "workspace" ? `px-4 md:px-6${anchorRail ? " md:pr-12" : ""}` : "";
+	return variant === "workspace" ? `px-4 md:px-2.5${anchorRail ? " md:pr-12" : ""}` : "";
 }
 
 /** 对话组合：MessageList 负责列表与滚动，Sender 负责输入（H5 同包）。 */
@@ -128,7 +129,7 @@ export function Chat({
 				<div
 					className={`shrink-0 pb-[max(var(--kit-space-3),env(safe-area-inset-bottom))] ${
 						variant === "workspace"
-							? `pt-2 ${workspacePad(variant, anchorRail)} md:pb-[max(var(--kit-space-6),env(safe-area-inset-bottom))]`
+							? `pt-8 ${workspacePad(variant, anchorRail)} md:pb-[max(var(--kit-space-6),env(safe-area-inset-bottom))]`
 							: "border-t border-[var(--kit-border-subtle)] px-3 pt-3"
 					}`}
 				>
