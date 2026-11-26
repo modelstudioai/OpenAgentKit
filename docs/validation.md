@@ -17,7 +17,7 @@
 | Web | `pnpm --filter web test` | 配置、身份隔离、宿主适配及页面纯逻辑 |
 | Web Vue | `pnpm --filter web-vue test` | Vue 版登录、身份生命周期与页面纯逻辑；共享体验类 E2E |
 | 文档站 | `pnpm --filter storybook test` | 接口文档与 Skill 链接；页面内容/预览另由静态构建及浏览器验证 |
-| 开发 Skill | `pnpm check:skills` / `pnpm typecheck:skills` / `pnpm test:skills` | 公开 API、生成漂移、示例编译、离线包及浏览器边界 |
+| 开发 Skill | `pnpm check:skills` / `pnpm typecheck:skills` / `pnpm test:skills` | 公开 API、生成漂移、示例编译、离线包、项目 copy-in 及浏览器边界 |
 | web / console E2E | `pnpm e2e` | 对话、重连、归档/删除、附件、管理端 plan → 确认 → 执行 |
 
 > Provider HTTP/SSE 合同由 gateway 层 fixture 保护；上层 hooks 测试不重复断言同一份映射。
@@ -58,7 +58,8 @@ pnpm --filter storybook prebuild
 `pnpm --filter storybook build` 生成静态 `out/` 和搜索索引。包、页数与版本以当前清单及产物为准，
 不以旧 CI 子树、历史包名或固定页数作为验收条件。
 
-Mock 端到端（首次选择 Mock；已有 `.env` 时先确认 `KIT_GATEWAY=mock`）：
+Mock 端到端首次选择 Mock。已有 `.env` 时先确认 `KIT_GATEWAY=mock`。
+涉及成员密码登录的回归将 `KIT_AUTH_MODE` 显式设为 `member`。
 
 ```bash
 pnpm start
