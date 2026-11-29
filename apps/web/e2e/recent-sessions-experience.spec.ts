@@ -136,7 +136,7 @@ test("最近：从广场打开后保持来源高亮，分组与抽屉切换不�
 	const created = await page.request.post("/api/kit/sessions", { data: { agent_slug: slug, title } });
 	expect(created.ok()).toBe(true);
 	const { data: session } = await created.json();
-	await page.goto("/");
+	await page.goto("/?view=plaza");
 	await expect(page.getByRole("heading", { name: "Agent 广场", exact: true })).toBeVisible();
 	await openSessionList(page);
 	const groupToggle = page.getByTestId(`sidebar-group-${slug}`);

@@ -74,8 +74,9 @@ test("分组：展开才读取十条，触底分页且独立缓存，较早会�
 	expect(tokens).toEqual([]);
 	expect(smallTokens).toEqual([]);
 	await page.getByTestId("sidebar-new-chat").click();
-	await expect(page.getByTestId(`new-recent-${small}`)).toBeVisible();
-	await page.getByTestId(`new-recent-${large}`).click();
+	await page.getByTestId("agent-selector-trigger").click();
+	await expect(page.getByTestId(`agent-option-${small}`)).toBeVisible();
+	await page.getByTestId(`agent-option-${large}`).click();
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 	await openSessionList(page);
 	expect(tokens).toEqual([]);
@@ -253,10 +254,8 @@ test("状态：切到新会话后，后台回合完成会清除 loading 标记",
 		.locator("..");
 	await expect(startedRow.getByRole("img", { name: "生成中" })).toBeVisible();
 	await page.getByTestId("sidebar-new-chat").click();
-	await page
-		.getByTestId("plaza-card-" + slug)
-		.getByRole("button", { name: "开始体验", exact: true })
-		.click();
+	await page.getByTestId("agent-selector-trigger").click();
+	await page.getByTestId("agent-option-" + slug).click();
 	await page.getByLabel("消息输入").fill("hi");
 	await page.getByRole("button", { name: "发送", exact: true }).click();
 	await expect(page).toHaveURL(/session=/);

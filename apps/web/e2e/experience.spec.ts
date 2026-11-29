@@ -16,8 +16,8 @@ test("体验外壳：侧栏常驻广场与聊天，usage 深链可达且不溢�
 			.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth))
 			.toBe(true);
 	};
-	// 广场（默认首页）：侧栏可见且广场导航处于选中态；桌面无抽屉开关。
-	await page.goto(`/?api=${encodeURIComponent(apiBase)}`);
+	// 广场（?view=plaza 深链；默认首页已是新任务页）：侧栏可见且广场导航处于选中态；桌面无抽屉开关。
+	await page.goto(`/?view=plaza&api=${encodeURIComponent(apiBase)}`);
 	await expect(page).toHaveTitle("OpenAgentKit");
 	await expect(page.getByRole("heading", { name: "Agent 广场", exact: true })).toBeVisible();
 	const sidebar = page.getByTestId("experience-sidebar");
@@ -722,7 +722,7 @@ test("会话归档与删除：两段式确认闸门 + 列表刷新", async ({ pa
 		.locator("xpath=ancestor::div[contains(@class,'group/session')]")
 		.getByRole("button", { name: "更多操作", exact: true })
 		.click();
-	await page.getByRole("menuitem", { name: "删除", exact: true }).click();
+	await page.getByRole("menuitem", { name: "永久删除", exact: true }).click();
 	await expect(page.getByRole("alertdialog", { name: "删除会话" })).toBeVisible();
 	await page.getByRole("alertdialog", { name: "删除会话" }).getByRole("button", { name: "确认" }).click();
 	await expect(sidebar.getByRole("button", { name: "更多操作" })).toHaveCount(0, { timeout: 10_000 });

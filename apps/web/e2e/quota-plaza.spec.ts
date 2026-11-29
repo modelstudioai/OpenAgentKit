@@ -35,7 +35,8 @@ test("广场首页：卡片渲染 + 分类 tab 过滤 + 点卡进聊天", async 
 
 	// 同一轮 e2e 里 experience.spec 先跑并共享同一 server/DB：popular 会被带用量的历史条目占满，
 	// 因此默认（精选）tab 只断言 featured 条目与分区标题；分类 tab 才是 coder 的确定性入口。
-	await page.goto("/");
+	// 默认首页已是新任务页，广场走显式深链（见 use-route.ts 解析规则）。
+	await page.goto("/?view=plaza");
 	await expect(page.getByText("同学们都在用").first()).toBeVisible({ timeout: 15_000 });
 	await expect(page.getByTestId(`plaza-card-${writer}`)).toBeVisible();
 
