@@ -297,6 +297,83 @@ export function AttachmentSender({
 }
 ```
 
+## cascade-menu.tsx
+
+[源文件](../examples/cascade-menu.tsx)
+
+```tsx
+import {
+	CascadeMenu,
+	CascadeMenuContent,
+	CascadeMenuItem,
+	CascadeMenuSeparator,
+	CascadeMenuSub,
+	CascadeMenuSubContent,
+	CascadeMenuSubTrigger,
+	CascadeMenuTrigger,
+} from "@openagentpack/kit-chat-ui";
+
+const PROJECTS = ["市场洞察", "增长实验", "客户成功"];
+
+// 会话行尾「更多操作」级联菜单：224 宽弹层（w-56）、32 高条目、危险区前实线分隔线；
+// 弹层右悬挂在正文上的偏移由 align/sideOffset/alignOffset 配置，二级子面板同。
+export function SessionCascadeMenu() {
+	return (
+		<CascadeMenu>
+			<CascadeMenuTrigger asChild>
+				<button
+					type="button"
+					aria-label="更多操作"
+					className="grid size-9 place-items-center rounded-[var(--kit-radius-sm)]"
+				>
+					<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="size-4">
+						<circle cx="5" cy="12" r="1.5" />
+						<circle cx="12" cy="12" r="1.5" />
+						<circle cx="19" cy="12" r="1.5" />
+					</svg>
+				</button>
+			</CascadeMenuTrigger>
+			<CascadeMenuContent className="w-56" alignOffset={48}>
+				<CascadeMenuItem icon={<span aria-hidden="true">✏️</span>} onSelect={() => undefined}>
+					重命名
+				</CascadeMenuItem>
+				<CascadeMenuItem icon={<span aria-hidden="true">📌</span>} onSelect={() => undefined}>
+					置顶
+				</CascadeMenuItem>
+				<CascadeMenuSub>
+					<CascadeMenuSubTrigger icon={<span aria-hidden="true">📂</span>}>移到项目</CascadeMenuSubTrigger>
+					<CascadeMenuSubContent className="w-56">
+						{PROJECTS.map((project) => (
+							<CascadeMenuItem key={project} onSelect={() => undefined}>
+								{project}
+							</CascadeMenuItem>
+						))}
+					</CascadeMenuSubContent>
+				</CascadeMenuSub>
+				<CascadeMenuItem icon={<span aria-hidden="true">⬇️</span>} onSelect={() => undefined}>
+					导出对话记录
+				</CascadeMenuItem>
+				<CascadeMenuItem
+					icon={<span aria-hidden="true">📋</span>}
+					onSelect={() => {
+						void navigator.clipboard.writeText("session-id").catch(() => undefined);
+					}}
+				>
+					复制 ID
+				</CascadeMenuItem>
+				<CascadeMenuItem icon={<span aria-hidden="true">🗄️</span>} onSelect={() => undefined}>
+					归档
+				</CascadeMenuItem>
+				<CascadeMenuSeparator />
+				<CascadeMenuItem danger icon={<span aria-hidden="true">🗑️</span>} onSelect={() => undefined}>
+					永久删除
+				</CascadeMenuItem>
+			</CascadeMenuContent>
+		</CascadeMenu>
+	);
+}
+```
+
 ## chat-runtime.tsx
 
 [源文件](../examples/chat-runtime.tsx)
@@ -348,6 +425,101 @@ export function SessionChat({ sessionId, skills }: { sessionId: string | null; s
 						: null
 				}
 			/>
+		</div>
+	);
+}
+```
+
+## composer-menu.tsx
+
+[源文件](../examples/composer-menu.tsx)
+
+```tsx
+import {
+	IconStack,
+	Menu,
+	MenuContent,
+	MenuItem,
+	MenuLabel,
+	MenuSeparator,
+	MenuSub,
+	MenuSubContent,
+	MenuSubTrigger,
+	MenuTrigger,
+	PillButton,
+	Switch,
+} from "@openagentpack/kit-chat-ui";
+import { useState } from "react";
+
+const SKILLS = [
+	{ id: "bpms", name: "BPMS 审批", description: "每当用户请求查询或处理审批单据时…" },
+	{ id: "report", name: "报表生成", description: "根据当前会话数据生成图表与导出" },
+];
+
+const CONNECTORS = [
+	{ id: "oa", name: "OA" },
+	{ id: "crm", name: "CRM" },
+];
+
+// 业务输入框「添加」菜单：PillButton 触发，分组标题、二级技能、四段 anatomy 与行内开关组合。
+// 行内开关是纯视觉用法：包 aria-hidden + pointer-events-none + tabIndex=-1，状态业务持有。
+export function ComposerAddMenu() {
+	return (
+		<Menu>
+			<MenuTrigger asChild>
+				<PillButton>添加</PillButton>
+			</MenuTrigger>
+			<MenuContent className="w-80">
+				<MenuLabel>选择知识库</MenuLabel>
+				<MenuItem icon={<span aria-hidden="true">📘</span>} description="审批单据与制度文档" onSelect={() => undefined}>
+					制度知识库
+				</MenuItem>
+				<MenuItem
+					icon={<span aria-hidden="true">🔗</span>}
+					trailing={
+						<IconStack items={CONNECTORS.map((connector) => <span key={connector.id}>{connector.name}</span>)} />
+					}
+					onSelect={() => undefined}
+				>
+					连接器
+				</MenuItem>
+				<MenuSeparator dashed />
+				<MenuSub>
+					<MenuSubTrigger icon={<span aria-hidden="true">🧩</span>} description="把技能能力装配进当前会话">
+						技能
+					</MenuSubTrigger>
+					<MenuSubContent>
+						{SKILLS.map((skill) => (
+							<MenuItem key={skill.id} description={skill.description} onSelect={() => undefined}>
+								{skill.name}
+							</MenuItem>
+						))}
+					</MenuSubContent>
+				</MenuSub>
+				<MenuSeparator />
+				<MenuItem
+					active
+					onSelect={() => undefined}
+					trailing={
+						<span aria-hidden="true" className="pointer-events-none" tabIndex={-1}>
+							<Switch checked />
+						</span>
+					}
+				>
+					联网搜索
+				</MenuItem>
+			</MenuContent>
+		</Menu>
+	);
+}
+
+// 独立受控开关：状态业务持有，组件只回传 onCheckedChange。
+export function ModelDetailToggle() {
+	const [detail, setDetail] = useState(false);
+	return (
+		<div className="flex items-center gap-2 text-[length:var(--kit-text-label)] text-[var(--kit-fg)]">
+			<span>展示模型明细</span>
+			<Switch checked={detail} onCheckedChange={setDetail} aria-label="展示模型明细" />
 		</div>
 	);
 }
@@ -527,6 +699,7 @@ import {
 	MessageAnchorRail,
 	MessageListSkeleton,
 	SessionList,
+	SessionSearchDialog,
 	SessionSidebar,
 	StatusIndicator,
 	SubAgentPanel,
@@ -681,6 +854,47 @@ export function SessionNavigation(props: Pick<GeneralComponentsProps, "sessions"
 	);
 }
 
+// 全量检索弹窗：侧栏搜索框传 onOpenSearch 变触发按钮，query 与 items 接防抖后的后端检索。
+export function SessionSearchEntry(props: Pick<GeneralComponentsProps, "sessions" | "onSelect">) {
+	const [open, setOpen] = useState(false);
+	const [query, setQuery] = useState("");
+	const keyword = query.trim().toLowerCase();
+	const items = props.sessions
+		.filter(
+			(session) => !keyword || session.title?.toLowerCase().includes(keyword) || session.agent_slug.includes(keyword),
+		)
+		.map((session) => ({
+			id: session.session_id,
+			title: session.title || session.agent_slug,
+			meta: session.agent_slug,
+			date: session.last_event_at?.slice(0, 10) ?? session.created_at.slice(0, 10),
+		}));
+	return (
+		<aside className="flex min-h-0 w-72 flex-col border-r border-[var(--kit-border-subtle)] bg-[var(--kit-bg-subtle)]">
+			<SessionSidebar
+				groups={[
+					{ id: props.sessions[0]?.agent_slug ?? "agent", name: "助手", sessions: props.sessions, initialized: true },
+				]}
+				recent={{ sessions: props.sessions, initialized: true }}
+				activeId={null}
+				onOpenSearch={() => setOpen(true)}
+				onSelect={(session) => props.onSelect(session.session_id)}
+			/>
+			<SessionSearchDialog
+				open={open}
+				onOpenChange={(next) => {
+					setOpen(next);
+					if (!next) setQuery("");
+				}}
+				query={query}
+				onQueryChange={setQuery}
+				items={items}
+				onSelect={(item) => props.onSelect(item.id)}
+			/>
+		</aside>
+	);
+}
+
 export function ConnectionFailure({ onRetry }: Pick<GeneralComponentsProps, "onRetry">) {
 	return <ErrorState message="连接失败，已保留草稿。" onRetry={onRetry} />;
 }
@@ -787,6 +1001,121 @@ export function SubAgentPanelPreview() {
 		loadThreadEvents: async () => undefined,
 	};
 	return <SubAgentPanel multiAgent={multiAgent} />;
+}
+```
+
+## icons.tsx
+
+[源文件](../examples/icons.tsx)
+
+```tsx
+import {
+	BookIcon,
+	BrainIcon,
+	BrandBilibiliIcon,
+	EditIcon,
+	FileDescriptionIcon,
+	LayoutSidebarRightCollapseIcon,
+	PackageIcon,
+	PaperclipIcon,
+	SearchIcon,
+	SettingsIcon,
+	TextRecognitionIcon,
+	ToolIcon,
+	TrashIcon,
+	WorldIcon,
+} from "@openagentpack/kit-chat-ui";
+
+/** 图标默认继承父级文字色；color 可显式覆盖，推荐传冻结 token。 */
+export function IconGallery() {
+	return (
+		<div className="grid w-fit grid-cols-2 gap-x-6 gap-y-2 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
+			<span className="flex items-center gap-2">
+				<SearchIcon size={16} />
+				放大镜
+			</span>
+			<span className="flex items-center gap-2">
+				<SettingsIcon size={16} />
+				齿轮
+			</span>
+			<span className="flex items-center gap-2">
+				<EditIcon size={16} />
+				编辑
+			</span>
+			<span className="flex items-center gap-2">
+				<PaperclipIcon size={16} />
+				回形针
+			</span>
+			<span className="flex items-center gap-2">
+				<FileDescriptionIcon size={16} />
+				文档
+			</span>
+			<span className="flex items-center gap-2">
+				<BookIcon size={16} />
+				书本
+			</span>
+			<span className="flex items-center gap-2">
+				<BrainIcon size={16} />
+				大脑
+			</span>
+			<span className="flex items-center gap-2">
+				<WorldIcon size={16} />
+				地球
+			</span>
+			<span className="flex items-center gap-2">
+				<TextRecognitionIcon size={16} />
+				取景文字
+			</span>
+			<span className="flex items-center gap-2">
+				<ToolIcon size={16} />
+				扳手
+			</span>
+			<span className="flex items-center gap-2">
+				<PackageIcon size={20} />
+				包裹
+			</span>
+			<span className="flex items-center gap-2">
+				<LayoutSidebarRightCollapseIcon size={16} />
+				侧栏收起
+			</span>
+			<span className="flex items-center gap-2">
+				<BrandBilibiliIcon size={16} />
+				电视
+			</span>
+			<span className="flex items-center gap-2">
+				<TrashIcon size={16} color="var(--kit-danger)" />
+				删除
+			</span>
+		</div>
+	);
+}
+
+export function IconToolbar() {
+	return (
+		<div className="flex items-center gap-1">
+			<button
+				type="button"
+				aria-label="搜索"
+				className="grid size-8 place-items-center rounded-[var(--kit-radius-control)] hover:bg-[var(--kit-bg-subtle)]"
+			>
+				<SearchIcon size={16} />
+			</button>
+			<button
+				type="button"
+				aria-label="上传附件"
+				className="grid size-8 place-items-center rounded-[var(--kit-radius-control)] hover:bg-[var(--kit-bg-subtle)]"
+			>
+				<PaperclipIcon size={16} />
+			</button>
+			<button
+				type="button"
+				aria-label="删除"
+				className="grid size-8 place-items-center rounded-[var(--kit-radius-control)] hover:bg-[var(--kit-bg-subtle)]"
+			>
+				<TrashIcon size={16} color="var(--kit-danger)" />
+			</button>
+		</div>
+	);
 }
 ```
 

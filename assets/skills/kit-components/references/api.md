@@ -28,6 +28,7 @@
 - [EmptyState](#emptystate)
 - [ErrorState](#errorstate)
 - [SessionSidebar](#sessionsidebar)
+- [SessionSearchDialog](#sessionsearchdialog)
 - [StatusIndicator](#statusindicator)
 - [SubAgentPanel](#subagentpanel)
 - [ThreadPanel](#threadpanel)
@@ -52,6 +53,22 @@
 - [MenuTrigger](#menutrigger)
 - [MenuContent](#menucontent)
 - [MenuItem](#menuitem)
+- [MenuSeparator](#menuseparator)
+- [Switch](#switch)
+- [IconStack](#iconstack)
+- [PillButton](#pillbutton)
+- [MenuSubContent](#menusubcontent)
+- [MenuSubTrigger](#menusubtrigger)
+- [MenuSub](#menusub)
+- [MenuLabel](#menulabel)
+- [CascadeMenu](#cascademenu)
+- [CascadeMenuTrigger](#cascademenutrigger)
+- [CascadeMenuContent](#cascademenucontent)
+- [CascadeMenuItem](#cascademenuitem)
+- [CascadeMenuSeparator](#cascademenuseparator)
+- [CascadeMenuSub](#cascademenusub)
+- [CascadeMenuSubTrigger](#cascademenusubtrigger)
+- [CascadeMenuSubContent](#cascademenusubcontent)
 - [Suggestion](#suggestion)
 - [ToolApprovalCard](#toolapprovalcard)
 - [ToolApprovalGroup](#toolapprovalgroup)
@@ -60,6 +77,20 @@
 - [MeterBar](#meterbar)
 - [ActivityHeatmap](#activityheatmap)
 - [SkillGlyph](#skillglyph)
+- [BookIcon](#bookicon)
+- [BrainIcon](#brainicon)
+- [BrandBilibiliIcon](#brandbilibiliicon)
+- [EditIcon](#editicon)
+- [FileDescriptionIcon](#filedescriptionicon)
+- [LayoutSidebarRightCollapseIcon](#layoutsidebarrightcollapseicon)
+- [PackageIcon](#packageicon)
+- [PaperclipIcon](#paperclipicon)
+- [SearchIcon](#searchicon)
+- [SettingsIcon](#settingsicon)
+- [TextRecognitionIcon](#textrecognitionicon)
+- [ToolIcon](#toolicon)
+- [TrashIcon](#trashicon)
+- [WorldIcon](#worldicon)
 - [相关类型](#相关类型)
 
 ## Actions
@@ -331,7 +362,7 @@ export function Layout({ sidebar, header, mobileTitle, sidebarLabel, dialogs, as
 | `children` | 是 | `ReactNode` |
 | `strings` | 否 | `Partial<LayoutStrings> \| undefined` |
 
-<!-- source-sha256: 9e6546cbe81d32103e527070ca672962ca7fc798bf82ddba5b37da5b6f6b9e57; doc-sha256: 1d40294aecf09d71714964e2d78ee626297ea742869ea0294f1630069f3c1086 -->
+<!-- source-sha256: c3e2dbc58a6ffd15246254494864fa902a50b6b0e30b1e8d006b744bbe7f0526; doc-sha256: 1d40294aecf09d71714964e2d78ee626297ea742869ea0294f1630069f3c1086 -->
 
 ## Chat
 
@@ -379,7 +410,7 @@ export function Chat({ messages, variant, turnRunning, sending, canSend, compose
 | `anchorRail` | 否 | `boolean \| undefined` |
 | `virtualize` | 否 | `boolean \| undefined` |
 
-<!-- source-sha256: 6fa1d000a572c779c8b211fc9cdd9bae0710d4c55eba14dda40057ed41dca90b; doc-sha256: 73a4f1ac376d98c23ca86e9b0da824c61b13626a7d618d6f669bdb72a0b1bea4 -->
+<!-- source-sha256: c987d3bcaffb34fe8ed569265ba01179f5d4017e1e485d579d69b4f36b3a1e3b; doc-sha256: 73a4f1ac376d98c23ca86e9b0da824c61b13626a7d618d6f669bdb72a0b1bea4 -->
 
 ## AgentHeader
 
@@ -628,7 +659,7 @@ export function ErrorState({ message, onRetry, strings: stringsOverride, }: { me
 - 归档和删除回调须经过应用确认。
 
 ```ts
-export function SessionSidebar({ groups, recent, loading, error, onReload, activeId, activeSection, activeStatus, activeGroupId, onSelect, onNewChat, menu, editing, onEdited, onEditEnd, actionError, onDismissError, searchInput, onSearchInput, search, agentName, className, strings: stringsOverride, }: SessionSidebarProps): JSX.Element;
+export function SessionSidebar({ groups, recent, loading, error, onReload, activeId, activeSection, activeStatus, activeGroupId, onSelect, onNewChat, menu, editing, onEdited, onEditEnd, actionError, onDismissError, searchInput, onSearchInput, onOpenSearch, search, agentName, className, strings: stringsOverride, }: SessionSidebarProps): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
@@ -650,14 +681,51 @@ export function SessionSidebar({ groups, recent, loading, error, onReload, activ
 | `onEditEnd` | 否 | `((id: string) => void) \| undefined` |
 | `actionError` | 否 | `string \| null \| undefined` |
 | `onDismissError` | 否 | `(() => void) \| undefined` |
-| `searchInput` | 是 | `string` |
-| `onSearchInput` | 是 | `(value: string) => void` |
+| `searchInput` | 否 | `string \| undefined` |
+| `onSearchInput` | 否 | `((value: string) => void) \| undefined` |
+| `onOpenSearch` | 否 | `(() => void) \| undefined` |
 | `search` | 否 | `SessionSidebarPage \| undefined` |
 | `agentName` | 否 | `((slug: string) => string) \| undefined` |
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<SessionSidebarStrings> \| undefined` |
 
-<!-- source-sha256: 081ec7c5f40d597cb239be9f24424d24b954dde7c688dbbd54bcad09d4a6f7e1; doc-sha256: 904edfbb286fa103468775f1822e1bebd0bb00b84c28d3b84512a51ccbc7c178 -->
+<!-- source-sha256: e82e07a7946fad0660da7e53a8f4601eb1803e2c175ae5e670ab6a067b32caca; doc-sha256: afb6fc27898dc12179af6a905e02032c4282f884fccab0bb4b77957547d1c6d2 -->
+
+## SessionSearchDialog
+
+展示全量会话检索弹窗：遮罩弹卡、检索框、键盘选择与结果行，检索节奏由调用方注入。
+
+从 `@openagentpack/kit-chat-ui` 导入 `SessionSearchDialog`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/session-search/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/general/session-search.mdx`。
+[可编译示例](../examples/general.tsx)
+
+- 侧栏搜索框传 onOpenSearch 后变触发按钮，点击打开本弹窗；行内检索视图仍保留。
+- query 与 items 由调用方接防抖后的后端检索，组件不 fetch；确认选择后组件自行请求关闭，再回传选中项。
+- 键盘走 combobox/listbox 约定：↑↓ 移动、Enter 打开，焦点常驻输入框经 aria-activedescendant 标注，悬停即选中。
+- 关闭后由调用方清空查询词，下次打开回到初始状态。
+
+```ts
+export function SessionSearchDialog({ open, onOpenChange, query, onQueryChange, items, loading, loadingMore, hasMore, error, onRetry, onLoadMore, onSelect, strings: stringsOverride, }: SessionSearchDialogProps): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `open` | 是 | `boolean` |
+| `onOpenChange` | 是 | `(open: boolean) => void` |
+| `query` | 是 | `string` |
+| `onQueryChange` | 是 | `(value: string) => void` |
+| `items` | 是 | `SessionSearchItem[]` |
+| `loading` | 否 | `boolean \| undefined` |
+| `loadingMore` | 否 | `boolean \| undefined` |
+| `hasMore` | 否 | `boolean \| undefined` |
+| `error` | 否 | `string \| null \| undefined` |
+| `onRetry` | 否 | `(() => void) \| undefined` |
+| `onLoadMore` | 否 | `(() => void) \| undefined` |
+| `onSelect` | 是 | `(item: SessionSearchItem) => void` |
+| `strings` | 否 | `Partial<SessionSearchStrings> \| undefined` |
+
+<!-- source-sha256: 519371886525d4d7762ea7a312a3bcdf1070881c5476ce7c01d0e3b3966b3c95; doc-sha256: 3a034a019c1c66222a63cbea73da12293f4858d2fc8b24ebde1a34e799aa58ca -->
 
 ## StatusIndicator
 
@@ -709,7 +777,7 @@ export function SubAgentPanel({ multiAgent, className, strings: stringsOverride,
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<SubAgentPanelStrings> \| undefined` |
 
-<!-- source-sha256: 43a759780762ddb4e46e1a90b7bbc17cce74b12b8de5904b096a869dec577a42; doc-sha256: 1ee2c85f106f79e267a52deb4dc23487216894d08e0c99ae63132dbf6762ae1c -->
+<!-- source-sha256: 5154a589c980e57ac3fb3e72fd13f1b5f99c6dcec9f406f9d8e488a1653b317c; doc-sha256: 1ee2c85f106f79e267a52deb4dc23487216894d08e0c99ae63132dbf6762ae1c -->
 
 ## ThreadPanel
 
@@ -764,7 +832,7 @@ export function CodeHighlighter({ children, lang, header, copyable, showLineNumb
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<CodeHighlighterStrings> \| undefined` |
 
-<!-- source-sha256: dca1a688ae18f78a5be1f416f7e54599996e2a3398c0aa26ed17a3bc9b565bf9; doc-sha256: 5e893c1449ab5b8639063e05c653b1d764952c40713b6214e59972fdcc20c47a -->
+<!-- source-sha256: 1b760bb0c0735d58d2a02c2132c9f94b0ec03e3c13e58fba3d5a29436f6ba524; doc-sha256: 5e893c1449ab5b8639063e05c653b1d764952c40713b6214e59972fdcc20c47a -->
 
 ## FileCard
 
@@ -796,7 +864,7 @@ export function FileCard({ name, type, src, description, loading, disabled, onCl
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<FileCardStrings> \| undefined` |
 
-<!-- source-sha256: 12c673e559af2e91831d0e189e302fea3e0e7c021e3a2a9bd632294200bb18e4; doc-sha256: 57e042b47663a0d1bb06eaaa2d71ef2555ae9655628992670d66fefaeca81144 -->
+<!-- source-sha256: 10f411b1796f8a71c9504de27ac266c3dc74d21739f8e36765bcbb8daef13b57; doc-sha256: 57e042b47663a0d1bb06eaaa2d71ef2555ae9655628992670d66fefaeca81144 -->
 
 ## Markdown
 
@@ -819,7 +887,7 @@ export function Markdown({ children }: { children: string; }): JSX.Element;
 | --- | --- | --- |
 | `children` | 是 | `string` |
 
-<!-- source-sha256: 8700936187d98c6d58910eec701fa0cf912fd4d36583c5d88c0223635f54fd00; doc-sha256: 5ed5840a8e037d63a4ef6c87c4f4d56f15fbf7587912517cf0d7b8a10a7617db -->
+<!-- source-sha256: 646de45f403cfec61aa02916f5d0b038fc1fca1bb7eadfabd1b84e98e9bf4727; doc-sha256: 5ed5840a8e037d63a4ef6c87c4f4d56f15fbf7587912517cf0d7b8a10a7617db -->
 
 ## Mermaid
 
@@ -864,7 +932,7 @@ export function Mermaid({ children, header, className, defaultRenderType, copyab
 - 调用方提供 filename，以及可选的 contentType、onOpen 和 onDownload。
 
 ```ts
-export function ArtifactCard({ filename, contentType, onOpen, onDownload, }: { filename: string; contentType?: string; onOpen?: () => void; onDownload?: () => void; }): JSX.Element;
+export function ArtifactCard({ filename, contentType, onOpen, onDownload, className, strings: stringsOverride, }: { filename: string; contentType?: string; onOpen?: () => void; onDownload?: () => void; className?: string; strings?: Partial<ArtifactCardStrings>; }): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
@@ -873,8 +941,10 @@ export function ArtifactCard({ filename, contentType, onOpen, onDownload, }: { f
 | `contentType` | 否 | `string \| undefined` |
 | `onOpen` | 否 | `(() => void) \| undefined` |
 | `onDownload` | 否 | `(() => void) \| undefined` |
+| `className` | 否 | `string \| undefined` |
+| `strings` | 否 | `Partial<ArtifactCardStrings> \| undefined` |
 
-<!-- source-sha256: 8474f358ebfaf2ebaddb3480429f59e1adc9c4b1c651bf6de7d2c109a8ead5a5; doc-sha256: 61b0db374d8e5680f9270a1ef2776b2787351db904429d5b933fc737c607670b -->
+<!-- source-sha256: a32a0203d00fddf718d378582b5020085baf1da2f59ccd395e7ed874acf8fd11; doc-sha256: 61b0db374d8e5680f9270a1ef2776b2787351db904429d5b933fc737c607670b -->
 
 ## Message
 
@@ -945,7 +1015,7 @@ export function MessageList({ messages, variant, onArtifactDownload, onArtifactO
 | `skills` | 否 | `string[] \| undefined` |
 | `strings` | 否 | `Partial<MessageListStrings> \| undefined` |
 
-<!-- source-sha256: f778d38b03f4fcc1da5cedbc5173d3da0254de3bd0a214a01cf233312d15335b; doc-sha256: 8f73e7706168cde077440c1a133f7bae090ce7aef01a00c5d790c3e433a383ff -->
+<!-- source-sha256: 69b14303057c8d09e8b44ec0c0fd14607242be048afbe20ae6805032d16a264d; doc-sha256: 8f73e7706168cde077440c1a133f7bae090ce7aef01a00c5d790c3e433a383ff -->
 
 ## MessageAnchorRail
 
@@ -1021,7 +1091,7 @@ export function ReasoningBlock({ text, status, className, contentMaxHeight, stri
 | `contentMaxHeight` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ReasoningBlockStrings> \| undefined` |
 
-<!-- source-sha256: 376893b1e785b5eb700aa63e934c918b83dbe1be10007e0b142ff51517fd05c3; doc-sha256: a714309f1cecee87a5df402f8880edd0100d4b6add06d8fd44f3b615f362915c -->
+<!-- source-sha256: 9ddb10bb87b8d35c483db8561e9e626036e0c51c68cc701070704105571177f6; doc-sha256: a714309f1cecee87a5df402f8880edd0100d4b6add06d8fd44f3b615f362915c -->
 
 ## ToolCallCard
 
@@ -1046,7 +1116,7 @@ export function ToolCallCard({ part, className, contentMaxHeight, strings: strin
 | `contentMaxHeight` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ToolCallCardStrings> \| undefined` |
 
-<!-- source-sha256: ac4a4090c06d859416385c3e7c1312f033787b4a67492a89873364241b6c50d9; doc-sha256: f32b30a2cf0add6cd26f3ea0ad125937beac9126063c0991b1cd89404a3b06fa -->
+<!-- source-sha256: 36dc3f1d9362be52eb1ee0961122d1b91b2f4bca2ec167e92665ecfd704d3c75; doc-sha256: f32b30a2cf0add6cd26f3ea0ad125937beac9126063c0991b1cd89404a3b06fa -->
 
 ## Prompts
 
@@ -1076,7 +1146,7 @@ export function Prompts({ items, title, onItemClick, vertical, wrap, fadeIn, fad
 | `fadeInLeft` | 否 | `boolean \| undefined` |
 | `classNames` | 否 | `Partial<Record<PromptsSemantic, string>> \| undefined` |
 
-<!-- source-sha256: 00af1362a81e056f19f3809ab99e9ab691fb8f3b16b50603b5abedbef614d383; doc-sha256: da16e5e1291acba6cef4b9e120584679df38a841002fde7d4ce97c83e7d09dd3 -->
+<!-- source-sha256: d372f42cc369fa772c3f7389edafc9a34743ffc68ab7138562c053c4db9f416e; doc-sha256: da16e5e1291acba6cef4b9e120584679df38a841002fde7d4ce97c83e7d09dd3 -->
 
 ## Sender
 
@@ -1110,11 +1180,13 @@ export function Sender(props: SenderProps & RefAttributes<SenderRef>): ReactNode
 | `onKeyDown` | 否 | `((event: KeyboardEvent<HTMLDivElement>) => void) \| undefined` |
 | `onPasteFile` | 否 | `((files: File[]) => void) \| undefined` |
 | `loading` | 否 | `boolean \| undefined` |
+| `glow` | 否 | `boolean \| undefined` |
 | `submitDisabled` | 否 | `boolean \| undefined` |
 | `disabled` | 否 | `boolean \| undefined` |
 | `readOnly` | 否 | `boolean \| undefined` |
 | `placeholder` | 否 | `string \| undefined` |
 | `skills` | 否 | `SenderSkill[] \| undefined` |
+| `mcpServers` | 否 | `SenderMcpServer[] \| undefined` |
 | `onSelectionChange` | 否 | `((selection: SenderSelection) => void) \| undefined` |
 | `submitType` | 否 | `SenderSubmitType \| undefined` |
 | `strings` | 否 | `Partial<SenderStrings> \| undefined` |
@@ -1127,7 +1199,7 @@ export function Sender(props: SenderProps & RefAttributes<SenderRef>): ReactNode
 | `className` | 否 | `string \| undefined` |
 | `classNames` | 否 | `Partial<Record<SenderSemantic, string>> \| undefined` |
 
-<!-- source-sha256: 7ccb271dd634644b959b88b5d7c1b753044cff014a9a7d2369d358c0440f43f7; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+<!-- source-sha256: 65916a6c352033981be22d093ce6515eef70823a6e46d8d0905813dc8d8098fc; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
 
 ## SenderHeader
 
@@ -1153,7 +1225,7 @@ export function SenderHeader({ title, open, onOpenChange, closable, children, cl
 | `children` | 否 | `ReactNode` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: 7ccb271dd634644b959b88b5d7c1b753044cff014a9a7d2369d358c0440f43f7; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+<!-- source-sha256: 65916a6c352033981be22d093ce6515eef70823a6e46d8d0905813dc8d8098fc; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
 
 ## Sender.Header
 
@@ -1181,7 +1253,7 @@ export function SenderHeader({ title, open, onOpenChange, closable, children, cl
 | `children` | 否 | `ReactNode` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: 7ccb271dd634644b959b88b5d7c1b753044cff014a9a7d2369d358c0440f43f7; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+<!-- source-sha256: 65916a6c352033981be22d093ce6515eef70823a6e46d8d0905813dc8d8098fc; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
 
 ## SessionList
 
@@ -1216,7 +1288,7 @@ export function SessionList({ sessions, activeId, activeStatus, onSelect, menu, 
 | `strings` | 否 | `Partial<SessionListStrings> \| undefined` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: bde2e5f32fd6284c16453d739709b6c0a5cdec7b294305353d7c9c3306cd986e; doc-sha256: 7e98a42f3fe62a96e0086427acbec0a8aedf44cbd53b5b86a98eecb383965f64 -->
+<!-- source-sha256: 336482c86b1d68afeab97054c012f7ae56d5136ca3a85b0f311b7beca16c14dd; doc-sha256: 7e98a42f3fe62a96e0086427acbec0a8aedf44cbd53b5b86a98eecb383965f64 -->
 
 ## Tooltip
 
@@ -1261,7 +1333,7 @@ export function Menu(props: DropdownMenu.DropdownMenuProps): ReactNode | Promise
 ```
 
 
-<!-- source-sha256: c890a8622f2144663c23f8b7fae949f196a514da132c6accc8dc105b0a31a709; doc-sha256: f1fc3bcbb942bcc7fe7284dcc53571a0c57635a92940ce3860415b7facb39106 -->
+<!-- source-sha256: ef7f148663c344a6cf63984c7f5a8c1d0ee45f4b5cee77af0f0b87046ebbca71; doc-sha256: 368ad70a915b58383a4b4225d1e81c32251463ab9b3009f489f52cd7640f4123 -->
 
 ## MenuTrigger
 
@@ -1279,7 +1351,7 @@ export function MenuTrigger(props: DropdownMenu.DropdownMenuTriggerProps & RefAt
 ```
 
 
-<!-- source-sha256: c890a8622f2144663c23f8b7fae949f196a514da132c6accc8dc105b0a31a709; doc-sha256: f1fc3bcbb942bcc7fe7284dcc53571a0c57635a92940ce3860415b7facb39106 -->
+<!-- source-sha256: ef7f148663c344a6cf63984c7f5a8c1d0ee45f4b5cee77af0f0b87046ebbca71; doc-sha256: 368ad70a915b58383a4b4225d1e81c32251463ab9b3009f489f52cd7640f4123 -->
 
 ## MenuContent
 
@@ -1297,7 +1369,7 @@ export function MenuContent(props: Omit<DropdownMenu.DropdownMenuContentProps & 
 ```
 
 
-<!-- source-sha256: c890a8622f2144663c23f8b7fae949f196a514da132c6accc8dc105b0a31a709; doc-sha256: f1fc3bcbb942bcc7fe7284dcc53571a0c57635a92940ce3860415b7facb39106 -->
+<!-- source-sha256: ef7f148663c344a6cf63984c7f5a8c1d0ee45f4b5cee77af0f0b87046ebbca71; doc-sha256: 368ad70a915b58383a4b4225d1e81c32251463ab9b3009f489f52cd7640f4123 -->
 
 ## MenuItem
 
@@ -1311,11 +1383,341 @@ export function MenuContent(props: Omit<DropdownMenu.DropdownMenuContentProps & 
 - 图标和标签直接放进 children，点击或按 Enter 触发 onSelect。
 
 ```ts
-export function MenuItem(props: Omit<DropdownMenu.DropdownMenuItemProps & RefAttributes<HTMLDivElement>, "ref"> & RefAttributes<HTMLDivElement>): ReactNode;
+export function MenuItem(props: Omit<DropdownMenu.DropdownMenuItemProps & RefAttributes<HTMLDivElement> & { icon?: ReactNode; description?: ReactNode; trailing?: ReactNode; active?: boolean; }, "ref"> & RefAttributes<HTMLDivElement>): ReactNode;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `description` | 否 | `ReactNode` |
+| `icon` | 否 | `ReactNode` |
+| `active` | 否 | `boolean \| undefined` |
+| `trailing` | 否 | `ReactNode` |
+
+<!-- source-sha256: ef7f148663c344a6cf63984c7f5a8c1d0ee45f4b5cee77af0f0b87046ebbca71; doc-sha256: 368ad70a915b58383a4b4225d1e81c32251463ab9b3009f489f52cd7640f4123 -->
+
+## MenuSeparator
+
+在菜单条目之间渲染分组分隔线，默认实线。
+
+从 `@openagentpack/kit-chat-ui` 导入 `MenuSeparator`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/menu/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/menu.mdx`。
+[可编译示例](../examples/general.tsx)
+
+- dashed 传 true 换虚线用于轻分组；上下 4px、左右 12px 留白由组件持有。
+
+```ts
+export function MenuSeparator(props: Omit<DropdownMenu.DropdownMenuSeparatorProps & RefAttributes<HTMLDivElement> & { dashed?: boolean; }, "ref"> & RefAttributes<HTMLDivElement>): ReactNode;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `dashed` | 否 | `boolean \| undefined` |
+
+<!-- source-sha256: ef7f148663c344a6cf63984c7f5a8c1d0ee45f4b5cee77af0f0b87046ebbca71; doc-sha256: 368ad70a915b58383a4b4225d1e81c32251463ab9b3009f489f52cd7640f4123 -->
+
+## Switch
+
+渲染开关控件，状态由调用方受控。
+
+从 `@openagentpack/kit-chat-ui` 导入 `Switch`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/switch/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/switch.mdx`。
+[可编译示例](../examples/composer-menu.tsx)
+
+- checked 与 onCheckedChange 受控；行内使用时把 aria-label 交给调用方。
+
+```ts
+export function Switch({ checked, onCheckedChange, disabled, className, "aria-label": ariaLabel, }: { checked: boolean; onCheckedChange?: (checked: boolean) => void; disabled?: boolean; className?: string; "aria-label"?: string; }): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `checked` | 是 | `boolean` |
+| `onCheckedChange` | 否 | `((checked: boolean) => void) \| undefined` |
+| `disabled` | 否 | `boolean \| undefined` |
+| `className` | 否 | `string \| undefined` |
+| `aria-label` | 否 | `string \| undefined` |
+
+<!-- source-sha256: 8ff5f3ef44c59c024197f23e2c169850533e1ccf2b38beae57dce643fa61581d; doc-sha256: c3f8237fb3f29e1b11aa53216680c6d635920bcf78aa4c9e017f8961722c094c -->
+
+## IconStack
+
+把多个图标叠成带描边的图标堆栈。
+
+从 `@openagentpack/kit-chat-ui` 导入 `IconStack`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/icon-stack/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/icon-stack.mdx`。
+[可编译示例](../examples/composer-menu.tsx)
+
+- items 为图标节点数组；常作为已选连接器的触发形态。
+
+```ts
+export function IconStack({ items, max, className, }: { items: ReactNode[]; max?: number; className?: string; }): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `items` | 是 | `ReactNode[]` |
+| `max` | 否 | `number \| undefined` |
+| `className` | 否 | `string \| undefined` |
+
+<!-- source-sha256: 54ed73e0d8d243ee656c8000eac169539918eb36a0d509e4f775f54126bfea92; doc-sha256: adaa8e974487040c4a28184ef5aa9d3fadcbd66e86d9c36e59bf70bc29f0b011 -->
+
+## PillButton
+
+渲染胶囊形触发按钮，常配计数徽标与图标。
+
+从 `@openagentpack/kit-chat-ui` 导入 `PillButton`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/pill-button/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/pill-button.mdx`。
+[可编译示例](../examples/composer-menu.tsx)
+
+- disabled 时整颗变暗；asChild 语义与 MenuTrigger 相同。
+
+```ts
+export function PillButton(props: Omit<ClassAttributes<HTMLButtonElement> & ButtonHTMLAttributes<HTMLButtonElement> & { icon?: React.ReactNode; trailing?: React.ReactNode; chevron?: boolean; }, "ref"> & RefAttributes<HTMLButtonElement>): ReactNode;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `icon` | 否 | `ReactNode` |
+| `trailing` | 否 | `ReactNode` |
+| `chevron` | 否 | `boolean \| undefined` |
+
+<!-- source-sha256: eb3c60844d5faabba33860e9cfc81cfeacd949cbd5ee49beb1b032f9b4476c0f; doc-sha256: 7d7d8f7c65e5cd6508ed95053ba382b95fb77b3f3f58ebf6a59282e3bdb13a0d -->
+
+## MenuSubContent
+
+渲染二级菜单弹层，宽度由调用方固定避免勾选抖动。
+
+从 `@openagentpack/kit-chat-ui` 导入 `MenuSubContent`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/menu/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/menu.mdx`。
+[可编译示例](../examples/composer-menu.tsx)
+
+- 键盘右方向键进入，Escape 或左方向键返回一级。
+
+```ts
+export function MenuSubContent(props: Omit<DropdownMenu.DropdownMenuSubContentProps & RefAttributes<HTMLDivElement>, "ref"> & RefAttributes<HTMLDivElement>): ReactNode;
 ```
 
 
-<!-- source-sha256: c890a8622f2144663c23f8b7fae949f196a514da132c6accc8dc105b0a31a709; doc-sha256: f1fc3bcbb942bcc7fe7284dcc53571a0c57635a92940ce3860415b7facb39106 -->
+<!-- source-sha256: ef7f148663c344a6cf63984c7f5a8c1d0ee45f4b5cee77af0f0b87046ebbca71; doc-sha256: 368ad70a915b58383a4b4225d1e81c32251463ab9b3009f489f52cd7640f4123 -->
+
+## MenuSubTrigger
+
+渲染打开二级菜单的触发行。
+
+从 `@openagentpack/kit-chat-ui` 导入 `MenuSubTrigger`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/menu/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/menu.mdx`。
+[可编译示例](../examples/composer-menu.tsx)
+
+- 缺省渲染右向箭头，trailing 插槽可接管右侧区；icon 与 description 组成四段 anatomy。
+
+```ts
+export function MenuSubTrigger(props: Omit<DropdownMenu.DropdownMenuSubTriggerProps & RefAttributes<HTMLDivElement> & { icon?: ReactNode; description?: ReactNode; trailing?: ReactNode; }, "ref"> & RefAttributes<HTMLDivElement>): ReactNode;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `description` | 否 | `ReactNode` |
+| `icon` | 否 | `ReactNode` |
+| `trailing` | 否 | `ReactNode` |
+
+<!-- source-sha256: ef7f148663c344a6cf63984c7f5a8c1d0ee45f4b5cee77af0f0b87046ebbca71; doc-sha256: 368ad70a915b58383a4b4225d1e81c32251463ab9b3009f489f52cd7640f4123 -->
+
+## MenuSub
+
+包裹二级菜单的触发器与内容。
+
+从 `@openagentpack/kit-chat-ui` 导入 `MenuSub`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/menu/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/menu.mdx`。
+[可编译示例](../examples/composer-menu.tsx)
+
+- MenuSubTrigger 与 MenuSubContent 必须成对出现在 MenuSub 内。
+
+```ts
+export function MenuSub(props: DropdownMenu.DropdownMenuSubProps): ReactNode | Promise<ReactNode>;
+```
+
+
+<!-- source-sha256: ef7f148663c344a6cf63984c7f5a8c1d0ee45f4b5cee77af0f0b87046ebbca71; doc-sha256: 368ad70a915b58383a4b4225d1e81c32251463ab9b3009f489f52cd7640f4123 -->
+
+## MenuLabel
+
+在菜单内渲染分组标题行。
+
+从 `@openagentpack/kit-chat-ui` 导入 `MenuLabel`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/menu/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/menu.mdx`。
+[可编译示例](../examples/composer-menu.tsx)
+
+- 左右 12px、上下 8px 留白由组件持有；行内容可以是文案或带计数的组合。
+
+```ts
+export function MenuLabel(props: Omit<DropdownMenu.DropdownMenuLabelProps & RefAttributes<HTMLDivElement>, "ref"> & RefAttributes<HTMLDivElement>): ReactNode;
+```
+
+
+<!-- source-sha256: ef7f148663c344a6cf63984c7f5a8c1d0ee45f4b5cee77af0f0b87046ebbca71; doc-sha256: 368ad70a915b58383a4b4225d1e81c32251463ab9b3009f489f52cd7640f4123 -->
+
+## CascadeMenu
+
+级联选择器根：透传 Radix DropdownMenu Root，受控 open 与 modal 原样可用。
+
+从 `@openagentpack/kit-chat-ui` 导入 `CascadeMenu`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/cascade-menu/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/cascade-menu.mdx`。
+[可编译示例](../examples/cascade-menu.tsx)
+
+- 与 Menu 同形；需要更软的默认弹层（14px 圆角、token 阴影）时改用 Menu。
+
+```ts
+export function CascadeMenu(props: DropdownMenu.DropdownMenuProps): ReactNode | Promise<ReactNode>;
+```
+
+
+<!-- source-sha256: 7734a23c31797e85fd847c58b8a1b9c1bc8929422a49533a5445c47fe044e40e; doc-sha256: 5350e88333dcd2a088a15f082c2d2e491cc86ad9b2e003a6ac493ee3bedbdec0 -->
+
+## CascadeMenuTrigger
+
+级联选择器触发器，asChild 挂到自己的按钮。
+
+从 `@openagentpack/kit-chat-ui` 导入 `CascadeMenuTrigger`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/cascade-menu/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/cascade-menu.mdx`。
+[可编译示例](../examples/cascade-menu.tsx)
+
+- 透传 Radix Trigger；键盘与 Escape 行为由 Radix 处理。
+
+```ts
+export function CascadeMenuTrigger(props: DropdownMenu.DropdownMenuTriggerProps & RefAttributes<HTMLButtonElement>): ReactNode;
+```
+
+
+<!-- source-sha256: 7734a23c31797e85fd847c58b8a1b9c1bc8929422a49533a5445c47fe044e40e; doc-sha256: 5350e88333dcd2a088a15f082c2d2e491cc86ad9b2e003a6ac493ee3bedbdec0 -->
+
+## CascadeMenuContent
+
+定型级联一级弹层：16px 圆角、设计稿阴影、内边距 4 与条目间 2，宽度由调用方固定。
+
+从 `@openagentpack/kit-chat-ui` 导入 `CascadeMenuContent`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/cascade-menu/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/cascade-menu.mdx`。
+[可编译示例](../examples/cascade-menu.tsx)
+
+- 224 宽等设计宽度用 className 固定（如 w-56）。
+- align、sideOffset、alignOffset 可配；弹层挂侧栏右侧这类偏移由调用方配置。
+
+```ts
+export function CascadeMenuContent(props: Omit<DropdownMenu.DropdownMenuContentProps & RefAttributes<HTMLDivElement>, "ref"> & RefAttributes<HTMLDivElement>): ReactNode;
+```
+
+
+<!-- source-sha256: 7734a23c31797e85fd847c58b8a1b9c1bc8929422a49533a5445c47fe044e40e; doc-sha256: 5350e88333dcd2a088a15f082c2d2e491cc86ad9b2e003a6ac493ee3bedbdec0 -->
+
+## CascadeMenuItem
+
+定型级联条目：32 高、13/20 文案、12px 圆角，danger 置危险色。
+
+从 `@openagentpack/kit-chat-ui` 导入 `CascadeMenuItem`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/cascade-menu/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/cascade-menu.mdx`。
+[可编译示例](../examples/cascade-menu.tsx)
+
+- 图标由调用方按 16px 传入（如 size-4 的 svg），色随行内 currentColor。
+- 基座与 MenuItem 共享；不可逆操作仍须先走确认弹窗。
+
+```ts
+export function CascadeMenuItem(props: Omit<DropdownMenu.DropdownMenuItemProps & RefAttributes<HTMLDivElement> & { icon?: ReactNode; danger?: boolean; }, "ref"> & RefAttributes<HTMLDivElement>): ReactNode;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `icon` | 否 | `ReactNode` |
+| `danger` | 否 | `boolean \| undefined` |
+
+<!-- source-sha256: 7734a23c31797e85fd847c58b8a1b9c1bc8929422a49533a5445c47fe044e40e; doc-sha256: 5350e88333dcd2a088a15f082c2d2e491cc86ad9b2e003a6ac493ee3bedbdec0 -->
+
+## CascadeMenuSeparator
+
+定型危险区前的实线分组线（--kit-border，上下 4、左右 12 缩进）。
+
+从 `@openagentpack/kit-chat-ui` 导入 `CascadeMenuSeparator`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/cascade-menu/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/cascade-menu.mdx`。
+[可编译示例](../examples/cascade-menu.tsx)
+
+- 与 MenuSeparator 的 border-subtle 轻分组线不同档；本组件固定实线。
+
+```ts
+export function CascadeMenuSeparator(props: Omit<DropdownMenu.DropdownMenuSeparatorProps & RefAttributes<HTMLDivElement>, "ref"> & RefAttributes<HTMLDivElement>): ReactNode;
+```
+
+
+<!-- source-sha256: 7734a23c31797e85fd847c58b8a1b9c1bc8929422a49533a5445c47fe044e40e; doc-sha256: 5350e88333dcd2a088a15f082c2d2e491cc86ad9b2e003a6ac493ee3bedbdec0 -->
+
+## CascadeMenuSub
+
+包裹级联二级的触发器与内容，透传 Radix Sub。
+
+从 `@openagentpack/kit-chat-ui` 导入 `CascadeMenuSub`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/cascade-menu/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/cascade-menu.mdx`。
+[可编译示例](../examples/cascade-menu.tsx)
+
+- CascadeMenuSubTrigger 与 CascadeMenuSubContent 必须成对出现在 CascadeMenuSub 内。
+
+```ts
+export function CascadeMenuSub(props: DropdownMenu.DropdownMenuSubProps): ReactNode | Promise<ReactNode>;
+```
+
+
+<!-- source-sha256: 7734a23c31797e85fd847c58b8a1b9c1bc8929422a49533a5445c47fe044e40e; doc-sha256: 5350e88333dcd2a088a15f082c2d2e491cc86ad9b2e003a6ac493ee3bedbdec0 -->
+
+## CascadeMenuSubTrigger
+
+级联二级触发行，缺省渲染右向箭头，与 MenuSubTrigger 同形。
+
+从 `@openagentpack/kit-chat-ui` 导入 `CascadeMenuSubTrigger`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/cascade-menu/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/cascade-menu.mdx`。
+[可编译示例](../examples/cascade-menu.tsx)
+
+- trailing 插槽可接管右侧区；icon 与 description 组成四段 anatomy。
+
+```ts
+export function CascadeMenuSubTrigger(props: Omit<DropdownMenu.DropdownMenuSubTriggerProps & RefAttributes<HTMLDivElement> & { icon?: ReactNode; description?: ReactNode; trailing?: ReactNode; }, "ref"> & RefAttributes<HTMLDivElement>): ReactNode;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `description` | 否 | `ReactNode` |
+| `icon` | 否 | `ReactNode` |
+| `trailing` | 否 | `ReactNode` |
+
+<!-- source-sha256: 7734a23c31797e85fd847c58b8a1b9c1bc8929422a49533a5445c47fe044e40e; doc-sha256: 5350e88333dcd2a088a15f082c2d2e491cc86ad9b2e003a6ac493ee3bedbdec0 -->
+
+## CascadeMenuSubContent
+
+定型级联二级弹层，与一级弹层同规格，offset 可配。
+
+从 `@openagentpack/kit-chat-ui` 导入 `CascadeMenuSubContent`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/cascade-menu/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/cascade-menu.mdx`。
+[可编译示例](../examples/cascade-menu.tsx)
+
+- 宽度由调用方固定避免抖动；align、sideOffset、alignOffset 可配。
+
+```ts
+export function CascadeMenuSubContent(props: Omit<DropdownMenu.DropdownMenuSubContentProps & RefAttributes<HTMLDivElement>, "ref"> & RefAttributes<HTMLDivElement>): ReactNode;
+```
+
+
+<!-- source-sha256: 7734a23c31797e85fd847c58b8a1b9c1bc8929422a49533a5445c47fe044e40e; doc-sha256: 5350e88333dcd2a088a15f082c2d2e491cc86ad9b2e003a6ac493ee3bedbdec0 -->
 
 ## Suggestion
 
@@ -1351,7 +1753,7 @@ export function Suggestion<T = unknown>({ items, value, caret, trigger, filter, 
 | `classNames` | 否 | `Partial<Record<SuggestionSemantic, string>> \| undefined` |
 | `strings` | 否 | `Partial<SuggestionStrings> \| undefined` |
 
-<!-- source-sha256: 0cdb0d72da5f47b30d07905b037e3c6a12801b143265c0554e576b4bd9166bfb; doc-sha256: f320870970c84a798596399d8c6fc4e526493f31c70f26c3b25195fbaa3d8201 -->
+<!-- source-sha256: e3984b72fbb278efa264893ef37a31677c97dc779e550231bc5a1dfa00ae0391; doc-sha256: f320870970c84a798596399d8c6fc4e526493f31c70f26c3b25195fbaa3d8201 -->
 
 ## ToolApprovalCard
 
@@ -1525,7 +1927,330 @@ export function SkillGlyph({ className }: { className?: string; }): JSX.Element;
 | --- | --- | --- |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: 7ccb271dd634644b959b88b5d7c1b753044cff014a9a7d2369d358c0440f43f7; doc-sha256: f320870970c84a798596399d8c6fc4e526493f31c70f26c3b25195fbaa3d8201 -->
+<!-- source-sha256: 65916a6c352033981be22d093ce6515eef70823a6e46d8d0905813dc8d8098fc; doc-sha256: f320870970c84a798596399d8c6fc4e526493f31c70f26c3b25195fbaa3d8201 -->
+
+## BookIcon
+
+渲染打开书本形状的单色图标。
+
+从 `@openagentpack/kit-chat-ui` 导入 `BookIcon`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/icons/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/icons.mdx`。
+[可编译示例](../examples/icons.tsx)
+
+- size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。
+- 源 SVG 在 scripts/kit/icons/，经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。
+
+```ts
+export function BookIcon({ size, color, style, ...rest }: IconProps): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `color` | 否 | `string \| undefined` |
+| `size` | 否 | `string \| number \| undefined` |
+
+<!-- source-sha256: 61b2c68745f868ea57eb27b5490edfe5195df0824c274de31bbf7e9db1582fa9; doc-sha256: 2078a9e4f80c34d1e93240687a9f6eed034699233ad5d66ee0b92b5144838e1a -->
+
+## BrainIcon
+
+渲染大脑形状的单色图标。
+
+从 `@openagentpack/kit-chat-ui` 导入 `BrainIcon`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/icons/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/icons.mdx`。
+[可编译示例](../examples/icons.tsx)
+
+- size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。
+- 源 SVG 在 scripts/kit/icons/，经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。
+
+```ts
+export function BrainIcon({ size, color, style, ...rest }: IconProps): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `color` | 否 | `string \| undefined` |
+| `size` | 否 | `string \| number \| undefined` |
+
+<!-- source-sha256: 61b2c68745f868ea57eb27b5490edfe5195df0824c274de31bbf7e9db1582fa9; doc-sha256: 2078a9e4f80c34d1e93240687a9f6eed034699233ad5d66ee0b92b5144838e1a -->
+
+## BrandBilibiliIcon
+
+渲染 Bilibili 电视形状的单色图标。
+
+从 `@openagentpack/kit-chat-ui` 导入 `BrandBilibiliIcon`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/icons/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/icons.mdx`。
+[可编译示例](../examples/icons.tsx)
+
+- size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。
+- 源 SVG 在 scripts/kit/icons/，经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。
+
+```ts
+export function BrandBilibiliIcon({ size, color, style, ...rest }: IconProps): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `color` | 否 | `string \| undefined` |
+| `size` | 否 | `string \| number \| undefined` |
+
+<!-- source-sha256: 61b2c68745f868ea57eb27b5490edfe5195df0824c274de31bbf7e9db1582fa9; doc-sha256: 2078a9e4f80c34d1e93240687a9f6eed034699233ad5d66ee0b92b5144838e1a -->
+
+## EditIcon
+
+渲染编辑笔与底框形状的单色图标。
+
+从 `@openagentpack/kit-chat-ui` 导入 `EditIcon`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/icons/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/icons.mdx`。
+[可编译示例](../examples/icons.tsx)
+
+- size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。
+- 源 SVG 在 scripts/kit/icons/，经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。
+
+```ts
+export function EditIcon({ size, color, style, ...rest }: IconProps): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `color` | 否 | `string \| undefined` |
+| `size` | 否 | `string \| number \| undefined` |
+
+<!-- source-sha256: 61b2c68745f868ea57eb27b5490edfe5195df0824c274de31bbf7e9db1582fa9; doc-sha256: 2078a9e4f80c34d1e93240687a9f6eed034699233ad5d66ee0b92b5144838e1a -->
+
+## FileDescriptionIcon
+
+渲染带文字行的文档形状的单色图标。
+
+从 `@openagentpack/kit-chat-ui` 导入 `FileDescriptionIcon`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/icons/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/icons.mdx`。
+[可编译示例](../examples/icons.tsx)
+
+- size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。
+- 源 SVG 在 scripts/kit/icons/，经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。
+
+```ts
+export function FileDescriptionIcon({ size, color, style, ...rest }: IconProps): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `color` | 否 | `string \| undefined` |
+| `size` | 否 | `string \| number \| undefined` |
+
+<!-- source-sha256: 61b2c68745f868ea57eb27b5490edfe5195df0824c274de31bbf7e9db1582fa9; doc-sha256: 2078a9e4f80c34d1e93240687a9f6eed034699233ad5d66ee0b92b5144838e1a -->
+
+## LayoutSidebarRightCollapseIcon
+
+渲染右侧栏收起形状的单色图标。
+
+从 `@openagentpack/kit-chat-ui` 导入 `LayoutSidebarRightCollapseIcon`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/icons/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/icons.mdx`。
+[可编译示例](../examples/icons.tsx)
+
+- size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。
+- 源 SVG 在 scripts/kit/icons/，经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。
+
+```ts
+export function LayoutSidebarRightCollapseIcon({ size, color, style, ...rest }: IconProps): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `color` | 否 | `string \| undefined` |
+| `size` | 否 | `string \| number \| undefined` |
+
+<!-- source-sha256: 61b2c68745f868ea57eb27b5490edfe5195df0824c274de31bbf7e9db1582fa9; doc-sha256: 2078a9e4f80c34d1e93240687a9f6eed034699233ad5d66ee0b92b5144838e1a -->
+
+## PackageIcon
+
+渲染立体包裹形状的单色图标。
+
+从 `@openagentpack/kit-chat-ui` 导入 `PackageIcon`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/icons/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/icons.mdx`。
+[可编译示例](../examples/icons.tsx)
+
+- size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。
+- 源 SVG 在 scripts/kit/icons/，经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。
+
+```ts
+export function PackageIcon({ size, color, style, ...rest }: IconProps): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `color` | 否 | `string \| undefined` |
+| `size` | 否 | `string \| number \| undefined` |
+
+<!-- source-sha256: 61b2c68745f868ea57eb27b5490edfe5195df0824c274de31bbf7e9db1582fa9; doc-sha256: 2078a9e4f80c34d1e93240687a9f6eed034699233ad5d66ee0b92b5144838e1a -->
+
+## PaperclipIcon
+
+渲染回形针形状的单色图标。
+
+从 `@openagentpack/kit-chat-ui` 导入 `PaperclipIcon`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/icons/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/icons.mdx`。
+[可编译示例](../examples/icons.tsx)
+
+- size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。
+- 源 SVG 在 scripts/kit/icons/，经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。
+
+```ts
+export function PaperclipIcon({ size, color, style, ...rest }: IconProps): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `color` | 否 | `string \| undefined` |
+| `size` | 否 | `string \| number \| undefined` |
+
+<!-- source-sha256: 61b2c68745f868ea57eb27b5490edfe5195df0824c274de31bbf7e9db1582fa9; doc-sha256: 2078a9e4f80c34d1e93240687a9f6eed034699233ad5d66ee0b92b5144838e1a -->
+
+## SearchIcon
+
+渲染放大镜形状的单色图标。
+
+从 `@openagentpack/kit-chat-ui` 导入 `SearchIcon`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/icons/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/icons.mdx`。
+[可编译示例](../examples/icons.tsx)
+
+- size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。
+- 源 SVG 在 scripts/kit/icons/，经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。
+
+```ts
+export function SearchIcon({ size, color, style, ...rest }: IconProps): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `color` | 否 | `string \| undefined` |
+| `size` | 否 | `string \| number \| undefined` |
+
+<!-- source-sha256: 61b2c68745f868ea57eb27b5490edfe5195df0824c274de31bbf7e9db1582fa9; doc-sha256: 2078a9e4f80c34d1e93240687a9f6eed034699233ad5d66ee0b92b5144838e1a -->
+
+## SettingsIcon
+
+渲染齿轮形状的单色图标。
+
+从 `@openagentpack/kit-chat-ui` 导入 `SettingsIcon`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/icons/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/icons.mdx`。
+[可编译示例](../examples/icons.tsx)
+
+- size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。
+- 源 SVG 在 scripts/kit/icons/，经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。
+
+```ts
+export function SettingsIcon({ size, color, style, ...rest }: IconProps): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `color` | 否 | `string \| undefined` |
+| `size` | 否 | `string \| number \| undefined` |
+
+<!-- source-sha256: 61b2c68745f868ea57eb27b5490edfe5195df0824c274de31bbf7e9db1582fa9; doc-sha256: 2078a9e4f80c34d1e93240687a9f6eed034699233ad5d66ee0b92b5144838e1a -->
+
+## TextRecognitionIcon
+
+渲染取景框与文字行形状的单色图标。
+
+从 `@openagentpack/kit-chat-ui` 导入 `TextRecognitionIcon`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/icons/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/icons.mdx`。
+[可编译示例](../examples/icons.tsx)
+
+- size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。
+- 源 SVG 在 scripts/kit/icons/，经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。
+
+```ts
+export function TextRecognitionIcon({ size, color, style, ...rest }: IconProps): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `color` | 否 | `string \| undefined` |
+| `size` | 否 | `string \| number \| undefined` |
+
+<!-- source-sha256: 61b2c68745f868ea57eb27b5490edfe5195df0824c274de31bbf7e9db1582fa9; doc-sha256: 2078a9e4f80c34d1e93240687a9f6eed034699233ad5d66ee0b92b5144838e1a -->
+
+## ToolIcon
+
+渲染扳手形状的单色图标。
+
+从 `@openagentpack/kit-chat-ui` 导入 `ToolIcon`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/icons/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/icons.mdx`。
+[可编译示例](../examples/icons.tsx)
+
+- size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。
+- 源 SVG 在 scripts/kit/icons/，经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。
+
+```ts
+export function ToolIcon({ size, color, style, ...rest }: IconProps): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `color` | 否 | `string \| undefined` |
+| `size` | 否 | `string \| number \| undefined` |
+
+<!-- source-sha256: 61b2c68745f868ea57eb27b5490edfe5195df0824c274de31bbf7e9db1582fa9; doc-sha256: 2078a9e4f80c34d1e93240687a9f6eed034699233ad5d66ee0b92b5144838e1a -->
+
+## TrashIcon
+
+渲染垃圾桶形状的单色图标。
+
+从 `@openagentpack/kit-chat-ui` 导入 `TrashIcon`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/icons/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/icons.mdx`。
+[可编译示例](../examples/icons.tsx)
+
+- size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。
+- 源 SVG 在 scripts/kit/icons/，经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。
+- 源文件的语义色（红）已归一，删除等危险操作请显式传 color="var(--kit-danger)"。
+
+```ts
+export function TrashIcon({ size, color, style, ...rest }: IconProps): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `color` | 否 | `string \| undefined` |
+| `size` | 否 | `string \| number \| undefined` |
+
+<!-- source-sha256: 61b2c68745f868ea57eb27b5490edfe5195df0824c274de31bbf7e9db1582fa9; doc-sha256: 2078a9e4f80c34d1e93240687a9f6eed034699233ad5d66ee0b92b5144838e1a -->
+
+## WorldIcon
+
+渲染地球经纬线形状的单色图标。
+
+从 `@openagentpack/kit-chat-ui` 导入 `WorldIcon`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/icons/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/basic/icons.mdx`。
+[可编译示例](../examples/icons.tsx)
+
+- size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。
+- 源 SVG 在 scripts/kit/icons/，经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。
+
+```ts
+export function WorldIcon({ size, color, style, ...rest }: IconProps): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `color` | 否 | `string \| undefined` |
+| `size` | 否 | `string \| number \| undefined` |
+
+<!-- source-sha256: 61b2c68745f868ea57eb27b5490edfe5195df0824c274de31bbf7e9db1582fa9; doc-sha256: 2078a9e4f80c34d1e93240687a9f6eed034699233ad5d66ee0b92b5144838e1a -->
 
 ## 相关类型
 
@@ -2069,7 +2794,6 @@ import type { ExecutionGroupStrings } from "@openagentpack/kit-chat-ui";
 | `failed` | 是 | `string` |
 | `done` | 是 | `string` |
 | `aria` | 是 | `string` |
-| `steps` | 是 | `string` |
 
 
 ### FileCardProps
@@ -2108,6 +2832,20 @@ import type { FileCardStrings } from "@openagentpack/kit-chat-ui";
 | `loading` | 是 | `string` |
 | `open` | 是 | `string` |
 | `download` | 是 | `string` |
+
+
+### IconProps
+
+来自 `@openagentpack/kit-chat-ui`。
+
+```ts
+export type IconProps = SVGProps<SVGSVGElement> & { size?: number | string; color?: string; };
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `color` | 否 | `string \| undefined` |
+| `size` | 否 | `string \| number \| undefined` |
 
 
 ### KitLocale
@@ -2567,6 +3305,20 @@ import type { SenderHeaderProps } from "@openagentpack/kit-chat-ui";
 | `className` | 否 | `string \| undefined` |
 
 
+### SenderMcpServer
+
+来自 `@openagentpack/kit-chat-ui`。
+
+```ts
+import type { SenderMcpServer } from "@openagentpack/kit-chat-ui";
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `name` | 是 | `string` |
+| `description` | 否 | `string \| undefined` |
+
+
 ### SenderProps
 
 来自 `@openagentpack/kit-chat-ui`。
@@ -2586,11 +3338,13 @@ import type { SenderProps } from "@openagentpack/kit-chat-ui";
 | `onKeyDown` | 否 | `((event: KeyboardEvent<HTMLDivElement>) => void) \| undefined` |
 | `onPasteFile` | 否 | `((files: File[]) => void) \| undefined` |
 | `loading` | 否 | `boolean \| undefined` |
+| `glow` | 否 | `boolean \| undefined` |
 | `submitDisabled` | 否 | `boolean \| undefined` |
 | `disabled` | 否 | `boolean \| undefined` |
 | `readOnly` | 否 | `boolean \| undefined` |
 | `placeholder` | 否 | `string \| undefined` |
 | `skills` | 否 | `SenderSkill[] \| undefined` |
+| `mcpServers` | 否 | `SenderMcpServer[] \| undefined` |
 | `onSelectionChange` | 否 | `((selection: SenderSelection) => void) \| undefined` |
 | `submitType` | 否 | `SenderSubmitType \| undefined` |
 | `strings` | 否 | `Partial<SenderStrings> \| undefined` |
@@ -2732,6 +3486,45 @@ import type { SessionListStrings } from "@openagentpack/kit-chat-ui";
 | `empty` | 是 | `string` |
 
 
+### SessionSearchItem
+
+来自 `@openagentpack/kit-chat-ui`。
+
+```ts
+import type { SessionSearchItem } from "@openagentpack/kit-chat-ui";
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `id` | 是 | `string` |
+| `title` | 是 | `string` |
+| `meta` | 否 | `string \| undefined` |
+| `date` | 否 | `string \| undefined` |
+
+
+### SessionSearchStrings
+
+来自 `@openagentpack/kit-chat-ui`。
+
+```ts
+import type { SessionSearchStrings } from "@openagentpack/kit-chat-ui";
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `title` | 是 | `string` |
+| `searchPlaceholder` | 是 | `string` |
+| `allTasks` | 是 | `string` |
+| `selectHint` | 是 | `string` |
+| `openHint` | 是 | `string` |
+| `count` | 是 | `string` |
+| `listAria` | 是 | `string` |
+| `empty` | 是 | `string` |
+| `loading` | 是 | `string` |
+| `loadingMore` | 是 | `string` |
+| `loadMore` | 是 | `string` |
+
+
 ### SessionSidebarActiveStatus
 
 来自 `@openagentpack/kit-chat-ui`。
@@ -2827,8 +3620,9 @@ import type { SessionSidebarProps } from "@openagentpack/kit-chat-ui";
 | `onEditEnd` | 否 | `((id: string) => void) \| undefined` |
 | `actionError` | 否 | `string \| null \| undefined` |
 | `onDismissError` | 否 | `(() => void) \| undefined` |
-| `searchInput` | 是 | `string` |
-| `onSearchInput` | 是 | `(value: string) => void` |
+| `searchInput` | 否 | `string \| undefined` |
+| `onSearchInput` | 否 | `((value: string) => void) \| undefined` |
+| `onOpenSearch` | 否 | `(() => void) \| undefined` |
 | `search` | 否 | `SessionSidebarPage \| undefined` |
 | `agentName` | 否 | `((slug: string) => string) \| undefined` |
 | `className` | 否 | `string \| undefined` |
@@ -2957,7 +3751,6 @@ import type { SubAgentPanelStrings } from "@openagentpack/kit-chat-ui";
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `label` | 是 | `string` |
-| `dotCount` | 是 | `string` |
 | `timesCount` | 是 | `string` |
 | `statusRunning` | 是 | `string` |
 | `statusError` | 是 | `string` |

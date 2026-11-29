@@ -16,6 +16,7 @@ import {
 	MessageAnchorRail,
 	MessageListSkeleton,
 	SessionList,
+	SessionSearchDialog,
 	SessionSidebar,
 	StatusIndicator,
 	SubAgentPanel,
@@ -167,6 +168,47 @@ export function SessionNavigation(props: Pick<GeneralComponentsProps, "sessions"
 			activeId={props.sessionId}
 			onSelect={(session) => props.onSelect(session.session_id)}
 		/>
+	);
+}
+
+// 全量检索弹窗：侧栏搜索框传 onOpenSearch 变触发按钮，query 与 items 接防抖后的后端检索。
+export function SessionSearchEntry(props: Pick<GeneralComponentsProps, "sessions" | "onSelect">) {
+	const [open, setOpen] = useState(false);
+	const [query, setQuery] = useState("");
+	const keyword = query.trim().toLowerCase();
+	const items = props.sessions
+		.filter(
+			(session) => !keyword || session.title?.toLowerCase().includes(keyword) || session.agent_slug.includes(keyword),
+		)
+		.map((session) => ({
+			id: session.session_id,
+			title: session.title || session.agent_slug,
+			meta: session.agent_slug,
+			date: session.last_event_at?.slice(0, 10) ?? session.created_at.slice(0, 10),
+		}));
+	return (
+		<aside className="flex min-h-0 w-72 flex-col border-r border-[var(--kit-border-subtle)] bg-[var(--kit-bg-subtle)]">
+			<SessionSidebar
+				groups={[
+					{ id: props.sessions[0]?.agent_slug ?? "agent", name: "助手", sessions: props.sessions, initialized: true },
+				]}
+				recent={{ sessions: props.sessions, initialized: true }}
+				activeId={null}
+				onOpenSearch={() => setOpen(true)}
+				onSelect={(session) => props.onSelect(session.session_id)}
+			/>
+			<SessionSearchDialog
+				open={open}
+				onOpenChange={(next) => {
+					setOpen(next);
+					if (!next) setQuery("");
+				}}
+				query={query}
+				onQueryChange={setQuery}
+				items={items}
+				onSelect={(item) => props.onSelect(item.id)}
+			/>
+		</aside>
 	);
 }
 
