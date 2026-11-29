@@ -45,6 +45,12 @@ pnpm add @radix-ui/react-dropdown-menu
 
 <Showcase name="menu-align" />
 
+### 业务输入框组合示例
+
+「业务输入框」组合命题的验收页：`Sender` 的 prefix/suffix 组合出添加菜单（技能二级、MCP、Agent）、连接器（空态圆钮 ↔ `IconStack` 触发钮 + 行内 `Switch`）、知识库（`PillButton` 计数胶囊 + 两行行）、模型选择器（单选两行行），并演示 `glow` 流光边框；页内可切换设计还原态与 kit 默认态（同一份组合代码，业务 className 覆盖 `--kit-*` token）。
+
+<Showcase name="composer" />
+
 ## API
 
 五个导出对应 Radix 的 Root/Trigger/Content/Item/Separator：`Menu` 与 `MenuTrigger` 原样透传 Radix props
@@ -80,7 +86,7 @@ pnpm add @radix-ui/react-dropdown-menu
 | `className` | 追加到分隔线的 Tailwind 工具类 | `string` | — |
 | 其余属性 | 透传 Radix Separator | Radix Separator props | — |
 
-上下 4px、左右 12px 留白由组件持有，与弹层内边距、条目间距组出条目 2px + 上下 4px + 1px 线的跨线节奏。
+上下 4px 留白由组件持有；线通栏到弹层内缘（随弹层内边距留 4px），与条目间距组出条目 2px + 上下 4px + 1px 线的跨线节奏。
 
 ## 主题变量（Design Token）
 

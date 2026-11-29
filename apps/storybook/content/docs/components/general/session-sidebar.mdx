@@ -67,15 +67,18 @@ pnpm kit:add session-sidebar
 | `onEditEnd` | 编辑态退出（提交或 Escape）：受控模式下由调用方在此清空 `editing` | `(id: string) => void` | — |
 | `actionError` | 目录动作（新建/重命名等）的就地错误提示，渲染为可关闭的错误行 | `string \| null` | — |
 | `onDismissError` | 关闭错误行回调 | `() => void` | — |
-| `searchInput` | 搜索框受控值：非空时进入搜索视图 | `string` | — |
+| `onOpenSearch` | 搜索框触发模式：传入后搜索框渲染为打开检索弹窗的按钮（不再行内输入），点击时回调；通常配 [SessionSearchDialog](/docs/components/general/session-search) 使用。缺省保留行内输入 | `() => void` | — |
+| `searchInput` | 搜索框受控值（行内模式）：非空时进入搜索视图；触发模式下仅作初始值 | `string` | — |
 | `onSearchInput` | 搜索框输入回调 | `(value: string) => void` | — |
 | `search` | 后端检索结果页：注入后搜索覆盖全部历史会话（含未加载行），按 agent 分组展示；分页状态与取数动作仍归调用方 | [`SessionSidebarPage`](#sessionsidebarpage) | — |
 | `agentName` | 检索结果分组头的展示名解析；不传用 slug | `(slug: string) => string` | — |
 
-搜索框受控：注入 `search` 后输入非空即切换为后端检索结果视图——按 agent 分组可折叠、行只读，
-`hasMore` 渲染加载更多并支持触底翻页，检索中的旧结果不展示；未注入时退化为按标题、agent slug
-与分组名不区分大小写过滤已加载内容。分区与分组的展开状态由组件内部持有（`activeGroupId`
-命中的组自动展开）。
+搜索框有两种形态。行内模式（缺省）：受控 `searchInput`，注入 `search` 后输入非空即切换为后端
+检索结果视图——按 agent 分组可折叠、行只读，`hasMore` 渲染加载更多并支持触底翻页，检索中的
+旧结果不展示；未注入时退化为按标题、agent slug 与分组名不区分大小写过滤已加载内容。
+触发模式：传入 `onOpenSearch` 后搜索框变为打开检索弹窗的按钮，全量检索交由
+[SessionSearchDialog](/docs/components/general/session-search) 承担。
+分区与分组的展开状态由组件内部持有（`activeGroupId` 命中的组自动展开）。
 
 ### SessionSidebarPage
 

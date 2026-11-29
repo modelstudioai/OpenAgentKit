@@ -6,6 +6,7 @@ import { isShowcaseName, type ShowcaseName } from "../lib/showcase-names.ts";
 import { MenuAlignDemo, MenuDemo } from "./demos/basic-demo.tsx";
 import { ChatDemo } from "./demos/chat-demo.tsx";
 import { StatesDemo, StatusDemo } from "./demos/chrome-demo.tsx";
+import { ComposerDemo } from "./demos/composer-demo.tsx";
 import {
 	AttachmentFileCardDemo,
 	AttachmentsDemo,
@@ -37,6 +38,7 @@ import {
 	MessageListDemo,
 	SessionListDemo,
 	SessionListStatusDemo,
+	SessionSearchDemo,
 	SessionSidebarBasicDemo,
 	SessionSidebarWorkspaceDemo,
 	SubAgentPanelDemo,
@@ -319,6 +321,47 @@ const SESSION_SIDEBAR_WORKSPACE_CODE = `import { SessionSidebar } from "@openage
   {account}
 </aside>
 // 移动端整条 rail 放进 Layout 的 sidebar 插槽（抽屉），无需 hideOnMobile`;
+
+const SESSION_SEARCH_CODE = `import { SessionSearchDialog, type SessionSearchItem, SessionSidebar } from "@openagentpack/kit-chat-ui";
+import { useSessionSearch } from "@openagentkit/sdk/sessions/hooks";
+import { useState } from "react";
+
+// 侧栏搜索框传 onOpenSearch 变触发按钮；检索弹窗的 query 接 useSessionSearch 的防抖检索，
+// 行映射（标题 / 归属智能体 / 日期）与状态清洗由调用方完成，kit 元素不 fetch。
+const [searchOpen, setSearchOpen] = useState(false);
+const [keyword, setKeyword] = useState("");
+const search = useSessionSearch(keyword);
+const items: SessionSearchItem[] = search.pending ? [] : search.sessions.map((session) => ({
+  id: session.session_id,
+  title: session.title || session.agent_slug,
+  meta: agentName(session.agent_slug),
+  date: formatBeijingTime(session.last_event_at ?? session.created_at).slice(0, 10),
+}));
+
+<SessionSidebar
+  groups={groups}
+  recent={recent}
+  onOpenSearch={() => setSearchOpen(true)}
+  onSelect={onSelect}
+/>
+<SessionSearchDialog
+  open={searchOpen}
+  onOpenChange={(open) => { setSearchOpen(open); if (!open) setKeyword(""); }}
+  query={keyword}
+  onQueryChange={setKeyword}
+  items={items}
+  loading={search.pending || search.loading}
+  loadingMore={search.pending ? false : search.loadingMore}
+  hasMore={search.pending ? false : search.hasMore}
+  error={search.error}
+  onRetry={search.retry}
+  onLoadMore={search.loadMore}
+  onSelect={(item) => {
+    const session = search.sessions.find((row) => row.session_id === item.id);
+    if (session) selectSession(session);
+  }}
+/>
+// 键盘走 combobox/listbox 约定（↑↓ 移动、Enter 打开），悬停即选中；确认后组件自行关闭`;
 
 const PROMPTS_CODE = `import { EmptyState, Prompts } from "@openagentpack/kit-chat-ui";
 
@@ -700,6 +743,110 @@ async function simulateSenderUpload(_file: File): Promise<{ file_id: string }> {
 	await new Promise((resolve) => setTimeout(resolve, 800));
 	return { file_id: `demo-${crypto.randomUUID()}` };
 }
+
+const COMPOSER_CODE = `import {
+  Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger,
+  IconStack, PillButton, Sender, Switch,
+  type SenderRef,
+} from "@openagentpack/kit-chat-ui";
+// skillInputTokens 来自 @openagentkit/sdk/protocol：从草稿解析 /name 技能标记。
+
+// 业务输入框 = Sender 工作区插槽的组合命题：prefix 放「添加 / 连接器 / 知识库 / 记忆」，
+// suffix 放模型选择器；技能 chip 与菜单 active 双向同步（active 派生自草稿的 /name 标记）。
+const sender = useRef<SenderRef>(null);
+const draftSkills = skillInputTokens(draft, SKILL_NAMES);
+
+<Sender
+  variant="workspace"
+  ref={sender}
+  value={draft}
+  onChange={setDraft}
+  skills={SKILLS}              // 编辑区 /name 标记渲染成 chip；onSubmit(message, pickedSkills) 汇总技能
+  autoSize={{ maxRows: 8 }}    // 内容超出跟随变高，到上限后区域内滚动
+  glow                         // 流光边框（履带式彩环）；prefers-reduced-motion 降级为静态彩环
+  prefix={
+    <>
+      {/* 添加菜单：MenuSub 技能二级 + 虚线分区；active 由草稿派生，选中插入 /name 标记 */}
+      <Menu>
+        <MenuTrigger asChild>
+          <button type="button" aria-label="添加" className={ROUND_BTN}>{plus}</button>
+        </MenuTrigger>
+        <MenuContent side="top" onCloseAutoFocus={(event) => event.preventDefault()}>
+          <MenuSub>
+            <MenuSubTrigger icon={puzzleIcon}>技能</MenuSubTrigger>
+            <MenuSubContent className="w-[300px]">
+              {SKILLS.map((skill) => (
+                <MenuItem
+                  key={skill.name}
+                  active={draftSkills.includes(skill.name)}
+                  onSelect={() => sender.current?.replaceRange(draft.length, draft.length, "/" + skill.name + " ")}
+                >
+                  {skill.description}
+                </MenuItem>
+              ))}
+              <MenuSeparator dashed />
+            </MenuSubContent>
+          </MenuSub>
+          <MenuSub>
+            <MenuSubTrigger icon={wrenchIcon}>MCP</MenuSubTrigger>
+            <MenuSubContent className="w-[300px]">…</MenuSubContent>
+          </MenuSub>
+        </MenuContent>
+      </Menu>
+      {/* 连接器：空态圆钮 ↔ 已选 IconStack 触发钮；行内 Switch 纯视觉，整行点击切换不关菜单 */}
+      <Menu>
+        <MenuTrigger asChild>
+          <button type="button" aria-label="连接器" className={picked.length ? ROUND_STACK_BTN : ROUND_BTN}>
+            {picked.length ? <IconStack items={picked.map((c) => c.icon)} /> : plus}
+          </button>
+        </MenuTrigger>
+        <MenuContent side="top" onCloseAutoFocus={(event) => event.preventDefault()}>
+          {CONNECTORS.map((connector) => (
+            <MenuItem
+              key={connector.id}
+              icon={connector.icon}
+              active={picked.includes(connector.id)}
+              trailing={<Switch checked={picked.includes(connector.id)} aria-hidden tabIndex={-1} />}
+              onSelect={(event) => event.preventDefault()}
+            >
+              {connector.name}
+            </MenuItem>
+          ))}
+        </MenuContent>
+      </Menu>
+      {/* 知识库：PillButton 计数胶囊触发 + MenuItem 两行行；面板宽度必须业务固定，勾选不抖动 */}
+      <Menu>
+        <MenuTrigger asChild>
+          <PillButton icon={bookIcon} trailing={String(kbs.length)}>知识库</PillButton>
+        </MenuTrigger>
+        <MenuContent side="top" className="w-[310px]">
+          <MenuLabel>
+            <span className="grow">知识库</span>
+            <span>{kbs.length}</span>
+          </MenuLabel>
+          {KBS.map((kb) => (
+            <MenuItem
+              key={kb.id}
+              active={kbs.includes(kb.id)}
+              description={kb.description}
+              onSelect={(event) => event.preventDefault()}
+            >
+              {kb.name}
+            </MenuItem>
+          ))}
+        </MenuContent>
+      </Menu>
+      <PillButton icon={memoIcon} disabled>记忆</PillButton>
+    </>
+  }
+  suffix={(origin) => (
+    <>
+      {/* 模型选择器：MenuItem 两行行 + 模式行，active 单选，选中即关（单选走默认） */}
+      <ModelMenu model={model} onPick={setModel} />
+      {origin}
+    </>
+  )}
+/>;`;
 
 const ATTACHMENTS_CODE = `import { Attachments } from "@openagentpack/kit-chat-ui";
 
@@ -1579,6 +1726,12 @@ const SHOWCASES: Record<ShowcaseName, ShowcaseEntry> = {
 		code: SESSION_SIDEBAR_WORKSPACE_CODE,
 		Demo: SessionSidebarWorkspaceDemo,
 	},
+	"session-search": {
+		title: "SessionSearchDialog（会话检索弹窗）",
+		command: "pnpm kit:add session-search && pnpm kit:add session-sidebar",
+		code: SESSION_SEARCH_CODE,
+		Demo: SessionSearchDemo,
+	},
 	"agent-header": {
 		title: "AgentHeader（标题切换与紧凑页头）",
 		command: "pnpm kit:add agent-header",
@@ -1656,6 +1809,13 @@ const SHOWCASES: Record<ShowcaseName, ShowcaseEntry> = {
 		command: "pnpm kit:add sender",
 		code: SENDER_ATTACHMENTS_CODE,
 		Demo: () => <SenderAttachmentsDemo uploadFile={simulateSenderUpload} />,
+	},
+	composer: {
+		title: "业务输入框组合（添加菜单 · 连接器 · 知识库 · 模型选择器 · 流光）",
+		command:
+			"pnpm kit:add sender && pnpm kit:add menu && pnpm kit:add pill-button && pnpm kit:add icon-stack && pnpm kit:add switch",
+		code: COMPOSER_CODE,
+		Demo: ComposerDemo,
 	},
 	attachments: {
 		title: "Attachments（选择与拖放）",
