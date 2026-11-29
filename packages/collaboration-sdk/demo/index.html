@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>端云协同 Demo</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 2rem auto; padding: 0 1rem; max-width: 46rem; }
+  form, section { margin-block: 1rem; }
+  input, select, button { font: inherit; padding: .4rem; }
+  output { display: block; }
+  #messages, #approvals pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  #approvals article { padding: .75rem; background: #f2f6ff; border-radius: .6rem; }
+  #approvals button + button { margin-left: .5rem; }
+</style>
+</head>
+<body>
+<h1 id="heading">端云协同 Demo</h1>
+<p><a href="/pc/">打开 PC Chat UI</a></p>
+<form id="pair"><label>设备配对码 <input id="code" required autocomplete="off"></label> <button type="submit">配对</button></form>
+<output id="status" aria-live="polite">disconnected</output>
+<button id="disconnect" type="button">断开连接</button>
+<button id="reconnect" type="button">恢复连接</button>
+<output id="error" aria-live="polite"></output>
+<section id="tools" hidden>
+  <label>对账期间 <select id="period"><option>2026-11</option><option>2026-10</option></select></label>
+  <label><input id="webmcp" type="checkbox"> 注册原生 WebMCP 工具</label>
+  <output id="tool-status"></output>
+</section>
+<section id="chat" hidden>
+  <button id="new-session" type="button">新建会话</button>
+  <form id="open-session"><label>Session ID <input id="session-id" required></label> <button type="submit">打开会话</button></form>
+  <pre id="messages" role="log"></pre>
+  <form id="send"><label>消息 <input id="message" value="执行对账" required></label> <button type="submit">发送</button></form>
+  <section id="approvals" aria-label="待审批调用"></section>
+</section>
+<script type="module" src="/app.mjs"></script>
+</body>
+</html>

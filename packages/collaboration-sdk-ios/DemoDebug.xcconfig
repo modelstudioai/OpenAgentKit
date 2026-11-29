@@ -1,0 +1,2 @@
+INFOPLIST_FILE[sdk=iphonesimulator*] = DemoSimulator.plist
+CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*] = DemoSimulator.entitlements

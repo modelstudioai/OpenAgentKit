@@ -10,6 +10,51 @@
 | `apps/console` | 纯静态 CSR | 浏览器 | 管理端 |
 | `apps/storybook` | Next.js 静态导出（`out/`） | 构建使用 Node ≥24；部署为静态托管 | Fumadocs 文档站与组件预览 |
 
+### 端云协同中心
+
+`packages/collaboration-center` 提供独立 Node.js 服务，负责设备组、端侧工具和共享 Session。管理 UI 通过公开管理 API 接入。单实例和多实例使用同一份服务代码与数据库结构。该包依赖 SDK 的公开 `stream` 入口。详见[启动与部署](../packages/collaboration-center/README.md)。
+
+```mermaid
+flowchart LR
+    UI["管理 UI / CLI"] -->|"管理 HTTPS API"| C["协同中心 · 一个或多个 Node.js 实例"]
+    B["Browser SDK · 聊天与网页工具"] <-->|"运行时 HTTPS / WSS"| C
+    N["Node.js SDK · 本机工具"] <-->|"运行时 HTTPS / WSS"| C
+    M["Android SDK · 聊天与原生工具"] <-->|"运行时 HTTPS / WSS"| C
+    I["iOS SDK · 聊天与原生工具"] <-->|"运行时 HTTPS / WSS"| C
+    M -->|"宿主工具回调"| F["Android App · 系统授权目录"]
+    I -->|"宿主工具回调"| G["iOS App · 系统授权目录"]
+    C <-->|"租约、设备权限、工具调用记录"| DB[("PostgreSQL")]
+    C <-->|"Session / SSE / function 结果"| A["百炼 Agents API · Demo"]
+    C <-->|"Session / SSE / 自定义 MCP"| MA["百炼 Managed Agents API · 可选上游"]
+```
+
+多实例共享 PostgreSQL。Session 的租约持有者订阅百炼 SSE。Agents API 在 Session 中使用 function，Managed Agents 通过中心的 MCP 端点请求组内设备工具。设备连接到任意实例，实例通过共享调用记录向目标设备下发任务。百炼保存对话历史，其他节点根据会话版本变化提示已订阅客户端补读。
+
+`packages/collaboration-sdk` 的共享层实现中心配对、Session 观察、工具执行及重连。Browser 入口适配 WebMCP，Node.js 入口可持久化调用记录。浏览器入口和共享层仅使用 Web 平台 API，服务端依赖只用于本地 Demo 与集成测试。 [协同 SDK 接入说明](../packages/collaboration-sdk/README.md)
+
+Android 和 iOS 使用同一个协同中心协议。无头 SDK 管理配对、会话通知和回执。Android 宿主支持前台服务。iOS 宿主在切入后台时断开，返回前台后恢复文件工具。手机失去连接时，PC 可继续原 Session。 [Android SDK](../packages/collaboration-sdk-android/README.md) · [iOS SDK](../packages/collaboration-sdk-ios/README.md)
+
+```mermaid
+sequenceDiagram
+    participant PC as OpenAgentKit Chat UI
+    participant C as 协同中心
+    participant A as 百炼 Agents API
+    participant M as 手机 SDK 与宿主 App
+    M->>C: WSS 注册授权目录的文件工具
+    PC->>C: 发送首条消息
+    C->>A: 创建 Session，提交首条消息与 function 定义
+    A-->>C: required_actions 请求读文件
+    C->>M: 转发读文件调用
+    M-->>C: 读取授权目录中的文本
+    C->>A: tool_result 回填读取结果
+    A-->>C: required_actions 请求写回新文件
+    PC->>C: 查看文件路径和内容，批准写入
+    C->>M: 向当前连接派发写入
+    M-->>C: 写入原生文件并核验，回传结果
+    C->>A: tool_result 回填写入回执
+    C-->>PC: 同一 Session 更新
+```
+
 体验页采用 CSR，构建产物可独立静态部署。
 
 本地 `pnpm start` 由 `scripts/start.mjs` 提供首次配置引导：根 `.env` 不存在时选择 Mock 或

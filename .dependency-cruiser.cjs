@@ -16,6 +16,27 @@ const sdkPublicDist = `^packages/sdk/dist/(state|${sdkEntryModules})\\.(js|d\\.t
 module.exports = {
 	forbidden: [
 		{
+			name: "collaboration-center-headless",
+			comment: "协同中心可独立部署，仅通过 SDK 公开数据入口复用分帧",
+			severity: "error",
+			from: { path: "^packages/collaboration-center/src/" },
+			to: { path: "^apps/|^packages/chat-ui|node_modules/(react|react-dom|vue)/" },
+		},
+		{
+			name: "collaboration-browser-no-node",
+			comment: "协同 SDK 的浏览器入口与共享代码只使用 Web 平台 API",
+			severity: "error",
+			from: { path: "^packages/collaboration-sdk/src/", pathNot: "/node\\.ts$" },
+			to: { dependencyTypes: ["core"] },
+		},
+		{
+			name: "collaboration-client-no-server-or-ui",
+			comment: "协同 SDK 运行时通过 HTTP 和 WebSocket 连接中心，Demo 使用独立服务",
+			severity: "error",
+			from: { path: "^packages/collaboration-sdk/src/" },
+			to: { path: "^apps/|^packages/collaboration-center/|^packages/chat-ui|node_modules/(react|vue)/" },
+		},
+		{
 			name: "server-no-directory-sdk",
 			comment: "ADR-0018：Kit 资源发布只使用 SDK 对象入口，不依赖目录项目或源码版本",
 			severity: "error",

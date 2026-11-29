@@ -1,0 +1,137 @@
+import { createBrowserClient } from "./sdk.mjs";
+
+const $ = (id) => document.getElementById(id);
+const toolsPage = new URLSearchParams(location.search).get("role") === "tools";
+const { centerUrl } = await (await fetch("/config.json")).json();
+const deviceKey = `collaboration-demo:${centerUrl}:${toolsPage ? "tools" : "chat"}`;
+const credentialStore = {
+	load: () => JSON.parse(sessionStorage.getItem(deviceKey) ?? "null") ?? undefined,
+	save: (credential) => sessionStorage.setItem(deviceKey, JSON.stringify(credential)),
+};
+const error = (failure) => {
+	$("error").textContent = failure.message;
+};
+const client = createBrowserClient({
+	baseUrl: centerUrl,
+	credentialStore,
+	onError: error,
+	onConnectionState: (state) => {
+		$("status").textContent = state;
+	},
+});
+let stopWatching;
+let registration;
+let sessionId = sessionStorage.getItem(`${deviceKey}:session`);
+const pageTool = {
+	name: "read_page_filter",
+	description: "读取当前网页选中的财务对账期间",
+	inputSchema: { type: "object", additionalProperties: false },
+	annotations: { readOnlyHint: true },
+	execute: () => ({ period: $("period").value }),
+};
+
+async function register() {
+	await registration?.dispose();
+	registration = await client.registerTool(pageTool, { webMcp: $("webmcp").checked });
+	$("tool-status").textContent = `网页工具已登记，WebMCP: ${registration.webMcp}`;
+}
+function selectSession(id) {
+	stopWatching?.();
+	sessionId = id;
+	sessionStorage.setItem(`${deviceKey}:session`, id);
+	$("session-id").value = id;
+	$("messages").textContent = "";
+	stopWatching = client.watchSession(id, ({ items, liveEvents }) => {
+		const history = items.map((item) => `${item.role ?? ""} ${item.content?.map((part) => part.text).join("") ?? ""}`);
+		const live = liveEvents.map((event) => event.delta?.content?.text ?? "").join("");
+		$("messages").textContent = [...history, live].filter(Boolean).join("\n");
+	});
+}
+async function connect(credential) {
+	$("error").textContent = "";
+	if (toolsPage && !registration) await register();
+	await client.connect(credential);
+	if (!toolsPage && sessionId && !stopWatching) selectSession(sessionId);
+}
+function submit(id, run) {
+	$(id).addEventListener("submit", (event) => {
+		event.preventDefault();
+		void run().catch(error);
+	});
+}
+submit("pair", async () => {
+	await connect(await client.pair($("code").value, toolsPage ? "财务网页" : "浏览器聊天页"));
+	$("code").value = "";
+});
+$("disconnect").onclick = () => client.disconnect();
+$("reconnect").onclick = () => {
+	void connect().catch(error);
+};
+$("tools").hidden = !toolsPage;
+$("chat").hidden = toolsPage;
+if (toolsPage) {
+	$("heading").textContent = "财务网页 · 网页工具";
+	$("webmcp").onchange = () => {
+		void register().catch(error);
+	};
+} else {
+	$("new-session").onclick = async () => {
+		try {
+			selectSession((await client.createSession()).id);
+		} catch (failure) {
+			error(failure);
+		}
+	};
+	submit("open-session", async () => selectSession($("session-id").value.trim()));
+	submit("send", async () => {
+		if (!sessionId) throw new Error("先新建或打开会话。");
+		const commandId = crypto.randomUUID();
+		try {
+			await client.sendMessage(sessionId, commandId, $("message").value);
+		} catch (failure) {
+			const status = await client.getCommand(sessionId, commandId).catch(() => undefined);
+			throw new Error(status ? `消息状态: ${status.status}` : failure.message);
+		}
+	});
+	async function showApprovals() {
+		const jobs = await (await fetch("/pending.json")).json();
+		const ids = JSON.stringify(jobs.map(({ id, arguments: args }) => [id, args]));
+		if ($("approvals").dataset.ids === ids) return;
+		$("approvals").dataset.ids = ids;
+		$("approvals").replaceChildren(
+			...jobs.map((job) => {
+				const card = document.createElement("article");
+				const detail = document.createElement("pre");
+				detail.textContent = `${job.deviceLabel ?? job.device_id} · ${job.tool_name}
+${JSON.stringify(job.arguments, null, 2)}`;
+				card.append(detail);
+				for (const [action, title] of [
+					["approve", "批准"],
+					["deny", "拒绝"],
+				]) {
+					const button = document.createElement("button");
+					button.type = "button";
+					button.textContent = `${title} ${job.tool_name}`;
+					button.disabled = job.arguments == null && action === "approve";
+					button.onclick = async () => {
+						button.disabled = true;
+						try {
+							const outcome = await fetch(`/${action}/${job.id}`, { method: "POST" });
+							if (!outcome.ok) throw new Error("审批未成功。");
+							await showApprovals();
+						} catch (failure) {
+							button.disabled = false;
+							error(failure);
+						}
+					};
+					card.append(button);
+				}
+				return card;
+			}),
+		);
+	}
+	setInterval(() => {
+		void showApprovals().catch(error);
+	}, 500);
+}
+if (credentialStore.load()) void connect().catch(error);

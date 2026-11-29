@@ -599,3 +599,39 @@ Credits 政策、审批、override 或加油包操作。本地成员使用新月
 | `ChatProvider` | `packages/sdk/src/providers/contract.ts` | Controller；五项必需操作、可选线程列表/事件查询与消息转换策略 |
 | `MessageTransformer` / `ChatMessage` | `packages/sdk/src/messages/` | Provider 定义转换，Chat 调用并持有结果，UI 消费消息 |
 | `HostCapabilities` | `apps/web/src/lib/host.ts` | 壳注入 `window.__OPENAGENTPACK_KIT_BRIDGE__`，浏览器 fallback；不进入 SDK |
+
+## 协同中心独立接口
+
+`packages/collaboration-center` 单独部署，由 `GET /v1/openapi.json` 返回与路由同源的 OpenAPI 3.1 定义。管理 API 用用户 Bearer，运行时 API 用组绑定的设备 Bearer。成功响应为 `{data}` 或 204，错误为 `{error:{code}}`。
+
+| 方法与路径 | 说明 |
+| --- | --- |
+| `GET /v1/admin/groups` · `POST /v1/admin/groups` | 列出本人的设备组，或用 `{name}` 建组 |
+| `POST /v1/admin/groups/{groupId}/invites` | 接收 `{scopes:["chat","tools"]}` 的所需子集，生成 5 分钟、单次使用的配对码 |
+| `GET /v1/admin/groups/{groupId}/devices` · `DELETE /v1/admin/groups/{groupId}/devices/{deviceId}` | 列出设备和在线状态，或撤销该组授权 |
+| `GET /v1/admin/groups/{groupId}/invocations` | 查询最近工具调用及审批状态 |
+| `GET /v1/admin/groups/{groupId}/invocations/{invocationId}` | 查看指定待审批调用和仍在执行的工具请求实参 |
+| `POST /v1/admin/groups/{groupId}/invocations/{invocationId}/approval` | 接收 `{allow}`，批准或拒绝待审批调用 |
+| `GET /v1/admin/groups/{groupId}/audit` | 查询配对、撤销、审批审计 |
+| `POST /v1/pair` | 用 `{code,label}` 换取 `{deviceId,groupId,scopes,token}` |
+| `GET /v1/sessions` · `POST /v1/sessions` | 列出组内会话或创建空草稿 |
+| `GET /v1/sessions/{sessionId}` · `GET /v1/sessions/{sessionId}/items` | 详情及百炼历史页，后者使用 `limit`、`page` 分页参数，中心将 Agents API Items 或 Managed Agents Events 统一为 `{data,next_page}`，再包在中心的 `data` 字段内 |
+| `POST /v1/sessions/{sessionId}/messages` | 用 `{commandId,text}` 提交消息，202 表示已受理 |
+| `GET /v1/sessions/{sessionId}/commands/{commandId}` | 查询提交状态 `pending`、`sending`、`accepted` 或 `rejected`。`sending` 包含已发出但结果未知的请求。命令不存在或不属于该会话时返回 404 |
+| `POST /v1/sessions/{sessionId}/cancel` | 用 `{commandId}` 请求停止当前 Turn，最终结果见 Session 状态 |
+
+`POST /v1/mcp` 用于 Managed Agents 调用注册设备工具。查询设备目录和执行工具要求会话级 `X-Collab-Session`。
+
+每个设备凭证绑定一个设备组。同一个用户可创建多个组，通过分别配对在应用中切换上下文。调用同组的聊天和工具能力由 `scopes` 决定，管理操作仅限设备组的创建用户。
+
+### 协同 SDK
+
+`@openagentkit/collaboration-sdk/browser` 的 `createBrowserClient` 和 `@openagentkit/collaboration-sdk/node` 的
+`createNodeClient` 使用中心地址与组绑定设备凭证。两端均提供 `pair`、`connect`、`disconnect`、Session 查询与
+订阅、发消息和工具注册。浏览器入口支持在同一份工具定义上选择 WebMCP 双注册。Node.js 入口提供文件调用记录。
+`watchSession` 推送包含 Session 详情、历史和实时事件的快照，注销函数释放订阅。使用 `getCommand` 查询
+`sendMessage` 的原 `commandId`。字段、打包及运行示例见[协同 SDK 接入说明](../packages/collaboration-sdk/README.md)。
+
+Android Kotlin 客户端复用相同 REST 和 WebSocket，提供配对、Session 选择、分页历史、命令状态、工具回调与重连。Android 文件工具登记及 AAR 构建见 [Android SDK](../packages/collaboration-sdk-android/README.md)。
+
+Swift Package `OpenAgentKitCollaboration` 复用同一协议，提供 Keychain 凭证、Session 查询与订阅、命令状态、工具回调和持久化回执。宿主负责前后台启停及目录授权。见 [iOS SDK](../packages/collaboration-sdk-ios/README.md)。

@@ -1,0 +1,4 @@
+@import "tailwindcss";
+@import "@openagentpack/kit-chat-ui/theme.css";
+@source "./app.jsx";
+@source "../../../chat-ui/src";

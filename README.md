@@ -316,3 +316,11 @@ Issue 与反馈：https://github.com/modelstudioai/OpenAgentKit/issues
 ## License
 
 Apache-2.0，见 [LICENSE](./LICENSE) 与 [NOTICE](./NOTICE)。
+
+## 端云协同中心
+
+[端云协同中心](packages/collaboration-center/README.md)是可独立部署的 Node.js 服务，提供设备分组、Session 同步和端侧工具调度。
+
+[协同 SDK](packages/collaboration-sdk/README.md) 提供 Browser 与 Node.js 入口、可外部安装的打包方式及独立 Demo。浏览器可在同一 Session 聊天和提供网页工具，Node.js 执行本机工具。
+
+[Android SDK](packages/collaboration-sdk-android/README.md) 和 [iOS SDK](packages/collaboration-sdk-ios/README.md) 提供原生工具端接入，以及 PC Chat UI 读写手机授权目录的 Demo。

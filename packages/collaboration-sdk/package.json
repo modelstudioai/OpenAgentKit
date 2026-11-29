@@ -1,0 +1,48 @@
+{
+  "name": "@openagentkit/collaboration-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenAgentKit 协同中心的 Browser 和 Node.js SDK",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "exports": {
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "import": "./dist/browser.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "import": "./dist/node.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && esbuild src/browser.ts src/node.ts --bundle --platform=neutral --main-fields=module,main --external:node:* --format=esm --minify --outdir=dist",
+    "typecheck": "tsc --noEmit",
+    "test": "pnpm build && node --test tests/*.test.mjs",
+    "clean": "rm -rf dist",
+    "demo": "pnpm demo:pc:build && node demo/server.mjs",
+    "demo:node": "node demo/node-worker.mjs",
+    "demo:pc:build": "vite build --config demo/pc/vite.config.mjs"
+  },
+  "devDependencies": {
+    "@openagentkit/sdk": "workspace:*",
+    "@types/node": "^24.10.0",
+    "esbuild": "0.25.12",
+    "typescript": "^5.9.3",
+    "@openagentkit/collaboration-center": "workspace:*",
+    "playwright-core": "1.64.0",
+    "@openagentpack/kit-chat-ui": "workspace:*",
+    "@tailwindcss/vite": "^4.1.14",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "tailwindcss": "^4.1.14",
+    "vite": "^7.1.9"
+  }
+}

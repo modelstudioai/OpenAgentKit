@@ -4,7 +4,7 @@
 
 ```
 apps/            可运行应用（server / web / web-vue / console / storybook）
-packages/        可复用包（sdk / chat-ui / chat-ui-vue / eval）
+packages/        可复用包（sdk / chat-ui / chat-ui-vue / collaboration-center / collaboration-sdk / eval）
 assets/          生成产物（当前为 assets/skills；dist 不入库）
 docs/            权威文档（见 AGENTS.md 权威顺序）+ adr/ research/
 scripts/         仓库级脚本（start、dev、kit、skills、check-docs、check-no-inner-deps、lint-changed、build-release）
@@ -17,6 +17,9 @@ scripts/         仓库级脚本（start、dev、kit、skills、check-docs、che
   管理员令牌，已有文件原样复用；完成后接续 `scripts/dev.mjs` 的依赖构建与启动流程。
 - `scripts/build-release.mjs` 负责构建四个部署目标并收集后端生产依赖；产物放在被忽略的
   `.scratch/releases/kit-*`，不把 `.env` 或本地数据库纳入发布产物。
+- `packages/collaboration-sdk` 的 `src/` 提供构建入口，`demo/` 和 `tests/` 用于独立联调与验证。分发包只收录构建产物与接入说明。
+- `packages/collaboration-sdk-android` 为独立 Gradle 工程，`sdk/` 发布 AAR，`demo/` 构建独立宿主 APK。
+- `packages/collaboration-sdk-ios` 提供 Swift Package，`Sources/` 是 SDK，`Demo/` 是 SwiftUI 宿主。Xcode 项目从 `project.yml` 生成。
 - `scripts/kit/` 承载组件复制与组件目录命令：`kit:add`、`catalog:list`。
   它不是 workspace 包，不发布 npm，也不提供独立 bin；外部可分发 CLI 的
   决策见 ADR-0022。在仓库根目录运行 `pnpm kit:add <component> --dir <project>`，

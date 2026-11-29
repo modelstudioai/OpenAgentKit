@@ -565,3 +565,31 @@ SDK 恢复时避免把无分片水位的 in_progress 历史与新 delta 直接�
 - **闸门关系**：配额操作（policy/override/pack/review）不是 IaC 破坏性动作，不走 plan→confirm
   闸门；但每一次写都进 `kit_audit`。与按 subject 的令牌桶限流（429 `rate_limited`）正交共存。
 - 账本只存 turn 计数索引（subject/agent/session/day/month），**不存事件正文与消息文本**。
+
+## 协同中心运行时协议
+
+独立服务使用 `/v1/runtime` WebSocket，JSON 文本帧最大 64 KiB。连接后 5 秒内发送 `{type:"authenticate",token}`，收到 `ready` 并核对 `protocol:"1"` 后发送业务帧。请求逐个发送，等待相应应答。每个设备凭证保留一个当前连接，重连时旧连接由代次隔离。
+
+| SDK 帧 | 中心响应 |
+| --- | --- |
+| `{type:"session.subscribe",sessionId}` | `session.changed` 含 `sessionId,version,reset`。客户端据此读取详情及历史。已订阅会话也可能收到 `session.delta`，其 `event` 是百炼原生文本增量 |
+| `{type:"session.unsubscribe",sessionId}` | `session.unsubscribed` |
+| `{type:"tools.replace",tools}` | `tools.registered`。每个 Tool 提交 `name,description,parameters,approval?`，默认需要审批。可选 `connectionBound:true` 将首次执行绑定到原连接代次。重连后重新声明 |
+| `{type:"tool.result",invocationId,success,output?,error?}` | `tool.ack`。`output` 为字符串，结构化输出先序列化 |
+| 解析、权限或业务失败 | `{type:"error",code}` |
+
+中心下发 `tool.invoke`，包含 `invocationId,name,sessionId,turnId,callId,arguments,replay`。Agents API function 使用上游原始 `turn_id`、`call_id`。Managed Agents 的 MCP 调用由中心生成关联值。设备对同一个 `invocationId` 保留执行记录和结果。收到 `replay:true` 时交付已保存结果。执行结果未知时由调用端查状态。Session 级取消使用所选上游的中断接口，最终状态以百炼事件为准。
+
+`session.delta` 携带 `event_start` 或 `event_delta`。中心将 Agents API 的文本增量转换成 `event_delta`。将相同 `event_id` 的增量按到达顺序和 `delta.index` 合并。增量帧是即时展示信号，最终 Message 从历史读取。重连需要重新订阅，收到 `reset:true` 或会话状态更新时，按详情与分页 Events 恢复展示。中心持久化本地 `version` 和协调元数据。
+
+Managed Session 先用已有 Agent 和 Environment 创建，再订阅 `/events/stream`，通过 `POST /events` 投递消息。协同中心用带版本的 PostgreSQL 租约协调 SSE。相同 `commandId` 不可更换内容。请求未发出时可以重试，`sending` 表示投递中或结果未知。Managed Agents 的公开 Event 合同未声明重试幂等保证，中心保留 `sending` 并禁止对同一命令重投。
+
+Agents API 首条输入和在线设备的 function 定义随 Session 一起创建。中心发现 `required_actions` 后，沿设备协议派发，再向上游提交 `agent.session.input.tool_result`。同一 Session 的 `turn_id` 和 `call_id` 只登记一次，实例切换后可报告未知执行结果。
+
+设备工具经 Managed Agents 的自定义 MCP 接入。中心通过会话级鉴权头识别 Session 和设备组。工具调用先记录元数据，再向获授权的设备下发。参数和结果在请求节点内存中保留，跨实例通过短期 PostgreSQL 通知传输。工具声明变更后，旧调用不会派给新的工具声明。承接 MCP 请求的节点故障时，进行中的调用可能丢失，中心不会因为节点接管而重新执行该设备操作。
+
+协同 SDK 订阅后向中心分页读取历史，同时缓存已收到的实时事件。会话历史确认完成的事件取代同一事件的实时展示。
+工具注册采用完整列表，重连后重发当前列表。SDK 将工具 `inputSchema` 映射为中心的 `parameters`，处理函数在设备端执行。
+WebMCP 注册为浏览器宿主的可选出口，其工具提示与协同中心审批分别生效。
+
+中心通过 `ready.capabilities` 中的 `connectionBoundTools` 标识连接绑定能力。已发起但尚未执行的绑定调用在设备断开或连接代次变更时失败。已派发调用仍沿用原 `invocationId` 的回放规则。Android 和 iOS 的文件新建工具要求该能力并复用管理端审批。iOS Demo 切到后台后关闭运行时连接，回到前台时重连并重新声明工具。
