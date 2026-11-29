@@ -3,8 +3,9 @@ import { type ComputedRef, computed, onScopeDispose, ref } from "vue";
 /**
  * 查询参数视图路由（静态托管，不引入 path router）。
  *
- * 与 React 版保持同一深链语义：`?agent=` 直达会话，`?view=usage` 直达用量页；
- * 其余地址回落广场首页。后续新增视图时在此扩展 ViewId 与 parseRoute。
+ * 与 React 版保持同一深链语义：`?agent=` 直达会话，`?view=usage` 直达用量页，
+ * `?view=plaza` 直达广场页；其余地址回落新任务页（默认首页，2026-11-27 拍板；
+ * 广场页不再是无参兜底，必须走显式 `?view=plaza`）。后续新增视图时在此扩展 ViewId 与 parseRoute。
  */
 export type ViewId = "plaza" | "new" | "chat" | "usage";
 
@@ -37,14 +38,15 @@ export function parseRoute(search: string): RouteState {
 	const params = new URLSearchParams(search);
 	const agent = params.get("agent");
 	if (agent) return { view: "chat", agentSlug: agent, sessionId: params.get("session") };
-	if (params.get("view") === "usage") return { view: "usage", agentSlug: null, sessionId: null };
-	if (params.get("view") === "new") return { view: "new", agentSlug: null, sessionId: null };
-	return { view: "plaza", agentSlug: null, sessionId: null };
+	const view = params.get("view");
+	if (view === "usage" || view === "plaza" || view === "new") return { view, agentSlug: null, sessionId: null };
+	return { view: "new", agentSlug: null, sessionId: null };
 }
 
 /**
  * 生成目标 search：只接管 `agent` / `session`，其余参数（如宿主联调用的 `api=`）原样保留。
  * `view: "chat"` 未显式给 agent/session 时沿用当前值，避免产出没有 agent 的聊天地址。
+ * 默认页不是广场后，非 chat 视图一律写 `view=`——广场缺了会解析回默认页，返回广场就失效了。
  */
 export function routeSearch(next: RouteTarget, base: string = window.location.search): string {
 	const params = new URLSearchParams(base);
@@ -55,7 +57,7 @@ export function routeSearch(next: RouteTarget, base: string = window.location.se
 	params.delete("session");
 	const agent = next.agent !== undefined ? next.agent : next.view === "chat" ? current : null;
 	if (agent) params.set("agent", agent);
-	else if (next.view === "usage" || next.view === "new") params.set("view", next.view);
+	else if (next.view !== undefined && next.view !== "chat") params.set("view", next.view);
 	const session = next.session !== undefined ? next.session : next.view === "chat" ? currentSession : null;
 	if (session) params.set("session", session);
 	const qs = params.toString();
