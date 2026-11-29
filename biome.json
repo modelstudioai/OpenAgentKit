@@ -99,6 +99,16 @@
       }
     },
     {
+      "includes": ["scripts/kit/icons/**/*.svg"],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "noSvgWithoutTitle": "off"
+          }
+        }
+      }
+    },
+    {
       "includes": ["apps/storybook/app/globals.css"],
       "linter": {
         "rules": {
