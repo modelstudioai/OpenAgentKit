@@ -167,7 +167,14 @@ function simulatedAgents(centerAddress) {
 	};
 }
 
-export async function startDemo({ databaseUrl, uiPort = 0, centerPort = 0, agents }) {
+export async function startDemo({
+	databaseUrl,
+	uiPort = 0,
+	centerPort = 0,
+	agents,
+	groupName = "协同 SDK Demo",
+	handleRequest,
+}) {
 	if (!databaseUrl) throw new Error("设置 COLLAB_DEMO_DATABASE_URL，使用独立的 PostgreSQL 测试库。");
 	const userToken = randomUUID();
 	let centerUrl;
@@ -229,6 +236,7 @@ export async function startDemo({ databaseUrl, uiPort = 0, centerPort = 0, agent
 				response.writeHead(421).end();
 				return;
 			}
+			if (handleRequest && (await handleRequest(request, response, { path, uiUrl }))) return;
 			if (request.method === "GET" && (await get(path, response))) return;
 			const decision = /^\/(approve|deny)\/([a-f\d-]{36})$/i.exec(path);
 			if (decision && request.method === "POST" && request.headers.origin === uiUrl) {
@@ -275,7 +283,7 @@ export async function startDemo({ databaseUrl, uiPort = 0, centerPort = 0, agent
 				server.once("error", reject);
 			});
 		centerUrl = `http://127.0.0.1:${server.address().port}`;
-		groupId = (await admin("/groups", { name: "协同 SDK Demo" })).id;
+		groupId = (await admin("/groups", { name: groupName })).id;
 		return {
 			uiUrl,
 			centerUrl,

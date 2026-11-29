@@ -1,0 +1,8 @@
+@import "tailwindcss";
+@import "@openagentpack/kit-chat-ui/theme.css";
+@source "./app.jsx";
+@source "../../../chat-ui/src";
+
+.live2d-stage {
+	background: radial-gradient(ellipse at 50% 40%, var(--kit-user-bubble), var(--kit-bg-subtle) 74%);
+}

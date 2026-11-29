@@ -15,6 +15,7 @@
 | gateway 合同 | 同上（`tests/fixtures/`） | Provider HTTP/SSE 映射；Mock 与 SdkGateway 跑同一套契约 |
 | 协同中心 | `pnpm --filter @openagentkit/collaboration-center test` | 配置 `COLLAB_TEST_DATABASE_URL` 后验证两实例配对、权限、工具回填和单实例续聊 |
 | 协同 SDK | `pnpm --filter @openagentkit/collaboration-sdk test` | 断线后工具回放、已知回执复用。配置 `COLLAB_TEST_DATABASE_URL` 和 `COLLAB_TEST_CHROME` 后验证独立浏览器与 Node.js Demo |
+| Live2D 树洞 Demo | `pnpm --filter @openagentkit/collaboration-sdk demo:live2d` | 使用本地 Haru 模型、真实 Agents API 与百炼 TTS，验证八种动作、左侧执行状态、语音播报和停播时的口型。见 [Live2D Demo](../packages/collaboration-sdk/README.md#live2d-树洞-demo) |
 | Android 协同 SDK | 在 `packages/collaboration-sdk-android` 运行 `./gradlew :demo:assembleDebug :sdk:packageMavenRepository` | 用 Android 模拟器或真机验证通过 PC Chat UI 和百炼 Agents API function 验证锁屏读写、会话续聊、离线、重连和 APK/AAR 安装。场景见 [Android 验收步骤](../packages/collaboration-sdk-android/README.md#电脑读写-android-文件-demo)。权限与文本边界由同一包的 Android Instrumentation 用例验证 |
 | iOS 协同 SDK | 在 `packages/collaboration-sdk-ios` 运行 `swift test` | 工具回执与未知结果防重放。模拟器用 PC Chat UI 验证文件读写、上线、退后台和恢复。见 [iOS 验收步骤](../packages/collaboration-sdk-ios/README.md#pc-读写-ios-文件-demo) |
 | Console | `pnpm --filter console test` | 管理客户端、导航、草稿所有权、资源表单与恢复 |

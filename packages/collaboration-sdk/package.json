@@ -29,20 +29,24 @@
     "clean": "rm -rf dist",
     "demo": "pnpm demo:pc:build && node demo/server.mjs",
     "demo:node": "node demo/node-worker.mjs",
-    "demo:pc:build": "vite build --config demo/pc/vite.config.mjs"
+    "demo:pc:build": "vite build --config demo/pc/vite.config.mjs",
+    "demo:live2d": "pnpm demo:live2d:build && node demo/live2d/server.mjs",
+    "demo:live2d:build": "vite build --config demo/live2d/vite.config.mjs"
   },
   "devDependencies": {
-    "@openagentkit/sdk": "workspace:*",
-    "@types/node": "^24.10.0",
-    "esbuild": "0.25.12",
-    "typescript": "^5.9.3",
     "@openagentkit/collaboration-center": "workspace:*",
-    "playwright-core": "1.64.0",
+    "@openagentkit/sdk": "workspace:*",
     "@openagentpack/kit-chat-ui": "workspace:*",
     "@tailwindcss/vite": "^4.1.14",
+    "@types/node": "^24.10.0",
+    "esbuild": "0.25.12",
+    "pixi-live2d-display": "0.4.0",
+    "pixi.js": "6.5.10",
+    "playwright-core": "1.64.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "tailwindcss": "^4.1.14",
+    "typescript": "^5.9.3",
     "vite": "^7.1.9"
   }
 }

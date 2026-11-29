@@ -32,6 +32,30 @@ flowchart LR
 
 `packages/collaboration-sdk` 的共享层实现中心配对、Session 观察、工具执行及重连。Browser 入口适配 WebMCP，Node.js 入口可持久化调用记录。浏览器入口和共享层仅使用 Web 平台 API，服务端依赖只用于本地 Demo 与集成测试。 [协同 SDK 接入说明](../packages/collaboration-sdk/README.md)
 
+Live2D Demo 是独立的 Browser SDK 宿主页。动作通过既有设备工具协议注册和执行，浏览器显示当前动作及最近回执。补充动作使用单独的 function 定义，旧会话可继续调用原有动作。语音服务由本机 Demo 进程调用。Haru 资源由本机服务读取，浏览器按实际播放的声音更新口型。[Live2D Demo 启动与演示](../packages/collaboration-sdk/README.md#live2d-树洞-demo)
+
+```mermaid
+sequenceDiagram
+    participant B as 浏览器 · Live2D Demo
+    participant C as 协同中心
+    participant A as 百炼 Agents API
+    participant S as 本机 Demo 服务
+    participant T as 百炼非实时 TTS
+    B->>C: 注册 play_live2d_motion 与补充动作
+    B->>C: 发送文字
+    C->>A: 启动或延续 Session
+    A-->>C: function 调用
+    C->>B: 触发当前角色动作
+    B-->>C: 动作开始
+    C->>A: 工具回填
+    A-->>B: 经中心同步完整文字
+    B->>S: 合成本轮回复
+    S->>T: 提交完整文本
+    T-->>S: WAV 下载地址
+    S-->>B: WAV 数据
+    B->>B: 播报并驱动嘴部开合
+```
+
 Android 和 iOS 使用同一个协同中心协议。无头 SDK 管理配对、会话通知和回执。Android 宿主支持前台服务。iOS 宿主在切入后台时断开，返回前台后恢复文件工具。手机失去连接时，PC 可继续原 Session。 [Android SDK](../packages/collaboration-sdk-android/README.md) · [iOS SDK](../packages/collaboration-sdk-ios/README.md)
 
 ```mermaid
