@@ -1,6 +1,6 @@
 import type { MessagePart } from "@openagentkit/sdk/messages";
 import { useEffect, useState } from "react";
-import { format, resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
+import { resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { ReasoningBlock } from "../reasoning-block/index.tsx";
 import { ProcessDots } from "../step/index.tsx";
 import { ToolCallCard } from "../tool-call-card/index.tsx";
@@ -87,39 +87,31 @@ export function ExecutionGroup({
 			aria-label={strings.aria}
 			className={`kit-collapse group/exec my-2 min-w-0 text-[length:var(--kit-text-label)] animate-[var(--kit-animate-in)] ${className}`}
 		>
-			<summary className="flex min-w-0 cursor-pointer list-none items-center gap-2.5 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-[var(--kit-fg-muted)] transition-colors select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
-				<span
-					aria-hidden="true"
-					className={`grid size-6 shrink-0 place-items-center rounded-[var(--kit-radius-icon-sm)] transition-colors ${running ? "bg-[var(--kit-accent)]/10 text-[var(--kit-accent)]" : failed ? "bg-[var(--kit-danger)]/10 text-[var(--kit-danger)]" : "bg-[var(--kit-bg-subtle)] text-[var(--kit-fg-muted)]"}`}
-				>
-					<svg
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						strokeWidth="1.5"
-						aria-hidden="true"
-						className="size-4 transition-transform group-open/exec:rotate-90"
-					>
-						<path strokeLinecap="round" strokeLinejoin="round" d="m9 6 6 6-6 6" />
-					</svg>
-				</span>
-				<span className="inline-flex shrink-0 items-center gap-1 text-[var(--kit-fg)]">
+			<summary className="flex min-w-0 cursor-pointer list-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-[var(--kit-fg-muted)] transition-colors select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
+				<span className="inline-flex shrink-0 items-center gap-1 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] text-[var(--kit-fg-muted)]">
 					{running ? <span className="kit-shimmer-text">{label}</span> : label}
 					{running ? <ProcessDots /> : null}
 				</span>
 				{elapsed ? (
 					<span
-						className={`shrink-0 font-mono text-[length:var(--kit-text-caption)] tabular-nums ${running ? "kit-shimmer-text" : "text-[var(--kit-fg-muted)]"}`}
+						className={`shrink-0 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] tabular-nums ${running ? "kit-shimmer-text" : ""}`}
 					>
-						· {elapsed}
+						{elapsed}
 					</span>
 				) : null}
-				<span className="ml-auto shrink-0 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">
-					{format(strings.steps, { count: parts.length })}
-				</span>
+				<svg
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					strokeWidth="1.5"
+					aria-hidden="true"
+					className="size-4 shrink-0 transition-transform group-open/exec:rotate-90"
+				>
+					<path strokeLinecap="round" strokeLinejoin="round" d="m9 6 6 6-6 6" />
+				</svg>
 			</summary>
-			{/* 竖线对准头部折叠按钮的中心（px-2 + size-6 的一半 = 20px） */}
-			<div className="my-1 ml-5 border-l border-[var(--kit-border)] pl-3">
+			{/* 竖线占 32px 槽位贴槽右缘（设计稿 312:14842 rail），步骤行再缩进 8px 起排。 */}
+			<div className="my-1 ml-8 border-l border-[var(--kit-border)] pl-2">
 				{parts.map((part, index) =>
 					part.type === "reasoning" ? (
 						<ReasoningBlock key={part.id ?? `reasoning:${index}`} text={part.text} status={part.status} />

@@ -39,7 +39,12 @@ function MarkdownPre({ node, children }: ComponentPropsWithoutRef<"pre"> & Extra
 		.map((child) => (child.type === "text" ? child.value : ""))
 		.join("")
 		.replace(/\n$/, "");
-	if (lang?.toLowerCase() !== "mermaid") return <CodeHighlighter lang={lang}>{value}</CodeHighlighter>;
+	if (lang?.toLowerCase() !== "mermaid")
+		return (
+			<CodeHighlighter lang={lang} showLineNumbers>
+				{value}
+			</CodeHighlighter>
+		);
 	const start = node?.position?.start.offset ?? 0;
 	const source = markdown.slice(start, node?.position?.end.offset);
 	const linePrefix = markdown.slice(markdown.lastIndexOf("\n", start - 1) + 1, start);

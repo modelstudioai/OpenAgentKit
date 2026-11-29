@@ -63,7 +63,7 @@ function StepMarker({ state, className = "" }: { state: "idle" | "running" | "do
 
 /**
  * 执行过程的时间线步骤行：状态图标 + 动词 + 行内内容预览 + 状态，默认收起。
- * 图标随行内排布（缩进在时间线竖线内侧），展开详情沿子级竖线缩进。
+ * 图标随行内排布（缩进在时间线竖线内侧），展开详情沿子级缩进。
  */
 export function ProcessStep({
 	verb,
@@ -89,23 +89,25 @@ export function ProcessStep({
 	contentMaxHeight?: string;
 	children: ReactNode;
 }) {
+	const showStatus = state === "running" || state === "failed";
 	return (
 		<details
 			aria-label={ariaLabel}
 			className={`kit-collapse group/step min-w-0 text-[length:var(--kit-text-label)] animate-[var(--kit-animate-in)] ${className}`}
 		>
-			<summary className="flex min-w-0 cursor-pointer list-none items-center gap-2.5 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-[var(--kit-fg-muted)] transition-colors select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
+			<summary className="flex min-w-0 cursor-pointer list-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-[var(--kit-fg-muted)] transition-colors select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
 				<StepMarker state={state} />
-				<span className="min-w-0 text-[var(--kit-fg)] [overflow-wrap:anywhere]">{verb}</span>
+				<span className="min-w-0 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] text-[var(--kit-fg)] [overflow-wrap:anywhere]">
+					{verb}
+				</span>
 				{preview ? (
-					<span className="flex min-w-0 flex-1 items-baseline gap-1.5 font-mono text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">
-						<span aria-hidden="true">·</span>
+					<span className="flex min-w-0 flex-1 items-baseline text-[var(--kit-fg-muted)]">
 						<span className="min-w-0 flex-1 truncate">{preview}</span>
 					</span>
 				) : null}
-				{status ? (
+				{showStatus && status ? (
 					<span
-						className={`inline-flex shrink-0 items-center gap-1 text-[length:var(--kit-text-caption)] ${state === "failed" ? "text-[var(--kit-danger)]" : ""} ${preview ? "" : "ml-auto"}`}
+						className={`inline-flex shrink-0 items-center gap-1 text-[length:var(--kit-text-caption)] ${state === "failed" ? "text-[var(--kit-danger)]" : ""} ml-auto`}
 					>
 						{status}
 						{state === "running" ? <ProcessDots /> : null}
@@ -117,13 +119,14 @@ export function ProcessStep({
 					stroke="currentColor"
 					strokeWidth="1.5"
 					aria-hidden="true"
-					className={`size-4 shrink-0 transition-transform group-open/step:rotate-90 ${preview ? "" : "ml-auto"}`}
+					className="size-4 shrink-0 transition-transform group-open/step:rotate-90"
 				>
 					<path strokeLinecap="round" strokeLinejoin="round" d="m9 6 6 6-6 6" />
 				</svg>
 			</summary>
+			{/* 缩进 30px = 头部 8（px-2）+ 14（状态图标）+ 8（gap），展开正文与工具名文本左对齐。 */}
 			<div
-				className={`group-open/step:animate-[var(--kit-animate-expand)] mt-1.5 mb-2 ${contentMaxHeight} min-w-0 overflow-y-auto border-l border-[var(--kit-border)] py-1 pr-2 pl-4 ml-8`}
+				className={`group-open/step:animate-[var(--kit-animate-expand)] mt-2 mb-3 ${contentMaxHeight} min-w-0 overflow-y-auto pr-2 ml-[30px]`}
 			>
 				{children}
 			</div>
@@ -131,11 +134,18 @@ export function ProcessStep({
 	);
 }
 
-/** 值展示的公共容器：标题 + 内容块；不猜测内容语义，由调用方决定渲染方式。 */
-export function ProcessValue({ label, children }: { label: string; children: ReactNode }) {
+/** 值展示的 tint 块：标签与可选语言行进块内顶部（设计稿 312:14842 行距 16px），内容按 13/20 弱化排版；语义由调用方决定。 */
+export function ProcessValue({ label, lang, children }: { label: string; lang?: string; children: ReactNode }) {
 	return (
-		<section className="min-w-0">
-			<p className="mb-1.5 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">{label}</p>
+		<section className="min-w-0 rounded-[var(--kit-radius-panel)] bg-[var(--kit-bg-subtle)] px-5 pt-2 pb-4">
+			<p className="mb-4 text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg-muted)]">
+				{label}
+			</p>
+			{lang ? (
+				<p className="mb-4 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-medium text-[var(--kit-fg-muted)]">
+					{lang}
+				</p>
+			) : null}
 			{children}
 		</section>
 	);
@@ -143,7 +153,7 @@ export function ProcessValue({ label, children }: { label: string; children: Rea
 
 export function ProcessValueCode({ text }: { text: string }) {
 	return (
-		<pre className="font-mono text-[length:var(--kit-text-caption)] leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap">
+		<pre className="font-mono text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg-muted)] [overflow-wrap:anywhere] whitespace-pre-wrap">
 			{text}
 		</pre>
 	);

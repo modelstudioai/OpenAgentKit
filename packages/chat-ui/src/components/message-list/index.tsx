@@ -32,6 +32,8 @@ const EMPTY_ANCHOR_TURNS: MessageAnchorTurn[] = [];
 
 /** 分窗渲染参数：行高未实测前按估算占位；窗口在视口上下各多渲染若干行吸收快速滚动。 */
 const VIRTUALIZE_THRESHOLD = 24;
+/** 底部判定的像素容差：followingRef 与回底按钮显隐共用同一公式。 */
+const BOTTOM_TOLERANCE_PX = 2;
 const VIRTUAL_OVERSCAN = 6;
 const INITIAL_WINDOW = 60;
 const ROW_HEIGHT_ESTIMATE = 160;
@@ -508,10 +510,11 @@ export function MessageList({
 					if (!active) return;
 					virtual.handleScroll();
 					const viewport = event.currentTarget;
-					// scrollTop 可能有小数；scrollHeight/clientHeight 为整数，按像素取整避免误判。
+					// 缩放/分数像素几何下浏览器对 scrollHeight/clientHeight 取整，可留约 ≤2px 的
+					// 不可达缝隙；严格 >= 会让回底按钮在真底部永远显示，容差内视为已到底。
 					const next = isEmpty
 						? viewport.scrollTop <= 0
-						: Math.ceil(viewport.scrollTop + viewport.clientHeight) >= viewport.scrollHeight;
+						: viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= BOTTOM_TOLERANCE_PX;
 					followingRef.current = next;
 					setAtBottom(next);
 				}}

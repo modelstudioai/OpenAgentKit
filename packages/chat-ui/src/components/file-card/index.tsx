@@ -22,7 +22,8 @@ function cx(...values: Array<string | false | undefined>): string {
 	return values.filter(Boolean).join(" ");
 }
 
-function fileIcon(name: string, type = ""): string {
+/** 徽标字符判定：按 MIME 与扩展名给缩写（IMG/AUD/PDF…），供本组件与产物卡共用。 */
+export function fileIcon(name: string, type = ""): string {
 	const extension = name.includes(".") ? (name.split(".").pop()?.toUpperCase() ?? "") : "";
 	if (type.startsWith("image/") || ["PNG", "JPG", "JPEG", "GIF", "WEBP", "SVG"].includes(extension)) return "IMG";
 	if (type.startsWith("audio/")) return "AUD";
@@ -33,8 +34,8 @@ function fileIcon(name: string, type = ""): string {
 	return extension.slice(0, 4) || "FILE";
 }
 
-/** 已知 MIME 的友好叫法；未知类型不展示占位词，交给徽标表达。 */
-function typeLabel(type: string | undefined, strings: FileCardStrings): string | undefined {
+/** MIME 友好叫法判定：未知类型不展示占位词，交给徽标表达；词典由调用方传入。 */
+export function typeLabel(type: string | undefined, strings: Pick<FileCardStrings, "types">): string | undefined {
 	if (!type) return undefined;
 	if (type === "text/csv") return strings.types.spreadsheet;
 	if (type.startsWith("image/")) return strings.types.image;

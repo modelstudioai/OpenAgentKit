@@ -33,7 +33,8 @@ export function ReasoningBlock({
 			className={className}
 			contentMaxHeight={contentMaxHeight}
 		>
-			<div className="text-[var(--kit-fg-muted)] leading-[var(--kit-leading-body)] [overflow-wrap:anywhere] whitespace-pre-wrap">
+			{/* 设计稿 312:14842：思考详情收进 tint 块（与工具参数/结果块同语言）。 */}
+			<div className="rounded-[var(--kit-radius-panel)] bg-[var(--kit-bg-subtle)] px-6 py-3 text-[var(--kit-fg-muted)] leading-[var(--kit-leading-body)] [overflow-wrap:anywhere] whitespace-pre-wrap">
 				{text}
 			</div>
 		</ProcessStep>

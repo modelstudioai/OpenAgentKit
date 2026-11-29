@@ -27,19 +27,19 @@ function isJsonPayload(text: string): boolean {
 	}
 }
 
-/** 工具输出的内容感知渲染：结构化 JSON 用语法高亮代码块，其余保留原文文本。 */
+/** 工具输出的内容感知渲染：结构化 JSON 用语法高亮代码块（不带语言头部栏），其余保留原文文本；块底色由 ProcessValue 提供。 */
 function ToolOutput({ value, strings }: { value: unknown; strings: ToolCallCardStrings }) {
 	const text = displayValue(value, strings.serializeFallback);
 	if (isJsonPayload(text))
 		return (
-			<CodeHighlighter lang="json" copyable className="rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)]">
+			<CodeHighlighter lang="json" header={false}>
 				{text}
 			</CodeHighlighter>
 		);
 	return <ProcessValueCode text={text} />;
 }
 
-/** 工具调用时间线步骤：动词 + 操作对象预览；输入保持代码块；输出按内容类型渲染。 */
+/** 工具调用时间线步骤：动词 + 操作对象预览；输入按设计稿带语言行（仅结构化 JSON 时显示）；输出按内容类型渲染。 */
 export function ToolCallCard({
 	part,
 	className,
@@ -56,6 +56,7 @@ export function ToolCallCard({
 }) {
 	const strings = resolveStrings(toolCallCardStrings, useKitLocale(), stringsOverride);
 	const { verb, badge } = toolSummary({ name: part.name, input: part.input });
+	const inputText = part.input !== undefined ? displayValue(part.input, strings.serializeFallback) : "";
 	return (
 		<ProcessStep
 			ariaLabel={format(strings.aria, { name: part.name })}
@@ -68,13 +69,13 @@ export function ToolCallCard({
 		>
 			<dl className="space-y-3">
 				{part.input !== undefined ? (
-					<ProcessValue label={strings.inputParams}>
-						<ProcessValueCode text={displayValue(part.input, strings.serializeFallback)} />
+					<ProcessValue label={strings.inputParams} lang={isJsonPayload(inputText) ? "json" : undefined}>
+						<ProcessValueCode text={inputText} />
 					</ProcessValue>
 				) : null}
 				{part.output !== undefined ? (
 					<ProcessValue label={strings.result}>
-						<div className="animate-[var(--kit-animate-expand)] rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] px-3 py-2">
+						<div className="animate-[var(--kit-animate-expand)]">
 							<ToolOutput value={part.output} strings={strings} />
 						</div>
 					</ProcessValue>

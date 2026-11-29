@@ -8,6 +8,11 @@ const SKILLS = [
 	{ name: "frontend-design", description: "前端视觉与布局设计" },
 ];
 
+const MCPS = [{ name: "高德地图", description: "地图与出行服务" }];
+
+const skillNames = SKILLS.map((skill) => skill.name);
+const mcpNames = MCPS.map((mcp) => mcp.name);
+
 describe("atomicBackspace", () => {
 	const markers = [{ name: "animate", start: 2, end: 10 }];
 
@@ -34,11 +39,7 @@ describe("草稿 ↔ 编辑区 DOM 投影", () => {
 	it("标记渲染成 contenteditable=false 的 chip 节点（svg 图标 + 名称），往返序列化一致", () => {
 		const root = document.createElement("div");
 		const value = "用 /animate 和 /frontend-design 画";
-		renderValueInto(
-			root,
-			value,
-			SKILLS.map((skill) => skill.name),
-		);
+		renderValueInto(root, value, skillNames, mcpNames);
 		const chips = Array.from(root.querySelectorAll<HTMLElement>("[data-skill]"));
 		expect(chips.map((chip) => chip.dataset.skill)).toEqual(["animate", "frontend-design"]);
 		const chip = chips[0];
@@ -48,20 +49,32 @@ describe("草稿 ↔ 编辑区 DOM 投影", () => {
 		expect(serializeEditable(root)).toBe(value);
 	});
 
+	it("MCP 标记渲染成 data-mcp chip，与技能 chip 共存时按位置穿插，往返序列化一致", () => {
+		const root = document.createElement("div");
+		const value = "用 /animate 查 @高德地图 和 /frontend-design 再 @高德地图 ";
+		renderValueInto(root, value, skillNames, mcpNames);
+		expect(Array.from(root.querySelectorAll<HTMLElement>("[data-mcp]")).map((chip) => chip.dataset.mcp)).toEqual([
+			"高德地图",
+			"高德地图",
+		]);
+		expect(root.querySelectorAll("[data-skill]").length).toBe(2);
+		const mcpChip = root.querySelector<HTMLElement>("[data-mcp]");
+		expect(mcpChip?.contentEditable).toBe("false");
+		expect(mcpChip?.querySelector("svg")).not.toBeNull();
+		expect(serializeEditable(root)).toBe(value);
+	});
+
 	it("未知名与裸文本不渲染 chip，保持原样", () => {
 		const root = document.createElement("div");
-		renderValueInto(
-			root,
-			"写 /unknown 和 asd/animate 啊",
-			SKILLS.map((skill) => skill.name),
-		);
+		renderValueInto(root, "写 /unknown 和 asd/animate 与 user@高德地图 啊", skillNames, mcpNames);
 		expect(root.querySelector("[data-skill]")).toBeNull();
-		expect(serializeEditable(root)).toBe("写 /unknown 和 asd/animate 啊");
+		expect(root.querySelector("[data-mcp]")).toBeNull();
+		expect(serializeEditable(root)).toBe("写 /unknown 和 asd/animate 与 user@高德地图 啊");
 	});
 
 	it("空草稿渲染成真空 DOM（无占位 br）；br 节点还原为换行", () => {
 		const empty = document.createElement("div");
-		renderValueInto(empty, "", []);
+		renderValueInto(empty, "", [], []);
 		expect(empty.firstChild).toBeNull();
 		expect(serializeEditable(empty)).toBe("");
 
