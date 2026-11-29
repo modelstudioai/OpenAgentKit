@@ -25,6 +25,16 @@ export {
 	type AttachmentsSemantic,
 } from "./components/attachments/index.tsx";
 export { type AttachmentsStrings, attachmentsStrings } from "./components/attachments/strings.ts";
+export {
+	CascadeMenu,
+	CascadeMenuContent,
+	CascadeMenuItem,
+	CascadeMenuSeparator,
+	CascadeMenuSub,
+	CascadeMenuSubContent,
+	CascadeMenuSubTrigger,
+	CascadeMenuTrigger,
+} from "./components/cascade-menu/index.tsx";
 export { type CategoryTabsStrings, categoryTabsStrings } from "./components/category-tabs/strings.ts";
 export { Chat } from "./components/chat/index.tsx";
 export { type ChatStrings, chatStrings } from "./components/chat/strings.ts";
@@ -42,6 +52,24 @@ export { type ConfirmDialogStrings, confirmDialogStrings } from "./components/co
 export { type ErrorStateStrings, errorStateStrings } from "./components/error-state/strings.ts";
 export { FileCard, type FileCardProps } from "./components/file-card/index.tsx";
 export { type FileCardStrings, fileCardStrings } from "./components/file-card/strings.ts";
+export { IconStack } from "./components/icon-stack/index.tsx";
+export {
+	BookIcon,
+	BrainIcon,
+	BrandBilibiliIcon,
+	EditIcon,
+	FileDescriptionIcon,
+	type IconProps,
+	LayoutSidebarRightCollapseIcon,
+	PackageIcon,
+	PaperclipIcon,
+	SearchIcon,
+	SettingsIcon,
+	TextRecognitionIcon,
+	ToolIcon,
+	TrashIcon,
+	WorldIcon,
+} from "./components/icons/index.tsx";
 export {
 	format as formatKitStrings,
 	type KitLocale,
@@ -64,7 +92,11 @@ export {
 	Menu,
 	MenuContent,
 	MenuItem,
+	MenuLabel,
 	MenuSeparator,
+	MenuSub,
+	MenuSubContent,
+	MenuSubTrigger,
 	MenuTrigger,
 } from "./components/menu/index.tsx";
 export { Mermaid, type MermaidProps } from "./components/mermaid/index.tsx";
@@ -84,6 +116,7 @@ export {
 	messageListSkeletonStrings,
 } from "./components/message-skeleton/strings.ts";
 export { type MeterBarStrings, meterBarStrings } from "./components/meter-bar/strings.ts";
+export { PillButton } from "./components/pill-button/index.tsx";
 export { ActivityHeatmap, CategoryTabs, MeterBar, PlazaCard, type PlazaTabId } from "./components/plaza/index.ts";
 export { type PlazaCardStrings, plazaCardStrings } from "./components/plaza-card/strings.ts";
 export { type ExecutionGroupStrings, executionGroupStrings } from "./components/process/execution-group/strings.ts";
@@ -117,6 +150,7 @@ export {
 	type SenderComponents,
 	SenderHeader,
 	type SenderHeaderProps,
+	type SenderMcpServer,
 	type SenderProps,
 	type SenderRef,
 	type SenderSelection,
@@ -131,6 +165,14 @@ export {
 	type SessionListProps,
 } from "./components/session-list/index.tsx";
 export { type SessionListStrings, sessionListStrings } from "./components/session-list/strings.ts";
+export {
+	SessionSearchDialog,
+	type SessionSearchItem,
+} from "./components/session-search/index.tsx";
+export {
+	type SessionSearchStrings,
+	sessionSearchStrings,
+} from "./components/session-search/strings.ts";
 export {
 	SessionSidebar,
 	type SessionSidebarActiveStatus,
@@ -155,6 +197,7 @@ export {
 	type SuggestionSemantic,
 } from "./components/suggestion/index.tsx";
 export { type SuggestionStrings, suggestionStrings } from "./components/suggestion/strings.ts";
+export { Switch } from "./components/switch/index.tsx";
 export { type ThreadPanelStrings, threadPanelStrings } from "./components/thread-panel/strings.ts";
 export { ToolApprovalCard, type ToolApprovalCardProps, ToolApprovalGroup } from "./components/tool-approval/index.ts";
 export {

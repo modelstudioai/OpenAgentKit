@@ -1,0 +1,30 @@
+/*
+ * 百炼主题（仅颜色）：色板源头 apps/console/src/lib/antd-theme.ts（#2564f8 主色 +
+ * #14151c 中性灰阶），与 apps/console/src/styles.css 的 :root 镜像块同源，两处同步更新。
+ * 几何 token（圆角、字号、间距、动效）不在此覆盖：管理端的 6px 半径属 antd 管理语言，
+ * 对话链路沿用 theme.css 冻结几何；颜色值以对话设计稿渲染验证过的口径为准。
+ * 强调色拍板用回黑白灰近黑（同 workspace），按钮等强调面随之，聚焦与热力保留百炼蓝。
+ * 统计卡交替底色、技能 chip、代码高亮与骨架屏无百炼设计值，保留 theme.css 默认。
+ */
+:root {
+	--kit-bg: #ffffff;
+	--kit-bg-subtle: #f5f5f5;
+	--kit-surface: #ffffff;
+	--kit-fg: rgb(20 21 28 / 90%);
+	--kit-fg-muted: rgb(20 21 28 / 40%);
+	--kit-border: #e9e9ed;
+	--kit-border-subtle: #f0f0f0;
+	--kit-accent: #171717;
+	--kit-accent-fg: #ffffff;
+	--kit-focus: #2564f8;
+	--kit-nav-active: rgb(20 21 28 / 6%);
+	--kit-user-bubble: #f5f5f5;
+	--kit-assistant-bubble: #fafafa;
+	--kit-heat: #2564f8;
+	--kit-danger: #ff4d4f;
+	--kit-danger-fg: #ffffff;
+	--kit-success: #52c41a;
+	--kit-warning: #faad14;
+	--kit-warning-fg: #d48806;
+	--kit-overlay: rgb(0 0 0 / 45%);
+}
