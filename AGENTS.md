@@ -32,7 +32,7 @@
 | `packages/chat-ui-vue` | chat-ui 的 Vue 3 平行实现，公开面与 L2 合同对齐 |
 | `packages/eval` | Node 侧 Skill 评测库及命令入口 |
 | `scripts/skills` / `assets/skills` | 中文开发 Skill 的人工源及生成物 |
-| `scripts/kit` | 组件复制与组件目录脚本 |
+| `scripts/kit` | 组件复制、组件目录与图标生成脚本 |
 | `docs` / `.scratch` | 权威文档与研究 / 被忽略的临时探针、日志、截图 |
 
 - Node.js 要求以根 `engines` 为准（当前 ≥24）；pnpm 版本以根 `packageManager` 为准。

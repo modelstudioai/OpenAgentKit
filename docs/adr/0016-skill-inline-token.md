@@ -101,3 +101,19 @@
   contenteditable 真 chip 拍板推翻（2026-11-06）。
 - **等待 SDK 原生支持再做**：需求已到；本方案在 SDK 支持后只需替换服务端 compose 一处。
   已否决。
+
+## 扩展：MCP 意图标记（2026-11-28）
+
+用户拍板让 MCP 也以输入框 chip 形态存在，语义为**意图标记**：`@name ` 在编辑区投影成
+扳手 icon 的原子 chip（样式复用技能 chip 的冻结 token），退格原子删除与 `/name ` 同合同；
+发送后**保留在正文里**随消息发出，表达「希望用到该 MCP」的意图，模型自主决定是否调用
+（MA 的 send-event 没有「强制本轮调用某 MCP」的参数）。与技能标记的差异：
+
+- **只有输入侧形态**：常量与扫描函数冻结在 protocol `mcp-directive.ts`
+  （`MCP_INPUT_PREFIX`、`mcpInputMarkerRanges`），边界规则与技能标记一致（前须行首或
+  空白、后须紧跟空白或行尾，`asd@name`、`user@name` 邮箱形态与未知名不计入）。
+- **不转协议 token、不派生载荷**：MA 无 `[使用 MCP:x]` 对应合同，在出现真实数据面合同
+  前不发明 compose/parse；`onSubmit` 不派生 MCP 名单，气泡里 `@name ` 按纯文本显示。
+- **Sender API**：新增 `mcpServers?: SenderMcpServer[]`（与 `SenderSkill` 同形，name 必填
+  description 可选），双端（React / Vue 镜像）公开面对齐；候选弹层由调用方用 Suggestion
+  组合，`/` 候选列表里技能插 `/name `、MCP 插 `@name `。

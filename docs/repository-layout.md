@@ -17,7 +17,8 @@ scripts/         仓库级脚本（start、dev、kit、skills、check-docs、che
   管理员令牌，已有文件原样复用；完成后接续 `scripts/dev.mjs` 的依赖构建与启动流程。
 - `scripts/build-release.mjs` 负责构建四个部署目标并收集后端生产依赖；产物放在被忽略的
   `.scratch/releases/kit-*`，不把 `.env` 或本地数据库纳入发布产物。
-- `scripts/kit/` 承载组件复制与组件目录命令：`kit:add`、`catalog:list`。
+- `scripts/kit/` 承载组件复制与组件目录命令：`kit:add`、`catalog:list`，以及
+  图标生成 `gen:icons`（源文件 `scripts/kit/icons/*.svg`，生成 React 与 Vue 图标组件）。
   它不是 workspace 包，不发布 npm，也不提供独立 bin；外部可分发 CLI 的
   决策见 ADR-0022。在仓库根目录运行 `pnpm kit:add <component> --dir <project>`，
   将 React 组件源码复制到已有项目。加上 `--framework vue` 可复制 Vue 组件及其依赖。
