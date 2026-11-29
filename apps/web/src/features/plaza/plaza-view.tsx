@@ -168,18 +168,8 @@ function PlazaResults({
 	);
 }
 
-/** 广场（默认首页）：搜索 + 分类 tab + 精选/热门/我的分区。
- * 新建聊天页复用同一份内容（heading=false 隐藏「Agent 广场」标题，leading 放「最近使用」chips）。 */
-export function PlazaView({
-	navigate,
-	heading = true,
-	leading,
-}: {
-	navigate: NavigateFn;
-	heading?: boolean;
-	/** 渲染在页头行与分类 tab 之间的前置内容（如最近使用）。 */
-	leading?: ReactNode;
-}) {
+/** 广场（默认首页）：搜索 + 分类 tab + 精选/热门/我的分区。 */
+export function PlazaView({ navigate }: { navigate: NavigateFn }) {
 	const [tab, setTab] = useState<PlazaTabId>("featured");
 	const { t } = useTranslation("plaza");
 	const [keyword, setKeyword] = useState("");
@@ -213,9 +203,7 @@ export function PlazaView({
 			<div className="mx-auto w-full min-w-0 max-w-6xl px-4 py-6 md:px-8 md:py-8">
 				<div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
 					<div className="min-w-0">
-						{heading ? (
-							<h1 className="text-[length:var(--kit-text-display)] font-semibold leading-snug">{t("heading")}</h1>
-						) : null}
+						<h1 className="text-[length:var(--kit-text-display)] font-semibold leading-snug">{t("heading")}</h1>
 						<p className="mt-2 text-[length:var(--kit-text-label)] leading-relaxed text-[var(--kit-fg-muted)]">
 							{t("sub")}
 						</p>
@@ -243,7 +231,6 @@ export function PlazaView({
 						/>
 					</div>
 				</div>
-				{leading}
 				<div ref={tabsRef} data-testid="plaza-tabs" className="mt-6 min-w-0">
 					<CategoryTabs categories={localizedCategories} active={tab} onChange={setTab} />
 				</div>

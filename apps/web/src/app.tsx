@@ -16,9 +16,7 @@ import {
 	ErrorState,
 	MessageListSkeleton,
 	Prompts,
-	StatusIndicator,
 	ToolApprovalGroup,
-	Tooltip,
 } from "@openagentpack/kit-chat-ui";
 import type { TFunction } from "i18next";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -27,7 +25,7 @@ import { MemberAuthGate, type MemberExperienceProps } from "./features/auth/memb
 import { AsidePanelSections } from "./features/chat/aside-panel.tsx";
 import { ExperienceSender } from "./features/chat/experience-sender.tsx";
 import { ExperienceLayout } from "./features/layout/experience-layout.tsx";
-import { NewChatRecent } from "./features/new-chat/new-chat-view.tsx";
+import { NewChatView } from "./features/new-chat/new-chat-view.tsx";
 import { PlazaView } from "./features/plaza/plaza-view.tsx";
 import { QuotaBanner } from "./features/usage/quota-banner.tsx";
 import { UsageView } from "./features/usage/usage-view.tsx";
@@ -163,6 +161,12 @@ function stagedAttachmentItems({
 	];
 }
 
+/** 新聊天页「发送才进会话」的交接载荷：选中的 Agent 与首条消息文本。 */
+interface PendingFirstMessage {
+	agentSlug: string;
+	text: string;
+}
+
 /** 对话视图：组合会话、附件、审批与配额状态；路由态、全局目录与目录动作由 Shell 注入。 */
 function ChatView({
 	chatProvider,
@@ -174,6 +178,8 @@ function ChatView({
 	agentsLoading,
 	agentsError,
 	reloadAgents,
+	pendingFirstMessage,
+	onConsumePendingFirstMessage,
 	dialogs,
 	branding,
 	...account
@@ -187,6 +193,9 @@ function ChatView({
 	agentsLoading: boolean;
 	agentsError: string | null;
 	reloadAgents: () => void;
+	/** 新聊天页发送时记下的首条消息；进聊天页自动发送一次后由回调消费清空。 */
+	pendingFirstMessage: PendingFirstMessage | null;
+	onConsumePendingFirstMessage: () => void;
 	/** 目录动作确认弹窗（Shell 持有一份，跨视图共用）。 */
 	dialogs: ReactNode;
 	branding: Branding;
@@ -278,6 +287,15 @@ function ChatView({
 			})),
 		[resources],
 	);
+	/** MCP 选择清单：与技能同款投影，"/" 候选共用，选中插 @name 意图标记。 */
+	const senderMcpServers = useMemo(
+		() =>
+			(resources?.mcp_servers ?? []).map(({ name, description }) => ({
+				name,
+				...(description ? { description } : {}),
+			})),
+		[resources],
+	);
 	const activeSession = useMemo(
 		() =>
 			sessions.find((session) => session.session_id === sessionId) ??
@@ -285,7 +303,7 @@ function ChatView({
 			null,
 		[sessions, sessionId, directory.recent.sessions],
 	);
-	const headerTitle = chatHeaderTitle({ activeSession, sessionDetail, sessionId, agent, t });
+	const _headerTitle = chatHeaderTitle({ activeSession, sessionDetail, sessionId, agent, t });
 
 	/** 发送失败分流：配额耗尽 → 横幅 + 禁用输入；其余 → 原有 sendError 文案。 */
 	const handleComposerError = useCallback(
@@ -331,6 +349,13 @@ function ChatView({
 		},
 		[composer.send, directory.refreshStatuses, handleComposerError],
 	);
+	// 新聊天页「发送才进会话」：进聊天页时若带着首条消息，先消费再自动发送，重渲染不会重复触发。
+	useEffect(() => {
+		const pending = pendingFirstMessage;
+		if (!pending || pending.agentSlug !== agentSlug || sessionId !== null || agent === null) return;
+		onConsumePendingFirstMessage();
+		void sendViaComposer(pending.text);
+	}, [pendingFirstMessage, onConsumePendingFirstMessage, agentSlug, sessionId, agent, sendViaComposer]);
 	const artifactHost = useMemo(() => createArtifactHost(host), [host]);
 	// Files API 补历史会话产物；事件里的 artifact 仍由 Chat 投影提供。
 	const [remoteArtifacts, setRemoteArtifacts] = useState<ArtifactDescriptor[]>([]);
@@ -477,77 +502,6 @@ function ChatView({
 			asideOpen={asideOpen}
 			asideLabel={t("header.asideLabel")}
 			onAsideOpenChange={setAsideOpen}
-			header={(menuToggle) => (
-				// 通栏低页头：无边框，高度压到 44px；状态用纯文本，不用徽章按钮形态。
-				<header className="flex min-h-11 shrink-0 items-center gap-2 px-3 md:px-4">
-					{/* 返回广场入口：桌面在最左，移动端与抽屉开关并排。 */}
-					<button
-						type="button"
-						data-testid="nav-plaza"
-						aria-label={t("header.backToPlaza")}
-						title={t("header.backToPlaza")}
-						onClick={() => navigate({ view: "plaza" })}
-						className="grid size-9 shrink-0 place-items-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
-					>
-						<svg
-							aria-hidden="true"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							strokeWidth="1.5"
-							className="size-4"
-						>
-							<path d="M19 12H5" />
-							<path d="m12 19-7-7 7-7" />
-						</svg>
-					</button>
-					{menuToggle}
-					<div className="flex min-w-0 flex-1 items-center gap-2">
-						<Tooltip
-							className="block min-w-0 flex-1 truncate text-[length:var(--kit-text-base)] font-semibold"
-							content={headerTitle}
-							overflowOnly
-						>
-							{headerTitle}
-						</Tooltip>
-						{/* 状态紧贴会话标题而不是页头最右：离视线焦点近，切换/重连/生成时更容易被注意到。 */}
-						<span className="shrink-0">
-							<StatusIndicator
-								connected={chat.connected}
-								turnRunning={chat.turnRunning}
-								phase={chat.phase}
-								connection={chat.connection}
-								error={chat.streamError}
-							/>
-						</span>
-					</div>
-					{/* 移动端资源面板开合保留页头入口（移动覆盖层无其他入口）；桌面开关由 Layout
-						常驻渲染在内容区右上，不随面板开合移动。 */}
-					<button
-						type="button"
-						aria-pressed={asideOpen}
-						aria-label={asideOpen ? t("header.asideCollapse") : t("header.asideExpand")}
-						title={asideOpen ? t("header.asideCollapse") : t("header.asideExpand")}
-						onClick={() => setAsideOpen((value) => !value)}
-						className={`grid size-9 shrink-0 place-items-center rounded-[var(--kit-radius-sm)] transition-colors hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] md:hidden ${
-							asideOpen ? "bg-[var(--kit-bg-subtle)] text-[var(--kit-fg)]" : "text-[var(--kit-fg-muted)]"
-						}`}
-					>
-						<svg
-							aria-hidden="true"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							strokeWidth="1.5"
-							className="size-4"
-						>
-							<rect x="3" y="4" width="18" height="16" rx="2" />
-							<path d="M15 4v16" />
-						</svg>
-					</button>
-					{/* 账号区由 ExperienceLayout 渲染在侧栏 footer，页头只保留导航与状态。 */}
-				</header>
-			)}
 		>
 			{quotaError && (
 				<QuotaBanner
@@ -625,6 +579,7 @@ function ChatView({
 						key={draftScope}
 						items={attachmentItems}
 						skills={senderSkills}
+						mcpServers={senderMcpServers}
 						turnRunning={chat.turnRunning}
 						canSend={sessionId === null || chat.canSend}
 						disabled={agent === null || pendingFiles.length > 0 || quotaError !== null}
@@ -685,6 +640,7 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 			onConfirm={() => void directory.actions.confirm()}
 		/>
 	);
+	const [pendingFirstMessage, setPendingFirstMessage] = useState<PendingFirstMessage | null>(null);
 	if (view === "chat")
 		return (
 			<ChatView
@@ -698,6 +654,8 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 				agentsLoading={agentsLoading}
 				agentsError={agentsError}
 				reloadAgents={reloadAgents}
+				pendingFirstMessage={pendingFirstMessage}
+				onConsumePendingFirstMessage={() => setPendingFirstMessage(null)}
 				dialogs={sessionDialog}
 			/>
 		);
@@ -716,11 +674,16 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 			{view === "usage" ? (
 				<UsageView navigate={navigate} />
 			) : view === "new" ? (
-				/* 新建聊天页复用广场内容：只隐藏「Agent 广场」标题，前面加「最近使用」chips。 */
-				<PlazaView
-					navigate={navigate}
-					heading={false}
-					leading={<NewChatRecent navigate={navigate} directory={directory} agents={agents} />}
+				/* 新任务页：问候 + 选择器 + Sender（设计稿 23-7992）；发送才建会话，消息经 Shell 交给 ChatView。 */
+				<NewChatView
+					agents={agents}
+					agentsLoading={agentsLoading}
+					agentsError={agentsError}
+					reloadAgents={reloadAgents}
+					onSend={(agentSlug, text) => {
+						setPendingFirstMessage({ agentSlug, text });
+						navigate({ view: "chat", agent: agentSlug, session: null });
+					}}
 				/>
 			) : (
 				<PlazaView navigate={navigate} />
