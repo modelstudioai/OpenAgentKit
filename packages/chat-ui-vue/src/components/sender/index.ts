@@ -1,4 +1,6 @@
 import {
+	MCP_INPUT_PREFIX,
+	mcpInputMarkerRanges,
 	SKILL_INPUT_PREFIX,
 	type SkillInputMarker,
 	skillInputMarkerRanges,
@@ -29,6 +31,12 @@ export type SenderSubmitType = "enter" | "shiftEnter" | false;
 export type SenderSemantic = "root" | "prefix" | "input" | "suffix" | "footer";
 
 export interface SenderSkill {
+	name: string;
+	description?: string;
+}
+
+/** MCP 服务条目：与 SenderSkill 同形。`@name ` 标记投影成 chip，发送后保留在正文里表达意图（ADR-0016）。 */
+export interface SenderMcpServer {
 	name: string;
 	description?: string;
 }
@@ -160,14 +168,55 @@ export const ClearButton = defineComponent({
 });
 
 const COMPONENTS = { SendButton, LoadingButton, ClearButton };
-const EMPTY_SKILL_NAMES: string[] = [];
+const EMPTY_NAMES: string[] = [];
 
 const CHIP_CLASS =
 	"inline-flex select-none items-center gap-1 rounded-[var(--kit-radius-chip)] bg-[var(--kit-skill-chip-bg)] px-2 py-0.5 align-baseline text-[length:var(--kit-text-label)] font-medium text-[var(--kit-skill-chip-fg)]";
 const SVG_NS = "http://www.w3.org/2000/svg";
-const GLYPH_PATHS = ["M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z", "M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"];
+const GLYPH_PATHS: Record<ChipKind, string[]> = {
+	// 立方体（与添加菜单/候选弹层的技能 icon 同形）、扳手（MCP icon 同形）；24 viewBox、1.5 描边、currentColor。
+	skill: [
+		"M16.5 9.4 7.55 4.24M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16zM3.27 6.96 12 12.01l8.73-5.05M12 22.08V12",
+	],
+	mcp: [
+		"M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z",
+	],
+};
 
-/** 技能图标：与资源面板同族（24 viewBox、1.5 描边、currentColor）。 */
+type ChipKind = "skill" | "mcp";
+
+interface ProjectedMarker {
+	kind: ChipKind;
+	name: string;
+	start: number;
+	end: number;
+}
+
+/** 合并技能与 MCP 两种输入标记，按位置排序；chip 投影与原子删除共用。 */
+function projectedMarkers(
+	value: string,
+	skillNames: readonly string[],
+	mcpNames: readonly string[],
+): ProjectedMarker[] {
+	return [
+		...skillInputMarkerRanges(value, skillNames).map((marker): ProjectedMarker => ({ ...marker, kind: "skill" })),
+		...mcpInputMarkerRanges(value, mcpNames).map((marker): ProjectedMarker => ({ ...marker, kind: "mcp" })),
+	].sort((a, b) => a.start - b.start);
+}
+
+function chipInfo(node: Node): { kind: ChipKind; name: string } | null {
+	if (node.nodeType !== Node.ELEMENT_NODE) return null;
+	const el = node as HTMLElement;
+	if (el.dataset.skill !== undefined) return { kind: "skill", name: el.dataset.skill };
+	if (el.dataset.mcp !== undefined) return { kind: "mcp", name: el.dataset.mcp };
+	return null;
+}
+
+function chipPrefix(kind: ChipKind): string {
+	return kind === "skill" ? SKILL_INPUT_PREFIX : MCP_INPUT_PREFIX;
+}
+
+/** 技能图标：立方体（与添加菜单/候选弹层的技能 icon 同形，24 viewBox、1.5 描边、currentColor）。 */
 export const SkillGlyph = defineComponent({
 	name: "SkillGlyph",
 	props: { className: { type: String, default: undefined } },
@@ -183,14 +232,17 @@ export const SkillGlyph = defineComponent({
 					"stroke-width": "1.5",
 					class: props.className,
 				},
-				GLYPH_PATHS.map((d) => h("path", { "stroke-linecap": "round", "stroke-linejoin": "round", d })),
+				GLYPH_PATHS.skill.map((d) => h("path", { "stroke-linecap": "round", "stroke-linejoin": "round", d })),
 			);
 	},
 });
 
-function makeChipNode(name: string): HTMLElement {
+/** chip 节点：contenteditable=false 的原子内联块（图标 + 名称），与消息气泡 chip 同款视觉。
+ *  dataset 按记号种别记名（skill / mcp），序列化时还原对应前缀的标记文本。 */
+function makeChipNode(name: string, kind: ChipKind): HTMLElement {
 	const chip = document.createElement("span");
-	chip.dataset.skill = name;
+	if (kind === "skill") chip.dataset.skill = name;
+	else chip.dataset.mcp = name;
 	chip.contentEditable = "false";
 	chip.className = CHIP_CLASS;
 	const glyph = document.createElementNS(SVG_NS, "svg");
@@ -200,7 +252,7 @@ function makeChipNode(name: string): HTMLElement {
 	glyph.setAttribute("stroke", "currentColor");
 	glyph.setAttribute("stroke-width", "1.5");
 	glyph.setAttribute("class", "size-3.5 shrink-0");
-	for (const d of GLYPH_PATHS) {
+	for (const d of GLYPH_PATHS[kind]) {
 		const path = document.createElementNS(SVG_NS, "path");
 		path.setAttribute("stroke-linecap", "round");
 		path.setAttribute("stroke-linejoin", "round");
@@ -213,19 +265,17 @@ function makeChipNode(name: string): HTMLElement {
 	return chip;
 }
 
-function isSkillChip(node: Node): node is HTMLElement {
-	return node.nodeType === Node.ELEMENT_NODE && (node as HTMLElement).dataset?.skill !== undefined;
-}
-
+/** 流内节点在 value 文本里的长度：chip 序列化为 `/name ` 或 `@name `（标记本体），文本按长度，其余 0。 */
 function nodeTextLength(node: Node): number {
-	if (isSkillChip(node)) return SKILL_INPUT_PREFIX.length + (node.dataset.skill?.length ?? 0) + 1;
+	const chip = chipInfo(node);
+	if (chip) return chipPrefix(chip.kind).length + chip.name.length + 1;
 	return node.nodeType === Node.TEXT_NODE ? (node.textContent?.length ?? 0) : 0;
 }
 
 function forEachFlow(root: HTMLElement, visit: (node: Node) => boolean | undefined): void {
 	const walk = (node: Node): boolean => {
 		for (const child of Array.from(node.childNodes)) {
-			if (isSkillChip(child) || child.nodeType === Node.TEXT_NODE || child.nodeName === "BR") {
+			if (chipInfo(child) || child.nodeType === Node.TEXT_NODE || child.nodeName === "BR") {
 				if (visit(child) === true) return true;
 			} else if (child.nodeType === Node.ELEMENT_NODE && walk(child)) {
 				return true;
@@ -242,7 +292,8 @@ function isBlockElement(node: Node): node is HTMLElement {
 }
 
 function inlineText(node: Node): string {
-	if (isSkillChip(node)) return `${SKILL_INPUT_PREFIX}${node.dataset.skill} `;
+	const chip = chipInfo(node);
+	if (chip) return `${chipPrefix(chip.kind)}${chip.name} `;
 	if (node.nodeName === "BR") return "\n";
 	if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
 	let out = "";
@@ -281,13 +332,18 @@ export function serializeEditable(root: HTMLElement): string {
 	return /^\n*$/.test(out) ? "" : out;
 }
 
-/** 草稿文本 → 编辑区 DOM：已知技能标记渲染成 chip 节点，其余为文本节点。 */
-export function renderValueInto(root: HTMLElement, value: string, names: readonly string[]): void {
+/** 草稿文本 → 编辑区 DOM：已知技能与 MCP 标记渲染成 chip 节点，其余为文本节点。 */
+export function renderValueInto(
+	root: HTMLElement,
+	value: string,
+	skillNames: readonly string[],
+	mcpNames: readonly string[],
+): void {
 	root.textContent = "";
 	let cursor = 0;
-	for (const marker of skillInputMarkerRanges(value, names)) {
+	for (const marker of projectedMarkers(value, skillNames, mcpNames)) {
 		if (marker.start > cursor) root.append(document.createTextNode(value.slice(cursor, marker.start)));
-		root.append(makeChipNode(value.slice(marker.start + SKILL_INPUT_PREFIX.length, marker.end)));
+		root.append(makeChipNode(marker.name, marker.kind));
 		cursor = marker.end + (value[marker.end] === " " ? 1 : 0);
 	}
 	if (cursor < value.length) root.append(document.createTextNode(value.slice(cursor)));
@@ -349,7 +405,7 @@ function setCaretAtTextOffset(root: HTMLElement, offset: number): void {
 			done = true;
 			return true;
 		}
-		if (isSkillChip(node) && total === offset) {
+		if (chipInfo(node) && total === offset) {
 			range.setStart(node, 0);
 			done = true;
 			return true;
@@ -414,11 +470,14 @@ export const Sender = defineComponent({
 		value: { type: String, default: undefined },
 		defaultValue: { type: String, default: "" },
 		loading: { type: Boolean, default: false },
+		/** 流光边框（履带式彩环）：描边环与光晕几何见 theme.css 的 .kit-sender-glow 族。默认开启，业务可传 false 关闭。 */
+		glow: { type: Boolean, default: true },
 		submitDisabled: { type: Boolean, default: false },
 		disabled: { type: Boolean, default: false },
 		readOnly: { type: Boolean, default: false },
 		placeholder: { type: String, default: undefined },
 		skills: { type: Array as () => SenderSkill[], default: undefined },
+		mcpServers: { type: Array as () => SenderMcpServer[], default: undefined },
 		submitType: { type: [String, Boolean] as PropType<SenderSubmitType>, default: "enter" },
 		autoSize: {
 			type: [Boolean, Object] as PropType<boolean | { minRows?: number; maxRows?: number }>,
@@ -439,7 +498,32 @@ export const Sender = defineComponent({
 		const rootRef = ref<HTMLFormElement | null>(null);
 		const inputRef = ref<HTMLDivElement | null>(null);
 		const pendingCaret = ref<number | null>(null);
-		const skillNames = computed(() => props.skills?.map((skill) => skill.name) ?? EMPTY_SKILL_NAMES);
+		// 流光边框（履带式彩环）：loop = 2×实测宽度写入 --kit-glow-loop（镜像闭环接缝对齐），
+		// 几何/色表冻结在 theme.css 的 .kit-sender-glow 族；关闭/卸载时清掉内联变量。
+		let glowObserver: ResizeObserver | null = null;
+		const stopGlowObserver = () => {
+			glowObserver?.disconnect();
+			glowObserver = null;
+			rootRef.value?.style.removeProperty("--kit-glow-loop");
+		};
+		const startGlowObserver = () => {
+			stopGlowObserver();
+			if (!props.glow) return;
+			const root = rootRef.value;
+			if (!root) return;
+			const sync = () => root.style.setProperty("--kit-glow-loop", `${root.offsetWidth * 2}px`);
+			sync();
+			glowObserver = new ResizeObserver(sync);
+			glowObserver.observe(root);
+		};
+		onMounted(startGlowObserver);
+		watch(
+			() => props.glow,
+			() => startGlowObserver(),
+		);
+		onScopeDispose(stopGlowObserver);
+		const skillNames = computed(() => props.skills?.map((skill) => skill.name) ?? EMPTY_NAMES);
+		const mcpNames = computed(() => props.mcpServers?.map((server) => server.name) ?? EMPTY_NAMES);
 		const editable = computed(() => !props.disabled && !props.readOnly);
 		const placeholder = computed(
 			() =>
@@ -471,7 +555,7 @@ export const Sender = defineComponent({
 				pendingCaret.value = null;
 				return;
 			}
-			renderValueInto(element, currentValue.value, skillNames.value);
+			renderValueInto(element, currentValue.value, skillNames.value, mcpNames.value);
 			const caret = pendingCaret.value ?? (currentValue.value === "" ? 0 : null);
 			pendingCaret.value = null;
 			if (caret !== null) {
@@ -480,7 +564,7 @@ export const Sender = defineComponent({
 			}
 		};
 		onMounted(syncDom);
-		watch([currentValue, skillNames], syncDom, { flush: "post" });
+		watch([currentValue, skillNames, mcpNames], syncDom, { flush: "post" });
 
 		const submit = () => {
 			if (!canSubmit({ ...props, value: currentValue.value })) return;
@@ -500,7 +584,7 @@ export const Sender = defineComponent({
 				currentValue.value,
 				start,
 				end,
-				skillInputMarkerRanges(currentValue.value, skillNames.value),
+				projectedMarkers(currentValue.value, skillNames.value, mcpNames.value),
 			);
 			if (!atomic) return false;
 			event.preventDefault();
@@ -672,9 +756,10 @@ export const Sender = defineComponent({
 
 		return () => {
 			const rootClass = cx(
-				"relative flex min-w-0 flex-col border border-[var(--kit-border)] shadow-[var(--kit-shadow)] transition-[border-color,box-shadow] focus-within:border-[var(--kit-focus)] focus-within:ring-2 focus-within:ring-[var(--kit-focus)]/15",
+				"relative flex min-w-0 flex-col border border-[var(--kit-border)] shadow-[var(--kit-shadow)]",
 				props.variant === "workspace" ? "rounded-[var(--kit-radius-composer)]" : "rounded-[var(--kit-radius)]",
 				props.disabled ? "bg-[var(--kit-bg-subtle)]" : "bg-[var(--kit-surface)]",
+				props.glow && (props.variant === "workspace" ? "kit-sender-glow kit-sender-glow--composer" : "kit-sender-glow"),
 				props.className,
 				props.classNames.root,
 			);
@@ -695,6 +780,11 @@ export const Sender = defineComponent({
 					slots.footer
 						? h("div", { class: cx("border-t border-[var(--kit-border)] px-3 py-2", props.classNames.footer) }, [
 								slots.footer({ components: COMPONENTS }),
+							])
+						: null,
+					props.glow
+						? h("span", { "aria-hidden": "true", class: "kit-sender-glow-halo" }, [
+								h("span", { class: "kit-sender-glow-halo-band" }),
 							])
 						: null,
 				],

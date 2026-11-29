@@ -3,6 +3,7 @@ export {
 	type ActivityHeatmapStrings,
 	activityHeatmapStrings,
 } from "./components/activity-heatmap/index.ts";
+export { ArtifactCard, type ArtifactCardStrings, artifactCardStrings } from "./components/artifact-card/index.ts";
 export {
 	AttachmentFileCard,
 	type AttachmentItem,
@@ -29,6 +30,24 @@ export {
 	confirmDialogStrings,
 } from "./components/confirm-dialog/index.ts";
 export { type ErrorStateStrings, errorStateStrings } from "./components/error-state/strings.ts";
+export { IconStack } from "./components/icon-stack/index.ts";
+export {
+	BookIcon,
+	BrainIcon,
+	BrandBilibiliIcon,
+	EditIcon,
+	FileDescriptionIcon,
+	type IconProps,
+	LayoutSidebarRightCollapseIcon,
+	PackageIcon,
+	PaperclipIcon,
+	SearchIcon,
+	SettingsIcon,
+	TextRecognitionIcon,
+	ToolIcon,
+	TrashIcon,
+	WorldIcon,
+} from "./components/icons/index.ts";
 export {
 	format as formatKitStrings,
 	type KitLocale,
@@ -40,7 +59,17 @@ export {
 } from "./components/kit-i18n/index.ts";
 export { Layout, type LayoutStrings, layoutStrings } from "./components/layout/index.ts";
 export { Markdown, type MarkdownStrings, markdownStrings } from "./components/markdown/index.ts";
-export { Menu, MenuContent, MenuItem, MenuTrigger } from "./components/menu/index.ts";
+export {
+	Menu,
+	MenuContent,
+	MenuItem,
+	MenuLabel,
+	MenuSeparator,
+	MenuSub,
+	MenuSubContent,
+	MenuSubTrigger,
+	MenuTrigger,
+} from "./components/menu/index.ts";
 export { Mermaid, type MermaidStrings, mermaidStrings } from "./components/mermaid/index.ts";
 export { Message, type MessageStrings, messageStrings } from "./components/message/index.ts";
 export {
@@ -60,6 +89,7 @@ export {
 	messageListSkeletonStrings,
 } from "./components/message-skeleton/index.ts";
 export { MeterBar, type MeterBarStrings, meterBarStrings } from "./components/meter-bar/index.ts";
+export { PillButton } from "./components/pill-button/index.ts";
 export {
 	isIconImageSource,
 	PlazaCard,
@@ -111,6 +141,7 @@ export {
 	SendButton,
 	Sender,
 	SenderHeader,
+	type SenderMcpServer,
 	type SenderSelection,
 	type SenderSemantic,
 	type SenderSkill,
@@ -125,6 +156,12 @@ export {
 	type SessionListStrings,
 	sessionListStrings,
 } from "./components/session-list/index.ts";
+export {
+	SessionSearchDialog,
+	type SessionSearchItem,
+	type SessionSearchStrings,
+	sessionSearchStrings,
+} from "./components/session-search/index.ts";
 export {
 	SessionSidebar,
 	type SessionSidebarEditing,
@@ -141,6 +178,7 @@ export {
 	statusIndicatorStrings,
 } from "./components/status-indicator/index.ts";
 export { Suggestion, type SuggestionItem, type SuggestionSelectContext } from "./components/suggestion/index.ts";
+export { Switch } from "./components/switch/index.ts";
 export {
 	ToolApprovalCard,
 	type ToolApprovalCardStrings,

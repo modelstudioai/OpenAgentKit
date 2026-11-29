@@ -3,6 +3,7 @@ import type { ChatMessage, MessagePart } from "@openagentkit/sdk/messages";
 import { parseSkillDirective } from "@openagentkit/sdk/protocol";
 import { computed, defineComponent, h, type PropType, type VNode } from "vue";
 import { Actions, ActionsCopy } from "../actions/index.ts";
+import { ArtifactCard } from "../artifact-card/index.ts";
 import { resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import { Markdown } from "../markdown/index.ts";
 import { ExecutionGroup, isProcessPart, type ProcessPart } from "../process/execution-group/index.ts";
@@ -111,13 +112,22 @@ function renderPart(
 			}),
 		];
 	}
-	if (part.type === "attachment" || part.type === "artifact") {
-		const slot = slots[part.type];
+	if (part.type === "artifact") {
+		const slot = slots["artifact"];
 		if (slot) return slot({ part });
-		const label =
-			part.type === "artifact"
-				? (part.artifact.filename ?? part.artifact.file_id)
-				: (part.file.filename ?? part.file.file_id);
+		return [
+			h(ArtifactCard, {
+				filename: part.artifact.filename ?? part.artifact.file_id,
+				contentType: part.artifact.content_type,
+				onOpen: onArtifactOpen ? () => onArtifactOpen(part.artifact.file_id, part.artifact.content_type) : undefined,
+				onDownload: onArtifactDownload ? () => onArtifactDownload(part.artifact.file_id) : undefined,
+			}),
+		];
+	}
+	if (part.type === "attachment") {
+		const slot = slots["attachment"];
+		if (slot) return slot({ part });
+		const label = part.file.filename ?? part.file.file_id;
 		return [
 			h(
 				"div",

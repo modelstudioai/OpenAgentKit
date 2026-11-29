@@ -30,6 +30,8 @@
 	--kit-space-4: 16px;
 	--kit-space-6: 24px;
 	--kit-shadow: 0 8px 28px rgb(16 19 34 / 8%);
+	/* 搜索弹窗悬浮阴影（设计稿 252:29829 渲染态三层逐值取色 #363649）。 */
+	--kit-shadow-modal: 0 12px 32px rgb(54 54 73 / 12%), 0 12px 60px rgb(54 54 73 / 8%), 0 0 1px rgb(54 54 73 / 4%);
 	/* 语义补充：默认沿用既有外观，员工端可单独覆盖。 */
 	--kit-surface: var(--kit-bg);
 	--kit-nav-active: var(--kit-user-bubble);
@@ -37,6 +39,8 @@
 	--kit-focus: var(--kit-accent);
 	--kit-overlay: rgb(0 0 0 / 40%);
 	--kit-danger-fg: #ffffff;
+	/* 会话列表状态徽标（审批/异常实色胶囊）的反白字；语义 -fg 是给浅底深字的对比色，实色底上读不出。 */
+	--kit-badge-fg: #ffffff;
 	--kit-warning: #f59e0b;
 	--kit-warning-fg: #b45309;
 	--kit-radius-xs: 3px;
@@ -78,6 +82,10 @@
 	--kit-aside-width: clamp(15rem, 22vw, 25rem);
 	/* 资源面板卡底色（设计稿 301:40733 面板卡灰）；workspace 黑白灰定稿「右侧面板纯白」在此覆盖。 */
 	--kit-aside-card: #fafafa;
+	/* 会话产物卡（设计稿 322:21710）：卡底是垂直渐变（顶部蓝 tint 50% → 底部白），
+	   DSL 会把渐变拍平成首段单色 #F0F7FF80；workspace 黑白灰沿用灰面。 */
+	--kit-artifact-bg: linear-gradient(180deg, rgb(79 70 229 / 8%) 0%, rgb(79 70 229 / 1%) 100%);
+	--kit-artifact-icon-bg: #ffffff;
 	/* 体验页侧导航宽度（设计稿 36:3373）。 */
 	--kit-sidebar-width: 200px;
 	/* 子 Agent 卡展开体的最大高度，超出内部滚动。 */
@@ -102,6 +110,8 @@
 	--kit-user-bubble: #1d2440;
 	--kit-assistant-bubble: #141a2e;
 	--kit-aside-card: #141a2e;
+	--kit-artifact-bg: linear-gradient(180deg, rgb(129 140 248 / 16%) 0%, rgb(129 140 248 / 5%) 100%);
+	--kit-artifact-icon-bg: #1d2440;
 	--kit-skeleton: #1a2136;
 	--kit-skeleton-card: #141a2e;
 	--kit-skeleton-bar: #232b45;
@@ -131,6 +141,9 @@
 	--kit-assistant-bubble: #f7f7f7;
 	/* 黑白灰定稿：内容区与右侧面板纯白，灰面只留给左侧栏。 */
 	--kit-aside-card: #ffffff;
+	/* 产物卡走灰面：黑白灰定稿不给内容区加彩。 */
+	--kit-artifact-bg: var(--kit-bg-subtle);
+	--kit-artifact-icon-bg: var(--kit-surface);
 	--kit-danger: #ad372f;
 	--kit-danger-fg: #ffffff;
 	--kit-success: #217250;
@@ -168,6 +181,8 @@
 	--kit-user-bubble: #383838;
 	--kit-assistant-bubble: #292929;
 	--kit-aside-card: #292929;
+	--kit-artifact-bg: #292929;
+	--kit-artifact-icon-bg: #383838;
 	--kit-skeleton: #303030;
 	--kit-skeleton-card: #292929;
 	--kit-skeleton-bar: #3d3d3d;
@@ -186,7 +201,8 @@
 
 /* 百炼主题：颜色迁移自 apps/console/src/lib/antd-theme.ts 的百炼 token（#2564f8 主色 +
    #14151c 中性灰阶 + #f2f2f4 布局底色），选中底取百炼 Sidebar MenuItem 规格（#14151c0f）；
-   仅覆盖颜色，几何 token 沿用冻结默认值。console 的 antd 变量镜像归 apps/console/src/styles.css，
+   仅覆盖颜色，几何 token 沿用冻结默认值。强调色拍板用回黑白灰近黑（同 workspace），
+   按钮等强调面随之，聚焦与热力保留百炼蓝。console 的 antd 变量镜像归 apps/console/src/styles.css，
    两处互不引用；与 console 一致不启用暗色，仅提供亮色值。 */
 [data-kit-appearance="bailian"] {
 	--kit-bg: #ffffff;
@@ -196,12 +212,14 @@
 	--kit-fg-muted: #14151c99;
 	--kit-border: #e9e9ed;
 	--kit-border-subtle: #f2f2f4;
-	--kit-accent: #2564f8;
+	--kit-accent: #171717;
 	--kit-accent-fg: #ffffff;
 	--kit-focus: #2564f8;
 	--kit-nav-active: #14151c0f;
 	--kit-user-bubble: #f5f5f5;
 	--kit-assistant-bubble: #fafafa;
+	/* 产物卡渐变（设计稿 322:21710 渲染态逐 stop 取值）：顶部蓝 tint 50% → 底部白。 */
+	--kit-artifact-bg: linear-gradient(180deg, #f0f7ff80 0%, #ffffff 100%);
 	--kit-heat: #2564f8;
 	--kit-danger: #ff4d4f;
 	--kit-danger-fg: #ffffff;
@@ -230,6 +248,32 @@
 	--kit-skeleton-period: 1.4s;
 	/* 执行中流光周期：高亮带只在周期约四分之一时段划过，需要比骨架屏更慢才不显急促。 */
 	--kit-shimmer-period: 2.4s;
+	/* Sender 流光边框（履带式彩环，2026-11-23 拍板）：色表为设计稿 68:26065 渲染态逐段取样的
+	   镜像闭环（紫罗兰/薄荷热点 + 白色过渡带，与 playground 设计师动效稿一致），周期 6s；
+	   --kit-glow-loop = 2×实测宽度由 Sender JS 写入（镜像闭环接缝对齐），缺省 200% 兜底
+	   （≈2×宽，JS 未挂时仍无缝）。 */
+	--kit-glow-ring: linear-gradient(
+		90deg,
+		#ab8aff 0%,
+		#cdb0f0 10%,
+		#f1e3fb 20%,
+		#ffffff 30%,
+		#eafaf6 39%,
+		#9eebd8 46%,
+		#4fdcb4 50%,
+		#9eebd8 54%,
+		#eafaf6 61%,
+		#ffffff 70%,
+		#f1e3fb 80%,
+		#cdb0f0 90%,
+		#ab8aff 100%
+	);
+	--kit-glow-period: 6s;
+	--kit-glow-band: 1px;
+	--kit-glow-halo-band: 2.5px;
+	--kit-glow-halo-blur: 4px;
+	--kit-glow-halo-outset: 20px;
+	--kit-glow-loop: 200%;
 	/* 允许 size 关键字参与过渡：启用 .kit-collapse 的 details 高度动画（Chromium 渐进增强）。 */
 	interpolate-size: allow-keywords;
 }
@@ -314,6 +358,18 @@
 	}
 }
 
+/* 履带式周流（playground composer-ring-roll）：±0.5 loop 恰好平移一个整周期，循环首尾
+   同帧无缝；上下半环共用本动画，::after 以 animation-direction: reverse 反向平移成履带，
+   端头中线处两半颜色恒等、接缝天然连续。 */
+@keyframes kit-glow-track {
+	from {
+		background-position-x: calc(var(--kit-glow-loop) * -0.5);
+	}
+	to {
+		background-position-x: calc(var(--kit-glow-loop) * 0.5);
+	}
+}
+
 /* 原生 <details> 高度过渡基类：给 details 加 .kit-collapse；不支持 ::details-content 的
    浏览器忽略本规则，保持瞬时开合。 */
 .kit-collapse::details-content {
@@ -345,6 +401,117 @@
 	animation: kit-shimmer-slide var(--kit-shimmer-period) linear infinite;
 }
 
+/* Sender 流光边框（履带式彩环，2026-11-23 拍板）：手法逐字移植 playground 设计师动效稿
+   （composer-ring / composer-edit-glow）。描边环走 form::before/::after，inset 外移 1px
+   盖住边框线；clip-path 劈上下半环反向平移（上半环多留 1px 重叠防竖边中缝断色）；
+   base background-position-x 即动画起点帧，RM 静态帧与设计稿配色一致。光晕 = halo 层
+   （父层持 blur + 挖框内 mask，filter 不与光带同层）内的光带复制：外撑 20px、光带 2.5px，
+   半径按基础圆角 + 外扩同心计算，光带同样劈半环反向平移、与描边环同拍。色表/周期/几何
+   全部消费冻结 token，loop 由 Sender JS 写入；workspace 变体经 .kit-sender-glow--composer
+   换算基础圆角。 */
+.kit-sender-glow {
+	--kit-glow-base-radius: var(--kit-radius);
+}
+
+.kit-sender-glow--composer {
+	--kit-glow-base-radius: var(--kit-radius-composer);
+}
+
+.kit-sender-glow::before,
+.kit-sender-glow::after {
+	content: "";
+	position: absolute;
+	/* 绝对定位相对 padding-box：外移 1px 对齐真正的边框带 */
+	inset: calc(-1 * var(--kit-glow-band));
+	z-index: 2;
+	border-radius: inherit;
+	padding: var(--kit-glow-band);
+	pointer-events: none;
+	background-image: var(--kit-glow-ring);
+	background-size: var(--kit-glow-loop) 100%;
+	background-repeat: repeat;
+	animation: kit-glow-track var(--kit-glow-period) linear infinite;
+	-webkit-mask:
+		linear-gradient(#fff 0 0) content-box,
+		linear-gradient(#fff 0 0);
+	-webkit-mask-composite: xor;
+	mask:
+		linear-gradient(#fff 0 0) content-box,
+		linear-gradient(#fff 0 0);
+	mask-composite: exclude;
+}
+
+.kit-sender-glow::before {
+	clip-path: inset(0 0 calc(50% - var(--kit-glow-band)) 0);
+	background-position-x: calc(-0.5 * var(--kit-glow-loop));
+}
+
+.kit-sender-glow::after {
+	clip-path: inset(50% 0 0 0);
+	background-position-x: calc(0.5 * var(--kit-glow-loop));
+	animation-direction: reverse;
+}
+
+.kit-sender-glow-halo {
+	position: absolute;
+	/* inset 相对 padding 盒：1px 边框之外再外 20px，给 blur 留溢出空间 */
+	inset: calc(-1px - var(--kit-glow-halo-outset));
+	z-index: 1;
+	border-radius: calc(var(--kit-glow-base-radius) + var(--kit-glow-halo-outset));
+	padding: var(--kit-glow-halo-outset);
+	pointer-events: none;
+	filter: blur(var(--kit-glow-halo-blur));
+	-webkit-mask:
+		linear-gradient(#fff 0 0) content-box,
+		linear-gradient(#fff 0 0);
+	-webkit-mask-composite: xor;
+	mask:
+		linear-gradient(#fff 0 0) content-box,
+		linear-gradient(#fff 0 0);
+	mask-composite: exclude;
+}
+
+/* 光带外边界落在边框盒外 halo-band 处：inset 相对 halo 层边框盒（= 框边框盒外撑 outset），
+   挖掉的正好是框的边框盒外 halo-band 带。 */
+.kit-sender-glow-halo > .kit-sender-glow-halo-band {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+
+.kit-sender-glow-halo > .kit-sender-glow-halo-band::before,
+.kit-sender-glow-halo > .kit-sender-glow-halo-band::after {
+	content: "";
+	position: absolute;
+	inset: calc(var(--kit-glow-halo-outset) - var(--kit-glow-halo-band));
+	border-radius: calc(var(--kit-glow-base-radius) + var(--kit-glow-halo-band));
+	padding: var(--kit-glow-halo-band);
+	pointer-events: none;
+	background-image: var(--kit-glow-ring);
+	background-size: var(--kit-glow-loop) 100%;
+	background-repeat: repeat;
+	animation: kit-glow-track var(--kit-glow-period) linear infinite;
+	-webkit-mask:
+		linear-gradient(#fff 0 0) content-box,
+		linear-gradient(#fff 0 0);
+	-webkit-mask-composite: xor;
+	mask:
+		linear-gradient(#fff 0 0) content-box,
+		linear-gradient(#fff 0 0);
+	mask-composite: exclude;
+}
+
+.kit-sender-glow-halo > .kit-sender-glow-halo-band::before {
+	clip-path: inset(0 0 calc(50% - var(--kit-glow-band)) 0);
+	background-position-x: calc(-0.5 * var(--kit-glow-loop));
+}
+
+.kit-sender-glow-halo > .kit-sender-glow-halo-band::after {
+	clip-path: inset(50% 0 0 0);
+	background-position-x: calc(0.5 * var(--kit-glow-loop));
+	animation-direction: reverse;
+}
+
 @media (prefers-reduced-motion: reduce) {
 	:root {
 		--kit-animate-in: none;
@@ -363,5 +530,11 @@
 		animation: none;
 		background-image: none;
 		color: inherit;
+	}
+	.kit-sender-glow::before,
+	.kit-sender-glow::after,
+	.kit-sender-glow-halo > .kit-sender-glow-halo-band::before,
+	.kit-sender-glow-halo > .kit-sender-glow-halo-band::after {
+		animation: none;
 	}
 }

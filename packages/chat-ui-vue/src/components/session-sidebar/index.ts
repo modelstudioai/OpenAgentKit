@@ -158,6 +158,8 @@ export const SessionSidebar = defineComponent({
 		activeStatus: { type: String as () => "running" | "attention" | "failed" | "completed", default: undefined },
 		activeGroupId: { type: String as PropType<string | null>, default: null },
 		searchInput: { type: String, default: "" },
+		/** 搜索框触发模式：传入后搜索框渲染为打开检索弹窗的按钮（不再行内输入）；缺省保留行内输入。 */
+		onOpenSearch: { type: Function as PropType<() => void>, default: undefined },
 		/** 后端检索结果页；注入后搜索改由服务端覆盖全部历史会话，缺省回落为已加载行的本地过滤。 */
 		search: { type: Object as PropType<SessionSidebarPage | null>, default: null },
 		editing: { type: Object as () => SessionSidebarEditing | null, default: null },
@@ -529,45 +531,79 @@ export const SessionSidebar = defineComponent({
 				"aside",
 				{
 					"data-testid": "experience-sidebar",
-					class: `flex min-h-0 w-full shrink-0 flex-col border-r border-[var(--kit-border-subtle)] bg-[var(--kit-bg-subtle)] md:w-72 ${props.className ?? ""}`,
+					class: `flex min-h-0 w-full shrink-0 flex-col [contain:inline-size] border-r border-[var(--kit-border-subtle)] bg-[var(--kit-bg-subtle)] md:w-72 ${props.className ?? ""}`,
 				},
 				[
 					slots.header?.(),
 					h("div", { class: "shrink-0 px-3 pt-1.5 pb-3" }, [
-						h(
-							"div",
-							{
-								class:
-									"flex items-center gap-2 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] px-2.5 py-1.5 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-within:border-[var(--kit-border)]",
-							},
-							[
-								h(
-									"svg",
+						props.onOpenSearch
+							? h(
+									"button",
 									{
-										"aria-hidden": "true",
-										viewBox: "0 0 24 24",
-										fill: "none",
-										stroke: "currentColor",
-										"stroke-width": "1.5",
-										class: "size-3.5 shrink-0 text-[var(--kit-fg-muted)]",
+										type: "button",
+										"data-testid": "sidebar-search-trigger",
+										onClick: () => props.onOpenSearch?.(),
+										class: `flex w-full cursor-pointer items-center gap-2 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] px-2.5 py-1.5 text-left transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:border-[var(--kit-border)] ${FOCUS_RING}`,
 									},
 									[
-										h("circle", { cx: "10.5", cy: "10.5", r: "6.5" }),
-										h("path", { d: "m16 16 4 4", "stroke-linecap": "round" }),
+										h(
+											"svg",
+											{
+												"aria-hidden": "true",
+												viewBox: "0 0 24 24",
+												fill: "none",
+												stroke: "currentColor",
+												"stroke-width": "1.5",
+												class: "size-3.5 shrink-0 text-[var(--kit-fg-muted)]",
+											},
+											[
+												h("circle", { cx: "10.5", cy: "10.5", r: "6.5" }),
+												h("path", { d: "m16 16 4 4", "stroke-linecap": "round" }),
+											],
+										),
+										h(
+											"span",
+											{
+												class: "min-w-0 flex-1 truncate text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]",
+											},
+											strings.value.searchPlaceholder,
+										),
+									],
+								)
+							: h(
+									"div",
+									{
+										class:
+											"flex items-center gap-2 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] px-2.5 py-1.5 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-within:border-[var(--kit-border)]",
+									},
+									[
+										h(
+											"svg",
+											{
+												"aria-hidden": "true",
+												viewBox: "0 0 24 24",
+												fill: "none",
+												stroke: "currentColor",
+												"stroke-width": "1.5",
+												class: "size-3.5 shrink-0 text-[var(--kit-fg-muted)]",
+											},
+											[
+												h("circle", { cx: "10.5", cy: "10.5", r: "6.5" }),
+												h("path", { d: "m16 16 4 4", "stroke-linecap": "round" }),
+											],
+										),
+										h("input", {
+											type: "search",
+											"data-testid": "sidebar-search",
+											value: props.searchInput,
+											placeholder: strings.value.searchPlaceholder,
+											"aria-label": strings.value.searchPlaceholder,
+											class:
+												"min-w-0 flex-1 border-none bg-transparent text-[length:var(--kit-text-label)] outline-none placeholder:text-[var(--kit-fg-muted)]",
+											onInput: (event: Event) => emit("search-input", (event.target as HTMLInputElement).value),
+										}),
 									],
 								),
-								h("input", {
-									type: "search",
-									"data-testid": "sidebar-search",
-									value: props.searchInput,
-									placeholder: strings.value.searchPlaceholder,
-									"aria-label": strings.value.searchPlaceholder,
-									class:
-										"min-w-0 flex-1 border-none bg-transparent text-[length:var(--kit-text-label)] outline-none placeholder:text-[var(--kit-fg-muted)]",
-									onInput: (event: Event) => emit("search-input", (event.target as HTMLInputElement).value),
-								}),
-							],
-						),
 					]),
 					props.actionError
 						? h(

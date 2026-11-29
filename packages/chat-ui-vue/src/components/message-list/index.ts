@@ -17,6 +17,8 @@ const VIRTUALIZE_THRESHOLD = 24;
 const VIRTUAL_OVERSCAN = 6;
 const INITIAL_WINDOW = 60;
 const ROW_HEIGHT_ESTIMATE = 160;
+/** 底部判定的像素容差：缩放/分数像素几何下浏览器取整可留约 ≤2px 不可达缝隙，严格 >= 会让回底按钮在真底部永远显示。 */
+const BOTTOM_TOLERANCE_PX = 2;
 
 export interface VirtualSlice {
 	start: number;
@@ -134,7 +136,7 @@ export const MessageList = defineComponent({
 			const empty = props.messages.length === 0;
 			const next = empty
 				? element.scrollTop <= 0
-				: Math.ceil(element.scrollTop + element.clientHeight) >= element.scrollHeight;
+				: element.scrollHeight - element.scrollTop - element.clientHeight <= BOTTOM_TOLERANCE_PX;
 			following.value = next;
 			atBottom.value = next;
 		};

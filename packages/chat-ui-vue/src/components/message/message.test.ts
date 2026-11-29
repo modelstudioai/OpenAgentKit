@@ -42,6 +42,6 @@ describe("Message（Vue）", () => {
 		};
 		const wrapper = mount(Message, { props: { message } });
 		expect(wrapper.find("[aria-label='执行过程']").exists()).toBe(true);
-		expect(wrapper.text()).toContain("2 步");
+		expect(wrapper.text()).not.toContain("步");
 	});
 });

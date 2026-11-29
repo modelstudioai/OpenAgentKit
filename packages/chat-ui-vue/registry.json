@@ -26,6 +26,22 @@
 			"deps": [],
 			"npmDependencies": ["reka-ui"]
 		},
+		"icon-stack": {
+			"file": "src/components/icon-stack/index.ts",
+			"deps": []
+		},
+		"icons": {
+			"file": "src/components/icons/index.ts",
+			"deps": []
+		},
+		"pill-button": {
+			"file": "src/components/pill-button/index.ts",
+			"deps": []
+		},
+		"switch": {
+			"file": "src/components/switch/index.ts",
+			"deps": []
+		},
 		"tooltip": {
 			"file": "src/components/tooltip/index.ts",
 			"deps": []
@@ -69,6 +85,11 @@
 			"deps": ["kit-i18n"],
 			"extraFiles": ["src/components/attachments/strings.ts"]
 		},
+		"artifact-card": {
+			"file": "src/components/artifact-card/index.ts",
+			"deps": ["kit-i18n"],
+			"extraFiles": ["src/components/artifact-card/strings.ts"]
+		},
 		"actions": {
 			"file": "src/components/actions/index.ts",
 			"deps": ["kit-i18n"],
@@ -81,6 +102,7 @@
 				"markdown",
 				"sender",
 				"actions",
+				"artifact-card",
 				"process-execution-group",
 				"process-sub-agent-card",
 				"processing-indicator"
@@ -167,6 +189,12 @@
 			"file": "src/components/session-list/index.ts",
 			"deps": ["kit-i18n", "tooltip", "process-step"],
 			"extraFiles": ["src/components/session-list/strings.ts"]
+		},
+		"session-search": {
+			"file": "src/components/session-search/index.ts",
+			"deps": ["kit-i18n", "states"],
+			"extraFiles": ["src/components/session-search/strings.ts"],
+			"npmDependencies": ["reka-ui"]
 		},
 		"session-sidebar": {
 			"file": "src/components/session-sidebar/index.ts",
