@@ -406,6 +406,8 @@ test("模版保存发布：先校验和审阅计划，确认后等待发布成�
 		complete.resolve();
 	}
 	await expect(page.getByRole("region", { name: "模版预览调试", exact: true })).toBeVisible();
+	await expect(page.getByRole("button", { name: "上一步：选择配置", exact: true })).toBeInViewport({ ratio: 1 });
+	await expect(next(page)).toBeInViewport({ ratio: 1 });
 	await next(page).click();
 	await expect(saveDialog(page)).toBeVisible();
 	expect(state.sessions).toBe(1);
