@@ -50,7 +50,7 @@ export function createResourceDraftStore(db: StoreDatabase) {
 		async active(owner: string): Promise<ResourceDraftRecord | null> {
 			return (
 				((await db.get(
-					"SELECT * FROM kit_resource_drafts WHERE owner=? AND (status!='published' OR cleanup_pending=1)",
+					"SELECT * FROM kit_resource_drafts WHERE owner=? AND (phase IN ('editable', 'executing') OR cleanup_pending=1)",
 					owner,
 				)) as unknown as ResourceDraftRecord) ?? null
 			);
@@ -133,10 +133,10 @@ export function createResourceDraftStore(db: StoreDatabase) {
 			);
 			if (!result.changes) throw new KitError("conflict", "此发布批次已完成或结果待核对，不能再次发布");
 		},
-		async fail(id: string, retryable: boolean) {
+		async fail(id: string, canReplan: boolean) {
 			await db.run(
 				"UPDATE kit_resource_drafts SET status='failed',phase=?,updated_at=? WHERE draft_id=? AND status!='published'",
-				retryable ? "editable" : "uncertain",
+				canReplan ? "editable" : "uncertain",
 				new Date().toISOString(),
 				id,
 			);

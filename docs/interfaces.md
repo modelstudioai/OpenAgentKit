@@ -130,8 +130,8 @@ SDK/CLI 自身的目录能力不受影响；Kit 只提供下面的 YAML 批次�
 
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
-| `resourceDrafts.active` | `GET /api/admin/resource-drafts/active` | 当前管理员未完成或待清理批次，返回 `{data:ResourceDraftView\|null}`；清理完成后为 null，失败与结果未知时仍返回同一批次 | ✅ |
-| `resourceDrafts.create` | `POST /api/admin/resource-drafts` | 幂等获取或创建本人唯一未完成批次，返回 `{data:ResourceDraftView}`（200）。新建空 YAML 声明与 SDK state，不创建源码目录，也不复制主项目声明或旧 state；旧目录记录只归档，不进入活动批次；仅管理员可写 | ✅ |
+| `resourceDrafts.active` | `GET /api/admin/resource-drafts/active` | 返回本人可编辑、执行中或成功后待清理的活跃批次 `{data:ResourceDraftView\|null}`。待核对的终态批次按原 ID 读取 | ✅ |
+| `resourceDrafts.create` | `POST /api/admin/resource-drafts` | 幂等获取或创建本人唯一活跃批次，返回 `{data:ResourceDraftView}`（200）。新批次初始化独立的空 YAML 声明和空 SDK state。历史批次按原 ID 查询。仅管理员可写 | ✅ |
 | `resourceDrafts.get` | `GET /api/admin/resource-drafts/:draftId` | 获取本人批次、已持久化资源绑定与服务端决定的 recovery_action（replan/read_result/finalize/none）；已发布且清理完成后仍可读回执，非本人返回 404；不返回本地路径、源码、SDK state 或凭据 | ✅ |
 | `resourceDrafts.finalize` | `POST /api/admin/resource-drafts/:draftId/finalize` | 仅根据已持久化且批次 revision 匹配的 SDK 成功证明补全回执或重试本地清理；不再次执行 Provider 发布。缺成功凭证或结果未知为 409，不能仅凭 state 中已有 ID 标记成功 | ✅ |
 | `resourceDrafts.discard` | `POST /api/admin/resource-drafts/:draftId/discard` | 退出向导丢弃本人尚未开始远端发布的批次，返回 `{data:{discarded:boolean}}`。等待在途本地调用结束、作废计划并释放暂存，安全清理本批数据库声明与独立上传暂存后删除草稿记录；不调用 Provider 删除。缺失/已删除或 published 返回 false；非本人 404；发布执行中或结果不明为 409 且 `error.details.reason=publication_unresolved`。本地清理失败返回错误并保留可重试记录；重复旧 ID 请求不影响新批次 | ✅ |
@@ -193,7 +193,9 @@ Vault 值只留在批次内存，声明仅保存随机引用；不写全局环�
 Plan/确认令牌绑定批次、主体、当前修订号与声明及上传内容。执行前核对 SDK 计划后才写远端，
 只管理本批新内容；导入未修改的远端资源继续按引用使用。SDK 完整成功后先保存独立成功证明，
 再验证六类绑定、保存最小回执并清理配置、state 和上传；Agent 必须有具体正整数版本。
-部分成功或结果不明保留现场并禁止重发，重启不自动继续执行；只有明确未写远端的失败可以重新 Plan。
+部分成功或结果不明保留现场并禁止重发。待核对的终态批次释放当前管理员的活跃位置。
+管理端确认本次发布失败后提示失败并重置表单，下一次发布独立生成计划和确认令牌。
+明确未写远端的失败批次可通过接口重新 Plan 或丢弃，当前发布页会丢弃该草稿后重置表单。重启只恢复持久状态。
 回执持久化后清理失败使用 published/cleanup_pending=true，只重试收尾，不重新发布或重建声明。
 
 旧目录批次由迁移原样归档至 kit_retired_directory_drafts，原目录保留；旧批次不再通过运行接口读取或执行。

@@ -15788,7 +15788,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 本人未完成或待清理批次 */
+                /** @description 本人可编辑、执行中或成功后待清理的活跃批次 */
                 200: {
                     headers: {
                         [name: string]: unknown;

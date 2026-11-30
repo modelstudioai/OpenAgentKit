@@ -176,6 +176,10 @@ export function createResourceDraftService(deps: Dependencies) {
 		runtimes.delete(id);
 		loadingRuntimes.delete(id);
 	}
+	async function recordFailedPublication(id: string, canReplan: boolean) {
+		await store.fail(id, canReplan);
+		if (!canReplan) releaseDraft(id);
+	}
 	async function finish(
 		row: ResourceDraftRecord,
 		scoped: ResourceDraftGateway,
@@ -231,7 +235,7 @@ export function createResourceDraftService(deps: Dependencies) {
 				});
 				return result;
 			} catch (error) {
-				await store.fail(id, !remoteSucceeded && failedBeforePublication(error));
+				await recordFailedPublication(id, !remoteSucceeded && failedBeforePublication(error));
 				if (remoteSucceeded && !(error instanceof PublicationError)) throw completionFailure(phase);
 				throw error;
 			}
