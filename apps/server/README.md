@@ -52,14 +52,16 @@ node apps/server/dist/bin.js
 `pnpm dev`、`pnpm start:dev` 与单独的 `pnpm --filter ... dev` 都读取仓库根 `.env.development`。
 `pnpm dev` 和 filter 开发脚本在 `KIT_ENV` 不是 development 时退出。`pnpm start:dev` 由 cross-env 写成 development。
 `pnpm start`、`node apps/server/dist/bin.js` 与 `pnpm --filter @openagentpack/kit-server start` 读取 `.env.production`。
-旧 `.env` 只在开发命令发现模式文件缺失时复制一次。`pnpm start` 不复制。
+这三条生产入口不跟随壳层 `KIT_ENV`，也不复制旧 `.env`。`ADMIN_TOKEN=change-me` 时退出。
+测试进程设置 `KIT_ENV_FILE=off` 后不再读取模式文件。
+旧 `.env` 只在开发命令发现模式文件缺失时复制一次。
 
 ## 常用配置
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `PORT` | `8787` | HTTP 端口 |
-| `ADMIN_TOKEN` | 空 | 管理端 bearer token；本地示例为 `change-me`，生产必须替换 |
+| `ADMIN_TOKEN` | 空 | 管理端 bearer token。留空使用平台注入；生产入口拒绝占位值 `change-me` |
 | `KIT_ADMIN_TOKENS` | 空 | 追加 `token:admin` / `token:auditor`，逗号分隔 |
 | `BAILIAN_API_KEY` | 空 | 百炼凭据，仅存在于服务端 |
 | `BAILIAN_BASE_URL` / `BAILIAN_WORKSPACE_ID` | 空 | 二选一，用于定位 workspace |
@@ -124,9 +126,9 @@ issuer。部署说明见 [Keycloak Docker 快速开始](https://www.keycloak.org
 
 创建用户页的 Keycloak 链接默认沿用 `KIT_OIDC_ISSUER` 的域名、端口和路径前缀，打开对应 Realm 的用户管理页。
 如果 Keycloak 配置了独立管理域名或管理入口，在 Kit Server 设置 `KIT_KEYCLOAK_USERS_URL` 指向完整用户管理页，例如
-`"https://sso-admin.example.com/admin/master/console/#/kit/users"`。在 `.env` 中用引号保留 `#` 后的路由。
+`"https://sso-admin.example.com/admin/master/console/#/kit/users"`。在 `.env.development` 或 `.env.production` 中用引号保留 `#` 后的路由。
 
-如需同时提供 Kit 成员密码和企业登录，在 `.env` 设置 `KIT_OIDC_PASSWORD_LOGIN=true` 并重启 Server。
+如需同时提供 Kit 成员密码和企业登录，在对应的模式文件设置 `KIT_OIDC_PASSWORD_LOGIN=true` 并重启 Server。
 成员密码由 Kit Console 创建成员时设置，企业登录沿用 Keycloak 用户与成员绑定。
 
 员工退出只结束本次 Kit 登录，Keycloak SSO 会话继续有效。接入钉钉或飞书时，在 Keycloak
@@ -160,7 +162,9 @@ Realm 就绪后以 `tsx watch` 启动 Kit Server。先在 Keycloak 创建员工�
 
 也可以用 `$kit-database` 让 coding agent 按项目配置接入数据库并核对启动结果。[数据库接入 Skill](../../assets/skills/kit-database/SKILL.md)
 
-默认启动使用 `KIT_DATA_DIR/kit.sqlite`。如需外部数据库，先创建 Kit 专用库，并授予连接账户
+默认启动使用 `KIT_DATA_DIR/kit.sqlite`。未设置时，仓库内启动使用仓库根 `.data`。
+若升级前的库仍在 `apps/server/.data/kit.sqlite`，而仓库根还没有库，开发启动会打印一次两条路径，不会自动搬库。
+如需外部数据库，先创建 Kit 专用库，并授予连接账户
 在该库中建表和读写的权限。在 `.env.development`、`.env.production` 或服务端进程环境中设置以下一组变量，重启后会在所选库中初始化表结构。
 
 MySQL 8.4 使用 InnoDB。
@@ -232,7 +236,7 @@ pnpm --filter @openagentpack/kit-server test
 pnpm gen:openapi          # 改了路由后重新生成 openapi.json
 ```
 
-真实 Cloud 验证默认跳过，使用 `KIT_LIVE=1` 与 `.env` 中的测试凭据显式开启；测试资源
+真实 Cloud 验证默认跳过，使用 `KIT_LIVE=1` 与 `.env.development` 或 `.env.production` 中的测试凭据显式开启；测试资源
 使用唯一前缀并在结束后清理。
 
 ## 相关文档

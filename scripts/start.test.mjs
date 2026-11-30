@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { parse } from "dotenv";
+import { parseEnv } from "node:util";
 import { initializeEnv } from "./start.mjs";
 
 // 保护首次配置、既有凭据不变与中断恢复；只在临时目录使用虚构凭据。
@@ -38,7 +38,7 @@ test("首次选择 Mock 后生成管理员令牌，认证模式由开发入口�
 	const config = fixture(t, [""]);
 	assert.equal(await initializeEnv(config.root, config), true);
 	const path = join(config.root, ".env.development");
-	const env = parse(readFileSync(path, "utf8"));
+	const env = parseEnv(readFileSync(path, "utf8"));
 	assert.equal(existsSync(join(config.root, ".env")), false);
 	assert.equal(existsSync(join(config.root, ".env.production")), false);
 	assert.equal(env.KIT_GATEWAY, "mock");
@@ -61,7 +61,7 @@ for (const [address, value, field, unusedField] of [
 		const apiKey = "test-key#with 'quotes' and spaces";
 		const config = fixture(t, ["2", apiKey, address, value]);
 		assert.equal(await initializeEnv(config.root, config), true);
-		const env = parse(readFileSync(join(config.root, ".env.development"), "utf8"));
+		const env = parseEnv(readFileSync(join(config.root, ".env.development"), "utf8"));
 		assert.equal(env.KIT_GATEWAY, "sdk");
 		assert.equal(env.KIT_AUTH_MODE, "");
 		assert.equal(env.KIT_DATA_DIR, ".data");
@@ -108,7 +108,7 @@ test("拒绝空凭据、换行注入与无效地址后，完成引导才创建�
 		},
 	]);
 	assert.equal(await initializeEnv(config.root, config), true);
-	const env = parse(readFileSync(join(config.root, ".env.development"), "utf8"));
+	const env = parseEnv(readFileSync(join(config.root, ".env.development"), "utf8"));
 	assert.equal(env.KIT_AUTH_MODE, "");
 	assert.equal(env.BAILIAN_API_KEY, "test-key");
 	assert.equal(env.BAILIAN_BASE_URL, "https://example.com/agents");

@@ -23,8 +23,9 @@ KIT_DB_DRIVER=sqlite
 KIT_DATA_DIR=.data
 ```
 
-库文件为 `KIT_DATA_DIR/kit.sqlite`，相对数据目录以**服务进程的工作目录**为基准。
-接续已有 SQLite 时，指向现有 `kit.sqlite` 所在目录，确认启动方式变化后仍解析到同一路径。
+库文件为 `KIT_DATA_DIR/kit.sqlite`。仓库内启动把相对路径解析到仓库根；未设置时使用仓库根 `.data`。
+发行包没有仓库脚本时，相对路径相对服务进程的工作目录。接续已有 SQLite 时，把 `KIT_DATA_DIR` 指到现有
+`kit.sqlite` 所在目录。升级前若库在 `apps/server/.data`，开发启动只会提示该路径，不会自动搬库。
 
 ## MySQL
 

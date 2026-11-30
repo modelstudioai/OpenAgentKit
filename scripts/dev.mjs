@@ -14,7 +14,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadLocalEnv, requestedKitEnv } from "./load-env.mjs";
+import { loadLocalEnv, requestedKitEnv, warnLegacyDataDir } from "./load-env.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 if (Number(process.versions.node.split(".")[0]) < 24) {
@@ -29,6 +29,7 @@ if (requestedMode && requestedMode !== "development") {
 }
 
 const { env } = loadLocalEnv({ root, defaultMode: "development", env: process.env });
+warnLegacyDataDir(root, env);
 
 const ALL_TARGETS = {
 	server: { args: ["--filter", "@openagentpack/kit-server", "dev"] },

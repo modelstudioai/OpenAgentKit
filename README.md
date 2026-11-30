@@ -292,7 +292,7 @@ macOS 或 Linux 上，干净的 checkout 安装依赖后可直接执行 `pnpm de
 pnpm dev server web console
 ```
 
-1. 打开[管理端](http://localhost:5174)，使用 `.env` 的 `ADMIN_TOKEN` 登录，进入「创建智能体」，
+1. 打开[管理端](http://localhost:5174)，使用 `.env.development` 的 `ADMIN_TOKEN` 登录，进入「创建智能体」，
    选择「导入现有配置」或「从零开始创建」，填写展示信息、智能体配置及所需运行时资源。
 2. 点击「下一步：预览调试」。若有待发布资源，先审阅本批次计划并显式确认发布；仅复用已有远端
    配置时直接进入预览。调试后点击「保存智能体」，保存为模版。

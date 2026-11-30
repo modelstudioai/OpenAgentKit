@@ -25,13 +25,17 @@ server、web、console；`pnpm dev` 默认再包含 web-vue。也可传入指定
 `pnpm start` 进入同一个 `scripts/start.mjs`，由 `KIT_ENV=production` 走生产分支：不引导，要求
 `.env.production` 已经存在，不从旧 `.env` 复制。构建 `@openagentpack/kit-server` 后运行该包的生产入口。
 不启动 Vite、源码 watch 或本地 Keycloak。生产启动不接受开发目标参数。
-启动器用 `dotenv.parse` 解析当前模式文件。`pnpm dev` 与 `pnpm start:dev` 使用 development，`pnpm start`
+启动器用 `node:util.parseEnv` 解析当前模式文件。`pnpm dev` 与 `pnpm start:dev` 使用 development，`pnpm start`
 使用 production。这两条 start 命令在根 `package.json` 用 cross-env 写入 `KIT_ENV`。直接运行
 `scripts/start.mjs` 且未设置 `KIT_ENV` 时退出。`pnpm dev` 以及服务端开发脚本在 `KIT_ENV` 不是
 development 时退出。其他值在启动前失败。文件选择不看 `NODE_ENV`。非空值覆盖 shell 同名变量。
 `BAILIAN_BASE_URL` 与 `BAILIAN_WORKSPACE_ID` 中一项已配置地址时，另一项的显式空值也覆盖 shell。
-相对 `KIT_DATA_DIR` 与 `KIT_EVAL_WORKSPACES` 只相对仓库根解析一次。未设置 `KIT_DATA_DIR` 时使用仓库根
-`.data`。合并结果只传给子进程。旧 `.env` 的一次性复制只发生在开发命令。
+相对 `KIT_DATA_DIR` 与 `KIT_EVAL_WORKSPACES` 只相对仓库根解析一次，绝对路径使用 `path.isAbsolute` 判断。
+未设置 `KIT_DATA_DIR` 时使用仓库根 `.data`。合并结果只传给子进程。旧 `.env` 的一次性复制只发生在开发命令，
+复制先写同目录临时文件再链接到目标名。直接运行 `node apps/server/dist/bin.js` 或包级 `start` 同样固定为
+production，不复制旧文件，也不跟随壳层 `KIT_ENV`。`KIT_ENV_FILE=off` 时不读取模式文件。生产入口发现
+`ADMIN_TOKEN=change-me` 时退出。开发启动若发现 `apps/server/.data/kit.sqlite` 而仓库根 `.data` 还没有库，
+只打印一次路径提示，不搬动数据库。
 
 macOS 和 Linux 的开发入口在认证模式与 issuer 未配置时启动本地 Keycloak。
 发行包按需下载和校验，Realm 和客户端就绪后再启动 Kit Server。连接参数作为环境变量传给
@@ -330,7 +334,8 @@ location / { try_files $uri $uri/ /index.html; }
 Turbopack 编译进程的临时监听端口；文档站自身的开发及默认构建命令保持原配置。
 
 发布产物不复制 `.env`、`.env.development`、`.env.production` 或本地数据库；凭据由部署环境仅向后端注入。
-发行包没有仓库 `scripts/` 时，服务端沿用平台已经注入的环境，不再查找配置文件。
+发行包没有仓库 `scripts/` 时，服务端沿用平台已经注入的环境，不再查找配置文件。平台注入的
+`ADMIN_TOKEN=change-me` 同样拒绝启动。加载器文件存在但解析失败时，错误继续抛出，不当成发行包回退。
 数据目录与本地资源必须位于持久化磁盘，独立于可替换的代码产物，并避免并发启动多个写实例。
 
 ## Server 内部结构

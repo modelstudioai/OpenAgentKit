@@ -2,12 +2,18 @@
 /** KIT_ENV=production 构建并启动服务端；development 时引导开发配置并接续 dev。未设置则退出。 */
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { encodeEnvValue as encodeEnv, loadLocalEnv, requestedKitEnv, resolveMode } from "./load-env.mjs";
+import {
+	encodeEnvValue as encodeEnv,
+	loadProductionEnv,
+	publishNewFile,
+	requestedKitEnv,
+	resolveMode,
+} from "./load-env.mjs";
 
 function createTerminalPrompt() {
 	if (!process.stdin.isTTY || !process.stdout.isTTY) {
@@ -111,14 +117,8 @@ export async function initializeEnv(root, { createPrompt = createTerminalPrompt 
 		const content = template.replace(/^([A-Z0-9_]+)=.*$/gm, (line, key) =>
 			Object.hasOwn(values, key) ? `${key}=${encodeEnv(values[key])}` : line,
 		);
-		try {
-			// wx 防止引导期间另一个进程新建的配置被覆盖；仅当前用户可读写新文件。
-			writeFileSync(envFile, content, { flag: "wx", mode: 0o600 });
-			return true;
-		} catch (error) {
-			if (error.code === "EEXIST") return false;
-			throw error;
-		}
+		// 同目录临时文件再链接，避免写到一半留下残缺配置；已存在的文件不覆盖。
+		return publishNewFile(envFile, content);
 	} finally {
 		prompt.close();
 	}
@@ -171,12 +171,7 @@ async function startProduction(root) {
 			"缺少 .env.production。请复制 .env.example 为 .env.production 后填写。已有旧 .env 时，先运行 pnpm start:dev 完成一次性复制并核对生产文件。",
 		);
 	}
-	const { env, filename } = loadLocalEnv({
-		root,
-		defaultMode: "production",
-		env: process.env,
-		migrate: false,
-	});
+	const { env, filename } = loadProductionEnv({ root, env: process.env });
 	if (!filename) {
 		throw new Error("缺少 .env.production。请复制 .env.example 为 .env.production 后填写。");
 	}

@@ -2,37 +2,28 @@ import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { loadConfig } from "./config.ts";
+import { isMissingLoaderModule, rejectPlaceholderAdminToken } from "./monorepo-env.ts";
 import { openKitServices } from "./services/index.ts";
 
 type EnvLoader = {
-	loadLocalEnv(options: { root: string; defaultMode: "development" | "production"; env: NodeJS.ProcessEnv }): {
-		env: NodeJS.ProcessEnv;
-	};
+	loadProductionEnv(options: { root: string; env: NodeJS.ProcessEnv }): { env: NodeJS.ProcessEnv };
 };
 
-function isMissingLoader(error: unknown) {
-	return (
-		typeof error === "object" &&
-		error !== null &&
-		"code" in error &&
-		error.code === "ERR_MODULE_NOT_FOUND" &&
-		"message" in error &&
-		typeof error.message === "string" &&
-		error.message.includes("load-env.mjs")
-	);
-}
-
-/** 仓库内启动时读取 .env.production。发行包没有 scripts/ 时沿用平台注入的环境。 */
+/**
+ * 仓库内生产入口读取 .env.production，不复制旧 .env，也不跟随壳层 KIT_ENV。
+ * KIT_ENV_FILE=off 或父进程已装入环境时不再读取。发行包没有 scripts/ 时沿用平台环境。
+ */
 async function loadMonorepoEnv() {
-	if (process.env.KIT_ENV_LOADED === "1") return;
+	if (process.env.KIT_ENV_FILE === "off" || process.env.KIT_ENV_LOADED === "1") return;
 	const loaderUrl = new URL("../../../scripts/load-env.mjs", import.meta.url);
 	try {
 		const loader = (await import(loaderUrl.href)) as EnvLoader;
 		const root = fileURLToPath(new URL("../../..", import.meta.url));
-		const loaded = loader.loadLocalEnv({ root, defaultMode: "production", env: process.env });
+		const loaded = loader.loadProductionEnv({ root, env: process.env });
 		Object.assign(process.env, loaded.env);
 	} catch (error) {
-		if (!isMissingLoader(error)) throw error;
+		if (!isMissingLoaderModule(error, loaderUrl)) throw error;
+		rejectPlaceholderAdminToken(process.env);
 	}
 }
 

@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { resolveWebDevPort } from "../../../scripts/dev-web-port.ts";
-import { loadLocalEnv, requestedKitEnv } from "../../../scripts/load-env.mjs";
+import { loadLocalEnv, requestedKitEnv, warnLegacyDataDir } from "../../../scripts/load-env.mjs";
 import { createKeycloakAdmin, provisionKeycloak, readKeycloakAdmin } from "./keycloak-dev.mjs";
 import { prepareKeycloakHome, prepareKeycloakJava } from "./keycloak-runtime.mjs";
 
@@ -15,10 +15,13 @@ if (process.env.KIT_ENV_LOADED !== "1" && requestedMode && requestedMode !== "de
 	console.error(`[dev] 只读取 .env.development。当前 KIT_ENV=${requestedMode}。生产配置请使用 pnpm start。`);
 	process.exit(1);
 }
-const env =
-	process.env.KIT_ENV_LOADED === "1"
-		? process.env
-		: loadLocalEnv({ root, defaultMode: "development", env: process.env }).env;
+let env;
+if (process.env.KIT_ENV_LOADED === "1") {
+	env = process.env;
+} else {
+	env = loadLocalEnv({ root, defaultMode: "development", env: process.env }).env;
+	warnLegacyDataDir(root, env);
+}
 const shutdown = new AbortController();
 const { signal } = shutdown;
 const children = [];

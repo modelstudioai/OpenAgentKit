@@ -1,18 +1,20 @@
 /**
- * 启动时只解析一个模式文件。旧 `.env` 只在缺文件时按原字节复制一次，之后不再打开。
- * 使用 dotenv.parse，不调用 dotenv.config()，避免空字符串清掉 shell 中已有的值。
+ * 启动时只解析一个模式文件。旧 `.env` 只在开发命令缺文件时按原字节复制一次，之后不再打开。
+ * 使用 node:util.parseEnv，不把解析结果写回调用方的对象，避免空字符串清掉 shell 中已有的值。
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { parse } from "dotenv";
+import { randomBytes } from "node:crypto";
+import { existsSync, linkSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { parseEnv } from "node:util";
 
 const MODES = ["development", "production"];
 const BAILIAN_ADDRESS_KEYS = ["BAILIAN_BASE_URL", "BAILIAN_WORKSPACE_ID"];
+const PLACEHOLDER_ADMIN_TOKEN = "change-me";
 
-/** 用 dotenv 的解析结果检查往返，避免 #、空格或引号改变凭据内容。 */
+/** 用解析结果检查往返，避免 #、空格或引号改变凭据内容。 */
 export function encodeEnvValue(value) {
 	return [value, `'${value}'`, `"${value}"`, `\`${value}\``].find(
-		(candidate) => parse(`VALUE=${candidate}`).VALUE === value,
+		(candidate) => parseEnv(`VALUE=${candidate}`).VALUE === value,
 	);
 }
 
@@ -28,21 +30,36 @@ export function resolveMode(defaultMode, env = process.env) {
 	return requested;
 }
 
+/**
+ * 先写同目录临时文件，再链接到目标名。链接是原子的，且目标已存在时失败。
+ * 写到一半被打断时目标路径仍不存在，下次会重新发布。
+ */
+export function publishNewFile(destination, contents) {
+	const temporary = `${destination}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+	try {
+		writeFileSync(temporary, contents, { mode: 0o600 });
+		try {
+			linkSync(temporary, destination);
+		} catch (error) {
+			if (error.code !== "EEXIST") throw error;
+			return false;
+		}
+		return true;
+	} finally {
+		rmSync(temporary, { force: true });
+	}
+}
+
 /** 缺哪个模式文件就复制哪个；已存在的文件保持原字节，不合并、不覆盖、不删除 `.env`。 */
 export function migrateLegacyEnv(root) {
-	const missing = MODES.map((mode) => `.env.${mode}`).filter((name) => !existsSync(join(root, name)));
+	const missing = MODES.map((mode) => `.env.${mode}`).filter((name) => !existsSync(path.join(root, name)));
 	if (missing.length === 0) return [];
-	const source = join(root, ".env");
+	const source = path.join(root, ".env");
 	if (!existsSync(source)) return [];
 	const bytes = readFileSync(source);
 	const created = [];
 	for (const name of missing) {
-		try {
-			writeFileSync(join(root, name), bytes, { flag: "wx", mode: 0o600 });
-			created.push(name);
-		} catch (error) {
-			if (error.code !== "EEXIST") throw error;
-		}
+		if (publishNewFile(path.join(root, name), bytes)) created.push(name);
 	}
 	return created;
 }
@@ -59,31 +76,78 @@ function applyLocalEnv(base, local) {
 	return { env, overridden };
 }
 
-function resolveRepoPaths(root, env) {
+function resolveRepoPaths(root, env, pathApi) {
 	// 相对路径只相对仓库根解析一次。未设置时用仓库根 .data，避免换到 apps/server 后数据落到包目录。
 	const dataDir = env.KIT_DATA_DIR?.trim();
-	if (!dataDir) env.KIT_DATA_DIR = join(root, ".data");
-	else if (!dataDir.startsWith("/")) env.KIT_DATA_DIR = join(root, dataDir);
+	if (!dataDir) env.KIT_DATA_DIR = pathApi.join(root, ".data");
+	else if (!pathApi.isAbsolute(dataDir)) env.KIT_DATA_DIR = pathApi.join(root, dataDir);
 	if (env.KIT_EVAL_WORKSPACES) {
 		env.KIT_EVAL_WORKSPACES = env.KIT_EVAL_WORKSPACES.split(",")
 			.map((segment) => segment.trim())
 			.filter(Boolean)
-			.map((segment) => (segment.startsWith("/") ? segment : join(root, segment)))
+			.map((segment) => (pathApi.isAbsolute(segment) ? segment : pathApi.join(root, segment)))
 			.join(",");
 	}
 }
 
-export function loadLocalEnv({ root, defaultMode, env: source = process.env, log = console.log, migrate = true }) {
+export function assertProductionAdminToken(env) {
+	if (env.ADMIN_TOKEN?.trim() === PLACEHOLDER_ADMIN_TOKEN) {
+		throw new Error(
+			"生产环境不能使用占位管理员令牌 change-me。请在 .env.production 填写正式 ADMIN_TOKEN，或将该项留空以使用平台注入的值。",
+		);
+	}
+}
+
+export function loadLocalEnv({
+	root,
+	defaultMode,
+	env: source = process.env,
+	log = console.log,
+	migrate = true,
+	pathApi = path,
+}) {
 	const mode = resolveMode(defaultMode, source);
 	const created = migrate ? migrateLegacyEnv(root) : [];
 	const filename = `.env.${mode}`;
-	const file = join(root, filename);
+	const file = path.join(root, filename);
 	const present = existsSync(file);
-	const local = present ? parse(readFileSync(file, "utf8")) : {};
+	const local = present ? parseEnv(readFileSync(file, "utf8")) : {};
 	const { env, overridden } = applyLocalEnv(source, local);
-	resolveRepoPaths(root, env);
+	resolveRepoPaths(root, env, pathApi);
 	env.KIT_ENV_LOADED = "1";
 	if (created.length) log(`[env] 已从 .env 复制到 ${created.join("、")}。`);
 	if (overridden.length) log(`[env] ${filename} 覆盖了 shell 同名变量：${overridden.join(", ")}`);
 	return { env, mode, created, overridden, filename: present ? filename : null };
+}
+
+/** 仓库内直接生产入口：固定 production，不复制旧文件。测试用 KIT_ENV_FILE=off 跳过。 */
+export function loadProductionEnv({ root, env: source, log = console.log, pathApi = path }) {
+	if (source.KIT_ENV_FILE === "off" || source.KIT_ENV_LOADED === "1") {
+		return { env: source, skipped: true, filename: null, mode: "production", created: [], overridden: [] };
+	}
+	const loaded = loadLocalEnv({
+		root,
+		defaultMode: "production",
+		env: { ...source, KIT_ENV: "production" },
+		log,
+		migrate: false,
+		pathApi,
+	});
+	assertProductionAdminToken(loaded.env);
+	return { ...loaded, skipped: false };
+}
+
+/** 开发启动发现升级前的包目录数据库时只提示，不搬库。 */
+export function warnLegacyDataDir(root, env, log = console.warn) {
+	const current = env.KIT_DATA_DIR;
+	const legacyDirectory = path.join(root, "apps/server/.data");
+	const legacyDatabase = path.join(legacyDirectory, "kit.sqlite");
+	const currentDatabase = current ? path.join(current, "kit.sqlite") : "";
+	if (!current || current !== path.join(root, ".data") || !existsSync(legacyDatabase) || existsSync(currentDatabase)) {
+		return false;
+	}
+	log(
+		`[env] 发现旧数据库 ${legacyDatabase}。本次将使用 ${current}。要沿用旧库，请把 KIT_DATA_DIR 设为 apps/server/.data 后重新启动。`,
+	);
+	return true;
 }

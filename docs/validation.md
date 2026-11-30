@@ -58,7 +58,7 @@ pnpm --filter storybook prebuild
 `pnpm --filter storybook build` 生成静态 `out/` 和搜索索引。包、页数与版本以当前清单及产物为准，
 不以旧 CI 子树、历史包名或固定页数作为验收条件。
 
-Mock 端到端首次选择 Mock。已有 `.env` 时先确认 `KIT_GATEWAY=mock`。
+Mock 端到端首次选择 Mock。已有 `.env.development` 时先确认 `KIT_GATEWAY=mock`。
 涉及成员密码登录的回归将 `KIT_AUTH_MODE` 显式设为 `member`。开发全栈使用 `pnpm start:dev`。
 
 ```bash
@@ -82,7 +82,7 @@ pnpm e2e
 
 ## 真实 Cloud（live）
 
-- 使用仓库 `.env`，不输出、不修改、不提交凭据；日志与错误消息中的 key 必须脱敏。
+- 使用仓库 `.env.development` 或 `.env.production` 中的测试凭据，不输出、不修改、不提交凭据；日志与错误消息中的 key 必须脱敏。
 - 默认不运行，只在任务明确需要且显式设置 `KIT_LIVE=1` 时执行；后续接入 CI 时由受保护变量启用。
 - 资源使用唯一前缀 `kit-live-<yyyymmddHHMM>-`，并写 metadata `{ "kit": "live-validation" }`。
 - 结束后删除临时 Session；Agent 按 Provider 当前正式删除/归档合同清理。
