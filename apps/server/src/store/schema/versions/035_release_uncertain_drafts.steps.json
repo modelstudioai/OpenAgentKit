@@ -1,0 +1,10 @@
+{
+  "steps": [
+    {
+      "kind": "ddl",
+      "sqlite": "DROP INDEX idx_resource_drafts_active_owner;\nCREATE UNIQUE INDEX idx_resource_drafts_active_owner ON kit_resource_drafts (owner) WHERE phase IN ('editable', 'executing') OR cleanup_pending = 1;",
+      "mysql": "ALTER TABLE kit_resource_drafts MODIFY COLUMN active_owner VARCHAR(255) GENERATED ALWAYS AS (CASE WHEN phase IN ('editable', 'executing') OR cleanup_pending = 1 THEN owner END) STORED;",
+      "postgres": "DROP INDEX idx_resource_drafts_active_owner;\nCREATE UNIQUE INDEX idx_resource_drafts_active_owner ON kit_resource_drafts (owner) WHERE phase IN ('editable', 'executing') OR cleanup_pending = 1;"
+    }
+  ]
+}

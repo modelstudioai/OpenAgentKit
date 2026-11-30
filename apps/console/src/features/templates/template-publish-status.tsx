@@ -93,6 +93,9 @@ function PublishFailure({
 	retryDisabled: boolean;
 }) {
 	const { t } = useTranslation("templates");
+	const reprepare = publish.resumeAvailable ? publish.start : onRetry;
+	const recoveryLabel =
+		publish.recovery === "finalize" ? t("publish.status.recoveryFinalize") : t("publish.status.recoveryRead");
 	return (
 		<>
 			{publish.reportError ? (
@@ -105,16 +108,14 @@ function PublishFailure({
 						<Button
 							size="small"
 							disabled={publish.busy || (!publish.resumeAvailable && retryDisabled)}
-							onClick={publish.resumeAvailable ? publish.start : onRetry}
+							onClick={reprepare}
 						>
 							{t("publish.status.reprepare")}
 						</Button>
 					) : null}
 					{publish.recovery ? (
 						<Button size="small" disabled={publish.busy} onClick={publish.retryRecovery}>
-							{publish.recovery === "finalize"
-								? t("publish.status.recoveryFinalize")
-								: t("publish.status.recoveryRead")}
+							{recoveryLabel}
 						</Button>
 					) : null}
 				</>
