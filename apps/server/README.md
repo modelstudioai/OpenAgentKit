@@ -62,7 +62,6 @@ node apps/server/dist/bin.js
 | `KIT_GATEWAY` | `auto` | `auto` 有凭据走 SDK、否则 mock；也可显式 `mock` / `sdk` |
 | `KIT_AUTH_MODE` | 开发入口 `oidc`，独立服务 `member` | macOS / Linux 开发时可显式选 `member` 或 `anonymous` |
 | `KIT_KEYCLOAK_ENABLED` | `true` | 设为 `false` 时关闭本地 Keycloak 联动启动与 OIDC 接入，`oidc` 回到 `member` 登录 |
-| `KIT_OIDC_PASSWORD_LOGIN` | `false` | 在 `oidc` 模式下设为 `true`，体验页同时提供 Kit 用户名密码和企业登录 |
 | `KIT_OIDC_ISSUER` | 空 | Keycloak Realm issuer，形如 `https://sso.example.com/realms/kit` |
 | `KIT_OIDC_CLIENT_ID` | 空 | Web 的公开 OIDC 客户端 ID |
 | `KIT_OIDC_AUDIENCE` | 空 | Kit API 的 access token audience，须与 Web 客户端 ID 不同 |
@@ -104,25 +103,27 @@ issuer。部署说明见 [Keycloak Docker 快速开始](https://www.keycloak.org
    Console 源。Keycloak 默认用 RS256，使用包含 `sub`、`jti` 和 `azp` 的常规 JWT access token。
 3. 为客户端添加 Audience mapper。将 Included Custom Audience 设置为 `kit-api`，
    开启 Add to access token，关闭 Add to ID token。
-4. 在 Kit 配置中加入这三个变量并重启，保持现有登录模式完成预绑定：
+4. 在 Kit 配置中启用 OIDC 并重启服务。
 
    ```dotenv
+   KIT_AUTH_MODE=oidc
    KIT_OIDC_ISSUER=http://127.0.0.1:8080/realms/kit
    KIT_OIDC_CLIENT_ID=kit-web
    KIT_OIDC_AUDIENCE=kit-api
    ```
 
    issuer 须与 Keycloak 的 discovery 文档和令牌 `iss` 精确一致。HTTP 仅支持回环地址。
-5. 在 Kit Console 的「创建用户」中填写 Keycloak Users 页中的用户 ID（默认 `sub`），
-   一次提交即可创建成员并绑定。已有成员可在成员列表选择「企业绑定」。绑定完成后设置 `KIT_AUTH_MODE=oidc` 并重启 Kit，
-   体验页即可使用「企业登录」。换绑后需使用绑定完成后签发的令牌。
+5. 在体验页选择「企业登录」。首次登录时输入已有 Kit 账号密码即可保留原有会话和额度；
+   点击「跳过」会创建仅支持 SSO 的独立成员。再次登录直接进入。管理员也可在 Console
+   预绑定 Keycloak 用户 ID（默认 `sub`），或为已解绑的企业账号重新绑定。
 
 创建用户页的 Keycloak 链接默认沿用 `KIT_OIDC_ISSUER` 的域名、端口和路径前缀，打开对应 Realm 的用户管理页。
 如果 Keycloak 配置了独立管理域名或管理入口，在 Kit Server 设置 `KIT_KEYCLOAK_USERS_URL` 指向完整用户管理页，例如
 `"https://sso-admin.example.com/admin/master/console/#/kit/users"`。在 `.env` 中用引号保留 `#` 后的路由。
 
-如需同时提供 Kit 成员密码和企业登录，在 `.env` 设置 `KIT_OIDC_PASSWORD_LOGIN=true` 并重启 Server。
-成员密码由 Kit Console 创建成员时设置，企业登录沿用 Keycloak 用户与成员绑定。
+OIDC 模式同时开放企业登录和本地密码登录。旧版的 `KIT_OIDC_PASSWORD_LOGIN=false` 已退役，
+升级后持有有效 Kit 密码的成员即可使用账密入口。管理员解绑会立即撤销该企业身份的访问，
+之后需要管理员重新绑定。旧版已删除的绑定没有保留企业身份，升级前请在 Keycloak 核实仍需禁用的账号。
 
 员工退出只结束本次 Kit 登录，Keycloak SSO 会话继续有效。接入钉钉或飞书时，在 Keycloak
 配置上游身份代理并将上游账号关联到已绑定的 Realm 用户，Kit 侧继续校验同一 issuer 和 subject。
@@ -148,8 +149,8 @@ React 体验页默认使用 5173，Vue 体验页使用 5175。两端均登记 lo
 `KIT_KEYCLOAK_ADMIN_FILE`，以便启动时查询和补齐资源。设置 `KIT_AUTH_MODE=member` 或
 `anonymous` 即可使用对应的开发登录模式。接入独立部署的 Keycloak 时，填写完整 OIDC 连接参数。
 
-Realm 就绪后以 `tsx watch` 启动 Kit Server。先在 Keycloak 创建员工账号，再在 Kit Console
-创建或编辑企业绑定。源码热重启只重启 Kit，退出开发命令会结束本次启动的 Keycloak 进程。
+Realm 就绪后以 `tsx watch` 启动 Kit Server。在 Keycloak 创建员工账号后即可体验首次登录。
+源码热重启只重启 Kit，退出开发命令会结束本次启动的 Keycloak 进程。
 
 ### 选择数据库
 

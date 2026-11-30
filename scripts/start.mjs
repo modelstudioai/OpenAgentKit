@@ -137,7 +137,7 @@ async function main() {
 	const root = dirname(dirname(fileURLToPath(import.meta.url)));
 	const created = await initializeEnv(root);
 	console.log(created ? "[start] 已生成根 .env 和随机管理员令牌。" : "[start] 复用已有根 .env，未修改配置。");
-	console.log("[start] 管理端登录请使用根 .env 中的 ADMIN_TOKEN。员工 SSO 登录需要绑定 Keycloak 用户和 Kit 成员。");
+	console.log("[start] 管理端使用根 .env 中的 ADMIN_TOKEN。员工首次企业登录可绑定已有 Kit 账号，或跳过并创建新成员。");
 	// 同一进程接续现有依赖构建、日志与退出流程，不另起一套服务编排。
 	if (!process.argv.slice(2).length) process.argv.push("server", "web", "console");
 	await import("./dev.mjs");

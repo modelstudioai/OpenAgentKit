@@ -4,25 +4,34 @@ import {
 	MemberAuthViewSchema,
 	MemberLoginRequestSchema,
 	MemberLoginResultSchema,
+	MemberOidcOnboardingRequestSchema,
 } from "@openagentkit/sdk/protocol";
 import type { ServerConfig } from "../../config.ts";
 import type { KitRequest } from "../../http/request.ts";
 import { defineRoute, KitInput, KitRoute } from "../../http/routes.ts";
 import { z } from "../../http/schemas.ts";
 import { MemberAuthService } from "../../service/shared/member-auth.ts";
-
 import { OidcAuthService } from "../../service/shared/oidc-auth.ts";
 import { MEMBER_TOKEN_PREFIX } from "../../utils/identity-types.ts";
 import { KIT_CONFIG } from "../../utils/injection-tokens.ts";
 
-const errorBody = z.object({
-	error: z.object({ code: z.string(), message: z.string(), retryable: z.boolean(), details: z.unknown().optional() }),
-});
+const errorBody = z
+	.object({
+		error: z.object({
+			code: z.string(),
+			message: z.string(),
+			message_key: z.string().optional(),
+			message_params: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
+			retryable: z.boolean(),
+			details: z.unknown().optional(),
+		}),
+	})
+	.openapi("MemberAuthError");
 const errors = {
 	400: { description: "登录参数无效", content: { "application/json": { schema: errorBody } } },
 	401: { description: "用户名或密码错误，或登录已失效", content: { "application/json": { schema: errorBody } } },
 	403: {
-		description: "部署仅允许企业登录，或企业账号尚未绑定",
+		description: "企业账号需要完成首次登录，或访问已由管理员撤销",
 		content: { "application/json": { schema: errorBody } },
 	},
 	429: { description: "登录尝试过于频繁", content: { "application/json": { schema: errorBody } } },
@@ -56,6 +65,28 @@ const getAuthMeRoute = defineRoute({
 	},
 });
 
+const postOidcOnboardingRoute = defineRoute({
+	method: "post",
+	path: "/api/kit/auth/oidc/onboarding",
+	tags: ["kit"],
+	request: { body: { required: true, content: { "application/json": { schema: MemberOidcOnboardingRequestSchema } } } },
+	responses: {
+		200: {
+			description: "企业账号已绑定，返回当前成员身份与企业令牌到期时间",
+			content: { "application/json": { schema: z.object({ data: MemberAuthViewSchema }) } },
+		},
+		...errors,
+		409: { description: "成员或企业账号已有其他绑定", content: { "application/json": { schema: errorBody } } },
+	},
+});
+
+function reportLoginLimit(request: { setHeader(name: string, value: string): void }, error: unknown): never {
+	if (error instanceof KitError && error.code === "rate_limited") {
+		request.setHeader("Retry-After", String((error.details as { retry_after: number }).retry_after));
+	}
+	throw error;
+}
+
 const postAuthLogoutRoute = defineRoute({
 	method: "post",
 	path: "/api/kit/auth/logout",
@@ -86,11 +117,27 @@ export class MemberAuthController {
 		try {
 			return request.json({ data: await this.memberAuth.login(request.input) }, 200);
 		} catch (error) {
-			if (error instanceof KitError && error.code === "rate_limited") {
-				const retryAfter = (error.details as { retry_after: number }).retry_after;
-				request.setHeader("Retry-After", String(retryAfter));
-			}
-			throw error;
+			return reportLoginLimit(request, error);
+		}
+	}
+
+	/**
+	 * 完成企业账号首次登录，验证已有成员密码或创建仅支持企业登录的成员。
+	 * @param request - 已登录的 Keycloak Bearer 令牌和员工选择的操作。
+	 * @return 200，返回绑定后的成员身份。
+	 */
+	@KitRoute(postOidcOnboardingRoute, (result) => {
+		if (!result.success) throw new KitError("invalid_request", "首次登录参数无效");
+		return undefined;
+	})
+	async postOidcOnboarding(@KitInput() request: KitRequest<typeof postOidcOnboardingRoute>) {
+		if (this.config.authMode !== "oidc") throw new KitError("forbidden", "当前部署未启用企业登录");
+		const authorization = request.header("authorization");
+		if (!authorization?.startsWith("Bearer ")) throw new KitError("unauthorized", "请先完成企业登录");
+		try {
+			return request.json({ data: await this.oidcAuth.onboard(authorization.slice(7), request.input) }, 200);
+		} catch (error) {
+			return reportLoginLimit(request, error);
 		}
 	}
 

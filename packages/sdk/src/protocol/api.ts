@@ -216,14 +216,14 @@ export const StreamQuerySchema = z.object({
 
 /** ---- 控制面 ---- */
 
-/** 本地成员账号；成员登录与现有 subjectId 的关联由后续身份功能接入。 */
+/** Kit 成员账号。业务数据通过稳定的 member_id 归属。 */
 export const MemberViewSchema = z.object({
 	usage_summary: MemberUsageSummarySchema.optional(),
 	member_id: z.string(),
 	username: z.string(),
 	display_name: z.string(),
 	email: z.string().optional(),
-	auth_type: z.literal("local"),
+	auth_type: z.enum(["local", "oidc"]),
 	status: z.literal("active"),
 	created_at: z.string(),
 	updated_at: z.string(),
@@ -235,6 +235,12 @@ export const MemberLoginRequestSchema = z.object({
 	password: z.string().min(1, "请输入密码").max(128, "密码长度超出限制"),
 });
 export type MemberLoginRequest = z.infer<typeof MemberLoginRequestSchema>;
+
+export const MemberOidcOnboardingRequestSchema = z.discriminatedUnion("action", [
+	MemberLoginRequestSchema.extend({ action: z.literal("bind") }).strict(),
+	z.strictObject({ action: z.literal("skip") }),
+]);
+export type MemberOidcOnboardingRequest = z.infer<typeof MemberOidcOnboardingRequestSchema>;
 
 export const MemberLoginResultSchema = z.object({
 	access_token: z.string(),

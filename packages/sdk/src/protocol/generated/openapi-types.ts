@@ -4378,7 +4378,7 @@ export interface paths {
                                     display_name: string;
                                     email?: string;
                                     /** @enum {string} */
-                                    auth_type: "local";
+                                    auth_type: "local" | "oidc";
                                     /** @enum {string} */
                                     status: "active";
                                     created_at: string;
@@ -4394,14 +4394,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                                details?: unknown;
-                            };
-                        };
+                        "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
                 /** @description 用户名或密码错误，或登录已失效 */
@@ -4410,30 +4403,16 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                                details?: unknown;
-                            };
-                        };
+                        "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
-                /** @description 部署仅允许企业登录，或企业账号尚未绑定 */
+                /** @description 企业账号需要完成首次登录，或访问已由管理员撤销 */
                 403: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                                details?: unknown;
-                            };
-                        };
+                        "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
                 /** @description 登录尝试过于频繁 */
@@ -4442,14 +4421,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                                details?: unknown;
-                            };
-                        };
+                        "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
                 /** @description 暂时无法验证企业登录 */
@@ -4458,14 +4430,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                                details?: unknown;
-                            };
-                        };
+                        "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
             };
@@ -4549,7 +4514,7 @@ export interface paths {
                                     display_name: string;
                                     email?: string;
                                     /** @enum {string} */
-                                    auth_type: "local";
+                                    auth_type: "local" | "oidc";
                                     /** @enum {string} */
                                     status: "active";
                                     created_at: string;
@@ -4566,14 +4531,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                                details?: unknown;
-                            };
-                        };
+                        "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
                 /** @description 用户名或密码错误，或登录已失效 */
@@ -4582,30 +4540,16 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                                details?: unknown;
-                            };
-                        };
+                        "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
-                /** @description 部署仅允许企业登录，或企业账号尚未绑定 */
+                /** @description 企业账号需要完成首次登录，或访问已由管理员撤销 */
                 403: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                                details?: unknown;
-                            };
-                        };
+                        "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
                 /** @description 登录尝试过于频繁 */
@@ -4614,14 +4558,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                                details?: unknown;
-                            };
-                        };
+                        "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
                 /** @description 暂时无法验证企业登录 */
@@ -4630,14 +4567,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                                details?: unknown;
-                            };
-                        };
+                        "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
             };
@@ -4681,14 +4611,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                                details?: unknown;
-                            };
-                        };
+                        "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
             };
@@ -10421,7 +10344,7 @@ export interface paths {
                                 display_name: string;
                                 email?: string;
                                 /** @enum {string} */
-                                auth_type: "local";
+                                auth_type: "local" | "oidc";
                                 /** @enum {string} */
                                 status: "active";
                                 created_at: string;
@@ -10603,7 +10526,7 @@ export interface paths {
                                     display_name: string;
                                     email?: string;
                                     /** @enum {string} */
-                                    auth_type: "local";
+                                    auth_type: "local" | "oidc";
                                     /** @enum {string} */
                                     status: "active";
                                     created_at: string;
@@ -10770,7 +10693,7 @@ export interface paths {
                                 display_name: string;
                                 email?: string;
                                 /** @enum {string} */
-                                auth_type: "local";
+                                auth_type: "local" | "oidc";
                                 /** @enum {string} */
                                 status: "active";
                                 created_at: string;
@@ -12357,7 +12280,7 @@ export interface paths {
                                 display_name: string;
                                 email?: string;
                                 /** @enum {string} */
-                                auth_type: "local";
+                                auth_type: "local" | "oidc";
                                 /** @enum {string} */
                                 status: "active";
                                 created_at: string;
@@ -22202,10 +22125,183 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/kit/auth/oidc/onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        username: string;
+                        password: string;
+                        /** @enum {string} */
+                        action: "bind";
+                    } | {
+                        /** @enum {string} */
+                        action: "skip";
+                    };
+                };
+            };
+            responses: {
+                /** @description 企业账号已绑定，返回当前成员身份与企业令牌到期时间 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                identity: {
+                                    subjectId: string;
+                                    displayName?: string;
+                                    tier?: string;
+                                    metadata?: {
+                                        [key: string]: unknown;
+                                    };
+                                };
+                                member?: {
+                                    usage_summary?: {
+                                        session_count: number;
+                                        deleted_session_count: number;
+                                        metrics: {
+                                            input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            output_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            cache_read_input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            cache_creation_input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            active_seconds: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            duration_seconds: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                        };
+                                        agents: string[];
+                                        refreshed_at?: string;
+                                        /** @enum {string} */
+                                        refresh_status: "idle" | "refreshing" | "partial" | "failed";
+                                        completed_sessions: number;
+                                    };
+                                    member_id: string;
+                                    username: string;
+                                    display_name: string;
+                                    email?: string;
+                                    /** @enum {string} */
+                                    auth_type: "local" | "oidc";
+                                    /** @enum {string} */
+                                    status: "active";
+                                    created_at: string;
+                                    updated_at: string;
+                                };
+                                expires_at?: string;
+                            };
+                        };
+                    };
+                };
+                /** @description 登录参数无效 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 用户名或密码错误，或登录已失效 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 企业账号需要完成首次登录，或访问已由管理员撤销 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 成员或企业账号已有其他绑定 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 登录尝试过于频繁 */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 暂时无法验证企业登录 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
-    schemas: never;
+    schemas: {
+        MemberAuthError: {
+            error: {
+                code: string;
+                message: string;
+                message_key?: string;
+                message_params?: {
+                    [key: string]: string | number | boolean | unknown;
+                };
+                retryable: boolean;
+                details?: unknown;
+            };
+        };
+    };
     responses: never;
     parameters: never;
     requestBodies: never;

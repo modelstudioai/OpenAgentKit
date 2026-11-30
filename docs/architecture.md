@@ -407,7 +407,8 @@ SQLite 的读写排队保护单连接事务。MySQL 和 PostgreSQL 使用连接�
 Web 的 Keycloak 适配器执行授权码与 PKCE 流程，提供内存令牌给 SDK 成员认证控制器。
 SDK 管理 Kit 身份、请求与 SSE 生命周期，续期后保留同一成员页面。Kit Server 按部署配置
 验证 Keycloak 的 access token，解析 `(iss, sub)` 绑定为 `subjectId = member_id`。
-会话、附件权限和用量沿用此稳定身份。Console 使用既有管理口令维护绑定。
+会话、附件权限和用量沿用此稳定身份。首次登录的员工验证已有 Kit 密码即可绑定，点击「跳过」
+则创建仅 SSO 的独立成员。两端复用 SDK 的待绑定状态，确认成员后才开放业务页面。Console 可预绑定、解绑和恢复绑定。
 
 Keycloak 独立部署，SDK 的宿主接口隔离浏览器认证库。其他企业身份源可在同一 Realm 上游
 代理，关联到原 Keycloak 用户。部署步骤见[服务端 README](../apps/server/README.md)，

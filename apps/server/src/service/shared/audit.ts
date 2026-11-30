@@ -17,7 +17,7 @@ const agentActions = [
 	"catalog.unlist",
 	"branding.update",
 ];
-const storedActions = new Set([...agentActions, "members.oidc.bind", "members.oidc.unbind"]);
+const storedActions = new Set([...agentActions, "members.oidc.bind", "members.oidc.unbind", "members.oidc.provision"]);
 
 @Injectable()
 export class AuditService {

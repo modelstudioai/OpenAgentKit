@@ -23,7 +23,60 @@
     }
   ],
   "components": {
-    "schemas": {},
+    "schemas": {
+      "MemberAuthError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "message_key": {
+                "type": "string"
+              },
+              "message_params": {
+                "type": "object",
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "nullable": true
+                    }
+                  ]
+                }
+              },
+              "retryable": {
+                "type": "boolean"
+              },
+              "details": {
+                "nullable": true
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retryable"
+            ]
+          }
+        },
+        "required": [
+          "error"
+        ]
+      }
+    },
     "parameters": {}
   },
   "paths": {
@@ -9435,7 +9488,8 @@
                             "auth_type": {
                               "type": "string",
                               "enum": [
-                                "local"
+                                "local",
+                                "oidc"
                               ]
                             },
                             "status": {
@@ -9482,34 +9536,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "retryable": {
-                          "type": "boolean"
-                        },
-                        "details": {
-                          "nullable": true
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "retryable"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  "$ref": "#/components/schemas/MemberAuthError"
                 }
               }
             }
@@ -9519,71 +9546,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "retryable": {
-                          "type": "boolean"
-                        },
-                        "details": {
-                          "nullable": true
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "retryable"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  "$ref": "#/components/schemas/MemberAuthError"
                 }
               }
             }
           },
           "403": {
-            "description": "部署仅允许企业登录，或企业账号尚未绑定",
+            "description": "企业账号需要完成首次登录，或访问已由管理员撤销",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "retryable": {
-                          "type": "boolean"
-                        },
-                        "details": {
-                          "nullable": true
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "retryable"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  "$ref": "#/components/schemas/MemberAuthError"
                 }
               }
             }
@@ -9593,34 +9566,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "retryable": {
-                          "type": "boolean"
-                        },
-                        "details": {
-                          "nullable": true
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "retryable"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  "$ref": "#/components/schemas/MemberAuthError"
                 }
               }
             }
@@ -9630,34 +9576,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "retryable": {
-                          "type": "boolean"
-                        },
-                        "details": {
-                          "nullable": true
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "retryable"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  "$ref": "#/components/schemas/MemberAuthError"
                 }
               }
             }
@@ -9886,7 +9805,8 @@
                             "auth_type": {
                               "type": "string",
                               "enum": [
-                                "local"
+                                "local",
+                                "oidc"
                               ]
                             },
                             "status": {
@@ -9933,34 +9853,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "retryable": {
-                          "type": "boolean"
-                        },
-                        "details": {
-                          "nullable": true
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "retryable"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  "$ref": "#/components/schemas/MemberAuthError"
                 }
               }
             }
@@ -9970,71 +9863,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "retryable": {
-                          "type": "boolean"
-                        },
-                        "details": {
-                          "nullable": true
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "retryable"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  "$ref": "#/components/schemas/MemberAuthError"
                 }
               }
             }
           },
           "403": {
-            "description": "部署仅允许企业登录，或企业账号尚未绑定",
+            "description": "企业账号需要完成首次登录，或访问已由管理员撤销",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "retryable": {
-                          "type": "boolean"
-                        },
-                        "details": {
-                          "nullable": true
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "retryable"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  "$ref": "#/components/schemas/MemberAuthError"
                 }
               }
             }
@@ -10044,34 +9883,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "retryable": {
-                          "type": "boolean"
-                        },
-                        "details": {
-                          "nullable": true
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "retryable"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  "$ref": "#/components/schemas/MemberAuthError"
                 }
               }
             }
@@ -10081,34 +9893,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "retryable": {
-                          "type": "boolean"
-                        },
-                        "details": {
-                          "nullable": true
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "retryable"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  "$ref": "#/components/schemas/MemberAuthError"
                 }
               }
             }
@@ -10130,34 +9915,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "retryable": {
-                          "type": "boolean"
-                        },
-                        "details": {
-                          "nullable": true
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "retryable"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
+                  "$ref": "#/components/schemas/MemberAuthError"
                 }
               }
             }
@@ -21593,7 +21351,8 @@
                           "auth_type": {
                             "type": "string",
                             "enum": [
-                              "local"
+                              "local",
+                              "oidc"
                             ]
                           },
                           "status": {
@@ -22144,7 +21903,8 @@
                             "auth_type": {
                               "type": "string",
                               "enum": [
-                                "local"
+                                "local",
+                                "oidc"
                               ]
                             },
                             "status": {
@@ -22590,7 +22350,8 @@
                         "auth_type": {
                           "type": "string",
                           "enum": [
-                            "local"
+                            "local",
+                            "oidc"
                           ]
                         },
                         "status": {
@@ -26200,7 +25961,8 @@
                           "auth_type": {
                             "type": "string",
                             "enum": [
-                              "local"
+                              "local",
+                              "oidc"
                             ]
                           },
                           "status": {
@@ -48629,6 +48391,386 @@
                   "required": [
                     "error"
                   ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/kit/auth/oidc/onboarding": {
+      "post": {
+        "tags": [
+          "kit"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "username": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 32
+                      },
+                      "password": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "bind"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "username",
+                      "password",
+                      "action"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "skip"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "企业账号已绑定，返回当前成员身份与企业令牌到期时间",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "identity": {
+                          "type": "object",
+                          "properties": {
+                            "subjectId": {
+                              "type": "string"
+                            },
+                            "displayName": {
+                              "type": "string"
+                            },
+                            "tier": {
+                              "type": "string"
+                            },
+                            "metadata": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "nullable": true
+                              }
+                            }
+                          },
+                          "required": [
+                            "subjectId"
+                          ]
+                        },
+                        "member": {
+                          "type": "object",
+                          "properties": {
+                            "usage_summary": {
+                              "type": "object",
+                              "properties": {
+                                "session_count": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "deleted_session_count": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "metrics": {
+                                  "type": "object",
+                                  "properties": {
+                                    "input_tokens": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "output_tokens": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "cache_read_input_tokens": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "cache_creation_input_tokens": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "active_seconds": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "duration_seconds": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "input_tokens",
+                                    "output_tokens",
+                                    "cache_read_input_tokens",
+                                    "cache_creation_input_tokens",
+                                    "active_seconds",
+                                    "duration_seconds"
+                                  ]
+                                },
+                                "agents": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "refreshed_at": {
+                                  "type": "string"
+                                },
+                                "refresh_status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "idle",
+                                    "refreshing",
+                                    "partial",
+                                    "failed"
+                                  ]
+                                },
+                                "completed_sessions": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "session_count",
+                                "deleted_session_count",
+                                "metrics",
+                                "agents",
+                                "refresh_status",
+                                "completed_sessions"
+                              ]
+                            },
+                            "member_id": {
+                              "type": "string"
+                            },
+                            "username": {
+                              "type": "string"
+                            },
+                            "display_name": {
+                              "type": "string"
+                            },
+                            "email": {
+                              "type": "string"
+                            },
+                            "auth_type": {
+                              "type": "string",
+                              "enum": [
+                                "local",
+                                "oidc"
+                              ]
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "active"
+                              ]
+                            },
+                            "created_at": {
+                              "type": "string"
+                            },
+                            "updated_at": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "member_id",
+                            "username",
+                            "display_name",
+                            "auth_type",
+                            "status",
+                            "created_at",
+                            "updated_at"
+                          ]
+                        },
+                        "expires_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "identity"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "登录参数无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "用户名或密码错误，或登录已失效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "企业账号需要完成首次登录，或访问已由管理员撤销",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "成员或企业账号已有其他绑定",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "登录尝试过于频繁",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "暂时无法验证企业登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
                 }
               }
             }

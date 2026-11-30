@@ -6,6 +6,7 @@ import { computed } from "vue";
 import { useLocale, useTranslation } from "../../i18n/index.ts";
 import { resolveServerErrorMessage } from "../../i18n/server-error.ts";
 import MemberLoginForm from "./member-login-form.vue";
+import OidcOnboardingDialog from "./oidc-onboarding-dialog.vue";
 
 const props = defineProps<{ controller: MemberAuthController }>();
 const { t } = useTranslation("auth");
@@ -34,6 +35,14 @@ const loginError = computed(() => {
 			/>
 		</div>
 	</template>
+	<OidcOnboardingDialog
+		v-else-if="snapshot.status === 'onboarding'"
+		:pending="snapshot.pending"
+		:error="loginError"
+		:on-retry="!snapshot.errorDetail || snapshot.errorDetail.retryable ? retry : undefined"
+		:on-complete="controller.completeOidcOnboarding"
+		:on-logout="logout"
+	/>
 	<MemberLoginForm
 		v-else
 		:pending="snapshot.pending"

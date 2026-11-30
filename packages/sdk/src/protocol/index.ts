@@ -56,6 +56,8 @@ export {
 	MemberLoginRequestSchema,
 	type MemberLoginResult,
 	MemberLoginResultSchema,
+	type MemberOidcOnboardingRequest,
+	MemberOidcOnboardingRequestSchema,
 	MemberPasswordSchema,
 	type MembersPage,
 	MembersPageSchema,

@@ -76,12 +76,14 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
    KIT_OIDC_AUDIENCE=kit-api
    ```
 
-   需要同时提供 Kit 成员密码登录时设置 `KIT_OIDC_PASSWORD_LOGIN=true`。
+   OIDC 模式同时提供企业登录和 Kit 成员密码登录。升级后原有的 `KIT_OIDC_PASSWORD_LOGIN=false` 也会开放账密入口。
    认证配置变更后重启当前工作区的 Kit Server。
 
 ## 绑定成员与验收
 
-1. 在 Keycloak 的目标 Realm 准备员工账号。Kit Console 的「创建用户」可以直接填写
+1. 在 Keycloak 的目标 Realm 准备员工账号。首次登录时，体验页弹出「绑定已有账号」；
+   验证 Kit 账号密码即可沿用原成员，点击「跳过」创建独立的仅 SSO 成员，后续登录直接进入。
+   需要预绑定时，Kit Console 的「创建用户」可以直接填写
    Keycloak 用户 ID，已有成员可在成员列表选择「企业绑定」。绑定字段使用 Keycloak
    令牌的 `sub`，默认与 Keycloak Users 页中的用户 ID 一致。绑定后重新发起企业登录，
    使用绑定生效后签发的令牌。
@@ -95,8 +97,8 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
    curl -fsS http://127.0.0.1:8180/realms/kit/.well-known/openid-configuration
    ```
 
-3. 用已绑定的测试账号从体验页完成「企业登录」。确认 `GET /api/kit/auth/me` 返回的
-   `data.member.member_id` 是预期成员。Kit Console 使用 `ADMIN_TOKEN`，没有根 `.env`
+3. 用两个新测试账号分别完成绑定和跳过，重新登录并确认 `GET /api/kit/auth/me` 返回
+   各自稳定的 `data.member.member_id`。已预绑定账号直接进入。Kit Console 使用 `ADMIN_TOKEN`，没有根 `.env`
    时可由 `pnpm start` 引导生成。
 
 ## 排查启动或登录失败
@@ -105,6 +107,7 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
 | --- | --- |
 | 首次启动停在下载或 Java 探测 | 核对 GitHub 下载连接、`curl`、`tar` 与 Java 路径。已有发行包可通过 `KIT_KEYCLOAK_HOME` 复用。 |
 | 登录页提示回跳地址无效 | 比较浏览器实际地址和 Valid redirect URIs，包括 `localhost` 与 `127.0.0.1` 的差异。本地 React 端口可通过 `KIT_WEB_DEV_PORT` 调整，重启后会补齐本地回跳地址。 |
-| `403 member_not_bound` | 核对当前 issuer 和 Keycloak 用户的 `sub`，在 Console 绑定正确的 Kit 成员。 |
+| `403 oidc_onboarding_required` | 在首次登录弹窗验证已有 Kit 密码，或点击「跳过」创建仅 SSO 成员。 |
+| `403 member_not_bound` | 核对管理员是否已解绑。恢复企业访问须在 Console 显式绑定正确的成员。 |
 | 员工 API 返回 `401` | 核对 access token 的有效期、`iss`、`aud` 和 `azp`。`aud` 应包含 Kit API 受众，`azp` 应为 Kit Web 客户端。换绑后重新登录。 |
 | 获取公钥失败或返回可重试 `502 provider_error` | 从 Kit Server 运行环境检查 issuer 下的 `/protocol/openid-connect/certs` 是否可访问。 |

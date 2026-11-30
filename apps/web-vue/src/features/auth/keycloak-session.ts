@@ -1,6 +1,14 @@
 import type { MemberOidcSession, StoredMemberSession } from "@openagentkit/sdk/auth";
 import { KitError, type OidcClientConfig } from "@openagentkit/sdk/protocol";
-import Keycloak from "keycloak-js";
+import Keycloak, { type KeycloakTokenParsed } from "keycloak-js";
+
+function assertSameOidcSession(previous: KeycloakTokenParsed | undefined, instance: Keycloak) {
+	const next = instance.tokenParsed;
+	if (previous?.sub && next && previous.sub === next.sub && previous.iss === next.iss && previous.sid === next.sid)
+		return;
+	instance.clearToken();
+	throw new KitError("unauthorized", "企业登录身份已变更，请重新登录");
+}
 
 function returnKey() {
 	return `kit:oidc:return:${window.location.pathname}`;
@@ -100,6 +108,7 @@ export function createKeycloakSession(config: OidcClientConfig, apiBaseUrl: stri
 		async refresh() {
 			const epoch = generation;
 			const instance = await initialize(false);
+			const previous = instance.tokenParsed;
 			try {
 				await instance.updateToken(-1);
 			} catch (error) {
@@ -112,6 +121,7 @@ export function createKeycloakSession(config: OidcClientConfig, apiBaseUrl: stri
 				instance.clearToken();
 				throw new Error("企业登录已结束");
 			}
+			assertSameOidcSession(previous, instance);
 			const token = accessToken(instance);
 			if (!token) throw new Error("企业登录已失效，请重新登录");
 			return token;

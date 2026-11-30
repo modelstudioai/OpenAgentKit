@@ -101,6 +101,8 @@
 | 网络错误 / 意外 EOF / 静默超时 / 可重试流错误 | 带 after 退避重连；不重发用户消息或审批 |
 | Keycloak access token 续期或 me 校验暂时失败 | 在旧令牌有效期内继续使用该身份和 SSE，退避重试续期或校验；到期仍未验证新令牌则结束登录 |
 | Keycloak access token 续期成功 | 验证 me 仍属于同一成员后，关闭使用旧令牌的 SSE 并带 after 和新令牌重连；保留当前业务状态 |
+| 首次企业登录收到 `403 oidc_onboarding_required` | 保留内存中的企业令牌并显示「绑定已有账号」。绑定或跳过成功后进入业务页。提交结果未知时先读取 me，禁止自动重发写请求 |
+| 恢复企业登录时 `me` 返回 `401 oidc_token_predates_binding` | 服务端拒绝绑定前或绑定同秒签发的其他令牌。SDK 待签发时间跨过绑定时间后，在同一企业会话内续期一次并重新验证 `me` |
 | `/events` 上游限流或临时故障 | Gateway 保留 `retryable: true`。Controller 退避后重新订阅并恢复历史 |
 | 401/403、协议版本冲突、不可重试 Provider 错误 | 停止自动重试，提示具体原因 |
 | reset | 连接就绪后重新请求历史并原子重建事件集合，保留乐观 overlay |

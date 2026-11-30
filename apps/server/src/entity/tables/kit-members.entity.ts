@@ -2,7 +2,7 @@ import { Check, Column, Entity, Index } from "typeorm";
 
 @Entity("kit_members")
 @Index("idx_members_created", ["created_at", "member_id"])
-@Check("auth_type = 'local'")
+@Check("(auth_type = 'local' AND password_hash IS NOT NULL) OR (auth_type = 'oidc' AND password_hash IS NULL)")
 @Check("status = 'active'")
 export class KitMembersEntity {
 	@Column({ type: "text", primary: true, nullable: true })
@@ -23,8 +23,8 @@ export class KitMembersEntity {
 	@Column("text")
 	declare status: string;
 
-	@Column("text")
-	declare password_hash: string;
+	@Column("text", { nullable: true })
+	declare password_hash: string | null;
 
 	@Column("text")
 	declare created_at: string;

@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { Migration, Step } from "../metadata/model.ts";
+import type { Migration, Step, TableChange } from "../metadata/model.ts";
 import { sqliteTableDifference } from "../metadata/sqlite-model.ts";
 import { sqliteHistory } from "../sqlite-history.ts";
 import { program } from "./generated/sqlite.ts";
@@ -24,7 +24,18 @@ function applyVersion(db: DatabaseSync, id: string, apply: () => void, rebuild =
 	}
 }
 
-function applyStep(db: DatabaseSync, id: string, step: Step) {
+/** 重建表会删除部署方额外的非唯一索引。保留原始定义，包含表达式和部分索引。 */
+function extraTableIndexes(db: DatabaseSync, { name, before, after }: TableChange) {
+	if (!before || !after) return [];
+	const managed = new Set([...before.indexes, ...after.indexes].map((index) => index.name));
+	const indexes = db
+		.prepare(`SELECT s.name, s.sql FROM sqlite_schema s JOIN pragma_index_list(?) i ON i.name = s.name
+		WHERE s.type = 'index' AND s.tbl_name = ? AND i."unique" = 0`)
+		.all(name, name) as { name: string; sql: string }[];
+	return indexes.filter((index) => !managed.has(index.name));
+}
+
+function applyStep(db: DatabaseSync, id: string, step: Step, rebuild = false) {
 	if ("data" in step) {
 		for (const sql of step.data) db.exec(sql);
 		return;
@@ -34,7 +45,11 @@ function applyStep(db: DatabaseSync, id: string, step: Step) {
 		const difference = sqliteTableDifference(db, name, before, after);
 		if (difference) throw new Error(`SQLite 迁移 ${id}：${name} 的 ${difference} 与迁移前结构不符`);
 	}
+	const extraIndexes = rebuild ? step.changes.flatMap((change) => extraTableIndexes(db, change)) : [];
 	db.exec(step.sql);
+	for (const { name, sql } of extraIndexes) {
+		if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='index' AND name=?").get(name)) db.exec(sql);
+	}
 	for (const { name, before, after } of step.changes) {
 		const difference = sqliteTableDifference(db, name, after, before);
 		if (difference) throw new Error(`SQLite 迁移 ${id}：${name} 的 ${difference} 与迁移后结构不符`);
@@ -57,7 +72,7 @@ function applyNewVersions(db: DatabaseSync, versions: Migration[], applied: Set<
 			db,
 			migration.id,
 			() => {
-				for (const step of migration.steps) applyStep(db, migration.id, step);
+				for (const step of migration.steps) applyStep(db, migration.id, step, migration.sqliteRebuild);
 			},
 			migration.sqliteRebuild,
 		);

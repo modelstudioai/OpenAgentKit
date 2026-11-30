@@ -5,6 +5,7 @@ import {
 	KitError,
 	type MemberAuthView,
 	type MemberLoginRequest,
+	type MemberOidcOnboardingRequest,
 	type MemberView,
 } from "../protocol/index.ts";
 import type { ChatProvider } from "../providers/contract.ts";
@@ -26,6 +27,7 @@ export interface MemberSessionStorage {
 export interface MemberOidcSession {
 	restore(): Promise<StoredMemberSession | null>;
 	login(): Promise<void>;
+	/** 续期必须属于原来的 issuer、用户及 SSO 会话。 */
 	refresh(): Promise<StoredMemberSession>;
 	clear(): void;
 }
@@ -47,7 +49,7 @@ export type MemberAuthOptions = MemberAuthConnection &
 	);
 
 export interface MemberAuthSnapshot {
-	status: "checking" | "signed-out" | "signed-in" | "anonymous" | "error";
+	status: "checking" | "signed-out" | "onboarding" | "signed-in" | "anonymous" | "error";
 	member: MemberView | null;
 	client: KitClient | null;
 	chatProvider: ChatProvider | null;
@@ -76,6 +78,12 @@ interface Epoch {
 }
 
 const initialOidcRetryDelay = 1_000;
+
+function oidcErrorReason(error: unknown, status: number) {
+	if (!(error instanceof KitError) || error.status !== status) return undefined;
+	const details = error.details;
+	return details !== null && typeof details === "object" && "reason" in details ? details.reason : undefined;
+}
 
 function retryableOidcRefresh(error: unknown): boolean {
 	if (error instanceof KitError) {
@@ -142,7 +150,7 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 	const pendingLogout = new Set<string>();
 	let started: Promise<void> | null = null;
 	let disposed = false;
-	let busy = false;
+	let activeOperations = 0;
 
 	function publish(patch: Partial<MemberAuthSnapshot>) {
 		if (disposed) return;
@@ -187,6 +195,15 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 		detach("signed-out");
 		publish({ error: "登录已失效，请重新登录" });
 	}
+	function scheduleExpiry(owner: Epoch, expiresAt: number) {
+		clearTimeout(expiryTimer);
+		function expire() {
+			const remaining = expiresAt - Date.now();
+			if (remaining > 0) expiryTimer = setTimeout(expire, Math.min(remaining, 2_147_483_647));
+			else invalidate(owner);
+		}
+		expire();
+	}
 	function scheduleRefresh(owner: Epoch, retryDelay?: number) {
 		const state = owner.oidc;
 		if (!state) return;
@@ -195,15 +212,9 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 		const refreshAt =
 			retryDelay === undefined ? expiresAt - Math.min(30_000, Math.floor((expiresAt - now) / 2)) : now + retryDelay;
 		if (retryDelay === undefined) {
-			clearTimeout(expiryTimer);
 			state.retryDelay = initialOidcRetryDelay;
 			// 独立到期计时，续期请求挂起时也能及时回收旧身份。
-			function expire() {
-				const remaining = expiresAt - Date.now();
-				if (remaining > 0) expiryTimer = setTimeout(expire, Math.min(remaining, 2_147_483_647));
-				else invalidate(owner);
-			}
-			expire();
+			scheduleExpiry(owner, expiresAt);
 		}
 		clearTimeout(refreshTimer);
 		state.refreshAt = refreshAt;
@@ -372,6 +383,7 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 			chatProvider: owner.chatProvider,
 			member,
 			error: null,
+			errorDetail: null,
 		});
 	}
 	function signedOut() {
@@ -410,7 +422,13 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 		return stored;
 	}
 	function restoreFailed(error: unknown, owner: Epoch | null) {
-		if (disposed || (owner && epoch !== owner)) return;
+		if (disposed || epoch !== owner) return;
+		if (owner?.oidc && oidcErrorReason(error, 403) === "oidc_onboarding_required") {
+			clearPasswordStorage();
+			publish({ status: "onboarding", pending: false, member: null, client: null, chatProvider: null });
+			scheduleExpiry(owner, Date.parse(owner.oidc.current.expires_at));
+			return;
+		}
 		if ((owner ? owner.oidc : oidc) && error instanceof KitError && error.status === 403) {
 			clearStorage();
 			detach("signed-out");
@@ -424,15 +442,47 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 		detach("error");
 		publish({ error: "无法恢复登录状态，请检查服务连接后重试" });
 	}
-	async function restoreMember(owner: Epoch, issued: StoredMemberSession) {
-		const current = await owner.client.auth.me();
+	function activateView(owner: Epoch, issued: StoredMemberSession, current: MemberAuthView) {
 		if (disposed || epoch !== owner) return;
-		if (!current.member || !current.expires_at) throw new KitError("unauthorized", "请使用已绑定的成员账号登录");
+		if (!current.member || !current.expires_at) throw new KitError("unauthorized", "请使用有效的成员账号登录");
 		activate(owner, current.member, { ...issued, expires_at: current.expires_at });
 	}
+	async function restoreMember(owner: Epoch, issued: StoredMemberSession) {
+		activateView(owner, issued, await owner.client.auth.me());
+	}
+	async function restoreInitialMember(owner: Epoch, first: StoredMemberSession) {
+		if (!owner.oidc || !oidc) return restoreMember(owner, first);
+		const scope = new AbortScope(owner.abort.signal);
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		try {
+			try {
+				const view = await scope.wait(clientForToken(first.access_token).auth.me(scope.signal));
+				activateView(owner, first, view);
+				return;
+			} catch (error) {
+				if (oidcErrorReason(error, 401) !== "oidc_token_predates_binding") throw error;
+			}
+			// Keycloak 的 iat 只有秒精度。跨过当前秒再换一次令牌，由服务端复核同一企业身份。
+			scheduleExpiry(owner, Date.parse(first.expires_at));
+			await scope.wait(
+				new Promise<void>((resolve) => {
+					timer = setTimeout(resolve, 1_000);
+				}),
+			);
+			const fresh = await scope.wait(oidc.refresh());
+			scope.check();
+			owner.oidc.tokens.set(first.access_token, first.expires_at);
+			owner.oidc.tokens.set(fresh.access_token, fresh.expires_at);
+			const view = await scope.wait(clientForToken(fresh.access_token).auth.me(scope.signal));
+			activateView(owner, fresh, view);
+		} finally {
+			clearTimeout(timer);
+			scope.dispose();
+		}
+	}
 	async function restore() {
-		if (disposed || busy) return;
-		busy = true;
+		if (disposed || activeOperations || snapshot.pending) return;
+		activeOperations++;
 		detach("checking");
 		let owner: Epoch | null = null;
 		try {
@@ -444,11 +494,45 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 				return;
 			}
 			owner = oidcSession ? bind(undefined, oidcSession) : bind(session.access_token);
-			await restoreMember(owner, session);
+			await restoreInitialMember(owner, session);
 		} catch (error) {
 			restoreFailed(error, owner);
 		} finally {
-			busy = false;
+			activeOperations--;
+		}
+	}
+	async function reconcileOnboarding(error: unknown, owner: Epoch, token: StoredMemberSession) {
+		if (error instanceof KitError && error.status < 500) {
+			const invalidToken = error.status === 401 && error.messageKey !== "serverErrors.invalidCredentials";
+			if (error.status === 403 || invalidToken) restoreFailed(error, owner);
+			else publish(loginFailureState(error, false));
+			throw error;
+		}
+		// 网络中断或服务端异常可能发生在提交之后。只读回身份，避免重复关联或创建成员。
+		try {
+			await restoreMember(owner, token);
+		} catch (readError) {
+			if (epoch !== owner) return;
+			restoreFailed(readError, owner);
+			if (oidcErrorReason(readError, 403) === "oidc_onboarding_required") publish(loginFailureState(error, false));
+			throw error;
+		}
+	}
+	async function completeOidcOnboarding(input: MemberOidcOnboardingRequest) {
+		const owner = epoch;
+		if (!owner?.oidc || snapshot.status !== "onboarding" || snapshot.pending) return;
+		const token = owner.oidc.current;
+		publish({ pending: true, error: null, errorDetail: null });
+		try {
+			// 错误的 Kit 密码也会返回 401，不能让业务 client 把它当成企业令牌失效。
+			const auth = clientForToken(token.access_token).auth;
+			if (!auth.completeOidcOnboarding) throw new KitError("not_found", "当前后端未配置企业账号首次登录");
+			const result = await auth.completeOidcOnboarding(input, owner.abort.signal);
+			activateView(owner, token, result);
+		} catch (error) {
+			if (epoch === owner) await reconcileOnboarding(error, owner, token);
+		} finally {
+			if (epoch === owner) publish({ pending: false });
 		}
 	}
 	function queueLogout() {
@@ -463,8 +547,9 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 		}
 	}
 	async function logout() {
-		if (disposed || busy) return;
-		busy = true;
+		const restoringOidc = snapshot.status === "checking" && epoch?.oidc;
+		if (disposed || (activeOperations && !restoringOidc)) return;
+		activeOperations++;
 		queueLogout();
 		session = null;
 		clearStorage();
@@ -475,7 +560,7 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 		} catch {
 			publish({ status: "error", error: "服务端退出未完成，本地已锁定。请检查连接后重试退出。", pending: false });
 		} finally {
-			busy = false;
+			activeOperations--;
 		}
 	}
 	async function acceptLogin(issued: StoredMemberSession, member: MemberView) {
@@ -508,8 +593,8 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 	}
 	async function login(input: MemberLoginRequest) {
 		if (!storage) throw new KitError("forbidden", "请使用企业登录");
-		if (disposed || busy) return;
-		busy = true;
+		if (disposed || activeOperations || snapshot.status === "onboarding") return;
+		activeOperations++;
 		if (session) pendingLogout.add(session.access_token);
 		session = null;
 		clearStorage();
@@ -523,13 +608,14 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 		} catch (error) {
 			await loginFailed(error, issued);
 		} finally {
-			busy = false;
+			activeOperations--;
 			publish({ pending: false });
 		}
 	}
 	async function loginWithOidc() {
-		if (!oidc || disposed || busy || snapshot.status === "signed-in") return;
-		busy = true;
+		if (!oidc || disposed || activeOperations || snapshot.status === "signed-in" || snapshot.status === "onboarding")
+			return;
+		activeOperations++;
 		publish({ pending: true, error: null, errorDetail: null });
 		try {
 			await revokePending();
@@ -537,7 +623,7 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 		} catch (error) {
 			await loginFailed(error, null);
 		} finally {
-			busy = false;
+			activeOperations--;
 			publish({ pending: false });
 		}
 	}
@@ -557,6 +643,7 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 		},
 		login,
 		loginWithOidc,
+		completeOidcOnboarding,
 		logout,
 		retry: () => (pendingLogout.size ? logout() : restore()),
 		dispose: () => {

@@ -20,6 +20,10 @@ export function createExampleClient(request: RequestClient): KitClient {
 	});
 	const data = async <T>(response: Response): Promise<T> => (await response.json()).data as T;
 	const operations: ClientOperations = {
+		"auth.completeOidcOnboarding": {
+			buildRequest: ([input]) => ({ path: "/api/kit/auth/oidc/onboarding", init: body("POST", input) }),
+			mapResponse: data,
+		},
 		"auth.login": {
 			buildRequest: ([input]) => ({ path: "/api/kit/auth/login", init: body("POST", input) }),
 			mapResponse: data,

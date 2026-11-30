@@ -7,6 +7,7 @@ import type {
 	MemberAuthView,
 	MemberLoginRequest,
 	MemberLoginResult,
+	MemberOidcOnboardingRequest,
 	MemberUsageLimitView,
 	PlazaCategory,
 	PlazaView,
@@ -57,6 +58,15 @@ export function createLegacyKitClient(options: LegacyKitClientOptions) {
 	return {
 		transport,
 		auth: {
+			completeOidcOnboarding: (body: MemberOidcOnboardingRequest, signal?: AbortSignal) =>
+				transport
+					.request<{ data: MemberAuthView }>("/api/kit/auth/oidc/onboarding", {
+						signal,
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify(body),
+					})
+					.then((response) => response.data),
 			login: (body: MemberLoginRequest, signal?: AbortSignal) =>
 				transport
 					.request<{ data: MemberLoginResult }>("/api/kit/auth/login", {

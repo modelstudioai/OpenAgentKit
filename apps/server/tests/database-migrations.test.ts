@@ -17,7 +17,7 @@ import { initializeExternal } from "../src/store/external-schema.ts";
 import { type ExternalDialect, externalTableNames, type MigrationConnection } from "../src/store/metadata/catalog.ts";
 import type { MigrationProgram, Table } from "../src/store/metadata/model.ts";
 import manifest from "../src/store/migration-manifest.json" with { type: "json" };
-import { compileChange, readDefinition } from "../src/store/migrations/changes.ts";
+import { compileChange, parseExplicit, readDefinition } from "../src/store/migrations/changes.ts";
 import { buildArtifacts } from "../src/store/migrations/generate.ts";
 import { program as mysqlProgram } from "../src/store/migrations/generated/mysql.ts";
 import { program as postgresProgram } from "../src/store/migrations/generated/postgres.ts";
@@ -31,10 +31,18 @@ import { createEntityDataSource } from "../src/store/typeorm.ts";
 import { mysqlSchema } from "./fixtures/before-shared-mysql.ts";
 import { postgresSchema } from "./fixtures/before-shared-postgres.ts";
 
-const original = readFileSync(
-	new URL("../src/store/migrations/versions/034_oidc_member_auth.sql", import.meta.url),
-	"utf8",
-);
+function readVersion(file: string) {
+	return readFileSync(new URL(`../src/store/migrations/versions/${file}`, import.meta.url), "utf8");
+}
+
+const registered = manifest
+	.filter((entry) => entry.source === "version")
+	.map(({ id, steps }) => ({
+		id,
+		sql: readVersion(`${id}.sql`),
+		...(steps ? { explicit: parseExplicit(JSON.parse(readVersion(`${id}.steps.json`))) } : {}),
+	}));
+const original = registered.at(-1)!.sql;
 const label = "O'Brien \\ data";
 const added =
 	original.replace(
@@ -53,8 +61,8 @@ const explicit = {
 	],
 };
 const versions = [
-	{ id: "035_add_member_remark", sql: added },
-	{ id: "036_rename_remark", sql: renamed, explicit },
+	{ id: "900_add_member_remark", sql: added },
+	{ id: "901_rename_remark", sql: renamed, explicit },
 ];
 
 function withUpgrades(program: MigrationProgram, dialect: "sqlite" | ExternalDialect): MigrationProgram {
@@ -73,14 +81,13 @@ function withUpgrades(program: MigrationProgram, dialect: "sqlite" | ExternalDia
 }
 
 it("共享定义生成三库新增列、索引及显式迁移，未生成变更由检查检出", () => {
-	expect(() => buildArtifacts([], added)).toThrow(/未生成/);
-	expect(() => buildArtifacts(versions.slice(0, 1), renamed)).toThrow(/未生成/);
-	expect(() => buildArtifacts([{ id: "033_remove", sql: renamed }], renamed)).not.toThrow();
-	expect(() => compileChange("036_rename", readDefinition(added), readDefinition(renamed))).toThrow(/显式/);
-	const migrations = buildArtifacts(versions, renamed);
+	expect(() => buildArtifacts(registered, added)).toThrow(/未生成/);
+	expect(() => buildArtifacts([...registered, versions[0]!], renamed)).toThrow(/未生成/);
+	expect(() => compileChange(versions[1]!.id, readDefinition(added), readDefinition(renamed))).toThrow(/显式/);
+	const migrations = buildArtifacts([...registered, ...versions], renamed);
 	for (const dialect of ["sqlite", "mysql", "postgres"]) {
 		const sql = migrations.get(`generated/migrations.${dialect}.sql`);
-		expect(sql).toContain("-- 035_add_member_remark");
+		expect(sql).toContain(`-- ${versions[0]!.id}`);
 		expect(sql).toMatch(/ADD COLUMN ["\x60]remark/);
 		expect(sql).toContain("idx_members_remark");
 		expect(sql).toMatch(/CREATE TABLE ["\x60]kit_migration_notes/);
@@ -187,6 +194,65 @@ it("SQLite 空库直接按实体建表，与历史升级的业务初始数据、
 	} finally {
 		fresh.close();
 		legacy.close();
+	}
+});
+
+const beforeOnboarding = readDefinition(readVersion("034_oidc_member_auth.sql"));
+function throughOidcBindings(program: MigrationProgram, dialect: "sqlite" | ExternalDialect) {
+	const last = program.upgrades.findIndex(({ id }) => id === "034_oidc_member_auth");
+	return { ...program, upgrades: program.upgrades.slice(0, last + 1), current: forDialect(beforeOnboarding, dialect) };
+}
+
+async function checkOidcUpgrade(db: MigrationConnection, migrate: () => Promise<void>) {
+	await db.execute(
+		"INSERT INTO kit_members (member_id,username,display_name,auth_type,status,password_hash,created_at,updated_at) VALUES ('member_old','old','员工','local','active','existing-hash','2026-01-01','2026-01-01')",
+	);
+	await db.execute(
+		"INSERT INTO kit_oidc_member_bindings (subject_key,issuer_key,member_id,subject,bound_at) VALUES ('old-subject','issuer','member_old','sub','2026-01-01')",
+	);
+	await migrate();
+	expect(await db.rows("SELECT member_id,password_hash FROM kit_members")).toEqual([
+		{ member_id: "member_old", password_hash: "existing-hash" },
+	]);
+	expect(await db.rows("SELECT member_id,bound_at,onboarding_token_hash FROM kit_oidc_member_bindings")).toEqual([
+		{ member_id: "member_old", bound_at: "2026-01-01", onboarding_token_hash: null },
+	]);
+	await db.execute("UPDATE kit_oidc_member_bindings SET member_id = NULL WHERE subject_key = 'old-subject'");
+	await db.execute(
+		"INSERT INTO kit_members (member_id,username,display_name,auth_type,status,password_hash,created_at,updated_at) VALUES ('member_new','new','新员工','oidc','active',NULL,'2026-01-02','2026-01-02')",
+	);
+	await migrate();
+	expect(await db.rows("SELECT member_id FROM kit_oidc_member_bindings WHERE subject_key = 'old-subject'")).toEqual([
+		{ member_id: null },
+	]);
+}
+
+it("SQLite 从 034 升级，保留本地凭据和原绑定并支持撤权记录", async () => {
+	const db = new DatabaseSync(":memory:");
+	try {
+		const first = sqliteHistory[0]!;
+		db.exec("CREATE TABLE _kit_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
+		db.exec(first.sql!);
+		db.prepare("INSERT INTO _kit_migrations VALUES (?, ?)").run(first.id, "2026-01-01");
+		await migrateSqliteSchema(db, throughOidcBindings(sqliteProgram, "sqlite"));
+		const customIndex = "CREATE INDEX local_member_name ON kit_members(lower(display_name)) WHERE email IS NOT NULL";
+		db.exec(customIndex);
+		await checkOidcUpgrade(
+			{
+				async rows<T>(sql: string) {
+					return db.prepare(sql).all() as T[];
+				},
+				async execute(sql: string) {
+					db.exec(sql);
+				},
+			},
+			() => migrateSqliteSchema(db),
+		);
+		expect(db.prepare("SELECT sql FROM sqlite_schema WHERE name='local_member_name'").get()).toEqual({
+			sql: customIndex,
+		});
+	} finally {
+		db.close();
 	}
 });
 
@@ -428,6 +494,20 @@ for (const [dialect, url, program] of [
 	["postgres", process.env.KIT_TEST_POSTGRES_URL, postgresProgram],
 ] as const) {
 	it.skipIf(!url)(
+		`${dialect} 从 034 升级并保留本地凭据和原绑定`,
+		async () => {
+			const fixture = await openExternal(dialect, url!);
+			try {
+				await fixture.run(throughOidcBindings(program, dialect));
+				await checkOidcUpgrade(fixture.db, () => fixture.run(program));
+			} finally {
+				await fixture.close();
+			}
+		},
+		45_000,
+	);
+
+	it.skipIf(!url)(
 		`${dialect} 从四张表起步，保留历史数据并执行生成的增量`,
 		async () => {
 			const fixture = await openExternal(dialect, url!);
@@ -640,7 +720,7 @@ it.skipIf(!mysqlUrl)(
 			await fixture.run({
 				...mysqlProgram,
 				upgrades: mysqlProgram.upgrades.slice(0, beforeOidc),
-				current: mysqlProgram.current.filter((table) => !table.name.startsWith("kit_oidc_")),
+				current: forDialect(readDefinition(readVersion("033_openagentkit_default_branding.sql")), "mysql"),
 			});
 			await fixture.db.execute(
 				"INSERT INTO _kit_migration_progress (slot, id, step_index, inflight, fingerprint) VALUES (1, ?, 0, 1, ?)",

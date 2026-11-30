@@ -38,7 +38,7 @@ export class MemberAuthService {
 		@Inject(AuditService) private readonly audit: AuditService,
 	) {}
 
-	async login(input: MemberLoginRequest): Promise<MemberLoginResult> {
+	async verifyCredentials(input: MemberLoginRequest) {
 		const parsed = MemberLoginRequestSchema.safeParse(input);
 		if (!parsed.success) throw new KitError("invalid_request", "请输入有效的用户名和密码");
 		const { username, password } = parsed.data;
@@ -62,11 +62,15 @@ export class MemberAuthService {
 				messageKey: "serverErrors.invalidCredentials",
 			});
 		}
+		return credential.member;
+	}
+
+	async login(input: MemberLoginRequest): Promise<MemberLoginResult> {
+		const member = await this.verifyCredentials(input);
 		const accessToken = `${MEMBER_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
 		const now = new Date();
 		const createdAt = now.toISOString();
 		const expiresAt = new Date(now.getTime() + MEMBER_SESSION_TTL_MS).toISOString();
-		const { member } = credential;
 		await this.db.write(async (manager) => {
 			await manager.delete(KitMemberSessionsEntity, { expires_at: LessThanOrEqual(createdAt) });
 			// 仅持久化登录凭据的 SHA-256 摘要，随机 token 原文只返回给登录者。

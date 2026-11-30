@@ -42,7 +42,8 @@ export default {
 		title: "SSO account · {{name}}",
 		close: "Close",
 		unbindTitle: "Unlink this member's SSO account?",
-		unbindDescription: "This member’s Kit sign-in and active session subscriptions will end immediately.",
+		unbindDescription:
+			"This enterprise account will lose Kit access and active subscriptions immediately. An administrator must link it again to restore access.",
 		unbind: "Unlink",
 		save: "Save link",
 		status: "Link status",
@@ -141,7 +142,8 @@ export default {
 		ssoLogin: "Single sign-on",
 		oidcSubject: "Keycloak user ID",
 		optional: "(optional)",
-		oidcSubjectHint: "Copy the ID from the user details in Keycloak. Leave blank to link the account later.",
+		oidcSubjectHint:
+			"Copy the ID from Keycloak to link in advance, or leave it blank so the employee can link with their Kit credentials on first SSO sign-in.",
 		oidcAdminUrl: "Configuration console is at <adminLink>{{url}}</adminLink>.",
 		oidcDisabled: "Configure Keycloak to link enterprise accounts.",
 		createdTitle: "User created",

@@ -12,6 +12,7 @@ type HttpMethods = Omit<
 	"transport" | "auth" | "listEvents" | "stream" | "fileDownloadUrl" | "sessionDirectory"
 > & {
 	"auth.login": LegacyKitClient["auth"]["login"];
+	"auth.completeOidcOnboarding": LegacyKitClient["auth"]["completeOidcOnboarding"];
 	"auth.me": LegacyKitClient["auth"]["me"];
 	"auth.logout": LegacyKitClient["auth"]["logout"];
 };
@@ -27,7 +28,9 @@ export interface ExplicitKitClientOptions {
 	chatProvider?: ChatProvider;
 }
 export type KitClientOptions = LegacyKitClientOptions | ExplicitKitClientOptions;
-export type KitClient = Omit<LegacyKitClient, "listEvents"> & {
+export type KitClient = Omit<LegacyKitClient, "listEvents" | "auth"> & {
+	auth: Omit<LegacyKitClient["auth"], "completeOidcOnboarding"> &
+		Partial<Pick<LegacyKitClient["auth"], "completeOidcOnboarding">>;
 	listEvents: ChatProvider["listEvents"];
 	supports(operation: ClientOperation): boolean;
 };
@@ -116,6 +119,7 @@ export function createKitClient(options: KitClientOptions): KitClient {
 		...methods,
 		supports: (key) => Boolean(operations[key]),
 		auth: {
+			completeOidcOnboarding: (...args) => invoke("auth.completeOidcOnboarding", args, args[1]),
 			login: (...args) => invoke("auth.login", args, args[1]),
 			me: (...args) => invoke("auth.me", args, args[0]),
 			logout: (...args) => invoke("auth.logout", args, args[0]),

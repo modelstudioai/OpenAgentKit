@@ -269,7 +269,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 		adminToken: env.ADMIN_TOKEN?.trim() || "",
 		jwtSecret: env.KIT_JWT_SECRET?.trim() || undefined,
 		authMode,
-		passwordLogin: authMode !== "oidc" || env.KIT_OIDC_PASSWORD_LOGIN?.trim() === "true",
+		passwordLogin: true,
 		...(oidc ? { oidc } : {}),
 		corsOrigins: parseCorsOrigins(env),
 		gatewayMode: mode,

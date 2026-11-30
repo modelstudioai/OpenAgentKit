@@ -37,6 +37,7 @@ const publicPaths = new Set([
 	"/docs",
 	"/api/kit/auth/login",
 	"/api/kit/auth/logout",
+	"/api/kit/auth/oidc/onboarding",
 ]);
 const readOnlyMethods = new Set(["GET", "HEAD", "OPTIONS"]);
 const uploadPaths = new Set(["/api/kit/files", "/api/admin/debug/files", "/api/admin/branding/logo"]);

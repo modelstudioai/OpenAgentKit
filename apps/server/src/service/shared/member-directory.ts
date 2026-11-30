@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import { KitError, type MembersPage, type MembersQuery, type MemberView } from "@openagentkit/sdk/protocol";
 import { KitMembersEntity } from "../../entity/tables/kit-members.entity.ts";
@@ -56,6 +57,35 @@ function readCursor(token: string | undefined, search: string): Cursor | undefin
 export class MemberDirectoryService {
 	constructor(@Inject(StoreDatabase) private readonly db: StoreDatabase) {}
 
+	async createOidc(profile: { preferredUsername?: string; displayName?: string; email?: string }): Promise<MemberView> {
+		const preferred = profile.preferredUsername?.trim().toLowerCase();
+		let username = preferred && /^[a-z0-9][a-z0-9_.-]{2,31}$/.test(preferred) ? preferred : undefined;
+		const now = new Date().toISOString();
+		for (;;) {
+			username ??= `kc-${randomUUID().replaceAll("-", "").slice(0, 28)}`;
+			const member: MemberView = {
+				member_id: `member_${randomUUID()}`,
+				username,
+				display_name: profile.displayName || username,
+				...(profile.email ? { email: profile.email } : {}),
+				auth_type: "oidc",
+				status: "active",
+				created_at: now,
+				updated_at: now,
+			};
+			if (
+				await this.db.insertEntityIfAbsent(
+					KitMembersEntity,
+					{ ...member, email: member.email ?? null, password_hash: null },
+					["username"],
+				)
+			)
+				return member;
+			// 用户名仅作展示；发生冲突时分配独立账号，避免把业务数据归给同名用户。
+			username = undefined;
+		}
+	}
+
 	async findById(memberId: string): Promise<MemberView | null> {
 		const row = (await this.db.read((manager) =>
 			manager.findOne(KitMembersEntity, {
@@ -70,11 +100,11 @@ export class MemberDirectoryService {
 	async findCredentials(username: string): Promise<{ member: MemberView; passwordHash: string } | null> {
 		const row = (await this.db.read((manager) =>
 			manager.findOne(KitMembersEntity, {
-				where: { username },
+				where: { username, auth_type: "local" },
 				select: { ...MEMBER_COLUMNS, password_hash: true },
 			}),
-		)) as (MemberRow & { password_hash: string }) | null;
-		if (!row) return null;
+		)) as (MemberRow & { password_hash: string | null }) | null;
+		if (!row?.password_hash) return null;
 		const { password_hash: passwordHash, ...view } = row;
 		return { member: toView(view), passwordHash };
 	}

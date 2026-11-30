@@ -11,7 +11,7 @@ description: 数据面 /api/kit/*、控制面 /api/admin/*、SSE 协议与错误
 | op | 方法与路径 |
 | --- | --- |
 | config | `GET /api/config` |
-| auth | `POST /api/kit/auth/login` · `GET /api/kit/auth/me` · `POST /api/kit/auth/logout` |
+| auth | `POST /api/kit/auth/login` · `GET /api/kit/auth/me` · `POST /api/kit/auth/oidc/onboarding` · `POST /api/kit/auth/logout` |
 | agents | `GET /api/kit/agents` · `GET /api/kit/agents/:slug` |
 | sessions | `GET/POST /api/kit/sessions` · `GET/PATCH/DELETE /api/kit/sessions/:id` · `POST .../plan` · `POST .../archive` |
 | messages | `POST /api/kit/sessions/:id/messages` · `POST .../interrupt` |

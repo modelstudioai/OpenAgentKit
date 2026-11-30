@@ -81,7 +81,8 @@ export function createKitServices(
 	const branding = new BrandingService(database, audit);
 	const catalog = new CatalogService(database);
 	const memberDirectory = new MemberDirectoryService(database);
-	const oidcAuthService = new OidcAuthService(config, database, memberDirectory, audit);
+	const memberAuth = new MemberAuthService(memberDirectory, database, audit);
+	const oidcAuthService = new OidcAuthService(config, database, memberDirectory, audit, memberAuth);
 	const sessionIndex = new SessionIndexService(database);
 	const operations = new OperationService(database);
 	const templateCatalog = new TemplateCatalogService(database);
@@ -173,7 +174,7 @@ export function createKitServices(
 			resources,
 		),
 		providerAdmin: new ProviderAdminService(gateway, config),
-		memberAuth: new MemberAuthService(memberDirectory, database, audit),
+		memberAuth,
 		oidcAuthService,
 		oidcAuth: config.oidc ? oidcAuthService : undefined,
 		members: new MemberService(memberDirectory, audit, groups, memberUsage, database, config, oidcAuthService),

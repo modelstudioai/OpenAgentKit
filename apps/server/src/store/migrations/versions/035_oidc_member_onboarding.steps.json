@@ -1,0 +1,17 @@
+{
+  "sqliteRebuild": true,
+  "steps": [
+    {
+      "kind": "ddl",
+      "sqlite": "CREATE TABLE kit_members_onboarding (member_id TEXT PRIMARY KEY, username TEXT COLLATE NOCASE NOT NULL UNIQUE, display_name TEXT NOT NULL, email TEXT, auth_type TEXT NOT NULL, status TEXT NOT NULL CHECK (status = 'active'), password_hash TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, CHECK ((auth_type = 'local' AND password_hash IS NOT NULL) OR (auth_type = 'oidc' AND password_hash IS NULL))); INSERT INTO kit_members_onboarding (member_id,username,display_name,email,auth_type,status,password_hash,created_at,updated_at) SELECT member_id,username,display_name,email,auth_type,status,password_hash,created_at,updated_at FROM kit_members; DROP TABLE kit_members; ALTER TABLE kit_members_onboarding RENAME TO kit_members; CREATE INDEX idx_members_created ON kit_members (created_at,member_id);",
+      "mysql": "ALTER TABLE kit_members DROP CHECK kit_members_chk_1, MODIFY password_hash TEXT NULL, ADD CHECK ((auth_type = 'local' AND password_hash IS NOT NULL) OR (auth_type = 'oidc' AND password_hash IS NULL));",
+      "postgres": "ALTER TABLE kit_members DROP CONSTRAINT IF EXISTS kit_members_auth_type_check, DROP CONSTRAINT IF EXISTS \"CHK_530854d97e892d904ceead6160\", ALTER COLUMN password_hash DROP NOT NULL, ADD CHECK ((auth_type = 'local' AND password_hash IS NOT NULL) OR (auth_type = 'oidc' AND password_hash IS NULL));"
+    },
+    {
+      "kind": "ddl",
+      "sqlite": "CREATE TABLE kit_oidc_bindings_onboarding (subject_key TEXT NOT NULL PRIMARY KEY, issuer_key TEXT NOT NULL, member_id TEXT, subject TEXT NOT NULL, bound_at TEXT NOT NULL, onboarding_token_hash TEXT, UNIQUE (issuer_key,member_id), FOREIGN KEY (member_id) REFERENCES kit_members (member_id)); INSERT INTO kit_oidc_bindings_onboarding (subject_key,issuer_key,member_id,subject,bound_at) SELECT subject_key,issuer_key,member_id,subject,bound_at FROM kit_oidc_member_bindings; DROP TABLE kit_oidc_member_bindings; ALTER TABLE kit_oidc_bindings_onboarding RENAME TO kit_oidc_member_bindings;",
+      "mysql": "ALTER TABLE kit_oidc_member_bindings MODIFY member_id VARCHAR(128) NULL, ADD onboarding_token_hash TEXT NULL;",
+      "postgres": "ALTER TABLE kit_oidc_member_bindings ALTER COLUMN member_id DROP NOT NULL, ADD COLUMN onboarding_token_hash TEXT;"
+    }
+  ]
+}

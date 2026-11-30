@@ -151,7 +151,11 @@ Controller 提供的 `RequestClient` 绑定本次登录的固定应用身份；�
 宿主提供按完整 apiBaseUrl（包括路径前缀）隔离的 `MemberSessionStorage`；只保存
 `{access_token, expires_at}`，不保存密码。默认 Web 使用 sessionStorage。配置缺少 auth 时
 按 member 模式处理，不能静默开放匿名访问。以下示例的 Controller 应在启动时创建一次，
-storage 由宿主实现。示例代码与 Skill 同源生成。
+storage 由宿主实现。以下示例演示本地密码登录。接入 Keycloak 的宿主在
+`status === "onboarding"` 时显示「绑定已有账号」弹窗，提交账密调用
+`controller.completeOidcOnboarding({ action: "bind", username, password })`，点击「跳过」调用
+`controller.completeOidcOnboarding({ action: "skip" })`。成功后控制器提供当前成员和业务 Client。
+示例代码与 Skill 同源生成。
 
 {/* skill-example: use-kit-chat/examples/member-auth.tsx */}
 
@@ -329,6 +333,7 @@ Provider 的预签名 URL 不下发给浏览器。
 | --- | --- |
 | `config()` | 读取配置并检查协议主版本 |
 | `auth.login(body)` / `auth.me()` / `auth.logout()` | 成员登录、恢复当前身份、撤销当前令牌 |
+| `auth.completeOidcOnboarding(input)` | 验证已有成员账密，或在首次企业登录时跳过并创建仅 SSO 成员 |
 | `agents()` / `agent(slug)` | 查询当前身份可见的 Agent 目录与详情 |
 | `plaza({ category?, q? })` | 查询广场、精选与热门条目、分类和统计 |
 | `quota()` / `quotaRequests()` | 查询当前身份的月度用量、额度及提额申请历史 |

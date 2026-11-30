@@ -11,12 +11,17 @@ export class KitOidcMemberBindingsEntity {
 	@Column("text")
 	declare issuer_key: string;
 
-	@Column("text")
-	declare member_id: string;
+	/** NULL 保留管理员已解绑的 subject，只有管理员能够重新绑定。 */
+	@Column("text", { nullable: true })
+	declare member_id: string | null;
 
 	@Column("text")
 	declare subject: string;
 
 	@Column("text")
 	declare bound_at: string;
+
+	/** 发起首次绑定的已验签 token 可以立即使用；手工绑定继续按签发时间判断。 */
+	@Column("text", { nullable: true })
+	declare onboarding_token_hash: string | null;
 }
