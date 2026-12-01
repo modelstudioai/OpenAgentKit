@@ -14,6 +14,7 @@ import {
 	ConfirmDialog,
 	EmptyState,
 	ErrorState,
+	MessageHeader,
 	MessageListSkeleton,
 	Prompts,
 	ToolApprovalGroup,
@@ -29,6 +30,7 @@ import { NewChatView } from "./features/new-chat/new-chat-view.tsx";
 import { PlazaView } from "./features/plaza/plaza-view.tsx";
 import { QuotaBanner } from "./features/usage/quota-banner.tsx";
 import { UsageView } from "./features/usage/usage-view.tsx";
+import { AGENT_AVATARS } from "./lib/agent-avatars.ts";
 import { type Branding, DEFAULT_BRAND_PRODUCT_NAME } from "./lib/branding.ts";
 import { requestCompletionNotificationPermission, showCompletionNotification } from "./lib/browser-notifications.ts";
 import { createArtifactHost, resolveHostCapabilities } from "./lib/host.ts";
@@ -167,6 +169,15 @@ interface PendingFirstMessage {
 	text: string;
 }
 
+/** 助手消息头部时间（模型体验稿 HH:mm）；无效或缺失时间返回空串，MessageHeader 不渲染时间位。 */
+function headerTime(createdAt: string | undefined): string {
+	if (!createdAt) return "";
+	const date = new Date(createdAt);
+	if (Number.isNaN(date.getTime())) return "";
+	const pad = (value: number) => String(value).padStart(2, "0");
+	return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 /** 对话视图：组合会话、附件、审批与配额状态；路由态、全局目录与目录动作由 Shell 注入。 */
 function ChatView({
 	chatProvider,
@@ -214,6 +225,11 @@ function ChatView({
 	const [asideOpen, setAsideOpen] = useState(!isMobile);
 	const chat = useChat({ sessionId, provider: chatProvider });
 	const agent = useMemo(() => agents.find((a) => a.slug === agentSlug) ?? agents[0] ?? null, [agents, agentSlug]);
+	// 消息头部头像与新聊天页选择器同源：内置吉祥物按目录顺序轮训分配，缺失回落第 1 张默认形象。
+	const agentAvatar = useMemo(() => {
+		const index = agent ? agents.findIndex((item) => item.slug === agent.slug) : -1;
+		return AGENT_AVATARS[(index >= 0 ? index : 0) % AGENT_AVATARS.length];
+	}, [agents, agent]);
 	// 切换会话的历史回放与断线重连期间（未 connected 且暂无消息）内容区显示加载态，而不是误显示新会话欢迎页。
 	// 重连中保留的旧错误不算硬错误（isSessionUnavailable），否则会退化成欢迎页。
 	const sessionLoading =
@@ -558,6 +574,12 @@ function ChatView({
 				anchorRail
 				skills={senderSkills}
 				onStop={chat.stop}
+				renderMessageHeader={(message) =>
+					message.role === "assistant" ? (
+						// 模型体验稿助手头部：智能体头像 + 名称 + HH:mm；反馈与重新生成无数据面，不出按钮。
+						<MessageHeader avatarUrl={agentAvatar} name={agent.display_name} time={headerTime(message.createdAt)} />
+					) : null
+				}
 				approvals={
 					chat.approvals.length > 0 ? (
 						<ToolApprovalGroup
