@@ -11,6 +11,8 @@ export default {
 	search: "Search",
 	settings: "Settings",
 	language: "Language",
+	downloadPackage: "Download deploy package",
+	visitGithub: "Visit GitHub",
 	collapseSidebar: "Collapse sidebar",
 	expandSidebar: "Expand sidebar",
 	moreActions: "More actions",

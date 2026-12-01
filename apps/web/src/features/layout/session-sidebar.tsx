@@ -1,6 +1,7 @@
 import type { AgentSummary, SessionSummary } from "@openagentkit/sdk/protocol";
 import { useSessionSearch } from "@openagentkit/sdk/sessions/hooks";
 import {
+	BrandGithubIcon,
 	CascadeMenu,
 	CascadeMenuContent,
 	CascadeMenuItem,
@@ -9,6 +10,7 @@ import {
 	CascadeMenuSubContent,
 	CascadeMenuSubTrigger,
 	CascadeMenuTrigger,
+	DownloadIcon,
 	EditIcon,
 	MenuItem,
 	SearchIcon,
@@ -168,6 +170,19 @@ const SETTINGS_LOGOUT_ICON = (
 	</svg>
 );
 
+/** 开源仓库与部署包入口（2026-12-01 设置菜单新增）：仓库地址用户指定，部署包暂取主分支 ZIP。 */
+const GITHUB_REPO_URL = "https://github.com/modelstudioai/OpenAgentKit";
+
+/** 部署包响应自带 attachment 头：页内 anchor 点击即触发下载，不产生空白跳转页。 */
+function downloadDeployPackage() {
+	const anchor = document.createElement("a");
+	anchor.href = `${GITHUB_REPO_URL}/archive/refs/heads/main.zip`;
+	anchor.rel = "noreferrer";
+	document.body.append(anchor);
+	anchor.click();
+	anchor.remove();
+}
+
 function brandLogoSrc(value: string): string {
 	try {
 		return new URL(value, window.location.href).toString();
@@ -282,6 +297,15 @@ function SidebarSettingsMenu({ onUsage, onLogout }: { onUsage: () => void; onLog
 				<CascadeMenuSeparator />
 				<CascadeMenuItem icon={SETTINGS_USAGE_ICON} onSelect={onUsage}>
 					{t("views.usage")}
+				</CascadeMenuItem>
+				<CascadeMenuItem icon={<DownloadIcon className="shrink-0" />} onSelect={downloadDeployPackage}>
+					{t("downloadPackage")}
+				</CascadeMenuItem>
+				<CascadeMenuItem
+					icon={<BrandGithubIcon className="shrink-0" />}
+					onSelect={() => window.open(GITHUB_REPO_URL, "_blank", "noopener,noreferrer")}
+				>
+					{t("visitGithub")}
 				</CascadeMenuItem>
 				<CascadeMenuItem icon={SETTINGS_LOGOUT_ICON} onSelect={onLogout}>
 					{tAuth("logout")}

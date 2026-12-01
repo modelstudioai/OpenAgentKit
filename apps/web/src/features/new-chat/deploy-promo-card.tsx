@@ -6,6 +6,9 @@ import mascotUrl from "../../assets/deploy-promo-mascot.png";
 /* 关闭一次后永不再展示；键名沿用 kit.locale 的命名风格。 */
 const DISMISSED_KEY = "kit.newTask.deployPromoDismissed";
 
+/** 开源仓库地址（用户指定）：与侧栏设置菜单的「访问 Github」同一目标。 */
+const GITHUB_REPO_URL = "https://github.com/modelstudioai/OpenAgentKit";
+
 const FOCUS_RING = "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
 
 /** 部署推广条（设计稿 133-21965）：700×80 白卡锚定新任务页底部居中。左侧 96×98 吉祥物
@@ -37,6 +40,7 @@ export function DeployPromoCard() {
 						<button
 							type="button"
 							aria-label={t("newChat.deployPromoGithubAria")}
+							onClick={() => window.open(GITHUB_REPO_URL, "_blank", "noopener,noreferrer")}
 							className={`grid size-9 cursor-pointer place-items-center rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-bg-subtle)] ${FOCUS_RING}`}
 						>
 							<BrandGithubIcon color="#14151C" className="shrink-0" />

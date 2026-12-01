@@ -12,6 +12,8 @@ export default {
 	search: "搜索",
 	settings: "设置",
 	language: "语言",
+	downloadPackage: "下载部署包到本地",
+	visitGithub: "访问 Github",
 	collapseSidebar: "收起侧栏",
 	expandSidebar: "展开侧栏",
 	moreActions: "更多操作",
