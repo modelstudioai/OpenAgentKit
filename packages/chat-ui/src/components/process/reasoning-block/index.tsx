@@ -85,7 +85,7 @@ export function ReasoningBlock({
 				</span>
 				<span className="flex size-8 shrink-0 items-center justify-center rounded-full text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-bg-subtle)]">
 					<ChevronDownIcon
-						size={24}
+						size={16}
 						className="shrink-0 transition-transform duration-[var(--kit-duration-md)] group-open/reasoning:rotate-180"
 					/>
 				</span>
