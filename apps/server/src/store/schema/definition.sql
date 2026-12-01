@@ -173,7 +173,7 @@ CREATE TABLE "kit_resource_drafts" (
   CHECK (phase IN ('editable','executing','uncertain','succeeded'))
 );
 
-CREATE UNIQUE INDEX "idx_resource_drafts_active_owner" ON "kit_resource_drafts" ("owner") WHERE status != 'published' OR cleanup_pending = 1;
+CREATE UNIQUE INDEX "idx_resource_drafts_active_owner" ON "kit_resource_drafts" ("owner") WHERE phase IN ('editable', 'executing') OR cleanup_pending = 1;
 
 CREATE TABLE "kit_resource_draft_documents" (
   "draft_id" TEXT,

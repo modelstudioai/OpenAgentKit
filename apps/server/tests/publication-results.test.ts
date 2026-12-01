@@ -2,6 +2,62 @@ import { setDefaultFetch } from "@openagentpack/sdk";
 import { expect, it, vi } from "vitest";
 import { fixture } from "./helpers/yaml-draft.ts";
 
+it("远端写入全失败后保留原批次，同一管理员可以用空批次显式发布新配置", async () => {
+	const writes: string[] = [];
+	let failWrite = true;
+	let finishWrite!: () => void;
+	const writing = new Promise<void>((resolve) => {
+		finishWrite = resolve;
+	});
+	setDefaultFetch(async (input, init) => {
+		expect(new URL(String(input)).pathname).toMatch(/\/agents$/);
+		expect(init?.method).toBe("POST");
+		writes.push(JSON.parse(String(init?.body)).system);
+		if (failWrite) {
+			await writing;
+			return Response.json({ code: "InvalidAgent" }, { status: 400 });
+		}
+		return Response.json({ id: "agent_new_batch", version: 1, name: "batch agent" });
+	});
+	const t = await fixture("sdk");
+	const old = await t.create();
+	await t.agent(old, "previous-batch-only");
+	const { operation_id } = await t.publish(old, await t.plan(old));
+	try {
+		await vi.waitFor(() => expect(writes).toHaveLength(1));
+		expect(await t.create()).toMatchObject({ draft_id: old.draft_id, status: "publishing" });
+	} finally {
+		finishWrite();
+	}
+	expect(await t.wait(operation_id)).toMatchObject({
+		status: "failed",
+		publication: { outcome: "unknown", mutation_started: true, resources: [{ status: "unknown" }] },
+	});
+	const retained = await t.store.document(old.draft_id);
+	expect(retained).toMatchObject({ yaml: expect.stringContaining("previous-batch-only"), proof_json: null });
+	expect(await t.value("/api/admin/resource-drafts/active")).toBeNull();
+
+	const next = await t.create();
+	expect(next.draft_id).not.toBe(old.draft_id);
+	expect(await t.value(`${t.base(next)}/declarations`)).toEqual([]);
+	expect(JSON.parse((await t.store.document(next.draft_id))!.sdk_state_json)).toEqual({ resources: [] });
+	expect(await t.value(`/api/admin/resource-drafts/${old.draft_id}`)).toMatchObject({
+		recovery_action: "read_result",
+		operation_id,
+	});
+	expect((await t.request(`${t.base(old)}/plan`, "POST", { action: "publish" })).status).toBe(409);
+	expect((await t.request(`/api/admin/resource-drafts/${old.draft_id}/discard`, "POST")).status).toBe(409);
+	expect(await t.create()).toMatchObject({ draft_id: next.draft_id });
+
+	failWrite = false;
+	await t.agent(next, "new-batch-only");
+	const plan = await t.plan(next);
+	expect(writes).toEqual(["previous-batch-only"]);
+	expect(await t.wait((await t.publish(next, plan)).operation_id)).toMatchObject({ status: "succeeded" });
+	expect(writes).toEqual(["previous-batch-only", "new-batch-only"]);
+	expect(await t.store.document(old.draft_id)).toEqual(retained);
+});
+
 it("发布进度写入失败后仍保存发布结果并完成批次", async () => {
 	const t = await fixture();
 	const draft = await t.create();
