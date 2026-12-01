@@ -167,8 +167,8 @@ function readDesktopVersion() {
 
 function assertReleaseCheckout() {
 	if (!process.env.GITHUB_ACTIONS) return;
-	if (process.env.GITHUB_REF_NAME !== "main") {
-		throw new Error(`必须从 main 发布，当前是 ${process.env.GITHUB_REF_NAME}`);
+	if (process.env.RELEASE_MODE === "stable" && process.env.GITHUB_REF_NAME !== "main") {
+		throw new Error(`stable 只能从 main 发布，当前是 ${process.env.GITHUB_REF_NAME}`);
 	}
 	const status = requireGit(git(["status", "--porcelain"]), "无法检查工作区");
 	if (status.stdout.trim() !== "") throw new Error("工作区不干净，不能发布");
