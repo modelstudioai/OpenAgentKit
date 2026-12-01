@@ -271,8 +271,9 @@
 	--kit-warning-fg: #d48806;
 	--kit-overlay: rgb(20 21 28 / 30%);
 	/* 模型体验对话区还原（2026-12-01）：#14151C 灰阶三级、填充系、滚动条与思考面板底，
-	   色值取 bailian-model-experience less 硬回退值。 */
+	   色值取 bailian-model-experience less 硬回退值；小圆角按稿 --small-border-radius 4px。 */
 	--kit-fg-tertiary: #14151c66;
+	--kit-radius-xs: 4px;
 	--kit-user-bubble-fg: #0d0d0d;
 	--kit-link-hover: #78a9ff;
 	--kit-thinking-bg: rgb(20 21 28 / 4%);

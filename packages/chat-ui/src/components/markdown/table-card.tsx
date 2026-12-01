@@ -82,7 +82,7 @@ export function MarkdownTableCard({ children, bare = false }: { children?: React
 					<table
 						className={`border-collapse ${
 							bare
-								? "w-max text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] [&_th]:bg-[var(--kit-bg-subtle)] [&_th]:px-[9px] [&_th]:py-[7px] [&_td]:px-[9px] [&_td]:py-[7px]"
+								? "w-max text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] [&_th]:bg-[var(--kit-fill-subtle)] [&_th]:px-[9px] [&_th]:py-[7px] [&_td]:px-[9px] [&_td]:py-[7px]"
 								: "w-auto max-w-none text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] [&_th]:px-4 [&_th]:py-2.5 [&_td]:px-4 [&_td]:py-2.5"
 						} [&_thead_th]:border-t-0 [&_tr:first-child_th]:border-t-0`}
 					>

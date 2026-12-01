@@ -1,4 +1,4 @@
-import { type ComponentPropsWithoutRef, createContext, useContext } from "react";
+import { type ComponentPropsWithoutRef, createContext, type MouseEvent, useContext } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
@@ -41,12 +41,7 @@ function MarkdownPre({ node, children }: ComponentPropsWithoutRef<"pre"> & Extra
 		.map((child) => (child.type === "text" ? child.value : ""))
 		.join("")
 		.replace(/\n$/, "");
-	if (lang?.toLowerCase() !== "mermaid")
-		return (
-			<CodeHighlighter lang={lang} showLineNumbers>
-				{value}
-			</CodeHighlighter>
-		);
+	if (lang?.toLowerCase() !== "mermaid") return <CodeHighlighter lang={lang}>{value}</CodeHighlighter>;
 	const start = node?.position?.start.offset ?? 0;
 	const source = markdown.slice(start, node?.position?.end.offset);
 	const linePrefix = markdown.slice(markdown.lastIndexOf("\n", start - 1) + 1, start);
@@ -127,13 +122,14 @@ const defaultComponents: Components = {
 	),
 };
 
-/** prose 变体：bfal 正文排版。块间 12px、左 8 右 32 缩进、行内 code 13/20、链接语义色、表格卡片。 */
+/** prose 变体：模型体验正文排版。块间 12px、正文 14/22、左 8 右 32 缩进、行内 code 13/20
+ * 6% 底（点击复制）、链接语义色、表格卡片。 */
 const proseComponents: Components = {
 	...defaultComponents,
 	code: ({ node, ...props }) => (
 		<code
 			{...props}
-			className="rounded-[var(--kit-radius-xs)] bg-[var(--kit-bg-subtle)] px-1.5 py-0.5 font-mono text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] [overflow-wrap:anywhere]"
+			className="cursor-pointer rounded-[var(--kit-radius-xs)] bg-[var(--kit-fill-subtle)] px-1.5 py-0.5 font-mono text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] transition-colors [overflow-wrap:anywhere] hover:bg-[var(--kit-fill-muted)]"
 		/>
 	),
 	a: ({ node, ...props }) => (
@@ -163,7 +159,7 @@ const proseComponents: Components = {
 		/>
 	),
 	td: MarkdownTableCell,
-	p: ({ node, ...props }) => <p {...props} className="m-0 pl-2 pr-8 leading-[var(--kit-leading-body)]" />,
+	p: ({ node, ...props }) => <p {...props} className="m-0 pl-2 pr-8" />,
 	h1: ({ node, ...props }) => (
 		<h1 {...props} className="m-0 pl-2 pr-8 text-[length:var(--kit-text-heading)] font-medium leading-[24px]" />
 	),
@@ -291,7 +287,7 @@ const CONTAINER_CLASS: Record<MarkdownVariant, string> = {
 	default:
 		"min-w-0 text-[length:var(--kit-text-body)] leading-[var(--kit-leading-body)] [overflow-wrap:anywhere] [&>:first-child]:mt-0 [&>:last-child]:mb-0",
 	prose:
-		"flex min-w-0 flex-col gap-3 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-body)] [overflow-wrap:anywhere]",
+		"flex min-w-0 flex-col gap-3 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] [overflow-wrap:anywhere]",
 	thinking:
 		"flex min-w-0 flex-col text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg-muted)] [overflow-wrap:anywhere] [&>h2:not(:first-of-type)]:mt-2 [&>h2:not(:first-of-type)]:border-t [&>h2:not(:first-of-type)]:border-[var(--kit-border)] [&>h2:not(:first-of-type)]:pt-2.5",
 };
@@ -302,12 +298,23 @@ const COMPONENTS_BY_VARIANT: Record<MarkdownVariant, Components> = {
 	thinking: thinkingComponents,
 };
 
+// 行内 code 点击复制（模型体验稿语义：正文与思考区的行内代码点击即复制，代码块内不响应）。
+// 键盘路径由文本本身可选中获得覆盖，点击复制是鼠标端的增强 affordance。
+function copyInlineCode(event: MouseEvent<HTMLDivElement>) {
+	const code = (event.target as HTMLElement).closest("code");
+	if (!code || code.closest("pre")) return;
+	const text = code.textContent ?? "";
+	if (text) void navigator.clipboard?.writeText(text).catch(() => {});
+}
+
 /** Markdown 渲染：gfm + sanitize；代码和完整 Mermaid 围栏复用反馈组件。
- * variant：default 公开形态；prose bfal 正文排版；thinking bfal 深度思考区排版。 */
+ * variant：default 公开形态；prose 模型体验正文排版；thinking 模型体验深度思考区排版。 */
 export function Markdown({ children, variant = "default" }: { children: string; variant?: MarkdownVariant }) {
 	return (
 		<MarkdownSource.Provider value={children}>
-			<div className={CONTAINER_CLASS[variant]}>
+			{/* biome-ignore lint/a11y/noStaticElementInteractions: 行内代码点击复制挂在容器上做事件委托，键盘用户仍可通过选中文本复制。 */}
+			{/* biome-ignore lint/a11y/useKeyWithClickEvents: 同上，点击复制是鼠标端增强 affordance。 */}
+			<div className={CONTAINER_CLASS[variant]} onClick={variant === "default" ? undefined : copyInlineCode}>
 				<ReactMarkdown
 					remarkPlugins={[remarkGfm]}
 					rehypePlugins={[rehypeSanitize]}

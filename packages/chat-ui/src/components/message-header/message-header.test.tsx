@@ -1,3 +1,4 @@
+import type { ChatMessage } from "@openagentkit/sdk/messages";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Message } from "../message/index.tsx";
@@ -20,13 +21,13 @@ describe("消息头部", () => {
 		const html = renderToStaticMarkup(<MessageHeader avatar={avatar} avatarUrl="/brand/logo.svg" name="智能体" />);
 		expect(html).toContain('data-testid="custom-avatar"');
 		expect(html).not.toContain("<img");
-		const message = {
+		const message: ChatMessage = {
 			id: "done",
 			role: "assistant",
 			status: "done",
 			parts: [{ type: "text", text: "回答" }],
 			createdAt: "2026-11-09T06:30:00Z",
-		} as const;
+		};
 		const withHeader = renderToStaticMarkup(
 			<Message message={message} header={<MessageHeader name="智能体" time="14:30" />} />,
 		);

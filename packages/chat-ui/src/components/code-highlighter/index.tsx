@@ -68,7 +68,7 @@ export function CodeHighlighter({
 	const title = typeof header === "function" ? header() : header;
 	const label = title ?? language;
 	const lineCount = children.split("\n").length;
-	// header=false 的内嵌场景（工具输出、mermaid 源码）保持原平铺样式；消息代码块用设计稿 322:20890 的卡片样式。
+	// header=false 的内嵌场景（工具输出、mermaid 源码）保持原平铺样式；消息代码块用模型体验稿 4617:37287 的卡片样式。
 	const embedded = title === false;
 	const [copyState, setCopyState] = useState<"" | "success" | "error">("");
 	const copy = async () => {
@@ -84,14 +84,14 @@ export function CodeHighlighter({
 		<section
 			data-code-highlighter
 			aria-label={strings.blockAria}
-			className={`my-2 min-w-0 overflow-hidden text-[var(--kit-fg)] ${
+			className={`min-w-0 overflow-hidden text-[var(--kit-fg)] ${
 				embedded
-					? "rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-bg-subtle)]"
+					? "my-2 rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-bg-subtle)]"
 					: "rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)]"
 			} ${className ?? ""}`}
 		>
 			{title !== false && (
-				<div className="flex min-h-12 items-center justify-between gap-2 py-2 pr-2 pl-5">
+				<div className="flex min-h-13 items-center justify-between gap-2 py-2 pr-2 pl-5">
 					<div className="flex min-w-0 items-center gap-2">
 						<svg
 							aria-hidden
@@ -101,7 +101,7 @@ export function CodeHighlighter({
 							strokeWidth="1.5"
 							strokeLinecap="round"
 							strokeLinejoin="round"
-							className="size-4 shrink-0 text-[var(--kit-fg)]"
+							className="size-5 shrink-0 text-[var(--kit-fg)]"
 						>
 							<path d="M10 12.5 8 15l2 2.5" />
 							<path d="m14 12.5 2 2.5-2 2.5" />
@@ -109,7 +109,7 @@ export function CodeHighlighter({
 							<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z" />
 						</svg>
 						<span
-							className="min-w-0 truncate text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-medium text-[var(--kit-fg)]"
+							className="min-w-0 truncate text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-semibold text-[var(--kit-fg)]"
 							title={typeof label === "string" ? label : undefined}
 						>
 							{label}
@@ -120,7 +120,7 @@ export function CodeHighlighter({
 							type="button"
 							aria-label={strings.copyCode}
 							onClick={() => void copy()}
-							className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-[var(--kit-fg)] transition-colors hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
+							className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-[var(--kit-fg)] transition-colors hover:bg-[var(--kit-fill-faint)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
 						>
 							<svg
 								aria-hidden
@@ -130,7 +130,7 @@ export function CodeHighlighter({
 								strokeWidth="1.5"
 								strokeLinecap="round"
 								strokeLinejoin="round"
-								className="size-4"
+								className="size-5"
 							>
 								<rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
 								<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
@@ -146,10 +146,12 @@ export function CodeHighlighter({
 			<pre
 				role="region"
 				aria-label={strings.contentAria}
-				// biome-ignore lint/a11y/noNoninteractiveTabindex: 代码的横向滚动区需要接收键盘焦点，让方向键可访问长行末尾。
+				// biome-ignore lint/a11y/noNoninteractiveTabindex: 代码的滚动区需要接收键盘焦点，让方向键可访问长行末尾。
 				tabIndex={0}
-				className={`m-0 flex overflow-x-auto rounded-none border-0 font-mono text-[length:var(--kit-text-base)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)] ${
-					embedded ? "p-3 leading-6" : "pt-3 px-5 pb-5 leading-[var(--kit-leading-caption)]"
+				className={`m-0 flex rounded-none border-0 font-mono focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)] ${
+					embedded
+						? "overflow-x-auto p-3 text-[length:var(--kit-text-base)] leading-6"
+						: "max-h-100 overflow-y-auto px-5 pt-3 pb-5 text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)]"
 				}`}
 			>
 				{showLineNumbers && (
@@ -158,7 +160,9 @@ export function CodeHighlighter({
 					</span>
 				)}
 				<code
-					className="block min-w-0 flex-1 whitespace-pre rounded-none border-0 bg-transparent p-0 text-inherit"
+					className={`block min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 text-inherit ${
+						embedded ? "whitespace-pre" : "break-words whitespace-pre-wrap"
+					}`}
 					data-language={language}
 				>
 					{highlighted}
