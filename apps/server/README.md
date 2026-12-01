@@ -65,7 +65,7 @@ node apps/server/dist/bin.js
 | `KIT_OIDC_ISSUER` | 空 | Keycloak Realm issuer，形如 `https://sso.example.com/realms/kit` |
 | `KIT_OIDC_CLIENT_ID` | 空 | Web 的公开 OIDC 客户端 ID |
 | `KIT_OIDC_AUDIENCE` | 空 | Kit API 的 access token audience，须与 Web 客户端 ID 不同 |
-| `KIT_KEYCLOAK_USERS_URL` | 按 issuer 生成 | Console 创建用户页使用的 Keycloak 用户管理页完整链接。可覆盖独立管理域名及路径 |
+| `KIT_KEYCLOAK_USERS_URL` | 按 issuer 生成 | Keycloak Realm 用户管理页的完整链接，供 Console 创建用户页和成员列表的「企业登录详情」使用 |
 | `KIT_KEYCLOAK_HOME` | 按需下载官方发行包 | 可指定已解压的 Keycloak 目录，相对路径以仓库根为基准 |
 | `KIT_KEYCLOAK_JAVA_HOME` | 优先复用兼容 Java | 可指定 Java 路径。`JAVA_HOME` 与 `PATH` 均无兼容 Java 时下载本地 Temurin 21 |
 | `KIT_KEYCLOAK_ADMIN_FILE` | `.scratch/keycloak-bootstrap-admin.json` | 本地管理员 JSON，字段为 `username` 与 `password`。已有本地实例可指向现有管理员文件 |
@@ -113,17 +113,20 @@ issuer。部署说明见 [Keycloak Docker 快速开始](https://www.keycloak.org
    ```
 
    issuer 须与 Keycloak 的 discovery 文档和令牌 `iss` 精确一致。HTTP 仅支持回环地址。
-5. 在体验页选择「企业登录」。首次登录时输入已有 Kit 账号密码即可保留原有会话和额度；
-   点击「跳过」会创建仅支持 SSO 的独立成员。再次登录直接进入。管理员也可在 Console
-   预绑定 Keycloak 用户 ID（默认 `sub`），或为已解绑的企业账号重新绑定。
+5. 在目标 Realm 创建员工账号后，让员工在体验页选择「企业登录」。首次登录时输入已有 Kit
+   账号密码可沿用原有会话和额度，点击「跳过」会创建仅支持 SSO 的独立成员。已有绑定的员工直接进入体验页。
 
-创建用户页的 Keycloak 链接默认沿用 `KIT_OIDC_ISSUER` 的域名、端口和路径前缀，打开对应 Realm 的用户管理页。
+在 Console 成员列表点击「企业登录详情」，或点击创建用户页中的 Keycloak 链接，都会原样打开
+`auth.oidc.adminUsersUrl` 指定的 Realm 用户管理页。默认地址沿用 `KIT_OIDC_ISSUER` 的域名、端口和路径前缀。
 如果 Keycloak 配置了独立管理域名或管理入口，在 Kit Server 设置 `KIT_KEYCLOAK_USERS_URL` 指向完整用户管理页，例如
 `"https://sso-admin.example.com/admin/master/console/#/kit/users"`。在 `.env` 中用引号保留 `#` 后的路由。
 
 OIDC 模式同时开放企业登录和本地密码登录。旧版的 `KIT_OIDC_PASSWORD_LOGIN=false` 已退役，
-升级后持有有效 Kit 密码的成员即可使用账密入口。管理员解绑会立即撤销该企业身份的访问，
-之后需要管理员重新绑定。旧版已删除的绑定没有保留企业身份，升级前请在 Keycloak 核实仍需禁用的账号。
+升级后持有有效 Kit 密码的成员即可使用账密入口。Console 成员列表的「绑定状态」列展示各成员在当前 Realm 的绑定情况。
+管理员可在已绑定成员的操作栏点击「解除绑定」，确认后该企业身份的 Kit 访问立即撤销。
+恢复时，管理员核实目标成员和当前 Realm 的 `sub`，调用
+`PUT /api/admin/members/:memberId/oidc-binding`，请求体为 `{"sub":"<Keycloak 用户 ID>"}`，
+再让员工重新发起企业登录。旧版已删除的绑定没有保留企业身份，升级前请在 Keycloak 核实仍需禁用的账号。
 
 员工退出只结束本次 Kit 登录，Keycloak SSO 会话继续有效。接入钉钉或飞书时，在 Keycloak
 配置上游身份代理并将上游账号关联到已绑定的 Realm 用户，Kit 侧继续校验同一 issuer 和 subject。

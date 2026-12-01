@@ -10353,6 +10353,8 @@ export interface paths {
                                     group_id: string;
                                     name: string;
                                 }[];
+                                /** @description 是否已绑定当前 Keycloak Realm，未配置 Realm 时省略 */
+                                oidc_bound?: boolean;
                             }[];
                             next_page_token?: string;
                         };

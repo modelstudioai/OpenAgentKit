@@ -2,7 +2,6 @@ export default {
 	page: {
 		title: "Members",
 		sub: "Manage local member accounts. Members sign in to the workspace with their username and password.",
-		subOidc: "Members sign in to the workspace with their linked enterprise accounts.",
 	},
 	columns: {
 		displayName: "Display name",
@@ -10,6 +9,7 @@ export default {
 		email: "Email",
 		authMethod: "Auth method",
 		authLocal: "Local account",
+		authOidc: "SSO only",
 		accountStatus: "Status",
 		enabled: "Enabled",
 		sessionCount: "Sessions",
@@ -20,7 +20,7 @@ export default {
 		memberId: "Member ID",
 		actions: "Actions",
 		viewUsage: "View usage",
-		oidcBinding: "Link SSO",
+		oidcBinding: "SSO details",
 	},
 	list: {
 		loadFailed: "Failed to load members",
@@ -39,19 +39,18 @@ export default {
 		pageOf: "Page {{page}}",
 	},
 	binding: {
-		title: "SSO account · {{name}}",
-		close: "Close",
+		openConsole: "Open Keycloak console",
+		cancel: "Cancel",
 		unbindTitle: "Unlink this member's SSO account?",
 		unbindDescription:
-			"This enterprise account will lose Kit access and active subscriptions immediately. An administrator must link it again to restore access.",
+			"Unlinking {{name}} ({{username}}) immediately revokes Kit access and active subscriptions for their enterprise account. An administrator must use the admin API to restore access.",
 		unbind: "Unlink",
-		save: "Save link",
 		status: "Link status",
 		bound: "Linked",
 		unbound: "Unlinked",
-		pending: "Loading",
-		subjectHint: "Enter the user identifier Keycloak issues in the sub claim.",
-		updateFailed: "Failed to update the account link. Try again.",
+		unknown: "Unknown",
+		firstSignIn:
+			"At first enterprise sign-in, employees can enter their existing Kit username and password to link their account, or skip to create a new SSO-only account.",
 	},
 	identity: {
 		failed: "Identity check failed",
@@ -135,24 +134,17 @@ export default {
 		source: "Source",
 	},
 	create: {
-		boundSubject: "Linked Keycloak user ID",
-		dualLogin: "A member can sign in either way.",
 		passwordLogin: "Username and password",
 		passwordDisabled: "Password sign-in is disabled for this instance.",
 		ssoLogin: "Single sign-on",
-		oidcSubject: "Keycloak user ID",
-		optional: "(optional)",
-		oidcSubjectHint:
-			"Copy the ID from Keycloak to link in advance, or leave it blank so the employee can link with their Kit credentials on first SSO sign-in.",
 		oidcAdminUrl: "Configuration console is at <adminLink>{{url}}</adminLink>.",
-		oidcDisabled: "Configure Keycloak to link enterprise accounts.",
+		oidcDisabled: "Enterprise sign-in is disabled for this instance.",
 		createdTitle: "User created",
 		initialPassword: "Initial password",
 		initialPasswordNote:
 			"The initial password is shown only once; store it safely. It cannot be viewed again after you return to the list or leave this page.",
 		memberAdded:
 			"The member has joined the local directory and can sign in to the workspace with their username and password.",
-		memberAddedOidc: "Link a Keycloak account from the member list to enable single sign-on.",
 		backToList: "Back to members",
 		back: "Back",
 		title: "Create user",

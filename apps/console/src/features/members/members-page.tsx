@@ -1,6 +1,8 @@
-import type { AdminMemberView, MemberView, OidcClientConfig } from "@openagentkit/sdk/protocol";
+import { ExportOutlined } from "@ant-design/icons";
+import { useIsMobile } from "@openagentkit/sdk/hooks";
+import type { AdminMemberView, KitRuntimeConfig, MemberView, OidcClientConfig } from "@openagentkit/sdk/protocol";
 import type { TableColumnsType } from "antd";
-import { Button, Empty, Input, Result, Spin, Table, Tag, Typography } from "antd";
+import { Button, Empty, Flex, Input, Result, Spin, Table, Tag, Typography } from "antd";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { createAdminClient } from "../../lib/admin/index.ts";
@@ -8,34 +10,37 @@ import { useAdminQuery } from "../../lib/admin/use-admin-query.ts";
 import { adminRequest } from "../../lib/kit.ts";
 import { useConsoleRoute } from "../navigation/console-router.tsx";
 import { CreateMemberPage } from "./create-member-page.tsx";
-import { MemberOidcBindingDialog } from "./member-oidc-binding-dialog.tsx";
+import { MemberUnbindDialog } from "./member-unbind-dialog.tsx";
 import { MemberUsageRoute } from "./member-usage-route.tsx";
 import styles from "./members.module.less";
 import { UsageCollectionStatus } from "./usage-collection-status.tsx";
 import { usageValue } from "./usage-metrics.tsx";
 import { useMembers } from "./use-members.ts";
 
+interface MembersListProps {
+	onCreate: () => void;
+	onUsage: (member: MemberView) => void;
+	oidc?: OidcClientConfig;
+	canWrite: boolean;
+}
+
 function MembersContent({
 	members,
 	onCreate,
 	onUsage,
-	onBinding,
+	onUnbind,
+	oidc,
 	canWrite,
-}: {
-	members: ReturnType<typeof useMembers>;
-	onCreate: () => void;
-	onUsage: (member: MemberView) => void;
-	onBinding?: (member: MemberView) => void;
-	canWrite: boolean;
-}) {
+}: MembersListProps & { members: ReturnType<typeof useMembers>; onUnbind?: (member: AdminMemberView) => void }) {
 	const { t } = useTranslation("members");
 	const { t: tc } = useTranslation();
+	const narrow = useIsMobile();
 	const columns: TableColumnsType<AdminMemberView> = [
 		{
 			title: t("columns.displayName"),
 			dataIndex: "display_name",
 			width: 140,
-			fixed: "left",
+			fixed: narrow ? undefined : "left",
 			render: (value: string) => <span className={styles.nameText}>{value}</span>,
 		},
 		{
@@ -50,8 +55,20 @@ function MembersContent({
 			width: 170,
 			render: (value: string | undefined) => <span className={styles.mutedText}>{value ?? "—"}</span>,
 		},
-		{ title: t("columns.authMethod"), width: 90, render: () => t("columns.authLocal") },
+		{
+			title: t("columns.authMethod"),
+			width: 90,
+			render: (_, member) => t(member.auth_type === "oidc" ? "columns.authOidc" : "columns.authLocal"),
+		},
 		{ title: t("columns.accountStatus"), width: 90, render: () => <Tag color="success">{t("columns.enabled")}</Tag> },
+		{
+			title: t("binding.status"),
+			dataIndex: "oidc_bound",
+			hidden: !oidc,
+			width: 90,
+			render: (bound?: boolean) =>
+				t(bound === undefined ? "binding.unknown" : bound ? "binding.bound" : "binding.unbound"),
+		},
 		{
 			title: t("columns.sessionCount"),
 			width: 90,
@@ -100,19 +117,31 @@ function MembersContent({
 		},
 		{
 			title: t("columns.actions"),
-			width: onBinding ? 188 : 100,
-			fixed: "right",
+			width: oidc ? 235 : 100,
+			fixed: narrow ? undefined : "right",
 			render: (_, member) => (
-				<>
+				<Flex wrap>
 					<Button type="link" size="small" onClick={() => onUsage(member)}>
 						{t("columns.viewUsage")}
 					</Button>
-					{onBinding && (
-						<Button type="link" size="small" onClick={() => onBinding(member)}>
-							{t("columns.oidcBinding")}
+					{oidc?.adminUsersUrl && (
+						<Button
+							type="link"
+							size="small"
+							href={oidc.adminUsersUrl}
+							target="_blank"
+							rel="noopener noreferrer"
+							title={t("binding.openConsole")}
+						>
+							{t("columns.oidcBinding")} <ExportOutlined aria-hidden="true" />
 						</Button>
 					)}
-				</>
+					{onUnbind && member.oidc_bound === true && (
+						<Button type="link" size="small" danger onClick={() => onUnbind(member)}>
+							{t("binding.unbind")}
+						</Button>
+					)}
+				</Flex>
 			),
 		},
 	];
@@ -160,19 +189,14 @@ function MembersContent({
 }
 
 function MembersList({
-	onCreate,
-	onUsage,
-	onBinding,
-	canWrite,
-}: {
-	onCreate: () => void;
-	onUsage: (member: MemberView) => void;
-	onBinding?: (member: MemberView) => void;
-	canWrite: boolean;
-}) {
+	unbind,
+	onPendingChange,
+	...props
+}: MembersListProps & { unbind?: (id: string) => Promise<void>; onPendingChange: (pending: boolean) => void }) {
 	const { t } = useTranslation("members");
 	const members = useMembers();
 	const [search, setSearch] = useState("");
+	const [unbindTarget, setUnbindTarget] = useState<AdminMemberView | null>(null);
 	return (
 		<div className={styles.stack}>
 			<div className={styles.controlsRow}>
@@ -199,13 +223,7 @@ function MembersList({
 					{t("list.refresh")}
 				</Button>
 			</div>
-			<MembersContent
-				members={members}
-				onCreate={onCreate}
-				onUsage={onUsage}
-				onBinding={onBinding}
-				canWrite={canWrite}
-			/>
+			<MembersContent members={members} onUnbind={unbind ? setUnbindTarget : undefined} {...props} />
 			{!members.error && (members.page > 1 || members.hasNext) && (
 				<nav aria-label={t("list.pagerAria")} className={styles.pager}>
 					<Button size="small" disabled={members.loading || members.page === 1} onClick={members.previous}>
@@ -216,6 +234,18 @@ function MembersList({
 						{t("list.next")}
 					</Button>
 				</nav>
+			)}
+			{unbindTarget && unbind && (
+				<MemberUnbindDialog
+					member={unbindTarget}
+					unbind={unbind}
+					onPendingChange={onPendingChange}
+					onCancel={() => setUnbindTarget(null)}
+					onUnbound={() => {
+						setUnbindTarget(null);
+						members.reload();
+					}}
+				/>
 			)}
 		</div>
 	);
@@ -243,15 +273,12 @@ function IdentityPending({ error, role, onRetry }: { error: string | null; role?
 
 export function MembersPage({
 	onPendingChange,
-	oidc,
-	passwordLogin,
+	auth,
 }: {
 	onPendingChange: (pending: boolean) => void;
-	oidc?: OidcClientConfig;
-	passwordLogin: boolean;
+	auth?: KitRuntimeConfig["auth"];
 }) {
-	const oidcIssuer = oidc?.issuer;
-	const [bindingMember, setBindingMember] = useState<MemberView | null>(null);
+	const ssoEnabled = auth?.mode === "oidc";
 	const { t } = useTranslation("members");
 	const { route, navigate } = useConsoleRoute();
 	const creating = route.page === "member-create";
@@ -263,8 +290,9 @@ export function MembersPage({
 		if (canWrite)
 			return (
 				<CreateMemberPage
-					passwordLogin={passwordLogin}
-					oidc={oidc}
+					passwordLogin={auth?.passwordLogin ?? true}
+					ssoEnabled={ssoEnabled}
+					adminUsersUrl={auth?.oidc?.adminUsersUrl}
 					onBack={() => navigate({ page: "members" })}
 					onPendingChange={onPendingChange}
 				/>
@@ -283,7 +311,7 @@ export function MembersPage({
 					<h2 id="members-heading" className={styles.pageTitle}>
 						{t("page.title")}
 					</h2>
-					<p className={styles.pageSub}>{t(passwordLogin ? "page.sub" : "page.subOidc")}</p>
+					<p className={styles.pageSub}>{t(ssoEnabled ? "binding.firstSignIn" : "page.sub")}</p>
 				</div>
 				{canWrite && (
 					<Button type="primary" onClick={() => navigate({ page: "member-create" })}>
@@ -303,20 +331,11 @@ export function MembersPage({
 			<MembersList
 				onCreate={() => navigate({ page: "member-create" })}
 				onUsage={(member) => navigate({ page: "member-usage", id: member.member_id })}
-				onBinding={oidcIssuer && identity.data ? setBindingMember : undefined}
+				oidc={auth?.oidc}
+				unbind={auth?.oidc && canWrite ? client.members.unbindOidc : undefined}
+				onPendingChange={onPendingChange}
 				canWrite={canWrite}
 			/>
-			{bindingMember && oidcIssuer && (
-				<MemberOidcBindingDialog
-					key={bindingMember.member_id}
-					member={bindingMember}
-					client={client}
-					issuer={oidcIssuer}
-					canWrite={canWrite}
-					onClose={() => setBindingMember(null)}
-					onPendingChange={onPendingChange}
-				/>
-			)}
 		</section>
 	);
 }

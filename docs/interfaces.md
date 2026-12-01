@@ -67,9 +67,10 @@
 - `KIT_KEYCLOAK_ENABLED=false` 关闭 Keycloak 接入。配置为 `oidc` 的部署按 `member` 模式启动，
   `auth.oidc` 省略，Console 停用企业绑定。
 - 当前服务返回 `passwordLogin: true`。`oidc` 模式还提供 `auth.oidc: { issuer, clientId }`，
-  体验页同时提供两种登录。管理员可在 Console 预绑定成员。
-- `auth.oidc.adminUsersUrl` 是创建用户页的 Keycloak 用户管理链接。Server 默认按 issuer 生成，
-  可用 `KIT_KEYCLOAK_USERS_URL` 覆盖。兼容省略此字段的后端。
+  体验页同时提供两种登录。员工首次企业登录时可绑定已有 Kit 账号，点击「跳过」则自动创建仅支持 SSO 的成员。
+- `auth.oidc.adminUsersUrl` 是当前 Keycloak Realm 用户管理页的完整链接。Server 默认按 issuer 生成，
+  可用 `KIT_KEYCLOAK_USERS_URL` 覆盖。Console 创建用户页的链接和成员列表的「企业登录详情」
+  均原样打开该地址。后端省略 `adminUsersUrl` 时，成员列表仍可展示已配置 Realm 的绑定状态。
 - `oidc` 模式接受为员工端客户端和 Kit API 签发的 Keycloak access token，以及 Kit 密码登录令牌。
   已验证但尚未入驻的企业身份返回 403，`details.reason = oidc_onboarding_required`。
   此时员工可完成首次登录或退出。已解绑的企业身份仍返回 403，只能由管理员重新绑定。
@@ -409,7 +410,7 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
 
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
-| `admin.members.list` | `GET /api/admin/members` | 本地成员公开资料、`groups` 摘要与 `usage_summary`；`?search=&limit=&page_token=` 搜索并以不透明游标分页；先返回缓存，按需后台刷新当前页成员的全部会话；不返回密码或派生值 | ✅ |
+| `admin.members.list` | `GET /api/admin/members` | 本地成员公开资料、`groups` 摘要、`usage_summary` 和当前 Realm 的可选绑定状态 `oidc_bound`；`?search=&limit=&page_token=` 搜索并以不透明游标分页；用量先返回缓存，按需后台刷新当前页成员的全部会话；不返回密码或派生值 | ✅ |
 | `admin.members.get` | `GET /api/admin/members/:memberId` | 按稳定 ID 返回 `{data: MemberView}` 公开资料，供成员用量深链恢复；管理员与 auditor 可读，不存在返回 404，不返回密码或派生值 | ✅ |
 | `admin.members.create` | `POST /api/admin/members` | 创建成员，字段含 `username`、`display_name`、可选 `email`、`auth_type: local`、`password_mode: auto\|custom` 和可选 `oidc_binding: {sub}`。custom 须带 `password`。未配置 Keycloak 时传绑定返回 400。成功返回 `{data:{member,initial_password?,oidc_binding?}}`，初始密码仅在选择 auto 时返回。重名或企业账号已有绑定返回 `409 conflict` | ✅ |
 | `admin.members.oidcBinding.get` | `GET /api/admin/members/:memberId/oidc-binding` | 查询当前配置的 Realm 绑定，返回 `{data:{issuer,sub,member_id,bound_at}}` 或 `{data:null}`；admin 和 auditor 可读 | ✅ |
@@ -434,9 +435,14 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
   首次企业登录跳过绑定时创建的 `oidc` 成员没有密码，管理员创建的成员仍为 `local`。密码重置、删除与停用待实现。
 - GET / POST 均要求管理端身份，`auditor` 可以查询但不能创建。`member_id` 是 Kit 成员 ID，
   登录后作为 `subjectId`，不自动迁移既有匿名会话或 Credits。
-- 创建时提交 `oidc_binding` 会在同一事务内创建成员并保存绑定，成功后回传绑定信息。绑定失败时整笔回滚。
-  已有成员的绑定接口要求配置 Keycloak Realm 和已有成员，否则返回 404。绑定标识是
-  Realm 内大小写敏感的 `sub`，须由管理员核实。换绑时先解绑，随后使用绑定后新签发的 access token。
+- Console 创建本地成员时提交账号资料与密码设置。配置 Keycloak Realm 后，成员列表每行返回
+  `oidc_bound`，表示该成员在当前 Realm 是否有有效绑定。未配置 Realm 时省略此字段。
+  Console 在「绑定状态」列展示结果，管理员可在已绑定成员的操作栏点击「解除绑定」并确认。
+  配置了 Realm 但旧版服务未返回该字段时，状态显示为未知。
+  管理端 API 继续接受创建请求中的 `oidc_binding`，成员和绑定在同一事务中写入，冲突时整笔回滚。
+  恢复已撤销的企业访问时，管理员核实目标成员及当前 Realm 内大小写敏感的 `sub`，调用
+  `PUT /api/admin/members/:memberId/oidc-binding`。该接口要求已配置 Realm 且目标成员存在，否则返回 404。
+  换绑时先解绑，再绑定新的对应关系。员工随后使用绑定后新签发的 access token 登录。
   绑定和解绑有审计记录并保留账号、会话、用量与限额。
 
 #### 用户组管理

@@ -182,6 +182,20 @@ export class OidcAuthService {
 		);
 	}
 
+	async boundMemberIds(memberIds: string[]): Promise<Set<string> | undefined> {
+		if (!this.provider) return undefined;
+		if (!memberIds.length) return new Set();
+		const { issuerKey } = this.provider;
+		const rows = await this.db.read((manager) =>
+			manager
+				.createQueryBuilder(KitOidcMemberBindingsEntity, "binding")
+				.select("binding.member_id", "member_id")
+				.where("binding.issuer_key = :issuerKey AND binding.member_id IN (:...memberIds)", { issuerKey, memberIds })
+				.getRawMany<{ member_id: string }>(),
+		);
+		return new Set(rows.map((row) => row.member_id));
+	}
+
 	private isRevoked(tokenKey: string) {
 		return this.db.read((manager) => manager.existsBy(KitOidcTokenRevocationsEntity, { token_hash: tokenKey }));
 	}

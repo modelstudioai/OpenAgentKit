@@ -108,10 +108,10 @@ export class AdminMembersController {
 	constructor(@Inject(MemberService) private readonly members: MemberService) {}
 
 	/**
-	 * 分页列出本地成员，并附上各成员的所属用户组和累计用量。
+	 * 分页列出成员的所属用户组、累计用量和当前 Keycloak Realm 的绑定状态。
 	 *
 	 * @param request - 可用查询参数 `search` 搜索成员，用 `limit` 和 `page_token` 分页。
-	 * @return 200，`data` 为包含所属组和用量摘要的成员列表，`next_page_token` 指向下一页。
+	 * @return 200，`data` 为成员列表。配置 Realm 时每行返回 `oidc_bound`，`next_page_token` 指向下一页。
 	 */
 	@KitRoute(getMembersRoute, (result) => {
 		if (!result.success) throw new KitError("invalid_request", "成员查询参数无效");

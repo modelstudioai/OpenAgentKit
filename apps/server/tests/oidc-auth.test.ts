@@ -197,6 +197,12 @@ describe("Keycloak 员工 OIDC", () => {
 			await app.request(`/api/admin/members?search=${username}`, { headers: headers(admin) }),
 		);
 		expect(list).toHaveLength(2);
+		expect(list).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ member_id: local, oidc_bound: false }),
+				expect.objectContaining({ member_id: linked.member.member_id, oidc_bound: true }),
+			]),
+		);
 		const passwordLogin = (username: string) =>
 			app.request("/api/kit/auth/login", {
 				method: "POST",
@@ -222,6 +228,31 @@ describe("Keycloak 员工 OIDC", () => {
 			checkConcurrentOnboarding({ KIT_DB_DRIVER: driver, KIT_DATABASE_URL: url }),
 		);
 	}
+
+	it("成员列表按当前 Realm 返回绑定状态，保留解绑记录并在关闭 Keycloak 后省略该字段", async () => {
+		const env = await fixture();
+		let app = await env.open("member");
+		const memberId = await createPasswordMember(app, "realm-switch");
+		const row = async () => {
+			const response = await app.request("/api/admin/members?search=realm-switch", {
+				headers: headers("test-auditor"),
+			});
+			expect(response.status).toBe(200);
+			const rows = await responseData<unknown[]>(response);
+			expect(rows).toHaveLength(1);
+			return rows[0];
+		};
+		expect((await bind(app, memberId, "realm-sub")).status).toBe(200);
+		expect(await row()).toMatchObject({ member_id: memberId, oidc_bound: true });
+		app = await env.open("oidc", { KIT_OIDC_ISSUER: "https://sso.example.test/auth/realms/other" });
+		expect(await row()).toMatchObject({ oidc_bound: false });
+		app = await env.open("oidc");
+		expect(await row()).toMatchObject({ oidc_bound: true });
+		expect((await app.request(bindingPath(memberId), { method: "DELETE", headers: headers(admin) })).status).toBe(204);
+		expect(await row()).toMatchObject({ oidc_bound: false });
+		app = await env.open("member", { KIT_KEYCLOAK_ENABLED: "false" });
+		expect(await row()).not.toHaveProperty("oidc_bound");
+	});
 
 	it("同时启用两种登录时使用同一成员身份，退出按各自令牌撤销", async () => {
 		const env = await fixture();

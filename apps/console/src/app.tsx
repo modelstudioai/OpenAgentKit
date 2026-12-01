@@ -104,11 +104,7 @@ function ConsoleApp({ auth }: { auth?: KitRuntimeConfig["auth"] }) {
 					}}
 				/>
 			) : (
-				<MembersPage
-					onPendingChange={setNavigationLocked}
-					oidc={auth?.oidc}
-					passwordLogin={auth?.passwordLogin ?? true}
-				/>
+				<MembersPage onPendingChange={setNavigationLocked} auth={auth} />
 			)}
 			{tab !== "template-create" && tab !== "template-list" ? (
 				<p className={styles.pageFootnote}>{t("footnote.agentAssets")}</p>

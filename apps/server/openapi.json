@@ -21384,6 +21384,10 @@
                                 "name"
                               ]
                             }
+                          },
+                          "oidc_bound": {
+                            "type": "boolean",
+                            "description": "是否已绑定当前 Keycloak Realm，未配置 Realm 时省略"
                           }
                         },
                         "required": [
