@@ -1170,7 +1170,7 @@ scripts/desktop-release.mjs    读配置、算版本、写临时 package.json</p
     <section id="release">
       <div class="sec-index">04</div>
       <h2 class="reveal">版本怎么生成，Release 怎么上传</h2>
-      <p class="reveal">发版对齐 <a href="https://github.com/modelstudioai/cli/blob/main/.github/workflows/publish.yml">bailian-cli 的 publish.yml</a>，以及它调用的 <span class="mono">tools/release/publish-stable.mjs</span>、<span class="mono">publish-channel.mjs</span>。人手动触发。正式版走 production 环境，要指定的人批准之后才继续。同一种发布还在跑时不取消上一次。发布前用 gitleaks 8.21.2 扫描密钥。本仓库只上传桌面安装包，不发 npm，也不上传 OSS。</p>
+      <p class="reveal">发版对齐 <a href="https://github.com/modelstudioai/cli/blob/main/.github/workflows/publish.yml">bailian-cli 的 publish.yml</a>，以及它调用的 <span class="mono">tools/release/publish-stable.mjs</span>、<span class="mono">publish-channel.mjs</span>。人手动触发。正式版走 production 环境，要指定的人批准之后才继续。同一种发布还在跑时不取消上一次。密钥扫描对齐 bailian-cli 的 pack-scan：不扫 git 历史，只对打进安装包的 apps/desktop/out 和 apps/web/dist 执行 gitleaks detect --no-git。本仓库只上传桌面安装包，不发 npm，也不上传 OSS。</p>
       <table class="reveal">
         <thead><tr><th></th><th>正式版 stable</th><th>channel</th></tr></thead>
         <tbody>
@@ -1353,7 +1353,7 @@ jobs:
           curl -sSfL \
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
             | sudo tar -xz -C /usr/local/bin gitleaks
-          gitleaks detect --source . --config .gitleaks.toml --redact --verbose
+          gitleaks version
       - id: meta
         env:
           RELEASE_MODE: stable
@@ -1386,7 +1386,7 @@ jobs:
           curl -sSfL \
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
             | sudo tar -xz -C /usr/local/bin gitleaks
-          gitleaks detect --source . --config .gitleaks.toml --redact --verbose
+          gitleaks version
       - id: meta
         env:
           RELEASE_MODE: channel
