@@ -7,13 +7,20 @@ import { exportJWK, generateKeyPair, type JWTPayload, SignJWT } from "jose";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
-import { signJwt } from "../src/services/identity.ts";
 import { openKitServices } from "../src/services/index.ts";
 
 const issuer = "https://sso.example.test/auth/realms/kit";
 const password = "Local!Password2026";
 const admin = "test-admin";
 const disposals: Array<() => Promise<void>> = [];
+
+function legacyToken(sub: string) {
+	return new SignJWT({ sub })
+		.setProtectedHeader({ alg: "HS256" })
+		.setIssuedAt()
+		.setExpirationTime("1h")
+		.sign(new TextEncoder().encode("test-legacy-secret"));
+}
 
 afterEach(async () => {
 	for (const dispose of disposals.splice(0).reverse()) await dispose();
@@ -45,7 +52,7 @@ async function fixture() {
 	});
 	vi.stubGlobal("fetch", fetchJwks);
 
-	async function open(mode: "member" | "oidc", passwordLogin = false, overrides: NodeJS.ProcessEnv = {}) {
+	async function open(overrides: NodeJS.ProcessEnv = {}) {
 		await services?.close();
 		services = await openKitServices(
 			loadConfig({
@@ -53,8 +60,6 @@ async function fixture() {
 				KIT_DATA_DIR: dir,
 				ADMIN_TOKEN: admin,
 				KIT_ADMIN_TOKENS: "test-auditor:auditor",
-				KIT_AUTH_MODE: mode,
-				KIT_OIDC_PASSWORD_LOGIN: passwordLogin ? "true" : undefined,
 				KIT_JWT_SECRET: "test-legacy-secret",
 				KIT_OIDC_ISSUER: issuer,
 				KIT_OIDC_CLIENT_ID: "kit-web",
@@ -130,9 +135,14 @@ async function readUntil(reader: ReadableStreamDefaultReader<Uint8Array>, expect
 }
 
 describe("Keycloak 员工 OIDC", () => {
-	it("同时启用两种登录时使用同一成员身份，退出按各自令牌撤销", async () => {
+	it("忽略旧认证开关，两种凭据始终对应同一成员且独立退出", async () => {
 		const env = await fixture();
-		const app = await env.open("oidc", true);
+		const app = await env.open({
+			KIT_AUTH_MODE: "anonymous",
+			KIT_KEYCLOAK_ENABLED: "false",
+			KIT_OIDC_PASSWORD_LOGIN: "false",
+		});
+		expect((await app.request("/api/kit/agents", { headers: { cookie: "kit_subject=guest" } })).status).toBe(401);
 		const created = await requestCreateMember(app, "alice", "custom", "kc-alice");
 		expect(created.status).toBe(201);
 		const result = await responseData<CreateMemberResponse["data"]>(created);
@@ -169,7 +179,7 @@ describe("Keycloak 员工 OIDC", () => {
 			expect(response.status).toBe(200);
 			expect(await responseData(response)).toMatchObject({ identity: { subjectId: alice } });
 		}
-		expect((await me(signJwt({ sub: "legacy-user" }, "test-legacy-secret"))).status).toBe(401);
+		expect((await me(await legacyToken("legacy-user"))).status).toBe(401);
 		const logout = (token: string) => app.request("/api/kit/auth/logout", { method: "POST", headers: headers(token) });
 		expect((await logout(localToken)).status).toBe(204);
 		expect((await me(localToken)).status).toBe(401);
@@ -178,46 +188,27 @@ describe("Keycloak 员工 OIDC", () => {
 		expect((await me(oidcToken)).status).toBe(401);
 	});
 
-	it("关闭 Keycloak 时使用成员登录并停用企业绑定", async () => {
-		const env = await fixture();
-		const setup = await env.open("member");
-		const memberId = await createPasswordMember(setup, "alice");
-		expect((await bind(setup, memberId, "kc-alice")).status).toBe(200);
-
-		const app = await env.open("oidc", false, { KIT_KEYCLOAK_ENABLED: "false" });
-		const config = await responseData<{ auth: unknown }>(await app.request("/api/config"));
-		expect(config.auth).toEqual({ mode: "member", passwordLogin: true });
-
-		const oidcToken = await env.accessToken("kc-alice");
-		expect((await app.request("/api/kit/auth/me", { headers: headers(oidcToken) })).status).toBe(401);
-		expect(env.fetchJwks).not.toHaveBeenCalled();
-		expect((await requestCreateMember(app, "bob", "auto", "kc-bob")).status).toBe(400);
-
-		const login = await app.request("/api/kit/auth/login", {
-			method: "POST",
-			headers: headers(),
-			body: JSON.stringify({ username: "alice", password }),
-		});
-		expect(login.status).toBe(200);
-		expect(await responseData(login)).toMatchObject({ member: { member_id: memberId } });
+	it("独立服务缺少 Realm 连接参数时拒绝启动，旧成员模式也不能跳过校验", () => {
+		expect(() => loadConfig({ KIT_AUTH_MODE: "member" })).toThrow(/KIT_OIDC_ISSUER/);
+		expect(() => loadConfig({ KIT_OIDC_ISSUER: issuer, KIT_OIDC_CLIENT_ID: "kit-web" })).toThrow(/KIT_OIDC_AUDIENCE/);
 	});
 
 	it("公开配置使用指定的用户管理页地址，保留独立的登录 issuer", async () => {
 		const { open } = await fixture();
 		const adminUsersUrl = "https://sso-admin.example.test/keycloak/admin/kit/console/#/kit/users";
-		const app = await open("oidc", false, { KIT_KEYCLOAK_USERS_URL: adminUsersUrl });
+		const app = await open({ KIT_AUTH_MODE: "member", KIT_KEYCLOAK_USERS_URL: adminUsersUrl });
 		expect(await (await app.request("/api/config")).json()).toMatchObject({
-			data: { auth: { oidc: { issuer, adminUsersUrl } } },
+			data: { auth: { mode: "oidc", passwordLogin: true, oidc: { issuer, adminUsersUrl } } },
 		});
 	});
 
 	it("创建时使用已绑定的 Keycloak 用户会回滚成员创建，改用其他用户可以重试", async () => {
 		const { open } = await fixture();
-		const app = await open("oidc");
+		const app = await open();
 		const created = await requestCreateMember(app, "alice", "auto", "kc-alice");
 		expect(created.status).toBe(201);
 		const original = await responseData<CreateMemberResponse["data"]>(created);
-		expect(original.initial_password).toBeUndefined();
+		expect(original.initial_password).toEqual(expect.any(String));
 
 		const rejected = await requestCreateMember(app, "bob", "auto", "kc-alice");
 		expect(rejected.status).toBe(409);
@@ -234,9 +225,9 @@ describe("Keycloak 员工 OIDC", () => {
 		expect(await responseData(retry)).toMatchObject({ oidc_binding: { issuer, sub: "kc-bob" } });
 	});
 
-	it("预绑定并切换至 OIDC 后，原成员的会话和限额仍按相同 ID 归属", async () => {
+	it("绑定企业账号并重启后，两种凭据继续访问相同成员的会话和限额", async () => {
 		const env = await fixture();
-		const preflight = await env.open("member");
+		const preflight = await env.open();
 		const alice = await createPasswordMember(preflight, "alice");
 		const bob = await createPasswordMember(preflight, "bob");
 		expect((await bind(preflight, alice, "kc-alice", "test-auditor")).status).toBe(403);
@@ -264,12 +255,12 @@ describe("Keycloak 员工 OIDC", () => {
 		expect(prior.status).toBe(201);
 		const priorId = (await responseData<{ session_id: string }>(prior)).session_id;
 		vi.setSystemTime(Date.now() + 2000);
-		const app = await env.open("oidc");
+		const app = await env.open();
 		const aliceToken = await env.accessToken("kc-alice");
 		const bobToken = await env.accessToken("kc-bob");
 		const config = await app.request("/api/config");
 		expect(await config.json()).toMatchObject({
-			data: { auth: { mode: "oidc", passwordLogin: false, oidc: { issuer, clientId: "kit-web" } } },
+			data: { auth: { mode: "oidc", passwordLogin: true, oidc: { issuer, clientId: "kit-web" } } },
 		});
 		const me = await app.request("/api/kit/auth/me", { headers: headers(aliceToken) });
 		expect(me.status).toBe(200);
@@ -283,11 +274,10 @@ describe("Keycloak 员工 OIDC", () => {
 		);
 		const otherSessions = await app.request("/api/kit/sessions", { headers: headers(bobToken) });
 		expect(await responseData(otherSessions)).toEqual([]);
-		expect((await app.request("/api/kit/auth/me", { headers: headers(oldToken) })).status).toBe(401);
-		expect(
-			(await app.request("/api/kit/auth/me", { headers: headers(signJwt({ sub: alice }, "test-legacy-secret")) }))
-				.status,
-		).toBe(401);
+		const restored = await app.request("/api/kit/auth/me", { headers: headers(oldToken) });
+		expect(restored.status).toBe(200);
+		expect(await responseData(restored)).toMatchObject({ identity: { subjectId: alice } });
+		expect((await app.request("/api/kit/auth/me", { headers: headers(await legacyToken(alice)) })).status).toBe(401);
 		expect((await app.request("/api/admin/members", { headers: headers(aliceToken) })).status).toBe(403);
 		expect((await app.request("/api/admin/members", { headers: headers(admin) })).status).toBe(200);
 		expect(env.fetchJwks).toHaveBeenCalledTimes(1);
@@ -295,15 +285,8 @@ describe("Keycloak 员工 OIDC", () => {
 
 	it("拒绝用途错误的令牌与未绑定用户，退出或解绑立即收回访问和订阅", async () => {
 		const env = await fixture();
-		const app = await env.open("oidc");
-		const rejected = await requestCreateMember(app, "alice", "custom");
-		expect(rejected.status).toBe(400);
-		expect(await rejected.json()).toMatchObject({ error: { code: "invalid_request" } });
-		const newMember = await requestCreateMember(app, "alice", "auto");
-		expect(newMember.status).toBe(201);
-		const newMemberData = await responseData<{ member: { member_id: string } }>(newMember);
-		expect(newMemberData).not.toHaveProperty("initial_password");
-		const alice = newMemberData.member.member_id;
+		const app = await env.open();
+		const alice = await createPasswordMember(app, "alice");
 		await bind(app, alice, "kc-alice");
 		vi.setSystemTime(Date.now() + 2000);
 		const me = (token: string) => app.request("/api/kit/auth/me", { headers: headers(token) });
@@ -319,12 +302,6 @@ describe("Keycloak 员工 OIDC", () => {
 		const unbound = await me(await env.accessToken("unknown"));
 		expect(unbound.status).toBe(403);
 		expect(await unbound.json()).toMatchObject({ error: { details: { reason: "member_not_bound" } } });
-		const noPassword = await app.request("/api/kit/auth/login", {
-			method: "POST",
-			headers: headers(),
-			body: JSON.stringify({ username: "alice", password }),
-		});
-		expect(noPassword.status).toBe(403);
 		const catalog = env.services().catalog;
 		await catalog.upsert({ slug: "assistant", display_name: "助手", remote_agent_id: "agent_mock" });
 		await catalog.setStatus("assistant", "listed");

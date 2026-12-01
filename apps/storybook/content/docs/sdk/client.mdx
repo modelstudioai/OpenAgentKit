@@ -149,8 +149,10 @@ Controller 提供的 `RequestClient` 绑定本次登录的固定应用身份；�
 管理整个身份生命周期。
 
 宿主提供按完整 apiBaseUrl（包括路径前缀）隔离的 `MemberSessionStorage`；只保存
-`{access_token, expires_at}`，不保存密码。默认 Web 使用 sessionStorage。配置缺少 auth 时
-按 member 模式处理，不能静默开放匿名访问。以下示例的 Controller 应在启动时创建一次，
+`{access_token, expires_at}`，不保存密码。配套的 React 和 Vue 体验页使用 sessionStorage，要求
+`GET /api/config` 返回 `auth.mode: "oidc"`、`auth.passwordLogin: true` 和有效的 `auth.oidc`。
+缺少 `auth`、仅支持一种登录方式或返回匿名模式时，体验页提示配置错误。通用 SDK 仍可为自建宿主
+解析旧后端的响应，由宿主决定如何处理。以下示例的 Controller 应在启动时创建一次，
 storage 由宿主实现。示例代码与 Skill 同源生成。
 
 {/* skill-example: use-kit-chat/examples/member-auth.tsx */}
@@ -231,7 +233,8 @@ export function MemberRoot({ controller, children }: { controller: MemberAuthCon
 
 {/* /skill-example */}
 
-`status` 包含 checking、signed-out、signed-in、anonymous 和 error。只在获得 client 后挂载
+`status` 包含 checking、signed-out、signed-in、anonymous 和 error。`anonymous` 供接入匿名后端的自建宿主使用。
+配套体验页在完成成员认证后挂载业务页面。自建宿主只在获得 client 后挂载
 业务页面，并以 generation 为 key 重建页面。退出、过期、HTTP 401 或 SSE unauthorized
 会取消旧身份请求和订阅；网络恢复失败 / 退出撤销失败显示重试，403 配额错误不会误退出。
 React hook 管理 start / dispose；非 React 宿主自行调用 start、subscribe 并在卸载时 dispose。

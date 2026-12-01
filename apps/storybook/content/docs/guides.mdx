@@ -18,8 +18,8 @@ pnpm kit:add chat --dir /path/to/my-agent-app
 
 ## 鉴权与 Identity
 
-- 数据面：`IdentityProvider` 解析 `subjectId`（v1：anon cookie / JWT）；会话读写按 subject 过滤，
-  越权返回 `404`（不泄露存在性）。
+- 数据面接受 Kit 成员密码登录令牌和已绑定的 Keycloak 企业账号令牌。两种登录均以同一个成员的
+  `member_id` 作为 `subjectId`，会话读写按 subject 过滤，越权返回 `404`。
 - 控制面：v1 `ADMIN_TOKEN` bearer；RBAC/企业 IdP（OIDC/企业 SSO）为二期能力。
 
 ## 流式与重连
@@ -40,6 +40,8 @@ pnpm kit:add chat --dir /path/to/my-agent-app
   `apps/web/dist`、`apps/console/dist`、`apps/storybook/out`。
 - 服务端：仓库内执行 `node apps/server/dist/bin.js` 时读取 `.env.production`，不跟随 shell 的 `KIT_ENV`，
   也不把文件配置写回进程环境。`ADMIN_TOKEN=change-me` 时退出。放在仓库其他目录的发行包只使用平台注入的环境。
+- 企业登录：独立服务需提供 `KIT_OIDC_ISSUER`、`KIT_OIDC_CLIENT_ID` 和 `KIT_OIDC_AUDIENCE`。
+  管理员可在「成员管理」中绑定 Keycloak 用户。账号密码登录使用同一成员的 Kit 用户名和密码。
 - 数据目录：`KIT_DATA_DIR` 必须位于持久化磁盘。仓库内相对路径相对仓库根，未设置时为仓库根 `.data`。
 - 反代场景：server 的 `/api/config` 返回空 `apiBaseUrl`（同源语义）；跨域直连用
   `KIT_PUBLIC_BASE_URL` + `KIT_CORS_ORIGINS` 白名单。API 与静态资源分别回退，不要把 API 错误改写成 HTML。

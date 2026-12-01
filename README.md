@@ -254,15 +254,29 @@ Mock 数据位于 `.scratch/local-demo/data`，真实百炼数据位于仓库根
 `pnpm setup` 可选，仅用于启用仓库 Git hooks。
 
 macOS 或 Linux 上，干净的 checkout 安装依赖后可直接执行 `pnpm dev server`。
-开发入口会自动准备本地 Keycloak，创建 `kit` Realm 与 `kit-web` 客户端，并以 OIDC 模式启动 Server。
+开发入口会自动准备本地 Keycloak，创建 `kit` Realm 与 `kit-web` 客户端。体验页同时提供成员账号密码和企业登录。
 首次启动需要访问 GitHub 下载发行包，重启会复用本地数据。详见[开发时联动启动](./apps/server/README.md#开发时联动启动)。
 
 ### 配置
 
 `pnpm start:dev` 自动生成 `.env.development`；也可以复制 `.env.example` 为 `.env.development` 后手动填写。
 `pnpm start` 使用 `.env.production`，不会由引导自动生成。请复制 `.env.example` 为 `.env.production` 后填写。
-两份文件读哪一条命令、每个变量的含义，见 [配置文件说明](./docs/configuration.md)。
 打桌面安装包时，窗口连接的服务器地址是仓库根 `.env.production` 里的 `KIT_DESKTOP_SERVER_URL`。
+每个变量的含义见 [配置文件说明](./docs/configuration.md)。
+
+| 变量 | 必填 | 说明 |
+| --- | --- | --- |
+| `BAILIAN_API_KEY` | 连接真实 Provider 时必填 | 百炼 API Key，只存在于服务端 |
+| `BAILIAN_WORKSPACE_ID` | 与 `BAILIAN_BASE_URL` 二选一 | 用于推导 Provider 地址 |
+| `BAILIAN_BASE_URL` | 与 `BAILIAN_WORKSPACE_ID` 二选一 | 显式指定 Provider 地址 |
+| `ADMIN_TOKEN` | 需要有效值 | 管理端登录令牌。开发由引导写入 `.env.development`。生产可写在 `.env.production`，留空则使用平台或 shell 注入的值；生产入口拒绝 `change-me` |
+| `KIT_GATEWAY` | 否 | `auto`（默认）、`mock` 或 `sdk` |
+| `KIT_OIDC_ISSUER` | 独立服务或接入已有 Keycloak 时必填 | Realm 的完整 issuer 地址，须与令牌的 `iss` 一致 |
+| `KIT_OIDC_CLIENT_ID` / `KIT_OIDC_AUDIENCE` | 独立服务或接入已有 Keycloak 时必填 | Web 公开客户端 ID 和 Kit API 的 audience，两者须不同 |
+| `KIT_DATA_DIR` | 否 | 本地数据目录。仓库内未设置时使用仓库根 `.data`，相对路径也相对仓库根。升级前的库若仍在 `apps/server` 下，开发启动会提示旧路径，不自动搬动 |
+| `KIT_CORS_ORIGINS` | 否 | 允许跨域的体验页来源 |
+| `KIT_PUBLIC_BASE_URL` | 否 | 跨域部署时的公开服务地址 |
+| `KIT_ADMIN_TOKENS` | 否 | 追加 `admin` / `auditor` 令牌，格式 `<token>:<role>` |
 
 ### 部署
 

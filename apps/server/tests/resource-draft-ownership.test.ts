@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { RESOURCE_DRAFT_KEY_HEADER, type ResourceDraftView } from "@openagentkit/sdk/protocol";
 import { expect, it } from "vitest";
 import { createApp } from "../src/app.ts";
-import { loadConfig } from "../src/config.ts";
 import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { testConfig } from "./helpers/config.ts";
 
 const firstKey = "1cdbca71-447b-4ba8-b559-5fc1f7877a1a";
 const otherKey = "4e9c73aa-2fe0-4b35-a6c7-c86e1c220095";
@@ -18,7 +18,7 @@ async function data<T>(response: Response): Promise<T> {
 // 同一管理员、不同浏览器存储分区不能因打开创建页而丢弃仍在编辑的真实资源。
 it("批次清理归属跨服务重启保留；另一浏览器和缺失凭证均不能接管或删除", async () => {
 	const root = await mkdtemp(join(tmpdir(), "kit-draft-owner-"));
-	const config = loadConfig({
+	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: root,
 		KIT_PROJECT_DIR: join(root, "main"),
@@ -85,7 +85,7 @@ it("批次清理归属跨服务重启保留；另一浏览器和缺失凭证均�
 
 it("两个浏览器同时首次创建时只有一个归属成功，失败方不能复用在途创建结果", async () => {
 	const root = await mkdtemp(join(tmpdir(), "kit-draft-owner-race-"));
-	const config = loadConfig({
+	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: root,
 		KIT_PROJECT_DIR: join(root, "main"),

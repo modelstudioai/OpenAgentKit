@@ -16,7 +16,8 @@ import {
 	readProjectRuntime,
 	resolveProjectConfigFromObject,
 } from "@openagentpack/sdk";
-import { loadConfig, redactSecrets } from "../../src/config.ts";
+import { redactSecrets } from "../../src/config.ts";
+import { testConfig } from "../helpers/config.ts";
 import { loadLiveEnv } from "./env.ts";
 
 const env = await loadLiveEnv();
@@ -90,7 +91,7 @@ function scrubAgentsPage(page: unknown): unknown {
 }
 
 async function buildInput(): Promise<BackendRuntimeInput> {
-	const config = loadConfig({ ...env, KIT_GATEWAY: "sdk" });
+	const config = testConfig({ ...env, KIT_GATEWAY: "sdk" });
 	if (!config.bailian) throw new Error("缺少 BAILIAN 凭据");
 	const providerConfig: Record<string, unknown> = { api_key: config.bailian.apiKey };
 	if (config.bailian.baseUrl) providerConfig.base_url = config.bailian.baseUrl;

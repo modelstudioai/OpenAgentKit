@@ -4,15 +4,15 @@ import { join } from "node:path";
 import type { CatalogAgentView, PlanResponse } from "@openagentkit/sdk/protocol";
 import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
-import { loadConfig } from "../src/config.ts";
 import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { testConfig } from "./helpers/config.ts";
+import { employeeRequest, routeTestConfig } from "./helpers/route-subject.ts";
 
 function makeApp() {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-test-"));
-	const config = loadConfig({
+	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
-		KIT_AUTH_MODE: "anonymous",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "admin-token",
 		KIT_CORS_ORIGINS: "http://localhost:5173",
@@ -223,7 +223,7 @@ it("远端环境详情注册到管理端：校验读取权限、资源存在性�
 	expect(createSession).not.toHaveBeenCalled();
 });
 
-it("Session 月度限额注册到控制面；未登录不可读，匿名数据面明确没有成员额度", async () => {
+it("Session 月度限额注册到控制面，未登录无权读取管理策略和成员额度", async () => {
 	const { app } = makeApp();
 	const path = "/api/admin/usage-limits/policy";
 	const response = await app.request(path, { headers: { authorization: "Bearer admin-token" } });
@@ -232,7 +232,7 @@ it("Session 月度限额注册到控制面；未登录不可读，匿名数据�
 		data: { limits: { monthly_tokens: null, monthly_active_seconds: null } },
 	});
 	expect((await app.request(path)).status).toBe(401);
-	expect(await (await app.request("/api/kit/usage-limits")).json()).toEqual({ data: null });
+	expect((await app.request("/api/kit/usage-limits")).status).toBe(401);
 });
 
 it("成员创建注册到控制面：管理员可创建并查询，匿名请求被拒", async () => {
@@ -275,7 +275,7 @@ describe("数据面路由", () => {
 
 	it("KIT_PUBLIC_BASE_URL 显式覆盖 apiBaseUrl（壳/反代场景）", async () => {
 		const dataDir = mkdtempSync(join(tmpdir(), "kit-cfg-"));
-		const config = loadConfig({
+		const config = testConfig({
 			KIT_GATEWAY: "mock",
 			KIT_DATA_DIR: dataDir,
 			ADMIN_TOKEN: "t",
@@ -290,10 +290,14 @@ describe("数据面路由", () => {
 	it("未上架 agent 不出现在数据面列表", async () => {
 		const { app, services } = makeApp();
 		await services.catalog.upsert({ slug: "hidden", display_name: "Hidden", remote_agent_id: "agent_1" });
-		const before = (await (await app.request("/api/kit/agents")).json()) as { data: { slug: string }[] };
+		const before = (await (await app.request("/api/kit/agents", employeeRequest)).json()) as {
+			data: { slug: string }[];
+		};
 		expect(before.data).toHaveLength(0);
 		await services.catalog.setStatus("hidden", "listed");
-		const after = (await (await app.request("/api/kit/agents")).json()) as { data: { slug: string }[] };
+		const after = (await (await app.request("/api/kit/agents", employeeRequest)).json()) as {
+			data: { slug: string }[];
+		};
 		expect(after.data.map((a) => a.slug)).toEqual(["hidden"]);
 	});
 
@@ -305,7 +309,7 @@ describe("数据面路由", () => {
 			remote_agent_id: "agent_mock_assistant",
 		});
 		await services.catalog.setStatus("assistant", "listed");
-		const res = await app.request("/api/kit/agents/assistant");
+		const res = await app.request("/api/kit/agents/assistant", employeeRequest);
 		expect(res.status).toBe(200);
 		const { data } = (await res.json()) as {
 			data: { resources?: { tools: { name: string }[]; mcp_servers: unknown[] } };
@@ -318,7 +322,7 @@ describe("数据面路由", () => {
 		const { app, services } = makeApp();
 		await services.catalog.upsert({ slug: "ghost", display_name: "Ghost", remote_agent_id: "agent_unknown" });
 		await services.catalog.setStatus("ghost", "listed");
-		const unbound = (await (await app.request("/api/kit/agents/ghost")).json()) as {
+		const unbound = (await (await app.request("/api/kit/agents/ghost", employeeRequest)).json()) as {
 			data: Record<string, unknown>;
 		};
 		expect(unbound.data).not.toHaveProperty("resources");
@@ -332,7 +336,7 @@ describe("数据面路由", () => {
 			remote_agent_id: "agent_mock_assistant",
 		});
 		await services.catalog.setStatus("assistant", "listed");
-		const failed = (await (await app.request("/api/kit/agents/assistant")).json()) as {
+		const failed = (await (await app.request("/api/kit/agents/assistant", employeeRequest)).json()) as {
 			data: Record<string, unknown>;
 		};
 		expect(failed.data).not.toHaveProperty("resources");
@@ -920,9 +924,8 @@ describe("附件挂载语义（B1）", () => {
 
 	it("超过 KIT_UPLOAD_MAX_BYTES 的上传被拒（400），未超限正常 201", async () => {
 		const dataDir = mkdtempSync(join(tmpdir(), "kit-upload-"));
-		const config = loadConfig({
+		const config = routeTestConfig({
 			KIT_GATEWAY: "mock",
-			KIT_AUTH_MODE: "anonymous",
 			KIT_DATA_DIR: dataDir,
 			ADMIN_TOKEN: "t",
 			KIT_UPLOAD_MAX_BYTES: "8",

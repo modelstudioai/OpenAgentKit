@@ -9,6 +9,10 @@ const config = loadConfig({
 	KIT_GATEWAY: "mock",
 	KIT_DB_DRIVER: "sqlite",
 	KIT_DATA_DIR: join(process.cwd(), ".data-openapi"),
+	// 仅用于离线生成接口描述，生成过程不会请求 Realm。
+	KIT_OIDC_ISSUER: "https://openapi.invalid/realms/kit",
+	KIT_OIDC_CLIENT_ID: "kit-web",
+	KIT_OIDC_AUDIENCE: "kit-api",
 });
 const services = await openKitServices(config);
 try {

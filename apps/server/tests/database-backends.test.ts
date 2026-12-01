@@ -13,18 +13,18 @@ import type {
 } from "@openagentkit/sdk/protocol";
 import { expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
-import { loadConfig } from "../src/config.ts";
 import { createKitServices, openKitServices } from "../src/services/index.ts";
 import { connectDatabase } from "../src/store/connect.ts";
 import { createResourceDraftStore } from "../src/store/resource-drafts.ts";
 import { createUsageLimitStore } from "../src/store/usage-limits.ts";
+import { testConfig } from "./helpers/config.ts";
 
 async function exerciseBackend(backend?: { driver: "mysql" | "postgres"; url?: string }) {
 	const dataDir = await mkdtemp(join(tmpdir(), "kit-db-backend-"));
 	const suffix = randomUUID().slice(0, 12);
 	const admin = `admin-${suffix}`;
 	const password = "Backend!Test2026";
-	const config = loadConfig({
+	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		KIT_QUOTA_DEFAULT_MONTHLY: "180",

@@ -1,31 +1,17 @@
 # 为 Kit 接入 Keycloak 员工登录
 
-Kit Web 通过 Keycloak 的授权码与 PKCE S256 登录。Kit Server 校验该 Realm 签发的
-access token，并用 `(iss, sub)` 找到对应的 `member_id`。
+Kit Web 始终提供 Kit 成员密码和 Keycloak 企业登录。企业登录通过授权码与 PKCE S256 完成。
+Kit Server 校验 Realm 签发的 access token，并用 `(iss, sub)` 找到对应的 `member_id`。
 
 先核对当前仓库的 `.env.example`、`apps/server/README.md` 和实际运行的 Kit 服务。
 本地开发读取仓库根目录的 `.env.development`，生产启动读取 `.env.production`。
 部署时可由服务进程环境注入相同变量。已有配置按所选接入方式调整认证相关项。
 凭据通过本地配置或部署环境注入，示例和交付记录使用占位符。
 
-## 启用或关闭 Keycloak
-
-`KIT_KEYCLOAK_ENABLED` 默认为 `true`。需要关闭时，在 `.env.development` 中设置
-以下值，保存后重新运行启动命令。
-
-```dotenv
-KIT_KEYCLOAK_ENABLED=false
-```
-
-关闭后，开发脚本跳过本地 Keycloak 启动，Kit 停用 OIDC 登录和企业账号绑定。
-接入已有 Keycloak 时也适用。原 `KIT_AUTH_MODE=oidc` 会按 `member` 运行，
-员工使用 Kit 账号密码登录。
-
 ## 本地联动启动
 
 macOS 或 Linux 上，安装项目依赖后在仓库根目录运行 `pnpm dev server`。
-需要同时打开体验页和 Console 时运行 `pnpm dev`。默认开发配置或显式设置
-`KIT_AUTH_MODE=oidc` 且省略 `KIT_OIDC_ISSUER` 时，脚本会自动准备本地 Keycloak，
+需要同时打开体验页和 Console 时运行 `pnpm dev`。未配置外部 Realm 时，脚本会自动准备本地 Keycloak，
 创建或复用 `kit` Realm 和 `kit-web` 客户端。默认 issuer 为
 `http://127.0.0.1:8180/realms/kit`，API 受众为 `kit-api`。
 
@@ -41,7 +27,6 @@ macOS 或 Linux 上，安装项目依赖后在仓库根目录运行 `pnpm dev se
 这两个变量的相对路径从仓库根目录解析。
 
 ```dotenv
-KIT_AUTH_MODE=oidc
 KIT_KEYCLOAK_HOME=vendor/keycloak
 # KIT_KEYCLOAK_JAVA_HOME=vendor/java
 ```
@@ -61,17 +46,14 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
    Add to access token。使用 Kit 支持的 RS256 签名 JWT access token。
 4. 将以下变量填入 Kit 配置，按实际 Realm 和客户端修改。issuer 必须与 OIDC 发现文档
    中的 `issuer` 一致，使用 HTTPS，回环地址支持 HTTP。从本地联动切换到独立实例时，
-   移除 `KIT_KEYCLOAK_HOME`。已有成员可先配置三项 `KIT_OIDC_*` 并完成预绑定，再切换
-   `KIT_AUTH_MODE`。
+   移除 `KIT_KEYCLOAK_HOME`。独立运行 Kit Server 时必须提供以下三项。
 
    ```dotenv
-   KIT_AUTH_MODE=oidc
    KIT_OIDC_ISSUER=https://sso.example.com/realms/kit
    KIT_OIDC_CLIENT_ID=kit-web
    KIT_OIDC_AUDIENCE=kit-api
    ```
 
-   需要同时提供 Kit 成员密码登录时设置 `KIT_OIDC_PASSWORD_LOGIN=true`。
    认证配置变更后重启当前工作区的 Kit Server。
 
 ## 绑定成员与验收
@@ -81,7 +63,7 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
    令牌的 `sub`，默认与 Keycloak Users 页中的用户 ID 一致。绑定后重新发起企业登录，
    使用绑定生效后签发的令牌。
 2. 使用实际服务地址检查 `/healthz`、`/api/config` 和 Realm 的发现文档。确认
-   Kit 返回的 `data.auth.mode` 为 `oidc`，`data.auth.oidc` 中的 issuer 和客户端与
+   Kit 返回的 `data.auth.mode` 为 `oidc`、`data.auth.passwordLogin` 为 `true`，`data.auth.oidc` 中的 issuer 和客户端与
    预期一致。以下是默认本地端口的检查命令。
 
    ```bash
@@ -90,8 +72,8 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
    curl -fsS http://127.0.0.1:8180/realms/kit/.well-known/openid-configuration
    ```
 
-3. 用已绑定的测试账号从体验页完成「企业登录」。确认 `GET /api/kit/auth/me` 返回的
-   `data.member.member_id` 是预期成员。Kit Console 使用 `ADMIN_TOKEN`，没有 `.env.development`
+3. 使用同一测试成员分别执行账号密码登录和已绑定的「企业登录」。每次登录后通过
+   `GET /api/kit/auth/me` 确认 `data.member.member_id` 相同。Kit Console 使用 `ADMIN_TOKEN`，没有 `.env.development`
    时可由 `pnpm start:dev` 引导生成。
 
 ## 排查启动或登录失败

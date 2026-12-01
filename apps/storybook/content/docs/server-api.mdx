@@ -24,15 +24,15 @@ description: 数据面 /api/kit/*、控制面 /api/admin/*、SSE 协议与错误
 Identity 表示 Kit 请求主体，其稳定 `subjectId` 决定会话和上传文件归属；Provider 访问权限
 由服务端凭据决定。管理端与成员体验页使用各自的身份。
 
-独立服务默认 `KIT_AUTH_MODE=member`，必须登录后访问业务 API。成员密码登录提交 `{username,password}`，
+Kit Server 同时提供成员密码和企业登录，受保护的业务 API 均要求成员身份。密码登录提交 `{username,password}`，
 返回 `{data:{access_token,token_type:"Bearer",expires_at,member}}`，令牌 8 小时有效。
 HTTP、上传、下载和 SSE 统一携带 `Authorization: Bearer <access_token>`；不能使用百炼密钥。
 `me` 校验当前登录并返回 `{data:{identity,member,expires_at}}`；`logout` 撤销当前令牌并返回
 204。错误账号或密码统一 401，限流返回 429；认证响应禁止缓存。
 
 登录后 `subjectId` 为稳定 `member_id`，会话与用量按成员隔离。退出和到期关闭该令牌的 SSE；
-流内 `unauthorized` 不可重试。显式 `KIT_AUTH_MODE=anonymous` 仅用于匿名兼容；无效 Bearer
-不会回落匿名。配置可信 JWT 时可继续使用外部身份，但 sub 不能使用本地保留的 `member_` 前缀。
+流内 `unauthorized` 不可重试。企业登录使用已绑定的 Keycloak 账号及其 access token。
+缺少或无效的 Bearer 返回 401，企业身份尚未绑定返回 403。
 
 会话的归档/删除是破坏性动作，走两段式：先 `POST .../plan` 拿 `{ plan_id, confirm_token }`，
 再带令牌执行（空/畸形令牌 `400`，缺失/伪造/重放 `428`）。

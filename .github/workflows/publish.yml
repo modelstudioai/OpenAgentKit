@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Publish mode"
+        description: "先选上方分支。stable 只能选 main。channel 选要打包的分支。提交哈希和时间自动生成，不用填。"
         required: true
         type: choice
-        options: [channel, stable]
+        options: [stable, channel]
       channel:
-        description: "mode=channel 时必填。小写字母开头，只含小写、数字、短横线，2–31 字符。例如 preview。"
+        description: "只在 channel 模式填写名字，例如 preview。不要填哈希或时间。stable 留空。"
         required: false
         type: string
 

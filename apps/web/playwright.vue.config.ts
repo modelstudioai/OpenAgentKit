@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
+import { oidcEnv } from "./e2e/oidc-env.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const webVueDir = fileURLToPath(new URL("../web-vue", import.meta.url));
@@ -8,6 +9,7 @@ const channel = (process.env.KIT_E2E_CHANNEL || "chrome") as "chrome" | "chromiu
 /** Vue 体验页双跑：复用 React 的体验用例，仅替换前端与端口。 */
 export default defineConfig({
 	testDir: "./e2e",
+	metadata: { signedInMember: true },
 	testMatch: /(^|\/)(experience|vue-anchor|(?:browser-notification|chat-lifecycle)\.experience)\.spec\.ts$/,
 	timeout: 60_000,
 	expect: { timeout: 15_000 },
@@ -27,7 +29,7 @@ export default defineConfig({
 			env: {
 				KIT_ENV_FILE: "off",
 				KIT_GATEWAY: "mock",
-				KIT_AUTH_MODE: "anonymous",
+				...oidcEnv,
 				ADMIN_TOKEN: "e2e-token",
 				KIT_ADMIN_TOKENS: "e2e-auditor:auditor",
 				KIT_RATE_LIMIT_RPS: "100",

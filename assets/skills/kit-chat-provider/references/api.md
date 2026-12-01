@@ -831,7 +831,7 @@ export type SendMessageRequest = { text: string; skills?: string[] | undefined; 
 | `attachments` | 否 | `{ file_id: string; filename?: string \| undefined; mount_path?: string \| undefined; size?: number \| undefined; }[] \| undefined` |
 | `client_message_id` | 否 | `string \| undefined` |
 
-<!-- source-sha256: 10774f3370333f63260c2dcabd8a6b55600c1dee8ded68ca414578e167c02ac2; doc-sha256: 4c2b40f47124216a98f9ea6503bd98710fdfc352a86efbaf3b16868f14b4139a -->
+<!-- source-sha256: 10774f3370333f63260c2dcabd8a6b55600c1dee8ded68ca414578e167c02ac2; doc-sha256: a20737c65c067762a77c7188fc1367260e14dcde8c3f494d4ade3756db5dd87a -->
 
 ## SendMessageResponse
 
@@ -1161,7 +1161,7 @@ export type ClientOperations = { agent?: BackendOperation<[slug: string, signal?
 | `auth.me` | 否 | `any` |
 | `auth.logout` | 否 | `any` |
 
-<!-- source-sha256: f889584832ef86aac9f0354a7e6eca0672a1901ff7c46a04547f762d3d7a16e6; doc-sha256: 4c2b40f47124216a98f9ea6503bd98710fdfc352a86efbaf3b16868f14b4139a -->
+<!-- source-sha256: f889584832ef86aac9f0354a7e6eca0672a1901ff7c46a04547f762d3d7a16e6; doc-sha256: a20737c65c067762a77c7188fc1367260e14dcde8c3f494d4ade3756db5dd87a -->
 
 ## ClientOperation
 
@@ -1178,7 +1178,7 @@ export type ClientOperation = "agent" | "config" | "agents" | "plaza" | "usageLi
 ```
 
 
-<!-- source-sha256: f889584832ef86aac9f0354a7e6eca0672a1901ff7c46a04547f762d3d7a16e6; doc-sha256: 4c2b40f47124216a98f9ea6503bd98710fdfc352a86efbaf3b16868f14b4139a -->
+<!-- source-sha256: f889584832ef86aac9f0354a7e6eca0672a1901ff7c46a04547f762d3d7a16e6; doc-sha256: a20737c65c067762a77c7188fc1367260e14dcde8c3f494d4ade3756db5dd87a -->
 
 ## ExplicitKitClientOptions
 
@@ -1200,7 +1200,7 @@ import type { ExplicitKitClientOptions } from "@openagentkit/sdk/providers/kit";
 | `operations` | 是 | `ClientOperations` |
 | `chatProvider` | 否 | `ChatProvider \| undefined` |
 
-<!-- source-sha256: f889584832ef86aac9f0354a7e6eca0672a1901ff7c46a04547f762d3d7a16e6; doc-sha256: 4c2b40f47124216a98f9ea6503bd98710fdfc352a86efbaf3b16868f14b4139a -->
+<!-- source-sha256: f889584832ef86aac9f0354a7e6eca0672a1901ff7c46a04547f762d3d7a16e6; doc-sha256: a20737c65c067762a77c7188fc1367260e14dcde8c3f494d4ade3756db5dd87a -->
 
 ## createMemberSessionStorage
 
@@ -1217,7 +1217,7 @@ export function createMemberSessionStorage(baseUrl: string, getStorage: () => { 
 ```
 
 
-<!-- source-sha256: a9276ea062f185c6bd12f652590c3c3f2399fc90ccb652beeec628d4de57ab0e; doc-sha256: 4c2b40f47124216a98f9ea6503bd98710fdfc352a86efbaf3b16868f14b4139a -->
+<!-- source-sha256: a9276ea062f185c6bd12f652590c3c3f2399fc90ccb652beeec628d4de57ab0e; doc-sha256: a20737c65c067762a77c7188fc1367260e14dcde8c3f494d4ade3756db5dd87a -->
 
 ## normalizeMemberApiBaseUrl
 
@@ -1234,7 +1234,7 @@ export function normalizeMemberApiBaseUrl(value: string, origin: string): string
 ```
 
 
-<!-- source-sha256: a9276ea062f185c6bd12f652590c3c3f2399fc90ccb652beeec628d4de57ab0e; doc-sha256: 4c2b40f47124216a98f9ea6503bd98710fdfc352a86efbaf3b16868f14b4139a -->
+<!-- source-sha256: a9276ea062f185c6bd12f652590c3c3f2399fc90ccb652beeec628d4de57ab0e; doc-sha256: a20737c65c067762a77c7188fc1367260e14dcde8c3f494d4ade3756db5dd87a -->
 
 ## streamProtocolFrames
 

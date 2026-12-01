@@ -1,5 +1,14 @@
 # ADR-0032：Keycloak OIDC 与成员身份绑定
 
+## 状态更新
+
+员工端固定提供 Kit 成员密码登录和 Keycloak 企业登录，二者均以同一成员的 `member_id` 访问业务数据。
+本更新替代下文按部署切换登录方式、切换前预绑定的约定，以及 ADR-0011 中的匿名与外部 JWT 登录规则。
+开发与生产使用相同的用户认证合同。macOS / Linux 开发入口可联动本地 Keycloak，
+独立运行 Kit Server 需要提供 Realm issuer、Web 客户端 ID 和 API audience。
+原 `KIT_AUTH_MODE`、`KIT_KEYCLOAK_ENABLED` 和 `KIT_OIDC_PASSWORD_LOGIN` 均不再控制用户登录。
+服务端拒绝受保护数据面上的无身份请求。管理员可随时为已有成员绑定企业账号，成员也可直接使用其 Kit 密码登录。
+
 ## 背景
 
 员工需要使用企业身份登录 Kit，并继续使用原有成员的会话、附件与限额。部署还需支持在

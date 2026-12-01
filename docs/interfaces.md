@@ -18,9 +18,8 @@
 - 所有响应 `{ data }` 或 `{ error: { code, message, details? } }`；分页统一
   `{ data, next_page_token }`，cursor 是**不透明字符串**，不得转成数字页码。
 - 数据面 `/api/kit/*` 走终端用户 Identity（`subjectId`），控制面 `/api/admin/*` 走
-  管理员令牌。业务 API 按服务器认证模式校验 Bearer。只有显式 `KIT_AUTH_MODE=anonymous`
-  才允许无 Bearer 的匿名身份。无效 Bearer 返回 401。`member_` 前缀保留给 Kit 成员，
-  兼容外部 JWT 的 `sub` 禁用此前缀。
+  管理员令牌。受保护的业务 API 校验 Kit 密码登录签发的成员 Bearer 或已绑定的 Keycloak access token。
+  缺少凭据或 Bearer 无效返回 401。
 - Session 消息发送、stream 与审批 GET/POST 要求 `x-kit-protocol-version: 3.0.0`（接受 3.x），
   缺失或混版返回 409。`after` 是 Kit 传输游标，与 Provider `event_id/after_id` 分离。
 - 时间戳一律 ISO-8601 UTC。ID 一律透传 Provider 原值，kit 不自造 ID（除 catalog /
@@ -52,26 +51,23 @@
 | `health` | `GET /healthz` | 存活与 gateway 模式（`sdk` / `mock`） | ✅ |
 | `config.get` | `GET /api/config` | 运行时公开配置 `apiBaseUrl`、`protocolVersion`、`auth`、能力开关及 `branding: {productName, logoUrl?}`。认证字段见下文。品牌由管理端保存，上传 Logo 的 `logoUrl` 指向 `/api/branding/logo?v=<hash>`。**所有端启动必读，禁止假设同源** | ✅ |
 | `branding.logo` | `GET /api/branding/logo` | 公开读取管理端上传的 Logo 二进制；响应 Content-Type 为图片类型，CSP sandbox 隔离同源权限并禁止脚本及外部资源（允许 SVG 内联样式），设置 nosniff；hash 查询参数用于缓存破坏，长缓存 immutable；不存在返回 404；不参与身份与限流 | ✅ |
-| `auth.login` | `POST /api/kit/auth/login` | `{username,password}` → `{data:{access_token,token_type: Bearer,expires_at,member}}`。密码登录关闭时返回 403，错误凭据返回 401，登录限流返回 429。禁止缓存 | ✅ |
+| `auth.login` | `POST /api/kit/auth/login` | `{username,password}` → `{data:{access_token,token_type: Bearer,expires_at,member}}`。错误凭据返回 401，登录限流返回 429。禁止缓存 | ✅ |
 | `auth.logout` | `POST /api/kit/auth/logout` | 撤销请求携带的令牌在 Kit 的访问权并关闭对应 SSE，幂等 204。已过期令牌也可退出。Keycloak 会话继续有效 | ✅ |
 
 ## 成员认证
 
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
-| `auth.me` | `GET /api/kit/auth/me` | 恢复当前身份 `{data:{identity,member?,expires_at?}}`。密码和 OIDC 登录返回公开成员资料与有效期。兼容外部 JWT 返回 identity。无效、过期或已撤销令牌为 401，OIDC 身份未绑定为 403 | ✅ |
+| `auth.me` | `GET /api/kit/auth/me` | 恢复当前身份 `{data:{identity,member,expires_at}}`。密码和 OIDC 登录均返回公开成员资料与有效期。无效、过期或已撤销令牌为 401，OIDC 身份未绑定为 403 | ✅ |
 
-- 独立服务默认 `KIT_AUTH_MODE=member`。macOS / Linux 的开发入口可自动启用本地 OIDC。
-  体验页配置缺少 auth 时按必须登录处理。
-- `KIT_KEYCLOAK_ENABLED=false` 关闭 Keycloak 接入。配置为 `oidc` 的部署按 `member` 模式启动，
-  `auth.oidc` 省略，Console 停用企业绑定。
-- `auth.mode` 为 `member` 或 `anonymous` 时，`passwordLogin: true`。`oidc` 模式下，员工端使用
-  `auth.oidc: { issuer, clientId }` 登录。`KIT_OIDC_PASSWORD_LOGIN=true` 时 `passwordLogin: true`，
-  体验页同时提供两种登录。配置好 Keycloak 后即可在 Console 预绑定成员。
+- Kit Server 固定返回 `auth.mode: "oidc"`、`auth.passwordLogin: true` 和 `auth.oidc`。
+  员工端同时提供成员账号密码和企业登录，使用 `auth.oidc.issuer` 和 `clientId` 发起企业登录。
+  macOS / Linux 开发入口可自动准备本地 Realm。独立部署需提供 issuer、Web 客户端 ID 和 API audience。
+- 配套的 React 和 Vue 体验页在启动时校验上述配置。缺少 `auth`、返回 `member` 或 `anonymous` 模式、
+  或返回 `passwordLogin: false` 都会导致初始化失败。自建宿主使用的通用 SDK 仍可解析这些旧响应。
 - `auth.oidc.adminUsersUrl` 是创建用户页的 Keycloak 用户管理链接。Server 默认按 issuer 生成，
   可用 `KIT_KEYCLOAK_USERS_URL` 覆盖。兼容省略此字段的后端。
-- `oidc` 模式接受为员工端客户端和 Kit API 签发的 Keycloak access token，以及密码登录开启时
-  Kit 签发的成员令牌。企业账号未绑定返回
+- Kit Server 接受为员工端客户端和 Kit API 签发的 Keycloak access token，以及 Kit 密码登录签发的成员令牌。企业账号未绑定返回
   `403 forbidden`（`details.reason = member_not_bound`）。公钥暂时不可用返回可重试
   `502 provider_error`。Kit 依据经过验证的 `iss` 和 `sub` 找到已有成员。
 - 用户名 trim 后忽略大小写；密码不 trim。登录未知账号与错误密码使用相同错误，错误消息、
@@ -102,7 +98,7 @@
 | `sessions.plan` | `POST /api/kit/sessions/:sessionId/plan` | `{ action: archive\|delete }` → `{ plan_id, confirm_token, destructive, expires_at, diff }`；会话级破坏性动作的第一段 | ✅ |
 | `sessions.archive` | `POST /api/kit/sessions/:sessionId/archive` | `{ plan_id, confirm_token }` → 归档；空令牌 400、伪造/重放令牌 428 | ✅ |
 | `sessions.delete` | `DELETE /api/kit/sessions/:sessionId` | `{ plan_id, confirm_token }` → 删除 Provider 会话 + 本地索引；同上闸门。真实本地成员的 experience 会话必须先确认执行结束并持久化用量快照，失败 409 提示重试；已删除快照继续计入成员统计 | ✅ |
-| `sessions.messages.send` | `POST /api/kit/sessions/:sessionId/messages` | `{ text, skills?, client_message_id?, attachments? }` → 发送并触发流式。会话关联的智能体已删除或 slug 无目录行（旧硬删孤儿）时 403 `forbidden`（会话保留只读，可回看历史）；下架未删不受影响。`skills` 为技能 token 授权名单（ADR-0016，从正文输入标记派生）：发送服务层在 mock/live 共用路径上把名单内技能名的 `/name` 输入标记转为协议 token `[使用 Skill:name]`（未授权名原样保留，无 skills 不改写），详见 `docs/protocol.md` 技能 token 节。`attachments` 非空时先经 SDK 公开 API 运行时挂载进 sandbox 再发送（发送失败自动卸载回滚；未就绪 409 `conflict` 可重试；非本人上传 404），详见 `docs/protocol.md`。订阅就绪及工具审批校验后，本地成员检查月度与日度 Token/执行时长，超限 403 `quota_exceeded`（月度 details 含 metric/month/limit/used/remaining/reset_at，日度含 period:"day"/day/reset_at，其余同），指标不可确认或上一轮未结束返回 409。随后记录 1 Turn，匿名/JWT 仍检查 Credits；前置拒绝不写账本，成功受理的 `client_message_id` 重放不重复发送或计量 | ✅ |
+| `sessions.messages.send` | `POST /api/kit/sessions/:sessionId/messages` | `{ text, skills?, client_message_id?, attachments? }` → 发送并触发流式。会话关联的智能体已删除或 slug 无目录行（旧硬删孤儿）时 403 `forbidden`（会话保留只读，可回看历史）；下架未删不受影响。`skills` 为技能 token 授权名单（ADR-0016，从正文输入标记派生）：发送服务层在 mock/live 共用路径上把名单内技能名的 `/name` 输入标记转为协议 token `[使用 Skill:name]`（未授权名原样保留，无 skills 不改写），详见 `docs/protocol.md` 技能 token 节。`attachments` 非空时先经 SDK 公开 API 运行时挂载进 sandbox 再发送（发送失败自动卸载回滚；未就绪 409 `conflict` 可重试；非本人上传 404），详见 `docs/protocol.md`。订阅就绪及工具审批校验后，本地成员检查月度与日度 Token/执行时长，超限 403 `quota_exceeded`（月度 details 含 metric/month/limit/used/remaining/reset_at，日度含 period:"day"/day/reset_at，其余同），指标不可确认或上一轮未结束返回 409。随后记录 1 Turn；前置拒绝不写账本，成功受理的 `client_message_id` 重放不重复发送或计量 | ✅ |
 | `sessions.interrupt` | `POST /api/kit/sessions/:sessionId/interrupt` | 中断当前 Turn | ✅ |
 | `sessions.events.list` | `GET /api/kit/sessions/:sessionId/events` | 完整快照历史分页，`?after_id=&limit=&page_token=` | ✅ |
 | `sessions.threads.list` | `GET /api/kit/sessions/:sessionId/threads` | 子 Agent 线程摘要分页，`?limit=&page_token=`；校验本人 experience Session，SDK 查询并按绑定版本补充 Agent 名称 | ✅ |
@@ -114,8 +110,8 @@
 | `files.status` | `GET /api/kit/files/:fileId` | 本人上传附件的安全扫描状态 → `{ file_id, status, available }`（`checking → available`，实测 15~20s）；越权 / 非本人上传 404。客户端在上传后轮询到 `available` 再发送，服务端发送前的扫描闸门保留为兜底 | ✅ |
 | `files.download` | `GET /api/kit/files/:fileId/download` | 鉴权代理下载：本人上传文件可直接下载；Artifact 须带 `?session_id=`，验证本人 Session 的 Provider 事件历史确有该文件，或它出现在该会话的 Files 产物清单（`scope_id=sessionId`）中；越权 / 无归属证据 404，屏蔽预签名 URL | ✅ |
 | `plaza.get` | `GET /api/kit/plaza` | 广场视图：已上架条目 + 每条目 `stats{mine,turns_30d,last_used_at}` + 顶层 `featured[]`/`popular[]`/`categories[]`；`?category=&q=` 过滤；popular 无用量数据时回退 ordering | ✅ |
-| `quota.get` | `GET /api/kit/quota` | 匿名/JWT 的兼容月度 Credits；本地成员只返回 Turn 运营计数，Credits 限额为不限量，应使用 `usageLimits.get` 查询有效限额；`?days=`（1..400，缺省 30）指定 `daily` 逐日 Turns 窗口（年维度热力一次查询近 53 周） | ✅ |
-| `usageLimits.get` | `GET /api/kit/usage-limits` | 当前本地成员 `{data: MemberUsageLimitView}`（含 `daily` 逐日增量供每日用量热力及 `day_state` 今日限额状态；`?days=`（1..400，缺省 30）指定 daily 窗口长度，含今天 UTC 零值补全）；匿名/JWT 返回 `{data:null}`，失败不得解释为非成员；禁止缓存 | ✅ |
+| `quota.get` | `GET /api/kit/quota` | 旧身份的兼容月度 Credits 口径；当前成员返回 Turn 运营计数，Credits 限额为不限量，应使用 `usageLimits.get` 查询有效限额；`?days=`（1..400，缺省 30）指定 `daily` 逐日 Turns 窗口（年维度热力一次查询近 53 周） | ✅ |
+| `usageLimits.get` | `GET /api/kit/usage-limits` | 当前本地成员 `{data: MemberUsageLimitView}`（含 `daily` 逐日增量供每日用量热力及 `day_state` 今日限额状态；`?days=`（1..400，缺省 30）指定 daily 窗口长度，含今天 UTC 零值补全）；受保护接口要求有效成员身份，失败不得解释为非成员；禁止缓存 | ✅ |
 | `quota.requests.create` | `POST /api/kit/quota/requests` | 提交提额申请 `{requested_credits, reason?}`；已有 pending 时 409 `request_pending` | ✅ |
 | `quota.requests.list` | `GET /api/kit/quota/requests` | 我的申请历史 | ✅ |
 
@@ -422,7 +418,7 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
 | --- | --- | --- | --- |
 | `admin.members.list` | `GET /api/admin/members` | 本地成员公开资料、`groups` 摘要与 `usage_summary`；`?search=&limit=&page_token=` 搜索并以不透明游标分页；先返回缓存，按需后台刷新当前页成员的全部会话；不返回密码或派生值 | ✅ |
 | `admin.members.get` | `GET /api/admin/members/:memberId` | 按稳定 ID 返回 `{data: MemberView}` 公开资料，供成员用量深链恢复；管理员与 auditor 可读，不存在返回 404，不返回密码或派生值 | ✅ |
-| `admin.members.create` | `POST /api/admin/members` | 创建成员，字段含 `username`、`display_name`、可选 `email`、`auth_type: local`、`password_mode: auto\|custom` 和可选 `oidc_binding: {sub}`。custom 须带 `password`。密码登录关闭时传 custom、未配置 Keycloak 时传绑定，均返回 400。成功返回 `{data:{member,initial_password?,oidc_binding?}}`，初始密码仅在启用密码登录且选择 auto 时返回。重名或企业账号已有绑定返回 `409 conflict` | ✅ |
+| `admin.members.create` | `POST /api/admin/members` | 创建成员，字段含 `username`、`display_name`、可选 `email`、`auth_type: local`、`password_mode: auto\|custom` 和可选 `oidc_binding: {sub}`。custom 须带 `password`。成功返回 `{data:{member,initial_password?,oidc_binding?}}`，初始密码仅在选择 auto 时返回。重名或企业账号已有绑定返回 `409 conflict` | ✅ |
 | `admin.members.oidcBinding.get` | `GET /api/admin/members/:memberId/oidc-binding` | 查询当前配置的 Realm 绑定，返回 `{data:{issuer,sub,member_id,bound_at}}` 或 `{data:null}`；admin 和 auditor 可读 | ✅ |
 | `admin.members.oidcBinding.put` | `PUT /api/admin/members/:memberId/oidc-binding` | `{sub}` 绑定已有成员；同一绑定重复提交幂等，成员或 Keycloak 用户已有其他绑定返回 409；仅 admin 可写 | ✅ |
 | `admin.members.oidcBinding.delete` | `DELETE /api/admin/members/:memberId/oidc-binding` | 解绑当前 Realm，幂等 204；撤销该绑定的访问权并关闭对应 SSE；仅 admin 可写 | ✅ |
@@ -441,12 +437,12 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
   数字；唯一约束在数据库执行。显示名称去首尾空格后非空且不超过 32 字符。
 - 自定义密码为 8–32 个非空格 ASCII 字符，须同时含大写、小写、数字和特殊字符，且不能
   包含用户名（忽略大小写）。自动生成密码遵循相同规则；密码不 trim、不落明文、不进错误详情。
-- 创建响应禁止缓存。密码登录模式的自动密码仅在创建成功页显示一次，自定义密码不回传。
-  仅使用 OIDC 时，管理员完成 Keycloak 绑定后成员即可登录。密码重置、删除与停用待实现。
+- 创建响应禁止缓存。自动密码仅在创建成功页显示一次，自定义密码不回传。
+  已创建的成员可用 Kit 密码登录，完成 Keycloak 绑定后也可使用企业登录。密码重置、删除与停用待实现。
 - GET / POST 均要求管理端身份，`auditor` 可以查询但不能创建。`member_id` 是 Kit 成员 ID，
   登录后作为 `subjectId`，不自动迁移既有匿名会话或 Credits。
 - 创建时提交 `oidc_binding` 会在同一事务内创建成员并保存绑定，成功后回传绑定信息。绑定失败时整笔回滚。
-  已有成员的绑定接口要求配置 Keycloak Realm 和已有成员，否则返回 404。绑定标识是
+  已有成员的绑定接口在目标成员不存在时返回 404。绑定标识是
   Realm 内大小写敏感的 `sub`，须由管理员核实。换绑时先解绑，随后使用绑定后新签发的 access token。
   绑定和解绑有审计记录并保留账号、会话、用量与限额。
 
@@ -561,7 +557,7 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
 
 以下服务端接口保留兼容；管理员端「用量」展示 Session 用量及 Token/执行时长限额，不提供
 Credits 政策、审批、override 或加油包操作。本地成员使用新月度限额，不受这些 Credits 配置
-控制；匿名/JWT 的 Credits 展示、申请和限制保留原合同。
+控制。匿名/JWT 的 Credits 记录沿用历史口径。
 
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |

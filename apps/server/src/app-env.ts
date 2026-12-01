@@ -46,7 +46,7 @@ export interface KitServices {
 	presetPacks: PresetPackService;
 	memberUsage: MemberUsageService;
 	memberAuth: MemberAuthService;
-	oidcAuth?: OidcAuthService;
+	oidcAuth: OidcAuthService;
 	files: FileService;
 	eval: EvalService;
 	resourceDrafts: ResourceDraftService;
@@ -79,7 +79,5 @@ export interface AppEnv {
 		/** 本地登录态的服务端记录，不包含 Bearer token 原文。 */
 		memberSession?: MemberSessionRecord;
 		oidcMember?: OidcMemberGrant;
-		/** 本地登录 / 可信 JWT 的截止时间，供流式连接主动到期。 */
-		authExpiresAt?: string;
 	};
 }

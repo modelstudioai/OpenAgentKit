@@ -42,7 +42,8 @@ pnpm dev server
 pnpm start
 ```
 
-`pnpm start` 读取已有的 `.env.production`。文件不存在时退出，不从旧 `.env` 复制，也不进入开发引导。也可以先构建再直接运行：
+`pnpm start` 读取已有的 `.env.production`。在该文件或进程环境中提供 Keycloak 的 issuer、客户端 ID 和 API audience。
+文件不存在时退出，不从旧 `.env` 复制，也不进入开发引导。也可以先构建再直接运行：
 
 ```bash
 pnpm --filter @openagentpack/kit-server build
@@ -68,9 +69,6 @@ node apps/server/dist/bin.js
 | `BAILIAN_API_KEY` | 空 | 百炼凭据，仅存在于服务端 |
 | `BAILIAN_BASE_URL` / `BAILIAN_WORKSPACE_ID` | 空 | 二选一，用于定位 workspace |
 | `KIT_GATEWAY` | `auto` | `auto` 有凭据走 SDK、否则 mock；也可显式 `mock` / `sdk` |
-| `KIT_AUTH_MODE` | 开发入口 `oidc`，独立服务 `member` | macOS / Linux 开发时可显式选 `member` 或 `anonymous` |
-| `KIT_KEYCLOAK_ENABLED` | `true` | 设为 `false` 时关闭本地 Keycloak 联动启动与 OIDC 接入，`oidc` 回到 `member` 登录 |
-| `KIT_OIDC_PASSWORD_LOGIN` | `false` | 在 `oidc` 模式下设为 `true`，体验页同时提供 Kit 用户名密码和企业登录 |
 | `KIT_OIDC_ISSUER` | 空 | Keycloak Realm issuer，形如 `https://sso.example.com/realms/kit` |
 | `KIT_OIDC_CLIENT_ID` | 空 | Web 的公开 OIDC 客户端 ID |
 | `KIT_OIDC_AUDIENCE` | 空 | Kit API 的 access token audience，须与 Web 客户端 ID 不同 |
@@ -114,7 +112,7 @@ issuer。部署说明见 [Keycloak Docker 快速开始](https://www.keycloak.org
    Console 源。Keycloak 默认用 RS256，使用包含 `sub`、`jti` 和 `azp` 的常规 JWT access token。
 3. 为客户端添加 Audience mapper。将 Included Custom Audience 设置为 `kit-api`，
    开启 Add to access token，关闭 Add to ID token。
-4. 在 Kit 配置中加入这三个变量并重启，保持现有登录模式完成预绑定：
+4. 在开发配置 `.env.development` 或生产配置 `.env.production` 中填写这三项并重启 Kit Server：
 
    ```dotenv
    KIT_OIDC_ISSUER=http://127.0.0.1:8080/realms/kit
@@ -124,28 +122,26 @@ issuer。部署说明见 [Keycloak Docker 快速开始](https://www.keycloak.org
 
    issuer 须与 Keycloak 的 discovery 文档和令牌 `iss` 精确一致。HTTP 仅支持回环地址。
 5. 在 Kit Console 的「创建用户」中填写 Keycloak Users 页中的用户 ID（默认 `sub`），
-   一次提交即可创建成员并绑定。已有成员可在成员列表选择「企业绑定」。绑定完成后设置 `KIT_AUTH_MODE=oidc` 并重启 Kit，
-   体验页即可使用「企业登录」。换绑后需使用绑定完成后签发的令牌。
+   一次提交即可创建成员并绑定。已有成员可在成员列表选择「企业绑定」。绑定后该成员可以从体验页选择「企业登录」，
+   使用绑定完成后签发的令牌。成员也可以直接使用 Kit 用户名和密码登录。
 
 创建用户页的 Keycloak 链接默认沿用 `KIT_OIDC_ISSUER` 的域名、端口和路径前缀，打开对应 Realm 的用户管理页。
 如果 Keycloak 配置了独立管理域名或管理入口，在 Kit Server 设置 `KIT_KEYCLOAK_USERS_URL` 指向完整用户管理页，例如
 `"https://sso-admin.example.com/admin/master/console/#/kit/users"`。在 `.env.development` 或 `.env.production` 中用引号保留 `#` 后的路由。
 
-如需同时提供 Kit 成员密码和企业登录，在对应的模式文件设置 `KIT_OIDC_PASSWORD_LOGIN=true` 并重启 Server。
-成员密码由 Kit Console 创建成员时设置，企业登录沿用 Keycloak 用户与成员绑定。
+升级已有部署时，原有登录方式开关不再生效。员工端固定提供成员密码和企业登录，受保护的数据面请求均须携带有效成员凭据。
 
 员工退出只结束本次 Kit 登录，Keycloak SSO 会话继续有效。接入钉钉或飞书时，在 Keycloak
 配置上游身份代理并将上游账号关联到已绑定的 Realm 用户，Kit 侧继续校验同一 issuer 和 subject。
 
 ### 开发时联动启动
 
-macOS / Linux 的开发入口在未配置认证模式和 issuer 时默认启用本地 OIDC。
+macOS / Linux 的开发入口在未指定外部 Realm 时准备本地 Keycloak。
 Keycloak 监听 `127.0.0.1:8180`，自动创建缺失的 `kit` Realm 和 `kit-web` 客户端。
 客户端使用 PKCE S256 与 `kit-api` audience。Web 与本地 Keycloak 共用 `KIT_WEB_DEV_PORT`，
 React 体验页默认使用 5173，Vue 体验页使用 5175。两端均登记 localhost 与 127.0.0.1 的精确回跳地址。端口被占用时 Web 启动会报错，
 可在 `.env.development` 或启动命令中指定其他端口。首次启动会登记对应地址，后续启动也会补齐已有本地客户端
-的回跳地址和 Web Origin。只配置 `KIT_AUTH_MODE=oidc` 也会采用这些默认值。
-设置 `KIT_KEYCLOAK_ENABLED=false` 后，启动器直接启动 Kit Server，`oidc` 模式使用 Kit 成员登录。
+的回跳地址和 Web Origin。
 
 首次运行用 `curl` 从 GitHub 下载固定版本的 Keycloak（约 166 MiB），通过 SHA-256 校验后用
 `tar` 解压。已有 Java 17、21 或 25 会被复用。macOS 和使用 glibc 的 Linux 在 x64 / arm64 上
@@ -155,8 +151,7 @@ React 体验页默认使用 5173，Vue 体验页使用 5175。两端均登记 lo
 重启时复用这些文件以及已有的 Realm 和客户端。
 
 已有本地实例可在 `.env.development` 指定包含 `bin/kc.sh` 的 `KIT_KEYCLOAK_HOME`、回环 issuer 和
-`KIT_KEYCLOAK_ADMIN_FILE`，以便启动时查询和补齐资源。设置 `KIT_AUTH_MODE=member` 或
-`anonymous` 即可使用对应的开发登录模式。接入独立部署的 Keycloak 时，填写完整 OIDC 连接参数。
+`KIT_KEYCLOAK_ADMIN_FILE`，以便启动时查询和补齐资源。接入独立部署的 Keycloak 时，填写完整 OIDC 连接参数。
 
 Realm 就绪后以 `tsx watch` 启动 Kit Server。先在 Keycloak 创建员工账号，再在 Kit Console
 创建或编辑企业绑定。源码热重启只重启 Kit，退出开发命令会结束本次启动的 Keycloak 进程。

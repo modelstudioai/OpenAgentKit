@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.ts";
-import { loadConfig } from "../src/config.ts";
 import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { employeeRequest, routeTestConfig } from "./helpers/route-subject.ts";
 
 /**
  * 服务端健壮性与管控面：角色分离、限流、请求体上限、附件扫描闸门、指标暴露。
@@ -13,9 +13,8 @@ import { openDatabase } from "../src/store/db.ts";
  */
 function makeApp(env: Record<string, string> = {}) {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-hardening-"));
-	const config = loadConfig({
+	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
-		KIT_AUTH_MODE: "anonymous",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "admin-token",
 		...env,
@@ -192,7 +191,7 @@ describe("指标暴露", () => {
 		const { app, services } = makeApp({ KIT_RATE_LIMIT_RPS: "1000", KIT_RATE_LIMIT_BURST: "1000" });
 		await services.catalog.upsert({ slug: "assistant", display_name: "A", remote_agent_id: "agent_mock" });
 		await services.catalog.setStatus("assistant", "listed");
-		await app.request("/api/kit/agents");
+		await app.request("/api/kit/agents", employeeRequest);
 		await app.request("/api/kit/sessions", {
 			method: "POST",
 			headers: { ...json, cookie: "kit_subject=metrics" },
@@ -263,7 +262,7 @@ describe("上下架确认闸门（AGENTS.md 红线：上下架必须 plan → �
 		expect(replay.status).toBe(428);
 
 		// 上架后数据面可见（闸门不影响正常链路）
-		const kit = (await (await app.request("/api/kit/agents")).json()) as { data: { slug: string }[] };
+		const kit = (await (await app.request("/api/kit/agents", employeeRequest)).json()) as { data: { slug: string }[] };
 		expect(kit.data.map((a) => a.slug)).toEqual(["assistant"]);
 	});
 
@@ -334,7 +333,7 @@ describe("上架条目：展示信息编辑与删除闸门", () => {
 		expect(data.ordering).toBe(5);
 
 		// 体验页读的是同一份 catalog：开场白与示例问题即时生效
-		const kit = (await (await app.request("/api/kit/agents/assistant")).json()) as {
+		const kit = (await (await app.request("/api/kit/agents/assistant", employeeRequest)).json()) as {
 			data: { opening_remarks?: string; suggested_prompts: string[] };
 		};
 		expect(kit.data.opening_remarks).toBe("你好，我是助手");
@@ -422,11 +421,11 @@ describe("CORS 接线（壳用 127.0.0.1 随机端口访问 server）", () => {
 	it("loopback 随机端口回显 allow-origin；外站不回显", async () => {
 		const { app } = makeApp();
 		const shell = await app.request("/api/kit/agents", { headers: { origin: "http://127.0.0.1:41237" } });
-		expect(shell.status).toBe(200);
+		expect(shell.status).toBe(401);
 		expect(shell.headers.get("access-control-allow-origin")).toBe("http://127.0.0.1:41237");
 
 		const outside = await app.request("/api/kit/agents", { headers: { origin: "https://evil.example.com" } });
-		expect(outside.status).toBe(200); // 请求本身不拦（无凭据的公开列表），但不给跨源许可
+		expect(outside.status).toBe(401);
 		expect(outside.headers.get("access-control-allow-origin")).toBeNull();
 	});
 

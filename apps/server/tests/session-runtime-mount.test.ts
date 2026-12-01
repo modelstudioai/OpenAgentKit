@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
-import { loadConfig } from "../src/config.ts";
 import { DEFAULT_MOUNT_PREFIX } from "../src/services/attachments.ts";
 import { createKitServices } from "../src/services/index.ts";
 import { createSessionService } from "../src/services/sessions.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { testConfig } from "./helpers/config.ts";
+import { routeTestConfig } from "./helpers/route-subject.ts";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -23,7 +24,7 @@ const headersFor = (subjectId: string) => ({ cookie: `kit_subject=${subjectId}` 
 async function makeServices() {
 	const directory = mkdtempSync(join(tmpdir(), "kit-runtime-mount-"));
 	cleanup.push(() => rmSync(directory, { recursive: true, force: true }));
-	const config = loadConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory, ADMIN_TOKEN: "test-admin" });
+	const config = testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory, ADMIN_TOKEN: "test-admin" });
 	const db = openDatabase(directory);
 	cleanup.push(() => db.close());
 	const services = createKitServices(config, db);
@@ -39,9 +40,8 @@ async function makeServices() {
 async function makeApp() {
 	const directory = mkdtempSync(join(tmpdir(), "kit-mount-route-"));
 	cleanup.push(() => rmSync(directory, { recursive: true, force: true }));
-	const config = loadConfig({
+	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
-		KIT_AUTH_MODE: "anonymous",
 		KIT_DATA_DIR: directory,
 		ADMIN_TOKEN: "admin-token",
 	});

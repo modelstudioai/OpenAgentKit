@@ -18,7 +18,7 @@ test("最近：全局每页十条，触底追加去重，切换会话保留已�
 	const other = `${prefix}-other`;
 	await seedListedAgent(request, current, current);
 	await seedListedAgent(request, other, other);
-	const created = await page.request.post("/api/kit/sessions", { data: { agent_slug: other, title: "最近历史 20" } });
+	const created = await request.post("/api/kit/sessions", { data: { agent_slug: other, title: "最近历史 20" } });
 	expect(created.ok()).toBe(true);
 	const { data: detail } = await created.json();
 	const sessions = rows(other, 25);
@@ -133,7 +133,7 @@ test("最近：从广场打开后保持来源高亮，分组与抽屉切换不�
 	const slug = `recent-selection-${Date.now()}`;
 	const title = `${slug} history`;
 	await seedListedAgent(request, slug, slug);
-	const created = await page.request.post("/api/kit/sessions", { data: { agent_slug: slug, title } });
+	const created = await request.post("/api/kit/sessions", { data: { agent_slug: slug, title } });
 	expect(created.ok()).toBe(true);
 	const { data: session } = await created.json();
 	await page.goto("/");
