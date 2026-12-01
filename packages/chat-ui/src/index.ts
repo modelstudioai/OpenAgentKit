@@ -57,6 +57,8 @@ export {
 	BookIcon,
 	BrainIcon,
 	BrandBilibiliIcon,
+	BrandGithubIcon,
+	DownloadIcon,
 	EditIcon,
 	FileDescriptionIcon,
 	type IconProps,
@@ -86,7 +88,7 @@ export {
 	type LayoutSidebarControls,
 } from "./components/layout/index.tsx";
 export { type LayoutStrings, layoutStrings } from "./components/layout/strings.ts";
-export { Markdown } from "./components/markdown/index.tsx";
+export { Markdown, type MarkdownVariant } from "./components/markdown/index.tsx";
 export { type MarkdownStrings, markdownStrings } from "./components/markdown/strings.ts";
 export {
 	Menu,
@@ -116,6 +118,12 @@ export {
 	messageListSkeletonStrings,
 } from "./components/message-skeleton/strings.ts";
 export { type MeterBarStrings, meterBarStrings } from "./components/meter-bar/strings.ts";
+export {
+	ModelSelector,
+	type ModelSelectorOption,
+	type ModelSelectorProps,
+} from "./components/model-selector/index.tsx";
+export { type ModelSelectorStrings, modelSelectorStrings } from "./components/model-selector/strings.ts";
 export { PillButton } from "./components/pill-button/index.tsx";
 export { ActivityHeatmap, CategoryTabs, MeterBar, PlazaCard, type PlazaTabId } from "./components/plaza/index.ts";
 export { type PlazaCardStrings, plazaCardStrings } from "./components/plaza-card/strings.ts";

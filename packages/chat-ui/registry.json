@@ -185,6 +185,17 @@
       "deps": ["kit-i18n"],
       "extraFiles": ["src/components/meter-bar/strings.ts"]
     },
+    "model-selector": {
+      "file": "src/components/model-selector/index.tsx",
+      "deps": ["kit-i18n", "menu"],
+      "extraFiles": [
+        "src/components/model-selector/strings.ts",
+        "src/components/model-selector/defaults.tsx",
+        "src/components/model-selector/brand-icons.tsx",
+        "src/components/model-selector/mode-icons.tsx"
+      ],
+      "npmDependencies": ["@radix-ui/react-dropdown-menu"]
+    },
     "activity-heatmap": {
       "file": "src/components/activity-heatmap/index.tsx",
       "deps": ["kit-i18n"],
