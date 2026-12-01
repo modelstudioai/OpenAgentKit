@@ -33,6 +33,7 @@ import {
 	Tooltip,
 } from "@openagentpack/kit-chat-ui-vue";
 import { computed, defineComponent, nextTick, onScopeDispose, ref, type VNode, watch } from "vue";
+import { AGENT_AVATARS } from "../../../../web/src/lib/agent-avatars.ts";
 import { useTranslation } from "../../i18n/index.ts";
 import { formatBeijingTime } from "../../lib/beijing-time.ts";
 import { type Branding, DEFAULT_BRAND_PRODUCT_NAME } from "../../lib/branding.ts";
@@ -709,19 +710,19 @@ watch(
 				<template #header>
 					<div class="flex min-h-14 shrink-0 items-center gap-3 px-5 py-3">
 						<img
-							v-if="branding.logoUrl && !brandLogoFailed"
+							v-if="!brandLogoFailed"
 							data-testid="brand-logo"
-							:src="brandLogoSrc(branding.logoUrl)"
+							:src="branding.logoUrl ? brandLogoSrc(branding.logoUrl) : AGENT_AVATARS[0]"
 							alt=""
 							aria-hidden="true"
-							class="size-8 shrink-0 rounded-[var(--kit-radius-sm)] object-contain"
+							class="size-5 shrink-0 rounded-[var(--kit-radius-sm)] object-contain"
 							@error="brandLogoFailed = true"
 						/>
 						<div
 							v-else
 							data-testid="brand-logo-fallback"
 							aria-hidden="true"
-							class="grid size-8 shrink-0 place-items-center rounded-[var(--kit-radius-sm)] bg-[var(--kit-fg)] text-[length:var(--kit-text-label)] font-semibold text-[var(--kit-bg)]"
+							class="grid size-5 shrink-0 place-items-center rounded-[var(--kit-radius-sm)] bg-[var(--kit-fg)] text-[length:var(--kit-text-label)] font-semibold text-[var(--kit-bg)]"
 						>
 							{{ (branding.productName.trim() || "K").charAt(0).toUpperCase() }}
 						</div>

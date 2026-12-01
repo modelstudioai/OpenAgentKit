@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AgentSummary } from "@openagentkit/sdk/protocol";
-import { EmptyState, ErrorState, isIconImageSource, Sender } from "@openagentpack/kit-chat-ui-vue";
+import { EmptyState, ErrorState, Sender } from "@openagentpack/kit-chat-ui-vue";
 import { computed, nextTick, onScopeDispose, ref } from "vue";
 import { useTranslation } from "../../i18n/index.ts";
 
@@ -110,13 +110,6 @@ onScopeDispose(() => {
 								@click="open ? closePanel() : openPanel()"
 							>
 								<template v-if="selected">
-									<img
-										v-if="isIconImageSource(selected.icon)"
-										:src="selected.icon"
-										alt=""
-										class="size-[30px] object-contain"
-									/>
-									<span v-else aria-hidden="true" class="text-[30px] leading-none">{{ selected.icon ?? "🤖" }}</span>
 									<span :class="NAME_TEXT">{{ selected.display_name }}</span>
 								</template>
 								<template v-else><span :class="NAME_TEXT">{{ t("newChat.pickTrigger") }}</span></template>
@@ -161,7 +154,7 @@ onScopeDispose(() => {
 									v-if="filtered.length > 0"
 									role="listbox"
 									:aria-label="t('newChat.listAria')"
-									class="max-h-70 overflow-y-auto"
+									class="flex max-h-70 flex-col gap-0.5 overflow-y-auto"
 								>
 									<div v-for="agent in filtered" :key="agent.slug">
 										<button
@@ -174,27 +167,30 @@ onScopeDispose(() => {
 											@click="pick(agent)"
 										>
 											<span class="flex min-w-0 flex-1 flex-col gap-0.5">
-												<span
-													class="truncate text-[length:var(--kit-text-label)] leading-5 font-semibold text-[var(--kit-fg)]"
-													>{{ agent.display_name }}</span
-												>
+												<!-- 对号随名称行对齐（设计稿）：不放在整行 items-center 的层。 -->
+												<span class="flex items-center gap-2">
+													<span
+														class="min-w-0 flex-1 truncate text-[length:var(--kit-text-label)] leading-5 font-semibold text-[var(--kit-fg)]"
+														>{{ agent.display_name }}</span
+													>
+													<span class="grid size-5 shrink-0 place-items-center text-[var(--kit-focus)]">
+														<svg
+															aria-hidden="true"
+															viewBox="0 0 18 18"
+															fill="none"
+															stroke="currentColor"
+															stroke-width="1.1"
+															:class="selected?.slug === agent.slug ? 'block' : 'hidden'"
+														>
+															<path stroke-linecap="round" stroke-linejoin="round" d="m3.4 9.6 3.6 3.6 7.6-8.4" />
+														</svg>
+													</span>
+												</span>
 												<span
 													v-if="agent.description"
 													class="truncate text-[length:var(--kit-text-caption)] leading-[18px] text-[var(--kit-fg-muted)]"
 													>{{ agent.description }}</span
 												>
-											</span>
-											<span class="grid size-5 shrink-0 place-items-center text-[var(--kit-focus)]">
-												<svg
-													aria-hidden="true"
-													viewBox="0 0 18 18"
-													fill="none"
-													stroke="currentColor"
-													stroke-width="1.1"
-													:class="selected?.slug === agent.slug ? 'block' : 'hidden'"
-												>
-													<path stroke-linecap="round" stroke-linejoin="round" d="m3.4 9.6 3.6 3.6 7.6-8.4" />
-												</svg>
 											</span>
 										</button>
 									</div>
