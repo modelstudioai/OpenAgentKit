@@ -8,6 +8,35 @@ export type IconProps = SVGProps<SVGSVGElement> & {
 	color?: string;
 };
 
+export function ArrowDownIcon({ size = 16, color, style, ...rest }: IconProps) {
+	return (
+		<svg
+			viewBox="0 0 16 16"
+			width={size}
+			height={size}
+			fill="none"
+			aria-hidden="true"
+			focusable="false"
+			style={color ? { color, ...style } : style}
+			{...rest}
+		>
+			<path
+				d="M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				stroke="currentColor"
+			/>
+			<path
+				d="M8 8H8.01"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				stroke="currentColor"
+			/>
+		</svg>
+	);
+}
+
 export function BookIcon({ size = 16, color, style, ...rest }: IconProps) {
 	return (
 		<svg
@@ -97,6 +126,122 @@ export function BrandGithubIcon({ size = 16, color, style, ...rest }: IconProps)
 				strokeLinejoin="round"
 				stroke="currentColor"
 				strokeOpacity="0.8"
+			/>
+		</svg>
+	);
+}
+
+export function ChevronDownIcon({ size = 16, color, style, ...rest }: IconProps) {
+	return (
+		<svg
+			viewBox="0 0 16 16"
+			width={size}
+			height={size}
+			fill="none"
+			aria-hidden="true"
+			focusable="false"
+			style={color ? { color, ...style } : style}
+			{...rest}
+		>
+			<path
+				d="M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				stroke="currentColor"
+			/>
+			<path
+				d="M8 8H8.01"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				stroke="currentColor"
+			/>
+		</svg>
+	);
+}
+
+export function CircleCheckFilledIcon({ size = 16, color, style, ...rest }: IconProps) {
+	return (
+		<svg
+			viewBox="0 0 16 16"
+			width={size}
+			height={size}
+			fill="none"
+			aria-hidden="true"
+			focusable="false"
+			style={color ? { color, ...style } : style}
+			{...rest}
+		>
+			<path
+				d="M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				stroke="currentColor"
+			/>
+			<path
+				d="M8 8H8.01"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				stroke="currentColor"
+			/>
+		</svg>
+	);
+}
+
+export function CodeIcon({ size = 16, color, style, ...rest }: IconProps) {
+	return (
+		<svg
+			viewBox="0 0 16 16"
+			width={size}
+			height={size}
+			fill="none"
+			aria-hidden="true"
+			focusable="false"
+			style={color ? { color, ...style } : style}
+			{...rest}
+		>
+			<path
+				d="M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				stroke="currentColor"
+			/>
+			<path
+				d="M8 8H8.01"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				stroke="currentColor"
+			/>
+		</svg>
+	);
+}
+
+export function CopyIcon({ size = 16, color, style, ...rest }: IconProps) {
+	return (
+		<svg
+			viewBox="0 0 16 16"
+			width={size}
+			height={size}
+			fill="none"
+			aria-hidden="true"
+			focusable="false"
+			style={color ? { color, ...style } : style}
+			{...rest}
+		>
+			<path
+				d="M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				stroke="currentColor"
+			/>
+			<path
+				d="M8 8H8.01"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				stroke="currentColor"
 			/>
 		</svg>
 	);
@@ -244,6 +389,35 @@ export function PaperclipIcon({ size = 16, color, style, ...rest }: IconProps) {
 	);
 }
 
+export function RefreshIcon({ size = 16, color, style, ...rest }: IconProps) {
+	return (
+		<svg
+			viewBox="0 0 16 16"
+			width={size}
+			height={size}
+			fill="none"
+			aria-hidden="true"
+			focusable="false"
+			style={color ? { color, ...style } : style}
+			{...rest}
+		>
+			<path
+				d="M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				stroke="currentColor"
+			/>
+			<path
+				d="M8 8H8.01"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				stroke="currentColor"
+			/>
+		</svg>
+	);
+}
+
 export function SearchIcon({ size = 16, color, style, ...rest }: IconProps) {
 	return (
 		<svg
@@ -311,6 +485,122 @@ export function TextRecognitionIcon({ size = 16, color, style, ...rest }: IconPr
 				strokeLinejoin="round"
 				stroke="currentColor"
 				strokeOpacity="0.8"
+			/>
+		</svg>
+	);
+}
+
+export function ThumbDownFilledIcon({ size = 16, color, style, ...rest }: IconProps) {
+	return (
+		<svg
+			viewBox="0 0 16 16"
+			width={size}
+			height={size}
+			fill="none"
+			aria-hidden="true"
+			focusable="false"
+			style={color ? { color, ...style } : style}
+			{...rest}
+		>
+			<path
+				d="M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				stroke="currentColor"
+			/>
+			<path
+				d="M8 8H8.01"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				stroke="currentColor"
+			/>
+		</svg>
+	);
+}
+
+export function ThumbDownIcon({ size = 16, color, style, ...rest }: IconProps) {
+	return (
+		<svg
+			viewBox="0 0 16 16"
+			width={size}
+			height={size}
+			fill="none"
+			aria-hidden="true"
+			focusable="false"
+			style={color ? { color, ...style } : style}
+			{...rest}
+		>
+			<path
+				d="M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				stroke="currentColor"
+			/>
+			<path
+				d="M8 8H8.01"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				stroke="currentColor"
+			/>
+		</svg>
+	);
+}
+
+export function ThumbUpFilledIcon({ size = 16, color, style, ...rest }: IconProps) {
+	return (
+		<svg
+			viewBox="0 0 16 16"
+			width={size}
+			height={size}
+			fill="none"
+			aria-hidden="true"
+			focusable="false"
+			style={color ? { color, ...style } : style}
+			{...rest}
+		>
+			<path
+				d="M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				stroke="currentColor"
+			/>
+			<path
+				d="M8 8H8.01"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				stroke="currentColor"
+			/>
+		</svg>
+	);
+}
+
+export function ThumbUpIcon({ size = 16, color, style, ...rest }: IconProps) {
+	return (
+		<svg
+			viewBox="0 0 16 16"
+			width={size}
+			height={size}
+			fill="none"
+			aria-hidden="true"
+			focusable="false"
+			style={color ? { color, ...style } : style}
+			{...rest}
+		>
+			<path
+				d="M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				stroke="currentColor"
+			/>
+			<path
+				d="M8 8H8.01"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				stroke="currentColor"
 			/>
 		</svg>
 	);

@@ -13,6 +13,41 @@ const iconProps = {
 	color: { type: String as PropType<string | undefined>, default: undefined },
 } as const;
 
+export const ArrowDownIcon = defineComponent({
+	name: "ArrowDownIcon",
+	props: iconProps,
+	setup(props) {
+		return () =>
+			h(
+				"svg",
+				{
+					viewBox: "0 0 16 16",
+					width: props.size,
+					height: props.size,
+					fill: "none",
+					"aria-hidden": "true",
+					focusable: "false",
+					style: props.color ? { color: props.color } : undefined,
+				},
+				[
+					h("path", {
+						d: "M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						"stroke-linejoin": "round",
+						stroke: "currentColor",
+					}),
+					h("path", {
+						d: "M8 8H8.01",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						stroke: "currentColor",
+					}),
+				],
+			);
+	},
+});
+
 export const BookIcon = defineComponent({
 	name: "BookIcon",
 	props: iconProps,
@@ -125,6 +160,146 @@ export const BrandGithubIcon = defineComponent({
 						"stroke-linejoin": "round",
 						stroke: "currentColor",
 						"stroke-opacity": "0.8",
+					}),
+				],
+			);
+	},
+});
+
+export const ChevronDownIcon = defineComponent({
+	name: "ChevronDownIcon",
+	props: iconProps,
+	setup(props) {
+		return () =>
+			h(
+				"svg",
+				{
+					viewBox: "0 0 16 16",
+					width: props.size,
+					height: props.size,
+					fill: "none",
+					"aria-hidden": "true",
+					focusable: "false",
+					style: props.color ? { color: props.color } : undefined,
+				},
+				[
+					h("path", {
+						d: "M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						"stroke-linejoin": "round",
+						stroke: "currentColor",
+					}),
+					h("path", {
+						d: "M8 8H8.01",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						stroke: "currentColor",
+					}),
+				],
+			);
+	},
+});
+
+export const CircleCheckFilledIcon = defineComponent({
+	name: "CircleCheckFilledIcon",
+	props: iconProps,
+	setup(props) {
+		return () =>
+			h(
+				"svg",
+				{
+					viewBox: "0 0 16 16",
+					width: props.size,
+					height: props.size,
+					fill: "none",
+					"aria-hidden": "true",
+					focusable: "false",
+					style: props.color ? { color: props.color } : undefined,
+				},
+				[
+					h("path", {
+						d: "M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						"stroke-linejoin": "round",
+						stroke: "currentColor",
+					}),
+					h("path", {
+						d: "M8 8H8.01",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						stroke: "currentColor",
+					}),
+				],
+			);
+	},
+});
+
+export const CodeIcon = defineComponent({
+	name: "CodeIcon",
+	props: iconProps,
+	setup(props) {
+		return () =>
+			h(
+				"svg",
+				{
+					viewBox: "0 0 16 16",
+					width: props.size,
+					height: props.size,
+					fill: "none",
+					"aria-hidden": "true",
+					focusable: "false",
+					style: props.color ? { color: props.color } : undefined,
+				},
+				[
+					h("path", {
+						d: "M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						"stroke-linejoin": "round",
+						stroke: "currentColor",
+					}),
+					h("path", {
+						d: "M8 8H8.01",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						stroke: "currentColor",
+					}),
+				],
+			);
+	},
+});
+
+export const CopyIcon = defineComponent({
+	name: "CopyIcon",
+	props: iconProps,
+	setup(props) {
+		return () =>
+			h(
+				"svg",
+				{
+					viewBox: "0 0 16 16",
+					width: props.size,
+					height: props.size,
+					fill: "none",
+					"aria-hidden": "true",
+					focusable: "false",
+					style: props.color ? { color: props.color } : undefined,
+				},
+				[
+					h("path", {
+						d: "M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						"stroke-linejoin": "round",
+						stroke: "currentColor",
+					}),
+					h("path", {
+						d: "M8 8H8.01",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						stroke: "currentColor",
 					}),
 				],
 			);
@@ -309,6 +484,41 @@ export const PaperclipIcon = defineComponent({
 	},
 });
 
+export const RefreshIcon = defineComponent({
+	name: "RefreshIcon",
+	props: iconProps,
+	setup(props) {
+		return () =>
+			h(
+				"svg",
+				{
+					viewBox: "0 0 16 16",
+					width: props.size,
+					height: props.size,
+					fill: "none",
+					"aria-hidden": "true",
+					focusable: "false",
+					style: props.color ? { color: props.color } : undefined,
+				},
+				[
+					h("path", {
+						d: "M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						"stroke-linejoin": "round",
+						stroke: "currentColor",
+					}),
+					h("path", {
+						d: "M8 8H8.01",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						stroke: "currentColor",
+					}),
+				],
+			);
+	},
+});
+
 export const SearchIcon = defineComponent({
 	name: "SearchIcon",
 	props: iconProps,
@@ -393,6 +603,146 @@ export const TextRecognitionIcon = defineComponent({
 						"stroke-linejoin": "round",
 						stroke: "currentColor",
 						"stroke-opacity": "0.8",
+					}),
+				],
+			);
+	},
+});
+
+export const ThumbDownFilledIcon = defineComponent({
+	name: "ThumbDownFilledIcon",
+	props: iconProps,
+	setup(props) {
+		return () =>
+			h(
+				"svg",
+				{
+					viewBox: "0 0 16 16",
+					width: props.size,
+					height: props.size,
+					fill: "none",
+					"aria-hidden": "true",
+					focusable: "false",
+					style: props.color ? { color: props.color } : undefined,
+				},
+				[
+					h("path", {
+						d: "M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						"stroke-linejoin": "round",
+						stroke: "currentColor",
+					}),
+					h("path", {
+						d: "M8 8H8.01",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						stroke: "currentColor",
+					}),
+				],
+			);
+	},
+});
+
+export const ThumbDownIcon = defineComponent({
+	name: "ThumbDownIcon",
+	props: iconProps,
+	setup(props) {
+		return () =>
+			h(
+				"svg",
+				{
+					viewBox: "0 0 16 16",
+					width: props.size,
+					height: props.size,
+					fill: "none",
+					"aria-hidden": "true",
+					focusable: "false",
+					style: props.color ? { color: props.color } : undefined,
+				},
+				[
+					h("path", {
+						d: "M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						"stroke-linejoin": "round",
+						stroke: "currentColor",
+					}),
+					h("path", {
+						d: "M8 8H8.01",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						stroke: "currentColor",
+					}),
+				],
+			);
+	},
+});
+
+export const ThumbUpFilledIcon = defineComponent({
+	name: "ThumbUpFilledIcon",
+	props: iconProps,
+	setup(props) {
+		return () =>
+			h(
+				"svg",
+				{
+					viewBox: "0 0 16 16",
+					width: props.size,
+					height: props.size,
+					fill: "none",
+					"aria-hidden": "true",
+					focusable: "false",
+					style: props.color ? { color: props.color } : undefined,
+				},
+				[
+					h("path", {
+						d: "M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						"stroke-linejoin": "round",
+						stroke: "currentColor",
+					}),
+					h("path", {
+						d: "M8 8H8.01",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						stroke: "currentColor",
+					}),
+				],
+			);
+	},
+});
+
+export const ThumbUpIcon = defineComponent({
+	name: "ThumbUpIcon",
+	props: iconProps,
+	setup(props) {
+		return () =>
+			h(
+				"svg",
+				{
+					viewBox: "0 0 16 16",
+					width: props.size,
+					height: props.size,
+					fill: "none",
+					"aria-hidden": "true",
+					focusable: "false",
+					style: props.color ? { color: props.color } : undefined,
+				},
+				[
+					h("path", {
+						d: "M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						"stroke-linejoin": "round",
+						stroke: "currentColor",
+					}),
+					h("path", {
+						d: "M8 8H8.01",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						stroke: "currentColor",
 					}),
 				],
 			);
