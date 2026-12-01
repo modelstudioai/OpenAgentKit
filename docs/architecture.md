@@ -38,7 +38,7 @@ production，不复制旧文件，也不跟随壳层 `KIT_ENV`。合并结果传
 `KIT_ENV_FILE=off` 或父进程已装入环境时不再读取。除 `KIT_ENV=development` 外，`ADMIN_TOKEN=change-me` 会退出。
 开发启动若发现升级前包目录中的 `kit.sqlite` 与本次打开的目录不同，打印两处路径，不搬动数据库。生产启动不提示。
 
-macOS 和 Linux 的开发入口在认证模式与 issuer 未配置时启动本地 Keycloak。
+员工端同时提供 Kit 成员密码和 Keycloak 企业登录。macOS 和 Linux 的开发入口在未配置外部 issuer 时启动本地 Keycloak。
 发行包按需下载和校验，Realm 和客户端就绪后再启动 Kit Server。连接参数作为环境变量传给
 开发服务，详细默认值见[服务端 README](../apps/server/README.md#开发时联动启动)。
 
@@ -354,7 +354,7 @@ apps/server/src/
   gateway/          ProviderGateway 抽象 + sdk.ts（真实）+ mock.ts（演示与测试）
                     + bailian-rest.ts（建会话挂附件的窄口子，见其文件头与 docs/research/）
                     + sdk-context.ts（ProjectRuntimeContext 装配，live 脚本共用）
-  services/         identity（成员 / OIDC / anonymous / jwt / admin 多令牌+角色）/ sessions / session-streams /
+  services/         identity（成员密码 / Keycloak OIDC / admin 多令牌+角色）/ sessions / session-streams /
                     event-buffer / tool-approvals /
                     attachments（挂载路径解析）/ confirm-gate / rate-limit / metrics /
                     catalog / templates（本地模版资源复核、保存与上架确认）/ project / operations / members（本地账号创建与密码派生）/
@@ -435,7 +435,7 @@ API 无取消信号，因此不能保证超时底层 HTTP 立即结束。按游�
 `services/usage-limits.ts` 在既有订阅就绪、工具审批与删除保护之后、Gateway 消息发送或
 允许工具执行之前检查真实本地成员的月度状态。`store/usage-limits.ts` 保存默认/个人配置、
 首次计量时间、逐会话累计基线、执行受理月、每月增量及请求指纹/结果 ID，不保存事件正文。
-`services/quota.ts` 对本地成员仅记录 Turn 运营索引；匿名和外部 JWT 保留兼容 Credits 行为。
+`services/quota.ts` 对本地成员仅记录 Turn 运营索引；历史匿名和外部 JWT 记录保留兼容 Credits 口径。
 
 读状态与发送共享成员级串行锁，读取最新 Provider 数值后再判定；已删除会话使用封存快照。
 启用指标无法确认时拒绝新消费。有限额的成员在上一轮尚未结束时不能并发开始下一轮；确认
@@ -572,7 +572,9 @@ Kit Server → KitClient → createKitChatProvider ─────────�
 - 管理端令牌按规范化后的完整 `apiBaseUrl`（含路径前缀）隔离保存；改变地址不继承其他
   后端的令牌。无目标的旧版令牌只允许迁移到当前 Console origin 的根后端；跨域或其他
   路径须在显示目标地址的登录表单中重新输入。公开配置探针始终不携带管理员令牌。
-- 体验页先公开读取配置，再按最终 `apiBaseUrl`（含路径前缀）从 sessionStorage 恢复成员令牌。
+- React 和 Vue 体验页先读取公开配置，确认服务端同时提供密码和企业登录，再按最终 `apiBaseUrl`
+  （含路径前缀）从 sessionStorage 恢复成员令牌。缺少所需认证配置时，体验页显示启动错误。
+  SDK 的公开配置解析器保留对旧后端的兼容，自建宿主可以按自己的身份合同创建认证控制器。
   SDK `auth/member-auth` 管理登录、恢复、撤销与固定身份 Client；React 的
   `useMemberAuth` 绑定生命周期，页面仅在认证完成后挂载 `KitProvider`。退出、过期或 401
   取消旧 Client 的 HTTP/SSE，按 generation 重建整棵业务页面，清理会话、草稿和附件。
@@ -591,14 +593,14 @@ Kit Server → KitClient → createKitChatProvider ─────────�
 管理端「成员管理」通过独立 `members` 路由 → service → store 创建本地账号，不经
 ProviderGateway，不改变 SDK 或 ChatProvider 合同。成员列表只读取公开资料；
 自动生成密码仅随创建响应返回一次（`Cache-Control: no-store`），不进入列表、审计或浏览器
-持久存储。自定义密码不回传。独立服务的默认成员登录见 ADR-0010 与 ADR-0011。
+持久存储。自定义密码不回传。成员凭据与企业身份绑定见 ADR-0010、ADR-0011 和 ADR-0032 的状态更新。
 密码验证和登录令牌签发在服务端执行。Kit 数据库存令牌哈希和有效期，每次请求校验。
 独立登录之间分别撤销；退出或到期终止对应的已建立 SSE，不中断 Provider 的 Agent 执行。
 
 | 边界 | 措施 |
 | --- | --- |
 | 凭据 | 只在 Kit Server 或自建后端的 env / 密钥管理；不进库、不下发、不入日志（脱敏过滤器） |
-| 终端用户 | 成员登录或 OIDC 使用稳定 `member_id`，会话与用量按 `subjectId` 过滤，匿名须显式开启 |
+| 终端用户 | 成员密码和企业登录均使用稳定 `member_id`，会话与用量按 `subjectId` 过滤；未登录的业务请求返回 401 |
 | 管理端 | `ADMIN_TOKEN` + `KIT_ADMIN_TOKENS`（`admin` 可写 / `auditor` 只读，中间件强制）；审计主体是令牌指纹；企业 RBAC/BUC 留后续 |
 | 成员目录 | `admin` 创建、`auditor` 只读；用户名大小写不敏感唯一；密码只存加盐派生值，普通成员不会获得管理端权限 |
 | 流量与体积 | 按 subject 令牌桶限流（429 + `retry-after`）；JSON 与上传分别有请求体上限（413） |

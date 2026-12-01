@@ -8,7 +8,7 @@ async function prepareSidebar(page: Page, request: APIRequestContext) {
 	const target = `to-${suffix}`;
 	for (const slug of [current, target]) {
 		await seedListedAgent(request, slug, slug);
-		const created = await page.request.post("/api/kit/sessions", {
+		const created = await request.post("/api/kit/sessions", {
 			data: { agent_slug: slug, title: `${slug} history` },
 		});
 		expect(created.ok()).toBe(true);
@@ -80,7 +80,7 @@ test("侧栏：同 slug 重建后分组只显示新条目的会话，旧会话�
 	const oldTitle = "旧条目的会话";
 	const newTitle = "新条目的会话";
 	await seedListedAgent(request, slug, `旧目录条目-${suffix}`);
-	const created = await page.request.post("/api/kit/sessions", { data: { agent_slug: slug, title: oldTitle } });
+	const created = await request.post("/api/kit/sessions", { data: { agent_slug: slug, title: oldTitle } });
 	expect(created.status()).toBe(201);
 
 	const headers = { authorization: `Bearer ${ADMIN_TOKEN}` };
@@ -101,7 +101,7 @@ test("侧栏：同 slug 重建后分组只显示新条目的会话，旧会话�
 	await expect(recent.getByRole("button", { name: oldTitle, exact: true })).toBeVisible();
 	await expect(page.getByTestId(`sidebar-group-${slug}`)).toHaveCount(0);
 
-	const replacement = await page.request.post("/api/kit/sessions", { data: { agent_slug: slug, title: newTitle } });
+	const replacement = await request.post("/api/kit/sessions", { data: { agent_slug: slug, title: newTitle } });
 	expect(replacement.status()).toBe(201);
 	await page.reload();
 	await openSessionList(page);

@@ -25,7 +25,6 @@ import {
 } from "@openagentpack/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
-import { loadConfig } from "../src/config.ts";
 import type { GatewaySessionInfo } from "../src/gateway/types.ts";
 import { createKitServices } from "../src/services/index.ts";
 import { createMemberUsageService } from "../src/services/member-usage.ts";
@@ -34,6 +33,7 @@ import { createMemberStore } from "../src/store/members.ts";
 import { createSessionUsageStore } from "../src/store/session-usage.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
 import { createTemplateStore } from "../src/store/templates.ts";
+import { testConfig } from "./helpers/config.ts";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -46,7 +46,7 @@ function setup(env: Record<string, string | undefined> = {}) {
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
 	const db = openDatabase(dataDir);
 	cleanup.push(() => db.close());
-	const config = loadConfig({
+	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "admin-token",

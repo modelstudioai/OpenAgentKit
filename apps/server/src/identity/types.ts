@@ -20,8 +20,6 @@ export interface IdentityProvider {
 	resolve(context: IdentityContext): Promise<Identity | null>;
 }
 
-export const ANONYMOUS_COOKIE = "kit_subject";
-
 export function identityForMember(member: MemberView): Identity {
 	return { subjectId: member.member_id, displayName: member.display_name, tier: "member" };
 }

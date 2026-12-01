@@ -43,19 +43,12 @@ function parseLocalIssuer(issuer) {
 	return { url, prefix: realm[1], realm: realm[2] };
 }
 
-function shouldManageKeycloak(home, configuredIssuer, mode) {
-	if (!home && (configuredIssuer || (mode && mode !== "oidc"))) return false;
-	if (["darwin", "linux"].includes(process.platform)) return true;
-	if (home || mode) throw new Error("本地 Keycloak 联动启动支持 macOS 和 Linux。当前平台请设置已部署的 OIDC issuer");
-	return false;
-}
-
 function managedKeycloak() {
-	if (env.KIT_KEYCLOAK_ENABLED?.trim() === "false") return undefined;
 	const home = env.KIT_KEYCLOAK_HOME?.trim();
 	const configuredIssuer = env.KIT_OIDC_ISSUER?.trim();
-	const mode = env.KIT_AUTH_MODE?.trim();
-	if (!shouldManageKeycloak(home, configuredIssuer, mode)) return undefined;
+	if (configuredIssuer && !home) return undefined;
+	if (!["darwin", "linux"].includes(process.platform))
+		throw new Error("本地 Keycloak 联动启动支持 macOS 和 Linux。当前平台请设置已部署的 OIDC issuer");
 	const issuer = configuredIssuer || "http://127.0.0.1:8180/realms/kit";
 	const { url, prefix, realm } = parseLocalIssuer(issuer);
 	const clientId = env.KIT_OIDC_CLIENT_ID?.trim() || "kit-web";
@@ -75,7 +68,6 @@ function managedKeycloak() {
 		home: home ? resolve(root, home) : undefined,
 		cache: resolve(root, ".scratch/keycloak"),
 		serverEnv: {
-			KIT_AUTH_MODE: mode || "oidc",
 			KIT_OIDC_ISSUER: issuer,
 			KIT_OIDC_CLIENT_ID: clientId,
 			KIT_OIDC_AUDIENCE: audience,

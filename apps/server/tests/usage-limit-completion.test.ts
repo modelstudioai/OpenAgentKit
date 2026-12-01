@@ -3,12 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type SessionEvent, type SseFrame, sessionStatusOf } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import type { GatewaySessionInfo } from "../src/gateway/types.ts";
 import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createMemberStore } from "../src/store/members.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
+import { testConfig } from "./helpers/config.ts";
 
 const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
@@ -42,7 +42,7 @@ async function setup(reuseAcrossTurns = false) {
 	cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
 	const db = openDatabase(directory);
 	cleanups.push(() => db.close());
-	const services = createKitServices(loadConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory }), db);
+	const services = createKitServices(testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory }), db);
 	const now = new Date().toISOString();
 	await createMemberStore(createSqliteDatabase(db)).create(
 		{

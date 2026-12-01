@@ -96,8 +96,8 @@ SDK、所需组件和随附示例一起复制，并生成相对导入路径。
 参考[会话生命周期](references/lifecycle.md)了解 `useComposer` 对两种路径的处理。
 
 需要鉴权的产物下载使用 `client.downloadFile(fileId, { sessionId })`。`fileDownloadUrl` 只生成 URL。
-登录过期、HTTP 401 和流中的未授权错误均结束当前本地身份。恢复网络请求失败时保持登录要求，
-匿名模式须由服务端显式开启，与 mock gateway 设置独立。
+登录过期、HTTP 401 和流中的未授权错误均结束当前本地身份。恢复网络请求失败时保持登录要求。
+Kit Server 的 Mock 和真实网关都要求成员使用账号密码或已绑定的企业账号登录。
 
 运行时由 Stream、Request、Provider 和 Chat 组成。控制器属于核心的 Chat 层，
 Hook 只将其状态和生命周期绑定到 React。Provider 通过 `transformMessage` 定义事件到消息的转换，

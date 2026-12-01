@@ -35,11 +35,10 @@ export interface ServerConfig {
 	dataDir: string;
 	database: DatabaseConfig;
 	adminToken: string;
-	jwtSecret?: string;
-	/** 默认要求成员或可信 JWT 身份；匿名演示必须显式开启。 */
-	authMode: "member" | "anonymous" | "oidc";
-	passwordLogin: boolean;
-	oidc?: OidcConfig;
+	/** 标准服务入口固定为 oidc，密码登录与企业登录使用同一成员身份。 */
+	readonly authMode: "oidc";
+	readonly passwordLogin: true;
+	oidc: OidcConfig;
 	corsOrigins: string[];
 	gatewayMode: "auto" | "mock" | "sdk";
 	/** 解析后的实际 gateway 模式（auto 时按凭据有无决定） */
@@ -106,13 +105,6 @@ function parseGatewayMode(env: NodeJS.ProcessEnv): ServerConfig["gatewayMode"] {
 	return mode;
 }
 
-function parseAuthMode(env: NodeJS.ProcessEnv): ServerConfig["authMode"] {
-	const mode = env.KIT_AUTH_MODE?.trim() || "member";
-	if (mode !== "member" && mode !== "anonymous" && mode !== "oidc")
-		throw new Error("KIT_AUTH_MODE 只能是 member|anonymous|oidc");
-	return mode;
-}
-
 const KEYCLOAK_REALM_PATH = /\/realms\/([A-Za-z0-9._-]+)$/;
 
 function isKeycloakBrowserUrl(url: URL): boolean {
@@ -130,11 +122,10 @@ function parseKeycloakUsersUrl(issuer: string, override?: string): string {
 	return url.href;
 }
 
-function parseOidc(env: NodeJS.ProcessEnv, mode: ServerConfig["authMode"]): OidcConfig | undefined {
+function parseOidc(env: NodeJS.ProcessEnv): OidcConfig {
 	const issuer = env.KIT_OIDC_ISSUER?.trim();
 	const clientId = env.KIT_OIDC_CLIENT_ID?.trim();
 	const audience = env.KIT_OIDC_AUDIENCE?.trim();
-	if (!issuer && !clientId && !audience && mode !== "oidc") return undefined;
 	if (!issuer || !clientId || !audience)
 		throw new Error("KIT_OIDC_ISSUER、KIT_OIDC_CLIENT_ID 和 KIT_OIDC_AUDIENCE 必须一起配置");
 	const url = URL.parse(issuer);
@@ -255,10 +246,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 	const bailian = parseBailianCredentials(env);
 	const resolvedGateway = resolveGateway(mode, bailian);
 	const database = parseDatabase(env);
-	const keycloakEnabled = env.KIT_KEYCLOAK_ENABLED?.trim() !== "false";
-	const configuredAuthMode = parseAuthMode(env);
-	const authMode = !keycloakEnabled && configuredAuthMode === "oidc" ? "member" : configuredAuthMode;
-	const oidc = keycloakEnabled ? parseOidc(env, authMode) : undefined;
+	const oidc = parseOidc(env);
 	const dataDir = resolve(env.KIT_DATA_DIR?.trim() || ".data");
 	mkdirSync(dataDir, { recursive: true });
 
@@ -267,10 +255,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 		dataDir,
 		database,
 		adminToken: env.ADMIN_TOKEN?.trim() || "",
-		jwtSecret: env.KIT_JWT_SECRET?.trim() || undefined,
-		authMode,
-		passwordLogin: authMode !== "oidc" || env.KIT_OIDC_PASSWORD_LOGIN?.trim() === "true",
-		...(oidc ? { oidc } : {}),
+		authMode: "oidc",
+		passwordLogin: true,
+		oidc,
 		corsOrigins: parseCorsOrigins(env),
 		gatewayMode: mode,
 		resolvedGateway,

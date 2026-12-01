@@ -1,4 +1,10 @@
-import type { TemplateCreateInput, TemplateView } from "@openagentkit/sdk/protocol";
+import { randomUUID } from "node:crypto";
+import type {
+	CreateMemberResponse,
+	MemberLoginResult,
+	TemplateCreateInput,
+	TemplateView,
+} from "@openagentkit/sdk/protocol";
 import { test as base, expect as pwExpect } from "@playwright/test";
 import { ADMIN_TOKEN } from "./helpers.ts";
 
@@ -11,9 +17,49 @@ import { ADMIN_TOKEN } from "./helpers.ts";
  * 按钮就是这么坏的）。
  */
 export const test = base.extend<{
+	memberToken: string | undefined;
 	nestingErrors: string[];
 	seedTemplate: (input: TemplateCreateInput) => Promise<TemplateView>;
 }>({
+	// 对话等业务用例使用独立成员。登录专项自行验证未登录、登录和退出。
+	memberToken: [
+		async ({ page, baseURL }, use, info) => {
+			if (!info.config.metadata.signedInMember || !baseURL) return use(undefined);
+			const username = `e2e-${randomUUID().slice(0, 18)}`;
+			const created = await page.request.post("/api/admin/members", {
+				headers: { authorization: `Bearer ${ADMIN_TOKEN}` },
+				data: { username, display_name: username, auth_type: "local", password_mode: "auto" },
+			});
+			pwExpect(created.status()).toBe(201);
+			const { data } = (await created.json()) as CreateMemberResponse;
+			if (!data.initial_password) throw new Error("测试成员缺少初始密码");
+			const url = new URL(String(info.project.metadata.webUrl ?? baseURL));
+			url.searchParams.set("api", baseURL);
+			await page.goto(url.href);
+			await page.getByLabel("用户名", { exact: true }).fill(username);
+			await page.getByLabel("密码", { exact: true }).fill(data.initial_password);
+			const loggedIn = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/kit/auth/login");
+			await page.getByRole("button", { name: "密码登录", exact: true }).click();
+			const response = await loggedIn;
+			pwExpect(response.status()).toBe(200);
+			await pwExpect(page.getByLabel("用户名", { exact: true })).toHaveCount(0);
+			const login = (await response.json()).data as MemberLoginResult;
+			await use(login.access_token);
+		},
+		{ auto: true },
+	],
+	request: async ({ request, playwright, baseURL, memberToken }, use) => {
+		if (!memberToken) return use(request);
+		const memberRequest = await playwright.request.newContext({
+			baseURL,
+			extraHTTPHeaders: { authorization: `Bearer ${memberToken}` },
+		});
+		try {
+			await use(memberRequest);
+		} finally {
+			await memberRequest.dispose();
+		}
+	},
 	seedTemplate: async ({ request }, use) => {
 		const templates = `${process.env.KIT_E2E_API_URL ?? "http://localhost:8787"}/api/admin/templates`;
 		const headers = { authorization: `Bearer ${ADMIN_TOKEN}` };

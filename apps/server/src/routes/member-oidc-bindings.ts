@@ -1,6 +1,5 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { KitError, MemberOidcBindingInputSchema, MemberOidcBindingResponseSchema } from "@openagentkit/sdk/protocol";
-import type { Context } from "hono";
 import type { AppEnv } from "../app-env.ts";
 import { requireAdminWrite } from "../services/identity.ts";
 
@@ -12,19 +11,13 @@ const errors = {
 	400: { description: "绑定参数无效", content: errorContent },
 	401: { description: "缺少管理员身份", content: errorContent },
 	403: { description: "当前管理身份无权执行此操作", content: errorContent },
-	404: { description: "成员不存在或部署未配置 Keycloak", content: errorContent },
+	404: { description: "成员不存在", content: errorContent },
 	409: { description: "成员或 Keycloak 用户已存在其他绑定", content: errorContent },
 };
 const bindingResponse = {
 	description: "当前 Keycloak 绑定",
 	content: { "application/json": { schema: MemberOidcBindingResponseSchema } },
 };
-
-function oidcAuth(c: Context<AppEnv>) {
-	const service = c.get("services").oidcAuth;
-	if (!service) throw new KitError("not_found", "当前部署未配置 Keycloak");
-	return service;
-}
 
 export function registerMemberOidcBindingRoutes(app: OpenAPIHono<AppEnv>) {
 	app.openapi(
@@ -35,7 +28,7 @@ export function registerMemberOidcBindingRoutes(app: OpenAPIHono<AppEnv>) {
 			request: { params },
 			responses: { 200: bindingResponse, ...errors },
 		}),
-		async (c) => c.json({ data: await oidcAuth(c).getBinding(c.req.valid("param").memberId) }, 200),
+		async (c) => c.json({ data: await c.get("services").oidcAuth.getBinding(c.req.valid("param").memberId) }, 200),
 	);
 	app.openapi(
 		createRoute({
@@ -49,8 +42,9 @@ export function registerMemberOidcBindingRoutes(app: OpenAPIHono<AppEnv>) {
 			responses: { 200: bindingResponse, ...errors },
 		}),
 		async (c) => {
-			const admin = requireAdminWrite(c, c.get("services").config);
-			const binding = await oidcAuth(c).bind(c.req.valid("param").memberId, c.req.valid("json").sub, admin.subject);
+			const { config, oidcAuth } = c.get("services");
+			const admin = requireAdminWrite(c, config);
+			const binding = await oidcAuth.bind(c.req.valid("param").memberId, c.req.valid("json").sub, admin.subject);
 			return c.json({ data: binding }, 200);
 		},
 		(result) => {
@@ -67,8 +61,9 @@ export function registerMemberOidcBindingRoutes(app: OpenAPIHono<AppEnv>) {
 			responses: { 204: { description: "已解除当前成员的 Keycloak 绑定" }, ...errors },
 		}),
 		async (c) => {
-			const admin = requireAdminWrite(c, c.get("services").config);
-			await oidcAuth(c).unbind(c.req.valid("param").memberId, admin.subject);
+			const { config, oidcAuth } = c.get("services");
+			const admin = requireAdminWrite(c, config);
+			await oidcAuth.unbind(c.req.valid("param").memberId, admin.subject);
 			return c.body(null, 204);
 		},
 	);

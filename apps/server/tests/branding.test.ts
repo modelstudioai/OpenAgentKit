@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { BrandingViewSchema, KitRuntimeConfigSchema } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.ts";
-import { loadConfig } from "../src/config.ts";
 import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { testConfig } from "./helpers/config.ts";
 import { historicalSqlite } from "./helpers/historical-sqlite.ts";
 
 const cleanup: (() => void)[] = [];
@@ -25,7 +25,7 @@ function setup() {
 	const db = openDatabase(dataDir);
 	cleanup.push(() => db.close());
 	const services = createKitServices(
-		loadConfig({
+		testConfig({
 			KIT_GATEWAY: "mock",
 			KIT_DATA_DIR: dataDir,
 			ADMIN_TOKEN: adminToken,

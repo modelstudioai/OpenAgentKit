@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.ts";
-import { loadConfig } from "../src/config.ts";
 import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { testConfig } from "./helpers/config.ts";
 
 /**
  * OpenAPI 文档链路守护。
@@ -16,7 +16,7 @@ import { openDatabase } from "../src/store/db.ts";
  */
 function makeDocApp() {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-openapi-"));
-	const config = loadConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dataDir, ADMIN_TOKEN: "t" });
+	const config = testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dataDir, ADMIN_TOKEN: "t" });
 	return createApp(createKitServices(config, openDatabase(dataDir)));
 }
 

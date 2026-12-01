@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { setDefaultFetch } from "@openagentpack/sdk";
 import { afterEach, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
-import { loadConfig } from "../src/config.ts";
 import { createSdkGateway } from "../src/gateway/sdk.ts";
 import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { testConfig } from "./helpers/config.ts";
 
 const sdk = () =>
 	createSdkGateway({ apiKey: "test-provider-key", baseUrl: "https://provider.example.test/api/v1/agentstudio" });
@@ -112,7 +112,7 @@ it("条目配置只供管理身份读取，缺失404，原记忆库在本地修�
 	const db = openDatabase(root);
 	try {
 		const services = createKitServices(
-			loadConfig({
+			testConfig({
 				KIT_GATEWAY: "mock",
 				KIT_DATA_DIR: root,
 				ADMIN_TOKEN: "admin",

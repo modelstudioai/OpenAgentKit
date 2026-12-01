@@ -7,7 +7,7 @@ const json = { "content-type": "application/json", "x-kit-protocol-version": PRO
 /**
  * 会话搜索必须覆盖「还没加载进侧栏」的历史会话：目录每页只取 10 条且分组按需展开，
  * 只在已加载行里做本地过滤的话，超过这一窗口的会话永远搜不到。这里用真实数据把目标会话挤出窗口。
- * 建会话必须走 page.request：匿名模式下访客身份来自浏览器 cookie，独立的 request 夹具是另一个 subject。
+ * 通过当前成员的 request 创建会话，使搜索页和准备数据使用同一身份。
  */
 test("会话搜索命中未加载进侧栏的历史会话", async ({ page, request, baseURL }, info) => {
 	await seedListedAgent(request);
@@ -17,7 +17,7 @@ test("会话搜索命中未加载进侧栏的历史会话", async ({ page, reque
 	const suffix = Date.now().toString(36);
 	const target = `最早会话-${suffix}`;
 	const create = async (title: string) => {
-		const created = await page.request.post("/api/kit/sessions", {
+		const created = await request.post("/api/kit/sessions", {
 			headers: json,
 			data: { agent_slug: "e2e-agent", title },
 		});
