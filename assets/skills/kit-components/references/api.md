@@ -1581,7 +1581,7 @@ Sender 底栏的受控模型选择器：智能模式与推荐模型两个分区�
 - icon 用 ReactNode 注入自带颜色的品牌 mark（不走单色 icon 管线），选中项回显在触发器上。
 
 ```ts
-export function ModelSelector({ value, onChange, modes, models, strings: stringsOverride }: ModelSelectorProps): JSX.Element;
+export function ModelSelector({ value, onChange, modes, models, strings: stringsOverride, open }: ModelSelectorProps): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
@@ -1591,8 +1591,9 @@ export function ModelSelector({ value, onChange, modes, models, strings: strings
 | `modes` | 否 | `readonly ModelSelectorOption[] \| undefined` |
 | `models` | 否 | `readonly ModelSelectorOption[] \| undefined` |
 | `strings` | 否 | `Partial<ModelSelectorStrings> \| undefined` |
+| `open` | 否 | `boolean \| undefined` |
 
-<!-- source-sha256: 27b5fe5378fcfdd69579b9325684a68e8f3cc8f22a036622b6df219d20f063d5; doc-sha256: 6e5118a3ad3cb69f1fbdbb1454265159b07af5739ae90e7e95ff860bd926c798 -->
+<!-- source-sha256: 2da0a9f9bfa573076a2148599d891de66dd8f7d645d8aa2da66fa72db1aaf3ee; doc-sha256: 6e5118a3ad3cb69f1fbdbb1454265159b07af5739ae90e7e95ff860bd926c798 -->
 
 ## CascadeMenu
 
@@ -3231,6 +3232,7 @@ import type { ModelSelectorProps } from "@openagentpack/kit-chat-ui";
 | `modes` | 否 | `readonly ModelSelectorOption[] \| undefined` |
 | `models` | 否 | `readonly ModelSelectorOption[] \| undefined` |
 | `strings` | 否 | `Partial<ModelSelectorStrings> \| undefined` |
+| `open` | 否 | `boolean \| undefined` |
 
 
 ### ModelSelectorStrings

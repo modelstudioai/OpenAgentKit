@@ -41,7 +41,7 @@
     "message": {
       "file": "src/components/message/index.tsx",
       "deps": ["kit-i18n", "markdown", "actions", "file-card", "execution-group", "reasoning-block", "tool-call-card", "sub-agent-card", "sender", "artifact-card", "message-list", "processing-indicator"],
-      "extraFiles": ["src/components/message/strings.ts"]
+      "extraFiles": ["src/components/message/strings.ts", "src/components/streaming-text/index.tsx"]
     },
     "message-anchor-rail": {
       "file": "src/components/message-anchor-rail/index.tsx",
@@ -77,7 +77,7 @@
     },
     "reasoning-block": {
       "file": "src/components/process/reasoning-block/index.tsx",
-      "deps": ["kit-i18n", "process-step"],
+      "deps": ["kit-i18n", "process-step", "markdown"],
       "extraFiles": ["src/components/process/reasoning-block/strings.ts"]
     },
     "tool-summary": {
@@ -87,8 +87,8 @@
     },
     "markdown": {
       "file": "src/components/markdown/index.tsx",
-      "deps": ["kit-i18n", "code-highlighter", "mermaid"],
-      "extraFiles": ["src/components/markdown/strings.ts"],
+      "deps": ["kit-i18n", "code-highlighter", "mermaid", "tooltip"],
+      "extraFiles": ["src/components/markdown/strings.ts", "src/components/markdown/table-card.tsx", "src/components/markdown/table-cell.tsx"],
       "npmDependencies": ["react-markdown", "rehype-sanitize", "remark-gfm"]
     },
     "actions": {
