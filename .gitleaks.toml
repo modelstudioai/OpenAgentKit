@@ -1,0 +1,15 @@
+title = "OpenAgentKit"
+
+[extend]
+useDefault = true
+
+# 发布扫描沿用 gitleaks 默认规则。下面只放过测试夹具和两处会被 generic-api-key 误判的源码。
+[allowlist]
+paths = [
+  '''(^|/)[^/]+\.(test|spec)\.(ts|tsx|js|mjs)$''',
+  '''(^|/)e2e/''',
+]
+regexes = [
+  '''^bf9eb32864267c249db7ef954829ded485e42a9532af3fee04b95de4ac45a9b4$''',
+  '''^duration_seconds$''',
+]
