@@ -57,6 +57,14 @@
 	--kit-nav-active: var(--kit-user-bubble);
 	--kit-border-subtle: var(--kit-border);
 	--kit-focus: var(--kit-accent);
+	--kit-fg-tertiary: var(--kit-fg-muted);
+	--kit-user-bubble-fg: var(--kit-fg);
+	--kit-link-hover: var(--kit-link);
+	--kit-thinking-bg: var(--kit-bg-subtle);
+	--kit-fill-faint: rgb(16 19 34 / 4%);
+	--kit-fill-subtle: rgb(16 19 34 / 6%);
+	--kit-fill-muted: rgb(16 19 34 / 12%);
+	--kit-scrollbar-thumb: rgb(16 19 34 / 15%);
 	--kit-overlay: rgb(0 0 0 / 40%);
 	--kit-danger-fg: #ffffff;
 	/* 会话列表状态徽标（审批/异常实色胶囊）的反白字；语义 -fg 是给浅底深字的对比色，实色底上读不出。 */
@@ -119,6 +127,14 @@
 	--kit-nav-active: var(--kit-user-bubble);
 	--kit-border-subtle: var(--kit-border);
 	--kit-focus: var(--kit-accent);
+	--kit-fg-tertiary: var(--kit-fg-muted);
+	--kit-user-bubble-fg: var(--kit-fg);
+	--kit-link-hover: var(--kit-link);
+	--kit-thinking-bg: rgb(255 255 255 / 8%);
+	--kit-fill-faint: rgb(255 255 255 / 6%);
+	--kit-fill-subtle: rgb(255 255 255 / 8%);
+	--kit-fill-muted: rgb(255 255 255 / 14%);
+	--kit-scrollbar-thumb: rgb(255 255 255 / 18%);
 	--kit-bg: #0b0e1a;
 	--kit-bg-subtle: #141a2e;
 	--kit-shell-bg: var(--kit-bg);
@@ -254,6 +270,16 @@
 	--kit-warning: #faad14;
 	--kit-warning-fg: #d48806;
 	--kit-overlay: rgb(20 21 28 / 30%);
+	/* 模型体验对话区还原（2026-12-01）：#14151C 灰阶三级、填充系、滚动条与思考面板底，
+	   色值取 bailian-model-experience less 硬回退值。 */
+	--kit-fg-tertiary: #14151c66;
+	--kit-user-bubble-fg: #0d0d0d;
+	--kit-link-hover: #78a9ff;
+	--kit-thinking-bg: rgb(20 21 28 / 4%);
+	--kit-fill-faint: rgb(20 21 28 / 4%);
+	--kit-fill-subtle: rgb(20 21 28 / 6%);
+	--kit-fill-muted: rgb(20 21 28 / 12%);
+	--kit-scrollbar-thumb: rgb(20 21 28 / 15%);
 	--kit-shadow: 0 6px 16px rgb(0 0 0 / 8%), 0 3px 6px -4px rgb(0 0 0 / 12%), 0 9px 28px 8px rgb(0 0 0 / 5%);
 }
 
@@ -262,7 +288,11 @@
 :root {
 	--kit-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 	--kit-duration-fast: 160ms;
+	/* 中档时长（模型体验稿 200ms）：操作条/气泡悬停显隐、chevron 旋转等小过渡。 */
+	--kit-duration-md: 200ms;
 	--kit-duration-base: 240ms;
+	/* 输入框失焦缩放态时长（模型体验 BailianBox scaleOnBlur 380ms）。 */
+	--kit-duration-scale: 380ms;
 	--kit-animate-in: kit-fade-up var(--kit-duration-base) var(--kit-ease-out) both;
 	--kit-animate-overlay-in: kit-fade-in var(--kit-duration-fast) ease-out both;
 	--kit-animate-overlay-out: kit-fade-out var(--kit-duration-fast) ease-in both;
