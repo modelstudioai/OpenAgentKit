@@ -137,13 +137,7 @@ export function ChevronDownIcon({ size = 16, color, style, ...rest }: IconProps)
 			style={color ? { color, ...style } : style}
 			{...rest}
 		>
-			<path
-				d="m6 9 6 6 6-6"
-				strokeWidth="1.65"
-				strokeLinecap="round"
-				strokeLinejoin="round"
-				stroke="currentColor"
-			/>
+			<path d="m6 9 6 6 6-6" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" stroke="currentColor" />
 		</svg>
 	);
 }
@@ -187,12 +181,7 @@ export function CodeIcon({ size = 16, color, style, ...rest }: IconProps) {
 				strokeLinejoin="round"
 				stroke="currentColor"
 			/>
-			<path
-				d="M8 8H8.01"
-				strokeWidth="1.1"
-				strokeLinecap="round"
-				stroke="currentColor"
-			/>
+			<path d="M8 8H8.01" strokeWidth="1.1" strokeLinecap="round" stroke="currentColor" />
 		</svg>
 	);
 }
@@ -381,12 +370,7 @@ export function RefreshIcon({ size = 16, color, style, ...rest }: IconProps) {
 				strokeLinejoin="round"
 				stroke="currentColor"
 			/>
-			<path
-				d="M8 8H8.01"
-				strokeWidth="1.1"
-				strokeLinecap="round"
-				stroke="currentColor"
-			/>
+			<path d="M8 8H8.01" strokeWidth="1.1" strokeLinecap="round" stroke="currentColor" />
 		</svg>
 	);
 }
@@ -482,12 +466,7 @@ export function ThumbDownFilledIcon({ size = 16, color, style, ...rest }: IconPr
 				strokeLinejoin="round"
 				stroke="currentColor"
 			/>
-			<path
-				d="M8 8H8.01"
-				strokeWidth="1.1"
-				strokeLinecap="round"
-				stroke="currentColor"
-			/>
+			<path d="M8 8H8.01" strokeWidth="1.1" strokeLinecap="round" stroke="currentColor" />
 		</svg>
 	);
 }
@@ -511,12 +490,7 @@ export function ThumbDownIcon({ size = 16, color, style, ...rest }: IconProps) {
 				strokeLinejoin="round"
 				stroke="currentColor"
 			/>
-			<path
-				d="M8 8H8.01"
-				strokeWidth="1.1"
-				strokeLinecap="round"
-				stroke="currentColor"
-			/>
+			<path d="M8 8H8.01" strokeWidth="1.1" strokeLinecap="round" stroke="currentColor" />
 		</svg>
 	);
 }
@@ -540,12 +514,7 @@ export function ThumbUpFilledIcon({ size = 16, color, style, ...rest }: IconProp
 				strokeLinejoin="round"
 				stroke="currentColor"
 			/>
-			<path
-				d="M8 8H8.01"
-				strokeWidth="1.1"
-				strokeLinecap="round"
-				stroke="currentColor"
-			/>
+			<path d="M8 8H8.01" strokeWidth="1.1" strokeLinecap="round" stroke="currentColor" />
 		</svg>
 	);
 }
@@ -569,12 +538,7 @@ export function ThumbUpIcon({ size = 16, color, style, ...rest }: IconProps) {
 				strokeLinejoin="round"
 				stroke="currentColor"
 			/>
-			<path
-				d="M8 8H8.01"
-				strokeWidth="1.1"
-				strokeLinecap="round"
-				stroke="currentColor"
-			/>
+			<path d="M8 8H8.01" strokeWidth="1.1" strokeLinecap="round" stroke="currentColor" />
 		</svg>
 	);
 }

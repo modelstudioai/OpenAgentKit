@@ -244,6 +244,11 @@ function jsxAttrName(name, file, tag) {
 	return mapped;
 }
 
+/** 与 biome.json 对齐（lineWidth 120、tab 计 2 列）：行宽装得下时叶元素折叠成单行，
+ * 否则门禁 lint 的 formatter 会与生成物逐字节比对互相矛盾。 */
+const LINE_WIDTH_COLS = 120;
+const TAB_COLS = 2;
+
 function renderJsxNodes(nodes, indent, file) {
 	const lines = [];
 	for (const node of nodes) {
@@ -252,10 +257,14 @@ function renderJsxNodes(nodes, indent, file) {
 			lines.push(`${indent}${node.value}`);
 			continue;
 		}
-		const attrs = node.attrs.map(([name, value]) => `${indent}\t${jsxAttrName(name, file, node.tag)}="${value}"`);
-		if (attrs.length === 0) {
+		const inlineAttrs = node.attrs.map(([name, value]) => `${jsxAttrName(name, file, node.tag)}="${value}"`).join(" ");
+		const indentCols = indent.length * TAB_COLS;
+		if (node.attrs.length === 0) {
 			lines.push(`${indent}<${node.tag} />`);
+		} else if (indentCols + `<${node.tag} ${inlineAttrs} />`.length <= LINE_WIDTH_COLS) {
+			lines.push(`${indent}<${node.tag} ${inlineAttrs} />`);
 		} else {
+			const attrs = node.attrs.map(([name, value]) => `${indent}\t${jsxAttrName(name, file, node.tag)}="${value}"`);
 			lines.push(`${indent}<${node.tag}`, ...attrs, `${indent}/>`);
 		}
 		if (node.children.length > 0) {
