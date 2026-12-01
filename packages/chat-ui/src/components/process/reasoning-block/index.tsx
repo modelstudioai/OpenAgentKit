@@ -74,7 +74,8 @@ export function ReasoningBlock({
 								<path strokeLinecap="round" d="M6 6l12 12M18 6 6 18" />
 							</svg>
 						) : status === "interrupted" ? null : (
-							<CircleCheckFilledIcon size={20} className="shrink-0 text-[var(--kit-success)]" />
+							// bfal 稿完成态为实心黑圆（workspace 主文字色），非成功绿。
+							<CircleCheckFilledIcon size={20} className="shrink-0 text-[var(--kit-fg)]" />
 						)}
 					</span>
 					<span className="ml-0.5 min-w-0 leading-[var(--kit-leading-label)] text-[var(--kit-fg-muted)] [overflow-wrap:anywhere]">
