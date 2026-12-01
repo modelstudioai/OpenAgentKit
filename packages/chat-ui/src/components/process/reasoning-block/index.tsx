@@ -1,13 +1,34 @@
+import { useState } from "react";
 import { ChevronDownIcon, CircleCheckFilledIcon } from "../../icons/index.tsx";
 import { resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { Markdown } from "../../markdown/index.tsx";
 import { ProcessDots, ProcessSpinner } from "../step/index.tsx";
 import reasoningBlockStrings, { type ReasoningBlockStrings } from "./strings.ts";
+import thinkingActiveSrc from "./thinking-active.apng";
+
+/** 思考中动效图标（bfal 稿同款 APNG 动图）：加载失败或 prefers-reduced-motion 时回落静态旋转环。 */
+function ThinkingActiveIcon() {
+	const [failed, setFailed] = useState(false);
+	if (failed) return <ProcessSpinner className="size-5 text-[var(--kit-thinking)]" />;
+	return (
+		<>
+			<img
+				src={thinkingActiveSrc}
+				alt=""
+				width={20}
+				height={20}
+				className="size-5 motion-reduce:hidden"
+				onError={() => setFailed(true)}
+			/>
+			<ProcessSpinner className="hidden size-5 text-[var(--kit-thinking)] motion-reduce:block" />
+		</>
+	);
+}
 
 /**
  * 深度思考卡（bfal 稿 thinking-collapse）：浅底圆角面板，头部状态图标 + 标题 + 独立展开按钮，
  * 内容走 Markdown thinking 变体（13/20 弱化、H2 分隔线）。流式与有文本默认展开，
- * 属性值不变时保留用户手动展开/收起。
+ * 属性值不变时保留用户手动展开/收起。思考中图标为稿同款 APNG 动图（随包分发）。
  */
 export function ReasoningBlock({
 	text,
@@ -40,7 +61,7 @@ export function ReasoningBlock({
 				<span className="inline-flex min-h-8 min-w-0 items-center">
 					<span className="flex size-8 shrink-0 items-center justify-center">
 						{streaming ? (
-							<ProcessSpinner className="size-5 text-[var(--kit-thinking)]" />
+							<ThinkingActiveIcon />
 						) : status === "failed" ? (
 							<svg
 								viewBox="0 0 24 24"

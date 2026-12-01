@@ -82,7 +82,11 @@
     "reasoning-block": {
       "file": "src/components/process/reasoning-block/index.tsx",
       "deps": ["kit-i18n", "icons", "process-step", "markdown"],
-      "extraFiles": ["src/components/process/reasoning-block/strings.ts"]
+      "extraFiles": [
+        "src/components/process/reasoning-block/strings.ts",
+        "src/components/process/reasoning-block/thinking-active.apng",
+        "src/assets.d.ts"
+      ]
     },
     "tool-summary": {
       "file": "src/components/process/tool-summary/index.ts",

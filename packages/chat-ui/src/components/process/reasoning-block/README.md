@@ -4,6 +4,7 @@
 
 - `text` 是累计文本，首个非空行作为摘要。
 - `status` 支持 streaming / done / failed / interrupted，`contentMaxHeight` 控制正文高度。
+- 思考中图标为 bfal 稿同款 APNG 动图（`thinking-active.apng` 随包分发），加载失败或 `prefers-reduced-motion` 时回落静态旋转环。
 
 ## Props
 
