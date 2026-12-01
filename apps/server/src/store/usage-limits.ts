@@ -1,4 +1,6 @@
 import { KitError, type UsageLimitConfig, type UsageLimitPolicy } from "@openagentkit/sdk/protocol";
+import { createAgentsChatRequests } from "./agents-chat-requests.ts";
+import { createAgentsSessionStartStore } from "./agents-session-starts.ts";
 import type { StoreDatabase } from "./database.ts";
 
 export interface UsageLimitSession {
@@ -50,6 +52,7 @@ function observation(row: UsageLimitSession, values: UsageObservation) {
 
 /** 只保存数值、月份、请求摘要与事件 ID；没有消息正文。基线与月增量在同一事务提交。 */
 export function createUsageLimitStore(db: StoreDatabase) {
+	const agents = createAgentsChatRequests(db);
 	async function session(id: string) {
 		return (await db.get("SELECT * FROM kit_usage_limit_sessions WHERE session_id = ?", id)) as
 			| UsageLimitSession
@@ -320,6 +323,7 @@ export function createUsageLimitStore(db: StoreDatabase) {
 			input.key,
 		);
 		if (removed.changes !== 1) throw new KitError("conflict", "发送记录状态已变化");
+		await agents.release(input.sessionId, input.key);
 		await db.run(
 			"UPDATE kit_usage_limit_sessions SET admission_month = ?, input_tokens = ?, output_tokens = ?, active_seconds = ? WHERE session_id = ?",
 			row.admission_month,
@@ -359,6 +363,8 @@ export function createUsageLimitStore(db: StoreDatabase) {
 		if (slug && row.admission_month) await addAgentDaily(slug, now.slice(0, 10), next.tokenDelta, next.secondsDelta);
 	}
 	return {
+		agents,
+		starts: createAgentsSessionStartStore(db),
 		async policy(): Promise<UsageLimitPolicy> {
 			const row = (await db.get("SELECT * FROM kit_usage_limit_policy WHERE id = 1")) as UsageLimitConfig & {
 				updated_at: string | null;
@@ -603,17 +609,23 @@ export function createUsageLimitStore(db: StoreDatabase) {
 			now: string;
 			continuation?: boolean;
 			available: { tokens: boolean; active_seconds: boolean };
+			agentsWatermark?: { turnId: string | null; itemId: string | null };
+			onAgentsAdmitted?: () => void | Promise<void>;
 		}) {
 			return await db.transaction(async () => {
+				if (input.agentsWatermark) await agents.occupy(input.sessionId, input.key);
 				await db.run(
 					`INSERT INTO kit_usage_limit_requests
-				(session_id, request_key, member_id, request_hash, status, previous_status, created_at) VALUES (?, ?, ?, ?, 'sending', ?, ?)`,
+				(session_id, request_key, member_id, request_hash, status, previous_status, created_at,
+				 agents_after_turn_id, agents_after_item_id) VALUES (?, ?, ?, ?, 'sending', ?, ?, ?, ?)`,
 					input.sessionId,
 					input.key,
 					input.memberId,
 					input.hash,
 					input.previousStatus,
 					input.now,
+					input.agentsWatermark?.turnId ?? null,
+					input.agentsWatermark?.itemId ?? null,
 				);
 				const row = await session(input.sessionId);
 				if (!row) throw new KitError("not_found", "会话用量基线不存在");
@@ -626,6 +638,7 @@ export function createUsageLimitStore(db: StoreDatabase) {
 				// 条目月账是跨成员共享账本：begin 前后各固定一份快照，回滚只回退未知标记（restoreAgentUnknown）。
 				const slug = await agentSlugOf(input.sessionId);
 				const previousAgentMonths = await beginAgentMonths(slug, month, row, input.available);
+				await input.onAgentsAdmitted?.();
 				// 成员锁覆盖 POST；仅明确未受理时恢复本次 begin 改动，不撤销此前采集的增量。
 				// 闭包不落库；进程在 POST 后退出时，持久 sending 继续保护未知结果。
 				return revertBegin(input, row, previousMonths, slug, previousAgentMonths);
@@ -633,7 +646,8 @@ export function createUsageLimitStore(db: StoreDatabase) {
 		},
 		async accepted(sessionId: string, key: string, eventIds: string[]) {
 			await db.run(
-				"UPDATE kit_usage_limit_requests SET status = 'accepted', event_ids = ? WHERE session_id = ? AND request_key = ?",
+				`UPDATE kit_usage_limit_requests SET status = 'accepted', event_ids = COALESCE(event_ids, ?)
+				WHERE session_id = ? AND request_key = ? AND status <> 'settled'`,
 				JSON.stringify(eventIds),
 				sessionId,
 				key,
@@ -641,7 +655,7 @@ export function createUsageLimitStore(db: StoreDatabase) {
 		},
 		async uncertain(sessionId: string, key: string) {
 			await db.run(
-				"UPDATE kit_usage_limit_requests SET status = 'uncertain' WHERE session_id = ? AND request_key = ?",
+				"UPDATE kit_usage_limit_requests SET status = 'uncertain' WHERE session_id = ? AND request_key = ? AND status = 'sending'",
 				sessionId,
 				key,
 			);

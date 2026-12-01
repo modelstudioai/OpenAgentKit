@@ -54,6 +54,11 @@ node apps/server/dist/bin.js
 | `KIT_ADMIN_TOKENS` | 空 | 追加 `token:admin` / `token:auditor`，逗号分隔 |
 | `BAILIAN_API_KEY` | 空 | 百炼凭据，仅存在于服务端 |
 | `BAILIAN_BASE_URL` / `BAILIAN_WORKSPACE_ID` | 空 | 二选一，用于定位 workspace |
+| `KIT_AGENTS_CHAT_ENABLED` | `false` | 开启本地成员的新建基础文本会话试点 |
+| `KIT_AGENTS_CHAT_BINDINGS` | 空 | JSON 对象，使用 Catalog slug 作为键，Agents API Agent ID 作为值 |
+| `KIT_AGENTS_CHAT_FILE_ROOTS` | 空 | 按 Catalog slug 配置共享只读目录和成员目录，可按成员授权文件写入和本机命令 |
+| `KIT_MA_CHAT_FILE_ROOTS` | 空 | 原生 MA 会话的本机工具，按 Catalog slug 和本地成员 ID 授权目录、写入及 Bash |
+| `BAILIAN_AGENTS_BASE_URL` | 由工作空间推导 | 兼容 API HTTPS 地址，默认路径为 `/compatible-mode/v1` |
 | `KIT_GATEWAY` | `auto` | `auto` 有凭据走 SDK、否则 mock；也可显式 `mock` / `sdk` |
 | `KIT_AUTH_MODE` | 开发入口 `oidc`，独立服务 `member` | macOS / Linux 开发时可显式选 `member` 或 `anonymous` |
 | `KIT_KEYCLOAK_ENABLED` | `true` | 设为 `false` 时关闭本地 Keycloak 联动启动与 OIDC 接入，`oidc` 回到 `member` 登录 |
@@ -145,6 +150,58 @@ React 体验页默认使用 5173，Vue 体验页使用 5175。两端均登记 lo
 
 Realm 就绪后以 `tsx watch` 启动 Kit Server。先在 Keycloak 创建员工账号，再在 Kit Console
 创建或编辑企业绑定。源码热重启只重启 Kit，退出开发命令会结束本次启动的 Keycloak 进程。
+
+### Agents API 试点会话的本机工具
+
+试点入口随创建发送首条文本。成员和模版的执行时长限额须为空。
+试点开关只控制新建会话。关闭后保留兼容 API 的地址和服务端凭据，既有 Beta 会话仍按持久来源访问。
+
+已绑定的条目可按 slug 配置只读共享目录。具有本机目录授权的成员新建对话时，Kit 使用 `openai_hosted`
+启用百炼沙箱，并在会话中注册 `local_glob`、`local_grep` 和 `local_read`。
+百炼的沙箱内置工具使用沙箱文件系统。`local_` 文件工具访问 Kit Server 所在机器的授权目录，
+文件路径和文本作为工具结果发给百炼。没有本机目录授权的纯文本会话使用 `environment.type=none`。
+
+在 `member_roots` 中用成员列表的 `member_id` 配置专属目录，其余成员使用可选的 `shared`。
+字符串路径授予只读权限。对象的 `path` 是读取根目录，`writable_roots` 是其中显式授权写入的目录，
+可以是读取根目录本身。目录使用绝对路径且应预先创建。新会话只有在可写目录列表非空时，
+才登记 `local_write` 和 `local_edit`。单文件最大 64 KiB，写入与编辑遵循 SDK 的版本合同。
+
+```dotenv
+KIT_AGENTS_CHAT_FILE_ROOTS='{"demo":{"shared":"/srv/kit/shared/demo","member_roots":{"member_example":{"path":"/srv/kit/projects/demo","writable_roots":["/srv/kit/projects/demo/drafts"]},"member_reader":"/srv/kit/projects/demo","member_shell":{"path":"/srv/kit/projects/demo","bash":true}}}}'
+```
+
+将示例成员键换成实际 `member_id` 并重启服务。`member_shell` 从 `demo` 新建 Beta 会话时，选择一个已授权的本机目录，且宿主支持工作区隔离，Kit 才会注册 `local_bash`。选择单个文件或留空时仍可使用本机只读工具。原生 MA 的成员授权见下节。
+
+成员在审批卡上查看完整命令、可读写的本机目录、命令起始目录、Shell、可执行文件及超时，再逐条允许或拒绝。允许后，命令在运行 Kit 的机器上执行，可读写当前选中的目录，并可读取所需的系统程序和运行库。本机命令的目录授权独立于文件工具的 `writable_roots`。拒绝会向 Agent 返回拒绝结果。
+选择项目目录后，可以在聊天中要求「启动项目」。批准带有「持续运行」的命令，使用任务卡中的本机地址打开项目，或查看最近日志、停止任务。关掉聊天后进程继续服务。更换本次会话的工作区或退出 Kit 会停止服务。
+
+若执行或回填结果不明，刷新可查询该调用的状态，同一调用不会再次启动命令。
+
+文件工具接受授权范围内的相对路径、绝对路径及 `~` 路径。`~` 指 Kit Server 进程用户的主目录。
+选择已配置工具的 Beta Agent 时，Kit 将可按 Session 合同提交的工具与本机工具一同注册。显式函数名冲突时，
+Kit 在建会话前返回冲突名称。新会话用 `local_glob({ pattern: "**/*" })` 列出授权目录内的文件。旧会话的列表调用沿用原名称和分页格式，`read_local_file` 保留纯文本结果。
+工具参数、返回值和版本示例见 [本地工具 SDK](../../packages/local-tools/README.md)。
+
+### 对话页选择本机工作区
+
+用本机浏览器访问 localhost 并以已有目录授权的成员身份登录。点击输入框旁的「选择工作区」打开系统选择器。macOS 可在同一个窗口选择文件或目录，Windows 和 Linux 默认选择目录，各平台也可从旁边的菜单单独选择文件。系统选择器在运行 Kit 的电脑上打开，新会话与已有会话都可使用。macOS 使用系统选择面板，Windows 使用 PowerShell 的桌面对话框，Linux 图形桌面需要 Zenity 或 KDialog。
+
+选择会按会话保存。三个只读本机工具将选中的目录作为起点，选中文件时只访问该文件。清除选择后恢复成员原有的读取范围。文件写入和编辑仍遵循 `writable_roots`。已登记的 Shell 只能在当前选中目录有效时运行；切换目录后须重新审批待执行的命令。[工作区接口](../../docs/interfaces.md#选择本机工作区)
+
+### 原生 MA 会话的本机工具
+
+在服务端设置以下变量，将示例中的条目标识、成员 ID 和绝对路径替换为实际值。配置随服务重启加载。
+
+```dotenv
+KIT_AGENTS_CHAT_ENABLED=false
+KIT_MA_CHAT_FILE_ROOTS='{"demo":{"member_roots":{"member_reader":"/srv/kit/projects/demo","member_developer":{"path":"/srv/kit/projects/demo","writable_roots":["/srv/kit/projects/demo/src"],"bash":true}}}}'
+```
+
+该成员从 `demo` 新建原生 MA 体验会话时，Kit 读取 Agent 版本的工具配置，在本次会话追加
+`local_glob`、`local_grep` 和 `local_read`。`member_developer` 还可在 `writable_roots` 内写入及编辑文件。在支持工作区隔离的 macOS 上，该成员建会话时选中目录即可使用 `local_bash`。成员批准启动命令后，由 Kit 在所选目录运行并向 MA 回传结果。
+Agent 自身的工具继续可用，重名时建会话返回冲突。已有会话只使用创建时登记的工具。
+文件位于运行 Kit 的机器上，工具返回的相对路径和文本会发给百炼。移除成员目录配置并重启后，
+该成员已有会话也会失去对应目录的访问权限。
 
 ### 选择数据库
 

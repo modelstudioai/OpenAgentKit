@@ -72,7 +72,13 @@ function BrandLogo({ logoUrl, productName }: { logoUrl?: string; productName: st
 }
 
 /** 行尾「更多操作」菜单：重命名进 kit 的分区受控编辑，归档/删除走目录确认弹窗。 */
-function SessionRowMenu({ onClick }: { onClick: (action: "rename" | "archive" | "delete") => void }) {
+function SessionRowMenu({
+	onClick,
+	canArchive,
+}: {
+	onClick: (action: "rename" | "archive" | "delete") => void;
+	canArchive: boolean;
+}) {
 	const { t } = useTranslation("layout");
 	return (
 		<Menu>
@@ -83,7 +89,7 @@ function SessionRowMenu({ onClick }: { onClick: (action: "rename" | "archive" | 
 			</MenuTrigger>
 			<MenuContent align="end">
 				<MenuItem onSelect={() => onClick("rename")}>{t("rename")}</MenuItem>
-				<MenuItem onSelect={() => onClick("archive")}>{t("archive")}</MenuItem>
+				{canArchive && <MenuItem onSelect={() => onClick("archive")}>{t("archive")}</MenuItem>}
 				<MenuItem className="text-[var(--kit-danger)]" onSelect={() => onClick("delete")}>
 					{t("delete")}
 				</MenuItem>
@@ -241,6 +247,7 @@ function useDirectoryProps({
 	const menu = useCallback(
 		(session: SessionSummary, section: SessionDirectorySection) => (
 			<SessionRowMenu
+				canArchive={session.session_api !== "agents"}
 				onClick={(action) => {
 					if (action === "rename") setEditing({ id: session.session_id, section });
 					else requestSessionAction(session.session_id, action);

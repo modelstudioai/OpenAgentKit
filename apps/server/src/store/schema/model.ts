@@ -56,6 +56,29 @@ export interface MigrationProgram {
 	adoption?: Migration;
 }
 
+export const oidcMigration = "034_oidc_member_auth";
+export const agentsPilotMigrations = [
+	"034_agents_chat_runtime",
+	"035_agents_session_starts",
+	"036_agents_tool_results",
+	"037_ma_local_session_tools",
+	"038_session_local_workspace",
+];
+
+/** 从 Agents 试点升级时先走完其独立的 034–038，再补只建 OIDC 表的并行版本。其他缺口仍由迁移器拒绝。 */
+export function upgradesForDatabase(versions: Migration[], applied: Set<string>, inProgress?: string) {
+	const pilot = agentsPilotMigrations[0]!;
+	if (applied.has(oidcMigration) || (!applied.has(pilot) && inProgress !== pilot)) return versions;
+	const oidcVersion = versions.find(({ id }) => id === oidcMigration);
+	const end = versions.findIndex(({ id }) => id === agentsPilotMigrations.at(-1));
+	if (!oidcVersion || end < 0) return versions;
+	return [
+		...versions.slice(0, end + 1).filter((version) => version !== oidcVersion),
+		oidcVersion,
+		...versions.slice(end + 1),
+	];
+}
+
 export function identifier(name: string, dialect: Dialect) {
 	if (!/^[a-z_][a-z0-9_]{0,62}$/.test(name)) throw new Error(`不支持的数据库标识符：${name}`);
 	return dialect === "mysql" ? `\`${name}\`` : `"${name}"`;

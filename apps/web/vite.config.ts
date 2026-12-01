@@ -9,7 +9,7 @@ export default defineConfig({
 	server: {
 		port: resolveWebDevPort(env.KIT_WEB_DEV_PORT),
 		strictPort: true,
-		proxy: { "/api": "http://localhost:8787" },
+		proxy: { "/api": { target: "http://localhost:8787", xfwd: true } },
 	},
 	build: { outDir: "dist", sourcemap: true },
 });

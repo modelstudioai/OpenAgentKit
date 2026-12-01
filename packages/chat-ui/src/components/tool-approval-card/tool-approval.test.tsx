@@ -41,6 +41,44 @@ describe("工具审批展示", () => {
 		expect(html).not.toContain("<script>");
 		expect(html).not.toContain("刷新审批状态");
 	});
+	it("本机命令审批默认显示完整命令、工作目录、权限范围与不可见字符", () => {
+		const command = `printf '${"x".repeat(150)}'\u202e尾部`;
+		const html = renderToStaticMarkup(
+			<ToolApprovalCard
+				approval={{
+					...request,
+					name: "local_bash",
+					tool_type: "local_bash",
+					arguments: { command, workspace_root: "/work/project", cwd: "/work/project/folder with spaces" },
+				}}
+				{...callbacks}
+			/>,
+		);
+		expect(html).toContain("本次允许仅对这条命令生效");
+		expect(html).toContain("可读写当前选中的本机目录");
+		expect(html).toContain("x".repeat(150));
+		expect(html).toContain("\u005cu202e尾部");
+		expect(html).not.toContain("\u202e");
+		expect(html).toContain("/work/project/folder with spaces");
+		expect(html).toContain("目录 &quot;/work/project&quot;");
+		expect(html).not.toContain("<details");
+	});
+	it("旧命令审批保留执行目录并注明可读写范围未知", () => {
+		const html = renderToStaticMarkup(
+			<ToolApprovalCard
+				approval={{
+					...request,
+					name: "local_bash",
+					tool_type: "local_bash",
+					arguments: { command: "pwd", cwd: "/old" },
+				}}
+				{...callbacks}
+			/>,
+		);
+		expect(html).toContain("未提供命令可读写的目录");
+		expect(html).toContain("/old");
+		expect(html).not.toContain("可读写当前选中的本机目录");
+	});
 	it("不可操作的请求只读：无决定入口、提供停止执行", () => {
 		const readonly = renderToStaticMarkup(
 			<ToolApprovalCard approval={{ ...request, actionable: false }} {...callbacks} />,

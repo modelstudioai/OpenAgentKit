@@ -2,6 +2,9 @@ import {
 	type AttachmentRef,
 	composeSkillDirective,
 	KitError,
+	type SessionEvent,
+	sessionStatusOf,
+	stopReasonOf,
 	type ToolApprovalDecision,
 	ToolApprovalDecisionSchema,
 } from "../protocol/index.ts";
@@ -34,6 +37,17 @@ function sendRequestBody(text: string, clientMessageId: string, options: ChatSen
 		...(options.skills?.length ? { skills: options.skills } : {}),
 		...(options.attachments?.length ? { attachments: options.attachments } : {}),
 	};
+}
+
+function hasPendingFunction(event: SessionEvent) {
+	const reason = stopReasonOf(event);
+	const pending = reason?.pending_function_call_ids ?? (!reason?.pending_batch_id && reason?.pending_call_ids);
+	return (
+		sessionStatusOf(event) === "idle" &&
+		reason?.type === "requires_action" &&
+		Array.isArray(pending) &&
+		pending.length > 0
+	);
 }
 
 export interface ChatController {
@@ -79,6 +93,8 @@ export function createChatController(
 	let connected = false;
 	// 原始 SSE 适配器可能没有传输 cursor，使用本地修订号识别查询期间的事件变化。
 	let streamRevision = 0;
+	let loadingShellApproval = false;
+	let waitingForFunction = false;
 	const waiters = new Set<{ resolve: () => void; reject: (reason: unknown) => void }>();
 	const submissions = new Set<string>();
 	const cancelled = () => new KitError("conflict", "会话连接已关闭");
@@ -97,13 +113,18 @@ export function createChatController(
 			onReset: () => {
 				if (disposed) return;
 				streamRevision++;
+				waitingForFunction = false;
 				multiAgent.reset();
 				store.beginReplay();
 			},
 			onEvent: (event: Parameters<SessionStore["applyEvent"]>[0], cursor?: string) => {
 				if (disposed) return;
 				multiAgent.observe(event);
-				if (store.applyEvent(event, cursor) === "applied") streamRevision++;
+				if (store.applyEvent(event, cursor) === "applied") {
+					streamRevision++;
+					if (event.type === "session_status") waitingForFunction = hasPendingFunction(event);
+					if (connected) void loadShellApproval();
+				}
 			},
 			onReady: (info: { cursor?: string | null }) => {
 				if (disposed) return;
@@ -115,6 +136,7 @@ export function createChatController(
 				connected = true;
 				backoff.reset();
 				settle();
+				void loadShellApproval();
 			},
 			onDone: () => {
 				if (!disposed) store.onStreamDone();
@@ -178,6 +200,28 @@ export function createChatController(
 		store.setApprovals(response);
 		return true;
 	}
+	// 订阅恢复和实时通知均可触发。过时的 GET 只在最新状态仍等候命令时重查。
+	async function loadShellApproval(): Promise<void> {
+		if (loadingShellApproval || disposed) return;
+		loadingShellApproval = true;
+		try {
+			while (
+				connected &&
+				(waitingForFunction ||
+					store
+						.getSnapshot()
+						.approvals.some(
+							(request) => request.tool_type === "local_bash" && !request.actionable && request.arguments === null,
+						))
+			) {
+				if (await refreshApprovalsChecked()) break;
+			}
+		} catch {
+			// 保留只读卡片，成员可从卡片重新获取审批详情。
+		} finally {
+			loadingShellApproval = false;
+		}
+	}
 	async function refreshApprovals(): Promise<void> {
 		await refreshApprovalsChecked();
 	}
@@ -200,6 +244,8 @@ export function createChatController(
 	function validateDecision(decision: ToolApprovalDecision, reviewed: string | undefined) {
 		const approval = approvalFor(decision);
 		if (!approval?.actionable || approval.status !== "pending") throw new KitError("conflict", "审批已过期或已经处理");
+		if (decision.batch_id.startsWith("kit-bash-") && reviewed === undefined)
+			throw new KitError("conflict", "请先查看待确认的本机命令");
 		if (reviewed !== undefined && approvalFingerprint(approval) !== reviewed)
 			throw new KitError("conflict", "工具参数已经变化，请重新查看并确认");
 	}
@@ -275,6 +321,10 @@ export function createChatController(
 				await client.submitToolApproval(sessionId, decision);
 				assertCurrent();
 				store.setApprovalStatus(decision.batch_id, decision.call_id, "submitted");
+				if (decision.batch_id.startsWith("kit-bash-")) {
+					// 同一轮可能还有下一条本机命令，上游不一定再次发出等待动作通知。
+					await refreshApprovals().catch(() => undefined);
+				}
 			} catch (error) {
 				if (posted) await reconcileDecision(decision, error);
 				throw error;

@@ -1,25 +1,19 @@
+import { setDefaultFetch } from "@openagentpack/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { filesFromResources, workspaceBaseUrl } from "../src/gateway/bailian-rest.ts";
 import { createSdkGateway } from "../src/gateway/sdk.ts";
+import { workspaceBaseUrl } from "../src/gateway/sdk-context.ts";
+import { filesFromResources } from "../src/gateway/sdk-files.ts";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => setDefaultFetch(undefined));
 
-/**
- * 保护的是「挂载回显 → kit 契约」的映射与 base url 推导：
- * 这条路径绕过 SDK（原因见 gateway/bailian-rest.ts 与 docs/research/bailian-session-file-mount.md），
- * 没有 SDK 类型兜底，映射写错会让 UI 显示不存在的挂载。
- */
-describe("bailian REST 窄口子", () => {
+describe("经上游 SDK 创建 MA 会话", () => {
 	it("指定 Agent 版本必须写入 agent 对象；省略仍使用字符串，且文件不进创建载荷", async () => {
 		const calls: { url: string; body: Record<string, unknown> }[] = [];
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async (input: string, init: RequestInit) => {
-				calls.push({ url: input, body: JSON.parse(String(init.body)) });
-				return Response.json({ id: "session-version", status: "idle" });
-			}),
-		);
-		const sdk = createSdkGateway({ apiKey: "test-key", baseUrl: "https://provider.example.test/api/v1/agentstudio" });
+		setDefaultFetch(async (input, init) => {
+			calls.push({ url: String(input), body: JSON.parse(String(init?.body)) });
+			return Response.json({ id: "session-version", status: "idle" });
+		});
+		const sdk = createSdkGateway({ apiKey: "test-key", baseUrl: "https://provider.example.test/api/v1/agentstudio/" });
 		await sdk.createSession({
 			agentId: "agent-1",
 			agentVersion: 1,
@@ -42,6 +36,18 @@ describe("bailian REST 窄口子", () => {
 			},
 			{ url: "https://provider.example.test/api/v1/agentstudio/sessions", body: { agent: "agent-1" } },
 		]);
+	});
+
+	it.each([400, 503])("上游返回 %i 时不重发创建请求，错误隐藏上游正文", async (status) => {
+		const fetch = vi.fn(async () => new Response("private provider response", { status }));
+		setDefaultFetch(fetch);
+		const sdk = createSdkGateway({ apiKey: "test-key", workspaceId: "ws-test" });
+		await expect(sdk.createSession({ agentId: "agent-1" })).rejects.toMatchObject({
+			code: "provider_error",
+			message: `创建会话失败（HTTP ${status}）`,
+			retryable: status >= 500,
+		});
+		expect(fetch).toHaveBeenCalledTimes(1);
 	});
 
 	it("workspaceBaseUrl：显式 base_url 去尾斜杠，否则由 workspace_id 推导", () => {

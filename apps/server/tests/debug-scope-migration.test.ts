@@ -116,28 +116,17 @@ it("升级旧模版调试索引保留完整配置，允许默认环境但仍拒�
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-default-environment-migration-"));
 	let db = historicalSqlite(dataDir, "015_template_debug_sessions");
 	try {
-		const previous = createSessionIndex(createSqliteDatabase(db));
-		await previous.create({ sessionId: "employee", subjectId: "admin", agentSlug: "assistant" });
-		await previous.create({
-			sessionId: "project-debug",
-			subjectId: "admin",
-			purpose: "admin_debug",
-			debug: { project_name: "project", agent_key: "assistant", remote_agent_id: "agent_remote" },
-		});
-		await previous.create({
-			sessionId: "template-explicit",
-			subjectId: "admin",
-			purpose: "admin_debug",
-			title: "环境覆盖",
-			files: [{ file_id: "file_1", mount_path: "/mnt/file.txt" }],
-			debug: {
-				source: "template",
-				remote_agent_id: "agent_remote",
-				agent_version: 3,
-				remote_environment_id: "env_remote",
-				vault_ids: ["vault_1"],
-			},
-		});
+		db.exec(`
+INSERT INTO kit_sessions (session_id, subject_id, agent_slug, status, created_at)
+ VALUES ('employee', 'admin', 'assistant', 'idle', '2026-10-20');
+INSERT INTO kit_sessions (session_id, subject_id, purpose, remote_agent_id, project_name, agent_key, debug_source, status, created_at)
+ VALUES ('project-debug', 'admin', 'admin_debug', 'agent_remote', 'project', 'assistant', 'project', 'idle', '2026-10-20');
+INSERT INTO kit_sessions (session_id, subject_id, purpose, remote_agent_id, debug_source, remote_environment_id,
+                          runtime_json, title, files_json, status, created_at)
+ VALUES ('template-explicit', 'admin', 'admin_debug', 'agent_remote', 'template', 'env_remote',
+         '{"agent_version":3,"memory_stores":[],"vault_ids":["vault_1"]}', '环境覆盖',
+         '[{"file_id":"file_1","mount_path":"/mnt/file.txt"}]', 'idle', '2026-10-20');
+`);
 		const originalRows = db.prepare("SELECT * FROM kit_sessions ORDER BY session_id").all();
 		db.close();
 		db = openDatabase(dataDir);

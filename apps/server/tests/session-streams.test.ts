@@ -208,6 +208,59 @@ describe("持久 Session 订阅", () => {
 		expect(buffers.size()).toBe(0);
 	});
 
+	it.each([
+		{ next: "回合完成", pending: [] },
+		{ next: "原生 MA 函数调用完成", pending: [], native: true },
+		{ next: "混合审批批次", pending: ["local_1", "approval_1"] },
+		{ next: "全新人工审批批次", pending: ["approval_2"] },
+	])("本地回填后断开浏览器仍接收已回填调用的重放，遇到$next 释放上游", async ({ pending, native }) => {
+		const gateway = createMockGateway();
+		const { session_id: id } = await gateway.createSession({ agentId: "a" });
+		const resumedCalls = ["local_1", "local_2"];
+		const status = (event_id: string, pending_call_ids: string[]): SessionEvent => ({
+			event_id,
+			type: "session_status",
+			metadata: {
+				status: "idle",
+				stop_reason: pending_call_ids.length
+					? { type: "requires_action", [native ? "pending_function_call_ids" : "pending_call_ids"]: pending_call_ids }
+					: { type: "completed" },
+			},
+		});
+		const detached = latch();
+		const closed = vi.fn();
+		gateway.streamEvents = async function* (_id, options) {
+			try {
+				options?.onReady?.();
+				options?.onLocalActionResumed?.(resumedCalls);
+				yield status("submitted", resumedCalls);
+				await detached.promise;
+				yield status("replayed", resumedCalls);
+				yield status("partial", ["local_2"]);
+				yield status("next", pending);
+				yield event("past-stop", "释放后不应继续读取");
+			} finally {
+				closed();
+			}
+		};
+		const buffers = createEventBufferRegistry();
+		const append = vi.spyOn(buffers, "append");
+		const streams = createSessionStreams(gateway, buffers, 1000);
+		const browser = streams.frames(id, {});
+		try {
+			await untilReady(browser);
+			expect((await browser.next()).value).toMatchObject({ type: "event", data: { event_id: "submitted" } });
+		} finally {
+			await browser.return(undefined);
+			detached.release();
+		}
+		expect(streams.hasSubscribers(id)).toBe(false);
+		await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
+		expect(append.mock.calls.map(([, item]) => item.event_id)).toEqual(["submitted", "replayed", "partial", "next"]);
+		expect(streams.isTracking(id)).toBe(false);
+		expect(buffers.size()).toBe(0);
+	});
+
 	it("pending turn 重放相同旧 idle 不提前释放，真实终态到达后才释放", async () => {
 		const gateway = createMockGateway();
 		const session = await gateway.createSession({ agentId: "a" });

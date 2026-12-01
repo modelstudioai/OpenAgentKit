@@ -1,4 +1,5 @@
 import type { MessagePart } from "@openagentkit/sdk/messages";
+import { LocalFileMutationSchema } from "@openagentkit/sdk/protocol";
 import { computed, defineComponent, h } from "vue";
 import { CodeHighlighter } from "../../code-highlighter/index.ts";
 import { format, resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
@@ -30,15 +31,30 @@ function isJsonPayload(text: string): boolean {
 	}
 }
 
-function ToolOutput(value: unknown, strings: ToolCallCardStrings) {
+function ToolOutput(value: unknown, name: string, strings: ToolCallCardStrings) {
+	const mutation = /^(?:kit_)?local_(?:write|edit)$/.test(name) ? LocalFileMutationSchema.safeParse(value) : undefined;
+	if (mutation?.success) {
+		const { operation, path, diff } = mutation.data;
+		return h("div", [
+			h(
+				"p",
+				`${operation === "create" ? strings.created : strings.updated} · ${path} · +${diff.added} −${diff.removed}`,
+			),
+			diff.patch ? h(CodeHighlighter, { lang: "diff", copyable: true }, () => diff.patch) : h("p", strings.noChanges),
+			diff.truncated ? h("p", strings.diffTruncated) : null,
+		]);
+	}
 	const text = displayValue(value, strings.serializeFallback);
 	if (isJsonPayload(text))
-		return h(CodeHighlighter, {
-			lang: "json",
-			copyable: true,
-			className: "rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)]",
-			children: () => text,
-		});
+		return h(
+			CodeHighlighter,
+			{
+				lang: "json",
+				copyable: true,
+				className: "rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)]",
+			},
+			() => text,
+		);
 	return h(ProcessValueCode, { text });
 }
 
@@ -71,7 +87,7 @@ export const ToolCallCard = defineComponent({
 									class:
 										"animate-[var(--kit-animate-expand)] rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] px-3 py-2",
 								},
-								[ToolOutput(props.part.output, strings.value)],
+								[ToolOutput(props.part.output, props.part.name, strings.value)],
 							),
 						)
 					: null,

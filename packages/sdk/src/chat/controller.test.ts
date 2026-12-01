@@ -570,3 +570,123 @@ describe("send attachments 透传", () => {
 		f.controller.dispose();
 	});
 });
+
+describe("本机命令审批", () => {
+	function preview(callId: string): ToolApprovalsResponse {
+		const batchId = `kit-bash-${callId}`;
+		return {
+			requires_action: true,
+			batch_id: batchId,
+			pending_call_ids: [callId],
+			requests: [
+				{
+					batch_id: batchId,
+					call_id: callId,
+					request_event_id: null,
+					name: "local_bash",
+					tool_type: "local_bash",
+					actionable: true,
+					arguments: { command: `echo ${callId}`, cwd: "/tmp/project" },
+				},
+			],
+		};
+	}
+	function notice(page: ToolApprovalsResponse): SessionEvent {
+		return {
+			event_id: "turn",
+			type: "session_status",
+			content: [
+				{
+					type: "data",
+					data: {
+						session_status: "idle",
+						stop_reason: {
+							type: "requires_action",
+							pending_batch_id: page.batch_id,
+							pending_call_ids: page.pending_call_ids,
+						},
+					},
+				},
+			],
+		};
+	}
+	it.each(["history", "live"])("%s 只通过审批 GET 展示操作参数，连续调用逐项确认", async (mode) => {
+		const first = preview("first");
+		const second = preview("second");
+		const f = fixture(async () => ({ data: mode === "history" ? [notice(first)] : [], next_page_token: null }));
+		f.setApprovals(first);
+		const connected = f.controller.connect();
+		f.ready();
+		await connected;
+		if (mode === "live") f.event(notice(first));
+		await vi.waitFor(() => expect(f.controller.getSnapshot().approvals[0]).toMatchObject(first.requests[0]!));
+		expect(f.submitToolApproval).not.toHaveBeenCalled();
+		f.submitToolApproval.mockImplementationOnce(async () => {
+			f.setApprovals(second);
+			return { session_id: "s1", accepted: true, event_ids: [] };
+		});
+		await f.controller.submitApproval({ batch_id: first.batch_id!, call_id: "first", result: "allow" });
+		expect(f.controller.getSnapshot().approvals).toMatchObject(second.requests);
+		expect(f.submitToolApproval).toHaveBeenCalledTimes(1);
+		f.controller.dispose();
+	});
+	it.each(["history", "live"])("原生 MA 在 %s 按待处理函数 ID 请求审批详情", async (mode) => {
+		const page = preview("call-ma");
+		const event: SessionEvent = {
+			event_id: "waiting-ma",
+			type: "session_status",
+			metadata: {
+				status: "idle",
+				stop_reason: {
+					type: "requires_action",
+					pending_function_call_ids: ["call-ma"],
+				},
+			},
+		};
+		const f = fixture(async () => ({ data: mode === "history" ? [event] : [], next_page_token: null }));
+		f.setApprovals(page);
+		const connected = f.controller.connect();
+		f.ready();
+		await connected;
+		if (mode === "live") f.event(event);
+		await vi.waitFor(() => expect(f.controller.getSnapshot().approvals).toMatchObject(page.requests));
+		expect(f.submitToolApproval).not.toHaveBeenCalled();
+		f.controller.dispose();
+	});
+	it("首次获取审批详情前，直接提交的本机命令决定无效", async () => {
+		const first = preview("unseen");
+		const f = fixture();
+		const connected = f.controller.connect();
+		f.ready();
+		await connected;
+		f.setApprovals(first);
+		await expect(
+			f.controller.submitApproval({ batch_id: first.batch_id!, call_id: "unseen", result: "allow" }),
+		).rejects.toThrow("请先查看待确认的本机命令");
+		expect(f.submitToolApproval).not.toHaveBeenCalled();
+		f.controller.dispose();
+	});
+	it("审批 GET 失败保留只读刷新入口，未加载命令无法确认", async () => {
+		const first = preview("retry");
+		const f = fixture();
+		const connected = f.controller.connect();
+		f.ready();
+		await connected;
+		f.client.toolApprovals.mockRejectedValueOnce(new Error("offline"));
+		f.event(notice(first));
+		await vi.waitFor(() => expect(f.client.toolApprovals).toHaveBeenCalledOnce());
+		expect(f.controller.getSnapshot().approvals[0]).toMatchObject({
+			actionable: false,
+			tool_type: "local_bash",
+			arguments: null,
+		});
+		f.setApprovals(first);
+		await expect(
+			f.controller.submitApproval({ batch_id: first.batch_id!, call_id: "retry", result: "allow" }),
+		).rejects.toThrow();
+		expect(f.submitToolApproval).not.toHaveBeenCalled();
+		await f.controller.refreshApprovals();
+		expect(f.controller.getSnapshot().approvals).toMatchObject(first.requests);
+		f.controller.dispose();
+	});
+});

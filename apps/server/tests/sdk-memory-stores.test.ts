@@ -1,14 +1,11 @@
 import { setDefaultFetch } from "@openagentpack/sdk";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createSdkGateway } from "../src/gateway/sdk.ts";
 
 const gateway = () =>
 	createSdkGateway({ apiKey: "sk-unit-test-credential", baseUrl: "https://provider.example.test/api/v1/agentstudio" });
 
-afterEach(() => {
-	vi.unstubAllGlobals();
-	setDefaultFetch(fetch);
-});
+afterEach(() => setDefaultFetch(undefined));
 
 describe("上架记忆库的 SDK HTTP 合同", () => {
 	it("读取超过一页的记忆库并去重，按 archived_at 和 status 排除已归档项", async () => {
@@ -102,9 +99,8 @@ describe("上架记忆库的 SDK HTTP 合同", () => {
 
 	it("建会话同时保留环境与两种记忆权限和说明，空配置不覆盖 Provider 默认资源；文件不进创建载荷", async () => {
 		const requests: { url: string; method: string | undefined; body: unknown }[] = [];
-		// Session 创建走既有 REST 窄口子；替换 global fetch 才能验证实际发往 Provider 的载荷。
-		vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-			requests.push({ url, method: init.method, body: JSON.parse(String(init.body)) });
+		setDefaultFetch(async (input, init) => {
+			requests.push({ url: String(input), method: init?.method, body: JSON.parse(String(init?.body)) });
 			return Response.json({ id: `session-${requests.length}`, status: "idle" });
 		});
 		const sdk = gateway();

@@ -11,6 +11,24 @@ function toolPart(overrides: Partial<Extract<MessagePart, { type: "tool" }>> = {
 	return { type: "tool", toolId: "t1", name: "echo", status: "done", ...overrides } as const;
 }
 
+it("以 diff 展示本机写入的实际片段、总数与截断提示，旧结果仅展示版本", () => {
+	const path = "sample.txt",
+		revision = "a".repeat(64);
+	const diff = { patch: "@@ -1,1 +1,1 @@\n-before\n+after", added: 4, removed: 2, truncated: true };
+	const view = (output: unknown) =>
+		renderToStaticMarkup(<ToolCallCard part={toolPart({ name: "local_edit", output })} />);
+	const html = view({ path, revision, operation: "update", diff });
+	expect(html).toContain('data-language="diff"');
+	expect(html).toContain("更新文件");
+	expect(html).toContain("+4 −2");
+	expect(html).toContain("仅显示部分差异");
+	expect(html).toContain("-before");
+	expect(html).toContain("+after");
+	const old = view({ path, revision });
+	expect(old).toContain(revision);
+	expect(old).not.toContain('data-language="diff"');
+});
+
 describe("工具摘要文案", () => {
 	it("已知工具给动词 + 操作对象徽标", () => {
 		expect(toolSummary({ name: "read_file", input: { path: "/mnt/report.md" } })).toEqual({

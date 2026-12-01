@@ -11,16 +11,18 @@ import {
 	UsageLimitConfigSchema,
 	type UsageLimitMetricState,
 } from "@openagentkit/sdk/protocol";
-import { GatewaySendRejectedError } from "../gateway/send-error.ts";
+import { GatewaySendRejectedError } from "../gateway/send-rejection.ts";
 import type { GatewaySendInput, GatewaySessionInfo, ProviderGateway } from "../gateway/types.ts";
 import type { AuditLog } from "../store/audit.ts";
 import type { MemberStore } from "../store/members.ts";
 import type { SessionUsageStore } from "../store/session-usage.ts";
 import type { SessionIndex } from "../store/sessions.ts";
 import type { UsageLimitRequest, UsageLimitSession, UsageLimitStore } from "../store/usage-limits.ts";
+import { createAgentsSessionStarts, pendingAgentsStart } from "./agents-session-starts.ts";
 import { readSessionApprovalSnapshot } from "./approval-history.ts";
 import { createEventBufferRegistry, type EventBufferRegistry } from "./event-buffer.ts";
-import { dayKey, dayResetAtFor, daysAgoKey, monthKey, resetAtFor } from "./quota.ts";
+import type { LocalWorkspaces } from "./local-workspaces.ts";
+import { dayKey, dayResetAtFor, daysAgoKey, monthKey, type QuotaService, resetAtFor } from "./quota.ts";
 import { eventEnded, requestFinished, statusMarker } from "./usage-limit-completion.ts";
 
 interface Collection {
@@ -30,7 +32,7 @@ interface Collection {
 	/** 跨成员只读补采的未入账增量：不入账，仅参与共享模版限额的准入合计。 */
 	preview: Map<string, { tokenDelta: number; secondsDelta: number }>;
 }
-type Accepted = { event_ids: string[] };
+type Accepted = { event_ids: string[]; replayed?: boolean };
 const ended = new Set(["idle", "terminated", "archived", "completed", "failed", "stopped"]);
 const uncertain = () =>
 	new KitError("conflict", "此前发送结果尚未确认，不会重复发送；请查看会话，必要时确认删除后新建会话", {
@@ -72,6 +74,7 @@ function metric(limit: number | null, used: number, available: boolean): UsageLi
 
 /** 按受理月记录累计增量。首次成功采集只建立基线，不追溯历史，也不声称是 Provider 账单月份。 */
 export function createUsageLimitService({
+	localWorkspaces,
 	store,
 	members,
 	sessionIndex,
@@ -79,9 +82,11 @@ export function createUsageLimitService({
 	gateway,
 	buffers = createEventBufferRegistry(),
 	audit,
+	quota,
 	now = () => new Date(),
 	timeoutMs = 15_000,
 }: {
+	localWorkspaces?: Pick<LocalWorkspaces, "prepare">;
 	store: UsageLimitStore;
 	members: MemberStore;
 	sessionIndex: SessionIndex;
@@ -89,6 +94,7 @@ export function createUsageLimitService({
 	gateway: ProviderGateway;
 	buffers?: EventBufferRegistry;
 	audit: AuditLog;
+	quota?: QuotaService;
 	now?: () => Date;
 	timeoutMs?: number;
 }) {
@@ -136,6 +142,16 @@ export function createUsageLimitService({
 		return await store.prepare(memberId, now().toISOString());
 	}
 	const limitsFor = async (memberId: string) => (await store.override(memberId)) ?? (await store.policy()).limits;
+	async function assertAgentsAvailable(memberId: string, slug: string) {
+		const [member, template] = await Promise.all([limitsFor(memberId), store.templateOverrideBySlug(slug)]);
+		if (
+			[member, template].some(
+				(limit) => limit && (limit.monthly_active_seconds !== null || limit.daily_active_seconds !== null),
+			)
+		) {
+			throw new KitError("conflict", "Agents API 试点要求成员和模版均未启用执行时长限额");
+		}
+	}
 	const enabled = (limits: UsageLimitConfig) =>
 		limits.monthly_tokens !== null ||
 		limits.monthly_active_seconds !== null ||
@@ -184,7 +200,7 @@ export function createUsageLimitService({
 		}
 		return result;
 	}
-	async function collectAdmission(memberId: string, sessionId: string, month: string, result?: Collection) {
+	async function collectAdmission(memberId: string, sessionId: string | undefined, month: string, result?: Collection) {
 		const limited = enabled(await limitsFor(memberId));
 		const pending = new Set((await store.pending(memberId)).map((request) => request.session_id));
 		// 不限量也采集目标基线，但不等待无关历史。启用限额时核对本月用量及尚未结束的旧轮。
@@ -414,6 +430,7 @@ export function createUsageLimitService({
 	}
 	/** 条目锁内的准入判断：先只读补采清单里尚未读取的会话，再按账本 + 未入账增量做共享限额检查。 */
 	async function admitTemplate(slug: string, month: string, collected: Collection, override: UsageLimitConfig) {
+		if (await store.starts.pendingForAgent(slug)) throw pendingAgentsStart();
 		const rows = await store.templateSessions(slug, month);
 		await previewTemplateSessions(rows, collected);
 		const totals = await templateAdmissionTotals(slug, month, rows, collected);
@@ -524,6 +541,19 @@ export function createUsageLimitService({
 			return { event_ids: JSON.parse(previous.event_ids) as string[] };
 		throw uncertain();
 	}
+	async function readReplay(sessionId: string, key: string, hash: string, agents: boolean) {
+		let previous = await store.request(sessionId, key);
+		if (
+			agents &&
+			previous?.request_hash === hash &&
+			(previous.status === "sending" || previous.status === "uncertain")
+		) {
+			await gateway.getSession(sessionId);
+			previous = await store.request(sessionId, key);
+		}
+		const existing = replay(previous, hash);
+		return existing && agents ? { ...existing, replayed: true } : existing;
+	}
 	/** POST 成功只代表受理。必须出现较新的主会话结束状态，才允许下一轮消费。 */
 	async function confirmFinished(request: UsageLimitRequest, collected: Collection) {
 		if (!detailEnded(collected.details.get(request.session_id)))
@@ -589,6 +619,7 @@ export function createUsageLimitService({
 		return (continuation && (await store.session(sessionId))?.admission_month) || monthKey(at);
 	}
 	async function assertNoUncertain(memberId: string, collected: Collection) {
+		if (await store.starts.pending(memberId)) throw pendingAgentsStart();
 		if (
 			(await store.pending(memberId)).some(
 				(request) => ["sending", "uncertain"].includes(request.status) && !collected.deleted.has(request.session_id),
@@ -596,6 +627,20 @@ export function createUsageLimitService({
 		)
 			throw uncertain();
 	}
+	async function prepareSend(
+		sessionId: string,
+		local: { session_api: string; subject_id: string; agent_slug: string },
+		beforeSend?: () => void | Promise<void>,
+	) {
+		if (local.session_api !== "agents") {
+			await beforeSend?.();
+			return {};
+		}
+		await assertAgentsAvailable(local.subject_id, local.agent_slug);
+		if (!gateway.prepareAgentsSend) throw new KitError("provider_error", "Agents API 服务端配置不可用");
+		return { agentsWatermark: await gateway.prepareAgentsSend(sessionId), onAgentsAdmitted: beforeSend };
+	}
+
 	async function execute(
 		sessionId: string,
 		key: string,
@@ -605,12 +650,14 @@ export function createUsageLimitService({
 		continuation = false,
 	): Promise<Accepted> {
 		const local = await sessionIndex.get(sessionId);
+		const agents = local?.session_api === "agents";
 		if (local?.purpose !== "experience" || !(await members.findById(local.subject_id))) {
+			if (agents) throw new KitError("not_found", "会话不存在");
 			await beforeSend?.();
 			return send();
 		}
 		return locked(local.subject_id, async () => {
-			const existing = replay(await store.request(sessionId, key), hash);
+			const existing = await readReplay(sessionId, key, hash, agents);
 			if (existing) return existing;
 			const started = await requireMember(local.subject_id);
 			const collected = await collectAdmission(
@@ -655,7 +702,7 @@ export function createUsageLimitService({
 			const admittedMonth = await admissionMonth(sessionId, continuation, admittedAt);
 			assertAvailable(await view(local.subject_id, started, collected, admittedMonth, sessionId));
 			await assertTemplateAdmission(local.agent_slug, admittedMonth, collected);
-			await beforeSend?.();
+			const admission = await prepareSend(sessionId, local, beforeSend);
 			const reject = await store.begin({
 				sessionId,
 				memberId: local.subject_id,
@@ -666,12 +713,41 @@ export function createUsageLimitService({
 				now: admittedAt.toISOString(),
 				continuation,
 				available: collected.observations.get(sessionId) ?? { tokens: false, active_seconds: false },
+				...admission,
 			});
 			return finishSend(sessionId, key, send, reject);
 		});
 	}
+	const startAgents = createAgentsSessionStarts({
+		localWorkspaces,
+		starts: store.starts,
+		gateway,
+		sessionIndex,
+		locked,
+		chargeTurn: quota && ((input) => quota.chargeTurn({ ...input, enforceLimit: false })),
+		async admit({ memberId, slug }, reserve) {
+			const started = await requireMember(memberId);
+			await assertAgentsAvailable(memberId, slug);
+			const month = monthKey(now());
+			const collected = await collectAdmission(memberId, undefined, month);
+			await assertNoUncertain(memberId, collected);
+			return templateLocked(slug, async () => {
+				const at = now();
+				const currentMonth = monthKey(at);
+				await collectAdmission(memberId, undefined, currentMonth, collected);
+				const current = await view(memberId, started, collected, currentMonth);
+				assertAvailable(current);
+				if (enabled(current.limits)) await checkPending(memberId, collected);
+				const override = await store.templateOverrideBySlug(slug);
+				if (override && enabled(override)) await admitTemplate(slug, currentMonth, collected, override);
+				await assertAgentsAvailable(memberId, slug);
+				return reserve({ admission_month: currentMonth, created_at: at.toISOString() });
+			});
+		},
+	});
 	return {
 		policy: store.policy,
+		startAgents,
 		async setPolicy(config: UsageLimitConfig, by: string) {
 			const parsed = UsageLimitConfigSchema.parse(config);
 			assertPeriodOrder(parsed);
@@ -725,6 +801,17 @@ export function createUsageLimitService({
 				beforeSend,
 				send,
 			);
+		},
+		// 本机命令回执继续已准入的会话回合；独立的工具账本保护命令执行。
+		checkLocalToolContinuation(sessionId: string, memberId: string, slug: string, api: "ma" | "agents") {
+			return locked(memberId, async () => {
+				const member = await requireMember(memberId);
+				const month = await admissionMonth(sessionId, true);
+				const collected = await collectAdmission(memberId, sessionId, month);
+				if (api === "agents") await assertAgentsAvailable(memberId, slug);
+				assertAvailable(await view(memberId, member, collected, month, sessionId));
+				await assertTemplateAdmission(slug, month, collected);
+			});
 		},
 		runApproval(sessionId: string, decision: ToolApprovalDecision, send: () => Promise<Accepted>) {
 			if (decision.result === "deny") return send();

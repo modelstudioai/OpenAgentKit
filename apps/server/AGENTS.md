@@ -16,7 +16,9 @@
 ## 不变量
 
 1. 路由和业务服务经 gateway 访问 Provider，不直接 import 上游 SDK 或复制其事件转换。
-   现存 REST 窄入口的原因与范围以架构、接口及研究证据为准，不自行扩展旁路。
+   原生 MA 建会话使用上游 SDK 的公开 `createRemoteSession`，目录体验和管理员调试均传入已校验的远端引用。
+   兼容 Agents API 对话直连的范围见架构、接口及 ADR-0033。
+   Agents API 适配器只依赖 Kit 的共享事件合同和分帧，按持久会话来源选路。
 2. Provider 凭据只在服务端解析并显式传入 SDK；Vault 明文仅存所属批次的内存。
    不写全局环境变量、YAML、SDK state、回执、响应、日志或错误。
    所有远端详情使用白名单投影及相应脱敏合同，不能整包透传 attributes/metadata。

@@ -1,3 +1,4 @@
+import { LocalFileMutationSchema } from "@openagentkit/sdk/protocol";
 import { CodeHighlighter } from "../../code-highlighter/index.tsx";
 import { format, resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { ProcessStep, ProcessValue, ProcessValueCode } from "../step/index.tsx";
@@ -28,7 +29,26 @@ function isJsonPayload(text: string): boolean {
 }
 
 /** 工具输出的内容感知渲染：结构化 JSON 用语法高亮代码块，其余保留原文文本。 */
-function ToolOutput({ value, strings }: { value: unknown; strings: ToolCallCardStrings }) {
+function ToolOutput({ value, name, strings }: { value: unknown; name: string; strings: ToolCallCardStrings }) {
+	const mutation = /^(?:kit_)?local_(?:write|edit)$/.test(name) ? LocalFileMutationSchema.safeParse(value) : undefined;
+	if (mutation?.success) {
+		const { operation, path, diff } = mutation.data;
+		return (
+			<div>
+				<p>
+					{operation === "create" ? strings.created : strings.updated} · {path} · +{diff.added} −{diff.removed}
+				</p>
+				{diff.patch ? (
+					<CodeHighlighter lang="diff" copyable>
+						{diff.patch}
+					</CodeHighlighter>
+				) : (
+					<p>{strings.noChanges}</p>
+				)}
+				{diff.truncated && <p>{strings.diffTruncated}</p>}
+			</div>
+		);
+	}
 	const text = displayValue(value, strings.serializeFallback);
 	if (isJsonPayload(text))
 		return (
@@ -75,7 +95,7 @@ export function ToolCallCard({
 				{part.output !== undefined ? (
 					<ProcessValue label={strings.result}>
 						<div className="animate-[var(--kit-animate-expand)] rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] px-3 py-2">
-							<ToolOutput value={part.output} strings={strings} />
+							<ToolOutput value={part.output} name={part.name} strings={strings} />
 						</div>
 					</ProcessValue>
 				) : null}

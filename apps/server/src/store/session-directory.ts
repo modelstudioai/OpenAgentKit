@@ -76,19 +76,21 @@ function pageParams(
 	return params;
 }
 
-function toSummary(
-	row: Omit<SessionSummary, "title" | "status" | "last_event_at"> & {
-		title: string | null;
-		status: string | null;
-		last_event_at: string | null;
-	},
-): SessionSummary {
-	const { title, status, last_event_at, ...rest } = row;
+type DirectoryRow = Omit<SessionSummary, "title" | "status" | "last_event_at" | "session_api"> & {
+	title: string | null;
+	status: string | null;
+	last_event_at: string | null;
+	session_api: "ma" | "agents";
+};
+
+function toSummary(row: DirectoryRow): SessionSummary {
+	const { title, status, last_event_at, session_api, ...rest } = row;
 	return {
 		...rest,
 		...(title ? { title } : {}),
 		...(status ? { status } : {}),
 		...(last_event_at ? { last_event_at } : {}),
+		...(session_api === "agents" ? { session_api } : {}),
 	};
 }
 
@@ -113,7 +115,7 @@ export function createSessionDirectoryIndex(db: StoreDatabase) {
 			const context = JSON.stringify([subjectId, query.agentSlug ?? null, includeArchived, q ?? null]);
 			const cursor = readCursor(query.pageToken, context);
 			const rows = (await db.all(
-				`SELECT session_id, agent_slug, title, status, created_at, last_event_at
+				`SELECT session_id, agent_slug, title, status, created_at, last_event_at, session_api
 				FROM kit_sessions WHERE subject_id = ? AND purpose = 'experience' AND agent_slug IS NOT NULL
 				${query.agentSlug ? "AND agent_slug = ?" : ""}
 				${includeArchived ? "" : "AND COALESCE(status, '') <> 'archived'"}
@@ -121,11 +123,7 @@ export function createSessionDirectoryIndex(db: StoreDatabase) {
 				${cursorClause(cursor)}
 				ORDER BY COALESCE(last_event_at, created_at) DESC, session_id DESC LIMIT ?`,
 				...pageParams(subjectId, query, q, agentSlugs, cursor),
-			)) as unknown as (Omit<SessionSummary, "title" | "status" | "last_event_at"> & {
-				title: string | null;
-				status: string | null;
-				last_event_at: string | null;
-			})[];
+			)) as unknown as DirectoryRow[];
 			const data = rows.slice(0, limit).map(toSummary);
 			return {
 				data,

@@ -120,7 +120,7 @@ function isTurnEnd(event: ReturnType<typeof sanitizeSessionEvent>): boolean {
 }
 
 /**
- * 会话生命周期 + 附件链路的 live 验证，全部经 **kit 自己的 SdkGateway**（不直接用 SDK 建会话），
+ * 会话生命周期 + 附件链路的 live 验证，全部经 Kit 的 SdkGateway 调用公开 SDK，
  * 验证的是产品代码路径而不是探针代码：
  *   建会话（远端 agent id，无附件）→ getSession → deleteSession → getSession 应为 null
  *   上传 → 等扫描可用 → createSession → mountSessionResource（运行时挂载，返回 resourceId）

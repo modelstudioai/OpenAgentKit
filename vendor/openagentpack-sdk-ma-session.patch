@@ -1,0 +1,372 @@
+diff --git a/docs/reference/sdk.md b/docs/reference/sdk.md
+index b534c3f..e74960c 100644
+--- a/docs/reference/sdk.md
++++ b/docs/reference/sdk.md
+@@ -28,6 +28,33 @@ The package entry is `.`. It also exposes three narrow, browser-safe subpath con
+ 
+ Everything re-exported from these entries is public SDK surface. The engine itself lives under `src/internal/` and is deliberately not reachable from outside the package — there is no `exports` condition that resolves into it.
+ 
++## 使用远端 Agent ID 创建百炼 MA 会话
++
++`createRemoteSession(ctx, input, { provider?, signal? })` 向原生 MA 的 `POST /sessions` 提交一次请求，返回 `{ id, status?, title? }`。`ctx` 可由 `createManagedApiContext` 从工作空间凭据创建。配置多个 Provider 时，显式指定 `provider: "bailian"`。
++
++```ts
++import { createManagedApiContext, createRemoteSession } from "@openagentpack/sdk";
++
++const ctx = createManagedApiContext({
++  providers: { bailian: { api_key: apiKey, workspace_id: workspaceId } },
++});
++const session = await createRemoteSession(ctx, {
++  agentId,
++  agentVersion: 2,
++  tools: [
++    { type: "builtin_toolkit", default_config: { enabled: true } },
++    {
++      type: "function",
++      name: "local_read",
++      description: "读取已授权目录中的一个文件",
++      parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
++    },
++  ],
++});
++```
++
++省略 `tools` 会继承 Agent 已配置的工具。传入数组会替换该会话的完整工具列表，可以同时包含 `function`、`builtin_toolkit` 和 `mcp_toolkit`，空数组会清空工具。收到函数调用后，由宿主执行并回填结果。省略 `environmentId` 时使用 Agent 的默认环境。其他可选字段为 `title`、`metadata`、`vaultIds` 和 `resources`。创建结果不明时 SDK 将错误交给调用方处理。
++
+ ## Session 事件内容策略
+ 
+ `@openagentpack/sdk/session-events` 导出的 `sanitizeSessionEvent()` 和
+diff --git a/packages/sdk/README.md b/packages/sdk/README.md
+index 72349f0..98222ab 100644
+--- a/packages/sdk/README.md
++++ b/packages/sdk/README.md
+@@ -18,6 +18,8 @@ const plan = await planProjectContext(config);
+ console.log(plan);
+ ```
+ 
++Use [the remote session API](../../docs/reference/sdk.md#使用远端-agent-id-创建百炼-ma-会话) to create a Bailian MA session by Agent ID and register custom functions for that session.
++
+ ## Local projects and versions
+ 
+ The same SDK package includes Node.js subpaths for directory projects and local
+diff --git a/packages/sdk/src/index.ts b/packages/sdk/src/index.ts
+index 1473b88..0b508ee 100644
+--- a/packages/sdk/src/index.ts
++++ b/packages/sdk/src/index.ts
+@@ -152,6 +152,7 @@ export type {
+ 
+ export {
+ 	archiveRemoteSession,
++	createRemoteSession,
+ 	downloadRemoteFile,
+ 	downloadRemoteSkill,
+ 	getManagedAgentProviderCapabilities,
+@@ -197,6 +198,9 @@ export type {
+ 	ManagedAgentOperationAuth,
+ 	ManagedAgentOperationCapability,
+ 	ManagedAgentProviderCapabilities,
++	RemoteSessionCreateInput,
++	RemoteSessionCreateResult,
++	RemoteSessionTool,
+ 	SessionEventInput,
+ 	SessionEventSendResult,
+ 	SessionResourceListOptions,
+diff --git a/packages/sdk/src/internal/core/managed-api-runtime.ts b/packages/sdk/src/internal/core/managed-api-runtime.ts
+index e740a00..b671e0a 100644
+--- a/packages/sdk/src/internal/core/managed-api-runtime.ts
++++ b/packages/sdk/src/internal/core/managed-api-runtime.ts
+@@ -18,6 +18,8 @@ import type {
+ 	FilePage,
+ 	ManagedAgentOperationCapability,
+ 	ManagedAgentProviderCapabilities,
++	RemoteSessionCreateInput,
++	RemoteSessionCreateResult,
+ 	SessionEventInput,
+ 	SessionEventSendResult,
+ 	SessionResourceListOptions,
+@@ -192,6 +194,18 @@ export async function downloadRemoteFile(
+ 	return method.call(adapter, id);
+ }
+ 
++/** Create a session by remote Agent ID without a project, local State or an initial message. */
++export async function createRemoteSession(
++	ctx: ManagedApiContext,
++	input: RemoteSessionCreateInput,
++	options: ManagedApiTarget & { signal?: AbortSignal } = {},
++): Promise<RemoteSessionCreateResult> {
++	const adapter = resolveAdapter(ctx, options.provider);
++	const method = requiredMethod(adapter.createRemoteSession, adapter.name, "session creation by remote Agent ID");
++	options.signal?.throwIfAborted();
++	return method.call(adapter, input, { signal: options.signal });
++}
++
+ export async function updateRemoteSession(
+ 	ctx: ProjectRuntimeContext,
+ 	id: string,
+diff --git a/packages/sdk/src/internal/providers/bailian/adapter.ts b/packages/sdk/src/internal/providers/bailian/adapter.ts
+index e19b86c..637ac9b 100644
+--- a/packages/sdk/src/internal/providers/bailian/adapter.ts
++++ b/packages/sdk/src/internal/providers/bailian/adapter.ts
+@@ -35,6 +35,8 @@ import type {
+ 	EnvironmentPage,
+ 	FileListOptions,
+ 	FilePage,
++	RemoteSessionCreateInput,
++	RemoteSessionCreateResult,
+ 	SessionEventInput,
+ 	SessionEventSendResult,
+ 	SessionResourceListOptions,
+@@ -1153,6 +1155,39 @@ export class BailianAdapter implements ProviderAdapter {
+ 
+ 	// --- Session ---
+ 
++	async createRemoteSession(
++		input: RemoteSessionCreateInput,
++		options?: { signal?: AbortSignal },
++	): Promise<RemoteSessionCreateResult> {
++		const reference = { id: input.agentId, version: input.agentVersion };
++		const agent =
++			input.tools !== undefined
++				? { type: "agent_with_overrides", ...reference, tools: input.tools }
++				: input.agentVersion !== undefined
++					? reference
++					: input.agentId;
++		const response = (await this.client.post(
++			"/sessions",
++			{
++				agent,
++				title: input.title,
++				environment_id: input.environmentId,
++				metadata: input.metadata,
++				vault_ids: input.vaultIds?.length ? input.vaultIds : undefined,
++				resources: input.resources?.length ? input.resources : undefined,
++			},
++			options,
++		)) as Partial<RemoteSessionCreateResult> | null;
++		if (!response || typeof response.id !== "string" || !response.id.trim()) {
++			throw new UserError("Bailian session creation response is missing an ID.");
++		}
++		return {
++			id: response.id,
++			...(typeof response.status === "string" ? { status: response.status } : {}),
++			...(typeof response.title === "string" ? { title: response.title } : {}),
++		};
++	}
++
+ 	async createSession(bindings: SessionBindings): Promise<ProviderSessionInfo> {
+ 		if (bindings.delivery === "forward") throw new UserError("Bailian does not support Forward sessions.");
+ 		const body = mapSession(bindings);
+diff --git a/packages/sdk/src/internal/providers/bailian/client.ts b/packages/sdk/src/internal/providers/bailian/client.ts
+index 4454b21..f0460c8 100644
+--- a/packages/sdk/src/internal/providers/bailian/client.ts
++++ b/packages/sdk/src/internal/providers/bailian/client.ts
+@@ -17,7 +17,7 @@ export class BailianClient extends BaseApiClient {
+ 		super();
+ 		this.apiKey = config.apiKey;
+ 		if (config.baseUrl) {
+-			this.baseUrl = config.baseUrl;
++			this.baseUrl = config.baseUrl.replace(/\/+$/, "");
+ 		} else if (config.workspaceId) {
+ 			this.baseUrl = `https://${config.workspaceId}.cn-beijing.maas.aliyuncs.com/api/v1/agentstudio`;
+ 		} else {
+diff --git a/packages/sdk/src/internal/providers/interface.ts b/packages/sdk/src/internal/providers/interface.ts
+index 51184ed..7acbaa1 100644
+--- a/packages/sdk/src/internal/providers/interface.ts
++++ b/packages/sdk/src/internal/providers/interface.ts
+@@ -24,6 +24,8 @@ import type {
+ 	EnvironmentPage,
+ 	FileListOptions,
+ 	FilePage,
++	RemoteSessionCreateInput,
++	RemoteSessionCreateResult,
+ 	SessionEventInput,
+ 	SessionEventSendResult,
+ 	SessionResourceListOptions,
+@@ -463,6 +465,10 @@ export interface ProviderAdapter {
+ 	createSkillFromFileId?(fileId: string): Promise<ProviderSkillInfo>;
+ 
+ 	createSession(bindings: SessionBindings): Promise<ProviderSessionInfo>;
++	createRemoteSession?(
++		input: RemoteSessionCreateInput,
++		options?: { signal?: AbortSignal },
++	): Promise<RemoteSessionCreateResult>;
+ 	listSessions(filter?: SessionFilter): Promise<SessionListResult>;
+ 	getSession(id: string): Promise<ProviderSessionInfo>;
+ 	updateSession?(id: string, input: SessionUpdateInput): Promise<ProviderSessionInfo>;
+diff --git a/packages/sdk/src/internal/types/managed-api.ts b/packages/sdk/src/internal/types/managed-api.ts
+index 2f8d39b..50a68f8 100644
+--- a/packages/sdk/src/internal/types/managed-api.ts
++++ b/packages/sdk/src/internal/types/managed-api.ts
+@@ -1,7 +1,7 @@
+ import type { CredentialInjectionLocation, CredentialNetworking } from "./config.ts";
+ import type { CloudAgent, CloudEnvironment, CloudVault } from "./dto.ts";
+ import type { ProviderFileInfo } from "./file.ts";
+-import type { SessionResourceInfo } from "./session.ts";
++import type { SessionMemoryStoreResource, SessionResourceInfo } from "./session.ts";
+ import type { ProviderSkillInfo } from "./skill-info.ts";
+ 
+ export interface CursorPage<T> {
+@@ -83,6 +83,37 @@ export interface FileListOptions extends CursorListOptions {
+ 
+ export type FilePage = CursorPage<ProviderFileInfo>;
+ 
++/** Native MA tool entries used in a session's Agent override. */
++interface RemoteSessionToolConfig {
++	enabled?: boolean;
++	permission_policy?: { type: "always_allow" | "always_ask" };
++}
++
++export type RemoteSessionTool =
++	| { type: "function"; name: string; description: string; parameters: object }
++	| (({ type: "builtin_toolkit" } | { type: "mcp_toolkit"; mcp_server_name: string }) & {
++			default_config?: RemoteSessionToolConfig;
++			configs?: readonly (RemoteSessionToolConfig & { name: string; params?: object })[];
++	  });
++
++export interface RemoteSessionCreateInput {
++	agentId: string;
++	agentVersion?: number;
++	/** Omit to inherit all Agent tools. A supplied list, including [], replaces them. */
++	tools?: readonly RemoteSessionTool[];
++	title?: string;
++	environmentId?: string;
++	vaultIds?: readonly string[];
++	resources?: readonly (SessionMemoryStoreResource | SessionResourceMountInput)[];
++	metadata?: Record<string, string>;
++}
++
++export interface RemoteSessionCreateResult {
++	id: string;
++	status?: string;
++	title?: string;
++}
++
+ export interface SessionUpdateInput {
+ 	title?: string;
+ 	metadata?: Record<string, string>;
+diff --git a/.changeset/ma-remote-session-create.md b/.changeset/ma-remote-session-create.md
+new file mode 100644
+index 0000000..20e909c
+--- /dev/null
++++ b/.changeset/ma-remote-session-create.md
+@@ -0,0 +1,5 @@
++---
++"@openagentpack/sdk": minor
++---
++
++Add `createRemoteSession` to create native Bailian Managed Agent sessions by remote Agent ID, with optional version pinning, session resources, and per-session function and toolkit overrides.
+diff --git a/packages/sdk/tests/unit/create-remote-session.test.ts b/packages/sdk/tests/unit/create-remote-session.test.ts
+new file mode 100644
+index 0000000..56de380
+--- /dev/null
++++ b/packages/sdk/tests/unit/create-remote-session.test.ts
+@@ -0,0 +1,109 @@
++import { afterEach, expect, mock, test } from "bun:test";
++import {
++	createManagedApiContext,
++	createRemoteSession,
++	type RemoteSessionTool,
++	setDefaultFetch,
++} from "../../src/index.ts";
++
++const baseUrl = "https://bailian.test/api/v1/agentstudio";
++const ctx = createManagedApiContext({ providers: { bailian: { api_key: "test", base_url: `${baseUrl}//` } } });
++afterEach(() => setDefaultFetch(undefined));
++
++function capture(response: unknown = { id: "sesn_1" }, status = 200) {
++	const fetch = mock(async (_url: RequestInfo | URL, _init?: RequestInit) => Response.json(response, { status }));
++	setDefaultFetch(fetch);
++	return fetch;
++}
++
++test("creates by remote ID, inheriting the Agent environment and tools", async () => {
++	const fetch = capture({ id: "sesn_1", status: "idle", title: "chat", private_details: {} });
++	const result = await createRemoteSession(ctx, { agentId: "agt_1", vaultIds: [], resources: [] });
++	expect(result).toEqual({ id: "sesn_1", status: "idle", title: "chat" });
++	const [[url, init]] = fetch.mock.calls;
++	expect(url).toBe(`${baseUrl}/sessions`);
++	expect(init?.method).toBe("POST");
++	expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer test");
++	expect(JSON.parse(String(init?.body))).toEqual({ agent: "agt_1" });
++});
++
++test("pins the Agent version and maps explicit resource bindings", async () => {
++	const fetch = capture();
++	const memory = { type: "memory_store", memory_store_id: "mem_1", access: "read_only" } as const;
++	await createRemoteSession(ctx, {
++		agentId: "agt_1",
++		agentVersion: 2,
++		title: "chat",
++		environmentId: "env_1",
++		vaultIds: ["vlt_1"],
++		resources: [memory],
++		metadata: { member: "one" },
++	});
++	expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({
++		agent: { id: "agt_1", version: 2 },
++		title: "chat",
++		environment_id: "env_1",
++		vault_ids: ["vlt_1"],
++		resources: [memory],
++		metadata: { member: "one" },
++	});
++});
++
++test("sends flat functions and toolkit groups together, and preserves an explicitly empty override", async () => {
++	const fetch = capture();
++	const tools: RemoteSessionTool[] = [
++		{ type: "builtin_toolkit", default_config: { enabled: true } },
++		{ type: "mcp_toolkit", mcp_server_name: "docs", configs: [{ name: "lookup", enabled: true }] },
++		{
++			type: "function",
++			name: "local_read",
++			description: "Read one file",
++			parameters: {
++				type: "object",
++				properties: { path: { type: "string" } },
++				required: ["path"],
++			},
++		},
++	];
++	const controller = new AbortController();
++	await createRemoteSession(ctx, { agentId: "agt_1", agentVersion: 3, tools }, { signal: controller.signal });
++	await createRemoteSession(ctx, { agentId: "agt_1", tools: [] });
++	expect(fetch.mock.calls[0]?.[1]?.signal).toBe(controller.signal);
++	expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
++		{ agent: { type: "agent_with_overrides", id: "agt_1", version: 3, tools } },
++		{ agent: { type: "agent_with_overrides", id: "agt_1", tools: [] } },
++	]);
++});
++
++test("validates the provider and cancellation before calling the transport", async () => {
++	const fetch = capture();
++	const multiple = createManagedApiContext({
++		providers: {
++			bailian: { api_key: "test", workspace_id: "ws" },
++			claude: { api_key: "test" },
++		},
++	});
++	await expect(createRemoteSession(multiple, { agentId: "agt_1" })).rejects.toThrow("Multiple providers");
++	await expect(createRemoteSession(multiple, { agentId: "agt_1" }, { provider: "claude" })).rejects.toThrow(
++		"does not support",
++	);
++	await expect(createRemoteSession(ctx, { agentId: "agt_1" }, { signal: AbortSignal.abort() })).rejects.toThrow();
++	expect(fetch).not.toHaveBeenCalled();
++	await createRemoteSession(multiple, { agentId: "agt_1" }, { provider: "bailian" });
++	expect(fetch.mock.calls[0]?.[0]).toBe("https://ws.cn-beijing.maas.aliyuncs.com/api/v1/agentstudio/sessions");
++});
++
++test("does not retry failed or ambiguous creation", async () => {
++	const unavailable = capture({ error: "unavailable" }, 503);
++	await expect(createRemoteSession(ctx, { agentId: "agt_1" })).rejects.toThrow("503");
++	expect(unavailable).toHaveBeenCalledTimes(1);
++	const disconnected = mock(async () => {
++		throw new Error("connection closed");
++	});
++	setDefaultFetch(disconnected);
++	await expect(createRemoteSession(ctx, { agentId: "agt_1" })).rejects.toThrow("connection closed");
++	expect(disconnected).toHaveBeenCalledTimes(1);
++	const missingId = capture({ id: "" });
++	await expect(createRemoteSession(ctx, { agentId: "agt_1" })).rejects.toThrow("missing an ID");
++	expect(missingId).toHaveBeenCalledTimes(1);
++});

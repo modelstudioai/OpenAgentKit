@@ -131,6 +131,11 @@ Vue 适配只管理订阅与生命周期，业务请求、SSE 与快照仍由同
   与消息转换策略；Chat 持有快照和消息，并负责连接、重连、发送、停止与审批。
   纯消息转换独立在 `messages/`；`@openagentkit/sdk/providers/bailian` 提供原始百炼 SSE 接入，
   仅使用上游 SDK 的浏览器安全 `session-events` 子路径。数据入口**禁 React、禁 Node-only API**。
+- `@openagentkit/local-tools` 是 Kit Server 使用的独立 Node 24 工作区包。`src/core/` 提供目录授权、文件
+  原语、参数校验和 Worker 执行，`src/tools/<name>/` 各自实现工具及其参数。包入口组装公开工厂，搜索
+  Worker 入口分发任务并随包部署。Server 服务层负责成员和会话授权，Gateway 负责百炼注册和回填。
+  对持续运行的本机命令，服务层按成员、会话、所选目录绑定任务。Node 工具包的监护进程拥有隔离进程组、端口核验和私有临时目录，任务状态与有界日志驻留内存。页面重新打开时通过 Kit 数据面读取任务。
+  `local-tools-core-isolation` 与 `local-tools-node-only-consumers` 分别检查 Core 的依赖方向与包的调用方。
 - 组件调用流程按功能归入 `sessions`、`files`、`chat/composer` 与 `usage`，复用已有
   Request、Chat 和 `state.ts`，React hooks 只管理订阅与生命周期。
   `createKitClient({ request, operations })` 不构造默认 transport、不添加协议头；未配置能力拒绝调用，
@@ -391,17 +396,19 @@ Turbopack 编译进程的临时监听端口；文档站自身的开发及默认�
 
 ## Server 内部结构
 
-上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.10.0`，由精确版本与
-`pnpm-lock.yaml` integrity 锁定，不再依赖仓库内归档或修改 SDK 编译 chunk。
-server 仅使用 SDK 公开导出，浏览器仍只消费安全的 session-events 子入口。
+原生 MA 的目录体验和管理员调试通过上游 SDK 的公开 `createRemoteSession` 创建会话。
+Gateway 以百炼凭据构造 `ManagedApiContext`，直接传入服务端已校验的远端 Agent 引用。
+Server 使用仓库内的候选包 `@openagentpack/sdk@0.10.1-kit.0`。Kit 客户端 SDK 与评测包使用 npm 正式版
+`0.10.0`，浏览器通过其 `session-events` 子入口转换事件。两种依赖分别锁定在
+`pnpm-lock.yaml` 中。[候选包来源与重建](../vendor/README.md)
 
 ```
 apps/server/src/
   app.ts            createKitServer(options) → Hono app（组合中间件与路由）
   index.ts          CLI 入口：读 env → 建 app → @hono/node-server 起服务
   config.ts         env 解析与校验（失败即退出，不带默认凭据跑）
-  gateway/          ProviderGateway 抽象 + sdk.ts（真实）+ mock.ts（演示与测试）
-                    + bailian-rest.ts（建会话挂附件的窄口子，见其文件头与 docs/research/）
+  gateway/          ProviderGateway 抽象 + sdk.ts（原生 MA）+ mock.ts（演示与测试）
+                    + agents-chat.ts（兼容 API 直连）+ session-api.ts（按持久会话来源选路）
                     + sdk-context.ts（ProjectRuntimeContext 装配，live 脚本共用）
   services/         identity（成员 / OIDC / anonymous / jwt / admin 多令牌+角色）/ sessions / session-streams /
                     event-buffer / tool-approvals /
@@ -415,12 +422,24 @@ apps/server/src/
 
 关键不变量：
 
-1. **路由不直接调用 SDK**，一律经 `ProviderGateway`。这样 mock 与真实 provider 走同一条
-   路径，也让上游 API 变化只影响一个文件。SDK 的形状事实（list 返回 `{data}`、会话只认
-   声明键、建会话必须带 environment、apply 需走 backend 感知的 sync 等）记录在
-   `docs/research/sdk-session-runtime.md`，改 gateway 前必读。
+1. **路由不直接调用 SDK**，一律经 `ProviderGateway`。这样 mock 与真实 provider 复用业务服务。
+   体验会话适配器按数据库中的 `session_api` 选择原生 MA 或兼容 Agents API。原生 MA 使用目录或调试目标的远端
+   Agent ID，可指定版本和环境。省略环境时使用 Agent 默认环境。附件在创建成功后由服务层挂载。
+   既有 Project 运行时的 SDK 行为记录在 [会话运行时研究](./research/sdk-session-runtime.md)。
 2. **事件不落库**。Kit 数据库存 catalog、已保存模版配置目录与不可变配置版本、成员目录、session 本地索引、成员累计用量数值快照、
-   删除阶段、月度限额数值增量与请求幂等索引、兼容 Credits 账本、operation 与审计。快照只含归属与运营字段，不含事件、消息正文或
+   删除阶段、月度限额数值增量与请求幂等索引、兼容 Credits 账本、operation 与审计。Agents API 首轮随建会话提交，
+   先登记创建摘要，再将上游 Session 与待确认回合写入索引和请求账本。
+   本地文件工具在服务层按会话归属选取已配置的成员目录或条目共享目录。启用本机工具的新 Beta 会话在
+   托管沙箱运行内置工具，Kit 按会话登记的 `local_` 别名调用本机 SDK，并由 gateway 回填结果。
+   成员显式获得 `bash: true` 授权、创建 Beta 会话时选中本机目录、宿主支持工作区隔离时，Kit 追加 `local_bash`。服务层读取本轮待处理调用，
+   用 SDK 解析出本次命令和执行上下文并交给成员审批。允许时，服务层再次核验授权和调用，
+   在启动进程前登记调用标识。宿主限制命令读写当前选中的目录，并允许读取系统运行文件。切换目录会使原批准失效。结果按原 Turn 和 Call ID 回填。
+   执行或回填状态不明时，只读核对上游状态。
+   原生 MA 按条目、按成员配置读取、写入及 Shell 授权。建会话时 Gateway 通过上游 SDK 将选定版本
+   的 Agent 工具与该成员获准使用的本地函数写入会话覆盖配置。会话索引登记追加的函数名，服务层在执行前
+   核对远端待处理调用、会话工具和当前成员授权，结果由 Gateway 通过 MA SDK 回填。
+   工具回执账本只记录调用标识，写入工具先占位再操作文件。
+   快照只含归属与运营字段，不含事件、消息正文或
    附件字节。成员密码仅存随机盐与 scrypt 派生值，不保存明文；Provider 凭据不落库。
 3. **凭据不出服务端**：`CredentialResolver` 只在 gateway 内部使用；错误与日志脱敏。
 4. **破坏性动作两段式**：`plan` 发一次性 `confirmationToken`，执行请求必须回传
@@ -514,8 +533,9 @@ Provider 只有累计统计，状态结束与统计写入未被证明原子同�
    管理员调试走 `/api/admin/debug/sessions/:id`。上游就绪后服务端发 `ready`，
    Controller 再通过各自的 `/events` 读完历史分页，同时缓冲实时事件。合并后发布并开放发送。
 2. 用户发送消息，SDK 保存独立的乐观消息。服务端校验归属，上游就绪后按需核验运行状态，再调用
-   `gateway.sendEvent()`。消息与审批 POST 都只发送一次，断流恢复不会重发业务请求。
-3. gateway 通过 SDK 的 `snapshot` 模式消费完整 `SessionEvent`。server 在内存中维护
+   `gateway.sendMessage()`。消息与审批 POST 都只发送一次，断流恢复不会重发业务请求。
+3. 原生 MA 通过 SDK 消费 `snapshot`，兼容 Agents API 直连并将 Turn 和 Item 投影成相同的 `SessionEvent`。
+   server 在内存中维护
    业务状态索引和独立的有界实时日志。每次有效实时更新分配 `epoch:sequence`，以 SSE `id` 下发；
    `event_id` 是事件身份，不能用于充当传输游标。
 4. SDK 对同 `event_id` 做快照替换并重建投影，保持首次展示顺序与稳定分片 ID；React adapter
@@ -523,8 +543,8 @@ Provider 只有累计统计，状态结束与统计写入未被证明原子同�
 5. 主会话进入 `idle` 且不含 `requires_action` 时本轮收敛，连接继续保持。`requires_action`
    保持等待审批，普通消息禁发，草稿仍可编辑。停止、失败、中断与网络状态独立表达。
 6. 审批待办由最新主状态的 batch/call 标识定位。审批卡展示冻结的实际工具参数，允许与拒绝
-   均为一步直提、每次只处理一项；server 再读 Provider 历史校验归属、当前待办与重复响应，
-   经 gateway 写入 `tool_approval_response`。未知工具协议只读展示。详见 `docs/protocol.md`。
+   均为一步直提，每次只处理一项。原生 MA 经服务端校验归属和当前待办后向 Provider 写入
+   `tool_approval_response`。两种会话的本机命令审批从成员审批接口单独读取完整参数，经本机 SDK 确认后回填工具结果。未知工具协议只读展示。详见 `docs/protocol.md`。
 7. 上游断流结束本代订阅，浏览器带 `after` 重连。有效游标重放实时变更，失效时
    Controller 在 `reset → ready` 后通过 `/events` 重建历史并保留乐观消息。
    最后一个订阅者离开时，仍运行的回合由服务端有界跟踪。事件正文保存在内存中。

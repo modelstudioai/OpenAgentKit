@@ -5,10 +5,7 @@ import { createSdkGateway } from "../src/gateway/sdk.ts";
 
 const gateway = () =>
 	createSdkGateway({ apiKey: "sk-unit-test-credential", baseUrl: "https://provider.example.test/api/v1/agentstudio" });
-afterEach(() => {
-	vi.unstubAllGlobals();
-	setDefaultFetch(fetch);
-});
+afterEach(() => setDefaultFetch(undefined));
 
 describe("上架环境的 SDK HTTP 合同", () => {
 	// 详情是浏览器可见的白名单：六类包与普通元数据可读，敏感值、脚本及未知字段不能泄漏凭据。
@@ -247,8 +244,8 @@ describe("上架环境的 SDK HTTP 合同", () => {
 
 	it("建会话传递指定环境，未指定时保留 Provider 默认环境语义", async () => {
 		const requests: { url: string; body: unknown }[] = [];
-		vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-			requests.push({ url, body: JSON.parse(String(init.body)) });
+		setDefaultFetch(async (input, init) => {
+			requests.push({ url: String(input), body: JSON.parse(String(init?.body)) });
 			return Response.json({ id: `session-${requests.length}`, status: "idle" });
 		});
 		const sdk = gateway();

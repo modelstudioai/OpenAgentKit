@@ -1,5 +1,15 @@
 /** chat 命名空间：会话页头、确认弹窗、附件与输入框。 */
 export default {
+	jobs: {
+		title: "本机任务",
+		logs: "查看日志",
+		stop: "停止任务",
+		open: "打开项目",
+		empty: "暂无日志",
+		truncated: "仅显示最近的输出",
+		error: "本机任务请求失败",
+		status: { starting: "启动中", running: "运行中", exited: "已退出", failed: "启动或运行失败", stopped: "已停止" },
+	},
 	untitledSession: "未命名会话",
 	newSession: "新会话",
 	header: {
@@ -62,6 +72,15 @@ export default {
 		},
 	},
 	sender: {
+		chooseWorkspace: "选择工作区",
+		workspaceHint: "选择本地工具读取的文件或目录",
+		workspaceFile: "选择文件",
+		workspaceClear: "清除工作区",
+		workspaceOptions: "工作区选项",
+		workspaceRoot: "授权根目录",
+		workspaceDirectory: "工作区目录 · {{path}}",
+		workspaceSelectedFile: "工作区文件 · {{path}}",
+		workspacePicking: "选择中…",
 		attachmentNote: "发送时会一并提交附件",
 		placeholderMobile: "输入消息…",
 		sendingSr: "发送中",

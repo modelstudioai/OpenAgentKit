@@ -60,13 +60,54 @@
 - 每个 Session 共用一条上游连接，上游就绪后开放实时订阅。Chat 按升序读取历史，
   分页使用不透明 `page_token/next_page_token`，重复页游标明确失败。
   HTTP 历史与 SSE 的到达先后不代表快照的新旧；同 ID 重叠只接受相同快照或可证明的
-  `in_progress → completed` 推进，丢弃迟到的 `in_progress` 降级。没有版本证据的冲突
+  `in_progress` 到已完成、失败或中止等终态的推进，丢弃迟到的 `in_progress` 降级。没有版本证据的冲突
   在发布前明确失败，保留此前已展示的消息。
-- 用户消息及工具审批先等待订阅及历史加载完成，再 POST 一次。服务端按需校验本代上游
+- 既有会话的用户消息及工具审批先等待订阅及历史加载完成，再 POST 一次。服务端按需校验本代上游
   的运行状态及待审批历史。SDK 的 `sendRemoteSessionEvents` 是通用发送入口。
 - 服务端分别维护有界实时传输日志和业务状态证据，事件正文只在内存中。实时日志按已投递的
   实时快照去重。内部历史查询先读到的事件，随后仍可随实时流投递。浏览器 `after` 仅用于
   Kit 传输日志。日志被淘汰、epoch 变化或旧游标不可识别时发送 reset。
+
+### Agents API 基础对话
+
+- 改用兼容 API 的 `GET /agents/sessions/{id}/events` 实时订阅，收到 `: connected` 才允许
+  建立 Kit `ready`。历史通过根 Turn 和各 Turn 的 Item 分页映射。同一个 Item 或 Turn 在
+  历史和实时使用同一个 `event_id`，Kit 的实时传输游标仍独立。
+  Session 级事件允许从嵌套快照读取会话身份；有外层标识时两者均校验。
+- 只在已有累积基线时应用实时增量。断流后不向上游传 Kit 游标，通过 Kit 的
+  `reset → ready` 和独立历史分页补齐已持久化的结果。
+- Beta 首条文本随建会话提交。`201` 后浏览器打开新会话并订阅，首轮可能已经结束，
+  此时从持久历史读到真实用户 Item 和已完成的助手 Item。建会话回执不明时，使用同一请求标识
+  重试，Server 根据提交时设置的上游 Session 标记只读对账。
+- 续聊的上游 `202` 表示受理，回显通过已确认的真实用户 Item 提供
+  `metadata.client_message_id`。发送前水位、回显 Item 与同一 Turn 的终态共同用于
+  结清单个待确认回合，失败不明时只读对账。
+- 启用本地文件工具的会话在上游 SSE 就绪和收到 `agent.session.requires_action` 时重新获取
+  `required_actions`。新会话将 `local_` 别名写入 `metadata.kit_local_tools`。调用名称须同时出现在
+  该名单和会话 `agent.tools` 快照中，执行时核对成员和路径授权。已登记的 `kit_local_` 别名沿用同一规则。
+  新会话用 `local_glob` 的 `**/*` 模式列文件。旧会话的列表调用由 Kit 转为同一模式，沿用原分页格式。
+  旧无沙箱会话使用原注册名，旧快照缺少工具定义时仅兼容 `ls`、`read_local_file`。
+  Server 在同一 `turn_id` 下按 `call_id` 回填 `agent.session.input.tool_result`。自动文件工具等待期间显示运行中，
+  `local_bash` 等待成员逐条审批。
+- 只读工具在回填前登记调用标识，写入工具在操作文件前登记。回填有独立请求时限，已执行的写入即使
+  通知连接断开也尝试回填。回执不明时，重复通知与重启只读核对该调用。Kit 数据库只持久保存
+  调用标识，文件路径、内容和工具参数由 Server 在内存处理。
+
+本地成员可在创建体验会话时提交 `local_workspace: {kind, path}`。Kit 将授权根相对路径、所选种类和目录身份校验值保存在本地会话索引。Agents 首轮受理记录也保存该选择，用于在回执丢失后恢复同一个工作区。选取动作本身不上传文件，实际读取的结果沿用现有工具回填流程。
+
+Agents API 启用本机工具时，Kit 在同一个 `POST /agents/sessions` 中将首条用户原文放入 `input`，将工作区说明追加到已有 Agent 指令后放入 `agent.instructions`。成员在界面选定文件或目录后，未指定环境的文件查询默认读取所选目标。明确指定远端或沙箱文件时使用沙箱工具。未选择工作区时，只有明确要求读取本机文件才使用本机只读工具。说明包含所选目标的绝对路径，省略选择时使用成员的授权根目录。`.` 和只读工具的相对路径跟随会话的当前选择。具备写入或 Bash 授权时，说明还列出对应工具实际使用的路径。未启用本机工具的会话沿用已有 Agent 指令。
+
+### 原生 MA 本地函数调用
+
+实时连接就绪或收到工具调用、等待动作通知时，Server 核对 MA 会话的待处理调用和工具快照，
+当会话进入 `idle` 且 `stop_reason.type=requires_action` 时，从 `pending_function_call_ids` 取出函数调用 ID，再从当前根线程的 `function_call.content[].data` 读取相同 `call_id` 的名称和参数。旧会话兼容 `pending_call_ids`。服务端同时校验建会话时登记的工具和当前成员授权。
+读取结果在回传前登记。写入、编辑和获批的命令在产生副作用前持久登记调用，防止重连重复执行。
+`local_bash` 的命令审批使用 Kit 成员审批接口，后台进程由 Kit 按会话和所选目录管理。
+
+Server 通过 MA SDK 将
+`function_call_output` 送回同一会话，使用原 `call_id` 关联结果。已登记的回填使用独立请求时限。
+回执不明时，重连只读核对待处理状态及历史输出，避免重复读取文件或回填。
+数据库保存工具名称和调用标识，文件路径、参数和结果正文在内存中处理。
 
 ## 快照归并与 Turn
 
@@ -252,7 +293,7 @@ CR/LF/CRLF、多行 `data`、注释心跳与业务 JSON 分别处理，业务对
 
 ## 工具审批
 
-`tool_approval_request.content[].data` 中的 `batch_id + call_id` 标识一次请求，包含工具名、
+原生 MA 的 `tool_approval_request.content[].data` 中的 `batch_id + call_id` 标识一次请求，包含工具名、
 冻结参数、`tool_type: builtin|mcp` 及可选 `server_label`。当前有效集合由最新主会话
 `session_status.content[].data.stop_reason` 的 `requires_action/pending_batch_id/pending_call_ids`
 决定，不能用历史请求独自激活批准按钮。信息不完整时仍阻止普通发送。
@@ -261,11 +302,17 @@ CR/LF/CRLF、多行 `data`、注释心跳与业务 JSON 分别处理，业务对
 - 决策：同路径 `POST { batch_id, call_id, result: "allow"|"deny", deny_message? }`，一次一个调用。
   拒绝原因可选且最多 200 字符，这是 Kit 产品限制，不是 Provider 上限。
 - 服务端校验归属、最新 pending、匹配请求和已有响应；同一审批串行，过期或已处理返回 409。
-  通过 SDK 发 `tool_approval_response`（`role: user`），子线程身份从请求推导。
+  原生 MA 通过 SDK 发 `tool_approval_response`（`role: user`），子线程身份从请求推导。
   审批刷新结合共享缓存已知的状态更新次序、完整历史和查询期间实时变化；历史数组的
   最后位置不能替代同 ID 快照的更新时间。无法判断先后的冲突须拒绝查询与提交，
   不能用旧缓存复活已经撤销的审批。
-- 审批卡在消息流内完整展示冻结参数（摘要 + 可展开原文）；允许与拒绝都是一步直提，
+- Agents API 的 `local_bash` 使用同一审批 GET/POST。历史、实时流或重连时的 `session_status`
+  通过 `pending_batch_id` 和 `pending_call_ids` 提示有命令待确认。客户端从审批 GET 读取当前成员的完整命令、
+  所选目录 `workspace_root`、命令起始目录 `cwd`、Shell、可执行文件和执行时限。卡片展示这些参数，并说明此次授权允许命令读写所选目录。历史审批缺少 `workspace_root` 时，客户端显示权限范围未知。旧会话缺少该注册名时需要新建会话。
+- 服务端将本次命令和执行上下文绑定到返回的批次标识。允许或拒绝时重新校验当前成员授权、会话工具快照、
+  最新调用、批次和当前选中的目录。允许后在该目录的隔离环境中执行一次，拒绝时回填 `permission_denied`。SDK 随后查询同一 Turn 的下一条待办。
+  执行或回填结果不明时只读查询，重新连接、刷新以及重复 POST 均不会重放该调用。
+- 原生 MA 审批卡在消息流内完整展示冻结参数（摘要 + 可展开原文）；允许与拒绝都是一步直提，
   不提供自动批准或参数编辑。提交成功仅表示已提交，后续执行和剩余审批由 Provider 事件确认。
   网络结果不明先查询，不自动重发，再次提交须人工确认。
 - 提交前查询若因新事件或重建而失效，本次决定必须拒绝，不能沿用旧缓存发送；用户刷新待办
@@ -276,6 +323,12 @@ CR/LF/CRLF、多行 `data`、注释心跳与业务 JSON 分别处理，业务对
 自建后端由 `ChatProvider.toolApprovals/submitToolApproval` 提供相同语义，地址由调用方决定；
 上述 Kit HTTP 路径仅用于默认模式。Controller 提交前刷新与参数比对保护用户审查过程，
 不能替代自建后端的身份、归属、当前 batch/call 与重复响应校验。
+
+### 本机后台任务与文件修改回执
+
+- 启动开发服务时，Agent 在 `local_bash` 调用中指定 `run_in_background: true`。成员在审批卡确认命令、工作区、起始目录和持续运行方式。服务端接管进程，回执携带 `job_id`。只有验证监听端口归属于该任务后才返回本机地址。
+- 后台进程跟随 Kit Server。聊天标签页关闭和 SSE 重连均保留进程。任务卡打开时按当前会话重新查询；切换或清除所选目录、撤权、删除会话、退出 Kit 时清理。重启 Kit 后需重新发起新的启动命令。
+- 文件写入回执携带 `path`、`revision`、`operation` 与有界的 `diff`。增删行计数覆盖整次修改，差异片段可截断。百炼保留这份工具结果，使实时流及历史分页可以依据同一回合、同一调用展示逐行差异；旧回执沿用普通工具摘要。Kit 数据库仅保留执行去重所需的账本信息。
 
 ## 错误模型
 
@@ -437,9 +490,8 @@ POST /api/kit/sessions/:id/messages       body { text, attachments?: [{ file_id,
   - 为什么不走创建时挂载：`POST /sessions { resources: [{ type: "file_resource", … }] }`
     返回 200 且 `GET /sessions/:id` 在 `resources` 里回显绑定，但**沙箱不物化**（agent bash
     报 `No such file or directory`）——比拒绝更隐蔽；SDK 0.8 发的 `type: "file"` 被判
-    `400 Invalid resource`，顶层 `files: [...]` 也是假成功（200 但不挂载）。创建载荷对文件
-    只有陷阱没有正路，`GatewayCreateSessionInput` 刻意没有 `files`；gateway 的
-    `src/gateway/bailian-rest.ts` 窄口子只承载版本绑定与记忆/密钥资源（上游修复后删除）；
+    `400 Invalid resource`，顶层 `files: [...]` 也返回 200 且没有挂载文件。原生 MA 建会话使用
+    上游 SDK 的 `createRemoteSession` 绑定 Agent 版本、环境、记忆库和 Vault。附件随后通过运行时挂载。
   - 运行时挂载不产生会话事件，也**不会**出现在 `GET /sessions/:id` 的 `resources` 回显里——
     本地 `kit_sessions.files_json` 是展示权威；
 - `mount_path` 省略时由服务端解析为 `/mnt/session/uploads/<安全文件名>`（bailian sandbox 前缀是

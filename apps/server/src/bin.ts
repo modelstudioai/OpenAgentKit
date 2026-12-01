@@ -12,6 +12,20 @@ const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
 		`[kit-server] http://localhost:${info.port} gateway=${config.resolvedGateway} db=${config.database.driver} data=${config.dataDir}`,
 	);
 });
+let closing: Promise<void> | undefined;
+function closeServices() {
+	closing ??= services.close();
+	return closing;
+}
 server.once("close", () => {
-	void services.close().catch(() => console.error("[kit-server] 关闭数据库连接失败"));
+	void closeServices().catch(() => console.error("[kit-server] 关闭本机任务或数据库连接失败"));
 });
+function shutdown() {
+	server.close();
+	void closeServices().then(
+		() => process.exit(0),
+		() => process.exit(1),
+	);
+}
+process.once("SIGTERM", shutdown);
+process.once("SIGINT", shutdown);

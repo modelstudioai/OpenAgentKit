@@ -8,6 +8,8 @@ import type { EvalService } from "./services/eval.ts";
 import type { EventBufferRegistry } from "./services/event-buffer.ts";
 import type { FileService } from "./services/files.ts";
 import type { GroupService } from "./services/groups.ts";
+import type { LocalJobsService } from "./services/local-jobs.ts";
+import type { LocalWorkspaces } from "./services/local-workspaces.ts";
 import type { MemberAuthService } from "./services/member-auth.ts";
 import type { MemberUsageService } from "./services/member-usage.ts";
 import type { MemberService } from "./services/members.ts";
@@ -29,6 +31,8 @@ import type { OperationStore } from "./store/operations.ts";
 import type { SessionIndex } from "./store/sessions.ts";
 
 export interface KitServices {
+	localJobs: LocalJobsService;
+	localWorkspaces: LocalWorkspaces;
 	config: ServerConfig;
 	branding: BrandingStore;
 	gateway: ProviderGateway;

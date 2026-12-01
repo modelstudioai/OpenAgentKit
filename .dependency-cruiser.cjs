@@ -37,6 +37,13 @@ module.exports = {
 			to: { path: "^apps/|^packages/collaboration-center/|^packages/chat-ui|node_modules/(react|vue)/" },
 		},
 		{
+			name: "server-agents-chat-no-upstream-sdk",
+			comment: "ADR-0033：Agents API 对话运行时直接走 HTTP，仅复用 Kit 协议和分帧",
+			severity: "error",
+			from: { path: "^apps/server/src/gateway/(agents-chat(-events|-tools)?|session-api)\\.ts$" },
+			to: { path: "node_modules/@openagentpack/sdk/", dependencyTypesNot: ["type-only"] },
+		},
+		{
 			name: "server-no-directory-sdk",
 			comment: "ADR-0018：Kit 资源发布只使用 SDK 对象入口，不依赖目录项目或源码版本",
 			severity: "error",
@@ -237,6 +244,20 @@ module.exports = {
 			to: { path: "^packages/eval" },
 		},
 		{
+			name: "local-tools-core-isolation",
+			comment: "本地工具 Core 只提供共享能力，不依赖工具实现或 SDK 组装入口",
+			severity: "error",
+			from: { path: "^packages/local-tools/src/core/" },
+			to: { path: "^packages/local-tools/src/(?!core/)|^apps/" },
+		},
+		{
+			name: "local-tools-node-only-consumers",
+			comment: "本地文件工具只由 Kit Server 使用，浏览器和数据 SDK 禁止依赖",
+			severity: "error",
+			from: { path: "^(apps|packages)/", pathNot: "^(apps/server|packages/local-tools)/" },
+			to: { path: "^packages/local-tools/|(^|/)@openagentkit/local-tools(/|$)" },
+		},
+		{
 			name: "browser-no-sdk-runtime-import",
 			comment:
 				"浏览器产物不得 runtime import @openagentpack/sdk 主入口（Node-only bundle）。只允许 import type，或走 ./session-events 子路径",
@@ -277,6 +298,7 @@ module.exports = {
 					"\\.(config|rc)\\.(c|m)?js$",
 					"(^|/)(tsup|vite|vitest).config.ts$",
 					sdkPublicSources, // 明确声明的功能子入口由构建直接消费，见 ADR-0026
+					"^packages/local-tools/src/(index|search-worker)\\.ts$", // Node 包和 Worker 构建入口
 					"(^|/)apps/storybook/(source\\.config\\.ts|lib/|app/)",
 				],
 			},
@@ -284,7 +306,9 @@ module.exports = {
 		},
 	],
 	options: {
-		doNotFollow: { path: "node_modules" },
+		// 保留指向本地工具构建入口的依赖边，构建产物本身不参与遍历。
+		exclude: "(^|/)(?:(?<!packages/local-tools/)dist|\\.next|\\.source|out|public/skills)/",
+		doNotFollow: { path: "node_modules|^packages/local-tools/dist(/|$)" },
 		tsPreCompilationDeps: true,
 		enhancedResolveOptions: {
 			exportsFields: ["exports"],

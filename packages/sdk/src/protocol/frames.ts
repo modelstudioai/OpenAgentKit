@@ -70,7 +70,7 @@ export function encodeRaw(message: RawSseMessage): string {
  */
 export interface SseParserOptions {
 	/** 完整注释行可作为保活；不进入业务事件解码。 */
-	onComment?: () => void;
+	onComment?: (comment: string) => void;
 	/** 可选帧大小上限，包含未结束的行；旧调用不增加限制。 */
 	maxFrameChars?: number;
 }
@@ -130,7 +130,7 @@ export function createSseParser(onMessage: (message: RawSseMessage) => void, opt
 		}
 		if (line.startsWith(":")) {
 			frameChars -= rawLine.length;
-			options.onComment?.();
+			options.onComment?.(line.slice(1).trimStart());
 			return;
 		}
 		const parsed = parseField(line);

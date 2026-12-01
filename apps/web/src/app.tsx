@@ -26,6 +26,8 @@ import { useTranslation } from "react-i18next";
 import { MemberAuthGate, type MemberExperienceProps } from "./features/auth/member-auth-gate.tsx";
 import { AsidePanelSections } from "./features/chat/aside-panel.tsx";
 import { ExperienceSender } from "./features/chat/experience-sender.tsx";
+import { LocalJobs } from "./features/chat/local-jobs.tsx";
+import { useWorkspacePicker, WorkspacePicker } from "./features/chat/workspace-picker.tsx";
 import { ExperienceLayout } from "./features/layout/experience-layout.tsx";
 import { NewChatRecent } from "./features/new-chat/new-chat-view.tsx";
 import { PlazaView } from "./features/plaza/plaza-view.tsx";
@@ -100,6 +102,28 @@ function isSessionUnavailable(chat: Pick<ReturnType<typeof useChat>, "streamErro
 	return chat.streamError !== null && chat.connection !== "reconnecting";
 }
 
+/** 切换会话或重连期间保留加载态，直到收到消息、订阅就绪或确认会话不可用。 */
+function isLoadingSession(
+	sessionId: string | null,
+	chat: Pick<ReturnType<typeof useChat>, "messages" | "connection" | "streamError">,
+) {
+	return (
+		sessionId !== null && chat.messages.length === 0 && chat.connection !== "connected" && !isSessionUnavailable(chat)
+	);
+}
+
+function showsSessionExtras(
+	sessionId: string | null,
+	detail: SessionDetail | null,
+	summary: SessionSummary | null,
+	agent: AgentSummary | null,
+) {
+	if (!sessionId) return agent?.session_api !== "agents";
+	// 深链首次加载先等会话来源，避免以当前目录绑定猜测已有会话的能力。
+	const session = detail?.session_id === sessionId ? detail : summary;
+	return session !== null && session.session_api !== "agents";
+}
+
 /** 侧栏状态注入：会话流报错时打开行不再用实时相位，并让该会话行压掉滞留的索引标记；
  * 「刚完成」提示并入 activeStatus 的 completed 值（只属于打开行，切换会话即清）。 */
 function sidebarStatus(
@@ -163,6 +187,15 @@ function stagedAttachmentItems({
 	];
 }
 
+function composerAvailability(
+	hasQuotaError: boolean,
+	files: { processing: boolean; pendingFiles: boolean },
+	workspaceBusy: boolean,
+) {
+	const processing = files.processing || workspaceBusy;
+	return { processing, disabled: hasQuotaError || files.pendingFiles, promptsDisabled: hasQuotaError || processing };
+}
+
 /** 对话视图：组合会话、附件、审批与配额状态；路由态、全局目录与目录动作由 Shell 注入。 */
 function ChatView({
 	chatProvider,
@@ -205,15 +238,28 @@ function ChatView({
 	const [asideOpen, setAsideOpen] = useState(!isMobile);
 	const chat = useChat({ sessionId, provider: chatProvider });
 	const agent = useMemo(() => agents.find((a) => a.slug === agentSlug) ?? agents[0] ?? null, [agents, agentSlug]);
-	// 切换会话的历史回放与断线重连期间（未 connected 且暂无消息）内容区显示加载态，而不是误显示新会话欢迎页。
-	// 重连中保留的旧错误不算硬错误（isSessionUnavailable），否则会退化成欢迎页。
-	const sessionLoading =
-		sessionId !== null && chat.messages.length === 0 && chat.connection !== "connected" && !isSessionUnavailable(chat);
+	const sessionLoading = isLoadingSession(sessionId, chat);
 	const { data: sessionDetail = null } = useSessionDetails({
 		client,
 		sessionId,
 		setMessageFiles: chat.setMessageFiles,
 	});
+	const activeSession = useMemo(
+		() =>
+			sessions.find((session) => session.session_id === sessionId) ??
+			directory.recent.sessions.find((session) => session.session_id === sessionId) ??
+			null,
+		[sessions, sessionId, directory.recent.sessions],
+	);
+	const { workspace, workspaceState, draftWorkspace } = useWorkspacePicker(
+		client,
+		!!account.member,
+		agent?.slug,
+		sessionId,
+		sessionDetail,
+		activeSession,
+	);
+	const showSessionExtras = showsSessionExtras(sessionId, sessionDetail, activeSession, agent);
 	const sessionUnavailable = isSessionUnavailable(chat);
 	useEffect(
 		() => directory.observeChat({ sessionId, phase: chat.phase, failed: sessionUnavailable }),
@@ -258,6 +304,25 @@ function ChatView({
 		remove: removeStagedFile,
 		consume: consumeStagedFiles,
 	} = useAttachments({ client });
+	const sessionExtras = showSessionExtras
+		? {
+				agentSlug: agent?.slug ?? null,
+				files: stagedFiles,
+				attachmentItems: stagedAttachmentItems({ files: stagedFiles, failures: failedFiles, pending: pendingFiles, t }),
+				pendingFiles: pendingFiles.length > 0,
+				processing: scanningFiles,
+				multiAgent: chat.multiAgent,
+				approvals: chat.approvals,
+			}
+		: {
+				agentSlug: null,
+				files: [],
+				attachmentItems: [],
+				pendingFiles: false,
+				processing: false,
+				multiAgent: undefined,
+				approvals: chat.approvals.filter((approval) => approval.tool_type === "local_bash"),
+			};
 	const pickAndUpload = useCallback(
 		async (options?: { accept?: string }) => {
 			const files = await host.pickFiles?.({ multiple: true, accept: options?.accept });
@@ -267,7 +332,7 @@ function ChatView({
 	);
 
 	// Agent 资源一次拉取两处用：输入框技能选择（面板关闭时也要可用）与资源面板分区。
-	const resources = useAgentResources(agent?.slug ?? null);
+	const resources = useAgentResources(sessionExtras.agentSlug);
 	const memories = resources?.memory_stores ?? null;
 	/** 技能选择清单：仅名称与描述（permission 是工具执行语义，不进选择器）。 */
 	const senderSkills = useMemo(
@@ -277,13 +342,6 @@ function ChatView({
 				...(description ? { description } : {}),
 			})),
 		[resources],
-	);
-	const activeSession = useMemo(
-		() =>
-			sessions.find((session) => session.session_id === sessionId) ??
-			directory.recent.sessions.find((session) => session.session_id === sessionId) ??
-			null,
-		[sessions, sessionId, directory.recent.sessions],
 	);
 	const headerTitle = chatHeaderTitle({ activeSession, sessionDetail, sessionId, agent, t });
 
@@ -305,7 +363,9 @@ function ChatView({
 		client,
 		agentSlug: agent?.slug ?? null,
 		sessionId,
-		files: stagedFiles,
+		sessionApi: agent?.session_api,
+		localWorkspace: draftWorkspace,
+		files: sessionExtras.files,
 		onAccepted: consumeStagedFiles,
 		send: chat.send,
 		onSessionCreated: (id) => {
@@ -316,8 +376,11 @@ function ChatView({
 	});
 
 	const delivering = composer.pending;
+	const availability = composerAvailability(quotaError !== null, sessionExtras, workspaceState.busy);
+	const canSend = sessionId === null || chat.canSend;
 	const sendViaComposer = useCallback(
 		async (text: string, skills?: string[]) => {
+			if (workspace.getSnapshot().busy) return false;
 			// 在发送这一用户手势内申请权限；浏览器不支持或已拒绝时静默跳过。
 			void requestCompletionNotificationPermission();
 			try {
@@ -329,7 +392,7 @@ function ChatView({
 				return false;
 			}
 		},
-		[composer.send, directory.refreshStatuses, handleComposerError],
+		[composer.send, directory.refreshStatuses, handleComposerError, workspace],
 	);
 	const artifactHost = useMemo(() => createArtifactHost(host), [host]);
 	// Files API 补历史会话产物；事件里的 artifact 仍由 Chat 投影提供。
@@ -341,18 +404,18 @@ function ChatView({
 	useEffect(() => {
 		// 收尾判定只能由 effect 本体做：写在 cleanup 里会先 stop 掉轮询器，wasRunning 恒为 false，
 		// 回合结束的补取就丢了（E2E「只在 Files 目录出现的产物」就是这么抓出来的）。
-		if (chat.turnRunning && sessionId) {
+		if (chat.turnRunning && sessionId && showSessionExtras) {
 			artifactPoller.start();
 			return;
 		}
 		const wasRunning = artifactPoller.running;
 		artifactPoller.stop();
-		if (wasRunning && sessionId) setArtifactVersion((value) => value + 1);
-	}, [artifactPoller, chat.turnRunning, sessionId]);
+		if (wasRunning && sessionId && showSessionExtras) setArtifactVersion((value) => value + 1);
+	}, [artifactPoller, chat.turnRunning, sessionId, showSessionExtras]);
 	useEffect(() => () => artifactPoller.stop(), [artifactPoller]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: artifactVersion 是回合结束后的显式刷新触发器
 	useEffect(() => {
-		if (!sessionId) {
+		if (!sessionId || !showSessionExtras) {
 			artifactsSession.current = null;
 			setRemoteArtifacts([]);
 			return;
@@ -372,7 +435,7 @@ function ChatView({
 			active = false;
 			controller.abort();
 		};
-	}, [client, sessionId, artifactVersion]);
+	}, [client, sessionId, artifactVersion, showSessionExtras]);
 	const artifacts = useMemo(() => mergeArtifacts(remoteArtifacts, chat.artifacts), [remoteArtifacts, chat.artifacts]);
 	const artifactActions = useArtifactActions({
 		client,
@@ -415,7 +478,8 @@ function ChatView({
 						agent={agent}
 						resources={resources}
 						memories={memories}
-						multiAgent={chat.multiAgent}
+						multiAgent={sessionExtras.multiAgent}
+						showArtifacts={showSessionExtras}
 						artifacts={artifacts}
 						onArtifactOpen={(fileId, contentType) => void openArtifact(fileId, contentType)}
 						onArtifactDownload={(fileId) => void downloadArtifact(fileId)}
@@ -456,13 +520,6 @@ function ChatView({
 				<EmptyState title={t("noAgents.title")} hint={t("noAgents.hint")} />
 			</ExperienceLayout>
 		);
-
-	const attachmentItems = stagedAttachmentItems({
-		files: stagedFiles,
-		failures: failedFiles,
-		pending: pendingFiles,
-		t,
-	});
 
 	const { activeStatus, staleStatusId } = sidebarStatus(chat, sessionId, completedSessionId);
 
@@ -591,19 +648,29 @@ function ChatView({
 					</button>
 				</div>
 			) : null}
+			{sessionId &&
+				client.supports("listLocalJobs") &&
+				workspaceState.available &&
+				workspaceState.selection?.kind === "directory" && (
+					<LocalJobs
+						key={JSON.stringify([sessionId, workspaceState.selection.path])}
+						client={client}
+						sessionId={sessionId}
+					/>
+				)}
 			<Chat
 				variant="workspace"
 				messages={chat.messages}
-				multiAgent={chat.multiAgent}
+				multiAgent={sessionExtras.multiAgent}
 				turnRunning={chat.turnRunning}
 				sending={delivering}
 				anchorRail
 				skills={senderSkills}
 				onStop={chat.stop}
 				approvals={
-					chat.approvals.length > 0 ? (
+					sessionExtras.approvals.length > 0 ? (
 						<ToolApprovalGroup
-							approvals={chat.approvals}
+							approvals={sessionExtras.approvals}
 							onDecision={chat.submitApproval}
 							onRefresh={chat.refreshApprovals}
 							onStop={() => void chat.stop()}
@@ -619,12 +686,22 @@ function ChatView({
 				sender={
 					<ExperienceSender
 						key={draftScope}
-						items={attachmentItems}
+						workspaceControl={
+							<WorkspacePicker
+								state={workspaceState}
+								sending={delivering}
+								turnRunning={chat.turnRunning}
+								canSend={canSend}
+								onChange={workspace.change}
+							/>
+						}
+						items={sessionExtras.attachmentItems}
+						attachmentsDisabled={!showSessionExtras}
 						skills={senderSkills}
 						turnRunning={chat.turnRunning}
-						canSend={sessionId === null || chat.canSend}
-						disabled={agent === null || pendingFiles.length > 0 || quotaError !== null}
-						processing={scanningFiles}
+						canSend={canSend}
+						disabled={availability.disabled}
+						processing={availability.processing}
 						onPickFile={(accept) => void pickAndUpload(accept ? { accept } : undefined)}
 						onDrop={(files) => void upload(files)}
 						onRemove={removeStagedFile}
@@ -650,7 +727,7 @@ function ChatView({
 									items={[...new Set(agent.suggested_prompts)].map((prompt) => ({
 										key: prompt,
 										label: prompt,
-										disabled: quotaError !== null || scanningFiles,
+										disabled: availability.promptsDisabled,
 									}))}
 									onItemClick={({ data }) => void sendViaComposer(data.key)}
 									classNames={{ list: "justify-center" }}

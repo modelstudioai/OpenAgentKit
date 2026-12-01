@@ -4,15 +4,17 @@
 
 ```
 apps/            可运行应用（server / web / web-vue / console / storybook）
-packages/        可复用包（sdk / chat-ui / chat-ui-vue / collaboration-center / collaboration-sdk / eval）
+packages/        可复用包（sdk / local-tools / chat-ui / chat-ui-vue / collaboration-center / collaboration-sdk / eval），以及 Android、iOS 协同 SDK
 assets/          生成产物（当前为 assets/skills；dist 不入库）
 docs/            权威文档（见 AGENTS.md 权威顺序）+ adr/ research/
+vendor/          Kit Server 依赖的上游 SDK 候选包、源码补丁与重建说明
 scripts/         仓库级脚本（start、dev、kit、skills、check-docs、check-no-inner-deps、lint-changed、build-release）
 .githooks/       本地 hook（core.hooksPath）；完整本地验收使用 pnpm gate
 ```
 
-- 上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.10.0`，由精确版本与
-  `pnpm-lock.yaml` integrity 锁定。
+- `apps/server` 从 `vendor/` 安装 `@openagentpack/sdk@0.10.1-kit.0`。
+  `packages/sdk` 与 `packages/eval` 从 npm 安装 `0.10.0`。各自的包内容由
+  `pnpm-lock.yaml` 中的完整性摘要锁定。[候选包来源与重建](../vendor/README.md)
 - `scripts/start.mjs` 提供 `pnpm start`：仅在根 `.env` 不存在时交互配置 Mock / 真实百炼并生成
   管理员令牌，已有文件原样复用；完成后接续 `scripts/dev.mjs` 的依赖构建与启动流程。
 - `scripts/build-release.mjs` 负责构建四个部署目标并收集后端生产依赖；产物放在被忽略的
@@ -53,10 +55,12 @@ packages/<name>/
   AGENTS.md       职责与入口 + 不变量 + 修改步骤 + 验收
   package.json    private: true（开源前）+ publishConfig（开源后直接发）
   tsconfig.json   extends ../../tsconfig.base.json
-  tsup.config.ts  需要产 dist 的包（sdk/chat-ui/eval）
+  tsup.config.ts  需要产 dist 的包（sdk/local-tools/chat-ui/eval）
 ```
 
 - 文件名与目录名一律 **kebab-case**；导出符号 camelCase / PascalCase。
+- `packages/local-tools/src/core/` 放共享执行、授权及文件原语。每个工具的参数和实现放在
+  `packages/local-tools/src/tools/<name>/`。
 - 一个文件一个主要职责；生产源码 > 800 行、测试 > 1000 行时按变化原因拆分。
 - 测试与被测源码同目录（`foo.ts` ↔ `foo.test.ts`）；需要 fixture 或多模块协同时放
   `tests/`，fixture 放 `tests/fixtures/`（入库前必须脱敏，见 `apps/server/AGENTS.md`）。

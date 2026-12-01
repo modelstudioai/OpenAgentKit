@@ -86,6 +86,85 @@ it("MySQL 和 PostgreSQL 的迁移产物沿用完整清单顺序", () => {
 	}
 });
 
+it("033 存量会话与请求账本迁移后仍归原成员并默认使用 MA", () => {
+	const before = readFileSync(
+		new URL("../src/store/schema/versions/033_openagentkit_default_branding.sql", import.meta.url),
+		"utf8",
+	);
+	const db = new DatabaseSync(":memory:");
+	try {
+		migrateSqliteSchema(db, {
+			...sqliteProgram,
+			upgrades: sqliteProgram.upgrades.filter((version) => version.id <= "033_openagentkit_default_branding"),
+			current: forDialect(readDefinition(before), "sqlite"),
+		});
+		db.exec(`INSERT INTO kit_sessions (session_id, subject_id, agent_slug, status, created_at)
+			VALUES ('session_before_agents', 'owner', 'pilot', 'idle', '2026-11-20');
+			INSERT INTO kit_usage_limit_sessions (session_id, member_id, input_tokens)
+			VALUES ('session_before_agents', 'owner', 12);
+			INSERT INTO kit_usage_limit_requests (session_id, request_key, member_id, request_hash, status, event_ids, created_at)
+			VALUES ('session_before_agents', 'message:before', 'owner', 'digest', 'accepted', '["event_ma"]', '2026-11-20');`);
+		migrateSqliteSchema(db);
+		migrateSqliteSchema(db);
+		expect(
+			db.prepare("SELECT subject_id, agent_slug, session_api, ma_local_tools_json FROM kit_sessions").get(),
+		).toEqual({
+			subject_id: "owner",
+			agent_slug: "pilot",
+			session_api: "ma",
+			ma_local_tools_json: "[]",
+		});
+		expect(db.prepare("SELECT input_tokens, agents_pending_key FROM kit_usage_limit_sessions").get()).toEqual({
+			input_tokens: 12,
+			agents_pending_key: null,
+		});
+		expect(db.prepare("SELECT status, event_ids, agents_turn_id FROM kit_usage_limit_requests").get()).toEqual({
+			status: "accepted",
+			event_ids: '["event_ma"]',
+			agents_turn_id: null,
+		});
+	} finally {
+		db.close();
+	}
+});
+
+it.each(["034_oidc_member_auth", "038_session_local_workspace"])("合并两个 034 分支时保留 %s 的持久数据", (last) => {
+	const oidc = "034_oidc_member_auth";
+	const snapshot = readFileSync(new URL(`../src/store/schema/versions/${last}.sql`, import.meta.url), "utf8");
+	const db = new DatabaseSync(":memory:");
+	try {
+		const upgrades =
+			last === oidc
+				? sqliteProgram.upgrades.slice(0, sqliteProgram.upgrades.findIndex(({ id }) => id === oidc) + 1)
+				: sqliteProgram.upgrades.filter(({ id }) => id !== oidc && id <= last);
+		migrateSqliteSchema(db, { ...sqliteProgram, upgrades, current: forDialect(readDefinition(snapshot), "sqlite") });
+		db.exec(
+			"INSERT INTO kit_sessions (session_id, subject_id, agent_slug, created_at) VALUES ('session', 'owner', 'agent', '2026-12-01')",
+		);
+		if (last === oidc) {
+			db.exec("INSERT INTO kit_oidc_token_revocations VALUES ('hash', '2026-12-01')");
+		} else {
+			db.exec("UPDATE kit_sessions SET session_api = 'agents' WHERE session_id = 'session'");
+		}
+		migrateSqliteSchema(db);
+		migrateSqliteSchema(db);
+		expect(db.prepare("SELECT subject_id, session_api FROM kit_sessions").get()).toEqual({
+			subject_id: "owner",
+			session_api: last === oidc ? "ma" : "agents",
+		});
+		expect(db.prepare("SELECT token_hash FROM kit_oidc_token_revocations").all()).toEqual(
+			last === oidc ? [{ token_hash: "hash" }] : [],
+		);
+		const ids = db
+			.prepare("SELECT id FROM _kit_migrations ORDER BY id")
+			.all()
+			.map(({ id }) => id);
+		expect(ids).toEqual(manifest.map(({ id }) => id).sort());
+	} finally {
+		db.close();
+	}
+});
+
 it("SQLite 在已有成员上应用生成的变更，失败时回滚 DDL 和版本记录", () => {
 	const db = new DatabaseSync(":memory:");
 	try {
@@ -323,8 +402,8 @@ for (const [dialect, url, program] of [
 				expect(await fixture.db.rows("SELECT product_name FROM kit_branding WHERE id = 1")).toEqual([
 					{ product_name: "OpenAgentKit" },
 				]);
-				expect(await fixture.db.rows("SELECT purpose,agent_slug FROM kit_sessions")).toEqual([
-					{ purpose: "experience", agent_slug: "assistant" },
+				expect(await fixture.db.rows("SELECT purpose,agent_slug,ma_local_tools_json FROM kit_sessions")).toEqual([
+					{ purpose: "experience", agent_slug: "assistant", ma_local_tools_json: "[]" },
 				]);
 				expect(await fixture.db.rows("SELECT file_id,subject_id FROM kit_uploaded_files")).toEqual([
 					{ file_id: "old_attachment", subject_id: "member_fixture" },

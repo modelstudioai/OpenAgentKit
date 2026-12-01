@@ -44,7 +44,8 @@
   "dependencies": {
     "@hono/node-server": "^2.1.4",
     "@hono/zod-openapi": "^1.6.3",
-    "@openagentpack/sdk": "0.10.0",
+    "@openagentkit/local-tools": "workspace:*",
+    "@openagentpack/sdk": "file:../../vendor/openagentpack-sdk-0.10.1-kit.0.tgz",
     "hono": "^4.13.13",
     "jose": "6.2.18",
     "jszip": "3.10.2",

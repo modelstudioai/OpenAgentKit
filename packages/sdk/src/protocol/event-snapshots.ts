@@ -1,10 +1,20 @@
 import { KitError } from "./errors.ts";
 import type { SessionEvent } from "./events.ts";
 
+function isTerminalSnapshot(status: unknown): boolean {
+	return (
+		status === "completed" ||
+		status === "failed" ||
+		status === "interrupted" ||
+		status === "cancelled" ||
+		status === "canceled"
+	);
+}
+
 /** 合并 SDK 的累计快照，不再把正文作为 delta 追加。缺失字段保留，显式空值替换。 */
 export function mergeEventSnapshots(previous: SessionEvent | undefined, incoming: SessionEvent): SessionEvent {
 	if (!previous) return incoming;
-	if (previous.metadata?.event_status === "completed" && incoming.metadata?.event_status === "in_progress")
+	if (isTerminalSnapshot(previous.metadata?.event_status) && incoming.metadata?.event_status === "in_progress")
 		return previous;
 	const defined = Object.fromEntries(Object.entries(incoming).filter(([, value]) => value !== undefined));
 	const merged = {
@@ -38,7 +48,7 @@ export function sameSnapshot(previous: SessionEvent, incoming: SessionEvent): bo
 export function reconcileUnorderedSnapshot(previous: SessionEvent, incoming: SessionEvent): SessionEvent {
 	const merged = mergeEventSnapshots(previous, incoming);
 	if (previous === merged || snapshotFingerprint(previous) === snapshotFingerprint(merged)) return previous;
-	if (previous.metadata?.event_status === "in_progress" && incoming.metadata?.event_status === "completed")
+	if (previous.metadata?.event_status === "in_progress" && isTerminalSnapshot(incoming.metadata?.event_status))
 		return merged;
 	throw snapshotConflict();
 }

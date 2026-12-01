@@ -98,6 +98,24 @@ pnpm e2e
 KIT_LIVE=1 pnpm --filter @openagentpack/kit-server exec tsx tests/live/smoke.ts
 ```
 
+Agents API 文本对话上线前，单独使用已准备好纯文本 Agent 的测试工作空间。按 Server README 配置
+一个试点 Catalog 条目，成员与模版的执行时长限额保持为空。通过 Kit 用户端依次验证带首轮文本
+建会话、首轮和续聊回显、取消、断线后历史分页恢复、累计 Token 及显式确认删除。
+任一环节失败时保持新建开关关闭。离线流程用 `pnpm --filter @openagentpack/kit-server test tests/agents-chat.test.ts`。
+验证本地文件工具时使用临时目录与测试文本。SDK 用例验证目录边界、读写版本、分页、搜索取消和超时。
+Server 用例验证托管环境请求、按成员注册别名、显式工具重名拒绝、存量会话兼容、写入与回填去重。
+真实工作空间验收需在同一会话分别调用沙箱内置文件工具与 `local_read`，确认两次读取的路径和内容各自来自对应环境。
+运行 `pnpm --filter @openagentkit/local-tools test` 和上述 Agents API 离线流程。部署验证还需在
+Server 生产依赖产物中启动一次搜索，确保 Worker 随包交付。
+
+本机后台任务的长时验收使用 macOS、可用的工作区隔离及已安装的 pnpm。在仓库根目录运行
+`KIT_TEST_LONG_LOCAL_JOB=1 pnpm --filter @openagentpack/kit-server exec vitest run tests/agents-bash.test.ts -t '持续运行审批'`。
+用例在临时项目执行 `pnpm dev`，核对回填地址后断开 SSE，等待 121 秒，再次请求该地址、查询日志、校验其他成员无法访问并停止进程。Provider 使用离线夹具。
+
+原生 MA 的离线验收使用临时目录、SQLite 和模拟的 MA HTTP 服务。运行
+`pnpm --filter @openagentpack/kit-server test tests/ma-local-chat.test.ts` 验证成员创建会话到三个
+文件工具返回结果的链路。服务端回归同时覆盖版本与工具合并、授权隔离、跨页恢复和回执不明时的去重。
+
 ## 文档与生成物
 
 - `pnpm check:docs` 校验文档中的 `pnpm <script>` 存在、每个包有 `AGENTS.md`、

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import type { LocalWorkspaceSelection } from "@openagentkit/sdk/protocol";
 import {
 	type AttachmentRef,
 	type CatalogMemoryStore,
@@ -9,6 +11,8 @@ import {
 	stableEventId,
 	type ToolApprovalDecision,
 } from "@openagentkit/sdk/protocol";
+import type { AgentsFunctionDefinition } from "../gateway/agents-chat-tools.ts";
+import { unsupportedAgentsOperation } from "../gateway/session-api.ts";
 import type { GatewaySendInput, GatewaySessionInfo, ProviderGateway } from "../gateway/types.ts";
 import type { SessionDeletionStore } from "../store/session-deletions.ts";
 import type { SessionDirectoryQuery } from "../store/session-directory.ts";
@@ -16,6 +20,7 @@ import type { DebugSessionTarget, SessionIndex } from "../store/sessions.ts";
 import { DEFAULT_MOUNT_PREFIX, resolveMounts } from "./attachments.ts";
 import type { EventBufferRegistry } from "./event-buffer.ts";
 import { createEventBufferRegistry } from "./event-buffer.ts";
+import type { LocalWorkspaces } from "./local-workspaces.ts";
 import type { MemberUsageService } from "./member-usage.ts";
 import type { Metrics } from "./metrics.ts";
 import { createSessionDeletion } from "./session-deletion.ts";
@@ -26,10 +31,29 @@ import { createToolApprovals } from "./tool-approvals.ts";
 import { statusMarker } from "./usage-limit-completion.ts";
 import type { UsageLimitService } from "./usage-limits.ts";
 
+type LocalBash = Pick<
+	ReturnType<typeof import("./agents-local-file-tool.ts").createAgentsLocalFileTool>,
+	"bashApprovals" | "respondBash" | "bashEnabled" | "stopWorkspaceBash" | "cancelBash"
+>;
+
 export interface SessionServiceDeps {
+	localWorkspaces?: Pick<LocalWorkspaces, "prepare">;
+	agentsBash?: LocalBash;
+	maBash?: LocalBash;
 	gateway: ProviderGateway;
 	buffers: EventBufferRegistry;
 	sessionIndex: SessionIndex;
+	maToolsForMember?(
+		slug: string,
+		memberId: string,
+		selection?: LocalWorkspaceSelection,
+	):
+		| {
+				definitions: readonly AgentsFunctionDefinition[];
+				root: string;
+				writableRoots?: readonly string[];
+		  }
+		| undefined;
 	pingIntervalMs?: number;
 	/** 建会话时等待附件扫描可用的上限；超时返回可重试的 409（默认 20s）。 */
 	fileScanTimeoutMs?: number;
@@ -37,9 +61,30 @@ export interface SessionServiceDeps {
 	memberUsage?: MemberUsageService;
 	usageLimits?: UsageLimitService;
 	deletionStore?: SessionDeletionStore;
+	mutations?: ReturnType<typeof createSessionMutations>;
 	deletionTimeoutMs?: number;
 	deletionPollMs?: number;
 }
+
+type ExperienceSessionCreate = {
+	purpose?: "experience";
+	localMember?: boolean;
+	localWorkspace?: LocalWorkspaceSelection;
+	agentSlug: string;
+	remoteAgentId: string;
+	remoteAgentVersion?: number;
+	remoteEnvironmentId?: string;
+	memoryStores?: CatalogMemoryStore[];
+	vaultIds?: string[];
+};
+type SessionCreatePresentation = {
+	subjectId: string;
+	title?: string;
+	files?: AttachmentRef[];
+};
+type SessionCreate = SessionCreatePresentation &
+	(ExperienceSessionCreate | { purpose: "admin_debug"; debug: DebugSessionTarget });
+type SessionSend = GatewaySendInput & { attachments?: AttachmentRef[]; skills?: string[] };
 
 function sessionResources(memoryStores: CatalogMemoryStore[] = [], vaultIds: string[] = [], environmentId?: string) {
 	return {
@@ -80,7 +125,7 @@ export function createSessionService(deps: SessionServiceDeps) {
 		},
 	});
 	const approvals = createToolApprovals(gateway, buffers, deps.usageLimits?.runApproval);
-	const mutations = createSessionMutations(async (id) => !!(await deps.deletionStore?.get(id)));
+	const mutations = deps.mutations ?? createSessionMutations(async (id) => !!(await deps.deletionStore?.get(id)));
 	const deleteSession =
 		deps.memberUsage && deps.deletionStore
 			? createSessionDeletion({
@@ -203,9 +248,9 @@ export function createSessionService(deps: SessionServiceDeps) {
 	async function sendWithMounts(
 		sessionId: string,
 		mounts: AttachmentRef[],
-		run: () => Promise<{ event_ids: string[] }>,
+		run: () => Promise<{ event_ids: string[]; replayed?: boolean }>,
 		bound: AttachmentRef[] = [],
-	): Promise<{ event_ids: string[] }> {
+	): Promise<{ event_ids: string[]; replayed?: boolean }> {
 		if (!mounts.length && !bound.length) return run();
 		const mounted: { resourceId: string; file: AttachmentRef }[] = [];
 		try {
@@ -257,52 +302,114 @@ export function createSessionService(deps: SessionServiceDeps) {
 		return mounted.map((m) => m.file);
 	}
 
+	function localToolsForCreate(input: SessionCreate) {
+		if (input.purpose === "admin_debug" || !input.localMember || gateway.mode !== "sdk") return;
+		const tools = deps.maToolsForMember?.(input.agentSlug, input.subjectId, input.localWorkspace);
+		if (!tools) return;
+		return {
+			maLocalTools: tools.definitions,
+			maLocalWorkspace: { root: tools.root, writableRoots: tools.writableRoots, selection: input.localWorkspace },
+		};
+	}
+
+	async function prepareWorkspace(input: SessionCreate, tools?: readonly AgentsFunctionDefinition[]) {
+		if (input.purpose === "admin_debug" || !input.localWorkspace) return;
+		if (!tools?.length || !deps.localWorkspaces) throw new KitError("forbidden", "当前会话无法使用本机工作区");
+		return deps.localWorkspaces.prepare(input.subjectId, input.agentSlug, "ma", input.localWorkspace);
+	}
+	async function createSession(input: SessionCreate) {
+		// 挂载路径在此解析并落库：provider 事后查不到绑定关系，本地索引是唯一可回显的来源。
+		const mounts = input.files?.length ? resolveMounts(input.files) : [];
+		if (mounts.length) await waitForFilesReady(mounts);
+		const target = input.purpose === "admin_debug" ? debugRuntime(input.debug) : input;
+		const localTools = localToolsForCreate(input);
+		const localWorkspaceJson = await prepareWorkspace(input, localTools?.maLocalTools);
+		const info = await gateway.createSession({
+			agentId: target.remoteAgentId,
+			...localTools,
+			agentVersion: target.remoteAgentVersion,
+			...(input.title ? { title: input.title } : {}),
+			...sessionResources(target.memoryStores, target.vaultIds, target.remoteEnvironmentId),
+		});
+		// 文件不进创建载荷（实测 2026-11-03：创建时 file_resource 回显成功但沙箱不物化），
+		// 改在建会话后走运行时挂载（实测可见），失败即建会话失败。
+		const files = await mountAfterCreate(info.session_id, mounts);
+		await sessionIndex.create({
+			...input,
+			sessionId: info.session_id,
+			localWorkspaceJson,
+			...(localTools && { maLocalTools: localTools.maLocalTools.map((tool) => tool.name) }),
+			...(files.length ? { files } : {}),
+		});
+		metrics?.count("kit_sessions_created_total", { gateway: gateway.mode });
+		return { ...info, ...(files.length ? { files } : {}) };
+	}
+
+	async function sendWithAttachments(sessionId: string, input: SessionSend, beforeSend?: () => void | Promise<void>) {
+		const { attachments: requested = [], skills, ...rest } = input;
+		// 技能指令头在 mock/live 共用的发送路径合成（ADR-0016）。
+		const sendInput = skills?.length ? { ...rest, text: composeSkillDirective(rest.text, skills) } : rest;
+		// 建会话时已绑定的附件只落关联，其余在发送前挂载。
+		const stored = (await sessionIndex.get(sessionId))?.files ?? [];
+		const bound = stored.filter((file) => requested.some((ref) => ref.file_id === file.file_id));
+		const boundIds = new Set(bound.map((file) => file.file_id));
+		const mounts = await prepareMounts(
+			sessionId,
+			requested.filter((file) => !boundIds.has(file.file_id)),
+		);
+		const send = () => gateway.sendMessage(sessionId, sendInput);
+		return sendWithMounts(
+			sessionId,
+			mounts,
+			async () => {
+				if (deps.usageLimits) return deps.usageLimits.runSend(sessionId, sendInput, beforeSend, send);
+				await beforeSend?.();
+				return send();
+			},
+			bound,
+		);
+	}
+
+	async function respondBashApproval(
+		local: NonNullable<Awaited<ReturnType<SessionIndex["get"]>>>,
+		decision: ToolApprovalDecision,
+		localMember: boolean,
+	) {
+		if (!localMember) throw new KitError("forbidden", "本机命令审批需要使用会话所属成员登录");
+		const agents = local.session_api === "agents";
+		const bash = agents ? deps.agentsBash : deps.maBash;
+		if (!bash?.bashEnabled(local.agent_slug, local.subject_id)) {
+			if (agents) throw unsupportedAgentsOperation();
+			throw new KitError("conflict", "本机命令审批已过期或未获授权");
+		}
+		if (!agents && !local.ma_local_tools.includes("local_bash")) throw new KitError("conflict", "该会话未登记本机命令");
+		if (decision.result === "allow")
+			await deps.usageLimits?.checkLocalToolContinuation(
+				local.session_id,
+				local.subject_id,
+				local.agent_slug,
+				local.session_api,
+			);
+		return bash.respondBash(local.session_id, local.agent_slug, local.subject_id, decision);
+	}
+
 	return {
-		async create(
-			input: {
-				subjectId: string;
-				title?: string;
-				files?: AttachmentRef[];
-			} & (
-				| {
-						purpose?: "experience";
-						agentSlug: string;
-						remoteAgentId: string;
-						remoteAgentVersion?: number;
-						remoteEnvironmentId?: string;
-						memoryStores?: CatalogMemoryStore[];
-						vaultIds?: string[];
-				  }
-				| { purpose: "admin_debug"; debug: DebugSessionTarget }
-			),
-		) {
-			// 挂载路径在此解析并落库：provider 事后查不到绑定关系，本地索引是唯一可回显的来源
-			const mounts = input.files?.length ? resolveMounts(input.files) : [];
-			if (mounts.length) await waitForFilesReady(mounts);
-			const target = input.purpose === "admin_debug" ? debugRuntime(input.debug) : input;
-			const info = await gateway.createSession({
-				agentId: target.remoteAgentId,
-				...(target.remoteAgentVersion !== undefined ? { agentVersion: target.remoteAgentVersion } : {}),
-				...(input.title ? { title: input.title } : {}),
-				...sessionResources(target.memoryStores, target.vaultIds, target.remoteEnvironmentId),
-			});
-			// 文件不进创建载荷（实测 2026-11-03：创建时 file_resource 回显成功但沙箱不物化），
-			// 改在建会话后走运行时挂载（实测可见），失败即建会话失败。
-			const files = await mountAfterCreate(info.session_id, mounts);
-			await sessionIndex.create({
-				...input,
-				sessionId: info.session_id,
-				...(files.length ? { files } : {}),
-			});
-			metrics?.count("kit_sessions_created_total", { gateway: gateway.mode });
-			return { ...info, ...(files.length ? { files } : {}) };
-		},
+		create: createSession,
 		/** 准入在订阅就绪与审批校验之后等待完成，发送前不得放过异步用量检查。 */
-		async send(
-			sessionId: string,
-			input: GatewaySendInput & { attachments?: AttachmentRef[]; skills?: string[] },
-			beforeSend?: () => void | Promise<void>,
-		) {
+		async send(sessionId: string, input: SessionSend, beforeSend?: () => void | Promise<void>) {
+			const local = await sessionIndex.get(sessionId);
+			const agents = local?.session_api === "agents";
+			const usageLimits = deps.usageLimits;
+			let send = () => sendWithAttachments(sessionId, input, beforeSend);
+			let clientMessageId = input.clientMessageId;
+			if (agents) {
+				if (input.attachments?.length || input.skills?.length) throw unsupportedAgentsOperation();
+				if (!usageLimits) throw new KitError("provider_error", "Agents 会话请求账本不可用");
+				clientMessageId ||= randomUUID();
+				const sendInput = { text: input.text, clientMessageId };
+				send = () =>
+					usageLimits.runSend(sessionId, sendInput, beforeSend, () => gateway.sendMessage(sessionId, sendInput));
+			}
 			return mutations.run(sessionId, () =>
 				streams.use(sessionId, async () => {
 					if (
@@ -310,7 +417,6 @@ export function createSessionService(deps: SessionServiceDeps) {
 							.requires_action
 					)
 						throw new KitError("conflict", "请先处理工具审批");
-					const { attachments, skills, ...rest } = input;
 					const buffer = buffers.ensure(sessionId);
 					const previousStatus = statusMarker(buffer.latestStatus, buffer);
 					const knownUserIds = new Set(
@@ -320,36 +426,15 @@ export function createSessionService(deps: SessionServiceDeps) {
 					);
 					const after = buffer.events.length;
 					const sequence = buffer.sequence + 1;
-					// 技能指令头在 mock/live 共用的发送路径合成（ADR-0016）：只转换 skills 授权名单内的标记。
-					const sendInput = skills?.length ? { ...rest, text: composeSkillDirective(rest.text, skills) } : rest;
-					// 客户端对首条消息会同时传建会话 files 与消息 attachments：已绑定的只落关联，不重复挂载。
-					const requested = attachments ?? [];
-					const stored = (await sessionIndex.get(sessionId))?.files ?? [];
-					const bound = stored.filter((f) => requested.some((r) => r.file_id === f.file_id));
-					const boundIds = new Set(bound.map((f) => f.file_id));
-					const mounts = await prepareMounts(
-						sessionId,
-						requested.filter((f) => !boundIds.has(f.file_id)),
-					);
-					const send = () => gateway.sendMessage(sessionId, sendInput);
-					const sendWithoutLimits = async () => {
-						await beforeSend?.();
-						return send();
-					};
-					const result = await sendWithMounts(
-						sessionId,
-						mounts,
-						() =>
-							deps.usageLimits ? deps.usageLimits.runSend(sessionId, sendInput, beforeSend, send) : sendWithoutLimits(),
-						bound,
-					);
+					const result = await send();
+					if (result.replayed) return result;
 					streams.acceptTurn(sessionId, {
 						eventIds: result.event_ids,
 						previousStatus,
 						knownUserIds,
 						after,
 						sequence,
-						...(rest.clientMessageId ? { clientMessageId: rest.clientMessageId } : {}),
+						...(clientMessageId ? { clientMessageId } : {}),
 					});
 					await sessionIndex.touch(sessionId);
 					return result;
@@ -357,10 +442,12 @@ export function createSessionService(deps: SessionServiceDeps) {
 			);
 		},
 		async interrupt(sessionId: string) {
+			deps.maBash?.cancelBash(sessionId);
 			await mutations.run(sessionId, () => gateway.interrupt(sessionId));
 		},
 		async delete(sessionId: string) {
 			return mutations.exclusive(sessionId, async (drain) => {
+				await Promise.all([deps.agentsBash?.stopWorkspaceBash(sessionId), deps.maBash?.stopWorkspaceBash(sessionId)]);
 				if (deleteSession) return deleteSession(sessionId, drain);
 				await drain;
 				await gateway.deleteSession(sessionId);
@@ -403,10 +490,35 @@ export function createSessionService(deps: SessionServiceDeps) {
 		) {
 			return gateway.listThreadEvents(sessionId, threadId, options);
 		},
-		toolApprovals(sessionId: string) {
+		async toolApprovals(sessionId: string, localMember = true) {
+			const local = await sessionIndex.get(sessionId);
+			if (local?.session_api === "agents") {
+				if (!deps.agentsBash?.bashEnabled(local.agent_slug, local.subject_id)) throw unsupportedAgentsOperation();
+				const { turnId: _turn, ...state } = await deps.agentsBash.bashApprovals(
+					sessionId,
+					local.agent_slug,
+					local.subject_id,
+				);
+				return state;
+			}
+			if (
+				localMember &&
+				local?.ma_local_tools.includes("local_bash") &&
+				deps.maBash?.bashEnabled(local.agent_slug, local.subject_id)
+			) {
+				const { turnId: _turn, ...state } = await deps.maBash.bashApprovals(
+					sessionId,
+					local.agent_slug,
+					local.subject_id,
+				);
+				if (state.requires_action) return state;
+			}
 			return streams.use(sessionId, () => approvals.list(sessionId));
 		},
-		respondToolApproval(sessionId: string, decision: ToolApprovalDecision) {
+		async respondToolApproval(sessionId: string, decision: ToolApprovalDecision, localMember = true) {
+			const local = await sessionIndex.get(sessionId);
+			if (local && (local.session_api === "agents" || decision.batch_id.startsWith("kit-bash-")))
+				return respondBashApproval(local, decision, localMember);
 			return mutations.run(sessionId, () => streams.use(sessionId, () => approvals.respond(sessionId, decision)));
 		},
 		download(fileId: string) {

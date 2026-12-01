@@ -180,8 +180,8 @@ OpenAgentKit/
 └── pnpm-workspace.yaml         # 工作区配置
 ```
 
-上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.10.0`，由精确版本与
-`pnpm-lock.yaml` integrity 锁定。
+Kit Server 通过上游 SDK 的候选版 `0.10.1-kit.0` 创建原生 MA 会话。仓库内附安装包，
+克隆后可直接按 lockfile 安装。Kit 客户端 SDK 和评测包使用 npm 正式版 `0.10.0`。[候选包来源与重建](./vendor/README.md)
 
 ## 文档
 

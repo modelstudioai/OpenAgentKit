@@ -30,7 +30,7 @@ import {
 	ToolApprovalGroup,
 	Tooltip,
 } from "@openagentpack/kit-chat-ui-vue";
-import { computed, defineComponent, nextTick, onScopeDispose, ref, type VNode, watch } from "vue";
+import { computed, defineComponent, nextTick, onScopeDispose, ref, shallowRef, type VNode, watch } from "vue";
 import { useTranslation } from "../../i18n/index.ts";
 import type { Branding } from "../../lib/branding.ts";
 import {
@@ -38,6 +38,7 @@ import {
 	showCompletionNotification,
 } from "../../lib/browser-notifications.ts";
 import { createArtifactHost, resolveHostCapabilities } from "../../lib/host.ts";
+import { createWorkspacePicker } from "../../lib/local-workspace.ts";
 import { createArtifactPoller, loadSessionArtifacts, mergeArtifacts } from "../../lib/session-artifacts.ts";
 import { useRoute } from "../../lib/use-route.ts";
 import LanguageSwitcher from "../auth/language-switcher.vue";
@@ -45,6 +46,8 @@ import MemberAccount from "../auth/member-account.vue";
 import ArtifactCard from "../chat/artifact-card.vue";
 import AsidePanel from "../chat/aside-panel.vue";
 import ExperienceSender from "../chat/experience-sender.vue";
+import LocalJobs from "../chat/local-jobs.vue";
+import WorkspacePicker from "../chat/workspace-picker.vue";
 import NewChatRecent from "../plaza/new-chat-recent.vue";
 import PlazaView from "../plaza/plaza-view.vue";
 import QuotaBanner from "../usage/quota-banner.vue";
@@ -91,6 +94,11 @@ const quotaError = ref<QuotaExceededDetails | null>(null);
 const completedSessionId = ref<string | null>(null);
 const brandLogoFailed = ref(false);
 const chat = useChat(() => ({ sessionId: sessionId.value, provider: props.chatProvider }));
+const sessionDetails = useSessionDetails(() => ({
+	client: props.client,
+	sessionId: sessionId.value,
+	setMessageFiles: chat.setMessageFiles,
+}));
 
 const currentAgent = computed(() => {
 	const slug = agentSlug.value ?? selectedAgent.value;
@@ -231,8 +239,43 @@ const attachmentItems = computed<AttachmentItem[]>(() => [
 	})),
 ]);
 
+const showSessionExtras = computed(() => {
+	if (!sessionId.value) return currentAgent.value?.session_api !== "agents";
+	const detail = sessionDetails.snapshot.value.data;
+	const opened = detail?.session_id === sessionId.value ? detail : activeSession.value;
+	return !!opened && opened.session_api !== "agents";
+});
 const currentAgentSlug = computed(() => currentAgent.value?.slug ?? null);
-const agentResources = useAgentResources(currentAgentSlug, { client: props.client });
+const workspaceAgent = computed(() => {
+	if (view.value !== "chat" || !props.member) return null;
+	if (!sessionId.value) return currentAgentSlug.value;
+	const detail = sessionDetails.snapshot.value.data;
+	return (detail?.session_id === sessionId.value ? detail.agent_slug : activeSession.value?.agent_slug) ?? null;
+});
+const workspace = computed(() => createWorkspacePicker(props.client, workspaceAgent.value, sessionId.value));
+const workspaceState = shallowRef(workspace.value.getSnapshot());
+watch(
+	workspace,
+	(picker, _, onCleanup) => {
+		workspaceState.value = picker.getSnapshot();
+		const unsubscribe = picker.subscribe(() => {
+			workspaceState.value = picker.getSnapshot();
+		});
+		void picker.load();
+		onCleanup(() => {
+			unsubscribe();
+			picker.dispose();
+		});
+	},
+	{ immediate: true, flush: "sync" },
+);
+const visibleApprovals = computed(() =>
+	showSessionExtras.value
+		? chat.approvals.value
+		: chat.approvals.value.filter((approval) => approval.tool_type === "local_bash"),
+);
+const resourceSlug = computed(() => (showSessionExtras.value ? currentAgentSlug.value : null));
+const agentResources = useAgentResources(resourceSlug, { client: props.client });
 const resources = computed(() => agentResources.resources.value);
 /** 输入选择器与消息气泡共用同一份技能清单：气泡按名称把 /skill 还原成 chip。 */
 const senderSkills = computed(() =>
@@ -250,23 +293,23 @@ const artifactsSession = ref<string | null>(null);
 const artifactPoller = createArtifactPoller(() => (artifactVersion.value += 1));
 // 沙箱产物不进事件流：执行期间按间隔补取，回合收尾再补一次；时机口径与 React 端一致。
 watch(
-	[() => chat.turnRunning.value, sessionId],
-	([running, sid], previous) => {
-		if (running && sid) {
+	[() => chat.turnRunning.value, sessionId, showSessionExtras],
+	([running, sid, extras], previous) => {
+		if (running && sid && extras) {
 			artifactPoller.start();
 			return;
 		}
 		const wasRunning = artifactPoller.running;
 		artifactPoller.stop();
-		if (wasRunning && sid && previous) artifactVersion.value += 1;
+		if (wasRunning && sid && extras && previous) artifactVersion.value += 1;
 	},
 	{ immediate: true },
 );
 onScopeDispose(() => artifactPoller.stop());
 watch(
-	[sessionId, artifactVersion],
-	async ([sid], _previous, onCleanup) => {
-		if (!sid) {
+	[sessionId, artifactVersion, showSessionExtras],
+	async ([sid, , extras], _previous, onCleanup) => {
+		if (!sid || !extras) {
 			artifactsSession.value = null;
 			remoteArtifacts.value = [];
 			return;
@@ -293,12 +336,6 @@ const artifactActions = useArtifactActions(() => ({
 	sessionId: sessionId.value ?? undefined,
 	artifacts: artifacts.value,
 }));
-const sessionDetails = useSessionDetails(() => ({
-	client: props.client,
-	sessionId: sessionId.value,
-	setMessageFiles: chat.setMessageFiles,
-}));
-
 const agentName = (slug: string) => agents.agents.value.find((agent) => agent.slug === slug)?.display_name ?? slug;
 const groups = computed<SessionSidebarGroup[]>(() => {
 	return directory.snapshot.value.groups.map((group) => ({
@@ -486,7 +523,7 @@ function startNewChat(closeSidebar: () => void) {
 }
 
 async function uploadFiles(files: File[]) {
-	if (files.length === 0) return;
+	if (!showSessionExtras.value || files.length === 0) return;
 	try {
 		await attachments.upload(files);
 	} catch (error) {
@@ -541,7 +578,9 @@ const composer = useComposer(() => ({
 	client: props.client,
 	agentSlug: view.value === "chat" ? currentAgentSlug.value : null,
 	sessionId: sessionId.value,
-	files: stagedFiles.value,
+	sessionApi: currentAgent.value?.session_api,
+	localWorkspace: sessionId.value ? undefined : workspaceState.value.selection,
+	files: showSessionExtras.value ? stagedFiles.value : [],
 	send: chat.send,
 	onAccepted: (ids: string[]) => attachments.consume(ids),
 	onSessionCreated: (id: string) => {
@@ -566,6 +605,7 @@ function handleComposerError(error: unknown) {
 }
 
 async function send(text: string, skills?: string[]): Promise<boolean> {
+	if (workspace.value.getSnapshot().busy) return false;
 	// 在发送这一用户手势内申请通知权限；浏览器不支持或拒绝时静默跳过。
 	void requestCompletionNotificationPermission();
 	// 有意与 React 保持的差别：重发前先清掉上一次失败横幅，成功发送不会留下过期提示。
@@ -595,7 +635,8 @@ async function send(text: string, skills?: string[]): Promise<boolean> {
 				:resources="resources"
 				:memories="memories"
 				:artifacts="artifacts"
-				:multi-agent="chat.multiAgent.value"
+				:artifacts-hidden="!showSessionExtras"
+				:multi-agent="showSessionExtras ? chat.multiAgent.value : undefined"
 				:on-close="() => (asideOpen = false)"
 				:on-artifact-open="openArtifact"
 				:on-artifact-download="downloadArtifact"
@@ -651,7 +692,7 @@ async function send(text: string, skills?: string[]): Promise<boolean> {
 						</MenuTrigger>
 						<MenuContent align="end">
 							<MenuItem @select="rowAction(session, section, 'rename')">{{ t("layout:rename") }}</MenuItem>
-							<MenuItem @select="rowAction(session, section, 'archive')">{{ t("layout:archive") }}</MenuItem>
+							<MenuItem v-if="session.session_api !== 'agents'" @select="rowAction(session, section, 'archive')">{{ t("layout:archive") }}</MenuItem>
 							<MenuItem class="text-[var(--kit-danger)]" @select="rowAction(session, section, 'delete')">
 								{{ t("layout:delete") }}
 							</MenuItem>
@@ -853,6 +894,7 @@ async function send(text: string, skills?: string[]): Promise<boolean> {
 				:on-recovered="() => (quotaError = null)"
 				:on-open-usage="() => navigate({ view: 'usage' })"
 			/>
+			<LocalJobs v-if="sessionId && props.client.supports('listLocalJobs') && workspaceState.available && workspaceState.selection?.kind === 'directory'" :key="JSON.stringify([sessionId, workspaceState.selection.path])" :client="props.client" :session-id="sessionId" />
 			<div v-if="agents.error.value" class="p-6">
 				<ErrorState :message="agents.error.value" :on-retry="agents.reload" />
 			</div>
@@ -868,25 +910,30 @@ async function send(text: string, skills?: string[]): Promise<boolean> {
 				:skills="senderSkills"
 				:on-copy="copyMessageText"
 				:scroll-key="sessionId"
-				:multi-agent="chat.multiAgent.value"
+				:multi-agent="showSessionExtras ? chat.multiAgent.value : undefined"
 				@stop="() => void chat.stop()"
 			>
 				<template #sender>
 					<ExperienceSender
 						:reset-key="draftScope"
-						:items="attachmentItems"
+						:items="showSessionExtras ? attachmentItems : []"
+						:attachments-disabled="!showSessionExtras"
 						:skills="senderSkills"
 						:turn-running="chat.turnRunning.value"
 						:sending="sending"
 						:can-send="sessionId ? chat.canSend.value : true"
-						:disabled="!currentAgent || attachmentItems.some((item) => item.status === 'uploading') || quotaError !== null"
-						:processing="processingFiles"
+						:disabled="!currentAgent || (showSessionExtras && attachmentItems.some((item) => item.status === 'uploading')) || quotaError !== null"
+						:processing="(showSessionExtras && processingFiles) || workspaceState.busy"
 						:on-drop="uploadFiles"
 						:on-pick-file="pickAndUpload"
 						:on-remove="removeAttachment"
 						:on-send="send"
 						:on-stop="() => void chat.stop()"
-					/>
+					>
+						<template v-if="workspaceState.available || workspaceState.error" #workspace>
+							<WorkspacePicker :state="workspaceState" :disabled="sending || chat.turnRunning.value || (!!sessionId && !chat.canSend.value)" :on-change="workspace.change" />
+						</template>
+					</ExperienceSender>
 				</template>
 				<template #artifact="{ part }">
 					<ArtifactCard
@@ -895,9 +942,9 @@ async function send(text: string, skills?: string[]): Promise<boolean> {
 						:on-download="downloadArtifact"
 					/>
 				</template>
-				<template v-if="chat.approvals.value.length > 0" #approvals>
+				<template v-if="visibleApprovals.length > 0" #approvals>
 					<ToolApprovalGroup
-						:approvals="chat.approvals.value"
+						:approvals="visibleApprovals"
 						:on-decision="chat.submitApproval"
 						:on-refresh="chat.refreshApprovals"
 						:on-stop="() => void chat.stop()"
@@ -918,7 +965,7 @@ async function send(text: string, skills?: string[]): Promise<boolean> {
 									[...new Set(currentAgent.suggested_prompts)].map((prompt) => ({
 										key: prompt,
 										label: prompt,
-										disabled: quotaError !== null || processingFiles,
+										disabled: quotaError !== null || (showSessionExtras && processingFiles) || workspaceState.busy,
 									}))
 								"
 								:class-names="{ list: 'justify-center' }"

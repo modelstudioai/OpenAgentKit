@@ -1,3 +1,4 @@
+import { KitError } from "@openagentkit/sdk/protocol";
 import {
 	createProjectRuntime,
 	type IStateManager,
@@ -40,4 +41,12 @@ export async function buildSdkContext(credentials: BailianCredentials): Promise<
 		state: emptyReadOnlyState(),
 		providers: { bailian: providerConfig },
 	});
+}
+
+export function workspaceBaseUrl(credentials: BailianCredentials): string {
+	if (credentials.baseUrl) return credentials.baseUrl.replace(/\/+$/, "");
+	if (credentials.workspaceId) {
+		return `https://${credentials.workspaceId}.cn-beijing.maas.aliyuncs.com/api/v1/agentstudio`;
+	}
+	throw new KitError("internal", "bailian 需要 BAILIAN_BASE_URL 或 BAILIAN_WORKSPACE_ID");
 }

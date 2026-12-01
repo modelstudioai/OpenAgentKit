@@ -56,7 +56,7 @@ Stream 将帧数据保留为文本。Request 可解析 JSON 语法，业务 Sche
 把快照当作增量拼接或导入 SDK 的 `internal/*` 路径。浏览器运行时通过 SDK 的 `session-events`
 入口访问事件能力。Provider 凭据保留在后端，前端请求只携带应用身份。
 
-本仓库使用已发布的 npm 包 `@openagentpack/sdk`，固定版本为 `0.10.0`，
+Kit 客户端 SDK 使用 npm 正式版 `@openagentpack/sdk@0.10.0`，
 包内容由 `pnpm-lock.yaml` 中的完整性摘要锁定。`@openagentpack/sdk/session-events` 可在浏览器使用，
 提供 `SessionEvent` 和 `createBailianSessionEventNormalizer`。
 服务端入口提供 `listSessionThreads` 和 `listSessionThreadEvents`。

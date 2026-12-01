@@ -1,12 +1,26 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { resolve } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
+import type { LocalFileToolOptions } from "@openagentkit/local-tools";
 import { UPLOAD_MAX_BYTES } from "@openagentkit/sdk/protocol";
+import { z } from "zod";
 
 export interface BailianCredentials {
 	apiKey: string;
 	baseUrl?: string;
 	workspaceId?: string;
+}
+
+export interface AgentsChatConfig {
+	enabled: boolean;
+	bindings: ReadonlyMap<string, string>;
+	fileRoots: ReadonlyMap<string, AgentsFileAccess>;
+	credentials?: { apiKey: string; baseUrl: string };
+}
+
+export interface AgentsFileAccess {
+	shared?: string;
+	members?: ReadonlyMap<string, Omit<LocalFileToolOptions, "bash"> & { bash?: boolean }>;
 }
 
 interface DatabaseAddress {
@@ -45,6 +59,8 @@ export interface ServerConfig {
 	/** 解析后的实际 gateway 模式（auto 时按凭据有无决定） */
 	resolvedGateway: "mock" | "sdk";
 	bailian?: BailianCredentials;
+	agentsChat?: AgentsChatConfig;
+	maChatFileRoots?: ReadonlyMap<string, AgentsFileAccess>;
 	confirmSecret: string;
 	pingIntervalMs: number;
 	pingTimeoutMs: number;
@@ -169,6 +185,120 @@ function resolveGateway(mode: ServerConfig["gatewayMode"], bailian: BailianCrede
 	return resolved;
 }
 
+function parseAgentsBindings(raw: string | undefined): ReadonlyMap<string, string> {
+	if (!raw) return new Map();
+	try {
+		const value: unknown = JSON.parse(raw);
+		if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error();
+		const entries = Object.entries(value);
+		if (entries.some(([slug, id]) => !slug.trim() || typeof id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(id)))
+			throw new Error();
+		return new Map(entries);
+	} catch {
+		throw new Error("KIT_AGENTS_CHAT_BINDINGS 必须是 Catalog slug 到 Agents API Agent ID 的 JSON 对象");
+	}
+}
+
+function agentsBaseUrl(env: NodeJS.ProcessEnv, workspaceId?: string): string | undefined {
+	const baseUrl =
+		env.BAILIAN_AGENTS_BASE_URL?.trim() ||
+		(workspaceId && `https://${workspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`);
+	if (!baseUrl) return;
+	try {
+		const url = new URL(baseUrl);
+		if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) throw new Error();
+		return baseUrl.replace(/\/+$/, "");
+	} catch {
+		throw new Error("BAILIAN_AGENTS_BASE_URL 必须是无凭据、查询与片段的 HTTPS 地址");
+	}
+}
+
+const absoluteDirectory = z
+	.string()
+	.refine((path) => isAbsolute(path) && !path.includes("\0"))
+	.transform((path) => resolve(path));
+const readOnlyFileRoot = absoluteDirectory.transform((root) => ({ root }));
+const memberFileRoot = z.union([
+	readOnlyFileRoot,
+	z
+		.strictObject({
+			path: absoluteDirectory,
+			writable_roots: z.array(absoluteDirectory).optional(),
+			bash: z.boolean().optional(),
+		})
+		.transform(({ path, writable_roots, bash }) => ({
+			root: path,
+			writableRoots: writable_roots,
+			...(bash ? { bash } : {}),
+		})),
+]);
+const fileAccess = z.union([
+	absoluteDirectory,
+	z.strictObject({
+		shared: absoluteDirectory.optional(),
+		member_roots: z.record(z.string().min(1).max(128), memberFileRoot),
+	}),
+]);
+
+function parseAgentsFileRoots(raw: string | undefined, bindings: ReadonlyMap<string, string>) {
+	if (!raw) return new Map<string, AgentsFileAccess>();
+	try {
+		const value = z.record(z.string(), fileAccess).parse(JSON.parse(raw));
+		return new Map<string, AgentsFileAccess>(
+			Object.entries(value).map(([slug, access]) => {
+				if (!bindings.has(slug)) throw new Error();
+				const scope =
+					typeof access === "string"
+						? { shared: access }
+						: { shared: access.shared, members: new Map(Object.entries(access.member_roots)) };
+				return [slug, scope];
+			}),
+		);
+	} catch {
+		throw new Error("KIT_AGENTS_CHAT_FILE_ROOTS 必须为已绑定条目提供共享目录或按成员 ID 指定的绝对目录");
+	}
+}
+
+const maMemberRoot = memberFileRoot.refine((grant) => {
+	if (!("writableRoots" in grant)) return true;
+	return (grant.writableRoots ?? []).every((directory) => {
+		const path = relative(grant.root, directory);
+		return !isAbsolute(path) && !path.split(sep).some((part) => part.startsWith("."));
+	});
+});
+const maFileRoots = z.record(
+	z.string().min(1),
+	z.strictObject({ member_roots: z.record(z.string().min(1).max(128), maMemberRoot) }),
+);
+
+function parseMaFileRoots(raw: string | undefined) {
+	if (!raw) return new Map<string, AgentsFileAccess>();
+	try {
+		const value = maFileRoots.parse(JSON.parse(raw));
+		return new Map<string, AgentsFileAccess>(
+			Object.entries(value).map(([slug, access]) => [slug, { members: new Map(Object.entries(access.member_roots)) }]),
+		);
+	} catch {
+		throw new Error("KIT_MA_CHAT_FILE_ROOTS 须按目录入口和成员 ID 配置绝对路径及可选的 writable_roots、bash 授权");
+	}
+}
+
+function parseAgentsChat(env: NodeJS.ProcessEnv, bailian?: BailianCredentials): AgentsChatConfig {
+	const flag = env.KIT_AGENTS_CHAT_ENABLED?.trim() || "false";
+	if (flag !== "true" && flag !== "false") throw new Error("KIT_AGENTS_CHAT_ENABLED 只能是 true 或 false");
+	const bindings = parseAgentsBindings(env.KIT_AGENTS_CHAT_BINDINGS?.trim());
+	const baseUrl = agentsBaseUrl(env, bailian?.workspaceId);
+	const credentials = bailian?.apiKey && baseUrl ? { apiKey: bailian.apiKey, baseUrl } : undefined;
+	if (flag === "true" && (!credentials || !bindings.size))
+		throw new Error("开启 Agents API 对话需要配置百炼凭据、兼容 API 地址和 Catalog 绑定");
+	return {
+		enabled: flag === "true",
+		bindings,
+		credentials,
+		fileRoots: parseAgentsFileRoots(env.KIT_AGENTS_CHAT_FILE_ROOTS?.trim(), bindings),
+	};
+}
+
 function parseCorsOrigins(env: NodeJS.ProcessEnv): string[] {
 	return (env.KIT_CORS_ORIGINS?.trim() || "")
 		.split(",")
@@ -275,6 +405,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 		gatewayMode: mode,
 		resolvedGateway,
 		...(bailian ? { bailian } : {}),
+		agentsChat: parseAgentsChat(env, bailian),
+		maChatFileRoots: parseMaFileRoots(env.KIT_MA_CHAT_FILE_ROOTS?.trim()),
 		confirmSecret: env.KIT_CONFIRM_SECRET?.trim() || randomBytes(24).toString("hex"),
 		publicBaseUrl: (env.KIT_PUBLIC_BASE_URL ?? "").trim().replace(/\/+$/, ""),
 		adminPrincipals: parseAdminPrincipals(env),

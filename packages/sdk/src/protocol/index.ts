@@ -50,6 +50,12 @@ export {
 	EvalWorkspaceViewSchema,
 	type EventsPage,
 	eventsPageSchema,
+	type InitialSessionMessage,
+	InitialSessionMessageSchema,
+	type LocalWorkspaceSelection,
+	LocalWorkspaceSelectionSchema,
+	type LocalWorkspaceState,
+	LocalWorkspaceStateSchema,
 	type MemberAuthView,
 	MemberAuthViewSchema,
 	type MemberLoginRequest,
@@ -216,6 +222,8 @@ export {
  */
 export type { paths as OpenApiPaths } from "./generated/openapi-types.ts";
 export * from "./groups.ts";
+export * from "./local-jobs.ts";
+export { LocalFileMutationSchema } from "./local-mutation.ts";
 export {
 	type MemberOidcBinding,
 	MemberOidcBindingInputSchema,

@@ -14,7 +14,7 @@ import {
 	SkillGlyph,
 	Suggestion,
 } from "@openagentpack/kit-chat-ui";
-import { useMemo, useRef, useState } from "react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 
 /** 附件菜单项图标：与 prefix 回形针同族（24 viewBox、1.5 描边、currentColor）。 */
 const ImageIcon = () => (
@@ -79,7 +79,9 @@ function AttachmentPanel({
 }
 
 export function ExperienceSender({
+	workspaceControl,
 	items,
+	attachmentsDisabled = false,
 	skills,
 	turnRunning,
 	canSend,
@@ -92,6 +94,8 @@ export function ExperienceSender({
 	onStop,
 }: {
 	items: AttachmentItem[];
+	attachmentsDisabled?: boolean;
+	workspaceControl?: ReactNode;
 	/** 当前 Agent 已绑定技能；"/" 触发选择器，选中的标记随正文派生 skills 载荷上送。 */
 	skills?: SenderSkill[];
 	turnRunning: boolean;
@@ -152,7 +156,7 @@ export function ExperienceSender({
 					onSelectionChange={setSelection}
 					onKeyDown={onKeyDown}
 					inputProps={inputProps}
-					onPasteFile={onDrop}
+					onPasteFile={attachmentsDisabled ? undefined : onDrop}
 					onSubmit={(text, derived) => {
 						setSubmitting(true);
 						void onSend(text.trim(), derived)
@@ -180,57 +184,64 @@ export function ExperienceSender({
 						)
 					}
 					prefix={
-						<Menu>
-							<MenuTrigger asChild>
-								<button
-									type="button"
-									aria-label={t("sender.addAttachment")}
-									disabled={disabled || items.some((item) => item.status === "uploading")}
-									className="inline-flex min-h-10 items-center gap-2 rounded-[var(--kit-radius-sm)] px-3 py-2 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)] transition-colors enabled:hover:bg-[var(--kit-bg-subtle)] enabled:hover:text-[var(--kit-fg)] disabled:cursor-not-allowed disabled:opacity-50"
-								>
-									<svg
-										aria-hidden="true"
-										viewBox="0 0 24 24"
-										fill="none"
-										stroke="currentColor"
-										strokeWidth="1.5"
-										className="size-4"
-									>
-										<path
-											strokeLinecap="round"
-											strokeLinejoin="round"
-											d="m8 12 6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l8-8m-5 11 8-8"
-										/>
-									</svg>
-									{t("sender.attachments")}
-								</button>
-							</MenuTrigger>
-							<MenuContent>
-								<MenuItem onSelect={() => onPickFile("image/*")}>
-									<ImageIcon />
-									{t("sender.uploadImage")}
-								</MenuItem>
-								<MenuItem onSelect={() => onPickFile("video/*")}>
-									<VideoIcon />
-									{t("sender.uploadVideo")}
-								</MenuItem>
-								<MenuItem onSelect={() => onPickFile()}>
-									<FileIcon />
-									{t("sender.uploadFile")}
-								</MenuItem>
-							</MenuContent>
-						</Menu>
+						<div className="flex min-w-0 flex-wrap items-center">
+							{workspaceControl}
+							{!attachmentsDisabled && (
+								<Menu>
+									<MenuTrigger asChild>
+										<button
+											type="button"
+											aria-label={t("sender.addAttachment")}
+											disabled={disabled || items.some((item) => item.status === "uploading")}
+											className="inline-flex min-h-10 items-center gap-2 rounded-[var(--kit-radius-sm)] px-3 py-2 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)] transition-colors enabled:hover:bg-[var(--kit-bg-subtle)] enabled:hover:text-[var(--kit-fg)] disabled:cursor-not-allowed disabled:opacity-50"
+										>
+											<svg
+												aria-hidden="true"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												strokeWidth="1.5"
+												className="size-4"
+											>
+												<path
+													strokeLinecap="round"
+													strokeLinejoin="round"
+													d="m8 12 6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l8-8m-5 11 8-8"
+												/>
+											</svg>
+											{t("sender.attachments")}
+										</button>
+									</MenuTrigger>
+									<MenuContent>
+										<MenuItem onSelect={() => onPickFile("image/*")}>
+											<ImageIcon />
+											{t("sender.uploadImage")}
+										</MenuItem>
+										<MenuItem onSelect={() => onPickFile("video/*")}>
+											<VideoIcon />
+											{t("sender.uploadVideo")}
+										</MenuItem>
+										<MenuItem onSelect={() => onPickFile()}>
+											<FileIcon />
+											{t("sender.uploadFile")}
+										</MenuItem>
+									</MenuContent>
+								</Menu>
+							)}
+						</div>
 					}
 					header={
-						<Sender.Header open={items.length > 0} title={t("sender.attachments")} closable={false}>
-							<AttachmentPanel
-								items={items}
-								disabled={disabled}
-								onPickFile={onPickFile}
-								onDrop={onDrop}
-								onRemove={onRemove}
-							/>
-						</Sender.Header>
+						attachmentsDisabled ? null : (
+							<Sender.Header open={items.length > 0} title={t("sender.attachments")} closable={false}>
+								<AttachmentPanel
+									items={items}
+									disabled={disabled}
+									onPickFile={onPickFile}
+									onDrop={onDrop}
+									onRemove={onRemove}
+								/>
+							</Sender.Header>
+						)
 					}
 				/>
 			)}

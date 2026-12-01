@@ -8,7 +8,7 @@ export default defineConfig({
 		port: 5175,
 		// 固定端口：E2E 的 baseURL 依赖它，不能被 Vite 自动改成 5176。
 		strictPort: true,
-		proxy: { "/api": "http://localhost:8787" },
+		proxy: { "/api": { target: "http://localhost:8787", xfwd: true } },
 	},
 	build: { outDir: "dist", sourcemap: true },
 });

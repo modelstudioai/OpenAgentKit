@@ -18,6 +18,7 @@ import { useTranslation } from "../../i18n/index.ts";
 
 const props = defineProps<{
 	items: AttachmentItem[];
+	attachmentsDisabled?: boolean;
 	skills?: { name: string; description?: string }[];
 	turnRunning: boolean;
 	sending: boolean;
@@ -100,10 +101,12 @@ async function submit(text: string, derived?: string[]) {
 					@selection-change="(next) => (selection = next)"
 					@submit="submit"
 					@cancel="onStop"
-					@paste-file="onDrop"
+					@paste-file="(files) => !attachmentsDisabled && onDrop(files)"
 				>
-					<template #prefix>
-						<Menu>
+					<template v-if="!attachmentsDisabled || $slots.workspace" #prefix>
+						<div class="flex min-w-0 flex-wrap items-center">
+						<slot name="workspace" />
+						<Menu v-if="!attachmentsDisabled">
 							<MenuTrigger as-child>
 								<button
 									type="button"
@@ -127,6 +130,7 @@ async function submit(text: string, derived?: string[]) {
 								<MenuItem @select="pickFile()">{{ t("sender.uploadFile") }}</MenuItem>
 							</MenuContent>
 						</Menu>
+						</div>
 					</template>
 					<template #suffix="{ components }">
 						<span v-if="sending" class="relative grid size-10 place-items-center rounded-full bg-[var(--kit-accent)] text-[var(--kit-accent-fg)] opacity-80">
@@ -138,7 +142,7 @@ async function submit(text: string, derived?: string[]) {
 						</span>
 						<component :is="turnRunning ? components.LoadingButton : components.SendButton" v-else />
 					</template>
-					<template #header>
+					<template v-if="!attachmentsDisabled" #header>
 						<SenderHeader :open="items.length > 0" :title="t('sender.attachments')" :closable="false">
 							<div class="flex flex-col gap-2">
 								<Attachments

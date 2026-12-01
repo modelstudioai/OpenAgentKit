@@ -2,6 +2,7 @@ import type {
 	AgentMemoryStore,
 	AttachmentRef,
 	CatalogMemoryStore,
+	LocalWorkspaceSelection,
 	MemoryStoreConfiguration,
 	PresetPackAgentResources,
 	PublicationReport,
@@ -29,6 +30,7 @@ import type {
 	SessionUsage,
 } from "@openagentkit/sdk/protocol";
 import type { ModelUsagePage, ModelUsageRequest, ToolUsagePage, ToolUsageRequest } from "@openagentpack/sdk";
+import type { AgentsFunctionDefinition, MaLocalWorkspace } from "./agents-chat-tools.ts";
 import type { YamlDraftStorage } from "./yaml-draft-document.ts";
 
 export interface GatewaySessionInfo {
@@ -46,7 +48,18 @@ export interface GatewaySessionInfo {
 }
 
 export interface GatewayCreateSessionInput {
+	sessionApi?: "agents";
+	/** 由成员授权派生的 MA 会话级本地函数。 */
+	maLocalTools?: readonly AgentsFunctionDefinition[];
+	maLocalWorkspace?: MaLocalWorkspace;
 	agentId: string;
+	agentsStart?: {
+		id: string;
+		text: string;
+		agentSlug: string;
+		memberId: string;
+		localWorkspace?: LocalWorkspaceSelection;
+	};
 	/** 显式绑定的远端 Agent 版本；省略时在创建会话时解析最新版本。 */
 	agentVersion?: number;
 	/** 经服务端校验的目录或管理员调试环境；省略时使用 Agent 默认环境。 */
@@ -66,6 +79,11 @@ export interface GatewayCreateSessionInput {
 export interface GatewaySendInput {
 	text: string;
 	clientMessageId?: string;
+}
+
+export interface AgentsSendWatermark {
+	turnId: string | null;
+	itemId: string | null;
 }
 
 export interface GatewayApprovalInput {
@@ -140,9 +158,30 @@ export interface SessionArtifactFile {
 export interface ProviderGateway {
 	resourceDraftDocument(id: string, assetRoot: string, storage: YamlDraftStorage): ResourceDraftGateway;
 	readonly mode: "sdk" | "mock";
+	maLocalActions?: {
+		/** 仅用于执行已登记的本地函数，原始参数不能传给浏览器或日志。 */
+		listEvents: ProviderGateway["listEvents"];
+		readState(
+			sessionId: string,
+			signal: AbortSignal,
+		): Promise<{
+			registered: string[];
+			pendingCallIds: string[];
+			batchId?: string;
+			hasPendingApprovals?: boolean;
+		}>;
+		postResult(
+			sessionId: string,
+			callId: string,
+			result: { output: string; isError: boolean },
+			signal: AbortSignal,
+		): Promise<void>;
+	};
 	createSession(input: GatewayCreateSessionInput): Promise<GatewaySessionInfo>;
+	findAgentsStart?(agentId: string, startId: string): Promise<GatewaySessionInfo | null>;
 	getSession(sessionId: string): Promise<GatewaySessionInfo | null>;
 	sendMessage(sessionId: string, input: GatewaySendInput): Promise<{ event_ids: string[] }>;
+	prepareAgentsSend?(sessionId: string): Promise<AgentsSendWatermark>;
 	respondToolApproval(sessionId: string, input: GatewayApprovalInput): Promise<{ event_ids: string[] }>;
 	interrupt(sessionId: string): Promise<void>;
 	archiveSession(sessionId: string): Promise<void>;
@@ -183,7 +222,12 @@ export interface ProviderGateway {
 	): Promise<{ events: SessionEvent[]; next_page_token: string | null }>;
 	streamEvents(
 		sessionId: string,
-		options?: { afterId?: string; signal?: AbortSignal; onReady?: () => void },
+		options?: {
+			afterId?: string;
+			signal?: AbortSignal;
+			onReady?: () => void;
+			onLocalActionResumed?: (callIds: readonly string[]) => void;
+		},
 	): AsyncIterable<SessionEvent>;
 	downloadFile(fileId: string): Promise<{ body: Uint8Array; contentType: string; filename: string }>;
 	listRemoteAgents(): Promise<{ agent_id: string; name: string; version?: number; is_coordinator?: boolean }[]>;

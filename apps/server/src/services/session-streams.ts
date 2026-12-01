@@ -5,6 +5,7 @@ import {
 	type SessionEvent,
 	type SseFrame,
 	sessionStatusOf,
+	stopReasonOf,
 	threadIdOf,
 } from "@openagentkit/sdk/protocol";
 import { sessionEventError } from "../gateway/session-event-error.ts";
@@ -53,6 +54,7 @@ interface Pump {
 	hydrated: boolean;
 	hydration?: Promise<void>;
 	lastStatus?: string;
+	resumedCalls?: ReadonlySet<string>;
 	detachTimer?: ReturnType<typeof setTimeout>;
 	project?: (sessionId: string, pump: Pump, force?: boolean) => void;
 	hasPendingTurn?: () => boolean;
@@ -76,6 +78,20 @@ function failPump(pump: Pump, error: unknown) {
 }
 function acceptEvent(pump: Pump, buffers: EventBufferRegistry, sessionId: string, event: SessionEvent) {
 	const isMainStatus = event.type === "session_status" && !threadIdOf(event);
+	if (isMainStatus && pump.resumedCalls) {
+		const reason = stopReasonOf(event);
+		const pending = [
+			...(Array.isArray(reason?.pending_function_call_ids) ? reason.pending_function_call_ids : []),
+			...(Array.isArray(reason?.pending_call_ids) ? reason.pending_call_ids : []),
+		];
+		if (
+			reason?.type !== "requires_action" ||
+			(reason.pending_batch_id && Array.isArray(reason.pending_function_call_ids)) ||
+			!pending.length ||
+			!pending.every((id) => typeof id === "string" && pump.resumedCalls?.has(id))
+		)
+			pump.resumedCalls = undefined;
+	}
 	if (isMainStatus && isSessionRemovedStatus(sessionStatusOf(event))) pump.terminal = true;
 	buffers.append(sessionId, event);
 	pump.journal.append(event);
@@ -90,7 +106,7 @@ function statusOfInfo(info: GatewaySessionInfo): string | undefined {
 
 function shouldStopAfterEvent(pump: Pump) {
 	if (pump.terminal) return true;
-	return pump.references === 0 && pump.lastStatus !== undefined && pump.lastStatus !== "running";
+	return pump.references === 0 && pump.lastStatus !== undefined && pump.lastStatus !== "running" && !pump.resumedCalls;
 }
 
 function runDetachedCleanup(pump: Pump, onDetachedTerminal: () => void) {
@@ -108,6 +124,9 @@ async function consumeSource(
 		for await (const event of gateway.streamEvents(sessionId, {
 			signal: pump.controller.signal,
 			onReady: pump.connected.resolve,
+			onLocalActionResumed: (callIds) => {
+				pump.resumedCalls = new Set(callIds);
+			},
 		})) {
 			if (pump.controller.signal.aborted) return;
 			acceptEvent(pump, buffers, sessionId, event);
@@ -333,7 +352,7 @@ export function createSessionStreams(
 	}
 	function releaseWhenIdle(sessionId: string, pump: Pump) {
 		if (pump.references > 0) return;
-		if (!pump.controller.signal.aborted && !pump.terminal && pump.lastStatus === "running") {
+		if (!pump.controller.signal.aborted && !pump.terminal && (pump.lastStatus === "running" || pump.resumedCalls)) {
 			if (!pump.detachTimer) {
 				pump.detachTimer = setTimeout(() => {
 					turns.delete(sessionId);

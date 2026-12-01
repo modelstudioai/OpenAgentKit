@@ -69,7 +69,8 @@ export function createSessionDeletion(deps: SessionDeletionDeps) {
 				deadline,
 			);
 			// 详情为 idle 但较新的主状态仍 running 时，不能把“无需审批”误认为执行已结束。
-			if (snapshot.latestStatus && sessionStatusOf(snapshot.latestStatus) !== "idle") return false;
+			const status = snapshot.latestStatus && sessionStatusOf(snapshot.latestStatus);
+			if (snapshot.latestStatus && status !== "idle" && status !== "failed") return false;
 			return !snapshot.approvals.requires_action;
 		} finally {
 			controller.abort();

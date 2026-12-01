@@ -10,8 +10,8 @@ import {
 } from "@openagentpack/sdk";
 import { parse, stringify } from "yaml";
 import type { BailianCredentials } from "../config.ts";
-import { workspaceBaseUrl } from "./bailian-rest.ts";
 import { assertSafeDraftDeclaration, redactDraftDeclaration } from "./draft-declaration-security.ts";
+import { workspaceBaseUrl } from "./sdk-context.ts";
 
 export const sections = {
 	agent: "agents",

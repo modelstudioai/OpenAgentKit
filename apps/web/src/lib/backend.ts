@@ -55,6 +55,45 @@ export function createExampleClient(request: RequestClient): KitClient {
 			}),
 			mapResponse: data,
 		},
+		listLocalJobs: {
+			buildRequest: ([id]) => ({ path: `${session(id)}/local-jobs`, init: { headers } }),
+			mapResponse: data,
+		},
+		localJobLogs: {
+			buildRequest: ([id, jobId]) => ({
+				path: `${session(id)}/local-jobs/${encodeURIComponent(jobId)}/logs`,
+				init: { headers },
+			}),
+			mapResponse: data,
+		},
+		stopLocalJob: {
+			buildRequest: ([id, jobId]) => ({
+				path: `${session(id)}/local-jobs/${encodeURIComponent(jobId)}/stop`,
+				init: body("POST"),
+			}),
+			mapResponse: data,
+		},
+		getLocalWorkspace: {
+			buildRequest: ([target]) => ({
+				path: `/api/kit/local-workspace${query({ agent_slug: target.agentSlug, session_id: target.sessionId })}`,
+				init: { headers },
+			}),
+			mapResponse: data,
+		},
+		pickLocalWorkspace: {
+			buildRequest: ([target]) => ({
+				path: "/api/kit/local-workspace/pick",
+				init: body("POST", { agent_slug: target.agentSlug, session_id: target.sessionId, kind: target.kind }),
+			}),
+			mapResponse: data,
+		},
+		clearLocalWorkspace: {
+			buildRequest: ([target]) => ({
+				path: `/api/kit/local-workspace${query({ agent_slug: target.agentSlug, session_id: target.sessionId })}`,
+				init: { method: "DELETE", headers },
+			}),
+			mapResponse: () => undefined,
+		},
 		sessionAgents: { buildRequest: () => ({ path: "/api/kit/session-agents", init: { headers } }), mapResponse: data },
 		sessions: {
 			buildRequest: ([input = {}]) => ({
@@ -70,7 +109,13 @@ export function createExampleClient(request: RequestClient): KitClient {
 		createSession: {
 			buildRequest: ([input]) => ({
 				path: "/api/kit/sessions",
-				init: body("POST", { agent_slug: input.agentSlug, title: input.title, files: input.files }),
+				init: body("POST", {
+					agent_slug: input.agentSlug,
+					title: input.title,
+					files: input.files,
+					initial_message: input.initialMessage,
+					local_workspace: input.localWorkspace,
+				}),
 			}),
 			mapResponse: data,
 		},

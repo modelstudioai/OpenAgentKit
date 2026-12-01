@@ -4,6 +4,7 @@ import {
 	bucketOf,
 	eventDataOf,
 	isTurnEndEvent,
+	LocalFileMutationSchema,
 	type SessionEvent,
 	sessionStatusOf,
 	stableEventId,
@@ -77,8 +78,16 @@ function appendContent(message: ChatMessage, event: SessionEvent, kind: "text" |
 }
 
 type ToolPart = Extract<MessagePart, { type: "tool" }>;
-function findTool(message: ChatMessage, toolId: string, name: string, legacyOutput: boolean): ToolPart | undefined {
-	const matching = message.parts.find((part): part is ToolPart => part.type === "tool" && part.toolId === toolId);
+function findTool(
+	message: ChatMessage,
+	toolId: string,
+	name: string,
+	legacyOutput: boolean,
+	scopedId?: string,
+): ToolPart | undefined {
+	const matching = message.parts.find(
+		(part): part is ToolPart => part.type === "tool" && (scopedId ? part.id === scopedId : part.toolId === toolId),
+	);
 	if (matching || !legacyOutput) return matching;
 	const candidates = message.parts.filter(
 		(part): part is ToolPart => part.type === "tool" && part.name === name && part.status === "running",
@@ -90,21 +99,58 @@ function toolOutput(event: SessionEvent, data: Record<string, unknown>, metadata
 	if (metadata.tool_output !== undefined) return metadata.tool_output;
 	return textOf(event);
 }
+// 原生 MA 的输出是 JSON 字符串。只解析与已知本机改写调用配对、且工具名一致的有界回执。
+function nativeMutation(name: string | undefined, output: unknown) {
+	if ((name !== "local_write" && name !== "local_edit") || typeof output !== "string" || output.length > 128 * 1024)
+		return output;
+	try {
+		const raw: unknown = JSON.parse(output);
+		if (record(raw).tool_name !== name) return output;
+		const receipt = LocalFileMutationSchema.safeParse(raw);
+		return receipt.success ? receipt.data : output;
+	} catch {
+		return output;
+	}
+}
 function toolIdentity(event: SessionEvent, eventId: string) {
 	const metadata = record(event.metadata),
 		data = eventDataOf(event) ?? {};
 	const callId = metadata.call_id ?? data.call_id;
-	return { metadata, data, callId, toolId: typeof callId === "string" && callId ? callId : eventId };
+	const toolId = typeof callId === "string" && callId ? callId : eventId;
+	const scopedId =
+		typeof metadata.turn_id === "string" && (event.type === "function_call" || event.type === "function_call_output")
+			? `tool:${threadIdOf(event) ?? "main"}:${JSON.stringify([metadata.turn_id, toolId])}`
+			: undefined;
+	return { metadata, data, callId, toolId, scopedId };
+}
+function applyToolResult(
+	part: ToolPart,
+	event: SessionEvent,
+	data: Record<string, unknown>,
+	metadata: Record<string, unknown>,
+	callId: unknown,
+	pairedName: string | undefined,
+	outputEvent: boolean,
+) {
+	if (outputEvent) {
+		const output = toolOutput(event, data, metadata);
+		part.output = structuredClone(event.type === "function_call_output" ? nativeMutation(pairedName, output) : output);
+		part.status = event.is_error || data.is_error === true ? "error" : "done";
+		part.endedAt = event.created_at;
+	} else if (event.type === "function_call" && callId && part.output !== undefined) {
+		part.output = nativeMutation(part.name, part.output);
+	}
 }
 function mergeTool(message: ChatMessage, event: SessionEvent, eventId: string) {
-	const { metadata, data, callId, toolId } = toolIdentity(event, eventId);
+	const { metadata, data, callId, toolId, scopedId } = toolIdentity(event, eventId);
 	const outputEvent = event.type.endsWith("_output") || event.type === "tool_result";
 	const name = String(metadata.tool_name ?? data.name ?? event.type);
-	let part = findTool(message, toolId, name, outputEvent && !callId);
+	let part = findTool(message, toolId, name, outputEvent && !callId, scopedId);
+	const pairedName = callId ? part?.name : undefined;
 	if (!part) {
 		part = {
 			type: "tool",
-			id: `tool:${threadIdOf(event) ?? "main"}:${toolId}`,
+			id: scopedId ?? `tool:${threadIdOf(event) ?? "main"}:${toolId}`,
 			toolId,
 			name,
 			status: "running",
@@ -115,12 +161,20 @@ function mergeTool(message: ChatMessage, event: SessionEvent, eventId: string) {
 	if (metadata.tool_name !== undefined || data.name !== undefined || !outputEvent) part.name = name;
 	const input = metadata.tool_input !== undefined ? metadata.tool_input : data.arguments;
 	if (input !== undefined) part.input = structuredClone(input);
-	if (outputEvent) {
-		part.output = structuredClone(toolOutput(event, data, metadata));
-		part.status = event.is_error || data.is_error === true ? "error" : "done";
-		part.endedAt = event.created_at;
-	}
+	applyToolResult(part, event, data, metadata, callId, pairedName, outputEvent);
 }
+// 回执可能经重连先到，或在下一条用户消息后到；始终归回同一回合、同一调用。
+function mergeScopedTool(target: ChatMessage[], event: SessionEvent, identity: string) {
+	const { scopedId, metadata } = toolIdentity(event, identity);
+	if (!scopedId) return false;
+	const message = target.findLast((candidate) =>
+		candidate.parts.some((part) => part.type === "tool" && part.id === scopedId),
+	);
+	if (!message) return event.type === "function_call_output" && !metadata.tool_name;
+	mergeTool(message, event, identity);
+	return true;
+}
+
 function threadCompletionStatus(event: SessionEvent): "done" | "failed" | undefined {
 	const data = eventDataOf(event) ?? {};
 	const status = data.status ?? data.thread_status ?? event.metadata?.status;
@@ -204,6 +258,19 @@ function appendArtifacts(
 		onArtifact?.(artifact);
 	}
 }
+function appendSubAgent(target: ChatMessage[], event: SessionEvent, identity: string) {
+	// 主消息流的子 Agent 卡落点：分片只带 threadId，实时状态由 multiAgent 快照提供。
+	const meta = record(event.metadata),
+		data = eventDataOf(event) ?? {};
+	const threadId = [meta.session_thread_id, data.session_thread_id, threadIdOf(event)].find(
+		(value): value is string => typeof value === "string" && value.startsWith("sthr_"),
+	);
+	if (threadId) {
+		const message = ensureAssistant(target, undefined, event.created_at, identity);
+		message.parts.push({ type: "sub-agent", id: identity, threadId });
+	}
+}
+
 /** 单次纯投影中的一步；快照更新由 ledger 重放，不能把同 ID 累计正文再次追加。 */
 export function mergeEvent(
 	target: ChatMessage[],
@@ -215,16 +282,7 @@ export function mergeEvent(
 	if (bucket === "status") return { turnEnded: completeMessages(target, event), matchedPending: null };
 	if (bucket === "approval") return { turnEnded: false, matchedPending: null };
 	if (event.type === "thread_created") {
-		// 主消息流的子 Agent 卡落点：分片只带 threadId，实时状态由 multiAgent 快照提供。
-		const meta = record(event.metadata),
-			data = eventDataOf(event) ?? {};
-		const threadId = [meta.session_thread_id, data.session_thread_id, threadIdOf(event)].find(
-			(value): value is string => typeof value === "string" && value.startsWith("sthr_"),
-		);
-		if (threadId) {
-			const message = ensureAssistant(target, undefined, event.created_at, identity);
-			message.parts.push({ type: "sub-agent", id: identity, threadId });
-		}
+		appendSubAgent(target, event, identity);
 		return { turnEnded: false, matchedPending: null };
 	}
 	if (event.type === "thread_status") {
@@ -236,6 +294,7 @@ export function mergeEvent(
 		// 子 Agent 产出在其自身线程时间线展示，主流程不重复渲染。
 		return { turnEnded: false, matchedPending: null };
 	}
+	if (bucket === "tool" && mergeScopedTool(target, event, identity)) return { turnEnded: false, matchedPending: null };
 	const isUser = bucket === "message" && event.role === "user";
 	const message = isUser
 		? userMessage(target, event, identity)

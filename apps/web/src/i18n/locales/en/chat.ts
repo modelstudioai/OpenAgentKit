@@ -1,4 +1,14 @@
 export default {
+	jobs: {
+		title: "Local jobs",
+		logs: "View logs",
+		stop: "Stop job",
+		open: "Open project",
+		empty: "No output yet",
+		truncated: "Showing recent output",
+		error: "The local job request failed",
+		status: { starting: "Starting", running: "Running", exited: "Exited", failed: "Failed", stopped: "Stopped" },
+	},
 	untitledSession: "Untitled session",
 	newSession: "New session",
 	header: {
@@ -62,6 +72,15 @@ export default {
 		},
 	},
 	sender: {
+		chooseWorkspace: "Choose workspace",
+		workspaceHint: "Choose a file or directory for local tools",
+		workspaceFile: "Select a file",
+		workspaceClear: "Clear workspace",
+		workspaceOptions: "Workspace options",
+		workspaceRoot: "Authorized directory",
+		workspaceDirectory: "Workspace directory · {{path}}",
+		workspaceSelectedFile: "Workspace file · {{path}}",
+		workspacePicking: "Selecting…",
 		attachmentNote: "Attachments are sent with your message",
 		placeholderMobile: "Type a message…",
 		sendingSr: "Sending",

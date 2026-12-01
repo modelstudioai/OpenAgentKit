@@ -11,6 +11,10 @@ export interface ToolCallCardStrings {
 	inputParams: string;
 	result: string;
 	noDetail: string;
+	created: string;
+	updated: string;
+	noChanges: string;
+	diffTruncated: string;
 }
 
 const toolCallCardStrings: KitStringTable<ToolCallCardStrings> = {
@@ -21,6 +25,10 @@ const toolCallCardStrings: KitStringTable<ToolCallCardStrings> = {
 		inputParams: "输入参数",
 		result: "执行结果",
 		noDetail: "暂无调用详情",
+		created: "新建文件",
+		updated: "更新文件",
+		noChanges: "内容未变化",
+		diffTruncated: "仅显示部分差异",
 	},
 	en: {
 		serializeFallback: "Content could not be serialized",
@@ -29,6 +37,10 @@ const toolCallCardStrings: KitStringTable<ToolCallCardStrings> = {
 		inputParams: "Input parameters",
 		result: "Result",
 		noDetail: "No call details",
+		created: "Created file",
+		updated: "Updated file",
+		noChanges: "Content unchanged",
+		diffTruncated: "Showing part of the diff",
 	},
 };
 

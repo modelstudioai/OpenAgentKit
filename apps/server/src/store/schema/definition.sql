@@ -245,6 +245,9 @@ CREATE TABLE "kit_sessions" (
   "remote_environment_id" TEXT,
   "runtime_json" TEXT,
   "message_files_json" TEXT,
+  "session_api" TEXT NOT NULL DEFAULT 'ma',
+  "ma_local_tools_json" TEXT NOT NULL DEFAULT '[]',
+  "local_workspace_json" TEXT,
   PRIMARY KEY ("session_id"),
   CHECK (purpose IN ('experience', 'admin_debug')),
   CHECK (debug_source IN ('project', 'template')),
@@ -257,6 +260,34 @@ CREATE TABLE "kit_sessions" (
 CREATE INDEX "idx_debug_sessions_project" ON "kit_sessions" ("purpose", "subject_id", "project_name", "agent_key", "created_at");
 
 CREATE INDEX "idx_sessions_subject" ON "kit_sessions" ("purpose", "subject_id", "created_at");
+
+CREATE TABLE "kit_agents_session_starts" (
+  "start_id" TEXT,
+  "member_id" TEXT NOT NULL,
+  "pending_member_id" TEXT,
+  "agent_slug" TEXT NOT NULL,
+  "agent_id" TEXT NOT NULL,
+  "client_message_id" TEXT NOT NULL,
+  "request_hash" TEXT NOT NULL,
+  "session_id" TEXT,
+  "title" TEXT,
+  "admission_month" TEXT NOT NULL,
+  "created_at" TEXT NOT NULL,
+  "local_workspace_json" TEXT,
+  PRIMARY KEY ("start_id"),
+  UNIQUE ("pending_member_id")
+);
+
+CREATE INDEX "idx_agents_start_session" ON "kit_agents_session_starts" ("session_id");
+
+CREATE TABLE "kit_agents_tool_results" (
+  "request_id" TEXT,
+  "session_id" TEXT NOT NULL,
+  PRIMARY KEY ("request_id"),
+  FOREIGN KEY ("session_id") REFERENCES "kit_sessions" ("session_id") ON DELETE CASCADE
+);
+
+CREATE INDEX "idx_agents_tool_results_session" ON "kit_agents_tool_results" ("session_id");
 
 CREATE TABLE "kit_templates" (
   "template_id" TEXT,
@@ -378,6 +409,9 @@ CREATE TABLE "kit_usage_limit_requests" (
   "event_ids" TEXT,
   "previous_status" TEXT,
   "created_at" TEXT NOT NULL,
+  "agents_after_turn_id" TEXT,
+  "agents_after_item_id" TEXT,
+  "agents_turn_id" TEXT,
   PRIMARY KEY ("session_id", "request_key")
 );
 
@@ -391,6 +425,7 @@ CREATE TABLE "kit_usage_limit_sessions" (
   "active_seconds" REAL,
   "admission_month" TEXT,
   "captured_at" TEXT,
+  "agents_pending_key" TEXT,
   PRIMARY KEY ("session_id")
 );
 

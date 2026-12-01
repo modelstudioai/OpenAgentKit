@@ -93,9 +93,12 @@
 | --- | --- | --- | --- |
 | `agents.list` | `GET /api/kit/agents` | 已上架 Catalog Entry 列表（slug/展示名/图标/描述/开场白/示例问题/主题/能力） | ✅ |
 | `agents.get` | `GET /api/kit/agents/:slug` | 单个已上架条目；未上架 404；懒读取远端 Agent 资源投影 `resources`（tools/skills/mcp_servers，仅成员侧展示），Provider 失败时省略该字段；目录记忆配置投影 `memory_stores`（仅名称/描述，无库 ID、权限或条目），未配置或读取失败时省略 | ✅ |
+| `localWorkspace.get` | `GET /api/kit/local-workspace` | 按 `agent_slug` 和可选 `session_id` 返回系统选择器可用性和当前会话的选择。 | ✅ |
+| `localWorkspace.pick` | `POST /api/kit/local-workspace/pick` | 打开本机系统选择器。提交 `agent_slug`、可选 `session_id` 和 `kind`（`any`、`directory` 或 `file`）。返回选中项目的种类和授权根相对路径，取消返回 `null`。 | ✅ |
+| `localWorkspace.clear` | `DELETE /api/kit/local-workspace` | 按 `agent_slug` 与 `session_id` 清除工作区，返回 204。 | ✅ |
 | `sessions.agents.list` | `GET /api/kit/session-agents` | 当前 subjectId 的全部未归档体验会话关联的智能体 slug，返回 `{data:string[]}`；按各组最近活动倒序，不受会话单页数量限制，不依赖 Catalog 上架状态，不包含其他身份、调试会话或仅有归档的组；只读本地索引，不查询 Provider | ✅ |
 | `sessions.list` | `GET /api/kit/sessions` | 当前 subjectId 的体验会话摘要，`?agent_slug=&limit=&page_token=&include_archived=&q=`；按 `COALESCE(last_event_at,created_at)`、`session_id` 双字段倒序分页，返回 `{data,next_page_token}`。`limit` 为 1..200（缺省 50），`include_archived=false` 在分页前排除归档，缺省仍包含归档。`q` 为 1..100 字符关键词，在分页前按标题、智能体 slug 及当前 Catalog 展示名过滤，只覆盖本人体验会话索引。游标绑定身份、智能体筛选、归档条件及关键词，条件不匹配或游标无效返回 400；最后一页返回 null。仅查询运营索引，不读取事件正文。`last_event_at` 由发消息推进，订阅水合与归档仅同步状态，点开回看不改排序；运行态由完整事件账本和受理中的 pending turn 共同投影，重复的旧 idle 不得结束新回合。共享泵在订阅者离开后继续跟踪 running 回合到终态；仅对没有上游泵的存量 running 行在 2 分钟后兜底对账，详情 idle 仍需历史投影确认非 running，同一会话 60 秒内不重复探测，失败保留原值，最终一致 | ✅ |
-| `sessions.create` | `POST /api/kit/sessions` | `{ agent_slug, title?, files? }` → 建 Provider Session 并落本地索引；`files` 为已上传附件，服务层在建会话后经运行时挂载进 sandbox（创建载荷不带文件——创建时 file_resource 回显成功但沙箱不物化，实测 2026-11-03；mount_path 省略时按 `/mnt/session/uploads/<文件名>` 解析，重名自动 `-2`；挂载失败回滚已挂载并删除刚建会话），详情回显 `files`；已有会话追加挂载走 `sessions.messages.send` 的 `attachments`。provider wire 形状与沙箱物化矩阵见 `docs/research/bailian-session-file-mount.md` | ✅ |
+| `sessions.create` | `POST /api/kit/sessions` | `{ agent_slug, title?, files?, local_workspace? }` → 建 Provider Session 并落本地索引；`files` 为已上传附件，服务层在建会话后经运行时挂载进 sandbox（创建载荷不带文件——创建时 file_resource 回显成功但沙箱不物化，实测 2026-11-03；mount_path 省略时按 `/mnt/session/uploads/<文件名>` 解析，重名自动 `-2`；挂载失败回滚已挂载并删除刚建会话），详情回显 `files`；已有会话追加挂载走 `sessions.messages.send` 的 `attachments`。provider wire 形状与沙箱物化矩阵见 `docs/research/bailian-session-file-mount.md` | ✅ |
 | `sessions.get` | `GET /api/kit/sessions/:sessionId` | 会话详情 + 归属校验（非本人 404，不泄露存在性）；含挂载的 `files`（本地索引为权威，运行时挂载 provider 不回显），Provider 返回时含累计 `usage` 与秒单位 `stats`，缺失不补零 | ✅ |
 | `sessions.artifacts.list` | `GET /api/kit/sessions/:sessionId/artifacts` | Provider Files API 按 `scope_id=sessionId` 返回 Agent 生成物（PDF/TTF/TXT 等），归属校验（非本人 404）；返回 `{data:[{file_id,filename,content_type?,size?}]}`，不读事件正文。SSE 事件中的 `artifact` 仍由 Chat 投影展示，两者按 `file_id` 合并 | ✅ |
 | `sessions.update` | `PATCH /api/kit/sessions/:sessionId` | 改标题（本地索引 + Provider 同步） | ✅ |
@@ -110,6 +113,9 @@
 | `sessions.stream` | `GET /api/kit/sessions/:sessionId/stream` | 协议 3.0 实时 SSE，`?after=` 续传实时变更，失效后通过 `sessions.events.list` 加载历史 | ✅ |
 | `sessions.tool-approvals.list` | `GET /api/kit/sessions/:sessionId/tool-approvals` | 当前 requires_action、批次、待办调用与请求详情；归属检查，历史请求不自动激活 | ✅ |
 | `sessions.tool-approvals.respond` | `POST /api/kit/sessions/:sessionId/tool-approvals` | `{ batch_id, call_id, result: allow/deny, deny_message? }`；单项决策，原因最多 200 字符；实时校验，过期/重复 409。本地成员 allow 还检查该轮开始月的限额，deny 不受额度阻止；提交成功不等于执行成功 | ✅ |
+| `sessions.localJobs.list` | `GET /api/kit/sessions/:sessionId/local-jobs` | 当前登录成员、Agents 会话及所选工作区的后台任务，返回 `{data:{jobs}}` | ✅ |
+| `sessions.localJobs.logs` | `GET /api/kit/sessions/:sessionId/local-jobs/:jobId/logs` | 返回 `{data:{job,stdout,stderr,truncated}}`，输出取自进程内的有界日志 | ✅ |
+| `sessions.localJobs.stop` | `POST /api/kit/sessions/:sessionId/local-jobs/:jobId/stop` | 显式停止任务进程组，返回任务状态 | ✅ |
 | `files.upload` | `POST /api/kit/files` | multipart（字段名 `file`）上传附件 → `{ file_id, filename, size }`；记录当前 subjectId，只有本人可挂载；黑名单扩展名（`.mjs`，实测 provider 415 拒绝）返回 400 `invalid_request`；超过 `KIT_UPLOAD_MAX_BYTES`（默认 20 MiB）返回 413 | ✅ |
 | `files.status` | `GET /api/kit/files/:fileId` | 本人上传附件的安全扫描状态 → `{ file_id, status, available }`（`checking → available`，实测 15~20s）；越权 / 非本人上传 404。客户端在上传后轮询到 `available` 再发送，服务端发送前的扫描闸门保留为兜底 | ✅ |
 | `files.download` | `GET /api/kit/files/:fileId/download` | 鉴权代理下载：本人上传文件可直接下载；Artifact 须带 `?session_id=`，验证本人 Session 的 Provider 事件历史确有该文件，或它出现在该会话的 Files 产物清单（`scope_id=sessionId`）中；越权 / 无归属证据 404，屏蔽预签名 URL | ✅ |
@@ -118,6 +124,45 @@
 | `usageLimits.get` | `GET /api/kit/usage-limits` | 当前本地成员 `{data: MemberUsageLimitView}`（含 `daily` 逐日增量供每日用量热力及 `day_state` 今日限额状态；`?days=`（1..400，缺省 30）指定 daily 窗口长度，含今天 UTC 零值补全）；匿名/JWT 返回 `{data:null}`，失败不得解释为非成员；禁止缓存 | ✅ |
 | `quota.requests.create` | `POST /api/kit/quota/requests` | 提交提额申请 `{requested_credits, reason?}`；已有 pending 时 409 `request_pending` | ✅ |
 | `quota.requests.list` | `GET /api/kit/quota/requests` | 我的申请历史 | ✅ |
+
+### 选择本机工作区
+
+在 localhost 的 React 或 Vue 对话页点击「选择工作区」打开系统选择器。macOS 的同一窗口支持文件和文件夹。按钮旁的菜单也可以选择单个文件或清除选择。已登录成员只可选择该入口已授权的本机目录及其中的可见项目。
+
+新对话在创建时提交可选的 `local_workspace`，例如 `{"kind":"directory","path":"Documents/project"}`。已建会话的选择在选择器返回后保存。目录成为 `local_read`、`local_glob`、`local_grep` 的相对路径起点。若选中单个文件，`local_read({"path":"."})` 读取它，搜索也只覆盖这一个文件。
+
+### 原生 MA 会话的本地文件工具
+
+本地登录成员调用 `sessions.create` 时，Server 依据 `KIT_MA_CHAT_FILE_ROOTS` 中的 Catalog slug 与
+成员 ID 判定目录授权。命中后，Server 通过上游 SDK 读取选定版本的 Agent，向新会话的
+`agent.tools` 一并提交原有工具及 `local_glob`、`local_grep`、`local_read`。成员具有显式 `writable_roots` 时追加 `local_write`、`local_edit`。具有 `bash: true` 授权、创建时选择目录且宿主支持工作区隔离时追加 `local_bash`。命令审批与后台任务使用同一组 Kit 接口。
+工具名称冲突时创建返回 409。浏览器沿用现有建会话、历史和实时接口，目录授权由服务端管理。
+会话索引只登记该次追加的名称，旧索引默认使用空名单。
+
+### Agents API 基础对话试点
+
+- 本地成员的目录条目、条目详情与广场项在命中服务端试点绑定时返回
+  `session_api: "agents"`，表示该入口新建会话的 API。会话创建、列表、搜索和详情返回同一可选字段，
+  以该会话的持久来源为准。字段缺省沿用原生 MA 或 Mock。
+- `sessions.create` 对 Beta 绑定要求 `initial_message: { text, client_message_id }`。`201` 同时表示
+  会话已创建和首条消息已受理。`409 request_pending` 时使用同一标识和载荷重试，Server 只读取
+  已提交请求的上游结果。首条消息的真实 Item 来自会话历史或实时流。
+- 试点支持创建、详情、文本续聊、停止、历史、SSE 和确认删除。按成员启用本机命令后，审批接口支持
+  `local_bash` 的单项决策。未获本机命令授权时请求 Beta 审批接口返回 409。携带附件、Skill 或请求归档返回 409。产物与线程列表返回空集合，子线程历史及该会话的文件下载返回 404。
+  删除确认令牌绑定发起计划的目标会话，跨会话复用返回 428。
+- `KIT_AGENTS_CHAT_FILE_ROOTS` 按目录条目设置共享只读目录，或按会话归属从 `member_roots` 选择成员目录。
+  有本机目录授权的新会话使用 `openai_hosted` 启用沙箱内置工具，并登记 `local_glob`、`local_grep`、`local_read`。
+  递归列出授权目录中的可见文件可调用 `local_glob({ pattern: "**/*" })`。成员显式配置可写目录时追加 `local_write`、`local_edit`。
+  Kit 在同一 `agent.tools` 覆盖中保留可继承的已配置工具，并在建会话前拒绝显式函数重名。
+  旧会话继续按原名称和返回格式回填，包括已登记的 `kit_local_` 别名。Server 在本机执行并向 Provider
+  回填，输入接受授权范围内的相对路径、绝对路径和 `~` 路径，输出路径相对于授权根。
+  参数和结果见 [本地工具 SDK](../packages/local-tools/README.md)。
+- 在同一配置的 `member_roots.<member_id>` 对象中显式设置 `bash: true`，成员新建 Beta 会话时选择目录且宿主支持工作区隔离，才会登记 `local_bash`。审批 GET 返回 `tool_type: "local_bash"` 和包含 `command`、`workspace_root`（可读写目录）、`cwd`（本次命令起始目录）、`shell`、`executable`、
+  `timeout_ms` 的 `arguments`。POST 沿用该次 GET 的 `batch_id` 与 `call_id` 逐条决策。允许后，命令可读写本次审批时选中的目录，并可读取运行所需的系统文件。清除选择或改选文件时停用 Shell，拒绝会向 Agent 回填拒绝结果。
+- 工具声明及启动指令随新会话创建提交。需要持续运行时，在升级后新建 Agents 会话，并选中有 Shell 授权的项目目录。对已有会话，Kit 继续接受当初声明的前台参数。
+- 发送初次受理时 `event_ids` 可为空。已关联的回显通过正常历史或实时接口取得。
+  额度继续按已读到的累计 Token 进行日、月准入，启用了成员或模版执行时长限额的请求返回 409。
+  确认删除在停止核验后封存该次 Provider 详情中的可用数值，缺项继续以未知计入额度可用性。
 
 ## 控制面 `/api/admin/*`（管理端）
 
@@ -360,9 +405,9 @@ Agent 显式版本按版本读取，旧记录版本仅作只读展示，不能�
 仍可保留原名修改其他信息，但新建和改名不能产生新的重名条目。
 
 `agent_version` 只接受正整数或 `null`：创建时省略或为 `null` 表示使用最新版本；更新省略
-保留原绑定，`null` 清除绑定。新体验 Session 从服务端目录读取该配置，经既有 `POST /sessions`
-窄入口将显式版本映射为 `agent: {id, version}`，未绑定时传 Agent ID 字符串。失效版本返回错误，
-不得静默运行最新版本。`remote_agent_version` 保留兼容旧展示元数据，不参与运行绑定。
+保留原绑定，`null` 清除绑定。新建原生 MA 体验 Session 时，Server 从目录读取远端 Agent ID 和可选版本，
+经上游 SDK 的 `createRemoteSession` 提交 `POST /sessions`。指定版本时传 `agent: {id, version}`，
+使用最新版本时传 Agent ID 字符串。指定版本失效时返回错误。`remote_agent_version` 保留兼容旧展示元数据，不参与运行绑定。
 
 条目可指定 `remote_environment_id`，用于此后从体验页创建 Session 时传给 Provider 的
 `environment_id`。创建时未选或更新为 `null` 使用 Agent 默认环境；更新省略该字段保留原值。

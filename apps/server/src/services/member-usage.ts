@@ -137,13 +137,14 @@ export function createMemberUsageService({
 		async captureFinal(sessionId: string, detail: GatewaySessionInfo) {
 			const local = await sessionIndex.get(sessionId);
 			if (!local || !(await store.isMemberSession(sessionId))) throw new KitError("not_found", "成员会话不存在");
-			const usage = SessionUsageSchema.safeParse(detail.usage);
+			const agents = local.session_api === "agents";
+			// Agents API 在已核实的终态也可能省略计数。封存已知值，缺项保留为未知。
+			const usage = SessionUsageSchema.safeParse(agents ? (detail.usage ?? {}) : detail.usage);
 			const stats = SessionStatsSchema.safeParse(detail.stats ?? {});
 			if (
 				!usage.success ||
 				!stats.success ||
-				usage.data.input_tokens === undefined ||
-				usage.data.output_tokens === undefined
+				(!agents && (usage.data.input_tokens === undefined || usage.data.output_tokens === undefined))
 			) {
 				throw new KitError("provider_error", "未获取到有效的最终会话用量，请重试", { retryable: true });
 			}

@@ -35,9 +35,9 @@ export async function* createSseStream(
 		let pending: RawSseMessage[] = [];
 		const parser = createSseParser((frame) => pending.push(frame), {
 			maxFrameChars: options.maxFrameChars,
-			onComment: () => {
+			onComment: (comment) => {
 				scope.check();
-				options.onComment?.();
+				options.onComment?.(comment);
 			},
 		});
 		while (true) {

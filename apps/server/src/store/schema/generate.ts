@@ -7,7 +7,17 @@ import { sqliteHistory } from "../sqlite-history.ts";
 import { compileChange, dialects, type ExplicitMigration, parseExplicit, readDefinition } from "./changes.ts";
 import { compileHistory } from "./history.ts";
 import manifest from "./manifest.json" with { type: "json" };
-import type { Dialect, Migration, MigrationProgram, Schema, Step, Table } from "./model.ts";
+import {
+	agentsPilotMigrations,
+	type Dialect,
+	type Migration,
+	type MigrationProgram,
+	oidcMigration,
+	type Schema,
+	type Step,
+	splitSql,
+	type Table,
+} from "./model.ts";
 import { createTableSteps, forDialect, orderedNewTables, sameSchema } from "./render.ts";
 
 const root = fileURLToPath(new URL("./", import.meta.url));
@@ -25,13 +35,36 @@ function read(path: string) {
 	return readFileSync(join(root, path), "utf8");
 }
 
+function checkVersionId(id: string, source: string) {
+	if (source !== "version" || !/^\d{3,}_[a-z0-9_]+$/.test(id) || id.length > 100)
+		throw new Error(`无效的迁移清单条目：${id}`);
+}
+
 function readVersions(): Version[] {
-	return manifest.slice(sqliteHistory.length).map(({ id, source, steps }, index) => {
-		if (source !== "version" || !/^\d{3,}_[a-z0-9_]+$/.test(id) || id.length > 100)
-			throw new Error(`无效的迁移清单条目：${id}`);
-		if (Number.parseInt(id, 10) !== initialVersion + index) throw new Error(`迁移版本不连续：${id}`);
+	let expected = initialVersion;
+	let previousSql = "";
+	let oidcAdditions = "";
+	return manifest.slice(sqliteHistory.length).map(({ id, source, steps }, index, entries) => {
+		checkVersionId(id, source);
+		// OIDC 和 Agents 试点都已从 033 独立发布，保留两个现存账本的完整版本 ID。
+		const pilotFork = id === agentsPilotMigrations[0] && entries[index - 1]?.id === oidcMigration;
+		if (!pilotFork && Number.parseInt(id, 10) !== expected) throw new Error(`迁移版本不连续：${id}`);
+		if (!pilotFork) expected++;
 		const explicit = steps ? parseExplicit(JSON.parse(read(`versions/${id}.steps.json`))) : undefined;
-		return { id, sql: read(`versions/${id}.sql`), ...(explicit ? { explicit } : {}) };
+		const sql = read(`versions/${id}.sql`);
+		// 试点快照保持发布时的内容；合并后的生成结果同时包含并行新增的 OIDC 表和索引。
+		if (id === oidcMigration) {
+			const existing = new Set(splitSql(previousSql));
+			oidcAdditions = splitSql(sql)
+				.filter((statement) => !existing.has(statement))
+				.join(";\n");
+		}
+		previousSql = sql;
+		return {
+			id,
+			sql: agentsPilotMigrations.includes(id) ? `${sql}\n${oidcAdditions}` : sql,
+			...(explicit ? { explicit } : {}),
+		};
 	});
 }
 
@@ -220,7 +253,7 @@ function planNext(versions: Version[], source: string, name: string, explicit?: 
 		return undefined;
 	}
 	if (!changed && !explicit) throw new Error("共享定义没有新变更");
-	const id = `${String(initialVersion + versions.length).padStart(3, "0")}_${name}`;
+	const id = `${String(latest ? Number.parseInt(latest.id, 10) + 1 : initialVersion).padStart(3, "0")}_${name}`;
 	return { id, sql: source, ...(explicit ? { explicit } : {}) };
 }
 

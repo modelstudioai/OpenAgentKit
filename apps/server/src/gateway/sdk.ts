@@ -12,6 +12,7 @@ import {
 	ApiError,
 	archiveRemoteSession,
 	createManagedApiContext,
+	createRemoteSession,
 	deleteSession,
 	downloadRemoteFile,
 	getFileInfo,
@@ -20,7 +21,6 @@ import {
 	listRemoteAgents,
 	listRemoteEnvironments,
 	listRemoteFiles,
-	listSessionEvents,
 	listSessionThreadEvents,
 	listSessionThreads,
 	type ManagedApiContext,
@@ -38,18 +38,19 @@ import {
 import { sanitizeSessionEvent } from "@openagentpack/sdk/session-events";
 import type { BailianCredentials } from "../config.ts";
 import { isRemoteCoordinator } from "./agent-multiagent.ts";
-import { createBailianRest, filesFromResources } from "./bailian-rest.ts";
+import { maWorkspaceTools } from "./agents-chat-tools.ts";
+import { createMaLocalGateway } from "./ma-local-gateway.ts";
 import { withAgentSkillDisplayMeta } from "./sdk-agent-skill-names.ts";
 import { createSdkAgentVersionGateway } from "./sdk-agent-versions.ts";
 import { buildSdkContext } from "./sdk-context.ts";
 import { createSdkEnvironmentGateway } from "./sdk-environments.ts";
-import { toUploadedRemoteFile } from "./sdk-files.ts";
+import { filesFromResources, toUploadedRemoteFile } from "./sdk-files.ts";
 import { createSdkMemoryStoreGateway } from "./sdk-memory-stores.ts";
 import { createSdkPresetPackGateway } from "./sdk-preset-pack-resources.ts";
 import { createSdkRemoteSkillGateway } from "./sdk-remote-skills.ts";
+import { createSdkHistoryReader } from "./sdk-session-history.ts";
 import { createSdkVaultGateway } from "./sdk-vaults.ts";
 import { withSendRejection } from "./send-error.ts";
-import { sessionEventError } from "./session-event-error.ts";
 import { sessionUsageFromAttributes } from "./session-usage.ts";
 import type { GatewaySendInput, GatewaySessionInfo, ProviderGateway } from "./types.ts";
 import { createYamlDraftGateway } from "./yaml-draft-gateway.ts";
@@ -267,7 +268,7 @@ async function safeThreadQuery<T>(action: () => Promise<T>, signal?: AbortSignal
 }
 
 /**
- * 真实 Provider gateway：资源与会话使用 SDK 公开面，建会话窄入口见 bailian-rest.ts。
+ * 原生 MA 的资源与会话使用 SDK 公开入口。
  * 不碰 internal。形状差异用防御性读取吸收，并由 live 验证兜底（docs/validation.md）。
  */
 export function createSdkGateway(credentials: BailianCredentials): ProviderGateway {
@@ -275,9 +276,6 @@ export function createSdkGateway(credentials: BailianCredentials): ProviderGatew
 		removeCredential(toContractEvent(event), credentials.apiKey) as SessionEvent;
 	let contextPromise: Promise<ProjectRuntimeContext> | null = null;
 	const ctx = () => (contextPromise ??= buildSdkContext(credentials));
-	let restPromise: ReturnType<typeof createBailianRest> | null = null;
-	const rest = () => (restPromise ??= createBailianRest(credentials));
-	/** 用量遥测走 provider-only 轻量上下文，无 project 依赖；凭据形状与 sdk-context.ts 一致。 */
 	let managedContext: ManagedApiContext | null = null;
 	const managedCtx = () =>
 		(managedContext ??= createManagedApiContext({
@@ -290,35 +288,50 @@ export function createSdkGateway(credentials: BailianCredentials): ProviderGatew
 			},
 		}));
 
+	const maLocal = createMaLocalGateway(ctx, createSdkHistoryReader(ctx, toContractEvent));
 	return {
 		mode: "sdk",
+		maLocalActions: maLocal.actions,
 		resourceDraftDocument(id, assetRoot, storage) {
 			return createYamlDraftGateway({ id, assetRoot, storage, credentials });
 		},
-		/**
-		 * 建会话统一走 provider REST（`POST /sessions`），两个实测原因
-		 * （docs/research/bailian-session-file-mount.md、docs/research/sdk-session-runtime.md）：
-		 * 1. `createSessionForAgent({ agent })` 的 `agent` 必须是 **config 声明键**，而 kit 的
-		 *    catalog 存的是远端 agent id（`agent_01…`）→ 传远端 id 会 "not found in config"；
-		 * 2. 指定 Agent 历史版本须传 `agent:{id,version}`；安装版 SDK 建会话不能传版本。
-		 *    官方合同核对见 docs/research/2026-10-30-agent-version-binding.md。
-		 * 文件不进创建载荷（实测 2026-11-03：创建时 file_resource 回显成功但 sandbox 不物化），
-		 * 由服务层在建会话后走 `mountSessionResource` 运行时挂载。
-		 */
-		async createSession({ agentId, agentVersion, environmentId, title, memoryStores, vaultIds }) {
-			const raw = await rest().createSessionWithResources({
-				agentId,
-				...(agentVersion !== undefined ? { agentVersion } : {}),
-				vaultIds,
-				...(environmentId ? { environmentId } : {}),
-				...(title ? { title } : {}),
-				resources: (memoryStores ?? []).map((store) => ({ type: "memory_store" as const, ...store })),
-			});
-			return {
-				session_id: raw.id,
-				status: raw.status ?? "idle",
-				...(raw.title ? { title: raw.title } : {}),
-			};
+		async createSession({
+			agentId,
+			agentVersion,
+			environmentId,
+			title,
+			memoryStores,
+			vaultIds,
+			maLocalTools,
+			maLocalWorkspace,
+		}) {
+			try {
+				const overrides = maLocalTools?.length
+					? await maLocal.bindTools(agentId, agentVersion, maWorkspaceTools(maLocalTools, maLocalWorkspace))
+					: undefined;
+				const session = await createRemoteSession(managedCtx(), {
+					agentId,
+					agentVersion,
+					...overrides,
+					environmentId,
+					title,
+					vaultIds,
+					resources: memoryStores?.map((store) => ({ type: "memory_store", ...store })),
+				});
+				return {
+					session_id: session.id,
+					status: session.status ?? "idle",
+					...(session.title ? { title: session.title } : {}),
+				};
+			} catch (error) {
+				if (error instanceof KitError) throw error;
+				if (error instanceof ApiError) {
+					throw new KitError("provider_error", `创建会话失败（HTTP ${error.statusCode}）`, {
+						retryable: error.statusCode >= 500,
+					});
+				}
+				throw new KitError("provider_error", "无法确认会话创建结果");
+			}
 		},
 		async getSession(sessionId): Promise<GatewaySessionInfo | null> {
 			try {
@@ -409,27 +422,7 @@ export function createSdkGateway(credentials: BailianCredentials): ProviderGatew
 			// 公开 API 无独立 interrupt 端点：以 interrupt 事件表达中断意图
 			await sendRemoteSessionEvents(await ctx(), sessionId, [{ type: "interrupt" }]);
 		},
-		async listEvents(sessionId, options = {}) {
-			try {
-				const page = await listSessionEvents(await ctx(), sessionId, {
-					event_format: "snapshot",
-					order: "asc",
-					page_token: options.pageToken,
-					signal: options.signal,
-					after_id: options.afterId,
-					limit: options.limit,
-				});
-				if (page.has_more && !page.next_page) throw new KitError("provider_error", "事件历史缺少下一页游标");
-				return { events: page.events.map(toContract), next_page_token: page.next_page ?? null };
-			} catch (error) {
-				options.signal?.throwIfAborted();
-				if (error instanceof Error && error.name === "AbortError") throw error;
-				throw sessionEventError(error, {
-					transient: "查询会话历史暂时失败，请稍后重试",
-					permanent: "上游拒绝查询会话历史或协议不兼容",
-				});
-			}
-		},
+		listEvents: createSdkHistoryReader(ctx, toContract),
 		async listThreads(sessionId, options = {}) {
 			return safeThreadQuery(async () => {
 				const context = await ctx();

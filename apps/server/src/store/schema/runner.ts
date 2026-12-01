@@ -7,6 +7,7 @@ import {
 	type Schema,
 	type Table,
 	tableDifference,
+	upgradesForDatabase,
 } from "./model.ts";
 import { mysqlTableOptions } from "./render.ts";
 import { executeData } from "./transforms.ts";
@@ -124,11 +125,12 @@ async function registry(
 ) {
 	const records = await db.rows<{ id: string }>(`SELECT id FROM ${migrationTable}`);
 	const applied = new Set(records.map(({ id }) => id));
+	const upgrades = upgradesForDatabase(program.upgrades, applied, progress?.id);
 	const oldId = legacyIds[dialect];
 	if (applied.has(oldId)) {
 		const adoption = program.adoption;
 		if (!adoption || !program.legacy) throw new MigrationError("缺少外部库历史接入定义");
-		const versions = [adoption, ...program.upgrades];
+		const versions = [adoption, ...upgrades];
 		const pending = nextVersions(versions, applied, oldId);
 		if (!applied.has(adoption.id)) {
 			await checkSchema(db, dialect, program.legacy, "既有初始版本");
@@ -137,7 +139,7 @@ async function registry(
 		}
 		return pending;
 	}
-	const versions = [...program.history, ...program.upgrades];
+	const versions = [...program.history, ...upgrades];
 	const pending = nextVersions(versions, applied);
 	if (progress) return pending;
 	if (!applied.size) {

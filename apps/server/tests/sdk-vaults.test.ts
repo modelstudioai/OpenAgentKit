@@ -5,10 +5,7 @@ import { createSdkGateway } from "../src/gateway/sdk.ts";
 const gateway = () =>
 	createSdkGateway({ apiKey: "sk-unit-test-credential", baseUrl: "https://provider.example.test/api/v1/agentstudio" });
 
-afterEach(() => {
-	vi.unstubAllGlobals();
-	setDefaultFetch(fetch);
-});
+afterEach(() => setDefaultFetch(undefined));
 
 describe("上架密钥库的 SDK HTTP 合同", () => {
 	it("只读取 Vault 元数据，遍历完整分页并去重、排除归档，响应不包含凭据", async () => {
@@ -121,8 +118,8 @@ describe("上架密钥库的 SDK HTTP 合同", () => {
 
 	it("建会话把 vault_ids 放在顶层并与环境文件记忆共存，未配置时不发空数组；文件不进创建载荷", async () => {
 		const requests: { url: string; method: string | undefined; body: unknown }[] = [];
-		vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-			requests.push({ url, method: init.method, body: JSON.parse(String(init.body)) });
+		setDefaultFetch(async (input, init) => {
+			requests.push({ url: String(input), method: init?.method, body: JSON.parse(String(init?.body)) });
 			return Response.json({ id: `session-${requests.length}`, status: "idle" });
 		});
 		const sdk = gateway();

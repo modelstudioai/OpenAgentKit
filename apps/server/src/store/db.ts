@@ -1,7 +1,14 @@
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { program } from "./schema/generated/sqlite.ts";
-import { type Migration, type MigrationProgram, type Step, type Table, tableDifference } from "./schema/model.ts";
+import {
+	type Migration,
+	type MigrationProgram,
+	type Step,
+	type Table,
+	tableDifference,
+	upgradesForDatabase,
+} from "./schema/model.ts";
 import { readSqliteTable } from "./schema/sqlite-model.ts";
 import { sqliteHistory } from "./sqlite-history.ts";
 
@@ -90,7 +97,7 @@ export function migrateSqliteSchema(db: DatabaseSync, selected: MigrationProgram
 			else db.exec(migration.sql!);
 		});
 	}
-	applyNewVersions(db, selected.upgrades, applied);
+	applyNewVersions(db, upgradesForDatabase(selected.upgrades, applied), applied);
 	for (const expected of selected.current) {
 		const difference = sqliteTableDifference(db, expected.name, expected);
 		if (difference) throw new Error(`SQLite 当前数据库：${expected.name} 的 ${difference} 与预期结构不符`);

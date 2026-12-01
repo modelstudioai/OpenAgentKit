@@ -160,6 +160,7 @@ export function AsidePanelSections({
 	memories,
 	multiAgent,
 	artifacts,
+	showArtifacts = true,
 	onArtifactOpen,
 	onArtifactDownload,
 }: {
@@ -168,6 +169,7 @@ export function AsidePanelSections({
 	memories: AgentMemoryStore[] | null;
 	multiAgent?: ChatMultiAgent;
 	artifacts: ArtifactDescriptor[];
+	showArtifacts?: boolean;
 	onArtifactOpen: (fileId: string, contentType?: string) => void;
 	onArtifactDownload: (fileId: string) => void;
 }) {
@@ -177,11 +179,13 @@ export function AsidePanelSections({
 			<SubAgentPanel multiAgent={multiAgent} />
 			<AsideAgentResourceSections resources={resources} />
 			<AsideMemoryStoresSection stores={memories} />
-			<AsideArtifactsSection
-				artifacts={artifacts}
-				onArtifactOpen={onArtifactOpen}
-				onArtifactDownload={onArtifactDownload}
-			/>
+			{showArtifacts && (
+				<AsideArtifactsSection
+					artifacts={artifacts}
+					onArtifactOpen={onArtifactOpen}
+					onArtifactDownload={onArtifactDownload}
+				/>
+			)}
 		</>
 	);
 }

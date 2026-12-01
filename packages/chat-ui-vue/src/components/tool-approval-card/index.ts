@@ -21,6 +21,37 @@ function serialize(value: unknown, strings: ToolApprovalCardStrings): string {
 	}
 }
 
+// 呈现 Shell 命令时把不可见方向控制符写为 JSON 转义，避免改变其余文字的阅读次序。
+function visibleShellParameters(parameters: string) {
+	return parameters.replace(/\p{Cf}/gu, (char) =>
+		char
+			.split("")
+			.map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`)
+			.join(""),
+	);
+}
+
+function shellPermission(args: unknown, strings: ToolApprovalCardStrings): string {
+	if (args === null) return strings.shellPreviewMissing;
+	if (
+		!args ||
+		typeof args !== "object" ||
+		!("workspace_root" in args) ||
+		typeof args.workspace_root !== "string" ||
+		!args.workspace_root
+	) {
+		return strings.shellScopeUnknown;
+	}
+	const permission = format(strings.shellPermission, {
+		workspace: visibleShellParameters(JSON.stringify(args.workspace_root)),
+	});
+	if ("action" in args && args.action === "stop")
+		return format(strings.shellStop, { workspace: visibleShellParameters(JSON.stringify(args.workspace_root)) });
+	const background =
+		("action" in args && args.action === "start") || ("run_in_background" in args && args.run_in_background === true);
+	return background ? `${permission} ${strings.shellBackground}` : permission;
+}
+
 function paramSummary(args: unknown): string | undefined {
 	const truncate = (text: string) => {
 		const compact = text.replace(/\s+/g, " ").trim();
@@ -98,7 +129,9 @@ export const ToolApprovalCard = defineComponent({
 									strings.value.stop,
 								)
 							: null,
-						approval.status === "uncertain" || approval.status === "stale"
+						approval.status === "uncertain" ||
+						approval.status === "stale" ||
+						(approval.tool_type === "local_bash" && (approval.arguments === null || approval.status === "submitted"))
 							? h(
 									"button",
 									{ type: "button", class: QUIET_BUTTON, disabled: busy.value, onClick: () => void refresh() },
@@ -155,60 +188,79 @@ export const ToolApprovalCard = defineComponent({
 							strings.value.status[approval.status],
 						),
 					]),
-					h(
-						"details",
-						{ class: "kit-collapse group mt-3 min-w-0 rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)]" },
-						[
-							h(
-								"summary",
-								{
-									class:
-										"flex cursor-pointer list-none items-center gap-2 px-3 py-2 select-none [&::-webkit-details-marker]:hidden",
-								},
+					approval.tool_type === "local_bash"
+						? h("div", { class: "mt-3" }, [
+								h(
+									"p",
+									{ class: "text-[length:var(--kit-text-label)] text-[var(--kit-fg)]" },
+									shellPermission(approval.arguments, strings.value),
+								),
+								approval.arguments !== null
+									? h(
+											"pre",
+											{
+												dir: "ltr",
+												class:
+													"mt-2 rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] px-3 py-2 whitespace-pre-wrap font-mono text-[length:var(--kit-text-caption)] [overflow-wrap:anywhere]",
+											},
+											visibleShellParameters(parameters),
+										)
+									: null,
+							])
+						: h(
+								"details",
+								{ class: "kit-collapse group mt-3 min-w-0 rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)]" },
 								[
 									h(
-										"span",
+										"summary",
 										{
 											class:
-												"min-w-0 flex-1 truncate font-mono text-[length:var(--kit-text-caption)] text-[var(--kit-fg)]",
-										},
-										summary,
-									),
-									h(
-										"span",
-										{
-											class:
-												"flex shrink-0 items-center gap-1 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)] transition-colors group-hover:text-[var(--kit-fg)]",
+												"flex cursor-pointer list-none items-center gap-2 px-3 py-2 select-none [&::-webkit-details-marker]:hidden",
 										},
 										[
-											strings.value.viewParams,
 											h(
-												"svg",
+												"span",
 												{
-													viewBox: "0 0 24 24",
-													fill: "none",
-													stroke: "currentColor",
-													"stroke-width": "1.5",
-													"aria-hidden": "true",
-													class: "size-3.5 transition-transform group-open:rotate-90",
+													class:
+														"min-w-0 flex-1 truncate font-mono text-[length:var(--kit-text-caption)] text-[var(--kit-fg)]",
 												},
-												[h("path", { "stroke-linecap": "round", "stroke-linejoin": "round", d: "m9 6 6 6-6 6" })],
+												summary,
+											),
+											h(
+												"span",
+												{
+													class:
+														"flex shrink-0 items-center gap-1 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)] transition-colors group-hover:text-[var(--kit-fg)]",
+												},
+												[
+													strings.value.viewParams,
+													h(
+														"svg",
+														{
+															viewBox: "0 0 24 24",
+															fill: "none",
+															stroke: "currentColor",
+															"stroke-width": "1.5",
+															"aria-hidden": "true",
+															class: "size-3.5 transition-transform group-open:rotate-90",
+														},
+														[h("path", { "stroke-linecap": "round", "stroke-linejoin": "round", d: "m9 6 6 6-6 6" })],
+													),
+												],
 											),
 										],
 									),
+									h(
+										"pre",
+										{
+											class:
+												"group-open:animate-[var(--kit-animate-expand)] border-t border-[var(--kit-border)] px-3 py-2 whitespace-pre-wrap font-mono text-[length:var(--kit-text-caption)] [overflow-wrap:anywhere]",
+										},
+										parameters,
+									),
 								],
 							),
-							h(
-								"pre",
-								{
-									class:
-										"group-open:animate-[var(--kit-animate-expand)] border-t border-[var(--kit-border)] px-3 py-2 whitespace-pre-wrap font-mono text-[length:var(--kit-text-caption)] [overflow-wrap:anywhere]",
-								},
-								parameters,
-							),
-						],
-					),
-					!approval.actionable
+					!approval.actionable && approval.tool_type !== "local_bash"
 						? h(
 								"p",
 								{ class: "mt-2 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]" },

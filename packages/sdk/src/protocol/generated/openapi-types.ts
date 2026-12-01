@@ -140,7 +140,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 当前批次的工具审批请求 */
+                /** @description 当前批次的工具审批请求。local_bash 每批展示一条本机命令及其执行参数。 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -187,6 +187,21 @@ export interface paths {
                 };
                 /** @description 审批或归属校验失败 */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 审批或归属校验失败 */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -272,7 +287,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description 决定已提交，执行结果由 Provider 事件确认 */
+                /** @description 决定已提交。local_bash 按本次命令的 batch_id 和 call_id 确认并回填结果。 */
                 202: {
                     headers: {
                         [name: string]: unknown;
@@ -305,6 +320,21 @@ export interface paths {
                 };
                 /** @description 审批或归属校验失败 */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 审批或归属校验失败 */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -359,6 +389,720 @@ export interface paths {
                                 code: string;
                                 message: string;
                                 retryable: boolean;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kit/local-workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    agent_slug: string;
+                    session_id?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 当前工作区及系统选择器是否可用 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                available: boolean;
+                                selection: {
+                                    /** @enum {string} */
+                                    kind: "file" | "directory";
+                                    path: string;
+                                } | null;
+                            };
+                        };
+                    };
+                };
+                /** @description 工作区选择失败 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 工作区选择失败 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 工作区选择失败 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 工作区选择失败 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 工作区选择失败 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete: {
+            parameters: {
+                query: {
+                    agent_slug: string;
+                    session_id: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 工作区已清除 */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 工作区选择失败 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 工作区选择失败 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 工作区选择失败 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 工作区选择失败 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 工作区选择失败 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kit/local-workspace/pick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        agent_slug: string;
+                        session_id?: string;
+                        /** @enum {string} */
+                        kind: "file" | "directory" | "any";
+                    };
+                };
+            };
+            responses: {
+                /** @description 选中的相对路径，取消选择时返回 null */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                /** @enum {string} */
+                                kind: "file" | "directory";
+                                path: string;
+                            } | null;
+                        };
+                    };
+                };
+                /** @description 工作区选择失败 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 工作区选择失败 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 工作区选择失败 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 工作区选择失败 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 工作区选择失败 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kit/sessions/{sessionId}/local-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description 必填的 Kit 协议版本；当前要求 2.x，缺失或主版本不匹配返回 409。 */
+                    "x-kit-protocol-version": string;
+                };
+                path: {
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 当前会话工作区的本机后台任务 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                jobs: {
+                                    job_id: string;
+                                    command: string;
+                                    cwd: string;
+                                    /** @enum {string} */
+                                    status: "starting" | "running" | "exited" | "failed" | "stopped";
+                                    url?: string;
+                                    exit_code?: number | null;
+                                    error_tail?: string;
+                                }[];
+                            };
+                        };
+                    };
+                };
+                /** @description 任务不存在、身份或当前工作区不允许访问 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description 任务不存在、身份或当前工作区不允许访问 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description 任务不存在、身份或当前工作区不允许访问 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description 任务不存在、身份或当前工作区不允许访问 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description 任务不存在、身份或当前工作区不允许访问 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kit/sessions/{sessionId}/local-jobs/{jobId}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description 必填的 Kit 协议版本；当前要求 2.x，缺失或主版本不匹配返回 409。 */
+                    "x-kit-protocol-version": string;
+                };
+                path: {
+                    sessionId: string;
+                    jobId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 本机任务最近的标准输出和标准错误 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                job: {
+                                    job_id: string;
+                                    command: string;
+                                    cwd: string;
+                                    /** @enum {string} */
+                                    status: "starting" | "running" | "exited" | "failed" | "stopped";
+                                    url?: string;
+                                    exit_code?: number | null;
+                                    error_tail?: string;
+                                };
+                                stdout: string;
+                                stderr: string;
+                                truncated: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 任务不存在、身份或当前工作区不允许访问 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description 任务不存在、身份或当前工作区不允许访问 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description 任务不存在、身份或当前工作区不允许访问 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description 任务不存在、身份或当前工作区不允许访问 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description 任务不存在、身份或当前工作区不允许访问 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kit/sessions/{sessionId}/local-jobs/{jobId}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description 必填的 Kit 协议版本；当前要求 2.x，缺失或主版本不匹配返回 409。 */
+                    "x-kit-protocol-version": string;
+                };
+                path: {
+                    sessionId: string;
+                    jobId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 停止本机任务并返回状态 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                job_id: string;
+                                command: string;
+                                cwd: string;
+                                /** @enum {string} */
+                                status: "starting" | "running" | "exited" | "failed" | "stopped";
+                                url?: string;
+                                exit_code?: number | null;
+                                error_tail?: string;
+                            };
+                        };
+                    };
+                };
+                /** @description 任务不存在、身份或当前工作区不允许访问 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description 任务不存在、身份或当前工作区不允许访问 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description 任务不存在、身份或当前工作区不允许访问 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description 任务不存在、身份或当前工作区不允许访问 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description 任务不存在、身份或当前工作区不允许访问 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
                             };
                         };
                     };
@@ -822,6 +1566,8 @@ export interface paths {
                         "application/json": {
                             data: {
                                 slug: string;
+                                /** @enum {string} */
+                                session_api?: "agents";
                                 display_name: string;
                                 description?: string;
                                 icon?: string;
@@ -1004,6 +1750,8 @@ export interface paths {
                         "application/json": {
                             data: {
                                 slug: string;
+                                /** @enum {string} */
+                                session_api?: "agents";
                                 display_name: string;
                                 description?: string;
                                 icon?: string;
@@ -1288,6 +2036,8 @@ export interface paths {
                             data: {
                                 session_id: string;
                                 agent_slug: string;
+                                /** @enum {string} */
+                                session_api?: "agents";
                                 title?: string;
                                 status?: string;
                                 created_at: string;
@@ -1348,11 +2098,20 @@ export interface paths {
                             mount_path?: string;
                             size?: number;
                         }[];
+                        initial_message?: {
+                            text: string;
+                            client_message_id: string;
+                        };
+                        local_workspace?: {
+                            /** @enum {string} */
+                            kind: "file" | "directory";
+                            path: string;
+                        };
                     };
                 };
             };
             responses: {
-                /** @description 会话已创建（files 为已挂载进 sandbox 的附件） */
+                /** @description 会话已创建。Agents API 已受理首条消息，MA 的 files 为已挂载附件。 */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -1362,6 +2121,8 @@ export interface paths {
                             data: {
                                 session_id: string;
                                 agent_slug: string;
+                                /** @enum {string} */
+                                session_api?: "agents";
                                 title?: string;
                                 status?: string;
                                 created_at: string;
@@ -1544,6 +2305,8 @@ export interface paths {
                             data: {
                                 session_id: string;
                                 agent_slug: string;
+                                /** @enum {string} */
+                                session_api?: "agents";
                                 title?: string;
                                 status?: string;
                                 created_at: string;
@@ -1868,6 +2631,8 @@ export interface paths {
                             data: {
                                 session_id: string;
                                 agent_slug: string;
+                                /** @enum {string} */
+                                session_api?: "agents";
                                 title?: string;
                                 status?: string;
                                 created_at: string;
@@ -3623,6 +4388,8 @@ export interface paths {
                             data: {
                                 agents: {
                                     slug: string;
+                                    /** @enum {string} */
+                                    session_api?: "agents";
                                     display_name: string;
                                     description?: string;
                                     icon?: string;
@@ -20177,6 +20944,8 @@ export interface paths {
                         "application/json": {
                             data: {
                                 session_id: string;
+                                /** @enum {string} */
+                                session_api?: "agents";
                                 title?: string;
                                 status?: string;
                                 created_at: string;
@@ -20366,6 +21135,8 @@ export interface paths {
                         "application/json": {
                             data: {
                                 session_id: string;
+                                /** @enum {string} */
+                                session_api?: "agents";
                                 title?: string;
                                 status?: string;
                                 created_at: string;

@@ -22,6 +22,8 @@ const files = [
 	"src/lib/beijing-time.ts",
 	"src/lib/format-token-count.ts",
 	"src/lib/session-artifacts.ts",
+	"src/lib/local-workspace.ts",
+	"src/lib/local-jobs.ts",
 	"src/i18n/server-error.ts",
 	"src/features/auth/member-session-storage.ts",
 	"src/features/auth/keycloak-session.ts",

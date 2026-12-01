@@ -3,7 +3,12 @@ import type {
 	AgentSummary,
 	AttachmentRef,
 	EventsPage,
+	InitialSessionMessage,
 	KitRuntimeConfig,
+	LocalBashJob,
+	LocalBashJobLogs,
+	LocalWorkspaceSelection,
+	LocalWorkspaceState,
 	MemberAuthView,
 	MemberLoginRequest,
 	MemberLoginResult,
@@ -35,6 +40,11 @@ function qs(params: Record<string, string | number | undefined>): string {
 	if (entries.length === 0) return "";
 	return `?${entries.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&")}`;
 }
+
+const localJobsPath = (id: string) => `/api/kit/sessions/${encodeURIComponent(id)}/local-jobs`;
+type WorkspaceTarget = { agentSlug: string; sessionId?: string };
+const workspacePath = ({ agentSlug, sessionId }: WorkspaceTarget) =>
+	`/api/kit/local-workspace${qs({ agent_slug: agentSlug, session_id: sessionId })}`;
 
 /** 数据面客户端。控制面操作由管理端直接走 transport（见 apps/console）。 */
 export function createLegacyKitClient(options: LegacyKitClientOptions) {
@@ -113,6 +123,36 @@ export function createLegacyKitClient(options: LegacyKitClientOptions) {
 				.request<{ data: AgentDetail }>(`/api/kit/agents/${encodeURIComponent(slug)}`, { signal })
 				.then((r) => r.data),
 
+		listLocalJobs: (id: string, signal?: AbortSignal) =>
+			transport.request<{ data: { jobs: LocalBashJob[] } }>(localJobsPath(id), { signal }).then((r) => r.data),
+		localJobLogs: (id: string, jobId: string, signal?: AbortSignal) =>
+			transport
+				.request<{ data: LocalBashJobLogs }>(`${localJobsPath(id)}/${encodeURIComponent(jobId)}/logs`, { signal })
+				.then((r) => r.data),
+		stopLocalJob: (id: string, jobId: string, signal?: AbortSignal) =>
+			transport
+				.request<{ data: LocalBashJob }>(`${localJobsPath(id)}/${encodeURIComponent(jobId)}/stop`, {
+					method: "POST",
+					signal,
+				})
+				.then((r) => r.data),
+		getLocalWorkspace: (target: WorkspaceTarget, signal?: AbortSignal) =>
+			transport.request<{ data: LocalWorkspaceState }>(workspacePath(target), { signal }).then((r) => r.data),
+		pickLocalWorkspace: (
+			target: WorkspaceTarget & { kind: LocalWorkspaceSelection["kind"] | "any" },
+			signal?: AbortSignal,
+		) =>
+			transport
+				.request<{ data: LocalWorkspaceSelection | null }>("/api/kit/local-workspace/pick", {
+					method: "POST",
+					signal,
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ agent_slug: target.agentSlug, session_id: target.sessionId, kind: target.kind }),
+				})
+				.then((r) => r.data),
+		clearLocalWorkspace: async (target: WorkspaceTarget & { sessionId: string }, signal?: AbortSignal) => {
+			await transport.response(workspacePath(target), { method: "DELETE", signal });
+		},
 		sessions,
 		/** 本人未归档会话关联的全部智能体，含已下架或已删除的目录条目。 */
 		sessionAgents,
@@ -121,8 +161,18 @@ export function createLegacyKitClient(options: LegacyKitClientOptions) {
 		/**
 		 * 建会话。`files` = 已上传附件（`uploadFile` 的结果），只能在创建时挂载进 sandbox；
 		 * 服务端负责解析 mount_path 并在 SessionDetail.files 回显。
+		 * `initialMessage` 用于 Agents API 入口，随创建提交首条文本消息。
 		 */
-		createSession: (body: { agentSlug: string; title?: string; files?: AttachmentRef[] }, signal?: AbortSignal) =>
+		createSession: (
+			body: {
+				agentSlug: string;
+				title?: string;
+				files?: AttachmentRef[];
+				initialMessage?: InitialSessionMessage;
+				localWorkspace?: LocalWorkspaceSelection;
+			},
+			signal?: AbortSignal,
+		) =>
 			transport
 				.request<{ data: SessionDetail }>("/api/kit/sessions", {
 					signal,
@@ -132,6 +182,8 @@ export function createLegacyKitClient(options: LegacyKitClientOptions) {
 						agent_slug: body.agentSlug,
 						...(body.title ? { title: body.title } : {}),
 						...(body.files?.length ? { files: body.files } : {}),
+						...(body.initialMessage ? { initial_message: body.initialMessage } : {}),
+						...(body.localWorkspace ? { local_workspace: body.localWorkspace } : {}),
 					}),
 				})
 				.then((r) => r.data),

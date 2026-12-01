@@ -34,6 +34,7 @@ export const PLAZA_CATEGORY_LABELS: Record<PlazaCategory, string> = {
 /** 体验页可见的上架条目（数据面）。 */
 export const AgentSummarySchema = z.object({
 	slug: z.string(),
+	session_api: z.literal("agents").optional(),
 	display_name: z.string(),
 	description: z.string().optional(),
 	icon: z.string().optional(),
@@ -123,6 +124,7 @@ export function uploadSizeRejectionReason(size: number): string | null {
 export const SessionSummarySchema = z.object({
 	session_id: z.string(),
 	agent_slug: z.string(),
+	session_api: z.literal("agents").optional(),
 	title: z.string().optional(),
 	status: z.string().optional(),
 	created_at: z.string(),
@@ -148,16 +150,46 @@ export const SessionDetailSchema = SessionSummarySchema.extend({
 });
 export type SessionDetail = z.infer<typeof SessionDetailSchema>;
 
+const messageText = z.string().min(1).max(32000);
+export const InitialSessionMessageSchema = z.object({
+	text: messageText,
+	client_message_id: z.string().min(1).max(128),
+});
+export type InitialSessionMessage = z.infer<typeof InitialSessionMessageSchema>;
+
+export const LocalWorkspaceSelectionSchema = z.strictObject({
+	kind: z.enum(["file", "directory"]),
+	path: z
+		.string()
+		.min(1)
+		.max(4096)
+		.refine(
+			(path) =>
+				path === "." ||
+				(!/[\\:\0]/.test(path) && path.split("/").every((part) => part.length > 0 && !part.startsWith("."))),
+			"工作区路径必须相对于成员授权目录",
+		),
+});
+export type LocalWorkspaceSelection = z.infer<typeof LocalWorkspaceSelectionSchema>;
+export const LocalWorkspaceStateSchema = z.object({
+	available: z.boolean(),
+	selection: LocalWorkspaceSelectionSchema.nullable(),
+});
+export type LocalWorkspaceState = z.infer<typeof LocalWorkspaceStateSchema>;
+
 export const CreateSessionRequestSchema = z.object({
 	agent_slug: z.string().min(1),
 	title: z.string().max(120).optional(),
 	/** 需要挂载的已上传文件；mount_path 省略时由服务端按 provider 约定生成。 */
 	files: z.array(AttachmentRefSchema).max(10).optional(),
+	/** Agents API 新会话必须随创建提交一条文本消息。 */
+	initial_message: InitialSessionMessageSchema.optional(),
+	local_workspace: LocalWorkspaceSelectionSchema.optional(),
 });
 export type CreateSessionRequest = z.infer<typeof CreateSessionRequestSchema>;
 
 export const SendMessageRequestSchema = z.object({
-	text: z.string().min(1).max(32000),
+	text: messageText,
 	/** 技能 token 授权名单：从正文输入标记派生的技能名（ADR-0016）；服务端只转换名单内的标记。 */
 	skills: z.array(z.string().min(1).max(240)).max(10).optional(),
 	/** 需要随本条消息运行时挂载进 sandbox 的已上传文件；发送失败由服务端自动卸载回滚。 */

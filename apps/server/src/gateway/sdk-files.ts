@@ -21,3 +21,12 @@ export function toUploadedRemoteFile(info: ProviderFileInfo): RemoteFile | null 
 		available: metadata.available && metadata.status === "available",
 	};
 }
+
+/** provider 回显的 resources → kit 契约的附件引用（只取 file_resource）。 */
+export function filesFromResources(
+	resources: { type?: string; file_id?: string; mount_path?: string | null }[] | undefined,
+): { file_id: string; mount_path?: string }[] {
+	return (resources ?? [])
+		.filter((r) => r.type === "file_resource" && typeof r.file_id === "string")
+		.map((r) => ({ file_id: r.file_id as string, ...(r.mount_path ? { mount_path: r.mount_path } : {}) }));
+}

@@ -11,6 +11,9 @@ import { createSessionDirectoryIndex } from "./session-directory.ts";
 
 interface Row {
 	session_id: string;
+	session_api: "ma" | "agents";
+	ma_local_tools_json: string;
+	local_workspace_json: string | null;
 	subject_id: string;
 	purpose: SessionPurpose;
 	agent_slug: string | null;
@@ -49,12 +52,20 @@ export type DebugSessionTarget =
 	  };
 
 export type CreateSessionIndexInput = {
+	localWorkspaceJson?: string | null;
 	sessionId: string;
 	subjectId: string;
 	title?: string;
+	status?: string;
 	files?: AttachmentRef[];
 } & (
-	| { purpose?: "experience"; agentSlug: string; remoteAgentId?: string }
+	| {
+			purpose?: "experience";
+			agentSlug: string;
+			remoteAgentId?: string;
+			sessionApi?: "agents";
+			maLocalTools?: readonly string[];
+	  }
 	| { purpose: "admin_debug"; debug: DebugSessionTarget }
 );
 
@@ -84,10 +95,24 @@ function summary(row: Row) {
 	};
 }
 
+function parseMaLocalTools(encoded: string): string[] {
+	try {
+		const names: unknown = JSON.parse(encoded);
+		return Array.isArray(names) && names.every((name) => typeof name === "string") ? names : [];
+	} catch {
+		return [];
+	}
+}
+
 function experienceRow(row: Row & { agent_slug: string }) {
 	return {
 		...row,
-		summary: { ...summary(row), agent_slug: row.agent_slug } satisfies SessionSummary,
+		summary: {
+			...summary(row),
+			agent_slug: row.agent_slug,
+			...(row.session_api === "agents" ? { session_api: "agents" } : {}),
+		} satisfies SessionSummary,
+		ma_local_tools: parseMaLocalTools(row.ma_local_tools_json),
 		files: parseFiles(row),
 		messageFiles: parseMessageFiles(row),
 	};
@@ -166,18 +191,43 @@ export function createSessionIndex(db: StoreDatabase) {
 				`INSERT INTO kit_sessions
         (session_id, subject_id, purpose, agent_slug, remote_agent_id, project_name, agent_key,
           project_revision, source_dirty, debug_source, remote_environment_id, runtime_json,
-          title, status, created_at, last_event_at, files_json)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          title, status, created_at, last_event_at, files_json, session_api, ma_local_tools_json, local_workspace_json)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 				input.sessionId,
 				input.subjectId,
 				input.purpose ?? "experience",
 				...targetColumns(input),
 				input.title ?? null,
-				"idle",
+				input.status ?? "idle",
 				now,
 				now,
 				serializeFiles(input.files),
+				input.purpose === "admin_debug" ? "ma" : (input.sessionApi ?? "ma"),
+				JSON.stringify(
+					input.purpose === "admin_debug" || input.sessionApi === "agents" ? [] : (input.maLocalTools ?? []),
+				),
+				input.purpose === "admin_debug" ? null : (input.localWorkspaceJson ?? null),
 			);
+		},
+		async workspace(sessionId: string) {
+			const row = (await db.get(
+				"SELECT local_workspace_json, session_api, agent_slug, subject_id FROM kit_sessions WHERE session_id = ? AND purpose = 'experience'",
+				sessionId,
+			)) as Pick<Row, "local_workspace_json" | "subject_id" | "agent_slug" | "session_api"> | undefined;
+			return row;
+		},
+		async setWorkspace(sessionId: string, json: string | null) {
+			await db.run(
+				"UPDATE kit_sessions SET local_workspace_json = ? WHERE session_id = ? AND purpose = 'experience'",
+				json,
+				sessionId,
+			);
+		},
+		async usesAgentsApi(sessionId: string): Promise<boolean> {
+			const row = (await db.get("SELECT session_api FROM kit_sessions WHERE session_id = ?", sessionId)) as
+				| Pick<Row, "session_api">
+				| undefined;
+			return row?.session_api === "agents";
 		},
 		async get(sessionId: string) {
 			const row = await getScoped(sessionId, "experience");

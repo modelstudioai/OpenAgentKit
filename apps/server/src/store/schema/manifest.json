@@ -151,5 +151,25 @@
   {
     "id": "034_oidc_member_auth",
     "source": "version"
+  },
+  {
+    "id": "034_agents_chat_runtime",
+    "source": "version"
+  },
+  {
+    "id": "035_agents_session_starts",
+    "source": "version"
+  },
+  {
+    "id": "036_agents_tool_results",
+    "source": "version"
+  },
+  {
+    "id": "037_ma_local_session_tools",
+    "source": "version"
+  },
+  {
+    "id": "038_session_local_workspace",
+    "source": "version"
   }
 ]

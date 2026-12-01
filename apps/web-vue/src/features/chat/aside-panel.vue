@@ -15,6 +15,7 @@ const props = defineProps<{
 	resources: RemoteAgentResources | null;
 	memories: AgentMemoryStore[] | null;
 	artifacts: ArtifactDescriptor[];
+	artifactsHidden?: boolean;
 	multiAgent?: ChatMultiAgent;
 	onClose: () => void;
 	onArtifactOpen: (fileId: string, contentType?: string) => void;
@@ -174,7 +175,7 @@ function artifactBadge(name: string | undefined, type: string | undefined): stri
 				</ul>
 			</details>
 
-			<details open class="kit-collapse group/artifacts mt-6 min-w-0">
+			<details v-if="!artifactsHidden" open class="kit-collapse group/artifacts mt-6 min-w-0">
 				<summary class="-mx-2 flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
 					<span class="text-[length:var(--kit-text-label)] font-medium text-[var(--kit-fg-muted)]">{{ t("aside.artifacts") }}</span>
 					<span v-if="artifacts.length" class="text-[length:var(--kit-text-meta)] text-[var(--kit-fg-muted)] tabular-nums">· {{ artifacts.length }}</span>

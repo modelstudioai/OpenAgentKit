@@ -33,12 +33,19 @@ Provider 定义消息转换策略。Chat 持有最新事件账本并在重建时
 自建后端示例以当前后端绑定划分会话选择和待处理操作。切换绑定清理旧的忙碌状态与选择，
 旧操作完成后不得为新绑定选中会话或结束其忙碌状态。普通重渲染时保持绑定依赖稳定。
 
+## Agents API 首轮
+
+目录返回 `session_api: "agents"` 时，把该值传给 `useComposer` 的 `sessionApi`。
+它通过 `createSession({ agentSlug, title, initialMessage })` 提交首条文本，随后切换到新会话以订阅和读取历史。
+若收到 `request_pending`，重试同一条草稿时保留原请求标识。显式 Client 将 `initialMessage` 映射为后端
+的 `initial_message`。该入口仅支持文本，已有会话继续调用 `chat.send`。
+
 ## 发送附件
 
 使用 `useAttachments` 上传文件，等后端报告 `available` 后再发送。上传只获得文件引用，
 仍需挂载。向已有 Kit 体验会话发送时，把引用传给 `chat.send(text, { attachments })`。
 Kit Server 会在发送前挂载，发送失败时尝试撤销本次新增挂载。
-发送首条消息时，`useComposer` 将文件传给 `createSession({ agentSlug, files })` 和后续的 `chat.send`。
+原生 MA 会话发送首条消息时，`useComposer` 将文件传给 `createSession({ agentSlug, files })` 和后续的 `chat.send`。
 Kit Server 跳过重复挂载，并将文件关联到受理的消息。已有选中会话时，`useComposer` 直接发送。
 消息受理后移除已提交的暂存附件，失败时保留草稿和文件。见[体验示例](../examples/experience.tsx)。
 自建后端需显式支持这些操作。

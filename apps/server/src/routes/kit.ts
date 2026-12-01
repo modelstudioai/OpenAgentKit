@@ -4,6 +4,7 @@ import {
 	AgentDetailSchema,
 	AgentSummarySchema,
 	CreateQuotaRequestSchema,
+	type CreateSessionRequest,
 	CreateSessionRequestSchema,
 	KitError,
 	PlazaQuerySchema,
@@ -15,8 +16,12 @@ import {
 	SessionDetailSchema,
 	type SessionEvent,
 } from "@openagentkit/sdk/protocol";
+import type { Context } from "hono";
 import type { AppEnv } from "../app-env.ts";
+import { unsupportedAgentsOperation } from "../gateway/session-api.ts";
 import { mergeSessionFiles } from "../services/catalog-files.ts";
+import { registerLocalJobRoutes } from "./local-jobs.ts";
+import { registerLocalWorkspaceRoutes } from "./local-workspace.ts";
 import { ProtocolVersionHeadersSchema } from "./protocol-header.ts";
 import { registerSessionDirectoryRoutes } from "./session-directory.ts";
 import { streamSession } from "./session-stream.ts";
@@ -43,8 +48,37 @@ const errors = {
 	502: { description: "provider_error", content: { "application/json": { schema: errorBody } } },
 };
 
+function agentsBinding(c: Context<AppEnv>, slug: string): string | undefined {
+	const config = c.get("services").config.agentsChat;
+	return config?.enabled && c.get("memberSession") ? config.bindings.get(slug) : undefined;
+}
+
+function memberAgent<T extends { slug: string }>(c: Context<AppEnv>, entry: T) {
+	return agentsBinding(c, entry.slug) ? { ...entry, session_api: "agents" as const } : entry;
+}
+
+function startAgentsSession(c: Context<AppEnv>, body: CreateSessionRequest, agentId?: string) {
+	if (!c.get("memberSession")) throw new KitError("forbidden", "Agents API 试点仅支持本地登录成员");
+	if (!body.initial_message) throw new KitError("invalid_request", "Agents API 新会话需要首条消息");
+	if (body.files?.length) throw unsupportedAgentsOperation();
+	return c.get("services").usageLimits.startAgents({
+		memberId: c.get("identity").subjectId,
+		slug: body.agent_slug,
+		agentId,
+		title: body.title,
+		message: body.initial_message,
+		localWorkspace: body.local_workspace,
+	});
+}
+
+function sessionPlanPrefix(sessionId: string, action: "archive" | "delete"): string {
+	return `sessplan_${sessionId}_${action}_`;
+}
+
 export function registerKitRoutes(app: OpenAPIHono<AppEnv>) {
 	registerToolApprovalRoutes(app);
+	registerLocalWorkspaceRoutes(app);
+	registerLocalJobRoutes(app);
 	registerSessionThreadRoutes(app);
 	app.openapi(
 		createRoute({
@@ -61,7 +95,10 @@ export function registerKitRoutes(app: OpenAPIHono<AppEnv>) {
 		}),
 		async (c) => {
 			const { catalog } = c.get("services");
-			return c.json({ data: (await catalog.listed()).map((entry) => AgentSummarySchema.parse(entry)) }, 200);
+			return c.json(
+				{ data: (await catalog.listed()).map((entry) => AgentSummarySchema.parse(memberAgent(c, entry))) },
+				200,
+			);
 		},
 	);
 
@@ -82,7 +119,7 @@ export function registerKitRoutes(app: OpenAPIHono<AppEnv>) {
 			if (entry?.status !== "listed") throw new KitError("not_found", "agent 不存在或未上架");
 			// 目录原始记忆配置（库 ID/权限/说明）不进成员响应：先剥离再 parse，由网关解析成名称/描述投影。
 			const { memory_stores: catalogMemories, ...catalogEntry } = entry;
-			const detail = AgentDetailSchema.parse(catalogEntry);
+			const detail = AgentDetailSchema.parse(memberAgent(c, catalogEntry));
 			// 资源是懒读取的远端投影：Provider 失败时降级省略，不影响详情可用性。
 			try {
 				const resources = await gateway.getRemoteAgentResources(entry.remote_agent_id);
@@ -112,7 +149,7 @@ export function registerKitRoutes(app: OpenAPIHono<AppEnv>) {
 			},
 			responses: {
 				201: {
-					description: "会话已创建（files 为已挂载进 sandbox 的附件）",
+					description: "会话已创建。Agents API 已受理首条消息，MA 的 files 为已挂载附件。",
 					content: { "application/json": { schema: data(SessionDetailSchema) } },
 				},
 				...errors,
@@ -123,18 +160,28 @@ export function registerKitRoutes(app: OpenAPIHono<AppEnv>) {
 			const body = c.req.valid("json");
 			const entry = await catalog.getBySlug(body.agent_slug);
 			if (entry?.status !== "listed") throw new KitError("not_found", "agent 不存在或未上架");
-			await files.requireUploads(c.get("identity").subjectId, body.files ?? []);
-			const sessionFiles = mergeSessionFiles(entry.files ?? [], body.files ?? []);
+			const subjectId = c.get("identity").subjectId;
+			const localMember = c.get("memberSession")?.member_id === subjectId;
+			if (body.local_workspace && !localMember) throw new KitError("forbidden", "选择本机工作区需要成员登录");
+			const agentsId = agentsBinding(c, entry.slug);
+			if (agentsId || body.initial_message) {
+				const summary = await startAgentsSession(c, body, agentsId);
+				return c.json({ data: summary }, 201);
+			}
+			const requestedFiles = body.files ?? [];
+			await files.requireUploads(subjectId, requestedFiles);
 			const info = await sessions.create({
-				subjectId: c.get("identity").subjectId,
+				subjectId,
 				agentSlug: entry.slug,
+				localMember,
+				title: body.title,
+				localWorkspace: body.local_workspace,
 				remoteAgentId: entry.remote_agent_id,
-				...(entry.agent_version != null ? { remoteAgentVersion: entry.agent_version } : {}),
+				remoteAgentVersion: entry.agent_version ?? undefined,
+				remoteEnvironmentId: entry.remote_environment_id ?? undefined,
 				memoryStores: entry.memory_stores,
 				vaultIds: entry.vault_ids,
-				...(entry.remote_environment_id ? { remoteEnvironmentId: entry.remote_environment_id } : {}),
-				...(body.title ? { title: body.title } : {}),
-				...(sessionFiles.length ? { files: sessionFiles } : {}),
+				files: mergeSessionFiles(entry.files ?? [], requestedFiles),
 			});
 			return c.json(
 				{
@@ -263,6 +310,9 @@ export function registerKitRoutes(app: OpenAPIHono<AppEnv>) {
 			const row = await sessionIndex.getForSubject(c.req.param("sessionId"), c.get("identity").subjectId);
 			if (!row) throw new KitError("not_found", "会话不存在");
 			const body = c.req.valid("json");
+			if (row.session_api === "agents" && (body.attachments?.length || body.skills?.length)) {
+				throw unsupportedAgentsOperation();
+			}
 			// 附件随消息运行时挂载（POST /sessions/:id/resources，实测 2026-11-02）：
 			// 归属校验与建会话同源；挂载→发送→失败自动卸载回滚由会话服务负责。
 			if (body.attachments?.length) await files.requireUploads(c.get("identity").subjectId, body.attachments);
@@ -337,10 +387,11 @@ export function registerKitRoutes(app: OpenAPIHono<AppEnv>) {
 			const row = await sessionIndex.getForSubject(sessionId, c.get("identity").subjectId);
 			if (!row) throw new KitError("not_found", "会话不存在");
 			const action = c.req.valid("json").action;
+			if (row.session_api === "agents" && action === "archive") throw unsupportedAgentsOperation();
 			const subject = c.get("identity").subjectId;
 			// planId 必须每次唯一：闸门的「已消费」按 planId 记账，确定性 id 会让同一会话的
 			// 第二次归档/删除被误判为重放（428）。
-			const planId = `sessplan_${sessionId}_${action}_${randomUUID().slice(0, 8)}`;
+			const planId = `${sessionPlanPrefix(sessionId, action)}${randomUUID().slice(0, 8)}`;
 			const issued = await gate.issue({ planId, action: `session.${action}`, subject });
 			return c.json(
 				{
@@ -385,6 +436,7 @@ export function registerKitRoutes(app: OpenAPIHono<AppEnv>) {
 			if (!row) throw new KitError("not_found", "会话不存在");
 			const subject = c.get("identity").subjectId;
 			const body = c.req.valid("json");
+			if (row.session_api === "agents") throw unsupportedAgentsOperation();
 			await gate.consume({ planId: body.plan_id, action: "session.archive", subject, token: body.confirm_token });
 			await sessions.archive(sessionId);
 			await audit.append({ subject, action: "session.archive", target: sessionId });
@@ -420,6 +472,9 @@ export function registerKitRoutes(app: OpenAPIHono<AppEnv>) {
 			if (!row) throw new KitError("not_found", "会话不存在");
 			const subject = c.get("identity").subjectId;
 			const body = c.req.valid("json");
+			const prefix = sessionPlanPrefix(sessionId, "delete");
+			if (!body.plan_id.startsWith(prefix) || !/^[a-f0-9]{8}$/.test(body.plan_id.slice(prefix.length)))
+				throw new KitError("confirmation_required", "请为当前会话重新申请删除确认");
 			await gate.consume({ planId: body.plan_id, action: "session.delete", subject, token: body.confirm_token });
 			await sessions.delete(sessionId);
 			await audit.append({ subject, action: "session.delete", target: sessionId });
@@ -594,12 +649,10 @@ export function registerKitRoutes(app: OpenAPIHono<AppEnv>) {
 			},
 		}),
 		async (c) => {
-			const { files } = c.get("services");
-			const file = await files.download(
-				c.get("identity").subjectId,
-				c.req.param("fileId"),
-				c.req.valid("query").session_id,
-			);
+			const { files, sessionIndex } = c.get("services");
+			const sessionId = c.req.valid("query").session_id;
+			if (sessionId && (await sessionIndex.usesAgentsApi(sessionId))) throw new KitError("not_found", "文件不存在");
+			const file = await files.download(c.get("identity").subjectId, c.req.param("fileId"), sessionId);
 			// provider 文件名可能含非 ASCII，裸拼进响应头构造 Response 时会抛 ByteString 错误；
 			// 引号内放 ASCII 兜底名，原名按 RFC 5987 编码进 filename*。
 			const asciiName = file.filename.replace(/[^\x20-\x7e]|["\\]/g, "_") || "download";
@@ -630,7 +683,11 @@ export function registerKitRoutes(app: OpenAPIHono<AppEnv>) {
 		async (c) => {
 			const { quota } = c.get("services");
 			const query = c.req.valid("query");
-			return c.json({ data: PlazaViewSchema.parse(await quota.plazaView(c.get("identity").subjectId, query)) }, 200);
+			const view = await quota.plazaView(c.get("identity").subjectId, query);
+			return c.json(
+				{ data: PlazaViewSchema.parse({ ...view, agents: view.agents.map((entry) => memberAgent(c, entry)) }) },
+				200,
+			);
 		},
 	);
 

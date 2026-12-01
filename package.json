@@ -26,7 +26,7 @@
     "lint:fix": "biome check --write .",
     "lint:changed": "bash scripts/lint-changed.sh",
     "format": "biome format --write .",
-    "check:architecture": "dependency-cruiser --config .dependency-cruiser.cjs --output-type err --exclude '(^|/)(dist|\\.next|\\.source|out|public/skills)/' apps packages",
+    "check:architecture": "dependency-cruiser --config .dependency-cruiser.cjs --output-type err apps packages",
     "check:docs": "node scripts/check-docs.mjs",
     "check:i18n": "node scripts/check-i18n.mjs",
     "check:no-inner-deps": "node scripts/check-no-inner-deps.mjs",

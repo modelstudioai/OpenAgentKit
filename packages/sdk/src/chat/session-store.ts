@@ -138,7 +138,20 @@ export function createSessionStore(
 				entries.map((entry) => entry.event),
 				latestStatus,
 			);
-		const approvals = approvalState.requests.map((approval) => ({
+		// Kit 的 Shell 状态只携带调用标识，命令详情必须由审批接口发给当前成员。
+		const requests: ToolApproval[] =
+			!approvalOverride && approvalState.batch_id?.startsWith("kit-bash-")
+				? approvalState.pending_call_ids.map((call_id) => ({
+						batch_id: approvalState.batch_id!,
+						call_id,
+						request_event_id: null,
+						name: "local_bash",
+						tool_type: "local_bash",
+						arguments: null,
+						actionable: false,
+					}))
+				: approvalState.requests;
+		const approvals = requests.map((approval) => ({
 			...approval,
 			status:
 				approval.status === "submitted"

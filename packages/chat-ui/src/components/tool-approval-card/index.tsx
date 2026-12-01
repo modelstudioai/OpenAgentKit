@@ -28,6 +28,37 @@ function serialize(value: unknown, strings: ToolApprovalCardStrings): string {
 	}
 }
 
+// 呈现 Shell 命令时把不可见方向控制符写为 JSON 转义，避免改变其余文字的阅读次序。
+function visibleShellParameters(parameters: string) {
+	return parameters.replace(/\p{Cf}/gu, (char) =>
+		char
+			.split("")
+			.map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`)
+			.join(""),
+	);
+}
+
+function shellPermission(args: unknown, strings: ToolApprovalCardStrings): string {
+	if (args === null) return strings.shellPreviewMissing;
+	if (
+		!args ||
+		typeof args !== "object" ||
+		!("workspace_root" in args) ||
+		typeof args.workspace_root !== "string" ||
+		!args.workspace_root
+	) {
+		return strings.shellScopeUnknown;
+	}
+	const permission = format(strings.shellPermission, {
+		workspace: visibleShellParameters(JSON.stringify(args.workspace_root)),
+	});
+	if ("action" in args && args.action === "stop")
+		return format(strings.shellStop, { workspace: visibleShellParameters(JSON.stringify(args.workspace_root)) });
+	const background =
+		("action" in args && args.action === "start") || ("run_in_background" in args && args.run_in_background === true);
+	return background ? `${permission} ${strings.shellBackground}` : permission;
+}
+
 /** 参数摘要：首个字符串参数的 key: value；多数场景无需展开即可判断。 */
 function paramSummary(args: unknown): string | undefined {
 	const truncate = (text: string) => {
@@ -81,7 +112,9 @@ function CardActions({
 					{strings.stop}
 				</button>
 			) : null}
-			{approval.status === "uncertain" || approval.status === "stale" ? (
+			{approval.status === "uncertain" ||
+			approval.status === "stale" ||
+			(approval.tool_type === "local_bash" && (approval.arguments === null || approval.status === "submitted")) ? (
 				<button type="button" className={QUIET_BUTTON} onClick={() => void onRefresh()} disabled={busy}>
 					{busy ? strings.refreshing : strings.refresh}
 				</button>
@@ -201,8 +234,24 @@ export function ToolApprovalCard({
 					{strings.status[approval.status]}
 				</span>
 			</div>
-			<ParameterPreview summary={summary} parameters={parameters} strings={strings} />
-			{!approval.actionable ? (
+			{approval.tool_type === "local_bash" ? (
+				<div className="mt-3">
+					<p className="text-[length:var(--kit-text-label)] text-[var(--kit-fg)]">
+						{shellPermission(approval.arguments, strings)}
+					</p>
+					{approval.arguments !== null && (
+						<pre
+							dir="ltr"
+							className="mt-2 rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] px-3 py-2 whitespace-pre-wrap font-mono text-[length:var(--kit-text-caption)] [overflow-wrap:anywhere]"
+						>
+							{visibleShellParameters(parameters)}
+						</pre>
+					)}
+				</div>
+			) : (
+				<ParameterPreview summary={summary} parameters={parameters} strings={strings} />
+			)}
+			{!approval.actionable && approval.tool_type !== "local_bash" ? (
 				<p className="mt-2 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">{strings.notActionable}</p>
 			) : null}
 			<CardActions
