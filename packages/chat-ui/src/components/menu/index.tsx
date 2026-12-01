@@ -47,11 +47,12 @@ export const MenuItem = forwardRef<
 		active?: boolean;
 	}
 >(function MenuItem({ className, icon, description, trailing, active, children, ...props }, ref) {
+	// Radix 在 props 展开前才写默认 role="menuitem"，显式传 undefined 会经 spread 把它抹掉，
+	// 因此 active 缺省时完全不设 role 键，交还 Radix 默认。
 	return (
 		<DropdownMenu.Item
 			ref={ref}
-			role={active !== undefined ? "menuitemcheckbox" : undefined}
-			aria-checked={active !== undefined ? active : undefined}
+			{...(active !== undefined ? { role: "menuitemcheckbox", "aria-checked": active } : {})}
 			data-active={active === true ? "" : undefined}
 			className={`flex min-h-8 w-full cursor-default select-none items-center gap-2 rounded-[var(--kit-radius-control)] px-3 py-1.5 text-start text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] outline-none transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-[var(--kit-bg-subtle)] ${className ?? ""}`}
 			{...props}

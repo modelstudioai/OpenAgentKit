@@ -323,7 +323,7 @@ function SidebarLayers({
 
 /** 组装外壳根容器类名：默认适配移动可视视口，允许调用方追加。 */
 function shellClassName(fitViewport: boolean, className: string | undefined): string {
-	return `flex h-full min-h-0 overflow-hidden bg-[var(--kit-bg)]${fitViewport ? " max-md:max-h-[var(--kit-viewport-height,100dvh)]" : ""}${className ? ` ${className}` : ""}`;
+	return `flex h-full min-h-0 overflow-hidden bg-[var(--kit-shell-bg)] ${fitViewport ? " max-md:max-h-[var(--kit-viewport-height,100dvh)]" : ""}${className ? ` ${className}` : ""}`;
 }
 
 /** 通用整页外壳：仅管理布局、抽屉、资源面板与视口，不持有路由、认证或会话数据。 */
@@ -382,7 +382,7 @@ export function Layout({
 					sidebarContent={sidebarContent}
 					dialogs={dialogs}
 				/>
-				<main className="flex min-h-0 min-w-0 flex-1 flex-col md:bg-[var(--kit-bg-subtle)]">
+				<main className="flex min-h-0 min-w-0 flex-1 flex-col">
 					{isMobile ? (
 						<>
 							<LayoutHeader header={header} menuToggle={menuToggle} isMobile={isMobile} mobileTitle={mobileTitle} />

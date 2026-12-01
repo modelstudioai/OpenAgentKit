@@ -5,20 +5,23 @@
  * 对话链路沿用 theme.css 冻结几何；颜色值以对话设计稿渲染验证过的口径为准。
  * 强调色拍板用回黑白灰近黑（同 workspace），按钮等强调面随之，聚焦与热力保留百炼蓝。
  * 统计卡交替底色、技能 chip、代码高亮与骨架屏无百炼设计值，保留 theme.css 默认。
+ * 本文件是无 Tailwind 属性切换的 npm 消费方（不设 data-kit-appearance）的覆盖入口，
+ * 与 theme.css 的 [data-kit-appearance="bailian"] 块保持同值，改色两处同步。
  */
 :root {
 	--kit-bg: #ffffff;
-	--kit-bg-subtle: #f5f5f5;
+	--kit-bg-subtle: #f2f2f4;
 	--kit-surface: #ffffff;
 	--kit-fg: rgb(20 21 28 / 90%);
-	--kit-fg-muted: rgb(20 21 28 / 40%);
+	--kit-fg-muted: #14151c99;
 	--kit-border: #e9e9ed;
-	--kit-border-subtle: #f0f0f0;
+	--kit-border-subtle: #f2f2f4;
 	--kit-accent: #171717;
 	--kit-accent-fg: #ffffff;
 	--kit-focus: #2564f8;
-	--kit-nav-active: rgb(20 21 28 / 6%);
-	--kit-user-bubble: #f5f5f5;
+	--kit-nav-active: #14151c0f;
+	/* 用户气泡按 bfal 稿还原：浅蓝实底 #e3efff（原中性灰 #f5f5f5）。 */
+	--kit-user-bubble: #e3efff;
 	--kit-assistant-bubble: #fafafa;
 	--kit-heat: #2564f8;
 	--kit-danger: #ff4d4f;

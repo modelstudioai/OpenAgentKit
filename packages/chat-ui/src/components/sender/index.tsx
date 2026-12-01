@@ -127,11 +127,12 @@ function ClearButton({ children }: { children?: ReactNode }) {
 	);
 }
 
-/** 根 form 定型类：variant 圆角、禁用底色与流光状态类集中在此，主组件保持复杂度限额内。 */
+/** 根 form 定型类：variant 圆角、禁用底色与流光状态类集中在此，主组件保持复杂度限额内。
+ * workspace 默认高 150（设计定值）：富余高度由编辑区 flex-1 吸收，正文增长仍按 rows 撑开。 */
 function senderRootClassName(variant: "default" | "workspace", disabled: boolean, glow: boolean): string {
 	return cx(
 		"relative flex min-w-0 flex-col border border-[var(--kit-border)] shadow-[var(--kit-shadow)]",
-		variant === "workspace" ? "rounded-[var(--kit-radius-composer)]" : "rounded-[var(--kit-radius)]",
+		variant === "workspace" ? "min-h-[150px] rounded-[var(--kit-radius-composer)]" : "rounded-[var(--kit-radius)]",
 		disabled ? "bg-[var(--kit-bg-subtle)]" : "bg-[var(--kit-surface)]",
 		glow && (variant === "workspace" ? "kit-sender-glow kit-sender-glow--composer" : "kit-sender-glow"),
 	);
@@ -335,7 +336,7 @@ function SenderInputLayout({
 		suffix === false ? null : <div className={cx("flex shrink-0 items-center gap-2", classNames.suffix)}>{suffix}</div>;
 	return (
 		<>
-			<div className={workspace ? "flex min-w-0 px-3 pt-3" : "flex min-w-0 items-end gap-2 p-2"}>
+			<div className={workspace ? "flex min-w-0 flex-1 px-3 pt-3" : "flex min-w-0 items-end gap-2 p-2"}>
 				{prefix && !workspace ? (
 					<div className={cx("flex h-10 shrink-0 items-center", classNames.prefix)}>{prefix}</div>
 				) : null}
@@ -404,7 +405,7 @@ function useAutoRows(inputRef: RefObject<HTMLDivElement | null>, minRows: number
 }
 
 const CHIP_CLASS =
-	"inline-flex select-none items-center gap-1 rounded-[var(--kit-radius-chip)] bg-[var(--kit-skill-chip-bg)] px-2 py-0.5 align-baseline text-[length:var(--kit-text-label)] font-medium text-[var(--kit-skill-chip-fg)]";
+	"inline-flex min-h-6 select-none items-center gap-2 rounded-[var(--kit-radius-chip)] bg-[var(--kit-skill-chip-bg)] px-2 align-baseline text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] text-[var(--kit-skill-chip-fg)]";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const GLYPH_PATHS: Record<ChipKind, string[]> = {
@@ -464,7 +465,7 @@ function makeChipNode(name: string, kind: ChipKind): HTMLElement {
 	glyph.setAttribute("fill", "none");
 	glyph.setAttribute("stroke", "currentColor");
 	glyph.setAttribute("stroke-width", "1.5");
-	glyph.setAttribute("class", "size-3.5 shrink-0");
+	glyph.setAttribute("class", "size-3 shrink-0");
 	for (const d of GLYPH_PATHS[kind]) {
 		const path = document.createElementNS(SVG_NS, "path");
 		path.setAttribute("stroke-linecap", "round");

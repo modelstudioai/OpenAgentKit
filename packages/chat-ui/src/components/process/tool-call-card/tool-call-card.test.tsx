@@ -77,14 +77,23 @@ describe("工具调用卡", () => {
 });
 
 describe("思考块", () => {
-	it("始终默认收起，同一行露出内容预览；完成标签为已思考", () => {
+	it("bfal 深度思考卡：流式与有文本默认展开，标题固定为深度思考", () => {
 		const streaming = renderToStaticMarkup(<ReasoningBlock text="第一行分析\n第二行" status="streaming" />);
-		expect(streaming).toContain("思考中");
-		expect(streaming).not.toMatch(/<details[^>]* open/);
+		expect(streaming).toContain("深度思考");
+		expect(streaming).toMatch(/<details[^>]* open/);
 		expect(streaming).toContain("第一行分析");
 		const done = renderToStaticMarkup(<ReasoningBlock text="分析" status="done" />);
-		expect(done).toContain("已思考");
-		expect(done).not.toMatch(/<details[^>]* open/);
+		expect(done).toContain("深度思考");
+		expect(done).toMatch(/<details[^>]* open/);
+	});
+
+	it("失败与中断标签；空文本不默认展开", () => {
+		const failed = renderToStaticMarkup(<ReasoningBlock text="" status="failed" />);
+		expect(failed).toContain("思考失败");
+		expect(failed).not.toMatch(/<details[^>]* open/);
+		const interrupted = renderToStaticMarkup(<ReasoningBlock text="写到一半" status="interrupted" />);
+		expect(interrupted).toContain("已中断");
+		expect(interrupted).toMatch(/<details[^>]* open/);
 	});
 });
 

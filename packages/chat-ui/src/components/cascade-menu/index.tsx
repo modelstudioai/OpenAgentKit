@@ -10,7 +10,7 @@ import { MenuItem, MenuSubTrigger } from "../menu/index.tsx";
  * `--kit-border`；一级与二级的 `align`/`sideOffset`/`alignOffset` 都是 props，弹层挂侧栏右侧
  * 这类偏移由调用方配置。`CascadeMenuItem` 在 MenuItem 基座（32 高、13/20 文案、12px 圆角、
  * 8px 图文距）上加 `danger` 危险色，图标由调用方按设计稿 16px 传入；`CascadeMenuSeparator`
- * 定型危险区前的实线分组线（#E9E9ED = `--kit-border`，上下 4、左右 12 缩进）。弹层经 Portal
+ * 定型危险区前的虚线分组线（`--kit-border`，上下 4、左右 12 缩进；2026-11-30 拍板）。弹层经 Portal
  * 渲染到 body，位置避让与翻面由 Radix 处理，入场动效与 reduced-motion 降级沿用主题 token。 */
 export const CascadeMenu = DropdownMenu.Root;
 
@@ -54,14 +54,15 @@ export const CascadeMenuItem = forwardRef<
 	);
 });
 
-/** 危险区分隔线（设计稿 88-11567「分隔线 · 危险操作」）：实线 `--kit-border`，与 MenuSeparator
- * 的 border-subtle 轻分组线不同档。 */
+/** 危险区分隔线（设计稿 88-11567「分隔线 · 危险操作」）：虚线 `--kit-border`（2026-11-30 用户
+ * 拍板菜单列表分隔线一律虚线，替代早前按 DSL 字面做的实线），与 MenuSeparator 的
+ * border-subtle 轻分组线不同档。 */
 export const CascadeMenuSeparator = forwardRef<HTMLDivElement, ComponentProps<typeof DropdownMenu.Separator>>(
 	function CascadeMenuSeparator({ className, ...props }, ref) {
 		return (
 			<DropdownMenu.Separator
 				ref={ref}
-				className={`mx-3 my-1 h-px shrink-0 bg-[var(--kit-border)] ${className ?? ""}`}
+				className={`mx-3 my-1 shrink-0 border-t border-dashed border-[var(--kit-border)] ${className ?? ""}`}
 				{...props}
 			/>
 		);

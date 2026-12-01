@@ -97,7 +97,7 @@ export function SessionSearchDialog({
 						className="flex max-h-[min(696px,85vh)] w-full max-w-[720px] flex-col gap-4 overflow-hidden rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-5 py-4 text-[var(--kit-fg)] shadow-[var(--kit-shadow-modal)] [animation:var(--kit-animate-dialog-in)]"
 					>
 						<Dialog.Title className="sr-only">{strings.title}</Dialog.Title>
-						<div className="flex h-10 shrink-0 items-center gap-2 rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-3 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-within:border-[var(--kit-fg-muted)]">
+						<div className="flex h-10 shrink-0 items-center gap-2 rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-3 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none">
 							<svg
 								aria-hidden="true"
 								viewBox="0 0 24 24"
