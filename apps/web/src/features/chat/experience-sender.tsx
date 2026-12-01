@@ -10,6 +10,7 @@ import {
 	type SenderSkill,
 	SkillGlyph,
 	Suggestion,
+	useSenderScaleRequest,
 } from "@openagentpack/kit-chat-ui";
 import { useMemo, useRef, useState } from "react";
 import { ExperienceAddMenu } from "./experience-add-menu";
@@ -99,6 +100,8 @@ export function ExperienceSender({
 }) {
 	const isMobile = useIsMobile();
 	const { t } = useTranslation("chat");
+	// dock 缩放态请求（滚动离底）：附件面板展开时不缩放，避免紧凑态裁切附件区。
+	const scrollScaleRequest = useSenderScaleRequest();
 	const [value, setValue] = useState("");
 	const [selection, setSelection] = useState<SenderSelection>({ start: 0, end: 0 });
 	const [submitting, setSubmitting] = useState(false);
@@ -165,6 +168,7 @@ export function ExperienceSender({
 					ref={senderRef}
 					variant="workspace"
 					autoSize={{ minRows: 2, maxRows: 6 }}
+					scaleOnBlur={items.length === 0 && scrollScaleRequest}
 					value={value}
 					skills={skills}
 					mcpServers={mcpServers}

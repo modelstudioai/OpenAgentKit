@@ -73,6 +73,8 @@ export default {
 		noMcp: "暂无MCP",
 		attachments: "附件",
 	},
+	/** 输入 dock 底部 AI 免责声明（模型体验稿 endorsement）。 */
+	endorsement: "所有内容均由人工智能模型生成，仅供参考，非官方立场",
 	/** 新任务页文案（设计稿 23-7992）：问候按时刻定格、两行 28px；选择面板占位保留稿内原文。 */
 	newChat: {
 		greetingMorning: "早上好！",

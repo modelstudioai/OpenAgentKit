@@ -73,6 +73,8 @@ export default {
 		noMcp: "No MCP servers",
 		attachments: "Attachments",
 	},
+	/** Input dock AI disclaimer (model-experience endorsement). */
+	endorsement: "All content is AI-generated and for reference only. It does not represent any official position.",
 	/** New-task page copy (frame 23-7992): time-frozen two-line greeting, prompt chips. */
 	newChat: {
 		greetingMorning: "Good morning!",
