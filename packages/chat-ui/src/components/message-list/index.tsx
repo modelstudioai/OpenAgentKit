@@ -2,10 +2,12 @@ import type { ChatMultiAgent } from "@openagentkit/sdk/chat";
 import type { ChatMessage } from "@openagentkit/sdk/messages";
 import {
 	Fragment,
+	forwardRef,
 	type ReactNode,
 	type RefObject,
 	useCallback,
 	useEffect,
+	useImperativeHandle,
 	useLayoutEffect,
 	useMemo,
 	useRef,
@@ -44,6 +46,10 @@ const VIRTUALIZE_THRESHOLD = 24;
 const BOTTOM_TOLERANCE_PX = 2;
 /** 回底按钮显隐阈值（模型体验稿 SCALE_OFF_THRESHOLD）：距底超过即显示，20px 容差内视为贴底。 */
 const BACK_BUTTON_THRESHOLD_PX = 20;
+/** 缩放态触发阈值（模型体验稿 SCALE_ON_THRESHOLD）：用户离底超过 200px 时输入 dock 进入缩放态。 */
+const SCALE_ON_THRESHOLD_PX = 200;
+/** 缩放态切换锁（模型体验稿 SCALE_TOGGLE_LOCK_MS）：刚切过态的 500ms 内不再反向切换，阈值附近防抖。 */
+const SCALE_TOGGLE_LOCK_MS = 500;
 const VIRTUAL_OVERSCAN = 6;
 const INITIAL_WINDOW = 60;
 const ROW_HEIGHT_ESTIMATE = 160;
@@ -392,32 +398,20 @@ function BackToBottomButton({
 	);
 }
 
-/** 独立消息列表：滚动只作用于自身，用户上翻历史后暂停跟随，回到底部恢复。 */
-export function MessageList({
-	messages,
-	variant = "default",
-	onArtifactDownload,
-	onArtifactOpen,
-	onCopy,
-	empty,
-	autoScroll = true,
-	className,
-	scrollKey,
-	active = true,
-	historyCursor,
-	pending = false,
-	pendingLabel,
-	approvals,
-	anchorRail = false,
-	multiAgent,
-	virtualize = true,
-	skills,
-	renderMessageHeader,
-	onRegenerate,
-	messageFeedback,
-	onFeedbackChange,
-	strings: stringsOverride,
-}: {
+/** 命令式句柄：供输入 dock 等外部组合触发回底与高度变化补偿。 */
+export interface MessageListRef {
+	/** 平滑回到底部（同回底按钮：缓动 + 退出输入缩放态）。 */
+	scrollToBottom: () => void;
+	/** dock 高度变化补偿（模型体验稿同款）：贴底时改为跟底，离底时按高度差反向补偿
+	 *  scrollTop 保持阅读位置；补偿标记的同步 scroll 事件不参与缩放态切换。 */
+	dockResized: (delta: number) => void;
+}
+
+function monotonicNow(): number {
+	return typeof performance !== "undefined" ? performance.now() : Date.now();
+}
+
+interface MessageListProps {
 	messages: ChatMessage[];
 	/** workspace 将消息居中限制在阅读列内，并使用工作区消息样式。 */
 	variant?: MessageProps["variant"];
@@ -458,7 +452,50 @@ export function MessageList({
 	onFeedbackChange?: (message: ChatMessage, value: ActionsFeedbackValue) => void;
 	/** 覆盖内置文案（键见 strings.ts）；语言由 KitLocaleProvider 提供，缺省 zh-CN。 */
 	strings?: Partial<MessageListStrings>;
-}) {
+	/** 内置回底浮层按钮开关：输入 dock 把按钮挪到 dock 顶行时传 false（Chat workspace 接线）。 */
+	scrollBottomButton?: boolean;
+	/** 滚动区尾部模糊淡出层开关：输入 dock 用白色压尾渐变替代时传 false（Chat workspace 接线）。 */
+	tailFade?: boolean;
+	/** 贴底状态变化（20px 容差，模型体验稿同款）；供 dock 回底按钮显隐。 */
+	onAtBottomChange?: (atBottom: boolean) => void;
+	/** 缩放态请求变化：距底 ≥200px 置真、回到底部/贴底恢复置假（模型体验稿 scaleOnBlur 状态机）。 */
+	onScaleOnBlurChange?: (scaleOnBlur: boolean) => void;
+}
+
+/** 独立消息列表：滚动只作用于自身，用户上翻历史后暂停跟随，回到底部恢复。 */
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: 贴底/缩放状态机刻意聚合，分支共享锁与跟随语义
+export const MessageList = forwardRef<MessageListRef, MessageListProps>(function MessageList(
+	{
+		messages,
+		variant = "default",
+		onArtifactDownload,
+		onArtifactOpen,
+		onCopy,
+		empty,
+		autoScroll = true,
+		className,
+		scrollKey,
+		active = true,
+		historyCursor,
+		pending = false,
+		pendingLabel,
+		approvals,
+		anchorRail = false,
+		multiAgent,
+		virtualize = true,
+		skills,
+		renderMessageHeader,
+		onRegenerate,
+		messageFeedback,
+		onFeedbackChange,
+		scrollBottomButton = true,
+		tailFade = true,
+		onAtBottomChange,
+		onScaleOnBlurChange,
+		strings: stringsOverride,
+	}: MessageListProps,
+	ref,
+) {
 	const strings = resolveStrings(messageListStrings, useKitLocale(), stringsOverride);
 	const isEmpty = messages.length === 0;
 	const viewportRef = useRef<HTMLElement>(null);
@@ -470,6 +507,31 @@ export function MessageList({
 	const scrollAnimRef = useRef(0);
 	// 回到底部按钮的显示条件：距底超过 20px（模型体验稿阈值），与跟随判定（贴死 2px）分离。
 	const [atBottom, setAtBottom] = useState(true);
+	// dock 高度补偿（缩放态切换/附件面板开合）正在改写 scrollTop：同步 scroll 事件不当作用户滚动。
+	const compensatingRef = useRef(false);
+	// 输入 dock 缩放态请求：距底 ≥200px 置真、贴底恢复置假（模型体验稿 scaleOnBlur 状态机）。
+	const [scaleOnBlur, setScaleOnBlur] = useState(false);
+	const lastScaleToggleAtRef = useRef(0);
+	const scaleTogglingLocked = () => monotonicNow() - lastScaleToggleAtRef.current < SCALE_TOGGLE_LOCK_MS;
+	const atBottomChangeRef = useRef(onAtBottomChange);
+	atBottomChangeRef.current = onAtBottomChange;
+	const scaleChangeRef = useRef(onScaleOnBlurChange);
+	scaleChangeRef.current = onScaleOnBlurChange;
+	const updateAtBottom = useCallback((next: boolean) => {
+		setAtBottom(next);
+		atBottomChangeRef.current?.(next);
+	}, []);
+	// 缩放态只随用户滚动与显式回底切换；置值即盖锁时间戳，阈值附近 500ms 内不反向切换。
+	const applyScale = useCallback((next: boolean) => {
+		setScaleOnBlur((previous) => {
+			if (previous === next) return previous;
+			lastScaleToggleAtRef.current = monotonicNow();
+			return next;
+		});
+	}, []);
+	useEffect(() => {
+		scaleChangeRef.current?.(scaleOnBlur);
+	}, [scaleOnBlur]);
 	const anchorTurns = useMemo(
 		() => (anchorRail ? deriveAnchorTurns(messages) : EMPTY_ANCHOR_TURNS),
 		[anchorRail, messages],
@@ -489,6 +551,8 @@ export function MessageList({
 		if (!viewport || scrollAnimRef.current) return;
 		followMessageContent(viewport, isEmpty);
 		autoScrollTopRef.current = viewport.scrollTop;
+		// 跟随即贴底：会话切换/内容追加的自动跟随顺带退出缩放态。
+		setScaleOnBlur(false);
 	}, [isEmpty]);
 	const previousScrollKeyRef = useRef(scrollKey);
 	const previousLayoutRef = useRef<{
@@ -536,11 +600,14 @@ export function MessageList({
 	// 缓动自绘而不用 scrollTo({ behavior: "smooth" })：原生平滑滚动的目标位置在起点就定死，
 	// 而这期间代码块/图片可能继续撑高底部，目标算不准会停在半路；自绘每帧重算底部，
 	// 把这些高度变化吸收进同一段位移（模型体验稿同款 400ms ease-out cubic）。
-	const scrollToBottom = () => {
+	// 显式回底（按钮/句柄）先退出缩放态：输入框弹出与滚动缓动同时起步，两段位移合成一段；
+	// 若留到滚动落地后再弹，dock 展开会把内容再顶上去一截，观感是「到底了又被卡一下」。
+	const scrollToBottom = useCallback(() => {
 		const viewport = viewportRef.current;
 		if (!viewport) return;
 		cancelAnimationFrame(scrollAnimRef.current);
 		scrollAnimRef.current = 0;
+		setScaleOnBlur(false);
 		if (prefersReducedMotion() || isEmpty || typeof requestAnimationFrame === "undefined") {
 			followMessageContent(viewport, isEmpty);
 			autoScrollTopRef.current = viewport.scrollTop;
@@ -568,10 +635,37 @@ export function MessageList({
 			scrollAnimRef.current = 0;
 			node.scrollTop = node.scrollHeight;
 			autoScrollTopRef.current = node.scrollTop;
-			setAtBottom(true);
+			updateAtBottom(true);
 		};
 		scrollAnimRef.current = requestAnimationFrame(step);
-	};
+	}, [isEmpty, updateAtBottom]);
+
+	// dock 高度变化补偿（模型体验稿同款）：贴底时改跟底；离底时按高度差反向补偿 scrollTop
+	// 保持阅读位置——比硬跳到底部柔和，缩放态切换/附件面板开合都不会引起可见跳动。
+	const dockResized = useCallback(
+		(delta: number) => {
+			const viewport = viewportRef.current;
+			if (!viewport || delta === 0) return;
+			if (followingRef.current) {
+				followBottom();
+				return;
+			}
+			// 补偿会同步触发 scroll：先打标再写 scrollTop，避免被当成用户滚动去切缩放态；
+			// autoScrollTop 放在赋值之后，用浏览器钳位后的真实值。
+			compensatingRef.current = true;
+			viewport.scrollTop += delta;
+			autoScrollTopRef.current = viewport.scrollTop;
+			if (typeof requestAnimationFrame === "undefined") {
+				compensatingRef.current = false;
+				return;
+			}
+			requestAnimationFrame(() => {
+				compensatingRef.current = false;
+			});
+		},
+		[followBottom],
+	);
+	useImperativeHandle(ref, () => ({ scrollToBottom, dockResized }), [scrollToBottom, dockResized]);
 
 	return (
 		<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -579,6 +673,7 @@ export function MessageList({
 				ref={viewportRef}
 				aria-label={strings.listAriaLabel}
 				className={`min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${variant === "workspace" ? `px-4 md:px-2.5${anchorRail ? " md:pr-12" : ""}` : "p-4 pb-2"}${className ? ` ${className}` : ""}`}
+				// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: 滚动状态机单事件内完成判定，拆散会丢锁序
 				onScroll={(event) => {
 					if (!active) return;
 					virtual.handleScroll();
@@ -586,27 +681,33 @@ export function MessageList({
 					const distanceFromBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
 					// 缓动中间帧还在半路时不据它重显按钮（表现为「点了回底按钮又冒出来」）；只允许到底时隐藏。
 					if (!scrollAnimRef.current || distanceFromBottom <= BACK_BUTTON_THRESHOLD_PX) {
-						setAtBottom(distanceFromBottom <= BACK_BUTTON_THRESHOLD_PX);
+						updateAtBottom(distanceFromBottom <= BACK_BUTTON_THRESHOLD_PX);
 					}
-					// 程序滚动的中间帧不参与「用户上滑」判定，否则缓动会把自己判成上滑而中断。
-					if (scrollAnimRef.current && distanceFromBottom > BOTTOM_TOLERANCE_PX) return;
+					// 缓动中间帧不参与「用户上滑」判定，否则缓动会把自己判成上滑而中断（稿同款 20px 门槛）。
+					if (scrollAnimRef.current && distanceFromBottom > BACK_BUTTON_THRESHOLD_PX) return;
+					// dock 高度补偿与自动跟随写入的 scrollTop 都算程序滚动：距底会瞬时穿越阈值，
+					// 这类事件要先于缩放态判定排除，否则会在阈值附近来回抖动。
+					const isProgrammatic =
+						compensatingRef.current || Math.abs(viewport.scrollTop - autoScrollTopRef.current) <= 1;
 					if (distanceFromBottom <= BACK_BUTTON_THRESHOLD_PX) {
 						// 20px 容差内触控板的上滑头几个增量常落在容差内：只有「非用户上滑」或已贴死 2px
 						// 才恢复跟随，否则下一段流式增量会把视口拽回底部、和滚轮抢位置。
 						const scrolledUp = viewport.scrollTop < autoScrollTopRef.current - 1;
 						followingRef.current = !scrolledUp || distanceFromBottom <= BOTTOM_TOLERANCE_PX;
+						// 贴底恢复退出缩放态；程序滚动事件不参与，避免补偿路径误触发。
+						if (!isProgrammatic && !scaleTogglingLocked()) applyScale(false);
 						return;
 					}
-					// 内容增长（代码块/图片）会让程序滚动后的位置显得离底很远，
-					// 此时 scrollTop 仍是自动滚动写入的值，不能误判成用户上滑。
-					if (Math.abs(viewport.scrollTop - autoScrollTopRef.current) <= 1) return;
+					if (isProgrammatic) return;
 					// 用户主动离底立即停止跟随：流式期间每个增量都会瞬时贴底，若继续跟随会和滚轮抢位置。
 					followingRef.current = false;
+					// 用户离底超过 200px 进入缩放态（500ms 切换锁防阈值附近抖动）。
+					if (distanceFromBottom >= SCALE_ON_THRESHOLD_PX && !scaleTogglingLocked()) applyScale(true);
 				}}
 			>
 				<div
 					ref={contentRef}
-					className={`flex min-h-full min-w-0 flex-col ${variant === "workspace" ? `mx-auto w-full max-w-[var(--kit-chat-width)] gap-8 pt-6 pb-5 md:pt-8` : "gap-1"}`}
+					className={`flex min-h-full min-w-0 flex-col ${variant === "workspace" ? `mx-auto w-full max-w-[var(--kit-chat-width)] gap-8 pt-6 pb-[var(--kit-dock-clearance)] md:pt-8` : "gap-1"}`}
 				>
 					{messages.length === 0 ? (
 						empty
@@ -640,16 +741,19 @@ export function MessageList({
 					) : null}
 				</div>
 			</section>
-			{variant === "workspace" ? (
+			{variant === "workspace" && tailFade ? (
 				// 消息滚出视口的底边由清晰渐入模糊：mask 让最大模糊只出现在贴边处、向上渐进消失，
 				// 叠加向背景色的渐隐；渐变压进内容约一行，最新内容常驻半隐，滚动即完整复现。
+				// 输入 dock（模型体验稿）以白色压尾渐变替代时传 tailFade={false} 关闭。
 				<div
 					aria-hidden="true"
 					className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-linear-to-t from-[var(--kit-bg)] via-[var(--kit-bg)]/60 to-transparent backdrop-blur-[var(--kit-blur-overlay)] [mask-image:linear-gradient(to_top,black,transparent)]"
 				/>
 			) : null}
 			{anchorRail ? <MessageAnchorRail items={anchorTurns} activeIndex={activeAnchor} onSelect={jumpToAnchor} /> : null}
-			<BackToBottomButton hidden={isEmpty || atBottom} onClick={scrollToBottom} strings={strings} />
+			{scrollBottomButton ? (
+				<BackToBottomButton hidden={isEmpty || atBottom} onClick={scrollToBottom} strings={strings} />
+			) : null}
 		</div>
 	);
-}
+});

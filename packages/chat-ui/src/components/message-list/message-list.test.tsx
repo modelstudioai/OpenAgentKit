@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 
 import type { ChatMessage } from "@openagentkit/sdk/messages";
-import { act } from "react";
+import { act, createRef, type Ref } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MessageList } from "./index.tsx";
+import { MessageList, type MessageListRef } from "./index.tsx";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -28,28 +28,38 @@ function pinViewportMetrics(scrollHeight: number, clientHeight: number): HTMLEle
 	return viewport;
 }
 
-async function mount(messages: ChatMessage[]): Promise<Root> {
+/** 缩放态与 dock 补偿用例需要注入回调与命令式句柄。 */
+type MountExtra = {
+	onScaleOnBlurChange?: (scaleOnBlur: boolean) => void;
+	ref?: Ref<MessageListRef>;
+};
+
+async function mount(messages: ChatMessage[], extra?: MountExtra): Promise<Root> {
 	const host = document.createElement("div");
 	document.body.appendChild(host);
 	const root = createRoot(host);
 	roots.push(root);
 	await act(async () => {
-		root.render(<MessageList messages={messages} />);
+		root.render(<MessageList ref={extra?.ref} messages={messages} onScaleOnBlurChange={extra?.onScaleOnBlurChange} />);
 	});
 	return root;
 }
 
 /** 挂载后固定视口几何并贴死一次：jsdom 挂载时 scrollHeight 为 0，状态机需先进入跟随态。 */
-async function mountPinned(messages: ChatMessage[]): Promise<{ root: Root; viewport: HTMLElement }> {
-	const root = await mount(messages);
+async function mountPinned(
+	messages: ChatMessage[],
+	extra?: MountExtra,
+): Promise<{ root: Root; viewport: HTMLElement }> {
+	const root = await mount(messages, extra);
 	const viewport = pinViewportMetrics(2000, 800);
 	await scroll(viewport, 2000);
 	return { root, viewport };
 }
 
-async function update(root: Root, messages: ChatMessage[]): Promise<void> {
+/** 重渲染用例：ref 与回调 prop 必须原样带上，React 19 对 prop 消失的 ref 会置空（detach）。 */
+async function update(root: Root, messages: ChatMessage[], extra?: MountExtra): Promise<void> {
 	await act(async () => {
-		root.render(<MessageList messages={messages} />);
+		root.render(<MessageList ref={extra?.ref} messages={messages} onScaleOnBlurChange={extra?.onScaleOnBlurChange} />);
 	});
 }
 
@@ -136,5 +146,75 @@ describe("MessageList 贴底状态机（模型体验稿交互）", () => {
 		});
 		expect(viewport.scrollTop).toBe(2000);
 		expect(buttonHidden()).toBe(true);
+	});
+});
+
+describe("MessageList 缩放态与 dock 补偿（模型体验稿 scaleOnBlur）", () => {
+	it("距底 ≥200px 请求缩放，100px 离底不触发；显式回底立即退出缩放态", async () => {
+		const scaleEvents: boolean[] = [];
+		const { viewport } = await mountPinned([message("a")], {
+			onScaleOnBlurChange: (value) => scaleEvents.push(value),
+		});
+		// 挂载先发一次初始 false；100px 离底不达 200px 阈值
+		await scroll(viewport, 1100);
+		expect(scaleEvents).toEqual([false]);
+		// 离底 300px：进入缩放态
+		await scroll(viewport, 900);
+		expect(scaleEvents).toEqual([false, true]);
+		// 点回底：显式回底在缓动开始前就退出缩放态（弹出与滚动合成一段位移）
+		await act(async () => {
+			backButton()?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		});
+		expect(scaleEvents.at(-1)).toBe(false);
+	});
+
+	it("500ms 切换锁：贴底事件不直接反向切换；跟随恢复经 followBottom 退出缩放态", async () => {
+		const scaleEvents: boolean[] = [];
+		const { root, viewport } = await mountPinned([message("a")], {
+			onScaleOnBlurChange: (value) => scaleEvents.push(value),
+		});
+		await scroll(viewport, 900);
+		expect(scaleEvents).toEqual([false, true]);
+		// 距底 10px 的贴底事件落在锁窗口内：滚动分支被锁拦住不直接反向切换；
+		// 但跟随已恢复，layout effect followBottom 直接退出缩放态（显式贴底意图优先于锁）。
+		await scroll(viewport, 1190);
+		expect(scaleEvents).toEqual([false, true, false]);
+		// 跟随中追加消息瞬时贴底，缩放态保持已退出
+		await update(root, [message("a"), message("b")], {
+			onScaleOnBlurChange: (value) => scaleEvents.push(value),
+		});
+		expect(viewport.scrollTop).toBe(2000);
+		expect(scaleEvents).toEqual([false, true, false]);
+	});
+
+	it("dockResized：跟随中改跟底；离底按 delta 补偿，补偿 scroll 不切缩放态", async () => {
+		vi.useFakeTimers({ toFake: ["requestAnimationFrame"] });
+		const scaleEvents: boolean[] = [];
+		const listRef = createRef<MessageListRef>();
+		const extra = { onScaleOnBlurChange: (value: boolean) => scaleEvents.push(value), ref: listRef };
+		const { root, viewport } = await mountPinned([message("a")], extra);
+		await update(root, [message("a"), message("b")], extra);
+		// 跟随中：dock 高度变化改为贴底，scrollTop 不动
+		await act(async () => {
+			listRef.current?.dockResized(-94);
+		});
+		expect(viewport.scrollTop).toBe(2000);
+		// 离底 100px（不触发缩放）后 dock 变矮 94px：反向补偿保住阅读位置
+		await scroll(viewport, 1100);
+		await act(async () => {
+			listRef.current?.dockResized(-94);
+		});
+		expect(viewport.scrollTop).toBe(1006);
+		// 补偿引发的 scroll 不当作用户滚动：不切缩放态
+		await act(async () => {
+			viewport.dispatchEvent(new Event("scroll", { bubbles: true }));
+		});
+		expect(scaleEvents).toEqual([false]);
+		// 补偿标记经 rAF 清除后，真实用户滚动照常进缩放态
+		await act(async () => {
+			vi.advanceTimersByTime(16);
+		});
+		await scroll(viewport, 800);
+		expect(scaleEvents).toEqual([false, true]);
 	});
 });

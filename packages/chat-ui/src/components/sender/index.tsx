@@ -11,10 +11,12 @@ import {
 	type AriaRole,
 	type ClipboardEvent,
 	createContext,
+	type FocusEvent,
 	forwardRef,
 	type KeyboardEvent,
 	type ReactNode,
 	type RefObject,
+	useCallback,
 	useContext,
 	useEffect,
 	useImperativeHandle,
@@ -51,6 +53,20 @@ const SenderContext = createContext<SenderState>({
 	cancel: () => undefined,
 	strings: senderStrings["zh-CN"],
 });
+
+/** workspace 输入 dock 的缩放态请求：Chat 依滚动位置（用户离底 ≥200px，模型体验稿
+ * scaleOnBlur 状态机）写入；Sender 在未聚焦且草稿为空时收缩成紧凑态，聚焦/输入即展开。
+ * 无 Provider 时为 false，Sender 也可用 scaleOnBlur prop 显式传入。 */
+export const SenderScaleContext = createContext(false);
+
+/** 读取环境缩放态请求。宿主需要附加门控（如附件面板展开时不缩放）时用它取值再传给 Sender。 */
+export function useSenderScaleRequest(): boolean {
+	return useContext(SenderScaleContext);
+}
+
+/** 缩放态生效结果回传：聚焦/内容闸门在 Sender 内部，dock 列宽等外层布局需要最终收缩与否。
+ * Sender 把派生后的 scaled 经本上下文上报，Chat 据此让回底按钮行与胶囊同步收放。 */
+export const SenderScaledChangeContext = createContext<(scaled: boolean) => void>(() => {});
 
 function cx(...names: Array<string | false | undefined>): string {
 	return names.filter(Boolean).join(" ");
@@ -128,11 +144,24 @@ function ClearButton({ children }: { children?: ReactNode }) {
 }
 
 /** 根 form 定型类：variant 圆角、禁用底色与流光状态类集中在此，主组件保持复杂度限额内。
- * workspace 默认高 150（设计定值）：富余高度由编辑区 flex-1 吸收，正文增长仍按 rows 撑开。 */
-function senderRootClassName(variant: "default" | "workspace", disabled: boolean, glow: boolean): string {
+ * workspace 默认高 150（设计定值）：富余高度由编辑区 flex-1 吸收，正文增长仍按 rows 撑开。
+ * 缩放态收成 56px 紧凑胶囊单行（模型体验稿：380ms 过渡，圆角随高收满）；宽度收窄由
+ * 输入 dock 列（chat）统一承担——回底按钮行要与胶囊右缘对齐，不能各自收。 */
+function senderRootClassName(
+	variant: "default" | "workspace",
+	disabled: boolean,
+	glow: boolean,
+	scaled: boolean,
+): string {
 	return cx(
 		"relative flex min-w-0 flex-col border border-[var(--kit-border)] shadow-[var(--kit-shadow)]",
-		variant === "workspace" ? "min-h-[150px] rounded-[var(--kit-radius-composer)]" : "rounded-[var(--kit-radius)]",
+		variant === "workspace"
+			? `transition-[min-height,max-height,border-radius] duration-[var(--kit-duration-scale)] ease-[var(--kit-ease-out)] ${
+					scaled
+						? "max-h-[var(--kit-sender-compact-height)] min-h-[var(--kit-sender-compact-height)] overflow-hidden rounded-[calc(var(--kit-sender-compact-height)/2)]"
+						: "min-h-[150px] rounded-[var(--kit-radius-composer)]"
+				}`
+			: "rounded-[var(--kit-radius)]",
 		disabled ? "bg-[var(--kit-bg-subtle)]" : "bg-[var(--kit-surface)]",
 		glow && (variant === "workspace" ? "kit-sender-glow kit-sender-glow--composer" : "kit-sender-glow"),
 	);
@@ -259,6 +288,9 @@ function derivedSkillPayload(value: string, skillNames: readonly string[]): stri
 export interface SenderProps {
 	/** workspace 将编辑区与底部工具栏分开；默认保留单行组合布局。 */
 	variant?: "default" | "workspace";
+	/** 缩放态请求（模型体验稿 scaleOnBlur）：workspace 下未聚焦且草稿为空时收缩成 56px 紧凑单行，
+	 * 聚焦/输入即以 380ms 过渡展开；缺省读 SenderScaleContext（Chat dock 接线），false 关闭。 */
+	scaleOnBlur?: boolean;
 	value?: string;
 	defaultValue?: string;
 	onChange?: (value: string) => void;
@@ -317,15 +349,19 @@ function rowRange(autoSize: SenderProps["autoSize"]): [number, number] {
 	return [autoSize?.minRows ?? 1, autoSize?.maxRows ?? 6];
 }
 
-/** 布局与输入逻辑分离，切换样式时仍复用同一编辑区与提交合同。 */
+/** 布局与输入逻辑分离，切换样式时仍复用同一编辑区与提交合同。
+ * scaled（workspace 缩放态）收成紧凑单行（模型体验稿）：「+ 编辑区 发送」合成一行，
+ * 工具栏行折叠到 0 高并清空内容——避免发送按钮在折叠行里残留可聚焦副本。 */
 function SenderInputLayout({
 	variant,
+	scaled,
 	prefix,
 	suffix,
 	classNames,
 	children,
 }: {
 	variant: SenderProps["variant"];
+	scaled: boolean;
 	prefix: ReactNode;
 	suffix: ReactNode;
 	classNames: NonNullable<SenderProps["classNames"]>;
@@ -334,19 +370,41 @@ function SenderInputLayout({
 	const workspace = variant === "workspace";
 	const trailing =
 		suffix === false ? null : <div className={cx("flex shrink-0 items-center gap-2", classNames.suffix)}>{suffix}</div>;
+	const inlineLeading =
+		prefix && (!workspace || scaled) ? (
+			<div className={cx("flex h-8 shrink-0 items-center", classNames.prefix)}>{prefix}</div>
+		) : null;
 	return (
 		<>
-			<div className={workspace ? "flex min-w-0 flex-1 px-3 pt-3" : "flex min-w-0 items-end gap-2 p-2"}>
-				{prefix && !workspace ? (
-					<div className={cx("flex h-10 shrink-0 items-center", classNames.prefix)}>{prefix}</div>
-				) : null}
+			<div
+				className={cx(
+					"flex min-w-0 flex-1",
+					workspace
+						? `px-3 transition-[padding] duration-[var(--kit-duration-scale)] ease-[var(--kit-ease-out)] ${scaled ? "items-center gap-2 py-2" : "pt-3"}`
+						: "items-end gap-2 p-2",
+				)}
+			>
+				{inlineLeading}
 				{children}
-				{workspace ? null : trailing}
+				{workspace && !scaled ? null : trailing}
 			</div>
 			{workspace ? (
-				<div className="flex min-w-0 items-center justify-between gap-3 px-3 pb-3 pt-2">
-					<div className={cx("flex min-w-0 flex-1 flex-wrap items-center gap-2", classNames.prefix)}>{prefix}</div>
-					{trailing}
+				<div
+					className={cx(
+						"grid transition-[grid-template-rows] duration-[var(--kit-duration-scale)] ease-[var(--kit-ease-out)]",
+						scaled ? "grid-rows-[0fr]" : "grid-rows-[1fr]",
+					)}
+				>
+					<div className="overflow-hidden">
+						{scaled ? null : (
+							<div className="flex min-w-0 items-center justify-between gap-3 px-3 pb-3 pt-2">
+								<div className={cx("flex min-w-0 flex-1 flex-wrap items-center gap-2", classNames.prefix)}>
+									{prefix}
+								</div>
+								{trailing}
+							</div>
+						)}
+					</div>
 				</div>
 			) : null}
 		</>
@@ -699,9 +757,11 @@ function canSubmit(state: {
 	return !state.disabled && !state.readOnly && !state.loading && !state.submitDisabled && state.value.trim().length > 0;
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: 缩放态手感闸门与布局分支随 variant 成对出现
 const InternalSender = forwardRef<SenderRef, SenderProps>(function Sender(
 	{
 		variant = "default",
+		scaleOnBlur: scaleOnBlurProp,
 		value: controlledValue,
 		defaultValue = "",
 		onChange,
@@ -736,6 +796,45 @@ const InternalSender = forwardRef<SenderRef, SenderProps>(function Sender(
 	const rootRef = useRef<HTMLFormElement>(null);
 	const inputRef = useRef<HTMLDivElement>(null);
 	const strings = resolveStrings(senderStrings, useKitLocale(), stringsOverride);
+	// 缩放态（模型体验稿 scaleOnBlur && !expanded && !hasContent 的组件内等价）：请求成立且
+	// 编辑区未聚焦、草稿为空才收缩；聚焦/输入即展开。仅 workspace 形态有缩放语义。
+	const ambientScale = useContext(SenderScaleContext);
+	const scaleRequest = scaleOnBlurProp ?? ambientScale;
+	const [editorFocused, setEditorFocused] = useState(false);
+	const blurTimerRef = useRef(0);
+	const handleFocusCapture = useCallback((event: FocusEvent<HTMLElement>) => {
+		// 仅编辑区取焦算「进入输入」：紧凑态点工具栏按钮（如添加菜单）只开菜单不解除收缩，
+		// 插入内容后由草稿非空自然展开（模型体验稿同款）。
+		if (event.target !== inputRef.current) return;
+		if (blurTimerRef.current) {
+			clearTimeout(blurTimerRef.current);
+			blurTimerRef.current = 0;
+		}
+		setEditorFocused(true);
+	}, []);
+	const handleBlurCapture = useCallback(() => {
+		// 延迟到下一个宏任务：失焦后焦点常立即落回表单内部（工具栏按钮、候选弹层），避免闪烁。
+		if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+		blurTimerRef.current = window.setTimeout(() => {
+			blurTimerRef.current = 0;
+			const root = rootRef.current;
+			const active = document.activeElement;
+			if (root && (root === active || root.contains(active))) return;
+			setEditorFocused(false);
+		}, 0);
+	}, []);
+	useEffect(
+		() => () => {
+			if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+		},
+		[],
+	);
+	const scaled = variant === "workspace" && scaleRequest && !editorFocused && value.trim().length === 0;
+	const reportScaled = useContext(SenderScaledChangeContext);
+	useEffect(() => {
+		reportScaled(scaled);
+		return () => reportScaled(false);
+	}, [reportScaled, scaled]);
 	const skillNames = useMemo(() => skills?.map((skill) => skill.name) ?? EMPTY_NAMES, [skills]);
 	const mcpNames = useMemo(() => mcpServers?.map((server) => server.name) ?? EMPTY_NAMES, [mcpServers]);
 	const markers = projectedMarkers(value, skillNames, mcpNames);
@@ -798,7 +897,8 @@ const InternalSender = forwardRef<SenderRef, SenderProps>(function Sender(
 
 	const editable = !disabled && !readOnly;
 	const [minRows, maxRows] = rowRange(autoSize);
-	useAutoRows(inputRef, minRows, maxRows);
+	// 缩放态收成单行：紧凑高度 56px 只够一行正文（展开态恢复 minRows）。
+	useAutoRows(inputRef, scaled ? 1 : minRows, maxRows);
 	const origin = loading ? <LoadingButton /> : <SendButton />;
 	const suffixNode = typeof suffix === "function" ? suffix(origin, { components: COMPONENTS }) : (suffix ?? origin);
 	const footerNode = typeof footer === "function" ? footer({ components: COMPONENTS }) : footer;
@@ -815,16 +915,33 @@ const InternalSender = forwardRef<SenderRef, SenderProps>(function Sender(
 
 	return (
 		<SenderContext.Provider value={state}>
+			{/* biome-ignore lint/a11y/useKeyWithClickEvents: 紧凑态点按展开是鼠标通道的补糖，键盘用户 Tab 进编辑区即经焦点闸门展开 */}
 			<form
 				ref={rootRef}
+				onFocusCapture={handleFocusCapture}
+				onBlurCapture={handleBlurCapture}
+				onClick={(event) => {
+					// 紧凑态点按栏体任意处直接展开并聚焦编辑区（模型体验稿同款）；
+					// 点在按钮上不抢焦，保持发送/停止等原生行为。
+					if (!scaled) return;
+					const target = event.target;
+					if (target instanceof Element && target.closest("button")) return;
+					inputRef.current?.focus();
+				}}
 				onSubmit={(event) => {
 					event.preventDefault();
 					submit();
 				}}
-				className={cx(senderRootClassName(variant, disabled, glow), className, classNames.root)}
+				className={cx(senderRootClassName(variant, disabled, glow, scaled), className, classNames.root)}
 			>
 				{header}
-				<SenderInputLayout variant={variant} prefix={prefix} suffix={suffixNode} classNames={classNames}>
+				<SenderInputLayout
+					variant={variant}
+					scaled={scaled}
+					prefix={prefix}
+					suffix={suffixNode}
+					classNames={classNames}
+				>
 					<div className="relative min-w-0 flex-1">
 						{/* 内容由同步 effect 管理（DOM 是编辑态的源），React 不渲染子节点避免 diff 冲突。 */}
 						{/* biome-ignore lint/a11y/useSemanticElements: 富文本编辑区（chip 节点）没有对应原生元素，textbox 是 contenteditable 的标准语义 */}
@@ -856,7 +973,7 @@ const InternalSender = forwardRef<SenderRef, SenderProps>(function Sender(
 							spellCheck={false}
 							{...inputProps}
 							className={cx(
-								"w-full overflow-y-auto whitespace-pre-wrap break-words p-2 text-[length:var(--kit-text-heading)] leading-[var(--kit-leading-body)] text-[var(--kit-fg)] caret-[var(--kit-fg)] outline-none disabled:cursor-not-allowed md:text-[length:var(--kit-text-body)]",
+								"w-full overflow-y-auto whitespace-pre-wrap break-words p-2 text-[length:var(--kit-text-heading)] leading-[var(--kit-leading-body)] text-[var(--kit-fg)] caret-[var(--kit-fg)] outline-none transition-[min-height] duration-[var(--kit-duration-scale)] ease-[var(--kit-ease-out)] disabled:cursor-not-allowed md:text-[length:var(--kit-text-body)]",
 								"data-[empty=true]:before:pointer-events-none data-[empty=true]:before:content-[attr(data-placeholder)] data-[empty=true]:before:text-[var(--kit-fg-muted)]",
 								classNames.input,
 							)}

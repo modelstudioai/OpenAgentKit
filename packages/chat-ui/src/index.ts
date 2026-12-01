@@ -6,10 +6,10 @@ export {
 	ActionsFeedback,
 	type ActionsFeedbackProps,
 	type ActionsFeedbackValue,
-	ActionsRegenerate,
-	type ActionsRegenerateProps,
 	type ActionsItem,
 	type ActionsProps,
+	ActionsRegenerate,
+	type ActionsRegenerateProps,
 	type ActionsVariant,
 } from "./components/actions/index.tsx";
 export { type ActionsStrings, actionsStrings } from "./components/actions/strings.ts";
@@ -107,13 +107,16 @@ export { Mermaid, type MermaidProps } from "./components/mermaid/index.tsx";
 export { type MermaidStrings, mermaidStrings } from "./components/mermaid/strings.ts";
 export { Message } from "./components/message/index.tsx";
 export { type MessageStrings, messageStrings } from "./components/message/strings.ts";
-export { MessageHeader, type MessageHeaderProps } from "./components/message-header/index.tsx";
 export { type MessageAnchorItem, MessageAnchorRail } from "./components/message-anchor-rail/index.tsx";
 export {
 	type MessageAnchorRailStrings,
 	messageAnchorRailStrings,
 } from "./components/message-anchor-rail/strings.ts";
-export { MessageList } from "./components/message-list/index.tsx";
+export { MessageHeader, type MessageHeaderProps } from "./components/message-header/index.tsx";
+export {
+	MessageList,
+	type MessageListRef,
+} from "./components/message-list/index.tsx";
 export { type MessageListStrings, messageListStrings } from "./components/message-list/strings.ts";
 export { MessageListSkeleton } from "./components/message-skeleton/index.tsx";
 export {
@@ -164,11 +167,14 @@ export {
 	type SenderMcpServer,
 	type SenderProps,
 	type SenderRef,
+	SenderScaleContext,
+	SenderScaledChangeContext,
 	type SenderSelection,
 	type SenderSemantic,
 	type SenderSkill,
 	type SenderSubmitType,
 	SkillGlyph,
+	useSenderScaleRequest,
 } from "./components/sender/index.tsx";
 export { type SenderStrings, senderStrings } from "./components/sender/strings.ts";
 export {

@@ -1,7 +1,19 @@
 /** @vitest-environment jsdom */
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { atomicBackspace, renderValueInto, Sender, serializeEditable } from "./index.tsx";
+import { afterEach, describe, expect, it } from "vitest";
+import { atomicBackspace, renderValueInto, Sender, SenderScaleContext, serializeEditable } from "./index.tsx";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+// jsdom 不实现 ResizeObserver：行高自适应（useAutoRows）的观察器在测试里以空实现替代。
+class ResizeObserverStub {
+	observe() {}
+	unobserve() {}
+	disconnect() {}
+}
+(globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= ResizeObserverStub;
 
 const SKILLS = [
 	{ name: "animate", description: "把界面变化做成顺滑过渡动画" },
@@ -129,5 +141,80 @@ describe("Sender 编辑区（contenteditable）", () => {
 		expect(empty).toContain('data-empty="true"');
 		const draft = renderToStaticMarkup(<Sender defaultValue="/animate" skills={SKILLS} />);
 		expect(draft).not.toContain("技能列表");
+	});
+});
+
+describe("Sender 缩放态（workspace 失焦紧凑，模型体验稿 scaleOnBlur）", () => {
+	it("context 请求 + 空草稿未聚焦：收缩成紧凑单行（工具栏行折叠）", () => {
+		const html = renderToStaticMarkup(
+			<SenderScaleContext.Provider value={true}>
+				<Sender variant="workspace" autoSize={{ minRows: 2, maxRows: 6 }} />
+			</SenderScaleContext.Provider>,
+		);
+		expect(html).toContain("kit-sender-compact-height");
+		expect(html).toContain("grid-rows-[0fr]");
+	});
+
+	it("有草稿、请求关闭或 default 形态都保持展开态", () => {
+		const withDraft = renderToStaticMarkup(
+			<SenderScaleContext.Provider value={true}>
+				<Sender variant="workspace" defaultValue="草稿内容" />
+			</SenderScaleContext.Provider>,
+		);
+		expect(withDraft).toContain("min-h-[150px]");
+		expect(withDraft).not.toContain("grid-rows-[0fr]");
+		const off = renderToStaticMarkup(
+			<SenderScaleContext.Provider value={true}>
+				<Sender variant="workspace" scaleOnBlur={false} />
+			</SenderScaleContext.Provider>,
+		);
+		expect(off).toContain("min-h-[150px]");
+		const plain = renderToStaticMarkup(<Sender variant="default" />);
+		expect(plain).not.toContain("kit-sender-compact-height");
+	});
+
+	it("聚焦立即展开，失焦经宏任务延迟回缩（焦点落回表单内部不回缩）", async () => {
+		const host = document.createElement("div");
+		document.body.appendChild(host);
+		const root = createRoot(host);
+		try {
+			await act(async () => {
+				root.render(
+					<SenderScaleContext.Provider value={true}>
+						<Sender variant="workspace" />
+					</SenderScaleContext.Provider>,
+				);
+			});
+			const form = host.querySelector("form");
+			const editor = host.querySelector("[role='textbox']");
+			await act(async () => {
+				editor?.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+			});
+			expect(form?.className).not.toContain("kit-sender-compact-height");
+			await act(async () => {
+				editor?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+			});
+			// 宏任务延迟窗口内仍展开（防闪烁）
+			expect(form?.className).not.toContain("kit-sender-compact-height");
+			// 焦点「落回」表单内部（activeElement 置为表单内节点）：不回缩
+			Object.defineProperty(document, "activeElement", { value: editor, configurable: true });
+			await act(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			});
+			expect(form?.className).not.toContain("kit-sender-compact-height");
+			// 焦点真的离开：回缩
+			Object.defineProperty(document, "activeElement", { value: document.body, configurable: true });
+			await act(async () => {
+				editor?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			});
+			expect(form?.className).toContain("kit-sender-compact-height");
+		} finally {
+			Object.defineProperty(document, "activeElement", { value: null, configurable: true });
+			await act(async () => {
+				root.unmount();
+			});
+			host.remove();
+		}
 	});
 });
