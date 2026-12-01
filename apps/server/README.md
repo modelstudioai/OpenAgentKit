@@ -84,7 +84,8 @@ node apps/server/dist/bin.js
 | `KIT_CORS_ORIGINS` | 本地开发来源 | 跨域白名单，支持 `http://127.0.0.1:*` loopback 通配 |
 | `KIT_EVAL_WORKSPACES` | 空 | 管理端评测浏览的 workspace 根目录，逗号分隔 |
 
-完整配置与限制参数见 `src/config.ts` 与根 `.env.example`。凭据不会下发浏览器，也不会写进日志。
+变量放在哪一份文件、桌面壳如何读取公开地址，见 [配置文件说明](../../docs/configuration.md)。
+限制参数见 `src/config.ts` 与根 `.env.example`。凭据不会下发浏览器，也不会写进日志。
 `.env.example` 只作为模板，启动时不读取。
 
 ### 接入已有 Keycloak

@@ -189,7 +189,7 @@ OpenAgentKit/
 - [在线文档站](https://modelstudioai.github.io/OpenAgentKit/)：用户文档、组件预览、SDK 接入与 API 参考。
 - [使用文档](./apps/storybook/README.md)：快速开始、本地 Demo、核心概念、SDK、组件、API 与开发 Skill。
 - [工程文档](./docs/README.md)：架构、目录、接口、协议、测试与 ADR。
-- 核心参考：[架构](./docs/architecture.md)、[接口](./docs/interfaces.md)、[协议](./docs/protocol.md)、
+- 核心参考：[架构](./docs/architecture.md)、[配置文件](./docs/configuration.md)、[接口](./docs/interfaces.md)、[协议](./docs/protocol.md)、
   [测试与验收](./docs/validation.md)。
 - [贡献指南](./apps/storybook/content/docs/contributing.mdx) 与 [仓库开发规则](./AGENTS.md)。
 
@@ -260,22 +260,9 @@ macOS 或 Linux 上，干净的 checkout 安装依赖后可直接执行 `pnpm de
 ### 配置
 
 `pnpm start:dev` 自动生成 `.env.development`；也可以复制 `.env.example` 为 `.env.development` 后手动填写。
-`pnpm start` 使用 `.env.production`，不会由引导自动生成。请复制 `.env.example` 为 `.env.production` 后填写：
-
-| 变量 | 必填 | 说明 |
-| --- | --- | --- |
-| `BAILIAN_API_KEY` | 连接真实 Provider 时必填 | 百炼 API Key，只存在于服务端 |
-| `BAILIAN_WORKSPACE_ID` | 与 `BAILIAN_BASE_URL` 二选一 | 用于推导 Provider 地址 |
-| `BAILIAN_BASE_URL` | 与 `BAILIAN_WORKSPACE_ID` 二选一 | 显式指定 Provider 地址 |
-| `ADMIN_TOKEN` | 需要有效值 | 管理端登录令牌。开发由引导写入 `.env.development`。生产可写在 `.env.production`，留空则使用平台或 shell 注入的值；生产入口拒绝 `change-me` |
-| `KIT_GATEWAY` | 否 | `auto`（默认）、`mock` 或 `sdk` |
-| `KIT_AUTH_MODE` | 否 | `oidc`、`member` 或 `anonymous`。macOS / Linux 的本地开发默认使用 OIDC，独立服务默认使用 `member` |
-| `KIT_KEYCLOAK_ENABLED` | 否 | 默认 `true`。设为 `false` 可关闭 Keycloak 联动启动与 OIDC 登录 |
-| `KIT_DATA_DIR` | 否 | 本地数据目录。仓库内未设置时使用仓库根 `.data`，相对路径也相对仓库根。升级前的库若仍在 `apps/server` 下，开发启动会提示旧路径，不自动搬动 |
-| `KIT_CORS_ORIGINS` | 否 | 允许跨域的体验页来源 |
-| `KIT_PUBLIC_BASE_URL` | 否 | 跨域部署时的公开服务地址 |
-| `KIT_JWT_SECRET` | 否 | 可选的可信 JWT 身份扩展 |
-| `KIT_ADMIN_TOKENS` | 否 | 追加 `admin` / `auditor` 令牌，格式 `<token>:<role>` |
+`pnpm start` 使用 `.env.production`，不会由引导自动生成。请复制 `.env.example` 为 `.env.production` 后填写。
+两份文件读哪一条命令、每个变量的含义，见 [配置文件说明](./docs/configuration.md)。
+打桌面安装包时，窗口连接的服务器地址是仓库根 `.env.production` 里的 `KIT_DESKTOP_SERVER_URL`。
 
 ### 部署
 

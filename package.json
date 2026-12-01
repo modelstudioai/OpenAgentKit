@@ -14,7 +14,7 @@
     "start": "cross-env KIT_ENV=production node scripts/start.mjs",
     "start:dev": "cross-env KIT_ENV=development node scripts/start.mjs",
     "dev": "node scripts/dev.mjs",
-    "build": "turbo run build",
+    "build": "turbo run build --filter=!desktop",
     "build:release": "node scripts/build-release.mjs",
     "kit:add": "node scripts/kit/add-component.mjs",
     "catalog:list": "node scripts/kit/catalog-list.mjs",
@@ -71,7 +71,9 @@
   },
   "pnpm": {
     "onlyBuiltDependencies": [
-      "esbuild"
+      "esbuild",
+      "electron",
+      "electron-winstaller"
     ]
   }
 }

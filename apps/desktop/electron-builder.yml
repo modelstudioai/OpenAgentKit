@@ -1,0 +1,22 @@
+appId: app.openagentkit.desktop
+productName: OpenAgentKit
+npmRebuild: false
+directories:
+  output: release
+files:
+  - out/**
+  - package.json
+extraResources:
+  - from: ../web/dist
+    to: web
+mac:
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  artifactName: ${productName}-${version}-win-${arch}.${ext}

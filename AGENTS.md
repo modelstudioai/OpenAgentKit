@@ -27,6 +27,7 @@
 | `apps/web-vue` | Web / H5 体验页的 Vue 3 平行实现，先做参考实现，暂不进发布产物 |
 | `apps/console` | 管理端，控制面客户端及业务 hooks |
 | `apps/storybook` | Fumadocs 文档站、真实组件预览与静态下载 |
+| `apps/desktop` | 用户端 Electron 壳。地址从仓库根 `.env.production` 写入，安装包为 Windows exe 与两份 Mac dmg |
 | `packages/sdk` | 按功能组织的数据 SDK、协议、Provider 和可选 React hooks |
 | `packages/chat-ui` | 可 copy-in 的 Chat 产品组件、主题与 registry |
 | `packages/chat-ui-vue` | chat-ui 的 Vue 3 平行实现，公开面与 L2 合同对齐 |
@@ -39,7 +40,8 @@
 - 开始修改前检查分支、远端、暂存区和工作区，保留其他并行工作的改动。
 - 完整 SDK 公开入口以 `packages/sdk/package.json` 为准；目录映射见目录规则。
 - 工作区只包含 `apps/*` 与 `packages/*`；目录与命令是否可用以当前清单为准，
-  不按历史 ADR 的旧名称恢复已退役的包、原生壳、项目生成器或目录 Project API。
+  不按历史 ADR 的旧名称恢复已退役的包、移动壳、项目生成器或目录 Project API。
+  桌面壳只按 ADR-0033 作为用户端窗口恢复。
 - 配置 Kit Server 的 SQLite、MySQL 或 PostgreSQL 时，使用仓库内的 [kit-database](assets/skills/kit-database/SKILL.md)。
 - 接入 Keycloak 员工登录时，参照仓库内的 [kit-keycloak](assets/skills/kit-keycloak/SKILL.md)。
 
@@ -122,7 +124,7 @@ pnpm dev storybook      # 文档站单独启动 :3000
 pnpm typecheck
 pnpm lint
 pnpm test
-pnpm build
+pnpm build              # 不编译桌面壳；打安装包用 pnpm --filter desktop build
 pnpm check:architecture
 pnpm check:docs
 pnpm check:i18n

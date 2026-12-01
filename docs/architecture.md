@@ -9,8 +9,14 @@
 | `apps/web-vue` | 纯静态 CSR | 浏览器 | 体验页 Vue 3 平行实现；先做参考实现，暂不进发布产物 |
 | `apps/console` | 纯静态 CSR | 浏览器 | 管理端 |
 | `apps/storybook` | Next.js 静态导出（`out/`） | 构建使用 Node ≥24；部署为静态托管 | Fumadocs 文档站与组件预览 |
+| `apps/desktop` | Electron 45 安装包 | Electron 自带的 Node 24 | 只套用户端。打 Release 时从仓库根 `.env.production` 编译服务器地址 |
 
-体验页采用 CSR，构建产物可独立静态部署。
+体验页采用 CSR，构建产物可独立静态部署。桌面壳把这份静态产物放在本机 `127.0.0.1` 上打开，
+preload 写入构建时的 `KIT_DESKTOP_SERVER_URL`。开发窗口读取仓库根 `.env.development` 的同一键，
+打安装包只读取仓库根 `.env.production`。未设置时连接 `http://127.0.0.1:8787`，不回落到另一份文件。
+服务端和管理端不进安装包。安装包为 Windows x64 exe、Mac Intel dmg 和 Mac M 系列 dmg。
+默认 `pnpm dev` 不启动桌面壳；需要看窗口时用 `pnpm dev server web desktop`。
+根目录 `pnpm build` 不编译桌面壳，打安装包使用 `pnpm --filter desktop build`。决定见 ADR-0033。
 
 本地 `pnpm start:dev` 由 `scripts/start.mjs` 提供首次配置引导。`.env.development` 与旧 `.env` 都不存在时，
 选择 Mock 或真实百炼，生成 32 字节随机管理员令牌，并从 `.env.example` 创建权限为 `0600` 的

@@ -3,7 +3,7 @@
 ## 顶层
 
 ```
-apps/            可运行应用（server / web / web-vue / console / storybook）
+apps/            可运行应用（server / web / web-vue / console / storybook / desktop）
 packages/        可复用包（sdk / chat-ui / chat-ui-vue / eval）
 assets/          生成产物（当前为 assets/skills；dist 不入库）
 docs/            权威文档（见 AGENTS.md 权威顺序）+ adr/ research/

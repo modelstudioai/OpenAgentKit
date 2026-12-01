@@ -1,0 +1,41 @@
+# apps/desktop — 用户端桌面壳
+
+适用于本目录。先读[根规则](../../AGENTS.md)、[架构](../../docs/architecture.md)和
+[ADR-0033](../../docs/adr/0033-desktop-user-shell-release.md)。
+
+## 职责与入口
+
+- `src/main/`：创建窗口，在本机打开体验页，外链交给系统浏览器。
+- `src/preload/`：在页面脚本运行前写入构建时的服务器地址。
+- `src/renderer/`：体验页打不开时的说明，只展示地址，没有输入框。
+- `electron-builder.yml`：Windows x64 exe、Mac Intel dmg、Mac M 系列 dmg。
+- 服务器地址维护在仓库根 `.env.development` 与 `.env.production`，不在本目录另建环境文件。
+
+## 不变量
+
+1. 安装包只带用户端窗口和 `apps/web` 的静态产物。不打包服务端、管理端或数据库。
+2. 服务器地址只来自构建时的 `KIT_DESKTOP_SERVER_URL`。开发读仓库根 `.env.development`，
+   打安装包读仓库根 `.env.production`。Release 不回落到开发文件。窗口不能改地址。
+3. preload 把它写成 `window.__OPENAGENTPACK_KIT__.apiBaseUrl`。体验页继续用现有解析顺序，
+   桌面壳不在 `apps/web` 增加构建变量。
+4. 页面由本机 `127.0.0.1` 提供。打包后的网页在 `resources/web`，开发时打开体验页的 Vite 地址。
+5. Electron 固定在 45，沿用它自带的 Node 24。不升级到 Electron 46。
+6. `appId` 为 `app.openagentkit.desktop`。正式版发出后不再修改。
+
+## 修改步骤
+
+1. 改窗口、地址注入或安装包目标时，同步 ADR-0033、架构文档和 `scripts/desktop-release.mjs`。
+2. 地址校验只放在 `scripts/desktop-release.mjs`。构建配置读取它，不在窗口里再解析一份。
+3. 发版流程改 `.github/workflows/publish.yml` 时，保持 stable 先推 tag、channel 现算版本。
+
+## 验收
+
+```bash
+pnpm --filter desktop typecheck
+pnpm --filter desktop test
+pnpm test:scripts
+```
+
+本地看窗口：`pnpm dev server web desktop`。打安装包前要有 `apps/web/dist`。
+`KIT_DESKTOP_SERVER_URL` 未设置时连接 `http://127.0.0.1:8787`。正式版的 Mac 签名使用 GitHub production 环境里的苹果证书；
+没有证书时 stable 的 Mac 构建会失败。channel 可以不签名。

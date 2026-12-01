@@ -1,0 +1,119 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import {
+	assertChannel,
+	assertPublicBaseUrl,
+	assertStableVersion,
+	channelVersion,
+	decideUpload,
+	installerNames,
+	publicBaseUrlFromEnvFile,
+	resolveDesktopPublicBaseUrl,
+} from "./desktop-release.mjs";
+
+test("公开地址只接受不带凭据的 http(s)", () => {
+	assert.equal(assertPublicBaseUrl("https://kit.example.com/"), "https://kit.example.com");
+	assert.equal(assertPublicBaseUrl("http://127.0.0.1:8787/prefix/"), "http://127.0.0.1:8787/prefix");
+	assert.throws(() => assertPublicBaseUrl(""), /不能为空/);
+	assert.throws(() => assertPublicBaseUrl("ftp://kit.example.com"), /http 或 https/);
+	assert.throws(() => assertPublicBaseUrl("https://user:secret@kit.example.com"), /账号或密码/);
+	assert.throws(() => assertPublicBaseUrl("https://kit.example.com/path?api=1"), /查询参数/);
+	assert.throws(() => assertPublicBaseUrl("/relative"), /绝对 URL/);
+});
+
+test("从 env 文件读回 KIT_DESKTOP_SERVER_URL", () => {
+	const url = publicBaseUrlFromEnvFile("# comment\nKIT_DESKTOP_SERVER_URL=https://kit.example.com\n");
+	assert.equal(url, "https://kit.example.com");
+	assert.throws(() => publicBaseUrlFromEnvFile("OTHER=1\n"), /不能为空/);
+});
+
+test("channel 名字与 bailian-cli 的保留名一致", () => {
+	assert.doesNotThrow(() => assertChannel("preview"));
+	assert.throws(() => assertChannel("beta"), /保留名/);
+	assert.throws(() => assertChannel("Preview"), /小写字母/);
+	assert.throws(() => assertChannel("a"), /长度/);
+});
+
+test("stable 版本来自 x.y.z，channel 版本按哈希和 UTC 分钟现算", () => {
+	assert.doesNotThrow(() => assertStableVersion("1.4.0"));
+	assert.throws(() => assertStableVersion("1.4.0-beta.1"), /x\.y\.z/);
+	assert.equal(channelVersion("a1b2c3d", "202612010805"), "0.0.0-beta-a1b2c3d-202612010805");
+	assert.throws(() => channelVersion("A1B2C3D", "202612010805"), /哈希/);
+});
+
+test("安装包文件名覆盖 Windows exe 和两份 Mac dmg", () => {
+	assert.deepEqual(installerNames("1.4.0"), [
+		"OpenAgentKit-1.4.0-mac-x64.dmg",
+		"OpenAgentKit-1.4.0-mac-arm64.dmg",
+		"OpenAgentKit-1.4.0-win-x64.exe",
+	]);
+	const yml = readFileSync(new URL("../apps/desktop/electron-builder.yml", import.meta.url), "utf8");
+	assert.match(yml, /\$\{productName\}-\$\{version\}-mac-\$\{arch\}\.\$\{ext\}/);
+	assert.match(yml, /\$\{productName\}-\$\{version\}-win-\$\{arch\}\.\$\{ext\}/);
+	assert.doesNotMatch(yml, /^linux:/m);
+});
+
+test("正式版安装包已经齐了就要求加大版本号，channel 同分钟重跑覆盖上传", () => {
+	const expected = installerNames("1.4.0");
+	assert.equal(decideUpload({ mode: "stable", remoteAssets: expected, expected }).action, "fail");
+	assert.equal(decideUpload({ mode: "stable", remoteAssets: [expected[0]], expected }).action, "upload");
+	assert.equal(decideUpload({ mode: "stable", remoteAssets: null, expected }).action, "create");
+	assert.equal(decideUpload({ mode: "channel", remoteAssets: expected, expected }).action, "upload");
+});
+
+test("开发读仓库根 .env.development，地址为空时连本机 8787", () => {
+	const root = mkdtempSync(join(tmpdir(), "kit-desktop-dev-env-"));
+	writeFileSync(
+		join(root, ".env.development"),
+		"PORT=8790\nKIT_PUBLIC_BASE_URL=https://public.example.com\nADMIN_TOKEN=secret\n",
+	);
+	writeFileSync(join(root, ".env.production"), "KIT_DESKTOP_SERVER_URL=https://prod.example.com\n");
+	assert.equal(
+		resolveDesktopPublicBaseUrl("development", { KIT_DESKTOP_SERVER_URL: "https://shell.example.com" }, root),
+		"http://127.0.0.1:8787",
+	);
+	writeFileSync(join(root, ".env.development"), "KIT_DESKTOP_SERVER_URL=http://127.0.0.1:8787/kit/\n");
+	assert.equal(resolveDesktopPublicBaseUrl("development", {}, root), "http://127.0.0.1:8787/kit");
+	assert.equal(resolveDesktopPublicBaseUrl("development", {}, join(root, "missing")), "http://127.0.0.1:8787");
+	writeFileSync(join(root, ".env.development"), "KIT_DESKTOP_SERVER_URL=http://127.0.0.1:8787/kit?x=1\n");
+	assert.throws(() => resolveDesktopPublicBaseUrl("development", {}, root), /查询参数/);
+	rmSync(root, { recursive: true, force: true });
+});
+
+test("打安装包只读仓库根 .env.production，文件存在时不用环境变量", () => {
+	const root = mkdtempSync(join(tmpdir(), "kit-desktop-prod-env-"));
+	writeFileSync(join(root, ".env.development"), "KIT_DESKTOP_SERVER_URL=http://127.0.0.1:8787\n");
+	writeFileSync(join(root, ".env.production"), "KIT_DESKTOP_SERVER_URL=https://kit.example.com/\nADMIN_TOKEN=secret\n");
+	const shell = { KIT_DESKTOP_SERVER_URL: "https://other.example.com" };
+	assert.equal(resolveDesktopPublicBaseUrl("production", shell, root), "https://kit.example.com");
+	writeFileSync(join(root, ".env.production"), "KIT_PUBLIC_BASE_URL=https://public.example.com\n");
+	assert.equal(resolveDesktopPublicBaseUrl("production", shell, root), "http://127.0.0.1:8787");
+	writeFileSync(join(root, ".env.production"), "ADMIN_TOKEN=secret\n");
+	assert.equal(resolveDesktopPublicBaseUrl("production", shell, root), "http://127.0.0.1:8787");
+	rmSync(join(root, ".env.production"));
+	assert.equal(resolveDesktopPublicBaseUrl("production", shell, root), "https://other.example.com");
+	assert.equal(resolveDesktopPublicBaseUrl("production", {}, root), "http://127.0.0.1:8787");
+	rmSync(root, { recursive: true, force: true });
+});
+
+test("apply-version 只替换桌面包的 version", () => {
+	const root = mkdtempSync(join(tmpdir(), "kit-desktop-version-"));
+	mkdirSync(join(root, "apps/desktop"), { recursive: true });
+	const pkg = join(root, "apps/desktop/package.json");
+	writeFileSync(pkg, '{\n  "name": "desktop",\n  "version": "0.1.0"\n}\n');
+	const result = spawnSync(
+		process.execPath,
+		[new URL("./desktop-release.mjs", import.meta.url).pathname, "apply-version"],
+		{
+			env: { ...process.env, DESKTOP_RELEASE_ROOT: root, RELEASE_VERSION: "0.0.0-beta-a1b2c3d-202612010805" },
+			encoding: "utf8",
+		},
+	);
+	assert.equal(result.status, 0, result.stderr);
+	assert.match(readFileSync(pkg, "utf8"), /"version": "0.0.0-beta-a1b2c3d-202612010805"/);
+	rmSync(root, { recursive: true, force: true });
+});
