@@ -1201,7 +1201,7 @@ export function ReasoningBlock({ text, status, className, contentMaxHeight, stri
 | `contentMaxHeight` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ReasoningBlockStrings> \| undefined` |
 
-<!-- source-sha256: 780a2bf7d2d46ff373409318a71dbebebc84188df833ac7727cb9e594cb81e6c; doc-sha256: a714309f1cecee87a5df402f8880edd0100d4b6add06d8fd44f3b615f362915c -->
+<!-- source-sha256: 8a0b16a9da17754e859352a9b18269d214ad9876afb267e14103b27d1808e796; doc-sha256: a714309f1cecee87a5df402f8880edd0100d4b6add06d8fd44f3b615f362915c -->
 
 ## ToolCallCard
 
