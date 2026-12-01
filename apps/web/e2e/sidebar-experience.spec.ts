@@ -3,9 +3,9 @@ import { expect, test } from "./fixtures.ts";
 import { ADMIN_TOKEN, openSessionList, seedListedAgent } from "./helpers.ts";
 
 async function prepareSidebar(page: Page, request: APIRequestContext) {
-	const prefix = `sidebar-availability-${Date.now()}`;
-	const current = `${prefix}-current`;
-	const target = `${prefix}-target`;
+	const suffix = Date.now().toString(36);
+	const current = `from-${suffix}`;
+	const target = `to-${suffix}`;
 	for (const slug of [current, target]) {
 		await seedListedAgent(request, slug, slug);
 		const created = await page.request.post("/api/kit/sessions", {
@@ -75,10 +75,11 @@ test("侧栏新建：下架前后均核对目标智能体，拒绝时提示并�
 });
 
 test("侧栏：同 slug 重建后分组只显示新条目的会话，旧会话保留在最近", async ({ page, request }) => {
-	const slug = `sidebar-reuse-${Date.now()}`;
+	const suffix = Date.now().toString(36);
+	const slug = `sidebar-reuse-${suffix}`;
 	const oldTitle = "旧条目的会话";
 	const newTitle = "新条目的会话";
-	await seedListedAgent(request, slug, "旧目录条目");
+	await seedListedAgent(request, slug, `旧目录条目-${suffix}`);
 	const created = await page.request.post("/api/kit/sessions", { data: { agent_slug: slug, title: oldTitle } });
 	expect(created.status()).toBe(201);
 
@@ -92,7 +93,7 @@ test("侧栏：同 slug 重建后分组只显示新条目的会话，旧会话�
 		data: { plan_id: plan.plan_id, confirm_token: plan.confirm_token },
 	});
 	expect(deleted.ok()).toBe(true);
-	await seedListedAgent(request, slug, "新目录条目");
+	await seedListedAgent(request, slug, `新目录条目-${suffix}`);
 
 	await page.goto(`/?agent=${slug}`);
 	await openSessionList(page);

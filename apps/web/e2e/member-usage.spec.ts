@@ -6,9 +6,9 @@ import {
 	type MemberView,
 	PROTOCOL_VERSION,
 	SESSION_USAGE_METRICS,
-	type UsageSummary,
 } from "@openagentkit/sdk/protocol";
 import type { Page } from "@playwright/test";
+import { emptyUsageTrend, summaryFixture } from "./fixtures/usage.ts";
 import { expect, test } from "./fixtures.ts";
 import { openConsoleNavigation } from "./helpers.ts";
 
@@ -67,42 +67,10 @@ function session(id: string, agent: string, deleted = false): MemberSessionUsage
 	};
 }
 
-/** 用量汇总空快照：无统计记录时 total 各项为 0（已知零值）、明细为空、data_updated_at 为 null。 */
-function summaryFixture(): UsageSummary {
-	const metric = (value: number, unit: string) => ({ value, unit });
-	const zero = (unit: string) => metric(0, unit);
-	return {
-		query_range: { start_time: "2026-10-23T00:00:00+08:00", end_time: "2026-10-23T01:00:00+08:00" },
-		data_updated_at: null,
-		usage: {
-			total: {
-				input_tokens: zero("tokens"),
-				output_tokens: zero("tokens"),
-				total_tokens: zero("tokens"),
-				cache_read_tokens: zero("tokens"),
-				cache_creation_tokens: zero("tokens"),
-				cache_hit_ratio: zero("ratio"),
-				model_call_count: zero("count"),
-				tool_call_count: zero("count"),
-				builtin_tool_call_count: zero("count"),
-				mcp_tool_call_count: zero("count"),
-				custom_tool_call_count: zero("count"),
-				turns: zero("count"),
-				steps: zero("count"),
-				interrupt_error_count: zero("count"),
-				model_failed_count: zero("count"),
-				tool_failed_count: zero("count"),
-				runtime_ms: zero("ms"),
-			},
-			models: [],
-			tools: [],
-		},
-	};
-}
-
 function adminContextFixture(url: URL): unknown {
 	if (url.pathname.endsWith("/identity")) return { role: "admin", subject: "admin:admin:usage-fixture" };
 	if (url.pathname.endsWith("/usage/summary")) return summaryFixture();
+	if (url.pathname.endsWith("/usage/trend")) return emptyUsageTrend();
 	if (url.pathname.endsWith("/templates/daily-trend"))
 		return { days: 7, from_day: "2026-10-17", to_day: "2026-10-23", since_day: null, data: [] };
 	if (url.pathname.endsWith("/usage-limits/policy")) {
@@ -223,7 +191,7 @@ test("Session 用量入口展示全部指标，明细支持 Agent 筛选、分�
 	await expect(page.getByRole("heading", { name: "统计成员的会话用量" })).toBeVisible();
 	await expect(page.getByTestId("usage-input_tokens")).toContainText("2,100");
 	await page.getByRole("navigation", { name: "成员会话分页" }).getByRole("button", { name: "下一页" }).click();
-	await expect(page.getByRole("region", { name: "会话用量明细", exact: true })).toContainText("已删除 · 用量保留");
+	await expect(page.getByRole("region", { name: "会话用量明细", exact: true })).toContainText("已删除（用量保留）");
 	await expect(page.getByTestId("usage-input_tokens")).toContainText("2,100");
 	await page.getByLabel("Agent 筛选").click();
 	await page.getByText(/^旧版 Agent B\s*已删除$/).click();
