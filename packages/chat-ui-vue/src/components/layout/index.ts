@@ -188,7 +188,7 @@ export const Layout = defineComponent({
 								),
 						)
 					: null;
-			const shellClass = `flex h-full min-h-0 overflow-hidden bg-[var(--kit-bg)]${props.fitViewport ? " max-md:max-h-[var(--kit-viewport-height,100dvh)]" : ""}${props.className ? ` ${props.className}` : ""}`;
+			const shellClass = `flex h-full min-h-0 overflow-hidden bg-[var(--kit-shell-bg)] ${props.fitViewport ? " max-md:max-h-[var(--kit-viewport-height,100dvh)]" : ""}${props.className ? ` ${props.className}` : ""}`;
 			return h(
 				DialogRoot,
 				{ open: open.value && mobile, "onUpdate:open": (next: boolean) => (open.value = next) },

@@ -2,6 +2,9 @@
 :root {
 	--kit-bg: #ffffff;
 	--kit-bg-subtle: #f6f7fb;
+	/* 整页外壳底色（Layout 根，即员工端 experience-shell 层，2026-11-30 拍板）：中性黑 2% tint，
+	   业务侧不再自行配置；暗色外观映射回页面底色。 */
+	--kit-shell-bg: rgb(20 21 28 / 2%);
 	--kit-fg: #101322;
 	--kit-fg-muted: #5b6478;
 	--kit-border: #e3e6ef;
@@ -16,6 +19,23 @@
 	--kit-heat: #2563eb;
 	--kit-danger: #dc2626;
 	--kit-success: #059669;
+	/* bfal 消息展示还原（2026-11-29 拍板补 token）：思考脉冲紫、正文流光渐变与辉光、
+	   错误卡底/描边、链接语义色；bailian 外观给 bfal 稿值，其余外观走就近近似。 */
+	--kit-thinking: #615ced;
+	--kit-stream-hot: linear-gradient(
+		90deg,
+		#22d3ee 0%,
+		#38bdf8 22%,
+		#6366f1 44%,
+		#a855f7 60%,
+		#6366f1 78%,
+		#22d3ee 100%
+	);
+	--kit-stream-glow: rgb(99 102 241 / 26%);
+	--kit-stream-period: 1.5s;
+	--kit-danger-bg: #fff2f0;
+	--kit-danger-border: #ffccc7;
+	--kit-link: var(--kit-accent);
 	--kit-radius: 14px;
 	--kit-radius-sm: 9px;
 	--kit-radius-composer: 24px;
@@ -44,11 +64,11 @@
 	--kit-warning: #f59e0b;
 	--kit-warning-fg: #b45309;
 	--kit-radius-xs: 3px;
-	/* 技能 chip 拍板形状（ADR-0016）：矩形小圆角，不随主题微调。 */
-	--kit-radius-chip: 6px;
-	/* 技能 chip 拍板色板（chip C 靛蓝 tint）：不随主题 accent 变灰，workspace 下仍按拍板出靛蓝。 */
-	--kit-skill-chip-bg: #eef2ff;
-	--kit-skill-chip-fg: #3730a3;
+	/* 技能 chip 形状（设计稿 Solution 276-13293，替代 ADR-0016 旧拍板）：圆角 8、高 24。 */
+	--kit-radius-chip: 8px;
+	/* 技能 chip 色板（设计稿 Solution 276-13293）：中性灰底 + 百炼蓝字。 */
+	--kit-skill-chip-bg: #14151c0a;
+	--kit-skill-chip-fg: #2564f8;
 	--kit-radius-icon-sm: 10px;
 	--kit-radius-icon: 12px;
 	--kit-text-meta: 11px;
@@ -101,6 +121,7 @@
 	--kit-focus: var(--kit-accent);
 	--kit-bg: #0b0e1a;
 	--kit-bg-subtle: #141a2e;
+	--kit-shell-bg: var(--kit-bg);
 	--kit-fg: #e8ecf8;
 	--kit-fg-muted: #98a2bd;
 	--kit-border: #232b45;
@@ -118,7 +139,9 @@
 	--kit-skeleton-sheen: rgb(255 255 255 / 8%);
 	--kit-shadow: 0 8px 28px rgb(0 0 0 / 45%);
 	--kit-warning-fg: #fcd34d;
-	/* 技能 chip 拍板色板的暗色对应值。 */
+	--kit-danger-bg: rgb(255 77 79 / 12%);
+	--kit-danger-border: rgb(255 77 79 / 32%);
+	/* 技能 chip 暗色：设计稿未提供暗色变体，保留靛蓝 tint。 */
 	--kit-skill-chip-bg: rgb(129 140 248 / 14%);
 	--kit-skill-chip-fg: #a5b4fc;
 }
@@ -153,9 +176,9 @@
 	--kit-radius: 16px;
 	--kit-radius-sm: 10px;
 	--kit-radius-xs: 4px;
-	/* 技能 chip 拍板色板：员工端黑白灰基调下仍按拍板出靛蓝。 */
-	--kit-skill-chip-bg: #eef2ff;
-	--kit-skill-chip-fg: #3730a3;
+	/* 技能 chip 色板：同默认块（设计稿 Solution 276-13293）。 */
+	--kit-skill-chip-bg: #14151c0a;
+	--kit-skill-chip-fg: #2564f8;
 	--kit-radius-icon-sm: 10px;
 	--kit-radius-icon: 12px;
 	--kit-shadow: 0 4px 20px rgb(23 23 23 / 6%), 0 1px 4px rgb(23 23 23 / 4%);
@@ -193,8 +216,10 @@
 	--kit-warning: #d6aa5c;
 	--kit-warning-fg: #e2bb71;
 	--kit-overlay: rgb(0 0 0 / 55%);
+	--kit-danger-bg: rgb(250 148 137 / 14%);
+	--kit-danger-border: rgb(250 148 137 / 34%);
 	--kit-shadow: 0 4px 20px rgb(0 0 0 / 16%), 0 1px 4px rgb(0 0 0 / 12%);
-	/* 技能 chip 拍板色板的暗色对应值（workspace 暗色）。 */
+	/* 技能 chip 暗色：同上，无设计稿，保留靛蓝 tint。 */
 	--kit-skill-chip-bg: rgb(129 140 248 / 14%);
 	--kit-skill-chip-fg: #a5b4fc;
 }
@@ -216,8 +241,10 @@
 	--kit-accent-fg: #ffffff;
 	--kit-focus: #2564f8;
 	--kit-nav-active: #14151c0f;
-	--kit-user-bubble: #f5f5f5;
+	/* 用户气泡按 bfal 稿还原：浅蓝实底 #e3efff（原中性灰 #f5f5f5）。 */
+	--kit-user-bubble: #e3efff;
 	--kit-assistant-bubble: #fafafa;
+	--kit-link: #2564f8;
 	/* 产物卡渐变（设计稿 322:21710 渲染态逐 stop 取值）：顶部蓝 tint 50% → 底部白。 */
 	--kit-artifact-bg: linear-gradient(180deg, #f0f7ff80 0%, #ffffff 100%);
 	--kit-heat: #2564f8;
@@ -355,6 +382,25 @@
 	}
 	to {
 		background-position: -200% 50%;
+	}
+}
+
+/* 正文流式出字：热区渐变流动（消费 --kit-stream-hot/--kit-stream-period）与光标闪烁。 */
+@keyframes kit-stream-flow {
+	from {
+		background-position: 0% 50%;
+	}
+	to {
+		background-position: -200% 50%;
+	}
+}
+@keyframes kit-caret-blink {
+	0%,
+	100% {
+		opacity: 1;
+	}
+	50% {
+		opacity: 0;
 	}
 }
 

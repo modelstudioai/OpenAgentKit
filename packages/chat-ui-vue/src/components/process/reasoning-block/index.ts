@@ -25,7 +25,13 @@ export const ReasoningBlock = defineComponent({
 		const state = computed(() =>
 			props.status === "streaming" ? "running" : props.status === "failed" ? "failed" : props.status ? "done" : "idle",
 		);
-		const verb = computed(() => (props.status ? strings.value[props.status] : strings.value.title));
+		const verb = computed(() =>
+			props.status === "failed"
+				? strings.value.failed
+				: props.status === "interrupted"
+					? strings.value.interrupted
+					: strings.value.label,
+		);
 		return () =>
 			h(
 				ProcessStep,

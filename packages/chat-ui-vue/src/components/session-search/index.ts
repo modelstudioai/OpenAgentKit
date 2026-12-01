@@ -194,7 +194,7 @@ export const SessionSearchDialog = defineComponent({
 										"div",
 										{
 											class:
-												"flex h-10 shrink-0 items-center gap-2 rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-3 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-within:border-[var(--kit-fg-muted)]",
+												"flex h-10 shrink-0 items-center gap-2 rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-3 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none",
 										},
 										[
 											searchGlyph(),

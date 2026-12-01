@@ -35,6 +35,8 @@ export {
 	BookIcon,
 	BrainIcon,
 	BrandBilibiliIcon,
+	BrandGithubIcon,
+	DownloadIcon,
 	EditIcon,
 	FileDescriptionIcon,
 	type IconProps,

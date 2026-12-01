@@ -736,7 +736,7 @@ export const Sender = defineComponent({
 		const renderLayout = (editor: VNode) =>
 			props.variant === "workspace"
 				? [
-						h("div", { class: "flex min-w-0 px-3 pt-3" }, [editor]),
+						h("div", { class: "flex min-w-0 flex-1 px-3 pt-3" }, [editor]),
 						h("div", { class: "flex min-w-0 items-center justify-between gap-3 px-3 pb-3 pt-2" }, [
 							h("div", { class: cx("flex min-w-0 flex-1 flex-wrap items-center gap-2", props.classNames.prefix) }, [
 								slots.prefix?.(),
@@ -757,7 +757,10 @@ export const Sender = defineComponent({
 		return () => {
 			const rootClass = cx(
 				"relative flex min-w-0 flex-col border border-[var(--kit-border)] shadow-[var(--kit-shadow)]",
-				props.variant === "workspace" ? "rounded-[var(--kit-radius-composer)]" : "rounded-[var(--kit-radius)]",
+				/* workspace 默认高 150（设计定值）：富余由编辑区 flex-1 吸收，正文增长仍按 rows 撑开。 */
+				props.variant === "workspace"
+					? "min-h-[150px] rounded-[var(--kit-radius-composer)]"
+					: "rounded-[var(--kit-radius)]",
 				props.disabled ? "bg-[var(--kit-bg-subtle)]" : "bg-[var(--kit-surface)]",
 				props.glow && (props.variant === "workspace" ? "kit-sender-glow kit-sender-glow--composer" : "kit-sender-glow"),
 				props.className,
