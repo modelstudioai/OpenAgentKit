@@ -3,7 +3,7 @@ title: 快速开始
 description: 一键引导 Mock 或真实百炼配置，生成管理员令牌并启动本地服务
 ---
 
-运行 `pnpm start` 即可完成首次配置并启动本地服务。可选择 **Mock**（无需百炼凭据）或
+运行 `pnpm start:dev` 即可完成首次配置并启动本地服务。可选择 **Mock**（无需百炼凭据）或
 **真实百炼**。macOS / Linux 的开发入口在未指定认证模式和 issuer 时会自动配置本地 Keycloak SSO。
 
 ## 安装并启动
@@ -12,27 +12,28 @@ description: 一键引导 Mock 或真实百炼配置，生成管理员令牌并�
 
 ```bash
 pnpm install
-pnpm start
+pnpm start:dev
 ```
 
-根目录没有 `.env` 时，终端会引导选择：
+根目录没有 `.env.development` 和旧 `.env` 时，终端会引导选择：
 
 - **Mock**：直接回车或选择 `1`，无需云凭据，使用内置模拟网关。
 - **真实百炼**：选择 `2`，输入 API Key（输入不回显），然后填写 Workspace ID 或 Base URL。
 
-启动器从 `.env.example` 创建 `.env`，自动生成 32 字节安全随机数作为管理员令牌（64 个十六进制字符），
+启动器从 `.env.example` 创建 `.env.development`，自动生成 32 字节安全随机数作为管理员令牌（64 个十六进制字符），
 并限制新文件仅当前用户可读写。引导完成后会先构建所需工作区依赖，再启动 server、体验页和管理端。
-中途按 Ctrl+C 会取消引导，不生成半份配置；可重新运行 `pnpm start`。
+中途按 Ctrl+C 会取消引导，不生成半份配置；可重新运行 `pnpm start:dev`。
 
-**已有 `.env` 时直接复用整个文件**，不再询问模式、不替换令牌或补写字段。
+**已有 `.env.development` 时直接复用整个文件**，不再询问模式、不替换令牌或补写字段。
+只有旧 `.env` 时，开发命令会把它的原始内容复制到缺失的 `.env.development` 和 `.env.production`，不覆盖已有模式文件，也不删除 `.env`。
 已有配置不完整时请手动补齐；切换模式或修改配置后需重启服务。
-根 `.env` 的非空值覆盖 shell 同名变量。填入 Workspace ID 或 Base URL 后，另一地址字段的显式空值
+`.env.development` 的非空值覆盖 shell 同名变量。填入 Workspace ID 或 Base URL 后，另一地址字段的显式空值
 也会覆盖 shell 继承值。启动日志只打印被覆盖的变量名。
 
 新生成的 Mock 配置使用 `.scratch/local-demo/data`，真实百炼配置使用 `.data`，用于隔离两种模式的数据。
 重复体验时保留相应目录即可沿用已有模版和成员。
 
-`ADMIN_TOKEN` 是管理端的登录密钥，相当于管理员密码。生成后请从本地根 `.env` 的
+`ADMIN_TOKEN` 是管理端的登录密钥，相当于管理员密码。生成后请从 `.env.development` 的
 `ADMIN_TOKEN` 字段读取并用于登录；终端不会打印令牌原文。使用 SSO 时，先在 Keycloak 创建员工账号，
 再在 Kit 管理端的「成员」页通过「企业绑定」关联成员。
 
@@ -55,9 +56,10 @@ curl http://localhost:8787/healthz
 此时管理端显示令牌登录页，体验页按认证模式显示企业登录或成员登录。
 健康检查只证明服务已启动，真实百炼凭据和云端对话仍需在实际使用时验证。
 
-后续启动继续执行 `pnpm start`。需要指定目标时使用 `pnpm start server web`；
-开发者也可使用 `pnpm dev` 启动默认四个目标（server / web / web-vue / console），
+后续开发继续执行 `pnpm start:dev`。需要指定目标时使用 `pnpm start:dev server web`。
+`pnpm dev` 启动默认四个目标（server / web / web-vue / console），
 文档站用 `pnpm dev storybook` 单独启动；或用 `pnpm dev server web console` 只起应用。
+已有 `.env.production` 时，`pnpm start` 只构建并启动服务端，不进入开发引导，也不启动体验页和管理端。
 `pnpm setup` 是可选的 Git hooks 安装命令，不负责生成配置。
 
 ## 接下来

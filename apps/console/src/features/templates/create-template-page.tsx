@@ -92,8 +92,9 @@ export function CreateTemplatePage(props: Props) {
 				</div>
 			</section>
 		);
+	// 表单淡入只改变透明度，让固定底栏始终以视口为基准。
 	return (
-		<div className="space-y-4 animate-(--kit-animate-in)">
+		<div className="space-y-4 animate-(--kit-animate-overlay-in)">
 			{preset ? (
 				<Alert type="success" showIcon title={t("create.presetImported", { name: preset.remote_agent_name })} />
 			) : null}

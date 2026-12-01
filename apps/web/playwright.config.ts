@@ -52,6 +52,7 @@ export default defineConfig({
 			url: "http://localhost:8787/healthz",
 			timeout: 30_000,
 			env: {
+				KIT_ENV_FILE: "off",
 				KIT_GATEWAY: "mock",
 				KIT_AUTH_MODE: "anonymous",
 				ADMIN_TOKEN: "e2e-token",
