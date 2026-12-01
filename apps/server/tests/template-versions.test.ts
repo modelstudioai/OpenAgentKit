@@ -338,7 +338,7 @@ describe("模版版本", () => {
 		const original = db
 			.prepare("SELECT config_json,created_at FROM kit_templates WHERE template_id=?")
 			.get(template.template_id);
-		// 新架构用 CHECK(version>0) 约束，SQLite 拒绝 DROP COLUMN：按 035 后形状整表重建去掉该列再触发重放。
+		// 新架构用 CHECK(version>0) 约束，SQLite 拒绝 DROP COLUMN：按 037 后形状整表重建去掉该列再触发重放。
 		db.exec(`PRAGMA foreign_keys=OFF;
 			DROP TABLE kit_template_versions;
 			CREATE TABLE kit_templates_legacy (

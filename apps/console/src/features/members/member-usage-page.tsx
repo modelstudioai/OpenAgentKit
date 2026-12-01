@@ -7,8 +7,8 @@ import type {
 	UsageToolRow,
 } from "@openagentkit/sdk/protocol";
 import type { TableColumnsType } from "antd";
-import type { TFunction } from "i18next";
 import { Button, Empty, Popover, Result, Spin, Table, Tabs, Tag } from "antd";
+import type { TFunction } from "i18next";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { createAdminClient } from "../../lib/admin/index.ts";
@@ -78,7 +78,11 @@ function modelColumns(t: TFunction<"members">): TableColumnsType<UsageModelRow> 
 			render: (value: string | null) => value ?? t("columnsModel.unattributed"),
 		},
 		{ title: t("columnsModel.callCount"), align: "right", render: (_, row) => countText(row.usage.call_count.value) },
-		{ title: t("columnsModel.failedCount"), align: "right", render: (_, row) => countText(row.usage.failed_count.value) },
+		{
+			title: t("columnsModel.failedCount"),
+			align: "right",
+			render: (_, row) => countText(row.usage.failed_count.value),
+		},
 		{
 			title: t("columnsModel.input"),
 			align: "right",
@@ -131,7 +135,11 @@ function toolColumns(t: TFunction<"members">): TableColumnsType<UsageToolRow> {
 			render: (value: string | null) => value ?? t("columnsTool.unknown"),
 		},
 		{ title: t("columnsModel.callCount"), align: "right", render: (_, row) => countText(row.usage.call_count.value) },
-		{ title: t("columnsModel.failedCount"), align: "right", render: (_, row) => countText(row.usage.failed_count.value) },
+		{
+			title: t("columnsModel.failedCount"),
+			align: "right",
+			render: (_, row) => countText(row.usage.failed_count.value),
+		},
 	];
 }
 
@@ -294,7 +302,11 @@ function SessionStatCards({ session }: { session: MemberSessionUsage }) {
 		{ label: t("common:metrics.cacheRead"), value: metrics.cache_read_input_tokens ?? null },
 		{ label: t("common:metrics.cacheWrite"), value: metrics.cache_creation_input_tokens ?? null },
 		{ label: t("usagePage.statActiveTime"), value: metrics.active_seconds ?? null, unit: t("usagePage.unitSeconds") },
-		{ label: t("usagePage.statSessionTime"), value: metrics.duration_seconds ?? null, unit: t("usagePage.unitSeconds") },
+		{
+			label: t("usagePage.statSessionTime"),
+			value: metrics.duration_seconds ?? null,
+			unit: t("usagePage.unitSeconds"),
+		},
 	];
 	return (
 		<dl className={styles.metricsGrid}>
@@ -418,7 +430,9 @@ function SessionUsageDetail({
 							<code className={styles.sdCode} title={selected.session_id}>
 								{shortId(selected.session_id)}
 							</code>{" "}
-							· {selected.agent_slug} · {selected.status || "—"} · {t("capture.created", { time: captureTime(selected.created_at, t) })} · {t("capture.capturedAt", { time: captureTime(selected.captured_at, t) })}
+							· {selected.agent_slug} · {selected.status || "—"} ·{" "}
+							{t("capture.created", { time: captureTime(selected.created_at, t) })} ·{" "}
+							{t("capture.capturedAt", { time: captureTime(selected.captured_at, t) })}
 						</p>
 						<SessionStatCards session={selected} />
 						<SessionUsageTelemetry sessionId={selected.session_id} deleted={Boolean(selected.deleted_at)} />
@@ -536,17 +550,31 @@ export function MemberUsagePage({
 						<>
 							<span className={styles.headSpacer} />
 							<span className={styles.headMeta} role="status">
-								{t("usagePage.summarySessions", { count: summary.session_count, deleted: summary.deleted_session_count })} ·{" "}
+								{t("usagePage.summarySessions", {
+									count: summary.session_count,
+									deleted: summary.deleted_session_count,
+								})}{" "}
+								·{" "}
 								{refreshing
-									? t("usagePage.progressRefreshing", { completed: summary.completed_sessions, total: summary.session_count })
-									: t("usagePage.progressDone", { completed: summary.completed_sessions, total: summary.session_count })} ·{" "}
-								{t("usagePage.lastCollected", { time: captureTime(summary.refreshed_at, t) })}
+									? t("usagePage.progressRefreshing", {
+											completed: summary.completed_sessions,
+											total: summary.session_count,
+										})
+									: t("usagePage.progressDone", {
+											completed: summary.completed_sessions,
+											total: summary.session_count,
+										})}{" "}
+								· {t("usagePage.lastCollected", { time: captureTime(summary.refreshed_at, t) })}
 							</span>
 						</>
 					) : null}
 				</div>
 				{usage.error && (
-					<Result status="error" title={usage.error} extra={<Button onClick={usage.retry}>{t("usagePage.retry")}</Button>} />
+					<Result
+						status="error"
+						title={usage.error}
+						extra={<Button onClick={usage.retry}>{t("usagePage.retry")}</Button>}
+					/>
 				)}
 				{summary ? (
 					<MemberSummary summary={summary} />

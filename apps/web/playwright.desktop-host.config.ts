@@ -39,6 +39,7 @@ export default defineConfig({
 			timeout: 30_000,
 			reuseExistingServer: false,
 			env: {
+				KIT_ENV_FILE: "off",
 				KIT_GATEWAY: "mock",
 				KIT_AUTH_MODE: "anonymous",
 				ADMIN_TOKEN: "e2e-token",

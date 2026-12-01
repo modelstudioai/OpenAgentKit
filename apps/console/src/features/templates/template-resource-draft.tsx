@@ -41,7 +41,7 @@ function useResourceDraft() {
 						localStorage.setItem(storageKey, cleanupKey);
 						return { release, cleanupKey };
 					} catch {
-						release();
+						void release();
 						throw new TemplateResourceDraftUnavailableError(
 							i18n.getFixedT(null, "templates")("resourceDraft.storageError"),
 						);
@@ -95,6 +95,7 @@ function useResourceDraft() {
 		ensureDraft: owner.ensureDraft,
 		readActive: owner.readActive,
 		accept: owner.accept,
+		leave: owner.leave,
 	};
 }
 

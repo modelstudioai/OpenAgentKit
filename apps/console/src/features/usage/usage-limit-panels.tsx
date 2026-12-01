@@ -1,7 +1,7 @@
 import { ReloadOutlined } from "@ant-design/icons";
 import type { UsageLimitDayState, UsageLimitMetricState } from "@openagentkit/sdk/protocol";
-import type { TFunction } from "i18next";
 import { Button, Popover, Progress, Result, Tag, Tooltip } from "antd";
+import type { TFunction } from "i18next";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type AdminClient, createAdminClient } from "../../lib/admin/index.ts";
@@ -200,14 +200,10 @@ function PeriodUsageStatus({
 					metric={active.tokens}
 					unit="Token"
 					limitText={
-						period === "day"
-							? dayFallbackText(view.day_state.tokens.limit, view.tokens.limit, "Token", t)
-							: undefined
+						period === "day" ? dayFallbackText(view.day_state.tokens.limit, view.tokens.limit, "Token", t) : undefined
 					}
 					remainingText={
-						period === "day"
-							? dayFallbackText(view.day_state.tokens.limit, view.tokens.limit, "Token", t)
-							: undefined
+						period === "day" ? dayFallbackText(view.day_state.tokens.limit, view.tokens.limit, "Token", t) : undefined
 					}
 				/>
 				<MetricBalance
@@ -369,7 +365,11 @@ function LimitOverview({ current, period }: { current: MemberUsageLimitView; per
 					sub={t("limits.runtimeSub")}
 					unit={t("unitSeconds")}
 					metric={active.seconds}
-					limitText={fallbackFor(current.day_state.active_seconds.limit, current.active_seconds.limit, t("unitSeconds"))}
+					limitText={fallbackFor(
+						current.day_state.active_seconds.limit,
+						current.active_seconds.limit,
+						t("unitSeconds"),
+					)}
 				/>
 			</div>
 			<p className={styles.limitMeta}>
@@ -380,7 +380,11 @@ function LimitOverview({ current, period }: { current: MemberUsageLimitView; per
 					started: timeText(current.accounting_started_at, t),
 					updated: timeText(current.refreshed_at, t),
 				})}
-				<Popover content={<span className={styles.preLine}>{t("limitNotice")}</span>} title={t("limits.rulesTitle")} trigger="click">
+				<Popover
+					content={<span className={styles.preLine}>{t("limitNotice")}</span>}
+					title={t("limits.rulesTitle")}
+					trigger="click"
+				>
 					<button type="button" className={styles.popLink}>
 						{t("limits.rulesButton")}
 					</button>

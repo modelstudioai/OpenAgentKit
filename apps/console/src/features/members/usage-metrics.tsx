@@ -1,7 +1,7 @@
 import { InfoCircleOutlined } from "@ant-design/icons";
 import type { MemberSessionUsage, MemberUsageSummary } from "@openagentkit/sdk/protocol";
-import type { TFunction } from "i18next";
 import { Tooltip } from "antd";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { StatCard, StatCell } from "../../lib/stat-card.tsx";
 
@@ -87,7 +87,9 @@ export function UsageMetrics({ summary }: { summary: Pick<MemberUsageSummary, "m
 								value={metric.value}
 								hint={
 									metric.covered_sessions < summary.session_count ? (
-										<span className={styles.partialHint}>{coverage} · {t("collection.partial")}</span>
+										<span className={styles.partialHint}>
+											{coverage} · {t("collection.partial")}
+										</span>
 									) : (
 										coverage
 									)

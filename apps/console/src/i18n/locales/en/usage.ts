@@ -22,7 +22,8 @@ export default {
 		tokenSub: "input + output",
 		runtimeLabel: "Run time",
 		runtimeSub: "execution time only",
-		rowMeta: "{{key}} (UTC {{period}}) · Next reset {{reset}} UTC · Metering started {{started}} · Last updated {{updated}} UTC",
+		rowMeta:
+			"{{key}} (UTC {{period}}) · Next reset {{reset}} UTC · Metering started {{started}} · Last updated {{updated}} UTC",
 		progressAria: "{{label}} usage progress",
 		rulesTitle: "Limit rules",
 		rulesButton: "Rules",

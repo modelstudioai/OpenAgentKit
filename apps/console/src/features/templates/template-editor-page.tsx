@@ -41,9 +41,11 @@ import type { VaultFormHandle } from "./use-template-vault-form.ts";
 
 /** 新建与编辑共用配置、预览调试两步；先发布本批资源，再调试和保存远端引用。 */
 export function TemplateEditorPage(props: TemplateEditorProps) {
+	const [formVersion, setFormVersion] = useState(0);
+	const resetForm = useCallback(() => setFormVersion((value) => value + 1), []);
 	return (
-		<TemplateLocalResourcesProvider>
-			<TemplateEditorForm {...props} />
+		<TemplateLocalResourcesProvider key={formVersion}>
+			<TemplateEditorForm {...props} onPublishFailed={resetForm} />
 		</TemplateLocalResourcesProvider>
 	);
 }
@@ -64,7 +66,8 @@ function TemplateEditorForm({
 	initialDisplay,
 	onImportPreset,
 	onCancel,
-}: TemplateEditorProps) {
+	onPublishFailed,
+}: TemplateEditorProps & { onPublishFailed: () => void }) {
 	const { t } = useTranslation("templates");
 	const { route, complete } = useConsoleRoute();
 	const [initialDraft] = useState(() => createTemplateDraft(initialTemplate, initialPresetPack, initialDisplay));
@@ -172,6 +175,7 @@ function TemplateEditorForm({
 					setStep("config");
 					setRestoreNameFocus(true);
 				}}
+				onPublishFailed={onPublishFailed}
 				category={category}
 				presentation={presentation}
 				selection={{

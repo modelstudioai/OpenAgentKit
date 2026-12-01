@@ -472,7 +472,9 @@ function TrendContent({ trend, metric, currentKey }: { trend: UsageTrend; metric
 				{" – "}
 				{bucketLabel(trend.granularity, bucketKey(trend.granularity, Date.parse(trend.query_range.end_time) - 1))}
 				{trend.data_updated_at
-					? t("trend.dataUpdatedAt", { time: new Date(trend.data_updated_at).toLocaleString("zh-CN", { hour12: false }) })
+					? t("trend.dataUpdatedAt", {
+							time: new Date(trend.data_updated_at).toLocaleString("zh-CN", { hour12: false }),
+						})
 					: t("trend.noDataYet")}
 			</p>
 		</>

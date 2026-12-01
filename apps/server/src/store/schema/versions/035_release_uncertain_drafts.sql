@@ -25,8 +25,8 @@ CREATE TABLE "catalog_agents" (
   "vault_ids_json" TEXT NOT NULL DEFAULT '[]',
   "agent_version" INTEGER,
   "listed_at" TEXT,
-  "deleted_at" TEXT,
   PRIMARY KEY ("id"),
+  UNIQUE ("slug"),
   CHECK (agent_version > 0)
 );
 
@@ -102,6 +102,25 @@ CREATE TABLE "kit_members" (
 
 CREATE INDEX "idx_members_created" ON "kit_members" ("created_at", "member_id");
 
+CREATE TABLE "kit_oidc_member_bindings" (
+  "subject_key" TEXT NOT NULL,
+  "issuer_key" TEXT NOT NULL,
+  "member_id" TEXT NOT NULL,
+  "subject" TEXT NOT NULL,
+  "bound_at" TEXT NOT NULL,
+  PRIMARY KEY ("subject_key"),
+  UNIQUE ("issuer_key", "member_id"),
+  FOREIGN KEY ("member_id") REFERENCES "kit_members" ("member_id")
+);
+
+CREATE TABLE "kit_oidc_token_revocations" (
+  "token_hash" TEXT NOT NULL,
+  "expires_at" TEXT NOT NULL,
+  PRIMARY KEY ("token_hash")
+);
+
+CREATE INDEX "idx_oidc_token_revocations_expiry" ON "kit_oidc_token_revocations" ("expires_at");
+
 CREATE TABLE "kit_group_members" (
   "group_id" TEXT NOT NULL,
   "member_id" TEXT NOT NULL,
@@ -154,7 +173,7 @@ CREATE TABLE "kit_resource_drafts" (
   CHECK (phase IN ('editable','executing','uncertain','succeeded'))
 );
 
-CREATE UNIQUE INDEX "idx_resource_drafts_active_owner" ON "kit_resource_drafts" ("owner") WHERE status != 'published' OR cleanup_pending = 1;
+CREATE UNIQUE INDEX "idx_resource_drafts_active_owner" ON "kit_resource_drafts" ("owner") WHERE phase IN ('editable', 'executing') OR cleanup_pending = 1;
 
 CREATE TABLE "kit_resource_draft_documents" (
   "draft_id" TEXT,
@@ -248,8 +267,8 @@ CREATE TABLE "kit_templates" (
   "created_at" TEXT NOT NULL,
   "version" INTEGER NOT NULL DEFAULT 1,
   "updated_at" TEXT NOT NULL DEFAULT '',
-  "deleted_at" TEXT,
   PRIMARY KEY ("template_id"),
+  UNIQUE ("name"),
   CHECK (version > 0)
 );
 
@@ -453,7 +472,3 @@ CREATE UNIQUE INDEX "idx_usage_turns_idempotency" ON "usage_turns" ("session_id"
 CREATE INDEX "idx_usage_turns_month_agent" ON "usage_turns" ("month", "agent_slug");
 
 CREATE INDEX "idx_usage_turns_subject_month" ON "usage_turns" ("subject_id", "month");
-
-CREATE UNIQUE INDEX "idx_catalog_agents_slug_active" ON "catalog_agents" ("slug") WHERE deleted_at IS NULL;
-
-CREATE UNIQUE INDEX "idx_kit_templates_name_active" ON "kit_templates" ("name") WHERE deleted_at IS NULL;

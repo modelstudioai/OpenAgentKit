@@ -11,7 +11,7 @@ import { migrateSqliteSchema } from "../src/store/db.ts";
 import { connectMysql } from "../src/store/mysql.ts";
 import { connectPostgres } from "../src/store/postgres.ts";
 import { type ExternalDialect, externalTableNames, type MigrationConnection } from "../src/store/schema/catalog.ts";
-import { compileChange, readDefinition } from "../src/store/schema/changes.ts";
+import { compileChange, parseExplicit, readDefinition } from "../src/store/schema/changes.ts";
 import { buildArtifacts } from "../src/store/schema/generate.ts";
 import { program as mysqlProgram } from "../src/store/schema/generated/mysql.ts";
 import { program as postgresProgram } from "../src/store/schema/generated/postgres.ts";
@@ -24,26 +24,16 @@ import { sqliteHistory } from "../src/store/sqlite-history.ts";
 import { mysqlSchema } from "./fixtures/before-shared-mysql.ts";
 import { postgresSchema } from "./fixtures/before-shared-postgres.ts";
 
-// 合成变更注入到两份底稿：基线链（buildArtifacts 断言）从历史基线编译，apply 链从现行定义末端编译。
-// 历史基线结构 == 033 版本快照（033 为纯数据迁移）；现行共享定义 == 已登记版本链末端。
-const baselineSql = readFileSync(
-	new URL("../src/store/schema/versions/033_openagentkit_default_branding.sql", import.meta.url),
-	"utf8",
-);
-const currentSql = readFileSync(new URL("../src/store/schema/definition.sql", import.meta.url), "utf8");
+const original = readFileSync(new URL("../src/store/schema/definition.sql", import.meta.url), "utf8");
 const label = "O'Brien \\ data";
-const inject = (sql: string) =>
-	sql.replace(
+const added =
+	original.replace(
 		'CREATE TABLE "kit_members" (\n',
 		`CREATE TABLE "kit_members" (\n  "remark" TEXT,\n  "label" VARCHAR(32) NOT NULL DEFAULT '${label.replaceAll("'", "''")}',\n`,
 	) +
 	'\nCREATE INDEX "idx_members_remark" ON "kit_members" ("remark");\n' +
 	'CREATE TABLE "kit_migration_notes" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "note" TEXT);\n';
-const rename = (sql: string) => sql.replace('"remark" TEXT', '"note" TEXT').replace('("remark")', '("note")');
-const added = inject(baselineSql);
-const renamed = rename(added);
-const currentAdded = inject(currentSql);
-const currentRenamed = rename(currentAdded);
+const renamed = added.replace('"remark" TEXT', '"note" TEXT').replace('("remark")', '("note")');
 const renameSql = "ALTER TABLE kit_members RENAME COLUMN remark TO note";
 const backfillSql = "UPDATE kit_members SET note = 'legacy' WHERE note IS NULL";
 const explicit = {
@@ -52,15 +42,16 @@ const explicit = {
 		{ kind: "data" as const, sqlite: backfillSql, mysql: backfillSql, postgres: backfillSql },
 	],
 };
+const nextVersion = Number.parseInt(manifest.at(-1)!.id, 10) + 1;
 const versions = [
-	{ id: "034_add_member_remark", sql: added },
-	{ id: "035_rename_remark", sql: renamed, explicit },
+	{ id: `${String(nextVersion).padStart(3, "0")}_add_member_remark`, sql: added },
+	{ id: `${String(nextVersion + 1).padStart(3, "0")}_rename_remark`, sql: renamed, explicit },
 ];
 
 function withUpgrades(program: MigrationProgram, dialect: "sqlite" | ExternalDialect): MigrationProgram {
-	const before = readDefinition(currentSql);
-	const middle = readDefinition(currentAdded);
-	const final = readDefinition(currentRenamed);
+	const before = readDefinition(original);
+	const middle = readDefinition(added);
+	const final = readDefinition(renamed);
 	return {
 		...program,
 		upgrades: [
@@ -73,14 +64,24 @@ function withUpgrades(program: MigrationProgram, dialect: "sqlite" | ExternalDia
 }
 
 it("共享定义生成三库新增列、索引及显式迁移，未生成变更由检查检出", () => {
+	const versionDirectory = new URL("../src/store/schema/versions/", import.meta.url);
+	const registered = manifest
+		.filter(({ source }) => source === "version")
+		.map(({ id, steps }) => {
+			const sql = readFileSync(new URL(`${id}.sql`, versionDirectory), "utf8");
+			const explicit = steps
+				? parseExplicit(JSON.parse(readFileSync(new URL(`${id}.steps.json`, versionDirectory), "utf8")))
+				: undefined;
+			return { id, sql, explicit };
+		});
 	expect(() => buildArtifacts([], added)).toThrow(/未生成/);
-	expect(() => buildArtifacts(versions.slice(0, 1), renamed)).toThrow(/未生成/);
-	expect(() => buildArtifacts([{ id: "033_remove", sql: renamed }], renamed)).not.toThrow();
+	expect(() => buildArtifacts([...registered, versions[0]!], renamed)).toThrow(/未生成/);
+	expect(() => buildArtifacts([...registered, { id: "remark_removed", sql: renamed }], renamed)).not.toThrow();
 	expect(() => compileChange("035_rename", readDefinition(added), readDefinition(renamed))).toThrow(/显式/);
-	const artifacts = buildArtifacts(versions, renamed);
+	const artifacts = buildArtifacts([...registered, ...versions], renamed);
 	for (const dialect of ["sqlite", "mysql", "postgres"]) {
 		const migrations = artifacts.get(`generated/migrations.${dialect}.sql`);
-		expect(migrations).toContain("-- 034_add_member_remark");
+		expect(migrations).toContain(`-- ${versions[0]!.id}`);
 		expect(migrations).toMatch(/ADD COLUMN ["\x60]remark/);
 		expect(migrations).toContain("idx_members_remark");
 		expect(migrations).toMatch(/CREATE TABLE ["\x60]kit_migration_notes/);
@@ -156,6 +157,36 @@ it("SQLite 升级保留额外的非唯一索引并继续校验已登记索引和
 		expect(() => migrateSqliteSchema(db, upgraded)).toThrow(/kit_members.*indexes/);
 		db.exec("DROP INDEX local_members_unique_name; DROP INDEX idx_members_remark;");
 		expect(() => migrateSqliteSchema(db, upgraded)).toThrow(/kit_members.*indexes/);
+	} finally {
+		db.close();
+	}
+});
+
+it("SQLite 升级保留待核对声明，并允许同一管理员新建一个活跃批次", () => {
+	const db = new DatabaseSync(":memory:");
+	try {
+		const previousId = "034_oidc_member_auth";
+		const previous = readDefinition(
+			readFileSync(new URL(`../src/store/schema/versions/${previousId}.sql`, import.meta.url), "utf8"),
+		);
+		migrateSqliteSchema(db, {
+			...sqliteProgram,
+			upgrades: sqliteProgram.upgrades.filter(({ id }) => id <= previousId),
+			current: previous,
+		});
+		const insert = db.prepare(
+			"INSERT INTO kit_resource_drafts (draft_id, owner, status, phase, created_at, updated_at, engine) VALUES (?, 'admin', ?, ?, '', '', 'yaml')",
+		);
+		insert.run("failed", "failed", "uncertain");
+		db.prepare("INSERT INTO kit_resource_draft_documents (draft_id, yaml) VALUES (?, ?)").run("failed", "agents: {}");
+		expect(() => insert.run("next", "draft", "editable")).toThrow(/UNIQUE/);
+
+		migrateSqliteSchema(db);
+		insert.run("next", "draft", "editable");
+		expect(() => insert.run("duplicate", "draft", "editable")).toThrow(/UNIQUE/);
+		expect(db.prepare("SELECT yaml FROM kit_resource_draft_documents WHERE draft_id = 'failed'").get()).toEqual({
+			yaml: "agents: {}",
+		});
 	} finally {
 		db.close();
 	}
@@ -398,11 +429,8 @@ for (const [dialect, url, program] of [
 				);
 				const db = await fixture.connect();
 				try {
-					expect(await db.all("SELECT id FROM _kit_migrations ORDER BY id")).toEqual([
-						{ id },
-						...program.upgrades.map(({ id: upgradeId }) => ({ id: upgradeId })),
-						{ id: "kit_history_adopted" },
-					]);
+					const expectedIds = [id, "kit_history_adopted", ...program.upgrades.map((upgrade) => upgrade.id)].sort();
+					expect(await db.all("SELECT id FROM _kit_migrations ORDER BY id")).toEqual(expectedIds.map((id) => ({ id })));
 					expect(await db.get("SELECT monthly_credits FROM quota_policy WHERE id = 1")).toMatchObject({
 						monthly_credits: 321,
 					});
@@ -452,3 +480,50 @@ for (const [dialect, url, program] of [
 		45_000,
 	);
 }
+
+const mysqlUrl = process.env.KIT_TEST_MYSQL_URL;
+it.skipIf(!mysqlUrl)(
+	"MySQL 恢复曾因 OIDC TEXT 键建表失败的迁移，修复过程中断后仍可重启",
+	async () => {
+		const fixture = await openExternal("mysql", mysqlUrl!);
+		const id = "034_oidc_member_auth";
+		const beforeOidc = mysqlProgram.upgrades.findIndex((upgrade) => upgrade.id === id);
+		try {
+			expect(beforeOidc).toBeGreaterThan(0);
+			const previousId = mysqlProgram.upgrades[beforeOidc - 1]!.id;
+			const previous = readDefinition(
+				readFileSync(new URL(`../src/store/schema/versions/${previousId}.sql`, import.meta.url), "utf8"),
+			);
+			await fixture.run({
+				...mysqlProgram,
+				upgrades: mysqlProgram.upgrades.slice(0, beforeOidc),
+				current: forDialect(previous, "mysql"),
+			});
+			await fixture.db.execute(
+				"INSERT INTO _kit_migration_progress (slot, id, step_index, inflight, fingerprint) VALUES (1, ?, 0, 1, ?)",
+				id,
+				"bf9eb32864267c249db7ef954829ded485e42a9532af3fee04b95de4ac45a9b4",
+			);
+			await expect(
+				fixture.run(mysqlProgram, {
+					...fixture.db,
+					async execute(sql, ...values) {
+						await fixture.db.execute(sql, ...values);
+						if (sql.startsWith("CREATE TABLE `kit_oidc_member_bindings`")) throw new Error("injected interruption");
+					},
+				}),
+			).rejects.toThrow(/034_oidc_member_auth 第 1 步失败/);
+			const db = await fixture.connect();
+			try {
+				expect(await db.all("SELECT id FROM _kit_migrations WHERE id = ?", id)).toEqual([{ id }]);
+				expect(await db.all("SELECT id FROM _kit_migration_progress")).toEqual([]);
+				expect(await db.all("SELECT subject_key FROM kit_oidc_member_bindings")).toEqual([]);
+			} finally {
+				await db.close();
+			}
+		} finally {
+			await fixture.close();
+		}
+	},
+	45_000,
+);

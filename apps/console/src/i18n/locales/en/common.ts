@@ -13,7 +13,8 @@ export default {
 		activeSeconds: "Execution time (s)",
 		durationSeconds: "Session time (s)",
 		notes: {
-			inputTokens: "Total input-side tokens. Whether cache tokens are included in input tokens is decided by the provider; they are not summed here.",
+			inputTokens:
+				"Total input-side tokens. Whether cache tokens are included in input tokens is decided by the provider; they are not summed here.",
 			outputTokens: "Total output-side tokens.",
 			cacheRead: "Tokens read from cache hits.",
 			cacheWrite: "Tokens written when creating cache.",

@@ -102,6 +102,25 @@ CREATE TABLE "kit_members" (
 
 CREATE INDEX "idx_members_created" ON "kit_members" ("created_at", "member_id");
 
+CREATE TABLE "kit_oidc_member_bindings" (
+  "subject_key" TEXT NOT NULL,
+  "issuer_key" TEXT NOT NULL,
+  "member_id" TEXT NOT NULL,
+  "subject" TEXT NOT NULL,
+  "bound_at" TEXT NOT NULL,
+  PRIMARY KEY ("subject_key"),
+  UNIQUE ("issuer_key", "member_id"),
+  FOREIGN KEY ("member_id") REFERENCES "kit_members" ("member_id")
+);
+
+CREATE TABLE "kit_oidc_token_revocations" (
+  "token_hash" TEXT NOT NULL,
+  "expires_at" TEXT NOT NULL,
+  PRIMARY KEY ("token_hash")
+);
+
+CREATE INDEX "idx_oidc_token_revocations_expiry" ON "kit_oidc_token_revocations" ("expires_at");
+
 CREATE TABLE "kit_group_members" (
   "group_id" TEXT NOT NULL,
   "member_id" TEXT NOT NULL,
@@ -154,7 +173,7 @@ CREATE TABLE "kit_resource_drafts" (
   CHECK (phase IN ('editable','executing','uncertain','succeeded'))
 );
 
-CREATE UNIQUE INDEX "idx_resource_drafts_active_owner" ON "kit_resource_drafts" ("owner") WHERE status != 'published' OR cleanup_pending = 1;
+CREATE UNIQUE INDEX "idx_resource_drafts_active_owner" ON "kit_resource_drafts" ("owner") WHERE phase IN ('editable', 'executing') OR cleanup_pending = 1;
 
 CREATE TABLE "kit_resource_draft_documents" (
   "draft_id" TEXT,
@@ -202,7 +221,6 @@ CREATE TABLE "kit_session_usage" (
   "capture_revision" INTEGER NOT NULL DEFAULT 0,
   "finalized_at" TEXT,
   "deleted_at" TEXT,
-  "catalog_entry_id" TEXT,
   PRIMARY KEY ("session_id")
 );
 
@@ -227,7 +245,6 @@ CREATE TABLE "kit_sessions" (
   "remote_environment_id" TEXT,
   "runtime_json" TEXT,
   "message_files_json" TEXT,
-  "catalog_entry_id" TEXT,
   PRIMARY KEY ("session_id"),
   CHECK (purpose IN ('experience', 'admin_debug')),
   CHECK (debug_source IN ('project', 'template')),
@@ -288,14 +305,6 @@ CREATE TABLE "kit_uploaded_files" (
 CREATE INDEX "idx_uploaded_files_subject" ON "kit_uploaded_files" ("subject_id");
 
 CREATE TABLE "kit_usage_limit_agent_days" (
-  "catalog_entry_id" TEXT NOT NULL,
-  "day" TEXT NOT NULL,
-  "tokens" INTEGER NOT NULL DEFAULT 0,
-  "active_seconds" REAL NOT NULL DEFAULT 0,
-  PRIMARY KEY ("catalog_entry_id", "day")
-);
-
-CREATE TABLE "kit_usage_limit_agent_days_legacy" (
   "agent_slug" TEXT NOT NULL,
   "day" TEXT NOT NULL,
   "tokens" INTEGER NOT NULL DEFAULT 0,
@@ -304,16 +313,6 @@ CREATE TABLE "kit_usage_limit_agent_days_legacy" (
 );
 
 CREATE TABLE "kit_usage_limit_agent_months" (
-  "catalog_entry_id" TEXT NOT NULL,
-  "month" TEXT NOT NULL,
-  "tokens" INTEGER NOT NULL DEFAULT 0,
-  "active_seconds" REAL NOT NULL DEFAULT 0,
-  "tokens_unknown" INTEGER NOT NULL DEFAULT 0,
-  "active_seconds_unknown" INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY ("catalog_entry_id", "month")
-);
-
-CREATE TABLE "kit_usage_limit_agent_months_legacy" (
   "agent_slug" TEXT NOT NULL,
   "month" TEXT NOT NULL,
   "tokens" INTEGER NOT NULL DEFAULT 0,
@@ -477,7 +476,3 @@ CREATE INDEX "idx_usage_turns_subject_month" ON "usage_turns" ("subject_id", "mo
 CREATE UNIQUE INDEX "idx_catalog_agents_slug_active" ON "catalog_agents" ("slug") WHERE deleted_at IS NULL;
 
 CREATE UNIQUE INDEX "idx_kit_templates_name_active" ON "kit_templates" ("name") WHERE deleted_at IS NULL;
-
-CREATE INDEX "idx_sessions_entry" ON "kit_sessions" ("catalog_entry_id");
-
-CREATE INDEX "idx_session_usage_entry" ON "kit_session_usage" ("catalog_entry_id");

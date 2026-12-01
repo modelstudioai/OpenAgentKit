@@ -351,6 +351,7 @@ export default {
 			plan: "正在生成发布计划…",
 			submitting: "正在提交发布…",
 			publishing: "正在发布新建资源…",
+			checkingResult: "正在读取发布结果…",
 			finalizing: "正在确认发布结果并清理临时文件…",
 		},
 		status: {
@@ -364,6 +365,7 @@ export default {
 			reportError: "资源发布结果明细暂不可用：{{error}}",
 			reprepare: "重新准备发布",
 			recoveryRead: "重新读取发布结果",
+			failureToast: "发布失败",
 			recoveryFinalize: "重试清理",
 			confirmTitle: "确认发布",
 			confirmOk: "确认发布",

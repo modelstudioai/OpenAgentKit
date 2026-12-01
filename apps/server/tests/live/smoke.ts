@@ -3,6 +3,7 @@
  * （声明 → plan → apply → 建会话 → 发消息 → 流式 → 清理）。
  *
  * 运行：KIT_LIVE=1 pnpm --filter @openagentpack/kit-server exec tsx tests/live/smoke.ts
+ * 默认读取仓库根 .env.development；KIT_ENV=production 时改读 .env.production。
  * 规则（AGENTS.md「真实 Cloud 验证」）：唯一前缀 + metadata、结束清理、不输出凭据。
  */
 import { join } from "node:path";
@@ -28,9 +29,11 @@ import {
 import { sanitizeSessionEvent } from "@openagentpack/sdk/session-events";
 import { loadConfig, redactSecrets } from "../../src/config.ts";
 import { createSdkGateway } from "../../src/gateway/sdk.ts";
+import { loadLiveEnv } from "./env.ts";
 
+const env = await loadLiveEnv();
 const PREFIX =
-	process.env.KIT_LIVE_PREFIX ??
+	env.KIT_LIVE_PREFIX ??
 	`kit-live-${new Date()
 		.toISOString()
 		.replace(/[-:T.Z]/g, "")
@@ -38,7 +41,7 @@ const PREFIX =
 const AGENT_KEY = `${PREFIX}-smoke`;
 
 async function buildRuntimeInput(): Promise<BackendRuntimeInput> {
-	const config = loadConfig({ ...process.env, KIT_GATEWAY: "sdk", KIT_AUTH_MODE: "anonymous" });
+	const config = loadConfig({ ...env, KIT_GATEWAY: "sdk", KIT_AUTH_MODE: "anonymous" });
 	if (!config.bailian) throw new Error("缺少 BAILIAN 凭据");
 	const providerConfig: Record<string, unknown> = { api_key: config.bailian.apiKey };
 	if (config.bailian.baseUrl) providerConfig.base_url = config.bailian.baseUrl;
@@ -53,7 +56,7 @@ async function buildRuntimeInput(): Promise<BackendRuntimeInput> {
 			},
 			agents: {
 				[AGENT_KEY]: {
-					model: process.env.KIT_LIVE_MODEL ?? "qwen3.8-max",
+					model: env.KIT_LIVE_MODEL ?? "qwen3.8-max",
 					instructions: `你是 OpenAgentKit 的 live 冒烟测试临时 Agent（前缀 ${PREFIX}）。请始终只用一句不超过 20 字的话回复用户。`,
 					environment: `${PREFIX}-env`,
 					metadata: { kit: "live-validation", prefix: PREFIX },
@@ -253,7 +256,7 @@ async function main() {
 	if (!result.types.has("message")) throw new Error("live: 未收到 message 事件");
 	if ((result.types.get("session_status") ?? 0) < 1) throw new Error("live: 未收到 session_status（turn 未收敛）");
 
-	const liveConfig = loadConfig({ ...process.env, KIT_GATEWAY: "sdk", KIT_AUTH_MODE: "anonymous" });
+	const liveConfig = loadConfig({ ...env, KIT_GATEWAY: "sdk", KIT_AUTH_MODE: "anonymous" });
 	if (!liveConfig.bailian) throw new Error("live: 缺少 BAILIAN 凭据");
 	const lifecycle = await verifySessionLifecycle(input, createSdkGateway(liveConfig.bailian));
 	console.warn(

@@ -23,10 +23,10 @@ function openAtVersion(dataDir: string, version: string) {
 	return db;
 }
 
-/** 035 重建模版两表及全部子表外键父级：存量限额配置、模版本与上架关联必须原样保留。 */
-it("035 重建模版表保留存量限额配置", () => {
+/** 037 重建模版两表及全部子表外键父级：存量限额配置、模版本与上架关联必须原样保留。 */
+it("037 重建模版表保留存量限额配置", () => {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-limit-migration-"));
-	let db = openAtVersion(dataDir, "034_catalog_template_soft_delete");
+	let db = openAtVersion(dataDir, "036_catalog_template_soft_delete");
 	try {
 		db.exec(`
 INSERT INTO catalog_agents (id, slug, display_name, remote_agent_id, created_at, updated_at)
@@ -67,9 +67,9 @@ INSERT INTO kit_usage_limit_templates
 	}
 });
 
-it("036 按会话存活窗口回填归属，仅将归属明确的月账与日账计入条目", () => {
+it("038 按会话存活窗口回填归属，仅将归属明确的月账与日账计入条目", () => {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-entry-migration-"));
-	let db = openAtVersion(dataDir, "035_soft_delete_identity_reuse");
+	let db = openAtVersion(dataDir, "037_soft_delete_identity_reuse");
 	try {
 		db.exec(`
 INSERT INTO catalog_agents (id, slug, display_name, remote_agent_id, created_at, updated_at, deleted_at)
@@ -132,7 +132,7 @@ INSERT INTO kit_usage_limit_agent_days (agent_slug, day, tokens, active_seconds)
 
 it("从主干历史库升级时保留硬删条目的旧账，同 slug 新条目只从自己的用量开始", async () => {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-reused-entry-migration-"));
-	let db = openAtVersion(dataDir, "033_openagentkit_default_branding");
+	let db = openAtVersion(dataDir, "035_release_uncertain_drafts");
 	try {
 		db.exec(`
 INSERT INTO catalog_agents (id, slug, display_name, remote_agent_id, created_at, updated_at)

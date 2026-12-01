@@ -7,9 +7,9 @@ import type {
 	UsageToolRow,
 } from "@openagentkit/sdk/protocol";
 import type { TableColumnsType } from "antd";
-import type { TFunction } from "i18next";
 import { Button, DatePicker, Empty, Popover, Result, Select, Table, Tag } from "antd";
 import dayjs from "dayjs";
+import type { TFunction } from "i18next";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAdminQuery } from "../../lib/admin/use-admin-query.ts";
@@ -299,7 +299,11 @@ export function TemplateUsageDetail({
 						deleted: template.deleted_session_count,
 					})}
 				</span>
-				<span>{t("templatePanel.lastCollectedAt", { time: captureTime(template.refreshed_at, t("templatePanel.notCaptured")) })}</span>
+				<span>
+					{t("templatePanel.lastCollectedAt", {
+						time: captureTime(template.refreshed_at, t("templatePanel.notCaptured")),
+					})}
+				</span>
 			</div>
 			<UsageMetrics summary={template} />
 			<p className={styles.metaText}>{t("templatePanel.metricsNote")}</p>
@@ -514,9 +518,7 @@ function TelemetryScopeNote({ templateName }: { templateName?: string }) {
 	const { t } = useTranslation("usage");
 	return (
 		<p className={styles.metaText}>
-			{templateName
-				? t("templatePanel.scopeSelected", { name: templateName })
-				: t("templatePanel.scopeAll")}
+			{templateName ? t("templatePanel.scopeSelected", { name: templateName }) : t("templatePanel.scopeAll")}
 		</p>
 	);
 }
@@ -597,10 +599,20 @@ function modelTelemetryColumns(t: TFunction<"usage">): TableColumnsType<UsageMod
 		{
 			title: t("templatePanel.cols.modelName"),
 			dataIndex: "model_name",
-			render: (value: string | null) => <span className={styles.workspaceText}>{value ?? t("templatePanel.unattributed")}</span>,
+			render: (value: string | null) => (
+				<span className={styles.workspaceText}>{value ?? t("templatePanel.unattributed")}</span>
+			),
 		},
-		{ title: t("templatePanel.cols.calls"), align: "right", render: (_, row) => usageNumber(row.usage.call_count.value) },
-		{ title: t("templatePanel.cols.failures"), align: "right", render: (_, row) => usageNumber(row.usage.failed_count.value) },
+		{
+			title: t("templatePanel.cols.calls"),
+			align: "right",
+			render: (_, row) => usageNumber(row.usage.call_count.value),
+		},
+		{
+			title: t("templatePanel.cols.failures"),
+			align: "right",
+			render: (_, row) => usageNumber(row.usage.failed_count.value),
+		},
 		{
 			title: t("templatePanel.cols.input"),
 			align: "right",
@@ -619,7 +631,9 @@ function modelTelemetryColumns(t: TFunction<"usage">): TableColumnsType<UsageMod
 		{
 			title: t("templatePanel.cols.cacheCreation"),
 			align: "right",
-			render: (_, row) => <span className={styles.tabularNum}>{usageNumber(row.usage.cache_creation_tokens.value)}</span>,
+			render: (_, row) => (
+				<span className={styles.tabularNum}>{usageNumber(row.usage.cache_creation_tokens.value)}</span>
+			),
 		},
 		{
 			title: t("templatePanel.cols.hitRatio"),
@@ -641,8 +655,16 @@ function toolTelemetryColumns(t: TFunction<"usage">): TableColumnsType<UsageTool
 			dataIndex: "source",
 			render: (value: string | null) => sourceText(value, t),
 		},
-		{ title: t("templatePanel.cols.calls"), align: "right", render: (_, row) => usageNumber(row.usage.call_count.value) },
-		{ title: t("templatePanel.cols.failures"), align: "right", render: (_, row) => usageNumber(row.usage.failed_count.value) },
+		{
+			title: t("templatePanel.cols.calls"),
+			align: "right",
+			render: (_, row) => usageNumber(row.usage.call_count.value),
+		},
+		{
+			title: t("templatePanel.cols.failures"),
+			align: "right",
+			render: (_, row) => usageNumber(row.usage.failed_count.value),
+		},
 	];
 }
 
@@ -728,7 +750,10 @@ function ModelUsageSection({
 					className={styles.selectName}
 					value={filters.model_name}
 					onChange={(value) => setFilters({ ...filters, model_name: value, page_no: 1 })}
-					options={[{ value: "", label: t("templatePanel.model.allModels") }, ...modelOptions.map((name) => ({ value: name, label: name }))]}
+					options={[
+						{ value: "", label: t("templatePanel.model.allModels") },
+						...modelOptions.map((name) => ({ value: name, label: name })),
+					]}
 				/>
 			</div>
 			{error ? (
@@ -833,7 +858,10 @@ function ToolUsageSection({
 					className={styles.selectName}
 					value={filters.tool_name}
 					onChange={(value) => setFilters({ ...filters, tool_name: value, page_no: 1 })}
-					options={[{ value: "", label: t("templatePanel.tool.allTools") }, ...toolOptions.map((name) => ({ value: name, label: name }))]}
+					options={[
+						{ value: "", label: t("templatePanel.tool.allTools") },
+						...toolOptions.map((name) => ({ value: name, label: name })),
+					]}
 				/>
 			</div>
 			{error ? (

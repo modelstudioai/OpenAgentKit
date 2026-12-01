@@ -297,6 +297,10 @@ it("部分 SDK 成功保留 state，重启后只允许读取核对，不能重�
 	expect((await t.services.operations.get(op.operation_id))?.publication).toEqual(result.publication);
 	expect((await t.request(`${t.base(draft)}/plan`, "POST", { action: "publish" })).status).toBe(409);
 	expect((await t.request(`/api/admin/resource-drafts/${draft.draft_id}/finalize`, "POST")).status).toBe(409);
+	expect(await t.value("/api/admin/resource-drafts/active")).toBeNull();
+	const next = await t.create();
+	expect(next.draft_id).not.toBe(draft.draft_id);
+	expect(JSON.parse((await t.store.document(next.draft_id))!.sdk_state_json)).toEqual({ resources: [] });
 	expect(posts).toBe(count);
 	expect((await t.store.get(draft.draft_id))?.phase).toBe("uncertain");
 });

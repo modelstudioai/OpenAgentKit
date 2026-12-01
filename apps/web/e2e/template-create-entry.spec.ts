@@ -98,6 +98,23 @@ for (const viewport of [
 				.getByRole("textbox", { name: "智能体名称", exact: true }),
 		).toHaveValue("");
 		await expect(page.getByRole("button", { name: "导入预设包", exact: true })).toHaveCount(0);
+		const footer = page.getByRole("contentinfo", { name: "模版配置操作", exact: true });
+		const next = footer.getByRole("button", { name: "下一步：预览调试", exact: true });
+		const bottomGap = () =>
+			footer.evaluate((element) => Math.abs(innerHeight - element.getBoundingClientRect().bottom));
+		await expect.poll(bottomGap, { timeout: 2_000 }).toBeLessThanOrEqual(1);
+		await expect(next).toBeInViewport({ ratio: 1 });
+
+		const content = page.getByRole("main");
+		await content.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+		await expect.poll(() => content.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+		await expect.poll(bottomGap).toBeLessThanOrEqual(1);
+		await expect(next).toBeInViewport({ ratio: 1 });
+		const lastAction = page.getByRole("button", { name: "添加密钥库", exact: true });
+		await expect(lastAction).toBeInViewport({ ratio: 1 });
+		const footerTop = await footer.evaluate((element) => element.getBoundingClientRect().top);
+		const lastActionBottom = await lastAction.evaluate((element) => element.getBoundingClientRect().bottom);
+		expect(lastActionBottom).toBeLessThanOrEqual(footerTop);
 		expect(state.writes).toEqual([]);
 	});
 }

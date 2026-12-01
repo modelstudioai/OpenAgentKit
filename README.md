@@ -66,7 +66,7 @@
 | UI 组件 `@openagentpack/kit-chat-ui` | Chat、Message、Sender、Attachments、FileCard、ToolApprovalCard 等 | 组合对话、输入、附件、文件和审批界面；支持将组件及声明依赖复制到业务项目中修改 |
 | 会话运行时 `@openagentkit/sdk` 的功能入口 | 流解析、请求、后端适配、消息状态、重连与会话动作 | 接入既有后端，管理流式数据与会话交互；非 React 应用可直接订阅会话状态 |
 | React hooks `@openagentkit/sdk/<功能>/hooks` | `useChat`、`useSessions`、`useAgentCatalog` 等 | 将连接、消息、发送、停止与审批绑定到 React 页面 |
-| 开发 Skill | `kit-components`、`use-kit-chat`、`kit-chat-provider`、`kit-database` | 指导 coding agent 组合组件、管理会话、接入对话后端和配置服务端数据库。三个对话 Skill 的离线包支持将组件、示例和 Kit SDK 源码复制到业务项目 |
+| 开发 Skill | `kit-components`、`use-kit-chat`、`kit-chat-provider`、`kit-database`、`kit-keycloak` | 指导 coding agent 组合组件、管理会话、接入对话后端、配置数据库和企业登录。三个对话 Skill 的离线包支持将组件、示例和 Kit SDK 源码复制到业务项目 |
 
 SDK 按功能导入，例如 `@openagentkit/sdk/chat`、`@openagentkit/sdk/chat/hooks`
 与 `@openagentkit/sdk/sessions/hooks`，不提供根聚合入口。
@@ -147,7 +147,7 @@ Kit 部署在团队自己的环境中，提供应用界面、身份与运营管�
 组件复制与组件目录命令位于 `scripts/kit/`，在仓库根目录通过
 `pnpm kit:add <component> --dir <project>`、`pnpm catalog:list` 调用。
 
-应用：`apps/web`（体验页）、`apps/console`（管理端）、`apps/server`（服务端）。
+应用：`apps/web`（体验页）、`apps/web-vue`（体验页的 Vue 平行实现，不进发布产物）、`apps/console`（管理端）、`apps/server`（服务端）。
 
 ### 目录结构
 
@@ -155,6 +155,7 @@ Kit 部署在团队自己的环境中，提供应用界面、身份与运营管�
 OpenAgentKit/
 ├── apps/                       # 可运行应用
 │   ├── web/                    # Web / H5 体验页
+│   ├── web-vue/                # 体验页的 Vue 平行实现，不进发布产物
 │   ├── console/                # 管理端
 │   ├── server/                 # Kit Server
 │   └── storybook/              # Fumadocs 文档站
@@ -167,14 +168,14 @@ OpenAgentKit/
 ├── scripts/
 │   ├── kit/                    # 组件复制与组件目录命令
 │   ├── skills/                 # 开发 Skill 源码、生成与打包脚本
-│   ├── start.mjs               # 首次配置引导与一键启动
+│   ├── start.mjs               # 开发引导与生产启动
 │   └── dev.mjs                 # 本地开发启动入口
 ├── docs/                       # 项目设计与开发文档
 │   ├── adr/                    # 架构决策记录
 │   ├── images/                 # README 等文档使用的图片
 │   └── research/               # 上游调研与技术证据
 ├── .githooks/                  # Git 提交与推送检查
-├── .env.example                # 环境变量示例
+├── .env.example                # 配置模板，启动时不读取；复制为 .env.development 或 .env.production
 ├── AGENTS.md                   # 仓库开发规则入口
 ├── package.json                # 根依赖与常用命令
 └── pnpm-workspace.yaml         # 工作区配置
@@ -229,35 +230,48 @@ OpenAgentKit 原生对接百炼 Managed Agent（MA）协议，围绕会话、事
 
 ```bash
 pnpm install
-pnpm start                 # 首次引导配置，随后启动 server :8787 + web :5173 + web-vue :5175 + console :5174
+pnpm start:dev             # 首次引导配置，随后启动 server :8787 + web :5173 + console :5174
+pnpm start                 # 读取 .env.production，构建并启动服务端 :8787
 ```
 
-没有根 `.env` 时，启动器引导选择 Mock 或真实百炼，生成随机 `ADMIN_TOKEN`，并以仅当前用户
-可读写的权限创建 `.env`。Mock 无需百炼凭据；真实百炼需输入 API Key（不回显），再选择
-Workspace ID 或 Base URL。管理员令牌只写入 `.env`，登录管理端时从本地文件读取。
-默认使用成员登录，Mock 数据位于 `.scratch/local-demo/data`，真实百炼数据位于 `.data`。
+没有 `.env.development` 和旧 `.env` 时，`pnpm start:dev` 引导选择 Mock 或真实百炼，生成随机 `ADMIN_TOKEN`，
+并以仅当前用户可读写的权限创建 `.env.development`。`.env.example` 只作模板，不会在启动时读取。
+Mock 无需百炼凭据；真实百炼需输入 API Key（不回显），再选择 Workspace ID 或 Base URL。
+管理员令牌写入 `.env.development`。登录管理端时使用该文件中的 `ADMIN_TOKEN`。
+生产环境写在 `.env.production`，留空则使用平台或 shell 注入的值；生产入口拒绝占位值 `change-me`。
+Mock 数据位于 `.scratch/local-demo/data`，真实百炼数据位于仓库根 `.data`。
 
-已有 `.env` 时直接复用，不重新选择模式、不替换令牌或补写字段；后续仍运行 `pnpm start`。
-根 `.env` 的非空值覆盖 shell 同名变量。填入 Workspace ID 或 Base URL 后，另一地址字段的显式空值
-也会覆盖 shell 继承值。启动日志只打印被覆盖的变量名。
+已有 `.env.development` 时直接复用，不重新选择模式、不替换令牌或补写字段。若只有旧 `.env`，
+`pnpm start:dev` 或 `pnpm dev` 会在启动前把它的原始内容复制到缺失的 `.env.development` 和
+`.env.production`，不覆盖已有模式文件，也不删除 `.env`。`pnpm start` 不执行这次复制；没有
+`.env.production` 时直接退出。复制后开发命令只读 `.env.development`，生产启动只读 `.env.production`。
+模式文件中的非空值覆盖 shell 同名变量。填入 Workspace ID 或 Base URL 后，另一地址字段的显式空值
+也会覆盖 shell 继承值。启动日志只打印被覆盖的变量名和被创建的文件名。
 
 开发时可用 `pnpm dev` 启动 server、web、web-vue 与 console；文档站用 `pnpm dev storybook`
-单独启动。也可用 `pnpm start server web` / `pnpm dev server web` 只启动指定目标。
+单独启动。也可用 `pnpm start:dev server web` / `pnpm dev server web` 只启动指定目标。
+`pnpm start` 不接受这些目标，只启动已构建的服务端。
 `pnpm setup` 可选，仅用于启用仓库 Git hooks。
+
+macOS 或 Linux 上，干净的 checkout 安装依赖后可直接执行 `pnpm dev server`。
+开发入口会自动准备本地 Keycloak，创建 `kit` Realm 与 `kit-web` 客户端，并以 OIDC 模式启动 Server。
+首次启动需要访问 GitHub 下载发行包，重启会复用本地数据。详见[开发时联动启动](./apps/server/README.md#开发时联动启动)。
 
 ### 配置
 
-`pnpm start` 自动生成配置；也可以复制 `.env.example` 为 `.env` 后手动填写：
+`pnpm start:dev` 自动生成 `.env.development`；也可以复制 `.env.example` 为 `.env.development` 后手动填写。
+`pnpm start` 使用 `.env.production`，不会由引导自动生成。请复制 `.env.example` 为 `.env.production` 后填写：
 
 | 变量 | 必填 | 说明 |
 | --- | --- | --- |
 | `BAILIAN_API_KEY` | 连接真实 Provider 时必填 | 百炼 API Key，只存在于服务端 |
 | `BAILIAN_WORKSPACE_ID` | 与 `BAILIAN_BASE_URL` 二选一 | 用于推导 Provider 地址 |
 | `BAILIAN_BASE_URL` | 与 `BAILIAN_WORKSPACE_ID` 二选一 | 显式指定 Provider 地址 |
-| `ADMIN_TOKEN` | 是 | 管理端登录令牌 |
+| `ADMIN_TOKEN` | 需要有效值 | 管理端登录令牌。开发由引导写入 `.env.development`。生产可写在 `.env.production`，留空则使用平台或 shell 注入的值；生产入口拒绝 `change-me` |
 | `KIT_GATEWAY` | 否 | `auto`（默认）、`mock` 或 `sdk` |
-| `KIT_AUTH_MODE` | 否 | `member`（默认）或 `anonymous` |
-| `KIT_DATA_DIR` | 否 | 本地数据目录，默认 `.data` |
+| `KIT_AUTH_MODE` | 否 | `oidc`、`member` 或 `anonymous`。macOS / Linux 的本地开发默认使用 OIDC，独立服务默认使用 `member` |
+| `KIT_KEYCLOAK_ENABLED` | 否 | 默认 `true`。设为 `false` 可关闭 Keycloak 联动启动与 OIDC 登录 |
+| `KIT_DATA_DIR` | 否 | 本地数据目录。仓库内未设置时使用仓库根 `.data`，相对路径也相对仓库根。升级前的库若仍在 `apps/server` 下，开发启动会提示旧路径，不自动搬动 |
 | `KIT_CORS_ORIGINS` | 否 | 允许跨域的体验页来源 |
 | `KIT_PUBLIC_BASE_URL` | 否 | 跨域部署时的公开服务地址 |
 | `KIT_JWT_SECRET` | 否 | 可选的可信 JWT 身份扩展 |
@@ -266,7 +280,8 @@ Workspace ID 或 Base URL。管理员令牌只写入 `.env`，登录管理端时
 ### 部署
 
 - 前端：`pnpm build` 后静态托管 `apps/web/dist`、`apps/console/dist`、`apps/storybook/out`。
-- 服务端：`node apps/server/dist/bin.js`；`KIT_DATA_DIR` 必须位于持久化磁盘。
+- 服务端：仓库内执行 `node apps/server/dist/bin.js` 时读取 `.env.production`，不跟随 shell 的 `KIT_ENV`，也不把文件配置写回进程环境。`ADMIN_TOKEN=change-me` 时退出。放在仓库其他目录的发行包只使用平台注入的环境。
+- 数据目录：`KIT_DATA_DIR` 必须位于持久化磁盘。仓库内相对路径相对仓库根，未设置时为仓库根 `.data`。
 - 反向代理：`/api` 与静态资源分别回退，不要把 API 错误改写成 HTML。
 - 跨域直连：配置 `KIT_PUBLIC_BASE_URL` 与 `KIT_CORS_ORIGINS`；同源部署使用 `/api/config` 的空 `apiBaseUrl`。
 
@@ -280,12 +295,13 @@ Workspace ID 或 Base URL。管理员令牌只写入 `.env`，登录管理端时
 pnpm dev server web console
 ```
 
-1. 打开[管理端](http://localhost:5174)，使用 `.env` 的 `ADMIN_TOKEN` 登录，进入「创建智能体」，
+1. 打开[管理端](http://localhost:5174)，使用 `.env.development` 的 `ADMIN_TOKEN` 登录，进入「创建智能体」，
    选择「导入现有配置」或「从零开始创建」，填写展示信息、智能体配置及所需运行时资源。
 2. 点击「下一步：预览调试」。若有待发布资源，先审阅本批次计划并显式确认发布；仅复用已有远端
    配置时直接进入预览。调试后点击「保存智能体」，保存为模版。
 3. 在「智能体管理」列表点击「上架」，审阅计划并确认；在「成员管理」中创建成员账号。
-   然后打开[体验页](http://localhost:5173)，使用成员账号登录，在广场选择已上架的智能体开始对话。
+   使用 OIDC 时，先在 Keycloak 创建用户并通过「企业绑定」关联成员。然后打开[体验页](http://localhost:5173)，
+   登录后在广场选择已上架的智能体开始对话。
 
 `KIT_GATEWAY=mock` 使用本地模拟数据；连接真实 Provider 时，确认发布会创建远端资源。
 测试与验收命令见 [`docs/validation.md`](./docs/validation.md)。

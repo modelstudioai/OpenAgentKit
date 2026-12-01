@@ -1,7 +1,7 @@
 import type { MemberView, TemplateUsageRow } from "@openagentkit/sdk/protocol";
 import type { TableColumnsType } from "antd";
-import type { TFunction } from "i18next";
 import { Button, Empty, Input, Result, Segmented, Spin, Table, Tag } from "antd";
+import type { TFunction } from "i18next";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAdminQuery } from "../../lib/admin/use-admin-query.ts";
@@ -366,8 +366,7 @@ function UsageControls({
 /** 限额引导区：成员视角展示全局默认月度限额；模版没有全局默认限额，指路逐模版设置入口。 */
 function UsageLimitsArea({ tab, access }: { tab: UsageTab; access: ReturnType<typeof useUsageLimitAccess> }) {
 	const { t } = useTranslation("usage");
-	if (tab === "templates")
-		return <p className={styles.mutedNote}>{t("sessionPage.templateLimitsHint")}</p>;
+	if (tab === "templates") return <p className={styles.mutedNote}>{t("sessionPage.templateLimitsHint")}</p>;
 	return <DefaultUsageLimits client={access.client} canWrite={access.canWrite} />;
 }
 
@@ -408,9 +407,7 @@ export function SessionUsagePage() {
 					{t("sessionPage.title")}
 				</h2>
 				<p className={styles.pageSub}>
-					{tab === "templates"
-						? t("sessionPage.subTemplates")
-						: t("sessionPage.subMembers")}
+					{tab === "templates" ? t("sessionPage.subTemplates") : t("sessionPage.subMembers")}
 				</p>
 			</header>
 			{access.identity.error && (
