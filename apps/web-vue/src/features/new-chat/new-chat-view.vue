@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AgentSummary } from "@openagentkit/sdk/protocol";
 import { EmptyState, ErrorState, Sender } from "@openagentpack/kit-chat-ui-vue";
-import { computed, nextTick, onScopeDispose, ref } from "vue";
+import { computed, nextTick, onScopeDispose, ref, watch } from "vue";
 import { useTranslation } from "../../i18n/index.ts";
 
 const props = defineProps<{
@@ -34,6 +34,15 @@ const filtered = computed(() => {
 	if (!q) return props.agents;
 	return props.agents.filter((agent) => `${agent.display_name}${agent.description ?? ""}`.toLowerCase().includes(q));
 });
+
+/* 默认选中第一个智能体：列表到达后补默认值，不覆盖用户已选项。 */
+watch(
+	() => props.agents,
+	(agents) => {
+		if (!selected.value && agents.length > 0) selected.value = agents[0]!;
+	},
+	{ immediate: true },
+);
 
 function onDocumentKey(event: KeyboardEvent) {
 	if (event.key === "Escape") {

@@ -169,6 +169,12 @@ export function NewChatView({
 		return agents.filter((agent) => `${agent.display_name}${agent.description ?? ""}`.toLowerCase().includes(q));
 	}, [agents, keyword]);
 
+	/* 默认选中第一个智能体：列表到达后补默认值，不覆盖用户已选项。 */
+	useEffect(() => {
+		const first = agents[0];
+		if (!selected && first) setSelected(first);
+	}, [agents, selected]);
+
 	useEffect(() => {
 		if (!open) return;
 		setKeyword("");
