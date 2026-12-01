@@ -895,7 +895,7 @@ export function CodeHighlighter({ children, lang, header, copyable, showLineNumb
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<CodeHighlighterStrings> \| undefined` |
 
-<!-- source-sha256: 1b760bb0c0735d58d2a02c2132c9f94b0ec03e3c13e58fba3d5a29436f6ba524; doc-sha256: 5e893c1449ab5b8639063e05c653b1d764952c40713b6214e59972fdcc20c47a -->
+<!-- source-sha256: f9fed645bdbe20d77d9c86bc9958946c855295f3a48e18a39992581f0eaed9fd; doc-sha256: 5e893c1449ab5b8639063e05c653b1d764952c40713b6214e59972fdcc20c47a -->
 
 ## FileCard
 
@@ -951,7 +951,7 @@ export function Markdown({ children, variant }: { children: string; variant?: Ma
 | `children` | 是 | `string` |
 | `variant` | 否 | `MarkdownVariant \| undefined` |
 
-<!-- source-sha256: ffe93444191308c0966be05ed67eab20f3a64c6334c7f0af26842e07789ea204; doc-sha256: 5ed5840a8e037d63a4ef6c87c4f4d56f15fbf7587912517cf0d7b8a10a7617db -->
+<!-- source-sha256: 2cb07967733be67a4b3142635b7a539ffaafbee6937cac346e9203e8a02ec703; doc-sha256: db01a0f9e4d10ea6df8197e3f3599d838893a3950e3304d2c89086530776673b -->
 
 ## Mermaid
 
