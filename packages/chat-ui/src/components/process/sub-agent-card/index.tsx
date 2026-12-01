@@ -265,7 +265,7 @@ export function SubAgentCard({
 				void multiAgent.loadThreadEvents(threadId);
 			}}
 			aria-label={format(strings.aria, { name: thread.name })}
-			className="kit-collapse group/sub my-1 min-w-0 text-[length:var(--kit-text-label)] animate-[var(--kit-animate-in)]"
+			className="kit-collapse group/sub min-w-0 text-[length:var(--kit-text-label)] animate-[var(--kit-animate-in)]"
 		>
 			<summary className="flex min-w-0 cursor-pointer list-none items-center gap-5 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-[var(--kit-fg-muted)] transition-colors select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
 				<svg

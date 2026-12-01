@@ -6,6 +6,8 @@ export {
 	ActionsFeedback,
 	type ActionsFeedbackProps,
 	type ActionsFeedbackValue,
+	ActionsRegenerate,
+	type ActionsRegenerateProps,
 	type ActionsItem,
 	type ActionsProps,
 	type ActionsVariant,
@@ -105,6 +107,7 @@ export { Mermaid, type MermaidProps } from "./components/mermaid/index.tsx";
 export { type MermaidStrings, mermaidStrings } from "./components/mermaid/strings.ts";
 export { Message } from "./components/message/index.tsx";
 export { type MessageStrings, messageStrings } from "./components/message/strings.ts";
+export { MessageHeader, type MessageHeaderProps } from "./components/message-header/index.tsx";
 export { type MessageAnchorItem, MessageAnchorRail } from "./components/message-anchor-rail/index.tsx";
 export {
 	type MessageAnchorRailStrings,

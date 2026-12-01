@@ -1,3 +1,4 @@
+import { ChevronDownIcon, CircleCheckFilledIcon } from "../../icons/index.tsx";
 import { resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { Markdown } from "../../markdown/index.tsx";
 import { ProcessDots, ProcessSpinner } from "../step/index.tsx";
@@ -33,7 +34,7 @@ export function ReasoningBlock({
 		<details
 			open={open}
 			aria-label={strings.aria}
-			className={`kit-collapse group/reasoning my-2 min-w-0 overflow-hidden rounded-[var(--kit-radius-panel)] bg-[var(--kit-bg-subtle)] text-[length:var(--kit-text-base)] animate-[var(--kit-animate-in)] ${className}`}
+			className={`kit-collapse group/reasoning min-w-0 overflow-hidden rounded-[var(--kit-radius-panel)] bg-[var(--kit-thinking-bg)] text-[length:var(--kit-text-base)] animate-[var(--kit-animate-in)] ${className}`}
 		>
 			<summary className="flex min-w-0 cursor-pointer list-none items-center justify-between gap-2 p-3 select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
 				<span className="inline-flex min-h-8 min-w-0 items-center">
@@ -52,14 +53,7 @@ export function ReasoningBlock({
 								<path strokeLinecap="round" d="M6 6l12 12M18 6 6 18" />
 							</svg>
 						) : status === "interrupted" ? null : (
-							<svg
-								viewBox="0 0 24 24"
-								fill="currentColor"
-								aria-hidden="true"
-								className="size-5 shrink-0 text-[var(--kit-success)]"
-							>
-								<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm-1.2 14.3-4-4 1.4-1.4 2.6 2.58 5.6-5.6 1.4 1.42-7 7Z" />
-							</svg>
+							<CircleCheckFilledIcon size={20} className="shrink-0 text-[var(--kit-success)]" />
 						)}
 					</span>
 					<span className="ml-0.5 min-w-0 leading-[var(--kit-leading-label)] text-[var(--kit-fg-muted)] [overflow-wrap:anywhere]">
@@ -68,21 +62,15 @@ export function ReasoningBlock({
 					</span>
 				</span>
 				<span className="flex size-8 shrink-0 items-center justify-center rounded-full text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-bg-subtle)]">
-					<svg
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						strokeWidth="1.5"
-						aria-hidden="true"
-						className="size-6 shrink-0 transition-transform duration-[var(--kit-duration-base)] group-open/reasoning:rotate-180"
-					>
-						<path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" />
-					</svg>
+					<ChevronDownIcon
+						size={24}
+						className="shrink-0 transition-transform duration-[var(--kit-duration-md)] group-open/reasoning:rotate-180"
+					/>
 				</span>
 			</summary>
-			{/* bfal 稿 detail：0 24 16 内边距 + 6px 细滚动条。 */}
+			{/* bfal 稿 detail：0 24 16 内边距 + 6px 细滚动条（thumb 取 --kit-scrollbar-thumb）。 */}
 			<div
-				className={`min-w-0 overflow-y-auto pr-6 pb-4 pl-6 [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[color-mix(in_srgb,var(--kit-fg-muted)_40%,transparent)] ${contentMaxHeight}`}
+				className={`min-w-0 overflow-y-auto pr-6 pb-4 pl-6 [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[var(--kit-scrollbar-thumb)] ${contentMaxHeight}`}
 			>
 				<Markdown variant="thinking">{text}</Markdown>
 			</div>

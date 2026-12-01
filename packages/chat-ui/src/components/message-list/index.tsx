@@ -11,6 +11,8 @@ import {
 	useRef,
 	useState,
 } from "react";
+import type { ActionsFeedbackValue } from "../actions/index.tsx";
+import { ArrowDownIcon } from "../icons/index.tsx";
 import { resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import { Message, type MessageProps } from "../message/index.tsx";
 import {
@@ -257,6 +259,10 @@ function MessageRows({
 	onCopy,
 	multiAgent,
 	skills,
+	renderMessageHeader,
+	onRegenerate,
+	messageFeedback,
+	onFeedbackChange,
 }: {
 	messages: ChatMessage[];
 	virtual: VirtualRowsState;
@@ -266,6 +272,10 @@ function MessageRows({
 	onCopy?: (text: string) => void | Promise<void>;
 	multiAgent?: ChatMultiAgent;
 	skills?: string[];
+	renderMessageHeader?: (message: ChatMessage) => ReactNode;
+	onRegenerate?: (message: ChatMessage) => void;
+	messageFeedback?: (message: ChatMessage) => ActionsFeedbackValue;
+	onFeedbackChange?: (message: ChatMessage, value: ActionsFeedbackValue) => void;
 }) {
 	const { enabled, slice, topPad, bottomPad, measureRow } = virtual;
 	const rows = slice ? messages.slice(slice.start, slice.end) : messages;
@@ -282,6 +292,10 @@ function MessageRows({
 						onCopy={onCopy}
 						multiAgent={multiAgent}
 						skills={skills}
+						header={renderMessageHeader?.(message)}
+						onRegenerate={onRegenerate ? () => onRegenerate(message) : undefined}
+						feedback={messageFeedback?.(message)}
+						onFeedbackChange={onFeedbackChange ? (value) => onFeedbackChange(message, value) : undefined}
 					/>
 				);
 				if (!slice) return <Fragment key={message.id}>{row}</Fragment>;
@@ -365,16 +379,7 @@ function BackToBottomButton({
 				hidden ? "pointer-events-none invisible scale-90 translate-y-1 opacity-0" : ""
 			}`}
 		>
-			<svg
-				aria-hidden="true"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				strokeWidth="1.5"
-				className="size-4"
-			>
-				<path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m0 0 6-6m-6 6-6-6" />
-			</svg>
+			<ArrowDownIcon className="size-4" />
 		</button>
 	);
 }
@@ -399,6 +404,10 @@ export function MessageList({
 	multiAgent,
 	virtualize = true,
 	skills,
+	renderMessageHeader,
+	onRegenerate,
+	messageFeedback,
+	onFeedbackChange,
 	strings: stringsOverride,
 }: {
 	messages: ChatMessage[];
@@ -431,6 +440,14 @@ export function MessageList({
 	virtualize?: boolean;
 	/** 当前 Agent 已绑定技能名；用户气泡正文按协议 token 原位穿插还原技能 chip（ADR-0016）。 */
 	skills?: string[];
+	/** 助手消息头部（模型体验稿：头像 + 名称 + 时间）；省略时助手操作行回落显示时间。 */
+	renderMessageHeader?: (message: ChatMessage) => ReactNode;
+	/** 重新生成回调；提供时助手操作条出现重新生成按钮（模型体验稿渐进入口）。 */
+	onRegenerate?: (message: ChatMessage) => void;
+	/** 反馈当前值（受控）；配合 onFeedbackChange 使用。 */
+	messageFeedback?: (message: ChatMessage) => ActionsFeedbackValue;
+	/** 反馈变更回调；提供时助手操作条出现赞/踩（模型体验稿渐进入口），重复点击取消。 */
+	onFeedbackChange?: (message: ChatMessage, value: ActionsFeedbackValue) => void;
 	/** 覆盖内置文案（键见 strings.ts）；语言由 KitLocaleProvider 提供，缺省 zh-CN。 */
 	strings?: Partial<MessageListStrings>;
 }) {
@@ -521,7 +538,7 @@ export function MessageList({
 			>
 				<div
 					ref={contentRef}
-					className={`flex min-h-full min-w-0 flex-col ${variant === "workspace" ? "mx-auto w-full max-w-[var(--kit-chat-width)] gap-6 pt-6 pb-5 md:gap-8 md:pt-8" : "gap-1"}`}
+					className={`flex min-h-full min-w-0 flex-col ${variant === "workspace" ? `mx-auto w-full max-w-[var(--kit-chat-width)] gap-8 pt-6 pb-5 md:pt-8` : "gap-1"}`}
 				>
 					{messages.length === 0 ? (
 						empty
@@ -535,6 +552,10 @@ export function MessageList({
 							onCopy={onCopy}
 							multiAgent={multiAgent}
 							skills={skills}
+							renderMessageHeader={renderMessageHeader}
+							onRegenerate={onRegenerate}
+							messageFeedback={messageFeedback}
+							onFeedbackChange={onFeedbackChange}
 						/>
 					)}
 					<MultiAgentTail

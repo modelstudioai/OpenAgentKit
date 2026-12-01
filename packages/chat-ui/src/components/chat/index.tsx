@@ -2,6 +2,7 @@ import type { ChatMultiAgent } from "@openagentkit/sdk/chat";
 import type { ChatMessage } from "@openagentkit/sdk/messages";
 import { skillInputTokens } from "@openagentkit/sdk/protocol";
 import { type ReactNode, useMemo, useRef, useState } from "react";
+import type { ActionsFeedbackValue } from "../actions/index.tsx";
 import { resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import { MessageList } from "../message-list/index.tsx";
 import { Sender, type SenderRef, type SenderSelection, type SenderSkill, SkillGlyph } from "../sender/index.tsx";
@@ -36,6 +37,10 @@ export function Chat({
 	anchorRail = false,
 	virtualize = true,
 	skills,
+	renderMessageHeader,
+	onRegenerate,
+	messageFeedback,
+	onFeedbackChange,
 	strings: stringsOverride,
 }: {
 	messages: ChatMessage[];
@@ -66,6 +71,14 @@ export function Chat({
 	sender?: ReactNode;
 	/** 当前 Agent 已绑定技能；透传 Sender（"/" 弹层与标记 pill）与 MessageList（气泡 chip 还原）。 */
 	skills?: SenderSkill[];
+	/** 助手消息头部（模型体验稿：头像 + 名称 + 时间）；透传 MessageList，省略时操作行回落显示时间。 */
+	renderMessageHeader?: (message: ChatMessage) => ReactNode;
+	/** 重新生成回调（按消息）；透传 MessageList，提供时助手操作条出现重新生成按钮。 */
+	onRegenerate?: (message: ChatMessage) => void;
+	/** 反馈当前值（受控，按消息读取）。 */
+	messageFeedback?: (message: ChatMessage) => ActionsFeedbackValue;
+	/** 反馈变更回调（按消息）；提供时助手操作条出现赞/踩，重复点击取消。 */
+	onFeedbackChange?: (message: ChatMessage, value: ActionsFeedbackValue) => void;
 	/** 覆盖内置文案（键见 strings.ts）；语言由 KitLocaleProvider 提供，缺省 zh-CN。 */
 	strings?: Partial<ChatStrings>;
 	/** 在主会话消息区右缘显示回合锚点栏（Qoder 形态）。 */
@@ -111,6 +124,10 @@ export function Chat({
 					virtualize={virtualize}
 					multiAgent={multiAgent}
 					skills={skillNames}
+					renderMessageHeader={renderMessageHeader}
+					onRegenerate={onRegenerate}
+					messageFeedback={messageFeedback}
+					onFeedbackChange={onFeedbackChange}
 				/>
 				{approvals ? (
 					<div className={`shrink-0 ${variant === "workspace" ? workspacePad(variant, anchorRail) : "px-3"}`}>

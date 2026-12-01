@@ -12,7 +12,7 @@
     },
     "chat": {
       "file": "src/components/chat/index.tsx",
-      "deps": ["kit-i18n", "sender", "suggestion", "message", "process-step"],
+      "deps": ["kit-i18n", "sender", "suggestion", "message", "message-list", "process-step"],
       "extraFiles": ["src/components/chat/strings.ts"]
     },
     "kit-i18n": { "file": "src/components/kit-i18n/index.ts", "deps": [] },
@@ -40,8 +40,12 @@
     "switch": { "file": "src/components/switch/index.tsx", "deps": [] },
     "message": {
       "file": "src/components/message/index.tsx",
-      "deps": ["kit-i18n", "markdown", "actions", "file-card", "execution-group", "reasoning-block", "tool-call-card", "sub-agent-card", "sender", "artifact-card", "message-list", "processing-indicator"],
+      "deps": ["kit-i18n", "markdown", "actions", "file-card", "execution-group", "icons", "message-header", "reasoning-block", "tool-call-card", "sub-agent-card", "sender", "artifact-card", "message-list", "processing-indicator"],
       "extraFiles": ["src/components/message/strings.ts", "src/components/streaming-text/index.tsx"]
+    },
+    "message-header": {
+      "file": "src/components/message-header/index.tsx",
+      "deps": []
     },
     "message-anchor-rail": {
       "file": "src/components/message-anchor-rail/index.tsx",
@@ -77,7 +81,7 @@
     },
     "reasoning-block": {
       "file": "src/components/process/reasoning-block/index.tsx",
-      "deps": ["kit-i18n", "process-step", "markdown"],
+      "deps": ["kit-i18n", "icons", "process-step", "markdown"],
       "extraFiles": ["src/components/process/reasoning-block/strings.ts"]
     },
     "tool-summary": {
@@ -93,7 +97,7 @@
     },
     "actions": {
       "file": "src/components/actions/index.tsx",
-      "deps": ["kit-i18n"],
+      "deps": ["kit-i18n", "icons"],
       "extraFiles": ["src/components/actions/strings.ts"]
     },
     "file-card": {
@@ -150,7 +154,7 @@
     },
     "message-list": {
       "file": "src/components/message-list/index.tsx",
-      "deps": ["kit-i18n", "message", "message-anchor-rail", "processing-indicator", "sub-agent-card"],
+      "deps": ["kit-i18n", "icons", "message", "message-anchor-rail", "processing-indicator", "sub-agent-card"],
       "extraFiles": ["src/components/message-list/strings.ts"]
     },
     "processing-indicator": {

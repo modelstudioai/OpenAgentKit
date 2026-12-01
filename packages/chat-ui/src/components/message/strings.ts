@@ -9,6 +9,8 @@ export interface MessageStrings {
 	unrecognizedPrefix: string;
 	serializeFallback: string;
 	actionsAriaLabel: string;
+	/** 助手操作条的重新生成按钮（模型体验稿）；提供 onRegenerate 才渲染。 */
+	regenerate: string;
 	/** 用户气泡长文本折叠开关（bfal 稿 19 行折叠）。 */
 	showMore: string;
 	collapse: string;
@@ -23,6 +25,7 @@ const messageStrings: KitStringTable<MessageStrings> = {
 		unrecognizedPrefix: "未识别内容：",
 		serializeFallback: "内容无法序列化",
 		actionsAriaLabel: "消息操作",
+		regenerate: "重新生成",
 		showMore: "显示更多",
 		collapse: "收起",
 	},
@@ -34,6 +37,7 @@ const messageStrings: KitStringTable<MessageStrings> = {
 		unrecognizedPrefix: "Unrecognized content: ",
 		serializeFallback: "Content could not be serialized",
 		actionsAriaLabel: "Message actions",
+		regenerate: "Regenerate",
 		showMore: "Show more",
 		collapse: "Show less",
 	},

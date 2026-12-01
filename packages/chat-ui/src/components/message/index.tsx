@@ -2,9 +2,10 @@ import type { ChatMultiAgent } from "@openagentkit/sdk/chat";
 import type { ChatMessage, MessagePart } from "@openagentkit/sdk/messages";
 import { parseSkillDirective } from "@openagentkit/sdk/protocol";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { Actions } from "../actions/index.tsx";
+import { Actions, type ActionsFeedbackValue } from "../actions/index.tsx";
 import { ArtifactCard } from "../artifact-card/index.tsx";
 import { FileCard } from "../file-card/index.tsx";
+import { ChevronDownIcon } from "../icons/index.tsx";
 import { resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import { Markdown } from "../markdown/index.tsx";
 import { ExecutionGroup, isProcessPart, type ProcessPart } from "../process/execution-group/index.tsx";
@@ -15,6 +16,7 @@ import { StreamingText } from "../streaming-text/index.tsx";
 import messageStrings, { type MessageStrings } from "./strings.ts";
 
 export { ArtifactCard } from "../artifact-card/index.tsx";
+export { MessageHeader } from "../message-header/index.tsx";
 export { ReasoningBlock } from "../process/reasoning-block/index.tsx";
 export { ToolCallCard } from "../process/tool-call-card/index.tsx";
 export { ProcessingIndicator } from "../processing-indicator/index.tsx";
@@ -40,6 +42,14 @@ export type MessageProps = {
 	multiAgent?: ChatMultiAgent;
 	/** 当前 Agent 已绑定技能名；提供时用户气泡正文按协议 token 原位穿插还原技能 chip。 */
 	skills?: string[];
+	/** 助手消息头部（模型体验稿：头像 + 名称 + 时间）；省略时助手操作行回落显示时间。 */
+	header?: ReactNode;
+	/** 重新生成回调；提供时助手操作条出现重新生成按钮（模型体验稿渐进入口）。 */
+	onRegenerate?: () => void;
+	/** 反馈当前值（受控）；配合 onFeedbackChange 使用。 */
+	feedback?: ActionsFeedbackValue;
+	/** 反馈变更回调；提供时助手操作条出现赞/踩（模型体验稿渐进入口），重复点击取消。 */
+	onFeedbackChange?: (value: ActionsFeedbackValue) => void;
 	/** 覆盖内置文案（键见 strings.ts）；语言由 KitLocaleProvider 提供，缺省 zh-CN。 */
 	strings?: Partial<MessageStrings>;
 };
@@ -111,16 +121,9 @@ function UserText({ text, skills, strings }: { text: string; skills?: string[]; 
 					className="flex cursor-pointer items-center text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] text-[var(--kit-fg-muted)] transition-colors hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
 				>
 					{expanded ? strings.collapse : strings.showMore}
-					<svg
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						strokeWidth="1.5"
-						aria-hidden="true"
-						className={`ml-1 size-4 shrink-0 transition-transform duration-[var(--kit-duration-base)] ${expanded ? "rotate-180" : ""}`}
-					>
-						<path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" />
-					</svg>
+					<ChevronDownIcon
+						className={`ml-1 shrink-0 transition-transform duration-[var(--kit-duration-base)] ${expanded ? "rotate-180" : ""}`}
+					/>
 				</button>
 			) : null}
 		</>
@@ -139,11 +142,12 @@ function MessageShell({
 	/** 绝对定位在气泡下方的悬停操作行；不占布局高度，悬停面是整行（group 挂在外层）。 */
 	footer?: ReactNode;
 }) {
-	// bfal 稿形态：用户气泡浅蓝实底、右上角 8 圆角其余 24、上限 456 宽；助手正文无气泡自由排版。
+	// bfal 稿形态：用户气泡浅蓝实底、右上角 8 圆角其余 24、上限 456 宽；助手正文无气泡自由排版，
+	// 块间 16 间距对齐稿 assistant-container（header/正文块/思考卡/操作条同为直接子项）。
 	const surface =
 		role === "user"
-			? "max-w-[min(456px,100%)] rounded-[var(--kit-radius-composer)_8px_var(--kit-radius-composer)_var(--kit-radius-composer)] bg-[var(--kit-user-bubble)] px-4 py-2.5"
-			: "w-full";
+			? "max-w-[min(456px,100%)] rounded-[var(--kit-radius-composer)_8px_var(--kit-radius-composer)_var(--kit-radius-composer)] bg-[var(--kit-user-bubble)] px-4 py-2.5 text-[var(--kit-user-bubble-fg)]"
+			: "flex w-full min-w-0 flex-col gap-4";
 	return (
 		<div
 			className={`group/message relative flex min-w-0 ${variant === "workspace" ? "" : "my-2"} ${role === "user" ? "justify-end" : "justify-start"}`}
@@ -171,21 +175,24 @@ function MessageStatus({
 		return <span className="text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">{strings.sending}</span>;
 	if (status === "failed")
 		return (
-			// bfal 稿错误卡：浅红底 + 描边、14/22 错误色标题。
-			<div className="w-full rounded-[var(--kit-radius-sm)] border border-[var(--kit-danger-border)] bg-[var(--kit-danger-bg)] px-4 py-3 leading-[var(--kit-leading-label)] text-[length:var(--kit-text-base)] text-[var(--kit-danger)]">
+			// bfal 稿错误卡：浅红底 + 描边、圆角 8。
+			<div className="w-full rounded-[var(--kit-radius-chip)] border border-[var(--kit-danger-border)] bg-[var(--kit-danger-bg)] px-4 py-3 leading-[var(--kit-leading-label)] text-[length:var(--kit-text-base)] text-[var(--kit-danger)]">
 				{role === "user" ? strings.sendFailed : strings.generationFailed}
 			</div>
 		);
 	if (status === "interrupted")
 		return (
-			<span className="text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">{strings.interrupted}</span>
+			<span className="text-[length:var(--kit-text-label)] leading-[var(--kit-leading-label)] text-[var(--kit-fg-tertiary)]">
+				{strings.interrupted}
+			</span>
 		);
 	return null;
 }
 
-/** 悬停显隐参数：token 过渡 + 键盘聚焦到行内时同显 + reduced-motion 降级；MessageTime 与用户消息操作行共用。 */
+/** 悬停显隐参数：token 过渡（稿 0.2s）+ 键盘聚焦到行内时同显 + reduced-motion 降级；
+ * 消息时间、用户消息操作行与助手操作条共用。 */
 const HOVER_REVEAL =
-	"opacity-0 transition-opacity duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] group-hover/message:opacity-100 group-focus-within/message:opacity-100 motion-reduce:transition-none";
+	"opacity-0 transition-opacity duration-[var(--kit-duration-md)] ease-[var(--kit-ease-out)] group-hover/message:opacity-100 group-focus-within/message:opacity-100 motion-reduce:transition-none";
 
 /** 消息时间文本：本地时区 yyyy-mm-dd HH:mm（拍板格式），显式拼接不随宿主 locale 漂移。 */
 function formatMessageTime(date: Date): string {
@@ -257,7 +264,7 @@ function RenderPart({
 	if (part.type === "attachment") return <FileCard name={part.file.filename ?? part.file.file_id} className="mb-1.5" />;
 	if (part.type === "unknown")
 		return (
-			<details className="my-2 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
+			<details className="text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
 				<summary className="cursor-pointer">
 					{strings.unrecognizedPrefix}
 					{part.label}
@@ -268,7 +275,7 @@ function RenderPart({
 			</details>
 		);
 	if (part.type === "status")
-		return <div className="my-1 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">{part.text}</div>;
+		return <div className="text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">{part.text}</div>;
 	return null;
 }
 
@@ -301,6 +308,37 @@ function copyableText(message: ChatMessage): string {
 		.join("");
 }
 
+/** 模型体验稿助手操作条：hover 显隐（占位不脱离文档流），赞踩/重新生成按回调渐进出现；
+ * 头部未提供时在操作行回落显示时间，避免默认形态丢失时序信息。 */
+function AssistantActionBar({
+	text,
+	header,
+	onCopy,
+	onRegenerate,
+	feedback,
+	onFeedbackChange,
+	createdAt,
+	strings,
+}: {
+	text: string;
+	header: ReactNode;
+	onCopy?: (text: string) => void | Promise<void>;
+	onRegenerate?: () => void;
+	feedback?: ActionsFeedbackValue;
+	onFeedbackChange?: (value: ActionsFeedbackValue) => void;
+	createdAt?: string;
+	strings: MessageStrings;
+}) {
+	return (
+		<Actions aria-label={strings.actionsAriaLabel} className={HOVER_REVEAL}>
+			<Actions.Copy text={text} onCopy={onCopy} />
+			{onFeedbackChange ? <Actions.Feedback value={feedback ?? "default"} onChange={onFeedbackChange} /> : null}
+			{onRegenerate ? <Actions.Regenerate onRegenerate={onRegenerate} /> : null}
+			{header == null && createdAt ? <MessageTime createdAt={createdAt} /> : null}
+		</Actions>
+	);
+}
+
 function MessageContent({
 	message,
 	onArtifactDownload,
@@ -308,6 +346,10 @@ function MessageContent({
 	onCopy,
 	multiAgent,
 	skills,
+	header,
+	onRegenerate,
+	feedback,
+	onFeedbackChange,
 	strings,
 }: MessageProps & { strings: MessageStrings }) {
 	const text = copyableText(message);
@@ -356,10 +398,16 @@ function MessageContent({
 			)}
 			{message.role === "assistant" && streaming ? <ProcessingIndicator /> : null}
 			{message.role === "assistant" && message.status === "done" && text.trim() ? (
-				<Actions aria-label={strings.actionsAriaLabel} className="mt-2">
-					<Actions.Copy text={text} onCopy={onCopy} />
-					{message.createdAt ? <MessageTime createdAt={message.createdAt} /> : null}
-				</Actions>
+				<AssistantActionBar
+					text={text}
+					header={header}
+					onCopy={onCopy}
+					onRegenerate={onRegenerate}
+					feedback={feedback}
+					onFeedbackChange={onFeedbackChange}
+					createdAt={message.createdAt}
+					strings={strings}
+				/>
 			) : null}
 		</>
 	);
@@ -373,12 +421,18 @@ export function Message({
 	onCopy,
 	multiAgent,
 	skills,
+	header,
+	onRegenerate,
+	feedback,
+	onFeedbackChange,
 	strings: stringsOverride,
 }: MessageProps) {
 	const strings = resolveStrings(messageStrings, useKitLocale(), stringsOverride);
 	// streaming 的指示由 MessageContent 末尾的「生成中…」行承担，顶部不再重复。
 	const showsStatus = message.status !== "done" && message.status !== "streaming";
 	const status = <MessageStatus status={message.status} role={message.role} strings={strings} />;
+	// 模型体验稿：助手消息正文前渲染头部（头像 + 名称 + 时间）。
+	const headerNode = message.role === "assistant" && header ? header : null;
 	// 用户消息的悬停操作行挂在气泡下方（绝对定位不占气泡高度）；复制原文与时间整体淡入。
 	const text = copyableText(message);
 	const userFooter =
@@ -402,6 +456,7 @@ export function Message({
 					))}
 				</div>
 				<MessageShell role={message.role} variant="workspace" footer={userFooter}>
+					{headerNode}
 					{showsStatus ? <div className="mb-2">{status}</div> : null}
 					<MessageContent
 						message={body}
@@ -410,6 +465,10 @@ export function Message({
 						onCopy={onCopy}
 						multiAgent={multiAgent}
 						skills={skills}
+						header={header}
+						onRegenerate={onRegenerate}
+						feedback={feedback}
+						onFeedbackChange={onFeedbackChange}
 						strings={strings}
 					/>
 				</MessageShell>
@@ -418,6 +477,7 @@ export function Message({
 	}
 	return (
 		<MessageShell role={message.role} variant={variant} footer={userFooter}>
+			{headerNode}
 			{variant === "workspace" && showsStatus ? <div className="mb-2">{status}</div> : status}
 			<MessageContent
 				message={message}
@@ -426,6 +486,10 @@ export function Message({
 				onCopy={onCopy}
 				multiAgent={multiAgent}
 				skills={skills}
+				header={header}
+				onRegenerate={onRegenerate}
+				feedback={feedback}
+				onFeedbackChange={onFeedbackChange}
 				strings={strings}
 			/>
 		</MessageShell>
