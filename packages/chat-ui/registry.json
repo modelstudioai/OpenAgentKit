@@ -107,7 +107,7 @@
     },
     "code-highlighter": {
       "file": "src/components/code-highlighter/index.tsx",
-      "deps": ["kit-i18n", "actions"],
+      "deps": ["kit-i18n", "actions", "icons"],
       "extraFiles": ["src/components/code-highlighter/strings.ts"],
       "npmDependencies": ["lowlight"]
     },

@@ -1,5 +1,6 @@
 import { common, createLowlight } from "lowlight";
 import { type ReactNode, useMemo, useState } from "react";
+import { CopyIcon } from "../icons/index.tsx";
 import { resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import codeHighlighterStrings, { type CodeHighlighterStrings } from "./strings.ts";
 
@@ -122,19 +123,7 @@ export function CodeHighlighter({
 							onClick={() => void copy()}
 							className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-[var(--kit-fg)] transition-colors hover:bg-[var(--kit-fill-faint)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
 						>
-							<svg
-								aria-hidden
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								strokeWidth="1.5"
-								strokeLinecap="round"
-								strokeLinejoin="round"
-								className="size-5"
-							>
-								<rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-								<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-							</svg>
+							<CopyIcon className="size-5" />
 						</button>
 					)}
 					<span role="status" className="sr-only">

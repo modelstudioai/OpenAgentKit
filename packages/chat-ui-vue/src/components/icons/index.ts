@@ -279,7 +279,7 @@ export const CopyIcon = defineComponent({
 			h(
 				"svg",
 				{
-					viewBox: "0 0 16 16",
+					viewBox: "0 0 24 24",
 					width: props.size,
 					height: props.size,
 					fill: "none",
@@ -289,16 +289,10 @@ export const CopyIcon = defineComponent({
 				},
 				[
 					h("path", {
-						d: "M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z",
-						"stroke-width": "1.1",
+						d: "M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2m0-6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2z",
+						"stroke-width": "1.65",
 						"stroke-linecap": "round",
 						"stroke-linejoin": "round",
-						stroke: "currentColor",
-					}),
-					h("path", {
-						d: "M8 8H8.01",
-						"stroke-width": "1.1",
-						"stroke-linecap": "round",
 						stroke: "currentColor",
 					}),
 				],
