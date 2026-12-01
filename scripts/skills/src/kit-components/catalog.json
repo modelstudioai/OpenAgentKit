@@ -59,6 +59,29 @@
 		]
 	},
 	{
+		"name": "ActionsRegenerate",
+		"export": "ActionsRegenerate",
+		"description": "重新生成操作的独立导出。",
+		"doc": "apps/storybook/content/docs/components/feedback/actions.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"与 Actions.Regenerate 是同一组件。",
+			"32×32 圆形图标按钮，并发控制与确认由调用方回调负责。"
+		]
+	},
+	{
+		"name": "Actions.Regenerate",
+		"export": "Actions",
+		"member": "Regenerate",
+		"description": "渲染重新生成的圆形图标按钮。",
+		"doc": "apps/storybook/content/docs/components/feedback/actions.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"默认 disabled=false、variant=\"borderless\"。",
+			"aria 文案来自词典键 regenerate。"
+		]
+	},
+	{
 		"name": "AttachmentFileCard",
 		"export": "AttachmentFileCard",
 		"description": "单个附件状态和移除卡片的独立导出。",
@@ -380,6 +403,17 @@
 			"autoScroll 默认 true，父容器需设置有界高度。",
 			"浏览较早消息时暂停跟随，回到底部时恢复。",
 			"切换 scrollKey 或清空消息会重置跟随状态，autoScroll=false 时始终禁止自动滚动。"
+		]
+	},
+	{
+		"name": "MessageHeader",
+		"export": "MessageHeader",
+		"description": "展示助手消息头部的头像、名称和时间。",
+		"doc": "apps/storybook/content/docs/components/general/message.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"纯展示组件；跳转等业务行为由调用方通过 name 或 avatar 节点自带。",
+			"Message.renderMessageHeader 提供时助手消息正文前渲染，省略时操作行回落显示时间。"
 		]
 	},
 	{

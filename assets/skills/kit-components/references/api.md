@@ -12,6 +12,8 @@
 - [ActionsFeedback](#actionsfeedback)
 - [Actions.Copy](#actionscopy-1)
 - [Actions.Feedback](#actionsfeedback-1)
+- [ActionsRegenerate](#actionsregenerate)
+- [Actions.Regenerate](#actionsregenerate-1)
 - [AttachmentFileCard](#attachmentfilecard)
 - [Attachments](#attachments)
 - [Attachments.FileCard](#attachmentsfilecard)
@@ -39,6 +41,7 @@
 - [ArtifactCard](#artifactcard)
 - [Message](#message)
 - [MessageList](#messagelist)
+- [MessageHeader](#messageheader)
 - [MessageAnchorRail](#messageanchorrail)
 - [MessageListSkeleton](#messagelistskeleton)
 - [ReasoningBlock](#reasoningblock)
@@ -122,7 +125,7 @@ export function Actions({ items, onClick, children, variant, className, "aria-la
 | `aria-label` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ActionsStrings> \| undefined` |
 
-<!-- source-sha256: fa99396711a1978cb04b376f3d022b1cf75af84c71c9e3c7207ca29c4ee2247b; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
+<!-- source-sha256: 24eb23d2a2df7830b823d95816b2646b7e84f660fc377cd8331d7373d68aae00; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
 
 ## ActionsCopy
 
@@ -152,7 +155,7 @@ export function ActionsCopy({ text, onCopy, disabled, label, iconOnly, variant, 
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ActionsStrings> \| undefined` |
 
-<!-- source-sha256: fa99396711a1978cb04b376f3d022b1cf75af84c71c9e3c7207ca29c4ee2247b; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
+<!-- source-sha256: 24eb23d2a2df7830b823d95816b2646b7e84f660fc377cd8331d7373d68aae00; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
 
 ## ActionsFeedback
 
@@ -180,7 +183,7 @@ export function ActionsFeedback({ value, onChange, disabled, variant, className,
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ActionsStrings> \| undefined` |
 
-<!-- source-sha256: fa99396711a1978cb04b376f3d022b1cf75af84c71c9e3c7207ca29c4ee2247b; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
+<!-- source-sha256: 24eb23d2a2df7830b823d95816b2646b7e84f660fc377cd8331d7373d68aae00; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
 
 ## Actions.Copy
 
@@ -210,7 +213,7 @@ export function ActionsFeedback({ value, onChange, disabled, variant, className,
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ActionsStrings> \| undefined` |
 
-<!-- source-sha256: fa99396711a1978cb04b376f3d022b1cf75af84c71c9e3c7207ca29c4ee2247b; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
+<!-- source-sha256: 24eb23d2a2df7830b823d95816b2646b7e84f660fc377cd8331d7373d68aae00; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
 
 ## Actions.Feedback
 
@@ -238,7 +241,60 @@ export function ActionsFeedback({ value, onChange, disabled, variant, className,
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ActionsStrings> \| undefined` |
 
-<!-- source-sha256: fa99396711a1978cb04b376f3d022b1cf75af84c71c9e3c7207ca29c4ee2247b; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
+<!-- source-sha256: 24eb23d2a2df7830b823d95816b2646b7e84f660fc377cd8331d7373d68aae00; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
+
+## ActionsRegenerate
+
+重新生成操作的独立导出。
+
+从 `@openagentpack/kit-chat-ui` 导入 `ActionsRegenerate`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/actions/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/feedback/actions.mdx`。
+[可编译示例](../examples/content.tsx)
+
+- 与 Actions.Regenerate 是同一组件。
+- 32×32 圆形图标按钮，并发控制与确认由调用方回调负责。
+
+```ts
+export function ActionsRegenerate({ onRegenerate, disabled, variant, className, strings: stringsOverride, }: ActionsRegenerateProps): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `onRegenerate` | 否 | `(() => void) \| undefined` |
+| `disabled` | 否 | `boolean \| undefined` |
+| `variant` | 否 | `ActionsVariant \| undefined` |
+| `className` | 否 | `string \| undefined` |
+| `strings` | 否 | `Partial<ActionsStrings> \| undefined` |
+
+<!-- source-sha256: 24eb23d2a2df7830b823d95816b2646b7e84f660fc377cd8331d7373d68aae00; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
+
+## Actions.Regenerate
+
+渲染重新生成的圆形图标按钮。
+
+从 `@openagentpack/kit-chat-ui` 导入 `Actions`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/actions/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/feedback/actions.mdx`。
+[可编译示例](../examples/content.tsx)
+
+- 默认 disabled=false、variant="borderless"。
+- aria 文案来自词典键 regenerate。
+
+```ts
+// Actions.Regenerate 的类型
+({ onRegenerate, disabled, variant, className, strings: stringsOverride, }: ActionsRegenerateProps) => JSX.Element
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `onRegenerate` | 否 | `(() => void) \| undefined` |
+| `disabled` | 否 | `boolean \| undefined` |
+| `variant` | 否 | `ActionsVariant \| undefined` |
+| `className` | 否 | `string \| undefined` |
+| `strings` | 否 | `Partial<ActionsStrings> \| undefined` |
+
+<!-- source-sha256: 24eb23d2a2df7830b823d95816b2646b7e84f660fc377cd8331d7373d68aae00; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
 
 ## AttachmentFileCard
 
@@ -387,7 +443,7 @@ export function Layout({ sidebar, header, mobileTitle, sidebarLabel, dialogs, as
 - composerDisabled 禁用默认输入框但仍允许停止，canSend 只限制提交。
 
 ```ts
-export function Chat({ messages, variant, turnRunning, sending, canSend, composerDisabled, approvals, onSend, onStop, onArtifactDownload, onArtifactOpen, onCopy, empty, scrollKey, sender, multiAgent, anchorRail, virtualize, skills, strings: stringsOverride, }: { messages: ChatMessage[]; variant?: "default" | "workspace"; turnRunning?: boolean; sending?: boolean; canSend?: boolean; composerDisabled?: boolean; approvals?: ReactNode; multiAgent?: ChatMultiAgent; onSend?: (text: string, skills?: string[]) => void | Promise<void>; onStop?: () => void | Promise<void>; onArtifactDownload?: (fileId: string) => void; onArtifactOpen?: (fileId: string, contentType?: string) => void; onCopy?: (text: string) => void | Promise<void>; empty?: ReactNode; scrollKey?: string | null; sender?: ReactNode; skills?: SenderSkill[]; strings?: Partial<ChatStrings>; anchorRail?: boolean; virtualize?: boolean; }): JSX.Element;
+export function Chat({ messages, variant, turnRunning, sending, canSend, composerDisabled, approvals, onSend, onStop, onArtifactDownload, onArtifactOpen, onCopy, empty, scrollKey, sender, multiAgent, anchorRail, virtualize, skills, renderMessageHeader, onRegenerate, messageFeedback, onFeedbackChange, strings: stringsOverride, }: { messages: ChatMessage[]; variant?: "default" | "workspace"; turnRunning?: boolean; sending?: boolean; canSend?: boolean; composerDisabled?: boolean; approvals?: ReactNode; multiAgent?: ChatMultiAgent; onSend?: (text: string, skills?: string[]) => void | Promise<void>; onStop?: () => void | Promise<void>; onArtifactDownload?: (fileId: string) => void; onArtifactOpen?: (fileId: string, contentType?: string) => void; onCopy?: (text: string) => void | Promise<void>; empty?: ReactNode; scrollKey?: string | null; sender?: ReactNode; skills?: SenderSkill[]; renderMessageHeader?: (message: ChatMessage) => ReactNode; onRegenerate?: (message: ChatMessage) => void; messageFeedback?: (message: ChatMessage) => ActionsFeedbackValue; onFeedbackChange?: (message: ChatMessage, value: ActionsFeedbackValue) => void; strings?: Partial<ChatStrings>; anchorRail?: boolean; virtualize?: boolean; }): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
@@ -409,11 +465,15 @@ export function Chat({ messages, variant, turnRunning, sending, canSend, compose
 | `scrollKey` | 否 | `string \| null \| undefined` |
 | `sender` | 否 | `ReactNode` |
 | `skills` | 否 | `SenderSkill[] \| undefined` |
+| `renderMessageHeader` | 否 | `((message: ChatMessage) => ReactNode) \| undefined` |
+| `onRegenerate` | 否 | `((message: ChatMessage) => void) \| undefined` |
+| `messageFeedback` | 否 | `((message: ChatMessage) => ActionsFeedbackValue) \| undefined` |
+| `onFeedbackChange` | 否 | `((message: ChatMessage, value: ActionsFeedbackValue) => void) \| undefined` |
 | `strings` | 否 | `Partial<ChatStrings> \| undefined` |
 | `anchorRail` | 否 | `boolean \| undefined` |
 | `virtualize` | 否 | `boolean \| undefined` |
 
-<!-- source-sha256: c987d3bcaffb34fe8ed569265ba01179f5d4017e1e485d579d69b4f36b3a1e3b; doc-sha256: 73a4f1ac376d98c23ca86e9b0da824c61b13626a7d618d6f669bdb72a0b1bea4 -->
+<!-- source-sha256: 73913b8be4d65ad24919da4284febd3229f68c75f7b36457a0c67d8eea2a9568; doc-sha256: 73a4f1ac376d98c23ca86e9b0da824c61b13626a7d618d6f669bdb72a0b1bea4 -->
 
 ## AgentHeader
 
@@ -964,7 +1024,7 @@ export function ArtifactCard({ filename, contentType, onOpen, onDownload, classN
 - 包含文本的已完成助手消息支持复制。
 
 ```ts
-export function Message({ message, variant, onArtifactDownload, onArtifactOpen, onCopy, multiAgent, skills, strings: stringsOverride, }: MessageProps): JSX.Element;
+export function Message({ message, variant, onArtifactDownload, onArtifactOpen, onCopy, multiAgent, skills, header, onRegenerate, feedback, onFeedbackChange, strings: stringsOverride, }: MessageProps): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
@@ -976,9 +1036,13 @@ export function Message({ message, variant, onArtifactDownload, onArtifactOpen, 
 | `onCopy` | 否 | `((text: string) => void \| Promise<void>) \| undefined` |
 | `multiAgent` | 否 | `ChatMultiAgent \| undefined` |
 | `skills` | 否 | `string[] \| undefined` |
+| `header` | 否 | `ReactNode` |
+| `onRegenerate` | 否 | `(() => void) \| undefined` |
+| `feedback` | 否 | `ActionsFeedbackValue \| undefined` |
+| `onFeedbackChange` | 否 | `((value: ActionsFeedbackValue) => void) \| undefined` |
 | `strings` | 否 | `Partial<MessageStrings> \| undefined` |
 
-<!-- source-sha256: 698b54f387a354277e9a4c101bce93f712bca01d5ab15c0300877fd1cb8b18b7; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
+<!-- source-sha256: 61cda968ec796f9add1dfc2d2bc2b696dc9fecd81a4a2b67a67e02acf72220b7; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
 
 ## MessageList
 
@@ -994,7 +1058,7 @@ export function Message({ message, variant, onArtifactDownload, onArtifactOpen, 
 - 切换 scrollKey 或清空消息会重置跟随状态，autoScroll=false 时始终禁止自动滚动。
 
 ```ts
-export function MessageList({ messages, variant, onArtifactDownload, onArtifactOpen, onCopy, empty, autoScroll, className, scrollKey, active, historyCursor, pending, pendingLabel, approvals, anchorRail, multiAgent, virtualize, skills, strings: stringsOverride, }: { messages: ChatMessage[]; variant?: MessageProps["variant"]; onArtifactDownload?: (fileId: string) => void; onArtifactOpen?: (fileId: string, contentType?: string) => void; onCopy?: (text: string) => void | Promise<void>; empty?: ReactNode; autoScroll?: boolean; className?: string; scrollKey?: string | null; active?: boolean; historyCursor?: string | null; pending?: boolean; pendingLabel?: string; approvals?: ReactNode; anchorRail?: boolean; multiAgent?: ChatMultiAgent; virtualize?: boolean; skills?: string[]; strings?: Partial<MessageListStrings>; }): JSX.Element;
+export function MessageList({ messages, variant, onArtifactDownload, onArtifactOpen, onCopy, empty, autoScroll, className, scrollKey, active, historyCursor, pending, pendingLabel, approvals, anchorRail, multiAgent, virtualize, skills, renderMessageHeader, onRegenerate, messageFeedback, onFeedbackChange, strings: stringsOverride, }: { messages: ChatMessage[]; variant?: MessageProps["variant"]; onArtifactDownload?: (fileId: string) => void; onArtifactOpen?: (fileId: string, contentType?: string) => void; onCopy?: (text: string) => void | Promise<void>; empty?: ReactNode; autoScroll?: boolean; className?: string; scrollKey?: string | null; active?: boolean; historyCursor?: string | null; pending?: boolean; pendingLabel?: string; approvals?: ReactNode; anchorRail?: boolean; multiAgent?: ChatMultiAgent; virtualize?: boolean; skills?: string[]; renderMessageHeader?: (message: ChatMessage) => ReactNode; onRegenerate?: (message: ChatMessage) => void; messageFeedback?: (message: ChatMessage) => ActionsFeedbackValue; onFeedbackChange?: (message: ChatMessage, value: ActionsFeedbackValue) => void; strings?: Partial<MessageListStrings>; }): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
@@ -1017,9 +1081,39 @@ export function MessageList({ messages, variant, onArtifactDownload, onArtifactO
 | `multiAgent` | 否 | `ChatMultiAgent \| undefined` |
 | `virtualize` | 否 | `boolean \| undefined` |
 | `skills` | 否 | `string[] \| undefined` |
+| `renderMessageHeader` | 否 | `((message: ChatMessage) => ReactNode) \| undefined` |
+| `onRegenerate` | 否 | `((message: ChatMessage) => void) \| undefined` |
+| `messageFeedback` | 否 | `((message: ChatMessage) => ActionsFeedbackValue) \| undefined` |
+| `onFeedbackChange` | 否 | `((message: ChatMessage, value: ActionsFeedbackValue) => void) \| undefined` |
 | `strings` | 否 | `Partial<MessageListStrings> \| undefined` |
 
-<!-- source-sha256: 69b14303057c8d09e8b44ec0c0fd14607242be048afbe20ae6805032d16a264d; doc-sha256: 8f73e7706168cde077440c1a133f7bae090ce7aef01a00c5d790c3e433a383ff -->
+<!-- source-sha256: 80c22106028e72273ddc0d29380fe03eb3fbf00837c24061f0a67411ac2b2e9f; doc-sha256: 8f73e7706168cde077440c1a133f7bae090ce7aef01a00c5d790c3e433a383ff -->
+
+## MessageHeader
+
+展示助手消息头部的头像、名称和时间。
+
+从 `@openagentpack/kit-chat-ui` 导入 `MessageHeader`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/message-header/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/general/message.mdx`。
+[可编译示例](../examples/content.tsx)
+
+- 纯展示组件；跳转等业务行为由调用方通过 name 或 avatar 节点自带。
+- Message.renderMessageHeader 提供时助手消息正文前渲染，省略时操作行回落显示时间。
+
+```ts
+export function MessageHeader({ avatar, avatarUrl, name, time, className }: MessageHeaderProps): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `avatar` | 否 | `ReactNode` |
+| `avatarUrl` | 否 | `string \| undefined` |
+| `name` | 否 | `ReactNode` |
+| `time` | 否 | `ReactNode` |
+| `className` | 否 | `string \| undefined` |
+
+<!-- source-sha256: ddfc64f1db521e95974feb0a3cf0b7d618313ae6f1dbf4fb951356e7383684f3; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
 
 ## MessageAnchorRail
 
@@ -1095,7 +1189,7 @@ export function ReasoningBlock({ text, status, className, contentMaxHeight, stri
 | `contentMaxHeight` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ReasoningBlockStrings> \| undefined` |
 
-<!-- source-sha256: 7ac1ff2bb8de3efe1ca2a58c434985b509bcb7028445a6d1d5689ee4f4e6951f; doc-sha256: a714309f1cecee87a5df402f8880edd0100d4b6add06d8fd44f3b615f362915c -->
+<!-- source-sha256: aea8ae82f0fb546acea4587964dc38f81fc66a72aa5eff3a28e7325a72356d7b; doc-sha256: a714309f1cecee87a5df402f8880edd0100d4b6add06d8fd44f3b615f362915c -->
 
 ## ToolCallCard
 
@@ -1981,7 +2075,7 @@ export function BookIcon({ size, color, style, ...rest }: IconProps): JSX.Elemen
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: 64cd268a06cfbdf9195266af892803552753afdd7e73dd230a77de0a7181d03d; doc-sha256: b694efc8713a300a2d2d3ac9c17f5a1c3ec177b218a795e01bc9e32d7259c289 -->
+<!-- source-sha256: fd843f35912f3cc4120e6b297860cc771230e59984a8e1a23d95f4e2f708a0e6; doc-sha256: 88eb2ebffd86e8cb27f47ecee5c2e87e575832a3302d617da4904be16d2cd1dc -->
 
 ## BrainIcon
 
@@ -2004,7 +2098,7 @@ export function BrainIcon({ size, color, style, ...rest }: IconProps): JSX.Eleme
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: 64cd268a06cfbdf9195266af892803552753afdd7e73dd230a77de0a7181d03d; doc-sha256: b694efc8713a300a2d2d3ac9c17f5a1c3ec177b218a795e01bc9e32d7259c289 -->
+<!-- source-sha256: fd843f35912f3cc4120e6b297860cc771230e59984a8e1a23d95f4e2f708a0e6; doc-sha256: 88eb2ebffd86e8cb27f47ecee5c2e87e575832a3302d617da4904be16d2cd1dc -->
 
 ## BrandBilibiliIcon
 
@@ -2027,7 +2121,7 @@ export function BrandBilibiliIcon({ size, color, style, ...rest }: IconProps): J
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: 64cd268a06cfbdf9195266af892803552753afdd7e73dd230a77de0a7181d03d; doc-sha256: b694efc8713a300a2d2d3ac9c17f5a1c3ec177b218a795e01bc9e32d7259c289 -->
+<!-- source-sha256: fd843f35912f3cc4120e6b297860cc771230e59984a8e1a23d95f4e2f708a0e6; doc-sha256: 88eb2ebffd86e8cb27f47ecee5c2e87e575832a3302d617da4904be16d2cd1dc -->
 
 ## BrandGithubIcon
 
@@ -2050,7 +2144,7 @@ export function BrandGithubIcon({ size, color, style, ...rest }: IconProps): JSX
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: 64cd268a06cfbdf9195266af892803552753afdd7e73dd230a77de0a7181d03d; doc-sha256: b694efc8713a300a2d2d3ac9c17f5a1c3ec177b218a795e01bc9e32d7259c289 -->
+<!-- source-sha256: fd843f35912f3cc4120e6b297860cc771230e59984a8e1a23d95f4e2f708a0e6; doc-sha256: 88eb2ebffd86e8cb27f47ecee5c2e87e575832a3302d617da4904be16d2cd1dc -->
 
 ## DownloadIcon
 
@@ -2073,7 +2167,7 @@ export function DownloadIcon({ size, color, style, ...rest }: IconProps): JSX.El
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: 64cd268a06cfbdf9195266af892803552753afdd7e73dd230a77de0a7181d03d; doc-sha256: b694efc8713a300a2d2d3ac9c17f5a1c3ec177b218a795e01bc9e32d7259c289 -->
+<!-- source-sha256: fd843f35912f3cc4120e6b297860cc771230e59984a8e1a23d95f4e2f708a0e6; doc-sha256: 88eb2ebffd86e8cb27f47ecee5c2e87e575832a3302d617da4904be16d2cd1dc -->
 
 ## EditIcon
 
@@ -2096,7 +2190,7 @@ export function EditIcon({ size, color, style, ...rest }: IconProps): JSX.Elemen
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: 64cd268a06cfbdf9195266af892803552753afdd7e73dd230a77de0a7181d03d; doc-sha256: b694efc8713a300a2d2d3ac9c17f5a1c3ec177b218a795e01bc9e32d7259c289 -->
+<!-- source-sha256: fd843f35912f3cc4120e6b297860cc771230e59984a8e1a23d95f4e2f708a0e6; doc-sha256: 88eb2ebffd86e8cb27f47ecee5c2e87e575832a3302d617da4904be16d2cd1dc -->
 
 ## FileDescriptionIcon
 
@@ -2119,7 +2213,7 @@ export function FileDescriptionIcon({ size, color, style, ...rest }: IconProps):
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: 64cd268a06cfbdf9195266af892803552753afdd7e73dd230a77de0a7181d03d; doc-sha256: b694efc8713a300a2d2d3ac9c17f5a1c3ec177b218a795e01bc9e32d7259c289 -->
+<!-- source-sha256: fd843f35912f3cc4120e6b297860cc771230e59984a8e1a23d95f4e2f708a0e6; doc-sha256: 88eb2ebffd86e8cb27f47ecee5c2e87e575832a3302d617da4904be16d2cd1dc -->
 
 ## LayoutSidebarRightCollapseIcon
 
@@ -2142,7 +2236,7 @@ export function LayoutSidebarRightCollapseIcon({ size, color, style, ...rest }: 
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: 64cd268a06cfbdf9195266af892803552753afdd7e73dd230a77de0a7181d03d; doc-sha256: b694efc8713a300a2d2d3ac9c17f5a1c3ec177b218a795e01bc9e32d7259c289 -->
+<!-- source-sha256: fd843f35912f3cc4120e6b297860cc771230e59984a8e1a23d95f4e2f708a0e6; doc-sha256: 88eb2ebffd86e8cb27f47ecee5c2e87e575832a3302d617da4904be16d2cd1dc -->
 
 ## PackageIcon
 
@@ -2165,7 +2259,7 @@ export function PackageIcon({ size, color, style, ...rest }: IconProps): JSX.Ele
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: 64cd268a06cfbdf9195266af892803552753afdd7e73dd230a77de0a7181d03d; doc-sha256: b694efc8713a300a2d2d3ac9c17f5a1c3ec177b218a795e01bc9e32d7259c289 -->
+<!-- source-sha256: fd843f35912f3cc4120e6b297860cc771230e59984a8e1a23d95f4e2f708a0e6; doc-sha256: 88eb2ebffd86e8cb27f47ecee5c2e87e575832a3302d617da4904be16d2cd1dc -->
 
 ## PaperclipIcon
 
@@ -2188,7 +2282,7 @@ export function PaperclipIcon({ size, color, style, ...rest }: IconProps): JSX.E
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: 64cd268a06cfbdf9195266af892803552753afdd7e73dd230a77de0a7181d03d; doc-sha256: b694efc8713a300a2d2d3ac9c17f5a1c3ec177b218a795e01bc9e32d7259c289 -->
+<!-- source-sha256: fd843f35912f3cc4120e6b297860cc771230e59984a8e1a23d95f4e2f708a0e6; doc-sha256: 88eb2ebffd86e8cb27f47ecee5c2e87e575832a3302d617da4904be16d2cd1dc -->
 
 ## SearchIcon
 
@@ -2211,7 +2305,7 @@ export function SearchIcon({ size, color, style, ...rest }: IconProps): JSX.Elem
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: 64cd268a06cfbdf9195266af892803552753afdd7e73dd230a77de0a7181d03d; doc-sha256: b694efc8713a300a2d2d3ac9c17f5a1c3ec177b218a795e01bc9e32d7259c289 -->
+<!-- source-sha256: fd843f35912f3cc4120e6b297860cc771230e59984a8e1a23d95f4e2f708a0e6; doc-sha256: 88eb2ebffd86e8cb27f47ecee5c2e87e575832a3302d617da4904be16d2cd1dc -->
 
 ## SettingsIcon
 
@@ -2234,7 +2328,7 @@ export function SettingsIcon({ size, color, style, ...rest }: IconProps): JSX.El
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: 64cd268a06cfbdf9195266af892803552753afdd7e73dd230a77de0a7181d03d; doc-sha256: b694efc8713a300a2d2d3ac9c17f5a1c3ec177b218a795e01bc9e32d7259c289 -->
+<!-- source-sha256: fd843f35912f3cc4120e6b297860cc771230e59984a8e1a23d95f4e2f708a0e6; doc-sha256: 88eb2ebffd86e8cb27f47ecee5c2e87e575832a3302d617da4904be16d2cd1dc -->
 
 ## TextRecognitionIcon
 
@@ -2257,7 +2351,7 @@ export function TextRecognitionIcon({ size, color, style, ...rest }: IconProps):
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: 64cd268a06cfbdf9195266af892803552753afdd7e73dd230a77de0a7181d03d; doc-sha256: b694efc8713a300a2d2d3ac9c17f5a1c3ec177b218a795e01bc9e32d7259c289 -->
+<!-- source-sha256: fd843f35912f3cc4120e6b297860cc771230e59984a8e1a23d95f4e2f708a0e6; doc-sha256: 88eb2ebffd86e8cb27f47ecee5c2e87e575832a3302d617da4904be16d2cd1dc -->
 
 ## ToolIcon
 
@@ -2280,7 +2374,7 @@ export function ToolIcon({ size, color, style, ...rest }: IconProps): JSX.Elemen
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: 64cd268a06cfbdf9195266af892803552753afdd7e73dd230a77de0a7181d03d; doc-sha256: b694efc8713a300a2d2d3ac9c17f5a1c3ec177b218a795e01bc9e32d7259c289 -->
+<!-- source-sha256: fd843f35912f3cc4120e6b297860cc771230e59984a8e1a23d95f4e2f708a0e6; doc-sha256: 88eb2ebffd86e8cb27f47ecee5c2e87e575832a3302d617da4904be16d2cd1dc -->
 
 ## TrashIcon
 
@@ -2304,7 +2398,7 @@ export function TrashIcon({ size, color, style, ...rest }: IconProps): JSX.Eleme
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: 64cd268a06cfbdf9195266af892803552753afdd7e73dd230a77de0a7181d03d; doc-sha256: b694efc8713a300a2d2d3ac9c17f5a1c3ec177b218a795e01bc9e32d7259c289 -->
+<!-- source-sha256: fd843f35912f3cc4120e6b297860cc771230e59984a8e1a23d95f4e2f708a0e6; doc-sha256: 88eb2ebffd86e8cb27f47ecee5c2e87e575832a3302d617da4904be16d2cd1dc -->
 
 ## WorldIcon
 
@@ -2327,7 +2421,7 @@ export function WorldIcon({ size, color, style, ...rest }: IconProps): JSX.Eleme
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: 64cd268a06cfbdf9195266af892803552753afdd7e73dd230a77de0a7181d03d; doc-sha256: b694efc8713a300a2d2d3ac9c17f5a1c3ec177b218a795e01bc9e32d7259c289 -->
+<!-- source-sha256: fd843f35912f3cc4120e6b297860cc771230e59984a8e1a23d95f4e2f708a0e6; doc-sha256: 88eb2ebffd86e8cb27f47ecee5c2e87e575832a3302d617da4904be16d2cd1dc -->
 
 ## 相关类型
 
@@ -2434,6 +2528,23 @@ import type { ActionsProps } from "@openagentpack/kit-chat-ui";
 | `strings` | 否 | `Partial<ActionsStrings> \| undefined` |
 
 
+### ActionsRegenerateProps
+
+来自 `@openagentpack/kit-chat-ui`。
+
+```ts
+import type { ActionsRegenerateProps } from "@openagentpack/kit-chat-ui";
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `onRegenerate` | 否 | `(() => void) \| undefined` |
+| `disabled` | 否 | `boolean \| undefined` |
+| `variant` | 否 | `ActionsVariant \| undefined` |
+| `className` | 否 | `string \| undefined` |
+| `strings` | 否 | `Partial<ActionsStrings> \| undefined` |
+
+
 ### ActionsStrings
 
 来自 `@openagentpack/kit-chat-ui`。
@@ -2453,6 +2564,7 @@ import type { ActionsStrings } from "@openagentpack/kit-chat-ui";
 | `feedbackAriaLabel` | 是 | `string` |
 | `like` | 是 | `string` |
 | `dislike` | 是 | `string` |
+| `regenerate` | 是 | `string` |
 
 
 ### ActionsVariant
@@ -3112,6 +3224,23 @@ import type { MessageAnchorRailStrings } from "@openagentpack/kit-chat-ui";
 | `turnAria` | 是 | `string` |
 
 
+### MessageHeaderProps
+
+来自 `@openagentpack/kit-chat-ui`。
+
+```ts
+import type { MessageHeaderProps } from "@openagentpack/kit-chat-ui";
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `avatar` | 否 | `ReactNode` |
+| `avatarUrl` | 否 | `string \| undefined` |
+| `name` | 否 | `ReactNode` |
+| `time` | 否 | `ReactNode` |
+| `className` | 否 | `string \| undefined` |
+
+
 ### MessageListSkeletonStrings
 
 来自 `@openagentpack/kit-chat-ui`。
@@ -3181,6 +3310,7 @@ import type { MessageStrings } from "@openagentpack/kit-chat-ui";
 | `unrecognizedPrefix` | 是 | `string` |
 | `serializeFallback` | 是 | `string` |
 | `actionsAriaLabel` | 是 | `string` |
+| `regenerate` | 是 | `string` |
 | `showMore` | 是 | `string` |
 | `collapse` | 是 | `string` |
 

@@ -536,6 +536,7 @@ import {
 	ActionsCopy,
 	ActionsFeedback,
 	type ActionsFeedbackValue,
+	ActionsRegenerate,
 	ArtifactCard,
 	AttachmentFileCard,
 	type AttachmentItem,
@@ -545,6 +546,7 @@ import {
 	Markdown,
 	Mermaid,
 	Message,
+	MessageHeader,
 	MessageList,
 	ReasoningBlock,
 	SenderHeader,
@@ -564,11 +566,15 @@ export interface ContentExamplesProps {
 export function ContentExamples({ messages, tool, attachment, onDownload, onCopy }: ContentExamplesProps) {
 	const [feedback, setFeedback] = useState<ActionsFeedbackValue>("default");
 	const message = messages[0];
+	const onRegenerate = () => {
+		// 重新生成的请求逻辑由调用方实现。
+	};
 	return (
 		<div className="flex flex-col gap-3" data-kit-appearance="workspace">
 			{message ? (
 				<Message variant="workspace" message={message} onArtifactDownload={onDownload} onCopy={onCopy} />
 			) : null}
+			<MessageHeader avatarUrl="/brand/logo.svg" name="智能体" time="14:30" />
 			<div className="flex h-full min-h-0 flex-col">
 				<MessageList
 					variant="workspace"
@@ -576,6 +582,9 @@ export function ContentExamples({ messages, tool, attachment, onDownload, onCopy
 					autoScroll={false}
 					onArtifactDownload={onDownload}
 					onCopy={onCopy}
+					renderMessageHeader={(item) =>
+						item.role === "assistant" ? <MessageHeader name="智能体" time="14:30" /> : null
+					}
 					empty={<p>暂无消息</p>}
 				/>
 			</div>
@@ -602,10 +611,12 @@ export function ContentExamples({ messages, tool, attachment, onDownload, onCopy
 			>
 				<Actions.Copy text="报告已完成。" onCopy={onCopy} label="复制回答" />
 				<Actions.Feedback value={feedback} onChange={setFeedback} />
+				<Actions.Regenerate onRegenerate={onRegenerate} />
 			</Actions>
 			{/* 按需导入时也可使用等效的独立导出。 */}
 			<ActionsCopy text="另一段摘录。" onCopy={onCopy} label="复制摘录" />
 			<ActionsFeedback value={feedback} onChange={setFeedback} />
+			<ActionsRegenerate onRegenerate={onRegenerate} />
 			<SenderHeader title="已准备的文件" open closable={false}>
 				<Attachments.FileCard item={attachment} />
 				<AttachmentFileCard item={attachment} />

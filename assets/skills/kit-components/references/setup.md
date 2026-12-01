@@ -22,7 +22,7 @@
 | `agent-header` | `AgentHeader` |
 | `session-list` | `SessionList` |
 | `session-sidebar` | `SessionSidebar`，以及 `SessionList`、`EmptyState` 和 `ErrorState` |
-| `message` | `Message`、`MessageList`、`ReasoningBlock`、`ToolCallCard`、`ArtifactCard` |
+| `message` | `Message`、`MessageHeader`、`MessageList`、`ReasoningBlock`、`ToolCallCard`、`ArtifactCard` |
 | `message-anchor-rail` | `MessageAnchorRail` |
 | `message-skeleton` | `MessageListSkeleton` |
 | `chat` | `Chat`，以及消息和 Sender 依赖 |
@@ -33,7 +33,7 @@
 | `sender` | `Sender`、`Sender.Header`、`SenderHeader` |
 | `attachments` | `Attachments`、`Attachments.FileCard`、`AttachmentFileCard` 和 `FileCard` |
 | `suggestion` | `Suggestion` |
-| `actions` | `Actions`、`Actions.Copy`、`Actions.Feedback`、`ActionsCopy`、`ActionsFeedback` |
+| `actions` | `Actions`、`Actions.Copy`、`Actions.Feedback`、`Actions.Regenerate`、`ActionsCopy`、`ActionsFeedback`、`ActionsRegenerate` |
 | `file-card` | `FileCard` |
 | `markdown` | `Markdown`，以及代码块和图表依赖 |
 | `code-highlighter` | `CodeHighlighter` 和 Actions |
