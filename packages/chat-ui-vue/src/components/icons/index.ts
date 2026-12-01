@@ -31,16 +31,10 @@ export const ArrowDownIcon = defineComponent({
 				},
 				[
 					h("path", {
-						d: "M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z",
+						d: "M8 3.34v9.32m-4-4 4 4 4-4",
 						"stroke-width": "1.1",
 						"stroke-linecap": "round",
 						"stroke-linejoin": "round",
-						stroke: "currentColor",
-					}),
-					h("path", {
-						d: "M8 8H8.01",
-						"stroke-width": "1.1",
-						"stroke-linecap": "round",
 						stroke: "currentColor",
 					}),
 				],
