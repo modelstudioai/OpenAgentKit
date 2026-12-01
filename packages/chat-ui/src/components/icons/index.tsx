@@ -78,6 +78,53 @@ export function BrandBilibiliIcon({ size = 16, color, style, ...rest }: IconProp
 	);
 }
 
+export function BrandGithubIcon({ size = 16, color, style, ...rest }: IconProps) {
+	return (
+		<svg
+			viewBox="0 0 16 16"
+			width={size}
+			height={size}
+			fill="none"
+			aria-hidden="true"
+			focusable="false"
+			style={color ? { color, ...style } : style}
+			{...rest}
+		>
+			<path
+				d="M6 12.6666C3.13333 13.6 3.13333 11 2 10.6666M10 14V11.6666C10 11 10.0667 10.7333 9.66667 10.3333C11.5333 10.1333 13.3333 9.39997 13.3333 6.3333C13.3325 5.53661 13.0217 4.77151 12.4667 4.19997C12.727 3.50794 12.703 2.74105 12.4 2.06663C12.4 2.06663 11.6667 1.86663 10.0667 2.9333C8.71149 2.58036 7.28851 2.58036 5.93333 2.9333C4.33333 1.86663 3.6 2.06663 3.6 2.06663C3.29699 2.74105 3.27302 3.50794 3.53333 4.19997C2.9783 4.77151 2.66748 5.53661 2.66667 6.3333C2.66667 9.39997 4.46667 10.1333 6.33333 10.3333C5.93333 10.7333 5.93333 11.1333 6 11.6666V14"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				stroke="currentColor"
+				strokeOpacity="0.8"
+			/>
+		</svg>
+	);
+}
+
+export function DownloadIcon({ size = 16, color, style, ...rest }: IconProps) {
+	return (
+		<svg
+			viewBox="0 0 16 16"
+			width={size}
+			height={size}
+			fill="none"
+			aria-hidden="true"
+			focusable="false"
+			style={color ? { color, ...style } : style}
+			{...rest}
+		>
+			<path
+				d="M2.66675 11.3334V12.6667C2.66675 13.0203 2.80722 13.3594 3.05727 13.6095C3.30732 13.8595 3.64646 14 4.00008 14H12.0001C12.3537 14 12.6928 13.8595 12.9429 13.6095C13.1929 13.3594 13.3334 13.0203 13.3334 12.6667V11.3334M11.3334 7.33335L8.00008 10.6667L4.66675 7.33335M8.00008 10.6667V2.66669"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				stroke="currentColor"
+			/>
+		</svg>
+	);
+}
+
 export function EditIcon({ size = 16, color, style, ...rest }: IconProps) {
 	return (
 		<svg
