@@ -79,7 +79,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-15
             platform: mac
             args: "--mac --x64 --arm64"
           - os: windows-latest
@@ -100,6 +100,10 @@ jobs:
         env:
           RELEASE_VERSION: ${{ needs.prepare-channel.outputs.version }}
         run: node scripts/desktop-release.mjs apply-version
+      - name: Run package scripts with bash on Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: pnpm config set script-shell "C:/Program Files/Git/bin/bash.exe"
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec turbo run build --filter=web
       - name: Build desktop shell
