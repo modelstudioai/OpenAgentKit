@@ -512,6 +512,83 @@
 		]
 	},
 	{
+		"name": "SenderScaleContext",
+		"export": "SenderScaleContext",
+		"description": "workspace 输入 dock 的缩放态请求上下文：Chat 依滚动离底距离写入，Sender 在未聚焦且草稿为空时收缩成紧凑胶囊。",
+		"doc": "apps/storybook/content/docs/components/chat/sender.mdx",
+		"example": "examples/workspace-scale.tsx",
+		"notes": [
+			"无 Provider 时为 false；Sender 也可用 scaleOnBlur prop 显式传入覆盖上下文。",
+			"宿主自定义 dock 布局时提供该上下文，配合 useSenderScaleRequest 读取后做附加门控。"
+		]
+	},
+	{
+		"name": "SenderScaledChangeContext",
+		"export": "SenderScaledChangeContext",
+		"description": "缩放态生效结果回传上下文：Sender 把聚焦与草稿闸门后的最终收缩状态上报，外层布局据此与胶囊同步收放。",
+		"doc": "apps/storybook/content/docs/components/chat/sender.mdx",
+		"example": "examples/workspace-scale.tsx",
+		"notes": [
+			"Chat 的 dock 列宽与回底按钮行消费该状态，点击紧凑胶囊展开时列宽回到正常列宽。",
+			"默认实现为空函数，独立使用 Sender 无需 Provider。"
+		]
+	},
+	{
+		"name": "useSenderScaleRequest",
+		"export": "useSenderScaleRequest",
+		"kind": "helper",
+		"description": "读取当前缩放态请求，宿主需要附加门控（如附件面板展开时不缩放）时取值再传给 Sender。",
+		"doc": "apps/storybook/content/docs/components/chat/sender.mdx",
+		"example": "examples/workspace-scale.tsx",
+		"notes": [
+			"返回最近 SenderScaleContext 的值；缺省 false。"
+		]
+	},
+	{
+		"name": "SenderScaleContext.Provider",
+		"export": "SenderScaleContext",
+		"member": "Provider",
+		"description": "提供输入 dock 缩放态请求的值，Chat 在 workspace 形态内部接线。",
+		"doc": "apps/storybook/content/docs/components/chat/sender.mdx",
+		"example": "examples/workspace-scale.tsx",
+		"notes": [
+			"消费方用 useSenderScaleRequest 读取；Sender 也可用 scaleOnBlur prop 覆盖。"
+		]
+	},
+	{
+		"name": "SenderScaleContext.Consumer",
+		"export": "SenderScaleContext",
+		"member": "Consumer",
+		"description": "缩放态请求的 render-prop 消费端，等价于 useContext(SenderScaleContext)。",
+		"doc": "apps/storybook/content/docs/components/chat/sender.mdx",
+		"example": "examples/workspace-scale.tsx",
+		"notes": [
+			"新代码建议直接 useSenderScaleRequest。"
+		]
+	},
+	{
+		"name": "SenderScaledChangeContext.Provider",
+		"export": "SenderScaledChangeContext",
+		"member": "Provider",
+		"description": "接收 Sender 上报的缩放态生效结果，Chat 以 setDockScaled 接线。",
+		"doc": "apps/storybook/content/docs/components/chat/sender.mdx",
+		"example": "examples/workspace-scale.tsx",
+		"notes": [
+			"回调以 useEffect 跟随最终 scaled 变化触发；Sender 卸载时上报 false。"
+		]
+	},
+	{
+		"name": "SenderScaledChangeContext.Consumer",
+		"export": "SenderScaledChangeContext",
+		"member": "Consumer",
+		"description": "缩放态回传的 render-prop 消费端，等价于 useContext(SenderScaledChangeContext)。",
+		"doc": "apps/storybook/content/docs/components/chat/sender.mdx",
+		"example": "examples/workspace-scale.tsx",
+		"notes": [
+			"缺省实现为空函数，独立使用 Sender 无需 Provider。"
+		]
+	},
+	{
 		"name": "SessionList",
 		"export": "SessionList",
 		"description": "展示受控的会话选择、状态标记和由应用管理的行菜单插槽。",

@@ -50,6 +50,13 @@
 - [Sender](#sender)
 - [SenderHeader](#senderheader)
 - [Sender.Header](#senderheader-1)
+- [SenderScaleContext](#senderscalecontext)
+- [SenderScaledChangeContext](#senderscaledchangecontext)
+- [useSenderScaleRequest](#usesenderscalerequest)
+- [SenderScaleContext.Provider](#senderscalecontextprovider)
+- [SenderScaleContext.Consumer](#senderscalecontextconsumer)
+- [SenderScaledChangeContext.Provider](#senderscaledchangecontextprovider)
+- [SenderScaledChangeContext.Consumer](#senderscaledchangecontextconsumer)
 - [SessionList](#sessionlist)
 - [Tooltip](#tooltip)
 - [Menu](#menu)
@@ -443,7 +450,7 @@ export function Layout({ sidebar, header, mobileTitle, sidebarLabel, dialogs, as
 - composerDisabled 禁用默认输入框但仍允许停止，canSend 只限制提交。
 
 ```ts
-export function Chat({ messages, variant, turnRunning, sending, canSend, composerDisabled, approvals, onSend, onStop, onArtifactDownload, onArtifactOpen, onCopy, empty, scrollKey, sender, multiAgent, anchorRail, virtualize, skills, renderMessageHeader, onRegenerate, messageFeedback, onFeedbackChange, strings: stringsOverride, }: { messages: ChatMessage[]; variant?: "default" | "workspace"; turnRunning?: boolean; sending?: boolean; canSend?: boolean; composerDisabled?: boolean; approvals?: ReactNode; multiAgent?: ChatMultiAgent; onSend?: (text: string, skills?: string[]) => void | Promise<void>; onStop?: () => void | Promise<void>; onArtifactDownload?: (fileId: string) => void; onArtifactOpen?: (fileId: string, contentType?: string) => void; onCopy?: (text: string) => void | Promise<void>; empty?: ReactNode; scrollKey?: string | null; sender?: ReactNode; skills?: SenderSkill[]; renderMessageHeader?: (message: ChatMessage) => ReactNode; onRegenerate?: (message: ChatMessage) => void; messageFeedback?: (message: ChatMessage) => ActionsFeedbackValue; onFeedbackChange?: (message: ChatMessage, value: ActionsFeedbackValue) => void; strings?: Partial<ChatStrings>; anchorRail?: boolean; virtualize?: boolean; }): JSX.Element;
+export function Chat({ messages, variant, turnRunning, sending, canSend, composerDisabled, approvals, onSend, onStop, onArtifactDownload, onArtifactOpen, onCopy, empty, scrollKey, sender, multiAgent, anchorRail, virtualize, skills, renderMessageHeader, onRegenerate, messageFeedback, onFeedbackChange, endorsement, strings: stringsOverride, }: { messages: ChatMessage[]; variant?: "default" | "workspace"; turnRunning?: boolean; sending?: boolean; canSend?: boolean; composerDisabled?: boolean; approvals?: ReactNode; multiAgent?: ChatMultiAgent; onSend?: (text: string, skills?: string[]) => void | Promise<void>; onStop?: () => void | Promise<void>; onArtifactDownload?: (fileId: string) => void; onArtifactOpen?: (fileId: string, contentType?: string) => void; onCopy?: (text: string) => void | Promise<void>; empty?: ReactNode; scrollKey?: string | null; sender?: ReactNode; skills?: SenderSkill[]; renderMessageHeader?: (message: ChatMessage) => ReactNode; onRegenerate?: (message: ChatMessage) => void; messageFeedback?: (message: ChatMessage) => ActionsFeedbackValue; onFeedbackChange?: (message: ChatMessage, value: ActionsFeedbackValue) => void; endorsement?: ReactNode; strings?: Partial<ChatStrings>; anchorRail?: boolean; virtualize?: boolean; }): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
@@ -469,11 +476,12 @@ export function Chat({ messages, variant, turnRunning, sending, canSend, compose
 | `onRegenerate` | 否 | `((message: ChatMessage) => void) \| undefined` |
 | `messageFeedback` | 否 | `((message: ChatMessage) => ActionsFeedbackValue) \| undefined` |
 | `onFeedbackChange` | 否 | `((message: ChatMessage, value: ActionsFeedbackValue) => void) \| undefined` |
+| `endorsement` | 否 | `ReactNode` |
 | `strings` | 否 | `Partial<ChatStrings> \| undefined` |
 | `anchorRail` | 否 | `boolean \| undefined` |
 | `virtualize` | 否 | `boolean \| undefined` |
 
-<!-- source-sha256: 73913b8be4d65ad24919da4284febd3229f68c75f7b36457a0c67d8eea2a9568; doc-sha256: 73a4f1ac376d98c23ca86e9b0da824c61b13626a7d618d6f669bdb72a0b1bea4 -->
+<!-- source-sha256: d972c1fe0346dcd70e37f1753893a569c8546dbe4304a8fc38e56058ff9518f5; doc-sha256: 73a4f1ac376d98c23ca86e9b0da824c61b13626a7d618d6f669bdb72a0b1bea4 -->
 
 ## AgentHeader
 
@@ -1058,7 +1066,7 @@ export function Message({ message, variant, onArtifactDownload, onArtifactOpen, 
 - 切换 scrollKey 或清空消息会重置跟随状态，autoScroll=false 时始终禁止自动滚动。
 
 ```ts
-export function MessageList({ messages, variant, onArtifactDownload, onArtifactOpen, onCopy, empty, autoScroll, className, scrollKey, active, historyCursor, pending, pendingLabel, approvals, anchorRail, multiAgent, virtualize, skills, renderMessageHeader, onRegenerate, messageFeedback, onFeedbackChange, strings: stringsOverride, }: { messages: ChatMessage[]; variant?: MessageProps["variant"]; onArtifactDownload?: (fileId: string) => void; onArtifactOpen?: (fileId: string, contentType?: string) => void; onCopy?: (text: string) => void | Promise<void>; empty?: ReactNode; autoScroll?: boolean; className?: string; scrollKey?: string | null; active?: boolean; historyCursor?: string | null; pending?: boolean; pendingLabel?: string; approvals?: ReactNode; anchorRail?: boolean; multiAgent?: ChatMultiAgent; virtualize?: boolean; skills?: string[]; renderMessageHeader?: (message: ChatMessage) => ReactNode; onRegenerate?: (message: ChatMessage) => void; messageFeedback?: (message: ChatMessage) => ActionsFeedbackValue; onFeedbackChange?: (message: ChatMessage, value: ActionsFeedbackValue) => void; strings?: Partial<MessageListStrings>; }): JSX.Element;
+export function MessageList(props: MessageListProps & RefAttributes<MessageListRef>): ReactNode;
 ```
 
 | 字段 | 必填 | 类型 |
@@ -1086,8 +1094,12 @@ export function MessageList({ messages, variant, onArtifactDownload, onArtifactO
 | `messageFeedback` | 否 | `((message: ChatMessage) => ActionsFeedbackValue) \| undefined` |
 | `onFeedbackChange` | 否 | `((message: ChatMessage, value: ActionsFeedbackValue) => void) \| undefined` |
 | `strings` | 否 | `Partial<MessageListStrings> \| undefined` |
+| `scrollBottomButton` | 否 | `boolean \| undefined` |
+| `tailFade` | 否 | `boolean \| undefined` |
+| `onAtBottomChange` | 否 | `((atBottom: boolean) => void) \| undefined` |
+| `onScaleOnBlurChange` | 否 | `((scaleOnBlur: boolean) => void) \| undefined` |
 
-<!-- source-sha256: b66f620107eecceb2e5c318ced3bd0b426385fd9e410cb89a774443e7ec40096; doc-sha256: 8f73e7706168cde077440c1a133f7bae090ce7aef01a00c5d790c3e433a383ff -->
+<!-- source-sha256: ab102d08853c6c04e18b9edb701c31ac2210533d4ab52358fe6399cc5e1e054d; doc-sha256: 8f73e7706168cde077440c1a133f7bae090ce7aef01a00c5d790c3e433a383ff -->
 
 ## MessageHeader
 
@@ -1270,6 +1282,7 @@ export function Sender(props: SenderProps & RefAttributes<SenderRef>): ReactNode
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `variant` | 否 | `"default" \| "workspace" \| undefined` |
+| `scaleOnBlur` | 否 | `boolean \| undefined` |
 | `value` | 否 | `string \| undefined` |
 | `defaultValue` | 否 | `string \| undefined` |
 | `onChange` | 否 | `((value: string) => void) \| undefined` |
@@ -1297,7 +1310,7 @@ export function Sender(props: SenderProps & RefAttributes<SenderRef>): ReactNode
 | `className` | 否 | `string \| undefined` |
 | `classNames` | 否 | `Partial<Record<SenderSemantic, string>> \| undefined` |
 
-<!-- source-sha256: 1f8f1f9e4026c702800090a6e1e349c0d451d05d63288edab439721e5ef0ec5b; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+<!-- source-sha256: cc5dac95b04cb532faaae993ad238d86575f781728bff16863cd42123141a9fe; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
 
 ## SenderHeader
 
@@ -1323,7 +1336,7 @@ export function SenderHeader({ title, open, onOpenChange, closable, children, cl
 | `children` | 否 | `ReactNode` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: 1f8f1f9e4026c702800090a6e1e349c0d451d05d63288edab439721e5ef0ec5b; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+<!-- source-sha256: cc5dac95b04cb532faaae993ad238d86575f781728bff16863cd42123141a9fe; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
 
 ## Sender.Header
 
@@ -1351,7 +1364,139 @@ export function SenderHeader({ title, open, onOpenChange, closable, children, cl
 | `children` | 否 | `ReactNode` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: 1f8f1f9e4026c702800090a6e1e349c0d451d05d63288edab439721e5ef0ec5b; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+<!-- source-sha256: cc5dac95b04cb532faaae993ad238d86575f781728bff16863cd42123141a9fe; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+
+## SenderScaleContext
+
+workspace 输入 dock 的缩放态请求上下文：Chat 依滚动离底距离写入，Sender 在未聚焦且草稿为空时收缩成紧凑胶囊。
+
+从 `@openagentpack/kit-chat-ui` 导入 `SenderScaleContext`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/sender/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/chat/sender.mdx`。
+[可编译示例](../examples/workspace-scale.tsx)
+
+- 无 Provider 时为 false；Sender 也可用 scaleOnBlur prop 显式传入覆盖上下文。
+- 宿主自定义 dock 布局时提供该上下文，配合 useSenderScaleRequest 读取后做附加门控。
+
+```ts
+export function SenderScaleContext(props: ProviderProps<boolean>): ReactNode;
+```
+
+
+<!-- source-sha256: cc5dac95b04cb532faaae993ad238d86575f781728bff16863cd42123141a9fe; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+
+## SenderScaledChangeContext
+
+缩放态生效结果回传上下文：Sender 把聚焦与草稿闸门后的最终收缩状态上报，外层布局据此与胶囊同步收放。
+
+从 `@openagentpack/kit-chat-ui` 导入 `SenderScaledChangeContext`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/sender/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/chat/sender.mdx`。
+[可编译示例](../examples/workspace-scale.tsx)
+
+- Chat 的 dock 列宽与回底按钮行消费该状态，点击紧凑胶囊展开时列宽回到正常列宽。
+- 默认实现为空函数，独立使用 Sender 无需 Provider。
+
+```ts
+export function SenderScaledChangeContext(props: ProviderProps<(scaled: boolean) => void>): ReactNode;
+```
+
+
+<!-- source-sha256: cc5dac95b04cb532faaae993ad238d86575f781728bff16863cd42123141a9fe; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+
+## useSenderScaleRequest
+
+读取当前缩放态请求，宿主需要附加门控（如附件面板展开时不缩放）时取值再传给 Sender。
+
+从 `@openagentpack/kit-chat-ui` 导入 `useSenderScaleRequest`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/sender/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/chat/sender.mdx`。
+[可编译示例](../examples/workspace-scale.tsx)
+
+- 返回最近 SenderScaleContext 的值；缺省 false。
+
+```ts
+export function useSenderScaleRequest(): boolean;
+```
+
+
+<!-- source-sha256: cc5dac95b04cb532faaae993ad238d86575f781728bff16863cd42123141a9fe; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+
+## SenderScaleContext.Provider
+
+提供输入 dock 缩放态请求的值，Chat 在 workspace 形态内部接线。
+
+从 `@openagentpack/kit-chat-ui` 导入 `SenderScaleContext`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/index.ts`。
+说明来自 `apps/storybook/content/docs/components/chat/sender.mdx`。
+[可编译示例](../examples/workspace-scale.tsx)
+
+- 消费方用 useSenderScaleRequest 读取；Sender 也可用 scaleOnBlur prop 覆盖。
+
+```ts
+// SenderScaleContext.Provider 的类型
+ProviderExoticComponent<ProviderProps<boolean>>
+```
+
+
+<!-- source-sha256: 045c1b395851aa71ef76393398466330fe1eeebc113c8085eefc6d84abea3a88; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+
+## SenderScaleContext.Consumer
+
+缩放态请求的 render-prop 消费端，等价于 useContext(SenderScaleContext)。
+
+从 `@openagentpack/kit-chat-ui` 导入 `SenderScaleContext`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/index.ts`。
+说明来自 `apps/storybook/content/docs/components/chat/sender.mdx`。
+[可编译示例](../examples/workspace-scale.tsx)
+
+- 新代码建议直接 useSenderScaleRequest。
+
+```ts
+// SenderScaleContext.Consumer 的类型
+ExoticComponent<ConsumerProps<boolean>>
+```
+
+
+<!-- source-sha256: 045c1b395851aa71ef76393398466330fe1eeebc113c8085eefc6d84abea3a88; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+
+## SenderScaledChangeContext.Provider
+
+接收 Sender 上报的缩放态生效结果，Chat 以 setDockScaled 接线。
+
+从 `@openagentpack/kit-chat-ui` 导入 `SenderScaledChangeContext`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/index.ts`。
+说明来自 `apps/storybook/content/docs/components/chat/sender.mdx`。
+[可编译示例](../examples/workspace-scale.tsx)
+
+- 回调以 useEffect 跟随最终 scaled 变化触发；Sender 卸载时上报 false。
+
+```ts
+// SenderScaledChangeContext.Provider 的类型
+ProviderExoticComponent<ProviderProps<(scaled: boolean) => void>>
+```
+
+
+<!-- source-sha256: 045c1b395851aa71ef76393398466330fe1eeebc113c8085eefc6d84abea3a88; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+
+## SenderScaledChangeContext.Consumer
+
+缩放态回传的 render-prop 消费端，等价于 useContext(SenderScaledChangeContext)。
+
+从 `@openagentpack/kit-chat-ui` 导入 `SenderScaledChangeContext`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/index.ts`。
+说明来自 `apps/storybook/content/docs/components/chat/sender.mdx`。
+[可编译示例](../examples/workspace-scale.tsx)
+
+- 缺省实现为空函数，独立使用 Sender 无需 Provider。
+
+```ts
+// SenderScaledChangeContext.Consumer 的类型
+ExoticComponent<ConsumerProps<(scaled: boolean) => void>>
+```
+
+
+<!-- source-sha256: 045c1b395851aa71ef76393398466330fe1eeebc113c8085eefc6d84abea3a88; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
 
 ## SessionList
 
@@ -2052,7 +2197,7 @@ export function SkillGlyph({ className }: { className?: string; }): JSX.Element;
 | --- | --- | --- |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: 1f8f1f9e4026c702800090a6e1e349c0d451d05d63288edab439721e5ef0ec5b; doc-sha256: f320870970c84a798596399d8c6fc4e526493f31c70f26c3b25195fbaa3d8201 -->
+<!-- source-sha256: cc5dac95b04cb532faaae993ad238d86575f781728bff16863cd42123141a9fe; doc-sha256: f320870970c84a798596399d8c6fc4e526493f31c70f26c3b25195fbaa3d8201 -->
 
 ## BookIcon
 
@@ -2872,6 +3017,7 @@ import type { ChatStrings } from "@openagentpack/kit-chat-ui";
 | --- | --- | --- |
 | `sending` | 是 | `string` |
 | `awaitingApproval` | 是 | `string` |
+| `backToBottom` | 是 | `string` |
 
 
 ### ChatToolApproval
@@ -3241,6 +3387,20 @@ import type { MessageHeaderProps } from "@openagentpack/kit-chat-ui";
 | `className` | 否 | `string \| undefined` |
 
 
+### MessageListRef
+
+来自 `@openagentpack/kit-chat-ui`。
+
+```ts
+import type { MessageListRef } from "@openagentpack/kit-chat-ui";
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `scrollToBottom` | 是 | `() => void` |
+| `dockResized` | 是 | `(delta: number) => void` |
+
+
 ### MessageListSkeletonStrings
 
 来自 `@openagentpack/kit-chat-ui`。
@@ -3600,6 +3760,7 @@ import type { SenderProps } from "@openagentpack/kit-chat-ui";
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `variant` | 否 | `"default" \| "workspace" \| undefined` |
+| `scaleOnBlur` | 否 | `boolean \| undefined` |
 | `value` | 否 | `string \| undefined` |
 | `defaultValue` | 否 | `string \| undefined` |
 | `onChange` | 否 | `((value: string) => void) \| undefined` |
