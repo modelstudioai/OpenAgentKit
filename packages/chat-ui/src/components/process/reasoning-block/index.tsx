@@ -4,7 +4,7 @@ import { resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { Markdown } from "../../markdown/index.tsx";
 import { ProcessDots, ProcessSpinner } from "../step/index.tsx";
 import reasoningBlockStrings, { type ReasoningBlockStrings } from "./strings.ts";
-import thinkingActiveSrc from "./thinking-active.apng";
+import { thinkingActiveUrl } from "./thinking-active-src.ts";
 
 /** 思考中动效图标（bfal 稿同款 APNG 动图）：加载失败或 prefers-reduced-motion 时回落静态旋转环。 */
 function ThinkingActiveIcon() {
@@ -13,7 +13,7 @@ function ThinkingActiveIcon() {
 	return (
 		<>
 			<img
-				src={thinkingActiveSrc}
+				src={thinkingActiveUrl}
 				alt=""
 				width={20}
 				height={20}

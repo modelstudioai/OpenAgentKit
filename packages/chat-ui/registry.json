@@ -84,8 +84,7 @@
       "deps": ["kit-i18n", "icons", "process-step", "markdown"],
       "extraFiles": [
         "src/components/process/reasoning-block/strings.ts",
-        "src/components/process/reasoning-block/thinking-active.apng",
-        "src/assets.d.ts"
+        "src/components/process/reasoning-block/thinking-active-src.ts"
       ]
     },
     "tool-summary": {
