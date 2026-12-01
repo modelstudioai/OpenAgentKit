@@ -481,7 +481,7 @@ export function Chat({ messages, variant, turnRunning, sending, canSend, compose
 | `anchorRail` | 否 | `boolean \| undefined` |
 | `virtualize` | 否 | `boolean \| undefined` |
 
-<!-- source-sha256: d972c1fe0346dcd70e37f1753893a569c8546dbe4304a8fc38e56058ff9518f5; doc-sha256: 73a4f1ac376d98c23ca86e9b0da824c61b13626a7d618d6f669bdb72a0b1bea4 -->
+<!-- source-sha256: d972c1fe0346dcd70e37f1753893a569c8546dbe4304a8fc38e56058ff9518f5; doc-sha256: 0a3b0281a3714853256888872d7a742f4656072b81317f5cdfc45ec58205e6db -->
 
 ## AgentHeader
 
@@ -1310,7 +1310,7 @@ export function Sender(props: SenderProps & RefAttributes<SenderRef>): ReactNode
 | `className` | 否 | `string \| undefined` |
 | `classNames` | 否 | `Partial<Record<SenderSemantic, string>> \| undefined` |
 
-<!-- source-sha256: cc5dac95b04cb532faaae993ad238d86575f781728bff16863cd42123141a9fe; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+<!-- source-sha256: cc5dac95b04cb532faaae993ad238d86575f781728bff16863cd42123141a9fe; doc-sha256: 8cac5d4d3dbe61e1d0e8ba51d1f9606c22060ec5b92631cf346555bc616b1684 -->
 
 ## SenderHeader
 
@@ -1336,7 +1336,7 @@ export function SenderHeader({ title, open, onOpenChange, closable, children, cl
 | `children` | 否 | `ReactNode` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: cc5dac95b04cb532faaae993ad238d86575f781728bff16863cd42123141a9fe; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+<!-- source-sha256: cc5dac95b04cb532faaae993ad238d86575f781728bff16863cd42123141a9fe; doc-sha256: 8cac5d4d3dbe61e1d0e8ba51d1f9606c22060ec5b92631cf346555bc616b1684 -->
 
 ## Sender.Header
 
@@ -1364,7 +1364,7 @@ export function SenderHeader({ title, open, onOpenChange, closable, children, cl
 | `children` | 否 | `ReactNode` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: cc5dac95b04cb532faaae993ad238d86575f781728bff16863cd42123141a9fe; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+<!-- source-sha256: cc5dac95b04cb532faaae993ad238d86575f781728bff16863cd42123141a9fe; doc-sha256: 8cac5d4d3dbe61e1d0e8ba51d1f9606c22060ec5b92631cf346555bc616b1684 -->
 
 ## SenderScaleContext
 
@@ -1383,7 +1383,7 @@ export function SenderScaleContext(props: ProviderProps<boolean>): ReactNode;
 ```
 
 
-<!-- source-sha256: cc5dac95b04cb532faaae993ad238d86575f781728bff16863cd42123141a9fe; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+<!-- source-sha256: cc5dac95b04cb532faaae993ad238d86575f781728bff16863cd42123141a9fe; doc-sha256: 8cac5d4d3dbe61e1d0e8ba51d1f9606c22060ec5b92631cf346555bc616b1684 -->
 
 ## SenderScaledChangeContext
 
@@ -1402,7 +1402,7 @@ export function SenderScaledChangeContext(props: ProviderProps<(scaled: boolean)
 ```
 
 
-<!-- source-sha256: cc5dac95b04cb532faaae993ad238d86575f781728bff16863cd42123141a9fe; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+<!-- source-sha256: cc5dac95b04cb532faaae993ad238d86575f781728bff16863cd42123141a9fe; doc-sha256: 8cac5d4d3dbe61e1d0e8ba51d1f9606c22060ec5b92631cf346555bc616b1684 -->
 
 ## useSenderScaleRequest
 
@@ -1420,7 +1420,7 @@ export function useSenderScaleRequest(): boolean;
 ```
 
 
-<!-- source-sha256: cc5dac95b04cb532faaae993ad238d86575f781728bff16863cd42123141a9fe; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+<!-- source-sha256: cc5dac95b04cb532faaae993ad238d86575f781728bff16863cd42123141a9fe; doc-sha256: 8cac5d4d3dbe61e1d0e8ba51d1f9606c22060ec5b92631cf346555bc616b1684 -->
 
 ## SenderScaleContext.Provider
 
@@ -1439,7 +1439,7 @@ ProviderExoticComponent<ProviderProps<boolean>>
 ```
 
 
-<!-- source-sha256: 045c1b395851aa71ef76393398466330fe1eeebc113c8085eefc6d84abea3a88; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+<!-- source-sha256: 045c1b395851aa71ef76393398466330fe1eeebc113c8085eefc6d84abea3a88; doc-sha256: 8cac5d4d3dbe61e1d0e8ba51d1f9606c22060ec5b92631cf346555bc616b1684 -->
 
 ## SenderScaleContext.Consumer
 
@@ -1458,7 +1458,7 @@ ExoticComponent<ConsumerProps<boolean>>
 ```
 
 
-<!-- source-sha256: 045c1b395851aa71ef76393398466330fe1eeebc113c8085eefc6d84abea3a88; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+<!-- source-sha256: 045c1b395851aa71ef76393398466330fe1eeebc113c8085eefc6d84abea3a88; doc-sha256: 8cac5d4d3dbe61e1d0e8ba51d1f9606c22060ec5b92631cf346555bc616b1684 -->
 
 ## SenderScaledChangeContext.Provider
 
@@ -1477,7 +1477,7 @@ ProviderExoticComponent<ProviderProps<(scaled: boolean) => void>>
 ```
 
 
-<!-- source-sha256: 045c1b395851aa71ef76393398466330fe1eeebc113c8085eefc6d84abea3a88; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+<!-- source-sha256: 045c1b395851aa71ef76393398466330fe1eeebc113c8085eefc6d84abea3a88; doc-sha256: 8cac5d4d3dbe61e1d0e8ba51d1f9606c22060ec5b92631cf346555bc616b1684 -->
 
 ## SenderScaledChangeContext.Consumer
 
@@ -1496,7 +1496,7 @@ ExoticComponent<ConsumerProps<(scaled: boolean) => void>>
 ```
 
 
-<!-- source-sha256: 045c1b395851aa71ef76393398466330fe1eeebc113c8085eefc6d84abea3a88; doc-sha256: c7d9aee07bbd6807d7c0ab1fe9058c06cbe8860e7a5b6569d521e91eb39bff20 -->
+<!-- source-sha256: 045c1b395851aa71ef76393398466330fe1eeebc113c8085eefc6d84abea3a88; doc-sha256: 8cac5d4d3dbe61e1d0e8ba51d1f9606c22060ec5b92631cf346555bc616b1684 -->
 
 ## SessionList
 
