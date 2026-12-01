@@ -10,6 +10,8 @@ extraResources:
   - from: ../web/dist
     to: web
 mac:
+  # 当前不签名、不公证。接入苹果证书前保持 null，避免构建机在钥匙串里找身份。
+  identity: null
   category: public.app-category.productivity
   target:
     - target: dmg

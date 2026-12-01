@@ -120,11 +120,13 @@ pnpm setup              # 可选：启用仓库 .githooks
 pnpm start              # 读取 .env.production，构建并启动服务端
 pnpm start:dev          # 首次引导写入 .env.development 并启动 server / web / console；已有配置原样复用
 pnpm dev                # server :8787 / web :5173 / web-vue :5175 / console :5174
+pnpm dev:desktop        # 只启动桌面窗口；服务端和体验页需已在跑
 pnpm dev storybook      # 文档站单独启动 :3000
 pnpm typecheck
 pnpm lint
 pnpm test
-pnpm build              # 不编译桌面壳；打安装包用 pnpm --filter desktop build
+pnpm build              # 不编译桌面壳
+pnpm build:desktop      # 编译桌面壳
 pnpm check:architecture
 pnpm check:docs
 pnpm check:i18n

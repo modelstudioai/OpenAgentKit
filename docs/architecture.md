@@ -15,8 +15,10 @@
 preload 写入构建时的 `KIT_DESKTOP_SERVER_URL`。开发窗口读取仓库根 `.env.development` 的同一键，
 打安装包只读取仓库根 `.env.production`。未设置时连接 `http://127.0.0.1:8787`，不回落到另一份文件。
 服务端和管理端不进安装包。安装包为 Windows x64 exe、Mac Intel dmg 和 Mac M 系列 dmg。
-默认 `pnpm dev` 不启动桌面壳；需要看窗口时用 `pnpm dev server web desktop`。
-根目录 `pnpm build` 不编译桌面壳，打安装包使用 `pnpm --filter desktop build`。决定见 ADR-0033。
+默认 `pnpm dev` 不启动桌面壳。服务端和体验页已在跑时，用 `pnpm dev:desktop` 只开窗口。
+macOS 上这条命令会给没有签名的开发用 Electron 做临时 ad-hoc 签名，否则系统会立刻杀掉窗口。
+一起启动用 `pnpm dev server web desktop`。根目录 `pnpm build` 不编译桌面壳，编译桌面壳用
+`pnpm build:desktop`。决定见 ADR-0033。
 
 本地 `pnpm start:dev` 由 `scripts/start.mjs` 提供首次配置引导。`.env.development` 与旧 `.env` 都不存在时，
 选择 Mock 或真实百炼，生成 32 字节随机管理员令牌，并从 `.env.example` 创建权限为 `0600` 的

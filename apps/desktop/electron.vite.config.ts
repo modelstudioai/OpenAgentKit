@@ -16,6 +16,7 @@ export default defineConfig(({ command }) => {
 	return {
 		main: { define, ...cjs },
 		preload: { define, ...cjs },
-		renderer: { define },
+		// 5173–5175 是体验页、管理端和 Vue 体验页。失败说明页避开它们。
+		renderer: { define, server: { port: 5176 } },
 	};
 });

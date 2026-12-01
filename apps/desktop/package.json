@@ -7,7 +7,7 @@
 	"type": "module",
 	"main": "./out/main/index.cjs",
 	"scripts": {
-		"dev": "electron-vite dev",
+		"dev": "node ../../scripts/ensure-electron-dev-signature.mjs && electron-vite dev",
 		"build": "electron-vite build",
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run",

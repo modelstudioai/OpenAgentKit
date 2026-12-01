@@ -101,11 +101,9 @@ jobs:
           - os: macos-14
             platform: mac
             args: "--mac --x64 --arm64"
-            force_sign: "yes"
           - os: windows-latest
             platform: win
             args: "--win --x64"
-            force_sign: "no"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
@@ -122,20 +120,14 @@ jobs:
           RELEASE_VERSION: ${{ needs.prepare-channel.outputs.version }}
         run: node scripts/desktop-release.mjs apply-version
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter web build
+      - run: pnpm exec turbo run build --filter=web
       - name: Build desktop shell
         env:
           KIT_DESKTOP_SERVER_URL: ${{ needs.prepare-stable.outputs.desktop_server_url || needs.prepare-channel.outputs.desktop_server_url }}
         run: pnpm --filter desktop build
       - name: Pack
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ inputs.mode == 'channel' && 'false' || 'true' }}
-          CSC_FORCE_CODE_SIGNING: ${{ inputs.mode == 'stable' && matrix.force_sign == 'yes' && 'true' || 'false' }}
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: pnpm --filter desktop exec electron-builder ${{ matrix.args }} --publish never
       - uses: actions/upload-artifact@v4
         with:

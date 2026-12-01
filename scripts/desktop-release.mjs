@@ -2,6 +2,7 @@
  * 桌面 Release 的版本、服务器地址和 GitHub Release 上传。
  * 版本规则对齐 bailian-cli 的 publish-stable / publish-channel：
  * stable 使用已合并的 apps/desktop/package.json；channel 现算且不写回 git。
+ * channel 版本带上 channel 名，不同 channel 不会打进同一个 Release。
  * 这些环境变量只在 GitHub Actions 和测试里读取，不参与 Turbo 缓存。
  */
 // biome-ignore-all lint/suspicious/noUndeclaredEnvVars: 发布脚本不参与 Turbo 任务缓存。
@@ -24,7 +25,7 @@ export const PRODUCT_NAME = "OpenAgentKit";
 const RESERVED_CHANNELS = new Set(["latest", "manifest", "beta", "alpha", "next", "rc", "canary", "dev"]);
 const CHANNEL_FORMAT = /^[a-z][a-z0-9-]{1,30}$/;
 const STABLE_VERSION = /^\d+\.\d+\.\d+$/;
-const CHANNEL_VERSION = /^0\.0\.0-beta-[0-9a-f]{7}-\d{12}$/;
+const CHANNEL_VERSION = /^0\.0\.0-beta-[a-z][a-z0-9-]{1,30}-[0-9a-f]{7}-\d{12}$/;
 
 export function repoRoot() {
 	return process.env.DESKTOP_RELEASE_ROOT ?? dirname(dirname(fileURLToPath(import.meta.url)));
@@ -103,10 +104,11 @@ export function assertArtifactVersion(version) {
 	throw new Error(`无法写入安装包的版本号：${version}`);
 }
 
-export function channelVersion(sha7, stamp) {
+export function channelVersion(channel, sha7, stamp) {
+	assertChannel(channel);
 	if (!/^[0-9a-f]{7}$/.test(sha7 ?? "")) throw new Error("提交哈希必须是 7 位小写十六进制");
 	if (!/^\d{12}$/.test(stamp ?? "")) throw new Error("时间戳必须是 UTC YYYYMMDDHHMM");
-	return `0.0.0-beta-${sha7}-${stamp}`;
+	return `0.0.0-beta-${channel}-${sha7}-${stamp}`;
 }
 
 export function installerNames(version) {
@@ -116,6 +118,12 @@ export function installerNames(version) {
 		`${PRODUCT_NAME}-${version}-mac-arm64.dmg`,
 		`${PRODUCT_NAME}-${version}-win-x64.exe`,
 	];
+}
+
+export function releaseNotes({ mode, channel }) {
+	const unsigned = "安装包未签名。";
+	if (mode === "channel") return `Channel \`${channel}\`。${unsigned}`;
+	return unsigned;
 }
 
 export function decideUpload({ mode, remoteAssets, expected }) {
@@ -208,8 +216,7 @@ function prepare() {
 		return;
 	}
 	if (mode === "channel") {
-		assertChannel(process.env.RELEASE_CHANNEL);
-		version = channelVersion(headSha7(), utcStamp());
+		version = channelVersion(process.env.RELEASE_CHANNEL, headSha7(), utcStamp());
 		setOutput("version", version);
 		setOutput("tag", `v${version}`);
 		setOutput("desktop_server_url", publicBaseUrl);
@@ -285,12 +292,18 @@ async function upload() {
 		gh(["release", "upload", tag, "--clobber", ...assets]);
 		return;
 	}
-	const args = ["release", "create", tag, ...assets, "--title", tag];
+	const args = [
+		"release",
+		"create",
+		tag,
+		...assets,
+		"--title",
+		tag,
+		"--notes",
+		releaseNotes({ mode, channel: process.env.RELEASE_CHANNEL }),
+	];
 	if (mode === "stable") args.push("--verify-tag");
-	else {
-		args.push("--prerelease", "--target", process.env.GITHUB_SHA ?? "HEAD");
-		args.push("--notes", `Channel \`${process.env.RELEASE_CHANNEL}\`.`);
-	}
+	else args.push("--prerelease", "--target", process.env.GITHUB_SHA ?? "HEAD");
 	gh(args);
 }
 

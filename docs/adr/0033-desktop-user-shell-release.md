@@ -23,7 +23,8 @@ ADR-0024 曾把 Electron 壳放进 `apps/desktop`，2026-11-13 又连同打包�
    不打 Linux。两份 dmg 由一台 macOS 构建机同时产出。
 5. 发版对齐 bailian-cli 的 `publish.yml`。stable 使用已合并的 `apps/desktop/package.json`
    版本，必须是 `x.y.z`；production 批准后、打包前推送轻量 tag `vX.Y.Z`。channel 版本按
-   `0.0.0-beta-${7位提交哈希}-${UTC年月日时分}` 现算，只写在构建机的 package.json 里，不提交。
+   `0.0.0-beta-${channel}-${7位提交哈希}-${UTC年月日时分}` 现算，只写在构建机的 package.json 里，不提交。
+   channel 名进入版本，不同 channel 不会打进同一个 GitHub Release。
    本仓库只上传 GitHub Release 里的安装包，不发 npm，也不上传 OSS。
 
 ## 理由
@@ -31,17 +32,20 @@ ADR-0024 曾把 Electron 壳放进 `apps/desktop`，2026-11-13 又连同打包�
 员工电脑上的窗口只是体验页的宿主。把地址放进构建，安装包就固定连向这一次发布选定的服务器，
 窗口里不需要、也不能改地址。桌面壳单独使用 `KIT_DESKTOP_SERVER_URL`：服务端的
 `KIT_PUBLIC_BASE_URL` 留空表示与页面同源，桌面窗口在 `127.0.0.1` 上打开，没有这种同源。
-Electron 45 满足仓库的 Node 24 要求。版本规则沿用已经跑通的
-stable / channel 流程，避免再发明一套预发布号。
+Electron 45 满足仓库的 Node 24 要求。版本规则沿用 stable / channel 流程。channel 版本带上
+channel 名，避免不同 channel 在同一分钟写成同一个预发布。
 
 ## 后果
 
-- 换服务器要修改配置并重新打 Release。连不上时窗口只展示编译进去的地址。
+- 换服务器要修改配置并重新打 Release。连不上服务器时窗口保持打开，展示编译进去的地址，并可以重试。
 - 页面从 `127.0.0.1` 打开，服务端跨域名单必须保留 `http://127.0.0.1:*`。
-- stable 的 Mac 构建没有苹果证书就失败。channel 可以不签名，说明里写明未签名。
+- 当前 stable 与 channel 都不做 Mac 签名或公证，打包不读取苹果证书。Release 说明写明未签名。
+  接入证书后再打开签名，不作为这次发布的前置条件。macOS 上 `pnpm dev:desktop` 若发现
+  开发用 Electron 没有签名，会先做临时 ad-hoc 签名，否则系统会立刻杀掉进程。这不读取苹果证书。
 - 正式版的 tag 在打包前推送。某一系统打包失败时 tag 可能已经存在；重跑补齐安装包。
   三份安装包都已在该 Release 上时，必须先加大 package.json 的版本号。
-- 同一提交在同一 UTC 分钟内重跑 channel，会覆盖同一个预发布。下一分钟是新版本。
+- 同一 channel、同一提交在同一 UTC 分钟内重跑，会覆盖该 channel 的预发布。不同 channel 版本不同，
+  不会互相覆盖。下一分钟是新版本。
 - 移动壳、项目生成器和目录 Project API 仍然退役，不因为恢复桌面壳而回来。
 
 ## 备选方案

@@ -1056,7 +1056,7 @@ ol.steps li::marker { color: var(--copper); font-family: var(--mono); }
         <tbody>
           <tr><td>服务器地址</td><td>安装包里没有地址输入。打 Release 时从仓库根 <span class="mono">.env.production</span> 读取 <span class="mono">KIT_DESKTOP_SERVER_URL</span>，编译进窗口。</td></tr>
           <tr><td>安装包</td><td>Windows x64 的 exe，Mac Intel 的 dmg，Mac M 系列的 dmg。不打 Linux。</td></tr>
-          <tr><td>版本号</td><td>对齐 <a href="https://github.com/modelstudioai/cli/blob/main/.github/workflows/publish.yml">bailian-cli 的 publish.yml</a>。正式版读已合并的 <span class="mono">package.json</span>。channel 按提交短哈希和 UTC 分钟现算，不写回 git。</td></tr>
+          <tr><td>版本号</td><td>对齐 <a href="https://github.com/modelstudioai/cli/blob/main/.github/workflows/publish.yml">bailian-cli 的 publish.yml</a>。正式版读已合并的 <span class="mono">package.json</span>。channel 按 channel 名、提交短哈希和 UTC 分钟现算，不写回 git。不同 channel 各自一个 Release。</td></tr>
         </tbody>
       </table>
       <figure class="frame diagram reveal">
@@ -1182,17 +1182,17 @@ scripts/desktop-release.mjs    读配置、算版本、写临时 package.json</p
           <tr>
             <td>版本格式</td>
             <td><span class="mono">1.4.0</span></td>
-            <td><span class="mono">0.0.0-beta-</span> + 7 位提交哈希 + <span class="mono">-</span> + UTC 的 <span class="mono">YYYYMMDDHHMM</span></td>
+            <td><span class="mono">0.0.0-beta-</span> + channel 名 + <span class="mono">-</span> + 7 位提交哈希 + <span class="mono">-</span> + UTC 的 <span class="mono">YYYYMMDDHHMM</span></td>
           </tr>
           <tr>
             <td>例子</td>
             <td><span class="mono">1.4.0</span></td>
-            <td><span class="mono">0.0.0-beta-a1b2c3d-202612010805</span></td>
+            <td><span class="mono">0.0.0-beta-preview-a1b2c3d-202612010805</span></td>
           </tr>
           <tr>
             <td>git tag</td>
             <td><span class="mono">v1.4.0</span>。批准后、打包前推送轻量 tag。tag 已在远端则跳过推送。</td>
-            <td><span class="mono">v0.0.0-beta-a1b2c3d-202612010805</span>。打包成功后由 <span class="mono">gh release create --prerelease</span> 指向这次的 SHA。打包失败则不出现 tag。</td>
+            <td><span class="mono">v0.0.0-beta-preview-a1b2c3d-202612010805</span>。打包成功后由 <span class="mono">gh release create --prerelease</span> 指向这次的 SHA。打包失败则不出现 tag。</td>
           </tr>
           <tr>
             <td>谁批准</td>
@@ -1207,18 +1207,18 @@ scripts/desktop-release.mjs    读配置、算版本、写临时 package.json</p
           <tr>
             <td>重跑</td>
             <td>三份安装包和 <span class="mono">SHA256SUMS</span> 还没齐，就覆盖上传。已经齐了，就失败，并要求先把 package.json 的版本号加大再发。</td>
-            <td>同一提交、同一 UTC 分钟算出同一个版本，覆盖该预发布。下一分钟是新版本。</td>
+            <td>同一 channel、同一提交、同一 UTC 分钟算出同一个版本，只覆盖该 channel 的预发布。不同 channel 版本不同。下一分钟是新版本。</td>
           </tr>
           <tr>
             <td>Mac 签名</td>
-            <td>两份 dmg 都必须签名并公证，缺证书就失败。</td>
-            <td>可以先不签名，说明里写明未签名。</td>
+            <td>当前不签名、不公证，说明里写明未签名。打包不读取苹果证书。</td>
+            <td>同样不签名，说明里写明未签名。</td>
           </tr>
         </tbody>
       </table>
       <h3 class="reveal">channel 的版本公式</h3>
-      <p class="reveal">与 bailian-cli 的 <span class="mono">publish-channel.mjs</span> 相同。哈希来自 <span class="mono">git rev-parse --short=7 HEAD</span>。时间来自 UTC 的 <span class="mono">date -u +%Y%m%d%H%M</span>，精确到分钟。</p>
-      <pre class="reveal">0.0.0-beta-${sha7}-${YYYYMMDDHHMM}</pre>
+      <p class="reveal">哈希和时间戳与 bailian-cli 的 <span class="mono">publish-channel.mjs</span> 相同，并在前面加上 channel 名，避免不同 channel 打进同一个 Release。哈希来自 <span class="mono">git rev-parse --short=7 HEAD</span>。时间来自 UTC 的 <span class="mono">date -u +%Y%m%d%H%M</span>，精确到分钟。</p>
+      <pre class="reveal">0.0.0-beta-${channel}-${sha7}-${YYYYMMDDHHMM}</pre>
       <p class="reveal">electron-builder 从 <span class="mono">apps/desktop/package.json</span> 读取要写进安装包的版本。channel 在每台构建机上把算出来的号临时写进这份 package.json，只存在于该次构建的工作区，job 结束即丢弃，不提交、不推送。stable 使用仓库里已经合并的版本号，构建机不改它。</p>
       <p class="reveal"><span class="mono">mode=channel</span> 时必须填写 <span class="mono">channel</span>。名字以小写字母开头，后面只含小写字母、数字、短横线，总长度 2 到 31。保留名不能用：<span class="mono">latest</span>、<span class="mono">manifest</span>、<span class="mono">beta</span>、<span class="mono">alpha</span>、<span class="mono">next</span>、<span class="mono">rc</span>、<span class="mono">canary</span>、<span class="mono">dev</span>。这个名字标在预发布说明里，用来区分 preview、staging 这类发布流。本仓库没有 npm dist-tag，名字不发布到 npm。</p>
       <div class="pipeline reveal" aria-label="正式版发版顺序">
@@ -1238,9 +1238,9 @@ scripts/desktop-release.mjs    读配置、算版本、写临时 package.json</p
       <h3 class="reveal">以 channel 为例</h3>
       <ol class="steps reveal">
         <li>在 GitHub 手动运行 Publish，模式选 channel，channel 填 <span class="mono">preview</span>。不需要先改 package.json。</li>
-        <li>假设当前提交短哈希是 <span class="mono">a1b2c3d</span>，UTC 时间是 2026-12-01 08:05，版本就是 <span class="mono">0.0.0-beta-a1b2c3d-202612010805</span>。</li>
+        <li>假设当前提交短哈希是 <span class="mono">a1b2c3d</span>，UTC 时间是 2026-12-01 08:05，版本就是 <span class="mono">0.0.0-beta-preview-a1b2c3d-202612010805</span>。同一分钟的 <span class="mono">nightly</span> 则是 <span class="mono">0.0.0-beta-nightly-a1b2c3d-202612010805</span>，两个 Release 互不覆盖。</li>
         <li>两台构建机把这个号临时写入 package.json，读入当次的 <span class="mono">KIT_DESKTOP_SERVER_URL</span>，打出三份安装包。</li>
-        <li>上传为预发布 <span class="mono">v0.0.0-beta-a1b2c3d-202612010805</span>，说明里写上 channel 名 <span class="mono">preview</span>。</li>
+        <li>上传为预发布 <span class="mono">v0.0.0-beta-preview-a1b2c3d-202612010805</span>，说明里写上 channel 名 <span class="mono">preview</span>，并写明未签名。</li>
       </ol>
     </section>
 
@@ -1297,8 +1297,8 @@ win:
       arch: [x64]
   artifactName: ${productName}-${version}-win-${arch}.${ext}</pre>
       <div class="note reveal">
-        <strong>证书和服务器地址放在 GitHub 环境里，不进仓库。</strong>
-        正式版需要 <span class="mono">CSC_LINK</span>、<span class="mono">CSC_KEY_PASSWORD</span>，以及苹果公证用的 <span class="mono">APPLE_ID</span>、<span class="mono">APPLE_APP_SPECIFIC_PASSWORD</span>、<span class="mono">APPLE_TEAM_ID</span>。production 环境还要有变量 <span class="mono">KIT_DESKTOP_SERVER_URL</span>。channel 每次运行传入自己的 <span class="mono">KIT_DESKTOP_SERVER_URL</span>。仓库里没有生产文件时，构建直接使用这个值。仓库里现在还没有 production 环境，要先在仓库设置里建好。
+        <strong>服务器地址放在 GitHub 环境里，不进仓库。当前不使用苹果证书。</strong>
+        production 环境要有变量 <span class="mono">KIT_DESKTOP_SERVER_URL</span>。channel 每次运行传入自己的 <span class="mono">KIT_DESKTOP_SERVER_URL</span>。仓库里没有生产文件时，构建直接使用这个值。Mac 的 <span class="mono">identity</span> 保持 <span class="mono">null</span>，构建机关闭身份自动发现。签名和公证以后再接。
       </div>
       <h3 class="reveal">publish.yml</h3>
       <pre class="reveal">name: Publish
@@ -1423,14 +1423,14 @@ jobs:
           RELEASE_VERSION: ${{ needs.prepare-channel.outputs.version }}
         run: node scripts/desktop-release.mjs apply-version
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter web build
+      - run: pnpm exec turbo run build --filter=web
       - name: Build desktop shell
         env:
           KIT_DESKTOP_SERVER_URL: ${{ needs.prepare-stable.outputs.desktop_server_url || needs.prepare-channel.outputs.desktop_server_url }}
         run: pnpm --filter desktop build
       - name: Pack
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ inputs.mode == 'channel' && 'false' || 'true' }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: pnpm --filter desktop exec electron-builder ${{ matrix.args }} --publish never
       - uses: actions/upload-artifact@v4
         with:
@@ -1463,7 +1463,7 @@ jobs:
         <li>写架构决定：方案 1；地址来自仓库根 <span class="mono">.env.production</span> 的 <span class="mono">KIT_DESKTOP_SERVER_URL</span>；安装包为 Windows exe、Mac Intel dmg、Mac M 系列 dmg；版本规则对齐 bailian-cli 的 stable / channel。</li>
         <li>添加 <span class="mono">apps/desktop</span>，Electron 钉在 45。确认窗口能打开聊天页，并且请求发往配置文件里的服务器，窗口里没有地址输入。</li>
         <li>在 GitHub 建好 production 环境，写入 <span class="mono">KIT_DESKTOP_SERVER_URL</span>，再提交 <span class="mono">publish.yml</span>。</li>
-        <li>先用 channel 跑通两台构建机上的三份安装包，再给正式版配上 Mac 签名。</li>
+        <li>先用 channel 跑通两台构建机上的三份未签名安装包。签名和公证以后再接，不挡住这次发布。</li>
       </ol>
       <div class="verdict reveal">
         <p>方案 1 已选定。地址在打 Release 时写入，安装包是一份 Windows exe 和两份 Mac dmg，版本按 bailian-cli 的 stable / channel 生成。</p>

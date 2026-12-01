@@ -12,6 +12,7 @@ import {
 	decideUpload,
 	installerNames,
 	publicBaseUrlFromEnvFile,
+	releaseNotes,
 	resolveDesktopPublicBaseUrl,
 } from "./desktop-release.mjs";
 
@@ -38,11 +39,18 @@ test("channel 名字与 bailian-cli 的保留名一致", () => {
 	assert.throws(() => assertChannel("a"), /长度/);
 });
 
-test("stable 版本来自 x.y.z，channel 版本按哈希和 UTC 分钟现算", () => {
+test("stable 版本来自 x.y.z，不同 channel 在同一分钟得到不同版本", () => {
 	assert.doesNotThrow(() => assertStableVersion("1.4.0"));
 	assert.throws(() => assertStableVersion("1.4.0-beta.1"), /x\.y\.z/);
-	assert.equal(channelVersion("a1b2c3d", "202612010805"), "0.0.0-beta-a1b2c3d-202612010805");
-	assert.throws(() => channelVersion("A1B2C3D", "202612010805"), /哈希/);
+	const preview = channelVersion("preview", "a1b2c3d", "202612010805");
+	const nightly = channelVersion("nightly", "a1b2c3d", "202612010805");
+	assert.equal(preview, "0.0.0-beta-preview-a1b2c3d-202612010805");
+	assert.equal(nightly, "0.0.0-beta-nightly-a1b2c3d-202612010805");
+	assert.notEqual(preview, nightly);
+	assert.equal(channelVersion("pre-view", "a1b2c3d", "202612010805"), "0.0.0-beta-pre-view-a1b2c3d-202612010805");
+	assert.equal(installerNames(preview)[0], "OpenAgentKit-0.0.0-beta-preview-a1b2c3d-202612010805-mac-x64.dmg");
+	assert.throws(() => channelVersion("preview", "A1B2C3D", "202612010805"), /哈希/);
+	assert.throws(() => channelVersion("beta", "a1b2c3d", "202612010805"), /保留名/);
 });
 
 test("安装包文件名覆盖 Windows exe 和两份 Mac dmg", () => {
@@ -54,7 +62,13 @@ test("安装包文件名覆盖 Windows exe 和两份 Mac dmg", () => {
 	const yml = readFileSync(new URL("../apps/desktop/electron-builder.yml", import.meta.url), "utf8");
 	assert.match(yml, /\$\{productName\}-\$\{version\}-mac-\$\{arch\}\.\$\{ext\}/);
 	assert.match(yml, /\$\{productName\}-\$\{version\}-win-\$\{arch\}\.\$\{ext\}/);
+	assert.match(yml, /^ {2}identity: null$/m);
 	assert.doesNotMatch(yml, /^linux:/m);
+});
+
+test("stable 与 channel 的 Release 说明都写明未签名", () => {
+	assert.equal(releaseNotes({ mode: "stable" }), "安装包未签名。");
+	assert.equal(releaseNotes({ mode: "channel", channel: "preview" }), "Channel `preview`。安装包未签名。");
 });
 
 test("正式版安装包已经齐了就要求加大版本号，channel 同分钟重跑覆盖上传", () => {
@@ -109,11 +123,11 @@ test("apply-version 只替换桌面包的 version", () => {
 		process.execPath,
 		[new URL("./desktop-release.mjs", import.meta.url).pathname, "apply-version"],
 		{
-			env: { ...process.env, DESKTOP_RELEASE_ROOT: root, RELEASE_VERSION: "0.0.0-beta-a1b2c3d-202612010805" },
+			env: { ...process.env, DESKTOP_RELEASE_ROOT: root, RELEASE_VERSION: "0.0.0-beta-preview-a1b2c3d-202612010805" },
 			encoding: "utf8",
 		},
 	);
 	assert.equal(result.status, 0, result.stderr);
-	assert.match(readFileSync(pkg, "utf8"), /"version": "0.0.0-beta-a1b2c3d-202612010805"/);
+	assert.match(readFileSync(pkg, "utf8"), /"version": "0.0.0-beta-preview-a1b2c3d-202612010805"/);
 	rmSync(root, { recursive: true, force: true });
 });

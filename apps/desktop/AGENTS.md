@@ -16,6 +16,7 @@
 1. 安装包只带用户端窗口和 `apps/web` 的静态产物。不打包服务端、管理端或数据库。
 2. 服务器地址只来自构建时的 `KIT_DESKTOP_SERVER_URL`。开发读仓库根 `.env.development`，
    打安装包读仓库根 `.env.production`。Release 不回落到开发文件。窗口不能改地址。
+   服务器连不上时不退出窗口，展示该地址并可以重试。
 3. preload 把它写成 `window.__OPENAGENTPACK_KIT__.apiBaseUrl`。体验页继续用现有解析顺序，
    桌面壳不在 `apps/web` 增加构建变量。
 4. 页面由本机 `127.0.0.1` 提供。打包后的网页在 `resources/web`，开发时打开体验页的 Vite 地址。
@@ -27,6 +28,7 @@
 1. 改窗口、地址注入或安装包目标时，同步 ADR-0033、架构文档和 `scripts/desktop-release.mjs`。
 2. 地址校验只放在 `scripts/desktop-release.mjs`。构建配置读取它，不在窗口里再解析一份。
 3. 发版流程改 `.github/workflows/publish.yml` 时，保持 stable 先推 tag、channel 现算版本。
+   channel 版本必须包含 channel 名，不同 channel 不能共用同一个 Release。
 
 ## 验收
 
@@ -36,6 +38,10 @@ pnpm --filter desktop test
 pnpm test:scripts
 ```
 
-本地看窗口：`pnpm dev server web desktop`。打安装包前要有 `apps/web/dist`。
-`KIT_DESKTOP_SERVER_URL` 未设置时连接 `http://127.0.0.1:8787`。正式版的 Mac 签名使用 GitHub production 环境里的苹果证书；
-没有证书时 stable 的 Mac 构建会失败。channel 可以不签名。
+本地看窗口：`pnpm dev:desktop`。服务端和体验页已在跑时用它；否则 `pnpm dev server web desktop`。
+macOS 上这条命令会先检查开发用 Electron。没有签名时做临时 ad-hoc 签名，否则系统会立刻杀掉窗口。
+这不使用苹果证书，安装包仍然不签名。
+编译桌面壳：`pnpm build:desktop`。打安装包前要有 `apps/web/dist`。
+发布工作流用 `pnpm exec turbo run build --filter=web` 先构建体验页及其工作区依赖。
+`KIT_DESKTOP_SERVER_URL` 未设置时连接 `http://127.0.0.1:8787`。当前 stable 与 channel 都不签名、不公证，
+打包不读取苹果证书，Release 说明写明未签名。
