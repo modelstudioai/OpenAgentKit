@@ -8,8 +8,9 @@ description: "为 OpenAgentKit 的 Kit Server 选择或配置 SQLite、MySQL 与
 Kit Server 每次启动选择一种存储后端。本地开发默认使用 SQLite。已有专用 MySQL 或
 PostgreSQL 实例时，通过服务端配置接入该库。
 
-先核对当前项目的 `apps/server/README.md` 和服务进程的配置来源。使用仓库启动命令时，
-配置在仓库根目录的 `.env`。部署时可由进程环境提供相同变量。已有配置满足目标时直接复用。
+先核对当前项目的 `apps/server/README.md` 和服务进程的配置来源。
+开发命令读取仓库根目录的 `.env.development`，生产启动读取 `.env.production`。
+部署时可由进程环境提供相同变量。已有配置满足目标时直接复用。
 用户要求切库时，只调整与所选数据库有关的配置项；其余配置照常使用。连接凭据通过本地配置或
 部署环境注入，输出中用占位符表示。
 
@@ -22,8 +23,10 @@ KIT_DB_DRIVER=sqlite
 KIT_DATA_DIR=.data
 ```
 
-库文件为 `KIT_DATA_DIR/kit.sqlite`，相对数据目录以**服务进程的工作目录**为基准。
-接续已有 SQLite 时，指向现有 `kit.sqlite` 所在目录，确认启动方式变化后仍解析到同一路径。
+库文件为 `KIT_DATA_DIR/kit.sqlite`。仓库内启动把相对路径解析到仓库根；未设置时使用仓库根 `.data`。
+发行包没有仓库脚本时，相对路径相对服务进程的工作目录。接续已有 SQLite 时，把 `KIT_DATA_DIR` 指到现有
+`kit.sqlite` 所在目录。升级前包级 dev 以 `apps/server` 为当前目录。开发启动发现旧的相对位置已有
+`kit.sqlite`、而本次会打开另一个目录时，只打印两处路径，不搬库。生产启动不提示。
 
 ## MySQL
 
@@ -53,8 +56,9 @@ MySQL 和 PostgreSQL 示例的用户名、密码、地址、端口和库名均�
 
 1. 确认目标库。启动会在空库初始化表结构，在已有库按各自的 `_kit_migrations` 记录补齐待执行迁移。
    切换后端后，服务使用目标库自己的数据。需要搬迁已有记录时，单独确认源库、目标库和迁移方式。
-2. 从仓库根目录运行 `pnpm start server`。首次运行先执行 `pnpm install`。已有配置的开发启动
-   也可用 `pnpm dev server`。启动时沿用用户当前选择的 Provider 模式。
+2. 从仓库根目录运行 `pnpm start:dev server`。首次运行先执行 `pnpm install`。已有配置的开发启动
+   也可用 `pnpm dev server`。生产服务端用 `pnpm start`，读取 `.env.production`。
+   启动时沿用用户当前选择的 Provider 模式。
 3. 从启动日志确认 `db=sqlite`、`db=mysql` 或 `db=postgres`，并使用实际监听端口检查
    健康接口。默认端口的检查命令如下。
 

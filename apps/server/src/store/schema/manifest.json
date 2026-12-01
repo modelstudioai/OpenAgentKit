@@ -149,7 +149,16 @@
     "steps": true
   },
   {
-    "id": "034_session_message_store",
+    "id": "034_oidc_member_auth",
+    "source": "version"
+  },
+  {
+    "id": "035_release_uncertain_drafts",
+    "source": "version",
+    "steps": true
+  },
+  {
+    "id": "036_session_message_store",
     "source": "version"
   }
 ]

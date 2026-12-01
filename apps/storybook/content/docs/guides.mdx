@@ -36,7 +36,10 @@ pnpm kit:add chat --dir /path/to/my-agent-app
 
 ## 部署
 
-- 本地：`pnpm dev`；生产：`pnpm build` 后 `node apps/server/dist/bin.js` + 静态托管
-  `apps/web/dist`、`apps/console/dist`。
+- 本地：`pnpm dev`（文档站用 `pnpm dev storybook`）。生产先 `pnpm build`，再静态托管
+  `apps/web/dist`、`apps/console/dist`、`apps/storybook/out`。
+- 服务端：仓库内执行 `node apps/server/dist/bin.js` 时读取 `.env.production`，不跟随 shell 的 `KIT_ENV`，
+  也不把文件配置写回进程环境。`ADMIN_TOKEN=change-me` 时退出。放在仓库其他目录的发行包只使用平台注入的环境。
+- 数据目录：`KIT_DATA_DIR` 必须位于持久化磁盘。仓库内相对路径相对仓库根，未设置时为仓库根 `.data`。
 - 反代场景：server 的 `/api/config` 返回空 `apiBaseUrl`（同源语义）；跨域直连用
-  `KIT_PUBLIC_BASE_URL` + `KIT_CORS_ORIGINS` 白名单。
+  `KIT_PUBLIC_BASE_URL` + `KIT_CORS_ORIGINS` 白名单。API 与静态资源分别回退，不要把 API 错误改写成 HTML。

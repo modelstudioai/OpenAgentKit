@@ -7,7 +7,9 @@ import {
 	DEFAULT_BRAND_PRODUCT_NAME,
 } from "@openagentkit/sdk/protocol";
 import { Alert, Button, Input, Result, Segmented, Skeleton, Space, Typography, Upload } from "antd";
+import type { TFunction } from "i18next";
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useAdminMutation } from "../../lib/admin/use-admin-mutation.ts";
 import { useAdminQuery } from "../../lib/admin/use-admin-query.ts";
 import { adminApi, getAdminClient, type WebhookSettingsView } from "../../lib/api.ts";
@@ -16,26 +18,29 @@ import { WebhookFields } from "./webhook-settings.tsx";
 
 type LogoMode = "upload" | "url";
 
-function logoError(value: string): string | undefined {
+function logoError(value: string, t: TFunction<"branding">): string | undefined {
 	const logo = value.trim();
 	if (!logo) return undefined;
 	return (logo.startsWith("/") && !logo.startsWith("//")) || /^https?:\/\//i.test(logo)
 		? undefined
-		: "请输入以单个 / 开头的员工端本站路径，或 http(s) 在线地址";
+		: t("logoInvalidUrl");
 }
 
-function fileError(file: File): string | undefined {
-	if (!(BRANDING_LOGO_TYPES as readonly string[]).includes(file.type)) return "仅支持 PNG、JPEG、WebP 或 SVG 图片";
-	if (file.size > BRANDING_LOGO_MAX_BYTES) return `图片不能超过 ${Math.floor(BRANDING_LOGO_MAX_BYTES / 1024)}KB`;
+function fileError(file: File, t: TFunction<"branding">): string | undefined {
+	if (!(BRANDING_LOGO_TYPES as readonly string[]).includes(file.type)) return t("fileTypeInvalid");
+	if (file.size > BRANDING_LOGO_MAX_BYTES) {
+		return t("fileTooLarge", { kb: Math.floor(BRANDING_LOGO_MAX_BYTES / 1024) });
+	}
 	return undefined;
 }
 
 function BrandPreview({ productName, logoUrl }: { productName: string; logoUrl?: string }) {
+	const { t } = useTranslation("branding");
 	const [failed, setFailed] = useState(false);
 	const name = productName.trim() || DEFAULT_BRAND_PRODUCT_NAME;
 	return (
 		<div className="rounded-lg border border-neutral-200 bg-neutral-50 p-4">
-			<Typography.Text type="secondary">员工端预览</Typography.Text>
+			<Typography.Text type="secondary">{t("previewTitle")}</Typography.Text>
 			<div className="mt-3 flex items-center gap-3">
 				{logoUrl && !failed ? (
 					<img
@@ -74,6 +79,7 @@ function UploadLogoControl({
 	onFile: (file: File) => void;
 	onRemove: () => void;
 }) {
+	const { t } = useTranslation("branding");
 	return (
 		<div className="space-y-3">
 			<div className="flex flex-wrap items-center gap-3">
@@ -87,18 +93,18 @@ function UploadLogoControl({
 					}}
 				>
 					<Button icon={<UploadOutlined />} disabled={disabled}>
-						选择图片
+						{t("chooseImage")}
 					</Button>
 				</Upload>
 				{file ? <span className="min-w-0 break-all text-xs text-neutral-500">{file.name}</span> : null}
 				{hasLogo && !file ? (
 					<Button type="link" danger disabled={disabled} onClick={onRemove}>
-						移除当前 Logo
+						{t("removeLogo")}
 					</Button>
 				) : null}
 			</div>
 			<span className="block text-xs leading-5 text-neutral-500">
-				支持 PNG、JPEG、WebP、SVG，最大 {Math.floor(BRANDING_LOGO_MAX_BYTES / 1024)}KB；不选择新图片时沿用当前 Logo。
+				{t("uploadHint", { kb: Math.floor(BRANDING_LOGO_MAX_BYTES / 1024) })}
 			</span>
 			{error ? <span className="block text-xs text-red-600">{error}</span> : null}
 		</div>
@@ -106,6 +112,7 @@ function UploadLogoControl({
 }
 
 function useLogoEditor(initialUrl: string | undefined) {
+	const { t } = useTranslation("branding");
 	const [logoUrl, setLogoUrl] = useState(initialUrl ?? "");
 	const [baseline, setBaseline] = useState(initialUrl ?? "");
 	const [mode, setMode] = useState<LogoMode>("upload");
@@ -137,7 +144,7 @@ function useLogoEditor(initialUrl: string | undefined) {
 		setRemoveLogo(false);
 	};
 	const chooseFile = (next: File) => {
-		const error = fileError(next);
+		const error = fileError(next, t);
 		setUploadError(error);
 		if (error) return;
 		setFile(next);
@@ -169,7 +176,7 @@ function useLogoEditor(initialUrl: string | undefined) {
 		previewUrl,
 		dirty: Boolean(file || removeLogo || urlDirty),
 		hasLogo: Boolean((logoUrl || file) && !removeLogo),
-		urlError: mode === "url" ? logoError(logoUrl) : undefined,
+		urlError: mode === "url" ? logoError(logoUrl, t) : undefined,
 		changeMode,
 		changeUrl,
 		chooseFile,
@@ -179,14 +186,15 @@ function useLogoEditor(initialUrl: string | undefined) {
 }
 
 function LogoFields({ editor, disabled }: { editor: ReturnType<typeof useLogoEditor>; disabled: boolean }) {
+	const { t } = useTranslation("branding");
 	return (
 		<div className="space-y-4 rounded-lg border border-neutral-200 p-4">
 			<div className="flex flex-wrap items-center justify-between gap-3">
-				<span className="text-sm font-medium">Logo</span>
+				<span className="text-sm font-medium">{t("logo")}</span>
 				<Segmented<LogoMode>
 					options={[
-						{ label: "上传图片", value: "upload" },
-						{ label: "填写 URL", value: "url" },
+						{ label: t("modeUpload"), value: "upload" },
+						{ label: t("modeUrl"), value: "url" },
 					]}
 					value={editor.mode}
 					disabled={disabled}
@@ -205,11 +213,11 @@ function LogoFields({ editor, disabled }: { editor: ReturnType<typeof useLogoEdi
 			) : (
 				<div className="space-y-3">
 					<label htmlFor="branding-logo-url" className="text-sm font-medium">
-						Logo 地址
+						{t("logoUrl")}
 					</label>
 					<Input
 						id="branding-logo-url"
-						aria-label="Logo 地址"
+						aria-label={t("logoUrl")}
 						value={editor.logoUrl}
 						placeholder={`${BRANDING_LOGO_PATH} 或 https://cdn.example.com/logo.svg`}
 						maxLength={2048}
@@ -217,9 +225,7 @@ function LogoFields({ editor, disabled }: { editor: ReturnType<typeof useLogoEdi
 						disabled={disabled}
 						onChange={(event) => editor.changeUrl(event.target.value)}
 					/>
-					<span className="block text-xs leading-5 text-neutral-500">
-						支持员工端本站路径（以单个 / 开头）或在线 http(s) 地址；留空回退名称首字母。
-					</span>
+					<span className="block text-xs leading-5 text-neutral-500">{t("urlHint")}</span>
 					{editor.urlError ? <span className="block text-xs text-red-600">{editor.urlError}</span> : null}
 				</div>
 			)}
@@ -231,20 +237,20 @@ function normalizeEndpoint(value: string) {
 	return value.trim().replace(/\/+$/, "");
 }
 
-function endpointError(value: string): string | undefined {
+function endpointError(value: string, t: TFunction<"branding">): string | undefined {
 	const trimmed = value.trim();
-	if (!trimmed) return "请填写端点 URL";
+	if (!trimmed) return t("endpointRequired");
 	try {
 		const url = new URL(trimmed);
-		if (url.protocol !== "http:" && url.protocol !== "https:") return "请填写 http 或 https 地址";
+		if (url.protocol !== "http:" && url.protocol !== "https:") return t("endpointProtocol");
 	} catch {
-		return "请填写 http 或 https 地址";
+		return t("endpointProtocol");
 	}
 	return undefined;
 }
 
-function errorText(error: unknown) {
-	return error instanceof Error ? error.message : "保存失败";
+function errorText(error: unknown, t: TFunction<"branding">) {
+	return error instanceof Error ? error.message : t("saveFailed");
 }
 
 async function saveBrand(name: string, editor: ReturnType<typeof useLogoEditor>) {
@@ -267,25 +273,29 @@ interface PersistResult<T> {
 async function persistBrand(
 	name: string,
 	editor: ReturnType<typeof useLogoEditor>,
+	t: TFunction<"branding">,
 ): Promise<PersistResult<BrandingView>> {
-	if (!name.trim()) return { error: "产品名称不能为空" };
+	if (!name.trim()) return { error: t("nameRequired") };
 	if (editor.urlError || editor.uploadError) return { error: editor.urlError ?? editor.uploadError };
 	try {
 		const saved = await saveBrand(name.trim(), editor);
-		return { saved, note: "品牌已保存，员工端刷新后生效。" };
+		return { saved, note: t("brandSaved") };
 	} catch (error) {
-		return { error: errorText(error) };
+		return { error: errorText(error, t) };
 	}
 }
 
-async function persistWebhook(publicUrl: string): Promise<PersistResult<WebhookSettingsView>> {
-	const invalid = endpointError(publicUrl);
+async function persistWebhook(
+	publicUrl: string,
+	t: TFunction<"branding">,
+): Promise<PersistResult<WebhookSettingsView>> {
+	const invalid = endpointError(publicUrl, t);
 	if (!invalid) {
 		try {
 			const saved = await adminApi.webhook.update(publicUrl.trim());
-			return { saved, ...(saved.status === "active" ? { note: "回调地址已登记。" } : {}) };
+			return { saved, ...(saved.status === "active" ? { note: t("webhookRegistered") } : {}) };
 		} catch (error) {
-			return { error: errorText(error) };
+			return { error: errorText(error, t) };
 		}
 	}
 	return { error: invalid };
@@ -296,8 +306,9 @@ async function saveBrandSection(
 	editor: ReturnType<typeof useLogoEditor>,
 	apply: (saved: BrandingView) => void,
 	fail: (message: string) => void,
+	t: TFunction<"branding">,
 ) {
-	const result = await persistBrand(name, editor);
+	const result = await persistBrand(name, editor, t);
 	if (result.error) fail(result.error);
 	if (!result.saved) return;
 	apply(result.saved);
@@ -308,13 +319,15 @@ async function saveWebhookSection(
 	publicUrl: string,
 	apply: (saved: WebhookSettingsView) => void,
 	fail: (message: string) => void,
+	t: TFunction<"branding">,
 ) {
-	const result = await persistWebhook(publicUrl);
+	const result = await persistWebhook(publicUrl, t);
 	if (result.error) fail(result.error);
 	if (!result.saved) return;
 	apply(result.saved);
 	return result.note;
 }
+
 
 function SettingsForm({
 	brand,
@@ -331,6 +344,7 @@ function SettingsForm({
 	onBrandSaved: () => void;
 	onWebhookSaved: () => void;
 }) {
+	const { t } = useTranslation("branding");
 	const [productName, setProductName] = useState(brand.productName);
 	const [nameBaseline, setNameBaseline] = useState(brand.productName);
 	const [publicUrl, setPublicUrl] = useState(webhook.publicUrl ?? "");
@@ -365,6 +379,7 @@ function SettingsForm({
 							onBrandSaved();
 						},
 						setBrandError,
+						t,
 					)
 				: undefined;
 		const webhookNote = webhookDirty
@@ -376,6 +391,7 @@ function SettingsForm({
 						onWebhookSaved();
 					},
 					setWebhookError,
+					t,
 				)
 			: undefined;
 		const notes = [brandNote, webhookNote].filter((note) => note);
@@ -391,25 +407,25 @@ function SettingsForm({
 			}}
 		>
 			<div className="space-y-6">
-				<h2 className="text-base font-semibold">品牌配置</h2>
+				<h2 className="text-base font-semibold">{t("brandHeading")}</h2>
 				<div className="space-y-2">
 					<label htmlFor="branding-product-name" className="text-sm font-medium">
-						产品名称
+						{t("productName")}
 					</label>
 					<Input
 						id="branding-product-name"
-						aria-label="产品名称"
+						aria-label={t("productName")}
 						value={productName}
 						maxLength={60}
 						showCount
-						status={!productName.trim() ? "error" : undefined}
+						status={productName.trim() ? undefined : "error"}
 						disabled={disabled}
 						onChange={(event) => {
 							setProductName(event.target.value);
 							setNotice(undefined);
 						}}
 					/>
-					{productName.trim() ? null : <span className="block text-xs text-red-600">产品名称不能为空</span>}
+					{productName.trim() ? null : <span className="block text-xs text-red-600">{t("nameRequired")}</span>}
 				</div>
 				<LogoFields editor={editor} disabled={disabled} />
 				<BrandPreview
@@ -417,7 +433,7 @@ function SettingsForm({
 					productName={productName}
 					logoUrl={editor.previewUrl}
 				/>
-				{brandError ? <Alert type="error" showIcon title="品牌保存失败" description={brandError} /> : null}
+				{brandError ? <Alert type="error" showIcon title={t("brandSaveFailed")} description={brandError} /> : null}
 			</div>
 			<WebhookFields
 				value={publicUrl}
@@ -432,7 +448,7 @@ function SettingsForm({
 					setNotice(undefined);
 				}}
 				onTest={() => {
-					const invalid = endpointError(publicUrl);
+					const invalid = endpointError(publicUrl, t);
 					if (invalid) {
 						setWebhookError(invalid);
 						return;
@@ -454,15 +470,15 @@ function SettingsForm({
 							setWebhookError(saved.status === "error" ? saved.detail : undefined);
 							onWebhookSaved();
 						})
-						.catch((error: unknown) => setWebhookError(errorText(error)))
+						.catch((error: unknown) => setWebhookError(errorText(error, t)))
 						.finally(() => setProbing(false));
 				}}
 			/>
-			{readOnly ? <Alert type="info" showIcon title="当前身份只读，不能修改配置。" /> : null}
+			{readOnly ? <Alert type="info" showIcon title={t("readOnlySettings")} /> : null}
 			{notice ? <Alert type="success" showIcon title={notice} /> : null}
 			<Space className="pt-1">
 				<Button type="primary" htmlType="submit" loading={pending} disabled={!canWrite || !dirty || test.pending}>
-					保存
+					{t("save")}
 				</Button>
 				<Button
 					disabled={disabled}
@@ -475,7 +491,7 @@ function SettingsForm({
 						setNotice(undefined);
 					}}
 				>
-					重置
+					{t("reset")}
 				</Button>
 			</Space>
 		</form>
@@ -484,6 +500,7 @@ function SettingsForm({
 
 /** 管理端配置：品牌与回调端点分块展示，页底统一保存。 */
 export function BrandingPage() {
+	const { t } = useTranslation("branding");
 	const brand = useAdminQuery("branding:config", (signal) => adminApi.branding.get(signal));
 	const webhook = useAdminQuery("webhook:settings", (signal) => adminApi.webhook.get(signal));
 	const identity = useAdminQuery("branding:identity", (signal) => getAdminClient().identity(signal));
@@ -495,19 +512,19 @@ export function BrandingPage() {
 		return (
 			<Result
 				status="error"
-				title="配置加载失败"
+				title={t("settingsLoadFailed")}
 				subTitle={brand.error || webhook.error}
 				extra={
-					<Button aria-label="重试" onClick={reload}>
-						重试
+					<Button aria-label={t("retry")} onClick={reload}>
+						{t("retry")}
 					</Button>
 				}
 			/>
 		);
 	if (!brand.data || !webhook.data) return <Skeleton active paragraph={{ rows: 8 }} />;
 	return (
-		<section aria-label="配置" className="space-y-6">
-			<InnerLayout title="配置" description="员工端的产品名称、Logo，以及百炼回调的端点 URL。" />
+		<section aria-label={t("settingsAria")} className="space-y-6">
+			<InnerLayout title={t("settingsTitle")} description={t("settingsDescription")} />
 			<SettingsForm
 				brand={brand.data}
 				webhook={webhook.data}

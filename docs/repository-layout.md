@@ -3,8 +3,8 @@
 ## 顶层
 
 ```
-apps/            可运行应用（server / web / console / storybook）
-packages/        可复用包（sdk / chat-ui / eval）
+apps/            可运行应用（server / web / web-vue / console / storybook）
+packages/        可复用包（sdk / chat-ui / chat-ui-vue / eval）
 assets/          生成产物（当前为 assets/skills；dist 不入库）
 docs/            权威文档（见 AGENTS.md 权威顺序）+ adr/ research/
 scripts/         仓库级脚本（start、dev、kit、skills、check-docs、check-no-inner-deps、lint-changed、build-release）
@@ -13,14 +13,17 @@ scripts/         仓库级脚本（start、dev、kit、skills、check-docs、che
 
 - 上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.10.0`，由精确版本与
   `pnpm-lock.yaml` integrity 锁定。
-- `scripts/start.mjs` 提供 `pnpm start`：仅在根 `.env` 不存在时交互配置 Mock / 真实百炼并生成
-  管理员令牌，已有文件原样复用；完成后接续 `scripts/dev.mjs` 的依赖构建与启动流程。
+- `scripts/start.mjs` 按 `KIT_ENV` 分流。`pnpm start:dev` 在 `.env.development` 和旧 `.env` 都不存在时
+  交互配置 Mock / 真实百炼并生成管理员令牌，写入 `.env.development`；已有文件原样复用，然后接续
+  `scripts/dev.mjs`。`pnpm start` 读取已有的 `.env.production`，构建并启动服务端，不进入开发编排，
+  也不从旧 `.env` 复制。旧 `.env` 只在开发命令启动时复制到缺失的模式文件，之后不再读取。
+  未设置 `KIT_ENV` 时 `scripts/start.mjs` 退出。
 - `scripts/build-release.mjs` 负责构建四个部署目标并收集后端生产依赖；产物放在被忽略的
   `.scratch/releases/kit-*`，不把 `.env` 或本地数据库纳入发布产物。
 - `scripts/kit/` 承载组件复制与组件目录命令：`kit:add`、`catalog:list`。
   它不是 workspace 包，不发布 npm，也不提供独立 bin；外部可分发 CLI 的
   决策见 ADR-0022。在仓库根目录运行 `pnpm kit:add <component> --dir <project>`，
-  将组件源码复制到已有项目。
+  将 React 组件源码复制到已有项目。加上 `--framework vue` 可复制 Vue 组件及其依赖。
 
 ## AGENTS.md 的组织与维护
 
@@ -220,7 +223,7 @@ scripts/skills/
     skill.md        SKILL.md 正文
     catalog.json    API Skill 的公开接口索引
     references/     按需提供中文行为说明
-    examples/       按需提供 TS/TSX 示例，参与类型检查并同步到文档站
+    examples/       按需提供 TS、TSX 或 Vue 单文件示例，参与类型检查并同步到文档站
   generate.mjs      生成、校验与 API 模型入口
   pack.mjs          确定性离线打包
   tests/            生成、链接、打包与浏览器边界测试
@@ -236,6 +239,7 @@ assets/skills/
 - `use-kit-chat` 指导 Hook 与生命周期；`kit-chat-provider` 指导默认及自建百炼后端合同。
   三者共用现有公开类型，不复制协议实现、不引入第二套事件模型。
 - `kit-database` 指导 Kit Server 接入 SQLite、MySQL 和 PostgreSQL，依据服务端配置与迁移合同。
+- `kit-keycloak` 指导 Kit Server 接入 Keycloak 员工 OIDC，依据服务端配置与成员绑定合同。
 - Skill 正文、参考、元数据、示例注释与示例界面文案使用中文；Skill ID、文件名、API
   标识符和协议值沿用公开合同。
 - `pnpm gen:skills` 从 `scripts/skills/src/` 及共享 copy-in 脚本和说明生成 `assets/skills/`、
@@ -255,6 +259,9 @@ assets/skills/
 
 ## app 内
 
+- `apps/server/scripts/dev.mjs` 管理开发环境的 Kit Server 入口和可选的本地 Keycloak 子进程。
+  `keycloak-runtime.mjs` 下载并校验本地发行包，`keycloak-dev.mjs` 创建缺失的 Realm 和客户端。
+  本地运行时及数据库放在 Git 忽略的目录，配置见[服务端 README](../apps/server/README.md)。
 - JDK 11 与 Node SDK 的跨进程验收 PoC 位于 [apps/server/tests/java-sdk-poc/](../apps/server/tests/java-sdk-poc/README.md)，
   通过独立 Maven 工程和验收脚本显式运行。工具链、构建产物与实测证据放在 `.scratch/java-sdk-poc/`。
 - 体验页品牌由 console 的 `features/branding/` 经管理端品牌接口维护；server 的
@@ -298,9 +305,11 @@ console `src/lib/admin/use-member-usage.ts` 只订阅 Controller 并管理生命
 `store/member-sessions.ts`；`services/passwords.ts` 负责密码派生与验证，
 `services/auth-stream.ts` 负责已建立 SSE 的撤销 / 到期。文件归属在
 `services/files.ts`、`store/files.ts`，不保存文件字节或事件正文。
-SDK 的 `auth/member-auth.ts` 管理固定身份 Client 与认证状态；`auth/hooks/` 的
-`useMemberAuth` 绑定生命周期。体验页的 `features/auth/` 只负责表单、浏览器
-sessionStorage 和页面闸门，不复制 HTTP / SSE 认证逻辑。
+Keycloak 验签与授权在 `services/oidc-auth.ts`，映射和撤销记录在 `store/oidc-auth.ts`，
+Console 的绑定入口归属成员管理，对应 `routes/member-oidc-bindings.ts`。
+SDK 的 `auth/member-auth.ts` 管理身份 Client、认证状态和令牌续期后的 SSE 恢复，
+`auth/hooks/` 的 `useMemberAuth` 绑定生命周期。Web 的 `features/auth/` 负责表单、
+浏览器存储及页面闸门，`keycloak-session.ts` 负责授权跳转、回调和内存令牌。
 
 体验页两级会话目录合同在 `packages/sdk/src/protocol/session-directory.ts`；server 的
 `routes/session-directory.ts` 与 `store/session-directory.ts` 负责身份内的智能体枚举和索引分页，

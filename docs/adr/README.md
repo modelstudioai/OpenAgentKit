@@ -33,4 +33,8 @@
 | [0026](./0026-sdk-feature-modules.md) | SDK 按功能划分公开入口与 hooks |
 | [0027](./0027-skills-source-and-generated-output.md) | Skill 改为源目录 + 生成物，不再作为 workspace 包；状态更新改用中文内容 |
 | [0028](./0028-split-session-history-stream.md) | 员工与调试会话独立分页历史和实时 SSE，协议 v3 |
-| [0029](./0029-session-message-store.md) | 终态会话消息可选择写入本地库，默认关闭 |
+| [0029](./0029-dual-framework-vue-implementation.md) | Web 体验提供 Vue 3 平行实现：SDK hooks-vue、chat-ui-vue、web-vue，按 L2 等价验收 |
+| [0030](./0030-chat-ui-npm-package.md) | chat-ui 以 npm 整包发布：单包公共 npm、零 SDK runtime 依赖，copy-in 并存 |
+| [0031](./0031-one-way-capability-parity.md) | 业务侧能力单向对齐开源侧：业务侧功能集 ⊆ 开源侧功能集 |
+| [0032](./0032-keycloak-member-oidc.md) | 员工 OIDC 信任 Keycloak access token，并显式绑定已有成员 |
+| [0033](./0033-session-message-store.md) | 终态会话消息可选择写入本地库，默认关闭 |

@@ -20,6 +20,7 @@ import { registerDraftResourceRoutes } from "./routes/draft-resources.ts";
 import { registerGroupRoutes } from "./routes/groups.ts";
 import { registerKitRoutes } from "./routes/kit.ts";
 import { registerMemberAuthRoutes } from "./routes/member-auth.ts";
+import { registerMemberOidcBindingRoutes } from "./routes/member-oidc-bindings.ts";
 import { registerMemberRoutes } from "./routes/members.ts";
 import { registerMetaRoutes } from "./routes/meta.ts";
 import { registerPresetPackRoutes } from "./routes/preset-packs.ts";
@@ -155,6 +156,7 @@ export function createApp(services: KitServices) {
 	registerAdminMemoryStoreRoutes(app);
 	registerAdminVaultRoutes(app);
 	registerMemberRoutes(app);
+	registerMemberOidcBindingRoutes(app);
 	registerGroupRoutes(app);
 	registerTemplateRoutes(app);
 	registerUsageLimitRoutes(app);
@@ -181,6 +183,8 @@ export function createApp(services: KitServices) {
 					error: {
 						code: error.code,
 						message: redactSecrets(error.message),
+						...(error.messageKey !== undefined ? { message_key: error.messageKey } : {}),
+						...(error.messageParams !== undefined ? { message_params: error.messageParams } : {}),
 						// details 是结构化业务上下文（如 quota_exceeded 的余额），不含凭据与事件正文
 						...(error.details !== undefined ? { details: error.details } : {}),
 						retryable: error.retryable,

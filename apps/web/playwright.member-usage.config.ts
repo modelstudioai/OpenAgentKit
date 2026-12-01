@@ -19,7 +19,13 @@ export default defineConfig({
 		webUrl: "http://localhost:5193",
 		apiBaseUrl: "http://localhost:8798",
 	},
-	use: { ...devices["Desktop Chrome"], baseURL: "http://localhost:8798", channel: "chrome", trace: "off" },
+	use: {
+		...devices["Desktop Chrome"],
+		baseURL: "http://localhost:8798",
+		channel: "chrome",
+		trace: "off",
+		locale: "zh-CN",
+	},
 	webServer: [
 		{
 			command: "pnpm --filter @openagentpack/kit-server exec tsx src/bin.ts",
@@ -28,6 +34,7 @@ export default defineConfig({
 			timeout: 30_000,
 			reuseExistingServer: false,
 			env: {
+				KIT_ENV_FILE: "off",
 				KIT_GATEWAY: "mock",
 				KIT_AUTH_MODE: "member",
 				ADMIN_TOKEN: "e2e-token",

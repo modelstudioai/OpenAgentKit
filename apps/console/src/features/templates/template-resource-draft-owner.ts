@@ -1,4 +1,5 @@
 import { KitError, type ResourceDraftView } from "@openagentkit/sdk/protocol";
+import i18n from "i18next";
 import type { AdminClient } from "../../lib/admin/index.ts";
 
 type DraftClient = Pick<AdminClient["resourceDrafts"], "active" | "create" | "discard" | "get">;
@@ -28,30 +29,35 @@ function publicationUnresolved(error: unknown) {
 	);
 }
 
+function isProtectedFailure(draft: ResourceDraftView) {
+	return draft.status === "failed" && (draft.recovery_action === "read_result" || draft.recovery_action === "finalize");
+}
+
 /** 创建页拥有批次；退出先处理在途创建，再释放跨页锁，避免旧页清理新页正在使用的批次。 */
 export function createTemplateResourceDraftOwner(options: {
 	client: DraftClient;
-	claim: () => Promise<{ release: () => void; cleanupKey: string }>;
+	claim: () => Promise<{ release: () => void | Promise<void>; cleanupKey: string }>;
 	onDraft: (draft: ResourceDraftView | null) => void;
 }) {
+	const t = i18n.getFixedT(null, "templates");
 	let leases = 0;
 	let left = false;
 	let draft: ResourceDraftView | null = null;
-	let releaseLock: (() => void) | undefined;
+	let releaseLock: (() => void | Promise<void>) | undefined;
 	let cleanupKey: string | undefined;
 	let initialized: Promise<ResourceDraftView | null> | undefined;
 	let creating: Promise<ResourceDraftView> | undefined;
 	let leaving: Promise<void> | undefined;
 	let keepalive = false;
 	const assertActive = () => {
-		if (left || leases === 0) throw new Error("已离开创建页面，请重新进入后新建资源。");
+		if (left || leases === 0) throw new Error(t("resourceDraftOwner.left"));
 	};
 	const accept = (result: ResourceDraftView | null) => {
 		draft = result;
 		if (!left && leases > 0) options.onDraft(result);
 	};
 	async function discardCurrent() {
-		if (!draft || draft.status === "published") return;
+		if (!draft || draft.status === "published" || isProtectedFailure(draft)) return;
 		const current = draft;
 		const result = await options.client.discard(current.draft_id, { keepalive, cleanupKey });
 		let remaining: ResourceDraftView | null = null;
@@ -69,8 +75,7 @@ export function createTemplateResourceDraftOwner(options: {
 			await discardCurrent();
 		} catch (error) {
 			// 只有服务端明确保护的发布中/未知结果可继续进入恢复路径。
-			if (!publicationUnresolved(error))
-				throw new Error("未发布资源清理失败，请重试清理后再新建资源。", { cause: error });
+			if (!publicationUnresolved(error)) throw new Error(t("resourceDraftOwner.cleanupFailed"), { cause: error });
 		}
 	}
 	function initialize() {
@@ -116,7 +121,7 @@ export function createTemplateResourceDraftOwner(options: {
 			} catch {
 				// 失败现场保留；下次进入先重试清理，不能静默恢复为可选候选。
 			} finally {
-				releaseLock?.();
+				await releaseLock?.();
 				releaseLock = undefined;
 			}
 		})();
@@ -165,12 +170,13 @@ export function createTemplateResourceDraftOwner(options: {
 			const request = (async () => {
 				await initialize();
 				assertActive();
-				const result = await options.client.create(cleanupKey);
+				// 本页已选的本地资源绑定当前批次。切换到新批次前须退出或重置整个编辑页。
+				const result = draft && draft.status !== "published" ? draft : await options.client.create(cleanupKey);
 				// 即使此时已退出，也记录 ID，由 leave 在释放锁前清理。
 				accept(result);
 				assertActive();
-				if (result.status !== "draft" && result.status !== "failed")
-					throw new Error("当前资源草稿尚未完成，请关闭弹窗后恢复发布或清理。");
+				if ((result.status !== "draft" && result.status !== "failed") || isProtectedFailure(result))
+					throw new Error(t("resourceDraftOwner.draftUnfinished"));
 				return result;
 			})();
 			creating = request;
@@ -185,20 +191,27 @@ export function createTemplateResourceDraftOwner(options: {
 }
 
 /** Web Locks 由浏览器在崩溃/关闭时自动释放，避免用不可靠的过期时间抢占另一页。 */
-export function claimTemplateResourceDraftLock(scope: string): Promise<() => void> {
+export function claimTemplateResourceDraftLock(scope: string): Promise<() => Promise<void>> {
+	const t = i18n.getFixedT(null, "templates");
 	if (!globalThis.navigator?.locks)
-		return Promise.reject(
-			new TemplateResourceDraftUnavailableError("当前浏览器不支持安全创建本地资源，请使用支持 Web Locks 的浏览器。"),
-		);
+		return Promise.reject(new TemplateResourceDraftUnavailableError(t("resourceDraftOwner.noWebLocks")));
 	return new Promise((resolve, reject) => {
-		void navigator.locks
-			.request(`kit:template-resource-draft:${scope}`, { ifAvailable: true }, async (lock) => {
+		const request = navigator.locks.request(
+			`kit:template-resource-draft:${scope}`,
+			{ ifAvailable: true },
+			async (lock) => {
 				if (!lock) {
-					reject(new TemplateResourceDraftUnavailableError("另一个页面正在创建资源，请先退出该页面后重试。"));
+					reject(new TemplateResourceDraftUnavailableError(t("resourceDraftOwner.otherPage")));
 					return;
 				}
-				await new Promise<void>((release) => resolve(release));
-			})
-			.catch(reject);
+				await new Promise<void>((release) =>
+					resolve(async () => {
+						release();
+						await request;
+					}),
+				);
+			},
+		);
+		void request.catch(reject);
 	});
 }

@@ -6,31 +6,58 @@
 | --- | --- | --- | --- |
 | `apps/server` | Node ESM | Node ≥ 24 | Hono 应用工厂 `createKitServer()`，数据面 + 控制面 |
 | `apps/web` | 纯静态 CSR | 浏览器 | 体验页，支持 Web / H5 |
+| `apps/web-vue` | 纯静态 CSR | 浏览器 | 体验页 Vue 3 平行实现；先做参考实现，暂不进发布产物 |
 | `apps/console` | 纯静态 CSR | 浏览器 | 管理端 |
 | `apps/storybook` | Next.js 静态导出（`out/`） | 构建使用 Node ≥24；部署为静态托管 | Fumadocs 文档站与组件预览 |
 
 体验页采用 CSR，构建产物可独立静态部署。
 
-本地 `pnpm start` 由 `scripts/start.mjs` 提供首次配置引导：根 `.env` 不存在时选择 Mock 或
-真实百炼，生成 32 字节随机管理员令牌，并从 `.env.example` 创建权限为 `0600` 的 `.env`；
-API Key 输入隐藏回显，凭据和管理员令牌不写启动日志。已有 `.env` 原样复用，不轮换令牌或补写字段；
-引导取消不创建配置，独占创建防止并发覆盖。默认使用成员登录，Mock 与真实百炼分别使用
-`.scratch/local-demo/data` 与 `.data`。配置完成后接续 `scripts/dev.mjs`，默认启动 server、web、console，
-也可传入指定目标。`pnpm dev` 保留原有默认四个目标；两者都在启动应用前构建其工作区依赖。
-启动器按 Node dotenv 语义解析根 `.env`，非空值覆盖 shell 同名变量。`BAILIAN_BASE_URL` 与
-`BAILIAN_WORKSPACE_ID` 中一项已配置地址时，另一项的显式空值也覆盖 shell。合并结果只传给子进程。
+本地 `pnpm start:dev` 由 `scripts/start.mjs` 提供首次配置引导。`.env.development` 与旧 `.env` 都不存在时，
+选择 Mock 或真实百炼，生成 32 字节随机管理员令牌，并从 `.env.example` 创建权限为 `0600` 的
+`.env.development`。`.env.example` 只作模板，启动时不读取。API Key 输入隐藏回显，凭据和管理员令牌不写启动日志。
+已有 `.env.development`，或仅有旧 `.env` 时，不进入引导、不轮换令牌。若存在旧 `.env`，且
+`.env.development` 或 `.env.production` 缺失，启动前把 `.env` 的原始字节复制到缺失文件；已存在的模式文件不覆盖，
+也不删除 `.env`。复制完成后，开发命令只读 `.env.development`，生产启动只读 `.env.production`，不再打开 `.env`。
+引导取消不创建配置，独占创建防止并发覆盖。Mock 与真实百炼分别使用
+`.scratch/local-demo/data` 与 `.data`。配置完成后接续 `scripts/dev.mjs`。`pnpm start:dev` 默认启动
+server、web、console；`pnpm dev` 默认再包含 web-vue。也可传入指定目标；文档站用 `pnpm dev storybook`
+单独启动。两者都在启动应用前构建其工作区依赖。
+`pnpm start` 进入同一个 `scripts/start.mjs`，由 `KIT_ENV=production` 走生产分支：不引导，要求
+`.env.production` 已经存在，不从旧 `.env` 复制。构建 `@openagentpack/kit-server` 后运行该包的生产入口。
+不启动 Vite、源码 watch 或本地 Keycloak。生产启动不接受开发目标参数。
+启动器用 `node:util.parseEnv` 解析当前模式文件。`pnpm dev` 与 `pnpm start:dev` 使用 development，`pnpm start`
+使用 production。这两条 start 命令在根 `package.json` 用 cross-env 写入 `KIT_ENV`。直接运行
+`scripts/start.mjs` 且未设置 `KIT_ENV` 时退出。`pnpm dev` 以及服务端开发脚本在 `KIT_ENV` 不是
+development 时退出。其他值在启动前失败。文件选择不看 `NODE_ENV`。非空值覆盖 shell 同名变量。
+`BAILIAN_BASE_URL` 与 `BAILIAN_WORKSPACE_ID` 中一项已配置地址时，另一项的显式空值也覆盖 shell。
+相对 `KIT_DATA_DIR` 与 `KIT_EVAL_WORKSPACES` 只相对仓库根解析一次，绝对路径使用 `path.isAbsolute` 判断。
+未设置 `KIT_DATA_DIR` 时使用仓库根 `.data`。合并结果只传给子进程。旧 `.env` 的一次性复制只发生在开发命令，
+复制先写同目录临时文件再链接到目标名。直接运行 `node apps/server/dist/bin.js` 或包级 `start` 同样固定为
+production，不复制旧文件，也不跟随壳层 `KIT_ENV`。合并结果传给 `loadConfig`，不写回 `process.env`。
+只有入口位于该仓库 `apps/server/` 时才读取模式文件；放在 checkout 其他目录的发行包只使用平台环境。
+`KIT_ENV_FILE=off` 或父进程已装入环境时不再读取。除 `KIT_ENV=development` 外，`ADMIN_TOKEN=change-me` 会退出。
+开发启动若发现升级前包目录中的 `kit.sqlite` 与本次打开的目录不同，打印两处路径，不搬动数据库。生产启动不提示。
+
+macOS 和 Linux 的开发入口在认证模式与 issuer 未配置时启动本地 Keycloak。
+发行包按需下载和校验，Realm 和客户端就绪后再启动 Kit Server。连接参数作为环境变量传给
+开发服务，详细默认值见[服务端 README](../apps/server/README.md#开发时联动启动)。
 
 ## 分层与依赖方向
 
 ```text
 apps/server ──► @openagentpack/sdk（上游主入口，仅服务端 runtime import）
      └───────► @openagentkit/sdk/protocol 与 SDK 功能数据入口
-apps/web / apps/console / packages/chat-ui
+apps/web / apps/console / apps/web-vue / packages/chat-ui / packages/chat-ui-vue
      ├───────► @openagentkit/sdk/<功能>/hooks 与 @openagentkit/sdk/providers/kit/react
      │                    └──────► SDK 功能数据入口
      ├───────► @openagentkit/sdk/hooks（屏幕判断）
      └───────► SDK 功能数据入口与 @openagentkit/sdk/protocol
 ```
+
+`apps/web-vue` 与 `packages/chat-ui-vue` 使用对称的 Vue 入口：
+`@openagentkit/sdk/<功能>/hooks-vue` 与 `@openagentkit/sdk/providers/kit/vue`。
+Vue 适配只管理订阅与生命周期，业务请求、SSE 与快照仍由同一份 SDK 数据层执行；
+两套 UI 包互不 import，只共享生成镜像与 `apps/web` 的产品文案。
 
 自定义宿主注入的能力由体验页本地适配，不经过 SDK：
 `apps/web/src/lib/host.ts` 读取 `window.__OPENAGENTPACK_KIT_BRIDGE__`，缺失时回退浏览器实现。
@@ -307,7 +334,10 @@ location / { try_files $uri $uri/ /index.html; }
 独立发布使用 Next 内置 Webpack，显式执行原有 prebuild 与搜索索引复制，避免依赖
 Turbopack 编译进程的临时监听端口；文档站自身的开发及默认构建命令保持原配置。
 
-发布产物不复制根 `.env` 或本地数据库；凭据由部署环境仅向后端注入。
+发布产物不复制 `.env`、`.env.development`、`.env.production` 或本地数据库；凭据由部署环境仅向后端注入。
+服务端只在入口位于仓库 `apps/server/` 时读取模式文件。发行包，包括解压到 checkout 子目录的副本，只使用平台环境。
+平台注入的 `ADMIN_TOKEN=change-me` 在非 development 进程中拒绝启动。加载器位于 `apps/server` 但解析失败时，
+错误继续抛出，不当成发行包回退。
 数据目录与本地资源必须位于持久化磁盘，独立于可替换的代码产物，并避免并发启动多个写实例。
 
 ## Server 内部结构
@@ -326,7 +356,7 @@ apps/server/src/
                     + sdk-context.ts（ProjectRuntimeContext 装配，live 脚本共用）
   schedulers/       进程内循环。session-message-scheduler 只负责启动、停止和叫醒，
                     一次只跑一条；领取和写入仍经 services / store
-  services/         identity（anonymous / jwt / admin 多令牌+角色）/ sessions / session-message-sync / session-streams /
+  services/         identity（成员 / OIDC / anonymous / jwt / admin 多令牌+角色）/ sessions / session-message-sync / session-streams /
                     event-buffer / tool-approvals /
                     attachments（挂载路径解析）/ confirm-gate / rate-limit / metrics /
                     catalog / templates（本地模版资源复核、保存与上架确认）/ project / operations / members（本地账号创建与密码派生）/
@@ -366,6 +396,17 @@ apps/server/src/
 Store 共用 `database.ts` 的异步读写与事务接口，事务内跨 Store 调用绑定同一连接。
 SQLite 的读写排队保护单连接事务。MySQL 和 PostgreSQL 使用连接池并沿用单实例写入顺序。
 `server-database-drivers-in-store` 将数据库驱动限制在服务端 Store 层。
+
+### 员工 OIDC 登录
+
+Web 的 Keycloak 适配器执行授权码与 PKCE 流程，提供内存令牌给 SDK 成员认证控制器。
+SDK 管理 Kit 身份、请求与 SSE 生命周期，续期后保留同一成员页面。Kit Server 按部署配置
+验证 Keycloak 的 access token，解析 `(iss, sub)` 绑定为 `subjectId = member_id`。
+会话、附件权限和用量沿用此稳定身份。Console 使用既有管理口令维护绑定。
+
+Keycloak 独立部署，SDK 的宿主接口隔离浏览器认证库。其他企业身份源可在同一 Realm 上游
+代理，关联到原 Keycloak 用户。部署步骤见[服务端 README](../apps/server/README.md)，
+信任关系见 [ADR-0032](./adr/0032-keycloak-member-oidc.md)。
 
 ### 成员累计用量与删除协调
 
@@ -469,7 +510,9 @@ Gateway 以白名单将结果投影成 Kit PublicationReport，Operation 在成�
 StateBackend 边界失败也保留已取得结果。服务与 UI 不识别 SDK 异常或解析 Provider 文案。
 报告是执行事实，完整成功证明和批次恢复阶段仍归 Kit 控制；`retryable` 不触发写重试。
 完整成功后先写成功证明，再验证六类绑定、保存最小回执，最后清理声明、state、证明和上传暂存。
-部分成功、未知结果或重启中断保留现场，禁止自动重发；清理失败只重试收尾。
+部分成功、未知结果或重启中断保留现场，禁止自动重发。待核对的批次退出活跃范围，可按原 ID 查询，
+有成功证明时可按原 ID 收尾。管理端观察到发布终态失败后，根据服务端恢复动作展示失败提示并重置表单。
+下次从独立的空批次开始。成功后的清理失败只重试收尾。
 退出使用批次清理凭证、阶段检查、在途请求等待与互斥保护，不能因另一浏览器打开页面而丢弃已有内容。
 
 追加迁移将旧 directory 批次原记录、回执和关联文档原样存入 kit_retired_directory_drafts，
@@ -542,20 +585,23 @@ Kit Server → KitClient → createKitChatProvider ─────────�
 - 体验页的 `src/lib/host.ts` 读取注入的宿主能力；能力缺失时回退浏览器实现。
   主题偏好优先采用宿主注入值，为 null 时继续读取浏览器暗色偏好；文件下载优先调用宿主
   `saveFile`，不支持时统一走 `saveBlobInBrowser`，不在业务组件重写对象 URL 下载逻辑。
+- 体验页在发送这一用户手势内按需申请浏览器通知权限；当前打开会话由运行态进入 idle 后
+  通过 Web Notification 提醒，点击通知聚焦页面。权限未授予、API 不可用或展示失败时静默
+  降级，不阻塞发送与会话状态；通知不进入 SDK、协议或服务端持久化。
 
 ## 安全边界
 
 管理端「成员管理」通过独立 `members` 路由 → service → store 创建本地账号，不经
 ProviderGateway，不改变 SDK 或 ChatProvider 合同。成员列表只读取公开资料；
 自动生成密码仅随创建响应返回一次（`Cache-Control: no-store`），不进入列表、审计或浏览器
-持久存储。自定义密码不回传。体验页默认使用本地成员登录，详见 ADR-0010 与 ADR-0011。
+持久存储。自定义密码不回传。独立服务的默认成员登录见 ADR-0010 与 ADR-0011。
 密码验证和登录令牌签发在服务端执行。Kit 数据库存令牌哈希和有效期，每次请求校验。
 独立登录之间分别撤销；退出或到期终止对应的已建立 SSE，不中断 Provider 的 Agent 执行。
 
 | 边界 | 措施 |
 | --- | --- |
 | 凭据 | 只在 Kit Server 或自建后端的 env / 密钥管理；不进库、不下发、不入日志（脱敏过滤器） |
-| 终端用户 | 默认成员登录，`IdentityProvider` → 稳定 `member_id`；会话与用量按 subjectId 过滤；匿名须显式开启 |
+| 终端用户 | 成员登录或 OIDC 使用稳定 `member_id`，会话与用量按 `subjectId` 过滤，匿名须显式开启 |
 | 管理端 | `ADMIN_TOKEN` + `KIT_ADMIN_TOKENS`（`admin` 可写 / `auditor` 只读，中间件强制）；审计主体是令牌指纹；企业 RBAC/BUC 留后续 |
 | 成员目录 | `admin` 创建、`auditor` 只读；用户名大小写不敏感唯一；密码只存加盐派生值，普通成员不会获得管理端权限 |
 | 流量与体积 | 按 subject 令牌桶限流（429 + `retry-after`）；JSON 与上传分别有请求体上限（413） |

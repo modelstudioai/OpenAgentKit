@@ -75,7 +75,7 @@ export function registerResourceDraftRoutes(app: OpenAPIHono<AppEnv>) {
 			request: { headers: ResourceDraftOwnershipHeadersSchema },
 			responses: {
 				200: {
-					description: "本人未完成或待清理批次",
+					description: "本人可编辑、执行中或成功后待清理的活跃批次",
 					content: { "application/json": { schema: z.object({ data: ResourceDraftViewSchema.nullable() }) } },
 				},
 				...errors,

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { SessionEvent } from "./events.ts";
+import { MemberOidcBindingInputSchema, MemberOidcBindingSchema } from "./oidc.ts";
 import { PublicationErrorDetailsSchema, PublicationReportSchema } from "./publication.ts";
 import { MemberUsageSummarySchema, SessionStatsSchema, SessionUsageSchema } from "./session-usage.ts";
 
@@ -266,6 +267,7 @@ const memberFields = {
 	display_name: z.string().trim().min(1, "请输入显示名称").max(32, "显示名称最多 32 个字符"),
 	email: z.string().trim().max(254, "邮箱最多 254 个字符").email("请输入有效的邮箱地址").optional(),
 	auth_type: z.literal("local"),
+	oidc_binding: MemberOidcBindingInputSchema.optional(),
 };
 
 export const MemberPasswordSchema = z
@@ -299,7 +301,11 @@ export const CreateMemberRequestSchema = z
 export type CreateMemberRequest = z.infer<typeof CreateMemberRequestSchema>;
 
 export const CreateMemberResponseSchema = z.object({
-	data: z.object({ member: MemberViewSchema, initial_password: z.string().optional() }),
+	data: z.object({
+		member: MemberViewSchema,
+		initial_password: z.string().optional(),
+		oidc_binding: MemberOidcBindingSchema.optional(),
+	}),
 });
 export type CreateMemberResponse = z.infer<typeof CreateMemberResponseSchema>;
 
@@ -525,7 +531,10 @@ export const PlanDiffEntrySchema = z.object({
 	resource: z.string(),
 	action: z.enum(["create", "update", "delete", "noop"]),
 	destructive: z.boolean().default(false),
+	/** 旧服务端自由文本；UI 不再把它当作主文案。 */
 	summary: z.string().optional(),
+	summary_key: z.string().optional(),
+	summary_params: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
 });
 
 export const PlanResponseSchema = z.object({

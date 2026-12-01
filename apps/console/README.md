@@ -29,8 +29,8 @@ pnpm dev console          # http://localhost:5174
 pnpm dev                  # server + web + console + storybook
 ```
 
-管理端使用 `ADMIN_TOKEN` 登录。本地 `.env.example` 默认是 `change-me`，仅用于开发；
-生产环境必须替换。跨域或指定后端时使用：
+管理端使用 `ADMIN_TOKEN` 登录。本地开发令牌在仓库根 `.env.development`；`pnpm start:dev` 首次引导会写入随机令牌。
+部署环境使用平台注入的 `ADMIN_TOKEN`。跨域或指定后端时使用：
 
 ```text
 http://localhost:5174/?api=http://localhost:8787

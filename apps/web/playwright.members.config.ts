@@ -14,7 +14,7 @@ export default defineConfig({
 	retries: 0,
 	reporter: [["list"]],
 	outputDir: `${root}/.scratch/member-login-e2e/output`,
-	use: { baseURL: "http://localhost:8797", trace: "off" },
+	use: { baseURL: "http://localhost:8797", trace: "off", locale: "zh-CN" },
 	projects: [
 		{ name: "desktop", grep: /@desktop/, use: { ...devices["Desktop Chrome"], channel: "chrome" } },
 		{
@@ -37,6 +37,7 @@ export default defineConfig({
 			timeout: 30_000,
 			reuseExistingServer: false,
 			env: {
+				KIT_ENV_FILE: "off",
 				KIT_GATEWAY: "mock",
 				KIT_AUTH_MODE: "member",
 				ADMIN_TOKEN: "e2e-token",

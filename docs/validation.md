@@ -10,10 +10,12 @@
 | 仓库脚本 | `pnpm test:scripts` | 首次配置、既有 `.env` 不变、取消 / 并发保护、依赖构建与服务启动顺序、组件复制 |
 | SDK 数据层 | `pnpm --filter @openagentkit/sdk test` | SSE 帧编解码、快照归并、`event_id` 去重、重连与 `after` 续传、工具审批、确认令牌 |
 | chat-ui | `pnpm --filter @openagentpack/kit-chat-ui test` | 消息渲染、执行过程、附件与快捷指令、审批交互、空态与禁用态 |
+| chat-ui-vue | `pnpm --filter @openagentpack/kit-chat-ui-vue test` | 与 React 版对称的组件行为；L2 合同（testid / role / aria） |
 | server | `pnpm --filter @openagentpack/kit-server test` | 路由与权限、身份归属、确认闸门、事件不落库、OpenAPI 一致性 |
 | gateway 合同 | 同上（`tests/fixtures/`） | Provider HTTP/SSE 映射；Mock 与 SdkGateway 跑同一套契约 |
 | Console | `pnpm --filter console test` | 管理客户端、导航、草稿所有权、资源表单与恢复 |
 | Web | `pnpm --filter web test` | 配置、身份隔离、宿主适配及页面纯逻辑 |
+| Web Vue | `pnpm --filter web-vue test` | Vue 版登录、身份生命周期与页面纯逻辑；共享体验类 E2E |
 | 文档站 | `pnpm --filter storybook test` | 接口文档与 Skill 链接；页面内容/预览另由静态构建及浏览器验证 |
 | 开发 Skill | `pnpm check:skills` / `pnpm typecheck:skills` / `pnpm test:skills` | 公开 API、生成漂移、示例编译、离线包、项目 copy-in 及浏览器边界 |
 | web / console E2E | `pnpm e2e` | 对话、重连、归档/删除、附件、管理端 plan → 确认 → 执行 |
@@ -56,10 +58,11 @@ pnpm --filter storybook prebuild
 `pnpm --filter storybook build` 生成静态 `out/` 和搜索索引。包、页数与版本以当前清单及产物为准，
 不以旧 CI 子树、历史包名或固定页数作为验收条件。
 
-Mock 端到端（首次选择 Mock；已有 `.env` 时先确认 `KIT_GATEWAY=mock`）：
+Mock 端到端首次选择 Mock。已有 `.env.development` 时先确认 `KIT_GATEWAY=mock`。
+涉及成员密码登录的回归将 `KIT_AUTH_MODE` 显式设为 `member`。开发全栈使用 `pnpm start:dev`。
 
 ```bash
-pnpm start
+pnpm start:dev
 ```
 
 Playwright：
@@ -79,7 +82,7 @@ pnpm e2e
 
 ## 真实 Cloud（live）
 
-- 使用仓库 `.env`，不输出、不修改、不提交凭据；日志与错误消息中的 key 必须脱敏。
+- 默认读取仓库根 `.env.development`；`KIT_ENV=production` 时改读 `.env.production`。相对路径相对仓库根，非空文件值覆盖 shell，空值保留 shell。不复制旧 `.env`，不把文件值写回调用方的 `process.env`。不输出、不修改、不提交凭据；日志与错误消息中的 key 必须脱敏。
 - 默认不运行，只在任务明确需要且显式设置 `KIT_LIVE=1` 时执行；后续接入 CI 时由受保护变量启用。
 - 资源使用唯一前缀 `kit-live-<yyyymmddHHMM>-`，并写 metadata `{ "kit": "live-validation" }`。
 - 结束后删除临时 Session；Agent 按 Provider 当前正式删除/归档合同清理。
@@ -88,6 +91,7 @@ pnpm e2e
 
 ```bash
 KIT_LIVE=1 pnpm --filter @openagentpack/kit-server exec tsx tests/live/smoke.ts
+KIT_LIVE=1 KIT_ENV=production pnpm --filter @openagentpack/kit-server exec tsx tests/live/smoke.ts
 ```
 
 ## 文档与生成物

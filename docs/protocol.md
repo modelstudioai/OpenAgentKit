@@ -6,15 +6,17 @@
 
 ## 为什么不用 EventSource
 
-体验页需要携带 `Authorization`（成员令牌或可信 JWT）、需要在同一连接语义下做 POST 与中断、需要
+体验页需要携带 `Authorization`、需要在同一连接语义下做 POST 与中断、需要
 自己控制重连节奏；`EventSource` 三者都做不到。因此统一使用 `fetch` + `ReadableStream`
 读取 SSE 文本流，由 `@openagentkit/sdk/protocol` 的 `createSseParser()` 解析。
 
 ## 帧与连接（协议 3.0）
 
-默认数据面要求登录，成员身份使用 `Authorization: Bearer <Kit 登录令牌>`，不放在 URL。
-登录 / 恢复 / 退出的 HTTP 合同见 `docs/interfaces.md`。退出或令牌到期后，已建立的成员
-SSE 发出 `error`（`code: unauthorized`、`retryable: false`）并关闭；客户端清理该身份的
+默认数据面要求登录。成员通过 `Authorization: Bearer <access_token>` 传递登录令牌，
+由 Kit 密码登录或 Keycloak 签发，URL 禁止附带令牌。
+登录、恢复、退出的 HTTP 合同见 `docs/interfaces.md`。两种登录同时启用时，服务端按凭据来源认证，
+退出按令牌撤销访问。退出、企业绑定解除或令牌到期后，对应凭据建立的成员 SSE 发出
+`error`（`code: unauthorized`、`retryable: false`）并关闭。客户端清理该身份的
 状态并重新登录，不按断流恢复重连。仅关闭订阅不会向 Provider 发送 interrupt。
 如果订阅在单帧异步鉴权期间被取消，服务端丢弃该帧。
 客户端暂停读取造成背压时，服务端最多等待 250ms 写出认证错误，之后强制释放连接与
@@ -96,6 +98,8 @@ SSE 发出 `error`（`code: unauthorized`、`retryable: false`）并关闭；客
 | 情况 | 处理 |
 | --- | --- |
 | 网络错误 / 意外 EOF / 静默超时 / 可重试流错误 | 带 after 退避重连；不重发用户消息或审批 |
+| Keycloak access token 续期或 me 校验暂时失败 | 在旧令牌有效期内继续使用该身份和 SSE，退避重试续期或校验；到期仍未验证新令牌则结束登录 |
+| Keycloak access token 续期成功 | 验证 me 仍属于同一成员后，关闭使用旧令牌的 SSE 并带 after 和新令牌重连；保留当前业务状态 |
 | `/events` 上游限流或临时故障 | Gateway 保留 `retryable: true`。Controller 退避后重新订阅并恢复历史 |
 | 401/403、协议版本冲突、不可重试 Provider 错误 | 停止自动重试，提示具体原因 |
 | reset | 连接就绪后重新请求历史并原子重建事件集合，保留乐观 overlay |
@@ -275,7 +279,9 @@ CR/LF/CRLF、多行 `data`、注释心跳与业务 JSON 分别处理，业务对
 
 ## 错误模型
 
-统一 `KitError`：`{ code, message, details?, retryable }`，HTTP 与流内共用一套 code。
+统一 `KitError`：`{ code, message, message_key?, message_params?, details?, retryable }`，
+HTTP 与流内共用一套 code。`message` 保留给日志和旧客户端兜底；新客户端优先按稳定的
+`message_key` + `message_params` 查词表，服务端不读取 `Accept-Language`。
 
 | code | HTTP | 含义 |
 | --- | --- | --- |
@@ -317,6 +323,8 @@ DELETE /api/kit/sessions/:sessionId        body { plan_id, confirm_token }
 - 消费即失效（重放 428）；空/畸形令牌先被 schema 拦下（400 invalid_request）；
   有实际资源变更的发布即使 `destructive=false`，也必须展示 diff 并由用户显式确认；
   声明与 state 都为空的只读空计划不触发发布或远端写入。
+- Plan diff 条目可带 `summary_key` + `summary_params`；客户端按自身命名空间渲染。
+  旧 `summary` 是服务端/SDK 自由文本，只作技术详情或旧客户端兜底，不作为本地化主文案。
 - **服务端与脚本不得代替用户作出确认**，不存在 `--yes` 或固定确认标记的旁路。
   已授权拥有的临时调试 Session 可按页面生命周期准备删除计划并携带有效令牌清理，
   不授权自动删除成员会话、他人资源或结果未知的批次。
@@ -356,8 +364,12 @@ SDK 完成后 StateBackend 最终保存失败仍保留已知结果；绑定、�
 
 批次 `recovery_action` 由服务端持久阶段与成功证明决定：`replan` 允许重新准备并显式确认，
 `read_result` 只允许读取核对，`finalize` 只补回执/清理，`none` 表示已完成。
-管理端保留终态资源结果，按该字段展示操作；部分成功、未知结果与中断不开放重新发布。
-恢复时独立读取 Operation 明细，读取失败或迟迟未返回只影响展示，不阻塞服务端允许的动作；
+部分成功、未知结果与中断的原批次仅允许读取或按成功证明收尾。待核对的终态批次从本人活跃批次中移出，可按原 ID 读取结果。
+管理端观察到本次 Operation 失败后，先读取批次的恢复动作。读取期间显示进度，
+批次允许读取核对或重新计划时，只弹出失败 Toast 并重置表单。读取失败或超时时保留重新读取入口。
+明确未写远端的旧草稿按原有权限丢弃，结果待核对的批次保留供查询。
+下一次发布使用初始 YAML 和空 SDK state，单独生成计划并显式确认。观察流中断时继续核对原 Operation。
+展示历史结果时独立读取 Operation 明细，读取失败或迟迟未返回只影响展示，不阻塞服务端允许的动作；
 迟到的旧报告不能覆盖新一次发布结果。`finalize` 返回 409 时保留服务端错误与收尾入口，
 不得回退到 Plan；仅未提供 `recovery_action` 的旧响应沿用原 409 兼容分支。
 

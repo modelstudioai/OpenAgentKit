@@ -19,6 +19,7 @@ import { draftProjectPath, resourceDraftFixture } from "./template-resource-draf
 
 const apiBase = "https://template-publish.example/kit";
 const projectPath = draftProjectPath;
+const draftResourcesPath = /^\/api\/admin\/resource-drafts\/resource-draft-\d+\/resources(?=\/|$)/;
 const sessionPath = "/api/admin/debug/sessions";
 const timestamp = "2026-11-01T08:00:00.000Z";
 const next = (page: Page) =>
@@ -71,18 +72,20 @@ interface PublishFixture {
 	operationStreams: number;
 }
 
+const draftStatusByOperation: Partial<Record<OperationView["status"], ResourceDraftView["status"]>> = {
+	failed: "failed",
+	succeeded: "published",
+};
+
 function operation(state: PublishFixture): OperationView {
-	const receipt = state.drafts.receipts.get("resource-draft-1");
+	const receipt = state.drafts.active;
 	if (receipt) {
-		receipt.status =
-			state.operationStatus === "succeeded"
-				? "published"
-				: state.operationStatus === "failed"
-					? "failed"
-					: "publishing";
+		receipt.status = draftStatusByOperation[state.operationStatus] ?? "publishing";
 		receipt.operation_id = `op_publish_${state.publishes}`;
 		if (state.recoveryAction) receipt.recovery_action = state.recoveryAction;
-		if (receipt.status === "published") state.drafts.active = null;
+		if (receipt.recovery_action === "replan") state.drafts.discardableFailures.add(receipt.draft_id);
+		if (receipt.status === "published" || (receipt.status === "failed" && receipt.recovery_action === "read_result"))
+			state.drafts.active = null;
 	}
 	return {
 		operation_id: `op_publish_${state.publishes}`,
@@ -157,7 +160,7 @@ async function respondProject(route: Route, state: PublishFixture, path: string)
 async function respondWrite(route: Route, state: PublishFixture, path: string) {
 	const request = route.request();
 	state.writes.push({ path, body: request.postData() ? request.postDataJSON() : undefined });
-	if (path.startsWith(`${projectPath}/`)) return respondProject(route, state, path);
+	if (draftResourcesPath.test(path)) return respondProject(route, state, path.replace(draftResourcesPath, projectPath));
 	if (path === sessionPath) {
 		state.sessions += 1;
 		return route.fulfill({
@@ -224,7 +227,7 @@ async function respondRead(route: Route, state: PublishFixture, path: string) {
 		[`${projectPath}/resource-bindings`]: { resources: [] },
 		[`${projectPath}/agent-options`]: { base_revision: state.revision, skills: [], mcp_servers: [] },
 		[projectPath]: {
-			name: "resource-draft-1",
+			name: state.drafts.active?.draft_id ?? "resource-draft-1",
 			project_revision: state.revision,
 			active_mutation: null,
 			aligned: false,
@@ -278,7 +281,9 @@ async function openTemplate(page: Page, options: Partial<PublishFixture> = {}) {
 		expect(request.headers().authorization).toBe(`Bearer ${ADMIN_TOKEN}`);
 		state.requests.push(`${request.method()} ${path}`);
 		if (await state.drafts.handle(route, path)) return;
-		return request.method() === "GET" ? respondRead(route, state, path) : respondWrite(route, state, path);
+		return request.method() === "GET"
+			? respondRead(route, state, path.replace(draftResourcesPath, projectPath))
+			: respondWrite(route, state, path);
 	});
 	await installTemplateAgentDetailFixture(page, apiBase);
 	const url = new URL(process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174/");
@@ -289,15 +294,23 @@ async function openTemplate(page: Page, options: Partial<PublishFixture> = {}) {
 	await openConsoleNavigation(page);
 	await page.getByTestId("template-create-tab").click();
 	await page.getByRole("button", { name: "从零开始创建", exact: true }).click();
-	await page
+	await configurePublishForm(page, "发布调试模版", state.hasDraft && state.role === "admin");
+	return state;
+}
+
+function templateName(page: Page) {
+	return page
 		.getByRole("region", { name: "展示配置", exact: true })
-		.getByRole("textbox", { name: "智能体名称", exact: true })
-		.fill("发布调试模版");
+		.getByRole("textbox", { name: "智能体名称", exact: true });
+}
+
+async function configurePublishForm(page: Page, name: string, createDraft: boolean) {
+	await templateName(page).fill(name);
 	await openTemplateAgentPicker(page);
 	await page.getByRole("button", { name: "选择智能体 分析助手（agent_existing）", exact: true }).click();
 	await confirmTemplateAgentSelection(page);
 	await selectInlineEnvironment(page, "选择环境 运行环境（env_existing）");
-	if (state.hasDraft && state.role === "admin") {
+	if (createDraft) {
 		await page
 			.getByRole("region", { name: "基础配置", exact: true })
 			.getByRole("button", { name: "添加 Skill", exact: true })
@@ -307,15 +320,10 @@ async function openTemplate(page: Page, options: Partial<PublishFixture> = {}) {
 			.getByRole("button", { name: "完成", exact: true })
 			.click();
 	}
-	return state;
 }
 
 async function expectConfigurationPreserved(page: Page) {
-	await expect(
-		page
-			.getByRole("region", { name: "展示配置", exact: true })
-			.getByRole("textbox", { name: "智能体名称", exact: true }),
-	).toHaveValue("发布调试模版");
+	await expect(templateName(page)).toHaveValue("发布调试模版");
 	await expect(
 		page.getByRole("region", { name: "基础配置", exact: true }).getByText("v2", { exact: true }),
 	).toBeVisible();
@@ -331,7 +339,13 @@ test("模版保存发布：先校验和审阅计划，确认后等待发布成�
 		operationStatus: "running",
 		diff: [
 			...defaultDiff,
-			{ resource: "agent:assistant", action: "update", destructive: false, summary: "更新系统提示词" },
+			{
+				resource: "agent:assistant",
+				action: "update",
+				destructive: false,
+				summary_key: "publish.resources.updateAgentInstructions",
+				summary: "更新 R&D <Ops> 的系统提示词",
+			},
 			{ resource: "vault:old-vault", action: "delete", destructive: true, summary: "删除旧密钥库声明" },
 			{ resource: "file:unchanged-file", action: "noop", destructive: false, summary: "文件未变更" },
 			{ resource: "memory_store:dangerous-memory", action: "noop", destructive: true, summary: "需审阅的危险操作" },
@@ -364,7 +378,7 @@ test("模版保存发布：先校验和审阅计划，确认后等待发布成�
 		"创建分析环境",
 		"智能体：项目智能助手",
 		"更新 · agent:assistant",
-		"更新系统提示词",
+		"更新 R&D <Ops> 的系统提示词",
 		"密钥库：旧密钥库",
 		"删除（包含破坏性变更） · vault:old-vault",
 		"删除旧密钥库声明",
@@ -392,6 +406,8 @@ test("模版保存发布：先校验和审阅计划，确认后等待发布成�
 		complete.resolve();
 	}
 	await expect(page.getByRole("region", { name: "模版预览调试", exact: true })).toBeVisible();
+	await expect(page.getByRole("button", { name: "上一步：选择配置", exact: true })).toBeInViewport({ ratio: 1 });
+	await expect(next(page)).toBeInViewport({ ratio: 1 });
 	await next(page).click();
 	await expect(saveDialog(page)).toBeVisible();
 	expect(state.sessions).toBe(1);
@@ -533,6 +549,7 @@ test("模版保存发布：提交响应失败且结果未知时禁止重发，�
 	await confirm(page).click();
 	await expect(status(page).getByRole("alert")).toContainText("发布结果尚未确认");
 	await expect(status(page).getByRole("button", { name: "重新准备发布", exact: true })).toHaveCount(0);
+	await expect(page.getByText("发布失败", { exact: true })).toHaveCount(0);
 	await expect(next(page)).toBeDisabled();
 	await expect(saveDialog(page)).toHaveCount(0);
 	expect(state.plans).toBe(1);
@@ -630,7 +647,7 @@ test("模版保存发布：恢复的草稿有资源且计划 noop，仍确认发
 });
 
 for (const outcome of ["unknown", "succeeded"] as const) {
-	test(`模版发布结果：${outcome} 报告在缺少完整证明时保留资源身份并禁止重发`, async ({ page }) => {
+	test(`模版发布结果：${outcome} 报告缺少完整证明时弹出失败提示，下一次从新批次发布`, async ({ page }) => {
 		const state = await openTemplate(page, {
 			operationStatus: "failed",
 			recoveryAction: "read_result",
@@ -664,28 +681,81 @@ for (const outcome of ["unknown", "succeeded"] as const) {
 				],
 			},
 		});
+		const resultRequested = Promise.withResolvers<void>();
+		const releaseResult = Promise.withResolvers<void>();
+		state.drafts.beforeRead = async (draft) => {
+			if (draft.draft_id !== "resource-draft-1" || draft.status !== "failed") return;
+			resultRequested.resolve();
+			await releaseResult.promise;
+		};
+		const failureToast = page.getByText("发布失败", { exact: true });
 		await next(page).click();
 		await expect(review(page)).toBeVisible();
 		await confirm(page).click();
-		const results = page.getByRole("region", { name: "资源发布结果", exact: true });
-		await expect(results).toContainText("env_known");
-		await expect(results).toContainText("agent_known · v4");
-		if (outcome === "unknown") {
-			await expect(results).toContainText("已跳过");
-			await expect(results).toContainText("resource.dependency_failed");
-		} else await expect(results).toContainText("skill_known · v1");
-		await expect(status(page).getByRole("button", { name: "重新准备发布", exact: true })).toHaveCount(0);
-		await status(page).getByRole("button", { name: "重新读取发布结果", exact: true }).click();
-		await expect(status(page).getByRole("alert")).toContainText("此批次不能重新发布");
-		await expect(results).toContainText("agent_known · v4");
+		try {
+			await resultRequested.promise;
+			await expect(status(page).getByRole("alert")).toHaveCount(0, { timeout: 2_000 });
+			await expect(status(page).getByRole("status")).toHaveText("正在读取发布结果…");
+			await expect(status(page).getByRole("region", { name: "资源发布结果", exact: true })).toHaveCount(0);
+			await expect(failureToast).toHaveCount(0);
+			await expect(next(page)).toBeDisabled();
+		} finally {
+			releaseResult.resolve();
+		}
+		await expect(failureToast).toBeVisible();
+		await expect(failureToast).toHaveCount(1);
+		await expect(templateName(page)).toHaveValue("");
+		await expect(status(page)).toHaveCount(0);
+		await expect(page.getByRole("alertdialog", { name: "确认退出", exact: true })).toHaveCount(0);
 		expect(state.publishes).toBe(1);
 		expect(state.plans).toBe(1);
 		expect(state.sessions).toBe(0);
 		await expect(saveDialog(page)).toHaveCount(0);
+		expect(state.drafts.discarded).toEqual([]);
+		expect(state.drafts.receipts.get("resource-draft-1")?.status).toBe("failed");
+		expect(state.drafts.active).toBeNull();
+
+		state.operationStatus = "succeeded";
+		state.recoveryAction = undefined;
+		state.publication = undefined;
+		await configurePublishForm(page, "新批次模版", true);
+		await next(page).click();
+		await expect(review(page)).toBeVisible();
+		expect(state.drafts.active?.draft_id).toBe("resource-draft-2");
+		expect(state.publishes).toBe(1);
+		await confirm(page).click();
+		await expect(page.getByRole("region", { name: "模版预览调试", exact: true })).toBeVisible();
+		expect(state.writes.filter(({ path }) => path.endsWith("/publish"))).toEqual([
+			{ path: `${projectPath}/publish`, body: { plan_id: "plan_1", confirm_token: "token_1" } },
+			{
+				path: "/api/admin/resource-drafts/resource-draft-2/resources/publish",
+				body: { plan_id: "plan_2", confirm_token: "token_2" },
+			},
+		]);
+		expect(state.drafts.receipts.get("resource-draft-1")?.status).toBe("failed");
 	});
 }
 
-test("模版发布结果：执行前失败按服务端动作重新计划，仍须再次确认", async ({ page }) => {
+test("模版发布结果：批次读取失败时继续核对原结果，确认后弹出失败提示", async ({ page }) => {
+	const state = await openTemplate(page, { operationStatus: "failed", recoveryAction: "read_result" });
+	state.drafts.readError = "批次状态暂不可读";
+	await next(page).click();
+	await confirm(page).click();
+	const retry = status(page).getByRole("button", { name: "重新读取发布结果", exact: true });
+	await expect(retry).toBeEnabled();
+	await expect(status(page).getByRole("alert")).toContainText("Provider 发布失败");
+	const failureToast = page.getByText("发布失败", { exact: true });
+	await expect(failureToast).toHaveCount(0);
+	await expect(templateName(page)).toHaveValue("发布调试模版");
+	await expect(next(page)).toBeDisabled();
+	state.drafts.readError = "";
+	await retry.click();
+	await expect(failureToast).toBeVisible();
+	await expect(templateName(page)).toHaveValue("");
+	expect(state.publishes).toBe(1);
+});
+
+test("模版发布结果：执行前失败弹出提示并释放未写入的草稿", async ({ page }) => {
 	const state = await openTemplate(page, {
 		operationStatus: "failed",
 		recoveryAction: "replan",
@@ -709,14 +779,11 @@ test("模版发布结果：执行前失败按服务端动作重新计划，仍�
 	});
 	await next(page).click();
 	await confirm(page).click();
-	await expect(page.getByRole("region", { name: "资源发布结果", exact: true })).toContainText(
-		"resource.prepare_failed",
-	);
-	await status(page).getByRole("button", { name: "重新准备发布", exact: true }).click();
-	await expect(review(page)).toBeVisible();
-	expect(state.plans).toBe(2);
-	expect(state.publishes).toBe(1);
-	await review(page).getByRole("button", { name: "取消", exact: true }).click();
+	await expect(page.getByText("发布失败", { exact: true })).toBeVisible();
+	await expect(templateName(page)).toHaveValue("");
+	expect(state.drafts.discarded).toEqual(["resource-draft-1"]);
+	expect(state.drafts.active).toBeNull();
+	expect(state.plans).toBe(1);
 	expect(state.publishes).toBe(1);
 });
 
