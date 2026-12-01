@@ -59,8 +59,8 @@ test("成员删除会话：快照失败可重试，重新确认后删除，管�
 			json: { error: { code: "conflict", message: "用量快照保存失败，请重试", retryable: true } },
 		});
 	});
-	const actions = page.getByRole("button", { name: "更多操作", exact: true }).first();
-	await actions.click();
+	const sessionActions = page.getByTestId(`group-sessions-${slug}`).getByTitle("更多操作", { exact: true });
+	await sessionActions.click();
 	await page.getByRole("menuitem", { name: "删除", exact: true }).first().click();
 	const dialog = page.getByRole("alertdialog", { name: "删除会话" });
 	await expect(dialog).toContainText("成功后才删除会话");
@@ -72,7 +72,7 @@ test("成员删除会话：快照失败可重试，重新确认后删除，管�
 		releaseFailure();
 	}
 	await expect(dialog).toContainText("用量快照保存失败，请重试");
-	await expect(page.getByRole("button", { name: "更多操作", exact: true }).first()).toBeAttached();
+	await expect(sessionActions).toBeAttached();
 	await dialog.getByRole("button", { name: "重新获取计划", exact: true }).click();
 	await expect(dialog).toContainText("成功后才删除会话");
 	expect(deletes).toBe(1);
@@ -84,7 +84,7 @@ test("成员删除会话：快照失败可重试，重新确认后删除，管�
 	await dialog.getByRole("button", { name: "确认", exact: true }).click();
 	expect((await deleted).ok()).toBe(true);
 	await expect(dialog).toHaveCount(0);
-	await expect(page.getByRole("button", { name: "删除会话", exact: true })).toHaveCount(0);
+	await expect(sessionActions).toHaveCount(0);
 	expect(deletes).toBe(2);
 	expect(new Set(plans).size).toBe(2);
 
@@ -97,7 +97,9 @@ test("成员删除会话：快照失败可重试，重新确认后删除，管�
 		.getByRole("button", { name: "查看用量" })
 		.click();
 	await expect(page.getByRole("heading", { name: `${displayName}的会话用量` })).toBeVisible();
-	await expect(page.getByRole("row", { name: new RegExp(session.session_id) })).toContainText("已删除（用量保留）");
+	const sessionDetail = page.getByRole("region", { name: "会话用量明细", exact: true });
+	await expect(sessionDetail.getByTitle(session.session_id, { exact: true })).toBeVisible();
+	await expect(sessionDetail.getByText("已删除（用量保留）", { exact: true })).toBeVisible();
 	await expect(page.getByTestId("usage-input_tokens").locator("dd").first()).toHaveText("120");
 	await expect(page.getByTestId("usage-output_tokens").locator("dd").first()).toHaveText("80");
 	const detail = await request.get(`/api/admin/members/${member.member_id}/usage`, {
