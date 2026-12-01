@@ -174,7 +174,7 @@ export const ChevronDownIcon = defineComponent({
 			h(
 				"svg",
 				{
-					viewBox: "0 0 16 16",
+					viewBox: "0 0 24 24",
 					width: props.size,
 					height: props.size,
 					fill: "none",
@@ -184,16 +184,10 @@ export const ChevronDownIcon = defineComponent({
 				},
 				[
 					h("path", {
-						d: "M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z",
-						"stroke-width": "1.1",
+						d: "m6 9 6 6 6-6",
+						"stroke-width": "1.65",
 						"stroke-linecap": "round",
 						"stroke-linejoin": "round",
-						stroke: "currentColor",
-					}),
-					h("path", {
-						d: "M8 8H8.01",
-						"stroke-width": "1.1",
-						"stroke-linecap": "round",
 						stroke: "currentColor",
 					}),
 				],

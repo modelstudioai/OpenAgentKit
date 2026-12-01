@@ -134,7 +134,7 @@ export function BrandGithubIcon({ size = 16, color, style, ...rest }: IconProps)
 export function ChevronDownIcon({ size = 16, color, style, ...rest }: IconProps) {
 	return (
 		<svg
-			viewBox="0 0 16 16"
+			viewBox="0 0 24 24"
 			width={size}
 			height={size}
 			fill="none"
@@ -144,16 +144,10 @@ export function ChevronDownIcon({ size = 16, color, style, ...rest }: IconProps)
 			{...rest}
 		>
 			<path
-				d="M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z"
-				strokeWidth="1.1"
+				d="m6 9 6 6 6-6"
+				strokeWidth="1.65"
 				strokeLinecap="round"
 				strokeLinejoin="round"
-				stroke="currentColor"
-			/>
-			<path
-				d="M8 8H8.01"
-				strokeWidth="1.1"
-				strokeLinecap="round"
 				stroke="currentColor"
 			/>
 		</svg>
