@@ -187,19 +187,21 @@ export function ExperienceSender({
 					submitDisabled={!canSend || submitting || processing}
 					disabled={disabled}
 					// 提交请求在途时发送按钮换成加载环：还不是可停止的回合，不能用 loading 的停止形态。
-					suffix={(origin) =>
-						submitting ? (
-							<span className="relative grid size-10 place-items-center rounded-full bg-[var(--kit-accent)] text-[var(--kit-accent-fg)] opacity-80">
-								<span className="sr-only">{t("sender.sendingSr")}</span>
-								<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="size-5 motion-safe:animate-spin">
-									<circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" className="opacity-25" />
-									<path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-								</svg>
-							</span>
-						) : (
-							origin
-						)
-					}
+					suffix={(origin) => (
+						<>
+							{submitting ? (
+								<span className="relative grid size-10 place-items-center rounded-full bg-[var(--kit-accent)] text-[var(--kit-accent-fg)] opacity-80">
+									<span className="sr-only">{t("sender.sendingSr")}</span>
+									<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="size-5 motion-safe:animate-spin">
+										<circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" className="opacity-25" />
+										<path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+									</svg>
+								</span>
+							) : (
+								origin
+							)}
+						</>
+					)}
 					prefix={
 						<ExperienceAddMenu
 							skills={skills ?? []}

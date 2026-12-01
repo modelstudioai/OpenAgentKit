@@ -92,9 +92,9 @@ async function login(page: Page, username: string, value = password): Promise<Re
 
 async function logout(page: Page): Promise<void> {
 	const response = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/logout", "POST"));
-	// 账号区在全局侧栏页脚：点击头像展开浮层后再退出，不再依赖具体视图。
-	await page.getByRole("button", { name: /^账号/ }).click();
-	await page.getByRole("button", { name: "退出登录", exact: true }).click();
+	// 设置菜单在全局侧栏页脚：齿轮打开后从菜单退出，不再依赖具体视图。
+	await page.getByRole("button", { name: "设置", exact: true }).click();
+	await page.getByRole("menuitem", { name: "退出登录", exact: true }).click();
 	expect((await response).status()).toBe(204);
 	await expect(page.getByRole("heading", { name: "成员登录", exact: true })).toBeVisible();
 	await expect(page.getByLabel("消息输入")).toHaveCount(0);
@@ -171,7 +171,8 @@ test("成员登录：A/B 的会话、草稿、附件与用量隔离，刷新恢�
 	expect(stream.headers()["content-type"]).toContain("text/event-stream");
 	expect(stream.request().headers().authorization === `Bearer ${issuedA.access_token}`).toBe(true);
 	await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible();
-	await expect(page.getByText("空闲", { exact: true })).toBeVisible();
+	// 桌面正文已无公共页头与状态指示器：停止按钮消失即回合收敛。
+	await expect(page.getByRole("button", { name: "停止", exact: true })).toHaveCount(0, { timeout: 15_000 });
 	// 本地成员展示月度 Token/执行时长，用真实归属及 Mock 的一轮增量证明 A/B 隔离。
 	expect(await readUsage(page)).toMatchObject({
 		member_id: issuedA.member.member_id,
@@ -220,10 +221,10 @@ test("成员登录：A/B 的会话、草稿、附件与用量隔离，刷新恢�
 	expect(download.suggestedFilename()).toBe("mock-report.md");
 
 	await page.getByLabel("消息输入").fill("成员 A 尚未发送的草稿");
-	await page.getByRole("button", { name: "添加附件", exact: true }).click();
+	await page.getByRole("button", { name: "添加", exact: true }).click();
 	const [chooser] = await Promise.all([
 		page.waitForEvent("filechooser"),
-		page.getByRole("menuitem", { name: "上传文件", exact: true }).click(),
+		page.getByRole("menuitem", { name: "添加文件", exact: true }).click(),
 	]);
 	await chooser.setFiles({
 		name: "member-a-draft.txt",
@@ -278,7 +279,7 @@ test("成员登录：A/B 的会话、草稿、附件与用量隔离，刷新恢�
 	await page.screenshot({ path: `${screenshotDirectory}/desktop-member-history.png`, fullPage: true });
 });
 
-test("广场与用量页的侧栏账号区可直接退出，登录态在空广场与用量深链均可达", { tag: "@desktop" }, async ({
+test("新任务与用量页的侧栏设置菜单可直接退出，登录态在空广场与用量深链均可达", { tag: "@desktop" }, async ({
 	page,
 	request,
 }) => {
@@ -286,26 +287,26 @@ test("广场与用量页的侧栏账号区可直接退出，登录态在空广�
 	const username = `login-shell-${suffix}`;
 	const displayName = "外壳退出回归成员";
 	await createMember(request, username, displayName);
-	// 空广场：登录后仍停留在广场视图，退出入口在侧栏页脚，不依赖先进入聊天。
+	// 空广场深链：登录后落新任务页，退出入口在侧栏页脚齿轮菜单，不依赖先进入聊天。
 	await page.goto(experienceUrl());
 	await expect(page.getByRole("heading", { name: "成员登录", exact: true })).toBeVisible();
 	expect((await login(page, username)).ok()).toBe(true);
-	await expect(page.getByTestId("experience-shell")).toContainText("Agent 广场");
-	// 账号区默认只显示头像：点击头像展开浮层后可见用户名，退出入口也在浮层内。
-	await page.getByRole("button", { name: `账号：${displayName}` }).click();
-	await expect(page.getByText(displayName, { exact: true }).first()).toBeVisible();
+	await expect(page.getByTestId("agent-selector-trigger")).toBeVisible();
+	// 页脚常驻展示用户名：齿轮打开设置菜单，退出入口在菜单内。
+	await expect(page.getByText(displayName, { exact: true })).toBeVisible();
+	await page.getByRole("button", { name: "设置", exact: true }).click();
 	const plazaLogout = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/logout", "POST"));
-	await page.getByRole("button", { name: "退出登录", exact: true }).click();
+	await page.getByRole("menuitem", { name: "退出登录", exact: true }).click();
 	expect((await plazaLogout).status()).toBe(204);
 	await expect(page.getByRole("heading", { name: "成员登录", exact: true })).toBeVisible();
 
-	// 用量深链：侧栏账号区同样直接退出。
+	// 用量深链：页脚设置菜单同样直接退出。
 	expect((await login(page, username)).ok()).toBe(true);
 	await readUsage(page);
-	await page.getByRole("button", { name: `账号：${displayName}` }).click();
-	await expect(page.getByText(displayName, { exact: true }).first()).toBeVisible();
+	await expect(page.getByText(displayName, { exact: true })).toBeVisible();
+	await page.getByRole("button", { name: "设置", exact: true }).click();
 	const usageLogout = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/logout", "POST"));
-	await page.getByRole("button", { name: "退出登录", exact: true }).click();
+	await page.getByRole("menuitem", { name: "退出登录", exact: true }).click();
 	expect((await usageLogout).status()).toBe(204);
 	await expect(page.getByRole("heading", { name: "成员登录", exact: true })).toBeVisible();
 });
@@ -355,7 +356,7 @@ test("手机成员登录：未登录不能进入体验页，登录后可对话�
 	await page.getByLabel("消息输入").fill("手机成员真实流式对话");
 	await page.getByRole("button", { name: "发送", exact: true }).click();
 	await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible();
-	await expect(page.getByText("空闲", { exact: true })).toBeVisible();
+	await expect(page.getByRole("button", { name: "停止", exact: true })).toHaveCount(0, { timeout: 15_000 });
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(
 		true,
 	);

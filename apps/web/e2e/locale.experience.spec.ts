@@ -9,18 +9,20 @@ test("?lang=en 直达渲染英文界面", async ({ page }) => {
 	await page.goto("/?view=plaza&lang=en");
 	await expect(page.locator("html")).toHaveAttribute("lang", "en");
 	await expect(page.getByRole("searchbox", { name: "Search agents" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "New task", exact: true })).toBeVisible();
 	await openSessionList(page);
-	await page.getByRole("button", { name: /^(Account|账号)/ }).click();
-	await expect(page.getByRole("group", { name: "Interface language" })).toBeVisible();
-	await expect(page.getByRole("button", { name: "New chat", exact: true })).toBeVisible();
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
+	await page.getByRole("menuitem", { name: "Language", exact: true }).click();
+	await expect(page.getByRole("menuitemcheckbox", { name: "中文", exact: true })).toBeVisible();
 });
 
 test("语言切换写回本地存储并跨刷新保持", async ({ page }) => {
 	await page.goto("/?view=plaza&lang=en");
 	await expect(page.locator("html")).toHaveAttribute("lang", "en");
 	await openSessionList(page);
-	await page.getByRole("button", { name: /^(Account|账号)/ }).click();
-	await page.getByRole("group", { name: "Interface language" }).getByRole("button", { name: "中文" }).click();
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
+	await page.getByRole("menuitem", { name: "Language", exact: true }).click();
+	await page.getByRole("menuitemcheckbox", { name: "中文", exact: true }).click();
 	await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
 	// 用户显式选择优先于 URL：带 ?lang=en 重载仍保持中文。
 	await page.goto("/?view=plaza&lang=en");

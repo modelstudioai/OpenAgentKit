@@ -55,7 +55,8 @@ test("体验外壳：侧栏常驻广场与聊天，usage 深链可达且不溢�
 const LOGO_PNG =
 	"iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAOUlEQVR42u3WwQkAIAwEwXSSEq3YWmITQiLOwf7neVHNCwCAsYBc+2oAAAAAAAAAAADvAbxigG8AB8oWfKTBUTa9AAAAAElFTkSuQmCC";
 
-// 品牌 Logo 是员工端唯一的图片资产入口，覆盖四种可观测状态：未配置 → 上传图 → 失效地址回退 → 重新上传恢复。
+// 品牌 Logo 是员工端唯一可配置的图片入口（智能体内置头像为代码资产，不参与品牌配置），
+// 覆盖四种可观测状态：未配置（内置默认形象）→ 上传图 → 失效地址回退 → 重新上传恢复。
 // 品牌只在启动时随 /api/config 读一次，因此每次变更都要整页重载；断言重点放在「图片真被解码」而非仅存在 <img>，
 // 这是 React 与 Vue 共用 data-testid、但渲染分支各写一遍的地方，只修一边就会在这里露出来。
 test("品牌 Logo：真实上传图片解码渲染，失效地址回退首字母且可恢复", async ({ page, request, baseURL }) => {
@@ -73,13 +74,14 @@ test("品牌 Logo：真实上传图片解码渲染，失效地址回退首字母
 	const logo = sidebar.getByTestId("brand-logo");
 	const fallback = sidebar.getByTestId("brand-logo-fallback");
 	try {
-		// 无 Logo：只有首字母标记，不预留空图片位。
+		// 无 Logo：渲染内置默认形象（智能体头像第 1 张，2026-11-30 拍板），不出首字母标记。
 		await setBranding({ productName: "E2E 员工端", logoUrl: null });
 		await openApp();
-		await expect(logo).toHaveCount(0);
-		await expect(fallback).toHaveText("E");
+		await expect(logo).toBeVisible();
+		await expect(logo).toHaveAttribute("src", /agent-avatar-1/);
+		await expect(fallback).toHaveCount(0);
 
-		// 真实上传：浏览器必须解码成功，且尺寸/裁切与 React 版一致（size-8 + object-contain）。
+		// 真实上传：浏览器必须解码成功，且尺寸/裁切与 React 版一致（size-5 + object-contain）。
 		const uploaded = await request.post("/api/admin/branding/logo", {
 			headers: adminHeaders,
 			multipart: { file: { name: "logo.png", mimeType: "image/png", buffer: Buffer.from(LOGO_PNG, "base64") } },
@@ -94,7 +96,7 @@ test("品牌 Logo：真实上传图片解码渲染，失效地址回退首字母
 			.poll(() => logo.evaluate((element) => (element as HTMLImageElement).naturalWidth), { message: "Logo 未解码" })
 			.toBe(32);
 		const box = await logo.boundingBox();
-		expect([box?.width, box?.height]).toEqual([32, 32]);
+		expect([box?.width, box?.height]).toEqual([20, 20]);
 		expect(await logo.evaluate((element) => getComputedStyle(element).objectFit)).toBe("contain");
 
 		// 换成失效地址：回退首字母（管理端写 URL 会同时清掉已上传二进制，符合「二选一」语义）。

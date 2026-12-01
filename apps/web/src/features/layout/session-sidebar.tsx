@@ -5,15 +5,25 @@ import {
 	CascadeMenuContent,
 	CascadeMenuItem,
 	CascadeMenuSeparator,
+	CascadeMenuSub,
+	CascadeMenuSubContent,
+	CascadeMenuSubTrigger,
 	CascadeMenuTrigger,
+	EditIcon,
+	MenuItem,
+	SearchIcon,
 	SessionSidebar as SessionDirectory,
 	SessionSearchDialog,
 	type SessionSearchItem,
 	type SessionSidebarGroup,
 	type SessionSidebarPage,
+	SettingsIcon,
+	WorldIcon,
 } from "@openagentpack/kit-chat-ui";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SUPPORTED_LOCALES, setLocale } from "../../i18n/index.ts";
+import { AGENT_AVATARS } from "../../lib/agent-avatars.ts";
 import { formatBeijingTime } from "../../lib/beijing-time.ts";
 import { type Branding, DEFAULT_BRAND_PRODUCT_NAME } from "../../lib/branding.ts";
 import type { NavigateFn, ViewId } from "../../lib/use-route.ts";
@@ -21,8 +31,7 @@ import type {
 	SessionDirectory as SessionDirectoryData,
 	SessionDirectorySection,
 } from "../../lib/use-session-directory.ts";
-import { MemberAccount, type MemberAccountProps } from "../auth/member-auth-gate.tsx";
-import { LanguageSwitcher } from "./language-switcher.tsx";
+import type { MemberAccountProps } from "../auth/member-auth-gate.tsx";
 
 const FOCUS_RING = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
 /** SessionList 操作槽内的触发按钮：槽已带悬停显隐与占位，按钮只补满槽位；
@@ -97,27 +106,19 @@ const MENU_ICONS = {
 } as const;
 
 /** 导航 tab 栈（设计稿 68-22045）：36 高整宽胶囊，图标 20px、文案 14/22，未选中态同正文色
- * （#14151CCC），激活底 #14151C0F + 500 字重；栈内行距 4。悬停比激活浅一档（业务侧 Solution
- * 菜单悬停 0.04 < 激活 0.06，kit 行同用 nav-active/50）。 */
+ * （#14151CCC），激活底 #14151C0F + 500 字重；栈内行距 8（对齐业务侧 Solution 侧栏 23-7991）。
+ * 悬停比激活浅一档（业务侧 Solution 菜单悬停 0.04 < 激活 0.06，kit 行同用 nav-active/50）。 */
 const TAB =
 	"flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-full px-3 text-left text-[length:var(--kit-text-base)] leading-[22px] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none";
 const TAB_ACTIVE = `${TAB} bg-[var(--kit-nav-active)] font-medium text-[var(--kit-fg)] ${FOCUS_RING}`;
 const TAB_IDLE = `${TAB} text-[var(--kit-fg)] hover:bg-[var(--kit-nav-active)]/50 ${FOCUS_RING}`;
-const TAB_EDIT_ICON = (
-	<svg
-		aria-hidden="true"
-		viewBox="0 0 24 24"
-		fill="none"
-		stroke="currentColor"
-		strokeWidth="1.5"
-		strokeLinecap="round"
-		strokeLinejoin="round"
-		className="size-5 shrink-0"
-	>
-		<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.14 16.9a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
-		<path d="m15 5 4 4" />
-	</svg>
-);
+/** 收起态窄列 icon 位：40 方位与 tab 同悬停/激活档位，仅图标无文字。 */
+const RAIL_TAB =
+	"grid size-10 shrink-0 cursor-pointer place-items-center rounded-xl text-[var(--kit-fg)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)]/50";
+const RAIL_TAB_ACTIVE = `${RAIL_TAB} bg-[var(--kit-nav-active)] font-medium ${FOCUS_RING}`;
+/** 顶部 tab 图标用 kit 设计稿矢量（与业务端 Solution 侧栏同款 Edit/Search 20px）；
+ * 广场无设计稿对应，保留原四宫格内联形。 */
+const TAB_EDIT_ICON = <EditIcon size={20} className="shrink-0" />;
 const TAB_PLAZA_ICON = (
 	<svg
 		aria-hidden="true"
@@ -133,7 +134,10 @@ const TAB_PLAZA_ICON = (
 		<rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" />
 	</svg>
 );
-const TAB_SEARCH_ICON = (
+const TAB_SEARCH_ICON = <SearchIcon size={20} className="shrink-0" />;
+/** 页脚设置菜单条目 16px 图标：用量折线沿用原页脚按钮形，退出为 lucide log-out 等价形，
+ * 色随行内 currentColor。 */
+const SETTINGS_USAGE_ICON = (
 	<svg
 		aria-hidden="true"
 		viewBox="0 0 24 24"
@@ -142,10 +146,25 @@ const TAB_SEARCH_ICON = (
 		strokeWidth="1.5"
 		strokeLinecap="round"
 		strokeLinejoin="round"
-		className="size-5 shrink-0"
+		className="size-4 shrink-0"
 	>
-		<circle cx="11" cy="11" r="7" />
-		<path d="m21 21-4.3-4.3" />
+		<path d="M3 12h4l3-8 4 16 3-8h4" />
+	</svg>
+);
+const SETTINGS_LOGOUT_ICON = (
+	<svg
+		aria-hidden="true"
+		viewBox="0 0 24 24"
+		fill="none"
+		stroke="currentColor"
+		strokeWidth="1.5"
+		strokeLinecap="round"
+		strokeLinejoin="round"
+		className="size-4 shrink-0"
+	>
+		<path d="M10 4H5v16h5" />
+		<path d="M9 12h11" />
+		<path d="m16 8 4 4-4 4" />
 	</svg>
 );
 
@@ -157,14 +176,15 @@ function brandLogoSrc(value: string): string {
 	}
 }
 
-/** 品牌 Logo：配置为 Web 路径或在线 URL 时直接加载，加载失败回退为首字母标记。 */
+/** 品牌 Logo：配置为 Web 路径或在线 URL 时直接加载，未配置使用内置默认形象（智能体头像
+ * 第 1 张，2026-11-30 拍板），加载失败回退为首字母标记。 */
 function BrandLogo({ logoUrl, productName }: { logoUrl?: string; productName: string }) {
 	const [failed, setFailed] = useState(false);
-	if (logoUrl && !failed) {
+	if (!failed) {
 		return (
 			<img
 				data-testid="brand-logo"
-				src={brandLogoSrc(logoUrl)}
+				src={logoUrl ? brandLogoSrc(logoUrl) : AGENT_AVATARS[0]}
 				alt=""
 				aria-hidden="true"
 				className="size-5 shrink-0 rounded-[var(--kit-radius-sm)] object-contain"
@@ -217,6 +237,60 @@ function SessionRowMenu({ onClick }: { onClick: (action: "rename" | "archive" | 
 	);
 }
 
+/** 页脚设置菜单（还原设计稿 68-14845 footer：用户名 + 齿轮，弹层贴 footer 行底向上展开）：
+ * 中英切换、我的用量、退出登录收进同一入口。壳与行菜单同款（CascadeMenu 定型条目），
+ * 弹层几何随 footer 重排补偿（行 32 齿轮填满 + 缩进 14：齿轮较旧行位下移 4 右移 2，
+ * sideOffset −24 / alignOffset 50 保持面板底距行底 8、左缘钉在侧栏右界外 4 的绝对位置），
+ * avoidCollisions 关掉 Radix 避让翻面保精确偏移。语言为二级菜单，当前语言带选中勾。 */
+function SidebarSettingsMenu({ onUsage, onLogout }: { onUsage: () => void; onLogout: () => void }) {
+	const { t } = useTranslation("layout");
+	const { t: tCommon } = useTranslation("common");
+	const { t: tAuth } = useTranslation("auth");
+	const { i18n } = useTranslation();
+	const isEn = i18n.resolvedLanguage === "en";
+	return (
+		<CascadeMenu>
+			<CascadeMenuTrigger asChild>
+				<button
+					type="button"
+					data-testid="sidebar-settings"
+					aria-label={t("settings")}
+					title={t("settings")}
+					className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-xl text-[var(--kit-fg)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
+				>
+					<SettingsIcon size={16} className="shrink-0" />
+				</button>
+			</CascadeMenuTrigger>
+			<CascadeMenuContent side="top" alignOffset={50} sideOffset={-24} avoidCollisions={false} className="w-58">
+				<CascadeMenuSub>
+					<CascadeMenuSubTrigger icon={<WorldIcon size={16} className="shrink-0" />}>
+						{t("language")}
+					</CascadeMenuSubTrigger>
+					<CascadeMenuSubContent className="w-32">
+						{/* MenuItem 基座（CascadeMenuItem 同底座）：active 走 menuitemcheckbox 选中勾。 */}
+						{SUPPORTED_LOCALES.map((locale) => (
+							<MenuItem
+								key={locale}
+								active={isEn ? locale === "en" : locale === "zh-CN"}
+								onSelect={() => void setLocale(locale)}
+							>
+								{locale === "zh-CN" ? tCommon("languageSwitcher.zh") : tCommon("languageSwitcher.en")}
+							</MenuItem>
+						))}
+					</CascadeMenuSubContent>
+				</CascadeMenuSub>
+				<CascadeMenuSeparator />
+				<CascadeMenuItem icon={SETTINGS_USAGE_ICON} onSelect={onUsage}>
+					{t("views.usage")}
+				</CascadeMenuItem>
+				<CascadeMenuItem icon={SETTINGS_LOGOUT_ICON} onSelect={onLogout}>
+					{tAuth("logout")}
+				</CascadeMenuItem>
+			</CascadeMenuContent>
+		</CascadeMenu>
+	);
+}
+
 /** 侧栏打开行的实时状态：中性展示词（kit prop 同形），协议相位在 app 层映射后传入。 */
 export type SidebarActiveStatus = "running" | "attention" | "failed" | "completed";
 
@@ -233,6 +307,8 @@ export type SessionSidebarProps = MemberAccountProps & {
 	navigate: NavigateFn;
 	closeSidebar: () => void;
 	closeButton: ReactNode;
+	/** 桌面收起态窄列：只保留品牌标/导航/搜索/设置的 icon 位，目录与文字列不渲染（移动抽屉恒为完整形态）。 */
+	collapsed?: boolean;
 };
 
 /** 目录数据与动作的业务粘合：分组换算成 kit 形状（含异常状态清洗），新建核验上架、选中记录
@@ -396,6 +472,87 @@ function useDirectoryProps({
 	};
 }
 
+/** 收起态窄列（还原业务端 icon rail）：品牌标、三导航与设置的 icon 位保留可点，目录与文字列
+ * 不渲染；搜索弹层由完整形态共享传入，aria-label/title 补齐被隐藏的文字。 */
+function SidebarRail({
+	branding,
+	productName,
+	view,
+	navigate,
+	closeSidebar,
+	searchDialog,
+	onOpenSearch,
+	onLogout,
+}: {
+	branding: Branding;
+	productName: string;
+	view: ViewId;
+	navigate: NavigateFn;
+	closeSidebar: () => void;
+	searchDialog: ReactNode;
+	onOpenSearch: () => void;
+} & Pick<MemberAccountProps, "onLogout">) {
+	const { t } = useTranslation("layout");
+	const plazaActive = view === "plaza";
+	const go = useCallback(
+		(target: Parameters<NavigateFn>[0]) => {
+			navigate(target);
+			closeSidebar();
+		},
+		[navigate, closeSidebar],
+	);
+	return (
+		<aside
+			data-testid="experience-sidebar"
+			className="flex h-full min-h-0 w-full shrink-0 flex-col items-center gap-1 pt-4 pb-2"
+		>
+			<div className="grid size-10 shrink-0 place-items-center">
+				<BrandLogo key={branding.logoUrl ?? "fallback"} logoUrl={branding.logoUrl} productName={productName} />
+			</div>
+			<nav aria-label={t("navAria")} className="flex shrink-0 flex-col items-center gap-1 pt-2">
+				<button
+					type="button"
+					data-testid="sidebar-new-chat"
+					aria-current={view === "new" ? "page" : undefined}
+					aria-label={t("newChat")}
+					title={t("newChat")}
+					onClick={() => go({ view: "new" })}
+					className={view === "new" ? RAIL_TAB_ACTIVE : RAIL_TAB}
+				>
+					{TAB_EDIT_ICON}
+				</button>
+				<button
+					type="button"
+					data-testid="sidebar-nav-plaza"
+					aria-current={plazaActive ? "page" : undefined}
+					aria-label={t("plaza")}
+					title={t("plaza")}
+					onClick={() => go({ view: "plaza" })}
+					className={plazaActive ? RAIL_TAB_ACTIVE : RAIL_TAB}
+				>
+					{TAB_PLAZA_ICON}
+				</button>
+				<button
+					type="button"
+					data-testid="sidebar-search-trigger"
+					aria-label={t("search")}
+					title={t("search")}
+					onClick={onOpenSearch}
+					className={RAIL_TAB}
+				>
+					{TAB_SEARCH_ICON}
+				</button>
+			</nav>
+			<div className="min-h-0 flex-1" />
+			{searchDialog}
+			<SidebarSettingsMenu
+				onUsage={() => go({ view: "usage" })}
+				onLogout={() => void onLogout().catch(() => undefined)}
+			/>
+		</aside>
+	);
+}
+
 /** 全局侧栏外壳：品牌 → 新聊天 → 广场 → 会话目录（kit 组件，搜索/分组/最近/错误行）→ 页脚
  * （账号与用量）。rail 框架与导航归 app；目录展示、分页与行内编辑由 kit 承担，业务动作在此收口。 */
 export function SessionSidebar({
@@ -412,8 +569,10 @@ export function SessionSidebar({
 	closeButton,
 	member,
 	onLogout,
+	collapsed = false,
 }: SessionSidebarProps) {
 	const { t } = useTranslation("layout");
+	const { t: tAuth } = useTranslation("auth");
 	const productName = branding.productName.trim() || DEFAULT_BRAND_PRODUCT_NAME;
 	/* tab 栈高亮：新任务点亮 view=new，广场点亮 view=plaza；搜索 tab 只开弹窗，不承载路由。 */
 	const plazaActive = view === "plaza";
@@ -494,15 +653,50 @@ export function SessionSidebar({
 		() => directory.watchStatuses(sessionId, activeStatus !== undefined),
 		[directory.watchStatuses, sessionId, activeStatus],
 	);
+	const searchDialog = (
+		<SessionSearchDialog
+			open={searchOpen}
+			onOpenChange={(open) => {
+				setSearchOpen(open);
+				if (!open) setKeyword("");
+			}}
+			query={keyword}
+			onQueryChange={setKeyword}
+			items={searchItems}
+			loading={searchView.loading}
+			loadingMore={searchView.loadingMore}
+			hasMore={searchView.hasMore}
+			error={searchView.error}
+			onRetry={searchView.retry}
+			onLoadMore={searchView.loadMore}
+			onSelect={onSearchSelect}
+		/>
+	);
+	/* 收起态窄列（还原业务端 icon rail）：品牌标、三导航与设置的 icon 位保留可点，
+	 * 目录/文字列不渲染；搜索弹层与完整形态共用，aria-label 补齐被隐藏的文字。 */
+	if (collapsed) {
+		return (
+			<SidebarRail
+				branding={branding}
+				productName={productName}
+				view={view}
+				navigate={navigate}
+				closeSidebar={closeSidebar}
+				searchDialog={searchDialog}
+				onOpenSearch={() => setSearchOpen(true)}
+				onLogout={onLogout}
+			/>
+		);
+	}
 	return (
 		<aside
 			data-testid="experience-sidebar"
-			className="flex min-h-0 w-full shrink-0 flex-col bg-[var(--kit-bg-subtle)] md:w-[var(--kit-sidebar-width)]"
+			className="flex h-full min-h-0 w-full shrink-0 flex-col pt-4 md:w-[var(--kit-sidebar-width)]"
 		>
 			{/* 设计稿 36:3374：彩色标 20px 在左、品牌名 18/500 在右（设计稿渲染图为准），下接整宽
 			 * 胶囊 tab 栈（品牌行与栈间距 8），顺序 新任务/广场/搜索（技能与 MCP 两项按拍板不展示）。
 			 * 搜索入口从目录内的占位框改为 tab，testid 沿用 sidebar-search-trigger 供检索流程复用。 */}
-			<div className="flex h-11 shrink-0 items-center gap-3 pl-6 pr-4">
+			<div className="flex h-11 shrink-0 items-center gap-2.5 pl-6 pr-4">
 				<BrandLogo key={branding.logoUrl ?? "fallback"} logoUrl={branding.logoUrl} productName={productName} />
 				<span
 					data-testid="brand-name"
@@ -513,7 +707,7 @@ export function SessionSidebar({
 				</span>
 				{closeButton}
 			</div>
-			<nav aria-label={t("navAria")} className="flex shrink-0 flex-col gap-1 px-3 pt-2">
+			<nav aria-label={t("navAria")} className="flex shrink-0 flex-col gap-2 px-3 pt-2">
 				<button
 					type="button"
 					data-testid="sidebar-new-chat"
@@ -567,55 +761,23 @@ export function SessionSidebar({
 				onDismissError={dismissError}
 				agentName={agentName}
 			/>
-			<SessionSearchDialog
-				open={searchOpen}
-				onOpenChange={(open) => {
-					setSearchOpen(open);
-					if (!open) setKeyword("");
-				}}
-				query={keyword}
-				onQueryChange={setKeyword}
-				items={searchItems}
-				loading={searchView.loading}
-				loadingMore={searchView.loadingMore}
-				hasMore={searchView.hasMore}
-				error={searchView.error}
-				onRetry={searchView.retry}
-				onLoadMore={searchView.loadMore}
-				onSelect={onSearchSelect}
-			/>
-			{/* 设计稿 68-22045 页脚：顶部 172 宽分隔线（左右缩进 14，比目录分隔线宽 4），线下 8 是
-			 * 账号行，行到底 8。 */}
+			{searchDialog}
+			{/* 页脚对齐设计稿 68-14845 footer：虚线分隔线（--kit-border），线上 16；线下 8、行高 32
+			 * （齿轮 32 正好填满行）、内容宽 172（200 侧栏左右缩进 14）、用户名 14/22 常规字重、
+			 * 行到底 8。结构：用户名常驻展示，用量/退出/中英切换收进设置菜单（2026-11-30 拍板）。 */}
 			<div className="shrink-0 pb-2">
-				<div className="mx-3.5 border-t border-[var(--kit-border)]" />
-				<div className="flex items-center gap-1 px-3.5 pt-2">
-					<MemberAccount member={member} onLogout={onLogout} languageControl={<LanguageSwitcher />} />
-					<span className="min-w-0 flex-1" />
-					<button
-						type="button"
-						data-testid="sidebar-usage"
-						aria-label={t("views.usage")}
-						title={t("views.usage")}
-						aria-pressed={view === "usage"}
-						onClick={() => go({ view: "usage" })}
-						className={`flex shrink-0 cursor-pointer items-center gap-1.5 rounded-[var(--kit-radius-sm)] px-2.5 py-1.5 text-[length:var(--kit-text-label)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] ${FOCUS_RING} ${
-							view === "usage" ? "bg-[var(--kit-nav-active)] text-[var(--kit-fg)]" : "text-[var(--kit-fg-muted)]"
-						}`}
+				<div className="mx-3.5 mt-4 border-t border-dashed border-[var(--kit-border)]" />
+				<div className="mt-2 flex h-8 items-center justify-between gap-2 px-3.5">
+					<span
+						className="min-w-0 truncate text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)]"
+						title={member?.username}
 					>
-						<svg
-							aria-hidden="true"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							strokeWidth="1.5"
-							strokeLinecap="round"
-							strokeLinejoin="round"
-							className="size-4"
-						>
-							<path d="M3 12h4l3-8 4 16 3-8h4" />
-						</svg>
-						{t("views.usage")}
-					</button>
+						{member?.display_name ?? tAuth("defaultUser")}
+					</span>
+					<SidebarSettingsMenu
+						onUsage={() => go({ view: "usage" })}
+						onLogout={() => void onLogout().catch(() => undefined)}
+					/>
 				</div>
 			</div>
 		</aside>

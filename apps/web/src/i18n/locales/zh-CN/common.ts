@@ -17,7 +17,6 @@ export default {
 		internal: "服务端内部错误",
 	},
 	languageSwitcher: {
-		label: "界面语言",
 		zh: "中文",
 		en: "English",
 		switchTo: "切换到{{language}}",
