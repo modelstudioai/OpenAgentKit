@@ -12,6 +12,7 @@ import {
 	AttachmentsDemo,
 	AttachmentsOverflowDemo,
 	AttachmentsStatusDemo,
+	ModelSelectorDemo,
 	SenderAttachmentsDemo,
 	SenderDemo,
 	SenderSkillsDemo,
@@ -1635,6 +1636,12 @@ function ApprovalChatPanel() {
   );
 }`;
 
+const MODEL_SELECTOR_CODE = `import { ModelSelector } from "@openagentpack/kit-chat-ui";
+
+// 受控 value 在智能模式与推荐模型里查同一个 id；缺省内置 MA 目录，
+// modes/models 传入即整组替换，icon 用自带颜色的 ReactNode 注入
+<ModelSelector value={model} onChange={setModel} />`;
+
 const SHOWCASES: Record<ShowcaseName, ShowcaseEntry> = {
 	"message-bubble": {
 		title: "Message（基本用法）",
@@ -1846,6 +1853,12 @@ const SHOWCASES: Record<ShowcaseName, ShowcaseEntry> = {
 		command: "pnpm kit:add suggestion",
 		code: SUGGESTION_CODE,
 		Demo: SuggestionDemo,
+	},
+	"model-selector": {
+		title: "ModelSelector（模型选择器）",
+		command: "pnpm kit:add model-selector",
+		code: MODEL_SELECTOR_CODE,
+		Demo: ModelSelectorDemo,
 	},
 	actions: {
 		title: "Actions（操作项与子菜单）",

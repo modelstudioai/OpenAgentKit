@@ -35,6 +35,7 @@ export const SHOWCASE_NAMES = [
 	"attachments-overflow",
 	"attachments-file-card",
 	"suggestion",
+	"model-selector",
 	"actions",
 	"actions-copy",
 	"actions-feedback",
