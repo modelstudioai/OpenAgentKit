@@ -3,6 +3,7 @@ node_modules/
 dist/
 build/
 out/
+apps/desktop/release/
 .turbo/
 .next/
 .source/
