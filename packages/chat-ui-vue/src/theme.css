@@ -118,6 +118,16 @@
 	--kit-sidebar-width: 200px;
 	/* 子 Agent 卡展开体的最大高度，超出内部滚动。 */
 	--kit-sub-agent-body-height: 26rem;
+	/* 输入 dock（模型体验稿 inputDock）：上移压尾高度、压尾渐变长度（透明段从输入框顶边
+	   往上算）、回底按钮行高、消息列底部避让（压尾后内容仍需的净空，稿 120px）。 */
+	--kit-dock-overlap: 48px;
+	--kit-dock-fade: 48px;
+	--kit-dock-slot: 40px;
+	--kit-dock-clearance: 120px;
+	/* Sender 失焦缩放态的紧凑尺寸（模型体验稿）：56px 高、约 640px 宽的居中胶囊单行
+	 （宽度按体验站截图实测，发送按钮 36px 实宽作比例基准）；展开态沿用 min-h-150 设计值。 */
+	--kit-sender-compact-height: 56px;
+	--kit-sender-compact-width: 640px;
 }
 [data-kit-theme="dark"] {
 	--kit-code-keyword: #bba2ee;
