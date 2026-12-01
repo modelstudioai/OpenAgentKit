@@ -158,7 +158,21 @@
     "steps": true
   },
   {
-    "id": "036_session_message_store",
+    "id": "036_catalog_template_soft_delete",
+    "source": "version"
+  },
+  {
+    "id": "037_soft_delete_identity_reuse",
+    "source": "version",
+    "steps": true
+  },
+  {
+    "id": "038_usage_entry_identity",
+    "source": "version",
+    "steps": true
+  },
+  {
+    "id": "039_session_message_store",
     "source": "version"
   }
 ]
