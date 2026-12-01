@@ -1,7 +1,7 @@
 import type { ChatMultiAgent } from "@openagentkit/sdk/chat";
 import type { ChatMessage, MessagePart } from "@openagentkit/sdk/messages";
 import { parseSkillDirective } from "@openagentkit/sdk/protocol";
-import type { ReactNode } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Actions } from "../actions/index.tsx";
 import { ArtifactCard } from "../artifact-card/index.tsx";
 import { FileCard } from "../file-card/index.tsx";
@@ -11,6 +11,7 @@ import { ExecutionGroup, isProcessPart, type ProcessPart } from "../process/exec
 import { SubAgentCard } from "../process/sub-agent-card/index.tsx";
 import { ProcessingIndicator } from "../processing-indicator/index.tsx";
 import { SkillGlyph } from "../sender/index.tsx";
+import { StreamingText } from "../streaming-text/index.tsx";
 import messageStrings, { type MessageStrings } from "./strings.ts";
 
 export { ArtifactCard } from "../artifact-card/index.tsx";
@@ -43,33 +44,86 @@ export type MessageProps = {
 	strings?: Partial<MessageStrings>;
 };
 
+/** bfal 稿折叠态保留的行数；正文 14/22 行高按实际渲染取值。 */
+const COLLAPSED_LINES = 19;
+const FALLBACK_LINE_HEIGHT = 22;
+
 /** 用户气泡正文：按已知技能名解析协议 token，在原位穿插还原技能 chip（ADR-0016）；
  * 未知名 token 与手打的未知 `/foo` 按原文显示，名单缺失时整段纯文本。键位按内容+出现序，
- * 不用数组序。 */
-function UserText({ text, skills }: { text: string; skills?: string[] }) {
+ * 不用数组序。超过 19 行折叠截断，出「显示更多 / 收起」开关（bfal 稿）。 */
+function UserText({ text, skills, strings }: { text: string; skills?: string[]; strings: MessageStrings }) {
+	const textRef = useRef<HTMLDivElement>(null);
+	const [expanded, setExpanded] = useState(false);
+	// 正文未超出折叠高度时不出开关；clamp 元素的 scrollHeight 仍是完整内容高度，展开态同样可判。
+	const [overflow, setOverflow] = useState(false);
+	const collapsed = overflow && !expanded;
+
+	const measure = useCallback(() => {
+		const el = textRef.current;
+		if (!el) return;
+		const lineHeight = Number.parseFloat(getComputedStyle(el).lineHeight) || FALLBACK_LINE_HEIGHT;
+		setOverflow(el.scrollHeight > COLLAPSED_LINES * lineHeight + 1);
+	}, []);
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: text 更新（流式追加/首渲染）需触发重新量高。
+	useEffect(() => {
+		const el = textRef.current;
+		if (!el) return;
+		measure();
+		// 气泡宽度随容器变化会改变折行数，跟着重新量。
+		const observer = new ResizeObserver(measure);
+		observer.observe(el);
+		return () => observer.disconnect();
+	}, [measure, text]);
+
 	const segments = skills?.length ? parseSkillDirective(text, skills) : null;
-	if (!segments || segments.every((segment) => segment.kind === "text"))
-		return <div className="whitespace-pre-wrap">{text}</div>;
-	const counters = new Map<string, number>();
+	const body =
+		!segments || segments.every((segment) => segment.kind === "text")
+			? text
+			: (() => {
+					const counters = new Map<string, number>();
+					return segments.map((segment) => {
+						const base = segment.kind === "skill" ? `skill:${segment.name}` : `text:${segment.value}`;
+						const occurrence = counters.get(base) ?? 0;
+						counters.set(base, occurrence + 1);
+						return segment.kind === "skill" ? (
+							<span
+								key={`${base}#${occurrence}`}
+								className="inline-flex min-h-6 items-center gap-2 rounded-[var(--kit-radius-chip)] bg-[var(--kit-skill-chip-bg)] px-2 align-baseline text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] text-[var(--kit-skill-chip-fg)]"
+							>
+								<SkillGlyph className="size-3 shrink-0" />
+								{segment.name}
+							</span>
+						) : (
+							<span key={`${base}#${occurrence}`}>{segment.value}</span>
+						);
+					});
+				})();
 	return (
-		<div className="whitespace-pre-wrap">
-			{segments.map((segment) => {
-				const base = segment.kind === "skill" ? `skill:${segment.name}` : `text:${segment.value}`;
-				const occurrence = counters.get(base) ?? 0;
-				counters.set(base, occurrence + 1);
-				return segment.kind === "skill" ? (
-					<span
-						key={`${base}#${occurrence}`}
-						className="inline-flex items-center gap-1 rounded-[var(--kit-radius-chip)] bg-[var(--kit-skill-chip-bg)] px-2 py-0.5 align-baseline text-[length:var(--kit-text-label)] font-medium text-[var(--kit-skill-chip-fg)]"
+		<>
+			<div ref={textRef} className={`whitespace-pre-wrap ${collapsed ? "line-clamp-19" : ""}`}>
+				{body}
+			</div>
+			{overflow ? (
+				<button
+					type="button"
+					onClick={() => setExpanded((previous) => !previous)}
+					className="flex cursor-pointer items-center text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] text-[var(--kit-fg-muted)] transition-colors hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
+				>
+					{expanded ? strings.collapse : strings.showMore}
+					<svg
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						strokeWidth="1.5"
+						aria-hidden="true"
+						className={`ml-1 size-4 shrink-0 transition-transform duration-[var(--kit-duration-base)] ${expanded ? "rotate-180" : ""}`}
 					>
-						<SkillGlyph className="size-3.5" />
-						{segment.name}
-					</span>
-				) : (
-					<span key={`${base}#${occurrence}`}>{segment.value}</span>
-				);
-			})}
-		</div>
+						<path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" />
+					</svg>
+				</button>
+			) : null}
+		</>
 	);
 }
 
@@ -85,18 +139,17 @@ function MessageShell({
 	/** 绝对定位在气泡下方的悬停操作行；不占布局高度，悬停面是整行（group 挂在外层）。 */
 	footer?: ReactNode;
 }) {
+	// bfal 稿形态：用户气泡浅蓝实底、右上角 8 圆角其余 24、上限 456 宽；助手正文无气泡自由排版。
 	const surface =
-		variant === "workspace"
-			? role === "user"
-				? "max-w-[85%] rounded-[var(--kit-radius)] bg-[var(--kit-user-bubble)] px-4 py-3 sm:max-w-[75%]"
-				: "w-full"
-			: `max-w-[78ch] rounded-[var(--kit-radius)] border border-[var(--kit-border)] px-4 py-3 ${role === "user" ? "bg-[var(--kit-user-bubble)]" : "bg-[var(--kit-assistant-bubble)]"}`;
+		role === "user"
+			? "max-w-[min(456px,100%)] rounded-[var(--kit-radius-composer)_8px_var(--kit-radius-composer)_var(--kit-radius-composer)] bg-[var(--kit-user-bubble)] px-4 py-2.5"
+			: "w-full";
 	return (
 		<div
 			className={`group/message relative flex min-w-0 ${variant === "workspace" ? "" : "my-2"} ${role === "user" ? "justify-end" : "justify-start"}`}
 		>
 			<div
-				className={`min-w-0 text-[length:var(--kit-text-body)] leading-[var(--kit-leading-body)] [overflow-wrap:anywhere] ${surface}`}
+				className={`min-w-0 [overflow-wrap:anywhere] ${role === "user" ? "text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)]" : "text-[length:var(--kit-text-body)] leading-[var(--kit-leading-body)]"} ${surface}`}
 			>
 				{children}
 			</div>
@@ -118,9 +171,10 @@ function MessageStatus({
 		return <span className="text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">{strings.sending}</span>;
 	if (status === "failed")
 		return (
-			<span className="text-[length:var(--kit-text-caption)] text-[var(--kit-danger)]">
+			// bfal 稿错误卡：浅红底 + 描边、14/22 错误色标题。
+			<div className="w-full rounded-[var(--kit-radius-sm)] border border-[var(--kit-danger-border)] bg-[var(--kit-danger-bg)] px-4 py-3 leading-[var(--kit-leading-label)] text-[length:var(--kit-text-base)] text-[var(--kit-danger)]">
 				{role === "user" ? strings.sendFailed : strings.generationFailed}
-			</span>
+			</div>
 		);
 	if (status === "interrupted")
 		return (
@@ -156,6 +210,7 @@ function MessageTime({ createdAt }: { createdAt: string }) {
 function RenderPart({
 	part,
 	role,
+	streamingTail,
 	onArtifactDownload,
 	onArtifactOpen,
 	multiAgent,
@@ -164,6 +219,8 @@ function RenderPart({
 }: {
 	part: MessagePart;
 	role: ChatMessage["role"];
+	/** 流式中的最后一个正文块：套流式出字特效（多个渐变段会停在各自末行不动）。 */
+	streamingTail?: boolean;
 	onArtifactDownload?: (fileId: string) => void;
 	onArtifactOpen?: (fileId: string, contentType?: string) => void;
 	multiAgent?: ChatMultiAgent;
@@ -171,7 +228,13 @@ function RenderPart({
 	strings: MessageStrings;
 }) {
 	if (part.type === "text")
-		return role === "user" ? <UserText text={part.text} skills={skills} /> : <Markdown>{part.text}</Markdown>;
+		return role === "user" ? (
+			<UserText text={part.text} skills={skills} strings={strings} />
+		) : (
+			<StreamingText active={Boolean(streamingTail)}>
+				<Markdown variant="prose">{part.text}</Markdown>
+			</StreamingText>
+		);
 	if (part.type === "sub-agent")
 		return (
 			<SubAgentCard
@@ -259,6 +322,11 @@ function MessageContent({
 		} else parts.push({ ...part });
 	}
 	const streaming = message.status === "streaming";
+	// 流式时只有最后一个正文块在输出，特效只套它一个。
+	let lastTextIndex = -1;
+	parts.forEach((part, index) => {
+		if (part.type === "text") lastTextIndex = index;
+	});
 	return (
 		<>
 			{groupProcessRuns(parts).map((item, index) =>
@@ -276,6 +344,7 @@ function MessageContent({
 						<RenderPart
 							part={item.part}
 							role={message.role}
+							streamingTail={streaming && index === lastTextIndex}
 							onArtifactDownload={onArtifactDownload}
 							onArtifactOpen={onArtifactOpen}
 							multiAgent={multiAgent}
