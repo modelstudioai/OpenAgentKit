@@ -623,6 +623,17 @@
 		]
 	},
 	{
+		"name": "ModelSelector",
+		"export": "ModelSelector",
+		"description": "Sender 底栏的受控模型选择器：智能模式与推荐模型两个分区，内置 MA 目录。",
+		"doc": "apps/storybook/content/docs/components/express/model-selector.mdx",
+		"example": "examples/model-selector.tsx",
+		"notes": [
+			"value 在模式与模型两份清单里查同一个 id；modes/models 传入即整组替换内置目录。",
+			"icon 用 ReactNode 注入自带颜色的品牌 mark（不走单色 icon 管线），选中项回显在触发器上。"
+		]
+	},
+	{
 		"name": "CascadeMenu",
 		"export": "CascadeMenu",
 		"description": "级联选择器根：透传 Radix DropdownMenu Root，受控 open 与 modal 原样可用。",
@@ -822,6 +833,28 @@
 		"name": "BrandBilibiliIcon",
 		"export": "BrandBilibiliIcon",
 		"description": "渲染 Bilibili 电视形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 在 scripts/kit/icons/，经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "BrandGithubIcon",
+		"export": "BrandGithubIcon",
+		"description": "渲染 GitHub 品牌标志形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 在 scripts/kit/icons/，经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "DownloadIcon",
+		"export": "DownloadIcon",
+		"description": "渲染向下箭头与托盘形状的单色下载图标。",
 		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
 		"example": "examples/icons.tsx",
 		"notes": [

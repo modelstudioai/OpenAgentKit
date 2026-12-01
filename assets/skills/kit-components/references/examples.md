@@ -1013,6 +1013,8 @@ import {
 	BookIcon,
 	BrainIcon,
 	BrandBilibiliIcon,
+	BrandGithubIcon,
+	DownloadIcon,
 	EditIcon,
 	FileDescriptionIcon,
 	LayoutSidebarRightCollapseIcon,
@@ -1081,6 +1083,14 @@ export function IconGallery() {
 			<span className="flex items-center gap-2">
 				<BrandBilibiliIcon size={16} />
 				电视
+			</span>
+			<span className="flex items-center gap-2">
+				<BrandGithubIcon size={16} />
+				GitHub
+			</span>
+			<span className="flex items-center gap-2">
+				<DownloadIcon size={16} />
+				下载
 			</span>
 			<span className="flex items-center gap-2">
 				<TrashIcon size={16} color="var(--kit-danger)" />
@@ -1358,6 +1368,22 @@ export function Composer({ en }: { en: boolean }) {
 			<Sender strings={en ? undefined : { placeholderPlain: "想聊点什么…" }} />
 		</KitLocaleProvider>
 	);
+}
+```
+
+## model-selector.tsx
+
+[源文件](../examples/model-selector.tsx)
+
+```tsx
+import { ModelSelector } from "@openagentpack/kit-chat-ui";
+import { useState } from "react";
+
+// 受控选择：value 在智能模式与推荐模型里查同一个 id；不传 modes/models 时用内置 MA 目录，
+// 文案随 KitLocaleProvider 切换，触发器回显选中项的品牌 mark。
+export function ModelSelection({ auto }: { auto: boolean }) {
+	const [model, setModel] = useState(auto ? "auto" : "qwen3.8-max");
+	return <ModelSelector value={model} onChange={setModel} />;
 }
 ```
 

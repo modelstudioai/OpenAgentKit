@@ -2,6 +2,8 @@ import {
 	BookIcon,
 	BrainIcon,
 	BrandBilibiliIcon,
+	BrandGithubIcon,
+	DownloadIcon,
 	EditIcon,
 	FileDescriptionIcon,
 	LayoutSidebarRightCollapseIcon,
@@ -70,6 +72,14 @@ export function IconGallery() {
 			<span className="flex items-center gap-2">
 				<BrandBilibiliIcon size={16} />
 				电视
+			</span>
+			<span className="flex items-center gap-2">
+				<BrandGithubIcon size={16} />
+				GitHub
+			</span>
+			<span className="flex items-center gap-2">
+				<DownloadIcon size={16} />
+				下载
 			</span>
 			<span className="flex items-center gap-2">
 				<TrashIcon size={16} color="var(--kit-danger)" />
