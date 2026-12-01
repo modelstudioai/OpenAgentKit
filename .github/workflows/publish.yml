@@ -1,0 +1,160 @@
+name: Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Publish mode"
+        required: true
+        type: choice
+        options: [channel, stable]
+      channel:
+        description: "mode=channel 时必填。小写字母开头，只含小写、数字、短横线，2–31 字符。例如 preview。"
+        required: false
+        type: string
+      desktop_server_url:
+        description: "mode=channel 时的 KIT_DESKTOP_SERVER_URL。stable 改读 production 环境变量。"
+        required: false
+        type: string
+
+concurrency:
+  group: publish-${{ inputs.mode }}-${{ inputs.channel }}
+  cancel-in-progress: false
+
+jobs:
+  prepare-stable:
+    if: inputs.mode == 'stable' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      desktop_server_url: ${{ steps.meta.outputs.desktop_server_url }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: pnpm
+      - name: Install gitleaks 8.21.2 and scan
+        run: |
+          set -euo pipefail
+          GITLEAKS_VERSION=8.21.2
+          curl -sSfL \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin gitleaks
+          gitleaks detect --source . --redact --verbose
+      - id: meta
+        env:
+          RELEASE_MODE: stable
+          KIT_DESKTOP_SERVER_URL: ${{ vars.KIT_DESKTOP_SERVER_URL }}
+        run: node scripts/desktop-release.mjs prepare --push-tag
+
+  prepare-channel:
+    if: inputs.mode == 'channel' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      desktop_server_url: ${{ steps.meta.outputs.desktop_server_url }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - name: Require channel and server URL
+        if: inputs.channel == '' || inputs.desktop_server_url == ''
+        run: |
+          echo "::error::mode=channel requires channel and desktop_server_url"
+          exit 1
+      - name: Install gitleaks 8.21.2 and scan
+        run: |
+          set -euo pipefail
+          GITLEAKS_VERSION=8.21.2
+          curl -sSfL \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin gitleaks
+          gitleaks detect --source . --redact --verbose
+      - id: meta
+        env:
+          RELEASE_MODE: channel
+          RELEASE_CHANNEL: ${{ inputs.channel }}
+          KIT_DESKTOP_SERVER_URL: ${{ inputs.desktop_server_url }}
+        run: node scripts/desktop-release.mjs prepare
+
+  build:
+    needs: [prepare-stable, prepare-channel]
+    if: always() && !cancelled() && (needs.prepare-stable.result == 'success' || needs.prepare-channel.result == 'success')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            platform: mac
+            args: "--mac --x64 --arm64"
+          - os: windows-latest
+            platform: win
+            args: "--win --x64"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: pnpm
+      - name: Apply channel version
+        if: inputs.mode == 'channel'
+        env:
+          RELEASE_VERSION: ${{ needs.prepare-channel.outputs.version }}
+        run: node scripts/desktop-release.mjs apply-version
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec turbo run build --filter=web
+      - name: Build desktop shell
+        env:
+          KIT_DESKTOP_SERVER_URL: ${{ needs.prepare-stable.outputs.desktop_server_url || needs.prepare-channel.outputs.desktop_server_url }}
+        run: pnpm --filter desktop build
+      - name: Pack
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: pnpm --filter desktop exec electron-builder ${{ matrix.args }} --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.platform }}
+          path: apps/desktop/release/*
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare-stable, prepare-channel, build]
+    if: always() && needs.build.result == 'success' && (needs.prepare-stable.result == 'success' || needs.prepare-channel.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: dist-desktop
+      - name: Checksums and GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_MODE: ${{ inputs.mode }}
+          RELEASE_CHANNEL: ${{ inputs.channel }}
+          TAG: ${{ needs.prepare-stable.outputs.tag || needs.prepare-channel.outputs.tag }}
+        run: node scripts/desktop-release.mjs upload
