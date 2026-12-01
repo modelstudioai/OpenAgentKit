@@ -56,5 +56,5 @@ pnpm check:docs
 ```
 
 交互变化选择 `pnpm e2e` 的相关 desktop / mobile 用例；认证、用量和布局的专项配置
-以 `playwright*.config.ts` 为准。E2E 的默认匿名 Mock 场景不能替代成员登录或 live 验收。
+以 `playwright*.config.ts` 为准。Mock 网关也要求登录，真实企业账号登录与 live Provider 需分别验证。
 `e2e/fixtures.ts` 将非法交互嵌套警告视为失败；文档文字变化按根规则验证。

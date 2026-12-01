@@ -9,9 +9,9 @@ import {
 } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
-import { loadConfig } from "../src/config.ts";
 import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { employeeRequest, routeTestConfig } from "./helpers/route-subject.ts";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -32,9 +32,8 @@ function deferred() {
 function setup() {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-template-agent-version-"));
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
-	const config = loadConfig({
+	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
-		KIT_AUTH_MODE: "anonymous",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "template-admin",
 		KIT_RATE_LIMIT_RPS: "0",
@@ -73,7 +72,7 @@ function setup() {
 	async function employeeSession(entry: CatalogAgentView) {
 		const response = await app.request("/api/kit/sessions", {
 			method: "POST",
-			headers: { "content-type": "application/json" },
+			headers: { ...employeeRequest.headers, "content-type": "application/json" },
 			body: JSON.stringify({ agent_slug: entry.slug }),
 		});
 		expect(response.status, await response.clone().text()).toBe(201);

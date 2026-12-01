@@ -59,7 +59,8 @@ pnpm --filter storybook prebuild
 不以旧 CI 子树、历史包名或固定页数作为验收条件。
 
 Mock 端到端首次选择 Mock。已有 `.env.development` 时先确认 `KIT_GATEWAY=mock`。
-涉及成员密码登录的回归将 `KIT_AUTH_MODE` 显式设为 `member`。开发全栈使用 `pnpm start:dev`。
+涉及成员身份的回归使用已创建的 Kit 成员。验证企业登录时，先将测试成员与 Keycloak 用户绑定。
+开发全栈使用 `pnpm start:dev`。
 
 ```bash
 pnpm start:dev

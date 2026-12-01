@@ -16,7 +16,7 @@ pnpm verify:push   # pre-push hook 跑的子集
 本地 hook（`.githooks/`，`pnpm setup` 启用）可被 `--no-verify` 绕过。
 当前仓库未配置 CI 流水线，提交前按变更范围运行上述验收命令并记录结果。
 
-默认 `pnpm e2e` 使用 Mock + 匿名模式；成员登录与用量回归单独运行：
+`pnpm e2e` 使用 Mock 网关。成员登录与用量专项回归可单独运行：
 
 ```bash
 pnpm --filter web exec playwright test --config playwright.members.config.ts

@@ -73,20 +73,9 @@ export interface paths {
                                 auth: {
                                     /** @enum {string} */
                                     mode: "oidc";
-                                    passwordLogin: boolean;
-                                    oidc: {
-                                        /** Format: uri */
-                                        issuer: string;
-                                        clientId: string;
-                                        /** Format: uri */
-                                        adminUsersUrl?: string;
-                                    };
-                                } | {
-                                    /** @enum {string} */
-                                    mode: "member" | "anonymous";
                                     /** @enum {boolean} */
                                     passwordLogin: true;
-                                    oidc?: {
+                                    oidc: {
                                         /** Format: uri */
                                         issuer: string;
                                         clientId: string;
@@ -4441,40 +4430,8 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 部署仅允许企业登录，或企业账号尚未绑定 */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                                details?: unknown;
-                            };
-                        };
-                    };
-                };
                 /** @description 登录尝试过于频繁 */
                 429: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                                details?: unknown;
-                            };
-                        };
-                    };
-                };
-                /** @description 暂时无法验证企业登录 */
-                502: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -4586,22 +4543,6 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 登录参数无效 */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                                details?: unknown;
-                            };
-                        };
-                    };
-                };
                 /** @description 用户名或密码错误，或登录已失效 */
                 401: {
                     headers: {
@@ -4618,7 +4559,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 部署仅允许企业登录，或企业账号尚未绑定 */
+                /** @description 企业账号尚未绑定启用的 Kit 成员 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -10831,7 +10772,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description 已创建成员并保存可选的企业绑定。启用密码登录且选择自动生成时返回一次初始密码 */
+                /** @description 已创建成员并保存可选的企业绑定。选择自动生成密码时返回一次初始密码 */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -10903,7 +10844,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 成员参数无效、密码登录关闭时提交了自定义密码，或未配置 Keycloak 时提交了企业绑定 */
+                /** @description 成员参数或分页游标无效 */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -11529,7 +11470,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 成员不存在或部署未配置 Keycloak */
+                /** @description 成员不存在 */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -11640,7 +11581,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 成员不存在或部署未配置 Keycloak */
+                /** @description 成员不存在 */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -11736,7 +11677,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 成员不存在或部署未配置 Keycloak */
+                /** @description 成员不存在 */
                 404: {
                     headers: {
                         [name: string]: unknown;

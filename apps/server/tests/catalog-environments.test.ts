@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
-import { loadConfig } from "../src/config.ts";
 import { createKitServices } from "../src/services/index.ts";
 import { createCatalogStore } from "../src/store/catalog.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
+import { routeTestConfig } from "./helpers/route-subject.ts";
 
 const json = { "content-type": "application/json", "x-kit-protocol-version": "3.0.0" };
 const admin = { ...json, authorization: "Bearer admin-token" };
@@ -16,9 +16,8 @@ it("目录环境持久化并用于后续体验会话；省略保留，null 清�
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-catalog-environment-"));
 	const db = openDatabase(dataDir);
 	try {
-		const config = loadConfig({
+		const config = routeTestConfig({
 			KIT_GATEWAY: "mock",
-			KIT_AUTH_MODE: "anonymous",
 			KIT_DATA_DIR: dataDir,
 			ADMIN_TOKEN: "admin-token",
 		});

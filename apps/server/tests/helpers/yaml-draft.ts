@@ -5,12 +5,12 @@ import type { ResourceDraftView } from "@openagentkit/sdk/protocol";
 import { setDefaultFetch } from "@openagentpack/sdk";
 import { afterEach, expect, vi } from "vitest";
 import { createApp } from "../../src/app.ts";
-import { loadConfig } from "../../src/config.ts";
 import { createKitServices } from "../../src/services/index.ts";
 import { createResourceDraftService } from "../../src/services/resource-drafts.ts";
 import { openDatabase } from "../../src/store/db.ts";
 import { createResourceDraftStore } from "../../src/store/resource-drafts.ts";
 import { createSqliteDatabase } from "../../src/store/sqlite.ts";
+import { testConfig } from "./config.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -25,7 +25,7 @@ export async function fixture(mode: "sdk" | "mock" = "mock", mainName = "main") 
 	const main = join(root, mainName);
 	await mkdir(main);
 	await writeFile(join(main, "keep.txt"), "main must remain");
-	const config = loadConfig({
+	const config = testConfig({
 		KIT_GATEWAY: mode,
 		KIT_DATA_DIR: root,
 		KIT_PROJECT_DIR: main,

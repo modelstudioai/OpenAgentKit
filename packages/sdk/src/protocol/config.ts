@@ -7,8 +7,18 @@ const OidcClientConfigSchema = z.object({
 });
 export type OidcClientConfig = z.infer<typeof OidcClientConfigSchema>;
 
+const OidcAuthConfigSchema = z.object({
+	mode: z.literal("oidc"),
+	passwordLogin: z.boolean(),
+	oidc: OidcClientConfigSchema,
+});
+
+/** 当前 Kit Server 同时提供成员密码和企业登录。 */
+export const KitServerAuthConfigSchema = OidcAuthConfigSchema.extend({ passwordLogin: z.literal(true) });
+
+/** 客户端也可读取先前部署返回的认证配置。 */
 export const KitAuthConfigSchema = z.discriminatedUnion("mode", [
-	z.object({ mode: z.literal("oidc"), passwordLogin: z.boolean(), oidc: OidcClientConfigSchema }),
+	OidcAuthConfigSchema,
 	z.object({
 		mode: z.enum(["member", "anonymous"]),
 		passwordLogin: z.literal(true),
@@ -21,7 +31,7 @@ export const KitRuntimeConfigSchema = z.object({
 	apiBaseUrl: z.string(),
 	protocolVersion: z.string(),
 	gateway: z.enum(["sdk", "mock"]),
-	/** Server 始终返回；可选仅兼容此前公开配置的静态调用方。缺省按成员登录处理。 */
+	/** SDK 可解析旧后端省略 auth 的响应；配套体验页使用 KitServerAuthConfigSchema 校验双登录。 */
 	auth: KitAuthConfigSchema.optional(),
 	capabilities: z.object({
 		streaming: z.boolean(),

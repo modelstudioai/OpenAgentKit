@@ -114,7 +114,7 @@ test("月度限额保存与回读：默认、个人与恢复默认；发送达�
 		await experience.goto(`${info.config.metadata.webUrl}/?${new URLSearchParams({ api: apiBase, agent: slug })}`);
 		await experience.getByLabel("用户名", { exact: true }).fill(username);
 		await experience.getByLabel("密码", { exact: true }).fill("Usage-Limit!2026");
-		await experience.getByRole("button", { name: "登录", exact: true }).click();
+		await experience.getByRole("button", { name: "密码登录", exact: true }).click();
 		await experience.getByLabel("消息输入").fill("第一轮消耗恰好达到 Token 月度限额");
 		await experience.getByRole("button", { name: "发送", exact: true }).click();
 		await expect(experience.getByText(/mock gateway 的流式回答/).first()).toBeVisible();

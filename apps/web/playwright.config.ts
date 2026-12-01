@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { oidcEnv } from "./e2e/oidc-env.ts";
 
 const E2E_CHANNEL = (process.env.KIT_E2E_CHANNEL || "chrome") as "chrome" | "chromium";
 
@@ -9,7 +10,8 @@ const E2E_CHANNEL = (process.env.KIT_E2E_CHANNEL || "chrome") as "chrome" | "chr
  */
 export default defineConfig({
 	testDir: "./e2e",
-	// 各专项配置提供自己的登录模式与项目能力；此处验证显式匿名演示模式。
+	metadata: { signedInMember: true },
+	// 登录专项从未登录状态开始，业务用例通过成员密码登录后运行。
 	testIgnore: [
 		"**/vue-anchor.spec.ts",
 		"**/member-login.spec.ts",
@@ -54,7 +56,7 @@ export default defineConfig({
 			env: {
 				KIT_ENV_FILE: "off",
 				KIT_GATEWAY: "mock",
-				KIT_AUTH_MODE: "anonymous",
+				...oidcEnv,
 				ADMIN_TOKEN: "e2e-token",
 				KIT_ADMIN_TOKENS: "e2e-auditor:auditor",
 				// 浏览器用例共用管理员身份并连续刷新表单；限流合同由 server 专项测试保护。

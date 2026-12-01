@@ -5,7 +5,6 @@ import { DatabaseSync } from "node:sqlite";
 import { createConnection, type RowDataPacket } from "mysql2/promise";
 import { Client, types } from "pg";
 import { expect, it } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import type { SqlValue } from "../src/store/database.ts";
 import { migrateSqliteSchema } from "../src/store/db.ts";
 import { connectMysql } from "../src/store/mysql.ts";
@@ -23,6 +22,7 @@ import { migrateMysqlSchema, migratePostgresSchema } from "../src/store/schema/r
 import { sqliteHistory } from "../src/store/sqlite-history.ts";
 import { mysqlSchema } from "./fixtures/before-shared-mysql.ts";
 import { postgresSchema } from "./fixtures/before-shared-postgres.ts";
+import { testConfig } from "./helpers/config.ts";
 
 const original = readFileSync(new URL("../src/store/schema/definition.sql", import.meta.url), "utf8");
 const label = "O'Brien \\ data";
@@ -193,7 +193,7 @@ it("SQLite 升级保留待核对声明，并允许同一管理员新建一个活
 });
 
 async function openExternal(dialect: ExternalDialect, url: string) {
-	const config = loadConfig({
+	const config = testConfig({
 		KIT_DB_DRIVER: dialect,
 		KIT_DATABASE_URL: url,
 		KIT_GATEWAY: "mock",

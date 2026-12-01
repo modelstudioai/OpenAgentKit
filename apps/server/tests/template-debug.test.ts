@@ -4,11 +4,11 @@ import { join } from "node:path";
 import type { AdminIdentityView, DebugSessionDetail, SessionThreadsResponse } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
-import { loadConfig } from "../src/config.ts";
 import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createSessionIndex } from "../src/store/sessions.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
+import { routeTestConfig } from "./helpers/route-subject.ts";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -25,9 +25,8 @@ const selected = { remote_agent_id: "agent_mock_assistant", remote_environment_i
 function setup() {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-template-debug-"));
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
-	const config = loadConfig({
+	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
-		KIT_AUTH_MODE: "anonymous",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "template-admin",
 		KIT_ADMIN_TOKENS: "other-admin:admin,auditor:auditor",

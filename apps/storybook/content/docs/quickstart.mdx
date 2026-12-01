@@ -4,7 +4,7 @@ description: 一键引导 Mock 或真实百炼配置，生成管理员令牌并�
 ---
 
 运行 `pnpm start:dev` 即可完成首次配置并启动本地服务。可选择 **Mock**（无需百炼凭据）或
-**真实百炼**。macOS / Linux 的开发入口在未指定认证模式和 issuer 时会自动配置本地 Keycloak SSO。
+**真实百炼**。两种网关下，体验页都提供成员账号密码和 Keycloak 企业登录。macOS / Linux 的开发入口可自动准备本地 Keycloak。
 
 ## 安装并启动
 
@@ -53,13 +53,14 @@ curl http://localhost:8787/healthz
 | Kit Server | `http://localhost:8787` |
 | 开发 Keycloak | `http://127.0.0.1:8180` |
 
-此时管理端显示令牌登录页，体验页按认证模式显示企业登录或成员登录。
+打开体验页可使用管理员创建的成员账号密码登录，或选择「企业登录」使用已绑定的 Keycloak 账号。
 健康检查只证明服务已启动，真实百炼凭据和云端对话仍需在实际使用时验证。
 
 后续开发继续执行 `pnpm start:dev`。需要指定目标时使用 `pnpm start:dev server web`。
 `pnpm dev` 启动默认四个目标（server / web / web-vue / console），
 文档站用 `pnpm dev storybook` 单独启动；或用 `pnpm dev server web console` 只起应用。
-已有 `.env.production` 时，`pnpm start` 只构建并启动服务端，不进入开发引导，也不启动体验页和管理端。
+独立运行服务端须在 `.env.production` 或部署环境提供 `KIT_OIDC_ISSUER`、`KIT_OIDC_CLIENT_ID` 和
+`KIT_OIDC_AUDIENCE`。已有 `.env.production` 时，`pnpm start` 只构建并启动服务端。
 `pnpm setup` 是可选的 Git hooks 安装命令，不负责生成配置。
 
 ## 接下来
