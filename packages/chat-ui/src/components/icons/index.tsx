@@ -27,7 +27,12 @@ export function ArrowDownIcon({ size = 16, color, style, ...rest }: IconProps) {
 				strokeLinejoin="round"
 				stroke="currentColor"
 			/>
-			<path d="M8 8H8.01" strokeWidth="1.1" strokeLinecap="round" stroke="currentColor" />
+			<path
+				d="M8 8H8.01"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				stroke="currentColor"
+			/>
 		</svg>
 	);
 }
@@ -145,7 +150,12 @@ export function ChevronDownIcon({ size = 16, color, style, ...rest }: IconProps)
 				strokeLinejoin="round"
 				stroke="currentColor"
 			/>
-			<path d="M8 8H8.01" strokeWidth="1.1" strokeLinecap="round" stroke="currentColor" />
+			<path
+				d="M8 8H8.01"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				stroke="currentColor"
+			/>
 		</svg>
 	);
 }
@@ -153,7 +163,7 @@ export function ChevronDownIcon({ size = 16, color, style, ...rest }: IconProps)
 export function CircleCheckFilledIcon({ size = 16, color, style, ...rest }: IconProps) {
 	return (
 		<svg
-			viewBox="0 0 16 16"
+			viewBox="0 0 24 24"
 			width={size}
 			height={size}
 			fill="none"
@@ -163,13 +173,9 @@ export function CircleCheckFilledIcon({ size = 16, color, style, ...rest }: Icon
 			{...rest}
 		>
 			<path
-				d="M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z"
-				strokeWidth="1.1"
-				strokeLinecap="round"
-				strokeLinejoin="round"
-				stroke="currentColor"
+				fill="currentColor"
+				d="M17 3.34a10 10 0 1 1-14.995 8.984L2 12l.005-.324A10 10 0 0 1 17 3.34m-1.293 5.953a1 1 0 0 0-1.32-.083l-.094.083L11 12.585l-1.293-1.292-.094-.083a1 1 0 0 0-1.403 1.403l.083.094 2 2 .094.083a1 1 0 0 0 1.226 0l.094-.083 4-4 .083-.094a1 1 0 0 0-.083-1.32"
 			/>
-			<path d="M8 8H8.01" strokeWidth="1.1" strokeLinecap="round" stroke="currentColor" />
 		</svg>
 	);
 }
@@ -193,7 +199,12 @@ export function CodeIcon({ size = 16, color, style, ...rest }: IconProps) {
 				strokeLinejoin="round"
 				stroke="currentColor"
 			/>
-			<path d="M8 8H8.01" strokeWidth="1.1" strokeLinecap="round" stroke="currentColor" />
+			<path
+				d="M8 8H8.01"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				stroke="currentColor"
+			/>
 		</svg>
 	);
 }
@@ -382,7 +393,12 @@ export function RefreshIcon({ size = 16, color, style, ...rest }: IconProps) {
 				strokeLinejoin="round"
 				stroke="currentColor"
 			/>
-			<path d="M8 8H8.01" strokeWidth="1.1" strokeLinecap="round" stroke="currentColor" />
+			<path
+				d="M8 8H8.01"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				stroke="currentColor"
+			/>
 		</svg>
 	);
 }
@@ -478,7 +494,12 @@ export function ThumbDownFilledIcon({ size = 16, color, style, ...rest }: IconPr
 				strokeLinejoin="round"
 				stroke="currentColor"
 			/>
-			<path d="M8 8H8.01" strokeWidth="1.1" strokeLinecap="round" stroke="currentColor" />
+			<path
+				d="M8 8H8.01"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				stroke="currentColor"
+			/>
 		</svg>
 	);
 }
@@ -502,7 +523,12 @@ export function ThumbDownIcon({ size = 16, color, style, ...rest }: IconProps) {
 				strokeLinejoin="round"
 				stroke="currentColor"
 			/>
-			<path d="M8 8H8.01" strokeWidth="1.1" strokeLinecap="round" stroke="currentColor" />
+			<path
+				d="M8 8H8.01"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				stroke="currentColor"
+			/>
 		</svg>
 	);
 }
@@ -526,7 +552,12 @@ export function ThumbUpFilledIcon({ size = 16, color, style, ...rest }: IconProp
 				strokeLinejoin="round"
 				stroke="currentColor"
 			/>
-			<path d="M8 8H8.01" strokeWidth="1.1" strokeLinecap="round" stroke="currentColor" />
+			<path
+				d="M8 8H8.01"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				stroke="currentColor"
+			/>
 		</svg>
 	);
 }
@@ -550,7 +581,12 @@ export function ThumbUpIcon({ size = 16, color, style, ...rest }: IconProps) {
 				strokeLinejoin="round"
 				stroke="currentColor"
 			/>
-			<path d="M8 8H8.01" strokeWidth="1.1" strokeLinecap="round" stroke="currentColor" />
+			<path
+				d="M8 8H8.01"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				stroke="currentColor"
+			/>
 		</svg>
 	);
 }
