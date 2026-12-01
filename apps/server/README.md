@@ -59,8 +59,11 @@ JSON 时请读取服务进程的标准流。启动成功的 `server.ready` 包�
 每条日志包含 `timestamp`、`level`、`component`、`event` 和 `message`。
 管控面和运行时分别标记 `plane=control`、`plane=runtime`。启动和数据库等公共事件按
 `component` 查询。故障视情况提供 `error_code`、`phase`、`outcome`、`provider_status`、
-`retryable` 或 `operation_id`。发送日志中的 `outcome=unknown` 表示受理结果仍待核对。
-发布日志可通过 `operation_id` 与控制台执行详情关联。
+`retryable` 或 `operation_id`。会话与管理端操作的 SSE 兜底日志也可按 `plane` 筛选。
+
+- 发送前写入账本失败时，`usage.send_ledger.failed` 记录 `error_code=begin`、`outcome=not_sent`，表示尚未向 Provider 发送请求。发送日志中的 `outcome=unknown` 表示受理结果仍待核对。
+- 发布在本地准备阶段失败时，`publication.failed` 记录 `phase=prepare`、`outcome=failed`。可用 `operation_id` 关联控制台执行详情。
+- 配置校验失败时，`server.start_failed` 的 `error_code` 标明原因，例如 `invalid_gateway_mode`、`missing_bailian_api_key` 或 `missing_database_url`。`message` 指出需要检查的配置项。
 
 下面的示例从容器日志中筛选发送故障，或按发布操作编号查看记录。将示例容器名和编号替换为实际值。
 

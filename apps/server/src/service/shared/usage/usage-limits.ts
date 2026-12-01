@@ -717,7 +717,7 @@ export class UsageLimitService {
 		}
 	}
 
-	private logLedgerFailure(code: string, outcome: "accepted" | "rejected" | "unknown", error: unknown) {
+	private logLedgerFailure(code: string, outcome: "not_sent" | "accepted" | "rejected" | "unknown", error: unknown) {
 		logSystem(
 			"error",
 			{
@@ -826,17 +826,22 @@ export class UsageLimitService {
 			this.assertAvailable(await this.view(local.subject_id, started, collected, admittedMonth, sessionId));
 			await this.assertTemplateAdmission(local.agent_slug, admittedMonth, collected);
 			await beforeSend?.();
-			const reject = await this.accounting.begin({
-				sessionId,
-				memberId: local.subject_id,
-				key,
-				hash,
-				month: monthKey(admittedAt),
-				previousStatus,
-				now: admittedAt.toISOString(),
-				continuation,
-				available: collected.observations.get(sessionId) ?? { tokens: false, active_seconds: false },
-			});
+			const reject = await this.accounting
+				.begin({
+					sessionId,
+					memberId: local.subject_id,
+					key,
+					hash,
+					month: monthKey(admittedAt),
+					previousStatus,
+					now: admittedAt.toISOString(),
+					continuation,
+					available: collected.observations.get(sessionId) ?? { tokens: false, active_seconds: false },
+				})
+				.catch((error: unknown) => {
+					if (!(error instanceof KitError)) this.logLedgerFailure("begin", "not_sent", error);
+					throw error;
+				});
 			return this.finishSend(sessionId, key, send, reject);
 		});
 	}

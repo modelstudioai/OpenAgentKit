@@ -101,7 +101,7 @@
 | 网络错误 / 意外 EOF / 静默超时 / 可重试流错误 | 带 after 退避重连；不重发用户消息或审批 |
 | Keycloak access token 续期或 me 校验暂时失败 | 在旧令牌有效期内继续使用该身份和 SSE，退避重试续期或校验；到期仍未验证新令牌则结束登录 |
 | Keycloak access token 续期成功 | 验证 me 仍属于同一成员后，关闭使用旧令牌的 SSE 并带 after 和新令牌重连；保留当前业务状态 |
-| `/events` 上游限流或临时故障 | Gateway 保留 `retryable: true`。Controller 退避后重新订阅并恢复历史 |
+| SSE 首连查询会话详情或读取 `/events` 时遇到上游限流或临时故障（如 HTTP 503） | 流内错误帧携带 `retryable: true`。Controller 退避后重新订阅并恢复历史 |
 | 401/403、协议版本冲突、不可重试 Provider 错误 | 停止自动重试，提示具体原因 |
 | reset | 连接就绪后重新请求历史并原子重建事件集合，保留乐观 overlay |
 | done | 关闭传输，不把未完成消息直接标为完成 |

@@ -1,6 +1,7 @@
 import type { ProjectPlan, ProjectResourceBindings } from "@openagentkit/sdk/protocol";
 import { setDefaultFetch } from "@openagentpack/sdk";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { captureSystemLogs } from "./helpers/system-log.ts";
 import { fixture } from "./helpers/yaml-draft.ts";
 
 it.each(["mock", "sdk"] as const)(
@@ -16,8 +17,18 @@ it.each(["mock", "sdk"] as const)(
 		const confirmation = await t.value<ProjectPlan>(`${t.base(draft)}/plan`, "POST", { action: "publish" });
 		expect(confirmation).toMatchObject({ project_revision: "1", diff: [], destructive: false });
 		expect(await t.document(draft.draft_id)).toEqual(before);
+		const logs = captureSystemLogs();
+		onTestFinished(logs.restore);
 		const operation = await t.publish(draft, confirmation);
 		expect(await t.wait(operation.operation_id)).toMatchObject({ status: "failed" });
+		expect(logs.entries.filter((entry) => entry.operation_id === operation.operation_id)).toEqual([
+			expect.objectContaining({
+				event: "publication.failed",
+				phase: "prepare",
+				outcome: "failed",
+				error_code: "invalid_request",
+			}),
+		]);
 		expect(await t.value(`/api/admin/resource-drafts/${draft.draft_id}`)).toMatchObject({
 			status: "draft",
 			resources: [],

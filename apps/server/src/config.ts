@@ -3,6 +3,29 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { UPLOAD_MAX_BYTES } from "@openagentkit/sdk/protocol";
 
+const configurationErrors = {
+	invalid_admin_role: "KIT_ADMIN_TOKENS 角色只能是 admin 或 auditor",
+	invalid_gateway_mode: "KIT_GATEWAY 只能是 auto、mock 或 sdk",
+	invalid_auth_mode: "KIT_AUTH_MODE 只能是 member、anonymous 或 oidc",
+	invalid_keycloak_users_url: "KIT_KEYCLOAK_USERS_URL 必须是无凭据和查询参数的 HTTPS URL；本地回环地址支持 HTTP",
+	incomplete_oidc_config: "KIT_OIDC_ISSUER、KIT_OIDC_CLIENT_ID 和 KIT_OIDC_AUDIENCE 必须一起配置",
+	invalid_oidc_issuer: "KIT_OIDC_ISSUER 必须是 Keycloak Realm 的 HTTPS issuer；本地回环地址支持 HTTP",
+	invalid_oidc_audience: "KIT_OIDC_AUDIENCE 必须与 KIT_OIDC_CLIENT_ID 不同",
+	missing_bailian_api_key: "KIT_GATEWAY=sdk 需要配置 BAILIAN_API_KEY",
+	missing_bailian_location: "KIT_GATEWAY=sdk 需要配置 BAILIAN_BASE_URL 或 BAILIAN_WORKSPACE_ID",
+	invalid_monthly_quota: "KIT_QUOTA_DEFAULT_MONTHLY 必须是大于或等于 -1 的整数，-1 表示不限量",
+	invalid_database_url: "KIT_DATABASE_URL 需要匹配驱动的 URL，含用户名和数据库名，可选参数为 ssl=true",
+	invalid_database_driver: "KIT_DB_DRIVER 只能是 sqlite、mysql 或 postgres（pg）",
+	missing_database_url: "选择 MySQL 或 PostgreSQL 时需要配置 KIT_DATABASE_URL",
+};
+
+/** 错误摘要只能来自固定配置说明，日志不会引用用户输入。 */
+export class ConfigurationError extends Error {
+	constructor(readonly code: keyof typeof configurationErrors) {
+		super(configurationErrors[code]);
+	}
+}
+
 export interface BailianCredentials {
 	apiKey: string;
 	baseUrl?: string;
@@ -91,7 +114,7 @@ export function parseAdminPrincipals(env: NodeJS.ProcessEnv): AdminPrincipal[] {
 		const token = (sep > 0 ? item.slice(0, sep) : item).trim();
 		if (!token) continue;
 		if (role !== "admin" && role !== "auditor") {
-			throw new Error(`KIT_ADMIN_TOKENS 角色只能是 admin|auditor，收到：${role}`);
+			throw new ConfigurationError("invalid_admin_role");
 		}
 		out.push({ token, role });
 	}
@@ -101,15 +124,14 @@ export function parseAdminPrincipals(env: NodeJS.ProcessEnv): AdminPrincipal[] {
 function parseGatewayMode(env: NodeJS.ProcessEnv): ServerConfig["gatewayMode"] {
 	const mode = (env.KIT_GATEWAY?.trim() || "auto") as ServerConfig["gatewayMode"];
 	if (mode !== "auto" && mode !== "mock" && mode !== "sdk") {
-		throw new Error(`KIT_GATEWAY 只能是 auto|mock|sdk，收到：${mode}`);
+		throw new ConfigurationError("invalid_gateway_mode");
 	}
 	return mode;
 }
 
 function parseAuthMode(env: NodeJS.ProcessEnv): ServerConfig["authMode"] {
 	const mode = env.KIT_AUTH_MODE?.trim() || "member";
-	if (mode !== "member" && mode !== "anonymous" && mode !== "oidc")
-		throw new Error("KIT_AUTH_MODE 只能是 member|anonymous|oidc");
+	if (mode !== "member" && mode !== "anonymous" && mode !== "oidc") throw new ConfigurationError("invalid_auth_mode");
 	return mode;
 }
 
@@ -125,7 +147,7 @@ function parseKeycloakUsersUrl(issuer: string, override?: string): string {
 	if (!value) return issuer.replace(KEYCLOAK_REALM_PATH, "/admin/master/console/#/$1/users");
 	const url = URL.parse(value);
 	if (!url || !isKeycloakBrowserUrl(url) || url.search) {
-		throw new Error("KIT_KEYCLOAK_USERS_URL 必须是无凭据和查询参数的 HTTPS URL；本地回环地址支持 HTTP");
+		throw new ConfigurationError("invalid_keycloak_users_url");
 	}
 	return url.href;
 }
@@ -135,8 +157,7 @@ function parseOidc(env: NodeJS.ProcessEnv, mode: ServerConfig["authMode"]): Oidc
 	const clientId = env.KIT_OIDC_CLIENT_ID?.trim();
 	const audience = env.KIT_OIDC_AUDIENCE?.trim();
 	if (!issuer && !clientId && !audience && mode !== "oidc") return undefined;
-	if (!issuer || !clientId || !audience)
-		throw new Error("KIT_OIDC_ISSUER、KIT_OIDC_CLIENT_ID 和 KIT_OIDC_AUDIENCE 必须一起配置");
+	if (!issuer || !clientId || !audience) throw new ConfigurationError("incomplete_oidc_config");
 	const url = URL.parse(issuer);
 	if (
 		!url ||
@@ -146,9 +167,9 @@ function parseOidc(env: NodeJS.ProcessEnv, mode: ServerConfig["authMode"]): Oidc
 		url.href !== issuer ||
 		!KEYCLOAK_REALM_PATH.test(url.pathname)
 	) {
-		throw new Error("KIT_OIDC_ISSUER 必须是 Keycloak Realm 的 HTTPS issuer；本地回环地址支持 HTTP");
+		throw new ConfigurationError("invalid_oidc_issuer");
 	}
-	if (clientId === audience) throw new Error("KIT_OIDC_AUDIENCE 必须与 KIT_OIDC_CLIENT_ID 不同");
+	if (clientId === audience) throw new ConfigurationError("invalid_oidc_audience");
 	return { issuer, clientId, audience, adminUsersUrl: parseKeycloakUsersUrl(issuer, env.KIT_KEYCLOAK_USERS_URL) };
 }
 
@@ -164,7 +185,7 @@ function resolveGateway(mode: ServerConfig["gatewayMode"], bailian: BailianCrede
 	const hasCreds = Boolean(bailian?.apiKey && (bailian.baseUrl || bailian.workspaceId));
 	const resolved: "mock" | "sdk" = mode === "auto" ? (hasCreds ? "sdk" : "mock") : mode;
 	if (resolved === "sdk" && !hasCreds) {
-		throw new Error("KIT_GATEWAY=sdk 需要 BAILIAN_API_KEY 与 (BAILIAN_BASE_URL 或 BAILIAN_WORKSPACE_ID)");
+		throw new ConfigurationError(bailian?.apiKey ? "missing_bailian_location" : "missing_bailian_api_key");
 	}
 	return resolved;
 }
@@ -203,7 +224,7 @@ function parseQuotaDefaultMonthly(env: NodeJS.ProcessEnv): number | undefined {
 	if (!raw) return undefined;
 	const value = Number(raw);
 	if (!Number.isInteger(value) || value < -1) {
-		throw new Error(`KIT_QUOTA_DEFAULT_MONTHLY 只能是 >= -1 的整数（-1=不限量），收到：${raw}`);
+		throw new ConfigurationError("invalid_monthly_quota");
 	}
 	return value;
 }
@@ -234,7 +255,7 @@ function parseDatabaseAddress(value: string, driver: keyof typeof remoteDatabase
 			ssl: ssl === "true",
 		};
 	} catch {
-		throw new Error(`KIT_DATABASE_URL 必须为包含用户名和数据库名的 ${schemes[0]}// URL，可选参数为 ssl=true`);
+		throw new ConfigurationError("invalid_database_url");
 	}
 }
 
@@ -243,10 +264,10 @@ function parseDatabase(env: NodeJS.ProcessEnv): DatabaseConfig {
 	const driver = configured === "pg" ? "postgres" : configured;
 	if (driver === "sqlite") return { driver };
 	if (driver !== "mysql" && driver !== "postgres") {
-		throw new Error("KIT_DB_DRIVER 只能是 sqlite、mysql 或 postgres（pg）");
+		throw new ConfigurationError("invalid_database_driver");
 	}
 	const value = env.KIT_DATABASE_URL?.trim();
-	if (!value) throw new Error(`选择 ${driver} 时必须配置 KIT_DATABASE_URL`);
+	if (!value) throw new ConfigurationError("missing_database_url");
 	return { driver, ...parseDatabaseAddress(value, driver) };
 }
 

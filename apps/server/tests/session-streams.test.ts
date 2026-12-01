@@ -1,6 +1,7 @@
 import type { SessionEvent, SseFrame } from "@openagentkit/sdk/protocol";
+import { setDefaultFetch } from "@openagentpack/sdk";
 import { describe, expect, it, vi } from "vitest";
-import { createMockGateway } from "../src/module/gateways.ts";
+import { createMockGateway, createSdkGateway } from "../src/module/gateways.ts";
 import { SessionHistoryService } from "../src/service/shared/session/session-history.ts";
 import { SessionRuntimeService } from "../src/service/shared/session/session-runtime.ts";
 import { SessionStreams, type SessionStreamsOptions } from "../src/service/shared/session/session-streams.ts";
@@ -400,6 +401,28 @@ describe("持久 Session 订阅", () => {
 });
 
 describe("恢复与资源边界", () => {
+	it.each([
+		{ status: 503, retryable: true },
+		{ status: 403, retryable: false },
+	])("首连查询遇到 Provider $status 时，日志和错误帧的可重试性一致", async ({ status, retryable }) => {
+		const gateway = createSdkGateway({ apiKey: "test-only", baseUrl: "https://provider.example.test" });
+		const streams = createStreams(gateway, createEventBufferRegistry(), 1000);
+		const request = vi.fn(async () => Response.json({ message: "private-upstream-detail" }, { status }));
+		const logs = captureSystemLogs();
+		setDefaultFetch(request);
+		try {
+			const frames: SseFrame[] = [];
+			for await (const frame of streams.frames("first-connection", {})) frames.push(frame);
+			expect(request).toHaveBeenCalledOnce();
+			expect(frames).toMatchObject([{ type: "error", data: { code: "provider_error", retryable } }]);
+			expect(logs.entries).toMatchObject([{ event: "provider.stream.failed", retryable }]);
+			expect(JSON.stringify([logs.entries, frames])).not.toContain("private-upstream-detail");
+		} finally {
+			setDefaultFetch(undefined);
+			logs.restore();
+		}
+	});
+
 	it("同一上游故障按连接记录，提前退出的客户端不产生错误日志", async () => {
 		const gateway = createMockGateway();
 		const session = await gateway.createSession({ agentId: "a" });

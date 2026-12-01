@@ -53,9 +53,12 @@ function toView(row: Row): OperationView {
 	};
 }
 
+type PublicationPhase = "prepare" | "execute";
+
 export interface OperationLogger {
 	log(line: string): void;
 	progress(value: number, phase?: string): void;
+	publicationPhase?(phase: PublicationPhase): void;
 	publication?(report: PublicationReport): void | Promise<void>;
 }
 
@@ -73,6 +76,7 @@ export class OperationService {
 	private logPublicationFailure(
 		operationId: string,
 		outcome: PublicationReport["outcome"] | undefined,
+		phase: PublicationPhase | "run",
 		error: unknown,
 	) {
 		if (wasSystemErrorReported(error)) return;
@@ -85,8 +89,8 @@ export class OperationService {
 				message: "资源发布操作失败",
 				plane: "control",
 				operation_id: operationId,
-				outcome: outcome ?? (details?.mutation_started === false ? "failed" : "unknown"),
-				phase: details?.phase ?? "run",
+				outcome: outcome ?? (phase === "prepare" || details?.mutation_started === false ? "failed" : "unknown"),
+				phase: details?.phase ?? phase,
 				error_code: details?.code ?? (error instanceof KitError ? error.code : "internal"),
 				provider_status: details?.http_status,
 			},
@@ -210,6 +214,7 @@ export class OperationService {
 	}): Promise<string> {
 		const operationId = `op_${randomUUID().slice(0, 12)}`;
 		let outcome: PublicationReport["outcome"] | undefined;
+		let publicationPhase: PublicationPhase | "run" = "run";
 		const persistenceFailure = (error: unknown, phase: string) => {
 			logSystem(
 				"error",
@@ -248,6 +253,9 @@ export class OperationService {
 			return update;
 		};
 		const logger: OperationLogger = {
+			publicationPhase: (phase) => {
+				publicationPhase = phase;
+			},
 			publication: (report) => {
 				outcome = report.outcome;
 				return queue({ publication: report });
@@ -266,7 +274,8 @@ export class OperationService {
 				await feedback;
 				await persist({ status: "succeeded", phase: "done", progress: 1, result }, "done");
 			} catch (error) {
-				if (input.kind === "resourceDraft.publish") this.logPublicationFailure(operationId, outcome, error);
+				if (input.kind === "resourceDraft.publish")
+					this.logPublicationFailure(operationId, outcome, publicationPhase, error);
 				await feedback;
 				await persist(
 					{

@@ -2,12 +2,12 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { MemberAuthView, MemberLoginResult } from "@openagentkit/sdk/protocol";
+import type { AdminIdentityView, MemberAuthView, MemberLoginResult } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config.ts";
 import { streamSession } from "../src/http/session-stream.ts";
-import { streamResponse } from "../src/http/sse.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { expiringAuthStream } from "../src/utils/expiring-auth-stream.ts";
 import { MEMBER_SESSION_TTL_MS } from "../src/utils/identity-types.ts";
 import { signJwt } from "../src/utils/jwt.ts";
 import { logSystem } from "../src/utils/system-log.ts";
@@ -129,22 +129,40 @@ describe("本地成员认证", () => {
 		}
 	});
 
-	it("SSE 传输记录未知错误，向上传递的已记录故障只保留最初一条", async () => {
+	it("会话与操作 SSE 的兜底日志标记各自的 plane，已记录的故障只保留一条", async () => {
+		const { app, services } = await makeApp();
+		const adminHeaders = headers("admin-token");
+		const identity = await app.request("/api/admin/identity", { headers: adminHeaders });
+		const { data: admin } = (await identity.json()) as { data: AdminIdentityView };
+		const operation = await services.operations.create({
+			operationId: "op_sse",
+			kind: "resourceDraft.publish",
+			subject: admin.subject,
+		});
 		const sensitive = "private-stream-content";
 		const log = captureSystemLogs();
 		try {
-			const unknown = streamResponse(new AbortController().signal, async () => {
+			const unknown = streamSession(new AbortController().signal, expiringAuthStream(), () => {
 				throw new Error(sensitive);
 			});
 			await unknown.text();
-			const reported = streamResponse(new AbortController().signal, async () => {
+			vi.spyOn(services.resourceDrafts, "subscribeOperation").mockImplementationOnce(() => {
+				throw new Error(sensitive);
+			});
+			const progress = await app.request(`/api/admin/operations/${operation.operation_id}/events`, {
+				headers: adminHeaders,
+			});
+			expect(progress.status).toBe(200);
+			expect(await progress.text()).toBe(": connected\n\n");
+			const reported = streamSession(new AbortController().signal, expiringAuthStream(), () => {
 				const error = new Error(sensitive);
 				logSystem("error", { component: "provider", event: "provider.call.failed", message: "上游调用失败" }, error);
 				throw error;
 			});
 			await reported.text();
 			expect(log.entries).toMatchObject([
-				{ level: "error", event: "sse.stream.failed" },
+				{ level: "error", event: "sse.stream.failed", plane: "runtime" },
+				{ level: "error", event: "sse.stream.failed", plane: "control" },
 				{ level: "error", event: "provider.call.failed" },
 			]);
 			expect(JSON.stringify(log.entries)).not.toContain(sensitive);

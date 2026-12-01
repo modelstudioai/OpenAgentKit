@@ -55,6 +55,7 @@ export function streamSession(
 ): Response {
 	return streamResponse(
 		request,
+		"runtime",
 		async (stream) => {
 			const connection = bindCancellation(stream, request, grant.signal);
 			try {

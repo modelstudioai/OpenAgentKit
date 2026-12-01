@@ -7,6 +7,7 @@ import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
+import { captureSystemLogs } from "./helpers/system-log.ts";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -158,6 +159,41 @@ it("HTTP发送使用Token/时长限额；超限不请求Provider，提额后可�
 	expect(await (await app.request("/api/kit/quota", { headers: memberHeaders })).json()).toMatchObject({
 		data: { unlimited: true, limit: -1, used: 2 },
 	});
+});
+
+it("发送前账本写失败只记一次数据库故障，业务拒绝不误报", async () => {
+	const { app, services, member, memberHeaders, db } = await setup();
+	const { session_id: sessionId } = await services.gateway.createSession({ agentId: "agent_mock_assistant" });
+	await services.sessionIndex.create({ sessionId, subjectId: member.member_id, agentSlug: "limits-agent" });
+	const provider = vi.spyOn(services.gateway, "sendMessage");
+	const send = () =>
+		app.request(`/api/kit/sessions/${sessionId}/messages`, {
+			method: "POST",
+			headers: memberHeaders,
+			body: JSON.stringify({ text: "private-prompt", client_message_id: "first" }),
+		});
+	await app.request("/healthz");
+	const logs = captureSystemLogs();
+	try {
+		db.exec(`CREATE TRIGGER fail_begin BEFORE INSERT ON kit_usage_limit_requests
+			BEGIN SELECT RAISE(ABORT, 'private-driver-detail'); END;`);
+		const failure = await send();
+		expect(failure.status).toBe(500);
+		expect(await failure.json()).toMatchObject({ error: { code: "internal" } });
+		db.exec("DROP TRIGGER fail_begin");
+		db.exec(`CREATE TRIGGER missing_baseline AFTER INSERT ON kit_usage_limit_requests
+			BEGIN DELETE FROM kit_usage_limit_sessions WHERE session_id = NEW.session_id; END;`);
+		const denied = await send();
+		expect(denied.status).toBe(404);
+		expect(await denied.json()).toMatchObject({ error: { code: "not_found" } });
+		expect(provider).not.toHaveBeenCalled();
+		expect(logs.entries).toMatchObject([
+			{ event: "usage.send_ledger.failed", component: "database", error_code: "begin", outcome: "not_sent" },
+		]);
+		expect(JSON.stringify(logs.entries)).not.toContain("private-");
+	} finally {
+		logs.restore();
+	}
 });
 
 it("每日用量窗口参数：days 决定逐日序列长度与起点，非法值 400，两个 kit 读接口同口径", async () => {

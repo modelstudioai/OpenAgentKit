@@ -357,8 +357,8 @@ export function createSdkGateway(
 				};
 			} catch (error) {
 				if (ApiError.isNotFound(error)) return null;
-				if (error instanceof KitError) throw error;
-				throw new KitError("provider_error", "获取会话详情失败，请稍后重试");
+				const message = "获取会话详情失败，请稍后重试";
+				throw sessionEventError(error, { transient: message, permanent: message });
 			}
 		},
 		async sendMessage(sessionId, input: GatewaySendInput) {

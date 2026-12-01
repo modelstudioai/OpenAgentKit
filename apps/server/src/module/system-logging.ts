@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { LoggerService } from "@nestjs/common";
 import { WinstonModule } from "nest-winston";
+import { ConfigurationError } from "../config.ts";
 import { logSystem, systemLogger, wasSystemErrorReported } from "../utils/system-log.ts";
 
 const startupMessages = {
@@ -11,8 +12,6 @@ const startupMessages = {
 };
 type StartupPhase = keyof typeof startupMessages;
 const startup = new AsyncLocalStorage<{ phase: StartupPhase; active: boolean }>();
-const configFields =
-	/^(KIT_(?:GATEWAY|AUTH_MODE|ADMIN_TOKENS|DB_DRIVER|DATABASE_URL|QUOTA_DEFAULT_MONTHLY|KEYCLOAK_USERS_URL|OIDC_ISSUER|OIDC_CLIENT_ID))\b/;
 const systemCodes = new Set([
 	"EADDRINUSE",
 	"EACCES",
@@ -28,13 +27,16 @@ const systemCodes = new Set([
 	"3D000",
 ]);
 
-function startupCode(phase: StartupPhase, error: unknown) {
-	if (error instanceof Error) {
-		const code = "code" in error ? error.code : undefined;
-		if (typeof code === "string" && systemCodes.has(code)) return code;
-		if (phase === "config") return configFields.exec(error.message)?.[1] ?? "invalid_config";
+function startupDiagnostic(phase: StartupPhase, error: unknown) {
+	if (phase === "config" && error instanceof ConfigurationError) {
+		return { error_code: error.code, message: error.message };
 	}
-	return `${phase}_failed`;
+	const code = error instanceof Error && "code" in error ? error.code : undefined;
+	const fallback = phase === "config" ? "invalid_config" : `${phase}_failed`;
+	return {
+		error_code: typeof code === "string" && systemCodes.has(code) ? code : fallback,
+		message: startupMessages[phase],
+	};
 }
 
 export async function startupPhase<T>(phase: StartupPhase, run: () => T | Promise<T>): Promise<T> {
@@ -49,9 +51,8 @@ export async function startupPhase<T>(phase: StartupPhase, run: () => T | Promis
 					{
 						component: phase === "database" ? "database" : "server",
 						event: "server.start_failed",
-						message: startupMessages[phase],
 						phase,
-						error_code: startupCode(phase, error),
+						...startupDiagnostic(phase, error),
 					},
 					error,
 				);

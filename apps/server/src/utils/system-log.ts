@@ -2,13 +2,14 @@ import { createLogger, format, transports } from "winston";
 import { redactSecrets } from "../config.ts";
 
 type Level = "info" | "warn" | "error";
+export type SystemLogPlane = "control" | "runtime";
 
 /** 调用方只提供固定摘要和经过业务校验的标识，不接受异常、请求或任意 metadata。 */
 interface SystemEvent {
 	component: string;
 	event: string;
 	message: string;
-	plane?: "control" | "runtime";
+	plane?: SystemLogPlane;
 	phase?: string;
 	outcome?: string;
 	operation_id?: string;

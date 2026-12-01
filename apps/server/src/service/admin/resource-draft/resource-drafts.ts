@@ -320,6 +320,7 @@ export class ResourceDraftService {
 		expected: ProjectExecutionPlan,
 		logger?: OperationLogger,
 	) {
+		logger?.publicationPhase?.("prepare");
 		return this.exclusive(id, async () => {
 			const row = (await this.readDraft(id))!;
 			if (row.phase !== "editable") throw new KitError("conflict", "发布结果待核对，不能再次发布");
@@ -330,6 +331,7 @@ export class ResourceDraftService {
 			let remoteSucceeded = false;
 			let phase: "receipt" | "bindings" | "cleanup" = "receipt";
 			try {
+				logger?.publicationPhase?.("execute");
 				const result = await scoped.execute(expected, logger);
 				remoteSucceeded = true;
 				await this.recovery.writeProof({

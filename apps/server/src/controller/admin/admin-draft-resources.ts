@@ -396,7 +396,7 @@ export class AdminDraftResourcesController {
 		const operationId = request.pathParam("operationId");
 		const { resourceDrafts } = this;
 		if (!(await resourceDrafts.getOperation(operationId))) throw new KitError("not_found", "operation 不存在");
-		return streamResponse(request.signal, async (stream) => {
+		return streamResponse(request.signal, "control", async (stream) => {
 			const signal = request.signal;
 			let unsubscribe: (() => void) | undefined;
 			let onAbort: (() => void) | undefined;

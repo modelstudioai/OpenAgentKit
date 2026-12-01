@@ -1,4 +1,9 @@
-import { logSystem, markSystemErrorReported, wasSystemErrorReported } from "../utils/system-log.ts";
+import {
+	logSystem,
+	markSystemErrorReported,
+	type SystemLogPlane,
+	wasSystemErrorReported,
+} from "../utils/system-log.ts";
 
 export interface SseWriter {
 	write(data: string): Promise<void>;
@@ -9,6 +14,7 @@ export interface SseWriter {
 /** 由 Fetch Response 承担背压，关闭任一读端都会终止对应订阅。 */
 export function streamResponse(
 	signal: AbortSignal,
+	plane: SystemLogPlane,
 	run: (stream: SseWriter) => Promise<void>,
 	onClose?: () => void,
 ): Response {
@@ -39,7 +45,7 @@ export function streamResponse(
 			});
 		} catch (error) {
 			if (!closed.signal.aborted && !wasSystemErrorReported(error)) {
-				logSystem("error", { component: "sse", event: "sse.stream.failed", message: "SSE 流异常结束" }, error);
+				logSystem("error", { component: "sse", event: "sse.stream.failed", message: "SSE 流异常结束", plane }, error);
 			}
 		} finally {
 			signal.removeEventListener("abort", abort);
