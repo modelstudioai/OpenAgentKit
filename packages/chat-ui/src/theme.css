@@ -294,6 +294,8 @@
 	--kit-duration-base: 240ms;
 	/* 输入框失焦缩放态时长（模型体验 BailianBox scaleOnBlur 380ms）。 */
 	--kit-duration-scale: 380ms;
+	/* 回到底部缓动时长（模型体验 SCROLL_TO_BOTTOM_DURATION_MS 400ms）。 */
+	--kit-duration-scroll: 400ms;
 	--kit-animate-in: kit-fade-up var(--kit-duration-base) var(--kit-ease-out) both;
 	--kit-animate-overlay-in: kit-fade-in var(--kit-duration-fast) ease-out both;
 	--kit-animate-overlay-out: kit-fade-out var(--kit-duration-fast) ease-in both;

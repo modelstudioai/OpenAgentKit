@@ -30,12 +30,20 @@ function followMessageContent(viewport: HTMLElement, isEmpty: boolean) {
 	viewport.scrollTop = isEmpty ? 0 : viewport.scrollHeight;
 }
 
+/** 回到底部缓动时长：动效 token 冻结在 theme.css（模型体验稿 400ms），读不到时回落同值。 */
+function scrollDurationMs(viewport: HTMLElement): number {
+	const raw = Number.parseFloat(window.getComputedStyle(viewport).getPropertyValue("--kit-duration-scroll"));
+	return Number.isFinite(raw) && raw > 0 ? raw : 400;
+}
+
 const EMPTY_ANCHOR_TURNS: MessageAnchorTurn[] = [];
 
 /** 分窗渲染参数：行高未实测前按估算占位；窗口在视口上下各多渲染若干行吸收快速滚动。 */
 const VIRTUALIZE_THRESHOLD = 24;
-/** 底部判定的像素容差：followingRef 与回底按钮显隐共用同一公式。 */
+/** 贴死判定的像素容差：跟随恢复与几何缝共用同一公式。 */
 const BOTTOM_TOLERANCE_PX = 2;
+/** 回底按钮显隐阈值（模型体验稿 SCALE_OFF_THRESHOLD）：距底超过即显示，20px 容差内视为贴底。 */
+const BACK_BUTTON_THRESHOLD_PX = 20;
 const VIRTUAL_OVERSCAN = 6;
 const INITIAL_WINDOW = 60;
 const ROW_HEIGHT_ESTIMATE = 160;
@@ -456,7 +464,11 @@ export function MessageList({
 	const viewportRef = useRef<HTMLElement>(null);
 	const contentRef = useRef<HTMLDivElement>(null);
 	const followingRef = useRef(true);
-	// 回到底部按钮的显示条件；与 followingRef 同一公式，onScroll 内同步更新。
+	// 程序滚动最后写入的 scrollTop：区分「程序滚动」与「用户上滑」，缓动中间帧据此豁免判定。
+	const autoScrollTopRef = useRef(0);
+	// 回底缓动的 rAF 句柄；非 0 即「程序正在滚动」，期间瞬时贴底与按钮重显都被抑制。
+	const scrollAnimRef = useRef(0);
+	// 回到底部按钮的显示条件：距底超过 20px（模型体验稿阈值），与跟随判定（贴死 2px）分离。
 	const [atBottom, setAtBottom] = useState(true);
 	const anchorTurns = useMemo(
 		() => (anchorRail ? deriveAnchorTurns(messages) : EMPTY_ANCHOR_TURNS),
@@ -470,6 +482,14 @@ export function MessageList({
 		anchorRail,
 		virtual.offsetsRef,
 	);
+	// 流式追加走瞬时贴底（加动画会持续抖动）；缓动进行中不做瞬时贴底——动画每帧都在写
+	// scrollTop，瞬时赋值会被下一帧写回半路，表现为回弹抖动；途中新增的高度由缓动自己吸收。
+	const followBottom = useCallback(() => {
+		const viewport = viewportRef.current;
+		if (!viewport || scrollAnimRef.current) return;
+		followMessageContent(viewport, isEmpty);
+		autoScrollTopRef.current = viewport.scrollTop;
+	}, [isEmpty]);
 	const previousScrollKeyRef = useRef(scrollKey);
 	const previousLayoutRef = useRef<{
 		firstId: string | undefined;
@@ -489,7 +509,7 @@ export function MessageList({
 		const historyPrepended =
 			historyCursor !== previous?.historyCursor ||
 			messages.findIndex((message) => message.id === previous?.firstId) > 0;
-		if (autoScroll && followingRef.current) followMessageContent(viewport, isEmpty);
+		if (autoScroll && followingRef.current) followBottom();
 		else if (!isEmpty && previous && historyPrepended) {
 			// 向前分页只增加列表上方的内容，补偿新增高度，保留用户当前看到的消息。
 			viewport.scrollTop += viewport.scrollHeight - previous.height;
@@ -497,24 +517,60 @@ export function MessageList({
 		previousLayoutRef.current = { firstId: messages[0]?.id, height: viewport.scrollHeight, historyCursor };
 	});
 
+	// 卸载时停掉缓动帧，避免回调摸到已卸载的节点。
+	useEffect(() => () => cancelAnimationFrame(scrollAnimRef.current), []);
+
 	useEffect(() => {
 		const viewport = viewportRef.current;
 		const content = contentRef.current;
 		if (!active || !viewport || !content || !autoScroll || typeof ResizeObserver === "undefined") return;
 		// 图片加载、内容换行与窗口缩放也可能改变高度，不一定触发 React 渲染。
 		const observer = new ResizeObserver(() => {
-			if (followingRef.current) followMessageContent(viewport, isEmpty);
+			if (followingRef.current) followBottom();
 		});
 		observer.observe(content);
 		observer.observe(viewport);
 		return () => observer.disconnect();
-	}, [active, autoScroll, isEmpty]);
+	}, [active, autoScroll, followBottom]);
 
+	// 缓动自绘而不用 scrollTo({ behavior: "smooth" })：原生平滑滚动的目标位置在起点就定死，
+	// 而这期间代码块/图片可能继续撑高底部，目标算不准会停在半路；自绘每帧重算底部，
+	// 把这些高度变化吸收进同一段位移（模型体验稿同款 400ms ease-out cubic）。
 	const scrollToBottom = () => {
 		const viewport = viewportRef.current;
 		if (!viewport) return;
-		// 不置 followingRef：平滑滚动途中的 onScroll 会把它设回 false，到底后自然恢复跟随。
-		viewport.scrollTo({ top: viewport.scrollHeight, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+		cancelAnimationFrame(scrollAnimRef.current);
+		scrollAnimRef.current = 0;
+		if (prefersReducedMotion() || isEmpty || typeof requestAnimationFrame === "undefined") {
+			followMessageContent(viewport, isEmpty);
+			autoScrollTopRef.current = viewport.scrollTop;
+			return;
+		}
+		const from = viewport.scrollTop;
+		const duration = scrollDurationMs(viewport);
+		let start = 0;
+		const step = (ts: number) => {
+			const node = viewportRef.current;
+			if (!node) {
+				scrollAnimRef.current = 0;
+				return;
+			}
+			if (!start) start = ts;
+			const progress = Math.min(1, (ts - start) / duration);
+			const eased = 1 - (1 - progress) ** 3;
+			const to = node.scrollHeight - node.clientHeight;
+			node.scrollTop = from + (to - from) * eased;
+			autoScrollTopRef.current = node.scrollTop;
+			if (progress < 1) {
+				scrollAnimRef.current = requestAnimationFrame(step);
+				return;
+			}
+			scrollAnimRef.current = 0;
+			node.scrollTop = node.scrollHeight;
+			autoScrollTopRef.current = node.scrollTop;
+			setAtBottom(true);
+		};
+		scrollAnimRef.current = requestAnimationFrame(step);
 	};
 
 	return (
@@ -527,13 +583,25 @@ export function MessageList({
 					if (!active) return;
 					virtual.handleScroll();
 					const viewport = event.currentTarget;
-					// 缩放/分数像素几何下浏览器对 scrollHeight/clientHeight 取整，可留约 ≤2px 的
-					// 不可达缝隙；严格 >= 会让回底按钮在真底部永远显示，容差内视为已到底。
-					const next = isEmpty
-						? viewport.scrollTop <= 0
-						: viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= BOTTOM_TOLERANCE_PX;
-					followingRef.current = next;
-					setAtBottom(next);
+					const distanceFromBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
+					// 缓动中间帧还在半路时不据它重显按钮（表现为「点了回底按钮又冒出来」）；只允许到底时隐藏。
+					if (!scrollAnimRef.current || distanceFromBottom <= BACK_BUTTON_THRESHOLD_PX) {
+						setAtBottom(distanceFromBottom <= BACK_BUTTON_THRESHOLD_PX);
+					}
+					// 程序滚动的中间帧不参与「用户上滑」判定，否则缓动会把自己判成上滑而中断。
+					if (scrollAnimRef.current && distanceFromBottom > BOTTOM_TOLERANCE_PX) return;
+					if (distanceFromBottom <= BACK_BUTTON_THRESHOLD_PX) {
+						// 20px 容差内触控板的上滑头几个增量常落在容差内：只有「非用户上滑」或已贴死 2px
+						// 才恢复跟随，否则下一段流式增量会把视口拽回底部、和滚轮抢位置。
+						const scrolledUp = viewport.scrollTop < autoScrollTopRef.current - 1;
+						followingRef.current = !scrolledUp || distanceFromBottom <= BOTTOM_TOLERANCE_PX;
+						return;
+					}
+					// 内容增长（代码块/图片）会让程序滚动后的位置显得离底很远，
+					// 此时 scrollTop 仍是自动滚动写入的值，不能误判成用户上滑。
+					if (Math.abs(viewport.scrollTop - autoScrollTopRef.current) <= 1) return;
+					// 用户主动离底立即停止跟随：流式期间每个增量都会瞬时贴底，若继续跟随会和滚轮抢位置。
+					followingRef.current = false;
 				}}
 			>
 				<div

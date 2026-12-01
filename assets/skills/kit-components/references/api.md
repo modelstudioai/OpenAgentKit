@@ -1087,7 +1087,7 @@ export function MessageList({ messages, variant, onArtifactDownload, onArtifactO
 | `onFeedbackChange` | 否 | `((message: ChatMessage, value: ActionsFeedbackValue) => void) \| undefined` |
 | `strings` | 否 | `Partial<MessageListStrings> \| undefined` |
 
-<!-- source-sha256: 80c22106028e72273ddc0d29380fe03eb3fbf00837c24061f0a67411ac2b2e9f; doc-sha256: 8f73e7706168cde077440c1a133f7bae090ce7aef01a00c5d790c3e433a383ff -->
+<!-- source-sha256: b66f620107eecceb2e5c318ced3bd0b426385fd9e410cb89a774443e7ec40096; doc-sha256: 8f73e7706168cde077440c1a133f7bae090ce7aef01a00c5d790c3e433a383ff -->
 
 ## MessageHeader
 
