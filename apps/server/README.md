@@ -52,8 +52,10 @@ node apps/server/dist/bin.js
 `pnpm dev`、`pnpm start:dev` 与单独的 `pnpm --filter ... dev` 都读取仓库根 `.env.development`。
 `pnpm dev` 和 filter 开发脚本在 `KIT_ENV` 不是 development 时退出。`pnpm start:dev` 由 cross-env 写成 development。
 `pnpm start`、`node apps/server/dist/bin.js` 与 `pnpm --filter @openagentpack/kit-server start` 读取 `.env.production`。
-这三条生产入口不跟随壳层 `KIT_ENV`，也不复制旧 `.env`。`ADMIN_TOKEN=change-me` 时退出。
-测试进程设置 `KIT_ENV_FILE=off` 后不再读取模式文件。
+这三条生产入口不跟随壳层 `KIT_ENV`，也不复制旧 `.env`。读到的配置传给 `loadConfig`，不写回 `process.env`。
+只有入口位于仓库 `apps/server/` 时才读取模式文件，因此 checkout 里的发行包副本不会用到仓库的 `.env.production`。
+除 `KIT_ENV=development` 外，`ADMIN_TOKEN=change-me` 时退出。
+测试进程设置 `KIT_ENV_FILE=off` 后不再读取模式文件。`pnpm start` 遇到该开关会退出并要求取消它。
 旧 `.env` 只在开发命令发现模式文件缺失时复制一次。
 
 ## 常用配置
@@ -163,7 +165,8 @@ Realm 就绪后以 `tsx watch` 启动 Kit Server。先在 Keycloak 创建员工�
 也可以用 `$kit-database` 让 coding agent 按项目配置接入数据库并核对启动结果。[数据库接入 Skill](../../assets/skills/kit-database/SKILL.md)
 
 默认启动使用 `KIT_DATA_DIR/kit.sqlite`。未设置时，仓库内启动使用仓库根 `.data`。
-若升级前的库仍在 `apps/server/.data/kit.sqlite`，而仓库根还没有库，开发启动会打印一次两条路径，不会自动搬库。
+升级前包级 dev 的当前目录是 `apps/server`，相对路径会落到包目录下。开发启动发现该旧目录已有 `kit.sqlite`、
+而本次打开的是另一个目录时，打印两处路径，不会自动搬库；新库已经存在时同样提示。生产启动不提示。
 如需外部数据库，先创建 Kit 专用库，并授予连接账户
 在该库中建表和读写的权限。在 `.env.development`、`.env.production` 或服务端进程环境中设置以下一组变量，重启后会在所选库中初始化表结构。
 
@@ -236,8 +239,8 @@ pnpm --filter @openagentpack/kit-server test
 pnpm gen:openapi          # 改了路由后重新生成 openapi.json
 ```
 
-真实 Cloud 验证默认跳过，使用 `KIT_LIVE=1` 与 `.env.development` 或 `.env.production` 中的测试凭据显式开启；测试资源
-使用唯一前缀并在结束后清理。
+真实 Cloud 验证默认跳过，使用 `KIT_LIVE=1` 显式开启。smoke、cleanup 与 record 默认读取仓库根 `.env.development`，
+`KIT_ENV=production` 时改读 `.env.production`。相对路径相对仓库根，非空文件值覆盖 shell。测试资源使用唯一前缀并在结束后清理。
 
 ## 相关文档
 

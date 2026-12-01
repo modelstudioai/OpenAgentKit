@@ -33,9 +33,10 @@ development 时退出。其他值在启动前失败。文件选择不看 `NODE_E
 相对 `KIT_DATA_DIR` 与 `KIT_EVAL_WORKSPACES` 只相对仓库根解析一次，绝对路径使用 `path.isAbsolute` 判断。
 未设置 `KIT_DATA_DIR` 时使用仓库根 `.data`。合并结果只传给子进程。旧 `.env` 的一次性复制只发生在开发命令，
 复制先写同目录临时文件再链接到目标名。直接运行 `node apps/server/dist/bin.js` 或包级 `start` 同样固定为
-production，不复制旧文件，也不跟随壳层 `KIT_ENV`。`KIT_ENV_FILE=off` 时不读取模式文件。生产入口发现
-`ADMIN_TOKEN=change-me` 时退出。开发启动若发现 `apps/server/.data/kit.sqlite` 而仓库根 `.data` 还没有库，
-只打印一次路径提示，不搬动数据库。
+production，不复制旧文件，也不跟随壳层 `KIT_ENV`。合并结果传给 `loadConfig`，不写回 `process.env`。
+只有入口位于该仓库 `apps/server/` 时才读取模式文件；放在 checkout 其他目录的发行包只使用平台环境。
+`KIT_ENV_FILE=off` 或父进程已装入环境时不再读取。除 `KIT_ENV=development` 外，`ADMIN_TOKEN=change-me` 会退出。
+开发启动若发现升级前包目录中的 `kit.sqlite` 与本次打开的目录不同，打印两处路径，不搬动数据库。生产启动不提示。
 
 macOS 和 Linux 的开发入口在认证模式与 issuer 未配置时启动本地 Keycloak。
 发行包按需下载和校验，Realm 和客户端就绪后再启动 Kit Server。连接参数作为环境变量传给
@@ -334,8 +335,9 @@ location / { try_files $uri $uri/ /index.html; }
 Turbopack 编译进程的临时监听端口；文档站自身的开发及默认构建命令保持原配置。
 
 发布产物不复制 `.env`、`.env.development`、`.env.production` 或本地数据库；凭据由部署环境仅向后端注入。
-发行包没有仓库 `scripts/` 时，服务端沿用平台已经注入的环境，不再查找配置文件。平台注入的
-`ADMIN_TOKEN=change-me` 同样拒绝启动。加载器文件存在但解析失败时，错误继续抛出，不当成发行包回退。
+服务端只在入口位于仓库 `apps/server/` 时读取模式文件。发行包，包括解压到 checkout 子目录的副本，只使用平台环境。
+平台注入的 `ADMIN_TOKEN=change-me` 在非 development 进程中拒绝启动。加载器位于 `apps/server` 但解析失败时，
+错误继续抛出，不当成发行包回退。
 数据目录与本地资源必须位于持久化磁盘，独立于可替换的代码产物，并避免并发启动多个写实例。
 
 ## Server 内部结构

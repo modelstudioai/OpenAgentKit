@@ -2,7 +2,11 @@ import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { loadConfig } from "./config.ts";
-import { isMissingLoaderModule, rejectPlaceholderAdminToken } from "./monorepo-env.ts";
+import {
+	isMissingLoaderModule,
+	isRepoServerEntry,
+	rejectPlaceholderAdminTokenUnlessDevelopment,
+} from "./monorepo-env.ts";
 import { openKitServices } from "./services/index.ts";
 
 type EnvLoader = {
@@ -10,25 +14,32 @@ type EnvLoader = {
 };
 
 /**
- * 仓库内生产入口读取 .env.production，不复制旧 .env，也不跟随壳层 KIT_ENV。
- * KIT_ENV_FILE=off 或父进程已装入环境时不再读取。发行包没有 scripts/ 时沿用平台环境。
+ * 仓库内 apps/server 入口读取 .env.production，不复制旧 .env，也不跟随壳层 KIT_ENV。
+ * 结果只传给 loadConfig，不写回 process.env。
+ * KIT_ENV_FILE=off、父进程已装入，或入口不在 apps/server 时，只使用当前进程环境。
+ * 除 KIT_ENV=development 外，占位令牌 change-me 一律拒绝。
  */
-async function loadMonorepoEnv() {
-	if (process.env.KIT_ENV_FILE === "off" || process.env.KIT_ENV_LOADED === "1") return;
+async function loadMonorepoEnv(): Promise<NodeJS.ProcessEnv> {
+	const source = process.env;
+	const binPath = fileURLToPath(import.meta.url);
+	const root = fileURLToPath(new URL("../../..", import.meta.url));
+	if (source.KIT_ENV_FILE === "off" || source.KIT_ENV_LOADED === "1" || !isRepoServerEntry(binPath, root)) {
+		rejectPlaceholderAdminTokenUnlessDevelopment(source);
+		return source;
+	}
 	const loaderUrl = new URL("../../../scripts/load-env.mjs", import.meta.url);
 	try {
 		const loader = (await import(loaderUrl.href)) as EnvLoader;
-		const root = fileURLToPath(new URL("../../..", import.meta.url));
-		const loaded = loader.loadProductionEnv({ root, env: process.env });
-		Object.assign(process.env, loaded.env);
+		return loader.loadProductionEnv({ root, env: source }).env;
 	} catch (error) {
 		if (!isMissingLoaderModule(error, loaderUrl)) throw error;
-		rejectPlaceholderAdminToken(process.env);
+		rejectPlaceholderAdminTokenUnlessDevelopment(source);
+		return source;
 	}
 }
 
-await loadMonorepoEnv();
-const config = loadConfig();
+const startupEnv = await loadMonorepoEnv();
+const config = loadConfig(startupEnv);
 const services = await openKitServices(config);
 const app = createApp(services);
 

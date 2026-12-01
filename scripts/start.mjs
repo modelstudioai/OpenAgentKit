@@ -165,6 +165,15 @@ async function startProduction(root) {
 	if (process.argv.length > 2) {
 		throw new Error("生产启动不接受参数。开发进程请使用 pnpm start:dev。");
 	}
+	// 这两个开关会让加载器不读文件。根命令的合同是必须读取 .env.production。
+	// biome-ignore lint/suspicious/noUndeclaredEnvVars: 根启动命令读取测试开关，不参与 Turbo 缓存。
+	if (process.env.KIT_ENV_FILE === "off") {
+		throw new Error("pnpm start 必须读取 .env.production。请取消 KIT_ENV_FILE=off 后重试。");
+	}
+	// biome-ignore lint/suspicious/noUndeclaredEnvVars: 根启动命令读取父进程装入标记，不参与 Turbo 缓存。
+	if (process.env.KIT_ENV_LOADED === "1") {
+		throw new Error("pnpm start 必须自行读取 .env.production。请取消 KIT_ENV_LOADED 后重试。");
+	}
 	// 生产启动不复制旧 .env，避免用过期凭据写出 .env.production 或 .env.development。
 	if (!existsSync(join(root, ".env.production"))) {
 		throw new Error(

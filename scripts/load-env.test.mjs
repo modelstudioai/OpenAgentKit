@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import path, { join } from "node:path";
 import { test } from "node:test";
-import { loadLocalEnv, loadProductionEnv, publishNewFile, warnLegacyDataDir } from "./load-env.mjs";
+import { loadLocalEnv, loadModeFile, loadProductionEnv, publishNewFile, warnLegacyDataDir } from "./load-env.mjs";
 
 function fixture(t) {
 	const root = mkdtempSync(join(tmpdir(), "kit-env-test-"));
@@ -190,15 +190,18 @@ test("直接生产加载固定 production，不复制旧 .env，并拒绝 change
 test("生产文件中的空管理员令牌保留平台注入值", (t) => {
 	const root = fixture(t);
 	writeFileSync(join(root, ".env.production"), "ADMIN_TOKEN=\nPORT=8787\n");
+	const source = { KIT_ENV: "development", ADMIN_TOKEN: "platform-token", PORT: "9" };
 	const loaded = loadProductionEnv({
 		root,
-		env: { KIT_ENV: "development", ADMIN_TOKEN: "platform-token", PORT: "9" },
+		env: source,
 	});
 	assert.equal(loaded.skipped, false);
 	assert.equal(loaded.mode, "production");
 	assert.equal(loaded.env.ADMIN_TOKEN, "platform-token");
 	assert.equal(loaded.env.PORT, "8787");
 	assert.equal(loaded.env.KIT_ENV, "production");
+	assert.equal(source.PORT, "9");
+	assert.equal(Object.hasOwn(source, "KIT_ENV_LOADED"), false);
 });
 
 test("KIT_ENV_FILE=off 保留测试注入的端口、网关和数据目录", (t) => {
@@ -237,7 +240,7 @@ test("Windows 盘符和 UNC 不再拼到仓库根", (t) => {
 	assert.equal(again.env.KIT_EVAL_WORKSPACES, loaded.env.KIT_EVAL_WORKSPACES);
 });
 
-test("旧包目录已有库且仓库根还没有库时只提示，不搬动", (t) => {
+test("旧包目录已有库时提示两处路径，新库已存在也提示，不搬动", (t) => {
 	const root = fixture(t);
 	const legacy = join(root, "apps/server/.data");
 	mkdirSync(legacy, { recursive: true });
@@ -254,10 +257,53 @@ test("旧包目录已有库且仓库根还没有库时只提示，不搬动", (t
 	assert.equal(readFileSync(join(legacy, "kit.sqlite"), "utf8"), "legacy");
 	mkdirSync(join(root, ".data"), { recursive: true });
 	writeFileSync(join(root, ".data", "kit.sqlite"), "current");
+	const again = [];
 	assert.equal(
-		warnLegacyDataDir(root, env, () => assert.fail("新库已存在时不再提示")),
+		warnLegacyDataDir(root, env, (line) => again.push(line)),
+		true,
+	);
+	assert.match(again[0], /apps\/server\/\.data/);
+	assert.equal(readFileSync(join(legacy, "kit.sqlite"), "utf8"), "legacy");
+	assert.equal(readFileSync(join(root, ".data", "kit.sqlite"), "utf8"), "current");
+});
+
+test("自定义相对目录的旧库也会提示，绝对路径不提示", (t) => {
+	const root = fixture(t);
+	const legacy = join(root, "apps/server/tenant");
+	mkdirSync(legacy, { recursive: true });
+	writeFileSync(join(legacy, "kit.sqlite"), "legacy");
+	const lines = [];
+	assert.equal(
+		warnLegacyDataDir(root, { KIT_DATA_DIR: join(root, "tenant") }, (line) => lines.push(line)),
+		true,
+	);
+	assert.match(lines[0], /apps\/server\/tenant/);
+	assert.match(lines[0], /KIT_DATA_DIR 设为 apps\/server\/tenant/);
+	assert.equal(existsSync(join(root, "tenant", "kit.sqlite")), false);
+	assert.equal(
+		warnLegacyDataDir(root, { KIT_DATA_DIR: "/var/kit-data" }, () => assert.fail("绝对路径没有发生迁移")),
 		false,
 	);
+});
+
+test("loadModeFile 默认读 development，生产开关读 production，且不改调用方", (t) => {
+	const root = fixture(t);
+	writeFileSync(join(root, ".env"), "ADMIN_TOKEN=from-legacy\n");
+	writeFileSync(join(root, ".env.development"), "BAILIAN_API_KEY=from-dev\nKIT_DATA_DIR=tenant\n");
+	writeFileSync(join(root, ".env.production"), "BAILIAN_API_KEY=from-prod\n");
+	const source = { BAILIAN_API_KEY: "from-shell", KIT_LIVE_PREFIX: "kit-live-test" };
+	const development = loadModeFile({ root, env: source, log: () => {} });
+	assert.equal(development.env.BAILIAN_API_KEY, "from-dev");
+	assert.equal(development.env.KIT_DATA_DIR, join(root, "tenant"));
+	assert.equal(development.env.KIT_LIVE_PREFIX, "kit-live-test");
+	assert.equal(development.env.KIT_ENV, "development");
+	assert.equal(source.BAILIAN_API_KEY, "from-shell");
+	assert.equal(Object.hasOwn(source, "KIT_ENV_LOADED"), false);
+	assert.equal(read(root, ".env.development"), "BAILIAN_API_KEY=from-dev\nKIT_DATA_DIR=tenant\n");
+	assert.equal(read(root, ".env"), "ADMIN_TOKEN=from-legacy\n");
+	const production = loadModeFile({ root, env: { ...source, KIT_ENV: "production" }, log: () => {} });
+	assert.equal(production.mode, "production");
+	assert.equal(production.env.BAILIAN_API_KEY, "from-prod");
 });
 
 test("Node 只有在加载器文件本身缺失时给出相同的 error.url", async () => {

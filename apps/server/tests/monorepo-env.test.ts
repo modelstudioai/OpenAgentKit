@@ -1,9 +1,14 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import path, { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { isMissingLoaderModule, rejectPlaceholderAdminToken } from "../src/monorepo-env.ts";
+import {
+	isMissingLoaderModule,
+	isRepoServerEntry,
+	rejectPlaceholderAdminToken,
+	rejectPlaceholderAdminTokenUnlessDevelopment,
+} from "../src/monorepo-env.ts";
 
 describe("monorepo env loader errors", () => {
 	it("只有 error.url 等于加载器地址时才回退", () => {
@@ -40,5 +45,24 @@ describe("monorepo env loader errors", () => {
 		expect(() => rejectPlaceholderAdminToken({ ADMIN_TOKEN: " change-me " })).toThrow(/change-me/);
 		expect(() => rejectPlaceholderAdminToken({ ADMIN_TOKEN: "platform-token" })).not.toThrow();
 		expect(() => rejectPlaceholderAdminToken({})).not.toThrow();
+	});
+
+	it("只有 development 可以沿用占位令牌", () => {
+		expect(() =>
+			rejectPlaceholderAdminTokenUnlessDevelopment({ KIT_ENV: "development", ADMIN_TOKEN: "change-me" }),
+		).not.toThrow();
+		expect(() => rejectPlaceholderAdminTokenUnlessDevelopment({ ADMIN_TOKEN: "change-me" })).toThrow(/change-me/);
+		expect(() =>
+			rejectPlaceholderAdminTokenUnlessDevelopment({ KIT_ENV: "production", ADMIN_TOKEN: "change-me" }),
+		).toThrow(/change-me/);
+	});
+
+	it("只有 apps/server 下的入口才读取仓库配置", () => {
+		expect(isRepoServerEntry("/repo/apps/server/dist/bin.js", "/repo")).toBe(true);
+		expect(isRepoServerEntry("/repo/apps/server/src/bin.ts", "/repo")).toBe(true);
+		expect(isRepoServerEntry("/repo/release/server/dist/bin.js", "/repo")).toBe(false);
+		expect(isRepoServerEntry("/repo/.scratch/releases/kit-1/server/dist/bin.js", "/repo")).toBe(false);
+		expect(isRepoServerEntry("D:\\repo\\apps\\server\\dist\\bin.js", "D:\\repo", path.win32)).toBe(true);
+		expect(isRepoServerEntry("D:\\repo\\release\\server\\dist\\bin.js", "D:\\repo", path.win32)).toBe(false);
 	});
 });

@@ -299,6 +299,18 @@ test("KIT_ENV=production 只构建并启动服务端，且读取 .env.production
 	assert.equal(result.trace.filter((entry) => entry.stage === "dev").length, 1);
 });
 
+test("KIT_ENV_FILE=off 时生产启动说明必须读取文件，不把跳过误报为缺少文件", (t) => {
+	const result = runDev(t, [], {
+		entry: "start",
+		files: { ".env.production": "ADMIN_TOKEN=from-prod\n" },
+		inheritedEnv: { KIT_ENV: "production", KIT_ENV_FILE: "off" },
+	});
+	assert.equal(result.status, 1);
+	assert.match(result.stderr, /请取消 KIT_ENV_FILE=off/);
+	assert.equal(result.stderr.includes("缺少 .env.production"), false);
+	assert.deepEqual(result.trace, []);
+});
+
 test("KIT_ENV=production 缺少 .env.production 时失败，不引导也不构建", (t) => {
 	const result = runDev(t, [], { entry: "start", inheritedEnv: { KIT_ENV: "production" } });
 	assert.equal(result.status, 1);

@@ -1,6 +1,7 @@
 /**
  * 清理历次 live 验证残留：遍历 .data/kit-live-*.state.json，按 state 销毁远端资源。
  * 运行：KIT_LIVE=1 pnpm --filter @openagentpack/kit-server exec tsx tests/live/cleanup.ts
+ * 凭据来源与 smoke 相同：默认仓库根 .env.development，KIT_ENV=production 时改读 .env.production。
  */
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -15,8 +16,10 @@ import {
 	resolveProjectConfigFromObject,
 } from "@openagentpack/sdk";
 import { loadConfig, redactSecrets } from "../../src/config.ts";
+import { loadLiveEnv } from "./env.ts";
 
-const config = loadConfig({ ...process.env, KIT_GATEWAY: "sdk" });
+const env = await loadLiveEnv();
+const config = loadConfig({ ...env, KIT_GATEWAY: "sdk" });
 if (!config.bailian) throw new Error("缺少凭据");
 const providerConfig: Record<string, unknown> = { api_key: config.bailian.apiKey };
 if (config.bailian.baseUrl) providerConfig.base_url = config.bailian.baseUrl;

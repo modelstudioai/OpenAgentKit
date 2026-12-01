@@ -112,8 +112,12 @@ export function loadLocalEnv({
 	const file = path.join(root, filename);
 	const present = existsSync(file);
 	const local = present ? parseEnv(readFileSync(file, "utf8")) : {};
+	// 模式由启动器选定。文件里的 KIT_ENV 不参与覆盖，避免子进程和实际读取的文件不一致。
+	delete local.KIT_ENV;
 	const { env, overridden } = applyLocalEnv(source, local);
 	resolveRepoPaths(root, env, pathApi);
+	// 子进程靠这个值区分开发与生产。文件里的同名项不能改掉本次已经选定的模式。
+	env.KIT_ENV = mode;
 	env.KIT_ENV_LOADED = "1";
 	if (created.length) log(`[env] 已从 .env 复制到 ${created.join("、")}。`);
 	if (overridden.length) log(`[env] ${filename} 覆盖了 shell 同名变量：${overridden.join(", ")}`);
@@ -137,17 +141,36 @@ export function loadProductionEnv({ root, env: source, log = console.log, pathAp
 	return { ...loaded, skipped: false };
 }
 
-/** 开发启动发现升级前的包目录数据库时只提示，不搬库。 */
+/**
+ * 一次性命令读取所选模式文件。不复制旧 .env，也不修改调用方对象。
+ * 未设置 KIT_ENV 时读取 development。
+ */
+export function loadModeFile({ root, env: source = process.env, log = () => {} } = {}) {
+	const requested = source.KIT_ENV?.trim() || "development";
+	return loadLocalEnv({
+		root,
+		defaultMode: "development",
+		env: { ...source, KIT_ENV: requested },
+		migrate: false,
+		log,
+	});
+}
+
+/**
+ * 开发启动发现升级前包目录里的库，且本次会打开另一个目录时提示。不搬库。
+ * 旧的包级 dev 以 apps/server 为当前目录，相对路径因此比现在少一层仓库根。
+ */
 export function warnLegacyDataDir(root, env, log = console.warn) {
 	const current = env.KIT_DATA_DIR;
-	const legacyDirectory = path.join(root, "apps/server/.data");
+	if (!current) return false;
+	const relative = path.relative(root, current);
+	if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return false;
+	const legacyDirectory = path.resolve(root, "apps/server", relative);
+	if (path.resolve(legacyDirectory) === path.resolve(current)) return false;
 	const legacyDatabase = path.join(legacyDirectory, "kit.sqlite");
-	const currentDatabase = current ? path.join(current, "kit.sqlite") : "";
-	if (!current || current !== path.join(root, ".data") || !existsSync(legacyDatabase) || existsSync(currentDatabase)) {
-		return false;
-	}
+	if (!existsSync(legacyDatabase)) return false;
 	log(
-		`[env] 发现旧数据库 ${legacyDatabase}。本次将使用 ${current}。要沿用旧库，请把 KIT_DATA_DIR 设为 apps/server/.data 后重新启动。`,
+		`[env] 发现旧数据库 ${legacyDatabase}。本次将使用 ${current}。要沿用旧库，请把 KIT_DATA_DIR 设为 ${path.relative(root, legacyDirectory)} 后重新启动。`,
 	);
 	return true;
 }

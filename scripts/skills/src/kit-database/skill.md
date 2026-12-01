@@ -20,7 +20,8 @@ KIT_DATA_DIR=.data
 
 库文件为 `KIT_DATA_DIR/kit.sqlite`。仓库内启动把相对路径解析到仓库根；未设置时使用仓库根 `.data`。
 发行包没有仓库脚本时，相对路径相对服务进程的工作目录。接续已有 SQLite 时，把 `KIT_DATA_DIR` 指到现有
-`kit.sqlite` 所在目录。升级前若库在 `apps/server/.data`，开发启动只会提示该路径，不会自动搬库。
+`kit.sqlite` 所在目录。升级前包级 dev 以 `apps/server` 为当前目录。开发启动发现旧的相对位置已有
+`kit.sqlite`、而本次会打开另一个目录时，只打印两处路径，不搬库。生产启动不提示。
 
 ## MySQL
 
