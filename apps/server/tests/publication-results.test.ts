@@ -1,8 +1,11 @@
 import { setDefaultFetch } from "@openagentpack/sdk";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { captureSystemLogs } from "./helpers/system-log.ts";
 import { fixture } from "./helpers/yaml-draft.ts";
 
 it("发布进度写入失败后仍保存发布结果并完成批次", async () => {
+	const logs = captureSystemLogs();
+	onTestFinished(logs.restore);
 	const t = await fixture();
 	const draft = await t.create();
 	await t.agent(draft);
@@ -20,6 +23,11 @@ it("发布进度写入失败后仍保存发布结果并完成批次", async () =
 	const operation = await t.wait((await t.publish(draft, await t.plan(draft))).operation_id);
 	expect(failedProgressWrites).toBe(1);
 	expect(operation).toMatchObject({ status: "succeeded", publication: { outcome: "succeeded" } });
+	expect(
+		logs.entries.filter(
+			(entry) => entry.operation_id === operation.operation_id && entry.event === "publication.failed",
+		),
+	).toEqual([]);
 	expect(await t.value(`/api/admin/resource-drafts/${draft.draft_id}`)).toMatchObject({
 		status: "published",
 		resources: [{ type: "agent" }],
@@ -27,7 +35,49 @@ it("发布进度写入失败后仍保存发布结果并完成批次", async () =
 	});
 });
 
+it("发布成功后 Operation 终态写入失败记录本地持久化错误，保留已发布回执", async () => {
+	const logs = captureSystemLogs();
+	onTestFinished(logs.restore);
+	const t = await fixture();
+	const draft = await t.create();
+	await t.agent(draft);
+	t.db.exec(`CREATE TEMP TRIGGER reject_operation_success BEFORE UPDATE OF status ON kit_operations
+		WHEN NEW.status = 'succeeded' BEGIN SELECT RAISE(ABORT, 'private operation storage failure'); END`);
+	const operation = await t.wait((await t.publish(draft, await t.plan(draft))).operation_id);
+	expect(operation).toMatchObject({ status: "failed", publication: { outcome: "succeeded" } });
+	expect(await t.value(`/api/admin/resource-drafts/${draft.draft_id}`)).toMatchObject({ status: "published" });
+	const entries = logs.entries.filter((entry) => entry.operation_id === operation.operation_id);
+	expect(entries).toEqual([
+		expect.objectContaining({
+			component: "operation",
+			event: "operation.persist_failed",
+			phase: "done",
+			outcome: "succeeded",
+		}),
+	]);
+	expect(JSON.stringify(entries)).not.toContain("private operation storage failure");
+});
+
+it("只有发布长任务记录发布失败，缺少结构化结果时保留未知状态", async () => {
+	const logs = captureSystemLogs();
+	onTestFinished(logs.restore);
+	const t = await fixture();
+	const fail = async () => {
+		throw new Error("private operation error");
+	};
+	const publication = await t.services.runner.run({ kind: "resourceDraft.publish", fn: fail });
+	const other = await t.services.runner.run({ kind: "other", fn: fail });
+	expect((await t.wait(publication)).status).toBe("failed");
+	expect((await t.wait(other)).status).toBe("failed");
+	expect(logs.entries.filter((entry) => entry.event === "publication.failed")).toEqual([
+		expect.objectContaining({ operation_id: publication, phase: "run", outcome: "unknown", error_code: "internal" }),
+	]);
+	expect(JSON.stringify(logs.entries)).not.toContain("private operation error");
+});
+
 it("Vault 已创建但凭据失败时持久保留已知 ID，不将未完成资源写成完整 State 或允许重发", async () => {
+	const logs = captureSystemLogs();
+	onTestFinished(logs.restore);
 	const calls: string[] = [];
 	setDefaultFetch(async (input, init) => {
 		const path = new URL(String(input)).pathname.replace("/api/v1/agentstudio", "");
@@ -64,6 +114,23 @@ it("Vault 已创建但凭据失败时持久保留已知 ID，不将未完成资�
 	});
 	expect(JSON.stringify(operation)).not.toContain("private credential response");
 	expect(JSON.stringify(operation)).not.toContain("private fixture credential");
+	const entries = logs.entries.filter((entry) => entry.operation_id === operation.operation_id);
+	expect(entries).toEqual([
+		expect.objectContaining({
+			level: "error",
+			component: "publication",
+			event: "publication.failed",
+			plane: "control",
+			outcome: "unknown",
+			phase: "execute",
+			error_code: "resource.provider_failed",
+			provider_status: 400,
+		}),
+	]);
+	const systemOutput = JSON.stringify(logs.entries);
+	for (const secret of ["private credential response", "private fixture credential", "vault_created"]) {
+		expect(systemOutput).not.toContain(secret);
+	}
 	expect(JSON.parse((await t.document(draft.draft_id))!.sdk_state_json).resources).toEqual([]);
 	expect((await t.document(draft.draft_id))?.proof_json).toBeNull();
 	await t.restart();

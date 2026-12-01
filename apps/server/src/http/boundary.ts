@@ -22,6 +22,7 @@ import type { MemberAuthService } from "../service/shared/member-auth.ts";
 import type { OidcAuthService } from "../service/shared/oidc-auth.ts";
 import type { Metrics } from "../utils/metrics.ts";
 import type { RateLimiter } from "../utils/rate-limit.ts";
+import { logSystem, wasSystemErrorReported } from "../utils/system-log.ts";
 import { createOriginMatcher, DEFAULT_CORS_ORIGINS, type OriginMatcher } from "./cors.ts";
 import { bindDraftResources, filterDraftResponse } from "./draft-boundary.ts";
 import { resolveAdminIdentity, resolveIdentity } from "./identity.ts";
@@ -120,7 +121,13 @@ function recordRequest(request: KitRequest, response: ServerResponse, services: 
 	});
 }
 
-function sendError(error: unknown, response: ServerResponse) {
+function requestPlane(path: string | undefined) {
+	if (path?.startsWith("/api/kit/") || path?.startsWith("/api/admin/debug/")) return "runtime";
+	if (path?.startsWith("/api/admin/")) return "control";
+	return undefined;
+}
+
+function sendError(error: unknown, response: ServerResponse, path: string | undefined) {
 	if (response.headersSent) {
 		response.end();
 		return;
@@ -135,8 +142,20 @@ function sendError(error: unknown, response: ServerResponse) {
 	else if (error instanceof HttpException && error.getStatus() === 404) {
 		failure = new KitError("not_found", "路由不存在");
 	} else {
-		console.error("[kit-server]", redactSecrets(error instanceof Error ? error.message : String(error)));
 		failure = new KitError("internal", "服务端内部错误");
+	}
+	if (failure.status >= 500 && !wasSystemErrorReported(error)) {
+		logSystem(
+			"error",
+			{
+				component: "http",
+				event: "http.request.failed",
+				message: "处理 HTTP 请求失败",
+				plane: requestPlane(path),
+				error_code: failure.code,
+			},
+			error,
+		);
 	}
 	const body = failure.toBody();
 	body.error.message = redactSecrets(body.error.message);
@@ -147,7 +166,8 @@ function sendError(error: unknown, response: ServerResponse) {
 @Catch()
 class KitExceptionFilter implements ExceptionFilter {
 	catch(error: unknown, host: ArgumentsHost) {
-		sendError(error, host.switchToHttp().getResponse());
+		const http = host.switchToHttp();
+		sendError(error, http.getResponse(), http.getRequest<HttpRequest>().route?.path);
 	}
 }
 
@@ -185,7 +205,7 @@ export function installHttpBoundary(app: INestApplication, services: HttpBoundar
 			}
 			next();
 		} catch (error) {
-			sendError(error, response);
+			sendError(error, response, request.path);
 		}
 	});
 }

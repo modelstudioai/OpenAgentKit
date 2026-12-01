@@ -14,6 +14,7 @@ import { KIT_CONFIG, KIT_METRICS, KIT_RATE_LIMITER } from "../utils/injection-to
 import type { Metrics } from "../utils/metrics.ts";
 import type { RateLimiter } from "../utils/rate-limit.ts";
 import { httpModules, publicControllers, routeControllers } from "./http-controllers.ts";
+import { nestSystemLogger } from "./system-logging.ts";
 
 export async function createHttpApplication(
 	runtime: DynamicModule,
@@ -50,7 +51,11 @@ export async function createHttpApplication(
 		adapter.getInstance().set("case sensitive routing", true);
 		adapter.getInstance().set("strict routing", true);
 		adapter.getInstance().disable("x-powered-by");
-		app = await NestFactory.create(AppModule, adapter, { bodyParser: false, abortOnError: false, logger: false });
+		app = await NestFactory.create(AppModule, adapter, {
+			bodyParser: false,
+			abortOnError: false,
+			logger: nestSystemLogger,
+		});
 		sessions = app.get(SessionService);
 		installHttpBoundary(
 			app,

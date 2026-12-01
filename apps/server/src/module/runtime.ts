@@ -48,6 +48,7 @@ import {
 } from "../utils/injection-tokens.ts";
 import { createGateway } from "./gateways.ts";
 import { connectDatabase, createInfrastructure, type Infrastructure } from "./infrastructure.ts";
+import { startupPhase } from "./system-logging.ts";
 
 const sharedServices = [
 	AuditService,
@@ -234,7 +235,7 @@ class KitRuntimeModule {}
 
 export async function createManagedRuntime(config: ServerConfig) {
 	if (config.authMode === "oidc" && !config.oidc) throw new Error("缺少 Keycloak OIDC 配置");
-	const database = await connectDatabase(config);
+	const database = await startupPhase("database", () => connectDatabase(config));
 	try {
 		const core = createInfrastructure(config, database);
 		const module: DynamicModule = {

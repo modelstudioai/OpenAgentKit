@@ -6,11 +6,14 @@ import type { MemberAuthView, MemberLoginResult } from "@openagentkit/sdk/protoc
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config.ts";
 import { streamSession } from "../src/http/session-stream.ts";
+import { streamResponse } from "../src/http/sse.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { MEMBER_SESSION_TTL_MS } from "../src/utils/identity-types.ts";
 import { signJwt } from "../src/utils/jwt.ts";
+import { logSystem } from "../src/utils/system-log.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
+import { captureSystemLogs } from "./helpers/system-log.ts";
 
 const dispose: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
@@ -87,7 +90,7 @@ describe("本地成员认证", () => {
 		});
 		expect(loginResponse.status).toBe(200);
 		const sensitive = "private-marker";
-		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+		const logged = captureSystemLogs();
 		try {
 			const response = await app.request("/api/kit/auth/login", {
 				method: "POST",
@@ -98,9 +101,9 @@ describe("本地成员认证", () => {
 			const body = await response.text();
 			expect(JSON.parse(body)).toMatchObject({ error: { code: "invalid_request", message: "JSON 请求体格式无效" } });
 			expect(body).not.toContain(sensitive);
-			expect(JSON.stringify(logged.mock.calls)).not.toContain(sensitive);
+			expect(logged.entries).toEqual([]);
 		} finally {
-			logged.mockRestore();
+			logged.restore();
 		}
 	});
 
@@ -113,11 +116,41 @@ describe("本地成员认证", () => {
 			started();
 			yield { type: "ping", data: { t: 1 } };
 		});
-		const cancelled = response.body!.cancel();
-		connection.abort();
-		await cancelled;
-		await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
-		expect(started).not.toHaveBeenCalled();
+		const log = captureSystemLogs();
+		try {
+			const cancelled = response.body!.cancel();
+			connection.abort();
+			await cancelled;
+			await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+			expect(started).not.toHaveBeenCalled();
+			expect(log.entries).toEqual([]);
+		} finally {
+			log.restore();
+		}
+	});
+
+	it("SSE 传输记录未知错误，向上传递的已记录故障只保留最初一条", async () => {
+		const sensitive = "private-stream-content";
+		const log = captureSystemLogs();
+		try {
+			const unknown = streamResponse(new AbortController().signal, async () => {
+				throw new Error(sensitive);
+			});
+			await unknown.text();
+			const reported = streamResponse(new AbortController().signal, async () => {
+				const error = new Error(sensitive);
+				logSystem("error", { component: "provider", event: "provider.call.failed", message: "上游调用失败" }, error);
+				throw error;
+			});
+			await reported.text();
+			expect(log.entries).toMatchObject([
+				{ level: "error", event: "sse.stream.failed" },
+				{ level: "error", event: "provider.call.failed" },
+			]);
+			expect(JSON.stringify(log.entries)).not.toContain(sensitive);
+		} finally {
+			log.restore();
+		}
 	});
 
 	it("默认要求登录；管理员创建后可登录、刷新恢复并保持跨设备会话归属；退出仅撤销当前凭据", async () => {
@@ -300,6 +333,7 @@ describe("本地成员认证", () => {
 		const otherReader = otherResponse.body?.getReader();
 		if (!otherReader) throw new Error("SSE reader missing");
 		await readUntil(otherReader, "event: ready");
+		const log = captureSystemLogs();
 		try {
 			const ended = readUntil(reader);
 			expect(
@@ -318,7 +352,9 @@ describe("本地成员认证", () => {
 			expect(
 				(await app.request(`/api/kit/sessions/${sessionId}/stream`, { headers: headers(first.access_token) })).status,
 			).toBe(401);
+			expect(log.entries.filter((entry) => entry.level === "error")).toEqual([]);
 		} finally {
+			log.restore();
 			await reader.cancel();
 			await otherReader.cancel();
 		}

@@ -50,6 +50,25 @@ node apps/server/dist/bin.js
 独立 CLI 收到 SIGINT 或 SIGTERM 时，依次停止 HTTP 与流连接、清理会话订阅、关闭数据库。
 需要回滚框架时，使用上一版 Hono 发布包和当前数据库。
 
+## 系统日志
+
+服务进程通过 Winston 每行输出一个 JSON 对象。常规信息写 stdout，告警和错误写 stderr，
+容器可直接采集两个标准流。仓库开发启动器会给汇总输出加上 `[server]` 前缀，处理原始
+JSON 时请读取服务进程的标准流。启动成功的 `server.ready` 包含实际端口、`db=` 和 `gateway=`。
+
+每条日志包含 `timestamp`、`level`、`component`、`event` 和 `message`。
+管控面和运行时分别标记 `plane=control`、`plane=runtime`。启动和数据库等公共事件按
+`component` 查询。故障视情况提供 `error_code`、`phase`、`outcome`、`provider_status`、
+`retryable` 或 `operation_id`。发送日志中的 `outcome=unknown` 表示受理结果仍待核对。
+发布日志可通过 `operation_id` 与控制台执行详情关联。
+
+下面的示例从容器日志中筛选发送故障，或按发布操作编号查看记录。将示例容器名和编号替换为实际值。
+
+```bash
+docker logs kit-server 2>&1 | jq -Rc 'fromjson? | select(.event == "provider.send.failed")'
+docker logs kit-server 2>&1 | jq -Rc --arg op 'op_example' 'fromjson? | select(.operation_id == $op)'
+```
+
 ## 常用配置
 
 | 变量 | 默认值 | 说明 |

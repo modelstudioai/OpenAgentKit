@@ -18,6 +18,7 @@ import type { EventBufferRegistry } from "../../../utils/event-buffer.ts";
 import { createEventBufferRegistry } from "../../../utils/event-buffer.ts";
 import { KIT_CONFIG, KIT_EVENT_BUFFERS, KIT_METRICS, KIT_PROVIDER_GATEWAY } from "../../../utils/injection-tokens.ts";
 import type { Metrics } from "../../../utils/metrics.ts";
+import { logSystem } from "../../../utils/system-log.ts";
 import { MemberUsageService } from "../member-usage.ts";
 import { UsageLimitService } from "../usage/usage-limits.ts";
 import { SessionDeletionService } from "./session-deletion.ts";
@@ -92,8 +93,17 @@ export class SessionService {
 			// 状态回落（含订阅水合的历史终态）只同步 status：last_event_at 是侧栏「最近」排序依据，
 			// 点开回看不得推进它；归档是显式操作，事件回放/水合也不得把已归档行改回 idle。
 			onStatus: (sessionId, status) => {
-				const update = sessionIndex.setStatusUnlessArchived(sessionId, status).catch(() => {
-					console.error("[kit-server] 同步会话索引状态失败");
+				const update = sessionIndex.setStatusUnlessArchived(sessionId, status).catch((error: unknown) => {
+					logSystem(
+						"error",
+						{
+							component: "session-index",
+							event: "session.index.sync.failed",
+							message: "同步会话索引状态失败",
+							plane: "runtime",
+						},
+						error,
+					);
 				});
 				pendingStatusUpdates.add(update);
 				void update.then(() => pendingStatusUpdates.delete(update));

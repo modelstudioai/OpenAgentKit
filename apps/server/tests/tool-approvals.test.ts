@@ -2,11 +2,13 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ToolApprovalsResponse } from "@openagentkit/sdk/protocol";
+import { ApiError } from "@openagentpack/sdk";
 import { describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
+import { captureSystemLogs } from "./helpers/system-log.ts";
 
 const headers = { "content-type": "application/json", "x-kit-protocol-version": "3.0.0", cookie: "kit_subject=owner" };
 async function setup(text = "approval") {
@@ -122,11 +124,22 @@ describe("工具审批协议与归属", () => {
 		release();
 		expect((await first).status).toBe(202);
 		services.gateway.respondToolApproval = vi.fn(async () => {
-			throw new Error("network lost after POST");
+			throw new ApiError(500, "private-approval-response", "upstream");
 		});
 		const uncertain = { ...body, call_id: "call_write", result: "deny" };
-		expect((await decide(uncertain)).status).toBe(502);
-		expect((await decide(uncertain)).status).toBe(409);
+		const logs = captureSystemLogs();
+		try {
+			const failure = await decide(uncertain);
+			expect(failure.status).toBe(502);
+			expect(await failure.json()).toEqual({
+				error: { code: "provider_error", message: "审批结果尚不确定，请先刷新查询；不会自动重发", retryable: false },
+			});
+			expect((await decide(uncertain)).status).toBe(409);
+			expect(logs.entries).toMatchObject([{ event: "provider.send.failed", outcome: "unknown", provider_status: 500 }]);
+			expect(JSON.stringify(logs.entries)).not.toContain("private-approval-response");
+		} finally {
+			logs.restore();
+		}
 		expect(services.gateway.respondToolApproval).toHaveBeenCalledOnce();
 		await list();
 		// 刷新只检查 Provider，不替用户重发。

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import {
+	KitError,
 	type OperationView,
 	PublicationErrorDetailsSchema,
 	type PublicationReport,
@@ -10,6 +11,7 @@ import { redactSecrets } from "../../config.ts";
 import { KitOperationsEntity } from "../../entity/tables/kit-operations.entity.ts";
 import { PublicationError } from "../../publication-error.ts";
 import { StoreDatabase } from "../../store/database.ts";
+import { logSystem, wasSystemErrorReported } from "../../utils/system-log.ts";
 
 interface Row {
 	operation_id: string;
@@ -66,6 +68,30 @@ export class OperationService {
 
 	private notify(view: OperationView) {
 		for (const listener of this.listeners.get(view.operation_id) ?? []) listener(view);
+	}
+
+	private logPublicationFailure(
+		operationId: string,
+		outcome: PublicationReport["outcome"] | undefined,
+		error: unknown,
+	) {
+		if (wasSystemErrorReported(error)) return;
+		const details = error instanceof PublicationError ? error.errorDetails : undefined;
+		logSystem(
+			"error",
+			{
+				component: "publication",
+				event: "publication.failed",
+				message: "资源发布操作失败",
+				plane: "control",
+				operation_id: operationId,
+				outcome: outcome ?? (details?.mutation_started === false ? "failed" : "unknown"),
+				phase: details?.phase ?? "run",
+				error_code: details?.code ?? (error instanceof KitError ? error.code : "internal"),
+				provider_status: details?.http_status,
+			},
+			error,
+		);
 	}
 
 	async create(input: { operationId: string; kind: string; subject?: string }) {
@@ -183,24 +209,49 @@ export class OperationService {
 		onCreated?: (operationId: string) => void | Promise<void>;
 	}): Promise<string> {
 		const operationId = `op_${randomUUID().slice(0, 12)}`;
-		await this.create({ operationId, kind: input.kind, ...(input.subject ? { subject: input.subject } : {}) });
+		let outcome: PublicationReport["outcome"] | undefined;
+		const persistenceFailure = (error: unknown, phase: string) => {
+			logSystem(
+				"error",
+				{
+					component: "operation",
+					event: "operation.persist_failed",
+					message: "保存操作状态失败",
+					plane: "control",
+					operation_id: operationId,
+					phase,
+					outcome,
+				},
+				error,
+			);
+			throw error;
+		};
+		const persist = (patch: Parameters<OperationService["update"]>[1], phase: string) =>
+			this.update(operationId, patch).catch((error: unknown) => persistenceFailure(error, phase));
+		await this.create({ operationId, kind: input.kind, ...(input.subject ? { subject: input.subject } : {}) }).catch(
+			(error: unknown) => persistenceFailure(error, "create"),
+		);
 		try {
 			await input.onCreated?.(operationId);
 		} catch (error) {
-			await this.update(operationId, { status: "failed", phase: "prepare", error: "操作准备失败，未执行发布" });
-			throw error;
+			await persist({ status: "failed", phase: "prepare", error: "操作准备失败，未执行发布" }, "prepare");
+			persistenceFailure(error, "prepare");
 		}
 		let feedback = Promise.resolve();
 		const queue = (patch: Parameters<OperationService["update"]>[1]) => {
 			const update = feedback.then(async () => {
-				await this.update(operationId, patch);
+				if (patch.publication) await persist(patch, "publication_report");
+				else await this.update(operationId, patch);
 			});
 			// 进度或日志写入失败后继续处理队列，发布结果的调用方仍能收到本次写入的结果。
 			feedback = update.catch(() => undefined);
 			return update;
 		};
 		const logger: OperationLogger = {
-			publication: (report) => queue({ publication: report }),
+			publication: (report) => {
+				outcome = report.outcome;
+				return queue({ publication: report });
+			},
 			log(line) {
 				void queue({ logLine: redactSecrets(line) });
 			},
@@ -210,20 +261,24 @@ export class OperationService {
 		};
 		void (async () => {
 			try {
-				await this.update(operationId, { status: "running", phase: "start", progress: 0.05 });
+				await persist({ status: "running", phase: "start", progress: 0.05 }, "start");
 				const result = await input.fn(logger);
 				await feedback;
-				await this.update(operationId, { status: "succeeded", phase: "done", progress: 1, result });
+				await persist({ status: "succeeded", phase: "done", progress: 1, result }, "done");
 			} catch (error) {
+				if (input.kind === "resourceDraft.publish") this.logPublicationFailure(operationId, outcome, error);
 				await feedback;
-				await this.update(operationId, {
-					status: "failed",
-					phase: "error",
-					error: redactSecrets(error instanceof Error ? error.message : String(error)),
-					...(error instanceof PublicationError ? { error_details: error.errorDetails } : {}),
-				});
+				await persist(
+					{
+						status: "failed",
+						phase: "error",
+						error: redactSecrets(error instanceof Error ? error.message : String(error)),
+						...(error instanceof PublicationError ? { error_details: error.errorDetails } : {}),
+					},
+					"error",
+				);
 			}
-		})().catch(() => console.error("[kit-server] 保存操作终态失败"));
+		})().catch(() => undefined); // persist 已记录后台终态写入错误。
 		return operationId;
 	}
 }

@@ -1,4 +1,4 @@
-import { redactSecrets } from "../config.ts";
+import { logSystem, markSystemErrorReported, wasSystemErrorReported } from "../utils/system-log.ts";
 
 export interface SseWriter {
 	write(data: string): Promise<void>;
@@ -18,6 +18,8 @@ export function streamResponse(
 	const closed = new AbortController();
 	const abort = () => {
 		closed.abort();
+		// Nest 也会观察 ReadableStream 的终止；主动关闭所用的同一 reason 不属于系统错误。
+		markSystemErrorReported(closed.signal.reason);
 		void writer.abort(closed.signal.reason).catch(() => undefined);
 	};
 	signal.addEventListener("abort", abort, { once: true });
@@ -36,8 +38,8 @@ export function streamResponse(
 				},
 			});
 		} catch (error) {
-			if (!closed.signal.aborted) {
-				console.error("[kit-server]", redactSecrets(error instanceof Error ? error.message : String(error)));
+			if (!closed.signal.aborted && !wasSystemErrorReported(error)) {
+				logSystem("error", { component: "sse", event: "sse.stream.failed", message: "SSE 流异常结束" }, error);
 			}
 		} finally {
 			signal.removeEventListener("abort", abort);

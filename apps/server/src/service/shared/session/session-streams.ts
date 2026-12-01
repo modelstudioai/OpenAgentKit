@@ -11,6 +11,7 @@ import { sessionEventError } from "../../../gateway/shared/session-event-error.t
 import type { GatewaySessionInfo, ProviderGateway } from "../../../gateway/types.ts";
 import type { EventBufferRegistry, EventChange } from "../../../utils/event-buffer.ts";
 import { createLiveEventJournal } from "../../../utils/live-event-journal.ts";
+import { logSystem } from "../../../utils/system-log.ts";
 import type { SessionHistoryService } from "./session-history.ts";
 import type { AcceptedTurn, SessionRuntimeService } from "./session-runtime.ts";
 
@@ -311,6 +312,20 @@ export class SessionStreams {
 
 	private fail(pump: SessionPump, error: unknown) {
 		pump.error = streamError(error);
+		if (pump.error.status >= 500) {
+			logSystem(
+				"error",
+				{
+					component: "provider",
+					event: "provider.stream.failed",
+					message: "上游会话事件流失败",
+					plane: "runtime",
+					error_code: pump.error.code,
+					retryable: pump.error.retryable,
+				},
+				pump.error,
+			);
+		}
 		pump.connected.reject(pump.error);
 		pump.journal.notify();
 		this.endSource(pump);

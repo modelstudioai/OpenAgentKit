@@ -1,11 +1,12 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
+import { captureSystemLogs } from "./helpers/system-log.ts";
 
 /**
  * 服务端健壮性与管控面：角色分离、限流、请求体上限、附件扫描闸门、指标暴露。
@@ -26,6 +27,24 @@ async function makeApp(env: Record<string, string> = {}) {
 
 const json = { "content-type": "application/json" };
 const asAdmin = { authorization: "Bearer admin-token", ...json };
+
+it("未知 HTTP 异常只输出一条系统日志，响应与日志都不包含异常原文", async () => {
+	const { app, services } = await makeApp();
+	const sensitive = "private-upstream-body";
+	vi.spyOn(services.staffCatalog, "listPublished").mockRejectedValueOnce(new Error(sensitive));
+	const log = captureSystemLogs();
+	try {
+		const response = await app.request(`/api/kit/agents?probe=${sensitive}`);
+		expect(response.status).toBe(500);
+		expect(await response.json()).toMatchObject({ error: { code: "internal", message: "服务端内部错误" } });
+		const errors = log.entries.filter((entry) => entry.level === "error");
+		expect(errors).toMatchObject([{ event: "http.request.failed", plane: "runtime", error_code: "internal" }]);
+		expect(JSON.stringify(log.entries)).not.toContain(sensitive);
+	} finally {
+		log.restore();
+		await services.close();
+	}
+});
 
 describe("管理端角色分离（admin / auditor）", () => {
 	it("auditor 可读、不可写；未知令牌 403；缺令牌 401", async () => {

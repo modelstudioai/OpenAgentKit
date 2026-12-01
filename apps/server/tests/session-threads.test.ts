@@ -7,6 +7,7 @@ import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
+import { captureSystemLogs } from "./helpers/system-log.ts";
 
 async function setup() {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-threads-"));
@@ -31,10 +32,11 @@ describe("员工线程查询的归属与分页", () => {
 		const services = createKitServices(config, db);
 		await services.sessionIndex.create({ sessionId: "session", subjectId: "alice", agentSlug: "assistant" });
 		const app = createApp(services);
-		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		const log = captureSystemLogs();
 		setDefaultFetch(async () => Response.json({ message: `rejected ${secret}` }, { status: 400 }));
 		try {
 			for (const suffix of ["threads", "threads/sthr_one/events"]) {
+				const before = log.entries.length;
 				const response = await app.request(`/api/kit/sessions/session/${suffix}`, {
 					headers: { cookie: "kit_subject=alice" },
 				});
@@ -42,11 +44,13 @@ describe("员工线程查询的归属与分页", () => {
 				expect(await response.json()).toEqual({
 					error: { code: "provider_error", message: "查询子 Agent 失败，请稍后重试", retryable: true },
 				});
+				const errors = log.entries.slice(before).filter((entry) => entry.level === "error");
+				expect(errors).toHaveLength(1);
 			}
-			expect(log).not.toHaveBeenCalled();
+			expect(JSON.stringify(log.entries)).not.toContain(secret);
 		} finally {
 			setDefaultFetch(fetch);
-			log.mockRestore();
+			log.restore();
 			db.close();
 		}
 	});

@@ -20,6 +20,7 @@ import { UsageLimitService } from "../src/service/shared/usage/usage-limits.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
 import { createEventBufferRegistry } from "../src/utils/event-buffer.ts";
+import { captureSystemLogs } from "./helpers/system-log.ts";
 import { seedUsageMember } from "./helpers/usage-member.ts";
 
 const cleanup: (() => void)[] = [];
@@ -51,7 +52,7 @@ async function listing(db: Awaited<ReturnType<typeof openDatabase>>) {
 	return created.template_id;
 }
 
-async function setup() {
+async function setup(timeoutMs?: number) {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-send-rejection-"));
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
 	const db = await openDatabase(dataDir);
@@ -121,7 +122,7 @@ async function setup() {
 			new SessionHistoryService(gateway),
 			new AuditService(createSqliteDatabase(db)),
 			createEventBufferRegistry(),
-			{ usageLimitTiming: { now: () => now } },
+			{ usageLimitTiming: { now: () => now, timeoutMs } },
 			createSqliteDatabase(db),
 			new SessionRuntimeService(),
 		);
@@ -218,25 +219,110 @@ describe("明确拒绝与未知发送结果的恢复边界（合成 HTTP，不�
 			BEGIN SELECT RAISE(ABORT, 'synthetic rollback failure'); END;`);
 		f.respond(400);
 
-		await expect(f.run()).rejects.toMatchObject({ code: "conflict", retryable: false });
-		expect(await f.store.pending("member")).toMatchObject([{ session_id: "s", status: "sending" }]);
-		await expect(f.run()).rejects.toMatchObject({ code: "conflict", retryable: false });
-		expect(f.post).toHaveBeenCalledOnce();
+		const logs = captureSystemLogs();
+		try {
+			await expect(f.run()).rejects.toMatchObject({ code: "conflict", retryable: false });
+			expect(await f.store.pending("member")).toMatchObject([{ session_id: "s", status: "sending" }]);
+			await expect(f.run()).rejects.toMatchObject({ code: "conflict", retryable: false });
+			expect(f.post).toHaveBeenCalledOnce();
+			expect(logs.entries).toMatchObject([
+				{ event: "provider.send.failed", outcome: "rejected", provider_status: 400 },
+				{ event: "usage.send_ledger.failed", component: "database", outcome: "rejected", error_code: "save_rejection" },
+			]);
+			expect(JSON.stringify(logs.entries)).not.toContain("sk-test-rejection-only");
+		} finally {
+			logs.restore();
+		}
 	});
 
 	it.each([408, 500, "network"] as const)("%s 保持结果未知保护，重建服务后也不重发", async (response) => {
 		const f = await setup();
 		f.respond(response);
-		await expect(f.run()).rejects.toMatchObject({ code: "conflict", retryable: false });
+		const logs = captureSystemLogs();
+		try {
+			await expect(f.run()).rejects.toMatchObject({ code: "conflict", retryable: false });
+			f.respond(200);
+			const recovered = f.make();
+			for (const id of ["s", "other"])
+				await expect(
+					recovered.runSend(id, { text: "hello", clientMessageId: "message" }, undefined, () =>
+						f.gateway.sendMessage(id, { text: "hello" }),
+					),
+				).rejects.toMatchObject({ code: "conflict", retryable: false });
+			expect(f.post).toHaveBeenCalledOnce();
+			expect(logs.entries).toMatchObject([
+				{
+					event: "provider.send.failed",
+					outcome: "unknown",
+					...(typeof response === "number" && { provider_status: response }),
+				},
+			]);
+		} finally {
+			logs.restore();
+		}
+	});
+
+	it("已获受理但回执无法保存时，只记录账本故障", async () => {
+		const f = await setup();
 		f.respond(200);
-		const recovered = f.make();
-		for (const id of ["s", "other"])
-			await expect(
-				recovered.runSend(id, { text: "hello", clientMessageId: "message" }, undefined, () =>
-					f.gateway.sendMessage(id, { text: "hello" }),
-				),
-			).rejects.toMatchObject({ code: "conflict", retryable: false });
-		expect(f.post).toHaveBeenCalledOnce();
+		vi.spyOn(f.store, "accepted").mockRejectedValueOnce(new Error("private-db-detail"));
+		const logs = captureSystemLogs();
+		try {
+			await expect(f.run()).rejects.toMatchObject({ code: "conflict", retryable: false });
+			expect(logs.entries).toMatchObject([
+				{ event: "usage.send_ledger.failed", component: "database", outcome: "accepted", error_code: "save_receipt" },
+			]);
+			expect(JSON.stringify(logs.entries)).not.toContain("private-db-detail");
+		} finally {
+			logs.restore();
+		}
+	});
+
+	it("成员与匿名发送在准入通过后才记录上游失败", async () => {
+		const f = await setup();
+		const logs = captureSystemLogs();
+		const beforeSend = () => {
+			throw new Error("private-prepare-error");
+		};
+		try {
+			for (const id of ["s", "anonymous"]) {
+				const send = () => f.gateway.sendMessage(id, { text: "private-input" });
+				await expect(f.service.runSend(id, { text: "private-input" }, beforeSend, send)).rejects.toThrow(
+					"private-prepare-error",
+				);
+			}
+			expect(f.post).not.toHaveBeenCalled();
+			expect(logs.entries).toEqual([]);
+			await expect(f.run("anonymous")).rejects.toMatchObject({ code: "provider_error" });
+			expect(logs.entries).toMatchObject([
+				{ event: "provider.send.failed", outcome: "rejected", provider_status: 400 },
+			]);
+		} finally {
+			logs.restore();
+		}
+	});
+
+	it("本地等待超时只记一次，迟到的上游异常不改变已有结果", async () => {
+		const f = await setup(75);
+		let rejectLate!: (error: Error) => void;
+		const pending = new Promise<{ event_ids: string[] }>((_, reject) => {
+			rejectLate = reject;
+		});
+		const logs = captureSystemLogs();
+		try {
+			await expect(f.service.runSend("s", { text: "private-input" }, undefined, () => pending)).rejects.toMatchObject({
+				code: "conflict",
+				retryable: false,
+			});
+			rejectLate(new Error("private-late-error"));
+			await pending.catch(() => undefined);
+			expect(logs.entries).toMatchObject([
+				{ event: "provider.send.failed", outcome: "unknown", error_code: "timeout" },
+			]);
+			expect(JSON.stringify(logs.entries)).not.toContain("private-");
+		} finally {
+			logs.restore();
+		}
 	});
 
 	it("模版月度限额：采集双写条目月账，超限拒发并可通过重置恢复；未设置不拦", async () => {

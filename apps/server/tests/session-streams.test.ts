@@ -5,6 +5,7 @@ import { SessionHistoryService } from "../src/service/shared/session/session-his
 import { SessionRuntimeService } from "../src/service/shared/session/session-runtime.ts";
 import { SessionStreams, type SessionStreamsOptions } from "../src/service/shared/session/session-streams.ts";
 import { createEventBufferRegistry, type EventBufferRegistry } from "../src/utils/event-buffer.ts";
+import { captureSystemLogs } from "./helpers/system-log.ts";
 
 const runtime = new SessionRuntimeService();
 
@@ -399,6 +400,40 @@ describe("持久 Session 订阅", () => {
 });
 
 describe("恢复与资源边界", () => {
+	it("同一上游故障按连接记录，提前退出的客户端不产生错误日志", async () => {
+		const gateway = createMockGateway();
+		const session = await gateway.createSession({ agentId: "a" });
+		const fail = latch();
+		gateway.streamEvents = async function* (_id, options) {
+			options?.onReady?.();
+			await fail.promise;
+			yield event("partial", "private-stream-body");
+			throw new Error("private-upstream-error");
+		};
+		const streams = createStreams(gateway, createEventBufferRegistry(), 1000);
+		const first = streams.frames(session.session_id, {});
+		const second = streams.frames(session.session_id, {});
+		const leaving = streams.frames(session.session_id, {});
+		const logs = captureSystemLogs();
+		try {
+			await Promise.all([untilReady(first), untilReady(second), untilReady(leaving)]);
+			await leaving.return(undefined);
+			expect(logs.entries).toEqual([]);
+			fail.release();
+			for (const subscriber of [first, second]) {
+				const frames: SseFrame[] = [];
+				for await (const frame of subscriber) frames.push(frame);
+				expect(frames.at(-1)).toMatchObject({ type: "error", data: { code: "provider_error", retryable: true } });
+			}
+			expect(logs.entries).toMatchObject([{ event: "provider.stream.failed", retryable: true }]);
+			expect(JSON.stringify(logs.entries)).not.toContain("private-");
+		} finally {
+			fail.release();
+			await Promise.all([first.return(undefined), second.return(undefined), leaving.return(undefined)]);
+			logs.restore();
+		}
+	});
+
 	it("实时会话终止事件回传后正常结束，idle Turn 则继续订阅", async () => {
 		const gateway = createMockGateway();
 		const session = await gateway.createSession({ agentId: "a" });

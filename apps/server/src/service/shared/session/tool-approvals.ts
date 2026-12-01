@@ -1,5 +1,5 @@
 import { KitError, type ToolApprovalDecision, type ToolApprovalsResponse } from "@openagentkit/sdk/protocol";
-import { GatewaySendRejectedError } from "../../../gateway/shared/send-error.ts";
+import { GatewayApprovalUncertainError, GatewaySendRejectedError } from "../../../gateway/shared/send-error.ts";
 import type { ProviderGateway } from "../../../gateway/types.ts";
 import type { EventBufferRegistry } from "../../../utils/event-buffer.ts";
 import type { SessionHistoryService } from "./session-history.ts";
@@ -70,7 +70,7 @@ export class ToolApprovalService {
 				} catch (error) {
 					if (error instanceof GatewaySendRejectedError) throw error;
 					this.submitted.set(key, "uncertain");
-					throw new KitError("provider_error", "审批结果尚不确定，请先刷新查询；不会自动重发", { retryable: false });
+					throw new GatewayApprovalUncertainError(error);
 				}
 			};
 			return await (this.admit ? this.admit(sessionId, decision, send) : send());

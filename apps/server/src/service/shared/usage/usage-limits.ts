@@ -20,11 +20,12 @@ import { KitTemplateListingsEntity } from "../../../entity/tables/kit-template-l
 import { KitUsageLimitOverridesEntity } from "../../../entity/tables/kit-usage-limit-overrides.entity.ts";
 import { KitUsageLimitPolicyEntity } from "../../../entity/tables/kit-usage-limit-policy.entity.ts";
 import { KitUsageLimitTemplatesEntity } from "../../../entity/tables/kit-usage-limit-templates.entity.ts";
-import { GatewaySendRejectedError } from "../../../gateway/shared/send-error.ts";
+import { GatewaySendRejectedError, observeProviderSend } from "../../../gateway/shared/send-error.ts";
 import type { GatewaySendInput, GatewaySessionInfo, ProviderGateway } from "../../../gateway/types.ts";
 import { StoreDatabase } from "../../../store/database.ts";
 import { createEventBufferRegistry, type EventBufferRegistry } from "../../../utils/event-buffer.ts";
 import { KIT_CONFIG, KIT_EVENT_BUFFERS, KIT_PROVIDER_GATEWAY } from "../../../utils/injection-tokens.ts";
+import { logSystem, markSystemErrorReported } from "../../../utils/system-log.ts";
 import { dayKey, dayResetAtFor, daysAgoKey, monthKey, resetAtFor } from "../../../utils/utc-dates.ts";
 import { AuditService } from "../audit.ts";
 import { MemberDirectoryService } from "../member-directory.ts";
@@ -308,7 +309,7 @@ export class UsageLimitService {
 	}
 
 	runApproval(sessionId: string, decision: ToolApprovalDecision, send: () => Promise<Accepted>) {
-		if (decision.result === "deny") return send();
+		if (decision.result === "deny") return observeProviderSend(send);
 		return this.execute(
 			sessionId,
 			`approval:${decision.batch_id}:${decision.call_id}`,
@@ -341,16 +342,16 @@ export class UsageLimitService {
 		}
 	}
 
-	private async bounded<T>(promise: Promise<T>): Promise<T> {
+	private async bounded<T>(
+		promise: Promise<T>,
+		timeoutError = (): Error => new KitError("provider_error", "用量查询超时，请稍后重试", { retryable: true }),
+	): Promise<T> {
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		try {
 			return await Promise.race([
 				promise,
 				new Promise<never>((_, reject) => {
-					timer = setTimeout(
-						() => reject(new KitError("provider_error", "用量查询超时，请稍后重试", { retryable: true })),
-						this.timeoutMs,
-					);
+					timer = setTimeout(() => reject(timeoutError()), this.timeoutMs);
 				}),
 			]);
 		} finally {
@@ -685,27 +686,50 @@ export class UsageLimitService {
 	}
 
 	private async finishSend(sessionId: string, key: string, send: () => Promise<Accepted>, reject: () => Promise<void>) {
+		let receipt: Accepted | undefined;
 		try {
-			const result = await this.bounded(send());
-			await this.accounting.accepted(sessionId, key, result.event_ids);
-			return result;
+			receipt = await observeProviderSend(() =>
+				this.bounded(send(), () => new DOMException("Provider 发送等待超时", "TimeoutError")),
+			);
+			await this.accounting.accepted(sessionId, key, receipt.event_ids);
+			return receipt;
 		} catch (error) {
+			const uncertain = this.uncertainSendError();
+			markSystemErrorReported(uncertain);
 			if (error instanceof GatewaySendRejectedError) {
 				try {
 					await reject();
-				} catch {
+				} catch (ledgerError) {
+					this.logLedgerFailure("save_rejection", "rejected", ledgerError);
 					// 回滚未提交时保留 sending，避免只清除部分受理状态后放行。
-					throw this.uncertainSendError();
+					throw uncertain;
 				}
 				throw error;
 			}
+			if (receipt) this.logLedgerFailure("save_receipt", "accepted", error);
 			try {
 				await this.accounting.uncertain(sessionId, key);
-			} catch {
-				/* sending 仍能在重启后保护结果不明。 */
+			} catch (ledgerError) {
+				// sending 仍能在重启后保护结果不明。
+				this.logLedgerFailure("save_uncertainty", receipt ? "accepted" : "unknown", ledgerError);
 			}
-			throw this.uncertainSendError();
+			throw uncertain;
 		}
+	}
+
+	private logLedgerFailure(code: string, outcome: "accepted" | "rejected" | "unknown", error: unknown) {
+		logSystem(
+			"error",
+			{
+				component: "database",
+				event: "usage.send_ledger.failed",
+				message: "发送账本写入失败",
+				plane: "runtime",
+				outcome,
+				error_code: code,
+			},
+			error,
+		);
 	}
 
 	private async optionalStatusMarker(sessionId: string) {
@@ -742,7 +766,7 @@ export class UsageLimitService {
 		const local = await this.sessionIndex.get(sessionId);
 		if (local?.purpose !== "experience" || !(await this.members.findById(local.subject_id))) {
 			await beforeSend?.();
-			return send();
+			return observeProviderSend(send);
 		}
 		return this.locked(local.subject_id, async () => {
 			const existing = this.replay(await this.accounting.request(sessionId, key), hash);

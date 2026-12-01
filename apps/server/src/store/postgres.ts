@@ -1,6 +1,7 @@
 import { Pool, type PoolClient, types } from "pg";
 import type { DataSource } from "typeorm";
 import type { DatabaseConfig } from "../config.ts";
+import { logSystem } from "../utils/system-log.ts";
 import { createStoreDatabase } from "./connection.ts";
 import type { SqlValue } from "./database.ts";
 import { MigrationError } from "./external-execution.ts";
@@ -78,7 +79,17 @@ export async function connectPostgres(config: Extract<DatabaseConfig, { driver: 
 			},
 		},
 	});
-	pool.on("error", () => console.warn("[kit-server] PostgreSQL 空闲连接已断开"));
+	pool.on("error", (error) => {
+		logSystem(
+			"warn",
+			{
+				component: "postgres",
+				event: "postgres.idle_connection.lost",
+				message: "PostgreSQL 空闲连接已断开",
+			},
+			error,
+		);
+	});
 	const source = createEntityDataSource({
 		type: "postgres",
 		database: config.name,
