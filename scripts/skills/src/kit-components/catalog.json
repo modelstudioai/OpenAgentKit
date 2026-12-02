@@ -232,6 +232,29 @@
 		]
 	},
 	{
+		"name": "KitPortalProvider",
+		"export": "KitPortalProvider",
+		"description": "把组件弹层挂到指定容器，让无 preflight 的宿主 reset 覆盖弹层落点。",
+		"doc": "apps/storybook/content/docs/components/general/portal-provider.mdx",
+		"example": "examples/portal-provider.tsx",
+		"notes": [
+			"包在作用域根外层，Menu、Tooltip、SessionSearchDialog 等弹层挂到该容器；未包裹时回落 body。",
+			"container 传 null（容器未就绪）时弹层回落 body，不静默丢失。",
+			"Provider 只改变弹层落点；reset 的内容与作用域仍由宿主自备，组件库不携带 preflight。"
+		]
+	},
+	{
+		"name": "useKitPortalContainer",
+		"export": "useKitPortalContainer",
+		"kind": "helper",
+		"description": "读取最近 KitPortalProvider 的容器，供自建弹层对齐同一落点。",
+		"doc": "apps/storybook/content/docs/components/general/portal-provider.mdx",
+		"example": "examples/portal-container.tsx",
+		"notes": [
+			"未包裹时返回 null，等价于挂 body 的默认行为。"
+		]
+	},
+	{
 		"name": "ConfirmDialog",
 		"export": "ConfirmDialog",
 		"description": "展示显式确认和取消选项。",
@@ -681,6 +704,31 @@
 		"example": "examples/composer-menu.tsx",
 		"notes": [
 			"items 为图标节点数组；常作为已选连接器的触发形态。"
+		]
+	},
+	{
+		"name": "FileTypeIcon",
+		"export": "FileTypeIcon",
+		"description": "渲染带品牌色的产物文件类型图标，覆盖文档、表格、代码与媒体等常见类型。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"源图为 scripts/kit/file-icons/*.png，由 pnpm gen:icons 以 base64 内联生成，不产生独立资产文件。",
+			"图标固定彩色，无 color 属性；size 默认 16，产物卡常用 24。",
+			"copy-in 与 npm dist 均零 bundler 配置。",
+			"file 键为灰色空白文件兜底图标：未收录扩展名由调用方以 fileIconType 返回 undefined 时回落到它。"
+		]
+	},
+	{
+		"name": "fileIconType",
+		"export": "fileIconType",
+		"kind": "helper",
+		"description": "按 MIME 与扩展名判定 FileTypeIcon 类型键，未收录扩展返回 undefined。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"MIME 优先（image/audio/video、application/pdf），其次扩展名别名表（如 csv 归入 xls、tsx 归入 ts）。",
+			"返回 undefined 时调用方回落 FileTypeIcon type=\"file\" 兜底图标（产物卡与文件卡已内置）。"
 		]
 	},
 	{

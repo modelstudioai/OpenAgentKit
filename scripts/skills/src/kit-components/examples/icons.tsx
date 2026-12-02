@@ -6,6 +6,8 @@ import {
 	DownloadIcon,
 	EditIcon,
 	FileDescriptionIcon,
+	FileTypeIcon,
+	fileIconType,
 	LayoutSidebarRightCollapseIcon,
 	PackageIcon,
 	PaperclipIcon,
@@ -84,6 +86,18 @@ export function IconGallery() {
 			<span className="flex items-center gap-2">
 				<TrashIcon size={16} color="var(--kit-danger)" />
 				删除
+			</span>
+			<span className="flex items-center gap-2">
+				<FileTypeIcon type={fileIconType("季度报告.pdf") ?? "file"} size={16} />
+				PDF 文件（彩色）
+			</span>
+			<span className="flex items-center gap-2">
+				<FileTypeIcon type="file" size={16} />
+				未知类型（兜底）
+			</span>
+			<span className="flex items-center gap-2">
+				<FileTypeIcon type="xlsx" size={16} />
+				XLSX 文件（彩色）
 			</span>
 		</div>
 	);
