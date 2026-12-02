@@ -114,3 +114,29 @@ it("授权地址必须来自当前 Realm 并指回原网页", () => {
 	expect(location.assign).not.toHaveBeenCalled();
 	expect(data.size).toBe(0);
 });
+
+it("PAR 跳转使用独立 state，并沿用原网页回调校验", () => {
+	const { location } = browser();
+	const url = new URL(`${issuer}/protocol/openid-connect/auth`);
+	url.search = new URLSearchParams({
+		client_id: config.clientId,
+		request_uri: "urn:ietf:params:oauth:request_uri:test-reference",
+	}).toString();
+	const session = createConfidentialKeycloakSession(config, api, undefined);
+	expect(() => session.redirect(url.href)).toThrow("授权地址");
+	expect(() => session.redirect(`${url.href}&redirect_uri=https://elsewhere.example`, undefined, "test-state")).toThrow(
+		"授权地址",
+	);
+	expect(location.assign).not.toHaveBeenCalled();
+	session.redirect(url.href, "prior-id", "test-state");
+	expect(location.assign).toHaveBeenCalledWith(url.href);
+	location.href = `${page}#state=test-state&code=par-code&iss=${encodeURIComponent(issuer)}`;
+	const returned = createConfidentialKeycloakSession(config, api, captureConfidentialCallback());
+	expect(returned.restore()).toEqual({
+		kind: "code",
+		state: "test-state",
+		code: "par-code",
+		previousSessionId: "prior-id",
+	});
+	expect(location.href).toBe(page);
+});

@@ -69,6 +69,7 @@ node apps/server/dist/bin.js
 | `KIT_OIDC_CLIENT_TYPE` | `public` | `public` 由网页使用 PKCE 换令牌，`confidential` 由 Kit 后端用客户端密钥和 PKCE 换令牌 |
 | `KIT_OIDC_CLIENT_SECRET` | 空 | 机密模式必填，由服务端环境注入 Keycloak 客户端的当前密钥 |
 | `KIT_OIDC_REDIRECT_URIS` | 空 | 机密模式必填。填写该客户端已登记的网页回调地址，逗号分隔，每项包含协议、主机、端口及路径 |
+| `KIT_OIDC_PAR_ENABLED` | `false` | 仅机密模式读取。设为 `true` 时，Kit Server 发起登录时向 Keycloak 提交 PAR |
 | `KIT_OIDC_AUDIENCE` | 空 | Kit API 的 access token audience，须与 Web 客户端 ID 不同 |
 | `KIT_KEYCLOAK_USERS_URL` | 按 issuer 生成 | Keycloak Realm 用户管理页的完整链接，供 Console 创建用户页和成员列表的「企业登录详情」使用 |
 | `KIT_KEYCLOAK_HOME` | 按需下载官方发行包 | 可指定已解压的 Keycloak 目录，相对路径以仓库根为基准 |
@@ -138,6 +139,10 @@ KIT_OIDC_REDIRECT_URIS=https://chat.example.com/kit/
 
 网页向 Kit 的 `oidc/start` 发起登录，Keycloak 登录成功后仍返回该网页。网页将授权码交给
 `oidc/complete`，Kit 用 `client_secret_basic` 和 PKCE 向配置好的 Realm 换令牌。
+客户要求 [PAR](https://www.rfc-editor.org/rfc/rfc9126.html) 时，为 Kit Server 设置
+`KIT_OIDC_PAR_ENABLED=true`，并使用支持 PAR 的体验页版本。Kit 从 Realm 的 OIDC 发现文档读取同一
+Realm 下的 `pushed_authorization_request_endpoint`，用相同的客户端密钥提交授权参数。
+启用后，只有 PAR 成功才返回跳转地址。端点缺失或客户端认证失败会在发起登录时返回错误。
 Keycloak 报客户端认证失败时，核对 Client authentication、客户端 ID、密钥及其轮换时间。
 跨域访问时，在 `KIT_CORS_ORIGINS` 中登记网页来源，并按上表配置 Cookie。
 

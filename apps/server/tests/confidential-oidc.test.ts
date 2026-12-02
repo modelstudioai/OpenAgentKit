@@ -26,7 +26,7 @@ afterEach(async () => {
 	vi.useRealTimers();
 });
 
-async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite") {
+async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite", parEnabled = false) {
 	const dir = mkdtempSync(join(tmpdir(), "kit-confidential-oidc-"));
 	cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
 	const config = loadConfig({
@@ -39,6 +39,7 @@ async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite") {
 		KIT_OIDC_AUDIENCE: "kit-api",
 		KIT_OIDC_CLIENT_SECRET: secret,
 		KIT_OIDC_REDIRECT_URIS: redirect,
+		KIT_OIDC_PAR_ENABLED: String(parEnabled),
 		...(driver === "sqlite" ? {} : { KIT_DB_DRIVER: driver, KIT_DATABASE_URL: urls[driver] }),
 	});
 	const store = await openDatabaseConnection(config);
@@ -111,6 +112,72 @@ async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite") {
 		},
 	};
 }
+
+it("PAR 只向配置的 Realm 推送授权参数，并用同次 PKCE 和网页回调换票", async () => {
+	const f = await fixture("sqlite", true);
+	const originalFetch = globalThis.fetch;
+	const parEndpoint = `${issuer}/protocol/openid-connect/ext/par/request`;
+	const requestUri = "urn:ietf:params:oauth:request_uri:test-reference";
+	const pushed: URLSearchParams[] = [];
+	let discoveredEndpoint = "https://elsewhere.example.test/par";
+	const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+		const headers = new Headers(init?.headers);
+		switch (String(input)) {
+			case `${issuer}/.well-known/openid-configuration`:
+				expect(init?.redirect).toBe("error");
+				expect(headers.has("authorization")).toBe(false);
+				return Response.json({ issuer, pushed_authorization_request_endpoint: discoveredEndpoint });
+			case parEndpoint:
+				expect(init?.redirect).toBe("error");
+				expect(init?.method).toBe("POST");
+				if (
+					headers.get("authorization") !== `Basic ${Buffer.from("kit-web:fixture%3A+%25+%2B+%7E").toString("base64")}`
+				)
+					return Response.json({ error: "invalid_client_credentials" }, { status: 401 });
+				pushed.push(new URLSearchParams(String(init?.body)));
+				return Response.json({ request_uri: requestUri, expires_in: 60 }, { status: 201 });
+			default:
+				return originalFetch(input, init);
+		}
+	});
+	vi.stubGlobal("fetch", fetch);
+
+	await expect(f.flows.start(origin, `${origin}/unregistered`)).rejects.toMatchObject({ code: "invalid_request" });
+	expect(fetch).not.toHaveBeenCalled();
+	await expect(f.flows.start(origin, redirect)).rejects.toMatchObject({
+		code: "provider_error",
+		details: { reason: "oidc_par_unavailable" },
+	});
+	expect(fetch).toHaveBeenCalledTimes(1);
+	discoveredEndpoint = parEndpoint;
+	await expect(f.previous.start(origin, redirect)).rejects.toMatchObject({
+		code: "provider_error",
+		details: { reason: "oidc_client_authentication_failed" },
+	});
+	expect(await f.store.read((manager) => manager.count(KitOidcLoginFlowsEntity))).toBe(0);
+
+	const flow = await f.newCode();
+	expect([...new URL(flow.authorizationUrl).searchParams]).toEqual([
+		["client_id", clientId],
+		["request_uri", requestUri],
+	]);
+	expect(pushed).toHaveLength(1);
+	expect(Object.fromEntries(pushed[0]!)).toEqual({
+		client_id: clientId,
+		response_type: "code",
+		response_mode: "fragment",
+		scope: "openid",
+		redirect_uri: redirect,
+		state: flow.state,
+		code_challenge_method: "S256",
+		code_challenge: expect.any(String),
+	});
+	expect(await f.next.complete(origin, flow.flowCookie, flow.input)).toMatchObject({ status: "onboarding" });
+	expect(f.grants[0]?.get("redirect_uri")).toBe(redirect);
+	expect(createHash("sha256").update(f.grants[0]!.get("code_verifier")!).digest("base64url")).toBe(
+		pushed[0]!.get("code_challenge"),
+	);
+});
 
 for (const driver of ["sqlite", "mysql", "postgres"] as const) {
 	it.skipIf(driver !== "sqlite" && !urls[driver])(

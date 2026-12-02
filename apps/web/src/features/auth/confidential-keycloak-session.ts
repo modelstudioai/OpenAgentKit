@@ -101,17 +101,22 @@ export function createConfidentialKeycloakSession(
 	return {
 		redirectUri,
 		restore,
-		redirect(authorizationUrl, previousSessionId) {
+		redirect(authorizationUrl, previousSessionId, startState) {
 			const url = new URL(authorizationUrl);
 			const endpoint = new URL(`${config.issuer}/protocol/openid-connect/auth`);
-			const state = url.searchParams.get("state");
+			const urlState = url.searchParams.get("state");
+			const state = startState ?? urlState;
+			const parametersMatch = url.searchParams.has("request_uri")
+				? url.searchParams.size === 2 && Boolean(startState && url.searchParams.get("request_uri"))
+				: url.searchParams.get("redirect_uri") === redirectUri && urlState === state;
 			if (
 				url.origin !== endpoint.origin ||
 				url.pathname !== endpoint.pathname ||
 				url.username ||
 				url.password ||
 				url.searchParams.get("client_id") !== config.clientId ||
-				url.searchParams.get("redirect_uri") !== redirectUri ||
+				!parametersMatch ||
+				typeof state !== "string" ||
 				!state
 			)
 				throw new KitError("provider_error", "企业登录授权地址与当前配置不一致");

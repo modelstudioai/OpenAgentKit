@@ -210,10 +210,12 @@ describe("Keycloak 员工 OIDC", () => {
 			const flowHeader = result.headers.getSetCookie()[0]!;
 			expect(flowHeader).toContain("Path=/kit/api/kit/auth/oidc;");
 			expect(flowHeader).toMatch(/HttpOnly; SameSite=None; Secure/);
-			const authorization = new URL((await responseData<{ authorization_url: string }>(result)).authorization_url);
+			const { authorization_url, state } = await responseData<{ authorization_url: string; state: string }>(result);
+			const authorization = new URL(authorization_url);
 			expect(authorization.searchParams.get("redirect_uri")).toBe(uri);
 			expect(authorization.searchParams.get("code_challenge_method")).toBe("S256");
-			return { cookie: flowHeader.split(";")[0]!, state: authorization.searchParams.get("state")! };
+			expect(state).toBe(authorization.searchParams.get("state"));
+			return { cookie: flowHeader.split(";")[0]!, state };
 		}
 		const complete = (flow: { cookie: string; state: string }, code: string) =>
 			post("complete", { redirect_uri: uri, state: flow.state, code }, { cookie: flow.cookie });

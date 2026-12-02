@@ -71,7 +71,7 @@ describe("机密客户端浏览器会话", () => {
 			expect(init?.credentials).toBe("include");
 			if (op === "start") {
 				expect(JSON.parse(String(init?.body))).toEqual({ redirect_uri: redirectUri });
-				return json({ authorization_url: authUrl });
+				return json({ authorization_url: authUrl, state: "state-a" });
 			}
 			if (op === "complete") {
 				expect(JSON.parse(String(init?.body))).toEqual({ state: "state-a", code: "code-a", redirect_uri: redirectUri });
@@ -84,7 +84,7 @@ describe("机密客户端浏览器会话", () => {
 		const first = open(browser, fetchImpl);
 		await first.start();
 		await first.loginWithOidc();
-		expect(browser.redirect).toHaveBeenCalledWith(authUrl, undefined);
+		expect(browser.redirect).toHaveBeenCalledWith(authUrl, undefined, "state-a");
 		first.dispose();
 
 		const returned = open(tab({ kind: "code", state: "state-a", code: "code-a" }), fetchImpl);

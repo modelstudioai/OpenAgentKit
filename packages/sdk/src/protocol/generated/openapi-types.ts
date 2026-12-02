@@ -22803,7 +22803,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description 创建浏览器登录交易并返回 Keycloak 授权地址 */
+                /** @description 创建浏览器登录交易并返回 Keycloak 授权地址和状态 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -22813,6 +22813,7 @@ export interface paths {
                             data: {
                                 /** Format: uri */
                                 authorization_url: string;
+                                state?: string;
                             };
                         };
                     };

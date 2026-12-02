@@ -14,11 +14,16 @@ import { OidcAuthService, type VerifiedToken } from "./oidc-auth.ts";
 const startTtl = 10 * 60_000;
 const onboardingTtl = 5 * 60_000;
 const random = () => randomBytes(32).toString("base64url");
-const tokenResponse = z.object({
-	error: z.string().optional(),
+const oauthErrorResponse = z.object({ error: z.string().optional() });
+const tokenResponse = oauthErrorResponse.extend({
 	access_token: z.string().optional(),
 	refresh_token: z.string().optional(),
 });
+const parMetadata = z.object({
+	issuer: z.string(),
+	pushed_authorization_request_endpoint: z.url({ protocol: /^https?$/ }),
+});
+const parResponse = z.object({ request_uri: z.url(), expires_in: z.int().positive() });
 const tokenFormat = /^[a-zA-Z0-9_-]{43}$/;
 const expired = () => new KitError("unauthorized", "企业登录请求已失效，请重新登录");
 const upstreamError = () => new KitError("provider_error", "暂时无法完成企业登录，请重新登录");
@@ -26,12 +31,23 @@ const clientCredentialsError = () =>
 	new KitError("provider_error", "Keycloak 客户端认证失败，请检查服务端客户端密钥", {
 		details: { reason: "oidc_client_authentication_failed" },
 	});
+const parUnavailable = () =>
+	new KitError("provider_error", "Keycloak Realm 未提供可用的 PAR 端点，请检查企业登录配置", {
+		details: { reason: "oidc_par_unavailable" },
+	});
+const parRejected = () =>
+	new KitError("provider_error", "Keycloak 未接受 PAR 授权请求，请检查客户端和回调地址配置", {
+		details: { reason: "oidc_par_request_failed" },
+	});
+const clientAuthenticationFailed = (status: number, error?: string) =>
+	status === 401 || error === "invalid_client" || error === "invalid_client_credentials";
 const formEncode = (value: string) => new URLSearchParams({ v: value }).toString().slice(2);
 
 @Injectable()
 export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 	private readonly starts = createRateLimiter({ rps: 5, burst: 50 });
 	private cleanupTimer?: ReturnType<typeof setInterval>;
+	private parEndpoint?: Promise<URL>;
 
 	constructor(
 		@Inject(KIT_CONFIG) private readonly config: ServerConfig,
@@ -99,18 +115,7 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 		const flowCookie = random();
 		const seed = random();
 		const key = this.key(origin, flowCookie, state);
-		const expiresAt = new Date(Date.now() + startTtl).toISOString();
-		await this.db.write((manager) =>
-			manager.insert(KitOidcLoginFlowsEntity, {
-				flow_hash: key,
-				redirect_uri: redirectUri,
-				stage: "started",
-				expires_at: expiresAt,
-				proof_json: JSON.stringify(seed),
-			}),
-		);
-		const url = new URL(`${client.issuer}/protocol/openid-connect/auth`);
-		url.search = new URLSearchParams({
+		const params = new URLSearchParams({
 			client_id: client.clientId,
 			response_type: "code",
 			response_mode: "fragment",
@@ -121,34 +126,98 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 			code_challenge: createHash("sha256")
 				.update(this.verifier(seed, flowCookie, state))
 				.digest("base64url"),
-		}).toString();
+		});
+		const url = new URL(`${client.issuer}/protocol/openid-connect/auth`);
+		url.search = client.parEnabled
+			? new URLSearchParams({
+					client_id: client.clientId,
+					request_uri: await this.pushAuthorization(params),
+				}).toString()
+			: params.toString();
+		const expiresAt = new Date(Date.now() + startTtl).toISOString();
+		await this.db.write((manager) =>
+			manager.insert(KitOidcLoginFlowsEntity, {
+				flow_hash: key,
+				redirect_uri: redirectUri,
+				stage: "started",
+				expires_at: expiresAt,
+				proof_json: JSON.stringify(seed),
+			}),
+		);
 		return { authorizationUrl: url.href, state, flowCookie, expiresAt };
 	}
 
-	private async tokenRequest(grant: Record<string, string>) {
-		const client = this.client();
-		const basic = Buffer.from(`${formEncode(client.clientId)}:${formEncode(client.clientSecret)}`).toString("base64");
-		let response: Response;
-		let payload: z.infer<typeof tokenResponse> | undefined;
+	private async requestJson(url: string | URL, init?: RequestInit) {
 		try {
-			response = await fetch(`${client.issuer}/protocol/openid-connect/token`, {
-				method: "POST",
+			const response = await fetch(url, {
+				...init,
 				redirect: "error",
 				signal: AbortSignal.timeout(10_000),
-				headers: { authorization: `Basic ${basic}`, accept: "application/json" },
-				body: new URLSearchParams(grant),
 			});
-			payload = tokenResponse.safeParse(await response.json().catch(() => null)).data;
+			const data: unknown = await response.json().catch(() => null);
+			return { response, data };
 		} catch {
 			throw upstreamError();
 		}
+	}
+
+	private requestWithClientCredentials(url: string | URL, body: URLSearchParams) {
+		const client = this.client();
+		const basic = Buffer.from(`${formEncode(client.clientId)}:${formEncode(client.clientSecret)}`).toString("base64");
+		return this.requestJson(url, {
+			method: "POST",
+			headers: { authorization: `Basic ${basic}`, accept: "application/json" },
+			body,
+		});
+	}
+
+	private async discoverParEndpoint() {
+		const { issuer } = this.client();
+		const { response, data } = await this.requestJson(`${issuer}/.well-known/openid-configuration`, {
+			headers: { accept: "application/json" },
+		});
+		const metadata = parMetadata.safeParse(data);
+		if (!response.ok || !metadata.success || metadata.data.issuer !== issuer) throw parUnavailable();
+		const endpoint = new URL(metadata.data.pushed_authorization_request_endpoint);
+		const realm = new URL(issuer);
+		if (
+			endpoint.origin !== realm.origin ||
+			!endpoint.pathname.startsWith(`${realm.pathname}/`) ||
+			endpoint.username ||
+			endpoint.password ||
+			endpoint.search ||
+			endpoint.hash
+		)
+			throw parUnavailable();
+		return endpoint;
+	}
+
+	private async pushAuthorization(params: URLSearchParams) {
+		this.parEndpoint ??= this.discoverParEndpoint().catch((error: unknown) => {
+			this.parEndpoint = undefined;
+			throw error;
+		});
+		const endpoint = await this.parEndpoint;
+		const { response, data } = await this.requestWithClientCredentials(endpoint, params);
 		if (!response.ok) {
-			if (
-				response.status === 401 ||
-				payload?.error === "invalid_client" ||
-				payload?.error === "invalid_client_credentials"
-			)
-				throw clientCredentialsError();
+			const error = oauthErrorResponse.safeParse(data).data?.error;
+			if (clientAuthenticationFailed(response.status, error)) throw clientCredentialsError();
+			throw parRejected();
+		}
+		const result = parResponse.safeParse(data);
+		if (!result.success) throw parRejected();
+		return result.data.request_uri;
+	}
+
+	private async tokenRequest(grant: Record<string, string>) {
+		const { issuer } = this.client();
+		const { response, data } = await this.requestWithClientCredentials(
+			`${issuer}/protocol/openid-connect/token`,
+			new URLSearchParams(grant),
+		);
+		const payload = tokenResponse.safeParse(data).data;
+		if (!response.ok) {
+			if (clientAuthenticationFailed(response.status, payload?.error)) throw clientCredentialsError();
 			if (payload?.error === "invalid_grant") throw expired();
 			throw upstreamError();
 		}

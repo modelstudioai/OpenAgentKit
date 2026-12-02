@@ -275,7 +275,11 @@ const oidcState = z.string().min(1).max(256);
 
 export const OidcStartRequestSchema = z.strictObject({ redirect_uri: oidcRedirectUri });
 export type OidcStartRequest = z.infer<typeof OidcStartRequestSchema>;
-export const OidcStartViewSchema = z.object({ authorization_url: z.url({ protocol: /^https?$/ }) });
+export const OidcStartViewSchema = z.object({
+	authorization_url: z.url({ protocol: /^https?$/ }),
+	/** PAR 授权 URL 不携带 state，旧版 Kit 仍从授权 URL 返回。 */
+	state: oidcState.optional(),
+});
 export type OidcStartView = z.infer<typeof OidcStartViewSchema>;
 
 export const OidcCompleteRequestSchema = OidcStartRequestSchema.extend({

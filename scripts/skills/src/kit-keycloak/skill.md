@@ -80,6 +80,9 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
    **网页回调地址**，多个地址用逗号分隔，例如 `https://chat.example.com/,https://vue.example.com/`。
    登录时网页把授权码交给 Kit 的 `oidc/complete`，由后端用客户端密钥与 PKCE 校验值向 Keycloak
    换令牌。刷新网页继续使用 Kit 会话。实际来源还需列入部署的 `KIT_CORS_ORIGINS`。
+   Realm 要求 PAR 时，同时部署支持 PAR 的体验页并在 Kit Server 设置 `KIT_OIDC_PAR_ENABLED=true`。
+   确认该 Realm 的 OIDC 发现文档公布了本 Realm 下的 `pushed_authorization_request_endpoint`。
+   发起成功的授权 URL 携带 `client_id` 和 `request_uri`，`state` 在 Kit 响应中单独返回。
 
 ## 绑定成员与验收
 
@@ -111,5 +114,5 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
 | `403 member_not_bound` | 核对管理员是否已解绑。恢复访问时，管理员核实目标 Kit 成员和当前 Realm 的 Keycloak 用户 ID（`sub`），调用 `PUT /api/admin/members/:memberId/oidc-binding` 并提交 `{"sub":"<Keycloak 用户 ID>"}`，随后让员工重新登录。 |
 | 企业令牌兑换返回 `401` | 核对 access token 的有效期、`iss`、`aud` 和 `azp`。`aud` 应包含 Kit API 受众，`azp` 应为 Kit Web 客户端。换绑后重新登录。 |
 | 网页刷新后回到登录页 | 检查 Kit Cookie 的域名、路径、SameSite、跨域来源与有效期。通过 Kit 的 `auth/me` 恢复会话。 |
-| 机密客户端换令牌时认证失败 | 检查 Keycloak 的 Client authentication、Client ID and Secret、客户端 ID 及当前 Credentials。轮换后更新 Kit 的服务端密钥并重启。 |
+| 机密客户端发起 PAR 或换令牌时认证失败 | 检查 Keycloak 的 Client authentication、Client ID and Secret、客户端 ID 及当前 Credentials。轮换后更新 Kit 的服务端密钥并重启。 |
 | 获取公钥失败或返回可重试 `502 provider_error` | 从 Kit Server 运行环境检查 issuer 下的 `/protocol/openid-connect/certs` 是否可访问。 |

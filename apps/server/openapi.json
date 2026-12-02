@@ -50395,7 +50395,7 @@
         },
         "responses": {
           "200": {
-            "description": "创建浏览器登录交易并返回 Keycloak 授权地址",
+            "description": "创建浏览器登录交易并返回 Keycloak 授权地址和状态",
             "content": {
               "application/json": {
                 "schema": {
@@ -50407,6 +50407,11 @@
                         "authorization_url": {
                           "type": "string",
                           "format": "uri"
+                        },
+                        "state": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
                         }
                       },
                       "required": [

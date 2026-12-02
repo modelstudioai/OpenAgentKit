@@ -61,7 +61,7 @@
 | --- | --- | --- | --- |
 | `auth.me` | `GET /api/kit/auth/me` | 恢复当前身份 `{data:{identity,member?,expires_at?}}`。密码和 OIDC 登录返回公开成员资料与有效期。兼容外部 JWT 返回 identity。Cookie 模式另返回公开会话标识。无效、过期或已撤销会话为 401 | ✅ |
 | `auth.exchangeOidc` | `POST /api/kit/auth/oidc/exchange` | 公开客户端模式验证 Keycloak access token 并兑换 Kit 会话，Cookie 与 Bearer 两种响应同登录接口。首次未绑定返回 403 | ✅ |
-| `auth.startOidc` | `POST /api/kit/auth/oidc/start` | 机密客户端网页提交 `{redirect_uri}`，返回 `{data:{authorization_url}}` 并设置临时 HttpOnly Cookie。地址须与该网页来源及服务端登记值匹配 | ✅ |
+| `auth.startOidc` | `POST /api/kit/auth/oidc/start` | 机密客户端网页提交 `{redirect_uri}`，成功返回 `{data:{authorization_url,state}}` 并设置临时 HttpOnly Cookie。地址须与该网页来源及服务端登记值匹配。兼容旧服务仅在授权 URL 提供 `state` | ✅ |
 | `auth.completeOidc` | `POST /api/kit/auth/oidc/complete` | 同一浏览器提交 `{redirect_uri,state,code}`。已绑定返回 `{data:{status:"authenticated",session}}` 并设置 Kit 会话 Cookie；首次登录返回 `{data:{status:"onboarding",expires_at}}` | ✅ |
 | `auth.cancelOidc` | `POST /api/kit/auth/oidc/cancel` | 同一浏览器提交 `{state}` 放弃该机密登录流程，清理临时 Cookie，返回 204 | ✅ |
 | `auth.activity` | `POST /api/kit/auth/activity` | 已登录网页提交前台活动，返回更新后的会话有效期与身份 | ✅ |
@@ -84,6 +84,8 @@
   首登绑定输错 Kit 密码返回 401 和 `error.message_key = serverErrors.invalidCredentials`，可留在弹窗重试。
   公钥暂时不可用返回可重试的 `502 provider_error`。后续登录按 `(iss, sub)` 恢复成员。
 - 机密网页的 start、complete、cancel 和首次绑定请求携带 `X-Kit-Session: cookie` 及可信网页来源。
+  启用 `KIT_OIDC_PAR_ENABLED=true` 时，授权 URL 携带 `client_id` 与 `request_uri`，网页从响应字段读取 `state`。
+  PAR 失败返回 `502 provider_error`，成功才设置临时 Cookie 并返回跳转地址。
   上游换票和验签在 Kit 内完成。待绑定状态最迟五分钟失效，若上游凭据更早到期则以其到期时间为准。
   重复的授权码回调须重新发起登录，输入错误 Kit 密码则可在原弹窗重试。
 - 用户名 trim 后忽略大小写；密码不 trim。登录未知账号与错误密码使用相同错误，错误消息、

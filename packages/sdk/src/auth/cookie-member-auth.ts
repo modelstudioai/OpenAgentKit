@@ -581,11 +581,11 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 			act(async () => {
 				if (options.confidentialOidc && !logoutId && !confidentialPending) {
 					const previousId = await readSessionId();
-					const { authorization_url } = await required(publicAuth.startOidc)(
+					const { authorization_url, state } = await required(publicAuth.startOidc)(
 						{ redirect_uri: options.confidentialOidc.redirectUri },
 						lifetime.signal,
 					);
-					options.confidentialOidc.redirect(authorization_url, previousId);
+					options.confidentialOidc.redirect(authorization_url, previousId, state);
 					return;
 				}
 				if (logoutId || !options.oidc) throw new KitError("forbidden", "当前无法开始企业登录");

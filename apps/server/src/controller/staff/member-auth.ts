@@ -67,7 +67,7 @@ const postOidcStartRoute = defineRoute({
 	},
 	responses: {
 		200: {
-			description: "创建浏览器登录交易并返回 Keycloak 授权地址",
+			description: "创建浏览器登录交易并返回 Keycloak 授权地址和状态",
 			content: { "application/json": { schema: z.object({ data: OidcStartViewSchema }) } },
 		},
 		...errors,
@@ -262,7 +262,7 @@ export class MemberAuthController {
 		try {
 			const started = await this.confidentialOidc.start(origin, request.input.redirect_uri);
 			setSessionCookie(request, this.config, started.flowCookie, started.expiresAt, started.state);
-			return request.json({ data: { authorization_url: started.authorizationUrl } });
+			return request.json({ data: { authorization_url: started.authorizationUrl, state: started.state } });
 		} catch (error) {
 			return reportLoginLimit(request, error);
 		}

@@ -14,7 +14,7 @@ export type ConfidentialOidcReturn =
 /** 宿主处理跳转、地址栏及标签页的短期状态，认证请求通过显式 Kit Client 发往服务端。 */
 export interface ConfidentialOidcBrowser {
 	redirectUri: string;
-	redirect(authorizationUrl: string, previousSessionId?: string): void;
+	redirect(authorizationUrl: string, previousSessionId?: string, startState?: string): void;
 	restore(): ConfidentialOidcReturn | null;
 	savePending(pending: ConfidentialOidcPending): void;
 	clear(): void;

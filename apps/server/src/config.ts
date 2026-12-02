@@ -25,7 +25,7 @@ export type DatabaseConfig =
 
 type OidcClient =
 	| { clientType: "public" }
-	| { clientType: "confidential"; clientSecret: string; redirectUris: string[] };
+	| { clientType: "confidential"; clientSecret: string; redirectUris: string[]; parEnabled: boolean };
 
 export type OidcConfig = OidcClient & {
 	issuer: string;
@@ -141,6 +141,10 @@ function parseOidcClient(env: NodeJS.ProcessEnv): OidcClient {
 	if (clientType !== "confidential") throw new Error("KIT_OIDC_CLIENT_TYPE 只能是 public|confidential");
 	const clientSecret = env.KIT_OIDC_CLIENT_SECRET;
 	if (!clientSecret?.trim()) throw new Error("机密客户端必须配置 KIT_OIDC_CLIENT_SECRET");
+	const parEnabled = env.KIT_OIDC_PAR_ENABLED?.trim() || "false";
+	if (parEnabled !== "true" && parEnabled !== "false") {
+		throw new Error("KIT_OIDC_PAR_ENABLED 只能是 true|false");
+	}
 	const redirectUris = (env.KIT_OIDC_REDIRECT_URIS ?? "").split(",").map((item) => item.trim());
 	for (const uri of redirectUris) {
 		const url = URL.parse(uri);
@@ -150,7 +154,7 @@ function parseOidcClient(env: NodeJS.ProcessEnv): OidcClient {
 			);
 		}
 	}
-	return { clientType, clientSecret, redirectUris: [...new Set(redirectUris)] };
+	return { clientType, clientSecret, redirectUris: [...new Set(redirectUris)], parEnabled: parEnabled === "true" };
 }
 
 function parseOidc(env: NodeJS.ProcessEnv, mode: ServerConfig["authMode"]): OidcConfig | undefined {
