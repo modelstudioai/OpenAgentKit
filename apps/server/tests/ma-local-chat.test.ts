@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { workspaceBashAvailable } from "@openagentkit/local-tools";
+import { workspaceBashAvailable } from "@openagentkit/collaboration-sdk/node";
 import { PROTOCOL_VERSION } from "@openagentkit/sdk/protocol";
 import { createSseStream } from "@openagentkit/sdk/stream";
 import { setDefaultFetch } from "@openagentpack/sdk";

@@ -30,7 +30,27 @@ export interface Tool {
 	approval: boolean;
 }
 
+export interface LocalScope {
+	grantId: string;
+	workspace: string;
+}
+
+export interface BashPreview {
+	command: string;
+	cwd: string;
+}
+
+// Both aliases appear in approval, dispatch and revocation checks. A scoped call
+// must match the exact grant captured when it was requested.
+export const sameLocalScope = `(
+	(t.local_scopes IS NULL AND i.local_scope IS NULL) OR
+	(i.local_scope IS NOT NULL AND t.local_scopes -> (i.session_id::text) = i.local_scope)
+)`;
+
 export interface Invocation {
+	local_scope: LocalScope | null;
+	approved: boolean;
+	deadline: Date;
 	mcp_node: string | null;
 	tool_fingerprint: string | null;
 	id: string;
@@ -63,6 +83,7 @@ CREATE TABLE IF NOT EXISTS collaboration_tools (
 	description text NOT NULL, parameters jsonb NOT NULL, approval boolean NOT NULL,
 	generation integer NOT NULL, PRIMARY KEY(device_id, name)
 );
+ALTER TABLE collaboration_tools ADD COLUMN IF NOT EXISTS local_scopes jsonb;
 ALTER TABLE collaboration_tools ADD COLUMN IF NOT EXISTS connection_bound boolean NOT NULL DEFAULT false;
 ALTER TABLE collaboration_tools ADD COLUMN IF NOT EXISTS fingerprint text GENERATED ALWAYS AS (
 	md5(name || chr(1) || description || chr(1) || parameters::text || approval::text)
@@ -89,6 +110,8 @@ CREATE TABLE IF NOT EXISTS collaboration_invocations (
 ALTER TABLE collaboration_invocations ADD COLUMN IF NOT EXISTS tool_fingerprint text;
 ALTER TABLE collaboration_invocations ADD COLUMN IF NOT EXISTS mcp_node text;
 ALTER TABLE collaboration_invocations ADD COLUMN IF NOT EXISTS target_generation integer;
+ALTER TABLE collaboration_invocations ADD COLUMN IF NOT EXISTS local_scope jsonb;
+ALTER TABLE collaboration_invocations ADD COLUMN IF NOT EXISTS approved boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS collaboration_invocations_device ON collaboration_invocations(device_id, status);
 CREATE TABLE IF NOT EXISTS collaboration_function_results (
 	session_id uuid NOT NULL REFERENCES collaboration_sessions(id),

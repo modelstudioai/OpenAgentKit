@@ -1,59 +1,11 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import { createFileInvocationStore, createNodeClient } from "../dist/node.js";
-
-class Socket extends EventTarget {
-	readyState = 0;
-	frames = [];
-
-	constructor(device) {
-		super();
-		this.device = device;
-		queueMicrotask(() => {
-			this.readyState = 1;
-			this.dispatchEvent(new Event("open"));
-		});
-	}
-	send(raw) {
-		const frame = JSON.parse(raw);
-		this.frames.push(frame);
-		let reply;
-		switch (frame.type) {
-			case "authenticate":
-				reply = { type: "ready", protocol: "1", ...this.device };
-				break;
-			case "tools.replace":
-				reply = { type: "tools.registered" };
-				break;
-			case "tool.result":
-				reply = { type: "tool.ack", invocationId: frame.invocationId };
-				break;
-			default:
-				throw new Error("unexpected frame");
-		}
-		queueMicrotask(() => this.deliver(reply));
-	}
-	deliver(data) {
-		this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(data) }));
-	}
-	close(code = 1000) {
-		this.readyState = 3;
-		this.dispatchEvent(Object.assign(new Event("close"), { code }));
-	}
-}
-
-async function until(check) {
-	for (let i = 0; i < 100; i++) {
-		if (check()) return;
-		await delay(10);
-	}
-	throw new Error("Timed out waiting for frame");
-}
+import { Socket, until } from "./fixtures/socket.mjs";
 
 test("重连重发已记录的工具结果，结果未知的回放不执行", async (t) => {
 	const directory = await mkdtemp(join(tmpdir(), "collab-sdk-journal-"));
@@ -108,4 +60,62 @@ test("重连重发已记录的工具结果，结果未知的回放不执行", as
 	assert.equal(sockets[1].frames.filter((frame) => frame.type === "tool.result").length, 1);
 	sockets[1].close(1008);
 	assert.equal(client.connectionState, "disconnected");
+});
+
+test("大量转义字符的读回执按实际帧大小分页，游标连续且每页保留全文版本", async (t) => {
+	const directory = await mkdtemp(join(tmpdir(), "collab-wire-"));
+	t.after(() => rm(directory, { recursive: true, force: true }));
+	const sessionId = randomUUID();
+	const device = { groupId: randomUUID(), deviceId: randomUUID(), scopes: ["tools"] };
+	let socket;
+	const client = createNodeClient({
+		baseUrl: "http://127.0.0.1",
+		createSocket: () => {
+			socket = new Socket({ ...device, capabilities: ["sessionScopedLocalTools"] });
+			return socket;
+		},
+	});
+	await client.registerLocalTools({ root: directory, sessionId });
+	await client.connect({ ...device, token: "test-device" });
+	t.after(() => client.disconnect());
+	const grantId = socket.frames.find((f) => f.type === "tools.replace").tools[0].localScopes[0].grantId;
+	const lines = Array.from({ length: 90 }, (_, i) => `${i}\t${'"🧪'.repeat(100)}\r\n`);
+	const text = lines.join("");
+	await writeFile(join(directory, "escaped.txt"), text);
+	const revision = createHash("sha256").update(text).digest("hex");
+	let offset = 1;
+	let pages = 0;
+	let received = "";
+	while (offset !== null) {
+		const invocationId = randomUUID();
+		socket.deliver({
+			type: "tool.invoke",
+			name: "local_read",
+			sessionId,
+			invocationId,
+			grantId,
+			turnId: randomUUID(),
+			callId: randomUUID(),
+			arguments: { path: "escaped.txt", offset },
+			expiresAt: new Date(Date.now() + 10000).toISOString(),
+			replay: false,
+		});
+		const receipt = () => socket.frames.find((f) => f.type === "tool.result" && f.invocationId === invocationId);
+		await until(receipt);
+		const frame = receipt();
+		assert.ok(frame.success, frame.error);
+		assert.ok(frame.output.length <= 30000 && Buffer.byteLength(JSON.stringify(frame)) <= 65536);
+		const page = JSON.parse(frame.output);
+		assert.equal(page.revision, revision);
+		assert.ok(page.next_offset === null || page.next_offset > offset);
+		assert.equal(
+			page.content,
+			lines.slice(offset - 1, page.next_offset === null ? lines.length : page.next_offset - 1).join(""),
+		);
+		offset = page.next_offset;
+		received += page.content;
+		pages++;
+	}
+	assert.ok(pages > 1);
+	assert.equal(received, text);
 });

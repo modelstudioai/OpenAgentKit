@@ -9,6 +9,7 @@ export class Connection {
 	private readonly opened: Promise<void>;
 	private closed = false;
 	authorized = false;
+	supportsLocalTools = false;
 
 	constructor(
 		private readonly socket: WebSocket,

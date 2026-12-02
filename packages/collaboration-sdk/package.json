@@ -9,23 +9,36 @@
     "node": ">=24"
   },
   "files": [
-    "dist",
+    "dist/*.js",
+    "dist/browser/index.d.ts",
+    "dist/browser/options.d.ts",
+    "dist/node/index.d.ts",
+    "dist/types.d.ts",
+    "dist/client.d.ts",
+    "dist/browser/journal.d.ts",
+    "dist/node/local-tools.d.ts",
+    "dist/node/core/types.d.ts",
+    "dist/node/tools/index.d.ts",
+    "dist/node/tools/bash/{isolation,job-worker,jobs,types}.d.ts",
+    "dist/file-tools/{errors,file-diff,types}.d.ts",
+    "docs/node-tools.md",
     "README.md"
   ],
   "exports": {
     "./browser": {
-      "types": "./dist/browser.d.ts",
+      "types": "./dist/browser/index.d.ts",
       "import": "./dist/browser.js"
     },
     "./node": {
-      "types": "./dist/node.d.ts",
+      "types": "./dist/node/index.d.ts",
       "import": "./dist/node.js"
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && esbuild src/browser.ts src/node.ts --bundle --platform=neutral --main-fields=module,main --external:node:* --format=esm --minify --outdir=dist",
+    "build": "tsc -p tsconfig.build.json && node build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "pnpm build && node --test tests/*.test.mjs",
+    "test": "pnpm build && node --test tests/*.test.mjs tests/node-tools/*.test.mjs",
+    "test:node-tools": "pnpm build && node --test tests/node-tools/*.test.mjs",
     "clean": "rm -rf dist",
     "demo": "pnpm demo:pc:build && node demo/server.mjs",
     "demo:node": "node demo/node-worker.mjs",
@@ -34,12 +47,14 @@
     "demo:live2d:build": "vite build --config demo/live2d/vite.config.mjs"
   },
   "devDependencies": {
+    "@noble/hashes": "2.4.0",
     "@openagentkit/collaboration-center": "workspace:*",
     "@openagentkit/sdk": "workspace:*",
     "@openagentpack/kit-chat-ui": "workspace:*",
     "@tailwindcss/vite": "^4.1.14",
     "@types/node": "^24.10.0",
     "esbuild": "0.25.12",
+    "minimatch": "10.2.6",
     "pixi-live2d-display": "0.4.0",
     "pixi.js": "6.5.10",
     "playwright-core": "1.64.0",
@@ -47,6 +62,7 @@
     "react-dom": "^19.3.0",
     "tailwindcss": "^4.1.14",
     "typescript": "^5.9.3",
-    "vite": "^7.1.9"
+    "vite": "^7.1.9",
+    "zod": "^4.1.12"
   }
 }

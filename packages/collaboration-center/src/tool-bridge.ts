@@ -5,7 +5,7 @@ import type { Context, Hono } from "hono";
 import type { Pool } from "pg";
 import * as z from "zod";
 import type { DeviceFunction, FunctionAction, ToolResult } from "./managed-agents-api.js";
-import { digest, type Session, type Tool } from "./store.js";
+import { type BashPreview, digest, type LocalScope, type Session, sameLocalScope, type Tool } from "./store.js";
 
 const ajv = new Ajv({ strict: false, addUsedSchema: false, validateFormats: false });
 export const validateTool = (tool: Tool) => ajv.compile(tool.parameters);
@@ -38,23 +38,28 @@ const tools = [
 	},
 ];
 type ActiveCall = {
+	preview?: BashPreview;
 	args: Record<string, unknown>;
 	finish: (result: ToolResult) => void;
 };
 type RelayMessage =
 	| { type: "args"; ticket: string; from: string; invocation: string }
+	| { type: "review"; ticket: string; from: string; invocation: string }
+	| { type: "preview"; ticket: string; from: string; invocation: string; preview: BashPreview }
 	| { type: "result"; ticket: string; from: string; invocation: string; result: ToolResult }
 	| { type: "reply"; ticket: string; value: unknown };
-type RelayPayload = Extract<RelayMessage, { type: "args" | "result" }>;
+type RelayPayload = Exclude<RelayMessage, { type: "reply" }>;
 const failed = (error: string): ToolResult => ({ success: false, error });
 const toolDirectory = `
-	SELECT t.name,t.description,t.parameters,t.approval,t.device_id,t.fingerprint,t.connection_bound,t.generation,d.label,
+	SELECT t.name,t.description,t.parameters,t.approval,t.device_id,t.fingerprint,t.connection_bound,t.generation,d.label,t.local_scopes -> $2::text AS local_scope,
 		(d.id::text || '/' || t.name) AS tool_id
 	FROM collaboration_tools t JOIN collaboration_devices d ON d.id=t.device_id
 	WHERE d.group_id=$1 AND NOT d.revoked AND d.online_until>now() AND t.generation=d.generation
+		AND (t.local_scopes IS NULL OR t.local_scopes ? $2::text)
 `;
 const toolKey = "(d.id::text || '/' || t.name) COLLATE \"C\"";
 type ToolRoute = Tool & {
+	local_scope: LocalScope | null;
 	device_id: string;
 	label: string;
 	fingerprint: string;
@@ -62,6 +67,15 @@ type ToolRoute = Tool & {
 	connection_bound: boolean;
 	generation: number;
 };
+
+function initialStatus(tool: ToolRoute, input: Record<string, unknown>) {
+	if (!tool.local_scope || tool.name !== "local_bash") return tool.approval ? "waiting_approval" : "queued";
+	if (input.action === "stop") return "waiting_preview";
+	const keys = Object.keys(input);
+	if (input.action === "list" && keys.length === 1) return "queued";
+	if (input.action === "logs" && typeof input.job_id === "string" && keys.length === 2) return "queued";
+	return "waiting_approval";
+}
 
 function initialize(requested: unknown) {
 	const protocolVersion = protocolVersions.find((version) => version === requested) ?? protocolVersions[0];
@@ -107,8 +121,16 @@ export function createToolBridge(
 		const call = active.get(message.invocation);
 		if (!call) return null;
 		if (message.type === "args") return call.args;
-		call.finish(message.result);
-		return true;
+		if (message.type === "review") return { arguments: call.args, ...(call.preview && { preview: call.preview }) };
+		if (message.type === "preview") {
+			call.preview = message.preview;
+			return true;
+		}
+		if (message.type === "result") {
+			call.finish(message.result);
+			return true;
+		}
+		return null;
 	}
 
 	async function dispatch(message: RelayMessage) {
@@ -169,6 +191,8 @@ export function createToolBridge(
 		target: string | null,
 		body:
 			| Omit<Extract<RelayPayload, { type: "args" }>, "ticket" | "from">
+			| Omit<Extract<RelayPayload, { type: "review" }>, "ticket" | "from">
+			| Omit<Extract<RelayPayload, { type: "preview" }>, "ticket" | "from">
 			| Omit<Extract<RelayPayload, { type: "result" }>, "ticket" | "from">,
 	) {
 		if (!target) return null;
@@ -207,10 +231,14 @@ export function createToolBridge(
 		).rows[0];
 	}
 
-	async function list(groupId: string, after: unknown): Promise<ToolResult> {
+	async function list(session: Session, after: unknown): Promise<ToolResult> {
 		const cursor = typeof after === "string" && after.length <= 101 ? after : "";
 		const rows = (
-			await pool.query<ToolRoute>(`${toolDirectory} AND ${toolKey}>$2 ORDER BY ${toolKey} LIMIT 26`, [groupId, cursor])
+			await pool.query<ToolRoute>(`${toolDirectory} AND ${toolKey}>$3 ORDER BY ${toolKey} LIMIT 26`, [
+				session.group_id,
+				session.id,
+				cursor,
+			])
 		).rows;
 		const page = [];
 		for (const row of rows) {
@@ -233,19 +261,29 @@ export function createToolBridge(
 	async function invoke(session: Session, args: Record<string, unknown>): Promise<ToolResult> {
 		const { toolId, arguments: input } = args;
 		if (typeof toolId !== "string" || !jsonObject.safeParse(input).success) return failed("Invalid tool arguments");
-		const tool = (await pool.query<ToolRoute>(`${toolDirectory} AND ${toolKey}=$2`, [session.group_id, toolId]))
-			.rows[0];
+		const tool = (
+			await pool.query<ToolRoute>(`${toolDirectory} AND ${toolKey}=$3`, [session.group_id, session.id, toolId])
+		).rows[0];
 		return execute(session, tool, input as Record<string, unknown>);
 	}
 
 	function functionName(tool: ToolRoute) {
-		const fingerprint = digest(JSON.stringify([tool.fingerprint, tool.connection_bound])).slice(0, 12);
+		const fingerprint = digest(
+			JSON.stringify(
+				tool.local_scope
+					? [tool.fingerprint, tool.connection_bound, "session-scoped"]
+					: [tool.fingerprint, tool.connection_bound],
+			),
+		).slice(0, 12);
 		const label = tool.name.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 14);
 		return `d_${tool.device_id.replaceAll("-", "")}_${fingerprint}_${label}`;
 	}
 
-	async function functions(groupId: string): Promise<DeviceFunction[]> {
-		const { rows } = await pool.query<ToolRoute>(`${toolDirectory} ORDER BY ${toolKey} LIMIT 32`, [groupId]);
+	async function functions(session: Session): Promise<DeviceFunction[]> {
+		const { rows } = await pool.query<ToolRoute>(`${toolDirectory} ORDER BY ${toolKey} LIMIT 32`, [
+			session.group_id,
+			session.id,
+		]);
 		const exposed: DeviceFunction[] = [];
 		for (const row of rows) {
 			const definition = {
@@ -265,7 +303,11 @@ export function createToolBridge(
 		const device = /^d_([0-9a-f]{32})_[0-9a-f]{12}_[A-Za-z0-9_-]+$/.exec(action.name)?.[1];
 		if (!device) return failed("Unknown device function");
 		const deviceId = device.replace(/^(........)(....)(....)(....)(............)$/, "$1-$2-$3-$4-$5");
-		const { rows } = await pool.query<ToolRoute>(`${toolDirectory} AND d.id=$2`, [session.group_id, deviceId]);
+		const { rows } = await pool.query<ToolRoute>(`${toolDirectory} AND d.id=$3`, [
+			session.group_id,
+			session.id,
+			deviceId,
+		]);
 		return execute(
 			session,
 			rows.find((row) => functionName(row) === action.name),
@@ -286,11 +328,11 @@ export function createToolBridge(
 		const invocationId = randomUUID();
 		const done = Promise.withResolvers<ToolResult>();
 		const timer = setTimeout(() => done.resolve(failed("Tool timed out; execution outcome may be unknown")), 120_000);
-		active.set(invocationId, { args: input as Record<string, unknown>, finish: done.resolve });
+		active.set(invocationId, { args: input, finish: done.resolve });
 		try {
 			await pool.query(
-				`INSERT INTO collaboration_invocations(id,session_id,turn_id,call_id,device_id,tool_name,status,tool_fingerprint,mcp_node,target_generation)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+				`INSERT INTO collaboration_invocations(id,session_id,turn_id,call_id,device_id,tool_name,status,tool_fingerprint,mcp_node,target_generation,local_scope)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
 				[
 					invocationId,
 					session.id,
@@ -298,10 +340,11 @@ export function createToolBridge(
 					action?.call_id ?? invocationId,
 					tool.device_id,
 					tool.name,
-					tool.approval ? "waiting_approval" : "queued",
+					initialStatus(tool, input),
 					tool.fingerprint,
 					node,
 					tool.connection_bound ? tool.generation : null,
+					tool.local_scope,
 				],
 			);
 			return await waitForResult(invocationId, done.promise, tool.connection_bound);
@@ -310,7 +353,7 @@ export function createToolBridge(
 			active.delete(invocationId);
 			await pool.query(
 				`UPDATE collaboration_invocations SET status='failed',error=COALESCE(error,'Tool execution outcome unknown')
-				WHERE id=$1 AND status IN ('waiting_approval','queued','delivered','submitting') AND deadline<=now()`,
+				WHERE id=$1 AND status IN ('waiting_preview','preview_sent','waiting_approval','queued','delivered','submitting') AND deadline<=now()`,
 				[invocationId],
 			);
 		}
@@ -323,10 +366,10 @@ export function createToolBridge(
 			if (connectionBound) {
 				await pool.query(
 					`UPDATE collaboration_invocations i SET status='failed',error='Device disconnected before tool execution'
-					FROM collaboration_devices d WHERE i.id=$1 AND i.device_id=d.id AND i.status IN ('waiting_approval','queued')
+					FROM collaboration_devices d WHERE i.id=$1 AND i.device_id=d.id AND i.status IN ('waiting_preview','preview_sent','waiting_approval','queued')
 					AND (i.target_generation<>d.generation OR d.online_until<=now() OR d.revoked OR NOT EXISTS (
 						SELECT 1 FROM collaboration_tools t WHERE t.device_id=d.id AND t.name=i.tool_name
-						AND t.generation=d.generation AND t.fingerprint=i.tool_fingerprint
+						AND t.generation=d.generation AND t.fingerprint=i.tool_fingerprint AND ${sameLocalScope}
 					))`,
 					[id],
 				);
@@ -377,7 +420,7 @@ export function createToolBridge(
 	async function callTool(session: Session, call: z.infer<typeof callSchema>) {
 		switch (call.name) {
 			case "list_device_tools":
-				return list(session.group_id, call.arguments.after);
+				return list(session, call.arguments.after);
 			case "invoke_device_tool":
 				return invoke(session, call.arguments);
 			default:
@@ -391,6 +434,15 @@ export function createToolBridge(
 		token,
 		functions,
 		invokeFunction,
+		async review(nodeId: string | null, id: string) {
+			const value = await rpc(nodeId, { type: "review", invocation: id });
+			return z
+				.object({ arguments: jsonObject, preview: z.object({ command: z.string(), cwd: z.string() }).optional() })
+				.safeParse(value).data;
+		},
+		async preview(nodeId: string | null, id: string, preview: BashPreview) {
+			return (await rpc(nodeId, { type: "preview", invocation: id, preview })) === true;
+		},
 		async args(nodeId: string | null, id: string) {
 			const value = jsonObject.safeParse(await rpc(nodeId, { type: "args", invocation: id }));
 			return value.success ? value.data : undefined;

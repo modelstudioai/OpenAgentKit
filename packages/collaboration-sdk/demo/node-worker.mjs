@@ -46,4 +46,4 @@ await client.registerTool({
 });
 const saved = await credentialStore?.load();
 await client.connect(saved ?? (code ? await client.pair(code, "财务电脑") : undefined));
-for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => client.disconnect());
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => void client.disconnect());

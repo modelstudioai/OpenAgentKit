@@ -1,7 +1,7 @@
+import { createBrowserClient } from "@openagentkit/collaboration-sdk/browser";
 import { Chat } from "@openagentpack/kit-chat-ui";
 import { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { createBrowserClient } from "../../src/browser.ts";
 import { asMessages } from "../chat-messages.mjs";
 import "./styles.css";
 
@@ -24,8 +24,54 @@ async function request(path, init) {
 	return response.status === 204 ? undefined : response.json();
 }
 
+function BashApprovalInput({ args, command, cwd }) {
+	return (
+		<dl className="my-3 grid gap-2 text-sm">
+			<dt className="font-medium">操作</dt>
+			<dd>
+				{args.action === "stop"
+					? "停止后台任务"
+					: args.run_in_background || args.action === "start"
+						? "启动后台任务"
+						: "执行命令"}
+			</dd>
+			<dt className="font-medium">命令</dt>
+			<dd className="whitespace-pre-wrap break-words font-mono">{command}</dd>
+			<dt className="font-medium">起始目录</dt>
+			<dd className="break-words font-mono">{cwd ?? "."}</dd>
+			{typeof args.job_id === "string" && (
+				<>
+					<dt>任务 ID</dt>
+					<dd className="break-words font-mono">{args.job_id}</dd>
+				</>
+			)}
+			{typeof args.timeout_ms === "number" && (
+				<>
+					<dt>超时（毫秒）</dt>
+					<dd>{args.timeout_ms}</dd>
+				</>
+			)}
+			{typeof args.port === "number" && (
+				<>
+					<dt>预期端口</dt>
+					<dd>{args.port}</dd>
+				</>
+			)}
+		</dl>
+	);
+}
+
 function ApprovalInput({ job }) {
 	const args = job.arguments;
+	const shell = job.preview ?? args;
+	if (
+		job.workspace &&
+		args &&
+		job.tool_name === "local_bash" &&
+		typeof shell?.command === "string" &&
+		(shell.cwd === undefined || typeof shell.cwd === "string")
+	)
+		return <BashApprovalInput args={args} command={shell.command} cwd={shell.cwd} />;
 	if (job.tool_name === "write_text" && typeof args?.path === "string" && typeof args.text === "string") {
 		return (
 			<dl className="my-3 grid gap-2 text-sm">
@@ -63,6 +109,7 @@ function Approval({ job, refresh }) {
 		<article className="mb-3 rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-bg-subtle)] p-4">
 			<h2 className="font-semibold">工具审批 · {job.deviceLabel ?? job.device_id}</h2>
 			<p className="mt-1 text-sm">{job.tool_name}</p>
+			{job.workspace && <p className="break-words text-sm">工作区 · {job.workspace}</p>}
 			<ApprovalInput job={job} />
 			{error && (
 				<p role="alert" className="text-[var(--kit-danger)]">
@@ -83,7 +130,11 @@ function Approval({ job, refresh }) {
 					type="button"
 					aria-label={`批准 ${job.tool_name}`}
 					className={`${button} bg-[var(--kit-accent)] text-[var(--kit-accent-fg)]`}
-					disabled={busy || job.arguments == null}
+					disabled={
+						busy ||
+						job.arguments == null ||
+						(job.workspace && job.tool_name === "local_bash" && job.arguments.action === "stop" && !job.preview)
+					}
 					onClick={() => void decide("approve")}
 				>
 					批准
@@ -120,7 +171,9 @@ function App({ centerUrl, upstream, groupId }) {
 
 	useEffect(() => {
 		if (sessionStorage.getItem(key)) void client.connect().catch((failure) => setError(failure.message));
-		return () => client.disconnect();
+		return () => {
+			void client.disconnect();
+		};
 	}, [client, key]);
 
 	useEffect(() => {

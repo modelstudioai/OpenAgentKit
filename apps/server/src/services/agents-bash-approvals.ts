@@ -8,7 +8,7 @@ import {
 	createLocalFileTools,
 	type LocalFileToolResult,
 	workspaceBashAvailable,
-} from "@openagentkit/local-tools";
+} from "@openagentkit/collaboration-sdk/node";
 import { KitError, type ToolApprovalDecision, type ToolApprovalsResponse } from "@openagentkit/sdk/protocol";
 import type { AgentsChatGateway, AgentsFunctionCall, AgentsFunctionResult } from "../gateway/agents-chat.ts";
 import type { AgentsToolResultStore } from "../store/agents-tool-results.ts";

@@ -5,7 +5,7 @@ import {
 	type LocalFileToolCall,
 	type LocalFileToolResult,
 	type LocalReadWorkspace,
-} from "@openagentkit/local-tools";
+} from "@openagentkit/collaboration-sdk/node";
 import { KitError, type LocalWorkspaceSelection } from "@openagentkit/sdk/protocol";
 import type { ServerConfig } from "../config.ts";
 import type { SessionIndex } from "../store/sessions.ts";

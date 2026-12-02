@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, realpathSync, renameSync } from "node:fs";
 import { join } from "node:path";
-import { workspaceBashAvailable } from "@openagentkit/local-tools";
+import { workspaceBashAvailable } from "@openagentkit/collaboration-sdk/node";
 import { type PlanResponse, ToolApprovalsResponseSchema } from "@openagentkit/sdk/protocol";
 import { expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config.ts";

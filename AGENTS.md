@@ -28,11 +28,10 @@
 | `apps/console` | 管理端，控制面客户端及业务 hooks |
 | `apps/storybook` | Fumadocs 文档站、真实组件预览与静态下载 |
 | `packages/sdk` | 按功能组织的数据 SDK、协议、Provider 和可选 React hooks |
-| `packages/local-tools` | Kit Server 使用的 Node 本地文件工具 SDK |
 | `packages/chat-ui` | 可 copy-in 的 Chat 产品组件、主题与 registry |
 | `packages/chat-ui-vue` | chat-ui 的 Vue 3 平行实现，公开面与 L2 合同对齐 |
 | `packages/collaboration-center` | 可独立部署的无头端云协同中心 |
-| `packages/collaboration-sdk` | 协同中心的 Browser 和 Node.js 客户端、独立 Demo |
+| `packages/collaboration-sdk` | 协同中心的 Browser 和 Node.js 客户端、本机工具执行器、独立 Demo |
 | `packages/collaboration-sdk-android` | 协同中心的无头 Kotlin SDK 和 Android 演示宿主 |
 | `packages/collaboration-sdk-ios` | 协同中心的无头 Swift Package 和 iOS 演示宿主 |
 | `packages/eval` | Node 侧 Skill 评测库及命令入口 |

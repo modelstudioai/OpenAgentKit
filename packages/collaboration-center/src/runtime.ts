@@ -5,25 +5,52 @@ import { WebSocket, WebSocketServer } from "ws";
 import * as z from "zod";
 import { CenterError, type createCoordinator } from "./coordinator.js";
 import type { ToolResult } from "./managed-agents-api.js";
-import { type Device, digest, type Invocation, transaction } from "./store.js";
+import { type BashPreview, type Device, digest, type Invocation, sameLocalScope, transaction } from "./store.js";
 
 import { type ToolBridge, validateTool } from "./tool-bridge.js";
 
 export const uuid = z.uuid();
 export const deviceToken = z.string().regex(/^cd_[a-f0-9]{64}$/);
 export const toolName = z.string().regex(/^[a-zA-Z0-9_.:-]{1,64}$/);
+const localScope = z.object({ sessionId: uuid, grantId: uuid, workspace: z.string().trim().min(1).max(4096) });
+const localNames = new Set(["local_read", "local_glob", "local_grep", "local_write", "local_edit", "local_bash"]);
+const consequential = new Set(["local_write", "local_edit", "local_bash"]);
 const toolSpec = z.object({
 	name: toolName,
 	description: z.string().trim().min(1).max(256),
 	parameters: z.looseObject({ type: z.literal("object") }),
 	approval: z.boolean().default(true),
 	connectionBound: z.boolean().default(false),
+	localScopes: z.array(localScope).min(1).max(100).optional(),
 });
+type Registration = z.infer<typeof toolSpec>;
+
+function registrationScopes(tool: Registration) {
+	validateTool(tool);
+	if (!tool.localScopes) return null;
+	const scopes = Object.fromEntries(
+		tool.localScopes.map(({ sessionId, grantId, workspace }) => [sessionId, { grantId, workspace }]),
+	);
+	if (
+		!tool.connectionBound ||
+		!localNames.has(tool.name) ||
+		(consequential.has(tool.name) && !tool.approval) ||
+		Object.keys(scopes).length !== tool.localScopes.length
+	)
+		throw new CenterError(400, "invalid_local_scopes");
+	return scopes;
+}
 type Coordinator = ReturnType<typeof createCoordinator>;
 
 const authFrame = z.object({ type: z.literal("authenticate"), token: deviceToken });
 const frames = z.discriminatedUnion("type", [
 	z.object({ type: z.literal("session.subscribe"), sessionId: uuid }),
+	z.object({
+		type: z.literal("tool.preview.result"),
+		invocationId: uuid,
+		preview: z.object({ command: z.string().min(1).max(16_384), cwd: z.string().min(1).max(4096) }).optional(),
+		error: z.string().max(2_000).optional(),
+	}),
 	z.object({ type: z.literal("session.unsubscribe"), sessionId: uuid }),
 	z.object({ type: z.literal("tools.replace"), tools: z.array(toolSpec).max(25) }),
 	z.object({
@@ -109,7 +136,7 @@ export function attachRuntime(
 		]);
 	}
 
-	async function register(peer: Peer, tools: z.infer<typeof toolSpec>[]) {
+	async function register(peer: Peer, tools: Registration[]) {
 		const { device } = peer;
 		requireScope(device, "tools");
 		if (
@@ -117,17 +144,25 @@ export function attachRuntime(
 			Buffer.byteLength(JSON.stringify(tools)) > 22_000
 		)
 			throw new CenterError(400, "invalid_tool_list");
-		for (const tool of tools) validateTool(tool);
+		const registrations = tools.map((tool) => ({ tool, scopes: registrationScopes(tool) }));
+		const sessions = new Set(registrations.flatMap(({ scopes }) => Object.keys(scopes ?? {})));
 		await transaction(pool, async (db) => {
 			const active = await db.query(
 				"SELECT 1 FROM collaboration_devices WHERE id=$1 AND generation=$2 AND NOT revoked FOR UPDATE",
 				[device.id, device.generation],
 			);
 			if (!active.rowCount) throw new CenterError(403, "device_revoked");
+			if (sessions.size) {
+				const visible = await db.query(
+					"SELECT id FROM collaboration_sessions WHERE group_id=$1 AND id=ANY($2::uuid[])",
+					[device.group_id, [...sessions]],
+				);
+				if (visible.rowCount !== sessions.size) throw new CenterError(403, "invalid_session_scope");
+			}
 			await db.query("DELETE FROM collaboration_tools WHERE device_id=$1", [device.id]);
-			for (const tool of tools) {
+			for (const { tool, scopes } of registrations) {
 				await db.query(
-					"INSERT INTO collaboration_tools(device_id,name,description,parameters,approval,generation,connection_bound) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+					"INSERT INTO collaboration_tools(device_id,name,description,parameters,approval,generation,connection_bound,local_scopes) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
 					[
 						device.id,
 						tool.name,
@@ -136,6 +171,7 @@ export function attachRuntime(
 						tool.approval,
 						device.generation,
 						tool.connectionBound,
+						scopes,
 					],
 				);
 			}
@@ -162,6 +198,10 @@ export function attachRuntime(
 			case "session.unsubscribe":
 				peer.subscriptions.delete(message.sessionId);
 				send(peer, { type: "session.unsubscribed", sessionId: message.sessionId });
+				return;
+			case "tool.preview.result":
+				await receivePreview(peer, message.invocationId, message.preview, message.error);
+				send(peer, { type: "tool.preview.ack", invocationId: message.invocationId });
 				return;
 			case "tool.result":
 				await submit(peer, message.invocationId, {
@@ -190,7 +230,7 @@ export function attachRuntime(
 		send(peer, {
 			type: "ready",
 			protocol: "1",
-			capabilities: ["connectionBoundTools"],
+			capabilities: ["connectionBoundTools", "sessionScopedLocalTools"],
 			deviceId: device.id,
 			groupId: device.group_id,
 			scopes: device.scopes,
@@ -298,37 +338,76 @@ export function attachRuntime(
 		}
 	}
 
-	async function deliverJob(peer: Peer, job: Invocation) {
+	async function receivePreview(peer: Peer, id: string, preview?: BashPreview, error?: string) {
+		requireScope(peer.device, "tools");
+		if (Boolean(preview) === (error !== undefined)) throw new CenterError(400, "invalid_preview");
+		await transaction(pool, async (db) => {
+			const result = await db.query<{ mcp_node: string }>(
+				`SELECT i.mcp_node FROM collaboration_invocations i
+				JOIN collaboration_devices d ON d.id=i.device_id JOIN collaboration_tools t ON t.device_id=d.id AND t.name=i.tool_name
+				WHERE i.id=$1 AND i.device_id=$2 AND i.tool_name='local_bash' AND i.local_scope IS NOT NULL
+				AND i.status='preview_sent' AND i.target_generation=$3 AND d.generation=$3 AND NOT d.revoked
+				AND t.generation=$3 AND t.fingerprint=i.tool_fingerprint AND ${sameLocalScope} AND i.deadline>now()
+				FOR UPDATE OF i`,
+				[id, peer.device.id, peer.device.generation],
+			);
+			if (!result.rowCount) throw new CenterError(409, "preview_not_pending");
+			if (preview && !(await bridge.preview(result.rows[0]!.mcp_node, id, preview)))
+				throw new CenterError(409, "tool_request_ended");
+			await db.query("UPDATE collaboration_invocations SET status=$2,error=$3 WHERE id=$1", [
+				id,
+				preview ? "waiting_approval" : "failed",
+				preview ? null : "Could not verify the job to stop",
+			]);
+		});
+	}
+
+	async function jobArguments(peer: Peer, job: Invocation, receiptOnly: boolean) {
+		// A scoped replay only requests an already saved receipt, even after a rebind.
+		if (receiptOnly) return {};
 		const args = await bridge.args(job.mcp_node, job.id);
 		if (!args) return;
 		const currentTool = (
-			await pool.query<z.infer<typeof toolSpec>>(
-				"SELECT * FROM collaboration_tools WHERE device_id=$1 AND name=$2 AND generation=$3",
+			await pool.query<Registration>(
+				"SELECT parameters FROM collaboration_tools WHERE device_id=$1 AND name=$2 AND generation=$3",
 				[peer.device.id, job.tool_name, peer.device.generation],
 			)
 		).rows[0];
-		if (!currentTool || !validateTool(currentTool)(args)) return;
+		if (currentTool && validateTool(currentTool)(args)) return args;
+	}
+
+	async function deliverJob(peer: Peer, job: Invocation) {
+		const replay = job.status === "delivered" || job.status === "submitting";
+		const receiptOnly = replay && job.local_scope !== null;
+		const args = await jobArguments(peer, job, receiptOnly);
+		if (!args) return;
+		const preview = job.status === "waiting_preview";
 		const claimed = await pool.query(
 			`UPDATE collaboration_invocations i SET
-				 status=CASE WHEN i.status='queued' THEN 'delivered' ELSE i.status END,delivered_generation=$2
-				 FROM collaboration_devices d,collaboration_tools t
-				 WHERE i.id=$1 AND d.id=i.device_id AND d.generation=$2 AND NOT d.revoked
-				 AND t.device_id=d.id AND t.name=i.tool_name AND t.generation=$2 AND t.fingerprint=i.tool_fingerprint
-				 AND i.status IN ('queued','delivered','submitting') AND i.deadline>now()
-				 AND (i.status<>'queued' OR i.target_generation IS NULL OR (i.target_generation=$2 AND d.online_until>now()))
-				 AND i.delivered_generation IS DISTINCT FROM $2`,
-			[job.id, peer.device.generation],
+				status=CASE i.status WHEN 'queued' THEN 'delivered' WHEN 'waiting_preview' THEN 'preview_sent' ELSE i.status END,
+				delivered_generation=CASE WHEN i.status='waiting_preview' THEN NULL ELSE $2 END
+				FROM collaboration_devices d WHERE i.id=$1 AND d.id=i.device_id AND d.generation=$2 AND NOT d.revoked
+				AND i.status=$3 AND i.deadline>now() AND i.delivered_generation IS DISTINCT FROM $2
+				AND ($4 OR EXISTS (SELECT 1 FROM collaboration_tools t WHERE t.device_id=d.id AND t.name=i.tool_name
+					AND t.generation=$2 AND t.fingerprint=i.tool_fingerprint AND ${sameLocalScope}))
+				AND (i.status IN ('delivered','submitting') OR i.target_generation IS NULL OR (i.target_generation=$2 AND d.online_until>now()))`,
+			[job.id, peer.device.generation, job.status, receiptOnly],
 		);
 		if (claimed.rowCount)
 			send(peer, {
-				type: "tool.invoke",
+				type: preview ? "tool.preview" : "tool.invoke",
 				invocationId: job.id,
 				name: job.tool_name,
 				sessionId: job.session_id,
 				turnId: job.turn_id,
 				callId: job.call_id,
 				arguments: args,
-				replay: job.status !== "queued",
+				replay,
+				...(job.local_scope && {
+					grantId: job.local_scope.grantId,
+					approved: job.approved,
+					expiresAt: job.deadline.toISOString(),
+				}),
 			});
 	}
 
@@ -340,10 +419,12 @@ export function attachRuntime(
 		const jobs = (
 			await pool.query<Invocation>(
 				`SELECT i.* FROM collaboration_invocations i
-			JOIN collaboration_devices d ON d.id=i.device_id JOIN collaboration_tools t ON t.device_id=d.id AND t.name=i.tool_name
-			WHERE i.mcp_node IS NOT NULL AND i.device_id=ANY($1::uuid[]) AND i.status IN ('queued','delivered','submitting')
-			AND NOT d.revoked AND t.generation=d.generation AND i.delivered_generation IS DISTINCT FROM d.generation
-			AND i.deadline>now() LIMIT 64`,
+			JOIN collaboration_devices d ON d.id=i.device_id
+			WHERE i.mcp_node IS NOT NULL AND i.device_id=ANY($1::uuid[]) AND i.status IN ('waiting_preview','queued','delivered','submitting')
+			AND NOT d.revoked AND i.delivered_generation IS DISTINCT FROM d.generation AND i.deadline>now()
+			AND ((i.status IN ('delivered','submitting') AND i.local_scope IS NOT NULL) OR EXISTS (
+				SELECT 1 FROM collaboration_tools t WHERE t.device_id=d.id AND t.name=i.tool_name AND t.generation=d.generation
+				AND t.fingerprint=i.tool_fingerprint AND ${sameLocalScope})) ORDER BY i.deadline LIMIT 64`,
 				[[...devicePeers.keys()]],
 			)
 		).rows;

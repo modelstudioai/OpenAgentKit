@@ -10,6 +10,7 @@ const content = {
 	"/pc/": ["text/html; charset=utf-8", new URL("pc/dist/index.html", import.meta.url)],
 	"/": ["text/html; charset=utf-8", new URL("index.html", import.meta.url)],
 	"/app.mjs": ["text/javascript", new URL("app.mjs", import.meta.url)],
+	"/browser-search-worker.js": ["text/javascript", new URL("../dist/browser-search-worker.js", import.meta.url)],
 	"/sdk.mjs": ["text/javascript", new URL("../dist/browser.js", import.meta.url)],
 };
 
@@ -205,6 +206,8 @@ export async function startDemo({
 					...job,
 					deviceLabel: devices.find((device) => device.id === job.device_id)?.label,
 					arguments: detail.arguments,
+					workspace: detail.workspace,
+					preview: detail.preview,
 				};
 			}),
 		);

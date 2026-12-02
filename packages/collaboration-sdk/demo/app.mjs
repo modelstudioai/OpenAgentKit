@@ -1,4 +1,4 @@
-import { createBrowserClient } from "./sdk.mjs";
+import { createBrowserClient, createIndexedDBInvocationStore } from "./sdk.mjs";
 
 const $ = (id) => document.getElementById(id);
 const toolsPage = new URLSearchParams(location.search).get("role") === "tools";
@@ -11,9 +11,20 @@ const credentialStore = {
 const error = (failure) => {
 	$("error").textContent = failure.message;
 };
+let journal;
+function receipts() {
+	journal ??= createIndexedDBInvocationStore(`${deviceKey}:${client.device.deviceId}`);
+	return journal;
+}
+let workspace;
 const client = createBrowserClient({
 	baseUrl: centerUrl,
 	credentialStore,
+	invocationStore: {
+		read: (id) => receipts().read(id),
+		claim: (id) => receipts().claim(id),
+		complete: (id, result) => receipts().complete(id, result),
+	},
 	onError: error,
 	onConnectionState: (state) => {
 		$("status").textContent = state;
@@ -63,13 +74,49 @@ submit("pair", async () => {
 	await connect(await client.pair($("code").value, toolsPage ? "财务网页" : "浏览器聊天页"));
 	$("code").value = "";
 });
-$("disconnect").onclick = () => client.disconnect();
+$("disconnect").onclick = () => {
+	void client.disconnect();
+	if (workspace) {
+		workspace = undefined;
+		$("revoke-directory").disabled = true;
+		$("workspace-status").textContent = "已撤销目录授权。";
+	}
+};
 $("reconnect").onclick = () => {
 	void connect().catch(error);
 };
 $("tools").hidden = !toolsPage;
 $("chat").hidden = toolsPage;
 if (toolsPage) {
+	if (typeof window.showDirectoryPicker !== "function") {
+		$("choose-directory").disabled = true;
+		$("workspace-status").textContent = "当前浏览器无法选择本地目录。";
+	}
+	submit("workspace", async () => {
+		if (client.connectionState !== "connected") throw new Error("请先连接协同中心。");
+		const sessionId = $("workspace-session").value.trim();
+		const access = $("allow-write").checked ? "readwrite" : "read";
+		let directoryHandle;
+		try {
+			directoryHandle = await window.showDirectoryPicker({ mode: access });
+		} catch (failure) {
+			if (failure.name === "AbortError") return;
+			throw failure;
+		}
+		const previous = workspace;
+		workspace = await client.registerLocalTools({ sessionId, directoryHandle, access });
+		await previous?.dispose();
+		$("revoke-directory").disabled = false;
+		$("workspace-status").textContent = `${directoryHandle.name} · ${workspace.names.join("、")}`;
+	});
+	$("revoke-directory").onclick = () => {
+		void (async () => {
+			await workspace?.dispose();
+			workspace = undefined;
+			$("revoke-directory").disabled = true;
+			$("workspace-status").textContent = "已撤销目录授权。";
+		})().catch(error);
+	};
 	$("heading").textContent = "财务网页 · 网页工具";
 	$("webmcp").onchange = () => {
 		void register().catch(error);
@@ -95,15 +142,23 @@ if (toolsPage) {
 	});
 	async function showApprovals() {
 		const jobs = await (await fetch("/pending.json")).json();
-		const ids = JSON.stringify(jobs.map(({ id, arguments: args }) => [id, args]));
+		const ids = JSON.stringify(
+			jobs.map(({ id, arguments: args, workspace, preview }) => [id, args, workspace, preview]),
+		);
 		if ($("approvals").dataset.ids === ids) return;
 		$("approvals").dataset.ids = ids;
 		$("approvals").replaceChildren(
 			...jobs.map((job) => {
 				const card = document.createElement("article");
 				const detail = document.createElement("pre");
-				detail.textContent = `${job.deviceLabel ?? job.device_id} · ${job.tool_name}
-${JSON.stringify(job.arguments, null, 2)}`;
+				const lines = [`${job.deviceLabel ?? job.device_id} · ${job.tool_name}`];
+				if (job.workspace) lines.push(`工作区　${job.workspace}`);
+				if (job.workspace && job.tool_name === "local_bash" && job.arguments) {
+					const { command, cwd } = job.preview ?? job.arguments;
+					lines.push(`命令　${command ?? "无法取得命令"}`, `起始目录　${cwd ?? "."}`);
+				}
+				lines.push(JSON.stringify(job.arguments, null, 2));
+				detail.textContent = lines.join("\n");
 				card.append(detail);
 				for (const [action, title] of [
 					["approve", "批准"],
@@ -112,7 +167,10 @@ ${JSON.stringify(job.arguments, null, 2)}`;
 					const button = document.createElement("button");
 					button.type = "button";
 					button.textContent = `${title} ${job.tool_name}`;
-					button.disabled = job.arguments == null && action === "approve";
+					button.disabled =
+						action === "approve" &&
+						(job.arguments == null ||
+							(job.workspace && job.tool_name === "local_bash" && job.arguments.action === "stop" && !job.preview));
 					button.onclick = async () => {
 						button.disabled = true;
 						try {

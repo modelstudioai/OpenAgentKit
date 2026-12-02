@@ -30,7 +30,7 @@ flowchart LR
 
 多实例共享 PostgreSQL。Session 的租约持有者订阅百炼 SSE。Agents API 在 Session 中使用 function，Managed Agents 通过中心的 MCP 端点请求组内设备工具。设备连接到任意实例，实例通过共享调用记录向目标设备下发任务。百炼保存对话历史，其他节点根据会话版本变化提示已订阅客户端补读。
 
-`packages/collaboration-sdk` 的共享层实现中心配对、Session 观察、工具执行及重连。Browser 入口适配 WebMCP，Node.js 入口可持久化调用记录。浏览器入口和共享层仅使用 Web 平台 API，服务端依赖只用于本地 Demo 与集成测试。 [协同 SDK 接入说明](../packages/collaboration-sdk/README.md)
+`packages/collaboration-sdk` 的共享层实现中心配对、Session 观察、工具执行及重连。共享层按设备和会话绑定工作区授权，处理审批结果与执行回执。`src/browser/` 支持 WebMCP，以及由页面选定目录的五个文件工具，使用 File System API 和 Web Worker。`src/node/` 复用本机文件工具与工作区隔离的 Bash 执行器。浏览器和共享层仅使用 Web 平台 API，Node 执行器通过 Node 的本机工具适配器接入。 [协同 SDK 接入说明](../packages/collaboration-sdk/README.md)
 
 Live2D Demo 是独立的 Browser SDK 宿主页。动作通过既有设备工具协议注册和执行，浏览器显示当前动作及最近回执。补充动作使用单独的 function 定义，旧会话可继续调用原有动作。语音服务由本机 Demo 进程调用。Haru 资源由本机服务读取，浏览器按实际播放的声音更新口型。[Live2D Demo 启动与演示](../packages/collaboration-sdk/README.md#live2d-树洞-demo)
 
@@ -131,11 +131,14 @@ Vue 适配只管理订阅与生命周期，业务请求、SSE 与快照仍由同
   与消息转换策略；Chat 持有快照和消息，并负责连接、重连、发送、停止与审批。
   纯消息转换独立在 `messages/`；`@openagentkit/sdk/providers/bailian` 提供原始百炼 SSE 接入，
   仅使用上游 SDK 的浏览器安全 `session-events` 子路径。数据入口**禁 React、禁 Node-only API**。
-- `@openagentkit/local-tools` 是 Kit Server 使用的独立 Node 24 工作区包。`src/core/` 提供目录授权、文件
-  原语、参数校验和 Worker 执行，`src/tools/<name>/` 各自实现工具及其参数。包入口组装公开工厂，搜索
-  Worker 入口分发任务并随包部署。Server 服务层负责成员和会话授权，Gateway 负责百炼注册和回填。
-  对持续运行的本机命令，服务层按成员、会话、所选目录绑定任务。Node 工具包的监护进程拥有隔离进程组、端口核验和私有临时目录，任务状态与有界日志驻留内存。页面重新打开时通过 Kit 数据面读取任务。
-  `local-tools-core-isolation` 与 `local-tools-node-only-consumers` 分别检查 Core 的依赖方向与包的调用方。
+- `@openagentkit/collaboration-sdk/node` 公开本机工具工厂，供 Kit Server 与独立 Node 宿主调用。
+  同一执行器也供协同 SDK 的设备注册使用。Node 的实现位于 `src/node/tools/`，`src/node/core/`
+  提供目录授权、文件原语和 Worker 执行。Browser 和 Node 从 SDK 的 `src/file-tools/`
+  复用参数、文本分页、匹配和差异等平台无关逻辑。Server 服务层负责成员和会话授权，Gateway 负责百炼注册和回填。
+  对持续运行的本机命令，服务层按成员、会话、所选目录绑定任务。Node 的监护进程拥有隔离进程组、
+  端口核验和私有临时目录，任务状态与有界日志驻留内存。搜索与 Bash Worker 随 SDK 部署。
+  `collaboration-file-tools-isolation` 和 `collaboration-node-core-isolation` 保护执行分层，
+  `collaboration-node-only-consumers` 和 `collaboration-node-public-entry` 检查调用方和公开入口。
 - 组件调用流程按功能归入 `sessions`、`files`、`chat/composer` 与 `usage`，复用已有
   Request、Chat 和 `state.ts`，React hooks 只管理订阅与生命周期。
   `createKitClient({ request, operations })` 不构造默认 transport、不添加协议头；未配置能力拒绝调用，

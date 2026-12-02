@@ -13,6 +13,11 @@ const sdkEntryModules =
 const sdkPublicSources = `^packages/sdk/src/(state\\.ts|(${sdkEntryModules})/index\\.ts)$`;
 const sdkPublicDist = `^packages/sdk/dist/(state|${sdkEntryModules})\\.(js|d\\.ts)$`;
 
+const collaborationSdkSource = "^packages/collaboration-sdk/src/";
+const collaborationNodeSource = `${collaborationSdkSource}node/`;
+const collaborationNodeEntry =
+	"^packages/collaboration-sdk/dist/node(\\.js|/index\\.d\\.ts)$|(^|/)@openagentkit/collaboration-sdk/node$";
+
 module.exports = {
 	forbidden: [
 		{
@@ -26,8 +31,15 @@ module.exports = {
 			name: "collaboration-browser-no-node",
 			comment: "协同 SDK 的浏览器入口与共享代码只使用 Web 平台 API",
 			severity: "error",
-			from: { path: "^packages/collaboration-sdk/src/", pathNot: "/node\\.ts$" },
+			from: { path: "^packages/collaboration-sdk/src/", pathNot: collaborationNodeSource },
 			to: { dependencyTypes: ["core"] },
+		},
+		{
+			name: "collaboration-browser-no-node-adapter",
+			comment: "协同 SDK 的浏览器与共享代码不加载 Node 工具和执行器",
+			severity: "error",
+			from: { path: "^packages/collaboration-sdk/src/", pathNot: collaborationNodeSource },
+			to: { path: `${collaborationNodeSource}|${collaborationNodeEntry}` },
 		},
 		{
 			name: "collaboration-client-no-server-or-ui",
@@ -244,18 +256,35 @@ module.exports = {
 			to: { path: "^packages/eval" },
 		},
 		{
-			name: "local-tools-core-isolation",
-			comment: "本地工具 Core 只提供共享能力，不依赖工具实现或 SDK 组装入口",
+			name: "collaboration-file-tools-isolation",
+			comment: "共享文件契约和文本处理只依赖同层和平台无关依赖",
 			severity: "error",
-			from: { path: "^packages/local-tools/src/core/" },
-			to: { path: "^packages/local-tools/src/(?!core/)|^apps/" },
+			from: { path: `${collaborationSdkSource}file-tools/` },
+			to: { path: `${collaborationSdkSource}(?!file-tools/)|^apps/` },
 		},
 		{
-			name: "local-tools-node-only-consumers",
-			comment: "本地文件工具只由 Kit Server 使用，浏览器和数据 SDK 禁止依赖",
+			name: "collaboration-node-core-isolation",
+			comment: "Node 目录校验与执行原语依赖共享契约，由工具实现调用",
 			severity: "error",
-			from: { path: "^(apps|packages)/", pathNot: "^(apps/server|packages/local-tools)/" },
-			to: { path: "^packages/local-tools/|(^|/)@openagentkit/local-tools(/|$)" },
+			from: { path: `${collaborationNodeSource}core/` },
+			to: { path: `${collaborationSdkSource}(?!node/core/|file-tools/)|^apps/` },
+		},
+		{
+			name: "collaboration-node-only-consumers",
+			comment: "仓库内的 Node 入口供 Kit Server 和协同 SDK 使用",
+			severity: "error",
+			from: { path: "^(apps|packages)/", pathNot: "^(apps/server|packages/collaboration-sdk)/" },
+			to: { path: collaborationNodeEntry },
+		},
+		{
+			name: "collaboration-node-public-entry",
+			comment: "其他包经公开 Node 入口访问本机工具",
+			severity: "error",
+			from: { path: "^(apps|packages)/", pathNot: "^packages/collaboration-sdk/" },
+			to: {
+				path: `${collaborationSdkSource}(node|file-tools)/|^packages/collaboration-sdk/dist/(node/|file-tools/|(search-worker|bash-job-worker)\\.js$)`,
+				pathNot: collaborationNodeEntry,
+			},
 		},
 		{
 			name: "browser-no-sdk-runtime-import",
@@ -298,7 +327,7 @@ module.exports = {
 					"\\.(config|rc)\\.(c|m)?js$",
 					"(^|/)(tsup|vite|vitest).config.ts$",
 					sdkPublicSources, // 明确声明的功能子入口由构建直接消费，见 ADR-0026
-					"^packages/local-tools/src/(index|search-worker)\\.ts$", // Node 包和 Worker 构建入口
+					`${collaborationSdkSource}(browser/(index|search-worker)|node/(index|search-worker|tools/bash/job-worker))\\.ts$`, // 协同 SDK 构建入口
 					"(^|/)apps/storybook/(source\\.config\\.ts|lib/|app/)",
 				],
 			},
@@ -307,8 +336,8 @@ module.exports = {
 	],
 	options: {
 		// 保留指向本地工具构建入口的依赖边，构建产物本身不参与遍历。
-		exclude: "(^|/)(?:(?<!packages/local-tools/)dist|\\.next|\\.source|out|public/skills)/",
-		doNotFollow: { path: "node_modules|^packages/local-tools/dist(/|$)" },
+		exclude: "(^|/)(?:(?<!packages/collaboration-sdk/)dist|\\.next|\\.source|out|public/skills)/",
+		doNotFollow: { path: "node_modules|^packages/collaboration-sdk/dist(/|$)" },
 		tsPreCompilationDeps: true,
 		enhancedResolveOptions: {
 			exportsFields: ["exports"],

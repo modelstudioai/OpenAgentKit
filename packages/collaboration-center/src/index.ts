@@ -8,7 +8,7 @@ import * as z from "zod";
 import { CenterError, createCoordinator } from "./coordinator.js";
 import { type AgentsApi, UpstreamError } from "./managed-agents-api.js";
 import { attachRuntime, authenticateDevice, requireScope, uuid } from "./runtime.js";
-import { createPool, digest, type Invocation, migrate, transaction } from "./store.js";
+import { createPool, digest, type Invocation, migrate, sameLocalScope, transaction } from "./store.js";
 
 import { createToolBridge } from "./tool-bridge.js";
 
@@ -113,6 +113,7 @@ export async function createCollaborationCenter(config: CollaborationConfig) {
 		summary: string,
 		body: z.ZodType | null,
 		handler: (c: Context) => Promise<Response>,
+		responseData?: z.ZodType,
 	) {
 		const template = path.replace(/:(\w+)/g, "{$1}");
 		const parameters = [...template.matchAll(/\{(\w+)\}/g)].map((match) => ({
@@ -132,7 +133,15 @@ export async function createCollaborationCenter(config: CollaborationConfig) {
 					content: { "application/json": { schema: z.toJSONSchema(body, { io: "input" }) } },
 				},
 			}),
-			responses: { "2XX": { description: "Success" }, default: { description: "Error" } },
+			responses: {
+				"2XX": {
+					description: "Success",
+					...(responseData && {
+						content: { "application/json": { schema: z.toJSONSchema(z.object({ data: responseData })) } },
+					}),
+				},
+				default: { description: "Error" },
+			},
 		};
 		app.on(method, path, handler);
 	}
@@ -148,6 +157,21 @@ export async function createCollaborationCenter(config: CollaborationConfig) {
 	const commandBody = z.object({ commandId: uuid, text: z.string().trim().min(1).max(30_000) });
 	const cancelBody = commandBody.pick({ commandId: true });
 	const approvalBody = z.object({ allow: z.boolean() });
+	const invocationSummary = z.object({
+		id: uuid,
+		session_id: uuid,
+		turn_id: z.string(),
+		call_id: z.string(),
+		device_id: uuid.nullable(),
+		tool_name: z.string(),
+		status: z.string(),
+		deadline: z.iso.datetime(),
+	});
+	const invocationDetail = invocationSummary.extend({
+		arguments: z.record(z.string(), z.unknown()).nullable(),
+		workspace: z.string().optional(),
+		preview: z.object({ command: z.string(), cwd: z.string() }).optional(),
+	});
 
 	route("GET", "/v1/admin/groups", "user", "List own groups", null, async (c) => {
 		const actor = await user(c);
@@ -203,7 +227,7 @@ export async function createCollaborationCenter(config: CollaborationConfig) {
 			await db.query(
 				`UPDATE collaboration_invocations SET status='failed',
 				error=CASE WHEN delivered_generation IS NULL THEN 'Device revoked' ELSE 'Device revoked; execution outcome unknown' END
-				WHERE device_id=$1 AND status IN ('waiting_approval','queued','delivered')`,
+				WHERE device_id=$1 AND status IN ('waiting_preview','preview_sent','waiting_approval','queued','delivered')`,
 				[deviceId],
 			);
 			await db.query("DELETE FROM collaboration_tools WHERE device_id=$1", [deviceId]);
@@ -214,19 +238,27 @@ export async function createCollaborationCenter(config: CollaborationConfig) {
 		});
 		return c.body(null, 204);
 	});
-	route("GET", "/v1/admin/groups/:groupId/invocations", "user", "List recent device calls", null, async (c) => {
-		const { groupId } = await owned(c);
-		return c.json({
-			data: (
-				await pool.query<Invocation>(
-					`SELECT i.id,i.session_id,i.turn_id,i.call_id,i.device_id,i.tool_name,i.status,i.deadline
+	route(
+		"GET",
+		"/v1/admin/groups/:groupId/invocations",
+		"user",
+		"List recent device calls",
+		null,
+		async (c) => {
+			const { groupId } = await owned(c);
+			return c.json({
+				data: (
+					await pool.query<Invocation>(
+						`SELECT i.id,i.session_id,i.turn_id,i.call_id,i.device_id,i.tool_name,i.status,i.deadline
 			FROM collaboration_invocations i JOIN collaboration_sessions s ON s.id=i.session_id
 			WHERE s.group_id=$1 ORDER BY i.deadline DESC LIMIT 100`,
-					[groupId],
-				)
-			).rows,
-		});
-	});
+						[groupId],
+					)
+				).rows,
+			});
+		},
+		z.array(invocationSummary),
+	);
 	route(
 		"GET",
 		"/v1/admin/groups/:groupId/invocations/:invocationId",
@@ -237,18 +269,29 @@ export async function createCollaborationCenter(config: CollaborationConfig) {
 			const { groupId } = await owned(c);
 			const job = (
 				await pool.query<Invocation>(
-					`SELECT i.id,i.status,i.tool_name,i.device_id,i.turn_id,i.call_id,i.deadline,i.mcp_node
+					`SELECT i.id,i.session_id,i.status,i.tool_name,i.device_id,i.turn_id,i.call_id,i.deadline,i.mcp_node,i.local_scope
 			FROM collaboration_invocations i JOIN collaboration_sessions s ON s.id=i.session_id
 			WHERE i.id=$1 AND s.group_id=$2`,
 					[id(c, "invocationId"), groupId],
 				)
 			).rows[0];
 			if (!job) throw new CenterError(404, "invocation_not_found");
-			const argumentsForCall = await bridge.args(job.mcp_node, job.id);
+			// Generic requests may belong to a center running the previous RPC protocol.
+			const review = job.local_scope
+				? await bridge.review(job.mcp_node, job.id)
+				: { arguments: await bridge.args(job.mcp_node, job.id), preview: undefined };
 			return c.json({
-				data: { ...job, mcp_node: undefined, arguments: argumentsForCall ?? null },
+				data: {
+					...job,
+					mcp_node: undefined,
+					local_scope: undefined,
+					workspace: job.local_scope?.workspace,
+					arguments: review?.arguments ?? null,
+					...(review?.preview && { preview: review.preview }),
+				},
 			});
 		},
+		invocationDetail,
 	);
 
 	route(
@@ -263,9 +306,14 @@ export async function createCollaborationCenter(config: CollaborationConfig) {
 			const { allow } = approvalBody.parse(await c.req.json());
 			await transaction(pool, async (db) => {
 				const updated = await db.query(
-					`UPDATE collaboration_invocations i SET status=$3,error=$4 FROM collaboration_sessions s
-				WHERE i.id=$1 AND s.id=i.session_id AND s.group_id=$2 AND i.status='waiting_approval' AND i.deadline>now()`,
-					[invocationId, groupId, allow ? "queued" : "failed", allow ? null : "User denied tool execution"],
+					`UPDATE collaboration_invocations i SET status=$3,error=$4,approved=$5 FROM collaboration_sessions s
+				WHERE i.id=$1 AND s.id=i.session_id AND s.group_id=$2 AND i.status='waiting_approval' AND i.deadline>now()
+						AND (NOT $5 OR i.target_generation IS NULL OR EXISTS (
+							SELECT 1 FROM collaboration_tools t JOIN collaboration_devices d ON d.id=t.device_id
+							WHERE d.id=i.device_id AND d.generation=i.target_generation AND NOT d.revoked AND d.online_until>now()
+							AND t.name=i.tool_name AND t.generation=d.generation AND t.fingerprint=i.tool_fingerprint AND ${sameLocalScope}
+						))`,
+					[invocationId, groupId, allow ? "queued" : "failed", allow ? null : "User denied tool execution", allow],
 				);
 				if (!updated.rowCount) throw new CenterError(409, "approval_not_pending");
 				await db.query("INSERT INTO collaboration_audit(group_id,actor,operation,target) VALUES ($1,$2,$3,$4)", [

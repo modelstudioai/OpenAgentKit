@@ -93,7 +93,7 @@ export function createCoordinator(pool: Pool, agents: AgentsApi, interval: numbe
 	async function createRemoteSession(session: Session, command: string, text: string | null) {
 		let requestStarted = false;
 		try {
-			const first = openAi && text !== null ? { text, functions: await bridge.functions(session.group_id) } : undefined;
+			const first = openAi && text !== null ? { text, functions: await bridge.functions(session) } : undefined;
 			const authorization = bridge.token(session.id);
 			requestStarted = true;
 			const remote = await agents.create(authorization, first);
@@ -160,7 +160,7 @@ export function createCoordinator(pool: Pool, agents: AgentsApi, interval: numbe
 		await pool.query(
 			`UPDATE collaboration_invocations SET status='failed',error=CASE WHEN delivered_generation IS NULL
 			  THEN 'Session interrupted' ELSE 'Session interrupted; execution outcome may be unknown' END
-			  WHERE session_id=$1 AND status IN ('waiting_approval','queued','delivered')`,
+			  WHERE session_id=$1 AND status IN ('waiting_preview','preview_sent','waiting_approval','queued','delivered')`,
 			[sessionId],
 		);
 	}

@@ -1,7 +1,7 @@
+import { createBrowserClient } from "@openagentkit/collaboration-sdk/browser";
 import { Chat } from "@openagentpack/kit-chat-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { createBrowserClient } from "../../src/browser.ts";
 import { asMessages } from "../chat-messages.mjs";
 import { baseMotions, extraMotions, motions, mountAvatar } from "./avatar.mjs";
 import { finalReply } from "./reply.mjs";
@@ -186,7 +186,7 @@ function App({ centerUrl, groupId }) {
 	}, [avatar.ready, client, key]);
 	useEffect(
 		() => () => {
-			client.disconnect();
+			void client.disconnect();
 			player.dispose();
 		},
 		[client, player],

@@ -74,7 +74,50 @@ await client.registerTool({
 await client.connect(await client.pair(pairingCode, "财务电脑"));
 ```
 
-宿主决定本地工具的权限和工作区。调用记录以 `invocationId` 为键。`createFileInvocationStore` 适合按设备单独保存记录，另一进程可以恢复已保存的回执。运行实例默认使用内存记录。收到回放时只回填已记录结果，未明确完成的调用通过 `onError` 报告。文件记录包含工具结果，请用有权限隔离的目录，并由宿主管理保存期限。
+宿主决定本地工具的权限和工作区。调用记录以 `invocationId` 为键。`createFileInvocationStore` 适合按设备单独保存记录，另一进程可以恢复已保存的回执。运行实例默认使用内存记录。收到回放时，同一宿主进程中仍在执行的调用会等待原结果，已完成的调用直接回填回执。若只剩持久化的开始记录，SDK 通过 `onError` 报告结果未知。文件记录包含工具结果，请用有权限隔离的目录，并由宿主管理保存期限。
+
+Node 宿主也可以从 `@openagentkit/collaboration-sdk/node` 导入 `createLocalFileTools`，直接执行本机工具。调用方提供目录授权及 Bash 审批回调。[Node 工具参数和返回值](docs/node-tools.md)
+
+## 给一个会话授权本机目录
+
+先由拥有 `chat` 权限的客户端创建会话草稿，将 `session.id` 交给已配对到同组、拥有 `tools` 权限的工具端。等工具端登记成功后再发送首条消息，Agents API 会在创建远端会话时收到可用工具。Managed Agents 可通过中心的 MCP 查询当前会话的工具。
+
+| 工具 | 用途 | Browser | Node.js |
+| --- | --- | --- | --- |
+| `local_read` | 按行分页读取 UTF-8 文件，返回全文版本 | 默认登记 | 默认登记 |
+| `local_glob` | 按通配符查找文件路径，支持分页 | 默认登记 | 默认登记 |
+| `local_grep` | 搜索文件内容，返回匹配行及搜索遗漏 | 默认登记 | 默认登记 |
+| `local_write` | 新建或覆盖文本文件，覆盖时校验版本 | 读写授权 | 配置 `writableRoots` |
+| `local_edit` | 核对版本后，替换唯一匹配的原文 | 读写授权 | 配置 `writableRoots` |
+| `local_bash` | 执行命令，启动、列出、查看日志或停止后台任务 | — | `bash: true` 且 macOS 支持工作区隔离 |
+
+Browser 的读写授权要求 `access: "readwrite"`、已获授权的读写句柄和 Web Locks。
+
+浏览器页面自行提供目录选择器和权限提示，SDK 只接收已经授权的句柄。以下代码放在页面按钮的点击处理函数中。
+
+```ts
+const directoryHandle = await window.showDirectoryPicker({ mode: "readwrite" });
+const registration = await browserClient.registerLocalTools({
+  sessionId: session.id,
+  directoryHandle,
+  access: "readwrite",
+});
+```
+
+Node.js 工具端可将可写目录限制为工作区下指定的子目录。`bash: true` 单独授权 Shell 在整个所选工作区运行。两端都可用 `registration.names` 查看实际工具名。
+
+```ts
+const registration = await nodeClient.registerLocalTools({
+  sessionId: session.id,
+  root: projectPath,
+  writableRoots: [projectPath],
+  bash: true,
+});
+```
+
+- 写文件、编辑文件、执行命令、后台启动和停止任务都在聊天页逐次确认。卡片显示目标设备和工作区，执行或停止 Bash 时还显示命令和起始目录。用户批准一次，中心据此派发，Node 核验这次调用并执行。查看任务列表或日志可直接执行。
+- 每次登记只授权一台设备上的一个会话。更换目录时重新调用 `registerLocalTools`，撤权时调用 `await registration.dispose()`。两者都会使旧批准失效并清理该授权的后台任务。Node 工具端保持运行时，关闭聊天页或网络短暂中断后，项目仍可访问。显式 `disconnect()` 会使已发起但尚未完成的本机工具登记失效。宿主可以等待它清理全部任务，任何一项清理失败时 Promise 会在其余清理完成后拒绝。
+- 浏览器刷新后由用户重新选择目录。可通过 `invocationStore: createIndexedDBInvocationStore(databaseName)` 跨刷新保存执行回执，数据库名称按中心和设备区分。Node 可使用 `createFileInvocationStore`。同一调用回放已完成的结果，结果未知时由宿主核对。浏览器写入提交前复核版本，并串行处理 SDK 的同路径修改。外部编辑器可以独立修改文件。浏览器取得待新建文件的句柄后，如果内容未确认提交，回执返回 `code: "conflict", reason: "partial_create"`。先用 `local_read` 检查目标路径的文件内容和版本，再决定如何重试。
 
 ## 启动独立 Demo
 

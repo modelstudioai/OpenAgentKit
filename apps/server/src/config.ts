@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import type { LocalFileToolOptions } from "@openagentkit/local-tools";
+import type { LocalFileToolOptions } from "@openagentkit/collaboration-sdk/node";
 import { UPLOAD_MAX_BYTES } from "@openagentkit/sdk/protocol";
 import { z } from "zod";
 

@@ -24,6 +24,10 @@ export interface ToolInvocation {
 	callId: string;
 	arguments: JsonObject;
 	replay: boolean;
+	/** Only supplied by a center supporting session-scoped local tools. */
+	grantId?: string;
+	approved?: boolean;
+	expiresAt?: string;
 }
 
 export interface ToolDefinition {
@@ -32,6 +36,16 @@ export interface ToolDefinition {
 	inputSchema: JsonObject & { type: "object" };
 	annotations?: { readOnlyHint?: boolean; consequentialHint?: boolean; untrustedContentHint?: boolean };
 	execute(input: JsonObject, context: { signal: AbortSignal; invocation?: ToolInvocation }): unknown | Promise<unknown>;
+}
+
+export interface LocalToolsRegistration {
+	readonly names: readonly string[];
+	dispose(): Promise<void>;
+}
+
+export interface LocalToolDefinition extends ToolDefinition {
+	/** Looks up an existing background job for the approval card without running a command. */
+	preview?(input: JsonObject): { command: string; cwd: string } | undefined;
 }
 
 export interface ToolRegistrationOptions {

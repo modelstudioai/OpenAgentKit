@@ -10,6 +10,8 @@ import {
 	type ConnectionState,
 	type DeviceCredential,
 	type JsonObject,
+	type LocalToolDefinition,
+	type LocalToolsRegistration,
 	type SessionDetails,
 	type SessionSummary,
 	type SessionView,
@@ -26,11 +28,36 @@ export interface ToolRegistration {
 	dispose(): Promise<void>;
 }
 
+function authenticatedScopes(frame: JsonObject, credential?: DeviceCredential) {
+	if (
+		!credential ||
+		frame.protocol !== "1" ||
+		frame.deviceId !== credential.deviceId ||
+		frame.groupId !== credential.groupId ||
+		!Array.isArray(frame.scopes) ||
+		frame.scopes.some((scope) => scope !== "chat" && scope !== "tools")
+	) {
+		throw new CollaborationError("invalid_ready_frame");
+	}
+	credential.scopes = [...frame.scopes];
+	return credential.scopes;
+}
+
+function authorizationLost(error: unknown) {
+	return (
+		error instanceof CollaborationError &&
+		["invalid_ready_frame", "scope_denied", "local_tools_unsupported", "device_connection_rejected"].includes(
+			error.code,
+		)
+	);
+}
+
 export class CollaborationClient {
 	private readonly urls;
 	private readonly request;
 	private readonly tools;
 	private readonly sessions;
+	private localRegistrations = new AbortController();
 	private active?: ActiveConnection;
 	private credential?: DeviceCredential;
 	private connecting?: Promise<void>;
@@ -102,7 +129,7 @@ export class CollaborationClient {
 		this.connecting = task;
 		void task
 			.catch(() => {
-				if (this.isCurrent(generation)) this.disconnect();
+				if (this.isCurrent(generation)) void this.disconnect();
 			})
 			.finally(() => {
 				if (this.connecting === task) this.connecting = undefined;
@@ -116,8 +143,14 @@ export class CollaborationClient {
 		this.connecting = undefined;
 		clearTimeout(this.reconnectTimer);
 		this.reconnectTimer = undefined;
+		const registrations = this.localRegistrations;
+		this.localRegistrations = new AbortController();
+		registrations.abort(new CollaborationError("connection_closed"));
 		if (this.active) this.release(this.active);
+		const cleanup = this.tools.local.clear();
+		void cleanup.catch((error) => this.report(asError(error)));
 		this.changeState("disconnected");
+		return cleanup;
 	}
 
 	listSessions() {
@@ -190,6 +223,44 @@ export class CollaborationClient {
 		}
 	}
 
+	protected get localRegistrationSignal() {
+		return this.localRegistrations.signal;
+	}
+
+	protected async bindLocalTools(
+		sessionId: string,
+		workspace: string,
+		definitions: LocalToolDefinition[],
+		signal: AbortSignal,
+		cleanup?: () => Promise<void>,
+	): Promise<LocalToolsRegistration> {
+		signal.throwIfAborted();
+		if (this.credential && !this.credential.scopes.includes("tools")) throw new CollaborationError("scope_denied");
+		const { grant, previous } = this.tools.local.bind(sessionId, workspace, definitions, cleanup);
+		const publish = async () => {
+			this.tools.snapshot();
+			const link = this.link();
+			if (link) await this.tools.publish(link);
+		};
+		try {
+			if (previous) await this.tools.local.remove(previous);
+			grant.abort.signal.throwIfAborted();
+			await publish();
+			grant.abort.signal.throwIfAborted();
+			return {
+				names: [...grant.tools.keys()],
+				dispose: async () => {
+					await this.tools.local.remove(grant);
+					await publish();
+				},
+			};
+		} catch (error) {
+			await this.tools.local.remove(grant).catch((failure) => this.report(asError(failure)));
+			await publish().catch((failure) => this.report(asError(failure)));
+			throw error;
+		}
+	}
+
 	protected report(error: Error) {
 		try {
 			this.options.onError?.(error);
@@ -213,34 +284,33 @@ export class CollaborationClient {
 				{ type: "authenticate", token: this.token() },
 				(reply) => reply.type === "ready",
 			);
-			const credential = this.credential;
-			if (
-				!credential ||
-				frame.protocol !== "1" ||
-				frame.deviceId !== credential.deviceId ||
-				frame.groupId !== credential.groupId ||
-				!Array.isArray(frame.scopes) ||
-				frame.scopes.some((scope) => scope !== "chat" && scope !== "tools")
-			) {
-				throw new CollaborationError("invalid_ready_frame");
-			}
-			credential.scopes = [...frame.scopes];
+			const scopes = authenticatedScopes(frame, this.credential);
+			link.supportsLocalTools =
+				Array.isArray(frame.capabilities) && frame.capabilities.includes("sessionScopedLocalTools");
+			if (this.tools.local.active && !scopes.includes("tools")) throw new CollaborationError("scope_denied");
 			link.authorized = true;
-			if (credential.scopes.includes("tools")) await this.tools.publish(link);
-			if (credential.scopes.includes("chat")) await this.sessions.restore(link);
+			if (scopes.includes("tools")) await this.tools.publish(link);
+			if (scopes.includes("chat")) await this.sessions.restore(link);
 			if (!this.isCurrent(generation) || this.active !== connection) throw new CollaborationError("connection_closed");
 			this.retryDelay = 250;
 			this.changeState("connected");
 		} catch (error) {
 			if (this.active === connection) this.release(connection);
-			if (error instanceof CollaborationError && error.code === "invalid_ready_frame") this.disconnect();
+			if (this.isCurrent(generation) && authorizationLost(error)) {
+				void this.disconnect();
+				this.report(asError(error));
+			}
 			throw error;
 		}
 	}
 
 	private push(frame: JsonObject, connection: ActiveConnection) {
 		if (this.active !== connection || !connection.link.authorized) return;
-		if (frame.type === "tool.invoke") {
+		if (frame.type === "tool.preview" && connection.link.supportsLocalTools) {
+			void this.tools.preview(frame, connection.link).catch((error) => {
+				if (!connection.abort.signal.aborted) this.report(asError(error));
+			});
+		} else if (frame.type === "tool.invoke") {
 			void this.tools.invoke(frame, connection.link, connection.abort.signal).catch((error) => {
 				if (!connection.abort.signal.aborted) this.report(asError(error));
 			});
@@ -253,7 +323,7 @@ export class CollaborationClient {
 		if (this.active !== connection) return;
 		this.release(connection);
 		if (code === 1008) {
-			this.disconnect();
+			void this.disconnect();
 			this.report(new CollaborationError("device_connection_rejected"));
 		} else if (this.connectedOnce) {
 			this.scheduleReconnect();
@@ -263,7 +333,8 @@ export class CollaborationClient {
 	private scheduleReconnect() {
 		if (!this.running || this.reconnectTimer) return;
 		if (this.options.reconnect === false) {
-			this.disconnect();
+			this.running = false;
+			this.changeState("disconnected");
 			return;
 		}
 		this.changeState("reconnecting");

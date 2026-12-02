@@ -645,3 +645,8 @@ Agents API 首条输入和在线设备的 function 定义随 Session 一起创�
 WebMCP 注册为浏览器宿主的可选出口，其工具提示与协同中心审批分别生效。
 
 中心通过 `ready.capabilities` 中的 `connectionBoundTools` 标识连接绑定能力。已发起但尚未执行的绑定调用在设备断开或连接代次变更时失败。已派发调用仍沿用原 `invocationId` 的回放规则。Android 和 iOS 的文件新建工具要求该能力并复用管理端审批。iOS Demo 切到后台后关闭运行时连接，回到前台时重连并重新声明工具。
+
+
+中心在 `ready.capabilities` 声明 `sessionScopedLocalTools` 后，Browser 和 Node 可以在 `tools.replace` 的工具定义中发送 `connectionBound:true` 和 `localScopes:[{sessionId,grantId,workspace}]`。同一设备上的同名工具可以服务多个会话。中心按设备组、设备和会话筛选可用工具，派发前核对连接代次、工具声明和当前授权。更换目录会生成新的 `grantId`，旧授权下等待批准或派发的调用失效。
+
+会话本机工具的 `tool.invoke` 另带 `grantId,approved,expiresAt`。写入、编辑和 Bash 执行、后台启动或停止需要用户在聊天页批准。停止任务时，中心先发送只读的 `tool.preview`，设备根据当前授权中的 `job_id` 回复 `tool.preview.result`，中心以 `tool.preview.ack` 确认。审批页据此展示原命令和起始目录。用户批准后，中心才下发可执行调用。端侧再次核对授权、操作和有效期，并沿用原 `invocationId` 记录结果；重新连接可补交已完成的回执。读文件的分页游标、全文版本、写入差异统计及后台任务 ID 在协议输出限额内保留。Browser 新建文件未确认提交时，失败的 `tool.result.error` 保留 `code: "conflict", reason: "partial_create"`，包括创建途中收到撤权的情况。调用方核对目标文件的内容和版本后再决定是否发起新调用。

@@ -4,7 +4,7 @@
 
 ```
 apps/            可运行应用（server / web / web-vue / console / storybook）
-packages/        可复用包（sdk / local-tools / chat-ui / chat-ui-vue / collaboration-center / collaboration-sdk / eval），以及 Android、iOS 协同 SDK
+packages/        可复用包（sdk / chat-ui / chat-ui-vue / collaboration-center / collaboration-sdk / eval），以及 Android、iOS 协同 SDK
 assets/          生成产物（当前为 assets/skills；dist 不入库）
 docs/            权威文档（见 AGENTS.md 权威顺序）+ adr/ research/
 vendor/          Kit Server 依赖的上游 SDK 候选包、源码补丁与重建说明
@@ -19,7 +19,8 @@ scripts/         仓库级脚本（start、dev、kit、skills、check-docs、che
   管理员令牌，已有文件原样复用；完成后接续 `scripts/dev.mjs` 的依赖构建与启动流程。
 - `scripts/build-release.mjs` 负责构建四个部署目标并收集后端生产依赖；产物放在被忽略的
   `.scratch/releases/kit-*`，不把 `.env` 或本地数据库纳入发布产物。
-- `packages/collaboration-sdk` 的 `src/` 提供构建入口，`demo/` 和 `tests/` 用于独立联调与验证。分发包只收录构建产物与接入说明。
+- `packages/collaboration-sdk` 的宿主入口与实现分别位于 `src/browser/`、`src/node/`，共用连接和会话协议位于 `src/`。
+  `demo/` 和 `tests/` 用于独立联调与验证。分发包只收录构建产物与接入说明。
 - `packages/collaboration-sdk-android` 为独立 Gradle 工程，`sdk/` 发布 AAR，`demo/` 构建独立宿主 APK。
 - `packages/collaboration-sdk-ios` 提供 Swift Package，`Sources/` 是 SDK，`Demo/` 是 SwiftUI 宿主。Xcode 项目从 `project.yml` 生成。
 - `scripts/kit/` 承载组件复制与组件目录命令：`kit:add`、`catalog:list`。
@@ -55,12 +56,12 @@ packages/<name>/
   AGENTS.md       职责与入口 + 不变量 + 修改步骤 + 验收
   package.json    private: true（开源前）+ publishConfig（开源后直接发）
   tsconfig.json   extends ../../tsconfig.base.json
-  tsup.config.ts  需要产 dist 的包（sdk/local-tools/chat-ui/eval）
+  tsup.config.ts  需要产 dist 的包（sdk/chat-ui/eval）
 ```
 
 - 文件名与目录名一律 **kebab-case**；导出符号 camelCase / PascalCase。
-- `packages/local-tools/src/core/` 放共享执行、授权及文件原语。每个工具的参数和实现放在
-  `packages/local-tools/src/tools/<name>/`。
+- 协同 SDK 的文件工具按宿主放在 `src/browser/tools/<name>/` 和 `src/node/tools/<name>/`。
+  通用参数及文本处理位于 `src/file-tools/`，Node 的路径授权与执行原语位于 `src/node/core/`。
 - 一个文件一个主要职责；生产源码 > 800 行、测试 > 1000 行时按变化原因拆分。
 - 测试与被测源码同目录（`foo.ts` ↔ `foo.test.ts`）；需要 fixture 或多模块协同时放
   `tests/`，fixture 放 `tests/fixtures/`（入库前必须脱敏，见 `apps/server/AGENTS.md`）。

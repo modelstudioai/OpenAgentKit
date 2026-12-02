@@ -14,7 +14,7 @@
 | server | `pnpm --filter @openagentpack/kit-server test` | 路由与权限、身份归属、确认闸门、事件不落库、OpenAPI 一致性 |
 | gateway 合同 | 同上（`tests/fixtures/`） | Provider HTTP/SSE 映射；Mock 与 SdkGateway 跑同一套契约 |
 | 协同中心 | `pnpm --filter @openagentkit/collaboration-center test` | 配置 `COLLAB_TEST_DATABASE_URL` 后验证两实例配对、权限、工具回填和单实例续聊 |
-| 协同 SDK | `pnpm --filter @openagentkit/collaboration-sdk test` | 断线后工具回放、已知回执复用。配置 `COLLAB_TEST_DATABASE_URL` 和 `COLLAB_TEST_CHROME` 后验证独立浏览器与 Node.js Demo |
+| 协同 SDK | `pnpm --filter @openagentkit/collaboration-sdk test` | 单包安装、本机工具、Worker、断线回放和未知结果去重。配置独立测试库 `COLLAB_TEST_DATABASE_URL` 和 Chrome 路径 `COLLAB_TEST_CHROME` 后，验证两个浏览器设备操作各自目录、工作区撤权与聊天审批。macOS 支持工作区隔离时，同一聊天页验收真实项目的批准启动、刷新与批准停止 |
 | Live2D 树洞 Demo | `pnpm --filter @openagentkit/collaboration-sdk demo:live2d` | 使用本地 Haru 模型、真实 Agents API 与百炼 TTS，验证八种动作、左侧执行状态、语音播报和停播时的口型。见 [Live2D Demo](../packages/collaboration-sdk/README.md#live2d-树洞-demo) |
 | Android 协同 SDK | 在 `packages/collaboration-sdk-android` 运行 `./gradlew :demo:assembleDebug :sdk:packageMavenRepository` | 用 Android 模拟器或真机验证通过 PC Chat UI 和百炼 Agents API function 验证锁屏读写、会话续聊、离线、重连和 APK/AAR 安装。场景见 [Android 验收步骤](../packages/collaboration-sdk-android/README.md#电脑读写-android-文件-demo)。权限与文本边界由同一包的 Android Instrumentation 用例验证 |
 | iOS 协同 SDK | 在 `packages/collaboration-sdk-ios` 运行 `swift test` | 工具回执与未知结果防重放。模拟器用 PC Chat UI 验证文件读写、上线、退后台和恢复。见 [iOS 验收步骤](../packages/collaboration-sdk-ios/README.md#pc-读写-ios-文件-demo) |
@@ -105,7 +105,7 @@ Agents API 文本对话上线前，单独使用已准备好纯文本 Agent 的�
 验证本地文件工具时使用临时目录与测试文本。SDK 用例验证目录边界、读写版本、分页、搜索取消和超时。
 Server 用例验证托管环境请求、按成员注册别名、显式工具重名拒绝、存量会话兼容、写入与回填去重。
 真实工作空间验收需在同一会话分别调用沙箱内置文件工具与 `local_read`，确认两次读取的路径和内容各自来自对应环境。
-运行 `pnpm --filter @openagentkit/local-tools test` 和上述 Agents API 离线流程。部署验证还需在
+运行 `pnpm --filter @openagentkit/collaboration-sdk test:node-tools` 和上述 Agents API 离线流程。部署验证还需在
 Server 生产依赖产物中启动一次搜索，确保 Worker 随包交付。
 
 本机后台任务的长时验收使用 macOS、可用的工作区隔离及已安装的 pnpm。在仓库根目录运行

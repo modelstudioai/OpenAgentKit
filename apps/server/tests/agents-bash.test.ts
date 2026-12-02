@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { workspaceBashAvailable } from "@openagentkit/local-tools";
+import { workspaceBashAvailable } from "@openagentkit/collaboration-sdk/node";
 import {
 	LocalBashJobSchema,
 	type LocalWorkspaceSelection,

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { LocalFileToolResult } from "@openagentkit/local-tools";
+import type { LocalFileToolResult } from "@openagentkit/collaboration-sdk/node";
 import type { AgentsFunctionCall, AgentsFunctionResult } from "../gateway/agents-chat.ts";
 
 export function toolResultKey(sessionId: string, call: AgentsFunctionCall) {

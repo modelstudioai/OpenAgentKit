@@ -49,7 +49,8 @@
     上下架和模版删除保留确认闸门，不能改变既有 Session 或删除远端引用资源。
 12. 上传路由不得使用 OpenAPI 无法渲染的文件 Schema；共享 DTO 取自 SDK `/protocol`。
     新增 op、Schema 或路由时同步登记和生成，不手改生成物。
-13. 数据库驱动归 `src/store/`，由 `server-database-drivers-in-store` 检查。业务 Store 共用
+13. 本机工具使用协同 SDK 公开的 `/node` 入口。服务端持有成员授权、会话绑定、审批和回填。
+14. 数据库驱动归 `src/store/`，由 `server-database-drivers-in-store` 检查。业务 Store 共用
     异步读写和事务接口，跨 Store 事务须共用连接。三库共用结构定义和迁移顺序，各库分别记账。
     [迁移清单](src/store/schema/manifest.json) 决定完整顺序。已交付的迁移保留原 ID、内容和顺序，
     新变更由生成命令追加到清单。

@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { workspaceBashAvailable } from "@openagentkit/local-tools";
+import { workspaceBashAvailable } from "@openagentkit/collaboration-sdk/node";
 import type { ToolApprovalDecision } from "@openagentkit/sdk/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import type { AgentsFunctionCall, AgentsFunctionResult } from "../src/gateway/agents-chat.ts";

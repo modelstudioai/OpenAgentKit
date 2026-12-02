@@ -180,7 +180,7 @@ KIT_AGENTS_CHAT_FILE_ROOTS='{"demo":{"shared":"/srv/kit/shared/demo","member_roo
 文件工具接受授权范围内的相对路径、绝对路径及 `~` 路径。`~` 指 Kit Server 进程用户的主目录。
 选择已配置工具的 Beta Agent 时，Kit 将可按 Session 合同提交的工具与本机工具一同注册。显式函数名冲突时，
 Kit 在建会话前返回冲突名称。新会话用 `local_glob({ pattern: "**/*" })` 列出授权目录内的文件。旧会话的列表调用沿用原名称和分页格式，`read_local_file` 保留纯文本结果。
-工具参数、返回值和版本示例见 [本地工具 SDK](../../packages/local-tools/README.md)。
+工具参数、返回值和版本示例见 [本地工具 SDK](../../packages/collaboration-sdk/docs/node-tools.md)。
 
 ### 对话页选择本机工作区
 

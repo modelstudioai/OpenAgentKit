@@ -156,7 +156,7 @@
   Kit 在同一 `agent.tools` 覆盖中保留可继承的已配置工具，并在建会话前拒绝显式函数重名。
   旧会话继续按原名称和返回格式回填，包括已登记的 `kit_local_` 别名。Server 在本机执行并向 Provider
   回填，输入接受授权范围内的相对路径、绝对路径和 `~` 路径，输出路径相对于授权根。
-  参数和结果见 [本地工具 SDK](../packages/local-tools/README.md)。
+  参数和结果见 [本地工具 SDK](../packages/collaboration-sdk/docs/node-tools.md)。
 - 在同一配置的 `member_roots.<member_id>` 对象中显式设置 `bash: true`，成员新建 Beta 会话时选择目录且宿主支持工作区隔离，才会登记 `local_bash`。审批 GET 返回 `tool_type: "local_bash"` 和包含 `command`、`workspace_root`（可读写目录）、`cwd`（本次命令起始目录）、`shell`、`executable`、
   `timeout_ms` 的 `arguments`。POST 沿用该次 GET 的 `batch_id` 与 `call_id` 逐条决策。允许后，命令可读写本次审批时选中的目录，并可读取运行所需的系统文件。清除选择或改选文件时停用 Shell，拒绝会向 Agent 回填拒绝结果。
 - 工具声明及启动指令随新会话创建提交。需要持续运行时，在升级后新建 Agents 会话，并选中有 Shell 授权的项目目录。对已有会话，Kit 继续接受当初声明的前台参数。
@@ -655,7 +655,7 @@ Credits 政策、审批、override 或加油包操作。本地成员使用新月
 | `POST /v1/admin/groups/{groupId}/invites` | 接收 `{scopes:["chat","tools"]}` 的所需子集，生成 5 分钟、单次使用的配对码 |
 | `GET /v1/admin/groups/{groupId}/devices` · `DELETE /v1/admin/groups/{groupId}/devices/{deviceId}` | 列出设备和在线状态，或撤销该组授权 |
 | `GET /v1/admin/groups/{groupId}/invocations` | 查询最近工具调用及审批状态 |
-| `GET /v1/admin/groups/{groupId}/invocations/{invocationId}` | 查看指定待审批调用和仍在执行的工具请求实参 |
+| `GET /v1/admin/groups/{groupId}/invocations/{invocationId}` | 查看指定待审批调用和仍在执行的工具请求实参。会话本机工具提供工作区，停止后台任务时还提供原命令及起始目录的预览 |
 | `POST /v1/admin/groups/{groupId}/invocations/{invocationId}/approval` | 接收 `{allow}`，批准或拒绝待审批调用 |
 | `GET /v1/admin/groups/{groupId}/audit` | 查询配对、撤销、审批审计 |
 | `POST /v1/pair` | 用 `{code,label}` 换取 `{deviceId,groupId,scopes,token}` |
@@ -676,6 +676,10 @@ Credits 政策、审批、override 或加油包操作。本地成员使用新月
 订阅、发消息和工具注册。浏览器入口支持在同一份工具定义上选择 WebMCP 双注册。Node.js 入口提供文件调用记录。
 `watchSession` 推送包含 Session 详情、历史和实时事件的快照，注销函数释放订阅。使用 `getCommand` 查询
 `sendMessage` 的原 `commandId`。字段、打包及运行示例见[协同 SDK 接入说明](../packages/collaboration-sdk/README.md)。
+
+两端的 `registerLocalTools(options)` 返回 `{names, dispose()}`。Browser 接收 `sessionId, directoryHandle, access?`，Node 接收 `sessionId, root, writableRoots?, bash?`。每次授权绑定一个会话，重复登记会替换该会话原有的工作区。Browser 可选择 IndexedDB 执行回执存储，页面负责选择目录。Node 工具端负责命令执行及后台任务的生命周期。需要审批的操作由聊天页通过中心管理 API 提交一次决定。显式 `disconnect()` 会取消尚未完成的登记，待所有已开始的任务清理结束后返回。清理失败通过 Promise 拒绝返回。
+
+`@openagentkit/collaboration-sdk/node` 也公开 `createLocalFileTools`、`bindLocalReadWorkspace`、`createBashJobs` 和 `workspaceBashAvailable`，供 Kit Server 等 Node 宿主直接执行本机工具。宿主管理授权和逐次审批。[参数、结果与宿主接口](../packages/collaboration-sdk/docs/node-tools.md)
 
 Android Kotlin 客户端复用相同 REST 和 WebSocket，提供配对、Session 选择、分页历史、命令状态、工具回调与重连。Android 文件工具登记及 AAR 构建见 [Android SDK](../packages/collaboration-sdk-android/README.md)。
 

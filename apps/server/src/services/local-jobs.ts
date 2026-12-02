@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { type BashJobs, createBashJobs } from "@openagentkit/local-tools";
+import { type BashJobs, createBashJobs } from "@openagentkit/collaboration-sdk/node";
 import { KitError } from "@openagentkit/sdk/protocol";
 import type { SessionIndex } from "../store/sessions.ts";
 import type { BashDirectory } from "./local-workspaces.ts";

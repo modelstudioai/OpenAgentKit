@@ -4,7 +4,7 @@ import {
 	type LocalFileToolCall,
 	type LocalFileToolOptions,
 	workspaceBashAvailable,
-} from "@openagentkit/local-tools";
+} from "@openagentkit/collaboration-sdk/node";
 import type { LocalWorkspaceSelection } from "@openagentkit/sdk/protocol";
 import { z } from "zod";
 import type { AgentsFileAccess } from "../config.ts";

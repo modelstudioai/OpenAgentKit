@@ -26,6 +26,13 @@
   <label>对账期间 <select id="period"><option>2026-11</option><option>2026-10</option></select></label>
   <label><input id="webmcp" type="checkbox"> 注册原生 WebMCP 工具</label>
   <output id="tool-status"></output>
+  <form id="workspace">
+    <label>授权给会话 <input id="workspace-session" required placeholder="Session ID"></label>
+    <label><input id="allow-write" type="checkbox"> 允许写入和编辑</label>
+    <button id="choose-directory" type="submit">选择工作目录</button>
+    <button id="revoke-directory" type="button" disabled>撤销目录授权</button>
+    <output id="workspace-status" aria-live="polite"></output>
+  </form>
 </section>
 <section id="chat" hidden>
   <button id="new-session" type="button">新建会话</button>

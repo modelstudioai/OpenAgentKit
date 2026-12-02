@@ -5,7 +5,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { expect, test } from "vitest";
 import { WebSocket } from "ws";
 import { createAgentsApi, createCollaborationCenter } from "../src/index.js";
-import { createPool } from "../src/store.js";
+import { createPool, type Session } from "../src/store.js";
+import { createToolBridge } from "../src/tool-bridge.js";
 
 type Message = Record<string, unknown>;
 type FixtureData = { id: string; code: string; token: string; deviceId: string; remoteId: string; data: Message[] };
@@ -172,7 +173,7 @@ test.skipIf(!db)(
 			const dsh = await pair(b.url, group.id, alice, ["tools", "chat"]);
 			const outsider = await pair(a.url, other.id, bob, ["chat"]);
 			const c1 = await socket(a.url, browser.token);
-			const c2 = await socket(b.url, dsh.token);
+			let c2 = await socket(b.url, dsh.token);
 			c2.write({
 				type: "tools.replace",
 				tools: [
@@ -233,6 +234,115 @@ test.skipIf(!db)(
 			const mcpResponse = await mcpResult;
 			expect(mcpResponse.status).toBe(200);
 			expect(await mcpResponse.json()).toMatchObject({ result: { isError: false, content: [{ text: toolOutput }] } });
+			// Bind only this session before exposing the same device function to MA or Agents API.
+			const grantId = randomUUID();
+			const secondDraft = await request(a.url, "/v1/sessions", browser.token, {}, "POST", 201);
+			const route = createToolBridge(database, undefined, new Set(), true);
+			const sessions = await database.query<Session>("SELECT * FROM collaboration_sessions WHERE id=ANY($1::uuid[])", [
+				[session.id, secondDraft.id],
+			]);
+			const sourceSession = sessions.rows.find((row) => row.id === session.id)!;
+			const otherSession = sessions.rows.find((row) => row.id === secondDraft.id)!;
+			const registerBash = (grant: string, target = session.id) => {
+				c2.write({
+					type: "tools.replace",
+					tools: [
+						{
+							name: "local_bash",
+							description: "Local shell",
+							parameters: { type: "object" },
+							approval: true,
+							connectionBound: true,
+							localScopes: [{ sessionId: target, grantId: grant, workspace: "Project A" }],
+						},
+					],
+				});
+			};
+			const bash = (args: object) =>
+				callMcp("invoke_device_tool", { toolId: `${dsh.deviceId}/local_bash`, arguments: args }, mcpToken);
+			const complete = async (frame: Message, outcome: Promise<Response>) => {
+				c2.write({ type: "tool.result", invocationId: frame.invocationId, success: true, output: "completed" });
+				await c2.next("tool.ack");
+				expect(await (await outcome).json()).toMatchObject({ result: { isError: false } });
+			};
+			const outsiderDraft = await request(b.url, "/v1/sessions", outsider.token, {}, "POST", 201);
+			registerBash(grantId, outsiderDraft.id);
+			expect(await c2.next("error")).toMatchObject({ code: "invalid_session_scope" });
+			registerBash(grantId);
+			await c2.next("tools.registered");
+			const registered = await route.functions(sourceSession);
+			expect(registered).toHaveLength(1);
+			expect(await route.functions(otherSession)).toEqual([]);
+			expect(
+				await route.invokeFunction(otherSession, {
+					turn_id: "different",
+					call_id: "other-session",
+					name: registered[0]!.name,
+					arguments: { action: "list" },
+				}),
+			).toMatchObject({ success: false });
+			const jobId = randomUUID();
+			for (const args of [{ action: "list" }, { action: "logs", job_id: jobId }]) {
+				const read = bash(args);
+				const frame = await c2.next("tool.invoke");
+				expect(frame).toMatchObject({ sessionId: session.id, grantId, approved: false, arguments: args });
+				await complete(frame!, read);
+			}
+			const stopArgs = { action: "stop", job_id: jobId };
+			const stop = bash(stopArgs);
+			const preview = await c2.next("tool.preview");
+			const invocationId = preview!.invocationId;
+			const decision = `${invocationPath}/${invocationId}/approval`;
+			expect(preview).toMatchObject({ sessionId: session.id, grantId, approved: false, arguments: stopArgs });
+			await request(a.url, decision, alice, { allow: true }, "POST", 409);
+			c2.write({ type: "tool.preview.result", invocationId, preview: { command: "pnpm dev", cwd: "frontend" } });
+			await c2.next("tool.preview.ack");
+			expect(await request(b.url, `${invocationPath}/${invocationId}`, alice)).toMatchObject({
+				status: "waiting_approval",
+				workspace: "Project A",
+				device_id: dsh.deviceId,
+				arguments: stopArgs,
+				preview: { command: "pnpm dev", cwd: "frontend" },
+			});
+			expect(c2.received.some((frame) => frame.type === "tool.invoke")).toBe(false);
+			await request(a.url, decision, bob, { allow: true }, "POST", 404);
+			await request(a.url, decision, alice, { allow: true }, "POST", 204);
+			await request(a.url, decision, alice, { allow: true }, "POST", 409);
+			const stopCall = await c2.next("tool.invoke");
+			expect(stopCall).toMatchObject({
+				invocationId,
+				sessionId: session.id,
+				grantId,
+				approved: true,
+				arguments: stopArgs,
+			});
+			expect(Date.parse(String(stopCall?.expiresAt))).toBeGreaterThan(Date.now());
+			await complete(stopCall!, stop);
+			const staleApproval = bash({ command: "pnpm dev", run_in_background: true });
+			const pendingBash = async () =>
+				(await request<typeof pending>(a.url, invocationPath, alice)).find((row) => row.status === "waiting_approval")
+					?.id;
+			await expect.poll(pendingBash).toBeTruthy();
+			const originalId = await pendingBash();
+			registerBash(randomUUID());
+			await c2.next("tools.registered");
+			expect(await route.functions(sourceSession)).toEqual(registered);
+			await request(a.url, `${invocationPath}/${originalId}/approval`, alice, { allow: true }, "POST", 409);
+			expect(await (await staleApproval).json()).toMatchObject({ result: { isError: true } });
+			expect(c2.received.some((frame) => frame.type === "tool.invoke")).toBe(false);
+			const logged = bash({ action: "logs", job_id: jobId });
+			const delivered = await c2.next("tool.invoke");
+			c2 = await socket(b.url, dsh.token);
+			const receiptOnly = await c2.next("tool.invoke");
+			expect(receiptOnly).toMatchObject({
+				invocationId: delivered?.invocationId,
+				grantId: delivered?.grantId,
+				replay: true,
+				arguments: {},
+			});
+			await complete(receiptOnly!, logged);
+			await route.close();
+
 			const boundTool = {
 				type: "tools.replace",
 				tools: [
@@ -294,6 +404,8 @@ test.skipIf(!db)(
 			const from = (await owner()) === a.center.instanceId ? a : b;
 			const remaining = from === a ? b : a;
 			await from.center.close();
+			const revoked = await socket(remaining.url, dsh.token);
+			const closed = new Promise<number>((resolve) => revoked.ws.once("close", resolve));
 			await request(
 				remaining.url,
 				`/v1/admin/groups/${group.id}/devices/${dsh.deviceId}`,
@@ -302,6 +414,7 @@ test.skipIf(!db)(
 				"DELETE",
 				204,
 			);
+			expect(await closed).toBe(1008);
 			await request(remaining.url, path, dsh.token, undefined, "GET", 401);
 			await expect.poll(owner).toBe(remaining.center.instanceId);
 			const c3 = await socket(remaining.url, browser.token);
@@ -329,6 +442,30 @@ test.skipIf(!db)(
 			expect(writes).toBe(4);
 			const openapi = (await (await fetch(remaining.url + "/v1/openapi.json")).json()) as { paths: Message };
 			expect(openapi.paths["/v1/admin/groups"]).toBeTruthy();
+			expect(openapi.paths["/v1/admin/groups/{groupId}/invocations/{invocationId}"]).toMatchObject({
+				get: {
+					responses: {
+						"2XX": {
+							content: {
+								"application/json": {
+									schema: {
+										properties: {
+											data: {
+												properties: {
+													session_id: {},
+													workspace: {},
+													arguments: {},
+													preview: { properties: { command: {}, cwd: {} } },
+												},
+											},
+										},
+									},
+								},
+							},
+						},
+					},
+				},
+			});
 		} finally {
 			for (const client of sockets) client.terminate();
 			await Promise.all(centers.map((center) => center.close()));
