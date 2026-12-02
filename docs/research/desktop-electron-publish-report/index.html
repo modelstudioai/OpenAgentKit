@@ -1102,12 +1102,12 @@ KIT_DESKTOP_SERVER_URL=https://kit.company.com</pre>
       </ol>
       <p class="reveal">开发时读仓库根 <span class="mono">.env.development</span>。这个键为空时，用同一份文件里的 <span class="mono">PORT</span> 连接本机服务端，默认 <span class="mono">http://127.0.0.1:8787</span>。Release 构建不回落到开发文件。页面从 <span class="mono">127.0.0.1</span> 打开，服务端跨域名单要保留 <span class="mono">http://127.0.0.1:*</span>。连不上服务器时，窗口只展示这次编译进去的地址，供核对，不能在窗口里改。</p>
       <h3 class="reveal">三份安装包</h3>
-      <p class="reveal">electron-builder 只打下面三份。一台 <span class="mono">macos-latest</span>（Apple 芯片构建机）同时打出 Intel 的 x64 dmg，以及 M 系列的 arm64 dmg。M1 到后续 M 系列共用这一份 arm64 dmg，不按芯片代数再拆。Windows 在 <span class="mono">windows-latest</span> 上打 NSIS 安装程序，文件名以 <span class="mono">.exe</span> 结尾，只覆盖 x64。配置里不写 <span class="mono">linux</span>，workflow 里也不开 Linux 构建机。</p>
+      <p class="reveal">electron-builder 只打下面三份。一台 <span class="mono">macos-26-intel</span>（GitHub 托管的 Intel 构建机）同时打出 Intel 的 x64 dmg，以及交叉编译的 M 系列 arm64 dmg。M1 到后续 M 系列共用这一份 arm64 dmg，不按芯片代数再拆。Windows 在 <span class="mono">windows-latest</span> 上打 NSIS 安装程序，文件名以 <span class="mono">.exe</span> 结尾，只覆盖 x64。配置里不写 <span class="mono">linux</span>，workflow 里也不开 Linux 构建机。</p>
       <table class="reveal">
         <thead><tr><th>员工电脑</th><th>构建机器</th><th>文件</th></tr></thead>
         <tbody>
-          <tr><td>Mac Intel</td><td><span class="mono">macos-latest</span> 交叉编译 x64</td><td><span class="mono">OpenAgentKit-版本号-mac-x64.dmg</span></td></tr>
-          <tr><td>Mac M 系列</td><td>同一台 <span class="mono">macos-latest</span> 打 arm64</td><td><span class="mono">OpenAgentKit-版本号-mac-arm64.dmg</span></td></tr>
+          <tr><td>Mac Intel</td><td><span class="mono">macos-26-intel</span> 本机打 x64</td><td><span class="mono">OpenAgentKit-版本号-mac-x64.dmg</span></td></tr>
+          <tr><td>Mac M 系列</td><td>同一台 <span class="mono">macos-26-intel</span> 交叉编译 arm64</td><td><span class="mono">OpenAgentKit-版本号-mac-arm64.dmg</span></td></tr>
           <tr><td>Windows x64</td><td><span class="mono">windows-latest</span></td><td><span class="mono">OpenAgentKit-版本号-win-x64.exe</span></td></tr>
         </tbody>
       </table>
@@ -1265,7 +1265,7 @@ scripts/desktop-release.mjs    读配置、算版本、写临时 package.json</p
           <tr>
             <td><span class="mono">build</span></td>
             <td>Mac 与 Windows 并行打包，<span class="mono">--publish never</span></td>
-            <td>矩阵是 <span class="mono">macos-latest</span>（<span class="mono">--mac --x64 --arm64</span>）和 <span class="mono">windows-latest</span>（<span class="mono">--win --x64</span>）。构建用户端和桌面窗口，桌面构建接收 <span class="mono">KIT_DESKTOP_SERVER_URL</span>。不构建管理端</td>
+            <td>矩阵是 <span class="mono">macos-26-intel</span>（<span class="mono">--mac --x64 --arm64</span>）和 <span class="mono">windows-latest</span>（<span class="mono">--win --x64</span>）。构建用户端和桌面窗口，桌面构建接收 <span class="mono">KIT_DESKTOP_SERVER_URL</span>。不构建管理端</td>
           </tr>
           <tr>
             <td><span class="mono">publish</span></td>
@@ -1401,7 +1401,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          - os: macos-26-intel
             platform: mac
             args: "--mac --x64 --arm64"
           - os: windows-latest

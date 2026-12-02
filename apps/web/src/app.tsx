@@ -34,7 +34,9 @@ import { UsageView } from "./features/usage/usage-view.tsx";
 import { type Branding, DEFAULT_BRAND_PRODUCT_NAME } from "./lib/branding.ts";
 import { requestCompletionNotificationPermission, showCompletionNotification } from "./lib/browser-notifications.ts";
 import { createArtifactHost, resolveHostCapabilities } from "./lib/host.ts";
+import { useListedAgent } from "./lib/listed-agent.ts";
 import { createArtifactPoller, loadSessionArtifacts, mergeArtifacts } from "./lib/session-artifacts.ts";
+import { useRefreshOnFocus } from "./lib/use-refresh-on-focus.ts";
 import { type NavigateFn, useRoute } from "./lib/use-route.ts";
 import { type SessionDirectory, useSessionDirectory } from "./lib/use-session-directory.ts";
 
@@ -192,7 +194,7 @@ function ChatView({
 	branding: Branding;
 } & MemberExperienceProps) {
 	const client = useKitClient();
-	const { t } = useTranslation(["chat", "common"]);
+	const { t } = useTranslation(["chat", "common", "layout"]);
 	const host = useMemo(resolveHostCapabilities, []);
 	const { sessions, reload: reloadSessions } = directory;
 	const [draftScope, setDraftScope] = useState(0);
@@ -204,7 +206,7 @@ function ChatView({
 	const isMobile = useIsMobile();
 	const [asideOpen, setAsideOpen] = useState(!isMobile);
 	const chat = useChat({ sessionId, provider: chatProvider });
-	const agent = useMemo(() => agents.find((a) => a.slug === agentSlug) ?? agents[0] ?? null, [agents, agentSlug]);
+	const { agent, waiting: waitingForAgent } = useListedAgent(agents, agentSlug, agentsLoading, reloadAgents);
 	// 切换会话的历史回放与断线重连期间（未 connected 且暂无消息）内容区显示加载态，而不是误显示新会话欢迎页。
 	// 重连中保留的旧错误不算硬错误（isSessionUnavailable），否则会退化成欢迎页。
 	const sessionLoading =
@@ -436,13 +438,13 @@ function ChatView({
 		branding,
 		...account,
 	};
-	if (agentsLoading)
+	if (waitingForAgent || (agentsLoading && agents.length === 0 && agentSlug === null))
 		return (
 			<ExperienceLayout {...shellProps}>
 				<EmptyState title={t("common:loading")} loading />
 			</ExperienceLayout>
 		);
-	if (agentsError)
+	if (agentsError && agents.length === 0)
 		return (
 			<ExperienceLayout {...shellProps}>
 				<div className="p-6">
@@ -453,7 +455,11 @@ function ChatView({
 	if (!agent)
 		return (
 			<ExperienceLayout {...shellProps}>
-				<EmptyState title={t("noAgents.title")} hint={t("noAgents.hint")} />
+				{agentSlug && agents.length > 0 ? (
+					<EmptyState title={t("layout:errors.agentDelisted")} />
+				) : (
+					<EmptyState title={t("noAgents.title")} hint={t("noAgents.hint")} />
+				)}
 			</ExperienceLayout>
 		);
 
@@ -668,6 +674,7 @@ function ChatView({
 function Shell({ branding, ...account }: MemberExperienceProps & { branding: Branding }) {
 	const { view, agentSlug, sessionId, navigate } = useRoute();
 	const { agents, loading: agentsLoading, error: agentsError, reload: reloadAgents } = useAgentCatalog();
+	useRefreshOnFocus(reloadAgents);
 	const directory = useSessionDirectory({
 		activeSessionId: sessionId,
 		// 归档/删除的正是当前打开会话时：清空地址回到新会话态，聊天页随路由重置。
