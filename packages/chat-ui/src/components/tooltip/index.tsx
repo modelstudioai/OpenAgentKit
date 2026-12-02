@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useKitPortalContainer } from "../kit-portal/index.tsx";
 
@@ -7,6 +7,9 @@ export type TooltipSide = "top" | "bottom" | "left" | "right";
 /** 气泡与触发器的间隙、气泡距视口边缘的安全边距（px）。 */
 const GAP_PX = 8;
 const VIEWPORT_MARGIN_PX = 8;
+/** 箭头中心距气泡两端的最小内缩：留出圆角（radius-sm 9-10px）与菱形（size-2，旋转 45° 后
+ * 沿气泡边缘方向半展幅约 5.7px），不骑到圆角上。 */
+const ARROW_INSET_PX = 16;
 
 const SIDE_TRANSFORMS: Record<TooltipSide, string> = {
 	top: `translate(-50%, calc(-100% - ${GAP_PX}px))`,
@@ -31,9 +34,38 @@ function anchorPoint(side: TooltipSide, rect: DOMRect): { left: number; top: num
 	}
 }
 
-/** 按方位解算气泡的最终位移并夹回视口：贴边触发器（如侧栏行、锚点栏）的居中/侧摆位会把
- * 气泡推出屏幕，所以用实测尺寸整体平移进安全区；视口比气泡还窄时保住右/下缘。
- * 返回值是相对锚点（left/top 定位点）的 translate，纯函数便于单测摆位数学。 */
+/** 摆位解算结果：transform 相对锚点定位气泡；arrowOffset 是箭头菱形中心距气泡左缘
+ * （top/bottom 方位）或上缘（left/right 方位）的距离。 */
+export type TooltipPose = { transform: string; arrowOffset: number };
+
+/** 箭头菱形的定位：相对气泡 padding 盒，-5 = 1px 描边 + 半个菱形，使菱形中心恰好落在描边线上，
+ * 内半被气泡底色盖住描边、外半朝触发器凸出约 5.7px。 */
+function arrowStyle(side: TooltipSide, offset: number): CSSProperties {
+	switch (side) {
+		case "top":
+			return { bottom: -5, left: offset - 5 };
+		case "bottom":
+			return { top: -5, left: offset - 5 };
+		case "left":
+			return { right: -5, top: offset - 5 };
+		case "right":
+			return { left: -5, top: offset - 5 };
+	}
+}
+
+/** 箭头贴附的气泡边缘与朝外的两条描边（旋转 45° 后对应原方块的两条边，颜色随气泡描边）。 */
+const ARROW_EDGE_CLASSES: Record<TooltipSide, string> = {
+	top: "border-b border-r",
+	bottom: "border-t border-l",
+	left: "border-t border-r",
+	right: "border-b border-l",
+};
+
+/** 按方位解算气泡的最终位移与箭头偏移：贴边触发器（如侧栏行、锚点栏）的居中/侧摆位会把
+ * 气泡推出屏幕，所以用实测尺寸整体平移进安全区；视口比气泡还窄时保住右/下缘。碰撞夹回后
+ * 气泡整体挪动，箭头不再随气泡居中——arrowOffset 让箭头中心始终对准触发器中线，只夹进
+ * 气泡两端直边范围（ARROW_INSET_PX），不骑到圆角上；气泡比视口还高时同样整体上移，
+ * 底缘停在安全边距处，最底部内容保持可见。纯函数便于单测摆位数学。 */
 export function resolveTransform(
 	side: TooltipSide,
 	anchor: { left: number; top: number },
@@ -41,7 +73,7 @@ export function resolveTransform(
 	height: number,
 	viewportWidth: number,
 	viewportHeight: number,
-): string {
+): TooltipPose {
 	let left: number;
 	let top: number;
 	switch (side) {
@@ -64,18 +96,27 @@ export function resolveTransform(
 	}
 	const clampedLeft = Math.min(Math.max(left, VIEWPORT_MARGIN_PX), viewportWidth - VIEWPORT_MARGIN_PX - width);
 	const clampedTop = Math.min(Math.max(top, VIEWPORT_MARGIN_PX), viewportHeight - VIEWPORT_MARGIN_PX - height);
-	return `translate(${clampedLeft - anchor.left}px, ${clampedTop - anchor.top}px)`;
+	const horizontal = side === "top" || side === "bottom";
+	const crossOffset = horizontal ? anchor.left - clampedLeft : anchor.top - clampedTop;
+	const crossSize = horizontal ? width : height;
+	const inset = Math.min(ARROW_INSET_PX, crossSize / 2);
+	const arrowOffset = Math.min(Math.max(crossOffset, inset), crossSize - inset);
+	return {
+		transform: `translate(${clampedLeft - anchor.left}px, ${clampedTop - anchor.top}px)`,
+		arrowOffset,
+	};
 }
 
 /** 轻量 tooltip（参照 playground 的同名组件）：触发器内联渲染（className 透传，截断类由调用方
  * 放在这里），气泡 portal 到宿主容器（未配置 Provider 时为 body）并用 position:fixed 定位，不受滚动容器 overflow 裁剪。
- * 气泡宽度按内容解算（w-max）：fixed + width:auto 会向 left 到视口右缘的剩余空间收缩，
- * 贴边触发器（如锚点栏）会被压成几十像素窄条，所以再用 max-w 封顶；挂载后实测尺寸把摆位
- * 夹回视口内（resolveTransform），贴边触发器不再把气泡裁出屏幕，保持所选方位不翻转。
- * overflowOnly 时仅当内容真的被截断（scrollWidth/scrollHeight 超出 client 区）才显示，
- * 未溢出的文本不出提示；false 时悬停/聚焦即显示。气泡可悬停进入（离开触发器有短暂宽限），
- * 页面滚动或窗口缩放时收起，避免 fixed 气泡停在过期位置；气泡自身滚动不收起，内容超过
- * 最大高度时在气泡内滚动。 */
+ * 气泡分两层：外层壳承载定位、描边、圆角、阴影与箭头；内层承载滚动（overflow 会裁掉负偏移的
+ * 箭头，不能同层）。气泡宽度按内容解算（w-max）：fixed + width:auto 会向 left 到视口右缘的剩余
+ * 空间收缩，贴边触发器（如锚点栏）会被压成几十像素窄条，所以再用 max-w 封顶；挂载后实测尺寸
+ * 解算摆位与箭头（resolveTransform），贴边或视口底缘的触发器不再把气泡裁出屏幕——气泡整体
+ * 平移进安全区，箭头保持对准触发器。overflowOnly 时仅当内容真的被截断（scrollWidth/scrollHeight
+ * 超出 client 区）才显示，未溢出的文本不出提示；false 时悬停/聚焦即显示。气泡可悬停进入
+ * （离开触发器有短暂宽限），页面滚动或窗口缩放时收起，避免 fixed 气泡停在过期位置；气泡自身
+ * 滚动不收起，内容超过最大高度时在气泡内滚动。 */
 export function Tooltip({
 	content,
 	side = "top",
@@ -96,8 +137,8 @@ export function Tooltip({
 	const hideTimerRef = useRef(0);
 	const portalContainer = useKitPortalContainer();
 	const [coords, setCoords] = useState<{ left: number; top: number } | null>(null);
-	// 初始 transform 是未修正的方位值；气泡挂载后按实测尺寸改写（layout effect 在绘制前完成，不闪动）。
-	const [transform, setTransform] = useState(SIDE_TRANSFORMS.top);
+	// 初始 transform/箭头是未修正的方位值；气泡挂载后按实测尺寸改写（layout effect 在绘制前完成，不闪动）。
+	const [pose, setPose] = useState<TooltipPose>({ transform: SIDE_TRANSFORMS.top, arrowOffset: 0 });
 
 	const show = useCallback(() => {
 		window.clearTimeout(hideTimerRef.current);
@@ -105,7 +146,7 @@ export function Tooltip({
 		if (!trigger || content === null || content === undefined || content === "") return;
 		if (overflowOnly && trigger.scrollWidth <= trigger.clientWidth && trigger.scrollHeight <= trigger.clientHeight)
 			return;
-		setTransform(SIDE_TRANSFORMS[side]);
+		setPose({ transform: SIDE_TRANSFORMS[side], arrowOffset: 0 });
 		setCoords(anchorPoint(side, trigger.getBoundingClientRect()));
 	}, [content, overflowOnly, side]);
 
@@ -134,11 +175,11 @@ export function Tooltip({
 	}, [coords, hide]);
 
 	// 碰撞检测：offsetWidth/offsetHeight 不含 transform，量到的是真实布局尺寸。
-	// setTransform 同值时 React 自动 bail，不会循环。
+	// setPose 同值时 React 自动 bail，不会循环。
 	useLayoutEffect(() => {
 		const bubble = bubbleRef.current;
 		if (!coords || !bubble) return;
-		setTransform(
+		setPose(
 			resolveTransform(side, coords, bubble.offsetWidth, bubble.offsetHeight, window.innerWidth, window.innerHeight),
 		);
 	}, [coords, side]);
@@ -161,10 +202,17 @@ export function Tooltip({
 							role="tooltip"
 							onMouseEnter={show}
 							onMouseLeave={scheduleHide}
-							className="pointer-events-auto fixed z-[9999] w-max max-h-80 max-w-100 overflow-y-auto rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-3 py-2 text-start text-[length:var(--kit-text-caption)] break-words text-[var(--kit-fg)] shadow-[var(--kit-shadow)] [animation:var(--kit-animate-overlay-in)]"
-							style={{ left: coords.left, top: coords.top, transform }}
+							className="pointer-events-auto fixed z-[9999] w-max max-w-100 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-surface)] shadow-[var(--kit-shadow)] [animation:var(--kit-animate-overlay-in)]"
+							style={{ left: coords.left, top: coords.top, transform: pose.transform }}
 						>
-							{content}
+							<span
+								aria-hidden
+								className={`absolute size-2 rotate-45 border border-[var(--kit-border)] bg-[var(--kit-surface)] ${ARROW_EDGE_CLASSES[side]}`}
+								style={arrowStyle(side, pose.arrowOffset)}
+							/>
+							<span className="block max-h-80 overflow-y-auto rounded-[inherit] px-3 py-2 text-start text-[length:var(--kit-text-caption)] break-words text-[var(--kit-fg)]">
+								{content}
+							</span>
 						</span>,
 						portalContainer ?? document.body,
 					)

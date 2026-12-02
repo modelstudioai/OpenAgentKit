@@ -89,7 +89,7 @@ import {
 	UseChatDemo,
 } from "./demos/sdk-demo.tsx";
 import { ToolApprovalDemo, ToolApprovalGroupDemo, ToolApprovalRecoveryDemo } from "./demos/tool-approval-demo.tsx";
-import { TooltipDemo, TooltipOverflowDemo, TooltipRichDemo } from "./demos/tooltip-demo.tsx";
+import { TooltipCollisionDemo, TooltipDemo, TooltipOverflowDemo, TooltipRichDemo } from "./demos/tooltip-demo.tsx";
 import { PromptsDemo, PromptsLayoutDemo, PromptsNestDemo } from "./demos/wake-demo.tsx";
 import { Preview } from "./preview.tsx";
 
@@ -1200,6 +1200,15 @@ const TOOLTIP_RICH_CODE = `import { Tooltip } from "@openagentpack/kit-chat-ui";
   {item.label}
 </Tooltip>`;
 
+const TOOLTIP_COLLISION_CODE = `import { Tooltip } from "@openagentpack/kit-chat-ui";
+
+// 视口底缘碰撞（MCP 菜单同款）：触发器贴近视口底缘时，气泡整体上移贴底不溢出，
+// 箭头保持对准触发行；气泡内层滚动，外层壳承载定位与箭头。
+<button type="button" className="flex w-full items-center gap-2 ...">
+  <Tooltip side="right" className="min-w-0 flex-1 truncate" content={...}>{row.label}</Tooltip>
+  <span>{row.count}</span>
+</button>`;
+
 const STATUS_CODE = `import { StatusIndicator } from "@openagentpack/kit-chat-ui";
 
 <div data-kit-appearance="workspace">
@@ -1985,6 +1994,12 @@ const SHOWCASES: Record<ShowcaseName, ShowcaseEntry> = {
 		command: "pnpm kit:add tooltip",
 		code: TOOLTIP_RICH_CODE,
 		Demo: TooltipRichDemo,
+	},
+	"tooltip-collision": {
+		title: "Tooltip（视口底缘碰撞）",
+		command: "pnpm kit:add tooltip",
+		code: TOOLTIP_COLLISION_CODE,
+		Demo: TooltipCollisionDemo,
 	},
 	tools: {
 		title: "ToolCallCard / ReasoningBlock / ArtifactCard",

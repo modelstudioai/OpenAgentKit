@@ -57,6 +57,7 @@ export const SHOWCASE_NAMES = [
 	"tooltip",
 	"tooltip-overflow",
 	"tooltip-rich",
+	"tooltip-collision",
 	"tools",
 	"markdown",
 	"layout",

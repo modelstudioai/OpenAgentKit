@@ -1604,7 +1604,7 @@ export function Tooltip({ content, side, overflowOnly, className, children, }: {
 | `className` | 否 | `string \| undefined` |
 | `children` | 是 | `ReactNode` |
 
-<!-- source-sha256: dea7fc14c36b69bc712d1ca2a30ab99d55f7b5f4eeb8a15fe605be6825405920; doc-sha256: 8d49aec56b5ab5d4ebc6a01fc7beddc8938e7bfaaa4fae2f5e3378258f55ec70 -->
+<!-- source-sha256: 749a71ae00b83e9e22b6cc6f7c38d733ae2dea855faeb3d16a6df282cbb1e6b7; doc-sha256: d751de19c37ed97d02d5bec3c0b2fcee17b009fe7610b1e4e21f9fb00552c8e2 -->
 
 ## Menu
 
