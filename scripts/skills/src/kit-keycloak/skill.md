@@ -82,6 +82,8 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
    换令牌。刷新网页继续使用 Kit 会话。实际来源还需列入部署的 `KIT_CORS_ORIGINS`。
    使用 RS256 签名 ID Token，受众只包含 `KIT_OIDC_CLIENT_ID`。Kit 校验本次登录的 `nonce`，
    并要求 ID Token 和 Access Token 的用户标识一致。
+   首次建号优先使用 ID Token 里的资料，缺失时向同一 Realm 的 UserInfo 补查。可通过默认
+   `profile`、`email` scopes 和相应映射配置允许返回的字段。邮箱须由 Keycloak 标记为已验证。
    Realm 要求 PAR 时，同时部署支持 PAR 的体验页并在 Kit Server 设置 `KIT_OIDC_PAR_ENABLED=true`。
    确认该 Realm 的 OIDC 发现文档公布了本 Realm 下的 `pushed_authorization_request_endpoint`。
    发起成功的授权 URL 携带 `client_id` 和 `request_uri`，`state` 在 Kit 响应中单独返回。

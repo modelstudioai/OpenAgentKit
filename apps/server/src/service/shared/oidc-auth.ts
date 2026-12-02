@@ -46,11 +46,23 @@ const onboardingRequired = () =>
 		details: { reason: "oidc_onboarding_required" },
 	});
 const emailClaim = z.email().max(254);
+const userInfoClaims = z.record(z.string(), z.unknown());
 const unbound = () =>
 	new KitError("forbidden", "企业账号尚未绑定 Kit 成员，请联系管理员", {
 		details: { reason: "member_not_bound" },
 		messageKey: "serverErrors.memberNotBound",
 	});
+
+function profileFromClaims(claims: Record<string, unknown>, fallbackToUsername = false): VerifiedToken["profile"] {
+	const preferredUsername =
+		typeof claims.preferred_username === "string" ? claims.preferred_username.trim() || undefined : undefined;
+	const name = typeof claims.name === "string" ? claims.name.trim() : undefined;
+	const email = claims.email_verified === true ? emailClaim.safeParse(claims.email) : undefined;
+	const displayName = toUSVString(
+		(name || (fallbackToUsername ? preferredUsername : undefined) || "").replaceAll("\u0000", "").slice(0, 32),
+	);
+	return { preferredUsername, displayName: displayName || undefined, ...(email?.success ? { email: email.data } : {}) };
+}
 
 function isInvalidToken(error: unknown): boolean {
 	return (
@@ -125,10 +137,6 @@ export class OidcAuthService {
 			) {
 				return null;
 			}
-			const preferredUsername =
-				typeof payload.preferred_username === "string" ? payload.preferred_username.trim() : undefined;
-			const name = typeof payload.name === "string" ? payload.name.trim() : undefined;
-			const email = payload.email_verified === true ? emailClaim.safeParse(payload.email) : undefined;
 			return {
 				subject: sub,
 				sessionId: typeof payload.sid === "string" ? payload.sid : undefined,
@@ -136,11 +144,7 @@ export class OidcAuthService {
 				tokenKey: this.keyOf(jti),
 				issuedAt: iat * 1000,
 				expiresAt: new Date(exp * 1000).toISOString(),
-				profile: {
-					preferredUsername,
-					displayName: toUSVString((name || preferredUsername || "").replaceAll("\u0000", "").slice(0, 32)),
-					...(email?.success ? { email: email.data } : {}),
-				},
+				profile: profileFromClaims(payload, true),
 			};
 		} catch (error) {
 			if (isInvalidToken(error)) return null;
@@ -212,10 +216,39 @@ export class OidcAuthService {
 		return proof;
 	}
 
-	async requireLoginIdToken(token: unknown, nonce: string, subject: string) {
-		if (typeof token !== "string" || !token) throw invalidIdToken();
+	private async readUserInfo(accessToken: string, subject: string): Promise<VerifiedToken["profile"] | undefined> {
+		const { config } = this.configured();
+		try {
+			const response = await fetch(`${config.issuer}/protocol/openid-connect/userinfo`, {
+				headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" },
+				redirect: "error",
+				signal: AbortSignal.timeout(3000),
+			});
+			if (!response.ok) {
+				await response.body?.cancel();
+				return;
+			}
+			const claims = userInfoClaims.safeParse(await response.json());
+			if (claims.success && claims.data.sub === subject) return profileFromClaims(claims.data);
+		} catch {
+			// 用户资料为可选项，查询失败时使用已验证令牌中可用的字段。
+		}
+	}
+
+	async verifyConfidentialLogin({
+		idToken,
+		nonce,
+		proof,
+		accessToken,
+	}: {
+		idToken: unknown;
+		nonce: string;
+		proof: VerifiedToken;
+		accessToken: string;
+	}): Promise<VerifiedToken> {
+		if (typeof idToken !== "string" || !idToken) throw invalidIdToken();
 		const { jwks, config } = this.configured();
-		const { payload } = await jwtVerify(token, jwks, {
+		const { payload } = await jwtVerify(idToken, jwks, {
 			algorithms: ["RS256"],
 			issuer: config.issuer,
 			audience: config.clientId,
@@ -226,7 +259,7 @@ export class OidcAuthService {
 		});
 		if (
 			payload.nonce !== nonce ||
-			payload.sub !== subject ||
+			payload.sub !== proof.subject ||
 			(payload.azp !== undefined && payload.azp !== config.clientId) ||
 			(Array.isArray(payload.aud) && payload.aud.some((audience) => audience !== config.clientId)) ||
 			typeof payload.iat !== "number" ||
@@ -235,6 +268,23 @@ export class OidcAuthService {
 			payload.iat * 1000 > Date.now()
 		)
 			throw invalidIdToken();
+		const profile = profileFromClaims(payload);
+		let userInfo: VerifiedToken["profile"] | undefined;
+		if (
+			(!profile.preferredUsername || !profile.displayName || !profile.email) &&
+			!(await this.bySubject(proof.subjectKey))
+		) {
+			// 换码时仅保留建号需要的资料，待绑定交易仍只保存已验证身份。
+			userInfo = await this.readUserInfo(accessToken, proof.subject);
+		}
+		return {
+			...proof,
+			profile: {
+				preferredUsername: profile.preferredUsername ?? userInfo?.preferredUsername ?? proof.profile.preferredUsername,
+				displayName: profile.displayName ?? userInfo?.displayName ?? proof.profile.displayName,
+				email: profile.email ?? userInfo?.email ?? proof.profile.email,
+			},
+		};
 	}
 
 	private async grant(proof: VerifiedToken, binding: KitOidcMemberBindingsEntity) {

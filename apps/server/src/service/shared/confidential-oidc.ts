@@ -228,6 +228,7 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 		if (typeof payload?.access_token !== "string") throw upstreamError();
 		return {
 			proof: await this.oidc.requireToken(payload.access_token),
+			accessToken: payload.access_token,
 			idToken: payload.id_token,
 			refresh: typeof payload.refresh_token === "string" ? payload.refresh_token : undefined,
 		};
@@ -262,13 +263,18 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 			return parsed.data;
 		});
 		try {
-			const { proof, refresh, idToken } = await this.tokenRequest({
+			const {
+				proof: accessProof,
+				refresh,
+				idToken,
+				accessToken,
+			} = await this.tokenRequest({
 				grant_type: "authorization_code",
 				code: input.code,
 				code_verifier: this.verifier(seed, cookie, input.state),
 				redirect_uri: input.redirect_uri,
 			});
-			await this.oidc.requireLoginIdToken(idToken, nonce, proof.subject);
+			const proof = await this.oidc.verifyConfidentialLogin({ idToken, nonce, proof: accessProof, accessToken });
 			await this.oidc.pruneSessions();
 			try {
 				return await this.accept(key, proof);
@@ -283,7 +289,7 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 				await delay(1000);
 				const next = await this.tokenRequest({ grant_type: "refresh_token", refresh_token: refresh });
 				if (next.proof.subjectKey !== proof.subjectKey || next.proof.sessionId !== proof.sessionId) throw expired();
-				return await this.accept(key, next.proof);
+				return await this.accept(key, { ...next.proof, profile: proof.profile });
 			}
 		} catch (error) {
 			await this.db.write((manager) =>

@@ -89,6 +89,9 @@
   上游换票和验签在 Kit 内完成。授权码换回的 ID Token 必须符合客户端受众及本次 `nonce`，
   并与已验证的 Access Token 具有同一个用户标识。ID Token 校验失败返回 `401 unauthorized`，
   `details.reason = oidc_id_token_invalid`。
+  首次建号资料按已验证 ID Token、同一 `sub` 的 UserInfo、已验证 Access Token 的顺序取值。
+  Kit 只在身份尚未绑定且 ID Token 缺少资料时查询 UserInfo。查询不可用或主体不符时，使用令牌中的已验证资料。
+  邮箱只采用 Keycloak 标记为已验证的值。
   待绑定状态最迟五分钟失效，若上游凭据更早到期则以其到期时间为准。
   重复的授权码回调或升级前尚未换码的交易须重新发起登录。输入错误 Kit 密码可在原弹窗重试。
 - 用户名 trim 后忽略大小写；密码不 trim。登录未知账号与错误密码使用相同错误，错误消息、

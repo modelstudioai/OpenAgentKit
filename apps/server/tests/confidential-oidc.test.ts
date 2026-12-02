@@ -81,8 +81,10 @@ async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite", parEn
 	const refreshToken = randomUUID();
 	const noncesByCode = new Map<string, string>();
 	const idTokenOverrides = new Map<string, string | undefined>();
+	const userInfo = vi.fn(async (_init?: RequestInit) => Response.json({ sub: subject }));
 	const upstream = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
 		if (String(input).endsWith("/certs")) return Response.json({ keys: [jwk] });
+		if (String(input) === `${issuer}/protocol/openid-connect/userinfo`) return userInfo(init);
 		expect(String(input)).toBe(`${issuer}/protocol/openid-connect/token`);
 		expect(init?.redirect).toBe("error");
 		const body = init?.body as URLSearchParams;
@@ -130,12 +132,103 @@ async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite", parEn
 		refreshToken,
 		sign,
 		signIdToken,
+		userInfo,
 		overrideIdToken: (code: string, value: string | undefined) => idTokenOverrides.set(code, value),
 		setToken: (value: string) => {
 			token = value;
 		},
 	};
 }
+
+it("首次建号优先使用 ID Token，缺失的字段由同一身份的 UserInfo 补齐", async () => {
+	const f = await fixture();
+	const accessToken = await f.sign({
+		preferred_username: "access-user",
+		name: "Access Token 姓名",
+		email: "access@example.test",
+		email_verified: true,
+	});
+	f.setToken(accessToken);
+	const flow = await f.newCode();
+	const idToken = await f.signIdToken(flow.nonce, { preferred_username: "id-user" });
+	f.overrideIdToken(flow.input.code, idToken);
+	f.userInfo.mockResolvedValueOnce(
+		Response.json({
+			sub: f.subject,
+			preferred_username: "userinfo-user",
+			name: "企业姓名",
+			email: "work@example.test",
+			email_verified: true,
+			picture: "https://unexpected.example.test/unused",
+		}),
+	);
+	expect(await f.flows.complete(origin, flow.flowCookie, flow.input)).toMatchObject({ status: "onboarding" });
+	expect(f.userInfo).toHaveBeenCalledOnce();
+	const request = f.userInfo.mock.calls[0]?.[0];
+	expect(request?.redirect).toBe("error");
+	expect(new Headers(request?.headers).get("authorization")).toBe(`Bearer ${accessToken}`);
+	const pending = await f.store.read((manager) =>
+		manager.findOneByOrFail(KitOidcLoginFlowsEntity, { stage: "onboarding" }),
+	);
+	for (const hidden of [accessToken, idToken, "https://unexpected.example.test/unused"]) {
+		expect(pending.proof_json).not.toContain(hidden);
+	}
+	const result = await f.next.onboard(origin, flow.flowCookie, { action: "skip" }, flow.state);
+	expect(result.view.member).toMatchObject({
+		auth_type: "oidc",
+		username: "id-user",
+		display_name: "企业姓名",
+		email: "work@example.test",
+	});
+});
+
+it("ID Token 资料齐全时直接用于新账号", async () => {
+	const f = await fixture();
+	const flow = await f.newCode();
+	f.overrideIdToken(
+		flow.input.code,
+		await f.signIdToken(flow.nonce, {
+			preferred_username: "complete-profile",
+			name: "身份令牌姓名",
+			email: "id@example.test",
+			email_verified: true,
+		}),
+	);
+	expect(await f.flows.complete(origin, flow.flowCookie, flow.input)).toMatchObject({ status: "onboarding" });
+	const result = await f.next.onboard(origin, flow.flowCookie, { action: "skip" }, flow.state);
+	expect(result.view.member).toMatchObject({
+		username: "complete-profile",
+		display_name: "身份令牌姓名",
+		email: "id@example.test",
+	});
+	expect(f.userInfo).not.toHaveBeenCalled();
+});
+
+it.each(["subject-mismatch", "unavailable", "unverified-email"] as const)(
+	"UserInfo 缺少可信字段时仍可使用已有资料建号 (%s)",
+	async (failure) => {
+		const f = await fixture();
+		f.setToken(await f.sign({ name: "访问令牌姓名" }));
+		const flow = await f.newCode();
+		if (failure === "unavailable") {
+			f.userInfo.mockRejectedValueOnce(new Error("fixture unavailable"));
+		} else {
+			f.userInfo.mockResolvedValueOnce(
+				Response.json({
+					sub: failure === "subject-mismatch" ? randomUUID() : f.subject,
+					name: "UserInfo 姓名",
+					email: "unchecked@example.test",
+					email_verified: failure === "subject-mismatch",
+				}),
+			);
+		}
+		expect(await f.flows.complete(origin, flow.flowCookie, flow.input)).toMatchObject({ status: "onboarding" });
+		const result = await f.next.onboard(origin, flow.flowCookie, { action: "skip" }, flow.state);
+		expect(result.view.member.display_name).toBe(failure === "unverified-email" ? "UserInfo 姓名" : "访问令牌姓名");
+		expect(result.view.member.email).toBeUndefined();
+		expect(f.userInfo).toHaveBeenCalledOnce();
+	},
+);
 
 it("PAR 只向配置的 Realm 推送授权参数，并用同次 PKCE 和网页回调换票", async () => {
 	const f = await fixture("sqlite", true);
@@ -307,6 +400,7 @@ it("拒绝缺失或无效的 ID Token，失败交易无法换票重试或进入�
 		});
 	}
 	expect(f.grants).toHaveLength(cases.length);
+	expect(f.userInfo).not.toHaveBeenCalled();
 });
 
 it("升级前未换码的登录交易需要重新发起", async () => {
@@ -332,6 +426,7 @@ it("已验证原始 ID Token 后可刷新同一 Keycloak 会话的 Access Token"
 		session: { view: { member: { member_id: member.member_id } } },
 	});
 	expect(f.grants.map((grant) => grant.get("grant_type"))).toEqual(["authorization_code", "refresh_token"]);
+	expect(f.userInfo).not.toHaveBeenCalled();
 });
 
 it("错误密钥可诊断，换票失败后禁止重放，跨来源和过期请求无法换票", async () => {

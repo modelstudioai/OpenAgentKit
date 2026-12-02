@@ -244,6 +244,8 @@ describe("Keycloak 员工 OIDC", () => {
 		const upstreamTokens: string[] = [];
 		vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
 			if (String(url) === `${issuer}/protocol/openid-connect/certs`) return env.fetchJwks(url);
+			if (String(url) === `${issuer}/protocol/openid-connect/userinfo`)
+				return Response.json({ sub: "confidential-sub" });
 			expect(String(url)).toBe(`${issuer}/protocol/openid-connect/token`);
 			const code = new URLSearchParams(String(init?.body)).get("code")!;
 			calls.push(code);

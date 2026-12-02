@@ -141,6 +141,9 @@ KIT_OIDC_REDIRECT_URIS=https://chat.example.com/kit/
 `oidc/complete`，Kit 用 `client_secret_basic` 和 PKCE 向配置好的 Realm 换令牌。
 机密登录需要 Keycloak 返回 RS256 签名的 ID Token，受众只包含 `KIT_OIDC_CLIENT_ID`。
 Kit 核对本次登录的 `nonce`，并确认 ID Token 和 Access Token 对应同一个用户。
+首次建号的资料优先取自 ID Token，缺失时从同一 Realm 的 UserInfo 补齐。
+需要返回用户名、显示名或邮箱时，可在 Keycloak 客户端关联相应的默认 `profile`、`email` scopes，
+并在映射中启用允许返回的字段。Kit 只采用已验证的邮箱。
 升级时，尚未换码的机密登录须重新发起。
 客户要求 [PAR](https://www.rfc-editor.org/rfc/rfc9126.html) 时，为 Kit Server 设置
 `KIT_OIDC_PAR_ENABLED=true`，并使用支持 PAR 的体验页版本。Kit 从 Realm 的 OIDC 发现文档读取同一
