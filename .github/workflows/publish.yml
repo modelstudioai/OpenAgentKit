@@ -72,14 +72,37 @@ jobs:
           RELEASE_CHANNEL: ${{ inputs.channel }}
         run: node scripts/desktop-release.mjs prepare
 
-  build:
+  web:
     needs: [prepare-stable, prepare-channel]
     if: always() && !cancelled() && (needs.prepare-stable.result == 'success' || needs.prepare-channel.result == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec turbo run build --filter=web
+      - name: Pack web dist
+        run: tar -C apps/web -czf web-dist.tgz dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web-dist.tgz
+          if-no-files-found: error
+
+  build:
+    needs: [prepare-stable, prepare-channel, web]
+    if: always() && needs.web.result == 'success' && (needs.prepare-stable.result == 'success' || needs.prepare-channel.result == 'success')
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-26-intel
+          - os: macos-latest
             platform: mac
             args: "--mac --x64 --arm64"
           - os: windows-latest
@@ -104,8 +127,21 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: pnpm config set script-shell "C:/Program Files/Git/bin/bash.exe"
+      - name: Cache Electron
+        uses: actions/cache@v4
+        with:
+          path: .cache/electron-pack
+          key: electron-${{ runner.os }}-${{ hashFiles('apps/desktop/package.json') }}
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec turbo run build --filter=web
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: .
+      - name: Unpack web dist
+        shell: bash
+        run: |
+          tar -xzf web-dist.tgz -C apps/web
+          test -f apps/web/dist/index.html
       - name: Build desktop shell
         run: pnpm --filter desktop build
       - name: Scan packaged files with gitleaks
@@ -144,6 +180,8 @@ jobs:
       - name: Pack
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          ELECTRON_CACHE: ${{ github.workspace }}/.cache/electron-pack/electron
+          ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.cache/electron-pack/builder
         run: pnpm --filter desktop exec electron-builder ${{ matrix.args }} --publish never
       - uses: actions/upload-artifact@v4
         with:

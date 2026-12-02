@@ -43,6 +43,7 @@ pnpm test:scripts
 macOS 上这条命令会先检查开发用 Electron。没有签名时做临时 ad-hoc 签名，否则系统会立刻杀掉窗口。
 这不使用苹果证书，安装包仍然不签名。
 编译桌面壳：`pnpm build:desktop`。打安装包前要有 `apps/web/dist`。
-发布工作流用 `pnpm exec turbo run build --filter=web` 先构建体验页及其工作区依赖。
+发布工作流在 Linux 上用 `pnpm exec turbo run build --filter=web` 构建体验页及其工作区依赖。
+Mac 与 Windows 下载 `apps/web/dist` 后只打包。Mac 使用 Apple Silicon 构建机，同时产出 x64 与 arm64。
 `KIT_DESKTOP_SERVER_URL` 未设置时连接 `http://127.0.0.1:8787`。当前 stable 与 channel 都不签名、不公证，
 打包不读取苹果证书，Release 说明写明未签名。

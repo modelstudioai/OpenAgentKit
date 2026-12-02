@@ -1,5 +1,11 @@
 # ADR-0033：桌面壳只套用户端，地址在构建时写入
 
+## 状态更新
+
+体验页在 Linux 上构建一次。Mac 与 Windows 下载 `apps/web/dist` 后再打包，不再各自编译体验页。
+两份 dmg 仍由一台 macOS 构建机同时产出，这台机器用 Apple Silicon。x64 dmg 使用 Electron 的预编译二进制，
+不单独占用 Intel 构建机。
+
 ## 背景
 
 员工需要一个桌面窗口来使用已经部署好的 Kit，并与同事共用同一套成员、模版和聊天记录。
@@ -20,7 +26,7 @@ ADR-0024 曾把 Electron 壳放进 `apps/desktop`，2026-11-13 又连同打包�
    `KIT_DESKTOP_SERVER_URL`，channel 使用工作流输入。地址编译进 preload，并在页面脚本运行前写成
    `window.__OPENAGENTPACK_KIT__.apiBaseUrl`。构建只读取这一个值，不把其余配置带进安装包。
 4. 安装包只有三份：Windows x64 的 NSIS exe、Mac Intel 的 x64 dmg、Mac M 系列共用的 arm64 dmg。
-   不打 Linux。两份 dmg 由一台 macOS 构建机同时产出。
+   不打 Linux。两份 dmg 由一台 Apple Silicon 构建机同时产出。体验页只在 Linux 上构建一次。
 5. 发版对齐 bailian-cli 的 `publish.yml`。stable 使用已合并的 `apps/desktop/package.json`
    版本，必须是 `x.y.z`；production 批准后、打包前推送轻量 tag `vX.Y.Z`。channel 版本按
    `0.0.0-beta-${channel}-${7位提交哈希}-${UTC年月日时分}` 现算，只写在构建机的 package.json 里，不提交。
