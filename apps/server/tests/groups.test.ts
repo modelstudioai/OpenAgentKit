@@ -4,9 +4,9 @@ import { join } from "node:path";
 import type { GroupView, MemberLoginResult, MemberView, PlanResponse } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
-import { loadConfig } from "../src/config.ts";
 import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { testConfig } from "./helpers/config.ts";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -18,7 +18,7 @@ afterEach(() => {
 function setup() {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-groups-"));
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
-	const config = loadConfig({
+	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "group-admin-token",

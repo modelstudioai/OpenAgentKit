@@ -36,5 +36,5 @@
 | [0029](./0029-dual-framework-vue-implementation.md) | Web 体验提供 Vue 3 平行实现：SDK hooks-vue、chat-ui-vue、web-vue，按 L2 等价验收 |
 | [0030](./0030-chat-ui-npm-package.md) | chat-ui 以 npm 整包发布：单包公共 npm、零 SDK runtime 依赖，copy-in 并存 |
 | [0031](./0031-one-way-capability-parity.md) | 业务侧能力单向对齐开源侧：业务侧功能集 ⊆ 开源侧功能集 |
-| [0032](./0032-keycloak-member-oidc.md) | 员工 OIDC 信任 Keycloak access token，并显式绑定已有成员 |
+| [0032](./0032-keycloak-member-oidc.md) | 员工端固定提供成员密码和 Keycloak 企业登录，OIDC 令牌显式绑定已有成员（见状态更新） |
 | [0033](./0033-session-message-store.md) | 终态会话消息可选择写入本地库，默认关闭 |

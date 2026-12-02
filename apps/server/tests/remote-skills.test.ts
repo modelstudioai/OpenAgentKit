@@ -5,11 +5,11 @@ import { join } from "node:path";
 import type { RemoteSkillReference } from "@openagentkit/sdk/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
-import { loadConfig } from "../src/config.ts";
 import { createMockRemoteSkillGateway } from "../src/gateway/mock-remote-skills.ts";
 import { createKitServices } from "../src/services/index.ts";
 import { validateRemoteSkillReferences } from "../src/services/remote-skills.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { testConfig } from "./helpers/config.ts";
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -43,7 +43,7 @@ it("保存校验空选择零调用、相同版本去重；来源不符/失效/�
 
 it("管理员和auditor可读既有候选，未认证和非法来源不可访问，不增加远端资源或写入审计", async () => {
 	const dataDir = await mkdtemp(join(tmpdir(), "kit-remote-skills-"));
-	const config = loadConfig({
+	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "skill-admin",

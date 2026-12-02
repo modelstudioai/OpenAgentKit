@@ -36,7 +36,7 @@ async function expectMetric(card: Locator, label: string, value: string) {
 	await expect(card.getByText(label, { exact: true }).locator("..").locator("dd")).toHaveText(value);
 }
 
-// 此处使用默认 anonymous mock server，并替换额度响应验证浏览器分流；真实成员受理规则由专用配置验证。
+// 此处使用已登录成员和 mock server，并替换额度响应验证浏览器分流；真实成员受理规则由专用配置验证。
 test("每日 Token：日额度已达限而月额度可用，刷新失败保留展示，次日状态恢复", async ({ page }, info) => {
 	let current = limitView();
 	current.day_state.tokens = { limit: 100, used: 120, remaining: -20, status: "exceeded" };

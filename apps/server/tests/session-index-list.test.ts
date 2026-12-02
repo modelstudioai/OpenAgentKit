@@ -4,11 +4,11 @@ import { join } from "node:path";
 import { CatalogAgentViewSchema } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.ts";
-import { loadConfig } from "../src/config.ts";
 import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createSessionIndex } from "../src/store/sessions.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
+import { testConfig } from "./helpers/config.ts";
 
 const close: (() => void)[] = [];
 afterEach(() => {
@@ -279,7 +279,7 @@ describe("会话索引列表", () => {
 		close.push(() => rmSync(directory, { recursive: true, force: true }));
 		const db = openDatabase(directory);
 		close.push(() => db.close());
-		const config = loadConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory, ADMIN_TOKEN: "test-admin" });
+		const config = testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory, ADMIN_TOKEN: "test-admin" });
 		const services = createKitServices(config, db);
 		const { member } = await services.members.create(
 			{

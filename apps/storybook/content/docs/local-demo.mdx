@@ -11,11 +11,11 @@ description: 一条命令起服务，五步走完「建模版 → 上架 → 成
 
 ```bash
 pnpm install
-KIT_AUTH_MODE=member pnpm start:dev   # 首次在终端选择 Mock，启动成员密码登录演示
+pnpm start:dev   # 首次在终端选择 Mock
 ```
 
 已有 `.env.development` 会原样复用，非空配置优先。只有旧 `.env` 时，开发命令会复制到缺失的模式文件。
-运行本教程前确认 `.env.development` 中 `KIT_GATEWAY=mock`、`KIT_AUTH_MODE=member`，并使用独立的 `KIT_DATA_DIR`。
+运行本教程前确认 `.env.development` 中 `KIT_GATEWAY=mock`，并使用独立的 `KIT_DATA_DIR`。
 首次 Mock 配置默认使用 `.scratch/local-demo/data`。
 
 | 端 | 地址 | 登录 |
@@ -87,11 +87,11 @@ Mock 提供 `assistant（agent_mock_assistant）` 等远端候选智能体：流
 ![创建本地成员：用户名、显示名与密码生成方式](/shots/local-demo/07-member-create.png)
 
 *创建用户页：用户名统一小写唯一；也可自定义密码（需满足强度提示，且不回显）。成员只存
-Kit 本地库，不在百炼建账号；当前无自助注册 / 重置 / 停用 / SSO。*
+Kit 本地库，不在百炼建账号；当前无自助注册、重置或停用。成员绑定 Keycloak 账号后也可选择「企业登录」。*
 
 **登录体验页**：打开 http://localhost:5173 ，用 `demo-member` + 初始密码登录。
 登录有效期 8 小时（刷新可恢复，关标签页通常需重登）；切换成员会清空页面旧数据；
-网络失败只重试、不自动降级匿名（匿名演示需显式 `KIT_AUTH_MODE=anonymous`）。
+网络失败时页面保留重试入口。
 
 ![体验页成员登录：使用管理员创建的本地账号](/shots/local-demo/08-member-login.png)
 
@@ -162,7 +162,7 @@ Token、执行时长与会话时长，每项带已采集会话覆盖数；下方
 ## 验证范围与延伸阅读
 
 本页截图于 2026-11-11 在隔离 Mock/member 环境重拍（当前 antd 管理端与新版员工端侧栏），
-仅作示意，不能据此证明 Cloud 行为。主 E2E 用匿名模式；成员登录与成员用量有独立回归配置。
+仅作示意，不能据此证明 Cloud 行为。成员登录与成员用量有独立回归配置。
 
 - [快速开始](/docs/quickstart)：安装、`.env.development` 与 `ADMIN_TOKEN` 配置。
 - [核心概念](/docs/concepts) 与 [接口总览](/docs/server-api)。

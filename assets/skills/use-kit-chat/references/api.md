@@ -81,7 +81,7 @@ export function useAgentResources(slug: string | null, options?: { client?: KitC
 ```
 
 
-<!-- source-sha256: 264b8d29d1436b1cbc21d18f844ccb26a7d9b0e4f1f52460cf47dde6fdbc419b; doc-sha256: edbd80656eec18df56a447ff22ad267b039472460b8a1a3e61315fd155cf1872 -->
+<!-- source-sha256: 264b8d29d1436b1cbc21d18f844ccb26a7d9b0e4f1f52460cf47dde6fdbc419b; doc-sha256: b6c7ef9da28494565f1f506f6d3cb9bb1244d2522f096886ce42f19484c4a4cc -->
 
 ## useUsageLimits
 
@@ -99,7 +99,7 @@ export function useUsageLimits(options?: { client?: KitClient; enabled?: boolean
 ```
 
 
-<!-- source-sha256: 03cede5e643d6616b0ce387706848ef0c0316524008ca74f674e16fce04cb355; doc-sha256: edbd80656eec18df56a447ff22ad267b039472460b8a1a3e61315fd155cf1872 -->
+<!-- source-sha256: 03cede5e643d6616b0ce387706848ef0c0316524008ca74f674e16fce04cb355; doc-sha256: b6c7ef9da28494565f1f506f6d3cb9bb1244d2522f096886ce42f19484c4a4cc -->
 
 ## createChatController
 
@@ -371,7 +371,7 @@ export function KitProvider({ client, children }: { client: KitClient; children:
 ```
 
 
-<!-- source-sha256: 56e8db9834976d7c7c2e4655e141009769b55abcaa5ec7d06ce0ab8ebdcf9674; doc-sha256: 4c2b40f47124216a98f9ea6503bd98710fdfc352a86efbaf3b16868f14b4139a -->
+<!-- source-sha256: 56e8db9834976d7c7c2e4655e141009769b55abcaa5ec7d06ce0ab8ebdcf9674; doc-sha256: a20737c65c067762a77c7188fc1367260e14dcde8c3f494d4ade3756db5dd87a -->
 
 ## createKitClient
 
@@ -390,7 +390,7 @@ export function createKitClient(options: KitClientOptions): KitClient;
 ```
 
 
-<!-- source-sha256: f889584832ef86aac9f0354a7e6eca0672a1901ff7c46a04547f762d3d7a16e6; doc-sha256: 4c2b40f47124216a98f9ea6503bd98710fdfc352a86efbaf3b16868f14b4139a -->
+<!-- source-sha256: f889584832ef86aac9f0354a7e6eca0672a1901ff7c46a04547f762d3d7a16e6; doc-sha256: a20737c65c067762a77c7188fc1367260e14dcde8c3f494d4ade3756db5dd87a -->
 
 ## ChatProvider
 
@@ -496,7 +496,7 @@ export function usePlaza(options?: { client?: KitClient; category?: PlazaCategor
 ```
 
 
-<!-- source-sha256: b1926f867ac3ba5b07425e39a4d3ffc26d6ca0e678081f8161b88078b20f3bc6; doc-sha256: edbd80656eec18df56a447ff22ad267b039472460b8a1a3e61315fd155cf1872 -->
+<!-- source-sha256: b1926f867ac3ba5b07425e39a4d3ffc26d6ca0e678081f8161b88078b20f3bc6; doc-sha256: b6c7ef9da28494565f1f506f6d3cb9bb1244d2522f096886ce42f19484c4a4cc -->
 
 ## useQuota
 
@@ -515,7 +515,7 @@ export function useQuota(options?: { client?: KitClient; days?: number; }): { qu
 ```
 
 
-<!-- source-sha256: 69cc3fd8e03c994aab981f569007286ad5acd20c2436da5d22a51a3071277c1d; doc-sha256: edbd80656eec18df56a447ff22ad267b039472460b8a1a3e61315fd155cf1872 -->
+<!-- source-sha256: 69cc3fd8e03c994aab981f569007286ad5acd20c2436da5d22a51a3071277c1d; doc-sha256: b6c7ef9da28494565f1f506f6d3cb9bb1244d2522f096886ce42f19484c4a4cc -->
 
 ## useQuotaRequests
 
@@ -534,7 +534,7 @@ export function useQuotaRequests(options?: { client?: KitClient; }): { requests:
 ```
 
 
-<!-- source-sha256: 06ab02741f46208caf9166aaebcfe23b8338648deaa4d3e1b667985fd481b008; doc-sha256: edbd80656eec18df56a447ff22ad267b039472460b8a1a3e61315fd155cf1872 -->
+<!-- source-sha256: 06ab02741f46208caf9166aaebcfe23b8338648deaa4d3e1b667985fd481b008; doc-sha256: b6c7ef9da28494565f1f506f6d3cb9bb1244d2522f096886ce42f19484c4a4cc -->
 
 ## createMemberAuthController
 
@@ -551,7 +551,7 @@ export function createMemberAuthController(options: MemberAuthOptions): { mode: 
 ```
 
 
-<!-- source-sha256: 0197528ab6555a609297267d6cf276092756ea90189e6d7686c7a03d5097c513; doc-sha256: 4c2b40f47124216a98f9ea6503bd98710fdfc352a86efbaf3b16868f14b4139a -->
+<!-- source-sha256: 0197528ab6555a609297267d6cf276092756ea90189e6d7686c7a03d5097c513; doc-sha256: a20737c65c067762a77c7188fc1367260e14dcde8c3f494d4ade3756db5dd87a -->
 
 ## MemberAuthController
 
@@ -580,7 +580,7 @@ export type MemberAuthController = { mode: "oidc" | "member" | "anonymous"; pass
 | `retry` | 是 | `() => Promise<void>` |
 | `dispose` | 是 | `() => void` |
 
-<!-- source-sha256: 0197528ab6555a609297267d6cf276092756ea90189e6d7686c7a03d5097c513; doc-sha256: 4c2b40f47124216a98f9ea6503bd98710fdfc352a86efbaf3b16868f14b4139a -->
+<!-- source-sha256: 0197528ab6555a609297267d6cf276092756ea90189e6d7686c7a03d5097c513; doc-sha256: a20737c65c067762a77c7188fc1367260e14dcde8c3f494d4ade3756db5dd87a -->
 
 ## MemberAuthOptions
 
@@ -605,7 +605,7 @@ export type MemberAuthOptions = MemberAuthConnection & ({ mode: "member" | "anon
 | `mode` | 是 | `"oidc" \| "member" \| "anonymous"` |
 | `storage` | 否 | `MemberSessionStorage \| undefined` |
 
-<!-- source-sha256: 0197528ab6555a609297267d6cf276092756ea90189e6d7686c7a03d5097c513; doc-sha256: 4c2b40f47124216a98f9ea6503bd98710fdfc352a86efbaf3b16868f14b4139a -->
+<!-- source-sha256: 0197528ab6555a609297267d6cf276092756ea90189e6d7686c7a03d5097c513; doc-sha256: a20737c65c067762a77c7188fc1367260e14dcde8c3f494d4ade3756db5dd87a -->
 
 ## MemberAuthSnapshot
 
@@ -632,7 +632,7 @@ import type { MemberAuthSnapshot } from "@openagentkit/sdk/auth";
 | `errorDetail` | 是 | `KitError \| null` |
 | `pending` | 是 | `boolean` |
 
-<!-- source-sha256: 0197528ab6555a609297267d6cf276092756ea90189e6d7686c7a03d5097c513; doc-sha256: 4c2b40f47124216a98f9ea6503bd98710fdfc352a86efbaf3b16868f14b4139a -->
+<!-- source-sha256: 0197528ab6555a609297267d6cf276092756ea90189e6d7686c7a03d5097c513; doc-sha256: a20737c65c067762a77c7188fc1367260e14dcde8c3f494d4ade3756db5dd87a -->
 
 ## MemberSessionStorage
 
@@ -653,7 +653,7 @@ import type { MemberSessionStorage } from "@openagentkit/sdk/auth";
 | `load` | 是 | `() => StoredMemberSession \| null` |
 | `save` | 是 | `(session: StoredMemberSession \| null) => void` |
 
-<!-- source-sha256: 0197528ab6555a609297267d6cf276092756ea90189e6d7686c7a03d5097c513; doc-sha256: 4c2b40f47124216a98f9ea6503bd98710fdfc352a86efbaf3b16868f14b4139a -->
+<!-- source-sha256: 0197528ab6555a609297267d6cf276092756ea90189e6d7686c7a03d5097c513; doc-sha256: a20737c65c067762a77c7188fc1367260e14dcde8c3f494d4ade3756db5dd87a -->
 
 ## StoredMemberSession
 
@@ -674,7 +674,7 @@ import type { StoredMemberSession } from "@openagentkit/sdk/auth";
 | `access_token` | 是 | `string` |
 | `expires_at` | 是 | `string` |
 
-<!-- source-sha256: 0197528ab6555a609297267d6cf276092756ea90189e6d7686c7a03d5097c513; doc-sha256: 4c2b40f47124216a98f9ea6503bd98710fdfc352a86efbaf3b16868f14b4139a -->
+<!-- source-sha256: 0197528ab6555a609297267d6cf276092756ea90189e6d7686c7a03d5097c513; doc-sha256: a20737c65c067762a77c7188fc1367260e14dcde8c3f494d4ade3756db5dd87a -->
 
 ## useMemberAuth
 
@@ -691,7 +691,7 @@ export function useMemberAuth(controller: MemberAuthController): { login: (input
 ```
 
 
-<!-- source-sha256: a856ff2e48f0bdc737bda1936dafc516a08534e08982fa46ca71bd8adbedec6e; doc-sha256: 4c2b40f47124216a98f9ea6503bd98710fdfc352a86efbaf3b16868f14b4139a -->
+<!-- source-sha256: a856ff2e48f0bdc737bda1936dafc516a08534e08982fa46ca71bd8adbedec6e; doc-sha256: a20737c65c067762a77c7188fc1367260e14dcde8c3f494d4ade3756db5dd87a -->
 
 ## ChatMultiAgent
 

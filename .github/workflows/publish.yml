@@ -1,0 +1,172 @@
+name: Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "先选上方分支。stable 只能选 main。channel 选要打包的分支。提交哈希和时间自动生成，不用填。"
+        required: true
+        type: choice
+        options: [stable, channel]
+      channel:
+        description: "只在 channel 模式填写名字，例如 preview。不要填哈希或时间。stable 留空。"
+        required: false
+        type: string
+
+concurrency:
+  group: publish-${{ inputs.mode }}-${{ inputs.channel }}
+  cancel-in-progress: false
+
+jobs:
+  prepare-stable:
+    if: inputs.mode == 'stable'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: pnpm
+      - name: Require main for stable
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::stable 只能从 main 发布。请把上方分支改成 main。"
+          exit 1
+      - id: meta
+        env:
+          RELEASE_MODE: stable
+        run: node scripts/desktop-release.mjs prepare --push-tag
+
+  prepare-channel:
+    if: inputs.mode == 'channel'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - name: Require channel
+        if: inputs.channel == ''
+        run: |
+          echo "::error::mode=channel requires channel"
+          exit 1
+      - id: meta
+        env:
+          RELEASE_MODE: channel
+          RELEASE_CHANNEL: ${{ inputs.channel }}
+        run: node scripts/desktop-release.mjs prepare
+
+  build:
+    needs: [prepare-stable, prepare-channel]
+    if: always() && !cancelled() && (needs.prepare-stable.result == 'success' || needs.prepare-channel.result == 'success')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            platform: mac
+            args: "--mac --x64 --arm64"
+          - os: windows-latest
+            platform: win
+            args: "--win --x64"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: pnpm
+      - name: Apply channel version
+        if: inputs.mode == 'channel'
+        env:
+          RELEASE_VERSION: ${{ needs.prepare-channel.outputs.version }}
+        run: node scripts/desktop-release.mjs apply-version
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec turbo run build --filter=web
+      - name: Build desktop shell
+        run: pnpm --filter desktop build
+      - name: Scan packaged files with gitleaks
+        shell: bash
+        run: |
+          set -euo pipefail
+          V=8.21.2
+          os="$(uname -s)"
+          arch="$(uname -m)"
+          dir="${RUNNER_TEMP}/gitleaks"
+          mkdir -p "$dir"
+          case "$os" in
+            Darwin)
+              if [[ "$arch" == arm64 ]]; then asset="gitleaks_${V}_darwin_arm64.tar.gz"; else asset="gitleaks_${V}_darwin_x64.tar.gz"; fi
+              ;;
+            Linux)
+              asset="gitleaks_${V}_linux_x64.tar.gz"
+              ;;
+            *)
+              asset="gitleaks_${V}_windows_x64.zip"
+              ;;
+          esac
+          url="https://github.com/gitleaks/gitleaks/releases/download/v${V}/${asset}"
+          if [[ "$asset" == *.zip ]]; then
+            curl -sSfL "$url" -o "$dir/gitleaks.zip"
+            unzip -qo "$dir/gitleaks.zip" -d "$dir"
+            bin="$dir/gitleaks.exe"
+          else
+            curl -sSfL "$url" | tar -xz -C "$dir" gitleaks
+            bin="$dir/gitleaks"
+            chmod +x "$bin"
+          fi
+          "$bin" version
+          "$bin" detect --source apps/desktop/out --no-git --redact
+          "$bin" detect --source apps/web/dist --no-git --redact
+      - name: Pack
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: pnpm --filter desktop exec electron-builder ${{ matrix.args }} --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.platform }}
+          path: apps/desktop/release/*
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare-stable, prepare-channel, build]
+    if: always() && needs.build.result == 'success' && (needs.prepare-stable.result == 'success' || needs.prepare-channel.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: dist-desktop
+      - name: Checksums and GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_MODE: ${{ inputs.mode }}
+          RELEASE_CHANNEL: ${{ inputs.channel }}
+          TAG: ${{ needs.prepare-stable.outputs.tag || needs.prepare-channel.outputs.tag }}
+        run: node scripts/desktop-release.mjs upload

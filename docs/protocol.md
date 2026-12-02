@@ -12,9 +12,9 @@
 
 ## 帧与连接（协议 3.0）
 
-默认数据面要求登录。成员通过 `Authorization: Bearer <access_token>` 传递登录令牌，
+Kit 的受保护数据面要求登录。成员通过 `Authorization: Bearer <access_token>` 传递登录令牌，
 由 Kit 密码登录或 Keycloak 签发，URL 禁止附带令牌。
-登录、恢复、退出的 HTTP 合同见 `docs/interfaces.md`。两种登录同时启用时，服务端按凭据来源认证，
+登录、恢复、退出的 HTTP 合同见 `docs/interfaces.md`。服务端按凭据来源认证，
 退出按令牌撤销访问。退出、企业绑定解除或令牌到期后，对应凭据建立的成员 SSE 发出
 `error`（`code: unauthorized`、`retryable: false`）并关闭。客户端清理该身份的
 状态并重新登录，不按断流恢复重连。仅关闭订阅不会向 Provider 发送 interrupt。
@@ -562,7 +562,7 @@ SDK 恢复时避免把无分片水位的 in_progress 历史与新 delta 直接�
 
 ## Credits 用量（兼容口径）
 
-匿名与外部 JWT 保留以下行为。本地成员继续记录 Turn 运营索引，但不受 Credits 上限控制，
+以下是旧匿名与外部 JWT 身份的 Credits 计量口径。当前两种登录都关联到本地成员，继续记录 Turn 运营索引，但不受 Credits 上限控制，
 其体验页展示 Session 月度限额；兼容 `/api/kit/quota` 返回不限量标记，不能代替新限额查询。
 
 - **1 个 Turn = 1 Credit**。扣减只发生在服务端接受 `sessions.messages.send` 的那一刻

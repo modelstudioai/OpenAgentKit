@@ -1,12 +1,14 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
+import { oidcEnv } from "./e2e/oidc-env.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const apiBaseUrl = "http://localhost:8805";
 
-/** Vue 对齐专项双跑（匿名 mock）：附件挂载/409 重试与会话搜索等跨端合同，同一份服务端状态依次跑 React 与 Vue。 */
+/** Vue 对齐专项双跑（成员登录与 mock gateway）：附件挂载/409 重试与会话搜索等跨端合同，同一份服务端状态依次跑 React 与 Vue。 */
 export default defineConfig({
 	testDir: "./e2e",
+	metadata: { signedInMember: true },
 	testMatch: /(^|\/)(attachment-retry|session-artifacts|session-search)\.experience\.spec\.ts$/,
 	timeout: 90_000,
 	expect: { timeout: 20_000 },
@@ -37,7 +39,7 @@ export default defineConfig({
 			env: {
 				KIT_ENV_FILE: "off",
 				KIT_GATEWAY: "mock",
-				KIT_AUTH_MODE: "anonymous",
+				...oidcEnv,
 				ADMIN_TOKEN: "e2e-token",
 				KIT_RATE_LIMIT_RPS: "100",
 				KIT_RATE_LIMIT_BURST: "200",

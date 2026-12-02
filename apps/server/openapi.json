@@ -88,90 +88,46 @@
                           ]
                         },
                         "auth": {
-                          "oneOf": [
-                            {
-                              "type": "object",
-                              "properties": {
-                                "mode": {
-                                  "type": "string",
-                                  "enum": [
-                                    "oidc"
-                                  ]
-                                },
-                                "passwordLogin": {
-                                  "type": "boolean"
-                                },
-                                "oidc": {
-                                  "type": "object",
-                                  "properties": {
-                                    "issuer": {
-                                      "type": "string",
-                                      "format": "uri"
-                                    },
-                                    "clientId": {
-                                      "type": "string",
-                                      "minLength": 1
-                                    },
-                                    "adminUsersUrl": {
-                                      "type": "string",
-                                      "format": "uri"
-                                    }
-                                  },
-                                  "required": [
-                                    "issuer",
-                                    "clientId"
-                                  ]
-                                }
-                              },
-                              "required": [
-                                "mode",
-                                "passwordLogin",
+                          "type": "object",
+                          "properties": {
+                            "mode": {
+                              "type": "string",
+                              "enum": [
                                 "oidc"
                               ]
                             },
-                            {
+                            "passwordLogin": {
+                              "type": "boolean",
+                              "enum": [
+                                true
+                              ]
+                            },
+                            "oidc": {
                               "type": "object",
                               "properties": {
-                                "mode": {
+                                "issuer": {
                                   "type": "string",
-                                  "enum": [
-                                    "member",
-                                    "anonymous"
-                                  ]
+                                  "format": "uri"
                                 },
-                                "passwordLogin": {
-                                  "type": "boolean",
-                                  "enum": [
-                                    true
-                                  ]
+                                "clientId": {
+                                  "type": "string",
+                                  "minLength": 1
                                 },
-                                "oidc": {
-                                  "type": "object",
-                                  "properties": {
-                                    "issuer": {
-                                      "type": "string",
-                                      "format": "uri"
-                                    },
-                                    "clientId": {
-                                      "type": "string",
-                                      "minLength": 1
-                                    },
-                                    "adminUsersUrl": {
-                                      "type": "string",
-                                      "format": "uri"
-                                    }
-                                  },
-                                  "required": [
-                                    "issuer",
-                                    "clientId"
-                                  ]
+                                "adminUsersUrl": {
+                                  "type": "string",
+                                  "format": "uri"
                                 }
                               },
                               "required": [
-                                "mode",
-                                "passwordLogin"
+                                "issuer",
+                                "clientId"
                               ]
                             }
+                          },
+                          "required": [
+                            "mode",
+                            "passwordLogin",
+                            "oidc"
                           ]
                         },
                         "capabilities": {
@@ -9655,82 +9611,8 @@
               }
             }
           },
-          "403": {
-            "description": "部署仅允许企业登录，或企业账号尚未绑定",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "retryable": {
-                          "type": "boolean"
-                        },
-                        "details": {
-                          "nullable": true
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "retryable"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
           "429": {
             "description": "登录尝试过于频繁",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "retryable": {
-                          "type": "boolean"
-                        },
-                        "details": {
-                          "nullable": true
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "retryable"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "暂时无法验证企业登录",
             "content": {
               "application/json": {
                 "schema": {
@@ -10052,43 +9934,6 @@
               }
             }
           },
-          "400": {
-            "description": "登录参数无效",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "retryable": {
-                          "type": "boolean"
-                        },
-                        "details": {
-                          "nullable": true
-                        }
-                      },
-                      "required": [
-                        "code",
-                        "message",
-                        "retryable"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
           "401": {
             "description": "用户名或密码错误，或登录已失效",
             "content": {
@@ -10127,7 +9972,7 @@
             }
           },
           "403": {
-            "description": "部署仅允许企业登录，或企业账号尚未绑定",
+            "description": "企业账号尚未绑定启用的 Kit 成员",
             "content": {
               "application/json": {
                 "schema": {
@@ -23612,7 +23457,7 @@
         },
         "responses": {
           "201": {
-            "description": "已创建成员并保存可选的企业绑定。启用密码登录且选择自动生成时返回一次初始密码",
+            "description": "已创建成员并保存可选的企业绑定。选择自动生成密码时返回一次初始密码",
             "content": {
               "application/json": {
                 "schema": {
@@ -23891,7 +23736,7 @@
             }
           },
           "400": {
-            "description": "成员参数无效、密码登录关闭时提交了自定义密码，或未配置 Keycloak 时提交了企业绑定",
+            "description": "成员参数或分页游标无效",
             "content": {
               "application/json": {
                 "schema": {
@@ -25410,7 +25255,7 @@
             }
           },
           "404": {
-            "description": "成员不存在或部署未配置 Keycloak",
+            "description": "成员不存在",
             "content": {
               "application/json": {
                 "schema": {
@@ -25658,7 +25503,7 @@
             }
           },
           "404": {
-            "description": "成员不存在或部署未配置 Keycloak",
+            "description": "成员不存在",
             "content": {
               "application/json": {
                 "schema": {
@@ -25849,7 +25694,7 @@
             }
           },
           "404": {
-            "description": "成员不存在或部署未配置 Keycloak",
+            "description": "成员不存在",
             "content": {
               "application/json": {
                 "schema": {

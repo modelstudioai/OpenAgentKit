@@ -4,13 +4,13 @@ import { join } from "node:path";
 import { KitError } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
-import { loadConfig } from "../src/config.ts";
 import type { GatewaySessionInfo } from "../src/gateway/types.ts";
 import { createKitServices } from "../src/services/index.ts";
 import { createSessionService } from "../src/services/sessions.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createSessionDeletionStore } from "../src/store/session-deletions.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
+import { testConfig } from "./helpers/config.ts";
 
 const close: (() => void)[] = [];
 afterEach(() => {
@@ -33,7 +33,7 @@ async function setup() {
 		db.close();
 		rmSync(directory, { recursive: true, force: true });
 	});
-	const config = loadConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory, ADMIN_TOKEN: "test-admin" });
+	const config = testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory, ADMIN_TOKEN: "test-admin" });
 	const services = createKitServices(config, db);
 	const { member } = await services.members.create(
 		{

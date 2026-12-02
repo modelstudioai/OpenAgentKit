@@ -27,7 +27,7 @@ test("成员删除会话：快照失败可重试，重新确认后删除，管�
 	await page.goto(`${testInfo.config.metadata.webUrl}/?${new URLSearchParams({ api: apiBase, agent: slug })}`);
 	await page.getByLabel("用户名", { exact: true }).fill(username);
 	await page.getByLabel("密码", { exact: true }).fill("Usage-E2e!2026");
-	await page.getByRole("button", { name: "登录", exact: true }).click();
+	await page.getByRole("button", { name: "密码登录", exact: true }).click();
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 	const created = page.waitForResponse(
 		(response) => new URL(response.url()).pathname === "/api/kit/sessions" && response.request().method() === "POST",

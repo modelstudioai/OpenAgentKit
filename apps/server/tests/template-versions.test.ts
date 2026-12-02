@@ -9,9 +9,9 @@ import {
 } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
-import { loadConfig } from "../src/config.ts";
 import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { routeTestConfig } from "./helpers/route-subject.ts";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -25,9 +25,8 @@ const headers = { authorization: "Bearer template-admin", "content-type": "appli
 function setup() {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-template-versions-"));
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
-	const config = loadConfig({
+	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
-		KIT_AUTH_MODE: "anonymous",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "template-admin",
 		KIT_ADMIN_TOKENS: "auditor:auditor",

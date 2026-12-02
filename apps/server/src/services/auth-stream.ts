@@ -2,14 +2,13 @@ import { KitError } from "@openagentkit/sdk/protocol";
 import type { MemberSessionRecord } from "../store/member-sessions.ts";
 import type { AuthStreamBinding, MemberAuthService } from "./member-auth.ts";
 
-/** 本地登录可主动撤销；兼容 JWT 也在自身 exp 到期后结束长连接。 */
+/** 成员令牌的过期和撤销会关闭流，管理端调试连接由调用方取消。 */
 export async function createAuthStreamGuard(
 	auth: MemberAuthService,
 	session?: MemberSessionRecord,
-	expiresAt?: string,
 ): Promise<AuthStreamBinding> {
 	if (session) return await auth.bindStream(session);
-	return expiringAuthStream(expiresAt);
+	return expiringAuthStream();
 }
 
 export function expiringAuthStream(expiresAt?: string, controller = new AbortController()): AuthStreamBinding {

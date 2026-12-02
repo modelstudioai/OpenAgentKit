@@ -54,10 +54,9 @@ async function forwardFrames(
 export async function streamSession(c: Context<AppEnv>, sessionId: string, after?: string): Promise<Response> {
 	const { sessions, memberAuth, oidcAuth } = c.get("services");
 	const oidcMember = c.get("oidcMember");
-	const grant =
-		oidcMember && oidcAuth
-			? await oidcAuth.bindStream(oidcMember)
-			: await createAuthStreamGuard(memberAuth, c.get("memberSession"), c.get("authExpiresAt"));
+	const grant = oidcMember
+		? await oidcAuth.bindStream(oidcMember)
+		: await createAuthStreamGuard(memberAuth, c.get("memberSession"));
 	return streamSSE(c, async (stream) => {
 		const connection = bindCancellation(stream, c.req.raw.signal, grant.signal);
 		try {

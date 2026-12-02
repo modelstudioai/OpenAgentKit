@@ -88,7 +88,7 @@ export function createApp(services: KitServices) {
 			}
 			return;
 		}
-		c.set("identity", await resolveIdentity(c, services.config));
+		c.set("identity", await resolveIdentity(c));
 		await next();
 	});
 

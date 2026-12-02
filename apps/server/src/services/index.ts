@@ -67,7 +67,7 @@ export function createKitServices(
 ): KitServices & {
 	close(): Promise<void>;
 } {
-	if (config.authMode === "oidc" && !config.oidc) throw new Error("缺少 Keycloak OIDC 配置");
+	if (!config.oidc) throw new Error("缺少 Keycloak OIDC 配置");
 	const database = prepareDatabase(connection, config.quotaDefaultMonthly);
 	const branding = createBrandingStore(database);
 	const usageSnapshots = createSessionUsageStore(database);
@@ -83,10 +83,13 @@ export function createKitServices(
 	const operations = createOperationStore(database);
 	const audit = createAuditLog(database);
 	const memberStore = createMemberStore(database);
-	const oidcAuth = config.oidc
-		? createOidcAuthService({ config: config.oidc, store: createOidcAuthStore(database), members: memberStore, audit })
-		: undefined;
-	const members = createMemberService({ store: memberStore, audit, passwordLogin: config.passwordLogin, oidcAuth });
+	const oidcAuth = createOidcAuthService({
+		config: config.oidc,
+		store: createOidcAuthStore(database),
+		members: memberStore,
+		audit,
+	});
+	const members = createMemberService({ store: memberStore, audit, oidcAuth });
 	const memberUsage = createMemberUsageService({
 		store: usageSnapshots,
 		members: memberStore,

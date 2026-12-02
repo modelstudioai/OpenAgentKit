@@ -49,7 +49,7 @@ test("配额横幅：服务端真实达限禁用发送，重新检查恢复且�
 	await page.goto(`${webUrl}/?${new URLSearchParams({ api: apiBaseUrl, agent: slug })}`);
 	await page.getByLabel("用户名", { exact: true }).fill(username);
 	await page.getByLabel("密码", { exact: true }).fill(password);
-	await page.getByRole("button", { name: "登录", exact: true }).click();
+	await page.getByRole("button", { name: "密码登录", exact: true }).click();
 
 	const composer = page.getByLabel("消息输入");
 	const send = page.getByRole("button", { name: "发送", exact: true });
