@@ -536,13 +536,96 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 		() => (anchorRail ? deriveAnchorTurns(messages) : EMPTY_ANCHOR_TURNS),
 		[anchorRail, messages],
 	);
+	// 锚点刻度不足两个时栏体不渲染（栏内自守），右缘刻度位 pr-12 同步撤掉，避免留下多余空白列。
+	const hasAnchors = anchorTurns.length >= 2;
 	const virtual = useVirtualMessages({ messages, viewportRef, contentRef, scrollKey, virtualize });
-	const { activeIndex: activeAnchor, jumpTo: jumpToAnchor } = useAnchorRailSync(
+	const { activeIndex: activeAnchor } = useAnchorRailSync(
 		viewportRef,
 		contentRef,
 		anchorTurns,
 		anchorRail,
 		virtual.offsetsRef,
+	);
+	// 锚点跳转用自绘缓动而不用 scrollTo({ behavior: "smooth" })：原生平滑滚动一遇直接写入即被
+	// 取消——贴底点击会被跟随贴底写回（表现为「点击没反应」），途中穿越缩放阈值会被 dock
+	// 补偿写入截停（表现为停在半路）。与回底缓动共用 scrollAnimRef：缓动期间瞬时贴底被守卫
+	// 拦下、scroll 事件按缓动中间帧处理；每帧按目标行实测位置重算终点，吸收 dock 缩放、
+	// 流式增量与虚拟行高实测的并发位移。
+	const jumpToAnchorTurn = useCallback(
+		(turnIndex: number) => {
+			const viewport = viewportRef.current;
+			const turn = anchorTurns[turnIndex];
+			if (!viewport || !turn) return;
+			cancelAnimationFrame(scrollAnimRef.current);
+			scrollAnimRef.current = 0;
+			followingRef.current = false;
+			updateAtBottom(false);
+			const targetTop = (): number | null => {
+				const offsets = virtual.offsetsRef.current;
+				const offsetTop = offsets?.[turn.messageIndex];
+				if (offsetTop !== undefined) {
+					// 虚拟窗口：行未渲染时按前缀和估算定位，已渲染行（data-kit-virtual-id）按实测校正。
+					const id = messages[turn.messageIndex]?.id;
+					const row = id ? viewport.querySelector<HTMLElement>(`[data-kit-virtual-id="${CSS.escape(id)}"]`) : null;
+					const top = row
+						? row.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop
+						: offsetTop;
+					return Math.max(0, top - 16);
+				}
+				const element = contentRef.current?.children[turn.messageIndex];
+				if (!element) return null;
+				return Math.max(
+					0,
+					element.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop - 16,
+				);
+			};
+			if (prefersReducedMotion() || typeof requestAnimationFrame === "undefined") {
+				const to = targetTop();
+				if (to !== null) {
+					viewport.scrollTop = Math.min(to, viewport.scrollHeight - viewport.clientHeight);
+					autoScrollTopRef.current = viewport.scrollTop;
+				}
+				return;
+			}
+			const from = viewport.scrollTop;
+			const duration = scrollDurationMs(viewport);
+			let start = 0;
+			// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: 缓动帧内联终点重算与落点状态机，与 scrollToBottom 同形
+			const step = (ts: number) => {
+				const node = viewportRef.current;
+				if (!node) {
+					scrollAnimRef.current = 0;
+					return;
+				}
+				if (!start) start = ts;
+				const to = targetTop();
+				if (to === null) {
+					scrollAnimRef.current = 0;
+					return;
+				}
+				const progress = Math.min(1, (ts - start) / duration);
+				const eased = 1 - (1 - progress) ** 3;
+				node.scrollTop = from + (Math.min(to, node.scrollHeight - node.clientHeight) - from) * eased;
+				autoScrollTopRef.current = node.scrollTop;
+				if (progress < 1) {
+					scrollAnimRef.current = requestAnimationFrame(step);
+					return;
+				}
+				scrollAnimRef.current = 0;
+				// 落点若贴底恢复跟随与贴底态；离底超过缩放阈值则补上缩放态（缓动写入都是程序滚动，
+				// onScroll 不会代为切换）。
+				const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
+				updateAtBottom(distance <= BACK_BUTTON_THRESHOLD_PX);
+				if (distance <= BOTTOM_TOLERANCE_PX) {
+					followingRef.current = true;
+					applyScale(false);
+				} else if (distance >= SCALE_ON_THRESHOLD_PX) {
+					applyScale(true);
+				}
+			};
+			scrollAnimRef.current = requestAnimationFrame(step);
+		},
+		[anchorTurns, applyScale, messages, updateAtBottom, virtual.offsetsRef],
 	);
 	// 流式追加走瞬时贴底（加动画会持续抖动）；缓动进行中不做瞬时贴底——动画每帧都在写
 	// scrollTop，瞬时赋值会被下一帧写回半路，表现为回弹抖动；途中新增的高度由缓动自己吸收。
@@ -672,7 +755,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 			<section
 				ref={viewportRef}
 				aria-label={strings.listAriaLabel}
-				className={`min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${variant === "workspace" ? `px-4 md:px-2.5${anchorRail ? " md:pr-12" : ""}` : "p-4 pb-2"}${className ? ` ${className}` : ""}`}
+				className={`min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${variant === "workspace" ? `px-4 md:px-2.5${hasAnchors ? " md:pr-12" : ""}` : "p-4 pb-2"}${className ? ` ${className}` : ""}`}
 				// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: 滚动状态机单事件内完成判定，拆散会丢锁序
 				onScroll={(event) => {
 					if (!active) return;
@@ -750,7 +833,9 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 					className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-linear-to-t from-[var(--kit-bg)] via-[var(--kit-bg)]/60 to-transparent backdrop-blur-[var(--kit-blur-overlay)] [mask-image:linear-gradient(to_top,black,transparent)]"
 				/>
 			) : null}
-			{anchorRail ? <MessageAnchorRail items={anchorTurns} activeIndex={activeAnchor} onSelect={jumpToAnchor} /> : null}
+			{anchorRail ? (
+				<MessageAnchorRail items={anchorTurns} activeIndex={activeAnchor} onSelect={jumpToAnchorTurn} />
+			) : null}
 			{scrollBottomButton ? (
 				<BackToBottomButton hidden={isEmpty || atBottom} onClick={scrollToBottom} strings={strings} />
 			) : null}

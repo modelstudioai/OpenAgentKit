@@ -18,11 +18,11 @@ import {
 import { Suggestion } from "../suggestion/index.tsx";
 import chatStrings, { type ChatStrings } from "./strings.ts";
 
-/** workspace 变体的水平内缩（桌面 10px，设计稿 68:22854 聊天列）；开锚点栏时右侧与消息区
+/** workspace 变体的水平内缩（桌面 10px，设计稿 68:22854 聊天列）；锚点栏足两个回合时右侧与消息区
  * 同留 md:pr-12 刻度位，让审批提示、输入区与消息列共用同一居中基准（否则列中心差 12px，
  * 输入框和消息不对齐）。 */
-function workspacePad(variant: "default" | "workspace", anchorRail: boolean): string {
-	return variant === "workspace" ? `px-4 md:px-2.5${anchorRail ? " md:pr-12" : ""}` : "";
+function workspacePad(variant: "default" | "workspace", hasAnchors: boolean): string {
+	return variant === "workspace" ? `px-4 md:px-2.5${hasAnchors ? " md:pr-12" : ""}` : "";
 }
 
 /** 对话组合（模型体验稿形态）：MessageList 负责列表与滚动；workspace 下输入 dock 上移压尾
@@ -131,6 +131,13 @@ export function Chat({
 	const awaitingFirstFrame =
 		turnRunning &&
 		!messages.some((m) => m.role === "assistant" && (m.status === "streaming" || m.status === "pending"));
+	// 锚点栏不足两个回合不渲染（回合数 = 用户消息数，与 MessageList 的 deriveAnchorTurns 同口径）；
+	// dock 与消息列共用同一居中基准，右侧刻度位 pr-12 必须同开同撤，否则列中心错位 12px。
+	const anchorTurnCount = useMemo(
+		() => messages.reduce((count, message) => (message.role === "user" ? count + 1 : count), 0),
+		[messages],
+	);
+	const hasAnchors = anchorRail && anchorTurnCount >= 2;
 	const contentWidth = variant === "workspace" ? "mx-auto w-full min-w-0 max-w-[var(--kit-chat-width)]" : "contents";
 	const skillNames = useMemo(() => skills?.map((skill) => skill.name) ?? [], [skills]);
 	const skillItems = useMemo(
@@ -221,7 +228,7 @@ export function Chat({
 						<SenderScaledChangeContext.Provider value={setDockScaled}>
 							<div
 								ref={dockRef}
-								className={`pointer-events-none relative z-20 mt-[calc(-1*var(--kit-dock-overlap))] shrink-0 ${workspacePad(variant, anchorRail)}`}
+								className={`pointer-events-none relative z-20 mt-[calc(-1*var(--kit-dock-overlap))] shrink-0 ${workspacePad(variant, hasAnchors)}`}
 							>
 								<div
 									aria-hidden="true"

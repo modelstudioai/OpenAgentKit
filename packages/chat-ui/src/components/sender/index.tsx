@@ -12,7 +12,9 @@ import {
 	type ClipboardEvent,
 	createContext,
 	type FocusEvent,
+	Fragment,
 	forwardRef,
+	isValidElement,
 	type KeyboardEvent,
 	type ReactNode,
 	type RefObject,
@@ -144,9 +146,9 @@ function ClearButton({ children }: { children?: ReactNode }) {
 }
 
 /** 根 form 定型类：variant 圆角、禁用底色与流光状态类集中在此，主组件保持复杂度限额内。
- * workspace 默认高 150（设计定值）：富余高度由编辑区 flex-1 吸收，正文增长仍按 rows 撑开。
- * 缩放态收成 56px 紧凑胶囊单行（模型体验稿：380ms 过渡，圆角随高收满）；宽度收窄由
- * 输入 dock 列（chat）统一承担——回底按钮行要与胶囊右缘对齐，不能各自收。 */
+ * workspace 默认高 150（设计定值）：富余高度由上行 flex 拉伸 + 编辑区 h-full 吸收，
+ * 正文增长仍按 rows 撑开。缩放态收成 56px 紧凑胶囊单行（模型体验稿：380ms 过渡，圆角随高收满）；
+ * 宽度收窄由输入 dock 列（chat）统一承担——回底按钮行要与胶囊右缘对齐，不能各自收。 */
 function senderRootClassName(
 	variant: "default" | "workspace",
 	disabled: boolean,
@@ -350,8 +352,32 @@ function rowRange(autoSize: SenderProps["autoSize"]): [number, number] {
 }
 
 /** 布局与输入逻辑分离，切换样式时仍复用同一编辑区与提交合同。
- * scaled（workspace 缩放态）收成紧凑单行（模型体验稿）：「+ 编辑区 发送」合成一行，
- * 工具栏行折叠到 0 高并清空内容——避免发送按钮在折叠行里残留可聚焦副本。 */
+ * scaled（workspace 缩放态）收成紧凑单行（模型体验稿）：前缀只保留首个工具位（「+ 编辑区 发送」
+ * 一行），工具栏行折叠到 0 高并清空内容——避免发送按钮在折叠行里残留可聚焦副本。 */
+
+/** 取 prefix 树首个可渲染节点：消费方通常用 Fragment 包一组工具位，缩放态只渲染首位时需展开。 */
+function firstPrefixItem(node: ReactNode): ReactNode {
+	if (Array.isArray(node)) return node.length > 0 ? firstPrefixItem(node[0]) : null;
+	if (isValidElement(node) && node.type === Fragment) {
+		return firstPrefixItem((node.props as { children?: ReactNode }).children);
+	}
+	return node;
+}
+
+/** workspace 主行内边距：缩放态收成单行居中，展开态只留顶部 12px 给工具栏行。 */
+function workspaceRowClass(scaled: boolean): string {
+	return `px-3 transition-[padding] duration-[var(--kit-duration-scale)] ease-[var(--kit-ease-out)] ${
+		scaled ? "items-center gap-2 py-2" : "pt-3"
+	}`;
+}
+
+/** 工具栏行折叠动画的 grid 行数：缩放态 0fr 收起，展开态 1fr 撑开。 */
+function toolbarRowsClass(scaled: boolean): string {
+	return `grid transition-[grid-template-rows] duration-[var(--kit-duration-scale)] ease-[var(--kit-ease-out)] ${
+		scaled ? "grid-rows-[0fr]" : "grid-rows-[1fr]"
+	}`;
+}
+
 function SenderInputLayout({
 	variant,
 	scaled,
@@ -372,29 +398,22 @@ function SenderInputLayout({
 		suffix === false ? null : <div className={cx("flex shrink-0 items-center gap-2", classNames.suffix)}>{suffix}</div>;
 	const inlineLeading =
 		prefix && (!workspace || scaled) ? (
-			<div className={cx("flex h-8 shrink-0 items-center", classNames.prefix)}>{prefix}</div>
+			<div className={cx("flex h-8 shrink-0 items-center", classNames.prefix)}>
+				{/* 缩放态只渲染首个前缀项（「+ 编辑区 发送」一行）：不渲染而非 CSS 隐藏——与工具栏行
+				    清空同一哲学，也避免消费方按钮自带 display 与收纳规则同特异性打架；其余项留在
+				    展开态工具栏行。要换保留项时把想保留的放 prefix 首位。 */}
+				{scaled ? firstPrefixItem(prefix) : prefix}
+			</div>
 		) : null;
 	return (
 		<>
-			<div
-				className={cx(
-					"flex min-w-0 flex-1",
-					workspace
-						? `px-3 transition-[padding] duration-[var(--kit-duration-scale)] ease-[var(--kit-ease-out)] ${scaled ? "items-center gap-2 py-2" : "pt-3"}`
-						: "items-end gap-2 p-2",
-				)}
-			>
+			<div className={cx("flex min-w-0 flex-1", workspace ? workspaceRowClass(scaled) : "items-end gap-2 p-2")}>
 				{inlineLeading}
 				{children}
 				{workspace && !scaled ? null : trailing}
 			</div>
 			{workspace ? (
-				<div
-					className={cx(
-						"grid transition-[grid-template-rows] duration-[var(--kit-duration-scale)] ease-[var(--kit-ease-out)]",
-						scaled ? "grid-rows-[0fr]" : "grid-rows-[1fr]",
-					)}
-				>
+				<div className={cx(toolbarRowsClass(scaled))}>
 					<div className="overflow-hidden">
 						{scaled ? null : (
 							<div className="flex min-w-0 items-center justify-between gap-3 px-3 pb-3 pt-2">
@@ -921,9 +940,9 @@ const InternalSender = forwardRef<SenderRef, SenderProps>(function Sender(
 				onFocusCapture={handleFocusCapture}
 				onBlurCapture={handleBlurCapture}
 				onClick={(event) => {
-					// 紧凑态点按栏体任意处直接展开并聚焦编辑区（模型体验稿同款）；
+					// 点按栏体非按钮区聚焦编辑区：紧凑态顺带经焦点闸门展开；展开态补齐
+					// 编辑区 flex 拉伸外的空白死区（150px 卡内编辑器下方与工具栏间隙）。
 					// 点在按钮上不抢焦，保持发送/停止等原生行为。
-					if (!scaled) return;
 					const target = event.target;
 					if (target instanceof Element && target.closest("button")) return;
 					inputRef.current?.focus();
@@ -973,8 +992,9 @@ const InternalSender = forwardRef<SenderRef, SenderProps>(function Sender(
 							spellCheck={false}
 							{...inputProps}
 							className={cx(
-								"w-full overflow-y-auto whitespace-pre-wrap break-words p-2 text-[length:var(--kit-text-heading)] leading-[var(--kit-leading-body)] text-[var(--kit-fg)] caret-[var(--kit-fg)] outline-none transition-[min-height] duration-[var(--kit-duration-scale)] ease-[var(--kit-ease-out)] disabled:cursor-not-allowed md:text-[length:var(--kit-text-body)]",
-								"data-[empty=true]:before:pointer-events-none data-[empty=true]:before:content-[attr(data-placeholder)] data-[empty=true]:before:text-[var(--kit-fg-muted)]",
+								"h-full w-full overflow-y-auto whitespace-pre-wrap break-words p-2 text-[length:var(--kit-text-heading)] leading-[var(--kit-leading-body)] text-[var(--kit-fg)] caret-[var(--kit-fg)] outline-none transition-[min-height] duration-[var(--kit-duration-scale)] ease-[var(--kit-ease-out)] disabled:cursor-not-allowed md:text-[length:var(--kit-text-body)]",
+								// 占位单行：::before 内联且继承编辑器的 pre-wrap，窄宽度（缩放态胶囊）会折成两行；块级 + nowrap + 裁切隐藏超宽部分。
+								"data-[empty=true]:before:block data-[empty=true]:before:overflow-hidden data-[empty=true]:before:whitespace-nowrap data-[empty=true]:before:pointer-events-none data-[empty=true]:before:content-[attr(data-placeholder)] data-[empty=true]:before:text-[var(--kit-fg-muted)]",
 								classNames.input,
 							)}
 						/>

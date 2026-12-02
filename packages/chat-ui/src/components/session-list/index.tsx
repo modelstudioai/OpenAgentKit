@@ -73,7 +73,21 @@ export interface SessionListProps {
 	className?: string;
 }
 
-function sessionItemClasses(workspace: boolean, active: boolean) {
+/** 操作槽的悬停显隐：只在有 hover 能力的细指针设备收起；菜单打开时 Radix 给 body 加
+ * pointer-events:none，行 hover 与 group-hover 同时失效，靠触发钮的 data-state=open 钉住。 */
+const ACTIONS_REVEAL =
+	"[@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:opacity-0 group-hover/session:opacity-100 group-focus-within/session:opacity-100 has-[[data-state=open]]:opacity-100";
+
+interface SessionItemClasses {
+	row: string;
+	select: string;
+	edit: string;
+	actions: string;
+	/** workspace 行把状态标记钉进行尾操作槽时的包裹层；其余行标记走文档流，不渲染槽内形态。 */
+	markSlot?: string;
+}
+
+function sessionItemClasses(workspace: boolean, active: boolean, markInSlot = false): SessionItemClasses {
 	const focusClass = "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
 	// 编辑框焦点提示走描边加深而非 outline 环：文本框聚焦必然命中 :focus-visible，宿主全局焦点环
 	// （如体验页 index.html 的 body 级规则）会以 +2px 外扩环压过 kit 的 -2px 内缩环，白底输入框上
@@ -99,17 +113,26 @@ function sessionItemClasses(workspace: boolean, active: boolean) {
 			active
 				? "bg-[var(--kit-nav-active)] font-medium"
 				: "hover:bg-[var(--kit-nav-active)]/50 has-[[data-state=open]]:bg-[var(--kit-nav-active)]/50"
+		}${
+			// 状态标记进操作槽的行：标记与菜单同占行尾 36px 槽，菜单打开（data-state=open）时经行级
+			// has- 隐藏标记——打开菜单后 Radix 给 body 加 pointer-events:none，行 hover 与 focus-within
+			// 都会失效，只剩这一条能钉住对调后的视觉。
+			markInSlot ? " relative gap-1 has-[[data-state=open]]:[&_[data-slot=mark]]:opacity-0" : ""
 		}`,
 		select: `min-h-8 min-w-0 flex-1 cursor-pointer ${radiusClass} px-2 py-1.5 text-left leading-[var(--kit-leading-label)] ${focusClass}`,
 		edit: `min-h-8 min-w-0 flex-1 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-2 py-1.5 text-[length:var(--kit-text-label)] leading-[var(--kit-leading-label)] ${editFocusClass}`,
-		// 仅无触摸输入的细指针设备收起操作；触发按钮由业务渲染（压掉 button 的 outline，键盘提示交给
-		// 行的 focus-within 显隐），操作槽只管显隐与占位。菜单打开时 Radix 给 body 加 pointer-events:none，
-		// 行 hover 与 group-hover 同时失效，靠触发钮的 data-state=open 把行底色与操作槽钉在 hover 视觉上。
+		// 仅无触摸输入的细指针设备收起操作（触屏常显保证可达）；触发按钮由业务渲染（压掉 button 的
+		// outline，键盘提示交给行的 focus-within 显隐），操作槽只管显隐与占位。有状态标记的行（含
+		// 打开行）菜单一律悬停换入：状态默认占槽。
 		actions: `flex w-9 shrink-0 items-center justify-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] transition-opacity duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none ${
-			active
-				? ""
-				: "[@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:opacity-0 group-hover/session:opacity-100 group-focus-within/session:opacity-100 has-[[data-state=open]]:opacity-100"
+			markInSlot || !active ? ACTIONS_REVEAL : ""
 		}`,
+		// 槽内状态标记：hover 设备钉进 w-9 操作槽与菜单同位对调，槽体右移 4px（right-1）——32px 宽
+		// 徽标在 36px 槽内居中只剩 2px 会贴住圆角行缘，右移后徽标右缘留 6px，loader/圆点等小体量
+		// 标记仍近似对齐菜单触发钮的字形中心；触屏无悬停，标记保持文档流与常显菜单并排。
+		markSlot: markInSlot
+			? "flex shrink-0 self-center transition-opacity duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:absolute [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:inset-y-0 [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:right-1 [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:w-9 [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:items-center [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:justify-center [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:group-hover/session:opacity-0 [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:group-focus-within/session:opacity-0"
+			: undefined,
 	};
 }
 
@@ -157,17 +180,24 @@ function RenameInput({
 	);
 }
 
-/** 行尾状态标记：loader 弧线 / 实色文字徽标 / 白描边圆点三式，无标记且已归档时回落「已归档」文案。 */
+/** 行尾状态标记：loader 弧线 / 实色文字徽标 / 白描边圆点三式，无标记且已归档时回落「已归档」文案。
+ * workspace 行把标记钉进行尾操作槽时经 className/slot 覆盖包裹层（与菜单同位对调，见 markSlot）。 */
 function RowMark({
 	mark,
 	markLabel,
 	status,
 	archivedLabel,
+	className = "mr-1 flex shrink-0 self-center",
+	slot,
 }: {
 	mark?: StatusMarkShape;
 	markLabel?: string;
 	status: SessionSummary["status"];
 	archivedLabel: string;
+	/** 包裹层定位覆盖；缺省为文档流行内形态（右距 4 由相邻菜单槽/行尾承接）。 */
+	className?: string;
+	/** data-slot 锚点：菜单打开时行级 has- 选择器据此隐藏槽内标记。 */
+	slot?: string;
 }) {
 	if (!mark) {
 		return status === "archived" ? (
@@ -177,7 +207,7 @@ function RowMark({
 		) : null;
 	}
 	return (
-		<span role="img" aria-label={markLabel} title={markLabel} className="mr-1 flex shrink-0 self-center">
+		<span role="img" aria-label={markLabel} title={markLabel} data-slot={slot} className={className}>
 			{mark.kind === "loader" ? (
 				<svg
 					viewBox="0 0 24 24"
@@ -224,10 +254,13 @@ function SessionItem({
 }) {
 	const workspace = variant === "workspace";
 	const title = session.title || session.agent_slug;
-	const classes = sessionItemClasses(workspace, active);
 	const markKey = rowMark(active, activeStatus, session.status);
 	const mark = markKey ? STATUS_MARKS[markKey] : undefined;
 	const markLabel = markKey ? strings.status[markKey] : undefined;
+	// workspace 且行带菜单与状态标记时：标记钉进行尾操作槽默认展示，hover/聚焦时菜单换入；
+	// 触屏无悬停，标记保持文档流与常显菜单并排。
+	const markInSlot = workspace && Boolean(menu) && Boolean(mark);
+	const classes = sessionItemClasses(workspace, active, markInSlot);
 	/** 提交与 Escape 都算退出；next 为 null 表示取消。 */
 	const finishEditing = (next: string | null) => {
 		if (next !== null) {
@@ -254,7 +287,19 @@ function SessionItem({
 					</Tooltip>
 				</button>
 			)}
-			<RowMark mark={mark} markLabel={markLabel} status={session.status} archivedLabel={strings.archived} />
+			{!editing && menu && mark && markInSlot ? (
+				// 槽内形态：标记钉进 w-9 操作槽位，data-slot 供行级 has- 在菜单打开时隐藏它。
+				<RowMark
+					mark={mark}
+					markLabel={markLabel}
+					status={session.status}
+					archivedLabel={strings.archived}
+					className={classes.markSlot}
+					slot="mark"
+				/>
+			) : (
+				<RowMark mark={mark} markLabel={markLabel} status={session.status} archivedLabel={strings.archived} />
+			)}
 			{/* 菜单元素由业务经 menu(session) 构造；编辑态整组卸载，避免与行内输入争夺注意力。 */}
 			{!editing && menu ? <div className={classes.actions}>{menu(session)}</div> : null}
 		</div>

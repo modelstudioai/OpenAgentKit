@@ -155,6 +155,28 @@ describe("Sender 缩放态（workspace 失焦紧凑，模型体验稿 scaleOnBlu
 		expect(html).toContain("grid-rows-[0fr]");
 	});
 
+	it("缩放态内联前缀只渲染首个工具位，展开态工具栏行渲染全部", () => {
+		const prefix = (
+			<>
+				<button type="button">添加</button>
+				<button type="button">附件</button>
+				<button type="button">知识</button>
+			</>
+		);
+		const scaled = renderToStaticMarkup(
+			<SenderScaleContext.Provider value={true}>
+				<Sender variant="workspace" prefix={prefix} />
+			</SenderScaleContext.Provider>,
+		);
+		expect(scaled).toContain("添加");
+		expect(scaled).not.toContain("附件");
+		expect(scaled).not.toContain("知识");
+		const expanded = renderToStaticMarkup(<Sender variant="workspace" prefix={prefix} />);
+		expect(expanded).toContain("附件");
+		expect(expanded).toContain("知识");
+		expect(expanded).toContain("flex-wrap");
+	});
+
 	it("有草稿、请求关闭或 default 形态都保持展开态", () => {
 		const withDraft = renderToStaticMarkup(
 			<SenderScaleContext.Provider value={true}>

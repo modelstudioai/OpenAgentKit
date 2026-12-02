@@ -178,16 +178,16 @@ function activeTurnIndexFromOffsets(
 	return current;
 }
 
-/** 锚点栏与滚动容器联动：当前回合取视口上沿 35% 处所在的回合；
- * 跳转只滚动传入的容器自身（不 scrollIntoView，避免牵动外层页面）。
- * 传入 offsetsRef（虚拟窗口的行顶偏移前缀）时走前缀和定位，否则按内容子元素下标定位。 */
+/** 锚点栏与滚动容器联动：当前回合取视口上沿 35% 处所在的回合。
+ * 跳转由 MessageList 的 jumpToAnchorTurn 执行——自绘缓动必须与其滚动状态机共用锁，
+ * 本 hook 只负责按 scroll/resize 同步当前回合，不直接改写 scrollTop。 */
 export function useAnchorRailSync(
 	viewportRef: RefObject<HTMLElement | null>,
 	contentRef: RefObject<HTMLElement | null>,
 	turns: readonly MessageAnchorTurn[],
 	enabled: boolean,
 	offsetsRef?: RefObject<number[] | null>,
-): { activeIndex: number; jumpTo: (turnIndex: number) => void } {
+): { activeIndex: number } {
 	const [activeIndex, setActiveIndex] = useState(0);
 	const frameRef = useRef(0);
 
@@ -220,24 +220,5 @@ export function useAnchorRailSync(
 		};
 	}, [enabled, sync, viewportRef]);
 
-	const jumpTo = useCallback(
-		(turnIndex: number) => {
-			const viewport = viewportRef.current;
-			const turn = turns[turnIndex];
-			if (!viewport || !turn) return;
-			const offsets = offsetsRef?.current;
-			const offsetTop = offsets?.[turn.messageIndex];
-			if (offsetTop !== undefined) {
-				viewport.scrollTo({ top: Math.max(0, offsetTop - 16), behavior: prefersReducedMotion() ? "auto" : "smooth" });
-				return;
-			}
-			const element = contentRef.current?.children[turn.messageIndex];
-			if (!element) return;
-			const top = element.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop;
-			viewport.scrollTo({ top: Math.max(0, top - 16), behavior: prefersReducedMotion() ? "auto" : "smooth" });
-		},
-		[contentRef, offsetsRef, turns, viewportRef],
-	);
-
-	return { activeIndex, jumpTo };
+	return { activeIndex };
 }
