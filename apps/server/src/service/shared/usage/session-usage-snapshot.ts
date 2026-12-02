@@ -82,11 +82,27 @@ export class SessionUsageSnapshotService {
 					.clone()
 					.leftJoin(KitSessionUsageEntity, "u", "u.session_id = s.session_id")
 					.andWhere("u.session_id IS NULL")
-					.select(["s.session_id", "s.subject_id", "s.agent_slug", "s.title", "s.status", "s.created_at"]);
+					.select([
+						"s.session_id",
+						"s.subject_id",
+						"s.agent_slug",
+						"s.title",
+						"s.status",
+						"s.created_at",
+						"s.catalog_entry_id",
+					]);
 				await manager
 					.createQueryBuilder()
 					.insert()
-					.into(KitSessionUsageEntity, ["session_id", "member_id", "agent_slug", "title", "status", "created_at"])
+					.into(KitSessionUsageEntity, [
+						"session_id",
+						"member_id",
+						"agent_slug",
+						"title",
+						"status",
+						"created_at",
+						"catalog_entry_id",
+					])
 					.valuesFromSelect(missing)
 					.updateEntity(false)
 					.execute();
@@ -149,13 +165,27 @@ export class SessionUsageSnapshotService {
 		const rows = await this.db.read((manager) =>
 			telemetryQuery(manager)
 				.addSelect("t.remote_agent_id", "agent_key")
-				.innerJoin(CatalogAgentsEntity, "c", "c.slug = u.agent_slug")
+				.innerJoin(CatalogAgentsEntity, "c", "c.id = u.catalog_entry_id")
 				.innerJoin(KitTemplateListingsEntity, "l", "l.catalog_id = c.id")
 				.innerJoin(KitTemplatesEntity, "t", "t.template_id = l.template_id")
 				.groupBy("t.remote_agent_id")
 				.getRawMany<TelemetryTotals & { agent_key: string }>(),
 		);
 		return new Map(rows.map((row) => [row.agent_key, row]));
+	}
+
+	async telemetryByAgentHour() {
+		return this.db.read((manager) =>
+			telemetryQuery(manager)
+				.addSelect("t.remote_agent_id", "agent_key")
+				.addSelect("SUBSTR(u.created_at, 1, 13)", "hour")
+				.innerJoin(CatalogAgentsEntity, "c", "c.id = u.catalog_entry_id")
+				.innerJoin(KitTemplateListingsEntity, "l", "l.catalog_id = c.id")
+				.innerJoin(KitTemplatesEntity, "t", "t.template_id = l.template_id")
+				.groupBy("t.remote_agent_id")
+				.addGroupBy("SUBSTR(u.created_at, 1, 13)")
+				.getRawMany<TelemetryTotals & { agent_key: string; hour: string }>(),
+		);
 	}
 
 	async telemetryBySession(sessionId: string) {

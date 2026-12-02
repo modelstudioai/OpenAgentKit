@@ -52,6 +52,7 @@ interface TemplateSaveActionProps {
 	name: string;
 	onNameChange: (name: string) => void;
 	onReturnToName: () => void;
+	onPublishFailed: () => void;
 	category: PlazaCategory;
 	presentation: AgentPresentationDraft;
 	selection: TemplateRuntimeSelection;
@@ -147,7 +148,7 @@ function useTemplateWorkflow(props: TemplateSaveActionProps) {
 		setPreview({ key: runtimeKey(prepared)!, input: prepared, agent: resolved.agent });
 		onStepChange("preview");
 	});
-	const publish = useTemplatePublish({ onPublished: resolution.start });
+	const publish = useTemplatePublish({ onPublished: resolution.start, onPublishFailed: props.onPublishFailed });
 	const prepareAgent = useAdminMutation(async () => {
 		const agent = await props.agentForm.current?.save();
 		if (!agent) throw new Error(t("workflow.errors.finishBase"));

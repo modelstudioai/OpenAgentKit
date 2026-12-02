@@ -33,34 +33,53 @@ pnpm install
 pnpm dev server
 ```
 
-需要生成随机 Kit 管理员令牌或接入真实百炼时，可以用 `pnpm start server` 引导创建根 `.env`。
-已有 `.env` 会原样复用。`pnpm start` 同时启动 Server、体验页与管理端。
+需要生成随机 Kit 管理员令牌或接入真实百炼时，可以用 `pnpm start:dev server` 引导创建 `.env.development`。
+已有 `.env.development` 或旧 `.env` 会原样复用。`pnpm start:dev` 同时启动 Server、体验页与管理端。
 
-只跑已构建的服务端：
+从仓库根目录启动已构建的服务端：
+
+```bash
+pnpm start
+```
+
+`pnpm start` 读取已有的 `.env.production`。在该文件或进程环境中提供 Keycloak 的 issuer、客户端 ID 和 API audience。
+文件不存在时退出，不从旧 `.env` 复制，也不进入开发引导。也可以先构建再直接运行：
 
 ```bash
 pnpm --filter @openagentpack/kit-server build
 node apps/server/dist/bin.js
 ```
 
-`pnpm dev` 会从仓库根 `.env` 读取配置；单独用 `pnpm --filter ... dev` 时也会加载根 `.env`。
+`pnpm dev`、`pnpm start:dev` 与单独的 `pnpm --filter ... dev` 都读取仓库根 `.env.development`。
+`pnpm dev` 和 filter 开发脚本在 `KIT_ENV` 不是 development 时退出。`pnpm start:dev` 由 cross-env 写成 development。
+`pnpm start`、`node apps/server/dist/bin.js` 与 `pnpm --filter @openagentpack/kit-server start` 读取 `.env.production`。
+这三条生产入口不跟随壳层 `KIT_ENV`，也不复制旧 `.env`。读到的配置传给 `loadConfig`，不写回 `process.env`。
+只有入口位于仓库 `apps/server/` 时才读取模式文件，因此 checkout 里的发行包副本不会用到仓库的 `.env.production`。
+除 `KIT_ENV=development` 外，`ADMIN_TOKEN=change-me` 时退出。
+测试进程设置 `KIT_ENV_FILE=off` 后不再读取模式文件。`pnpm start` 遇到该开关会退出并要求取消它。
+旧 `.env` 只在开发命令发现模式文件缺失时复制一次。
 
 嵌入其他 Node 进程时，可从 `@openagentpack/kit-server` 或其 `/app` 子入口导入
 `createApp(config)`，等待应用初始化后由宿主调用 `app.listen()` 和 `app.close()`。
 独立 CLI 收到 SIGINT 或 SIGTERM 时，依次停止 HTTP 与流连接、清理会话订阅、关闭数据库。
-需要回滚框架时，使用上一版 Hono 发布包和当前数据库。
+升级会应用数据库迁移。需要回滚到较旧的服务版本时，使用该版本兼容的数据库备份。
+
+从 `034_oidc_member_auth` 或已应用 `035_release_uncertain_drafts` 至
+`038_usage_entry_identity` 的主线数据库升级时，服务按清单补齐主线迁移，再执行
+`039_oidc_member_onboarding`、`040_member_cookie_sessions`、`041_update_kit_oidc_login_flows_149cd0ec`。
+如果数据库已执行旧 `feat/login` 的登录迁移，服务识别原记录，只补齐缺失的主线和登录迁移。已有成员 ID、密码摘要、用户组和登录会话继续使用。
 
 ## 常用配置
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `PORT` | `8787` | HTTP 端口 |
-| `ADMIN_TOKEN` | 空 | 管理端 bearer token；本地示例为 `change-me`，生产必须替换 |
+| `ADMIN_TOKEN` | 空 | 管理端 bearer token。留空使用平台注入；生产入口拒绝占位值 `change-me` |
 | `KIT_ADMIN_TOKENS` | 空 | 追加 `token:admin` / `token:auditor`，逗号分隔 |
 | `BAILIAN_API_KEY` | 空 | 百炼凭据，仅存在于服务端 |
 | `BAILIAN_BASE_URL` / `BAILIAN_WORKSPACE_ID` | 空 | 二选一，用于定位 workspace |
 | `KIT_GATEWAY` | `auto` | `auto` 有凭据走 SDK、否则 mock；也可显式 `mock` / `sdk` |
-| `KIT_AUTH_MODE` | 开发入口 `oidc`，独立服务 `member` | macOS / Linux 开发时可显式选 `member` 或 `anonymous` |
+| `KIT_AUTH_MODE` | 已配置 Keycloak 为 `oidc`，否则为 `member` | 可显式选 `member`、`oidc` 或 `anonymous`（演示） |
 | `KIT_KEYCLOAK_ENABLED` | `true` | 设为 `false` 时关闭本地 Keycloak 联动启动与 OIDC 接入，`oidc` 回到 `member` 登录 |
 | `KIT_SESSION_COOKIE_SAME_SITE` | `lax` | 同站网页或反向代理使用默认值。跨站部署可设 `none`，须使用 HTTPS，并在 `KIT_CORS_ORIGINS` 显式登记 HTTPS 网页来源。浏览器禁用第三方 Cookie 时使用同站代理 |
 | `KIT_SESSION_COOKIE_NAME` | 按部署地址派生 | 同域多实例可分别指定名称。按 API 路径前缀限定 Cookie；需要隔离信任边界的实例部署到不同主机名 |
@@ -82,6 +101,7 @@ node apps/server/dist/bin.js
 | `KIT_EVAL_WORKSPACES` | 空 | 管理端评测浏览的 workspace 根目录，逗号分隔 |
 
 完整配置与限制参数见 `src/config.ts` 与根 `.env.example`。凭据不会下发浏览器，也不会写进日志。
+`.env.example` 只作为模板，启动时不读取。
 
 ### 接入已有 Keycloak
 
@@ -110,7 +130,7 @@ issuer。部署说明见 [Keycloak Docker 快速开始](https://www.keycloak.org
    Console 源。Keycloak 默认用 RS256，使用包含 `sub`、`jti` 和 `azp` 的常规 JWT access token。
 3. 为客户端添加 Audience mapper。将 Included Custom Audience 设置为 `kit-api`，
    开启 Add to access token，关闭 Add to ID token。
-4. 在 Kit 配置中启用 OIDC 并重启服务。
+4. 在开发配置 `.env.development` 或生产配置 `.env.production` 中填写这三项并重启 Kit Server：
 
    ```dotenv
    KIT_AUTH_MODE=oidc
@@ -126,7 +146,7 @@ issuer。部署说明见 [Keycloak Docker 快速开始](https://www.keycloak.org
 在 Console 成员列表点击「企业登录详情」，或点击创建用户页中的 Keycloak 链接，都会原样打开
 `auth.oidc.adminUsersUrl` 指定的 Realm 用户管理页。默认地址沿用 `KIT_OIDC_ISSUER` 的域名、端口和路径前缀。
 如果 Keycloak 配置了独立管理域名或管理入口，在 Kit Server 设置 `KIT_KEYCLOAK_USERS_URL` 指向完整用户管理页，例如
-`"https://sso-admin.example.com/admin/master/console/#/kit/users"`。在 `.env` 中用引号保留 `#` 后的路由。
+`"https://sso-admin.example.com/admin/master/console/#/kit/users"`。在 `.env.development` 或 `.env.production` 中用引号保留 `#` 后的路由。
 
 机密客户端沿用已登记的**网页回调地址**。例如网页在 `https://chat.example.com/kit/`，
 为 Kit Server 增加以下配置，并从 Keycloak 客户端 Credentials 页获取密钥，通过环境注入
@@ -172,13 +192,12 @@ OIDC 模式同时开放企业登录和本地密码登录。旧版的 `KIT_OIDC_P
 
 ### 开发时联动启动
 
-macOS / Linux 的开发入口在未配置认证模式和 issuer 时默认启用本地 OIDC。
+macOS / Linux 的开发入口在未指定外部 Realm 时准备本地 Keycloak。
 Keycloak 监听 `127.0.0.1:8180`，自动创建缺失的 `kit` Realm 和 `kit-web` 客户端。
 客户端使用 PKCE S256 与 `kit-api` audience。Web 与本地 Keycloak 共用 `KIT_WEB_DEV_PORT`，
 React 体验页默认使用 5173，Vue 体验页使用 5175。两端均登记 localhost 与 127.0.0.1 的精确回跳地址。端口被占用时 Web 启动会报错，
-可在根 `.env` 或启动命令中指定其他端口。首次启动会登记对应地址，后续启动也会补齐已有本地客户端
-的回跳地址和 Web Origin。只配置 `KIT_AUTH_MODE=oidc` 也会采用这些默认值。
-设置 `KIT_KEYCLOAK_ENABLED=false` 后，启动器直接启动 Kit Server，`oidc` 模式使用 Kit 成员登录。
+可在 `.env.development` 或启动命令中指定其他端口。首次启动会登记对应地址，后续启动也会补齐已有本地客户端
+的回跳地址和 Web Origin。
 
 首次运行用 `curl` 从 GitHub 下载固定版本的 Keycloak（约 166 MiB），通过 SHA-256 校验后用
 `tar` 解压。已有 Java 17、21 或 25 会被复用。macOS 和使用 glibc 的 Linux 在 x64 / arm64 上
@@ -187,9 +206,8 @@ React 体验页默认使用 5173，Vue 体验页使用 5175。两端均登记 lo
 本地管理员凭据生成在 `.scratch/keycloak-bootstrap-admin.json`，权限为 `0600`。
 重启时复用这些文件以及已有的 Realm 和客户端。
 
-已有本地实例可在根 `.env` 指定包含 `bin/kc.sh` 的 `KIT_KEYCLOAK_HOME`、回环 issuer 和
-`KIT_KEYCLOAK_ADMIN_FILE`，以便启动时查询和补齐资源。设置 `KIT_AUTH_MODE=member` 或
-`anonymous` 即可使用对应的开发登录模式。接入独立部署的 Keycloak 时，填写完整 OIDC 连接参数。
+已有本地实例可在 `.env.development` 指定包含 `bin/kc.sh` 的 `KIT_KEYCLOAK_HOME`、回环 issuer 和
+`KIT_KEYCLOAK_ADMIN_FILE`，以便启动时查询和补齐资源。接入独立部署的 Keycloak 时，填写完整 OIDC 连接参数。
 
 Realm 就绪后以 `tsx watch` 启动 Kit Server。在 Keycloak 创建员工账号后即可体验首次登录。
 源码热重启只重启 Kit，退出开发命令会结束本次启动的 Keycloak 进程。
@@ -198,8 +216,11 @@ Realm 就绪后以 `tsx watch` 启动 Kit Server。在 Keycloak 创建员工账�
 
 也可以用 `$kit-database` 让 coding agent 按项目配置接入数据库并核对启动结果。[数据库接入 Skill](../../assets/skills/kit-database/SKILL.md)
 
-默认启动使用 `KIT_DATA_DIR/kit.sqlite`。如需外部数据库，先创建 Kit 专用库，并授予连接账户
-在该库中建表和读写的权限。在根 `.env` 或服务端进程环境中设置以下一组变量，重启后会在所选库中初始化表结构。
+默认启动使用 `KIT_DATA_DIR/kit.sqlite`。未设置时，仓库内启动使用仓库根 `.data`。
+升级前包级 dev 的当前目录是 `apps/server`，相对路径会落到包目录下。开发启动发现该旧目录已有 `kit.sqlite`、
+而本次打开的是另一个目录时，打印两处路径，不会自动搬库；新库已经存在时同样提示。生产启动不提示。
+如需外部数据库，先创建 Kit 专用库，并授予连接账户
+在该库中建表和读写的权限。在 `.env.development`、`.env.production` 或服务端进程环境中设置以下一组变量，重启后会在所选库中初始化表结构。
 
 MySQL 8.4 使用 InnoDB。
 
@@ -286,8 +307,8 @@ pnpm --filter @openagentpack/kit-server test
 pnpm gen:openapi          # 改了路由后重新生成 openapi.json
 ```
 
-真实 Cloud 验证默认跳过，使用 `KIT_LIVE=1` 与 `.env` 中的测试凭据显式开启；测试资源
-使用唯一前缀并在结束后清理。
+真实 Cloud 验证默认跳过，使用 `KIT_LIVE=1` 显式开启。smoke、cleanup 与 record 默认读取仓库根 `.env.development`，
+`KIT_ENV=production` 时改读 `.env.production`。相对路径相对仓库根，非空文件值覆盖 shell。测试资源使用唯一前缀并在结束后清理。
 
 ## 相关文档
 

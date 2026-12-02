@@ -7,7 +7,7 @@ import {
 	type ResourceDraftDiscardResult,
 	type ResourceDraftView,
 } from "@openagentkit/sdk/protocol";
-import { Not } from "typeorm";
+import { In, Not } from "typeorm";
 import type { ServerConfig } from "../../../config.ts";
 import { KitResourceDraftDocumentsEntity } from "../../../entity/tables/kit-resource-draft-documents.entity.ts";
 import { KitResourceDraftsEntity } from "../../../entity/tables/kit-resource-drafts.entity.ts";
@@ -414,7 +414,7 @@ export class ResourceDraftService {
 	private async findActiveDraft(owner: string): Promise<ResourceDraftRecord | null> {
 		return (await this.db.read((manager) =>
 			manager.findOneBy(KitResourceDraftsEntity, [
-				{ owner, status: Not("published") },
+				{ owner, phase: In(["editable", "executing"]) },
 				{ owner, cleanup_pending: 1 },
 			]),
 		)) as ResourceDraftRecord | null;
@@ -479,14 +479,15 @@ export class ResourceDraftService {
 		);
 		if (!result.affected) throw new KitError("conflict", "此发布批次已完成或结果待核对，不能再次发布");
 	}
-	private async failPublication(id: string, retryable: boolean) {
+	private async failPublication(id: string, canReplan: boolean) {
 		await this.db.write((manager) =>
 			manager.update(
 				KitResourceDraftsEntity,
 				{ draft_id: id, status: Not("published") },
-				{ status: "failed", phase: retryable ? "editable" : "uncertain", updated_at: new Date().toISOString() },
+				{ status: "failed", phase: canReplan ? "editable" : "uncertain", updated_at: new Date().toISOString() },
 			),
 		);
+		if (!canReplan) this.releaseDraft(id);
 	}
 	private async deleteEditableDraft(id: string, owner: string) {
 		const result = await this.db.write((manager) =>

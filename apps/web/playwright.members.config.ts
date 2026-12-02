@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
+import { oidcEnv } from "./e2e/oidc-env.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const dataDirectory = `${root}/.scratch/member-login-e2e/data-${process.pid}-${Date.now()}`;
@@ -7,7 +8,7 @@ const dataDirectory = `${root}/.scratch/member-login-e2e/data-${process.pid}-${D
 /** 成员登录全栈回归：独立端口与 SQLite，不读取 .env，也不复用用户正在运行的 demo。 */
 export default defineConfig({
 	testDir: "./e2e",
-	testMatch: ["member-login.spec.ts", "console-member-links.spec.ts"],
+	testMatch: "member-login.spec.ts",
 	timeout: 90_000,
 	expect: { timeout: 15_000 },
 	workers: 1,
@@ -37,11 +38,10 @@ export default defineConfig({
 			timeout: 30_000,
 			reuseExistingServer: false,
 			env: {
+				KIT_ENV_FILE: "off",
 				KIT_GATEWAY: "mock",
-				KIT_AUTH_MODE: process.env.KIT_E2E_MEMBER_AUTH_MODE ?? "member",
-				KIT_OIDC_ISSUER: "http://localhost:8797/realms/e2e",
-				KIT_OIDC_CLIENT_ID: "kit-web",
-				KIT_OIDC_AUDIENCE: "kit-api",
+				...oidcEnv,
+				KIT_AUTH_MODE: process.env.KIT_E2E_MEMBER_AUTH_MODE ?? "oidc",
 				ADMIN_TOKEN: "e2e-token",
 				KIT_ADMIN_TOKENS: "e2e-auditor:auditor",
 				KIT_DATA_DIR: dataDirectory,

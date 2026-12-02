@@ -2,6 +2,7 @@
  * 只读录制器：从真实 workspace 抓取 provider 原始响应存为契约 fixture。
  * 不创建/修改/删除任何远端资源（见 AGENTS.md「真实 Cloud 验证」）。
  * 运行：KIT_LIVE=1 pnpm --filter @openagentpack/kit-server exec tsx tests/live/record.ts
+ * 凭据来源与 smoke 相同：默认仓库根 .env.development，KIT_ENV=production 时改读 .env.production。
  */
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,7 +16,11 @@ import {
 	readProjectRuntime,
 	resolveProjectConfigFromObject,
 } from "@openagentpack/sdk";
-import { loadConfig, redactSecrets } from "../../src/config.ts";
+import { redactSecrets } from "../../src/config.ts";
+import { testConfig } from "../helpers/config.ts";
+import { loadLiveEnv } from "./env.ts";
+
+const env = await loadLiveEnv();
 
 const OUT = join(process.cwd(), "tests/fixtures");
 
@@ -86,7 +91,7 @@ function scrubAgentsPage(page: unknown): unknown {
 }
 
 async function buildInput(): Promise<BackendRuntimeInput> {
-	const config = loadConfig({ ...process.env, KIT_GATEWAY: "sdk" });
+	const config = testConfig({ ...env, KIT_GATEWAY: "sdk" });
 	if (!config.bailian) throw new Error("缺少 BAILIAN 凭据");
 	const providerConfig: Record<string, unknown> = { api_key: config.bailian.apiKey };
 	if (config.bailian.baseUrl) providerConfig.base_url = config.bailian.baseUrl;

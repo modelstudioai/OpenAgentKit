@@ -169,6 +169,7 @@ export {
 	KitAuthConfigSchema,
 	type KitRuntimeConfig,
 	KitRuntimeConfigSchema,
+	KitServerAuthConfigSchema,
 	type OidcClientConfig,
 	PROTOCOL_VERSION,
 	PROTOCOL_VERSION_HEADER,

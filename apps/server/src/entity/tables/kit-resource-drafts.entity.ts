@@ -3,7 +3,7 @@ import { Check, Column, Entity, Index } from "typeorm";
 @Entity("kit_resource_drafts")
 @Index("idx_resource_drafts_active_owner", ["owner"], {
 	unique: true,
-	where: "status != 'published' OR cleanup_pending = 1",
+	where: "phase IN ('editable', 'executing') OR cleanup_pending = 1",
 })
 @Check("status IN ('draft','publishing','published','failed')")
 @Check("phase IN ('editable','executing','uncertain','succeeded')")

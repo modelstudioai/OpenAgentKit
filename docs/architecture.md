@@ -12,16 +12,33 @@
 
 体验页采用 CSR，构建产物可独立静态部署。
 
-本地 `pnpm start` 由 `scripts/start.mjs` 提供首次配置引导：根 `.env` 不存在时选择 Mock 或
-真实百炼，生成 32 字节随机管理员令牌，并从 `.env.example` 创建权限为 `0600` 的 `.env`；
-API Key 输入隐藏回显，凭据和管理员令牌不写启动日志。已有 `.env` 原样复用，不轮换令牌或补写字段；
+本地 `pnpm start:dev` 由 `scripts/start.mjs` 提供首次配置引导。`.env.development` 与旧 `.env` 都不存在时，
+选择 Mock 或真实百炼，生成 32 字节随机管理员令牌，并从 `.env.example` 创建权限为 `0600` 的
+`.env.development`。`.env.example` 只作模板，启动时不读取。API Key 输入隐藏回显，凭据和管理员令牌不写启动日志。
+已有 `.env.development`，或仅有旧 `.env` 时，不进入引导、不轮换令牌。若存在旧 `.env`，且
+`.env.development` 或 `.env.production` 缺失，启动前把 `.env` 的原始字节复制到缺失文件；已存在的模式文件不覆盖，
+也不删除 `.env`。复制完成后，开发命令只读 `.env.development`，生产启动只读 `.env.production`，不再打开 `.env`。
 引导取消不创建配置，独占创建防止并发覆盖。Mock 与真实百炼分别使用
-`.scratch/local-demo/data` 与 `.data`。配置完成后接续 `scripts/dev.mjs`，默认启动 server、web、web-vue、console，
-也可传入指定目标；文档站用 `pnpm dev storybook` 单独启动。两者都在启动应用前构建其工作区依赖。
-启动器按 Node dotenv 语义解析根 `.env`，非空值覆盖 shell 同名变量。`BAILIAN_BASE_URL` 与
-`BAILIAN_WORKSPACE_ID` 中一项已配置地址时，另一项的显式空值也覆盖 shell。合并结果只传给子进程。
+`.scratch/local-demo/data` 与 `.data`。配置完成后接续 `scripts/dev.mjs`。`pnpm start:dev` 默认启动
+server、web、console；`pnpm dev` 默认再包含 web-vue。也可传入指定目标；文档站用 `pnpm dev storybook`
+单独启动。两者都在启动应用前构建其工作区依赖。
+`pnpm start` 进入同一个 `scripts/start.mjs`，由 `KIT_ENV=production` 走生产分支：不引导，要求
+`.env.production` 已经存在，不从旧 `.env` 复制。构建 `@openagentpack/kit-server` 后运行该包的生产入口。
+不启动 Vite、源码 watch 或本地 Keycloak。生产启动不接受开发目标参数。
+启动器用 `node:util.parseEnv` 解析当前模式文件。`pnpm dev` 与 `pnpm start:dev` 使用 development，`pnpm start`
+使用 production。这两条 start 命令在根 `package.json` 用 cross-env 写入 `KIT_ENV`。直接运行
+`scripts/start.mjs` 且未设置 `KIT_ENV` 时退出。`pnpm dev` 以及服务端开发脚本在 `KIT_ENV` 不是
+development 时退出。其他值在启动前失败。文件选择不看 `NODE_ENV`。非空值覆盖 shell 同名变量。
+`BAILIAN_BASE_URL` 与 `BAILIAN_WORKSPACE_ID` 中一项已配置地址时，另一项的显式空值也覆盖 shell。
+相对 `KIT_DATA_DIR` 与 `KIT_EVAL_WORKSPACES` 只相对仓库根解析一次，绝对路径使用 `path.isAbsolute` 判断。
+未设置 `KIT_DATA_DIR` 时使用仓库根 `.data`。合并结果只传给子进程。旧 `.env` 的一次性复制只发生在开发命令，
+复制先写同目录临时文件再链接到目标名。直接运行 `node apps/server/dist/bin.js` 或包级 `start` 同样固定为
+production，不复制旧文件，也不跟随壳层 `KIT_ENV`。合并结果传给 `loadConfig`，不写回 `process.env`。
+只有入口位于该仓库 `apps/server/` 时才读取模式文件；放在 checkout 其他目录的发行包只使用平台环境。
+`KIT_ENV_FILE=off` 或父进程已装入环境时不再读取。除 `KIT_ENV=development` 外，`ADMIN_TOKEN=change-me` 会退出。
+开发启动若发现升级前包目录中的 `kit.sqlite` 与本次打开的目录不同，打印两处路径，不搬动数据库。生产启动不提示。
 
-macOS 和 Linux 的开发入口在认证模式与 issuer 未配置时启动本地 Keycloak。
+配置 Keycloak 时，员工端同时提供 Kit 成员密码和企业登录。macOS 和 Linux 的开发入口可在未配置外部 issuer 时启动本地 Keycloak。
 发行包按需下载和校验，Realm 和客户端就绪后再启动 Kit Server。连接参数作为环境变量传给
 开发服务，详细默认值见[服务端 README](../apps/server/README.md#开发时联动启动)。
 
@@ -317,7 +334,10 @@ location / { try_files $uri $uri/ /index.html; }
 独立发布使用 Next 内置 Webpack，显式执行原有 prebuild 与搜索索引复制，避免依赖
 Turbopack 编译进程的临时监听端口；文档站自身的开发及默认构建命令保持原配置。
 
-发布产物不复制根 `.env` 或本地数据库；凭据由部署环境仅向后端注入。
+发布产物不复制 `.env`、`.env.development`、`.env.production` 或本地数据库；凭据由部署环境仅向后端注入。
+服务端只在入口位于仓库 `apps/server/` 时读取模式文件。发行包，包括解压到 checkout 子目录的副本，只使用平台环境。
+平台注入的 `ADMIN_TOKEN=change-me` 在非 development 进程中拒绝启动。加载器位于 `apps/server` 但解析失败时，
+错误继续抛出，不当成发行包回退。
 数据目录与本地资源必须位于持久化磁盘，独立于可替换的代码产物，并避免并发启动多个写实例。
 
 ## Server 内部结构
@@ -521,7 +541,9 @@ Gateway 以白名单将结果投影成 Kit PublicationReport，Operation 在成�
 StateBackend 边界失败也保留已取得结果。服务与 UI 不识别 SDK 异常或解析 Provider 文案。
 报告是执行事实，完整成功证明和批次恢复阶段仍归 Kit 控制；`retryable` 不触发写重试。
 完整成功后先写成功证明，再验证六类绑定、保存最小回执，最后清理声明、state、证明和上传暂存。
-部分成功、未知结果或重启中断保留现场，禁止自动重发；清理失败只重试收尾。
+部分成功、未知结果或重启中断保留现场，禁止自动重发。待核对的批次退出活跃范围，可按原 ID 查询，
+有成功证明时可按原 ID 收尾。管理端观察到发布终态失败后，根据服务端恢复动作展示失败提示并重置表单。
+下次从独立的空批次开始。成功后的清理失败只重试收尾。
 退出使用批次清理凭证、阶段检查、在途请求等待与互斥保护，不能因另一浏览器打开页面而丢弃已有内容。
 
 追加迁移将旧 directory 批次原记录、回执和关联文档原样存入 kit_retired_directory_drafts，
@@ -603,14 +625,14 @@ Kit Server → KitClient → createKitChatProvider ─────────�
 管理端「成员管理」通过独立 `members` 路由 → service → store 创建本地账号，不经
 ProviderGateway，不改变 SDK 或 ChatProvider 合同。成员列表只读取公开资料；
 自动生成密码仅随创建响应返回一次（`Cache-Control: no-store`），不进入列表、审计或浏览器
-持久存储。自定义密码不回传。独立服务的默认成员登录见 ADR-0010 与 ADR-0011。
+持久存储。自定义密码不回传。成员凭据与企业身份绑定见 ADR-0010、ADR-0011 和 ADR-0032 的状态更新。
 密码验证和登录令牌签发在服务端执行。Kit 数据库存令牌哈希和有效期，每次请求校验。
 独立登录之间分别撤销；退出或到期终止对应的已建立 SSE，不中断 Provider 的 Agent 执行。
 
 | 边界 | 措施 |
 | --- | --- |
 | 凭据 | 只在 Kit Server 或自建后端的 env / 密钥管理；不进库、不下发、不入日志（脱敏过滤器） |
-| 终端用户 | 成员登录或 OIDC 使用稳定 `member_id`，会话与用量按 `subjectId` 过滤，匿名须显式开启 |
+| 终端用户 | 成员密码和企业登录均使用稳定 `member_id`，会话与用量按 `subjectId` 过滤；未登录的业务请求返回 401 |
 | 管理端 | `ADMIN_TOKEN` + `KIT_ADMIN_TOKENS`（`admin` 可写 / `auditor` 只读，中间件强制）；审计主体是令牌指纹；企业 RBAC/BUC 留后续 |
 | 成员目录 | `admin` 创建、`auditor` 只读；用户名大小写不敏感唯一；密码只存加盐派生值，普通成员不会获得管理端权限 |
 | 流量与体积 | 按 subject 令牌桶限流（429 + `retry-after`）；JSON 与上传分别有请求体上限（413） |

@@ -40,11 +40,15 @@ export class AdminCatalogService {
 	async plan(subject: string, slug: string, input: CatalogAction) {
 		const { catalog, gate } = this;
 		const entry = await catalog.getBySlug(slug);
-		if (!entry) throw new KitError("not_found", "agent 不存在");
+		if (!entry || entry.deleted) throw new KitError("not_found", "agent 不存在");
 		const isDelete = input.action === "delete";
 		// 同一条目可以反复上下架，每次确认使用独立的计划。
 		const planId = `catalog_${slug}_${isDelete ? "delete" : input.status}_${randomUUID().slice(0, 8)}`;
-		const issued = await gate.issue({ planId, action: isDelete ? DELETE_ACTION : LISTING_ACTION, subject });
+		const issued = await gate.issue({
+			planId,
+			action: isDelete ? `${DELETE_ACTION}:${entry.id}` : LISTING_ACTION,
+			subject,
+		});
 		return {
 			plan_id: planId,
 			confirm_token: issued.confirmToken,
@@ -56,7 +60,7 @@ export class AdminCatalogService {
 					action: isDelete ? "delete" : input.status === "listed" ? "list" : "unlist",
 					destructive: true,
 					summary: isDelete
-						? `${entry.display_name}：删除上架条目（当前 ${entry.status}；Provider 上的 Agent 不受影响）`
+						? `${entry.display_name}：标记删除上架条目（当前 ${entry.status}；Provider 上的 Agent 不受影响）`
 						: `${entry.display_name}：${entry.status} → ${input.status}`,
 				},
 			],
@@ -81,7 +85,7 @@ export class AdminCatalogService {
 		const { catalog, resources, audit } = this;
 		// 校验完整绑定，写入前复核智能体与版本，且只更新本次提交的字段。
 		const current = await catalog.getBySlug(slug);
-		if (!current) throw new KitError("not_found", "agent 不存在");
+		if (!current || current.deleted) throw new KitError("not_found", "agent 不存在");
 		const changedAgent = patch.remote_agent_id !== undefined && patch.remote_agent_id !== current.remote_agent_id;
 		const versionPatch = patch.agent_version === undefined && changedAgent ? null : patch.agent_version;
 		const prepared = await resources.prepare({
@@ -92,6 +96,7 @@ export class AdminCatalogService {
 		const latest = await catalog.getBySlug(slug);
 		if (
 			latest?.id !== current.id ||
+			latest.deleted ||
 			latest.remote_agent_id !== current.remote_agent_id ||
 			latest.agent_version !== current.agent_version
 		)
@@ -114,9 +119,14 @@ export class AdminCatalogService {
 	async remove(subject: string, slug: string, input: ApplyRequest) {
 		const { catalog, gate, audit } = this;
 		const entry = await catalog.getBySlug(slug);
-		if (!entry) throw new KitError("not_found", "agent 不存在");
-		await gate.consume({ planId: input.plan_id, action: DELETE_ACTION, subject, token: input.confirm_token });
-		const deleted = await catalog.remove(entry.id);
+		if (!entry || entry.deleted) throw new KitError("not_found", "agent 不存在");
+		await gate.consume({
+			planId: input.plan_id,
+			action: `${DELETE_ACTION}:${entry.id}`,
+			subject,
+			token: input.confirm_token,
+		});
+		const deleted = await catalog.markDeletedAndDetachListing(entry.id);
 		await audit.append({
 			subject,
 			action: "catalog.delete",

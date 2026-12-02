@@ -7,7 +7,7 @@ import {
 	type TemplateView,
 	TemplateViewSchema,
 } from "@openagentkit/sdk/protocol";
-import type { EntityManager } from "typeorm";
+import { type EntityManager, IsNull, Not } from "typeorm";
 import { CatalogAgentsEntity } from "../../entity/tables/catalog-agents.entity.ts";
 import { KitTemplateListingsEntity } from "../../entity/tables/kit-template-listings.entity.ts";
 import { KitTemplateVersionsEntity } from "../../entity/tables/kit-template-versions.entity.ts";
@@ -128,6 +128,43 @@ export class TemplateCatalogService {
 		return asTemplate(row);
 	}
 
+	async requireActive(templateId: string): Promise<TemplateView> {
+		const row = await this.db.read((manager) =>
+			templateRows(manager)
+				.where("t.template_id = :templateId AND t.deleted_at IS NULL", { templateId })
+				.getRawOne<TemplateRow>(),
+		);
+		if (!row) throw new KitError("not_found", "模版不存在");
+		return asTemplate(row);
+	}
+
+	async assertAgentAvailable(remoteAgentId: string, excludeTemplateId?: string) {
+		const owner = await this.db.read((manager) =>
+			manager.findOne(KitTemplatesEntity, {
+				where: {
+					remote_agent_id: remoteAgentId,
+					deleted_at: IsNull(),
+					...(excludeTemplateId ? { template_id: Not(excludeTemplateId) } : {}),
+				},
+				select: { name: true },
+				order: { template_id: "ASC" },
+			}),
+		);
+		if (owner) throw new KitError("conflict", `该智能体已被模版「${owner.name}」关联，请选择其他智能体`);
+	}
+
+	async boundAgentIds(): Promise<string[]> {
+		const rows = await this.db.read((manager) =>
+			manager
+				.createQueryBuilder(KitTemplatesEntity, "t")
+				.select("t.remote_agent_id", "remote_agent_id")
+				.distinct()
+				.where("t.remote_agent_id <> ''")
+				.getRawMany<{ remote_agent_id: string }>(),
+		);
+		return rows.map((row) => row.remote_agent_id);
+	}
+
 	async linkCatalog(templateId: string, catalogId: string) {
 		await this.db.write(async (manager) => {
 			const key = { template_id: templateId };
@@ -141,22 +178,19 @@ export class TemplateCatalogService {
 
 	async createInitialVersion(input: TemplateRecord): Promise<TemplateView> {
 		return await this.db.transaction(async () => {
+			await this.assertAgentAvailable(input.remote_agent_id);
 			const id = `template_${randomUUID()}`;
 			const now = new Date().toISOString();
-			const inserted = await this.db.insertEntityIfAbsent(
-				KitTemplatesEntity,
-				{
-					template_id: id,
-					name: input.name,
-					remote_agent_id: input.remote_agent_id,
-					remote_agent_name: input.remote_agent_name,
-					config_json: JSON.stringify(input),
-					created_at: now,
-					updated_at: now,
-					version: 1,
-				},
-				["name"],
-			);
+			const inserted = await this.db.insertEntityIfAbsent(KitTemplatesEntity, {
+				template_id: id,
+				name: input.name,
+				remote_agent_id: input.remote_agent_id,
+				remote_agent_name: input.remote_agent_name,
+				config_json: JSON.stringify(input),
+				created_at: now,
+				updated_at: now,
+				version: 1,
+			});
 			if (!inserted) throw new KitError("conflict", "模版名称已存在，请使用其他名称");
 			await this.appendVersion(id, 1, input, now);
 			return await this.get(id);
@@ -168,7 +202,8 @@ export class TemplateCatalogService {
 		const cursor = cursorFor(query.page_token, search, query.status, query.category);
 		const rows = await this.db.read((manager) => {
 			const templates = templateRows(manager)
-				.where(
+				.where("t.deleted_at IS NULL")
+				.andWhere(
 					"(LOWER(t.name) LIKE :pattern ESCAPE '!' OR LOWER(t.remote_agent_id) LIKE :pattern ESCAPE '!' OR LOWER(t.remote_agent_name) LIKE :pattern ESCAPE '!')",
 					{ pattern: likePattern(search) },
 				)

@@ -360,6 +360,7 @@ export default {
 			plan: "Generating the publish plan…",
 			submitting: "Submitting the publish…",
 			publishing: "Publishing new resources…",
+			checkingResult: "Reading the publish result…",
 			finalizing: "Confirming the publish result and cleaning temporary files…",
 		},
 		status: {
@@ -373,6 +374,7 @@ export default {
 			reportError: "Publish result details are temporarily unavailable: {{error}}",
 			reprepare: "Prepare publish again",
 			recoveryRead: "Read publish result again",
+			failureToast: "Publish failed",
 			recoveryFinalize: "Retry cleanup",
 			confirmTitle: "Confirm publish",
 			confirmOk: "Publish",

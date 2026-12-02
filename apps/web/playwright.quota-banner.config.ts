@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
+import { oidcEnv } from "./e2e/oidc-env.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const apiBaseUrl = "http://localhost:8801";
@@ -38,8 +39,9 @@ export default defineConfig({
 			timeout: 30_000,
 			reuseExistingServer: false,
 			env: {
+				KIT_ENV_FILE: "off",
 				KIT_GATEWAY: "mock",
-				KIT_AUTH_MODE: "member",
+				...oidcEnv,
 				ADMIN_TOKEN: "e2e-token",
 				KIT_DATA_DIR: `${root}/.scratch/quota-banner-ui/data-${process.pid}-${Date.now()}`,
 				PORT: "8801",

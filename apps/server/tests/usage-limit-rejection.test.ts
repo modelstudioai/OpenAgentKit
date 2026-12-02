@@ -29,10 +29,14 @@ afterEach(() => {
 });
 
 /** 模版条目 fixture：catalog slug 与 setup 的会话 agentSlug 同名，限额外部数据最少。 */
+function entryId(db: Awaited<ReturnType<typeof openDatabase>>) {
+	const row = db.prepare("SELECT id FROM catalog_agents WHERE slug = 'agent' AND deleted_at IS NULL").get();
+	return typeof row?.id === "string" ? row.id : undefined;
+}
 async function listing(db: Awaited<ReturnType<typeof openDatabase>>) {
 	const catalog = new CatalogService(createSqliteDatabase(db));
 	const templates = new TemplateCatalogService(createSqliteDatabase(db));
-	await catalog.create({ slug: "agent", display_name: "模版条目", remote_agent_id: "remote-x" });
+	const entry = await catalog.create({ slug: "agent", display_name: "模版条目", remote_agent_id: "remote-x" });
 	const created = await templates.createInitialVersion({
 		name: "客服模版",
 		remote_agent_id: "remote-x",
@@ -47,7 +51,9 @@ async function listing(db: Awaited<ReturnType<typeof openDatabase>>) {
 		vault_ids: [],
 		category: "general",
 	});
-	await templates.linkCatalog(created.template_id, (await catalog.getBySlug("agent"))!.id);
+	await templates.linkCatalog(created.template_id, entry.id);
+	db.prepare("UPDATE kit_sessions SET catalog_entry_id = ? WHERE agent_slug = 'agent'").run(entry.id);
+	db.prepare("UPDATE kit_session_usage SET catalog_entry_id = ? WHERE agent_slug = 'agent'").run(entry.id);
 	return created.template_id;
 }
 
@@ -75,7 +81,7 @@ async function setup() {
 	const details = new Map<string, GatewaySessionInfo>();
 	const events = new Map<string, SessionEvent[]>();
 	for (const id of ["s", "other"]) {
-		await index.create({ sessionId: id, subjectId: "member", agentSlug: "agent" });
+		await index.create({ sessionId: id, subjectId: "member", agentSlug: "agent", catalogEntryId: entryId(db) });
 		details.set(id, {
 			session_id: id,
 			status: "idle",
@@ -253,7 +259,7 @@ describe("明确拒绝与未知发送结果的恢复边界（合成 HTTP，不�
 		});
 		await f.service.member("member");
 		// 发送采集与成员月账同事务双写条目月账（input 100 + output 0）。
-		expect((await f.store.agentTotals("agent", "2026-10")).tokens).toBe(100);
+		expect((await f.store.agentTotals(entryId(f.db)!, "2026-10")).tokens).toBe(100);
 
 		// 未设置覆盖时不拦。
 		f.respond(200);
@@ -301,7 +307,7 @@ describe("明确拒绝与未知发送结果的恢复边界（合成 HTTP，不�
 			},
 			"unused",
 		);
-		await f.index.create({ sessionId: "sb", subjectId: "member_b", agentSlug: "agent" });
+		await f.index.create({ sessionId: "sb", subjectId: "member_b", agentSlug: "agent", catalogEntryId: entryId(f.db) });
 		f.details.set("sb", {
 			session_id: "sb",
 			status: "idle",
@@ -324,19 +330,20 @@ describe("明确拒绝与未知发送结果的恢复边界（合成 HTTP，不�
 		const pendingA = f.run("s", "a-second");
 		await vi.waitFor(() => expect(f.post).toHaveBeenCalledTimes(3), { interval: 1 });
 		await f.store.observe("sb", { input_tokens: 60, output_tokens: 40 }, now);
-		expect((await f.store.agentTotals("agent", "2026-10")).tokens).toBe(100);
+		expect((await f.store.agentTotals(entryId(f.db)!, "2026-10")).tokens).toBe(100);
 		f.respond(400); // A 的 POST 将被 Provider 明确拒绝。
 		releaseA();
 		await expect(pendingA).rejects.toMatchObject({ code: "provider_error", details: { request_rejected: true } });
 		// 回滚只撤销本次请求引入的变更：B 已入账的 100 保留，重启后仍在，重复采集不重计。
-		expect(await f.store.agentTotals("agent", "2026-10")).toMatchObject({ tokens: 100, tokens_unknown: 0 });
+		expect(await f.store.agentTotals(entryId(f.db)!, "2026-10")).toMatchObject({ tokens: 100, tokens_unknown: 0 });
 		const reopened = await openDatabase(f.dataDir);
 		cleanup.push(() => reopened.close());
 		expect(
-			(await new UsageAccountingService(createSqliteDatabase(reopened)).agentTotals("agent", "2026-10")).tokens,
+			(await new UsageAccountingService(createSqliteDatabase(reopened)).agentTotals(entryId(reopened)!, "2026-10"))
+				.tokens,
 		).toBe(100);
 		await f.store.observe("sb", { input_tokens: 60, output_tokens: 40 }, now);
-		expect((await f.store.agentTotals("agent", "2026-10")).tokens).toBe(100);
+		expect((await f.store.agentTotals(entryId(f.db)!, "2026-10")).tokens).toBe(100);
 	});
 
 	it("允许审批被明确拒绝后仍可人工重试，不被审批缓存或月度账本改写为未知", async () => {

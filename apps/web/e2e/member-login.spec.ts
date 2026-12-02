@@ -93,7 +93,7 @@ async function login(page: Page, username: string, value = password): Promise<Re
 	await page.getByLabel("用户名", { exact: true }).fill(username);
 	await page.getByLabel("密码", { exact: true }).fill(value);
 	const response = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/login", "POST"));
-	await page.getByRole("button", { name: "登录", exact: true }).click();
+	await page.getByRole("button", { name: /^(密码)?登录$/ }).click();
 	return response;
 }
 
@@ -141,6 +141,10 @@ test("成员登录：A/B 的会话、草稿、附件与用量隔离，刷新恢�
 	await seedListedAgent(request, slug, "登录回归 Agent");
 	await page.goto(experienceUrl({ agent: slug }));
 	await expect(page.getByRole("heading", { name: "成员登录", exact: true })).toBeVisible();
+	const enterpriseLogin = page.getByRole("button", { name: "企业登录", exact: true });
+	if (process.env.KIT_E2E_MEMBER_AUTH_MODE === "member") await expect(enterpriseLogin).toHaveCount(0);
+	else await expect(enterpriseLogin).toBeVisible();
+	await expect(page.getByRole("button", { name: /^(密码)?登录$/ })).toBeVisible();
 	await expect(page.getByLabel("消息输入")).toHaveCount(0);
 	expect((await request.get("/api/kit/sessions")).status()).toBe(401);
 	await page.screenshot({ path: `${screenshotDirectory}/desktop-login.png`, fullPage: true });
@@ -422,7 +426,7 @@ for (const legacyResponse of [false, true]) {
 		await expect(page.locator("html")).toHaveAttribute("lang", "en");
 		await page.getByLabel("Username", { exact: true }).fill(username);
 		await page.getByLabel("Password", { exact: true }).fill("Wrong!Password2026");
-		await page.getByRole("button", { name: "Sign in", exact: true }).click();
+		await page.getByRole("button", { name: /^(Password sign-in|Sign in)$/ }).click();
 		await expect(page.getByText("Incorrect username or password", { exact: true })).toBeVisible();
 	});
 }

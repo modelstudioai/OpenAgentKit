@@ -11,6 +11,7 @@ import type {
 import { KitError, type SessionPage } from "@openagentkit/sdk/protocol";
 import type { EntityManager } from "typeorm";
 import { IsNull, Not, Or } from "typeorm";
+import { CatalogAgentsEntity } from "../../../entity/tables/catalog-agents.entity.ts";
 import { KitSessionsEntity } from "../../../entity/tables/kit-sessions.entity.ts";
 import { StoreDatabase } from "../../../store/database.ts";
 import { likePattern } from "../../../store/sql.ts";
@@ -45,7 +46,7 @@ export type CreateSessionIndexInput = {
 	title?: string;
 	files?: AttachmentRef[];
 } & (
-	| { purpose?: "experience"; agentSlug: string; remoteAgentId?: string }
+	| { purpose?: "experience"; agentSlug: string; remoteAgentId?: string; catalogEntryId?: string }
 	| { purpose: "admin_debug"; debug: DebugSessionTarget }
 );
 
@@ -107,7 +108,11 @@ function debugRow(row: Row) {
 
 function targetColumns(input: CreateSessionIndexInput): Partial<KitSessionsEntity> {
 	if (input.purpose !== "admin_debug") {
-		return { agent_slug: input.agentSlug, remote_agent_id: input.remoteAgentId ?? null };
+		return {
+			agent_slug: input.agentSlug,
+			catalog_entry_id: input.catalogEntryId ?? null,
+			remote_agent_id: input.remoteAgentId ?? null,
+		};
 	}
 	const target = input.debug;
 	if (target.source === "template") {
@@ -134,12 +139,13 @@ function targetColumns(input: CreateSessionIndexInput): Partial<KitSessionsEntit
 
 export interface SessionDirectoryQuery {
 	agentSlug?: string;
+	activeEntryOnly?: boolean;
 	limit?: number;
 	pageToken?: string;
 	includeArchived?: boolean;
 	q?: string;
 	/** 当前 Catalog 展示名命中的智能体；与标题/slug 命中一起在分页前过滤。 */
-	agentSlugs?: string[];
+	catalogEntryIds?: string[];
 }
 
 interface Cursor {
@@ -182,6 +188,8 @@ function nextCursor(data: SessionSummary[], hasMore: boolean, context: string): 
 const activity = "COALESCE(session.last_event_at, session.created_at)";
 
 const notArchived = "COALESCE(session.status, '') <> 'archived'";
+const activeCatalogEntry =
+	"EXISTS (SELECT 1 FROM catalog_agents a WHERE a.id = session.catalog_entry_id AND a.deleted_at IS NULL)";
 
 function ownedSessions(manager: EntityManager, subjectId: string) {
 	return manager
@@ -211,6 +219,7 @@ export class SessionIndexService {
 			ownedSessions(manager, subjectId)
 				.select("session.agent_slug", "agent_slug")
 				.andWhere(notArchived)
+				.andWhere(activeCatalogEntry)
 				.groupBy("session.agent_slug")
 				.orderBy(`MAX(${activity})`, "DESC")
 				.addOrderBy("session.agent_slug", "ASC")
@@ -219,14 +228,28 @@ export class SessionIndexService {
 		return rows.map((row) => row.agent_slug);
 	}
 
+	private async activeEntryFor(manager: EntityManager, query: SessionDirectoryQuery) {
+		if (!query.activeEntryOnly) return undefined;
+		const row = await manager.findOne(CatalogAgentsEntity, {
+			where: { slug: query.agentSlug, deleted_at: IsNull() },
+			select: { id: true },
+		});
+		return row?.id ?? null;
+	}
+
 	async pageForSubject(subjectId: string, query: SessionDirectoryQuery = {}): Promise<SessionPage> {
 		const limit = query.limit ?? 50;
 		const includeArchived = query.includeArchived !== false;
 		const q = query.q?.trim();
-		const agentSlugs = q ? (query.agentSlugs ?? []) : [];
-		const context = JSON.stringify([subjectId, query.agentSlug ?? null, includeArchived, q ?? null]);
-		const cursor = readCursor(query.pageToken, context);
-		const rows = await this.db.read((manager) => {
+		const catalogEntryIds = q ? (query.catalogEntryIds ?? []) : [];
+		const byAgent = catalogEntryIds.length ? " OR session.catalog_entry_id IN (:...catalogEntryIds)" : "";
+		const scope = [subjectId, query.agentSlug ?? null, includeArchived, q ?? null];
+		const { rows, context } = await this.db.read(async (manager) => {
+			const activeEntryId = await this.activeEntryFor(manager, query);
+			if (activeEntryId !== undefined) scope.push(activeEntryId);
+			const context = JSON.stringify(scope);
+			const cursor = readCursor(query.pageToken, context);
+			if (activeEntryId === null) return { rows: [], context };
 			const page = ownedSessions(manager, subjectId).select([
 				"session.session_id",
 				"session.agent_slug",
@@ -236,12 +259,12 @@ export class SessionIndexService {
 				"session.last_event_at",
 			]);
 			if (query.agentSlug) page.andWhere({ agent_slug: query.agentSlug });
+			if (activeEntryId) page.andWhere({ catalog_entry_id: activeEntryId }).andWhere(activeCatalogEntry);
 			if (!includeArchived) page.andWhere(notArchived);
 			if (q) {
-				const byAgent = agentSlugs.length ? " OR session.agent_slug IN (:...agentSlugs)" : "";
 				page.andWhere(
 					`(LOWER(session.title) LIKE LOWER(:pattern) ESCAPE '!' OR LOWER(session.agent_slug) LIKE LOWER(:pattern) ESCAPE '!'${byAgent})`,
-					{ pattern: likePattern(q), agentSlugs },
+					{ pattern: likePattern(q), catalogEntryIds },
 				);
 			}
 			if (cursor) {
@@ -250,11 +273,12 @@ export class SessionIndexService {
 					id: cursor.id,
 				});
 			}
-			return page
+			const rows = await page
 				.orderBy(activity, "DESC")
 				.addOrderBy("session.session_id", "DESC")
 				.limit(limit + 1)
 				.getMany();
+			return { rows, context };
 		});
 		const data = rows.slice(0, limit).map(toSummary);
 		return {

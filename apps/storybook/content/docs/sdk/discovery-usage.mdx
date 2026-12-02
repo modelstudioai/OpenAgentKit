@@ -21,7 +21,7 @@ description: usePlaza、useQuota、useQuotaRequests 与 KitClient 提额申请�
 | `useUsageLimits({ enabled?, days? })` | 默认 enabled=true，days 指定逐日窗口 | data、loading、error、reload；使用当前 KitClient，不随显式 ChatProvider 切换 |
 | `client.usageLimits({ days? }, signal?)` | 窗口与可选取消信号 | 本地成员限额视图；成功的 null 表示非本地成员，失败不能解释为不限量 |
 
-本地成员使用服务端返回的日/月 Token 和执行时长限额；Credits 是匿名/外部身份的兼容模式。
+本地成员使用服务端返回的日/月 Token 和执行时长限额；Credits 保留历史匿名及外部身份的计量口径。
 超限阻止后续消费，已经运行的一轮可能继续消耗。用量采集不是最终账单。
 资源、限额及历史附件元数据的可编译示例如下：
 

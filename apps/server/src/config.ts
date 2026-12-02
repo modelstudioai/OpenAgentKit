@@ -112,7 +112,10 @@ function parseGatewayMode(env: NodeJS.ProcessEnv): ServerConfig["gatewayMode"] {
 }
 
 function parseAuthMode(env: NodeJS.ProcessEnv): ServerConfig["authMode"] {
-	const mode = env.KIT_AUTH_MODE?.trim() || "member";
+	const oidcConfigured = [env.KIT_OIDC_ISSUER, env.KIT_OIDC_CLIENT_ID, env.KIT_OIDC_AUDIENCE].some((value) =>
+		value?.trim(),
+	);
+	const mode = env.KIT_AUTH_MODE?.trim() || (oidcConfigured ? "oidc" : "member");
 	if (mode !== "member" && mode !== "anonymous" && mode !== "oidc")
 		throw new Error("KIT_AUTH_MODE 只能是 member|anonymous|oidc");
 	return mode;

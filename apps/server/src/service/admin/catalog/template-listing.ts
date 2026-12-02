@@ -119,12 +119,13 @@ export class TemplateListingService {
 	}
 
 	private async targetFor(templateId: string, displayName: string): Promise<ListingTarget> {
-		const template = await this.templates.get(templateId);
-		const entry = template.listing ? await this.catalog.get(template.listing.catalog_id) : null;
+		const template = await this.templates.requireActive(templateId);
+		const previous = template.listing ? await this.catalog.get(template.listing.catalog_id) : null;
+		const entry = previous?.deleted ? null : previous;
 		if (entry?.status === "listed") throw new KitError("conflict", "该模版已上架，请刷新模版列表查看");
 		const slug = entry?.slug ?? template.template_id;
-		if (!entry && (await this.catalog.getBySlug(slug)))
-			throw new KitError("conflict", "模版的上架 ID 已被其他条目占用");
+		const occupant = await this.catalog.getBySlug(slug);
+		if (!entry && occupant && !occupant.deleted) throw new KitError("conflict", "模版的上架 ID 已被其他条目占用");
 		if ((await this.catalog.all()).some((item) => item.id !== entry?.id && item.display_name === displayName)) {
 			throw new KitError("conflict", "展示名已存在，请使用其他展示名");
 		}

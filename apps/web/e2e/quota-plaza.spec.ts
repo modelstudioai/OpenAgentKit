@@ -1,3 +1,4 @@
+import type { MemberUsageLimitView, QuotaRequestView, QuotaView } from "@openagentkit/sdk/protocol";
 import { expect, test } from "./fixtures.ts";
 import { ADMIN_TOKEN, seedListedAgent } from "./helpers.ts";
 
@@ -63,10 +64,25 @@ test("广场首页：卡片渲染 + 分类 tab 过滤 + 点卡进聊天", async 
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 });
 
-test("用量页：meter 渲染 + 申请提交后进入审批中", async ({ page, request, isMobile }, testInfo) => {
+test("兼容无成员限额的后端：展示 Credits 用量，申请提交后进入审批中", async ({ page, request, isMobile }, testInfo) => {
 	if (isMobile) await page.setViewportSize({ width: 320, height: 844 });
 	const slug = `quota-agent-${Date.now()}`;
 	await seedListedAgent(request, slug, slug);
+	await page.route("**/api/kit/usage-limits", (route) => route.fulfill({ json: { data: null } }));
+	// Credits 后端会把待审申请同时放在 quota 和请求列表中。申请仍走真实写入和读取。
+	await page.route(
+		(url) => url.pathname === "/api/kit/quota",
+		async (route) => {
+			const quota = await route.fetch();
+			const requests = await request.get("/api/kit/quota/requests");
+			expect(quota.ok()).toBe(true);
+			expect(requests.ok()).toBe(true);
+			const { data: view } = (await quota.json()) as { data: QuotaView };
+			const { data: history } = (await requests.json()) as { data: QuotaRequestView[] };
+			const pending = history.find((item) => item.status === "pending");
+			await route.fulfill({ response: quota, json: { data: { ...view, pending_request: pending ?? null } } });
+		},
+	);
 	await page.goto("/?view=usage");
 	await expect(page.getByTestId("usage-meter")).toBeVisible({ timeout: 15_000 });
 
@@ -95,50 +111,42 @@ test("用量页：meter 渲染 + 申请提交后进入审批中", async ({ page,
 	await page.screenshot({ path: testInfo.outputPath("usage-light.png") });
 });
 
-test("配额耗尽横幅 → 管理 API 发加油包 → 恢复发送", async ({ page, request }) => {
+test("成员达到 Token 限额后保留草稿，提高限额并刷新后可继续发送", async ({ page, request }) => {
 	const slug = `quota-block-${Date.now()}`;
 	await seedListedAgent(request, slug, slug);
+	await page.goto(`/?agent=${slug}`);
+	const composer = page.getByLabel("消息输入");
+	const send = page.getByRole("button", { name: "发送", exact: true });
+	await composer.fill("turn one");
+	await send.click();
+	await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible({ timeout: 15_000 });
+	await expect(page.getByText("空闲", { exact: true })).toBeVisible();
 
-	// 用量表在同轮 e2e 内有历史 subject：用「发送前后增量」定位本测试的匿名 subject
-	const usageRows = async () => {
-		const res = await request.get("/api/admin/quota/usage", { headers: adminHeaders });
-		const body = (await res.json()) as { data: { subject_id: string; used: number }[] };
-		return body.data;
+	const limit = await request.get("/api/kit/usage-limits");
+	expect(limit.ok()).toBe(true);
+	const { data: member } = (await limit.json()) as { data: MemberUsageLimitView };
+	const used = member.tokens.used;
+	if (used === null || used <= 0) throw new Error("首轮发送后应有可读的成员 Token 用量");
+	const setMonthlyTokens = async (monthlyTokens: number) => {
+		const saved = await request.put(`/api/admin/members/${member.member_id}/usage-limit`, {
+			headers: adminHeaders,
+			data: { monthly_tokens: monthlyTokens, monthly_active_seconds: null },
+		});
+		expect(saved.ok()).toBe(true);
 	};
-	const before = new Set((await usageRows()).map((r) => r.subject_id));
+	await setMonthlyTokens(used);
+	await composer.fill("turn two");
+	await send.click();
+	await expect(page.getByTestId("quota-banner")).toContainText("本月 Token 已达限额");
+	await expect(send).toBeDisabled();
+	await expect(composer).toHaveText("turn two", { useInnerText: true });
 
-	await page.goto(`/?agent=${slug}`);
-	await page.getByLabel("消息输入").fill("turn one");
-	await page.getByRole("button", { name: "发送" }).click();
-	await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible({ timeout: 15_000 });
-
-	const subject = (await usageRows()).find((r) => !before.has(r.subject_id) && r.used > 0)?.subject_id;
-	expect(subject).toBeTruthy();
-
-	const put = await request.put(`/api/admin/quota/overrides/${subject}`, {
-		headers: adminHeaders,
-		data: { monthly_credits: 1, reason: "e2e 封顶" },
-	});
-	expect(put.ok()).toBe(true);
-
-	// 第二条消息被 403 挡下：横幅出现、Sender 禁用且失败草稿保留
-	await page.getByLabel("消息输入").fill("turn two");
-	await page.getByRole("button", { name: "发送" }).click();
-	await expect(page.getByTestId("quota-banner")).toBeVisible({ timeout: 10_000 });
-	await expect(page.getByLabel("消息输入")).toBeDisabled();
-	await expect(page.getByLabel("消息输入")).toHaveValue("turn two");
-
-	// 管理端展示 Session 用量；体验端 Credits 限额仍由既有管理 API 配置。
-	const pack = await request.post("/api/admin/quota/packs", {
-		headers: adminHeaders,
-		data: { subject_id: subject, credits: 5, reason: "e2e 恢复发送" },
-	});
-	expect(pack.status()).toBe(201);
-
-	// 回到体验页：刷新后横幅消失、可继续发送（pack 已叠加）
-	await page.goto(`/?agent=${slug}`);
+	await setMonthlyTokens(used + 1_000);
+	await page.reload();
 	await expect(page.getByTestId("quota-banner")).toHaveCount(0);
-	await page.getByLabel("消息输入").fill("turn three");
-	await page.getByRole("button", { name: "发送" }).click();
-	await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible({ timeout: 15_000 });
+	await composer.fill("turn three");
+	const accepted = page.waitForResponse((res) => res.request().method() === "POST" && res.url().endsWith("/messages"));
+	await send.click();
+	expect((await accepted).ok()).toBe(true);
+	await expect(page.getByText("空闲", { exact: true })).toBeVisible();
 });

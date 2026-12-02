@@ -3,6 +3,7 @@ import type { Migration, Step, TableChange } from "../metadata/model.ts";
 import { sqliteTableDifference } from "../metadata/sqlite-model.ts";
 import { sqliteHistory } from "../sqlite-history.ts";
 import { program } from "./generated/sqlite.ts";
+import { normalizeLoginHistory } from "./login-history.ts";
 
 function applyVersion(db: DatabaseSync, id: string, apply: () => void, rebuild = false) {
 	if (rebuild) db.exec("PRAGMA foreign_keys = OFF");
@@ -56,18 +57,20 @@ function applyStep(db: DatabaseSync, id: string, step: Step, rebuild = false) {
 	}
 }
 
-function applyNewVersions(db: DatabaseSync, versions: Migration[], applied: Set<string>) {
+function applyNewVersions(db: DatabaseSync, versions: Migration[], raw: Set<string>) {
 	const known = new Set(versions.map((version) => version.id));
+	const { applied, inherited } = normalizeLoginHistory(raw, known);
 	for (const id of applied) {
 		if (Number.parseInt(id, 10) >= 33 && !known.has(id)) throw new Error(`SQLite 迁移记录包含未知版本：${id}`);
 	}
 	const firstPending = versions.findIndex((version) => !applied.has(version.id));
 	if (firstPending < 0) return;
 	const pending = versions.slice(firstPending);
-	if (pending.some((version) => applied.has(version.id))) {
+	if (pending.some((version) => applied.has(version.id) && !inherited.has(version.id))) {
 		throw new Error(`SQLite 迁移记录不连续，缺少版本：${pending[0]!.id}`);
 	}
 	for (const migration of pending) {
+		if (inherited.has(migration.id)) continue;
 		applyVersion(
 			db,
 			migration.id,

@@ -1,6 +1,8 @@
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 
+test.use({ memberToken: async ({ page: _page }, use) => await use(undefined) });
+
 // 模拟授权服务与 Kit HTTP，使 React、Vue 使用实际的 Keycloak 适配器和 SDK 完成回跳与重登。
 async function enterpriseLoginFixture(page: Page, origin: string, dualLogin: boolean) {
 	const issuer = `${origin}/realms/test`;

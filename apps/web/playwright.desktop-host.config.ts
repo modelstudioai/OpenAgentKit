@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
+import { oidcEnv } from "./e2e/oidc-env.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const apiBaseUrl = "http://localhost:8802";
@@ -10,6 +11,7 @@ const apiBaseUrl = "http://localhost:8802";
  */
 export default defineConfig({
 	testDir: "./e2e",
+	metadata: { signedInMember: true },
 	testMatch: "desktop-host.experience.spec.ts",
 	timeout: 90_000,
 	expect: { timeout: 15_000 },
@@ -39,8 +41,9 @@ export default defineConfig({
 			timeout: 30_000,
 			reuseExistingServer: false,
 			env: {
+				KIT_ENV_FILE: "off",
 				KIT_GATEWAY: "mock",
-				KIT_AUTH_MODE: "anonymous",
+				...oidcEnv,
 				ADMIN_TOKEN: "e2e-token",
 				KIT_RATE_LIMIT_RPS: "100",
 				KIT_RATE_LIMIT_BURST: "200",

@@ -18,7 +18,7 @@ test("分组：展开才读取十条，触底分页且独立缓存，较早会�
 	const small = `${prefix}-small`;
 	await seedListedAgent(request, large, large);
 	await seedListedAgent(request, small, small);
-	const created = await page.request.post("/api/kit/sessions", { data: { agent_slug: large, title: "分组历史 25" } });
+	const created = await request.post("/api/kit/sessions", { data: { agent_slug: large, title: "分组历史 25" } });
 	expect(created.ok()).toBe(true);
 	const { data: detail } = await created.json();
 	const rows = sessionsFor(large, 25);
@@ -37,6 +37,7 @@ test("分组：展开才读取十条，触底分页且独立缓存，较早会�
 			if (query.get("q")) {
 				expect(query.get("limit")).toBe("50");
 				expect(query.get("include_archived")).toBe("false");
+				expect(query.has("active_entry_only")).toBe(false);
 				return route.fulfill({
 					json: {
 						data: rows.filter((row) => row.title?.includes(query.get("q") as string)),
@@ -47,6 +48,7 @@ test("分组：展开才读取十条，触底分页且独立缓存，较早会�
 			expect(query.get("limit")).toBe("10");
 			expect(query.get("include_archived")).toBe("false");
 			const slug = query.get("agent_slug");
+			expect(query.get("active_entry_only")).toBe(slug ? "true" : null);
 			if (!slug) return route.fulfill({ json: { data: [], next_page_token: null } });
 			const token = query.get("page_token");
 			if (slug === small) {
@@ -129,7 +131,7 @@ test("搜索：后端检索未展开分组的全部会话，分页与清空恢�
 	const other = slug + "-other";
 	await seedListedAgent(request, slug, slug);
 	await seedListedAgent(request, other, other);
-	const created = await page.request.post("/api/kit/sessions", {
+	const created = await request.post("/api/kit/sessions", {
 		data: { agent_slug: slug, title: "跨页目标会话" },
 	});
 	expect(created.ok()).toBe(true);
@@ -201,7 +203,7 @@ test("搜索：后端检索未展开分组的全部会话，分页与清空恢�
 test("搜索：从首页点击未加载进目录的结果，直达所属智能体的会话", async ({ page, request }) => {
 	const slug = "search-nav-" + Date.now();
 	await seedListedAgent(request, slug, slug);
-	const created = await page.request.post("/api/kit/sessions", { data: { agent_slug: slug, title: "导航目标会话" } });
+	const created = await request.post("/api/kit/sessions", { data: { agent_slug: slug, title: "导航目标会话" } });
 	expect(created.ok()).toBe(true);
 	const { data: detail } = await created.json();
 	const row: SessionSummary = {
@@ -328,7 +330,7 @@ test("状态：当前会话完成但目录摘要滞后时，轮询会清除 load
 test("状态：已加载会话开始运行后切走，行内 loading 仍保留", async ({ page, request }) => {
 	const slug = `kept-running-${Date.now()}`;
 	await seedListedAgent(request, slug, slug);
-	const created = await page.request.post("/api/kit/sessions", {
+	const created = await request.post("/api/kit/sessions", {
 		data: { agent_slug: slug, title: "已有会话" },
 	});
 	expect(created.ok()).toBe(true);
@@ -413,7 +415,7 @@ test("分组：翻页失败保留十条，其他组可用，原游标重试恢�
 test("分区隔离：从「最近」打开会话，不在「智能体」分组里展开或选中", async ({ page, request }) => {
 	const slug = `recent-scope-${Date.now()}`;
 	await seedListedAgent(request, slug, slug);
-	const created = await page.request.post("/api/kit/sessions", { data: { agent_slug: slug, title: "分区隔离会话" } });
+	const created = await request.post("/api/kit/sessions", { data: { agent_slug: slug, title: "分区隔离会话" } });
 	expect(created.ok()).toBe(true);
 	const { data: detail } = await created.json();
 	const row: SessionSummary = {

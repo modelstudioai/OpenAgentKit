@@ -249,7 +249,8 @@ export function MemberRoot({ controller, children }: { controller: MemberAuthCon
 
 {/* /skill-example */}
 
-`status` 包含 checking、signed-out、signed-in、anonymous 和 error。只在获得 client 后挂载
+`status` 包含 checking、signed-out、signed-in、anonymous 和 error。`anonymous` 供接入匿名后端的自建宿主使用。
+配套体验页在完成成员认证后挂载业务页面。自建宿主只在获得 client 后挂载
 业务页面，并以 generation 为 key 重建页面。退出、过期、HTTP 401 或 SSE unauthorized
 会取消旧身份请求和订阅；网络恢复失败 / 退出撤销失败显示重试，403 配额错误不会误退出。
 React hook 管理 start / dispose；非 React 宿主自行调用 start、subscribe 并在卸载时 dispose。

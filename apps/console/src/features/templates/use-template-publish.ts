@@ -1,4 +1,5 @@
 import { KitError, type OperationView, type ProjectPlan } from "@openagentkit/sdk/protocol";
+import { App } from "antd";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAdminMutation } from "../../lib/admin/use-admin-mutation.ts";
@@ -14,8 +15,10 @@ const PROGRESS = {
 	plan: "publish.progress.plan",
 	submitting: "publish.progress.submitting",
 	publishing: "publish.progress.publishing",
+	checkingResult: "publish.progress.checkingResult",
 	finalizing: "publish.progress.finalizing",
 } as const;
+const RESULT_READ_TIMEOUT_MS = 15_000;
 type Phase = "idle" | "review" | keyof typeof PROGRESS;
 interface Review {
 	name: string;
@@ -24,16 +27,27 @@ interface Review {
 	verifyOnly?: boolean;
 }
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const recoveryFor = (draft: TemplateResourceDraft) => {
+type Recovery = "result" | "finalize";
+const recoveryFor = (draft: TemplateResourceDraft): Recovery | null => {
 	if (!draft.recovery_action || draft.recovery_action === "replan") return null;
 	return draft.recovery_action === "finalize" ? "finalize" : "result";
 };
+const canStartFresh = (draft: TemplateResourceDraft) =>
+	draft.status === "failed" && (draft.recovery_action === "read_result" || draft.recovery_action === "replan");
 
 /** 只发布本轮隔离草稿；远端选择不触发 Build，成功后的恢复只读取凭证或重试清理。 */
-export function useTemplatePublish({ onPublished }: { onPublished: (projectName?: string) => void }) {
+export function useTemplatePublish({
+	onPublished,
+	onPublishFailed,
+}: {
+	onPublished: (projectName?: string) => void;
+	onPublishFailed: () => void;
+}) {
 	const { t } = useTranslation("templates");
+	const { message } = App.useApp();
 	const client = useMemo(getAdminClient, []);
 	const drafts = useTemplateResourceDraft();
+	const { accept: acceptDraft, leave: leaveDraft } = drafts;
 	const completed = useRef(onPublished);
 	useLayoutEffect(() => {
 		completed.current = onPublished;
@@ -53,7 +67,7 @@ export function useTemplatePublish({ onPublished }: { onPublished: (projectName?
 	const [operationId, setOperationId] = useState<string | null>(null);
 	const [terminalOperation, setTerminalOperation] = useState<OperationView>();
 	const [reportError, setReportError] = useState<string | null>(null);
-	const [recovery, setRecovery] = useState<"result" | "finalize" | null>(null);
+	const [recovery, setRecovery] = useState<Recovery | null>(null);
 	const identity = useAdminQuery("template-publish:identity", (signal) => client.identity(signal), { enabled: false });
 	const observed = useAdminOperation(client, operationId);
 	useEffect(() => () => active.current?.abort(), []);
@@ -140,6 +154,7 @@ export function useTemplatePublish({ onPublished }: { onPublished: (projectName?
 	async function restoreFailedReceipt(name: string, signal: AbortSignal) {
 		const draft = await client.resourceDrafts.get(name, signal);
 		signal.throwIfAborted();
+		acceptDraft(draft);
 		// 报告只供展示，既不决定也不阻塞服务端已允许的恢复动作。
 		void restoreOperationReport(draft, signal);
 		if (draft.recovery_action === "replan") {
@@ -277,16 +292,19 @@ export function useTemplatePublish({ onPublished }: { onPublished: (projectName?
 		signal.throwIfAborted();
 		if (draft.status === "published" || recovery === "finalize") {
 			await finishPublished(draft.draft_id, signal, recovery === "finalize");
-		} else if (draft.status === "publishing" && draft.operation_id) {
+			return;
+		}
+		if (draft.operation_id && (draft.status === "publishing" || (submitted.current && canStartFresh(draft)))) {
 			setRecovery(null);
 			uncertain.current = false;
 			observe(draft);
-		} else if (draft.status === "failed" && draft.operation_id) {
-			if (await restoreFailedReceipt(draft.draft_id, signal)) return;
-			setRecovery(null);
-			uncertain.current = false;
-			throw new Error(t("publish.errors.missingReceipt"));
-		} else throw new Error(t("publish.errors.resultRetry"));
+			return;
+		}
+		if (draft.status !== "failed" || !draft.operation_id) throw new Error(t("publish.errors.resultRetry"));
+		if (await restoreFailedReceipt(draft.draft_id, signal)) return;
+		setRecovery(null);
+		uncertain.current = false;
+		throw new Error(t("publish.errors.missingReceipt"));
 	});
 	function retryRecovery() {
 		if (locked.current) return;
@@ -298,6 +316,37 @@ export function useTemplatePublish({ onPublished }: { onPublished: (projectName?
 		setPhase("finalizing");
 		void recover.run(controller.signal).catch((reason: unknown) => fail(reason, controller.signal));
 	}
+	const showFailure = useCallback(
+		(operation: OperationView, action: Recovery | null) => {
+			locked.current = false;
+			uncertain.current = action !== null;
+			setPhase("idle");
+			setTerminalOperation(operation);
+			setRecovery(action);
+			setError(
+				operation.error ||
+					(operation.status === "cancelled" ? t("publish.errors.cancelled") : t("publish.errors.failed")),
+			);
+		},
+		[t],
+	);
+	const resolveFailure = useCallback(
+		async (operation: OperationView, name: string, signal: AbortSignal) => {
+			const readSignal = AbortSignal.any([signal, AbortSignal.timeout(RESULT_READ_TIMEOUT_MS)]);
+			const draft = await client.resourceDrafts.get(name, readSignal);
+			signal.throwIfAborted();
+			acceptDraft(draft);
+			if (operation.status !== "failed" || !canStartFresh(draft)) {
+				showFailure(operation, recoveryFor(draft));
+				return;
+			}
+			await leaveDraft();
+			signal.throwIfAborted();
+			void message.error(t("publish.status.failureToast"));
+			onPublishFailed();
+		},
+		[client, acceptDraft, showFailure, message, leaveDraft, onPublishFailed, t],
+	);
 	useEffect(() => {
 		const operation = observed.operation;
 		if (
@@ -312,38 +361,28 @@ export function useTemplatePublish({ onPublished }: { onPublished: (projectName?
 		handledOperation.current = operationId;
 		reportGeneration.current++;
 		setReportError(null);
-		setTerminalOperation(operation);
 		setOperationId(null);
 		const controller = active.current;
-		if (operation.status === "succeeded" && draftId.current && controller) {
-			void finishPublished(draftId.current, controller.signal, true).catch((reason: unknown) =>
-				fail(reason, controller.signal),
-			);
-		} else {
-			locked.current = false;
-			setPhase("idle");
-			setError(
-				operation.error ||
-					(operation.status === "cancelled" ? t("publish.errors.cancelled") : t("publish.errors.failed")),
-			);
-			// 下一步只能来自服务端持久阶段，不能从 HTTP retryable 或单项成功自行推断可重发。
-			uncertain.current = true;
-			setRecovery("result");
-			if (draftId.current && controller) {
-				void client.resourceDrafts
-					.get(draftId.current, controller.signal)
-					.then((draft) => {
-						if (controller.signal.aborted) return;
-						const action = recoveryFor(draft);
-						uncertain.current = action !== null;
-						setRecovery(action);
-					})
-					.catch(() => {
-						/* 暂时无法核对时继续阻止重发。 */
-					});
-			}
+		const name = draftId.current;
+		if (!name || !controller) {
+			showFailure(operation, "result");
+			return;
 		}
-	}, [observed.operation, operationId, finishPublished, fail, client, t]);
+		if (operation.status === "succeeded") {
+			setTerminalOperation(operation);
+			void finishPublished(name, controller.signal, true).catch((reason: unknown) => fail(reason, controller.signal));
+			return;
+		}
+		// 读取持久阶段后再决定显示 Toast 或恢复入口。
+		uncertain.current = true;
+		setPhase("checkingResult");
+		setTerminalOperation(undefined);
+		void resolveFailure(operation, name, controller.signal).catch(() => {
+			if (!controller.signal.aborted) showFailure(operation, "result");
+		});
+	}, [observed.operation, operationId, finishPublished, fail, resolveFailure, showFailure]);
+	const observedStatus = observed.operation?.status;
+	const liveOperation = observedStatus === "failed" || observedStatus === "cancelled" ? undefined : observed.operation;
 	return {
 		start,
 		confirm,
@@ -361,7 +400,7 @@ export function useTemplatePublish({ onPublished }: { onPublished: (projectName?
 		error,
 		busy: phase !== "idle",
 		progress: phase in PROGRESS ? t(PROGRESS[phase as keyof typeof PROGRESS]) : "",
-		operation: operationId ? observed.operation : terminalOperation,
+		operation: operationId ? liveOperation : terminalOperation,
 		observationError: operationId ? observed.error : null,
 		reportError,
 		reconnect: () => void observed.retry(),

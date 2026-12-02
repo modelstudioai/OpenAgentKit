@@ -22,7 +22,9 @@ import { KitTemplateVersionsEntity } from "./kit-template-versions.entity.ts";
 import { KitTemplatesEntity } from "./kit-templates.entity.ts";
 import { KitUploadedFilesEntity } from "./kit-uploaded-files.entity.ts";
 import { KitUsageLimitAgentDaysEntity } from "./kit-usage-limit-agent-days.entity.ts";
+import { KitUsageLimitAgentDaysLegacyEntity } from "./kit-usage-limit-agent-days-legacy.entity.ts";
 import { KitUsageLimitAgentMonthsEntity } from "./kit-usage-limit-agent-months.entity.ts";
+import { KitUsageLimitAgentMonthsLegacyEntity } from "./kit-usage-limit-agent-months-legacy.entity.ts";
 import { KitUsageLimitDaysEntity } from "./kit-usage-limit-days.entity.ts";
 import { KitUsageLimitMembersEntity } from "./kit-usage-limit-members.entity.ts";
 import { KitUsageLimitMonthsEntity } from "./kit-usage-limit-months.entity.ts";
@@ -62,7 +64,9 @@ export const entityClasses = {
 	kit_templates: KitTemplatesEntity,
 	kit_uploaded_files: KitUploadedFilesEntity,
 	kit_usage_limit_agent_days: KitUsageLimitAgentDaysEntity,
+	kit_usage_limit_agent_days_legacy: KitUsageLimitAgentDaysLegacyEntity,
 	kit_usage_limit_agent_months: KitUsageLimitAgentMonthsEntity,
+	kit_usage_limit_agent_months_legacy: KitUsageLimitAgentMonthsLegacyEntity,
 	kit_usage_limit_days: KitUsageLimitDaysEntity,
 	kit_usage_limit_members: KitUsageLimitMembersEntity,
 	kit_usage_limit_months: KitUsageLimitMonthsEntity,

@@ -85,6 +85,7 @@ export class KitSessionService {
 		const info = await sessions.create({
 			subjectId: subject,
 			agentSlug: entry.slug,
+			catalogEntryId: entry.id,
 			remoteAgentId: entry.remote_agent_id,
 			...(entry.agent_version != null ? { remoteAgentVersion: entry.agent_version } : {}),
 			memoryStores: entry.memory_stores,
@@ -145,14 +146,17 @@ export class KitSessionService {
 		return updated.summary;
 	}
 
-	async listPage(subject: string, query: Omit<SessionDirectoryQuery, "agentSlugs">) {
-		const agentSlugs = query.q ? await this.catalog.matchingSlugs(query.q) : undefined;
-		return this.sessions.listPage(subject, { ...query, agentSlugs });
+	async listPage(subject: string, query: Omit<SessionDirectoryQuery, "catalogEntryIds">) {
+		if (query.activeEntryOnly && !query.agentSlug)
+			throw new KitError("invalid_request", "查询当前条目会话时需要提供 agent_slug");
+		const catalogEntryIds = query.q ? await this.catalog.matchingEntryIds(query.q) : undefined;
+		return this.sessions.listPage(subject, { ...query, catalogEntryIds });
 	}
 
 	async send(subject: string, sessionId: string, input: SendMessageRequest) {
 		const { files, quota, sessions, usageLimits } = this;
 		const row = await this.requireSession(subject, sessionId);
+		await this.catalog.requireExecutableSession(row.catalog_entry_id);
 		// 附件归属在挂载前校验，挂载、发送与失败回滚由共享会话服务完成。
 		if (input.attachments?.length) await files.requireUploads(subject, input.attachments);
 		const result = await sessions.send(
@@ -220,6 +224,7 @@ export class KitSessionService {
 	async approve(subject: string, sessionId: string, decision: ToolApprovalDecision) {
 		const { audit, sessions } = this;
 		const row = await this.requireSession(subject, sessionId);
+		await this.catalog.requireExecutableSession(row.catalog_entry_id);
 		const result = await sessions.respondToolApproval(row.session_id, decision);
 		await audit.append({
 			subject,

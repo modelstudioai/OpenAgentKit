@@ -131,6 +131,7 @@ export class SessionService {
 			| {
 					purpose?: "experience";
 					agentSlug: string;
+					catalogEntryId?: string;
 					remoteAgentId: string;
 					remoteAgentVersion?: number;
 					remoteEnvironmentId?: string;

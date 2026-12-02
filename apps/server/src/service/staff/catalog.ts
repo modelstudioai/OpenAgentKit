@@ -17,7 +17,7 @@ export class StaffCatalogService {
 
 	async requirePublished(slug: string) {
 		const entry = await this.catalog.getBySlug(slug);
-		if (entry?.status !== "listed") throw new KitError("not_found", "agent 不存在或未上架");
+		if (entry?.status !== "listed" || entry.deleted) throw new KitError("not_found", "agent 不存在或未上架");
 		return entry;
 	}
 
@@ -43,10 +43,15 @@ export class StaffCatalogService {
 		return detail;
 	}
 
-	async matchingSlugs(query: string) {
+	async requireExecutableSession(entryId: string | null) {
+		const entry = entryId ? await this.catalog.get(entryId) : null;
+		if (!entry || entry.deleted) throw new KitError("forbidden", "该智能体已删除，会话仅可查看历史");
+	}
+
+	async matchingEntryIds(query: string) {
 		const search = query.toLowerCase();
 		return (await this.catalog.list())
 			.filter((agent) => agent.slug.toLowerCase().includes(search) || agent.display_name.toLowerCase().includes(search))
-			.map((agent) => agent.slug);
+			.map((agent) => agent.id);
 	}
 }

@@ -74,7 +74,7 @@ const emptyMonth = { tokens: 0, active_seconds: 0, tokens_unknown: 0, active_sec
 function templateDays(manager: EntityManager, templateId: string | null) {
 	const query = manager
 		.createQueryBuilder(KitUsageLimitAgentDaysEntity, "d")
-		.innerJoin(CatalogAgentsEntity, "c", "c.slug = d.agent_slug")
+		.innerJoin(CatalogAgentsEntity, "c", "c.id = d.catalog_entry_id")
 		.innerJoin(KitTemplateListingsEntity, "l", "l.catalog_id = c.id");
 	if (templateId) query.where("l.template_id = :templateId", { templateId });
 	return query;
@@ -101,48 +101,50 @@ export class UsageAccountingService {
 	}
 
 	/** 会话的记账条目：优先用量账本行（保留已删除会话），退回会话索引。 */
-	private async agentSlugOf(sessionId: string): Promise<string | null> {
+	private async catalogEntryOf(sessionId: string): Promise<string | null> {
 		return this.db.read(async (manager) => {
-			const query = { select: { agent_slug: true }, where: { session_id: sessionId } };
+			const query = { select: { catalog_entry_id: true }, where: { session_id: sessionId } };
 			const archived = await manager.findOne(KitSessionUsageEntity, query);
-			return archived?.agent_slug ?? (await manager.findOne(KitSessionsEntity, query))?.agent_slug ?? null;
+			return archived?.catalog_entry_id ?? (await manager.findOne(KitSessionsEntity, query))?.catalog_entry_id ?? null;
 		});
 	}
 
-	async agentTotals(slug: string, month: string) {
+	async agentTotals(entryId: string, month: string) {
 		const row = await this.db.read((manager) =>
 			manager.findOne(KitUsageLimitAgentMonthsEntity, {
 				select: monthColumns,
-				where: { agent_slug: slug, month },
+				where: { catalog_entry_id: entryId, month },
 			}),
 		);
 		return row ?? { ...emptyMonth };
 	}
 
-	private async addAgentMonthly(slug: string, month: string, tokenDelta: number, secondsDelta: number) {
-		const previous = await this.agentTotals(slug, month);
+	private async addAgentMonthly(entryId: string, month: string, tokenDelta: number, secondsDelta: number) {
+		const previous = await this.agentTotals(entryId, month);
 		const tokens = previous.tokens + tokenDelta;
 		const activeSeconds = previous.active_seconds + secondsDelta;
 		if (!Number.isSafeInteger(tokens) || !Number.isFinite(activeSeconds))
 			throw new KitError("conflict", "用量数值超出可统计范围", { retryable: true });
-		const values = { agent_slug: slug, month: month, tokens, active_seconds: activeSeconds };
-		await this.db.write((manager) => manager.upsert(KitUsageLimitAgentMonthsEntity, values, ["agent_slug", "month"]));
+		const values = { catalog_entry_id: entryId, month: month, tokens, active_seconds: activeSeconds };
+		await this.db.write((manager) =>
+			manager.upsert(KitUsageLimitAgentMonthsEntity, values, ["catalog_entry_id", "month"]),
+		);
 	}
 
 	/** 条目日账：与成员逐日账（020）同构；日账无未知标记，跨月丢失维度由月账闸门兜底。 */
-	async agentDayTotals(slug: string, day: string) {
+	async agentDayTotals(entryId: string, day: string) {
 		const row = await this.db.read((manager) =>
 			manager.findOne(KitUsageLimitAgentDaysEntity, {
 				select: dayColumns,
-				where: { agent_slug: slug, day },
+				where: { catalog_entry_id: entryId, day },
 			}),
 		);
 		return row ?? { tokens: 0, active_seconds: 0 };
 	}
 
-	private async addAgentDaily(slug: string, day: string, tokenDelta: number, secondsDelta: number) {
+	private async addAgentDaily(entryId: string, day: string, tokenDelta: number, secondsDelta: number) {
 		if (tokenDelta === 0 && secondsDelta === 0) return;
-		const previous = await this.agentDayTotals(slug, day);
+		const previous = await this.agentDayTotals(entryId, day);
 		const tokens = previous.tokens + tokenDelta;
 		const activeSeconds = previous.active_seconds + secondsDelta;
 		if (!Number.isSafeInteger(tokens) || !Number.isFinite(activeSeconds))
@@ -151,18 +153,18 @@ export class UsageAccountingService {
 			manager.upsert(
 				KitUsageLimitAgentDaysEntity,
 				{
-					agent_slug: slug,
+					catalog_entry_id: entryId,
 					day,
 					tokens,
 					active_seconds: activeSeconds,
 				},
-				["agent_slug", "day"],
+				["catalog_entry_id", "day"],
 			),
 		);
 	}
 
-	private async markAgentUnknown(slug: string, month: string, tokens: boolean, seconds: boolean) {
-		const key = { agent_slug: slug, month };
+	private async markAgentUnknown(entryId: string, month: string, tokens: boolean, seconds: boolean) {
+		const key = { catalog_entry_id: entryId, month };
 		const inserted = await this.db.insertEntityIfAbsent(
 			KitUsageLimitAgentMonthsEntity,
 			{
@@ -170,7 +172,7 @@ export class UsageAccountingService {
 				tokens_unknown: Number(tokens),
 				active_seconds_unknown: Number(seconds),
 			},
-			["agent_slug", "month"],
+			["catalog_entry_id", "month"],
 		);
 		if (!inserted && (tokens || seconds)) {
 			await this.db.write((manager) =>
@@ -268,7 +270,7 @@ export class UsageAccountingService {
 	}
 
 	private async prepareAgentAdmission(
-		slug: string,
+		entryId: string,
 		row: UsageLimitSession,
 		month: string,
 		crossing: boolean,
@@ -276,9 +278,9 @@ export class UsageAccountingService {
 		lostSeconds: boolean,
 	) {
 		if (crossing && row.admission_month)
-			await this.markAgentUnknown(slug, row.admission_month, lostTokens, lostSeconds);
+			await this.markAgentUnknown(entryId, row.admission_month, lostTokens, lostSeconds);
 		await this.markAgentUnknown(
-			slug,
+			entryId,
 			month,
 			lostTokens || row.input_tokens === null || row.output_tokens === null,
 			lostSeconds || row.active_seconds === null,
@@ -298,28 +300,30 @@ export class UsageAccountingService {
 			await this.markUnknown(row.member_id, row.admission_month, lostTokens, lostSeconds);
 		await this.resetBaseline(row, month, lostTokens, lostSeconds);
 		// 条目月账与成员账同月同规则：跨月丢失维度标记未知，基线缺失亦然。
-		const slug = await this.agentSlugOf(row.session_id);
-		if (slug) await this.prepareAgentAdmission(slug, row, month, crossing, lostTokens, lostSeconds);
+		const entryId = await this.catalogEntryOf(row.session_id);
+		if (entryId) await this.prepareAgentAdmission(entryId, row, month, crossing, lostTokens, lostSeconds);
 	}
 
 	/** begin 的条目月账快照：prepareAdmission 前后各固定一份。回滚用它识别「本次 begin 引入的未知标记」，
 	 * 数值列不参与（begin 不写数值，覆盖反而会抹掉其他成员的入账）。 */
 	private async beginAgentMonths(
-		slug: string | null,
+		entryId: string | null,
 		month: string,
 		row: UsageLimitSession,
 		available: { tokens: boolean; active_seconds: boolean },
 	) {
-		if (slug === null) return [];
-		const entry = slug;
+		if (entryId === null) {
+			await this.prepareAdmission(row, month, available);
+			return [];
+		}
 		const months = [...new Set([month, row.admission_month])].filter((value): value is string => value !== null);
-		const before = await Promise.all(months.map((value) => this.agentTotals(entry, value)));
+		const before = await Promise.all(months.map((value) => this.agentTotals(entryId, value)));
 		await this.prepareAdmission(row, month, available);
 		return Promise.all(
 			months.map(async (value, index) => ({
 				month: value,
 				before: before[index]!,
-				after: await this.agentTotals(entry, value),
+				after: await this.agentTotals(entryId, value),
 			})),
 		);
 	}
@@ -349,7 +353,7 @@ export class UsageAccountingService {
 	/** 共享条目月账不能整行快照覆盖：begin 之后其他成员可能已入账。数值列不动，仅当未知标记
 	 * 仍停留在本次 begin 提升后的值时回退；期间别人的保守提升（MAX 语义）一律保留。 */
 	private async restoreAgentUnknown(
-		slug: string,
+		entryId: string,
 		month: string,
 		before: Awaited<ReturnType<UsageAccountingService["agentTotals"]>>,
 		after: Awaited<ReturnType<UsageAccountingService["agentTotals"]>>,
@@ -369,7 +373,7 @@ export class UsageAccountingService {
 					afterSeconds: after.active_seconds_unknown,
 					beforeSeconds: before.active_seconds_unknown,
 				})
-				.where({ agent_slug: slug, month })
+				.where({ catalog_entry_id: entryId, month })
 				.execute(),
 		);
 	}
@@ -378,7 +382,7 @@ export class UsageAccountingService {
 		input: { sessionId: string; key: string },
 		row: UsageLimitSession,
 		previousMonths: { month: string; totals: Awaited<ReturnType<UsageAccountingService["totals"]>> }[],
-		slug: string | null,
+		entryId: string | null,
 		previousAgentMonths: {
 			month: string;
 			before: Awaited<ReturnType<UsageAccountingService["agentTotals"]>>;
@@ -407,16 +411,16 @@ export class UsageAccountingService {
 		);
 		for (const previous of previousMonths)
 			await this.restoreMemberMonth(row.member_id, previous.month, previous.totals);
-		if (!slug) return;
+		if (!entryId) return;
 		for (const previous of previousAgentMonths)
-			await this.restoreAgentUnknown(slug, previous.month, previous.before, previous.after);
+			await this.restoreAgentUnknown(entryId, previous.month, previous.before, previous.after);
 	}
 
 	private revertBegin(
 		input: { sessionId: string; key: string },
 		row: UsageLimitSession,
 		previousMonths: { month: string; totals: Awaited<ReturnType<UsageAccountingService["totals"]>> }[],
-		slug: string | null,
+		entryId: string | null,
 		previousAgentMonths: {
 			month: string;
 			before: Awaited<ReturnType<UsageAccountingService["agentTotals"]>>;
@@ -424,21 +428,22 @@ export class UsageAccountingService {
 		}[],
 	) {
 		// 闭包不落库；进程在 POST 后退出时，持久 sending 继续保护未知结果。
-		return () => this.db.transaction(() => this.revertCommitted(input, row, previousMonths, slug, previousAgentMonths));
+		return () =>
+			this.db.transaction(() => this.revertCommitted(input, row, previousMonths, entryId, previousAgentMonths));
 	}
 
 	/** 一次采集观测的全部记账：月账、条目月账、成员与条目逐日账（同事务），再由调用方推进会话基线。 */
 	private async applyObservation(row: UsageLimitSession, next: ReturnType<typeof observation>, now: string) {
-		const slug = await this.agentSlugOf(row.session_id);
+		const entryId = await this.catalogEntryOf(row.session_id);
 		await this.addMonthly(row, next.tokenDelta, next.secondsDelta);
 		// 模版月账与成员账同月同增量；会话条目缺失（不可归属）时不写模版账。
-		if (slug && row.admission_month)
-			await this.addAgentMonthly(slug, row.admission_month, next.tokenDelta, next.secondsDelta);
+		if (entryId && row.admission_month)
+			await this.addAgentMonthly(entryId, row.admission_month, next.tokenDelta, next.secondsDelta);
 		// 逐日账与成员月账同规则（无受理月不计），归因到采集确认日；条目日账同步双写。
 		if (row.admission_month)
 			await this.addMemberDaily(row.member_id, now.slice(0, 10), next.tokenDelta, next.secondsDelta);
-		if (slug && row.admission_month)
-			await this.addAgentDaily(slug, now.slice(0, 10), next.tokenDelta, next.secondsDelta);
+		if (entryId && row.admission_month)
+			await this.addAgentDaily(entryId, now.slice(0, 10), next.tokenDelta, next.secondsDelta);
 	}
 
 	/** 模版条目逐日账趋势：与 summaryByTemplate 同一 join 口径（模版上架条目），自 fromDay 起逐日合计；
@@ -500,15 +505,15 @@ export class UsageAccountingService {
 		) as Promise<UsageLimitSession[]>;
 	}
 
-	/** 模版准入的跨成员只读清单：该条目当月入账的全部会话（含其他成员，归属反查与 agentSlugOf 同口径）。 */
-	templateSessions(slug: string, month: string) {
+	/** 模版准入的跨成员只读清单：该条目当月入账的全部会话（含其他成员，归属反查与 catalogEntryOf 同口径）。 */
+	templateSessions(entryId: string, month: string) {
 		return this.db.read((manager) =>
 			manager
 				.createQueryBuilder(KitUsageLimitSessionsEntity, "s")
 				.leftJoin(KitSessionUsageEntity, "u", "u.session_id = s.session_id")
 				.leftJoin(KitSessionsEntity, "i", "i.session_id = s.session_id AND i.purpose = 'experience'")
 				.where({ admission_month: month })
-				.andWhere("(u.agent_slug = :slug OR i.agent_slug = :slug)", { slug })
+				.andWhere("COALESCE(u.catalog_entry_id, i.catalog_entry_id) = :entryId", { entryId })
 				.orderBy("s.session_id")
 				.getMany(),
 		) as Promise<UsageLimitSession[]>;
@@ -605,11 +610,11 @@ export class UsageAccountingService {
 					.map(async (value) => ({ month: value, totals: await this.totals(row.member_id, value) })),
 			);
 			// 条目月账是跨成员共享账本：begin 前后各固定一份快照，回滚只回退未知标记（restoreAgentUnknown）。
-			const slug = await this.agentSlugOf(input.sessionId);
-			const previousAgentMonths = await this.beginAgentMonths(slug, month, row, input.available);
+			const entryId = await this.catalogEntryOf(input.sessionId);
+			const previousAgentMonths = await this.beginAgentMonths(entryId, month, row, input.available);
 			// 成员锁覆盖 POST；仅明确未受理时恢复本次 begin 改动，不撤销此前采集的增量。
 			// 闭包不落库；进程在 POST 后退出时，持久 sending 继续保护未知结果。
-			return this.revertBegin(input, row, previousMonths, slug, previousAgentMonths);
+			return this.revertBegin(input, row, previousMonths, entryId, previousAgentMonths);
 		});
 	}
 

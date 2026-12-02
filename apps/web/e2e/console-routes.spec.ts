@@ -92,14 +92,18 @@ test("旧工作台深链回到模版列表，刷新不恢复 Agent 页面或请�
 	expect(projectRequests).toEqual([]);
 });
 
-test("模版详情、历史版本与编辑可直达，编辑刷新保留已保存配置，失效 ID 显示错误", async ({ page, request }) => {
+test("模版详情、历史版本与编辑可直达，编辑刷新保留已保存配置，失效 ID 显示错误", async ({
+	page,
+	request,
+	seedTemplate,
+}) => {
 	const name = `kit-e2e-route-${Date.now()}`;
-	const created = await request.post(`${api}/api/admin/templates`, {
-		headers,
-		data: { name, category: "general", remote_agent_id: "agent_mock_assistant", agent_version: 1 },
+	const template = await seedTemplate({
+		name,
+		category: "general",
+		remote_agent_id: "agent_mock_assistant",
+		agent_version: 1,
 	});
-	expect(created.status()).toBe(201);
-	const template = (await created.json()).data;
 	await request.put(`${api}/api/admin/templates/${template.template_id}`, {
 		headers,
 		data: {
@@ -197,17 +201,13 @@ test("浏览器返回遵守未发布资源退出确认，取消保留 URL 与草
 	).toHaveValue("");
 });
 
-test("详情调试请求期间浏览器返回被锁定，完成后可返回并清理会话", async ({ page, request }) => {
-	const response = await request.post(`${api}/api/admin/templates`, {
-		headers,
-		data: {
-			name: `kit-e2e-route-busy-${Date.now()}`,
-			category: "general",
-			remote_agent_id: "agent_mock_assistant",
-			agent_version: 1,
-		},
+test("详情调试请求期间浏览器返回被锁定，完成后可返回并清理会话", async ({ page, request, seedTemplate }) => {
+	const template = await seedTemplate({
+		name: `kit-e2e-route-busy-${Date.now()}`,
+		category: "general",
+		remote_agent_id: "agent_mock_assistant",
+		agent_version: 1,
 	});
-	const template = (await response.json()).data;
 	await login(page, `/templates/${template.template_id}`);
 	let release: (() => void) | undefined;
 	await page.route("**/api/admin/debug/sessions", async (route) => {

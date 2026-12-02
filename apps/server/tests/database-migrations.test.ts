@@ -22,14 +22,19 @@ import { buildArtifacts } from "../src/store/migrations/generate.ts";
 import { program as mysqlProgram } from "../src/store/migrations/generated/mysql.ts";
 import { program as postgresProgram } from "../src/store/migrations/generated/postgres.ts";
 import { program as sqliteProgram } from "../src/store/migrations/generated/sqlite.ts";
+import { priorLoginVersions } from "../src/store/migrations/login-history.ts";
 import { forDialect, mysqlTableOptions, renderEntityDefinition } from "../src/store/migrations/render.ts";
 import { upgradeExternal } from "../src/store/migrations/runner.ts";
+import { upgradeSqlite } from "../src/store/migrations/sqlite-upgrade.ts";
 import { connectMysql } from "../src/store/mysql.ts";
 import { connectPostgres } from "../src/store/postgres.ts";
 import { sqliteHistory } from "../src/store/sqlite-history.ts";
 import { createEntityDataSource } from "../src/store/typeorm.ts";
+import { hashPassword } from "../src/utils/passwords.ts";
 import { mysqlSchema } from "./fixtures/before-shared-mysql.ts";
 import { postgresSchema } from "./fixtures/before-shared-postgres.ts";
+import { createTestApp } from "./helpers/http.ts";
+import { createKitServices } from "./helpers/services.ts";
 
 function readVersion(file: string) {
 	return readFileSync(new URL(`../src/store/migrations/versions/${file}`, import.meta.url), "utf8");
@@ -139,7 +144,7 @@ it("三库实体沿用当前结构、组合主键、自增和二进制类型", (
 		if (program === mysqlProgram) {
 			expect(activeOwner).toMatchObject({
 				generatedType: "STORED",
-				asExpression: "CASE WHEN status != 'published' OR cleanup_pending = 1 THEN owner END",
+				asExpression: "CASE WHEN phase IN ('editable', 'executing') OR cleanup_pending = 1 THEN owner END",
 			});
 		} else {
 			expect(activeOwner).toBeUndefined();
@@ -269,6 +274,85 @@ it("SQLite 从 034 升级，保留本地凭据和原绑定并支持撤权记录"
 		expect(db.prepare("SELECT sql FROM sqlite_schema WHERE name='local_member_name'").get()).toEqual({
 			sql: customIndex,
 		});
+	} finally {
+		db.close();
+	}
+});
+
+function throughMain(program: MigrationProgram, dialect: "sqlite" | ExternalDialect): MigrationProgram {
+	const id = "038_usage_entry_identity";
+	const last = program.upgrades.findIndex((version) => version.id === id);
+	return {
+		...program,
+		upgrades: program.upgrades.slice(0, last + 1),
+		current: forDialect(readDefinition(readVersion(`${id}.sql`)), dialect),
+	};
+}
+
+it("SQLite 从主线 038 继续升级，原成员能用原密码登录", async () => {
+	const db = new DatabaseSync(":memory:");
+	try {
+		const main = throughMain(sqliteProgram, "sqlite");
+		db.exec("CREATE TABLE _kit_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
+		db.exec(readVersion("038_usage_entry_identity.sql"));
+		const add = db.prepare("INSERT INTO _kit_migrations VALUES (?, '2026-10-01')");
+		for (const { id } of [...sqliteHistory, ...main.upgrades]) add.run(id);
+		const password = "migration-test-password!";
+		db.prepare(`INSERT INTO kit_members (member_id,username,display_name,auth_type,status,password_hash,created_at,updated_at)
+			VALUES ('member_main','old_member','原成员','local','active',?,'2026-10-01','2026-10-01')`).run(
+			await hashPassword(password),
+		);
+		db.exec(`INSERT INTO kit_groups (group_id,name,created_at,updated_at) VALUES ('group_main','原用户组','2026-10-01','2026-10-01');
+			INSERT INTO kit_group_members (group_id,member_id) VALUES ('group_main','member_main');`);
+		await migrateSqliteSchema(db);
+		await migrateSqliteSchema(db);
+		expect(db.prepare("SELECT member_id FROM kit_group_members WHERE group_id='group_main'").get()).toEqual({
+			member_id: "member_main",
+		});
+		const services = createKitServices(loadConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: tmpdir() }), db);
+		const response = await createTestApp(services).request("/api/kit/auth/login", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ username: "old_member", password }),
+		});
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({ data: { member: { member_id: "member_main", auth_type: "local" } } });
+	} finally {
+		db.close();
+	}
+});
+
+it.each([1, 3])("SQLite 识别旧登录分支已完成的 %i 项迁移并续跑主线", async (count) => {
+	const db = new DatabaseSync(":memory:");
+	try {
+		db.exec("CREATE TABLE _kit_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
+		const prior = priorLoginVersions(sqliteProgram.upgrades);
+		const first = prior.findIndex(({ id }) => id === "035_oidc_member_onboarding");
+		upgradeSqlite(db, new Set(), prior.slice(0, first + count));
+		db.exec(`INSERT INTO kit_members (member_id,username,display_name,auth_type,status,created_at,updated_at)
+			VALUES ('member_oidc','old_sso','企业成员','oidc','active','2026-10-01','2026-10-01');
+			INSERT INTO kit_oidc_member_bindings (subject_key,issuer_key,member_id,subject,bound_at)
+			VALUES ('old-subject','issuer','member_oidc','old-subject','2026-10-01');`);
+		if (count === 3)
+			db.exec(`INSERT INTO kit_member_sessions (token_hash,member_id,created_at,expires_at,login_method,transport)
+			VALUES ('old-cookie','member_oidc','2026-10-01','2026-10-02','oidc','cookie');`);
+		await migrateSqliteSchema(db);
+		await migrateSqliteSchema(db);
+		expect(
+			db.prepare("SELECT member_id FROM kit_oidc_member_bindings WHERE subject_key = 'old-subject'").get(),
+		).toEqual({ member_id: "member_oidc" });
+		if (count === 3)
+			expect(db.prepare("SELECT transport FROM kit_member_sessions WHERE token_hash = 'old-cookie'").get()).toEqual({
+				transport: "cookie",
+			});
+		const recorded = db
+			.prepare("SELECT id FROM _kit_migrations")
+			.all()
+			.map(({ id }) => id);
+		expect(recorded).toContain("035_oidc_member_onboarding");
+		expect(recorded).toContain("035_release_uncertain_drafts");
+		expect(recorded).toContain("038_usage_entry_identity");
+		expect(recorded).not.toContain("039_oidc_member_onboarding");
 	} finally {
 		db.close();
 	}
@@ -518,6 +602,59 @@ for (const [dialect, url, program] of [
 			try {
 				await fixture.run(throughOidcBindings(program, dialect));
 				await checkOidcUpgrade(fixture.db, () => fixture.run(program));
+			} finally {
+				await fixture.close();
+			}
+		},
+		45_000,
+	);
+
+	it.skipIf(!url)(
+		`${dialect} 从主线 038 旧库延续迁移，保留本地凭据与绑定`,
+		async () => {
+			const fixture = await openExternal(dialect, url!);
+			try {
+				await fixture.run(throughMain(program, dialect));
+				await checkOidcUpgrade(fixture.db, () => fixture.run(program));
+			} finally {
+				await fixture.close();
+			}
+		},
+		45_000,
+	);
+
+	it.skipIf(!url)(
+		`${dialect} 识别旧登录分支的三项迁移，保留其会话并执行主线 035 至 038`,
+		async () => {
+			const fixture = await openExternal(dialect, url!);
+			try {
+				// 由原分支的步骤建立旧库，初次建库的快照只含共同历史与三项登录迁移。
+				const before = throughOidcBindings(program, dialect);
+				await fixture.run(before);
+				const oldVersions = priorLoginVersions(program.upgrades).slice(before.upgrades.length);
+				const tables = new Map(before.current.map((table) => [table.name, table]));
+				const changes = oldVersions
+					.flatMap((version) => version.steps)
+					.flatMap((step) => ("sql" in step ? step.changes : []));
+				for (const { name, after } of changes) {
+					if (after) tables.set(name, after);
+					else tables.delete(name);
+				}
+				await fixture.run({ ...before, current: [...tables.values()], upgrades: [...before.upgrades, ...oldVersions] });
+				await fixture.db.execute(`INSERT INTO kit_members (member_id,username,display_name,auth_type,status,created_at,updated_at)
+					VALUES ('member_oidc','old_sso','企业成员','oidc','active','2026-10-01','2026-10-01')`);
+				await fixture.db.execute(`INSERT INTO kit_member_sessions (token_hash,member_id,created_at,expires_at,login_method,transport)
+					VALUES ('old-cookie','member_oidc','2026-10-01','2026-10-02','oidc','cookie')`);
+				await fixture.run(program);
+				await fixture.run(program);
+				expect(
+					await fixture.db.rows("SELECT transport FROM kit_member_sessions WHERE token_hash = 'old-cookie'"),
+				).toEqual([{ transport: "cookie" }]);
+				expect(
+					(await fixture.db.rows("SELECT id FROM _kit_migrations WHERE id LIKE '035_%'")).map(
+						(row) => (row as { id: string }).id,
+					),
+				).toEqual(expect.arrayContaining(["035_oidc_member_onboarding", "035_release_uncertain_drafts"]));
 			} finally {
 				await fixture.close();
 			}

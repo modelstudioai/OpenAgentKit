@@ -1,12 +1,12 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { MemberUsageService } from "../shared/member-usage.ts";
+import { TemplateCatalogService } from "../shared/templates.ts";
 import { UsageLimitService } from "../shared/usage/usage-limits.ts";
-import { TemplateService } from "./catalog/templates.ts";
 
 @Injectable()
 export class TemplateUsageService {
 	constructor(
-		@Inject(TemplateService) private readonly templates: TemplateService,
+		@Inject(TemplateCatalogService) private readonly templates: TemplateCatalogService,
 		@Inject(MemberUsageService) private readonly usage: MemberUsageService,
 		@Inject(UsageLimitService) private readonly limits: UsageLimitService,
 	) {}
@@ -31,12 +31,12 @@ export class TemplateUsageService {
 	}
 
 	async setLimit(templateId: string, input: Parameters<UsageLimitService["setTemplate"]>[1], subject: string) {
-		await this.templates.get(templateId);
+		await this.templates.requireActive(templateId);
 		return this.limits.setTemplate(templateId, input, subject);
 	}
 
 	async resetLimit(templateId: string, subject: string) {
-		await this.templates.get(templateId);
+		await this.templates.requireActive(templateId);
 		return this.limits.resetTemplate(templateId, subject);
 	}
 }

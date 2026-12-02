@@ -1,3 +1,5 @@
+-- 三库共享结构，以 SQLite DDL 表达。改表后运行 db:generate。
+
 CREATE TABLE "catalog_agents" (
   "id" TEXT,
   "slug" TEXT NOT NULL,
@@ -57,16 +59,6 @@ CREATE TABLE "kit_branding_logo" (
   CHECK (id = 1)
 );
 
-CREATE TABLE "kit_group_members" (
-  "group_id" TEXT NOT NULL,
-  "member_id" TEXT NOT NULL,
-  PRIMARY KEY ("group_id", "member_id"),
-  FOREIGN KEY ("member_id") REFERENCES "kit_members" ("member_id"),
-  FOREIGN KEY ("group_id") REFERENCES "kit_groups" ("group_id")
-);
-
-CREATE INDEX "idx_group_members_member" ON "kit_group_members" ("member_id", "group_id");
-
 CREATE TABLE "kit_groups" (
   "group_id" TEXT,
   "name" TEXT NOT NULL,
@@ -99,12 +91,12 @@ CREATE TABLE "kit_members" (
   "email" TEXT,
   "auth_type" TEXT NOT NULL,
   "status" TEXT NOT NULL,
-  "password_hash" TEXT,
+  "password_hash" TEXT NOT NULL,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   PRIMARY KEY ("member_id"),
   UNIQUE ("username"),
-  CHECK ((auth_type = 'local' AND password_hash IS NOT NULL) OR (auth_type = 'oidc' AND password_hash IS NULL)),
+  CHECK (auth_type = 'local'),
   CHECK (status = 'active')
 );
 
@@ -113,10 +105,9 @@ CREATE INDEX "idx_members_created" ON "kit_members" ("created_at", "member_id");
 CREATE TABLE "kit_oidc_member_bindings" (
   "subject_key" TEXT NOT NULL,
   "issuer_key" TEXT NOT NULL,
-  "member_id" TEXT,
+  "member_id" TEXT NOT NULL,
   "subject" TEXT NOT NULL,
   "bound_at" TEXT NOT NULL,
-  "onboarding_token_hash" TEXT,
   PRIMARY KEY ("subject_key"),
   UNIQUE ("issuer_key", "member_id"),
   FOREIGN KEY ("member_id") REFERENCES "kit_members" ("member_id")
@@ -129,6 +120,16 @@ CREATE TABLE "kit_oidc_token_revocations" (
 );
 
 CREATE INDEX "idx_oidc_token_revocations_expiry" ON "kit_oidc_token_revocations" ("expires_at");
+
+CREATE TABLE "kit_group_members" (
+  "group_id" TEXT NOT NULL,
+  "member_id" TEXT NOT NULL,
+  PRIMARY KEY ("group_id", "member_id"),
+  FOREIGN KEY ("member_id") REFERENCES "kit_members" ("member_id"),
+  FOREIGN KEY ("group_id") REFERENCES "kit_groups" ("group_id")
+);
+
+CREATE INDEX "idx_group_members_member" ON "kit_group_members" ("member_id", "group_id");
 
 CREATE TABLE "kit_operations" (
   "operation_id" TEXT,
@@ -154,17 +155,6 @@ CREATE TABLE "kit_preset_packs" (
   PRIMARY KEY ("preset_pack_id")
 );
 
-CREATE TABLE "kit_resource_draft_documents" (
-  "draft_id" TEXT,
-  "revision" INTEGER NOT NULL DEFAULT 1,
-  "yaml" TEXT NOT NULL,
-  "assets_json" TEXT NOT NULL DEFAULT '[]',
-  "sdk_state_json" TEXT NOT NULL DEFAULT '{"resources":[]}',
-  "proof_json" TEXT,
-  PRIMARY KEY ("draft_id"),
-  FOREIGN KEY ("draft_id") REFERENCES "kit_resource_drafts" ("draft_id") ON DELETE CASCADE
-);
-
 CREATE TABLE "kit_resource_drafts" (
   "draft_id" TEXT,
   "owner" TEXT NOT NULL,
@@ -183,7 +173,18 @@ CREATE TABLE "kit_resource_drafts" (
   CHECK (phase IN ('editable','executing','uncertain','succeeded'))
 );
 
-CREATE UNIQUE INDEX "idx_resource_drafts_active_owner" ON "kit_resource_drafts" ("owner") WHERE status != 'published' OR cleanup_pending = 1;
+CREATE UNIQUE INDEX "idx_resource_drafts_active_owner" ON "kit_resource_drafts" ("owner") WHERE phase IN ('editable', 'executing') OR cleanup_pending = 1;
+
+CREATE TABLE "kit_resource_draft_documents" (
+  "draft_id" TEXT,
+  "revision" INTEGER NOT NULL DEFAULT 1,
+  "yaml" TEXT NOT NULL,
+  "assets_json" TEXT NOT NULL DEFAULT '[]',
+  "sdk_state_json" TEXT NOT NULL DEFAULT '{"resources":[]}',
+  "proof_json" TEXT,
+  PRIMARY KEY ("draft_id"),
+  FOREIGN KEY ("draft_id") REFERENCES "kit_resource_drafts" ("draft_id") ON DELETE CASCADE
+);
 
 CREATE TABLE "kit_retired_directory_drafts" (
   "draft_id" TEXT,
@@ -257,6 +258,22 @@ CREATE INDEX "idx_debug_sessions_project" ON "kit_sessions" ("purpose", "subject
 
 CREATE INDEX "idx_sessions_subject" ON "kit_sessions" ("purpose", "subject_id", "created_at");
 
+CREATE TABLE "kit_templates" (
+  "template_id" TEXT,
+  "name" TEXT NOT NULL,
+  "remote_agent_id" TEXT NOT NULL,
+  "remote_agent_name" TEXT NOT NULL,
+  "config_json" TEXT NOT NULL,
+  "created_at" TEXT NOT NULL,
+  "version" INTEGER NOT NULL DEFAULT 1,
+  "updated_at" TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY ("template_id"),
+  UNIQUE ("name"),
+  CHECK (version > 0)
+);
+
+CREATE INDEX "idx_templates_created" ON "kit_templates" ("created_at", "template_id");
+
 CREATE TABLE "kit_template_listings" (
   "template_id" TEXT,
   "catalog_id" TEXT NOT NULL,
@@ -275,22 +292,6 @@ CREATE TABLE "kit_template_versions" (
   FOREIGN KEY ("template_id") REFERENCES "kit_templates" ("template_id") ON DELETE CASCADE,
   CHECK (version > 0)
 );
-
-CREATE TABLE "kit_templates" (
-  "template_id" TEXT,
-  "name" TEXT NOT NULL,
-  "remote_agent_id" TEXT NOT NULL,
-  "remote_agent_name" TEXT NOT NULL,
-  "config_json" TEXT NOT NULL,
-  "created_at" TEXT NOT NULL,
-  "version" INTEGER NOT NULL DEFAULT 1,
-  "updated_at" TEXT NOT NULL DEFAULT '',
-  PRIMARY KEY ("template_id"),
-  UNIQUE ("name"),
-  CHECK (version > 0)
-);
-
-CREATE INDEX "idx_templates_created" ON "kit_templates" ("created_at", "template_id");
 
 CREATE TABLE "kit_uploaded_files" (
   "file_id" TEXT,

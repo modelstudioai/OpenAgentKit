@@ -31,10 +31,14 @@ const unlimited: UsageLimitConfig = {
 	daily_active_seconds: null,
 };
 /** 模版条目 fixture：catalog slug 与 setup 的会话 agentSlug 同名，限额外部数据最少。 */
+function entryId(db: Awaited<ReturnType<typeof openDatabase>>) {
+	const row = db.prepare("SELECT id FROM catalog_agents WHERE slug = 'agent' AND deleted_at IS NULL").get();
+	return typeof row?.id === "string" ? row.id : undefined;
+}
 async function listing(db: Awaited<ReturnType<typeof openDatabase>>) {
 	const catalog = new CatalogService(createSqliteDatabase(db));
 	const templates = new TemplateCatalogService(createSqliteDatabase(db));
-	await catalog.create({ slug: "agent", display_name: "模版条目", remote_agent_id: "remote-x" });
+	const entry = await catalog.create({ slug: "agent", display_name: "模版条目", remote_agent_id: "remote-x" });
 	const created = await templates.createInitialVersion({
 		name: "客服模版",
 		remote_agent_id: "remote-x",
@@ -49,7 +53,9 @@ async function listing(db: Awaited<ReturnType<typeof openDatabase>>) {
 		vault_ids: [],
 		category: "general",
 	});
-	await templates.linkCatalog(created.template_id, (await catalog.getBySlug("agent"))!.id);
+	await templates.linkCatalog(created.template_id, entry.id);
+	db.prepare("UPDATE kit_sessions SET catalog_entry_id = ? WHERE agent_slug = 'agent'").run(entry.id);
+	db.prepare("UPDATE kit_session_usage SET catalog_entry_id = ? WHERE agent_slug = 'agent'").run(entry.id);
 	return created.template_id;
 }
 function detail(id: string, input = 0, output = 0, seconds = 0): GatewaySessionInfo {
@@ -94,7 +100,7 @@ async function setup() {
 		);
 	}
 	async function session(id = "s", owner = "member_a") {
-		await index.create({ sessionId: id, subjectId: owner, agentSlug: "agent" });
+		await index.create({ sessionId: id, subjectId: owner, agentSlug: "agent", catalogEntryId: entryId(db) });
 		details.set(id, detail(id));
 		events.set(id, []);
 	}
@@ -689,7 +695,7 @@ describe("成员月度 Session 用量准入", () => {
 		await f.run("first");
 		f.complete();
 		await f.service.member("member_a"); // 触发采集：条目日账与成员日账同步入账。
-		expect(await f.store.agentDayTotals("agent", "2026-10-31")).toEqual({ tokens: 200, active_seconds: 2 });
+		expect(await f.store.agentDayTotals(entryId(f.db)!, "2026-10-31")).toEqual({ tokens: 200, active_seconds: 2 });
 		await expect(f.run("second")).rejects.toMatchObject({
 			code: "quota_exceeded",
 			details: { scope: "template", period: "day", day: "2026-10-31", limit: 200 },
@@ -740,7 +746,9 @@ describe("成员月度 Session 用量准入", () => {
 		f.complete("s", 300, 200, 5);
 		await f.service.member("member_a"); // 条目日账 2026-11-02：300 tokens / 3s
 		f.db
-			.prepare("INSERT INTO kit_usage_limit_agent_days (agent_slug, day, tokens, active_seconds) VALUES (?, ?, ?, ?)")
+			.prepare(
+				"INSERT INTO kit_usage_limit_agent_days (catalog_entry_id, day, tokens, active_seconds) VALUES (?, ?, ?, ?)",
+			)
 			.run("rogue-entry", "2026-11-01", 999, 9); // 非模版上架条目：任何视角都不计入
 		const trend = await f.service.templateDailyTrend(templateId, 7);
 		expect(trend).toMatchObject({ days: 7, from_day: "2026-10-27", to_day: "2026-11-02", since_day: "2026-10-30" });

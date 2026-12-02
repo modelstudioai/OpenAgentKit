@@ -3,7 +3,7 @@ import { Column, Entity, PrimaryColumn } from "typeorm";
 @Entity("kit_usage_limit_agent_days")
 export class KitUsageLimitAgentDaysEntity {
 	@PrimaryColumn("text")
-	declare agent_slug: string;
+	declare catalog_entry_id: string;
 
 	@PrimaryColumn("text")
 	declare day: string;

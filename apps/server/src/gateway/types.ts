@@ -28,7 +28,12 @@ import type {
 	SessionThreadsResponse,
 	SessionUsage,
 } from "@openagentkit/sdk/protocol";
-import type { ModelUsagePage, ModelUsageRequest, ToolUsagePage, ToolUsageRequest } from "@openagentpack/sdk";
+import type {
+	UsageSummaryRequest,
+	UsageSummaryResponse,
+	UsageTrendRequest,
+	UsageTrendResponse,
+} from "@openagentpack/sdk";
 
 export interface GatewaySessionInfo {
 	session_id: string;
@@ -225,10 +230,10 @@ export interface ProviderGateway {
 	listRemoteVaults(): Promise<RemoteVault[]>;
 	/** 仅元数据校验；不存在或已归档返回 null。 */
 	getRemoteVault(vaultId: string): Promise<RemoteVault | null>;
-	/** Provider 侧模型用量明细（app-control usage.listModelUsage），scope 由管理服务组装。 */
-	listModelUsage(request: ModelUsageRequest, options?: { signal?: AbortSignal }): Promise<ModelUsagePage>;
-	/** Provider 侧工具调用明细（app-control usage.listToolUsage），scope 由管理服务组装。 */
-	listToolUsage(request: ToolUsageRequest, options?: { signal?: AbortSignal }): Promise<ToolUsagePage>;
+	/** Provider 侧累计用量与明细，按会话或智能体维度查询。 */
+	getUsageSummary(request: UsageSummaryRequest, options?: { signal?: AbortSignal }): Promise<UsageSummaryResponse>;
+	/** Provider 侧用量分桶趋势。 */
+	getUsageTrend(request: UsageTrendRequest, options?: { signal?: AbortSignal }): Promise<UsageTrendResponse>;
 	/** 显式查看详情时查询密钥元数据，绝不返回密钥值。 */
 	getRemoteVaultDetail(vaultId: string): Promise<RemoteVaultDetail | null>;
 }

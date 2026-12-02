@@ -114,7 +114,7 @@ async function exerciseBackend(backend?: { driver: "mysql" | "postgres"; url?: s
 		const path = `/api/admin/templates/${template.template_id}`;
 		const listingInput = { display_name: input.name };
 		const plan = await data<PlanResponse>(await request(`${path}/listing/plan`, admin, "POST", listingInput), 200);
-		const agent = await data<{ slug: string }>(
+		const agent = await data<{ slug: string; id: string }>(
 			await request(`${path}/listing`, admin, "POST", {
 				...listingInput,
 				plan_id: plan.plan_id,
@@ -316,7 +316,7 @@ async function exerciseBackend(backend?: { driver: "mysql" | "postgres"; url?: s
 				tokens_unknown: expected,
 				active_seconds_unknown: expected,
 			});
-			expect(await limits.agentTotals(agent.slug, month)).toMatchObject({
+			expect(await limits.agentTotals(agent.id, month)).toMatchObject({
 				tokens_unknown: expected,
 				active_seconds_unknown: expected,
 			});
@@ -352,7 +352,7 @@ async function exerciseBackend(backend?: { driver: "mysql" | "postgres"; url?: s
 			await limits.observe(sessionId, counters, readingAt);
 			await limits.settle(sessionId, key);
 			expect(await limits.totals(memberId, bucket)).toMatchObject({ tokens: 5, active_seconds: 1.5 });
-			expect(await limits.agentTotals(agent.slug, bucket)).toMatchObject({ tokens: 5, active_seconds: 1.5 });
+			expect(await limits.agentTotals(agent.id, bucket)).toMatchObject({ tokens: 5, active_seconds: 1.5 });
 		}
 		await account(now, "january");
 		await account("2040-02-01T00:00:00.000Z", "february");

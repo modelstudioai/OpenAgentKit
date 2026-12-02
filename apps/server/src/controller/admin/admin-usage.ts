@@ -1,13 +1,11 @@
 import { Controller, Inject } from "@nestjs/common";
 import {
-	ModelUsagePageSchema,
-	ModelUsageSortBySchema,
 	TemplateSessionsPageSchema,
 	TemplateUsagePageSchema,
 	TemplateUsageTrendSchema,
-	ToolUsagePageSchema,
-	ToolUsageSortBySchema,
-	UsageToolSourceSchema,
+	UsageGranularitySchema,
+	UsageSummarySchema,
+	UsageTrendSchema,
 } from "@openagentkit/sdk/protocol";
 import type { KitRequest } from "../../http/request.ts";
 import { defineRoute, KitInput, KitRoute } from "../../http/routes.ts";
@@ -22,9 +20,6 @@ const usageTelemetryCommonQuery = {
 	/** 传 session_id 时按会话口径查询（scope=session，忽略时间区间与 agent_id，按会话自身窗口统计）。 */
 	session_id: z.string().min(1).max(128).optional(),
 	agent_id: z.string().min(1).max(128).optional(),
-	page_no: z.coerce.number().int().min(1).optional(),
-	page_size: z.coerce.number().int().min(1).max(100).optional(),
-	sort_order: z.enum(["asc", "desc"]).optional(),
 };
 
 const getUsageTemplatesRoute = defineRoute({
@@ -89,43 +84,38 @@ const getUsageTemplatesByTemplateIdSessionsRoute = defineRoute({
 	},
 });
 
-const getUsageModelUsageRoute = defineRoute({
+const getUsageSummaryRoute = defineRoute({
 	method: "get",
-	path: "/api/admin/usage/model-usage",
+	path: "/api/admin/usage/summary",
 	tags: ["admin"],
-	request: {
-		query: z.object({
-			...usageTelemetryCommonQuery,
-			model_name: z.string().min(1).max(128).optional(),
-			sort_by: ModelUsageSortBySchema.optional(),
-		}),
-	},
+	request: { query: z.object(usageTelemetryCommonQuery) },
 	responses: {
 		200: {
-			description: "Provider 侧模型用量明细（workspace scope，workspace_ids 来自服务端配置）；默认统计最近 7 天",
-			content: { "application/json": { schema: z.object({ data: ModelUsagePageSchema }) } },
+			description: "按会话、智能体或全部模版关联的智能体汇总用量，返回总量及模型和工具明细",
+			content: { "application/json": { schema: z.object({ data: UsageSummarySchema }) } },
 		},
 		...errors,
 	},
 });
 
-const getUsageToolUsageRoute = defineRoute({
+const getUsageTrendRoute = defineRoute({
 	method: "get",
-	path: "/api/admin/usage/tool-usage",
+	path: "/api/admin/usage/trend",
 	tags: ["admin"],
 	request: {
 		query: z.object({
-			...usageTelemetryCommonQuery,
-			source: UsageToolSourceSchema.optional(),
-			tool_name: z.string().min(1).max(128).optional(),
-			sort_by: ToolUsageSortBySchema.optional(),
+			start_time: usageTelemetryCommonQuery.start_time,
+			end_time: usageTelemetryCommonQuery.end_time,
+			agent_id: usageTelemetryCommonQuery.agent_id,
+			granularity: UsageGranularitySchema.optional(),
 		}),
 	},
 	responses: {
 		200: {
-			description: "Provider 侧工具调用明细（workspace scope，workspace_ids 来自服务端配置）；默认统计最近 7 天",
-			content: { "application/json": { schema: z.object({ data: ToolUsagePageSchema }) } },
+			description: "按 UTC+8 分桶返回指定智能体或全部模版关联智能体的用量趋势",
+			content: { "application/json": { schema: z.object({ data: UsageTrendSchema }) } },
 		},
+		502: { ...errors[400], description: "Provider 趋势分页或查询失败" },
 		...errors,
 	},
 });
@@ -175,25 +165,15 @@ export class AdminUsageController {
 export class AdminProviderUsageController {
 	constructor(@Inject(ProviderAdminService) private readonly providerAdmin: ProviderAdminService) {}
 
-	/**
-	 * 按时间范围查询服务端所配置工作空间的模型用量明细。
-	 *
-	 * @param request - 查询可指定 `session_id`，或用 `start_time`、`end_time`、`agent_id` 限定范围，可按 `model_name` 筛选，按 `sort_by`、`sort_order` 排序，用 `page_no`、`page_size` 分页。
-	 * @return 200，`data` 包含模型用量 `items`、记录数、调用总数及分页信息。
-	 */
-	@KitRoute(getUsageModelUsageRoute)
-	async getUsageModelUsage(@KitInput() request: KitRequest<typeof getUsageModelUsageRoute>) {
-		return request.json({ data: await this.providerAdmin.modelUsage(request.query) }, 200);
+	/** 指定会话时按自身窗口汇总。省略会话和智能体时按模版关联的智能体聚合。 */
+	@KitRoute(getUsageSummaryRoute)
+	async getUsageSummary(@KitInput() request: KitRequest<typeof getUsageSummaryRoute>) {
+		return request.json({ data: await this.providerAdmin.usageSummary(request.query) }, 200);
 	}
 
-	/**
-	 * 按时间范围查询服务端所配置工作空间的工具调用明细。
-	 *
-	 * @param request - 查询可指定 `session_id`，或用 `start_time`、`end_time`、`agent_id` 限定范围，可按 `source`、`tool_name` 筛选，按 `sort_by`、`sort_order` 排序，用 `page_no`、`page_size` 分页。
-	 * @return 200，`data` 包含工具调用 `items`、记录数、调用总数及分页信息。
-	 */
-	@KitRoute(getUsageToolUsageRoute)
-	async getUsageToolUsage(@KitInput() request: KitRequest<typeof getUsageToolUsageRoute>) {
-		return request.json({ data: await this.providerAdmin.toolUsage(request.query) }, 200);
+	/** 缺省按天聚合，服务端读取完整趋势分页。 */
+	@KitRoute(getUsageTrendRoute)
+	async getUsageTrend(@KitInput() request: KitRequest<typeof getUsageTrendRoute>) {
+		return request.json({ data: await this.providerAdmin.usageTrend(request.query) }, 200);
 	}
 }

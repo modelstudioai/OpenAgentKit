@@ -1,6 +1,7 @@
 import { Check, Column, Entity, Index } from "typeorm";
 
 @Entity("kit_sessions")
+@Index("idx_sessions_entry", ["catalog_entry_id"])
 @Index("idx_debug_sessions_project", ["purpose", "subject_id", "project_name", "agent_key", "created_at"])
 @Index("idx_sessions_subject", ["purpose", "subject_id", "created_at"])
 @Check("purpose IN ('experience', 'admin_debug')")
@@ -62,4 +63,7 @@ export class KitSessionsEntity {
 
 	@Column("text", { nullable: true })
 	declare message_files_json: string | null;
+
+	@Column("text", { nullable: true })
+	declare catalog_entry_id: string | null;
 }

@@ -1209,7 +1209,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 本人未归档体验会话关联的全部智能体 slug */
+                /** @description 本人未归档体验会话关联的未软删条目 slug */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -1274,6 +1274,7 @@ export interface paths {
                     limit?: number;
                     page_token?: string;
                     include_archived?: "true" | "false";
+                    active_entry_only?: "true";
                     q?: string;
                 };
                 header?: never;
@@ -4373,7 +4374,12 @@ export interface paths {
                                                 covered_sessions: number;
                                             };
                                         };
-                                        agents: string[];
+                                        agents: {
+                                            slug: string;
+                                            catalog_entry_id?: string | null;
+                                            display_name: string | null;
+                                            deleted?: boolean;
+                                        }[];
                                         refreshed_at?: string;
                                         /** @enum {string} */
                                         refresh_status: "idle" | "refreshing" | "partial" | "failed";
@@ -4429,7 +4435,12 @@ export interface paths {
                                                 covered_sessions: number;
                                             };
                                         };
-                                        agents: string[];
+                                        agents: {
+                                            slug: string;
+                                            catalog_entry_id?: string | null;
+                                            display_name: string | null;
+                                            deleted?: boolean;
+                                        }[];
                                         refreshed_at?: string;
                                         /** @enum {string} */
                                         refresh_status: "idle" | "refreshing" | "partial" | "failed";
@@ -4570,7 +4581,12 @@ export interface paths {
                                                 covered_sessions: number;
                                             };
                                         };
-                                        agents: string[];
+                                        agents: {
+                                            slug: string;
+                                            catalog_entry_id?: string | null;
+                                            display_name: string | null;
+                                            deleted?: boolean;
+                                        }[];
                                         refreshed_at?: string;
                                         /** @enum {string} */
                                         refresh_status: "idle" | "refreshing" | "partial" | "failed";
@@ -6789,6 +6805,7 @@ export interface paths {
                                 remote_agent_id: string;
                                 /** @enum {string} */
                                 listing_status: "listed" | "unlisted";
+                                deleted?: boolean;
                                 session_count: number;
                                 deleted_session_count: number;
                                 metrics: {
@@ -7115,314 +7132,6 @@ export interface paths {
                                 member_username: string;
                             }[];
                             next_cursor?: string;
-                        };
-                    };
-                };
-                /** @description invalid_request */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description 管理端未认证 */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description not_found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description conflict */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description confirmation_required（上下架等破坏性动作缺确认令牌） */
-                428: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/admin/usage/model-usage": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: {
-                    start_time?: number | null;
-                    end_time?: number | null;
-                    session_id?: string;
-                    agent_id?: string;
-                    page_no?: number;
-                    page_size?: number;
-                    sort_order?: "asc" | "desc";
-                    model_name?: string;
-                    sort_by?: "call_count" | "failed_count" | "input_tokens" | "output_tokens";
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Provider 侧模型用量明细（workspace scope，workspace_ids 来自服务端配置）；默认统计最近 7 天 */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            data: {
-                                items: {
-                                    workspace_id: string;
-                                    model_name: string;
-                                    call_count: number;
-                                    failed_count: number;
-                                    tokens: {
-                                        input_tokens: number;
-                                        output_tokens: number;
-                                        cache_read_tokens: number;
-                                        cache_creation_tokens: number;
-                                        total_tokens: number;
-                                        cache_hit_ratio: number;
-                                    };
-                                }[];
-                                total: number;
-                                total_call_count: number;
-                                page_no: number;
-                                page_size: number;
-                                data_updated_at: number;
-                            };
-                        };
-                    };
-                };
-                /** @description invalid_request */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description 管理端未认证 */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description not_found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description conflict */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description confirmation_required（上下架等破坏性动作缺确认令牌） */
-                428: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/admin/usage/tool-usage": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: {
-                    start_time?: number | null;
-                    end_time?: number | null;
-                    session_id?: string;
-                    agent_id?: string;
-                    page_no?: number;
-                    page_size?: number;
-                    sort_order?: "asc" | "desc";
-                    source?: "builtin" | "mcp" | "custom";
-                    tool_name?: string;
-                    sort_by?: "call_count" | "failed_count";
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Provider 侧工具调用明细（workspace scope，workspace_ids 来自服务端配置）；默认统计最近 7 天 */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            data: {
-                                items: {
-                                    workspace_id: string;
-                                    tool_name: string;
-                                    source: string;
-                                    call_count: number;
-                                    failed_count: number;
-                                }[];
-                                total: number;
-                                total_call_count: number;
-                                page_no: number;
-                                page_size: number;
-                                data_updated_at: number;
-                            };
                         };
                     };
                 };
@@ -10413,7 +10122,12 @@ export interface paths {
                                             covered_sessions: number;
                                         };
                                     };
-                                    agents: string[];
+                                    agents: {
+                                        slug: string;
+                                        catalog_entry_id?: string | null;
+                                        display_name: string | null;
+                                        deleted?: boolean;
+                                    }[];
                                     refreshed_at?: string;
                                     /** @enum {string} */
                                     refresh_status: "idle" | "refreshing" | "partial" | "failed";
@@ -10597,7 +10311,12 @@ export interface paths {
                                                 covered_sessions: number;
                                             };
                                         };
-                                        agents: string[];
+                                        agents: {
+                                            slug: string;
+                                            catalog_entry_id?: string | null;
+                                            display_name: string | null;
+                                            deleted?: boolean;
+                                        }[];
                                         refreshed_at?: string;
                                         /** @enum {string} */
                                         refresh_status: "idle" | "refreshing" | "partial" | "failed";
@@ -10764,7 +10483,12 @@ export interface paths {
                                             covered_sessions: number;
                                         };
                                     };
-                                    agents: string[];
+                                    agents: {
+                                        slug: string;
+                                        catalog_entry_id?: string | null;
+                                        display_name: string | null;
+                                        deleted?: boolean;
+                                    }[];
                                     refreshed_at?: string;
                                     /** @enum {string} */
                                     refresh_status: "idle" | "refreshing" | "partial" | "failed";
@@ -10880,6 +10604,7 @@ export interface paths {
             parameters: {
                 query?: {
                     agent_slug?: string;
+                    catalog_entry_id?: string;
                     refresh?: "1";
                 };
                 header?: never;
@@ -10926,7 +10651,12 @@ export interface paths {
                                         covered_sessions: number;
                                     };
                                 };
-                                agents: string[];
+                                agents: {
+                                    slug: string;
+                                    catalog_entry_id?: string | null;
+                                    display_name: string | null;
+                                    deleted?: boolean;
+                                }[];
                                 refreshed_at?: string;
                                 /** @enum {string} */
                                 refresh_status: "idle" | "refreshing" | "partial" | "failed";
@@ -11031,6 +10761,7 @@ export interface paths {
             parameters: {
                 query?: {
                     agent_slug?: string;
+                    catalog_entry_id?: string;
                     cursor?: string;
                     limit?: number;
                 };
@@ -12351,7 +12082,12 @@ export interface paths {
                                             covered_sessions: number;
                                         };
                                     };
-                                    agents: string[];
+                                    agents: {
+                                        slug: string;
+                                        catalog_entry_id?: string | null;
+                                        display_name: string | null;
+                                        deleted?: boolean;
+                                    }[];
                                     refreshed_at?: string;
                                     /** @enum {string} */
                                     refresh_status: "idle" | "refreshing" | "partial" | "failed";
@@ -14039,6 +13775,7 @@ export interface paths {
                                 id: string;
                                 /** @enum {string} */
                                 status: "unlisted" | "listed";
+                                deleted?: boolean;
                                 created_at: string;
                                 updated_at: string;
                             };
@@ -22295,7 +22032,12 @@ export interface paths {
                                                 covered_sessions: number;
                                             };
                                         };
-                                        agents: string[];
+                                        agents: {
+                                            slug: string;
+                                            catalog_entry_id?: string | null;
+                                            display_name: string | null;
+                                            deleted?: boolean;
+                                        }[];
                                         refreshed_at?: string;
                                         /** @enum {string} */
                                         refresh_status: "idle" | "refreshing" | "partial" | "failed";
@@ -22353,7 +22095,12 @@ export interface paths {
                                                 covered_sessions: number;
                                             };
                                         };
-                                        agents: string[];
+                                        agents: {
+                                            slug: string;
+                                            catalog_entry_id?: string | null;
+                                            display_name: string | null;
+                                            deleted?: boolean;
+                                        }[];
                                         refreshed_at?: string;
                                         /** @enum {string} */
                                         refresh_status: "idle" | "refreshing" | "partial" | "failed";
@@ -22501,7 +22248,12 @@ export interface paths {
                                                 covered_sessions: number;
                                             };
                                         };
-                                        agents: string[];
+                                        agents: {
+                                            slug: string;
+                                            catalog_entry_id?: string | null;
+                                            display_name: string | null;
+                                            deleted?: boolean;
+                                        }[];
                                         refreshed_at?: string;
                                         /** @enum {string} */
                                         refresh_status: "idle" | "refreshing" | "partial" | "failed";
@@ -22557,7 +22309,12 @@ export interface paths {
                                                 covered_sessions: number;
                                             };
                                         };
-                                        agents: string[];
+                                        agents: {
+                                            slug: string;
+                                            catalog_entry_id?: string | null;
+                                            display_name: string | null;
+                                            deleted?: boolean;
+                                        }[];
                                         refreshed_at?: string;
                                         /** @enum {string} */
                                         refresh_status: "idle" | "refreshing" | "partial" | "failed";
@@ -22700,7 +22457,12 @@ export interface paths {
                                                 covered_sessions: number;
                                             };
                                         };
-                                        agents: string[];
+                                        agents: {
+                                            slug: string;
+                                            catalog_entry_id?: string | null;
+                                            display_name: string | null;
+                                            deleted?: boolean;
+                                        }[];
                                         refreshed_at?: string;
                                         /** @enum {string} */
                                         refresh_status: "idle" | "refreshing" | "partial" | "failed";
@@ -22949,7 +22711,12 @@ export interface paths {
                                                     covered_sessions: number;
                                                 };
                                             };
-                                            agents: string[];
+                                            agents: {
+                                                slug: string;
+                                                catalog_entry_id?: string | null;
+                                                display_name: string | null;
+                                                deleted?: boolean;
+                                            }[];
                                             refreshed_at?: string;
                                             /** @enum {string} */
                                             refresh_status: "idle" | "refreshing" | "partial" | "failed";
@@ -23111,6 +22878,559 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/usage/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    start_time?: number | null;
+                    end_time?: number | null;
+                    session_id?: string;
+                    agent_id?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 按会话、智能体或全部模版关联的智能体汇总用量，返回总量及模型和工具明细 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                query_range?: {
+                                    start_time: string;
+                                    end_time: string;
+                                };
+                                data_updated_at: string | null;
+                                usage: {
+                                    total: {
+                                        input_tokens: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        output_tokens: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        total_tokens: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        cache_read_tokens: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        cache_creation_tokens: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        cache_hit_ratio: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        model_call_count: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        tool_call_count: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        builtin_tool_call_count: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        mcp_tool_call_count: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        custom_tool_call_count: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        turns: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        steps: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        interrupt_error_count: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        model_failed_count: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        tool_failed_count: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        runtime_ms: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                    };
+                                    models: {
+                                        model_name: string | null;
+                                        usage: {
+                                            input_tokens: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            output_tokens: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            total_tokens: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            cache_read_tokens: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            cache_creation_tokens: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            cache_hit_ratio: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            call_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            failed_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                        };
+                                    }[];
+                                    tools: {
+                                        source: string | null;
+                                        tool_name: string | null;
+                                        usage: {
+                                            call_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            failed_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                        };
+                                    }[];
+                                };
+                                coverage?: {
+                                    complete: boolean;
+                                    missing_agent_ids: string[];
+                                };
+                            };
+                        };
+                    };
+                };
+                /** @description invalid_request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端未认证 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description not_found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description confirmation_required（上下架等破坏性动作缺确认令牌） */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/usage/trend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    start_time?: number | null;
+                    end_time?: number | null;
+                    agent_id?: string;
+                    granularity?: "hour" | "day" | "month";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 按 UTC+8 分桶返回指定智能体或全部模版关联智能体的用量趋势 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                query_range: {
+                                    start_time: string;
+                                    end_time: string;
+                                };
+                                data_updated_at: string | null;
+                                /** @enum {string} */
+                                granularity: "hour" | "day" | "month";
+                                points: {
+                                    start_time: string;
+                                    end_time: string;
+                                    usage: {
+                                        total: {
+                                            input_tokens: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            output_tokens: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            total_tokens: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            cache_read_tokens: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            cache_creation_tokens: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            cache_hit_ratio: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            model_call_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            tool_call_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            builtin_tool_call_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            mcp_tool_call_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            custom_tool_call_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            turns: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            steps: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            interrupt_error_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            model_failed_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            tool_failed_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            runtime_ms: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                        };
+                                        models: {
+                                            model_name: string | null;
+                                            usage: {
+                                                input_tokens: {
+                                                    value: number | null;
+                                                    unit: string;
+                                                };
+                                                output_tokens: {
+                                                    value: number | null;
+                                                    unit: string;
+                                                };
+                                                total_tokens: {
+                                                    value: number | null;
+                                                    unit: string;
+                                                };
+                                                cache_read_tokens: {
+                                                    value: number | null;
+                                                    unit: string;
+                                                };
+                                                cache_creation_tokens: {
+                                                    value: number | null;
+                                                    unit: string;
+                                                };
+                                                cache_hit_ratio: {
+                                                    value: number | null;
+                                                    unit: string;
+                                                };
+                                                call_count: {
+                                                    value: number | null;
+                                                    unit: string;
+                                                };
+                                                failed_count: {
+                                                    value: number | null;
+                                                    unit: string;
+                                                };
+                                            };
+                                        }[];
+                                        tools: {
+                                            source: string | null;
+                                            tool_name: string | null;
+                                            usage: {
+                                                call_count: {
+                                                    value: number | null;
+                                                    unit: string;
+                                                };
+                                                failed_count: {
+                                                    value: number | null;
+                                                    unit: string;
+                                                };
+                                            };
+                                        }[];
+                                    };
+                                }[];
+                                has_more: boolean;
+                                next_page_token: string | null;
+                                coverage?: {
+                                    complete: boolean;
+                                    missing_agent_ids: string[];
+                                };
+                            };
+                        };
+                    };
+                };
+                /** @description invalid_request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端未认证 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description not_found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description confirmation_required（上下架等破坏性动作缺确认令牌） */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description Provider 趋势分页或查询失败 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;

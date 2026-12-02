@@ -153,16 +153,35 @@
     "source": "version"
   },
   {
-    "id": "035_oidc_member_onboarding",
+    "id": "035_release_uncertain_drafts",
     "source": "version",
     "steps": true
   },
   {
-    "id": "036_member_cookie_sessions",
+    "id": "036_catalog_template_soft_delete",
     "source": "version"
   },
   {
-    "id": "037_update_kit_oidc_login_flows_149cd0ec",
+    "id": "037_soft_delete_identity_reuse",
+    "source": "version",
+    "steps": true
+  },
+  {
+    "id": "038_usage_entry_identity",
+    "source": "version",
+    "steps": true
+  },
+  {
+    "id": "039_oidc_member_onboarding",
+    "source": "version",
+    "steps": true
+  },
+  {
+    "id": "040_member_cookie_sessions",
+    "source": "version"
+  },
+  {
+    "id": "041_update_kit_oidc_login_flows_149cd0ec",
     "source": "version"
   }
 ]

@@ -1,7 +1,8 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { type CatalogAgentView, KitError } from "@openagentkit/sdk/protocol";
-import { Not } from "typeorm";
+import { IsNull, Not } from "typeorm";
 import { CatalogAgentsEntity } from "../../entity/tables/catalog-agents.entity.ts";
+import { KitTemplateListingsEntity } from "../../entity/tables/kit-template-listings.entity.ts";
 import { StoreDatabase } from "../../store/database.ts";
 
 export interface CatalogRow {
@@ -28,6 +29,7 @@ export interface CatalogRow {
 	status: string;
 	created_at: string;
 	updated_at: string;
+	deleted_at: string | null;
 }
 
 /**
@@ -39,7 +41,10 @@ export type CatalogEntryInput = {
 	display_name: string;
 	remote_agent_id: string;
 } & Partial<
-	Omit<CatalogAgentView, "id" | "slug" | "status" | "created_at" | "updated_at" | "display_name" | "remote_agent_id">
+	Omit<
+		CatalogAgentView,
+		"id" | "slug" | "status" | "created_at" | "updated_at" | "display_name" | "remote_agent_id" | "deleted"
+	>
 >;
 
 /** 去掉 undefined 键：避免 `{...current, ...patch}` 把已有值抹成 undefined。 */
@@ -116,6 +121,7 @@ function toView(row: CatalogRow): CatalogAgentView {
 		status: row.status as CatalogAgentView["status"],
 		created_at: row.created_at,
 		updated_at: row.updated_at,
+		...(row.deleted_at ? { deleted: true } : {}),
 	};
 }
 
@@ -151,13 +157,19 @@ export class CatalogService {
 
 	async list(): Promise<CatalogAgentView[]> {
 		const rows = await this.db.read((manager) =>
-			manager.find(CatalogAgentsEntity, { order: { ordering: "ASC", created_at: "ASC" } }),
+			manager.find(CatalogAgentsEntity, {
+				where: { deleted_at: IsNull() },
+				order: { ordering: "ASC", created_at: "ASC" },
+			}),
 		);
 		return (rows as CatalogRow[]).map(toView);
 	}
 	async listed(): Promise<CatalogAgentView[]> {
 		const rows = await this.db.read((manager) =>
-			manager.find(CatalogAgentsEntity, { where: { status: "listed" }, order: { ordering: "ASC", created_at: "ASC" } }),
+			manager.find(CatalogAgentsEntity, {
+				where: { status: "listed", deleted_at: IsNull() },
+				order: { ordering: "ASC", created_at: "ASC" },
+			}),
 		);
 		return (rows as CatalogRow[]).map(toView);
 	}
@@ -166,7 +178,15 @@ export class CatalogService {
 		return row ? toView(row as CatalogRow) : null;
 	}
 	async getBySlug(slug: string): Promise<CatalogAgentView | null> {
-		const row = await this.db.read((manager) => manager.findOneBy(CatalogAgentsEntity, { slug }));
+		const row = await this.db.read((manager) =>
+			manager
+				.createQueryBuilder(CatalogAgentsEntity, "catalog")
+				.where({ slug })
+				.orderBy("CASE WHEN catalog.deleted_at IS NULL THEN 0 ELSE 1 END", "ASC")
+				.addOrderBy("catalog.updated_at", "DESC")
+				.limit(1)
+				.getOne(),
+		);
 		return row ? toView(row as CatalogRow) : null;
 	}
 	async insert(view: CatalogAgentView) {
@@ -177,10 +197,15 @@ export class CatalogService {
 			listed_at: view.status === "listed" ? new Date().toISOString() : null,
 		};
 		await this.db.transaction(async () => {
-			if (await this.getBySlug(view.slug)) throw new KitError("conflict", "ID 已存在，请使用其他 ID");
-			if (await this.db.read((manager) => manager.existsBy(CatalogAgentsEntity, { display_name: view.display_name })))
+			const owner = await this.getBySlug(view.slug);
+			if (owner && !owner.deleted) throw new KitError("conflict", "ID 已存在，请使用其他 ID");
+			if (
+				await this.db.read((manager) =>
+					manager.existsBy(CatalogAgentsEntity, { display_name: view.display_name, deleted_at: IsNull() }),
+				)
+			)
 				throw new KitError("conflict", "展示名已存在，请使用其他展示名");
-			const inserted = await this.db.insertEntityIfAbsent(CatalogAgentsEntity, row, ["slug"]);
+			const inserted = await this.db.insertEntityIfAbsent(CatalogAgentsEntity, row);
 			if (!inserted) throw new KitError("conflict", "ID 已存在，请使用其他 ID");
 		});
 	}
@@ -188,22 +213,26 @@ export class CatalogService {
 	async update(id: string, patch: Partial<CatalogAgentView>) {
 		return this.db.transaction(async () => {
 			const current = await this.get(id);
-			if (!current) return null;
+			if (!current || current.deleted) return null;
 			const next: CatalogAgentView = { ...current, ...patch, id, updated_at: new Date().toISOString() };
 			if (
 				current.display_name !== next.display_name &&
 				(await this.db.read((manager) =>
-					manager.existsBy(CatalogAgentsEntity, { display_name: next.display_name, id: Not(id) }),
+					manager.existsBy(CatalogAgentsEntity, { display_name: next.display_name, id: Not(id), deleted_at: IsNull() }),
 				))
 			) {
 				throw new KitError("conflict", "展示名已存在，请使用其他展示名");
 			}
 			const listedAt = current.status !== "listed" && next.status === "listed" ? next.updated_at : null;
 			const row = writableFields(next);
-			await this.db.write((manager) =>
-				manager.update(CatalogAgentsEntity, { id }, { ...row, ...(listedAt ? { listed_at: listedAt } : {}) }),
+			const updated = await this.db.write((manager) =>
+				manager.update(
+					CatalogAgentsEntity,
+					{ id, deleted_at: IsNull() },
+					{ ...row, ...(listedAt ? { listed_at: listedAt } : {}) },
+				),
 			);
-			return next;
+			return updated.affected ? next : null;
 		});
 	}
 
@@ -226,7 +255,8 @@ export class CatalogService {
 		return this.db.transaction(async () => {
 			const { slug, ...display } = input;
 			const existing = await this.getBySlug(slug);
-			if (existing) return (await this.update(existing.id, definedOnly(display))) as CatalogAgentView;
+			if (existing && !existing.deleted)
+				return (await this.update(existing.id, definedOnly(display))) as CatalogAgentView;
 			return this.create(input);
 		});
 	}
@@ -244,8 +274,19 @@ export class CatalogService {
 		return await this.update(existing.id, { status });
 	}
 
-	async remove(id: string): Promise<boolean> {
-		const result = await this.db.write((manager) => manager.delete(CatalogAgentsEntity, { id }));
+	async markDeleted(id: string): Promise<boolean> {
+		const now = new Date().toISOString();
+		const result = await this.db.write((manager) =>
+			manager.update(CatalogAgentsEntity, { id, deleted_at: IsNull() }, { deleted_at: now, updated_at: now }),
+		);
 		return Boolean(result.affected);
+	}
+
+	async markDeletedAndDetachListing(id: string): Promise<boolean> {
+		return this.db.transaction(async () => {
+			if (!(await this.markDeleted(id))) return false;
+			await this.db.write((manager) => manager.delete(KitTemplateListingsEntity, { catalog_id: id }));
+			return true;
+		});
 	}
 }

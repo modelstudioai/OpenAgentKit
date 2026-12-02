@@ -18,7 +18,7 @@ const getSessionAgentsRoute = defineRoute({
 	tags: ["kit"],
 	responses: {
 		200: {
-			description: "本人未归档体验会话关联的全部智能体 slug",
+			description: "本人未归档体验会话关联的未软删条目 slug",
 			content: { "application/json": { schema: SessionAgentsPageSchema } },
 		},
 		...errors,
@@ -66,6 +66,7 @@ export class SessionDirectoryController {
 		return request.json(
 			await this.kitSessions.listPage(request.identity.subjectId, {
 				agentSlug: query.agent_slug,
+				activeEntryOnly: query.active_entry_only === "true",
 				limit: query.limit,
 				pageToken: query.page_token,
 				includeArchived: query.include_archived !== "false",

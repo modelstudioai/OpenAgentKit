@@ -18,9 +18,8 @@
 - 所有响应 `{ data }` 或 `{ error: { code, message, details? } }`；分页统一
   `{ data, next_page_token }`，cursor 是**不透明字符串**，不得转成数字页码。
 - 数据面 `/api/kit/*` 走终端用户 Identity（`subjectId`），控制面 `/api/admin/*` 走
-  管理员令牌。业务 API 按服务器认证模式校验 Bearer。只有显式 `KIT_AUTH_MODE=anonymous`
-  才允许无 Bearer 的匿名身份。无效 Bearer 返回 401。`member_` 前缀保留给 Kit 成员，
-  兼容外部 JWT 的 `sub` 禁用此前缀。
+  管理员令牌。受保护的业务 API 校验 Kit 密码登录签发的成员 Bearer 或已绑定的 Keycloak access token。
+  缺少凭据或 Bearer 无效返回 401。
 - Session 消息发送、stream 与审批 GET/POST 要求 `x-kit-protocol-version: 3.0.0`（接受 3.x），
   缺失或混版返回 409。`after` 是 Kit 传输游标，与 Provider `event_id/after_id` 分离。
 - 时间戳一律 ISO-8601 UTC。ID 一律透传 Provider 原值，kit 不自造 ID（除 catalog /
@@ -68,7 +67,7 @@
 | `auth.completeOidcOnboarding` | `POST /api/kit/auth/oidc/onboarding` | 使用当前 Keycloak Bearer。传 `{action:"bind",username,password}` 验证已有成员，或传 `{action:"skip"}` 创建仅 SSO 成员。成功返回身份、成员和企业令牌有效期，客户端随后发起兑换。绑定冲突 409，验密限流 429 | ✅ |
 | `auth.completeConfidentialOidcOnboarding` | `POST /api/kit/auth/oidc/onboarding` | 机密客户端在相同操作体中附加 `state`，凭临时 Cookie 完成待绑定身份并签发 Kit Cookie，响应为登录会话视图 | ✅ |
 
-- 独立服务默认 `KIT_AUTH_MODE=member`。macOS / Linux 的开发入口可自动启用本地 OIDC。
+- 配置 Keycloak 时默认启用企业和密码登录。未配置的独立服务默认使用成员密码登录。macOS / Linux 的开发入口可自动启用本地 OIDC。
   体验页配置缺少 auth 时按必须登录处理。
 - `KIT_KEYCLOAK_ENABLED=false` 关闭 Keycloak 接入。配置为 `oidc` 的部署按 `member` 模式启动，
   `auth.oidc` 省略，Console 停用企业绑定。
@@ -113,8 +112,8 @@
 | --- | --- | --- | --- |
 | `agents.list` | `GET /api/kit/agents` | 已上架 Catalog Entry 列表（slug/展示名/图标/描述/开场白/示例问题/主题/能力） | ✅ |
 | `agents.get` | `GET /api/kit/agents/:slug` | 单个已上架条目；未上架 404；懒读取远端 Agent 资源投影 `resources`（tools/skills/mcp_servers，仅成员侧展示），Provider 失败时省略该字段；目录记忆配置投影 `memory_stores`（仅名称/描述，无库 ID、权限或条目），未配置或读取失败时省略 | ✅ |
-| `sessions.agents.list` | `GET /api/kit/session-agents` | 当前 subjectId 的全部未归档体验会话关联的智能体 slug，返回 `{data:string[]}`；按各组最近活动倒序，不受会话单页数量限制，不依赖 Catalog 上架状态，不包含其他身份、调试会话或仅有归档的组；只读本地索引，不查询 Provider | ✅ |
-| `sessions.list` | `GET /api/kit/sessions` | 当前 subjectId 的体验会话摘要，`?agent_slug=&limit=&page_token=&include_archived=&q=`；按 `COALESCE(last_event_at,created_at)`、`session_id` 双字段倒序分页，返回 `{data,next_page_token}`。`limit` 为 1..200（缺省 50），`include_archived=false` 在分页前排除归档，缺省仍包含归档。`q` 为 1..100 字符关键词，在分页前按标题、智能体 slug 及当前 Catalog 展示名过滤，只覆盖本人体验会话索引。游标绑定身份、智能体筛选、归档条件及关键词，条件不匹配或游标无效返回 400；最后一页返回 null。仅查询运营索引，不读取事件正文。`last_event_at` 由发消息推进，订阅水合与归档仅同步状态，点开回看不改排序；运行态由完整事件账本和受理中的 pending turn 共同投影，重复的旧 idle 不得结束新回合。共享泵在订阅者离开后继续跟踪 running 回合到终态；仅对没有上游泵的存量 running 行在 2 分钟后兜底对账，详情 idle 仍需历史投影确认非 running，同一会话 60 秒内不重复探测，失败保留原值，最终一致 | ✅ |
+| `sessions.agents.list` | `GET /api/kit/session-agents` | 当前 subjectId 的未归档体验会话中，与未软删目录条目 ID 关联的 slug，返回 `{data:string[]}`；包含已下架的条目，按各组最近活动倒序，全量读取本地索引 | ✅ |
+| `sessions.list` | `GET /api/kit/sessions` | 当前 subjectId 的体验会话摘要，`?agent_slug=&active_entry_only=true&limit=&page_token=&include_archived=&q=`；按 `COALESCE(last_event_at,created_at)`、`session_id` 双字段倒序分页，返回 `{data,next_page_token}`。`limit` 为 1..200（缺省 50），`include_archived=false` 在分页前排除归档，缺省仍包含归档。`active_entry_only=true` 须同时提供 `agent_slug`，分组只读取该 slug 当前未软删条目 ID 绑定的会话。`q` 为 1..100 字符关键词，在分页前按标题、智能体 slug 及会话关联的当前 Catalog 展示名过滤。游标绑定身份、智能体筛选、归档条件、关键词及分组条目 ID，条件不匹配或游标无效返回 400；最后一页返回 null。仅查询运营索引，不读取事件正文。`last_event_at` 由发消息推进，订阅水合与归档仅同步状态，点开回看不改排序；运行态由完整事件账本和受理中的 pending turn 共同投影，重复的旧 idle 不得结束新回合。共享泵在订阅者离开后继续跟踪 running 回合到终态；仅对没有上游泵的存量 running 行在 2 分钟后兜底对账，详情 idle 仍需历史投影确认非 running，同一会话 60 秒内不重复探测，失败保留原值，最终一致 | ✅ |
 | `sessions.create` | `POST /api/kit/sessions` | `{ agent_slug, title?, files? }` → 建 Provider Session 并落本地索引；`files` 为已上传附件，服务层在建会话后经运行时挂载进 sandbox（创建载荷不带文件——创建时 file_resource 回显成功但沙箱不物化，实测 2026-11-03；mount_path 省略时按 `/mnt/session/uploads/<文件名>` 解析，重名自动 `-2`；挂载失败回滚已挂载并删除刚建会话），详情回显 `files`；已有会话追加挂载走 `sessions.messages.send` 的 `attachments`。provider wire 形状与沙箱物化矩阵见 `docs/research/bailian-session-file-mount.md` | ✅ |
 | `sessions.get` | `GET /api/kit/sessions/:sessionId` | 会话详情 + 归属校验（非本人 404，不泄露存在性）；含挂载的 `files`（本地索引为权威，运行时挂载 provider 不回显），Provider 返回时含累计 `usage` 与秒单位 `stats`，缺失不补零 | ✅ |
 | `sessions.artifacts.list` | `GET /api/kit/sessions/:sessionId/artifacts` | Provider Files API 按 `scope_id=sessionId` 返回 Agent 生成物（PDF/TTF/TXT 等），归属校验（非本人 404）；返回 `{data:[{file_id,filename,content_type?,size?}]}`，不读事件正文。SSE 事件中的 `artifact` 仍由 Chat 投影展示，两者按 `file_id` 合并 | ✅ |
@@ -122,20 +121,20 @@
 | `sessions.plan` | `POST /api/kit/sessions/:sessionId/plan` | `{ action: archive\|delete }` → `{ plan_id, confirm_token, destructive, expires_at, diff }`；会话级破坏性动作的第一段 | ✅ |
 | `sessions.archive` | `POST /api/kit/sessions/:sessionId/archive` | `{ plan_id, confirm_token }` → 归档；空令牌 400、伪造/重放令牌 428 | ✅ |
 | `sessions.delete` | `DELETE /api/kit/sessions/:sessionId` | `{ plan_id, confirm_token }` → 删除 Provider 会话 + 本地索引；同上闸门。真实本地成员的 experience 会话必须先确认执行结束并持久化用量快照，失败 409 提示重试；已删除快照继续计入成员统计 | ✅ |
-| `sessions.messages.send` | `POST /api/kit/sessions/:sessionId/messages` | `{ text, skills?, client_message_id?, attachments? }` → 发送并触发流式。`skills` 为技能 token 授权名单（ADR-0016，从正文输入标记派生）：发送服务层在 mock/live 共用路径上把名单内技能名的 `/name` 输入标记转为协议 token `[使用 Skill:name]`（未授权名原样保留，无 skills 不改写），详见 `docs/protocol.md` 技能 token 节。`attachments` 非空时先经 SDK 公开 API 运行时挂载进 sandbox 再发送（发送失败自动卸载回滚；未就绪 409 `conflict` 可重试；非本人上传 404），详见 `docs/protocol.md`。订阅就绪及工具审批校验后，本地成员检查月度与日度 Token/执行时长，超限 403 `quota_exceeded`（月度 details 含 metric/month/limit/used/remaining/reset_at，日度含 period:"day"/day/reset_at，其余同），指标不可确认或上一轮未结束返回 409。随后记录 1 Turn，匿名/JWT 仍检查 Credits；前置拒绝不写账本，成功受理的 `client_message_id` 重放不重复发送或计量 | ✅ |
+| `sessions.messages.send` | `POST /api/kit/sessions/:sessionId/messages` | `{ text, skills?, client_message_id?, attachments? }` → 发送并触发流式。会话关联的智能体已删除或 slug 无目录行（旧硬删孤儿）时 403 `forbidden`（会话保留只读，可回看历史）；下架未删不受影响。`skills` 为技能 token 授权名单（ADR-0016，从正文输入标记派生）：发送服务层在 mock/live 共用路径上把名单内技能名的 `/name` 输入标记转为协议 token `[使用 Skill:name]`（未授权名原样保留，无 skills 不改写），详见 `docs/protocol.md` 技能 token 节。`attachments` 非空时先经 SDK 公开 API 运行时挂载进 sandbox 再发送（发送失败自动卸载回滚；未就绪 409 `conflict` 可重试；非本人上传 404），详见 `docs/protocol.md`。订阅就绪及工具审批校验后，本地成员检查月度与日度 Token/执行时长，超限 403 `quota_exceeded`（月度 details 含 metric/month/limit/used/remaining/reset_at，日度含 period:"day"/day/reset_at，其余同），指标不可确认或上一轮未结束返回 409。随后记录 1 Turn；前置拒绝不写账本，成功受理的 `client_message_id` 重放不重复发送或计量 | ✅ |
 | `sessions.interrupt` | `POST /api/kit/sessions/:sessionId/interrupt` | 中断当前 Turn | ✅ |
 | `sessions.events.list` | `GET /api/kit/sessions/:sessionId/events` | 完整快照历史分页，`?after_id=&limit=&page_token=` | ✅ |
 | `sessions.threads.list` | `GET /api/kit/sessions/:sessionId/threads` | 子 Agent 线程摘要分页，`?limit=&page_token=`；校验本人 experience Session，SDK 查询并按绑定版本补充 Agent 名称 | ✅ |
 | `sessions.threads.events` | `GET /api/kit/sessions/:sessionId/threads/:threadId/events` | 子 Agent 完整快照事件分页，最新在前；`?limit=&page_token=`；仅接受 `sthr_*`，与 Session 一起交给 Provider 校验 | ✅ |
 | `sessions.stream` | `GET /api/kit/sessions/:sessionId/stream` | 协议 3.0 实时 SSE，`?after=` 续传实时变更，失效后通过 `sessions.events.list` 加载历史 | ✅ |
 | `sessions.tool-approvals.list` | `GET /api/kit/sessions/:sessionId/tool-approvals` | 当前 requires_action、批次、待办调用与请求详情；归属检查，历史请求不自动激活 | ✅ |
-| `sessions.tool-approvals.respond` | `POST /api/kit/sessions/:sessionId/tool-approvals` | `{ batch_id, call_id, result: allow/deny, deny_message? }`；单项决策，原因最多 200 字符；实时校验，过期/重复 409。本地成员 allow 还检查该轮开始月的限额，deny 不受额度阻止；提交成功不等于执行成功 | ✅ |
+| `sessions.tool-approvals.respond` | `POST /api/kit/sessions/:sessionId/tool-approvals` | `{ batch_id, call_id, result: allow/deny, deny_message? }`；单项决策，原因最多 200 字符；会话原绑定的条目已软删或丢失时返回 403，过期或重复返回 409。本地成员 allow 还检查该轮开始月的限额，deny 不受额度阻止；执行结果由 Provider 事件确认 | ✅ |
 | `files.upload` | `POST /api/kit/files` | multipart（字段名 `file`）上传附件 → `{ file_id, filename, size }`；记录当前 subjectId，只有本人可挂载；黑名单扩展名（`.mjs`，实测 provider 415 拒绝）返回 400 `invalid_request`；超过 `KIT_UPLOAD_MAX_BYTES`（默认 20 MiB）返回 413 | ✅ |
 | `files.status` | `GET /api/kit/files/:fileId` | 本人上传附件的安全扫描状态 → `{ file_id, status, available }`（`checking → available`，实测 15~20s）；越权 / 非本人上传 404。客户端在上传后轮询到 `available` 再发送，服务端发送前的扫描闸门保留为兜底 | ✅ |
 | `files.download` | `GET /api/kit/files/:fileId/download` | 鉴权代理下载：本人上传文件可直接下载；Artifact 须带 `?session_id=`，验证本人 Session 的 Provider 事件历史确有该文件，或它出现在该会话的 Files 产物清单（`scope_id=sessionId`）中；越权 / 无归属证据 404，屏蔽预签名 URL | ✅ |
 | `plaza.get` | `GET /api/kit/plaza` | 广场视图：已上架条目 + 每条目 `stats{mine,turns_30d,last_used_at}` + 顶层 `featured[]`/`popular[]`/`categories[]`；`?category=&q=` 过滤；popular 无用量数据时回退 ordering | ✅ |
-| `quota.get` | `GET /api/kit/quota` | 匿名/JWT 的兼容月度 Credits；本地成员只返回 Turn 运营计数，Credits 限额为不限量，应使用 `usageLimits.get` 查询有效限额；`?days=`（1..400，缺省 30）指定 `daily` 逐日 Turns 窗口（年维度热力一次查询近 53 周） | ✅ |
-| `usageLimits.get` | `GET /api/kit/usage-limits` | 当前本地成员 `{data: MemberUsageLimitView}`（含 `daily` 逐日增量供每日用量热力及 `day_state` 今日限额状态；`?days=`（1..400，缺省 30）指定 daily 窗口长度，含今天 UTC 零值补全）；匿名/JWT 返回 `{data:null}`，失败不得解释为非成员；禁止缓存 | ✅ |
+| `quota.get` | `GET /api/kit/quota` | 旧身份的兼容月度 Credits 口径；当前成员返回 Turn 运营计数，Credits 限额为不限量，应使用 `usageLimits.get` 查询有效限额；`?days=`（1..400，缺省 30）指定 `daily` 逐日 Turns 窗口（年维度热力一次查询近 53 周） | ✅ |
+| `usageLimits.get` | `GET /api/kit/usage-limits` | 当前本地成员 `{data: MemberUsageLimitView}`（含 `daily` 逐日增量供每日用量热力及 `day_state` 今日限额状态；`?days=`（1..400，缺省 30）指定 daily 窗口长度，含今天 UTC 零值补全）；受保护接口要求有效成员身份，失败不得解释为非成员；禁止缓存 | ✅ |
 | `quota.requests.create` | `POST /api/kit/quota/requests` | 提交提额申请 `{requested_credits, reason?}`；已有 pending 时 409 `request_pending` | ✅ |
 | `quota.requests.list` | `GET /api/kit/quota/requests` | 我的申请历史 | ✅ |
 
@@ -150,8 +149,8 @@ SDK/CLI 自身的目录能力不受影响；Kit 只提供下面的 YAML 批次�
 
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
-| `resourceDrafts.active` | `GET /api/admin/resource-drafts/active` | 当前管理员未完成或待清理批次，返回 `{data:ResourceDraftView\|null}`；清理完成后为 null，失败与结果未知时仍返回同一批次 | ✅ |
-| `resourceDrafts.create` | `POST /api/admin/resource-drafts` | 幂等获取或创建本人唯一未完成批次，返回 `{data:ResourceDraftView}`（200）。新建空 YAML 声明与 SDK state，不创建源码目录，也不复制主项目声明或旧 state；旧目录记录只归档，不进入活动批次；仅管理员可写 | ✅ |
+| `resourceDrafts.active` | `GET /api/admin/resource-drafts/active` | 返回本人可编辑、执行中或成功后待清理的活跃批次 `{data:ResourceDraftView\|null}`。待核对的终态批次按原 ID 读取 | ✅ |
+| `resourceDrafts.create` | `POST /api/admin/resource-drafts` | 幂等获取或创建本人唯一活跃批次，返回 `{data:ResourceDraftView}`（200）。新批次初始化独立的空 YAML 声明和空 SDK state。历史批次按原 ID 查询。仅管理员可写 | ✅ |
 | `resourceDrafts.get` | `GET /api/admin/resource-drafts/:draftId` | 获取本人批次、已持久化资源绑定与服务端决定的 recovery_action（replan/read_result/finalize/none）；已发布且清理完成后仍可读回执，非本人返回 404；不返回本地路径、源码、SDK state 或凭据 | ✅ |
 | `resourceDrafts.finalize` | `POST /api/admin/resource-drafts/:draftId/finalize` | 仅根据已持久化且批次 revision 匹配的 SDK 成功证明补全回执或重试本地清理；不再次执行 Provider 发布。缺成功凭证或结果未知为 409，不能仅凭 state 中已有 ID 标记成功 | ✅ |
 | `resourceDrafts.discard` | `POST /api/admin/resource-drafts/:draftId/discard` | 退出向导丢弃本人尚未开始远端发布的批次，返回 `{data:{discarded:boolean}}`。等待在途本地调用结束、作废计划并释放暂存，安全清理本批数据库声明与独立上传暂存后删除草稿记录；不调用 Provider 删除。缺失/已删除或 published 返回 false；非本人 404；发布执行中或结果不明为 409 且 `error.details.reason=publication_unresolved`。本地清理失败返回错误并保留可重试记录；重复旧 ID 请求不影响新批次 | ✅ |
@@ -213,7 +212,9 @@ Vault 值只留在批次内存，声明仅保存随机引用；不写全局环�
 Plan/确认令牌绑定批次、主体、当前修订号与声明及上传内容。执行前核对 SDK 计划后才写远端，
 只管理本批新内容；导入未修改的远端资源继续按引用使用。SDK 完整成功后先保存独立成功证明，
 再验证六类绑定、保存最小回执并清理配置、state 和上传；Agent 必须有具体正整数版本。
-部分成功或结果不明保留现场并禁止重发，重启不自动继续执行；只有明确未写远端的失败可以重新 Plan。
+部分成功或结果不明保留现场并禁止重发。待核对的终态批次释放当前管理员的活跃位置。
+管理端确认本次发布失败后提示失败并重置表单，下一次发布独立生成计划和确认令牌。
+明确未写远端的失败批次可通过接口重新 Plan 或丢弃，当前发布页会丢弃该草稿后重置表单。重启只恢复持久状态。
 回执持久化后清理失败使用 published/cleanup_pending=true，只重试收尾，不重新发布或重建声明。
 
 旧目录批次由迁移原样归档至 kit_retired_directory_drafts，原目录保留；旧批次不再通过运行接口读取或执行。
@@ -282,8 +283,8 @@ Agent 显式版本按版本读取，旧记录版本仅作只读展示，不能�
 | `templates.update` | `PUT /api/admin/templates/:templateId` | `TemplateUpdateInput`：编辑或应用历史版本的完整配置（含必填 `category`）加当前 `base_version`；复核资源后原子追加版本并同步关联 Catalog，返回最新 `TemplateView`；版本或名称冲突 409、不存在 404，auditor 禁写 | ✅ |
 | `templates.listing.plan` | `POST /api/admin/templates/:templateId/listing/plan` | `TemplateListingInput`：`{display_name}`，复核模版引用并返回 `PlanResponse`；不写入 Catalog，计划绑定主体、模版、展示名及目标条目状态 | ✅ |
 | `templates.listing.confirm` | `POST /api/admin/templates/:templateId/listing` | `TemplateListingRequest`：展示名及 `plan_id/confirm_token`，显式确认后原子创建或重新上架关联条目，返回 `CatalogAgentView`；缺少或无效确认 428，冲突 409，auditor 禁写 | ✅ |
-| `templates.delete.plan` | `POST /api/admin/templates/:templateId/delete/plan` | 无请求体，返回 `PlanResponse`；只读列出删除模版全部版本及关联 Catalog 的影响，绑定主体、目标、当前版本和关联条目快照；不访问 Provider | ✅ |
-| `templates.delete` | `DELETE /api/admin/templates/:templateId` | `ApplyRequest` 确认令牌；原子删除模版、全部历史、关联关系及关联 Catalog，返回 `{data:{deleted:true}}`；缺少/无效令牌 428、快照漂移 409、不存在 404，auditor 禁写 | ✅ |
+| `templates.delete.plan` | `POST /api/admin/templates/:templateId/delete/plan` | 无请求体，返回 `PlanResponse`；只读列出软删模版及关联 Catalog 的影响（标记删除；配置、历史版本与用量保留），绑定主体、目标、当前版本和关联条目快照；不访问 Provider | ✅ |
+| `templates.delete` | `DELETE /api/admin/templates/:templateId` | `ApplyRequest` 确认令牌；软删：同一事务标记模版与关联 Catalog 的 `deleted_at`，不改上下架状态，配置/版本/关联行与用量账本保留，返回 `{data:{deleted:true}}`；缺少/无效令牌 428、快照漂移 409、不存在（含已删）404，auditor 禁写 | ✅ |
 
 - 名称去首尾空白后 1–64 字符，在模版目录内精确比较唯一；不会覆盖同名记录。
 - `category` 复用 `PlazaCategorySchema`，允许 `general/writing/coding/data/other`；新建与更新
@@ -351,10 +352,13 @@ Agent 显式版本按版本读取，旧记录版本仅作只读展示，不能�
 - 删除允许已上架与未上架模版；后台自动准备只读计划，弹窗正常正文固定为「是否删除该模版」，
   不显示模版名、`plan.diff` 或影响摘要，用户一次显式确认后执行。失败可在原弹窗展示错误与
   重试入口；重新准备计划成功后仍需显式确认，不自动执行删除。
-  模版与其全部历史、关联关系及 Catalog 条目在同一事务删除；不删除 Session、远端 Agent、
-  环境、文件、记忆或密钥库。既有会话仍由原归属与 Provider 合同控制，新会话入口不再可用。
-  一次性令牌绑定管理员、模版及当前配置/关联 Catalog 快照，修改版本、上下架或目录变动后
-  旧计划返回 409；跨主体/目标或重放拒绝执行。计划和删除不依赖 Provider 在线。
+  模版与关联 Catalog 条目在同一事务软删（标记 `deleted_at`，迁移 `036/037`）：配置、全部
+  历史版本与关联行保留，管理面（列表/详情/版本/编辑/上架/删除计划）按不存在处理（404），
+  用量区继续展示并带「已删除」标记；不删除 Session、远端 Agent、环境、文件、记忆或密钥库。
+  既有会话仍由原归属与 Provider 合同控制，新会话入口不再可用（条目软删后员工端不可见）。
+  模版名的唯一约束排除已删行，软删后可重建同名模版；一次性令牌绑定管理员、模版及当前
+  配置/关联 Catalog 快照，修改版本、上下架或目录变动后旧计划返回 409；跨主体/目标或
+  重放按不存在处理。计划和删除不依赖 Provider 在线。
 
 ### 上架目录（Catalog）
 
@@ -368,13 +372,20 @@ Agent 显式版本按版本读取，旧记录版本仅作只读展示，不能�
 | `catalog.listing.plan` | `POST /api/admin/agents/:slug/plan` | `{action: "listing", status}` 或 `{action: "delete"}` → `{plan_id, confirm_token, diff, destructive, expires_at}` | ✅ |
 | `catalog.setListing` | `PATCH /api/admin/agents/:slug` | `{status, plan_id, confirm_token}` 上/下架；缺令牌 `400`、伪造/重放 `428`（红线：上下架必须 plan → 确认） | ✅ |
 | `catalog.update` | `PUT /api/admin/agents/:slug` | 改展示信息与体验页配置（展示名/描述/图标/开场白/示例问题/能力/主题/可见性/排序/版本绑定/环境/文件/记忆/密钥库）；`agent_version` 与 `remote_environment_id` 省略保留、`null` 清除对应覆盖；改名与其他条目重名返回 `409 conflict`，保留自身原名可保存；**status 不在此路径改**，body 里夹带也忽略 | ✅ |
-| `catalog.delete` | `DELETE /api/admin/agents/:slug` | 删条目，需 `{plan_id, confirm_token}`（plan 的 `action:"delete"`）；缺令牌 `400`、伪造 `428`、条目不存在 `404`。只删 kit 目录，Provider 上的 Agent 与已有会话不受影响 | ✅ |
+| `catalog.delete` | `DELETE /api/admin/agents/:slug` | 在同一事务内软删条目并解除模版上架关联，需 `{plan_id, confirm_token}`（plan 的 `action:"delete"`）；缺令牌 `400`、伪造 `428`、条目不存在（含已删）`404`。Provider Agent、历史会话与用量账本均保留；slug 与展示名释放后可复用，用量区保留展示并带「已删除」标记 | ✅ |
 | `catalog.preview` | — | 体验页预览配置；当前用体验页 `?agent=<slug>` 深链代替 | 🚧 未实现 |
 | `catalog.embed` | — | 生成嵌入代码片段（widget） | 📅 后续 |
 
 目录 ID 对应 API 的 `slug` 字段，长度为 3–64 位；首尾必须为英文字母或数字，中间还允许
 下划线与连字符。英文字母允许大小写，原样保存并区分大小写，支持直接使用 Provider 的
 `agent_...` ID；已有小写连字符 ID 继续有效。创建后 ID 不可修改。
+
+软删释放身份（迁移 `037`）。`slug` 的唯一约束与展示名冲突检查都排除已删行，
+删除后可新建同 slug 或同名条目。模版限额和逐日账按稳定的 `catalog_entry_id` 计量，
+旧账迁移规则见[协议](./protocol.md#session-月度限额)。
+员工端会话分组按会话绑定的条目 ID 展示未软删条目的历史，包含已下架的条目。
+已软删条目和无法确认归属的旧会话仍可通过会话列表、搜索与「最近」回看；
+新消息及工具审批决定返回 403。同 slug 重建后按新条目独立分组。
 
 展示名按原字符串精确比较，范围包含已上架与未上架条目。历史同名数据不自动改名或删除，
 仍可保留原名修改其他信息，但新建和改名不能产生新的重名条目。
@@ -434,14 +445,14 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
 | `admin.members.oidcBinding.get` | `GET /api/admin/members/:memberId/oidc-binding` | 查询当前配置的 Realm 绑定，返回 `{data:{issuer,sub,member_id,bound_at}}` 或 `{data:null}`；admin 和 auditor 可读 | ✅ |
 | `admin.members.oidcBinding.put` | `PUT /api/admin/members/:memberId/oidc-binding` | `{sub}` 绑定已有成员；同一绑定重复提交幂等，成员或 Keycloak 用户已有其他绑定返回 409；仅 admin 可写 | ✅ |
 | `admin.members.oidcBinding.delete` | `DELETE /api/admin/members/:memberId/oidc-binding` | 解绑当前 Realm，幂等 204；撤销该绑定的访问权并关闭对应 SSE；仅 admin 可写 | ✅ |
-| `admin.members.usage` | `GET /api/admin/members/:memberId/usage` | `{data: MemberUsageSummary}`；可选 `agent_slug` 筛选，`refresh=1` 强制调度后台刷新并立即返回当前缓存与进度；管理员与 auditor 可读 | ✅ |
-| `admin.members.sessions` | `GET /api/admin/members/:memberId/sessions` | 成员会话累计用量明细，含已删除快照；`?agent_slug=&cursor=&limit=`，limit 默认 20、最多 100；返回 `{data,next_cursor?}`；汇总不受明细分页大小限制 | ✅ |
-| `admin.usage.templates` | `GET /api/admin/usage/templates` | 以模版为主键聚合体验会话用量：只统计从该模版上架条目发起的会话（跨成员、含已删除）；模版全量返回，0 会话也出现，行含 `remote_agent_id`（模版绑定智能体，控制台用它按 agent_id 过滤模型/工具用量明细）；与成员用量的 `agent_slug` 明细同口径。读取即登记新会话并按成员后台补采，返回当前缓存；管理员与 auditor 可读 | ✅ |
+| `admin.members.usage` | `GET /api/admin/members/:memberId/usage` | `{data: MemberUsageSummary}`；可选 `agent_slug` 和 `catalog_entry_id` 筛选。`refresh=1` 强制调度后台刷新并立即返回当前缓存与进度；管理员与 auditor 可读 | ✅ |
+| `admin.members.sessions` | `GET /api/admin/members/:memberId/sessions` | 成员会话累计用量明细，含已删除快照；可选 `agent_slug`、`catalog_entry_id`、`cursor`、`limit`，limit 默认 20、最多 100；返回 `{data,next_cursor?}`；汇总不受明细分页大小限制 | ✅ |
+| `admin.usage.templates` | `GET /api/admin/usage/templates` | 以模版为主键聚合体验会话用量：只统计从该模版上架条目发起的会话（跨成员、含已删除）；模版全量返回（含已软删模版，行带 `deleted` 标记），0 会话也出现，行含 `remote_agent_id`（模版绑定智能体，控制台用它按 agent_id 过滤模型/工具用量明细）；与成员用量的 `agent_slug` 明细同口径；`?search=` 过滤模版名/智能体名/模版 ID。读取即登记新会话并按成员后台补采，返回当前缓存；管理员与 auditor 可读 | ✅ |
 | `admin.usage.templateSessions` | `GET /api/admin/usage/templates/:templateId/sessions` | 模版会话用量明细（跨成员、含已删除快照）；`?cursor=&limit=`，limit 默认 20、最多 100；行附带成员 `member_display_name`/`member_username`；返回 `{data,next_cursor?}`；模版不存在 404 | ✅ |
 | `admin.usage.templateTrend` | `GET /api/admin/usage/templates/daily-trend` | 模版用量逐日趋势（管理端「使用趋势」柱状图）：来自限额账本条目逐日账 `kit_usage_limit_agent_days`，`tokens`=输入+输出 Token 增量、`active_seconds`=执行时长增量，按采集确认日（UTC 日键）归属，自模版限额账本启用起记录、不含更早历史；`?template_id=&days=`，`days` 仅支持 7/14/28（缺省 7），`template_id` 缺省为全部模版条目求和（非模版条目不计入；同一条目被多模版引用时随各模版重复计入，与「全部=各模版求和」一致）；区间零值补全到今天，返回 `{data:{days,from_day,to_day,since_day,data:[{day,tokens,active_seconds}]}}`（`since_day` 为逐日账最早记录日，无记录为 null）；模版不存在 404，管理员与 auditor 可读 | ✅ |
 | `admin.usage.templateLimit.get` / `.put` / `.delete` | `GET` · `PUT` · `DELETE /api/admin/usage/templates/:templateId/usage-limit` | 模版限额（月度与日度，同成员限额口径，主体为该模版上架条目下全部成员合计）；PUT body 为 `UsageLimitConfig`（月度与日度两组字段，未设置覆盖时不限量）；超限发送返回 403 `quota_exceeded`；模版不存在 404，auditor 只读 | ✅ |
-| `admin.usage.modelUsage` | `GET /api/admin/usage/model-usage` | Provider 侧（app-control usage.*）模型用量明细：`{items,total,total_call_count,page_no,page_size,data_updated_at}`，行含 `workspace_id/model_name/call_count/failed_count/tokens`；`?start_time=&end_time=`（毫秒，缺省最近 7 天）+ `agent_id/model_name/page_no/page_size/sort_by/sort_order`；workspace 由服务端凭据配置注入，前端不可传；传 `?session_id=` 时按会话口径（scope=session，忽略时间区间与 agent_id，按会话自身窗口统计）；sdk 网关调百炼、mock 返回演示数据；管理员与 auditor 可读 | ✅ |
-| `admin.usage.toolUsage` | `GET /api/admin/usage/tool-usage` | Provider 侧工具调用明细：行含 `workspace_id/tool_name/source(builtin\|mcp\|custom)/call_count/failed_count`；筛选与分页同 modelUsage（`source/tool_name`、`sort_by` 限 call_count/failed_count）；管理员与 auditor 可读 | ✅ |
+| `admin.usage.summary` | `GET /api/admin/usage/summary` | Provider 侧用量汇总（app-control usage.summary，对应上游 `POST /v1/agentstudio/usage/summary`）：维度由参数决定——传 `session_id` 为 `dimension:"session"`（按会话自身窗口，不传 `time_range`/`granularity`；本地账本已标记删除的会话直接返回零值空汇总、不查询 Provider），传 `agent_id` 为 `dimension:"agent"`，都不传为模版口径：服务端枚举全部模版（含已软删模版）绑定的 `remote_agent_id`（去重），逐个以 `dimension:"agent"` 查询并合并为各模版求和，未绑定模版的智能体不计入，无模版绑定时返回零值汇总；单个智能体查询失败不打挂整个请求，返回已成功部分的合并并在 `data.coverage` 标注 `{complete:false, missing_agent_ids}`（缺省即完整）；`?start_time=&end_time=`（毫秒，缺省最近 7 天）在服务端转成 UTC+8 偏移的 RFC 3339 字符串；返回 `{data:{query_range,data_updated_at,usage:{total,models,tools}}}`，指标统一为 `{value,unit}`（未知为 `null`、已知零值为 `0`；跨智能体合并时任一来源未知即未知，`cache_hit_ratio` 按合并后的 cache_read/input 重算，模型明细按 `model_name` 分组求和、工具明细按 `source`+`tool_name` 分组求和）；模型/工具明细同一次响应返回，无分页、无服务端名称筛选，单次明细合计上限 10 万条；管理员与 auditor 可读 | ✅ |
+| `admin.usage.trend` | `GET /api/admin/usage/trend` | 用量分桶趋势：传 `agent_id` 为 `dimension:"agent"`；都不传为模版口径：服务端枚举全部模版（含已软删模版）绑定的 `remote_agent_id`（去重），逐个以 `dimension:"agent"` 查询并按时间桶合并为各模版求和，未绑定模版的智能体不计入，无模版绑定时返回空点（Provider 侧，对应上游 `POST /v1/agentstudio/usage/trend`；单个智能体查询失败不打挂整个请求，返回已成功部分的合并并在 `data.coverage` 标注 `{complete:false, missing_agent_ids}`，缺省即完整；服务端分页游标缺失仍整体拒绝）；`?start_time=&end_time=`（毫秒，缺省最近 7 天）服务端转 UTC+8 RFC 3339；粒度由 `?granularity=` 参数决定（`hour`/`day`/`month`，缺省 `day`；UTC+8 对齐，上游不支持 session 维度）；无数据的时间桶省略而非补零，合并后按 `start_time` 升序；服务端以 `page_size=100` 逐 agent 聚合全部分页后返回 `{data:{query_range,data_updated_at,granularity,points:[{start_time,end_time,usage:{total,models,tools}}],has_more,next_page_token}}`（`has_more` 恒为 `false`；`page_token` 15 分钟过期（上游 410）时清空聚合从第一页整轮重查一次）；管理员与 auditor 可读 | ✅ |
 
 - `member` 包含 `member_id`、`username`、`display_name`、可选 `email`、`auth_type: local | oidc`、
   `status: active`、`created_at`、`updated_at`。时间均为 ISO-8601 UTC。
@@ -509,14 +520,19 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
   缺失与错误均不能当成零，时长保持秒单位，不读取 SSE 正文推算 token。
 - `MemberUsageSummary` 包含 `session_count`、`deleted_session_count`、各指标
   `metrics.{name}.{value,covered_sessions}`、`refreshed_at?`、`refresh_status` 和
-  `completed_sessions`；`agents` 始终是该成员全部 Agent slug，用于筛选器。
+  `completed_sessions`。`agents` 始终返回该成员全部会话对应的目录候选
+  `{slug, catalog_entry_id, display_name, deleted?}`。同 slug 的新旧条目分别列出，
+  已软删条目仍返回展示名并标记 `deleted: true`。未绑定的候选返回 `catalog_entry_id: null`，
+  名称无法解析时界面显示 slug。
+  指定 `catalog_entry_id` 按条目筛选，显式传 `catalog_entry_id=` 查询未绑定会话，
+  仅传 `agent_slug` 则包含该 slug 的全部会话。
   `refresh_status` 为 `idle | refreshing | partial | failed`。无会话返回 0；存在会话但
   某指标全部未知时 `value=null`，部分已知时只汇总已知值并附覆盖数。上次采集成功但本次失败
   可以保留旧数值，成员列表与详情均须同时显示状态和采集时间；即使 coverage 完整，也
   不能将 `partial` / `failed` 的旧值显示成已全部更新。
 - 明细包含 `session_id`、`member_id`、`agent_slug`、标题、状态、创建时间、可选 `usage/stats`、
   `captured_at`、`deleted_at`，以及 `pending | complete | partial | failed | not_found`
-  采集状态。游标绑定成员与 Agent 筛选，切换筛选须从第一页开始；汇总与明细使用相同筛选。
+  采集状态。游标绑定成员、slug 和条目筛选，切换筛选须从第一页开始；汇总与明细使用相同筛选。
   翻页失败时保留本次目标页码与错误，禁用使用旧游标的继续前翻；重试读取同一目标页。
   重试与前后翻页必须保持页码、游标与会话明细对应。
 - 统计只关联本地目录中真实存在的成员与 experience 会话，不包含匿名、外部 JWT、管理员
@@ -569,7 +585,7 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
 
 以下服务端接口保留兼容；管理员端「用量」展示 Session 用量及 Token/执行时长限额，不提供
 Credits 政策、审批、override 或加油包操作。本地成员使用新月度限额，不受这些 Credits 配置
-控制；匿名/JWT 的 Credits 展示、申请和限制保留原合同。
+控制。匿名/JWT 的 Credits 记录沿用历史口径。
 
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |

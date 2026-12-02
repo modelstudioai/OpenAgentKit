@@ -49,7 +49,8 @@ export interface KitServices {
 		| "upsert"
 		| "updateBySlug"
 		| "setStatus"
-		| "remove"
+		| "markDeleted"
+		| "markDeletedAndDetachListing"
 	>;
 	sessionIndex: Pick<
 		SessionIndexService,

@@ -47,6 +47,13 @@ function pageQuery(
 	return query;
 }
 
+function applyUsageFilter<E extends ObjectLiteral>(query: SelectQueryBuilder<E>, options: MemberUsageQuery) {
+	if (options.agent_slug) query.andWhere("u.agent_slug = :slug", { slug: options.agent_slug });
+	if (options.catalog_entry_id === "") query.andWhere("u.catalog_entry_id IS NULL");
+	else if (options.catalog_entry_id !== undefined)
+		query.andWhere("u.catalog_entry_id = :entryId", { entryId: options.catalog_entry_id });
+}
+
 function selectMetrics<E extends ObjectLiteral>(query: SelectQueryBuilder<E>) {
 	for (const key of SESSION_USAGE_METRICS) {
 		query.addSelect(`SUM(u.${key})`, key).addSelect(`COUNT(u.${key})`, `${key}_count`);
@@ -86,7 +93,7 @@ export class MemberUsageService {
 	async summary(memberId: string, options: MemberUsageQuery = {}) {
 		await this.prepare(memberId);
 		await this.schedule(memberId, options.refresh === "1");
-		return await this.summarizeMember(memberId, options.agent_slug, this.jobs.get(memberId)?.startedAt);
+		return await this.summarizeMember(memberId, options, this.jobs.get(memberId)?.startedAt);
 	}
 
 	async list(memberId: string, options: MemberSessionsQuery) {
@@ -102,6 +109,10 @@ export class MemberUsageService {
 
 	isMemberSession(...args: Parameters<typeof this.snapshots.isMemberSession>) {
 		return this.snapshots.isMemberSession(...args);
+	}
+
+	async isDeletedSession(sessionId: string) {
+		return Boolean((await this.snapshots.get(sessionId))?.deleted_at);
 	}
 
 	async hasFinalSnapshot(sessionId: string) {
@@ -218,7 +229,7 @@ export class MemberUsageService {
 
 	private async summarizeMember(
 		memberId: string,
-		agentSlug?: string,
+		options: MemberUsageQuery,
 		refreshStartedAt?: string,
 	): Promise<MemberUsageSummary> {
 		type Totals = Record<string, number | null> & {
@@ -245,22 +256,32 @@ export class MemberUsageService {
 				: "u.attempted_at IS NOT NULL";
 			query.addSelect(`SUM(CASE WHEN ${attempted} THEN 1 ELSE 0 END)`, "completed");
 			if (refreshStartedAt) query.setParameter("refreshStartedAt", refreshStartedAt);
-			if (agentSlug) query.andWhere("u.agent_slug = :agentSlug", { agentSlug });
+			applyUsageFilter(query, options);
 			const counts = (await selectMetrics(query).getRawOne<Totals>())!;
 			const agents = await manager
 				.createQueryBuilder(KitSessionUsageEntity, "u")
-				.select("u.agent_slug", "agent_slug")
+				.select("u.agent_slug", "slug")
+				.addSelect("u.catalog_entry_id", "catalog_entry_id")
+				.addSelect("c.display_name", "display_name")
+				.addSelect("c.deleted_at IS NOT NULL", "deleted")
 				.distinct(true)
+				.leftJoin(CatalogAgentsEntity, "c", "c.id = u.catalog_entry_id")
 				.where({ member_id: memberId })
-				.orderBy("u.agent_slug")
-				.getRawMany<{ agent_slug: string }>();
+				.orderBy("slug")
+				.addOrderBy("u.catalog_entry_id")
+				.getRawMany<{
+					slug: string;
+					catalog_entry_id: string | null;
+					display_name: string | null;
+					deleted: boolean | number;
+				}>();
 			return { counts, agents };
 		});
 		return {
 			session_count: counts.total,
 			deleted_session_count: counts.deleted,
 			metrics: this.metricSummary(counts, counts.total),
-			agents: agents.map(({ agent_slug }) => agent_slug),
+			agents: agents.map(({ deleted, ...agent }) => ({ ...agent, ...(deleted ? { deleted: true as const } : {}) })),
 			...(counts.refreshed ? { refreshed_at: counts.refreshed } : {}),
 			completed_sessions: counts.completed ?? 0,
 			refresh_status: this.refreshStatus(counts, Boolean(refreshStartedAt)),
@@ -275,6 +296,7 @@ export class MemberUsageService {
 			remote_agent_id: string;
 			remote_agent_name: string;
 			listing_status: "listed" | "unlisted";
+			is_deleted: number;
 			total: number;
 			deleted: number;
 			refreshed: string | null;
@@ -286,13 +308,14 @@ export class MemberUsageService {
 				.addSelect("t.name", "name")
 				.addSelect("t.remote_agent_id", "remote_agent_id")
 				.addSelect("t.remote_agent_name", "remote_agent_name")
+				.addSelect("CASE WHEN t.deleted_at IS NULL THEN 0 ELSE 1 END", "is_deleted")
 				.addSelect("CASE WHEN c.status = 'listed' THEN 'listed' ELSE 'unlisted' END", "listing_status")
 				.addSelect("COUNT(u.session_id)", "total")
 				.addSelect("COUNT(u.deleted_at)", "deleted")
 				.addSelect("MAX(u.captured_at)", "refreshed")
 				.leftJoin(KitTemplateListingsEntity, "l", "l.template_id = t.template_id")
 				.leftJoin(CatalogAgentsEntity, "c", "c.id = l.catalog_id")
-				.leftJoin(KitSessionUsageEntity, "u", "u.agent_slug = c.slug")
+				.leftJoin(KitSessionUsageEntity, "u", "u.catalog_entry_id = c.id")
 				.groupBy("t.template_id")
 				.addGroupBy("c.status")
 				.orderBy("t.created_at")
@@ -310,6 +333,7 @@ export class MemberUsageService {
 			remote_agent_id: row.remote_agent_id,
 			remote_agent_name: row.remote_agent_name,
 			listing_status: row.listing_status,
+			...(row.is_deleted ? { deleted: true as const } : {}),
 			session_count: row.total,
 			deleted_session_count: row.deleted,
 			...(row.refreshed ? { refreshed_at: row.refreshed } : {}),
@@ -341,13 +365,15 @@ export class MemberUsageService {
 		};
 	}
 
-	private readUsageCursor(token: string | undefined, memberId: string, agentSlug?: string) {
+	private readUsageCursor(memberId: string, options: MemberSessionsQuery) {
+		const token = options.cursor;
 		if (!token) return undefined;
 		try {
 			const value = JSON.parse(Buffer.from(token, "base64url").toString("utf8"));
 			if (
 				value.member_id === memberId &&
-				value.agent_slug === (agentSlug ?? null) &&
+				value.agent_slug === (options.agent_slug ?? null) &&
+				value.catalog_entry_id === options.catalog_entry_id &&
 				typeof value.created_at === "string" &&
 				typeof value.session_id === "string"
 			) {
@@ -381,10 +407,10 @@ export class MemberUsageService {
 	}
 
 	private async memberPage(memberId: string, options: MemberSessionsQuery): Promise<MemberSessionsPage> {
-		const cursor = this.readUsageCursor(options.cursor, memberId, options.agent_slug);
+		const cursor = this.readUsageCursor(memberId, options);
 		const rows = await this.db.read((manager) => {
 			const query = pageQuery(manager, cursor, options.limit).andWhere("u.member_id = :memberId", { memberId });
-			if (options.agent_slug) query.andWhere("u.agent_slug = :slug", { slug: options.agent_slug });
+			applyUsageFilter(query, options);
 			return query.getRawMany<SessionUsageSnapshot>();
 		});
 		const data = rows.slice(0, options.limit).map((row) => this.sessionUsageView(row));
@@ -397,6 +423,7 @@ export class MemberUsageService {
 							JSON.stringify({
 								member_id: memberId,
 								agent_slug: options.agent_slug ?? null,
+								catalog_entry_id: options.catalog_entry_id,
 								session_id: last.session_id,
 								created_at: last.created_at,
 							}),
@@ -432,7 +459,7 @@ export class MemberUsageService {
 			pageQuery(manager, cursor, options.limit)
 				.addSelect("m.display_name", "member_display_name")
 				.addSelect("m.username", "member_username")
-				.innerJoin(CatalogAgentsEntity, "c", "c.slug = u.agent_slug")
+				.innerJoin(CatalogAgentsEntity, "c", "c.id = u.catalog_entry_id")
 				.innerJoin(KitTemplateListingsEntity, "l", "l.catalog_id = c.id")
 				.innerJoin(KitMembersEntity, "m", "m.member_id = u.member_id")
 				.andWhere("l.template_id = :templateId", { templateId })

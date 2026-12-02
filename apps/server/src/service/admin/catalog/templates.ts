@@ -15,7 +15,7 @@ import {
 	TemplateVersionViewSchema,
 	type TemplateView,
 } from "@openagentkit/sdk/protocol";
-import { LessThan, Not } from "typeorm";
+import { IsNull, LessThan, Not } from "typeorm";
 import type { z } from "zod";
 import { redactSecrets } from "../../../config.ts";
 import { KitTemplateVersionsEntity } from "../../../entity/tables/kit-template-versions.entity.ts";
@@ -88,12 +88,15 @@ export class TemplateService {
 	}
 
 	get(templateId: string) {
-		return this.templates.get(templateId);
+		return this.templates.requireActive(templateId);
 	}
 
 	private async currentVersion(templateId: string): Promise<number> {
 		const row = await this.db.read((manager) =>
-			manager.findOne(KitTemplatesEntity, { where: { template_id: templateId }, select: { version: true } }),
+			manager.findOne(KitTemplatesEntity, {
+				where: { template_id: templateId, deleted_at: IsNull() },
+				select: { version: true },
+			}),
 		);
 		if (!row) throw new KitError("not_found", "模版不存在");
 		return row.version;
@@ -164,15 +167,21 @@ export class TemplateService {
 
 	async update(templateId: string, input: TemplateUpdateInput, subject: string) {
 		const { base_version: baseVersion, ...config } = validated(TemplateUpdateInputSchema, input);
-		if ((await this.templates.get(templateId)).version !== baseVersion) {
+		if ((await this.templates.requireActive(templateId)).version !== baseVersion) {
 			throw new KitError("conflict", "模版已有新版本，请刷新后重新编辑");
 		}
 		const prepared = await this.prepareConfig(config);
 		const template = await this.db.transaction(async () => {
-			const current = await this.templates.get(templateId);
+			const current = await this.templates.requireActive(templateId);
 			if (current.version !== baseVersion) throw new KitError("conflict", "模版已有新版本，请刷新后重新编辑");
+			if (prepared.remote_agent_id !== current.remote_agent_id)
+				await this.templates.assertAgentAvailable(prepared.remote_agent_id, templateId);
 			const duplicate = await this.db.read((manager) =>
-				manager.existsBy(KitTemplatesEntity, { name: prepared.name, template_id: Not(templateId) }),
+				manager.existsBy(KitTemplatesEntity, {
+					name: prepared.name,
+					template_id: Not(templateId),
+					deleted_at: IsNull(),
+				}),
 			);
 			if (duplicate) throw new KitError("conflict", "模版名称已存在，请使用其他名称");
 			const version = current.version + 1;
@@ -180,7 +189,7 @@ export class TemplateService {
 			const updated = await this.db.write((manager) =>
 				manager.update(
 					KitTemplatesEntity,
-					{ template_id: templateId, version: baseVersion },
+					{ template_id: templateId, version: baseVersion, deleted_at: IsNull() },
 					{
 						name: prepared.name,
 						remote_agent_id: prepared.remote_agent_id,

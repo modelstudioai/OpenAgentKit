@@ -113,7 +113,14 @@ class MemberModule {}
 		TemplateDeletionService,
 		PresetPackService,
 	],
-	exports: [AdminCatalogService, StaffCatalogService, CatalogResourceService, TemplateService, PresetPackService],
+	exports: [
+		AdminCatalogService,
+		StaffCatalogService,
+		CatalogResourceService,
+		TemplateCatalogService,
+		TemplateService,
+		PresetPackService,
+	],
 })
 class CatalogModule {}
 

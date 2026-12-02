@@ -35,7 +35,7 @@
   "scripts": {
     "build": "pnpm db:render && tsup",
     "dev": "node scripts/dev.mjs",
-    "start": "node --env-file-if-exists=../../.env dist/bin.js",
+    "start": "node dist/bin.js",
     "typecheck": "pnpm db:render && tsc --noEmit",
     "test": "pnpm db:render && vitest run",
     "db:generate": "node --import tsx src/store/migrations/generate.ts",
@@ -53,7 +53,7 @@
     "@nestjs/swagger": "12.1.2",
     "@openagentkit/sdk": "workspace:*",
     "@openagentpack/kit-eval": "workspace:*",
-    "@openagentpack/sdk": "0.10.0",
+    "@openagentpack/sdk": "0.11.0",
     "jose": "6.2.18",
     "jszip": "3.10.2",
     "mysql2": "^3.24.6",

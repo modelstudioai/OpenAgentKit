@@ -4,6 +4,7 @@ import { initialRows, migrationIds } from "./baseline.ts";
 import { currentTables, entityTableSteps } from "./entity-tables.ts";
 import type { MigrationProgram, Schema } from "./metadata/model.ts";
 import { sqliteTableDifference } from "./metadata/sqlite-model.ts";
+import { normalizeLoginHistory } from "./migrations/login-history.ts";
 import { createSqliteDatabase } from "./sqlite.ts";
 
 // esbuild 会把静态 node:sqlite 改写为 sqlite（丢前缀），故用变量间接动态 import 绕过。
@@ -63,10 +64,11 @@ export async function migrateSqliteSchema(db: DatabaseSync, selected?: Migration
 			.map((row) => String(row.id)),
 	);
 	const known = new Set([...migrationIds, ...(selected?.upgrades.map(({ id }) => id) ?? [])]);
-	for (const id of applied) {
+	const { applied: normalized } = normalizeLoginHistory(applied, known);
+	for (const id of normalized) {
 		if (!known.has(id)) throw new Error(`SQLite 迁移记录包含未知版本：${id}`);
 	}
-	if ([...known].some((id) => !applied.has(id))) {
+	if ([...known].some((id) => !normalized.has(id))) {
 		const { upgradeSqlite } = await import("./migrations/sqlite-upgrade.ts");
 		upgradeSqlite(db, applied, selected?.upgrades);
 	}

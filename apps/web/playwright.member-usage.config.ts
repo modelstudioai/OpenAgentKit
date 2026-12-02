@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
+import { oidcEnv } from "./e2e/oidc-env.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const dataDirectory = `${root}/.scratch/member-usage-ui/data-${process.pid}-${Date.now()}`;
@@ -34,8 +35,9 @@ export default defineConfig({
 			timeout: 30_000,
 			reuseExistingServer: false,
 			env: {
+				KIT_ENV_FILE: "off",
 				KIT_GATEWAY: "mock",
-				KIT_AUTH_MODE: "member",
+				...oidcEnv,
 				ADMIN_TOKEN: "e2e-token",
 				KIT_DATA_DIR: dataDirectory,
 				PORT: "8798",

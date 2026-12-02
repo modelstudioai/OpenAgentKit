@@ -22,6 +22,7 @@ export function createGateway(config: ServerConfig, snapshots: SessionUsageSnaps
 		telemetry: {
 			byAgent: () => snapshots.telemetryByAgent(),
 			bySession: (id) => snapshots.telemetryBySession(id),
+			byAgentHour: () => snapshots.telemetryByAgentHour(),
 		},
 	});
 }

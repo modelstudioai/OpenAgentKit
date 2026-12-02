@@ -1,6 +1,7 @@
 import { Column, Entity, Index } from "typeorm";
 
 @Entity("kit_session_usage")
+@Index("idx_session_usage_entry", ["catalog_entry_id"])
 @Index("idx_session_usage_member", ["member_id", "agent_slug", "created_at", "session_id"])
 export class KitSessionUsageEntity {
 	@Column({ type: "text", primary: true, nullable: true })
@@ -56,4 +57,7 @@ export class KitSessionUsageEntity {
 
 	@Column("text", { nullable: true })
 	declare deleted_at: string | null;
+
+	@Column("text", { nullable: true })
+	declare catalog_entry_id: string | null;
 }

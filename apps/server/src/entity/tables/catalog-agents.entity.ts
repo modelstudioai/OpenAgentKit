@@ -1,12 +1,13 @@
-import { Check, Column, Entity } from "typeorm";
+import { Check, Column, Entity, Index } from "typeorm";
 
 @Entity("catalog_agents")
+@Index("idx_catalog_agents_slug_active", ["slug"], { unique: true, where: "deleted_at IS NULL" })
 @Check("agent_version > 0")
 export class CatalogAgentsEntity {
 	@Column({ type: "text", primary: true, nullable: true })
 	declare id: string | null;
 
-	@Column("text", { unique: true })
+	@Column("text")
 	declare slug: string;
 
 	@Column("text")
@@ -74,4 +75,7 @@ export class CatalogAgentsEntity {
 
 	@Column("text", { nullable: true })
 	declare listed_at: string | null;
+
+	@Column("text", { nullable: true })
+	declare deleted_at: string | null;
 }

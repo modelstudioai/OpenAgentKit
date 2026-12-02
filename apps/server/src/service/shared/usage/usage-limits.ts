@@ -330,14 +330,14 @@ export class UsageLimitService {
 		}
 	}
 
-	private async templateLocked<T>(slug: string, work: () => Promise<T>): Promise<T> {
-		const previous = this.templateLocks.get(slug) ?? Promise.resolve();
+	private async templateLocked<T>(entryId: string, work: () => Promise<T>): Promise<T> {
+		const previous = this.templateLocks.get(entryId) ?? Promise.resolve();
 		const task = previous.catch(() => {}).then(work);
-		this.templateLocks.set(slug, task);
+		this.templateLocks.set(entryId, task);
 		try {
 			return await task;
 		} finally {
-			if (this.templateLocks.get(slug) === task) this.templateLocks.delete(slug);
+			if (this.templateLocks.get(entryId) === task) this.templateLocks.delete(entryId);
 		}
 	}
 
@@ -510,10 +510,15 @@ export class UsageLimitService {
 	}
 
 	/** 共享模版准入合计：条目月账 + 条目日账 + 全部未入账预览增量（增量按采集确认日归入当日）。 */
-	private async templateAdmissionTotals(slug: string, month: string, rows: UsageLimitSession[], collected: Collection) {
-		const monthTotals = await this.accounting.agentTotals(slug, month);
+	private async templateAdmissionTotals(
+		entryId: string,
+		month: string,
+		rows: UsageLimitSession[],
+		collected: Collection,
+	) {
+		const monthTotals = await this.accounting.agentTotals(entryId, month);
 		const day = dayKey(this.now());
-		const dayTotals = await this.accounting.agentDayTotals(slug, day);
+		const dayTotals = await this.accounting.agentDayTotals(entryId, day);
 		const totals = {
 			dayKey: day,
 			tokens: monthTotals.tokens,
@@ -546,10 +551,10 @@ export class UsageLimitService {
 	}
 
 	/** 条目锁内的准入判断：先只读补采清单里尚未读取的会话，再按账本 + 未入账增量做共享限额检查。 */
-	private async admitTemplate(slug: string, month: string, collected: Collection, override: UsageLimitConfig) {
-		const rows = await this.accounting.templateSessions(slug, month);
+	private async admitTemplate(entryId: string, month: string, collected: Collection, override: UsageLimitConfig) {
+		const rows = await this.accounting.templateSessions(entryId, month);
 		await this.previewTemplateSessions(rows, collected);
-		const totals = await this.templateAdmissionTotals(slug, month, rows, collected);
+		const totals = await this.templateAdmissionTotals(entryId, month, rows, collected);
 		this.assertTemplateMetric(
 			"tokens",
 			"month",
@@ -587,11 +592,11 @@ export class UsageLimitService {
 
 	/** 模版限额准入：其他成员已发生、尚未采集的消耗以只读补采计入合计（不入账，自有基线
 	 * 仍只在成员锁内写入）；本次读取失败、字段缺失或计数倒退的会话不得凭旧账本放行。 */
-	private async assertTemplateAdmission(agentSlug: string | undefined, month: string, collected: Collection) {
-		if (!agentSlug) return;
-		const override = await this.templateOverrideBySlug(agentSlug);
+	private async assertTemplateAdmission(entryId: string | null | undefined, month: string, collected: Collection) {
+		if (!entryId) return;
+		const override = await this.templateOverrideByEntry(entryId);
 		if (!override || !this.hasUsageLimits(override)) return;
-		await this.templateLocked(agentSlug, () => this.admitTemplate(agentSlug, month, collected, override));
+		await this.templateLocked(entryId, () => this.admitTemplate(entryId, month, collected, override));
 	}
 
 	private async templateView(templateId: string): Promise<TemplateUsageLimitView> {
@@ -603,31 +608,31 @@ export class UsageLimitService {
 			daily_active_seconds: null,
 		};
 		const month = monthKey(this.now());
-		const slug = await this.templateSlug(templateId);
-		const used = slug
-			? await this.accounting.agentTotals(slug, month)
+		const entryId = await this.templateEntryId(templateId);
+		const used = entryId
+			? await this.accounting.agentTotals(entryId, month)
 			: { tokens: 0, active_seconds: 0, tokens_unknown: 0, active_seconds_unknown: 0 };
 		const day = dayKey(this.now());
-		const dayUsed = slug ? await this.accounting.agentDayTotals(slug, day) : { tokens: 0, active_seconds: 0 };
+		const dayUsed = entryId ? await this.accounting.agentDayTotals(entryId, day) : { tokens: 0, active_seconds: 0 };
 		return {
 			template_id: templateId,
 			month,
 			reset_at: resetAtFor(month),
 			limits,
 			override,
-			tokens: this.metric(limits.monthly_tokens, used.tokens, Boolean(slug) && !used.tokens_unknown),
+			tokens: this.metric(limits.monthly_tokens, used.tokens, Boolean(entryId) && !used.tokens_unknown),
 			active_seconds: this.metric(
 				limits.monthly_active_seconds,
 				used.active_seconds,
-				Boolean(slug) && !used.active_seconds_unknown,
+				Boolean(entryId) && !used.active_seconds_unknown,
 			),
 			day_state: {
 				day,
 				reset_at: dayResetAtFor(day),
-				tokens: this.metric(limits.daily_tokens, dayUsed.tokens, Boolean(slug)),
-				active_seconds: this.metric(limits.daily_active_seconds, dayUsed.active_seconds, Boolean(slug)),
+				tokens: this.metric(limits.daily_tokens, dayUsed.tokens, Boolean(entryId)),
+				active_seconds: this.metric(limits.daily_active_seconds, dayUsed.active_seconds, Boolean(entryId)),
 			},
-			...(slug ? { refreshed_at: this.now().toISOString() } : {}),
+			...(entryId ? { refreshed_at: this.now().toISOString() } : {}),
 		};
 	}
 
@@ -800,7 +805,7 @@ export class UsageLimitService {
 			const admittedAt = this.now();
 			const admittedMonth = await this.admissionMonth(sessionId, continuation, admittedAt);
 			this.assertAvailable(await this.view(local.subject_id, started, collected, admittedMonth, sessionId));
-			await this.assertTemplateAdmission(local.agent_slug, admittedMonth, collected);
+			await this.assertTemplateAdmission(local.catalog_entry_id, admittedMonth, collected);
 			await beforeSend?.();
 			const reject = await this.accounting.begin({
 				sessionId,
@@ -871,13 +876,13 @@ export class UsageLimitService {
 	}
 
 	/** 发送准入按会话条目反查模版覆盖；未上架或未设置的条目返回 null（不限量）。 */
-	private async templateOverrideBySlug(slug: string): Promise<UsageLimitConfig | null> {
+	private async templateOverrideByEntry(entryId: string): Promise<UsageLimitConfig | null> {
 		const row = await this.db.read((manager) =>
 			manager
 				.createQueryBuilder(KitUsageLimitTemplatesEntity, "o")
 				.innerJoin(KitTemplateListingsEntity, "l", "l.template_id = o.template_id")
 				.innerJoin(CatalogAgentsEntity, "c", "c.id = l.catalog_id")
-				.where("c.slug = :slug", { slug })
+				.where("c.id = :entryId AND c.deleted_at IS NULL", { entryId })
 				.getOne(),
 		);
 		return this.limitConfig(row);
@@ -902,15 +907,15 @@ export class UsageLimitService {
 		await this.db.write((manager) => manager.delete(KitUsageLimitTemplatesEntity, { template_id: templateId }));
 	}
 
-	private async templateSlug(templateId: string): Promise<string | null> {
+	private async templateEntryId(templateId: string): Promise<string | null> {
 		const row = await this.db.read((manager) =>
 			manager
 				.createQueryBuilder(KitTemplateListingsEntity, "l")
-				.select("c.slug", "slug")
+				.select("c.id", "entryId")
 				.innerJoin(CatalogAgentsEntity, "c", "c.id = l.catalog_id")
 				.where({ template_id: templateId })
-				.getRawOne<{ slug: string }>(),
+				.getRawOne<{ entryId: string }>(),
 		);
-		return row?.slug ?? null;
+		return row?.entryId ?? null;
 	}
 }

@@ -7,9 +7,8 @@ import {
 	type PlanResponse,
 	type TemplateView,
 } from "@openagentkit/sdk/protocol";
+import { IsNull } from "typeorm";
 import { redactSecrets } from "../../../config.ts";
-import { KitTemplateListingsEntity } from "../../../entity/tables/kit-template-listings.entity.ts";
-import { KitTemplateVersionsEntity } from "../../../entity/tables/kit-template-versions.entity.ts";
 import { KitTemplatesEntity } from "../../../entity/tables/kit-templates.entity.ts";
 import { StoreDatabase } from "../../../store/database.ts";
 import { AuditService } from "../../shared/audit.ts";
@@ -21,7 +20,7 @@ function fingerprint(template: TemplateView, entry: CatalogAgentView | null): st
 	return createHash("sha256").update(JSON.stringify({ template, entry })).digest("hex");
 }
 
-/** 只删除本地配置目录和关联条目，不依赖 Provider，也不触碰既有 Session。 */
+/** 为本地模版与目录条目标记删除，已有版本、会话和用量保留。 */
 @Injectable()
 export class TemplateDeletionService {
 	constructor(
@@ -33,7 +32,7 @@ export class TemplateDeletionService {
 	) {}
 
 	async planDelete(templateId: string, subject: string): Promise<PlanResponse> {
-		const template = await this.templates.get(templateId);
+		const template = await this.templates.requireActive(templateId);
 		const entry = await this.catalogFor(template);
 		const planId = `template_delete:${fingerprint(template, entry)}:${randomUUID()}`;
 		const issued = await this.gate.issue({ planId, action: `templates.delete:${templateId}`, subject });
@@ -47,7 +46,7 @@ export class TemplateDeletionService {
 					resource: `template:${templateId}`,
 					action: "delete",
 					destructive: true,
-					summary: `删除模版「${template.name}」的当前配置和全部历史版本，此操作不可恢复。`,
+					summary: `删除模版「${template.name}」（标记删除）：员工不能再发起会话，配置与历史版本保留，用量区继续展示。`,
 				},
 				...(entry
 					? [
@@ -55,7 +54,7 @@ export class TemplateDeletionService {
 								resource: `catalog:${entry.slug}`,
 								action: "delete" as const,
 								destructive: true,
-								summary: `同时移除${entry.status === "listed" ? "已上架" : "未上架"}条目「${entry.display_name}」，员工不能再通过该条目新建会话。`,
+								summary: `同时标记删除${entry.status === "listed" ? "已上架" : "未上架"}条目「${entry.display_name}」，员工不能再通过该条目新建会话。`,
 							},
 						]
 					: []),
@@ -70,6 +69,7 @@ export class TemplateDeletionService {
 	}
 
 	async remove(templateId: string, input: Partial<ApplyRequest>, subject: string) {
+		await this.templates.requireActive(templateId);
 		const planId = input?.plan_id ?? "";
 		await this.gate.consume({
 			planId,
@@ -84,23 +84,25 @@ export class TemplateDeletionService {
 		let catalogId: string | undefined;
 		let name = "";
 		await this.db.transaction(async () => {
-			const current = await this.templates.get(templateId);
+			const current = await this.templates.requireActive(templateId);
 			const entry = await this.catalogFor(current);
 			if (fingerprint(current, entry) !== parts[1]) {
 				throw new KitError("conflict", "模版或关联条目已变更，请重试并再次确认删除");
 			}
 			name = current.name;
 			if (entry) {
-				if (!(await this.catalog.remove(entry.id)))
+				if (!(await this.catalog.markDeleted(entry.id)) && !(await this.catalog.get(entry.id))?.deleted)
 					throw new KitError("conflict", "关联条目已变更，请重试并再次确认删除");
 				catalogId = entry.id;
 			}
-			const removed = await this.db.write(async (manager) => {
-				const key = { template_id: templateId };
-				await manager.delete(KitTemplateVersionsEntity, key);
-				await manager.delete(KitTemplateListingsEntity, key);
-				return manager.delete(KitTemplatesEntity, key);
-			});
+			const now = new Date().toISOString();
+			const removed = await this.db.write((manager) =>
+				manager.update(
+					KitTemplatesEntity,
+					{ template_id: templateId, deleted_at: IsNull() },
+					{ deleted_at: now, updated_at: now },
+				),
+			);
 			if (!removed.affected) throw new KitError("conflict", "模版已变更，请重试并再次确认删除");
 		});
 		await this.audit.append({
