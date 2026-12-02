@@ -1,5 +1,6 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { type ComponentProps, forwardRef, type ReactNode } from "react";
+import { useKitPortalContainer } from "../kit-portal/index.tsx";
 import { MenuItem, MenuSubTrigger } from "../menu/index.tsx";
 
 /** 级联选择器（设计稿 88-11567「会话操作菜单 · 百炼」）：行尾操作菜单的定型壳，条目基座与 Menu
@@ -11,7 +12,7 @@ import { MenuItem, MenuSubTrigger } from "../menu/index.tsx";
  * 这类偏移由调用方配置。`CascadeMenuItem` 在 MenuItem 基座（32 高、13/20 文案、12px 圆角、
  * 8px 图文距）上加 `danger` 危险色，图标由调用方按设计稿 16px 传入；`CascadeMenuSeparator`
  * 定型危险区前的虚线分组线（`--kit-border`，上下 4、左右 12 缩进；2026-11-30 拍板）。弹层经 Portal
- * 渲染到 body，位置避让与翻面由 Radix 处理，入场动效与 reduced-motion 降级沿用主题 token。 */
+ * 渲染到宿主容器（未配置 Provider 时为 body），位置避让与翻面由 Radix 处理，入场动效与 reduced-motion 降级沿用主题 token。 */
 export const CascadeMenu = DropdownMenu.Root;
 
 export const CascadeMenuTrigger = DropdownMenu.Trigger;
@@ -21,8 +22,9 @@ const CASCADE_PANEL_CLASS =
 
 export const CascadeMenuContent = forwardRef<HTMLDivElement, ComponentProps<typeof DropdownMenu.Content>>(
 	function CascadeMenuContent({ className, align = "start", sideOffset = 6, ...props }, ref) {
+		const container = useKitPortalContainer();
 		return (
-			<DropdownMenu.Portal>
+			<DropdownMenu.Portal container={container ?? undefined}>
 				<DropdownMenu.Content
 					ref={ref}
 					align={align}
@@ -69,15 +71,16 @@ export const CascadeMenuSeparator = forwardRef<HTMLDivElement, ComponentProps<ty
 	},
 );
 
-/** 二级级联：透传 Radix Sub 能力（悬停/方向键开合），触发行与二级弹层经 Portal 挂 body。 */
+/** 二级级联：透传 Radix Sub 能力（悬停/方向键开合），二级弹层经 Portal 挂宿主容器（未配置 Provider 时为 body）。 */
 export const CascadeMenuSub = DropdownMenu.Sub;
 
 export const CascadeMenuSubTrigger = MenuSubTrigger;
 
 export const CascadeMenuSubContent = forwardRef<HTMLDivElement, ComponentProps<typeof DropdownMenu.SubContent>>(
 	function CascadeMenuSubContent({ className, align = "start", sideOffset = 6, ...props }, ref) {
+		const container = useKitPortalContainer();
 		return (
-			<DropdownMenu.Portal>
+			<DropdownMenu.Portal container={container ?? undefined}>
 				<DropdownMenu.SubContent
 					ref={ref}
 					align={align}

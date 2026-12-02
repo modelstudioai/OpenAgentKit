@@ -1028,6 +1028,8 @@ import {
 	DownloadIcon,
 	EditIcon,
 	FileDescriptionIcon,
+	FileTypeIcon,
+	fileIconType,
 	LayoutSidebarRightCollapseIcon,
 	PackageIcon,
 	PaperclipIcon,
@@ -1106,6 +1108,18 @@ export function IconGallery() {
 			<span className="flex items-center gap-2">
 				<TrashIcon size={16} color="var(--kit-danger)" />
 				删除
+			</span>
+			<span className="flex items-center gap-2">
+				<FileTypeIcon type={fileIconType("季度报告.pdf") ?? "file"} size={16} />
+				PDF 文件（彩色）
+			</span>
+			<span className="flex items-center gap-2">
+				<FileTypeIcon type="file" size={16} />
+				未知类型（兜底）
+			</span>
+			<span className="flex items-center gap-2">
+				<FileTypeIcon type="xlsx" size={16} />
+				XLSX 文件（彩色）
 			</span>
 		</div>
 	);
@@ -1395,6 +1409,48 @@ import { useState } from "react";
 export function ModelSelection({ auto }: { auto: boolean }) {
 	const [model, setModel] = useState(auto ? "auto" : "qwen3.8-max");
 	return <ModelSelector value={model} onChange={setModel} />;
+}
+```
+
+## portal-container.tsx
+
+[源文件](../examples/portal-container.tsx)
+
+```tsx
+import { Tooltip, useKitPortalContainer } from "@openagentpack/kit-chat-ui";
+
+// 业务侧读取弹层宿主容器：自建弹层可用它对齐组件弹层落点；undefined 表示未配置 Provider（回落 body）。
+export function ScopeHint() {
+	const container = useKitPortalContainer();
+	return (
+		<Tooltip content={container ? "弹层挂宿主容器" : "弹层挂 body"}>
+			<span>当前弹层落点</span>
+		</Tooltip>
+	);
+}
+```
+
+## portal-provider.tsx
+
+[源文件](../examples/portal-provider.tsx)
+
+```tsx
+import { KitPortalProvider, Menu, MenuContent, MenuItem, MenuTrigger } from "@openagentpack/kit-chat-ui";
+
+// 无 preflight 的宿主把 reset 作用域罩住弹层落点：弹层挂进带隔离属性的容器而非 body。
+export function ScopedMenu({ portalContainer }: { portalContainer: HTMLElement | null }) {
+	return (
+		<KitPortalProvider container={portalContainer}>
+			<Menu>
+				<MenuTrigger asChild>
+					<button type="button">操作</button>
+				</MenuTrigger>
+				<MenuContent>
+					<MenuItem onSelect={() => {}}>重命名</MenuItem>
+				</MenuContent>
+			</Menu>
+		</KitPortalProvider>
+	);
 }
 ```
 

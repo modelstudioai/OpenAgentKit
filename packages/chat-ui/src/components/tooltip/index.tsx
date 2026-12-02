@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useKitPortalContainer } from "../kit-portal/index.tsx";
 
 export type TooltipSide = "top" | "bottom" | "left" | "right";
 
@@ -67,7 +68,7 @@ export function resolveTransform(
 }
 
 /** 轻量 tooltip（参照 playground 的同名组件）：触发器内联渲染（className 透传，截断类由调用方
- * 放在这里），气泡 portal 到 body 并用 position:fixed 定位，不受滚动容器 overflow 裁剪。
+ * 放在这里），气泡 portal 到宿主容器（未配置 Provider 时为 body）并用 position:fixed 定位，不受滚动容器 overflow 裁剪。
  * 气泡宽度按内容解算（w-max）：fixed + width:auto 会向 left 到视口右缘的剩余空间收缩，
  * 贴边触发器（如锚点栏）会被压成几十像素窄条，所以再用 max-w 封顶；挂载后实测尺寸把摆位
  * 夹回视口内（resolveTransform），贴边触发器不再把气泡裁出屏幕，保持所选方位不翻转。
@@ -93,6 +94,7 @@ export function Tooltip({
 	const triggerRef = useRef<HTMLSpanElement>(null);
 	const bubbleRef = useRef<HTMLSpanElement>(null);
 	const hideTimerRef = useRef(0);
+	const portalContainer = useKitPortalContainer();
 	const [coords, setCoords] = useState<{ left: number; top: number } | null>(null);
 	// 初始 transform 是未修正的方位值；气泡挂载后按实测尺寸改写（layout effect 在绘制前完成，不闪动）。
 	const [transform, setTransform] = useState(SIDE_TRANSFORMS.top);
@@ -164,7 +166,7 @@ export function Tooltip({
 						>
 							{content}
 						</span>,
-						document.body,
+						portalContainer ?? document.body,
 					)
 				: null}
 		</span>

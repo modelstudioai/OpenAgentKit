@@ -1,6 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useId, useState } from "react";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
+import { useKitPortalContainer } from "../kit-portal/index.tsx";
 import { ErrorState } from "../states/index.ts";
 import sessionSearchStrings, { type SessionSearchStrings } from "./strings.ts";
 
@@ -57,6 +58,7 @@ export function SessionSearchDialog({
 	strings: stringsOverride,
 }: SessionSearchDialogProps) {
 	const strings = resolveStrings(sessionSearchStrings, useKitLocale(), stringsOverride);
+	const portalContainer = useKitPortalContainer();
 	const listId = useId();
 	const [active, setActive] = useState(0);
 	const index = items.length === 0 ? -1 : Math.min(active, items.length - 1);
@@ -88,7 +90,7 @@ export function SessionSearchDialog({
 	};
 	return (
 		<Dialog.Root open={open} onOpenChange={onOpenChange}>
-			<Dialog.Portal>
+			<Dialog.Portal container={portalContainer ?? undefined}>
 				{/* 卡片必须嵌进 Overlay（网格居中 + 盖在遮罩上）：做成兄弟节点会被 fixed z-50 的遮罩压住。 */}
 				<Dialog.Overlay className="fixed inset-0 z-50 grid place-items-center bg-[var(--kit-overlay)] p-4 backdrop-blur-sm [animation:var(--kit-animate-overlay-in)]">
 					<Dialog.Content

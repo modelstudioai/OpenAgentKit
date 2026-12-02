@@ -1,5 +1,6 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { type ComponentProps, forwardRef, type ReactNode } from "react";
+import { useKitPortalContainer } from "../kit-portal/index.tsx";
 
 /** 命令菜单（Radix DropdownMenu 薄包装）：`Menu`/`MenuTrigger` 原样透传 Radix 能力
  * （方向键导航、Escape 关闭、焦点圈、`asChild`），`MenuContent` 定型弹层
@@ -11,7 +12,7 @@ import { type ComponentProps, forwardRef, type ReactNode } from "react";
  * 以布尔传入时行升级为 `menuitemcheckbox` 并输出 `data-active`，缺省 trailing
  * 时渲染 accent 选中勾。`MenuLabel` 渲染分组标题，`MenuSeparator` 定型分组线，`MenuSub`/
  * `MenuSubTrigger`/`MenuSubContent` 组出二级菜单（SubTrigger 缺省渲染 chevron-right，trailing 可接管）。
- * 弹层经 Portal 渲染到 body，位置避让与翻面由 Radix 处理（贴底触发器自动向上翻）。退出动画与
+ * 弹层经 Portal 渲染到宿主容器（未配置 Provider 时为 body），位置避让与翻面由 Radix 处理（贴底触发器自动向上翻）。退出动画与
  * Tooltip 同策略不做（入场即可），`prefers-reduced-motion` 下动效 token 自动降级为无动画。 */
 export const Menu = DropdownMenu.Root;
 
@@ -21,8 +22,9 @@ export const MenuContent = forwardRef<HTMLDivElement, ComponentProps<typeof Drop
 	{ className, align = "start", sideOffset = 6, ...props },
 	ref,
 ) {
+	const container = useKitPortalContainer();
 	return (
-		<DropdownMenu.Portal>
+		<DropdownMenu.Portal container={container ?? undefined}>
 			<DropdownMenu.Content
 				ref={ref}
 				align={align}
@@ -181,8 +183,9 @@ export const MenuSubTrigger = forwardRef<
 /** 二级弹层：定型与 `MenuContent` 一致，宽度由业务以 className 传入。 */
 export const MenuSubContent = forwardRef<HTMLDivElement, ComponentProps<typeof DropdownMenu.SubContent>>(
 	function MenuSubContent({ className, align = "start", sideOffset = 6, ...props }, ref) {
+		const container = useKitPortalContainer();
 		return (
-			<DropdownMenu.Portal>
+			<DropdownMenu.Portal container={container ?? undefined}>
 				<DropdownMenu.SubContent
 					ref={ref}
 					align={align}
