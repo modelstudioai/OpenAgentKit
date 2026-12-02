@@ -173,8 +173,7 @@ test("聊天页头：长名称与长错误保持可操作且不溢出", async ({
 });
 
 test("首屏 → 发送 → 流式回答 + 工具卡 + artifact", async ({ page }) => {
-	// 复用浏览器主题偏好；宿主无法保存时，仍通过浏览器桥实际下载文件。
-	await page.emulateMedia({ colorScheme: "dark" });
+	// 页面锁定亮色（bailian 外观不启用暗色）；宿主无法保存时，仍通过浏览器桥实际下载文件。
 	await page.addInitScript(() => {
 		window.__OPENAGENTPACK_KIT_BRIDGE__ = {
 			kind: "desktop",
@@ -192,7 +191,6 @@ test("首屏 → 发送 → 流式回答 + 工具卡 + artifact", async ({ page 
 		Object.defineProperty(window, "Notification", { configurable: true, value: FakeNotification });
 	});
 	await page.goto("/?agent=e2e-agent");
-	await expect(page.locator("html")).toHaveAttribute("data-kit-theme", "dark");
 	// 页头标题显示当前 Agent（无会话时取 display_name）
 	await expect(page.locator("main header")).toContainText("E2E 助手");
 

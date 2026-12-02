@@ -9,7 +9,6 @@ import type { PendingSessionAction } from "@openagentkit/sdk/sessions";
 import { useSessionDetails } from "@openagentkit/sdk/sessions/hooks";
 import { type QuotaExceededDetails, readQuotaExceeded } from "@openagentkit/sdk/usage";
 import {
-	type AttachmentItem,
 	Chat,
 	ConfirmDialog,
 	EmptyState,
@@ -24,6 +23,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useTranslation } from "react-i18next";
 import { MemberAuthGate, type MemberExperienceProps } from "./features/auth/member-auth-gate.tsx";
 import { AsidePanelSections } from "./features/chat/aside-panel.tsx";
+import { stagedAttachmentItems } from "./features/chat/attachment-items.ts";
 import { ExperienceSender } from "./features/chat/experience-sender.tsx";
 import { ExperienceLayout } from "./features/layout/experience-layout.tsx";
 import { NewChatView } from "./features/new-chat/new-chat-view.tsx";
@@ -135,38 +135,11 @@ function chatHeaderTitle({
 		: (agent?.display_name ?? t("newSession"));
 }
 
-/** 输入框附件行投影：暂存（含扫描态）/失败/上传中三类来源统一成 AttachmentItem。 */
-function stagedAttachmentItems({
-	files,
-	failures,
-	pending,
-	t,
-}: Pick<ReturnType<typeof useAttachments>, "files" | "failures" | "pending"> & {
-	t: TFunction<"chat">;
-}): AttachmentItem[] {
-	return [
-		...files.map((file) => ({
-			uid: file.file_id,
-			name: file.filename,
-			size: file.size,
-			status: file.timedOut ? ("error" as const) : ("done" as const),
-			description: file.available ? undefined : file.timedOut ? t("attachment.scanTimeout") : t("attachment.scanning"),
-		})),
-		...failures.map((file) => ({
-			uid: file.uid,
-			name: file.name,
-			size: file.size,
-			status: "error" as const,
-			description: file.message,
-		})),
-		...pending.map((file) => ({ uid: file.uid, name: file.name, size: file.size, status: "uploading" as const })),
-	];
-}
-
-/** 新聊天页「发送才进会话」的交接载荷：选中的 Agent 与首条消息文本。 */
+/** 新聊天页「发送才进会话」的交接载荷：选中的 Agent、首条消息文本与 /name 技能标记清单。 */
 interface PendingFirstMessage {
 	agentSlug: string;
 	text: string;
+	skills?: string[];
 }
 
 /** 助手消息头部时间（模型体验稿 HH:mm）；无效或缺失时间返回空串，MessageHeader 不渲染时间位。 */
@@ -189,6 +162,7 @@ function ChatView({
 	agentsLoading,
 	agentsError,
 	reloadAgents,
+	attachments,
 	pendingFirstMessage,
 	onConsumePendingFirstMessage,
 	dialogs,
@@ -204,6 +178,8 @@ function ChatView({
 	agentsLoading: boolean;
 	agentsError: string | null;
 	reloadAgents: () => void;
+	/** Shell 持有的共享附件控制器：新任务页暂存的文件经同一实例带进本页发送。 */
+	attachments: ReturnType<typeof useAttachments>;
 	/** 新聊天页发送时记下的首条消息；进聊天页自动发送一次后由回调消费清空。 */
 	pendingFirstMessage: PendingFirstMessage | null;
 	onConsumePendingFirstMessage: () => void;
@@ -282,7 +258,7 @@ function ChatView({
 		upload,
 		remove: removeStagedFile,
 		consume: consumeStagedFiles,
-	} = useAttachments({ client });
+	} = attachments;
 	const pickAndUpload = useCallback(
 		async (options?: { accept?: string }) => {
 			const files = await host.pickFiles?.({ multiple: true, accept: options?.accept });
@@ -370,7 +346,7 @@ function ChatView({
 		const pending = pendingFirstMessage;
 		if (!pending || pending.agentSlug !== agentSlug || sessionId !== null || agent === null) return;
 		onConsumePendingFirstMessage();
-		void sendViaComposer(pending.text);
+		void sendViaComposer(pending.text, pending.skills);
 	}, [pendingFirstMessage, onConsumePendingFirstMessage, agentSlug, sessionId, agent, sendViaComposer]);
 	const artifactHost = useMemo(() => createArtifactHost(host), [host]);
 	// Files API 补历史会话产物；事件里的 artifact 仍由 Chat 投影提供。
@@ -573,6 +549,7 @@ function ChatView({
 				sending={delivering}
 				anchorRail
 				skills={senderSkills}
+				endorsement={t("endorsement")}
 				onStop={chat.stop}
 				renderMessageHeader={(message) =>
 					message.role === "assistant" ? (
@@ -617,7 +594,7 @@ function ChatView({
 					sessionLoading ? (
 						<MessageListSkeleton />
 					) : (
-						/* 空态渲染在 MessageList 已居中的 48rem 阅读列内：此处不再加水平内缩与列宽，
+						/* 空态渲染在 MessageList 已居中的阅读列内：此处不再加水平内缩与列宽，
 						 * 否则开场白比消息内容多缩进一档，首条消息出现时会横跳。 */
 						<div className="flex min-w-0 flex-1 items-center justify-center py-6">
 							<div className="w-full min-w-0">
@@ -662,6 +639,9 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 			onConfirm={() => void directory.actions.confirm()}
 		/>
 	);
+	// 附件控制器在壳层持有：新任务页暂存的文件跨视图保留，进会话页随首条消息一起发送（发送成功经 onAccepted 消费）。
+	const client = useKitClient();
+	const attachments = useAttachments({ client });
 	const [pendingFirstMessage, setPendingFirstMessage] = useState<PendingFirstMessage | null>(null);
 	if (view === "chat")
 		return (
@@ -676,6 +656,7 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 				agentsLoading={agentsLoading}
 				agentsError={agentsError}
 				reloadAgents={reloadAgents}
+				attachments={attachments}
 				pendingFirstMessage={pendingFirstMessage}
 				onConsumePendingFirstMessage={() => setPendingFirstMessage(null)}
 				dialogs={sessionDialog}
@@ -696,14 +677,16 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 			{view === "usage" ? (
 				<UsageView navigate={navigate} />
 			) : view === "new" ? (
-				/* 新任务页：问候 + 选择器 + Sender（设计稿 23-7992）；发送才建会话，消息经 Shell 交给 ChatView。 */
+				/* 新任务页：问候 + 选择器 + Sender（设计稿 23-7992）；发送才建会话，消息经 Shell 交给 ChatView。
+				 * skills 随载荷交接（草稿里的 /name 标记），附件留在共享控制器由 ChatView 发送后消费。 */
 				<NewChatView
 					agents={agents}
 					agentsLoading={agentsLoading}
 					agentsError={agentsError}
 					reloadAgents={reloadAgents}
-					onSend={(agentSlug, text) => {
-						setPendingFirstMessage({ agentSlug, text });
+					attachments={attachments}
+					onSend={(agentSlug, text, skills) => {
+						setPendingFirstMessage({ agentSlug, text, skills });
 						navigate({ view: "chat", agent: agentSlug, session: null });
 					}}
 				/>
@@ -717,8 +700,6 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 export function App({ controller, branding }: { controller: MemberAuthController; branding: Branding }) {
 	useEffect(() => {
 		document.title = branding.productName.trim() || DEFAULT_BRAND_PRODUCT_NAME;
-		const scheme = resolveHostCapabilities().preferredColorScheme?.();
-		if (scheme === "dark") document.documentElement.dataset.kitTheme = scheme;
 	}, [branding.productName]);
 	return (
 		<MemberAuthGate controller={controller}>{(account) => <Shell branding={branding} {...account} />}</MemberAuthGate>
