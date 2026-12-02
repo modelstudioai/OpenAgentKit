@@ -128,6 +128,16 @@ function onboard(app: TestApp, token: string | undefined, input: object) {
 	});
 }
 
+function exchange(app: TestApp, token: string, extra: Record<string, string> = {}) {
+	return app.request("/api/kit/auth/oidc/exchange", { method: "POST", headers: { ...headers(token), ...extra } });
+}
+
+async function kitToken(app: TestApp, token: string) {
+	const response = await exchange(app, token);
+	expect(response.status).toBe(200);
+	return (await responseData<{ access_token: string }>(response)).access_token;
+}
+
 async function readUntil(reader: ReadableStreamDefaultReader<Uint8Array>, expected?: string) {
 	const decoder = new TextDecoder();
 	let body = "";
@@ -140,28 +150,195 @@ async function readUntil(reader: ReadableStreamDefaultReader<Uint8Array>, expect
 }
 
 describe("Keycloak 员工 OIDC", () => {
-	it("首次登录凭 Kit 密码绑定已有成员，原令牌继续访问，再次登录直接恢复", async () => {
+	it("机密模式要求后端密钥和固定回调，误拼的客户端类型被拒绝", () => {
+		const values = {
+			KIT_AUTH_MODE: "oidc",
+			KIT_OIDC_ISSUER: issuer,
+			KIT_OIDC_CLIENT_ID: "kit-web",
+			KIT_OIDC_AUDIENCE: "kit-api",
+			KIT_OIDC_CLIENT_TYPE: "confidential",
+		};
+		expect(() => loadConfig(values)).toThrow("KIT_OIDC_CLIENT_SECRET");
+		expect(() => loadConfig({ ...values, KIT_OIDC_CLIENT_TYPE: "unknown" })).toThrow("KIT_OIDC_CLIENT_TYPE");
+		for (const uri of [
+			"",
+			"http://external.example.test/",
+			"https://web.example.test/*",
+			"https://web.example.test/?next=any",
+		]) {
+			expect(() =>
+				loadConfig({ ...values, KIT_OIDC_CLIENT_SECRET: randomUUID(), KIT_OIDC_REDIRECT_URIS: uri }),
+			).toThrow("KIT_OIDC_REDIRECT_URIS");
+		}
+	});
+
+	it("机密登录保护浏览器回调、服务端凭据和首次绑定，随后仅凭 Kit Cookie 恢复", async () => {
+		const env = await fixture();
+		const origin = "https://web.example.test";
+		const uri = `${origin}/employee/`;
+		const secret = randomUUID();
+		const refreshToken = randomUUID();
+		const app = await env.open("oidc", {
+			KIT_OIDC_CLIENT_TYPE: "confidential",
+			KIT_OIDC_CLIENT_SECRET: secret,
+			KIT_OIDC_REDIRECT_URIS: uri,
+			KIT_CORS_ORIGINS: origin,
+			KIT_PUBLIC_BASE_URL: "https://api.example.test/kit",
+			KIT_SESSION_COOKIE_SAME_SITE: "none",
+		});
+		const config = await (await app.request("/api/config")).text();
+		expect(JSON.parse(config).data.auth.oidc).toEqual({
+			issuer,
+			clientId: "kit-web",
+			clientType: "confidential",
+			adminUsersUrl: issuer.replace("/realms/kit", "/admin/master/console/#/kit/users"),
+		});
+		expect(config).not.toContain(secret);
+		expect(config).not.toContain(uri);
+		expect((await exchange(app, await env.accessToken("confidential-sub"))).status).toBe(403);
+
+		const browserHeaders = { ...headers(), origin, "x-kit-session": "cookie" };
+		const post = (operation: string, input: object, extra: Record<string, string> = {}) =>
+			app.request(`/api/kit/auth/oidc/${operation}`, {
+				method: "POST",
+				headers: { ...browserHeaders, ...extra },
+				body: JSON.stringify(input),
+			});
+		async function startFlow() {
+			const result = await post("start", { redirect_uri: uri });
+			expect(result.status).toBe(200);
+			const flowHeader = result.headers.getSetCookie()[0]!;
+			expect(flowHeader).toContain("Path=/kit/api/kit/auth/oidc;");
+			expect(flowHeader).toMatch(/HttpOnly; SameSite=None; Secure/);
+			const authorization = new URL((await responseData<{ authorization_url: string }>(result)).authorization_url);
+			expect(authorization.searchParams.get("redirect_uri")).toBe(uri);
+			expect(authorization.searchParams.get("code_challenge_method")).toBe("S256");
+			return { cookie: flowHeader.split(";")[0]!, state: authorization.searchParams.get("state")! };
+		}
+		const complete = (flow: { cookie: string; state: string }, code: string) =>
+			post("complete", { redirect_uri: uri, state: flow.state, code }, { cookie: flow.cookie });
+		expect((await post("start", { redirect_uri: uri }, { origin: "https://other.example.test" })).status).toBe(403);
+		expect(
+			(
+				await app.request("/api/kit/auth/oidc/start", {
+					method: "POST",
+					headers: { ...headers(), origin },
+					body: JSON.stringify({ redirect_uri: uri }),
+				})
+			).ok,
+		).toBe(false);
+		expect((await post("start", { redirect_uri: `${uri}other` })).ok).toBe(false);
+
+		const memberId = await createPasswordMember(app, "confidential");
+		const calls: string[] = [];
+		const badCode = randomUUID();
+		const upstreamTokens: string[] = [];
+		vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
+			if (String(url) === `${issuer}/protocol/openid-connect/certs`) return env.fetchJwks(url);
+			expect(String(url)).toBe(`${issuer}/protocol/openid-connect/token`);
+			const code = new URLSearchParams(String(init?.body)).get("code")!;
+			calls.push(code);
+			if (code === badCode) {
+				return Response.json(
+					{ error: "invalid_client", error_description: `upstream ${secret} ${code}` },
+					{ status: 401 },
+				);
+			}
+			const token = await env.accessToken("confidential-sub");
+			upstreamTokens.push(token);
+			return Response.json({ token_type: "Bearer", access_token: token, refresh_token: refreshToken });
+		});
+		const bad = await startFlow();
+		const badResponse = await complete(bad, badCode);
+		expect(badResponse.status).toBe(502);
+		const errorBody = await badResponse.text();
+		expect(JSON.parse(errorBody).error.details.reason).toBe("oidc_client_authentication_failed");
+		expect(errorBody).not.toContain(badCode);
+		expect(errorBody).not.toContain(secret);
+
+		const first = await startFlow();
+		const other = await startFlow();
+		const code = randomUUID();
+		expect(first.cookie.split("=")[0]).not.toBe(other.cookie.split("=")[0]);
+		expect((await complete({ ...first, cookie: other.cookie }, code)).ok).toBe(false);
+		expect((await post("cancel", { state: other.state }, { cookie: other.cookie })).status).toBe(204);
+		expect((await complete(other, code)).ok).toBe(false);
+		expect(calls).toEqual([badCode]);
+		const pending = await complete(first, code);
+		expect(pending.status).toBe(200);
+		expect(await pending.json()).toEqual({ data: { status: "onboarding", expires_at: expect.any(String) } });
+		const bind = (pw: string) =>
+			post(
+				"onboarding",
+				{ state: first.state, action: "bind", username: "confidential", password: pw },
+				{ cookie: first.cookie },
+			);
+		expect((await bind("wrong-password")).status).toBe(401);
+		const bound = await bind(password);
+		expect(bound.status).toBe(200);
+		expect(await bound.json()).toMatchObject({
+			data: { member: { member_id: memberId }, session_id: expect.any(String) },
+		});
+		const cookies = bound.headers.getSetCookie();
+		expect(cookies).toHaveLength(2);
+		expect(cookies).toContainEqual(expect.stringContaining(`${first.cookie.split("=")[0]}=;`));
+		const sessionCookie = cookies.find((c) => c.includes("Path=/kit/api/kit;"))!.split(";")[0]!;
+		expect(
+			await (await app.request("/api/kit/auth/me", { headers: { ...browserHeaders, cookie: sessionCookie } })).json(),
+		).toMatchObject({ data: { member: { member_id: memberId } } });
+		expect((await complete(first, code)).ok).toBe(false);
+		expect(calls).toEqual([badCode, code]);
+
+		vi.setSystemTime(Date.now() + 2000);
+		const second = await complete(await startFlow(), randomUUID());
+		expect(second.status).toBe(200);
+		const signedIn = await second.text();
+		expect(JSON.parse(signedIn)).toMatchObject({
+			data: { status: "authenticated", session: { member: { member_id: memberId }, session_id: expect.any(String) } },
+		});
+		for (const sensitive of [secret, refreshToken, ...upstreamTokens]) expect(signedIn).not.toContain(sensitive);
+	});
+
+	it("首次登录凭 Kit 密码绑定已有成员，企业令牌仅可兑换一次，Kit 会话可恢复", async () => {
 		const env = await fixture();
 		const app = await env.open("oidc");
 		const memberId = await createPasswordMember(app, "legacy");
 		const token = await env.accessToken("new-sub", { preferred_username: "other-name" });
-		const me = () => app.request("/api/kit/auth/me", { headers: headers(token) });
-		expect(await (await me()).json()).toMatchObject({ error: { details: { reason: "oidc_onboarding_required" } } });
-		expect((await app.request("/api/kit/sessions", { headers: headers(token) })).status).toBe(403);
+		expect(await (await exchange(app, token)).json()).toMatchObject({
+			error: { details: { reason: "oidc_onboarding_required" } },
+		});
+		expect((await app.request("/api/kit/sessions", { headers: headers(token) })).status).toBe(401);
 		const input = { action: "bind", username: "legacy", password };
 		expect((await onboard(app, undefined, input)).status).toBe(401);
 		expect((await onboard(app, await env.accessToken("new-sub", { aud: "wrong-api" }), input)).status).toBe(401);
 		expect((await onboard(app, token, { ...input, password: "wrong" })).status).toBe(401);
-		expect((await me()).status).toBe(403);
+		expect((await exchange(app, token)).status).toBe(403);
 		expect(await responseData(await onboard(app, token, input))).toMatchObject({
 			identity: { subjectId: memberId },
 			member: { member_id: memberId, auth_type: "local" },
 		});
-		expect((await me()).status).toBe(200);
+		const cookieHeaders = { origin: "http://127.0.0.1:5173", "x-kit-session": "cookie" };
+		const attempts = await Promise.all([exchange(app, token, cookieHeaders), exchange(app, token, cookieHeaders)]);
+		expect(attempts.map((r) => r.status).sort()).toEqual([200, 401]);
+		const session = attempts.find((r) => r.ok)!;
+		const cookie = session.headers.get("set-cookie")!.split(";")[0]!;
+		const view = await responseData<{ session_id: string; member: { member_id: string } }>(session);
+		expect(view.member.member_id).toBe(memberId);
+		expect(view).not.toHaveProperty("access_token");
+		expect(
+			(
+				await app.request("/api/kit/auth/me", {
+					headers: { ...cookieHeaders, cookie, "x-kit-session-id": view.session_id },
+				})
+			).status,
+		).toBe(200);
+		expect((await app.request("/api/kit/auth/me", { headers: headers(token) })).status).toBe(401);
 		expect((await onboard(app, await env.accessToken("different-sub"), input)).status).toBe(409);
 		vi.setSystemTime(Date.now() + 2000);
 		const restarted = await env.open("oidc");
-		const renewed = await restarted.request("/api/kit/auth/me", { headers: headers(await env.accessToken("new-sub")) });
+		const renewed = await restarted.request("/api/kit/auth/me", {
+			headers: headers(await kitToken(restarted, await env.accessToken("new-sub"))),
+		});
 		expect(await responseData(renewed)).toMatchObject({ member: { member_id: memberId } });
 	});
 
@@ -180,17 +357,17 @@ describe("Keycloak 员工 OIDC", () => {
 		expect(results.some((r) => r.status === 200)).toBe(true);
 		expect(results.every((r) => r.status === 200 || r.status === 409)).toBe(true);
 		const linked = await responseData<{ member: { member_id: string; username: string; auth_type: string } }>(
-			await app.request("/api/kit/auth/me", { headers: headers(token) }),
+			await app.request("/api/kit/auth/me", { headers: headers(await kitToken(app, token)) }),
 		);
 		expect(linked.member.auth_type).toBe("oidc");
 		expect(linked.member.member_id).not.toBe(local);
 		expect(linked.member.username).not.toBe(username);
-		const beforeBinding = await app.request("/api/kit/auth/me", { headers: headers(previousToken) });
+		const beforeBinding = await exchange(app, previousToken);
 		expect(beforeBinding.status).toBe(401);
 		expect(await beforeBinding.json()).toMatchObject({ error: { details: { reason: "oidc_token_predates_binding" } } });
 		vi.setSystemTime(Date.now() + 2000);
 		const nextLogin = await env.accessToken(subject, { preferred_username: "changed-name" });
-		expect(await responseData(await app.request("/api/kit/auth/me", { headers: headers(nextLogin) }))).toMatchObject({
+		expect(await responseData(await exchange(app, nextLogin))).toMatchObject({
 			member: { member_id: linked.member.member_id, auth_type: "oidc" },
 		});
 		const list = await responseData<unknown[]>(
@@ -286,7 +463,7 @@ describe("Keycloak 员工 OIDC", () => {
 		});
 		expect(login.status).toBe(200);
 		const { access_token: localToken } = await responseData<{ access_token: string }>(login);
-		const oidcToken = await env.accessToken("kc-alice");
+		const oidcToken = await kitToken(app, await env.accessToken("kc-alice"));
 		const me = (token: string) => app.request("/api/kit/auth/me", { headers: headers(token) });
 		for (const token of [localToken, oidcToken]) {
 			const response = await me(token);
@@ -391,8 +568,8 @@ describe("Keycloak 员工 OIDC", () => {
 		const priorId = (await responseData<{ session_id: string }>(prior)).session_id;
 		vi.setSystemTime(Date.now() + 2000);
 		const app = await env.open("oidc");
-		const aliceToken = await env.accessToken("kc-alice");
-		const bobToken = await env.accessToken("kc-bob");
+		const aliceToken = await kitToken(app, await env.accessToken("kc-alice"));
+		const bobToken = await kitToken(app, await env.accessToken("kc-bob"));
 		const config = await app.request("/api/config");
 		expect(await config.json()).toMatchObject({
 			data: { auth: { mode: "oidc", passwordLogin: true, oidc: { issuer, clientId: "kit-web" } } },
@@ -435,15 +612,15 @@ describe("Keycloak 员工 OIDC", () => {
 			{ typ: "ID" },
 			{ exp: Math.floor(Date.now() / 1000) - 1 },
 		]) {
-			expect((await me(await env.accessToken("kc-alice", claims))).status).toBe(401);
+			expect((await exchange(app, await env.accessToken("kc-alice", claims))).status).toBe(401);
 		}
-		const unbound = await me(await env.accessToken("unknown"));
+		const unbound = await exchange(app, await env.accessToken("unknown"));
 		expect(unbound.status).toBe(403);
 		expect(await unbound.json()).toMatchObject({ error: { details: { reason: "oidc_onboarding_required" } } });
 		const catalog = env.services().catalog;
 		await catalog.upsert({ slug: "assistant", display_name: "助手", remote_agent_id: "agent_mock" });
 		await catalog.setStatus("assistant", "listed");
-		const token = await env.accessToken("kc-alice");
+		const token = await kitToken(app, await env.accessToken("kc-alice"));
 		const created = await app.request("/api/kit/sessions", {
 			method: "POST",
 			headers: headers(token),
@@ -462,17 +639,21 @@ describe("Keycloak 员工 OIDC", () => {
 		expect((await app.request("/api/kit/auth/logout", { method: "POST", headers: headers(token) })).status).toBe(204);
 		expect(await readUntil(first)).toContain('"code":"unauthorized"');
 		expect((await me(token)).status).toBe(401);
-		const fresh = await env.accessToken("kc-alice");
+		const fresh = await kitToken(app, await env.accessToken("kc-alice"));
 		const second = await openStream(fresh);
 		expect((await app.request(bindingPath(alice), { method: "DELETE", headers: headers(admin) })).status).toBe(204);
 		expect(await readUntil(second)).toContain('"code":"unauthorized"');
-		expect((await me(fresh)).status).toBe(403);
+		expect((await me(fresh)).status).toBe(401);
 		expect((await onboard(app, await env.accessToken("kc-alice"), { action: "skip" })).status).toBe(403);
 		expect((await bind(app, alice, "kc-alice")).status).toBe(200);
 		expect((await me(fresh)).status).toBe(401);
 		vi.setSystemTime(Date.now() + 2000);
-		expect((await me(await env.accessToken("kc-alice"))).status).toBe(200);
-		expect((await env.services().audit.list()).map(({ action, target }) => [action, target])).toEqual([
+		expect((await exchange(app, await env.accessToken("kc-alice"))).status).toBe(200);
+		expect(
+			(await env.services().audit.list())
+				.filter(({ action }) => action.startsWith("members.oidc."))
+				.map(({ action, target }) => [action, target]),
+		).toEqual([
 			["members.oidc.bind", alice],
 			["members.oidc.unbind", alice],
 			["members.oidc.bind", alice],

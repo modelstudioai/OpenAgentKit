@@ -11,7 +11,7 @@ description: 数据面 /api/kit/*、控制面 /api/admin/*、SSE 协议与错误
 | op | 方法与路径 |
 | --- | --- |
 | config | `GET /api/config` |
-| auth | `POST /api/kit/auth/login` · `GET /api/kit/auth/me` · `POST /api/kit/auth/oidc/onboarding` · `POST /api/kit/auth/logout` |
+| auth | `POST /api/kit/auth/login` · `GET /api/kit/auth/me` · `POST /api/kit/auth/oidc/start` · `POST /api/kit/auth/oidc/complete` · `POST /api/kit/auth/oidc/cancel` · `POST /api/kit/auth/oidc/exchange` · `POST /api/kit/auth/oidc/onboarding` · `POST /api/kit/auth/activity` · `POST /api/kit/auth/logout` |
 | agents | `GET /api/kit/agents` · `GET /api/kit/agents/:slug` |
 | sessions | `GET/POST /api/kit/sessions` · `GET/PATCH/DELETE /api/kit/sessions/:id` · `POST .../plan` · `POST .../archive` |
 | messages | `POST /api/kit/sessions/:id/messages` · `POST .../interrupt` |
@@ -25,10 +25,11 @@ Identity 表示 Kit 请求主体，其稳定 `subjectId` 决定会话和上传�
 由服务端凭据决定。管理端与成员体验页使用各自的身份。
 
 独立服务默认 `KIT_AUTH_MODE=member`，必须登录后访问业务 API。成员密码登录提交 `{username,password}`，
-返回 `{data:{access_token,token_type:"Bearer",expires_at,member}}`，令牌 8 小时有效。
-HTTP、上传、下载和 SSE 统一携带 `Authorization: Bearer <access_token>`；不能使用百炼密钥。
-`me` 校验当前登录并返回 `{data:{identity,member,expires_at}}`；`logout` 撤销当前令牌并返回
-204。错误账号或密码统一 401，限流返回 429；认证响应禁止缓存。
+脚本得到 Kit 签发的 Bearer。使用企业身份时，先通过 `auth/oidc/exchange` 将 Keycloak access token 兑换为 Kit 凭证。
+机密客户端网页通过 `auth/oidc/start` 和 `auth/oidc/complete` 完成登录，Kit 服务端保管客户端密钥并兑换授权码。
+网页显式请求 Cookie 模式，服务端返回成员身份、公开会话标识和到期时间，通过 HttpOnly Cookie 传递凭据。
+两种入口建立的新会话都在空闲 12 小时或首次登录满 7 天时到期。
+刷新调用 `me` 验证 Kit 会话，退出调用 `logout` 撤销当前会话。认证响应禁止缓存。
 
 登录后 `subjectId` 为稳定 `member_id`，会话与用量按成员隔离。退出和到期关闭该令牌的 SSE；
 流内 `unauthorized` 不可重试。显式 `KIT_AUTH_MODE=anonymous` 仅用于匿名兼容；无效 Bearer

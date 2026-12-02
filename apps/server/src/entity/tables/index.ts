@@ -6,6 +6,7 @@ import { KitGroupMembersEntity } from "./kit-group-members.entity.ts";
 import { KitGroupsEntity } from "./kit-groups.entity.ts";
 import { KitMemberSessionsEntity } from "./kit-member-sessions.entity.ts";
 import { KitMembersEntity } from "./kit-members.entity.ts";
+import { KitOidcLoginFlowsEntity } from "./kit-oidc-login-flows.entity.ts";
 import { KitOidcMemberBindingsEntity } from "./kit-oidc-member-bindings.entity.ts";
 import { KitOidcTokenRevocationsEntity } from "./kit-oidc-token-revocations.entity.ts";
 import { KitOperationsEntity } from "./kit-operations.entity.ts";
@@ -45,6 +46,7 @@ export const entityClasses = {
 	kit_groups: KitGroupsEntity,
 	kit_member_sessions: KitMemberSessionsEntity,
 	kit_members: KitMembersEntity,
+	kit_oidc_login_flows: KitOidcLoginFlowsEntity,
 	kit_oidc_member_bindings: KitOidcMemberBindingsEntity,
 	kit_oidc_token_revocations: KitOidcTokenRevocationsEntity,
 	kit_operations: KitOperationsEntity,

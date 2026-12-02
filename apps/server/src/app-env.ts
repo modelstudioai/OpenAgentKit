@@ -13,6 +13,7 @@ import type { TemplateUsageService } from "./service/admin/template-usage.ts";
 import type { AuditService } from "./service/shared/audit.ts";
 import type { BrandingService } from "./service/shared/branding.ts";
 import type { CatalogService } from "./service/shared/catalog.ts";
+import type { ConfidentialOidcService } from "./service/shared/confidential-oidc.ts";
 import type { ConfirmGate } from "./service/shared/confirm-gate.ts";
 import type { MemberAuthService } from "./service/shared/member-auth.ts";
 import type { MemberUsageService } from "./service/shared/member-usage.ts";
@@ -159,7 +160,7 @@ export interface KitServices {
 		| "markDeleted"
 	>;
 	memberAuth: Pick<MemberAuthService, "login" | "resolve" | "logout" | "bindStream">;
-	oidcAuth?: Pick<OidcAuthService, "resolve" | "logout" | "bindStream" | "getBinding" | "bind" | "unbind">;
+	oidcAuth?: Pick<OidcAuthService, "exchange" | "onboard" | "getBinding" | "bind" | "unbind">;
 	files: Pick<FileService, "upload" | "requireUploads" | "status" | "download">;
 	eval: Pick<EvalService, "workspaces" | "runs" | "run">;
 	resourceDrafts: Pick<
@@ -204,6 +205,7 @@ export type KitRuntimeServices = KitServices & {
 	debug: DebugService;
 	gate: ConfirmGate;
 	oidcAuthService: OidcAuthService;
+	confidentialOidc: ConfidentialOidcService;
 	auditService: AuditService;
 	brandingService: BrandingService;
 	adminCatalog: AdminCatalogService;

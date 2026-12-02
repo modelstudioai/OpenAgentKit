@@ -9,7 +9,11 @@ async function enterpriseLoginFixture(page: Page, origin: string, dualLogin: boo
 	let expiresAt = "";
 	let member: { member_id: string; username: string; display_name: string; auth_type: string } | undefined;
 	const choices: string[] = [];
+	let authorizations = 0;
+	let active = false;
+	const sessionId = "e2e-member-session";
 	await page.route(`${issuer}/protocol/openid-connect/auth?**`, async (route) => {
+		authorizations++;
 		const params = new URL(route.request().url()).searchParams;
 		nonce = params.get("nonce")!;
 		const callback = new URL(params.get("redirect_uri")!);
@@ -31,7 +35,7 @@ async function enterpriseLoginFixture(page: Page, origin: string, dualLogin: boo
 		protocolVersion: "3.0.0",
 	};
 	await page.route(`${origin}/api/config`, (route) => route.fulfill({ json: { data: config } }));
-	function identity(route: Route) {
+	function identity(route: Route, cookie = false) {
 		if (!member) {
 			const error = {
 				code: "forbidden",
@@ -43,20 +47,46 @@ async function enterpriseLoginFixture(page: Page, origin: string, dualLogin: boo
 		}
 		const data = {
 			identity: { subjectId: member.member_id, displayName: member.display_name },
-			member: { ...member, status: "active", created_at: new Date().toISOString() },
+			member: {
+				...member,
+				status: "active",
+				created_at: new Date().toISOString(),
+				updated_at: new Date().toISOString(),
+			},
 			expires_at: expiresAt,
+			...(cookie ? { session_id: sessionId } : {}),
 		};
 		return route.fulfill({ json: { data } });
 	}
 	await page.route(`${origin}/api/kit/**`, (route) => {
-		expect(member, "完成首次登录后才能发起业务请求").toBeDefined();
+		expect(active, "完成交换后才能发起业务请求").toBe(true);
+		expect(route.request().headers()["x-kit-session-id"]).toBe(sessionId);
+		expect(route.request().headers().authorization).toBeUndefined();
 		const path = new URL(route.request().url()).pathname;
+		if (path === "/api/kit/auth/activity") return identity(route, true);
 		const data = path === "/api/kit/plaza" ? { agents: [], featured: [], popular: [], categories: [] } : [];
 		return route.fulfill({ json: { data } });
 	});
-	await page.route(`${origin}/api/kit/auth/me`, identity);
-	await page.route(`${origin}/api/kit/auth/logout`, (route) => route.fulfill({ status: 204 }));
+	await page.route(`${origin}/api/kit/auth/me`, (route) =>
+		active
+			? identity(route, true)
+			: route.fulfill({
+					status: 401,
+					json: { error: { code: "unauthorized", message: "请先登录", retryable: false } },
+				}),
+	);
+	await page.route(`${origin}/api/kit/auth/oidc/exchange`, (route) => {
+		expect(route.request().headers().authorization === `Bearer ${token}`).toBe(true);
+		expect(route.request().headers()["x-kit-session"]).toBe("cookie");
+		active = Boolean(member);
+		return identity(route, true);
+	});
+	await page.route(`${origin}/api/kit/auth/logout`, (route) => {
+		active = false;
+		return route.fulfill({ status: 204 });
+	});
 	await page.route(`${origin}/api/kit/auth/oidc/onboarding`, (route) => {
+		expect(route.request().headers().authorization === `Bearer ${token}`).toBe(true);
 		const input = route.request().postDataJSON();
 		choices.push(input.action);
 		if (input.action === "bind" && (input.username !== "original" || input.password !== "original-password")) {
@@ -74,11 +104,7 @@ async function enterpriseLoginFixture(page: Page, origin: string, dualLogin: boo
 				: { member_id: "member_new", username: "new-user", display_name: "新 Kit 成员", auth_type: "oidc" };
 		return identity(route);
 	});
-	await page.route(`${origin}/api/kit/**`, (route) => {
-		expect(route.request().headers().authorization).toBe(`Bearer ${token}`);
-		return route.fallback();
-	});
-	return choices;
+	return { choices, authorizations: () => authorizations };
 }
 
 for (const choice of ["bind", "skip"] as const) {
@@ -87,7 +113,7 @@ for (const choice of ["bind", "skip"] as const) {
 		baseURL,
 	}, info) => {
 		const origin = String(info.project.metadata.webUrl ?? baseURL);
-		const choices = await enterpriseLoginFixture(page, origin, choice === "skip");
+		const { choices, authorizations } = await enterpriseLoginFixture(page, origin, choice === "skip");
 		const desktopViewport = page.viewportSize();
 		if (choice === "skip") await page.setViewportSize({ width: 390, height: 844 });
 		await page.goto(`${origin}/?lang=zh-CN`);
@@ -120,6 +146,10 @@ for (const choice of ["bind", "skip"] as const) {
 		}
 		const account = page.getByRole("button", { name: choice === "bind" ? "账号：原 Kit 成员" : "账号：新 Kit 成员" });
 		await expect(account).toBeVisible();
+		const redirects = authorizations();
+		await page.reload();
+		await expect(account).toBeVisible();
+		expect(authorizations()).toBe(redirects);
 		await account.click();
 		await page.getByRole("button", { name: "退出登录", exact: true }).click();
 		await sso.click();

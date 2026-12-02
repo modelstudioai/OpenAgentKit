@@ -2,6 +2,8 @@ import type {
 	AgentDetail,
 	AgentSummary,
 	AttachmentRef,
+	ConfidentialOidcOnboardingRequest,
+	CookieMemberAuthView,
 	EventsPage,
 	KitRuntimeConfig,
 	MemberAuthView,
@@ -9,6 +11,10 @@ import type {
 	MemberLoginResult,
 	MemberOidcOnboardingRequest,
 	MemberUsageLimitView,
+	OidcCompleteRequest,
+	OidcCompleteView,
+	OidcStartRequest,
+	OidcStartView,
 	PlazaCategory,
 	PlazaView,
 	QuotaRequestView,
@@ -40,6 +46,25 @@ function qs(params: Record<string, string | number | undefined>): string {
 /** 数据面客户端。控制面操作由管理端直接走 transport（见 apps/console）。 */
 export function createLegacyKitClient(options: LegacyKitClientOptions) {
 	const transport = createTransport(options);
+	const issuance = createTransport({
+		...options,
+		headers: async () => {
+			const headers = Object.entries((await options.headers?.()) ?? {});
+			return Object.fromEntries(
+				headers.filter(
+					([name]) => !["authorization", "x-kit-session", "x-kit-session-id"].includes(name.toLowerCase()),
+				),
+			);
+		},
+	});
+	// 登录事务只带浏览器 Cookie，宿主可能设置的旧 Authorization 和会话 ID 已由 issuance 隔离。
+	const oidcRequest = (body: unknown, signal?: AbortSignal): RequestInit => ({
+		method: "POST",
+		credentials: "include",
+		headers: { "Content-Type": "application/json", "X-Kit-Session": "cookie" },
+		body: JSON.stringify(body),
+		signal,
+	});
 	const sessionAgents = (signal?: AbortSignal) =>
 		transport.request<{ data: string[] }>("/api/kit/session-agents", { signal }).then((r) => r.data);
 	const sessions = (query: SessionListQuery = {}, signal?: AbortSignal) =>
@@ -58,6 +83,52 @@ export function createLegacyKitClient(options: LegacyKitClientOptions) {
 	return {
 		transport,
 		auth: {
+			loginWithCookie: (body: MemberLoginRequest, signal?: AbortSignal) =>
+				issuance
+					.request<{ data: CookieMemberAuthView }>("/api/kit/auth/login", {
+						method: "POST",
+						signal,
+						credentials: "include",
+						headers: { "Content-Type": "application/json", "X-Kit-Session": "cookie" },
+						body: JSON.stringify(body),
+					})
+					.then((response) => response.data),
+			exchangeOidc: (accessToken: string, signal?: AbortSignal) =>
+				issuance
+					.request<{ data: MemberLoginResult }>("/api/kit/auth/oidc/exchange", {
+						method: "POST",
+						signal,
+						credentials: "omit",
+						headers: { Authorization: `Bearer ${accessToken}` },
+					})
+					.then((response) => response.data),
+			exchangeOidcWithCookie: (accessToken: string, signal?: AbortSignal) =>
+				issuance
+					.request<{ data: CookieMemberAuthView }>("/api/kit/auth/oidc/exchange", {
+						method: "POST",
+						signal,
+						credentials: "include",
+						headers: { Authorization: `Bearer ${accessToken}`, "X-Kit-Session": "cookie" },
+					})
+					.then((response) => response.data),
+			startOidc: (body: OidcStartRequest, signal?: AbortSignal) =>
+				issuance
+					.request<{ data: OidcStartView }>("/api/kit/auth/oidc/start", oidcRequest(body, signal))
+					.then((r) => r.data),
+			completeOidc: (body: OidcCompleteRequest, signal?: AbortSignal) =>
+				issuance
+					.request<{ data: OidcCompleteView }>("/api/kit/auth/oidc/complete", oidcRequest(body, signal))
+					.then((r) => r.data),
+			completeConfidentialOidcOnboarding: (body: ConfidentialOidcOnboardingRequest, signal?: AbortSignal) =>
+				issuance
+					.request<{ data: CookieMemberAuthView }>("/api/kit/auth/oidc/onboarding", oidcRequest(body, signal))
+					.then((r) => r.data),
+			cancelOidc: (body: { state: string }, signal?: AbortSignal) =>
+				issuance.response("/api/kit/auth/oidc/cancel", oidcRequest(body, signal)).then(() => undefined),
+			activity: (signal?: AbortSignal) =>
+				transport
+					.request<{ data: MemberAuthView }>("/api/kit/auth/activity", { method: "POST", signal })
+					.then((response) => response.data),
 			completeOidcOnboarding: (body: MemberOidcOnboardingRequest, signal?: AbortSignal) =>
 				transport
 					.request<{ data: MemberAuthView }>("/api/kit/auth/oidc/onboarding", {

@@ -259,8 +259,42 @@ export const MemberAuthViewSchema = z.object({
 	}),
 	member: MemberViewSchema.optional(),
 	expires_at: z.string().optional(),
+	session_id: z.string().optional(),
 });
 export type MemberAuthView = z.infer<typeof MemberAuthViewSchema>;
+
+export const CookieMemberAuthViewSchema = MemberAuthViewSchema.extend({
+	member: MemberViewSchema,
+	expires_at: z.string(),
+	session_id: z.string(),
+});
+export type CookieMemberAuthView = z.infer<typeof CookieMemberAuthViewSchema>;
+
+const oidcRedirectUri = z.url({ protocol: /^https?$/ }).max(2048);
+const oidcState = z.string().min(1).max(256);
+
+export const OidcStartRequestSchema = z.strictObject({ redirect_uri: oidcRedirectUri });
+export type OidcStartRequest = z.infer<typeof OidcStartRequestSchema>;
+export const OidcStartViewSchema = z.object({ authorization_url: z.url({ protocol: /^https?$/ }) });
+export type OidcStartView = z.infer<typeof OidcStartViewSchema>;
+
+export const OidcCompleteRequestSchema = OidcStartRequestSchema.extend({
+	state: oidcState,
+	code: z.string().min(1).max(4096),
+});
+export type OidcCompleteRequest = z.infer<typeof OidcCompleteRequestSchema>;
+export const OidcCompleteViewSchema = z.discriminatedUnion("status", [
+	z.object({ status: z.literal("authenticated"), session: CookieMemberAuthViewSchema }),
+	z.object({ status: z.literal("onboarding"), expires_at: z.iso.datetime() }),
+]);
+export type OidcCompleteView = z.infer<typeof OidcCompleteViewSchema>;
+
+/** 机密模式同时核对标签页 state 与浏览器的临时 HttpOnly Cookie。 */
+export const ConfidentialOidcOnboardingRequestSchema = z.discriminatedUnion("action", [
+	MemberOidcOnboardingRequestSchema.options[0].extend({ state: oidcState }),
+	MemberOidcOnboardingRequestSchema.options[1].extend({ state: oidcState }),
+]);
+export type ConfidentialOidcOnboardingRequest = z.infer<typeof ConfidentialOidcOnboardingRequestSchema>;
 
 const memberFields = {
 	username: z

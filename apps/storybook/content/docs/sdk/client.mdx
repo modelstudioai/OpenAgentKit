@@ -136,39 +136,53 @@ Client 自动添加 `x-kit-protocol-version`。当前 Session 流、消息和审
 
 ### 成员登录与恢复
 
-体验页在 `createMemberAuthController` 配置中传入 `createChatProvider(request)`，
+体验页在 `createCookieMemberAuthController` 配置中传入 `createChatProvider(request)`，
 通过公开 [标准事件工厂](/docs/sdk/custom-backend#与真实体验页一致的接入) 填写业务接口。
 Controller 提供的 `RequestClient` 绑定本次登录的固定应用身份；返回的 Provider 出现在
 `useMemberAuth(controller).chatProvider`，页面显式交给 `useChat`。
 同一身份复用同一实例；退出、到期、HTTP/SSE 鉴权失败使旧 Provider 失效。
 该配置可选，已有默认 Client 接入保持兼容。
 
-默认 Kit Server 必须登录。`client.auth.login({username,password})` 获取 8 小时有效的成员
-令牌；`client.auth.me()` 校验当前身份；`client.auth.logout()` 撤销当前登录。直接调用这些
-方法不会替你存储令牌或清理 UI，默认体验页使用 `createMemberAuthController` + `useMemberAuth`
-管理整个身份生命周期。
+默认体验页使用 `createCookieMemberAuthController`。账密登录和企业令牌兑换均由服务端设置
+HttpOnly Cookie。刷新时调用 `auth.me()` 恢复身份，业务客户端将公开会话标识绑定到当前页面。
+使用机密客户端的网页先调用 `auth.startOidc()` 获取授权地址，再将网页回调的授权码及状态
+交给 `auth.completeOidc()`。返回 `onboarding` 时展示绑定选择，由
+`auth.completeConfidentialOidcOnboarding()` 提交。所有上游换票由 Kit 后端执行。
+空闲 12 小时或自登录起满 7 天后，用户须重新登录。Web 与 H5 在用户交互时报告活动。
 
-宿主提供按完整 apiBaseUrl（包括路径前缀）隔离的 `MemberSessionStorage`；只保存
-`{access_token, expires_at}`，不保存密码。默认 Web 使用 sessionStorage。配置缺少 auth 时
-按 member 模式处理，不能静默开放匿名访问。以下示例的 Controller 应在启动时创建一次，
-storage 由宿主实现。以下示例演示本地密码登录。接入 Keycloak 的宿主在
-`status === "onboarding"` 时显示「绑定已有账号」弹窗，提交账密调用
-`controller.completeOidcOnboarding({ action: "bind", username, password })`，点击「跳过」调用
-`controller.completeOidcOnboarding({ action: "skip" })`。成功后控制器提供当前成员和业务 Client。
+脚本可以继续使用 `client.auth.login({ username, password })` 获取 Kit Bearer。
+使用公开客户端的企业登录集成在调用业务 API 前，先用下列方法兑换 Kit 凭据。将兑换所得的
+`access_token` 作为后续 Kit 请求的 Bearer。
+
+```ts
+const session = await client.auth.exchangeOidc(keycloakAccessToken);
+const memberClient = createKitClient({
+  baseUrl,
+  headers: () => ({ Authorization: `Bearer ${session.access_token}` }),
+});
+await memberClient.auth.me();
+```
+
+首次企业登录收到 `oidc_onboarding_required` 时显示「绑定已有账号」。
+调用 `completeOidcOnboarding` 提交绑定或跳过，再完成兑换。已有绑定直接进入。
+下面的示例使用 Kit 的网页 Cookie 会话，宿主可注入前台活动和跨标签页通知。
 示例代码与 Skill 同源生成。
 
 {/* skill-example: use-kit-chat/examples/member-auth.tsx */}
 
 ```tsx
-import { createMemberAuthController, type MemberAuthController, type MemberAuthOptions } from "@openagentkit/sdk/auth";
+import {
+	type CookieMemberAuthOptions,
+	createCookieMemberAuthController,
+	type MemberAuthController,
+} from "@openagentkit/sdk/auth";
 import { useMemberAuth } from "@openagentkit/sdk/auth/hooks";
 import { KitProvider } from "@openagentkit/sdk/providers/kit/react";
 import type { FormEvent, ReactNode } from "react";
 
-// 公开配置解析出最终 API URL 后调用一次。宿主存储按带路径前缀的完整 URL 隔离，
-// 只保存会话令牌及有效期。
-export function createLogin(options: MemberAuthOptions) {
-	return createMemberAuthController(options);
+// 在解析完整 API 地址后创建控制器。浏览器携带 HttpOnly Cookie，页面通过 me 恢复成员。
+export function createLogin(options: CookieMemberAuthOptions) {
+	return createCookieMemberAuthController(options);
 }
 
 export function MemberRoot({ controller, children }: { controller: MemberAuthController; children: ReactNode }) {

@@ -42,7 +42,7 @@ async function setup() {
 		"test-admin",
 	);
 	const login = await services.memberAuth.login({ username: member.username, password: "Limits!Flow2026" });
-	const memberHeaders = { ...json, authorization: `Bearer ${login.access_token}` };
+	const memberHeaders = { ...json, authorization: `Bearer ${login.sessionToken}` };
 	return { app, services, db, member, memberHeaders };
 }
 

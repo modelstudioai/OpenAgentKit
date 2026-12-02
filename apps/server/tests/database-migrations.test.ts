@@ -210,7 +210,25 @@ async function checkOidcUpgrade(db: MigrationConnection, migrate: () => Promise<
 	await db.execute(
 		"INSERT INTO kit_oidc_member_bindings (subject_key,issuer_key,member_id,subject,bound_at) VALUES ('old-subject','issuer','member_old','sub','2026-01-01')",
 	);
+	// 旧 Bearer 会话原样保留，包括固定八小时到期和原始凭据摘要。
+	await db.execute(
+		"INSERT INTO kit_member_sessions (token_hash,member_id,created_at,expires_at) VALUES ('legacy-digest','member_old','2026-01-01T00:00:00.000Z','2026-01-01T08:00:00.000Z')",
+	);
 	await migrate();
+	expect(
+		await db.rows(
+			"SELECT token_hash,expires_at,transport,login_method,oidc_subject_key,oidc_bound_at FROM kit_member_sessions WHERE member_id = 'member_old'",
+		),
+	).toEqual([
+		{
+			token_hash: "legacy-digest",
+			expires_at: "2026-01-01T08:00:00.000Z",
+			transport: null,
+			login_method: null,
+			oidc_subject_key: null,
+			oidc_bound_at: null,
+		},
+	]);
 	expect(await db.rows("SELECT member_id,password_hash FROM kit_members")).toEqual([
 		{ member_id: "member_old", password_hash: "existing-hash" },
 	]);

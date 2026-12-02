@@ -1,0 +1,116 @@
+import { createCookieMemberAuthController } from "@openagentkit/sdk/auth";
+import { afterEach, expect, it, vi } from "vitest";
+import {
+	captureConfidentialCallback,
+	clearConfidentialRedirect,
+	createConfidentialKeycloakSession,
+} from "./confidential-keycloak-session.ts";
+
+const issuer = "https://login.example/auth/realms/employees";
+const config = { issuer, clientId: "web" };
+const api = "https://api.example/prefix";
+const page = "https://web.example/path/";
+function browser() {
+	const data = new Map<string, string>();
+	const location = Object.assign(new URL(page), { assign: vi.fn() });
+	const history = {
+		replaceState: (_: unknown, __: string, value: URL) => {
+			location.href = value.href;
+		},
+	};
+	vi.stubGlobal("window", {
+		location,
+		history,
+		sessionStorage: {
+			getItem: (k: string) => data.get(k) ?? null,
+			setItem: (k: string, v: string) => data.set(k, v),
+			removeItem: (k: string) => data.delete(k),
+		},
+	});
+	return { location, data };
+}
+function authorize() {
+	const url = new URL(`${issuer}/protocol/openid-connect/auth`);
+	url.search = new URLSearchParams({ state: "test-state", client_id: "web", redirect_uri: page }).toString();
+	return url;
+}
+afterEach(() => vi.unstubAllGlobals());
+
+it("回调在读取配置前恢复原始 API 和深链，不持久化授权码，仅交给初始部署", () => {
+	const { location, data } = browser();
+	location.search = `?api=${encodeURIComponent(api)}&agent=demo`;
+	location.hash = "#message";
+	const original = location.href;
+	createConfidentialKeycloakSession(config, api, undefined).redirect(authorize().href, "prior-id");
+	location.href = `${page}#state=test-state&code=one-time-code&iss=${encodeURIComponent(issuer)}`;
+	const captured = captureConfidentialCallback();
+	expect(location.href).toBe(original);
+	expect([...data.values()].join("")).not.toContain("one-time-code");
+	expect(() => createConfidentialKeycloakSession(config, "https://other.example", captured).restore()).toThrow(
+		"不匹配",
+	);
+	expect(createConfidentialKeycloakSession(config, api, captured).restore()).toEqual({
+		kind: "code",
+		state: "test-state",
+		code: "one-time-code",
+		previousSessionId: "prior-id",
+	});
+});
+
+it("旧标签或伪造 state 不能提交授权码，公开客户端的回调留给 keycloak-js", () => {
+	const { location } = browser();
+	createConfidentialKeycloakSession(config, api, undefined).redirect(authorize().href);
+	clearConfidentialRedirect();
+	location.href = `${page}#state=public&code=public-code`;
+	expect(captureConfidentialCallback()).toBeUndefined();
+	expect(location.hash).toContain("public-code");
+	location.href = `${page}?api=${encodeURIComponent(api)}`;
+	createConfidentialKeycloakSession(config, api, undefined).redirect(authorize().href);
+	location.href = `${page}#state=other&code=invalid`;
+	const captured = captureConfidentialCallback();
+	expect(location.searchParams.get("api")).toBe(api);
+	expect(() => createConfidentialKeycloakSession(config, api, captured).restore()).toThrow("不匹配");
+	expect(location.hash).toBe("");
+});
+
+it.each([
+	{ fragment: "#code=unverified&session_state=session", started: true },
+	{ fragment: "#error=access_denied", started: false },
+])("机密回调缺少 state 时清理片段并拒绝恢复旧会话 ($fragment)", async ({ fragment, started }) => {
+	const { location } = browser();
+	if (started) {
+		location.search = `?api=${encodeURIComponent(api)}`;
+		createConfidentialKeycloakSession(config, api, undefined).redirect(authorize().href, "prior-id");
+	}
+	location.href = page + fragment;
+	const captured = captureConfidentialCallback();
+	const fetchImpl = vi.fn(async () =>
+		Response.json({ data: { session_id: "prior-id", member: { member_id: "old-account" } } }),
+	);
+	const controller = createCookieMemberAuthController({
+		baseUrl: api,
+		mode: "oidc",
+		passwordLogin: true,
+		confidentialOidc: createConfidentialKeycloakSession(config, api, captured),
+		fetchImpl,
+	});
+	try {
+		await controller.start();
+		expect(controller.getSnapshot()).toMatchObject({ status: "signed-out", error: expect.stringContaining("不匹配") });
+		await controller.retry();
+		expect(fetchImpl).not.toHaveBeenCalled();
+		expect(location.hash).toBe("");
+		expect(location.searchParams.get("api")).toBe(started ? api : null);
+	} finally {
+		controller.dispose();
+	}
+});
+
+it("授权地址必须来自当前 Realm 并指回原网页", () => {
+	const { location, data } = browser();
+	const url = authorize();
+	url.hostname = "other.example";
+	expect(() => createConfidentialKeycloakSession(config, api, undefined).redirect(url.href)).toThrow("授权地址");
+	expect(location.assign).not.toHaveBeenCalled();
+	expect(data.size).toBe(0);
+});

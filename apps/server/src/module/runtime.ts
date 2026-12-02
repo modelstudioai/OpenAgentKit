@@ -18,6 +18,7 @@ import { AuditService } from "../service/shared/audit.ts";
 import { BrandingService } from "../service/shared/branding.ts";
 import { CatalogService } from "../service/shared/catalog.ts";
 import { CatalogResourceService } from "../service/shared/catalog-resources.ts";
+import { ConfidentialOidcService } from "../service/shared/confidential-oidc.ts";
 import { ConfirmGate } from "../service/shared/confirm-gate.ts";
 import { MemberAuthService } from "../service/shared/member-auth.ts";
 import { MemberDirectoryService } from "../service/shared/member-directory.ts";
@@ -82,8 +83,22 @@ function infrastructureModule(core: Infrastructure): DynamicModule {
 }
 
 @Module({
-	providers: [MemberService, MemberAuthService, OidcAuthService, GroupService, MemberUsageService],
-	exports: [MemberService, MemberAuthService, OidcAuthService, GroupService, MemberUsageService],
+	providers: [
+		MemberService,
+		MemberAuthService,
+		OidcAuthService,
+		ConfidentialOidcService,
+		GroupService,
+		MemberUsageService,
+	],
+	exports: [
+		MemberService,
+		MemberAuthService,
+		OidcAuthService,
+		ConfidentialOidcService,
+		GroupService,
+		MemberUsageService,
+	],
 })
 class MemberModule {}
 
@@ -140,6 +155,7 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			MemberService,
 			MemberAuthService,
 			OidcAuthService,
+			ConfidentialOidcService,
 			GroupService,
 			MemberUsageService,
 			FileService,
@@ -168,6 +184,7 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			members: MemberService,
 			memberAuth: MemberAuthService,
 			oidcAuthService: OidcAuthService,
+			confidentialOidc: ConfidentialOidcService,
 			groups: GroupService,
 			memberUsage: MemberUsageService,
 			files: FileService,
@@ -202,6 +219,7 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			members,
 			memberAuth,
 			oidcAuthService,
+			confidentialOidc,
 			oidcAuth: core.config.oidc ? oidcAuthService : undefined,
 			groups,
 			memberUsage,

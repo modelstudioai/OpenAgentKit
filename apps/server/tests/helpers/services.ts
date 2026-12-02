@@ -18,6 +18,7 @@ import { AuditService } from "../../src/service/shared/audit.ts";
 import { BrandingService } from "../../src/service/shared/branding.ts";
 import { CatalogService } from "../../src/service/shared/catalog.ts";
 import { CatalogResourceService } from "../../src/service/shared/catalog-resources.ts";
+import { ConfidentialOidcService } from "../../src/service/shared/confidential-oidc.ts";
 import { ConfirmGate } from "../../src/service/shared/confirm-gate.ts";
 import { MemberAuthService } from "../../src/service/shared/member-auth.ts";
 import { MemberDirectoryService } from "../../src/service/shared/member-directory.ts";
@@ -176,6 +177,7 @@ export function createKitServices(
 		providerAdmin: new ProviderAdminService(gateway, config),
 		memberAuth,
 		oidcAuthService,
+		confidentialOidc: new ConfidentialOidcService(config, database, oidcAuthService),
 		oidcAuth: config.oidc ? oidcAuthService : undefined,
 		members: new MemberService(memberDirectory, audit, groups, memberUsage, database, config, oidcAuthService),
 		groups,

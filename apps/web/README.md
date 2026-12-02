@@ -68,7 +68,7 @@ http://localhost:5173/?api=http://localhost:8787
 ## 代码结构
 
 ```text
-src/features/auth/       成员登录表单与 sessionStorage 闸门
+src/features/auth/       成员登录表单、Kit 会话恢复与企业登录回调
 src/features/plaza/      Agent 广场
 src/features/new-chat/   新建聊天选择
 src/features/chat/       输入绑定与资源面板

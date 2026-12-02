@@ -11,6 +11,7 @@ import {
 import type { ChatProvider } from "../providers/contract.ts";
 import { createKitClient, type KitClient } from "../providers/kit/client.ts";
 import { createRequest, type RequestClient } from "../request/index.ts";
+import { bindChatProvider } from "./bound-chat-provider.ts";
 
 export interface StoredMemberSession {
 	access_token: string;
@@ -130,6 +131,7 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 			? options.createClient(createRequest({ ...connection, mapHttpError: errorFromResponse }))
 			: createKitClient(connection as Parameters<typeof createKitClient>[0]);
 	const publicClient = makeClient(publicConnection);
+	const nativeExchange = !options.createClient && oidc ? publicClient.auth.exchangeOidc : undefined;
 	const clientForToken = (token: string) =>
 		makeClient({ ...publicConnection, headers: () => ({ Authorization: `Bearer ${token}` }) });
 	const listeners = new Set<() => void>();
@@ -341,17 +343,7 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 		const client = makeClient(connection);
 		const provider = options.createChatProvider?.(createRequest({ ...connection, mapHttpError: errorFromResponse }));
 		owner.chatProvider = provider
-			? {
-					transformMessage: provider.transformMessage?.bind(provider),
-					...(provider.listEvents ? { listEvents: provider.listEvents.bind(provider) } : {}),
-					...(provider.listThreads ? { listThreads: provider.listThreads.bind(provider) } : {}),
-					...(provider.listThreadEvents ? { listThreadEvents: provider.listThreadEvents.bind(provider) } : {}),
-					sendMessage: provider.sendMessage.bind(provider),
-					interrupt: provider.interrupt.bind(provider),
-					toolApprovals: provider.toolApprovals.bind(provider),
-					submitToolApproval: provider.submitToolApproval.bind(provider),
-					stream: wrapStream(owner, provider.stream.bind(provider)),
-				}
+			? bindChatProvider(provider, wrapStream(owner, provider.stream.bind(provider)))
 			: null;
 		owner.client = {
 			...client,
@@ -364,6 +356,18 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 		const current = owner.oidc?.current.access_token;
 		if (!current || new Headers(headers).get("authorization") === `Bearer ${current}`) invalidate(owner);
 	}
+	async function checkBearerDeadline(owner: Epoch, value: StoredMemberSession) {
+		if (epoch !== owner || disposed) return;
+		if (options.createClient) return invalidate(owner);
+		// Kit Bearer 的业务请求可能已延长服务端闲置期限。旧期限只触发只读复核。
+		detach("checking");
+		const next = bind(value.access_token);
+		try {
+			await restoreMember(next, value);
+		} catch (error) {
+			restoreFailed(error, next);
+		}
+	}
 	function activate(owner: Epoch, member: MemberView, value: StoredMemberSession) {
 		if (epoch !== owner || disposed) return;
 		const remaining = Date.parse(value.expires_at) - Date.now();
@@ -375,7 +379,7 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 			owner.oidc.memberId = member.member_id;
 			owner.oidc.tokens.set(value.access_token, value.expires_at);
 			scheduleRefresh(owner);
-		} else expiryTimer = setTimeout(() => invalidate(owner), Math.min(remaining, 2_147_483_647));
+		} else expiryTimer = setTimeout(() => void checkBearerDeadline(owner, value), Math.min(remaining, 2_147_483_647));
 		publish({
 			status: "signed-in",
 			pending: false,
@@ -413,8 +417,9 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 		}
 		if (
 			stored &&
-			((!options.createClient && !stored.access_token.startsWith("kit_member_")) ||
-				!(Date.parse(stored.expires_at) > Date.now()))
+			(options.createClient
+				? !(Date.parse(stored.expires_at) > Date.now())
+				: !stored.access_token.startsWith("kit_member_"))
 		) {
 			clearPasswordStorage();
 			return null;
@@ -450,14 +455,40 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 	async function restoreMember(owner: Epoch, issued: StoredMemberSession) {
 		activateView(owner, issued, await owner.client.auth.me());
 	}
+	async function acceptEnterprise(owner: Epoch, token: StoredMemberSession, signal?: AbortSignal) {
+		if (!nativeExchange) {
+			activateView(owner, token, await clientForToken(token.access_token).auth.me(signal));
+			return;
+		}
+		const result = await nativeExchange(token.access_token, signal).catch((error: unknown) => {
+			if (epoch === owner && (!(error instanceof KitError) || error.status >= 500)) {
+				// Bearer 交付中断时没有浏览器 Cookie 可以恢复，也不能重放已经消费的登录凭证。
+				clearStorage();
+				detach("signed-out");
+				publish(loginFailureState(error, false));
+			}
+			throw error;
+		});
+		const issued = { access_token: result.access_token, expires_at: result.expires_at };
+		if (disposed || epoch !== owner) {
+			await clientForToken(issued.access_token).auth.logout();
+			return;
+		}
+		oidc?.clear();
+		detach("checking");
+		try {
+			await acceptLogin(issued, result.member);
+		} catch (error) {
+			await loginFailed(error, issued);
+		}
+	}
 	async function restoreInitialMember(owner: Epoch, first: StoredMemberSession) {
 		if (!owner.oidc || !oidc) return restoreMember(owner, first);
 		const scope = new AbortScope(owner.abort.signal);
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		try {
 			try {
-				const view = await scope.wait(clientForToken(first.access_token).auth.me(scope.signal));
-				activateView(owner, first, view);
+				await scope.wait(acceptEnterprise(owner, first, scope.signal));
 				return;
 			} catch (error) {
 				if (oidcErrorReason(error, 401) !== "oidc_token_predates_binding") throw error;
@@ -473,8 +504,7 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 			scope.check();
 			owner.oidc.tokens.set(first.access_token, first.expires_at);
 			owner.oidc.tokens.set(fresh.access_token, fresh.expires_at);
-			const view = await scope.wait(clientForToken(fresh.access_token).auth.me(scope.signal));
-			activateView(owner, fresh, view);
+			await scope.wait(acceptEnterprise(owner, fresh, scope.signal));
 		} finally {
 			clearTimeout(timer);
 			scope.dispose();
@@ -510,7 +540,7 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 		}
 		// 网络中断或服务端异常可能发生在提交之后。只读回身份，避免重复关联或创建成员。
 		try {
-			await restoreMember(owner, token);
+			await acceptEnterprise(owner, token, owner.abort.signal);
 		} catch (readError) {
 			if (epoch !== owner) return;
 			restoreFailed(readError, owner);
@@ -528,7 +558,8 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 			const auth = clientForToken(token.access_token).auth;
 			if (!auth.completeOidcOnboarding) throw new KitError("not_found", "当前后端未配置企业账号首次登录");
 			const result = await auth.completeOidcOnboarding(input, owner.abort.signal);
-			activateView(owner, token, result);
+			if (nativeExchange) await acceptEnterprise(owner, token, owner.abort.signal);
+			else activateView(owner, token, result);
 		} catch (error) {
 			if (epoch === owner) await reconcileOnboarding(error, owner, token);
 		} finally {
@@ -541,6 +572,7 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 			if (session) pendingLogout.add(session.access_token);
 			return;
 		}
+		if (nativeExchange) return;
 		pendingLogout.add(state.current.access_token);
 		for (const [token, expiresAt] of state.tokens) {
 			if (Date.parse(expiresAt) > Date.now()) pendingLogout.add(token);

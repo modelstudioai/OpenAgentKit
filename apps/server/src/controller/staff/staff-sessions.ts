@@ -13,7 +13,6 @@ import { defineRoute, KitInput, KitRoute } from "../../http/routes.ts";
 import { z } from "../../http/schemas.ts";
 import { streamSession } from "../../http/session-stream.ts";
 import { MemberAuthService } from "../../service/shared/member-auth.ts";
-import { OidcAuthService } from "../../service/shared/oidc-auth.ts";
 import { KitSessionService } from "../../service/staff/kit-sessions.ts";
 import { data, kitErrors as errors } from "./staff-schemas.ts";
 
@@ -221,7 +220,6 @@ export class StaffSessionsController {
 	constructor(
 		@Inject(KitSessionService) private readonly kitSessions: KitSessionService,
 		@Inject(MemberAuthService) private readonly memberAuth: MemberAuthService,
-		@Inject(OidcAuthService) private readonly oidcAuth: OidcAuthService,
 	) {}
 
 	/**
@@ -379,7 +377,7 @@ export class StaffSessionsController {
 	@KitRoute(getSessionsBySessionIdStreamRoute)
 	async getSessionsBySessionIdStream(@KitInput() request: KitRequest<typeof getSessionsBySessionIdStreamRoute>) {
 		const row = await this.kitSessions.requireSession(request.identity.subjectId, request.pathParam("sessionId"));
-		const grant = await createAuthStreamGuard(request, this.memberAuth, this.oidcAuth);
+		const grant = await createAuthStreamGuard(request, this.memberAuth);
 		return streamSession(request.signal, grant, (signal) =>
 			this.kitSessions.openStream(row.session_id, { after: request.query.after, signal }),
 		);

@@ -16,25 +16,20 @@ import type { OidcConfig, ServerConfig } from "../../config.ts";
 import { KitOidcMemberBindingsEntity } from "../../entity/tables/kit-oidc-member-bindings.entity.ts";
 import { KitOidcTokenRevocationsEntity } from "../../entity/tables/kit-oidc-token-revocations.entity.ts";
 import { StoreDatabase } from "../../store/database.ts";
-import { type AuthStreamBinding, expiringAuthStream } from "../../utils/expiring-auth-stream.ts";
 import { identityForMember } from "../../utils/identity-types.ts";
 import { KIT_CONFIG } from "../../utils/injection-tokens.ts";
 import { AuditService } from "./audit.ts";
-import { MemberAuthService } from "./member-auth.ts";
+import { MemberAuthService, type SessionTransport } from "./member-auth.ts";
 import { MemberDirectoryService } from "./member-directory.ts";
 
-interface VerifiedToken {
+export interface VerifiedToken {
+	sessionId?: string;
 	subject: string;
 	subjectKey: string;
 	tokenKey: string;
 	issuedAt: number;
 	expiresAt: string;
 	profile: { preferredUsername?: string; displayName?: string; email?: string };
-}
-
-export interface OidcMemberGrant extends Omit<VerifiedToken, "subject" | "profile"> {
-	member: MemberView;
-	boundAt: string;
 }
 
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -67,7 +62,6 @@ function isInvalidToken(error: unknown): boolean {
 @Injectable()
 export class OidcAuthService {
 	private readonly provider?: { config: OidcConfig; issuerKey: string; jwks: ReturnType<typeof createRemoteJWKSet> };
-	private readonly streams = new Map<AbortController, OidcMemberGrant>();
 
 	constructor(
 		@Inject(KIT_CONFIG) config: ServerConfig,
@@ -94,14 +88,6 @@ export class OidcAuthService {
 
 	private keyOf(value: string) {
 		return digest(JSON.stringify([this.configured().config.issuer, value]));
-	}
-
-	private closeStreams(property: "subjectKey" | "tokenKey", key: string) {
-		for (const [controller, token] of this.streams) {
-			if (token[property] !== key) continue;
-			this.streams.delete(controller);
-			controller.abort(unauthorized());
-		}
 	}
 
 	private async verify(token?: string): Promise<VerifiedToken | null> {
@@ -139,6 +125,7 @@ export class OidcAuthService {
 			const email = payload.email_verified === true ? emailClaim.safeParse(payload.email) : undefined;
 			return {
 				subject: sub,
+				sessionId: typeof payload.sid === "string" ? payload.sid : undefined,
 				subjectKey: this.keyOf(sub),
 				tokenKey: this.keyOf(jti),
 				issuedAt: iat * 1000,
@@ -171,14 +158,22 @@ export class OidcAuthService {
 		};
 	}
 
-	private bySubject(subjectKey: string) {
-		return this.db.read((manager) => manager.findOneBy(KitOidcMemberBindingsEntity, { subject_key: subjectKey }));
+	private bySubject(subjectKey: string, lock = false) {
+		return this.db.read((manager) =>
+			manager.findOne(KitOidcMemberBindingsEntity, {
+				where: { subject_key: subjectKey },
+				...(lock && this.db.dialect !== "sqlite" ? { lock: { mode: "pessimistic_write" as const } } : {}),
+			}),
+		);
 	}
 
-	private byMember(memberId: string) {
+	private byMember(memberId: string, lock = false) {
 		const { issuerKey } = this.configured();
 		return this.db.read((manager) =>
-			manager.findOneBy(KitOidcMemberBindingsEntity, { issuer_key: issuerKey, member_id: memberId }),
+			manager.findOne(KitOidcMemberBindingsEntity, {
+				where: { issuer_key: issuerKey, member_id: memberId },
+				...(lock && this.db.dialect !== "sqlite" ? { lock: { mode: "pessimistic_write" as const } } : {}),
+			}),
 		);
 	}
 
@@ -200,13 +195,18 @@ export class OidcAuthService {
 		return this.db.read((manager) => manager.existsBy(KitOidcTokenRevocationsEntity, { token_hash: tokenKey }));
 	}
 
-	private async requireToken(token: string) {
+	private async assertCurrentProof(proof: VerifiedToken) {
+		if (proof.expiresAt <= new Date().toISOString() || (await this.isRevoked(proof.tokenKey))) throw unauthorized();
+	}
+
+	async requireToken(token: string) {
 		const proof = await this.verify(token);
-		if (!proof || (await this.isRevoked(proof.tokenKey))) throw unauthorized();
+		if (!proof) throw unauthorized();
+		await this.assertCurrentProof(proof);
 		return proof;
 	}
 
-	private async grant(proof: VerifiedToken, binding: KitOidcMemberBindingsEntity): Promise<OidcMemberGrant> {
+	private async grant(proof: VerifiedToken, binding: KitOidcMemberBindingsEntity) {
 		if (!binding.member_id) throw unbound();
 		if (proof.issuedAt <= Date.parse(binding.bound_at) && binding.onboarding_token_hash !== proof.tokenKey)
 			throw new KitError("unauthorized", "企业令牌签发时间早于绑定，请重新登录", {
@@ -214,98 +214,110 @@ export class OidcAuthService {
 			});
 		const member = await this.members.findById(binding.member_id);
 		if (member?.status !== "active") throw unbound();
-		const { subjectKey, tokenKey, issuedAt, expiresAt } = proof;
-		return { subjectKey, tokenKey, issuedAt, expiresAt, member, boundAt: binding.bound_at };
+		return member;
 	}
 
-	async resolve(token: string): Promise<OidcMemberGrant> {
+	async pruneSessions() {
+		await this.memberAuth.pruneExpired();
+		await this.db.write((manager) =>
+			manager.delete(KitOidcTokenRevocationsEntity, { expires_at: LessThanOrEqual(new Date().toISOString()) }),
+		);
+	}
+
+	/** 调用方必须持有该绑定行的锁，消费 jti、审计和签发共用同一事务。 */
+	private async issue(
+		proof: VerifiedToken,
+		binding: KitOidcMemberBindingsEntity,
+		member: MemberView,
+		transport: SessionTransport,
+	) {
+		if (proof.expiresAt <= new Date().toISOString()) throw unauthorized();
+		const consumed = await this.db.insertEntityIfAbsent(
+			KitOidcTokenRevocationsEntity,
+			{ token_hash: proof.tokenKey, expires_at: proof.expiresAt },
+			["token_hash"],
+		);
+		if (!consumed) throw unauthorized();
+		return this.memberAuth.issue(member, transport, { subjectKey: proof.subjectKey, boundAt: binding.bound_at });
+	}
+
+	async exchangeVerified(proof: VerifiedToken, transport: SessionTransport) {
+		return this.db.transaction(async () => {
+			const binding = await this.bySubject(proof.subjectKey, true);
+			if (!binding) return null;
+			return this.issue(proof, binding, await this.grant(proof, binding), transport);
+		});
+	}
+
+	async exchange(token: string, transport: SessionTransport = "bearer") {
 		const proof = await this.requireToken(token);
-		const binding = await this.bySubject(proof.subjectKey);
-		if (!binding) throw onboardingRequired();
-		return this.grant(proof, binding);
+		await this.pruneSessions();
+		const session = await this.exchangeVerified(proof, transport);
+		if (!session) throw onboardingRequired();
+		return session;
+	}
+
+	private async insertOnboardingBinding(proof: VerifiedToken, local: MemberView | undefined, raced: Error) {
+		const member = local ?? (await this.members.createOidc(proof.profile));
+		const inserted = await this.db.insertEntityIfAbsent(KitOidcMemberBindingsEntity, {
+			subject_key: proof.subjectKey,
+			issuer_key: this.configured().issuerKey,
+			member_id: member.member_id,
+			subject: proof.subject,
+			bound_at: new Date().toISOString(),
+			onboarding_token_hash: proof.tokenKey,
+		});
+		if (!inserted) throw raced;
+		await this.audit.append({
+			subject: member.member_id,
+			action: local ? "members.oidc.bind" : "members.oidc.provision",
+			target: member.member_id,
+		});
+	}
+
+	private async finishOnboarding<T>(
+		proof: VerifiedToken,
+		input: MemberOidcOnboardingRequest,
+		finish: (member: MemberView, binding: KitOidcMemberBindingsEntity) => Promise<T>,
+	) {
+		const existing = await this.bySubject(proof.subjectKey);
+		if (existing) await this.grant(proof, existing);
+		const local = input.action === "bind" ? await this.memberAuth.verifyCredentials(input) : undefined;
+		const raced = new Error("OIDC 绑定并发写入");
+		const attempt = (create: boolean) =>
+			this.db.transaction(async () => {
+				await this.assertCurrentProof(proof);
+				if (create) await this.insertOnboardingBinding(proof, local, raced);
+				const binding = await this.bySubject(proof.subjectKey, true);
+				if (!binding) throw bindingConflict();
+				const member = await this.grant(proof, binding);
+				if ((local && local.member_id !== member.member_id) || (!local && member.auth_type !== "oidc"))
+					throw bindingConflict();
+				return finish(member, binding);
+			});
+		try {
+			return await attempt(!existing);
+		} catch (error) {
+			// 回滚新建成员后读取唯一约束竞争的获胜绑定，避免留下未绑定的成员。
+			if (error !== raced) throw error;
+			return attempt(false);
+		}
 	}
 
 	async onboard(token: string, input: MemberOidcOnboardingRequest): Promise<MemberAuthView> {
 		const proof = await this.requireToken(token);
-		const existing = await this.bySubject(proof.subjectKey);
-		if (existing) await this.grant(proof, existing);
-		const local = input.action === "bind" ? await this.memberAuth.verifyCredentials(input) : undefined;
-		if (!existing) {
-			// 同一 subject 与同一成员的跨实例竞争都由唯一约束裁决。插入失败时回滚新成员，再读获胜者。
-			const raced = new Error("OIDC 绑定并发写入");
-			try {
-				await this.db.transaction(async () => {
-					if (Date.parse(proof.expiresAt) <= Date.now() || (await this.isRevoked(proof.tokenKey))) throw unauthorized();
-					const member = local ?? (await this.members.createOidc(proof.profile));
-					const inserted = await this.db.insertEntityIfAbsent(KitOidcMemberBindingsEntity, {
-						subject_key: proof.subjectKey,
-						issuer_key: this.configured().issuerKey,
-						member_id: member.member_id,
-						subject: proof.subject,
-						bound_at: new Date().toISOString(),
-						onboarding_token_hash: proof.tokenKey,
-					});
-					if (!inserted) throw raced;
-					await this.audit.append({
-						subject: member.member_id,
-						action: local ? "members.oidc.bind" : "members.oidc.provision",
-						target: member.member_id,
-					});
-				});
-			} catch (error) {
-				if (error !== raced) throw error;
-			}
-		}
-		const binding = await this.bySubject(proof.subjectKey);
-		if (!binding) throw bindingConflict();
-		const { member, expiresAt } = await this.grant(proof, binding);
-		if ((local && local.member_id !== member.member_id) || (!local && member.auth_type !== "oidc"))
-			throw bindingConflict();
-		if (Date.parse(expiresAt) <= Date.now() || (await this.isRevoked(proof.tokenKey))) throw unauthorized();
-		return { identity: identityForMember(member), member, expires_at: expiresAt };
+		return this.finishOnboarding(proof, input, async (member) => ({
+			identity: identityForMember(member),
+			member,
+			expires_at: proof.expiresAt,
+		}));
 	}
 
-	async logout(token?: string) {
-		const proof = await this.verify(token);
-		if (!proof) return;
-		const now = new Date().toISOString();
-		await this.db.transaction(async () => {
-			await this.db.write((manager) =>
-				manager.delete(KitOidcTokenRevocationsEntity, { expires_at: LessThanOrEqual(now) }),
-			);
-			if (proof.expiresAt > now)
-				await this.db.insertEntityIfAbsent(
-					KitOidcTokenRevocationsEntity,
-					{ token_hash: proof.tokenKey, expires_at: proof.expiresAt },
-					["token_hash"],
-				);
+	async onboardWithCookie(proof: VerifiedToken, input: MemberOidcOnboardingRequest, consumeFlow: () => Promise<void>) {
+		return this.finishOnboarding(proof, input, async (member, binding) => {
+			await consumeFlow();
+			return this.issue(proof, binding, member, "cookie");
 		});
-		this.closeStreams("tokenKey", proof.tokenKey);
-	}
-
-	async bindStream(grant: OidcMemberGrant): Promise<AuthStreamBinding> {
-		const controller = new AbortController();
-		const stream = expiringAuthStream(grant.expiresAt, controller);
-		// 先登记，再复核已验证身份，覆盖 HTTP 验证与订阅之间发生的撤销或解绑。
-		this.streams.set(controller, grant);
-		const close = () => {
-			this.streams.delete(controller);
-			stream.close();
-		};
-		try {
-			const binding = await this.bySubject(grant.subjectKey);
-			if (
-				binding?.member_id !== grant.member.member_id ||
-				binding.bound_at !== grant.boundAt ||
-				(await this.isRevoked(grant.tokenKey))
-			)
-				throw unauthorized();
-			await stream.assertActive();
-			return { ...stream, close };
-		} catch (error) {
-			close();
-			throw error;
-		}
 	}
 
 	async getBinding(memberId: string) {
@@ -344,8 +356,8 @@ export class OidcAuthService {
 	async unbind(memberId: string, actor: string) {
 		this.configured();
 		await this.requireMember(memberId);
-		const binding = await this.db.transaction(async () => {
-			const current = await this.byMember(memberId);
+		const revoked = await this.db.transaction(async () => {
+			const current = await this.byMember(memberId, true);
 			if (!current) return null;
 			const result = await this.db.write((manager) =>
 				manager.update(
@@ -356,8 +368,8 @@ export class OidcAuthService {
 			);
 			if (!result.affected) return null;
 			await this.audit.append({ subject: actor, action: "members.oidc.unbind", target: memberId });
-			return current;
+			return this.memberAuth.revokeBinding(memberId, { subjectKey: current.subject_key, boundAt: current.bound_at });
 		});
-		if (binding) this.closeStreams("subjectKey", binding.subject_key);
+		if (revoked) this.memberAuth.closeStreams(revoked);
 	}
 }

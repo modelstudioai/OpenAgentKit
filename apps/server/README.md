@@ -62,8 +62,13 @@ node apps/server/dist/bin.js
 | `KIT_GATEWAY` | `auto` | `auto` 有凭据走 SDK、否则 mock；也可显式 `mock` / `sdk` |
 | `KIT_AUTH_MODE` | 开发入口 `oidc`，独立服务 `member` | macOS / Linux 开发时可显式选 `member` 或 `anonymous` |
 | `KIT_KEYCLOAK_ENABLED` | `true` | 设为 `false` 时关闭本地 Keycloak 联动启动与 OIDC 接入，`oidc` 回到 `member` 登录 |
+| `KIT_SESSION_COOKIE_SAME_SITE` | `lax` | 同站网页或反向代理使用默认值。跨站部署可设 `none`，须使用 HTTPS，并在 `KIT_CORS_ORIGINS` 显式登记 HTTPS 网页来源。浏览器禁用第三方 Cookie 时使用同站代理 |
+| `KIT_SESSION_COOKIE_NAME` | 按部署地址派生 | 同域多实例可分别指定名称。按 API 路径前缀限定 Cookie；需要隔离信任边界的实例部署到不同主机名 |
 | `KIT_OIDC_ISSUER` | 空 | Keycloak Realm issuer，形如 `https://sso.example.com/realms/kit` |
-| `KIT_OIDC_CLIENT_ID` | 空 | Web 的公开 OIDC 客户端 ID |
+| `KIT_OIDC_CLIENT_ID` | 空 | 在 Keycloak 登记的 OIDC 客户端 ID |
+| `KIT_OIDC_CLIENT_TYPE` | `public` | `public` 由网页使用 PKCE 换令牌，`confidential` 由 Kit 后端用客户端密钥和 PKCE 换令牌 |
+| `KIT_OIDC_CLIENT_SECRET` | 空 | 机密模式必填，由服务端环境注入 Keycloak 客户端的当前密钥 |
+| `KIT_OIDC_REDIRECT_URIS` | 空 | 机密模式必填。填写该客户端已登记的网页回调地址，逗号分隔，每项包含协议、主机、端口及路径 |
 | `KIT_OIDC_AUDIENCE` | 空 | Kit API 的 access token audience，须与 Web 客户端 ID 不同 |
 | `KIT_KEYCLOAK_USERS_URL` | 按 issuer 生成 | Keycloak Realm 用户管理页的完整链接，供 Console 创建用户页和成员列表的「企业登录详情」使用 |
 | `KIT_KEYCLOAK_HOME` | 按需下载官方发行包 | 可指定已解压的 Keycloak 目录，相对路径以仓库根为基准 |
@@ -95,8 +100,9 @@ docker run --rm --name kit-keycloak \
 issuer。部署说明见 [Keycloak Docker 快速开始](https://www.keycloak.org/getting-started/getting-started-docker)
 和 [生产配置](https://www.keycloak.org/server/configuration-production)。
 
-1. 创建 `kit` Realm 和 `kit-web` OpenID Connect 客户端。关闭 Client authentication，
-   启用 Standard flow 和 PKCE S256，关闭 Direct access grants 与 Implicit flow。
+1. 创建或选用 Realm 和 OpenID Connect 客户端，启用 Standard flow 和 PKCE S256。
+   公开客户端关闭 Client authentication，机密客户端开启并使用 Client ID and Secret。
+   关闭 Direct access grants 与 Implicit flow。
 2. 客户端的 Valid redirect URIs 填写体验页的准确地址，含路径，省略查询和片段，本地默认
    `http://127.0.0.1:5173/`。Web Origins 填写同一体验页的源（如
    `http://127.0.0.1:5173`），同时在 Kit 的 `KIT_CORS_ORIGINS` 放行部署的 Web 和
@@ -121,12 +127,34 @@ issuer。部署说明见 [Keycloak Docker 快速开始](https://www.keycloak.org
 如果 Keycloak 配置了独立管理域名或管理入口，在 Kit Server 设置 `KIT_KEYCLOAK_USERS_URL` 指向完整用户管理页，例如
 `"https://sso-admin.example.com/admin/master/console/#/kit/users"`。在 `.env` 中用引号保留 `#` 后的路由。
 
+机密客户端沿用已登记的**网页回调地址**。例如网页在 `https://chat.example.com/kit/`，
+为 Kit Server 增加以下配置，并从 Keycloak 客户端 Credentials 页获取密钥，通过环境注入
+`KIT_OIDC_CLIENT_SECRET`。若同时使用 React 和 Vue，把两个实际回调地址分别登记到 Keycloak 和 Kit。
+
+```dotenv
+KIT_OIDC_CLIENT_TYPE=confidential
+KIT_OIDC_REDIRECT_URIS=https://chat.example.com/kit/
+```
+
+网页向 Kit 的 `oidc/start` 发起登录，Keycloak 登录成功后仍返回该网页。网页将授权码交给
+`oidc/complete`，Kit 用 `client_secret_basic` 和 PKCE 向配置好的 Realm 换令牌。
+Keycloak 报客户端认证失败时，核对 Client authentication、客户端 ID、密钥及其轮换时间。
+跨域访问时，在 `KIT_CORS_ORIGINS` 中登记网页来源，并按上表配置 Cookie。
+
 OIDC 模式同时开放企业登录和本地密码登录。旧版的 `KIT_OIDC_PASSWORD_LOGIN=false` 已退役，
 升级后持有有效 Kit 密码的成员即可使用账密入口。Console 成员列表的「绑定状态」列展示各成员在当前 Realm 的绑定情况。
 管理员可在已绑定成员的操作栏点击「解除绑定」，确认后该企业身份的 Kit 访问立即撤销。
 恢复时，管理员核实目标成员和当前 Realm 的 `sub`，调用
 `PUT /api/admin/members/:memberId/oidc-binding`，请求体为 `{"sub":"<Keycloak 用户 ID>"}`，
 再让员工重新发起企业登录。旧版已删除的绑定没有保留企业身份，升级前请在 Keycloak 核实仍需禁用的账号。
+
+网页通过 Kit HttpOnly Cookie 使用成员接口，刷新通过 `GET /api/kit/auth/me` 恢复。
+新会话空闲 12 小时或登录满 7 天时到期。管理员解绑会撤销相应企业绑定建立的会话；
+同一成员通过密码建立的会话可以继续使用。只在 Keycloak 退出或禁用用户时，既有 Kit 会话独立到期。
+
+使用 Kit SDK 的脚本可以继续使用账密登录返回的 Kit Bearer。公开客户端部署中，原先直接传企业令牌的集成，
+应先携带企业 Bearer 调用 `POST /api/kit/auth/oidc/exchange`，后续业务请求使用返回的 Kit Bearer。
+升级前的账密令牌保留原有效期，浏览器升级后重新登录一次。
 
 员工退出只结束本次 Kit 登录，Keycloak SSO 会话继续有效。接入钉钉或飞书时，在 Keycloak
 配置上游身份代理并将上游账号关联到已绑定的 Realm 用户，Kit 侧继续校验同一 issuer 和 subject。

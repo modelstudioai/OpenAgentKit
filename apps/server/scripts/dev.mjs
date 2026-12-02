@@ -42,6 +42,8 @@ function shouldManageKeycloak(home, configuredIssuer, mode) {
 
 function managedKeycloak() {
 	if (env.KIT_KEYCLOAK_ENABLED?.trim() === "false") return undefined;
+	// 机密客户端使用已登记的 Realm、密钥和回调地址。交给服务端校验配置。
+	if (env.KIT_OIDC_CLIENT_TYPE?.trim() === "confidential") return undefined;
 	const home = env.KIT_KEYCLOAK_HOME?.trim();
 	const configuredIssuer = env.KIT_OIDC_ISSUER?.trim();
 	const mode = env.KIT_AUTH_MODE?.trim();

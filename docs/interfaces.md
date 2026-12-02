@@ -52,35 +52,45 @@
 | `health` | `GET /healthz` | 存活与 gateway 模式（`sdk` / `mock`） | ✅ |
 | `config.get` | `GET /api/config` | 运行时公开配置 `apiBaseUrl`、`protocolVersion`、`auth`、能力开关及 `branding: {productName, logoUrl?}`。认证字段见下文。品牌由管理端保存，上传 Logo 的 `logoUrl` 指向 `/api/branding/logo?v=<hash>`。**所有端启动必读，禁止假设同源** | ✅ |
 | `branding.logo` | `GET /api/branding/logo` | 公开读取管理端上传的 Logo 二进制；响应 Content-Type 为图片类型，CSP sandbox 隔离同源权限并禁止脚本及外部资源（允许 SVG 内联样式），设置 nosniff；hash 查询参数用于缓存破坏，长缓存 immutable；不存在返回 404；不参与身份与限流 | ✅ |
-| `auth.login` | `POST /api/kit/auth/login` | `{username,password}` → `{data:{access_token,token_type: Bearer,expires_at,member}}`。仅本地密码成员可登录，错误凭据返回 401，登录限流返回 429。禁止缓存 | ✅ |
+| `auth.login` | `POST /api/kit/auth/login` | `{username,password}` → `{data:{access_token,token_type: Bearer,expires_at,member}}`；网页带 `X-Kit-Session: cookie` 时设置 HttpOnly Cookie 并返回成员身份、有效期和公开的 `session_id`。仅本地密码成员可登录，错误凭据返回 401，登录限流返回 429。禁止缓存 | ✅ |
 | `auth.logout` | `POST /api/kit/auth/logout` | 撤销请求携带的令牌在 Kit 的访问权并关闭对应 SSE，幂等 204。已过期令牌也可退出。Keycloak 会话继续有效 | ✅ |
 
 ## 成员认证
 
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
-| `auth.me` | `GET /api/kit/auth/me` | 恢复当前身份 `{data:{identity,member?,expires_at?}}`。密码和 OIDC 登录返回公开成员资料与有效期。兼容外部 JWT 返回 identity。无效、过期或已撤销令牌为 401，OIDC 身份未绑定为 403 | ✅ |
-| `auth.completeOidcOnboarding` | `POST /api/kit/auth/oidc/onboarding` | 使用当前 Keycloak Bearer。传 `{action:"bind",username,password}` 验证已有成员，或传 `{action:"skip"}` 创建仅 SSO 成员。成功返回与成员 `auth.me` 相同的身份、成员和有效期。绑定冲突 409，验密限流 429 | ✅ |
+| `auth.me` | `GET /api/kit/auth/me` | 恢复当前身份 `{data:{identity,member?,expires_at?}}`。密码和 OIDC 登录返回公开成员资料与有效期。兼容外部 JWT 返回 identity。Cookie 模式另返回公开会话标识。无效、过期或已撤销会话为 401 | ✅ |
+| `auth.exchangeOidc` | `POST /api/kit/auth/oidc/exchange` | 公开客户端模式验证 Keycloak access token 并兑换 Kit 会话，Cookie 与 Bearer 两种响应同登录接口。首次未绑定返回 403 | ✅ |
+| `auth.startOidc` | `POST /api/kit/auth/oidc/start` | 机密客户端网页提交 `{redirect_uri}`，返回 `{data:{authorization_url}}` 并设置临时 HttpOnly Cookie。地址须与该网页来源及服务端登记值匹配 | ✅ |
+| `auth.completeOidc` | `POST /api/kit/auth/oidc/complete` | 同一浏览器提交 `{redirect_uri,state,code}`。已绑定返回 `{data:{status:"authenticated",session}}` 并设置 Kit 会话 Cookie；首次登录返回 `{data:{status:"onboarding",expires_at}}` | ✅ |
+| `auth.cancelOidc` | `POST /api/kit/auth/oidc/cancel` | 同一浏览器提交 `{state}` 放弃该机密登录流程，清理临时 Cookie，返回 204 | ✅ |
+| `auth.activity` | `POST /api/kit/auth/activity` | 已登录网页提交前台活动，返回更新后的会话有效期与身份 | ✅ |
+| `auth.completeOidcOnboarding` | `POST /api/kit/auth/oidc/onboarding` | 使用当前 Keycloak Bearer。传 `{action:"bind",username,password}` 验证已有成员，或传 `{action:"skip"}` 创建仅 SSO 成员。成功返回身份、成员和企业令牌有效期，客户端随后发起兑换。绑定冲突 409，验密限流 429 | ✅ |
+| `auth.completeConfidentialOidcOnboarding` | `POST /api/kit/auth/oidc/onboarding` | 机密客户端在相同操作体中附加 `state`，凭临时 Cookie 完成待绑定身份并签发 Kit Cookie，响应为登录会话视图 | ✅ |
 
 - 独立服务默认 `KIT_AUTH_MODE=member`。macOS / Linux 的开发入口可自动启用本地 OIDC。
   体验页配置缺少 auth 时按必须登录处理。
 - `KIT_KEYCLOAK_ENABLED=false` 关闭 Keycloak 接入。配置为 `oidc` 的部署按 `member` 模式启动，
   `auth.oidc` 省略，Console 停用企业绑定。
 - 当前服务返回 `passwordLogin: true`。`oidc` 模式还提供 `auth.oidc: { issuer, clientId }`，
-  体验页同时提供两种登录。员工首次企业登录时可绑定已有 Kit 账号，点击「跳过」则自动创建仅支持 SSO 的成员。
+  机密客户端额外提供 `auth.oidc.clientType: "confidential"`。该字段省略时，体验页使用公开客户端流程。
+  员工首次企业登录时可绑定已有 Kit 账号，点击「跳过」则自动创建仅支持 SSO 的成员。
 - `auth.oidc.adminUsersUrl` 是当前 Keycloak Realm 用户管理页的完整链接。Server 默认按 issuer 生成，
   可用 `KIT_KEYCLOAK_USERS_URL` 覆盖。Console 创建用户页的链接和成员列表的「企业登录详情」
   均原样打开该地址。后端省略 `adminUsersUrl` 时，成员列表仍可展示已配置 Realm 的绑定状态。
-- `oidc` 模式接受为员工端客户端和 Kit API 签发的 Keycloak access token，以及 Kit 密码登录令牌。
+- 公开客户端登录兑换和首次绑定接收为员工端客户端和 Kit API 签发的 Keycloak access token。成员业务 API 通过 Kit 会话授权。
   已验证但尚未入驻的企业身份返回 403，`details.reason = oidc_onboarding_required`。
   此时员工可完成首次登录或退出。已解绑的企业身份仍返回 403，只能由管理员重新绑定。
   首登绑定输错 Kit 密码返回 401 和 `error.message_key = serverErrors.invalidCredentials`，可留在弹窗重试。
   公钥暂时不可用返回可重试的 `502 provider_error`。后续登录按 `(iss, sub)` 恢复成员。
+- 机密网页的 start、complete、cancel 和首次绑定请求携带 `X-Kit-Session: cookie` 及可信网页来源。
+  上游换票和验签在 Kit 内完成。待绑定状态最迟五分钟失效，若上游凭据更早到期则以其到期时间为准。
+  重复的授权码回调须重新发起登录，输入错误 Kit 密码则可在原弹窗重试。
 - 用户名 trim 后忽略大小写；密码不 trim。登录未知账号与错误密码使用相同错误，错误消息、
   审计和日志不包含输入密码或令牌。登录独立限制全局 / 用户名尝试频率及并发密码派生数量。
-- 密码登录令牌固定 8 小时有效，数据库仅存 SHA-256 哈希。体验页按完整 apiBaseUrl
-  （含路径前缀）隔离 sessionStorage，保存令牌与到期时间。OIDC access token 和 refresh token
-  在 Web 内存中保管，续期及刷新页面后都通过 me 验证身份。跨域请求直接使用 Authorization。
+- 新会话空闲 12 小时、最长 7 天，数据库仅保存令牌摘要。升级前的账密凭据保留原 8 小时有效期。
+- 浏览器登录或兑换携带 `X-Kit-Session: cookie`，由 Kit 设置 HttpOnly Cookie。刷新先用 `GET /api/kit/auth/me` 读取当前成员和 `session_id`。成员请求（含 SSE）携带 Cookie 和 `X-Kit-Session-Id` 防止跨标签页串号；写操作校验来源。Cookie 模式不会在响应体返回访问令牌。
+- 网页只在前台交互时限频发送 `auth.activity`；脚本带 Kit Bearer 发起业务请求。读登录状态、SSE 心跳与后台轮询不会延长网页会话。到期由用户重新发起登录。
 - 退出、认证失效或用户切换会清理旧请求、SSE、消息、草稿、附件与用量。退出撤销失败时
   提供重试，业务页保持锁定。
 - 本地成员 `identity.subjectId = member.member_id`；已有匿名数据不会自动迁移。

@@ -1,7 +1,9 @@
 # 为 Kit 接入 Keycloak 员工登录
 
 Kit Web 通过 Keycloak 的授权码与 PKCE S256 登录。Kit Server 校验该 Realm 签发的
-access token，并用 `(iss, sub)` 找到对应的 `member_id`。
+access token，并用 `(iss, sub)` 找到对应的 `member_id`。公开客户端通过
+`POST /api/kit/auth/oidc/exchange` 换取 Kit 会话；机密客户端由 Kit Server 兑换授权码。
+网页使用 HttpOnly Cookie，脚本可使用 Kit Bearer。
 
 先核对当前仓库的 `.env.example`、`apps/server/README.md` 和实际运行的 Kit 服务。
 本地开发从仓库根目录的 `.env` 读取配置，部署时可由服务进程环境注入相同变量。
@@ -51,9 +53,9 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
 
 ## 接入已有 Keycloak
 
-1. 在目标 Realm 创建公开的 OpenID Connect 客户端，例如 `kit-web`。启用 Standard flow
-   和 PKCE S256，以授权码流程登录。关闭 Client authentication、Direct access grants
-   和 Implicit flow。
+1. 在目标 Realm 选用 OpenID Connect 客户端，例如 `kit-web`。启用 Standard flow 和
+   PKCE S256，关闭 Direct access grants 和 Implicit flow。默认公开客户端关闭 Client
+   authentication。机密客户端开启 Client authentication，并选择 Client ID and Secret。
 2. 将体验页实际访问的协议、域名、端口与路径登记到 Valid redirect URIs，Web Origins
    配置对应的源。前端与 Kit Server 跨域部署时，在 `KIT_CORS_ORIGINS` 放行实际的
    Web 和 Console 源。
@@ -72,6 +74,12 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
 
    OIDC 模式同时提供企业登录和 Kit 成员密码登录。升级后原有的 `KIT_OIDC_PASSWORD_LOGIN=false` 也会开放账密入口。
    认证配置变更后重启当前工作区的 Kit Server。
+
+5. 若使用机密客户端，设置 `KIT_OIDC_CLIENT_TYPE=confidential`，从客户端 Credentials 页取得密钥，
+   通过 Kit Server 的 `KIT_OIDC_CLIENT_SECRET` 注入。`KIT_OIDC_REDIRECT_URIS` 填写已经登记的
+   **网页回调地址**，多个地址用逗号分隔，例如 `https://chat.example.com/,https://vue.example.com/`。
+   登录时网页把授权码交给 Kit 的 `oidc/complete`，由后端用客户端密钥与 PKCE 校验值向 Keycloak
+   换令牌。刷新网页继续使用 Kit 会话。实际来源还需列入部署的 `KIT_CORS_ORIGINS`。
 
 ## 绑定成员与验收
 
@@ -101,5 +109,7 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
 | 登录页提示回跳地址无效 | 比较浏览器实际地址和 Valid redirect URIs，包括 `localhost` 与 `127.0.0.1` 的差异。本地 React 端口可通过 `KIT_WEB_DEV_PORT` 调整，重启后会补齐本地回跳地址。 |
 | `403 oidc_onboarding_required` | 在首次登录弹窗验证已有 Kit 密码，或点击「跳过」创建仅 SSO 成员。 |
 | `403 member_not_bound` | 核对管理员是否已解绑。恢复访问时，管理员核实目标 Kit 成员和当前 Realm 的 Keycloak 用户 ID（`sub`），调用 `PUT /api/admin/members/:memberId/oidc-binding` 并提交 `{"sub":"<Keycloak 用户 ID>"}`，随后让员工重新登录。 |
-| 员工 API 返回 `401` | 核对 access token 的有效期、`iss`、`aud` 和 `azp`。`aud` 应包含 Kit API 受众，`azp` 应为 Kit Web 客户端。换绑后重新登录。 |
+| 企业令牌兑换返回 `401` | 核对 access token 的有效期、`iss`、`aud` 和 `azp`。`aud` 应包含 Kit API 受众，`azp` 应为 Kit Web 客户端。换绑后重新登录。 |
+| 网页刷新后回到登录页 | 检查 Kit Cookie 的域名、路径、SameSite、跨域来源与有效期。通过 Kit 的 `auth/me` 恢复会话。 |
+| 机密客户端换令牌时认证失败 | 检查 Keycloak 的 Client authentication、Client ID and Secret、客户端 ID 及当前 Credentials。轮换后更新 Kit 的服务端密钥并重启。 |
 | 获取公钥失败或返回可重试 `502 provider_error` | 从 Kit Server 运行环境检查 issuer 下的 `/protocol/openid-connect/certs` 是否可访问。 |

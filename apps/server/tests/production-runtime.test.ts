@@ -60,8 +60,8 @@ it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块�
 			const expected = Object.entries(baseline.paths).flatMap(([path, methods]) =>
 				Object.keys(methods).map((method) => `${method} ${path.replaceAll(/\{([^}]+)\}/g, ":$1")}`),
 			);
-			expect(Object.keys(baseline.paths)).toHaveLength(131);
-			expect(expected).toHaveLength(163);
+			expect(Object.keys(baseline.paths)).toHaveLength(136);
+			expect(expected).toHaveLength(168);
 			expect(expected.filter((operation) => !active.has(operation))).toEqual([]);
 
 			const credentials = { username: "nest-runtime", password: `Kit1!${randomBytes(18).toString("base64url")}` };
@@ -72,11 +72,11 @@ it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块�
 			const primary = await services.memberAuth.login(credentials);
 			const observer = await services.memberAuth.login(credentials);
 			const session = await services.sessions.create({
-				subjectId: primary.member.member_id,
+				subjectId: primary.view.member.member_id,
 				agentSlug: "assistant",
 				remoteAgentId: "agent_mock_assistant",
 			});
-			await verifySse(services, origin, session.session_id, primary.access_token, observer.access_token);
+			await verifySse(services, origin, session.session_id, primary.sessionToken, observer.sessionToken);
 
 			const form = new FormData();
 			form.set("file", new File([new Uint8Array(8192)], "test.dat"));
@@ -86,7 +86,7 @@ it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块�
 				body: payload.body,
 				duplex: "half",
 				headers: {
-					authorization: `Bearer ${observer.access_token}`,
+					authorization: `Bearer ${observer.sessionToken}`,
 					"content-type": payload.headers.get("content-type")!,
 				},
 			});
@@ -95,7 +95,7 @@ it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块�
 
 			const stream = await connectSessionStream(
 				new URL(`/api/kit/sessions/${session.session_id}/stream`, origin),
-				observer.access_token,
+				observer.sessionToken,
 			);
 			try {
 				expect((await stream.next())?.event).toBe("ready");

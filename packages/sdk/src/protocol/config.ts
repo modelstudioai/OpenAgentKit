@@ -3,6 +3,7 @@ import { z } from "zod";
 const OidcClientConfigSchema = z.object({
 	issuer: z.url(),
 	clientId: z.string().min(1),
+	clientType: z.enum(["public", "confidential"]).optional(),
 	adminUsersUrl: z.url({ protocol: /^https?$/ }).optional(),
 });
 export type OidcClientConfig = z.infer<typeof OidcClientConfigSchema>;

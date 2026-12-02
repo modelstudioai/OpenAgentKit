@@ -404,9 +404,11 @@ SQLite 的读写排队保护单连接事务。MySQL 和 PostgreSQL 使用连接�
 
 ### 员工 OIDC 登录
 
-Web 的 Keycloak 适配器执行授权码与 PKCE 流程，提供内存令牌给 SDK 成员认证控制器。
-SDK 管理 Kit 身份、请求与 SSE 生命周期，续期后保留同一成员页面。Kit Server 按部署配置
-验证 Keycloak 的 access token，解析 `(iss, sub)` 绑定为 `subjectId = member_id`。
+公开客户端由 Web 的 Keycloak 适配器执行授权码与 PKCE 流程。机密客户端由 Kit Server 创建
+一次性登录状态，Web 沿用已登记的网页回调，将授权码和状态交回 Kit，由后端认证客户端并完成 PKCE 换票。
+数据库保存短期登录记录，供多实例原子消费授权码回调和待绑定身份。Kit Server 在登录时验证企业令牌与
+`(iss, sub)` 绑定，为已有成员签发 Kit 会话。公开客户端在成功后清除内存中的企业令牌；
+机密客户端的企业令牌只在后端使用。后续业务请求通过 Kit HttpOnly Cookie 鉴权，账密入口复用同一会话服务。
 会话、附件权限和用量沿用此稳定身份。首次登录的员工验证已有 Kit 密码即可绑定，点击「跳过」
 则创建仅 SSO 的独立成员。两端复用 SDK 的待绑定状态，确认成员后才开放业务页面。
 Console 的成员列表可查看绑定状态，管理员可解除已有绑定。恢复已撤销的企业访问使用管理端绑定 API。
@@ -580,8 +582,8 @@ Kit Server → KitClient → createKitChatProvider ─────────�
 - 管理端令牌按规范化后的完整 `apiBaseUrl`（含路径前缀）隔离保存；改变地址不继承其他
   后端的令牌。无目标的旧版令牌只允许迁移到当前 Console origin 的根后端；跨域或其他
   路径须在显示目标地址的登录表单中重新输入。公开配置探针始终不携带管理员令牌。
-- 体验页先公开读取配置，再按最终 `apiBaseUrl`（含路径前缀）从 sessionStorage 恢复成员令牌。
-  SDK `auth/member-auth` 管理登录、恢复、撤销与固定身份 Client；React 的
+- 体验页先公开读取配置，再向最终 `apiBaseUrl`（含路径前缀）携带 Cookie 请求当前成员。
+  SDK 的 Cookie 认证控制器管理登录、前台活动、恢复、撤销与固定身份 Client；React 的
   `useMemberAuth` 绑定生命周期，页面仅在认证完成后挂载 `KitProvider`。退出、过期或 401
   取消旧 Client 的 HTTP/SSE，按 generation 重建整棵业务页面，清理会话、草稿和附件。
   等待响应头和读取正文都受身份取消信号保护；自定义 fetch 忽略 signal 时也结束旧请求，

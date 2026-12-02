@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { MemberView } from "@openagentkit/sdk/protocol";
 
 export type AdminRole = "admin" | "auditor";
@@ -30,7 +31,14 @@ export interface IdentityProvider {
 
 export const ANONYMOUS_COOKIE = "kit_subject";
 export const MEMBER_TOKEN_PREFIX = "kit_member_";
-export const MEMBER_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+export const MEMBER_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+
+export const MEMBER_SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** 可公开的跨标签页核对值，与数据库用于验证凭据的摘要隔离。 */
+export function memberCookieSessionId(token: string): string {
+	return createHash("sha256").update(`kit-session-id:${token}`).digest("hex");
+}
 
 export function identityForMember(member: MemberView): Identity {
 	return { subjectId: member.member_id, displayName: member.display_name, tier: "member" };

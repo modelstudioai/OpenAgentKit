@@ -4,20 +4,25 @@ import { bootstrapClient } from "./kit.ts";
 
 function location(options: { injected?: string; query?: string } = {}) {
 	const values = new Map<string, string>();
-	vi.stubGlobal("window", {
-		location: {
-			origin: "https://web.example.test",
-			hash: "",
-			search: options.query ? `?agent=demo&api=${encodeURIComponent(options.query)}` : "?agent=demo",
-		},
-		__OPENAGENTPACK_KIT__: options.injected ? { apiBaseUrl: options.injected } : undefined,
-		sessionStorage: {
-			getItem: (key: string) => values.get(key) ?? null,
-			setItem: (key: string, value: string) => values.set(key, value),
-			removeItem: (key: string) => values.delete(key),
-		},
-	});
+	vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
+	vi.stubGlobal(
+		"window",
+		Object.assign(new EventTarget(), {
+			location: {
+				origin: "https://web.example.test",
+				hash: "",
+				search: options.query ? `?agent=demo&api=${encodeURIComponent(options.query)}` : "?agent=demo",
+			},
+			__OPENAGENTPACK_KIT__: options.injected ? { apiBaseUrl: options.injected } : undefined,
+			sessionStorage: {
+				getItem: (key: string) => values.get(key) ?? null,
+				setItem: (key: string, value: string) => values.set(key, value),
+				removeItem: (key: string) => values.delete(key),
+			},
+		}),
+	);
 }
+const noCookie = () => Response.json({ error: { code: "unauthorized", message: "请先登录" } }, { status: 401 });
 
 describe("体验页配置与成员认证接线", () => {
 	afterEach(() => vi.unstubAllGlobals());
@@ -42,7 +47,8 @@ describe("体验页配置与成员认证接线", () => {
 			.fn<typeof fetch>()
 			.mockResolvedValueOnce(
 				Response.json({ data: { apiBaseUrl: "https://api.example.test/prefix/", protocolVersion: PROTOCOL_VERSION } }),
-			);
+			)
+			.mockResolvedValueOnce(noCookie());
 		const { controller, baseUrl } = await bootstrapClient(fetchImpl);
 		try {
 			expect(baseUrl).toBe(target);
@@ -51,7 +57,12 @@ describe("体验页配置与成员认证接线", () => {
 			expect(controller.getSnapshot().client).toBeNull();
 			await controller.start();
 			expect(controller.getSnapshot()).toMatchObject({ status: "signed-out", client: null });
-			expect(fetchImpl).toHaveBeenCalledTimes(1);
+			expect(fetchImpl.mock.calls[1]?.[0]).toBe(`${target}/api/kit/auth/me`);
+			const init = fetchImpl.mock.calls[1]?.[1];
+			expect(init?.credentials).toBe("include");
+			expect(new Headers(init?.headers).get("X-Kit-Session")).toBe("cookie");
+			expect(new Headers(init?.headers).get("X-Kit-Session-Id")).toBeNull();
+			expect(fetchImpl).toHaveBeenCalledTimes(2);
 			expect(new URLSearchParams(window.location.search).get("agent")).toBe("demo");
 		} finally {
 			controller.dispose();
@@ -60,18 +71,21 @@ describe("体验页配置与成员认证接线", () => {
 
 	it("服务端显式启用 anonymous 模式时保留原访客入口", async () => {
 		location();
-		const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(
-			Response.json({
-				data: { apiBaseUrl: "", protocolVersion: PROTOCOL_VERSION, auth: { mode: "anonymous", passwordLogin: true } },
-			}),
-		);
+		const fetchImpl = vi
+			.fn<typeof fetch>()
+			.mockResolvedValueOnce(
+				Response.json({
+					data: { apiBaseUrl: "", protocolVersion: PROTOCOL_VERSION, auth: { mode: "anonymous", passwordLogin: true } },
+				}),
+			)
+			.mockResolvedValueOnce(noCookie());
 		const { controller } = await bootstrapClient(fetchImpl);
 		try {
 			await controller.start();
 			expect(controller.getSnapshot().status).toBe("anonymous");
 			expect(controller.getSnapshot().client).not.toBeNull();
 			expect(controller.getSnapshot().chatProvider).not.toBeNull();
-			expect(fetchImpl).toHaveBeenCalledTimes(1);
+			expect(fetchImpl).toHaveBeenCalledTimes(2);
 		} finally {
 			controller.dispose();
 		}

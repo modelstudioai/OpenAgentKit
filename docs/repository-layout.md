@@ -314,10 +314,10 @@ console `src/lib/admin/use-member-usage.ts` 只订阅 Controller 并管理生命
 成员认证在 server 的 `controller/staff/member-auth.ts` 和 `service/shared/member-auth.ts`。登录会话由 Service 读写；`utils/passwords.ts` 负责密码派生与验证，
 `http/auth-stream.ts` 负责已建立 SSE 的撤销 / 到期。文件归属在
 `service/shared/session/files.ts` 通过实体记录和校验，文件字节保存在 Provider。
-Keycloak 验签、成员绑定、令牌撤销和关联流的关闭由 `service/shared/oidc-auth.ts` 管理。
-SDK 的 `auth/member-auth.ts` 管理身份 Client、认证状态和令牌续期后的 SSE 恢复，
-`auth/hooks/` 的 `useMemberAuth` 绑定生命周期。Web 的 `features/auth/` 负责表单、
-浏览器存储及页面闸门，`keycloak-session.ts` 负责授权跳转、回调和内存令牌。
+Keycloak 验签、成员绑定及企业登录兑换由 `service/shared/oidc-auth.ts` 管理；
+`service/shared/confidential-oidc.ts` 处理机密客户端的服务端 PKCE 和短期登录记录。SDK 的
+`auth/` 管理成员会话与固定身份 Client，`auth/hooks/` 绑定生命周期。Web 的
+`features/auth/` 负责表单、前台活动及标签页同步；Keycloak 适配器负责授权跳转与回调。
 
 体验页两级会话目录合同在 `packages/sdk/src/protocol/session-directory.ts`；server 的
 `controller/staff/session-directory.ts` 提供本人会话入口，`service/staff/kit-sessions.ts` 处理目录搜索与归属，

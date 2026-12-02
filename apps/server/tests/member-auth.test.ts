@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { MemberAuthView, MemberLoginResult } from "@openagentkit/sdk/protocol";
+import type { CookieMemberAuthView, MemberAuthView, MemberLoginResult } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadConfig } from "../src/config.ts";
+import { loadConfig, redactSecrets } from "../src/config.ts";
 import { streamSession } from "../src/http/session-stream.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { MEMBER_SESSION_TTL_MS } from "../src/utils/identity-types.ts";
@@ -148,7 +148,7 @@ describe("本地成员认证", () => {
 		const restored = ((await me.json()) as { data: MemberAuthView }).data;
 		expect(restored.identity.subjectId).toBe(first.member.member_id);
 		expect(restored.member).toEqual(first.member);
-		expect(restored.expires_at).toBe(first.expires_at);
+		expect(Date.parse(restored.expires_at!)).toBeGreaterThanOrEqual(Date.parse(first.expires_at));
 		const stored = JSON.stringify(db.prepare("SELECT * FROM kit_member_sessions").all());
 		expect(stored).not.toContain(first.access_token);
 		expect(stored).not.toContain(password);
@@ -268,6 +268,7 @@ describe("本地成员认证", () => {
 		});
 		expect(preflight.status).toBe(204);
 		expect(preflight.headers.get("access-control-allow-headers")).toContain("authorization");
+		expect(preflight.headers.get("access-control-allow-headers")).toContain("x-kit-session-id");
 		const response = await app.request("/api/kit/auth/login", {
 			method: "POST",
 			headers: { ...json, origin: "https://experience.example.com", authorization: "Bearer expired-login" },
@@ -279,6 +280,141 @@ describe("本地成员认证", () => {
 		const result = ((await response.json()) as { data: MemberLoginResult }).data;
 		const me = await app.request("/api/kit/auth/me", { headers: headers(result.access_token) });
 		expect(await me.text()).not.toContain(result.access_token);
+	});
+
+	it("浏览器登录签发隔离的 Cookie，跨源写入和旧标签页无法操作当前会话", async () => {
+		const origin = "https://web.example.test";
+		const { app, db } = await makeApp({
+			KIT_PUBLIC_BASE_URL: "https://kit.example.test/tenant",
+			KIT_CORS_ORIGINS: origin,
+			KIT_SESSION_COOKIE_SAME_SITE: "none",
+		});
+		await seedMember(app);
+		const browser = { ...json, "x-kit-session": "cookie" };
+		const signIn = (source?: string) =>
+			app.request("/api/kit/auth/login", {
+				method: "POST",
+				headers: { ...browser, ...(source ? { origin: source } : {}) },
+				body: JSON.stringify({ username: "alice", password }),
+			});
+		for (const source of [undefined, "null", "https://other.example.test"]) {
+			const denied = await signIn(source);
+			expect(denied.status).toBe(403);
+			expect(denied.headers.get("set-cookie")).toBeNull();
+		}
+		const first = await signIn(origin);
+		const cookieHeader = first.headers.get("set-cookie")!;
+		expect(cookieHeader).toMatch(/^kit_session_[0-9a-f]{16}=kit_member_/);
+		expect(redactSecrets(cookieHeader)).toContain("=kit_member_***;");
+		for (const attribute of ["HttpOnly", "SameSite=None", "Secure", "Path=/tenant/api/kit", "Expires="])
+			expect(cookieHeader).toContain(attribute);
+		expect(cookieHeader).not.toContain("Domain=");
+		const firstView = ((await first.json()) as { data: CookieMemberAuthView }).data;
+		expect(firstView).not.toHaveProperty("access_token");
+		expect(firstView.session_id).toBeTruthy();
+		const next = await signIn(origin);
+		const view = ((await next.json()) as { data: CookieMemberAuthView }).data;
+		expect(view.session_id).not.toBe(firstView.session_id);
+		const cookie = next.headers.get("set-cookie")!.split(";")[0]!;
+		const current = { ...browser, cookie, origin, "x-kit-session-id": view.session_id };
+		const stale = { ...current, "x-kit-session-id": firstView.session_id };
+		expect((await app.request("/api/kit/auth/me", { headers: { ...browser, cookie } })).status).toBe(200);
+		expect((await app.request("/api/kit/agents", { headers: { ...browser, cookie } })).status).toBe(401);
+		expect((await app.request("/api/kit/agents", { headers: { cookie } })).status).toBe(401);
+		expect((await app.request("/api/kit/agents", { headers: stale })).status).toBe(401);
+		const logout = (headers: Record<string, string>) =>
+			app.request("/api/kit/auth/logout", { method: "POST", headers });
+		expect((await logout({ ...current, origin: "https://other.example.test" })).status).toBe(403);
+		const staleLogout = await logout(stale);
+		expect(staleLogout.status).toBe(401);
+		expect(staleLogout.headers.get("set-cookie")).toBeNull();
+		expect((await app.request("/api/kit/auth/activity", { method: "POST", headers: stale })).status).toBe(401);
+		expect((await app.request("/api/kit/auth/activity", { method: "POST", headers: current })).status).toBe(200);
+		expect((await app.request("/api/kit/agents", { headers: current })).status).toBe(200);
+		const signedOut = await logout(current);
+		expect(signedOut.status).toBe(204);
+		expect(signedOut.headers.get("set-cookie")).toContain("Expires=Thu, 01 Jan 1970");
+		expect((await app.request("/api/kit/auth/me", { headers: current })).status).toBe(401);
+		const retry = await logout(current);
+		expect(retry.status).toBe(204);
+		expect(retry.headers.get("set-cookie")).toBe(signedOut.headers.get("set-cookie"));
+		expect((await logout(stale)).status).toBe(401);
+		db.prepare("UPDATE kit_member_sessions SET expires_at = ?").run(new Date(0).toISOString());
+		const expired = await logout({
+			...current,
+			cookie: cookieHeader.split(";")[0]!,
+			"x-kit-session-id": firstView.session_id,
+		});
+		expect(expired.status).toBe(204);
+		expect(expired.headers.get("set-cookie")).toBe(signedOut.headers.get("set-cookie"));
+	});
+
+	it("回环 HTTP 使用同站 Cookie，同一主机的另一实例使用自己的会话名", async () => {
+		const { app, services } = await makeApp();
+		await seedMember(app);
+		const browser = { ...json, origin: "http://localhost:5173", "x-kit-session": "cookie" };
+		const login = await app.request("/api/kit/auth/login", {
+			method: "POST",
+			headers: browser,
+			body: JSON.stringify({ username: "alice", password }),
+		});
+		expect(login.status).toBe(200);
+		const header = login.headers.get("set-cookie")!;
+		expect(header).toContain("Path=/api/kit; HttpOnly; SameSite=Lax;");
+		expect(header).not.toContain("Secure");
+		const headers = { ...browser, cookie: header.split(";")[0]! };
+		expect((await app.request("/api/kit/auth/me", { headers })).status).toBe(200);
+		const otherPort = createApp(services);
+		expect((await otherPort.request("/api/kit/auth/me", { headers })).status).toBe(401);
+		const publicServer = createApp({
+			...services,
+			config: { ...services.config, publicBaseUrl: "https://kit.example.test" },
+		});
+		const preflight = await publicServer.request("/api/kit/auth/login", {
+			method: "OPTIONS",
+			headers: {
+				origin: browser.origin,
+				"access-control-request-headers": "X-Kit-Session",
+				"access-control-request-method": "POST",
+			},
+		});
+		expect(preflight.headers.get("access-control-allow-origin")).toBeNull();
+		const fromLocal = await publicServer.request("/api/kit/auth/login", {
+			method: "POST",
+			headers: browser,
+			body: JSON.stringify({ username: "alice", password }),
+		});
+		expect(fromLocal.status).toBe(403);
+		const sameOrigin = await publicServer.request("/api/kit/auth/login", {
+			method: "POST",
+			headers: { ...browser, origin: "https://kit.example.test" },
+			body: JSON.stringify({ username: "alice", password }),
+		});
+		expect(sameOrigin.status).toBe(200);
+		expect(sameOrigin.headers.get("set-cookie")).toContain("Secure");
+	});
+
+	it("脚本读取智能体可续期，探活与会话后台轮询保留原到期时间", async () => {
+		const { app } = await makeApp();
+		await seedMember(app);
+		const first = await login(app);
+		const auth = headers(first.access_token);
+		const baseline = Date.parse(first.expires_at);
+		vi.useFakeTimers({ toFake: ["Date"] });
+		try {
+			vi.setSystemTime(Date.now() + 60 * 60 * 1000);
+			const expiry = async () => {
+				const restored = await app.request("/api/kit/auth/me", { headers: auth });
+				expect(restored.status).toBe(200);
+				return Date.parse(((await restored.json()) as { data: MemberAuthView }).data.expires_at!);
+			};
+			expect((await app.request("/api/kit/sessions", { headers: auth })).status).toBe(200);
+			expect(await expiry()).toBe(baseline);
+			expect((await app.request("/api/kit/agents", { headers: auth })).status).toBe(200);
+			expect(await expiry()).toBeGreaterThan(baseline);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("退出会关闭已打开的 SSE 并拒绝继续请求，另一个有效设备的流可继续", async () => {

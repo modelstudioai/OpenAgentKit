@@ -107,7 +107,16 @@ export class MetaController {
 		const auth = KitAuthConfigSchema.parse({
 			mode: authMode,
 			passwordLogin,
-			...(oidc ? { oidc: { issuer: oidc.issuer, clientId: oidc.clientId, adminUsersUrl: oidc.adminUsersUrl } } : {}),
+			...(oidc
+				? {
+						oidc: {
+							issuer: oidc.issuer,
+							clientId: oidc.clientId,
+							adminUsersUrl: oidc.adminUsersUrl,
+							...(oidc.clientType === "confidential" ? { clientType: oidc.clientType } : {}),
+						},
+					}
+				: {}),
 		});
 		const branding = await this.brandingService.publicView();
 		return request.json(

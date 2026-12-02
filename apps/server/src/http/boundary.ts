@@ -19,12 +19,12 @@ import { mergeMap } from "rxjs";
 import { redactSecrets, type ServerConfig } from "../config.ts";
 import type { ResourceDraftService } from "../service/admin/resource-draft/resource-drafts.ts";
 import type { MemberAuthService } from "../service/shared/member-auth.ts";
-import type { OidcAuthService } from "../service/shared/oidc-auth.ts";
 import type { Metrics } from "../utils/metrics.ts";
 import type { RateLimiter } from "../utils/rate-limit.ts";
 import { createOriginMatcher, DEFAULT_CORS_ORIGINS, type OriginMatcher } from "./cors.ts";
 import { bindDraftResources, filterDraftResponse } from "./draft-boundary.ts";
 import { resolveAdminIdentity, resolveIdentity } from "./identity.ts";
+import { sessionHeader, sessionIdHeader, sessionTransport, trustedOrigin } from "./member-cookie.ts";
 import { getRequest, type HttpRequest, KitRequest } from "./request.ts";
 import { routeContract } from "./routes.ts";
 import { InvalidInput, validateRequest } from "./validation.ts";
@@ -37,6 +37,10 @@ const publicPaths = new Set([
 	"/docs",
 	"/api/kit/auth/login",
 	"/api/kit/auth/logout",
+	"/api/kit/auth/oidc/exchange",
+	"/api/kit/auth/oidc/start",
+	"/api/kit/auth/oidc/complete",
+	"/api/kit/auth/oidc/cancel",
 	"/api/kit/auth/oidc/onboarding",
 ]);
 const readOnlyMethods = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -48,32 +52,50 @@ const noStore =
 interface HttpBoundaryDependencies {
 	config: ServerConfig;
 	memberAuth: MemberAuthService;
-	oidcAuth: OidcAuthService;
 	resourceDrafts: ResourceDraftService;
 	metrics: Metrics;
 	limiter: RateLimiter;
 }
 
-function cors(request: KitRequest, matchOrigin: OriginMatcher) {
-	const allowed = matchOrigin(request.header("origin") ?? "");
-	if (allowed) request.setHeader("Access-Control-Allow-Origin", allowed);
-	request.setHeader("Vary", request.method === "OPTIONS" ? "Origin, Access-Control-Request-Headers" : "Origin");
-	request.setHeader("Access-Control-Allow-Credentials", "true");
+function cors(request: KitRequest, config: ServerConfig, matchOrigin: OriginMatcher) {
+	const allowed = trustedOrigin(request, config, matchOrigin);
+	if (allowed) {
+		request.setHeader("Access-Control-Allow-Origin", allowed);
+		request.setHeader("Access-Control-Allow-Credentials", "true");
+	}
+	request.setHeader(
+		"Vary",
+		request.method === "OPTIONS" ? "Origin, Access-Control-Request-Headers" : "Origin, X-Kit-Session",
+	);
 	request.setHeader("Access-Control-Expose-Headers", "Content-Disposition,Retry-After");
 	if (request.method !== "OPTIONS") return false;
 	request.setHeader("Access-Control-Allow-Methods", "GET,HEAD,PUT,POST,DELETE,PATCH,QUERY");
 	request.setHeader(
 		"Access-Control-Allow-Headers",
-		`content-type,authorization,${PROTOCOL_VERSION_HEADER},${RESOURCE_DRAFT_KEY_HEADER}`,
+		`content-type,authorization,${sessionHeader},${sessionIdHeader},${PROTOCOL_VERSION_HEADER},${RESOURCE_DRAFT_KEY_HEADER}`,
 	);
 	return true;
+}
+
+function checkSessionOrigin(request: KitRequest, config: ServerConfig, matchOrigin: OriginMatcher) {
+	if (request.path.startsWith("/api/kit/")) {
+		const cookie = sessionTransport(request) === "cookie";
+		if (cookie) request.setHeader("Cache-Control", "no-store");
+		const origin = request.header("origin");
+		if (
+			(cookie && (origin !== undefined || !readOnlyMethods.has(request.method))) ||
+			(origin !== undefined && request.path.startsWith("/api/kit/auth/") && !readOnlyMethods.has(request.method))
+		) {
+			if (!trustedOrigin(request, config, matchOrigin)) throw new KitError("forbidden", "会话请求需要可信来源");
+		}
+	}
 }
 
 async function authenticate(request: KitRequest, services: HttpBoundaryDependencies, response: ServerResponse) {
 	if (noStore.test(request.path)) request.setHeader("Cache-Control", "no-store");
 	if (publicPaths.has(request.path)) return;
 	if (!request.path.startsWith("/api/admin")) {
-		request.identity = await resolveIdentity(request, services.config, services.memberAuth, services.oidcAuth);
+		request.identity = await resolveIdentity(request, services.config, services.memberAuth);
 		return;
 	}
 	const admin = resolveAdminIdentity(request, services.config);
@@ -171,10 +193,11 @@ export function installHttpBoundary(app: INestApplication, services: HttpBoundar
 	app.use(async (raw: HttpRequest, response: ServerResponse, next: () => void) => {
 		const request = new KitRequest(raw, response, shutdown);
 		try {
-			if (cors(request, matchOrigin)) {
+			if (cors(request, services.config, matchOrigin)) {
 				response.writeHead(204).end();
 				return;
 			}
+			checkSessionOrigin(request, services.config, matchOrigin);
 			await authenticate(request, services, response);
 			await enforcePolicy(request, services);
 			recordRequest(request, response, services);

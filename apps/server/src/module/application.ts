@@ -8,7 +8,6 @@ import { installHttpBoundary } from "../http/boundary.ts";
 import { generateOpenApi } from "../http/openapi.ts";
 import { ResourceDraftService } from "../service/admin/resource-draft/resource-drafts.ts";
 import { MemberAuthService } from "../service/shared/member-auth.ts";
-import { OidcAuthService } from "../service/shared/oidc-auth.ts";
 import { SessionService } from "../service/shared/session/sessions.ts";
 import { KIT_CONFIG, KIT_METRICS, KIT_RATE_LIMITER } from "../utils/injection-tokens.ts";
 import type { Metrics } from "../utils/metrics.ts";
@@ -57,7 +56,6 @@ export async function createHttpApplication(
 			{
 				config: app.get<ServerConfig>(KIT_CONFIG),
 				memberAuth: app.get(MemberAuthService),
-				oidcAuth: app.get(OidcAuthService),
 				resourceDrafts: app.get(ResourceDraftService),
 				metrics: app.get<Metrics>(KIT_METRICS),
 				limiter: app.get<RateLimiter>(KIT_RATE_LIMITER),

@@ -1,18 +1,33 @@
 import { Controller, Inject } from "@nestjs/common";
 import {
+	ConfidentialOidcOnboardingRequestSchema,
+	CookieMemberAuthViewSchema,
 	KitError,
 	MemberAuthViewSchema,
 	MemberLoginRequestSchema,
 	MemberLoginResultSchema,
 	MemberOidcOnboardingRequestSchema,
+	OidcCompleteRequestSchema,
+	OidcCompleteViewSchema,
+	OidcStartRequestSchema,
+	OidcStartViewSchema,
 } from "@openagentkit/sdk/protocol";
 import type { ServerConfig } from "../../config.ts";
+import { resolveIdentity } from "../../http/identity.ts";
+import {
+	cookieToken,
+	sessionHeader,
+	sessionIdHeader,
+	sessionTransport,
+	setSessionCookie,
+} from "../../http/member-cookie.ts";
 import type { KitRequest } from "../../http/request.ts";
 import { defineRoute, KitInput, KitRoute } from "../../http/routes.ts";
 import { z } from "../../http/schemas.ts";
+import { ConfidentialOidcService } from "../../service/shared/confidential-oidc.ts";
 import { MemberAuthService } from "../../service/shared/member-auth.ts";
 import { OidcAuthService } from "../../service/shared/oidc-auth.ts";
-import { MEMBER_TOKEN_PREFIX } from "../../utils/identity-types.ts";
+import { MEMBER_TOKEN_PREFIX, memberCookieSessionId } from "../../utils/identity-types.ts";
 import { KIT_CONFIG } from "../../utils/injection-tokens.ts";
 
 const errorBody = z
@@ -38,27 +53,113 @@ const errors = {
 	502: { description: "暂时无法验证企业登录", content: { "application/json": { schema: errorBody } } },
 };
 
+const transportHeaders = z.object({ [sessionHeader]: z.literal("cookie").optional() });
+const sessionHeaders = transportHeaders.extend({ [sessionIdHeader]: z.string().optional() });
+const cookieHeaders = z.object({ [sessionHeader]: z.literal("cookie") });
+
+const postOidcStartRoute = defineRoute({
+	method: "post",
+	path: "/api/kit/auth/oidc/start",
+	tags: ["kit"],
+	request: {
+		headers: cookieHeaders,
+		body: { required: true, content: { "application/json": { schema: OidcStartRequestSchema } } },
+	},
+	responses: {
+		200: {
+			description: "创建浏览器登录交易并返回 Keycloak 授权地址",
+			content: { "application/json": { schema: z.object({ data: OidcStartViewSchema }) } },
+		},
+		...errors,
+	},
+});
+
+const postOidcCompleteRoute = defineRoute({
+	method: "post",
+	path: "/api/kit/auth/oidc/complete",
+	tags: ["kit"],
+	request: {
+		headers: cookieHeaders,
+		body: { required: true, content: { "application/json": { schema: OidcCompleteRequestSchema } } },
+	},
+	responses: {
+		200: {
+			description: "签发 Kit 会话 Cookie 或等待完成首次绑定",
+			content: { "application/json": { schema: z.object({ data: OidcCompleteViewSchema }) } },
+		},
+		...errors,
+	},
+});
+
+const postOidcCancelRoute = defineRoute({
+	method: "post",
+	path: "/api/kit/auth/oidc/cancel",
+	tags: ["kit"],
+	request: {
+		headers: cookieHeaders,
+		body: {
+			required: true,
+			content: { "application/json": { schema: OidcCompleteRequestSchema.pick({ state: true }) } },
+		},
+	},
+	responses: {
+		204: { description: "丢弃该浏览器的登录交易和对应的临时 Cookie" },
+		...errors,
+	},
+});
+
 const postAuthLoginRoute = defineRoute({
 	method: "post",
 	path: "/api/kit/auth/login",
 	tags: ["kit"],
-	request: { body: { required: true, content: { "application/json": { schema: MemberLoginRequestSchema } } } },
+	request: {
+		headers: transportHeaders,
+		body: { required: true, content: { "application/json": { schema: MemberLoginRequestSchema } } },
+	},
 	responses: {
 		200: {
-			description: "登录成功，签发固定八小时有效的可撤销凭据",
-			content: { "application/json": { schema: z.object({ data: MemberLoginResultSchema }) } },
+			description: "签发 Kit 成员会话。浏览器 Cookie 模式返回成员身份，Bearer 模式返回访问令牌",
+			content: {
+				"application/json": {
+					schema: z.object({ data: z.union([MemberLoginResultSchema, CookieMemberAuthViewSchema]) }),
+				},
+			},
 		},
 		...errors,
 	},
+});
+
+const postOidcExchangeRoute = defineRoute({
+	method: "post",
+	path: "/api/kit/auth/oidc/exchange",
+	description: "使用 Authorization: Bearer 携带已验证的 Keycloak access token。成功兑换后同一令牌不能再次签发会话。",
+	tags: ["kit"],
+	request: { headers: transportHeaders },
+	responses: postAuthLoginRoute.responses,
 });
 
 const getAuthMeRoute = defineRoute({
 	method: "get",
 	path: "/api/kit/auth/me",
 	tags: ["kit"],
+	request: { headers: sessionHeaders },
 	responses: {
 		200: {
 			description: "当前有效身份；成员登录与 OIDC 登录返回已关联的本地成员资料",
+			content: { "application/json": { schema: z.object({ data: MemberAuthViewSchema }) } },
+		},
+		...errors,
+	},
+});
+
+const postActivityRoute = defineRoute({
+	method: "post",
+	path: "/api/kit/auth/activity",
+	tags: ["kit"],
+	request: { headers: sessionHeaders },
+	responses: {
+		200: {
+			description: "报告当前成员的活动，返回服务端确认的会话到期时间",
 			content: { "application/json": { schema: z.object({ data: MemberAuthViewSchema }) } },
 		},
 		...errors,
@@ -69,11 +170,23 @@ const postOidcOnboardingRoute = defineRoute({
 	method: "post",
 	path: "/api/kit/auth/oidc/onboarding",
 	tags: ["kit"],
-	request: { body: { required: true, content: { "application/json": { schema: MemberOidcOnboardingRequestSchema } } } },
+	request: {
+		headers: transportHeaders,
+		body: {
+			required: true,
+			content: {
+				"application/json": {
+					schema: z.union([ConfidentialOidcOnboardingRequestSchema, MemberOidcOnboardingRequestSchema]),
+				},
+			},
+		},
+	},
 	responses: {
 		200: {
-			description: "企业账号已绑定，返回当前成员身份与企业令牌到期时间",
-			content: { "application/json": { schema: z.object({ data: MemberAuthViewSchema }) } },
+			description: "企业账号已绑定；机密客户端同时签发 Kit 会话 Cookie 并返回公开会话标识",
+			content: {
+				"application/json": { schema: z.object({ data: z.union([CookieMemberAuthViewSchema, MemberAuthViewSchema]) }) },
+			},
 		},
 		...errors,
 		409: { description: "成员或企业账号已有其他绑定", content: { "application/json": { schema: errorBody } } },
@@ -87,11 +200,20 @@ function reportLoginLimit(request: { setHeader(name: string, value: string): voi
 	throw error;
 }
 
+function invalidOidcRequest(): never {
+	throw new KitError("invalid_request", "企业登录请求参数无效");
+}
+
 const postAuthLogoutRoute = defineRoute({
 	method: "post",
 	path: "/api/kit/auth/logout",
 	tags: ["kit"],
-	responses: { 204: { description: "当前 Kit 访问令牌已在本地撤销；过期或已退出时仍成功" }, 502: errors[502] },
+	request: { headers: sessionHeaders },
+	responses: {
+		204: { description: "当前 Kit 会话已退出。Cookie 模式清除当前浏览器凭据，重复退出仍成功" },
+		401: errors[401],
+		403: errors[403],
+	},
 });
 
 @Controller()
@@ -99,14 +221,83 @@ export class MemberAuthController {
 	constructor(
 		@Inject(MemberAuthService) private readonly memberAuth: MemberAuthService,
 		@Inject(OidcAuthService) private readonly oidcAuth: OidcAuthService,
+		@Inject(ConfidentialOidcService) private readonly confidentialOidc: ConfidentialOidcService,
 		@Inject(KIT_CONFIG) private readonly config: ServerConfig,
 	) {}
 
+	private sessionResponse(request: KitRequest, issued: Awaited<ReturnType<MemberAuthService["login"]>>) {
+		if (sessionTransport(request) === "cookie") {
+			setSessionCookie(request, this.config, issued.sessionToken, issued.absoluteExpiresAt);
+			return request.json({ data: issued.view });
+		}
+		const { member, expires_at } = issued.view;
+		return request.json({ data: { access_token: issued.sessionToken, token_type: "Bearer", expires_at, member } });
+	}
+
+	private enterpriseToken(request: KitRequest) {
+		if (this.config.authMode !== "oidc") throw new KitError("forbidden", "当前部署未启用企业登录");
+		if (this.config.oidc?.clientType === "confidential")
+			throw new KitError("forbidden", "机密客户端须通过服务端授权码流程登录");
+		const authorization = request.header("authorization");
+		if (!authorization?.startsWith("Bearer ")) throw new KitError("unauthorized", "请先完成企业登录");
+		return authorization.slice(7);
+	}
+
+	private confidentialOrigin(request: KitRequest): string {
+		if (this.config.authMode !== "oidc" || this.config.oidc?.clientType !== "confidential")
+			throw new KitError("forbidden", "当前部署未启用机密客户端登录");
+		const origin = request.header("origin");
+		if (!origin || sessionTransport(request) !== "cookie" || request.header("authorization") !== undefined)
+			throw new KitError("forbidden", "机密客户端登录需要来自网页的 Cookie 请求");
+		return origin;
+	}
+
+	private clearFlowCookie(request: KitRequest, state: string) {
+		setSessionCookie(request, this.config, "", new Date(0).toISOString(), state);
+	}
+
+	@KitRoute(postOidcStartRoute, invalidOidcRequest)
+	async postOidcStart(@KitInput() request: KitRequest<typeof postOidcStartRoute>) {
+		const origin = this.confidentialOrigin(request);
+		try {
+			const started = await this.confidentialOidc.start(origin, request.input.redirect_uri);
+			setSessionCookie(request, this.config, started.flowCookie, started.expiresAt, started.state);
+			return request.json({ data: { authorization_url: started.authorizationUrl } });
+		} catch (error) {
+			return reportLoginLimit(request, error);
+		}
+	}
+
+	@KitRoute(postOidcCompleteRoute, invalidOidcRequest)
+	async postOidcComplete(@KitInput() request: KitRequest<typeof postOidcCompleteRoute>) {
+		const origin = this.confidentialOrigin(request);
+		const state = request.input.state;
+		const cookie = cookieToken(request, this.config, state);
+		if (!cookie) throw new KitError("unauthorized", "企业登录请求已失效，请重新登录");
+		const result = await this.confidentialOidc.complete(origin, cookie, request.input);
+		if (result.status === "onboarding") {
+			setSessionCookie(request, this.config, cookie, result.expiresAt, state);
+			return request.json({ data: { status: "onboarding", expires_at: result.expiresAt } });
+		}
+		this.clearFlowCookie(request, state);
+		setSessionCookie(request, this.config, result.session.sessionToken, result.session.absoluteExpiresAt);
+		return request.json({ data: { status: "authenticated", session: result.session.view } });
+	}
+
+	@KitRoute(postOidcCancelRoute, invalidOidcRequest)
+	async postOidcCancel(@KitInput() request: KitRequest<typeof postOidcCancelRoute>) {
+		const origin = this.confidentialOrigin(request);
+		const state = request.input.state;
+		await this.confidentialOidc.cancel(origin, cookieToken(request, this.config, state), state);
+		this.clearFlowCookie(request, state);
+		return request.empty(204);
+	}
+
 	/**
-	 * 验证本地成员的用户名和密码，签发可撤销的访问令牌。
+	 * 验证本地成员账密并签发可撤销的 Kit 会话。
 	 *
-	 * @param request - 请求体包含本地成员的 `username` 和 `password`。
-	 * @return 200，`data` 包含 `access_token`、`token_type`、`expires_at` 和成员资料 `member`。
+	 * @param request - 请求体包含 `username` 和 `password`。浏览器用 X-Kit-Session 选择 Cookie 模式。
+	 * @return 200，浏览器通过 Set-Cookie 接收凭据，响应体返回成员身份、session_id 和有效期。脚本接收 Bearer。
 	 */
 	@KitRoute(postAuthLoginRoute, (result) => {
 		if (!result.success) throw new KitError("invalid_request", "请输入有效的用户名和密码");
@@ -115,10 +306,17 @@ export class MemberAuthController {
 	async postAuthLogin(@KitInput() request: KitRequest<typeof postAuthLoginRoute>) {
 		if (!this.config.passwordLogin) throw new KitError("forbidden", "请使用企业登录");
 		try {
-			return request.json({ data: await this.memberAuth.login(request.input) }, 200);
+			return this.sessionResponse(request, await this.memberAuth.login(request.input, sessionTransport(request)));
 		} catch (error) {
 			return reportLoginLimit(request, error);
 		}
+	}
+
+	/** 校验已绑定的企业身份，将一次性企业登录凭据兑换为 Kit 成员会话。 */
+	@KitRoute(postOidcExchangeRoute)
+	async postOidcExchange(@KitInput() request: KitRequest<typeof postOidcExchangeRoute>) {
+		const issued = await this.oidcAuth.exchange(this.enterpriseToken(request), sessionTransport(request));
+		return this.sessionResponse(request, issued);
 	}
 
 	/**
@@ -131,11 +329,22 @@ export class MemberAuthController {
 		return undefined;
 	})
 	async postOidcOnboarding(@KitInput() request: KitRequest<typeof postOidcOnboardingRoute>) {
-		if (this.config.authMode !== "oidc") throw new KitError("forbidden", "当前部署未启用企业登录");
-		const authorization = request.header("authorization");
-		if (!authorization?.startsWith("Bearer ")) throw new KitError("unauthorized", "请先完成企业登录");
 		try {
-			return request.json({ data: await this.oidcAuth.onboard(authorization.slice(7), request.input) }, 200);
+			if (this.config.oidc?.clientType === "confidential") {
+				const origin = this.confidentialOrigin(request);
+				if (!("state" in request.input)) throw new KitError("invalid_request", "机密客户端绑定需要本次登录的 state");
+				const { state, ...input } = request.input;
+				const session = await this.confidentialOidc.onboard(
+					origin,
+					cookieToken(request, this.config, state),
+					input,
+					state,
+				);
+				this.clearFlowCookie(request, state);
+				return this.sessionResponse(request, session);
+			}
+			if ("state" in request.input) throw new KitError("invalid_request", "登录流程与部署配置不一致");
+			return request.json({ data: await this.oidcAuth.onboard(this.enterpriseToken(request), request.input) }, 200);
 		} catch (error) {
 			return reportLoginLimit(request, error);
 		}
@@ -144,41 +353,57 @@ export class MemberAuthController {
 	/**
 	 * 读取当前令牌对应的身份，以及可用的成员资料和到期时间。
 	 *
-	 * @param request - `Authorization` 请求头携带当前身份的 Bearer 令牌。
-	 * @return 200，`data` 包含 `identity`，以及可用的 `member` 和 `expires_at`。
+	 * @param request - 使用当前 Kit 会话的 Cookie 或受支持的 Bearer。首次恢复 Cookie 会话可省略会话标识。
+	 * @return 200，返回当前身份及可用的成员资料和有效期。Cookie 模式同时返回公开会话标识。
 	 */
 	@KitRoute(getAuthMeRoute)
 	async getAuthMe(@KitInput() request: KitRequest<typeof getAuthMeRoute>) {
-		const identity = request.identity;
+		if (request.memberAuthView) return request.json({ data: request.memberAuthView });
 		if (!request.header("authorization")) throw new KitError("unauthorized", "请先登录");
-		const oidcMember = request.oidcMember;
-		if (oidcMember) {
-			return request.json({ data: { identity, member: oidcMember.member, expires_at: oidcMember.expiresAt } }, 200);
-		}
-		const memberSession = request.memberSession;
-		if (memberSession) {
-			const token = (request.header("authorization") as string).slice(7);
-			return request.json({ data: (await this.memberAuth.resolve(token)).view }, 200);
-		}
 		const expiresAt = request.authExpiresAt;
-		return request.json({ data: { identity, ...(expiresAt ? { expires_at: expiresAt } : {}) } }, 200);
+		return request.json({ data: { identity: request.identity, ...(expiresAt ? { expires_at: expiresAt } : {}) } }, 200);
+	}
+
+	/** 仅当前已认证的成员会话可记录用户活动。 */
+	@KitRoute(postActivityRoute)
+	async postActivity(@KitInput() request: KitRequest<typeof postActivityRoute>) {
+		if (!request.memberAuthView) throw new KitError("unauthorized", "需要有效的 Kit 成员会话");
+		return request.json({ data: request.memberAuthView });
 	}
 
 	/**
 	 * 撤销当前员工访问令牌，并关闭使用该令牌的 SSE 订阅。
 	 *
-	 * @param request - `Authorization` 请求头可携带要撤销的本地成员或 OIDC Bearer 令牌。
-	 * @return 204，响应体为空，重复退出同样成功。
+	 * @param request - 携带 Kit Bearer，或 Cookie 及与之匹配的 X-Kit-Session-Id。
+	 * @return 204，撤销本次 Kit 会话并关闭对应订阅，浏览器同时清理 Cookie。
 	 */
 	@KitRoute(postAuthLogoutRoute)
 	async postAuthLogout(@KitInput() request: KitRequest<typeof postAuthLogoutRoute>) {
+		if (sessionTransport(request) === "cookie") {
+			const expected = request.header(sessionIdHeader);
+			if (!expected || request.header("authorization")) throw new KitError("unauthorized", "需要当前浏览器会话标识");
+			const token = cookieToken(request, this.config);
+			if (token) {
+				if (expected !== memberCookieSessionId(token)) throw new KitError("unauthorized", "当前浏览器会话已变更");
+				await this.logoutIfActive(request, token);
+				setSessionCookie(request, this.config, "", new Date(0).toISOString());
+			}
+			return request.empty(204);
+		}
 		const authorization = request.header("authorization");
 		const token = authorization?.startsWith("Bearer ") ? authorization.slice(7) : undefined;
-		if (this.config.authMode === "oidc" && !(this.config.passwordLogin && token?.startsWith(MEMBER_TOKEN_PREFIX))) {
-			await this.oidcAuth.logout(token);
-		} else {
-			await this.memberAuth.logout(token);
-		}
+		if (!token) return request.empty(204);
+		if (!token.startsWith(MEMBER_TOKEN_PREFIX)) throw new KitError("unauthorized", "需要 Kit 成员令牌");
+		await this.logoutIfActive(request, token);
 		return request.empty(204);
+	}
+
+	private async logoutIfActive(request: KitRequest, token: string) {
+		try {
+			await resolveIdentity(request, this.config, this.memberAuth);
+			await this.memberAuth.logout(token);
+		} catch (error) {
+			if (!(error instanceof KitError && error.status === 401)) throw error;
+		}
 	}
 }

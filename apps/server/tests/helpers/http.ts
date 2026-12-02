@@ -15,6 +15,7 @@ import { ResourceDraftService } from "../../src/service/admin/resource-draft/res
 import { TemplateUsageService } from "../../src/service/admin/template-usage.ts";
 import { AuditService } from "../../src/service/shared/audit.ts";
 import { BrandingService } from "../../src/service/shared/branding.ts";
+import { ConfidentialOidcService } from "../../src/service/shared/confidential-oidc.ts";
 import { MemberAuthService } from "../../src/service/shared/member-auth.ts";
 import { MemberUsageService } from "../../src/service/shared/member-usage.ts";
 import { OidcAuthService } from "../../src/service/shared/oidc-auth.ts";
@@ -50,6 +51,7 @@ async function listen(services: KitRuntimeServices) {
 		[KitSessionService, services.kitSessions],
 		[MemberAuthService, services.memberAuth],
 		[OidcAuthService, services.oidcAuthService],
+		[ConfidentialOidcService, services.confidentialOidc],
 		[MemberUsageService, services.memberUsage],
 		[MemberService, services.members],
 		[PresetPackService, services.presetPacks],

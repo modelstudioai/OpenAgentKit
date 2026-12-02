@@ -1,10 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { RouteConfig } from "@asteasolutions/zod-to-openapi";
-import { KitError } from "@openagentkit/sdk/protocol";
+import { KitError, type MemberAuthView } from "@openagentkit/sdk/protocol";
 import type { z } from "zod";
 import type { DraftResourceActions } from "../service/admin/resource-draft/draft-resources.ts";
 import type { AuthenticatedMemberSession } from "../service/shared/member-auth.ts";
-import type { OidcMemberGrant } from "../service/shared/oidc-auth.ts";
 import type { AdminIdentity, Identity } from "../utils/identity-types.ts";
 
 const contextKey = Symbol("kit-http-request");
@@ -52,7 +51,7 @@ export class KitRequest<Route extends RouteConfig = RouteConfig> {
 	private adminIdentity?: AdminIdentity;
 	private draft?: DraftResourceActions;
 	memberSession?: AuthenticatedMemberSession;
-	oidcMember?: OidcMemberGrant;
+	memberAuthView?: MemberAuthView;
 	authExpiresAt?: string;
 
 	constructor(
@@ -136,6 +135,10 @@ export class KitRequest<Route extends RouteConfig = RouteConfig> {
 
 	setHeader(name: string, value: string) {
 		this.res.setHeader(name, value);
+	}
+
+	appendCookie(value: string) {
+		this.res.appendHeader("Set-Cookie", value);
 	}
 
 	json(value: unknown, status = 200): Response {

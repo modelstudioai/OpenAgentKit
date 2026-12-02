@@ -12,6 +12,14 @@ type HttpMethods = Omit<
 	"transport" | "auth" | "listEvents" | "stream" | "fileDownloadUrl" | "sessionDirectory"
 > & {
 	"auth.login": LegacyKitClient["auth"]["login"];
+	"auth.loginWithCookie": LegacyKitClient["auth"]["loginWithCookie"];
+	"auth.exchangeOidc": LegacyKitClient["auth"]["exchangeOidc"];
+	"auth.exchangeOidcWithCookie": LegacyKitClient["auth"]["exchangeOidcWithCookie"];
+	"auth.startOidc": LegacyKitClient["auth"]["startOidc"];
+	"auth.completeOidc": LegacyKitClient["auth"]["completeOidc"];
+	"auth.completeConfidentialOidcOnboarding": LegacyKitClient["auth"]["completeConfidentialOidcOnboarding"];
+	"auth.cancelOidc": LegacyKitClient["auth"]["cancelOidc"];
+	"auth.activity": LegacyKitClient["auth"]["activity"];
 	"auth.completeOidcOnboarding": LegacyKitClient["auth"]["completeOidcOnboarding"];
 	"auth.me": LegacyKitClient["auth"]["me"];
 	"auth.logout": LegacyKitClient["auth"]["logout"];
@@ -28,9 +36,19 @@ export interface ExplicitKitClientOptions {
 	chatProvider?: ChatProvider;
 }
 export type KitClientOptions = LegacyKitClientOptions | ExplicitKitClientOptions;
+type OptionalAuthOperations =
+	| "completeOidcOnboarding"
+	| "loginWithCookie"
+	| "exchangeOidc"
+	| "exchangeOidcWithCookie"
+	| "startOidc"
+	| "completeOidc"
+	| "completeConfidentialOidcOnboarding"
+	| "cancelOidc"
+	| "activity";
 export type KitClient = Omit<LegacyKitClient, "listEvents" | "auth"> & {
-	auth: Omit<LegacyKitClient["auth"], "completeOidcOnboarding"> &
-		Partial<Pick<LegacyKitClient["auth"], "completeOidcOnboarding">>;
+	auth: Omit<LegacyKitClient["auth"], OptionalAuthOperations> &
+		Partial<Pick<LegacyKitClient["auth"], OptionalAuthOperations>>;
 	listEvents: ChatProvider["listEvents"];
 	supports(operation: ClientOperation): boolean;
 };
@@ -40,6 +58,8 @@ function unsupported(operation: string): never {
 }
 
 /** Explicit mode only invokes the injected Request and configured operations. */
+export function createKitClient(options: LegacyKitClientOptions): KitClient & { auth: LegacyKitClient["auth"] };
+export function createKitClient(options: KitClientOptions): KitClient;
 export function createKitClient(options: KitClientOptions): KitClient {
 	if (!("request" in options)) return { ...createLegacyKitClient(options), supports: () => true };
 	const { request, operations, chatProvider } = options;
@@ -119,6 +139,14 @@ export function createKitClient(options: KitClientOptions): KitClient {
 		...methods,
 		supports: (key) => Boolean(operations[key]),
 		auth: {
+			loginWithCookie: (...args) => invoke("auth.loginWithCookie", args, args[1]),
+			exchangeOidc: (...args) => invoke("auth.exchangeOidc", args, args[1]),
+			exchangeOidcWithCookie: (...args) => invoke("auth.exchangeOidcWithCookie", args, args[1]),
+			startOidc: (...args) => invoke("auth.startOidc", args, args[1]),
+			completeOidc: (...args) => invoke("auth.completeOidc", args, args[1]),
+			completeConfidentialOidcOnboarding: (...args) => invoke("auth.completeConfidentialOidcOnboarding", args, args[1]),
+			cancelOidc: (...args) => invoke("auth.cancelOidc", args, args[1]),
+			activity: (...args) => invoke("auth.activity", args, args[0]),
 			completeOidcOnboarding: (...args) => invoke("auth.completeOidcOnboarding", args, args[1]),
 			login: (...args) => invoke("auth.login", args, args[1]),
 			me: (...args) => invoke("auth.me", args, args[0]),

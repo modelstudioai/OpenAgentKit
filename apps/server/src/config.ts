@@ -23,12 +23,16 @@ export type DatabaseConfig =
 	| ({ driver: "mysql" } & DatabaseAddress)
 	| ({ driver: "postgres" } & DatabaseAddress);
 
-export interface OidcConfig {
+type OidcClient =
+	| { clientType: "public" }
+	| { clientType: "confidential"; clientSecret: string; redirectUris: string[] };
+
+export type OidcConfig = OidcClient & {
 	issuer: string;
 	clientId: string;
 	audience: string;
 	adminUsersUrl: string;
-}
+};
 
 export interface ServerConfig {
 	port: number;
@@ -41,6 +45,7 @@ export interface ServerConfig {
 	passwordLogin: boolean;
 	oidc?: OidcConfig;
 	corsOrigins: string[];
+	sessionCookie: { sameSite: "Lax" | "None"; name?: string };
 	gatewayMode: "auto" | "mock" | "sdk";
 	/** 解析后的实际 gateway 模式（auto 时按凭据有无决定） */
 	resolvedGateway: "mock" | "sdk";
@@ -130,11 +135,30 @@ function parseKeycloakUsersUrl(issuer: string, override?: string): string {
 	return url.href;
 }
 
+function parseOidcClient(env: NodeJS.ProcessEnv): OidcClient {
+	const clientType = env.KIT_OIDC_CLIENT_TYPE?.trim() || "public";
+	if (clientType === "public") return { clientType };
+	if (clientType !== "confidential") throw new Error("KIT_OIDC_CLIENT_TYPE 只能是 public|confidential");
+	const clientSecret = env.KIT_OIDC_CLIENT_SECRET;
+	if (!clientSecret?.trim()) throw new Error("机密客户端必须配置 KIT_OIDC_CLIENT_SECRET");
+	const redirectUris = (env.KIT_OIDC_REDIRECT_URIS ?? "").split(",").map((item) => item.trim());
+	for (const uri of redirectUris) {
+		const url = URL.parse(uri);
+		if (!url || !isKeycloakBrowserUrl(url) || url.href !== uri || /[?#*]/.test(uri)) {
+			throw new Error(
+				"KIT_OIDC_REDIRECT_URIS 须列出精确的 HTTPS 网页回调地址（本地回环可用 HTTP），不含查询、片段和通配符",
+			);
+		}
+	}
+	return { clientType, clientSecret, redirectUris: [...new Set(redirectUris)] };
+}
+
 function parseOidc(env: NodeJS.ProcessEnv, mode: ServerConfig["authMode"]): OidcConfig | undefined {
+	const client = parseOidcClient(env);
 	const issuer = env.KIT_OIDC_ISSUER?.trim();
 	const clientId = env.KIT_OIDC_CLIENT_ID?.trim();
 	const audience = env.KIT_OIDC_AUDIENCE?.trim();
-	if (!issuer && !clientId && !audience && mode !== "oidc") return undefined;
+	if (!issuer && !clientId && !audience && mode !== "oidc" && client.clientType === "public") return undefined;
 	if (!issuer || !clientId || !audience)
 		throw new Error("KIT_OIDC_ISSUER、KIT_OIDC_CLIENT_ID 和 KIT_OIDC_AUDIENCE 必须一起配置");
 	const url = URL.parse(issuer);
@@ -149,7 +173,13 @@ function parseOidc(env: NodeJS.ProcessEnv, mode: ServerConfig["authMode"]): Oidc
 		throw new Error("KIT_OIDC_ISSUER 必须是 Keycloak Realm 的 HTTPS issuer；本地回环地址支持 HTTP");
 	}
 	if (clientId === audience) throw new Error("KIT_OIDC_AUDIENCE 必须与 KIT_OIDC_CLIENT_ID 不同");
-	return { issuer, clientId, audience, adminUsersUrl: parseKeycloakUsersUrl(issuer, env.KIT_KEYCLOAK_USERS_URL) };
+	return {
+		...client,
+		issuer,
+		clientId,
+		audience,
+		adminUsersUrl: parseKeycloakUsersUrl(issuer, env.KIT_KEYCLOAK_USERS_URL),
+	};
 }
 
 function parseBailianCredentials(env: NodeJS.ProcessEnv): BailianCredentials | undefined {
@@ -174,6 +204,17 @@ function parseCorsOrigins(env: NodeJS.ProcessEnv): string[] {
 		.split(",")
 		.map((s) => s.trim())
 		.filter(Boolean);
+}
+
+function parseSessionCookie(env: NodeJS.ProcessEnv, corsOrigins: string[]): ServerConfig["sessionCookie"] {
+	const sameSite = env.KIT_SESSION_COOKIE_SAME_SITE?.trim().toLowerCase() || "lax";
+	if (sameSite !== "lax" && sameSite !== "none") throw new Error("KIT_SESSION_COOKIE_SAME_SITE 须为 lax 或 none");
+	if (sameSite === "none" && (!corsOrigins.length || corsOrigins.some((entry) => !/^https:\/\/[^/*]+$/.test(entry)))) {
+		throw new Error("跨站会话 Cookie 需要在 KIT_CORS_ORIGINS 指定完整的 HTTPS 来源");
+	}
+	const name = env.KIT_SESSION_COOKIE_NAME?.trim();
+	if (name && !/^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/.test(name)) throw new Error("KIT_SESSION_COOKIE_NAME 无效");
+	return { sameSite: sameSite === "none" ? "None" : "Lax", ...(name ? { name } : {}) };
 }
 
 /** 体积/速率/超时类配置集中解析：`loadConfig` 只负责组装，避免单函数里堆满 `||` 分支。 */
@@ -255,6 +296,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 	const bailian = parseBailianCredentials(env);
 	const resolvedGateway = resolveGateway(mode, bailian);
 	const database = parseDatabase(env);
+	const corsOrigins = parseCorsOrigins(env);
 	const keycloakEnabled = env.KIT_KEYCLOAK_ENABLED?.trim() !== "false";
 	const configuredAuthMode = parseAuthMode(env);
 	const authMode = !keycloakEnabled && configuredAuthMode === "oidc" ? "member" : configuredAuthMode;
@@ -271,7 +313,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 		authMode,
 		passwordLogin: true,
 		...(oidc ? { oidc } : {}),
-		corsOrigins: parseCorsOrigins(env),
+		corsOrigins,
+		sessionCookie: parseSessionCookie(env, corsOrigins),
 		gatewayMode: mode,
 		resolvedGateway,
 		...(bailian ? { bailian } : {}),
@@ -292,5 +335,6 @@ export function redactSecrets(input: string): string {
 	return input
 		.replace(/(sk-[A-Za-z0-9_-]{6,})/g, "sk-***")
 		.replace(/(Bearer\s+)[A-Za-z0-9._-]{8,}/gi, "$1***")
+		.replace(/kit_member_[A-Za-z0-9_-]{43}/g, "kit_member_***")
 		.replace(/(api[_-]?key["']?\s*[:=]\s*["']?)[A-Za-z0-9._-]{8,}/gi, "$1***");
 }

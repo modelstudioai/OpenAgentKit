@@ -1,25 +1,19 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { KitError } from "@openagentkit/sdk/protocol";
 import type { ServerConfig } from "../config.ts";
-import type { AuthenticatedMemberSession, MemberAuthService } from "../service/shared/member-auth.ts";
-import type { OidcAuthService, OidcMemberGrant } from "../service/shared/oidc-auth.ts";
+import type { MemberAuthService, SessionTransport } from "../service/shared/member-auth.ts";
 import {
 	type AdminIdentity,
 	type AdminRole,
 	ANONYMOUS_COOKIE,
 	type Identity,
-	identityForMember,
 	MEMBER_TOKEN_PREFIX,
 } from "../utils/identity-types.ts";
 import { verifyJwtClaims } from "../utils/jwt.ts";
+import { cookieToken, sessionIdHeader, sessionTransport } from "./member-cookie.ts";
+import type { KitRequest } from "./request.ts";
 
 type HeaderReader = { header(name: string): string | undefined };
-type IdentityRequest = HeaderReader & {
-	setHeader(name: string, value: string): void;
-	memberSession?: AuthenticatedMemberSession;
-	oidcMember?: OidcMemberGrant;
-	authExpiresAt?: string;
-};
 
 function parseCookies(header: string | undefined): Record<string, string> {
 	const out: Record<string, string> = {};
@@ -36,29 +30,65 @@ function parseCookies(header: string | undefined): Record<string, string> {
 	return out;
 }
 
-/**
- * 终端用户身份解析：本地登录 / 可信 JWT；默认拒绝未登录请求。
- * 匿名 cookie 仅用于显式演示模式，不能命中成员命名空间；无效 Bearer 不降级。
- */
-export async function resolveIdentity(
-	request: IdentityRequest,
+function bearerBusinessActivity(request: KitRequest) {
+	if (!request.path.startsWith("/api/kit/") || request.path.startsWith("/api/kit/auth/")) return false;
+	if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) return true;
+	// 会话目录、文件状态、事件及工具审批会被后台轮询。只将明确的主动读取计入活动。
+	return (
+		request.method === "GET" && /^\/api\/kit\/(?:agents(?:\/[^/]+)?|plaza|files\/[^/]+\/download)$/.test(request.path)
+	);
+}
+
+function checkCookieSessionId(request: KitRequest, actual?: string) {
+	const expected = request.header(sessionIdHeader);
+	if (request.method === "GET" && request.path === "/api/kit/auth/me" && expected === undefined) return;
+	if (!expected || expected !== actual) throw new KitError("unauthorized", "当前浏览器会话已变更，请重新登录");
+}
+
+async function resolveMember(
+	request: KitRequest,
 	config: ServerConfig,
 	memberAuth: MemberAuthService,
-	oidcAuth: OidcAuthService,
+	transport: SessionTransport,
+	token: string,
+) {
+	const options = {
+		transport,
+		passwordLogin: config.passwordLogin,
+		oidcIssuer: config.authMode === "oidc" ? config.oidc?.issuer : undefined,
+	};
+	let resolved = await memberAuth.resolve(token, {
+		...options,
+		activity: transport === "bearer" && bearerBusinessActivity(request),
+	});
+	if (transport === "cookie") checkCookieSessionId(request, resolved.view.session_id);
+	if (request.method === "POST" && request.path === "/api/kit/auth/activity") {
+		resolved = await memberAuth.resolve(token, { ...options, activity: true });
+	}
+	request.memberSession = resolved.session;
+	request.memberAuthView = resolved.view;
+	request.authExpiresAt = resolved.session.expires_at;
+	return resolved.view.identity;
+}
+
+/** 员工会话优先。显式演示模式才允许匿名 Cookie，无效凭据始终拒绝。 */
+export async function resolveIdentity(
+	request: KitRequest,
+	config: ServerConfig,
+	memberAuth: MemberAuthService,
 ): Promise<Identity> {
 	const auth = request.header("authorization");
-	const token = auth?.startsWith("Bearer ") ? auth.slice(7) : undefined;
-	if (config.passwordLogin && token?.startsWith(MEMBER_TOKEN_PREFIX)) {
-		const resolved = await memberAuth.resolve(token);
-		request.memberSession = resolved.session;
-		request.authExpiresAt = resolved.session.expires_at;
-		return resolved.view.identity;
+	const transport = sessionTransport(request);
+	if (transport === "cookie") {
+		if (auth) throw new KitError("unauthorized", "不能同时使用 Cookie 和 Bearer 身份");
+		const token = cookieToken(request, config);
+		if (!token) throw new KitError("unauthorized", "请先登录");
+		return resolveMember(request, config, memberAuth, transport, token);
 	}
+	const token = auth?.startsWith("Bearer ") ? auth.slice(7) : undefined;
+	if (token?.startsWith(MEMBER_TOKEN_PREFIX)) return resolveMember(request, config, memberAuth, transport, token);
 	if (config.authMode === "oidc") {
-		if (!token) throw new KitError("unauthorized", "请先完成企业登录");
-		const grant = await oidcAuth.resolve(token);
-		request.oidcMember = grant;
-		return identityForMember(grant.member);
+		throw new KitError("unauthorized", "请使用 Kit 成员会话");
 	}
 	if (auth) {
 		const jwt = token && config.jwtSecret ? verifyJwtClaims(token, config.jwtSecret) : null;
@@ -69,6 +99,10 @@ export async function resolveIdentity(
 		throw new KitError("unauthorized", "登录状态无效或已过期，请重新登录");
 	}
 	if (config.authMode !== "anonymous") throw new KitError("unauthorized", "请先登录");
+	return anonymousIdentity(request);
+}
+
+function anonymousIdentity(request: KitRequest): Identity {
 	const cookies = parseCookies(request.header("cookie"));
 	let subjectId = cookies[ANONYMOUS_COOKIE];
 	if (!subjectId || subjectId.startsWith("member_") || subjectId.startsWith("kit_member_") || subjectId.length > 256) {

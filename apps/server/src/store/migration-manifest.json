@@ -156,5 +156,13 @@
     "id": "035_oidc_member_onboarding",
     "source": "version",
     "steps": true
+  },
+  {
+    "id": "036_member_cookie_sessions",
+    "source": "version"
+  },
+  {
+    "id": "037_update_kit_oidc_login_flows_149cd0ec",
+    "source": "version"
   }
 ]

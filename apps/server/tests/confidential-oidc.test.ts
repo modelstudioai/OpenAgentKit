@@ -1,0 +1,238 @@
+import { createHash, randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { afterEach, expect, it, vi } from "vitest";
+import { loadConfig } from "../src/config.ts";
+import { KitMembersEntity } from "../src/entity/tables/kit-members.entity.ts";
+import { KitOidcLoginFlowsEntity } from "../src/entity/tables/kit-oidc-login-flows.entity.ts";
+import { ConfidentialOidcService } from "../src/service/shared/confidential-oidc.ts";
+import { openDatabaseConnection } from "../src/store/connect.ts";
+import { createKitServices } from "./helpers/services.ts";
+
+const origin = "https://employee.example.test";
+const redirect = `${origin}/web/`;
+const issuer = "https://sso.example.test/realms/test";
+const clientId = "kit-web";
+const secret = "fixture: % + ~";
+const wrongSecret = "previous secret";
+const urls = { mysql: process.env.KIT_TEST_MYSQL_URL, postgres: process.env.KIT_TEST_POSTGRES_URL };
+const cleanup: Array<() => Promise<void> | void> = [];
+
+afterEach(async () => {
+	for (const close of cleanup.splice(0).reverse()) await close();
+	vi.unstubAllGlobals();
+	vi.useRealTimers();
+});
+
+async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite") {
+	const dir = mkdtempSync(join(tmpdir(), "kit-confidential-oidc-"));
+	cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+	const config = loadConfig({
+		KIT_AUTH_MODE: "oidc",
+		KIT_GATEWAY: "mock",
+		KIT_DATA_DIR: dir,
+		KIT_OIDC_CLIENT_TYPE: "confidential",
+		KIT_OIDC_CLIENT_ID: clientId,
+		KIT_OIDC_ISSUER: issuer,
+		KIT_OIDC_AUDIENCE: "kit-api",
+		KIT_OIDC_CLIENT_SECRET: secret,
+		KIT_OIDC_REDIRECT_URIS: redirect,
+		...(driver === "sqlite" ? {} : { KIT_DB_DRIVER: driver, KIT_DATABASE_URL: urls[driver] }),
+	});
+	const store = await openDatabaseConnection(config);
+	const services = createKitServices(config, store);
+	cleanup.push(services.close);
+	const other = driver === "sqlite" ? store : await openDatabaseConnection(config);
+	const second = createKitServices(config, other);
+	if (store !== other) cleanup.push(second.close);
+	const flows = new ConfidentialOidcService(config, store, services.oidcAuthService);
+	const next = new ConfidentialOidcService(config, other, second.oidcAuthService);
+	if (config.oidc?.clientType !== "confidential") throw Error("fixture missing confidential client");
+	const previous = new ConfidentialOidcService(
+		{ ...config, oidc: { ...config.oidc, clientSecret: wrongSecret } },
+		store,
+		services.oidcAuthService,
+	);
+	const { publicKey, privateKey } = await generateKeyPair("RS256", { extractable: true });
+	const jwk = { ...(await exportJWK(publicKey)), kid: "kit", alg: "RS256" };
+	const subject = randomUUID();
+	const claims = { iss: issuer, sub: subject, azp: clientId, aud: "kit-api", typ: "Bearer", sid: randomUUID() };
+	const credentials = { username: `test-${subject.slice(0, 16)}`, password: "Kit!2026FixtureTest" };
+	const sign = (overrides = {}) =>
+		new SignJWT({ ...claims, preferred_username: credentials.username, ...overrides })
+			.setProtectedHeader({ alg: "RS256", kid: "kit" })
+			.setJti(randomUUID())
+			.setIssuedAt()
+			.setExpirationTime("5m")
+			.sign(privateKey);
+	let token = await sign();
+	const grants: URLSearchParams[] = [];
+	const refreshToken = randomUUID();
+	const upstream = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+		if (String(input).endsWith("/certs")) return Response.json({ keys: [jwk] });
+		expect(String(input)).toBe(`${issuer}/protocol/openid-connect/token`);
+		expect(init?.redirect).toBe("error");
+		const body = init?.body as URLSearchParams;
+		grants.push(body);
+		const basic = new Headers(init?.headers).get("authorization");
+		// 预期 OAuth form 编码后再 Basic，覆盖保留字符及密钥中的空格。
+		if (basic !== `Basic ${Buffer.from("kit-web:fixture%3A+%25+%2B+%7E").toString("base64")}`)
+			return Response.json(
+				{ error: "invalid_client", error_description: `upstream detail ${secret}` },
+				{ status: 401 },
+			);
+		if (body.get("grant_type") === "refresh_token" && body.get("refresh_token") !== refreshToken)
+			return Response.json({ error: "invalid_grant" }, { status: 400 });
+		return Response.json({ access_token: token, refresh_token: refreshToken });
+	});
+	vi.stubGlobal("fetch", upstream);
+	const newCode = async (service = flows) => {
+		const flow = await service.start(origin, redirect);
+		const input = { state: flow.state, redirect_uri: redirect, code: randomUUID() };
+		return { ...flow, input };
+	};
+	return {
+		config,
+		services,
+		flows,
+		next,
+		previous,
+		store,
+		credentials,
+		subject,
+		grants,
+		newCode,
+		refreshToken,
+		sign,
+		setToken: (value: string) => {
+			token = value;
+		},
+	};
+}
+
+for (const driver of ["sqlite", "mysql", "postgres"] as const) {
+	it.skipIf(driver !== "sqlite" && !urls[driver])(
+		`${driver} 机密登录可跨实例换票、重试绑定，单次领取与签发`,
+		async () => {
+			const f = await fixture(driver);
+			const { member } = await f.services.members.create(
+				{ ...f.credentials, display_name: "员工", auth_type: "local", password_mode: "custom" },
+				"admin",
+			);
+			// 登录发起和回调之间密钥轮换，原 PKCE 挑战仍能成功兑换。
+			const flow = await f.newCode(f.previous);
+			await expect(f.next.complete(origin, randomUUID(), flow.input)).rejects.toMatchObject({ code: "unauthorized" });
+			await expect(
+				f.next.complete(origin, flow.flowCookie, { ...flow.input, redirect_uri: `${origin}/other` }),
+			).rejects.toMatchObject({ code: "unauthorized" });
+			const settled = await Promise.allSettled([
+				f.next.complete(origin, flow.flowCookie, flow.input),
+				f.flows.complete(origin, flow.flowCookie, flow.input),
+			]);
+			expect(settled.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+			expect(settled.find((r) => r.status === "fulfilled")).toMatchObject({ value: { status: "onboarding" } });
+			expect(f.grants).toHaveLength(1);
+			const verifier = f.grants[0]!.get("code_verifier")!;
+			expect(createHash("sha256").update(verifier).digest("base64url")).toBe(
+				new URL(flow.authorizationUrl).searchParams.get("code_challenge"),
+			);
+			const row = await f.store.read((m) =>
+				m.findOneByOrFail(KitOidcLoginFlowsEntity, { redirect_uri: redirect, stage: "onboarding" }),
+			);
+			expect(row.proof_json).not.toContain(f.refreshToken);
+			expect(row.proof_json).not.toContain(verifier);
+			expect(row.proof_json).not.toContain(secret);
+			await expect(
+				f.next.onboard(
+					origin,
+					flow.flowCookie,
+					{ action: "bind", ...f.credentials, password: "wrong-password" },
+					flow.state,
+				),
+			).rejects.toMatchObject({ code: "unauthorized" });
+			const bound = await Promise.allSettled([
+				f.next.onboard(origin, flow.flowCookie, { action: "bind", ...f.credentials }, flow.state),
+				f.flows.onboard(origin, flow.flowCookie, { action: "bind", ...f.credentials }, flow.state),
+			]);
+			const wins = bound.filter((r) => r.status === "fulfilled");
+			expect(wins).toHaveLength(1);
+			expect(wins[0]?.value.view.member.member_id).toBe(member.member_id);
+			expect(
+				(
+					await f.services.memberAuth.resolve(wins[0]!.value.sessionToken, {
+						transport: "cookie",
+						passwordLogin: true,
+						oidcIssuer: issuer,
+					})
+				).view.member.member_id,
+			).toBe(member.member_id);
+			await expect(f.next.onboard(origin, flow.flowCookie, { action: "skip" }, flow.state)).rejects.toMatchObject({
+				code: "unauthorized",
+			});
+		},
+	);
+}
+
+it("错误密钥可诊断，换票失败后禁止重放，跨来源和过期请求无法换票", async () => {
+	const f = await fixture();
+	await expect(f.flows.start(origin, `${origin}/unregistered`)).rejects.toMatchObject({ code: "invalid_request" });
+	const flow = await f.newCode();
+	await expect(f.flows.complete("https://other.example.test", flow.flowCookie, flow.input)).rejects.toMatchObject({
+		code: "unauthorized",
+	});
+	await expect(f.previous.complete(origin, flow.flowCookie, flow.input)).rejects.toMatchObject({
+		code: "provider_error",
+		details: { reason: "oidc_client_authentication_failed" },
+	});
+	await expect(f.flows.complete(origin, flow.flowCookie, flow.input)).rejects.toMatchObject({ code: "unauthorized" });
+	expect(f.grants).toHaveLength(1);
+	const another = await f.newCode();
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(Date.parse(another.expiresAt));
+	await expect(f.flows.complete(origin, another.flowCookie, another.input)).rejects.toMatchObject({
+		code: "unauthorized",
+	});
+	expect(f.grants).toHaveLength(1);
+});
+
+it("待绑定到期或取消后无法建号，已解绑企业身份无法重新领取", async () => {
+	const f = await fixture();
+	vi.useFakeTimers({ toFake: ["Date"] });
+	for (const end of ["expire", "cancel", "revoke"] as const) {
+		const flow = await f.newCode();
+		f.setToken(await f.sign());
+		const result = await f.flows.complete(origin, flow.flowCookie, flow.input);
+		if (result.status !== "onboarding") throw Error("fixture should require onboarding");
+		if (end === "expire") vi.setSystemTime(Date.parse(result.expiresAt));
+		else if (end === "cancel") await f.next.cancel(origin, flow.flowCookie, flow.state);
+		else {
+			const { member } = await f.services.members.create(
+				{ ...f.credentials, display_name: "员工", auth_type: "local", password_mode: "custom" },
+				"admin",
+			);
+			await f.services.oidcAuthService.bind(member.member_id, f.subject, "admin");
+			await f.services.oidcAuthService.unbind(member.member_id, "admin");
+		}
+		await expect(f.flows.onboard(origin, flow.flowCookie, { action: "skip" }, flow.state)).rejects.toMatchObject({
+			code: end === "revoke" ? "forbidden" : "unauthorized",
+		});
+	}
+});
+
+it("会话签发故障同时回滚新成员、绑定和交易消费，相同待绑定交易可重试", async () => {
+	const f = await fixture();
+	const flow = await f.newCode();
+	expect(await f.flows.complete(origin, flow.flowCookie, flow.input)).toMatchObject({ status: "onboarding" });
+	const append = f.services.auditService.append.bind(f.services.auditService);
+	const failOnce = vi.spyOn(f.services.auditService, "append").mockImplementation(async (entry) => {
+		if (entry.action === "member.auth.login") throw Error("injected login audit failure");
+		await append(entry);
+	});
+	await expect(f.flows.onboard(origin, flow.flowCookie, { action: "skip" }, flow.state)).rejects.toThrow("injected");
+	expect(await f.store.read((m) => m.existsBy(KitMembersEntity, { username: f.credentials.username }))).toBe(false);
+	failOnce.mockRestore();
+	const issued = await f.next.onboard(origin, flow.flowCookie, { action: "skip" }, flow.state);
+	expect(issued.view.member).toMatchObject({ username: f.credentials.username, auth_type: "oidc" });
+});
