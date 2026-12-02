@@ -24,3 +24,21 @@ body {
 		"Noto Sans CJK SC", sans-serif;
 	-webkit-font-smoothing: antialiased;
 }
+
+/*
+ * 登录页左栏极光底（LoginHero 用）：三团高模糊径向色（靛蓝 / 青绿 / 品红），来自设计参考稿。
+ * blur 会把径向色晕开并往边界外淡出，父级 overflow-hidden 裁掉即可，无需外扩 inset。
+ * 只在 md 以上渲染，移动端单栏不出现。
+ */
+.kit-login-hero::before {
+	position: absolute;
+	inset: 0;
+	z-index: 0;
+	content: "";
+	background:
+		radial-gradient(circle at 20% 30%, rgb(99 102 241 / 20%) 0%, transparent 50%),
+		radial-gradient(circle at 80% 70%, rgb(16 185 129 / 15%) 0%, transparent 50%),
+		radial-gradient(circle at 50% 50%, rgb(236 72 153 / 10%) 0%, transparent 60%);
+	filter: blur(80px);
+	pointer-events: none;
+}
