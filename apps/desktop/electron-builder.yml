@@ -17,6 +17,24 @@ mac:
     - target: dmg
       arch: [x64, arm64]
   artifactName: ${productName}-${version}-mac-${arch}.${ext}
+dmg:
+  # 标题不带版本号。窗口大小取背景图 720×460，图标中心与 assets/render-dmg-background.swift 一致。
+  title: OpenAgentKit
+  background: assets/dmg-background.png
+  iconSize: 96
+  contents:
+    - x: 150
+      y: 268
+      type: file
+    - x: 360
+      y: 268
+      type: link
+      path: /Applications
+    - x: 570
+      y: 268
+      type: file
+      path: assets/allow-first-open.command
+      name: 允许打开.command
 win:
   target:
     - target: nsis

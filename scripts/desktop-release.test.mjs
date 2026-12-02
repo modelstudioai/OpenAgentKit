@@ -64,7 +64,23 @@ test("安装包文件名覆盖 Windows exe 和两份 Mac dmg", () => {
 	assert.match(yml, /\$\{productName\}-\$\{version\}-win-\$\{arch\}\.\$\{ext\}/);
 	assert.match(yml, /^ {2}identity: null$/m);
 	assert.doesNotMatch(yml, /^linux:/m);
+	assert.match(yml, /^ {2}title: OpenAgentKit$/m);
+	assert.match(yml, /background: assets\/dmg-background\.png/);
+	assert.match(yml, /path: assets\/allow-first-open\.command/);
+	const script = readFileSync(new URL("../apps/desktop/assets/allow-first-open.command", import.meta.url), "utf8");
+	assert.match(script, /\/Applications\/OpenAgentKit\.app/);
+	assert.match(script, /PrivacySecurity\.extension\?Privacy_Security/);
+	assert.doesNotMatch(script, /xattr|spctl/);
+	const background = readFileSync(new URL("../apps/desktop/assets/dmg-background.png", import.meta.url));
+	const retina = readFileSync(new URL("../apps/desktop/assets/dmg-background@2x.png", import.meta.url));
+	assert.deepEqual(pngSize(background), { width: 720, height: 460 });
+	assert.deepEqual(pngSize(retina), { width: 1440, height: 920 });
 });
+
+function pngSize(buffer) {
+	assert.equal(buffer.toString("ascii", 1, 4), "PNG");
+	return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
+}
 
 test("stable 与 channel 的 Release 说明都写明未签名", () => {
 	assert.equal(releaseNotes({ mode: "stable" }), "安装包未签名。");
