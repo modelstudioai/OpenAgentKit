@@ -1,9 +1,13 @@
+import { useAgentResources } from "@openagentkit/sdk/agents/hooks";
+import type { useAttachments } from "@openagentkit/sdk/files/hooks";
 import type { AgentSummary } from "@openagentkit/sdk/protocol";
-import { EmptyState, ErrorState, Sender, type SenderRef } from "@openagentpack/kit-chat-ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { EmptyState, ErrorState, type SenderRef } from "@openagentpack/kit-chat-ui";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AGENT_AVATARS } from "../../lib/agent-avatars.ts";
-import { ExperienceAddMenu } from "../chat/experience-add-menu";
+import { resolveHostCapabilities } from "../../lib/host.ts";
+import { stagedAttachmentItems } from "../chat/attachment-items";
+import { ExperienceSender } from "../chat/experience-sender";
 import { DeployPromoCard } from "./deploy-promo-card.tsx";
 
 const FOCUS_RING = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
@@ -130,19 +134,24 @@ function greetingLabel(t: ReturnType<typeof useTranslation>["t"]): string {
  * 未选助手时问候为「请选择 智能体」，选中切换「我是 xx」并聚焦输入，不跳转；触发词
  * 恒带点状下划线示意可点（2026-11-30 参考样式稿），行内恒有头像：未选时亮默认形象
  * （内置第 1 张），选中后换该助手的内置头像。
- * 真正发送时经 onSend 把首条消息交给 Shell，由 ChatView 建会话后自动发出。选择面板锚定触发词，在其正下方居中展开。 */
+ * 真正发送时经 onSend 把首条消息交给 Shell，由 ChatView 建会话后自动发出。选择面板锚定触发词，在其正下方居中展开。
+ * Sender 复用会话页的 ExperienceSender：附件上传/扫描/移除、技能与 MCP 候选、/ 触发选择全量同源；
+ * 暂存附件由 Shell 持有的共享控制器保管，进会话页后随首条消息一起建会话发送。 */
 export function NewChatView({
 	agents,
 	agentsLoading,
 	agentsError,
 	reloadAgents,
+	attachments,
 	onSend,
 }: {
 	agents: AgentSummary[];
 	agentsLoading: boolean;
 	agentsError: string | null;
 	reloadAgents: () => void;
-	onSend: (agentSlug: string, text: string) => void;
+	/** Shell 持有的共享附件控制器：新任务页暂存的文件随 Shell 状态带进会话页发送。 */
+	attachments: ReturnType<typeof useAttachments>;
+	onSend: (agentSlug: string, text: string, skills?: string[]) => void;
 }) {
 	const { t } = useTranslation(["chat", "common"]);
 	const [open, setOpen] = useState(false);
@@ -156,6 +165,41 @@ export function NewChatView({
 	const promptsRef = useRef<HTMLDivElement>(null);
 	/* 问候按打开时刻定格，避免跨时段重渲染闪烁。 */
 	const [greeting] = useState(() => greetingLabel(t));
+
+	const host = useMemo(resolveHostCapabilities, []);
+	/* 选中助手的技能/MCP 供 "/" 候选与添加菜单；未选时不拉资源。 */
+	const resources = useAgentResources(selected?.slug ?? null);
+	const senderSkills = useMemo(
+		() => (resources?.skills ?? []).map(({ name, description }) => ({ name, ...(description ? { description } : {}) })),
+		[resources],
+	);
+	const senderMcpServers = useMemo(
+		() =>
+			(resources?.mcp_servers ?? []).map(({ name, description }) => ({
+				name,
+				...(description ? { description } : {}),
+			})),
+		[resources],
+	);
+	const {
+		files: stagedFiles,
+		pending: pendingFiles,
+		failures: failedFiles,
+		processing: scanningFiles,
+		upload,
+		remove: removeStagedFile,
+	} = attachments;
+	const pickAndUpload = useCallback(
+		async (options?: { accept?: string }) => {
+			const files = await host.pickFiles?.({ multiple: true, accept: options?.accept });
+			if (files?.length) await upload(files);
+		},
+		[host, upload],
+	);
+	const attachmentItems = useMemo(
+		() => stagedAttachmentItems({ files: stagedFiles, failures: failedFiles, pending: pendingFiles, t }),
+		[stagedFiles, failedFiles, pendingFiles, t],
+	);
 
 	const hasAgents = agents.length > 0;
 	/* 头像按全列表序轮训分配（五张依次循环）：搜索过滤时同一助手的头像保持稳定。 */
@@ -380,29 +424,27 @@ export function NewChatView({
 					</div>
 					{hasAgents ? (
 						<>
-							<Sender
+							<ExperienceSender
 								ref={senderRef}
-								variant="workspace"
-								className="w-full"
-								autoSize={{ minRows: 2, maxRows: 6 }}
-								value={draft}
-								onChange={setDraft}
-								prefix={
-									<ExperienceAddMenu
-										skills={[]}
-										mcpServers={[]}
-										draftSkills={[]}
-										onToggleSkill={() => {}}
-										onPickFile={() => {}}
-									/>
-								}
+								items={attachmentItems}
+								skills={senderSkills}
+								mcpServers={senderMcpServers}
+								turnRunning={false}
 								/* 未选助手只锁发送键：先想后选的输入路径不被打断。 */
-								submitDisabled={!selected}
-								onSubmit={(text) => {
-									if (!selected) return;
-									onSend(selected.slug, text);
-									setDraft("");
+								canSend={Boolean(selected)}
+								disabled={pendingFiles.length > 0}
+								processing={scanningFiles}
+								onPickFile={(accept) => void pickAndUpload(accept ? { accept } : undefined)}
+								onDrop={(files) => void upload(files)}
+								onRemove={removeStagedFile}
+								onSend={async (text, skills) => {
+									if (!selected) return false;
+									onSend(selected.slug, text, skills);
+									return true;
 								}}
+								onStop={() => {}}
+								value={draft}
+								onValueChange={setDraft}
 							/>
 							{/* 功能选择行：900 内渐隐收边，剩余建议靠方向钮横滚露出。 */}
 							<div className="relative">

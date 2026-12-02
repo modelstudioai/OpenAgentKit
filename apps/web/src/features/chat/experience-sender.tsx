@@ -12,7 +12,7 @@ import {
 	Suggestion,
 	useSenderScaleRequest,
 } from "@openagentpack/kit-chat-ui";
-import { useMemo, useRef, useState } from "react";
+import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { ExperienceAddMenu } from "./experience-add-menu";
 
 /** MCP 候选项图标：扳手（与 Sender chip / 添加菜单的 MCP icon 同形）。 */
@@ -68,20 +68,7 @@ function AttachmentPanel({
 	);
 }
 
-export function ExperienceSender({
-	items,
-	skills,
-	mcpServers,
-	turnRunning,
-	canSend,
-	disabled,
-	processing,
-	onPickFile,
-	onDrop,
-	onRemove,
-	onSend,
-	onStop,
-}: {
+interface ExperienceSenderProps {
 	items: AttachmentItem[];
 	/** 当前 Agent 已绑定技能；"/" 触发选择器，选中的标记随正文派生 skills 载荷上送。 */
 	skills?: SenderSkill[];
@@ -97,15 +84,46 @@ export function ExperienceSender({
 	onRemove: (fileId: string) => void;
 	onSend: (text: string, skills?: string[]) => Promise<boolean>;
 	onStop: () => void;
-}) {
+	/** 受控草稿：外部还要改写正文时传入（新任务页问候/功能胶囊路径）；缺省保持内部草稿态。 */
+	value?: string;
+	onValueChange?: (value: string) => void;
+}
+
+export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(function ExperienceSender(
+	{
+		items,
+		skills,
+		mcpServers,
+		turnRunning,
+		canSend,
+		disabled,
+		processing,
+		onPickFile,
+		onDrop,
+		onRemove,
+		onSend,
+		onStop,
+		value: controlledValue,
+		onValueChange,
+	},
+	ref,
+) {
 	const isMobile = useIsMobile();
 	const { t } = useTranslation("chat");
 	// dock 缩放态请求（滚动离底）：附件面板展开时不缩放，避免紧凑态裁切附件区。
 	const scrollScaleRequest = useSenderScaleRequest();
-	const [value, setValue] = useState("");
+	const [internalValue, setInternalValue] = useState("");
+	const value = controlledValue ?? internalValue;
+	const setValue = (next: string | ((current: string) => string)) => {
+		const resolved = typeof next === "function" ? next(value) : next;
+		if (controlledValue === undefined) setInternalValue(resolved);
+		onValueChange?.(resolved);
+	};
 	const [selection, setSelection] = useState<SenderSelection>({ start: 0, end: 0 });
 	const [submitting, setSubmitting] = useState(false);
 	const senderRef = useRef<SenderRef>(null);
+	// 外部 ref（新任务页选中助手/功能胶囊后聚焦输入）转发到内部 Sender 句柄。
+	useImperativeHandle(ref, () => senderRef.current!);
 	const skillNames = useMemo(() => skills?.map((skill) => skill.name) ?? [], [skills]);
 	const mcpNames = useMemo(() => mcpServers?.map((server) => server.name) ?? [], [mcpServers]);
 	const skillItems = useMemo(
@@ -231,4 +249,4 @@ export function ExperienceSender({
 			)}
 		</Suggestion>
 	);
-}
+});
