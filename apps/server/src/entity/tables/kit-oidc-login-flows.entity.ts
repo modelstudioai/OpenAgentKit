@@ -1,6 +1,6 @@
 import { Column, Entity, Index, PrimaryColumn } from "typeorm";
 
-/** 浏览器登录交易：短时保存一次性 PKCE 种子，领取后可转入待绑定的已验证身份。 */
+/** 浏览器登录交易短时保存 PKCE 种子和 nonce，换码验证后可转入待绑定状态。 */
 @Entity("kit_oidc_login_flows")
 @Index("idx_oidc_login_flows_expiry", ["expires_at"])
 export class KitOidcLoginFlowsEntity {

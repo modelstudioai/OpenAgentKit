@@ -215,10 +215,15 @@ describe("Keycloak 员工 OIDC", () => {
 			expect(authorization.searchParams.get("redirect_uri")).toBe(uri);
 			expect(authorization.searchParams.get("code_challenge_method")).toBe("S256");
 			expect(state).toBe(authorization.searchParams.get("state"));
-			return { cookie: flowHeader.split(";")[0]!, state };
+			const nonce = authorization.searchParams.get("nonce")!;
+			expect(nonce).toMatch(/^[a-zA-Z0-9_-]{43}$/);
+			return { cookie: flowHeader.split(";")[0]!, state, nonce };
 		}
-		const complete = (flow: { cookie: string; state: string }, code: string) =>
-			post("complete", { redirect_uri: uri, state: flow.state, code }, { cookie: flow.cookie });
+		const noncesByCode = new Map<string, string>();
+		const complete = (flow: Awaited<ReturnType<typeof startFlow>>, code: string) => {
+			noncesByCode.set(code, flow.nonce);
+			return post("complete", { redirect_uri: uri, state: flow.state, code }, { cookie: flow.cookie });
+		};
 		expect((await post("start", { redirect_uri: uri }, { origin: "https://other.example.test" })).status).toBe(403);
 		expect(
 			(
@@ -234,6 +239,8 @@ describe("Keycloak 员工 OIDC", () => {
 		const memberId = await createPasswordMember(app, "confidential");
 		const calls: string[] = [];
 		const badCode = randomUUID();
+		const rejectedGrantCode = randomUUID();
+		const missingIdTokenCode = randomUUID();
 		const upstreamTokens: string[] = [];
 		vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
 			if (String(url) === `${issuer}/protocol/openid-connect/certs`) return env.fetchJwks(url);
@@ -246,9 +253,25 @@ describe("Keycloak 员工 OIDC", () => {
 					{ status: 401 },
 				);
 			}
+			if (code === rejectedGrantCode) {
+				return Response.json(
+					{ error: "invalid_grant", error_description: `PKCE verification failed: Code mismatch (${code})` },
+					{ status: 400 },
+				);
+			}
 			const token = await env.accessToken("confidential-sub");
-			upstreamTokens.push(token);
-			return Response.json({ token_type: "Bearer", access_token: token, refresh_token: refreshToken });
+			const idToken = await env.accessToken("confidential-sub", {
+				aud: "kit-web",
+				typ: "ID",
+				nonce: noncesByCode.get(code),
+			});
+			upstreamTokens.push(token, idToken);
+			return Response.json({
+				token_type: "Bearer",
+				access_token: token,
+				id_token: code === missingIdTokenCode ? undefined : idToken,
+				refresh_token: refreshToken,
+			});
 		});
 		const bad = await startFlow();
 		const badResponse = await complete(bad, badCode);
@@ -291,6 +314,21 @@ describe("Keycloak 员工 OIDC", () => {
 		expect((await complete(first, code)).ok).toBe(false);
 		expect(calls).toEqual([badCode, code]);
 
+		const rejected = await startFlow();
+		const grantFailure = await complete(rejected, rejectedGrantCode);
+		expect(grantFailure.status).toBe(401);
+		expect(grantFailure.headers.getSetCookie()).toHaveLength(0);
+		const grantError = await grantFailure.text();
+		expect(JSON.parse(grantError)).toMatchObject({
+			error: { code: "unauthorized", message: "企业登录请求已失效，请重新登录" },
+		});
+		expect(grantError).not.toContain(rejectedGrantCode);
+		expect((await complete(rejected, rejectedGrantCode)).status).toBe(401);
+		expect(
+			(await post("onboarding", { state: rejected.state, action: "skip" }, { cookie: rejected.cookie })).status,
+		).toBe(401);
+		expect(calls).toEqual([badCode, code, rejectedGrantCode]);
+
 		vi.setSystemTime(Date.now() + 2000);
 		const second = await complete(await startFlow(), randomUUID());
 		expect(second.status).toBe(200);
@@ -299,6 +337,10 @@ describe("Keycloak 员工 OIDC", () => {
 			data: { status: "authenticated", session: { member: { member_id: memberId }, session_id: expect.any(String) } },
 		});
 		for (const sensitive of [secret, refreshToken, ...upstreamTokens]) expect(signedIn).not.toContain(sensitive);
+		const missingId = await complete(await startFlow(), missingIdTokenCode);
+		expect(missingId.status).toBe(401);
+		expect(missingId.headers.getSetCookie()).toHaveLength(0);
+		expect(await missingId.json()).toMatchObject({ error: { details: { reason: "oidc_id_token_invalid" } } });
 	});
 
 	it("首次登录凭 Kit 密码绑定已有成员，企业令牌仅可兑换一次，Kit 会话可恢复", async () => {

@@ -34,6 +34,12 @@ export interface VerifiedToken {
 
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 const unauthorized = () => new KitError("unauthorized", "企业登录已失效，请重新登录");
+const invalidIdToken = () =>
+	new KitError("unauthorized", "Keycloak 身份令牌校验失败，请重新登录", {
+		details: { reason: "oidc_id_token_invalid" },
+	});
+const verificationUnavailable = () =>
+	new KitError("provider_error", "暂时无法验证企业登录，请稍后重试", { retryable: true });
 const bindingConflict = () => new KitError("conflict", "成员或 Keycloak 用户已绑定，请先解除原绑定");
 const onboardingRequired = () =>
 	new KitError("forbidden", "请先完成企业账号首次登录", {
@@ -138,7 +144,7 @@ export class OidcAuthService {
 			};
 		} catch (error) {
 			if (isInvalidToken(error)) return null;
-			throw new KitError("provider_error", "暂时无法验证企业登录，请稍后重试", { retryable: true });
+			throw verificationUnavailable();
 		}
 	}
 
@@ -204,6 +210,31 @@ export class OidcAuthService {
 		if (!proof) throw unauthorized();
 		await this.assertCurrentProof(proof);
 		return proof;
+	}
+
+	async requireLoginIdToken(token: unknown, nonce: string, subject: string) {
+		if (typeof token !== "string" || !token) throw invalidIdToken();
+		const { jwks, config } = this.configured();
+		const { payload } = await jwtVerify(token, jwks, {
+			algorithms: ["RS256"],
+			issuer: config.issuer,
+			audience: config.clientId,
+			requiredClaims: ["sub", "iat", "exp", "nonce"],
+		}).catch((error: unknown) => {
+			if (isInvalidToken(error)) throw invalidIdToken();
+			throw verificationUnavailable();
+		});
+		if (
+			payload.nonce !== nonce ||
+			payload.sub !== subject ||
+			(payload.azp !== undefined && payload.azp !== config.clientId) ||
+			(Array.isArray(payload.aud) && payload.aud.some((audience) => audience !== config.clientId)) ||
+			typeof payload.iat !== "number" ||
+			!Number.isSafeInteger(payload.iat) ||
+			payload.iat <= 0 ||
+			payload.iat * 1000 > Date.now()
+		)
+			throw invalidIdToken();
 	}
 
 	private async grant(proof: VerifiedToken, binding: KitOidcMemberBindingsEntity) {

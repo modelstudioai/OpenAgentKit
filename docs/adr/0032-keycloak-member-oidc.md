@@ -4,8 +4,9 @@
 
 - 部署选择 `public` 或 `confidential`。公开客户端继续使用浏览器的 Keycloak 适配器。
   机密客户端沿用同一个网页回调地址，将客户端密钥、PKCE 换票和上游令牌验证放在 Kit Server。
-- Kit 在受信网页发起登录时登记一次性状态，并用临时 HttpOnly Cookie 关联浏览器。后端核对回调后
-  只向配置的 Realm 提交授权码，分别验证签名、签发方、用途、受众和授权客户端。
+- Kit 在受信网页发起登录时登记一次性状态和独立的 `nonce`，并用临时 HttpOnly Cookie 关联浏览器。
+  后端核对回调后向配置的 Realm 提交授权码。Kit 使用 Realm 公钥验证 ID Token 与 Access Token，
+  核对各自受众、有效期和用户标识，并检查 ID Token 的 `nonce` 与本次授权请求一致。
 - 机密客户端可启用 PAR。Kit 仅信任配置 Realm 的发现文档与该 Realm 下的 PAR 端点，
   先认证客户端并提交授权参数，再用 Keycloak 返回的 `request_uri` 构建跳转地址。发起接口单独返回
   `state`，网页按本次登录保存。PAR 成功后才建立浏览器登录事务。

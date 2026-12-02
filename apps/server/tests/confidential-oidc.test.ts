@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { exportJWK, generateKeyPair, type JWTPayload, SignJWT } from "jose";
 import { afterEach, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config.ts";
 import { KitMembersEntity } from "../src/entity/tables/kit-members.entity.ts";
@@ -61,16 +61,26 @@ async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite", parEn
 	const subject = randomUUID();
 	const claims = { iss: issuer, sub: subject, azp: clientId, aud: "kit-api", typ: "Bearer", sid: randomUUID() };
 	const credentials = { username: `test-${subject.slice(0, 16)}`, password: "Kit!2026FixtureTest" };
-	const sign = (overrides = {}) =>
-		new SignJWT({ ...claims, preferred_username: credentials.username, ...overrides })
+	const sign = (overrides: JWTPayload = {}) => {
+		const issued = Math.floor(Date.now() / 1000);
+		return new SignJWT({
+			...claims,
+			preferred_username: credentials.username,
+			jti: randomUUID(),
+			iat: issued,
+			exp: issued + 300,
+			...overrides,
+		})
 			.setProtectedHeader({ alg: "RS256", kid: "kit" })
-			.setJti(randomUUID())
-			.setIssuedAt()
-			.setExpirationTime("5m")
 			.sign(privateKey);
+	};
+	const signIdToken = (nonce: string | undefined, overrides: JWTPayload = {}) =>
+		sign({ aud: clientId, typ: "ID", nonce, ...overrides });
 	let token = await sign();
 	const grants: URLSearchParams[] = [];
 	const refreshToken = randomUUID();
+	const noncesByCode = new Map<string, string>();
+	const idTokenOverrides = new Map<string, string | undefined>();
 	const upstream = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
 		if (String(input).endsWith("/certs")) return Response.json({ keys: [jwk] });
 		expect(String(input)).toBe(`${issuer}/protocol/openid-connect/token`);
@@ -84,15 +94,26 @@ async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite", parEn
 				{ error: "invalid_client", error_description: `upstream detail ${secret}` },
 				{ status: 401 },
 			);
-		if (body.get("grant_type") === "refresh_token" && body.get("refresh_token") !== refreshToken)
-			return Response.json({ error: "invalid_grant" }, { status: 400 });
-		return Response.json({ access_token: token, refresh_token: refreshToken });
+		if (body.get("grant_type") === "refresh_token") {
+			if (body.get("refresh_token") !== refreshToken) return Response.json({ error: "invalid_grant" }, { status: 400 });
+			return Response.json({ access_token: await sign() });
+		}
+		const code = body.get("code")!;
+		const nonce = noncesByCode.get(code);
+		if (!nonce) throw Error("fixture should record the nonce from the authorization request");
+		const idToken = idTokenOverrides.has(code) ? idTokenOverrides.get(code) : await signIdToken(nonce);
+		return Response.json({ access_token: token, id_token: idToken, refresh_token: refreshToken });
 	});
 	vi.stubGlobal("fetch", upstream);
+	const issueCode = (flow: Awaited<ReturnType<ConfidentialOidcService["start"]>>, nonce: string | null) => {
+		if (!nonce) throw Error("fixture should see a nonce in the authorization request");
+		const input = { state: flow.state, redirect_uri: redirect, code: randomUUID() };
+		noncesByCode.set(input.code, nonce);
+		return { ...flow, input, nonce };
+	};
 	const newCode = async (service = flows) => {
 		const flow = await service.start(origin, redirect);
-		const input = { state: flow.state, redirect_uri: redirect, code: randomUUID() };
-		return { ...flow, input };
+		return issueCode(flow, new URL(flow.authorizationUrl).searchParams.get("nonce"));
 	};
 	return {
 		config,
@@ -105,8 +126,11 @@ async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite", parEn
 		subject,
 		grants,
 		newCode,
+		issueCode,
 		refreshToken,
 		sign,
+		signIdToken,
+		overrideIdToken: (code: string, value: string | undefined) => idTokenOverrides.set(code, value),
 		setToken: (value: string) => {
 			token = value;
 		},
@@ -156,12 +180,13 @@ it("PAR 只向配置的 Realm 推送授权参数，并用同次 PKCE 和网页�
 	});
 	expect(await f.store.read((manager) => manager.count(KitOidcLoginFlowsEntity))).toBe(0);
 
-	const flow = await f.newCode();
+	const started = await f.flows.start(origin, redirect);
+	expect(pushed).toHaveLength(1);
+	const flow = f.issueCode(started, pushed[0]!.get("nonce"));
 	expect([...new URL(flow.authorizationUrl).searchParams]).toEqual([
 		["client_id", clientId],
 		["request_uri", requestUri],
 	]);
-	expect(pushed).toHaveLength(1);
 	expect(Object.fromEntries(pushed[0]!)).toEqual({
 		client_id: clientId,
 		response_type: "code",
@@ -169,11 +194,13 @@ it("PAR 只向配置的 Realm 推送授权参数，并用同次 PKCE 和网页�
 		scope: "openid",
 		redirect_uri: redirect,
 		state: flow.state,
+		nonce: flow.nonce,
 		code_challenge_method: "S256",
 		code_challenge: expect.any(String),
 	});
 	expect(await f.next.complete(origin, flow.flowCookie, flow.input)).toMatchObject({ status: "onboarding" });
 	expect(f.grants[0]?.get("redirect_uri")).toBe(redirect);
+	expect(f.grants[0]?.has("nonce")).toBe(false);
 	expect(createHash("sha256").update(f.grants[0]!.get("code_verifier")!).digest("base64url")).toBe(
 		pushed[0]!.get("code_challenge"),
 	);
@@ -210,6 +237,7 @@ for (const driver of ["sqlite", "mysql", "postgres"] as const) {
 			);
 			expect(row.proof_json).not.toContain(f.refreshToken);
 			expect(row.proof_json).not.toContain(verifier);
+			expect(row.proof_json).not.toContain(flow.nonce);
 			expect(row.proof_json).not.toContain(secret);
 			await expect(
 				f.next.onboard(
@@ -241,6 +269,70 @@ for (const driver of ["sqlite", "mysql", "postgres"] as const) {
 		},
 	);
 }
+
+it("拒绝缺失或无效的 ID Token，失败交易无法换票重试或进入首次绑定", async () => {
+	const f = await fixture();
+	const prior = await f.newCode();
+	const earlierIdToken = await f.signIdToken(prior.nonce);
+	const cases = [
+		{ name: "缺少 ID Token", idToken: () => undefined },
+		{ name: "缺少 nonce", idToken: () => f.signIdToken(undefined) },
+		{ name: "另一笔登录的 nonce", idToken: () => earlierIdToken },
+		{ name: "API audience", idToken: (nonce: string) => f.signIdToken(nonce, { aud: "kit-api" }) },
+		{ name: "额外未受信的 audience", idToken: (nonce: string) => f.signIdToken(nonce, { aud: [clientId, "other"] }) },
+		{ name: "不同成员", idToken: (nonce: string) => f.signIdToken(nonce, { sub: randomUUID() }) },
+		{ name: "不同 Realm", idToken: (nonce: string) => f.signIdToken(nonce, { iss: `${issuer}-other` }) },
+		{ name: "已过期", idToken: (nonce: string) => f.signIdToken(nonce, { exp: Math.floor(Date.now() / 1000) - 1 }) },
+		{
+			name: "无效签名",
+			idToken: async (nonce: string) => {
+				const [header, payload] = (await f.signIdToken(nonce)).split(".");
+				return `${header}.${payload}.invalid`;
+			},
+		},
+	];
+	for (const { name, idToken } of cases) {
+		const flow = await f.newCode();
+		expect(flow.nonce).not.toBe(prior.nonce);
+		f.overrideIdToken(flow.input.code, await idToken(flow.nonce));
+		await expect(f.next.complete(origin, flow.flowCookie, flow.input), name).rejects.toMatchObject({
+			code: "unauthorized",
+			details: { reason: "oidc_id_token_invalid" },
+		});
+		await expect(f.flows.complete(origin, flow.flowCookie, flow.input)).rejects.toMatchObject({
+			code: "unauthorized",
+		});
+		await expect(f.flows.onboard(origin, flow.flowCookie, { action: "skip" }, flow.state)).rejects.toMatchObject({
+			code: "unauthorized",
+		});
+	}
+	expect(f.grants).toHaveLength(cases.length);
+});
+
+it("升级前未换码的登录交易需要重新发起", async () => {
+	const f = await fixture();
+	const flow = await f.newCode();
+	await f.store.write((manager) =>
+		manager.update(KitOidcLoginFlowsEntity, { stage: "started" }, { proof_json: JSON.stringify("a".repeat(43)) }),
+	);
+	await expect(f.next.complete(origin, flow.flowCookie, flow.input)).rejects.toMatchObject({ code: "unauthorized" });
+	expect(f.grants).toHaveLength(0);
+});
+
+it("已验证原始 ID Token 后可刷新同一 Keycloak 会话的 Access Token", async () => {
+	const f = await fixture();
+	const { member } = await f.services.members.create(
+		{ ...f.credentials, display_name: "员工", auth_type: "local", password_mode: "custom" },
+		"admin",
+	);
+	await f.services.oidcAuthService.bind(member.member_id, f.subject, "admin");
+	const flow = await f.newCode();
+	expect(await f.next.complete(origin, flow.flowCookie, flow.input)).toMatchObject({
+		status: "authenticated",
+		session: { view: { member: { member_id: member.member_id } } },
+	});
+	expect(f.grants.map((grant) => grant.get("grant_type"))).toEqual(["authorization_code", "refresh_token"]);
+});
 
 it("错误密钥可诊断，换票失败后禁止重放，跨来源和过期请求无法换票", async () => {
 	const f = await fixture();

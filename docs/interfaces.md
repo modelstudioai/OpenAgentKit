@@ -86,8 +86,11 @@
 - 机密网页的 start、complete、cancel 和首次绑定请求携带 `X-Kit-Session: cookie` 及可信网页来源。
   启用 `KIT_OIDC_PAR_ENABLED=true` 时，授权 URL 携带 `client_id` 与 `request_uri`，网页从响应字段读取 `state`。
   PAR 失败返回 `502 provider_error`，成功才设置临时 Cookie 并返回跳转地址。
-  上游换票和验签在 Kit 内完成。待绑定状态最迟五分钟失效，若上游凭据更早到期则以其到期时间为准。
-  重复的授权码回调须重新发起登录，输入错误 Kit 密码则可在原弹窗重试。
+  上游换票和验签在 Kit 内完成。授权码换回的 ID Token 必须符合客户端受众及本次 `nonce`，
+  并与已验证的 Access Token 具有同一个用户标识。ID Token 校验失败返回 `401 unauthorized`，
+  `details.reason = oidc_id_token_invalid`。
+  待绑定状态最迟五分钟失效，若上游凭据更早到期则以其到期时间为准。
+  重复的授权码回调或升级前尚未换码的交易须重新发起登录。输入错误 Kit 密码可在原弹窗重试。
 - 用户名 trim 后忽略大小写；密码不 trim。登录未知账号与错误密码使用相同错误，错误消息、
   审计和日志不包含输入密码或令牌。登录独立限制全局 / 用户名尝试频率及并发密码派生数量。
 - 新会话空闲 12 小时、最长 7 天，数据库仅保存令牌摘要。升级前的账密凭据保留原 8 小时有效期。

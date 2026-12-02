@@ -18,6 +18,7 @@ const oauthErrorResponse = z.object({ error: z.string().optional() });
 const tokenResponse = oauthErrorResponse.extend({
 	access_token: z.string().optional(),
 	refresh_token: z.string().optional(),
+	id_token: z.unknown().optional(),
 });
 const parMetadata = z.object({
 	issuer: z.string(),
@@ -25,6 +26,7 @@ const parMetadata = z.object({
 });
 const parResponse = z.object({ request_uri: z.url(), expires_in: z.int().positive() });
 const tokenFormat = /^[a-zA-Z0-9_-]{43}$/;
+const startedFlow = z.object({ seed: z.string().regex(tokenFormat), nonce: z.string().regex(tokenFormat) });
 const expired = () => new KitError("unauthorized", "企业登录请求已失效，请重新登录");
 const upstreamError = () => new KitError("provider_error", "暂时无法完成企业登录，请重新登录");
 const clientCredentialsError = () =>
@@ -114,6 +116,7 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 		const state = random();
 		const flowCookie = random();
 		const seed = random();
+		const nonce = random();
 		const key = this.key(origin, flowCookie, state);
 		const params = new URLSearchParams({
 			client_id: client.clientId,
@@ -122,6 +125,7 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 			scope: "openid",
 			redirect_uri: redirectUri,
 			state,
+			nonce,
 			code_challenge_method: "S256",
 			code_challenge: createHash("sha256")
 				.update(this.verifier(seed, flowCookie, state))
@@ -141,7 +145,7 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 				redirect_uri: redirectUri,
 				stage: "started",
 				expires_at: expiresAt,
-				proof_json: JSON.stringify(seed),
+				proof_json: JSON.stringify({ seed, nonce }),
 			}),
 		);
 		return { authorizationUrl: url.href, state, flowCookie, expiresAt };
@@ -224,6 +228,7 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 		if (typeof payload?.access_token !== "string") throw upstreamError();
 		return {
 			proof: await this.oidc.requireToken(payload.access_token),
+			idToken: payload.id_token,
 			refresh: typeof payload.refresh_token === "string" ? payload.refresh_token : undefined,
 		};
 	}
@@ -235,8 +240,8 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 	) {
 		const key = this.key(origin, cookie, input.state);
 		if (!this.registered(origin, input.redirect_uri)) throw expired();
-		// 在请求一次性授权码前提交领取，同时移除服务端种子；未知结果不能自动重发。
-		const seed = await this.db.transaction(async () => {
+		// 在换码前提交领取并清除 PKCE 种子和 nonce。结果未知时重新发起登录。
+		const { seed, nonce } = await this.db.transaction(async () => {
 			const flow = await this.db.read((manager) =>
 				manager.findOne(KitOidcLoginFlowsEntity, {
 					where: {
@@ -249,20 +254,21 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 				}),
 			);
 			if (!flow?.proof_json) throw expired();
-			const value: unknown = JSON.parse(flow.proof_json);
-			if (typeof value !== "string" || !tokenFormat.test(value)) throw expired();
+			const parsed = startedFlow.safeParse(JSON.parse(flow.proof_json));
+			if (!parsed.success) throw expired();
 			await this.db.write((manager) =>
 				manager.update(KitOidcLoginFlowsEntity, { flow_hash: key }, { stage: "exchanging", proof_json: null }),
 			);
-			return value;
+			return parsed.data;
 		});
 		try {
-			const { proof, refresh } = await this.tokenRequest({
+			const { proof, refresh, idToken } = await this.tokenRequest({
 				grant_type: "authorization_code",
 				code: input.code,
 				code_verifier: this.verifier(seed, cookie, input.state),
 				redirect_uri: input.redirect_uri,
 			});
+			await this.oidc.requireLoginIdToken(idToken, nonce, proof.subject);
 			await this.oidc.pruneSessions();
 			try {
 				return await this.accept(key, proof);
