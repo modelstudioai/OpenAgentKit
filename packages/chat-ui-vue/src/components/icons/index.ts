@@ -189,6 +189,36 @@ export const ChevronDownIcon = defineComponent({
 	},
 });
 
+export const ChevronRightIcon = defineComponent({
+	name: "ChevronRightIcon",
+	props: iconProps,
+	setup(props) {
+		return () =>
+			h(
+				"svg",
+				{
+					viewBox: "0 0 16 16",
+					width: props.size,
+					height: props.size,
+					fill: "none",
+					"aria-hidden": "true",
+					focusable: "false",
+					style: props.color ? { color: props.color } : undefined,
+				},
+				[
+					h("path", {
+						d: "M6 12L10 8L6 4",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						"stroke-linejoin": "round",
+						stroke: "currentColor",
+						"stroke-opacity": "0.4",
+					}),
+				],
+			);
+	},
+});
+
 export const CircleCheckFilledIcon = defineComponent({
 	name: "CircleCheckFilledIcon",
 	props: iconProps,

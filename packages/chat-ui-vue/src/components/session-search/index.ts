@@ -1,6 +1,7 @@
 import { DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from "reka-ui";
 import { computed, defineComponent, h, type PropType, ref, useId, type VNodeChild, watch } from "vue";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
+import { useKitPortalContainer } from "../kit-portal/index.ts";
 import { ErrorState } from "../states/index.ts";
 import sessionSearchStrings, { type SessionSearchStrings } from "./strings.ts";
 
@@ -173,7 +174,7 @@ export const SessionSearchDialog = defineComponent({
 			}
 
 			return h(DialogRoot, { open: props.open, "onUpdate:open": (open: boolean) => emit("update:open", open) }, () => [
-				h(DialogPortal, () => [
+				h(DialogPortal, { to: useKitPortalContainer() ?? undefined }, () => [
 					h(
 						DialogOverlay,
 						{

@@ -30,6 +30,11 @@ export {
 	confirmDialogStrings,
 } from "./components/confirm-dialog/index.ts";
 export { type ErrorStateStrings, errorStateStrings } from "./components/error-state/strings.ts";
+export {
+	FileTypeIcon,
+	type FileTypeIconName,
+	fileTypeIconUrls,
+} from "./components/file-icons/index.ts";
 export { IconStack } from "./components/icon-stack/index.ts";
 export {
 	BookIcon,
@@ -59,6 +64,7 @@ export {
 	useKitLocale,
 	useKitStrings,
 } from "./components/kit-i18n/index.ts";
+export { KitPortalProvider, useKitPortalContainer } from "./components/kit-portal/index.ts";
 export { Layout, type LayoutStrings, layoutStrings } from "./components/layout/index.ts";
 export { Markdown, type MarkdownStrings, markdownStrings } from "./components/markdown/index.ts";
 export {

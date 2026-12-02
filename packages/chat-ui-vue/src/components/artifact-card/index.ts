@@ -1,19 +1,69 @@
 import { computed, defineComponent, h } from "vue";
+import { FileTypeIcon, type FileTypeIconName } from "../file-icons/index.ts";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import artifactCardStrings, { type ArtifactCardStrings } from "./strings.ts";
 
 export { type ArtifactCardStrings, artifactCardStrings };
 
-// file-card 的纯函数镜像：Vue 端无 file-card 组件，判定逻辑与 React 版逐字对齐。
-function fileIcon(name: string, type = ""): string {
-	const extension = name.includes(".") ? (name.split(".").pop()?.toUpperCase() ?? "") : "";
-	if (type.startsWith("image/") || ["PNG", "JPG", "JPEG", "GIF", "WEBP", "SVG"].includes(extension)) return "IMG";
-	if (type.startsWith("audio/")) return "AUD";
-	if (type.startsWith("video/")) return "VID";
-	if (type === "application/pdf" || extension === "PDF") return "PDF";
-	if (["ZIP", "GZ", "TAR", "RAR", "7Z"].includes(extension)) return "ZIP";
-	if (["XLS", "XLSX", "CSV"].includes(extension)) return "XLS";
-	return extension.slice(0, 4) || "FILE";
+// 扩展名 → 彩色图标别名表：与 React 版 file-card 的 EXT_FILE_ICONS 逐字对齐。
+const EXT_FILE_ICONS: Record<string, FileTypeIconName> = {
+	"7z": "zip",
+	avif: "img",
+	bmp: "img",
+	cjs: "js",
+	css: "css",
+	csv: "xls",
+	doc: "doc",
+	docx: "docx",
+	flac: "audio",
+	gif: "img",
+	go: "go",
+	gz: "zip",
+	jpeg: "img",
+	jpg: "img",
+	js: "js",
+	json: "json",
+	key: "key",
+	m4a: "audio",
+	md: "md",
+	mjs: "js",
+	mkv: "video",
+	mov: "video",
+	mp3: "audio",
+	mp4: "video",
+	ogg: "audio",
+	pdf: "pdf",
+	pem: "key",
+	png: "img",
+	ppt: "ppt",
+	pptx: "pptx",
+	py: "py",
+	rar: "zip",
+	sql: "sql",
+	svg: "img",
+	tar: "zip",
+	ts: "ts",
+	tsx: "ts",
+	txt: "txt",
+	url: "url",
+	webm: "video",
+	webp: "img",
+	xls: "xls",
+	xlsx: "xlsx",
+	xml: "xml",
+	yaml: "yaml",
+	yml: "yaml",
+	zip: "zip",
+};
+
+/** 彩色文件类型判定：MIME 优先，其次扩展名（含常见别名）；无匹配回落 file 兜底图标。 */
+function fileIconType(name: string, type = ""): FileTypeIconName | undefined {
+	if (type.startsWith("image/")) return "img";
+	if (type.startsWith("audio/")) return "audio";
+	if (type.startsWith("video/")) return "video";
+	if (type === "application/pdf") return "pdf";
+	const extension = name.includes(".") ? (name.split(".").pop()?.toLowerCase() ?? "") : "";
+	return EXT_FILE_ICONS[extension];
 }
 
 function typeLabel(type: string | undefined, strings: ArtifactCardStrings): string | undefined {
@@ -48,6 +98,7 @@ export const ArtifactCard = defineComponent({
 	setup(props) {
 		const strings = computed(() => resolveStrings(artifactCardStrings, useKitLocale(), props.strings));
 		const typeText = computed(() => typeLabel(props.contentType, strings.value));
+		const fileType = computed(() => fileIconType(props.filename, props.contentType));
 		return () =>
 			h(
 				"div",
@@ -60,9 +111,9 @@ export const ArtifactCard = defineComponent({
 						{
 							"aria-hidden": "true",
 							class:
-								"grid size-12 shrink-0 place-items-center rounded-[var(--kit-radius-sm)] bg-[var(--kit-artifact-icon-bg)] text-[length:var(--kit-text-caption)] font-semibold text-[var(--kit-fg-muted)]",
+								"grid size-12 shrink-0 place-items-center rounded-[var(--kit-radius-sm)] bg-[var(--kit-artifact-icon-bg)]",
 						},
-						fileIcon(props.filename, props.contentType),
+						h(FileTypeIcon, { type: fileType.value ?? "file", size: 24 }),
 					),
 					h("div", { class: "flex min-w-0 flex-col gap-1" }, [
 						h("div", { class: "flex min-w-0 items-center gap-2" }, [

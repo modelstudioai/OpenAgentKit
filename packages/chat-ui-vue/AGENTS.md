@@ -11,6 +11,8 @@
 - `src/theme.css`、各组件 `strings.ts`：由 `pnpm gen:chat-ui-vue` 从 chat-ui 生成，不手改。
 - `src/components/icons/`：图标组件，与 React 版同源（`scripts/kit/icons/*.svg`），
   由 `pnpm gen:icons` 生成，不手改。
+- `src/components/file-icons/`：彩色文件类型图标，与 React 版同源（`scripts/kit/file-icons/*.png`），
+  由 `pnpm gen:icons` 以 base64 内联生成，不手改；该目录豁免 biome formatter。
 
 ## 不变量
 

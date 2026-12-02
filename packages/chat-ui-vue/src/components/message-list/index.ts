@@ -20,6 +20,12 @@ const ROW_HEIGHT_ESTIMATE = 160;
 /** 底部判定的像素容差：缩放/分数像素几何下浏览器取整可留约 ≤2px 不可达缝隙，严格 >= 会让回底按钮在真底部永远显示。 */
 const BOTTOM_TOLERANCE_PX = 2;
 
+/** 回底/锚点缓动时长：动效 token 冻结在 theme.css（模型体验稿 400ms），读不到时回落同值。 */
+function scrollDurationMs(viewport: HTMLElement): number {
+	const raw = Number.parseFloat(window.getComputedStyle(viewport).getPropertyValue("--kit-duration-scroll"));
+	return Number.isFinite(raw) && raw > 0 ? raw : 400;
+}
+
 export interface VirtualSlice {
 	start: number;
 	end: number;
@@ -212,13 +218,82 @@ export const MessageList = defineComponent({
 			if (frame) cancelAnimationFrame(frame);
 		});
 
-		const { activeIndex, jumpTo } = useAnchorRailSync(
+		const { activeIndex } = useAnchorRailSync(
 			viewport,
 			content,
 			anchorTurns,
 			computed(() => props.anchorRail),
 			offsetsRef,
 		);
+		// 锚点跳转用自绘缓动而不用 scrollTo({ behavior: "smooth" })：原生平滑滚动一遇直接写入即被
+		// 取消（贴底跟随写回、虚拟行高实测补偿都会写 scrollTop），表现为点击无反应或停在半路。
+		// 期间退出跟随让 follow 与内容 RO 守卫拦下贴底写入；每帧按目标行实测位置重算终点，
+		// 吸收行高实测与内容增高的并发位移。
+		let anchorAnim = 0;
+		const jumpToAnchorTurn = (turnIndex: number) => {
+			const element = viewport.value;
+			const turn = anchorTurns.value[turnIndex];
+			if (!element || !turn) return;
+			if (anchorAnim) cancelAnimationFrame(anchorAnim);
+			anchorAnim = 0;
+			following.value = false;
+			atBottom.value = false;
+			// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: 目标定位含虚拟/非虚拟双路径，与 React 版同形
+			const targetTop = (): number | null => {
+				const node = viewport.value;
+				if (!node) return null;
+				const offsetTop = offsetsRef.value?.[turn.messageIndex];
+				if (offsetTop !== undefined) {
+					// 虚拟窗口：行未渲染时按前缀和估算定位，已渲染行（data-kit-virtual-id）按实测校正。
+					const id = props.messages[turn.messageIndex]?.id;
+					const row = id ? node.querySelector<HTMLElement>(`[data-kit-virtual-id="${CSS.escape(id)}"]`) : null;
+					const top = row
+						? row.getBoundingClientRect().top - node.getBoundingClientRect().top + node.scrollTop
+						: offsetTop;
+					return Math.max(0, top - 16);
+				}
+				const child = content.value?.children[turn.messageIndex];
+				if (!child) return null;
+				return Math.max(0, child.getBoundingClientRect().top - node.getBoundingClientRect().top + node.scrollTop - 16);
+			};
+			const initial = targetTop();
+			if (initial === null) return;
+			if (prefersReducedMotion() || typeof requestAnimationFrame === "undefined") {
+				element.scrollTop = Math.min(initial, element.scrollHeight - element.clientHeight);
+				return;
+			}
+			const from = element.scrollTop;
+			const duration = scrollDurationMs(element);
+			let start = 0;
+			const step = (ts: number) => {
+				const node = viewport.value;
+				if (!node) {
+					anchorAnim = 0;
+					return;
+				}
+				if (!start) start = ts;
+				const to = targetTop();
+				if (to === null) {
+					anchorAnim = 0;
+					return;
+				}
+				const progress = Math.min(1, (ts - start) / duration);
+				const eased = 1 - (1 - progress) ** 3;
+				node.scrollTop = from + (Math.min(to, node.scrollHeight - node.clientHeight) - from) * eased;
+				if (progress < 1) {
+					anchorAnim = requestAnimationFrame(step);
+					return;
+				}
+				anchorAnim = 0;
+				const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
+				atBottom.value = distance <= BOTTOM_TOLERANCE_PX;
+				following.value = distance <= BOTTOM_TOLERANCE_PX;
+			};
+			anchorAnim = requestAnimationFrame(step);
+		};
+		onScopeDispose(() => {
+			if (anchorAnim) cancelAnimationFrame(anchorAnim);
+		});
 
 		// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: 视图组合按 DOM 结构平铺，与 React 版保持同一阅读顺序
 		return () => {
@@ -307,7 +382,7 @@ export const MessageList = defineComponent({
 					? h(MessageAnchorRail, {
 							items: anchorTurns.value,
 							activeIndex: activeIndex.value,
-							onSelect: jumpTo,
+							onSelect: jumpToAnchorTurn,
 						})
 					: null,
 				atBottom.value || empty

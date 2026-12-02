@@ -174,7 +174,9 @@ function activeTurnIndexFromOffsets(
 	return current;
 }
 
-/** 锚点栏与滚动容器联动；offsets 存在时按行顶偏移定位。 */
+/** 锚点栏与滚动容器联动：当前回合取视口上沿 35% 处所在的回合。
+ * 跳转由 MessageList 的 jumpToAnchorTurn 执行——自绘缓动必须与其滚动状态机共用锁，
+ * 本 hook 只负责按 scroll/resize 同步当前回合，不直接改写 scrollTop。 */
 export function useAnchorRailSync(
 	viewport: Ref<HTMLElement | null>,
 	content: Ref<HTMLElement | null>,
@@ -209,19 +211,5 @@ export function useAnchorRailSync(
 		window.removeEventListener("resize", sync);
 		if (frame) cancelAnimationFrame(frame);
 	});
-	const jumpTo = (turnIndex: number) => {
-		const element = viewport.value;
-		const turn = turns.value[turnIndex];
-		if (!element || !turn) return;
-		const offsetTop = offsets?.value?.[turn.messageIndex];
-		if (offsetTop !== undefined) {
-			element.scrollTo({ top: Math.max(0, offsetTop - 16), behavior: prefersReducedMotion() ? "auto" : "smooth" });
-			return;
-		}
-		const child = content.value?.children[turn.messageIndex];
-		if (!child) return;
-		const top = child.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop;
-		element.scrollTo({ top: Math.max(0, top - 16), behavior: prefersReducedMotion() ? "auto" : "smooth" });
-	};
-	return { activeIndex, jumpTo };
+	return { activeIndex };
 }

@@ -8,6 +8,10 @@
 			"file": "src/components/kit-i18n/index.ts",
 			"deps": []
 		},
+		"kit-portal": {
+			"file": "src/components/kit-portal/index.ts",
+			"deps": []
+		},
 		"states": {
 			"file": "src/components/states/index.ts",
 			"deps": ["empty-state", "error-state"]
@@ -23,7 +27,7 @@
 		},
 		"menu": {
 			"file": "src/components/menu/index.ts",
-			"deps": [],
+			"deps": ["kit-portal"],
 			"npmDependencies": ["reka-ui"]
 		},
 		"icon-stack": {
@@ -32,6 +36,10 @@
 		},
 		"icons": {
 			"file": "src/components/icons/index.ts",
+			"deps": []
+		},
+		"file-icons": {
+			"file": "src/components/file-icons/index.ts",
 			"deps": []
 		},
 		"pill-button": {
@@ -44,7 +52,7 @@
 		},
 		"tooltip": {
 			"file": "src/components/tooltip/index.ts",
-			"deps": []
+			"deps": ["kit-portal"]
 		},
 		"confirm-dialog": {
 			"file": "src/components/confirm-dialog/index.ts",
@@ -87,7 +95,7 @@
 		},
 		"artifact-card": {
 			"file": "src/components/artifact-card/index.ts",
-			"deps": ["kit-i18n"],
+			"deps": ["file-icons", "kit-i18n"],
 			"extraFiles": ["src/components/artifact-card/strings.ts"]
 		},
 		"actions": {
@@ -192,7 +200,7 @@
 		},
 		"session-search": {
 			"file": "src/components/session-search/index.ts",
-			"deps": ["kit-i18n", "states"],
+			"deps": ["kit-i18n", "states", "kit-portal"],
 			"extraFiles": ["src/components/session-search/strings.ts"],
 			"npmDependencies": ["reka-ui"]
 		},

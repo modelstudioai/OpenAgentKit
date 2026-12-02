@@ -97,8 +97,8 @@
 	/* 侧导航行高对（设计稿 36:3373/3374）：标题行 12/20，条目 13/22（6px 上下 + 22 行高 = 34 条目高）。 */
 	--kit-leading-caption: 20px;
 	--kit-leading-label: 22px;
-	/* workspace 阅读列宽（设计稿 68:22852 output 定宽 900）。 */
-	--kit-chat-width: 56.25rem;
+	/* workspace 阅读列宽（设计稿 68:22852 output 定宽 900，2026-12-01 拍板收窄 840）。 */
+	--kit-chat-width: 52.5rem;
 	/* 滚动区边缘淡出层的最大模糊半径；配合 mask 渐变实现由清晰到模糊的渐进过渡。 */
 	--kit-blur-overlay: 8px;
 	/* 骨架屏占位：消息块底色、助手卡面、卡内文字条与扫光高光；暗色在主题段覆盖。 */
@@ -106,8 +106,9 @@
 	--kit-skeleton-card: #f7f7f7;
 	--kit-skeleton-bar: #e4e4e4;
 	--kit-skeleton-sheen: rgb(255 255 255 / 70%);
-	/* 资源面板宽度（标准档）：大屏 25rem，笔记本随视口收缩，下限 15rem；面板内容按可读下限截断。 */
-	--kit-aside-width: clamp(15rem, 22vw, 25rem);
+	/* 资源面板宽度（拍板定值）：卡内容 210 + 左右内边距 16 = 卡片 242，右缘留白 24 由
+	   DesktopAside 的 pr-6 承担 → 列宽 266px 固定，不再随视口收缩。 */
+	--kit-aside-width: 16.625rem;
 	/* 资源面板卡底色（设计稿 301:40733 面板卡灰）；workspace 黑白灰定稿「右侧面板纯白」在此覆盖。 */
 	--kit-aside-card: #fafafa;
 	/* 会话产物卡（设计稿 322:21710）：卡底是垂直渐变（顶部蓝 tint 50% → 底部白），

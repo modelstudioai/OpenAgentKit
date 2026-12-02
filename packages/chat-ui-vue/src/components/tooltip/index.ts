@@ -1,4 +1,5 @@
 import { defineComponent, h, nextTick, onUnmounted, ref, Teleport, watch } from "vue";
+import { useKitPortalContainer } from "../kit-portal/index.ts";
 
 export type TooltipSide = "top" | "bottom" | "left" | "right";
 
@@ -60,7 +61,7 @@ export function resolveTransform(
 	return `translate(${clampedLeft - anchor.left}px, ${clampedTop - anchor.top}px)`;
 }
 
-/** 轻量 tooltip：触发器内联，气泡 Teleport 到 body；离开有 150ms 宽限期，可移入气泡。 */
+/** 轻量 tooltip：触发器内联，气泡 Teleport 到宿主容器（未配置 Provider 时为 body）；离开有 150ms 宽限期，可移入气泡。 */
 export const Tooltip = defineComponent({
 	name: "Tooltip",
 	props: {
@@ -143,7 +144,7 @@ export const Tooltip = defineComponent({
 				[
 					slots.default?.(),
 					coords.value
-						? h(Teleport, { to: "body" }, [
+						? h(Teleport, { to: useKitPortalContainer() ?? "body" }, [
 								h(
 									"span",
 									{

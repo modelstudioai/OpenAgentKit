@@ -11,6 +11,7 @@ import {
 	DropdownMenuTrigger,
 } from "reka-ui";
 import { defineComponent, h, nextTick, type PropType, type VNode } from "vue";
+import { useKitPortalContainer } from "../kit-portal/index.ts";
 
 /** 命令菜单（Reka UI DropdownMenu 薄包装）：`Menu`/`MenuTrigger` 原样透传 reka 能力
  * （方向键导航、Escape 关闭、焦点圈、`asChild`），`MenuContent` 定型弹层
@@ -22,7 +23,7 @@ import { defineComponent, h, nextTick, type PropType, type VNode } from "vue";
  * `menuitemcheckbox` 并输出 `data-active`，缺省 trailing 插槽时渲染 accent 选中勾。`MenuLabel`
  * 渲染分组标题，`MenuSeparator` 定型分组线（`dashed` 用于轻分组），`MenuSub`/`MenuSubTrigger`/
  * `MenuSubContent` 组出二级菜单（SubTrigger 缺省渲染 chevron-right，trailing 插槽可接管）。
- * 弹层经 Teleport 渲染到 body，位置避让与翻面由 reka 处理；退出动画与 Tooltip 同策略不做
+ * 弹层经 Teleport 渲染到宿主容器（未配置 Provider 时为 body），位置避让与翻面由 reka 处理；退出动画与 Tooltip 同策略不做
  * （入场即可），`prefers-reduced-motion` 下动效 token 自动降级为无动画。定型类与 React 版逐字一致。 */
 export const Menu = DropdownMenuRoot;
 export const MenuTrigger = DropdownMenuTrigger;
@@ -71,7 +72,8 @@ export const MenuContent = defineComponent({
 	setup(props, { attrs, slots }) {
 		return () => {
 			const { class: className, ...rest } = attrs;
-			return h(DropdownMenuPortal, null, () =>
+			const container = useKitPortalContainer();
+			return h(DropdownMenuPortal, { to: container ?? undefined }, () =>
 				h(
 					DropdownMenuContent,
 					{
@@ -246,7 +248,8 @@ export const MenuSubContent = defineComponent({
 	setup(props, { attrs, slots }) {
 		return () => {
 			const { class: className, ...rest } = attrs;
-			return h(DropdownMenuPortal, null, () =>
+			const container = useKitPortalContainer();
+			return h(DropdownMenuPortal, { to: container ?? undefined }, () =>
 				h(
 					DropdownMenuSubContent,
 					{
