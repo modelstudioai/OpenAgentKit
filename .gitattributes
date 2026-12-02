@@ -1,2 +1,2 @@
 apps/server/src/store/schema/** text eol=lf
-apps/desktop/assets/*.command text eol=lf
+apps/desktop/assets/allow-first-open.app/Contents/MacOS/allow-first-open text eol=lf

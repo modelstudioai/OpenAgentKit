@@ -65,16 +65,26 @@ test("安装包文件名覆盖 Windows exe 和两份 Mac dmg", () => {
 	assert.match(yml, /^ {2}identity: null$/m);
 	assert.doesNotMatch(yml, /^linux:/m);
 	assert.match(yml, /^ {2}title: OpenAgentKit$/m);
+	assert.match(yml, /^icon: assets\/icon\.png$/m);
 	assert.match(yml, /background: assets\/dmg-background\.png/);
-	assert.match(yml, /path: assets\/allow-first-open\.command/);
-	const script = readFileSync(new URL("../apps/desktop/assets/allow-first-open.command", import.meta.url), "utf8");
+	const icon = readFileSync(new URL("../apps/desktop/assets/icon.png", import.meta.url));
+	const iconSize = pngSize(icon);
+	assert.equal(iconSize.width, iconSize.height);
+	assert.ok(iconSize.width >= 1024);
+	assert.match(yml, /path: assets\/allow-first-open\.app/);
+	assert.match(yml, /name: 应用程序/);
+	assert.match(yml, /name: 首次授权\.app/);
+	const script = readFileSync(
+		new URL("../apps/desktop/assets/allow-first-open.app/Contents/MacOS/allow-first-open", import.meta.url),
+		"utf8",
+	);
 	assert.match(script, /\/Applications\/OpenAgentKit\.app/);
 	assert.match(script, /PrivacySecurity\.extension\?Privacy_Security/);
 	assert.doesNotMatch(script, /xattr|spctl/);
 	const background = readFileSync(new URL("../apps/desktop/assets/dmg-background.png", import.meta.url));
 	const retina = readFileSync(new URL("../apps/desktop/assets/dmg-background@2x.png", import.meta.url));
-	assert.deepEqual(pngSize(background), { width: 720, height: 460 });
-	assert.deepEqual(pngSize(retina), { width: 1440, height: 920 });
+	assert.deepEqual(pngSize(background), { width: 960, height: 540 });
+	assert.deepEqual(pngSize(retina), { width: 1920, height: 1080 });
 });
 
 function pngSize(buffer) {

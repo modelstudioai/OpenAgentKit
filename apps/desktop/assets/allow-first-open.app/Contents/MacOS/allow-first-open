@@ -1,16 +1,15 @@
 #!/bin/bash
-# 打开已放入「应用程序」的 OpenAgentKit，并唤起「隐私与安全性」。
+# 打开已放入「应用程序」的 OpenAgentKit，并打开「隐私与安全性」。
 # 确认框由系统弹出，用户自己点「仍要打开」。这里不去掉隔离标记，也不代点按钮。
 
 APP="/Applications/OpenAgentKit.app"
 
-hold() {
-	printf '\n%s\n\n按回车关闭…\n' "$1"
-	read -r _
+tell() {
+	osascript -e "display dialog \"$1\" buttons {\"好\"} default button 1 with title \"首次授权\"" >/dev/null
 }
 
 if [[ ! -d "$APP" ]]; then
-	hold "请先把 OpenAgentKit 拖进「应用程序」，再双击「允许打开」。"
+	tell "请先把 OpenAgentKit 拖进「应用程序」，再双击「首次授权」。"
 	exit 1
 fi
 
@@ -21,4 +20,4 @@ if ! open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extensio
 	open "x-apple.systempreferences:com.apple.preference.security"
 fi
 
-hold "若系统拦住了 OpenAgentKit：在「隐私与安全性」点「仍要打开」，再在确认框里点一次「仍要打开」。"
+tell "在「隐私与安全性」点「仍要打开」，再在确认框里点一次。只需这一次。"
