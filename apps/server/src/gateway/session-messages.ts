@@ -1,5 +1,7 @@
 import type { ProviderSessionEvent } from "@openagentpack/sdk";
 
+export type { ProviderSessionEvent };
+
 /** 列出事件接口返回的一条消息。在收成 Kit SessionEvent 之前取出。 */
 export interface ListedSessionMessage {
 	id: string;
@@ -11,17 +13,12 @@ export interface ListedSessionMessage {
 	content: unknown;
 	metadata: unknown | null;
 	is_error: boolean | null;
+	/** 列出接口的原始事件。读历史时还原成 SessionEvent，不参与消息筛选。 */
+	source?: ProviderSessionEvent;
 }
 
 function text(value: unknown): string | undefined {
 	return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
-const STORED_TYPES = new Set(["message", "tool_use", "tool_result"]);
-
-function keepsMessage(event: ProviderSessionEvent, object: string | undefined) {
-	if (object) return object === "message";
-	return STORED_TYPES.has(event.type);
 }
 
 function listedContent(event: ProviderSessionEvent, raw: Record<string, unknown>) {
@@ -35,19 +32,22 @@ function listedMetadata(raw: Record<string, unknown>) {
 	return metadata;
 }
 
-/** 优先用 provider 事件上的 raw。raw 才是列出接口的那一项。会话状态帧不入库。 */
+/**
+ * 列出接口的每一项都入库，包括 session_status、reasoning、error。
+ * 没有 id 的项无法按事件定位，仍然跳过。
+ */
 export function listedMessageFromProvider(event: ProviderSessionEvent): ListedSessionMessage | null {
 	const raw = event.raw ?? {};
-	const object = text(raw.object);
-	if (!keepsMessage(event, object)) return null;
 	const id = text(raw.id) ?? event.id;
 	if (!id) return null;
+	const type = text(raw.type) ?? (event.raw_type || event.type);
+	const role = text(raw.role) ?? event.role;
 	return {
 		id,
-		object: object ?? "message",
+		object: text(raw.object) ?? "event",
 		status: text(raw.status) ?? "completed",
-		role: text(raw.role) ?? event.role ?? "assistant",
-		type: text(raw.type) ?? (event.raw_type || event.type),
+		role: role ?? (type === "message" ? "assistant" : ""),
+		type,
 		created_at: text(raw.created_at) ?? new Date(0).toISOString(),
 		content: listedContent(event, raw),
 		metadata: listedMetadata(raw),

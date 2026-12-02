@@ -156,8 +156,8 @@ describe("终态消息写入", () => {
 		);
 		await db.run(
 			`INSERT INTO kit_session_messages
-			(session_id, event_id, object, status, role, type, created_at, content_json, subject_id, purpose, stored_bytes, last_job_id, synced_at)
-			VALUES ('sess_1', 'evt_1', 'message', 'completed', 'user', 'message', '2026-11-20T00:00:00.000Z', '[]', 'member_1', 'experience', 2, 'job_1', '2026-11-20T00:00:00.000Z')`,
+			(session_id, event_id, ordinal, object, status, role, type, created_at, content_json, subject_id, purpose, stored_bytes, last_job_id, synced_at)
+			VALUES ('sess_1', 'evt_1', 0, 'message', 'completed', 'user', 'message', '2026-11-20T00:00:00.000Z', '[]', 'member_1', 'experience', 2, 'job_1', '2026-11-20T00:00:00.000Z')`,
 		);
 		await createSessionUsageStore(db).markDeleted("sess_1");
 		expect(await db.get("SELECT session_id FROM kit_sessions")).toBeUndefined();

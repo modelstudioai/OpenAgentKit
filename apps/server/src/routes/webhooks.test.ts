@@ -37,7 +37,7 @@ function setup(enabled: boolean) {
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "webhook-admin",
-		...(enabled ? { KIT_PUBLIC_BASE_URL: "https://kit.example.com", KIT_WEBHOOK_SIGNING_SECRET: secret } : {}),
+		...(enabled ? { KIT_WEBHOOK_PUBLIC_URL: "https://kit.example.com", KIT_WEBHOOK_SIGNING_SECRET: secret } : {}),
 	});
 	const services = createKitServices(config, sqlite);
 	cleanup.push(async () => {
@@ -120,15 +120,15 @@ describe("百炼回调", () => {
 		).toBe(false);
 	});
 
-	it("只填签名密钥时拒绝启动", () => {
+	it("只填签名密钥时不打开回调", () => {
 		const dataDir = mkdtempSync(join(tmpdir(), "kit-webhook-config-"));
 		cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
-		expect(() =>
+		expect(
 			loadConfig({
 				KIT_GATEWAY: "mock",
 				KIT_DATA_DIR: dataDir,
 				KIT_WEBHOOK_SIGNING_SECRET: secret,
-			}),
-		).toThrow(/KIT_PUBLIC_BASE_URL/);
+			}).sessionMessageSync,
+		).toBe(false);
 	});
 });

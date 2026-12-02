@@ -73,9 +73,12 @@ export function createSessionService(deps: SessionServiceDeps) {
 	const streams = createSessionStreams(gateway, buffers, pingIntervalMs, {
 		// 状态回落（含订阅水合的历史终态）只同步 status：last_event_at 是侧栏「最近」排序依据，
 		// 点开回看不得推进它；归档是显式操作，事件回放/水合也不得把已归档行改回 idle。
-		onStatus: (sessionId, status) => {
-			void sessionIndex.setStatusUnlessArchived(sessionId, status).catch(() => {
-				console.error("[kit-server] 同步会话索引状态失败");
+		onStatus: (sessionId, status, settled) => {
+			void (async () => {
+				await sessionIndex.setStatusUnlessArchived(sessionId, status);
+				if (settled) await sessionIndex.sealEpoch(sessionId);
+			})().catch((error: unknown) => {
+				console.error("[kit-server] 同步会话索引状态失败", error);
 			});
 		},
 	});
@@ -133,34 +136,36 @@ export function createSessionService(deps: SessionServiceDeps) {
 		return info.status === "failed" ? "failed" : null;
 	}
 
+	async function reconcileSettled(sessionId: string): Promise<boolean> {
+		reconcileCheckedAt.set(sessionId, Date.now());
+		try {
+			const timeout = new Promise<null>((resolve) => {
+				const timer = setTimeout(() => resolve(null), RECONCILE_TIMEOUT_MS);
+				timer.unref();
+			});
+			const info = await Promise.race([gateway.getSession(sessionId), timeout]);
+			const next = info ? detailStatusOf(info) : null;
+			if (!next || next === "running") return false;
+			const history = createEventBufferRegistry();
+			history.seed(sessionId, await readSessionHistory(gateway, sessionId));
+			const stillRunning =
+				streams.isTracking(sessionId) ||
+				projectSessionRuntime(history.ensure(sessionId), undefined).status === "running";
+			if (stillRunning) return false;
+			const updated = await sessionIndex.setStatusIfRunning(sessionId, next);
+			if (updated) await sessionIndex.sealEpoch(sessionId);
+			return updated;
+		} catch {
+			return false;
+		}
+	}
+
 	async function reconcileOne(sessionId: string): Promise<boolean> {
 		const inflight = reconcileInflight.get(sessionId);
 		if (inflight) return inflight;
-		const run = (async () => {
-			reconcileCheckedAt.set(sessionId, Date.now());
-			try {
-				const timeout = new Promise<null>((resolve) => {
-					const timer = setTimeout(() => resolve(null), RECONCILE_TIMEOUT_MS);
-					timer.unref();
-				});
-				const info = await Promise.race([gateway.getSession(sessionId), timeout]);
-				if (!info) return false;
-				const next = detailStatusOf(info);
-				if (!next || next === "running") return false;
-				const history = createEventBufferRegistry();
-				history.seed(sessionId, await readSessionHistory(gateway, sessionId));
-				if (
-					streams.isTracking(sessionId) ||
-					projectSessionRuntime(history.ensure(sessionId), undefined).status === "running"
-				)
-					return false;
-				return await sessionIndex.setStatusIfRunning(sessionId, next);
-			} catch {
-				return false;
-			} finally {
-				reconcileInflight.delete(sessionId);
-			}
-		})();
+		const run = reconcileSettled(sessionId).finally(() => {
+			reconcileInflight.delete(sessionId);
+		});
 		reconcileInflight.set(sessionId, run);
 		return run;
 	}

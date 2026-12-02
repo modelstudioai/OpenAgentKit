@@ -50,7 +50,7 @@ import { createSdkRemoteSkillGateway } from "./sdk-remote-skills.ts";
 import { createSdkVaultGateway } from "./sdk-vaults.ts";
 import { withSendRejection } from "./send-error.ts";
 import { sessionEventError } from "./session-event-error.ts";
-import { listedMessageFromProvider } from "./session-messages.ts";
+import { type ListedSessionMessage, listedMessageFromProvider } from "./session-messages.ts";
 import { sessionUsageFromAttributes } from "./session-usage.ts";
 import type { GatewaySendInput, GatewaySessionInfo, ProviderGateway } from "./types.ts";
 import { createYamlDraftGateway } from "./yaml-draft-gateway.ts";
@@ -86,6 +86,15 @@ function providerUploadError(error: ApiError): KitError {
 /** SDK 已完成累计快照转换；不得用触发帧 raw 覆盖它。正文完整传递，raw 不出网关。 */
 export function toContractEvent(provider: ProviderSessionEvent): SessionEvent {
 	return sanitizeSessionEvent(provider, { redact: false, truncate: false, includeRaw: false });
+}
+
+function redactListedMessage(message: ListedSessionMessage, secret: string): ListedSessionMessage {
+	return {
+		...message,
+		content: removeCredential(message.content, secret),
+		metadata: message.metadata == null ? null : removeCredential(message.metadata, secret),
+		...(message.source ? { source: removeCredential(message.source, secret) as ProviderSessionEvent } : {}),
+	};
 }
 
 function removeCredential(value: unknown, secret: string): unknown {
@@ -284,6 +293,7 @@ async function readMessagePage(
 	options: { pageToken?: string; limit?: number },
 ) {
 	const page = await listSessionEvents(context, sessionId, {
+		event_format: "snapshot",
 		order: "asc",
 		limit: options.limit ?? 100,
 		...(options.pageToken ? { page_token: options.pageToken } : {}),
@@ -294,7 +304,7 @@ async function readMessagePage(
 	return {
 		messages: page.events.flatMap((event) => {
 			const message = listedMessageFromProvider(event);
-			return message ? [message] : [];
+			return message ? [{ ...message, source: event }] : [];
 		}),
 		next_page_token: page.next_page ?? null,
 	};
@@ -462,7 +472,8 @@ export function createSdkGateway(credentials: BailianCredentials): ProviderGatew
 		},
 		async listMessagePage(sessionId, options = {}) {
 			try {
-				return await readMessagePage(await ctx(), sessionId, options);
+				const page = await readMessagePage(await ctx(), sessionId, options);
+				return { ...page, messages: page.messages.map((message) => redactListedMessage(message, credentials.apiKey)) };
 			} catch (error) {
 				throw messageListError(error);
 			}

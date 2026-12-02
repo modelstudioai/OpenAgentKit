@@ -42,8 +42,10 @@ async function loadMonorepoEnv(): Promise<NodeJS.ProcessEnv> {
 const startupEnv = await loadMonorepoEnv();
 const config = loadConfig(startupEnv);
 const savedWebhook = readWebhookSettings(config.dataDir);
-const webhookPublicUrl =
-	savedWebhook.status === "error" ? undefined : savedWebhook.publicUrl || config.webhookPublicUrl;
+if (!config.webhookPublicUrl && savedWebhook.status !== "error" && savedWebhook.publicUrl) {
+	console.error("[kit-server] 数据目录里的回调地址已忽略，请改用 KIT_WEBHOOK_PUBLIC_URL");
+}
+const webhookPublicUrl = config.webhookPublicUrl;
 if (webhookPublicUrl && !config.webhookSigningSecret) {
 	if (!config.bailian) {
 		console.error("[kit-server] 已有回调对外入口，但缺少百炼凭据，终态回调未启用");

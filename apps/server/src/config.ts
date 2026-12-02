@@ -50,12 +50,16 @@ export interface ServerConfig {
 	pingTimeoutMs: number;
 	/** 对外公开 base url；空串表示「与访问者同源」（反代/壳注入场景） */
 	publicBaseUrl: string;
-	/** 运行本服务的对外入口。管理端保存的地址优先；环境变量只在尚未登记时作为初次启动值。 */
+	/** 百炼回调公网地址。只认 KIT_WEBHOOK_PUBLIC_URL，管理端不能改写。 */
 	webhookPublicUrl?: string;
 	/** 终态消息副本的签名密钥。环境变量只作测试覆盖；正式值保存在数据目录。不写入日志。 */
 	webhookSigningSecret?: string;
-	/** 已有签名密钥，并且配置了回调地址或对外公开地址。 */
+	/** 已有签名密钥，并且配置了 KIT_WEBHOOK_PUBLIC_URL。 */
 	sessionMessageSync: boolean;
+	/** 浏览器历史从本地副本读，还是失败后再问云上。 */
+	sessionMessageReadMode: "db" | "fallback";
+	/** 一次历史请求里补同步的立即重试次数。 */
+	sessionMessageSyncAttempts: number;
 	/** 单文件上传上限（字节）。超限直接 400，避免把大文件读进内存。 */
 	uploadMaxBytes: number;
 	/** 普通 JSON 请求体上限（字节）；上传路由单独用 uploadMaxBytes。 */
@@ -256,6 +260,22 @@ function parseDatabase(env: NodeJS.ProcessEnv): DatabaseConfig {
 	return { driver, ...parseDatabaseAddress(value, driver) };
 }
 
+function parseSessionMessageReadMode(env: NodeJS.ProcessEnv): "db" | "fallback" {
+	const value = env.KIT_SESSION_MESSAGE_READ_MODE?.trim() || "db";
+	if (value === "db" || value === "fallback") return value;
+	throw new Error("KIT_SESSION_MESSAGE_READ_MODE 只能是 db 或 fallback");
+}
+
+function parseSessionMessageSyncAttempts(env: NodeJS.ProcessEnv) {
+	const raw = env.KIT_SESSION_MESSAGE_SYNC_ATTEMPTS?.trim();
+	if (!raw) return 3;
+	const value = Number(raw);
+	if (!Number.isInteger(value) || value < 1 || value > 10) {
+		throw new Error("KIT_SESSION_MESSAGE_SYNC_ATTEMPTS 必须是 1 到 10 的整数");
+	}
+	return value;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 	const mode = parseGatewayMode(env);
 	const bailian = parseBailianCredentials(env);
@@ -270,12 +290,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 	const publicBaseUrl = (env.KIT_PUBLIC_BASE_URL ?? "").trim().replace(/\/+$/, "");
 	const webhookPublicUrl = env.KIT_WEBHOOK_PUBLIC_URL?.trim().replace(/\/+$/, "") || undefined;
 	const webhookSigningSecret = env.KIT_WEBHOOK_SIGNING_SECRET?.trim() || undefined;
-	if (webhookSigningSecret && !webhookPublicUrl && !publicBaseUrl) {
-		throw new Error("配置 KIT_WEBHOOK_SIGNING_SECRET 时必须同时配置 KIT_WEBHOOK_PUBLIC_URL 或 KIT_PUBLIC_BASE_URL");
-	}
 	if (webhookSigningSecret && !webhookSigningSecret.startsWith("whsec_")) {
 		throw new Error("KIT_WEBHOOK_SIGNING_SECRET 必须以 whsec_ 开头");
 	}
+	const sessionMessageReadMode = parseSessionMessageReadMode(env);
+	const sessionMessageSyncAttempts = parseSessionMessageSyncAttempts(env);
 
 	return {
 		port: Number(env.PORT?.trim() || 8787),
@@ -294,7 +313,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 		publicBaseUrl,
 		...(webhookPublicUrl ? { webhookPublicUrl } : {}),
 		...(webhookSigningSecret ? { webhookSigningSecret } : {}),
-		sessionMessageSync: Boolean(webhookSigningSecret && (webhookPublicUrl || publicBaseUrl)),
+		sessionMessageSync: Boolean(webhookSigningSecret && webhookPublicUrl),
+		sessionMessageReadMode,
+		sessionMessageSyncAttempts,
 		adminPrincipals: parseAdminPrincipals(env),
 		evalWorkspaces: parseEvalWorkspaces(env),
 		...(() => {

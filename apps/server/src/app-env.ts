@@ -19,6 +19,7 @@ import type { PresetPackService } from "./services/preset-packs.ts";
 import type { QuotaService } from "./services/quota.ts";
 import type { RateLimiter } from "./services/rate-limit.ts";
 import type { ResourceDraftService } from "./services/resource-drafts.ts";
+import type { SessionHistory } from "./services/session-history.ts";
 import type { SessionMessageSync } from "./services/session-message-sync.ts";
 import type { SessionService } from "./services/sessions.ts";
 import type { TemplateService } from "./services/templates.ts";
@@ -41,6 +42,8 @@ export interface KitServices {
 	audit: AuditLog;
 	sessions: SessionService;
 	sessionMessageSync: SessionMessageSync;
+	/** 浏览器主会话历史。实时流、水合和对账不走这里。 */
+	sessionHistory: SessionHistory;
 	/** 进程内调度器。拿到签名密钥后才 start，创建应用本身不会启动循环。 */
 	scheduler: SessionMessageScheduler;
 	quota: QuotaService;

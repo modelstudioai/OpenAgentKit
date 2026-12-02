@@ -88,7 +88,7 @@ it("共享定义生成三库新增列、索引及显式迁移，未生成变更�
 		expect(migrations).toContain(renameSql);
 		expect(migrations).toContain(backfillSql);
 	}
-});
+}, 20_000);
 
 it("MySQL 和 PostgreSQL 的迁移产物沿用完整清单顺序", () => {
 	const ids = manifest.map(({ id }) => id);

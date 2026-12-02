@@ -1,0 +1,980 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>会话历史消息 · 实际链路</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f7f4ec; --bg-2: #fffdf8; --bg-3: #ebe6d8;
+      --line: #ddd6c8; --line-strong: #c4bba8;
+      --ink: #2a261f; --ink-dim: #5a544a; --ink-mute: #7a7368;
+      --copper: #b44a24; --ok: #3d6b3a; --warn: #9a6b1a; --fail: #b5453a;
+      --mono: "IBM Plex Mono", ui-monospace, monospace;
+      --sans: "Noto Sans SC", "PingFang SC", sans-serif;
+      --serif: "Newsreader", "Noto Serif SC", "Songti SC", serif;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; color-scheme: light; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 16px; line-height: 1.75; }
+    body::before {
+      content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 40; opacity: 0.035;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    }
+    #progress { position: fixed; top: 0; left: 0; height: 2px; width: 0; background: var(--copper); z-index: 50; }
+    .rail { position: fixed; top: 0; left: 0; width: 220px; height: 100vh; padding: 36px 22px; border-right: 1px solid var(--line); background: var(--bg-2); z-index: 20; display: flex; flex-direction: column; gap: 28px; }
+    .rail-mark { font-family: var(--mono); font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--copper); }
+    .rail nav { display: flex; flex-direction: column; gap: 2px; overflow: auto; }
+    .rail a { color: var(--ink-mute); text-decoration: none; font-size: 12px; padding: 7px 0 7px 10px; border-left: 1px solid transparent; }
+    .rail a.active, .rail a:hover { color: var(--ink); border-left-color: var(--copper); padding-left: 14px; }
+    .rail-foot { margin-top: auto; font-family: var(--mono); font-size: 10px; color: var(--ink-mute); line-height: 1.6; }
+    main { margin-left: 220px; position: relative; z-index: 2; max-width: calc(100vw - 220px); overflow-x: clip; }
+    .cover { min-height: 100vh; padding: 72px 64px; display: grid; grid-template-columns: minmax(280px, 1.15fr) minmax(280px, 0.85fr); gap: 48px; align-items: center; border-bottom: 1px solid var(--line); position: relative; overflow: hidden; }
+    .cover-grid { position: absolute; inset: 0; background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px); background-size: 72px 72px; mask-image: linear-gradient(180deg, transparent, #000 28%, #000 72%, transparent); opacity: 0.45; }
+    .cover-copy, .cover-overview { position: relative; z-index: 1; }
+    .cover-overview { padding: 8px 0 8px 36px; border-left: 1px solid var(--line); }
+    .kicker, .sec-index { font-family: var(--mono); font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--copper); margin-bottom: 14px; }
+    .cover h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(40px, 4.6vw, 64px); line-height: 1.08; margin: 0 0 24px; }
+    .cover h1 em { font-style: italic; color: var(--ink-dim); }
+    .cover-lead, .cover-note { max-width: 46em; color: var(--ink-dim); font-size: 18px; }
+    .cover-list { list-style: none; padding: 0; margin: 18px 0; color: var(--ink-dim); font-size: 18px; }
+    .cover-list li { display: grid; grid-template-columns: 2.4em 1fr; gap: 8px; margin: 0 0 8px; }
+    .cover-list b { font-family: var(--mono); font-weight: 500; color: var(--copper); }
+    section { padding: 80px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+    h2 { font-family: var(--serif); font-weight: 400; font-size: 40px; margin: 0 0 16px; letter-spacing: -0.02em; }
+    h3 { font-family: var(--serif); font-weight: 400; font-size: 26px; margin: 40px 0 10px; }
+    p { max-width: 74ch; color: var(--ink-dim); }
+    strong { color: var(--ink); font-weight: 500; }
+    a { color: var(--copper); }
+    code { font-family: var(--mono); font-size: 0.86em; }
+    table { width: 100%; min-width: 720px; border-collapse: collapse; margin-top: 16px; font-size: 14px; }
+    th, td { text-align: left; padding: 13px 14px 13px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { font-family: var(--mono); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-mute); font-weight: 500; }
+    td { color: var(--ink-dim); }
+    td:first-child { color: var(--ink); }
+    .verdict { margin-top: 28px; padding: 24px 0; border-top: 1px solid var(--line-strong); border-bottom: 1px solid var(--line-strong); }
+    .verdict p { font-family: var(--serif); font-size: 26px; line-height: 1.45; color: var(--ink); max-width: 34em; margin: 0; }
+    .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); margin-top: 28px; }
+    .cards article { background: var(--bg); padding: 22px 18px; min-height: 150px; }
+    .cards .k { font-family: var(--mono); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--copper); }
+    .cards h3 { margin: 8px 0; font-size: 22px; }
+    .cards p { margin: 0; font-size: 14px; }
+    .note { margin-top: 22px; padding: 16px 18px; border-left: 2px solid var(--warn); background: var(--bg-2); color: var(--ink-dim); max-width: 78ch; }
+    .note strong { color: var(--warn); }
+    .note.ok { border-left-color: var(--ok); }
+    .note.ok strong { color: var(--ok); }
+    .note.no { border-left-color: var(--fail); }
+    .note.no strong { color: var(--fail); }
+    .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 24px; }
+    .steps div { background: var(--bg-2); border: 1px solid var(--line); padding: 16px; min-width: 0; }
+    .steps b { display: block; font-family: var(--mono); color: var(--copper); font-size: 12px; font-weight: 500; margin-bottom: 8px; }
+    .steps p { margin: 0; font-size: 14px; }
+    .figure { margin-top: 28px; max-width: 980px; background: var(--bg-2); border: 1px solid var(--line); }
+    .figure svg { display: block; width: 100%; height: auto; }
+    .flow-key { display: flex; flex-wrap: wrap; gap: 22px; margin: 18px 0 0; padding: 0; list-style: none; color: var(--ink-dim); font-size: 13px; }
+    .flow-key li { display: flex; align-items: center; gap: 8px; }
+    .sym { display: inline-block; border: 1.5px solid var(--ink); background: var(--bg-2); }
+    .sym.term { width: 28px; height: 14px; border-radius: 8px; }
+    .sym.proc { width: 22px; height: 14px; }
+    .sym.dec { width: 16px; height: 16px; transform: rotate(45deg); }
+    figcaption { padding: 12px 16px 16px; border-top: 1px solid var(--line); color: var(--ink-dim); font-size: 13px; }
+    figcaption b { font-family: var(--mono); font-weight: 500; color: var(--ink); margin-right: 8px; }
+    pre { margin: 16px 0 0; padding: 18px; background: var(--bg-2); border: 1px solid var(--line); overflow: auto; white-space: pre-wrap; font-family: var(--mono); font-size: 12px; line-height: 1.65; color: var(--ink-dim); }
+    .loc { font-family: var(--mono); font-size: 12px; color: var(--ink); white-space: nowrap; }
+    footer.colophon { padding: 40px 80px 64px; color: var(--ink-mute); font-size: 13px; }
+    footer.colophon p { color: var(--ink-mute); }
+    @media (max-width: 980px) {
+      .rail { display: none; }
+      main { margin-left: 0; max-width: 100vw; }
+      .cover, section, footer.colophon { padding: 40px 22px; }
+      .cover, .cards, .steps, .split { grid-template-columns: 1fr; }
+      .node, .node.done, .v { width: 100%; }
+      .side { align-items: stretch; }
+      .cover-overview { border-left: 0; border-top: 1px solid var(--line); padding: 24px 0 0; }
+      h2 { font-size: 32px; }
+    }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  </style>
+</head>
+<body>
+  <div id="progress"></div>
+  <aside class="rail">
+    <div class="rail-mark">Kit Web<br />会话历史</div>
+    <nav>
+      <a href="#cover">结论</a>
+      <a href="#layers">四层关系</a>
+      <a href="#merge">合入之后</a>
+      <a href="#flow">实际流程图</a>
+      <a href="#sequence">打开会话的顺序</a>
+      <a href="#auth">鉴权与 404</a>
+      <a href="#upstream">上游拉事件</a>
+      <a href="#render">事件怎么变成消息</a>
+      <a href="#webhook">终态回写</a>
+      <a href="#code">代码位置</a>
+      <a href="#diff">和截图的差别</a>
+    </nav>
+    <div class="rail-foot">2026-12-01<br />合入 main 之后<br />React / Vue 体验端</div>
+  </aside>
+  <main>
+    <header class="cover" id="cover">
+      <div class="cover-grid"></div>
+      <div class="cover-copy">
+        <div class="kicker">OpenAgentPack-Kit · 四层 · 一条会话 ID</div>
+        <h1>打开会话先订阅<br /><em>历史是补上的一页页事件</em></h1>
+        <p class="cover-lead">体验端、Kit Server、<code>@openagentpack/sdk</code> 和百炼 Managed Agents 是四层调用。浏览器只跟 Kit 说话。会话属于当前用户、且网关是 sdk 时，Server 经 SDK 去云上拉 <code>GET /sessions/{session_id}/events</code>。这一个 session id 从创建起就不换。</p>
+        <ol class="cover-list">
+          <li><b>01</b>浏览器带成员 Bearer，不直接打云上</li>
+          <li><b>02</b>未登录或企业登录未完成是 401；别人的会话才是 404</li>
+          <li><b>03</b>mock 网关停在本进程，不访问百炼</li>
+          <li><b>04</b>页面看到的是事件快照合并后的消息</li>
+        </ol>
+        <p class="cover-note">范围是体验端打开已有会话。React（<code>apps/web</code>）和 Vue（<code>apps/web-vue</code>）走同一套历史路径。管理端调试会话走 <code>/api/admin/debug/sessions/…/events</code>，子 Agent 线程另有一条历史接口。行号按 2026-12-01 合入 main 后的工作区源码。</p>
+      </div>
+      <div class="cover-overview">
+        <div class="sec-index">读这份报告</div>
+        <h2>四层各守一段</h2>
+        <div class="steps" style="grid-template-columns: 1fr;">
+          <div><b>apps/web</b><p>先订阅 Kit 的流。没有本地游标时，再按页拉历史，把事件画成消息。</p></div>
+          <div><b>apps/server</b><p>认登录，查这条 session 是否属于当前 subject。通过后交给 Gateway。</p></div>
+          <div><b>@openagentpack/sdk</b><p>Node 客户端。sdk 网关用它把 Kit 的分页改成百炼的 HTTP。</p></div>
+          <div><b>Managed Agents</b><p>事件的源头。历史是 JSON，实时流是另一条 <code>/events/stream</code>。</p></div>
+        </div>
+      </div>
+    </header>
+
+    <section id="layers">
+      <div class="sec-index">01 — 架构</div>
+      <h2>四层调用，会话 ID 不换</h2>
+      <div class="verdict">
+        <p>浏览器携带成员或企业登录凭证。百炼只认工作空间 API Key。Kit Server 站在这两套凭证中间，用本地索引决定能不能拿这条 session id 去云上拉事件。</p>
+      </div>
+      <div class="steps">
+        <div>
+          <b>1 · apps/web</b>
+          <p>路由 <code>?session=</code> 交给 <code>useChat</code>。历史 URL 写死为 <code>/api/kit/sessions/{id}/events</code>。Vue 体验端同一套路径。</p>
+        </div>
+        <div>
+          <b>2 · apps/server</b>
+          <p>Gateway 是 Server 自己的接口，不是 SDK 本身。<code>sdk</code> 实现调用 <code>@openagentpack/sdk</code>；<code>mock</code> 实现读本进程内存。</p>
+        </div>
+        <div>
+          <b>3 · packages/sdk</b>
+          <p>包名 <code>@openagentpack/sdk</code>。百炼适配器把 <code>listSessionEvents</code> 收成 <code>GET /sessions/{id}/events</code>，游标参数写成 <code>page</code>。</p>
+        </div>
+        <div>
+          <b>4 · Managed Agents</b>
+          <p>基地址 <code>https://{workspaceId}.cn-beijing.maas.aliyuncs.com/api/v1/agentstudio</code>。列出历史与订阅 SSE 是两条路径。</p>
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr><th>层</th><th>在指定会话的历史上做什么</th><th>它不做什么</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>apps/web</td>
+            <td>先订阅流。没有 <code>lastCursor</code> 时按每页 100 条拉完，再与缓冲的实时事件对齐，转成消息。</td>
+            <td>不保存工作空间 API Key，不请求 <code>maas.aliyuncs.com</code>。</td>
+          </tr>
+          <tr>
+            <td>apps/server</td>
+            <td>解析登录，<code>getForSubject</code> 确认 <code>purpose=experience</code> 且 <code>subject_id</code> 匹配，然后 <code>gateway.listEvents</code>。</td>
+            <td>不把 <code>kit_session_messages</code> 当作打开会话的历史来源。</td>
+          </tr>
+          <tr>
+            <td>@openagentpack/sdk</td>
+            <td>用工作空间密钥构造运行时，调用百炼适配器。响应里的 <code>data</code> / <code>next_page</code> 交回网关。</td>
+            <td>不认识 Kit 成员，不做 subject 归属。</td>
+          </tr>
+          <tr>
+            <td>Managed Agents API</td>
+            <td>按 session id 返回事件页。文档中的 id 形如 <code>sesn_…</code>。鉴权是工作空间 API Key。</td>
+            <td>不理解 Kit 的 Bearer，响应里的下一页字段名是 <code>next_page</code>。</td>
+          </tr>
+        </tbody>
+      </table>
+      <h3>这个 id 从哪来</h3>
+      <p>创建体验会话时，Server 让网关调用百炼 <code>POST /sessions</code>。返回的 <code>session_id</code> 原样写入 <code>kit_sessions</code>，并记下当前 <code>subject_id</code>。之后浏览器地址栏、Kit 路由、SDK 和百炼 URL 里的都是这一个字符串。归属只存在于 Kit 的本地行：百炼侧只看到工作空间密钥在访问它自己的会话。</p>
+      <h3>同一件事，过边界就改名</h3>
+      <table>
+        <thead>
+          <tr><th>含义</th><th>Kit 对浏览器</th><th>百炼列出 Event</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>历史</td>
+            <td><code>GET /api/kit/sessions/{id}/events</code></td>
+            <td><code>GET /sessions/{id}/events</code></td>
+          </tr>
+          <tr>
+            <td>实时</td>
+            <td><code>GET /api/kit/sessions/{id}/stream</code></td>
+            <td><code>GET /sessions/{id}/events/stream</code></td>
+          </tr>
+          <tr>
+            <td>页大小</td>
+            <td><code>limit</code>，体验端固定 100，路由上限 100</td>
+            <td><code>limit</code>，默认 20，最大 100</td>
+          </tr>
+          <tr>
+            <td>下一页</td>
+            <td>入参 <code>page_token</code>，出参 <code>next_page_token</code></td>
+            <td>入参 <code>page</code>，出参 <code>next_page</code></td>
+          </tr>
+          <tr>
+            <td>事件数组</td>
+            <td><code>data</code></td>
+            <td><code>data</code></td>
+          </tr>
+          <tr>
+            <td>排序与形状</td>
+            <td>网关固定 <code>order=asc</code>，并要 snapshot</td>
+            <td><code>order</code> 默认 asc；另有 <code>types</code> 与 <code>created_at</code> 窗口</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="note"><strong>文档里有一处并写。</strong><a href="https://docs.bailian.console.aliyun.com/zh/model-studio/managed-agents-api-overview">Managed Agents 概览</a>把「列出 Event」和「订阅 SSE」都标在 <code>GET /sessions/{session_id}/events</code>。<a href="https://docs.bailian.console.aliyun.com/zh/model-studio/event-list">列出 Event</a>与<a href="https://docs.bailian.console.aliyun.com/zh/model-studio/event-sse-stream">订阅 Event SSE</a>把它们拆开：不带 <code>/stream</code> 的是一次性 JSON，带 <code>/stream</code> 且 <code>Accept: text/event-stream</code> 的才是实时流。Kit 与 SDK 按拆开后的合同实现。体验端拉历史不传 <code>after_id</code>；百炼列出事件的查询参数也没有这项，适配器不转发它。</div>
+    </section>
+
+    <section id="merge">
+      <div class="sec-index">02 — 合入 main</div>
+      <h2>历史从哪来，没有改道</h2>
+      <div class="verdict">
+        <p>合入之后，画面上的旧消息仍是事件分页，不是本地消息库，也不是 SSE 里预先灌好的全文。</p>
+      </div>
+      <div class="cards">
+        <article>
+          <div class="k">没变</div>
+          <h3>先流，后历史</h3>
+          <p>没有 <code>lastCursor</code> 时，SSE ready 之后客户端分页请求 <code>GET /api/kit/sessions/{id}/events</code>。归属通过后，<code>sessions.events</code> 仍只调用 <code>gateway.listEvents</code>。</p>
+        </article>
+        <article>
+          <div class="k">登录变了</div>
+          <h3>member / oidc / anonymous</h3>
+          <p>默认仍是 <code>member</code>。配成 <code>oidc</code> 且 Keycloak 开启时，Bearer 是企业 access token；没有 token 返回「请先完成企业登录」。Keycloak 关闭时，写了 oidc 也会退回 member。</p>
+        </article>
+        <article>
+          <div class="k">不要看错库</div>
+          <h3>本地副本不供这条接口</h3>
+          <p><code>kit_session_messages</code> 由百炼回调触发，经 <code>listMessagePage</code> 写入。聊天历史不读这张表。Vue 体验端的 <code>chat-backend.ts</code> 与 React 相同。</p>
+        </article>
+      </div>
+      <div class="note"><strong>Server 里另有一份翻页。</strong><code>readSessionHistory</code> 也按 100 条调用同一个 <code>gateway.listEvents</code>，用于写操作前补运行态、侧栏把过期 running 对账、附件归属和审批。打开 SSE 的 <code>frames()</code> 不走它：只回放实时日志里 <code>after</code> 之后的帧，再发 ready。浏览器要显示旧消息，仍得自己打 <code>/events</code>。</div>
+    </section>
+
+    <section id="flow">
+      <div class="sec-index">03 — 流程图</div>
+      <h2>会话历史获取流程</h2>
+      <p>体验端打开已有会话时，按此控制流取得历史并显示为消息。圆角矩形表示开始或结束，矩形表示处理，菱形表示判断。判断的下方出口为「是」，右侧出口为「否」。图里每个名字都指一个具体系统：浏览器只出现在打 Kit 的两步；标成 Managed Agents API 的那一框，才是云上的「列出 Event」。</p>
+      <ul class="flow-key">
+        <li><i class="sym term"></i>开始 / 结束</li>
+        <li><i class="sym proc"></i>处理</li>
+        <li><i class="sym dec"></i>判断</li>
+      </ul>
+      <figure class="figure">
+        <svg viewBox="0 0 980 1410" role="img" aria-label="会话历史获取流程图。apps/web 先订阅 Kit 的 SSE，校验登录与会话归属。lastCursor 为空（首次打开或整页刷新）时向 Kit 分页要历史；同一页里流断开后重连则带 after=lastCursor，不再拉历史。sdk 网关经 @openagentpack/sdk 调用 Managed Agents API 列出事件，mock 网关读内存。页尽后浏览器把事件合并为消息。">
+          <defs>
+            <marker id="arr" viewBox="0 0 8 8" refX="7.2" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0,0 L8,4 L0,8 Z" fill="#2a261f" />
+            </marker>
+          </defs>
+          <style>
+            .t { font-family: "Noto Sans SC", "PingFang SC", sans-serif; font-size: 14px; fill: #2a261f; }
+            .m { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 11px; fill: #5a544a; }
+            .lab { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12px; fill: #2a261f; }
+            .on { fill: #f7f4ec; }
+            .bad { fill: #b5453a; }
+          </style>
+
+          <rect x="250" y="20" width="220" height="36" rx="18" fill="#2a261f" />
+          <text class="t on" x="360" y="43" text-anchor="middle">开始</text>
+          <line x1="360" y1="56" x2="360" y2="80" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr)" />
+
+          <rect x="180" y="80" width="360" height="68" fill="#fffdf8" stroke="#2a261f" stroke-width="1.25" />
+          <text class="t" x="360" y="106" text-anchor="middle">apps/web 订阅 Kit 实时流</text>
+          <text class="m" x="360" y="128" text-anchor="middle">GET /api/kit/sessions/{id}/stream</text>
+          <line x1="360" y1="148" x2="360" y2="172" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr)" />
+
+          <polygon points="360,172 480,228 360,284 240,228" fill="#fffdf8" stroke="#2a261f" stroke-width="1.25" stroke-linejoin="round" />
+          <text class="t" x="360" y="232" text-anchor="middle">Kit 登录凭证有效？</text>
+          <line x1="480" y1="228" x2="630" y2="228" stroke="#2a261f" stroke-width="1.25" />
+          <text class="lab" x="548" y="220" text-anchor="middle">否</text>
+          <rect x="630" y="206" width="220" height="44" rx="22" fill="#fffdf8" stroke="#b5453a" stroke-width="1.25" />
+          <text class="t bad" x="740" y="232" text-anchor="middle">401 未登录</text>
+          <line x1="360" y1="284" x2="360" y2="308" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr)" />
+          <text class="lab" x="376" y="302" text-anchor="start">是</text>
+
+          <polygon points="360,308 480,364 360,420 240,364" fill="#fffdf8" stroke="#2a261f" stroke-width="1.25" stroke-linejoin="round" />
+          <text class="t" x="360" y="368" text-anchor="middle">kit_sessions 属于此人？</text>
+          <line x1="480" y1="364" x2="630" y2="364" stroke="#2a261f" stroke-width="1.25" />
+          <text class="lab" x="548" y="356" text-anchor="middle">否</text>
+          <rect x="630" y="342" width="240" height="44" rx="22" fill="#fffdf8" stroke="#b5453a" stroke-width="1.25" />
+          <text class="t bad" x="750" y="368" text-anchor="middle">404 会话不存在</text>
+          <line x1="360" y1="420" x2="360" y2="444" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr)" />
+          <text class="lab" x="376" y="438" text-anchor="start">是</text>
+
+          <rect x="180" y="444" width="360" height="60" fill="#fffdf8" stroke="#2a261f" stroke-width="1.25" />
+          <text class="t" x="360" y="468" text-anchor="middle">Kit 向浏览器下发 SSE</text>
+          <text class="m" x="360" y="488" text-anchor="middle">ready；实时事件先入缓冲</text>
+          <line x1="360" y1="504" x2="360" y2="528" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr)" />
+
+          <polygon points="360,528 500,584 360,640 220,584" fill="#fffdf8" stroke="#2a261f" stroke-width="1.25" stroke-linejoin="round" />
+          <text class="t" x="360" y="578" text-anchor="middle">lastCursor 为空？</text>
+          <text class="m" x="360" y="598" text-anchor="middle">首次打开或整页刷新</text>
+          <line x1="500" y1="584" x2="620" y2="584" stroke="#2a261f" stroke-width="1.25" />
+          <text class="lab" x="552" y="576" text-anchor="middle">否</text>
+          <rect x="620" y="552" width="300" height="64" rx="32" fill="#2a261f" />
+          <text class="t on" x="770" y="576" text-anchor="middle">同一页里流断开后重连</text>
+          <text class="m on" x="770" y="596" text-anchor="middle">带 after=lastCursor，不拉历史</text>
+          <line x1="360" y1="640" x2="360" y2="664" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr)" />
+          <text class="lab" x="376" y="658" text-anchor="start">是</text>
+
+          <rect x="180" y="664" width="360" height="84" fill="#fffdf8" stroke="#2a261f" stroke-width="1.25" />
+          <text class="t" x="360" y="690" text-anchor="middle">apps/web 向 Kit 要一页历史</text>
+          <text class="m" x="360" y="710" text-anchor="middle">GET /api/kit/sessions/{id}/events</text>
+          <text class="m" x="360" y="728" text-anchor="middle">limit=100；失败则 401 或 404</text>
+          <line x1="360" y1="748" x2="360" y2="772" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr)" />
+
+          <polygon points="360,772 480,828 360,884 240,828" fill="#fffdf8" stroke="#2a261f" stroke-width="1.25" stroke-linejoin="round" />
+          <text class="t" x="360" y="832" text-anchor="middle">Kit 网关为 sdk？</text>
+          <line x1="480" y1="828" x2="620" y2="828" stroke="#2a261f" stroke-width="1.25" />
+          <text class="lab" x="542" y="820" text-anchor="middle">否</text>
+          <rect x="620" y="784" width="300" height="88" fill="#fffdf8" stroke="#2a261f" stroke-width="1.25" />
+          <text class="t" x="770" y="814" text-anchor="middle">Kit mock 网关</text>
+          <text class="m" x="770" y="834" text-anchor="middle">读取本进程内存中的事件页</text>
+          <text class="m" x="770" y="852" text-anchor="middle">不调用 Managed Agents API</text>
+          <line x1="360" y1="884" x2="360" y2="908" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr)" />
+          <text class="lab" x="376" y="902" text-anchor="start">是</text>
+
+          <rect x="180" y="908" width="360" height="84" fill="#fffdf8" stroke="#2a261f" stroke-width="1.25" />
+          <text class="t" x="360" y="934" text-anchor="middle">调用 Managed Agents API</text>
+          <text class="m" x="360" y="954" text-anchor="middle">GET {base}/sessions/{id}/events</text>
+          <text class="m" x="360" y="972" text-anchor="middle">经 @openagentpack/sdk · order=asc</text>
+
+          <line x1="770" y1="872" x2="770" y2="1020" stroke="#2a261f" stroke-width="1.25" />
+          <line x1="360" y1="992" x2="360" y2="1020" stroke="#2a261f" stroke-width="1.25" />
+          <line x1="770" y1="1020" x2="360" y2="1020" stroke="#2a261f" stroke-width="1.25" />
+          <text class="lab" x="565" y="1012" text-anchor="middle">汇合</text>
+          <line x1="360" y1="1020" x2="360" y2="1036" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr)" />
+
+          <rect x="180" y="1036" width="360" height="60" fill="#fffdf8" stroke="#2a261f" stroke-width="1.25" />
+          <text class="t" x="360" y="1060" text-anchor="middle">Kit 把这一页交回浏览器</text>
+          <text class="m" x="360" y="1080" text-anchor="middle">{ data, next_page_token }</text>
+          <line x1="360" y1="1096" x2="360" y2="1120" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr)" />
+
+          <polygon points="360,1120 480,1176 360,1232 240,1176" fill="#fffdf8" stroke="#2a261f" stroke-width="1.25" stroke-linejoin="round" />
+          <text class="t" x="360" y="1180" text-anchor="middle">已取完所有页？</text>
+          <polyline points="240,1176 56,1176 56,706 180,706" fill="none" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr)" />
+          <text class="lab" x="148" y="1168" text-anchor="middle">否</text>
+          <text class="lab" x="68" y="940" text-anchor="start">下一页</text>
+          <line x1="360" y1="1232" x2="360" y2="1256" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr)" />
+          <text class="lab" x="376" y="1250" text-anchor="start">是</text>
+
+          <rect x="180" y="1256" width="360" height="68" fill="#fffdf8" stroke="#2a261f" stroke-width="1.25" />
+          <text class="t" x="360" y="1282" text-anchor="middle">apps/web 合并为消息</text>
+          <text class="m" x="360" y="1304" text-anchor="middle">事件转消息，写入画面状态</text>
+          <line x1="360" y1="1324" x2="360" y2="1352" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr)" />
+
+          <rect x="230" y="1352" width="260" height="36" rx="18" fill="#2a261f" />
+          <text class="t on" x="360" y="1375" text-anchor="middle">结束：消息已显示</text>
+        </svg>
+        <figcaption><b>图 1</b>绿框对应的那一步就是调用 <a href="https://docs.bailian.console.aliyun.com/zh/model-studio/event-list">Managed Agents「列出 Event」</a>：<code>GET {base}/sessions/{id}/events</code>。发出这行 HTTP 的是 Kit 的 sdk 网关，经 <code>@openagentpack/sdk</code>，浏览器不打这个地址。base 默认为 <code>https://{workspaceId}.cn-beijing.maas.aliyuncs.com/api/v1/agentstudio</code>。云上的下一页字段是 <code>next_page</code>，Kit 改名为 <code>next_page_token</code>。</figcaption>
+      </figure>
+      <h3>图中每个框指什么</h3>
+      <table>
+        <thead>
+          <tr><th>图中的框</th><th>落实到的对象</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>apps/web 订阅 Kit 实时流</td>
+            <td>浏览器请求 Kit 的 <code>GET /api/kit/sessions/{id}/stream</code>，带成员 token 或企业登录 access token。这一步不到云上。</td>
+          </tr>
+          <tr>
+            <td>Kit 登录凭证有效？</td>
+            <td>Server 中间件 <code>resolveIdentity</code>。member 无凭证是 401「请先登录」；oidc 无凭证是「请先完成企业登录」。匿名模式无 Bearer 时不进这支拒绝。</td>
+          </tr>
+          <tr>
+            <td>kit_sessions 属于此人？</td>
+            <td><code>getForSubject</code>：本地索引里 <code>purpose=experience</code> 且 <code>subject_id</code> 等于当前身份。否则 404「会话不存在」。百炼不参与这个判断。</td>
+          </tr>
+          <tr>
+            <td>Kit 向浏览器下发 SSE</td>
+            <td>浏览器看到的是 Kit 自己的 SSE，帧里有 <code>ready</code>。sdk 网关在服务端另外订阅 Managed Agents 的 <code>GET /sessions/{id}/events/stream</code>，再转成这些 Kit 帧。mock 网关不订阅云上，实时事件来自本进程。</td>
+          </tr>
+          <tr>
+            <td>lastCursor 为空？</td>
+            <td>浏览器内存里的 <code>store.lastCursor</code>，表示这一页已经把事件应用到哪里。首次打开或整页刷新时它是空的，向下拉历史。同一页里 SSE 断开后重连时它还在，于是 <code>GET /stream?after=lastCursor</code>，不再请求 <code>/events</code>。</td>
+          </tr>
+          <tr>
+            <td>apps/web 向 Kit 要一页历史</td>
+            <td>仍是浏览器打 Kit：<code>GET /api/kit/sessions/{id}/events?limit=100</code>。每页都再过一遍登录和归属，所以失败仍是 401 或 404。</td>
+          </tr>
+          <tr>
+            <td>Kit 网关为 sdk？</td>
+            <td><code>createGateway</code> 的选择。已解析为 sdk 且配置了百炼凭据，走 <code>createSdkGateway</code>。否则走 mock。这是 Kit Server 内部的接口，不是 <code>@openagentpack/sdk</code> 这个包本身。</td>
+          </tr>
+          <tr>
+            <td>Kit mock 网关</td>
+            <td>从 Server 进程内存切片返回事件页。不调用 Managed Agents API，也不加载 <code>@openagentpack/sdk</code> 去访问云上。</td>
+          </tr>
+          <tr>
+            <td>调用 Managed Agents API</td>
+            <td>是。sdk 网关调用 <code>@openagentpack/sdk</code> 的 <code>listSessionEvents</code>，百炼适配器发出列出 Event 的 <code>GET {base}/sessions/{id}/events?limit=100&amp;order=asc&amp;page=…</code>。鉴权换成工作空间 API Key。<code>snapshot</code> 是 SDK 收到响应后做的快照关联，不是这行 URL 上的查询参数。</td>
+          </tr>
+          <tr>
+            <td>Kit 把这一页交回浏览器</td>
+            <td>两条来源在这里汇合。给浏览器的正文是 <code>{ data, next_page_token }</code>。云上原来的字段名 <code>next_page</code> 到这一步已经改完。</td>
+          </tr>
+          <tr>
+            <td>apps/web 合并为消息</td>
+            <td>历史页和订阅期间缓冲的实时事件对齐后，<code>transformSessionEvent</code> 写成画面上的消息。接口本身不返回一份拼好的「消息内容」。</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="sequence">
+      <div class="sec-index">04 — 时序</div>
+      <h2>历史请求发生在流就绪之后</h2>
+      <div class="verdict">
+        <p>截图把「获取历史」画成第一步。代码里第一步是 SSE。历史接口用来补订阅开始之前已经落在云上的事件。</p>
+      </div>
+      <div class="steps">
+        <div>
+          <b>1 装配客户端</b>
+          <p><code>bootstrapClient</code> 读 <code>/api/config</code> 的协议版本和 <code>auth.mode</code>。oidc 时接 Keycloak；否则用成员会话。历史和流的路径仍写死到 <code>/api/kit/sessions/…</code>。Vue 端同一函数。</p>
+        </div>
+        <div>
+          <b>2 带上 Bearer</b>
+          <p>成员模式把 <code>kit_member_</code> token 放进 <code>Authorization</code>。企业登录则在每次请求前刷新 Keycloak access token。HTTP 401 会使当前登录失效。</p>
+        </div>
+        <div>
+          <b>3 先 stream</b>
+          <p>控制器把 <code>store.lastCursor</code> 当作 <code>after</code>。首次为空。流上的 <code>reset</code> / <code>event</code> 先缓冲，避免翻页期间漏消息。</p>
+        </div>
+        <div>
+          <b>4 再 listEvents</b>
+          <p><code>readHistory</code> 每页 100 条，直到没有 <code>next_page_token</code>。游标空、重复或响应不是事件数组，直接当后端错误。</p>
+        </div>
+      </div>
+      <h3>什么时候会跳过历史</h3>
+      <p><code>streamWithSessionHistory</code> 里 <code>rebuild = !handlers.after</code>。重连时如果会话存储里已经有 <code>lastCursor</code>，ready 之后只把实时流接上，不再调用 <code>listEvents</code>。用户第一次点进这个会话，游标为空，一定会拉历史。</p>
+      <pre>Web                          Kit Server                     百炼（仅 sdk）
+ |  GET .../stream?after=       |                                |
+ |----------------------------->| resolveIdentity                |
+ |                              | getForSubject                  |
+ |  SSE reset / event / ready   | openStream                     |
+ |<-----------------------------|                                |
+ |  GET .../events?limit=100    |                                |
+ |----------------------------->| 同一套身份与归属               |
+ |                              | gateway.listEvents             |
+ |                              |------------------------------->| GET /sessions/{id}/events
+ |                              |<-------------------------------| { data, next_page }
+ |  若有 next_page_token 再请求 |                                |
+ |  reconcile + 写入消息        |                                |</pre>
+      <div class="note"><strong>协议头。</strong>客户端历史和流都会带 <code>X-Kit-Protocol-Version</code>。Server 只对路径以 <code>/stream</code>、<code>/messages</code>、<code>/tool-approvals</code> 结尾的请求做版本冲突检查。单独打 <code>/events</code> 不会因为协议头版本被 409 拦住。</div>
+    </section>
+
+    <section id="auth">
+      <div class="sec-index">05 — 鉴权</div>
+      <h2>404 表示这不是你的会话</h2>
+      <p>历史路由自己不做「是不是登录用户」这个判断。所有非公开的 <code>/api/kit/*</code> 先过 <code>app.ts</code> 中间件。公开名单里没有 sessions，但有 <code>/api/kit/auth/login</code>、<code>/api/kit/auth/logout</code> 和百炼回调。默认 <code>KIT_AUTH_MODE=member</code>。<code>passwordLogin</code> 在非 oidc 时为真；oidc 下要 <code>KIT_OIDC_PASSWORD_LOGIN=true</code> 才同时接受成员密码 token。</p>
+      <table>
+        <thead>
+          <tr><th>条件</th><th>结果</th><th>文案</th><th>发生位置</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>passwordLogin 为真，且 Bearer 以 kit_member_ 开头</td>
+            <td>继续或按成员会话失败</td>
+            <td>身份是 member_id</td>
+            <td class="loc">identity.ts 82–87 行</td>
+          </tr>
+          <tr>
+            <td>KIT_AUTH_MODE=oidc，且 Keycloak 已启用</td>
+            <td>无 token 则 401；有 token 则校验企业登录</td>
+            <td>请先完成企业登录</td>
+            <td class="loc">identity.ts 88、107–113 行</td>
+          </tr>
+          <tr>
+            <td>带了 Authorization，但上面两支都没接住，JWT 也无效</td>
+            <td>401</td>
+            <td>登录状态无效或已过期，请重新登录</td>
+            <td class="loc">identity.ts 89–95 行</td>
+          </tr>
+          <tr>
+            <td>没有 Authorization，且不是匿名模式</td>
+            <td>401</td>
+            <td>请先登录</td>
+            <td class="loc">identity.ts 97 行</td>
+          </tr>
+          <tr>
+            <td>KIT_AUTH_MODE=anonymous，且没有 Bearer</td>
+            <td>继续</td>
+            <td>签发或沿用 anon_ cookie，显示名「访客」</td>
+            <td class="loc">identity.ts 97–104 行</td>
+          </tr>
+          <tr>
+            <td>已有身份，但 kit_sessions 没有这条，或 subject_id 不是此人</td>
+            <td>404</td>
+            <td>会话不存在</td>
+            <td class="loc">kit.ts events 路由 539–540 行</td>
+          </tr>
+          <tr>
+            <td>归属通过</td>
+            <td>200</td>
+            <td>{ data: SessionEvent[], next_page_token }</td>
+            <td class="loc">kit.ts 541–548 行</td>
+          </tr>
+          <tr>
+            <td>SSE 已打开，成员会话或企业登录随后失效</td>
+            <td>流内 error 帧</td>
+            <td>登录已失效，请重新登录</td>
+            <td class="loc">session-stream.ts 66–75 行</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="note no"><strong>和截图的菱形不同。</strong>截图把「否」收成 404。成员模式下，没登录到不了「会话不存在」。404 同时覆盖「真的没有这个 session」和「session 属于别人」，避免告诉调用方会话是否存在。测试在 <code>apps/server/tests/member-auth.test.ts</code>：Bob 拿 Alice 的 session 调 <code>/events</code>，状态码是 404。</div>
+      <h3>归属怎么查</h3>
+      <p><code>getForSubject</code> 只认 <code>purpose = experience</code> 的行，并且 <code>subject_id</code> 必须等于当前身份。管理端调试会话不在这张体验索引的这条查询里。</p>
+      <pre>async getForSubject(sessionId, subjectId) {
+  const row = await this.get(sessionId);          // purpose = experience
+  return row?.subject_id === subjectId ? row : null;
+}</pre>
+    </section>
+
+    <section id="upstream">
+      <div class="sec-index">06 — 上游</div>
+      <h2>只有 sdk 网关会打到 Managed Agents</h2>
+      <p><code>createGateway</code>：<code>resolvedGateway === "sdk"</code> 且配置了百炼凭据时用 <code>createSdkGateway</code>，否则 <code>createMockGateway</code>。两条都实现 <code>listEvents</code>，路由层看不出差别。字段在 Kit 与百炼之间如何改名，见上面的「四层调用」。</p>
+      <div class="cards">
+        <article>
+          <div class="k">Kit 对浏览器</div>
+          <h3>/api/kit/…/events</h3>
+          <p>查询参数 <code>limit</code>（1–100）、<code>page_token</code>、<code>after_id</code>。响应把网关的 <code>events</code> 改名为 <code>data</code>。</p>
+        </article>
+        <article>
+          <div class="k">sdk 对百炼</div>
+          <h3>/sessions/{id}/events</h3>
+          <p>默认主机是 <code>https://{workspaceId}.cn-beijing.maas.aliyuncs.com/api/v1/agentstudio</code>。配了 baseUrl 就用配置值。鉴权是工作空间 API Key，不是用户的成员 token。</p>
+        </article>
+        <article>
+          <div class="k">mock</div>
+          <h3>进程内切片</h3>
+          <p>按 <code>pageToken</code> 或 <code>afterId</code> 从内存快照切片，<code>limit</code> 默认 100。会话不在内存里时返回空页，不再抛 404。</p>
+        </article>
+      </div>
+      <h3>sdk 实际发出的查询</h3>
+      <p>网关调用 <code>listSessionEvents</code> 时带上 <code>event_format: "snapshot"</code>、<code>order: "asc"</code>，以及调用方传来的 <code>page_token</code>、<code>after_id</code>、<code>limit</code>。百炼适配器把分页游标写成查询参数 <code>page</code>（Kit 对外仍叫 <code>page_token</code> / <code>next_page_token</code>）。<code>after_id</code> 在百炼这条适配器上不转发：注释写明 AGENTSTUDIO 会忽略它并返回未过滤的全量，所以打开历史靠页游标，不靠 after_id。体验端的 <code>readHistory</code> 本身也只传 <code>limit</code> 和 <code>pageToken</code>。</p>
+      <pre>GET {baseUrl}/sessions/{sessionId}/events?limit=100&amp;order=asc&amp;page={cursor}
+
+baseUrl 默认:
+  https://{workspaceId}.cn-beijing.maas.aliyuncs.com/api/v1/agentstudio
+
+百炼响应 data[] 经 toContract 去掉凭据，再包成
+  { data: SessionEvent[], next_page_token }</pre>
+      <div class="note"><strong>失败时。</strong>上游 404 在这条 listEvents 里走 <code>sessionEventError</code>，文案是查询历史失败或上游拒绝，不是路由层那句「会话不存在」。归属检查已经在打上游之前用本地索引挡住了别人的 session，所以正常用户不会拿着别人的 id 去打百炼。</div>
+      <div class="note ok"><strong>和终态消息副本分开。</strong>回调同步调用的是 <code>gateway.listMessagePage</code>，写入 <code>kit_session_messages</code>。那条链路默认要同时有签名密钥和回调地址才启用，不改变上面的事件分页。</div>
+      <h3>子线程是另一条</h3>
+      <p>主会话历史不包含「再请求一次线程事件」这个必经步骤。多 Agent 子线程由客户端另调 <code>GET /api/kit/sessions/{id}/threads/{threadId}/events</code>。Server 转到 <code>listSessionThreadEvents</code>，百炼路径是 <code>/sessions/{id}/threads/{threadId}/events</code>，排序用 <code>desc</code>，客户端拿到后再把数组反转。截图里的单条竖线没有这条。</p>
+    </section>
+
+    <section id="render">
+      <div class="sec-index">07 — 展示</div>
+      <h2>接口返回事件，画面上是消息</h2>
+      <p>历史页的 <code>data</code> 是 <code>SessionEvent</code>，里面有用户消息、助手快照、状态、工具等。没有一个名为「消息内容」的接口把它们预先拼好。</p>
+      <div class="steps">
+        <div>
+          <b>对齐</b>
+          <p><code>reconcileSnapshotHistory</code> 把已拉到的历史和订阅期间缓冲的实时事件合成一份有序列表，然后 <code>onReset</code>，再逐条 <code>onEvent</code>。</p>
+        </div>
+        <div>
+          <b>转换</b>
+          <p>Provider 默认 <code>transformMessage</code> 是 <code>transformSessionEvent</code>。它按事件角色把内容合并进用户或助手消息，并抽出附件。</p>
+        </div>
+        <div>
+          <b>存储</b>
+          <p>控制器 <code>onEvent</code> 调用 <code>store.applyEvent</code>。同一事件再来一次会标成 duplicate，避免历史和实时各画一条。</p>
+        </div>
+        <div>
+          <b>超时</b>
+          <p>整段历史读取限 30 秒。缓冲超过 1024 条或 8MB 会失败并可重试。单页游标若重复，直接报分页游标无效。</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="webhook">
+      <div class="sec-index">08 — 终态回写</div>
+      <h2>webhook 只负责敲门，正文事后再写入本地库</h2>
+      <div class="verdict">
+        <p>会话空闲或终止时，百炼的回调不携带消息正文。Kit 验签后把任务放入本地队列，再按页把事件里的消息写入 <code>kit_session_messages</code>。</p>
+      </div>
+      <p>这一节和浏览器打开会话的历史是两条路。画面上的消息仍来自 <code>GET /api/kit/sessions/{id}/events</code>。回写默认关闭：要有签名密钥，并且已经有回调地址或 <code>KIT_PUBLIC_BASE_URL</code>，<code>sessionMessageSync</code> 才为真。没配齐时，回调地址返回 404。</p>
+      <ul class="flow-key">
+        <li><i class="sym term"></i>开始 / 结束</li>
+        <li><i class="sym proc"></i>处理</li>
+        <li><i class="sym dec"></i>判断</li>
+      </ul>
+      <figure class="figure">
+        <svg viewBox="0 0 980 1240" role="img" aria-label="终态回写流程图。百炼回调验签后，仅四种终态入队。调度器确认本地会话后按页拉取消息并写入 kit_session_messages。">
+          <defs>
+            <marker id="arr-wh" viewBox="0 0 8 8" refX="7.2" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0,0 L8,4 L0,8 Z" fill="#2a261f" />
+            </marker>
+          </defs>
+          <style>
+            .t { font-family: "Noto Sans SC", "PingFang SC", sans-serif; font-size: 14px; fill: #2a261f; }
+            .m { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 11px; fill: #5a544a; }
+            .lab { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12px; fill: #2a261f; }
+            .on { fill: #f7f4ec; }
+            .bad { fill: #b5453a; }
+          </style>
+
+          <rect x="250" y="16" width="220" height="36" rx="18" fill="#2a261f" />
+          <text class="t on" x="360" y="39" text-anchor="middle">开始</text>
+          <line x1="360" y1="52" x2="360" y2="76" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr-wh)" />
+
+          <rect x="150" y="76" width="420" height="68" fill="#fffdf8" stroke="#2a261f" stroke-width="1.25" />
+          <text class="t" x="360" y="102" text-anchor="middle">百炼送来终态门铃</text>
+          <text class="m" x="360" y="124" text-anchor="middle">POST /api/kit/webhooks/bailian</text>
+          <line x1="360" y1="144" x2="360" y2="168" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr-wh)" />
+
+          <polygon points="360,168 500,224 360,280 220,224" fill="#fffdf8" stroke="#2a261f" stroke-width="1.25" stroke-linejoin="round" />
+          <text class="t" x="360" y="220" text-anchor="middle">已启用且验签通过？</text>
+          <line x1="500" y1="224" x2="630" y2="224" stroke="#2a261f" stroke-width="1.25" />
+          <text class="lab" x="558" y="216" text-anchor="middle">否</text>
+          <rect x="630" y="196" width="300" height="56" rx="28" fill="#fffdf8" stroke="#b5453a" stroke-width="1.25" />
+          <text class="t bad" x="780" y="218" text-anchor="middle">404 未启用</text>
+          <text class="m" x="780" y="236" text-anchor="middle">或 401 签名无效</text>
+          <line x1="360" y1="280" x2="360" y2="304" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr-wh)" />
+          <text class="lab" x="376" y="298" text-anchor="start">是</text>
+
+          <polygon points="360,304 510,360 360,416 210,360" fill="#fffdf8" stroke="#2a261f" stroke-width="1.25" stroke-linejoin="round" />
+          <text class="t" x="360" y="354" text-anchor="middle">四种终态且有 data.id？</text>
+          <text class="m" x="360" y="374" text-anchor="middle">空闲 / 终止，含子线程</text>
+          <line x1="510" y1="360" x2="630" y2="360" stroke="#2a261f" stroke-width="1.25" />
+          <text class="lab" x="562" y="352" text-anchor="middle">否</text>
+          <rect x="630" y="332" width="300" height="56" rx="28" fill="#2a261f" />
+          <text class="t on" x="780" y="354" text-anchor="middle">200 只确认</text>
+          <text class="m on" x="780" y="372" text-anchor="middle">缺会话编号则 400</text>
+          <line x1="360" y1="416" x2="360" y2="440" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr-wh)" />
+          <text class="lab" x="376" y="434" text-anchor="start">是</text>
+
+          <rect x="150" y="440" width="420" height="84" fill="#fffdf8" stroke="#2a261f" stroke-width="1.25" />
+          <text class="t" x="360" y="466" text-anchor="middle">入队并立刻回复 200</text>
+          <text class="m" x="360" y="486" text-anchor="middle">kit_session_message_jobs</text>
+          <text class="m" x="360" y="504" text-anchor="middle">调度器 wake，每 2 秒再看一次</text>
+          <line x1="360" y1="524" x2="360" y2="548" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr-wh)" />
+
+          <polygon points="360,548 510,604 360,660 210,604" fill="#fffdf8" stroke="#2a261f" stroke-width="1.25" stroke-linejoin="round" />
+          <text class="t" x="360" y="598" text-anchor="middle">本地会话可写？</text>
+          <text class="m" x="360" y="618" text-anchor="middle">在 kit_sessions 且未在删除</text>
+          <line x1="510" y1="604" x2="630" y2="604" stroke="#2a261f" stroke-width="1.25" />
+          <text class="lab" x="562" y="596" text-anchor="middle">否</text>
+          <rect x="630" y="576" width="300" height="56" rx="28" fill="#2a261f" />
+          <text class="t on" x="780" y="598" text-anchor="middle">任务 skipped</text>
+          <text class="m on" x="780" y="616" text-anchor="middle">无此会话或正在删除</text>
+          <line x1="360" y1="660" x2="360" y2="684" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr-wh)" />
+          <text class="lab" x="376" y="678" text-anchor="start">是</text>
+
+          <rect x="150" y="684" width="420" height="84" fill="#fffdf8" stroke="#2a261f" stroke-width="1.25" />
+          <text class="t" x="360" y="710" text-anchor="middle">取出一页并写入本地库</text>
+          <text class="m" x="360" y="730" text-anchor="middle">sdk：列出 Event；mock：读内存</text>
+          <text class="m" x="360" y="748" text-anchor="middle">upsert kit_session_messages</text>
+          <line x1="360" y1="768" x2="360" y2="792" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr-wh)" />
+
+          <polygon points="360,792 490,848 360,904 230,848" fill="#fffdf8" stroke="#2a261f" stroke-width="1.25" stroke-linejoin="round" />
+          <text class="t" x="360" y="852" text-anchor="middle">已取完所有页？</text>
+          <polyline points="230,848 48,848 48,726 150,726" fill="none" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr-wh)" />
+          <text class="lab" x="140" y="840" text-anchor="middle">否</text>
+          <text class="lab" x="56" y="790" text-anchor="start">下一页</text>
+          <line x1="360" y1="904" x2="360" y2="928" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr-wh)" />
+          <text class="lab" x="376" y="922" text-anchor="start">是</text>
+
+          <rect x="150" y="928" width="420" height="68" fill="#fffdf8" stroke="#2a261f" stroke-width="1.25" />
+          <text class="t" x="360" y="954" text-anchor="middle">删掉这次没再出现的旧行</text>
+          <text class="m" x="360" y="976" text-anchor="middle">任务标为 succeeded</text>
+          <line x1="360" y1="996" x2="360" y2="1024" stroke="#2a261f" stroke-width="1.25" marker-end="url(#arr-wh)" />
+
+          <rect x="210" y="1024" width="300" height="36" rx="18" fill="#2a261f" />
+          <text class="t on" x="360" y="1047" text-anchor="middle">结束：本地副本已对齐</text>
+        </svg>
+        <figcaption><b>图 2</b>终态回写的执行顺序。判断的下方出口为「是」，右侧出口为「否」；「已取完所有页？」的「否」向左回到取页。回调正文不入库。四种终态是 <code>session.status_idled</code>、<code>session.status_terminated</code>、<code>session.thread_idled</code>、<code>session.thread_terminated</code>。</figcaption>
+      </figure>
+      <h3>入队之后实际做什么</h3>
+      <div class="steps">
+        <div>
+          <b>验签</b>
+          <p>用签名密钥对 <code>webhook-id</code>、<code>webhook-timestamp</code> 和原始 body 做 HMAC。这个地址不要求成员登录。</p>
+        </div>
+        <div>
+          <b>去重</b>
+          <p>同一个 <code>webhook-id</code> 再来一次直接丢掉。同一会话已经有排队任务时，新通知并进那一条。</p>
+        </div>
+        <div>
+          <b>拉取</b>
+          <p>调度器全局同时只跑一条。sdk 网关调用 <code>listSessionEvents</code>，每页 100 条、<code>order=asc</code>。留下 message、tool_use、tool_result。</p>
+        </div>
+        <div>
+          <b>落库</b>
+          <p>按会话和事件 ID upsert 到 <code>kit_session_messages</code>。单条超过 256KB，或一个会话累计超过 8MB，任务失败。</p>
+        </div>
+      </div>
+      <div class="note"><strong>失败会再试。</strong>上游临时错误把任务重新排队，间隔 10 秒、30 秒、60 秒，最多 4 次。进程重启时，租约已过期的 running 任务会回到 queued。浏览器打开会话不读这张表。</div>
+      <table>
+        <thead>
+          <tr><th>步骤</th><th>落点</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>启用条件与启动时补签名密钥</td>
+            <td class="loc">apps/server/src/bin.ts 45–58<br />apps/server/src/config.ts 297</td>
+          </tr>
+          <tr>
+            <td>验签、识别四种终态、入队</td>
+            <td class="loc">apps/server/src/routes/webhooks.ts 7–80</td>
+          </tr>
+          <tr>
+            <td>任务去重、领取、判断会话是否可写</td>
+            <td class="loc">apps/server/src/store/session-message-jobs.ts 42–132</td>
+          </tr>
+          <tr>
+            <td>按页拉取、筛选、upsert、删除缺失行</td>
+            <td class="loc">apps/server/src/services/session-message-sync.ts 78–199</td>
+          </tr>
+          <tr>
+            <td>sdk 把列出 Event 收成消息页</td>
+            <td class="loc">apps/server/src/gateway/sdk.ts 281–300</td>
+          </tr>
+          <tr>
+            <td>每 2 秒或被 wake 时领一条任务</td>
+            <td class="loc">apps/server/src/schedulers/session-message-scheduler/scheduler.ts<br />apps/server/src/services/index.ts 161–164</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="code">
+      <div class="sec-index">09 — 代码位置</div>
+      <h2>从点击会话到云上 GET</h2>
+      <p>四层对应两个仓库：<code>OpenAgentPack-Kit</code> 里是体验端和 Kit Server，<code>OpenAgentPack/packages/sdk</code> 是百炼的 Node 客户端。行号是函数落点，方便跳进去，函数体往下还有几行到几十行。</p>
+      <table>
+        <thead>
+          <tr><th>步骤</th><th>做什么</th><th>文件</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>会话 ID 落库</td>
+            <td>百炼 <code>POST /sessions</code> 的 <code>session_id</code> 写入 <code>kit_sessions</code>，绑上 <code>subject_id</code></td>
+            <td class="loc">apps/server/src/services/sessions.ts<br />283–296</td>
+          </tr>
+          <tr>
+            <td>启动体验端</td>
+            <td>拉 <code>/api/config</code>，校验协议；oidc 接 Keycloak，否则成员会话</td>
+            <td class="loc">apps/web/src/lib/kit.ts<br />apps/web-vue/src/lib/kit.ts<br />11–36</td>
+          </tr>
+          <tr>
+            <td>历史 URL</td>
+            <td><code>GET /api/kit/sessions/{id}/events</code>，查询 <code>limit</code> <code>page_token</code> <code>after_id</code></td>
+            <td class="loc">apps/web/src/lib/chat-backend.ts<br />apps/web-vue 同文件 30–35</td>
+          </tr>
+          <tr>
+            <td>实时流 URL</td>
+            <td><code>GET /api/kit/sessions/{id}/stream?after=</code></td>
+            <td class="loc">apps/web 与 apps/web-vue<br />chat-backend.ts 37–45</td>
+          </tr>
+          <tr>
+            <td>子线程历史 URL</td>
+            <td><code>…/threads/{threadId}/events</code>，响应数组再 reverse</td>
+            <td class="loc">apps/web 与 apps/web-vue<br />chat-backend.ts 86–96</td>
+          </tr>
+          <tr>
+            <td>附带登录头</td>
+            <td>成员 token 或 Keycloak access token；HTTP 401 使当前登录失效</td>
+            <td class="loc">packages/sdk/src/auth/member-auth.ts<br />125–126、298–319</td>
+          </tr>
+          <tr>
+            <td>打开会话循环</td>
+            <td>每次连接调用 <code>streamWithSessionHistory</code>，<code>after</code> 取 <code>lastCursor</code></td>
+            <td class="loc">packages/sdk/src/chat/controller.ts<br />93–96、142–148</td>
+          </tr>
+          <tr>
+            <td>分页读历史</td>
+            <td>limit 100，直到没有下一页；与缓冲事件对齐</td>
+            <td class="loc">packages/sdk/src/chat/history-stream.ts<br />8–24、28–57</td>
+          </tr>
+          <tr>
+            <td>真正发 HTTP</td>
+            <td><code>listEvents</code> / <code>stream</code> 走 <code>buildRequest</code></td>
+            <td class="loc">packages/sdk/src/providers/session-events/provider.ts<br />56–64、95–109</td>
+          </tr>
+          <tr>
+            <td>事件变消息</td>
+            <td><code>transformSessionEvent</code></td>
+            <td class="loc">packages/sdk/src/messages/merge.ts<br />249</td>
+          </tr>
+          <tr>
+            <td>写入画面状态</td>
+            <td><code>store.applyEvent</code>，重复事件丢弃</td>
+            <td class="loc">packages/sdk/src/chat/controller.ts 103–106<br />packages/sdk/src/chat/session-store.ts 251</td>
+          </tr>
+          <tr>
+            <td>谁必须登录</td>
+            <td>除登录、配置、健康检查外都解析身份</td>
+            <td class="loc">apps/server/src/app.ts<br />63–93</td>
+          </tr>
+          <tr>
+            <td>401 的具体规则</td>
+            <td>成员 token、企业登录、JWT、匿名 cookie</td>
+            <td class="loc">apps/server/src/services/identity.ts<br />79–113</td>
+          </tr>
+          <tr>
+            <td>历史路由</td>
+            <td>归属失败 404，成功后 <code>sessions.events</code></td>
+            <td class="loc">apps/server/src/routes/kit.ts<br />512–550</td>
+          </tr>
+          <tr>
+            <td>流路由</td>
+            <td>同一句 <code>getForSubject</code>，然后 <code>streamSession</code></td>
+            <td class="loc">apps/server/src/routes/kit.ts<br />552–577</td>
+          </tr>
+          <tr>
+            <td>错误码到 HTTP</td>
+            <td><code>unauthorized → 401</code>，<code>not_found → 404</code></td>
+            <td class="loc">packages/sdk/src/protocol/errors.ts<br />75–84</td>
+          </tr>
+          <tr>
+            <td>本地归属</td>
+            <td><code>subject_id</code> 不一致就当没有这行</td>
+            <td class="loc">apps/server/src/store/sessions.ts<br />186–188</td>
+          </tr>
+          <tr>
+            <td>服务转发</td>
+            <td><code>events()</code> 原样交给 <code>gateway.listEvents</code></td>
+            <td class="loc">apps/server/src/services/sessions.ts<br />390–394</td>
+          </tr>
+          <tr>
+            <td>选 mock 还是 sdk</td>
+            <td>有百炼凭据且网关解析为 sdk 才走云上</td>
+            <td class="loc">apps/server/src/services/index.ts<br />48–50</td>
+          </tr>
+          <tr>
+            <td>sdk 列事件</td>
+            <td>snapshot、升序，映射成契约事件</td>
+            <td class="loc">apps/server/src/gateway/sdk.ts<br />442–461</td>
+          </tr>
+          <tr>
+            <td>mock 列事件</td>
+            <td>内存切片，不访问网络</td>
+            <td class="loc">apps/server/src/gateway/mock.ts<br />802–816</td>
+          </tr>
+          <tr>
+            <td>Server 侧翻页</td>
+            <td>写操作、侧栏对账、附件与审批用；SSE <code>frames()</code> 不调用</td>
+            <td class="loc">apps/server/src/services/session-streams.ts<br />17–33、165–191、427–440</td>
+          </tr>
+          <tr>
+            <td>终态消息副本</td>
+            <td><code>listMessagePage</code> 写入本地库，不供给 <code>/events</code></td>
+            <td class="loc">apps/server/src/services/session-message-sync.ts<br />78–80</td>
+          </tr>
+          <tr>
+            <td>SDK 公开入口</td>
+            <td><code>listSessionEvents</code> 转到适配器</td>
+            <td class="loc">OpenAgentPack/packages/sdk/src/internal/core/session-runtime.ts<br />399–407</td>
+          </tr>
+          <tr>
+            <td>百炼路径</td>
+            <td><code>GET /sessions/${sessionId}/events</code></td>
+            <td class="loc">OpenAgentPack/.../session-event-response.ts<br />12–19</td>
+          </tr>
+          <tr>
+            <td>百炼适配器</td>
+            <td>不转发 <code>after_id</code>；snapshot 时做历史关联</td>
+            <td class="loc">OpenAgentPack/.../bailian/adapter.ts<br />1283–1300</td>
+          </tr>
+          <tr>
+            <td>百炼 base URL</td>
+            <td>workspace 主机或调用方传入的 baseUrl</td>
+            <td class="loc">OpenAgentPack/.../bailian/client.ts<br />16–25</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="note ok"><strong>对照测试。</strong>成员隔离：<code>apps/server/tests/member-auth.test.ts</code> 约 154–166 行，Bob 调 Alice 的 <code>/events</code> 得到 404。体验端等待这个接口：<code>apps/web/e2e/session-stream.experience.spec.ts</code>。</div>
+    </section>
+
+    <section id="diff">
+      <div class="sec-index">10 — 对照截图</div>
+      <h2>截图抓住了数据从哪来</h2>
+      <p>截图的竖线是：Web → Kit <code>GET /api/kit/sessions/{id}/events</code> → 合法用户 → 百炼 <code>GET /sessions/{session_id}/events</code> → 消息内容。这条在 sdk 网关、用户已登录、会话属于本人时是成立的。下面是分析时容易看错的点。</p>
+      <table>
+        <thead>
+          <tr><th>截图</th><th>当前实现</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Web 第一步就是拉历史</td>
+            <td>第一步是 <code>GET …/stream</code>。历史在 SSE ready 之后，并且本地还没有续传游标。</td>
+          </tr>
+          <tr>
+            <td>菱形「是否合法登录用户」，否就 404</td>
+            <td>未登录是中间件 401。404 发生在登录之后，本地索引认定会话不属于这个 subject。</td>
+          </tr>
+          <tr>
+            <td>通过判断后一定访问 Managed Agents</td>
+            <td>还要看网关。mock 或没有百炼凭据时，历史来自 Server 内存。</td>
+          </tr>
+          <tr>
+            <td>一次 GET 得到「消息内容」</td>
+            <td>一次 GET 是一页事件，最多 100 条。客户端按 <code>next_page_token</code> 翻完，再把事件合并成消息。</td>
+          </tr>
+          <tr>
+            <td>只有这一条历史接口</td>
+            <td>子线程还有 <code>…/threads/{threadId}/events</code>。实时增量走 <code>…/stream</code>，不走这条 GET。</td>
+          </tr>
+          <tr>
+            <td>云上路径就是 <code>/sessions/{id}/events</code></td>
+            <td>相对路径对。前面还有 <code>/api/v1/agentstudio</code>，或部署时配置的 baseUrl。查询带 <code>order=asc</code>，快照格式，页游标参数名是 <code>page</code>。实时流是另一条 <code>/events/stream</code>。</td>
+          </tr>
+          <tr>
+            <td>Gateway 就是百炼 SDK</td>
+            <td>Gateway 是 Kit Server 的接口。sdk 实现才调用 <code>@openagentpack/sdk</code>，由它访问 Managed Agents。</td>
+          </tr>
+          <tr>
+            <td>合入 main 后历史改从本地库读</td>
+            <td>没有。本地库是终态消息副本，由回调经 <code>listMessagePage</code> 写入。打开会话仍读事件分页。</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="verdict">
+        <p>把截图改准：先流、后历史；401 与 404 分开；云上那一跳标成「仅 sdk 网关」；最底下写成「事件分页，合并后显示为消息」。</p>
+      </div>
+    </section>
+
+    <footer class="colophon">
+      <p>源码范围：<code>OpenAgentPack-Kit/apps/web</code>、<code>apps/web-vue</code>、<code>apps/server</code>、<code>packages/sdk</code>，以及 <code>OpenAgentPack/packages/sdk</code> 的百炼 session events。对照的是合入 main 之后的工作区。默认鉴权仍是 <code>config.ts</code> 里 <code>KIT_AUTH_MODE</code> 缺省的 <code>member</code>；oidc 只在显式配置且 Keycloak 启用时生效。</p>
+    </footer>
+  </main>
+  <script>
+    (() => {
+      const progress = document.getElementById("progress");
+      const links = [...document.querySelectorAll(".rail a")];
+      const sections = links.map((a) => document.querySelector(a.getAttribute("href"))).filter(Boolean);
+      const onScroll = () => {
+        const max = document.documentElement.scrollHeight - window.innerHeight;
+        if (progress) progress.style.width = max > 0 ? (window.scrollY / max) * 100 + "%" : "0%";
+        let current = sections[0];
+        for (const section of sections) if (section.getBoundingClientRect().top < 140) current = section;
+        if (!current) return;
+        links.forEach((a) => a.classList.toggle("active", a.getAttribute("href") === "#" + current.id));
+      };
+      window.addEventListener("scroll", onScroll, { passive: true });
+      onScroll();
+    })();
+  </script>
+</body>
+</html>

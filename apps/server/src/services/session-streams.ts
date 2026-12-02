@@ -54,10 +54,11 @@ interface Pump {
 	hydration?: Promise<void>;
 	lastStatus?: string;
 	detachTimer?: ReturnType<typeof setTimeout>;
-	project?: (sessionId: string, pump: Pump, force?: boolean) => void;
+	project?: (sessionId: string, pump: Pump, force?: boolean, live?: boolean) => void;
 	hasPendingTurn?: () => boolean;
 	forgetTurn?: () => void;
-	onStatus?: (sessionId: string, status: string) => void;
+	onStatus?: (sessionId: string, status: string, settled: boolean) => void;
+	onTurnIdle?: (sessionId: string) => void;
 }
 function streamError(error: unknown): KitError {
 	return sessionEventError(error, {
@@ -79,7 +80,7 @@ function acceptEvent(pump: Pump, buffers: EventBufferRegistry, sessionId: string
 	if (isMainStatus && isSessionRemovedStatus(sessionStatusOf(event))) pump.terminal = true;
 	buffers.append(sessionId, event);
 	pump.journal.append(event);
-	if (isMainStatus || pump.hasPendingTurn?.()) pump.project?.(sessionId, pump);
+	if (isMainStatus || pump.hasPendingTurn?.()) pump.project?.(sessionId, pump, false, true);
 }
 
 function statusOfInfo(info: GatewaySessionInfo): string | undefined {
@@ -133,7 +134,7 @@ function failInitialization(error: unknown, pump: Pump, sessionId: string, onDet
 	// Provider 明确返回会话不存在：索引里的 running 再也等不到终态，回正为 idle 免得侧栏常驻运行标记。
 	if (error instanceof KitError && error.code === "not_found") {
 		pump.forgetTurn?.();
-		pump.onStatus?.(sessionId, "idle");
+		pump.onStatus?.(sessionId, "idle", true);
 	}
 	failPump(pump, error);
 	pump.controller.abort();
@@ -301,8 +302,14 @@ async function* liveFrames(
 
 /** 一个 Session 一条持久上游连接；消费者退出时释放，断流不伪造业务完成。 */
 export interface SessionStreamsOptions {
-	/** 非线程 session_status 归一后的回调（running/requires_action/failed/idle）：live 事件逐条触发，水合后按历史终态触发一次。 */
-	onStatus?: (sessionId: string, status: string) => void;
+	/**
+	 * 非线程 session_status 归一后的回调（running/requires_action/failed/idle）。
+	 * live 事件逐条触发，水合后按历史终态触发一次。
+	 * settled 只在实时事件把本回合从 running 带离时为 true，水合不封存代号。
+	 */
+	onStatus?: (sessionId: string, status: string, settled: boolean) => void;
+	/** 仅实时事件把本回合从 running 带回 idle。水合和连接初值不调用。 */
+	onTurnIdle?: (sessionId: string) => void;
 }
 
 export function createSessionStreams(
@@ -314,12 +321,15 @@ export function createSessionStreams(
 	const pumps = new Map<string, Pump>();
 	const turns = new Map<string, AcceptedTurn>();
 	const DETACHED_TIMEOUT_MS = 30 * 60_000;
-	function project(sessionId: string, pump: Pump, force = false) {
+	function project(sessionId: string, pump: Pump, force = false, live = false) {
 		const projected = projectSessionRuntime(buffers.ensure(sessionId), turns.get(sessionId));
 		if (projected.finished) turns.delete(sessionId);
-		const changed = pump.lastStatus !== projected.status;
+		const previous = pump.lastStatus;
+		const changed = previous !== projected.status;
 		pump.lastStatus = projected.status;
-		if ((changed || force) && !pump.terminal) pump.onStatus?.(sessionId, projected.status);
+		const settled = live && previous === "running" && projected.status !== "running";
+		if (settled && projected.status === "idle") pump.onTurnIdle?.(sessionId);
+		if ((changed || force) && !pump.terminal) pump.onStatus?.(sessionId, projected.status, settled);
 	}
 	function dispose(sessionId: string, pump: Pump) {
 		if (pump.detachTimer) clearTimeout(pump.detachTimer);
@@ -357,6 +367,7 @@ export function createSessionStreams(
 			hasPendingTurn: () => turns.has(sessionId),
 			forgetTurn: () => turns.delete(sessionId),
 			onStatus: options.onStatus,
+			onTurnIdle: options.onTurnIdle,
 		};
 		pump.controller.signal.addEventListener(
 			"abort",

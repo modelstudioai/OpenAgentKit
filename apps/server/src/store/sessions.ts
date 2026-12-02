@@ -27,6 +27,9 @@ interface Row {
 	status: string | null;
 	created_at: string;
 	last_event_at: string | null;
+	idle_epoch: string | null;
+	messages_synced_epoch: string | null;
+	messages_synced_event_id: string | null;
 	files_json: string | null;
 	message_files_json: string | null;
 }
@@ -48,6 +51,14 @@ export type DebugSessionTarget =
 			memory_stores?: CatalogMemoryStore[];
 			vault_ids?: string[];
 	  };
+
+export interface SessionReplica {
+	status: string | null;
+	lastEventAt: string | null;
+	idleEpoch: string | null;
+	messagesSyncedEpoch: string | null;
+	messagesSyncedEventId: string | null;
+}
 
 export type CreateSessionIndexInput = {
 	sessionId: string;
@@ -171,23 +182,36 @@ export function createSessionIndex(db: StoreDatabase) {
 			purpose,
 		)) as unknown as Row | undefined;
 	}
+	let idleBackfill: Promise<void> | undefined;
+	const ensureIdleEpoch = () => {
+		idleBackfill ??= db
+			.run(
+				`UPDATE kit_sessions
+				SET idle_epoch = COALESCE(last_event_at, created_at)
+				WHERE idle_epoch IS NULL AND (status IS NULL OR status <> 'running')`,
+			)
+			.then(() => undefined);
+		return idleBackfill;
+	};
 	return {
 		listAgentsForSubject: directory.agents,
 		pageForSubject: directory.page,
+		/** 新建时空会话已经稳定，idle_epoch 与 last_event_at 一起写下。升级前的空行由读取时回填。 */
 		async create(input: CreateSessionIndexInput) {
 			const now = new Date().toISOString();
 			await db.run(
 				`INSERT INTO kit_sessions
         (session_id, subject_id, purpose, agent_slug, catalog_entry_id, remote_agent_id, project_name, agent_key,
           project_revision, source_dirty, debug_source, remote_environment_id, runtime_json,
-          title, status, created_at, last_event_at, files_json)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          title, status, created_at, last_event_at, idle_epoch, files_json)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 				input.sessionId,
 				input.subjectId,
 				input.purpose ?? "experience",
 				...targetColumns(input),
 				input.title ?? null,
 				"idle",
+				now,
 				now,
 				now,
 				serializeFiles(input.files),
@@ -273,6 +297,52 @@ export function createSessionIndex(db: StoreDatabase) {
 				status,
 				sessionId,
 			);
+		},
+		async replica(sessionId: string): Promise<SessionReplica | null> {
+			await ensureIdleEpoch();
+			const row = await getScoped(sessionId, "experience");
+			if (!row) return null;
+			return {
+				status: row.status,
+				lastEventAt: row.last_event_at,
+				idleEpoch: row.idle_epoch,
+				messagesSyncedEpoch: row.messages_synced_epoch,
+				messagesSyncedEventId: row.messages_synced_event_id,
+			};
+		},
+		/** 这一回合的实时流从 running 回到 idle。水合回放的历史 idle 不走这里。 */
+		async markTurnIdle(sessionId: string) {
+			await db.run(
+				`UPDATE kit_sessions SET status = 'idle', idle_epoch = last_event_at
+				WHERE session_id = ? AND (status IS NULL OR status <> 'archived')`,
+				sessionId,
+			);
+		},
+		/**
+		 * 离开 running 后把当时的 last_event_at 封进 idle_epoch。
+		 * requires_action、failed 和 idle 都算这一回合已经稳定。调用前状态必须已经写好。
+		 */
+		async sealEpoch(sessionId: string) {
+			await db.run(
+				`UPDATE kit_sessions SET idle_epoch = last_event_at
+				WHERE session_id = ? AND status IS NOT NULL AND status <> 'running' AND status <> 'archived'`,
+				sessionId,
+			);
+		},
+		/** 再核对结束时的回合没有变。对不上就保持已写入的消息行，不把这一遍标成已同步。 */
+		async publishMessageEpoch(sessionId: string, epoch: string, eventId: string | null) {
+			const result = await db.run(
+				`UPDATE kit_sessions
+				SET messages_synced_epoch = ?, messages_synced_event_id = ?
+				WHERE session_id = ? AND status IS NOT NULL AND status <> 'running'
+				AND last_event_at = ? AND idle_epoch = ?`,
+				epoch,
+				eventId,
+				sessionId,
+				epoch,
+				epoch,
+			);
+			return result.changes > 0;
 		},
 		/** 推进「最近」排序的唯一入口：只由发消息等真实对话活动调用。 */
 		async touch(sessionId: string, status?: string) {

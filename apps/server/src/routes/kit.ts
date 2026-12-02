@@ -543,11 +543,11 @@ export function registerKitRoutes(app: OpenAPIHono<AppEnv>) {
 			},
 		}),
 		async (c) => {
-			const { sessionIndex, sessions } = c.get("services");
+			const { sessionIndex, sessionHistory } = c.get("services");
 			const row = await sessionIndex.getForSubject(c.req.param("sessionId"), c.get("identity").subjectId);
 			if (!row) throw new KitError("not_found", "会话不存在");
 			const query = c.req.valid("query");
-			const page = await sessions.events(row.session_id, {
+			const page = await sessionHistory.events(row.session_id, {
 				signal: c.req.raw.signal,
 				...(query.after_id ? { afterId: query.after_id } : {}),
 				...(query.page_token ? { pageToken: query.page_token } : {}),

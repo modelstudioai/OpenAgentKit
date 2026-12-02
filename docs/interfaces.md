@@ -105,7 +105,7 @@
 | `sessions.delete` | `DELETE /api/kit/sessions/:sessionId` | `{ plan_id, confirm_token }` → 删除 Provider 会话 + 本地索引；同上闸门。真实本地成员的 experience 会话必须先确认执行结束并持久化用量快照，失败 409 提示重试；已删除快照继续计入成员统计 | ✅ |
 | `sessions.messages.send` | `POST /api/kit/sessions/:sessionId/messages` | `{ text, skills?, client_message_id?, attachments? }` → 发送并触发流式。会话关联的智能体已删除或 slug 无目录行（旧硬删孤儿）时 403 `forbidden`（会话保留只读，可回看历史）；下架未删不受影响。`skills` 为技能 token 授权名单（ADR-0016，从正文输入标记派生）：发送服务层在 mock/live 共用路径上把名单内技能名的 `/name` 输入标记转为协议 token `[使用 Skill:name]`（未授权名原样保留，无 skills 不改写），详见 `docs/protocol.md` 技能 token 节。`attachments` 非空时先经 SDK 公开 API 运行时挂载进 sandbox 再发送（发送失败自动卸载回滚；未就绪 409 `conflict` 可重试；非本人上传 404），详见 `docs/protocol.md`。订阅就绪及工具审批校验后，本地成员检查月度与日度 Token/执行时长，超限 403 `quota_exceeded`（月度 details 含 metric/month/limit/used/remaining/reset_at，日度含 period:"day"/day/reset_at，其余同），指标不可确认或上一轮未结束返回 409。随后记录 1 Turn，匿名/JWT 仍检查 Credits；前置拒绝不写账本，成功受理的 `client_message_id` 重放不重复发送或计量 | ✅ |
 | `sessions.interrupt` | `POST /api/kit/sessions/:sessionId/interrupt` | 中断当前 Turn | ✅ |
-| `sessions.events.list` | `GET /api/kit/sessions/:sessionId/events` | 完整快照历史分页，`?after_id=&limit=&page_token=` | ✅ |
+| `sessions.events.list` | `GET /api/kit/sessions/:sessionId/events` | 完整快照历史分页，`?after_id=&limit=&page_token=`。同步代号盖住当前回合时按列出顺序读本地副本，包含 `session_status`、`reasoning`、`error`；`after_id` 取该事件之后的项，`page_token` 是不透明位置。未盖住时先补同步。`db` 模式失败返回错误，`fallback` 改走云上 | ✅ |
 | `sessions.threads.list` | `GET /api/kit/sessions/:sessionId/threads` | 子 Agent 线程摘要分页，`?limit=&page_token=`；校验本人 experience Session，SDK 查询并按绑定版本补充 Agent 名称 | ✅ |
 | `sessions.threads.events` | `GET /api/kit/sessions/:sessionId/threads/:threadId/events` | 子 Agent 完整快照事件分页，最新在前；`?limit=&page_token=`；仅接受 `sthr_*`，与 Session 一起交给 Provider 校验 | ✅ |
 | `sessions.stream` | `GET /api/kit/sessions/:sessionId/stream` | 协议 3.0 实时 SSE，`?after=` 续传实时变更，失效后通过 `sessions.events.list` 加载历史 | ✅ |
@@ -209,8 +209,8 @@ Plan/确认令牌绑定批次、主体、当前修订号与声明及上传内容
 | `admin.branding.get` | `GET /api/admin/branding` | 返回员工端品牌 `{productName, logoUrl?, updatedAt, updatedBy?}`；admin/auditor 可读 | ✅ |
 | `admin.branding.update` | `PUT /api/admin/branding` | 保存 `{productName, logoUrl?}`；名称 trim 后 1–60 字。`logoUrl` 为字符串时切换到本站路径/http(s) URL 并清除上传文件；为 `null` 时清除 Logo；省略时保持现有 Logo。auditor 禁写；保存后写入审计并立即反映到 `GET /api/config` | ✅ |
 | `admin.branding.logo` | `POST /api/admin/branding/logo` | multipart `file`；仅接受 PNG/JPEG/WebP/SVG，最大 512KB；存储二进制并清除外部 URL，返回 `BrandingView`，`logoUrl` 指向 `/api/branding/logo?v=<hash>`；auditor 禁写并写审计 | ✅ |
-| `admin.webhook.get` | `GET /api/admin/webhook` | 返回已登记的对外入口 `{publicUrl?, callbackUrl?, status, detail?, checkedAt?}`。`status` 为 `unconfigured`、`active` 或 `error`。不返回签名密钥。admin/auditor 可读 | ✅ |
-| `admin.webhook.update` | `PUT /api/admin/webhook` | 保存 `{publicUrl}`。地址必须是 http(s)，且不能是私网或本机。服务向百炼登记并测试连通，密钥只写入数据目录。没有百炼凭据时 409。auditor 禁写。成功后写 `webhook.update` 审计 | ✅ |
+| `admin.webhook.get` | `GET /api/admin/webhook` | 返回环境变量 `KIT_WEBHOOK_PUBLIC_URL` 生效后的入口 `{publicUrl?, callbackUrl?, status, detail?, checkedAt?}`。未配置或尚未登记时 `status` 为 `unconfigured`。不返回签名密钥。admin/auditor 可读 | ✅ |
+| `admin.webhook.update` | `PUT /api/admin/webhook` | 拒绝写入，409，说明地址只由 `KIT_WEBHOOK_PUBLIC_URL` 配置。auditor 禁写 | ✅ |
 | `admin.webhook.test` | `POST /api/admin/webhook/test` | 对已登记地址再测一次连通，结果写入 `status` 与 `detail`。尚未登记或没有百炼凭据时 409。auditor 禁写。不返回签名密钥 | ✅ |
 
 ### 管理员调试

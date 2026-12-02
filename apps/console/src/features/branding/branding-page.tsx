@@ -233,22 +233,6 @@ function LogoFields({ editor, disabled }: { editor: ReturnType<typeof useLogoEdi
 	);
 }
 
-function normalizeEndpoint(value: string) {
-	return value.trim().replace(/\/+$/, "");
-}
-
-function endpointError(value: string, t: TFunction<"branding">): string | undefined {
-	const trimmed = value.trim();
-	if (!trimmed) return t("endpointRequired");
-	try {
-		const url = new URL(trimmed);
-		if (url.protocol !== "http:" && url.protocol !== "https:") return t("endpointProtocol");
-	} catch {
-		return t("endpointProtocol");
-	}
-	return undefined;
-}
-
 function errorText(error: unknown, t: TFunction<"branding">) {
 	return error instanceof Error ? error.message : t("saveFailed");
 }
@@ -285,22 +269,6 @@ async function persistBrand(
 	}
 }
 
-async function persistWebhook(
-	publicUrl: string,
-	t: TFunction<"branding">,
-): Promise<PersistResult<WebhookSettingsView>> {
-	const invalid = endpointError(publicUrl, t);
-	if (!invalid) {
-		try {
-			const saved = await adminApi.webhook.update(publicUrl.trim());
-			return { saved, ...(saved.status === "active" ? { note: t("webhookRegistered") } : {}) };
-		} catch (error) {
-			return { error: errorText(error, t) };
-		}
-	}
-	return { error: invalid };
-}
-
 async function saveBrandSection(
 	name: string,
 	editor: ReturnType<typeof useLogoEditor>,
@@ -314,20 +282,6 @@ async function saveBrandSection(
 	apply(result.saved);
 	return result.note;
 }
-
-async function saveWebhookSection(
-	publicUrl: string,
-	apply: (saved: WebhookSettingsView) => void,
-	fail: (message: string) => void,
-	t: TFunction<"branding">,
-) {
-	const result = await persistWebhook(publicUrl, t);
-	if (result.error) fail(result.error);
-	if (!result.saved) return;
-	apply(result.saved);
-	return result.note;
-}
-
 
 function SettingsForm({
 	brand,
@@ -353,13 +307,11 @@ function SettingsForm({
 	const [webhookError, setWebhookError] = useState<string>();
 	const [notice, setNotice] = useState<string>();
 	const [pending, setPending] = useState(false);
-	const [probing, setProbing] = useState(false);
 	const editor = useLogoEditor(brand.logoUrl);
 	const test = useAdminMutation(() => adminApi.webhook.test());
 	const nameDirty = productName.trim() !== nameBaseline;
-	const webhookDirty = normalizeEndpoint(publicUrl) !== normalizeEndpoint(webhookBase.publicUrl ?? "");
-	const dirty = nameDirty || editor.dirty || webhookDirty;
-	const testing = test.pending || probing;
+	const dirty = nameDirty || editor.dirty;
+	const testing = test.pending;
 	const disabled = !canWrite || pending || testing;
 	const submit = async () => {
 		if (disabled || !dirty) return;
@@ -382,19 +334,7 @@ function SettingsForm({
 						t,
 					)
 				: undefined;
-		const webhookNote = webhookDirty
-			? await saveWebhookSection(
-					publicUrl,
-					(saved) => {
-						setPublicUrl(saved.publicUrl ?? "");
-						setWebhookBase(saved);
-						onWebhookSaved();
-					},
-					setWebhookError,
-					t,
-				)
-			: undefined;
-		const notes = [brandNote, webhookNote].filter((note) => note);
+		const notes = [brandNote].filter((note) => note);
 		if (notes.length > 0) setNotice(notes.join(""));
 		setPending(false);
 	};
@@ -438,40 +378,21 @@ function SettingsForm({
 			<WebhookFields
 				value={publicUrl}
 				saved={webhookBase}
-				dirty={webhookDirty}
+				dirty={false}
 				disabled={disabled}
 				testing={testing}
 				error={webhookError || test.error || undefined}
-				onChange={(next) => {
-					setPublicUrl(next);
-					setWebhookError(undefined);
-					setNotice(undefined);
-				}}
 				onTest={() => {
-					const invalid = endpointError(publicUrl, t);
-					if (invalid) {
-						setWebhookError(invalid);
+					if (webhookBase.status === "unconfigured") {
+						setWebhookError(t("webhookEnvOnly"));
 						return;
 					}
-					if (!webhookDirty && webhookBase.status !== "unconfigured") {
-						void test.run().then((saved) => {
-							setWebhookBase(saved);
-							setWebhookError(saved.status === "error" ? saved.detail : undefined);
-						});
-						return;
-					}
-					setProbing(true);
-					setWebhookError(undefined);
-					void adminApi.webhook
-						.update(publicUrl.trim())
-						.then((saved) => {
-							setPublicUrl(saved.publicUrl ?? "");
-							setWebhookBase(saved);
-							setWebhookError(saved.status === "error" ? saved.detail : undefined);
-							onWebhookSaved();
-						})
-						.catch((error: unknown) => setWebhookError(errorText(error, t)))
-						.finally(() => setProbing(false));
+					void test.run().then((saved) => {
+						setWebhookBase(saved);
+						setPublicUrl(saved.publicUrl ?? "");
+						setWebhookError(saved.status === "error" ? saved.detail : undefined);
+						onWebhookSaved();
+					});
 				}}
 			/>
 			{readOnly ? <Alert type="info" showIcon title={t("readOnlySettings")} /> : null}

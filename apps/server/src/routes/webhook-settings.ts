@@ -3,11 +3,10 @@ import { KitError } from "@openagentkit/sdk/protocol";
 import type { AppEnv, KitServices } from "../app-env.ts";
 import { requireAdminWrite } from "../services/identity.ts";
 import {
-	assertPublicWebhookUrl,
-	ensureWebhookSigningSecret,
 	probeWebhookEndpoint,
 	readWebhookSettings,
 	type WebhookSettingsView,
+	webhookCallbackUrl,
 } from "../services/webhook-endpoint.ts";
 
 const errorBody = z.object({
@@ -29,7 +28,19 @@ const WebhookSettingsSchema = z.object({
 });
 
 function viewOf(services: KitServices): WebhookSettingsView {
-	return readWebhookSettings(services.config.dataDir);
+	const publicUrl = services.config.webhookPublicUrl;
+	if (!publicUrl || !services.config.sessionMessageSync)
+		return { status: "unconfigured", ...(publicUrl ? { publicUrl } : {}) };
+	const callbackUrl = webhookCallbackUrl(publicUrl);
+	const stored = readWebhookSettings(services.config.dataDir);
+	const sameEndpoint = stored.callbackUrl === callbackUrl;
+	return {
+		publicUrl,
+		callbackUrl,
+		status: sameEndpoint && stored.status === "error" ? "error" : "active",
+		...(sameEndpoint && stored.detail ? { detail: stored.detail } : {}),
+		...(sameEndpoint && stored.checkedAt ? { checkedAt: stored.checkedAt } : {}),
+	};
 }
 
 function fail(error: unknown): never {
@@ -37,32 +48,7 @@ function fail(error: unknown): never {
 	throw new KitError(message.includes("尚未登记") ? "conflict" : "invalid_request", message);
 }
 
-async function enable(services: KitServices, publicUrl: string): Promise<WebhookSettingsView> {
-	try {
-		assertPublicWebhookUrl(publicUrl);
-	} catch (error) {
-		fail(error);
-	}
-	const credentials = services.config.bailian;
-	if (!credentials) throw new KitError("conflict", "未配置百炼凭据，不能登记回调地址");
-	let secret: string;
-	try {
-		secret = await ensureWebhookSigningSecret({ dataDir: services.config.dataDir, publicUrl, credentials });
-	} catch (error) {
-		fail(error);
-	}
-	services.config.webhookPublicUrl = publicUrl.trim().replace(/\/+$/, "");
-	services.config.webhookSigningSecret = secret;
-	services.config.sessionMessageSync = true;
-	await services.scheduler.start();
-	try {
-		return await probeWebhookEndpoint({ dataDir: services.config.dataDir, publicUrl, credentials });
-	} catch (error) {
-		fail(error);
-	}
-}
-
-/** 管理端登记本服务的对外入口。签名密钥只留在数据目录，响应里不出现。 */
+/** 管理端只展示环境变量里的回调地址。签名密钥只留在数据目录，响应里不出现。 */
 export function registerWebhookSettingsRoutes(app: OpenAPIHono<AppEnv>) {
 	app.openapi(
 		{
@@ -71,7 +57,7 @@ export function registerWebhookSettingsRoutes(app: OpenAPIHono<AppEnv>) {
 			tags: ["admin"],
 			responses: {
 				200: {
-					description: "已保存的对外入口。未登记时 status 为 unconfigured",
+					description: "当前生效的回调地址，来自 KIT_WEBHOOK_PUBLIC_URL。未配置时 status 为 unconfigured",
 					content: { "application/json": { schema: z.object({ data: WebhookSettingsSchema }) } },
 				},
 				...errors,
@@ -94,24 +80,15 @@ export function registerWebhookSettingsRoutes(app: OpenAPIHono<AppEnv>) {
 			},
 			responses: {
 				200: {
-					description: "已向百炼登记并测试连通。密钥不返回",
+					description: "已拒绝。回调地址只来自环境变量",
 					content: { "application/json": { schema: z.object({ data: WebhookSettingsSchema }) } },
 				},
 				...errors,
 			},
 		},
-		async (c) => {
-			const services = c.get("services");
-			const { subject } = requireAdminWrite(c, services.config);
-			const { publicUrl } = c.req.valid("json");
-			const data = await enable(services, publicUrl);
-			await services.audit.append({
-				subject,
-				action: "webhook.update",
-				target: "webhook",
-				detail: { publicUrl: data.publicUrl, status: data.status },
-			});
-			return c.json({ data }, 200);
+		(c) => {
+			requireAdminWrite(c, c.get("services").config);
+			throw new KitError("conflict", "回调公网地址只由 KIT_WEBHOOK_PUBLIC_URL 配置");
 		},
 	);
 

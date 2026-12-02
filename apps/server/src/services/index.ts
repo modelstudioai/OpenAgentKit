@@ -40,6 +40,7 @@ import { createPresetPackService } from "./preset-packs.ts";
 import { createQuotaService } from "./quota.ts";
 import { createRateLimiter } from "./rate-limit.ts";
 import { createResourceDraftService } from "./resource-drafts.ts";
+import { createSessionHistory } from "./session-history.ts";
 import { createSessionMessageSync } from "./session-message-sync.ts";
 import { createSessionService } from "./sessions.ts";
 import { createTemplateService } from "./templates.ts";
@@ -154,10 +155,25 @@ export function createKitServices(
 		gate,
 		audit,
 	});
+	const messageJobs = createSessionMessageJobStore(database);
+	const messageStore = createSessionMessageStore(database);
 	const sessionMessageSync = createSessionMessageSync({
-		jobs: createSessionMessageJobStore(database),
-		messages: createSessionMessageStore(database),
+		jobs: messageJobs,
+		messages: messageStore,
 		gateway,
+		epochs: {
+			snapshot: (sessionId) => sessionIndex.replica(sessionId),
+			publish: (sessionId, epoch, eventId) => sessionIndex.publishMessageEpoch(sessionId, epoch, eventId),
+		},
+	});
+	const sessionHistory = createSessionHistory({
+		mode: config.sessionMessageReadMode,
+		attempts: config.sessionMessageSyncAttempts,
+		jobs: messageJobs,
+		messages: messageStore,
+		gateway,
+		sync: sessionMessageSync,
+		replica: (sessionId) => sessionIndex.replica(sessionId),
 	});
 	const scheduler = new SessionMessageScheduler({
 		intervalMs: 2_000,
@@ -181,6 +197,7 @@ export function createKitServices(
 		runner,
 		sessions,
 		sessionMessageSync,
+		sessionHistory,
 		scheduler,
 		quota,
 		usageLimits,

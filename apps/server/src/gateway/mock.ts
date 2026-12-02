@@ -25,6 +25,39 @@ import type { MockDraftPublisher, DraftPublishedResource as MockPublishedResourc
 
 type MockPublishedAgentRoster = Parameters<MockDraftPublisher>[1][number];
 
+function providerType(
+	type: string,
+): "error" | "message" | "unknown" | "status" | "thinking" | "tool_use" | "tool_result" {
+	if (type === "session_status" || type === "status") return "status";
+	if (type === "error" || type === "thinking" || type === "tool_use" || type === "tool_result" || type === "message")
+		return type;
+	return "unknown";
+}
+
+function listedFromMockEvent(event: SessionEvent): ListedSessionMessage | null {
+	if (!event.event_id) return null;
+	const type = event.type ?? "message";
+	return {
+		id: event.event_id,
+		object: "event",
+		status: "completed",
+		role: event.role ?? "",
+		type,
+		created_at: event.created_at ?? new Date(0).toISOString(),
+		content: event.content ?? [],
+		metadata: event.metadata ?? null,
+		is_error: null,
+		source: {
+			type: providerType(type),
+			raw_type: type,
+			id: event.event_id,
+			...(event.role ? { role: event.role } : {}),
+			raw: { id: event.event_id, type },
+			snapshot: event,
+		},
+	};
+}
+
 import { createMockRemoteSkillGateway } from "./mock-remote-skills.ts";
 import type { ListedSessionMessage } from "./session-messages.ts";
 import type { GatewaySendInput, GatewaySessionInfo, ProviderGateway } from "./types.ts";
@@ -946,20 +979,8 @@ export function createMockGateway(
 			const session = sessions.get(sessionId);
 			if (!session) throw new KitError("not_found", "会话不存在");
 			const messages = latestEvents(session.events).flatMap((event) => {
-				if (!event.event_id) return [];
-				if (event.type !== "message" && event.type !== "tool_use" && event.type !== "tool_result") return [];
-				const message: ListedSessionMessage = {
-					id: event.event_id,
-					object: "message",
-					status: "completed",
-					role: event.role ?? "assistant",
-					type: event.type,
-					created_at: event.created_at ?? new Date(0).toISOString(),
-					content: event.content ?? [],
-					metadata: event.metadata ?? null,
-					is_error: null,
-				};
-				return [message];
+				const message = listedFromMockEvent(event);
+				return message ? [message] : [];
 			});
 			const start = options.pageToken ? Number(options.pageToken.slice(5)) : 0;
 			const end = Math.max(0, start) + (options.limit ?? 100);

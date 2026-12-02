@@ -173,6 +173,62 @@ export function createSessionMessageJobStore(db: StoreDatabase) {
 			);
 		},
 
+		async inflight(sessionId: string) {
+			const row = (await db.get(
+				`SELECT status FROM kit_session_message_jobs
+				WHERE session_id = ? AND status IN ('queued', 'running') AND merged_into_job_id IS NULL
+				ORDER BY CASE status WHEN 'running' THEN 0 ELSE 1 END LIMIT 1`,
+				sessionId,
+			)) as { status: "queued" | "running" } | undefined;
+			return row?.status ?? null;
+		},
+
+		/** 历史请求领取本会话已有任务，不等后台退避。其他会话的任务不动。 */
+		async claimSession(sessionId: string, now: string, leaseUntil: string) {
+			return db.transaction(async () => {
+				await db.run(
+					`UPDATE kit_session_message_jobs
+					SET available_at = ?, updated_at = ?
+					WHERE session_id = ? AND status = 'queued' AND merged_into_job_id IS NULL AND available_at > ?`,
+					now,
+					now,
+					sessionId,
+					now,
+				);
+				const row = (await db.get(
+					`SELECT ${COLUMNS} FROM kit_session_message_jobs
+					WHERE session_id = ? AND status = 'queued' AND available_at <= ? AND merged_into_job_id IS NULL
+					AND session_id NOT IN (
+						SELECT session_id FROM kit_session_message_jobs WHERE status = 'running'
+					)
+					ORDER BY created_at ASC LIMIT 1`,
+					sessionId,
+					now,
+				)) as SessionMessageJob | undefined;
+				if (!row) return null;
+				const generation = (await db.get(
+					"SELECT COALESCE(MAX(generation), 0) + 1 AS generation FROM kit_session_message_jobs WHERE session_id = ?",
+					row.session_id,
+				)) as { generation: number };
+				await db.run(
+					`UPDATE kit_session_message_jobs
+					SET status = 'running', lease_until = ?, generation = ?, updated_at = ?
+					WHERE job_id = ?`,
+					leaseUntil,
+					generation.generation,
+					now,
+					row.job_id,
+				);
+				return { ...row, status: "running", lease_until: leaseUntil, generation: generation.generation, updated_at: now };
+			});
+		},
+
+		async outcome(jobId: string) {
+			return (await db.get("SELECT status, error_code FROM kit_session_message_jobs WHERE job_id = ?", jobId)) as
+				| { status: string; error_code: string | null }
+				| undefined;
+		},
+
 		async hasNewerWork(sessionId: string, jobId: string) {
 			const row = await db.get(
 				`SELECT job_id FROM kit_session_message_jobs

@@ -32,7 +32,6 @@ function connectionTone(
 /** Webhook 区块只展示端点 URL 和测试连通，保存交给整页按钮。 */
 export function WebhookFields({
 	value,
-	onChange,
 	saved,
 	dirty,
 	disabled,
@@ -41,7 +40,6 @@ export function WebhookFields({
 	onTest,
 }: {
 	value: string;
-	onChange: (value: string) => void;
 	saved: WebhookSettingsView;
 	dirty: boolean;
 	disabled: boolean;
@@ -64,11 +62,11 @@ export function WebhookFields({
 							id="webhook-public-url"
 							aria-label="端点 URL"
 							value={value}
-							placeholder="http://公网IP:8787 或 https://映射到本服务的域名"
+							placeholder="未配置 KIT_WEBHOOK_PUBLIC_URL"
 							maxLength={2048}
 							status={tone === "red" ? "error" : undefined}
-							disabled={disabled}
-							onChange={(event) => onChange(event.target.value)}
+							disabled
+							readOnly
 						/>
 					</div>
 					<span className="inline-flex h-8 items-center gap-2 text-sm text-neutral-600">
@@ -80,7 +78,7 @@ export function WebhookFields({
 					</Button>
 				</div>
 				<span className="block text-xs leading-5 text-neutral-500">
-					填部署这台服务的公网 IP 加端口，或映射到该服务的域名。签名密钥由服务保存，不在这里填写。
+					回调地址只由环境变量 KIT_WEBHOOK_PUBLIC_URL 配置，管理端不能修改。签名密钥由服务保存。
 				</span>
 				{detail ? <span className="block text-xs text-red-600">{detail}</span> : null}
 			</div>

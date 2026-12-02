@@ -174,5 +174,9 @@
   {
     "id": "039_session_message_store",
     "source": "version"
+  },
+  {
+    "id": "040_session_message_read_path",
+    "source": "version"
   }
 ]

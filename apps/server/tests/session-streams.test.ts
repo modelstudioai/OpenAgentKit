@@ -250,7 +250,7 @@ describe("持久 Session 订阅", () => {
 		expect(streams.isTracking(session.session_id)).toBe(true);
 		running.release();
 		finished.release();
-		await vi.waitFor(() => expect(onStatus).toHaveBeenLastCalledWith(session.session_id, "idle"));
+		await vi.waitFor(() => expect(onStatus).toHaveBeenLastCalledWith(session.session_id, "idle", true));
 		expect(streams.isTracking(session.session_id)).toBe(false);
 		expect(buffers.size()).toBe(0);
 	});
@@ -486,11 +486,11 @@ describe("索引状态回调", () => {
 		const iterator = streams.frames(session.session_id, {});
 		await untilReady(iterator);
 		await gateway.sendMessage(session.session_id, { text: "你好" });
-		await vi.waitFor(() => expect(onStatus).toHaveBeenLastCalledWith(session.session_id, "idle"));
-		expect(onStatus).toHaveBeenNthCalledWith(1, session.session_id, "running");
+		await vi.waitFor(() => expect(onStatus).toHaveBeenLastCalledWith(session.session_id, "idle", true));
+		expect(onStatus).toHaveBeenNthCalledWith(1, session.session_id, "running", false);
 
 		await gateway.sendMessage(session.session_id, { text: "这次请失败" });
-		await vi.waitFor(() => expect(onStatus).toHaveBeenLastCalledWith(session.session_id, "failed"));
+		await vi.waitFor(() => expect(onStatus).toHaveBeenLastCalledWith(session.session_id, "failed", true));
 		await iterator.return(undefined);
 	});
 
@@ -502,7 +502,7 @@ describe("索引状态回调", () => {
 		const frames: SseFrame[] = [];
 		for await (const frame of streams.frames("missing-session", {})) frames.push(frame);
 		expect(frames[0]).toMatchObject({ type: "error", data: { code: "not_found" } });
-		expect(onStatus).toHaveBeenCalledWith("missing-session", "idle");
+		expect(onStatus).toHaveBeenCalledWith("missing-session", "idle", true);
 	});
 
 	it("审批挂起回调 requires_action", async () => {
@@ -513,7 +513,7 @@ describe("索引状态回调", () => {
 		const iterator = streams.frames(session.session_id, {});
 		await untilReady(iterator);
 		await gateway.sendMessage(session.session_id, { text: "需要审批的操作" });
-		await vi.waitFor(() => expect(onStatus).toHaveBeenLastCalledWith(session.session_id, "requires_action"));
+		await vi.waitFor(() => expect(onStatus).toHaveBeenLastCalledWith(session.session_id, "requires_action", true));
 		await iterator.return(undefined);
 	});
 
@@ -530,7 +530,7 @@ describe("索引状态回调", () => {
 		await untilReady(iterator);
 		await streams.use(session.session_id, async () => undefined);
 		await vi.waitFor(() => expect(onStatus).toHaveBeenCalledTimes(1));
-		expect(onStatus).toHaveBeenCalledWith(session.session_id, "idle");
+		expect(onStatus).toHaveBeenCalledWith(session.session_id, "idle", false);
 		await iterator.return(undefined);
 	});
 
