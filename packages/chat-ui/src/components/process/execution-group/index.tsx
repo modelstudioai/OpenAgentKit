@@ -1,5 +1,6 @@
 import type { MessagePart } from "@openagentkit/sdk/messages";
 import { useEffect, useState } from "react";
+import { ChevronRightIcon } from "../../icons/index.tsx";
 import { resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { ReasoningBlock } from "../reasoning-block/index.tsx";
 import { ProcessDots } from "../step/index.tsx";
@@ -99,16 +100,8 @@ export function ExecutionGroup({
 						{elapsed}
 					</span>
 				) : null}
-				<svg
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					strokeWidth="1.5"
-					aria-hidden="true"
-					className="size-4 shrink-0 transition-transform group-open/exec:rotate-90"
-				>
-					<path strokeLinecap="round" strokeLinejoin="round" d="m9 6 6 6-6 6" />
-				</svg>
+				{/* 折叠标记统一用 chevron-right 设计资产（自带 40% 墨色）：收起朝右、展开旋转 90° 朝下。 */}
+				<ChevronRightIcon className="size-4 shrink-0 text-[var(--kit-fg)] transition-transform group-open/exec:rotate-90" />
 			</summary>
 			{/* 竖线占 32px 槽位贴槽右缘（设计稿 312:14842 rail），步骤行再缩进 8px 起排。 */}
 			<div className="my-1 ml-8 border-l border-[var(--kit-border)] pl-2">

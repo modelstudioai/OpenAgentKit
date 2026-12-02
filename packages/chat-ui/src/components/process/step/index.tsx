@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ChevronRightIcon } from "../../icons/index.tsx";
 
 /** 空闲状态点（无生命周期的静态步骤）。 */
 const DOT = "size-2 shrink-0 rounded-full";
@@ -113,16 +114,8 @@ export function ProcessStep({
 						{state === "running" ? <ProcessDots /> : null}
 					</span>
 				) : null}
-				<svg
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					strokeWidth="1.5"
-					aria-hidden="true"
-					className="size-4 shrink-0 transition-transform group-open/step:rotate-90"
-				>
-					<path strokeLinecap="round" strokeLinejoin="round" d="m9 6 6 6-6 6" />
-				</svg>
+				{/* 折叠标记统一用 chevron-right 设计资产（自带 40% 墨色）：收起朝右、展开旋转 90° 朝下。 */}
+				<ChevronRightIcon className="size-4 shrink-0 text-[var(--kit-fg)] transition-transform group-open/step:rotate-90" />
 			</summary>
 			{/* 缩进 30px = 头部 8（px-2）+ 14（状态图标）+ 8（gap），展开正文与工具名文本左对齐。 */}
 			<div

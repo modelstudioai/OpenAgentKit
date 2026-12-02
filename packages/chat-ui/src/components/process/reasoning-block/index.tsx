@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDownIcon, CircleCheckFilledIcon } from "../../icons/index.tsx";
+import { ChevronRightIcon, CircleCheckFilledIcon } from "../../icons/index.tsx";
 import { resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { Markdown } from "../../markdown/index.tsx";
 import { ProcessDots, ProcessSpinner } from "../step/index.tsx";
@@ -84,10 +84,8 @@ export function ReasoningBlock({
 					</span>
 				</span>
 				<span className="flex size-8 shrink-0 items-center justify-center rounded-full text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-bg-subtle)]">
-					<ChevronDownIcon
-						size={16}
-						className="shrink-0 transition-transform duration-[var(--kit-duration-md)] group-open/reasoning:rotate-180"
-					/>
+					{/* 折叠标记与执行区语言一致（组头/步骤行同款）：收起朝右、展开旋转 90° 朝下。 */}
+					<ChevronRightIcon className="size-4 shrink-0 text-[var(--kit-fg)] transition-transform group-open/reasoning:rotate-90" />
 				</span>
 			</summary>
 			{/* bfal 稿 detail：0 24 16 内边距 + 6px 细滚动条（thumb 取 --kit-scrollbar-thumb）。 */}

@@ -1,6 +1,7 @@
 import type { ChatAgentThread, ChatMultiAgent } from "@openagentkit/sdk/chat";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useRef, useState } from "react";
+import { ChevronRightIcon } from "../../icons/index.tsx";
 import { format, resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { ProcessSpinner } from "../step/index.tsx";
 import { formatDuration, isThreadRunning, StepRows, ThreadEventStates } from "../sub-agent-card/index.tsx";
@@ -91,18 +92,9 @@ export function SubAgentPanel({
 						<span className="text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-medium text-[var(--kit-fg)]">
 							{strings.label} {groups.length}
 						</span>
-						<svg
-							aria-hidden="true"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							strokeWidth="1.5"
-							strokeLinecap="round"
-							strokeLinejoin="round"
-							className={`ml-auto size-3.5 shrink-0 text-[var(--kit-fg-muted)] group-open/subpanel:rotate-90 ${rowTransition}`}
-						>
-							<path d="m9 6 6 6-6 6" />
-						</svg>
+						<ChevronRightIcon
+							className={`ml-auto size-3.5 shrink-0 text-[var(--kit-fg)] group-open/subpanel:rotate-90 ${rowTransition}`}
+						/>
 					</summary>
 					<ul className="mt-2 flex flex-col">
 						{groups.map((group) => (
@@ -118,18 +110,9 @@ export function SubAgentPanel({
 										<span className="ml-auto shrink-0 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)] tabular-nums">
 											{format(strings.timesCount, { count: group.threads.length })}
 										</span>
-										<svg
-											aria-hidden="true"
-											viewBox="0 0 24 24"
-											fill="none"
-											stroke="currentColor"
-											strokeWidth="1.5"
-											strokeLinecap="round"
-											strokeLinejoin="round"
-											className={`size-3.5 shrink-0 text-[var(--kit-fg-muted)] group-open/sa:rotate-90 ${rowTransition}`}
-										>
-											<path d="m9 6 6 6-6 6" />
-										</svg>
+										<ChevronRightIcon
+											className={`size-3.5 shrink-0 text-[var(--kit-fg)] group-open/sa:rotate-90 ${rowTransition}`}
+										/>
 									</summary>
 									<ul className="ml-4 flex flex-col">
 										{group.threads.map((thread) => {

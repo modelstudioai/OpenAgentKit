@@ -142,6 +142,30 @@ export function ChevronDownIcon({ size = 16, color, style, ...rest }: IconProps)
 	);
 }
 
+export function ChevronRightIcon({ size = 16, color, style, ...rest }: IconProps) {
+	return (
+		<svg
+			viewBox="0 0 16 16"
+			width={size}
+			height={size}
+			fill="none"
+			aria-hidden="true"
+			focusable="false"
+			style={color ? { color, ...style } : style}
+			{...rest}
+		>
+			<path
+				d="M6 12L10 8L6 4"
+				strokeWidth="1.1"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				stroke="currentColor"
+				strokeOpacity="0.4"
+			/>
+		</svg>
+	);
+}
+
 export function CircleCheckFilledIcon({ size = 16, color, style, ...rest }: IconProps) {
 	return (
 		<svg
