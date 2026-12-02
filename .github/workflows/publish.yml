@@ -127,11 +127,23 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: pnpm config set script-shell "C:/Program Files/Git/bin/bash.exe"
-      - name: Cache Electron
+      # 缓存必须在仓库外。根 package.json 是 type:module，放进仓库会让 icon-tool.js 的 require 失败。
+      - name: Cache Electron on macOS
+        if: runner.os == 'macOS'
         uses: actions/cache@v4
         with:
-          path: .cache/electron-pack
-          key: electron-${{ runner.os }}-${{ hashFiles('apps/desktop/package.json') }}
+          path: |
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+          key: electron-macos-${{ hashFiles('apps/desktop/package.json') }}
+      - name: Cache Electron on Windows
+        if: runner.os == 'Windows'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: electron-windows-${{ hashFiles('apps/desktop/package.json') }}
       - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
         with:
@@ -180,8 +192,6 @@ jobs:
       - name: Pack
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-          ELECTRON_CACHE: ${{ github.workspace }}/.cache/electron-pack/electron
-          ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.cache/electron-pack/builder
         run: pnpm --filter desktop exec electron-builder ${{ matrix.args }} --publish never
       - uses: actions/upload-artifact@v4
         with:
