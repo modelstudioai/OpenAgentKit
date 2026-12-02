@@ -6,20 +6,7 @@ import type {
 	ArtifactDescriptor,
 	RemoteAgentResources,
 } from "@openagentkit/sdk/protocol";
-import { SubAgentPanel, Tooltip } from "@openagentpack/kit-chat-ui";
-
-/** 产物行首的扩展名徽标文案，与 chat-ui FileCard 的 fileIcon 同一套图标语言（黑白灰）。 */
-function artifactBadge(name: string | undefined, type: string | undefined): string {
-	const filename = name ?? "";
-	const extension = filename.includes(".") ? (filename.split(".").pop()?.toUpperCase() ?? "") : "";
-	if (type?.startsWith("image/") || ["PNG", "JPG", "JPEG", "GIF", "WEBP", "SVG"].includes(extension)) return "IMG";
-	if (type?.startsWith("audio/")) return "AUD";
-	if (type?.startsWith("video/")) return "VID";
-	if (type === "application/pdf" || extension === "PDF") return "PDF";
-	if (["ZIP", "GZ", "TAR", "RAR", "7Z"].includes(extension)) return "ZIP";
-	if (["XLS", "XLSX", "CSV"].includes(extension)) return "XLS";
-	return extension.slice(0, 4) || "FILE";
-}
+import { FileTypeIcon, fileIconType, SubAgentPanel, Tooltip } from "@openagentpack/kit-chat-ui";
 
 /** 分区间虚线分隔线：设计稿 68:28061 的 DropdownItem divider（1px、左右内缩 4px、上下 4px 呼吸）。
  * 放在各分区自身 fragment 里，随空分区一起不渲染。 */
@@ -118,6 +105,7 @@ function AsideArtifactsSection({
 					<ul className="mt-2 flex flex-col gap-0.5">
 						{artifacts.map((artifact) => {
 							const name = artifact.filename ?? artifact.file_id;
+							const fileType = fileIconType(name, artifact.content_type);
 							return (
 								<li
 									key={artifact.file_id}
@@ -132,9 +120,9 @@ function AsideArtifactsSection({
 									>
 										<span
 											aria-hidden
-											className="grid size-6 shrink-0 place-items-center rounded-[var(--kit-radius-xs)] bg-[var(--kit-bg-subtle)] text-[9px] font-semibold text-[var(--kit-fg-muted)]"
+											className="grid size-6 shrink-0 place-items-center rounded-[var(--kit-radius-xs)] bg-[var(--kit-bg-subtle)]"
 										>
-											{artifactBadge(artifact.filename, artifact.content_type)}
+											<FileTypeIcon type={fileType ?? "file"} size={16} />
 										</span>
 										<span className="min-w-0 flex-1 truncate text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg)]">
 											{name}

@@ -1,11 +1,18 @@
 #!/usr/bin/env node
 /**
- * 从 scripts/kit/icons/*.svg 生成图标组件：
+ * 从 scripts/kit/icons/*.svg 生成单色图标组件：
  * - packages/chat-ui/src/components/icons/index.tsx（React）
  * - packages/chat-ui-vue/src/components/icons/index.ts（Vue 3）
  *
  * 归一化：剥离根节点 width/height/xmlns/class/id，所有颜色统一为 currentColor
  * （fill="none"/stroke="none" 保留）；含 defs、渐变、image 等复杂元素的源文件直接报错。
+ *
+ * 从 scripts/kit/file-icons/*.png 生成彩色文件类型图标组件：
+ * - packages/chat-ui/src/components/file-icons/index.tsx（React）
+ * - packages/chat-ui-vue/src/components/file-icons/index.ts（Vue 3）
+ *
+ * PNG 以 base64 data URI 编入模块（随包分发，宿主 bundler 零配置），文件名即类型键；
+ * 非法 PNG 或超过体积上限直接报错；固定彩色不随主题变化，组件无 color prop。
  * registry.json 与包导出不由本脚本更新，随组件接线手工维护。
  *
  * 用法：node scripts/kit/gen-icons.mjs [--check]
@@ -18,9 +25,14 @@ import { fileURLToPath } from "node:url";
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(scriptDir, "../..");
 const iconsSourceDir = join(scriptDir, "icons");
+const fileIconsSourceDir = join(scriptDir, "file-icons");
+// 彩色文件类型图标内联体积上限：防超清截图类资产悄悄进包，源图超出先压缩。
+const FILE_ICON_MAX_BYTES = 8 * 1024;
 const outputs = [
 	{ file: join(repoRoot, "packages/chat-ui/src/components/icons/index.tsx"), framework: "react" },
 	{ file: join(repoRoot, "packages/chat-ui-vue/src/components/icons/index.ts"), framework: "vue" },
+	{ file: join(repoRoot, "packages/chat-ui/src/components/file-icons/index.tsx"), framework: "react-file" },
+	{ file: join(repoRoot, "packages/chat-ui-vue/src/components/file-icons/index.ts"), framework: "vue-file" },
 ];
 
 const DEFAULT_SIZE = 16;
@@ -238,6 +250,120 @@ export function collectIcons() {
 		.map((name) => normalizeIcon(name, readFileSync(join(iconsSourceDir, name), "utf8")));
 }
 
+/** 读取彩色文件类型 PNG：文件名即类型键；校验 PNG 魔数与体积上限，编码为 data URI。 */
+export function collectFileIcons() {
+	if (!existsSync(fileIconsSourceDir)) return [];
+	const magic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+	return readdirSync(fileIconsSourceDir)
+		.filter((name) => name.endsWith(".png"))
+		.sort()
+		.map((name) => {
+			const file = `scripts/kit/file-icons/${name}`;
+			if (!/^[a-z][a-z0-9-]*\.png$/.test(name)) {
+				throw new Error(`文件类型图标名须为 kebab-case：${name}`);
+			}
+			const source = readFileSync(join(fileIconsSourceDir, name));
+			if (!source.subarray(0, 8).equals(magic)) throw new Error(`${file}：不是 PNG 文件`);
+			if (source.length > FILE_ICON_MAX_BYTES) {
+				throw new Error(`${file}：${source.length} 字节超出 ${FILE_ICON_MAX_BYTES} 上限，请先压缩源图`);
+			}
+			return { name: name.replace(/\.png$/, ""), dataUri: `data:image/png;base64,${source.toString("base64")}` };
+		});
+}
+
+/** 类型名联合：单行装得下时保持一行；否则 biome 多行形态的 leading-pipe 缩进列表（无行尾空格）。 */
+function renderFileTypeUnion(names) {
+	const single = names.map((name) => `"${name}"`).join(" | ");
+	if (`export type FileTypeIconName = ${single};`.length <= LINE_WIDTH_COLS) {
+		return ` ${single}`;
+	}
+	return `\n${names.map((name) => `\t| "${name}"`).join("\n")}`;
+}
+
+/** 地址表条目恒单行：file-icons 生成物已在 biome.json 关闭 formatter，数据行不做行宽折行。 */
+function renderUrlEntries(fileIcons) {
+	return fileIcons.map((icon) => `\t${icon.name}: "${icon.dataUri}",`);
+}
+
+const FILE_TYPE_DOC_LINES = [
+	"/** 彩色文件类型图标地址表：源 PNG 以 base64 data URI 内联，随包分发，宿主 bundler 零配置。 */",
+];
+
+function renderReactFileIcons(fileIcons) {
+	const union = renderFileTypeUnion(fileIcons.map((icon) => icon.name));
+	return `${[
+		"// 由 `pnpm gen:icons` 从 scripts/kit/file-icons/*.png 生成，勿手改；调整图标请改源文件后重新生成。",
+		'import type { CSSProperties } from "react";',
+		"",
+		`export type FileTypeIconName =${union};`,
+		"",
+		...FILE_TYPE_DOC_LINES,
+		"export const fileTypeIconUrls: Record<FileTypeIconName, string> = {",
+		...renderUrlEntries(fileIcons),
+		"};",
+		"",
+		"export interface FileTypeIconProps {",
+		"\t/** 文件类型键（见 scripts/kit/file-icons/ 源文件名）。 */",
+		"\ttype: FileTypeIconName;",
+		"\t/** 图标边长（px 或任意 CSS 长度），默认 16。 */",
+		"\tsize?: number | string;",
+		"\tclassName?: string;",
+		"\tstyle?: CSSProperties;",
+		"}",
+		"",
+		"/** 彩色固定色，不随主题变化（无 color prop）；装饰语义默认 aria-hidden，需要语义时调用方提供可访问名。 */",
+		"export function FileTypeIcon({ type, size = 16, className, style }: FileTypeIconProps) {",
+		"\treturn (",
+		"\t\t<img",
+		"\t\t\tsrc={fileTypeIconUrls[type]}",
+		"\t\t\twidth={size}",
+		"\t\t\theight={size}",
+		'\t\t\talt=""',
+		'\t\t\taria-hidden="true"',
+		"\t\t\tdraggable={false}",
+		"\t\t\tclassName={className}",
+		"\t\t\tstyle={style}",
+		"\t\t/>",
+		"\t);",
+		"}",
+	].join("\n")}\n`;
+}
+
+function renderVueFileIcons(fileIcons) {
+	const union = renderFileTypeUnion(fileIcons.map((icon) => icon.name));
+	return `${[
+		"// 由 `pnpm gen:icons` 从 scripts/kit/file-icons/*.png 生成，勿手改；调整图标请改源文件后重新生成。",
+		'import { defineComponent, h, type PropType } from "vue";',
+		"",
+		`export type FileTypeIconName =${union};`,
+		"",
+		...FILE_TYPE_DOC_LINES,
+		"export const fileTypeIconUrls: Record<FileTypeIconName, string> = {",
+		...renderUrlEntries(fileIcons),
+		"};",
+		"",
+		"/** 彩色固定色，不随主题变化（无 color prop）；装饰语义默认 aria-hidden，需要语义时调用方提供可访问名。 */",
+		"export const FileTypeIcon = defineComponent({",
+		'\tname: "FileTypeIcon",',
+		"\tprops: {",
+		"\t\ttype: { type: String as PropType<FileTypeIconName>, required: true },",
+		"\t\tsize: { type: [Number, String] as PropType<number | string>, default: 16 },",
+		"\t},",
+		"\tsetup(props) {",
+		"\t\treturn () =>",
+		'\t\t\th("img", {',
+		"\t\t\t\tsrc: fileTypeIconUrls[props.type],",
+		"\t\t\t\twidth: props.size,",
+		"\t\t\t\theight: props.size,",
+		'\t\t\t\talt: "",',
+		'\t\t\t\t"aria-hidden": "true",',
+		"\t\t\t\tdraggable: false,",
+		"\t\t\t});",
+		"\t},",
+		"});",
+	].join("\n")}\n`;
+}
+
 function jsxAttrName(name, file, tag) {
 	const mapped = JSX_ATTR_NAMES.get(name);
 	if (!mapped) throw new Error(`${file} <${tag}>：属性 ${name} 未收录 JSX 映射，请在 gen-icons.mjs 中补充`);
@@ -388,9 +514,16 @@ function renderVue(icons) {
 /** 生成两侧图标模块；write=false 时只比对磁盘内容，返回漂移文件列表。 */
 export function syncIcons({ write }) {
 	const icons = collectIcons();
+	const fileIcons = collectFileIcons();
+	const renders = {
+		react: () => renderReact(icons),
+		vue: () => renderVue(icons),
+		"react-file": () => renderReactFileIcons(fileIcons),
+		"vue-file": () => renderVueFileIcons(fileIcons),
+	};
 	const changed = [];
 	for (const { file, framework } of outputs) {
-		const text = framework === "react" ? renderReact(icons) : renderVue(icons);
+		const text = renders[framework]();
 		const current = existsSync(file) ? readFileSync(file, "utf8") : null;
 		if (current !== text) changed.push(file);
 		if (write && current !== text) {
@@ -398,7 +531,7 @@ export function syncIcons({ write }) {
 			writeFileSync(file, text);
 		}
 	}
-	return { icons: icons.length, changed };
+	return { icons: icons.length, fileIcons: fileIcons.length, changed };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -411,10 +544,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
 				console.error("运行 pnpm gen:icons 重新生成。");
 				process.exitCode = 1;
 			} else {
-				console.log(`✓ 图标生成物一致（${result.icons} 个图标）`);
+				console.log(`✓ 图标生成物一致（${result.icons} 个单色图标 + ${result.fileIcons} 个文件类型图标）`);
 			}
 		} else {
-			console.log(`已生成 ${result.icons} 个图标组件（chat-ui React + chat-ui-vue Vue）`);
+			console.log(
+				`已生成 ${result.icons} 个单色图标 + ${result.fileIcons} 个文件类型图标（chat-ui React + chat-ui-vue Vue）`,
+			);
 		}
 	} catch (error) {
 		console.error(error.message);

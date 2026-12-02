@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import type { FileTypeIconName } from "../file-icons/index.tsx";
+import { FileTypeIcon } from "../file-icons/index.tsx";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import fileCardStrings, { type FileCardStrings } from "./strings.ts";
 
@@ -22,7 +24,7 @@ function cx(...values: Array<string | false | undefined>): string {
 	return values.filter(Boolean).join(" ");
 }
 
-/** 徽标字符判定：按 MIME 与扩展名给缩写（IMG/AUD/PDF…），供本组件与产物卡共用。 */
+/** 徽标字符判定：按 MIME 与扩展名给缩写（IMG/AUD/PDF…），用于已知类型的字符徽标。 */
 export function fileIcon(name: string, type = ""): string {
 	const extension = name.includes(".") ? (name.split(".").pop()?.toUpperCase() ?? "") : "";
 	if (type.startsWith("image/") || ["PNG", "JPG", "JPEG", "GIF", "WEBP", "SVG"].includes(extension)) return "IMG";
@@ -32,6 +34,67 @@ export function fileIcon(name: string, type = ""): string {
 	if (["ZIP", "GZ", "TAR", "RAR", "7Z"].includes(extension)) return "ZIP";
 	if (["XLS", "XLSX", "CSV"].includes(extension)) return "XLS";
 	return extension.slice(0, 4) || "FILE";
+}
+
+/** 扩展名 → 彩色图标别名表：同名直配（doc/docx…），其余按通用家族归并；csv 沿用 fileIcon 的 XLS 归组。 */
+const EXT_FILE_ICONS: Record<string, FileTypeIconName> = {
+	"7z": "zip",
+	avif: "img",
+	bmp: "img",
+	cjs: "js",
+	css: "css",
+	csv: "xls",
+	doc: "doc",
+	docx: "docx",
+	flac: "audio",
+	gif: "img",
+	go: "go",
+	gz: "zip",
+	jpeg: "img",
+	jpg: "img",
+	js: "js",
+	json: "json",
+	key: "key",
+	m4a: "audio",
+	md: "md",
+	mjs: "js",
+	mkv: "video",
+	mov: "video",
+	mp3: "audio",
+	mp4: "video",
+	ogg: "audio",
+	pdf: "pdf",
+	pem: "key",
+	png: "img",
+	ppt: "ppt",
+	pptx: "pptx",
+	py: "py",
+	rar: "zip",
+	sql: "sql",
+	svg: "img",
+	tar: "zip",
+	ts: "ts",
+	tsx: "ts",
+	txt: "txt",
+	url: "url",
+	webm: "video",
+	webp: "img",
+	xls: "xls",
+	xlsx: "xlsx",
+	xml: "xml",
+	yaml: "yaml",
+	yml: "yaml",
+	zip: "zip",
+};
+
+/** 彩色文件类型判定：MIME 优先，其次扩展名（含常见别名）；无匹配返回 undefined，调用方回落 file 兜底图标。 */
+export function fileIconType(name: string, type = ""): FileTypeIconName | undefined {
+	if (type.startsWith("image/")) return "img";
+	if (type.startsWith("audio/")) return "audio";
+	if (type.startsWith("video/")) return "video";
+	if (type === "application/pdf") return "pdf";
+	const extension = name.includes(".") ? (name.split(".").pop()?.toLowerCase() ?? "") : "";
+	return EXT_FILE_ICONS[extension];
 }
 
 /** MIME 友好叫法判定：未知类型不展示占位词，交给徽标表达；词典由调用方传入。 */
@@ -53,9 +116,10 @@ export function typeLabel(type: string | undefined, strings: Pick<FileCardString
 	return undefined;
 }
 
-/** 徽标：有缩略图展示图片，否则按扩展名给字符徽标。 */
+/** 徽标：有缩略图展示图片；已知类型保留字符徽标（IMG/AUD/PDF…），未知类型回落 file 灰色空白文件图标。 */
 function FileBadge({ name, type, src }: { name: string; type?: string; src?: string }) {
 	if (src) return <img src={src} alt="" className="h-9 w-9 shrink-0 rounded object-cover" />;
+	if (!fileIconType(name, type)) return <FileTypeIcon type="file" size={36} className="shrink-0" />;
 	return (
 		<span
 			aria-hidden

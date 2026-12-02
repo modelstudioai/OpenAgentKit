@@ -109,6 +109,10 @@
       }
     },
     {
+      "includes": ["**/src/components/file-icons/*"],
+      "formatter": { "enabled": false }
+    },
+    {
       "includes": ["apps/storybook/app/globals.css"],
       "linter": {
         "rules": {

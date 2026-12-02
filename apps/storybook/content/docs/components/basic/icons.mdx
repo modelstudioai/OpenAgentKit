@@ -54,6 +54,7 @@ pnpm kit:add icons
 | `ThumbDownFilledIcon` | 占位圆形（待替换：点踩选中） | 16 |
 | `RefreshIcon` | 占位圆形（待替换：重新生成） | 16 |
 | `ChevronDownIcon` | 展开收起（向下箭头） | 16 |
+| `ChevronRightIcon` | 折叠标记（朝右箭头，展开旋转 90° 朝下；自带 40% 墨色） | 16 |
 | `CircleCheckFilledIcon` | 完成勾选（实心圆 + 对勾） | 16 |
 | `ArrowDownIcon` | 向下箭头（回底） | 16 |
 | `CodeIcon` | 占位圆形（待替换：代码） | 16 |
@@ -77,3 +78,35 @@ pnpm kit:add icons
   `currentColor`，不会自动变红。
 - 新增或调整图标：改 `scripts/kit/icons/*.svg` 后运行 `pnpm gen:icons`；`pnpm check:icons`
   在门禁守护生成物不漂移。
+
+## 彩色文件类型图标
+
+文件类型彩色图标（产物卡等固定色场景）：源 PNG 在仓库 `scripts/kit/file-icons/`，文件名即
+类型键，经 `pnpm gen:icons` 以 base64 data URI 编入 React 与 Vue 模块——copy-in 与 npm dist
+均零配置，不产生独立资产文件。图标为固定彩色，不随主题/暗色变化，因此没有 `color` prop；
+72px 源图常用展示 16-24px。生成器校验 PNG 魔数与 8KB 体积上限，超出先压缩源图。
+
+```tsx
+import { FileTypeIcon } from "@openagentpack/kit-chat-ui";
+
+<FileTypeIcon type="pdf" size={24} />
+```
+
+copy-in 接入：
+
+```bash
+pnpm kit:add file-icons
+```
+
+类型清单：`audio`、`css`、`doc`、`docx`、`file`、`go`、`img`、`js`、`json`、`key`、`md`、`pdf`、
+`ppt`、`pptx`、`py`、`sql`、`ts`、`txt`、`url`、`video`、`xls`、`xlsx`、`xml`、`yaml`、`zip`。
+其中 `file` 是灰色空白文件兜底图标：`fileIconType` 未收录的扩展名统一回落到它，不再使用文本徽标。
+
+| Prop | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `type` | `FileTypeIconName` | 必填 | 文件类型键（`scripts/kit/file-icons/` 源文件名） |
+| `size` | `number \| string` | `16` | 宽高（px 或任意 CSS 长度） |
+
+React 侧 `className`/`style` 透传到根 `<img>`；默认 `aria-hidden="true"`（装饰语义）。
+文件名到类型的扩展名映射由 file-card 的 `fileIconType` 提供（产物卡与文件卡已内置接线），
+未收录扩展回落 `file` 灰色空白文件图标。

@@ -2,7 +2,7 @@ import type { ChatMessage } from "@openagentkit/sdk/messages";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ArtifactCard, Message } from "../message/index.tsx";
-import { FileCard } from "./index.tsx";
+import { FileCard, fileIconType } from "./index.tsx";
 
 describe("文件卡片", () => {
 	// 下载依赖宿主处理器；只读转写不能伪装成可下载状态。
@@ -25,13 +25,40 @@ describe("文件卡片", () => {
 		).not.toContain("<button");
 	});
 
-	// 未知 MIME 不编造「文件」占位；类型词只认已知类型，其余交给徽标表达。
+	// 已知类型走彩色图标，未知扩展回落 file 灰色空白文件兜底图标；字符徽标只服务已知类型。
+	it("产物卡按扩展名渲染彩色图标，未知扩展回落 file 兜底图标", () => {
+		const html = renderToStaticMarkup(<ArtifactCard filename="报告.pdf" />);
+		expect(html).toContain("<img");
+		expect(html).toContain("data:image/png;base64,");
+		const fallback = renderToStaticMarkup(<ArtifactCard filename="demo.xyz" />);
+		expect(fallback).toContain("<img");
+		expect(fallback).toContain("data:image/png;base64,");
+		expect(fallback).not.toContain("XYZ");
+	});
+
+	// MIME 优先于扩展名；别名归并到家族图标，未收录扩展回落 undefined 交给调用方。
+	it("fileIconType 按 MIME 优先判定并覆盖常见别名", () => {
+		expect(fileIconType("任意.bin", "image/png")).toBe("img");
+		expect(fileIconType("曲.mpeg", "audio/mpeg")).toBe("audio");
+		expect(fileIconType("片.mkv", "video/x-matroska")).toBe("video");
+		expect(fileIconType("报告.pdf")).toBe("pdf");
+		expect(fileIconType("数据.csv")).toBe("xls");
+		expect(fileIconType("脚本.tsx")).toBe("ts");
+		expect(fileIconType("配置.yml")).toBe("yaml");
+		expect(fileIconType("密钥.pem")).toBe("key");
+		expect(fileIconType("demo.xyz")).toBeUndefined();
+		expect(fileIconType("无扩展名")).toBeUndefined();
+	});
+
+	// 未知 MIME 不编造「文件」占位；类型词只认已知类型，徽标位由 file 兜底图标表达未知。
 	it("已知类型展示类型词，未知或缺失类型不展示占位", () => {
 		expect(renderToStaticMarkup(<FileCard name="demo" type="application/pdf" />)).toContain("PDF");
 		expect(renderToStaticMarkup(<FileCard name="demo" type="audio/mpeg" />)).toContain("音频");
 		expect(renderToStaticMarkup(<FileCard name="demo" type="text/csv" />)).toContain("表格");
 		expect(renderToStaticMarkup(<FileCard name="demo.xyz" type="application/x-unknown" />)).not.toContain("文件");
-		expect(renderToStaticMarkup(<FileCard name="demo.xyz" />)).not.toContain("文件");
+		const unknown = renderToStaticMarkup(<FileCard name="demo.xyz" />);
+		expect(unknown).toContain("data:image/png;base64,");
+		expect(unknown).not.toContain("文件");
 	});
 
 	// 预览与下载必须可分别触发，不能嵌套button；加载或禁用时两条入口均不可触发。

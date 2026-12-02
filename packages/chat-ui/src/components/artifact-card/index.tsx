@@ -1,4 +1,5 @@
-import { fileIcon, typeLabel } from "../file-card/index.tsx";
+import { fileIconType, typeLabel } from "../file-card/index.tsx";
+import { FileTypeIcon } from "../file-icons/index.tsx";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import artifactCardStrings, { type ArtifactCardStrings } from "./strings.ts";
 
@@ -21,6 +22,7 @@ export function ArtifactCard({
 }) {
 	const strings = resolveStrings(artifactCardStrings, useKitLocale(), stringsOverride);
 	const typeText = typeLabel(contentType, strings);
+	const fileType = fileIconType(filename, contentType);
 	const actionClass =
 		"cursor-pointer rounded-[var(--kit-radius-xs)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
 	return (
@@ -29,9 +31,9 @@ export function ArtifactCard({
 		>
 			<span
 				aria-hidden
-				className="grid size-12 shrink-0 place-items-center rounded-[var(--kit-radius-sm)] bg-[var(--kit-artifact-icon-bg)] text-[length:var(--kit-text-caption)] font-semibold text-[var(--kit-fg-muted)]"
+				className="grid size-12 shrink-0 place-items-center rounded-[var(--kit-radius-sm)] bg-[var(--kit-artifact-icon-bg)]"
 			>
-				{fileIcon(filename, contentType)}
+				<FileTypeIcon type={fileType ?? "file"} size={24} />
 			</span>
 			<div className="flex min-w-0 flex-col gap-1">
 				<div className="flex min-w-0 items-center gap-2">
