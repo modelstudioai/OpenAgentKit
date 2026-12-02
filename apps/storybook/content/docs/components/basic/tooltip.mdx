@@ -28,6 +28,10 @@ copy-in 只复制组件源码，本组件没有额外 npm 依赖。交给 coding
 - 图标或紧凑控件的补充说明（技能菜单项描述等短文案）：悬停或键盘聚焦显示，
   不承载需要用户确认的重要信息。
 
+`anchorRef` 把定位锚点从触发器换到指定元素：触发器在面板内侧（如菜单行的截断描述）时，
+气泡会压住面板边框、箭头戳进面板；锚到行根元素后气泡浮到面板边框外侧，悬停与溢出检测仍
+留在触发器上。
+
 ## 代码演示
 
 预览使用本地状态，悬停或聚焦触发器查看气泡；演示面板内可查看源码与接入命令。
@@ -69,6 +73,7 @@ MCP 菜单同款：触发行贴近视口底缘时，气泡整体上移贴底不�
 | `side` | 气泡相对触发器的方位；贴边触发器（如锚点栏）用 `left` / `right` | `"top" \| "bottom" \| "left" \| "right"` | `"top"` |
 | `overflowOnly` | 仅当触发内容真的被截断（`scrollWidth` / `scrollHeight` 超出 client 区）才显示 | `boolean` | `false` |
 | `className` | 添加到触发器元素；`truncate` 等截断类放在这里 | `string` | — |
+| `anchorRef` | 定位锚点元素（RefObject）：提供时按它解算摆位与箭头，悬停与溢出检测仍在触发器上 | `RefObject<HTMLElement \| null>` | — |
 | `children` | 触发器内容 | `ReactNode` | 必填 |
 
 悬停与键盘聚焦都会显示（聚焦经事件冒泡，触发器包在按钮里也能触发）；离开触发器后有
@@ -84,16 +89,16 @@ MessageAnchorRail 的回合气泡（`side="left"`）、Sender 技能菜单项描
 
 ## 主题变量（Design Token）
 
-引入 `@openagentpack/kit-chat-ui/theme.css` 后使用以下冻结 token。下表列出亮色值，
-暗色由 `data-kit-theme="dark"` 使用对应色板。
+引入 `@openagentpack/kit-chat-ui/theme.css` 后使用以下冻结 token。气泡为深色样式
+（设计稿 53-6699），不随主题与外观翻转，亮暗主题取值相同。
 
-| Token | 用途 | 默认主题 | 工作区主题 |
-| --- | --- | --- | --- |
-| `--kit-surface` | 气泡底色 | `#ffffff` | `#ffffff` |
-| `--kit-border` | 气泡描边 | `#e3e6ef` | `#e5e5e5` |
-| `--kit-fg` | 气泡正文 | `#101322` | `#171717` |
-| `--kit-shadow` | 气泡阴影 | `0 8px 28px rgb(16 19 34 / 8%)` | `0 4px 20px rgb(23 23 23 / 6%), 0 1px 4px rgb(23 23 23 / 4%)` |
+| Token | 用途 | 值 |
+| --- | --- | --- |
+| `--kit-tooltip-bg` | 气泡底色与箭头 | `#1f1f27` |
+| `--kit-tooltip-fg` | 气泡正文 | `#ffffff` |
+| `--kit-tooltip-shadow` | 气泡阴影 | `0 8px 24px rgb(0 0 0 / 25%)` |
 
-圆角走 `--kit-radius-sm`，文字档位为 `--kit-text-caption`；入场动效消费
+圆角走 `--kit-radius-sm`，文字档位为 `--kit-text-label` / `--kit-leading-label`（13px/22px）；
+箭头所在边的内边距为 20px（给菱形让位），气泡与触发器间隙 12px。入场动效消费
 `--kit-animate-overlay-in`，`prefers-reduced-motion` 下自动关闭。更多主题配置见
 [组件总览](/docs/components#主题)。

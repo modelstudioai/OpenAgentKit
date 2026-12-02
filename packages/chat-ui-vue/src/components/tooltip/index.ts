@@ -1,13 +1,13 @@
-import { type CSSProperties, defineComponent, h, nextTick, onUnmounted, ref, Teleport, watch } from "vue";
+import { type CSSProperties, defineComponent, h, nextTick, onUnmounted, type PropType, ref, Teleport, watch } from "vue";
 import { useKitPortalContainer } from "../kit-portal/index.ts";
 
 export type TooltipSide = "top" | "bottom" | "left" | "right";
 
-const GAP_PX = 8;
+const GAP_PX = 12;
 const VIEWPORT_MARGIN_PX = 8;
 const HIDE_DELAY_MS = 150;
-/** 箭头中心距气泡两端的最小内缩：留出圆角（radius-sm 9-10px）与菱形（size-2，旋转 45° 后
- * 沿气泡边缘方向半展幅约 5.7px），不骑到圆角上。 */
+/** 箭头中心距气泡两端的最小内缩：留出圆角（radius-sm 9-10px）与菱形（size-2.5，旋转 45° 后
+ * 沿气泡边缘方向半展幅约 7.1px），不骑到圆角上。 */
 const ARROW_INSET_PX = 16;
 
 const SIDE_TRANSFORMS: Record<TooltipSide, string> = {
@@ -34,8 +34,8 @@ function anchorPoint(side: TooltipSide, rect: DOMRect): { left: number; top: num
  * （top/bottom 方位）或上缘（left/right 方位）的距离。 */
 export type TooltipPose = { transform: string; arrowOffset: number };
 
-/** 箭头菱形的定位：相对气泡 padding 盒，-5 = 1px 描边 + 半个菱形，使菱形中心恰好落在描边线上，
- * 内半被气泡底色盖住描边、外半朝触发器凸出约 5.7px。 */
+/** 箭头菱形的定位：相对气泡 padding 盒，-5 = 半个 10px 方块（size-2.5），旋转 45° 后菱形中心
+ * 恰好落在气泡边缘线上，外半朝触发器凸出约 7.1px，内半隐入同色气泡。 */
 function arrowStyle(side: TooltipSide, offset: number): CSSProperties {
 	switch (side) {
 		case "top":
@@ -49,12 +49,13 @@ function arrowStyle(side: TooltipSide, offset: number): CSSProperties {
 	}
 }
 
-/** 箭头贴附的气泡边缘与朝外的两条描边（旋转 45° 后对应原方块的两条边，颜色随气泡描边）。 */
-const ARROW_EDGE_CLASSES: Record<TooltipSide, string> = {
-	top: "border-b border-r",
-	bottom: "border-t border-l",
-	left: "border-t border-r",
-	right: "border-b border-l",
+/** 气泡内层内边距（设计稿 53-6699「12px 16px 12px 20px」按方位旋转）：箭头所在边 20px 给
+ * 凸入气泡的菱形让位，同轴对侧 16px，垂直轴上下 12px。 */
+const CONTENT_PADDING_CLASSES: Record<TooltipSide, string> = {
+	top: "px-4 pt-3 pb-5",
+	bottom: "px-4 pt-5 pb-3",
+	left: "py-3 pl-4 pr-5",
+	right: "py-3 pl-5 pr-4",
 };
 
 /** 按方位解算气泡位移与箭头偏移：贴边触发器的居中/侧摆位会把气泡推出屏幕，用实测尺寸整体
@@ -102,16 +103,21 @@ export function resolveTransform(
 	};
 }
 
-/** 轻量 tooltip：触发器内联，气泡 Teleport 到宿主容器（未配置 Provider 时为 body）；离开有 150ms 宽限期，可移入气泡。
- * 气泡分两层：外层壳承载定位、描边、圆角、阴影与箭头；内层承载滚动（overflow 会裁掉负偏移的箭头，
+/** 轻量 tooltip：触发器内联，气泡 Teleport 到宿主容器（未配置 Provider 时为 body）；气泡 UI 按设计稿
+ * 53-6699 深色气泡还原，不随主题翻转，箭头为同色旋转方块。离开触发器有 150ms 宽限期，可移入气泡。
+ * 气泡分两层：外层壳承载定位、深色底、圆角、阴影与箭头；内层承载滚动（overflow 会裁掉负偏移的箭头，
  * 不能同层）。挂载后实测尺寸解算摆位与箭头，贴边或视口底缘的触发器不再把气泡裁出屏幕——气泡
- * 整体平移进安全区，箭头保持对准触发器。 */
+ * 整体平移进安全区，箭头保持对准触发器。anchorRef 把定位锚点从触发器换到指定元素——触发器在
+ * 面板内侧（如菜单行的截断描述）时，气泡会压住面板边框、箭头戳进面板；锚到行根元素后气泡浮到
+ * 面板边框外侧，悬停与溢出检测仍留在触发器上。 */
 export const Tooltip = defineComponent({
 	name: "Tooltip",
 	props: {
 		side: { type: String as () => TooltipSide, default: "top" },
 		overflowOnly: { type: Boolean, default: false },
 		className: { type: String, default: undefined },
+		/** 定位锚点元素（Vue ref 或 { value } 形状）：提供时按它解算摆位与箭头，悬停与溢出检测仍在触发器上。 */
+		anchorRef: { type: Object as PropType<{ value: HTMLElement | null }>, default: undefined },
 	},
 	setup(props, { slots }) {
 		const trigger = ref<HTMLSpanElement | null>(null);
@@ -132,7 +138,8 @@ export const Tooltip = defineComponent({
 			)
 				return;
 			pose.value = { transform: SIDE_TRANSFORMS[props.side], arrowOffset: 0 };
-			coords.value = anchorPoint(props.side, element.getBoundingClientRect());
+			const anchor = props.anchorRef?.value ?? element;
+			coords.value = anchorPoint(props.side, anchor.getBoundingClientRect());
 		};
 		const hide = () => {
 			coords.value = null;
@@ -197,7 +204,7 @@ export const Tooltip = defineComponent({
 										onMouseenter: show,
 										onMouseleave: scheduleHide,
 										class:
-											"pointer-events-auto fixed z-[9999] w-max max-w-100 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-surface)] shadow-[var(--kit-shadow)] [animation:var(--kit-animate-overlay-in)]",
+											"pointer-events-auto fixed z-[9999] w-max max-w-80 rounded-[var(--kit-radius-sm)] bg-[var(--kit-tooltip-bg)] shadow-[var(--kit-tooltip-shadow)] [animation:var(--kit-animate-overlay-in)]",
 										style: {
 											left: `${coords.value.left}px`,
 											top: `${coords.value.top}px`,
@@ -207,14 +214,13 @@ export const Tooltip = defineComponent({
 									[
 										h("span", {
 											ariaHidden: true,
-											class: `absolute size-2 rotate-45 border border-[var(--kit-border)] bg-[var(--kit-surface)] ${ARROW_EDGE_CLASSES[props.side]}`,
+											class: "absolute size-2.5 rotate-45 bg-[var(--kit-tooltip-bg)]",
 											style: arrowStyle(props.side, pose.value.arrowOffset),
 										}),
 										h(
 											"span",
 											{
-												class:
-													"block max-h-80 overflow-y-auto rounded-[inherit] px-3 py-2 text-start text-[length:var(--kit-text-caption)] break-words text-[var(--kit-fg)]",
+												class: `block max-h-80 overflow-y-auto rounded-[inherit] ${CONTENT_PADDING_CLASSES[props.side]} text-start text-[length:var(--kit-text-label)] leading-[var(--kit-leading-label)] whitespace-pre-wrap break-words text-[var(--kit-tooltip-fg)]`,
 											},
 											slots.content?.(),
 										),

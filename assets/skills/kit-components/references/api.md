@@ -1593,7 +1593,7 @@ export function SessionList({ sessions, activeId, activeStatus, onSelect, menu, 
 - 浮层可悬停，外部滚动或调整窗口时隐藏，超过最大高度可在内部滚动，仅在客户端渲染。
 
 ```ts
-export function Tooltip({ content, side, overflowOnly, className, children, }: { content?: ReactNode; side?: TooltipSide; overflowOnly?: boolean; className?: string; children: ReactNode; }): JSX.Element;
+export function Tooltip({ content, side, overflowOnly, className, anchorRef, children, }: { content?: ReactNode; side?: TooltipSide; overflowOnly?: boolean; className?: string; anchorRef?: RefObject<HTMLElement | null>; children: ReactNode; }): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
@@ -1602,9 +1602,10 @@ export function Tooltip({ content, side, overflowOnly, className, children, }: {
 | `side` | 否 | `TooltipSide \| undefined` |
 | `overflowOnly` | 否 | `boolean \| undefined` |
 | `className` | 否 | `string \| undefined` |
+| `anchorRef` | 否 | `RefObject<HTMLElement \| null> \| undefined` |
 | `children` | 是 | `ReactNode` |
 
-<!-- source-sha256: 749a71ae00b83e9e22b6cc6f7c38d733ae2dea855faeb3d16a6df282cbb1e6b7; doc-sha256: d751de19c37ed97d02d5bec3c0b2fcee17b009fe7610b1e4e21f9fb00552c8e2 -->
+<!-- source-sha256: 7507747248d4521f2969a74c2bde726239cb28c993f751a95ddce340f4149ea0; doc-sha256: 0af05d15a3076ffd6565ecb8948971112ae71eb59490bc085b82b55248fb6be1 -->
 
 ## Menu
 
@@ -2115,7 +2116,7 @@ export function Suggestion<T = unknown>({ items, value, caret, trigger, filter, 
 | `classNames` | 否 | `Partial<Record<SuggestionSemantic, string>> \| undefined` |
 | `strings` | 否 | `Partial<SuggestionStrings> \| undefined` |
 
-<!-- source-sha256: e3984b72fbb278efa264893ef37a31677c97dc779e550231bc5a1dfa00ae0391; doc-sha256: f320870970c84a798596399d8c6fc4e526493f31c70f26c3b25195fbaa3d8201 -->
+<!-- source-sha256: cde8ef6e8015419832cf95838b41dcc070817623d8b2d197a0d13b59be55bc2f; doc-sha256: f320870970c84a798596399d8c6fc4e526493f31c70f26c3b25195fbaa3d8201 -->
 
 ## ToolApprovalCard
 

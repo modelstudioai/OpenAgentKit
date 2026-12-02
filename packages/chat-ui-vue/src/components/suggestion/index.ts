@@ -1,5 +1,6 @@
 import { computed, defineComponent, h, type PropType, ref, type VNode } from "vue";
 import { resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
+import { Tooltip } from "../tooltip/index.ts";
 import suggestionStrings, { type SuggestionStrings } from "./strings.ts";
 
 export { type SuggestionStrings, suggestionStrings };
@@ -157,14 +158,19 @@ export const Suggestion = defineComponent({
 									{ class: "px-2 py-1 text-[length:var(--kit-text-meta)] text-[var(--kit-fg-muted)]" },
 									strings.value.shortcut,
 								),
-								...filtered.value.map((item, index) =>
-									h(
+								...filtered.value.map((item, index) => {
+									const rowAnchor = { value: null as HTMLElement | null };
+									return h(
 										"div",
 										{
 											id: `kit-suggestion-${triggerQuery.value?.start ?? 0}-${index}`,
 											key: `${item.value}:${index}`,
 											role: "option",
 											tabindex: -1,
+											// 锚到行根元素：描述 span 在列表内缩（p-1 + px-2.5），直接锚它会让气泡压住弹层边框
+											ref: (el) => {
+												rowAnchor.value = el instanceof HTMLElement ? el : null;
+											},
 											"aria-selected": index === highlighted.value,
 											class: `flex cursor-pointer items-center gap-2 rounded-[var(--kit-radius-sm)] px-2.5 py-1.5 text-[length:var(--kit-text-label)] ${index === highlighted.value ? "bg-[var(--kit-bg-subtle)]" : ""}`,
 											onMousemove: () => {
@@ -177,17 +183,23 @@ export const Suggestion = defineComponent({
 											h("span", { class: "min-w-0 flex-1 truncate" }, item.label),
 											item.description
 												? h(
-														"span",
+														Tooltip,
 														{
-															class:
+															side: "right",
+															overflowOnly: true,
+															anchorRef: rowAnchor,
+															className:
 																"min-w-0 max-w-40 truncate text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]",
 														},
-														item.description,
+														{
+															default: () => item.description,
+															content: () => item.description,
+														},
 													)
 												: null,
 										],
-									),
-								),
+									);
+								}),
 							]),
 						],
 					)

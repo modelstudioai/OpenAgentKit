@@ -52,6 +52,11 @@
 	--kit-shadow: 0 8px 28px rgb(16 19 34 / 8%);
 	/* 搜索弹窗悬浮阴影（设计稿 252:29829 渲染态三层逐值取色 #363649）。 */
 	--kit-shadow-modal: 0 12px 32px rgb(54 54 73 / 12%), 0 12px 60px rgb(54 54 73 / 8%), 0 0 1px rgb(54 54 73 / 4%);
+	/* Tooltip 深色气泡（设计稿 53-6699 ItemTip 定稿，2026-12-02 拍板组件化）：黑底白字，
+	   不随主题与外观翻转；暗色下近黑气泡靠亮字与阴影保持可读。 */
+	--kit-tooltip-bg: #1f1f27;
+	--kit-tooltip-fg: #ffffff;
+	--kit-tooltip-shadow: 0 8px 24px rgb(0 0 0 / 25%);
 	/* 语义补充：默认沿用既有外观，员工端可单独覆盖。 */
 	--kit-surface: var(--kit-bg);
 	--kit-nav-active: var(--kit-user-bubble);

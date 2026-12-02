@@ -1,14 +1,25 @@
-import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+	type CSSProperties,
+	type ReactNode,
+	type RefObject,
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { useKitPortalContainer } from "../kit-portal/index.tsx";
 
 export type TooltipSide = "top" | "bottom" | "left" | "right";
 
-/** 气泡与触发器的间隙、气泡距视口边缘的安全边距（px）。 */
-const GAP_PX = 8;
+/** 气泡与触发器的间隙、气泡距视口边缘的安全边距（px）。间隙取设计稿 53-6699 条目 tooltip 的
+ * 12px：菱形凸出约 7.1px 后，箭尖仍悬在触发器前方的空隙里——面板内侧触发器（行锚点）时
+ * 箭尖停在面板边框外侧，不压边框。 */
+const GAP_PX = 12;
 const VIEWPORT_MARGIN_PX = 8;
-/** 箭头中心距气泡两端的最小内缩：留出圆角（radius-sm 9-10px）与菱形（size-2，旋转 45° 后
- * 沿气泡边缘方向半展幅约 5.7px），不骑到圆角上。 */
+/** 箭头中心距气泡两端的最小内缩：留出圆角（radius-sm 9-10px）与菱形（size-2.5，旋转 45° 后
+ * 沿气泡边缘方向半展幅约 7.1px），不骑到圆角上。 */
 const ARROW_INSET_PX = 16;
 
 const SIDE_TRANSFORMS: Record<TooltipSide, string> = {
@@ -38,8 +49,8 @@ function anchorPoint(side: TooltipSide, rect: DOMRect): { left: number; top: num
  * （top/bottom 方位）或上缘（left/right 方位）的距离。 */
 export type TooltipPose = { transform: string; arrowOffset: number };
 
-/** 箭头菱形的定位：相对气泡 padding 盒，-5 = 1px 描边 + 半个菱形，使菱形中心恰好落在描边线上，
- * 内半被气泡底色盖住描边、外半朝触发器凸出约 5.7px。 */
+/** 箭头菱形的定位：相对气泡 padding 盒，-5 = 半个 10px 方块（size-2.5），旋转 45° 后菱形中心
+ * 恰好落在气泡边缘线上，外半朝触发器凸出约 7.1px，内半隐入同色气泡。 */
 function arrowStyle(side: TooltipSide, offset: number): CSSProperties {
 	switch (side) {
 		case "top":
@@ -53,12 +64,13 @@ function arrowStyle(side: TooltipSide, offset: number): CSSProperties {
 	}
 }
 
-/** 箭头贴附的气泡边缘与朝外的两条描边（旋转 45° 后对应原方块的两条边，颜色随气泡描边）。 */
-const ARROW_EDGE_CLASSES: Record<TooltipSide, string> = {
-	top: "border-b border-r",
-	bottom: "border-t border-l",
-	left: "border-t border-r",
-	right: "border-b border-l",
+/** 气泡内层内边距（设计稿 53-6699「12px 16px 12px 20px」按方位旋转）：箭头所在边 20px 给
+ * 凸入气泡的菱形让位，同轴对侧 16px，垂直轴上下 12px。 */
+const CONTENT_PADDING_CLASSES: Record<TooltipSide, string> = {
+	top: "px-4 pt-3 pb-5",
+	bottom: "px-4 pt-5 pb-3",
+	left: "py-3 pl-4 pr-5",
+	right: "py-3 pl-5 pr-4",
 };
 
 /** 按方位解算气泡的最终位移与箭头偏移：贴边触发器（如侧栏行、锚点栏）的居中/侧摆位会把
@@ -107,21 +119,24 @@ export function resolveTransform(
 	};
 }
 
-/** 轻量 tooltip（参照 playground 的同名组件）：触发器内联渲染（className 透传，截断类由调用方
+/** 轻量 tooltip（参照 playground 的同名组件，气泡 UI 按设计稿 53-6699 深色气泡还原）：触发器内联渲染（className 透传，截断类由调用方
  * 放在这里），气泡 portal 到宿主容器（未配置 Provider 时为 body）并用 position:fixed 定位，不受滚动容器 overflow 裁剪。
- * 气泡分两层：外层壳承载定位、描边、圆角、阴影与箭头；内层承载滚动（overflow 会裁掉负偏移的
+ * 气泡分两层：外层壳承载定位、深色底、圆角、阴影与箭头；内层承载滚动（overflow 会裁掉负偏移的
  * 箭头，不能同层）。气泡宽度按内容解算（w-max）：fixed + width:auto 会向 left 到视口右缘的剩余
  * 空间收缩，贴边触发器（如锚点栏）会被压成几十像素窄条，所以再用 max-w 封顶；挂载后实测尺寸
  * 解算摆位与箭头（resolveTransform），贴边或视口底缘的触发器不再把气泡裁出屏幕——气泡整体
  * 平移进安全区，箭头保持对准触发器。overflowOnly 时仅当内容真的被截断（scrollWidth/scrollHeight
  * 超出 client 区）才显示，未溢出的文本不出提示；false 时悬停/聚焦即显示。气泡可悬停进入
  * （离开触发器有短暂宽限），页面滚动或窗口缩放时收起，避免 fixed 气泡停在过期位置；气泡自身
- * 滚动不收起，内容超过最大高度时在气泡内滚动。 */
+ * 滚动不收起，内容超过最大高度时在气泡内滚动。anchorRef 把定位锚点从触发器换到指定元素——
+ * 触发器在面板内侧（如菜单行的截断描述）时，气泡会压住面板边框、箭头戳进面板；锚到行根元素
+ * 后气泡浮到面板边框外侧，悬停与溢出检测仍留在触发器上。 */
 export function Tooltip({
 	content,
 	side = "top",
 	overflowOnly = false,
 	className,
+	anchorRef,
 	children,
 }: {
 	content?: ReactNode;
@@ -130,6 +145,8 @@ export function Tooltip({
 	/** 只在触发内容溢出被截断时显示（文字省略提示）。 */
 	overflowOnly?: boolean;
 	className?: string;
+	/** 定位锚点元素：提供时按它解算摆位与箭头，悬停与溢出检测仍在本组件触发器上。 */
+	anchorRef?: RefObject<HTMLElement | null>;
 	children: ReactNode;
 }) {
 	const triggerRef = useRef<HTMLSpanElement>(null);
@@ -147,8 +164,8 @@ export function Tooltip({
 		if (overflowOnly && trigger.scrollWidth <= trigger.clientWidth && trigger.scrollHeight <= trigger.clientHeight)
 			return;
 		setPose({ transform: SIDE_TRANSFORMS[side], arrowOffset: 0 });
-		setCoords(anchorPoint(side, trigger.getBoundingClientRect()));
-	}, [content, overflowOnly, side]);
+		setCoords(anchorPoint(side, (anchorRef?.current ?? trigger).getBoundingClientRect()));
+	}, [anchorRef, content, overflowOnly, side]);
 
 	const hide = useCallback(() => setCoords(null), []);
 
@@ -202,15 +219,17 @@ export function Tooltip({
 							role="tooltip"
 							onMouseEnter={show}
 							onMouseLeave={scheduleHide}
-							className="pointer-events-auto fixed z-[9999] w-max max-w-100 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-surface)] shadow-[var(--kit-shadow)] [animation:var(--kit-animate-overlay-in)]"
+							className="pointer-events-auto fixed z-[9999] w-max max-w-80 rounded-[var(--kit-radius-sm)] bg-[var(--kit-tooltip-bg)] shadow-[var(--kit-tooltip-shadow)] [animation:var(--kit-animate-overlay-in)]"
 							style={{ left: coords.left, top: coords.top, transform: pose.transform }}
 						>
 							<span
 								aria-hidden
-								className={`absolute size-2 rotate-45 border border-[var(--kit-border)] bg-[var(--kit-surface)] ${ARROW_EDGE_CLASSES[side]}`}
+								className="absolute size-2.5 rotate-45 bg-[var(--kit-tooltip-bg)]"
 								style={arrowStyle(side, pose.arrowOffset)}
 							/>
-							<span className="block max-h-80 overflow-y-auto rounded-[inherit] px-3 py-2 text-start text-[length:var(--kit-text-caption)] break-words text-[var(--kit-fg)]">
+							<span
+								className={`block max-h-80 overflow-y-auto rounded-[inherit] ${CONTENT_PADDING_CLASSES[side]} text-start text-[length:var(--kit-text-label)] leading-[var(--kit-leading-label)] whitespace-pre-wrap break-words text-[var(--kit-tooltip-fg)]`}
+							>
 								{content}
 							</span>
 						</span>,
