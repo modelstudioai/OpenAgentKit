@@ -16,6 +16,7 @@
       "extraFiles": ["src/components/chat/strings.ts"]
     },
     "kit-i18n": { "file": "src/components/kit-i18n/index.ts", "deps": [] },
+    "kit-portal": { "file": "src/components/kit-portal/index.tsx", "deps": [] },
     "sender": {
       "file": "src/components/sender/index.tsx",
       "deps": ["kit-i18n"],
@@ -31,9 +32,9 @@
       "deps": ["kit-i18n"],
       "extraFiles": ["src/components/suggestion/strings.ts"]
     },
-    "tooltip": { "file": "src/components/tooltip/index.tsx", "deps": [] },
-    "menu": { "file": "src/components/menu/index.tsx", "deps": [], "npmDependencies": ["@radix-ui/react-dropdown-menu"] },
-    "cascade-menu": { "file": "src/components/cascade-menu/index.tsx", "deps": ["menu"], "npmDependencies": ["@radix-ui/react-dropdown-menu"] },
+    "tooltip": { "file": "src/components/tooltip/index.tsx", "deps": ["kit-portal"] },
+    "menu": { "file": "src/components/menu/index.tsx", "deps": ["kit-portal"], "npmDependencies": ["@radix-ui/react-dropdown-menu"] },
+    "cascade-menu": { "file": "src/components/cascade-menu/index.tsx", "deps": ["menu", "kit-portal"], "npmDependencies": ["@radix-ui/react-dropdown-menu"] },
     "icon-stack": { "file": "src/components/icon-stack/index.tsx", "deps": [] },
     "icons": { "file": "src/components/icons/index.tsx", "deps": [] },
     "pill-button": { "file": "src/components/pill-button/index.tsx", "deps": [] },
@@ -59,7 +60,7 @@
     },
     "execution-group": {
       "file": "src/components/process/execution-group/index.tsx",
-      "deps": ["kit-i18n", "reasoning-block", "tool-call-card"],
+      "deps": ["kit-i18n", "icons", "reasoning-block", "tool-call-card"],
       "extraFiles": ["src/components/process/execution-group/strings.ts"]
     },
     "sub-agent-card": {
@@ -69,11 +70,11 @@
     },
     "sub-agent-panel": {
       "file": "src/components/process/sub-agent-panel/index.tsx",
-      "deps": ["kit-i18n", "sub-agent-card"],
+      "deps": ["kit-i18n", "icons", "sub-agent-card"],
       "extraFiles": ["src/components/process/sub-agent-panel/strings.ts"],
       "npmDependencies": ["@radix-ui/react-dialog"]
     },
-    "process-step": { "file": "src/components/process/step/index.tsx", "deps": [] },
+    "process-step": { "file": "src/components/process/step/index.tsx", "deps": ["icons"] },
     "tool-call-card": {
       "file": "src/components/process/tool-call-card/index.tsx",
       "deps": ["kit-i18n", "process-step", "tool-summary", "markdown", "code-highlighter"],
@@ -105,9 +106,10 @@
     },
     "file-card": {
       "file": "src/components/file-card/index.tsx",
-      "deps": ["kit-i18n"],
+      "deps": ["kit-i18n", "file-icons"],
       "extraFiles": ["src/components/file-card/strings.ts"]
     },
+    "file-icons": { "file": "src/components/file-icons/index.tsx", "deps": [] },
     "code-highlighter": {
       "file": "src/components/code-highlighter/index.tsx",
       "deps": ["kit-i18n", "actions", "icons"],
@@ -132,7 +134,7 @@
     },
     "session-search": {
       "file": "src/components/session-search/index.tsx",
-      "deps": ["kit-i18n", "states"],
+      "deps": ["kit-i18n", "states", "kit-portal"],
       "extraFiles": ["src/components/session-search/strings.ts"],
       "npmDependencies": ["@radix-ui/react-dialog"]
     },
@@ -152,7 +154,7 @@
     "chrome": { "file": "src/components/chrome/index.ts", "deps": ["agent-header", "confirm-dialog", "status-indicator", "thread-panel", "states"], "npmDependencies": ["@radix-ui/react-alert-dialog"] },
     "artifact-card": {
       "file": "src/components/artifact-card/index.tsx",
-      "deps": ["file-card"],
+      "deps": ["file-card", "file-icons"],
       "extraFiles": ["src/components/artifact-card/strings.ts"]
     },
     "message-list": {
@@ -220,7 +222,7 @@
     },
     "tool-approval-card": {
       "file": "src/components/tool-approval-card/index.tsx",
-      "deps": ["kit-i18n"],
+      "deps": ["kit-i18n", "icons"],
       "extraFiles": ["src/components/tool-approval-card/strings.ts"]
     },
     "tool-approval-group": {

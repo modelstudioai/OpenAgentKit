@@ -52,8 +52,13 @@ export { CodeHighlighter, type CodeHighlighterProps } from "./components/code-hi
 export { type CodeHighlighterStrings, codeHighlighterStrings } from "./components/code-highlighter/strings.ts";
 export { type ConfirmDialogStrings, confirmDialogStrings } from "./components/confirm-dialog/strings.ts";
 export { type ErrorStateStrings, errorStateStrings } from "./components/error-state/strings.ts";
-export { FileCard, type FileCardProps } from "./components/file-card/index.tsx";
+export { FileCard, type FileCardProps, fileIconType } from "./components/file-card/index.tsx";
 export { type FileCardStrings, fileCardStrings } from "./components/file-card/strings.ts";
+export {
+	FileTypeIcon,
+	type FileTypeIconName,
+	fileTypeIconUrls,
+} from "./components/file-icons/index.tsx";
 export { IconStack } from "./components/icon-stack/index.tsx";
 export {
 	BookIcon,
@@ -83,6 +88,10 @@ export {
 	useKitLocale,
 	useKitStrings,
 } from "./components/kit-i18n/index.ts";
+export {
+	KitPortalProvider,
+	useKitPortalContainer,
+} from "./components/kit-portal/index.tsx";
 export {
 	Layout,
 	type LayoutAsideControls,

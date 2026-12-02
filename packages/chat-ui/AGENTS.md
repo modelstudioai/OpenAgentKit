@@ -9,6 +9,9 @@
   执行过程组件位于 `components/process/`。
 - `src/components/icons/`：图标组件，由 `pnpm gen:icons` 从 `scripts/kit/icons/*.svg` 生成，
   不手改生成物；调整图标先改源文件再重新生成。
+- `src/components/file-icons/`：彩色文件类型图标，由 `pnpm gen:icons` 从
+  `scripts/kit/file-icons/*.png` 以 base64 内联生成，不手改生成物；该目录豁免 biome formatter，
+  以生成器输出为准。
 - `src/index.ts`：公开导出；`registry.json`：复制入口、文件及依赖闭包。
 - `src/theme.css`：冻结视觉 token、外观、动效与 reduced-motion。
 - `src/components/kit-i18n/`：语言 Context 与词典合并；组件文案放同目录 `strings.ts`
