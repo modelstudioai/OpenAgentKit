@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type SessionEvent, type SseFrame, sessionStatusOf } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import type { GatewaySessionInfo } from "../src/gateway/types.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { testConfig } from "./helpers/config.ts";
 import { createKitServices } from "./helpers/services.ts";
 import { seedUsageMember } from "./helpers/usage-member.ts";
 
@@ -41,7 +41,7 @@ async function setup(reuseAcrossTurns = false) {
 	cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
 	const db = await openDatabase(directory);
 	cleanups.push(() => db.close());
-	const services = createKitServices(loadConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory }), db);
+	const services = createKitServices(testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory }), db);
 	const now = new Date().toISOString();
 	await seedUsageMember(
 		db,

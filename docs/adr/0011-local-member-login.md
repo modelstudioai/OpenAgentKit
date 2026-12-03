@@ -1,7 +1,7 @@
 # ADR-0011：默认成员登录与可撤销身份
 
-> 状态更新：[ADR-0032](./0032-keycloak-member-oidc.md) 增加可选的 Keycloak OIDC 模式。
-> ADR-0032 的「统一 Kit 成员会话」状态更新替代下文固定八小时、网页存储及 Bearer 传输的约定。
+> [ADR-0032](./0032-keycloak-member-oidc.md) 的状态更新规定同时启用 Kit 密码和 Keycloak 企业登录，
+> 并替代下文对登录模式、固定八小时、网页存储及 Bearer 传输的约定。
 
 ## 背景
 

@@ -1,5 +1,5 @@
 import { Controller, Inject } from "@nestjs/common";
-import { BRANDING_LOGO_PATH, KitAuthConfigSchema, PROTOCOL_VERSION } from "@openagentkit/sdk/protocol";
+import { BRANDING_LOGO_PATH, KitServerAuthConfigSchema, PROTOCOL_VERSION } from "@openagentkit/sdk/protocol";
 import type { ServerConfig } from "../config.ts";
 import type { KitRequest } from "../http/request.ts";
 import { defineRoute, KitInput, KitRoute } from "../http/routes.ts";
@@ -33,7 +33,7 @@ const getApiConfigRoute = defineRoute({
 							apiBaseUrl: z.string(),
 							protocolVersion: z.string(),
 							gateway: z.enum(["sdk", "mock"]),
-							auth: KitAuthConfigSchema,
+							auth: KitServerAuthConfigSchema,
 							capabilities: z.object({
 								streaming: z.boolean(),
 								fileUpload: z.boolean(),
@@ -104,19 +104,15 @@ export class MetaController {
 	async getApiConfig(@KitInput() request: KitRequest<typeof getApiConfigRoute>) {
 		const origin = this.config.publicBaseUrl;
 		const { authMode, oidc, passwordLogin } = this.config;
-		const auth = KitAuthConfigSchema.parse({
+		const auth = KitServerAuthConfigSchema.parse({
 			mode: authMode,
 			passwordLogin,
-			...(oidc
-				? {
-						oidc: {
-							issuer: oidc.issuer,
-							clientId: oidc.clientId,
-							adminUsersUrl: oidc.adminUsersUrl,
-							...(oidc.clientType === "confidential" ? { clientType: oidc.clientType } : {}),
-						},
-					}
-				: {}),
+			oidc: {
+				issuer: oidc.issuer,
+				clientId: oidc.clientId,
+				adminUsersUrl: oidc.adminUsersUrl,
+				...(oidc.clientType === "confidential" ? { clientType: oidc.clientType } : {}),
+			},
 		});
 		const branding = await this.brandingService.publicView();
 		return request.json(

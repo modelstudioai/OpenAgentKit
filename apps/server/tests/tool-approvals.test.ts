@@ -3,16 +3,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ToolApprovalsResponse } from "@openagentkit/sdk/protocol";
 import { describe, expect, it, vi } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
+import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
 import { createKitServices } from "./helpers/services.ts";
 
-const headers = { "content-type": "application/json", "x-kit-protocol-version": "3.0.0", cookie: "kit_subject=owner" };
+const headers = { "content-type": "application/json", "x-kit-protocol-version": "3.0.0", ...employeeHeaders("owner") };
 async function setup(text = "approval") {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-approval-"));
 	const services = createKitServices(
-		loadConfig({ KIT_GATEWAY: "mock", KIT_AUTH_MODE: "anonymous", KIT_DATA_DIR: dataDir, ADMIN_TOKEN: "test" }),
+		routeTestConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dataDir, ADMIN_TOKEN: "test" }),
 		await openDatabase(dataDir),
 	);
 	await services.catalog.upsert({ slug: "assistant", display_name: "Assistant", remote_agent_id: "mock" });
@@ -92,7 +92,7 @@ describe("工具审批协议与归属", () => {
 	it("真实存在的会话对他人返回 404，过期批次和未知调用拒绝，拒绝原因限制 200 字", async () => {
 		const { app, path, list, decide } = await setup();
 		const state = await list();
-		const other = { ...headers, cookie: "kit_subject=other" };
+		const other = { ...headers, ...employeeHeaders("other") };
 		expect((await app.request(`${path}/tool-approvals`, { headers: other })).status).toBe(404);
 		expect((await decide({ batch_id: state.batch_id, call_id: "call_read", result: "allow" }, other)).status).toBe(404);
 		expect((await decide({ batch_id: "expired", call_id: "call_read", result: "allow" })).status).toBe(409);

@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AttachmentRef } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
+import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
 import { createKitServices } from "./helpers/services.ts";
 
 const cleanup: (() => void)[] = [];
@@ -21,9 +21,8 @@ async function setup() {
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
 	const db = await openDatabase(dataDir);
 	cleanup.push(() => db.close());
-	const config = loadConfig({
+	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
-		KIT_AUTH_MODE: "anonymous",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "admin-token",
 	});
@@ -47,7 +46,7 @@ async function setup() {
 	const session = (files: AttachmentRef[] = []) =>
 		app.request("/api/kit/sessions", {
 			method: "POST",
-			headers: { ...json, cookie: "kit_subject=member-one" },
+			headers: { ...json, ...employeeHeaders("member-one") },
 			body: JSON.stringify({ agent_slug: "files-agent", files }),
 		});
 	return { app, services, upload, create, update, session, dataDir, config };
@@ -123,7 +122,7 @@ describe("上架目录的共享文件白名单", () => {
 		expect(createRemote).not.toHaveBeenCalled();
 		const deniedDownload = await app.request(
 			`/api/kit/files/${shared.file_id}/download?session_id=${body.data.session_id}`,
-			{ headers: { cookie: "kit_subject=member-one" } },
+			{ headers: employeeHeaders("member-one") },
 		);
 		expect(deniedDownload.status).toBe(404);
 		expect((await update({ files: [] })).status).toBe(200);

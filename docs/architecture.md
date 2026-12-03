@@ -38,7 +38,7 @@ production，不复制旧文件，也不跟随壳层 `KIT_ENV`。合并结果传
 `KIT_ENV_FILE=off` 或父进程已装入环境时不再读取。除 `KIT_ENV=development` 外，`ADMIN_TOKEN=change-me` 会退出。
 开发启动若发现升级前包目录中的 `kit.sqlite` 与本次打开的目录不同，打印两处路径，不搬动数据库。生产启动不提示。
 
-配置 Keycloak 时，员工端同时提供 Kit 成员密码和企业登录。macOS 和 Linux 的开发入口可在未配置外部 issuer 时启动本地 Keycloak。
+员工端固定同时提供 Kit 成员密码和企业登录。macOS 和 Linux 的开发入口可在未配置外部 issuer 时启动本地 Keycloak。
 发行包按需下载和校验，Realm 和客户端就绪后再启动 Kit Server。连接参数作为环境变量传给
 开发服务，详细默认值见[服务端 README](../apps/server/README.md#开发时联动启动)。
 

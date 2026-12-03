@@ -2,8 +2,8 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { testConfig } from "./helpers/config.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
 
@@ -16,7 +16,7 @@ import { createKitServices } from "./helpers/services.ts";
  */
 async function makeDocApp() {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-openapi-"));
-	const config = loadConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dataDir, ADMIN_TOKEN: "t" });
+	const config = testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dataDir, ADMIN_TOKEN: "t" });
 	return createApp(createKitServices(config, await openDatabase(dataDir)));
 }
 

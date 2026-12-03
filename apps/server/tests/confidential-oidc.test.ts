@@ -475,6 +475,27 @@ it("待绑定到期或取消后无法建号，已解绑企业身份无法重新�
 	}
 });
 
+it("机密客户端遇到历史解绑时拒绝未绑定账号和升级前的待绑定交易", async () => {
+	const f = await fixture();
+	const pending = await f.newCode();
+	expect(await f.flows.complete(origin, pending.flowCookie, pending.input)).toMatchObject({ status: "onboarding" });
+	await f.services.auditService.append({
+		subject: "legacy-admin",
+		action: "members.oidc.unbind",
+		target: "member_old",
+	});
+	const next = await f.newCode();
+	await expect(f.next.complete(origin, next.flowCookie, next.input)).rejects.toMatchObject({
+		code: "forbidden",
+		details: { reason: "member_not_bound" },
+	});
+	await expect(f.next.onboard(origin, pending.flowCookie, { action: "skip" }, pending.state)).rejects.toMatchObject({
+		code: "forbidden",
+		details: { reason: "member_not_bound" },
+	});
+	expect(await f.store.read((m) => m.existsBy(KitMembersEntity, { username: f.credentials.username }))).toBe(false);
+});
+
 it("会话签发故障同时回滚新成员、绑定和交易消费，相同待绑定交易可重试", async () => {
 	const f = await fixture();
 	const flow = await f.newCode();

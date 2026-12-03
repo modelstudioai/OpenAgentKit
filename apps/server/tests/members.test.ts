@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CreateMemberRequestSchema, type CreateMemberResponse, type MembersPage } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { testConfig } from "./helpers/config.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
 
@@ -17,7 +17,7 @@ afterEach(() => {
 async function makeApp() {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-members-"));
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
-	const config = loadConfig({
+	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "admin-token",

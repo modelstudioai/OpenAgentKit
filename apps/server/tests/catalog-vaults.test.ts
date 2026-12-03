@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KitError } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import { CatalogService } from "../src/service/shared/catalog.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
+import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
 import { createKitServices } from "./helpers/services.ts";
 
 const cleanup: (() => void)[] = [];
@@ -24,7 +24,7 @@ async function setup() {
 	const db = await openDatabase(dataDir);
 	cleanup.push(() => db.close());
 	const services = createKitServices(
-		loadConfig({ KIT_GATEWAY: "mock", KIT_AUTH_MODE: "anonymous", KIT_DATA_DIR: dataDir, ADMIN_TOKEN: "admin-token" }),
+		routeTestConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dataDir, ADMIN_TOKEN: "admin-token" }),
 		db,
 	);
 	const app = createApp(services);
@@ -87,7 +87,7 @@ describe("上架目录的密钥库白名单", () => {
 		const start = () =>
 			app.request("/api/kit/sessions", {
 				method: "POST",
-				headers: { ...json, cookie: "kit_subject=vault-member" },
+				headers: { ...json, ...employeeHeaders("vault-member") },
 				body: JSON.stringify({ agent_slug: "vault-agent", vault_ids: ["vlt_mock_2"], vaultIds: ["vlt_mock_2"] }),
 			});
 		expect((await start()).status).toBe(201);
@@ -103,7 +103,7 @@ describe("上架目录的密钥库白名单", () => {
 			mountPath: "/mnt/session/uploads/guide.txt",
 		});
 		for (const url of ["/api/kit/agents", "/api/kit/agents/vault-agent", "/api/kit/plaza"]) {
-			const response = await app.request(url, { headers: { cookie: "kit_subject=vault-member" } });
+			const response = await app.request(url, { headers: employeeHeaders("vault-member") });
 			expect(response.status).toBe(200);
 			const body = await response.text();
 			expect(body).toContain("密钥库条目");

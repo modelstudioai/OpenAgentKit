@@ -3,16 +3,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CatalogAgentView, PlanResponse } from "@openagentkit/sdk/protocol";
 import { describe, expect, it, vi } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { testConfig } from "./helpers/config.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
+import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
 import { createKitServices } from "./helpers/services.ts";
 
 async function makeApp() {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-test-"));
-	const config = loadConfig({
+	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
-		KIT_AUTH_MODE: "anonymous",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "admin-token",
 		KIT_CORS_ORIGINS: "http://localhost:5173",
@@ -232,7 +232,9 @@ it("Session 月度限额注册到控制面；未登录不可读，匿名数据�
 		data: { limits: { monthly_tokens: null, monthly_active_seconds: null } },
 	});
 	expect((await app.request(path)).status).toBe(401);
-	expect(await (await app.request("/api/kit/usage-limits")).json()).toEqual({ data: null });
+	expect(await (await app.request("/api/kit/usage-limits", { headers: employeeHeaders("employee") })).json()).toEqual({
+		data: null,
+	});
 });
 
 it("成员创建注册到控制面：管理员可创建并查询，匿名请求被拒", async () => {
@@ -253,14 +255,14 @@ it("成员创建注册到控制面：管理员可创建并查询，匿名请求�
 
 /** 会话生命周期用例共用的建会话助手（附件块也要用）。 */
 async function seedAndCreate(app: Awaited<ReturnType<typeof makeApp>>["app"], subject = "lifecycle") {
-	const cookie = `kit_subject=${subject}`;
+	const subjectHeaders = employeeHeaders(subject);
 	const created = await app.request("/api/kit/sessions", {
 		method: "POST",
-		headers: { ...json, cookie },
+		headers: { ...json, ...subjectHeaders },
 		body: JSON.stringify({ agent_slug: "assistant" }),
 	});
 	const { data } = (await created.json()) as { data: { session_id: string } };
-	return { cookie, sessionId: data.session_id };
+	return { subjectHeaders, sessionId: data.session_id };
 }
 
 describe("数据面路由", () => {
@@ -275,7 +277,7 @@ describe("数据面路由", () => {
 
 	it("KIT_PUBLIC_BASE_URL 显式覆盖 apiBaseUrl（壳/反代场景）", async () => {
 		const dataDir = mkdtempSync(join(tmpdir(), "kit-cfg-"));
-		const config = loadConfig({
+		const config = testConfig({
 			KIT_GATEWAY: "mock",
 			KIT_DATA_DIR: dataDir,
 			ADMIN_TOKEN: "t",
@@ -290,10 +292,14 @@ describe("数据面路由", () => {
 	it("未上架 agent 不出现在数据面列表", async () => {
 		const { app, services } = await makeApp();
 		await services.catalog.upsert({ slug: "hidden", display_name: "Hidden", remote_agent_id: "agent_1" });
-		const before = (await (await app.request("/api/kit/agents")).json()) as { data: { slug: string }[] };
+		const before = (await (await app.request("/api/kit/agents", { headers: employeeHeaders("employee") })).json()) as {
+			data: { slug: string }[];
+		};
 		expect(before.data).toHaveLength(0);
 		await services.catalog.setStatus("hidden", "listed");
-		const after = (await (await app.request("/api/kit/agents")).json()) as { data: { slug: string }[] };
+		const after = (await (await app.request("/api/kit/agents", { headers: employeeHeaders("employee") })).json()) as {
+			data: { slug: string }[];
+		};
 		expect(after.data.map((a) => a.slug)).toEqual(["hidden"]);
 	});
 
@@ -305,7 +311,7 @@ describe("数据面路由", () => {
 			remote_agent_id: "agent_mock_assistant",
 		});
 		await services.catalog.setStatus("assistant", "listed");
-		const res = await app.request("/api/kit/agents/assistant");
+		const res = await app.request("/api/kit/agents/assistant", { headers: employeeHeaders("employee") });
 		expect(res.status).toBe(200);
 		const { data } = (await res.json()) as {
 			data: { resources?: { tools: { name: string }[]; mcp_servers: unknown[] } };
@@ -318,7 +324,9 @@ describe("数据面路由", () => {
 		const { app, services } = await makeApp();
 		await services.catalog.upsert({ slug: "ghost", display_name: "Ghost", remote_agent_id: "agent_unknown" });
 		await services.catalog.setStatus("ghost", "listed");
-		const unbound = (await (await app.request("/api/kit/agents/ghost")).json()) as {
+		const unbound = (await (
+			await app.request("/api/kit/agents/ghost", { headers: employeeHeaders("employee") })
+		).json()) as {
 			data: Record<string, unknown>;
 		};
 		expect(unbound.data).not.toHaveProperty("resources");
@@ -332,7 +340,9 @@ describe("数据面路由", () => {
 			remote_agent_id: "agent_mock_assistant",
 		});
 		await services.catalog.setStatus("assistant", "listed");
-		const failed = (await (await app.request("/api/kit/agents/assistant")).json()) as {
+		const failed = (await (
+			await app.request("/api/kit/agents/assistant", { headers: employeeHeaders("employee") })
+		).json()) as {
 			data: Record<string, unknown>;
 		};
 		expect(failed.data).not.toHaveProperty("resources");
@@ -347,10 +357,10 @@ describe("数据面路由", () => {
 			remote_agent_id: "agent_mock_assistant",
 		});
 		await services.catalog.setStatus("assistant", "listed");
-		const cookie = "kit_subject=tester1";
+		const subjectHeaders = employeeHeaders("tester1");
 		const created = await app.request("/api/kit/sessions", {
 			method: "POST",
-			headers: { ...json, cookie },
+			headers: { ...json, ...subjectHeaders },
 			body: JSON.stringify({ agent_slug: "assistant", title: "t" }),
 		});
 		expect(created.status).toBe(201);
@@ -362,11 +372,11 @@ describe("数据面路由", () => {
 		expect(
 			(
 				await app.request(`${path}/stream`, {
-					headers: { ...json, cookie, "x-kit-protocol-version": "2.0.0" },
+					headers: { ...json, ...subjectHeaders, "x-kit-protocol-version": "2.0.0" },
 				})
 			).status,
 		).toBe(409);
-		const stream = await app.request(`${path}/stream`, { headers: { ...json, cookie } });
+		const stream = await app.request(`${path}/stream`, { headers: { ...json, ...subjectHeaders } });
 		expect(stream.status).toBe(200);
 		const reader = stream.body!.getReader();
 		const decoder = new TextDecoder();
@@ -374,13 +384,13 @@ describe("数据面路由", () => {
 		expect(first).toContain("event: ready");
 		expect(first).not.toContain("event: event");
 		expect(listEvents).not.toHaveBeenCalled();
-		const history = await app.request(`${path}/events`, { headers: { ...json, cookie } });
+		const history = await app.request(`${path}/events`, { headers: { ...json, ...subjectHeaders } });
 		expect(history.status).toBe(200);
 		expect(await history.text()).toContain("历史消息");
 
 		const sent = await app.request(`${path}/messages`, {
 			method: "POST",
-			headers: { ...json, cookie },
+			headers: { ...json, ...subjectHeaders },
 			body: JSON.stringify({ text: "hello", client_message_id: "cm1" }),
 		});
 		expect(sent.status).toBe(202);
@@ -409,12 +419,12 @@ describe("数据面路由", () => {
 		await services.catalog.setStatus("assistant", "listed");
 		const created = await app.request("/api/kit/sessions", {
 			method: "POST",
-			headers: { ...json, cookie: "kit_subject=owner" },
+			headers: { ...json, ...employeeHeaders("owner") },
 			body: JSON.stringify({ agent_slug: "assistant" }),
 		});
 		const { data: session } = (await created.json()) as { data: { session_id: string } };
 		const res = await app.request(`/api/kit/sessions/${session.session_id}`, {
-			headers: { cookie: "kit_subject=intruder" },
+			headers: employeeHeaders("intruder"),
 		});
 		expect(res.status).toBe(404);
 	});
@@ -426,7 +436,7 @@ describe("数据面路由", () => {
 			bytes: new TextEncoder().encode("# Report"),
 		});
 		const res = await app.request(`/api/kit/files/${file.file_id}/download`, {
-			headers: { cookie: "kit_subject=x" },
+			headers: employeeHeaders("x"),
 		});
 		expect(res.status).toBe(200);
 		expect(res.headers.get("content-disposition")).toContain("report.md");
@@ -671,25 +681,25 @@ describe("会话生命周期与文件（B1/B2）", () => {
 		const { app, services } = await makeApp();
 		await services.catalog.upsert({ slug: "assistant", display_name: "A", remote_agent_id: "agent_mock" });
 		await services.catalog.setStatus("assistant", "listed");
-		const { cookie, sessionId } = await seedAndCreate(app);
+		const { subjectHeaders, sessionId } = await seedAndCreate(app);
 
 		const noToken = await app.request(`/api/kit/sessions/${sessionId}/archive`, {
 			method: "POST",
-			headers: { ...json, cookie },
+			headers: { ...json, ...subjectHeaders },
 			body: JSON.stringify({ plan_id: "p", confirm_token: "" }),
 		});
 		expect(noToken.status).toBe(400);
 
 		const forged = await app.request(`/api/kit/sessions/${sessionId}/archive`, {
 			method: "POST",
-			headers: { ...json, cookie },
+			headers: { ...json, ...subjectHeaders },
 			body: JSON.stringify({ plan_id: "p", confirm_token: "forged" }),
 		});
 		expect(forged.status).toBe(428);
 
 		const plan = await app.request(`/api/kit/sessions/${sessionId}/plan`, {
 			method: "POST",
-			headers: { ...json, cookie },
+			headers: { ...json, ...subjectHeaders },
 			body: JSON.stringify({ action: "archive" }),
 		});
 		const planBody = (await plan.json()) as { data: { plan_id: string; confirm_token: string; destructive: boolean } };
@@ -698,18 +708,20 @@ describe("会话生命周期与文件（B1/B2）", () => {
 		const { sessionId: otherSession } = await seedAndCreate(app);
 		const wrongTarget = await app.request(`/api/kit/sessions/${otherSession}/archive`, {
 			method: "POST",
-			headers: { ...json, cookie },
+			headers: { ...json, ...subjectHeaders },
 			body: JSON.stringify({ plan_id: planBody.data.plan_id, confirm_token: planBody.data.confirm_token }),
 		});
 		expect(wrongTarget.status).toBe(428);
 
 		const archived = await app.request(`/api/kit/sessions/${sessionId}/archive`, {
 			method: "POST",
-			headers: { ...json, cookie },
+			headers: { ...json, ...subjectHeaders },
 			body: JSON.stringify({ plan_id: planBody.data.plan_id, confirm_token: planBody.data.confirm_token }),
 		});
 		expect(archived.status).toBe(200);
-		const detail = (await (await app.request(`/api/kit/sessions/${sessionId}`, { headers: { cookie } })).json()) as {
+		const detail = (await (
+			await app.request(`/api/kit/sessions/${sessionId}`, { headers: subjectHeaders })
+		).json()) as {
 			data: { status: string };
 		};
 		expect(detail.data.status).toBe("archived");
@@ -717,7 +729,7 @@ describe("会话生命周期与文件（B1/B2）", () => {
 		// 一次性：同一确认令牌重放必须被拒
 		const replay = await app.request(`/api/kit/sessions/${sessionId}/archive`, {
 			method: "POST",
-			headers: { ...json, cookie },
+			headers: { ...json, ...subjectHeaders },
 			body: JSON.stringify({ plan_id: planBody.data.plan_id, confirm_token: planBody.data.confirm_token }),
 		});
 		expect(replay.status).toBe(428);
@@ -727,21 +739,21 @@ describe("会话生命周期与文件（B1/B2）", () => {
 		const { app, services } = await makeApp();
 		await services.catalog.upsert({ slug: "assistant", display_name: "A", remote_agent_id: "agent_mock" });
 		await services.catalog.setStatus("assistant", "listed");
-		const { cookie, sessionId } = await seedAndCreate(app);
+		const { subjectHeaders, sessionId } = await seedAndCreate(app);
 		const plan = (await (
 			await app.request(`/api/kit/sessions/${sessionId}/plan`, {
 				method: "POST",
-				headers: { ...json, cookie },
+				headers: { ...json, ...subjectHeaders },
 				body: JSON.stringify({ action: "delete" }),
 			})
 		).json()) as { data: { plan_id: string; confirm_token: string } };
 		const deleted = await app.request(`/api/kit/sessions/${sessionId}`, {
 			method: "DELETE",
-			headers: { ...json, cookie },
+			headers: { ...json, ...subjectHeaders },
 			body: JSON.stringify({ plan_id: plan.data.plan_id, confirm_token: plan.data.confirm_token }),
 		});
 		expect(deleted.status).toBe(200);
-		expect((await app.request(`/api/kit/sessions/${sessionId}`, { headers: { cookie } })).status).toBe(404);
+		expect((await app.request(`/api/kit/sessions/${sessionId}`, { headers: subjectHeaders })).status).toBe(404);
 	});
 
 	it("文件上传 → 下载 roundtrip", async () => {
@@ -750,7 +762,7 @@ describe("会话生命周期与文件（B1/B2）", () => {
 		form.append("file", new Blob([new Uint8Array([1, 2, 3, 4])], { type: "application/octet-stream" }), "bin.dat");
 		const uploaded = await app.request("/api/kit/files", {
 			method: "POST",
-			headers: { cookie: "kit_subject=uploader" },
+			headers: employeeHeaders("uploader"),
 			body: form,
 		});
 		expect(uploaded.status).toBe(201);
@@ -758,7 +770,7 @@ describe("会话生命周期与文件（B1/B2）", () => {
 		expect(data.filename).toBe("bin.dat");
 		expect(data.size).toBe(4);
 		const downloaded = await app.request(`/api/kit/files/${data.file_id}/download`, {
-			headers: { cookie: "kit_subject=uploader" },
+			headers: employeeHeaders("uploader"),
 		});
 		expect(downloaded.status).toBe(200);
 		expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4]));
@@ -770,7 +782,7 @@ describe("会话生命周期与文件（B1/B2）", () => {
 		form.append("file", new Blob([new Uint8Array([1])], { type: "text/javascript" }), "stylelint.config.mjs");
 		const rejected = await app.request("/api/kit/files", {
 			method: "POST",
-			headers: { cookie: "kit_subject=uploader" },
+			headers: employeeHeaders("uploader"),
 			body: form,
 		});
 		expect(rejected.status).toBe(400);
@@ -786,17 +798,17 @@ describe("会话生命周期与文件（B1/B2）", () => {
 		form.append("file", new Blob([new Uint8Array([1])], { type: "application/octet-stream" }), "scan.bin");
 		const uploaded = await app.request("/api/kit/files", {
 			method: "POST",
-			headers: { cookie: "kit_subject=uploader" },
+			headers: employeeHeaders("uploader"),
 			body: form,
 		});
 		const { data } = (await uploaded.json()) as { data: { file_id: string } };
-		const mine = await app.request(`/api/kit/files/${data.file_id}`, { headers: { cookie: "kit_subject=uploader" } });
+		const mine = await app.request(`/api/kit/files/${data.file_id}`, { headers: employeeHeaders("uploader") });
 		expect(mine.status).toBe(200);
 		const status = (await mine.json()) as { data: { file_id: string; status: string | null; available: boolean } };
 		expect(status.data.file_id).toBe(data.file_id);
 		expect(status.data.available).toBe(true);
 		const intruder = await app.request(`/api/kit/files/${data.file_id}`, {
-			headers: { cookie: "kit_subject=intruder" },
+			headers: employeeHeaders("intruder"),
 		});
 		expect(intruder.status).toBe(404);
 	});
@@ -805,22 +817,22 @@ describe("会话生命周期与文件（B1/B2）", () => {
 		const { app, services } = await makeApp();
 		await services.catalog.upsert({ slug: "assistant", display_name: "A", remote_agent_id: "agent_mock" });
 		await services.catalog.setStatus("assistant", "listed");
-		const cookie = "kit_subject=timeline";
+		const subjectHeaders = employeeHeaders("timeline");
 		const created = await app.request("/api/kit/sessions", {
 			method: "POST",
-			headers: { ...json, cookie },
+			headers: { ...json, ...subjectHeaders },
 			body: JSON.stringify({ agent_slug: "assistant" }),
 		});
 		const { data } = (await created.json()) as { data: { session_id: string } };
 		await app.request(`/api/kit/sessions/${data.session_id}/messages`, {
 			method: "POST",
-			headers: { ...json, cookie },
+			headers: { ...json, ...subjectHeaders },
 			body: JSON.stringify({ text: "timeline" }),
 		});
-		const session = await app.request(`/api/kit/sessions/${data.session_id}`, { headers: { cookie } });
+		const session = await app.request(`/api/kit/sessions/${data.session_id}`, { headers: subjectHeaders });
 		expect(session.status).toBe(200);
 		const timeline = await app.request(`/api/kit/sessions/${data.session_id}/events`, {
-			headers: { cookie },
+			headers: subjectHeaders,
 		});
 		expect(timeline.status).toBe(200);
 		const body = (await timeline.json()) as { data: { type: string }[] };
@@ -844,7 +856,7 @@ describe("附件挂载语义（B1）", () => {
 	it("建会话携带 files → 服务端解析 mount_path 并可在详情回显", async () => {
 		const { app, services } = await makeApp();
 		await listAgent(app, services);
-		const cookie = "kit_subject=mounts";
+		const subjectHeaders = employeeHeaders("mounts");
 		const files = await Promise.all(
 			["数据 表.csv", "数据 表.csv", "b.txt"].map((filename) =>
 				services.files.upload("mounts", { filename, bytes: new TextEncoder().encode(filename) }),
@@ -852,7 +864,7 @@ describe("附件挂载语义（B1）", () => {
 		);
 		const created = await app.request("/api/kit/sessions", {
 			method: "POST",
-			headers: { ...json, cookie },
+			headers: { ...json, ...subjectHeaders },
 			body: JSON.stringify({
 				agent_slug: "assistant",
 				files: [
@@ -873,7 +885,7 @@ describe("附件挂载语义（B1）", () => {
 		]);
 
 		const detail = (await (
-			await app.request(`/api/kit/sessions/${body.data.session_id}`, { headers: { cookie } })
+			await app.request(`/api/kit/sessions/${body.data.session_id}`, { headers: subjectHeaders })
 		).json()) as {
 			data: { files: { file_id: string; mount_path: string }[] };
 		};
@@ -882,9 +894,8 @@ describe("附件挂载语义（B1）", () => {
 
 	it("超过 KIT_UPLOAD_MAX_BYTES 的上传被拒（400），未超限正常 201", async () => {
 		const dataDir = mkdtempSync(join(tmpdir(), "kit-upload-"));
-		const config = loadConfig({
+		const config = routeTestConfig({
 			KIT_GATEWAY: "mock",
-			KIT_AUTH_MODE: "anonymous",
 			KIT_DATA_DIR: dataDir,
 			ADMIN_TOKEN: "t",
 			KIT_UPLOAD_MAX_BYTES: "8",
@@ -893,35 +904,34 @@ describe("附件挂载语义（B1）", () => {
 		const tooBig = new FormData();
 		tooBig.append("file", new Blob([new Uint8Array(9)], { type: "application/octet-stream" }), "big.dat");
 		expect(
-			(await app.request("/api/kit/files", { method: "POST", headers: { cookie: "kit_subject=up" }, body: tooBig }))
-				.status,
+			(await app.request("/api/kit/files", { method: "POST", headers: employeeHeaders("up"), body: tooBig })).status,
 		).toBe(400);
 
 		const ok = new FormData();
 		ok.append("file", new Blob([new Uint8Array(8)], { type: "application/octet-stream" }), "ok.dat");
 		expect(
-			(await app.request("/api/kit/files", { method: "POST", headers: { cookie: "kit_subject=up" }, body: ok })).status,
+			(await app.request("/api/kit/files", { method: "POST", headers: employeeHeaders("up"), body: ok })).status,
 		).toBe(201);
 	});
 
 	it("上传 → 建会话挂载 → 下载 roundtrip 一致", async () => {
 		const { app, services } = await makeApp();
 		await listAgent(app, services);
-		const cookie = "kit_subject=roundtrip";
+		const subjectHeaders = employeeHeaders("roundtrip");
 		const form = new FormData();
 		form.append("file", new Blob([new TextEncoder().encode("hello kit")], { type: "text/plain" }), "note.txt");
-		const uploaded = await app.request("/api/kit/files", { method: "POST", headers: { cookie }, body: form });
+		const uploaded = await app.request("/api/kit/files", { method: "POST", headers: subjectHeaders, body: form });
 		const { data: file } = (await uploaded.json()) as { data: { file_id: string } };
 		const created = await app.request("/api/kit/sessions", {
 			method: "POST",
-			headers: { ...json, cookie },
+			headers: { ...json, ...subjectHeaders },
 			body: JSON.stringify({ agent_slug: "assistant", files: [{ file_id: file.file_id, filename: "note.txt" }] }),
 		});
 		const { data: session } = (await created.json()) as {
 			data: { session_id: string; files: { mount_path: string }[] };
 		};
 		expect(session.files[0]?.mount_path).toBe("/mnt/session/uploads/note.txt");
-		const downloaded = await app.request(`/api/kit/files/${file.file_id}/download`, { headers: { cookie } });
+		const downloaded = await app.request(`/api/kit/files/${file.file_id}/download`, { headers: subjectHeaders });
 		expect(await downloaded.text()).toBe("hello kit");
 	});
 });

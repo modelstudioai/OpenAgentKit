@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import type { AuditLogsPage, AuditLogsQuery, AuditLogView } from "@openagentkit/sdk/protocol";
-import { In } from "typeorm";
+import { In, IsNull } from "typeorm";
 import { KitAuditEntity } from "../../entity/tables/kit-audit.entity.ts";
 import { StoreDatabase } from "../../store/database.ts";
 
@@ -35,6 +35,14 @@ export class AuditService {
 			}),
 		);
 	}
+
+	async hasLegacyOidcUnbinds() {
+		// 旧版删除绑定，解绑审计的 detail 为空。
+		return this.db.read((manager) =>
+			manager.existsBy(KitAuditEntity, { action: "members.oidc.unbind", detail: IsNull() }),
+		);
+	}
+
 	async list(options: Partial<AuditLogsQuery> = {}) {
 		return (await this.db.read((manager) =>
 			manager.find(KitAuditEntity, {

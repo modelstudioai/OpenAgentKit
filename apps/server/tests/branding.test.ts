@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BrandingViewSchema, KitRuntimeConfigSchema } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { testConfig } from "./helpers/config.ts";
 import { historicalSqlite } from "./helpers/historical-sqlite.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
@@ -25,7 +25,7 @@ async function setup() {
 	const db = await openDatabase(dataDir);
 	cleanup.push(() => db.close());
 	const services = createKitServices(
-		loadConfig({
+		testConfig({
 			KIT_GATEWAY: "mock",
 			KIT_DATA_DIR: dataDir,
 			ADMIN_TOKEN: adminToken,

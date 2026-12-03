@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PresetPackAgentResourcesSchema } from "@openagentkit/sdk/protocol";
 import { afterEach, expect, it } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { testConfig } from "./helpers/config.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
 
@@ -16,7 +16,7 @@ afterEach(async () => {
 // 保护仅管理身份可用、选定 Agent 范围、零远端写入/零事件正文及元数据不落本地会话索引。
 it("admin/auditor 发现指定 Agent 的会话与挂载，未认证拒绝且不混入其他智能体", async () => {
 	const dataDir = await mkdtemp(join(tmpdir(), "kit-preset-packs-"));
-	const config = loadConfig({
+	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "preset-admin",

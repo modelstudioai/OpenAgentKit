@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KitError } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import { CatalogService } from "../src/service/shared/catalog.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
+import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
 import { createKitServices } from "./helpers/services.ts";
 
 const cleanup: (() => void)[] = [];
@@ -23,9 +23,8 @@ async function setup() {
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
 	const db = await openDatabase(dataDir);
 	cleanup.push(() => db.close());
-	const config = loadConfig({
+	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
-		KIT_AUTH_MODE: "anonymous",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "admin-token",
 	});
@@ -93,7 +92,7 @@ describe("上架目录的记忆挂载配置", () => {
 		const start = () =>
 			app.request("/api/kit/sessions", {
 				method: "POST",
-				headers: { ...json, cookie: "kit_subject=memory-member" },
+				headers: { ...json, ...employeeHeaders("memory-member") },
 				body: JSON.stringify({
 					agent_slug: "memory-agent",
 					memory_stores: [{ memory_store_id: "memory-notes", access: "read_write" }],
@@ -108,7 +107,7 @@ describe("上架目录的记忆挂载配置", () => {
 		});
 		const [agentsResponse, detailResponse, plazaResponse] = await Promise.all(
 			["/api/kit/agents", "/api/kit/agents/memory-agent", "/api/kit/plaza"].map((url) =>
-				app.request(url, { headers: { cookie: "kit_subject=memory-member" } }),
+				app.request(url, { headers: employeeHeaders("memory-member") }),
 			),
 		);
 		if (!agentsResponse || !detailResponse || !plazaResponse) throw new Error("并发目录请求响应缺失");
@@ -144,7 +143,7 @@ describe("上架目录的记忆挂载配置", () => {
 			new KitError("provider_error", "记忆库信息查询失败，请稍后重试", { retryable: true }),
 		);
 		const response = await app.request("/api/kit/agents/memory-agent", {
-			headers: { cookie: "kit_subject=memory-member" },
+			headers: employeeHeaders("memory-member"),
 		});
 		expect(response.status).toBe(200);
 		const { data } = (await response.json()) as { data: { memory_stores?: unknown } };

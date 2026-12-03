@@ -8,9 +8,9 @@ import {
 	type TemplateView,
 } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
+import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
 import { createKitServices } from "./helpers/services.ts";
 
 const cleanup: (() => void)[] = [];
@@ -30,9 +30,8 @@ async function setup() {
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
 	const db = await openDatabase(dataDir);
 	cleanup.push(() => db.close());
-	const config = loadConfig({
+	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
-		KIT_AUTH_MODE: "anonymous",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "template-admin",
 		KIT_ADMIN_TOKENS: "other-admin:admin,auditor:auditor",
@@ -130,7 +129,7 @@ describe("模版删除", () => {
 		const { app, services, save, publish, plan, remove, localRows } = await setup();
 		const template = await save();
 		const entry = await publish(template);
-		const employee = { "content-type": "application/json", cookie: "kit_subject=template-delete-employee" };
+		const employee = { "content-type": "application/json", ...employeeHeaders("template-delete-employee") };
 		const started = await app.request("/api/kit/sessions", {
 			method: "POST",
 			headers: employee,

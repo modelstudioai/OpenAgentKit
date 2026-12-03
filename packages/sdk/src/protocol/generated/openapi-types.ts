@@ -73,22 +73,9 @@ export interface paths {
                                 auth: {
                                     /** @enum {string} */
                                     mode: "oidc";
-                                    passwordLogin: boolean;
-                                    oidc: {
-                                        /** Format: uri */
-                                        issuer: string;
-                                        clientId: string;
-                                        /** @enum {string} */
-                                        clientType?: "public" | "confidential";
-                                        /** Format: uri */
-                                        adminUsersUrl?: string;
-                                    };
-                                } | {
-                                    /** @enum {string} */
-                                    mode: "member" | "anonymous";
                                     /** @enum {boolean} */
                                     passwordLogin: true;
-                                    oidc?: {
+                                    oidc: {
                                         /** Format: uri */
                                         issuer: string;
                                         clientId: string;
@@ -4481,7 +4468,7 @@ export interface paths {
                         "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
-                /** @description 企业账号需要完成首次登录，或访问已由管理员撤销 */
+                /** @description 企业账号需要完成首次登录或由管理员绑定 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -4627,7 +4614,7 @@ export interface paths {
                         "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
-                /** @description 企业账号需要完成首次登录，或访问已由管理员撤销 */
+                /** @description 企业账号需要完成首次登录或由管理员绑定 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -4701,7 +4688,7 @@ export interface paths {
                         "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
-                /** @description 企业账号需要完成首次登录，或访问已由管理员撤销 */
+                /** @description 企业账号需要完成首次登录或由管理员绑定 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -22141,7 +22128,7 @@ export interface paths {
                         "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
-                /** @description 企业账号需要完成首次登录，或访问已由管理员撤销 */
+                /** @description 企业账号需要完成首次登录或由管理员绑定 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -22355,7 +22342,7 @@ export interface paths {
                         "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
-                /** @description 企业账号需要完成首次登录，或访问已由管理员撤销 */
+                /** @description 企业账号需要完成首次登录或由管理员绑定 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -22503,7 +22490,7 @@ export interface paths {
                         "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
-                /** @description 企业账号需要完成首次登录，或访问已由管理员撤销 */
+                /** @description 企业账号需要完成首次登录或由管理员绑定 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -22598,7 +22585,7 @@ export interface paths {
                         "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
-                /** @description 企业账号需要完成首次登录，或访问已由管理员撤销 */
+                /** @description 企业账号需要完成首次登录或由管理员绑定 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -22763,7 +22750,7 @@ export interface paths {
                         "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
-                /** @description 企业账号需要完成首次登录，或访问已由管理员撤销 */
+                /** @description 企业账号需要完成首次登录或由管理员绑定 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -22849,7 +22836,7 @@ export interface paths {
                         "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
-                /** @description 企业账号需要完成首次登录，或访问已由管理员撤销 */
+                /** @description 企业账号需要完成首次登录或由管理员绑定 */
                 403: {
                     headers: {
                         [name: string]: unknown;

@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RemoteSkillReference } from "@openagentkit/sdk/protocol";
 import { afterEach, expect, it, vi } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { testConfig } from "./helpers/config.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
 import { fixture } from "./helpers/yaml-draft.ts";
@@ -48,7 +48,7 @@ it("保存批次前复核精确 Skill 版本；空选择、重复或无效版本
 
 it("管理员和auditor可读既有候选，未认证和非法来源不可访问，不增加远端资源或写入审计", async () => {
 	const dataDir = await mkdtemp(join(tmpdir(), "kit-remote-skills-"));
-	const config = loadConfig({
+	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "skill-admin",

@@ -141,104 +141,53 @@
                           ]
                         },
                         "auth": {
-                          "oneOf": [
-                            {
-                              "type": "object",
-                              "properties": {
-                                "mode": {
-                                  "type": "string",
-                                  "enum": [
-                                    "oidc"
-                                  ]
-                                },
-                                "passwordLogin": {
-                                  "type": "boolean"
-                                },
-                                "oidc": {
-                                  "type": "object",
-                                  "properties": {
-                                    "issuer": {
-                                      "type": "string",
-                                      "format": "uri"
-                                    },
-                                    "clientId": {
-                                      "type": "string",
-                                      "minLength": 1
-                                    },
-                                    "clientType": {
-                                      "type": "string",
-                                      "enum": [
-                                        "public",
-                                        "confidential"
-                                      ]
-                                    },
-                                    "adminUsersUrl": {
-                                      "type": "string",
-                                      "format": "uri"
-                                    }
-                                  },
-                                  "required": [
-                                    "issuer",
-                                    "clientId"
-                                  ]
-                                }
-                              },
-                              "required": [
-                                "mode",
-                                "passwordLogin",
+                          "type": "object",
+                          "properties": {
+                            "mode": {
+                              "type": "string",
+                              "enum": [
                                 "oidc"
                               ]
                             },
-                            {
+                            "passwordLogin": {
+                              "type": "boolean",
+                              "enum": [
+                                true
+                              ]
+                            },
+                            "oidc": {
                               "type": "object",
                               "properties": {
-                                "mode": {
+                                "issuer": {
+                                  "type": "string",
+                                  "format": "uri"
+                                },
+                                "clientId": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "clientType": {
                                   "type": "string",
                                   "enum": [
-                                    "member",
-                                    "anonymous"
+                                    "public",
+                                    "confidential"
                                   ]
                                 },
-                                "passwordLogin": {
-                                  "type": "boolean",
-                                  "enum": [
-                                    true
-                                  ]
-                                },
-                                "oidc": {
-                                  "type": "object",
-                                  "properties": {
-                                    "issuer": {
-                                      "type": "string",
-                                      "format": "uri"
-                                    },
-                                    "clientId": {
-                                      "type": "string",
-                                      "minLength": 1
-                                    },
-                                    "clientType": {
-                                      "type": "string",
-                                      "enum": [
-                                        "public",
-                                        "confidential"
-                                      ]
-                                    },
-                                    "adminUsersUrl": {
-                                      "type": "string",
-                                      "format": "uri"
-                                    }
-                                  },
-                                  "required": [
-                                    "issuer",
-                                    "clientId"
-                                  ]
+                                "adminUsersUrl": {
+                                  "type": "string",
+                                  "format": "uri"
                                 }
                               },
                               "required": [
-                                "mode",
-                                "passwordLogin"
+                                "issuer",
+                                "clientId"
                               ]
                             }
+                          },
+                          "required": [
+                            "mode",
+                            "passwordLogin",
+                            "oidc"
                           ]
                         },
                         "capabilities": {
@@ -9883,7 +9832,7 @@
             }
           },
           "403": {
-            "description": "企业账号需要完成首次登录，或访问已由管理员撤销",
+            "description": "企业账号需要完成首次登录或由管理员绑定",
             "content": {
               "application/json": {
                 "schema": {
@@ -10244,7 +10193,7 @@
             }
           },
           "403": {
-            "description": "企业账号需要完成首次登录，或访问已由管理员撤销",
+            "description": "企业账号需要完成首次登录或由管理员绑定",
             "content": {
               "application/json": {
                 "schema": {
@@ -10317,7 +10266,7 @@
             }
           },
           "403": {
-            "description": "企业账号需要完成首次登录，或访问已由管理员撤销",
+            "description": "企业账号需要完成首次登录或由管理员绑定",
             "content": {
               "application/json": {
                 "schema": {
@@ -48828,7 +48777,7 @@
             }
           },
           "403": {
-            "description": "企业账号需要完成首次登录，或访问已由管理员撤销",
+            "description": "企业账号需要完成首次登录或由管理员绑定",
             "content": {
               "application/json": {
                 "schema": {
@@ -49451,7 +49400,7 @@
             }
           },
           "403": {
-            "description": "企业账号需要完成首次登录，或访问已由管理员撤销",
+            "description": "企业账号需要完成首次登录或由管理员绑定",
             "content": {
               "application/json": {
                 "schema": {
@@ -49812,7 +49761,7 @@
             }
           },
           "403": {
-            "description": "企业账号需要完成首次登录，或访问已由管理员撤销",
+            "description": "企业账号需要完成首次登录或由管理员绑定",
             "content": {
               "application/json": {
                 "schema": {
@@ -49937,7 +49886,7 @@
             }
           },
           "403": {
-            "description": "企业账号需要完成首次登录，或访问已由管理员撤销",
+            "description": "企业账号需要完成首次登录或由管理员绑定",
             "content": {
               "application/json": {
                 "schema": {
@@ -50364,7 +50313,7 @@
             }
           },
           "403": {
-            "description": "企业账号需要完成首次登录，或访问已由管理员撤销",
+            "description": "企业账号需要完成首次登录或由管理员绑定",
             "content": {
               "application/json": {
                 "schema": {
@@ -50460,7 +50409,7 @@
             }
           },
           "403": {
-            "description": "企业账号需要完成首次登录，或访问已由管理员撤销",
+            "description": "企业账号需要完成首次登录或由管理员绑定",
             "content": {
               "application/json": {
                 "schema": {

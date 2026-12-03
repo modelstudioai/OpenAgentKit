@@ -24,7 +24,7 @@ description: 数据面 /api/kit/*、控制面 /api/admin/*、SSE 协议与错误
 Identity 表示 Kit 请求主体，其稳定 `subjectId` 决定会话和上传文件归属；Provider 访问权限
 由服务端凭据决定。管理端与成员体验页使用各自的身份。
 
-配置 Keycloak 的服务同时支持企业登录和密码登录，未配置时默认仅支持成员密码登录。成员密码登录提交 `{username,password}`，
+Kit Server 固定同时支持企业登录和密码登录，启动时要求完整的 Keycloak Realm 配置。成员密码登录提交 `{username,password}`，
 脚本得到 Kit 签发的 Bearer。使用企业身份时，先通过 `auth/oidc/exchange` 将 Keycloak access token 兑换为 Kit 凭证。
 机密客户端网页通过 `auth/oidc/start` 和 `auth/oidc/complete` 完成登录，Kit 服务端保管客户端密钥并兑换授权码。
 网页显式请求 Cookie 模式，服务端返回成员身份、公开会话标识和到期时间，通过 HttpOnly Cookie 传递凭据。
@@ -32,7 +32,8 @@ Identity 表示 Kit 请求主体，其稳定 `subjectId` 决定会话和上传�
 刷新调用 `me` 验证 Kit 会话，退出调用 `logout` 撤销当前会话。认证响应禁止缓存。
 
 登录后 `subjectId` 为稳定 `member_id`，会话与用量按成员隔离。退出和到期关闭该令牌的 SSE；
-流内 `unauthorized` 不可重试。退出和会话过期会关闭会话对应的 SSE。首次登录时完成账号绑定或选择建号。
+流内 `unauthorized` 不可重试。退出和会话过期会关闭会话对应的 SSE。允许自助入驻时，首次登录可绑定账号或建号。
+企业登录返回 `403 member_not_bound` 时，由管理员绑定 Keycloak 账号。
 
 会话的归档/删除是破坏性动作，走两段式：先 `POST .../plan` 拿 `{ plan_id, confirm_token }`，
 再带令牌执行（空/畸形令牌 `400`，缺失/伪造/重放 `428`）。

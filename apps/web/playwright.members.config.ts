@@ -41,7 +41,6 @@ export default defineConfig({
 				KIT_ENV_FILE: "off",
 				KIT_GATEWAY: "mock",
 				...oidcEnv,
-				KIT_AUTH_MODE: process.env.KIT_E2E_MEMBER_AUTH_MODE ?? "oidc",
 				ADMIN_TOKEN: "e2e-token",
 				KIT_ADMIN_TOKENS: "e2e-auditor:auditor",
 				KIT_DATA_DIR: dataDirectory,

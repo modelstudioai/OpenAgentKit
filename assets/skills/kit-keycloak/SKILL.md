@@ -15,24 +15,21 @@ access token，并用 `(iss, sub)` 找到对应的 `member_id`。公开客户端
 复用相应的环境配置，按接入方式调整认证相关项。凭据通过本地配置或部署环境注入，
 示例和交付记录使用占位符。
 
-## 启用或关闭 Keycloak
+## 双登录配置
 
-`KIT_KEYCLOAK_ENABLED` 默认为 `true`。需要关闭时，在当前模式的环境文件中设置
-以下值，保存后重新运行启动命令。
+Kit Server 固定同时开放企业登录和 Kit 成员密码登录。启动需要完整的 Keycloak Realm 配置。
+旧开关 `KIT_KEYCLOAK_ENABLED` 和 `KIT_OIDC_PASSWORD_LOGIN` 已退役。
+历史配置 `KIT_AUTH_MODE=member` 按 `oidc` 运行，设置 `anonymous` 时服务拒绝启动。
 
-```dotenv
-KIT_KEYCLOAK_ENABLED=false
-```
-
-关闭后，开发脚本跳过本地 Keycloak 启动，Kit 停用 OIDC 登录和企业账号绑定。
-接入已有 Keycloak 时也适用。原 `KIT_AUTH_MODE=oidc` 会按 `member` 运行，
-员工使用 Kit 账号密码登录。
+旧库有历史解绑审计时，未绑定的企业身份须由 Kit 管理员绑定。根据历史绑定记录和 Keycloak 核对
+仍需撤权的账号，确认其无法再取得 Kit 登录凭据且已有令牌已失效后，可设置
+`KIT_OIDC_LEGACY_UNBINDS_REVIEWED=true` 并重启 Kit Server，恢复自助入驻。
 
 ## 本地联动启动
 
 macOS 或 Linux 上，安装项目依赖后在仓库根目录运行 `pnpm dev server`。
-需要同时打开体验页和 Console 时运行 `pnpm dev`。默认开发配置或显式设置
-`KIT_AUTH_MODE=oidc` 且省略 `KIT_OIDC_ISSUER` 时，脚本会自动准备本地 Keycloak，
+需要同时打开体验页和 Console 时运行 `pnpm dev`。公开客户端省略 `KIT_OIDC_ISSUER` 时，
+开发脚本会自动准备本地 Keycloak，
 创建或复用 `kit` Realm 和 `kit-web` 客户端。默认 issuer 为
 `http://127.0.0.1:8180/realms/kit`，API 受众为 `kit-api`。
 
@@ -48,7 +45,6 @@ macOS 或 Linux 上，安装项目依赖后在仓库根目录运行 `pnpm dev se
 这两个变量的相对路径从仓库根目录解析。
 
 ```dotenv
-KIT_AUTH_MODE=oidc
 KIT_KEYCLOAK_HOME=vendor/keycloak
 # KIT_KEYCLOAK_JAVA_HOME=vendor/java
 ```
@@ -68,16 +64,14 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
    Add to access token。使用 Kit 支持的 RS256 签名 JWT access token。
 4. 将以下变量填入 Kit 配置，按实际 Realm 和客户端修改。issuer 必须与 OIDC 发现文档
    中的 `issuer` 一致，使用 HTTPS，回环地址支持 HTTP。从本地联动切换到独立实例时，
-   移除 `KIT_KEYCLOAK_HOME`，将 `KIT_AUTH_MODE` 设为 `oidc`。
+   移除 `KIT_KEYCLOAK_HOME`。
 
    ```dotenv
-   KIT_AUTH_MODE=oidc
    KIT_OIDC_ISSUER=https://sso.example.com/realms/kit
    KIT_OIDC_CLIENT_ID=kit-web
    KIT_OIDC_AUDIENCE=kit-api
    ```
 
-   OIDC 模式同时提供企业登录和 Kit 成员密码登录。升级后原有的 `KIT_OIDC_PASSWORD_LOGIN=false` 也会开放账密入口。
    认证配置变更后重启当前工作区的 Kit Server。
 
 5. 若使用机密客户端，设置 `KIT_OIDC_CLIENT_TYPE=confidential`，从客户端 Credentials 页取得密钥，
@@ -95,12 +89,12 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
 
 ## 绑定成员与验收
 
-1. 在 Keycloak 的目标 Realm 准备员工账号。员工从体验页发起企业登录，首次登录会看到
+1. 在 Keycloak 的目标 Realm 准备员工账号。允许自助入驻时，员工首次从体验页发起企业登录会看到
    「绑定已有账号」。有 Kit 本地账号的员工输入其用户名和密码即可沿用原成员及其会话和额度。
    点击「跳过」会创建独立的仅 SSO 成员。两种选择都绑定当前企业身份，后续登录直接进入。
 2. 使用实际服务地址检查 `/healthz`、`/api/config` 和 Realm 的发现文档。确认
-   Kit 返回的 `data.auth.mode` 为 `oidc`，`data.auth.oidc` 中的 issuer 和客户端与
-   预期一致。以下是默认本地端口的检查命令。
+   Kit 返回的 `data.auth.mode` 为 `oidc`，`data.auth.passwordLogin` 为 `true`，
+   `data.auth.oidc` 中的 issuer 和客户端与预期一致。以下是默认本地端口的检查命令。
 
    ```bash
    curl -fsS http://127.0.0.1:8787/healthz
@@ -120,7 +114,7 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
 | 首次启动停在下载或 Java 探测 | 核对 GitHub 下载连接、`curl`、`tar` 与 Java 路径。已有发行包可通过 `KIT_KEYCLOAK_HOME` 复用。 |
 | 登录页提示回跳地址无效 | 比较浏览器实际地址和 Valid redirect URIs，包括 `localhost` 与 `127.0.0.1` 的差异。本地 React 端口可通过 `KIT_WEB_DEV_PORT` 调整，重启后会补齐本地回跳地址。 |
 | `403 oidc_onboarding_required` | 在首次登录弹窗验证已有 Kit 密码，或点击「跳过」创建仅 SSO 成员。 |
-| `403 member_not_bound` | 核对管理员是否已解绑。恢复访问时，管理员核实目标 Kit 成员和当前 Realm 的 Keycloak 用户 ID（`sub`），调用 `PUT /api/admin/members/:memberId/oidc-binding` 并提交 `{"sub":"<Keycloak 用户 ID>"}`，随后让员工重新登录。 |
+| `403 member_not_bound` | 核对管理员解绑或旧库历史解绑。恢复访问时，管理员核实目标 Kit 成员和当前 Realm 的 Keycloak 用户 ID（`sub`），调用 `PUT /api/admin/members/:memberId/oidc-binding` 并提交 `{"sub":"<Keycloak 用户 ID>"}`，随后让员工重新登录。 |
 | 企业令牌兑换返回 `401` | 核对 access token 的有效期、`iss`、`aud` 和 `azp`。`aud` 应包含 Kit API 受众，`azp` 应为 Kit Web 客户端。换绑后重新登录。 |
 | 网页刷新后回到登录页 | 检查 Kit Cookie 的域名、路径、SameSite、跨域来源与有效期。通过 Kit 的 `auth/me` 恢复会话。 |
 | 机密客户端发起 PAR 或换令牌时认证失败 | 检查 Keycloak 的 Client authentication、Client ID and Secret、客户端 ID 及当前 Credentials。轮换后更新 Kit 的服务端密钥并重启。 |

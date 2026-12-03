@@ -3,14 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setDefaultFetch } from "@openagentpack/sdk";
 import { describe, expect, it, vi } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
+import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
 import { createKitServices } from "./helpers/services.ts";
 
 async function setup() {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-threads-"));
-	const config = loadConfig({ KIT_GATEWAY: "mock", KIT_AUTH_MODE: "anonymous", KIT_DATA_DIR: dataDir });
+	const config = routeTestConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dataDir });
 	const db = await openDatabase(dataDir);
 	const services = createKitServices(config, db);
 	return { db, services, app: createApp(services) };
@@ -20,9 +20,8 @@ describe("员工线程查询的归属与分页", () => {
 	it("上游拒绝返回安全的可重试错误，不将 Provider 原始正文写日志", async () => {
 		const secret = "opaque-credential-must-not-be-logged";
 		const dataDir = mkdtempSync(join(tmpdir(), "kit-threads-errors-"));
-		const config = loadConfig({
+		const config = routeTestConfig({
 			KIT_GATEWAY: "sdk",
-			KIT_AUTH_MODE: "anonymous",
 			KIT_DATA_DIR: dataDir,
 			BAILIAN_API_KEY: secret,
 			BAILIAN_BASE_URL: "https://provider.example.test/api/v1/agentstudio",
@@ -36,7 +35,7 @@ describe("员工线程查询的归属与分页", () => {
 		try {
 			for (const suffix of ["threads", "threads/sthr_one/events"]) {
 				const response = await app.request(`/api/kit/sessions/session/${suffix}`, {
-					headers: { cookie: "kit_subject=alice" },
+					headers: employeeHeaders("alice"),
 				});
 				expect(response.status).toBe(502);
 				expect(await response.json()).toEqual({
@@ -67,7 +66,7 @@ describe("员工线程查询的归属与分页", () => {
 			);
 			const first = (await services.gateway.listThreads(own.session_id)).data[0];
 			expect(first).toBeDefined();
-			const headers = { cookie: "kit_subject=alice" };
+			const headers = employeeHeaders("alice");
 			const base = `/api/kit/sessions/${own.session_id}/threads`;
 			const listed = await app.request(`${base}?limit=1`, { headers });
 			expect(listed.status).toBe(200);
@@ -94,7 +93,7 @@ describe("员工线程查询的归属与分页", () => {
 			const listSpy = vi.spyOn(services.gateway, "listThreads");
 			const eventsSpy = vi.spyOn(services.gateway, "listThreadEvents");
 			for (const url of [base, path])
-				expect((await app.request(url, { headers: { cookie: "kit_subject=bob" } })).status).toBe(404);
+				expect((await app.request(url, { headers: employeeHeaders("bob") })).status).toBe(404);
 			expect(listSpy).not.toHaveBeenCalled();
 			expect(eventsSpy).not.toHaveBeenCalled();
 			const other = await services.gateway.createSession({ agentId: "mock" });

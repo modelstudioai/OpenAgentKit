@@ -29,7 +29,6 @@ export interface IdentityProvider {
 	resolve(context: IdentityContext): Promise<Identity | null>;
 }
 
-export const ANONYMOUS_COOKIE = "kit_subject";
 export const MEMBER_TOKEN_PREFIX = "kit_member_";
 export const MEMBER_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 

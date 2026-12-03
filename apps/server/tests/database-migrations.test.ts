@@ -6,10 +6,10 @@ import { createConnection, type RowDataPacket } from "mysql2/promise";
 import { Client, types } from "pg";
 import { DataSource } from "typeorm";
 import { expect, it } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import { readEntityDefinition } from "../src/entity/definition.ts";
 import { validateEntityDefinitions } from "../src/entity/schema.ts";
 import { entityClasses } from "../src/entity/tables/index.ts";
+import { AuditService } from "../src/service/shared/audit.ts";
 import type { SqlValue } from "../src/store/database.ts";
 import { migrateSqliteSchema } from "../src/store/db.ts";
 import { inspectRegistry, type MysqlTransaction, validateCurrent } from "../src/store/external-execution.ts";
@@ -33,6 +33,8 @@ import { createEntityDataSource } from "../src/store/typeorm.ts";
 import { hashPassword } from "../src/utils/passwords.ts";
 import { mysqlSchema } from "./fixtures/before-shared-mysql.ts";
 import { postgresSchema } from "./fixtures/before-shared-postgres.ts";
+import { testConfig } from "./helpers/config.ts";
+import { restoreSqliteVersion } from "./helpers/historical-sqlite.ts";
 import { createTestApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
 
@@ -292,11 +294,7 @@ function throughMain(program: MigrationProgram, dialect: "sqlite" | ExternalDial
 it("SQLite 从主线 038 继续升级，原成员能用原密码登录", async () => {
 	const db = new DatabaseSync(":memory:");
 	try {
-		const main = throughMain(sqliteProgram, "sqlite");
-		db.exec("CREATE TABLE _kit_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
-		db.exec(readVersion("038_usage_entry_identity.sql"));
-		const add = db.prepare("INSERT INTO _kit_migrations VALUES (?, '2026-10-01')");
-		for (const { id } of [...sqliteHistory, ...main.upgrades]) add.run(id);
+		restoreSqliteVersion(db, "038_usage_entry_identity");
 		const password = "migration-test-password!";
 		db.prepare(`INSERT INTO kit_members (member_id,username,display_name,auth_type,status,password_hash,created_at,updated_at)
 			VALUES ('member_main','old_member','原成员','local','active',?,'2026-10-01','2026-10-01')`).run(
@@ -309,7 +307,7 @@ it("SQLite 从主线 038 继续升级，原成员能用原密码登录", async (
 		expect(db.prepare("SELECT member_id FROM kit_group_members WHERE group_id='group_main'").get()).toEqual({
 			member_id: "member_main",
 		});
-		const services = createKitServices(loadConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: tmpdir() }), db);
+		const services = createKitServices(testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: tmpdir() }), db);
 		const response = await createTestApp(services).request("/api/kit/auth/login", {
 			method: "POST",
 			headers: { "content-type": "application/json" },
@@ -435,7 +433,7 @@ async function runExternal(
 }
 
 async function openExternal(dialect: ExternalDialect, url: string) {
-	const config = loadConfig({
+	const config = testConfig({
 		KIT_DB_DRIVER: dialect,
 		KIT_DATABASE_URL: url,
 		KIT_GATEWAY: "mock",
@@ -610,12 +608,25 @@ for (const [dialect, url, program] of [
 	);
 
 	it.skipIf(!url)(
-		`${dialect} 从主线 038 旧库延续迁移，保留本地凭据与绑定`,
+		`${dialect} 从主线 038 旧库延续迁移，保留本地凭据、绑定和历史解绑审计`,
 		async () => {
 			const fixture = await openExternal(dialect, url!);
 			try {
 				await fixture.run(throughMain(program, dialect));
+				await fixture.db.execute(
+					"INSERT INTO kit_audit (at, subject, action, target) VALUES (?, ?, ?, ?)",
+					"2026-10-02T00:00:00.000Z",
+					"legacy-admin",
+					"members.oidc.unbind",
+					"member_removed",
+				);
 				await checkOidcUpgrade(fixture.db, () => fixture.run(program));
+				const upgraded = await fixture.connect();
+				try {
+					expect(await new AuditService(upgraded).hasLegacyOidcUnbinds()).toBe(true);
+				} finally {
+					await upgraded.close();
+				}
 			} finally {
 				await fixture.close();
 			}

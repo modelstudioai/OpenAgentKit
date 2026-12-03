@@ -32,6 +32,7 @@ export type OidcConfig = OidcClient & {
 	clientId: string;
 	audience: string;
 	adminUsersUrl: string;
+	legacyUnbindsReviewed: boolean;
 };
 
 export interface ServerConfig {
@@ -39,11 +40,10 @@ export interface ServerConfig {
 	dataDir: string;
 	database: DatabaseConfig;
 	adminToken: string;
-	jwtSecret?: string;
-	/** 默认要求成员或可信 JWT 身份；匿名演示必须显式开启。 */
-	authMode: "member" | "anonymous" | "oidc";
-	passwordLogin: boolean;
-	oidc?: OidcConfig;
+	/** 员工端固定同时提供企业登录和成员密码登录。 */
+	readonly authMode: "oidc";
+	readonly passwordLogin: true;
+	oidc: OidcConfig;
 	corsOrigins: string[];
 	sessionCookie: { sameSite: "Lax" | "None"; name?: string };
 	gatewayMode: "auto" | "mock" | "sdk";
@@ -111,16 +111,6 @@ function parseGatewayMode(env: NodeJS.ProcessEnv): ServerConfig["gatewayMode"] {
 	return mode;
 }
 
-function parseAuthMode(env: NodeJS.ProcessEnv): ServerConfig["authMode"] {
-	const oidcConfigured = [env.KIT_OIDC_ISSUER, env.KIT_OIDC_CLIENT_ID, env.KIT_OIDC_AUDIENCE].some((value) =>
-		value?.trim(),
-	);
-	const mode = env.KIT_AUTH_MODE?.trim() || (oidcConfigured ? "oidc" : "member");
-	if (mode !== "member" && mode !== "anonymous" && mode !== "oidc")
-		throw new Error("KIT_AUTH_MODE 只能是 member|anonymous|oidc");
-	return mode;
-}
-
 const KEYCLOAK_REALM_PATH = /\/realms\/([A-Za-z0-9._-]+)$/;
 
 function isKeycloakBrowserUrl(url: URL): boolean {
@@ -160,12 +150,11 @@ function parseOidcClient(env: NodeJS.ProcessEnv): OidcClient {
 	return { clientType, clientSecret, redirectUris: [...new Set(redirectUris)], parEnabled: parEnabled === "true" };
 }
 
-function parseOidc(env: NodeJS.ProcessEnv, mode: ServerConfig["authMode"]): OidcConfig | undefined {
+function parseOidc(env: NodeJS.ProcessEnv): OidcConfig {
 	const client = parseOidcClient(env);
 	const issuer = env.KIT_OIDC_ISSUER?.trim();
 	const clientId = env.KIT_OIDC_CLIENT_ID?.trim();
 	const audience = env.KIT_OIDC_AUDIENCE?.trim();
-	if (!issuer && !clientId && !audience && mode !== "oidc" && client.clientType === "public") return undefined;
 	if (!issuer || !clientId || !audience)
 		throw new Error("KIT_OIDC_ISSUER、KIT_OIDC_CLIENT_ID 和 KIT_OIDC_AUDIENCE 必须一起配置");
 	const url = URL.parse(issuer);
@@ -180,12 +169,16 @@ function parseOidc(env: NodeJS.ProcessEnv, mode: ServerConfig["authMode"]): Oidc
 		throw new Error("KIT_OIDC_ISSUER 必须是 Keycloak Realm 的 HTTPS issuer；本地回环地址支持 HTTP");
 	}
 	if (clientId === audience) throw new Error("KIT_OIDC_AUDIENCE 必须与 KIT_OIDC_CLIENT_ID 不同");
+	const legacyUnbindsReviewed = env.KIT_OIDC_LEGACY_UNBINDS_REVIEWED?.trim();
+	if (legacyUnbindsReviewed && legacyUnbindsReviewed !== "true" && legacyUnbindsReviewed !== "false")
+		throw new Error("KIT_OIDC_LEGACY_UNBINDS_REVIEWED 只能是 true|false");
 	return {
 		...client,
 		issuer,
 		clientId,
 		audience,
 		adminUsersUrl: parseKeycloakUsersUrl(issuer, env.KIT_KEYCLOAK_USERS_URL),
+		legacyUnbindsReviewed: legacyUnbindsReviewed === "true",
 	};
 }
 
@@ -304,10 +297,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 	const resolvedGateway = resolveGateway(mode, bailian);
 	const database = parseDatabase(env);
 	const corsOrigins = parseCorsOrigins(env);
-	const keycloakEnabled = env.KIT_KEYCLOAK_ENABLED?.trim() !== "false";
-	const configuredAuthMode = parseAuthMode(env);
-	const authMode = !keycloakEnabled && configuredAuthMode === "oidc" ? "member" : configuredAuthMode;
-	const oidc = keycloakEnabled ? parseOidc(env, authMode) : undefined;
+	const legacyMode = env.KIT_AUTH_MODE?.trim();
+	if (legacyMode && legacyMode !== "member" && legacyMode !== "oidc") {
+		throw new Error("KIT_AUTH_MODE 无效，员工端固定启用企业登录和密码登录");
+	}
+	const oidc = parseOidc(env);
 	const dataDir = resolve(env.KIT_DATA_DIR?.trim() || ".data");
 	mkdirSync(dataDir, { recursive: true });
 
@@ -316,10 +310,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 		dataDir,
 		database,
 		adminToken: env.ADMIN_TOKEN?.trim() || "",
-		jwtSecret: env.KIT_JWT_SECRET?.trim() || undefined,
-		authMode,
+		authMode: "oidc",
 		passwordLogin: true,
-		...(oidc ? { oidc } : {}),
+		oidc,
 		corsOrigins,
 		sessionCookie: parseSessionCookie(env, corsOrigins),
 		gatewayMode: mode,

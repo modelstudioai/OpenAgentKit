@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { RemoteVaultDetailSchema } from "@openagentkit/sdk/protocol";
 import { setDefaultFetch } from "@openagentpack/sdk";
 import { afterEach, expect, it, vi } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import { createSdkGateway } from "../src/module/gateways.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { testConfig } from "./helpers/config.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
 
@@ -133,7 +133,7 @@ it("详情只供管理员和审计员读取，不缓存；未认证拒绝、缺�
 	const db = await openDatabase(dataDir);
 	try {
 		const services = createKitServices(
-			loadConfig({
+			testConfig({
 				KIT_GATEWAY: "mock",
 				KIT_DATA_DIR: dataDir,
 				ADMIN_TOKEN: "admin",

@@ -227,7 +227,7 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			memberAuth,
 			oidcAuthService,
 			confidentialOidc,
-			oidcAuth: core.config.oidc ? oidcAuthService : undefined,
+			oidcAuth: oidcAuthService,
 			groups,
 			memberUsage,
 			files,
@@ -258,7 +258,11 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 class KitRuntimeModule {}
 
 export async function createManagedRuntime(config: ServerConfig) {
-	if (config.authMode === "oidc" && !config.oidc) throw new Error("缺少 Keycloak OIDC 配置");
+	if (config.authMode !== "oidc" || config.passwordLogin !== true) {
+		throw new Error("员工端必须同时启用企业登录和密码登录");
+	}
+	if (!config.oidc?.issuer || !config.oidc.clientId || !config.oidc.audience)
+		throw new Error("缺少 Keycloak OIDC 配置");
 	const database = await connectDatabase(config);
 	try {
 		const core = createInfrastructure(config, database);

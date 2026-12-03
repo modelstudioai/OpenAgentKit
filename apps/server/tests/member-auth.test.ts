@@ -4,11 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CookieMemberAuthView, MemberAuthView, MemberLoginResult } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadConfig, redactSecrets } from "../src/config.ts";
+import { redactSecrets } from "../src/config.ts";
 import { streamSession } from "../src/http/session-stream.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { MEMBER_SESSION_TTL_MS } from "../src/utils/identity-types.ts";
 import { signJwt } from "../src/utils/jwt.ts";
+import { testConfig } from "./helpers/config.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
 
@@ -20,7 +21,7 @@ afterEach(async () => {
 async function makeApp(env: Record<string, string> = {}) {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-member-auth-"));
 	dispose.push(() => rmSync(dataDir, { recursive: true, force: true }));
-	const config = loadConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dataDir, ADMIN_TOKEN: "admin-token", ...env });
+	const config = testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dataDir, ADMIN_TOKEN: "admin-token", ...env });
 	const db = await openDatabase(dataDir);
 	const services = createKitServices(config, db);
 	dispose.push(services.close);
@@ -122,10 +123,14 @@ describe("本地成员认证", () => {
 
 	it("默认要求登录；管理员创建后可登录、刷新恢复并保持跨设备会话归属；退出仅撤销当前凭据", async () => {
 		const { app, services, db, config, dataDir } = await makeApp();
-		expect(config.authMode).toBe("member");
+		expect(config.authMode).toBe("oidc");
 		expect((await app.request("/api/kit/agents")).status).toBe(401);
 		const publicConfig = (await (await app.request("/api/config")).json()) as { data: { auth: unknown } };
-		expect(publicConfig.data.auth).toEqual({ mode: "member", passwordLogin: true });
+		expect(publicConfig.data.auth).toMatchObject({
+			mode: "oidc",
+			passwordLogin: true,
+			oidc: { issuer: config.oidc.issuer },
+		});
 		await seedMember(app);
 		const first = await login(app, " ALICE ");
 		const second = await login(app);
@@ -196,8 +201,9 @@ describe("本地成员认证", () => {
 		expect(await limited.text()).not.toContain("Wrong!Password2026");
 	}, 15_000);
 
-	it("成员会话/附件隔离，伪造匿名 cookie 与可信 JWT 都不能冒充 member_id", async () => {
-		const { app, config, db, services } = await makeApp({ KIT_JWT_SECRET: "trusted-signing-secret" });
+	it("成员会话和附件按身份隔离，并拒绝旧匿名 Cookie 与外部 JWT", async () => {
+		const legacySecret = "legacy-test-signing-secret";
+		const { app, db } = await makeApp({ KIT_JWT_SECRET: legacySecret });
 		await seedMember(app);
 		await seedMember(app, "bob");
 		const alice = await login(app);
@@ -237,20 +243,11 @@ describe("本地成员认证", () => {
 				})
 			).status,
 		).toBe(401);
-		const demo = createApp({ ...services, config: { ...config, authMode: "anonymous" } });
-		expect(
-			(
-				await demo.request(`/api/kit/sessions/${sessionId}`, {
-					headers: { cookie: `kit_subject=${alice.member.member_id}` },
-				})
-			).status,
-		).toBe(404);
-		expect((await demo.request("/api/kit/sessions", { headers: headers("invalid-token") })).status).toBe(401);
-		const jwt = signJwt({ sub: "trusted-external-user", name: "External" }, config.jwtSecret as string);
+		expect((await app.request("/api/kit/sessions", { headers: headers("invalid-token") })).status).toBe(401);
+		const jwt = signJwt({ sub: "trusted-external-user", name: "External" }, legacySecret);
 		const jwtMe = await app.request("/api/kit/auth/me", { headers: headers(jwt) });
-		expect(jwtMe.status).toBe(200);
-		expect(((await jwtMe.json()) as { data: MemberAuthView }).data.identity.subjectId).toBe("trusted-external-user");
-		const impersonation = signJwt({ sub: alice.member.member_id }, config.jwtSecret as string);
+		expect(jwtMe.status).toBe(401);
+		const impersonation = signJwt({ sub: alice.member.member_id }, legacySecret);
 		expect((await app.request("/api/kit/auth/me", { headers: headers(impersonation) })).status).toBe(401);
 		expect(db.prepare("SELECT COUNT(*) AS count FROM kit_sessions").get()?.count).toBe(1);
 	});

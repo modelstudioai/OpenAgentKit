@@ -58,7 +58,7 @@
 
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
-| `auth.me` | `GET /api/kit/auth/me` | 恢复当前身份 `{data:{identity,member?,expires_at?}}`。密码和 OIDC 登录返回公开成员资料与有效期。兼容外部 JWT 返回 identity。Cookie 模式另返回公开会话标识。无效、过期或已撤销会话为 401 | ✅ |
+| `auth.me` | `GET /api/kit/auth/me` | 使用 Kit 会话恢复当前身份 `{data:{identity,member,expires_at}}`。Cookie 模式另返回公开会话标识。无效、过期或已撤销会话为 401 | ✅ |
 | `auth.exchangeOidc` | `POST /api/kit/auth/oidc/exchange` | 公开客户端模式验证 Keycloak access token 并兑换 Kit 会话，Cookie 与 Bearer 两种响应同登录接口。首次未绑定返回 403 | ✅ |
 | `auth.startOidc` | `POST /api/kit/auth/oidc/start` | 机密客户端网页提交 `{redirect_uri}`，成功返回 `{data:{authorization_url,state}}` 并设置临时 HttpOnly Cookie。地址须与该网页来源及服务端登记值匹配。兼容旧服务仅在授权 URL 提供 `state` | ✅ |
 | `auth.completeOidc` | `POST /api/kit/auth/oidc/complete` | 同一浏览器提交 `{redirect_uri,state,code}`。已绑定返回 `{data:{status:"authenticated",session}}` 并设置 Kit 会话 Cookie；首次登录返回 `{data:{status:"onboarding",expires_at}}` | ✅ |
@@ -67,19 +67,18 @@
 | `auth.completeOidcOnboarding` | `POST /api/kit/auth/oidc/onboarding` | 使用当前 Keycloak Bearer。传 `{action:"bind",username,password}` 验证已有成员，或传 `{action:"skip"}` 创建仅 SSO 成员。成功返回身份、成员和企业令牌有效期，客户端随后发起兑换。绑定冲突 409，验密限流 429 | ✅ |
 | `auth.completeConfidentialOidcOnboarding` | `POST /api/kit/auth/oidc/onboarding` | 机密客户端在相同操作体中附加 `state`，凭临时 Cookie 完成待绑定身份并签发 Kit Cookie，响应为登录会话视图 | ✅ |
 
-- 配置 Keycloak 时默认启用企业和密码登录。未配置的独立服务默认使用成员密码登录。macOS / Linux 的开发入口可自动启用本地 OIDC。
-  体验页配置缺少 auth 时按必须登录处理。
-- `KIT_KEYCLOAK_ENABLED=false` 关闭 Keycloak 接入。配置为 `oidc` 的部署按 `member` 模式启动，
-  `auth.oidc` 省略，Console 停用企业绑定。
-- 当前服务返回 `passwordLogin: true`。`oidc` 模式还提供 `auth.oidc: { issuer, clientId }`，
+- Kit Server 固定同时启用企业登录和 Kit 密码登录。启动需要完整的 Keycloak Realm 配置，macOS / Linux 的开发入口可自动准备本地 Realm。
+- 旧开关 `KIT_KEYCLOAK_ENABLED` 和 `KIT_OIDC_PASSWORD_LOGIN` 已退役。历史配置 `KIT_AUTH_MODE=member` 按 `oidc` 运行，设置 `anonymous` 时服务拒绝启动。
+- 服务端固定返回 `auth.mode: "oidc"`、`auth.passwordLogin: true` 和 `auth.oidc: { issuer, clientId }`。体验页启动时校验此合同。
   机密客户端额外提供 `auth.oidc.clientType: "confidential"`。该字段省略时，体验页使用公开客户端流程。
-  员工首次企业登录时可绑定已有 Kit 账号，点击「跳过」则自动创建仅支持 SSO 的成员。
+  允许自助入驻时，员工首次企业登录可绑定已有 Kit 账号，点击「跳过」则创建仅支持 SSO 的成员。
 - `auth.oidc.adminUsersUrl` 是当前 Keycloak Realm 用户管理页的完整链接。Server 默认按 issuer 生成，
   可用 `KIT_KEYCLOAK_USERS_URL` 覆盖。Console 创建用户页的链接和成员列表的「企业登录详情」
   均原样打开该地址。后端省略 `adminUsersUrl` 时，成员列表仍可展示已配置 Realm 的绑定状态。
 - 公开客户端登录兑换和首次绑定接收为员工端客户端和 Kit API 签发的 Keycloak access token。成员业务 API 通过 Kit 会话授权。
   已验证但尚未入驻的企业身份返回 403，`details.reason = oidc_onboarding_required`。
-  此时员工可完成首次登录或退出。已解绑的企业身份仍返回 403，只能由管理员重新绑定。
+  此时员工可完成首次登录或退出。已解绑的企业身份返回 `403 member_not_bound`，只能由管理员重新绑定。
+  旧库有待核对的历史解绑时，未绑定身份的企业登录和自助入驻也返回 `403 member_not_bound`。
   首登绑定输错 Kit 密码返回 401 和 `error.message_key = serverErrors.invalidCredentials`，可留在弹窗重试。
   公钥暂时不可用返回可重试的 `502 provider_error`。后续登录按 `(iss, sub)` 恢复成员。
 - 机密网页的 start、complete、cancel 和首次绑定请求携带 `X-Kit-Session: cookie` 及可信网页来源。
@@ -441,7 +440,7 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
 | --- | --- | --- | --- |
 | `admin.members.list` | `GET /api/admin/members` | 本地成员公开资料、`groups` 摘要、`usage_summary` 和当前 Realm 的可选绑定状态 `oidc_bound`；`?search=&limit=&page_token=` 搜索并以不透明游标分页；用量先返回缓存，按需后台刷新当前页成员的全部会话；不返回密码或派生值 | ✅ |
 | `admin.members.get` | `GET /api/admin/members/:memberId` | 按稳定 ID 返回 `{data: MemberView}` 公开资料，供成员用量深链恢复；管理员与 auditor 可读，不存在返回 404，不返回密码或派生值 | ✅ |
-| `admin.members.create` | `POST /api/admin/members` | 创建成员，字段含 `username`、`display_name`、可选 `email`、`auth_type: local`、`password_mode: auto\|custom` 和可选 `oidc_binding: {sub}`。custom 须带 `password`。未配置 Keycloak 时传绑定返回 400。成功返回 `{data:{member,initial_password?,oidc_binding?}}`，初始密码仅在选择 auto 时返回。重名或企业账号已有绑定返回 `409 conflict` | ✅ |
+| `admin.members.create` | `POST /api/admin/members` | 创建成员，字段含 `username`、`display_name`、可选 `email`、`auth_type: local`、`password_mode: auto\|custom` 和可选 `oidc_binding: {sub}`。custom 须带 `password`。成功返回 `{data:{member,initial_password?,oidc_binding?}}`，初始密码仅在选择 auto 时返回。重名或企业账号已有绑定返回 `409 conflict` | ✅ |
 | `admin.members.oidcBinding.get` | `GET /api/admin/members/:memberId/oidc-binding` | 查询当前配置的 Realm 绑定，返回 `{data:{issuer,sub,member_id,bound_at}}` 或 `{data:null}`；admin 和 auditor 可读 | ✅ |
 | `admin.members.oidcBinding.put` | `PUT /api/admin/members/:memberId/oidc-binding` | `{sub}` 绑定已有成员；同一绑定重复提交幂等，成员或 Keycloak 用户已有其他绑定返回 409；仅 admin 可写 | ✅ |
 | `admin.members.oidcBinding.delete` | `DELETE /api/admin/members/:memberId/oidc-binding` | 解绑当前 Realm，幂等 204；撤销该绑定的访问权并关闭对应 SSE；仅 admin 可写 | ✅ |

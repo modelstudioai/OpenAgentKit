@@ -24,12 +24,12 @@ import {
 	type UsageTrendResponse,
 } from "@openagentpack/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import type { GatewaySessionInfo } from "../src/gateway/types.ts";
 import { TemplateCatalogService } from "../src/service/shared/templates.ts";
 import { SessionUsageSnapshotService } from "../src/service/shared/usage/session-usage-snapshot.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
+import { testConfig } from "./helpers/config.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
 import { seedUsageMember } from "./helpers/usage-member.ts";
@@ -45,7 +45,7 @@ async function setup(env: Record<string, string | undefined> = {}) {
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
 	const db = await openDatabase(dataDir);
 	cleanup.push(() => db.close());
-	const config = loadConfig({
+	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "admin-token",

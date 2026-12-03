@@ -12,14 +12,38 @@ import { OperationService } from "../src/service/shared/operations.ts";
 import { SessionIndexService } from "../src/service/shared/session/session-index.ts";
 import { SessionService } from "../src/service/shared/session/sessions.ts";
 import { KIT_SERVICES } from "../src/utils/injection-tokens.ts";
+import { testConfig } from "./helpers/config.ts";
 import { connectSessionStream, verifySse } from "./helpers/session-http.ts";
+
+it("拒绝匿名、单一登录以及缺少 Keycloak Realm 的启动配置", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "kit-auth-mode-"));
+	try {
+		const env = {
+			KIT_GATEWAY: "mock",
+			KIT_DATA_DIR: directory,
+			KIT_OIDC_ISSUER: "https://sso.example.test/realms/kit",
+			KIT_OIDC_CLIENT_ID: "kit-web",
+			KIT_OIDC_AUDIENCE: "kit-api",
+		};
+		expect(() => loadConfig({ ...env, KIT_AUTH_MODE: "anonymous" })).toThrow("KIT_AUTH_MODE 无效");
+		expect(() => loadConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory, KIT_KEYCLOAK_ENABLED: "false" })).toThrow(
+			"KIT_OIDC_ISSUER、KIT_OIDC_CLIENT_ID 和 KIT_OIDC_AUDIENCE 必须一起配置",
+		);
+		const config = loadConfig(env);
+		for (const override of [{ authMode: "anonymous" }, { authMode: "member" }, { passwordLogin: false }]) {
+			const invalidConfig = { ...config, ...override } as unknown as typeof config;
+			await expect(createApp(invalidConfig)).rejects.toThrow("员工端必须同时启用企业登录和密码登录");
+		}
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
 
 it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块上传限额", async () => {
 	const directory = await mkdtemp(join(tmpdir(), "kit-nest-runtime-"));
 	try {
-		const config = loadConfig({
+		const config = testConfig({
 			KIT_GATEWAY: "mock",
-			KIT_AUTH_MODE: "member",
 			KIT_DB_DRIVER: "sqlite",
 			KIT_DATA_DIR: directory,
 			KIT_UPLOAD_MAX_BYTES: "8",

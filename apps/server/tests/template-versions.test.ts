@@ -8,10 +8,10 @@ import {
 	type TemplateView,
 } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { historicalSqlite } from "./helpers/historical-sqlite.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
+import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
 import { createKitServices } from "./helpers/services.ts";
 
 const cleanup: (() => void)[] = [];
@@ -27,9 +27,8 @@ async function setup(initialise?: (dataDir: string) => void) {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-template-versions-"));
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
 	initialise?.(dataDir);
-	const config = loadConfig({
+	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
-		KIT_AUTH_MODE: "anonymous",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "template-admin",
 		KIT_ADMIN_TOKENS: "auditor:auditor",
@@ -117,7 +116,7 @@ describe("模版版本", () => {
 		const start = async () => {
 			const response = await app.request("/api/kit/sessions", {
 				method: "POST",
-				headers: { "content-type": "application/json", cookie: "kit_subject=default-env-employee" },
+				headers: { "content-type": "application/json", ...employeeHeaders("default-env-employee") },
 				body: JSON.stringify({ agent_slug: entry.slug }),
 			});
 			expect(response.status, await response.clone().text()).toBe(201);
@@ -428,7 +427,7 @@ describe("模版版本", () => {
 		const start = async () => {
 			const response = await app.request("/api/kit/sessions", {
 				method: "POST",
-				headers: { "content-type": "application/json", cookie: "kit_subject=template-employee" },
+				headers: { "content-type": "application/json", ...employeeHeaders("template-employee") },
 				body: JSON.stringify({ agent_slug: entry.slug }),
 			});
 			expect(response.status, await response.clone().text()).toBe(201);

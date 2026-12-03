@@ -298,6 +298,10 @@ export class OidcAuthService {
 		return member;
 	}
 
+	private async requireSelfServiceOnboarding() {
+		if (!this.configured().config.legacyUnbindsReviewed && (await this.audit.hasLegacyOidcUnbinds())) throw unbound();
+	}
+
 	async pruneSessions() {
 		await this.memberAuth.pruneExpired();
 		await this.db.write((manager) =>
@@ -325,7 +329,10 @@ export class OidcAuthService {
 	async exchangeVerified(proof: VerifiedToken, transport: SessionTransport) {
 		return this.db.transaction(async () => {
 			const binding = await this.bySubject(proof.subjectKey, true);
-			if (!binding) return null;
+			if (!binding) {
+				await this.requireSelfServiceOnboarding();
+				return null;
+			}
 			return this.issue(proof, binding, await this.grant(proof, binding), transport);
 		});
 	}
@@ -363,6 +370,7 @@ export class OidcAuthService {
 	) {
 		const existing = await this.bySubject(proof.subjectKey);
 		if (existing) await this.grant(proof, existing);
+		else await this.requireSelfServiceOnboarding();
 		const local = input.action === "bind" ? await this.memberAuth.verifyCredentials(input) : undefined;
 		const raced = new Error("OIDC 绑定并发写入");
 		const attempt = (create: boolean) =>
@@ -448,7 +456,12 @@ export class OidcAuthService {
 				),
 			);
 			if (!result.affected) return null;
-			await this.audit.append({ subject: actor, action: "members.oidc.unbind", target: memberId });
+			await this.audit.append({
+				subject: actor,
+				action: "members.oidc.unbind",
+				target: memberId,
+				detail: { revocation_retained: true },
+			});
 			return this.memberAuth.revokeBinding(memberId, { subjectKey: current.subject_key, boundAt: current.bound_at });
 		});
 		if (revoked) this.memberAuth.closeStreams(revoked);

@@ -44,13 +44,12 @@ function parseLocalIssuer(issuer) {
 }
 
 function managedKeycloak() {
-	// 机密客户端使用已登记的 Realm。关闭 Keycloak 或显式选择其他登录模式时不联动启动。
-	if (
-		env.KIT_KEYCLOAK_ENABLED?.trim() === "false" ||
-		env.KIT_OIDC_CLIENT_TYPE?.trim() === "confidential" ||
-		["member", "anonymous"].includes(env.KIT_AUTH_MODE?.trim() ?? "")
-	)
-		return undefined;
+	const legacyMode = env.KIT_AUTH_MODE?.trim();
+	if (legacyMode && legacyMode !== "member" && legacyMode !== "oidc") {
+		throw new Error("KIT_AUTH_MODE 无效，员工端固定启用企业登录和密码登录");
+	}
+	// 机密客户端使用已登记的 Realm。
+	if (env.KIT_OIDC_CLIENT_TYPE?.trim() === "confidential") return undefined;
 	const home = env.KIT_KEYCLOAK_HOME?.trim();
 	const configuredIssuer = env.KIT_OIDC_ISSUER?.trim();
 	if (configuredIssuer && !home) return undefined;

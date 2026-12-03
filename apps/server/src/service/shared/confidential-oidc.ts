@@ -58,7 +58,7 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 	) {}
 
 	onModuleInit() {
-		if (this.config.authMode !== "oidc" || this.config.oidc?.clientType !== "confidential") return;
+		if (this.config.oidc.clientType !== "confidential") return;
 		this.cleanupTimer = setInterval(() => {
 			// 清理失败将在下次发起登录或下一次定时扫描时重试。请求路径始终校验 expires_at。
 			void this.pruneFlows().catch(() => {});
@@ -72,8 +72,7 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 
 	private client() {
 		const oidc = this.config.oidc;
-		if (this.config.authMode !== "oidc" || oidc?.clientType !== "confidential")
-			throw new KitError("forbidden", "当前部署未启用机密客户端登录");
+		if (oidc.clientType !== "confidential") throw new KitError("forbidden", "当前部署未启用机密客户端登录");
 		return oidc;
 	}
 

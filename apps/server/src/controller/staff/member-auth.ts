@@ -46,7 +46,7 @@ const errors = {
 	400: { description: "登录参数无效", content: { "application/json": { schema: errorBody } } },
 	401: { description: "用户名或密码错误，或登录已失效", content: { "application/json": { schema: errorBody } } },
 	403: {
-		description: "企业账号需要完成首次登录，或访问已由管理员撤销",
+		description: "企业账号需要完成首次登录或由管理员绑定",
 		content: { "application/json": { schema: errorBody } },
 	},
 	429: { description: "登录尝试过于频繁", content: { "application/json": { schema: errorBody } } },
@@ -235,8 +235,7 @@ export class MemberAuthController {
 	}
 
 	private enterpriseToken(request: KitRequest) {
-		if (this.config.authMode !== "oidc") throw new KitError("forbidden", "当前部署未启用企业登录");
-		if (this.config.oidc?.clientType === "confidential")
+		if (this.config.oidc.clientType === "confidential")
 			throw new KitError("forbidden", "机密客户端须通过服务端授权码流程登录");
 		const authorization = request.header("authorization");
 		if (!authorization?.startsWith("Bearer ")) throw new KitError("unauthorized", "请先完成企业登录");
@@ -244,8 +243,7 @@ export class MemberAuthController {
 	}
 
 	private confidentialOrigin(request: KitRequest): string {
-		if (this.config.authMode !== "oidc" || this.config.oidc?.clientType !== "confidential")
-			throw new KitError("forbidden", "当前部署未启用机密客户端登录");
+		if (this.config.oidc.clientType !== "confidential") throw new KitError("forbidden", "当前部署未启用机密客户端登录");
 		const origin = request.header("origin");
 		if (!origin || sessionTransport(request) !== "cookie" || request.header("authorization") !== undefined)
 			throw new KitError("forbidden", "机密客户端登录需要来自网页的 Cookie 请求");
@@ -304,7 +302,6 @@ export class MemberAuthController {
 		return undefined;
 	})
 	async postAuthLogin(@KitInput() request: KitRequest<typeof postAuthLoginRoute>) {
-		if (!this.config.passwordLogin) throw new KitError("forbidden", "请使用企业登录");
 		try {
 			return this.sessionResponse(request, await this.memberAuth.login(request.input, sessionTransport(request)));
 		} catch (error) {
@@ -330,7 +327,7 @@ export class MemberAuthController {
 	})
 	async postOidcOnboarding(@KitInput() request: KitRequest<typeof postOidcOnboardingRoute>) {
 		try {
-			if (this.config.oidc?.clientType === "confidential") {
+			if (this.config.oidc.clientType === "confidential") {
 				const origin = this.confidentialOrigin(request);
 				if (!("state" in request.input)) throw new KitError("invalid_request", "机密客户端绑定需要本次登录的 state");
 				const { state, ...input } = request.input;
@@ -358,10 +355,8 @@ export class MemberAuthController {
 	 */
 	@KitRoute(getAuthMeRoute)
 	async getAuthMe(@KitInput() request: KitRequest<typeof getAuthMeRoute>) {
-		if (request.memberAuthView) return request.json({ data: request.memberAuthView });
-		if (!request.header("authorization")) throw new KitError("unauthorized", "请先登录");
-		const expiresAt = request.authExpiresAt;
-		return request.json({ data: { identity: request.identity, ...(expiresAt ? { expires_at: expiresAt } : {}) } }, 200);
+		if (!request.memberAuthView) throw new KitError("unauthorized", "需要有效的 Kit 成员会话");
+		return request.json({ data: request.memberAuthView });
 	}
 
 	/** 仅当前已认证的成员会话可记录用户活动。 */
