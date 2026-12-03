@@ -369,10 +369,22 @@ export function createSdkGateway(credentials: BailianCredentials): ProviderGatew
 			return { event_ids: result.event_ids ?? [] };
 		},
 		async archiveSession(sessionId) {
-			await archiveRemoteSession(await ctx(), sessionId);
+			const context = await ctx();
+			try {
+				await archiveRemoteSession(context, sessionId);
+				return "archived";
+			} catch (error) {
+				if (ApiError.isNotFound(error)) return "not_found";
+				throw error;
+			}
 		},
-		async deleteSession(sessionId) {
-			await deleteSession(await ctx(), sessionId);
+		async deleteSession(sessionId, options) {
+			const context = await ctx();
+			try {
+				await deleteSession(context, sessionId);
+			} catch (error) {
+				if (!options?.ignoreNotFound || !ApiError.isNotFound(error)) throw error;
+			}
 		},
 		async mountSessionResource(sessionId, { fileId, mountPath }) {
 			const info = await mountRemoteSessionResource(

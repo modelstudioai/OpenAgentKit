@@ -27,6 +27,8 @@ import { registerToolApprovalRoutes } from "./tool-approvals.ts";
 import { dailyWindowQuery } from "./usage-limits.ts";
 
 const data = (schema: z.ZodTypeAny) => z.object({ data: schema });
+const SESSION_PLAN_SUFFIX_LENGTH = 8;
+const sessionPlanPrefix = (sessionId: string, action: "archive" | "delete") => `sessplan_${sessionId}_${action}_`;
 const errorBody = z.object({
 	error: z.object({
 		code: z.string(),
@@ -44,6 +46,13 @@ const errors = {
 	428: { description: "confirmation_required", content: { "application/json": { schema: errorBody } } },
 	502: { description: "provider_error", content: { "application/json": { schema: errorBody } } },
 };
+
+function requireSessionActionPlan(planId: string, sessionId: string, action: "archive" | "delete") {
+	if (planId.slice(0, -SESSION_PLAN_SUFFIX_LENGTH) !== sessionPlanPrefix(sessionId, action)) {
+		const label = action === "archive" ? "归档" : "删除";
+		throw new KitError("confirmation_required", `确认计划不适用于当前会话${label}`);
+	}
+}
 
 /** 员工端可见条目 = 已上架且未软删；已删条目即使状态残留 listed 也按不存在处理。 */
 function requireListedEntry(entry: CatalogAgentView | null): CatalogAgentView {
@@ -348,7 +357,7 @@ export function registerKitRoutes(app: OpenAPIHono<AppEnv>) {
 			const subject = c.get("identity").subjectId;
 			// planId 必须每次唯一：闸门的「已消费」按 planId 记账，确定性 id 会让同一会话的
 			// 第二次归档/删除被误判为重放（428）。
-			const planId = `sessplan_${sessionId}_${action}_${randomUUID().slice(0, 8)}`;
+			const planId = sessionPlanPrefix(sessionId, action) + randomUUID().slice(0, SESSION_PLAN_SUFFIX_LENGTH);
 			const issued = await gate.issue({ planId, action: `session.${action}`, subject });
 			return c.json(
 				{
@@ -393,6 +402,7 @@ export function registerKitRoutes(app: OpenAPIHono<AppEnv>) {
 			if (!row) throw new KitError("not_found", "会话不存在");
 			const subject = c.get("identity").subjectId;
 			const body = c.req.valid("json");
+			requireSessionActionPlan(body.plan_id, sessionId, "archive");
 			await gate.consume({ planId: body.plan_id, action: "session.archive", subject, token: body.confirm_token });
 			await sessions.archive(sessionId);
 			await audit.append({ subject, action: "session.archive", target: sessionId });
@@ -428,6 +438,7 @@ export function registerKitRoutes(app: OpenAPIHono<AppEnv>) {
 			if (!row) throw new KitError("not_found", "会话不存在");
 			const subject = c.get("identity").subjectId;
 			const body = c.req.valid("json");
+			requireSessionActionPlan(body.plan_id, sessionId, "delete");
 			await gate.consume({ planId: body.plan_id, action: "session.delete", subject, token: body.confirm_token });
 			await sessions.delete(sessionId);
 			await audit.append({ subject, action: "session.delete", target: sessionId });

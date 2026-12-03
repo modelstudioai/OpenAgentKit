@@ -27,6 +27,7 @@ import {
 	type SessionSidebarPage,
 	type SessionSidebarSection,
 	StatusIndicator,
+	Toast,
 	ToolApprovalGroup,
 	Tooltip,
 } from "@openagentpack/kit-chat-ui-vue";
@@ -70,11 +71,13 @@ const VNodeHost = defineComponent({
 });
 const { view, agentSlug, sessionId, navigate } = useRoute();
 const goToUsage = () => navigate({ view: "usage" });
+const actionToast = ref<{ action: SessionAction; sequence: number } | null>(null);
 
 const directory = useSessionDirectory({
 	client: props.client,
 	// 归档/删除的正是当前打开会话时：清空地址回到新会话态，聊天页随路由重置。
-	onExecuted: (id) => {
+	onExecuted: (id, action) => {
+		actionToast.value = { action, sequence: (actionToast.value?.sequence ?? 0) + 1 };
 		if (id === sessionId.value) navigate({ view: "chat", session: null }, { replace: true });
 	},
 });
@@ -355,7 +358,7 @@ const dialogBody = computed(() => {
 	if (!pending.plan) return t("chat:sessionDialog.planning");
 	return [
 		pending.action === "archive" ? t("chat:sessionDialog.archiveEffect") : t("chat:sessionDialog.deleteEffect"),
-		...pending.plan.diff.map((item) => `${item.resource} → ${item.action}`),
+		...pending.plan.diff.map(({ resource }) => resource),
 		...(actionBusy.value ? [t("chat:sessionDialog.busyNote")] : []),
 	].join("\n\n");
 });
@@ -940,5 +943,11 @@ async function send(text: string, skills?: string[]): Promise<boolean> {
 		:confirm-label="dialogConfirmLabel"
 		:on-confirm="confirmAction"
 		:on-cancel="cancelAction"
+	/>
+	<Toast
+		v-if="actionToast"
+		:key="actionToast.sequence"
+		:message="t(actionToast.action === 'archive' ? 'chat:sessionDialog.archiveSuccess' : 'chat:sessionDialog.deleteSuccess')"
+		@dismiss="actionToast = null"
 	/>
 </template>

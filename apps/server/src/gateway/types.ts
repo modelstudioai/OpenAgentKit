@@ -146,12 +146,14 @@ export interface ProviderGateway {
 	resourceDraftDocument(id: string, assetRoot: string, storage: YamlDraftStorage): ResourceDraftGateway;
 	readonly mode: "sdk" | "mock";
 	createSession(input: GatewayCreateSessionInput): Promise<GatewaySessionInfo>;
+	/** 明确 404 时返回 null，其他读取错误抛出。 */
 	getSession(sessionId: string): Promise<GatewaySessionInfo | null>;
 	sendMessage(sessionId: string, input: GatewaySendInput): Promise<{ event_ids: string[] }>;
 	respondToolApproval(sessionId: string, input: GatewayApprovalInput): Promise<{ event_ids: string[] }>;
 	interrupt(sessionId: string): Promise<void>;
-	archiveSession(sessionId: string): Promise<void>;
-	deleteSession(sessionId: string): Promise<void>;
+	/** 仅归档请求明确返回 404 时报告 not_found，其他错误抛出。 */
+	archiveSession(sessionId: string): Promise<"archived" | "not_found">;
+	deleteSession(sessionId: string, options?: { ignoreNotFound?: boolean }): Promise<void>;
 	/**
 	 * 运行时把已上传文件挂载进**运行中**会话（provider `POST /sessions/:id/resources`，
 	 * SDK `mountRemoteSessionResource`）。不产生会话事件；agent 在下一轮即可读取文件。

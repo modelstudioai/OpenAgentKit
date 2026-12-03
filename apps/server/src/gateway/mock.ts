@@ -864,7 +864,9 @@ export function createMockGateway(
 		},
 		async archiveSession(sessionId) {
 			const session = sessions.get(sessionId);
-			if (session) session.status = "archived";
+			if (!session) return "not_found";
+			session.status = "archived";
+			return "archived";
 		},
 		async deleteSession(sessionId) {
 			sessions.delete(sessionId);

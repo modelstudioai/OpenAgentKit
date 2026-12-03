@@ -96,8 +96,8 @@
 | `sessions.artifacts.list` | `GET /api/kit/sessions/:sessionId/artifacts` | Provider Files API 按 `scope_id=sessionId` 返回 Agent 生成物（PDF/TTF/TXT 等），归属校验（非本人 404）；返回 `{data:[{file_id,filename,content_type?,size?}]}`，不读事件正文。SSE 事件中的 `artifact` 仍由 Chat 投影展示，两者按 `file_id` 合并 | ✅ |
 | `sessions.update` | `PATCH /api/kit/sessions/:sessionId` | 改标题（本地索引 + Provider 同步） | ✅ |
 | `sessions.plan` | `POST /api/kit/sessions/:sessionId/plan` | `{ action: archive\|delete }` → `{ plan_id, confirm_token, destructive, expires_at, diff }`；会话级破坏性动作的第一段 | ✅ |
-| `sessions.archive` | `POST /api/kit/sessions/:sessionId/archive` | `{ plan_id, confirm_token }` → 归档；空令牌 400、伪造/重放令牌 428 | ✅ |
-| `sessions.delete` | `DELETE /api/kit/sessions/:sessionId` | `{ plan_id, confirm_token }` → 删除 Provider 会话 + 本地索引；同上闸门。真实本地成员的 experience 会话必须先确认执行结束并持久化用量快照，失败 409 提示重试；已删除快照继续计入成员统计 | ✅ |
+| `sessions.archive` | `POST /api/kit/sessions/:sessionId/archive` | `{ plan_id, confirm_token }` → `{data:{archived:true}}`。Provider 归档成功时更新本地状态；归档请求明确返回 404 时清理本地索引并保留已有用量，仍返回成功。空令牌 400，目标不匹配及伪造/重放令牌 428 | ✅ |
+| `sessions.delete` | `DELETE /api/kit/sessions/:sessionId` | `{ plan_id, confirm_token }` → 确认后删除 Provider 会话及本地索引。Provider 会话明确 404 时清理本地索引并保留已有用量。远端仍存在的本地成员会话须先确认执行结束并保存用量快照，失败 409 提示重试。已删除会话的已有用量继续计入成员统计 | ✅ |
 | `sessions.messages.send` | `POST /api/kit/sessions/:sessionId/messages` | `{ text, skills?, client_message_id?, attachments? }` → 发送并触发流式。会话关联的智能体已删除或 slug 无目录行（旧硬删孤儿）时 403 `forbidden`（会话保留只读，可回看历史）；下架未删不受影响。`skills` 为技能 token 授权名单（ADR-0016，从正文输入标记派生）：发送服务层在 mock/live 共用路径上把名单内技能名的 `/name` 输入标记转为协议 token `[使用 Skill:name]`（未授权名原样保留，无 skills 不改写），详见 `docs/protocol.md` 技能 token 节。`attachments` 非空时先经 SDK 公开 API 运行时挂载进 sandbox 再发送（发送失败自动卸载回滚；未就绪 409 `conflict` 可重试；非本人上传 404），详见 `docs/protocol.md`。订阅就绪及工具审批校验后，本地成员检查月度与日度 Token/执行时长，超限 403 `quota_exceeded`（月度 details 含 metric/month/limit/used/remaining/reset_at，日度含 period:"day"/day/reset_at，其余同），指标不可确认或上一轮未结束返回 409。随后记录 1 Turn；前置拒绝不写账本，成功受理的 `client_message_id` 重放不重复发送或计量 | ✅ |
 | `sessions.interrupt` | `POST /api/kit/sessions/:sessionId/interrupt` | 中断当前 Turn | ✅ |
 | `sessions.events.list` | `GET /api/kit/sessions/:sessionId/events` | 完整快照历史分页，`?after_id=&limit=&page_token=` | ✅ |
@@ -517,8 +517,9 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
   停止或保存失败不发送 DELETE；远端删除结果不明时保留快照与写入保护，用户重新生成计划并
   显式确认重试后核实。网络错误后 GET 仍存在不代表 DELETE 被拒；重试采集和重启不能
   丢失此前的删除阶段。发出中断后的保护也不能因 idle 加后续采集失败而解除。
-  输入和输出 token 必须有效并成功落库；上游未提供缓存或时长指标时
-  可保存部分快照并明确标记，不能伪造为零。完整时序见 `docs/protocol.md`。
+  远端会话仍存在时，输入和输出 token 必须有效并成功落库。上游未提供缓存或时长指标时
+  可保存部分快照并明确标记。远端明确 404 时保留已有记录，缺失的用量保持未知。
+  完整时序见 `docs/protocol.md`。
 
 ### Session 限额（月度与日度）
 

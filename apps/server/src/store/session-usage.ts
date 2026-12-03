@@ -358,19 +358,20 @@ export function createSessionUsageStore(db: StoreDatabase) {
 				sessionId,
 			);
 		},
-		async markDeleted(sessionId: string) {
+		async markDeleted(sessionId: string, options: { remoteMissing?: boolean } = {}) {
 			await db.transaction(async () => {
-				const row = await get(sessionId);
-				if (!row?.finalized_at) throw new KitError("conflict", "必须先成功保存最终用量快照");
+				if (!options.remoteMissing && !(await get(sessionId))?.finalized_at)
+					throw new KitError("conflict", "必须先成功保存最终用量快照");
+				const now = new Date().toISOString();
 				await db.run(
 					"UPDATE kit_session_usage SET deleted_at = COALESCE(deleted_at, ?), status = 'deleted' WHERE session_id = ?",
-					new Date().toISOString(),
+					now,
 					sessionId,
 				);
 				await db.run("DELETE FROM kit_sessions WHERE session_id = ?", sessionId);
 				await db.run(
 					"UPDATE kit_session_deletions SET stage = 'deleted', updated_at = ? WHERE session_id = ?",
-					new Date().toISOString(),
+					now,
 					sessionId,
 				);
 			});

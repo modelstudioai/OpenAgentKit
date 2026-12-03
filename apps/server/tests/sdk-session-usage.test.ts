@@ -69,6 +69,34 @@ describe("会话累计用量 HTTP 合同（合成 Provider 响应，不是 Cloud
 	});
 });
 
+it("用户确认删除只接受 Provider DELETE 的明确 404，其他错误继续抛出", async () => {
+	setDefaultFetch(async () => Response.json({ message: "session not found" }, { status: 404 }));
+	const sdk = gateway();
+	await expect(sdk.deleteSession("session", { ignoreNotFound: true })).resolves.toBeUndefined();
+	await expect(sdk.deleteSession("session")).rejects.toMatchObject({ statusCode: 404 });
+
+	setDefaultFetch(async () => Response.json({ message: "unavailable" }, { status: 503 }));
+	await expect(sdk.deleteSession("session", { ignoreNotFound: true })).rejects.toMatchObject({ statusCode: 503 });
+});
+
+it("归档只把 Provider 归档请求的 HTTP 404 识别为会话不存在", async () => {
+	const sdk = gateway();
+	setDefaultFetch(async () => Response.json({ id: "session", status: "archived" }));
+	await expect(sdk.archiveSession("session")).resolves.toBe("archived");
+
+	setDefaultFetch(async () => Response.json({ message: "session not found" }, { status: 404 }));
+	await expect(sdk.archiveSession("session")).resolves.toBe("not_found");
+
+	for (const status of [403, 503]) {
+		setDefaultFetch(async () => Response.json({ message: "session not found" }, { status }));
+		await expect(sdk.archiveSession("session")).rejects.toMatchObject({ statusCode: status });
+	}
+	setDefaultFetch(async () => {
+		throw new TypeError("fetch failed");
+	});
+	await expect(sdk.archiveSession("session")).rejects.toThrow("fetch failed");
+});
+
 describe("MockGateway 累计用量与停止合同", () => {
 	it("从零开始，多轮累计、重复读取稳定，待审批与中断后状态分开", async () => {
 		vi.useFakeTimers();

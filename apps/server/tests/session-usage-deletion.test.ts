@@ -134,6 +134,28 @@ describe("成员会话删除前用量快照", () => {
 		}
 	});
 
+	it.each([
+		{ phase: "首次读取", status: null },
+		{ phase: "中断后轮询", status: "running" },
+		{ phase: "保存前重读", status: "idle" },
+	])("$phase 明确查不到会话时只清理索引，缺失的用量保持缺失", async ({ status }) => {
+		const t = await setup();
+		const read = vi.spyOn(t.services.gateway, "getSession").mockResolvedValue(null);
+		if (status) read.mockResolvedValueOnce(t.snapshot(status));
+		const interrupt = vi.spyOn(t.services.gateway, "interrupt").mockResolvedValue();
+		const remove = vi.spyOn(t.services.gateway, "deleteSession");
+
+		await t.sessions.delete(t.sessionId);
+
+		expect(interrupt).toHaveBeenCalledTimes(status === "running" ? 1 : 0);
+		expect(remove).not.toHaveBeenCalled();
+		expect(await t.services.sessionIndex.get(t.sessionId)).toBeNull();
+		expect((await t.deletionStore.get(t.sessionId))?.stage).toBe("deleted");
+		expect(
+			t.db.prepare("SELECT session_id FROM kit_session_usage WHERE session_id = ?").get(t.sessionId),
+		).toBeUndefined();
+	});
+
 	it.each(["stop-rejected", "stop-timeout", "approval-pending", "missing-usage", "query-failed", "write-failed"])(
 		"%s 不能调用远端删除，保留会话并提供可重试错误",
 		async (mode) => {
@@ -365,22 +387,29 @@ describe("成员会话删除前用量快照", () => {
 		},
 	);
 
-	it("远端删除成功但本地收尾事务失败，重启后保留写保护并只完成本地收尾", async () => {
+	it.each([
+		{ scenario: "本次删除成功", missing: false },
+		{ scenario: "此前已删除", missing: true },
+	])("远端会话$scenario 后本地收尾失败，重启后保留写保护并补本地收尾", async ({ missing }) => {
 		const t = await setup();
 		let remoteDeleted = false;
 		vi.spyOn(t.services.gateway, "getSession").mockImplementation(async () => (remoteDeleted ? null : t.snapshot()));
 		const remove = vi.spyOn(t.services.gateway, "deleteSession").mockImplementation(async () => {
 			remoteDeleted = true;
 		});
+		if (missing) {
+			await t.services.memberUsage.refresh(t.member.member_id, true);
+			remoteDeleted = true;
+		}
 		t.db.exec(`CREATE TRIGGER fail_finalize BEFORE DELETE ON kit_sessions
 			BEGIN SELECT RAISE(ABORT, 'disk failed'); END`);
 		await expect(t.sessions.delete(t.sessionId)).rejects.toMatchObject({
 			details: { stage: "finalize", deletion_uncertain: false },
 		});
-		expect(remove).toHaveBeenCalledOnce();
+		expect(remove).toHaveBeenCalledTimes(missing ? 0 : 1);
 		const restarted = t.restart();
 		expect(await restarted.services.sessionIndex.get(t.sessionId)).not.toBeNull();
-		expect(await restarted.services.memberUsage.hasFinalSnapshot(t.sessionId)).toBe(true);
+		expect(await restarted.services.memberUsage.hasFinalSnapshot(t.sessionId)).toBe(!missing);
 		expect((await restarted.services.memberUsage.summary(t.member.member_id)).deleted_session_count).toBe(0);
 		await expect(restarted.sessions.send(t.sessionId, { text: "after restart" })).rejects.toMatchObject({
 			code: "conflict",
@@ -391,7 +420,7 @@ describe("成员会话删除前用量快照", () => {
 		).rejects.toMatchObject({ code: "conflict", message: "会话正在删除或删除结果待确认，请先重试删除" });
 		t.db.exec("DROP TRIGGER fail_finalize");
 		await restarted.sessions.delete(t.sessionId);
-		expect(remove).toHaveBeenCalledOnce();
+		expect(remove).toHaveBeenCalledTimes(missing ? 0 : 1);
 		expect(await restarted.services.sessionIndex.get(t.sessionId)).toBeNull();
 		expect((await restarted.deletionStore.get(t.sessionId))?.stage).toBe("deleted");
 		expect(await restarted.services.memberUsage.summary(t.member.member_id)).toMatchObject({
@@ -509,8 +538,22 @@ describe("成员会话删除前用量快照", () => {
 		expect((await t.services.memberUsage.summary(t.member.member_id)).session_count).toBe(1);
 	});
 
-	it("真实成员HTTP删除仍受确认闸门保护，成功后统计保留", async () => {
+	it.each([
+		{ action: "delete", path: "", method: "DELETE", result: { deleted: true } },
+		{ action: "archive", path: "/archive", method: "POST", result: { archived: true } },
+	] as const)("$action 确认后清理缺失会话并保留用量", async ({ action, path, method, result }) => {
 		const t = await setup();
+		const other = await t.create();
+		const capture = vi
+			.spyOn(t.services.gateway, "getSession")
+			.mockImplementation(async (sessionId) => ({ ...t.snapshot(), session_id: sessionId }));
+		await t.services.memberUsage.refresh(t.member.member_id, true);
+		const usageRow = t.db.prepare("SELECT * FROM kit_session_usage WHERE session_id = ?");
+		const saved = usageRow.get(t.sessionId);
+		expect(saved).toMatchObject({ ...usage, ...stats, captured_at: expect.any(String), finalized_at: null });
+		capture.mockRestore();
+		await t.services.gateway.deleteSession(t.sessionId);
+		const read = vi.spyOn(t.services.gateway, "getSession");
 		const app = createApp(t.services);
 		const login = await app.request("/api/kit/auth/login", {
 			method: "POST",
@@ -521,27 +564,35 @@ describe("成员会话删除前用量快照", () => {
 		const headers = { "content-type": "application/json", authorization: `Bearer ${token}` };
 		const interrupt = vi.spyOn(t.services.gateway, "interrupt");
 		const remove = vi.spyOn(t.services.gateway, "deleteSession");
-		expect(
-			(
-				await app.request(`/api/kit/sessions/${t.sessionId}`, {
-					method: "DELETE",
-					headers,
-					body: JSON.stringify({ plan_id: "p", confirm_token: "forged" }),
-				})
-			).status,
-		).toBe(428);
-		expect(interrupt).not.toHaveBeenCalled();
-		expect(remove).not.toHaveBeenCalled();
+		const archive = vi.spyOn(t.services.gateway, "archiveSession");
+		const execute = (sessionId: string, confirmation: { plan_id: string; confirm_token: string }) =>
+			app.request(`/api/kit/sessions/${sessionId}${path}`, { method, headers, body: JSON.stringify(confirmation) });
+		expect((await execute(t.sessionId, { plan_id: "p", confirm_token: "forged" })).status).toBe(428);
 		const plan = await app.request(`/api/kit/sessions/${t.sessionId}/plan`, {
 			method: "POST",
 			headers,
-			body: JSON.stringify({ action: "delete" }),
+			body: JSON.stringify({ action }),
 		});
 		const { data } = (await plan.json()) as { data: { plan_id: string; confirm_token: string } };
-		expect(
-			(await app.request(`/api/kit/sessions/${t.sessionId}`, { method: "DELETE", headers, body: JSON.stringify(data) }))
-				.status,
-		).toBe(200);
+		expect((await execute(other.session_id, data)).status).toBe(428);
+		expect(read).not.toHaveBeenCalled();
+		expect(archive).not.toHaveBeenCalled();
+		expect(await t.services.sessionIndex.get(t.sessionId)).not.toBeNull();
+		expect(await t.services.sessionIndex.get(other.session_id)).not.toBeNull();
+		const confirmed = await execute(t.sessionId, data);
+		expect(confirmed.status).toBe(200);
+		expect(await confirmed.json()).toEqual({ data: result });
+		expect(await t.services.sessionIndex.get(t.sessionId)).toBeNull();
+		expect(interrupt).not.toHaveBeenCalled();
+		expect(remove).not.toHaveBeenCalled();
+		const response = await app.request("/api/kit/sessions", { headers });
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({ data: [{ session_id: other.session_id }] });
+		expect(usageRow.get(t.sessionId)).toEqual({
+			...saved,
+			status: "deleted",
+			deleted_at: expect.any(String),
+		});
 		expect((await t.services.memberUsage.summary(t.member.member_id)).deleted_session_count).toBe(1);
 	});
 });

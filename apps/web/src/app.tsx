@@ -5,7 +5,7 @@ import { useArtifactActions, useAttachments } from "@openagentkit/sdk/files/hook
 import { useIsMobile } from "@openagentkit/sdk/hooks";
 import type { AgentSummary, ArtifactDescriptor, SessionDetail, SessionSummary } from "@openagentkit/sdk/protocol";
 import { useKitClient } from "@openagentkit/sdk/providers/kit/react";
-import type { PendingSessionAction } from "@openagentkit/sdk/sessions";
+import type { PendingSessionAction, SessionAction } from "@openagentkit/sdk/sessions";
 import { useSessionDetails } from "@openagentkit/sdk/sessions/hooks";
 import { type QuotaExceededDetails, readQuotaExceeded } from "@openagentkit/sdk/usage";
 import {
@@ -17,6 +17,7 @@ import {
 	MessageListSkeleton,
 	Prompts,
 	StatusIndicator,
+	Toast,
 	ToolApprovalGroup,
 	Tooltip,
 } from "@openagentpack/kit-chat-ui";
@@ -71,7 +72,7 @@ function SessionActionDialog({
 				(pending.plan
 					? [
 							archive ? t("sessionDialog.archiveEffect") : t("sessionDialog.deleteEffect"),
-							...pending.plan.diff.map((item) => `${item.resource} → ${item.action}`),
+							...pending.plan.diff.map(({ resource }) => resource),
 							...(busy ? [t("sessionDialog.busyNote")] : []),
 						].join("\n\n")
 					: t("sessionDialog.planning"))
@@ -667,19 +668,30 @@ function ChatView({
 /** 查询参数路由与统一外壳：全局目录（含目录动作确认弹窗）在壳层持有，侧栏与聊天页共用同一次列表请求。 */
 function Shell({ branding, ...account }: MemberExperienceProps & { branding: Branding }) {
 	const { view, agentSlug, sessionId, navigate } = useRoute();
+	const { t } = useTranslation("chat");
+	const [actionToast, setActionToast] = useState<{ action: SessionAction; sequence: number } | null>(null);
 	const { agents, loading: agentsLoading, error: agentsError, reload: reloadAgents } = useAgentCatalog();
-	const directory = useSessionDirectory({
-		activeSessionId: sessionId,
+	const directory = useSessionDirectory((id, action) => {
+		setActionToast((current) => ({ action, sequence: (current?.sequence ?? 0) + 1 }));
 		// 归档/删除的正是当前打开会话时：清空地址回到新会话态，聊天页随路由重置。
-		onActiveExecuted: () => navigate({ view: "chat", session: null }, { replace: true }),
+		if (id === sessionId) navigate({ view: "chat", session: null }, { replace: true });
 	});
-	const sessionDialog = (
-		<SessionActionDialog
-			busy={directory.actions.busy}
-			pending={directory.actions.pending}
-			onCancel={directory.actions.cancel}
-			onConfirm={() => void directory.actions.confirm()}
-		/>
+	const sessionFeedback = (
+		<>
+			<SessionActionDialog
+				busy={directory.actions.busy}
+				pending={directory.actions.pending}
+				onCancel={directory.actions.cancel}
+				onConfirm={() => void directory.actions.confirm()}
+			/>
+			{actionToast && (
+				<Toast
+					key={actionToast.sequence}
+					message={t(actionToast.action === "archive" ? "sessionDialog.archiveSuccess" : "sessionDialog.deleteSuccess")}
+					onDismiss={() => setActionToast((current) => (current === actionToast ? null : current))}
+				/>
+			)}
+		</>
 	);
 	if (view === "chat")
 		return (
@@ -694,7 +706,7 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 				agentsLoading={agentsLoading}
 				agentsError={agentsError}
 				reloadAgents={reloadAgents}
-				dialogs={sessionDialog}
+				dialogs={sessionFeedback}
 			/>
 		);
 	return (
@@ -706,7 +718,7 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 			agents={agents}
 			agentSlug={agentSlug}
 			sessionId={sessionId}
-			dialogs={sessionDialog}
+			dialogs={sessionFeedback}
 			{...account}
 		>
 			{view === "usage" ? (

@@ -25,6 +25,7 @@
 - [useKitStrings](#usekitstrings)
 - [formatKitStrings](#formatkitstrings)
 - [ConfirmDialog](#confirmdialog)
+- [Toast](#toast)
 - [EmptyState](#emptystate)
 - [ErrorState](#errorstate)
 - [SessionSidebar](#sessionsidebar)
@@ -565,6 +566,28 @@ export function ConfirmDialog({ title, body, confirmLabel, cancelLabel, danger, 
 | `strings` | 否 | `Partial<ConfirmDialogStrings> \| undefined` |
 
 <!-- source-sha256: 1ab704bfc629d823cd1054b444a3580c9d55af12746cfa02a068a07dc8e806aa; doc-sha256: 6ffeceeff3e5fe1159ba5bad8261c2ee7530183ee5eb57c69ba1bcc699ecb8c6 -->
+
+## Toast
+
+展示自动关闭的成功提示。
+
+从 `@openagentpack/kit-chat-ui` 导入 `Toast`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/toast/index.tsx`。
+说明来自 `packages/chat-ui/src/components/toast/README.md`。
+[可编译示例](../examples/general.tsx)
+
+
+```ts
+export function Toast({ message, onDismiss, strings }: ToastProps): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `message` | 是 | `string` |
+| `onDismiss` | 是 | `() => void` |
+| `strings` | 否 | `Partial<ToastStrings> \| undefined` |
+
+<!-- source-sha256: 4052cfe09ae076bc6c91fd6a410189d9defe4b4883f3065fed9c9204d74104b6; doc-sha256: f9e6e632dbf06050750f2be0d6c2d5ac001e4bac2a855acf6819f5536d55add1 -->
 
 ## EmptyState
 
@@ -3083,6 +3106,21 @@ import type { ThreadPanelStrings } from "@openagentpack/kit-chat-ui";
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `title` | 是 | `string` |
+
+
+### ToastProps
+
+来自 `@openagentpack/kit-chat-ui`。
+
+```ts
+import type { ToastProps } from "@openagentpack/kit-chat-ui";
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `message` | 是 | `string` |
+| `onDismiss` | 是 | `() => void` |
+| `strings` | 否 | `Partial<ToastStrings> \| undefined` |
 
 
 ### ToolApprovalCardProps
