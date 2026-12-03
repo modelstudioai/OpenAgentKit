@@ -907,9 +907,9 @@ export function createMockGateway(
 				? { available: true, status: "available" }
 				: { available: false, status: "checking" };
 		},
-		async interrupt(sessionId) {
+		async interrupt(sessionId, options) {
 			const session = sessions.get(sessionId);
-			if (!session) return;
+			if (!session) return options?.checkNotFound ? "not_found" : undefined;
 			session.status = "idle";
 			session.stopReason = "interrupted";
 			session.generation += 1;

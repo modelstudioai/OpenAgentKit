@@ -79,7 +79,11 @@ export function createSessionDeletion(deps: SessionDeletionDeps) {
 		if (await stopped(info, attempt.deadline)) return true;
 		// 当前 idle 无法证明此前发出的 interrupt 已不再在途；直到删除完成都保持写保护。
 		attempt.keepWriteProtection = true;
-		await beforeDeadline(gateway.interrupt(attempt.sessionId), attempt.deadline);
+		const interrupted = await beforeDeadline(
+			gateway.interrupt(attempt.sessionId, { checkNotFound: true }),
+			attempt.deadline,
+		);
+		if (interrupted === "not_found") return false;
 		for (;;) {
 			const current = await beforeDeadline(gateway.getSession(attempt.sessionId), attempt.deadline);
 			if (current === null) return false;
@@ -107,7 +111,7 @@ export function createSessionDeletion(deps: SessionDeletionDeps) {
 		await deletionStore.set(attempt.sessionId, attempt.subjectId, "deleting");
 		attempt.remoteStarted = true;
 		try {
-			await beforeDeadline(gateway.deleteSession(attempt.sessionId, { ignoreNotFound: true }), attempt.deadline);
+			await beforeDeadline(gateway.deleteSession(attempt.sessionId), attempt.deadline);
 		} catch (error) {
 			await deletionStore.set(attempt.sessionId, attempt.subjectId, "uncertain");
 			// 超时请求可能仍执行，保持封存与写保护直到下一次确认。

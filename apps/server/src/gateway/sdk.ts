@@ -62,6 +62,18 @@ function sessionIdOf(info: LooseSessionInfo): string {
 	return info.session_id ?? info.id;
 }
 
+/** 动作端点的 404 也可能来自路由，只有会话详情的 404 能确认目标已不存在。 */
+async function confirmSessionMissing(context: ProjectRuntimeContext, sessionId: string, actionError: unknown) {
+	if (!ApiError.isNotFound(actionError)) return false;
+	try {
+		await getSession(context, sessionId);
+	} catch (error) {
+		if (ApiError.isNotFound(error)) return true;
+		throw new KitError("provider_error", "无法核对远端会话状态，请稍后重试", { retryable: true });
+	}
+	throw new KitError("provider_error", "Provider 操作接口返回 404，远端会话仍存在", { retryable: true });
+}
+
 function providerResponseBodyMessage(responseBody: string): string | null {
 	try {
 		const parsed = JSON.parse(responseBody) as { error?: { message?: unknown } };
@@ -374,7 +386,7 @@ export function createSdkGateway(credentials: BailianCredentials): ProviderGatew
 				await archiveRemoteSession(context, sessionId);
 				return "archived";
 			} catch (error) {
-				if (ApiError.isNotFound(error)) return "not_found";
+				if (await confirmSessionMissing(context, sessionId, error)) return "not_found";
 				throw error;
 			}
 		},
@@ -383,7 +395,7 @@ export function createSdkGateway(credentials: BailianCredentials): ProviderGatew
 			try {
 				await deleteSession(context, sessionId);
 			} catch (error) {
-				if (!options?.ignoreNotFound || !ApiError.isNotFound(error)) throw error;
+				if (!options?.ignoreNotFound || !(await confirmSessionMissing(context, sessionId, error))) throw error;
 			}
 		},
 		async mountSessionResource(sessionId, { fileId, mountPath }) {
@@ -417,9 +429,15 @@ export function createSdkGateway(credentials: BailianCredentials): ProviderGatew
 				return { available: true, status: "unknown" };
 			}
 		},
-		async interrupt(sessionId) {
+		async interrupt(sessionId, options) {
 			// 公开 API 无独立 interrupt 端点：以 interrupt 事件表达中断意图
-			await sendRemoteSessionEvents(await ctx(), sessionId, [{ type: "interrupt" }]);
+			const context = await ctx();
+			try {
+				await sendRemoteSessionEvents(context, sessionId, [{ type: "interrupt" }]);
+			} catch (error) {
+				if (options?.checkNotFound && (await confirmSessionMissing(context, sessionId, error))) return "not_found";
+				throw error;
+			}
 		},
 		async listEvents(sessionId, options = {}) {
 			try {

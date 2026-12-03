@@ -150,9 +150,11 @@ export interface ProviderGateway {
 	getSession(sessionId: string): Promise<GatewaySessionInfo | null>;
 	sendMessage(sessionId: string, input: GatewaySendInput): Promise<{ event_ids: string[] }>;
 	respondToolApproval(sessionId: string, input: GatewayApprovalInput): Promise<{ event_ids: string[] }>;
-	interrupt(sessionId: string): Promise<void>;
-	/** 仅归档请求明确返回 404 时报告 not_found，其他错误抛出。 */
+	/** 删除协调可在中断请求返回 404 时核对详情，并在确认会话不存在后报告 not_found。 */
+	interrupt(sessionId: string, options?: { checkNotFound?: boolean }): Promise<"not_found" | undefined>;
+	/** 归档请求返回 404 时核对详情，确认会话不存在后报告 not_found。 */
 	archiveSession(sessionId: string): Promise<"archived" | "not_found">;
+	/** 启用 ignoreNotFound 时，仍须核对详情确认会话不存在。 */
 	deleteSession(sessionId: string, options?: { ignoreNotFound?: boolean }): Promise<void>;
 	/**
 	 * 运行时把已上传文件挂载进**运行中**会话（provider `POST /sessions/:id/resources`，

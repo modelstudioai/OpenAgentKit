@@ -69,27 +69,56 @@ describe("会话累计用量 HTTP 合同（合成 Provider 响应，不是 Cloud
 	});
 });
 
-it("用户确认删除只接受 Provider DELETE 的明确 404，其他错误继续抛出", async () => {
-	setDefaultFetch(async () => Response.json({ message: "session not found" }, { status: 404 }));
+it.each(["archive", "delete", "interrupt"] as const)("%s 的动作接口 404 需要会话详情确认", async (action) => {
 	const sdk = gateway();
-	await expect(sdk.deleteSession("session", { ignoreNotFound: true })).resolves.toBeUndefined();
-	await expect(sdk.deleteSession("session")).rejects.toMatchObject({ statusCode: 404 });
-
-	setDefaultFetch(async () => Response.json({ message: "unavailable" }, { status: 503 }));
-	await expect(sdk.deleteSession("session", { ignoreNotFound: true })).rejects.toMatchObject({ statusCode: 503 });
+	const operations = {
+		archive: {
+			run: () => sdk.archiveSession("session"),
+			request: "POST /sessions/session/archive",
+			missing: "not_found",
+		},
+		delete: {
+			run: () => sdk.deleteSession("session", { ignoreNotFound: true }),
+			request: "DELETE /sessions/session",
+			missing: undefined,
+		},
+		interrupt: {
+			run: () => sdk.interrupt("session", { checkNotFound: true }),
+			request: "POST /sessions/session/events",
+			missing: "not_found",
+		},
+	};
+	const operation = operations[action];
+	for (const status of [200, 404, 503]) {
+		const requests: string[] = [];
+		setDefaultFetch(async (input, init) => {
+			const method = init?.method ?? "GET";
+			requests.push(`${method} ${new URL(String(input)).pathname.replace("/api/v1/agentstudio", "")}`);
+			if (method !== "GET") return new Response("route not found", { status: 404 });
+			return Response.json({ id: "session", status: "idle" }, { status });
+		});
+		if (status === 404) await expect(operation.run()).resolves.toBe(operation.missing);
+		else await expect(operation.run()).rejects.toMatchObject({ code: "provider_error", retryable: true });
+		expect(requests).toEqual([operation.request, "GET /sessions/session"]);
+	}
 });
 
-it("归档只把 Provider 归档请求的 HTTP 404 识别为会话不存在", async () => {
+it("严格删除和普通中断保留 404 响应，其他动作错误不触发会话核对", async () => {
 	const sdk = gateway();
+	const fetcher = vi.fn(async () => new Response("route not found", { status: 404 }));
+	setDefaultFetch(fetcher);
+	await expect(sdk.deleteSession("session")).rejects.toMatchObject({ statusCode: 404 });
+	await expect(sdk.interrupt("session")).rejects.toMatchObject({ statusCode: 404 });
+	expect(fetcher).toHaveBeenCalledTimes(2);
+
 	setDefaultFetch(async () => Response.json({ id: "session", status: "archived" }));
 	await expect(sdk.archiveSession("session")).resolves.toBe("archived");
 
-	setDefaultFetch(async () => Response.json({ message: "session not found" }, { status: 404 }));
-	await expect(sdk.archiveSession("session")).resolves.toBe("not_found");
-
 	for (const status of [403, 503]) {
-		setDefaultFetch(async () => Response.json({ message: "session not found" }, { status }));
+		const reject = vi.fn(async () => new Response(null, { status }));
+		setDefaultFetch(reject);
 		await expect(sdk.archiveSession("session")).rejects.toMatchObject({ statusCode: status });
+		expect(reject).toHaveBeenCalledOnce();
 	}
 	setDefaultFetch(async () => {
 		throw new TypeError("fetch failed");
