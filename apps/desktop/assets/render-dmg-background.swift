@@ -37,7 +37,7 @@ func render(scale: Int) -> Data {
 	paintField()
 
 	text("安装 OpenAgentKit", x: 56, baselineFromTop: 68, size: 28, weight: .semibold, rgb: ink)
-	text("先拖入「应用程序」。首次打开需要你到「隐私与安全性」点「仍要打开」。", x: 56, baselineFromTop: 104, size: 15, weight: .regular, rgb: (0.451, 0.451, 0.451))
+	text("拖进「应用程序」后首次打开。再到「系统设置」的「隐私与安全性」授权打开。", x: 56, baselineFromTop: 104, size: 15, weight: .regular, rgb: (0.451, 0.451, 0.451))
 	let rule = CGRect(x: 56, y: fromTop(136), width: CGFloat(pointWidth) - 112, height: 1)
 	ctx.setFillColor(color(0.898, 0.898, 0.898))
 	ctx.fill(rule)
@@ -45,7 +45,7 @@ func render(scale: Int) -> Data {
 	let steps: [(Int, String, String, String?)] = [
 		(appX, "1", "拖过去", nil),
 		(applicationsX, "2", "放进应用程序", nil),
-		(helperX, "3", "首次打开授权", "双击「首次授权」"),
+		(helperX, "3", "打开隐私与安全性", nil),
 	]
 	for (center, number, label, hint) in steps {
 		badge(number, centerX: CGFloat(center), top: 184)
@@ -64,50 +64,6 @@ func render(scale: Int) -> Data {
 	}
 	guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
 		fputs("无法编码 PNG\n", stderr)
-		exit(1)
-	}
-	return data
-}
-
-func renderIcon() -> Data {
-	let side = 1024
-	guard let ctx = CGContext(
-		data: nil,
-		width: side,
-		height: side,
-		bitsPerComponent: 8,
-		bytesPerRow: 0,
-		space: CGColorSpaceCreateDeviceRGB(),
-		bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-	) else {
-		fputs("无法创建图标\n", stderr)
-		exit(1)
-	}
-	NSGraphicsContext.saveGraphicsState()
-	NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
-	defer { NSGraphicsContext.restoreGraphicsState() }
-	ctx.clear(CGRect(x: 0, y: 0, width: side, height: side))
-
-	// 与品牌标同一块纯黑圆角，笔画粗细按 64 画布上 5px 的比例放大。
-	let tile = CGRect(x: 88, y: 88, width: 848, height: 848)
-	ctx.addPath(CGPath(roundedRect: tile, cornerWidth: 188, cornerHeight: 188, transform: nil))
-	ctx.setFillColor(color(0.090, 0.090, 0.090))
-	ctx.fillPath()
-
-	ctx.setStrokeColor(color(0.96, 0.96, 0.96))
-	ctx.setFillColor(color(0.96, 0.96, 0.96))
-	ctx.setLineWidth(46)
-	ctx.setLineCap(.round)
-	ctx.setLineJoin(.round)
-	ctx.addEllipse(in: CGRect(x: 292, y: 292, width: 440, height: 440))
-	ctx.strokePath()
-	ctx.move(to: CGPoint(x: 418, y: 496))
-	ctx.addLine(to: CGPoint(x: 492, y: 418))
-	ctx.addLine(to: CGPoint(x: 612, y: 586))
-	ctx.strokePath()
-
-	guard let image = ctx.makeImage(), let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
-		fputs("无法编码图标\n", stderr)
 		exit(1)
 	}
 	return data
@@ -253,4 +209,3 @@ func ctx() -> CGContext {
 let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 try render(scale: 1).write(to: directory.appendingPathComponent("dmg-background.png"))
 try render(scale: 2).write(to: directory.appendingPathComponent("dmg-background@2x.png"))
-try renderIcon().write(to: directory.appendingPathComponent("allow-first-open-icon.png"))

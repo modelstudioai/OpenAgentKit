@@ -36,8 +36,8 @@ dmg:
     - x: 780
       y: 348
       type: file
-      path: assets/allow-first-open.app
-      name: 首次授权.app
+      path: assets/open-privacy-settings.app
+      name: 隐私与安全性.app
 win:
   target:
     - target: nsis

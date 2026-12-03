@@ -71,16 +71,16 @@ test("安装包文件名覆盖 Windows exe 和两份 Mac dmg", () => {
 	const iconSize = pngSize(icon);
 	assert.equal(iconSize.width, iconSize.height);
 	assert.ok(iconSize.width >= 1024);
-	assert.match(yml, /path: assets\/allow-first-open\.app/);
+	assert.match(yml, /path: assets\/open-privacy-settings\.app/);
 	assert.match(yml, /name: 应用程序/);
-	assert.match(yml, /name: 首次授权\.app/);
-	const script = readFileSync(
-		new URL("../apps/desktop/assets/allow-first-open.app/Contents/MacOS/allow-first-open", import.meta.url),
-		"utf8",
-	);
-	assert.match(script, /\/Applications\/OpenAgentKit\.app/);
-	assert.match(script, /PrivacySecurity\.extension\?Privacy_Security/);
-	assert.doesNotMatch(script, /xattr|spctl/);
+	assert.match(yml, /name: 隐私与安全性\.app/);
+	const settingsLink = readFileSync(new URL("../apps/desktop/assets/open-privacy-settings.app/Contents/MacOS/open-privacy-settings", import.meta.url), "utf8");
+	assert.doesNotMatch(settingsLink, /\/Applications\/OpenAgentKit\.app/);
+	assert.match(settingsLink, /x-apple\.systempreferences:com\.apple\.settings\.PrivacySecurity\.extension\?Security/);
+	assert.doesNotMatch(settingsLink, /xattr|spctl/);
+	const backgroundSource = readFileSync(new URL("../apps/desktop/assets/render-dmg-background.swift", import.meta.url), "utf8");
+	assert.match(backgroundSource, /拖进「应用程序」后首次打开。再到「系统设置」的「隐私与安全性」授权打开。/);
+	assert.doesNotMatch(backgroundSource, /允许打开|打开设置|点「完成」|点两次|仍要打开/);
 	const background = readFileSync(new URL("../apps/desktop/assets/dmg-background.png", import.meta.url));
 	const retina = readFileSync(new URL("../apps/desktop/assets/dmg-background@2x.png", import.meta.url));
 	assert.deepEqual(pngSize(background), { width: 960, height: 540 });

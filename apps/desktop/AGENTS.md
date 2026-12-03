@@ -9,7 +9,7 @@
 - `src/preload/`：在页面脚本运行前写入构建时的服务器地址。
 - `src/renderer/`：体验页打不开时的说明，只展示地址，没有输入框。
 - `electron-builder.yml`：Windows x64 exe、Mac Intel dmg、Mac M 系列 dmg。
-  dmg 背景在 `assets/`，窗口标题是 OpenAgentKit。应用图标是 `assets/icon.png`，Mac 与 Windows 都用这一张。先拖入「应用程序」，再双击「首次授权」；确认由用户在「隐私与安全性」点「仍要打开」。
+  dmg 背景在 `assets/`，窗口标题是 OpenAgentKit。应用图标是 `assets/icon.png`，Mac 与 Windows 都用这一张。先拖入「应用程序」并首次打开。双击「隐私与安全性」只打开「系统设置」里的这一页，授权由用户自己完成。
 - 服务器地址维护在仓库根 `.env.development` 与 `.env.production`，不在本目录另建环境文件。
 
 ## 不变量
