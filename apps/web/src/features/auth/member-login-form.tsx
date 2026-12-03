@@ -31,8 +31,8 @@ export function MemberLoginForm({
 	const [password, setPassword] = useState("");
 	const description = t(onOidcLogin ? (onLogin ? "dualIntro" : "oidcIntro") : "intro");
 	return (
-		/* 两栏登录页：左栏为登录视觉区组件（md 以下隐藏，移动端保持单栏），右侧沿用原表单并居中。 */
-		<main className="grid min-h-full min-w-0 md:grid-cols-2">
+		/* 两栏登录页：lg（1024px）以上才分栏，以下只保留右栏表单，与参考页断点一致。 */
+		<main className="grid min-h-full min-w-0 lg:grid-cols-2">
 			<LoginHero />
 			<div className="grid min-h-full min-w-0 place-items-center px-4 py-8 sm:px-6">
 				<form
