@@ -309,6 +309,21 @@ export interface paths {
                         };
                     };
                 };
+                /** @description 会话绑定的智能体目录条目已删除或丢失 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
                 /** @description 审批或归属校验失败 */
                 404: {
                     headers: {

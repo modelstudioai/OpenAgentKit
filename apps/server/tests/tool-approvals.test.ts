@@ -15,7 +15,11 @@ async function setup(text = "approval") {
 		routeTestConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dataDir, ADMIN_TOKEN: "test" }),
 		await openDatabase(dataDir),
 	);
-	await services.catalog.upsert({ slug: "assistant", display_name: "Assistant", remote_agent_id: "mock" });
+	const catalogEntry = await services.catalog.upsert({
+		slug: "assistant",
+		display_name: "Assistant",
+		remote_agent_id: "mock",
+	});
 	await services.catalog.setStatus("assistant", "listed");
 	const app = createApp(services);
 	const created = await app.request("/api/kit/sessions", {
@@ -35,7 +39,7 @@ async function setup(text = "approval") {
 	};
 	const decide = (body: unknown, customHeaders = headers) =>
 		app.request(`${path}/tool-approvals`, { method: "POST", headers: customHeaders, body: JSON.stringify(body) });
-	return { app, services, sessionId: session.session_id, path, list, decide };
+	return { app, services, catalogEntry, sessionId: session.session_id, path, list, decide };
 }
 
 describe("工具审批协议与归属", () => {
@@ -101,6 +105,26 @@ describe("工具审批协议与归属", () => {
 			(await decide({ batch_id: state.batch_id, call_id: "call_read", result: "deny", deny_message: "拒".repeat(201) }))
 				.status,
 		).toBe(400);
+	});
+
+	it("目录条目删除后仍可查询审批，提交决定返回 OpenAPI 声明的 403", async () => {
+		const { app, services, catalogEntry, list, decide } = await setup();
+		const state = await list();
+		expect(state.pending_call_ids).toContain("call_read");
+		expect(await services.catalog.markDeletedAndDetachListing(catalogEntry.id)).toBe(true);
+
+		const rejected = await decide({ batch_id: state.batch_id, call_id: "call_read", result: "allow" });
+		expect(rejected.status).toBe(403);
+		expect(await rejected.json()).toMatchObject({ error: { code: "forbidden" } });
+		expect((await list()).pending_call_ids).toContain("call_read");
+		const doc = await (await app.request("/openapi.json")).json();
+		expect(doc).toMatchObject({
+			paths: {
+				"/api/kit/sessions/{sessionId}/tool-approvals": {
+					post: { responses: { 403: { content: { "application/json": { schema: expect.any(Object) } } } } },
+				},
+			},
+		});
 	});
 
 	it("同调用并发决定只发送一次，不确定结果不自动重发", async () => {

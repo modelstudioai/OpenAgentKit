@@ -50,6 +50,7 @@ const postSessionsBySessionIdToolApprovalsRoute = defineRoute({
 			content: { "application/json": { schema: z.object({ data: SendMessageResponseSchema }) } },
 		},
 		...responses,
+		403: { ...error, description: "会话绑定的智能体目录条目已删除或丢失" },
 	},
 });
 
