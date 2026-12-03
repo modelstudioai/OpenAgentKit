@@ -193,10 +193,29 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: pnpm --filter desktop exec electron-builder ${{ matrix.args }} --publish never
+      - name: List installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(apps/desktop/release/*.dmg apps/desktop/release/*.exe)
+          if ((${#files[@]} == 0)); then
+            echo "没有找到安装包" >&2
+            exit 1
+          fi
+          for file in "${files[@]}"; do
+            bytes=$(wc -c < "$file" | tr -d ' ')
+            printf '%s  %s MB\n' "$(basename "$file")" "$((bytes / 1024 / 1024))"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.platform }}
-          path: apps/desktop/release/*
+          # 只传安装包。release/mac 与 release/mac-arm64 是未打包的临时目录，不进产物。
+          # dmg 和 exe 已经压缩过，再 zip 只会拖慢上传。
+          path: |
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.exe
+          compression-level: 0
           if-no-files-found: error
 
   publish:
