@@ -21,6 +21,6 @@ OpenAgentKit 的首个公开版本，提供搭建百炼 Managed Agent 体验页�
 ### 说明
 
 - 包当前以 workspace 方式消费，尚未发布 npm。
-- 桌面壳的服务器地址使用仓库根配置里的 `KIT_DESKTOP_SERVER_URL`：开发读 `.env.development`，打 Release 读 `.env.production` 并编译进安装包。安装包为 Windows x64 exe、
-  Mac Intel dmg 和 Mac M 系列 dmg。正式版版本来自 `apps/desktop/package.json`，channel 按
+- 桌面壳的服务器地址使用 `KIT_DESKTOP_SERVER_URL`：开发读 `.env.development`，本地打 Release 读 `.env.production` 并编译进安装包。GitHub 上读取仓库变量，未设置时安装包连接 `http://127.0.0.1:8787`。安装包为 Windows x64 exe、
+  Mac Intel dmg 和 Mac M 系列 dmg。安装盘上的「隐私与安全性」是网址文件，下载后双击仍打开系统设置里的这一页。正式版版本来自 `apps/desktop/package.json`，channel 按
   channel 名、提交哈希和 UTC 分钟现算，不同 channel 各自一个 Release。

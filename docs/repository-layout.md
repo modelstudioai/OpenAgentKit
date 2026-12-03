@@ -7,11 +7,11 @@ apps/            可运行应用（server / web / web-vue / console / storybook 
 packages/        可复用包（sdk / chat-ui / chat-ui-vue / eval）
 assets/          生成产物（当前为 assets/skills；dist 不入库）
 docs/            权威文档（见 AGENTS.md 权威顺序）+ adr/ research/
-scripts/         仓库级脚本（start、dev、kit、skills、check-docs、check-no-inner-deps、lint-changed、build-release）
+scripts/         仓库级脚本（start、dev、kit、skills、check-docs、check-no-inner-deps、lint-changed、build-release、desktop-release）
 .githooks/       本地 hook（core.hooksPath）；完整本地验收使用 pnpm gate
 ```
 
-- 上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.10.0`，由精确版本与
+- 上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.11.0`，由精确版本与
   `pnpm-lock.yaml` integrity 锁定。
 - `scripts/start.mjs` 按 `KIT_ENV` 分流。`pnpm start:dev` 在 `.env.development` 和旧 `.env` 都不存在时
   交互配置 Mock / 真实百炼并生成管理员令牌，写入 `.env.development`；已有文件原样复用，然后接续

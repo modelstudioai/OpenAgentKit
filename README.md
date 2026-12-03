@@ -96,8 +96,10 @@ Kit Context 由 `@openagentkit/sdk/providers/kit/react` 提供。
 ```mermaid
 flowchart LR
   Member[成员] --> Web[体验页 Web / H5]
+  Member --> Desktop[桌面壳]
   Admin[管理员] --> Console[管理端]
   Web -->|会话、消息流、文件与审批| Server[Kit Server]
+  Desktop -->|同一套会话接口，地址在构建时写入| Server
   Console -->|配置、调试、发布与上下架| Server
   Server --> SDK[OpenAgentPack SDK]
   SDK --> MA[百炼 Managed Agent]
@@ -105,7 +107,8 @@ flowchart LR
 
 Kit 部署在团队自己的环境中，提供应用界面、身份与运营管理；Agent 的推理和工具执行由百炼承载。
 体验页与管理端可以作为静态资源部署，通过 `/api/config` 注入的 `apiBaseUrl` 连接 Kit Server，
-支持前后端分开部署。
+支持前后端分开部署。桌面壳把体验页静态产物放在本机 `127.0.0.1` 上打开，连接地址在打包时写入。
+服务端、管理端和数据库不进安装包。
 
 | 层次 | 职责 |
 | --- | --- |
@@ -147,7 +150,7 @@ Kit 部署在团队自己的环境中，提供应用界面、身份与运营管�
 组件复制与组件目录命令位于 `scripts/kit/`，在仓库根目录通过
 `pnpm kit:add <component> --dir <project>`、`pnpm catalog:list` 调用。
 
-应用：`apps/web`（体验页）、`apps/web-vue`（体验页的 Vue 平行实现，不进发布产物）、`apps/console`（管理端）、`apps/server`（服务端）。
+应用：`apps/web`（体验页）、`apps/web-vue`（体验页的 Vue 平行实现，不进发布产物）、`apps/console`（管理端）、`apps/server`（服务端）、`apps/desktop`（Electron 用户端，套体验页静态产物）。
 
 ### 目录结构
 
@@ -158,10 +161,12 @@ OpenAgentKit/
 │   ├── web-vue/                # 体验页的 Vue 平行实现，不进发布产物
 │   ├── console/                # 管理端
 │   ├── server/                 # Kit Server
+│   ├── desktop/                # Electron 用户端，套体验页静态产物
 │   └── storybook/              # Fumadocs 文档站
 ├── packages/                   # 功能包
 │   ├── sdk/                    # 会话运行时、协议、后端适配与 React hooks
 │   ├── chat-ui/                # 对话与交互组件
+│   ├── chat-ui-vue/            # chat-ui 的 Vue 3 平行实现
 │   └── eval/                   # Skill 效果评测工具
 ├── assets/
 │   └── skills/                 # 生成的开发 Skill，供 coding agent 使用
@@ -169,7 +174,8 @@ OpenAgentKit/
 │   ├── kit/                    # 组件复制与组件目录命令
 │   ├── skills/                 # 开发 Skill 源码、生成与打包脚本
 │   ├── start.mjs               # 开发引导与生产启动
-│   └── dev.mjs                 # 本地开发启动入口
+│   ├── dev.mjs                 # 本地开发启动入口
+│   └── desktop-release.mjs     # 桌面正式版与 channel 的版本、地址和 GitHub Release
 ├── docs/                       # 项目设计与开发文档
 │   ├── adr/                    # 架构决策记录
 │   ├── images/                 # README 等文档使用的图片
@@ -181,7 +187,7 @@ OpenAgentKit/
 └── pnpm-workspace.yaml         # 工作区配置
 ```
 
-上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.10.0`，由精确版本与
+上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.11.0`，由精确版本与
 `pnpm-lock.yaml` integrity 锁定。
 
 ## 文档
@@ -249,7 +255,8 @@ Mock 数据位于 `.scratch/local-demo/data`，真实百炼数据位于仓库根
 也会覆盖 shell 继承值。启动日志只打印被覆盖的变量名和被创建的文件名。
 
 开发时可用 `pnpm dev` 启动 server、web、web-vue 与 console；文档站用 `pnpm dev storybook`
-单独启动。也可用 `pnpm start:dev server web` / `pnpm dev server web` 只启动指定目标。
+单独启动。服务端和体验页已经在跑时，用 `pnpm dev:desktop` 只开桌面窗口。也可用
+`pnpm start:dev server web` / `pnpm dev server web` 只启动指定目标。
 `pnpm start` 不接受这些目标，只启动已构建的服务端。
 `pnpm setup` 可选，仅用于启用仓库 Git hooks。
 
@@ -262,6 +269,8 @@ macOS 或 Linux 上，干净的 checkout 安装依赖后可直接执行 `pnpm de
 `pnpm start:dev` 自动生成 `.env.development`；也可以复制 `.env.example` 为 `.env.development` 后手动填写。
 `pnpm start` 使用 `.env.production`，不会由引导自动生成。请复制 `.env.example` 为 `.env.production` 后填写。
 打桌面安装包时，窗口连接的服务器地址是仓库根 `.env.production` 里的 `KIT_DESKTOP_SERVER_URL`。
+GitHub 上没有这份文件，发布读取仓库变量 `KIT_DESKTOP_SERVER_URL`。
+没设置时安装包连接 `http://127.0.0.1:8787`，发布继续。根目录 `pnpm build` 不编译桌面壳，编译安装包用 `pnpm build:desktop`。
 每个变量的含义见 [配置文件说明](./docs/configuration.md)。
 
 | 变量 | 必填 | 说明 |

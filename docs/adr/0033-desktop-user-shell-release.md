@@ -6,6 +6,9 @@
 两份 dmg 仍由一台 macOS 构建机同时产出，这台机器用 Apple Silicon。x64 dmg 使用 Electron 的预编译二进制，
 不单独占用 Intel 构建机。
 
+服务器地址不再使用工作流输入。GitHub 发布读取仓库变量 `KIT_DESKTOP_SERVER_URL`。
+准备任务把地址传给打包任务。变量为空时安装包连接 `http://127.0.0.1:8787`，发布继续。
+
 ## 背景
 
 员工需要一个桌面窗口来使用已经部署好的 Kit，并与同事共用同一套成员、模版和聊天记录。
@@ -22,8 +25,9 @@ ADR-0024 曾把 Electron 壳放进 `apps/desktop`，2026-11-13 又连同打包�
    `KIT_DESKTOP_SERVER_URL`，不读取服务端的 `KIT_PUBLIC_BASE_URL`。开发窗口只读仓库根
    `.env.development` 的这一项，打 Release 只读仓库根 `.env.production` 的同一个键。
    未设置时连接 `http://127.0.0.1:8787`。写了但不是合法 http(s) 地址则失败，不回落到
-   另一份文件，也不接受 shell 里的同名变量。GitHub 上没有这份被忽略的生产文件时，stable 使用 production 环境变量
-   `KIT_DESKTOP_SERVER_URL`，channel 使用工作流输入。地址编译进 preload，并在页面脚本运行前写成
+   另一份文件，也不接受 shell 里的同名变量。GitHub 上没有这份被忽略的生产文件时，stable 与 channel 都读取仓库变量
+   `KIT_DESKTOP_SERVER_URL`。工作流没有地址输入。变量为空时安装包连接 `http://127.0.0.1:8787`，发布继续。
+   地址由准备任务传给打包任务，编译进 preload，并在页面脚本运行前写成
    `window.__OPENAGENTPACK_KIT__.apiBaseUrl`。构建只读取这一个值，不把其余配置带进安装包。
 4. 安装包只有三份：Windows x64 的 NSIS exe、Mac Intel 的 x64 dmg、Mac M 系列共用的 arm64 dmg。
    不打 Linux。两份 dmg 由一台 Apple Silicon 构建机同时产出。体验页只在 Linux 上构建一次。

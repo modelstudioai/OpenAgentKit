@@ -22,6 +22,7 @@ jobs:
     outputs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
+      desktop_server_url: ${{ steps.meta.outputs.desktop_server_url }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -41,6 +42,7 @@ jobs:
       - id: meta
         env:
           RELEASE_MODE: stable
+          KIT_DESKTOP_SERVER_URL: ${{ vars.KIT_DESKTOP_SERVER_URL }}
         run: node scripts/desktop-release.mjs prepare --push-tag
 
   prepare-channel:
@@ -49,6 +51,7 @@ jobs:
     outputs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
+      desktop_server_url: ${{ steps.meta.outputs.desktop_server_url }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -65,6 +68,7 @@ jobs:
         env:
           RELEASE_MODE: channel
           RELEASE_CHANNEL: ${{ inputs.channel }}
+          KIT_DESKTOP_SERVER_URL: ${{ vars.KIT_DESKTOP_SERVER_URL }}
         run: node scripts/desktop-release.mjs prepare
 
   web:
@@ -150,6 +154,8 @@ jobs:
           tar -xzf web-dist.tgz -C apps/web
           test -f apps/web/dist/index.html
       - name: Build desktop shell
+        env:
+          KIT_DESKTOP_SERVER_URL: ${{ needs.prepare-stable.outputs.desktop_server_url || needs.prepare-channel.outputs.desktop_server_url }}
         run: pnpm --filter desktop build
       - name: Scan packaged files with gitleaks
         shell: bash
@@ -188,6 +194,9 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: pnpm --filter desktop exec electron-builder ${{ matrix.args }} --publish never
+      - name: Stamp privacy link on dmg
+        if: runner.os == 'macOS'
+        run: node scripts/stamp-desktop-dmg-link.mjs
       - name: List installers
         shell: bash
         run: |

@@ -1,6 +1,0 @@
-#!/bin/bash
-# 只打开「隐私与安全性」里会出现「仍要打开」的位置。
-# 不启动 OpenAgentKit，不去掉隔离标记，也不代点按钮。
-if ! open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security"; then
-	open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Security"
-fi

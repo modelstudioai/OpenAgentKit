@@ -36,8 +36,8 @@ dmg:
     - x: 780
       y: 348
       type: file
-      path: assets/open-privacy-settings.app
-      name: 隐私与安全性.app
+      path: assets/open-privacy-settings.inetloc
+      name: 隐私与安全性.inetloc
 win:
   target:
     - target: nsis
