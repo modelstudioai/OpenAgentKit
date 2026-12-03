@@ -1,15 +1,9 @@
-import type { PlazaCategory, PlazaEntry, PlazaView } from "@openagentkit/sdk/protocol";
-import type { PlazaTabId } from "@openagentpack/kit-chat-ui-vue";
+import type { PlazaCategory, PlazaEntry } from "@openagentkit/sdk/protocol";
 
 export type PlazaTranslate = (key: string) => string;
 
-export interface PlazaSections {
-	popular: PlazaEntry[];
-	mine: PlazaEntry[];
-	main: PlazaEntry[];
-	mainTitle: string;
-	mainHint?: string;
-}
+/** 精选一行最多展示的条数，与大屏列数一致。 */
+export const FEATURE_LIMIT = 4;
 
 export function plazaCategoryName(t: PlazaTranslate, id: PlazaCategory): string {
 	switch (id) {
@@ -26,7 +20,7 @@ export function plazaCategoryName(t: PlazaTranslate, id: PlazaCategory): string 
 	}
 }
 
-/** 按 slug 列表取条目：popular / featured 是服务端给的 slug 序，要映射回 entry 才能渲染卡片。 */
+/** 按 slug 列表取条目：featured 是服务端给的 slug 序，要映射回 entry 才能渲染卡片。 */
 export function pick(agents: PlazaEntry[], slugs: string[]): PlazaEntry[] {
 	const bySlug = new Map(agents.map((entry) => [entry.slug, entry]));
 	return slugs.flatMap((slug) => {
@@ -36,41 +30,11 @@ export function pick(agents: PlazaEntry[], slugs: string[]): PlazaEntry[] {
 }
 
 /**
- * 分区与主网格的派生规则（纯函数，方便推理）：
- * - 只有「精选 tab + 无关键词」才出「同学们都在用 / 我的 Agent」两个分区；
- * - 精选 tab 的主网格 = featured 条目，featured 为空时回落全部已上架（标题跟着变）；
- * - 分类 tab / 搜索时主网格 = 服务端已过滤的 agents。
+ * 精选一行：优先按 featured 序号取条目；featured 为空时回落全部已上架的前几条，
+ * 保证首页精选区永远有内容（与 infra MCP 广场一致）。
+ * `baseAgents` 必须是未过滤的快照：featured 是全局序号，用分类/搜索过滤后的列表会挑不到条目。
  */
-export function sectionsOf(view: PlazaView, tab: PlazaTabId, searching: boolean, t: PlazaTranslate): PlazaSections {
-	const agents = view.agents;
-	const onFeatured = tab === "featured";
-	const featured = pick(agents, view.featured);
-	const useFeatured = onFeatured && !searching && featured.length > 0;
-	const showSections = onFeatured && !searching;
-	const main = useFeatured ? featured : agents;
-	/*
-	 * 同一个 slug 在一页里只渲染一张卡：主网格优先，分区剔除已出现的条目。
-	 * popular 在全员零用量时会回落到「全部已上架」，不去重就会和精选主网格重复。
-	 */
-	const shown = new Set(main.map((entry) => entry.slug));
-	const takeUnique = (list: PlazaEntry[]): PlazaEntry[] => {
-		const unique: PlazaEntry[] = [];
-		for (const entry of list) {
-			if (shown.has(entry.slug)) continue;
-			shown.add(entry.slug);
-			unique.push(entry);
-		}
-		return unique;
-	};
-	let mainTitle = t("allAgents");
-	if (searching) mainTitle = t("searchResults");
-	else if (onFeatured) mainTitle = useFeatured ? t("featured") : t("allAgents");
-	else mainTitle = plazaCategoryName(t, tab as PlazaCategory);
-	return {
-		popular: showSections ? takeUnique(pick(agents, view.popular)) : [],
-		mine: showSections ? takeUnique(agents.filter((entry) => entry.stats.mine)) : [],
-		main,
-		mainTitle,
-		...(showSections && !useFeatured ? { mainHint: t("featuredHint") } : {}),
-	};
+export function featureEntries(baseAgents: PlazaEntry[], featuredSlugs: string[]): PlazaEntry[] {
+	const picked = pick(baseAgents, featuredSlugs);
+	return (picked.length > 0 ? picked : baseAgents).slice(0, FEATURE_LIMIT);
 }

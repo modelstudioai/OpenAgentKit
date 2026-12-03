@@ -20,6 +20,7 @@ pnpm kit:add plaza-card
 ## 何时使用
 
 - 在 Agent 广场的精选、热门或搜索结果中展示条目，并提供进入对话的入口。
+- 广场首页的「精选」一行用 `variant="feature"` 的大卡（背景图 + 底部悬浮信息面板），列表区用默认形态。
 - 同时展示多个分类时，用 `CategoryTabs` 切换列表。 [CategoryTabs 广场分类](/docs/components/plaza/category-tabs)
 
 ## 代码演示
@@ -34,7 +35,8 @@ pnpm kit:add plaza-card
 描述缺省时使用 Agent 的开场白，缺省描述显示「暂无描述」。
 布局：卡片内边距 8px，行高与 infra MCP 广场卡片对齐（整卡约 88px）；左图标与右侧内容列顶部对齐，内容列自上而下为名称行（含精选/我的，行高 22px）、描述（行高 20px）与底部行（左侧类型标签、右侧近 30 天调用次数，千位缩写，悬停可看完整口径），列内间距 4px，底部行因此与描述同左边缘。
 整卡可点击，Enter / Space 同样触发打开；键盘焦点环落在卡片本身，可访问名为「Agent 名，开始体验」。
-长标题与描述单行截断，鼠标悬停可查看完整文字。 [广场与配额 Hooks](/docs/sdk/discovery-usage#广场与配额查询)
+精选大卡（`variant="feature"`）：背景图铺满卡片（4 张内置图按 `coverIndex` 轮换），底部白色信息面板悬浮展示名称、两行描述与底部行；广场首页的精选一行最多 4 张，≥1920px 4 列、其余 3 列（手机 1 列）。
+长标题与描述单行截断（精选大卡描述限两行），鼠标悬停可查看完整文字。 [广场与配额 Hooks](/docs/sdk/discovery-usage#广场与配额查询)
 
 ## API
 
@@ -44,6 +46,8 @@ pnpm kit:add plaza-card
 | --- | --- | --- | --- |
 | `entry` | 必填，含展示和状态信息的 Agent 条目 | [`PlazaEntry`](#plazaentry) | — |
 | `onOpen` | 必填，点击卡片或按 Enter / Space 时回传 Agent 标识 | `(slug: string) => void` | — |
+| `variant` | 卡片形态：`feature` 为精选大卡（背景图铺满 + 底部白色信息面板悬浮） | `"default" \| "feature"` | `"default"` |
+| `coverIndex` | 精选大卡背景图序号，按 4 张内置背景图循环取模 | `number` | `0` |
 
 ### PlazaEntry
 

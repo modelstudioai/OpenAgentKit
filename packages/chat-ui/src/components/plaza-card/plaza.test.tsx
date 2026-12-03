@@ -108,6 +108,32 @@ describe("广场卡片", () => {
 		// 分类图标优先于条目自带 icon。
 		expect(iconOf("coding", "https://example.test/custom.png")).toBe(iconOf("coding"));
 	});
+
+	// 精选大卡：背景图按 coverIndex 取（4 张循环），信息面板保留名称/描述/分类/调用次数。
+	it("精选大卡按 coverIndex 取背景图并渲染底部信息面板", () => {
+		const coverOf = (coverIndex: number) => {
+			const html = renderToStaticMarkup(
+				<PlazaCard
+					entry={{ ...base, description: "帮你看数据" }}
+					onOpen={() => {}}
+					variant="feature"
+					coverIndex={coverIndex}
+				/>,
+			);
+			expect(html).toContain("帮你看数据");
+			expect(html).toContain("通用");
+			expect(html).toContain("近 30 天调用 3 次");
+			return html.match(/<img src="([^"]+)"/)?.[1];
+		};
+		expect(coverOf(2)).toBe(
+			"https://img.alicdn.com/imgextra/i3/O1CN01jFHCY61g76eKBNs8e_!!6000000004094-2-tps-1110-489.png",
+		);
+		// coverIndex 按 4 张取模，超出范围时循环。
+		expect(coverOf(5)).toBe(
+			"https://img.alicdn.com/imgextra/i3/O1CN019mMezR1uOQFDihlXj_!!6000000006027-2-tps-1110-486.png",
+		);
+		expect(new Set([0, 1, 2, 3].map(coverOf)).size).toBe(4);
+	});
 });
 
 describe("整卡交互", () => {

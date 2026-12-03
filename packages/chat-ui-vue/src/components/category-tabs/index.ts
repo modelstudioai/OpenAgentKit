@@ -5,7 +5,7 @@ import categoryTabsStrings, { type CategoryTabsStrings } from "./strings.ts";
 
 export { type CategoryTabsStrings, categoryTabsStrings };
 
-export type PlazaTabId = PlazaCategory | "featured";
+export type PlazaTabId = PlazaCategory | "all";
 
 function moveCategoryFocus(event: KeyboardEvent, tabs: { id: PlazaTabId }[], onChange: (next: PlazaTabId) => void) {
 	const buttons = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('[role="tab"]'));
@@ -40,7 +40,7 @@ function moveCategoryFocus(event: KeyboardEvent, tabs: { id: PlazaTabId }[], onC
 	onChange(tab.id);
 }
 
-/** 广场分类 tab（「精选」+ 固定枚举分类）；方向键及 Home/End 切换。 */
+/** 广场分类 tab（「全部」+ 固定枚举分类）；方向键及 Home/End 切换。 */
 export const CategoryTabs = defineComponent({
 	name: "CategoryTabs",
 	props: {
@@ -52,10 +52,7 @@ export const CategoryTabs = defineComponent({
 	setup(props) {
 		const strings = computed(() => resolveStrings(categoryTabsStrings, useKitLocale(), props.strings));
 		return () => {
-			const tabs: { id: PlazaTabId; name: string }[] = [
-				{ id: "featured", name: strings.value.featured },
-				...props.categories,
-			];
+			const tabs: { id: PlazaTabId; name: string }[] = [{ id: "all", name: strings.value.all }, ...props.categories];
 			return h(
 				"div",
 				{

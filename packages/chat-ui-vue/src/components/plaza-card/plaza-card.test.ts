@@ -95,4 +95,25 @@ describe("PlazaCard 渲染与交互", () => {
 		expect(wrapper.text()).toContain("1.2k");
 		expect(wrapper.find('[title="近 30 天调用 1.2k 次"]').exists()).toBe(true);
 	});
+
+	// 精选大卡：背景图按 coverIndex 取（4 张循环），信息面板保留描述/分类/调用次数。
+	it("精选大卡按 coverIndex 取背景图", () => {
+		const coverOf = (coverIndex: number) => {
+			const wrapper = mount(PlazaCard, {
+				props: {
+					entry: { ...entryOf("general"), description: "帮你看数据" },
+					onOpen: () => {},
+					variant: "feature",
+					coverIndex,
+				},
+			});
+			expect(wrapper.text()).toContain("帮你看数据");
+			expect(wrapper.text()).toContain("通用");
+			return wrapper.find("img").attributes("src");
+		};
+		expect(coverOf(2)).toBe(
+			"https://img.alicdn.com/imgextra/i3/O1CN01jFHCY61g76eKBNs8e_!!6000000004094-2-tps-1110-489.png",
+		);
+		expect(new Set([0, 1, 2, 3].map(coverOf)).size).toBe(4);
+	});
 });

@@ -34,20 +34,22 @@ test("广场首页：卡片渲染 + 分类 tab 过滤 + 点卡进聊天", async 
 	await seedPlazaAgent(request, writer, { category: "writing", featured: true });
 	await seedPlazaAgent(request, coder, { category: "coding" });
 
-	// 同一轮 e2e 里 experience.spec 先跑并共享同一 server/DB：popular 会被带用量的历史条目占满，
-	// 因此默认（精选）tab 只断言 featured 条目与分区标题；分类 tab 才是 coder 的确定性入口。
+	// 首页分「精选 / 全部」两块：精选固定一行带背景图的大卡，全部网格受 tab 与关键词控制。
 	await page.goto("/");
-	await expect(page.getByText("同学们都在用").first()).toBeVisible({ timeout: 15_000 });
+	await expect(page.getByRole("heading", { name: "精选", exact: true })).toBeVisible({ timeout: 15_000 });
+	await expect(page.getByTestId(`plaza-featured-${writer}`)).toBeVisible();
 	await expect(page.getByTestId(`plaza-card-${writer}`)).toBeVisible();
 
 	const codingTab = page.getByTestId("plaza-tab-coding");
 	await codingTab.focus();
 	await page.keyboard.press("Home");
-	await expect(page.getByTestId("plaza-tab-featured")).toBeFocused();
-	await expect(page.getByTestId("plaza-tab-featured")).toHaveAttribute("aria-selected", "true");
+	await expect(page.getByTestId("plaza-tab-all")).toBeFocused();
+	await expect(page.getByTestId("plaza-tab-all")).toHaveAttribute("aria-selected", "true");
 	await codingTab.click();
 	await expect(page.getByTestId(`plaza-card-${coder}`)).toBeVisible();
 	await expect(page.getByTestId(`plaza-card-${writer}`)).toHaveCount(0);
+	// 精选一行不随 tab 变化：分类筛选后仍保留 featured 条目。
+	await expect(page.getByTestId(`plaza-featured-${writer}`)).toBeVisible();
 	await page.getByRole("searchbox", { name: "搜索 Agent" }).fill("does-not-exist-in-plaza");
 	await expect(page.getByText("没有匹配的 Agent", { exact: true })).toBeVisible();
 	await page.getByRole("searchbox", { name: "搜索 Agent" }).fill("");

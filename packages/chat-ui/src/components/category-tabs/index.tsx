@@ -1,7 +1,7 @@
 import type { PlazaCategory } from "@openagentkit/sdk/protocol";
 import type { KeyboardEvent } from "react";
 
-export type PlazaTabId = PlazaCategory | "featured";
+export type PlazaTabId = PlazaCategory | "all";
 
 function moveCategoryFocus(
 	event: KeyboardEvent<HTMLDivElement>,
@@ -42,7 +42,7 @@ function moveCategoryFocus(
 	onChange(tab.id);
 }
 
-/** 广场分类 tab（「精选」+ 固定枚举分类）；方向键及 Home/End 切换，Tab 离开分类条。 */
+/** 广场分类 tab（「全部」+ 固定枚举分类）；方向键及 Home/End 切换，Tab 离开分类条。 */
 export function CategoryTabs({
 	categories,
 	active,
@@ -56,7 +56,7 @@ export function CategoryTabs({
 	strings?: Partial<CategoryTabsStrings>;
 }) {
 	const strings = resolveStrings(categoryTabsStrings, useKitLocale(), stringsOverride);
-	const tabs: { id: PlazaTabId; name: string }[] = [{ id: "featured", name: strings.featured }, ...categories];
+	const tabs: { id: PlazaTabId; name: string }[] = [{ id: "all", name: strings.all }, ...categories];
 	return (
 		<div
 			role="tablist"
@@ -72,7 +72,7 @@ export function CategoryTabs({
 						type="button"
 						role="tab"
 						aria-selected={selected}
-						tabIndex={selected || (!tabs.some((item) => item.id === active) && tab.id === "featured") ? 0 : -1}
+						tabIndex={selected || (!tabs.some((item) => item.id === active) && tab.id === "all") ? 0 : -1}
 						onClick={() => onChange(tab.id)}
 						className={`shrink-0 whitespace-nowrap border-b-2 pb-2 text-[length:var(--kit-text-label)] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)] ${
 							selected
