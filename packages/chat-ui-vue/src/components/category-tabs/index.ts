@@ -61,7 +61,7 @@ export const CategoryTabs = defineComponent({
 				{
 					role: "tablist",
 					"aria-label": strings.value.aria,
-					class: "flex min-w-0 gap-2 overflow-x-auto py-1",
+					class: "flex min-w-0 items-center gap-8 overflow-x-auto",
 					onKeydown: (event: KeyboardEvent) => moveCategoryFocus(event, tabs, props.onChange),
 				},
 				tabs.map((tab) => {
@@ -75,10 +75,10 @@ export const CategoryTabs = defineComponent({
 							"aria-selected": selected,
 							tabindex: selected ? 0 : -1,
 							onClick: () => props.onChange(tab.id),
-							class: `min-h-10 shrink-0 whitespace-nowrap rounded-[var(--kit-radius-sm)] border px-4 py-2 text-[length:var(--kit-text-label)] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)] ${
+							class: `shrink-0 whitespace-nowrap border-b-2 pb-2 text-[length:var(--kit-text-label)] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)] ${
 								selected
-									? "border-transparent bg-[var(--kit-nav-active)] font-medium text-[var(--kit-fg)]"
-									: "border-transparent text-[var(--kit-fg-muted)] hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)]"
+									? "border-[var(--kit-fg)] text-[var(--kit-fg)]"
+									: "border-transparent text-[var(--kit-fg-muted)] hover:text-[var(--kit-fg)]"
 							}`,
 						},
 						tab.name,

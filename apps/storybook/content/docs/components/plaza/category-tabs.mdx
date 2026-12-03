@@ -51,8 +51,8 @@ pnpm kit:add category-tabs
 
 | Token | 用途 | 默认主题 | 工作区主题 |
 | --- | --- | --- | --- |
-| `--kit-nav-active` | 选中标签底色 | `#eef0ff` | `#ececec` |
-| `--kit-bg-subtle` | 标签悬停底色 | `#f6f7fb` | `#f7f7f7` |
+| `--kit-fg` | 选中项文字与下划线 | `#101322` | `#171717` |
+| `--kit-fg-muted` | 未选中项文字，悬停转为 `--kit-fg` | `#5b6478` | `#737373` |
 | `--kit-focus` | 键盘焦点环 | `#4f46e5` | `#737373` |
 
-标签圆角使用 `--kit-radius-sm`。
+选中态用 2px 下划线（`border-b-2`）表示，不使用底色和圆角，与 MCP 广场的分类条一致。

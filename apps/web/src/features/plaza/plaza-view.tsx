@@ -136,7 +136,8 @@ function PlazaResults({
 				<ErrorState message={error} onRetry={reload} />
 			</div>
 		);
-	if (loading || !view)
+	// 重取期间沿用上一份快照（见 PlazaView 的 lastView），只有首次进入才展示整块 loading 占位。
+	if (!view)
 		return (
 			<div className="mt-8 rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] py-6">
 				<EmptyState title={t("common:loading")} loading />
@@ -144,7 +145,7 @@ function PlazaResults({
 		);
 	const sections = sectionsOf(view, tab, searching, t);
 	return (
-		<>
+		<div aria-busy={loading || undefined}>
 			{sections.popular.length > 0 ? (
 				<Section title={t("popularTitle")} hint={t("popularHint")}>
 					<CardGrid entries={sections.popular} onOpen={onOpen} />
@@ -164,7 +165,7 @@ function PlazaResults({
 					</div>
 				)}
 			</Section>
-		</>
+		</div>
 	);
 }
 
@@ -189,7 +190,15 @@ export function PlazaView({
 		...(category ? { category } : {}),
 		...(q ? { q } : {}),
 	});
-	const localizedCategories = (view?.categories ?? []).map((item) => ({
+	/*
+	 * 切分类/搜索时 SDK 会新建查询实例，view 会短暂为空：分类 tab 由 view.categories 派生，
+	 * 直接吃空值会让除「精选」外的 tab 整体消失、结果区塌陷再弹回（表现为点击 tab 时页面剧烈抖动）。
+	 * 这里保留上一次成功快照撑住布局，新数据到达后自然替换。
+	 */
+	const lastView = useRef<PlazaSnapshot | null>(null);
+	if (view) lastView.current = view;
+	const stableView = view ?? lastView.current;
+	const localizedCategories = (stableView?.categories ?? []).map((item) => ({
 		...item,
 		name: plazaCategoryName(t, item.id),
 	}));
@@ -199,7 +208,7 @@ export function PlazaView({
 	 * 给每个 tab 补 E2E 锚点，避免为了 testid 在 web 侧复制一份 tab 组件。
 	 */
 	const tabsRef = useRef<HTMLDivElement>(null);
-	const tabIds = useMemo(() => ["featured", ...(view?.categories ?? []).map((c) => c.id)], [view]);
+	const tabIds = useMemo(() => ["featured", ...(stableView?.categories ?? []).map((c) => c.id)], [stableView]);
 	useEffect(() => {
 		const buttons = tabsRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
 		if (!buttons) return;
@@ -248,7 +257,7 @@ export function PlazaView({
 					<CategoryTabs categories={localizedCategories} active={tab} onChange={setTab} />
 				</div>
 				<PlazaResults
-					view={view}
+					view={stableView}
 					loading={loading}
 					error={error}
 					reload={reload}

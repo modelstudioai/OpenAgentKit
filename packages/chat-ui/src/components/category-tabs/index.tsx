@@ -62,7 +62,7 @@ export function CategoryTabs({
 			role="tablist"
 			aria-label={strings.aria}
 			onKeyDown={(event) => moveCategoryFocus(event, tabs, onChange)}
-			className="flex min-w-0 gap-2 overflow-x-auto py-1"
+			className="flex min-w-0 items-center gap-8 overflow-x-auto"
 		>
 			{tabs.map((tab) => {
 				const selected = tab.id === active;
@@ -74,10 +74,10 @@ export function CategoryTabs({
 						aria-selected={selected}
 						tabIndex={selected || (!tabs.some((item) => item.id === active) && tab.id === "featured") ? 0 : -1}
 						onClick={() => onChange(tab.id)}
-						className={`min-h-10 shrink-0 whitespace-nowrap rounded-[var(--kit-radius-sm)] border px-4 py-2 text-[length:var(--kit-text-label)] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)] ${
+						className={`shrink-0 whitespace-nowrap border-b-2 pb-2 text-[length:var(--kit-text-label)] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)] ${
 							selected
-								? "border-transparent bg-[var(--kit-nav-active)] font-medium text-[var(--kit-fg)]"
-								: "border-transparent text-[var(--kit-fg-muted)] hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)]"
+								? "border-[var(--kit-fg)] text-[var(--kit-fg)]"
+								: "border-transparent text-[var(--kit-fg-muted)] hover:text-[var(--kit-fg)]"
 						}`}
 					>
 						{tab.name}

@@ -9,6 +9,18 @@ export function isIconImageSource(icon: string | undefined): boolean {
 	return Boolean(icon && /^(https?:|data:|\/|\.\/)/.test(icon));
 }
 
+/**
+ * 分类图标（160×160 PNG）：与 React 版同一份映射，卡片图标随分类稳定变化。
+ * 分类枚举以 PlazaCategory 为准，新增分类需同时补这张表。
+ */
+const CATEGORY_ICON_SOURCES: Record<PlazaEntry["category"], string> = {
+	general: "https://img.alicdn.com/imgextra/i1/O1CN01Gs21t41Eg5f2h8Qwm_!!6000000000380-2-tps-160-160.png",
+	writing: "https://img.alicdn.com/imgextra/i3/O1CN01QeAYP51siSL0GdDXA_!!6000000005800-2-tps-160-160.png",
+	coding: "https://img.alicdn.com/imgextra/i4/O1CN01hXB44V2AFICa2zf9M_!!6000000008173-2-tps-160-160.png",
+	data: "https://img.alicdn.com/imgextra/i2/O1CN01nbGBPCTKoVB0K8mW_!!6000000001809-2-tps-160-160.png",
+	other: "https://img.alicdn.com/imgextra/i2/O1CN01qAYn5Q1lYeYAP6R5M_!!6000000004831-2-tps-160-160.png",
+};
+
 function MiniIcon(children: VNode[], className: string) {
 	return h(
 		"svg",
@@ -59,7 +71,10 @@ export function relativeUsedLabel(iso: string, strings: PlazaCardStrings, now = 
 	return format(strings.usedDaysAgo, { days });
 }
 
-/** 广场 Agent 卡片：图标与名称、分类/精选/我的、描述、能力徽标、用量统计与主行动按钮。 */
+/**
+ * 广场 Agent 卡片：左图标与右侧「名称 / 描述」顶部对齐成一行，能力行再左对齐图标铺满一行。
+ * 整卡点击即开始体验；「开始体验」按钮悬停/聚焦时从底部浮层出现，会盖住底部的能力行。
+ */
 export const PlazaCard = defineComponent({
 	name: "PlazaCard",
 	props: {
@@ -69,19 +84,24 @@ export const PlazaCard = defineComponent({
 	},
 	setup(props) {
 		const strings = computed(() => resolveStrings(plazaCardStrings, useKitLocale(), props.strings));
-		// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: 卡片按图标、描述、能力与行动结构平铺，与 React 版保持同一阅读顺序
 		return () => {
 			const entry = props.entry;
 			const description = entry.description ?? entry.opening_remarks;
-			const prompt = entry.suggested_prompts[0];
+			// 分类图标优先；分类映射缺失时才回退到条目自带 icon 或占位 emoji。
+			const iconSource = CATEGORY_ICON_SOURCES[entry.category] ?? entry.icon;
+			const capabilities = CAPABILITY_KEYS.filter((key) => entry.capabilities[key]);
+			// 能力行单行截断；悬停时用原生 tooltip 展示完整清单。
+			const capabilitySummary = capabilities.map((key) => strings.value.capabilities[key]).join(" · ");
 			return h(
 				"div",
 				{
+					// 整卡的语义由内层「开始体验」按钮承载，键盘 click 冒泡到卡片后统一打开。
+					onClick: () => props.onOpen(entry.slug),
 					class:
-						"flex min-w-0 flex-col gap-3.5 rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] p-4 hover:-translate-y-0.5 hover:border-[var(--kit-accent)]/40 hover:shadow-[var(--kit-shadow)] focus-within:shadow-[var(--kit-shadow)] motion-safe:transition sm:p-5",
+						"group relative flex h-full min-w-0 cursor-pointer flex-col overflow-hidden rounded-[var(--kit-radius)] bg-[var(--kit-surface)] p-4 pb-[22px] hover:bg-[var(--kit-fg)]/2 motion-safe:transition-colors sm:p-5 sm:pb-[26px]",
 				},
 				[
-					h("div", { class: "flex min-w-0 items-center gap-3" }, [
+					h("div", { class: "flex min-w-0 items-start gap-3" }, [
 						h(
 							"div",
 							{
@@ -90,142 +110,101 @@ export const PlazaCard = defineComponent({
 									"grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-[var(--kit-radius-icon)] bg-[linear-gradient(135deg,var(--kit-user-bubble),var(--kit-stat-tint))] text-[length:var(--kit-text-prose-title)]",
 							},
 							[
-								isIconImageSource(entry.icon)
-									? h("img", { src: entry.icon, alt: "", class: "h-8 w-8 object-contain" })
-									: (entry.icon ?? "🤖"),
+								isIconImageSource(iconSource)
+									? h("img", {
+											src: iconSource,
+											alt: "",
+											loading: "lazy",
+											decoding: "async",
+											class: "h-8 w-8 object-contain",
+										})
+									: (iconSource ?? "🤖"),
 							],
 						),
-						h("div", { class: "min-w-0 flex-1" }, [
-							h(
-								"h3",
-								{ class: "truncate text-[length:var(--kit-text-heading)] font-semibold", title: entry.display_name },
-								entry.display_name,
-							),
-							h("div", { class: "mt-1.5 flex flex-wrap items-center gap-1.5" }, [
+						// 名称行 24 + 间距 4 + 描述 20 = 图标高度 48：标题对齐图标顶部、描述对齐底部。
+						h("div", { class: "flex min-w-0 flex-1 flex-col gap-1" }, [
+							h("div", { class: "flex min-h-6 min-w-0 items-center gap-1.5" }, [
+								h(
+									"h3",
+									{
+										class: "min-w-0 flex-1 truncate text-[length:var(--kit-text-heading)] leading-6 font-semibold",
+										title: entry.display_name,
+									},
+									entry.display_name,
+								),
+								h(
+									"span",
+									{
+										class:
+											"shrink-0 rounded-full bg-[var(--kit-bg-subtle)] px-2 py-0.5 text-[length:var(--kit-text-meta)] text-[var(--kit-fg-muted)]",
+									},
+									strings.value.categories[entry.category],
+								),
 								entry.featured
 									? h(
 											"span",
 											{
 												class:
-													"rounded-full bg-[var(--kit-warning)]/15 px-2 py-0.5 text-[length:var(--kit-text-meta)] font-medium text-[var(--kit-warning)]",
+													"shrink-0 rounded-full bg-[var(--kit-warning)]/15 px-2 py-0.5 text-[length:var(--kit-text-meta)] font-medium text-[var(--kit-warning)]",
 											},
 											strings.value.featured,
 										)
 									: null,
-								h(
-									"span",
-									{
-										class:
-											"rounded-full bg-[var(--kit-bg-subtle)] px-2 py-0.5 text-[length:var(--kit-text-meta)] text-[var(--kit-fg-muted)]",
-									},
-									strings.value.categories[entry.category],
-								),
 								entry.stats.mine
 									? h(
 											"span",
 											{
 												class:
-													"rounded-full bg-[var(--kit-success)]/15 px-2 py-0.5 text-[length:var(--kit-text-meta)] text-[var(--kit-success)]",
+													"shrink-0 rounded-full bg-[var(--kit-success)]/15 px-2 py-0.5 text-[length:var(--kit-text-meta)] text-[var(--kit-success)]",
 											},
 											strings.value.mine,
 										)
 									: null,
 							]),
+							h(
+								"p",
+								{
+									class: `truncate text-[length:var(--kit-text-label)] leading-5 text-[var(--kit-fg-muted)] ${description ? "" : "opacity-65"}`,
+									title: description ?? undefined,
+								},
+								description ?? strings.value.noDescription,
+							),
 						]),
 					]),
 					h(
-						"p",
-						{
-							class: `line-clamp-2 min-h-[3.25em] text-[length:var(--kit-text-label)] leading-relaxed text-[var(--kit-fg-muted)] [overflow-wrap:anywhere] ${description ? "" : "opacity-65"}`,
-							title: description ?? undefined,
-						},
-						description ?? strings.value.noDescription,
-					),
-					prompt
-						? h(
-								"div",
-								{
-									class:
-										"flex min-w-0 items-center gap-1.5 rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] px-2.5 py-1.5 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]",
-								},
-								[
-									MiniIcon(
-										[
-											h("path", {
-												d: "M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z",
-											}),
-											h("path", {
-												d: "M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z",
-											}),
-										],
-										"h-3.5 w-3.5 shrink-0 text-[var(--kit-accent)]",
-									),
-									h("span", { class: "min-w-0 truncate" }, format(strings.value.tryAsk, { prompt })),
-								],
-							)
-						: null,
-					h(
 						"div",
-						{ class: "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5" },
-						CAPABILITY_KEYS.filter((key) => entry.capabilities[key]).map((key) =>
-							h(
-								"span",
-								{
-									key,
-									class:
-										"flex min-w-0 items-center gap-1 text-[length:var(--kit-text-meta)] text-[var(--kit-fg-muted)]",
-								},
-								[
-									MiniIcon(
-										CAPABILITY_PATHS[key].map((d) => h("path", { key: d, d })),
-										"h-3.5 w-3.5 shrink-0 text-[var(--kit-accent)]",
-									),
-									strings.value.capabilities[key],
-								],
-							),
+						{
+							class:
+								"mt-2 flex min-w-0 items-center gap-x-1 overflow-hidden text-[length:var(--kit-text-meta)] whitespace-nowrap text-[var(--kit-fg-muted)]",
+							title: capabilitySummary || undefined,
+						},
+						capabilities.map((key) =>
+							h("span", { key, class: "flex shrink-0 items-center gap-0.5" }, [
+								MiniIcon(
+									CAPABILITY_PATHS[key].map((d) => h("path", { key: d, d })),
+									"h-3 w-3 shrink-0 text-[var(--kit-accent)]",
+								),
+								strings.value.capabilities[key],
+							]),
 						),
 					),
 					h(
 						"div",
 						{
 							class:
-								"mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-[var(--kit-border-subtle)] pt-3",
+								"pointer-events-none absolute inset-x-0 bottom-0 flex bg-[linear-gradient(to_top,color-mix(in_oklab,var(--kit-fg)_2%,var(--kit-surface))_55%,transparent)] p-2.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 motion-safe:transition-opacity",
 						},
 						[
-							h(
-								"span",
-								{
-									class:
-										"flex min-w-0 flex-wrap items-center gap-1.5 text-[length:var(--kit-text-meta)] text-[var(--kit-fg-muted)] [overflow-wrap:anywhere]",
-								},
-								[
-									h("span", null, [
-										strings.value.turns30dPrefix,
-										" ",
-										h("b", { class: "text-[var(--kit-fg)]" }, entry.stats.turns_30d),
-										" ",
-										strings.value.turns30dSuffix,
-									]),
-									entry.stats.last_used_at
-										? h("span", null, [
-												h("span", { "aria-hidden": "true", class: "opacity-50" }, "·"),
-												" ",
-												relativeUsedLabel(entry.stats.last_used_at, strings.value),
-											])
-										: null,
-								],
-							),
 							h(
 								"button",
 								{
 									type: "button",
-									onClick: () => props.onOpen(entry.slug),
 									class:
-										"flex min-h-9 shrink-0 items-center gap-1 rounded-[var(--kit-radius-sm)] bg-[var(--kit-accent)] px-3 py-2 text-[length:var(--kit-text-caption)] font-medium text-[var(--kit-accent-fg)] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] motion-safe:transition motion-safe:active:scale-95",
+										"pointer-events-auto flex min-h-8 w-full items-center justify-center gap-1 rounded-full bg-[var(--kit-accent)] px-3 py-1.5 text-[length:var(--kit-text-meta)] font-medium text-[var(--kit-accent-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] motion-safe:active:scale-95",
 								},
 								[
 									strings.value.start,
-									MiniIcon([h("path", { d: "M5 12h14" }), h("path", { d: "m12 5 7 7-7 7" })], "h-3.5 w-3.5"),
+									MiniIcon([h("path", { d: "M5 12h14" }), h("path", { d: "m12 5 7 7-7 7" })], "h-3 w-3"),
 								],
 							),
 						],

@@ -27,7 +27,7 @@ const source = computed(() => {
 		...(q.value ? { q: q.value } : {}),
 	};
 });
-const { view, loading, error, reload } = usePlaza(source);
+const { view, error, reload } = usePlaza(source);
 const searching = computed(() => q.value.length > 0);
 const localizedCategories = computed(() =>
 	(view.value?.categories ?? []).map((item) => ({ ...item, name: plazaCategoryName(t, item.id) })),
@@ -103,8 +103,9 @@ function open(slug: string) {
 			<div v-if="error" class="mt-8 min-w-0 [overflow-wrap:anywhere]">
 				<ErrorState :message="error" :on-retry="reload" />
 			</div>
+			<!-- 重取期间沿用旧快照，只有首次进入（sections 为空）才展示整块 loading 占位，避免点 tab 时结果区塌陷。 -->
 			<div
-				v-else-if="loading || !sections"
+				v-else-if="!sections"
 				class="mt-8 rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] py-6"
 			>
 				<EmptyState :title="t('common:loading')" loading />
