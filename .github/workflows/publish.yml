@@ -3,23 +3,18 @@ name: Publish
 on:
   workflow_dispatch:
     inputs:
-      mode:
-        description: "先选上方分支。stable 只能选 main。channel 选要打包的分支。提交哈希和时间自动生成，不用填。"
-        required: true
-        type: choice
-        options: [stable, channel]
       channel:
-        description: "只在 channel 模式填写名字，例如 preview。不要填哈希或时间。stable 留空。"
+        description: "main 留空。其他分支填名字，例如 preview。"
         required: false
         type: string
 
 concurrency:
-  group: publish-${{ inputs.mode }}-${{ inputs.channel }}
+  group: publish-${{ github.ref }}-${{ inputs.channel }}
   cancel-in-progress: false
 
 jobs:
   prepare-stable:
-    if: inputs.mode == 'stable'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
     permissions:
@@ -38,10 +33,10 @@ jobs:
         with:
           node-version: "24"
           cache: pnpm
-      - name: Require main for stable
-        if: github.ref != 'refs/heads/main'
+      - name: Reject channel name on main
+        if: inputs.channel != ''
         run: |
-          echo "::error::stable 只能从 main 发布。请把上方分支改成 main。"
+          echo "::error::main 只发正式版，请把 channel 留空。"
           exit 1
       - id: meta
         env:
@@ -49,7 +44,7 @@ jobs:
         run: node scripts/desktop-release.mjs prepare --push-tag
 
   prepare-channel:
-    if: inputs.mode == 'channel'
+    if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
@@ -64,7 +59,7 @@ jobs:
       - name: Require channel
         if: inputs.channel == ''
         run: |
-          echo "::error::mode=channel requires channel"
+          echo "::error::这个分支只发 channel，请填写名字，例如 preview。"
           exit 1
       - id: meta
         env:
@@ -119,7 +114,7 @@ jobs:
           node-version: "24"
           cache: pnpm
       - name: Apply channel version
-        if: inputs.mode == 'channel'
+        if: github.ref != 'refs/heads/main'
         env:
           RELEASE_VERSION: ${{ needs.prepare-channel.outputs.version }}
         run: node scripts/desktop-release.mjs apply-version
@@ -237,7 +232,7 @@ jobs:
       - name: Checksums and GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_MODE: ${{ inputs.mode }}
+          RELEASE_MODE: ${{ github.ref == 'refs/heads/main' && 'stable' || 'channel' }}
           RELEASE_CHANNEL: ${{ inputs.channel }}
           TAG: ${{ needs.prepare-stable.outputs.tag || needs.prepare-channel.outputs.tag }}
         run: node scripts/desktop-release.mjs upload
