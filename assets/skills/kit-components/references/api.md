@@ -1429,7 +1429,7 @@ export function PlazaCard({ entry, onOpen, strings: stringsOverride, }: { entry:
 | `onOpen` | 是 | `(slug: string) => void` |
 | `strings` | 否 | `Partial<PlazaCardStrings> \| undefined` |
 
-<!-- source-sha256: a8930e80f7aab996a142d5c3f42ab00c4ea66dcf53bc1a66f9abaea17e485391; doc-sha256: a86b87a77d510e4b4b209bfef59b68910895721cad7e040bfe7553edf608cfed -->
+<!-- source-sha256: fc527f7ab935d1716b79ffdb8db46a178733dd6030c39e81e38940455278d3e7; doc-sha256: 1beb8c3bb5cda995cce2c45e9369f5465cadf80d5410d1e2f4eaf60af5cec68d -->
 
 ## CategoryTabs
 
@@ -2392,6 +2392,7 @@ import type { PlazaCardStrings } from "@openagentpack/kit-chat-ui";
 | `tryAsk` | 是 | `string` |
 | `turns30dPrefix` | 是 | `string` |
 | `turns30dSuffix` | 是 | `string` |
+| `turns30dTooltip` | 是 | `string` |
 | `start` | 是 | `string` |
 
 

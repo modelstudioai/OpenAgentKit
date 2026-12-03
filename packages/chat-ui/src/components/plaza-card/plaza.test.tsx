@@ -35,7 +35,7 @@ afterEach(async () => {
 
 describe("广场卡片", () => {
 	// 卡片是广场唯一的可点击入口：全字段渲染时各信息区必须可见，缺失字段不能把相邻区块挤没。
-	it("完整字段：精选/分类/我的、描述、类型能力摘要与开始体验入口齐全", () => {
+	it("完整字段：精选/分类/我的、描述、调用次数与开始体验入口齐全", () => {
 		const html = renderToStaticMarkup(
 			<PlazaCard
 				entry={{
@@ -52,30 +52,31 @@ describe("广场卡片", () => {
 		expect(html).toContain("通用");
 		expect(html).toContain("我的");
 		expect(html).toContain("帮你看数据");
-		for (const label of ["流式输出", "文件上传", "产物", "多会话", "深度思考"]) {
-			expect(html).toContain(label);
+		// 底部是类型 + 近 30 天调用次数；能力行与示例问法不再展示。
+		expect(html).toContain("近 30 天调用 3 次");
+		for (const label of ["流式输出", "文件上传", "产物", "多会话", "深度思考", "试试问"]) {
+			expect(html).not.toContain(label);
 		}
-		// 类型与能力收拢成单行，悬停时用 title 展示完整清单。
-		expect(html).toContain('title="流式输出 · 文件上传 · 产物 · 多会话 · 深度思考"');
 		expect(html).toContain("开始体验");
-		// 用量统计已从卡片移除。
-		expect(html).not.toContain("近 30 天");
-		expect(html).not.toContain("使用过");
-		expect(html).not.toContain("试试问");
 	});
 
-	// 描述/开场白/推荐问法/last_used_at 都是可选：全缺时只留占位描述，能力行按 capabilities 逐项过滤。
-	it("最小字段：占位描述、无试试问、能力只渲染开启项", () => {
+	// 调用次数千位以上按 k 缩写，悬停提示里给出完整口径。
+	it("调用次数千位缩写并在悬停提示中展示 30 天窗口", () => {
 		const html = renderToStaticMarkup(
-			<PlazaCard entry={{ ...base, capabilities: { ...ALL_ON, reasoning: false } }} onOpen={() => {}} />,
+			<PlazaCard entry={{ ...base, stats: { mine: false, turns_30d: 1200 } }} onOpen={() => {}} />,
 		);
+		expect(html).toContain("1.2k");
+		expect(html).toContain("近 30 天调用 1.2k 次");
+	});
+
+	// 描述/开场白/推荐问法/last_used_at 都是可选：全缺时只留占位描述。
+	it("最小字段：占位描述、无精选/我的与示例问法", () => {
+		const html = renderToStaticMarkup(<PlazaCard entry={base} onOpen={() => {}} />);
 		expect(html).toContain("暂无描述");
 		expect(html).not.toContain("试试问");
 		expect(html).not.toContain("精选");
 		expect(html).not.toContain("我的");
-		expect(html).not.toContain("深度思考");
-		expect(html).toContain("流式输出");
-		expect(html).not.toContain("使用过");
+		expect(html).not.toContain("流式输出");
 	});
 
 	// 描述缺失时回退开场白，避免新上架条目只有「暂无描述」。
@@ -110,18 +111,22 @@ describe("广场卡片", () => {
 });
 
 describe("整卡交互", () => {
-	// 点击卡片任意位置与点击浮出的按钮都走同一次 onOpen，不能重复打开。
-	it("卡片本体与开始体验按钮各触发一次 onOpen", async () => {
+	// 整卡是唯一的打开入口：鼠标点击与 Enter / Space 都触发一次 onOpen。
+	it("点击卡片与键盘 Enter 各触发一次 onOpen", async () => {
 		const onOpen = vi.fn();
 		await act(async () => root.render(<PlazaCard entry={{ ...base, description: "帮你看数据" }} onOpen={onOpen} />));
 		const card = container.firstElementChild as HTMLElement;
+		expect(card.getAttribute("role")).toBe("button");
+		expect(card.getAttribute("tabindex")).toBe("0");
+		expect(card.getAttribute("aria-label")).toContain("开始体验");
+
 		await act(async () => card.click());
 		expect(onOpen).toHaveBeenCalledTimes(1);
 		expect(onOpen).toHaveBeenCalledWith("a1");
 
-		const button = container.querySelector("button");
-		expect(button?.textContent).toContain("开始体验");
-		await act(async () => button?.click());
+		await act(async () => {
+			card.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+		});
 		expect(onOpen).toHaveBeenCalledTimes(2);
 	});
 });

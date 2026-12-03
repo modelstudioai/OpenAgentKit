@@ -19,7 +19,7 @@ export default {
 	emptyPlaza: "这里还没有 Agent",
 	emptyHint: "换个关键词，或到管理端上架一个。",
 	heading: "Agent 广场",
-	sub: "挑一个同事上架的 Agent，点「开始体验」直接开聊",
+	sub: "挑一个同事上架的 Agent，点击卡片直接开聊",
 	searchPlaceholder: "搜索名称、描述或 slug",
 	searchAria: "搜索 Agent",
 };

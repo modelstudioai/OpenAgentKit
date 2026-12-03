@@ -1,9 +1,9 @@
 ---
 title: PlazaCard 智能体卡片
-description: 展示 Agent 的分类与能力，点击卡片即可开始体验
+description: 展示 Agent 的分类与近 30 天调用次数，点击卡片即可开始体验
 ---
 
-`PlazaCard` 展示一个 Agent 的图标、名称、分类、描述和能力。点击卡片任意位置或悬停浮出的「开始体验」按钮时，组件将 Agent 的 `slug` 传给调用方。
+`PlazaCard` 展示一个 Agent 的图标、名称、分类、描述和近 30 天调用次数。点击卡片任意位置（或聚焦后按 Enter / Space）时，组件将 Agent 的 `slug` 传给调用方。
 
 ```tsx
 import { PlazaCard } from "@openagentpack/kit-chat-ui";
@@ -32,8 +32,8 @@ pnpm kit:add plaza-card
 
 将 `usePlaza().view.agents` 中的条目传给 `entry`，用 `onOpen` 切换当前 Agent 和会话。
 描述缺省时使用 Agent 的开场白，缺省描述显示「暂无描述」。
-布局：左图标与右侧「名称行（含类型/精选/我的）+ 描述」上下对齐成一行，名称对齐图标顶部、描述对齐图标底部；能力行在下方左对齐图标，单行截断，鼠标悬停可查看完整清单。
-「开始体验」在悬停或聚焦时从底部浮层出现，可能会盖住底部的能力行。
+布局：卡片内边距 8px，行高与 infra MCP 广场卡片对齐（整卡约 88px）；左图标与右侧内容列顶部对齐，内容列自上而下为名称行（含精选/我的，行高 22px）、描述（行高 20px）与底部行（左侧类型标签、右侧近 30 天调用次数，千位缩写，悬停可看完整口径），列内间距 4px，底部行因此与描述同左边缘。
+整卡可点击，Enter / Space 同样触发打开；键盘焦点环落在卡片本身，可访问名为「Agent 名，开始体验」。
 长标题与描述单行截断，鼠标悬停可查看完整文字。 [广场与配额 Hooks](/docs/sdk/discovery-usage#广场与配额查询)
 
 ## API
@@ -43,18 +43,18 @@ pnpm kit:add plaza-card
 | 属性 | 说明 | 类型 | 默认值 |
 | --- | --- | --- | --- |
 | `entry` | 必填，含展示和状态信息的 Agent 条目 | [`PlazaEntry`](#plazaentry) | — |
-| `onOpen` | 必填，点击卡片或「开始体验」时回传 Agent 标识 | `(slug: string) => void` | — |
+| `onOpen` | 必填，点击卡片或按 Enter / Space 时回传 Agent 标识 | `(slug: string) => void` | — |
 
 ### PlazaEntry
 
-从 `@openagentkit/sdk/protocol` 导入。在 `AgentSummary` 基础上增加 `stats`；卡片只展示「我的」标记，不再展示近 30 天回合数与最近使用日期。 [AgentSummary](/docs/components/general/agent-header#agentsummary)
+从 `@openagentkit/sdk/protocol` 导入。在 `AgentSummary` 基础上增加 `stats`；卡片底部展示近 30 天调用次数与「我的」标记，不展示最近使用日期。 [AgentSummary](/docs/components/general/agent-header#agentsummary)
 
 | 属性 | 说明 | 类型 |
 | --- | --- | --- |
 | `category` | 卡片分类 | `PlazaCategory` |
 | `featured` | 为 true 时显示「精选」 | `boolean` |
-| `capabilities` | 显示启用的能力，如流式输出、文件上传和产物 | `AgentCapabilities` |
-| `stats.turns_30d` | 近 30 天的全局回合数，用于广场排序，卡片不展示 | `number` |
+| `capabilities` | 协议的启用能力位，卡片当前不展示 | `AgentCapabilities` |
+| `stats.turns_30d` | 近 30 天的全局调用次数，卡片底部展示（千位缩写） | `number` |
 | `stats.mine` | 当前用户用过时显示「我的」 | `boolean` |
 | `stats.last_used_at` | 可选，最近使用时间，卡片不展示 | `string` |
 

@@ -18,7 +18,7 @@ export default {
 	emptyPlaza: "No agents here yet",
 	emptyHint: "Try another keyword, or publish one from the console.",
 	heading: "Agent Plaza",
-	sub: "Pick an agent your teammates published, then hit Start to chat",
+	sub: "Pick an agent your teammates published, then click the card to chat",
 	searchPlaceholder: "Search by name, description, or slug",
 	searchAria: "Search agents",
 };

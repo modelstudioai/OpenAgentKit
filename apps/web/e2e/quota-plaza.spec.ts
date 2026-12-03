@@ -59,7 +59,7 @@ test("广场首页：卡片渲染 + 分类 tab 过滤 + 点卡进聊天", async 
 	await page.locator("html").evaluate((element) => element.setAttribute("data-kit-theme", "dark"));
 	await page.screenshot({ path: testInfo.outputPath("plaza-dark.png") });
 
-	await page.getByTestId(`plaza-card-${coder}`).getByRole("button", { name: "开始体验" }).click();
+	await page.getByTestId(`plaza-card-${coder}`).click();
 	await expect(page.locator("main > header")).toContainText(coder, { timeout: 15_000 });
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 });

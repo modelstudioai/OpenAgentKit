@@ -53,8 +53,8 @@ describe("PlazaCard 纯逻辑", () => {
 });
 
 describe("PlazaCard 渲染与交互", () => {
-	// 整卡点击即开始体验；浮出的按钮复用同一动作，卡片不再展示用量统计。
-	it("整卡与开始体验按钮各触发一次 onOpen，用量统计不再渲染", async () => {
+	// 整卡是唯一入口：鼠标点击与 Enter 都触发一次 onOpen；底部展示类型与近 30 天调用次数。
+	it("点击卡片与键盘 Enter 各触发一次 onOpen，底部展示类型与调用次数", async () => {
 		const onOpen = vi.fn();
 		const wrapper = mount(PlazaCard, {
 			props: {
@@ -72,19 +72,27 @@ describe("PlazaCard 渲染与交互", () => {
 		expect(wrapper.text()).toContain("精选");
 		expect(wrapper.text()).toContain("我的");
 		expect(wrapper.text()).toContain("数据分析");
-		expect(wrapper.text()).toContain("流式输出");
-		expect(wrapper.find('[title="流式输出 · 文件上传 · 产物 · 多会话 · 深度思考"]').exists()).toBe(true);
-		expect(wrapper.text()).not.toContain("近 30 天");
-		expect(wrapper.text()).not.toContain("使用过");
+		expect(wrapper.text()).toContain("3");
+		expect(wrapper.find('[title="近 30 天调用 3 次"]').exists()).toBe(true);
+		expect(wrapper.text()).not.toContain("流式输出");
 		expect(wrapper.text()).not.toContain("试试问");
+		expect(wrapper.attributes("role")).toBe("button");
+		expect(wrapper.attributes("aria-label")).toContain("开始体验");
 
 		await wrapper.trigger("click");
 		expect(onOpen).toHaveBeenCalledTimes(1);
 		expect(onOpen).toHaveBeenCalledWith("a1");
 
-		const button = wrapper.find("button");
-		expect(button.text()).toContain("开始体验");
-		await button.trigger("click");
+		await wrapper.trigger("keydown", { key: "Enter" });
 		expect(onOpen).toHaveBeenCalledTimes(2);
+	});
+
+	// 千位以上按 k 缩写，与 React 版同一口径。
+	it("调用次数千位缩写", () => {
+		const wrapper = mount(PlazaCard, {
+			props: { entry: { ...entryOf("general"), stats: { mine: false, turns_30d: 1200 } }, onOpen: () => {} },
+		});
+		expect(wrapper.text()).toContain("1.2k");
+		expect(wrapper.find('[title="近 30 天调用 1.2k 次"]').exists()).toBe(true);
 	});
 });
