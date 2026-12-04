@@ -321,9 +321,23 @@ async function checkAccountTypeUpgrade(db: MigrationConnection, migrate: () => P
 	await expect(bind("wrong-type", "administrator", "another-issuer")).rejects.toThrow();
 }
 
-it("SQLite 从 044 升级角色绑定与历史解绑", async () => {
+it("SQLite 从 044 升级并保留角色绑定、历史解绑、视图和触发器", async () => {
 	using db = new DatabaseSync(":memory:");
 	restoreSqliteVersion(db, beforeAccountTypes);
+	db.exec(`
+		PRAGMA legacy_alter_table = OFF;
+		CREATE VIEW local_member_bindings AS
+			SELECT m.member_id, b.subject_key FROM kit_members m
+			JOIN kit_oidc_member_bindings b ON m.member_id = b.member_id;
+		CREATE TABLE local_member_events (entity TEXT NOT NULL, member_id TEXT NOT NULL);
+		CREATE TRIGGER local_member_insert AFTER INSERT ON kit_members BEGIN
+			INSERT INTO local_member_events VALUES ('account', NEW.member_id);
+		END;
+		CREATE TRIGGER local_binding_insert AFTER INSERT ON kit_oidc_member_bindings
+		WHEN NEW.member_id IS NOT NULL BEGIN
+			INSERT INTO local_member_events VALUES ('binding', NEW.member_id);
+		END;
+	`);
 	await checkAccountTypeUpgrade(
 		{
 			async rows<T>(sql: string, ...values: SqlValue[]) {
@@ -335,6 +349,34 @@ it("SQLite 从 044 升级角色绑定与历史解绑", async () => {
 		},
 		() => migrateSqliteSchema(db),
 	);
+	expect(db.prepare("SELECT * FROM local_member_bindings ORDER BY member_id").all()).toEqual([
+		{ member_id: "administrator", subject_key: "shared-subject" },
+		{ member_id: "employee", subject_key: "shared-subject" },
+	]);
+	expect(db.prepare("SELECT * FROM local_member_events ORDER BY rowid").all()).toEqual([
+		{ entity: "account", member_id: "employee" },
+		{ entity: "binding", member_id: "employee" },
+		{ entity: "account", member_id: "administrator" },
+		{ entity: "binding", member_id: "administrator" },
+	]);
+	expect(db.prepare("PRAGMA legacy_alter_table").get()).toEqual({ legacy_alter_table: 0 });
+});
+
+it("SQLite 045 外键检查失败时回滚重建并恢复连接设置", async () => {
+	using db = new DatabaseSync(":memory:");
+	restoreSqliteVersion(db, beforeAccountTypes);
+	db.exec(`
+		PRAGMA legacy_alter_table = OFF;
+		PRAGMA foreign_keys = OFF;
+		INSERT INTO kit_oidc_member_bindings (subject_key,issuer_key,member_id,subject,bound_at)
+		VALUES ('orphan','issuer','missing','sub','2026-01-01');
+		PRAGMA foreign_keys = ON;
+	`);
+	await expect(migrateSqliteSchema(db)).rejects.toThrow("SQLite 重建后有外键冲突");
+	expect(db.prepare("SELECT 1 FROM pragma_table_info('kit_members') WHERE name = 'type'").get()).toBeUndefined();
+	expect(db.prepare("SELECT max(id) AS id FROM _kit_migrations").get()).toEqual({ id: beforeAccountTypes });
+	expect(db.prepare("PRAGMA legacy_alter_table").get()).toEqual({ legacy_alter_table: 0 });
+	expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
 });
 
 function throughMain(program: MigrationProgram, dialect: "sqlite" | ExternalDialect): MigrationProgram {

@@ -6,8 +6,10 @@ import { program } from "./generated/sqlite.ts";
 import { normalizeLoginHistory } from "./login-history.ts";
 
 function applyVersion(db: DatabaseSync, id: string, apply: () => void, rebuild = false) {
-	if (rebuild) db.exec("PRAGMA foreign_keys = OFF");
+	const legacyAlterTable = rebuild && Boolean(db.prepare("PRAGMA legacy_alter_table").get()?.legacy_alter_table);
 	try {
+		// 同名替换期间原表暂时不存在，视图和其他表的触发器继续引用最终表名。
+		if (rebuild) db.exec("PRAGMA foreign_keys = OFF; PRAGMA legacy_alter_table = ON");
 		db.exec("BEGIN IMMEDIATE");
 		try {
 			if (!db.prepare("SELECT 1 FROM _kit_migrations WHERE id = ?").get(id)) {
@@ -21,19 +23,23 @@ function applyVersion(db: DatabaseSync, id: string, apply: () => void, rebuild =
 			throw error;
 		}
 	} finally {
-		if (rebuild) db.exec("PRAGMA foreign_keys = ON");
+		if (rebuild) {
+			db.exec(`PRAGMA legacy_alter_table = ${legacyAlterTable ? "ON" : "OFF"}; PRAGMA foreign_keys = ON`);
+		}
 	}
 }
 
-/** 重建表会删除部署方额外的非唯一索引。保留原始定义，包含表达式和部分索引。 */
-function extraTableIndexes(db: DatabaseSync, { name, before, after }: TableChange) {
+/** 同名替换会删除附属对象，按原定义保留额外的非唯一索引和触发器。 */
+function extraTableObjects(db: DatabaseSync, { name, before, after }: TableChange) {
 	if (!before || !after) return [];
 	const managed = new Set([...before.indexes, ...after.indexes].map((index) => index.name));
-	const indexes = db
-		.prepare(`SELECT s.name, s.sql FROM sqlite_schema s JOIN pragma_index_list(?) i ON i.name = s.name
-		WHERE s.type = 'index' AND s.tbl_name = ? AND i."unique" = 0`)
-		.all(name, name) as { name: string; sql: string }[];
-	return indexes.filter((index) => !managed.has(index.name));
+	const objects = db
+		.prepare(`SELECT s.type, s.name, s.sql FROM sqlite_schema s
+		LEFT JOIN pragma_index_list(?) i ON s.type = 'index' AND i.name = s.name
+		WHERE s.tbl_name = ? AND s.sql IS NOT NULL AND (s.type = 'trigger' OR i."unique" = 0)
+		ORDER BY s.rowid`)
+		.all(name, name) as { type: "index" | "trigger"; name: string; sql: string }[];
+	return objects.filter(({ type, name }) => type === "trigger" || !managed.has(name));
 }
 
 function applyStep(db: DatabaseSync, id: string, step: Step, rebuild = false) {
@@ -46,10 +52,10 @@ function applyStep(db: DatabaseSync, id: string, step: Step, rebuild = false) {
 		const difference = sqliteTableDifference(db, name, before, after);
 		if (difference) throw new Error(`SQLite 迁移 ${id}：${name} 的 ${difference} 与迁移前结构不符`);
 	}
-	const extraIndexes = rebuild ? step.changes.flatMap((change) => extraTableIndexes(db, change)) : [];
+	const extraObjects = rebuild ? step.changes.flatMap((change) => extraTableObjects(db, change)) : [];
 	db.exec(step.sql);
-	for (const { name, sql } of extraIndexes) {
-		if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='index' AND name=?").get(name)) db.exec(sql);
+	for (const { type, name, sql } of extraObjects) {
+		if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type=? AND name=?").get(type, name)) db.exec(sql);
 	}
 	for (const { name, before, after } of step.changes) {
 		const difference = sqliteTableDifference(db, name, after, before);
