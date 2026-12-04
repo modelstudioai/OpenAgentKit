@@ -17,9 +17,8 @@
 
 - 所有响应 `{ data }` 或 `{ error: { code, message, details? } }`；分页统一
   `{ data, next_page_token }`，cursor 是**不透明字符串**，不得转成数字页码。
-- 数据面 `/api/kit/*` 走终端用户 Identity（`subjectId`），控制面 `/api/admin/*` 走
-  管理员令牌。受保护的业务 API 校验 Kit 密码登录签发的成员 Bearer 或已绑定的 Keycloak access token。
-  缺少凭据或 Bearer 无效返回 401。
+- 数据面 `/api/kit/*` 使用 Kit 成员会话。控制面 `/api/admin/*` 使用独立的管理员会话或管理 Bearer。
+  会话凭据缺失或过期返回 401。管理 Bearer 无效返回 403。
 - Session 消息发送、stream 与审批 GET/POST 要求 `x-kit-protocol-version: 3.0.0`（接受 3.x），
   缺失或混版返回 409。`after` 是 Kit 传输游标，与 Provider `event_id/after_id` 分离。
 - 时间戳一律 ISO-8601 UTC。ID 一律透传 Provider 原值，kit 不自造 ID（除 catalog /
@@ -49,7 +48,7 @@
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
 | `health` | `GET /healthz` | 存活与 gateway 模式（`sdk` / `mock`） | ✅ |
-| `config.get` | `GET /api/config` | 运行时公开配置 `apiBaseUrl`、`protocolVersion`、`auth`、能力开关及 `branding: {productName, logoUrl?}`。认证字段见下文。品牌由管理端保存，上传 Logo 的 `logoUrl` 指向 `/api/branding/logo?v=<hash>`。**所有端启动必读，禁止假设同源** | ✅ |
+| `config.get` | `GET /api/config` | 运行时公开配置 `apiBaseUrl`、`protocolVersion`、`auth`、可选的 `adminAuth`、能力开关及 `branding: {productName, logoUrl?}`。品牌由管理端保存，上传 Logo 的 `logoUrl` 指向 `/api/branding/logo?v=<hash>`。**所有端启动必读，禁止假设同源** | ✅ |
 | `branding.logo` | `GET /api/branding/logo` | 公开读取管理端上传的 Logo 二进制；响应 Content-Type 为图片类型，CSP sandbox 隔离同源权限并禁止脚本及外部资源（允许 SVG 内联样式），设置 nosniff；hash 查询参数用于缓存破坏，长缓存 immutable；不存在返回 404；不参与身份与限流 | ✅ |
 | `auth.login` | `POST /api/kit/auth/login` | `{username,password}` → `{data:{access_token,token_type: Bearer,expires_at,member}}`；网页带 `X-Kit-Session: cookie` 时设置 HttpOnly Cookie 并返回成员身份、有效期和公开的 `session_id`。仅本地密码成员可登录，错误凭据返回 401，登录限流返回 429。禁止缓存 | ✅ |
 | `auth.logout` | `POST /api/kit/auth/logout` | 撤销请求携带的令牌在 Kit 的访问权并关闭对应 SSE，幂等 204。已过期令牌也可退出。Keycloak 会话继续有效 | ✅ |
@@ -60,7 +59,7 @@
 | --- | --- | --- | --- |
 | `auth.me` | `GET /api/kit/auth/me` | 使用 Kit 会话恢复当前身份 `{data:{identity,member,expires_at}}`。Cookie 模式另返回公开会话标识。无效、过期或已撤销会话为 401 | ✅ |
 | `auth.exchangeOidc` | `POST /api/kit/auth/oidc/exchange` | 公开客户端模式验证 Keycloak access token 并兑换 Kit 会话，Cookie 与 Bearer 两种响应同登录接口。首次未绑定返回 403 | ✅ |
-| `auth.startOidc` | `POST /api/kit/auth/oidc/start` | 机密客户端网页提交 `{redirect_uri}`，成功返回 `{data:{authorization_url,state}}` 并设置临时 HttpOnly Cookie。地址须与该网页来源及服务端登记值匹配。兼容旧服务仅在授权 URL 提供 `state` | ✅ |
+| `auth.startOidc` | `POST /api/kit/auth/oidc/start` | 机密客户端网页提交 `{redirect_uri}`，成功返回 `{data:{authorization_url,state}}` 并设置临时 HttpOnly Cookie。通过 `prompt=login` 要求 Keycloak 重新验证。地址须与该网页来源及服务端登记值匹配。兼容旧服务仅在授权 URL 提供 `state` | ✅ |
 | `auth.completeOidc` | `POST /api/kit/auth/oidc/complete` | 同一浏览器提交 `{redirect_uri,state,code}`。已绑定返回 `{data:{status:"authenticated",session}}` 并设置 Kit 会话 Cookie；首次登录返回 `{data:{status:"onboarding",expires_at}}` | ✅ |
 | `auth.cancelOidc` | `POST /api/kit/auth/oidc/cancel` | 同一浏览器提交 `{state}` 放弃该机密登录流程，清理临时 Cookie，返回 204 | ✅ |
 | `auth.activity` | `POST /api/kit/auth/activity` | 已登录网页提交前台活动，返回更新后的会话有效期与身份 | ✅ |
@@ -227,11 +226,37 @@ Plan/确认令牌绑定批次、主体、当前修订号与声明及上传内容
 | `admin.branding.update` | `PUT /api/admin/branding` | 保存 `{productName, logoUrl?}`；名称 trim 后 1–60 字。`logoUrl` 为字符串时切换到本站路径/http(s) URL 并清除上传文件；为 `null` 时清除 Logo；省略时保持现有 Logo。auditor 禁写；保存后写入审计并立即反映到 `GET /api/config` | ✅ |
 | `admin.branding.logo` | `POST /api/admin/branding/logo` | multipart `file`；仅接受 PNG/JPEG/WebP/SVG，最大 512KB；存储二进制并清除外部 URL，返回 `BrandingView`，`logoUrl` 指向 `/api/branding/logo?v=<hash>`；auditor 禁写并写审计 | ✅ |
 
+### 管理员认证与旧主体迁移
+
+| op | 方法与路径 | 说明 | 状态 |
+| --- | --- | --- | --- |
+| `admin.identity` | `GET /api/admin/identity` | 返回当前 `role`、`subject`。管理员 Cookie 会话另返回公开的 `session_id` 与 `expires_at` | ✅ |
+| `admin.auth.startOidc` | `POST /api/admin/auth/oidc/start` | 接收 Console 登记的 `{redirect_uri}`，通过 `prompt=login` 要求 Keycloak 重新验证，返回 `{data:{authorization_url,state}}` 并设置临时 HttpOnly Cookie | ✅ |
+| `admin.auth.completeOidc` | `POST /api/admin/auth/oidc/complete` | 同一浏览器提交 `{redirect_uri,state,code}`。验证 Keycloak 和管理员 Group 后设置管理端 Cookie，返回与 Cookie 模式 `admin.identity` 相同的视图 | ✅ |
+| `admin.auth.cancelOidc` | `POST /api/admin/auth/oidc/cancel` | 提交 `{state}` 丢弃同一浏览器的登录交易和临时 Cookie，返回 204 | ✅ |
+| `admin.auth.logout` | `POST /api/admin/auth/logout` | 撤销当前管理员 Cookie 会话、关闭对应 SSE、清除 Cookie，返回 204 | ✅ |
+| `admin.legacyOwnership.plan` | `POST /api/admin/legacy-ownership/plan` | `{legacy_subject,keycloak_sub?}` 预览旧令牌主体的草稿、终态 Operation 和审计记录，并返回绑定到当前管理员的一次性确认令牌 | ✅ |
+| `admin.legacyOwnership.apply` | `POST /api/admin/legacy-ownership/apply` | 提交预览时的迁移参数和 `plan_id`、`confirm_token`。确认口径一致后，在单个事务中转移草稿和终态 Operation，并登记原审计记录的读取范围 | ✅ |
+
+- Group 模式复用一个机密 Keycloak Client。Server 核对已验签 access token 的完整 `groups` 路径。
+  `groups` 缺失或为空数组时按无组处理。无组账号及用户组账号可走员工企业登录，沿用既有绑定及
+  首次登录流程。Console 企业登录要求管理员组。账号属于两组时可登录两端，员工密码登录保持可用。
+- 启用后 `GET /api/config` 返回 `adminAuth: {mode:"oidc",redirectUri}`。Console 通过
+  `X-Kit-Session: cookie` 恢复会话，后续管理请求还需携带当前 `X-Kit-Session-Id`。
+  步骤中的网页来源及回调都要匹配登记值，写请求必须来自可信来源。Cookie 模式排除同时提交 Bearer。
+  现有管理 Bearer 继续可用于 API 自动化，`auditor` 保持只读。
+- 企业管理员的主体由配置的 issuer 和已验证的 `sub` 派生。旧主体迁移必须显式确认。
+  管理员可在 Console「系统 → 成员管理」输入旧管理员 Token 并预览。Console 在浏览器内派生管理员的
+  `legacy_subject`，服务端从已认证的企业管理员会话中确定接手主体。API 可用 `keycloak_sub` 显式指定接手方。
+  省略 `keycloak_sub` 时须使用企业管理员会话，确认必须匹配预览的接手主体和发起管理员。
+  待执行、发布中、结果待核对、清理待完成或活动批次冲突返回 409。
+  单个旧主体只能迁移一次，原审计仍记录旧主体，仅开放确认范围内的记录。
+  接手可编辑批次时，通过原创建批次接口提交 `X-Kit-Draft-Key`，登记新浏览器的清理凭证。
+
 ### 管理员调试
 
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
-| `admin.identity` | `GET /api/admin/identity` | 当前 role/subject，供只读 UI 与草稿作用域使用；不返回令牌 | ✅ |
 | `debug.sessions.createTemplate` | `POST /api/admin/debug/sessions` | `CreateTemplateDebugSessionRequest`：`{remote_agent_id,agent_version?,remote_environment_id?,title?,files?,memory_stores?,vault_ids?}`；`agent_version` 为显式绑定的正整数，省略使用最新版本；环境省略时使用智能体默认环境，不查询环境目录、不传 Provider 环境覆盖；服务端重新校验远端目标及显式资源元数据后按所选版本建会话，来源为 template，不需要项目声明或 Catalog；文件最多 10、记忆库最多 8、密钥库最多 10，只挂载 ID 与配置，不读取凭据 | ✅ |
 | `debug.sessions.get` | `GET /api/admin/debug/sessions/:sessionId` | 归属校验后返回详情及附件；source 区分 project/template，项目来源包含声明键及源码 revision/source_dirty，模版来源包含远端环境、记忆与密钥库挂载配置；均含远端 Agent ID | ✅ |
 | `debug.sessions.messages.send` | `POST /api/admin/debug/sessions/:sessionId/messages` | 同 SendMessageRequest；复用就绪、幂等发送及审批检查，不扣员工 Credits；中途附件 400 | ✅ |
@@ -254,7 +279,7 @@ Plan/确认令牌绑定批次、主体、当前修订号与声明及上传内容
 迁移 `024_template_default_environment` 允许模版调试省略环境覆盖，完整保留既有会话索引、
 运行时配置及用途/来源/归属约束；不改动旧会话的显式环境引用。
 `auditor` 只能读取其权限范围内数据，所有写方法仍由统一中间件拒绝。消息、流、审批沿用
-协议版本校验；管理端请求通过 apiBaseUrl 和目标服务独立的管理令牌发送。
+协议版本校验；管理端请求通过 apiBaseUrl 发往目标服务，并携带目标服务的管理员会话或管理 Bearer。
 
 模版新建与编辑经「选择配置 → 预览调试」后保存；下一步先完成本批资源的 Build/Plan/显式发布及绑定解析，再自动调用 `debug.sessions.createTemplate`。返回配置且运行时不变时保留会话；运行时变更、保存成功或离开向导时清理自建根 Session。
 既有调试 API 的主体、用途隔离及资源复核合同保留，不新增后端操作，不修改或应用模版历史配置。

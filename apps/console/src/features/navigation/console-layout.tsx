@@ -84,11 +84,13 @@ export function ConsoleLayout({
 	tab,
 	onChange,
 	disabled = false,
+	headerActions,
 	children,
 }: {
 	tab: ConsoleTab;
 	onChange: (tab: ConsoleTab) => void;
 	disabled?: boolean;
+	headerActions?: ReactNode;
 	children: ReactNode;
 }) {
 	const { t } = useTranslation("navigation");
@@ -159,8 +161,9 @@ export function ConsoleLayout({
 				) : null}
 				<Brand desktop={!isMobile} />
 				{isMobile ? <span className={styles.breadcrumbTitle}>{tabLabel}</span> : null}
-				<div className="ml-auto flex items-center">
+				<div className="ml-auto flex items-center gap-2">
 					<LanguageSwitcher />
+					{headerActions}
 				</div>
 			</Header>
 			<Layout className={styles.body}>

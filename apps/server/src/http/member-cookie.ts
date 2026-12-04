@@ -8,12 +8,20 @@ import type { KitRequest } from "./request.ts";
 export const sessionHeader = "x-kit-session";
 export const sessionIdHeader = "x-kit-session-id";
 const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
+type CookieScope = "member" | "admin";
 
 export function sessionTransport(request: KitRequest) {
 	const header = request.header(sessionHeader);
 	if (header === undefined) return "bearer";
 	if (header !== "cookie") throw new KitError("invalid_request", "无法识别的会话传输方式");
 	return "cookie";
+}
+
+export function requireOidcCookieOrigin(request: KitRequest) {
+	const origin = request.header("origin");
+	if (!origin || sessionTransport(request) !== "cookie" || request.header("authorization") !== undefined)
+		throw new KitError("forbidden", "机密客户端登录需要来自网页的 Cookie 请求");
+	return origin;
 }
 
 function publicAddress(request: KitRequest, config: ServerConfig) {
@@ -41,14 +49,19 @@ export function trustedOrigin(request: KitRequest, config: ServerConfig, match: 
 	return match(origin);
 }
 
-function cookieScope(request: KitRequest, config: ServerConfig, state?: string) {
+function cookieScope(request: KitRequest, config: ServerConfig, state: string | undefined, scope: CookieScope) {
 	const address = publicAddress(request, config);
-	const path = `${address.pathname.replace(/\/+$/, "")}/api/kit`;
+	const path = `${address.pathname.replace(/\/+$/, "")}/api/${scope === "admin" ? "admin" : "kit"}`;
 	const key = createHash("sha256")
 		.update(address.host + path)
 		.digest("hex")
 		.slice(0, 16);
-	const sessionName = config.sessionCookie.name ?? `kit_session_${key}`;
+	const sessionName =
+		scope === "admin"
+			? config.sessionCookie.name
+				? `${config.sessionCookie.name}_admin`
+				: `kit_admin_session_${key}`
+			: (config.sessionCookie.name ?? `kit_session_${key}`);
 	// 各标签页的登录交易分别命名。旧回调或取消响应只会清除自己发起的交易。
 	const name =
 		state === undefined
@@ -61,8 +74,8 @@ function cookieScope(request: KitRequest, config: ServerConfig, state?: string) 
 	return { name, attributes };
 }
 
-export function cookieToken(request: KitRequest, config: ServerConfig, state?: string) {
-	const { name } = cookieScope(request, config, state);
+export function cookieToken(request: KitRequest, config: ServerConfig, state?: string, scope: CookieScope = "member") {
+	const { name } = cookieScope(request, config, state, scope);
 	const prefix = `${name}=`;
 	const matching = (request.header("cookie") ?? "")
 		.split(";")
@@ -78,7 +91,8 @@ export function setSessionCookie(
 	token: string,
 	expiresAt: string,
 	state?: string,
+	scope: CookieScope = "member",
 ) {
-	const { name, attributes } = cookieScope(request, config, state);
+	const { name, attributes } = cookieScope(request, config, state, scope);
 	request.appendCookie(`${name}=${token}; ${attributes}; Expires=${new Date(expiresAt).toUTCString()}`);
 }

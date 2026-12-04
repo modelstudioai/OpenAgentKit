@@ -18,13 +18,14 @@ import {
 import { mergeMap } from "rxjs";
 import { redactSecrets, type ServerConfig } from "../config.ts";
 import type { ResourceDraftService } from "../service/admin/resource-draft/resource-drafts.ts";
+import type { AdminSessionService } from "../service/shared/admin-session.ts";
 import type { MemberAuthService } from "../service/shared/member-auth.ts";
 import type { Metrics } from "../utils/metrics.ts";
 import type { RateLimiter } from "../utils/rate-limit.ts";
 import { createOriginMatcher, DEFAULT_CORS_ORIGINS, type OriginMatcher } from "./cors.ts";
 import { bindDraftResources, filterDraftResponse } from "./draft-boundary.ts";
 import { resolveAdminIdentity, resolveIdentity } from "./identity.ts";
-import { sessionHeader, sessionIdHeader, sessionTransport, trustedOrigin } from "./member-cookie.ts";
+import { cookieToken, sessionHeader, sessionIdHeader, sessionTransport, trustedOrigin } from "./member-cookie.ts";
 import { getRequest, type HttpRequest, KitRequest } from "./request.ts";
 import { routeContract } from "./routes.ts";
 import { InvalidInput, validateRequest } from "./validation.ts";
@@ -35,6 +36,9 @@ const publicPaths = new Set([
 	"/api/branding/logo",
 	"/openapi.json",
 	"/docs",
+	"/api/admin/auth/oidc/start",
+	"/api/admin/auth/oidc/complete",
+	"/api/admin/auth/oidc/cancel",
 	"/api/kit/auth/login",
 	"/api/kit/auth/logout",
 	"/api/kit/auth/oidc/exchange",
@@ -47,11 +51,12 @@ const readOnlyMethods = new Set(["GET", "HEAD", "OPTIONS"]);
 const uploadPaths = new Set(["/api/kit/files", "/api/admin/debug/files", "/api/admin/branding/logo"]);
 const draftUpload = /^\/api\/admin\/resource-drafts\/[^/]+\/resources\/(?:file|skill)-uploads$/;
 const noStore =
-	/^\/api\/(?:kit\/(?:auth\/|usage-limits$)|admin\/(?:groups(?:\/|$)|members(?:\/|$)|templates(?:\/|$)|preset-packs(?:\/|$)|usage-limits\/))/;
+	/^\/api\/(?:kit\/(?:auth\/|usage-limits$)|admin\/(?:auth\/|identity$|groups(?:\/|$)|members(?:\/|$)|templates(?:\/|$)|preset-packs(?:\/|$)|usage-limits\/))/;
 
 interface HttpBoundaryDependencies {
 	config: ServerConfig;
 	memberAuth: MemberAuthService;
+	adminSessions: AdminSessionService;
 	resourceDrafts: ResourceDraftService;
 	metrics: Metrics;
 	limiter: RateLimiter;
@@ -78,7 +83,7 @@ function cors(request: KitRequest, config: ServerConfig, matchOrigin: OriginMatc
 }
 
 function checkSessionOrigin(request: KitRequest, config: ServerConfig, matchOrigin: OriginMatcher) {
-	if (request.path.startsWith("/api/kit/")) {
+	if (request.path.startsWith("/api/kit/") || request.path.startsWith("/api/admin/")) {
 		const cookie = sessionTransport(request) === "cookie";
 		if (cookie) request.setHeader("Cache-Control", "no-store");
 		const origin = request.header("origin");
@@ -91,6 +96,18 @@ function checkSessionOrigin(request: KitRequest, config: ServerConfig, matchOrig
 	}
 }
 
+async function authenticateAdmin(request: KitRequest, services: HttpBoundaryDependencies) {
+	if (sessionTransport(request) !== "cookie") return resolveAdminIdentity(request, services.config);
+	if (request.header("authorization") !== undefined)
+		throw new KitError("invalid_request", "管理员 Cookie 请求不能同时携带 Authorization");
+	const session = await services.adminSessions.resolve(cookieToken(request, services.config, undefined, "admin"));
+	const id = request.header(sessionIdHeader);
+	const discovering = id === undefined && request.method === "GET" && request.path === "/api/admin/identity";
+	if (!discovering && id !== session.sessionId) throw new KitError("unauthorized", "管理员会话已变更，请重新登录");
+	request.adminSession = session;
+	return session.identity;
+}
+
 async function authenticate(request: KitRequest, services: HttpBoundaryDependencies, response: ServerResponse) {
 	if (noStore.test(request.path)) request.setHeader("Cache-Control", "no-store");
 	if (publicPaths.has(request.path)) return;
@@ -98,7 +115,7 @@ async function authenticate(request: KitRequest, services: HttpBoundaryDependenc
 		request.identity = await resolveIdentity(request, services.config, services.memberAuth);
 		return;
 	}
-	const admin = resolveAdminIdentity(request, services.config);
+	const admin = await authenticateAdmin(request, services);
 	const readOnly = readOnlyMethods.has(request.method);
 	if (!readOnly && admin.role !== "admin") {
 		services.metrics.count("kit_admin_writes_total", { role: admin.role, status: 403 });

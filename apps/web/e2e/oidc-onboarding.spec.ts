@@ -17,6 +17,7 @@ async function enterpriseLoginFixture(page: Page, origin: string) {
 	await page.route(`${issuer}/protocol/openid-connect/auth?**`, async (route) => {
 		authorizations++;
 		const params = new URL(route.request().url()).searchParams;
+		expect(params.get("prompt")).toBe("login");
 		nonce = params.get("nonce")!;
 		const callback = new URL(params.get("redirect_uri")!);
 		callback.hash = new URLSearchParams({ code: "test-code", state: params.get("state")! }).toString();

@@ -27,6 +27,7 @@ interface ResourceDraftRecord {
 	draft_id: string;
 	owner: string;
 	cleanup_key_hash: string | null;
+	cleanup_handoff_pending: number;
 	status: ResourceDraftView["status"];
 	phase: "editable" | "executing" | "uncertain" | "succeeded";
 	resources_json: string;
@@ -71,6 +72,7 @@ export class ResourceDraftService {
 	private readonly loadingRuntimes;
 	private readonly documents;
 	private readonly busy;
+	private readonly handingOff = new Set<string>();
 
 	constructor(
 		@Inject(KIT_CONFIG) private readonly config: ServerConfig,
@@ -111,7 +113,7 @@ export class ResourceDraftService {
 
 	async active(owner: string, cleanupKey?: string) {
 		const row = await this.findActiveDraft(owner);
-		if (row && cleanupKey) this.requireCleanupOwner(row, cleanupKey);
+		if (row && cleanupKey && !row.cleanup_handoff_pending) this.requireCleanupOwner(row, cleanupKey);
 		return row ? await this.view(row) : null;
 	}
 
@@ -120,6 +122,7 @@ export class ResourceDraftService {
 	}
 
 	create(owner: string, cleanupKey?: string) {
+		this.assertNotHandingOff(owner);
 		const pending = this.creating.get(owner);
 		if (pending)
 			return pending.then(async (result) => {
@@ -128,6 +131,7 @@ export class ResourceDraftService {
 			});
 		const task = (async () => {
 			let row = await this.findActiveDraft(owner);
+			if (row?.cleanup_handoff_pending) row = await this.claimHandoff(row, owner, cleanupKey);
 			if (row) this.requireCleanupOwner(row, cleanupKey);
 			if (row && this.discarding.has(row.draft_id))
 				throw new KitError("conflict", "上一个批次正在丢弃，请稍后重新创建");
@@ -144,12 +148,14 @@ export class ResourceDraftService {
 	}
 
 	async discard(id: string, owner: string, cleanupKey?: string): Promise<ResourceDraftDiscardResult> {
+		this.assertNotHandingOff(owner);
 		const existing = await this.readDraft(id);
 		if (!existing) return Promise.resolve({ discarded: false });
 		await this.owned(id, owner);
 		this.requireCleanupOwner(existing, cleanupKey);
 		if (existing.status === "published") return Promise.resolve({ discarded: false });
 		await this.assertDiscardable(existing);
+		this.assertNotHandingOff(owner);
 		const pending = this.discarding.get(id);
 		if (pending) return pending;
 		const task = (async () => {
@@ -178,6 +184,8 @@ export class ResourceDraftService {
 
 	async finalize(id: string, owner: string) {
 		const row = await this.owned(id, owner);
+		this.assertNotHandingOff(owner);
+		this.assertHandoffClaimed(row);
 		if (row.status === "published" && !row.cleanup_pending) return await this.view(row);
 		return this.exclusive(id, async () => {
 			const scoped = this.runtimes.get(id)?.gateway ?? this.scopedGateway(row);
@@ -196,8 +204,35 @@ export class ResourceDraftService {
 		}
 		if (!read && row.phase !== "editable")
 			throw new KitError("conflict", "此批次发布中或结果待核对，不能修改或重新发布");
+		if (!read) this.assertHandoffClaimed(row);
 		await this.recovery.assertSafe(name);
+		this.assertNotHandingOff(owner);
 		return (await this.runtimeFor(row)).actions;
+	}
+
+	async withOwnershipHandoff<T>(owners: string[], draftIds: string[], apply: () => Promise<T>): Promise<T> {
+		for (const owner of owners) {
+			this.assertNotHandingOff(owner);
+			if (this.creating.has(owner)) throw new KitError("conflict", "相关主体正在创建批次，请稍后重新计划");
+		}
+		if (draftIds.some((id) => this.busy.has(id) || this.discarding.has(id)))
+			throw new KitError("conflict", "旧批次正在发布或清理，请稍后重新计划");
+		for (const owner of owners) this.handingOff.add(owner);
+		try {
+			for (const id of draftIds) {
+				const runtime = await this.loadingRuntimes.get(id);
+				await runtime?.waitForPending();
+			}
+			const result = await apply();
+			for (const id of draftIds) this.releaseDraft(id);
+			return result;
+		} finally {
+			for (const owner of owners) this.handingOff.delete(owner);
+		}
+	}
+
+	private assertNotHandingOff(owner: string) {
+		if (this.handingOff.has(owner)) throw new KitError("conflict", "正在迁移管理主体的资源批次，请稍后刷新");
 	}
 
 	private storedView(row: ResourceDraftRecord): ResourceDraftView {
@@ -209,6 +244,7 @@ export class ResourceDraftService {
 				(resource): resource is ProjectResourceBinding => resource.type !== "skill",
 			),
 			cleanup_pending: Boolean(row.cleanup_pending),
+			...(row.cleanup_handoff_pending ? { cleanup_handoff_pending: true } : {}),
 			recovery_action:
 				row.status === "published"
 					? row.cleanup_pending
@@ -256,7 +292,28 @@ export class ResourceDraftService {
 		return await this.insertDraft(`draft_${randomUUID().replaceAll("-", "")}`, owner, cleanupHash(key) ?? undefined);
 	}
 
+	private async claimHandoff(row: ResourceDraftRecord, owner: string, key?: string) {
+		const hash = cleanupHash(key);
+		if (!hash) throw new KitError("invalid_request", "接手迁移批次需要提供清理凭证");
+		await this.db.write((manager) =>
+			manager.update(
+				KitResourceDraftsEntity,
+				{ draft_id: row.draft_id, owner, phase: "editable", cleanup_handoff_pending: 1 },
+				{ cleanup_key_hash: hash, cleanup_handoff_pending: 0, updated_at: new Date().toISOString() },
+			),
+		);
+		return this.owned(row.draft_id, owner);
+	}
+
+	private assertHandoffClaimed(row: ResourceDraftRecord) {
+		if (row.cleanup_handoff_pending)
+			throw new KitError("conflict", "请先为迁移批次登记当前浏览器的清理凭证", {
+				details: { reason: "draft_cleanup_claim_required" },
+			});
+	}
+
 	private requireCleanupOwner(row: ResourceDraftRecord, key?: string) {
+		this.assertHandoffClaimed(row);
 		// 未登记凭证的旧 API 批次仅接受旧客户端显式操作，不能被新页面自动接管。
 		if (row.cleanup_key_hash !== cleanupHash(key))
 			throw new KitError("conflict", "已有资源批次属于另一浏览器或页面，请先从原入口退出并完成清理。", {
@@ -360,7 +417,7 @@ export class ResourceDraftService {
 	private async loadRuntime(row: ResourceDraftRecord) {
 		const existing = this.runtimes.get(row.draft_id);
 		if (existing) return existing;
-		if ((await this.readDraft(row.draft_id))?.status === "published")
+		if ((await this.owned(row.draft_id, row.owner)).status === "published")
 			throw new KitError("conflict", "此批次已发布并关闭，请创建新的发布批次");
 		const scoped = this.scopedGateway(row);
 		const lifecycleGateway: ResourceDraftGateway = {
@@ -381,10 +438,13 @@ export class ResourceDraftService {
 			uploadMaxBytes: this.config.uploadMaxBytes,
 		});
 		const entry = new DraftRuntime(
-			() => this.getDraftStatus(row.draft_id),
+			() => this.getDraftStatus(row.draft_id, row.owner),
 			scoped,
 			service,
-			() => this.assertNotDiscarding(row.draft_id),
+			() => {
+				this.assertNotHandingOff(row.owner);
+				this.assertNotDiscarding(row.draft_id);
+			},
 		);
 		this.runtimes.set(row.draft_id, entry);
 		return entry;
@@ -399,9 +459,9 @@ export class ResourceDraftService {
 		return pending;
 	}
 
-	private async getDraftStatus(id: string) {
+	private async getDraftStatus(id: string, owner: string) {
 		const row = await this.db.read((manager) =>
-			manager.findOne(KitResourceDraftsEntity, { where: { draft_id: id }, select: { status: true } }),
+			manager.findOne(KitResourceDraftsEntity, { where: { draft_id: id, owner }, select: { status: true } }),
 		);
 		return row?.status;
 	}

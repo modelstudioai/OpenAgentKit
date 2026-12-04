@@ -41,6 +41,9 @@ export class KitResourceDraftsEntity {
 	@Column("text", { nullable: true })
 	declare cleanup_key_hash: string | null;
 
+	@Column("integer", { default: 0 })
+	declare cleanup_handoff_pending: number;
+
 	@Column("text", { default: "directory" })
 	declare engine: string;
 }

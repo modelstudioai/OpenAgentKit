@@ -9,11 +9,13 @@ import { TemplateListingService } from "../../src/service/admin/catalog/template
 import { TemplateService } from "../../src/service/admin/catalog/templates.ts";
 import { DebugService } from "../../src/service/admin/debug.ts";
 import { EvalService } from "../../src/service/admin/eval.ts";
+import { LegacyAdminOwnershipService } from "../../src/service/admin/legacy-admin-ownership.ts";
 import { GroupService } from "../../src/service/admin/member/groups.ts";
 import { MemberService } from "../../src/service/admin/member/members.ts";
 import { ProviderAdminService } from "../../src/service/admin/provider-admin.ts";
 import { ResourceDraftService } from "../../src/service/admin/resource-draft/resource-drafts.ts";
 import { TemplateUsageService } from "../../src/service/admin/template-usage.ts";
+import { AdminSessionService } from "../../src/service/shared/admin-session.ts";
 import { AuditService } from "../../src/service/shared/audit.ts";
 import { BrandingService } from "../../src/service/shared/branding.ts";
 import { CatalogService } from "../../src/service/shared/catalog.ts";
@@ -88,6 +90,8 @@ export function createKitServices(
 	const operations = new OperationService(database);
 	const templateCatalog = new TemplateCatalogService(database);
 	const gate = new ConfirmGate(config);
+	const adminSessions = new AdminSessionService(config, database);
+	const resourceDrafts = new ResourceDraftService(config, gateway, database, gate, operations, audit);
 	const resources = new CatalogResourceService(gateway);
 	const history = new SessionHistoryService(gateway);
 	const runtime = new SessionRuntimeService();
@@ -177,7 +181,9 @@ export function createKitServices(
 		providerAdmin: new ProviderAdminService(gateway, templateCatalog, memberUsage),
 		memberAuth,
 		oidcAuthService,
-		confidentialOidc: new ConfidentialOidcService(config, database, oidcAuthService),
+		confidentialOidc: new ConfidentialOidcService(config, database, oidcAuthService, adminSessions),
+		adminSessions,
+		legacyAdminOwnership: new LegacyAdminOwnershipService(config, database, gate, resourceDrafts),
 		oidcAuth: config.oidc ? oidcAuthService : undefined,
 		members: new MemberService(memberDirectory, audit, groups, memberUsage, database, config, oidcAuthService),
 		groups,
@@ -186,7 +192,7 @@ export function createKitServices(
 		presetPacks: new PresetPackService(database, gateway, resources),
 		eval: new EvalService(config),
 		quota,
-		resourceDrafts: new ResourceDraftService(config, gateway, database, gate, operations, audit),
+		resourceDrafts,
 		debug: new DebugService(sessions, sessionIndex, gateway, resources, gate, audit),
 	};
 }

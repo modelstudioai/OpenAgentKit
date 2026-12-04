@@ -220,7 +220,7 @@ async function main() {
 		created ? "[start] 已生成 .env.development 和随机管理员令牌。" : "[start] 复用已有环境配置，未修改配置。",
 	);
 	console.log(
-		"[start] 管理端使用 .env.development 中的 ADMIN_TOKEN。员工首次企业登录可绑定已有 Kit 账号，或跳过并创建新成员。",
+		"[start] Console 按服务配置使用 Keycloak 或 ADMIN_TOKEN。员工首次企业登录可绑定已有 Kit 账号，或跳过并创建新成员。",
 	);
 	// 同一进程接续现有依赖构建、日志与退出流程，不另起一套服务编排。
 	if (!process.argv.slice(2).length) process.argv.push("server", "web", "console");

@@ -1,3 +1,4 @@
+export * from "./admin-legacy-ownership.ts";
 export {
 	type AgentCapabilities,
 	AgentCapabilitiesSchema,
@@ -165,6 +166,8 @@ export {
 	DEFAULT_BRAND_PRODUCT_NAME,
 } from "./branding.ts";
 export {
+	type AdminAuthConfig,
+	AdminAuthConfigSchema,
 	isProtocolCompatible,
 	KitAuthConfigSchema,
 	type KitRuntimeConfig,

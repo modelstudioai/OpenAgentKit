@@ -9,11 +9,13 @@ import { TemplateListingService } from "../service/admin/catalog/template-listin
 import { TemplateService } from "../service/admin/catalog/templates.ts";
 import { DebugService } from "../service/admin/debug.ts";
 import { EvalService } from "../service/admin/eval.ts";
+import { LegacyAdminOwnershipService } from "../service/admin/legacy-admin-ownership.ts";
 import { GroupService } from "../service/admin/member/groups.ts";
 import { MemberService } from "../service/admin/member/members.ts";
 import { ProviderAdminService } from "../service/admin/provider-admin.ts";
 import { ResourceDraftService } from "../service/admin/resource-draft/resource-drafts.ts";
 import { TemplateUsageService } from "../service/admin/template-usage.ts";
+import { AdminSessionService } from "../service/shared/admin-session.ts";
 import { AuditService } from "../service/shared/audit.ts";
 import { BrandingService } from "../service/shared/branding.ts";
 import { CatalogService } from "../service/shared/catalog.ts";
@@ -51,6 +53,7 @@ import { createGateway } from "./gateways.ts";
 import { connectDatabase, createInfrastructure, type Infrastructure } from "./infrastructure.ts";
 
 const sharedServices = [
+	AdminSessionService,
 	AuditService,
 	BrandingService,
 	CatalogService,
@@ -144,9 +147,9 @@ class SessionModule {}
 class ResourceDraftModule {}
 
 @Module({
-	imports: [SessionModule, MemberModule, CatalogModule],
-	providers: [ProviderAdminService, DebugService, EvalService, TemplateUsageService],
-	exports: [ProviderAdminService, DebugService, EvalService, TemplateUsageService],
+	imports: [SessionModule, MemberModule, CatalogModule, ResourceDraftModule],
+	providers: [ProviderAdminService, DebugService, EvalService, TemplateUsageService, LegacyAdminOwnershipService],
+	exports: [ProviderAdminService, DebugService, EvalService, TemplateUsageService, LegacyAdminOwnershipService],
 })
 class AdminModule {}
 
@@ -163,6 +166,8 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			MemberAuthService,
 			OidcAuthService,
 			ConfidentialOidcService,
+			AdminSessionService,
+			LegacyAdminOwnershipService,
 			GroupService,
 			MemberUsageService,
 			FileService,
@@ -192,6 +197,8 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			memberAuth: MemberAuthService,
 			oidcAuthService: OidcAuthService,
 			confidentialOidc: ConfidentialOidcService,
+			adminSessions: AdminSessionService,
+			legacyAdminOwnership: LegacyAdminOwnershipService,
 			groups: GroupService,
 			memberUsage: MemberUsageService,
 			files: FileService,
@@ -227,6 +234,8 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			memberAuth,
 			oidcAuthService,
 			confidentialOidc,
+			adminSessions,
+			legacyAdminOwnership,
 			oidcAuth: oidcAuthService,
 			groups,
 			memberUsage,

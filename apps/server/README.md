@@ -66,7 +66,8 @@ node apps/server/dist/bin.js
 
 从 `034_oidc_member_auth` 或已应用 `035_release_uncertain_drafts` 至
 `038_usage_entry_identity` 的主线数据库升级时，服务按清单补齐主线迁移，再执行
-`039_oidc_member_onboarding`、`040_member_cookie_sessions`、`041_update_kit_oidc_login_flows_149cd0ec`。
+`039_oidc_member_onboarding`、`040_member_cookie_sessions`、`041_update_kit_oidc_login_flows_149cd0ec`、
+`042_admin_oidc_ownership`。
 如果数据库已执行旧 `feat/login` 的登录迁移，服务识别原记录，只补齐缺失的主线和登录迁移。已有成员 ID、密码摘要、用户组和登录会话继续使用。
 
 ## 常用配置
@@ -186,8 +187,47 @@ Console 成员列表的「绑定状态」列展示各成员在当前 Realm 的�
 应先携带企业 Bearer 调用 `POST /api/kit/auth/oidc/exchange`，后续业务请求使用返回的 Kit Bearer。
 升级前的账密令牌保留原有效期，浏览器升级后重新登录一次。
 
-员工退出只结束本次 Kit 登录，Keycloak SSO 会话继续有效。接入钉钉或飞书时，在 Keycloak
-配置上游身份代理并将上游账号关联到已绑定的 Realm 用户，Kit 侧继续校验同一 issuer 和 subject。
+员工退出结束本次 Kit 登录。再次点击「企业登录」时，即使已有 Keycloak SSO 会话也会要求重新验证。
+接入钉钉或飞书时，在 Keycloak 配置上游身份代理并将上游账号关联到已绑定的 Realm 用户，
+Kit 侧继续校验同一 issuer 和 subject。
+
+### Console 企业登录
+
+在现有的机密客户端登记 Console 的精确回调地址，同时保留员工端的回调列表。创建管理员和用户两个
+Keycloak Group，并为该 Client 配置 [Group Membership mapper](https://www.keycloak.org/admin-api/protocol-mappers#group-membership)。
+将 Token Claim Name 设为 `groups`，开启 Full group path 和 Add to access token。
+按部署实际地址和组路径配置以下三项，并将 Console 来源加入 `KIT_CORS_ORIGINS`。
+
+```dotenv
+KIT_OIDC_ADMIN_GROUP=/kit-admins
+KIT_OIDC_USER_GROUP=/kit-users
+KIT_OIDC_ADMIN_REDIRECT_URI=https://console.example.com/
+```
+
+重启后，`GET /api/config` 提供 `adminAuth`，Console 显示「企业登录」。
+无组账号和用户组账号可走员工端企业登录及既有成员绑定。管理端企业登录要求管理员组。
+需要同时使用两端的管理员账号加入两组。员工端 Kit 密码登录继续可用。
+现有管理 Bearer 可继续调用 API。要使旧管理凭据失效，从服务端配置撤下对应令牌并重启。
+跨站部署使用 HTTPS，并按部署来源设置 `KIT_SESSION_COOKIE_SAME_SITE=none`。
+管理端 Cookie 作用域为服务前缀下的 `/api/admin`。退出 Console 会撤销 Kit 管理会话，
+再次点击「企业登录」时要求 Keycloak 重新验证。撤掉管理员组资格后，现有管理会话至当前 access token 到期时失效。
+
+#### 迁移旧管理主体
+
+使用企业账号以管理员身份登录 Console，在「系统 → 成员管理」点击「迁移旧管理员数据」。
+填入旧管理员 Token 的完整值。Console 在浏览器中计算旧管理员主体，服务端根据当前企业管理员会话确定接手账号。
+核对草稿、已结束的操作和历史审计范围后，点击「确认迁移」。部署管理员可以通过以下 API 流程指定接手账号。
+
+1. 用旧令牌调用 `GET /api/admin/identity` 取得原 `subject`。核对其草稿与操作的归属，
+   并从配置对应的 Keycloak Realm 确认目标管理员的 `sub`。
+2. 用管理员身份调用 `POST /api/admin/legacy-ownership/plan`，提交
+   `{"legacy_subject":"<旧 subject>","keycloak_sub":"<目标 sub>"}`。
+   核对返回的目标主体、`draft_ids`、`operation_ids` 与 `audit_count`。
+3. 由同一管理员显式确认后，调用 `POST /api/admin/legacy-ownership/apply`，提交同样的主体，
+   附加计划返回的 `plan_id` 和 `confirm_token`。内容变化或有操作待处理时返回 409，
+   处理后重新生成计划。一个旧主体只迁移一次。
+4. 目标账号登录 Console 后，打开原草稿并继续编辑时会绑定当前浏览器的清理凭证。迁移保留
+   Operation 结果、日志与原始审计主体。确认范围之后由旧 Bearer 新建的记录仍归旧主体。
 
 ### 升级有历史解绑的旧库
 

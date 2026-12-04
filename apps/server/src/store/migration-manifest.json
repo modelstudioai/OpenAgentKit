@@ -183,5 +183,9 @@
   {
     "id": "041_update_kit_oidc_login_flows_149cd0ec",
     "source": "version"
+  },
+  {
+    "id": "042_admin_oidc_ownership",
+    "source": "version"
   }
 ]

@@ -25,7 +25,13 @@ export type DatabaseConfig =
 
 type OidcClient =
 	| { clientType: "public" }
-	| { clientType: "confidential"; clientSecret: string; redirectUris: string[]; parEnabled: boolean };
+	| {
+			clientType: "confidential";
+			clientSecret: string;
+			redirectUris: string[];
+			parEnabled: boolean;
+			groups?: { admin: string; user: string; adminRedirectUri: string };
+	  };
 
 export type OidcConfig = OidcClient & {
 	issuer: string;
@@ -128,9 +134,33 @@ function parseKeycloakUsersUrl(issuer: string, override?: string): string {
 	return url.href;
 }
 
+function isOidcRedirectUri(value: string): boolean {
+	const url = URL.parse(value);
+	return Boolean(url && isKeycloakBrowserUrl(url) && url.href === value && !/[?#*]/.test(value));
+}
+
+function parseOidcGroups(env: NodeJS.ProcessEnv, redirectUris: string[]) {
+	const admin = env.KIT_OIDC_ADMIN_GROUP?.trim();
+	const user = env.KIT_OIDC_USER_GROUP?.trim();
+	const adminRedirectUri = env.KIT_OIDC_ADMIN_REDIRECT_URI?.trim();
+	if (!admin && !user && !adminRedirectUri) return undefined;
+	if (!admin || !user || !adminRedirectUri)
+		throw new Error("KIT_OIDC_ADMIN_GROUP、KIT_OIDC_USER_GROUP 和 KIT_OIDC_ADMIN_REDIRECT_URI 必须一起配置");
+	const groupPath = /^\/[^/\p{Cc}]+(?:\/[^/\p{Cc}]+)*$/u;
+	if (admin === user || !groupPath.test(admin) || !groupPath.test(user))
+		throw new Error("KIT_OIDC_ADMIN_GROUP 和 KIT_OIDC_USER_GROUP 必须是不同的 Keycloak 完整 Group 路径");
+	if (!isOidcRedirectUri(adminRedirectUri) || redirectUris.includes(adminRedirectUri))
+		throw new Error("KIT_OIDC_ADMIN_REDIRECT_URI 须登记独立且精确的 Console 回调地址");
+	return { admin, user, adminRedirectUri };
+}
+
 function parseOidcClient(env: NodeJS.ProcessEnv): OidcClient {
 	const clientType = env.KIT_OIDC_CLIENT_TYPE?.trim() || "public";
-	if (clientType === "public") return { clientType };
+	if (clientType === "public") {
+		if (env.KIT_OIDC_ADMIN_GROUP?.trim() || env.KIT_OIDC_USER_GROUP?.trim() || env.KIT_OIDC_ADMIN_REDIRECT_URI?.trim())
+			throw new Error("管理员 Keycloak 登录需要 KIT_OIDC_CLIENT_TYPE=confidential");
+		return { clientType };
+	}
 	if (clientType !== "confidential") throw new Error("KIT_OIDC_CLIENT_TYPE 只能是 public|confidential");
 	const clientSecret = env.KIT_OIDC_CLIENT_SECRET;
 	if (!clientSecret?.trim()) throw new Error("机密客户端必须配置 KIT_OIDC_CLIENT_SECRET");
@@ -140,14 +170,20 @@ function parseOidcClient(env: NodeJS.ProcessEnv): OidcClient {
 	}
 	const redirectUris = (env.KIT_OIDC_REDIRECT_URIS ?? "").split(",").map((item) => item.trim());
 	for (const uri of redirectUris) {
-		const url = URL.parse(uri);
-		if (!url || !isKeycloakBrowserUrl(url) || url.href !== uri || /[?#*]/.test(uri)) {
+		if (!isOidcRedirectUri(uri)) {
 			throw new Error(
 				"KIT_OIDC_REDIRECT_URIS 须列出精确的 HTTPS 网页回调地址（本地回环可用 HTTP），不含查询、片段和通配符",
 			);
 		}
 	}
-	return { clientType, clientSecret, redirectUris: [...new Set(redirectUris)], parEnabled: parEnabled === "true" };
+	const groups = parseOidcGroups(env, redirectUris);
+	return {
+		clientType,
+		clientSecret,
+		redirectUris: [...new Set(redirectUris)],
+		parEnabled: parEnabled === "true",
+		groups,
+	};
 }
 
 function parseOidc(env: NodeJS.ProcessEnv): OidcConfig {

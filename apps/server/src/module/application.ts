@@ -7,6 +7,7 @@ import type { ServerConfig } from "../config.ts";
 import { installHttpBoundary } from "../http/boundary.ts";
 import { generateOpenApi } from "../http/openapi.ts";
 import { ResourceDraftService } from "../service/admin/resource-draft/resource-drafts.ts";
+import { AdminSessionService } from "../service/shared/admin-session.ts";
 import { MemberAuthService } from "../service/shared/member-auth.ts";
 import { SessionService } from "../service/shared/session/sessions.ts";
 import { KIT_CONFIG, KIT_METRICS, KIT_RATE_LIMITER } from "../utils/injection-tokens.ts";
@@ -56,6 +57,7 @@ export async function createHttpApplication(
 			{
 				config: app.get<ServerConfig>(KIT_CONFIG),
 				memberAuth: app.get(MemberAuthService),
+				adminSessions: app.get(AdminSessionService),
 				resourceDrafts: app.get(ResourceDraftService),
 				metrics: app.get<Metrics>(KIT_METRICS),
 				limiter: app.get<RateLimiter>(KIT_RATE_LIMITER),

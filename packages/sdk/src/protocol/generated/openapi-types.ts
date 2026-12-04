@@ -85,6 +85,12 @@ export interface paths {
                                         adminUsersUrl?: string;
                                     };
                                 };
+                                adminAuth?: {
+                                    /** @enum {string} */
+                                    mode: "oidc";
+                                    /** Format: uri */
+                                    redirectUri: string;
+                                };
                                 capabilities: {
                                     streaming: boolean;
                                     fileUpload: boolean;
@@ -15552,6 +15558,8 @@ export interface paths {
                                     version?: number;
                                 }[];
                                 cleanup_pending: boolean;
+                                /** @enum {boolean} */
+                                cleanup_handoff_pending?: true;
                                 /** @enum {string} */
                                 recovery_action?: "replan" | "read_result" | "finalize" | "none";
                                 operation_id?: string;
@@ -15681,6 +15689,8 @@ export interface paths {
                                     version?: number;
                                 }[];
                                 cleanup_pending: boolean;
+                                /** @enum {boolean} */
+                                cleanup_handoff_pending?: true;
                                 /** @enum {string} */
                                 recovery_action?: "replan" | "read_result" | "finalize" | "none";
                                 operation_id?: string;
@@ -15806,6 +15816,8 @@ export interface paths {
                                     version?: number;
                                 }[];
                                 cleanup_pending: boolean;
+                                /** @enum {boolean} */
+                                cleanup_handoff_pending?: true;
                                 /** @enum {string} */
                                 recovery_action?: "replan" | "read_result" | "finalize" | "none";
                                 operation_id?: string;
@@ -16048,6 +16060,8 @@ export interface paths {
                                     version?: number;
                                 }[];
                                 cleanup_pending: boolean;
+                                /** @enum {boolean} */
+                                cleanup_handoff_pending?: true;
                                 /** @enum {string} */
                                 recovery_action?: "replan" | "read_result" | "finalize" | "none";
                                 operation_id?: string;
@@ -19718,13 +19732,16 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "x-kit-session"?: "cookie";
+                    "x-kit-session-id"?: string;
+                };
                 path?: never;
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description 当前管理员角色与令牌指纹 */
+                /** @description 当前管理身份。Cookie 会话另返回公开会话标识与到期时间 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -19733,28 +19750,20 @@ export interface paths {
                         "application/json": {
                             data: {
                                 /** @enum {string} */
+                                role: "admin";
+                                subject: string;
+                                session_id: string;
+                                /** Format: date-time */
+                                expires_at: string;
+                            } | {
+                                /** @enum {string} */
                                 role: "admin" | "auditor";
                                 subject: string;
                             };
                         };
                     };
                 };
-                /** @description 身份、用途归属、目标状态或确认校验失败 */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description 身份、用途归属、目标状态或确认校验失败 */
+                /** @description 管理端未认证 */
                 401: {
                     headers: {
                         [name: string]: unknown;
@@ -19769,83 +19778,8 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 身份、用途归属、目标状态或确认校验失败 */
+                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
                 403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description 身份、用途归属、目标状态或确认校验失败 */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description 身份、用途归属、目标状态或确认校验失败 */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description 身份、用途归属、目标状态或确认校验失败 */
-                413: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description 身份、用途归属、目标状态或确认校验失败 */
-                428: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description 身份、用途归属、目标状态或确认校验失败 */
-                502: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -23433,6 +23367,734 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/auth/oidc/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "x-kit-session": "cookie";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uri */
+                        redirect_uri: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 创建管理端登录交易并返回 Keycloak 授权地址和状态 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                /** Format: uri */
+                                authorization_url: string;
+                                state?: string;
+                            };
+                        };
+                    };
+                };
+                /** @description invalid_request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端未认证 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端企业登录未启用、来源不可信或账号缺少管理员 Group */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+                /** @description 登录请求过于频繁 */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+                /** @description 暂时无法完成 Keycloak 登录 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/auth/oidc/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "x-kit-session": "cookie";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uri */
+                        redirect_uri: string;
+                        state: string;
+                        code: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 签发管理端 HttpOnly Cookie 会话 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                /** @enum {string} */
+                                role: "admin";
+                                subject: string;
+                                session_id: string;
+                                /** Format: date-time */
+                                expires_at: string;
+                            };
+                        };
+                    };
+                };
+                /** @description invalid_request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端未认证 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端企业登录未启用、来源不可信或账号缺少管理员 Group */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+                /** @description 登录请求过于频繁 */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+                /** @description 暂时无法完成 Keycloak 登录 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/auth/oidc/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "x-kit-session": "cookie";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        state: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 丢弃相应的管理端登录交易和临时 Cookie */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description invalid_request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端未认证 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端企业登录未启用、来源不可信或账号缺少管理员 Group */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "x-kit-session": "cookie";
+                    "x-kit-session-id": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 撤销当前管理端会话并清除 Cookie */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description invalid_request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端未认证 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端企业登录未启用、来源不可信或账号缺少管理员 Group */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/legacy-ownership/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        legacy_subject: string;
+                        keycloak_sub?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 旧管理主体的迁移范围和一次性确认令牌 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                plan_id: string;
+                                confirm_token: string;
+                                destructive: boolean;
+                                expires_at: number;
+                                diff: {
+                                    resource: string;
+                                    /** @enum {string} */
+                                    action: "create" | "update" | "delete" | "noop";
+                                    /** @default false */
+                                    destructive: boolean;
+                                    summary?: string;
+                                    summary_key?: string;
+                                    summary_params?: {
+                                        [key: string]: string | number | boolean | unknown;
+                                    };
+                                }[];
+                                legacy_subject: string;
+                                admin_subject: string;
+                                draft_ids: string[];
+                                operation_ids: string[];
+                                audit_count: number;
+                            };
+                        };
+                    };
+                };
+                /** @description invalid_request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端未认证 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description not_found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description confirmation_required（上下架等破坏性动作缺确认令牌） */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/legacy-ownership/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        legacy_subject: string;
+                        keycloak_sub?: string;
+                        plan_id: string;
+                        confirm_token?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 迁移后的草稿、操作和历史审计范围 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                legacy_subject: string;
+                                admin_subject: string;
+                                draft_ids: string[];
+                                operation_ids: string[];
+                                audit_count: number;
+                            };
+                        };
+                    };
+                };
+                /** @description invalid_request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端未认证 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description not_found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description confirmation_required（上下架等破坏性动作缺确认令牌） */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;

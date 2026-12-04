@@ -2,7 +2,7 @@ import { PROTOCOL_VERSION } from "@openagentkit/sdk/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminApi, adminToken, setAdminToken } from "./api.ts";
 import { adminBaseUrl, bindAdminBackend } from "./auth.ts";
-import { adminRequest, bootstrapAdmin } from "./kit.ts";
+import { adminRequest, bootstrapAdmin, getAdminSession, setAdminSession } from "./kit.ts";
 import { streamOperation } from "./sse.ts";
 
 function setLocation(options: { injected?: string; query?: string } = {}) {
@@ -27,7 +27,10 @@ describe("管理端启动与共享 Request", () => {
 		setLocation();
 		bindAdminBackend(undefined);
 	});
-	afterEach(() => vi.unstubAllGlobals());
+	afterEach(() => {
+		setAdminSession(null);
+		vi.unstubAllGlobals();
+	});
 
 	// 保护部署合同：同源代理、远端配置、自定义入口和宿主注入均能启动，令牌不进入公开探针。
 	it.each([
@@ -200,5 +203,39 @@ describe("管理端启动与共享 Request", () => {
 			Response.json({ error: { code: "forbidden", message: "只读账号" } }, { status: 403 }),
 		);
 		await expect(adminApi.remoteAgents()).rejects.toMatchObject({ code: "forbidden", message: "只读账号" });
+	});
+
+	it("企业 Console 只发送 Cookie 会话，拒绝过期身份后不会回退到管理令牌", async () => {
+		localStorage.setItem("kit_admin_token", "legacy-same-origin-token");
+		const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(
+			Response.json({
+				data: {
+					apiBaseUrl: "",
+					protocolVersion: PROTOCOL_VERSION,
+					adminAuth: { mode: "oidc", redirectUri: "https://console.example.test/callback" },
+				},
+			}),
+		);
+		await bootstrapAdmin(fetchImpl);
+		expect(adminToken()).toBe("");
+		const sessionId = "a".repeat(64);
+		setAdminSession({
+			role: "admin",
+			subject: "admin:oidc:test",
+			session_id: sessionId,
+			expires_at: new Date(Date.now() + 60_000).toISOString(),
+		});
+		fetchImpl.mockResolvedValueOnce(
+			Response.json({ error: { code: "unauthorized", message: "会话失效" } }, { status: 401 }),
+		);
+		await expect(adminApi.remoteAgents()).rejects.toMatchObject({ code: "unauthorized" });
+		expect(getAdminSession()).toBeNull();
+		const init = fetchImpl.mock.calls[1]?.[1];
+		const headers = new Headers(init?.headers);
+		expect(init?.credentials).toBe("include");
+		expect(headers.get("x-kit-session")).toBe("cookie");
+		expect(headers.get("x-kit-session-id")).toBe(sessionId);
+		expect(headers.has("authorization")).toBe(false);
+		expect(localStorage.getItem("kit_admin_token")).toBe("legacy-same-origin-token");
 	});
 });

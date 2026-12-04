@@ -17,6 +17,12 @@ const OidcAuthConfigSchema = z.object({
 /** 当前 Kit Server 同时提供成员密码和企业登录。 */
 export const KitServerAuthConfigSchema = OidcAuthConfigSchema.extend({ passwordLogin: z.literal(true) });
 
+export const AdminAuthConfigSchema = z.object({
+	mode: z.literal("oidc"),
+	redirectUri: z.url({ protocol: /^https?$/ }),
+});
+export type AdminAuthConfig = z.infer<typeof AdminAuthConfigSchema>;
+
 /** 客户端也可读取先前部署返回的认证配置。 */
 export const KitAuthConfigSchema = z.discriminatedUnion("mode", [
 	OidcAuthConfigSchema,
@@ -34,6 +40,7 @@ export const KitRuntimeConfigSchema = z.object({
 	gateway: z.enum(["sdk", "mock"]),
 	/** 省略时体验页按 Kit 成员密码登录处理。 */
 	auth: KitAuthConfigSchema.optional(),
+	adminAuth: AdminAuthConfigSchema.optional(),
 	capabilities: z.object({
 		streaming: z.boolean(),
 		fileUpload: z.boolean(),

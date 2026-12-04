@@ -7,12 +7,25 @@ import { afterEach, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config.ts";
 import { KitMembersEntity } from "../src/entity/tables/kit-members.entity.ts";
 import { KitOidcLoginFlowsEntity } from "../src/entity/tables/kit-oidc-login-flows.entity.ts";
+import { AdminSessionService } from "../src/service/shared/admin-session.ts";
 import { ConfidentialOidcService } from "../src/service/shared/confidential-oidc.ts";
 import { openDatabaseConnection } from "../src/store/connect.ts";
+import { createTestApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
 
 const origin = "https://employee.example.test";
 const redirect = `${origin}/web/`;
+const consoleOrigin = "https://console.example.test";
+const consoleRedirect = `${consoleOrigin}/sign-in`;
+const adminGroup = "/kit/admins";
+const userGroup = "/kit/users";
+const groupEnv = {
+	KIT_OIDC_ADMIN_GROUP: adminGroup,
+	KIT_OIDC_USER_GROUP: userGroup,
+	KIT_OIDC_ADMIN_REDIRECT_URI: consoleRedirect,
+	KIT_CORS_ORIGINS: [origin, consoleOrigin].join(","),
+	ADMIN_TOKEN: "test-api-admin",
+};
 const issuer = "https://sso.example.test/realms/test";
 const clientId = "kit-web";
 const secret = "fixture: % + ~";
@@ -26,7 +39,7 @@ afterEach(async () => {
 	vi.useRealTimers();
 });
 
-async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite", parEnabled = false) {
+async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite", parEnabled = false, env = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "kit-confidential-oidc-"));
 	cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
 	const config = loadConfig({
@@ -41,6 +54,7 @@ async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite", parEn
 		KIT_OIDC_REDIRECT_URIS: redirect,
 		KIT_OIDC_PAR_ENABLED: String(parEnabled),
 		...(driver === "sqlite" ? {} : { KIT_DB_DRIVER: driver, KIT_DATABASE_URL: urls[driver] }),
+		...env,
 	});
 	const store = await openDatabaseConnection(config);
 	const services = createKitServices(config, store);
@@ -48,13 +62,14 @@ async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite", parEn
 	const other = driver === "sqlite" ? store : await openDatabaseConnection(config);
 	const second = createKitServices(config, other);
 	if (store !== other) cleanup.push(second.close);
-	const flows = new ConfidentialOidcService(config, store, services.oidcAuthService);
-	const next = new ConfidentialOidcService(config, other, second.oidcAuthService);
+	const flows = services.confidentialOidc;
+	const next = second.confidentialOidc;
 	if (config.oidc?.clientType !== "confidential") throw Error("fixture missing confidential client");
 	const previous = new ConfidentialOidcService(
 		{ ...config, oidc: { ...config.oidc, clientSecret: wrongSecret } },
 		store,
 		services.oidcAuthService,
+		new AdminSessionService(config, store),
 	);
 	const { publicKey, privateKey } = await generateKeyPair("RS256", { extractable: true });
 	const jwk = { ...(await exportJWK(publicKey)), kid: "kit", alg: "RS256" };
@@ -82,6 +97,7 @@ async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite", parEn
 	const noncesByCode = new Map<string, string>();
 	const idTokenOverrides = new Map<string, string | undefined>();
 	const userInfo = vi.fn(async (_init?: RequestInit) => Response.json({ sub: subject }));
+	const request = globalThis.fetch;
 	const upstream = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
 		if (String(input).endsWith("/certs")) return Response.json({ keys: [jwk] });
 		if (String(input) === `${issuer}/protocol/openid-connect/userinfo`) return userInfo(init);
@@ -106,10 +122,13 @@ async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite", parEn
 		const idToken = idTokenOverrides.has(code) ? idTokenOverrides.get(code) : await signIdToken(nonce);
 		return Response.json({ access_token: token, id_token: idToken, refresh_token: refreshToken });
 	});
-	vi.stubGlobal("fetch", upstream);
-	const issueCode = (flow: Awaited<ReturnType<ConfidentialOidcService["start"]>>, nonce: string | null) => {
+	vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+		const url = new URL(input instanceof Request ? input.url : input);
+		return url.origin === new URL(issuer).origin ? upstream(url, init) : request(input, init);
+	});
+	const issueCode = <T extends { state: string }>(flow: T, nonce: string | null, redirectUri = redirect) => {
 		if (!nonce) throw Error("fixture should see a nonce in the authorization request");
-		const input = { state: flow.state, redirect_uri: redirect, code: randomUUID() };
+		const input = { state: flow.state, redirect_uri: redirectUri, code: randomUUID() };
 		noncesByCode.set(input.code, nonce);
 		return { ...flow, input, nonce };
 	};
@@ -139,6 +158,174 @@ async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite", parEn
 		},
 	};
 }
+
+it("共用 Client 按签名 Group 隔离员工和管理员登录，员工密码仍可用", async () => {
+	const f = await fixture("sqlite", false, groupEnv);
+	const createAdminCode = async () => {
+		const flow = await f.flows.start(consoleOrigin, consoleRedirect, "admin");
+		return f.issueCode(flow, new URL(flow.authorizationUrl).searchParams.get("nonce"), consoleRedirect);
+	};
+	await expect(f.flows.start(consoleOrigin, redirect, "admin")).rejects.toMatchObject({ code: "invalid_request" });
+	for (const groups of [[userGroup], [adminGroup, 42], [`${adminGroup}/nested`], [], undefined]) {
+		f.setToken(await f.sign({ groups }));
+		const flow = await createAdminCode();
+		await expect(f.next.completeAdmin(consoleOrigin, flow.flowCookie, flow.input)).rejects.toMatchObject({
+			code: "forbidden",
+			details: { reason: "oidc_admin_group_required" },
+		});
+	}
+	for (const groups of [[adminGroup], ["/other-group"], [userGroup, 42]]) {
+		f.setToken(await f.sign({ groups }));
+		const member = await f.newCode();
+		await expect(f.next.complete(origin, member.flowCookie, member.input)).rejects.toMatchObject({
+			code: "forbidden",
+			details: { reason: "oidc_user_group_required" },
+		});
+	}
+	f.setToken(await f.sign({ groups: [adminGroup] }));
+	const admin = await createAdminCode();
+	await expect(
+		f.next.complete(origin, admin.flowCookie, { ...admin.input, redirect_uri: redirect }),
+	).rejects.toMatchObject({ code: "unauthorized" });
+	const issued = await f.next.completeAdmin(consoleOrigin, admin.flowCookie, admin.input);
+	expect(issued.view).toMatchObject({ role: "admin", subject: /^admin:oidc:[0-9a-f]{64}$/ });
+	expect(f.userInfo).not.toHaveBeenCalled();
+	await expect(f.flows.completeAdmin(consoleOrigin, admin.flowCookie, admin.input)).rejects.toMatchObject({
+		code: "unauthorized",
+	});
+
+	for (const groups of [[userGroup], [userGroup, adminGroup]]) {
+		f.setToken(await f.sign({ groups }));
+		const employee = await f.newCode();
+		await expect(f.next.complete(origin, employee.flowCookie, employee.input)).resolves.toMatchObject({
+			status: "onboarding",
+		});
+	}
+	await f.services.members.create(
+		{
+			...f.credentials,
+			display_name: "双组成员",
+			auth_type: "local",
+			password_mode: "custom",
+		},
+		"admin:fixture",
+	);
+	await expect(f.services.memberAuth.login(f.credentials, "cookie")).resolves.toMatchObject({
+		view: { member: { username: f.credentials.username } },
+	});
+});
+
+it("无组账号可绑定旧员工，空 groups 的令牌沿用原成员登录", async () => {
+	const f = await fixture("sqlite", false, groupEnv);
+	const { member } = await f.services.members.create(
+		{ ...f.credentials, display_name: "旧员工", auth_type: "local", password_mode: "custom" },
+		"admin:fixture",
+	);
+	const login = await f.newCode();
+	await expect(f.flows.complete(origin, login.flowCookie, login.input)).resolves.toMatchObject({
+		status: "onboarding",
+	});
+	const bound = await f.next.onboard(origin, login.flowCookie, { action: "bind", ...f.credentials }, login.state);
+	expect(bound.view.member.member_id).toBe(member.member_id);
+
+	f.setToken(await f.sign({ groups: [] }));
+	const next = await f.newCode();
+	await expect(f.next.complete(origin, next.flowCookie, next.input)).resolves.toMatchObject({
+		status: "authenticated",
+		session: { view: { member: { member_id: member.member_id } } },
+	});
+});
+
+it("管理 Cookie 可恢复且与员工和旧标签页隔离，退出和 Keycloak 到期会撤销访问", async () => {
+	const f = await fixture("sqlite", false, groupEnv);
+	const app = createTestApp(f.services);
+	const base = "/api/admin/auth";
+	const browser = { origin: consoleOrigin, "x-kit-session": "cookie" };
+	const accessExpiration = Math.floor(Date.now() / 1000) + 300;
+	f.setToken(await f.sign({ groups: [adminGroup], exp: accessExpiration }));
+	const start = await app.request(`${base}/oidc/start`, {
+		method: "POST",
+		headers: { ...browser, "content-type": "application/json" },
+		body: JSON.stringify({ redirect_uri: consoleRedirect }),
+	});
+	expect(start.status).toBe(200);
+	const flowCookie = start.headers.getSetCookie()[0]!;
+	expect(flowCookie).toContain("Path=/api/admin/auth/oidc; HttpOnly");
+	const { data } = (await start.json()) as { data: { state: string; authorization_url: string } };
+	const flow = f.issueCode(data, new URL(data.authorization_url).searchParams.get("nonce"), consoleRedirect);
+	const complete = await app.request(`${base}/oidc/complete`, {
+		method: "POST",
+		headers: { ...browser, "content-type": "application/json", cookie: flowCookie.split(";")[0]! },
+		body: JSON.stringify(flow.input),
+	});
+	expect(complete.status).toBe(200);
+	const sessionCookie = complete.headers.getSetCookie().find((cookie) => cookie.includes("Path=/api/admin;"))!;
+	expect(sessionCookie).toContain("Path=/api/admin; HttpOnly");
+	const cookie = sessionCookie.split(";")[0]!;
+	const identity = (await complete.json()) as { data: { expires_at: string; session_id: string; subject: string } };
+	expect(identity.data.expires_at).toBe(new Date(accessExpiration * 1000).toISOString());
+	expect(JSON.stringify(identity)).not.toContain(cookie.slice(cookie.indexOf("=") + 1));
+	const headers = { ...browser, cookie, "x-kit-session-id": identity.data.session_id };
+	expect(await (await app.request("/api/admin/identity", { headers: { ...browser, cookie } })).json()).toEqual(
+		identity,
+	);
+	expect((await app.request("/api/admin/operations", { headers: { ...browser, cookie } })).status).toBe(401);
+	expect((await app.request("/api/admin/operations", { headers })).status).toBe(200);
+	expect((await app.request("/api/kit/auth/me", { headers: { ...headers, origin } })).status).toBe(401);
+
+	const migration = { legacy_subject: "admin:admin:abcdef01" };
+	const migrationHeaders = { ...headers, "content-type": "application/json" };
+	const planned = await app.request("/api/admin/legacy-ownership/plan", {
+		method: "POST",
+		headers: migrationHeaders,
+		body: JSON.stringify(migration),
+	});
+	expect(planned.status).toBe(200);
+	const { data: preview } = (await planned.json()) as {
+		data: { admin_subject: string; plan_id: string; confirm_token: string };
+	};
+	expect(preview.admin_subject).toBe(identity.data.subject);
+	const applied = await app.request("/api/admin/legacy-ownership/apply", {
+		method: "POST",
+		headers: migrationHeaders,
+		body: JSON.stringify({ ...migration, plan_id: preview.plan_id, confirm_token: preview.confirm_token }),
+	});
+	expect(applied.status).toBe(200);
+	expect(await applied.json()).toMatchObject({ data: { ...migration, admin_subject: identity.data.subject } });
+
+	expect(
+		(
+			await app.request(`${base}/logout`, {
+				method: "POST",
+				headers: { ...headers, origin: "https://other.example.test" },
+			})
+		).status,
+	).toBe(403);
+	expect(
+		(await app.request(`${base}/logout`, { method: "POST", headers: { ...headers, "x-kit-session-id": "older-tab" } }))
+			.status,
+	).toBe(401);
+	const active = await f.services.adminSessions.resolve(cookie.slice(cookie.indexOf("=") + 1));
+	const grant = await f.services.adminSessions.bindStream(active);
+	try {
+		expect((await app.request(`${base}/logout`, { method: "POST", headers })).status).toBe(204);
+		expect(grant.signal.aborted).toBe(true);
+		expect((await app.request("/api/admin/identity", { headers })).status).toBe(401);
+	} finally {
+		grant.close();
+	}
+	expect(
+		await (await app.request("/api/admin/identity", { headers: { authorization: "Bearer test-api-admin" } })).json(),
+	).toEqual({ data: { role: "admin", subject: expect.stringMatching(/^admin:admin:/) } });
+
+	const next = await f.flows.start(consoleOrigin, consoleRedirect, "admin");
+	const params = new URL(next.authorizationUrl).searchParams;
+	expect(params.get("prompt")).toBe("login");
+	const callback = f.issueCode(next, params.get("nonce"), consoleRedirect);
+	const issued = await f.flows.completeAdmin(consoleOrigin, next.flowCookie, callback.input);
+	vi.setSystemTime(new Date(accessExpiration * 1000));
+	await expect(f.services.adminSessions.resolve(issued.token)).rejects.toMatchObject({ code: "unauthorized" });
+});
 
 it("首次建号优先使用 ID Token，缺失的字段由同一身份的 UserInfo 补齐", async () => {
 	const f = await fixture();
@@ -285,6 +472,7 @@ it("PAR 只向配置的 Realm 推送授权参数，并用同次 PKCE 和网页�
 		response_type: "code",
 		response_mode: "fragment",
 		scope: "openid",
+		prompt: "login",
 		redirect_uri: redirect,
 		state: flow.state,
 		nonce: flow.nonce,

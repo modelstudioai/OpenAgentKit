@@ -16,6 +16,7 @@ import type { ServerConfig } from "../../config.ts";
 import { resolveIdentity } from "../../http/identity.ts";
 import {
 	cookieToken,
+	requireOidcCookieOrigin,
 	sessionHeader,
 	sessionIdHeader,
 	sessionTransport,
@@ -244,10 +245,7 @@ export class MemberAuthController {
 
 	private confidentialOrigin(request: KitRequest): string {
 		if (this.config.oidc.clientType !== "confidential") throw new KitError("forbidden", "当前部署未启用机密客户端登录");
-		const origin = request.header("origin");
-		if (!origin || sessionTransport(request) !== "cookie" || request.header("authorization") !== undefined)
-			throw new KitError("forbidden", "机密客户端登录需要来自网页的 Cookie 请求");
-		return origin;
+		return requireOidcCookieOrigin(request);
 	}
 
 	private clearFlowCookie(request: KitRequest, state: string) {

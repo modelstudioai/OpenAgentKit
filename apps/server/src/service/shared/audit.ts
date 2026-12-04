@@ -1,6 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import type { AuditLogsPage, AuditLogsQuery, AuditLogView } from "@openagentkit/sdk/protocol";
-import { In, IsNull } from "typeorm";
+import { IsNull } from "typeorm";
+import { KitAdminLegacySubjectsEntity } from "../../entity/tables/kit-admin-legacy-subjects.entity.ts";
 import { KitAuditEntity } from "../../entity/tables/kit-audit.entity.ts";
 import { StoreDatabase } from "../../store/database.ts";
 
@@ -53,14 +54,21 @@ export class AuditService {
 		)) as AuditLogView[];
 	}
 	async page(subject: string, options: AuditLogsQuery): Promise<AuditLogsPage> {
-		const [rows, total] = await this.db.read((manager) =>
-			manager.findAndCount(KitAuditEntity, {
-				where: { subject, action: In(agentActions) },
-				order: { id: "DESC" },
-				take: options.limit,
-				skip: options.offset,
-			}),
-		);
+		const [rows, total] = await this.db.read((manager) => {
+			const legacy = manager
+				.createQueryBuilder(KitAdminLegacySubjectsEntity, "legacy")
+				.select("1")
+				.where("legacy.admin_subject = :subject AND legacy.legacy_subject = audit.subject")
+				.andWhere("audit.id <= legacy.audit_through_id");
+			return manager
+				.createQueryBuilder(KitAuditEntity, "audit")
+				.where(`(audit.subject = :subject OR EXISTS (${legacy.getQuery()}))`, { subject })
+				.andWhere("audit.action IN (:...actions)", { actions: agentActions })
+				.orderBy("audit.id", "DESC")
+				.skip(options.offset)
+				.take(options.limit)
+				.getManyAndCount();
+		});
 		return { data: rows as AuditLogView[], total };
 	}
 }

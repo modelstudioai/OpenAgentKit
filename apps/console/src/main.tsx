@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import styles from "./app.module.less";
 import { App } from "./app.tsx";
 import { initI18n } from "./i18n/index.ts";
+import { restoreAdminOidc, takeAdminOidcCallback } from "./lib/admin-oidc.ts";
 import { bootstrapAdmin } from "./lib/kit.ts";
 import "./styles.css";
 // 加载顺序约定（console AGENTS.md「UI 组件栈」）：Tailwind preflight 在前，antd 在后；
@@ -13,8 +14,10 @@ import "antd/dist/antd.css";
 const root = createRoot(document.getElementById("root") as HTMLElement);
 await initI18n();
 try {
+	const callback = takeAdminOidcCallback();
 	const { config } = await bootstrapAdmin();
-	root.render(<App auth={config.auth} />);
+	const loginError = config.adminAuth ? await restoreAdminOidc(config.adminAuth, callback) : undefined;
+	root.render(<App auth={config.auth} adminAuth={config.adminAuth} loginError={loginError} />);
 } catch (error) {
 	root.render(
 		<main className={styles.bootstrapMain}>

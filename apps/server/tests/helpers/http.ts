@@ -8,11 +8,13 @@ import { PresetPackService } from "../../src/service/admin/catalog/preset-packs.
 import { TemplateService } from "../../src/service/admin/catalog/templates.ts";
 import { DebugService } from "../../src/service/admin/debug.ts";
 import { EvalService } from "../../src/service/admin/eval.ts";
+import { LegacyAdminOwnershipService } from "../../src/service/admin/legacy-admin-ownership.ts";
 import { GroupService } from "../../src/service/admin/member/groups.ts";
 import { MemberService } from "../../src/service/admin/member/members.ts";
 import { ProviderAdminService } from "../../src/service/admin/provider-admin.ts";
 import { ResourceDraftService } from "../../src/service/admin/resource-draft/resource-drafts.ts";
 import { TemplateUsageService } from "../../src/service/admin/template-usage.ts";
+import { AdminSessionService } from "../../src/service/shared/admin-session.ts";
 import { AuditService } from "../../src/service/shared/audit.ts";
 import { BrandingService } from "../../src/service/shared/branding.ts";
 import { ConfidentialOidcService } from "../../src/service/shared/confidential-oidc.ts";
@@ -41,6 +43,8 @@ async function listen(services: KitRuntimeServices) {
 	class FixtureModule {}
 	const providers = [
 		[AuditService, services.auditService],
+		[AdminSessionService, services.adminSessions],
+		[LegacyAdminOwnershipService, services.legacyAdminOwnership],
 		[BrandingService, services.brandingService],
 		[AdminCatalogService, services.adminCatalog],
 		[StaffCatalogService, services.staffCatalog],

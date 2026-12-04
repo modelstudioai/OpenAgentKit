@@ -4,6 +4,7 @@
 
 - 部署选择 `public` 或 `confidential`。公开客户端继续使用浏览器的 Keycloak 适配器。
   机密客户端沿用同一个网页回调地址，将客户端密钥、PKCE 换票和上游令牌验证放在 Kit Server。
+- 员工主动发起企业登录时通过 `prompt=login` 要求 Keycloak 重新验证，即使浏览器已有 Keycloak 会话。
 - Kit 在受信网页发起登录时登记一次性状态和独立的 `nonce`，并用临时 HttpOnly Cookie 关联浏览器。
   后端核对回调后向配置的 Realm 提交授权码。Kit 使用 Realm 公钥验证 ID Token 与 Access Token，
   核对各自受众、有效期和用户标识，并检查 ID Token 的 `nonce` 与本次授权请求一致。

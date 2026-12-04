@@ -5,11 +5,13 @@ import type { PresetPackService } from "./service/admin/catalog/preset-packs.ts"
 import type { TemplateService } from "./service/admin/catalog/templates.ts";
 import type { DebugService } from "./service/admin/debug.ts";
 import type { EvalService } from "./service/admin/eval.ts";
+import type { LegacyAdminOwnershipService } from "./service/admin/legacy-admin-ownership.ts";
 import type { GroupService } from "./service/admin/member/groups.ts";
 import type { MemberService } from "./service/admin/member/members.ts";
 import type { ProviderAdminService } from "./service/admin/provider-admin.ts";
 import type { ResourceDraftService } from "./service/admin/resource-draft/resource-drafts.ts";
 import type { TemplateUsageService } from "./service/admin/template-usage.ts";
+import type { AdminSessionService } from "./service/shared/admin-session.ts";
 import type { AuditService } from "./service/shared/audit.ts";
 import type { BrandingService } from "./service/shared/branding.ts";
 import type { CatalogService } from "./service/shared/catalog.ts";
@@ -207,6 +209,8 @@ export type KitRuntimeServices = KitServices & {
 	gate: ConfirmGate;
 	oidcAuthService: OidcAuthService;
 	confidentialOidc: ConfidentialOidcService;
+	adminSessions: AdminSessionService;
+	legacyAdminOwnership: LegacyAdminOwnershipService;
 	auditService: AuditService;
 	brandingService: BrandingService;
 	adminCatalog: AdminCatalogService;

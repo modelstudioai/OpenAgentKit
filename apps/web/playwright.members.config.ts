@@ -8,7 +8,7 @@ const dataDirectory = `${root}/.scratch/member-login-e2e/data-${process.pid}-${D
 /** 成员登录与 Console 企业绑定全栈回归，使用独立端口、SQLite 和测试配置。 */
 export default defineConfig({
 	testDir: "./e2e",
-	testMatch: ["member-login.spec.ts", "console-member-links.spec.ts"],
+	testMatch: ["member-login.spec.ts", "console-member-links.spec.ts", "console-legacy-ownership.spec.ts"],
 	timeout: 90_000,
 	expect: { timeout: 15_000 },
 	workers: 1,

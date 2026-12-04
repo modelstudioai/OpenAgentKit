@@ -1,6 +1,5 @@
 import { Controller, Inject } from "@nestjs/common";
 import {
-	AdminIdentityViewSchema,
 	ApplyRequestSchema,
 	CreateTemplateDebugSessionRequestSchema,
 	DebugSessionDetailSchema,
@@ -18,8 +17,8 @@ import { defineRoute, KitInput, KitRoute } from "../../http/routes.ts";
 import { z } from "../../http/schemas.ts";
 import { streamSession } from "../../http/session-stream.ts";
 import { DebugService } from "../../service/admin/debug.ts";
+import { AdminSessionService } from "../../service/shared/admin-session.ts";
 import { FileService } from "../../service/shared/session/files.ts";
-import { expiringAuthStream } from "../../utils/expiring-auth-stream.ts";
 import { KIT_CONFIG } from "../../utils/injection-tokens.ts";
 
 const params = z.object({ sessionId: z.string().min(1) });
@@ -46,19 +45,6 @@ const error = {
 const errors = { 400: error, 401: error, 403: error, 404: error, 409: error, 413: error, 428: error, 502: error };
 
 const tags = ["admin-debug"];
-
-const getIdentityRoute = defineRoute({
-	method: "get",
-	path: "/api/admin/identity",
-	tags: ["admin"],
-	responses: {
-		200: {
-			description: "当前管理员角色与令牌指纹",
-			content: { "application/json": { schema: data(AdminIdentityViewSchema) } },
-		},
-		...errors,
-	},
-});
 
 const postSessionsRoute = defineRoute({
 	method: "post",
@@ -267,18 +253,10 @@ const getFilesByFileIdDownloadRoute = defineRoute({
 
 @Controller()
 export class AdminDebugController {
-	constructor(@Inject(DebugService) private readonly debug: DebugService) {}
-
-	/**
-	 * 查询当前管理端调用方的角色与由令牌指纹标识的主体。
-	 *
-	 * @param request - 携带已认证管理端身份的请求。
-	 * @return 200，`data` 包含当前角色 `role` 和主体标识 `subject`。
-	 */
-	@KitRoute(getIdentityRoute)
-	getIdentity(@KitInput() request: KitRequest<typeof getIdentityRoute>) {
-		return request.json({ data: request.admin }, 200);
-	}
+	constructor(
+		@Inject(DebugService) private readonly debug: DebugService,
+		@Inject(AdminSessionService) private readonly adminSessions: AdminSessionService,
+	) {}
 
 	/**
 	 * 校验模版引用的智能体和运行资源，为当前管理员创建调试会话。
@@ -328,7 +306,7 @@ export class AdminDebugController {
 	async getSessionsBySessionIdStream(@KitInput() request: KitRequest<typeof getSessionsBySessionIdStreamRoute>) {
 		const { sessionId } = request.params;
 		await this.debug.authorizeStream(request.admin.subject, sessionId);
-		return streamSession(request.signal, expiringAuthStream(), (signal) =>
+		return streamSession(request.signal, await this.adminSessions.bindStream(request.adminSession), (signal) =>
 			this.debug.openStream(sessionId, { after: request.query.after, signal }),
 		);
 	}

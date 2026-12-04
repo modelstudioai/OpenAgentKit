@@ -1,4 +1,6 @@
 import { CatalogAgentsEntity } from "./catalog-agents.entity.ts";
+import { KitAdminLegacySubjectsEntity } from "./kit-admin-legacy-subjects.entity.ts";
+import { KitAdminSessionsEntity } from "./kit-admin-sessions.entity.ts";
 import { KitAuditEntity } from "./kit-audit.entity.ts";
 import { KitBrandingEntity } from "./kit-branding.entity.ts";
 import { KitBrandingLogoEntity } from "./kit-branding-logo.entity.ts";
@@ -41,6 +43,8 @@ import { UsageTurnsEntity } from "./usage-turns.entity.ts";
 
 export const entityClasses = {
 	catalog_agents: CatalogAgentsEntity,
+	kit_admin_legacy_subjects: KitAdminLegacySubjectsEntity,
+	kit_admin_sessions: KitAdminSessionsEntity,
 	kit_audit: KitAuditEntity,
 	kit_branding: KitBrandingEntity,
 	kit_branding_logo: KitBrandingLogoEntity,

@@ -10,6 +10,7 @@ import { useAdminQuery } from "../../lib/admin/use-admin-query.ts";
 import { adminRequest } from "../../lib/kit.ts";
 import { useConsoleRoute } from "../navigation/console-router.tsx";
 import { CreateMemberPage } from "./create-member-page.tsx";
+import { LegacyAdminOwnershipAction } from "./legacy-admin-ownership-action.tsx";
 import { MemberUnbindDialog } from "./member-unbind-dialog.tsx";
 import { MemberUsageRoute } from "./member-usage-route.tsx";
 import styles from "./members.module.less";
@@ -274,9 +275,11 @@ function IdentityPending({ error, role, onRetry }: { error: string | null; role?
 export function MembersPage({
 	onPendingChange,
 	auth,
+	canMigrateLegacyOwnership,
 }: {
 	onPendingChange: (pending: boolean) => void;
 	auth?: KitRuntimeConfig["auth"];
+	canMigrateLegacyOwnership: boolean;
 }) {
 	const ssoEnabled = auth?.mode === "oidc";
 	const { t } = useTranslation("members");
@@ -314,9 +317,12 @@ export function MembersPage({
 					<p className={styles.pageSub}>{t(ssoEnabled ? "binding.firstSignIn" : "page.sub")}</p>
 				</div>
 				{canWrite && (
-					<Button type="primary" onClick={() => navigate({ page: "member-create" })}>
-						{t("list.createUser")}
-					</Button>
+					<Flex gap="small" wrap>
+						{canMigrateLegacyOwnership && <LegacyAdminOwnershipAction onPendingChange={onPendingChange} />}
+						<Button type="primary" onClick={() => navigate({ page: "member-create" })}>
+							{t("list.createUser")}
+						</Button>
+					</Flex>
 				)}
 			</header>
 			{identity.error && (

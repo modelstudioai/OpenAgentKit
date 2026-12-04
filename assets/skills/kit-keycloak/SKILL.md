@@ -1,9 +1,9 @@
 ---
 name: kit-keycloak
-description: "为 OpenAgentKit 员工端接入 Keycloak OIDC 登录。适用于联动启动本地 Keycloak、使用预置发行包或已有 Realm、配置成员绑定，以及验证和排查企业登录。"
+description: "为 OpenAgentKit 员工端和 Console 接入 Keycloak OIDC。适用于联动启动本地 Keycloak、接入已有 Realm、配置成员绑定及管理员和用户两组权限，以及验证企业登录。"
 ---
 
-# 为 Kit 接入 Keycloak 员工登录
+# 为 Kit 接入 Keycloak 登录
 
 Kit Web 通过 Keycloak 的授权码与 PKCE S256 登录。Kit Server 校验该 Realm 签发的
 access token，并用 `(iss, sub)` 找到对应的 `member_id`。公开客户端通过
@@ -87,11 +87,30 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
    确认该 Realm 的 OIDC 发现文档公布了本 Realm 下的 `pushed_authorization_request_endpoint`。
    发起成功的授权 URL 携带 `client_id` 和 `request_uri`，`state` 在 Kit 响应中单独返回。
 
+## 为 Console 启用企业登录
+
+员工端和 Console 可共用同一个机密 Client。在同一 Client 的 Valid redirect URIs 登记独立的
+Console 回调地址，保留现有员工端回调。创建管理员和用户两个 Group，添加 Group Membership
+mapper。将 Token Claim Name 设为 `groups`，开启 Full group path 和 Add to access token。
+按实际地址与 Group 路径填写以下配置。
+
+```dotenv
+KIT_OIDC_ADMIN_GROUP=/kit-admins
+KIT_OIDC_USER_GROUP=/kit-users
+KIT_OIDC_ADMIN_REDIRECT_URI=https://console.example.com/
+```
+
+在 `KIT_CORS_ORIGINS` 放行 Console 的实际来源。重启后，通过 `/api/config` 检查
+`data.adminAuth.redirectUri`。Console 企业登录要求管理员组，员工端企业登录允许无组账号和
+用户组账号。需要访问两端的管理员账号加入两组。员工端的 Kit 密码登录同时开放。
+现有管理 Bearer 继续可调用管理 API。需要把旧令牌主体的草稿、操作和审计迁移给企业管理员时，
+先核对旧 `subject` 和目标 Keycloak `sub`，再按服务端 README 完成迁移计划与显式确认。
+
 ## 绑定成员与验收
 
 1. 在 Keycloak 的目标 Realm 准备员工账号。允许自助入驻时，员工首次从体验页发起企业登录会看到
    「绑定已有账号」。有 Kit 本地账号的员工输入其用户名和密码即可沿用原成员及其会话和额度。
-   点击「跳过」会创建独立的仅 SSO 成员。两种选择都绑定当前企业身份，后续登录直接进入。
+   点击「跳过」会创建独立的仅 SSO 成员。两种选择都绑定当前企业身份，后续无需再次绑定。
 2. 使用实际服务地址检查 `/healthz`、`/api/config` 和 Realm 的发现文档。确认
    Kit 返回的 `data.auth.mode` 为 `oidc`，`data.auth.passwordLogin` 为 `true`，
    `data.auth.oidc` 中的 issuer 和客户端与预期一致。以下是默认本地端口的检查命令。
@@ -102,10 +121,11 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
    curl -fsS http://127.0.0.1:8180/realms/kit/.well-known/openid-configuration
    ```
 
-3. 用两个新的 Keycloak 测试账号分别完成绑定和跳过。重新登录并检查 `GET /api/kit/auth/me`，
-   绑定者应得到原 Kit 账号的 `data.member.member_id`，跳过者应得到首次创建的成员 ID。
-   管理员使用 `ADMIN_TOKEN` 登录 Console 后，可在成员列表查看绑定状态或解除已有绑定。
-   没有根 `.env` 时可由 `pnpm start` 引导生成管理令牌。
+3. 用两个新的 Keycloak 测试账号分别完成绑定和跳过。员工端和 Console 退出后再次点击「企业登录」，
+   应在 Keycloak 重新验证。验证后检查 `GET /api/kit/auth/me`，绑定者应得到原 Kit 账号的
+   `data.member.member_id`，跳过者应得到首次创建的成员 ID。
+   管理员登录 Console 后，可在成员列表查看绑定状态或解除已有绑定。Console 支持企业登录，
+   未启用 Console 企业登录的部署使用 `ADMIN_TOKEN`。开发环境可由 `pnpm start` 引导生成管理令牌。
 
 ## 排查启动或登录失败
 

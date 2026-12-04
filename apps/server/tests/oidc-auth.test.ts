@@ -152,6 +152,29 @@ async function readUntil(reader: ReadableStreamDefaultReader<Uint8Array>, expect
 }
 
 describe("Keycloak 员工 OIDC", () => {
+	it("双组在机密 Client 中显式启用，必须指定独立回调与两个不同的完整路径", () => {
+		const employee = "https://web.example.test/";
+		const options = {
+			KIT_OIDC_ISSUER: issuer,
+			KIT_OIDC_CLIENT_ID: "kit-web",
+			KIT_OIDC_AUDIENCE: "kit-api",
+			KIT_OIDC_CLIENT_TYPE: "confidential",
+			KIT_OIDC_CLIENT_SECRET: randomUUID(),
+			KIT_OIDC_REDIRECT_URIS: employee,
+			KIT_OIDC_ADMIN_GROUP: "/组/管理员",
+			KIT_OIDC_USER_GROUP: "/组/用户",
+			KIT_OIDC_ADMIN_REDIRECT_URI: "https://console.example.test/callback",
+		};
+		expect(loadConfig(options).oidc).toMatchObject({
+			groups: { admin: "/组/管理员", user: "/组/用户", adminRedirectUri: options.KIT_OIDC_ADMIN_REDIRECT_URI },
+		});
+		expect(() => loadConfig({ ...options, KIT_OIDC_USER_GROUP: "" })).toThrow("必须一起配置");
+		expect(() => loadConfig({ ...options, KIT_OIDC_USER_GROUP: "用户" })).toThrow("完整 Group 路径");
+		expect(() => loadConfig({ ...options, KIT_OIDC_USER_GROUP: options.KIT_OIDC_ADMIN_GROUP })).toThrow("不同");
+		expect(() => loadConfig({ ...options, KIT_OIDC_ADMIN_REDIRECT_URI: employee })).toThrow("独立");
+		expect(() => loadConfig({ ...options, KIT_OIDC_CLIENT_TYPE: "public" })).toThrow("confidential");
+	});
+
 	it("机密模式要求后端密钥和固定回调，误拼的客户端类型被拒绝", () => {
 		const values = {
 			KIT_AUTH_MODE: "oidc",
@@ -216,6 +239,7 @@ describe("Keycloak 员工 OIDC", () => {
 			const authorization = new URL(authorization_url);
 			expect(authorization.searchParams.get("redirect_uri")).toBe(uri);
 			expect(authorization.searchParams.get("code_challenge_method")).toBe("S256");
+			expect(authorization.searchParams.get("prompt")).toBe("login");
 			expect(state).toBe(authorization.searchParams.get("state"));
 			const nonce = authorization.searchParams.get("nonce")!;
 			expect(nonce).toMatch(/^[a-zA-Z0-9_-]{43}$/);

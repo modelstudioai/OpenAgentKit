@@ -4,9 +4,26 @@ import type { MemberView } from "@openagentkit/sdk/protocol";
 export type AdminRole = "admin" | "auditor";
 
 export interface AdminIdentity {
-	/** 审计主体使用 `admin:<role>:<令牌指纹>`。 */
+	/** 令牌主体使用 `admin:<role>:<令牌指纹>`，企业主体使用 `admin:oidc:<身份摘要>`。 */
 	subject: string;
 	role: AdminRole;
+}
+
+export interface AuthenticatedAdminSession {
+	tokenHash: string;
+	identity: AdminIdentity;
+	sessionId: string;
+	expiresAt: string;
+}
+
+export function oidcSubjectKey(issuer: string, subject: string): string {
+	return createHash("sha256")
+		.update(JSON.stringify([issuer, subject]))
+		.digest("hex");
+}
+
+export function oidcAdminSubject(subjectKey: string): string {
+	return `admin:oidc:${subjectKey}`;
 }
 
 /** 终端用户身份：只由 server 的 IdentityProvider 解析；浏览器不持有该内部结构。 */

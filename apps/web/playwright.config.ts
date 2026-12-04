@@ -16,6 +16,7 @@ export default defineConfig({
 		"**/vue-anchor.spec.ts",
 		"**/member-login.spec.ts",
 		"**/console-member-links.spec.ts",
+		"**/console-legacy-ownership.spec.ts",
 		"**/member-usage.spec.ts",
 		"**/member-usage-flow.spec.ts",
 		"**/usage-limits.spec.ts",

@@ -38,3 +38,4 @@
 | [0031](./0031-one-way-capability-parity.md) | 业务侧能力单向对齐开源侧：业务侧功能集 ⊆ 开源侧功能集 |
 | [0032](./0032-keycloak-member-oidc.md) | Keycloak 员工登录、首次自助绑定或建号、管理员解绑与撤权 |
 | [0033](./0033-nestjs-server.md) | Kit Server 采用 NestJS 与 Express，沿用 HTTP、SSE、OpenAPI 和数据库合同 |
+| [0034](./0034-keycloak-admin-oidc.md) | Keycloak 双组准入、管理员 Cookie 会话及旧管理主体迁移 |

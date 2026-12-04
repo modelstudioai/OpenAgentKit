@@ -16,7 +16,7 @@ import type { OidcConfig, ServerConfig } from "../../config.ts";
 import { KitOidcMemberBindingsEntity } from "../../entity/tables/kit-oidc-member-bindings.entity.ts";
 import { KitOidcTokenRevocationsEntity } from "../../entity/tables/kit-oidc-token-revocations.entity.ts";
 import { StoreDatabase } from "../../store/database.ts";
-import { identityForMember } from "../../utils/identity-types.ts";
+import { identityForMember, oidcSubjectKey } from "../../utils/identity-types.ts";
 import { KIT_CONFIG } from "../../utils/injection-tokens.ts";
 import { AuditService } from "./audit.ts";
 import { MemberAuthService, type SessionTransport } from "./member-auth.ts";
@@ -30,6 +30,8 @@ export interface VerifiedToken {
 	issuedAt: number;
 	expiresAt: string;
 	profile: { preferredUsername?: string; displayName?: string; email?: string };
+	groups?: string[];
+	ungrouped?: true;
 }
 
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -105,7 +107,7 @@ export class OidcAuthService {
 	}
 
 	private keyOf(value: string) {
-		return digest(JSON.stringify([this.configured().config.issuer, value]));
+		return oidcSubjectKey(this.configured().config.issuer, value);
 	}
 
 	private async verify(token?: string): Promise<VerifiedToken | null> {
@@ -137,6 +139,13 @@ export class OidcAuthService {
 			) {
 				return null;
 			}
+			const groups = config.clientType === "confidential" ? config.groups : undefined;
+			const claims = payload.groups;
+			const ungrouped = claims === undefined || (Array.isArray(claims) && claims.length === 0);
+			const allowedGroups =
+				groups && Array.isArray(claims) && claims.every((group) => typeof group === "string")
+					? [groups.admin, groups.user].filter((group) => claims.includes(group))
+					: undefined;
 			return {
 				subject: sub,
 				sessionId: typeof payload.sid === "string" ? payload.sid : undefined,
@@ -145,6 +154,8 @@ export class OidcAuthService {
 				issuedAt: iat * 1000,
 				expiresAt: new Date(exp * 1000).toISOString(),
 				profile: profileFromClaims(payload, true),
+				...(allowedGroups ? { groups: allowedGroups } : {}),
+				...(groups && ungrouped ? { ungrouped: true } : {}),
 			};
 		} catch (error) {
 			if (isInvalidToken(error)) return null;
@@ -240,11 +251,13 @@ export class OidcAuthService {
 		nonce,
 		proof,
 		accessToken,
+		includeProfile = true,
 	}: {
 		idToken: unknown;
 		nonce: string;
 		proof: VerifiedToken;
 		accessToken: string;
+		includeProfile?: boolean;
 	}): Promise<VerifiedToken> {
 		if (typeof idToken !== "string" || !idToken) throw invalidIdToken();
 		const { jwks, config } = this.configured();
@@ -268,6 +281,8 @@ export class OidcAuthService {
 			payload.iat * 1000 > Date.now()
 		)
 			throw invalidIdToken();
+		if (!includeProfile) return proof;
+		this.requireEmployeeAccess(proof);
 		const profile = profileFromClaims(payload);
 		let userInfo: VerifiedToken["profile"] | undefined;
 		if (
@@ -327,6 +342,7 @@ export class OidcAuthService {
 	}
 
 	async exchangeVerified(proof: VerifiedToken, transport: SessionTransport) {
+		this.requireEmployeeAccess(proof);
 		return this.db.transaction(async () => {
 			const binding = await this.bySubject(proof.subjectKey, true);
 			if (!binding) {
@@ -335,6 +351,15 @@ export class OidcAuthService {
 			}
 			return this.issue(proof, binding, await this.grant(proof, binding), transport);
 		});
+	}
+
+	private requireEmployeeAccess(proof: VerifiedToken) {
+		const { config } = this.configured();
+		const group = config.clientType === "confidential" ? config.groups?.user : undefined;
+		if (group && !proof.ungrouped && !proof.groups?.includes(group))
+			throw new KitError("forbidden", "企业账号没有员工端访问权限", {
+				details: { reason: "oidc_user_group_required" },
+			});
 	}
 
 	async exchange(token: string, transport: SessionTransport = "bearer") {
@@ -368,6 +393,7 @@ export class OidcAuthService {
 		input: MemberOidcOnboardingRequest,
 		finish: (member: MemberView, binding: KitOidcMemberBindingsEntity) => Promise<T>,
 	) {
+		this.requireEmployeeAccess(proof);
 		const existing = await this.bySubject(proof.subjectKey);
 		if (existing) await this.grant(proof, existing);
 		else await this.requireSelfServiceOnboarding();

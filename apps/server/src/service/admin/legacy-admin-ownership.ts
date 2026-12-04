@@ -1,0 +1,230 @@
+import { createHash, randomBytes } from "node:crypto";
+import { Inject, Injectable } from "@nestjs/common";
+import { KitError, type LegacyAdminOwnershipApply, type LegacyAdminOwnershipRequest } from "@openagentkit/sdk/protocol";
+import { In, LessThanOrEqual } from "typeorm";
+import type { ServerConfig } from "../../config.ts";
+import { KitAdminLegacySubjectsEntity } from "../../entity/tables/kit-admin-legacy-subjects.entity.ts";
+import { KitAuditEntity } from "../../entity/tables/kit-audit.entity.ts";
+import { KitOperationsEntity } from "../../entity/tables/kit-operations.entity.ts";
+import { KitResourceDraftDocumentsEntity } from "../../entity/tables/kit-resource-draft-documents.entity.ts";
+import { KitResourceDraftsEntity } from "../../entity/tables/kit-resource-drafts.entity.ts";
+import { StoreDatabase } from "../../store/database.ts";
+import { oidcAdminSubject, oidcSubjectKey } from "../../utils/identity-types.ts";
+import { KIT_CONFIG } from "../../utils/injection-tokens.ts";
+import { ConfirmGate } from "../shared/confirm-gate.ts";
+import { ResourceDraftService } from "./resource-draft/resource-drafts.ts";
+
+const action = "admin.legacyOwnership.apply";
+const terminalStatuses = ["succeeded", "failed", "cancelled"];
+const changed = () => new KitError("conflict", "迁移范围已变化，请重新计划并核对结果");
+const mapped = () => new KitError("conflict", "旧管理主体已映射");
+
+interface MigrationActor {
+	subject: string;
+	viaSso: boolean;
+}
+
+@Injectable()
+export class LegacyAdminOwnershipService {
+	constructor(
+		@Inject(KIT_CONFIG) private readonly config: ServerConfig,
+		@Inject(StoreDatabase) private readonly db: StoreDatabase,
+		@Inject(ConfirmGate) private readonly gate: ConfirmGate,
+		@Inject(ResourceDraftService) private readonly drafts: ResourceDraftService,
+	) {}
+
+	private target(sub: string | undefined, actor: MigrationActor) {
+		const { oidc } = this.config;
+		if (oidc.clientType !== "confidential" || !oidc.groups)
+			throw new KitError("forbidden", "启用管理员企业登录后才可迁移旧主体");
+		if (sub !== undefined) return oidcAdminSubject(oidcSubjectKey(oidc.issuer, sub));
+		if (!actor.viaSso) throw new KitError("forbidden", "迁移到当前账号需要企业管理员会话");
+		return actor.subject;
+	}
+
+	private async snapshot(legacy: string, admin: string, lock = false) {
+		const snapshot = await this.db.read(async (manager) => {
+			if (await manager.existsBy(KitAdminLegacySubjectsEntity, { legacy_subject: legacy })) throw mapped();
+			const draftsQuery = manager
+				.createQueryBuilder(KitResourceDraftsEntity, "draft")
+				.where("draft.owner IN (:...owners)", { owners: [legacy, admin] })
+				.orderBy("draft.draft_id", "ASC");
+			const operationsQuery = manager
+				.createQueryBuilder(KitOperationsEntity, "operation")
+				.where("operation.subject = :legacy", { legacy })
+				.orderBy("operation.operation_id", "ASC");
+			if (lock && this.db.dialect !== "sqlite") {
+				draftsQuery.setLock("pessimistic_write");
+				operationsQuery.setLock("pessimistic_write");
+			}
+			const allDrafts = await draftsQuery.getMany();
+			const drafts = allDrafts.filter((draft) => draft.owner === legacy);
+			const draftIds = drafts.map((draft) => draft.draft_id!);
+			const operations = await operationsQuery.getMany();
+			const documents = draftIds.length
+				? await manager.find(KitResourceDraftDocumentsEntity, {
+						select: { draft_id: true, revision: true, proof_json: true },
+						where: { draft_id: In(draftIds) },
+						order: { draft_id: "ASC" },
+					})
+				: [];
+			const newest = await manager.findOne(KitAuditEntity, {
+				select: { id: true },
+				where: { subject: legacy },
+				order: { id: "DESC" },
+			});
+			const auditThrough = newest?.id ?? 0;
+			const auditCount = await manager.countBy(KitAuditEntity, {
+				subject: legacy,
+				id: LessThanOrEqual(auditThrough),
+			});
+			return { allDrafts, drafts, draftIds, operations, documents, auditThrough, auditCount };
+		});
+		const { drafts, operations, documents, auditThrough, auditCount } = snapshot;
+		const operationIds = operations.map((operation) => operation.operation_id!);
+		const availableOperations = new Set(operationIds);
+		const unresolved = drafts.some((draft) => {
+			const editable = draft.phase === "editable" && ["draft", "failed"].includes(draft.status);
+			const published = draft.phase === "succeeded" && draft.status === "published";
+			return (
+				draft.cleanup_pending ||
+				(!editable && !published) ||
+				(draft.operation_id && !availableOperations.has(draft.operation_id))
+			);
+		});
+		if (
+			unresolved ||
+			documents.some((document) => document.proof_json !== null) ||
+			operations.some((operation) => !terminalStatuses.includes(operation.status))
+		)
+			throw new KitError("conflict", "旧主体仍有发布、清理或待核对的操作，请处理完成后重试");
+		const active = snapshot.allDrafts.filter(
+			(draft) => draft.phase === "editable" || draft.phase === "executing" || draft.cleanup_pending,
+		);
+		if (active.length > 1 && drafts.some((draft) => draft.phase === "editable"))
+			throw new KitError("conflict", "新旧主体都有活动批次，请先处理目标主体的活动批次");
+
+		const facts = [
+			legacy,
+			admin,
+			drafts.map(({ draft_id, phase, status, operation_id, updated_at, cleanup_key_hash, cleanup_handoff_pending }) => [
+				draft_id,
+				phase,
+				status,
+				operation_id,
+				updated_at,
+				cleanup_key_hash,
+				cleanup_handoff_pending,
+			]),
+			documents.map(({ draft_id, revision }) => [draft_id, revision]),
+			operations.map(({ operation_id, status, updated_at }) => [operation_id, status, updated_at]),
+			auditThrough,
+			auditCount,
+		];
+		return {
+			fingerprint: createHash("sha256").update(JSON.stringify(facts)).digest("hex"),
+			editableIds: drafts.filter((draft) => draft.phase === "editable").map((draft) => draft.draft_id!),
+			auditThrough,
+			view: {
+				legacy_subject: legacy,
+				admin_subject: admin,
+				draft_ids: snapshot.draftIds,
+				operation_ids: operationIds,
+				audit_count: auditCount,
+			},
+		};
+	}
+
+	async plan(input: LegacyAdminOwnershipRequest, actor: MigrationActor) {
+		const admin = this.target(input.keycloak_sub, actor);
+		const { fingerprint, view } = await this.db.transaction(() => this.snapshot(input.legacy_subject, admin));
+		const planId = `${fingerprint}-${randomBytes(16).toString("hex")}`;
+		const confirmation = await this.gate.issue({ planId, action, subject: actor.subject });
+		return {
+			...view,
+			plan_id: planId,
+			confirm_token: confirmation.confirmToken,
+			expires_at: confirmation.expiresAt,
+			destructive: true,
+			diff: [
+				{
+					resource: input.legacy_subject,
+					action: "update" as const,
+					destructive: true,
+					summary: `将归属转给 ${admin}`,
+				},
+			],
+		};
+	}
+
+	private async moveDrafts(
+		legacy: string,
+		admin: string,
+		draftIds: string[],
+		editableIds: string[],
+		appliedAt: string,
+	) {
+		const editable = new Set(editableIds);
+		const published = draftIds.filter((id) => !editable.has(id));
+		await this.db.write(async (manager) => {
+			if (editableIds.length) {
+				const moved = await manager.update(
+					KitResourceDraftsEntity,
+					{ draft_id: In(editableIds), owner: legacy, phase: "editable" },
+					{ owner: admin, cleanup_key_hash: null, cleanup_handoff_pending: 1, updated_at: appliedAt },
+				);
+				if (moved.affected !== editableIds.length) throw changed();
+			}
+			if (published.length) {
+				const moved = await manager.update(
+					KitResourceDraftsEntity,
+					{ draft_id: In(published), owner: legacy, phase: "succeeded", cleanup_pending: 0 },
+					{ owner: admin },
+				);
+				if (moved.affected !== published.length) throw changed();
+			}
+		});
+	}
+
+	private async moveOperations(legacy: string, admin: string, ids: string[]) {
+		if (!ids.length) return;
+		const moved = await this.db.write((manager) =>
+			manager.update(
+				KitOperationsEntity,
+				{ operation_id: In(ids), subject: legacy, status: In(terminalStatuses) },
+				{ subject: admin },
+			),
+		);
+		if (moved.affected !== ids.length) throw changed();
+	}
+
+	async apply(input: LegacyAdminOwnershipApply, actor: MigrationActor) {
+		const { legacy_subject: legacy, plan_id: planId, confirm_token: token } = input;
+		const admin = this.target(input.keycloak_sub, actor);
+		if (!token) throw new KitError("confirmation_required", "缺少确认令牌");
+		const preview = await this.snapshot(legacy, admin);
+		return this.drafts.withOwnershipHandoff([legacy, admin], preview.view.draft_ids, () =>
+			this.db.transaction(async () => {
+				const { fingerprint, auditThrough, view, editableIds } = await this.snapshot(legacy, admin, true);
+				if (fingerprint !== planId.slice(0, 64) || fingerprint !== preview.fingerprint) throw changed();
+				await this.gate.consume({ planId, action, subject: actor.subject, token });
+				const appliedAt = new Date().toISOString();
+				const inserted = await this.db.insertEntityIfAbsent(
+					KitAdminLegacySubjectsEntity,
+					{
+						legacy_subject: legacy,
+						admin_subject: admin,
+						audit_through_id: auditThrough,
+						applied_at: appliedAt,
+						applied_by: actor.subject,
+					},
+					["legacy_subject"],
+				);
+				if (!inserted) throw mapped();
+				await this.moveDrafts(legacy, admin, view.draft_ids, editableIds, appliedAt);
+				await this.moveOperations(legacy, admin, view.operation_ids);
+				return view;
+			}),
+		);
+	}
+}

@@ -439,6 +439,14 @@ Keycloak 独立部署，SDK 的宿主接口隔离浏览器认证库。其他企�
 代理，关联到原 Keycloak 用户。部署步骤见[服务端 README](../apps/server/README.md)，
 信任关系见 [ADR-0032](./adr/0032-keycloak-member-oidc.md)。
 
+### 管理员 OIDC 登录
+
+Console 与员工端可共用一个机密 Keycloak Client 和服务端换码服务。回调地址、登录交易和 Kit
+Cookie 分别绑定各自入口。服务端使用签名 access token 的 Group 路径判定准入，Console 管理
+主体由 issuer 与 sub 派生。管理员会话的有效期与 Keycloak access token 一致。
+旧令牌主体通过带确认的管理接口迁移，持久化映射和审计读取范围。架构决策见
+[ADR-0034](./adr/0034-keycloak-admin-oidc.md)。
+
 ### 成员累计用量与删除协调
 
 Gateway 从 SDK 公开 `getSession().attributes` 读取累计 usage/stats，`member-usage` 按
@@ -606,6 +614,8 @@ Kit Server → KitClient → createKitChatProvider ─────────�
 - 管理端令牌按规范化后的完整 `apiBaseUrl`（含路径前缀）隔离保存；改变地址不继承其他
   后端的令牌。无目标的旧版令牌只允许迁移到当前 Console origin 的根后端；跨域或其他
   路径须在显示目标地址的登录表单中重新输入。公开配置探针始终不携带管理员令牌。
+- 公开配置含 `adminAuth` 时，Console 走企业登录，使用当前管理 Cookie 和公开会话标识。
+  服务端校验会话标识以隔离同一浏览器中登录身份不同的标签页。
 - 体验页先公开读取配置，再向最终 `apiBaseUrl`（含路径前缀）携带 Cookie 请求当前成员。
   SDK 的 Cookie 认证控制器管理登录、前台活动、恢复、撤销与固定身份 Client；React 的
   `useMemberAuth` 绑定生命周期，页面仅在认证完成后挂载 `KitProvider`。退出、过期或 401
