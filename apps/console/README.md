@@ -51,7 +51,6 @@ http://localhost:5174/?api=http://localhost:8787
 | `/usage` | 用量总览 |
 | `/members` | 成员列表 |
 | `/members/:id/usage` | 成员用量详情 |
-| `/eval` | 评测浏览 |
 
 页面使用 Browser History 路径路由；表单草稿、密码、凭据和确认令牌不进入 URL。
 

@@ -5,7 +5,6 @@ import zhAuth from "./locales/zh-CN/auth.ts";
 import zhBranding from "./locales/zh-CN/branding.ts";
 import zhCatalog from "./locales/zh-CN/catalog.ts";
 import zhCommon from "./locales/zh-CN/common.ts";
-import zhEval from "./locales/zh-CN/eval.ts";
 import zhMembers from "./locales/zh-CN/members.ts";
 import zhNavigation from "./locales/zh-CN/navigation.ts";
 import zhOperations from "./locales/zh-CN/operations.ts";
@@ -31,7 +30,6 @@ await i18n.init({
 			presetPacks: zhPresetPacks,
 			catalog: zhCatalog,
 			templates: zhTemplates,
-			eval: zhEval,
 		},
 	},
 });

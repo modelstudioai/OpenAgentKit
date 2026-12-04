@@ -8,9 +8,6 @@ import type {
 	CatalogAgentView,
 	CreateMemberRequest,
 	CreateQuotaPack,
-	EvalRunDetail,
-	EvalRunSummary,
-	EvalWorkspaceView,
 	MembersQuery,
 	OperationView,
 	PresetPackAgentResources,
@@ -176,17 +173,6 @@ export const adminApi = {
 	},
 	operations: {
 		list: () => request<{ data: OperationView[] }>("/api/admin/operations").then((r) => r.data),
-	},
-	eval: {
-		workspaces: () => request<{ data: EvalWorkspaceView[] }>("/api/admin/eval/workspaces").then((r) => r.data),
-		runs: (workspace: string) =>
-			request<{ data: EvalRunSummary[] }>(`/api/admin/eval/runs?workspace=${encodeURIComponent(workspace)}`).then(
-				(r) => r.data,
-			),
-		run: (workspace: string, runId: string) =>
-			request<{ data: EvalRunDetail }>(
-				`/api/admin/eval/runs/${encodeURIComponent(runId)}?workspace=${encodeURIComponent(workspace)}`,
-			).then((r) => r.data),
 	},
 	/**
 	 * Credits 配额与提额审批（op 对照见 docs/interfaces.md 的 `admin.quota.*`）。

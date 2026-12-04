@@ -606,7 +606,7 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
 | --- | --- | --- | --- |
 | `admin.eval.workspaces` | `GET /api/admin/eval/workspaces` | `KIT_EVAL_WORKSPACES` 配置的 workspace 列表（name/skill/runs 数）；auditor 可读 | ✅ |
 | `admin.eval.runs` | `GET /api/admin/eval/runs` | `?workspace=` 下 complete 的 run 摘要（pass_rate/baseline Δ/infra 排除），新→旧；残 run 跳过 | ✅ |
-| `admin.eval.runs.get` | `GET /api/admin/eval/runs/:runId` | `?workspace=`；逐 case 断言 + 基线 + `report_html` 原文（console 用 srcdoc 渲染，令牌不进 URL） | ✅ |
+| `admin.eval.runs.get` | `GET /api/admin/eval/runs/:runId` | `?workspace=`；返回逐 case 断言、基线和 `report_html` 原文 | ✅ |
 
 ### Credits 配额与提额审批（兼容 API）
 

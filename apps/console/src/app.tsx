@@ -8,7 +8,6 @@ import "dayjs/locale/zh-cn";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import styles from "./app.module.less";
-import { EvalPage } from "./eval-page.tsx";
 import { AdminLogin } from "./features/auth/admin-login.tsx";
 import { BrandingPage } from "./features/branding/branding-page.tsx";
 import { MembersPage } from "./features/members/members-page.tsx";
@@ -29,7 +28,6 @@ import { getAdminSession, subscribeAdminSession, watchAdminActivity } from "./li
 const PAGE_COMPONENTS = {
 	usage: SessionUsagePage,
 	branding: BrandingPage,
-	eval: EvalPage,
 };
 
 function renderSimplePage(tab: ConsoleTab, includesMigratedAudit: boolean) {

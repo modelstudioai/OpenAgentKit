@@ -1,5 +1,4 @@
 import {
-	AuditOutlined,
 	BarChartOutlined,
 	BarsOutlined,
 	CodeOutlined,
@@ -27,16 +26,14 @@ type NavigationKey =
 	| "groups.assets"
 	| "groups.stats"
 	| "groups.system"
-	| "groups.extend"
 	| "items.templateCreate"
 	| "items.templateList"
 	| "items.usage"
 	| "items.members"
 	| "items.branding"
-	| "items.operations"
-	| "items.eval";
+	| "items.operations";
 
-/** 侧栏分组：对齐百炼 Sidebar 的 sectionTitle 分组形态（智能体资产/统计/系统/拓展）。 */
+/** 侧栏分组：智能体资产、统计和系统。 */
 const NAV_GROUPS: { title: NavigationKey; items: { id: ConsoleTab; label: NavigationKey; icon: ReactNode }[] }[] = [
 	{
 		title: "groups.assets",
@@ -54,7 +51,6 @@ const NAV_GROUPS: { title: NavigationKey; items: { id: ConsoleTab; label: Naviga
 			{ id: "operations", label: "items.operations", icon: <CodeOutlined /> },
 		],
 	},
-	{ title: "groups.extend", items: [{ id: "eval", label: "items.eval", icon: <AuditOutlined /> }] },
 ];
 
 const SIDEBAR_COLLAPSED_KEY = "kitConsoleSidebarCollapsed";

@@ -28,12 +28,13 @@ test("所有一级页面有独立路径，登录保留深链，刷新与前进�
 	await expect(page.getByRole("navigation", { name: "管理端导航", exact: true })).toBeVisible();
 	await expect(page.getByTestId("sessions-tab")).toHaveCount(0);
 	await expect(page.getByTestId("catalog-tab")).toHaveCount(0);
+	await expect(page.getByTestId("eval-tab")).toHaveCount(0);
+	await expect(page.getByText("拓展", { exact: true })).toHaveCount(0);
 	const routes = [
 		["operations", "/operations"],
 		["usage", "/usage"],
 		["members", "/members"],
 		["branding", "/branding"],
-		["eval", "/eval"],
 		["template-create", "/templates/new"],
 		["template-list", "/templates"],
 	];
@@ -284,14 +285,20 @@ test("手机导航同步地址，直接打开缺少内存草稿的预览回到�
 	await expect(page.getByRole("dialog", { name: "管理端导航菜单", exact: true })).toHaveCount(0);
 });
 
-test("旧上架目录和会话运营地址回模版列表，评测报告按 URL 重新读取", async ({ page }) => {
-	const catalogRequests: string[] = [];
+test("旧上架目录、会话运营和评测地址回到模版列表", async ({ page }) => {
+	const legacyRequests: string[] = [];
 	page.on("request", (request) => {
-		if (new URL(request.url()).pathname === "/api/admin/agents") catalogRequests.push(request.url());
+		const path = new URL(request.url()).pathname;
+		if (path === "/api/admin/agents" || path.startsWith("/api/admin/eval/")) legacyRequests.push(path);
 	});
 	await login(page, "/catalog");
 	await pathIs(page, "/templates");
-	for (const path of ["/catalog", "/sessions", "/sessions/route-session/timeline"]) {
+	for (const path of [
+		"/catalog",
+		"/sessions",
+		"/sessions/route-session/timeline",
+		"/eval?workspace=%2Froute-workspace&run=route-run",
+	]) {
 		await page.goto(url(path));
 		await pathIs(page, "/templates");
 		await expect(page.getByTestId("template-list-tab")).toHaveAttribute("aria-current", "page");
@@ -299,27 +306,8 @@ test("旧上架目录和会话运营地址回模版列表，评测报告按 URL 
 		await page.reload();
 		await expect(page.getByRole("region", { name: "模版列表", exact: true })).toBeVisible();
 	}
-	expect(catalogRequests).toEqual([]);
-	// 只替换只读响应，验证独立 URL 不依赖此前打开列表或缓存对象。
-	const summary = {
-		run_id: "route-run",
-		skill: { name: "route-skill", version: "1" },
-		pass_rate: 1,
-		infra_excluded: 0,
-		case_count: 1,
-		created_at: "2026-11-02T00:00:00Z",
-	};
-	await page.route("**/api/admin/eval/**", (route) => {
-		const path = new URL(route.request().url()).pathname;
-		const data = path.endsWith("workspaces")
-			? [{ path: "/route-workspace", name: "路由评测", runs: 1 }]
-			: path.endsWith("/route-run")
-				? { summary, report_html: "<p>路由报告</p>" }
-				: [summary];
-		return route.fulfill({ json: { data } });
-	});
-	await page.goto(url("/eval?workspace=%2Froute-workspace&run=route-run"));
-	await expect(page.frameLocator('[title="评测报告"]').getByText("路由报告")).toBeVisible();
-	await page.reload();
-	await expect(page.frameLocator('[title="评测报告"]').getByText("路由报告")).toBeVisible();
+	const params = new URL(page.url()).searchParams;
+	expect(params.has("workspace")).toBe(false);
+	expect(params.has("run")).toBe(false);
+	expect(legacyRequests).toEqual([]);
 });

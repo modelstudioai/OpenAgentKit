@@ -245,7 +245,8 @@ Console 模态确认保留焦点约束、显式动作与关闭后的焦点恢复
 
 管理端以 Browser History API（`pushState` / `replaceState` / `popstate`）实现路径路由；
 应用仍是静态 CSR，不需要服务端渲染。URL 决定页面与资源定位，认证只拦截内容，不丢弃原路径。
-根路径 `/`、旧上架目录 `/catalog`、旧导入预设包页 `/preset-packs/import`、旧工作台 `/project` 及其子页面和无法识别的路径规范化到 `/templates`。
+根路径 `/`、旧上架目录 `/catalog`、旧导入预设包页 `/preset-packs/import`、旧评测页 `/eval`、
+旧工作台 `/project` 及其子页面和无法识别的路径规范化到 `/templates`。旧评测链接中的 `workspace` 和 `run` 参数会清除。
 旧 `agent` 定位参数会清除，旧工作台不再渲染或请求项目数据；智能体资产父菜单同样进入模版列表。
 管理端不提供独立上架目录页面；上下架与展示配置维护由模版管理承载，底层 Catalog 数据与接口保留。
 成员管理直接展示成员列表，不提供用户组界面；旧 `/groups` 及其子路径规范化到 `/members`，保留 `?api=` 等宿主参数。
@@ -257,7 +258,6 @@ Console 模态确认保留焦点约束、显式动作与关闭后的焦点恢复
 | 模版详情、编辑、详情调试 | `/templates/:id`、`/templates/:id/edit`、`/templates/:id/debug` |
 | 日志、用量汇总 | `/operations`、`/usage` |
 | 成员列表、创建、用量详情 | `/members`、`/members/new`、`/members/:id/usage` |
-| 评测与报告 | `/eval`（`?workspace=&run=` 定位工作区和报告） |
 
 创建页初始只展示创建方式选择，不挂载配置表单与资源草稿。「导入现有配置」打开既有「导入预设包」抽屉，成功后挂载回填表单，取消或失败保留选择页；「从零开始创建」挂载原有空白表单。
 从零创建的表单不显示页头导入入口，导入回填后的表单页头仍提供「导入预设包」抽屉。单选远端 Agent 后，通过 `/api/admin/preset-packs/agents/:agentId/resources`
