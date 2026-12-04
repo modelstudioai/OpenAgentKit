@@ -26,6 +26,8 @@
 	--kit-space-4: 16px;
 	--kit-space-6: 24px;
 	--kit-shadow: 0 8px 28px rgb(16 19 34 / 8%);
+	/* 悬浮信息面板的向上投影：只往图片方向散，避免向下投影被卡片圆角裁成底部灰带。 */
+	--kit-shadow-float: 0 -10px 30px rgb(16 19 34 / 8%);
 	/* 语义补充：默认沿用既有外观，员工端可单独覆盖。 */
 	--kit-surface: var(--kit-bg);
 	--kit-nav-active: var(--kit-user-bubble);
@@ -94,6 +96,7 @@
 	--kit-skeleton-bar: #232b45;
 	--kit-skeleton-sheen: rgb(255 255 255 / 8%);
 	--kit-shadow: 0 8px 28px rgb(0 0 0 / 45%);
+	--kit-shadow-float: 0 -10px 30px rgb(0 0 0 / 45%);
 	--kit-warning-fg: #fcd34d;
 	/* 技能 chip 拍板色板的暗色对应值。 */
 	--kit-skill-chip-bg: rgb(129 140 248 / 14%);
@@ -131,6 +134,7 @@
 	--kit-radius-icon-sm: 10px;
 	--kit-radius-icon: 12px;
 	--kit-shadow: 0 4px 20px rgb(23 23 23 / 6%), 0 1px 4px rgb(23 23 23 / 4%);
+	--kit-shadow-float: 0 -10px 30px rgb(23 23 23 / 6%);
 	--kit-text-meta: 12px;
 	--kit-text-title: 20px;
 	--kit-leading-body: 1.7;
@@ -163,6 +167,7 @@
 	--kit-warning-fg: #e2bb71;
 	--kit-overlay: rgb(0 0 0 / 55%);
 	--kit-shadow: 0 4px 20px rgb(0 0 0 / 16%), 0 1px 4px rgb(0 0 0 / 12%);
+	--kit-shadow-float: 0 -10px 30px rgb(0 0 0 / 40%);
 	/* 技能 chip 拍板色板的暗色对应值（workspace 暗色）。 */
 	--kit-skill-chip-bg: rgb(129 140 248 / 14%);
 	--kit-skill-chip-fg: #a5b4fc;

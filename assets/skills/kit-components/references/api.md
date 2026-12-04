@@ -1420,7 +1420,7 @@ export function ToolApprovalGroup({ approvals, onDecision, onRefresh, onStop, st
 - onOpen 接收条目 slug，导航及会话选择由调用方负责。
 
 ```ts
-export function PlazaCard({ entry, onOpen, strings: stringsOverride, }: { entry: PlazaEntry; onOpen: (slug: string) => void; strings?: Partial<PlazaCardStrings>; }): JSX.Element;
+export function PlazaCard({ entry, onOpen, strings: stringsOverride, variant, coverIndex, }: { entry: PlazaEntry; onOpen: (slug: string) => void; strings?: Partial<PlazaCardStrings>; variant?: "default" | "feature"; coverIndex?: number; }): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
@@ -1428,8 +1428,10 @@ export function PlazaCard({ entry, onOpen, strings: stringsOverride, }: { entry:
 | `entry` | 是 | `{ slug: string; display_name: string; suggested_prompts: string[]; capabilities: { streaming: boolean; fileUpload: boolean; artifacts: boolean; threads: boolean; reasoning: boolean; }; category: "data" \| "general" \| "writing" \| "coding" \| "other"; featured: boolean; stats: { mine: boolean; turns_30d: number; last_used_at?: string \| undefined; }; description?: string \| undefined; icon?: string \| undefined; opening_remarks?: string \| undefined; theme?: { accent?: string \| undefined; iconBackground?: string \| undefined; } \| undefined; }` |
 | `onOpen` | 是 | `(slug: string) => void` |
 | `strings` | 否 | `Partial<PlazaCardStrings> \| undefined` |
+| `variant` | 否 | `"default" \| "feature" \| undefined` |
+| `coverIndex` | 否 | `number \| undefined` |
 
-<!-- source-sha256: d68cf878ae9b356c1ed4d2ce47b159a2f8f8f1a5b210b1c0c03c3e9aa3bfe70c; doc-sha256: 00fdbec74eec86edacd65751237e2c7dae0d005a95db135f8c96c06e48838fda -->
+<!-- source-sha256: 14a0a47e4eb3a2f0b13dbba91688c2c0d4d08fb173f0b505c0f220aab0534052; doc-sha256: 110c419bd11b831dfe68533fce90edc7dadad055d260ee8d5ccb857fef07a4b1 -->
 
 ## CategoryTabs
 
@@ -1454,7 +1456,7 @@ export function CategoryTabs({ categories, active, onChange, strings: stringsOve
 | `onChange` | 是 | `(next: PlazaTabId) => void` |
 | `strings` | 否 | `Partial<CategoryTabsStrings> \| undefined` |
 
-<!-- source-sha256: 369df57e43d930f1871278f9eaecfb2479ee8a51309ba2e1ff6341aea1bfd5b6; doc-sha256: 2979b674d2e2930e9510cc24e0288f30736f6000c986f147956eb275b6cc9b44 -->
+<!-- source-sha256: c742a84fccb85fc26fe937a8c257ee719cc34c07125b3bcf15d9ca39455fb0ec; doc-sha256: fd3f4df7e5e2dba9366717abf616a4963e9f9c67ad90f4340404f443d658b59c -->
 
 ## MeterBar
 
@@ -1880,7 +1882,7 @@ import type { CategoryTabsStrings } from "@openagentpack/kit-chat-ui";
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
-| `featured` | 是 | `string` |
+| `all` | 是 | `string` |
 | `aria` | 是 | `string` |
 
 
@@ -2392,6 +2394,7 @@ import type { PlazaCardStrings } from "@openagentpack/kit-chat-ui";
 | `tryAsk` | 是 | `string` |
 | `turns30dPrefix` | 是 | `string` |
 | `turns30dSuffix` | 是 | `string` |
+| `turns30dTooltip` | 是 | `string` |
 | `start` | 是 | `string` |
 
 
@@ -2433,7 +2436,7 @@ export type PlazaEntry = { slug: string; display_name: string; suggested_prompts
 来自 `@openagentpack/kit-chat-ui`。
 
 ```ts
-export type PlazaTabId = "data" | "general" | "writing" | "coding" | "other" | "featured";
+export type PlazaTabId = "data" | "general" | "writing" | "coding" | "other" | "all";
 ```
 
 

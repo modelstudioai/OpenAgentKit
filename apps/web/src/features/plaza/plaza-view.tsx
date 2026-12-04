@@ -7,8 +7,14 @@ import { useTranslation } from "react-i18next";
 import { useDebounced } from "../../lib/use-debounced.ts";
 import type { NavigateFn } from "../../lib/use-route.ts";
 
-/** 卡片网格：H5 单列，md 两列，xl 三列（AGENTS.md：同包靠断点适配，不出第二套布局）。 */
+/** 全部网格：H5 单列，md 两列，xl 三列（AGENTS.md：同包靠断点适配，不出第二套布局）。 */
 const GRID = "grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3";
+
+/** 精选一行：md 三列、3xl（≥1920px）四列（与 infra MCP 广场列表同一断点），超出部分按断点隐藏，保证永远只有一行。 */
+const FEATURE_GRID = "grid min-w-0 grid-cols-1 gap-4 md:grid-cols-3 3xl:grid-cols-4";
+
+/** 精选最多展示的条数，与大屏列数一致。 */
+const FEATURE_LIMIT = 4;
 
 /**
  * 卡片外层承载测试锚点；`[&>div]:h-full` 让同一行的卡片等高。
@@ -26,33 +32,43 @@ function CardGrid({ entries, onOpen }: { entries: PlazaEntry[]; onOpen: (slug: s
 	);
 }
 
-function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+/**
+ * 精选一行：第 4 张只在 1920px 以上出现，第 2/3 张在 md 以上出现，手机只留 1 张，
+ * 断点与列数对齐后既不换行也不留半截空位；背景图按行内序号轮换。
+ */
+function FeatureGrid({ entries, onOpen }: { entries: PlazaEntry[]; onOpen: (slug: string) => void }) {
+	if (entries.length === 0) return null;
+	return (
+		<div className={FEATURE_GRID}>
+			{entries.map((entry, index) => (
+				<div
+					key={entry.slug}
+					data-testid={`plaza-featured-${entry.slug}`}
+					className={`min-w-0 [&>div]:h-full ${index >= 3 ? "hidden 3xl:block" : index >= 1 ? "hidden md:block" : ""}`}
+				>
+					<PlazaCard entry={entry} onOpen={onOpen} variant="feature" coverIndex={index} />
+				</div>
+			))}
+		</div>
+	);
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<section className="mt-8 min-w-0">
-			<div className="mb-4 flex flex-wrap items-baseline gap-2">
-				<h2 className="text-[length:var(--kit-text-heading)] font-semibold">{title}</h2>
-				{hint ? <span className="text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">{hint}</span> : null}
-			</div>
+			<h2 className="mb-4 text-[length:var(--kit-text-heading)] font-semibold">{title}</h2>
 			{children}
 		</section>
 	);
 }
 
-/** 按 slug 列表取条目：popular / featured 是服务端给的 slug 序，要映射回 entry 才能渲染卡片。 */
+/** 按 slug 列表取条目：featured 是服务端给的 slug 序，要映射回 entry 才能渲染卡片。 */
 function pick(agents: PlazaEntry[], slugs: string[]): PlazaEntry[] {
 	const bySlug = new Map(agents.map((entry) => [entry.slug, entry]));
 	return slugs.flatMap((slug) => {
 		const entry = bySlug.get(slug);
 		return entry ? [entry] : [];
 	});
-}
-
-interface PlazaSections {
-	popular: PlazaEntry[];
-	mine: PlazaEntry[];
-	main: PlazaEntry[];
-	mainTitle: string;
-	mainHint?: string;
 }
 
 function plazaCategoryName(t: TFunction<"plaza">, id: PlazaCategory): string {
@@ -70,63 +86,24 @@ function plazaCategoryName(t: TFunction<"plaza">, id: PlazaCategory): string {
 	}
 }
 
-/**
- * 分区与主网格的派生规则（纯函数，方便推理）：
- * - 只有「精选 tab + 无关键词」才出「同学们都在用 / 我的 Agent」两个分区；
- * - 精选 tab 的主网格 = featured 条目，featured 为空时回落全部已上架（标题跟着变）；
- * - 分类 tab / 搜索时主网格 = 服务端已过滤的 agents。
- */
-function sectionsOf(view: PlazaSnapshot, tab: PlazaTabId, searching: boolean, t: TFunction<"plaza">): PlazaSections {
-	const agents = view.agents;
-	const onFeatured = tab === "featured";
-	const featured = pick(agents, view.featured);
-	const useFeatured = onFeatured && !searching && featured.length > 0;
-	const showSections = onFeatured && !searching;
-	const main = useFeatured ? featured : agents;
-	/*
-	 * 同一个 slug 在一页里只渲染一张卡：主网格优先，分区剔除已出现的条目。
-	 * popular 在全员零用量时会回落到「全部已上架」，不去重就会和精选主网格重复
-	 * （重复的 data-testid 也会让 E2E 的 strict mode 定位失败）。
-	 */
-	const shown = new Set(main.map((entry) => entry.slug));
-	const takeUnique = (list: PlazaEntry[]): PlazaEntry[] => {
-		const unique: PlazaEntry[] = [];
-		for (const entry of list) {
-			if (shown.has(entry.slug)) continue;
-			shown.add(entry.slug);
-			unique.push(entry);
-		}
-		return unique;
-	};
-	let mainTitle = t("allAgents");
-	if (searching) mainTitle = t("searchResults");
-	else if (onFeatured) mainTitle = useFeatured ? t("featured") : t("allAgents");
-	else mainTitle = plazaCategoryName(t, tab as PlazaCategory);
-	return {
-		popular: showSections ? takeUnique(pick(agents, view.popular)) : [],
-		mine: showSections ? takeUnique(agents.filter((entry) => entry.stats.mine)) : [],
-		main,
-		mainTitle,
-		...(showSections && !useFeatured ? { mainHint: t("featuredHint") } : {}),
-	};
-}
-
-/** 结果区：loading / error / 分区 + 主网格。独立成组件，早退分支才不会牵连搜索框与 tab。 */
+/** 结果区：loading / error / 精选一行 + 全部网格。独立成组件，早退分支才不会牵连搜索框与 tab。 */
 function PlazaResults({
 	view,
 	loading,
 	error,
 	reload,
-	tab,
 	searching,
+	featured,
+	tabs,
 	onOpen,
 }: {
 	view: PlazaSnapshot | null;
 	loading: boolean;
 	error: string | null;
 	reload: () => void;
-	tab: PlazaTabId;
 	searching: boolean;
+	featured: PlazaEntry[];
+	tabs: ReactNode;
 	onOpen: (slug: string) => void;
 }) {
 	const { t } = useTranslation(["plaza", "common"]);
@@ -136,39 +113,35 @@ function PlazaResults({
 				<ErrorState message={error} onRetry={reload} />
 			</div>
 		);
-	if (loading || !view)
+	// 重取期间沿用上一份快照（见 PlazaView 的 lastView），只有首次进入才展示整块 loading 占位。
+	if (!view)
 		return (
 			<div className="mt-8 rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] py-6">
 				<EmptyState title={t("common:loading")} loading />
 			</div>
 		);
-	const sections = sectionsOf(view, tab, searching, t);
 	return (
-		<>
-			{sections.popular.length > 0 ? (
-				<Section title={t("popularTitle")} hint={t("popularHint")}>
-					<CardGrid entries={sections.popular} onOpen={onOpen} />
+		<div aria-busy={loading || undefined}>
+			{featured.length > 0 ? (
+				<Section title={t("featured")}>
+					<FeatureGrid entries={featured} onOpen={onOpen} />
 				</Section>
 			) : null}
-			{sections.mine.length > 0 ? (
-				<Section title={t("mineTitle")} hint={t("mineHint")}>
-					<CardGrid entries={sections.mine} onOpen={onOpen} />
-				</Section>
-			) : null}
-			<Section title={sections.mainTitle} hint={sections.mainHint}>
-				{sections.main.length > 0 ? (
-					<CardGrid entries={sections.main} onOpen={onOpen} />
+			<Section title={searching ? t("searchResults") : t("all")}>
+				<div className="mb-4 min-w-0">{tabs}</div>
+				{view.agents.length > 0 ? (
+					<CardGrid entries={view.agents} onOpen={onOpen} />
 				) : (
 					<div className="rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] py-6">
 						<EmptyState title={searching ? t("emptySearch") : t("emptyPlaza")} hint={t("emptyHint")} />
 					</div>
 				)}
 			</Section>
-		</>
+		</div>
 	);
 }
 
-/** 广场（默认首页）：搜索 + 分类 tab + 精选/热门/我的分区。
+/** 广场（默认首页）：搜索 + 精选一行 + 全部分类网格。
  * 新建聊天页复用同一份内容（heading=false 隐藏「Agent 广场」标题，leading 放「最近使用」chips）。 */
 export function PlazaView({
 	navigate,
@@ -177,29 +150,46 @@ export function PlazaView({
 }: {
 	navigate: NavigateFn;
 	heading?: boolean;
-	/** 渲染在页头行与分类 tab 之间的前置内容（如最近使用）。 */
+	/** 渲染在页头行与精选区之间的前置内容（如最近使用）。 */
 	leading?: ReactNode;
 }) {
-	const [tab, setTab] = useState<PlazaTabId>("featured");
+	const [tab, setTab] = useState<PlazaTabId>("all");
 	const { t } = useTranslation("plaza");
 	const [keyword, setKeyword] = useState("");
 	const q = useDebounced(keyword.trim(), 250);
-	const category: PlazaCategory | undefined = tab === "featured" ? undefined : tab;
+	const category: PlazaCategory | undefined = tab === "all" ? undefined : tab;
 	const { view, loading, error, reload } = usePlaza({
 		...(category ? { category } : {}),
 		...(q ? { q } : {}),
 	});
-	const localizedCategories = (view?.categories ?? []).map((item) => ({
+	/*
+	 * 切分类/搜索时 SDK 会新建查询实例，view 会短暂为空：分类 tab 由 view.categories 派生，
+	 * 直接吃空值会让除「全部」外的 tab 整体消失、结果区塌陷再弹回（表现为点击 tab 时页面剧烈抖动）。
+	 * 这里保留上一次成功快照撑住布局，新数据到达后自然替换。
+	 */
+	const lastView = useRef<PlazaSnapshot | null>(null);
+	if (view) lastView.current = view;
+	const stableView = view ?? lastView.current;
+	const localizedCategories = (stableView?.categories ?? []).map((item) => ({
 		...item,
 		name: plazaCategoryName(t, item.id),
 	}));
+	/*
+	 * 精选一行固定取「首次未过滤」快照里的条目：切分类或搜索时服务端只过滤 agents，
+	 * featured 仍是全局序号，用当前快照会挑不到条目。featured 为空时回落 ordering 前几条，
+	 * 保证首页的精选区永远有内容（与 infra MCP 广场一致）。
+	 */
+	const baseAgents = useRef<PlazaEntry[]>([]);
+	if (view && !category && !q) baseAgents.current = view.agents;
+	const picked = pick(baseAgents.current, stableView?.featured ?? []);
+	const featured = (picked.length > 0 ? picked : baseAgents.current).slice(0, FEATURE_LIMIT);
 
 	/*
-	 * CategoryTabs 也是冻结公开面、不接受 data-testid；这里按它的渲染顺序（「精选」+ categories）
+	 * CategoryTabs 也是冻结公开面、不接受 data-testid；这里按它的渲染顺序（「全部」+ categories）
 	 * 给每个 tab 补 E2E 锚点，避免为了 testid 在 web 侧复制一份 tab 组件。
 	 */
 	const tabsRef = useRef<HTMLDivElement>(null);
-	const tabIds = useMemo(() => ["featured", ...(view?.categories ?? []).map((c) => c.id)], [view]);
+	const tabIds = useMemo<PlazaTabId[]>(() => ["all", ...(stableView?.categories ?? []).map((c) => c.id)], [stableView]);
 	useEffect(() => {
 		const buttons = tabsRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
 		if (!buttons) return;
@@ -244,16 +234,18 @@ export function PlazaView({
 					</div>
 				</div>
 				{leading}
-				<div ref={tabsRef} data-testid="plaza-tabs" className="mt-6 min-w-0">
-					<CategoryTabs categories={localizedCategories} active={tab} onChange={setTab} />
-				</div>
 				<PlazaResults
-					view={view}
+					view={stableView}
 					loading={loading}
 					error={error}
 					reload={reload}
-					tab={tab}
 					searching={q.length > 0}
+					featured={featured}
+					tabs={
+						<div ref={tabsRef} data-testid="plaza-tabs" className="min-w-0">
+							<CategoryTabs categories={localizedCategories} active={tab} onChange={setTab} />
+						</div>
+					}
 					onOpen={(slug) => navigate({ view: "chat", agent: slug })}
 				/>
 			</div>

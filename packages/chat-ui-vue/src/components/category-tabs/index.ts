@@ -5,7 +5,7 @@ import categoryTabsStrings, { type CategoryTabsStrings } from "./strings.ts";
 
 export { type CategoryTabsStrings, categoryTabsStrings };
 
-export type PlazaTabId = PlazaCategory | "featured";
+export type PlazaTabId = PlazaCategory | "all";
 
 function moveCategoryFocus(event: KeyboardEvent, tabs: { id: PlazaTabId }[], onChange: (next: PlazaTabId) => void) {
 	const buttons = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('[role="tab"]'));
@@ -40,7 +40,7 @@ function moveCategoryFocus(event: KeyboardEvent, tabs: { id: PlazaTabId }[], onC
 	onChange(tab.id);
 }
 
-/** 广场分类 tab（「精选」+ 固定枚举分类）；方向键及 Home/End 切换。 */
+/** 广场分类 tab（「全部」+ 固定枚举分类）；方向键及 Home/End 切换。 */
 export const CategoryTabs = defineComponent({
 	name: "CategoryTabs",
 	props: {
@@ -52,16 +52,13 @@ export const CategoryTabs = defineComponent({
 	setup(props) {
 		const strings = computed(() => resolveStrings(categoryTabsStrings, useKitLocale(), props.strings));
 		return () => {
-			const tabs: { id: PlazaTabId; name: string }[] = [
-				{ id: "featured", name: strings.value.featured },
-				...props.categories,
-			];
+			const tabs: { id: PlazaTabId; name: string }[] = [{ id: "all", name: strings.value.all }, ...props.categories];
 			return h(
 				"div",
 				{
 					role: "tablist",
 					"aria-label": strings.value.aria,
-					class: "flex min-w-0 gap-2 overflow-x-auto py-1",
+					class: "flex min-w-0 items-center gap-8 overflow-x-auto",
 					onKeydown: (event: KeyboardEvent) => moveCategoryFocus(event, tabs, props.onChange),
 				},
 				tabs.map((tab) => {
@@ -75,10 +72,10 @@ export const CategoryTabs = defineComponent({
 							"aria-selected": selected,
 							tabindex: selected ? 0 : -1,
 							onClick: () => props.onChange(tab.id),
-							class: `min-h-10 shrink-0 whitespace-nowrap rounded-[var(--kit-radius-sm)] border px-4 py-2 text-[length:var(--kit-text-label)] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)] ${
+							class: `shrink-0 whitespace-nowrap border-b-2 pb-2 text-[length:var(--kit-text-label)] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)] ${
 								selected
-									? "border-transparent bg-[var(--kit-nav-active)] font-medium text-[var(--kit-fg)]"
-									: "border-transparent text-[var(--kit-fg-muted)] hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)]"
+									? "border-[var(--kit-fg)] text-[var(--kit-fg)]"
+									: "border-transparent text-[var(--kit-fg-muted)] hover:text-[var(--kit-fg)]"
 							}`,
 						},
 						tab.name,
