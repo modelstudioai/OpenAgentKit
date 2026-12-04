@@ -27,6 +27,7 @@ import {
 	type SessionSidebarPage,
 	type SessionSidebarSection,
 	StatusIndicator,
+	Toast,
 	ToolApprovalGroup,
 	Tooltip,
 } from "@openagentpack/kit-chat-ui-vue";
@@ -34,6 +35,7 @@ import { computed, defineComponent, nextTick, onScopeDispose, ref, type VNode, w
 import { useTranslation } from "../../i18n/index.ts";
 import type { Branding } from "../../lib/branding.ts";
 import {
+	createTurnCompletionTracker,
 	requestCompletionNotificationPermission,
 	showCompletionNotification,
 } from "../../lib/browser-notifications.ts";
@@ -70,11 +72,13 @@ const VNodeHost = defineComponent({
 });
 const { view, agentSlug, sessionId, navigate } = useRoute();
 const goToUsage = () => navigate({ view: "usage" });
+const actionToast = ref<{ action: SessionAction; sequence: number } | null>(null);
 
 const directory = useSessionDirectory({
 	client: props.client,
 	// 归档/删除的正是当前打开会话时：清空地址回到新会话态，聊天页随路由重置。
-	onExecuted: (id) => {
+	onExecuted: (id, action) => {
+		actionToast.value = { action, sequence: (actionToast.value?.sequence ?? 0) + 1 };
 		if (id === sessionId.value) navigate({ view: "chat", session: null }, { replace: true });
 	},
 });
@@ -169,26 +173,26 @@ const searchPage = computed<SessionSidebarPage | null>(() => {
 	};
 });
 
-watch([sessionId, () => chat.phase.value], (next, prev) => {
-	const [currentSession, phase] = next;
-	const [previousSession, previousPhase] = prev;
-	if (previousSession !== currentSession) {
-		completedSessionId.value = null;
-		return;
-	}
-	if (phase === "running") completedSessionId.value = null;
-	else if (phase === "idle" && (previousPhase === "running" || previousPhase === "requires_action")) {
-		completedSessionId.value = currentSession;
-		showCompletionNotification({
-			title: t("chat:notification.completedTitle", {
-				name: currentAgent.value?.display_name ?? props.branding.productName,
-			}),
-			body: t("chat:notification.completedBody"),
-			tag: currentSession ?? "kit-chat",
-			...(props.branding.logoUrl ? { icon: props.branding.logoUrl } : {}),
-		});
-	}
-});
+const observeCompletion = createTurnCompletionTracker();
+watch(
+	[sessionId, chat.phase],
+	([id, phase]) => {
+		const { changedSession, completed, shouldNotify } = observeCompletion(id, phase);
+		if (changedSession || phase === "running") completedSessionId.value = null;
+		else if (completed) completedSessionId.value = id;
+		if (shouldNotify) {
+			showCompletionNotification({
+				title: t("chat:notification.completedTitle", {
+					name: currentAgent.value?.display_name ?? props.branding.productName,
+				}),
+				body: t("chat:notification.completedBody"),
+				tag: id ?? "kit-chat",
+				...(props.branding.logoUrl ? { icon: props.branding.logoUrl } : {}),
+			});
+		}
+	},
+	{ immediate: true },
+);
 watch(
 	() => props.branding.logoUrl,
 	() => (brandLogoFailed.value = false),
@@ -355,7 +359,7 @@ const dialogBody = computed(() => {
 	if (!pending.plan) return t("chat:sessionDialog.planning");
 	return [
 		pending.action === "archive" ? t("chat:sessionDialog.archiveEffect") : t("chat:sessionDialog.deleteEffect"),
-		...pending.plan.diff.map((item) => `${item.resource} → ${item.action}`),
+		...pending.plan.diff.map(({ resource }) => resource),
 		...(actionBusy.value ? [t("chat:sessionDialog.busyNote")] : []),
 	].join("\n\n");
 });
@@ -940,5 +944,11 @@ async function send(text: string, skills?: string[]): Promise<boolean> {
 		:confirm-label="dialogConfirmLabel"
 		:on-confirm="confirmAction"
 		:on-cancel="cancelAction"
+	/>
+	<Toast
+		v-if="actionToast"
+		:key="actionToast.sequence"
+		:message="t(actionToast.action === 'archive' ? 'chat:sessionDialog.archiveSuccess' : 'chat:sessionDialog.deleteSuccess')"
+		@dismiss="actionToast = null"
 	/>
 </template>

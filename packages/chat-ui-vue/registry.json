@@ -36,6 +36,12 @@
 			"extraFiles": ["src/components/confirm-dialog/strings.ts"],
 			"npmDependencies": ["reka-ui"]
 		},
+		"toast": {
+			"file": "src/components/toast/index.vue",
+			"deps": ["kit-i18n"],
+			"extraFiles": ["src/components/toast/strings.ts"],
+			"npmDependencies": ["class-variance-authority", "reka-ui"]
+		},
 		"code-highlighter": {
 			"file": "src/components/code-highlighter/index.ts",
 			"deps": ["kit-i18n"],

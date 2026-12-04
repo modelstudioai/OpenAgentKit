@@ -365,6 +365,41 @@ describe("成员月度 Session 用量准入", () => {
 		expect((await recovered.member("member_a")).tokens.used).toBe(200);
 	});
 
+	it.each(["未采集", "快照早于限额基线"])("远端缺失且%s时，成员和共享模版限额仍计入已确认的增量", async (scenario) => {
+		const f = await setup();
+		const limits = { ...unlimited, monthly_tokens: 1000, daily_tokens: 500 };
+		await f.service.setPolicy(limits, "admin");
+		await f.service.setTemplate(f.templateId, limits, "admin");
+		await f.run("old");
+		f.complete();
+		expect((await f.service.member("member_a")).tokens.used).toBe(200);
+		if (scenario === "快照早于限额基线") {
+			await f.snapshots.syncMember("member_a");
+			const revision = await f.snapshots.beginCapture("s");
+			await f.snapshots.save("s", { input_tokens: 60, output_tokens: 40, active_seconds: 1 }, "idle", revision!);
+		}
+		await f.snapshots.markDeleted("s", { remoteMissing: true });
+		f.details.delete("s");
+		f.get.mockClear();
+		await f.member("member_b");
+		await f.session("new", "member_b");
+		await expect(f.run("second-member", "new")).resolves.toHaveProperty("event_ids");
+		f.complete("new", 0, 0, 0);
+		await f.session("same-member");
+		await expect(f.run("next", "same-member")).resolves.toHaveProperty("event_ids");
+		expect(await f.service.member("member_a")).toMatchObject({
+			tokens: { used: 200, remaining: 800 },
+			day_state: { tokens: { used: 200, remaining: 300 } },
+		});
+		await f.service.setTemplate(f.templateId, { ...limits, daily_tokens: 200 }, "admin");
+		await f.session("limited", "member_b");
+		await expect(f.run("shared-limit", "limited")).rejects.toMatchObject({
+			code: "quota_exceeded",
+			details: { scope: "template", period: "day", used: 200 },
+		});
+		expect(f.get).not.toHaveBeenCalledWith("s");
+	});
+
 	it("审批允许继续执行也检查限额，拒绝不受额度阻挡", async () => {
 		const f = await setup();
 		await f.service.setPolicy(
@@ -382,7 +417,7 @@ describe("成员月度 Session 用量准入", () => {
 		expect(submit).toHaveBeenCalledTimes(1);
 	});
 
-	it("无基线时受理过的维度保留当月未知，不在稍后首次可读时伪装零消费", async () => {
+	it.each([false, true])("无基线受理的当月维度保持未知，远端会话已清理为 %s", async (deleted) => {
 		const f = await setup();
 		f.details.set("s", { session_id: "s", status: "idle", stats: { active_seconds: 0 } });
 		await f.run("unlimited");
@@ -394,8 +429,15 @@ describe("成员月度 Session 用量准入", () => {
 		);
 		expect(configured.tokens).toMatchObject({ used: null, status: "unavailable" });
 		await expect(f.run("blocked")).rejects.toMatchObject({ details: { usage_unavailable: true } });
+		if (deleted) {
+			await f.snapshots.markDeleted("s", { remoteMissing: true });
+			f.details.delete("s");
+			await f.session("new");
+			await expect(f.run("still-unknown", "new")).rejects.toMatchObject({ details: { usage_unavailable: true } });
+			expect(await f.store.pending("member_a")).toEqual([]);
+		}
 		f.time("2026-11-01T00:01:00.000Z");
-		await f.run("next-month");
+		await f.run("next-month", deleted ? "new" : "s");
 		expect((await f.store.totals("member_a", "2026-10")).tokens_unknown).toBe(1);
 		expect((await f.store.totals("member_a", "2026-11")).tokens_unknown).toBe(0);
 	});
