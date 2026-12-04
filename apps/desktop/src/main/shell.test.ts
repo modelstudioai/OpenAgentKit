@@ -12,8 +12,8 @@ import {
 	windowBackground,
 	windowSurface,
 } from "./navigation.ts";
-import { devWebUrl, webDistDir } from "./paths.ts";
-import { resolveStaticFile, startStaticServer } from "./web-server.ts";
+import { DESKTOP_PAGE_PORT, desktopPageUrl, devWebUrl, webDistDir } from "./paths.ts";
+import { DesktopPagePortBusyError, desktopFailureQuery, resolveStaticFile, startStaticServer } from "./web-server.ts";
 
 describe("静态文件", () => {
 	const root = mkdtempSync(join(tmpdir(), "kit-desktop-web-"));
@@ -32,6 +32,26 @@ describe("静态文件", () => {
 		expect(resolveStaticFile(root, "/missing.js")).toBeNull();
 		expect(resolveStaticFile(root, "/../package.json")).toBeNull();
 		expect(resolveStaticFile(root, "/%2e%2e/%2e%2e/package.json")).toBeNull();
+	});
+
+	test("安装包绑定固定回环端口，端口被占用时说明企业登录需要它", async () => {
+		expect(desktopPageUrl()).toBe("http://127.0.0.1:47321/");
+		expect(DESKTOP_PAGE_PORT).toBe(47321);
+		const server = await startStaticServer(root, DESKTOP_PAGE_PORT);
+		try {
+			expect(server.url).toBe(desktopPageUrl());
+			const page = await fetch(server.url);
+			expect(await page.text()).toBe("<p>chat</p>");
+			const busy = await startStaticServer(root, DESKTOP_PAGE_PORT).then(
+				() => null,
+				(error: unknown) => error,
+			);
+			expect(busy).toBeInstanceOf(DesktopPagePortBusyError);
+			expect(desktopFailureQuery(busy)).toEqual({ reason: "port", port: "47321" });
+			expect(desktopFailureQuery(new Error("其他"))).toEqual({ reason: "server" });
+		} finally {
+			await server.close();
+		}
 	});
 
 	test("只在 127.0.0.1 上提供页面", async () => {
@@ -92,6 +112,18 @@ test("离开体验页后可以整页返回，返回后外链不再留在窗口�
 	expect(windowBackground("app", false)).toBe("#ffffff");
 	expect(windowBackground("app", true)).toBe("#1a1a1a");
 	expect(windowBackground("foreign", false)).toBe("#1a1a1a");
+});
+
+test("HTTP 302 回到体验页后，外链重新交给系统浏览器", () => {
+	const appOrigin = "http://127.0.0.1:47321";
+	const policy = createNavigationPolicy(() => appOrigin);
+	const auth = new URL("http://127.0.0.1:8180/realms/kit/protocol/openid-connect/auth");
+	auth.searchParams.set("redirect_uri", `${appOrigin}/`);
+	expect(policy.main(`${appOrigin}/`, auth.href)).toBe("allow");
+	policy.landed("https://idp.example.test/oauth/authorize");
+	expect(policy.main("https://idp.example.test/oauth/authorize", "https://example.test/continue")).toBe("allow");
+	policy.landed(`${appOrigin}/#code=1&state=2`);
+	expect(policy.main(`${appOrigin}/`, "https://example.test/docs")).toBe("external");
 });
 
 test("别的回跳地址不能借企业登录留在窗口里", () => {

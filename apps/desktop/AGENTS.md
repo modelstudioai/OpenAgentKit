@@ -7,7 +7,7 @@
 
 - `src/main/`：创建窗口，在本机打开体验页。企业登录留在原窗口；普通 http(s) 外链交给系统浏览器。
 - `src/preload/`：在页面脚本运行前写入构建时的服务器地址。
-- `src/renderer/`：体验页打不开时的说明，只展示地址，没有输入框。
+- `src/renderer/`：体验页打不开时的说明。服务器没打开时只展示地址；固定端口被占用时说明要关掉占用它的程序。没有输入框。
 - `electron-builder.yml`：Windows x64 exe、Mac Intel dmg、Mac M 系列 dmg。
   dmg 背景在 `assets/`，窗口标题是 OpenAgentKit。应用图标是 `assets/icon.png`，Mac 与 Windows 都用这一张。先拖入「应用程序」并首次打开。双击「隐私与安全性」打开「系统设置」里的这一页。这是网址文件，从浏览器下载的安装盘里双击仍然能打开。授权由用户自己完成。
 - 服务器地址维护在仓库根 `.env.development` 与 `.env.production`，不在本目录另建环境文件。
@@ -21,11 +21,13 @@
    服务器连不上时不退出窗口，展示该地址并可以重试。
 3. preload 把它写成 `window.__OPENAGENTPACK_KIT__.apiBaseUrl`。体验页继续用现有解析顺序，
    桌面壳不在 `apps/web` 增加构建变量。
-4. 页面由本机 `127.0.0.1` 提供。打包后的网页在 `resources/web`，开发时打开体验页的 Vite 地址。
+4. 页面由本机 `127.0.0.1` 提供。安装包固定打开 `http://127.0.0.1:47321/`，打包后的网页在 `resources/web`。
+   开发时打开体验页的 Vite 地址。
 5. Electron 固定在 45，沿用它自带的 Node 24。不升级到 Electron 46。
 6. `appId` 为 `app.openagentkit.desktop`。正式版发出后不再修改。
 7. 企业登录的授权页和回跳留在发起登录的窗口，PKCE 不离开这个浏览上下文。
-   授权页提供返回体验页的入口。普通 http(s) 链接才交给系统浏览器，其他协议拒绝。
+   授权页提供返回体验页的入口。HTTP 302 回到体验页后结束本轮授权。
+   普通 http(s) 链接才交给系统浏览器，其他协议拒绝。
    PDF 和图片预览使用沙箱窗口，只打开 `about:blank` 和 `blob:`。
 
 ## 修改步骤

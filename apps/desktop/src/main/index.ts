@@ -11,8 +11,8 @@ import {
 	windowBackground,
 	windowSurface,
 } from "./navigation.ts";
-import { devWebUrl, webDistDir } from "./paths.ts";
-import { startStaticServer } from "./web-server.ts";
+import { DESKTOP_PAGE_PORT, devWebUrl, webDistDir } from "./paths.ts";
+import { desktopFailureQuery, startStaticServer } from "./web-server.ts";
 
 declare const __KIT_DESKTOP_SERVER_URL__: string;
 
@@ -86,7 +86,7 @@ function lockPreviewWindow(child: BrowserWindow) {
 	});
 }
 
-function createWindow(): { win: BrowserWindow; showFailure: () => Promise<void> } {
+function createWindow(): { win: BrowserWindow; showFailure: (error?: unknown) => Promise<void> } {
 	const win = new BrowserWindow({
 		width: 1200,
 		height: 800,
@@ -125,6 +125,10 @@ function createWindow(): { win: BrowserWindow; showFailure: () => Promise<void> 
 	win.webContents.on("will-navigate", (event, url) => {
 		handleMainNavigation(win, event, win.webContents.getURL(), url);
 	});
+	win.webContents.on("did-navigate", (_event, url) => {
+		navigation.landed(url);
+		paintWindow(win, url);
+	});
 	nativeTheme.on("updated", () => paintWindow(win, win.webContents.getURL()));
 	win.webContents.on("did-finish-load", () => installReturnControl(win));
 	win.webContents.on("before-input-event", (event, input) => {
@@ -138,14 +142,20 @@ function createWindow(): { win: BrowserWindow; showFailure: () => Promise<void> 
 		returnToApp(win);
 	});
 	let showingFailure = false;
-	const showFailure = async () => {
+	const showFailure = async (error?: unknown) => {
 		if (showingFailure) return;
 		showingFailure = true;
-		console.error(`[desktop] 体验页没有打开。服务器地址：${publicBaseUrl() || "未写入"}`);
+		console.error(`[desktop] 体验页没有打开。服务器地址：${publicBaseUrl() || "未写入"}`, error);
+		const query = desktopFailureQuery(error);
 		try {
 			const devPage = process.env.ELECTRON_RENDERER_URL;
-			if (devPage) await win.loadURL(devPage);
-			else await win.loadFile(failurePage());
+			if (devPage) {
+				const url = new URL(devPage);
+				for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+				await win.loadURL(url.href);
+			} else {
+				await win.loadFile(failurePage(), { query });
+			}
 		} finally {
 			win.show();
 		}
@@ -168,7 +178,7 @@ async function openExperience(win: BrowserWindow): Promise<void> {
 		resourcesPath: process.resourcesPath,
 		moduleDir: import.meta.dirname,
 	});
-	const server = await startStaticServer(root);
+	const server = await startStaticServer(root, DESKTOP_PAGE_PORT);
 	staticServer = server;
 	await win.loadURL(server.url);
 	rememberApp(server.url);
@@ -186,6 +196,6 @@ app.whenReady().then(async () => {
 		await openExperience(win);
 	} catch (error) {
 		console.error(error);
-		await showFailure();
+		await showFailure(error);
 	}
 });

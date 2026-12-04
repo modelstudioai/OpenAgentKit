@@ -22,6 +22,22 @@ const TYPES: Record<string, string> = {
 	".wasm": "application/wasm",
 };
 
+export class DesktopPagePortBusyError extends Error {
+	readonly port: number;
+
+	constructor(port: number) {
+		super(`体验页端口 ${port} 已被占用。安装包的企业登录回跳需要这个固定端口。`);
+		this.name = "DesktopPagePortBusyError";
+		this.port = port;
+	}
+}
+
+/** 失败页用查询参数区分端口占用和服务器地址问题。 */
+export function desktopFailureQuery(error: unknown): Record<string, string> {
+	if (error instanceof DesktopPagePortBusyError) return { reason: "port", port: String(error.port) };
+	return { reason: "server" };
+}
+
 /** 只返回 root 内的文件。无扩展名的路径回落到 index.html，缺失的静态资源不回落。 */
 export function resolveStaticFile(root: string, requestPath: string): string | null {
 	let pathname: string;
@@ -43,7 +59,7 @@ export function resolveStaticFile(root: string, requestPath: string): string | n
 	return existsSync(index) ? index : null;
 }
 
-export function startStaticServer(root: string): Promise<{ url: string; close: () => Promise<void> }> {
+export function startStaticServer(root: string, port = 0): Promise<{ url: string; close: () => Promise<void> }> {
 	const server = createServer((request, response) => {
 		if (request.method !== "GET" && request.method !== "HEAD") {
 			response.writeHead(405);
@@ -65,8 +81,14 @@ export function startStaticServer(root: string): Promise<{ url: string; close: (
 		createReadStream(file).pipe(response);
 	});
 	return new Promise((resolvePromise, reject) => {
-		server.once("error", reject);
-		server.listen(0, "127.0.0.1", () => {
+		server.once("error", (error: NodeJS.ErrnoException) => {
+			if (error.code === "EADDRINUSE" && port !== 0) {
+				reject(new DesktopPagePortBusyError(port));
+				return;
+			}
+			reject(error);
+		});
+		server.listen(port, "127.0.0.1", () => {
 			const address = server.address();
 			if (!address || typeof address === "string") {
 				reject(new Error("静态服务没有绑定到 127.0.0.1"));

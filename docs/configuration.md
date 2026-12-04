@@ -27,7 +27,7 @@
 | `KIT_JWT_SECRET` | 空 | 否 | 可选的 JWT 身份扩展 |
 | `KIT_CORS_ORIGINS` | `http://localhost:5173,http://localhost:5174,http://localhost:5175,http://127.0.0.1:5173,http://127.0.0.1:*` | 否 | 跨域来源，逗号分隔 |
 | `KIT_PUBLIC_BASE_URL` | 空 | 否 | 服务端公开地址。留空表示与页面同源。桌面壳不读 |
-| `KIT_DESKTOP_SERVER_URL` | `http://127.0.0.1:8787` | 否 | 桌面窗口要连接的地址。不写时连本机 8787。显式填写时须为不带账号、密码、查询参数或片段的 http(s) 绝对地址。GitHub 上没有 `.env.production`，发布读取仓库变量 `KIT_DESKTOP_SERVER_URL`。变量为空时安装包连接 `http://127.0.0.1:8787`，发布继续 |
+| `KIT_DESKTOP_SERVER_URL` | `http://127.0.0.1:8787` | 否 | 桌面窗口要连接的地址。不写时连本机 8787。显式填写时须为不带账号、密码、查询参数或片段的 http(s) 绝对地址。GitHub 上没有 `.env.production`，发布读取仓库变量 `KIT_DESKTOP_SERVER_URL`。变量为空时安装包连接 `http://127.0.0.1:8787`，发布继续。安装包里的体验页固定打开 `http://127.0.0.1:47321/`，企业登录的回跳地址和 Web Origin 登记这个源 |
 | `KIT_ADMIN_TOKENS` | 空 | 否 | 追加 `<token>:<role>`，逗号分隔。`role` 为 `admin` 或 `auditor` |
 | `KIT_GATEWAY` | `auto` | 否 | `auto`、`mock` 或 `sdk`。`auto` 在有凭据时走 SDK，否则走 mock |
 | `KIT_EVAL_WORKSPACES` | 空 | 否 | 评测页可浏览的 workspace 根目录，逗号分隔 |

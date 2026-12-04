@@ -1,5 +1,12 @@
 import { join } from "node:path";
 
+/** 安装包体验页的固定回环端口。Keycloak 回跳地址和 Web Origin 按这个源登记。 */
+export const DESKTOP_PAGE_PORT = 47321;
+
+export function desktopPageUrl(): string {
+	return `http://127.0.0.1:${DESKTOP_PAGE_PORT}/`;
+}
+
 export function webDistDir(input: { packaged: boolean; resourcesPath: string; moduleDir: string }): string {
 	if (input.packaged) return join(input.resourcesPath, "web");
 	return join(input.moduleDir, "../../../web/dist");

@@ -35,10 +35,12 @@ export function createKeycloakAdmin(file) {
 }
 
 function newOidcClient({ clientId, audience, webPort }) {
-	const origins = [...new Set([webPort, 5175])].flatMap((port) => [
-		`http://localhost:${port}`,
-		`http://127.0.0.1:${port}`,
-	]);
+	// 安装包体验页固定源，与 apps/desktop/src/main/paths.ts 的 DESKTOP_PAGE_PORT 一致。
+	const desktopOrigin = "http://127.0.0.1:47321";
+	const origins = [
+		...[...new Set([webPort, 5175])].flatMap((port) => [`http://localhost:${port}`, `http://127.0.0.1:${port}`]),
+		desktopOrigin,
+	];
 	return {
 		clientId,
 		protocol: "openid-connect",

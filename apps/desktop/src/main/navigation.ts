@@ -38,6 +38,12 @@ export function createNavigationPolicy(appOrigin: () => string) {
 		reset() {
 			oidcActive = false;
 		},
+		/** HTTP 302 不经过 will-navigate。导航落到体验页后结束本轮授权。 */
+		landed(url: string) {
+			const origin = appOrigin();
+			const current = parseUrl(url);
+			if (origin && current?.origin === origin) oidcActive = false;
+		},
 		main(currentUrl: string, targetUrl: string): MainNavigationDecision {
 			const target = parseUrl(targetUrl);
 			if (!target) return "deny";
