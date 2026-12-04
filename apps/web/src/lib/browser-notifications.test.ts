@@ -1,5 +1,57 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { requestCompletionNotificationPermission, showCompletionNotification } from "./browser-notifications.ts";
+import {
+	createTurnCompletionTracker,
+	requestCompletionNotificationPermission,
+	showCompletionNotification,
+} from "./browser-notifications.ts";
+
+describe("会话完成通知的运行时长", () => {
+	afterEach(() => vi.restoreAllMocks());
+
+	it.each([
+		[299_999, false],
+		[300_000, false],
+		[300_001, true],
+	])("运行 %i 毫秒后正常完成，通知为 %s", (elapsedMs, shouldNotify) => {
+		const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+		const observe = createTurnCompletionTracker();
+		observe("session-1", "running");
+		clock.mockReturnValue(elapsedMs);
+		expect(observe("session-1", "running").shouldNotify).toBe(false);
+		expect(observe("session-1", "idle")).toMatchObject({ completed: true, shouldNotify });
+		expect(observe("session-1", "idle").shouldNotify).toBe(false);
+	});
+
+	it.each([
+		[179_999, false],
+		[180_001, true],
+	])("等待审批后再运行 %i 毫秒，通知为 %s", (resumedMs, shouldNotify) => {
+		const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+		const observe = createTurnCompletionTracker();
+		observe("session-1", "running");
+		clock.mockReturnValue(120_000);
+		observe("session-1", "requires_action");
+		clock.mockReturnValue(720_000);
+		observe("session-1", "running");
+		clock.mockReturnValue(720_000 + resumedMs);
+		expect(observe("session-1", "idle")).toMatchObject({ completed: true, shouldNotify });
+	});
+
+	it("切换会话后重新计时，停止后的 idle 不算完成", () => {
+		const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+		const observe = createTurnCompletionTracker();
+		observe("session-1", "running");
+		clock.mockReturnValue(600_000);
+		observe("session-2", "running");
+		clock.mockReturnValue(600_001);
+		expect(observe("session-2", "idle")).toMatchObject({ completed: true, shouldNotify: false });
+
+		observe("session-2", "running");
+		clock.mockReturnValue(1_200_000);
+		observe("session-2", "stopping");
+		expect(observe("session-2", "idle")).toMatchObject({ completed: false, shouldNotify: false });
+	});
+});
 
 class FakeNotification {
 	static permission: NotificationPermission = "default";

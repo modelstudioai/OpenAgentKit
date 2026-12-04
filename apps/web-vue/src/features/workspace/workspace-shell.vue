@@ -35,6 +35,7 @@ import { computed, defineComponent, nextTick, onScopeDispose, ref, type VNode, w
 import { useTranslation } from "../../i18n/index.ts";
 import type { Branding } from "../../lib/branding.ts";
 import {
+	createTurnCompletionTracker,
 	requestCompletionNotificationPermission,
 	showCompletionNotification,
 } from "../../lib/browser-notifications.ts";
@@ -172,26 +173,26 @@ const searchPage = computed<SessionSidebarPage | null>(() => {
 	};
 });
 
-watch([sessionId, () => chat.phase.value], (next, prev) => {
-	const [currentSession, phase] = next;
-	const [previousSession, previousPhase] = prev;
-	if (previousSession !== currentSession) {
-		completedSessionId.value = null;
-		return;
-	}
-	if (phase === "running") completedSessionId.value = null;
-	else if (phase === "idle" && (previousPhase === "running" || previousPhase === "requires_action")) {
-		completedSessionId.value = currentSession;
-		showCompletionNotification({
-			title: t("chat:notification.completedTitle", {
-				name: currentAgent.value?.display_name ?? props.branding.productName,
-			}),
-			body: t("chat:notification.completedBody"),
-			tag: currentSession ?? "kit-chat",
-			...(props.branding.logoUrl ? { icon: props.branding.logoUrl } : {}),
-		});
-	}
-});
+const observeCompletion = createTurnCompletionTracker();
+watch(
+	[sessionId, chat.phase],
+	([id, phase]) => {
+		const { changedSession, completed, shouldNotify } = observeCompletion(id, phase);
+		if (changedSession || phase === "running") completedSessionId.value = null;
+		else if (completed) completedSessionId.value = id;
+		if (shouldNotify) {
+			showCompletionNotification({
+				title: t("chat:notification.completedTitle", {
+					name: currentAgent.value?.display_name ?? props.branding.productName,
+				}),
+				body: t("chat:notification.completedBody"),
+				tag: id ?? "kit-chat",
+				...(props.branding.logoUrl ? { icon: props.branding.logoUrl } : {}),
+			});
+		}
+	},
+	{ immediate: true },
+);
 watch(
 	() => props.branding.logoUrl,
 	() => (brandLogoFailed.value = false),

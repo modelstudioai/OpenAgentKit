@@ -33,7 +33,11 @@ import { PlazaView } from "./features/plaza/plaza-view.tsx";
 import { QuotaBanner } from "./features/usage/quota-banner.tsx";
 import { UsageView } from "./features/usage/usage-view.tsx";
 import { type Branding, DEFAULT_BRAND_PRODUCT_NAME } from "./lib/branding.ts";
-import { requestCompletionNotificationPermission, showCompletionNotification } from "./lib/browser-notifications.ts";
+import {
+	createTurnCompletionTracker,
+	requestCompletionNotificationPermission,
+	showCompletionNotification,
+} from "./lib/browser-notifications.ts";
 import { createArtifactHost, resolveHostCapabilities } from "./lib/host.ts";
 import { createArtifactPoller, loadSessionArtifacts, mergeArtifacts } from "./lib/session-artifacts.ts";
 import { type NavigateFn, useRoute } from "./lib/use-route.ts";
@@ -223,19 +227,12 @@ function ChatView({
 	// 回合收敛瞬间在打开行点亮「已完成」标记，点击侧栏任意行即消失（纯前端：索引终态只有 idle，
 	// 没有完成语义）。只有停留观察的回合才收得到完成事件；跨会话切换的快照拼接不构成迁移。
 	const [completedSessionId, setCompletedSessionId] = useState<string | null>(null);
-	const lastPhaseRef = useRef<{ sessionId: string | null; phase: string }>({ sessionId: null, phase: "idle" });
+	const [observeCompletion] = useState(createTurnCompletionTracker);
 	useEffect(() => {
-		const prev = lastPhaseRef.current;
-		lastPhaseRef.current = { sessionId, phase: chat.phase };
-		// 切换会话即清完成标记：标记只属于停留观察的那一轮。
-		if (prev.sessionId !== sessionId) {
-			setCompletedSessionId(null);
-			return;
-		}
-		if (chat.phase === "running") setCompletedSessionId(null);
-		else if (chat.phase === "idle" && (prev.phase === "running" || prev.phase === "requires_action")) {
-			setCompletedSessionId(sessionId);
-			// 与侧栏「已完成」共用同一相位收敛判定：HTTP 成功/断流、用户停止和失败都不算完成。
+		const { changedSession, completed, shouldNotify } = observeCompletion(sessionId, chat.phase);
+		if (changedSession || chat.phase === "running") setCompletedSessionId(null);
+		else if (completed) setCompletedSessionId(sessionId);
+		if (shouldNotify) {
 			showCompletionNotification({
 				title: t("notification.completedTitle", { name: agent?.display_name ?? branding.productName }),
 				body: t("notification.completedBody"),
@@ -243,7 +240,7 @@ function ChatView({
 				...(branding.logoUrl ? { icon: branding.logoUrl } : {}),
 			});
 		}
-	}, [sessionId, chat.phase, t, agent, branding]);
+	}, [observeCompletion, sessionId, chat.phase, t, agent, branding]);
 	// 会话切换或回到新会话态时重置输入框草稿；首次建会话（null→id）不清，发送失败后草稿仍可重试。
 	const lastSessionRef = useRef<string | null>(null);
 	useEffect(() => {
