@@ -9,8 +9,18 @@
 | `apps/web-vue` | 纯静态 CSR | 浏览器 | 体验页 Vue 3 平行实现；先做参考实现，暂不进发布产物 |
 | `apps/console` | 纯静态 CSR | 浏览器 | 管理端 |
 | `apps/storybook` | Next.js 静态导出（`out/`） | 构建使用 Node ≥24；部署为静态托管 | Fumadocs 文档站与组件预览 |
+| `apps/desktop` | Electron 45 安装包 | Electron 自带的 Node 24 | 只套用户端。打 Release 时从仓库根 `.env.production` 编译服务器地址；GitHub 上改读仓库变量 |
 
-体验页采用 CSR，构建产物可独立静态部署。
+体验页采用 CSR，构建产物可独立静态部署。桌面安装包把这份静态产物放在 `http://127.0.0.1:47321/` 上打开，
+preload 写入构建时的 `KIT_DESKTOP_SERVER_URL`。开发窗口读取仓库根 `.env.development` 的同一键，
+打安装包只读取仓库根 `.env.production`。文件不存在时才接受环境变量。未设置时连接 `http://127.0.0.1:8787`，不回落到另一份文件。
+GitHub 发布没有这份被忽略的生产文件，读取仓库变量 `KIT_DESKTOP_SERVER_URL`。变量为空时安装包连接 `http://127.0.0.1:8787`，发布继续。
+服务端和管理端不进安装包。安装包为 Windows x64 exe、Mac Intel dmg 和 Mac M 系列 dmg。
+默认 `pnpm dev` 不启动桌面壳。服务端和体验页已在跑时，用 `pnpm dev:desktop` 只开窗口。
+macOS 上这条命令会先补齐缺失的 Electron 二进制，再给没有签名的开发用 Electron 做临时 ad-hoc 签名，否则系统会立刻杀掉窗口。
+企业登录的授权和回跳留在发起登录的窗口，授权页可以返回体验页。HTTP 302 回到体验页后结束本轮授权。普通 http(s) 外链交给系统浏览器，其他协议拒绝。PDF 和图片在沙箱窗口里预览。安装包的企业登录回跳和 Web Origin 登记 `http://127.0.0.1:47321`。
+一起启动用 `pnpm dev server web desktop`。根目录 `pnpm build` 不编译桌面壳，编译桌面壳用
+`pnpm build:desktop`。决定见 ADR-0033。
 
 本地 `pnpm start:dev` 由 `scripts/start.mjs` 提供首次配置引导。`.env.development` 与旧 `.env` 都不存在时，
 选择 Mock 或真实百炼，生成 32 字节随机管理员令牌，并从 `.env.example` 创建权限为 `0600` 的
@@ -342,7 +352,7 @@ Turbopack 编译进程的临时监听端口；文档站自身的开发及默认�
 
 ## Server 内部结构
 
-上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.10.0`，由精确版本与
+上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.11.0`，由精确版本与
 `pnpm-lock.yaml` integrity 锁定，不再依赖仓库内归档或修改 SDK 编译 chunk。
 server 仅使用 SDK 公开导出，浏览器仍只消费安全的 session-events 子入口。
 

@@ -420,7 +420,7 @@ import type { ChatProvider } from "@openagentkit/sdk/providers";
 | `toolApprovals` | 是 | `(sessionId: string) => Promise<ToolApprovalsResponse>` |
 | `submitToolApproval` | 是 | `(sessionId: string, decision: ToolApprovalDecision) => Promise<SendMessageResponse>` |
 
-<!-- source-sha256: 321c50f154d11300f499af0247a896a9daf157504c052cc59f1694d636ade6df; doc-sha256: c1f8643aef8e7a1223d1532f9ac682e3a9a43886e780333ebdf3ee024cebe717 -->
+<!-- source-sha256: 321c50f154d11300f499af0247a896a9daf157504c052cc59f1694d636ade6df; doc-sha256: 2880ad06449f8ee03d21516df73b495847ca615bef06d20c50da0bdc296bace0 -->
 
 ## ChatToolApproval
 

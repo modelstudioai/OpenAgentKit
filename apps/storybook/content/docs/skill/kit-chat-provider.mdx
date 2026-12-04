@@ -223,7 +223,7 @@ export function createRawBailianProvider(config: BackendConfig) {
 
 原始事件累计由 SDK 的 `@openagentpack/sdk/session-events` 公开子入口完成。
 Kit 处理订阅、历史与状态投影，不复制 SDK 内部累加器。仓库精确依赖 npm 正式发布的
-`@openagentpack/sdk@0.10.0`，并由 `pnpm-lock.yaml` integrity 锁定包内容。
+`@openagentpack/sdk@0.11.0`，并由 `pnpm-lock.yaml` integrity 锁定包内容。
 该浏览器入口提供 `SessionEvent` 与 `createBailianSessionEventNormalizer`；该版本也提供
 服务端线程查询接口 `listSessionThreads` 与 `listSessionThreadEvents`。
 正式版本可安装不代表真实 Cloud 联调通过；依赖升级后仍需核对公开导出并运行

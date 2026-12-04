@@ -24,5 +24,9 @@ export default {
 	},
 	appTitle: "OpenAgentKit Workspace",
 	bootstrapFailed: "Unable to load the service configuration",
+	serverUnreachableHeading: "Can't reach the server",
+	serverUnreachableBody: "The window stays open. Retry after the server is back.",
+	serverUnreachableAddress: "Server: {{address}}",
+	serverAddressFixed: "This address was set at build time and can't be changed in the window.",
 	loading: "Loading…",
 };

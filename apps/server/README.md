@@ -82,7 +82,8 @@ node apps/server/dist/bin.js
 | `KIT_CORS_ORIGINS` | 本地开发来源 | 跨域白名单，支持 `http://127.0.0.1:*` loopback 通配 |
 | `KIT_EVAL_WORKSPACES` | 空 | 管理端评测浏览的 workspace 根目录，逗号分隔 |
 
-完整配置与限制参数见 `src/config.ts` 与根 `.env.example`。凭据不会下发浏览器，也不会写进日志。
+变量放在哪一份文件、桌面壳如何读取公开地址，见 [配置文件说明](../../docs/configuration.md)。
+限制参数见 `src/config.ts` 与根 `.env.example`。凭据不会下发浏览器，也不会写进日志。
 `.env.example` 只作为模板，启动时不读取。
 
 ### 接入已有 Keycloak
@@ -105,10 +106,11 @@ issuer。部署说明见 [Keycloak Docker 快速开始](https://www.keycloak.org
 
 1. 创建 `kit` Realm 和 `kit-web` OpenID Connect 客户端。关闭 Client authentication，
    启用 Standard flow 和 PKCE S256，关闭 Direct access grants 与 Implicit flow。
-2. 客户端的 Valid redirect URIs 填写体验页的准确地址，含路径，省略查询和片段，本地默认
-   `http://127.0.0.1:5173/`。Web Origins 填写同一体验页的源（如
-   `http://127.0.0.1:5173`），同时在 Kit 的 `KIT_CORS_ORIGINS` 放行部署的 Web 和
-   Console 源。Keycloak 默认用 RS256，使用包含 `sub`、`jti` 和 `azp` 的常规 JWT access token。
+2. 客户端的 Valid redirect URIs 填写体验页的准确地址，含路径，省略查询和片段。浏览器体验页按实际源登记，
+   本地默认同时包含 `http://127.0.0.1:5173/` 和 `http://localhost:5173/`。桌面安装包固定为
+   `http://127.0.0.1:47321/`。Web Origins 填写对应源，安装包是 `http://127.0.0.1:47321`。
+   同时在 Kit 的 `KIT_CORS_ORIGINS` 放行部署的 Web 和 Console 源。安装包访问本机 Kit 时，默认跨域名单已包含
+   `http://127.0.0.1:*`。Keycloak 默认用 RS256，使用包含 `sub`、`jti` 和 `azp` 的常规 JWT access token。
 3. 为客户端添加 Audience mapper。将 Included Custom Audience 设置为 `kit-api`，
    开启 Add to access token，关闭 Add to ID token。
 4. 在开发配置 `.env.development` 或生产配置 `.env.production` 中填写这三项并重启 Kit Server：
@@ -138,7 +140,8 @@ issuer。部署说明见 [Keycloak Docker 快速开始](https://www.keycloak.org
 macOS / Linux 的开发入口在未指定外部 Realm 时准备本地 Keycloak。
 Keycloak 监听 `127.0.0.1:8180`，自动创建缺失的 `kit` Realm 和 `kit-web` 客户端。
 客户端使用 PKCE S256 与 `kit-api` audience。Web 与本地 Keycloak 共用 `KIT_WEB_DEV_PORT`，
-React 体验页默认使用 5173，Vue 体验页使用 5175。两端均登记 localhost 与 127.0.0.1 的精确回跳地址。端口被占用时 Web 启动会报错，
+React 体验页默认使用 5173，Vue 体验页使用 5175。两端均登记 localhost 与 127.0.0.1 的精确回跳地址。桌面安装包另外登记
+`http://127.0.0.1:47321/` 和 Web Origin `http://127.0.0.1:47321`。端口被占用时 Web 启动会报错，
 可在 `.env.development` 或启动命令中指定其他端口。首次启动会登记对应地址，后续启动也会补齐已有本地客户端
 的回跳地址和 Web Origin。
 

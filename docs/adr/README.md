@@ -37,3 +37,4 @@
 | [0030](./0030-chat-ui-npm-package.md) | chat-ui 以 npm 整包发布：单包公共 npm、零 SDK runtime 依赖，copy-in 并存 |
 | [0031](./0031-one-way-capability-parity.md) | 业务侧能力单向对齐开源侧：业务侧功能集 ⊆ 开源侧功能集 |
 | [0032](./0032-keycloak-member-oidc.md) | 员工端固定提供成员密码和 Keycloak 企业登录，OIDC 令牌显式绑定已有成员（见状态更新） |
+| [0033](./0033-desktop-user-shell-release.md) | 桌面壳只套用户端；地址在构建时写入；Windows exe 与两份 Mac dmg |

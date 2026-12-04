@@ -45,7 +45,9 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
    和 PKCE S256，以授权码流程登录。关闭 Client authentication、Direct access grants
    和 Implicit flow。
 2. 将体验页实际访问的协议、域名、端口与路径登记到 Valid redirect URIs，Web Origins
-   配置对应的源。前端与 Kit Server 跨域部署时，在 `KIT_CORS_ORIGINS` 放行实际的
+   配置对应的源。桌面安装包的体验页固定为 `http://127.0.0.1:47321/`，Valid redirect URIs
+   增加这一条，Web Origins 增加 `http://127.0.0.1:47321`。开发窗口使用体验页自己的地址，
+   例如 `http://localhost:5173/`。前端与 Kit Server 跨域部署时，在 `KIT_CORS_ORIGINS` 放行实际的
    Web 和 Console 源。
 3. 添加 Audience mapper，在 Included Custom Audience 填入 `kit-api`，并启用
    Add to access token。使用 Kit 支持的 RS256 签名 JWT access token。
@@ -86,7 +88,7 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
 | 表现 | 核对点 |
 | --- | --- |
 | 首次启动停在下载或 Java 探测 | 核对 GitHub 下载连接、`curl`、`tar` 与 Java 路径。已有发行包可通过 `KIT_KEYCLOAK_HOME` 复用。 |
-| 登录页提示回跳地址无效 | 比较浏览器实际地址和 Valid redirect URIs，包括 `localhost` 与 `127.0.0.1` 的差异。本地 React 端口可通过 `KIT_WEB_DEV_PORT` 调整，重启后会补齐本地回跳地址。 |
+| 登录页提示回跳地址无效 | 比较浏览器实际地址和 Valid redirect URIs，包括 `localhost` 与 `127.0.0.1` 的差异。本地 React 端口可通过 `KIT_WEB_DEV_PORT` 调整，重启后会补齐本地回跳地址。安装包核对 `http://127.0.0.1:47321/`，不要写成 localhost 或当次启动分配的端口。 |
 | `403 member_not_bound` | 核对当前 issuer 和 Keycloak 用户的 `sub`，在 Console 绑定正确的 Kit 成员。 |
 | 员工 API 返回 `401` | 核对 access token 的有效期、`iss`、`aud` 和 `azp`。`aud` 应包含 Kit API 受众，`azp` 应为 Kit Web 客户端。换绑后重新登录。 |
 | 获取公钥失败或返回可重试 `502 provider_error` | 从 Kit Server 运行环境检查 issuer 下的 `/protocol/openid-connect/certs` 是否可访问。 |

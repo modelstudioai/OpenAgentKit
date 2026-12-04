@@ -6,12 +6,13 @@
 ## 阅读顺序
 
 1. [`architecture.md`](./architecture.md)：进程、分层、依赖方向与数据流。
-2. [`repository-layout.md`](./repository-layout.md)：源码与测试放置规则。
-3. [`interfaces.md`](./interfaces.md)：跨层接口与后端 op 对照表。
-4. [`protocol.md`](./protocol.md)：SSE 帧、重连、去重、错误模型与确认令牌。
-5. [`validation.md`](./validation.md)：测试分层、门禁与真实 Cloud 规则。
-6. [`adr/`](./adr/)：已接受的架构决策与背景。
-7. [`research/`](./research/)：Provider/SDK 公开合同与上游 API 证据。
+2. [`configuration.md`](./configuration.md)：仓库根 `.env.development` 与 `.env.production` 的读取规则和变量。
+3. [`repository-layout.md`](./repository-layout.md)：源码与测试放置规则。
+4. [`interfaces.md`](./interfaces.md)：跨层接口与后端 op 对照表。
+5. [`protocol.md`](./protocol.md)：SSE 帧、重连、去重、错误模型与确认令牌。
+6. [`validation.md`](./validation.md)：测试分层、门禁与真实 Cloud 规则。
+7. [`adr/`](./adr/)：已接受的架构决策与背景。
+8. [`research/`](./research/)：Provider/SDK 公开合同与上游 API 证据。
 
 开发工作流 Skill：[`skills/react-to-vue/SKILL.md`](./skills/react-to-vue/SKILL.md)，
 用于按 L2 等价标准把 React 组件或页面移植到 Vue 3（贡献者工具，不是
