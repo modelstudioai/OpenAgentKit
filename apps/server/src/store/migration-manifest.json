@@ -195,5 +195,10 @@
   {
     "id": "044_update_kit_admin_sessions_eb1e3112",
     "source": "version"
+  },
+  {
+    "id": "045_member_account_types",
+    "source": "version",
+    "steps": true
   }
 ]

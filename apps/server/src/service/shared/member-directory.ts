@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import { KitError, type MembersPage, type MembersQuery, type MemberView } from "@openagentkit/sdk/protocol";
-import { KitMembersEntity } from "../../entity/tables/kit-members.entity.ts";
+import { type KitAccountType, KitMembersEntity } from "../../entity/tables/kit-members.entity.ts";
 import { StoreDatabase } from "../../store/database.ts";
 import { likePattern } from "../../store/sql.ts";
 
@@ -57,7 +57,10 @@ function readCursor(token: string | undefined, search: string): Cursor | undefin
 export class MemberDirectoryService {
 	constructor(@Inject(StoreDatabase) private readonly db: StoreDatabase) {}
 
-	async createOidc(profile: { preferredUsername?: string; displayName?: string; email?: string }): Promise<MemberView> {
+	async createOidc(
+		profile: { preferredUsername?: string; displayName?: string; email?: string },
+		type: KitAccountType,
+	): Promise<MemberView> {
 		const preferred = profile.preferredUsername?.trim().toLowerCase();
 		let username = preferred && /^[a-z0-9][a-z0-9_.-]{2,31}$/.test(preferred) ? preferred : undefined;
 		const now = new Date().toISOString();
@@ -76,8 +79,8 @@ export class MemberDirectoryService {
 			if (
 				await this.db.insertEntityIfAbsent(
 					KitMembersEntity,
-					{ ...member, email: member.email ?? null, password_hash: null },
-					["username"],
+					{ ...member, type, email: member.email ?? null, password_hash: null },
+					["type", "username"],
 				)
 			)
 				return member;
@@ -89,7 +92,7 @@ export class MemberDirectoryService {
 	async findById(memberId: string): Promise<MemberView | null> {
 		const row = (await this.db.read((manager) =>
 			manager.findOne(KitMembersEntity, {
-				where: { member_id: memberId },
+				where: { member_id: memberId, type: "member" },
 				select: MEMBER_COLUMNS,
 			}),
 		)) as MemberRow | null;
@@ -100,7 +103,7 @@ export class MemberDirectoryService {
 	async findCredentials(username: string): Promise<{ member: MemberView; passwordHash: string } | null> {
 		const row = (await this.db.read((manager) =>
 			manager.findOne(KitMembersEntity, {
-				where: { username, auth_type: "local" },
+				where: { username, type: "member", auth_type: "local" },
 				select: { ...MEMBER_COLUMNS, password_hash: true },
 			}),
 		)) as (MemberRow & { password_hash: string | null }) | null;
@@ -118,7 +121,8 @@ export class MemberDirectoryService {
 			const query = manager
 				.createQueryBuilder(KitMembersEntity, "member")
 				.select(Object.keys(MEMBER_COLUMNS).map((column) => `member.${column}`))
-				.where(
+				.where({ type: "member" })
+				.andWhere(
 					"(LOWER(member.username) LIKE LOWER(:pattern) ESCAPE '!' OR LOWER(member.display_name) LIKE LOWER(:pattern) ESCAPE '!')",
 					{ pattern },
 				);

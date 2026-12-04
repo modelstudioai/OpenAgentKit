@@ -211,6 +211,7 @@ export class MemberAuthService {
 			const bound = await this.db.read((manager) =>
 				manager.existsBy(KitOidcMemberBindingsEntity, {
 					subject_key: oidc_subject_key,
+					type: "member",
 					member_id: session.member_id,
 					bound_at: oidc_bound_at,
 					...(access?.oidcIssuer ? { issuer_key: digest(access.oidcIssuer) } : {}),

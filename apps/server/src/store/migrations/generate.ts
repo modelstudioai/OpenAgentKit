@@ -133,7 +133,8 @@ function typescriptArtifact(program: MigrationProgram) {
 			({ name, before, after }) =>
 				`{name:${JSON.stringify(name)},before:${reference(before)},after:${reference(after)}}`,
 		);
-		return `{sql:${JSON.stringify(step.sql)},changes:[${changes.join(",")}]}`;
+		const drops = step.constraintDrops ? `,constraintDrops:${JSON.stringify(step.constraintDrops)}` : "";
+		return `{sql:${JSON.stringify(step.sql)},changes:[${changes.join(",")}]${drops}}`;
 	}
 	function renderMigrations(migrations: Migration[]) {
 		return migrations

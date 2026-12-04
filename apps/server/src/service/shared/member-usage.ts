@@ -461,7 +461,7 @@ export class MemberUsageService {
 				.addSelect("m.username", "member_username")
 				.innerJoin(CatalogAgentsEntity, "c", "c.id = u.catalog_entry_id")
 				.innerJoin(KitTemplateListingsEntity, "l", "l.catalog_id = c.id")
-				.innerJoin(KitMembersEntity, "m", "m.member_id = u.member_id")
+				.innerJoin(KitMembersEntity, "m", "m.member_id = u.member_id AND m.type = 'member'")
 				.andWhere("l.template_id = :templateId", { templateId })
 				.getRawMany<SessionUsageSnapshot & { member_display_name: string; member_username: string }>(),
 		);

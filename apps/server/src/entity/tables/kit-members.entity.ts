@@ -1,14 +1,22 @@
-import { Check, Column, Entity, Index } from "typeorm";
+import { Check, Column, Entity, Index, Unique } from "typeorm";
+
+export type KitAccountType = "member" | "admin";
 
 @Entity("kit_members")
 @Index("idx_members_created", ["created_at", "member_id"])
+@Unique(["type", "username"])
+@Unique(["member_id", "type"])
 @Check("(auth_type = 'local' AND password_hash IS NOT NULL) OR (auth_type = 'oidc' AND password_hash IS NULL)")
 @Check("status = 'active'")
+@Check("type IN ('member', 'admin')")
 export class KitMembersEntity {
 	@Column({ type: "text", primary: true, nullable: true })
 	declare member_id: string | null;
 
-	@Column({ type: "text", unique: true, collation: "NOCASE" })
+	@Column("varchar", { length: 16, default: "member" })
+	declare type: KitAccountType;
+
+	@Column({ type: "text", collation: "NOCASE" })
 	declare username: string;
 
 	@Column("text")

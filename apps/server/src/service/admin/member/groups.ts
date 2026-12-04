@@ -206,7 +206,7 @@ export class GroupService {
 	}
 
 	private async requireMember(memberId: string) {
-		if (!(await this.db.read((manager) => manager.existsBy(KitMembersEntity, { member_id: memberId }))))
+		if (!(await this.db.read((manager) => manager.existsBy(KitMembersEntity, { member_id: memberId, type: "member" }))))
 			throw new KitError("not_found", "成员不存在");
 	}
 
@@ -319,7 +319,8 @@ export class GroupService {
 				.leftJoin(KitGroupMembersEntity, "link", "link.member_id = m.member_id AND link.group_id = :groupId", {
 					groupId,
 				})
-				.where("(LOWER(m.username) LIKE :pattern ESCAPE '!' OR LOWER(m.display_name) LIKE :pattern ESCAPE '!')", {
+				.where({ type: "member" })
+				.andWhere("(LOWER(m.username) LIKE :pattern ESCAPE '!' OR LOWER(m.display_name) LIKE :pattern ESCAPE '!')", {
 					pattern: likePattern(search),
 				})
 				.orderBy("m.created_at", "DESC")

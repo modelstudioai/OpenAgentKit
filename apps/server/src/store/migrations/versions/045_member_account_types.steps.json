@@ -1,0 +1,75 @@
+{
+  "sqliteRebuild": true,
+  "steps": [
+    {
+      "kind": "ddl",
+      "sqlite": "CREATE TABLE kit_members_account_types (member_id TEXT PRIMARY KEY, type VARCHAR(16) NOT NULL DEFAULT 'member', username TEXT COLLATE NOCASE NOT NULL, display_name TEXT NOT NULL, email TEXT, auth_type TEXT NOT NULL, status TEXT NOT NULL, password_hash TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (type,username), UNIQUE (member_id,type), CHECK ((auth_type = 'local' AND password_hash IS NOT NULL) OR (auth_type = 'oidc' AND password_hash IS NULL)), CHECK (status = 'active'), CHECK (type IN ('member','admin'))); INSERT INTO kit_members_account_types (type,member_id,username,display_name,email,auth_type,status,password_hash,created_at,updated_at) SELECT 'member',member_id,username,display_name,email,auth_type,status,password_hash,created_at,updated_at FROM kit_members; DROP TABLE kit_members; ALTER TABLE kit_members_account_types RENAME TO kit_members; CREATE INDEX idx_members_created ON kit_members (created_at,member_id);",
+      "mysql": "ALTER TABLE `kit_members` ADD COLUMN `type` VARCHAR(16) NOT NULL DEFAULT 'member', DROP INDEX `username`, ADD UNIQUE (`type`,`username`), ADD UNIQUE (`member_id`,`type`), ADD CHECK (`type` IN ('member','admin'));",
+      "postgres": "ALTER TABLE \"kit_members\" ADD COLUMN \"type\" VARCHAR(16) NOT NULL DEFAULT 'member', DROP CONSTRAINT \"kit_members_username_key\", ADD UNIQUE (\"type\",\"username\"), ADD UNIQUE (\"member_id\",\"type\"), ADD CHECK (\"type\" IN ('member','admin'));",
+      "constraintDrops": {
+        "mysql": [
+          {
+            "table": "kit_members",
+            "name": "username",
+            "kind": "unique",
+            "columns": [
+              "username"
+            ]
+          }
+        ],
+        "postgres": [
+          {
+            "table": "kit_members",
+            "name": "kit_members_username_key",
+            "kind": "unique",
+            "columns": [
+              "username"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "ddl",
+      "sqlite": "CREATE TABLE kit_oidc_bindings_account_types (subject_key TEXT NOT NULL, type VARCHAR(16) NOT NULL DEFAULT 'member', issuer_key TEXT NOT NULL, member_id TEXT, subject TEXT NOT NULL, bound_at TEXT NOT NULL, onboarding_token_hash TEXT, PRIMARY KEY (subject_key,type), UNIQUE (issuer_key,member_id), CHECK (type IN ('member','admin'))); INSERT INTO kit_oidc_bindings_account_types (subject_key,type,issuer_key,member_id,subject,bound_at,onboarding_token_hash) SELECT subject_key,'member',issuer_key,member_id,subject,bound_at,onboarding_token_hash FROM kit_oidc_member_bindings; DROP TABLE kit_oidc_member_bindings; ALTER TABLE kit_oidc_bindings_account_types RENAME TO kit_oidc_member_bindings;",
+      "mysql": "ALTER TABLE `kit_oidc_member_bindings` DROP FOREIGN KEY `kit_oidc_member_bindings_ibfk_1`, DROP INDEX `idx_oidc_member_bindings_member`, ADD COLUMN `type` VARCHAR(16) NOT NULL DEFAULT 'member', DROP PRIMARY KEY, ADD PRIMARY KEY (`subject_key`,`type`), ADD CHECK (`type` IN ('member','admin'));",
+      "postgres": "ALTER TABLE \"kit_oidc_member_bindings\" DROP CONSTRAINT \"kit_oidc_member_bindings_member_id_fkey\", ADD COLUMN \"type\" VARCHAR(16) NOT NULL DEFAULT 'member', DROP CONSTRAINT \"kit_oidc_member_bindings_pkey\", ADD PRIMARY KEY (\"subject_key\",\"type\"), ADD CHECK (\"type\" IN ('member','admin'));",
+      "constraintDrops": {
+        "mysql": [
+          {
+            "table": "kit_oidc_member_bindings",
+            "name": "kit_oidc_member_bindings_ibfk_1",
+            "kind": "foreignKey",
+            "columns": [
+              "member_id"
+            ]
+          }
+        ],
+        "postgres": [
+          {
+            "table": "kit_oidc_member_bindings",
+            "name": "kit_oidc_member_bindings_member_id_fkey",
+            "kind": "foreignKey",
+            "columns": [
+              "member_id"
+            ]
+          },
+          {
+            "table": "kit_oidc_member_bindings",
+            "name": "kit_oidc_member_bindings_pkey",
+            "kind": "primary",
+            "columns": [
+              "subject_key"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "ddl",
+      "sqlite": "CREATE TABLE kit_oidc_bindings_account_fk (subject_key TEXT NOT NULL, type VARCHAR(16) NOT NULL DEFAULT 'member', issuer_key TEXT NOT NULL, member_id TEXT, subject TEXT NOT NULL, bound_at TEXT NOT NULL, onboarding_token_hash TEXT, PRIMARY KEY (subject_key,type), UNIQUE (issuer_key,member_id), CHECK (type IN ('member','admin')), FOREIGN KEY (member_id,type) REFERENCES kit_members (member_id,type)); INSERT INTO kit_oidc_bindings_account_fk (subject_key,type,issuer_key,member_id,subject,bound_at,onboarding_token_hash) SELECT subject_key,type,issuer_key,member_id,subject,bound_at,onboarding_token_hash FROM kit_oidc_member_bindings; DROP TABLE kit_oidc_member_bindings; ALTER TABLE kit_oidc_bindings_account_fk RENAME TO kit_oidc_member_bindings;",
+      "mysql": "ALTER TABLE `kit_oidc_member_bindings` ADD INDEX `idx_oidc_member_bindings_member` (`member_id`,`type`), ADD FOREIGN KEY (`member_id`,`type`) REFERENCES `kit_members` (`member_id`,`type`);",
+      "postgres": "ALTER TABLE \"kit_oidc_member_bindings\" ADD FOREIGN KEY (\"member_id\",\"type\") REFERENCES \"kit_members\" (\"member_id\",\"type\");"
+    }
+  ]
+}

@@ -281,6 +281,62 @@ it("SQLite 从 034 升级，保留本地凭据和原绑定并支持撤权记录"
 	}
 });
 
+const beforeAccountTypes = "044_update_kit_admin_sessions_eb1e3112";
+
+async function checkAccountTypeUpgrade(db: MigrationConnection, migrate: () => Promise<void>) {
+	const account = (id: string, type?: "admin") =>
+		db.execute(
+			`INSERT INTO kit_members (member_id,username,display_name,auth_type,status,created_at,updated_at${type ? ",type" : ""})
+		VALUES (?, 'shared', '同名账号', 'oidc', 'active', '2026-01-01', '2026-01-01'${type ? ", 'admin'" : ""})`,
+			id,
+		);
+	const bind = (key: string, memberId: string | null, issuer = "issuer") =>
+		db.execute(
+			"INSERT INTO kit_oidc_member_bindings (subject_key,issuer_key,member_id,subject,bound_at) VALUES (?,?,?,'sub','2026-01-01')",
+			key,
+			issuer,
+			memberId,
+		);
+	await account("employee");
+	await bind("shared-subject", "employee");
+	await bind("revoked-subject", null);
+	await migrate();
+	expect(await db.rows("SELECT member_id,type FROM kit_members")).toEqual([{ member_id: "employee", type: "member" }]);
+	expect(await db.rows("SELECT subject_key,member_id,type FROM kit_oidc_member_bindings ORDER BY subject_key")).toEqual(
+		[
+			{ subject_key: "revoked-subject", member_id: null, type: "member" },
+			{ subject_key: "shared-subject", member_id: "employee", type: "member" },
+		],
+	);
+	await account("administrator", "admin");
+	await expect(account("another-employee")).rejects.toThrow();
+	await expect(bind("shared-subject", null)).rejects.toThrow();
+	const adminBinding = (key: string, memberId: string) =>
+		db.execute(
+			"INSERT INTO kit_oidc_member_bindings (subject_key,type,issuer_key,member_id,subject,bound_at) VALUES (?,'admin','issuer',?,'sub','2026-01-01')",
+			key,
+			memberId,
+		);
+	await adminBinding("shared-subject", "administrator");
+	await expect(bind("wrong-type", "administrator", "another-issuer")).rejects.toThrow();
+}
+
+it("SQLite 从 044 升级角色绑定与历史解绑", async () => {
+	using db = new DatabaseSync(":memory:");
+	restoreSqliteVersion(db, beforeAccountTypes);
+	await checkAccountTypeUpgrade(
+		{
+			async rows<T>(sql: string, ...values: SqlValue[]) {
+				return db.prepare(sql).all(...values) as T[];
+			},
+			async execute(sql, ...values) {
+				db.prepare(sql).run(...values);
+			},
+		},
+		() => migrateSqliteSchema(db),
+	);
+});
+
 function throughMain(program: MigrationProgram, dialect: "sqlite" | ExternalDialect): MigrationProgram {
 	const id = "038_usage_entry_identity";
 	const last = program.upgrades.findIndex((version) => version.id === id);
@@ -593,6 +649,38 @@ for (const [dialect, url, program] of [
 	["mysql", process.env.KIT_TEST_MYSQL_URL, mysqlProgram],
 	["postgres", process.env.KIT_TEST_POSTGRES_URL, postgresProgram],
 ] as const) {
+	it.skipIf(!url)(`${dialect} 从 044 升级角色绑定，兼容旧库的物理约束名`, async () => {
+		const fixture = await openExternal(dialect, url!);
+		try {
+			const last = program.upgrades.findIndex(({ id }) => id === beforeAccountTypes);
+			await fixture.run({
+				...program,
+				upgrades: program.upgrades.slice(0, last + 1),
+				current: forDialect(readDefinition(readVersion(`${beforeAccountTypes}.sql`)), dialect),
+			});
+			if (dialect === "mysql") {
+				await fixture.db.execute("ALTER TABLE kit_members RENAME INDEX username TO old_username");
+				await fixture.db.execute(
+					"ALTER TABLE kit_oidc_member_bindings DROP FOREIGN KEY kit_oidc_member_bindings_ibfk_1",
+				);
+				await fixture.db.execute(
+					"ALTER TABLE kit_oidc_member_bindings ADD CONSTRAINT old_member_fk FOREIGN KEY (member_id) REFERENCES kit_members(member_id)",
+				);
+			} else {
+				await fixture.db.execute("ALTER TABLE kit_members RENAME CONSTRAINT kit_members_username_key TO old_username");
+				await fixture.db.execute(
+					"ALTER TABLE kit_oidc_member_bindings RENAME CONSTRAINT kit_oidc_member_bindings_member_id_fkey TO old_member_fk",
+				);
+				await fixture.db.execute(
+					"ALTER TABLE kit_oidc_member_bindings RENAME CONSTRAINT kit_oidc_member_bindings_pkey TO old_binding_pk",
+				);
+			}
+			await checkAccountTypeUpgrade(fixture.db, () => fixture.run(program));
+		} finally {
+			await fixture.close();
+		}
+	});
+
 	it.skipIf(!url)(
 		`${dialect} 从 034 升级并保留本地凭据和原绑定`,
 		async () => {

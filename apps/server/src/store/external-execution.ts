@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
 	type ExternalDialect,
+	externalConstraintName,
 	externalTableNames,
 	type MigrationConnection,
 	readExternalTable,
@@ -10,6 +11,7 @@ import {
 	comparable,
 	type DataStep,
 	type DdlStep,
+	identifier,
 	type Migration,
 	type Schema,
 	type Table,
@@ -81,6 +83,21 @@ async function states(db: MigrationConnection, dialect: ExternalDialect, step: D
 	return { before, after };
 }
 
+async function ddlWithConstraintNames(db: MigrationConnection, dialect: ExternalDialect, step: DdlStep) {
+	// 历史 SQL 与 TypeORM 建表使用的物理约束名可能不同，按迁移前的列定位。
+	let { sql } = step;
+	for (const drop of step.constraintDrops ?? []) {
+		const clause =
+			dialect === "postgres" ? "DROP CONSTRAINT" : drop.kind === "foreignKey" ? "DROP FOREIGN KEY" : "DROP INDEX";
+		const original = `${clause} ${identifier(drop.name, dialect)}`;
+		const name = sql.includes(original) ? await externalConstraintName(db, dialect, drop) : undefined;
+		if (!name) throw new MigrationError(`无法确定 ${drop.table} 的待移除约束 (${drop.columns.join(", ")})`);
+		const quote = dialect === "mysql" ? "`" : '"';
+		sql = sql.replace(original, () => `${clause} ${quote}${name.replaceAll(quote, quote + quote)}${quote}`);
+	}
+	return sql;
+}
+
 async function executeDdl(
 	db: MigrationConnection,
 	dialect: ExternalDialect,
@@ -94,8 +111,9 @@ async function executeDdl(
 	if (resume && !found.after) return;
 	if (found.before)
 		throw new MigrationError(`迁移 ${id} 第 ${index + 1} 步：${describeMismatch(found.before)} 与迁移前结构不符`);
+	const sql = await ddlWithConstraintNames(db, dialect, step);
 	await begin();
-	await db.execute(step.sql);
+	await db.execute(sql);
 	const checked = await states(db, dialect, step);
 	if (checked.after)
 		throw new MigrationError(`迁移 ${id} 第 ${index + 1} 步：${describeMismatch(checked.after)} 与迁移后结构不符`);

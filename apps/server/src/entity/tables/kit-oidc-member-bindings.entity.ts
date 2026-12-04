@@ -1,17 +1,21 @@
-import { Column, Entity, ForeignKey, PrimaryColumn, Unique } from "typeorm";
-import { KitMembersEntity } from "./kit-members.entity.ts";
+import { Check, Column, Entity, ForeignKey, PrimaryColumn, Unique } from "typeorm";
+import { type KitAccountType, KitMembersEntity } from "./kit-members.entity.ts";
 
 @Entity("kit_oidc_member_bindings")
 @Unique(["issuer_key", "member_id"])
-@ForeignKey(() => KitMembersEntity, ["member_id"], ["member_id"])
+@ForeignKey(() => KitMembersEntity, ["member_id", "type"], ["member_id", "type"])
+@Check("type IN ('member', 'admin')")
 export class KitOidcMemberBindingsEntity {
 	@PrimaryColumn("text")
 	declare subject_key: string;
 
+	@PrimaryColumn("varchar", { length: 16, default: "member" })
+	declare type: KitAccountType;
+
 	@Column("text")
 	declare issuer_key: string;
 
-	/** NULL 保留管理员已解绑的 subject，只有管理员能够重新绑定。 */
+	/** 员工解绑时保留身份记录并将 member_id 置空。 */
 	@Column("text", { nullable: true })
 	declare member_id: string | null;
 

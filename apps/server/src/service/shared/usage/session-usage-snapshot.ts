@@ -74,7 +74,7 @@ export class SessionUsageSnapshotService {
 			this.db.write(async (manager) => {
 				const sessions = manager
 					.createQueryBuilder(KitSessionsEntity, "s")
-					.innerJoin(KitMembersEntity, "m", "m.member_id = s.subject_id")
+					.innerJoin(KitMembersEntity, "m", "m.member_id = s.subject_id AND m.type = 'member'")
 					.where("s.purpose = :purpose", { purpose: "experience" });
 				if (memberId !== undefined) sessions.andWhere("m.member_id = :memberId", { memberId });
 
@@ -128,7 +128,7 @@ export class SessionUsageSnapshotService {
 				.createQueryBuilder(KitSessionUsageEntity, "u")
 				.select("u.member_id", "member_id")
 				.distinct(true)
-				.innerJoin(KitMembersEntity, "m", "m.member_id = u.member_id")
+				.innerJoin(KitMembersEntity, "m", "m.member_id = u.member_id AND m.type = 'member'")
 				.getRawMany<{ member_id: string }>(),
 		);
 		return members.map(({ member_id }) => member_id);
@@ -199,7 +199,7 @@ export class SessionUsageSnapshotService {
 		return this.db.read((manager) =>
 			manager
 				.createQueryBuilder(KitSessionsEntity, "s")
-				.innerJoin(KitMembersEntity, "m", "m.member_id = s.subject_id")
+				.innerJoin(KitMembersEntity, "m", "m.member_id = s.subject_id AND m.type = 'member'")
 				.where({ purpose: "experience", session_id: sessionId })
 				.getExists(),
 		);

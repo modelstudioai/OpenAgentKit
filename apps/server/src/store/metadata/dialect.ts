@@ -137,8 +137,10 @@ function externalIndexes(table: Table, dialect: "mysql" | "postgres") {
 		return partial ? { name: index.name, columns: [partial], unique: true } : mysqlPlainIndex(table, index);
 	});
 	// 显式登记外键索引，保证 InnoDB 建表后的结构与迁移定义一致。
-	if (dialect === "mysql" && table.name === "kit_oidc_member_bindings")
-		indexes.push({ name: "idx_oidc_member_bindings_member", columns: ["member_id"], unique: false });
+	if (dialect === "mysql" && table.name === "kit_oidc_member_bindings") {
+		const memberKey = table.foreignKeys.find((key) => key.table === "kit_members");
+		if (memberKey) indexes.push({ name: "idx_oidc_member_bindings_member", columns: memberKey.columns, unique: false });
+	}
 	return indexes;
 }
 

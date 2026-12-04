@@ -273,7 +273,7 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 	completeAdmin(origin: string, cookie: string | undefined, input: OidcCallback) {
 		return this.exchange(origin, cookie, input, "admin", async (key, proof) => {
 			const authorization = await this.adminSessions.authorizeLogin(proof);
-			return this.db.transaction(async () => {
+			return this.oidc.withAdminBinding(proof, async () => {
 				await this.requireExchanging(key, Date.now());
 				const issued = await this.adminSessions.issue(authorization);
 				await this.db.write((manager) => manager.delete(KitOidcLoginFlowsEntity, { flow_hash: key }));
@@ -329,7 +329,7 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 				nonce,
 				proof: accessProof,
 				accessToken,
-				includeProfile: purpose === "member",
+				purpose,
 			});
 			return await accept(key, proof, refresh);
 		} catch (error) {

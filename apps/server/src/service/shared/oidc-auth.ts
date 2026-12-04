@@ -10,9 +10,10 @@ import {
 	OidcSubjectSchema,
 } from "@openagentkit/sdk/protocol";
 import { createRemoteJWKSet, errors, jwtVerify } from "jose";
-import { IsNull, LessThanOrEqual } from "typeorm";
+import { In, IsNull, LessThanOrEqual } from "typeorm";
 import { z } from "zod";
 import type { OidcConfig, ServerConfig } from "../../config.ts";
+import type { KitAccountType } from "../../entity/tables/kit-members.entity.ts";
 import { KitOidcMemberBindingsEntity } from "../../entity/tables/kit-oidc-member-bindings.entity.ts";
 import { KitOidcTokenRevocationsEntity } from "../../entity/tables/kit-oidc-token-revocations.entity.ts";
 import { StoreDatabase } from "../../store/database.ts";
@@ -179,10 +180,10 @@ export class OidcAuthService {
 		};
 	}
 
-	private bySubject(subjectKey: string, lock = false) {
+	private bySubject(subjectKey: string, type: KitAccountType, lock = false) {
 		return this.db.read((manager) =>
 			manager.findOne(KitOidcMemberBindingsEntity, {
-				where: { subject_key: subjectKey },
+				where: { subject_key: subjectKey, type },
 				...(lock && this.db.dialect !== "sqlite" ? { lock: { mode: "pessimistic_write" as const } } : {}),
 			}),
 		);
@@ -192,7 +193,7 @@ export class OidcAuthService {
 		const { issuerKey } = this.configured();
 		return this.db.read((manager) =>
 			manager.findOne(KitOidcMemberBindingsEntity, {
-				where: { issuer_key: issuerKey, member_id: memberId },
+				where: { issuer_key: issuerKey, member_id: memberId, type: "member" },
 				...(lock && this.db.dialect !== "sqlite" ? { lock: { mode: "pessimistic_write" as const } } : {}),
 			}),
 		);
@@ -206,7 +207,7 @@ export class OidcAuthService {
 			manager
 				.createQueryBuilder(KitOidcMemberBindingsEntity, "binding")
 				.select("binding.member_id", "member_id")
-				.where("binding.issuer_key = :issuerKey AND binding.member_id IN (:...memberIds)", { issuerKey, memberIds })
+				.where({ issuer_key: issuerKey, type: "member", member_id: In(memberIds) })
 				.getRawMany<{ member_id: string }>(),
 		);
 		return new Set(rows.map((row) => row.member_id));
@@ -251,13 +252,13 @@ export class OidcAuthService {
 		nonce,
 		proof,
 		accessToken,
-		includeProfile = true,
+		purpose,
 	}: {
 		idToken: unknown;
 		nonce: string;
 		proof: VerifiedToken;
 		accessToken: string;
-		includeProfile?: boolean;
+		purpose: KitAccountType;
 	}): Promise<VerifiedToken> {
 		if (typeof idToken !== "string" || !idToken) throw invalidIdToken();
 		const { jwks, config } = this.configured();
@@ -281,16 +282,17 @@ export class OidcAuthService {
 			payload.iat * 1000 > Date.now()
 		)
 			throw invalidIdToken();
-		if (!includeProfile) return proof;
-		this.requireEmployeeAccess(proof);
 		const profile = profileFromClaims(payload);
 		let userInfo: VerifiedToken["profile"] | undefined;
-		if (
-			(!profile.preferredUsername || !profile.displayName || !profile.email) &&
-			!(await this.bySubject(proof.subjectKey))
-		) {
-			// 换码时仅保留建号需要的资料，待绑定交易仍只保存已验证身份。
-			userInfo = await this.readUserInfo(accessToken, proof.subject);
+		if (purpose === "member") {
+			this.requireEmployeeAccess(proof);
+			if (
+				(!profile.preferredUsername || !profile.displayName || !profile.email) &&
+				!(await this.bySubject(proof.subjectKey, "member"))
+			) {
+				// 换码时仅保留建号需要的资料，待绑定交易仍只保存已验证身份。
+				userInfo = await this.readUserInfo(accessToken, proof.subject);
+			}
 		}
 		return {
 			...proof,
@@ -344,7 +346,7 @@ export class OidcAuthService {
 	async exchangeVerified(proof: VerifiedToken, transport: SessionTransport) {
 		this.requireEmployeeAccess(proof);
 		return this.db.transaction(async () => {
-			const binding = await this.bySubject(proof.subjectKey, true);
+			const binding = await this.bySubject(proof.subjectKey, "member", true);
 			if (!binding) {
 				await this.requireSelfServiceOnboarding();
 				return null;
@@ -370,16 +372,44 @@ export class OidcAuthService {
 		return session;
 	}
 
-	private async insertOnboardingBinding(proof: VerifiedToken, local: MemberView | undefined, raced: Error) {
-		const member = local ?? (await this.members.createOidc(proof.profile));
-		const inserted = await this.db.insertEntityIfAbsent(KitOidcMemberBindingsEntity, {
+	private insertBinding(proof: VerifiedToken, memberId: string, type: KitAccountType) {
+		return this.db.insertEntityIfAbsent(KitOidcMemberBindingsEntity, {
 			subject_key: proof.subjectKey,
+			type,
 			issuer_key: this.configured().issuerKey,
-			member_id: member.member_id,
+			member_id: memberId,
 			subject: proof.subject,
 			bound_at: new Date().toISOString(),
-			onboarding_token_hash: proof.tokenKey,
+			onboarding_token_hash: type === "member" ? proof.tokenKey : null,
 		});
+	}
+
+	/** 调用方已核准管理员资格，建档与完成登录共用事务。 */
+	async withAdminBinding<T>(proof: VerifiedToken, finish: () => Promise<T>) {
+		const raced = new Error("管理员绑定并发写入");
+		const attempt = (create: boolean) =>
+			this.db.transaction(async () => {
+				const binding = await this.bySubject(proof.subjectKey, "admin");
+				if (!binding && create) {
+					const account = await this.members.createOidc(proof.profile, "admin");
+					if (!(await this.insertBinding(proof, account.member_id, "admin"))) throw raced;
+				} else if (!binding?.member_id) {
+					throw bindingConflict();
+				}
+				return finish();
+			});
+		try {
+			return await attempt(true);
+		} catch (error) {
+			// 在新事务读取获胜绑定，避免并发建档留下没有绑定的账号。
+			if (error !== raced) throw error;
+			return attempt(false);
+		}
+	}
+
+	private async insertOnboardingBinding(proof: VerifiedToken, local: MemberView | undefined, raced: Error) {
+		const member = local ?? (await this.members.createOidc(proof.profile, "member"));
+		const inserted = await this.insertBinding(proof, member.member_id, "member");
 		if (!inserted) throw raced;
 		await this.audit.append({
 			subject: member.member_id,
@@ -394,7 +424,7 @@ export class OidcAuthService {
 		finish: (member: MemberView, binding: KitOidcMemberBindingsEntity) => Promise<T>,
 	) {
 		this.requireEmployeeAccess(proof);
-		const existing = await this.bySubject(proof.subjectKey);
+		const existing = await this.bySubject(proof.subjectKey, "member");
 		if (existing) await this.grant(proof, existing);
 		else await this.requireSelfServiceOnboarding();
 		const local = input.action === "bind" ? await this.memberAuth.verifyCredentials(input) : undefined;
@@ -403,7 +433,7 @@ export class OidcAuthService {
 			this.db.transaction(async () => {
 				await this.assertCurrentProof(proof);
 				if (create) await this.insertOnboardingBinding(proof, local, raced);
-				const binding = await this.bySubject(proof.subjectKey, true);
+				const binding = await this.bySubject(proof.subjectKey, "member", true);
 				if (!binding) throw bindingConflict();
 				const member = await this.grant(proof, binding);
 				if ((local && local.member_id !== member.member_id) || (!local && member.auth_type !== "oidc"))
@@ -452,11 +482,12 @@ export class OidcAuthService {
 			if (current) throw bindingConflict();
 			// 仅管理员的成功绑定可移除撤权记录，后续写入冲突会连同删除一并回滚。
 			await this.db.write((manager) =>
-				manager.delete(KitOidcMemberBindingsEntity, { subject_key: subjectKey, member_id: IsNull() }),
+				manager.delete(KitOidcMemberBindingsEntity, { subject_key: subjectKey, type: "member", member_id: IsNull() }),
 			);
 			const binding = {
 				issuer_key: issuerKey,
 				subject_key: subjectKey,
+				type: "member" as const,
 				subject: sub,
 				member_id: memberId,
 				bound_at: new Date().toISOString(),
@@ -477,7 +508,7 @@ export class OidcAuthService {
 			const result = await this.db.write((manager) =>
 				manager.update(
 					KitOidcMemberBindingsEntity,
-					{ subject_key: current.subject_key, member_id: memberId, bound_at: current.bound_at },
+					{ subject_key: current.subject_key, type: "member", member_id: memberId, bound_at: current.bound_at },
 					{ member_id: null, onboarding_token_hash: null },
 				),
 			);

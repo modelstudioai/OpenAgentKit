@@ -5,6 +5,13 @@ import { readSqliteSchema } from "../metadata/sqlite-model.ts";
 import { additiveSteps, createTableSteps, forDialect, orderedNewTables, sameSchema } from "./render.ts";
 
 export const dialects = ["sqlite", "mysql", "postgres"] as const;
+const sqlName = z.string().regex(/^[a-z_][a-z0-9_]{0,62}$/);
+const constraintDrop = z.strictObject({
+	table: sqlName,
+	name: sqlName,
+	kind: z.enum(["primary", "unique", "foreignKey"]),
+	columns: z.array(sqlName).min(1),
+});
 const explicitSchema = z.strictObject({
 	sqliteRebuild: z.boolean().optional(),
 	steps: z
@@ -14,6 +21,12 @@ const explicitSchema = z.strictObject({
 				sqlite: z.string().min(1),
 				mysql: z.string().min(1),
 				postgres: z.string().min(1),
+				constraintDrops: z
+					.strictObject({
+						mysql: z.array(constraintDrop).min(1).optional(),
+						postgres: z.array(constraintDrop).min(1).optional(),
+					})
+					.optional(),
 			}),
 		)
 		.min(1),
@@ -94,6 +107,7 @@ function checkExplicitStatement(kind: "ddl" | "data", dialect: Dialect, sql: str
 }
 
 function explicitStatements(step: ExplicitMigration["steps"][number]) {
+	if (step.kind === "data" && step.constraintDrops) throw new Error("显式数据步骤不能删除结构约束");
 	return Object.fromEntries(
 		dialects.map((dialect) => {
 			const sql = splitSql(step[dialect]);
@@ -103,10 +117,17 @@ function explicitStatements(step: ExplicitMigration["steps"][number]) {
 	) as Record<Dialect, string[]>;
 }
 
-function explicitDdl(before: Schema, after: Schema, dialect: Dialect, sql: string[]) {
+function explicitDdl(
+	before: Schema,
+	after: Schema,
+	dialect: Dialect,
+	sql: string[],
+	drops: ExplicitMigration["steps"][number]["constraintDrops"],
+) {
 	const changes = changesBetween(forDialect(before, dialect), forDialect(after, dialect));
 	if (!changes.length) throw new Error(`显式 DDL 在 ${dialect} 中缺少可验证的结构变更`);
-	return { sql: sql.join(";\n"), changes };
+	const constraintDrops = dialect === "sqlite" ? undefined : drops?.[dialect];
+	return { sql: sql.join(";\n"), changes, ...(constraintDrops && { constraintDrops }) };
 }
 
 function runExplicitSteps(db: DatabaseSync, before: Schema, spec: ExplicitMigration) {
@@ -120,7 +141,8 @@ function runExplicitSteps(db: DatabaseSync, before: Schema, spec: ExplicitMigrat
 			continue;
 		}
 		const next = readSqliteSchema(db);
-		for (const dialect of dialects) steps[dialect].push(explicitDdl(state, next, dialect, statements[dialect]));
+		for (const dialect of dialects)
+			steps[dialect].push(explicitDdl(state, next, dialect, statements[dialect], step.constraintDrops));
 		state = next;
 	}
 	return { steps, state };

@@ -1,5 +1,5 @@
 import type { SqlValue } from "../database.ts";
-import type { Column, ForeignKey, Index, Table } from "./model.ts";
+import { type Column, type ConstraintDrop, type ForeignKey, type Index, sameValue, type Table } from "./model.ts";
 
 export interface MigrationConnection {
 	rows<T>(sql: string, ...values: SqlValue[]): Promise<T[]>;
@@ -229,6 +229,28 @@ export async function readExternalTable(
 		foreignKeys: references(keys),
 		checks: constraints.map((row) => (mysql ? mysqlExpression(row.expression) : row.expression)),
 	};
+}
+
+export async function externalConstraintName(db: MigrationConnection, dialect: ExternalDialect, drop: ConstraintDrop) {
+	const mysql = dialect === "mysql";
+	const rows =
+		drop.kind === "foreignKey"
+			? await db.rows<ForeignKeyRow>(mysql ? mysqlReferences : pgReferences, drop.table)
+			: (await db.rows<IndexRow>(mysql ? mysqlIndexes : pgIndexes, drop.table))
+					.filter((row) =>
+						drop.kind === "primary"
+							? Boolean(row.is_primary)
+							: row.is_unique && !row.is_primary && row.implicit_unique !== false,
+					)
+					.map((row) => ({ name: row.name, column_name: indexColumn(row) }));
+	const keys = new Map<string, string[]>();
+	for (const { name, column_name } of rows) {
+		const columns = keys.get(name) ?? [];
+		columns.push(column_name);
+		keys.set(name, columns);
+	}
+	const matches = [...keys].filter(([, columns]) => sameValue(columns, drop.columns));
+	return matches.length === 1 ? matches[0]![0] : undefined;
 }
 
 export async function externalTableNames(db: MigrationConnection, dialect: ExternalDialect) {

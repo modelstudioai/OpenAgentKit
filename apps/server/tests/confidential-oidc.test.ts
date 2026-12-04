@@ -8,6 +8,7 @@ import { loadConfig } from "../src/config.ts";
 import { KitAdminSessionsEntity } from "../src/entity/tables/kit-admin-sessions.entity.ts";
 import { KitMembersEntity } from "../src/entity/tables/kit-members.entity.ts";
 import { KitOidcLoginFlowsEntity } from "../src/entity/tables/kit-oidc-login-flows.entity.ts";
+import { KitOidcMemberBindingsEntity } from "../src/entity/tables/kit-oidc-member-bindings.entity.ts";
 import { ConfidentialOidcService } from "../src/service/shared/confidential-oidc.ts";
 import { openDatabaseConnection } from "../src/store/connect.ts";
 import { createTestApp } from "./helpers/http.ts";
@@ -282,6 +283,105 @@ it("无组账号可绑定旧员工，空 groups 的令牌沿用原成员登录",
 		session: { view: { member: { member_id: member.member_id } } },
 	});
 });
+
+it("管理员会话写入失败时回滚账号和绑定", async () => {
+	const f = await fixture("sqlite", false, groupEnv);
+	const failure = new Error("fixture admin session write failure");
+	const issue = vi.spyOn(f.services.adminSessions, "issue").mockRejectedValueOnce(failure);
+	await expect(f.adminLogin()).rejects.toBe(failure);
+	issue.mockRestore();
+	expect(await f.store.read((m) => m.countBy(KitMembersEntity, { type: "admin" }))).toBe(0);
+	expect(await f.store.read((m) => m.countBy(KitOidcMemberBindingsEntity, { type: "admin" }))).toBe(0);
+});
+
+for (const driver of ["sqlite", "mysql", "postgres"] as const) {
+	it.skipIf(driver !== "sqlite" && !urls[driver])(
+		`${driver} 管理员并发首次登录只建档一次，员工绑定及会话独立`,
+		async () => {
+			const f = await fixture(driver, false, groupEnv);
+			const bindings = () =>
+				f.store.read((manager) =>
+					manager.find(KitOidcMemberBindingsEntity, { where: { subject: f.subject }, order: { type: "ASC" } }),
+				);
+			f.setToken(await f.sign({ groups: [userGroup] }));
+			const denied = await f.flows.start(consoleOrigin, consoleRedirect, "admin");
+			const rejected = f.issueCode(denied, new URL(denied.authorizationUrl).searchParams.get("nonce"), consoleRedirect);
+			await expect(f.flows.completeAdmin(consoleOrigin, rejected.flowCookie, rejected.input)).rejects.toMatchObject({
+				code: "forbidden",
+			});
+			expect(await bindings()).toEqual([]);
+
+			f.setToken(await f.sign({ groups: [adminGroup, userGroup] }));
+			const loginAdmin = async (service: ConfidentialOidcService) => {
+				const flow = await service.start(consoleOrigin, consoleRedirect, "admin");
+				const code = f.issueCode(flow, new URL(flow.authorizationUrl).searchParams.get("nonce"), consoleRedirect);
+				f.overrideIdToken(code.input.code, await f.signIdToken(code.nonce, { name: "企业管理员" }));
+				return service.completeAdmin(consoleOrigin, code.flowCookie, code.input);
+			};
+			const [first, second] = await Promise.all([loginAdmin(f.flows), loginAdmin(f.next)]);
+			expect(first.view.subject).toBe(second.view.subject);
+			expect(first.token).not.toBe(second.token);
+			const adminBinding = (await bindings())[0]!;
+			const adminMemberId = adminBinding.member_id!;
+			expect(adminMemberId).toMatch(/^member_[0-9a-f-]{36}$/);
+			expect(await f.store.read((m) => m.findBy(KitMembersEntity, { username: f.credentials.username }))).toMatchObject(
+				[
+					{
+						member_id: adminMemberId,
+						type: "admin",
+						display_name: "企业管理员",
+						auth_type: "oidc",
+						password_hash: null,
+					},
+				],
+			);
+			await expect(f.services.members.get(adminMemberId)).rejects.toMatchObject({ code: "not_found" });
+			await expect(f.services.members.list({ limit: 10, search: f.credentials.username })).resolves.toEqual({
+				data: [],
+			});
+			const group = await f.services.groups.create({ name: `group-${f.subject}` }, first.view.subject);
+			await expect(
+				f.services.groups.updateGroupMembers(
+					group.group_id,
+					{ add_member_ids: [adminMemberId], remove_member_ids: [] },
+					first.view.subject,
+				),
+			).rejects.toMatchObject({ code: "not_found" });
+
+			const { member } = await f.services.members.create(
+				{ ...f.credentials, display_name: "员工", auth_type: "local", password_mode: "custom" },
+				first.view.subject,
+			);
+			const flow = await f.newCode();
+			await expect(f.next.complete(origin, flow.flowCookie, flow.input)).resolves.toMatchObject({
+				status: "onboarding",
+			});
+			const employee = await f.next.onboard(origin, flow.flowCookie, { action: "bind", ...f.credentials }, flow.state);
+			expect(employee.view.member.member_id).toBe(member.member_id);
+			expect(await bindings()).toMatchObject([
+				{ subject_key: adminBinding.subject_key, type: "admin", member_id: adminMemberId },
+				{ subject_key: adminBinding.subject_key, type: "member", member_id: member.member_id },
+			]);
+			const access = { transport: "cookie" as const, passwordLogin: true, oidcIssuer: issuer };
+			await expect(f.services.memberAuth.resolve(employee.sessionToken, access)).resolves.toMatchObject({
+				view: { member: { member_id: member.member_id } },
+			});
+			await f.services.oidcAuthService.unbind(member.member_id, first.view.subject);
+			await expect(f.services.memberAuth.resolve(employee.sessionToken, access)).rejects.toMatchObject({
+				code: "unauthorized",
+			});
+			await expect(f.services.adminSessions.resolve(first.token)).resolves.toMatchObject({
+				identity: { subject: first.view.subject, role: "admin" },
+			});
+			const latest = await f.adminLogin();
+			expect(latest.view.subject).toBe(first.view.subject);
+			expect(await bindings()).toMatchObject([
+				{ type: "admin", member_id: adminMemberId },
+				{ type: "member", member_id: null },
+			]);
+		},
+	);
+}
 
 it("管理 Cookie 可恢复且与员工和旧标签页隔离，退出撤销访问", async () => {
 	const startedAt = Date.now();
