@@ -234,6 +234,7 @@ Plan/确认令牌绑定批次、主体、当前修订号与声明及上传内容
 | `admin.auth.startOidc` | `POST /api/admin/auth/oidc/start` | 接收 Console 登记的 `{redirect_uri}`，通过 `prompt=login` 要求 Keycloak 重新验证，返回 `{data:{authorization_url,state}}` 并设置临时 HttpOnly Cookie | ✅ |
 | `admin.auth.completeOidc` | `POST /api/admin/auth/oidc/complete` | 同一浏览器提交 `{redirect_uri,state,code}`。验证 Keycloak 和管理员 Group 后设置管理端 Cookie，返回与 Cookie 模式 `admin.identity` 相同的视图 | ✅ |
 | `admin.auth.cancelOidc` | `POST /api/admin/auth/oidc/cancel` | 提交 `{state}` 丢弃同一浏览器的登录交易和临时 Cookie，返回 204 | ✅ |
+| `admin.auth.activity` | `POST /api/admin/auth/activity` | 接收当前管理员 Cookie 和会话标识，按前台操作续空闲期，返回与 `admin.identity` 相同的会话视图。过期或已撤销为 401 | ✅ |
 | `admin.auth.logout` | `POST /api/admin/auth/logout` | 撤销当前管理员 Cookie 会话、关闭对应 SSE、清除 Cookie，返回 204 | ✅ |
 | `admin.legacyOwnership.plan` | `POST /api/admin/legacy-ownership/plan` | `{legacy_subject,keycloak_sub?}` 预览旧令牌主体的草稿、终态 Operation 和审计记录，并返回绑定到当前管理员的一次性确认令牌 | ✅ |
 | `admin.legacyOwnership.apply` | `POST /api/admin/legacy-ownership/apply` | 提交预览时的迁移参数和 `plan_id`、`confirm_token`。确认口径一致后，在单个事务中转移草稿和终态 Operation，并登记原审计记录的读取范围 | ✅ |
@@ -245,6 +246,8 @@ Plan/确认令牌绑定批次、主体、当前修订号与声明及上传内容
   `X-Kit-Session: cookie` 恢复会话，后续管理请求还需携带当前 `X-Kit-Session-Id`。
   步骤中的网页来源及回调都要匹配登记值，写请求必须来自可信来源。Cookie 模式排除同时提交 Bearer。
   现有管理 Bearer 继续可用于 API 自动化，`auditor` 保持只读。
+- 新管理员会话空闲 12 小时或登录满 7 天时到期。读取身份只恢复会话，网页通过前台交互上报活动。
+  升级前签发的会话沿用原到期时间。
 - 企业管理员的主体由配置的 issuer 和已验证的 `sub` 派生。旧主体迁移必须显式确认。
   管理员可在 Console「系统 → 成员管理」输入旧管理员 Token 并预览。Console 在浏览器内派生管理员的
   `legacy_subject`，服务端从已认证的企业管理员会话中确定接手主体。API 可用 `keycloak_sub` 显式指定接手方。

@@ -209,8 +209,9 @@ KIT_OIDC_ADMIN_REDIRECT_URI=https://console.example.com/
 需要同时使用两端的管理员账号加入两组。员工端 Kit 密码登录继续可用。
 现有管理 Bearer 可继续调用 API。要使旧管理凭据失效，从服务端配置撤下对应令牌并重启。
 跨站部署使用 HTTPS，并按部署来源设置 `KIT_SESSION_COOKIE_SAME_SITE=none`。
-管理端 Cookie 作用域为服务前缀下的 `/api/admin`。退出 Console 会撤销 Kit 管理会话，
-再次点击「企业登录」时要求 Keycloak 重新验证。撤掉管理员组资格后，现有管理会话至当前 access token 到期时失效。
+管理端 Cookie 作用域为服务前缀下的 `/api/admin`。新会话在空闲 12 小时或登录满 7 天时到期，
+前台操作续空闲期限。退出 Console 会撤销本次 Kit 管理会话，再次点击「企业登录」时要求 Keycloak
+重新验证并核对当前管理员组。升级前签发的管理会话沿用原到期时间。
 
 #### 迁移旧管理主体
 

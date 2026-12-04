@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { redactSecrets } from "../src/config.ts";
 import { streamSession } from "../src/http/session-stream.ts";
 import { openDatabase } from "../src/store/db.ts";
-import { MEMBER_SESSION_TTL_MS } from "../src/utils/identity-types.ts";
+import { KIT_SESSION_IDLE_MS } from "../src/utils/identity-types.ts";
 import { signJwt } from "../src/utils/jwt.ts";
 import { testConfig } from "./helpers/config.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
@@ -137,7 +137,7 @@ describe("本地成员认证", () => {
 		expect(first.access_token).toMatch(/^kit_member_[A-Za-z0-9_-]{43}$/);
 		expect(second.access_token).not.toBe(first.access_token);
 		expect(second.member.member_id).toBe(first.member.member_id);
-		expect(Date.parse(first.expires_at) - Date.now()).toBeGreaterThan(MEMBER_SESSION_TTL_MS - 5000);
+		expect(Date.parse(first.expires_at) - Date.now()).toBeGreaterThan(KIT_SESSION_IDLE_MS - 5000);
 		const sessionId = await createSession(app, first.access_token);
 		const list = (await (await app.request("/api/kit/sessions", { headers: headers(second.access_token) })).json()) as {
 			data: { session_id: string }[];

@@ -187,5 +187,9 @@
   {
     "id": "042_admin_oidc_ownership",
     "source": "version"
+  },
+  {
+    "id": "043_admin_session_lifetimes",
+    "source": "version"
   }
 ]

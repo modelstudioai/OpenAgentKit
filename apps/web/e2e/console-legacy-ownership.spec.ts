@@ -37,6 +37,12 @@ test("旧管理员迁移先预览，取消或冲突后仅在重新确认时提�
 	const headers = { "access-control-allow-origin": consoleOrigin, "access-control-allow-credentials": "true" };
 	const plans: LegacyAdminOwnershipRequest[] = [];
 	const applies: LegacyAdminOwnershipApply[] = [];
+	const view = {
+		role: "admin",
+		subject: target,
+		session_id: sessionId,
+		expires_at: new Date(Date.now() + 12 * 60 * 60_000).toISOString(),
+	};
 	let migrated = false;
 	// 使用已登录的 Console 会话视图。服务端迁移和确认令牌另由三库合同用例覆盖。
 	await page.route(`${api}/api/config`, async (route) => {
@@ -47,19 +53,15 @@ test("旧管理员迁移先预览，取消或冲突后仅在重新确认时提�
 			json: { data: { ...data, adminAuth: { mode: "oidc", redirectUri: `${consoleOrigin}/` } } },
 		});
 	});
-	await page.route(`${api}/api/admin/identity`, (route) =>
-		route.fulfill({
-			headers,
-			json: {
-				data: {
-					role: "admin",
-					subject: target,
-					session_id: sessionId,
-					expires_at: new Date(Date.now() + 300_000).toISOString(),
-				},
-			},
-		}),
-	);
+	await page.route(`${api}/api/admin/identity`, (route) => route.fulfill({ headers, json: { data: view } }));
+	await page.route(`${api}/api/admin/auth/activity`, (route) => {
+		const request = route.request();
+		if (request.method() === "OPTIONS") return route.fallback();
+		expect(request.method()).toBe("POST");
+		expect(request.headers()).toMatchObject({ "x-kit-session": "cookie", "x-kit-session-id": sessionId });
+		view.expires_at = new Date(Date.now() + 12 * 60 * 60_000).toISOString();
+		return route.fulfill({ headers, json: { data: view } });
+	});
 	await page.route(`${api}/api/admin/members?*`, (route) => route.fulfill({ headers, json: { data: [] } }));
 	await page.route(`${api}/api/admin/audit?*`, (route) =>
 		route.fulfill({
@@ -123,7 +125,11 @@ test("旧管理员迁移先预览，取消或冲突后仅在重新确认时提�
 	const confirm = dialog.getByRole("button", { name: "确认迁移", exact: true });
 	const region = dialog.getByRole("region", { name: "迁移范围" });
 	const tokenInput = dialog.getByLabel("旧管理员 Token", { exact: true });
+	const activity = page.waitForResponse(
+		(response) => response.url() === `${api}/api/admin/auth/activity` && response.request().method() === "POST",
+	);
 	await open.click();
+	expect((await activity).ok()).toBe(true);
 	await expect(tokenInput).toHaveAttribute("type", "password");
 	await expect(dialog.getByRole("radio")).toHaveCount(0);
 	await expect(dialog.getByLabel("接手账号的 Keycloak sub")).toHaveCount(0);

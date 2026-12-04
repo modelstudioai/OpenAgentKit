@@ -24,7 +24,7 @@ import { SessionUsagePage } from "./features/usage/session-usage-page.tsx";
 import { logoutAdminOidc, startAdminOidc } from "./lib/admin-oidc.ts";
 import { antdTheme } from "./lib/antd-theme.ts";
 import { adminToken } from "./lib/api.ts";
-import { getAdminSession, subscribeAdminSession } from "./lib/kit.ts";
+import { getAdminSession, subscribeAdminSession, watchAdminActivity } from "./lib/kit.ts";
 
 const PAGE_COMPONENTS = {
 	usage: SessionUsagePage,
@@ -81,6 +81,10 @@ function ConsoleApp({ auth, adminAuth, loginError }: AppProps) {
 	const [token, setToken] = useState(() => (adminAuth ? "" : adminToken()));
 	const [savedTemplateName, setSavedTemplateName] = useState<string>();
 	const session = useSyncExternalStore(subscribeAdminSession, getAdminSession);
+	const sessionId = session?.session_id;
+	useEffect(() => {
+		if (sessionId) return watchAdminActivity();
+	}, [sessionId]);
 	const [loggingOut, setLoggingOut] = useState(false);
 	if (adminAuth && !session) return <AdminLogin onSso={() => startAdminOidc(adminAuth)} error={loginError} />;
 	if (!adminAuth && !token) return <AdminLogin onLogin={setToken} />;

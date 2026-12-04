@@ -15,6 +15,13 @@ Keycloak 使用 Group Membership mapper 在 access token 返回 `groups` 完整�
 `prompt=login` 要求 Keycloak 重新验证，再按当前管理员组资格授权。启用后 Console 使用企业登录，
 现有管理 Bearer 与只读 auditor 继续用于 API。
 
+## 状态更新：管理员会话期限
+
+本节替代管理会话跟随 Keycloak access token 到期的约定。新管理会话使用与员工端一致的 Kit
+期限，空闲 12 小时到期，从登录起最长 7 天。前台操作通过活动接口续期。刷新页面、后台请求和流
+读取只检查当前会话。管理员组资格在签发 Kit 会话时校验，已签发会话按 Kit 期限管理。
+升级前签发的管理员会话按原到期时间结束，下次企业登录起使用新的期限。
+
 ## 主体归属
 
 企业管理主体由已验签的 issuer 和 sub 派生。大版本升级只增加表结构。Console 迁移到当前已认证的企业管理员，

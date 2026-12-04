@@ -98,6 +98,7 @@ KIT_OIDC_ADMIN_REDIRECT_URI=https://console.example.com/
 在 `KIT_CORS_ORIGINS` 放行 Console 的实际来源。重启后，通过 `/api/config` 检查
 `data.adminAuth.redirectUri`。Console 企业登录要求管理员组，员工端企业登录允许无组账号和
 用户组账号。需要访问两端的管理员账号加入两组。员工端的 Kit 密码登录同时开放。
+管理员登录后获得 Kit 会话，空闲 12 小时或登录满 7 天时到期。网页前台操作可续空闲期限。
 现有管理 Bearer 继续可调用管理 API。需要把旧令牌主体的草稿、操作和审计迁移给企业管理员时，
 先核对旧 `subject` 和目标 Keycloak `sub`，再按服务端 README 完成迁移计划与显式确认。
 

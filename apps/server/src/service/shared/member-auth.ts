@@ -11,13 +11,14 @@ import { LessThanOrEqual } from "typeorm";
 import { KitMemberSessionsEntity } from "../../entity/tables/kit-member-sessions.entity.ts";
 import { KitOidcMemberBindingsEntity } from "../../entity/tables/kit-oidc-member-bindings.entity.ts";
 import { StoreDatabase } from "../../store/database.ts";
-import type { AuthStreamBinding } from "../../utils/expiring-auth-stream.ts";
+import { type AuthStreamBinding, watchSessionStream } from "../../utils/expiring-auth-stream.ts";
 import {
 	identityForMember,
-	MEMBER_SESSION_MAX_AGE_MS,
-	MEMBER_SESSION_TTL_MS,
+	KIT_SESSION_IDLE_MS,
+	KIT_SESSION_MAX_AGE_MS,
 	MEMBER_TOKEN_PREFIX,
 	memberCookieSessionId,
+	sessionActivityExpiresAt,
 } from "../../utils/identity-types.ts";
 import { verifyPassword } from "../../utils/passwords.ts";
 import { createRateLimiter } from "../../utils/rate-limit.ts";
@@ -117,7 +118,7 @@ export class MemberAuthService {
 		const sessionToken = MEMBER_TOKEN_PREFIX + randomBytes(32).toString("base64url");
 		const now = Date.now();
 		const createdAt = new Date(now).toISOString();
-		const expiresAt = new Date(now + MEMBER_SESSION_TTL_MS).toISOString();
+		const expiresAt = new Date(now + KIT_SESSION_IDLE_MS).toISOString();
 		await this.db.write((manager) =>
 			manager.insert(KitMemberSessionsEntity, {
 				token_hash: digest(sessionToken),
@@ -133,7 +134,7 @@ export class MemberAuthService {
 		await this.audit.append({ subject: member.member_id, action: "member.auth.login", target: member.member_id });
 		return {
 			sessionToken,
-			absoluteExpiresAt: new Date(now + MEMBER_SESSION_MAX_AGE_MS).toISOString(),
+			absoluteExpiresAt: new Date(now + KIT_SESSION_MAX_AGE_MS).toISOString(),
 			view: viewOf(sessionToken, member, expiresAt, transport === "cookie"),
 		};
 	}
@@ -176,48 +177,13 @@ export class MemberAuthService {
 	}
 
 	/** 同实例主动取消。其他实例逐帧复核，空闲连接也会检查数据库中的撤销和滑动到期时间。 */
-	async bindStream(record: AuthenticatedMemberSession): Promise<AuthStreamBinding> {
-		const controller = new AbortController();
-		const owned = this.streams.get(record.token_hash) ?? new Set<AbortController>();
-		owned.add(controller);
-		this.streams.set(record.token_hash, owned);
-		let closed = false;
-		let timer: ReturnType<typeof setTimeout>;
-		const check = async () => {
-			controller.signal.throwIfAborted();
-			const { session } = await this.activeSession(record.token_hash);
-			controller.signal.throwIfAborted();
-			return session.expires_at;
-		};
-		const schedule = (expiresAt: string) => {
-			if (closed || controller.signal.aborted) return;
-			timer = setTimeout(
-				() => {
-					void check().then(schedule, () => controller.abort(unauthorized()));
-				},
-				Math.min(30_000, Math.max(0, Date.parse(expiresAt) - Date.now())),
-			);
-			timer.unref();
-		};
-		const close = () => {
-			closed = true;
-			clearTimeout(timer);
-			owned.delete(controller);
-			if (!owned.size && this.streams.get(record.token_hash) === owned) this.streams.delete(record.token_hash);
-		};
-		try {
-			schedule(await check());
-			return {
-				signal: controller.signal,
-				assertActive: async () => {
-					await check();
-				},
-				close,
-			};
-		} catch (error) {
-			close();
-			throw error;
-		}
+	bindStream(record: AuthenticatedMemberSession): Promise<AuthStreamBinding> {
+		return watchSessionStream(
+			this.streams,
+			record.token_hash,
+			async () => (await this.activeSession(record.token_hash)).session.expires_at,
+			unauthorized,
+		);
 	}
 
 	private failLimited(seconds: number): never {
@@ -262,8 +228,7 @@ export class MemberAuthService {
 		const member = await this.members.findById(session.member_id);
 		if (member?.status !== "active") throw unauthorized();
 		if (access?.activity && session.login_method) {
-			const absolute = Date.parse(session.created_at) + MEMBER_SESSION_MAX_AGE_MS;
-			const expiresAt = new Date(Math.min(absolute, now + MEMBER_SESSION_TTL_MS)).toISOString();
+			const expiresAt = sessionActivityExpiresAt(session.created_at, now);
 			if (session.expires_at < expiresAt) {
 				await this.db.write((manager) =>
 					manager.update(KitMemberSessionsEntity, { token_hash: tokenHash }, { expires_at: expiresAt }),

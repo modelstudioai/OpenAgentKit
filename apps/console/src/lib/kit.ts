@@ -1,5 +1,10 @@
 import { resolveApiBaseUrl } from "@openagentkit/sdk/config";
-import { AdminAuthConfigSchema, type AdminCookieSessionView, errorFromResponse } from "@openagentkit/sdk/protocol";
+import {
+	AdminAuthConfigSchema,
+	type AdminCookieSessionView,
+	AdminCookieSessionViewSchema,
+	errorFromResponse,
+} from "@openagentkit/sdk/protocol";
 import { createKitClient } from "@openagentkit/sdk/providers/kit";
 import { createRequest } from "@openagentkit/sdk/request";
 import i18n from "i18next";
@@ -19,6 +24,33 @@ export function subscribeAdminSession(listener: () => void) {
 	return () => listeners.delete(listener);
 }
 
+async function refreshSession(path: string, init: RequestInit) {
+	const client = request;
+	const sessionId = session?.session_id;
+	if (!client || !sessionId) return;
+	try {
+		const { data } = await client.json<{ data: unknown }>(path, init);
+		const next = AdminCookieSessionViewSchema.parse(data);
+		if (
+			!init.signal?.aborted &&
+			request === client &&
+			session?.session_id === sessionId &&
+			next.session_id === sessionId &&
+			next.expires_at > session.expires_at
+		) {
+			setAdminSession(next);
+		}
+	} catch {
+		// 请求失败不会续期。401 由共享 Request 处理，下一次前台活动可以重试。
+	}
+}
+
+async function verifyExpiration(expected: AdminCookieSessionView) {
+	if (session !== expected) return;
+	await refreshSession("/api/admin/identity", { signal: AbortSignal.timeout(10_000) });
+	if (session === expected) setAdminSession(null);
+}
+
 export function setAdminSession(next: AdminCookieSessionView | null) {
 	clearTimeout(expiration);
 	session = next;
@@ -26,12 +58,34 @@ export function setAdminSession(next: AdminCookieSessionView | null) {
 		const expires = Date.parse(next.expires_at);
 		const schedule = () => {
 			const remaining = expires - Date.now();
-			if (remaining <= 0) setAdminSession(null);
+			if (remaining <= 0) void verifyExpiration(next);
 			else expiration = setTimeout(schedule, Math.min(remaining, 2_147_483_647));
 		};
 		schedule();
 	}
 	for (const listener of listeners) listener();
+}
+
+export function watchAdminActivity() {
+	const events = new AbortController();
+	let lastActivity = -Infinity;
+	let pending = false;
+	const interact = (event: Event) => {
+		if (!event.isTrusted || document.visibilityState !== "visible" || pending || Date.now() - lastActivity < 60_000)
+			return;
+		lastActivity = Date.now();
+		pending = true;
+		void refreshSession("/api/admin/auth/activity", {
+			method: "POST",
+			signal: AbortSignal.any([events.signal, AbortSignal.timeout(10_000)]),
+		}).finally(() => {
+			pending = false;
+		});
+	};
+	for (const name of ["pointerdown", "keydown", "wheel"]) {
+		window.addEventListener(name, interact, { signal: events.signal, passive: true });
+	}
+	return () => events.abort();
 }
 
 /**

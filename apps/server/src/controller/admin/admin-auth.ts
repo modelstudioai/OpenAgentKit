@@ -125,6 +125,23 @@ const postLogoutRoute = defineRoute({
 	},
 });
 
+const postActivityRoute = defineRoute({
+	method: "post",
+	path: "/api/admin/auth/activity",
+	tags: ["admin"],
+	request: { headers: sessionHeaders },
+	responses: {
+		200: {
+			description: "根据前台操作续期并返回管理员会话",
+			content: { "application/json": { schema: z.object({ data: AdminCookieSessionViewSchema }) } },
+		},
+		400: errors[400],
+		401: errors[401],
+		403: errors[403],
+		429: errors[429],
+	},
+});
+
 @Controller()
 export class AdminAuthController {
 	constructor(
@@ -165,7 +182,7 @@ export class AdminAuthController {
 		try {
 			const cookie = cookieToken(request, this.config, state, "admin");
 			const issued = await this.oidc.completeAdmin(origin, cookie, request.input);
-			setSessionCookie(request, this.config, issued.token, issued.view.expires_at, undefined, "admin");
+			setSessionCookie(request, this.config, issued.token, issued.absoluteExpiresAt, undefined, "admin");
 			return request.json({ data: issued.view });
 		} finally {
 			setSessionCookie(request, this.config, "", expired, state, "admin");
@@ -187,5 +204,11 @@ export class AdminAuthController {
 		await this.sessions.logout(request.adminSession);
 		setSessionCookie(request, this.config, "", expired, undefined, "admin");
 		return request.empty(204);
+	}
+
+	@KitRoute(postActivityRoute)
+	async postActivity(@KitInput() request: KitRequest<typeof postActivityRoute>) {
+		if (!request.adminSession) throw new KitError("unauthorized", "前台活动需要管理员 Cookie 会话");
+		return request.json({ data: await this.sessions.activity(request.adminSession) });
 	}
 }

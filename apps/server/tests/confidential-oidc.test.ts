@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { exportJWK, generateKeyPair, type JWTPayload, SignJWT } from "jose";
 import { afterEach, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config.ts";
+import { KitAdminSessionsEntity } from "../src/entity/tables/kit-admin-sessions.entity.ts";
 import { KitMembersEntity } from "../src/entity/tables/kit-members.entity.ts";
 import { KitOidcLoginFlowsEntity } from "../src/entity/tables/kit-oidc-login-flows.entity.ts";
 import { AdminSessionService } from "../src/service/shared/admin-session.ts";
@@ -31,6 +32,7 @@ const clientId = "kit-web";
 const secret = "fixture: % + ~";
 const wrongSecret = "previous secret";
 const urls = { mysql: process.env.KIT_TEST_MYSQL_URL, postgres: process.env.KIT_TEST_POSTGRES_URL };
+const hour = 60 * 60 * 1000;
 const cleanup: Array<() => Promise<void> | void> = [];
 
 afterEach(async () => {
@@ -139,6 +141,7 @@ async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite", parEn
 	return {
 		config,
 		services,
+		otherAdminSessions: second.adminSessions,
 		flows,
 		next,
 		previous,
@@ -236,7 +239,9 @@ it("无组账号可绑定旧员工，空 groups 的令牌沿用原成员登录",
 	});
 });
 
-it("管理 Cookie 可恢复且与员工和旧标签页隔离，退出和 Keycloak 到期会撤销访问", async () => {
+it("管理 Cookie 可恢复且与员工和旧标签页隔离，退出撤销访问", async () => {
+	const startedAt = Date.now();
+	vi.setSystemTime(startedAt);
 	const f = await fixture("sqlite", false, groupEnv);
 	const app = createTestApp(f.services);
 	const base = "/api/admin/auth";
@@ -261,9 +266,10 @@ it("管理 Cookie 可恢复且与员工和旧标签页隔离，退出和 Keycloa
 	expect(complete.status).toBe(200);
 	const sessionCookie = complete.headers.getSetCookie().find((cookie) => cookie.includes("Path=/api/admin;"))!;
 	expect(sessionCookie).toContain("Path=/api/admin; HttpOnly");
+	expect(sessionCookie).toContain(`Expires=${new Date(startedAt + 7 * 24 * hour).toUTCString()}`);
 	const cookie = sessionCookie.split(";")[0]!;
 	const identity = (await complete.json()) as { data: { expires_at: string; session_id: string; subject: string } };
-	expect(identity.data.expires_at).toBe(new Date(accessExpiration * 1000).toISOString());
+	expect(identity.data.expires_at).toBe(new Date(startedAt + 12 * hour).toISOString());
 	expect(JSON.stringify(identity)).not.toContain(cookie.slice(cookie.indexOf("=") + 1));
 	const headers = { ...browser, cookie, "x-kit-session-id": identity.data.session_id };
 	expect(await (await app.request("/api/admin/identity", { headers: { ...browser, cookie } })).json()).toEqual(
@@ -324,8 +330,71 @@ it("管理 Cookie 可恢复且与员工和旧标签页隔离，退出和 Keycloa
 	const callback = f.issueCode(next, params.get("nonce"), consoleRedirect);
 	const issued = await f.flows.completeAdmin(consoleOrigin, next.flowCookie, callback.input);
 	vi.setSystemTime(new Date(accessExpiration * 1000));
-	await expect(f.services.adminSessions.resolve(issued.token)).rejects.toMatchObject({ code: "unauthorized" });
+	const activeHeaders = {
+		...browser,
+		cookie: `${cookie.split("=")[0]}=${issued.token}`,
+		"x-kit-session-id": issued.view.session_id,
+	};
+	const activity = (headers: Record<string, string>) => app.request(`${base}/activity`, { method: "POST", headers });
+	expect((await activity({ ...activeHeaders, "x-kit-session-id": identity.data.session_id })).status).toBe(401);
+	expect((await activity({ ...activeHeaders, origin: "https://other.example.test" })).status).toBe(403);
+	const renewed = await activity(activeHeaders);
+	expect(renewed.status).toBe(200);
+	expect(renewed.headers.getSetCookie()).toEqual([]);
+	expect(await renewed.json()).toEqual({
+		data: { ...issued.view, expires_at: new Date(accessExpiration * 1000 + 12 * hour).toISOString() },
+	});
 });
+
+for (const driver of ["sqlite", "mysql", "postgres"] as const) {
+	it.skipIf(driver !== "sqlite" && !urls[driver])(
+		`${driver} 管理员活跃会话可续期，空闲 12 小时或满 7 天后结束`,
+		async () => {
+			const startedAt = Date.now();
+			vi.setSystemTime(startedAt);
+			const f = await fixture(driver, false, groupEnv);
+			const { adminSessions, oidcAuthService } = f.services;
+			const proof = await oidcAuthService.requireToken(await f.sign({ groups: [adminGroup] }));
+			const active = await adminSessions.issue(proof);
+			const idle = await adminSessions.issue(proof);
+			const legacy = await adminSessions.issue(proof);
+			const legacySession = await adminSessions.resolve(legacy.token);
+			await f.store.write((manager) =>
+				manager.update(
+					KitAdminSessionsEntity,
+					{ token_hash: legacySession.tokenHash },
+					{ created_at: null, expires_at: proof.expiresAt },
+				),
+			);
+			expect((await f.otherAdminSessions.activity(legacySession)).expires_at).toBe(proof.expiresAt);
+
+			const session = await adminSessions.resolve(active.token);
+			const grant = await adminSessions.bindStream(session);
+			try {
+				vi.setSystemTime(startedAt + 11 * hour);
+				await expect(adminSessions.resolve(legacy.token)).rejects.toMatchObject({ code: "unauthorized" });
+				await expect(adminSessions.resolve(idle.token)).resolves.toMatchObject({ expiresAt: idle.view.expires_at });
+				expect((await f.otherAdminSessions.activity(session)).expires_at).toBe(
+					new Date(startedAt + 23 * hour).toISOString(),
+				);
+				vi.setSystemTime(startedAt + 12 * hour);
+				await expect(adminSessions.resolve(idle.token)).rejects.toMatchObject({ code: "unauthorized" });
+				await expect(grant.assertActive()).resolves.toBeUndefined();
+				const absolute = startedAt + 7 * 24 * hour;
+				for (let hours = 22; hours < 7 * 24; hours += 11) {
+					vi.setSystemTime(startedAt + hours * hour);
+					const renewed = await f.otherAdminSessions.activity(session);
+					expect(renewed.expires_at).toBe(new Date(Math.min(absolute, Date.now() + 12 * hour)).toISOString());
+				}
+				vi.setSystemTime(absolute);
+				await expect(f.otherAdminSessions.activity(session)).rejects.toMatchObject({ code: "unauthorized" });
+				await expect(grant.assertActive()).rejects.toMatchObject({ code: "unauthorized" });
+			} finally {
+				grant.close();
+			}
+		},
+	);
+}
 
 it("首次建号优先使用 ID Token，缺失的字段由同一身份的 UserInfo 补齐", async () => {
 	const f = await fixture();

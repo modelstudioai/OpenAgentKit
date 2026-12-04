@@ -47,9 +47,13 @@ export interface IdentityProvider {
 }
 
 export const MEMBER_TOKEN_PREFIX = "kit_member_";
-export const MEMBER_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+export const KIT_SESSION_IDLE_MS = 12 * 60 * 60 * 1000;
+export const KIT_SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
-export const MEMBER_SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+export function sessionActivityExpiresAt(createdAt: string, now: number): string {
+	const absolute = Date.parse(createdAt) + KIT_SESSION_MAX_AGE_MS;
+	return new Date(Math.min(absolute, now + KIT_SESSION_IDLE_MS)).toISOString();
+}
 
 /** 可公开的跨标签页核对值，与数据库用于验证凭据的摘要隔离。 */
 export function memberCookieSessionId(token: string): string {

@@ -2,7 +2,7 @@ import { PROTOCOL_VERSION } from "@openagentkit/sdk/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminApi, adminToken, setAdminToken } from "./api.ts";
 import { adminBaseUrl, bindAdminBackend } from "./auth.ts";
-import { adminRequest, bootstrapAdmin, getAdminSession, setAdminSession } from "./kit.ts";
+import { adminRequest, bootstrapAdmin, getAdminSession, setAdminSession, watchAdminActivity } from "./kit.ts";
 import { streamOperation } from "./sse.ts";
 
 function setLocation(options: { injected?: string; query?: string } = {}) {
@@ -14,6 +14,25 @@ function setLocation(options: { injected?: string; query?: string } = {}) {
 
 function configResponse(apiBaseUrl = "", protocolVersion = PROTOCOL_VERSION) {
 	return Response.json({ data: { apiBaseUrl, protocolVersion } });
+}
+
+function oidcConfigResponse() {
+	return Response.json({
+		data: {
+			apiBaseUrl: "",
+			protocolVersion: PROTOCOL_VERSION,
+			adminAuth: { mode: "oidc", redirectUri: "https://console.example.test/callback" },
+		},
+	});
+}
+
+function adminView(expires: number) {
+	return {
+		role: "admin" as const,
+		subject: "admin:oidc:test",
+		session_id: "a".repeat(64),
+		expires_at: new Date(expires).toISOString(),
+	};
 }
 
 describe("管理端启动与共享 Request", () => {
@@ -29,6 +48,7 @@ describe("管理端启动与共享 Request", () => {
 	});
 	afterEach(() => {
 		setAdminSession(null);
+		vi.useRealTimers();
 		vi.unstubAllGlobals();
 	});
 
@@ -207,24 +227,11 @@ describe("管理端启动与共享 Request", () => {
 
 	it("企业 Console 只发送 Cookie 会话，拒绝过期身份后不会回退到管理令牌", async () => {
 		localStorage.setItem("kit_admin_token", "legacy-same-origin-token");
-		const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(
-			Response.json({
-				data: {
-					apiBaseUrl: "",
-					protocolVersion: PROTOCOL_VERSION,
-					adminAuth: { mode: "oidc", redirectUri: "https://console.example.test/callback" },
-				},
-			}),
-		);
+		const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(oidcConfigResponse());
 		await bootstrapAdmin(fetchImpl);
 		expect(adminToken()).toBe("");
-		const sessionId = "a".repeat(64);
-		setAdminSession({
-			role: "admin",
-			subject: "admin:oidc:test",
-			session_id: sessionId,
-			expires_at: new Date(Date.now() + 60_000).toISOString(),
-		});
+		const view = adminView(Date.now() + 60_000);
+		setAdminSession(view);
 		fetchImpl.mockResolvedValueOnce(
 			Response.json({ error: { code: "unauthorized", message: "会话失效" } }, { status: 401 }),
 		);
@@ -234,8 +241,63 @@ describe("管理端启动与共享 Request", () => {
 		const headers = new Headers(init?.headers);
 		expect(init?.credentials).toBe("include");
 		expect(headers.get("x-kit-session")).toBe("cookie");
-		expect(headers.get("x-kit-session-id")).toBe(sessionId);
+		expect(headers.get("x-kit-session-id")).toBe(view.session_id);
 		expect(headers.has("authorization")).toBe(false);
 		expect(localStorage.getItem("kit_admin_token")).toBe("legacy-same-origin-token");
+	});
+
+	it("旧的空闲期限到了会复核同一会话，接住另一标签页的续期", async () => {
+		vi.useFakeTimers();
+		const now = Date.now();
+		const renewed = adminView(now + 120_000);
+		const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(oidcConfigResponse());
+		await bootstrapAdmin(fetchImpl);
+		setAdminSession(adminView(now + 60_000));
+		fetchImpl.mockResolvedValueOnce(Response.json({ data: renewed }));
+		await vi.advanceTimersByTimeAsync(60_000);
+
+		expect(getAdminSession()).toEqual(renewed);
+		const [path, options] = fetchImpl.mock.calls[1]!;
+		expect(path).toBe("https://console.example.test/api/admin/identity");
+		expect(new Headers(options?.headers).get("x-kit-session-id")).toBe(renewed.session_id);
+
+		fetchImpl.mockResolvedValueOnce(
+			Response.json({ error: { code: "unauthorized", message: "会话失效" } }, { status: 401 }),
+		);
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(getAdminSession()).toBeNull();
+	});
+
+	it("只为前台真实交互上报活动，同一分钟内合并请求", async () => {
+		vi.useFakeTimers();
+		const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(oidcConfigResponse());
+		await bootstrapAdmin(fetchImpl);
+		setAdminSession(adminView(Date.now() + 60_000));
+		const addEventListener = vi.fn();
+		vi.stubGlobal("window", { ...window, addEventListener });
+		const documentState = { visibilityState: "hidden" };
+		vi.stubGlobal("document", documentState);
+		const stop = watchAdminActivity();
+		try {
+			const interact = addEventListener.mock.calls.find(([name]) => name === "pointerdown")?.[1];
+			interact({ isTrusted: true });
+			documentState.visibilityState = "visible";
+			interact({ isTrusted: false });
+			expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+			const renewed = adminView(Date.now() + 120_000);
+			fetchImpl.mockResolvedValueOnce(Response.json({ data: renewed }));
+			interact({ isTrusted: true });
+			await vi.advanceTimersByTimeAsync(0);
+			expect(getAdminSession()).toEqual(renewed);
+			const [path, options] = fetchImpl.mock.calls[1]!;
+			expect(path).toBe("https://console.example.test/api/admin/auth/activity");
+			expect(options?.method).toBe("POST");
+			expect(new Headers(options?.headers).get("x-kit-session-id")).toBe(renewed.session_id);
+			interact({ isTrusted: true });
+			expect(fetchImpl).toHaveBeenCalledTimes(2);
+		} finally {
+			stop();
+		}
 	});
 });

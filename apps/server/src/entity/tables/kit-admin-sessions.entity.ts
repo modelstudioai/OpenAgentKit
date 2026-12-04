@@ -11,4 +11,8 @@ export class KitAdminSessionsEntity {
 
 	@Column("varchar", { length: 30 })
 	declare expires_at: string;
+
+	/** 升级前签发的会话没有创建时间，沿用签发时的到期时间。 */
+	@Column("varchar", { length: 30, nullable: true })
+	declare created_at: string | null;
 }

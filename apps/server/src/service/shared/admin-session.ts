@@ -1,12 +1,18 @@
 import { createHash, randomBytes } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
-import { KitError } from "@openagentkit/sdk/protocol";
-import { LessThanOrEqual, MoreThan } from "typeorm";
+import { type AdminCookieSessionView, KitError } from "@openagentkit/sdk/protocol";
+import { LessThanOrEqual } from "typeorm";
 import type { ServerConfig } from "../../config.ts";
 import { KitAdminSessionsEntity } from "../../entity/tables/kit-admin-sessions.entity.ts";
 import { StoreDatabase } from "../../store/database.ts";
-import { type AuthStreamBinding, expiringAuthStream } from "../../utils/expiring-auth-stream.ts";
-import { type AuthenticatedAdminSession, oidcAdminSubject } from "../../utils/identity-types.ts";
+import { type AuthStreamBinding, expiringAuthStream, watchSessionStream } from "../../utils/expiring-auth-stream.ts";
+import {
+	type AuthenticatedAdminSession,
+	KIT_SESSION_IDLE_MS,
+	KIT_SESSION_MAX_AGE_MS,
+	oidcAdminSubject,
+	sessionActivityExpiresAt,
+} from "../../utils/identity-types.ts";
 import { KIT_CONFIG } from "../../utils/injection-tokens.ts";
 import type { VerifiedToken } from "./oidc-auth.ts";
 
@@ -42,50 +48,71 @@ export class AdminSessionService {
 			throw new KitError("forbidden", "企业账号没有管理端访问权限", {
 				details: { reason: "oidc_admin_group_required" },
 			});
-		const now = new Date().toISOString();
-		if (proof.expiresAt <= now) throw unauthorized();
+		const now = Date.now();
+		const createdAt = new Date(now).toISOString();
+		if (proof.expiresAt <= createdAt) throw unauthorized();
+		const expiresAt = new Date(now + KIT_SESSION_IDLE_MS).toISOString();
 		const token = tokenPrefix + randomBytes(32).toString("base64url");
 		const subject = oidcAdminSubject(proof.subjectKey);
 		await this.db.write(async (manager) => {
-			await manager.delete(KitAdminSessionsEntity, { expires_at: LessThanOrEqual(now) });
+			await manager.delete(KitAdminSessionsEntity, { expires_at: LessThanOrEqual(createdAt) });
 			await manager.insert(KitAdminSessionsEntity, {
 				token_hash: this.tokenHash(token),
 				subject,
-				expires_at: proof.expiresAt,
+				expires_at: expiresAt,
+				created_at: createdAt,
 			});
 		});
 		return {
 			token,
+			absoluteExpiresAt: new Date(now + KIT_SESSION_MAX_AGE_MS).toISOString(),
 			view: {
 				subject,
 				role: "admin" as const,
 				session_id: hash(`kit-admin-session-id:${token}`),
-				expires_at: proof.expiresAt,
+				expires_at: expiresAt,
 			},
 		};
 	}
 
-	private active(tokenHash: string) {
-		return this.db.read((manager) =>
-			manager.findOneBy(KitAdminSessionsEntity, {
-				token_hash: tokenHash,
-				expires_at: MoreThan(new Date().toISOString()),
+	private async requireActive(tokenHash: string, lock = false) {
+		const record = await this.db.read((manager) =>
+			manager.findOne(KitAdminSessionsEntity, {
+				where: { token_hash: tokenHash },
+				...(lock && this.db.dialect !== "sqlite" ? { lock: { mode: "pessimistic_write" as const } } : {}),
 			}),
 		);
+		if (!record || !(Date.parse(record.expires_at) > Date.now())) throw unauthorized();
+		return record;
 	}
 
 	async resolve(token: string | undefined): Promise<AuthenticatedAdminSession> {
 		if (this.config.oidc.clientType !== "confidential" || !this.config.oidc.groups) throw unauthorized();
 		if (!token || !tokenPattern.test(token)) throw unauthorized();
 		const tokenHash = this.tokenHash(token);
-		const record = await this.active(tokenHash);
-		if (!record) throw unauthorized();
+		const record = await this.requireActive(tokenHash);
 		return {
 			tokenHash,
 			identity: { role: "admin", subject: record.subject },
 			sessionId: hash(`kit-admin-session-id:${token}`),
 			expiresAt: record.expires_at,
 		};
+	}
+
+	activity(session: AuthenticatedAdminSession): Promise<AdminCookieSessionView> {
+		return this.db.transaction(async () => {
+			const record = await this.requireActive(session.tokenHash, true);
+			if (record.created_at) {
+				const expiresAt = sessionActivityExpiresAt(record.created_at, Date.now());
+				if (record.expires_at < expiresAt) {
+					await this.db.write((manager) =>
+						manager.update(KitAdminSessionsEntity, { token_hash: session.tokenHash }, { expires_at: expiresAt }),
+					);
+					record.expires_at = expiresAt;
+				}
+			}
+			return { subject: record.subject, role: "admin", session_id: session.sessionId, expires_at: record.expires_at };
+		});
 	}
 
 	async logout(session: AuthenticatedAdminSession) {
@@ -96,27 +123,11 @@ export class AdminSessionService {
 
 	async bindStream(session?: AuthenticatedAdminSession): Promise<AuthStreamBinding> {
 		if (!session) return expiringAuthStream();
-		const controller = new AbortController();
-		const owned = this.streams.get(session.tokenHash) ?? new Set<AbortController>();
-		owned.add(controller);
-		this.streams.set(session.tokenHash, owned);
-		const grant = expiringAuthStream(session.expiresAt, controller);
-		const assertActive = async () => {
-			await grant.assertActive();
-			if (!(await this.active(session.tokenHash))) throw unauthorized();
-			await grant.assertActive();
-		};
-		const close = () => {
-			grant.close();
-			owned.delete(controller);
-			if (!owned.size && this.streams.get(session.tokenHash) === owned) this.streams.delete(session.tokenHash);
-		};
-		try {
-			await assertActive();
-			return { signal: grant.signal, assertActive, close };
-		} catch (error) {
-			close();
-			throw error;
-		}
+		return watchSessionStream(
+			this.streams,
+			session.tokenHash,
+			async () => (await this.requireActive(session.tokenHash)).expires_at,
+			unauthorized,
+		);
 	}
 }
