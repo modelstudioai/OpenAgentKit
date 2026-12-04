@@ -1,30 +1,57 @@
 #!/usr/bin/env node
 /**
  * macOS 15 会立刻杀掉没有签名的 Electron 开发二进制，electron-vite 只留下退出码 1。
- * 这里只给 node_modules 里的开发用 Electron.app 做临时 ad-hoc 签名。
+ * Electron 45 的安装阶段不一定下载二进制，签名前先补齐，再给开发用 Electron.app 做临时 ad-hoc 签名。
  * 不使用苹果证书，也不改变安装包的 identity: null。
  */
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-if (process.platform !== "darwin") process.exit(0);
-
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const require = createRequire(join(root, "apps/desktop/package.json"));
-const app = join(dirname(require.resolve("electron/package.json")), "dist/Electron.app");
-if (!existsSync(app)) {
-	console.error("[desktop] 找不到 Electron.app。请先安装依赖。");
-	process.exit(1);
+
+export function electronAppPath() {
+	const require = createRequire(join(root, "apps/desktop/package.json"));
+	return join(dirname(require.resolve("electron/package.json")), "dist/Electron.app");
 }
 
-if (spawnSync("codesign", ["-dv", app], { encoding: "utf8" }).status === 0) process.exit(0);
+/** darwin 上二进制缺失时先执行 Electron 自带的 install.js。其他系统不检查。 */
+export function ensureDevElectronBinary({ platform, appPath, exists, install }) {
+	if (platform !== "darwin") return "skip";
+	if (exists(appPath)) return "ready";
+	const status = install();
+	if (status !== 0 || !exists(appPath)) throw new Error("找不到 Electron.app。请先安装依赖。");
+	return "installed";
+}
 
-console.log("[desktop] 开发用 Electron 没有签名，macOS 会直接结束窗口。正在做临时签名…");
-const signed = spawnSync("codesign", ["--force", "--deep", "--sign", "-", app], { stdio: "inherit" });
-if (signed.status !== 0) {
-	console.error(`[desktop] 临时签名失败。可手动执行：codesign --force --deep --sign - ${app}`);
-	process.exit(signed.status ?? 1);
+function signDevElectron(appPath) {
+	if (spawnSync("codesign", ["-dv", appPath], { encoding: "utf8" }).status === 0) return;
+	console.log("[desktop] 开发用 Electron 没有签名，macOS 会直接结束窗口。正在做临时签名…");
+	const signed = spawnSync("codesign", ["--force", "--deep", "--sign", "-", appPath], { stdio: "inherit" });
+	if (signed.status !== 0) {
+		throw new Error(`临时签名失败。可手动执行：codesign --force --deep --sign - ${appPath}`);
+	}
+}
+
+const invokedDirectly = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (invokedDirectly && process.platform === "darwin") {
+	try {
+		const appPath = electronAppPath();
+		const installScript = join(dirname(appPath), "..", "install.js");
+		ensureDevElectronBinary({
+			platform: process.platform,
+			appPath,
+			exists: existsSync,
+			install: () => {
+				console.log("[desktop] 开发用 Electron 还没下载，正在准备二进制…");
+				return spawnSync(process.execPath, [installScript], { stdio: "inherit" }).status ?? 1;
+			},
+		});
+		signDevElectron(appPath);
+	} catch (error) {
+		console.error(`[desktop] ${error instanceof Error ? error.message : String(error)}`);
+		process.exit(1);
+	}
 }

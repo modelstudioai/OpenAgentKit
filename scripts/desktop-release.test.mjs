@@ -8,7 +8,9 @@ import {
 	assertChannel,
 	assertPublicBaseUrl,
 	assertStableVersion,
+	CHECKSUM_FILE,
 	channelVersion,
+	decideStableTag,
 	decideUpload,
 	installerNames,
 	publicBaseUrlFromEnvFile,
@@ -74,11 +76,17 @@ test("安装包文件名覆盖 Windows exe 和两份 Mac dmg", () => {
 	assert.match(yml, /path: assets\/open-privacy-settings\.inetloc/);
 	assert.match(yml, /name: 应用程序/);
 	assert.match(yml, /name: 隐私与安全性\.inetloc/);
-	const settingsLink = readFileSync(new URL("../apps/desktop/assets/open-privacy-settings.inetloc", import.meta.url), "utf8");
+	const settingsLink = readFileSync(
+		new URL("../apps/desktop/assets/open-privacy-settings.inetloc", import.meta.url),
+		"utf8",
+	);
 	assert.doesNotMatch(settingsLink, /\/Applications\/OpenAgentKit\.app/);
 	assert.match(settingsLink, /x-apple\.systempreferences:com\.apple\.settings\.PrivacySecurity\.extension\?Security/);
 	assert.doesNotMatch(settingsLink, /xattr|spctl|bin\/bash/);
-	const backgroundSource = readFileSync(new URL("../apps/desktop/assets/render-dmg-background.swift", import.meta.url), "utf8");
+	const backgroundSource = readFileSync(
+		new URL("../apps/desktop/assets/render-dmg-background.swift", import.meta.url),
+		"utf8",
+	);
 	assert.match(backgroundSource, /拖进「应用程序」后首次打开。再到「系统设置」的「隐私与安全性」授权打开。/);
 	assert.doesNotMatch(backgroundSource, /允许打开|打开设置|点「完成」|点两次|仍要打开/);
 	const background = readFileSync(new URL("../apps/desktop/assets/dmg-background.png", import.meta.url));
@@ -97,12 +105,24 @@ test("stable 与 channel 的 Release 说明都写明未签名", () => {
 	assert.equal(releaseNotes({ mode: "channel", channel: "preview" }), "Channel `preview`。安装包未签名。");
 });
 
-test("正式版安装包已经齐了就要求加大版本号，channel 同分钟重跑覆盖上传", () => {
+test("正式版要等安装包和 SHA256SUMS 都在才升版本，只缺校验文件可以补齐", () => {
 	const expected = installerNames("1.4.0");
-	assert.equal(decideUpload({ mode: "stable", remoteAssets: expected, expected }).action, "fail");
+	const complete = [...expected, CHECKSUM_FILE];
+	assert.equal(decideUpload({ mode: "stable", remoteAssets: complete, expected }).action, "fail");
+	assert.equal(decideUpload({ mode: "stable", remoteAssets: expected, expected }).action, "upload");
 	assert.equal(decideUpload({ mode: "stable", remoteAssets: [expected[0]], expected }).action, "upload");
 	assert.equal(decideUpload({ mode: "stable", remoteAssets: null, expected }).action, "create");
-	assert.equal(decideUpload({ mode: "channel", remoteAssets: expected, expected }).action, "upload");
+	assert.equal(decideUpload({ mode: "channel", remoteAssets: complete, expected }).action, "upload");
+});
+
+test("正式版 tag 只在指向同一完整提交时复用", () => {
+	const head = "a".repeat(40);
+	const other = "b".repeat(40);
+	assert.equal(decideStableTag(head, ""), "create");
+	assert.equal(decideStableTag(head, head), "reuse");
+	assert.throws(() => decideStableTag(head, other), /加大版本号/);
+	assert.throws(() => decideStableTag("abc", ""), /完整 SHA/);
+	assert.throws(() => decideStableTag(head, "abc"), /完整 SHA/);
 });
 
 test("开发读仓库根 .env.development，地址为空时连本机 8787", () => {

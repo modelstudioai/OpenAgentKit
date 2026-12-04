@@ -5,7 +5,7 @@
 
 ## 职责与入口
 
-- `src/main/`：创建窗口，在本机打开体验页，外链交给系统浏览器。
+- `src/main/`：创建窗口，在本机打开体验页。企业登录留在原窗口；普通 http(s) 外链交给系统浏览器。
 - `src/preload/`：在页面脚本运行前写入构建时的服务器地址。
 - `src/renderer/`：体验页打不开时的说明，只展示地址，没有输入框。
 - `electron-builder.yml`：Windows x64 exe、Mac Intel dmg、Mac M 系列 dmg。
@@ -24,6 +24,9 @@
 4. 页面由本机 `127.0.0.1` 提供。打包后的网页在 `resources/web`，开发时打开体验页的 Vite 地址。
 5. Electron 固定在 45，沿用它自带的 Node 24。不升级到 Electron 46。
 6. `appId` 为 `app.openagentkit.desktop`。正式版发出后不再修改。
+7. 企业登录的授权页和回跳留在发起登录的窗口，PKCE 不离开这个浏览上下文。
+   授权页提供返回体验页的入口。普通 http(s) 链接才交给系统浏览器，其他协议拒绝。
+   PDF 和图片预览使用沙箱窗口，只打开 `about:blank` 和 `blob:`。
 
 ## 修改步骤
 
@@ -41,7 +44,7 @@ pnpm test:scripts
 ```
 
 本地看窗口：`pnpm dev:desktop`。服务端和体验页已在跑时用它；否则 `pnpm dev server web desktop`。
-macOS 上这条命令会先检查开发用 Electron。没有签名时做临时 ad-hoc 签名，否则系统会立刻杀掉窗口。
+macOS 上这条命令会先检查开发用 Electron。二进制还没下载时先准备，没有签名时做临时 ad-hoc 签名，否则系统会立刻杀掉窗口。
 这不使用苹果证书，安装包仍然不签名。
 编译桌面壳：`pnpm build:desktop`。打安装包前要有 `apps/web/dist`。
 发布工作流在 Linux 上用 `pnpm exec turbo run build --filter=web` 构建体验页及其工作区依赖。

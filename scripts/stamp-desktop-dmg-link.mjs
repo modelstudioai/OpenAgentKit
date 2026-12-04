@@ -44,5 +44,7 @@ function stampDmg(dmg) {
 
 const dmgs = target.endsWith(".dmg")
 	? [target]
-	: readdirSync(target).filter((name) => name.endsWith(".dmg")).map((name) => join(target, name));
+	: readdirSync(target)
+			.filter((name) => name.endsWith(".dmg"))
+			.map((name) => join(target, name));
 for (const dmg of dmgs) stampDmg(dmg);

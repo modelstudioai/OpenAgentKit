@@ -126,11 +126,26 @@ export function releaseNotes({ mode, channel }) {
 	return unsigned;
 }
 
+export const CHECKSUM_FILE = "SHA256SUMS";
+
+/** 正式版完成条件包含安装包和校验文件。只缺校验文件时同版本补齐。 */
 export function decideUpload({ mode, remoteAssets, expected }) {
-	const published = Array.isArray(remoteAssets) && expected.every((name) => remoteAssets.includes(name));
+	const required = [...expected, CHECKSUM_FILE];
+	const published = Array.isArray(remoteAssets) && required.every((name) => remoteAssets.includes(name));
 	if (mode === "stable" && published) return { action: "fail" };
 	if (Array.isArray(remoteAssets)) return { action: "upload" };
 	return { action: "create" };
+}
+
+const COMMIT_SHA = /^[0-9a-f]{40}$/;
+
+/** 复用正式版 tag 前，远端必须指向本次构建的完整提交。空字符串表示 tag 还不存在。 */
+export function decideStableTag(head, remote) {
+	if (!COMMIT_SHA.test(head ?? "")) throw new Error("本次构建提交必须是 40 位完整 SHA");
+	if (remote == null || remote === "") return "create";
+	if (!COMMIT_SHA.test(remote)) throw new Error("远端 tag 必须指向 40 位完整 SHA");
+	if (remote !== head) throw new Error(`tag 指向 ${remote}，本次构建是 ${head}。请加大版本号后再发布。`);
+	return "reuse";
 }
 
 export function versionFromTag(tag) {
@@ -174,15 +189,22 @@ function assertReleaseCheckout() {
 	if (status.stdout.trim() !== "") throw new Error("工作区不干净，不能发布");
 }
 
-function remoteTagExists(tag) {
-	const result = requireGit(git(["ls-remote", "--tags", "origin", `refs/tags/${tag}`]), `无法查询远端 tag ${tag}`);
-	return result.stdout.trim() !== "";
+function remoteTagCommit(tag) {
+	const result = requireGit(git(["ls-remote", "origin", `refs/tags/${tag}`]), `无法查询远端 tag ${tag}`);
+	const lines = result.stdout
+		.split("\n")
+		.map((line) => line.trim())
+		.filter(Boolean);
+	const peeled = lines.find((line) => line.endsWith(`refs/tags/${tag}^{}`));
+	const lightweight = lines.find((line) => line.endsWith(`refs/tags/${tag}`));
+	return (peeled ?? lightweight)?.split(/\s+/)[0] ?? "";
 }
 
 function pushStableTag(tag) {
 	if (!process.env.GITHUB_ACTIONS) throw new Error("tag 只在 GitHub Actions 上推送");
-	if (remoteTagExists(tag)) {
-		process.stdout.write(`tag ${tag} 已在远端，跳过推送\n`);
+	const head = requireGit(git(["rev-parse", "HEAD"]), "无法读取本次构建提交").stdout.trim();
+	if (decideStableTag(head, remoteTagCommit(tag)) === "reuse") {
+		process.stdout.write(`tag ${tag} 已指向本次提交，跳过推送\n`);
 		return;
 	}
 	requireGit(git(["tag", tag]), `无法创建 tag ${tag}`);
@@ -286,7 +308,9 @@ async function upload() {
 	const assets = [...expected.map((name) => join(dir, name)), sums];
 	const decision = decideUpload({ mode, remoteAssets: releaseAssets(tag), expected });
 	if (decision.action === "fail") {
-		throw new Error(`版本 ${version} 的安装包已经齐了。先加大 apps/desktop/package.json 的版本号再发。`);
+		throw new Error(
+			`版本 ${version} 的安装包和 ${CHECKSUM_FILE} 已经齐了。先加大 apps/desktop/package.json 的版本号再发。`,
+		);
 	}
 	if (decision.action === "upload") {
 		gh(["release", "upload", tag, "--clobber", ...assets]);

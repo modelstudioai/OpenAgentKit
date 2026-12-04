@@ -93,6 +93,16 @@
       }
     },
     {
+      "includes": ["docs/research/desktop-electron-publish-report/index.html"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noDescendingSpecificity": "off"
+          }
+        }
+      }
+    },
+    {
       "includes": ["apps/storybook/app/globals.css"],
       "linter": {
         "rules": {

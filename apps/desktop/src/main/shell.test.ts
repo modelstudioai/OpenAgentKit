@@ -2,6 +2,16 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
+import {
+	createNavigationPolicy,
+	decidePreviewNavigation,
+	decideWindowOpen,
+	isReturnShortcut,
+	returnToAppScript,
+	shouldOfferAppReturn,
+	windowBackground,
+	windowSurface,
+} from "./navigation.ts";
 import { devWebUrl, webDistDir } from "./paths.ts";
 import { resolveStaticFile, startStaticServer } from "./web-server.ts";
 
@@ -38,6 +48,70 @@ describe("静态文件", () => {
 			await server.close();
 		}
 	});
+});
+
+test("企业登录留在原窗口，回跳后普通网页仍交给系统浏览器", () => {
+	const appOrigin = "http://127.0.0.1:43123";
+	const policy = createNavigationPolicy(() => appOrigin);
+	const auth = new URL("http://127.0.0.1:8180/realms/kit/protocol/openid-connect/auth");
+	auth.searchParams.set("redirect_uri", `${appOrigin}/`);
+	auth.searchParams.set("code_challenge", "abc");
+	expect(policy.main(`${appOrigin}/`, auth.href)).toBe("allow");
+	expect(policy.main(auth.href, "https://idp.example.test/oauth/authorize")).toBe("allow");
+	expect(policy.main("https://idp.example.test/oauth/authorize", `${appOrigin}/#code=1&state=2`)).toBe("allow");
+	expect(policy.main(`${appOrigin}/`, "https://example.test/docs")).toBe("external");
+	expect(policy.main(`${appOrigin}/`, "file:///etc/passwd")).toBe("deny");
+	expect(policy.main(`${appOrigin}/`, "javascript:alert(1)")).toBe("deny");
+});
+
+test("离开体验页后可以整页返回，返回后外链不再留在窗口里", () => {
+	const appOrigin = "http://localhost:5173";
+	const policy = createNavigationPolicy(() => appOrigin);
+	const auth = new URL("http://127.0.0.1:8180/realms/kit/protocol/openid-connect/auth");
+	auth.searchParams.set("redirect_uri", `${appOrigin}/`);
+	expect(policy.main(`${appOrigin}/`, auth.href)).toBe("allow");
+	expect(shouldOfferAppReturn(appOrigin, auth.href)).toBe(true);
+	expect(shouldOfferAppReturn(appOrigin, `${appOrigin}/`)).toBe(false);
+	expect(shouldOfferAppReturn("", auth.href)).toBe(false);
+	policy.reset();
+	expect(policy.main(`${appOrigin}/`, "https://example.test/docs")).toBe("external");
+	expect(isReturnShortcut({ type: "keyDown", key: "ArrowLeft", meta: true })).toBe(true);
+	expect(isReturnShortcut({ type: "keyDown", key: "ArrowLeft", alt: true })).toBe(true);
+	expect(isReturnShortcut({ type: "keyDown", key: "ArrowLeft" })).toBe(false);
+	expect(isReturnShortcut({ type: "keyDown", key: "BrowserBack" })).toBe(true);
+	const script = returnToAppScript(`${appOrigin}/`);
+	expect(script).toContain("返回");
+	expect(script).toContain(JSON.stringify(`${appOrigin}/`));
+	expect(script).toContain("#171717");
+	expect(script).toContain("#2b2b2b");
+	expect(script).toContain("border-radius: 10px");
+	expect(script).not.toContain("#f4f4f5");
+	expect(script).not.toContain("file://");
+	expect(windowSurface(appOrigin, auth.href)).toBe("foreign");
+	expect(windowSurface(appOrigin, `${appOrigin}/`)).toBe("app");
+	expect(windowBackground("app", false)).toBe("#ffffff");
+	expect(windowBackground("app", true)).toBe("#1a1a1a");
+	expect(windowBackground("foreign", false)).toBe("#1a1a1a");
+});
+
+test("别的回跳地址不能借企业登录留在窗口里", () => {
+	const policy = createNavigationPolicy(() => "http://localhost:5173");
+	const auth = new URL("http://127.0.0.1:8180/realms/kit/protocol/openid-connect/auth");
+	auth.searchParams.set("redirect_uri", "https://evil.example/callback");
+	expect(policy.main("http://localhost:5173/", auth.href)).toBe("external");
+});
+
+test("文件预览打开沙箱窗口，网页外链和其他协议分开处理", () => {
+	expect(decideWindowOpen("about:blank")).toBe("preview");
+	expect(decideWindowOpen("https://example.test/guide")).toBe("external");
+	expect(decideWindowOpen("http://127.0.0.1:8787/healthz")).toBe("external");
+	expect(decideWindowOpen("file:///tmp/secret.pdf")).toBe("deny");
+	expect(decideWindowOpen("openagentkit://callback")).toBe("deny");
+	expect(decideWindowOpen("https://user:secret@example.test/")).toBe("deny");
+	expect(decidePreviewNavigation("about:blank")).toBe("allow");
+	expect(decidePreviewNavigation("blob:http://127.0.0.1:43123/8b6c")).toBe("allow");
+	expect(decidePreviewNavigation("https://example.test/")).toBe("deny");
+	expect(decidePreviewNavigation("file:///tmp/secret.pdf")).toBe("deny");
 });
 
 test("开发地址跟随体验页端口，安装包里的网页在 resources/web", () => {

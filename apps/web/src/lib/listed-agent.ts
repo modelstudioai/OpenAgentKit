@@ -6,7 +6,10 @@ export interface ListedCheck {
 }
 
 /** 显式 slug 只匹配该角色；没有 slug 时才回落到目录第一项。 */
-export function resolveListedAgent<T extends { slug: string }>(agents: readonly T[], agentSlug: string | null): T | null {
+export function resolveListedAgent<T extends { slug: string }>(
+	agents: readonly T[],
+	agentSlug: string | null,
+): T | null {
 	if (agentSlug) return agents.find((agent) => agent.slug === agentSlug) ?? null;
 	return agents[0] ?? null;
 }

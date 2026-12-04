@@ -23,7 +23,9 @@ describe("对话目录解析", () => {
 		const settled = nextListedCheck({ agentSlug: "new", found: false, loading: false, check: started.check });
 		expect(settled).toEqual({ check: { slug: "new", phase: "settled" }, reload: false });
 		expect(listedAgentPending("new", false, settled.check)).toBe(false);
-		expect(nextListedCheck({ agentSlug: "new", found: false, loading: false, check: settled.check }).reload).toBe(false);
+		expect(nextListedCheck({ agentSlug: "new", found: false, loading: false, check: settled.check }).reload).toBe(
+			false,
+		);
 	});
 
 	it("初次加载还在进行时不重复请求，找到角色后结束等待", () => {

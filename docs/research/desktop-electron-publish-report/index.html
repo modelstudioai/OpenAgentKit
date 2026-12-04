@@ -1221,7 +1221,7 @@ scripts/desktop-release.mjs    读配置、算版本、写临时 package.json</p
       <pre class="reveal">0.0.0-beta-${channel}-${sha7}-${YYYYMMDDHHMM}</pre>
       <p class="reveal">electron-builder 从 <span class="mono">apps/desktop/package.json</span> 读取要写进安装包的版本。channel 在每台构建机上把算出来的号临时写进这份 package.json，只存在于该次构建的工作区，job 结束即丢弃，不提交、不推送。stable 使用仓库里已经合并的版本号，构建机不改它。</p>
       <p class="reveal"><span class="mono">mode=channel</span> 时必须填写 <span class="mono">channel</span>。名字以小写字母开头，后面只含小写字母、数字、短横线，总长度 2 到 31。保留名不能用：<span class="mono">latest</span>、<span class="mono">manifest</span>、<span class="mono">beta</span>、<span class="mono">alpha</span>、<span class="mono">next</span>、<span class="mono">rc</span>、<span class="mono">canary</span>、<span class="mono">dev</span>。这个名字标在预发布说明里，用来区分 preview、staging 这类发布流。本仓库没有 npm dist-tag，名字不发布到 npm。</p>
-      <div class="pipeline reveal" aria-label="正式版发版顺序">
+      <div class="pipeline reveal">
         <div class="node"><i></i><em>01 批准</em></div>
         <div class="node"><i></i><em>02 读版本并推 tag</em></div>
         <div class="node"><i></i><em>03 Mac 与 Windows 打包</em></div>
@@ -1505,7 +1505,9 @@ jobs:
       if (entry.isIntersecting) entry.target.classList.add("in");
     });
   }, { threshold: 0.12 });
-  document.querySelectorAll(".reveal").forEach((node) => revealIo.observe(node));
+  document.querySelectorAll(".reveal").forEach((node) => {
+    revealIo.observe(node);
+  });
 
   const countIo = new IntersectionObserver((entries) => {
     entries.forEach((entry) => {
@@ -1515,14 +1517,16 @@ jobs:
       const start = performance.now();
       const tick = (now) => {
         const progressRatio = Math.min(1, (now - start) / 900);
-        const eased = 1 - Math.pow(1 - progressRatio, 3);
+        const eased = 1 - (1 - progressRatio) ** 3;
         entry.target.textContent = String(Math.round(target * eased));
         if (progressRatio < 1) requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
     });
   }, { threshold: 0.6 });
-  document.querySelectorAll("[data-count]").forEach((node) => countIo.observe(node));
+  document.querySelectorAll("[data-count]").forEach((node) => {
+    countIo.observe(node);
+  });
 
   const circumference = 2 * Math.PI * 72;
   const passCount = Number(document.body.dataset.passCount || "0");
@@ -1580,13 +1584,17 @@ jobs:
 
   function toggleDetail(row, id) {
     const next = row.nextElementSibling;
-    if (next && next.classList.contains("detail-row")) {
+    if (next?.classList.contains("detail-row")) {
       next.remove();
       row.classList.remove("open");
       return;
     }
-    document.querySelectorAll("tr.detail-row").forEach((node) => node.remove());
-    document.querySelectorAll("tr.case.open").forEach((node) => node.classList.remove("open"));
+    document.querySelectorAll("tr.detail-row").forEach((node) => {
+      node.remove();
+    });
+    document.querySelectorAll("tr.case.open").forEach((node) => {
+      node.classList.remove("open");
+    });
     const detail = document.createElement("tr");
     detail.className = "detail-row";
     detail.innerHTML = `<td colspan="${row.cells.length}">${renderEvidence(id)}</td>`;
