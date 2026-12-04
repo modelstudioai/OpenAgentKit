@@ -25,6 +25,7 @@ import { ConfirmGate } from "../service/shared/confirm-gate.ts";
 import { MemberAuthService } from "../service/shared/member-auth.ts";
 import { MemberDirectoryService } from "../service/shared/member-directory.ts";
 import { MemberUsageService } from "../service/shared/member-usage.ts";
+import { OidcAdminAuthorizationService } from "../service/shared/oidc-admin-authorization.ts";
 import { OidcAuthService } from "../service/shared/oidc-auth.ts";
 import { OperationService } from "../service/shared/operations.ts";
 import { FileService } from "../service/shared/session/files.ts";
@@ -54,6 +55,7 @@ import { connectDatabase, createInfrastructure, type Infrastructure } from "./in
 
 const sharedServices = [
 	AdminSessionService,
+	OidcAdminAuthorizationService,
 	AuditService,
 	BrandingService,
 	CatalogService,

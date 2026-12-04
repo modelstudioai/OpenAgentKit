@@ -25,6 +25,7 @@ import { ConfirmGate } from "../../src/service/shared/confirm-gate.ts";
 import { MemberAuthService } from "../../src/service/shared/member-auth.ts";
 import { MemberDirectoryService } from "../../src/service/shared/member-directory.ts";
 import { MemberUsageService } from "../../src/service/shared/member-usage.ts";
+import { OidcAdminAuthorizationService } from "../../src/service/shared/oidc-admin-authorization.ts";
 import { OidcAuthService } from "../../src/service/shared/oidc-auth.ts";
 import { OperationService } from "../../src/service/shared/operations.ts";
 import { FileService } from "../../src/service/shared/session/files.ts";
@@ -90,7 +91,7 @@ export function createKitServices(
 	const operations = new OperationService(database);
 	const templateCatalog = new TemplateCatalogService(database);
 	const gate = new ConfirmGate(config);
-	const adminSessions = new AdminSessionService(config, database);
+	const adminSessions = new AdminSessionService(config, database, new OidcAdminAuthorizationService(config));
 	const resourceDrafts = new ResourceDraftService(config, gateway, database, gate, operations, audit);
 	const resources = new CatalogResourceService(gateway);
 	const history = new SessionHistoryService(gateway);

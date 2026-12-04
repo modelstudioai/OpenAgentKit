@@ -91,6 +91,7 @@ node apps/server/dist/bin.js
 | `KIT_OIDC_AUDIENCE` | 本地开发联动时自动设置 | 必填。Kit API 的 access token audience，须与 Web 客户端 ID 不同 |
 | `KIT_OIDC_LEGACY_UNBINDS_REVIEWED` | `false` | 核对旧库解绑历史并确认相关企业身份已撤权后设为 `true`，恢复未绑定身份的自助入驻 |
 | `KIT_KEYCLOAK_USERS_URL` | 按 issuer 生成 | Keycloak Realm 用户管理页的完整链接，供 Console 创建用户页和成员列表的「企业登录详情」使用 |
+| `KIT_KEYCLOAK_ADMIN_API_URL` | 按 issuer 生成 | Kit Server 读取当前 Realm 用户状态和组成员关系的 Admin REST API 根地址。如管理 API 单独部署，可指定同一 Realm 的 `https://sso-admin.example.com/admin/realms/kit` |
 | `KIT_KEYCLOAK_HOME` | 按需下载官方发行包 | 可指定已解压的 Keycloak 目录，相对路径以仓库根为基准 |
 | `KIT_KEYCLOAK_JAVA_HOME` | 优先复用兼容 Java | 可指定 Java 路径。`JAVA_HOME` 与 `PATH` 均无兼容 Java 时下载本地 Temurin 21 |
 | `KIT_KEYCLOAK_ADMIN_FILE` | `.scratch/keycloak-bootstrap-admin.json` | 本地管理员 JSON，字段为 `username` 与 `password`。已有本地实例可指向现有管理员文件 |
@@ -196,6 +197,13 @@ Kit 侧继续校验同一 issuer 和 subject。
 在现有的机密客户端登记 Console 的精确回调地址，同时保留员工端的回调列表。创建管理员和用户两个
 Keycloak Group，并为该 Client 配置 [Group Membership mapper](https://www.keycloak.org/admin-api/protocol-mappers#group-membership)。
 将 Token Claim Name 设为 `groups`，开启 Full group path 和 Add to access token。
+在同一客户端启用 Service accounts roles，并为服务账号分配 `realm-management` 的只读 `view-users` 角色。
+若客户端限制角色范围，在该客户端的角色范围映射中纳入同一角色。令牌的 `sub` 使用 Keycloak 用户 ID。
+Keycloak 启用 Admin API audience 检查时，为该客户端添加可选 scope
+[`kc-admin-api`](https://www.keycloak.org/docs/26.8.2/upgrading/)，
+由 Kit 服务账号换票时申请。
+Kit Server 需要能访问 Keycloak 的 Admin REST API，默认使用 issuer 对应的 `/admin/realms/<realm>`。
+
 按部署实际地址和组路径配置以下三项，并将 Console 来源加入 `KIT_CORS_ORIGINS`。
 
 ```dotenv
@@ -210,8 +218,11 @@ KIT_OIDC_ADMIN_REDIRECT_URI=https://console.example.com/
 现有管理 Bearer 可继续调用 API。要使旧管理凭据失效，从服务端配置撤下对应令牌并重启。
 跨站部署使用 HTTPS，并按部署来源设置 `KIT_SESSION_COOKIE_SAME_SITE=none`。
 管理端 Cookie 作用域为服务前缀下的 `/api/admin`。新会话在空闲 12 小时或登录满 7 天时到期，
-前台操作续空闲期限。退出 Console 会撤销本次 Kit 管理会话，再次点击「企业登录」时要求 Keycloak
-重新验证并核对当前管理员组。升级前签发的管理会话沿用原到期时间。
+前台操作续空闲期限。Kit 在登录时读取账号状态和管理员组，复核结果最多使用 60 秒。此后管理请求、
+续期和已有流会重新检查。移除管理员组、停用或删除用户会在复核时撤销管理会话。
+暂时无法访问 Keycloak 管理接口时，需复核的管理请求返回可重试的 502，仍可主动退出。
+退出 Console 会撤销本次 Kit 管理会话，再次点击「企业登录」时要求 Keycloak 重新验证。
+从迁移 043 及更早版本升级后，现有 Console 企业登录会话需要重新登录一次。
 
 #### 迁移旧管理主体
 

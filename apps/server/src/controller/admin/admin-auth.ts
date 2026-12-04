@@ -8,6 +8,7 @@ import {
 	OidcStartViewSchema,
 } from "@openagentkit/sdk/protocol";
 import type { ServerConfig } from "../../config.ts";
+import { adminLogoutPath } from "../../http/admin-auth-paths.ts";
 import {
 	cookieToken,
 	requireOidcCookieOrigin,
@@ -114,7 +115,7 @@ const postOidcCancelRoute = defineRoute({
 
 const postLogoutRoute = defineRoute({
 	method: "post",
-	path: "/api/admin/auth/logout",
+	path: adminLogoutPath,
 	tags: ["admin"],
 	request: { headers: sessionHeaders },
 	responses: {

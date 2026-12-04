@@ -444,6 +444,9 @@ Keycloak 独立部署，SDK 的宿主接口隔离浏览器认证库。其他企�
 Console 与员工端可共用一个机密 Keycloak Client 和服务端换码服务。回调地址、登录交易和 Kit
 Cookie 分别绑定各自入口。服务端使用签名 access token 的 Group 路径判定准入，Console 管理
 主体由 issuer 与 sub 派生。管理员和员工的 Kit 会话均在空闲 12 小时或登录满 7 天时到期。
+管理会话的组资格由同一机密 Client 的只读服务账号在 Keycloak 复核，结果最多复用 60 秒。
+复核覆盖管理请求、活动续期和已打开的管理流。Keycloak 用户停用、删除或移出管理员组后，
+Kit 在复核时收回对应会话的管理权限。
 旧令牌主体通过带确认的管理接口迁移，持久化映射和审计读取范围。架构决策见
 [ADR-0034](./adr/0034-keycloak-admin-oidc.md)。
 

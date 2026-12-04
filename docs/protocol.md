@@ -13,7 +13,7 @@
 ## 帧与连接（协议 3.0）
 
 默认数据面要求登录。网页使用 Kit 会话 Cookie 和当前会话标识，脚本使用 Kit 签发的 Bearer；
-两者均不在 URL 中传凭据。Keycloak 仅参与登录兑换与首次绑定，业务 SSE 随 Kit 会话进行鉴权。
+两者均不在 URL 中传凭据。员工端由 Keycloak 验证企业身份，换取 Kit 会话后按该会话对业务 SSE 鉴权。
 员工端与 Console 主动发起企业登录时均发送 `prompt=login`，要求 Keycloak 重新验证。
 机密客户端可在发起登录时由 Kit 向配置的 Realm 提交 PAR，网页使用 Keycloak 返回的授权请求引用跳转，
 并单独记录 Kit 返回的 `state`。网页读取授权码后清理回调参数，再向 Kit 提交授权码。
@@ -21,8 +21,9 @@ Kit 核对与浏览器关联的一次性状态，在换码前领取登录事务�
 和本次 `nonce`，并核对两枚令牌中的 `sub`，通过后才签发会话或返回待绑定状态。
 登录、活动续期及退出的 HTTP 合同见 `docs/interfaces.md`。
 启用 Console 企业登录时，管理端与员工端各自绑定授权交易、回调、Cookie 和会话标识。管理会话
-同样在空闲 12 小时或登录满 7 天时到期，前台活动续期，重新登录校验当前管理员组身份。管理 Cookie
-撤销或过期时对应调试与 Operation 流关闭。调试流可在关闭前返回 `unauthorized`，Operation
+同样在空闲 12 小时或登录满 7 天时到期，前台活动续期。管理员组和账号状态的复核结果最多使用 60 秒。
+管理流在发送帧前检查当前权限，空闲连接也在复核期限到期时查询 Keycloak。失去当前授权、无法复核或
+Cookie 过期时，对应调试与 Operation 流关闭。调试流可在关闭前返回 `unauthorized`，Operation
 流结束后可由有权的管理会话读取持久化结果。
 退出、企业绑定解除或令牌到期后，对应凭据建立的成员 SSE 发出
 `error`（`code: unauthorized`、`retryable: false`）并关闭。客户端清理该身份的

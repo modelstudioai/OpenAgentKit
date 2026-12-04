@@ -311,3 +311,33 @@ test("旧上架目录、会话运营和评测地址回到模版列表", async ({
 	expect(params.has("run")).toBe(false);
 	expect(legacyRequests).toEqual([]);
 });
+
+test("回退到升级前的评测历史时规范化地址并保留宿主参数", async ({ page }) => {
+	await login(page);
+	await expect(page.getByTestId("template-list-tab")).toHaveAttribute("aria-current", "page");
+	await page.evaluate(() => {
+		// 历史条目保留升级前的评测 URL 和已有的 Console 索引。
+		const legacy = new URL(location.href);
+		legacy.pathname = "/eval";
+		legacy.searchParams.set("workspace", "route-workspace");
+		legacy.searchParams.set("run", "route-run");
+		legacy.searchParams.set("host", "desktop");
+		legacy.hash = "anchor";
+		history.replaceState(history.state, "", legacy.href);
+	});
+	await page.getByTestId("members-tab").click();
+	await pathIs(page, "/members");
+	await page.reload();
+	await expect(page.getByTestId("members-tab")).toHaveAttribute("aria-current", "page");
+	await page.evaluate(() => history.back());
+	await pathIs(page, "/templates");
+	await expect(page.getByTestId("template-list-tab")).toHaveAttribute("aria-current", "page");
+	const restored = new URL(page.url());
+	expect(restored.searchParams.has("workspace")).toBe(false);
+	expect(restored.searchParams.has("run")).toBe(false);
+	expect(restored.searchParams.get("host")).toBe("desktop");
+	expect(restored.hash).toBe("#anchor");
+	await page.evaluate(() => history.forward());
+	await pathIs(page, "/members");
+	await expect(page.getByTestId("members-tab")).toHaveAttribute("aria-current", "page");
+});

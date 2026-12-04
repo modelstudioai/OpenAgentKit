@@ -92,6 +92,11 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
 员工端和 Console 可共用同一个机密 Client。在同一 Client 的 Valid redirect URIs 登记独立的
 Console 回调地址，保留现有员工端回调。创建管理员和用户两个 Group，添加 Group Membership
 mapper。将 Token Claim Name 设为 `groups`，开启 Full group path 和 Add to access token。
+为此客户端启用 Service accounts roles，并将 `realm-management` 的 `view-users` 授予服务账号。
+客户端限制角色范围时，把同一角色加入客户端角色范围。令牌的 `sub` 使用 Keycloak 用户 ID。
+Keycloak 启用 Admin API audience 检查时，将 `kc-admin-api` 添加为该客户端的可选 scope。
+Kit Server 默认从 issuer 访问同一 Realm 的 Admin REST API。管理接口使用独立域名时，通过
+`KIT_KEYCLOAK_ADMIN_API_URL` 填写该 Realm 的 API 根地址，例如 `https://sso-admin.example.com/admin/realms/kit`。
 按实际地址与 Group 路径填写以下配置。
 
 ```dotenv
@@ -104,6 +109,8 @@ KIT_OIDC_ADMIN_REDIRECT_URI=https://console.example.com/
 `data.adminAuth.redirectUri`。Console 企业登录要求管理员组，员工端企业登录允许无组账号和
 用户组账号。需要访问两端的管理员账号加入两组。员工端的 Kit 密码登录同时开放。
 管理员登录后获得 Kit 会话，空闲 12 小时或登录满 7 天时到期。网页前台操作可续空闲期限。
+Kit 在登录时复核管理员组及用户状态，结果最多使用 60 秒。验证撤权时，将测试用户移出管理员组，
+等待 60 秒后确认原会话失效。停用和删除用户同样会在复核时撤销会话。升级前的旧会话需重新登录一次。
 现有管理 Bearer 继续可调用管理 API。需要把旧令牌主体的草稿、操作和审计迁移给企业管理员时，
 先核对旧 `subject` 和目标 Keycloak `sub`，再按服务端 README 完成迁移计划与显式确认。
 
@@ -140,4 +147,5 @@ KIT_OIDC_ADMIN_REDIRECT_URI=https://console.example.com/
 | 网页刷新后回到登录页 | 检查 Kit Cookie 的域名、路径、SameSite、跨域来源与有效期。通过 Kit 的 `auth/me` 恢复会话。 |
 | 机密客户端发起 PAR 或换令牌时认证失败 | 检查 Keycloak 的 Client authentication、Client ID and Secret、客户端 ID 及当前 Credentials。轮换后更新 Kit 的服务端密钥并重启。 |
 | `401 oidc_id_token_invalid` | 核对 Keycloak 的 Realm、ID Token 签名配置、客户端受众和登录 `nonce`，从体验页重新发起登录。 |
+| `502 oidc_admin_authorization_unavailable` | 核对同一客户端的 Service accounts roles、`realm-management:view-users`、可选 scope `kc-admin-api` 以及 Kit Server 到当前 Realm 管理 API 的访问。 |
 | 获取公钥失败或返回可重试 `502 provider_error` | 从 Kit Server 运行环境检查 issuer 下的 `/protocol/openid-connect/certs` 是否可访问。 |

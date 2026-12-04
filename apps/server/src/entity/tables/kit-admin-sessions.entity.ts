@@ -15,4 +15,10 @@ export class KitAdminSessionsEntity {
 	/** 升级前签发的会话没有创建时间，沿用签发时的到期时间。 */
 	@Column("varchar", { length: 30, nullable: true })
 	declare created_at: string | null;
+
+	@Column("varchar", { length: 255, nullable: true })
+	declare keycloak_sub: string | null;
+
+	@Column("varchar", { length: 30, nullable: true })
+	declare authorization_expires_at: string | null;
 }

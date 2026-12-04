@@ -38,6 +38,7 @@ export type OidcConfig = OidcClient & {
 	clientId: string;
 	audience: string;
 	adminUsersUrl: string;
+	adminApiUrl: string;
 	legacyUnbindsReviewed: boolean;
 };
 
@@ -134,6 +135,23 @@ function parseKeycloakUsersUrl(issuer: string, override?: string): string {
 	return url.href;
 }
 
+function parseKeycloakAdminApiUrl(issuer: string, override?: string): string {
+	const value = override?.trim();
+	if (!value) return issuer.replace(KEYCLOAK_REALM_PATH, "/admin/realms/$1");
+	const url = URL.parse(value.replace(/\/$/, ""));
+	const realm = issuer.slice(issuer.lastIndexOf("/") + 1);
+	if (
+		!url ||
+		!isKeycloakBrowserUrl(url) ||
+		url.search ||
+		url.hash ||
+		!url.pathname.endsWith("/admin/realms/" + realm)
+	) {
+		throw new Error("KIT_KEYCLOAK_ADMIN_API_URL 必须指向同一 Keycloak Realm 的 /admin/realms/<realm> URL");
+	}
+	return url.href;
+}
+
 function isOidcRedirectUri(value: string): boolean {
 	const url = URL.parse(value);
 	return Boolean(url && isKeycloakBrowserUrl(url) && url.href === value && !/[?#*]/.test(value));
@@ -214,6 +232,7 @@ function parseOidc(env: NodeJS.ProcessEnv): OidcConfig {
 		clientId,
 		audience,
 		adminUsersUrl: parseKeycloakUsersUrl(issuer, env.KIT_KEYCLOAK_USERS_URL),
+		adminApiUrl: parseKeycloakAdminApiUrl(issuer, env.KIT_KEYCLOAK_ADMIN_API_URL),
 		legacyUnbindsReviewed: legacyUnbindsReviewed === "true",
 	};
 }

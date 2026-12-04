@@ -191,5 +191,9 @@
   {
     "id": "043_admin_session_lifetimes",
     "source": "version"
+  },
+  {
+    "id": "044_update_kit_admin_sessions_eb1e3112",
+    "source": "version"
   }
 ]

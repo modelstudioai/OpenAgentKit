@@ -8,6 +8,7 @@ import type { ServerConfig } from "../../config.ts";
 import { KitOidcLoginFlowsEntity } from "../../entity/tables/kit-oidc-login-flows.entity.ts";
 import { StoreDatabase } from "../../store/database.ts";
 import { KIT_CONFIG } from "../../utils/injection-tokens.ts";
+import { oidcClientAuthorization } from "../../utils/oidc-client-authorization.ts";
 import { createRateLimiter } from "../../utils/rate-limit.ts";
 import { AdminSessionService } from "./admin-session.ts";
 import { OidcAuthService, type VerifiedToken } from "./oidc-auth.ts";
@@ -51,7 +52,6 @@ const parRejected = () =>
 	});
 const clientAuthenticationFailed = (status: number, error?: string) =>
 	status === 401 || error === "invalid_client" || error === "invalid_client_credentials";
-const formEncode = (value: string) => new URLSearchParams({ v: value }).toString().slice(2);
 
 @Injectable()
 export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
@@ -180,10 +180,12 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 
 	private requestWithClientCredentials(url: string | URL, body: URLSearchParams) {
 		const client = this.client();
-		const basic = Buffer.from(`${formEncode(client.clientId)}:${formEncode(client.clientSecret)}`).toString("base64");
 		return this.requestJson(url, {
 			method: "POST",
-			headers: { authorization: `Basic ${basic}`, accept: "application/json" },
+			headers: {
+				authorization: oidcClientAuthorization(client.clientId, client.clientSecret),
+				accept: "application/json",
+			},
 			body,
 		});
 	}
@@ -269,14 +271,15 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 	}
 
 	completeAdmin(origin: string, cookie: string | undefined, input: OidcCallback) {
-		return this.exchange(origin, cookie, input, "admin", (key, proof) =>
-			this.db.transaction(async () => {
+		return this.exchange(origin, cookie, input, "admin", async (key, proof) => {
+			const authorization = await this.adminSessions.authorizeLogin(proof);
+			return this.db.transaction(async () => {
 				await this.requireExchanging(key, Date.now());
-				const issued = await this.adminSessions.issue(proof);
+				const issued = await this.adminSessions.issue(authorization);
 				await this.db.write((manager) => manager.delete(KitOidcLoginFlowsEntity, { flow_hash: key }));
 				return issued;
-			}),
-		);
+			});
+		});
 	}
 
 	private async exchange<T>(

@@ -22,6 +22,7 @@ import type { AdminSessionService } from "../service/shared/admin-session.ts";
 import type { MemberAuthService } from "../service/shared/member-auth.ts";
 import type { Metrics } from "../utils/metrics.ts";
 import type { RateLimiter } from "../utils/rate-limit.ts";
+import { adminOidcPublicPaths, isAdminLogout } from "./admin-auth-paths.ts";
 import { createOriginMatcher, DEFAULT_CORS_ORIGINS, type OriginMatcher } from "./cors.ts";
 import { bindDraftResources, filterDraftResponse } from "./draft-boundary.ts";
 import { resolveAdminIdentity, resolveIdentity } from "./identity.ts";
@@ -36,9 +37,7 @@ const publicPaths = new Set([
 	"/api/branding/logo",
 	"/openapi.json",
 	"/docs",
-	"/api/admin/auth/oidc/start",
-	"/api/admin/auth/oidc/complete",
-	"/api/admin/auth/oidc/cancel",
+	...adminOidcPublicPaths,
 	"/api/kit/auth/login",
 	"/api/kit/auth/logout",
 	"/api/kit/auth/oidc/exchange",
@@ -100,7 +99,10 @@ async function authenticateAdmin(request: KitRequest, services: HttpBoundaryDepe
 	if (sessionTransport(request) !== "cookie") return resolveAdminIdentity(request, services.config);
 	if (request.header("authorization") !== undefined)
 		throw new KitError("invalid_request", "管理员 Cookie 请求不能同时携带 Authorization");
-	const session = await services.adminSessions.resolve(cookieToken(request, services.config, undefined, "admin"));
+	const session = await services.adminSessions.resolve(
+		cookieToken(request, services.config, undefined, "admin"),
+		isAdminLogout(request.path, request.method) ? "logout" : "access",
+	);
 	const id = request.header(sessionIdHeader);
 	const discovering = id === undefined && request.method === "GET" && request.path === "/api/admin/identity";
 	if (!discovering && id !== session.sessionId) throw new KitError("unauthorized", "管理员会话已变更，请重新登录");

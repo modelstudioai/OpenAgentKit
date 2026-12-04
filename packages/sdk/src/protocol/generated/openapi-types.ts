@@ -4785,6 +4785,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -4868,6 +4869,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -4958,6 +4960,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -5060,6 +5063,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put: {
@@ -5154,6 +5158,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         post?: never;
@@ -5264,6 +5269,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -5416,6 +5422,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -5620,6 +5627,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -5795,6 +5803,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -5947,6 +5956,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -6136,6 +6146,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         post?: never;
@@ -6260,6 +6271,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         options?: never;
@@ -6385,6 +6397,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         trace?: never;
@@ -6511,6 +6524,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -6641,6 +6655,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -6771,6 +6786,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -6937,6 +6953,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -7077,6 +7094,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -7233,6 +7251,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -7358,6 +7377,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -7490,6 +7510,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -7634,6 +7655,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -7817,6 +7839,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -7948,6 +7971,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put: {
@@ -8070,6 +8094,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         post?: never;
@@ -8212,6 +8237,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -8365,6 +8391,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         post?: never;
@@ -8482,6 +8509,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         options?: never;
@@ -8623,6 +8651,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -8755,6 +8784,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         options?: never;
@@ -8895,6 +8925,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -9051,6 +9082,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -9183,6 +9215,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -9361,6 +9394,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -9549,6 +9583,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -10237,6 +10272,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -10428,6 +10464,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -10591,6 +10628,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -10748,6 +10786,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -10889,6 +10928,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -11009,6 +11049,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put: {
@@ -11120,6 +11161,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         post?: never;
@@ -11216,6 +11258,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         options?: never;
@@ -11353,6 +11396,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -11481,6 +11525,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -11616,6 +11661,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -11742,6 +11788,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         options?: never;
@@ -11873,6 +11920,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         trace?: never;
@@ -12022,6 +12070,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -12207,6 +12256,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -12343,6 +12393,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         trace?: never;
@@ -12481,6 +12532,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -12612,6 +12664,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         trace?: never;
@@ -12744,6 +12797,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -12883,6 +12937,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -13031,6 +13086,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -13206,6 +13262,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put: {
@@ -13403,6 +13460,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         post?: never;
@@ -13528,6 +13586,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         options?: never;
@@ -13679,6 +13738,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -13880,6 +13940,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -14060,6 +14121,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -14255,6 +14317,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -14361,6 +14424,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put: {
@@ -14465,6 +14529,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         post?: never;
@@ -14622,6 +14687,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put: {
@@ -14776,6 +14842,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         post?: never;
@@ -14920,6 +14987,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         options?: never;
@@ -15227,6 +15295,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put: {
@@ -15375,6 +15444,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         post?: never;
@@ -15513,6 +15583,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         options?: never;
@@ -15639,6 +15710,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -15770,6 +15842,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -15897,6 +15970,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -16012,6 +16086,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -16141,6 +16216,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -16233,6 +16309,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -16407,6 +16484,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -16553,6 +16631,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -16687,6 +16766,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -16809,6 +16889,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -16943,6 +17024,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -17030,6 +17112,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -17159,6 +17242,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -17302,6 +17386,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -17435,6 +17520,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         options?: never;
@@ -17583,6 +17669,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -17728,6 +17815,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -17874,6 +17962,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -18007,6 +18096,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         options?: never;
@@ -18158,6 +18248,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -18306,6 +18397,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -18437,6 +18529,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -18567,6 +18660,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -18699,6 +18793,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put: {
@@ -18811,6 +18906,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         post?: never;
@@ -18921,6 +19017,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         options?: never;
@@ -19037,6 +19134,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -19179,6 +19277,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -19302,6 +19401,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -19445,6 +19545,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -19555,6 +19656,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -19712,6 +19814,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -19793,6 +19896,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -23075,6 +23179,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -23951,6 +24056,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -24093,6 +24199,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -24202,6 +24309,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -24214,6 +24322,19 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        KeycloakAdminAuthorizationUnavailable: {
+            error: {
+                /** @enum {string} */
+                code: "provider_error";
+                message: string;
+                /** @enum {boolean} */
+                retryable: true;
+                details: {
+                    /** @enum {string} */
+                    reason: "oidc_admin_authorization_unavailable";
+                };
+            };
+        };
         MemberAuthError: {
             error: {
                 code: string;
@@ -24227,7 +24348,17 @@ export interface components {
             };
         };
     };
-    responses: never;
+    responses: {
+        /** @description 管理员 Cookie 会话暂时无法复核 Keycloak 权限 */
+        KeycloakAdminAuthorizationUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["KeycloakAdminAuthorizationUnavailable"];
+            };
+        };
+    };
     parameters: never;
     requestBodies: never;
     headers: never;
