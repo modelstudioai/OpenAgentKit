@@ -69,6 +69,63 @@ describe("会话累计用量 HTTP 合同（合成 Provider 响应，不是 Cloud
 	});
 });
 
+it.each(["archive", "delete", "interrupt"] as const)("%s 的动作接口 404 需要会话详情确认", async (action) => {
+	const sdk = gateway();
+	const operations = {
+		archive: {
+			run: () => sdk.archiveSession("session"),
+			request: "POST /sessions/session/archive",
+			missing: "not_found",
+		},
+		delete: {
+			run: () => sdk.deleteSession("session", { ignoreNotFound: true }),
+			request: "DELETE /sessions/session",
+			missing: undefined,
+		},
+		interrupt: {
+			run: () => sdk.interrupt("session", { checkNotFound: true }),
+			request: "POST /sessions/session/events",
+			missing: "not_found",
+		},
+	};
+	const operation = operations[action];
+	for (const status of [200, 404, 503]) {
+		const requests: string[] = [];
+		setDefaultFetch(async (input, init) => {
+			const method = init?.method ?? "GET";
+			requests.push(`${method} ${new URL(String(input)).pathname.replace("/api/v1/agentstudio", "")}`);
+			if (method !== "GET") return new Response("route not found", { status: 404 });
+			return Response.json({ id: "session", status: "idle" }, { status });
+		});
+		if (status === 404) await expect(operation.run()).resolves.toBe(operation.missing);
+		else await expect(operation.run()).rejects.toMatchObject({ code: "provider_error", retryable: true });
+		expect(requests).toEqual([operation.request, "GET /sessions/session"]);
+	}
+});
+
+it("严格删除和普通中断保留 404 响应，其他动作错误不触发会话核对", async () => {
+	const sdk = gateway();
+	const fetcher = vi.fn(async () => new Response("route not found", { status: 404 }));
+	setDefaultFetch(fetcher);
+	await expect(sdk.deleteSession("session")).rejects.toMatchObject({ statusCode: 404 });
+	await expect(sdk.interrupt("session")).rejects.toMatchObject({ statusCode: 404 });
+	expect(fetcher).toHaveBeenCalledTimes(2);
+
+	setDefaultFetch(async () => Response.json({ id: "session", status: "archived" }));
+	await expect(sdk.archiveSession("session")).resolves.toBe("archived");
+
+	for (const status of [403, 503]) {
+		const reject = vi.fn(async () => new Response(null, { status }));
+		setDefaultFetch(reject);
+		await expect(sdk.archiveSession("session")).rejects.toMatchObject({ statusCode: status });
+		expect(reject).toHaveBeenCalledOnce();
+	}
+	setDefaultFetch(async () => {
+		throw new TypeError("fetch failed");
+	});
+	await expect(sdk.archiveSession("session")).rejects.toThrow("fetch failed");
+});
+
 describe("MockGateway 累计用量与停止合同", () => {
 	it("从零开始，多轮累计、重复读取稳定，待审批与中断后状态分开", async () => {
 		vi.useFakeTimers();

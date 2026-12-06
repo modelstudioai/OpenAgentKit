@@ -150,6 +150,12 @@
       "extraFiles": ["src/components/confirm-dialog/strings.ts"],
       "npmDependencies": ["@radix-ui/react-alert-dialog"]
     },
+    "toast": {
+      "file": "src/components/toast/index.tsx",
+      "deps": ["kit-i18n"],
+      "extraFiles": ["src/components/toast/strings.ts"],
+      "npmDependencies": ["@radix-ui/react-toast", "class-variance-authority"]
+    },
     "thread-panel": {
       "file": "src/components/thread-panel/index.tsx",
       "deps": ["kit-i18n", "message"],

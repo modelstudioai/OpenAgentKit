@@ -530,6 +530,7 @@ import {
 	StatusIndicator,
 	SubAgentPanel,
 	ThreadPanel,
+	Toast,
 	Tooltip,
 } from "@openagentpack/kit-chat-ui";
 import { useState } from "react";
@@ -642,6 +643,10 @@ export function ConversationAnchors() {
 			/>
 		</div>
 	);
+}
+
+export function SessionDeletionFeedback({ sessionId, onDismiss }: { sessionId: string | null; onDismiss: () => void }) {
+	return sessionId ? <Toast key={sessionId} message="会话已删除" onDismiss={onDismiss} /> : null;
 }
 
 // 切换会话后，尚无消息且流未连接时，在 MessageList.empty 中渲染骨架屏。

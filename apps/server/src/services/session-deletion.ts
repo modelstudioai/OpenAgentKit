@@ -45,7 +45,7 @@ interface Attempt {
 	keepWriteProtection: boolean;
 }
 function failureMessage(attempt: Attempt) {
-	if (attempt.confirmedDeleted) return "远端会话已删除，用量快照已保存，本地删除状态待恢复，请重试";
+	if (attempt.confirmedDeleted) return "远端会话已不存在，本地删除状态待恢复，请重试";
 	if (attempt.remoteStarted) return "删除结果尚未确认，用量快照已保存，请重试删除以核实状态";
 	if (attempt.stage === "capture") return "执行已停止，用量保存失败，会话未删除，请重试";
 	if (attempt.stage === "delete") return "用量快照已保存，删除失败，会话未删除，请重试";
@@ -76,29 +76,35 @@ export function createSessionDeletion(deps: SessionDeletionDeps) {
 		}
 	}
 	async function waitUntilStopped(attempt: Attempt, info: GatewaySessionInfo) {
-		if (await stopped(info, attempt.deadline)) return;
+		if (await stopped(info, attempt.deadline)) return true;
 		// 当前 idle 无法证明此前发出的 interrupt 已不再在途；直到删除完成都保持写保护。
 		attempt.keepWriteProtection = true;
-		await beforeDeadline(gateway.interrupt(attempt.sessionId), attempt.deadline);
+		const interrupted = await beforeDeadline(
+			gateway.interrupt(attempt.sessionId, { checkNotFound: true }),
+			attempt.deadline,
+		);
+		if (interrupted === "not_found") return false;
 		for (;;) {
 			const current = await beforeDeadline(gateway.getSession(attempt.sessionId), attempt.deadline);
-			if (!current) throw new KitError("conflict", "停止执行后会话不可查询");
-			if (await stopped(current, attempt.deadline)) return;
+			if (current === null) return false;
+			if (await stopped(current, attempt.deadline)) return true;
 			await beforeDeadline(new Promise((resolve) => setTimeout(resolve, pollMs)), attempt.deadline);
 		}
 	}
 	async function capture(attempt: Attempt, info: GatewaySessionInfo) {
 		attempt.stage = "stop";
-		await waitUntilStopped(attempt, info);
+		if (!(await waitUntilStopped(attempt, info))) return false;
 		attempt.executionStopped = true;
 		attempt.stage = "capture";
 		// 与状态确认分开重新读取；不用中断前或后台刷新缓存代替本次快照。
 		const final = await beforeDeadline(gateway.getSession(attempt.sessionId), attempt.deadline);
-		if (!final || !(await stopped(final, attempt.deadline))) throw new KitError("conflict", "会话状态发生变化");
+		if (final === null) return false;
+		if (!(await stopped(final, attempt.deadline))) throw new KitError("conflict", "会话状态发生变化");
 		await memberUsage.captureFinal(attempt.sessionId, final);
 		// 封存新快照不能覆盖旧请求的不确定性，否则重启会丢失迟到 DELETE / interrupt 的保护。
 		if (!attempt.remoteStarted && !attempt.keepWriteProtection)
 			await deletionStore.set(attempt.sessionId, attempt.subjectId, "captured");
+		return true;
 	}
 	async function removeRemote(attempt: Attempt) {
 		attempt.stage = "delete";
@@ -106,22 +112,18 @@ export function createSessionDeletion(deps: SessionDeletionDeps) {
 		attempt.remoteStarted = true;
 		try {
 			await beforeDeadline(gateway.deleteSession(attempt.sessionId), attempt.deadline);
-			attempt.confirmedDeleted = true;
 		} catch (error) {
 			await deletionStore.set(attempt.sessionId, attempt.subjectId, "uncertain");
 			// 超时请求可能仍执行，保持封存与写保护直到下一次确认。
 			if (error instanceof DeadlineError) throw error;
 			const remaining = await beforeDeadline(gateway.getSession(attempt.sessionId), attempt.deadline);
-			if (!remaining) {
-				attempt.confirmedDeleted = true;
-				return;
-			}
+			if (remaining === null) return;
 			// GET 仍存在不代表 DELETE 已失败：连接错误后的远端请求可能稍后才执行。
 			throw error;
 		}
 	}
 	async function fail(attempt: Attempt): Promise<never> {
-		if (!attempt.remoteStarted && !attempt.keepWriteProtection) {
+		if (!attempt.confirmedDeleted && !attempt.remoteStarted && !attempt.keepWriteProtection) {
 			try {
 				await memberUsage.releaseFinal(attempt.sessionId);
 				await deletionStore.clear(attempt.sessionId);
@@ -142,23 +144,20 @@ export function createSessionDeletion(deps: SessionDeletionDeps) {
 		await deletionStore.set(attempt.sessionId, attempt.subjectId, attempt.remoteStarted ? "uncertain" : "preparing");
 		await beforeDeadline(drain, attempt.deadline);
 		const info = await beforeDeadline(gateway.getSession(attempt.sessionId), attempt.deadline);
-		if (info) {
-			await capture(attempt, info);
-			await removeRemote(attempt);
-		} else {
-			if (!attempt.remoteStarted || !(await memberUsage.hasFinalSnapshot(attempt.sessionId)))
-				throw new KitError("conflict", "会话已不可查询且没有可确认的删除快照");
-			attempt.confirmedDeleted = true;
-		}
+		// 查询或采集期间收到明确 404 时，可以用已有用量完成本地收尾。
+		const captured = info !== null && (await capture(attempt, info));
+		if (captured) await removeRemote(attempt);
+		attempt.confirmedDeleted = true;
+		attempt.executionStopped = true;
 		attempt.stage = "finalize";
-		await memberUsage.markDeleted(attempt.sessionId);
+		await memberUsage.markDeleted(attempt.sessionId, { remoteMissing: !captured });
 	}
 	return async (sessionId: string, drain: Promise<unknown>) => {
 		const row = await sessionIndex.get(sessionId);
 		if (!row) throw new KitError("not_found", "会话不存在");
 		if (!(await memberUsage.isMemberSession(sessionId))) {
 			await beforeDeadline(drain, Date.now() + timeoutMs);
-			await gateway.deleteSession(sessionId);
+			await gateway.deleteSession(sessionId, { ignoreNotFound: true });
 			await sessionIndex.remove(sessionId);
 			return;
 		}

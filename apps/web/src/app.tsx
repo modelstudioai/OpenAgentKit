@@ -1,11 +1,12 @@
 import { useAgentCatalog, useAgentResources } from "@openagentkit/sdk/agents/hooks";
 import type { MemberAuthController } from "@openagentkit/sdk/auth";
+import type { ChatSnapshot } from "@openagentkit/sdk/chat";
 import { useChat, useComposer } from "@openagentkit/sdk/chat/hooks";
 import { useArtifactActions, useAttachments } from "@openagentkit/sdk/files/hooks";
 import { useIsMobile } from "@openagentkit/sdk/hooks";
 import type { AgentSummary, ArtifactDescriptor, SessionDetail, SessionSummary } from "@openagentkit/sdk/protocol";
 import { useKitClient } from "@openagentkit/sdk/providers/kit/react";
-import type { PendingSessionAction } from "@openagentkit/sdk/sessions";
+import type { PendingSessionAction, SessionAction } from "@openagentkit/sdk/sessions";
 import { useSessionDetails } from "@openagentkit/sdk/sessions/hooks";
 import { type QuotaExceededDetails, readQuotaExceeded } from "@openagentkit/sdk/usage";
 import {
@@ -17,6 +18,7 @@ import {
 	MessageListSkeleton,
 	Prompts,
 	StatusIndicator,
+	Toast,
 	ToolApprovalGroup,
 	Tooltip,
 } from "@openagentpack/kit-chat-ui";
@@ -32,7 +34,11 @@ import { PlazaView } from "./features/plaza/plaza-view.tsx";
 import { QuotaBanner } from "./features/usage/quota-banner.tsx";
 import { UsageView } from "./features/usage/usage-view.tsx";
 import { type Branding, DEFAULT_BRAND_PRODUCT_NAME } from "./lib/branding.ts";
-import { requestCompletionNotificationPermission, showCompletionNotification } from "./lib/browser-notifications.ts";
+import {
+	createTurnCompletionTracker,
+	requestCompletionNotificationPermission,
+	showCompletionNotification,
+} from "./lib/browser-notifications.ts";
 import { createArtifactHost, resolveHostCapabilities } from "./lib/host.ts";
 import { useListedAgent } from "./lib/listed-agent.ts";
 import { createArtifactPoller, loadSessionArtifacts, mergeArtifacts } from "./lib/session-artifacts.ts";
@@ -73,7 +79,7 @@ function SessionActionDialog({
 				(pending.plan
 					? [
 							archive ? t("sessionDialog.archiveEffect") : t("sessionDialog.deleteEffect"),
-							...pending.plan.diff.map((item) => `${item.resource} → ${item.action}`),
+							...pending.plan.diff.map(({ resource }) => resource),
 							...(busy ? [t("sessionDialog.busyNote")] : []),
 						].join("\n\n")
 					: t("sessionDialog.planning"))
@@ -170,31 +176,28 @@ type ChatGate = "loading" | "error" | "delisted" | "empty" | "ready";
 /** 只有停留观察的回合从运行收敛到 idle 才记完成；切换会话清掉标记。 */
 function useObservedCompletion(input: {
 	sessionId: string | null;
-	phase: string;
+	chat: Pick<ChatSnapshot, "phase" | "providerTurn">;
 	title: string;
 	body: string;
 	icon?: string;
 }) {
+	const { sessionId, chat, title, body, icon } = input;
+	const { phase, providerTurn } = chat;
 	const [completedSessionId, setCompletedSessionId] = useState<string | null>(null);
-	const lastPhaseRef = useRef<{ sessionId: string | null; phase: string }>({ sessionId: null, phase: "idle" });
+	const [observeCompletion] = useState(createTurnCompletionTracker);
 	useEffect(() => {
-		const prev = lastPhaseRef.current;
-		lastPhaseRef.current = { sessionId: input.sessionId, phase: input.phase };
-		if (prev.sessionId !== input.sessionId) {
-			setCompletedSessionId(null);
-			return;
-		}
-		if (input.phase === "running") setCompletedSessionId(null);
-		else if (input.phase === "idle" && (prev.phase === "running" || prev.phase === "requires_action")) {
-			setCompletedSessionId(input.sessionId);
+		const { changedSession, completed, shouldNotify } = observeCompletion(sessionId, phase, providerTurn);
+		if (changedSession || phase === "running") setCompletedSessionId(null);
+		else if (completed) setCompletedSessionId(sessionId);
+		if (shouldNotify) {
 			showCompletionNotification({
-				title: input.title,
-				body: input.body,
-				tag: input.sessionId ?? "kit-chat",
-				...(input.icon ? { icon: input.icon } : {}),
+				title,
+				body,
+				tag: sessionId ?? "kit-chat",
+				...(icon ? { icon } : {}),
 			});
 		}
-	}, [input.sessionId, input.phase, input.title, input.body, input.icon]);
+	}, [observeCompletion, sessionId, phase, providerTurn, title, body, icon]);
 	return completedSessionId;
 }
 
@@ -322,10 +325,9 @@ function ChatView({
 		() => directory.observeChat({ sessionId, phase: chat.phase, failed: sessionUnavailable }),
 		[directory.observeChat, sessionId, chat.phase, sessionUnavailable],
 	);
-	// 回合收敛瞬间在打开行点亮「已完成」标记。只有停留观察的回合才收得到完成事件。
 	const completedSessionId = useObservedCompletion({
 		sessionId,
-		phase: chat.phase,
+		chat,
 		title: t("notification.completedTitle", { name: agent?.display_name ?? branding.productName }),
 		body: t("notification.completedBody"),
 		...(branding.logoUrl ? { icon: branding.logoUrl } : {}),
@@ -751,20 +753,31 @@ function ChatView({
 /** 查询参数路由与统一外壳：全局目录（含目录动作确认弹窗）在壳层持有，侧栏与聊天页共用同一次列表请求。 */
 function Shell({ branding, ...account }: MemberExperienceProps & { branding: Branding }) {
 	const { view, agentSlug, sessionId, navigate } = useRoute();
+	const { t } = useTranslation("chat");
+	const [actionToast, setActionToast] = useState<{ action: SessionAction; sequence: number } | null>(null);
 	const { agents, loading: agentsLoading, error: agentsError, reload: reloadAgents } = useAgentCatalog();
 	useRefreshOnFocus(reloadAgents);
-	const directory = useSessionDirectory({
-		activeSessionId: sessionId,
+	const directory = useSessionDirectory((id, action) => {
+		setActionToast((current) => ({ action, sequence: (current?.sequence ?? 0) + 1 }));
 		// 归档/删除的正是当前打开会话时：清空地址回到新会话态，聊天页随路由重置。
-		onActiveExecuted: () => navigate({ view: "chat", session: null }, { replace: true }),
+		if (id === sessionId) navigate({ view: "chat", session: null }, { replace: true });
 	});
-	const sessionDialog = (
-		<SessionActionDialog
-			busy={directory.actions.busy}
-			pending={directory.actions.pending}
-			onCancel={directory.actions.cancel}
-			onConfirm={() => void directory.actions.confirm()}
-		/>
+	const sessionFeedback = (
+		<>
+			<SessionActionDialog
+				busy={directory.actions.busy}
+				pending={directory.actions.pending}
+				onCancel={directory.actions.cancel}
+				onConfirm={() => void directory.actions.confirm()}
+			/>
+			{actionToast && (
+				<Toast
+					key={actionToast.sequence}
+					message={t(actionToast.action === "archive" ? "sessionDialog.archiveSuccess" : "sessionDialog.deleteSuccess")}
+					onDismiss={() => setActionToast((current) => (current === actionToast ? null : current))}
+				/>
+			)}
+		</>
 	);
 	if (view === "chat")
 		return (
@@ -779,7 +792,7 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 				agentsLoading={agentsLoading}
 				agentsError={agentsError}
 				reloadAgents={reloadAgents}
-				dialogs={sessionDialog}
+				dialogs={sessionFeedback}
 			/>
 		);
 	return (
@@ -791,7 +804,7 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 			agents={agents}
 			agentSlug={agentSlug}
 			sessionId={sessionId}
-			dialogs={sessionDialog}
+			dialogs={sessionFeedback}
 			{...account}
 		>
 			{view === "usage" ? (

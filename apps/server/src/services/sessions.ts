@@ -365,13 +365,17 @@ export function createSessionService(deps: SessionServiceDeps) {
 			return mutations.exclusive(sessionId, async (drain) => {
 				if (deleteSession) return deleteSession(sessionId, drain);
 				await drain;
-				await gateway.deleteSession(sessionId);
+				await gateway.deleteSession(sessionId, { ignoreNotFound: true });
 				await sessionIndex.remove(sessionId);
 			});
 		},
 		async archive(sessionId: string) {
 			return mutations.run(sessionId, async () => {
-				await gateway.archiveSession(sessionId);
+				if ((await gateway.archiveSession(sessionId)) === "not_found") {
+					if (deps.memberUsage) await deps.memberUsage.markDeleted(sessionId, { remoteMissing: true });
+					else await sessionIndex.remove(sessionId);
+					return;
+				}
 				await sessionIndex.setStatus(sessionId, "archived");
 			});
 		},

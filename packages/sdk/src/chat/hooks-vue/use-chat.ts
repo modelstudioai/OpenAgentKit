@@ -21,6 +21,7 @@ interface ControllerEntry {
 const EMPTY_SNAPSHOT = {
 	sessionId: null,
 	providerStatus: null,
+	providerTurn: null,
 	phase: "idle",
 	connection: "disconnected",
 	canSend: false,
@@ -173,6 +174,9 @@ export function useChat(input: MaybeRefOrGetter<string | null | UseChatOptions>)
 		streamError: computed(() => snapshot.value.streamError),
 		connected: computed(() => snapshot.value.connection === "connected"),
 		phase: computed(() => snapshot.value.phase),
+		providerTurn: computed(() =>
+			snapshot.value.sessionId === sessionId.value ? (snapshot.value.providerTurn ?? null) : null,
+		),
 		connection: computed(() => snapshot.value.connection),
 		canSend: computed(() => snapshot.value.canSend),
 		approvals: computed(() => snapshot.value.approvals),

@@ -48,6 +48,14 @@ function observation(row: UsageLimitSession, values: UsageObservation) {
 	};
 }
 
+/** 远端已确认消失时，缺失或倒退的读数继续使用本地账本最后一次有效基线。 */
+function observationAvailability(next: ReturnType<typeof observation>, useLastKnown: boolean) {
+	return {
+		tokens: next.tokensKnown || (useLastKnown && next.input !== null && next.output !== null),
+		active_seconds: next.secondsKnown || (useLastKnown && next.seconds !== null),
+	};
+}
+
 /** 只保存数值、月份、请求摘要与事件 ID；没有消息正文。基线与月增量在同一事务提交。 */
 export function createUsageLimitStore(db: StoreDatabase) {
 	async function session(id: string) {
@@ -549,11 +557,10 @@ export function createUsageLimitStore(db: StoreDatabase) {
 			)) as unknown as UsageLimitSession[];
 		},
 		/** 模版准入补采的只读预览：按会话基线计算未入账增量与维度可用性，不写任何账本。 */
-		previewDelta(row: UsageLimitSession, values: UsageObservation) {
+		previewDelta(row: UsageLimitSession, values: UsageObservation, useLastKnown = false) {
 			const next = observation(row, values);
 			return {
-				tokensKnown: next.tokensKnown,
-				secondsKnown: next.secondsKnown,
+				available: observationAvailability(next, useLastKnown),
 				tokenDelta: next.tokenDelta,
 				secondsDelta: next.secondsDelta,
 			};
@@ -568,7 +575,7 @@ export function createUsageLimitStore(db: StoreDatabase) {
 				fromDay,
 			)) as unknown as { day: string; tokens: number; active_seconds: number }[];
 		},
-		async observe(sessionId: string, values: UsageObservation, now: string) {
+		async observe(sessionId: string, values: UsageObservation, now: string, useLastKnown = false) {
 			return await db.transaction(async () => {
 				const row = await session(sessionId);
 				if (!row) throw new KitError("not_found", "会话用量基线不存在");
@@ -582,7 +589,7 @@ export function createUsageLimitStore(db: StoreDatabase) {
 					next.tokensKnown && next.secondsKnown ? now : row.captured_at,
 					sessionId,
 				);
-				return { tokens: next.tokensKnown, active_seconds: next.secondsKnown };
+				return observationAvailability(next, useLastKnown);
 			});
 		},
 		async request(sessionId: string, key: string) {

@@ -9,7 +9,7 @@ const apiBaseUrl = "http://localhost:8805";
 export default defineConfig({
 	testDir: "./e2e",
 	metadata: { signedInMember: true },
-	testMatch: /(^|\/)(attachment-retry|session-artifacts|session-search)\.experience\.spec\.ts$/,
+	testMatch: /(^|\/)(attachment-retry|browser-notification|session-artifacts|session-search)\.experience\.spec\.ts$/,
 	timeout: 90_000,
 	expect: { timeout: 20_000 },
 	workers: 1,

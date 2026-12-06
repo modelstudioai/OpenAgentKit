@@ -113,18 +113,21 @@ export function createSessionUsageStore(db: StoreDatabase) {
 		return (await db.get("SELECT * FROM kit_session_usage WHERE session_id = ?", sessionId)) as Row | undefined;
 	}
 	// 归属键与 kit_sessions 同步：slug 软删后可复用，按条目 ID 归属才不会把新条目的会话串到旧条目。
+	async function registerSessions(filter: string, ...values: string[]) {
+		await db.run(
+			`INSERT INTO kit_session_usage (session_id, member_id, agent_slug, catalog_entry_id, title, status, created_at)
+			SELECT s.session_id, s.subject_id, s.agent_slug, s.catalog_entry_id, s.title, s.status, s.created_at
+			FROM kit_sessions s JOIN kit_members m ON m.member_id = s.subject_id
+			LEFT JOIN kit_session_usage u ON u.session_id = s.session_id
+			WHERE s.purpose = 'experience' AND u.session_id IS NULL${filter}`,
+			...values,
+		);
+	}
 	async function syncMember(memberId?: string) {
 		const memberFilter = memberId === undefined ? "" : " AND m.member_id = ?";
 		const values = memberId === undefined ? [] : [memberId];
 		await db.transaction(async () => {
-			await db.run(
-				`INSERT INTO kit_session_usage (session_id, member_id, agent_slug, catalog_entry_id, title, status, created_at)
-				SELECT s.session_id, s.subject_id, s.agent_slug, s.catalog_entry_id, s.title, s.status, s.created_at
-				FROM kit_sessions s JOIN kit_members m ON m.member_id = s.subject_id
-				LEFT JOIN kit_session_usage u ON u.session_id = s.session_id
-				WHERE s.purpose = 'experience' AND u.session_id IS NULL${memberFilter}`,
-				...values,
-			);
+			await registerSessions(memberFilter, ...values);
 			await db.run(
 				`UPDATE kit_session_usage SET title = (
 					SELECT s.title FROM kit_sessions s WHERE s.session_id = kit_session_usage.session_id
@@ -358,19 +361,22 @@ export function createSessionUsageStore(db: StoreDatabase) {
 				sessionId,
 			);
 		},
-		async markDeleted(sessionId: string) {
+		async markDeleted(sessionId: string, options: { remoteMissing?: boolean } = {}) {
 			await db.transaction(async () => {
-				const row = await get(sessionId);
-				if (!row?.finalized_at) throw new KitError("conflict", "必须先成功保存最终用量快照");
+				if (options.remoteMissing) await registerSessions(" AND s.session_id = ?", sessionId);
+				else if (!(await get(sessionId))?.finalized_at) throw new KitError("conflict", "必须先成功保存最终用量快照");
+				const now = new Date().toISOString();
 				await db.run(
-					"UPDATE kit_session_usage SET deleted_at = COALESCE(deleted_at, ?), status = 'deleted' WHERE session_id = ?",
-					new Date().toISOString(),
+					`UPDATE kit_session_usage SET deleted_at = COALESCE(deleted_at, ?), status = 'deleted',
+					collection_status = CASE WHEN captured_at IS NULL THEN 'not_found' ELSE collection_status END
+					WHERE session_id = ?`,
+					now,
 					sessionId,
 				);
 				await db.run("DELETE FROM kit_sessions WHERE session_id = ?", sessionId);
 				await db.run(
 					"UPDATE kit_session_deletions SET stage = 'deleted', updated_at = ? WHERE session_id = ?",
-					new Date().toISOString(),
+					now,
 					sessionId,
 				);
 			});

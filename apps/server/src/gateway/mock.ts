@@ -467,6 +467,7 @@ export function createMockGateway(
 		push(session, {
 			event_id: `evt_${randomUUID().slice(0, 8)}`,
 			type: "session_status",
+			created_at: new Date().toISOString(),
 			metadata: {
 				status: "idle",
 				stop_reason: {
@@ -721,12 +722,15 @@ export function createMockGateway(
 	const finishTurn = (session: MockSession, failed: boolean, generation: number) => {
 		if (generation !== session.generation) return;
 		session.status = failed ? "failed" : "idle";
-		session.stopReason = failed ? undefined : "completed";
+		session.stopReason = failed ? undefined : "end_turn";
 		push(session, {
 			event_id: `evt_${randomUUID().slice(0, 8)}`,
 			type: "session_status",
 			created_at: new Date().toISOString(),
-			metadata: { status: failed ? "failed" : "idle" },
+			metadata: {
+				status: session.status,
+				...(session.stopReason ? { stop_reason: { type: session.stopReason } } : {}),
+			},
 		});
 	};
 
@@ -827,6 +831,7 @@ export function createMockGateway(
 			push(session, {
 				event_id: `evt_${randomUUID().slice(0, 8)}`,
 				type: "session_status",
+				created_at: new Date().toISOString(),
 				metadata: { status: "running" },
 			});
 			if (/approval|审批/.test(input.text)) beginApproval(session, input.text);
@@ -856,6 +861,7 @@ export function createMockGateway(
 				push(session, {
 					event_id: `evt_${randomUUID().slice(0, 8)}`,
 					type: "session_status",
+					created_at: new Date().toISOString(),
 					metadata: { status: "running" },
 				});
 				void generate(session, `审批已处理：${approval.text}`, /artifact|文件|报告/.test(approval.text));
@@ -864,7 +870,9 @@ export function createMockGateway(
 		},
 		async archiveSession(sessionId) {
 			const session = sessions.get(sessionId);
-			if (session) session.status = "archived";
+			if (!session) return "not_found";
+			session.status = "archived";
+			return "archived";
 		},
 		async deleteSession(sessionId) {
 			sessions.delete(sessionId);
@@ -905,9 +913,9 @@ export function createMockGateway(
 				? { available: true, status: "available" }
 				: { available: false, status: "checking" };
 		},
-		async interrupt(sessionId) {
+		async interrupt(sessionId, options) {
 			const session = sessions.get(sessionId);
-			if (!session) return;
+			if (!session) return options?.checkNotFound ? "not_found" : undefined;
 			session.status = "idle";
 			session.stopReason = "interrupted";
 			session.generation += 1;
@@ -922,7 +930,7 @@ export function createMockGateway(
 				event_id: `evt_${randomUUID().slice(0, 8)}`,
 				type: "session_status",
 				created_at: new Date().toISOString(),
-				metadata: { status: "idle" },
+				metadata: { status: "idle", stop_reason: { type: "interrupted" } },
 			});
 		},
 		async listEvents(sessionId, options = {}) {
