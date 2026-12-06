@@ -8,6 +8,8 @@ import type { AdminIdentity, AuthenticatedAdminSession, Identity } from "../util
 
 const contextKey = Symbol("kit-http-request");
 
+export const readOnlyMethods: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
+
 export type HttpRequest = IncomingMessage & {
 	readonly path: string;
 	originalUrl?: string;
