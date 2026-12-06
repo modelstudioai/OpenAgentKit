@@ -54,7 +54,7 @@ async function send(
 }
 
 const admin = { authorization: "Bearer admin-token", ...json };
-const auditor = { authorization: "Bearer aud-token", ...json };
+const retired = { authorization: "Bearer aud-token", ...json };
 
 describe("Credits 配额与提额审批", () => {
 	it("默认政策 200/月；send 受理即扣费并进入 plaza 统计", async () => {
@@ -221,15 +221,15 @@ describe("Credits 配额与提额审批", () => {
 		expect(overrides.data.find((o) => o.subject_id === "alice")?.monthly_credits).toBe(1000);
 	});
 
-	it("auditor 只读：写政策/override 被拒；读政策与用量放行", async () => {
+	it("管理员可读政策与用量，停用的令牌不能写政策", async () => {
 		const ctx = await makeApp();
-		expect((await ctx.app.request("/api/admin/quota/policy", { headers: auditor })).status).toBe(200);
-		expect((await ctx.app.request("/api/admin/quota/usage", { headers: auditor })).status).toBe(200);
+		expect((await ctx.app.request("/api/admin/quota/policy", { headers: admin })).status).toBe(200);
+		expect((await ctx.app.request("/api/admin/quota/usage", { headers: admin })).status).toBe(200);
 		expect(
 			(
 				await ctx.app.request("/api/admin/quota/policy", {
 					method: "PUT",
-					headers: auditor,
+					headers: retired,
 					body: JSON.stringify({ monthly_credits: 1 }),
 				})
 			).status,

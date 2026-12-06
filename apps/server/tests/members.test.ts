@@ -30,7 +30,7 @@ async function makeApp() {
 }
 
 const admin = { authorization: "Bearer admin-token", "content-type": "application/json" };
-const auditor = { authorization: "Bearer audit-token", "content-type": "application/json" };
+const retired = { authorization: "Bearer audit-token", "content-type": "application/json" };
 const autoInput = { username: "alice", display_name: "Alice", auth_type: "local", password_mode: "auto" };
 
 function create(app: Awaited<ReturnType<typeof makeApp>>["app"], input: unknown = autoInput, headers = admin) {
@@ -82,12 +82,10 @@ describe("成员创建与凭据隔离", () => {
 		const created = await create(app);
 		const { data } = (await created.json()) as CreateMemberResponse;
 		const path = `/api/admin/members/${data.member.member_id}`;
-		for (const headers of [admin, auditor]) {
-			const response = await app.request(path, { headers });
-			expect(response.status).toBe(200);
-			expect(response.headers.get("cache-control")).toBe("no-store");
-			expect(await response.json()).toEqual({ data: data.member });
-		}
+		const response = await app.request(path, { headers: admin });
+		expect(response.status).toBe(200);
+		expect(response.headers.get("cache-control")).toBe("no-store");
+		expect(await response.json()).toEqual({ data: data.member });
 		expect((await app.request(path)).status).toBe(401);
 		expect((await app.request("/api/admin/members/missing", { headers: admin })).status).toBe(404);
 	});
@@ -130,13 +128,14 @@ describe("成员创建与凭据隔离", () => {
 		expect(await services.audit.list()).toEqual([]);
 	});
 
-	it("auditor 可读取真实存在的成员但不能创建，缺令牌 401、未知令牌 403", async () => {
+	it("管理员可读取已存在的成员，停用或未知令牌返回 403，缺令牌返回 401", async () => {
 		const { app } = await makeApp();
 		expect((await create(app)).status).toBe(201);
-		const read = await app.request("/api/admin/members", { headers: auditor });
+		const read = await app.request("/api/admin/members", { headers: admin });
 		expect(read.status).toBe(200);
 		expect(((await read.json()) as MembersPage).data[0]?.username).toBe("alice");
-		expect((await create(app, { ...autoInput, username: "bob" }, auditor)).status).toBe(403);
+		expect((await create(app, { ...autoInput, username: "bob" }, retired)).status).toBe(403);
+		expect((await app.request("/api/admin/members", { headers: retired })).status).toBe(403);
 		expect((await app.request("/api/admin/members")).status).toBe(401);
 		expect((await create(app, autoInput, { ...admin, authorization: "Bearer wrong" })).status).toBe(403);
 		expect((await app.request("/api/admin/members", { headers: { cookie: "kit_subject=alice" } })).status).toBe(401);

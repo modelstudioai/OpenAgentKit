@@ -8,6 +8,7 @@ import type { Metrics } from "../../utils/metrics.ts";
 import { adminErrors as errors } from "./admin-schemas.ts";
 
 const getMetricsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/metrics",
 	tags: ["admin"],

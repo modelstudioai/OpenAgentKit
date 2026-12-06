@@ -42,6 +42,7 @@ const execBody = z.object({ plan_id: z.string().min(1), confirm_token: z.string(
 const basePath = "/api/admin/resource-drafts/{name}/resources";
 
 const getResourceDraftsByNameResourcesRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: `${basePath}`,
 	tags: ["admin-resource-draft"],
@@ -58,6 +59,7 @@ const getResourceDraftsByNameResourcesRoute = defineRoute({
 });
 
 const getResourceDraftsByNameResourcesDeclarationsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: `${basePath}/declarations`,
 	tags: ["admin-resource-draft"],
@@ -76,6 +78,7 @@ const getResourceDraftsByNameResourcesDeclarationsRoute = defineRoute({
 });
 
 const getResourceDraftsByNameResourcesDeclarationsByTypeByIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: `${basePath}/declarations/{type}/{id}`,
 	tags: ["admin-resource-draft"],
@@ -92,6 +95,7 @@ const getResourceDraftsByNameResourcesDeclarationsByTypeByIdRoute = defineRoute(
 });
 
 const postResourceDraftsByNameResourcesValidateRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: `${basePath}/validate`,
 	tags: ["admin-resource-draft"],
@@ -110,6 +114,7 @@ const postResourceDraftsByNameResourcesValidateRoute = defineRoute({
 });
 
 const postResourceDraftsByNameResourcesPlanRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: `${basePath}/plan`,
 	tags: ["admin-resource-draft"],
@@ -136,6 +141,7 @@ const postResourceDraftsByNameResourcesPlanRoute = defineRoute({
 });
 
 const postResourceDraftsByNameResourcesPublishRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: `${basePath}/publish`,
 	tags: ["admin-resource-draft"],
@@ -150,6 +156,7 @@ const postResourceDraftsByNameResourcesPublishRoute = defineRoute({
 });
 
 const postResourceDraftsByNameResourcesDeclarationsByTypeByIdPreviewRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: `${basePath}/declarations/{type}/{id}/preview`,
 	tags: ["admin-resource-draft"],
@@ -167,6 +174,7 @@ const postResourceDraftsByNameResourcesDeclarationsByTypeByIdPreviewRoute = defi
 });
 
 const putResourceDraftsByNameResourcesDeclarationsByTypeByIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "put",
 	path: `${basePath}/declarations/{type}/{id}`,
 	tags: ["admin-resource-draft"],
@@ -184,6 +192,7 @@ const putResourceDraftsByNameResourcesDeclarationsByTypeByIdRoute = defineRoute(
 });
 
 const deleteResourceDraftsByNameResourcesDeclarationsByTypeByIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "delete",
 	path: `${basePath}/declarations/{type}/{id}`,
 	tags: ["admin-resource-draft"],
@@ -201,6 +210,7 @@ const deleteResourceDraftsByNameResourcesDeclarationsByTypeByIdRoute = defineRou
 });
 
 const getOperationsByOperationIdEventsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/operations/{operationId}/events",
 	tags: ["admin"],
@@ -215,6 +225,7 @@ const getOperationsByOperationIdEventsRoute = defineRoute({
 });
 
 const getOperationsByOperationIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/operations/{operationId}",
 	tags: ["admin"],

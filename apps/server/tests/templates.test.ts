@@ -33,7 +33,7 @@ async function setup() {
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "template-admin",
-		KIT_ADMIN_TOKENS: "auditor:auditor",
+		KIT_ADMIN_TOKENS: "retired:auditor",
 		KIT_RATE_LIMIT_RPS: "0",
 	});
 	async function reopen() {
@@ -310,23 +310,23 @@ describe("已保存模版目录", () => {
 		const legacyToken = Buffer.from(JSON.stringify(cursor)).toString("base64url");
 		expect((await list(app, `?page_token=${legacyToken}`)).data).toHaveLength(2);
 		expect((await request(app, `/api/admin/templates?category=general&page_token=${legacyToken}`)).status).toBe(400);
-		const readonly = await request(app, "/api/admin/templates?status=listed", undefined, "Bearer auditor");
-		expect(readonly.status).toBe(200);
-		const page = (await readonly.json()) as TemplatesPage;
+		const listedResponse = await request(app, "/api/admin/templates?status=listed");
+		expect(listedResponse.status).toBe(200);
+		const page = (await listedResponse.json()) as TemplatesPage;
 		expect(page.data).toMatchObject([{ template_id: listed.template_id }]);
 	});
 
-	// 保护保存时校验和失败原子性；只读身份先证明已存在的模版可见，再断言不能写入。
-	it("拒绝非法或失效资源及 auditor 保存，失败不落库且已有配置保留", async () => {
+	// 保护保存时校验和失败原子性，确认已有模版仍可读取。
+	it("拒绝非法或失效资源及停用令牌提交的保存，失败不落库且已有配置保留", async () => {
 		const { app, services } = await setup();
 		const existing = await created(app, { ...selected, name: "已有模版" });
 		for (const path of ["/api/admin/templates", `/api/admin/templates/${existing.template_id}`]) {
-			const read = await request(app, path, undefined, "Bearer auditor");
+			const read = await request(app, path);
 			expect(read.status).toBe(200);
 			expect(await read.text()).toContain(existing.template_id);
 		}
 		expect(
-			(await request(app, "/api/admin/templates", { ...selected, name: "不允许保存" }, "Bearer auditor")).status,
+			(await request(app, "/api/admin/templates", { ...selected, name: "不允许保存" }, "Bearer retired")).status,
 		).toBe(403);
 		const invalid = [
 			{ name: " " },

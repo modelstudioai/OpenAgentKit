@@ -274,7 +274,7 @@ macOS 或 Linux 上，干净的 checkout 安装依赖后可直接执行 `pnpm de
 | `KIT_DATA_DIR` | 否 | 本地数据目录。仓库内未设置时使用仓库根 `.data`，相对路径也相对仓库根。升级前的库若仍在 `apps/server` 下，开发启动会提示旧路径，不自动搬动 |
 | `KIT_CORS_ORIGINS` | 否 | 允许跨域的体验页来源 |
 | `KIT_PUBLIC_BASE_URL` | 否 | 跨域部署时的公开服务地址 |
-| `KIT_ADMIN_TOKENS` | 否 | 追加 `admin` / `auditor` 令牌，格式 `<token>:<role>` |
+| `KIT_ADMIN_TOKENS` | 否 | 追加管理员令牌，格式为 `<token>` 或 `<token>:admin` |
 
 ### 部署
 

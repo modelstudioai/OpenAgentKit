@@ -78,8 +78,6 @@ export default {
 	},
 	identity: {
 		failed: "身份确认失败",
-		auditorReadonly: "当前身份只读，不能创建用户。",
-		auditorNote: "当前身份只读。",
 		pending: "正在确认管理员身份…",
 		backToMembers: "返回成员列表",
 	},

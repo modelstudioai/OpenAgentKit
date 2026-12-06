@@ -17,6 +17,7 @@ const error = (description: string) => ({ description, content: { "application/j
 const basePath = "/api/admin/resource-drafts/{name}/resources";
 
 const postResourceDraftsByNameResourcesEnvironmentsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: `${basePath}/environments`,
 	tags: ["admin-resource-draft"],
@@ -37,7 +38,7 @@ const postResourceDraftsByNameResourcesEnvironmentsRoute = defineRoute({
 		},
 		400: error("环境参数无效"),
 		401: error("管理端未认证"),
-		403: error("auditor 不可写"),
+		403: error("管理端访问被拒绝"),
 		404: error("资源批次不存在"),
 		409: error("项目被修改或操作进行中"),
 	},

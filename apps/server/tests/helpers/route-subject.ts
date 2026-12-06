@@ -12,7 +12,7 @@ const { resolveIdentity } = identity;
 export function routeTestConfig(env: NodeJS.ProcessEnv) {
 	const config = testConfig(env);
 	routeFixtures.add(config);
-	vi.spyOn(identity, "resolveIdentity").mockImplementation(async (request, requestConfig, memberAuth) => {
+	vi.spyOn(identity, "resolveIdentity").mockImplementation(async (request, requestConfig, memberAuth, access) => {
 		const auth = request.header("authorization");
 		if (routeFixtures.has(requestConfig) && auth?.startsWith("Bearer ")) {
 			const subject = verifyJwtClaims(auth.slice(7), jwtSecret);
@@ -21,7 +21,7 @@ export function routeTestConfig(env: NodeJS.ProcessEnv) {
 				return subject.identity;
 			}
 		}
-		return resolveIdentity(request, requestConfig, memberAuth);
+		return resolveIdentity(request, requestConfig, memberAuth, access);
 	});
 	return config;
 }

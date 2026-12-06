@@ -31,7 +31,6 @@ async function setup(initialise?: (dataDir: string) => void) {
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "template-admin",
-		KIT_ADMIN_TOKENS: "auditor:auditor",
 		KIT_RATE_LIMIT_RPS: "0",
 	});
 	async function reopen() {
@@ -282,9 +281,8 @@ describe("模版版本", () => {
 				expect.objectContaining({ version: 1, name: "历史名称 1", created_at: template.created_at }),
 			],
 		});
-		const auditor = { authorization: "Bearer auditor" };
 		for (const url of [path, `${path}/1`]) {
-			const read = await app.request(url, { headers: auditor });
+			const read = await app.request(url, { headers });
 			expect(read.status).toBe(200);
 			expect(read.headers.get("cache-control")).toBe("no-store");
 			expect((await app.request(url)).status).toBe(401);

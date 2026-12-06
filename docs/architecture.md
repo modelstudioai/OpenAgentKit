@@ -309,7 +309,7 @@ Console 模态确认保留焦点约束、显式动作与关闭后的焦点恢复
 `console-router.tsx` 统一侧栏、页内导航与历史遍历，操作忙碌时锁定；浏览器返回时先恢复当前历史条目，
 再沿用未发布批次退出确认，取消保留原 URL 与草稿，确认后才真正切换。保存完成的定位同步不重发写请求。
 成员用量深链通过 `admin.members.get` 按 ID 查询公开资料，不扫描整个目录，也不依赖列表中的对象。
-创建成员深链先确认管理员身份，auditor 仅显示只读提示。
+创建成员深链先确认管理员身份，再展示创建表单。
 
 Vite 开发与 preview 服务已有 SPA fallback。生产静态服务器必须把前端路径回退到 `index.html`，
 并保留 API 与静态资源自己的路由；不能将 API 错误改为 HTML。仓库目前没有管理端生产反向代理配置，
@@ -401,7 +401,8 @@ HTTP 边界接收退出信号后取消流式请求，HTTP 停止监听后释放�
 3. **凭据不出服务端**。`config.ts` 解析的 Provider 凭据经模块显式传入 Gateway，错误与日志脱敏。
 4. **破坏性动作两段式**：`plan` 发一次性 `confirmationToken`，执行请求必须回传
    （字段名是 snake_case：`plan_id` / `confirm_token`）；上下架同样走这条闸门。
-5. **管控面角色分离**：`auditor` 只读，写方法在中间件层统一拒绝（不逐路由加判断，避免漏）。
+5. **路由鉴权**。每个 Kit 路由声明公开、成员或管理访问，由全局 Nest Guard 按实际命中的接口校验。
+   HTTP 边界沿用 Express 的 pathname。Guard 放行后再运行身份限流、草稿与 Operation 归属检查。
 6. **单实例假设（v1）**：事件缓冲、限流令牌桶、确认令牌的「已消费」集合、成员刷新队列和
    会话写入 / 删除互斥都在进程内存，
    各存储后端均按单实例使用。多副本部署需要 sticky session（同一 `subjectId`/会话固定到同一副本）
@@ -646,8 +647,8 @@ ProviderGateway，不改变 SDK 或 ChatProvider 合同。成员列表只读取�
 | --- | --- |
 | 凭据 | 只在 Kit Server 或自建后端的 env / 密钥管理；不进库、不下发、不入日志（脱敏过滤器） |
 | 终端用户 | 成员密码和企业登录均使用稳定 `member_id`，会话与用量按 `subjectId` 过滤；未登录的业务请求返回 401 |
-| 管理端 | `ADMIN_TOKEN` + `KIT_ADMIN_TOKENS`（`admin` 可写 / `auditor` 只读，中间件强制）；审计主体是令牌指纹；企业 RBAC/BUC 留后续 |
-| 成员目录 | `admin` 创建、`auditor` 只读；用户名大小写不敏感唯一；密码只存加盐派生值，普通成员不会获得管理端权限 |
+| 管理端 | 管理员 Cookie 会话或 `ADMIN_TOKEN` / `KIT_ADMIN_TOKENS` 管理 Bearer。Guard 验证 `admin` 身份，审计记录稳定主体标识 |
+| 成员目录 | 管理员可查询及创建成员。用户名大小写不敏感且唯一，密码只存加盐派生值 |
 | 流量与体积 | 按 subject 令牌桶限流（429 + `retry-after`）；JSON 与上传分别有请求体上限（413） |
 | 观测 | `GET /api/admin/metrics`（Prometheus 文本）；label 只用路由模板/方法/状态码 |
 | 跨域 | `KIT_CORS_ORIGINS` 白名单，支持 loopback 端口通配（`http://127.0.0.1:*`，默认已含）；通配对非 loopback 域名一律忽略 |

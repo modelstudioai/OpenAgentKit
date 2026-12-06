@@ -232,13 +232,11 @@ function LogoFields({ editor, disabled }: { editor: ReturnType<typeof useLogoEdi
 function BrandingForm({
 	initial,
 	canWrite,
-	readOnly,
 	onSaved,
 	onDirty,
 }: {
 	initial: BrandingView;
 	canWrite: boolean;
-	readOnly: boolean;
 	onSaved: () => void;
 	onDirty: () => void;
 }) {
@@ -296,7 +294,6 @@ function BrandingForm({
 				productName={productName}
 				logoUrl={editor.previewUrl}
 			/>
-			{readOnly ? <Alert type="info" showIcon title={t("readOnly")} /> : null}
 			{save.error ? <Alert type="error" showIcon title={t("saveFailed")} description={save.error} /> : null}
 			<Space className="pt-1">
 				<Button type="primary" htmlType="submit" loading={save.pending} disabled={!canWrite || invalid}>
@@ -343,8 +340,7 @@ export function BrandingPage() {
 			<BrandingForm
 				key={`${query.data.updatedAt}:${query.data.productName}:${query.data.logoUrl ?? ""}`}
 				initial={query.data}
-				canWrite={identity.data?.role === "admin"}
-				readOnly={identity.data?.role === "auditor"}
+				canWrite={Boolean(identity.data)}
 				onDirty={() => setSaved(false)}
 				onSaved={() => {
 					setSaved(true);

@@ -32,11 +32,10 @@ export const CreateDebugSessionRequestSchema = z.object({
 });
 export type CreateDebugSessionRequest = z.infer<typeof CreateDebugSessionRequestSchema>;
 
-export const AdminIdentityViewSchema = z.object({ role: z.enum(["admin", "auditor"]), subject: z.string() });
+export const AdminIdentityViewSchema = z.object({ role: z.literal("admin"), subject: z.string() });
 export type AdminIdentityView = z.infer<typeof AdminIdentityViewSchema>;
 
 export const AdminCookieSessionViewSchema = AdminIdentityViewSchema.extend({
-	role: z.literal("admin"),
 	session_id: z.string().regex(/^[0-9a-f]{64}$/),
 	expires_at: z.iso.datetime(),
 });

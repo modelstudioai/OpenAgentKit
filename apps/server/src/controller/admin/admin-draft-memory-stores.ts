@@ -18,6 +18,7 @@ const error = (description: string) => ({ description, content: { "application/j
 const basePath = "/api/admin/resource-drafts/{name}/resources";
 
 const getResourceDraftsByNameResourcesMemoryStoresByStoreIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: `${basePath}/memory-stores/{storeId}`,
 	tags: ["admin-resource-draft"],
@@ -36,6 +37,7 @@ const getResourceDraftsByNameResourcesMemoryStoresByStoreIdRoute = defineRoute({
 });
 
 const postResourceDraftsByNameResourcesMemoryStoresRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: `${basePath}/memory-stores`,
 	tags: ["admin-resource-draft"],
@@ -56,7 +58,7 @@ const postResourceDraftsByNameResourcesMemoryStoresRoute = defineRoute({
 		},
 		400: error("记忆库参数无效"),
 		401: error("管理端未认证"),
-		403: error("auditor 不可写"),
+		403: error("管理端访问被拒绝"),
 		404: error("资源批次不存在"),
 		409: error("项目被修改或操作进行中"),
 	},

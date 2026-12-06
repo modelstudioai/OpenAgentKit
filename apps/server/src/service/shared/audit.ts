@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import type { AuditLogsPage, AuditLogsQuery, AuditLogView } from "@openagentkit/sdk/protocol";
-import { IsNull } from "typeorm";
+import { type EntityManager, IsNull } from "typeorm";
 import { KitAdminLegacySubjectsEntity } from "../../entity/tables/kit-admin-legacy-subjects.entity.ts";
 import { KitAuditEntity } from "../../entity/tables/kit-audit.entity.ts";
 import { StoreDatabase } from "../../store/database.ts";
@@ -53,6 +53,24 @@ export class AuditService {
 			}),
 		)) as AuditLogView[];
 	}
+
+	private visibleEntries(manager: EntityManager) {
+		return manager
+			.createQueryBuilder(KitAuditEntity, "audit")
+			.where("audit.action IN (:...actions)", { actions: agentActions });
+	}
+
+	async migrationScope(subject: string) {
+		const row = await this.db.read((manager) =>
+			this.visibleEntries(manager)
+				.select("MAX(audit.id)", "through_id")
+				.addSelect("COUNT(*)", "total")
+				.andWhere("audit.subject = :subject", { subject })
+				.getRawOne<{ through_id: number | string | null; total: number | string }>(),
+		);
+		return { auditThrough: Number(row?.through_id ?? 0), auditCount: Number(row?.total ?? 0) };
+	}
+
 	async page(subject: string, options: AuditLogsQuery): Promise<AuditLogsPage> {
 		const [rows, total] = await this.db.read((manager) => {
 			const legacy = manager
@@ -60,10 +78,8 @@ export class AuditService {
 				.select("1")
 				.where("legacy.admin_subject = :subject AND legacy.legacy_subject = audit.subject")
 				.andWhere("audit.id <= legacy.audit_through_id");
-			return manager
-				.createQueryBuilder(KitAuditEntity, "audit")
-				.where(`(audit.subject = :subject OR EXISTS (${legacy.getQuery()}))`, { subject })
-				.andWhere("audit.action IN (:...actions)", { actions: agentActions })
+			return this.visibleEntries(manager)
+				.andWhere(`(audit.subject = :subject OR EXISTS (${legacy.getQuery()}))`, { subject })
 				.orderBy("audit.id", "DESC")
 				.skip(options.offset)
 				.take(options.limit)

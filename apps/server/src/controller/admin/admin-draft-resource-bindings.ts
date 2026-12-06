@@ -11,6 +11,7 @@ const error = (description: string) => ({ description, content: { "application/j
 const basePath = "/api/admin/resource-drafts/{name}/resources";
 
 const getResourceDraftsByNameResourcesResourceBindingsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: `${basePath}/resource-bindings`,
 	tags: ["admin-resource-draft"],
@@ -27,6 +28,7 @@ const getResourceDraftsByNameResourcesResourceBindingsRoute = defineRoute({
 });
 
 const postResourceDraftsByNameResourcesResourceBindingsResolveRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: `${basePath}/resource-bindings/resolve`,
 	tags: ["admin-resource-draft"],

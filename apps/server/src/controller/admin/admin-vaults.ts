@@ -8,6 +8,7 @@ import { ProviderAdminService } from "../../service/admin/provider-admin.ts";
 const errorBody = z.object({ error: z.object({ code: z.string(), message: z.string(), retryable: z.boolean() }) });
 
 const getRemoteVaultsByVaultIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/remote/vaults/{vaultId}",
 	tags: ["admin"],
@@ -26,6 +27,7 @@ const getRemoteVaultsByVaultIdRoute = defineRoute({
 });
 
 const getRemoteVaultsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/remote/vaults",
 	tags: ["admin"],

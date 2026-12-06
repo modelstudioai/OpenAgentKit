@@ -22,7 +22,7 @@ async function setup() {
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "group-admin-token",
-		KIT_ADMIN_TOKENS: "group-auditor-token:auditor,other-admin-token:admin",
+		KIT_ADMIN_TOKENS: "retired-group-token:auditor,other-admin-token:admin",
 		KIT_RATE_LIMIT_RPS: "1000",
 		KIT_RATE_LIMIT_BURST: "1000",
 	});
@@ -189,7 +189,7 @@ describe("用户组目录与成员关系", () => {
 });
 
 describe("用户组管理权限与删除确认", () => {
-	it("auditor 能读取已存在的组和成员关系，但所有写入口都被统一拒绝", async () => {
+	it("管理员可读组和成员关系，停用的令牌被拒绝", async () => {
 		const { app } = await setup();
 		const alice = await member(app);
 		const existing = await group(app, "已有组");
@@ -200,7 +200,8 @@ describe("用户组管理权限与删除确认", () => {
 			groupMembersPath(existing.group_id),
 			memberGroupsPath(alice.member_id),
 		]) {
-			const read = await request(app, path, "GET", undefined, "group-auditor-token");
+			expect((await request(app, path, "GET", undefined, "retired-group-token")).status).toBe(403);
+			const read = await request(app, path);
 			expect(read.status).toBe(200);
 			expect(await read.text()).toContain(path.endsWith("/members") ? alice.member_id : existing.group_id);
 		}
@@ -212,7 +213,7 @@ describe("用户组管理权限与删除确认", () => {
 			[groupMembersPath(existing.group_id), "PATCH", { remove_member_ids: [alice.member_id] }],
 			[memberGroupsPath(alice.member_id), "PATCH", { remove_group_ids: [existing.group_id] }],
 		] as const) {
-			expect((await request(app, path, method, body, "group-auditor-token")).status).toBe(403);
+			expect((await request(app, path, method, body, "retired-group-token")).status).toBe(403);
 		}
 		expect((await app.request("/api/admin/groups")).status).toBe(401);
 		expect((await request(app, "/api/admin/groups", "GET", undefined, "invalid-token")).status).toBe(403);

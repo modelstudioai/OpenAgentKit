@@ -137,14 +137,14 @@ it("详情只供管理员和审计员读取，不缓存；未认证拒绝、缺�
 				KIT_GATEWAY: "mock",
 				KIT_DATA_DIR: dataDir,
 				ADMIN_TOKEN: "admin",
-				KIT_ADMIN_TOKENS: "auditor:auditor",
+				KIT_ADMIN_TOKENS: "other-admin:admin",
 			}),
 			db,
 		);
 		const app = createApp(services);
 		const detail = vi.spyOn(services.gateway, "getRemoteVaultDetail");
 		const path = "/api/admin/remote/vaults/vlt_mock_1";
-		for (const token of ["admin", "auditor"]) {
+		for (const token of ["admin", "other-admin"]) {
 			const response = await app.request(path, { headers: { authorization: `Bearer ${token}` } });
 			expect(response.status).toBe(200);
 			expect(response.headers.get("cache-control")).toBe("no-store");

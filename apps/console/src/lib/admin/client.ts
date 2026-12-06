@@ -1,6 +1,6 @@
 import type { MemoryStoreConfiguration } from "@openagentkit/sdk/protocol";
 import {
-	type AdminIdentityView,
+	AdminIdentityViewSchema,
 	type AdminMembersPage,
 	type ApplyRequest,
 	type AttachmentRef,
@@ -289,7 +289,8 @@ export function createAdminClient(options: AdminClientOptions) {
 		};
 	}
 	return {
-		identity: (signal?: AbortSignal) => get<AdminIdentityView>("/api/admin/identity", signal),
+		identity: async (signal?: AbortSignal) =>
+			AdminIdentityViewSchema.parse(await get<unknown>("/api/admin/identity", signal)),
 		legacyOwnership: {
 			plan: (input: LegacyAdminOwnershipRequest) =>
 				write<unknown>("/api/admin/legacy-ownership/plan", "POST", input).then((data) =>

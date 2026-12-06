@@ -23,7 +23,7 @@ const errorBody = z.object({ error: z.object({ code: z.string(), message: z.stri
 const errors = {
 	400: { description: "模版配置、资源或分页游标无效", content: { "application/json": { schema: errorBody } } },
 	401: { description: "管理端未认证", content: { "application/json": { schema: errorBody } } },
-	403: { description: "令牌无效或 auditor 写入被拒绝", content: { "application/json": { schema: errorBody } } },
+	403: { description: "管理端访问被拒绝", content: { "application/json": { schema: errorBody } } },
 	404: { description: "模版不存在", content: { "application/json": { schema: errorBody } } },
 	409: {
 		description: "模版版本或名称冲突、目录名称冲突或所选文件尚不可用",
@@ -43,6 +43,7 @@ function rejectInvalid(result: { success: boolean; error?: { issues: { message: 
 }
 
 const postTemplatesByTemplateIdDeletePlanRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/templates/{templateId}/delete/plan",
 	tags: ["admin"],
@@ -57,6 +58,7 @@ const postTemplatesByTemplateIdDeletePlanRoute = defineRoute({
 });
 
 const deleteTemplatesByTemplateIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "delete",
 	path: "/api/admin/templates/{templateId}",
 	tags: ["admin"],
@@ -74,6 +76,7 @@ const deleteTemplatesByTemplateIdRoute = defineRoute({
 });
 
 const putTemplatesByTemplateIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "put",
 	path: "/api/admin/templates/{templateId}",
 	tags: ["admin"],
@@ -85,6 +88,7 @@ const putTemplatesByTemplateIdRoute = defineRoute({
 });
 
 const postTemplatesByTemplateIdListingPlanRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/templates/{templateId}/listing/plan",
 	tags: ["admin"],
@@ -102,6 +106,7 @@ const postTemplatesByTemplateIdListingPlanRoute = defineRoute({
 });
 
 const postTemplatesByTemplateIdListingRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/templates/{templateId}/listing",
 	tags: ["admin"],
@@ -119,6 +124,7 @@ const postTemplatesByTemplateIdListingRoute = defineRoute({
 });
 
 const getTemplatesRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/templates",
 	tags: ["admin"],
@@ -130,6 +136,7 @@ const getTemplatesRoute = defineRoute({
 });
 
 const postTemplatesRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/templates",
 	tags: ["admin"],
@@ -138,6 +145,7 @@ const postTemplatesRoute = defineRoute({
 });
 
 const getTemplatesByTemplateIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/templates/{templateId}",
 	tags: ["admin"],

@@ -13,6 +13,7 @@ const errors = {
 };
 
 const getSessionAgentsRoute = defineRoute({
+	access: { kind: "member" },
 	method: "get",
 	path: "/api/kit/session-agents",
 	tags: ["kit"],
@@ -26,6 +27,7 @@ const getSessionAgentsRoute = defineRoute({
 });
 
 const getSessionsRoute = defineRoute({
+	access: { kind: "member" },
 	method: "get",
 	path: "/api/kit/sessions",
 	tags: ["kit"],

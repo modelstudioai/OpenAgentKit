@@ -1,17 +1,16 @@
 import { createHash } from "node:crypto";
 import type { MemberView } from "@openagentkit/sdk/protocol";
 
-export type AdminRole = "admin" | "auditor";
-
 export interface AdminIdentity {
-	/** 令牌主体使用 `admin:<role>:<令牌指纹>`，企业主体使用 `admin:oidc:<身份摘要>`。 */
+	/** 令牌主体使用 `admin:admin:<令牌指纹>`，企业主体使用 `admin:oidc:<身份摘要>`。 */
 	subject: string;
-	role: AdminRole;
+	role: "admin";
 }
 
 export interface AuthenticatedAdminSession {
 	tokenHash: string;
 	identity: AdminIdentity;
+	keycloakSub: string | null;
 	sessionId: string;
 	expiresAt: string;
 }

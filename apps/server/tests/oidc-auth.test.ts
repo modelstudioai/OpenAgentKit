@@ -56,7 +56,7 @@ async function fixture(prepareDatabase?: (directory: string) => void) {
 				KIT_GATEWAY: "mock",
 				KIT_DATA_DIR: dir,
 				ADMIN_TOKEN: admin,
-				KIT_ADMIN_TOKENS: "test-auditor:auditor",
+				KIT_ADMIN_TOKENS: "retired-token:auditor",
 				KIT_JWT_SECRET: "test-legacy-secret",
 				KIT_OIDC_ISSUER: issuer,
 				KIT_OIDC_CLIENT_ID: "kit-web",
@@ -484,7 +484,7 @@ describe("Keycloak 员工 OIDC", () => {
 		const memberId = await createPasswordMember(app, "realm-switch");
 		const row = async () => {
 			const response = await app.request("/api/admin/members?search=realm-switch", {
-				headers: headers("test-auditor"),
+				headers: headers(admin),
 			});
 			expect(response.status).toBe(200);
 			const rows = await responseData<unknown[]>(response);
@@ -651,7 +651,7 @@ describe("Keycloak 员工 OIDC", () => {
 		const preflight = await env.open();
 		const alice = await createPasswordMember(preflight, "alice");
 		const bob = await createPasswordMember(preflight, "bob");
-		expect((await bind(preflight, alice, "kc-alice", "test-auditor")).status).toBe(403);
+		expect((await bind(preflight, alice, "kc-alice", "retired-token")).status).toBe(403);
 		const first = await bind(preflight, alice, "kc-alice");
 		expect(first.status).toBe(200);
 		const binding = await first.json();

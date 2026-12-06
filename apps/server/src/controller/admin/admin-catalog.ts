@@ -18,6 +18,7 @@ const planSchema = z.object({
 });
 
 const getAgentsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/agents",
 	tags: ["admin"],
@@ -31,6 +32,7 @@ const getAgentsRoute = defineRoute({
 });
 
 const postAgentsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/agents",
 	tags: ["admin"],
@@ -52,6 +54,7 @@ const postAgentsRoute = defineRoute({
 });
 
 const postAgentsBySlugPlanRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/agents/{slug}/plan",
 	tags: ["admin"],
@@ -78,6 +81,7 @@ const postAgentsBySlugPlanRoute = defineRoute({
 });
 
 const patchAgentsBySlugRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "patch",
 	path: "/api/admin/agents/{slug}",
 	tags: ["admin"],
@@ -105,6 +109,7 @@ const patchAgentsBySlugRoute = defineRoute({
 });
 
 const putAgentsBySlugRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "put",
 	path: "/api/admin/agents/{slug}",
 	tags: ["admin"],
@@ -126,6 +131,7 @@ const putAgentsBySlugRoute = defineRoute({
 });
 
 const deleteAgentsBySlugRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "delete",
 	path: "/api/admin/agents/{slug}",
 	tags: ["admin"],

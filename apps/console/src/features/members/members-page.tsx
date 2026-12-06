@@ -252,7 +252,7 @@ function MembersList({
 	);
 }
 
-function IdentityPending({ error, role, onRetry }: { error: string | null; role?: string; onRetry: () => void }) {
+function IdentityPending({ error, onRetry }: { error: string | null; onRetry: () => void }) {
 	const { t } = useTranslation("members");
 	if (error)
 		return (
@@ -263,7 +263,6 @@ function IdentityPending({ error, role, onRetry }: { error: string | null; role?
 				extra={<Button onClick={onRetry}>{t("list.retry")}</Button>}
 			/>
 		);
-	if (role === "auditor") return <p>{t("identity.auditorReadonly")}</p>;
 	return (
 		<div className={styles.pendingRow}>
 			<Spin size="small" />
@@ -287,7 +286,7 @@ export function MembersPage({
 	const creating = route.page === "member-create";
 	const client = useMemo(() => createAdminClient({ request: adminRequest() }), []);
 	const identity = useAdminQuery("members:identity", (signal) => client.identity(signal));
-	const canWrite = identity.data?.role === "admin";
+	const canWrite = Boolean(identity.data);
 	if (route.page === "member-usage" && route.id) return <MemberUsageRoute key={route.id} id={route.id} />;
 	if (creating) {
 		if (canWrite)
@@ -303,7 +302,7 @@ export function MembersPage({
 		return (
 			<section className={styles.stack}>
 				<Button onClick={() => navigate({ page: "members" })}>{t("identity.backToMembers")}</Button>
-				<IdentityPending error={identity.error} role={identity.data?.role} onRetry={() => void identity.refresh()} />
+				<IdentityPending error={identity.error} onRetry={() => void identity.refresh()} />
 			</section>
 		);
 	}
@@ -333,7 +332,6 @@ export function MembersPage({
 					extra={<Button onClick={() => void identity.refresh()}>{t("list.retry")}</Button>}
 				/>
 			)}
-			{identity.data?.role === "auditor" && <p className={styles.mutedNote}>{t("identity.auditorNote")}</p>}
 			<MembersList
 				onCreate={() => navigate({ page: "member-create" })}
 				onUsage={(member) => navigate({ page: "member-usage", id: member.member_id })}

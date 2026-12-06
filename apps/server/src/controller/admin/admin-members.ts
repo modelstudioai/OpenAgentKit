@@ -23,12 +23,13 @@ const errorBody = z.object({ error: z.object({ code: z.string(), message: z.stri
 const errors = {
 	400: { description: "成员参数或分页游标无效", content: { "application/json": { schema: errorBody } } },
 	401: { description: "管理端未认证", content: { "application/json": { schema: errorBody } } },
-	403: { description: "管理端令牌无效或 auditor 写入被拒绝", content: { "application/json": { schema: errorBody } } },
+	403: { description: "管理端访问被拒绝", content: { "application/json": { schema: errorBody } } },
 	404: { description: "成员不存在", content: { "application/json": { schema: errorBody } } },
 	409: { description: "用户名已存在（不区分大小写）", content: { "application/json": { schema: errorBody } } },
 };
 
 const getMembersRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/members",
 	tags: ["admin"],
@@ -40,6 +41,7 @@ const getMembersRoute = defineRoute({
 });
 
 const postMembersRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/members",
 	tags: ["admin"],
@@ -62,6 +64,7 @@ const postMembersRoute = defineRoute({
 });
 
 const getMembersByMemberIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/members/{memberId}",
 	tags: ["admin"],
@@ -76,6 +79,7 @@ const getMembersByMemberIdRoute = defineRoute({
 });
 
 const getMembersByMemberIdUsageRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/members/{memberId}/usage",
 	tags: ["admin"],
@@ -90,6 +94,7 @@ const getMembersByMemberIdUsageRoute = defineRoute({
 });
 
 const getMembersByMemberIdSessionsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/members/{memberId}/sessions",
 	tags: ["admin"],

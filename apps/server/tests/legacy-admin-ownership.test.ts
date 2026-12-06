@@ -3,12 +3,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { In } from "typeorm";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { KitAdminLegacySubjectsEntity } from "../src/entity/tables/kit-admin-legacy-subjects.entity.ts";
 import { KitAuditEntity } from "../src/entity/tables/kit-audit.entity.ts";
 import { KitOperationsEntity } from "../src/entity/tables/kit-operations.entity.ts";
 import { KitResourceDraftDocumentsEntity } from "../src/entity/tables/kit-resource-draft-documents.entity.ts";
 import { KitResourceDraftsEntity } from "../src/entity/tables/kit-resource-drafts.entity.ts";
+import { OidcAdminAuthorizationService } from "../src/service/shared/oidc-admin-authorization.ts";
 import { openDatabaseConnection } from "../src/store/connect.ts";
 import { oidcAdminSubject, oidcSubjectKey } from "../src/utils/identity-types.ts";
 import { testConfig } from "./helpers/config.ts";
@@ -44,11 +45,15 @@ for (const [dialect, url] of [
 		const input = { legacy_subject: legacy };
 		const keycloakSub = randomUUID();
 		const subject = oidcAdminSubject(oidcSubjectKey(config.oidc.issuer, keycloakSub));
-		const actor = { subject, viaSso: true };
-		const bearer = { subject: legacy, viaSso: false };
-		const otherSso = { subject: oidcAdminSubject(randomBytes(32).toString("hex")), viaSso: true };
+		const actor = { subject, keycloakSub };
+		const bearer = { subject: legacy };
+		const otherSub = randomUUID();
+		const otherSso = { subject: oidcAdminSubject(oidcSubjectKey(config.oidc.issuer, otherSub)), keycloakSub: otherSub };
 		const oldKey = randomUUID();
 		const op = randomUUID();
+		const verify = vi
+			.spyOn(OidcAdminAuthorizationService.prototype, "verify")
+			.mockResolvedValue(new Date(Date.now() + 60_000).toISOString());
 		try {
 			await expect(ownership.plan(input, bearer)).rejects.toMatchObject({ code: "forbidden" });
 			const draft = await drafts.create(legacy, oldKey);
@@ -62,8 +67,11 @@ for (const [dialect, url] of [
 			await expect(ownership.plan(input, actor)).rejects.toMatchObject({ code: "conflict" });
 			await drafts.discard(current.draft_id, subject);
 
+			await audit.append({ subject: legacy, action: "members.oidc.unbind", target: "hidden-before-plan" });
+			await expect(ownership.plan(input, actor)).resolves.toMatchObject({ audit_count: 0 });
 			await audit.append({ subject: legacy, action: "branding.update", target: "before-plan" });
 			const stale = await ownership.plan(input, actor);
+			expect(stale.audit_count).toBe(1);
 			await audit.append({ subject: legacy, action: "branding.update", target: "after-plan" });
 			await expect(ownership.apply({ ...input, ...stale }, actor)).rejects.toMatchObject({ code: "conflict" });
 			const explicit = { ...input, keycloak_sub: keycloakSub };
@@ -83,6 +91,7 @@ for (const [dialect, url] of [
 			await expect(ownership.apply({ ...explicit, ...plan }, bearer)).rejects.toMatchObject({
 				code: "confirmation_required",
 			});
+			await audit.append({ subject: legacy, action: "members.oidc.bind", target: "hidden-after-plan" });
 			const applied = await Promise.allSettled([
 				ownership.apply({ ...input, ...plan }, actor),
 				ownership.apply({ ...input, ...plan }, actor),
@@ -114,13 +123,14 @@ for (const [dialect, url] of [
 			await expect(drafts.discard(draft.draft_id, subject, newKey)).resolves.toEqual({ discarded: true });
 			await audit.append({ subject: legacy, action: "branding.update", target: "after-apply" });
 			await expect(audit.page(subject, { limit: 10, offset: 0 })).resolves.toMatchObject({
-				total: 2,
+				total: plan.audit_count,
 				data: [
 					{ target: "after-plan", subject: legacy },
 					{ target: "before-plan", subject: legacy },
 				],
 			});
 		} finally {
+			verify.mockRestore();
 			await db.write(async (manager) => {
 				await manager.delete(KitAdminLegacySubjectsEntity, { legacy_subject: legacy });
 				await manager.delete(KitAuditEntity, { subject: In([legacy, subject]) });

@@ -1,5 +1,5 @@
 import { eventsPageSchema, SessionThreadsResponseSchema } from "@openagentkit/sdk/protocol";
-import { defineRoute } from "./routes.ts";
+import { defineRoute, type RouteAccess } from "./routes.ts";
 import { z } from "./schemas.ts";
 
 const threadQuery = z.object({
@@ -14,9 +14,11 @@ const errors = {
 	502: { description: "provider_error", content: { "application/json": { schema: errorBody } } },
 };
 type Scope = "kit" | "admin/debug";
+type ThreadAccess = Extract<RouteAccess, { kind: "member" | "admin" }>;
 
-export function threadListing(scope: Scope) {
+export function threadListing(scope: Scope, access: ThreadAccess) {
 	return defineRoute({
+		access,
 		method: "get",
 		path: `/api/${scope}/sessions/{sessionId}/threads`,
 		tags: [scope === "kit" ? "kit" : "admin-debug"],
@@ -31,8 +33,9 @@ export function threadListing(scope: Scope) {
 	});
 }
 
-export function threadEvents(scope: Scope) {
+export function threadEvents(scope: Scope, access: ThreadAccess) {
 	return defineRoute({
+		access,
 		method: "get",
 		path: `/api/${scope}/sessions/{sessionId}/threads/{threadId}/events`,
 		tags: [scope === "kit" ? "kit" : "admin-debug"],

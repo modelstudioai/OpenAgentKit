@@ -84,7 +84,7 @@ test("记忆库导入失败：可以只复用原库，不重读正文、不创�
 	expect(writes).toEqual([]);
 });
 
-test("记忆页内创建：明确失败保留条目供重试，审计员不可编辑", async ({ page }) => {
+test("记忆页内创建：明确失败保留条目供重试，身份未确认时禁用编辑", async ({ page }) => {
 	await openInlineTemplate(page);
 	const memory = inlineSection(page, "记忆库");
 	await memory.getByRole("textbox", { name: "记忆库名称", exact: true }).fill("kit-e2e-memory-retry");
@@ -102,6 +102,6 @@ test("记忆页内创建：明确失败保留条目供重试，审计员不可�
 	await inlineReview(page).getByRole("button", { name: "取消", exact: true }).click();
 	expect(attempts).toBe(2);
 	await leaveInlineTemplate(page);
-	await openInlineTemplate(page, "auditor");
+	await openInlineTemplate(page, "unavailable");
 	await expect(memory.getByRole("textbox", { name: "记忆库名称", exact: true })).toBeDisabled();
 });

@@ -8,6 +8,7 @@ import { ProviderAdminService } from "../../service/admin/provider-admin.ts";
 const errorBody = z.object({ error: z.object({ code: z.string(), message: z.string(), retryable: z.boolean() }) });
 
 const getRemoteFilesRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/remote/files",
 	tags: ["admin"],

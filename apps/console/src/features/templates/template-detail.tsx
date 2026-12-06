@@ -280,8 +280,7 @@ export function TemplateDetail({
 						<TemplateDetailDebug
 							key={`${id}:${template.version}`}
 							template={template}
-							canDebug={identity.data?.role === "admin"}
-							readOnly={identity.data?.role === "auditor"}
+							canDebug={Boolean(identity.data)}
 							onBusyChange={setDebugBusy}
 						/>
 					) : null}

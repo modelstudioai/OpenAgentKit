@@ -1,6 +1,6 @@
 import { Controller, Inject } from "@nestjs/common";
 import { KitError, MemberOidcBindingInputSchema, MemberOidcBindingResponseSchema } from "@openagentkit/sdk/protocol";
-import { requireAdminWrite } from "../../http/identity.ts";
+import { requireAdmin } from "../../http/identity.ts";
 import type { KitRequest } from "../../http/request.ts";
 import { defineRoute, KitInput, KitRoute } from "../../http/routes.ts";
 import { z } from "../../http/schemas.ts";
@@ -23,6 +23,7 @@ const bindingResponse = {
 };
 
 const getBinding = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path,
 	tags: ["admin"],
@@ -30,6 +31,7 @@ const getBinding = defineRoute({
 	responses: { 200: bindingResponse, ...errors },
 });
 const putBinding = defineRoute({
+	access: { kind: "admin" },
 	method: "put",
 	path,
 	tags: ["admin"],
@@ -40,6 +42,7 @@ const putBinding = defineRoute({
 	responses: { 200: bindingResponse, ...errors },
 });
 const deleteBinding = defineRoute({
+	access: { kind: "admin" },
 	method: "delete",
 	path,
 	tags: ["admin"],
@@ -70,7 +73,7 @@ export class AdminMemberOidcBindingsController {
 		throw new KitError("invalid_request", "请填写有效的 Keycloak subject");
 	})
 	async bind(@KitInput() request: KitRequest<typeof putBinding>) {
-		const admin = requireAdminWrite(request);
+		const admin = requireAdmin(request);
 		const binding = await this.oidcAuth.bind(request.params.memberId, request.input.sub, admin.subject);
 		return request.json({ data: binding }, 200);
 	}
@@ -82,7 +85,7 @@ export class AdminMemberOidcBindingsController {
 	 */
 	@KitRoute(deleteBinding)
 	async unbind(@KitInput() request: KitRequest<typeof deleteBinding>) {
-		const admin = requireAdminWrite(request);
+		const admin = requireAdmin(request);
 		await this.oidcAuth.unbind(request.params.memberId, admin.subject);
 		return request.empty(204);
 	}

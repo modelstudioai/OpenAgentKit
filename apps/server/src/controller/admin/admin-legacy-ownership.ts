@@ -5,14 +5,20 @@ import {
 	LegacyAdminOwnershipRequestSchema,
 	LegacyAdminOwnershipViewSchema,
 } from "@openagentkit/sdk/protocol";
-import { requireAdminWrite } from "../../http/identity.ts";
+import { requireAdmin } from "../../http/identity.ts";
 import type { KitRequest } from "../../http/request.ts";
 import { defineRoute, KitInput, KitRoute } from "../../http/routes.ts";
 import { z } from "../../http/schemas.ts";
 import { LegacyAdminOwnershipService } from "../../service/admin/legacy-admin-ownership.ts";
 import { adminErrors } from "./admin-schemas.ts";
 
+const errors = {
+	...adminErrors,
+	403: { ...adminErrors[403], description: "令牌无效、调用者无写权限或接手账号不具备管理员资格" },
+};
+
 const plan = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/legacy-ownership/plan",
 	tags: ["admin"],
@@ -22,11 +28,12 @@ const plan = defineRoute({
 			description: "旧管理主体的迁移范围和一次性确认令牌",
 			content: { "application/json": { schema: z.object({ data: LegacyAdminOwnershipPlanSchema }) } },
 		},
-		...adminErrors,
+		...errors,
 	},
 });
 
 const apply = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/legacy-ownership/apply",
 	tags: ["admin"],
@@ -36,7 +43,7 @@ const apply = defineRoute({
 			description: "迁移后的草稿、操作和历史审计范围",
 			content: { "application/json": { schema: z.object({ data: LegacyAdminOwnershipViewSchema }) } },
 		},
-		...adminErrors,
+		...errors,
 	},
 });
 
@@ -47,18 +54,18 @@ export class AdminLegacyOwnershipController {
 	@KitRoute(plan)
 	async plan(@KitInput() request: KitRequest<typeof plan>) {
 		request.setHeader("Cache-Control", "no-store");
-		const { subject } = requireAdminWrite(request);
+		const { subject } = requireAdmin(request);
 		return request.json({
-			data: await this.ownership.plan(request.input, { subject, viaSso: Boolean(request.adminSession) }),
+			data: await this.ownership.plan(request.input, { subject, keycloakSub: request.adminSession?.keycloakSub }),
 		});
 	}
 
 	@KitRoute(apply)
 	async apply(@KitInput() request: KitRequest<typeof apply>) {
 		request.setHeader("Cache-Control", "no-store");
-		const { subject } = requireAdminWrite(request);
+		const { subject } = requireAdmin(request);
 		return request.json({
-			data: await this.ownership.apply(request.input, { subject, viaSso: Boolean(request.adminSession) }),
+			data: await this.ownership.apply(request.input, { subject, keycloakSub: request.adminSession?.keycloakSub }),
 		});
 	}
 }

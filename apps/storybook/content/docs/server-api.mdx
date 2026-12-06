@@ -104,7 +104,7 @@ Operation 是长耗时控制面动作的异步任务记录，包含 `operation_i
 `auth_type: "local"`、`password_mode: "auto" | "custom"`；自定义模式必须提供 `password`。
 
 创建返回 `{ data: { member, initial_password? } }`：仅自动模式返回一次初始密码，响应禁止缓存。
-成员列表不返回任何密码信息。用户名大小写不敏感，重复返回 `409 conflict`；`auditor` 只读。
+管理员可以查询和创建成员。成员列表不返回密码信息。用户名大小写不敏感，重复返回 `409 conflict`。
 创建的账号可以登录体验页；暂不提供密码重置、停用或删除接口。
 实际操作见[创建本地成员](/docs/local-demo/#创建本地成员)。
 
@@ -119,7 +119,7 @@ Operation 是长耗时控制面动作的异步任务记录，包含 `operation_i
 | `GET /api/admin/members/:memberId/usage` | `{data: MemberUsageSummary}`；支持 `agent_slug`，`refresh=1` 手动刷新 |
 | `GET /api/admin/members/:memberId/sessions` | `{data,next_cursor?}`；支持 `agent_slug`、`cursor`、`limit`（默认 20，最多 100） |
 
-管理员与 auditor 均可查看，普通成员不能读取管理端统计。汇总包含会话数、已删除会话数、
+管理端统计需要管理员身份。汇总包含会话数、已删除会话数、
 最近采集时间、进度和每项指标的 `value / covered_sessions`。输入、输出、缓存读取、缓存
 创建 token 分开统计；`active_seconds`、`duration_seconds` 的单位为秒，不把缓存重复
 相加到输入，也不推算金额。会话详情 `GET /api/kit/sessions/:id` 同样可返回 `usage/stats`。

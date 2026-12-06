@@ -23,6 +23,7 @@ const usageTelemetryCommonQuery = {
 };
 
 const getUsageTemplatesRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/usage/templates",
 	tags: ["admin"],
@@ -40,6 +41,7 @@ const getUsageTemplatesRoute = defineRoute({
 });
 
 const getUsageTemplatesDailyTrendRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/usage/templates/daily-trend",
 	tags: ["admin"],
@@ -65,6 +67,7 @@ const getUsageTemplatesDailyTrendRoute = defineRoute({
 });
 
 const getUsageTemplatesByTemplateIdSessionsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/usage/templates/{templateId}/sessions",
 	tags: ["admin"],
@@ -85,6 +88,7 @@ const getUsageTemplatesByTemplateIdSessionsRoute = defineRoute({
 });
 
 const getUsageSummaryRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/usage/summary",
 	tags: ["admin"],
@@ -99,6 +103,7 @@ const getUsageSummaryRoute = defineRoute({
 });
 
 const getUsageTrendRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/usage/trend",
 	tags: ["admin"],

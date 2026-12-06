@@ -6,7 +6,7 @@ import {
 	UsageLimitConfigSchema,
 	UsageLimitPolicySchema,
 } from "@openagentkit/sdk/protocol";
-import { requireAdminWrite } from "../../http/identity.ts";
+import { requireAdmin } from "../../http/identity.ts";
 import type { KitRequest } from "../../http/request.ts";
 import { defineRoute, KitInput, KitRoute } from "../../http/routes.ts";
 import { z } from "../../http/schemas.ts";
@@ -51,6 +51,7 @@ const templateResponse = {
 };
 
 const getUsageLimitsPolicyRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/usage-limits/policy",
 	tags: ["admin"],
@@ -58,6 +59,7 @@ const getUsageLimitsPolicyRoute = defineRoute({
 });
 
 const putUsageLimitsPolicyRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "put",
 	path: "/api/admin/usage-limits/policy",
 	tags: ["admin"],
@@ -66,6 +68,7 @@ const putUsageLimitsPolicyRoute = defineRoute({
 });
 
 const getMembersByMemberIdUsageLimitRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/members/{memberId}/usage-limit",
 	tags: ["admin"],
@@ -74,6 +77,7 @@ const getMembersByMemberIdUsageLimitRoute = defineRoute({
 });
 
 const putMembersByMemberIdUsageLimitRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "put",
 	path: "/api/admin/members/{memberId}/usage-limit",
 	tags: ["admin"],
@@ -82,6 +86,7 @@ const putMembersByMemberIdUsageLimitRoute = defineRoute({
 });
 
 const deleteMembersByMemberIdUsageLimitRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "delete",
 	path: "/api/admin/members/{memberId}/usage-limit",
 	tags: ["admin"],
@@ -90,6 +95,7 @@ const deleteMembersByMemberIdUsageLimitRoute = defineRoute({
 });
 
 const getUsageTemplatesByTemplateIdUsageLimitRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/usage/templates/{templateId}/usage-limit",
 	tags: ["admin"],
@@ -98,6 +104,7 @@ const getUsageTemplatesByTemplateIdUsageLimitRoute = defineRoute({
 });
 
 const putUsageTemplatesByTemplateIdUsageLimitRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "put",
 	path: "/api/admin/usage/templates/{templateId}/usage-limit",
 	tags: ["admin"],
@@ -106,6 +113,7 @@ const putUsageTemplatesByTemplateIdUsageLimitRoute = defineRoute({
 });
 
 const deleteUsageTemplatesByTemplateIdUsageLimitRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "delete",
 	path: "/api/admin/usage/templates/{templateId}/usage-limit",
 	tags: ["admin"],
@@ -140,7 +148,7 @@ export class AdminUsageLimitsController {
 	@KitRoute(putUsageLimitsPolicyRoute, validate)
 	async putUsageLimitsPolicy(@KitInput() request: KitRequest<typeof putUsageLimitsPolicyRoute>) {
 		const { usageLimits } = this;
-		const { subject } = requireAdminWrite(request);
+		const { subject } = requireAdmin(request);
 		return request.json({ data: await usageLimits.setPolicy(request.input, subject) }, 200);
 	}
 
@@ -164,7 +172,7 @@ export class AdminUsageLimitsController {
 	@KitRoute(putMembersByMemberIdUsageLimitRoute, validate)
 	async putMembersByMemberIdUsageLimit(@KitInput() request: KitRequest<typeof putMembersByMemberIdUsageLimitRoute>) {
 		const { usageLimits } = this;
-		const { subject } = requireAdminWrite(request);
+		const { subject } = requireAdmin(request);
 		return request.json({ data: await usageLimits.setMember(request.params.memberId, request.input, subject) }, 200);
 	}
 
@@ -179,7 +187,7 @@ export class AdminUsageLimitsController {
 		@KitInput() request: KitRequest<typeof deleteMembersByMemberIdUsageLimitRoute>,
 	) {
 		const { usageLimits } = this;
-		const { subject } = requireAdminWrite(request);
+		const { subject } = requireAdmin(request);
 		return request.json({ data: await usageLimits.resetMember(request.params.memberId, subject) }, 200);
 	}
 
@@ -206,7 +214,7 @@ export class AdminUsageLimitsController {
 	async putUsageTemplatesByTemplateIdUsageLimit(
 		@KitInput() request: KitRequest<typeof putUsageTemplatesByTemplateIdUsageLimitRoute>,
 	) {
-		const { subject } = requireAdminWrite(request);
+		const { subject } = requireAdmin(request);
 		return request.json(
 			{ data: await this.templateUsage.setLimit(request.params.templateId, request.input, subject) },
 			200,
@@ -223,7 +231,7 @@ export class AdminUsageLimitsController {
 	async deleteUsageTemplatesByTemplateIdUsageLimit(
 		@KitInput() request: KitRequest<typeof deleteUsageTemplatesByTemplateIdUsageLimitRoute>,
 	) {
-		const { subject } = requireAdminWrite(request);
+		const { subject } = requireAdmin(request);
 		return request.json({ data: await this.templateUsage.resetLimit(request.params.templateId, subject) }, 200);
 	}
 }

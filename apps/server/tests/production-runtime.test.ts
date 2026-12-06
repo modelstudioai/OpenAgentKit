@@ -1,12 +1,15 @@
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import type { Server } from "node:http";
+import { get, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import type { KitServices } from "../src/app-env.ts";
 import { loadConfig } from "../src/config.ts";
+import { KitRequest } from "../src/http/request.ts";
+import { controllerContracts } from "../src/http/routes.ts";
+import { routeControllers } from "../src/module/http-controllers.ts";
 import { BrandingService } from "../src/service/shared/branding.ts";
 import { OperationService } from "../src/service/shared/operations.ts";
 import { SessionIndexService } from "../src/service/shared/session/session-index.ts";
@@ -63,9 +66,27 @@ it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块�
 			expect(services.runner).toBe(services.operations);
 			expect(app.get(BrandingService).records).toBe(services.branding);
 
-			const health = await fetch(`${origin}/healthz`);
-			expect(health.status).toBe(200);
-			expect(await health.json()).toMatchObject({ ok: true, gateway: "mock" });
+			const healthReply = vi.spyOn(KitRequest.prototype, "json");
+			try {
+				const health = await fetch(`${origin}/healthz`);
+				expect(health.status).toBe(200);
+				expect(await health.json()).toMatchObject({ ok: true, gateway: "mock" });
+				const forwarded = await new Promise<number | undefined>((resolve, reject) => {
+					get(origin, { path: `${origin}/healthz` }, (response) => {
+						response
+							.on("error", reject)
+							.on("end", () => resolve(response.statusCode))
+							.resume();
+					}).on("error", reject);
+				});
+				expect(forwarded).toBe(200);
+				const observed = healthReply.mock.contexts.map((request) =>
+					request instanceof KitRequest ? request.path : undefined,
+				);
+				expect(observed).toEqual(["/healthz", "/healthz"]);
+			} finally {
+				healthReply.mockRestore();
+			}
 
 			const baseline = JSON.parse(await readFile("openapi.json", "utf8")) as {
 				paths: Record<string, Record<string, unknown>>;
@@ -87,6 +108,11 @@ it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块�
 			expect(Object.keys(baseline.paths)).toHaveLength(143);
 			expect(expected).toHaveLength(175);
 			expect(expected.filter((operation) => !active.has(operation))).toEqual([]);
+			const contracts = controllerContracts(routeControllers);
+			expect(contracts).toHaveLength(expected.length);
+			for (const { method, path, access } of contracts) {
+				expect(["public", "member", "admin"], `${method} ${path}`).toContain(access?.kind);
+			}
 
 			const credentials = { username: "nest-runtime", password: `Kit1!${randomBytes(18).toString("base64url")}` };
 			await services.members.create(
@@ -95,6 +121,11 @@ it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块�
 			);
 			const primary = await services.memberAuth.login(credentials);
 			const observer = await services.memberAuth.login(credentials);
+			const member = await fetch(`${origin}/api/admin/members`, {
+				headers: { authorization: `Bearer ${primary.sessionToken}` },
+			});
+			expect(member.status).toBe(403);
+			expect(await member.json()).toMatchObject({ error: { code: "forbidden" } });
 			const session = await services.sessions.create({
 				subjectId: primary.view.member.member_id,
 				agentSlug: "assistant",

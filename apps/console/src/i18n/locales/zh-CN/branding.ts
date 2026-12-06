@@ -7,7 +7,6 @@ export default {
 	loadFailed: "品牌配置加载失败",
 	retry: "重试",
 	saved: "已保存，员工端刷新后生效。",
-	readOnly: "当前身份只读，不能修改品牌配置。",
 	saveFailed: "保存失败",
 	logoInvalidUrl: "请输入以单个 / 开头的员工端本站路径，或 http(s) 在线地址",
 	fileTypeInvalid: "仅支持 PNG、JPEG、WebP 或 SVG 图片",

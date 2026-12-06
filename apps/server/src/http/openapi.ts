@@ -2,14 +2,13 @@ import { OpenAPIRegistry, OpenApiGeneratorV3 } from "@asteasolutions/zod-to-open
 import type { Type } from "@nestjs/common";
 import type { OpenAPIObject } from "@nestjs/swagger";
 import { PROTOCOL_VERSION } from "@openagentkit/sdk/protocol";
-import { adminOidcPublicPaths, isAdminLogout } from "./admin-auth-paths.ts";
 import { controllerContracts } from "./routes.ts";
 import { z } from "./schemas.ts";
 
 export function generateOpenApi(controllers: readonly Type[]): OpenAPIObject {
 	const registry = new OpenAPIRegistry();
 	const authUnavailable = registry.registerComponent("responses", "KeycloakAdminAuthorizationUnavailable", {
-		description: "管理员 Cookie 会话暂时无法复核 Keycloak 权限",
+		description: "暂时无法复核 Keycloak 管理员权限",
 		content: {
 			"application/json": {
 				schema: {
@@ -29,13 +28,8 @@ export function generateOpenApi(controllers: readonly Type[]): OpenAPIObject {
 			}),
 		}),
 	);
-	for (const { hide: _hide, ...route } of controllerContracts(controllers)) {
-		if (
-			route.path.startsWith("/api/admin/") &&
-			!route.responses[502] &&
-			!adminOidcPublicPaths.includes(route.path) &&
-			!isAdminLogout(route.path, route.method)
-		) {
+	for (const { access, hide: _hide, ...route } of controllerContracts(controllers)) {
+		if (access.kind === "admin" && access.session !== "logout" && !route.responses[502]) {
 			route.responses = { ...route.responses, 502: authUnavailable };
 		}
 		registry.registerPath(route);

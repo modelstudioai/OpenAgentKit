@@ -29,7 +29,7 @@ async function setup() {
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "template-admin",
-		KIT_ADMIN_TOKENS: "other-admin:admin,auditor:auditor",
+		KIT_ADMIN_TOKENS: "other-admin:admin,retired:auditor",
 		KIT_RATE_LIMIT_RPS: "0",
 	});
 	const db = await openDatabase(dataDir);
@@ -138,7 +138,7 @@ describe("模版远端资源调试", () => {
 		expect((await app.request(`/api/admin/debug/sessions/${session.session_id}`, { headers })).status).toBe(200);
 	});
 
-	it("拒绝选择后失效的资源、非法配置与auditor写入，均不创建Provider会话", async () => {
+	it("拒绝选择后失效的资源、非法配置与停用的令牌，均不创建Provider会话", async () => {
 		const { create, services } = await setup();
 		const createRemote = vi.spyOn(services.gateway, "createSession");
 		for (const input of [
@@ -153,7 +153,7 @@ describe("模版远端资源调试", () => {
 			{ ...selected, memory_stores: [{ memory_store_id: "memory-guide", access: "invalid" }] },
 		])
 			expect((await create(input)).status).toBe(400);
-		expect((await create(selected, "Bearer auditor")).status).toBe(403);
+		expect((await create(selected, "Bearer retired")).status).toBe(403);
 		expect(createRemote).not.toHaveBeenCalled();
 	});
 

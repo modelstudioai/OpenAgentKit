@@ -5567,7 +5567,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -5743,7 +5743,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -5896,7 +5896,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -6086,7 +6086,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -6211,7 +6211,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -6337,7 +6337,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -6464,7 +6464,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -6595,7 +6595,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -6726,7 +6726,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -6893,7 +6893,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -7034,7 +7034,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -7191,7 +7191,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -7317,7 +7317,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -7450,7 +7450,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -7595,7 +7595,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -7779,7 +7779,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -7911,7 +7911,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8034,7 +8034,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8177,7 +8177,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8331,7 +8331,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8449,7 +8449,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8591,7 +8591,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8724,7 +8724,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8865,7 +8865,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -9022,7 +9022,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -9155,7 +9155,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -10227,7 +10227,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -10419,7 +10419,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -10583,7 +10583,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -10741,7 +10741,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -10883,7 +10883,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -11336,7 +11336,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -11465,7 +11465,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -11601,7 +11601,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -11728,7 +11728,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -11860,7 +11860,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12010,7 +12010,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12196,7 +12196,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12333,7 +12333,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12472,7 +12472,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12604,7 +12604,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -13026,7 +13026,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -13202,7 +13202,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -13400,7 +13400,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -13526,7 +13526,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -13678,7 +13678,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -13880,7 +13880,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -14061,7 +14061,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -14257,7 +14257,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -16439,7 +16439,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description auditor 不可写 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -16586,7 +16586,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description auditor 不可写 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -16721,7 +16721,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description auditor 不可写 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -16979,7 +16979,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description auditor 不可写 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -19860,7 +19860,7 @@ export interface paths {
                                 expires_at: string;
                             } | {
                                 /** @enum {string} */
-                                role: "admin" | "auditor";
+                                role: "admin";
                                 subject: string;
                             };
                         };
@@ -19881,7 +19881,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -23119,7 +23119,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -23393,7 +23393,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -23996,7 +23996,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description 令牌无效、调用者无写权限或接手账号不具备管理员资格 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -24139,7 +24139,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description 令牌无效、调用者无写权限或接手账号不具备管理员资格 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -24349,7 +24349,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description 管理员 Cookie 会话暂时无法复核 Keycloak 权限 */
+        /** @description 暂时无法复核 Keycloak 管理员权限 */
         KeycloakAdminAuthorizationUnavailable: {
             headers: {
                 [name: string]: unknown;

@@ -13,6 +13,7 @@ import { BrandingService } from "../service/shared/branding.ts";
 import { KIT_CONFIG, KIT_GATEWAY_MODE } from "../utils/injection-tokens.ts";
 
 const getHealthzRoute = defineRoute({
+	access: { kind: "public" },
 	method: "get",
 	path: "/healthz",
 	tags: ["meta"],
@@ -25,6 +26,7 @@ const getHealthzRoute = defineRoute({
 });
 
 const getApiConfigRoute = defineRoute({
+	access: { kind: "public" },
 	method: "get",
 	path: "/api/config",
 	tags: ["meta"],
@@ -60,6 +62,7 @@ const getApiConfigRoute = defineRoute({
 });
 
 const getBrandingLogoRoute = defineRoute({
+	access: { kind: "public" },
 	method: "get",
 	path: BRANDING_LOGO_PATH,
 	tags: ["meta"],

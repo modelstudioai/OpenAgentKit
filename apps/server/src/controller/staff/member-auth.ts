@@ -59,6 +59,7 @@ const sessionHeaders = transportHeaders.extend({ [sessionIdHeader]: z.string().o
 const cookieHeaders = z.object({ [sessionHeader]: z.literal("cookie") });
 
 const postOidcStartRoute = defineRoute({
+	access: { kind: "public" },
 	method: "post",
 	path: "/api/kit/auth/oidc/start",
 	tags: ["kit"],
@@ -76,6 +77,7 @@ const postOidcStartRoute = defineRoute({
 });
 
 const postOidcCompleteRoute = defineRoute({
+	access: { kind: "public" },
 	method: "post",
 	path: "/api/kit/auth/oidc/complete",
 	tags: ["kit"],
@@ -93,6 +95,7 @@ const postOidcCompleteRoute = defineRoute({
 });
 
 const postOidcCancelRoute = defineRoute({
+	access: { kind: "public" },
 	method: "post",
 	path: "/api/kit/auth/oidc/cancel",
 	tags: ["kit"],
@@ -110,6 +113,7 @@ const postOidcCancelRoute = defineRoute({
 });
 
 const postAuthLoginRoute = defineRoute({
+	access: { kind: "public" },
 	method: "post",
 	path: "/api/kit/auth/login",
 	tags: ["kit"],
@@ -131,6 +135,7 @@ const postAuthLoginRoute = defineRoute({
 });
 
 const postOidcExchangeRoute = defineRoute({
+	access: { kind: "public" },
 	method: "post",
 	path: "/api/kit/auth/oidc/exchange",
 	description: "使用 Authorization: Bearer 携带已验证的 Keycloak access token。成功兑换后同一令牌不能再次签发会话。",
@@ -140,6 +145,7 @@ const postOidcExchangeRoute = defineRoute({
 });
 
 const getAuthMeRoute = defineRoute({
+	access: { kind: "member", session: "restore" },
 	method: "get",
 	path: "/api/kit/auth/me",
 	tags: ["kit"],
@@ -154,6 +160,7 @@ const getAuthMeRoute = defineRoute({
 });
 
 const postActivityRoute = defineRoute({
+	access: { kind: "member", session: "activity" },
 	method: "post",
 	path: "/api/kit/auth/activity",
 	tags: ["kit"],
@@ -168,6 +175,7 @@ const postActivityRoute = defineRoute({
 });
 
 const postOidcOnboardingRoute = defineRoute({
+	access: { kind: "public" },
 	method: "post",
 	path: "/api/kit/auth/oidc/onboarding",
 	tags: ["kit"],
@@ -206,6 +214,7 @@ function invalidOidcRequest(): never {
 }
 
 const postAuthLogoutRoute = defineRoute({
+	access: { kind: "public" },
 	method: "post",
 	path: "/api/kit/auth/logout",
 	tags: ["kit"],

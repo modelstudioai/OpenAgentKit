@@ -9,7 +9,7 @@ import { createKitServices } from "./helpers/services.ts";
 
 /**
  * 服务端健壮性与管控面：角色分离、限流、请求体上限、附件扫描闸门、指标暴露。
- * 保护的不变量见 apps/server/AGENTS.md（凭据不出服务端、auditor 只读、破坏性动作闸门）。
+ * 保护的不变量见 apps/server/AGENTS.md（凭据不出服务端、管理端只接收管理员身份、破坏性动作闸门）。
  */
 async function makeApp(env: Record<string, string> = {}) {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-hardening-"));
@@ -26,45 +26,32 @@ async function makeApp(env: Record<string, string> = {}) {
 const json = { "content-type": "application/json" };
 const asAdmin = { authorization: "Bearer admin-token", ...json };
 
-describe("管理端角色分离（admin / auditor）", () => {
-	it("auditor 可读、不可写；未知令牌 403；缺令牌 401", async () => {
-		const { app, services } = await makeApp({ KIT_ADMIN_TOKENS: "audit-token:auditor" });
+describe("管理端令牌", () => {
+	it("旧审计令牌拒绝读写，保留主令牌和追加令牌的优先级", async () => {
+		const { app, services } = await makeApp({
+			KIT_ADMIN_TOKENS: "retired:auditor,retired:admin,admin-token:auditor,second:admin,second:auditor,bare",
+		});
 		await services.catalog.upsert({ slug: "assistant", display_name: "A", remote_agent_id: "agent_mock" });
 
-		const auditor = { authorization: "Bearer audit-token", ...json };
-		expect((await app.request("/api/admin/agents", { headers: auditor })).status).toBe(200);
-		expect((await app.request("/api/admin/metrics", { headers: auditor })).status).toBe(200);
-
-		const write = await app.request("/api/admin/agents/assistant", {
-			method: "PATCH",
-			headers: auditor,
-			body: JSON.stringify({ status: "listed" }),
-		});
-		expect(write.status).toBe(403);
-		const body = (await write.json()) as { error: { code: string; message: string } };
-		expect(body.error.code).toBe("forbidden");
-		expect(body.error.message).toContain("只读");
-
-		// 破坏性动作同样被角色闸门挡在 plan 之前
-		const plan = await app.request("/api/admin/projects/demo/plan", {
-			method: "POST",
-			headers: auditor,
-			body: JSON.stringify({ action: "apply" }),
-		});
-		expect(plan.status).toBe(403);
-
-		// auditor 连「拿确认令牌」这一步都不允许（plan 属于写路径的前置）
+		const retired = { authorization: "Bearer retired", ...json };
+		const read = await app.request("/api/admin/agents", { headers: retired });
+		expect(read.status).toBe(403);
+		expect(await read.json()).toMatchObject({ error: { code: "forbidden", message: "管理端令牌无效" } });
 		expect(
 			(
 				await app.request("/api/admin/agents/assistant/plan", {
 					method: "POST",
-					headers: auditor,
+					headers: retired,
 					body: JSON.stringify({ action: "listing", status: "listed" }),
 				})
 			).status,
 		).toBe(403);
+		for (const token of ["admin-token", "second", "bare"]) {
+			const identity = await app.request("/api/admin/identity", { headers: { authorization: `Bearer ${token}` } });
+			expect(identity.status).toBe(200);
+			expect(await identity.json()).toMatchObject({ data: { role: "admin" } });
+		}
 
-		// admin 不受影响：plan → PATCH 带令牌
 		const adminPlan = await app.request("/api/admin/agents/assistant/plan", {
 			method: "POST",
 			headers: asAdmin,
@@ -83,6 +70,29 @@ describe("管理端角色分离（admin / auditor）", () => {
 		).toBe(200);
 		expect((await app.request("/api/admin/agents", { headers: { authorization: "Bearer nope" } })).status).toBe(403);
 		expect((await app.request("/api/admin/agents")).status).toBe(401);
+	});
+
+	it("只配置旧审计令牌时，提交该令牌返回 403，未提供凭据返回 401", async () => {
+		const { app } = await makeApp({ ADMIN_TOKEN: "", KIT_ADMIN_TOKENS: "retired:auditor" });
+		const auth = { authorization: "Bearer retired" };
+		expect((await app.request("/api/admin/identity", { headers: auth })).status).toBe(403);
+		expect((await app.request("/api/admin/identity")).status).toBe(401);
+	});
+
+	it("宿主直接传入旧配置时同样拒绝审计令牌和后续重复项", async () => {
+		const { app, config } = await makeApp();
+		const previousPrincipals: unknown = [
+			{ token: "retired", role: "auditor" },
+			{ token: "retired", role: "admin" },
+			{ token: "active", role: "admin" },
+		];
+		config.adminPrincipals = previousPrincipals as typeof config.adminPrincipals;
+		const request = (token: string) =>
+			app.request("/api/admin/identity", { headers: { authorization: `Bearer ${token}` } });
+		expect((await request("retired")).status).toBe(403);
+		const response = await request("active");
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({ data: { role: "admin" } });
 	});
 
 	it("审计主体是令牌指纹，不含令牌原文", async () => {
@@ -411,20 +421,20 @@ describe("上架条目：展示信息编辑与删除闸门", () => {
 		).toBe(404); // 条目已不存在：先查存在性再验令牌，不泄露令牌是否有效
 	});
 
-	it("auditor 只读：PUT/DELETE 上架条目一律 403", async () => {
+	it("停用的令牌不能编辑或删除既有条目", async () => {
 		const { app, services } = await makeApp({ KIT_ADMIN_TOKENS: "audit-token:auditor" });
 		await services.catalog.upsert({ slug: "assistant", display_name: "A", remote_agent_id: "agent_mock" });
-		const auditor = { authorization: "Bearer audit-token", ...json };
+		const retired = { authorization: "Bearer audit-token", ...json };
 
 		const put = await app.request("/api/admin/agents/assistant", {
 			method: "PUT",
-			headers: auditor,
+			headers: retired,
 			body: JSON.stringify({ ordering: 1 }),
 		});
 		expect(put.status).toBe(403);
 		const del = await app.request("/api/admin/agents/assistant", {
 			method: "DELETE",
-			headers: auditor,
+			headers: retired,
 			body: JSON.stringify({ plan_id: "p", confirm_token: "t" }),
 		});
 		expect(del.status).toBe(403);

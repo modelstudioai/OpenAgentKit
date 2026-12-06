@@ -435,11 +435,16 @@ it("管理 Cookie 可恢复且与员工和旧标签页隔离，退出撤销访�
 		data: { admin_subject: string; plan_id: string; confirm_token: string };
 	};
 	expect(preview.admin_subject).toBe(identity.data.subject);
-	const applied = await app.request("/api/admin/legacy-ownership/apply", {
-		method: "POST",
-		headers: migrationHeaders,
-		body: JSON.stringify({ ...migration, plan_id: preview.plan_id, confirm_token: preview.confirm_token }),
-	});
+	const applyMigration = () =>
+		app.request("/api/admin/legacy-ownership/apply", {
+			method: "POST",
+			headers: migrationHeaders,
+			body: JSON.stringify({ ...migration, plan_id: preview.plan_id, confirm_token: preview.confirm_token }),
+		});
+	f.adminDirectory.groups = [userGroup];
+	expect((await applyMigration()).status).toBe(403);
+	f.adminDirectory.groups = [adminGroup];
+	const applied = await applyMigration();
 	expect(applied.status).toBe(200);
 	expect(await applied.json()).toMatchObject({ data: { ...migration, admin_subject: identity.data.subject } });
 
@@ -488,6 +493,49 @@ it("管理 Cookie 可恢复且与员工和旧标签页隔离，退出撤销访�
 	expect(await renewed.json()).toEqual({
 		data: { ...issued.view, expires_at: new Date(accessExpiration * 1000 + 12 * hour).toISOString() },
 	});
+});
+
+it("显式指定的接手账号须在预览和确认时拥有管理员资格，复核失败保留草稿和确认令牌", async () => {
+	const f = await fixture("sqlite", false, groupEnv);
+	const app = createTestApp(f.services);
+	const drafts = f.services.resourceDrafts;
+	const legacy = "admin:admin:abcdef01";
+	const draft = await drafts.create(legacy, randomUUID());
+	const migration = { legacy_subject: legacy, keycloak_sub: f.subject };
+	const request = (action: "plan" | "apply", body: object) =>
+		app.request(`/api/admin/legacy-ownership/${action}`, {
+			method: "POST",
+			headers: { authorization: `Bearer ${groupEnv.ADMIN_TOKEN}`, "content-type": "application/json" },
+			body: JSON.stringify(body),
+		});
+
+	f.adminDirectory.userStatus = 404;
+	expect((await request("plan", migration)).status).toBe(403);
+	f.adminDirectory.userStatus = 200;
+	f.adminDirectory.enabled = false;
+	expect((await request("plan", migration)).status).toBe(403);
+	f.adminDirectory.enabled = true;
+	const planned = await request("plan", migration);
+	expect(planned.status).toBe(200);
+	const { data: plan } = (await planned.json()) as {
+		data: { admin_subject: string; plan_id: string; confirm_token: string };
+	};
+	const confirmation = { ...migration, plan_id: plan.plan_id, confirm_token: plan.confirm_token };
+
+	f.adminDirectory.groups = [userGroup];
+	expect((await request("apply", confirmation)).status).toBe(403);
+	f.adminDirectory.groups = [adminGroup];
+	f.adminDirectory.groupsStatus = 503;
+	const unavailable = await request("apply", confirmation);
+	expect(unavailable.status).toBe(502);
+	expect(await unavailable.json()).toMatchObject({
+		error: { code: "provider_error", retryable: true, details: { reason: "oidc_admin_authorization_unavailable" } },
+	});
+	await expect(drafts.get(draft.draft_id, legacy)).resolves.toMatchObject({ draft_id: draft.draft_id });
+
+	f.adminDirectory.groupsStatus = 200;
+	expect((await request("apply", confirmation)).status).toBe(200);
+	await expect(drafts.get(draft.draft_id, plan.admin_subject)).resolves.toMatchObject({ draft_id: draft.draft_id });
 });
 
 it.each([

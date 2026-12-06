@@ -24,6 +24,7 @@ const errors = {
 };
 
 const getBrandingRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/branding",
 	tags: ["admin"],
@@ -37,6 +38,7 @@ const getBrandingRoute = defineRoute({
 });
 
 const postBrandingLogoRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/branding/logo",
 	tags: ["admin"],
@@ -59,6 +61,7 @@ const postBrandingLogoRoute = defineRoute({
 });
 
 const putBrandingRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "put",
 	path: "/api/admin/branding",
 	tags: ["admin"],

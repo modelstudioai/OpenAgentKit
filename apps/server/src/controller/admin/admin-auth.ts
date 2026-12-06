@@ -8,7 +8,6 @@ import {
 	OidcStartViewSchema,
 } from "@openagentkit/sdk/protocol";
 import type { ServerConfig } from "../../config.ts";
-import { adminLogoutPath } from "../../http/admin-auth-paths.ts";
 import {
 	cookieToken,
 	requireOidcCookieOrigin,
@@ -42,6 +41,7 @@ const errors = {
 };
 
 const getIdentityRoute = defineRoute({
+	access: { kind: "admin", session: "restore" },
 	method: "get",
 	path: "/api/admin/identity",
 	tags: ["admin"],
@@ -61,6 +61,7 @@ const getIdentityRoute = defineRoute({
 });
 
 const postOidcStartRoute = defineRoute({
+	access: { kind: "public" },
 	method: "post",
 	path: "/api/admin/auth/oidc/start",
 	tags: ["admin"],
@@ -78,6 +79,7 @@ const postOidcStartRoute = defineRoute({
 });
 
 const postOidcCompleteRoute = defineRoute({
+	access: { kind: "public" },
 	method: "post",
 	path: "/api/admin/auth/oidc/complete",
 	tags: ["admin"],
@@ -95,6 +97,7 @@ const postOidcCompleteRoute = defineRoute({
 });
 
 const postOidcCancelRoute = defineRoute({
+	access: { kind: "public" },
 	method: "post",
 	path: "/api/admin/auth/oidc/cancel",
 	tags: ["admin"],
@@ -114,8 +117,9 @@ const postOidcCancelRoute = defineRoute({
 });
 
 const postLogoutRoute = defineRoute({
+	access: { kind: "admin", session: "logout" },
 	method: "post",
-	path: adminLogoutPath,
+	path: "/api/admin/auth/logout",
 	tags: ["admin"],
 	request: { headers: sessionHeaders },
 	responses: {
@@ -127,6 +131,7 @@ const postLogoutRoute = defineRoute({
 });
 
 const postActivityRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/auth/activity",
 	tags: ["admin"],

@@ -20,7 +20,7 @@ const headers = {
 	"x-kit-protocol-version": "3.0.0",
 };
 const other = { ...headers, authorization: "Bearer other-admin" };
-const auditor = { ...headers, authorization: "Bearer auditor" };
+const retired = { ...headers, authorization: "Bearer retired" };
 
 async function setup() {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-debug-"));
@@ -29,7 +29,7 @@ async function setup() {
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "debug-admin",
-		KIT_ADMIN_TOKENS: "other-admin:admin,auditor:auditor",
+		KIT_ADMIN_TOKENS: "other-admin:admin,retired:auditor",
 		KIT_RATE_LIMIT_RPS: "0",
 	});
 	const db = await openDatabase(dataDir);
@@ -128,10 +128,7 @@ describe("管理员调试合同", () => {
 			}
 		).data;
 		expect(identity.role).toBe("admin");
-		expect(
-			((await (await app.request("/api/admin/identity", { headers: auditor })).json()) as { data: { role: string } })
-				.data.role,
-		).toBe("auditor");
+		expect((await app.request("/api/admin/identity", { headers: retired })).status).toBe(403);
 		const session = await create();
 		const path = `/api/admin/debug/sessions/${session.session_id}`;
 		expect((await app.request(path, { headers })).status).toBe(200);
@@ -145,7 +142,7 @@ describe("管理员调试合同", () => {
 				})
 			).status,
 		).toBe(404);
-		expect((await app.request(createPath, { method: "POST", headers: auditor, body: "{}" })).status).toBe(403);
+		expect((await app.request(createPath, { method: "POST", headers: retired, body: "{}" })).status).toBe(403);
 		// 相同 subject 的员工身份也不能访问调试域，不能靠管理员前缀作为隔离。
 		const employee = { ...employeeHeaders(identity.subject), "x-kit-protocol-version": "3.0.0" };
 		expect((await app.request(`/api/kit/sessions/${session.session_id}`, { headers: employee })).status).toBe(404);

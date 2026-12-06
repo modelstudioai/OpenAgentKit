@@ -33,6 +33,7 @@ const errors = {
 const basePath = "/api/admin/resource-drafts/{name}/resources";
 
 const postResourceDraftsByNameResourcesFileUploadsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: `${basePath}/file-uploads`,
 	tags: ["admin-resource-draft"],
@@ -59,6 +60,7 @@ const postResourceDraftsByNameResourcesFileUploadsRoute = defineRoute({
 });
 
 const deleteResourceDraftsByNameResourcesFileUploadsByUploadIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "delete",
 	path: `${basePath}/file-uploads/{uploadId}`,
 	tags: ["admin-resource-draft"],
@@ -73,6 +75,7 @@ const deleteResourceDraftsByNameResourcesFileUploadsByUploadIdRoute = defineRout
 });
 
 const postResourceDraftsByNameResourcesFileUploadsPreviewRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: `${basePath}/file-uploads/preview`,
 	tags: ["admin-resource-draft"],
@@ -87,6 +90,7 @@ const postResourceDraftsByNameResourcesFileUploadsPreviewRoute = defineRoute({
 });
 
 const postResourceDraftsByNameResourcesFileUploadsCommitRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: `${basePath}/file-uploads/commit`,
 	tags: ["admin-resource-draft"],

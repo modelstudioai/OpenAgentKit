@@ -6,6 +6,7 @@ import { z } from "../../http/schemas.ts";
 import { ProviderAdminService } from "../../service/admin/provider-admin.ts";
 
 const getRemoteAgentsByAgentIdVersionsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/remote/agents/{agentId}/versions",
 	tags: ["admin"],
@@ -23,6 +24,7 @@ const getRemoteAgentsByAgentIdVersionsRoute = defineRoute({
 });
 
 const getRemoteAgentsByAgentIdVersionsByVersionRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/remote/agents/{agentId}/versions/{version}",
 	tags: ["admin"],

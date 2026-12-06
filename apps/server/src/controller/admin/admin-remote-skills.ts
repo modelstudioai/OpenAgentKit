@@ -6,6 +6,7 @@ import { z } from "../../http/schemas.ts";
 import { ProviderAdminService } from "../../service/admin/provider-admin.ts";
 
 const getRemoteSkillsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/remote/skills",
 	tags: ["admin"],

@@ -24,14 +24,12 @@ async function makeApp() {
 const json = { "content-type": "application/json", "x-kit-protocol-version": "3.0.0" };
 
 it("智能体版本注册到控制面：已存在历史版本可读，未认证或非法 ID 被拒", async () => {
-	const { app, services } = await makeApp();
+	const { app } = await makeApp();
 	const path = "/api/admin/remote/agents/agent_mock_designer/versions";
 	const headers = { authorization: "Bearer admin-token" };
 	const response = await app.request(path, { headers });
 	expect(response.status).toBe(200);
 	expect(await response.json()).toEqual({ data: [{ version: 3 }, { version: 2 }, { version: 1 }] });
-	services.config.adminPrincipals.push({ token: "version-auditor", role: "auditor" });
-	expect((await app.request(path, { headers: { authorization: "Bearer version-auditor" } })).status).toBe(200);
 	expect((await app.request(path)).status).toBe(401);
 	expect((await app.request("/api/admin/remote/agents/invalid%3Fid/versions", { headers })).status).toBe(400);
 	const detail = await app.request(`${path}/1`, { headers });
@@ -43,7 +41,6 @@ it("智能体版本注册到控制面：已存在历史版本可读，未认证�
 			configuration: { model: "qwen-mock-v1", instructions: "这是 designer 的 v1 版本指令。" },
 		},
 	});
-	expect((await app.request(`${path}/1`, { headers: { authorization: "Bearer version-auditor" } })).status).toBe(200);
 	expect((await app.request(`${path}/1`)).status).toBe(401);
 	for (const version of ["0", "1.5", "latest"]) {
 		expect((await app.request(`${path}/${version}`, { headers })).status).toBe(400);
@@ -88,7 +85,7 @@ it("用户组注册到控制面：管理员可查，未认证不可查", async (
 	expect((await app.request("/api/admin/groups")).status).toBe(401);
 });
 
-it("模版编辑注册到控制面：需有效版本基线，auditor不可编辑已存在的模版", async () => {
+it("模版编辑注册到控制面：需管理员身份和有效版本基线", async () => {
 	const { app, services } = await makeApp();
 	const input = {
 		name: "可编辑模版",
@@ -108,16 +105,14 @@ it("模版编辑注册到控制面：需有效版本基线，auditor不可编辑
 			headers: { ...json, authorization: `Bearer ${token}` },
 			body: JSON.stringify(body),
 		});
-	services.config.adminPrincipals.push({ token: "edit-auditor", role: "auditor" });
-	expect((await app.request(path, { headers: { authorization: "Bearer edit-auditor" } })).status).toBe(200);
-	expect((await put({ ...input, base_version: 1 }, "edit-auditor")).status).toBe(403);
+	expect((await put({ ...input, base_version: 1 }, "invalid-token")).status).toBe(403);
 	expect((await put(input, "admin-token")).status).toBe(400);
 	const response = await put({ ...input, base_version: 1, description: "新版" }, "admin-token");
 	expect(response.status).toBe(200);
 	expect(await response.json()).toMatchObject({ data: { version: 2, description: "新版" } });
 });
 
-it("模版删除路由注册：只读身份不可计划或删除，管理员需确认后删除", async () => {
+it("模版删除路由注册：只有管理员可以计划并确认删除", async () => {
 	const { app, services } = await makeApp();
 	const template = await services.templates.create(
 		{
@@ -133,12 +128,11 @@ it("模版删除路由注册：只读身份不可计划或删除，管理员需�
 		"route-test",
 	);
 	const path = `/api/admin/templates/${template.template_id}`;
-	services.config.adminPrincipals.push({ token: "delete-auditor", role: "auditor" });
-	const auditor = { ...json, authorization: "Bearer delete-auditor" };
+	const employee = { ...json, ...employeeHeaders("member") };
 	const admin = { ...json, authorization: "Bearer admin-token" };
-	expect((await app.request(path, { headers: auditor })).status).toBe(200);
-	expect((await app.request(`${path}/delete/plan`, { method: "POST", headers: auditor })).status).toBe(403);
-	expect((await app.request(path, { method: "DELETE", headers: auditor, body: "{}" })).status).toBe(403);
+	expect((await app.request(path, { headers: admin })).status).toBe(200);
+	expect((await app.request(`${path}/delete/plan`, { method: "POST", headers: employee })).status).toBe(403);
+	expect((await app.request(path, { method: "DELETE", headers: employee, body: "{}" })).status).toBe(403);
 	expect((await app.request(path, { method: "DELETE", headers: admin, body: "{}" })).status).toBe(428);
 	const planned = await app.request(`${path}/delete/plan`, { method: "POST", headers: admin });
 	expect(planned.status).toBe(200);
@@ -154,7 +148,7 @@ it("模版删除路由注册：只读身份不可计划或删除，管理员需�
 	).toBe(200);
 });
 
-it("模版上架路由要求显式确认，管理员确认后可上架且 auditor 不能写", async () => {
+it("模版上架路由要求管理员显式确认", async () => {
 	const { app, services } = await makeApp();
 	const headers = { ...json, authorization: "Bearer admin-token" };
 	const template = await services.templates.create(
@@ -174,9 +168,8 @@ it("模版上架路由要求显式确认，管理员确认后可上架且 audito
 	const body = { display_name: "路由上架助手" };
 	const post = (path: string, input: unknown, auth = headers) =>
 		app.request(path, { method: "POST", headers: auth, body: JSON.stringify(input) });
-	services.config.adminPrincipals.push({ token: "route-auditor", role: "auditor" });
 	expect((await services.templates.get(template.template_id)).template_id).toBe(template.template_id);
-	expect((await post(`${base}/plan`, body, { ...json, authorization: "Bearer route-auditor" })).status).toBe(403);
+	expect((await post(`${base}/plan`, body, { ...json, ...employeeHeaders("member") })).status).toBe(403);
 	expect((await post(base, body)).status).toBe(428);
 	expect((await post(`${base}/plan`, { display_name: " " })).status).toBe(400);
 	const planned = await post(`${base}/plan`, body);
@@ -196,7 +189,7 @@ it("远端环境列表注册到管理端：已认证可读网关结果，匿名�
 	expect((await app.request(path)).status).toBe(401);
 });
 
-// 环境抽屉只读同一资源：管理员与审计员可查看，匿名和路径注入被拒，不创建调试会话。
+// 环境抽屉只读同一资源：管理端访问须认证，查询不创建调试会话。
 it("远端环境详情注册到管理端：校验读取权限、资源存在性与环境 ID", async () => {
 	const { app, services } = await makeApp();
 	const environment = (await services.gateway.listRemoteEnvironments()).find(
@@ -207,14 +200,9 @@ it("远端环境详情注册到管理端：校验读取权限、资源存在性�
 	const base = "/api/admin/remote/environments";
 	const path = `${base}/env_mock_default`;
 	const headers = { authorization: "Bearer admin-token" };
-	services.config.adminPrincipals.push({ token: "environment-auditor", role: "auditor" });
-	for (const token of ["admin-token", "environment-auditor"]) {
-		const response = await app.request(path, { headers: { authorization: `Bearer ${token}` } });
-		expect(response.status).toBe(200);
-		expect(await response.json()).toMatchObject({
-			data: { ...environment, configuration: expect.any(Object) },
-		});
-	}
+	const response = await app.request(path, { headers });
+	expect(response.status).toBe(200);
+	expect(await response.json()).toMatchObject({ data: { ...environment, configuration: expect.any(Object) } });
 	expect((await app.request(path)).status).toBe(401);
 	expect((await app.request(`${base}/missing_environment`, { headers })).status).toBe(404);
 	for (const id of ["invalid%2Fid", "invalid%3Fid"]) {

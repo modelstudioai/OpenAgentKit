@@ -117,7 +117,6 @@ export function useTemplatePublish({
 		const currentIdentity = await identity.refresh();
 		signal.throwIfAborted();
 		if (!currentIdentity) throw new Error(t("publish.errors.unknownIdentity"));
-		if (currentIdentity.role !== "admin") throw new Error(t("publish.errors.notAdmin"));
 		let draft = await drafts.readActive(signal);
 		signal.throwIfAborted();
 		if (!draft) {

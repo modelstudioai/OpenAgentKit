@@ -34,7 +34,7 @@ async function setup() {
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "template-admin",
-		KIT_ADMIN_TOKENS: "other-admin:admin,auditor:auditor",
+		KIT_ADMIN_TOKENS: "other-admin:admin",
 		KIT_RATE_LIMIT_RPS: "0",
 	});
 	const services = createKitServices(config, db);

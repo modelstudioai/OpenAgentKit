@@ -73,7 +73,7 @@ export interface ServerConfig {
 	fileScanTimeoutMs: number;
 	/** **仅 mock gateway**：模拟 provider 的文件扫描耗时，用来离线测「未就绪 → 409 可重试」。 */
 	mockFileScanDelayMs: number;
-	/** 管理端令牌与角色：`ADMIN_TOKEN` 恒为 admin，`KIT_ADMIN_TOKENS` 可追加 admin/auditor。 */
+	/** `ADMIN_TOKEN` 和 `KIT_ADMIN_TOKENS` 配置的有效管理员令牌。 */
 	adminPrincipals: AdminPrincipal[];
 	/** 默认月度 Credits（`KIT_QUOTA_DEFAULT_MONTHLY`）；仅在政策行未被人工改过时生效。 */
 	quotaDefaultMonthly?: number;
@@ -81,31 +81,32 @@ export interface ServerConfig {
 	evalWorkspaces: string[];
 }
 
-/** 管理端主体：auditor 是只读角色（审计与运营查看），不能触发任何写/破坏性动作。 */
 export interface AdminPrincipal {
 	token: string;
-	role: "admin" | "auditor";
+	role: "admin";
 }
 
 /**
  * 解析 `KIT_ADMIN_TOKENS`：`<token>:<role>` 逗号分隔，role 省略为 admin。
- * 令牌只用于比较，不落库、不进日志；审计里记的是 `admin:<指纹>`。
+ * 旧的 :auditor 条目停用，但仍占用首次配置的位置。
  */
 export function parseAdminPrincipals(env: NodeJS.ProcessEnv): AdminPrincipal[] {
 	const out: AdminPrincipal[] = [];
 	const primary = env.ADMIN_TOKEN?.trim();
 	if (primary) out.push({ token: primary, role: "admin" });
+	const seen = new Set(out.map(({ token }) => token));
 	for (const entry of (env.KIT_ADMIN_TOKENS ?? "").split(",")) {
 		const item = entry.trim();
-		if (!item) continue;
 		const sep = item.lastIndexOf(":");
-		const role = (sep > 0 ? item.slice(sep + 1) : "admin").trim();
-		const token = (sep > 0 ? item.slice(0, sep) : item).trim();
+		const [token, role]: [string, string] =
+			sep > 0 ? [item.slice(0, sep).trim(), item.slice(sep + 1).trim()] : [item, "admin"];
 		if (!token) continue;
 		if (role !== "admin" && role !== "auditor") {
-			throw new Error(`KIT_ADMIN_TOKENS 角色只能是 admin|auditor，收到：${role}`);
+			throw new Error("KIT_ADMIN_TOKENS 只支持管理员令牌");
 		}
-		out.push({ token, role });
+		if (seen.has(token)) continue;
+		seen.add(token);
+		if (role === "admin") out.push({ token, role });
 	}
 	return out;
 }

@@ -9,6 +9,7 @@ import type { AdminIdentity, AuthenticatedAdminSession, Identity } from "../util
 const contextKey = Symbol("kit-http-request");
 
 export type HttpRequest = IncomingMessage & {
+	readonly path: string;
 	originalUrl?: string;
 	params?: Record<string, string>;
 	route?: { path: string };
@@ -61,7 +62,7 @@ export class KitRequest<Route extends RouteConfig = RouteConfig> {
 		shutdown: AbortSignal,
 	) {
 		this.url = raw.originalUrl ?? raw.url ?? "/";
-		this.path = this.url.split("?", 1)[0] ?? "/";
+		this.path = raw.path;
 		this.method = raw.method ?? "GET";
 		const disconnect = new AbortController();
 		res.once("close", () => disconnect.abort());

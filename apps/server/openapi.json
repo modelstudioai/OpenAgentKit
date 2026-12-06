@@ -25,7 +25,7 @@
   "components": {
     "responses": {
       "KeycloakAdminAuthorizationUnavailable": {
-        "description": "管理员 Cookie 会话暂时无法复核 Keycloak 权限",
+        "description": "暂时无法复核 Keycloak 管理员权限",
         "content": {
           "application/json": {
             "schema": {
@@ -11795,7 +11795,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -12207,7 +12207,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -12537,7 +12537,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -12803,7 +12803,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -13216,7 +13216,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -13483,7 +13483,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -13732,7 +13732,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -13975,7 +13975,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -14225,7 +14225,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -14633,7 +14633,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -14929,7 +14929,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -15283,7 +15283,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -15503,7 +15503,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -15754,7 +15754,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -16060,7 +16060,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -16532,7 +16532,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -16774,7 +16774,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -17032,7 +17032,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -17331,7 +17331,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -17659,7 +17659,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -17903,7 +17903,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -18189,7 +18189,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -18435,7 +18435,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -18741,7 +18741,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -19076,7 +19076,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -19339,7 +19339,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -21273,7 +21273,7 @@
             }
           },
           "403": {
-            "description": "管理端令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -21858,7 +21858,7 @@
             }
           },
           "403": {
-            "description": "管理端令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -22295,7 +22295,7 @@
             }
           },
           "403": {
-            "description": "管理端令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -22717,7 +22717,7 @@
             }
           },
           "403": {
-            "description": "管理端令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -23054,7 +23054,7 @@
             }
           },
           "403": {
-            "description": "管理端令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -24003,7 +24003,7 @@
             }
           },
           "403": {
-            "description": "管理端令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -24292,7 +24292,7 @@
             }
           },
           "403": {
-            "description": "管理端令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -24570,7 +24570,7 @@
             }
           },
           "403": {
-            "description": "管理端令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -24870,7 +24870,7 @@
             }
           },
           "403": {
-            "description": "管理端令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -25144,7 +25144,7 @@
             }
           },
           "403": {
-            "description": "管理端令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -25484,7 +25484,7 @@
             }
           },
           "403": {
-            "description": "管理端令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -26008,7 +26008,7 @@
             }
           },
           "403": {
-            "description": "管理端令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -26316,7 +26316,7 @@
             }
           },
           "403": {
-            "description": "管理端令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -26647,7 +26647,7 @@
             }
           },
           "403": {
-            "description": "管理端令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -26933,7 +26933,7 @@
             }
           },
           "403": {
-            "description": "管理端令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -27910,7 +27910,7 @@
             }
           },
           "403": {
-            "description": "令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -28186,7 +28186,7 @@
             }
           },
           "403": {
-            "description": "令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -28737,7 +28737,7 @@
             }
           },
           "403": {
-            "description": "令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -29155,7 +29155,7 @@
             }
           },
           "403": {
-            "description": "令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -29495,7 +29495,7 @@
             }
           },
           "403": {
-            "description": "令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -29972,7 +29972,7 @@
             }
           },
           "403": {
-            "description": "令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -30445,7 +30445,7 @@
             }
           },
           "403": {
-            "description": "令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -30979,7 +30979,7 @@
             }
           },
           "403": {
-            "description": "令牌无效或 auditor 写入被拒绝",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -36615,7 +36615,7 @@
             }
           },
           "403": {
-            "description": "auditor 不可写",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -36971,7 +36971,7 @@
             }
           },
           "403": {
-            "description": "auditor 不可写",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -37273,7 +37273,7 @@
             }
           },
           "403": {
-            "description": "auditor 不可写",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -37815,7 +37815,7 @@
             }
           },
           "403": {
-            "description": "auditor 不可写",
+            "description": "管理端访问被拒绝",
             "content": {
               "application/json": {
                 "schema": {
@@ -43916,8 +43916,7 @@
                             "role": {
                               "type": "string",
                               "enum": [
-                                "admin",
-                                "auditor"
+                                "admin"
                               ]
                             },
                             "subject": {
@@ -43973,7 +43972,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -51448,7 +51447,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -52329,7 +52328,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "forbidden（管理端访问被拒绝）",
             "content": {
               "application/json": {
                 "schema": {
@@ -53525,7 +53524,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "令牌无效、调用者无写权限或接手账号不具备管理员资格",
             "content": {
               "application/json": {
                 "schema": {
@@ -53818,7 +53817,7 @@
             }
           },
           "403": {
-            "description": "forbidden（令牌无效，或 auditor 尝试写操作）",
+            "description": "令牌无效、调用者无写权限或接手账号不具备管理员资格",
             "content": {
               "application/json": {
                 "schema": {

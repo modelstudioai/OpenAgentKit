@@ -77,8 +77,6 @@ export default {
 	},
 	identity: {
 		failed: "Identity check failed",
-		auditorReadonly: "This identity is read-only and cannot create users.",
-		auditorNote: "This identity is read-only.",
 		pending: "Verifying administrator identity…",
 		backToMembers: "Back to members",
 	},

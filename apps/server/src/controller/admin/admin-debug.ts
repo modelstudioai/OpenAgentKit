@@ -47,6 +47,7 @@ const errors = { 400: error, 401: error, 403: error, 404: error, 409: error, 413
 const tags = ["admin-debug"];
 
 const postSessionsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/debug/sessions",
 	tags,
@@ -61,6 +62,7 @@ const postSessionsRoute = defineRoute({
 });
 
 const getSessionsBySessionIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/debug/sessions/{sessionId}",
 	tags,
@@ -75,6 +77,7 @@ const getSessionsBySessionIdRoute = defineRoute({
 });
 
 const postSessionsBySessionIdMessagesRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/debug/sessions/{sessionId}/messages",
 	tags,
@@ -93,6 +96,7 @@ const postSessionsBySessionIdMessagesRoute = defineRoute({
 });
 
 const getSessionsBySessionIdStreamRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/debug/sessions/{sessionId}/stream",
 	tags,
@@ -107,6 +111,7 @@ const getSessionsBySessionIdStreamRoute = defineRoute({
 });
 
 const getSessionsBySessionIdEventsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/debug/sessions/{sessionId}/events",
 	tags,
@@ -132,6 +137,7 @@ const getSessionsBySessionIdEventsRoute = defineRoute({
 });
 
 const postSessionsBySessionIdInterruptRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/debug/sessions/{sessionId}/interrupt",
 	tags,
@@ -146,6 +152,7 @@ const postSessionsBySessionIdInterruptRoute = defineRoute({
 });
 
 const getSessionsBySessionIdToolApprovalsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/debug/sessions/{sessionId}/tool-approvals",
 	tags,
@@ -160,6 +167,7 @@ const getSessionsBySessionIdToolApprovalsRoute = defineRoute({
 });
 
 const postSessionsBySessionIdToolApprovalsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/debug/sessions/{sessionId}/tool-approvals",
 	tags,
@@ -178,6 +186,7 @@ const postSessionsBySessionIdToolApprovalsRoute = defineRoute({
 });
 
 const postSessionsBySessionIdPlanRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/debug/sessions/{sessionId}/plan",
 	tags,
@@ -195,6 +204,7 @@ const postSessionsBySessionIdPlanRoute = defineRoute({
 });
 
 const deleteSessionsBySessionIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "delete",
 	path: "/api/admin/debug/sessions/{sessionId}",
 	tags,
@@ -209,6 +219,7 @@ const deleteSessionsBySessionIdRoute = defineRoute({
 });
 
 const postFilesRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/debug/files",
 	tags,
@@ -235,6 +246,7 @@ const postFilesRoute = defineRoute({
 });
 
 const getFilesByFileIdDownloadRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/debug/files/{fileId}/download",
 	tags,

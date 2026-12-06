@@ -2,6 +2,7 @@ import type { ServerResponse } from "node:http";
 import {
 	type ArgumentsHost,
 	type CallHandler,
+	type CanActivate,
 	Catch,
 	type ExceptionFilter,
 	type ExecutionContext,
@@ -15,37 +16,21 @@ import {
 	PROTOCOL_VERSION_HEADER,
 	RESOURCE_DRAFT_KEY_HEADER,
 } from "@openagentkit/sdk/protocol";
-import { mergeMap } from "rxjs";
+import { mergeMap, of } from "rxjs";
 import { redactSecrets, type ServerConfig } from "../config.ts";
 import type { ResourceDraftService } from "../service/admin/resource-draft/resource-drafts.ts";
 import type { AdminSessionService } from "../service/shared/admin-session.ts";
 import type { MemberAuthService } from "../service/shared/member-auth.ts";
 import type { Metrics } from "../utils/metrics.ts";
 import type { RateLimiter } from "../utils/rate-limit.ts";
-import { adminOidcPublicPaths, isAdminLogout } from "./admin-auth-paths.ts";
 import { createOriginMatcher, DEFAULT_CORS_ORIGINS, type OriginMatcher } from "./cors.ts";
 import { bindDraftResources, filterDraftResponse } from "./draft-boundary.ts";
 import { resolveAdminIdentity, resolveIdentity } from "./identity.ts";
 import { cookieToken, sessionHeader, sessionIdHeader, sessionTransport, trustedOrigin } from "./member-cookie.ts";
 import { getRequest, type HttpRequest, KitRequest } from "./request.ts";
-import { routeContract } from "./routes.ts";
+import { type RouteAccess, routeContract } from "./routes.ts";
 import { InvalidInput, validateRequest } from "./validation.ts";
 
-const publicPaths = new Set([
-	"/healthz",
-	"/api/config",
-	"/api/branding/logo",
-	"/openapi.json",
-	"/docs",
-	...adminOidcPublicPaths,
-	"/api/kit/auth/login",
-	"/api/kit/auth/logout",
-	"/api/kit/auth/oidc/exchange",
-	"/api/kit/auth/oidc/start",
-	"/api/kit/auth/oidc/complete",
-	"/api/kit/auth/oidc/cancel",
-	"/api/kit/auth/oidc/onboarding",
-]);
 const readOnlyMethods = new Set(["GET", "HEAD", "OPTIONS"]);
 const uploadPaths = new Set(["/api/kit/files", "/api/admin/debug/files", "/api/admin/branding/logo"]);
 const draftUpload = /^\/api\/admin\/resource-drafts\/[^/]+\/resources\/(?:file|skill)-uploads$/;
@@ -95,40 +80,50 @@ function checkSessionOrigin(request: KitRequest, config: ServerConfig, matchOrig
 	}
 }
 
-async function authenticateAdmin(request: KitRequest, services: HttpBoundaryDependencies) {
+async function authenticateAdmin(
+	request: KitRequest,
+	services: HttpBoundaryDependencies,
+	access: Extract<RouteAccess, { kind: "admin" }>,
+) {
 	if (sessionTransport(request) !== "cookie") return resolveAdminIdentity(request, services.config);
 	if (request.header("authorization") !== undefined)
 		throw new KitError("invalid_request", "管理员 Cookie 请求不能同时携带 Authorization");
 	const session = await services.adminSessions.resolve(
 		cookieToken(request, services.config, undefined, "admin"),
-		isAdminLogout(request.path, request.method) ? "logout" : "access",
+		access.session === "logout" ? "logout" : "access",
 	);
 	const id = request.header(sessionIdHeader);
-	const discovering = id === undefined && request.method === "GET" && request.path === "/api/admin/identity";
+	const discovering = access.session === "restore" && request.method === "GET" && id === undefined;
 	if (!discovering && id !== session.sessionId) throw new KitError("unauthorized", "管理员会话已变更，请重新登录");
 	request.adminSession = session;
 	return session.identity;
 }
 
-async function authenticate(request: KitRequest, services: HttpBoundaryDependencies, response: ServerResponse) {
-	if (noStore.test(request.path)) request.setHeader("Cache-Control", "no-store");
-	if (publicPaths.has(request.path)) return;
-	if (!request.path.startsWith("/api/admin")) {
-		request.identity = await resolveIdentity(request, services.config, services.memberAuth);
-		return;
-	}
-	const admin = await authenticateAdmin(request, services);
-	const readOnly = readOnlyMethods.has(request.method);
-	if (!readOnly && admin.role !== "admin") {
-		services.metrics.count("kit_admin_writes_total", { role: admin.role, status: 403 });
-		throw new KitError("forbidden", "auditor 是只读角色，不能执行写操作");
-	}
-	request.admin = admin;
-	request.identity = { subjectId: admin.subject, tier: admin.role };
-	if (!readOnly) {
-		response.once("finish", () => {
-			services.metrics.count("kit_admin_writes_total", { role: admin.role, status: response.statusCode });
-		});
+class KitAuthorizationGuard implements CanActivate {
+	constructor(private readonly services: HttpBoundaryDependencies) {}
+
+	async canActivate(context: ExecutionContext): Promise<boolean> {
+		const access = routeContract(context.getHandler())?.route.access;
+		if (!access) throw new KitError("forbidden", "接口未声明访问权限");
+		if (access.kind === "public") return true;
+
+		const http = context.switchToHttp();
+		const request = getRequest(http.getRequest());
+		if (access.kind === "member") {
+			request.identity = await resolveIdentity(request, this.services.config, this.services.memberAuth, access.session);
+			return true;
+		}
+
+		const admin = await authenticateAdmin(request, this.services, access);
+		request.admin = admin;
+		request.identity = { subjectId: admin.subject, tier: admin.role };
+		if (!readOnlyMethods.has(request.method)) {
+			const response = http.getResponse<ServerResponse>();
+			response.once("finish", () => {
+				this.services.metrics.count("kit_admin_writes_total", { role: admin.role, status: response.statusCode });
+			});
+		}
+		return true;
 	}
 }
 
@@ -194,10 +189,17 @@ class KitExceptionFilter implements ExceptionFilter {
 }
 
 class KitContractInterceptor implements NestInterceptor {
+	constructor(private readonly services: HttpBoundaryDependencies) {}
+
 	async intercept(context: ExecutionContext, next: CallHandler) {
 		const contract = routeContract(context.getHandler());
 		if (!contract) return next.handle();
-		const request = getRequest(context.switchToHttp().getRequest());
+		const http = context.switchToHttp();
+		const request = getRequest(http.getRequest());
+		await enforcePolicy(request, this.services);
+		recordRequest(request, http.getResponse<ServerResponse>(), this.services);
+		const published = await bindDraftResources(request, this.services.resourceDrafts);
+		if (published) return of(published);
 		await validateRequest(request, contract.route, contract.invalid);
 		return next.handle().pipe(mergeMap((response: Response) => filterDraftResponse(request, response)));
 	}
@@ -208,8 +210,9 @@ export function installHttpBoundary(app: INestApplication, services: HttpBoundar
 		services.config.corsOrigins.length ? services.config.corsOrigins : DEFAULT_CORS_ORIGINS,
 	);
 	app.useGlobalFilters(new KitExceptionFilter());
-	app.useGlobalInterceptors(new KitContractInterceptor());
-	app.use(async (raw: HttpRequest, response: ServerResponse, next: () => void) => {
+	app.useGlobalGuards(new KitAuthorizationGuard(services));
+	app.useGlobalInterceptors(new KitContractInterceptor(services));
+	app.use((raw: HttpRequest, response: ServerResponse, next: () => void) => {
 		const request = new KitRequest(raw, response, shutdown);
 		try {
 			if (cors(request, services.config, matchOrigin)) {
@@ -217,15 +220,9 @@ export function installHttpBoundary(app: INestApplication, services: HttpBoundar
 				return;
 			}
 			checkSessionOrigin(request, services.config, matchOrigin);
-			await authenticate(request, services, response);
-			await enforcePolicy(request, services);
-			recordRequest(request, response, services);
-			const published = await bindDraftResources(request, services.resourceDrafts);
-			if (published) {
-				response.writeHead(published.status, Object.fromEntries(published.headers));
-				response.end(await published.text());
-				return;
-			}
+			if (noStore.test(request.path)) request.setHeader("Cache-Control", "no-store");
+			// Swagger 的 JSON 由 Express 注册，不经过 Nest 拦截器。
+			if (request.path === "/openapi.json") recordRequest(request, response, services);
 			next();
 		} catch (error) {
 			sendError(error, response);

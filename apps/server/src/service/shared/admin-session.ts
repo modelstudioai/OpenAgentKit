@@ -167,6 +167,7 @@ export class AdminSessionService {
 		return {
 			tokenHash,
 			identity: { role: "admin", subject: record.subject },
+			keycloakSub: record.keycloak_sub,
 			sessionId: hash(`kit-admin-session-id:${token}`),
 			expiresAt: record.expires_at,
 		};

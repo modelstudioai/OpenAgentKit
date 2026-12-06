@@ -62,17 +62,16 @@ test("所有一级页面有独立路径，登录保留深链，刷新与前进�
 	await expect(page.getByTestId("usage-tab")).toHaveAttribute("aria-current", "page");
 });
 
-test("审计员直达创建成员页也只读，不展示可提交表单", async ({ page }) => {
+test("停用的审计令牌直达创建成员页时被拒绝", async ({ page }) => {
 	await page.goto(url("/members/new"));
 	await page.getByPlaceholder("ADMIN_TOKEN").fill("e2e-auditor");
+	const denied = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/admin/identity");
 	await page.getByRole("button", { name: "进入", exact: true }).click();
-	await expect(page.getByText("当前身份只读，不能创建用户。", { exact: true })).toBeVisible();
+	expect((await denied).status()).toBe(403);
+	await expect(page.getByText("管理端令牌无效", { exact: true })).toBeVisible();
 	await expect(page.getByRole("textbox")).toHaveCount(0);
 	await page.reload();
-	await expect(page.getByText("当前身份只读，不能创建用户。", { exact: true })).toBeVisible();
-	await page.getByRole("button", { name: "返回成员列表", exact: true }).click();
-	await pathIs(page, "/members");
-	await expect(page.getByRole("heading", { name: "成员管理", exact: true })).toBeVisible();
+	await expect(page.getByText("管理端令牌无效", { exact: true })).toBeVisible();
 });
 
 test("旧工作台深链回到模版列表，刷新不恢复 Agent 页面或请求项目数据", async ({ page }) => {

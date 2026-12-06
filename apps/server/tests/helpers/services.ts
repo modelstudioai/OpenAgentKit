@@ -91,7 +91,8 @@ export function createKitServices(
 	const operations = new OperationService(database);
 	const templateCatalog = new TemplateCatalogService(database);
 	const gate = new ConfirmGate(config);
-	const adminSessions = new AdminSessionService(config, database, new OidcAdminAuthorizationService(config));
+	const adminAuthorization = new OidcAdminAuthorizationService(config);
+	const adminSessions = new AdminSessionService(config, database, adminAuthorization);
 	const resourceDrafts = new ResourceDraftService(config, gateway, database, gate, operations, audit);
 	const resources = new CatalogResourceService(gateway);
 	const history = new SessionHistoryService(gateway);
@@ -184,7 +185,14 @@ export function createKitServices(
 		oidcAuthService,
 		confidentialOidc: new ConfidentialOidcService(config, database, oidcAuthService, adminSessions),
 		adminSessions,
-		legacyAdminOwnership: new LegacyAdminOwnershipService(config, database, gate, resourceDrafts),
+		legacyAdminOwnership: new LegacyAdminOwnershipService(
+			config,
+			database,
+			gate,
+			resourceDrafts,
+			adminAuthorization,
+			audit,
+		),
 		oidcAuth: config.oidc ? oidcAuthService : undefined,
 		members: new MemberService(memberDirectory, audit, groups, memberUsage, database, config, oidcAuthService),
 		groups,

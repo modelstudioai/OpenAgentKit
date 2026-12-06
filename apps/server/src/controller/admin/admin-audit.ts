@@ -8,6 +8,7 @@ import { AuditService } from "../../service/shared/audit.ts";
 const errorSchema = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
 
 const getAuditRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/audit",
 	tags: ["admin"],

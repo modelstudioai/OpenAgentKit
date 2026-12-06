@@ -42,7 +42,6 @@ export default defineConfig({
 				KIT_GATEWAY: "mock",
 				...oidcEnv,
 				ADMIN_TOKEN: "e2e-token",
-				KIT_ADMIN_TOKENS: "e2e-auditor:auditor",
 				KIT_DATA_DIR: dataDirectory,
 				PORT: "8797",
 				KIT_CORS_ORIGINS: "http://localhost:5183,http://localhost:5184",

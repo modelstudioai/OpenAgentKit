@@ -32,7 +32,7 @@ async function setup() {
 			KIT_GATEWAY: "mock",
 			KIT_DATA_DIR: dataDir,
 			ADMIN_TOKEN: adminToken,
-			KIT_ADMIN_TOKENS: "audit-test-reader:auditor,audit-test-other:admin",
+			KIT_ADMIN_TOKENS: "audit-test-reader:admin,audit-test-other:admin",
 			KIT_RATE_LIMIT_RPS: "0",
 		}),
 		db,
