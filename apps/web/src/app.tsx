@@ -1,5 +1,6 @@
 import { useAgentCatalog, useAgentResources } from "@openagentkit/sdk/agents/hooks";
 import type { MemberAuthController } from "@openagentkit/sdk/auth";
+import type { ChatSnapshot } from "@openagentkit/sdk/chat";
 import { useChat, useComposer } from "@openagentkit/sdk/chat/hooks";
 import { useArtifactActions, useAttachments } from "@openagentkit/sdk/files/hooks";
 import { useIsMobile } from "@openagentkit/sdk/hooks";
@@ -22,7 +23,7 @@ import {
 	Tooltip,
 } from "@openagentpack/kit-chat-ui";
 import type { TFunction } from "i18next";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MemberAuthGate, type MemberExperienceProps } from "./features/auth/member-auth-gate.tsx";
 import { AsidePanelSections } from "./features/chat/aside-panel.tsx";
@@ -39,7 +40,9 @@ import {
 	showCompletionNotification,
 } from "./lib/browser-notifications.ts";
 import { createArtifactHost, resolveHostCapabilities } from "./lib/host.ts";
+import { useListedAgent } from "./lib/listed-agent.ts";
 import { createArtifactPoller, loadSessionArtifacts, mergeArtifacts } from "./lib/session-artifacts.ts";
+import { useRefreshOnFocus } from "./lib/use-refresh-on-focus.ts";
 import { type NavigateFn, useRoute } from "./lib/use-route.ts";
 import { type SessionDirectory, useSessionDirectory } from "./lib/use-session-directory.ts";
 
@@ -168,6 +171,100 @@ function stagedAttachmentItems({
 	];
 }
 
+type ChatGate = "loading" | "error" | "delisted" | "empty" | "ready";
+
+/** 只有停留观察的回合从运行收敛到 idle 才记完成；切换会话清掉标记。 */
+function useObservedCompletion(input: {
+	sessionId: string | null;
+	chat: Pick<ChatSnapshot, "phase" | "providerTurn">;
+	title: string;
+	body: string;
+	icon?: string;
+}) {
+	const { sessionId, chat, title, body, icon } = input;
+	const { phase, providerTurn } = chat;
+	const [completedSessionId, setCompletedSessionId] = useState<string | null>(null);
+	const [observeCompletion] = useState(createTurnCompletionTracker);
+	useEffect(() => {
+		const { changedSession, completed, shouldNotify } = observeCompletion(sessionId, phase, providerTurn);
+		if (changedSession || phase === "running") setCompletedSessionId(null);
+		else if (completed) setCompletedSessionId(sessionId);
+		if (shouldNotify) {
+			showCompletionNotification({
+				title,
+				body,
+				tag: sessionId ?? "kit-chat",
+				...(icon ? { icon } : {}),
+			});
+		}
+	}, [observeCompletion, sessionId, phase, providerTurn, title, body, icon]);
+	return completedSessionId;
+}
+
+/** 目录还在补齐时继续加载；明确失败、下架和空目录分开，避免把旧快照当成「还没有 Agent」。 */
+function resolveChatGate(input: {
+	waiting: boolean;
+	loading: boolean;
+	error: string | null;
+	count: number;
+	agentSlug: string | null;
+	hasAgent: boolean;
+}): ChatGate {
+	if (input.waiting || (input.loading && input.count === 0 && input.agentSlug === null)) return "loading";
+	if (input.error && input.count === 0) return "error";
+	if (input.hasAgent) return "ready";
+	if (input.agentSlug !== null && input.count > 0) return "delisted";
+	return "empty";
+}
+
+function isSessionReplayLoading(
+	sessionId: string | null,
+	messageCount: number,
+	connection: string,
+	unavailable: boolean,
+): boolean {
+	return sessionId !== null && messageCount === 0 && connection !== "connected" && !unavailable;
+}
+
+function chatDirectoryFallback(
+	gate: ChatGate,
+	shell: Omit<ComponentProps<typeof ExperienceLayout>, "children">,
+	copy: {
+		error: string | null;
+		onRetry: () => void;
+		loading: string;
+		delisted: string;
+		emptyTitle: string;
+		emptyHint: string;
+	},
+): ReactNode | null {
+	if (gate === "loading")
+		return (
+			<ExperienceLayout {...shell}>
+				<EmptyState title={copy.loading} loading />
+			</ExperienceLayout>
+		);
+	if (gate === "error")
+		return (
+			<ExperienceLayout {...shell}>
+				<div className="p-6">
+					<ErrorState message={copy.error ?? ""} onRetry={copy.onRetry} />
+				</div>
+			</ExperienceLayout>
+		);
+	if (gate === "delisted" || gate === "empty")
+		return (
+			<ExperienceLayout {...shell}>
+				{gate === "delisted" ? (
+					<EmptyState title={copy.delisted} />
+				) : (
+					<EmptyState title={copy.emptyTitle} hint={copy.emptyHint} />
+				)}
+			</ExperienceLayout>
+		);
+	return null;
+}
+
 /** 对话视图：组合会话、附件、审批与配额状态；路由态、全局目录与目录动作由 Shell 注入。 */
 function ChatView({
 	chatProvider,
@@ -197,7 +294,7 @@ function ChatView({
 	branding: Branding;
 } & MemberExperienceProps) {
 	const client = useKitClient();
-	const { t } = useTranslation(["chat", "common"]);
+	const { t } = useTranslation(["chat", "common", "layout"]);
 	const host = useMemo(resolveHostCapabilities, []);
 	const { sessions, reload: reloadSessions } = directory;
 	const [draftScope, setDraftScope] = useState(0);
@@ -209,11 +306,15 @@ function ChatView({
 	const isMobile = useIsMobile();
 	const [asideOpen, setAsideOpen] = useState(!isMobile);
 	const chat = useChat({ sessionId, provider: chatProvider });
-	const agent = useMemo(() => agents.find((a) => a.slug === agentSlug) ?? agents[0] ?? null, [agents, agentSlug]);
+	const { agent, waiting: waitingForAgent } = useListedAgent(agents, agentSlug, agentsLoading, reloadAgents);
 	// 切换会话的历史回放与断线重连期间（未 connected 且暂无消息）内容区显示加载态，而不是误显示新会话欢迎页。
 	// 重连中保留的旧错误不算硬错误（isSessionUnavailable），否则会退化成欢迎页。
-	const sessionLoading =
-		sessionId !== null && chat.messages.length === 0 && chat.connection !== "connected" && !isSessionUnavailable(chat);
+	const sessionLoading = isSessionReplayLoading(
+		sessionId,
+		chat.messages.length,
+		chat.connection,
+		isSessionUnavailable(chat),
+	);
 	const { data: sessionDetail = null } = useSessionDetails({
 		client,
 		sessionId,
@@ -224,23 +325,13 @@ function ChatView({
 		() => directory.observeChat({ sessionId, phase: chat.phase, failed: sessionUnavailable }),
 		[directory.observeChat, sessionId, chat.phase, sessionUnavailable],
 	);
-	// 回合收敛瞬间在打开行点亮「已完成」标记，点击侧栏任意行即消失（纯前端：索引终态只有 idle，
-	// 没有完成语义）。只有停留观察的回合才收得到完成事件；跨会话切换的快照拼接不构成迁移。
-	const [completedSessionId, setCompletedSessionId] = useState<string | null>(null);
-	const [observeCompletion] = useState(createTurnCompletionTracker);
-	useEffect(() => {
-		const { changedSession, completed, shouldNotify } = observeCompletion(sessionId, chat.phase);
-		if (changedSession || chat.phase === "running") setCompletedSessionId(null);
-		else if (completed) setCompletedSessionId(sessionId);
-		if (shouldNotify) {
-			showCompletionNotification({
-				title: t("notification.completedTitle", { name: agent?.display_name ?? branding.productName }),
-				body: t("notification.completedBody"),
-				tag: sessionId ?? "kit-chat",
-				...(branding.logoUrl ? { icon: branding.logoUrl } : {}),
-			});
-		}
-	}, [observeCompletion, sessionId, chat.phase, t, agent, branding]);
+	const completedSessionId = useObservedCompletion({
+		sessionId,
+		chat,
+		title: t("notification.completedTitle", { name: agent?.display_name ?? branding.productName }),
+		body: t("notification.completedBody"),
+		...(branding.logoUrl ? { icon: branding.logoUrl } : {}),
+	});
 	// 会话切换或回到新会话态时重置输入框草稿；首次建会话（null→id）不清，发送失败后草稿仍可重试。
 	const lastSessionRef = useRef<string | null>(null);
 	useEffect(() => {
@@ -434,26 +525,23 @@ function ChatView({
 		branding,
 		...account,
 	};
-	if (agentsLoading)
-		return (
-			<ExperienceLayout {...shellProps}>
-				<EmptyState title={t("common:loading")} loading />
-			</ExperienceLayout>
-		);
-	if (agentsError)
-		return (
-			<ExperienceLayout {...shellProps}>
-				<div className="p-6">
-					<ErrorState message={agentsError} onRetry={reloadAgents} />
-				</div>
-			</ExperienceLayout>
-		);
-	if (!agent)
-		return (
-			<ExperienceLayout {...shellProps}>
-				<EmptyState title={t("noAgents.title")} hint={t("noAgents.hint")} />
-			</ExperienceLayout>
-		);
+	const gate = resolveChatGate({
+		waiting: waitingForAgent,
+		loading: agentsLoading,
+		error: agentsError,
+		count: agents.length,
+		agentSlug,
+		hasAgent: agent !== null,
+	});
+	const fallback = chatDirectoryFallback(gate, shellProps, {
+		error: agentsError,
+		onRetry: reloadAgents,
+		loading: t("common:loading"),
+		delisted: t("layout:errors.agentDelisted"),
+		emptyTitle: t("noAgents.title"),
+		emptyHint: t("noAgents.hint"),
+	});
+	if (fallback || agent === null) return fallback;
 
 	const attachmentItems = stagedAttachmentItems({
 		files: stagedFiles,
@@ -668,6 +756,7 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 	const { t } = useTranslation("chat");
 	const [actionToast, setActionToast] = useState<{ action: SessionAction; sequence: number } | null>(null);
 	const { agents, loading: agentsLoading, error: agentsError, reload: reloadAgents } = useAgentCatalog();
+	useRefreshOnFocus(reloadAgents);
 	const directory = useSessionDirectory((id, action) => {
 		setActionToast((current) => ({ action, sequence: (current?.sequence ?? 0) + 1 }));
 		// 归档/删除的正是当前打开会话时：清空地址回到新会话态，聊天页随路由重置。

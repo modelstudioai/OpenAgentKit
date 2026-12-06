@@ -175,9 +175,9 @@ const searchPage = computed<SessionSidebarPage | null>(() => {
 
 const observeCompletion = createTurnCompletionTracker();
 watch(
-	[sessionId, chat.phase],
-	([id, phase]) => {
-		const { changedSession, completed, shouldNotify } = observeCompletion(id, phase);
+	[sessionId, chat.phase, chat.providerTurn],
+	([id, phase, providerTurn]) => {
+		const { changedSession, completed, shouldNotify } = observeCompletion(id, phase, providerTurn);
 		if (changedSession || phase === "running") completedSessionId.value = null;
 		else if (completed) completedSessionId.value = id;
 		if (shouldNotify) {

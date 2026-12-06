@@ -24,5 +24,9 @@ export default {
 	},
 	appTitle: "OpenAgentKit 体验页",
 	bootstrapFailed: "无法读取服务配置",
+	serverUnreachableHeading: "暂时连不上服务器",
+	serverUnreachableBody: "窗口保持打开。服务器恢复后可以重试。",
+	serverUnreachableAddress: "要连接的服务器：{{address}}",
+	serverAddressFixed: "这个地址在构建时写入，窗口里不能修改。",
 	loading: "加载中…",
 };

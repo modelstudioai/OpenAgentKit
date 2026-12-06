@@ -250,6 +250,12 @@ CR/LF/CRLF、多行 `data`、注释心跳与业务 JSON 分别处理，业务对
 | `maxBufferedBytes`（实时缓冲字节） | 8 MiB |
 | `maxHistoryEvents`（单次完整重建事件数） | 10000 |
 
+## 远端回合执行时间
+
+SDK 的 `providerTurn` 从主会话 `session_status` 投影。运行区间由 Provider 事件的 `created_at`
+确定。审批等待及重新调度暂停累计，`idle + end_turn` 确认正常完成。时间戳缺失或顺序无法核对时，
+完成回合的 `activeMs` 为 `null`。乐观发送、订阅状态、子线程和传输结束都不构成本轮时长或完成证据。
+
 ## 工具审批
 
 `tool_approval_request.content[].data` 中的 `batch_id + call_id` 标识一次请求，包含工具名、

@@ -1,15 +1,15 @@
-import type { TurnPhase } from "@openagentkit/sdk/chat";
+import type { ProviderTurn, TurnPhase } from "@openagentkit/sdk/chat";
 
 const COMPLETION_NOTIFICATION_THRESHOLD_MS = 5 * 60_000;
 
-/** 只累计当前打开会话处于运行态的时间，审批等待期间暂停计时。 */
+/** 侧栏标记读取聊天相位。浏览器通知只消费当前会话已观察的远端回合。 */
 export function createTurnCompletionTracker() {
 	let previousSessionId: string | null = null;
 	let previousPhase: TurnPhase = "idle";
-	let runningSince: number | null = null;
-	let elapsedMs = 0;
+	let observedTurnId: string | null = null;
+	const notifiedTurns = new Set<string>();
 
-	return (sessionId: string | null, phase: TurnPhase) => {
+	return (sessionId: string | null, phase: TurnPhase, providerTurn?: ProviderTurn | null) => {
 		const changedSession = previousSessionId !== sessionId;
 		const completed =
 			sessionId !== null &&
@@ -19,18 +19,21 @@ export function createTurnCompletionTracker() {
 		previousSessionId = sessionId;
 		previousPhase = phase;
 		if (changedSession) {
-			runningSince = null;
-			elapsedMs = 0;
+			observedTurnId = null;
+			notifiedTurns.clear();
 		}
 
-		if (sessionId !== null && phase === "running") {
-			runningSince ??= performance.now();
-		} else if (runningSince !== null) {
-			elapsedMs += performance.now() - runningSince;
-			runningSince = null;
+		const shouldNotify =
+			sessionId !== null &&
+			providerTurn?.status === "completed" &&
+			providerTurn.startEventId === observedTurnId &&
+			providerTurn.activeMs !== null &&
+			providerTurn.activeMs > COMPLETION_NOTIFICATION_THRESHOLD_MS &&
+			!notifiedTurns.has(providerTurn.startEventId);
+		if (shouldNotify) {
+			notifiedTurns.add(providerTurn.startEventId);
 		}
-		const shouldNotify = completed && elapsedMs > COMPLETION_NOTIFICATION_THRESHOLD_MS;
-		if (phase === "idle" || phase === "failed" || phase === "interrupted") elapsedMs = 0;
+		if (sessionId !== null && providerTurn?.status === "active") observedTurnId = providerTurn.startEventId;
 		return { changedSession, completed, shouldNotify };
 	};
 }

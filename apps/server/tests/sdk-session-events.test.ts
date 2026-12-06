@@ -60,6 +60,7 @@ describe("真实 SDK 的 HTTP/SSE 契约", () => {
 		expect(events.every((event) => event.metadata?.raw === undefined)).toBe(true);
 		expect(store.getSnapshot()).toMatchObject({
 			phase: "idle",
+			providerTurn: { status: "completed", startEventId: "sevt_fixture1", activeMs: 0 },
 			messages: [
 				{ role: "user", status: "done" },
 				{

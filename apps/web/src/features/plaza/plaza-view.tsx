@@ -5,6 +5,7 @@ import type { TFunction } from "i18next";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDebounced } from "../../lib/use-debounced.ts";
+import { useRefreshOnFocus } from "../../lib/use-refresh-on-focus.ts";
 import type { NavigateFn } from "../../lib/use-route.ts";
 
 /** 卡片网格：H5 单列，md 两列，xl 三列（AGENTS.md：同包靠断点适配，不出第二套布局）。 */
@@ -114,7 +115,6 @@ function sectionsOf(view: PlazaSnapshot, tab: PlazaTabId, searching: boolean, t:
 /** 结果区：loading / error / 分区 + 主网格。独立成组件，早退分支才不会牵连搜索框与 tab。 */
 function PlazaResults({
 	view,
-	loading,
 	error,
 	reload,
 	tab,
@@ -122,7 +122,6 @@ function PlazaResults({
 	onOpen,
 }: {
 	view: PlazaSnapshot | null;
-	loading: boolean;
 	error: string | null;
 	reload: () => void;
 	tab: PlazaTabId;
@@ -130,13 +129,14 @@ function PlazaResults({
 	onOpen: (slug: string) => void;
 }) {
 	const { t } = useTranslation(["plaza", "common"]);
-	if (error)
+	// 已有列表时后台刷新保留卡片，避免回到窗口时整页闪成加载或错误态。
+	if (error && !view)
 		return (
 			<div className="mt-8 min-w-0 [overflow-wrap:anywhere]">
 				<ErrorState message={error} onRetry={reload} />
 			</div>
 		);
-	if (loading || !view)
+	if (!view)
 		return (
 			<div className="mt-8 rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] py-6">
 				<EmptyState title={t("common:loading")} loading />
@@ -185,10 +185,11 @@ export function PlazaView({
 	const [keyword, setKeyword] = useState("");
 	const q = useDebounced(keyword.trim(), 250);
 	const category: PlazaCategory | undefined = tab === "featured" ? undefined : tab;
-	const { view, loading, error, reload } = usePlaza({
+	const { view, error, reload } = usePlaza({
 		...(category ? { category } : {}),
 		...(q ? { q } : {}),
 	});
+	useRefreshOnFocus(reload);
 	const localizedCategories = (view?.categories ?? []).map((item) => ({
 		...item,
 		name: plazaCategoryName(t, item.id),
@@ -249,7 +250,6 @@ export function PlazaView({
 				</div>
 				<PlazaResults
 					view={view}
-					loading={loading}
 					error={error}
 					reload={reload}
 					tab={tab}

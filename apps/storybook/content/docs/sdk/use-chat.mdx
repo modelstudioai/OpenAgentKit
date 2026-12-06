@@ -94,6 +94,7 @@ function useChat(options: UseChatOptions): UseChatResult
 | `multiAgent` | 原生 Chat 的线程摘要、选择、加载/错误/分页状态与动作，传给 `<Chat multiAgent={chat.multiAgent} />` |
 | `artifacts` | 从事件提取的文件描述；由 Kit Server 或自建后端提供下载 |
 | `phase` | `idle`、`running`、`requires_action`、`stopping`、`failed` 或 `interrupted` |
+| `providerTurn` | 主会话的远端回合证据。包含启动事件 ID、回合状态和正常完成后的运行毫秒数 |
 | `connection` | `disconnected`、`connecting`、`connected` 或 `reconnecting` |
 | `connected` | `connection === "connected"` 的便捷布尔值 |
 | `canSend` | 当前连接与执行状态是否允许发送普通消息 |
@@ -112,6 +113,10 @@ function useChat(options: UseChatOptions): UseChatResult
 
 `connection` 描述订阅连接，`phase` 描述百炼执行进度。断线不表示执行结束；`requires_action` 仍属于
 当前 Turn，不能把它视为普通的空闲状态。
+
+`providerTurn` 来自主会话的 Provider 状态事件。状态 `active` 包括运行和等待继续，`completed`
+表示收到正常结束事件。只有可核对的远端时间戳形成 `activeMs`，审批等待与重新调度时段不计入。
+时间未知时 `activeMs` 为 `null`。体验页可据此为当前打开会话的长回合显示完成通知。
 
 ### stop() 之后为什么还是 stopping？
 
