@@ -1,11 +1,11 @@
-# ADR-0033：Kit Server 使用 NestJS
+# ADR-0034：Kit Server 使用 NestJS
 
 ## 状态
 
 已接受。迁移起点为 Hono 的 `801c02a`。合入 ADR-0032 后，兼容基线为主线 `cd26a52` 的 130 条路径、162 个 HTTP 操作及 034 数据库迁移。
 
 **状态更新** Kit 路由声明公开、成员或管理访问，由全局 Guard 按命中的处理方法校验。
-身份限流、资源归属和已发布回执处理在 Guard 放行后执行。现行角色定义见 [ADR-0034](./0034-keycloak-admin-oidc.md)。
+身份限流、资源归属和已发布回执处理在 Guard 放行后执行。现行角色定义见 [ADR-0035](./0035-keycloak-admin-oidc.md)。
 
 ## 背景
 

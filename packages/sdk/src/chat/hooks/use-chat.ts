@@ -4,6 +4,7 @@ import type { ChatProvider } from "../../providers/contract.ts";
 import { createKitChatProvider } from "../../providers/kit/provider.ts";
 import { useOptionalKitContext } from "../../providers/kit/react/context.tsx";
 import { type ChatController, createChatController } from "../controller.ts";
+import type { ProviderTurn } from "../provider-turn.ts";
 
 /** controller 按 sessionId 懒创建：允许「先建会话再发送」的同一闭包内调用。 */
 export interface UseChatResult {
@@ -15,6 +16,7 @@ export interface UseChatResult {
 	streamError: ReturnType<ChatController["getSnapshot"]>["streamError"];
 	connected: boolean;
 	phase: ReturnType<ChatController["getSnapshot"]>["phase"];
+	providerTurn: ProviderTurn | null;
 	connection: ReturnType<ChatController["getSnapshot"]>["connection"];
 	canSend: boolean;
 	approvals: ReturnType<ChatController["getSnapshot"]>["approvals"];
@@ -145,6 +147,7 @@ export function useChat(input: string | null | UseChatOptions): UseChatResult {
 			streamError: snapshot.streamError,
 			connected: snapshot.connection === "connected",
 			phase: snapshot.phase,
+			providerTurn: snapshot.providerTurn ?? null,
 			connection: snapshot.connection,
 			canSend: snapshot.canSend,
 			approvals: snapshot.approvals,
@@ -168,6 +171,7 @@ export function useChat(input: string | null | UseChatOptions): UseChatResult {
 const EMPTY_SNAPSHOT = {
 	sessionId: null,
 	providerStatus: null,
+	providerTurn: null,
 	phase: "idle",
 	connection: "disconnected",
 	canSend: false,

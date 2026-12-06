@@ -11,14 +11,16 @@ export default {
 	},
 	sessionDialog: {
 		archiveTitle: "Archive session",
+		archiveSuccess: "Session archived",
 		deleteTitle: "Delete session",
+		deleteSuccess: "Session deleted",
 		processing: "Working…",
 		confirm: "Confirm",
 		refetchPlan: "Refetch plan",
 		archiveEffect:
 			"After archiving, the session stops accepting new messages; history stays queryable on the provider side.",
 		deleteEffect:
-			"The running execution will be stopped first, and the latest usage snapshot of this member session will be saved. The session is deleted only after they succeed; messages cannot be recovered, while usage statistics are kept. If stopping or saving fails, the session is preserved and you can retry.",
+			"If a member session still exists on the provider, Kit stops any active run and saves the latest usage before deleting it. Messages cannot be recovered. If the session is already gone, Kit removes it from the list and keeps recorded usage. You can retry if stopping or saving fails.",
 		busyNote: "Processing, please wait…",
 		planning: "Fetching the operation plan…",
 	},

@@ -9,8 +9,18 @@
 | `apps/web-vue` | 纯静态 CSR | 浏览器 | 体验页 Vue 3 平行实现；先做参考实现，暂不进发布产物 |
 | `apps/console` | 纯静态 CSR | 浏览器 | 管理端 |
 | `apps/storybook` | Next.js 静态导出（`out/`） | 构建使用仓库 Node 版本，部署为静态托管 | Fumadocs 文档站与组件预览 |
+| `apps/desktop` | Electron 45 安装包 | Electron 自带的 Node 24 | 只套用户端。打 Release 时从仓库根 `.env.production` 编译服务器地址；GitHub 上改读仓库变量 |
 
-体验页采用 CSR，构建产物可独立静态部署。
+体验页采用 CSR，构建产物可独立静态部署。桌面安装包把这份静态产物放在 `http://127.0.0.1:47321/` 上打开，
+preload 写入构建时的 `KIT_DESKTOP_SERVER_URL`。开发窗口读取仓库根 `.env.development` 的同一键，
+打安装包只读取仓库根 `.env.production`。文件不存在时才接受环境变量。未设置时连接 `http://127.0.0.1:8787`，不回落到另一份文件。
+GitHub 发布没有这份被忽略的生产文件，读取仓库变量 `KIT_DESKTOP_SERVER_URL`。变量为空时安装包连接 `http://127.0.0.1:8787`，发布继续。
+服务端和管理端不进安装包。安装包为 Windows x64 exe、Mac Intel dmg 和 Mac M 系列 dmg。
+默认 `pnpm dev` 不启动桌面壳。服务端和体验页已在跑时，用 `pnpm dev:desktop` 只开窗口。
+macOS 上这条命令会先补齐缺失的 Electron 二进制，再给没有签名的开发用 Electron 做临时 ad-hoc 签名，否则系统会立刻杀掉窗口。
+企业登录的授权和回跳留在发起登录的窗口，授权页可以返回体验页。HTTP 302 回到体验页后结束本轮授权。普通 http(s) 外链交给系统浏览器，其他协议拒绝。PDF 和图片在沙箱窗口里预览。安装包的企业登录回跳和 Web Origin 登记 `http://127.0.0.1:47321`。
+一起启动用 `pnpm dev server web desktop`。根目录 `pnpm build` 不编译桌面壳，编译桌面壳用
+`pnpm build:desktop`。决定见 ADR-0033。
 
 本地 `pnpm start:dev` 由 `scripts/start.mjs` 提供首次配置引导。`.env.development` 与旧 `.env` 都不存在时，
 选择 Mock 或真实百炼，生成 32 字节随机管理员令牌，并从 `.env.example` 创建权限为 `0600` 的
@@ -342,7 +352,7 @@ Turbopack 编译进程的临时监听端口；文档站自身的开发及默认�
 
 ## Server 内部结构
 
-上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.10.0`，由精确版本与
+上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.11.0`，由精确版本与
 `pnpm-lock.yaml` integrity 锁定，不再依赖仓库内归档或修改 SDK 编译 chunk。
 server 仅使用 SDK 公开导出，浏览器仍只消费安全的 session-events 子入口。
 
@@ -384,7 +394,7 @@ Nest 按业务域注册 Service，构造器以 `@Inject(类名)` 取得共享业
 在线文档与离线生成使用相同的 Controller 清单。
 HTTP 边界接收退出信号后取消流式请求，HTTP 停止监听后释放共享上游订阅并关闭数据库。
 依赖规则在 [Server AGENTS.md](../apps/server/AGENTS.md) 列出，统一由 `pnpm check:architecture` 执行。
-[ADR-0033](adr/0033-nestjs-server.md)
+[ADR-0034](adr/0034-nestjs-server.md)
 
 关键不变量：
 
@@ -449,7 +459,7 @@ Cookie 分别绑定各自入口。服务端使用签名 access token 的 Group �
 复核覆盖管理请求、活动续期和已打开的管理流。Keycloak 用户停用、删除或移出管理员组后，
 Kit 在复核时收回对应会话的管理权限。
 旧令牌主体通过带确认的管理接口迁移，持久化映射和审计读取范围。架构决策见
-[ADR-0034](./adr/0034-keycloak-admin-oidc.md)。
+[ADR-0035](./adr/0035-keycloak-admin-oidc.md)。
 
 ### 成员累计用量与删除协调
 
@@ -472,8 +482,10 @@ API 无取消信号，因此不能保证超时底层 HTTP 立即结束。按游�
 重试采集不能覆盖此前已发出 DELETE 的持久事实，GET 仍存在不能消除网络错误带来的
 不确定性。发出 interrupt 后的保护也保留到显式删除完成，避免旧请求迟到时影响新执行。
 
-确认远端删除后，保留快照并移除正常会话索引；历史统计不因删除而减少。保护只应用于真实
-本地成员的 experience 会话，匿名 / 外部 JWT 和 admin_debug 不加入成员统计。
+远端删除成功或会话详情明确返回 404 后，Kit 在同一事务中移除正常会话索引，并保留成员会话的
+归属、删除标记、已采集数值和时间。尚未采集的会话仍计入历史会话数，指标保持未知。
+删除前的用量采集保护只应用于真实本地成员的 experience 会话，
+匿名 / 外部 JWT 和 admin_debug 不加入成员统计。
 这条链路不增加事件存储或 SDK 转换。累计展示与月度限额使用不同的数值索引。
 
 ### 成员月度限额
@@ -483,7 +495,9 @@ API 无取消信号，因此不能保证超时底层 HTTP 立即结束。按游�
 首次计量时间、逐会话累计基线、执行受理月、每月增量及请求指纹/结果 ID，不保存事件正文。
 `service/shared/usage/quota.ts` 对本地成员仅记录 Turn 运营索引，匿名和外部 JWT 保留兼容 Credits 行为。
 
-读状态与发送共享成员级串行锁，读取最新 Provider 数值后再判定；已删除会话使用封存快照。
+读状态与发送共享成员级串行锁，未删除会话读取最新 Provider 数值后再判定。已删除会话使用本地快照；
+远端提前消失时，快照缺失或倒退的维度沿用限额账本中最近一次有效基线，已有未知标记继续生效。
+结清已删除会话的待确认请求后再判定新消息的准入。
 启用指标无法确认时拒绝新消费。有限额的成员在上一轮尚未结束时不能并发开始下一轮；确认
 结束仍依赖 Provider 主会话状态与历史，不把子线程 idle 当作结束。成功受理请求可幂等回读，
 发送结果不明则持久化保护，重启后也不盲目重发。拒绝审批、中断和确认删除不受额度阻止。
@@ -630,9 +644,10 @@ Kit Server → KitClient → createKitChatProvider ─────────�
 - 体验页的 `src/lib/host.ts` 读取注入的宿主能力；能力缺失时回退浏览器实现。
   主题偏好优先采用宿主注入值，为 null 时继续读取浏览器暗色偏好；文件下载优先调用宿主
   `saveFile`，不支持时统一走 `saveBlobInBrowser`，不在业务组件重写对象 URL 下载逻辑。
-- 体验页在发送这一用户手势内按需申请浏览器通知权限；当前打开会话由运行态进入 idle 后
-  通过 Web Notification 提醒，点击通知聚焦页面。权限未授予、API 不可用或展示失败时静默
-  降级，不阻塞发送与会话状态；通知不进入 SDK、协议或服务端持久化。
+- 体验页在发送这一用户手势内按需申请浏览器通知权限。SDK 从 Provider 主会话状态事件投影
+  `providerTurn`。体验页观察到当前会话的回合运行、累计运行超过 5 分钟且正常完成时，通过
+  Web Notification 提醒。审批等待和重新调度暂停计时，点击通知聚焦页面。通知权限与展示留在体验页，
+  API 不可用、权限未授予或展示失败时静默降级。
 
 ## 安全边界
 

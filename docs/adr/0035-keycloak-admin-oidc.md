@@ -1,4 +1,4 @@
-# ADR-0034 共用 Keycloak Client 的管理员登录
+# ADR-0035 共用 Keycloak Client 的管理员登录
 
 状态为已接受。
 

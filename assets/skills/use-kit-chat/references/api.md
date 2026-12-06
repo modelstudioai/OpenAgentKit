@@ -40,6 +40,7 @@
 - [ChatMultiAgent](#chatmultiagent)
 - [ChatAgentThread](#chatagentthread)
 - [ChatSnapshot](#chatsnapshot)
+- [ProviderTurn](#providerturn)
 - [useSessionDirectory](#usesessiondirectory)
 - [useSessionSearch](#usesessionsearch)
 - [useSessionDetails](#usesessiondetails)
@@ -122,7 +123,7 @@ export function createChatController(client: ChatProvider, sessionId: string, op
 ```
 
 
-<!-- source-sha256: a8abe039dcac07ec39646417dc3dd10e73b929604c87386fd341cf51f9dc516d; doc-sha256: 10da912982514163c0f0824afd29af00f0853f68b4707b1a2641b6fa24d56948 -->
+<!-- source-sha256: a8abe039dcac07ec39646417dc3dd10e73b929604c87386fd341cf51f9dc516d; doc-sha256: b46eba20849dd8657006f53721d2a52108d15eb1bd3e099d77bc0cf9c3795b30 -->
 
 ## ChatController
 
@@ -151,7 +152,7 @@ import type { ChatController } from "@openagentkit/sdk/chat";
 | `dispose` | 是 | `() => void` |
 | `connected` | 是 | `boolean` |
 
-<!-- source-sha256: a8abe039dcac07ec39646417dc3dd10e73b929604c87386fd341cf51f9dc516d; doc-sha256: 10da912982514163c0f0824afd29af00f0853f68b4707b1a2641b6fa24d56948 -->
+<!-- source-sha256: a8abe039dcac07ec39646417dc3dd10e73b929604c87386fd341cf51f9dc516d; doc-sha256: b46eba20849dd8657006f53721d2a52108d15eb1bd3e099d77bc0cf9c3795b30 -->
 
 ## createSessionStore
 
@@ -170,7 +171,7 @@ export function createSessionStore(initialSessionId?: string | null, options?: S
 ```
 
 
-<!-- source-sha256: 8cb816c8da96072d06ce30b58c662544404cad7232b686f1c26db8b2d8f92cb2; doc-sha256: 10da912982514163c0f0824afd29af00f0853f68b4707b1a2641b6fa24d56948 -->
+<!-- source-sha256: 03daa4b2b8723fa8e0cf98bc1d6fe98fd154adcf80831dd2da00af9b78b6c76f; doc-sha256: b46eba20849dd8657006f53721d2a52108d15eb1bd3e099d77bc0cf9c3795b30 -->
 
 ## SessionStoreOptions
 
@@ -190,7 +191,7 @@ import type { SessionStoreOptions } from "@openagentkit/sdk/chat";
 | --- | --- | --- |
 | `transformMessage` | 否 | `MessageTransformer \| undefined` |
 
-<!-- source-sha256: 8cb816c8da96072d06ce30b58c662544404cad7232b686f1c26db8b2d8f92cb2; doc-sha256: 10da912982514163c0f0824afd29af00f0853f68b4707b1a2641b6fa24d56948 -->
+<!-- source-sha256: 03daa4b2b8723fa8e0cf98bc1d6fe98fd154adcf80831dd2da00af9b78b6c76f; doc-sha256: b46eba20849dd8657006f53721d2a52108d15eb1bd3e099d77bc0cf9c3795b30 -->
 
 ## useChat
 
@@ -211,7 +212,7 @@ export function useChat(options: UseChatOptions): UseChatResult;
 ```
 
 
-<!-- source-sha256: 3b3bbbf486b6f93b92d4325e9c6894abaedbdff75a0869dec35bbd95010bdbc1; doc-sha256: 10da912982514163c0f0824afd29af00f0853f68b4707b1a2641b6fa24d56948 -->
+<!-- source-sha256: 599fde00a44f616b27e65d9955cd24acb92baf5dbef88e40833c88bdd4b4fe2a; doc-sha256: b46eba20849dd8657006f53721d2a52108d15eb1bd3e099d77bc0cf9c3795b30 -->
 
 ## UseChatOptions
 
@@ -234,7 +235,7 @@ import type { UseChatOptions } from "@openagentkit/sdk/chat/hooks";
 | `sessionId` | 是 | `string \| null` |
 | `provider` | 是 | `ChatProvider` |
 
-<!-- source-sha256: 3b3bbbf486b6f93b92d4325e9c6894abaedbdff75a0869dec35bbd95010bdbc1; doc-sha256: 10da912982514163c0f0824afd29af00f0853f68b4707b1a2641b6fa24d56948 -->
+<!-- source-sha256: 599fde00a44f616b27e65d9955cd24acb92baf5dbef88e40833c88bdd4b4fe2a; doc-sha256: b46eba20849dd8657006f53721d2a52108d15eb1bd3e099d77bc0cf9c3795b30 -->
 
 ## UseChatResult
 
@@ -264,6 +265,7 @@ import type { UseChatResult } from "@openagentkit/sdk/chat/hooks";
 | `streamError` | 是 | `{ code: string; message: string; } \| null` |
 | `connected` | 是 | `boolean` |
 | `phase` | 是 | `TurnPhase` |
+| `providerTurn` | 是 | `ProviderTurn \| null` |
 | `connection` | 是 | `ConnectionState` |
 | `canSend` | 是 | `boolean` |
 | `approvals` | 是 | `ChatToolApproval[]` |
@@ -273,7 +275,7 @@ import type { UseChatResult } from "@openagentkit/sdk/chat/hooks";
 | `setMessageFiles` | 是 | `(entries: MessageFileAssociation[] \| null) => void` |
 | `stop` | 是 | `() => Promise<void>` |
 
-<!-- source-sha256: 3b3bbbf486b6f93b92d4325e9c6894abaedbdff75a0869dec35bbd95010bdbc1; doc-sha256: 10da912982514163c0f0824afd29af00f0853f68b4707b1a2641b6fa24d56948 -->
+<!-- source-sha256: 599fde00a44f616b27e65d9955cd24acb92baf5dbef88e40833c88bdd4b4fe2a; doc-sha256: b46eba20849dd8657006f53721d2a52108d15eb1bd3e099d77bc0cf9c3795b30 -->
 
 ## send
 
@@ -294,7 +296,7 @@ import type { UseChatResult } from "@openagentkit/sdk/chat/hooks";
 ```
 
 
-<!-- source-sha256: 3b3bbbf486b6f93b92d4325e9c6894abaedbdff75a0869dec35bbd95010bdbc1; doc-sha256: 10da912982514163c0f0824afd29af00f0853f68b4707b1a2641b6fa24d56948 -->
+<!-- source-sha256: 599fde00a44f616b27e65d9955cd24acb92baf5dbef88e40833c88bdd4b4fe2a; doc-sha256: b46eba20849dd8657006f53721d2a52108d15eb1bd3e099d77bc0cf9c3795b30 -->
 
 ## stop
 
@@ -314,7 +316,7 @@ import type { UseChatResult } from "@openagentkit/sdk/chat/hooks";
 ```
 
 
-<!-- source-sha256: 3b3bbbf486b6f93b92d4325e9c6894abaedbdff75a0869dec35bbd95010bdbc1; doc-sha256: 10da912982514163c0f0824afd29af00f0853f68b4707b1a2641b6fa24d56948 -->
+<!-- source-sha256: 599fde00a44f616b27e65d9955cd24acb92baf5dbef88e40833c88bdd4b4fe2a; doc-sha256: b46eba20849dd8657006f53721d2a52108d15eb1bd3e099d77bc0cf9c3795b30 -->
 
 ## refreshApprovals
 
@@ -333,7 +335,7 @@ import type { UseChatResult } from "@openagentkit/sdk/chat/hooks";
 ```
 
 
-<!-- source-sha256: 3b3bbbf486b6f93b92d4325e9c6894abaedbdff75a0869dec35bbd95010bdbc1; doc-sha256: 03e164c0199edd9510cc7c6ebd1036abc697a376d45c2586623da56a188c80aa -->
+<!-- source-sha256: 599fde00a44f616b27e65d9955cd24acb92baf5dbef88e40833c88bdd4b4fe2a; doc-sha256: 03e164c0199edd9510cc7c6ebd1036abc697a376d45c2586623da56a188c80aa -->
 
 ## submitApproval
 
@@ -353,7 +355,7 @@ import type { UseChatResult } from "@openagentkit/sdk/chat/hooks";
 ```
 
 
-<!-- source-sha256: 3b3bbbf486b6f93b92d4325e9c6894abaedbdff75a0869dec35bbd95010bdbc1; doc-sha256: 03e164c0199edd9510cc7c6ebd1036abc697a376d45c2586623da56a188c80aa -->
+<!-- source-sha256: 599fde00a44f616b27e65d9955cd24acb92baf5dbef88e40833c88bdd4b4fe2a; doc-sha256: 03e164c0199edd9510cc7c6ebd1036abc697a376d45c2586623da56a188c80aa -->
 
 ## KitProvider
 
@@ -423,7 +425,7 @@ import type { ChatProvider } from "@openagentkit/sdk/providers";
 | `toolApprovals` | 是 | `(sessionId: string) => Promise<ToolApprovalsResponse>` |
 | `submitToolApproval` | 是 | `(sessionId: string, decision: ToolApprovalDecision) => Promise<SendMessageResponse>` |
 
-<!-- source-sha256: 321c50f154d11300f499af0247a896a9daf157504c052cc59f1694d636ade6df; doc-sha256: c1f8643aef8e7a1223d1532f9ac682e3a9a43886e780333ebdf3ee024cebe717 -->
+<!-- source-sha256: 321c50f154d11300f499af0247a896a9daf157504c052cc59f1694d636ade6df; doc-sha256: 2880ad06449f8ee03d21516df73b495847ca615bef06d20c50da0bdc296bace0 -->
 
 ## ChatToolApproval
 
@@ -455,7 +457,7 @@ export type ChatToolApproval = Omit<{ batch_id: string; call_id: string; request
 | `result` | 否 | `"allow" \| "deny" \| undefined` |
 | `status` | 是 | `"pending" \| "submitted" \| "uncertain" \| "submitting" \| "stale"` |
 
-<!-- source-sha256: 8cb816c8da96072d06ce30b58c662544404cad7232b686f1c26db8b2d8f92cb2; doc-sha256: 03e164c0199edd9510cc7c6ebd1036abc697a376d45c2586623da56a188c80aa -->
+<!-- source-sha256: 03daa4b2b8723fa8e0cf98bc1d6fe98fd154adcf80831dd2da00af9b78b6c76f; doc-sha256: 03e164c0199edd9510cc7c6ebd1036abc697a376d45c2586623da56a188c80aa -->
 
 ## ToolApprovalDecision
 
@@ -766,7 +768,7 @@ import type { ChatMultiAgent } from "@openagentkit/sdk/chat";
 | `refreshThreads` | 是 | `() => Promise<void>` |
 | `loadThreadEvents` | 是 | `(id: string, options?: { more?: boolean; retry?: boolean; }) => Promise<void>` |
 
-<!-- source-sha256: 7ca860efa036365d451cf376ae879cd390467782c51e2d52c1d6187a8638b406; doc-sha256: 10da912982514163c0f0824afd29af00f0853f68b4707b1a2641b6fa24d56948 -->
+<!-- source-sha256: 7ca860efa036365d451cf376ae879cd390467782c51e2d52c1d6187a8638b406; doc-sha256: b46eba20849dd8657006f53721d2a52108d15eb1bd3e099d77bc0cf9c3795b30 -->
 
 ## ChatAgentThread
 
@@ -797,11 +799,11 @@ import type { ChatAgentThread } from "@openagentkit/sdk/chat";
 | `historyAvailable` | 是 | `boolean` |
 | `loaded` | 是 | `boolean` |
 
-<!-- source-sha256: 7ca860efa036365d451cf376ae879cd390467782c51e2d52c1d6187a8638b406; doc-sha256: 10da912982514163c0f0824afd29af00f0853f68b4707b1a2641b6fa24d56948 -->
+<!-- source-sha256: 7ca860efa036365d451cf376ae879cd390467782c51e2d52c1d6187a8638b406; doc-sha256: b46eba20849dd8657006f53721d2a52108d15eb1bd3e099d77bc0cf9c3795b30 -->
 
 ## ChatSnapshot
 
-会话状态和原生多 Agent 视图。
+会话状态和原生多 Agent 视图，包含主会话的远端回合执行证据。
 
 从 `@openagentkit/sdk/chat` 导入 `ChatSnapshot`。
 公开入口为 `packages/sdk/src/chat/index.ts`，声明位于 `packages/sdk/src/chat/controller.ts`。
@@ -818,6 +820,7 @@ import type { ChatSnapshot } from "@openagentkit/sdk/chat";
 | `multiAgent` | 是 | `ChatMultiAgent` |
 | `sessionId` | 是 | `string \| null` |
 | `providerStatus` | 是 | `string \| null` |
+| `providerTurn` | 否 | `ProviderTurn \| null \| undefined` |
 | `turnRunning` | 是 | `boolean` |
 | `phase` | 是 | `TurnPhase` |
 | `connection` | 是 | `ConnectionState` |
@@ -830,7 +833,28 @@ import type { ChatSnapshot } from "@openagentkit/sdk/chat";
 | `lastCursor` | 是 | `string \| null` |
 | `streamError` | 是 | `{ code: string; message: string; } \| null` |
 
-<!-- source-sha256: a8abe039dcac07ec39646417dc3dd10e73b929604c87386fd341cf51f9dc516d; doc-sha256: 10da912982514163c0f0824afd29af00f0853f68b4707b1a2641b6fa24d56948 -->
+<!-- source-sha256: a8abe039dcac07ec39646417dc3dd10e73b929604c87386fd341cf51f9dc516d; doc-sha256: b46eba20849dd8657006f53721d2a52108d15eb1bd3e099d77bc0cf9c3795b30 -->
+
+## ProviderTurn
+
+主会话的远端回合状态。正常完成时返回可核对的运行毫秒数，时间未知时为 null。
+
+从 `@openagentkit/sdk/chat` 导入 `ProviderTurn`。
+公开入口为 `packages/sdk/src/chat/index.ts`，声明位于 `packages/sdk/src/chat/provider-turn.ts`。
+说明来自 `apps/storybook/content/docs/sdk/use-chat.mdx`。
+[可编译示例](../examples/custom-chat.tsx)
+
+
+```ts
+export type ProviderTurn = { status: "active"; startEventId: string; } | { status: "completed"; startEventId: string; activeMs: number | null; };
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `status` | 是 | `"active" \| "completed"` |
+| `startEventId` | 是 | `string` |
+
+<!-- source-sha256: c99a9a8a9740b4f8542079fa4ce40d2f6b337aff2561e14cd1c040e86656b79f; doc-sha256: b46eba20849dd8657006f53721d2a52108d15eb1bd3e099d77bc0cf9c3795b30 -->
 
 ## useSessionDirectory
 
@@ -2144,6 +2168,7 @@ import type { SessionSnapshot } from "@openagentkit/sdk/chat";
 | --- | --- | --- |
 | `sessionId` | 是 | `string \| null` |
 | `providerStatus` | 是 | `string \| null` |
+| `providerTurn` | 否 | `ProviderTurn \| null \| undefined` |
 | `turnRunning` | 是 | `boolean` |
 | `phase` | 是 | `TurnPhase` |
 | `connection` | 是 | `ConnectionState` |

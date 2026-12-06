@@ -330,10 +330,10 @@ it("SQLite 从 044 升级并保留角色绑定、历史解绑、视图和触发�
 			SELECT m.member_id, b.subject_key FROM kit_members m
 			JOIN kit_oidc_member_bindings b ON m.member_id = b.member_id;
 		CREATE TABLE local_member_events (entity TEXT NOT NULL, member_id TEXT NOT NULL);
-		CREATE TRIGGER local_member_insert AFTER INSERT ON kit_members BEGIN
+		CREATE TRIGGER local_member_insert AFTER INSERT ON "KIT_MEMBERS" BEGIN
 			INSERT INTO local_member_events VALUES ('account', NEW.member_id);
 		END;
-		CREATE TRIGGER local_binding_insert AFTER INSERT ON kit_oidc_member_bindings
+		CREATE TRIGGER local_binding_insert AFTER INSERT ON "Kit_OIDC_Member_Bindings"
 		WHEN NEW.member_id IS NOT NULL BEGIN
 			INSERT INTO local_member_events VALUES ('binding', NEW.member_id);
 		END;

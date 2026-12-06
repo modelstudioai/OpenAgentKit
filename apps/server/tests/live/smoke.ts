@@ -5,6 +5,7 @@
  * 运行：KIT_LIVE=1 pnpm --filter @openagentpack/kit-server exec tsx tests/live/smoke.ts
  * 规则（AGENTS.md「真实 Cloud 验证」）：唯一前缀 + metadata、结束清理、不输出凭据。
  */
+import assert from "node:assert/strict";
 import { join } from "node:path";
 import {
 	archiveCloudAgent,
@@ -183,7 +184,7 @@ async function verifySessionLifecycle(
 	if (!echoedText)
 		console.warn("[live] ⚠️ agent 未回显 marker：挂载成立，但该临时 Agent 可能没有文件读取工具（软断言）");
 
-	await gateway.archiveSession(created.session_id);
+	assert.equal(await gateway.archiveSession(created.session_id), "archived", "临时会话在归档时已不存在");
 	console.warn("[live] file session archived");
 	try {
 		await gateway.deleteSession(created.session_id);

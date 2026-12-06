@@ -141,6 +141,7 @@ export {
 	statusIndicatorStrings,
 } from "./components/status-indicator/index.ts";
 export { Suggestion, type SuggestionItem, type SuggestionSelectContext } from "./components/suggestion/index.ts";
+export { default as Toast } from "./components/toast/index.vue";
 export {
 	ToolApprovalCard,
 	type ToolApprovalCardStrings,

@@ -6,7 +6,7 @@
 
 ## 职责与入口
 
-- `src/components/<component>/index.vue`：与 React 版同名的组件；文案与主题镜像自 chat-ui。
+- `src/components/<component>/index.vue`：与 React 版同名的组件，包含操作反馈 `toast`。文案与主题镜像自 chat-ui。
 - `src/index.ts`：公开导出；`registry.json`：copy-in 入口、文件与依赖闭包。
 - `src/theme.css`、各组件 `strings.ts`：由 `pnpm gen:chat-ui-vue` 从 chat-ui 生成，不手改。
 

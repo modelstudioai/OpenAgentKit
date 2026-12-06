@@ -36,7 +36,7 @@ function extraTableObjects(db: DatabaseSync, { name, before, after }: TableChang
 	const objects = db
 		.prepare(`SELECT s.type, s.name, s.sql FROM sqlite_schema s
 		LEFT JOIN pragma_index_list(?) i ON s.type = 'index' AND i.name = s.name
-		WHERE s.tbl_name = ? AND s.sql IS NOT NULL AND (s.type = 'trigger' OR i."unique" = 0)
+		WHERE s.tbl_name = ? COLLATE NOCASE AND s.sql IS NOT NULL AND (s.type = 'trigger' OR i."unique" = 0)
 		ORDER BY s.rowid`)
 		.all(name, name) as { type: "index" | "trigger"; name: string; sql: string }[];
 	return objects.filter(({ type, name }) => type === "trigger" || !managed.has(name));

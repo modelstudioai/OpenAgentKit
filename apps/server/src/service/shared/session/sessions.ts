@@ -79,7 +79,7 @@ export class SessionService {
 		@Inject(SessionIndexService) private readonly sessionIndex: SessionIndexService,
 		@Inject(KIT_CONFIG) config: SessionTimingConfig,
 		@Inject(KIT_METRICS) private readonly metrics: Metrics,
-		@Inject(MemberUsageService) memberUsage: MemberUsageService,
+		@Inject(MemberUsageService) private readonly memberUsage: MemberUsageService,
 		@Inject(UsageLimitService) private readonly usageLimits: UsageLimitService,
 		@Inject(StoreDatabase) db: StoreDatabase,
 		@Inject(SessionRuntimeService) private readonly runtime: SessionRuntimeService,
@@ -226,7 +226,10 @@ export class SessionService {
 
 	async archive(sessionId: string) {
 		return this.mutations.run(sessionId, async () => {
-			await this.gateway.archiveSession(sessionId);
+			if ((await this.gateway.archiveSession(sessionId)) === "not_found") {
+				await this.memberUsage.markDeleted(sessionId, { remoteMissing: true });
+				return;
+			}
 			await this.sessionIndex.setStatus(sessionId, "archived");
 		});
 	}

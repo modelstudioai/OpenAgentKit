@@ -363,28 +363,37 @@ export class UsageLimitService {
 		return await this.accounting.prepare(memberId, this.now().toISOString());
 	}
 
-	private async readDetail(sessionId: string): Promise<GatewaySessionInfo | null> {
-		const final = await this.snapshots.get(sessionId);
-		if (!final?.deleted_at || !final.finalized_at) return this.bounded(this.gateway.getSession(sessionId));
+	private async readDetail(sessionId: string): Promise<{ info: GatewaySessionInfo | null; useLastKnown: boolean }> {
+		const saved = await this.snapshots.get(sessionId);
+		if (!saved?.deleted_at)
+			return { info: await this.bounded(this.gateway.getSession(sessionId)), useLastKnown: false };
 		return {
-			session_id: sessionId,
-			status: "deleted",
-			usage: {
-				...(final.input_tokens !== null ? { input_tokens: final.input_tokens } : {}),
-				...(final.output_tokens !== null ? { output_tokens: final.output_tokens } : {}),
+			info: {
+				session_id: sessionId,
+				status: "deleted",
+				usage: {
+					...(saved.input_tokens !== null ? { input_tokens: saved.input_tokens } : {}),
+					...(saved.output_tokens !== null ? { output_tokens: saved.output_tokens } : {}),
+				},
+				stats: { ...(saved.active_seconds !== null ? { active_seconds: saved.active_seconds } : {}) },
 			},
-			stats: { ...(final.active_seconds !== null ? { active_seconds: final.active_seconds } : {}) },
+			useLastKnown: saved.finalized_at === null,
 		};
 	}
 
 	private async collectSession(sessionId: string, result: Collection) {
 		try {
-			const info = await this.readDetail(sessionId);
+			const { info, useLastKnown } = await this.readDetail(sessionId);
 			if (!info) throw new Error("unavailable");
-			const observed = await this.accounting.observe(sessionId, this.observationValues(info), this.now().toISOString());
+			if (info.status === "deleted") result.deleted.add(sessionId);
+			const observed = await this.accounting.observe(
+				sessionId,
+				this.observationValues(info),
+				this.now().toISOString(),
+				useLastKnown,
+			);
 			result.observations.set(sessionId, observed);
 			result.details.set(sessionId, info);
-			if (info.status === "deleted") result.deleted.add(sessionId);
 		} catch {
 			// 不回传 Provider 异常或将旧快照伪装成本次成功；迟到结果不会写入基线。
 			result.observations.set(sessionId, { tokens: false, active_seconds: false });
@@ -411,10 +420,11 @@ export class UsageLimitService {
 
 	private async collectAdmission(memberId: string, sessionId: string, month: string, result?: Collection) {
 		const limited = this.hasUsageLimits(await this.limitsFor(memberId));
-		const pending = new Set((await this.accounting.pending(memberId)).map((request) => request.session_id));
+		const requests = await this.accounting.pending(memberId);
+		const pending = new Set(requests.map((request) => request.session_id));
 		// 不限量也采集目标基线，但不等待无关历史。启用限额时核对本月用量及尚未结束的旧轮。
-		// 已删除的不确定请求只读取本地封存快照，仍可解除对其他会话的保护。
-		return this.collect(
+		// 已删除会话使用本地用量，终态可解除旧请求对其他会话的保护。
+		const collected = await this.collect(
 			memberId,
 			async (id, admittedMonth) =>
 				id === sessionId ||
@@ -422,6 +432,11 @@ export class UsageLimitService {
 				(pending.has(id) && Boolean((await this.snapshots.get(id))?.deleted_at)),
 			result,
 		);
+		for (const request of requests) {
+			if (collected.deleted.has(request.session_id))
+				await this.accounting.settle(request.session_id, request.request_key);
+		}
+		return collected;
 	}
 
 	/** 跨成员只读补采：不入账、不写他人基线，未入账增量记入 preview 供共享模版限额合计。 */
@@ -431,14 +446,11 @@ export class UsageLimitService {
 			await Promise.all(
 				pending.slice(offset, offset + 4).map(async (row) => {
 					try {
-						const info = await this.readDetail(row.session_id);
+						const { info, useLastKnown } = await this.readDetail(row.session_id);
 						if (!info) throw new Error("unavailable");
-						const preview = this.accounting.previewDelta(row, this.observationValues(info));
+						const preview = this.accounting.previewDelta(row, this.observationValues(info), useLastKnown);
 						collected.preview.set(row.session_id, preview);
-						collected.observations.set(row.session_id, {
-							tokens: preview.tokensKnown,
-							active_seconds: preview.secondsKnown,
-						});
+						collected.observations.set(row.session_id, preview.available);
 					} catch {
 						// 不回传 Provider 异常，也不把旧账本值伪装成本次读取成功。
 						collected.observations.set(row.session_id, { tokens: false, active_seconds: false });
@@ -674,10 +686,6 @@ export class UsageLimitService {
 
 	private async checkPending(memberId: string, collected: Collection, continuationSession?: string) {
 		for (const request of await this.accounting.pending(memberId)) {
-			if (collected.deleted.has(request.session_id)) {
-				await this.accounting.settle(request.session_id, request.request_key);
-				continue;
-			}
 			if (request.status !== "accepted") throw this.uncertainSendError();
 			if (request.session_id === continuationSession) continue;
 			await this.confirmFinished(request, collected);
@@ -727,12 +735,8 @@ export class UsageLimitService {
 		return (continuation && (await this.accounting.session(sessionId))?.admission_month) || monthKey(at);
 	}
 
-	private async assertNoUncertain(memberId: string, collected: Collection) {
-		if (
-			(await this.accounting.pending(memberId)).some(
-				(request) => ["sending", "uncertain"].includes(request.status) && !collected.deleted.has(request.session_id),
-			)
-		)
+	private async assertNoUncertain(memberId: string) {
+		if ((await this.accounting.pending(memberId)).some((request) => request.status !== "accepted"))
 			throw this.uncertainSendError();
 	}
 
@@ -798,7 +802,7 @@ export class UsageLimitService {
 				previousStatus = await this.optionalStatusMarker(sessionId);
 			}
 			// 读取失败不会挡未启用的维度；已有结果不明的请求始终不能自动重发。
-			await this.assertNoUncertain(local.subject_id, collected);
+			await this.assertNoUncertain(local.subject_id);
 			// 全局政策可能在网络采集期间变更；使用真正发送前的有效政策，不缓存旧的不限量配置。
 			if (this.hasUsageLimits(await this.limitsFor(local.subject_id)) && !executionChecked) await checkExecution();
 			// 此同步检查是准入点；之后才记受理账本，不在记账后因政策变更追溯拒绝。
