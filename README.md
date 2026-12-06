@@ -145,7 +145,7 @@ Kit 部署在团队自己的环境中，提供应用界面、身份与运营管�
 | 契约 | `@openagentkit/sdk/protocol` | SDK 子入口：同构事件、SSE 帧、错误模型与 API schema |
 | SDK | `@openagentkit/sdk` 的功能入口 | 按功能提供请求、Provider、聊天、会话、文件、认证和用量；React 通过各功能 `/hooks` 可选接入，Kit Context 在 `/providers/kit/react`，通用屏幕判断在 `/hooks`；管理业务归 Console |
 | UI 组件 | `@openagentpack/kit-chat-ui` | copy-in Chat 产品 UI（Radix + Tailwind v4） |
-| 服务端 | `@openagentpack/kit-server` | Hono 应用工厂：数据面 `/api/kit/*`、控制面 `/api/admin/*` |
+| 服务端 | `@openagentpack/kit-server` | NestJS 应用工厂，提供数据面 `/api/kit/*` 和控制面 `/api/admin/*` |
 
 组件复制与组件目录命令位于 `scripts/kit/`，在仓库根目录通过
 `pnpm kit:add <component> --dir <project>`、`pnpm catalog:list` 调用。
@@ -232,7 +232,7 @@ OpenAgentKit 原生对接百炼 Managed Agent（MA）协议，围绕会话、事
 
 ## 快速开始
 
-环境要求：Node.js ≥ 24，pnpm 9.15.9。
+开发与运行需要 Node.js ≥ 24.11.0 和 pnpm 9.15.9。
 
 ```bash
 pnpm install
@@ -285,7 +285,7 @@ GitHub 上没有这份文件，发布读取仓库变量 `KIT_DESKTOP_SERVER_URL`
 | `KIT_DATA_DIR` | 否 | 本地数据目录。仓库内未设置时使用仓库根 `.data`，相对路径也相对仓库根。升级前的库若仍在 `apps/server` 下，开发启动会提示旧路径，不自动搬动 |
 | `KIT_CORS_ORIGINS` | 否 | 允许跨域的体验页来源 |
 | `KIT_PUBLIC_BASE_URL` | 否 | 跨域部署时的公开服务地址 |
-| `KIT_ADMIN_TOKENS` | 否 | 追加 `admin` / `auditor` 令牌，格式 `<token>:<role>` |
+| `KIT_ADMIN_TOKENS` | 否 | 追加管理员令牌，格式为 `<token>` 或 `<token>:admin` |
 
 ### 部署
 
@@ -309,9 +309,9 @@ pnpm dev server web console
    选择「导入现有配置」或「从零开始创建」，填写展示信息、智能体配置及所需运行时资源。
 2. 点击「下一步：预览调试」。若有待发布资源，先审阅本批次计划并显式确认发布；仅复用已有远端
    配置时直接进入预览。调试后点击「保存智能体」，保存为模版。
-3. 在「智能体管理」列表点击「上架」，审阅计划并确认；在「成员管理」中创建成员账号。
-   使用 OIDC 时，先在 Keycloak 创建用户并通过「企业绑定」关联成员。然后打开[体验页](http://localhost:5173)，
-   登录后在广场选择已上架的智能体开始对话。
+3. 在「智能体管理」列表点击「上架」，审阅计划并确认。使用本地密码登录时，在「成员管理」创建账号。
+   企业员工可直接用 Keycloak 账号登录[体验页](http://localhost:5173)。首次登录弹出「绑定已有账号」，
+   验证 Kit 用户名和密码可沿用原账号，点击「跳过」则创建仅支持 SSO 的新成员。登录后在广场选择智能体开始对话。
 
 `KIT_GATEWAY=mock` 使用本地模拟数据；连接真实 Provider 时，确认发布会创建远端资源。
 测试与验收命令见 [`docs/validation.md`](./docs/validation.md)。

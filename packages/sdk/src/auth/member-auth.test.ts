@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { KitError, type MemberView, PROTOCOL_VERSION } from "../protocol/index.ts";
+import { createKitClient } from "../providers/kit/client.ts";
 import { createSessionEventChatProvider } from "../providers/session-events/provider.ts";
+import type { RequestClient } from "../request/index.ts";
 import {
 	createMemberAuthController,
 	type MemberAuthController,
@@ -23,6 +25,10 @@ const member = (username: string): MemberView => ({
 	updated_at: new Date().toISOString(),
 });
 const json = (data: unknown) => Response.json({ data });
+// 自建后端可以继续接受自己的 OIDC Bearer；官方 Kit Server 使用 exchange。
+function externalOidcClient(request: RequestClient) {
+	return createKitClient({ baseUrl: "", fetchImpl: (url, init) => request.response(String(url), init) });
+}
 const unauthorized = () =>
 	Response.json({ error: { code: "unauthorized", message: "登录已失效", retryable: false } }, { status: 401 });
 const invalidCredentials = () =>
@@ -118,6 +124,132 @@ function setup() {
 }
 const login = (controller: MemberAuthController, username = "alice") =>
 	controller.login({ username, password: "Correct!123" });
+
+const onboardingRequired = () =>
+	Response.json(
+		{ error: { code: "forbidden", message: "请选择登录方式", details: { reason: "oidc_onboarding_required" } } },
+		{ status: 403 },
+	);
+
+function onboardingFixture(fetchImpl: typeof fetch) {
+	const expires_at = new Date(Date.now() + 60_000).toISOString();
+	const oidc = {
+		restore: async () => ({ access_token: "oidc-pending", expires_at }),
+		login: vi.fn(),
+		refresh: vi.fn(async () => ({ access_token: "oidc-fresh", expires_at })),
+		clear: vi.fn(),
+	};
+	const storage = { load: () => null, save: vi.fn() };
+	const controller = createMemberAuthController({
+		mode: "oidc",
+		createClient: externalOidcClient,
+		oidc,
+		baseUrl: "https://kit.test",
+		fetchImpl,
+		storage,
+	});
+	controllers.push(controller);
+	return { controller, oidc, storage, expires_at };
+}
+
+describe("企业账号首次登录", () => {
+	it.each(["success", "logout", "revoked", "still-old"])("绑定同秒复登只对指定 401 续期一次：%s", async (outcome) => {
+		vi.useFakeTimers();
+		const proof = () =>
+			Response.json(
+				{
+					error: { code: "unauthorized", message: "请重新登录", details: { reason: "oidc_token_predates_binding" } },
+				},
+				{ status: 401 },
+			);
+		const { controller, oidc, expires_at } = onboardingFixture(async (url, init) => {
+			if (String(url).endsWith("/logout")) return new Response(null, { status: 204 });
+			if (outcome === "revoked") return unauthorized();
+			const access = new Headers(init?.headers).get("authorization");
+			if (access === "Bearer oidc-pending" || outcome === "still-old") return proof();
+			return json({ identity: { subjectId: "member_alice" }, member: member("alice"), expires_at });
+		});
+		const started = controller.start();
+		await vi.advanceTimersByTimeAsync(0);
+		if (outcome === "logout") await controller.logout();
+		await vi.advanceTimersByTimeAsync(1_000);
+		await started;
+		expect(oidc.refresh).toHaveBeenCalledTimes(outcome === "success" || outcome === "still-old" ? 1 : 0);
+		expect(controller.getSnapshot().status).toBe(outcome === "success" ? "signed-in" : "signed-out");
+	});
+
+	it("仅对有效的未绑定身份展示选择，密码错误可重试，并发提交只发一次", async () => {
+		const writes: unknown[] = [];
+		const { controller, storage, oidc, expires_at } = onboardingFixture(async (url, init) => {
+			expect(new Headers(init?.headers).get("authorization")).toBe("Bearer oidc-pending");
+			if (String(url).endsWith("/me")) return onboardingRequired();
+			expect(String(url)).toMatch(/\/auth\/oidc\/onboarding$/);
+			writes.push(JSON.parse(String(init?.body)));
+			if (writes.length === 1) return invalidCredentials();
+			return json({ identity: { subjectId: "member_alice" }, member: member("alice"), expires_at });
+		});
+		await controller.start();
+		expect(controller.getSnapshot()).toMatchObject({
+			status: "onboarding",
+			member: null,
+			client: null,
+			chatProvider: null,
+		});
+		const bind = { action: "bind" as const, username: "alice", password: "wrong" };
+		await expect(controller.completeOidcOnboarding(bind)).rejects.toMatchObject({
+			messageKey: "serverErrors.invalidCredentials",
+		});
+		expect(controller.getSnapshot()).toMatchObject({ status: "onboarding", pending: false });
+		const correct = { ...bind, password: "Correct!123" };
+		await Promise.all([
+			controller.completeOidcOnboarding(correct),
+			controller.completeOidcOnboarding({ action: "skip" }),
+		]);
+		expect(writes).toEqual([bind, correct]);
+		expect(controller.getSnapshot()).toMatchObject({ status: "signed-in", member: { member_id: "member_alice" } });
+		expect(storage.save.mock.calls.every(([saved]) => saved === null)).toBe(true);
+		expect(oidc.clear).not.toHaveBeenCalled();
+	});
+
+	it("跳过绑定响应丢失后通过 me 恢复新成员，不重发创建请求", async () => {
+		const visits: string[] = [];
+		const { controller, expires_at } = onboardingFixture(async (url, init) => {
+			const path = new URL(String(url)).pathname;
+			visits.push(path);
+			if (visits.length === 1) return onboardingRequired();
+			if (path.endsWith("/onboarding")) {
+				expect(JSON.parse(String(init?.body))).toEqual({ action: "skip" });
+				throw new TypeError("response lost");
+			}
+			return json({
+				identity: { subjectId: "member_new" },
+				member: { ...member("new"), auth_type: "oidc" },
+				expires_at,
+			});
+		});
+		await controller.start();
+		await controller.completeOidcOnboarding({ action: "skip" });
+		expect(visits).toEqual(["/api/kit/auth/me", "/api/kit/auth/oidc/onboarding", "/api/kit/auth/me"]);
+		expect(controller.getSnapshot()).toMatchObject({ status: "signed-in", member: { member_id: "member_new" } });
+	});
+
+	it.each(["logout", "expire"])("待选择状态在 %s 后不再允许提交", async (end) => {
+		vi.useFakeTimers();
+		const visits: string[] = [];
+		const { controller, oidc } = onboardingFixture(async (url) => {
+			const path = new URL(String(url)).pathname;
+			visits.push(path);
+			return path.endsWith("/me") ? onboardingRequired() : new Response(null, { status: 204 });
+		});
+		await controller.start();
+		if (end === "logout") await controller.logout();
+		else await vi.advanceTimersByTimeAsync(60_000);
+		await controller.completeOidcOnboarding({ action: "skip" });
+		expect(controller.getSnapshot()).toMatchObject({ status: "signed-out", client: null });
+		expect(oidc.clear).toHaveBeenCalledOnce();
+		expect(visits).toEqual(end === "logout" ? ["/api/kit/auth/me", "/api/kit/auth/logout"] : ["/api/kit/auth/me"]);
+	});
+});
 
 describe("本地成员认证生命周期", () => {
 	// 保护示例 Provider 的身份隔离：它必须复用当前登录的取消和鉴权边界。
@@ -383,6 +515,23 @@ describe("本地成员认证生命周期", () => {
 		expect(controller.getSnapshot().client).toBeNull();
 		expect(fixture.revoked.size).toBe(1);
 	});
+	it("Kit Bearer 使用中延长闲置期限，旧期限和重新启动均以服务端只读复核为准", async () => {
+		vi.useFakeTimers();
+		const fixture = setup();
+		const initial = Date.now();
+		fixture.setExpiry(new Date(initial + 1000).toISOString());
+		const controller = fixture.create();
+		await login(controller);
+		fixture.setExpiry(new Date(initial + 3000).toISOString());
+		await vi.advanceTimersByTimeAsync(1001);
+		expect(controller.getSnapshot().member?.username).toBe("alice");
+		controller.dispose();
+		const restored = fixture.create();
+		await restored.start();
+		expect(restored.getSnapshot().member?.username).toBe("alice");
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(restored.getSnapshot().status).toBe("signed-out");
+	});
 
 	it("同时支持密码和 OIDC 时恢复各自身份，浏览器存储只保留密码登录令牌", async () => {
 		const fixture = setup();
@@ -397,6 +546,7 @@ describe("本地成员认证生命周期", () => {
 			const controller = createMemberAuthController({
 				baseUrl: "https://backend.example/prefix",
 				mode: "oidc",
+				createClient: externalOidcClient,
 				oidc,
 				storage: fixture.storage,
 				fetchImpl: fixture.fetchImpl,
@@ -490,6 +640,7 @@ describe("本地成员认证生命周期", () => {
 		const controller = createMemberAuthController({
 			baseUrl: "https://backend.example",
 			mode: "oidc",
+			createClient: externalOidcClient,
 			oidc,
 			fetchImpl,
 		});
@@ -547,6 +698,7 @@ describe("本地成员认证生命周期", () => {
 		const controller = createMemberAuthController({
 			baseUrl: "https://backend.example",
 			mode: "oidc",
+			createClient: externalOidcClient,
 			oidc,
 			fetchImpl: async (_input, init) => {
 				if (new Headers(init?.headers).get("authorization") === "Bearer old-token")

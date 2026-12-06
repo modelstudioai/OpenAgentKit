@@ -140,10 +140,8 @@ CI 中可依次执行评测的 `run` 与 `gate` 两段；是否把 `runs/` 留�
 负例（trigger_neg）在三种形态上均正确不触发。provider 文件白名单（csv 被拒 415）与
 瞬态网络 abort 都已内化为 harness 行为（扩展名映射 / 自动重试），见探针记录。
 
-## 管理端浏览（只读）
+## 读取评测结果
 
-服务端新增三个控制面只读 op（`admin.eval.workspaces / runs / runs.get`，见
-`docs/interfaces.md`）：`KIT_EVAL_WORKSPACES`（逗号分隔的 workspace 根目录，相对路径按仓库根解析）
-配置后，管理端「评测」tab 可浏览 run 列表（pass_rate / baseline Δ / infra 排除 / case 数）并以内嵌
-srcdoc 方式渲染 `report.html`（令牌只走 Authorization header，不进 URL）。**触发执行不在此层**——
-评测跑几分钟且碰本地 FS 与凭据，仍由 CLI/CI 负责；残 run（manifest=running）在列表里自动跳过。
+Kit Server 提供三个只读管理接口（`admin.eval.workspaces / runs / runs.get`，见 `docs/interfaces.md`）。
+`KIT_EVAL_WORKSPACES` 接受逗号分隔的工作区根目录，相对路径按仓库根解析。接口返回已完成的评测记录、逐 case
+断言和 `report.html` 原文。评测运行与报告生成由 CLI 或 CI 执行。

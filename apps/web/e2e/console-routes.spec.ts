@@ -28,12 +28,13 @@ test("所有一级页面有独立路径，登录保留深链，刷新与前进�
 	await expect(page.getByRole("navigation", { name: "管理端导航", exact: true })).toBeVisible();
 	await expect(page.getByTestId("sessions-tab")).toHaveCount(0);
 	await expect(page.getByTestId("catalog-tab")).toHaveCount(0);
+	await expect(page.getByTestId("eval-tab")).toHaveCount(0);
+	await expect(page.getByText("拓展", { exact: true })).toHaveCount(0);
 	const routes = [
 		["operations", "/operations"],
 		["usage", "/usage"],
 		["members", "/members"],
 		["branding", "/branding"],
-		["eval", "/eval"],
 		["template-create", "/templates/new"],
 		["template-list", "/templates"],
 	];
@@ -61,17 +62,16 @@ test("所有一级页面有独立路径，登录保留深链，刷新与前进�
 	await expect(page.getByTestId("usage-tab")).toHaveAttribute("aria-current", "page");
 });
 
-test("审计员直达创建成员页也只读，不展示可提交表单", async ({ page }) => {
+test("停用的审计令牌直达创建成员页时被拒绝", async ({ page }) => {
 	await page.goto(url("/members/new"));
 	await page.getByPlaceholder("ADMIN_TOKEN").fill("e2e-auditor");
+	const denied = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/admin/identity");
 	await page.getByRole("button", { name: "进入", exact: true }).click();
-	await expect(page.getByText("当前身份只读，不能创建用户。", { exact: true })).toBeVisible();
+	expect((await denied).status()).toBe(403);
+	await expect(page.getByText("管理端令牌无效", { exact: true })).toBeVisible();
 	await expect(page.getByRole("textbox")).toHaveCount(0);
 	await page.reload();
-	await expect(page.getByText("当前身份只读，不能创建用户。", { exact: true })).toBeVisible();
-	await page.getByRole("button", { name: "返回成员列表", exact: true }).click();
-	await pathIs(page, "/members");
-	await expect(page.getByRole("heading", { name: "成员管理", exact: true })).toBeVisible();
+	await expect(page.getByText("管理端令牌无效", { exact: true })).toBeVisible();
 });
 
 test("旧工作台深链回到模版列表，刷新不恢复 Agent 页面或请求项目数据", async ({ page }) => {
@@ -284,14 +284,20 @@ test("手机导航同步地址，直接打开缺少内存草稿的预览回到�
 	await expect(page.getByRole("dialog", { name: "管理端导航菜单", exact: true })).toHaveCount(0);
 });
 
-test("旧上架目录和会话运营地址回模版列表，评测报告按 URL 重新读取", async ({ page }) => {
-	const catalogRequests: string[] = [];
+test("旧上架目录、会话运营和评测地址回到模版列表", async ({ page }) => {
+	const legacyRequests: string[] = [];
 	page.on("request", (request) => {
-		if (new URL(request.url()).pathname === "/api/admin/agents") catalogRequests.push(request.url());
+		const path = new URL(request.url()).pathname;
+		if (path === "/api/admin/agents" || path.startsWith("/api/admin/eval/")) legacyRequests.push(path);
 	});
 	await login(page, "/catalog");
 	await pathIs(page, "/templates");
-	for (const path of ["/catalog", "/sessions", "/sessions/route-session/timeline"]) {
+	for (const path of [
+		"/catalog",
+		"/sessions",
+		"/sessions/route-session/timeline",
+		"/eval?workspace=%2Froute-workspace&run=route-run",
+	]) {
 		await page.goto(url(path));
 		await pathIs(page, "/templates");
 		await expect(page.getByTestId("template-list-tab")).toHaveAttribute("aria-current", "page");
@@ -299,27 +305,38 @@ test("旧上架目录和会话运营地址回模版列表，评测报告按 URL 
 		await page.reload();
 		await expect(page.getByRole("region", { name: "模版列表", exact: true })).toBeVisible();
 	}
-	expect(catalogRequests).toEqual([]);
-	// 只替换只读响应，验证独立 URL 不依赖此前打开列表或缓存对象。
-	const summary = {
-		run_id: "route-run",
-		skill: { name: "route-skill", version: "1" },
-		pass_rate: 1,
-		infra_excluded: 0,
-		case_count: 1,
-		created_at: "2026-11-02T00:00:00Z",
-	};
-	await page.route("**/api/admin/eval/**", (route) => {
-		const path = new URL(route.request().url()).pathname;
-		const data = path.endsWith("workspaces")
-			? [{ path: "/route-workspace", name: "路由评测", runs: 1 }]
-			: path.endsWith("/route-run")
-				? { summary, report_html: "<p>路由报告</p>" }
-				: [summary];
-		return route.fulfill({ json: { data } });
+	const params = new URL(page.url()).searchParams;
+	expect(params.has("workspace")).toBe(false);
+	expect(params.has("run")).toBe(false);
+	expect(legacyRequests).toEqual([]);
+});
+
+test("回退到升级前的评测历史时规范化地址并保留宿主参数", async ({ page }) => {
+	await login(page);
+	await expect(page.getByTestId("template-list-tab")).toHaveAttribute("aria-current", "page");
+	await page.evaluate(() => {
+		// 历史条目保留升级前的评测 URL 和已有的 Console 索引。
+		const legacy = new URL(location.href);
+		legacy.pathname = "/eval";
+		legacy.searchParams.set("workspace", "route-workspace");
+		legacy.searchParams.set("run", "route-run");
+		legacy.searchParams.set("host", "desktop");
+		legacy.hash = "anchor";
+		history.replaceState(history.state, "", legacy.href);
 	});
-	await page.goto(url("/eval?workspace=%2Froute-workspace&run=route-run"));
-	await expect(page.frameLocator('[title="评测报告"]').getByText("路由报告")).toBeVisible();
+	await page.getByTestId("members-tab").click();
+	await pathIs(page, "/members");
 	await page.reload();
-	await expect(page.frameLocator('[title="评测报告"]').getByText("路由报告")).toBeVisible();
+	await expect(page.getByTestId("members-tab")).toHaveAttribute("aria-current", "page");
+	await page.evaluate(() => history.back());
+	await pathIs(page, "/templates");
+	await expect(page.getByTestId("template-list-tab")).toHaveAttribute("aria-current", "page");
+	const restored = new URL(page.url());
+	expect(restored.searchParams.has("workspace")).toBe(false);
+	expect(restored.searchParams.has("run")).toBe(false);
+	expect(restored.searchParams.get("host")).toBe("desktop");
+	expect(restored.hash).toBe("#anchor");
+	await page.evaluate(() => history.forward());
+	await pathIs(page, "/members");
+	await expect(page.getByTestId("members-tab")).toHaveAttribute("aria-current", "page");
 });

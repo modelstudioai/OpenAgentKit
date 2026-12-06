@@ -31,7 +31,6 @@ export default defineConfig({
 				KIT_GATEWAY: "mock",
 				...oidcEnv,
 				ADMIN_TOKEN: "e2e-token",
-				KIT_ADMIN_TOKENS: "e2e-auditor:auditor",
 				KIT_RATE_LIMIT_RPS: "100",
 				KIT_RATE_LIMIT_BURST: "200",
 				KIT_DATA_DIR: `${root}/.scratch/web-vue-e2e`,

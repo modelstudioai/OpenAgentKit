@@ -42,6 +42,8 @@ export const ResourceDraftViewSchema = z.object({
 	status: ResourceDraftStatusSchema,
 	resources: z.array(ProjectResourceBindingSchema),
 	cleanup_pending: z.boolean(),
+	/** 接手迁移的可编辑批次时，由新浏览器绑定一次清理凭证。 */
+	cleanup_handoff_pending: z.literal(true).optional(),
 	/** 仅服务端持久阶段/成功证明决定；报告成功不能代替完整成功证明。 */
 	recovery_action: z.enum(["replan", "read_result", "finalize", "none"]).optional(),
 	operation_id: z.string().optional(),

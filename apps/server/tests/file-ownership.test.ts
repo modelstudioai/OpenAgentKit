@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KitError } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createApp } from "../src/app.ts";
-import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
-import { routeTestConfig } from "./helpers/route-subject.ts";
+import { createTestApp as createApp } from "./helpers/http.ts";
+import { employeeHeaders as headersFor, routeTestConfig } from "./helpers/route-subject.ts";
+import { createKitServices } from "./helpers/services.ts";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -17,7 +17,6 @@ afterEach(() => {
 const owner = "anon_file_owner";
 const other = "anon_file_other";
 const json = { "content-type": "application/json", "x-kit-protocol-version": "3.0.0" };
-const headersFor = (subjectId: string) => ({ cookie: `kit_subject=${subjectId}` });
 
 async function makeApp() {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-file-ownership-"));
@@ -27,7 +26,7 @@ async function makeApp() {
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "admin-token",
 	});
-	const db = openDatabase(dataDir);
+	const db = await openDatabase(dataDir);
 	cleanup.push(() => db.close());
 	const services = createKitServices(config, db);
 	await services.catalog.upsert({ slug: "assistant", display_name: "Assistant", remote_agent_id: "agent_mock" });
@@ -85,7 +84,7 @@ describe("文件授权与成员隔离", () => {
 		expect(denied.status).toBe(404);
 		expect(missing.status).toBe(404);
 		expect(await denied.json()).toEqual(await missing.json());
-		const reopenedDb = openDatabase(dataDir);
+		const reopenedDb = await openDatabase(dataDir);
 		cleanup.push(() => reopenedDb.close());
 		const reopened = createApp(createKitServices(config, reopenedDb));
 		expect((await reopened.request(url, { headers: headersFor(owner) })).status).toBe(200);

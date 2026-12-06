@@ -4,11 +4,10 @@ import { join } from "node:path";
 import { type SessionEvent, type SseFrame, sessionStatusOf } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GatewaySessionInfo } from "../src/gateway/types.ts";
-import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
-import { createMemberStore } from "../src/store/members.ts";
-import { createSqliteDatabase } from "../src/store/sqlite.ts";
 import { testConfig } from "./helpers/config.ts";
+import { createKitServices } from "./helpers/services.ts";
+import { seedUsageMember } from "./helpers/usage-member.ts";
 
 const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
@@ -40,11 +39,12 @@ async function ready(iterator: AsyncGenerator<SseFrame>) {
 async function setup(reuseAcrossTurns = false) {
 	const directory = mkdtempSync(join(tmpdir(), "kit-limit-completion-"));
 	cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
-	const db = openDatabase(directory);
+	const db = await openDatabase(directory);
 	cleanups.push(() => db.close());
 	const services = createKitServices(testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory }), db);
 	const now = new Date().toISOString();
-	await createMemberStore(createSqliteDatabase(db)).create(
+	await seedUsageMember(
+		db,
 		{
 			member_id: "member",
 			username: "member",

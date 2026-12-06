@@ -1,7 +1,7 @@
 # apps/server — Kit Server
 
-OpenAgentKit 的服务端：用 Hono 包装百炼 Managed Agent，向体验页提供数据面 API，
-向管理端提供控制面 API。运行时使用 Node.js 24 或更新版本，支持内置 SQLite、外部 MySQL 和 PostgreSQL。
+OpenAgentKit 服务端使用 NestJS 12.6.0 与 Express Adapter，向体验页提供数据面 API，
+向管理端提供控制面 API。运行时使用 Node.js 24.11.0 或更新版本，支持内置 SQLite、外部 MySQL 和 PostgreSQL。
 
 本文件面向人类读者；修改代码前请先读 [AGENTS.md](./AGENTS.md) 中的不变量和闸门。
 
@@ -21,8 +21,7 @@ OpenAgentKit 的服务端：用 Hono 包装百炼 Managed Agent，向体验页�
   Provider 变化，没有凭据时可用 mock 跑完整链路。
 - **高风险动作两段式**：apply / destroy / publish / 上下架 / 删除会话先返回 plan 与确认
   令牌，缺令牌一律 `428`，服务端不代替用户确认。
-- **身份与归属**：支持 OIDC 与成员登录，数据面按 `subjectId` 过滤；管理端区分 `admin` 与只读
-  `auditor`。
+- **身份与归属**。支持 OIDC 与成员登录，数据面按 `subjectId` 过滤。管理端读写都需要 `admin` 身份。
 
 ## 快速开始
 
@@ -59,20 +58,39 @@ node apps/server/dist/bin.js
 测试进程设置 `KIT_ENV_FILE=off` 后不再读取模式文件。`pnpm start` 遇到该开关会退出并要求取消它。
 旧 `.env` 只在开发命令发现模式文件缺失时复制一次。
 
+嵌入其他 Node 进程时，可从 `@openagentpack/kit-server` 或其 `/app` 子入口导入
+`createApp(config)`，等待应用初始化后由宿主调用 `app.listen()` 和 `app.close()`。
+独立 CLI 收到 SIGINT 或 SIGTERM 时，依次停止 HTTP 与流连接、清理会话订阅、关闭数据库。
+升级会应用数据库迁移。需要回滚到较旧的服务版本时，使用该版本兼容的数据库备份。
+
+从 `034_oidc_member_auth` 或已应用 `035_release_uncertain_drafts` 至
+`038_usage_entry_identity` 的主线数据库升级时，服务按清单补齐主线迁移，再执行
+`039_oidc_member_onboarding`、`040_member_cookie_sessions`、`041_update_kit_oidc_login_flows_149cd0ec`、
+`042_admin_oidc_ownership`。
+如果数据库已执行旧 `feat/login` 的登录迁移，服务识别原记录，只补齐缺失的主线和登录迁移。已有成员 ID、密码摘要、用户组和登录会话继续使用。
+
 ## 常用配置
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `PORT` | `8787` | HTTP 端口 |
 | `ADMIN_TOKEN` | 空 | 管理端 bearer token。留空使用平台注入；生产入口拒绝占位值 `change-me` |
-| `KIT_ADMIN_TOKENS` | 空 | 追加 `token:admin` / `token:auditor`，逗号分隔 |
+| `KIT_ADMIN_TOKENS` | 空 | 按逗号追加裸令牌或 `token:admin`。升级前以 `token:auditor` 生效的旧令牌停用 |
 | `BAILIAN_API_KEY` | 空 | 百炼凭据，仅存在于服务端 |
 | `BAILIAN_BASE_URL` / `BAILIAN_WORKSPACE_ID` | 空 | 二选一，用于定位 workspace |
 | `KIT_GATEWAY` | `auto` | `auto` 有凭据走 SDK、否则 mock；也可显式 `mock` / `sdk` |
-| `KIT_OIDC_ISSUER` | 空 | Keycloak Realm issuer，形如 `https://sso.example.com/realms/kit` |
-| `KIT_OIDC_CLIENT_ID` | 空 | Web 的公开 OIDC 客户端 ID |
-| `KIT_OIDC_AUDIENCE` | 空 | Kit API 的 access token audience，须与 Web 客户端 ID 不同 |
-| `KIT_KEYCLOAK_USERS_URL` | 按 issuer 生成 | Console 创建用户页使用的 Keycloak 用户管理页完整链接。可覆盖独立管理域名及路径 |
+| `KIT_SESSION_COOKIE_SAME_SITE` | `lax` | 同站网页或反向代理使用默认值。跨站部署可设 `none`，须使用 HTTPS，并在 `KIT_CORS_ORIGINS` 显式登记 HTTPS 网页来源。浏览器禁用第三方 Cookie 时使用同站代理 |
+| `KIT_SESSION_COOKIE_NAME` | 按部署地址派生 | 同域多实例可分别指定名称。按 API 路径前缀限定 Cookie；需要隔离信任边界的实例部署到不同主机名 |
+| `KIT_OIDC_ISSUER` | 本地开发联动时自动设置 | 必填。Keycloak Realm issuer，形如 `https://sso.example.com/realms/kit` |
+| `KIT_OIDC_CLIENT_ID` | 本地开发联动时自动设置 | 必填。在 Keycloak 登记的 OIDC 客户端 ID |
+| `KIT_OIDC_CLIENT_TYPE` | `public` | `public` 由网页使用 PKCE 换令牌，`confidential` 由 Kit 后端用客户端密钥和 PKCE 换令牌 |
+| `KIT_OIDC_CLIENT_SECRET` | 空 | 机密模式必填，由服务端环境注入 Keycloak 客户端的当前密钥 |
+| `KIT_OIDC_REDIRECT_URIS` | 空 | 机密模式必填。填写该客户端已登记的网页回调地址，逗号分隔，每项包含协议、主机、端口及路径 |
+| `KIT_OIDC_PAR_ENABLED` | `false` | 仅机密模式读取。设为 `true` 时，Kit Server 发起登录时向 Keycloak 提交 PAR |
+| `KIT_OIDC_AUDIENCE` | 本地开发联动时自动设置 | 必填。Kit API 的 access token audience，须与 Web 客户端 ID 不同 |
+| `KIT_OIDC_LEGACY_UNBINDS_REVIEWED` | `false` | 核对旧库解绑历史并确认相关企业身份已撤权后设为 `true`，恢复未绑定身份的自助入驻 |
+| `KIT_KEYCLOAK_USERS_URL` | 按 issuer 生成 | Keycloak Realm 用户管理页的完整链接，供 Console 创建用户页和成员列表的「企业登录详情」使用 |
+| `KIT_KEYCLOAK_ADMIN_API_URL` | 按 issuer 生成 | Kit Server 读取当前 Realm 用户状态和组成员关系的 Admin REST API 根地址。如管理 API 单独部署，可指定同一 Realm 的 `https://sso-admin.example.com/admin/realms/kit` |
 | `KIT_KEYCLOAK_HOME` | 按需下载官方发行包 | 可指定已解压的 Keycloak 目录，相对路径以仓库根为基准 |
 | `KIT_KEYCLOAK_JAVA_HOME` | 优先复用兼容 Java | 可指定 Java 路径。`JAVA_HOME` 与 `PATH` 均无兼容 Java 时下载本地 Temurin 21 |
 | `KIT_KEYCLOAK_ADMIN_FILE` | `.scratch/keycloak-bootstrap-admin.json` | 本地管理员 JSON，字段为 `username` 与 `password`。已有本地实例可指向现有管理员文件 |
@@ -104,8 +122,9 @@ docker run --rm --name kit-keycloak \
 issuer。部署说明见 [Keycloak Docker 快速开始](https://www.keycloak.org/getting-started/getting-started-docker)
 和 [生产配置](https://www.keycloak.org/server/configuration-production)。
 
-1. 创建 `kit` Realm 和 `kit-web` OpenID Connect 客户端。关闭 Client authentication，
-   启用 Standard flow 和 PKCE S256，关闭 Direct access grants 与 Implicit flow。
+1. 创建或选用 Realm 和 OpenID Connect 客户端，启用 Standard flow 和 PKCE S256。
+   公开客户端关闭 Client authentication，机密客户端开启并使用 Client ID and Secret。
+   关闭 Direct access grants 与 Implicit flow。
 2. 客户端的 Valid redirect URIs 填写体验页的准确地址，含路径，省略查询和片段。浏览器体验页按实际源登记，
    本地默认同时包含 `http://127.0.0.1:5173/` 和 `http://localhost:5173/`。桌面安装包固定为
    `http://127.0.0.1:47321/`。Web Origins 填写对应源，安装包是 `http://127.0.0.1:47321`。
@@ -122,18 +141,118 @@ issuer。部署说明见 [Keycloak Docker 快速开始](https://www.keycloak.org
    ```
 
    issuer 须与 Keycloak 的 discovery 文档和令牌 `iss` 精确一致。HTTP 仅支持回环地址。
-5. 在 Kit Console 的「创建用户」中填写 Keycloak Users 页中的用户 ID（默认 `sub`），
-   一次提交即可创建成员并绑定。已有成员可在成员列表选择「企业绑定」。绑定后该成员可以从体验页选择「企业登录」，
-   使用绑定完成后签发的令牌。成员也可以直接使用 Kit 用户名和密码登录。
+5. 在目标 Realm 创建员工账号后，让员工在体验页选择「企业登录」。首次登录时输入已有 Kit
+   账号密码可沿用原有会话和额度，点击「跳过」会创建仅支持 SSO 的独立成员。已有绑定的员工直接进入体验页。
 
-创建用户页的 Keycloak 链接默认沿用 `KIT_OIDC_ISSUER` 的域名、端口和路径前缀，打开对应 Realm 的用户管理页。
+在 Console 成员列表点击「企业登录详情」，或点击创建用户页中的 Keycloak 链接，都会原样打开
+`auth.oidc.adminUsersUrl` 指定的 Realm 用户管理页。默认地址沿用 `KIT_OIDC_ISSUER` 的域名、端口和路径前缀。
 如果 Keycloak 配置了独立管理域名或管理入口，在 Kit Server 设置 `KIT_KEYCLOAK_USERS_URL` 指向完整用户管理页，例如
 `"https://sso-admin.example.com/admin/master/console/#/kit/users"`。在 `.env.development` 或 `.env.production` 中用引号保留 `#` 后的路由。
 
-升级已有部署时，原有登录方式开关不再生效。员工端固定提供成员密码和企业登录，受保护的数据面请求均须携带有效成员凭据。
+机密客户端沿用已登记的**网页回调地址**。例如网页在 `https://chat.example.com/kit/`，
+为 Kit Server 增加以下配置，并从 Keycloak 客户端 Credentials 页获取密钥，通过环境注入
+`KIT_OIDC_CLIENT_SECRET`。若同时使用 React 和 Vue，把两个实际回调地址分别登记到 Keycloak 和 Kit。
 
-员工退出只结束本次 Kit 登录，Keycloak SSO 会话继续有效。接入钉钉或飞书时，在 Keycloak
-配置上游身份代理并将上游账号关联到已绑定的 Realm 用户，Kit 侧继续校验同一 issuer 和 subject。
+```dotenv
+KIT_OIDC_CLIENT_TYPE=confidential
+KIT_OIDC_REDIRECT_URIS=https://chat.example.com/kit/
+```
+
+网页向 Kit 的 `oidc/start` 发起登录，Keycloak 登录成功后仍返回该网页。网页将授权码交给
+`oidc/complete`，Kit 用 `client_secret_basic` 和 PKCE 向配置好的 Realm 换令牌。
+机密登录需要 Keycloak 返回 RS256 签名的 ID Token，受众只包含 `KIT_OIDC_CLIENT_ID`。
+Kit 核对本次登录的 `nonce`，并确认 ID Token 和 Access Token 对应同一个用户。
+首次建号的资料优先取自 ID Token，缺失时从同一 Realm 的 UserInfo 补齐。
+需要返回用户名、显示名或邮箱时，可在 Keycloak 客户端关联相应的默认 `profile`、`email` scopes，
+并在映射中启用允许返回的字段。Kit 只采用已验证的邮箱。
+升级时，尚未换码的机密登录须重新发起。
+客户要求 [PAR](https://www.rfc-editor.org/rfc/rfc9126.html) 时，为 Kit Server 设置
+`KIT_OIDC_PAR_ENABLED=true`，并使用支持 PAR 的体验页版本。Kit 从 Realm 的 OIDC 发现文档读取同一
+Realm 下的 `pushed_authorization_request_endpoint`，用相同的客户端密钥提交授权参数。
+启用后，只有 PAR 成功才返回跳转地址。端点缺失或客户端认证失败会在发起登录时返回错误。
+Keycloak 报客户端认证失败时，核对 Client authentication、客户端 ID、密钥及其轮换时间。
+跨域访问时，在 `KIT_CORS_ORIGINS` 中登记网页来源，并按上表配置 Cookie。
+
+Kit Server 固定同时开放企业登录和 Kit 密码登录。旧开关 `KIT_KEYCLOAK_ENABLED` 和 `KIT_OIDC_PASSWORD_LOGIN` 已退役。
+历史配置 `KIT_AUTH_MODE=member` 按 `oidc` 运行，`anonymous` 会导致启动失败。
+Console 成员列表的「绑定状态」列展示各成员在当前 Realm 的绑定情况。
+管理员可在已绑定成员的操作栏点击「解除绑定」，确认后该企业身份的 Kit 访问立即撤销。
+恢复时，管理员核实目标成员和当前 Realm 的 `sub`，调用
+`PUT /api/admin/members/:memberId/oidc-binding`，请求体为 `{"sub":"<Keycloak 用户 ID>"}`，
+再让员工重新发起企业登录。
+
+网页通过 Kit HttpOnly Cookie 使用成员接口，刷新通过 `GET /api/kit/auth/me` 恢复。
+新会话空闲 12 小时或登录满 7 天时到期。管理员解绑会撤销相应企业绑定建立的会话；
+同一成员通过密码建立的会话可以继续使用。只在 Keycloak 退出或禁用用户时，既有 Kit 会话独立到期。
+
+使用 Kit SDK 的脚本可以继续使用账密登录返回的 Kit Bearer。公开客户端部署中，原先直接传企业令牌的集成，
+应先携带企业 Bearer 调用 `POST /api/kit/auth/oidc/exchange`，后续业务请求使用返回的 Kit Bearer。
+升级前的账密令牌保留原有效期，浏览器升级后重新登录一次。
+
+员工退出结束本次 Kit 登录。再次点击「企业登录」时，即使已有 Keycloak SSO 会话也会要求重新验证。
+接入钉钉或飞书时，在 Keycloak 配置上游身份代理并将上游账号关联到已绑定的 Realm 用户，
+Kit 侧继续校验同一 issuer 和 subject。
+
+### Console 企业登录
+
+在现有的机密客户端登记 Console 的精确回调地址，同时保留员工端的回调列表。创建管理员和用户两个
+Keycloak Group，并为该 Client 配置 [Group Membership mapper](https://www.keycloak.org/admin-api/protocol-mappers#group-membership)。
+将 Token Claim Name 设为 `groups`，开启 Full group path 和 Add to access token。
+在同一客户端启用 Service accounts roles，并为服务账号分配 `realm-management` 的只读 `view-users` 角色。
+若客户端限制角色范围，在该客户端的角色范围映射中纳入同一角色。令牌的 `sub` 使用 Keycloak 用户 ID。
+Keycloak 启用 Admin API audience 检查时，为该客户端添加可选 scope
+[`kc-admin-api`](https://www.keycloak.org/docs/26.8.2/upgrading/)，
+由 Kit 服务账号换票时申请。
+Kit Server 需要能访问 Keycloak 的 Admin REST API，默认使用 issuer 对应的 `/admin/realms/<realm>`。
+
+按部署实际地址和组路径配置以下三项，并将 Console 来源加入 `KIT_CORS_ORIGINS`。
+
+```dotenv
+KIT_OIDC_ADMIN_GROUP=/kit-admins
+KIT_OIDC_USER_GROUP=/kit-users
+KIT_OIDC_ADMIN_REDIRECT_URI=https://console.example.com/
+```
+
+重启后，`GET /api/config` 提供 `adminAuth`，Console 显示「企业登录」。
+无组账号和用户组账号可走员工端企业登录及既有成员绑定。管理端企业登录要求管理员组。
+需要同时使用两端的管理员账号加入两组。员工端 Kit 密码登录继续可用。
+现有管理 Bearer 可继续调用 API。要使旧管理凭据失效，从服务端配置撤下对应令牌并重启。
+跨站部署使用 HTTPS，并按部署来源设置 `KIT_SESSION_COOKIE_SAME_SITE=none`。
+管理端 Cookie 作用域为服务前缀下的 `/api/admin`。新会话在空闲 12 小时或登录满 7 天时到期，
+前台操作续空闲期限。Kit 在登录时读取账号状态和管理员组，复核结果最多使用 60 秒。此后管理请求、
+续期和已有流会重新检查。移除管理员组、停用或删除用户会在复核时撤销管理会话。
+暂时无法访问 Keycloak 管理接口时，需复核的管理请求返回可重试的 502，仍可主动退出。
+退出 Console 会撤销本次 Kit 管理会话，再次点击「企业登录」时要求 Keycloak 重新验证。
+从迁移 043 及更早版本升级后，现有 Console 企业登录会话需要重新登录一次。
+
+#### 迁移旧管理主体
+
+使用企业账号以管理员身份登录 Console，在「系统 → 成员管理」点击「迁移旧管理员数据」。
+填入旧管理员 Token 的完整值。Console 在浏览器中计算旧管理员主体，服务端根据当前企业管理员会话确定接手账号。
+核对草稿、已结束的操作和历史审计范围后，点击「确认迁移」。部署管理员可以通过以下 API 流程指定接手账号。
+
+预览和确认都会向 Keycloak 核对接手账号是否存在、启用且属于管理员组。资格不足返回 403，Keycloak 暂时无法复核
+返回可重试的 502。复核失败时数据仍归原主体，恢复资格后可在确认令牌到期前重试。
+
+1. 用旧令牌调用 `GET /api/admin/identity` 取得原 `subject`。核对其草稿与操作的归属，
+   并从配置对应的 Keycloak Realm 确认目标管理员的 `sub`。
+2. 用管理员身份调用 `POST /api/admin/legacy-ownership/plan`，提交
+   `{"legacy_subject":"<旧 subject>","keycloak_sub":"<目标 sub>"}`。
+   核对返回的目标主体、`draft_ids`、`operation_ids` 与 `audit_count`。
+3. 由同一管理员显式确认后，调用 `POST /api/admin/legacy-ownership/apply`，提交同样的主体，
+   附加计划返回的 `plan_id` 和 `confirm_token`。内容变化或有操作待处理时返回 409，
+   处理后重新生成计划。一个旧主体只迁移一次。
+4. 目标账号登录 Console 后，打开原草稿并继续编辑时会绑定当前浏览器的清理凭证。迁移保留
+   Operation 结果、日志与原始审计主体。确认范围之后由旧 Bearer 新建的记录仍归旧主体。
+
+### 升级有历史解绑的旧库
+
+旧版解绑会删除绑定，审计只记录 Kit 成员 ID。数据库有这类历史审计时，Kit 暂停未绑定企业身份的
+自助绑定和建号，返回 `403 member_not_bound`。管理员可核实其 Keycloak 用户 ID 后使用现有成员绑定接口授权。
+
+恢复自助入驻前，根据历史绑定备份和 Keycloak 记录核对旧解绑，禁用仍需撤权的企业账号或撤掉其 Kit
+客户端访问权限，并确认已有的 access token 已失效。核对完成后为 Kit Server 设置
+`KIT_OIDC_LEGACY_UNBINDS_REVIEWED=true` 并重启。当前版本保留企业身份的解绑记录，仅管理员可恢复该身份的 Kit 绑定。
 
 ### 开发时联动启动
 
@@ -155,8 +274,8 @@ React 体验页默认使用 5173，Vue 体验页使用 5175。两端均登记 lo
 已有本地实例可在 `.env.development` 指定包含 `bin/kc.sh` 的 `KIT_KEYCLOAK_HOME`、回环 issuer 和
 `KIT_KEYCLOAK_ADMIN_FILE`，以便启动时查询和补齐资源。接入独立部署的 Keycloak 时，填写完整 OIDC 连接参数。
 
-Realm 就绪后以 `tsx watch` 启动 Kit Server。先在 Keycloak 创建员工账号，再在 Kit Console
-创建或编辑企业绑定。源码热重启只重启 Kit，退出开发命令会结束本次启动的 Keycloak 进程。
+Realm 就绪后以 `tsx watch` 启动 Kit Server。在 Keycloak 创建员工账号后即可体验首次登录。
+源码热重启只重启 Kit，退出开发命令会结束本次启动的 Keycloak 进程。
 
 ### 选择数据库
 
@@ -187,47 +306,63 @@ KIT_DATABASE_URL=postgresql://kit_user:password@127.0.0.1:5432/kit
 
 ### 维护表结构
 
-修改 [共享表结构](src/store/schema/definition.sql)。例如给 `kit_members` 加一个可空的 `remark TEXT`，
-在该表的声明里加上这一列，并从仓库根目录运行：
+当前表结构统一在[实体目录](src/entity/tables/)维护。表名、列属性、主键、索引、外键和检查约束以 TypeORM 装饰器声明。例如给成员表增加可空的备注字段，只需在 `KitMembersEntity` 添加以下属性。
+
+```ts
+@Column("text", { nullable: true })
+declare remark: string | null;
+```
+
+从仓库根目录运行 `pnpm dev server`。开发服务在启动和 Entity 文件保存后检查结构差异。上例的可空列会自动生成一个新版本并写入迁移清单，然后服务启动，在配置的开发库上应用该版本。相同结构再次保存或重启会沿用已登记的版本。新增表时，在 `src/entity/tables/index.ts` 登记实体类。
+
+提交前审核三库的升级步骤，将 Entity、迁移清单、版本快照和需要的显式步骤一起提交。可以运行以下命令校验这些文件。
 
 ```bash
-pnpm --filter @openagentpack/kit-server db:generate --name add_member_remark
 pnpm --filter @openagentpack/kit-server db:check
 ```
 
-开发时主动运行 `db:generate` 登记版本并查看三库 SQL。提交共享定义、更新后的迁移清单、
-版本快照和显式步骤。`db:check` 校验这些来源及其可生成的迁移。
-
-`schema/generated/` 是本地生成目录。构建、开发启动、类型检查、测试和 OpenAPI 生成都会先按已登记的
-版本渲染产物。也可以单独运行 `pnpm --filter @openagentpack/kit-server db:render` 查看 SQL。
-构建后的 `dist/schema/` 提供三库迁移 SQL 和结构快照。部署启动时，服务自动执行所选库待处理的
+构建、类型检查、测试和 OpenAPI 生成通过 `db:render` 核对已登记的版本，将三库产物写入本地的 `migrations/generated/`。缺少版本时这些命令会报告结构差异。
+可用 `pnpm --filter @openagentpack/kit-server db:entities` 只读核对实体声明和方言映射。
+构建后的 `dist/migrations/` 提供三库迁移 SQL 和结构快照。部署启动时，服务自动执行所选库待处理的
 迁移，并登记结果。
 
 新增表、可空列、带常量默认值的非空列和普通索引可由工具生成。
-改名、改类型、删除或回填旧数据时，给生成命令追加 `--steps <JSON 路径>`。JSON 的 `steps` 按顺序列出步骤。
+改名、改类型、删除或回填旧数据时，需要写明旧数据的处理方式。准备好步骤文件后运行 `pnpm --filter @openagentpack/kit-server db:generate --name <变更名> --steps <JSON 路径>`。JSON 的 `steps` 按顺序列出步骤。
 每步填写 `kind`（`ddl` 或 `data`）及 `sqlite`、`mysql`、`postgres` 三个 SQL 字段。
 MySQL 的每个 DDL 步骤只写一条原子语句。SQLite 需要重建被外键引用的表时，在 JSON 顶层设置
 `sqliteRebuild: true`，迁移将在提交前检查外键。
 
-三库按 [迁移清单](src/store/schema/manifest.json) 的条目顺序执行。原有 36 条在
-[history/](src/store/schema/history) 中逐条保存。生成命令会将新版本追加到同一份清单，并在
-[versions/](src/store/schema/versions) 保存版本快照和显式步骤。新库从 `001_init` 回放历史，
-已有库从各自的迁移记录接续。
+三库按 [迁移清单](src/store/migration-manifest.json) 的条目顺序执行。原有 36 条在
+[history/](src/store/migrations/history) 中逐条保存。生成命令会将新版本追加到同一份清单，并在
+[versions/](src/store/migrations/versions) 保存版本快照和显式步骤。Store 在迁移锁下识别全新空库，通过 TypeORM 的方言驱动根据当前 Entity 元数据建表、写入产品初始数据，并登记已覆盖的版本。
+已有库根据已完成的迁移 ID 逐版升级，数据回填或转换使用对应的历史步骤。产品初始数据变更时，同时更新空库的初始记录和旧库的数据迁移。
+
+每张业务表在 `src/entity/tables/` 中有一个手写的 `@Entity` 类，列类型、可空性、主键和默认值写在对应属性的 TypeORM 装饰器上。JSON 文本列保留字符串属性。Store 将这些类直接注册为 TypeORM DataSource 的实体。每个连接独立解析列的物理类型、长度和排序规则；MySQL 保留生成列、前缀索引和表级排序规则。SQLite 复用 `node:sqlite` 连接，MySQL 和 PostgreSQL 复用已有池。
+业务 Service 通过 Store 提供的 TypeORM EntityManager 访问实体。分页、统计和带条件的更新使用 QueryBuilder，同一事务内的操作共用连接。
+TypeORM 的 `synchronize` 和 `migrationsRun` 均关闭。
 
 ## 代码结构
 
 ```text
-src/app.ts          Hono 应用与中间件装配
+src/app.ts          Nest 应用工厂
 src/bin.ts          进程入口
 src/config.ts       环境变量解析与校验
-src/routes/         数据面与控制面 HTTP 路由
-src/services/       业务编排、plan/确认、审计、采集与删除
-src/gateway/        Provider 适配与脱敏投影
-src/store/          共享 Store 与 SQLite / MySQL / PostgreSQL 适配
-src/identity/       成员与管理员身份
+src/controller/     管理端、员工端及公开端点，按业务组织路由 Schema 与响应映射
+src/http/           共享请求管线、路由装饰器、SSE 传输与 OpenAPI 生成
+src/service/admin/  管理端用例，如目录管理、成员管理与资源发布
+src/service/staff/  员工端用例，如已上架智能体查询与本人会话操作
+src/service/shared/ 跨用例共用的业务类和规则，如附件挂载、会话状态推导、限额与确认闸门
+src/entity/         一表一类的实体定义与三库 TypeORM 映射
+src/store/          三库连接、SQL 执行、实体查询、事务与迁移
+src/gateway/        bailian/ 和 mock/ 实现 Provider，shared/ 维护共享转换与 YAML 发布适配
+src/module/         Nest 与 Express 应用、Controller 注册、配置与服务依赖装配
+src/utils/          注入令牌、密码与签名、UTC 日期、事件缓存、限流和指标
 tests/              路由、Gateway 合同、服务与恢复场景
-openapi.json        由路由声明生成，供文档站同步
+openapi.json        由 Controller 元数据与 Zod Schema 生成，供文档站同步
 ```
+
+业务调用从 Controller 进入 Service。Service 通过实体读写数据，在业务操作中划定事务。会话索引、审计、模版版本和额度计量等共用能力位于 `service/shared/`。
+Nest 使用 `@Inject(StoreDatabase)` 提供同一数据库实例，远端访问经 Gateway。
 
 ## 验证
 

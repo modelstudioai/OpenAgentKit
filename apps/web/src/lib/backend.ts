@@ -2,6 +2,19 @@ import { KitError, PROTOCOL_VERSION, PROTOCOL_VERSION_HEADER } from "@openagentk
 import { type ClientOperations, createKitClient, type KitClient } from "@openagentkit/sdk/providers/kit";
 import type { RequestClient } from "@openagentkit/sdk/request";
 
+/** 旧服务的密码登录 401 缺少 message_key，沿用两端现有的本地化词条。 */
+function mapPasswordLoginError(error: unknown): never {
+	if (!(error instanceof KitError) || error.status !== 401 || error.code !== "unauthorized" || error.messageKey)
+		throw error;
+	throw new KitError(error.code, error.message, {
+		details: error.details,
+		messageKey: "serverErrors.invalidCredentials",
+		messageParams: error.messageParams,
+		retryable: error.retryable,
+		status: error.status,
+	});
+}
+
 /** Demo configuration only. An external frontend replaces these paths and response mappings for its own backend. */
 export function createExampleClient(request: RequestClient): KitClient {
 	const headers = { [PROTOCOL_VERSION_HEADER]: PROTOCOL_VERSION };
@@ -19,7 +32,44 @@ export function createExampleClient(request: RequestClient): KitClient {
 		...(value === undefined ? {} : { body: JSON.stringify(value) }),
 	});
 	const data = async <T>(response: Response): Promise<T> => (await response.json()).data as T;
+	const oidcRequest = (endpoint: string, input: unknown) => ({
+		path: `/api/kit/auth/oidc/${endpoint}`,
+		init: { ...body("POST", input), credentials: "include" as const, headers: { ...json, "X-Kit-Session": "cookie" } },
+	});
 	const operations: ClientOperations = {
+		"auth.startOidc": { buildRequest: ([input]) => oidcRequest("start", input), mapResponse: data },
+		"auth.completeOidc": { buildRequest: ([input]) => oidcRequest("complete", input), mapResponse: data },
+		"auth.completeConfidentialOidcOnboarding": {
+			buildRequest: ([input]) => oidcRequest("onboarding", input),
+			mapResponse: data,
+		},
+		"auth.cancelOidc": { buildRequest: ([input]) => oidcRequest("cancel", input), mapResponse: () => undefined },
+		"auth.loginWithCookie": {
+			buildRequest: ([input]) => ({
+				path: "/api/kit/auth/login",
+				init: { ...body("POST", input), credentials: "include", headers: { ...json, "X-Kit-Session": "cookie" } },
+			}),
+			mapResponse: data,
+		},
+		"auth.exchangeOidcWithCookie": {
+			buildRequest: ([token]) => ({
+				path: "/api/kit/auth/oidc/exchange",
+				init: {
+					method: "POST",
+					credentials: "include",
+					headers: { ...headers, Authorization: `Bearer ${token}`, "X-Kit-Session": "cookie" },
+				},
+			}),
+			mapResponse: data,
+		},
+		"auth.activity": {
+			buildRequest: () => ({ path: "/api/kit/auth/activity", init: body("POST") }),
+			mapResponse: data,
+		},
+		"auth.completeOidcOnboarding": {
+			buildRequest: ([input]) => ({ path: "/api/kit/auth/oidc/onboarding", init: body("POST", input) }),
+			mapResponse: data,
+		},
 		"auth.login": {
 			buildRequest: ([input]) => ({ path: "/api/kit/auth/login", init: body("POST", input) }),
 			mapResponse: data,
@@ -118,29 +168,13 @@ export function createExampleClient(request: RequestClient): KitClient {
 		},
 	};
 	const client = createKitClient({ request, operations });
+	const cookieLogin = client.auth.loginWithCookie;
 	return {
 		...client,
 		auth: {
 			...client.auth,
-			login: (...args) =>
-				client.auth.login(...args).catch((error: unknown) => {
-					if (
-						!(error instanceof KitError) ||
-						error.status !== 401 ||
-						error.code !== "unauthorized" ||
-						error.messageKey
-					) {
-						throw error;
-					}
-					// 旧版 Kit Server 的登录 401 缺少 message_key，补齐后沿用现有本地化。
-					throw new KitError(error.code, error.message, {
-						details: error.details,
-						messageKey: "serverErrors.invalidCredentials",
-						messageParams: error.messageParams,
-						retryable: error.retryable,
-						status: error.status,
-					});
-				}),
+			login: (...args) => client.auth.login(...args).catch(mapPasswordLoginError),
+			loginWithCookie: cookieLogin && ((...args) => cookieLogin(...args).catch(mapPasswordLoginError)),
 		},
 	};
 }

@@ -8,10 +8,11 @@ import {
 	type TemplateView,
 } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createApp } from "../src/app.ts";
-import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
-import { routeTestConfig } from "./helpers/route-subject.ts";
+import { historicalSqlite } from "./helpers/historical-sqlite.ts";
+import { createTestApp as createApp } from "./helpers/http.ts";
+import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
+import { createKitServices } from "./helpers/services.ts";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -22,18 +23,18 @@ afterEach(() => {
 const selected = { remote_agent_id: "agent_mock_assistant", remote_environment_id: "env_mock_analysis" };
 const headers = { authorization: "Bearer template-admin", "content-type": "application/json" };
 
-function setup() {
+async function setup(initialise?: (dataDir: string) => void) {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-template-versions-"));
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
+	initialise?.(dataDir);
 	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "template-admin",
-		KIT_ADMIN_TOKENS: "auditor:auditor",
 		KIT_RATE_LIMIT_RPS: "0",
 	});
-	function reopen() {
-		const db = openDatabase(dataDir);
+	async function reopen() {
+		const db = await openDatabase(dataDir);
 		cleanup.push(() => {
 			if (db.isOpen) db.close();
 		});
@@ -93,18 +94,18 @@ function setup() {
 		}
 		return { app, db, services, save, edit, edited, publish, history, write };
 	}
-	return { ...reopen(), reopen };
+	return { ...(await reopen()), reopen };
 }
 
 describe("模版版本", () => {
 	it("默认环境配置可保存上架；从显式环境应用默认环境历史时清除覆盖，员工新会话不传环境 ID", async () => {
-		const { app, services, save, edited, publish, history, reopen, write } = setup();
+		const { app, services, save, edited, publish, history, reopen, write } = await setup();
 		const environments = vi
 			.spyOn(services.gateway, "listRemoteEnvironments")
 			.mockRejectedValue(new Error("环境目录暂不可用"));
 		const first = await save({ remote_environment_id: undefined, agent_version: 1 });
 		for (const key of ["remote_environment_id", "remote_environment_name"]) expect(first).not.toHaveProperty(key);
-		const persisted = await reopen().services.templates.get(first.template_id);
+		const persisted = await (await reopen()).services.templates.get(first.template_id);
 		expect(persisted).toEqual(first);
 		expect((await services.templates.list({ limit: 20 })).data[0]).toEqual(first);
 		const entry = await publish(first);
@@ -114,7 +115,7 @@ describe("模版版本", () => {
 		const start = async () => {
 			const response = await app.request("/api/kit/sessions", {
 				method: "POST",
-				headers: { "content-type": "application/json", cookie: "kit_subject=default-env-employee" },
+				headers: { "content-type": "application/json", ...employeeHeaders("default-env-employee") },
 				body: JSON.stringify({ agent_slug: entry.slug }),
 			});
 			expect(response.status, await response.clone().text()).toBe(201);
@@ -158,7 +159,7 @@ describe("模版版本", () => {
 
 	// 历史版本保留完整的资源与展示快照；列表只返回当前版本，重启不丢失或重建版本。
 	it("新建为V1，连续编辑追加V2/V3而不改写历史配置", async () => {
-		const { services, save, edited, history, reopen } = setup();
+		const { services, save, edited, history, reopen } = await setup();
 		vi.useFakeTimers({ toFake: ["Date"] });
 		vi.setSystemTime(new Date("2026-10-30T01:00:00.000Z"));
 		const file = await services.files.upload("admin", { filename: "首版指南.md", bytes: new Uint8Array([1]) });
@@ -213,7 +214,7 @@ describe("模版版本", () => {
 		expect(history(first.template_id).slice(0, 2)).toEqual(twoVersions);
 		expect(history(first.template_id).map((row) => row.version)).toEqual([1, 2, 3]);
 		expect((await services.templates.list({ limit: 10 })).data).toEqual([third]);
-		const restarted = reopen();
+		const restarted = await reopen();
 		expect(await restarted.services.templates.get(first.template_id)).toEqual(third);
 		expect(restarted.history(first.template_id)).toEqual(history(first.template_id));
 		await restarted.publish(third);
@@ -254,7 +255,7 @@ describe("模版版本", () => {
 
 	// 独立版本列表须保留每版名称，版本号游标不因后续编辑而重复或跳过较早快照。
 	it("历史列表倒序分页，新增版本不干扰游标，摘要与详情仅供管理员身份读取", async () => {
-		const { app, services, save, edited } = setup();
+		const { app, services, save, edited } = await setup();
 		let template = await save({ name: "历史名称 1" });
 		for (let version = 2; version <= 4; version += 1)
 			template = await edited(template, { name: `历史名称 ${version}` });
@@ -280,9 +281,8 @@ describe("模版版本", () => {
 				expect.objectContaining({ version: 1, name: "历史名称 1", created_at: template.created_at }),
 			],
 		});
-		const auditor = { authorization: "Bearer auditor" };
 		for (const url of [path, `${path}/1`]) {
-			const read = await app.request(url, { headers: auditor });
+			const read = await app.request(url, { headers });
 			expect(read.status).toBe(200);
 			expect(read.headers.get("cache-control")).toBe("no-store");
 			expect((await app.request(url)).status).toBe(401);
@@ -292,7 +292,7 @@ describe("模版版本", () => {
 
 	// 游标不可跨模版复用，非法边界不能落到错误版本；不存在的版本不返回当前配置。
 	it("拒绝跨模版或无效游标及非法版本，缺失模版和历史版本返回404", async () => {
-		const { app, save, edited } = setup();
+		const { app, save, edited } = await setup();
 		const first = await save();
 		await edited(first, { name: "第二版" });
 		const other = await save({
@@ -328,59 +328,63 @@ describe("模版版本", () => {
 
 	// 从真实018之前的列形状升级，已有模版和来源关联仍有效，V1快照只补一次。
 	it("旧模版迁移为V1，保留完整配置和现有上架关联", async () => {
-		const { save, publish, db, reopen } = setup();
-		const template = await save({ description: "迁移前配置", vault_ids: ["vlt_mock_1"] });
-		const catalog = await publish(template);
-		db.prepare("UPDATE kit_templates SET config_json=json_remove(config_json,'$.category') WHERE template_id=?").run(
-			template.template_id,
-		);
-		const original = db
-			.prepare("SELECT config_json,created_at FROM kit_templates WHERE template_id=?")
-			.get(template.template_id);
-		// 新架构用 CHECK(version>0) 约束，SQLite 拒绝 DROP COLUMN：按 037 后形状整表重建去掉该列再触发重放。
-		db.exec(`PRAGMA foreign_keys=OFF;
-			DROP TABLE kit_template_versions;
-			CREATE TABLE kit_templates_legacy (
-				"template_id" TEXT,
-				"name" TEXT NOT NULL,
-				"remote_agent_id" TEXT NOT NULL,
-				"remote_agent_name" TEXT NOT NULL,
-				"config_json" TEXT NOT NULL,
-				"created_at" TEXT NOT NULL,
-				"deleted_at" TEXT,
-				PRIMARY KEY ("template_id")
-			);
-			INSERT INTO kit_templates_legacy ("template_id","name","remote_agent_id","remote_agent_name","config_json","created_at","deleted_at")
-				SELECT "template_id","name","remote_agent_id","remote_agent_name","config_json","created_at","deleted_at" FROM kit_templates;
-			DROP TABLE kit_templates;
-			ALTER TABLE kit_templates_legacy RENAME TO kit_templates;
-			CREATE INDEX "idx_templates_created" ON "kit_templates" ("created_at","template_id");
-			CREATE UNIQUE INDEX "idx_kit_templates_name_active" ON "kit_templates" ("name") WHERE deleted_at IS NULL;
-			PRAGMA foreign_keys=ON;
-			DELETE FROM _kit_migrations WHERE id='018_template_versions';`);
-		db.close();
-		const upgraded = reopen();
-		expect(await upgraded.services.templates.get(template.template_id)).toMatchObject({
-			version: 1,
-			category: "general",
-			updated_at: template.created_at,
+		const templateId = "template_legacy";
+		const catalogId = "catalog_legacy";
+		const createdAt = "2026-10-20T09:00:00.000Z";
+		const config = {
+			...selected,
+			name: "旧模版",
+			remote_agent_name: "旧助手",
 			description: "迁移前配置",
 			vault_ids: ["vlt_mock_1"],
-			listing: { catalog_id: catalog.id, status: "listed" },
+		};
+		const original = { config_json: JSON.stringify(config), created_at: createdAt };
+		const upgraded = await setup((dataDir) => {
+			const legacy = historicalSqlite(dataDir, "017_template_listings");
+			try {
+				legacy
+					.prepare(
+						"INSERT INTO kit_templates (template_id, name, remote_agent_id, remote_agent_name, config_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+					)
+					.run(
+						templateId,
+						config.name,
+						config.remote_agent_id,
+						config.remote_agent_name,
+						original.config_json,
+						createdAt,
+					);
+				legacy
+					.prepare(
+						"INSERT INTO catalog_agents (id, slug, display_name, remote_agent_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+					)
+					.run(catalogId, "legacy-template", config.name, config.remote_agent_id, "listed", createdAt, createdAt);
+				legacy
+					.prepare("INSERT INTO kit_template_listings (template_id, catalog_id) VALUES (?, ?)")
+					.run(templateId, catalogId);
+			} finally {
+				legacy.close();
+			}
 		});
-		expect(upgraded.history(template.template_id)).toMatchObject([{ version: 1, ...original }]);
+		expect(await upgraded.services.templates.get(templateId)).toMatchObject({
+			version: 1,
+			category: "general",
+			updated_at: createdAt,
+			description: "迁移前配置",
+			vault_ids: ["vlt_mock_1"],
+			listing: { catalog_id: catalogId, status: "listed" },
+		});
+		expect(upgraded.history(templateId)).toMatchObject([{ version: 1, ...original }]);
 		expect((await upgraded.services.templates.list({ limit: 20 })).data[0]?.category).toBe("general");
-		expect((await upgraded.services.templates.versions(template.template_id, { limit: 20 })).data[0]?.category).toBe(
-			"general",
-		);
-		expect((await upgraded.services.templates.version(template.template_id, 1)).category).toBe("general");
-		expect(upgraded.history(template.template_id)[0]?.config).not.toHaveProperty("category");
-		expect(reopen().history(template.template_id)).toEqual(upgraded.history(template.template_id));
+		expect((await upgraded.services.templates.versions(templateId, { limit: 20 })).data[0]?.category).toBe("general");
+		expect((await upgraded.services.templates.version(templateId, 1)).category).toBe("general");
+		expect(upgraded.history(templateId)[0]?.config).not.toHaveProperty("category");
+		expect((await upgraded.reopen()).history(templateId)).toEqual(upgraded.history(templateId));
 	});
 
 	// 并发编辑必须拒绝旧基线，不能丢失胜出者的配置或产生空洞版本。
 	it("同一base_version并发保存仅成功一次，过期基线返回409", async () => {
-		const { save, edit, services, history } = setup();
+		const { save, edit, services, history } = await setup();
 		const template = await save();
 		const responses = await Promise.all([
 			edit(template, { description: "管理员甲" }),
@@ -398,7 +402,7 @@ describe("模版版本", () => {
 
 	// 已上架目录自动采用最新模版，但上架状态和运营字段保持；员工已有Session不被重新创建或换资源。
 	it("同步已上架条目，新员工会话使用最新配置，旧会话及运营字段保留", async () => {
-		const { app, services, save, publish, edited } = setup();
+		const { app, services, save, publish, edited } = await setup();
 		const oldFile = await services.gateway.uploadFile({ filename: "v1.txt", bytes: new Uint8Array([1]) });
 		const newFile = await services.gateway.uploadFile({ filename: "v2.txt", bytes: new Uint8Array([2]) });
 		const first = await save({
@@ -421,7 +425,7 @@ describe("模版版本", () => {
 		const start = async () => {
 			const response = await app.request("/api/kit/sessions", {
 				method: "POST",
-				headers: { "content-type": "application/json", cookie: "kit_subject=template-employee" },
+				headers: { "content-type": "application/json", ...employeeHeaders("template-employee") },
 				body: JSON.stringify({ agent_slug: entry.slug }),
 			});
 			expect(response.status, await response.clone().text()).toBe(201);
@@ -498,7 +502,7 @@ describe("模版版本", () => {
 	it.each(["listed", "unlisted"] as const)(
 		"应用历史配置生成新版本，同步条目并保留 %s 状态；旧基线不能重复应用",
 		async (status) => {
-			const { app, services, save, publish, edit, edited, history } = setup();
+			const { app, services, save, publish, edit, edited, history } = await setup();
 			const file = await services.gateway.uploadFile({ filename: "历史指南.md", bytes: new Uint8Array([1]) });
 			const first = await save({
 				name: "历史模版名称",
@@ -567,7 +571,7 @@ describe("模版版本", () => {
 
 	// 未上架条目也同步当前配置，但不能通过编辑绕过上架状态；已发出的上架计划不能用于新版本。
 	it("未上架保持不可见，编辑使旧上架计划失效，展示名称按60字符同步", async () => {
-		const { services, save, publish, edited } = setup();
+		const { services, save, publish, edited } = await setup();
 		const first = await save();
 		const entry = await publish(first);
 		await services.catalog.setStatus(entry.slug, "unlisted");
@@ -592,7 +596,7 @@ describe("模版版本", () => {
 
 	// 名称冲突可能来自模板本身或关联目录；资源失效、任何同步失败均不留下部分版本或目录变更。
 	it("名称冲突、资源失效和目录同步失败全部回滚，不增加版本", async () => {
-		const { services, save, publish, edit, history } = setup();
+		const { services, save, publish, edit, history } = await setup();
 		const first = await save({ description: "保留内容" });
 		const entry = await publish(first);
 		const initial = await services.templates.get(first.template_id);

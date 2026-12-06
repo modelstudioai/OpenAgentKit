@@ -2,14 +2,14 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createApp } from "../src/app.ts";
-import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
-import { routeTestConfig } from "./helpers/route-subject.ts";
+import { createTestApp as createApp } from "./helpers/http.ts";
+import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
+import { createKitServices } from "./helpers/services.ts";
 
 const json = { "content-type": "application/json", "x-kit-protocol-version": "3.0.0" };
 
-function makeApp(env: Record<string, string> = {}) {
+async function makeApp(env: Record<string, string> = {}) {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-quota-"));
 	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
@@ -18,20 +18,20 @@ function makeApp(env: Record<string, string> = {}) {
 		KIT_ADMIN_TOKENS: "aud-token:auditor",
 		...env,
 	});
-	const services = createKitServices(config, openDatabase(dataDir));
+	const services = createKitServices(config, await openDatabase(dataDir));
 	return { app: createApp(services), services };
 }
 
 /** 上架一个 mock agent（数据面可见才能建会话/扣费）。 */
-async function listAgent(ctx: ReturnType<typeof makeApp>, slug: string, extra: Record<string, unknown> = {}) {
+async function listAgent(ctx: Awaited<ReturnType<typeof makeApp>>, slug: string, extra: Record<string, unknown> = {}) {
 	await ctx.services.catalog.upsert({ slug, display_name: slug, remote_agent_id: "agent_mock_assistant", ...extra });
 	await ctx.services.catalog.setStatus(slug, "listed");
 }
 
-async function createSession(ctx: ReturnType<typeof makeApp>, subject: string, slug = "assistant") {
+async function createSession(ctx: Awaited<ReturnType<typeof makeApp>>, subject: string, slug = "assistant") {
 	const res = await ctx.app.request("/api/kit/sessions", {
 		method: "POST",
-		headers: { ...json, cookie: `kit_subject=${subject}` },
+		headers: { ...json, ...employeeHeaders(subject) },
 		body: JSON.stringify({ agent_slug: slug }),
 	});
 	expect(res.status).toBe(201);
@@ -40,7 +40,7 @@ async function createSession(ctx: ReturnType<typeof makeApp>, subject: string, s
 }
 
 async function send(
-	ctx: ReturnType<typeof makeApp>,
+	ctx: Awaited<ReturnType<typeof makeApp>>,
 	subject: string,
 	sessionId: string,
 	text = "hi",
@@ -48,24 +48,22 @@ async function send(
 ) {
 	return ctx.app.request(`/api/kit/sessions/${sessionId}/messages`, {
 		method: "POST",
-		headers: { ...json, cookie: `kit_subject=${subject}` },
+		headers: { ...json, ...employeeHeaders(subject) },
 		body: JSON.stringify({ text, ...(clientId ? { client_message_id: clientId } : {}) }),
 	});
 }
 
 const admin = { authorization: "Bearer admin-token", ...json };
-const auditor = { authorization: "Bearer aud-token", ...json };
+const retired = { authorization: "Bearer aud-token", ...json };
 
 describe("Credits 配额与提额审批", () => {
 	it("默认政策 200/月；send 受理即扣费并进入 plaza 统计", async () => {
-		const ctx = makeApp();
+		const ctx = await makeApp();
 		await listAgent(ctx, "assistant");
 		const sessionId = await createSession(ctx, "alice");
 		expect((await send(ctx, "alice", sessionId)).status).toBe(202);
 
-		const quota = (await (
-			await ctx.app.request("/api/kit/quota", { headers: { cookie: "kit_subject=alice" } })
-		).json()) as {
+		const quota = (await (await ctx.app.request("/api/kit/quota", { headers: employeeHeaders("alice") })).json()) as {
 			data: {
 				used: number;
 				limit: number;
@@ -79,9 +77,7 @@ describe("Credits 配额与提额审批", () => {
 		expect(quota.data.remaining).toBe(199);
 		expect(quota.data.per_agent).toEqual([{ agent_slug: "assistant", turns: 1 }]);
 
-		const plaza = (await (
-			await ctx.app.request("/api/kit/plaza", { headers: { cookie: "kit_subject=alice" } })
-		).json()) as {
+		const plaza = (await (await ctx.app.request("/api/kit/plaza", { headers: employeeHeaders("alice") })).json()) as {
 			data: { agents: { slug: string; stats: { mine: boolean; turns_30d: number } }[]; popular: string[] };
 		};
 		expect(plaza.data.agents[0]?.stats).toMatchObject({ mine: true, turns_30d: 1 });
@@ -89,7 +85,7 @@ describe("Credits 配额与提额审批", () => {
 	});
 
 	it("override 生效：超限 403 quota_exceeded 且不写账本；client_message_id 重放不重复扣", async () => {
-		const ctx = makeApp();
+		const ctx = await makeApp();
 		await listAgent(ctx, "assistant");
 		const put = await ctx.app.request("/api/admin/quota/overrides/alice", {
 			method: "PUT",
@@ -108,9 +104,7 @@ describe("Credits 配额与提额审批", () => {
 		expect(body.error.code).toBe("quota_exceeded");
 		expect(body.error.details).toMatchObject({ used: 1, remaining: 0 });
 
-		const quota = (await (
-			await ctx.app.request("/api/kit/quota", { headers: { cookie: "kit_subject=alice" } })
-		).json()) as {
+		const quota = (await (await ctx.app.request("/api/kit/quota", { headers: employeeHeaders("alice") })).json()) as {
 			data: { used: number; override_limit: number };
 		};
 		expect(quota.data.used).toBe(1);
@@ -118,7 +112,7 @@ describe("Credits 配额与提额审批", () => {
 	});
 
 	it("加油包叠加当月额度；删除后回落；-1 不限量", async () => {
-		const ctx = makeApp();
+		const ctx = await makeApp();
 		await listAgent(ctx, "assistant");
 		await ctx.app.request("/api/admin/quota/overrides/alice", {
 			method: "PUT",
@@ -153,11 +147,11 @@ describe("Credits 配额与提额审批", () => {
 	});
 
 	it("申请生命周期：pending 唯一 → approve 必须二选一 → pack/override 两种生效 → reject 必须带理由", async () => {
-		const ctx = makeApp();
-		const cookie = { cookie: "kit_subject=alice" };
+		const ctx = await makeApp();
+		const subjectHeaders = employeeHeaders("alice");
 		const created = await ctx.app.request("/api/kit/quota/requests", {
 			method: "POST",
-			headers: { ...json, ...cookie },
+			headers: { ...json, ...subjectHeaders },
 			body: JSON.stringify({ requested_credits: 500, reason: "重度使用" }),
 		});
 		expect(created.status).toBe(201);
@@ -166,7 +160,7 @@ describe("Credits 配额与提额审批", () => {
 			(
 				await ctx.app.request("/api/kit/quota/requests", {
 					method: "POST",
-					headers: { ...json, ...cookie },
+					headers: { ...json, ...subjectHeaders },
 					body: JSON.stringify({ requested_credits: 1 }),
 				})
 			).status,
@@ -185,7 +179,7 @@ describe("Credits 配额与提额审批", () => {
 			body: JSON.stringify({ action: "approve", mode: "pack", granted_credits: 300 }),
 		});
 		expect(approved.status).toBe(200);
-		const quota = (await (await ctx.app.request("/api/kit/quota", { headers: cookie })).json()) as {
+		const quota = (await (await ctx.app.request("/api/kit/quota", { headers: subjectHeaders })).json()) as {
 			data: { packs: { credits: number }[]; pending_request: unknown };
 		};
 		expect(quota.data.packs.map((p) => p.credits)).toEqual([300]);
@@ -193,7 +187,7 @@ describe("Credits 配额与提额审批", () => {
 
 		const second = await ctx.app.request("/api/kit/quota/requests", {
 			method: "POST",
-			headers: { ...json, ...cookie },
+			headers: { ...json, ...subjectHeaders },
 			body: JSON.stringify({ requested_credits: 800 }),
 		});
 		const { data: req2 } = (await second.json()) as { data: { id: string } };
@@ -212,7 +206,7 @@ describe("Credits 配额与提额审批", () => {
 
 		const third = await ctx.app.request("/api/kit/quota/requests", {
 			method: "POST",
-			headers: { ...json, ...cookie },
+			headers: { ...json, ...subjectHeaders },
 			body: JSON.stringify({ requested_credits: 1000 }),
 		});
 		const { data: req3 } = (await third.json()) as { data: { id: string } };
@@ -227,15 +221,15 @@ describe("Credits 配额与提额审批", () => {
 		expect(overrides.data.find((o) => o.subject_id === "alice")?.monthly_credits).toBe(1000);
 	});
 
-	it("auditor 只读：写政策/override 被拒；读政策与用量放行", async () => {
-		const ctx = makeApp();
-		expect((await ctx.app.request("/api/admin/quota/policy", { headers: auditor })).status).toBe(200);
-		expect((await ctx.app.request("/api/admin/quota/usage", { headers: auditor })).status).toBe(200);
+	it("管理员可读政策与用量，停用的令牌不能写政策", async () => {
+		const ctx = await makeApp();
+		expect((await ctx.app.request("/api/admin/quota/policy", { headers: admin })).status).toBe(200);
+		expect((await ctx.app.request("/api/admin/quota/usage", { headers: admin })).status).toBe(200);
 		expect(
 			(
 				await ctx.app.request("/api/admin/quota/policy", {
 					method: "PUT",
-					headers: auditor,
+					headers: retired,
 					body: JSON.stringify({ monthly_credits: 1 }),
 				})
 			).status,
@@ -243,12 +237,12 @@ describe("Credits 配额与提额审批", () => {
 	});
 
 	it("广场视图：精选/分类/搜索/热门回退 ordering", async () => {
-		const ctx = makeApp();
+		const ctx = await makeApp();
 		await listAgent(ctx, "writer", { category: "writing", featured: true, ordering: 10 });
 		await listAgent(ctx, "coder", { category: "coding", ordering: 20 });
 		await listAgent(ctx, "generalist", { category: "general", ordering: 30 });
 		const get = async (qs = "") =>
-			(await (await ctx.app.request(`/api/kit/plaza${qs}`, { headers: { cookie: "kit_subject=bob" } })).json()) as {
+			(await (await ctx.app.request(`/api/kit/plaza${qs}`, { headers: employeeHeaders("bob") })).json()) as {
 				data: {
 					agents: { slug: string }[];
 					featured: string[];
@@ -271,15 +265,13 @@ describe("Credits 配额与提额审批", () => {
 	});
 
 	it("历史月加油包不计入当月余额（pack 仅其 month 内有效）", async () => {
-		const ctx = makeApp();
+		const ctx = await makeApp();
 		await ctx.services.catalog.upsert({
 			slug: "assistant",
 			display_name: "A",
 			remote_agent_id: "agent_mock_assistant",
 		});
-		const before = (await (
-			await ctx.app.request("/api/kit/quota", { headers: { cookie: "kit_subject=carol" } })
-		).json()) as {
+		const before = (await (await ctx.app.request("/api/kit/quota", { headers: employeeHeaders("carol") })).json()) as {
 			data: { packs: unknown[]; remaining: number };
 		};
 		expect(before.data.packs).toEqual([]);

@@ -1,3 +1,4 @@
+export * from "./admin-legacy-ownership.ts";
 export {
 	type AgentCapabilities,
 	AgentCapabilitiesSchema,
@@ -28,6 +29,10 @@ export {
 	type CatalogMemoryStore,
 	CatalogMemoryStoreSchema,
 	CatalogThemeSchema,
+	type ConfidentialOidcOnboardingRequest,
+	ConfidentialOidcOnboardingRequestSchema,
+	type CookieMemberAuthView,
+	CookieMemberAuthViewSchema,
 	type CreateMemberRequest,
 	CreateMemberRequestSchema,
 	type CreateMemberResponse,
@@ -56,6 +61,8 @@ export {
 	MemberLoginRequestSchema,
 	type MemberLoginResult,
 	MemberLoginResultSchema,
+	type MemberOidcOnboardingRequest,
+	MemberOidcOnboardingRequestSchema,
 	MemberPasswordSchema,
 	type MembersPage,
 	MembersPageSchema,
@@ -65,6 +72,14 @@ export {
 	MemberViewSchema,
 	type MessageFileAssociation,
 	MessageFileAssociationSchema,
+	type OidcCompleteRequest,
+	OidcCompleteRequestSchema,
+	type OidcCompleteView,
+	OidcCompleteViewSchema,
+	type OidcStartRequest,
+	OidcStartRequestSchema,
+	type OidcStartView,
+	OidcStartViewSchema,
 	type OperationView,
 	OperationViewSchema,
 	PageQuerySchema,
@@ -151,6 +166,8 @@ export {
 	DEFAULT_BRAND_PRODUCT_NAME,
 } from "./branding.ts";
 export {
+	type AdminAuthConfig,
+	AdminAuthConfigSchema,
 	isProtocolCompatible,
 	KitAuthConfigSchema,
 	type KitRuntimeConfig,

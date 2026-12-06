@@ -4,17 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CreateMemberRequestSchema, type CreateMemberResponse, type MembersPage } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it } from "vitest";
-import { createApp } from "../src/app.ts";
-import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { testConfig } from "./helpers/config.ts";
+import { createTestApp as createApp } from "./helpers/http.ts";
+import { createKitServices } from "./helpers/services.ts";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
 	for (const close of cleanup.splice(0).reverse()) close();
 });
 
-function makeApp() {
+async function makeApp() {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-members-"));
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
 	const config = testConfig({
@@ -23,23 +23,23 @@ function makeApp() {
 		ADMIN_TOKEN: "admin-token",
 		KIT_ADMIN_TOKENS: "audit-token:auditor",
 	});
-	const db = openDatabase(dataDir);
+	const db = await openDatabase(dataDir);
 	cleanup.push(() => db.close());
 	const services = createKitServices(config, db);
 	return { app: createApp(services), services, db, dataDir, config };
 }
 
 const admin = { authorization: "Bearer admin-token", "content-type": "application/json" };
-const auditor = { authorization: "Bearer audit-token", "content-type": "application/json" };
+const retired = { authorization: "Bearer audit-token", "content-type": "application/json" };
 const autoInput = { username: "alice", display_name: "Alice", auth_type: "local", password_mode: "auto" };
 
-function create(app: ReturnType<typeof makeApp>["app"], input: unknown = autoInput, headers = admin) {
+function create(app: Awaited<ReturnType<typeof makeApp>>["app"], input: unknown = autoInput, headers = admin) {
 	return app.request("/api/admin/members", { method: "POST", headers, body: JSON.stringify(input) });
 }
 
 describe("成员创建与凭据隔离", () => {
 	it("自动密码仅创建响应展示一次；数据库只存可验证的加盐派生值，目录与审计无密码", async () => {
-		const { app, services, db } = makeApp();
+		const { app, services, db } = await makeApp();
 		const input = { ...autoInput, username: " Alice ", display_name: " 艾丽丝 ", email: " alice@example.com " };
 		const response = await create(app, input);
 		expect(response.status).toBe(201);
@@ -78,22 +78,20 @@ describe("成员创建与凭据隔离", () => {
 	});
 
 	it("成员深链按 ID 读取公开资料，拒绝未认证访问并区分不存在的成员", async () => {
-		const { app } = makeApp();
+		const { app } = await makeApp();
 		const created = await create(app);
 		const { data } = (await created.json()) as CreateMemberResponse;
 		const path = `/api/admin/members/${data.member.member_id}`;
-		for (const headers of [admin, auditor]) {
-			const response = await app.request(path, { headers });
-			expect(response.status).toBe(200);
-			expect(response.headers.get("cache-control")).toBe("no-store");
-			expect(await response.json()).toEqual({ data: data.member });
-		}
+		const response = await app.request(path, { headers: admin });
+		expect(response.status).toBe(200);
+		expect(response.headers.get("cache-control")).toBe("no-store");
+		expect(await response.json()).toEqual({ data: data.member });
 		expect((await app.request(path)).status).toBe(401);
 		expect((await app.request("/api/admin/members/missing", { headers: admin })).status).toBe(404);
 	});
 
 	it("自定义密码不回显；同一密码产生不同盐，用户名大小写重复并发创建只有一个成功", async () => {
-		const { app, db } = makeApp();
+		const { app, db } = await makeApp();
 		const password = "Unique!Pass2026";
 		const input = { ...autoInput, password_mode: "custom", password };
 		const responses = await Promise.all([create(app, input), create(app, { ...input, username: "ALICE" })]);
@@ -119,7 +117,7 @@ describe("成员创建与凭据隔离", () => {
 		{ password_mode: "custom", password: "ALICE!Test2026" },
 		{ password_mode: "auto", password: "Unwanted!2026" },
 	])("无效字段返回 400 且错误不携带密码：%j", async (patch) => {
-		const { app, services } = makeApp();
+		const { app, services } = await makeApp();
 		const response = await create(app, { ...autoInput, ...patch });
 		expect(response.status).toBe(400);
 		const body = await response.text();
@@ -130,13 +128,14 @@ describe("成员创建与凭据隔离", () => {
 		expect(await services.audit.list()).toEqual([]);
 	});
 
-	it("auditor 可读取真实存在的成员但不能创建，缺令牌 401、未知令牌 403", async () => {
-		const { app } = makeApp();
+	it("管理员可读取已存在的成员，停用或未知令牌返回 403，缺令牌返回 401", async () => {
+		const { app } = await makeApp();
 		expect((await create(app)).status).toBe(201);
-		const read = await app.request("/api/admin/members", { headers: auditor });
+		const read = await app.request("/api/admin/members", { headers: admin });
 		expect(read.status).toBe(200);
 		expect(((await read.json()) as MembersPage).data[0]?.username).toBe("alice");
-		expect((await create(app, { ...autoInput, username: "bob" }, auditor)).status).toBe(403);
+		expect((await create(app, { ...autoInput, username: "bob" }, retired)).status).toBe(403);
+		expect((await app.request("/api/admin/members", { headers: retired })).status).toBe(403);
 		expect((await app.request("/api/admin/members")).status).toBe(401);
 		expect((await create(app, autoInput, { ...admin, authorization: "Bearer wrong" })).status).toBe(403);
 		expect((await app.request("/api/admin/members", { headers: { cookie: "kit_subject=alice" } })).status).toBe(401);
@@ -145,7 +144,7 @@ describe("成员创建与凭据隔离", () => {
 
 describe("成员目录持久化与分页搜索", () => {
 	it("重新打开数据库后可按名称/用户名搜索，游标翻页无重复且绑定搜索条件", async () => {
-		const { app, dataDir, config } = makeApp();
+		const { app, dataDir, config } = await makeApp();
 		for (const [username, displayName, email] of [
 			["member_one", "张三", "one@example.com"],
 			["member_two", "李四", "two@example.com"],
@@ -153,7 +152,7 @@ describe("成员目录持久化与分页搜索", () => {
 		] as const) {
 			expect((await create(app, { ...autoInput, username, display_name: displayName, email })).status).toBe(201);
 		}
-		const db = openDatabase(dataDir);
+		const db = await openDatabase(dataDir);
 		cleanup.push(() => db.close());
 		const reopened = createApp(createKitServices(config, db));
 		const list = async (query: string) => {

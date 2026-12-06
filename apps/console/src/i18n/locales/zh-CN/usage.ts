@@ -64,7 +64,6 @@ export default {
 		defaultHint: "适用于未设置个人限额的本地成员。{{notice}}",
 		loadingDefault: "正在加载默认限额…",
 		lastSet: "最近设置（UTC）：{{time}}",
-		readOnly: "当前身份只读。",
 		memberSectionAria: "成员限额设置",
 		templateSectionAria: "模版限额设置",
 		limitTitle: "限额设置",

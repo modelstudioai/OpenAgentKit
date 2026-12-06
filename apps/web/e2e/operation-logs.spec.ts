@@ -95,14 +95,14 @@ test("日志只展示当前管理员的智能体操作，隐藏操作人和刷�
 	await expect(logs).not.toContainText(/admin:admin:[0-9a-f]{8}/);
 	await expect(logs.getByRole("row").filter({ hasText: session.session_id })).toHaveCount(0);
 	await expect(logs.getByRole("row").filter({ hasText: memberResult.member.member_id })).toHaveCount(0);
-	const auditor = await browser.newContext();
+	const otherAdmin = await browser.newContext();
 	try {
-		const auditPage = await auditor.newPage();
-		const auditLogs = await openLogs(auditPage, "e2e-auditor");
+		const auditPage = await otherAdmin.newPage();
+		const auditLogs = await openLogs(auditPage, "e2e-secondary");
 		await expect(auditLogs.getByText("暂无操作记录", { exact: true })).toBeVisible();
 		await expect(auditLogs.getByRole("row").filter({ hasText: name })).toHaveCount(0);
 	} finally {
-		await auditor.close();
+		await otherAdmin.close();
 	}
 });
 

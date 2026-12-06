@@ -79,9 +79,17 @@ export interface paths {
                                         /** Format: uri */
                                         issuer: string;
                                         clientId: string;
+                                        /** @enum {string} */
+                                        clientType?: "public" | "confidential";
                                         /** Format: uri */
                                         adminUsersUrl?: string;
                                     };
+                                };
+                                adminAuth?: {
+                                    /** @enum {string} */
+                                    mode: "oidc";
+                                    /** Format: uri */
+                                    redirectUri: string;
                                 };
                                 capabilities: {
                                     streaming: boolean;
@@ -307,7 +315,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 审批或归属校验失败 */
+                /** @description 会话绑定的智能体目录条目已删除或丢失 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -4317,7 +4325,9 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "x-kit-session"?: "cookie";
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -4330,7 +4340,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description 登录成功，签发固定八小时有效的可撤销凭据 */
+                /** @description 签发 Kit 成员会话。浏览器 Cookie 模式返回成员身份，Bearer 模式返回访问令牌 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -4388,12 +4398,75 @@ export interface paths {
                                     display_name: string;
                                     email?: string;
                                     /** @enum {string} */
-                                    auth_type: "local";
+                                    auth_type: "local" | "oidc";
                                     /** @enum {string} */
                                     status: "active";
                                     created_at: string;
                                     updated_at: string;
                                 };
+                            } | {
+                                identity: {
+                                    subjectId: string;
+                                    displayName?: string;
+                                    tier?: string;
+                                    metadata?: {
+                                        [key: string]: unknown;
+                                    };
+                                };
+                                member: {
+                                    usage_summary?: {
+                                        session_count: number;
+                                        deleted_session_count: number;
+                                        metrics: {
+                                            input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            output_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            cache_read_input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            cache_creation_input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            active_seconds: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            duration_seconds: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                        };
+                                        agents: {
+                                            slug: string;
+                                            catalog_entry_id?: string | null;
+                                            display_name: string | null;
+                                            deleted?: boolean;
+                                        }[];
+                                        refreshed_at?: string;
+                                        /** @enum {string} */
+                                        refresh_status: "idle" | "refreshing" | "partial" | "failed";
+                                        completed_sessions: number;
+                                    };
+                                    member_id: string;
+                                    username: string;
+                                    display_name: string;
+                                    email?: string;
+                                    /** @enum {string} */
+                                    auth_type: "local" | "oidc";
+                                    /** @enum {string} */
+                                    status: "active";
+                                    created_at: string;
+                                    updated_at: string;
+                                };
+                                expires_at: string;
+                                session_id: string;
                             };
                         };
                     };
@@ -4404,14 +4477,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                                details?: unknown;
-                            };
-                        };
+                        "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
                 /** @description 用户名或密码错误，或登录已失效 */
@@ -4420,14 +4486,16 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                                details?: unknown;
-                            };
-                        };
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 企业账号需要完成首次登录或由管理员绑定 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
                 /** @description 登录尝试过于频繁 */
@@ -4436,14 +4504,16 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                                details?: unknown;
-                            };
-                        };
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 暂时无法验证企业登录 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
             };
@@ -4464,7 +4534,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "x-kit-session"?: "cookie";
+                    "x-kit-session-id"?: string;
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -4532,15 +4605,25 @@ export interface paths {
                                     display_name: string;
                                     email?: string;
                                     /** @enum {string} */
-                                    auth_type: "local";
+                                    auth_type: "local" | "oidc";
                                     /** @enum {string} */
                                     status: "active";
                                     created_at: string;
                                     updated_at: string;
                                 };
                                 expires_at?: string;
+                                session_id?: string;
                             };
                         };
+                    };
+                };
+                /** @description 登录参数无效 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
                 /** @description 用户名或密码错误，或登录已失效 */
@@ -4549,30 +4632,16 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                                details?: unknown;
-                            };
-                        };
+                        "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
-                /** @description 企业账号尚未绑定启用的 Kit 成员 */
+                /** @description 企业账号需要完成首次登录或由管理员绑定 */
                 403: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                                details?: unknown;
-                            };
-                        };
+                        "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
                 /** @description 登录尝试过于频繁 */
@@ -4581,14 +4650,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                                details?: unknown;
-                            };
-                        };
+                        "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
                 /** @description 暂时无法验证企业登录 */
@@ -4597,14 +4659,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                                details?: unknown;
-                            };
-                        };
+                        "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
             };
@@ -4629,33 +4684,38 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "x-kit-session"?: "cookie";
+                    "x-kit-session-id"?: string;
+                };
                 path?: never;
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description 当前 Kit 访问令牌已在本地撤销；过期或已退出时仍成功 */
+                /** @description 当前 Kit 会话已退出。Cookie 模式清除当前浏览器凭据，重复退出仍成功 */
                 204: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
-                /** @description 暂时无法验证企业登录 */
-                502: {
+                /** @description 用户名或密码错误，或登录已失效 */
+                401: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                                details?: unknown;
-                            };
-                        };
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 企业账号需要完成首次登录或由管理员绑定 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
             };
@@ -4725,6 +4785,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -4808,6 +4869,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -4898,6 +4960,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -5000,6 +5063,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put: {
@@ -5094,6 +5158,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         post?: never;
@@ -5204,6 +5269,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -5356,6 +5422,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -5500,7 +5567,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -5560,6 +5627,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -5675,7 +5743,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -5735,6 +5803,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -5827,7 +5896,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -5887,6 +5956,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -6016,7 +6086,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -6076,6 +6146,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         post?: never;
@@ -6097,7 +6168,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description 条目已软删并解除模版上架关联（确认令牌已消费） */
+                /** @description 条目已删除（确认令牌已消费） */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -6140,7 +6211,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -6200,6 +6271,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         options?: never;
@@ -6265,7 +6337,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -6325,6 +6397,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         trace?: never;
@@ -6391,7 +6464,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -6451,6 +6524,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -6521,7 +6595,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -6581,6 +6655,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -6651,7 +6726,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -6711,6 +6786,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -6817,7 +6893,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -6877,6 +6953,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -6957,7 +7034,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -7017,6 +7094,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -7113,7 +7191,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -7173,559 +7251,7 @@ export interface paths {
                         };
                     };
                 };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/admin/usage/summary": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: {
-                    start_time?: number | null;
-                    end_time?: number | null;
-                    session_id?: string;
-                    agent_id?: string;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Provider 侧用量汇总（app-control usage.summary）：维度由参数决定——传 session_id 为 dimension:session（按会话自身窗口，不传 time_range/granularity；本地账本已标记删除的会话直接返回零值空汇总，不查询 Provider），传 agent_id 为 dimension:agent，都不传为模版口径（服务端逐模版绑定智能体——含已删模版、去重——以 agent 维度查询并合并为各模版求和，非模版智能体不计入；单个智能体查询失败不打挂整个请求，返回已成功部分的合并并在 data.coverage 标注 {complete:false, missing_agent_ids}，缺省即完整）；?start_time=&end_time=（毫秒，缺省最近 7 天）在服务端转成 UTC+8 偏移的 RFC 3339 字符串；返回 {data:{query_range,data_updated_at,usage:{total,models,tools}}}，指标统一为 {value,unit}（未知为 null、已知零值为 0，跨智能体合并时任一来源未知即未知，cache_hit_ratio 按合并后的 cache_read/input 重算）；模型/工具明细同一次响应返回，无分页、无服务端名称筛选，单次明细合计上限 10 万条；无模版绑定时返回零值汇总；管理员与 auditor 可读 */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            data: {
-                                query_range?: {
-                                    start_time: string;
-                                    end_time: string;
-                                };
-                                data_updated_at: string | null;
-                                usage: {
-                                    total: {
-                                        input_tokens: {
-                                            value: number | null;
-                                            unit: string;
-                                        };
-                                        output_tokens: {
-                                            value: number | null;
-                                            unit: string;
-                                        };
-                                        total_tokens: {
-                                            value: number | null;
-                                            unit: string;
-                                        };
-                                        cache_read_tokens: {
-                                            value: number | null;
-                                            unit: string;
-                                        };
-                                        cache_creation_tokens: {
-                                            value: number | null;
-                                            unit: string;
-                                        };
-                                        cache_hit_ratio: {
-                                            value: number | null;
-                                            unit: string;
-                                        };
-                                        model_call_count: {
-                                            value: number | null;
-                                            unit: string;
-                                        };
-                                        tool_call_count: {
-                                            value: number | null;
-                                            unit: string;
-                                        };
-                                        builtin_tool_call_count: {
-                                            value: number | null;
-                                            unit: string;
-                                        };
-                                        mcp_tool_call_count: {
-                                            value: number | null;
-                                            unit: string;
-                                        };
-                                        custom_tool_call_count: {
-                                            value: number | null;
-                                            unit: string;
-                                        };
-                                        turns: {
-                                            value: number | null;
-                                            unit: string;
-                                        };
-                                        steps: {
-                                            value: number | null;
-                                            unit: string;
-                                        };
-                                        interrupt_error_count: {
-                                            value: number | null;
-                                            unit: string;
-                                        };
-                                        model_failed_count: {
-                                            value: number | null;
-                                            unit: string;
-                                        };
-                                        tool_failed_count: {
-                                            value: number | null;
-                                            unit: string;
-                                        };
-                                        runtime_ms: {
-                                            value: number | null;
-                                            unit: string;
-                                        };
-                                    };
-                                    models: {
-                                        model_name: string | null;
-                                        usage: {
-                                            input_tokens: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            output_tokens: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            total_tokens: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            cache_read_tokens: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            cache_creation_tokens: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            cache_hit_ratio: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            call_count: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            failed_count: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                        };
-                                    }[];
-                                    tools: {
-                                        source: string | null;
-                                        tool_name: string | null;
-                                        usage: {
-                                            call_count: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            failed_count: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                        };
-                                    }[];
-                                };
-                                coverage?: {
-                                    complete: boolean;
-                                    missing_agent_ids: string[];
-                                };
-                            };
-                        };
-                    };
-                };
-                /** @description invalid_request */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description 管理端未认证 */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description not_found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description conflict */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description confirmation_required（上下架等破坏性动作缺确认令牌） */
-                428: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/admin/usage/trend": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: {
-                    start_time?: number | null;
-                    end_time?: number | null;
-                    agent_id?: string;
-                    granularity?: "hour" | "day" | "month";
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description 用量分桶趋势：传 agent_id 为 agent 维度；都不传为模版口径（服务端逐模版绑定智能体——含已删模版、去重——以 agent 维度查询并按时间桶合并为各模版求和，非模版智能体不计入，无模版绑定时返回空点；单个智能体查询失败不打挂整个请求，返回已成功部分的合并并在 data.coverage 标注 {complete:false, missing_agent_ids}，缺省即完整；服务端分页游标缺失仍整体拒绝）（Provider 侧，UTC+8 对齐，无数据的时间桶省略）；粒度由 granularity 参数决定（hour/day/month，缺省 day）；服务端聚合全部分页返回，has_more 恒为 false */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            data: {
-                                query_range: {
-                                    start_time: string;
-                                    end_time: string;
-                                };
-                                data_updated_at: string | null;
-                                /** @enum {string} */
-                                granularity: "hour" | "day" | "month";
-                                points: {
-                                    start_time: string;
-                                    end_time: string;
-                                    usage: {
-                                        total: {
-                                            input_tokens: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            output_tokens: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            total_tokens: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            cache_read_tokens: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            cache_creation_tokens: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            cache_hit_ratio: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            model_call_count: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            tool_call_count: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            builtin_tool_call_count: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            mcp_tool_call_count: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            custom_tool_call_count: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            turns: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            steps: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            interrupt_error_count: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            model_failed_count: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            tool_failed_count: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                            runtime_ms: {
-                                                value: number | null;
-                                                unit: string;
-                                            };
-                                        };
-                                        models: {
-                                            model_name: string | null;
-                                            usage: {
-                                                input_tokens: {
-                                                    value: number | null;
-                                                    unit: string;
-                                                };
-                                                output_tokens: {
-                                                    value: number | null;
-                                                    unit: string;
-                                                };
-                                                total_tokens: {
-                                                    value: number | null;
-                                                    unit: string;
-                                                };
-                                                cache_read_tokens: {
-                                                    value: number | null;
-                                                    unit: string;
-                                                };
-                                                cache_creation_tokens: {
-                                                    value: number | null;
-                                                    unit: string;
-                                                };
-                                                cache_hit_ratio: {
-                                                    value: number | null;
-                                                    unit: string;
-                                                };
-                                                call_count: {
-                                                    value: number | null;
-                                                    unit: string;
-                                                };
-                                                failed_count: {
-                                                    value: number | null;
-                                                    unit: string;
-                                                };
-                                            };
-                                        }[];
-                                        tools: {
-                                            source: string | null;
-                                            tool_name: string | null;
-                                            usage: {
-                                                call_count: {
-                                                    value: number | null;
-                                                    unit: string;
-                                                };
-                                                failed_count: {
-                                                    value: number | null;
-                                                    unit: string;
-                                                };
-                                            };
-                                        }[];
-                                    };
-                                }[];
-                                has_more: boolean;
-                                next_page_token: string | null;
-                                coverage?: {
-                                    complete: boolean;
-                                    missing_agent_ids: string[];
-                                };
-                            };
-                        };
-                    };
-                };
-                /** @description invalid_request */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description 管理端未认证 */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description not_found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description conflict */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description confirmation_required（上下架等破坏性动作缺确认令牌） */
-                428: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description provider_error */
-                502: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -7791,7 +7317,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -7851,6 +7377,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -7923,7 +7450,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -7983,6 +7510,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -8067,7 +7595,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8127,6 +7655,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -8250,7 +7779,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8310,6 +7839,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -8381,7 +7911,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8441,6 +7971,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put: {
@@ -8503,7 +8034,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8563,6 +8094,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         post?: never;
@@ -8645,7 +8177,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8705,6 +8237,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -8798,7 +8331,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8858,6 +8391,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         post?: never;
@@ -8915,7 +8449,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8975,6 +8509,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         options?: never;
@@ -9056,7 +8591,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -9116,6 +8651,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -9188,7 +8724,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -9248,6 +8784,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         options?: never;
@@ -9328,7 +8865,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -9388,6 +8925,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -9484,7 +9022,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -9544,6 +9082,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -9616,7 +9155,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden（令牌无效，或 auditor 尝试写操作） */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -9676,6 +9215,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -9854,6 +9394,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -10042,6 +9583,7 @@ export interface paths {
                     };
                     content?: never;
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -10639,7 +10181,7 @@ export interface paths {
                                 display_name: string;
                                 email?: string;
                                 /** @enum {string} */
-                                auth_type: "local";
+                                auth_type: "local" | "oidc";
                                 /** @enum {string} */
                                 status: "active";
                                 created_at: string;
@@ -10648,6 +10190,8 @@ export interface paths {
                                     group_id: string;
                                     name: string;
                                 }[];
+                                /** @description 是否已绑定当前 Keycloak Realm，未配置 Realm 时省略 */
+                                oidc_bound?: boolean;
                             }[];
                             next_page_token?: string;
                         };
@@ -10683,7 +10227,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -10728,6 +10272,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -10772,7 +10317,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description 已创建成员并保存可选的企业绑定。选择自动生成密码时返回一次初始密码 */
+                /** @description 已创建成员并保存可选的企业绑定。启用密码登录且选择自动生成时返回一次初始密码 */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -10826,7 +10371,7 @@ export interface paths {
                                     display_name: string;
                                     email?: string;
                                     /** @enum {string} */
-                                    auth_type: "local";
+                                    auth_type: "local" | "oidc";
                                     /** @enum {string} */
                                     status: "active";
                                     created_at: string;
@@ -10844,7 +10389,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 成员参数或分页游标无效 */
+                /** @description 成员参数无效、密码登录关闭时提交了自定义密码，或未配置 Keycloak 时提交了企业绑定 */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -10874,7 +10419,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -10919,6 +10464,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -10998,7 +10544,7 @@ export interface paths {
                                 display_name: string;
                                 email?: string;
                                 /** @enum {string} */
-                                auth_type: "local";
+                                auth_type: "local" | "oidc";
                                 /** @enum {string} */
                                 status: "active";
                                 created_at: string;
@@ -11037,7 +10583,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -11082,6 +10628,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -11194,7 +10741,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -11239,6 +10786,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -11335,7 +10883,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -11380,6 +10928,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -11470,7 +11019,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 成员不存在 */
+                /** @description 成员不存在或部署未配置 Keycloak */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -11500,6 +11049,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put: {
@@ -11581,7 +11131,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 成员不存在 */
+                /** @description 成员不存在或部署未配置 Keycloak */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -11611,6 +11161,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         post?: never;
@@ -11677,7 +11228,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 成员不存在 */
+                /** @description 成员不存在或部署未配置 Keycloak */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -11707,6 +11258,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         options?: never;
@@ -11784,7 +11336,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -11844,6 +11396,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -11912,7 +11465,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -11972,6 +11525,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -12047,7 +11601,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12107,6 +11661,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -12173,7 +11728,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12233,6 +11788,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         options?: never;
@@ -12304,7 +11860,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12364,6 +11920,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         trace?: never;
@@ -12453,7 +12010,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12513,6 +12070,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -12597,7 +12155,7 @@ export interface paths {
                                 display_name: string;
                                 email?: string;
                                 /** @enum {string} */
-                                auth_type: "local";
+                                auth_type: "local" | "oidc";
                                 /** @enum {string} */
                                 status: "active";
                                 created_at: string;
@@ -12638,7 +12196,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12698,6 +12256,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -12774,7 +12333,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12834,6 +12393,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         trace?: never;
@@ -12912,7 +12472,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12972,6 +12532,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -13043,7 +12604,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 管理端令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -13103,6 +12664,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         trace?: never;
@@ -13235,6 +12797,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -13374,6 +12937,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -13462,7 +13026,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -13522,6 +13086,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -13637,7 +13202,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -13697,6 +13262,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put: {
@@ -13834,7 +13400,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -13894,6 +13460,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         post?: never;
@@ -13915,7 +13482,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description 模版已标记删除（软删，确认令牌已消费）；配置、版本与用量保留 */
+                /** @description 已删除模版全部版本及关联条目，既有会话和远端资源保留 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -13959,7 +13526,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -14019,6 +13586,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         options?: never;
@@ -14110,7 +13678,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -14170,6 +13738,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -14311,7 +13880,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -14371,6 +13940,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -14491,7 +14061,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -14551,6 +14121,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -14686,7 +14257,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 令牌无效或 auditor 写入被拒绝 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -14746,6 +14317,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -14852,6 +14424,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put: {
@@ -14956,6 +14529,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         post?: never;
@@ -15113,6 +14687,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put: {
@@ -15267,6 +14842,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         post?: never;
@@ -15411,6 +14987,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         options?: never;
@@ -15718,6 +15295,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put: {
@@ -15866,6 +15444,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         post?: never;
@@ -16004,6 +15583,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         options?: never;
@@ -16029,7 +15609,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 本人可编辑、执行中或成功后待清理的活跃批次 */
+                /** @description 本人未完成或待清理批次 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -16049,6 +15629,8 @@ export interface paths {
                                     version?: number;
                                 }[];
                                 cleanup_pending: boolean;
+                                /** @enum {boolean} */
+                                cleanup_handoff_pending?: true;
                                 /** @enum {string} */
                                 recovery_action?: "replan" | "read_result" | "finalize" | "none";
                                 operation_id?: string;
@@ -16128,6 +15710,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -16178,6 +15761,8 @@ export interface paths {
                                     version?: number;
                                 }[];
                                 cleanup_pending: boolean;
+                                /** @enum {boolean} */
+                                cleanup_handoff_pending?: true;
                                 /** @enum {string} */
                                 recovery_action?: "replan" | "read_result" | "finalize" | "none";
                                 operation_id?: string;
@@ -16257,6 +15842,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -16303,6 +15889,8 @@ export interface paths {
                                     version?: number;
                                 }[];
                                 cleanup_pending: boolean;
+                                /** @enum {boolean} */
+                                cleanup_handoff_pending?: true;
                                 /** @enum {string} */
                                 recovery_action?: "replan" | "read_result" | "finalize" | "none";
                                 operation_id?: string;
@@ -16382,6 +15970,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -16497,6 +16086,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -16545,6 +16135,8 @@ export interface paths {
                                     version?: number;
                                 }[];
                                 cleanup_pending: boolean;
+                                /** @enum {boolean} */
+                                cleanup_handoff_pending?: true;
                                 /** @enum {string} */
                                 recovery_action?: "replan" | "read_result" | "finalize" | "none";
                                 operation_id?: string;
@@ -16624,6 +16216,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -16716,6 +16309,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -16845,7 +16439,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description auditor 不可写 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -16890,6 +16484,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -16991,7 +16586,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description auditor 不可写 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -17036,6 +16631,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -17125,7 +16721,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description auditor 不可写 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -17170,6 +16766,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -17292,6 +16889,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -17381,7 +16979,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description auditor 不可写 */
+                /** @description 管理端访问被拒绝 */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -17426,6 +17024,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -17513,6 +17112,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -17642,6 +17242,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -17785,6 +17386,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -17918,6 +17520,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         options?: never;
@@ -18066,6 +17669,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -18211,6 +17815,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -18357,6 +17962,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -18490,6 +18096,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         options?: never;
@@ -18641,6 +18248,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -18789,6 +18397,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -18920,6 +18529,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -19050,6 +18660,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -19182,6 +18793,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put: {
@@ -19294,6 +18906,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         post?: never;
@@ -19404,6 +19017,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         options?: never;
@@ -19520,6 +19134,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -19662,6 +19277,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -19785,6 +19401,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -19928,6 +19545,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;
@@ -20038,6 +19656,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -20195,6 +19814,7 @@ export interface paths {
                         };
                     };
                 };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -20215,13 +19835,16 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "x-kit-session"?: "cookie";
+                    "x-kit-session-id"?: string;
+                };
                 path?: never;
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description 当前管理员角色与令牌指纹 */
+                /** @description 当前管理身份。Cookie 会话另返回公开会话标识与到期时间 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -20230,28 +19853,20 @@ export interface paths {
                         "application/json": {
                             data: {
                                 /** @enum {string} */
-                                role: "admin" | "auditor";
+                                role: "admin";
+                                subject: string;
+                                session_id: string;
+                                /** Format: date-time */
+                                expires_at: string;
+                            } | {
+                                /** @enum {string} */
+                                role: "admin";
                                 subject: string;
                             };
                         };
                     };
                 };
-                /** @description 身份、用途归属、目标状态或确认校验失败 */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description 身份、用途归属、目标状态或确认校验失败 */
+                /** @description 管理端未认证 */
                 401: {
                     headers: {
                         [name: string]: unknown;
@@ -20266,7 +19881,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 身份、用途归属、目标状态或确认校验失败 */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -20281,81 +19896,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 身份、用途归属、目标状态或确认校验失败 */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description 身份、用途归属、目标状态或确认校验失败 */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description 身份、用途归属、目标状态或确认校验失败 */
-                413: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description 身份、用途归属、目标状态或确认校验失败 */
-                428: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description 身份、用途归属、目标状态或确认校验失败 */
-                502: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable?: boolean;
-                            };
-                        };
-                    };
-                };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put?: never;
@@ -22443,11 +21984,2381 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/kit/auth/oidc/onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "x-kit-session"?: "cookie";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        username: string;
+                        password: string;
+                        /** @enum {string} */
+                        action: "bind";
+                        state: string;
+                    } | {
+                        /** @enum {string} */
+                        action: "skip";
+                        state: string;
+                    } | {
+                        username: string;
+                        password: string;
+                        /** @enum {string} */
+                        action: "bind";
+                    } | {
+                        /** @enum {string} */
+                        action: "skip";
+                    };
+                };
+            };
+            responses: {
+                /** @description 企业账号已绑定；机密客户端同时签发 Kit 会话 Cookie 并返回公开会话标识 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                identity: {
+                                    subjectId: string;
+                                    displayName?: string;
+                                    tier?: string;
+                                    metadata?: {
+                                        [key: string]: unknown;
+                                    };
+                                };
+                                member: {
+                                    usage_summary?: {
+                                        session_count: number;
+                                        deleted_session_count: number;
+                                        metrics: {
+                                            input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            output_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            cache_read_input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            cache_creation_input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            active_seconds: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            duration_seconds: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                        };
+                                        agents: {
+                                            slug: string;
+                                            catalog_entry_id?: string | null;
+                                            display_name: string | null;
+                                            deleted?: boolean;
+                                        }[];
+                                        refreshed_at?: string;
+                                        /** @enum {string} */
+                                        refresh_status: "idle" | "refreshing" | "partial" | "failed";
+                                        completed_sessions: number;
+                                    };
+                                    member_id: string;
+                                    username: string;
+                                    display_name: string;
+                                    email?: string;
+                                    /** @enum {string} */
+                                    auth_type: "local" | "oidc";
+                                    /** @enum {string} */
+                                    status: "active";
+                                    created_at: string;
+                                    updated_at: string;
+                                };
+                                expires_at: string;
+                                session_id: string;
+                            } | {
+                                identity: {
+                                    subjectId: string;
+                                    displayName?: string;
+                                    tier?: string;
+                                    metadata?: {
+                                        [key: string]: unknown;
+                                    };
+                                };
+                                member?: {
+                                    usage_summary?: {
+                                        session_count: number;
+                                        deleted_session_count: number;
+                                        metrics: {
+                                            input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            output_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            cache_read_input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            cache_creation_input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            active_seconds: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            duration_seconds: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                        };
+                                        agents: {
+                                            slug: string;
+                                            catalog_entry_id?: string | null;
+                                            display_name: string | null;
+                                            deleted?: boolean;
+                                        }[];
+                                        refreshed_at?: string;
+                                        /** @enum {string} */
+                                        refresh_status: "idle" | "refreshing" | "partial" | "failed";
+                                        completed_sessions: number;
+                                    };
+                                    member_id: string;
+                                    username: string;
+                                    display_name: string;
+                                    email?: string;
+                                    /** @enum {string} */
+                                    auth_type: "local" | "oidc";
+                                    /** @enum {string} */
+                                    status: "active";
+                                    created_at: string;
+                                    updated_at: string;
+                                };
+                                expires_at?: string;
+                                session_id?: string;
+                            };
+                        };
+                    };
+                };
+                /** @description 登录参数无效 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 用户名或密码错误，或登录已失效 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 企业账号需要完成首次登录或由管理员绑定 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 成员或企业账号已有其他绑定 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 登录尝试过于频繁 */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 暂时无法验证企业登录 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kit/auth/oidc/exchange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 使用 Authorization: Bearer 携带已验证的 Keycloak access token。成功兑换后同一令牌不能再次签发会话。 */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "x-kit-session"?: "cookie";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 签发 Kit 成员会话。浏览器 Cookie 模式返回成员身份，Bearer 模式返回访问令牌 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                access_token: string;
+                                /** @enum {string} */
+                                token_type: "Bearer";
+                                expires_at: string;
+                                member: {
+                                    usage_summary?: {
+                                        session_count: number;
+                                        deleted_session_count: number;
+                                        metrics: {
+                                            input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            output_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            cache_read_input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            cache_creation_input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            active_seconds: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            duration_seconds: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                        };
+                                        agents: {
+                                            slug: string;
+                                            catalog_entry_id?: string | null;
+                                            display_name: string | null;
+                                            deleted?: boolean;
+                                        }[];
+                                        refreshed_at?: string;
+                                        /** @enum {string} */
+                                        refresh_status: "idle" | "refreshing" | "partial" | "failed";
+                                        completed_sessions: number;
+                                    };
+                                    member_id: string;
+                                    username: string;
+                                    display_name: string;
+                                    email?: string;
+                                    /** @enum {string} */
+                                    auth_type: "local" | "oidc";
+                                    /** @enum {string} */
+                                    status: "active";
+                                    created_at: string;
+                                    updated_at: string;
+                                };
+                            } | {
+                                identity: {
+                                    subjectId: string;
+                                    displayName?: string;
+                                    tier?: string;
+                                    metadata?: {
+                                        [key: string]: unknown;
+                                    };
+                                };
+                                member: {
+                                    usage_summary?: {
+                                        session_count: number;
+                                        deleted_session_count: number;
+                                        metrics: {
+                                            input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            output_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            cache_read_input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            cache_creation_input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            active_seconds: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            duration_seconds: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                        };
+                                        agents: {
+                                            slug: string;
+                                            catalog_entry_id?: string | null;
+                                            display_name: string | null;
+                                            deleted?: boolean;
+                                        }[];
+                                        refreshed_at?: string;
+                                        /** @enum {string} */
+                                        refresh_status: "idle" | "refreshing" | "partial" | "failed";
+                                        completed_sessions: number;
+                                    };
+                                    member_id: string;
+                                    username: string;
+                                    display_name: string;
+                                    email?: string;
+                                    /** @enum {string} */
+                                    auth_type: "local" | "oidc";
+                                    /** @enum {string} */
+                                    status: "active";
+                                    created_at: string;
+                                    updated_at: string;
+                                };
+                                expires_at: string;
+                                session_id: string;
+                            };
+                        };
+                    };
+                };
+                /** @description 登录参数无效 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 用户名或密码错误，或登录已失效 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 企业账号需要完成首次登录或由管理员绑定 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 登录尝试过于频繁 */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 暂时无法验证企业登录 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kit/auth/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "x-kit-session"?: "cookie";
+                    "x-kit-session-id"?: string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 报告当前成员的活动，返回服务端确认的会话到期时间 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                identity: {
+                                    subjectId: string;
+                                    displayName?: string;
+                                    tier?: string;
+                                    metadata?: {
+                                        [key: string]: unknown;
+                                    };
+                                };
+                                member?: {
+                                    usage_summary?: {
+                                        session_count: number;
+                                        deleted_session_count: number;
+                                        metrics: {
+                                            input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            output_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            cache_read_input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            cache_creation_input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            active_seconds: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            duration_seconds: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                        };
+                                        agents: {
+                                            slug: string;
+                                            catalog_entry_id?: string | null;
+                                            display_name: string | null;
+                                            deleted?: boolean;
+                                        }[];
+                                        refreshed_at?: string;
+                                        /** @enum {string} */
+                                        refresh_status: "idle" | "refreshing" | "partial" | "failed";
+                                        completed_sessions: number;
+                                    };
+                                    member_id: string;
+                                    username: string;
+                                    display_name: string;
+                                    email?: string;
+                                    /** @enum {string} */
+                                    auth_type: "local" | "oidc";
+                                    /** @enum {string} */
+                                    status: "active";
+                                    created_at: string;
+                                    updated_at: string;
+                                };
+                                expires_at?: string;
+                                session_id?: string;
+                            };
+                        };
+                    };
+                };
+                /** @description 登录参数无效 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 用户名或密码错误，或登录已失效 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 企业账号需要完成首次登录或由管理员绑定 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 登录尝试过于频繁 */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 暂时无法验证企业登录 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kit/auth/oidc/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "x-kit-session": "cookie";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uri */
+                        redirect_uri: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 创建浏览器登录交易并返回 Keycloak 授权地址和状态 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                /** Format: uri */
+                                authorization_url: string;
+                                state?: string;
+                            };
+                        };
+                    };
+                };
+                /** @description 登录参数无效 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 用户名或密码错误，或登录已失效 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 企业账号需要完成首次登录或由管理员绑定 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 登录尝试过于频繁 */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 暂时无法验证企业登录 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kit/auth/oidc/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "x-kit-session": "cookie";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uri */
+                        redirect_uri: string;
+                        state: string;
+                        code: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 签发 Kit 会话 Cookie 或等待完成首次绑定 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                /** @enum {string} */
+                                status: "authenticated";
+                                session: {
+                                    identity: {
+                                        subjectId: string;
+                                        displayName?: string;
+                                        tier?: string;
+                                        metadata?: {
+                                            [key: string]: unknown;
+                                        };
+                                    };
+                                    member: {
+                                        usage_summary?: {
+                                            session_count: number;
+                                            deleted_session_count: number;
+                                            metrics: {
+                                                input_tokens: {
+                                                    value: number | null;
+                                                    covered_sessions: number;
+                                                };
+                                                output_tokens: {
+                                                    value: number | null;
+                                                    covered_sessions: number;
+                                                };
+                                                cache_read_input_tokens: {
+                                                    value: number | null;
+                                                    covered_sessions: number;
+                                                };
+                                                cache_creation_input_tokens: {
+                                                    value: number | null;
+                                                    covered_sessions: number;
+                                                };
+                                                active_seconds: {
+                                                    value: number | null;
+                                                    covered_sessions: number;
+                                                };
+                                                duration_seconds: {
+                                                    value: number | null;
+                                                    covered_sessions: number;
+                                                };
+                                            };
+                                            agents: {
+                                                slug: string;
+                                                catalog_entry_id?: string | null;
+                                                display_name: string | null;
+                                                deleted?: boolean;
+                                            }[];
+                                            refreshed_at?: string;
+                                            /** @enum {string} */
+                                            refresh_status: "idle" | "refreshing" | "partial" | "failed";
+                                            completed_sessions: number;
+                                        };
+                                        member_id: string;
+                                        username: string;
+                                        display_name: string;
+                                        email?: string;
+                                        /** @enum {string} */
+                                        auth_type: "local" | "oidc";
+                                        /** @enum {string} */
+                                        status: "active";
+                                        created_at: string;
+                                        updated_at: string;
+                                    };
+                                    expires_at: string;
+                                    session_id: string;
+                                };
+                            } | {
+                                /** @enum {string} */
+                                status: "onboarding";
+                                /** Format: date-time */
+                                expires_at: string;
+                            };
+                        };
+                    };
+                };
+                /** @description 登录参数无效 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 用户名或密码错误，或登录已失效 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 企业账号需要完成首次登录或由管理员绑定 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 登录尝试过于频繁 */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 暂时无法验证企业登录 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kit/auth/oidc/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "x-kit-session": "cookie";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        state: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 丢弃该浏览器的登录交易和对应的临时 Cookie */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 登录参数无效 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 用户名或密码错误，或登录已失效 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 企业账号需要完成首次登录或由管理员绑定 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 登录尝试过于频繁 */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 暂时无法验证企业登录 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/usage/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    start_time?: number | null;
+                    end_time?: number | null;
+                    session_id?: string;
+                    agent_id?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 按会话、智能体或全部模版关联的智能体汇总用量，返回总量及模型和工具明细 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                query_range?: {
+                                    start_time: string;
+                                    end_time: string;
+                                };
+                                data_updated_at: string | null;
+                                usage: {
+                                    total: {
+                                        input_tokens: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        output_tokens: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        total_tokens: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        cache_read_tokens: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        cache_creation_tokens: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        cache_hit_ratio: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        model_call_count: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        tool_call_count: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        builtin_tool_call_count: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        mcp_tool_call_count: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        custom_tool_call_count: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        turns: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        steps: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        interrupt_error_count: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        model_failed_count: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        tool_failed_count: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                        runtime_ms: {
+                                            value: number | null;
+                                            unit: string;
+                                        };
+                                    };
+                                    models: {
+                                        model_name: string | null;
+                                        usage: {
+                                            input_tokens: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            output_tokens: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            total_tokens: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            cache_read_tokens: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            cache_creation_tokens: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            cache_hit_ratio: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            call_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            failed_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                        };
+                                    }[];
+                                    tools: {
+                                        source: string | null;
+                                        tool_name: string | null;
+                                        usage: {
+                                            call_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            failed_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                        };
+                                    }[];
+                                };
+                                coverage?: {
+                                    complete: boolean;
+                                    missing_agent_ids: string[];
+                                };
+                            };
+                        };
+                    };
+                };
+                /** @description invalid_request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端未认证 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description forbidden（管理端访问被拒绝） */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description not_found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description confirmation_required（上下架等破坏性动作缺确认令牌） */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/usage/trend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    start_time?: number | null;
+                    end_time?: number | null;
+                    agent_id?: string;
+                    granularity?: "hour" | "day" | "month";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 按 UTC+8 分桶返回指定智能体或全部模版关联智能体的用量趋势 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                query_range: {
+                                    start_time: string;
+                                    end_time: string;
+                                };
+                                data_updated_at: string | null;
+                                /** @enum {string} */
+                                granularity: "hour" | "day" | "month";
+                                points: {
+                                    start_time: string;
+                                    end_time: string;
+                                    usage: {
+                                        total: {
+                                            input_tokens: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            output_tokens: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            total_tokens: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            cache_read_tokens: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            cache_creation_tokens: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            cache_hit_ratio: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            model_call_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            tool_call_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            builtin_tool_call_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            mcp_tool_call_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            custom_tool_call_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            turns: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            steps: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            interrupt_error_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            model_failed_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            tool_failed_count: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                            runtime_ms: {
+                                                value: number | null;
+                                                unit: string;
+                                            };
+                                        };
+                                        models: {
+                                            model_name: string | null;
+                                            usage: {
+                                                input_tokens: {
+                                                    value: number | null;
+                                                    unit: string;
+                                                };
+                                                output_tokens: {
+                                                    value: number | null;
+                                                    unit: string;
+                                                };
+                                                total_tokens: {
+                                                    value: number | null;
+                                                    unit: string;
+                                                };
+                                                cache_read_tokens: {
+                                                    value: number | null;
+                                                    unit: string;
+                                                };
+                                                cache_creation_tokens: {
+                                                    value: number | null;
+                                                    unit: string;
+                                                };
+                                                cache_hit_ratio: {
+                                                    value: number | null;
+                                                    unit: string;
+                                                };
+                                                call_count: {
+                                                    value: number | null;
+                                                    unit: string;
+                                                };
+                                                failed_count: {
+                                                    value: number | null;
+                                                    unit: string;
+                                                };
+                                            };
+                                        }[];
+                                        tools: {
+                                            source: string | null;
+                                            tool_name: string | null;
+                                            usage: {
+                                                call_count: {
+                                                    value: number | null;
+                                                    unit: string;
+                                                };
+                                                failed_count: {
+                                                    value: number | null;
+                                                    unit: string;
+                                                };
+                                            };
+                                        }[];
+                                    };
+                                }[];
+                                has_more: boolean;
+                                next_page_token: string | null;
+                                coverage?: {
+                                    complete: boolean;
+                                    missing_agent_ids: string[];
+                                };
+                            };
+                        };
+                    };
+                };
+                /** @description invalid_request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端未认证 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description forbidden（管理端访问被拒绝） */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description not_found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description confirmation_required（上下架等破坏性动作缺确认令牌） */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description Provider 趋势分页或查询失败 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/auth/oidc/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "x-kit-session": "cookie";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uri */
+                        redirect_uri: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 创建管理端登录交易并返回 Keycloak 授权地址和状态 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                /** Format: uri */
+                                authorization_url: string;
+                                state?: string;
+                            };
+                        };
+                    };
+                };
+                /** @description invalid_request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端未认证 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端企业登录未启用、来源不可信或账号缺少管理员 Group */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+                /** @description 登录请求过于频繁 */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+                /** @description 暂时无法完成 Keycloak 登录 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/auth/oidc/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "x-kit-session": "cookie";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uri */
+                        redirect_uri: string;
+                        state: string;
+                        code: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 签发管理端 HttpOnly Cookie 会话 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                /** @enum {string} */
+                                role: "admin";
+                                subject: string;
+                                session_id: string;
+                                /** Format: date-time */
+                                expires_at: string;
+                            };
+                        };
+                    };
+                };
+                /** @description invalid_request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端未认证 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端企业登录未启用、来源不可信或账号缺少管理员 Group */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+                /** @description 登录请求过于频繁 */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+                /** @description 暂时无法完成 Keycloak 登录 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/auth/oidc/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "x-kit-session": "cookie";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        state: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 丢弃相应的管理端登录交易和临时 Cookie */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description invalid_request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端未认证 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端企业登录未启用、来源不可信或账号缺少管理员 Group */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "x-kit-session": "cookie";
+                    "x-kit-session-id": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 撤销当前管理端会话并清除 Cookie */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description invalid_request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端未认证 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端企业登录未启用、来源不可信或账号缺少管理员 Group */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/legacy-ownership/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        legacy_subject: string;
+                        keycloak_sub?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 旧管理主体的迁移范围和一次性确认令牌 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                plan_id: string;
+                                confirm_token: string;
+                                destructive: boolean;
+                                expires_at: number;
+                                diff: {
+                                    resource: string;
+                                    /** @enum {string} */
+                                    action: "create" | "update" | "delete" | "noop";
+                                    /** @default false */
+                                    destructive: boolean;
+                                    summary?: string;
+                                    summary_key?: string;
+                                    summary_params?: {
+                                        [key: string]: string | number | boolean | unknown;
+                                    };
+                                }[];
+                                legacy_subject: string;
+                                admin_subject: string;
+                                draft_ids: string[];
+                                operation_ids: string[];
+                                audit_count: number;
+                            };
+                        };
+                    };
+                };
+                /** @description invalid_request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端未认证 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 令牌无效、调用者无写权限或接手账号不具备管理员资格 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description not_found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description confirmation_required（上下架等破坏性动作缺确认令牌） */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/legacy-ownership/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        legacy_subject: string;
+                        keycloak_sub?: string;
+                        plan_id: string;
+                        confirm_token?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 迁移后的草稿、操作和历史审计范围 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                legacy_subject: string;
+                                admin_subject: string;
+                                draft_ids: string[];
+                                operation_ids: string[];
+                                audit_count: number;
+                            };
+                        };
+                    };
+                };
+                /** @description invalid_request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端未认证 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 令牌无效、调用者无写权限或接手账号不具备管理员资格 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description not_found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description confirmation_required（上下架等破坏性动作缺确认令牌） */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/auth/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "x-kit-session": "cookie";
+                    "x-kit-session-id": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 根据前台操作续期并返回管理员会话 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                /** @enum {string} */
+                                role: "admin";
+                                subject: string;
+                                session_id: string;
+                                /** Format: date-time */
+                                expires_at: string;
+                            };
+                        };
+                    };
+                };
+                /** @description invalid_request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端未认证 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端企业登录未启用、来源不可信或账号缺少管理员 Group */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+                /** @description 登录请求过于频繁 */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
-    schemas: never;
-    responses: never;
+    schemas: {
+        KeycloakAdminAuthorizationUnavailable: {
+            error: {
+                /** @enum {string} */
+                code: "provider_error";
+                message: string;
+                /** @enum {boolean} */
+                retryable: true;
+                details: {
+                    /** @enum {string} */
+                    reason: "oidc_admin_authorization_unavailable";
+                };
+            };
+        };
+        MemberAuthError: {
+            error: {
+                code: string;
+                message: string;
+                message_key?: string;
+                message_params?: {
+                    [key: string]: string | number | boolean | unknown;
+                };
+                retryable: boolean;
+                details?: unknown;
+            };
+        };
+    };
+    responses: {
+        /** @description 暂时无法复核 Keycloak 管理员权限 */
+        KeycloakAdminAuthorizationUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["KeycloakAdminAuthorizationUnavailable"];
+            };
+        };
+    };
     parameters: never;
     requestBodies: never;
     headers: never;

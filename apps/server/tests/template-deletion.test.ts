@@ -8,10 +8,10 @@ import {
 	type TemplateView,
 } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createApp } from "../src/app.ts";
-import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
-import { routeTestConfig } from "./helpers/route-subject.ts";
+import { createTestApp as createApp } from "./helpers/http.ts";
+import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
+import { createKitServices } from "./helpers/services.ts";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -25,16 +25,16 @@ const selected = {
 };
 const admin = { authorization: "Bearer template-admin", "content-type": "application/json" };
 
-function setup() {
+async function setup() {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-template-delete-"));
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
-	const db = openDatabase(dataDir);
+	const db = await openDatabase(dataDir);
 	cleanup.push(() => db.close());
 	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "template-admin",
-		KIT_ADMIN_TOKENS: "other-admin:admin,auditor:auditor",
+		KIT_ADMIN_TOKENS: "other-admin:admin",
 		KIT_RATE_LIMIT_RPS: "0",
 	});
 	const services = createKitServices(config, db);
@@ -49,7 +49,7 @@ function setup() {
 			...(body !== undefined ? { body: JSON.stringify(body) } : {}),
 		});
 	}
-	async function save(name = "待删除模版", patch: Record<string, unknown> = {}) {
+	async function save(name = "待删除模版", patch: Partial<TemplateView> = {}) {
 		return services.templates.create(
 			{ name, ...selected, files: [], memory_stores: [], vault_ids: [], suggested_prompts: [], ...patch },
 			"fixture",
@@ -85,7 +85,7 @@ function confirmation(plan: PlanResponse): ApplyRequest {
 describe("模版删除", () => {
 	// 计划仅本地只读；软删只标记 deleted_at，配置、版本与关联行全部保留，管理面不可见。
 	it("未关联模版可离线预览删除，确认后行保留且管理面不可见", async () => {
-		const { app, services, save, plan, remove, localRows } = setup();
+		const { app, services, save, plan, remove, localRows } = await setup();
 		const first = await save();
 		const template = await services.templates.update(
 			first.template_id,
@@ -126,10 +126,10 @@ describe("模版删除", () => {
 
 	// 关联条目随模版一起移除，员工已有Session仍可读；Provider删除与本地会话索引不受影响。
 	it("删除已上架模版使公开目录消失，保留既有员工会话和远端资源", async () => {
-		const { app, services, save, publish, plan, remove, localRows } = setup();
+		const { app, services, save, publish, plan, remove, localRows } = await setup();
 		const template = await save();
 		const entry = await publish(template);
-		const employee = { "content-type": "application/json", cookie: "kit_subject=template-delete-employee" };
+		const employee = { "content-type": "application/json", ...employeeHeaders("template-delete-employee") };
 		const started = await app.request("/api/kit/sessions", {
 			method: "POST",
 			headers: employee,
@@ -168,7 +168,7 @@ describe("模版删除", () => {
 
 	// 确认严格绑定目标、主体和用途；失败不能消费另一主体/目标的有效计划，也不能复用已执行令牌。
 	it("拒绝缺令牌、伪造、错主体或目标及重放，合法确认仅删目标模版", async () => {
-		const { services, save, plan, remove } = setup();
+		const { services, save, plan, remove } = await setup();
 		const template = await save();
 		const other = await save("另一个模版", {
 			remote_agent_id: "agent_mock_designer",
@@ -189,7 +189,7 @@ describe("模版删除", () => {
 
 	// 计划之后任何模版版本或关联目录变化都需重新确认，不能删除用户未审阅的状态。
 	it("编辑、上下架及目录运营信息变化使删除计划过期，未上架条目也可重新确认删除", async () => {
-		const { services, save, publish, plan, remove } = setup();
+		const { services, save, publish, plan, remove } = await setup();
 		const first = await save();
 		const oldVersionPlan = await plan(first);
 		const template = await services.templates.update(
@@ -219,7 +219,7 @@ describe("模版删除", () => {
 
 	// 在标记 deleted_at 时注入数据库失败，证明同事务的目录标记也会一起回滚。
 	it("删除后半段失败会回滚全部软删标记", async () => {
-		const { services, db, save, publish, plan, remove, localRows } = setup();
+		const { services, db, save, publish, plan, remove, localRows } = await setup();
 		const template = await save();
 		const entry = await publish(template);
 		const before = localRows(template.template_id);
@@ -235,7 +235,7 @@ describe("模版删除", () => {
 
 	// 编辑的 Provider 校验是异步窗口，删除可能在窗口内提交；写入事务必须复核 deleted_at，不能覆盖已删模版。
 	it("编辑期间完成的删除在写入时被复核，在途更新按不存在拒绝", async () => {
-		const { services, db, save, plan, remove } = setup();
+		const { services, db, save, plan, remove } = await setup();
 		const template = await save("竞态删除模版");
 		const listAgents = services.gateway.listRemoteAgents.bind(services.gateway);
 		vi.spyOn(services.gateway, "listRemoteAgents").mockImplementation(async () => {

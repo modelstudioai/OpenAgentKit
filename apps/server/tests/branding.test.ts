@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BrandingViewSchema, KitRuntimeConfigSchema } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it } from "vitest";
-import { createApp } from "../src/app.ts";
-import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { testConfig } from "./helpers/config.ts";
 import { historicalSqlite } from "./helpers/historical-sqlite.ts";
+import { createTestApp as createApp } from "./helpers/http.ts";
+import { createKitServices } from "./helpers/services.ts";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -15,21 +15,21 @@ afterEach(() => {
 });
 
 const adminToken = "branding-admin";
-const auditorToken = "branding-auditor";
+const retiredToken = "retired-branding-token";
 const adminHeaders = { authorization: `Bearer ${adminToken}`, "content-type": "application/json" };
-const auditorHeaders = { authorization: `Bearer ${auditorToken}`, "content-type": "application/json" };
+const retiredHeaders = { authorization: `Bearer ${retiredToken}`, "content-type": "application/json" };
 
-function setup() {
+async function setup() {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-branding-"));
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
-	const db = openDatabase(dataDir);
+	const db = await openDatabase(dataDir);
 	cleanup.push(() => db.close());
 	const services = createKitServices(
 		testConfig({
 			KIT_GATEWAY: "mock",
 			KIT_DATA_DIR: dataDir,
 			ADMIN_TOKEN: adminToken,
-			KIT_ADMIN_TOKENS: `${auditorToken}:auditor`,
+			KIT_ADMIN_TOKENS: `${retiredToken}:auditor`,
 			KIT_RATE_LIMIT_RPS: "0",
 		}),
 		db,
@@ -38,7 +38,7 @@ function setup() {
 }
 
 async function request(
-	app: ReturnType<typeof setup>["app"],
+	app: Awaited<ReturnType<typeof setup>>["app"],
 	path: string,
 	init: { method?: string; body?: unknown; headers?: Record<string, string> } = {},
 ) {
@@ -56,7 +56,7 @@ async function view(response: Response) {
 
 describe("员工端品牌配置", () => {
 	it("默认公开配置返回产品名；管理员保存 URL 后立即反映到 /api/config", async () => {
-		const { app } = setup();
+		const { app } = await setup();
 		const initial = await view(await request(app, "/api/admin/branding"));
 		expect(initial.productName).toBe("OpenAgentKit");
 		expect(initial.logoUrl).toBeUndefined();
@@ -87,10 +87,9 @@ describe("员工端品牌配置", () => {
 			logoUrl: "/brand/team-logo.svg",
 			expectedName: "OpenAgentPack Kit",
 		},
-	])("升级旧库时正确处理$scenario", ({ updatedBy, logoUrl, expectedName }) => {
+	])("升级旧库时正确处理$scenario", async ({ updatedBy, logoUrl, expectedName }) => {
 		const dataDir = mkdtempSync(join(tmpdir(), "kit-branding-upgrade-"));
 		cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
-		// 版本链要求迁移记录连续：以 033 之前的真实形状建旧库，重置品牌行后重放 033 及其后的全部版本迁移。
 		const previous = historicalSqlite(dataDir, "030_branding_logo");
 		try {
 			previous
@@ -99,7 +98,7 @@ describe("员工端品牌配置", () => {
 		} finally {
 			previous.close();
 		}
-		const upgraded = openDatabase(dataDir);
+		const upgraded = await openDatabase(dataDir);
 		cleanup.push(() => upgraded.close());
 		expect(upgraded.prepare("SELECT product_name, logo_url, updated_by FROM kit_branding WHERE id = 1").get()).toEqual({
 			product_name: expectedName,
@@ -109,7 +108,7 @@ describe("员工端品牌配置", () => {
 	});
 
 	it("上传 Logo 后由公开图片接口提供；省略 logoUrl 保持上传，null 清除", async () => {
-		const { app, services } = setup();
+		const { app, services } = await setup();
 		const form = new FormData();
 		form.append(
 			"file",
@@ -152,7 +151,7 @@ describe("员工端品牌配置", () => {
 
 	// 上传是图片输入边界；直接打开 SVG 不能变成拥有站点权限的活动文档。
 	it("公开 SVG 保留图片内容，并通过响应策略隔离脚本、外部资源与同源权限", async () => {
-		const { app } = setup();
+		const { app } = await setup();
 		const svg =
 			'<svg xmlns="http://www.w3.org/2000/svg" onload="document.documentElement.dataset.executed=1"><rect width="16" height="16" /></svg>';
 		const form = new FormData();
@@ -175,8 +174,8 @@ describe("员工端品牌配置", () => {
 		expect(await image.text()).toBe(svg);
 	});
 
-	it("非法 URL / 文件类型被拒，审计员不能写", async () => {
-		const { app, services, db } = setup();
+	it("非法 URL、文件类型和停用的令牌被拒", async () => {
+		const { app, services, db } = await setup();
 		const invalid = await request(app, "/api/admin/branding", {
 			method: "PUT",
 			body: { productName: "品牌", logoUrl: "javascript:alert(1)" },
@@ -187,12 +186,12 @@ describe("员工端品牌配置", () => {
 		invalidFile.append("file", new File(["not an image"], "logo.txt", { type: "text/plain" }));
 		expect((await request(app, "/api/admin/branding/logo", { method: "POST", body: invalidFile })).status).toBe(400);
 
-		const readOnly = await request(app, "/api/admin/branding", {
+		const retired = await request(app, "/api/admin/branding", {
 			method: "PUT",
-			headers: auditorHeaders,
-			body: { productName: "审计员品牌" },
+			headers: retiredHeaders,
+			body: { productName: "停用令牌提交的品牌" },
 		});
-		expect(readOnly.status).toBe(403);
+		expect(retired.status).toBe(403);
 		expect((await services.branding.get()).product_name).toBe("OpenAgentKit");
 
 		await request(app, "/api/admin/branding", { method: "PUT", body: { productName: "品牌" } });

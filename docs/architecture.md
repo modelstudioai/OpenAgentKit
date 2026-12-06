@@ -4,11 +4,11 @@
 
 | 形态 | 产物 | 运行时 | 说明 |
 | --- | --- | --- | --- |
-| `apps/server` | Node ESM | Node ≥ 24 | Hono 应用工厂 `createKitServer()`，数据面 + 控制面 |
+| `apps/server` | Node ESM | Node ≥ 24.11.0 | NestJS 与 Express，异步 `createApp(config)` 提供数据面和控制面 |
 | `apps/web` | 纯静态 CSR | 浏览器 | 体验页，支持 Web / H5 |
 | `apps/web-vue` | 纯静态 CSR | 浏览器 | 体验页 Vue 3 平行实现；先做参考实现，暂不进发布产物 |
 | `apps/console` | 纯静态 CSR | 浏览器 | 管理端 |
-| `apps/storybook` | Next.js 静态导出（`out/`） | 构建使用 Node ≥24；部署为静态托管 | Fumadocs 文档站与组件预览 |
+| `apps/storybook` | Next.js 静态导出（`out/`） | 构建使用仓库 Node 版本，部署为静态托管 | Fumadocs 文档站与组件预览 |
 | `apps/desktop` | Electron 45 安装包 | Electron 自带的 Node 24 | 只套用户端。打 Release 时从仓库根 `.env.production` 编译服务器地址；GitHub 上改读仓库变量 |
 
 体验页采用 CSR，构建产物可独立静态部署。桌面安装包把这份静态产物放在 `http://127.0.0.1:47321/` 上打开，
@@ -48,7 +48,7 @@ production，不复制旧文件，也不跟随壳层 `KIT_ENV`。合并结果传
 `KIT_ENV_FILE=off` 或父进程已装入环境时不再读取。除 `KIT_ENV=development` 外，`ADMIN_TOKEN=change-me` 会退出。
 开发启动若发现升级前包目录中的 `kit.sqlite` 与本次打开的目录不同，打印两处路径，不搬动数据库。生产启动不提示。
 
-员工端同时提供 Kit 成员密码和 Keycloak 企业登录。macOS 和 Linux 的开发入口在未配置外部 issuer 时启动本地 Keycloak。
+员工端固定同时提供 Kit 成员密码和企业登录。macOS 和 Linux 的开发入口可在未配置外部 issuer 时启动本地 Keycloak。
 发行包按需下载和校验，Realm 和客户端就绪后再启动 Kit Server。连接参数作为环境变量传给
 开发服务，详细默认值见[服务端 README](../apps/server/README.md#开发时联动启动)。
 
@@ -255,7 +255,8 @@ Console 模态确认保留焦点约束、显式动作与关闭后的焦点恢复
 
 管理端以 Browser History API（`pushState` / `replaceState` / `popstate`）实现路径路由；
 应用仍是静态 CSR，不需要服务端渲染。URL 决定页面与资源定位，认证只拦截内容，不丢弃原路径。
-根路径 `/`、旧上架目录 `/catalog`、旧导入预设包页 `/preset-packs/import`、旧工作台 `/project` 及其子页面和无法识别的路径规范化到 `/templates`。
+根路径 `/`、旧上架目录 `/catalog`、旧导入预设包页 `/preset-packs/import`、旧评测页 `/eval`、
+旧工作台 `/project` 及其子页面和无法识别的路径规范化到 `/templates`。旧评测链接中的 `workspace` 和 `run` 参数会清除。
 旧 `agent` 定位参数会清除，旧工作台不再渲染或请求项目数据；智能体资产父菜单同样进入模版列表。
 管理端不提供独立上架目录页面；上下架与展示配置维护由模版管理承载，底层 Catalog 数据与接口保留。
 成员管理直接展示成员列表，不提供用户组界面；旧 `/groups` 及其子路径规范化到 `/members`，保留 `?api=` 等宿主参数。
@@ -267,7 +268,6 @@ Console 模态确认保留焦点约束、显式动作与关闭后的焦点恢复
 | 模版详情、编辑、详情调试 | `/templates/:id`、`/templates/:id/edit`、`/templates/:id/debug` |
 | 日志、用量汇总 | `/operations`、`/usage` |
 | 成员列表、创建、用量详情 | `/members`、`/members/new`、`/members/:id/usage` |
-| 评测与报告 | `/eval`（`?workspace=&run=` 定位工作区和报告） |
 
 创建页初始只展示创建方式选择，不挂载配置表单与资源草稿。「导入现有配置」打开既有「导入预设包」抽屉，成功后挂载回填表单，取消或失败保留选择页；「从零开始创建」挂载原有空白表单。
 从零创建的表单不显示页头导入入口，导入回填后的表单页头仍提供「导入预设包」抽屉。单选远端 Agent 后，通过 `/api/admin/preset-packs/agents/:agentId/resources`
@@ -319,7 +319,7 @@ Console 模态确认保留焦点约束、显式动作与关闭后的焦点恢复
 `console-router.tsx` 统一侧栏、页内导航与历史遍历，操作忙碌时锁定；浏览器返回时先恢复当前历史条目，
 再沿用未发布批次退出确认，取消保留原 URL 与草稿，确认后才真正切换。保存完成的定位同步不重发写请求。
 成员用量深链通过 `admin.members.get` 按 ID 查询公开资料，不扫描整个目录，也不依赖列表中的对象。
-创建成员深链先确认管理员身份，auditor 仅显示只读提示。
+创建成员深链先确认管理员身份，再展示创建表单。
 
 Vite 开发与 preview 服务已有 SPA fallback。生产静态服务器必须把前端路径回退到 `index.html`，
 并保留 API 与静态资源自己的路由；不能将 API 错误改为 HTML。仓库目前没有管理端生产反向代理配置，
@@ -358,35 +358,61 @@ server 仅使用 SDK 公开导出，浏览器仍只消费安全的 session-event
 
 ```
 apps/server/src/
-  app.ts            createKitServer(options) → Hono app（组合中间件与路由）
-  index.ts          CLI 入口：读 env → 建 app → @hono/node-server 起服务
+  app.ts            createApp(config) 初始化 Nest 应用，由调用方监听
+  bin.ts            CLI 读取配置、监听端口、处理 SIGINT / SIGTERM
   config.ts         env 解析与校验（失败即退出，不带默认凭据跑）
-  gateway/          ProviderGateway 抽象 + sdk.ts（真实）+ mock.ts（演示与测试）
-                    + bailian-rest.ts（建会话挂附件的窄口子，见其文件头与 docs/research/）
-                    + sdk-context.ts（ProjectRuntimeContext 装配，live 脚本共用）
-  services/         identity（成员密码 / Keycloak OIDC / admin 多令牌+角色）/ sessions / session-streams /
-                    event-buffer / tool-approvals /
-                    attachments（挂载路径解析）/ confirm-gate / rate-limit / metrics /
-                    catalog / templates（本地模版资源复核、保存与上架确认）/ project / operations / members（本地账号创建与密码派生）/
-                    member-usage（累计采集）/ session-deletion + session-mutations（删除协调与写入保护）
-  store/            异步数据库接口、SQLite / MySQL / PostgreSQL 适配、共享结构与迁移生成、DAO（catalog / templates / members / sessions / quota / operations / audit /
-                    session-usage 数值快照 / session-deletions 阶段）
-  routes/           kit/*（数据面）admin/*（控制面）config / healthz
+  controller/
+    admin/          管理端控制面（/api/admin/*）
+    staff/          员工端数据面（/api/kit/*）
+    meta.ts         健康检查、公开配置与 Logo 接口
+  http/             共享请求管线、路由装饰器、SSE 和 OpenAPI 3.1
+  service/
+    admin/          管理端的目录管理、成员管理、资源发布与调试等用例
+    staff/          员工端的已上架智能体查询与本人会话操作
+    shared/         共享会话运行时、本地及 Keycloak OIDC 认证、用量与确认等业务类
+  entity/           一表一类的实体定义与三库 TypeORM 映射
+  store/            异步数据库接口、SQLite / MySQL / PostgreSQL 驱动、共享结构与迁移生成
+  gateway/
+    types.ts        ProviderGateway 和批次资源接口
+    bailian/        百炼 SDK 与建会话的 REST 适配
+    mock/           离线会话、目录与模拟发布
+    shared/         共用的结果转换、错误及 YAML 声明与计划适配
+  module/           Nest 应用与 Controller 注册、数据库初始化与应用级实例管理
+  utils/            注入令牌、密码与签名、UTC 日期、事件缓存、限流和指标
 ```
+
+Controller 调用 Service。Service 直接读写业务实体，跨域复用的业务逻辑由 `service/shared/` 下的 Service 提供。Provider 访问经 Service → Gateway。
+管理端和员工端由 `module/http-controllers.ts` 中各自的 HTTP 模块注册。Controller 按域注入 Service。
+员工端会话目录、线程、审批和 SSE 入口共享 `KitSessionService`，管理端调试线程由 `DebugService` 处理。
+业务校验、计算和数据映射由对应 Service 的实例方法实现。成员额度准入由 `UsageLimitService` 判定，普通会话操作和事件流共用 `SessionRuntimeService` 推导会话状态。
+目录资源校验由 `CatalogResourceService` 查询 Provider，会话历史和审批快照由 `SessionHistoryService` 查询。认证请求解析和 SSE 传输位于 `http/`。
+例如会话归档由 `KitSessionService` 调用共享 `ConfirmGate` 消费一次性令牌，签名和校验由 `utils/confirm-token.ts` 提供。
+`AdminCatalogService` 管理目录条目，`StaffCatalogService` 提供已上架智能体的列表和详情，并为本人会话搜索匹配智能体名称。
+Nest 按业务域注册 Service，构造器以 `@Inject(类名)` 取得共享业务服务和 StoreDatabase。配置、Gateway 接口及事件缓冲等运行时值使用各自的注入令牌。管理端和员工端共用同一应用中的会话运行时、限额和确认闸门实例。
+每个发布批次的 `DraftRuntime` 持有动作表、在途请求和关闭状态，各子路由共用这一实例。
+`@KitRoute` 使用同一份 Zod 合同注册 Nest 路由、校验请求并生成 OpenAPI。
+在线文档与离线生成使用相同的 Controller 清单。
+HTTP 边界接收退出信号后取消流式请求，HTTP 停止监听后释放共享上游订阅并关闭数据库。
+依赖规则在 [Server AGENTS.md](../apps/server/AGENTS.md) 列出，统一由 `pnpm check:architecture` 执行。
+[ADR-0034](adr/0034-nestjs-server.md)
 
 关键不变量：
 
-1. **路由不直接调用 SDK**，一律经 `ProviderGateway`。这样 mock 与真实 provider 走同一条
-   路径，也让上游 API 变化只影响一个文件。SDK 的形状事实（list 返回 `{data}`、会话只认
+1. **Provider 访问经 Service 和 Gateway**。Mock 与真实 SDK 实现共享 Gateway 合同。
+   `module/gateways.ts` 将文件和 Skill 素材存取依赖传入适配器。批次上传、内容复核及暂存目录清理归
+   `service/admin/resource-draft/`。该模块还负责持久化成功证明、核对回执，并在可恢复阶段释放暂存。
+   共用的发布器先验证修订号和计划指纹，再调用当前适配器提供的执行函数。
+   SDK 的形状事实（list 返回 `{data}`、会话只认
    声明键、建会话必须带 environment、apply 需走 backend 感知的 sync 等）记录在
    `docs/research/sdk-session-runtime.md`，改 gateway 前必读。
 2. **事件不落库**。Kit 数据库存 catalog、已保存模版配置目录与不可变配置版本、成员目录、session 本地索引、成员累计用量数值快照、
    删除阶段、月度限额数值增量与请求幂等索引、兼容 Credits 账本、operation 与审计。快照只含归属与运营字段，不含事件、消息正文或
    附件字节。成员密码仅存随机盐与 scrypt 派生值，不保存明文；Provider 凭据不落库。
-3. **凭据不出服务端**：`CredentialResolver` 只在 gateway 内部使用；错误与日志脱敏。
+3. **凭据不出服务端**。`config.ts` 解析的 Provider 凭据经模块显式传入 Gateway，错误与日志脱敏。
 4. **破坏性动作两段式**：`plan` 发一次性 `confirmationToken`，执行请求必须回传
    （字段名是 snake_case：`plan_id` / `confirm_token`）；上下架同样走这条闸门。
-5. **管控面角色分离**：`auditor` 只读，写方法在中间件层统一拒绝（不逐路由加判断，避免漏）。
+5. **路由鉴权**。每个 Kit 路由声明公开、成员或管理访问，由全局 Nest Guard 按实际命中的接口校验。
+   HTTP 边界沿用 Express 的 pathname。Guard 放行后再运行身份限流、草稿与 Operation 归属检查。
 6. **单实例假设（v1）**：事件缓冲、限流令牌桶、确认令牌的「已消费」集合、成员刷新队列和
    会话写入 / 删除互斥都在进程内存，
    各存储后端均按单实例使用。多副本部署需要 sticky session（同一 `subjectId`/会话固定到同一副本）
@@ -395,25 +421,45 @@ apps/server/src/
 
 ### 数据库接入
 
-`loadConfig` 解析 `KIT_DB_DRIVER`，启动时经 `store/connect.ts` 打开数据库并应用对应迁移。
-新库从 `001_init` 按既有顺序回放历史，再执行生成的后续版本。三库的 SQL 从共享定义和同一
-迁移顺序生成，各库独立登记执行结果。MySQL 在迁移锁下保存步骤进度并核对 DDL 执行结果。
-连接层在交给服务装配前恢复中断操作与发布批次，并应用默认 Credits 策略。
+`loadConfig` 解析 `KIT_DB_DRIVER`，启动时经 `store/connect.ts` 打开数据库。
+`entity/tables/` 的装饰器定义当前结构。每个类对应一张表，属性和类装饰器记录字段、主键、索引、外键和检查约束。
+TypeORM DataSource 直接注册原始实体类，按当前连接的方言绑定列、约束和索引。空库在锁内使用驱动根据实体元数据生成的 DDL 建表，写入初始数据和版本记录。
+开发服务启动和热重载时会为可推导的 Entity 变更登记迁移。已有库从 `store/migrations/` 加载待执行的升级步骤，按版本推进。MySQL 在迁移锁下保存步骤进度并核对 DDL 执行结果。
+已达当前版本的数据库按实体校验结构。历史升级与建库共用版本登记表，业务查询沿用同一 SQLite 连接或外部数据库连接池。
+随后 `module/infrastructure.ts` 调用 `StartupService` 标记中断操作和待核对的发布批次，并应用默认 Credits 策略。
 默认 SQLite 从 `KIT_DATA_DIR/kit.sqlite` 打开。MySQL 8.4 和 PostgreSQL 从 `KIT_DATABASE_URL` 连接已创建的数据库。
-Store 共用 `database.ts` 的异步读写与事务接口，事务内跨 Store 调用绑定同一连接。
+应用装配将同一 `StoreDatabase` 注入各个 Service。附件归属、成员登录凭据和预设包由各自的 Service 通过 EntityManager 读写。
+模版更新、目录关联和额度结算由对应的业务 Service 协调。事务内各个 Service 使用同一连接，任一步骤抛错时一起回滚。
 SQLite 的读写排队保护单连接事务。MySQL 和 PostgreSQL 使用连接池并沿用单实例写入顺序。
-`server-database-drivers-in-store` 将数据库驱动限制在服务端 Store 层。
+`server-database-drivers-in-store` 限制数据库驱动的归属，`server-typeorm-in-persistence` 限制 TypeORM 导入。
 
 ### 员工 OIDC 登录
 
-Web 的 Keycloak 适配器执行授权码与 PKCE 流程，提供内存令牌给 SDK 成员认证控制器。
-SDK 管理 Kit 身份、请求与 SSE 生命周期，续期后保留同一成员页面。Kit Server 按部署配置
-验证 Keycloak 的 access token，解析 `(iss, sub)` 绑定为 `subjectId = member_id`。
-会话、附件权限和用量沿用此稳定身份。Console 使用既有管理口令维护绑定。
+公开客户端由 Web 的 Keycloak 适配器执行授权码与 PKCE 流程。机密客户端由 Kit Server 创建
+一次性登录状态，Web 沿用已登记的网页回调，将授权码和状态交回 Kit，由后端认证客户端并完成 PKCE 换票。
+机密模式启用 PAR 时，Kit Server 在浏览器跳转前向该 Realm 推送授权参数。
+数据库保存短期登录记录，供多实例原子消费授权码回调和待绑定身份。Kit Server 在登录时验证企业令牌与
+`(iss, sub)` 绑定。机密客户端还会验证 ID Token 的客户端受众、交易 `nonce` 和两枚令牌的用户标识，
+通过后才为已有成员签发 Kit 会话或进入首次绑定。公开客户端在成功后清除内存中的企业令牌。
+机密客户端的企业令牌只在后端使用。后续业务请求通过 Kit HttpOnly Cookie 鉴权，账密入口复用同一会话服务。
+会话、附件权限和用量沿用此稳定身份。首次登录的员工验证已有 Kit 密码即可绑定，点击「跳过」
+则创建仅 SSO 的独立成员。两端复用 SDK 的待绑定状态，确认成员后才开放业务页面。
+Console 的成员列表可查看绑定状态，管理员可解除已有绑定。恢复已撤销的企业访问使用管理端绑定 API。
 
 Keycloak 独立部署，SDK 的宿主接口隔离浏览器认证库。其他企业身份源可在同一 Realm 上游
 代理，关联到原 Keycloak 用户。部署步骤见[服务端 README](../apps/server/README.md)，
 信任关系见 [ADR-0032](./adr/0032-keycloak-member-oidc.md)。
+
+### 管理员 OIDC 登录
+
+Console 与员工端可共用一个机密 Keycloak Client 和服务端换码服务。回调地址、登录交易和 Kit
+Cookie 分别绑定各自入口。服务端使用签名 access token 的 Group 路径判定准入，Console 管理
+主体由 issuer 与 sub 派生。管理员和员工的 Kit 会话均在空闲 12 小时或登录满 7 天时到期。
+管理会话的组资格由同一机密 Client 的只读服务账号在 Keycloak 复核，结果最多复用 60 秒。
+复核覆盖管理请求、活动续期和已打开的管理流。Keycloak 用户停用、删除或移出管理员组后，
+Kit 在复核时收回对应会话的管理权限。
+旧令牌主体通过带确认的管理接口迁移，持久化映射和审计读取范围。架构决策见
+[ADR-0035](./adr/0035-keycloak-admin-oidc.md)。
 
 ### 成员累计用量与删除协调
 
@@ -444,10 +490,10 @@ API 无取消信号，因此不能保证超时底层 HTTP 立即结束。按游�
 
 ### 成员月度限额
 
-`services/usage-limits.ts` 在既有订阅就绪、工具审批与删除保护之后、Gateway 消息发送或
-允许工具执行之前检查真实本地成员的月度状态。`store/usage-limits.ts` 保存默认/个人配置、
+`service/shared/usage/usage-limits.ts` 在既有订阅就绪、工具审批与删除保护之后、Gateway 消息发送或
+允许工具执行之前检查真实本地成员的月度状态。限额服务维护默认和个人配置，共享计量服务 `service/shared/usage/usage-accounting.ts` 保存
 首次计量时间、逐会话累计基线、执行受理月、每月增量及请求指纹/结果 ID，不保存事件正文。
-`services/quota.ts` 对本地成员仅记录 Turn 运营索引；历史匿名和外部 JWT 记录保留兼容 Credits 口径。
+`service/shared/usage/quota.ts` 对本地成员仅记录 Turn 运营索引，匿名和外部 JWT 保留兼容 Credits 行为。
 
 读状态与发送共享成员级串行锁，未删除会话读取最新 Provider 数值后再判定。已删除会话使用本地快照；
 远端提前消失时，快照缺失或倒退的维度沿用限额账本中最近一次有效基线，已有未知标记继续生效。
@@ -586,10 +632,10 @@ Kit Server → KitClient → createKitChatProvider ─────────�
 - 管理端令牌按规范化后的完整 `apiBaseUrl`（含路径前缀）隔离保存；改变地址不继承其他
   后端的令牌。无目标的旧版令牌只允许迁移到当前 Console origin 的根后端；跨域或其他
   路径须在显示目标地址的登录表单中重新输入。公开配置探针始终不携带管理员令牌。
-- React 和 Vue 体验页先读取公开配置，确认服务端同时提供密码和企业登录，再按最终 `apiBaseUrl`
-  （含路径前缀）从 sessionStorage 恢复成员令牌。缺少所需认证配置时，体验页显示启动错误。
-  SDK 的公开配置解析器保留对旧后端的兼容，自建宿主可以按自己的身份合同创建认证控制器。
-  SDK `auth/member-auth` 管理登录、恢复、撤销与固定身份 Client；React 的
+- 公开配置含 `adminAuth` 时，Console 走企业登录，使用当前管理 Cookie 和公开会话标识。
+  服务端校验会话标识以隔离同一浏览器中登录身份不同的标签页。
+- 体验页先公开读取配置，再向最终 `apiBaseUrl`（含路径前缀）携带 Cookie 请求当前成员。
+  SDK 的 Cookie 认证控制器管理登录、前台活动、恢复、撤销与固定身份 Client；React 的
   `useMemberAuth` 绑定生命周期，页面仅在认证完成后挂载 `KitProvider`。退出、过期或 401
   取消旧 Client 的 HTTP/SSE，按 generation 重建整棵业务页面，清理会话、草稿和附件。
   等待响应头和读取正文都受身份取消信号保护；自定义 fetch 忽略 signal 时也结束旧请求，
@@ -616,8 +662,8 @@ ProviderGateway，不改变 SDK 或 ChatProvider 合同。成员列表只读取�
 | --- | --- |
 | 凭据 | 只在 Kit Server 或自建后端的 env / 密钥管理；不进库、不下发、不入日志（脱敏过滤器） |
 | 终端用户 | 成员密码和企业登录均使用稳定 `member_id`，会话与用量按 `subjectId` 过滤；未登录的业务请求返回 401 |
-| 管理端 | `ADMIN_TOKEN` + `KIT_ADMIN_TOKENS`（`admin` 可写 / `auditor` 只读，中间件强制）；审计主体是令牌指纹；企业 RBAC/BUC 留后续 |
-| 成员目录 | `admin` 创建、`auditor` 只读；用户名大小写不敏感唯一；密码只存加盐派生值，普通成员不会获得管理端权限 |
+| 管理端 | 管理员 Cookie 会话或 `ADMIN_TOKEN` / `KIT_ADMIN_TOKENS` 管理 Bearer。Guard 验证 `admin` 身份，审计记录稳定主体标识 |
+| 成员目录 | 管理员可查询及创建成员。用户名大小写不敏感且唯一，密码只存加盐派生值 |
 | 流量与体积 | 按 subject 令牌桶限流（429 + `retry-after`）；JSON 与上传分别有请求体上限（413） |
 | 观测 | `GET /api/admin/metrics`（Prometheus 文本）；label 只用路由模板/方法/状态码 |
 | 跨域 | `KIT_CORS_ORIGINS` 白名单，支持 loopback 端口通配（`http://127.0.0.1:*`，默认已含）；通配对非 loopback 域名一律忽略 |

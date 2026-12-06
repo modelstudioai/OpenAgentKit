@@ -1,17 +1,20 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import { KitError } from "@openagentkit/sdk/protocol";
 import { ApiError } from "@openagentpack/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createApp } from "../src/app.ts";
+import { KitSessionDeletionsEntity } from "../src/entity/tables/kit-session-deletions.entity.ts";
 import type { GatewaySessionInfo } from "../src/gateway/types.ts";
-import { createKitServices } from "../src/services/index.ts";
-import { createSessionService } from "../src/services/sessions.ts";
+import { SessionHistoryService } from "../src/service/shared/session/session-history.ts";
+import { SessionRuntimeService } from "../src/service/shared/session/session-runtime.ts";
+import { SessionService } from "../src/service/shared/session/sessions.ts";
 import { openDatabase } from "../src/store/db.ts";
-import { createSessionDeletionStore } from "../src/store/session-deletions.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
 import { testConfig } from "./helpers/config.ts";
+import { createTestApp as createApp } from "./helpers/http.ts";
+import { createKitServices } from "./helpers/services.ts";
 
 const close: (() => void)[] = [];
 afterEach(() => {
@@ -27,9 +30,14 @@ function deferred<T>() {
 	});
 	return { promise, resolve };
 }
+function savedDeletion(db: DatabaseSync, sessionId: string) {
+	return createSqliteDatabase(db).read((manager) =>
+		manager.findOneBy(KitSessionDeletionsEntity, { session_id: sessionId }),
+	);
+}
 async function setup() {
 	const directory = mkdtempSync(join(tmpdir(), "kit-usage-delete-"));
-	const db = openDatabase(directory);
+	const db = await openDatabase(directory);
 	close.push(() => {
 		db.close();
 		rmSync(directory, { recursive: true, force: true });
@@ -49,16 +57,20 @@ async function setup() {
 	const create = () =>
 		services.sessions.create({ subjectId: member.member_id, agentSlug: "assistant", remoteAgentId: "mock" });
 	const session = await create();
-	const deletionStore = createSessionDeletionStore(createSqliteDatabase(db));
-	const sessions = createSessionService({
-		gateway: services.gateway,
-		buffers: services.buffers,
-		sessionIndex: services.sessionIndex,
-		memberUsage: services.memberUsage,
-		deletionStore,
-		deletionTimeoutMs: 80,
-		deletionPollMs: 1,
-	});
+	const database = createSqliteDatabase(db);
+	const deletionConfig = { ...config, sessionDeletionTiming: { timeoutMs: 80, pollMs: 1 } };
+	const sessions = new SessionService(
+		services.gateway,
+		new SessionHistoryService(services.gateway),
+		services.buffers,
+		services.sessionIndex,
+		deletionConfig,
+		services.metrics,
+		services.memberUsage,
+		services.usageLimits,
+		database,
+		new SessionRuntimeService(),
+	);
 	const snapshot = (status = "idle"): GatewaySessionInfo => ({
 		session_id: session.session_id,
 		status,
@@ -66,23 +78,26 @@ async function setup() {
 		usage,
 		stats,
 	});
-	const restart = () => {
-		const reopened = openDatabase(directory);
+	const restart = async () => {
+		const reopened = await openDatabase(directory);
 		close.push(() => reopened.close());
 		const restored = createKitServices(config, reopened);
-		const restoredDeletionStore = createSessionDeletionStore(createSqliteDatabase(reopened));
+
 		return {
 			services: restored,
-			deletionStore: restoredDeletionStore,
-			sessions: createSessionService({
-				gateway: services.gateway,
-				buffers: restored.buffers,
-				sessionIndex: restored.sessionIndex,
-				memberUsage: restored.memberUsage,
-				deletionStore: restoredDeletionStore,
-				deletionTimeoutMs: 80,
-				deletionPollMs: 1,
-			}),
+			db: reopened,
+			sessions: new SessionService(
+				services.gateway,
+				new SessionHistoryService(services.gateway),
+				restored.buffers,
+				restored.sessionIndex,
+				deletionConfig,
+				restored.metrics,
+				restored.memberUsage,
+				restored.usageLimits,
+				createSqliteDatabase(reopened),
+				new SessionRuntimeService(),
+			),
 		};
 	};
 	return {
@@ -91,7 +106,6 @@ async function setup() {
 		sessions,
 		sessionId: session.session_id,
 		member,
-		deletionStore,
 		snapshot,
 		config,
 		create,
@@ -126,7 +140,7 @@ describe("成员会话删除前用量快照", () => {
 		expect(await t.services.sessionIndex.get(t.sessionId)).toBeNull();
 		expect((await t.services.memberUsage.summary(t.member.member_id)).metrics.input_tokens.value).toBe(120);
 		expect((await t.services.memberUsage.summary(t.member.member_id)).deleted_session_count).toBe(1);
-		const reopened = openDatabase(t.config.dataDir);
+		const reopened = await openDatabase(t.config.dataDir);
 		try {
 			expect(
 				reopened.prepare("SELECT output_tokens, deleted_at FROM kit_session_usage").get()?.deleted_at,
@@ -154,7 +168,7 @@ describe("成员会话删除前用量快照", () => {
 		else expect(interrupt).not.toHaveBeenCalled();
 		expect(remove).not.toHaveBeenCalled();
 		expect(await t.services.sessionIndex.get(t.sessionId)).toBeNull();
-		expect((await t.deletionStore.get(t.sessionId))?.stage).toBe("deleted");
+		expect((await savedDeletion(t.db, t.sessionId))?.stage).toBe("deleted");
 		await t.services.memberUsage.refresh(t.member.member_id, true);
 		expect(await t.services.memberUsage.summary(t.member.member_id)).toMatchObject({
 			session_count: 1,
@@ -223,7 +237,7 @@ describe("成员会话删除前用量快照", () => {
 		expect(interrupt).not.toHaveBeenCalled();
 		expect(remove).not.toHaveBeenCalled();
 		expect(await t.services.sessionIndex.get(t.sessionId)).not.toBeNull();
-		expect(await t.deletionStore.get(t.sessionId)).toBeUndefined();
+		expect(await savedDeletion(t.db, t.sessionId)).toBeNull();
 		expect(await t.services.memberUsage.hasFinalSnapshot(t.sessionId)).toBe(false);
 		read.mockRestore();
 		await expect(t.sessions.send(t.sessionId, { text: "恢复后继续对话" })).resolves.toMatchObject({
@@ -318,7 +332,7 @@ describe("成员会话删除前用量快照", () => {
 			.mockRejectedValue(new TypeError("connection reset after request transmission"));
 		await expect(t.sessions.delete(t.sessionId)).rejects.toMatchObject({ details: { deletion_uncertain: true } });
 		expect(await t.services.sessionIndex.get(t.sessionId)).not.toBeNull();
-		expect((await t.deletionStore.get(t.sessionId))?.stage).toBe("uncertain");
+		expect((await savedDeletion(t.db, t.sessionId))?.stage).toBe("uncertain");
 		expect(await t.services.memberUsage.hasFinalSnapshot(t.sessionId)).toBe(true);
 		await expect(t.sessions.send(t.sessionId, { text: "late execution" })).rejects.toMatchObject({ code: "conflict" });
 		await expect(
@@ -326,7 +340,7 @@ describe("成员会话删除前用量快照", () => {
 		).rejects.toMatchObject({ code: "conflict" });
 		// 请求报错后远端才执行删除；重开数据库后仍禁止新执行，也不自动再次 DELETE。
 		read.mockResolvedValue(null);
-		const restarted = t.restart();
+		const restarted = await t.restart();
 		await expect(restarted.sessions.send(t.sessionId, { text: "after restart" })).rejects.toMatchObject({
 			code: "conflict",
 		});
@@ -350,9 +364,9 @@ describe("成员会话删除前用量快照", () => {
 			details: { stage: "delete", deletion_uncertain: true },
 		});
 		expect(remove).toHaveBeenCalledOnce();
-		const restarted = t.restart();
+		const restarted = await t.restart();
 		expect(await restarted.services.sessionIndex.get(t.sessionId)).not.toBeNull();
-		expect((await restarted.deletionStore.get(t.sessionId))?.stage).toBe("deleting");
+		expect((await savedDeletion(restarted.db, t.sessionId))?.stage).toBe("deleting");
 		expect(await restarted.services.memberUsage.hasFinalSnapshot(t.sessionId)).toBe(true);
 		await expect(restarted.sessions.send(t.sessionId, { text: "after restart" })).rejects.toMatchObject({
 			code: "conflict",
@@ -366,7 +380,7 @@ describe("成员会话删除前用量快照", () => {
 		await restarted.sessions.delete(t.sessionId);
 		expect(remove).toHaveBeenCalledOnce();
 		expect(await restarted.services.sessionIndex.get(t.sessionId)).toBeNull();
-		expect((await restarted.deletionStore.get(t.sessionId))?.stage).toBe("deleted");
+		expect((await savedDeletion(restarted.db, t.sessionId))?.stage).toBe("deleted");
 		expect(await restarted.services.memberUsage.summary(t.member.member_id)).toMatchObject({
 			deleted_session_count: 1,
 			metrics: { input_tokens: { value: 120 }, output_tokens: { value: 80 } },
@@ -379,7 +393,13 @@ describe("成员会话删除前用量快照", () => {
 			const t = await setup();
 			// 直接恢复已发出 DELETE 的数据库，独立保护恢复边界，不依赖前一次连接错误的处理。
 			await t.services.memberUsage.captureFinal(t.sessionId, t.snapshot());
-			await t.deletionStore.set(t.sessionId, t.member.member_id, stage);
+			await createSqliteDatabase(t.db).write((manager) =>
+				manager.upsert(
+					KitSessionDeletionsEntity,
+					{ session_id: t.sessionId, subject_id: t.member.member_id, stage, updated_at: new Date().toISOString() },
+					["session_id"],
+				),
+			);
 			const read = vi.spyOn(t.services.gateway, "getSession").mockResolvedValue({
 				...t.snapshot(),
 				usage: { ...usage, output_tokens: 90 },
@@ -387,15 +407,15 @@ describe("成员会话删除前用量快照", () => {
 			const remove = vi.spyOn(t.services.gateway, "deleteSession");
 			t.db.exec(`CREATE TRIGGER fail_deleting BEFORE UPDATE OF stage ON kit_session_deletions
 				WHEN NEW.stage = 'deleting' BEGIN SELECT RAISE(ABORT, 'disk failed'); END`);
-			const recovering = t.restart();
+			const recovering = await t.restart();
 			await expect(recovering.sessions.delete(t.sessionId)).rejects.toMatchObject({
 				details: { stage: "delete", deletion_uncertain: true },
 			});
-			expect((await recovering.deletionStore.get(t.sessionId))?.stage).toBe("uncertain");
+			expect((await savedDeletion(recovering.db, t.sessionId))?.stage).toBe("uncertain");
 			expect(await recovering.services.memberUsage.hasFinalSnapshot(t.sessionId)).toBe(true);
 			expect((await recovering.services.memberUsage.summary(t.member.member_id)).metrics.output_tokens.value).toBe(90);
 			expect(remove).not.toHaveBeenCalled();
-			const restarted = t.restart();
+			const restarted = await t.restart();
 			expect(await restarted.services.sessionIndex.get(t.sessionId)).not.toBeNull();
 			await expect(restarted.sessions.send(t.sessionId, { text: "new execution" })).rejects.toMatchObject({
 				code: "conflict",
@@ -408,7 +428,7 @@ describe("成员会话删除前用量快照", () => {
 			read.mockResolvedValue(null);
 			await restarted.sessions.delete(t.sessionId);
 			expect(await restarted.services.sessionIndex.get(t.sessionId)).toBeNull();
-			expect((await restarted.deletionStore.get(t.sessionId))?.stage).toBe("deleted");
+			expect((await savedDeletion(restarted.db, t.sessionId))?.stage).toBe("deleted");
 			expect(await restarted.services.memberUsage.summary(t.member.member_id)).toMatchObject({
 				deleted_session_count: 1,
 				metrics: { output_tokens: { value: 90 } },
@@ -437,7 +457,7 @@ describe("成员会话删除前用量快照", () => {
 			details: { stage: "finalize", deletion_uncertain: false },
 		});
 		expect(remove).toHaveBeenCalledTimes(missing ? 0 : 1);
-		const restarted = t.restart();
+		const restarted = await t.restart();
 		expect(await restarted.services.sessionIndex.get(t.sessionId)).not.toBeNull();
 		expect(await restarted.services.memberUsage.hasFinalSnapshot(t.sessionId)).toBe(!missing);
 		expect((await restarted.services.memberUsage.summary(t.member.member_id)).deleted_session_count).toBe(0);
@@ -452,7 +472,7 @@ describe("成员会话删除前用量快照", () => {
 		await restarted.sessions.delete(t.sessionId);
 		expect(remove).toHaveBeenCalledTimes(missing ? 0 : 1);
 		expect(await restarted.services.sessionIndex.get(t.sessionId)).toBeNull();
-		expect((await restarted.deletionStore.get(t.sessionId))?.stage).toBe("deleted");
+		expect((await savedDeletion(restarted.db, t.sessionId))?.stage).toBe("deleted");
 		expect(await restarted.services.memberUsage.summary(t.member.member_id)).toMatchObject({
 			deleted_session_count: 1,
 			metrics: { input_tokens: { value: 120 }, output_tokens: { value: 80 } },
@@ -465,17 +485,22 @@ describe("成员会话删除前用量快照", () => {
 		const late = deferred<void>();
 		const remove = vi.spyOn(t.services.gateway, "deleteSession").mockReturnValue(late.promise);
 		await expect(t.sessions.delete(t.sessionId)).rejects.toMatchObject({ details: { deletion_uncertain: true } });
-		expect((await t.deletionStore.get(t.sessionId))?.stage).toBe("uncertain");
+		expect((await savedDeletion(t.db, t.sessionId))?.stage).toBe("uncertain");
 		await expect(t.sessions.send(t.sessionId, { text: "new" })).rejects.toMatchObject({ code: "conflict" });
 		late.resolve();
 		read.mockResolvedValue(null);
-		const restarted = createSessionService({
-			gateway: t.services.gateway,
-			buffers: t.services.buffers,
-			sessionIndex: t.services.sessionIndex,
-			memberUsage: t.services.memberUsage,
-			deletionStore: createSessionDeletionStore(createSqliteDatabase(t.db)),
-		});
+		const restarted = new SessionService(
+			t.services.gateway,
+			new SessionHistoryService(t.services.gateway),
+			t.services.buffers,
+			t.services.sessionIndex,
+			t.config,
+			t.services.metrics,
+			t.services.memberUsage,
+			t.services.usageLimits,
+			createSqliteDatabase(t.db),
+			new SessionRuntimeService(),
+		);
 		await restarted.delete(t.sessionId);
 		expect(remove).toHaveBeenCalledOnce();
 		expect((await t.services.memberUsage.summary(t.member.member_id)).deleted_session_count).toBe(1);
@@ -487,7 +512,7 @@ describe("成员会话删除前用量快照", () => {
 		const late = deferred<undefined>();
 		vi.spyOn(t.services.gateway, "interrupt").mockReturnValue(late.promise);
 		await expect(t.sessions.delete(t.sessionId)).rejects.toMatchObject({ retryable: true });
-		expect((await t.deletionStore.get(t.sessionId))?.stage).toBe("preparing");
+		expect((await savedDeletion(t.db, t.sessionId))?.stage).toBe("preparing");
 		read.mockRejectedValue(new Error("unavailable"));
 		await expect(t.sessions.delete(t.sessionId)).rejects.toMatchObject({ retryable: true });
 		await expect(t.sessions.send(t.sessionId, { text: "new execution" })).rejects.toMatchObject({ code: "conflict" });
@@ -515,11 +540,11 @@ describe("成员会话删除前用量快照", () => {
 			await expect(t.sessions.delete(t.sessionId)).rejects.toMatchObject({
 				details: { stage: "capture", execution_stopped: true },
 			});
-			expect((await t.deletionStore.get(t.sessionId))?.stage).toBe("preparing");
+			expect((await savedDeletion(t.db, t.sessionId))?.stage).toBe("preparing");
 			await expect(t.sessions.send(t.sessionId, { text: "before late interrupt" })).rejects.toMatchObject({
 				code: "conflict",
 			});
-			const restarted = t.restart();
+			const restarted = await t.restart();
 			await expect(restarted.sessions.delete(t.sessionId)).rejects.toMatchObject({ details: { stage: "capture" } });
 			await expect(restarted.sessions.send(t.sessionId, { text: "after restart" })).rejects.toMatchObject({
 				code: "conflict",

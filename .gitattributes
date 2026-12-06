@@ -1,2 +1,2 @@
-apps/server/src/store/schema/** text eol=lf
+apps/server/src/store/migrations/** text eol=lf
 apps/desktop/assets/open-privacy-settings.inetloc text eol=lf

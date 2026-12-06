@@ -19,7 +19,7 @@ import {
 export function useUsageLimitAccess() {
 	const client = useMemo(() => createAdminClient({ request: adminRequest() }), []);
 	const identity = useAdminQuery("usage-limits:identity", (signal) => client.identity(signal));
-	return { client, identity, canWrite: identity.data?.role === "admin" };
+	return { client, identity, canWrite: Boolean(identity.data) };
 }
 
 function timeText(value: string | undefined, t: TFunction<"usage">) {
@@ -87,7 +87,6 @@ export function DefaultUsageLimits({ client, canWrite }: { client: AdminClient; 
 							)}
 						</>
 					)}
-					{!canWrite && <p className={styles.metaText}>{t("panels.readOnly")}</p>}
 				</section>
 			)}
 		</div>
@@ -420,12 +419,11 @@ export function MemberUsageLimits({
 	const { client, identity, canWrite } = useUsageLimitAccess();
 	const [editing, setEditing] = useState(initiallyEditing);
 	const [period, setPeriod] = useState<LimitPeriod>("month");
-	const canRead = identity.data?.role === "admin" || identity.data?.role === "auditor";
 	const view = useAdminQuery(
 		`usage-limits:member:${memberId}`,
 		(signal) => client.members.usageLimit(memberId, signal),
 		{
-			enabled: canRead,
+			enabled: canWrite,
 		},
 	);
 	const policy = useAdminQuery("usage-limits:member-defaults", (signal) => client.usageLimits.policy(signal), {
@@ -441,7 +439,7 @@ export function MemberUsageLimits({
 				canWrite={canWrite}
 				editing={editing}
 				onEdit={() => setEditing(true)}
-				refreshDisabled={!canRead || editing}
+				refreshDisabled={!canWrite || editing}
 				refreshing={view.loading && !current}
 				onRefresh={() => void view.refresh()}
 			/>
@@ -474,7 +472,6 @@ export function MemberUsageLimits({
 					/>
 				</>
 			)}
-			{identity.data?.role === "auditor" && <p className={styles.metaText}>{t("panels.readOnly")}</p>}
 		</section>
 	);
 }
@@ -491,12 +488,11 @@ export function TemplateUsageLimits({
 	const { client, identity, canWrite } = useUsageLimitAccess();
 	const [editing, setEditing] = useState(initiallyEditing);
 	const [period, setPeriod] = useState<LimitPeriod>("month");
-	const canRead = identity.data?.role === "admin" || identity.data?.role === "auditor";
 	const view = useAdminQuery(
 		`usage-limits:template:${templateId}`,
 		(signal) => client.usage.templateLimit(templateId, signal),
 		{
-			enabled: canRead,
+			enabled: canWrite,
 		},
 	);
 	const current = view.data;
@@ -508,7 +504,7 @@ export function TemplateUsageLimits({
 					<Button
 						size="small"
 						loading={view.loading && !current}
-						disabled={!canRead || editing}
+						disabled={!canWrite || editing}
 						onClick={() => void view.refresh()}
 					>
 						{t("panels.refresh")}
@@ -554,7 +550,6 @@ export function TemplateUsageLimits({
 					)}
 				</>
 			)}
-			{identity.data?.role === "auditor" && <p className={styles.metaText}>{t("panels.readOnly")}</p>}
 		</section>
 	);
 }

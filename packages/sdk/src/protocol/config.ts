@@ -3,6 +3,7 @@ import { z } from "zod";
 const OidcClientConfigSchema = z.object({
 	issuer: z.url(),
 	clientId: z.string().min(1),
+	clientType: z.enum(["public", "confidential"]).optional(),
 	adminUsersUrl: z.url({ protocol: /^https?$/ }).optional(),
 });
 export type OidcClientConfig = z.infer<typeof OidcClientConfigSchema>;
@@ -15,6 +16,12 @@ const OidcAuthConfigSchema = z.object({
 
 /** 当前 Kit Server 同时提供成员密码和企业登录。 */
 export const KitServerAuthConfigSchema = OidcAuthConfigSchema.extend({ passwordLogin: z.literal(true) });
+
+export const AdminAuthConfigSchema = z.object({
+	mode: z.literal("oidc"),
+	redirectUri: z.url({ protocol: /^https?$/ }),
+});
+export type AdminAuthConfig = z.infer<typeof AdminAuthConfigSchema>;
 
 /** 客户端也可读取先前部署返回的认证配置。 */
 export const KitAuthConfigSchema = z.discriminatedUnion("mode", [
@@ -31,8 +38,9 @@ export const KitRuntimeConfigSchema = z.object({
 	apiBaseUrl: z.string(),
 	protocolVersion: z.string(),
 	gateway: z.enum(["sdk", "mock"]),
-	/** SDK 可解析旧后端省略 auth 的响应；配套体验页使用 KitServerAuthConfigSchema 校验双登录。 */
+	/** 省略时体验页按 Kit 成员密码登录处理。 */
 	auth: KitAuthConfigSchema.optional(),
+	adminAuth: AdminAuthConfigSchema.optional(),
 	capabilities: z.object({
 		streaming: z.boolean(),
 		fileUpload: z.boolean(),

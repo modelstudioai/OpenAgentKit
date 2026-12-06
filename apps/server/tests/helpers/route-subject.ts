@@ -1,21 +1,31 @@
+import { randomBytes } from "node:crypto";
 import { vi } from "vitest";
-import * as identity from "../../src/services/identity.ts";
+import * as identity from "../../src/http/identity.ts";
+import { signJwt, verifyJwtClaims } from "../../src/utils/jwt.ts";
 import { testConfig } from "./config.ts";
 
+const jwtSecret = randomBytes(32).toString("base64url");
 const routeFixtures = new WeakSet<ReturnType<typeof testConfig>>();
-const resolveIdentity = identity.resolveIdentity;
-export const employeeRequest = { headers: { cookie: "kit_subject=employee" } };
+const { resolveIdentity } = identity;
 
-/** 业务路由测试通过 cookie 指定模拟主体；所有凭据校验用例直接使用真实身份解析器。 */
+/** 业务路由夹具使用签名测试主体。登录和凭据校验用例走真实解析器。 */
 export function routeTestConfig(env: NodeJS.ProcessEnv) {
 	const config = testConfig(env);
 	routeFixtures.add(config);
-	vi.spyOn(identity, "resolveIdentity").mockImplementation(async (c) => {
-		const subjectId = c.req.header("cookie")?.match(/(?:^|;\s*)kit_subject=([^;]+)/)?.[1];
-		if (subjectId && routeFixtures.has(c.get("services").config) && !c.req.header("authorization")) {
-			return { subjectId };
+	vi.spyOn(identity, "resolveIdentity").mockImplementation(async (request, requestConfig, memberAuth, access) => {
+		const auth = request.header("authorization");
+		if (routeFixtures.has(requestConfig) && auth?.startsWith("Bearer ")) {
+			const subject = verifyJwtClaims(auth.slice(7), jwtSecret);
+			if (subject) {
+				request.authExpiresAt = subject.expiresAt;
+				return subject.identity;
+			}
 		}
-		return resolveIdentity(c);
+		return resolveIdentity(request, requestConfig, memberAuth, access);
 	});
 	return config;
+}
+
+export function employeeHeaders(subjectId: string) {
+	return { authorization: `Bearer ${signJwt({ sub: subjectId }, jwtSecret)}` };
 }

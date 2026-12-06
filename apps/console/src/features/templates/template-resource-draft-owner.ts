@@ -57,7 +57,7 @@ export function createTemplateResourceDraftOwner(options: {
 		if (!left && leases > 0) options.onDraft(result);
 	};
 	async function discardCurrent() {
-		if (!draft || draft.status === "published" || isProtectedFailure(draft)) return;
+		if (!draft || draft.cleanup_handoff_pending || draft.status === "published" || isProtectedFailure(draft)) return;
 		const current = draft;
 		const result = await options.client.discard(current.draft_id, { keepalive, cleanupKey });
 		let remaining: ResourceDraftView | null = null;
@@ -171,7 +171,10 @@ export function createTemplateResourceDraftOwner(options: {
 				await initialize();
 				assertActive();
 				// 本页已选的本地资源绑定当前批次。切换到新批次前须退出或重置整个编辑页。
-				const result = draft && draft.status !== "published" ? draft : await options.client.create(cleanupKey);
+				const result =
+					draft && draft.status !== "published" && !draft.cleanup_handoff_pending
+						? draft
+						: await options.client.create(cleanupKey);
 				// 即使此时已退出，也记录 ID，由 leave 在释放锁前清理。
 				accept(result);
 				assertActive();

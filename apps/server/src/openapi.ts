@@ -1,27 +1,40 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createApp } from "./app.ts";
-import { loadConfig } from "./config.ts";
-import { openKitServices } from "./services/index.ts";
+import { isDeepStrictEqual } from "node:util";
+import { generateOpenApi } from "./http/openapi.ts";
+import { routeControllers } from "./module/http-controllers.ts";
 
-const config = loadConfig({
-	...process.env,
-	KIT_GATEWAY: "mock",
-	KIT_DB_DRIVER: "sqlite",
-	KIT_DATA_DIR: join(process.cwd(), ".data-openapi"),
-	// 仅用于离线生成接口描述，生成过程不会请求 Realm。
-	KIT_OIDC_ISSUER: "https://openapi.invalid/realms/kit",
-	KIT_OIDC_CLIENT_ID: "kit-web",
-	KIT_OIDC_AUDIENCE: "kit-api",
-});
-const services = await openKitServices(config);
-try {
-	const response = await createApp(services).request("/openapi.json");
-	const document = await response.json();
-	writeFileSync(join(process.cwd(), "openapi.json"), `${JSON.stringify(document, null, 2)}\n`);
-	console.warn(
-		`openapi.json written (${Object.keys((document as { paths: Record<string, unknown> }).paths ?? {}).length} paths)`,
-	);
-} finally {
-	await services.close();
+function readDocument(path: string): unknown {
+	try {
+		return JSON.parse(readFileSync(path, "utf8"));
+	} catch (error) {
+		if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		throw error;
+	}
 }
+
+const path = join(process.cwd(), "openapi.json");
+const document = generateOpenApi(routeControllers);
+const previous = readDocument(path);
+if (!isDeepStrictEqual(previous, document)) {
+	// 新路由追加到末尾。沿用原路径的顺序和未变合同，避免一次新增接口重排整份 SDK 类型。
+	if (
+		previous &&
+		typeof previous === "object" &&
+		"paths" in previous &&
+		previous.paths &&
+		typeof previous.paths === "object"
+	) {
+		const paths = { ...document.paths };
+		document.paths = {};
+		for (const [name, original] of Object.entries(previous.paths)) {
+			const current = paths[name];
+			if (!current) continue;
+			document.paths[name] = isDeepStrictEqual(original, current) ? original : current;
+			delete paths[name];
+		}
+		Object.assign(document.paths, paths);
+	}
+	writeFileSync(path, `${JSON.stringify(document, null, 2)}\n`);
+}
+console.warn(`openapi.json verified (${Object.keys(document.paths).length} paths)`);

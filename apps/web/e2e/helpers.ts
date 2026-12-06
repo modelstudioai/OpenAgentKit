@@ -3,6 +3,15 @@ import { expect } from "@playwright/test";
 
 export const ADMIN_TOKEN = "e2e-token";
 
+export async function mockAdminIdentityUnavailable(page: Page): Promise<void> {
+	await page.route("**/api/admin/identity", (route) =>
+		route.fulfill({
+			status: 502,
+			json: { error: { code: "provider_error", message: "暂时无法确认管理员身份", retryable: true } },
+		}),
+	);
+}
+
 /** 管理端桌面导航常驻；手机先展开左侧菜单，重复调用保留已打开的抽屉。 */
 export async function openConsoleNavigation(page: Page): Promise<void> {
 	if ((page.viewportSize()?.width ?? 1280) >= 768) return;

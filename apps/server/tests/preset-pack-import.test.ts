@@ -3,12 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PresetPackPreviewSchema, type PresetPacksPage, PresetPackViewSchema } from "@openagentkit/sdk/protocol";
 import { afterEach, expect, it, vi } from "vitest";
-import { createApp } from "../src/app.ts";
-import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
-import { createPresetPackStore } from "../src/store/preset-packs.ts";
-import { createSqliteDatabase } from "../src/store/sqlite.ts";
 import { testConfig } from "./helpers/config.ts";
+import { createTestApp as createApp } from "./helpers/http.ts";
+import { createKitServices } from "./helpers/services.ts";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -48,32 +46,33 @@ it("从远端选择直接准备回填配置，不保存预设包或触发 Provid
 	expect(preview).not.toHaveProperty("created_at");
 	expect(await gateway.getRemoteVault("vlt_mock_3")).not.toBeNull();
 	expect((await request({ ...input, resources: [{ type: "vault", resource_id: "vlt_mock_3" }] })).status).toBe(409);
-	expect((await request(input, "Bearer preset-auditor")).status).toBe(403);
+	expect((await request(input, "Bearer retired-preset-token")).status).toBe(403);
 	expect(db.prepare("SELECT COUNT(*) AS count FROM kit_preset_packs").get()).toMatchObject({ count: 0 });
 	expect(db.prepare("SELECT COUNT(*) AS count FROM kit_templates").get()).toMatchObject({ count: 0 });
 	for (const write of writes) expect(write).not.toHaveBeenCalled();
 });
 
-// 保护本地目录分页和筛选完整性；列表不能查询 Provider 或泄露资源明细，auditor 可读。
+// 保护本地目录分页和筛选完整性；列表不能查询 Provider 或泄露资源明细。
 it("已保存预设包支持搜索和分页，返回安全摘要且不依赖 Provider 在线", async () => {
 	const { app, gateway, db, input, save } = await setup();
 	const created = await save(input);
 	expect(created.status).toBe(201);
 	const preset = PresetPackViewSchema.parse(((await created.json()) as { data: unknown }).data);
-	const store = createPresetPackStore(createSqliteDatabase(db));
-	const saved = [
-		preset,
-		...(await Promise.all(
-			Array.from({ length: 12 }, (_, index) => store.create({ ...preset, remote_agent_name: `资料%_${index + 1}` })),
-		)),
-	];
+	const providerRead = vi.spyOn(gateway, "listRemoteAgents");
+	const saved = [preset];
+	for (let index = 1; index <= 12; index++) {
+		providerRead.mockResolvedValueOnce([{ agent_id: input.remote_agent_id, name: `资料%_${index}`, version: 1 }]);
+		const response = await save(input);
+		expect(response.status).toBe(201);
+		saved.push(PresetPackViewSchema.parse(((await response.json()) as { data: unknown }).data));
+	}
 	const ordered = [...saved].sort(
 		(a, b) => b.created_at.localeCompare(a.created_at) || b.preset_pack_id.localeCompare(a.preset_pack_id),
 	);
-	const providerRead = vi.spyOn(gateway, "listRemoteAgents").mockRejectedValue(new Error("offline"));
+	providerRead.mockClear().mockRejectedValue(new Error("offline"));
 	const read = async (query: string) => {
 		const response = await app.request(`/api/admin/preset-packs${query}`, {
-			headers: { authorization: "Bearer preset-auditor" },
+			headers,
 		});
 		expect(response.status).toBe(200);
 		expect(response.headers.get("cache-control")).toBe("no-store");
@@ -110,16 +109,16 @@ async function setup() {
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "preset-admin",
-		KIT_ADMIN_TOKENS: "preset-auditor:auditor",
+		KIT_ADMIN_TOKENS: "retired-preset-token:auditor",
 		KIT_RATE_LIMIT_RPS: "0",
 	});
-	const reopen = () => {
-		const db = openDatabase(dataDir);
+	const reopen = async () => {
+		const db = await openDatabase(dataDir);
 		cleanup.push(() => db.close());
 		const services = createKitServices(config, db);
 		return { app: createApp(services), services, db };
 	};
-	const state = reopen();
+	const state = await reopen();
 	const gateway = state.services.gateway;
 	const memory = (await gateway.listRemoteMemoryStores())[0]!;
 	const file = await gateway.uploadFile({ filename: "guide.txt", bytes: new Uint8Array([1, 2]) });
@@ -150,7 +149,7 @@ async function setup() {
 }
 
 // 保护选择→本地持久化→重启读取→创建页回填的合同，不能保存未选资源或触发远端写入。
-it("只保存所选版本及资源，元数据由服务端校准，重启可读且 auditor 只读", async () => {
+it("只保存所选版本及资源，元数据由服务端校准，重启后管理员可读", async () => {
 	const { app, db, gateway, file, memory, session, input, save, reopen } = await setup();
 	const writes = [
 		vi.spyOn(gateway, "createSession"),
@@ -158,7 +157,7 @@ it("只保存所选版本及资源，元数据由服务端校准，重启可读�
 		vi.spyOn(gateway, "deleteSession"),
 	];
 	const vaultDetail = vi.spyOn(gateway, "getRemoteVaultDetail");
-	expect((await save(input, "Bearer preset-auditor")).status).toBe(403);
+	expect((await save(input, "Bearer retired-preset-token")).status).toBe(403);
 	expect(
 		(
 			await app.request("/api/admin/preset-packs", {
@@ -189,11 +188,11 @@ it("只保存所选版本及资源，元数据由服务端校准，重启可读�
 	expect(db.prepare("SELECT COUNT(*) AS count FROM kit_sessions").get()).toMatchObject({ count: 0 });
 	for (const write of writes) expect(write).not.toHaveBeenCalled();
 	expect(vaultDetail).not.toHaveBeenCalled();
-	const restarted = reopen();
+	const restarted = await reopen();
 	vi.spyOn(restarted.services.gateway, "listRemoteAgents").mockRejectedValue(new Error("offline"));
 	const path = `/api/admin/preset-packs/${preset.preset_pack_id}`;
 	expect((await restarted.app.request(path)).status).toBe(401);
-	const read = await restarted.app.request(path, { headers: { authorization: "Bearer preset-auditor" } });
+	const read = await restarted.app.request(path, { headers });
 	expect(read.status).toBe(200);
 	expect(read.headers.get("cache-control")).toBe("no-store");
 	expect(await read.json()).toEqual({ data: preset });

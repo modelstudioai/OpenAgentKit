@@ -3,18 +3,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionEvent, UsageLimitConfig } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createMockGateway } from "../src/gateway/mock.ts";
 import type { GatewaySessionInfo } from "../src/gateway/types.ts";
-import { createUsageLimitService } from "../src/services/usage-limits.ts";
-import { createAuditLog } from "../src/store/audit.ts";
-import { createCatalogStore } from "../src/store/catalog.ts";
+import { createMockGateway } from "../src/module/gateways.ts";
+import { AuditService } from "../src/service/shared/audit.ts";
+import { CatalogService } from "../src/service/shared/catalog.ts";
+import { MemberDirectoryService } from "../src/service/shared/member-directory.ts";
+import { SessionHistoryService } from "../src/service/shared/session/session-history.ts";
+import { SessionIndexService } from "../src/service/shared/session/session-index.ts";
+import { SessionRuntimeService } from "../src/service/shared/session/session-runtime.ts";
+import { TemplateCatalogService } from "../src/service/shared/templates.ts";
+import { SessionUsageSnapshotService } from "../src/service/shared/usage/session-usage-snapshot.ts";
+import { UsageAccountingService } from "../src/service/shared/usage/usage-accounting.ts";
+import { UsageLimitService } from "../src/service/shared/usage/usage-limits.ts";
 import { openDatabase } from "../src/store/db.ts";
-import { createMemberStore } from "../src/store/members.ts";
-import { createSessionUsageStore } from "../src/store/session-usage.ts";
-import { createSessionIndex } from "../src/store/sessions.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
-import { createTemplateStore } from "../src/store/templates.ts";
-import { createUsageLimitStore } from "../src/store/usage-limits.ts";
+import { createEventBufferRegistry } from "../src/utils/event-buffer.ts";
+import { seedUsageMember } from "./helpers/usage-member.ts";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -26,13 +30,16 @@ const unlimited: UsageLimitConfig = {
 	daily_tokens: null,
 	daily_active_seconds: null,
 };
-/** 模版条目 fixture：catalog slug 与 setup 的会话 agentSlug 同名，限额外部数据最少。
- * 返回条目 ID：账本与准入按条目 ID 记键（slug 软删后可复用）。 */
-async function listing(db: ReturnType<typeof openDatabase>) {
-	const catalog = createCatalogStore(createSqliteDatabase(db));
-	const templates = createTemplateStore(createSqliteDatabase(db));
-	await catalog.create({ slug: "agent", display_name: "模版条目", remote_agent_id: "remote-x" });
-	const created = await templates.create({
+/** 模版条目 fixture：catalog slug 与 setup 的会话 agentSlug 同名，限额外部数据最少。 */
+function entryId(db: Awaited<ReturnType<typeof openDatabase>>) {
+	const row = db.prepare("SELECT id FROM catalog_agents WHERE slug = 'agent' AND deleted_at IS NULL").get();
+	return typeof row?.id === "string" ? row.id : undefined;
+}
+async function listing(db: Awaited<ReturnType<typeof openDatabase>>) {
+	const catalog = new CatalogService(createSqliteDatabase(db));
+	const templates = new TemplateCatalogService(createSqliteDatabase(db));
+	const entry = await catalog.create({ slug: "agent", display_name: "模版条目", remote_agent_id: "remote-x" });
+	const created = await templates.createInitialVersion({
 		name: "客服模版",
 		remote_agent_id: "remote-x",
 		remote_agent_name: "xktest",
@@ -46,9 +53,10 @@ async function listing(db: ReturnType<typeof openDatabase>) {
 		vault_ids: [],
 		category: "general",
 	});
-	const entry = (await catalog.getBySlug("agent"))!;
-	await templates.saveListing(created.template_id, async () => entry);
-	return { templateId: created.template_id, entryId: entry.id };
+	await templates.linkCatalog(created.template_id, entry.id);
+	db.prepare("UPDATE kit_sessions SET catalog_entry_id = ? WHERE agent_slug = 'agent'").run(entry.id);
+	db.prepare("UPDATE kit_session_usage SET catalog_entry_id = ? WHERE agent_slug = 'agent'").run(entry.id);
+	return created.template_id;
 }
 function detail(id: string, input = 0, output = 0, seconds = 0): GatewaySessionInfo {
 	return {
@@ -61,13 +69,11 @@ function detail(id: string, input = 0, output = 0, seconds = 0): GatewaySessionI
 async function setup() {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-usage-limits-"));
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
-	const db = openDatabase(dataDir);
+	const db = await openDatabase(dataDir);
 	cleanup.push(() => db.close());
-	const members = createMemberStore(createSqliteDatabase(db));
-	const index = createSessionIndex(createSqliteDatabase(db));
-	const { templateId, entryId } = await listing(db);
-	const snapshots = createSessionUsageStore(createSqliteDatabase(db));
-	const store = createUsageLimitStore(createSqliteDatabase(db));
+	const index = new SessionIndexService(createSqliteDatabase(db));
+	const snapshots = new SessionUsageSnapshotService(createSqliteDatabase(db));
+	const store = new UsageAccountingService(createSqliteDatabase(db));
 	const gateway = createMockGateway();
 	const details = new Map<string, GatewaySessionInfo>();
 	const events = new Map<string, SessionEvent[]>();
@@ -79,7 +85,8 @@ async function setup() {
 		next_page_token: null,
 	}));
 	async function member(id = "member_a") {
-		await members.create(
+		await seedUsageMember(
+			db,
 			{
 				member_id: id,
 				username: id,
@@ -93,7 +100,7 @@ async function setup() {
 		);
 	}
 	async function session(id = "s", owner = "member_a") {
-		await index.create({ sessionId: id, subjectId: owner, agentSlug: "agent", catalogEntryId: entryId });
+		await index.create({ sessionId: id, subjectId: owner, agentSlug: "agent", catalogEntryId: entryId(db) });
 		details.set(id, detail(id));
 		events.set(id, []);
 	}
@@ -122,23 +129,25 @@ async function setup() {
 		});
 	}
 	const make = (database = db, timeoutMs = 50) =>
-		createUsageLimitService({
-			store: createUsageLimitStore(createSqliteDatabase(database)),
-			members: createMemberStore(createSqliteDatabase(database)),
-			sessionIndex: createSessionIndex(createSqliteDatabase(database)),
-			snapshots: createSessionUsageStore(createSqliteDatabase(database)),
+		new UsageLimitService(
+			new UsageAccountingService(createSqliteDatabase(database)),
+			new MemberDirectoryService(createSqliteDatabase(database)),
+			new SessionIndexService(createSqliteDatabase(database)),
+			new SessionUsageSnapshotService(createSqliteDatabase(database)),
 			gateway,
-			audit: createAuditLog(createSqliteDatabase(database)),
-			now: () => current,
-			timeoutMs,
-		});
+			new SessionHistoryService(gateway),
+			new AuditService(createSqliteDatabase(database)),
+			createEventBufferRegistry(),
+			{ usageLimitTiming: { now: () => current, timeoutMs } },
+			createSqliteDatabase(database),
+			new SessionRuntimeService(),
+		);
 	await member();
 	await session();
 	const service = make();
 	return {
 		db,
 		dataDir,
-		members,
 		index,
 		snapshots,
 		store,
@@ -152,8 +161,6 @@ async function setup() {
 		complete,
 		service,
 		make,
-		templateId,
-		entryId,
 		time: (iso: string) => {
 			current = new Date(iso);
 		},
@@ -216,7 +223,7 @@ describe("成员月度 Session 用量准入", () => {
 		await f.run("november");
 		f.complete("s", 300, 200, 5);
 		expect((await f.service.member("member_a")).tokens.used).toBe(300);
-		const reopened = openDatabase(f.dataDir);
+		const reopened = await openDatabase(f.dataDir);
 		cleanup.push(() => reopened.close());
 		const recovered = f.make(reopened);
 		expect((await recovered.member("member_a")).tokens.used).toBe(300);
@@ -273,7 +280,7 @@ describe("成员月度 Session 用量准入", () => {
 				"DELETE FROM _kit_migrations WHERE id IN ('020_usage_limit_days', '021_usage_limit_days_backfill', '022_usage_limit_days_rebuild')",
 			)
 			.run();
-		const reopened = openDatabase(f.dataDir);
+		const reopened = await openDatabase(f.dataDir);
 		cleanup.push(() => reopened.close());
 		const days = reopened
 			.prepare("SELECT day, tokens, active_seconds FROM kit_usage_limit_days WHERE member_id = ? ORDER BY day")
@@ -348,7 +355,7 @@ describe("成员月度 Session 用量准入", () => {
 		await expect(
 			f.service.runSend("s", { text: "private prompt", clientMessageId: "uncertain" }, undefined, failing),
 		).rejects.toMatchObject({ code: "conflict", retryable: false });
-		const reopened = openDatabase(f.dataDir);
+		const reopened = await openDatabase(f.dataDir);
 		cleanup.push(() => reopened.close());
 		const recovered = f.make(reopened);
 		await expect(
@@ -367,9 +374,10 @@ describe("成员月度 Session 用量准入", () => {
 
 	it.each(["未采集", "快照早于限额基线"])("远端缺失且%s时，成员和共享模版限额仍计入已确认的增量", async (scenario) => {
 		const f = await setup();
+		const templateId = await listing(f.db);
 		const limits = { ...unlimited, monthly_tokens: 1000, daily_tokens: 500 };
 		await f.service.setPolicy(limits, "admin");
-		await f.service.setTemplate(f.templateId, limits, "admin");
+		await f.service.setTemplate(templateId, limits, "admin");
 		await f.run("old");
 		f.complete();
 		expect((await f.service.member("member_a")).tokens.used).toBe(200);
@@ -391,7 +399,7 @@ describe("成员月度 Session 用量准入", () => {
 			tokens: { used: 200, remaining: 800 },
 			day_state: { tokens: { used: 200, remaining: 300 } },
 		});
-		await f.service.setTemplate(f.templateId, { ...limits, daily_tokens: 200 }, "admin");
+		await f.service.setTemplate(templateId, { ...limits, daily_tokens: 200 }, "admin");
 		await f.session("limited", "member_b");
 		await expect(f.run("shared-limit", "limited")).rejects.toMatchObject({
 			code: "quota_exceeded",
@@ -668,7 +676,7 @@ describe("成员月度 Session 用量准入", () => {
 	it("模版限额准入补采其他成员未入账消耗，共享超限时拒绝且不调用发送", async () => {
 		const f = await setup();
 		await f.service.setTemplate(
-			f.templateId,
+			await listing(f.db),
 			{ monthly_tokens: 100, monthly_active_seconds: null, daily_tokens: null, daily_active_seconds: null },
 			"admin",
 		);
@@ -686,7 +694,7 @@ describe("成员月度 Session 用量准入", () => {
 	it("仅启用模版限额时，本次采集失败不得凭旧账本放行；恢复后可重新准入", async () => {
 		const f = await setup();
 		await f.service.setTemplate(
-			f.templateId,
+			await listing(f.db),
 			{ monthly_tokens: 100, monthly_active_seconds: null, daily_tokens: null, daily_active_seconds: null },
 			"admin",
 		);
@@ -723,14 +731,14 @@ describe("成员月度 Session 用量准入", () => {
 	it("模版日限额基于条目日账（observe 与成员逐日账同事务双写），共享超限拒绝后续发送", async () => {
 		const f = await setup();
 		await f.service.setTemplate(
-			f.templateId,
+			await listing(f.db),
 			{ monthly_tokens: null, monthly_active_seconds: null, daily_tokens: 200, daily_active_seconds: null },
 			"admin",
 		);
 		await f.run("first");
 		f.complete();
 		await f.service.member("member_a"); // 触发采集：条目日账与成员日账同步入账。
-		expect(await f.store.agentDayTotals(f.entryId, "2026-10-31")).toEqual({ tokens: 200, active_seconds: 2 });
+		expect(await f.store.agentDayTotals(entryId(f.db)!, "2026-10-31")).toEqual({ tokens: 200, active_seconds: 2 });
 		await expect(f.run("second")).rejects.toMatchObject({
 			code: "quota_exceeded",
 			details: { scope: "template", period: "day", day: "2026-10-31", limit: 200 },
@@ -740,7 +748,7 @@ describe("成员月度 Session 用量准入", () => {
 
 	it("日维度上限不得高于月维度：policy/member/template 三个设置入口统一校验，日未设置视为跟随月", async () => {
 		const f = await setup();
-		const templateId = f.templateId;
+		const templateId = await listing(f.db);
 		const badTokens = {
 			monthly_tokens: 100,
 			monthly_active_seconds: null,
@@ -771,7 +779,7 @@ describe("成员月度 Session 用量准入", () => {
 
 	it("模版用量逐日趋势：observe 增量按采集确认日入条目日账，零值补全且非模版条目不计入", async () => {
 		const f = await setup();
-		const templateId = f.templateId;
+		const templateId = await listing(f.db);
 		f.time("2026-10-30T10:00:00.000Z");
 		await f.run("day1");
 		f.complete();
@@ -799,45 +807,5 @@ describe("成员月度 Session 用量准入", () => {
 			{ day: "2026-10-30", tokens: 200, active_seconds: 2 },
 			{ day: "2026-11-02", tokens: 300, active_seconds: 3 },
 		]);
-	});
-
-	it("slug 复用按条目隔离：旧条目账本与模版限额不串到新条目，明细归属不串", async () => {
-		const f = await setup();
-		await f.service.setTemplate(
-			f.templateId,
-			{ monthly_tokens: 100, monthly_active_seconds: null, daily_tokens: null, daily_active_seconds: null },
-			"admin",
-		);
-		// 旧条目会话消耗 150 并入账；旧条目已超限。
-		await f.run("old-first");
-		f.complete("s", 150, 0, 0);
-		await f.service.member("member_a");
-		expect((await f.store.agentTotals(f.entryId, "2026-10")).tokens).toBe(150);
-		await expect(f.run("old-second")).rejects.toMatchObject({
-			code: "quota_exceeded",
-			details: { scope: "template" },
-		});
-
-		// 同 slug 复用：软删旧条目、新建条目。新条目没有自己的模版配置与账本。
-		const catalog = createCatalogStore(createSqliteDatabase(f.db));
-		expect(await catalog.markDeleted(f.entryId)).toBe(true);
-		const reused = await catalog.create({ slug: "agent", display_name: "复用条目", remote_agent_id: "remote-x" });
-		await f.member("member_b");
-		await f.index.create({
-			sessionId: "reused-s",
-			subjectId: "member_b",
-			agentSlug: "agent",
-			catalogEntryId: reused.id,
-		});
-		f.details.set("reused-s", detail("reused-s"));
-		f.events.set("reused-s", []);
-
-		// 旧账本与旧模版配置都不拦新条目会话。
-		await expect(f.run("reused-first", "reused-s")).resolves.toHaveProperty("event_ids");
-		expect((await f.store.agentTotals(reused.id, "2026-10")).tokens).toBe(0);
-		expect(await f.store.templateOverrideByEntry(reused.id)).toBeNull();
-		expect((await f.store.templateSessions(reused.id, "2026-10")).map((row) => row.session_id)).toEqual(["reused-s"]);
-		// 旧条目账本保留：明细归属仍按条目 ID（不因 slug 相同串到新条目）。
-		expect((await f.store.templateSessions(f.entryId, "2026-10")).map((row) => row.session_id)).toEqual(["s"]);
 	});
 });

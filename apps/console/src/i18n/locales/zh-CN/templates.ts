@@ -318,7 +318,6 @@ export default {
 		footerAria: "模版配置操作",
 		readPublished: "正在读取已发布资源…",
 		retryRead: "重试读取资源",
-		readOnly: "当前身份只读，不能调试或保存智能体。",
 		nextPreview: "下一步：预览调试",
 		backToConfig: "上一步：选择配置",
 		saveEdit: "保存修改",
@@ -375,7 +374,6 @@ export default {
 		},
 		errors: {
 			unknownIdentity: "无法读取管理员身份，请重试。",
-			notAdmin: "当前身份无权发布资源。",
 			mutationBusy: "资源草稿正在修改，请完成后重试。",
 			planExpired: "发布计划已过期，请重新准备发布。",
 			planChanged: "资源草稿已变化，请重新准备发布。",
@@ -446,7 +444,6 @@ export default {
 		readOnlyComposer: "当前身份只读，无法创建会话、发送消息或审批工具调用。",
 		examplePrompts: "示例问题",
 		errors: { readOnly: "当前身份只读", noSession: "请先创建调试会话" },
-		detailReadOnly: "当前身份只读，无法创建调试会话。",
 		detailLoading: "正在加载调试权限…",
 	},
 	detail: {

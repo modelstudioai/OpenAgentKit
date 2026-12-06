@@ -34,7 +34,6 @@ import type {
 	UsageTrendRequest,
 	UsageTrendResponse,
 } from "@openagentpack/sdk";
-import type { YamlDraftStorage } from "./yaml-draft-document.ts";
 
 export interface GatewaySessionInfo {
 	session_id: string;
@@ -142,6 +141,12 @@ export interface SessionArtifactFile {
 	size?: number;
 }
 
+export interface YamlDraftStorage {
+	read(): Promise<{ revision: number; yaml: string; sdk_state_json: string; assets_json: string }>;
+	write(expected: string, yaml: string, assets?: string): Promise<string>;
+	writeState(state: string): Promise<void>;
+}
+
 export interface ProviderGateway {
 	resourceDraftDocument(id: string, assetRoot: string, storage: YamlDraftStorage): ResourceDraftGateway;
 	readonly mode: "sdk" | "mock";
@@ -229,9 +234,9 @@ export interface ProviderGateway {
 	listRemoteVaults(): Promise<RemoteVault[]>;
 	/** 仅元数据校验；不存在或已归档返回 null。 */
 	getRemoteVault(vaultId: string): Promise<RemoteVault | null>;
-	/** Provider 侧用量汇总（app-control usage.summary）；模型与工具明细同一次响应返回，dimension 由路由层组装。 */
+	/** Provider 侧累计用量与明细，按会话或智能体维度查询。 */
 	getUsageSummary(request: UsageSummaryRequest, options?: { signal?: AbortSignal }): Promise<UsageSummaryResponse>;
-	/** Provider 侧用量分桶趋势（app-control usage.trend）；仅 workspace/agent 维度，UTC+8 时间桶，page_token 15 分钟过期。 */
+	/** Provider 侧用量分桶趋势。 */
 	getUsageTrend(request: UsageTrendRequest, options?: { signal?: AbortSignal }): Promise<UsageTrendResponse>;
 	/** 显式查看详情时查询密钥元数据，绝不返回密钥值。 */
 	getRemoteVaultDetail(vaultId: string): Promise<RemoteVaultDetail | null>;

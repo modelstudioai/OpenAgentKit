@@ -203,8 +203,9 @@ async function startProduction(root) {
 }
 
 async function main() {
-	if (Number(process.versions.node.split(".")[0]) < 24) {
-		throw new Error(`需要 Node.js >=24，当前为 ${process.version}。请切换到 Node.js 24 后重试。`);
+	const [nodeMajor, nodeMinor] = process.versions.node.split(".").map(Number);
+	if (nodeMajor < 24 || (nodeMajor === 24 && nodeMinor < 11)) {
+		throw new Error(`需要 Node.js >=24.11.0，当前为 ${process.version}。请升级 Node.js 后重试。`);
 	}
 	const root = dirname(dirname(fileURLToPath(import.meta.url)));
 	const requested = requestedKitEnv();
@@ -219,7 +220,7 @@ async function main() {
 		created ? "[start] 已生成 .env.development 和随机管理员令牌。" : "[start] 复用已有环境配置，未修改配置。",
 	);
 	console.log(
-		"[start] 管理端使用 .env.development 中的 ADMIN_TOKEN。员工可用 Kit 账号密码或已绑定的 Keycloak 账号登录。",
+		"[start] Console 按服务配置使用 Keycloak 或 ADMIN_TOKEN。员工首次企业登录可绑定已有 Kit 账号，或跳过并创建新成员。",
 	);
 	// 同一进程接续现有依赖构建、日志与退出流程，不另起一套服务编排。
 	if (!process.argv.slice(2).length) process.argv.push("server", "web", "console");

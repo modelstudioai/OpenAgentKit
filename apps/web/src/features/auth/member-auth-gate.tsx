@@ -8,6 +8,7 @@ import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { resolveServerErrorMessage } from "../../i18n/server-error.ts";
 import { MemberLoginForm } from "./member-login-form.tsx";
+import { OidcOnboardingDialog } from "./oidc-onboarding-dialog.tsx";
 
 export interface MemberAccountProps {
 	member: MemberView | null;
@@ -46,6 +47,17 @@ export function MemberAuthGate({
 		);
 	}
 	const error = auth.errorDetail ? (resolveServerErrorMessage(auth.errorDetail) ?? auth.error) : auth.error;
+	if (auth.status === "onboarding") {
+		return (
+			<OidcOnboardingDialog
+				pending={auth.pending}
+				error={error}
+				onRetry={!auth.errorDetail || auth.errorDetail.retryable ? auth.retry : undefined}
+				onComplete={controller.completeOidcOnboarding}
+				onLogout={auth.logout}
+			/>
+		);
+	}
 	return (
 		<MemberLoginForm
 			pending={auth.pending}

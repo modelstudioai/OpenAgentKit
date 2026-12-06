@@ -1,14 +1,13 @@
 import type { KitRuntimeConfig } from "@openagentkit/sdk/protocol";
 import { KitLocaleProvider } from "@openagentpack/kit-chat-ui";
-import { App as AntdApp, ConfigProvider } from "antd";
+import { App as AntdApp, Button, ConfigProvider } from "antd";
 import enUS from "antd/locale/en_US";
 import zhCN from "antd/locale/zh_CN";
 import dayjs from "dayjs";
 import "dayjs/locale/zh-cn";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import styles from "./app.module.less";
-import { EvalPage } from "./eval-page.tsx";
 import { AdminLogin } from "./features/auth/admin-login.tsx";
 import { BrandingPage } from "./features/branding/branding-page.tsx";
 import { MembersPage } from "./features/members/members-page.tsx";
@@ -21,21 +20,29 @@ import { TemplateDebugCleanupNotice } from "./features/templates/template-debug-
 import { TemplateExitConfirmationProvider } from "./features/templates/template-exit-confirmation.tsx";
 import { TemplateListPage } from "./features/templates/template-list-page.tsx";
 import { SessionUsagePage } from "./features/usage/session-usage-page.tsx";
+import { logoutAdminOidc, startAdminOidc } from "./lib/admin-oidc.ts";
 import { antdTheme } from "./lib/antd-theme.ts";
 import { adminToken } from "./lib/api.ts";
+import { getAdminSession, subscribeAdminSession, watchAdminActivity } from "./lib/kit.ts";
 
 const PAGE_COMPONENTS = {
-	operations: OperationsPage,
 	usage: SessionUsagePage,
 	branding: BrandingPage,
-	eval: EvalPage,
 };
 
-function getSimplePage(tab: ConsoleTab) {
-	return tab in PAGE_COMPONENTS ? PAGE_COMPONENTS[tab as keyof typeof PAGE_COMPONENTS] : null;
+function renderSimplePage(tab: ConsoleTab, includesMigratedAudit: boolean) {
+	if (tab === "operations") return <OperationsPage includesMigratedAudit={includesMigratedAudit} />;
+	const Page = tab in PAGE_COMPONENTS ? PAGE_COMPONENTS[tab as keyof typeof PAGE_COMPONENTS] : null;
+	return Page ? <Page /> : null;
 }
 
-export function App({ auth }: { auth?: KitRuntimeConfig["auth"] }) {
+interface AppProps {
+	auth?: KitRuntimeConfig["auth"];
+	adminAuth?: KitRuntimeConfig["adminAuth"];
+	loginError?: string;
+}
+
+export function App(props: AppProps) {
 	const { i18n } = useTranslation();
 	// antd / dayjs 内置文案跟随当前语言（业务自写中文的迁移在后续阶段）。
 	const antdLocale = i18n.resolvedLanguage === "en" ? enUS : zhCN;
@@ -55,7 +62,7 @@ export function App({ auth }: { auth?: KitRuntimeConfig["auth"] }) {
 				<AntdApp>
 					<TemplateExitConfirmationProvider>
 						<ConsoleRouter>
-							<ConsoleApp auth={auth} />
+							<ConsoleApp {...props} />
 						</ConsoleRouter>
 					</TemplateExitConfirmationProvider>
 				</AntdApp>
@@ -64,14 +71,23 @@ export function App({ auth }: { auth?: KitRuntimeConfig["auth"] }) {
 	);
 }
 
-function ConsoleApp({ auth }: { auth?: KitRuntimeConfig["auth"] }) {
-	const { t } = useTranslation("common");
+function ConsoleApp({ auth, adminAuth, loginError }: AppProps) {
+	const { t } = useTranslation(["common", "auth"]);
+	const { message } = AntdApp.useApp();
 	const { route, navigate, complete, locked: navigationLocked, setLocked: setNavigationLocked } = useConsoleRoute();
 	const tab = consoleRouteTab(route);
-	const [token, setToken] = useState(adminToken());
+	const [token, setToken] = useState(() => (adminAuth ? "" : adminToken()));
 	const [savedTemplateName, setSavedTemplateName] = useState<string>();
-	if (!token) return <AdminLogin onLogin={setToken} />;
-	const Page = getSimplePage(tab);
+	const session = useSyncExternalStore(subscribeAdminSession, getAdminSession);
+	const sessionId = session?.session_id;
+	useEffect(() => {
+		if (sessionId) return watchAdminActivity();
+	}, [sessionId]);
+	const [loggingOut, setLoggingOut] = useState(false);
+	if (adminAuth && !session) return <AdminLogin onSso={() => startAdminOidc(adminAuth)} error={loginError} />;
+	if (!adminAuth && !token) return <AdminLogin onLogin={setToken} />;
+	const enterpriseAdmin = Boolean(adminAuth && session?.role === "admin");
+	const simplePage = renderSimplePage(tab, enterpriseAdmin);
 	return (
 		<ConsoleLayout
 			tab={tab}
@@ -81,35 +97,50 @@ function ConsoleApp({ auth }: { auth?: KitRuntimeConfig["auth"] }) {
 				navigate({ page: next });
 			}}
 			disabled={navigationLocked}
+			headerActions={
+				adminAuth ? (
+					<Button
+						type="text"
+						loading={loggingOut}
+						onClick={async () => {
+							setLoggingOut(true);
+							try {
+								await logoutAdminOidc();
+							} catch {
+								void message.error(t("auth:oidcLogoutFailed"));
+							} finally {
+								setLoggingOut(false);
+							}
+						}}
+					>
+						{t("auth:oidcLogout")}
+					</Button>
+				) : null
+			}
 		>
 			<TemplateDebugCleanupNotice />
-			{Page ? (
-				<Page />
-			) : tab === "template-create" ? (
-				<CreateTemplatePage
-					onPendingChange={setNavigationLocked}
-					onCancel={() => navigate({ page: "template-list" })}
-					onSaved={(template) => {
-						setSavedTemplateName(template.name);
-						complete({ page: "template-list" });
-					}}
-				/>
-			) : tab === "template-list" ? (
-				<TemplateListPage
-					savedName={savedTemplateName}
-					onPendingChange={setNavigationLocked}
-					onCreate={() => {
-						setSavedTemplateName(undefined);
-						navigate({ page: "template-create" });
-					}}
-				/>
-			) : (
-				<MembersPage
-					onPendingChange={setNavigationLocked}
-					oidc={auth?.oidc}
-					passwordLogin={auth?.passwordLogin ?? true}
-				/>
-			)}
+			{simplePage ??
+				(tab === "template-create" ? (
+					<CreateTemplatePage
+						onPendingChange={setNavigationLocked}
+						onCancel={() => navigate({ page: "template-list" })}
+						onSaved={(template) => {
+							setSavedTemplateName(template.name);
+							complete({ page: "template-list" });
+						}}
+					/>
+				) : tab === "template-list" ? (
+					<TemplateListPage
+						savedName={savedTemplateName}
+						onPendingChange={setNavigationLocked}
+						onCreate={() => {
+							setSavedTemplateName(undefined);
+							navigate({ page: "template-create" });
+						}}
+					/>
+				) : (
+					<MembersPage auth={auth} canMigrateLegacyOwnership={enterpriseAdmin} onPendingChange={setNavigationLocked} />
+				))}
 			{tab !== "template-create" && tab !== "template-list" ? (
 				<p className={styles.pageFootnote}>{t("footnote.agentAssets")}</p>
 			) : null}

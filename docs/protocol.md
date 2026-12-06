@@ -12,10 +12,20 @@
 
 ## 帧与连接（协议 3.0）
 
-Kit 的受保护数据面要求登录。成员通过 `Authorization: Bearer <access_token>` 传递登录令牌，
-由 Kit 密码登录或 Keycloak 签发，URL 禁止附带令牌。
-登录、恢复、退出的 HTTP 合同见 `docs/interfaces.md`。服务端按凭据来源认证，
-退出按令牌撤销访问。退出、企业绑定解除或令牌到期后，对应凭据建立的成员 SSE 发出
+默认数据面要求登录。网页使用 Kit 会话 Cookie 和当前会话标识，脚本使用 Kit 签发的 Bearer；
+两者均不在 URL 中传凭据。员工端由 Keycloak 验证企业身份，换取 Kit 会话后按该会话对业务 SSE 鉴权。
+员工端与 Console 主动发起企业登录时均发送 `prompt=login`，要求 Keycloak 重新验证。
+机密客户端可在发起登录时由 Kit 向配置的 Realm 提交 PAR，网页使用 Keycloak 返回的授权请求引用跳转，
+并单独记录 Kit 返回的 `state`。网页读取授权码后清理回调参数，再向 Kit 提交授权码。
+Kit 核对与浏览器关联的一次性状态，在换码前领取登录事务。换码后核对 ID Token 的签名、签发方、受众、有效期
+和本次 `nonce`，并核对两枚令牌中的 `sub`，通过后才签发会话或返回待绑定状态。
+登录、活动续期及退出的 HTTP 合同见 `docs/interfaces.md`。
+启用 Console 企业登录时，管理端与员工端各自绑定授权交易、回调、Cookie 和会话标识。管理会话
+同样在空闲 12 小时或登录满 7 天时到期，前台活动续期。管理员组和账号状态的复核结果最多使用 60 秒。
+管理流在发送帧前检查当前权限，空闲连接也在复核期限到期时查询 Keycloak。失去当前授权、无法复核或
+Cookie 过期时，对应调试与 Operation 流关闭。调试流可在关闭前返回 `unauthorized`，Operation
+流结束后可由有权的管理会话读取持久化结果。
+退出、企业绑定解除或令牌到期后，对应凭据建立的成员 SSE 发出
 `error`（`code: unauthorized`、`retryable: false`）并关闭。客户端清理该身份的
 状态并重新登录，不按断流恢复重连。仅关闭订阅不会向 Provider 发送 interrupt。
 如果订阅在单帧异步鉴权期间被取消，服务端丢弃该帧。
@@ -38,7 +48,8 @@ Kit 的受保护数据面要求登录。成员通过 `Authorization: Bearer <acc
 | `ping` | `{ t }` | 每 15s 保活；客户端 45s 无有效帧视为静默断流 |
 | `operation` | `{ operation_id, phase, progress, message? }` | 控制面 Operation 进度 |
 
-`reset/ready/done/error/ping/operation` 不是业务事件，不进入消息归并。
+`reset/ready/done/error/ping/operation` 是传输控制帧，独立于消息归并。
+连接初始可发送 SSE 注释 `: connected` 来刷新响应头。解析器忽略注释，客户端仍以 `ready` 帧判断会话就绪。
 首次订阅从 `ready` 开始，游标失效时发送 `reset → ready`，有效游标先补发实时变更再发 `ready`。
 空实时日志的起始游标为该连接世代的 `epoch:0`。首次和复位后 Client 在收到 `ready` 后
 通过各自的 `/events` 分页读取历史，同时缓冲实时事件，合并后一次性发布并开放发送。
@@ -98,8 +109,10 @@ Kit 的受保护数据面要求登录。成员通过 `Authorization: Bearer <acc
 | 情况 | 处理 |
 | --- | --- |
 | 网络错误 / 意外 EOF / 静默超时 / 可重试流错误 | 带 after 退避重连；不重发用户消息或审批 |
-| Keycloak access token 续期或 me 校验暂时失败 | 在旧令牌有效期内继续使用该身份和 SSE，退避重试续期或校验；到期仍未验证新令牌则结束登录 |
-| Keycloak access token 续期成功 | 验证 me 仍属于同一成员后，关闭使用旧令牌的 SSE 并带 after 和新令牌重连；保留当前业务状态 |
+| 网页前台交互 | 限频调用 Kit 活动接口，以服务端给出的会话到期时间为准；后台轮询及 SSE 心跳不续期 |
+| 已签发的 Kit 会话失效或标签页切换身份 | 释放旧身份的客户端与 SSE，再读取当前成员；旧身份的草稿与流不得继续发送 |
+| 首次企业登录兑换收到 `403 oidc_onboarding_required` | 显示「绑定已有账号」。绑定或跳过后兑换 Kit 会话。结果未知时先检查已生效的状态，避免自动重做绑定或创建成员 |
+| 企业登录收到 `403 member_not_bound` | 提示员工联系管理员绑定企业账号 |
 | `/events` 上游限流或临时故障 | Gateway 保留 `retryable: true`。Controller 退避后重新订阅并恢复历史 |
 | 401/403、协议版本冲突、不可重试 Provider 错误 | 停止自动重试，提示具体原因 |
 | reset | 连接就绪后重新请求历史并原子重建事件集合，保留乐观 overlay |
@@ -393,8 +406,7 @@ Kit 以 Provider 会话详情 GET 的明确 404 判断远端缺失。归档、�
 完成清理并返回成功。Kit 在同一事务中移除索引、保留成员会话归属并标记已删除。已有用量记录
 保留数值与采集时间，尚未采集的指标保持未知。
 
-以下停止与采集流程针对远端仍存在的本地成员 `purpose=experience` 会话。匿名 / 外部 JWT
-的体验会话与管理员调试不进入成员用量统计。
+以下停止与采集流程针对远端仍存在的本地成员 `purpose=experience` 会话。成员用量统计也以本地成员的体验会话为范围。
 
 1. 确认后取得当前会话的删除互斥，拒绝新的消息、审批恢复、手动中断或归档等冲突写入，等待
    已受理的写请求结束；其他会话不受影响。
@@ -456,7 +468,7 @@ POST /api/kit/sessions/:id/messages       body { text, attachments?: [{ file_id,
     报 `No such file or directory`）——比拒绝更隐蔽；SDK 0.8 发的 `type: "file"` 被判
     `400 Invalid resource`，顶层 `files: [...]` 也是假成功（200 但不挂载）。创建载荷对文件
     只有陷阱没有正路，`GatewayCreateSessionInput` 刻意没有 `files`；gateway 的
-    `src/gateway/bailian-rest.ts` 窄口子只承载版本绑定与记忆/密钥资源（上游修复后删除）；
+    `src/gateway/bailian/bailian-rest.ts` 窄口子只承载版本绑定与记忆/密钥资源（上游修复后删除）；
   - 运行时挂载不产生会话事件，也**不会**出现在 `GET /sessions/:id` 的 `resources` 回显里——
     本地 `kit_sessions.files_json` 是展示权威；
 - `mount_path` 省略时由服务端解析为 `/mnt/session/uploads/<安全文件名>`（bailian sandbox 前缀是

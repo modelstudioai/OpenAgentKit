@@ -75,7 +75,7 @@ function columns(t: TFunction<"operations">): TableColumnsType<AuditLogView> {
 	];
 }
 
-export function OperationsPage() {
+export function OperationsPage({ includesMigratedAudit }: { includesMigratedAudit: boolean }) {
 	const { t } = useTranslation("operations");
 	const [page, setPage] = useState(1);
 	const pageSize = 20;
@@ -84,7 +84,7 @@ export function OperationsPage() {
 	);
 	return (
 		<section aria-label={t("title")} className="space-y-4">
-			<p className="text-sm text-neutral-500">{t("note")}</p>
+			<p className="text-sm text-neutral-500">{t(includesMigratedAudit ? "noteWithMigration" : "note")}</p>
 			{logs.error ? (
 				<Result
 					status="error"
