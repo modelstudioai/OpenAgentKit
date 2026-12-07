@@ -307,13 +307,21 @@ export class UsageLimitService {
 		);
 	}
 
-	runApproval(sessionId: string, decision: ToolApprovalDecision, send: () => Promise<Accepted>) {
-		if (decision.result === "deny") return send();
+	async runApproval(
+		sessionId: string,
+		decision: ToolApprovalDecision,
+		send: () => Promise<Accepted>,
+		authorize?: () => Promise<void>,
+	) {
+		if (decision.result === "deny") {
+			await authorize?.();
+			return send();
+		}
 		return this.execute(
 			sessionId,
 			`approval:${decision.batch_id}:${decision.call_id}`,
 			createHash("sha256").update(JSON.stringify(decision)).digest("hex"),
-			undefined,
+			authorize,
 			send,
 			true,
 		);

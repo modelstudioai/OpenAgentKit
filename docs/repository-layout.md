@@ -149,8 +149,9 @@ packages/<name>/
   智能体操作审计和浏览器验收分别放 `apps/server/tests/audit.test.ts` 与 `apps/web/e2e/operation-logs.spec.ts`。
 - `protocol/groups.ts` 放本地用户组与管理端成员摘要合同；server `controller/admin/admin-groups.ts`、
   `service/admin/member/groups.ts` 分别负责 HTTP 接口和组关系维护。组服务校验确认、写入审计，并在事务内更新成员关系。
-  console 已移除用户组界面，成员入口在 `features/members/`；旧用户组路径由
-  `features/navigation/console-route.ts` 归一到成员列表，界面回归放 `apps/web/e2e/member-groups-removal.spec.ts`。
+  Console 的成员管理通过 `features/members/member-groups-page.tsx` 提供建组和组员维护。旧用户组路径由
+  `features/navigation/console-route.ts` 归一到成员列表。组员变更和员工授权的联动回归放在
+  `apps/web/e2e/agent-access.experience.spec.ts`，旧链接兼容见 `apps/web/e2e/member-groups-removal.spec.ts`。
 - `protocol/resource-drafts.ts` 定义一次性资源批次及最小回执；server 的
   `service/admin/resource-draft/resource-drafts.ts`、`controller/admin/admin-resource-drafts.ts` 管理所有权、发布恢复及生命周期，
   `service/admin/resource-draft/draft-resources.ts` 管理批次内资源，`service/admin/resource-draft/recovery/` 管理成功证明、回执恢复与批次清理。

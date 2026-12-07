@@ -58,6 +58,30 @@ const historyMessage = (eventId: string, text: string, status = "completed"): Se
 });
 
 describe("独立历史与实时订阅", () => {
+	it("仅历史会话完整翻页而不订阅 SSE 或写入 Provider", async () => {
+		const list = vi
+			.fn<NonNullable<ChatProvider["listEvents"]>>()
+			.mockResolvedValueOnce({ data: [{ ...historyMessage("a", "第一页"), role: "user" }], next_page_token: "next" })
+			.mockResolvedValueOnce({ data: [historyMessage("b", "第二页")], next_page_token: null });
+		const f = fixture(list);
+		const history = createChatController(f.client, "history", { historyOnly: true });
+		try {
+			await history.connect();
+			await history.connect();
+			expect(list).toHaveBeenCalledTimes(2);
+			expect(f.stream).not.toHaveBeenCalled();
+			expect(history.getSnapshot().messages).toHaveLength(2);
+			expect(history.getSnapshot().canSend).toBe(false);
+			await expect(history.send("只读")).rejects.toMatchObject({ code: "forbidden" });
+			await expect(history.stop()).rejects.toMatchObject({ code: "forbidden" });
+			expect(f.client.sendMessage).not.toHaveBeenCalled();
+			expect(f.client.interrupt).not.toHaveBeenCalled();
+		} finally {
+			history.dispose();
+			f.controller.dispose();
+		}
+	});
+
 	it("先连实时流，完整读取历史后一次性合并交叉到达的快照", async () => {
 		let finishPage!: (page: EventsPage) => void;
 		const secondPage = new Promise<EventsPage>((resolve) => {

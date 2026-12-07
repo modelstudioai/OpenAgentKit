@@ -37,14 +37,32 @@ async function forwardFrames(
 	frames: AsyncGenerator<SseFrame>,
 	grant: AuthStreamBinding,
 	signal: AbortSignal,
+	access?: AuthStreamBinding,
 ) {
 	for await (const frame of frames) {
 		if (signal.aborted) break;
 		await grant.assertActive();
+		await access?.assertActive();
 		if (signal.aborted) break;
 		await stream.write(encodeFrame(frame));
 		if (frame.type === "done") break;
 	}
+}
+
+async function reportRejection(stream: SseWriter, connection: ReturnType<typeof bindCancellation>, error: unknown) {
+	if (connection.closed.aborted) return;
+	if (!(error instanceof KitError) || (error.code !== "unauthorized" && error.code !== "forbidden")) throw error;
+	connection.revoke();
+	await stream.write(
+		encodeFrame({
+			type: "error",
+			data: {
+				code: error.code,
+				message: error.code === "unauthorized" ? "登录已失效，请重新登录" : error.message,
+				retryable: false,
+			},
+		}),
+	);
 }
 
 /** 归属检查在调用方完成；此处负责认证到期/撤销与 HTTP 连接的共同生命周期。 */
@@ -52,30 +70,28 @@ export function streamSession(
 	request: AbortSignal,
 	grant: AuthStreamBinding,
 	frames: (signal: AbortSignal) => AsyncGenerator<SseFrame>,
+	access?: AuthStreamBinding,
 ): Response {
+	const lifetime = access ? AbortSignal.any([grant.signal, access.signal]) : grant.signal;
 	return streamResponse(
 		request,
 		async (stream) => {
-			const connection = bindCancellation(stream, request, grant.signal);
+			const connection = bindCancellation(stream, request, lifetime);
 			try {
 				const { signal } = connection;
-				await forwardFrames(stream, frames(signal), grant, signal);
-				if (grant.signal.aborted && !connection.closed.aborted)
-					throw new KitError("unauthorized", "登录已失效，请重新登录");
+				await forwardFrames(stream, frames(signal), grant, signal, access);
+				if (connection.closed.aborted) return;
+				if (grant.signal.aborted) throw new KitError("unauthorized", "登录已失效，请重新登录");
+				access?.signal.throwIfAborted();
 			} catch (error) {
-				if (!connection.closed.aborted && error instanceof KitError && error.code === "unauthorized") {
-					connection.revoke();
-					await stream.write(
-						encodeFrame({
-							type: "error",
-							data: { code: "unauthorized", message: "登录已失效，请重新登录", retryable: false },
-						}),
-					);
-				} else if (!connection.closed.aborted) throw error;
+				await reportRejection(stream, connection, error);
 			} finally {
 				connection.close();
 			}
 		},
-		() => grant.close(),
+		() => {
+			grant.close();
+			access?.close();
+		},
 	);
 }

@@ -54,6 +54,7 @@ async function fixture(prepareDatabase?: (directory: string) => void) {
 		app = await createApp(
 			loadConfig({
 				KIT_GATEWAY: "mock",
+				KIT_AGENT_ACCESS_MODE: "prepare",
 				KIT_DATA_DIR: dir,
 				ADMIN_TOKEN: admin,
 				KIT_ADMIN_TOKENS: "retired-token:auditor",

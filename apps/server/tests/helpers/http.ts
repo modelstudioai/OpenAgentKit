@@ -3,6 +3,7 @@ import { Global, type INestApplication, Module } from "@nestjs/common";
 import { afterEach } from "vitest";
 import type { KitRuntimeServices } from "../../src/app-env.ts";
 import { createHttpApplication } from "../../src/module/application.ts";
+import { AdminAgentAccessService } from "../../src/service/admin/catalog/agent-access.ts";
 import { AdminCatalogService } from "../../src/service/admin/catalog/catalog.ts";
 import { PresetPackService } from "../../src/service/admin/catalog/preset-packs.ts";
 import { TemplateService } from "../../src/service/admin/catalog/templates.ts";
@@ -47,6 +48,7 @@ async function listen(services: KitRuntimeServices) {
 		[LegacyAdminOwnershipService, services.legacyAdminOwnership],
 		[BrandingService, services.brandingService],
 		[AdminCatalogService, services.adminCatalog],
+		[AdminAgentAccessService, services.adminAgentAccess],
 		[StaffCatalogService, services.staffCatalog],
 		[DebugService, services.debug],
 		[EvalService, services.eval],

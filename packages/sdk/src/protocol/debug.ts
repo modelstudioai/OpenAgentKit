@@ -6,7 +6,11 @@ export const SessionPurposeSchema = z.enum(["experience", "admin_debug"]);
 export type SessionPurpose = z.infer<typeof SessionPurposeSchema>;
 
 /** 调试绑定真实远端 Agent，不创建 Catalog Entry。project_revision 是启动时源码快照，不保证 Provider 版本锁定。 */
-export const DebugSessionSummarySchema = SessionSummarySchema.omit({ agent_slug: true }).extend({
+export const DebugSessionSummarySchema = SessionSummarySchema.omit({
+	agent_slug: true,
+	permission: true,
+	history_only: true,
+}).extend({
 	source: z.enum(["project", "template"]),
 	project_name: z.string().optional(),
 	agent_key: z.string().optional(),

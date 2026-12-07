@@ -1813,6 +1813,13 @@
                           "slug": {
                             "type": "string"
                           },
+                          "permission": {
+                            "type": "string",
+                            "enum": [
+                              "read",
+                              "use"
+                            ]
+                          },
                           "display_name": {
                             "type": "string"
                           },
@@ -2182,6 +2189,13 @@
                       "properties": {
                         "slug": {
                           "type": "string"
+                        },
+                        "permission": {
+                          "type": "string",
+                          "enum": [
+                            "read",
+                            "use"
+                          ]
                         },
                         "display_name": {
                           "type": "string"
@@ -2819,6 +2833,16 @@
                           "agent_slug": {
                             "type": "string"
                           },
+                          "permission": {
+                            "type": "string",
+                            "enum": [
+                              "read",
+                              "use"
+                            ]
+                          },
+                          "history_only": {
+                            "type": "boolean"
+                          },
                           "title": {
                             "type": "string"
                           },
@@ -2989,6 +3013,16 @@
                         },
                         "agent_slug": {
                           "type": "string"
+                        },
+                        "permission": {
+                          "type": "string",
+                          "enum": [
+                            "read",
+                            "use"
+                          ]
+                        },
+                        "history_only": {
+                          "type": "boolean"
                         },
                         "title": {
                           "type": "string"
@@ -3413,6 +3447,16 @@
                         },
                         "agent_slug": {
                           "type": "string"
+                        },
+                        "permission": {
+                          "type": "string",
+                          "enum": [
+                            "read",
+                            "use"
+                          ]
+                        },
+                        "history_only": {
+                          "type": "boolean"
                         },
                         "title": {
                           "type": "string"
@@ -3854,6 +3898,16 @@
                         },
                         "agent_slug": {
                           "type": "string"
+                        },
+                        "permission": {
+                          "type": "string",
+                          "enum": [
+                            "read",
+                            "use"
+                          ]
+                        },
+                        "history_only": {
+                          "type": "boolean"
                         },
                         "title": {
                           "type": "string"
@@ -7754,6 +7808,13 @@
                             "properties": {
                               "slug": {
                                 "type": "string"
+                              },
+                              "permission": {
+                                "type": "string",
+                                "enum": [
+                                  "read",
+                                  "use"
+                                ]
                               },
                               "display_name": {
                                 "type": "string"
@@ -54148,6 +54209,950 @@
                         },
                         "details": {
                           "nullable": true
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "retryable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "$ref": "#/components/responses/KeycloakAdminAuthorizationUnavailable"
+          }
+        }
+      }
+    },
+    "/api/admin/agent-access": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "required": false,
+            "name": "search",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 30
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "minimum": 0,
+              "maximum": 1000000,
+              "default": 0
+            },
+            "required": false,
+            "name": "offset",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "可配置授权的目录条目",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "catalog_entry_id": {
+                            "type": "string"
+                          },
+                          "display_name": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "listed",
+                              "unlisted",
+                              "deleted"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "catalog_entry_id",
+                          "display_name",
+                          "slug",
+                          "status"
+                        ]
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "prepare",
+                        "enforced"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "total",
+                    "mode"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求无效、访问被拒绝或授权版本已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "retryable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求无效、访问被拒绝或授权版本已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "retryable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求无效、访问被拒绝或授权版本已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "retryable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求无效、访问被拒绝或授权版本已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "retryable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求无效、访问被拒绝或授权版本已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "retryable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "$ref": "#/components/responses/KeycloakAdminAuthorizationUnavailable"
+          }
+        }
+      }
+    },
+    "/api/admin/agent-access/{catalogEntryId}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "required": true,
+            "name": "catalogEntryId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "目录条目的员工授权名单及版本",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "entry": {
+                          "type": "object",
+                          "properties": {
+                            "catalog_entry_id": {
+                              "type": "string"
+                            },
+                            "display_name": {
+                              "type": "string"
+                            },
+                            "slug": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "listed",
+                                "unlisted",
+                                "deleted"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "catalog_entry_id",
+                            "display_name",
+                            "slug",
+                            "status"
+                          ]
+                        },
+                        "access_revision": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "member_grants": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "member_id": {
+                                "type": "string"
+                              },
+                              "display_name": {
+                                "type": "string"
+                              },
+                              "username": {
+                                "type": "string"
+                              },
+                              "permission": {
+                                "type": "string",
+                                "enum": [
+                                  "read",
+                                  "use"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "member_id",
+                              "display_name",
+                              "username",
+                              "permission"
+                            ]
+                          }
+                        },
+                        "group_grants": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "group_id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "permission": {
+                                "type": "string",
+                                "enum": [
+                                  "read",
+                                  "use"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "group_id",
+                              "name",
+                              "permission"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "entry",
+                        "access_revision",
+                        "member_grants",
+                        "group_grants"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求无效、访问被拒绝或授权版本已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "retryable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求无效、访问被拒绝或授权版本已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "retryable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求无效、访问被拒绝或授权版本已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "retryable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求无效、访问被拒绝或授权版本已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "retryable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求无效、访问被拒绝或授权版本已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "retryable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "$ref": "#/components/responses/KeycloakAdminAuthorizationUnavailable"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "required": true,
+            "name": "catalogEntryId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "base_revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "changes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "principal_type": {
+                          "type": "string",
+                          "enum": [
+                            "member",
+                            "group"
+                          ]
+                        },
+                        "principal_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "permission": {
+                          "type": "string",
+                          "nullable": true,
+                          "enum": [
+                            "read",
+                            "use",
+                            null
+                          ]
+                        }
+                      },
+                      "required": [
+                        "principal_type",
+                        "principal_id",
+                        "permission"
+                      ]
+                    },
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "base_revision",
+                  "changes"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "目录条目的员工授权名单及版本",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "entry": {
+                          "type": "object",
+                          "properties": {
+                            "catalog_entry_id": {
+                              "type": "string"
+                            },
+                            "display_name": {
+                              "type": "string"
+                            },
+                            "slug": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "listed",
+                                "unlisted",
+                                "deleted"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "catalog_entry_id",
+                            "display_name",
+                            "slug",
+                            "status"
+                          ]
+                        },
+                        "access_revision": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "member_grants": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "member_id": {
+                                "type": "string"
+                              },
+                              "display_name": {
+                                "type": "string"
+                              },
+                              "username": {
+                                "type": "string"
+                              },
+                              "permission": {
+                                "type": "string",
+                                "enum": [
+                                  "read",
+                                  "use"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "member_id",
+                              "display_name",
+                              "username",
+                              "permission"
+                            ]
+                          }
+                        },
+                        "group_grants": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "group_id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "permission": {
+                                "type": "string",
+                                "enum": [
+                                  "read",
+                                  "use"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "group_id",
+                              "name",
+                              "permission"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "entry",
+                        "access_revision",
+                        "member_grants",
+                        "group_grants"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求无效、访问被拒绝或授权版本已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "retryable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求无效、访问被拒绝或授权版本已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "retryable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求无效、访问被拒绝或授权版本已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "retryable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求无效、访问被拒绝或授权版本已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "retryable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求无效、访问被拒绝或授权版本已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
                         }
                       },
                       "required": [

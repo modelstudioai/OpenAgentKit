@@ -2,6 +2,7 @@ import { type DynamicModule, type FactoryProvider, Global, Module } from "@nestj
 import type { KitRuntimeServices } from "../app-env.ts";
 import type { ServerConfig } from "../config.ts";
 import type { ProviderGateway } from "../gateway/types.ts";
+import { AdminAgentAccessService } from "../service/admin/catalog/agent-access.ts";
 import { AdminCatalogService } from "../service/admin/catalog/catalog.ts";
 import { PresetPackService } from "../service/admin/catalog/preset-packs.ts";
 import { TemplateDeletionService } from "../service/admin/catalog/template-deletion.ts";
@@ -16,6 +17,7 @@ import { ProviderAdminService } from "../service/admin/provider-admin.ts";
 import { ResourceDraftService } from "../service/admin/resource-draft/resource-drafts.ts";
 import { TemplateUsageService } from "../service/admin/template-usage.ts";
 import { AdminSessionService } from "../service/shared/admin-session.ts";
+import { AgentAccessService } from "../service/shared/agent-access.ts";
 import { AuditService } from "../service/shared/audit.ts";
 import { BrandingService } from "../service/shared/branding.ts";
 import { CatalogService } from "../service/shared/catalog.ts";
@@ -57,6 +59,7 @@ const sharedServices = [
 	AdminSessionService,
 	OidcAdminAuthorizationService,
 	AuditService,
+	AgentAccessService,
 	BrandingService,
 	CatalogService,
 	MemberDirectoryService,
@@ -110,6 +113,7 @@ class MemberModule {}
 @Module({
 	providers: [
 		AdminCatalogService,
+		AdminAgentAccessService,
 		StaffCatalogService,
 		CatalogResourceService,
 		TemplateService,
@@ -120,6 +124,7 @@ class MemberModule {}
 	],
 	exports: [
 		AdminCatalogService,
+		AdminAgentAccessService,
 		StaffCatalogService,
 		CatalogResourceService,
 		TemplateCatalogService,
@@ -184,6 +189,7 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			AuditService,
 			BrandingService,
 			AdminCatalogService,
+			AdminAgentAccessService,
 			StaffCatalogService,
 			KitSessionService,
 			ProviderAdminService,
@@ -215,6 +221,7 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			auditService: AuditService,
 			brandingService: BrandingService,
 			adminCatalog: AdminCatalogService,
+			adminAgentAccess: AdminAgentAccessService,
 			staffCatalog: StaffCatalogService,
 			kitSessions: KitSessionService,
 			providerAdmin: ProviderAdminService,
@@ -253,6 +260,7 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			auditService,
 			brandingService,
 			adminCatalog,
+			adminAgentAccess,
 			staffCatalog,
 			kitSessions,
 			providerAdmin,

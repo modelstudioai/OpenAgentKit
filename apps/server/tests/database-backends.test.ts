@@ -23,6 +23,7 @@ async function exerciseBackend(backend?: { driver: "mysql" | "postgres"; url?: s
 	const password = "Backend!Test2026";
 	const config = testConfig({
 		KIT_GATEWAY: "mock",
+		KIT_AGENT_ACCESS_MODE: "enforced",
 		KIT_DATA_DIR: dataDir,
 		KIT_QUOTA_DEFAULT_MONTHLY: "180",
 		ADMIN_TOKEN: admin,
@@ -122,6 +123,19 @@ async function exerciseBackend(backend?: { driver: "mysql" | "postgres"; url?: s
 			}),
 			200,
 		);
+		const agentPath = `/api/kit/agents/${agent.slug}`;
+		expect((await request(agentPath, member.access_token)).status).toBe(404);
+		await data(
+			await request(`/api/admin/agent-access/${agent.id}`, admin, "PATCH", {
+				base_revision: 0,
+				changes: [
+					{ principal_type: "member", principal_id: member.member.member_id, permission: "read" },
+					{ principal_type: "group", principal_id: group.group_id, permission: "use" },
+				],
+			}),
+			200,
+		);
+		expect(await data(await request(agentPath, member.access_token), 200)).toMatchObject({ permission: "use" });
 		const edits = await Promise.all([
 			request(path, admin, "PUT", { ...input, base_version: 1, description: "版本更新 A" }),
 			request(path, admin, "PUT", { ...input, base_version: 1, description: "版本更新 B" }),
@@ -252,8 +266,19 @@ async function exerciseBackend(backend?: { driver: "mysql" | "postgres"; url?: s
 		({ origin } = await start());
 		expect((await request("/api/kit/auth/me", member.access_token)).status).toBe(200);
 		expect(await data(await request("/api/kit/sessions", member.access_token), 200)).toMatchObject([
-			{ session_id: sessionId },
+			{ session_id: sessionId, permission: "use" },
 		]);
+		await data(
+			await request(`/api/admin/groups/${group.group_id}/members`, admin, "PATCH", {
+				add_member_ids: [],
+				remove_member_ids: [member.member.member_id],
+			}),
+			200,
+		);
+		expect(await data(await request(`/api/kit/sessions/${sessionId}`, member.access_token), 200)).toMatchObject({
+			permission: "read",
+		});
+		expect((await request(`/api/kit/sessions/${sessionId}/interrupt`, member.access_token, "POST")).status).toBe(403);
 		expect((await request("/api/kit/auth/logout", member.access_token, "POST")).status).toBe(204);
 		expect((await request("/api/kit/auth/me", member.access_token)).status).toBe(401);
 		await stop();

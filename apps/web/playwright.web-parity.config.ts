@@ -42,6 +42,7 @@ export default defineConfig({
 			env: {
 				KIT_ENV_FILE: "off",
 				KIT_GATEWAY: "mock",
+				KIT_AGENT_ACCESS_MODE: "prepare",
 				...oidcEnv,
 				ADMIN_TOKEN: "e2e-token",
 				KIT_RATE_LIMIT_RPS: "100",

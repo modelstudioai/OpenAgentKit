@@ -1,5 +1,6 @@
 import type { ServerConfig } from "./config.ts";
 import type { ProviderGateway } from "./gateway/types.ts";
+import type { AdminAgentAccessService } from "./service/admin/catalog/agent-access.ts";
 import type { AdminCatalogService } from "./service/admin/catalog/catalog.ts";
 import type { PresetPackService } from "./service/admin/catalog/preset-packs.ts";
 import type { TemplateService } from "./service/admin/catalog/templates.ts";
@@ -214,6 +215,7 @@ export type KitRuntimeServices = KitServices & {
 	auditService: AuditService;
 	brandingService: BrandingService;
 	adminCatalog: AdminCatalogService;
+	adminAgentAccess: AdminAgentAccessService;
 	staffCatalog: StaffCatalogService;
 	kitSessions: KitSessionService;
 	providerAdmin: ProviderAdminService;

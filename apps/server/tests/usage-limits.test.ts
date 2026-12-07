@@ -6,10 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GatewaySessionInfo } from "../src/gateway/types.ts";
 import { createMockGateway } from "../src/module/gateways.ts";
 import { AuditService } from "../src/service/shared/audit.ts";
-import { CatalogService } from "../src/service/shared/catalog.ts";
 import { MemberDirectoryService } from "../src/service/shared/member-directory.ts";
 import { SessionHistoryService } from "../src/service/shared/session/session-history.ts";
-import { SessionIndexService } from "../src/service/shared/session/session-index.ts";
 import { SessionRuntimeService } from "../src/service/shared/session/session-runtime.ts";
 import { TemplateCatalogService } from "../src/service/shared/templates.ts";
 import { SessionUsageSnapshotService } from "../src/service/shared/usage/session-usage-snapshot.ts";
@@ -18,6 +16,7 @@ import { UsageLimitService } from "../src/service/shared/usage/usage-limits.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
 import { createEventBufferRegistry } from "../src/utils/event-buffer.ts";
+import { createCatalogFixture, createSessionIndexFixture } from "./helpers/agent-access.ts";
 import { seedUsageMember } from "./helpers/usage-member.ts";
 
 const cleanup: (() => void)[] = [];
@@ -36,7 +35,7 @@ function entryId(db: Awaited<ReturnType<typeof openDatabase>>) {
 	return typeof row?.id === "string" ? row.id : undefined;
 }
 async function listing(db: Awaited<ReturnType<typeof openDatabase>>) {
-	const catalog = new CatalogService(createSqliteDatabase(db));
+	const catalog = createCatalogFixture(createSqliteDatabase(db));
 	const templates = new TemplateCatalogService(createSqliteDatabase(db));
 	const entry = await catalog.create({ slug: "agent", display_name: "模版条目", remote_agent_id: "remote-x" });
 	const created = await templates.createInitialVersion({
@@ -71,7 +70,7 @@ async function setup() {
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
 	const db = await openDatabase(dataDir);
 	cleanup.push(() => db.close());
-	const index = new SessionIndexService(createSqliteDatabase(db));
+	const index = createSessionIndexFixture(createSqliteDatabase(db));
 	const snapshots = new SessionUsageSnapshotService(createSqliteDatabase(db));
 	const store = new UsageAccountingService(createSqliteDatabase(db));
 	const gateway = createMockGateway();
@@ -132,7 +131,7 @@ async function setup() {
 		new UsageLimitService(
 			new UsageAccountingService(createSqliteDatabase(database)),
 			new MemberDirectoryService(createSqliteDatabase(database)),
-			new SessionIndexService(createSqliteDatabase(database)),
+			createSessionIndexFixture(createSqliteDatabase(database)),
 			new SessionUsageSnapshotService(createSqliteDatabase(database)),
 			gateway,
 			new SessionHistoryService(gateway),

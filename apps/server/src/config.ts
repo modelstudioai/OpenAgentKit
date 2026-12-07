@@ -46,6 +46,7 @@ export interface ServerConfig {
 	port: number;
 	dataDir: string;
 	database: DatabaseConfig;
+	agentAccessMode?: "prepare" | "enforced";
 	adminToken: string;
 	/** 员工端固定同时提供企业登录和成员密码登录。 */
 	readonly authMode: "oidc";
@@ -352,6 +353,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 	const bailian = parseBailianCredentials(env);
 	const resolvedGateway = resolveGateway(mode, bailian);
 	const database = parseDatabase(env);
+	const agentAccessMode = env.KIT_AGENT_ACCESS_MODE?.trim() || "enforced";
+	if (agentAccessMode !== "prepare" && agentAccessMode !== "enforced")
+		throw new Error("KIT_AGENT_ACCESS_MODE 只能是 prepare 或 enforced");
 	const corsOrigins = parseCorsOrigins(env);
 	const legacyMode = env.KIT_AUTH_MODE?.trim();
 	if (legacyMode && legacyMode !== "member" && legacyMode !== "oidc") {
@@ -365,6 +369,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 		port: Number(env.PORT?.trim() || 8787),
 		dataDir,
 		database,
+		agentAccessMode,
 		adminToken: env.ADMIN_TOKEN?.trim() || "",
 		authMode: "oidc",
 		passwordLogin: true,

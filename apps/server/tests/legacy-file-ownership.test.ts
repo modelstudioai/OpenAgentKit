@@ -4,9 +4,9 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { createMockGateway } from "../src/module/gateways.ts";
-import { SessionIndexService } from "../src/service/shared/session/session-index.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
+import { createSessionIndexFixture } from "./helpers/agent-access.ts";
 import { createFileService } from "./helpers/file-service.ts";
 import { historicalSqlite } from "./helpers/historical-sqlite.ts";
 
@@ -69,8 +69,8 @@ describe("历史附件归属升级", () => {
 		await expect(files.requireUploads(other, [file])).rejects.toThrow("文件不存在");
 		await expect(files.download(other, file.file_id, "session_before_upgrade")).rejects.toMatchObject({ status: 404 });
 		// 重开不重复迁移；删掉会话索引也不会丢掉已恢复的上传归属。
-		await new SessionIndexService(createSqliteDatabase(db)).remove("session_before_upgrade");
-		await new SessionIndexService(createSqliteDatabase(db)).remove("session_same_owner");
+		await createSessionIndexFixture(createSqliteDatabase(db)).remove("session_before_upgrade");
+		await createSessionIndexFixture(createSqliteDatabase(db)).remove("session_same_owner");
 		const reopened = await legacy.reopen();
 		await createFileService(reopened, gateway).requireUploads(owner, [file]);
 		expect(reopened.prepare("SELECT COUNT(*) AS count FROM kit_uploaded_files").get()?.count).toBe(1);

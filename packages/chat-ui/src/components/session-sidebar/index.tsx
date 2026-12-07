@@ -43,6 +43,7 @@ export interface SessionSidebarGroup extends SessionSidebarPage {
 	id: string;
 	/** 展示名：头行与搜索过滤使用。 */
 	name: string;
+	canCreate?: boolean;
 }
 
 /** 受控的分区独立编辑态：编辑框只点亮指定分区里的那一行。 */
@@ -437,7 +438,7 @@ function AgentGroup({
 						</span>
 					) : null}
 				</button>
-				{onNewChat ? (
+				{onNewChat && group.canCreate !== false ? (
 					<button
 						type="button"
 						data-testid={`sidebar-group-new-${group.id}`}

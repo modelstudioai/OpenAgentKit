@@ -54,7 +54,7 @@ export interface ChatController {
 export function createChatController(
 	client: ChatProvider,
 	sessionId: string,
-	options: { backoff?: BackoffOptions } = {},
+	options: { backoff?: BackoffOptions; historyOnly?: boolean } = {},
 ): ChatController {
 	const store = createSessionStore(sessionId, { transformMessage: client.transformMessage?.bind(client) });
 	const listeners = new Set<() => void>();
@@ -65,6 +65,7 @@ export function createChatController(
 		const agentView = multiAgent.getSnapshot();
 		snapshot = {
 			...store.getSnapshot(),
+			...(options.historyOnly ? { canSend: false } : {}),
 			multiAgent: agentView,
 			threads: Object.fromEntries(agentView.threads.map((thread) => [thread.id, thread.messages])),
 		};
@@ -84,6 +85,10 @@ export function createChatController(
 	const cancelled = () => new KitError("conflict", "会话连接已关闭");
 	const assertCurrent = () => {
 		if (disposed) throw cancelled();
+	};
+	const assertLive = () => {
+		assertCurrent();
+		if (options.historyOnly) throw new KitError("forbidden", "该会话仅可查看历史");
 	};
 	function settle(error?: unknown) {
 		for (const waiter of waiters) error ? waiter.reject(error) : waiter.resolve();
@@ -145,7 +150,8 @@ export function createChatController(
 		while (!disposed) {
 			store.setConnection(attempt++ ? "reconnecting" : "connecting");
 			try {
-				await streamWithSessionHistory(client, sessionId, streamOptions(backoff));
+				await streamWithSessionHistory(client, sessionId, streamOptions(backoff), options.historyOnly);
+				if (options.historyOnly) return;
 				connected = false;
 				store.setConnection("disconnected");
 				settle(new KitError("conflict", "会话订阅已经结束"));
@@ -163,12 +169,11 @@ export function createChatController(
 		if (!loop)
 			loop = runLoop().finally(() => {
 				loop = null;
-				connected = false;
 			});
 		return ready;
 	}
 	async function refreshApprovalsChecked(): Promise<boolean> {
-		assertCurrent();
+		assertLive();
 		const revision = streamRevision;
 		const response = await client.toolApprovals(sessionId);
 		assertCurrent();
@@ -225,6 +230,7 @@ export function createChatController(
 			return connected;
 		},
 		async send(text, sendOptions = {}) {
+			assertLive();
 			await connect();
 			assertCurrent();
 			if (!store.getSnapshot().canSend) throw new KitError("conflict", "当前会话尚未就绪或正在等待工具审批");
@@ -244,7 +250,7 @@ export function createChatController(
 			}
 		},
 		async stop() {
-			assertCurrent();
+			assertLive();
 			store.markStopping();
 			try {
 				await client.interrupt(sessionId);
@@ -256,6 +262,7 @@ export function createChatController(
 		},
 		refreshApprovals,
 		async submitApproval(input) {
+			assertLive();
 			const decision = ToolApprovalDecisionSchema.parse(input);
 			const key = JSON.stringify([decision.batch_id, decision.call_id]);
 			if (submissions.has(key)) throw new KitError("conflict", "该审批正在提交");

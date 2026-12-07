@@ -194,7 +194,7 @@ export class QuotaService {
 
 	async plazaView(subjectId: string, query: { category?: PlazaCategory; q?: string } = {}): Promise<PlazaView> {
 		const now = new Date();
-		const listed = await this.catalog.listed();
+		const listed = await this.catalog.publishedForMember(subjectId);
 		const mineSessions = await this.sessionIndex.listForSubject(subjectId, { limit: 1000 });
 		const mine = new Map<string, string>();
 		for (const s of mineSessions) {

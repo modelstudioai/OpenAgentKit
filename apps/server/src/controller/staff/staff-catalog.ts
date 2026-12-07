@@ -45,7 +45,7 @@ export class StaffCatalogController {
 	 */
 	@KitRoute(getAgentsRoute)
 	async getAgents(@KitInput() request: KitRequest<typeof getAgentsRoute>) {
-		return request.json({ data: await this.catalogService.listPublished() }, 200);
+		return request.json({ data: await this.catalogService.listPublished(request.identity.subjectId) }, 200);
 	}
 
 	/**
@@ -56,6 +56,9 @@ export class StaffCatalogController {
 	 */
 	@KitRoute(getAgentsBySlugRoute)
 	async getAgentsBySlug(@KitInput() request: KitRequest<typeof getAgentsBySlugRoute>) {
-		return request.json({ data: await this.catalogService.publishedDetail(request.pathParam("slug")) }, 200);
+		return request.json(
+			{ data: await this.catalogService.publishedDetail(request.identity.subjectId, request.pathParam("slug")) },
+			200,
+		);
 	}
 }

@@ -11,6 +11,7 @@ import { adminRequest } from "../../lib/kit.ts";
 import { useConsoleRoute } from "../navigation/console-router.tsx";
 import { CreateMemberPage } from "./create-member-page.tsx";
 import { LegacyAdminOwnershipAction } from "./legacy-admin-ownership-action.tsx";
+import { MemberGroupsPage } from "./member-groups-page.tsx";
 import { MemberUnbindDialog } from "./member-unbind-dialog.tsx";
 import { MemberUsageRoute } from "./member-usage-route.tsx";
 import styles from "./members.module.less";
@@ -283,27 +284,29 @@ export function MembersPage({
 	const ssoEnabled = auth?.mode === "oidc";
 	const { t } = useTranslation("members");
 	const { route, navigate } = useConsoleRoute();
-	const creating = route.page === "member-create";
 	const client = useMemo(() => createAdminClient({ request: adminRequest() }), []);
 	const identity = useAdminQuery("members:identity", (signal) => client.identity(signal));
 	const canWrite = Boolean(identity.data);
 	if (route.page === "member-usage" && route.id) return <MemberUsageRoute key={route.id} id={route.id} />;
-	if (creating) {
-		if (canWrite)
+	if (route.page === "member-create" || route.page === "member-groups") {
+		const onBack = () => navigate({ page: "members" });
+		if (!canWrite)
 			return (
-				<CreateMemberPage
-					passwordLogin={auth?.passwordLogin ?? true}
-					ssoEnabled={ssoEnabled}
-					adminUsersUrl={auth?.oidc?.adminUsersUrl}
-					onBack={() => navigate({ page: "members" })}
-					onPendingChange={onPendingChange}
-				/>
+				<section className={styles.stack}>
+					<Button onClick={onBack}>{t("identity.backToMembers")}</Button>
+					<IdentityPending error={identity.error} onRetry={() => void identity.refresh()} />
+				</section>
 			);
-		return (
-			<section className={styles.stack}>
-				<Button onClick={() => navigate({ page: "members" })}>{t("identity.backToMembers")}</Button>
-				<IdentityPending error={identity.error} onRetry={() => void identity.refresh()} />
-			</section>
+		return route.page === "member-groups" ? (
+			<MemberGroupsPage client={client} onBack={onBack} onPendingChange={onPendingChange} />
+		) : (
+			<CreateMemberPage
+				passwordLogin={auth?.passwordLogin ?? true}
+				ssoEnabled={ssoEnabled}
+				adminUsersUrl={auth?.oidc?.adminUsersUrl}
+				onBack={onBack}
+				onPendingChange={onPendingChange}
+			/>
 		);
 	}
 	return (
@@ -318,6 +321,7 @@ export function MembersPage({
 				{canWrite && (
 					<Flex gap="small" wrap>
 						{canMigrateLegacyOwnership && <LegacyAdminOwnershipAction onPendingChange={onPendingChange} />}
+						<Button onClick={() => navigate({ page: "member-groups" })}>{t("groups.title")}</Button>
 						<Button type="primary" onClick={() => navigate({ page: "member-create" })}>
 							{t("list.createUser")}
 						</Button>

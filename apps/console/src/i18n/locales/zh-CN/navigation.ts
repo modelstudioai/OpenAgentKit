@@ -8,6 +8,7 @@ export default {
 	items: {
 		templateCreate: "创建智能体",
 		templateList: "智能体管理",
+		agentAccess: "员工权限",
 		usage: "用量",
 		members: "成员管理",
 		branding: "配置",

@@ -7,6 +7,7 @@ export default {
 	items: {
 		templateCreate: "Create agent",
 		templateList: "Agent management",
+		agentAccess: "Employee access",
 		usage: "Usage",
 		members: "Members",
 		branding: "Settings",

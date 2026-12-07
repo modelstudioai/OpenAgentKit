@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AdminIdentityView, DebugSessionDetail, SessionThreadsResponse } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SessionIndexService } from "../src/service/shared/session/session-index.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
+import { createSessionIndexFixture } from "./helpers/agent-access.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
 import { createKitServices } from "./helpers/services.ts";
@@ -69,7 +69,7 @@ describe("模版远端资源调试", () => {
 		).toBeNull();
 		const reopened = await openDatabase(dataDir);
 		cleanup.push(() => reopened.close());
-		const persisted = await new SessionIndexService(createSqliteDatabase(reopened)).getDebugForSubject(
+		const persisted = await createSessionIndexFixture(createSqliteDatabase(reopened)).getDebugForSubject(
 			session.session_id,
 			await adminSubject(app),
 		);
@@ -121,7 +121,7 @@ describe("模版远端资源调试", () => {
 		const reopened = await openDatabase(dataDir);
 		cleanup.push(() => reopened.close());
 		expect(
-			await new SessionIndexService(createSqliteDatabase(reopened)).getDebugForSubject(session.session_id, subject),
+			await createSessionIndexFixture(createSqliteDatabase(reopened)).getDebugForSubject(session.session_id, subject),
 		).toMatchObject({
 			summary: { source: "template", ...selected },
 			runtime: { memory_stores: memories, vault_ids: ["vlt_mock_1", "vlt_mock_2"] },

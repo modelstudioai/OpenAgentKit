@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import styles from "./app.module.less";
 import { AdminLogin } from "./features/auth/admin-login.tsx";
 import { BrandingPage } from "./features/branding/branding-page.tsx";
+import { AgentAccessPage } from "./features/catalog/agent-access-page.tsx";
 import { MembersPage } from "./features/members/members-page.tsx";
 import { ConsoleLayout } from "./features/navigation/console-layout.tsx";
 import { type ConsoleTab, consoleRouteTab } from "./features/navigation/console-route.ts";
@@ -138,10 +139,12 @@ function ConsoleApp({ auth, adminAuth, loginError }: AppProps) {
 							navigate({ page: "template-create" });
 						}}
 					/>
+				) : tab === "agent-access" ? (
+					<AgentAccessPage onPendingChange={setNavigationLocked} />
 				) : (
 					<MembersPage auth={auth} canMigrateLegacyOwnership={enterpriseAdmin} onPendingChange={setNavigationLocked} />
 				))}
-			{tab !== "template-create" && tab !== "template-list" ? (
+			{tab !== "template-create" && tab !== "template-list" && route.page !== "member-groups" ? (
 				<p className={styles.pageFootnote}>{t("footnote.agentAssets")}</p>
 			) : null}
 		</ConsoleLayout>

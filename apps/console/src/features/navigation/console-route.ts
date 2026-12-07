@@ -1,6 +1,21 @@
-export const CONSOLE_TABS = ["template-create", "template-list", "operations", "usage", "members", "branding"] as const;
+export const CONSOLE_TABS = [
+	"template-create",
+	"template-list",
+	"agent-access",
+	"operations",
+	"usage",
+	"members",
+	"branding",
+] as const;
 export type ConsoleTab = (typeof CONSOLE_TABS)[number];
-const PAGES = [...CONSOLE_TABS, "template-detail", "template-edit", "member-create", "member-usage"] as const;
+const PAGES = [
+	...CONSOLE_TABS,
+	"template-detail",
+	"template-edit",
+	"member-create",
+	"member-usage",
+	"member-groups",
+] as const;
 export type ConsolePage = (typeof PAGES)[number];
 
 /** 只保存可重读的定位信息；草稿、凭据与确认令牌不进入 URL/history.state。 */
@@ -32,6 +47,7 @@ const ROUTE_KEYS = [
 const PATHS: Record<ConsoleTab, string> = {
 	"template-create": "/templates/new",
 	"template-list": "/templates",
+	"agent-access": "/agent-access",
 	operations: "/operations",
 	usage: "/usage",
 	members: "/members",
@@ -50,6 +66,7 @@ function matchPath(path: string): ConsoleRoute {
 	const page = CONSOLE_TABS.find((value) => PATHS[value] === path);
 	if (page) return { page };
 	if (path === "/members/new") return { page: "member-create" };
+	if (path === "/members/groups") return { page: "member-groups" };
 	if (path === "/groups" || path.startsWith("/groups/")) return { page: "members" };
 	for (const entry of DETAIL_PATHS) {
 		const match = entry.pattern.exec(path);
@@ -113,6 +130,8 @@ function routePath(route: ConsoleRoute): string {
 			return detailPath("/templates", route.id, "/edit");
 		case "member-create":
 			return "/members/new";
+		case "member-groups":
+			return "/members/groups";
 		case "member-usage":
 			return detailPath("/members", route.id, "/usage");
 		default:
@@ -133,7 +152,7 @@ export function consoleRouteHref(route: ConsoleRoute, base = window.location.hre
 export function consoleRouteTab(route: ConsoleRoute): ConsoleTab {
 	if (route.page === "template-detail" || route.page === "template-edit") return "template-list";
 	if (route.page === "member-usage") return route.from === "usage" ? "usage" : "members";
-	if (route.page === "member-create") return "members";
+	if (route.page === "member-create" || route.page === "member-groups") return "members";
 	return route.page;
 }
 

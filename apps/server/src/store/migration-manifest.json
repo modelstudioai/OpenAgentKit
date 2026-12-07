@@ -200,5 +200,9 @@
     "id": "045_member_account_types",
     "source": "version",
     "steps": true
+  },
+  {
+    "id": "046_agent_access_grants",
+    "source": "version"
   }
 ]

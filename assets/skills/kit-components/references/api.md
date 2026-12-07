@@ -402,8 +402,8 @@ export function AgentHeader({ agent, agents, onPickAgent, leading, compact, acti
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
-| `agent` | 是 | `{ slug: string; display_name: string; suggested_prompts: string[]; capabilities: { streaming: boolean; fileUpload: boolean; artifacts: boolean; threads: boolean; reasoning: boolean; }; category: "data" \| "general" \| "writing" \| "coding" \| "other"; featured: boolean; description?: string \| undefined; icon?: string \| undefined; opening_remarks?: string \| undefined; theme?: { accent?: string \| undefined; iconBackground?: string \| undefined; } \| undefined; } \| null` |
-| `agents` | 否 | `{ slug: string; display_name: string; suggested_prompts: string[]; capabilities: { streaming: boolean; fileUpload: boolean; artifacts: boolean; threads: boolean; reasoning: boolean; }; category: "data" \| "general" \| "writing" \| "coding" \| "other"; featured: boolean; description?: string \| undefined; icon?: string \| undefined; opening_remarks?: string \| undefined; theme?: { accent?: string \| undefined; iconBackground?: string \| undefined; } \| undefined; }[] \| undefined` |
+| `agent` | 是 | `{ slug: string; display_name: string; suggested_prompts: string[]; capabilities: { streaming: boolean; fileUpload: boolean; artifacts: boolean; threads: boolean; reasoning: boolean; }; category: "data" \| "general" \| "writing" \| "coding" \| "other"; featured: boolean; permission?: "read" \| "use" \| undefined; description?: string \| undefined; icon?: string \| undefined; opening_remarks?: string \| undefined; theme?: { accent?: string \| undefined; iconBackground?: string \| undefined; } \| undefined; } \| null` |
+| `agents` | 否 | `{ slug: string; display_name: string; suggested_prompts: string[]; capabilities: { streaming: boolean; fileUpload: boolean; artifacts: boolean; threads: boolean; reasoning: boolean; }; category: "data" \| "general" \| "writing" \| "coding" \| "other"; featured: boolean; permission?: "read" \| "use" \| undefined; description?: string \| undefined; icon?: string \| undefined; opening_remarks?: string \| undefined; theme?: { accent?: string \| undefined; iconBackground?: string \| undefined; } \| undefined; }[] \| undefined` |
 | `onPickAgent` | 否 | `((slug: string) => void) \| undefined` |
 | `leading` | 否 | `ReactNode` |
 | `compact` | 否 | `boolean \| undefined` |
@@ -680,7 +680,7 @@ export function SessionSidebar({ groups, recent, loading, error, onReload, activ
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<SessionSidebarStrings> \| undefined` |
 
-<!-- source-sha256: 081ec7c5f40d597cb239be9f24424d24b954dde7c688dbbd54bcad09d4a6f7e1; doc-sha256: 904edfbb286fa103468775f1822e1bebd0bb00b84c28d3b84512a51ccbc7c178 -->
+<!-- source-sha256: f641acd5b06fe43930aca21eb0b492e00315c0abf36897df0fc1d9949d585f90; doc-sha256: 904edfbb286fa103468775f1822e1bebd0bb00b84c28d3b84512a51ccbc7c178 -->
 
 ## StatusIndicator
 
@@ -1226,7 +1226,7 @@ export function SessionList({ sessions, activeId, activeStatus, onSelect, menu, 
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
-| `sessions` | 是 | `{ session_id: string; agent_slug: string; created_at: string; title?: string \| undefined; status?: string \| undefined; last_event_at?: string \| undefined; }[]` |
+| `sessions` | 是 | `{ session_id: string; agent_slug: string; created_at: string; permission?: "read" \| "use" \| undefined; history_only?: boolean \| undefined; title?: string \| undefined; status?: string \| undefined; last_event_at?: string \| undefined; }[]` |
 | `activeId` | 是 | `string \| null` |
 | `onSelect` | 是 | `(session: SessionSummary) => void` |
 | `menu` | 否 | `((session: SessionSummary) => ReactNode) \| undefined` |
@@ -1448,11 +1448,11 @@ export function PlazaCard({ entry, onOpen, strings: stringsOverride, }: { entry:
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
-| `entry` | 是 | `{ slug: string; display_name: string; suggested_prompts: string[]; capabilities: { streaming: boolean; fileUpload: boolean; artifacts: boolean; threads: boolean; reasoning: boolean; }; category: "data" \| "general" \| "writing" \| "coding" \| "other"; featured: boolean; stats: { mine: boolean; turns_30d: number; last_used_at?: string \| undefined; }; description?: string \| undefined; icon?: string \| undefined; opening_remarks?: string \| undefined; theme?: { accent?: string \| undefined; iconBackground?: string \| undefined; } \| undefined; }` |
+| `entry` | 是 | `{ slug: string; display_name: string; suggested_prompts: string[]; capabilities: { streaming: boolean; fileUpload: boolean; artifacts: boolean; threads: boolean; reasoning: boolean; }; category: "data" \| "general" \| "writing" \| "coding" \| "other"; featured: boolean; stats: { mine: boolean; turns_30d: number; last_used_at?: string \| undefined; }; permission?: "read" \| "use" \| undefined; description?: string \| undefined; icon?: string \| undefined; opening_remarks?: string \| undefined; theme?: { accent?: string \| undefined; iconBackground?: string \| undefined; } \| undefined; }` |
 | `onOpen` | 是 | `(slug: string) => void` |
 | `strings` | 否 | `Partial<PlazaCardStrings> \| undefined` |
 
-<!-- source-sha256: d68cf878ae9b356c1ed4d2ce47b159a2f8f8f1a5b210b1c0c03c3e9aa3bfe70c; doc-sha256: 00fdbec74eec86edacd65751237e2c7dae0d005a95db135f8c96c06e48838fda -->
+<!-- source-sha256: 6a007adfbdc0c144afba18df360a0e340337282977de53295767db35c596591a; doc-sha256: 00fdbec74eec86edacd65751237e2c7dae0d005a95db135f8c96c06e48838fda -->
 
 ## CategoryTabs
 
@@ -1713,8 +1713,8 @@ import type { AgentHeaderProps } from "@openagentpack/kit-chat-ui";
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
-| `agent` | 是 | `{ slug: string; display_name: string; suggested_prompts: string[]; capabilities: { streaming: boolean; fileUpload: boolean; artifacts: boolean; threads: boolean; reasoning: boolean; }; category: "data" \| "general" \| "writing" \| "coding" \| "other"; featured: boolean; description?: string \| undefined; icon?: string \| undefined; opening_remarks?: string \| undefined; theme?: { accent?: string \| undefined; iconBackground?: string \| undefined; } \| undefined; } \| null` |
-| `agents` | 否 | `{ slug: string; display_name: string; suggested_prompts: string[]; capabilities: { streaming: boolean; fileUpload: boolean; artifacts: boolean; threads: boolean; reasoning: boolean; }; category: "data" \| "general" \| "writing" \| "coding" \| "other"; featured: boolean; description?: string \| undefined; icon?: string \| undefined; opening_remarks?: string \| undefined; theme?: { accent?: string \| undefined; iconBackground?: string \| undefined; } \| undefined; }[] \| undefined` |
+| `agent` | 是 | `{ slug: string; display_name: string; suggested_prompts: string[]; capabilities: { streaming: boolean; fileUpload: boolean; artifacts: boolean; threads: boolean; reasoning: boolean; }; category: "data" \| "general" \| "writing" \| "coding" \| "other"; featured: boolean; permission?: "read" \| "use" \| undefined; description?: string \| undefined; icon?: string \| undefined; opening_remarks?: string \| undefined; theme?: { accent?: string \| undefined; iconBackground?: string \| undefined; } \| undefined; } \| null` |
+| `agents` | 否 | `{ slug: string; display_name: string; suggested_prompts: string[]; capabilities: { streaming: boolean; fileUpload: boolean; artifacts: boolean; threads: boolean; reasoning: boolean; }; category: "data" \| "general" \| "writing" \| "coding" \| "other"; featured: boolean; permission?: "read" \| "use" \| undefined; description?: string \| undefined; icon?: string \| undefined; opening_remarks?: string \| undefined; theme?: { accent?: string \| undefined; iconBackground?: string \| undefined; } \| undefined; }[] \| undefined` |
 | `onPickAgent` | 否 | `((slug: string) => void) \| undefined` |
 | `leading` | 否 | `ReactNode` |
 | `compact` | 否 | `boolean \| undefined` |
@@ -2416,6 +2416,7 @@ import type { PlazaCardStrings } from "@openagentpack/kit-chat-ui";
 | `turns30dPrefix` | 是 | `string` |
 | `turns30dSuffix` | 是 | `string` |
 | `start` | 是 | `string` |
+| `view` | 是 | `string` |
 
 
 ### PlazaCategory
@@ -2433,7 +2434,7 @@ export type PlazaCategory = "data" | "general" | "writing" | "coding" | "other";
 来自 `@openagentkit/sdk/protocol`。
 
 ```ts
-export type PlazaEntry = { slug: string; display_name: string; suggested_prompts: string[]; capabilities: { streaming: boolean; fileUpload: boolean; artifacts: boolean; threads: boolean; reasoning: boolean; }; category: "data" | "general" | "writing" | "coding" | "other"; featured: boolean; stats: { mine: boolean; turns_30d: number; last_used_at?: string | undefined; }; description?: string | undefined; icon?: string | undefined; opening_remarks?: string | undefined; theme?: { accent?: string | undefined; iconBackground?: string | undefined; } | undefined; };
+export type PlazaEntry = { slug: string; display_name: string; suggested_prompts: string[]; capabilities: { streaming: boolean; fileUpload: boolean; artifacts: boolean; threads: boolean; reasoning: boolean; }; category: "data" | "general" | "writing" | "coding" | "other"; featured: boolean; stats: { mine: boolean; turns_30d: number; last_used_at?: string | undefined; }; permission?: "read" | "use" | undefined; description?: string | undefined; icon?: string | undefined; opening_remarks?: string | undefined; theme?: { accent?: string | undefined; iconBackground?: string | undefined; } | undefined; };
 ```
 
 | 字段 | 必填 | 类型 |
@@ -2445,6 +2446,7 @@ export type PlazaEntry = { slug: string; display_name: string; suggested_prompts
 | `category` | 是 | `"data" \| "general" \| "writing" \| "coding" \| "other"` |
 | `featured` | 是 | `boolean` |
 | `stats` | 是 | `{ mine: boolean; turns_30d: number; last_used_at?: string \| undefined; }` |
+| `permission` | 否 | `"read" \| "use" \| undefined` |
 | `description` | 否 | `string \| undefined` |
 | `icon` | 否 | `string \| undefined` |
 | `opening_remarks` | 否 | `string \| undefined` |
@@ -2724,7 +2726,7 @@ import type { SessionListProps } from "@openagentpack/kit-chat-ui";
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
-| `sessions` | 是 | `{ session_id: string; agent_slug: string; created_at: string; title?: string \| undefined; status?: string \| undefined; last_event_at?: string \| undefined; }[]` |
+| `sessions` | 是 | `{ session_id: string; agent_slug: string; created_at: string; permission?: "read" \| "use" \| undefined; history_only?: boolean \| undefined; title?: string \| undefined; status?: string \| undefined; last_event_at?: string \| undefined; }[]` |
 | `activeId` | 是 | `string \| null` |
 | `onSelect` | 是 | `(session: SessionSummary) => void` |
 | `menu` | 否 | `((session: SessionSummary) => ReactNode) \| undefined` |
@@ -2791,7 +2793,8 @@ import type { SessionSidebarGroup } from "@openagentpack/kit-chat-ui";
 | --- | --- | --- |
 | `id` | 是 | `string` |
 | `name` | 是 | `string` |
-| `sessions` | 是 | `{ session_id: string; agent_slug: string; created_at: string; title?: string \| undefined; status?: string \| undefined; last_event_at?: string \| undefined; }[]` |
+| `canCreate` | 否 | `boolean \| undefined` |
+| `sessions` | 是 | `{ session_id: string; agent_slug: string; created_at: string; permission?: "read" \| "use" \| undefined; history_only?: boolean \| undefined; title?: string \| undefined; status?: string \| undefined; last_event_at?: string \| undefined; }[]` |
 | `initialized` | 否 | `boolean \| undefined` |
 | `loading` | 否 | `boolean \| undefined` |
 | `loadingMore` | 否 | `boolean \| undefined` |
@@ -2812,7 +2815,7 @@ import type { SessionSidebarPage } from "@openagentpack/kit-chat-ui";
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
-| `sessions` | 是 | `{ session_id: string; agent_slug: string; created_at: string; title?: string \| undefined; status?: string \| undefined; last_event_at?: string \| undefined; }[]` |
+| `sessions` | 是 | `{ session_id: string; agent_slug: string; created_at: string; permission?: "read" \| "use" \| undefined; history_only?: boolean \| undefined; title?: string \| undefined; status?: string \| undefined; last_event_at?: string \| undefined; }[]` |
 | `initialized` | 否 | `boolean \| undefined` |
 | `loading` | 否 | `boolean \| undefined` |
 | `loadingMore` | 否 | `boolean \| undefined` |
@@ -2906,7 +2909,7 @@ import type { SessionSidebarStrings } from "@openagentpack/kit-chat-ui";
 来自 `@openagentkit/sdk/protocol`。
 
 ```ts
-export type SessionSummary = { session_id: string; agent_slug: string; created_at: string; title?: string | undefined; status?: string | undefined; last_event_at?: string | undefined; };
+export type SessionSummary = { session_id: string; agent_slug: string; created_at: string; permission?: "read" | "use" | undefined; history_only?: boolean | undefined; title?: string | undefined; status?: string | undefined; last_event_at?: string | undefined; };
 ```
 
 | 字段 | 必填 | 类型 |
@@ -2914,6 +2917,8 @@ export type SessionSummary = { session_id: string; agent_slug: string; created_a
 | `session_id` | 是 | `string` |
 | `agent_slug` | 是 | `string` |
 | `created_at` | 是 | `string` |
+| `permission` | 否 | `"read" \| "use" \| undefined` |
+| `history_only` | 否 | `boolean \| undefined` |
 | `title` | 否 | `string \| undefined` |
 | `status` | 否 | `string \| undefined` |
 | `last_event_at` | 否 | `string \| undefined` |

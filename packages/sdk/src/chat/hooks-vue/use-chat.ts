@@ -8,6 +8,8 @@ import { type ChatController, type ChatSnapshot, createChatController } from "..
 /** controller 按 sessionId 懒创建：允许「先建会话再发送」的同一闭包内调用。 */
 export interface UseChatOptions {
 	sessionId: string | null;
+	/** 仅加载历史分页，适用于服务端标记 history_only 的会话。 */
+	historyOnly?: boolean;
 	/** 稳定实例；显式提供时无需 KitProvider，且优先于 Context 的 Client。 */
 	provider: ChatProvider;
 }
@@ -16,6 +18,7 @@ interface ControllerEntry {
 	sessionId: string;
 	provider: ChatProvider;
 	controller: ChatController;
+	historyOnly: boolean;
 }
 
 const EMPTY_SNAPSHOT = {
@@ -58,6 +61,7 @@ export function useChat(input: MaybeRefOrGetter<string | null | UseChatOptions>)
 	const defaultProvider = computed(() =>
 		!options.value?.provider && context?.client ? createKitChatProvider(context.client) : null,
 	);
+	const historyOnly = computed(() => options.value?.historyOnly === true);
 	const sessionId = computed<string | null>(() => {
 		const value = toValue(input);
 		return typeof value === "object" && value !== null ? value.sessionId : value;
@@ -98,13 +102,18 @@ export function useChat(input: MaybeRefOrGetter<string | null | UseChatOptions>)
 		}
 	}
 
-	function attach(sid: string | null, prov: ChatProvider) {
+	function attach(sid: string | null, prov: ChatProvider, readHistory: boolean) {
 		if (!sid) {
 			detach(null);
 			return;
 		}
-		if (entry?.sessionId === sid && entry.provider === prov) return;
-		const next: ControllerEntry = { sessionId: sid, provider: prov, controller: createChatController(prov, sid) };
+		if (entry?.sessionId === sid && entry.provider === prov && entry.historyOnly === readHistory) return;
+		const next: ControllerEntry = {
+			sessionId: sid,
+			provider: prov,
+			historyOnly: readHistory,
+			controller: createChatController(prov, sid, { historyOnly: readHistory }),
+		};
 		detach(next);
 		void next.controller.connect().catch(() => undefined);
 	}
@@ -115,10 +124,10 @@ export function useChat(input: MaybeRefOrGetter<string | null | UseChatOptions>)
 
 	onMounted(() => {
 		mounted = true;
-		attach(sessionId.value, provider.value);
+		attach(sessionId.value, provider.value, historyOnly.value);
 	});
-	watch([sessionId, provider], ([sid, prov]) => {
-		attach(sid, prov);
+	watch([sessionId, provider, historyOnly], ([sid, prov, readHistory]) => {
+		attach(sid, prov, readHistory);
 	});
 	onScopeDispose(() => {
 		mounted = false;
@@ -133,8 +142,14 @@ export function useChat(input: MaybeRefOrGetter<string | null | UseChatOptions>)
 		const sid = sendOptions?.sessionId ?? sessionId.value;
 		if (!sid) throw new Error("kit-sdk/chat/hooks-vue: useChat 需要 sessionId");
 		const prov = provider.value;
-		if (!entry || entry.sessionId !== sid || entry.provider !== prov) {
-			const next: ControllerEntry = { sessionId: sid, provider: prov, controller: createChatController(prov, sid) };
+		const readHistory = sid === sessionId.value && historyOnly.value;
+		if (!entry || entry.sessionId !== sid || entry.provider !== prov || entry.historyOnly !== readHistory) {
+			const next: ControllerEntry = {
+				sessionId: sid,
+				provider: prov,
+				historyOnly: readHistory,
+				controller: createChatController(prov, sid, { historyOnly: readHistory }),
+			};
 			detach(next);
 		}
 		await entry!.controller.send(text, {

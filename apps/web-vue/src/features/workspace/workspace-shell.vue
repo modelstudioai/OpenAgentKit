@@ -3,7 +3,13 @@ import { useAgentCatalog, useAgentResources } from "@openagentkit/sdk/agents/hoo
 import { useChat, useComposer } from "@openagentkit/sdk/chat/hooks-vue";
 import { useArtifactActions, useAttachments } from "@openagentkit/sdk/files/hooks-vue";
 import { useIsMobile } from "@openagentkit/sdk/hooks-vue";
-import type { ArtifactDescriptor, MemberView, SessionSummary } from "@openagentkit/sdk/protocol";
+import {
+	type ArtifactDescriptor,
+	KitError,
+	type MemberView,
+	type SessionSummary,
+	type ToolApprovalDecision,
+} from "@openagentkit/sdk/protocol";
 import type { ChatProvider } from "@openagentkit/sdk/providers";
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
 import type { SessionAction } from "@openagentkit/sdk/sessions";
@@ -94,12 +100,44 @@ const sendError = ref<string | null>(null);
 const quotaError = ref<QuotaExceededDetails | null>(null);
 const completedSessionId = ref<string | null>(null);
 const brandLogoFailed = ref(false);
-const chat = useChat(() => ({ sessionId: sessionId.value, provider: props.chatProvider }));
+const sessionDetails = useSessionDetails(() => ({ client: props.client, sessionId: sessionId.value }));
+const sessionDetail = computed(() => {
+	const { data, error } = sessionDetails.snapshot.value;
+	return !error && data?.session_id === sessionId.value ? data : null;
+});
+const historyOnly = computed(() => sessionDetail.value?.history_only === true);
+const chat = useChat(() => ({
+	sessionId: sessionDetail.value?.session_id ?? null,
+	provider: props.chatProvider,
+	historyOnly: historyOnly.value,
+}));
+watch(sessionDetail, (detail) => chat.setMessageFiles(detail?.message_files ?? null));
+const revokedSessionId = ref<string | null>(null);
+const streamRevoked = computed(
+	() =>
+		chat.snapshot.value.sessionId === sessionId.value &&
+		(chat.streamError.value?.code === "forbidden" || chat.streamError.value?.code === "not_found"),
+);
+const revoked = computed(
+	() =>
+		streamRevoked.value ||
+		(sessionId.value !== null && revokedSessionId.value === sessionId.value && !historyOnly.value),
+);
+watch(sessionId, (value) => {
+	if (revokedSessionId.value !== value) revokedSessionId.value = null;
+});
+const readableSessionId = computed(() => (revoked.value ? null : (sessionDetail.value?.session_id ?? null)));
 
 const currentAgent = computed(() => {
+	if (historyOnly.value) return null;
 	const slug = agentSlug.value ?? selectedAgent.value;
-	return agents.agents.value.find((agent) => agent.slug === slug) ?? agents.agents.value[0] ?? null;
+	return slug ? (agents.agents.value.find((agent) => agent.slug === slug) ?? null) : (agents.agents.value[0] ?? null);
 });
+const readOnly = computed(
+	() =>
+		historyOnly.value ||
+		(sessionId.value ? sessionDetail.value?.permission === "read" : currentAgent.value?.permission === "read"),
+);
 const activeSession = computed(() => {
 	if (!sessionId.value) return null;
 	for (const group of directory.snapshot.value.groups) {
@@ -157,6 +195,18 @@ function distrustSessions(sessions: SessionSummary[]): SessionSummary[] {
  * 目录每页只取 10 条且分组按需展开，只做本地过滤会搜不到未加载的历史会话。
  */
 const searchResults = useSessionSearch(search, { client: props.client });
+function refreshAccess() {
+	agents.reload();
+	void directory.reload();
+	if (search.value.trim()) searchResults.retry();
+	void sessionDetails.reload();
+}
+watch(streamRevoked, (value) => {
+	if (value && sessionId.value) {
+		revokedSessionId.value = sessionId.value;
+		refreshAccess();
+	}
+});
 /** 防抖未落地时折叠成 loading 且不展示上一轮结果；行状态沿用目录口径清洗。 */
 const searchPage = computed<SessionSidebarPage | null>(() => {
 	if (!search.value.trim()) return null;
@@ -268,7 +318,7 @@ watch(
 );
 onScopeDispose(() => artifactPoller.stop());
 watch(
-	[sessionId, artifactVersion],
+	[readableSessionId, artifactVersion],
 	async ([sid], _previous, onCleanup) => {
 		if (!sid) {
 			artifactsSession.value = null;
@@ -283,7 +333,7 @@ watch(
 		onCleanup(() => controller.abort());
 		try {
 			const files = await loadSessionArtifacts(props.client, sid, controller.signal);
-			if (sessionId.value === sid) remoteArtifacts.value = files;
+			if (!controller.signal.aborted && readableSessionId.value === sid) remoteArtifacts.value = files;
 		} catch {
 			// 产物查询失败不回退消息流；详情面板保持已有/事件产物。
 		}
@@ -294,20 +344,15 @@ const artifacts = computed(() => mergeArtifacts(remoteArtifacts.value, chat.arti
 const artifactActions = useArtifactActions(() => ({
 	client: props.client,
 	host: artifactHost,
-	sessionId: sessionId.value ?? undefined,
+	sessionId: readableSessionId.value ?? undefined,
 	artifacts: artifacts.value,
 }));
-const sessionDetails = useSessionDetails(() => ({
-	client: props.client,
-	sessionId: sessionId.value,
-	setMessageFiles: chat.setMessageFiles,
-}));
-
 const agentName = (slug: string) => agents.agents.value.find((agent) => agent.slug === slug)?.display_name ?? slug;
 const groups = computed<SessionSidebarGroup[]>(() => {
 	return directory.snapshot.value.groups.map((group) => ({
 		id: group.slug,
 		name: agentName(group.slug),
+		canCreate: agents.agents.value.find((agent) => agent.slug === group.slug)?.permission !== "read",
 		sessions: distrustSessions(group.sessions),
 		initialized: group.initialized,
 		loading: group.loading,
@@ -564,12 +609,14 @@ function handleComposerError(error: unknown) {
 		sendError.value = null;
 		return;
 	}
+	if (error instanceof KitError && (error.code === "forbidden" || error.code === "not_found")) refreshAccess();
 	sendError.value = t("chat:errors.sendFailed", {
 		message: error instanceof Error ? error.message : String(error),
 	});
 }
 
 async function send(text: string, skills?: string[]): Promise<boolean> {
+	if (readOnly.value || revoked.value) return false;
 	// 在发送这一用户手势内申请通知权限；浏览器不支持或拒绝时静默跳过。
 	void requestCompletionNotificationPermission();
 	// 有意与 React 保持的差别：重发前先清掉上一次失败横幅，成功发送不会留下过期提示。
@@ -583,6 +630,19 @@ async function send(text: string, skills?: string[]): Promise<boolean> {
 		return false;
 	}
 }
+
+async function decideApproval(decision: ToolApprovalDecision) {
+	try {
+		await chat.submitApproval(decision);
+	} catch (error) {
+		handleComposerError(error);
+		throw error;
+	}
+}
+
+function stopChat() {
+	if (!readOnly.value) void chat.stop().catch(handleComposerError);
+}
 </script>
 
 <template>
@@ -594,7 +654,7 @@ async function send(text: string, skills?: string[]): Promise<boolean> {
 	>
 		<template #aside>
 			<AsidePanel
-				v-if="currentAgent"
+				v-if="!revoked && (currentAgent || sessionDetail)"
 				:agent="currentAgent"
 				:resources="resources"
 				:memories="memories"
@@ -800,6 +860,7 @@ async function send(text: string, skills?: string[]): Promise<boolean> {
 					{{ headerTitle }}
 				</Tooltip>
 				<StatusIndicator
+					v-if="!historyOnly"
 					:connected="chat.connected.value"
 					:turn-running="chat.turnRunning.value"
 					:phase="chat.phase.value"
@@ -857,39 +918,46 @@ async function send(text: string, skills?: string[]): Promise<boolean> {
 				:on-recovered="() => (quotaError = null)"
 				:on-open-usage="() => navigate({ view: 'usage' })"
 			/>
-			<div v-if="agents.error.value" class="p-6">
+			<EmptyState v-if="sessionId && (revoked || sessionDetails.snapshot.value.error)"
+				:title="revoked ? t('chat:access.unavailable') : (sessionDetails.snapshot.value.error ?? '')" />
+			<EmptyState v-else-if="sessionId && !sessionDetail" :title="t('common:loading')" loading />
+			<div v-else-if="!sessionId && agents.error.value" class="p-6">
 				<ErrorState :message="agents.error.value" :on-retry="agents.reload" />
 			</div>
-			<EmptyState v-else-if="agents.loading.value" :title="t('common:loading')" loading />
+			<EmptyState v-else-if="!sessionId && agents.loading.value" :title="t('common:loading')" loading />
 			<Chat
-				v-else-if="currentAgent"
+				v-else-if="currentAgent || sessionDetail"
 				:messages="chat.messages.value"
 				variant="workspace"
 				anchor-rail
 				:turn-running="chat.turnRunning.value"
 				:sending="sending"
-				:can-send="sessionId ? chat.canSend.value : true"
+				:can-send="!readOnly && (sessionId ? chat.canSend.value : true)"
 				:skills="senderSkills"
 				:on-copy="copyMessageText"
 				:scroll-key="sessionId"
 				:multi-agent="chat.multiAgent.value"
-				@stop="() => void chat.stop()"
+				@stop="stopChat"
 			>
 				<template #sender>
+					<p v-if="readOnly" role="status" class="px-4 py-3 text-center text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
+						{{ t(historyOnly ? 'chat:access.historyOnly' : 'chat:access.readOnly') }}
+					</p>
 					<ExperienceSender
+						v-else
 						:reset-key="draftScope"
 						:items="attachmentItems"
 						:skills="senderSkills"
 						:turn-running="chat.turnRunning.value"
 						:sending="sending"
 						:can-send="sessionId ? chat.canSend.value : true"
-						:disabled="!currentAgent || attachmentItems.some((item) => item.status === 'uploading') || quotaError !== null"
+						:disabled="(!sessionId && !currentAgent) || attachmentItems.some((item) => item.status === 'uploading') || quotaError !== null"
 						:processing="processingFiles"
 						:on-drop="uploadFiles"
 						:on-pick-file="pickAndUpload"
 						:on-remove="removeAttachment"
 						:on-send="send"
-						:on-stop="() => void chat.stop()"
+						:on-stop="stopChat"
 					/>
 				</template>
 				<template #artifact="{ part }">
@@ -899,23 +967,24 @@ async function send(text: string, skills?: string[]): Promise<boolean> {
 						:on-download="downloadArtifact"
 					/>
 				</template>
-				<template v-if="chat.approvals.value.length > 0" #approvals>
+				<template v-if="!readOnly && chat.approvals.value.length > 0" #approvals>
 					<ToolApprovalGroup
 						:approvals="chat.approvals.value"
-						:on-decision="chat.submitApproval"
+						:on-decision="decideApproval"
 						:on-refresh="chat.refreshApprovals"
-						:on-stop="() => void chat.stop()"
+						:on-stop="stopChat"
 					/>
 				</template>
 				<template #empty>
-					<MessageListSkeleton v-if="sessionId && sessionDetails.snapshot.value.loading" />
-					<div v-else class="flex min-w-0 flex-1 items-center justify-center py-6">
+					<MessageListSkeleton v-if="sessionId && (chat.connection.value === 'connecting' || chat.connection.value === 'reconnecting')" />
+					<div v-else-if="currentAgent" class="flex min-w-0 flex-1 items-center justify-center py-6">
 						<div class="w-full min-w-0">
 							<EmptyState
 								:title="currentAgent.opening_remarks || t('workspace:chatWith', { name: currentAgent.display_name })"
-								:hint="t('workspace:chatHint')"
+								:hint="readOnly ? undefined : t('workspace:chatHint')"
 							/>
 							<Prompts
+								v-if="!readOnly"
 								class="w-full"
 								wrap
 								:items="
@@ -930,9 +999,10 @@ async function send(text: string, skills?: string[]): Promise<boolean> {
 							/>
 						</div>
 					</div>
+					<EmptyState v-else :title="t('chat:access.emptyHistory')" />
 				</template>
 			</Chat>
-			<EmptyState v-else :title="t('common:loading')" />
+			<EmptyState v-else :title="t('layout:errors.agentDelisted')" />
 		</div>
 	</Layout>
 

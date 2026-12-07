@@ -23,6 +23,8 @@
 | `activeGroupId` | `string \| null` | 否 | — | 自动展开的分组 id（通常来自路由的 agent slug）；只开不关 |
 | `onSelect` | `(session: SessionSummary, section: SessionSidebarSection) => void` | 是 | — | 选中会话：回传该行会话摘要与点击来源分区，导航所需 `agent_slug` 随点击携带、分区用于高亮归属 |
 | `onNewChat` | `((groupId: string) => void)` | 否 | — | 分组行「+」新建回调；不传则不渲染该入口。上架核验与路由由调用方自理 |
+
+分组可用 `canCreate: false` 隐藏本组的新建按钮，例如当前员工只有只读权限。
 | `menu` | `((session: SessionSummary, section: SessionSidebarSection) => ReactNode)` | 否 | — | 行尾操作菜单 render prop：返回的元素闭包持有该行会话与来源分区；删除等破坏性动作由业务自备确认弹窗 |
 | `editing` | `SessionSidebarEditing \| null` | 否 | — | 受控的分区独立编辑态：编辑框只点亮指定分区里的那一行 |
 | `onEdited` | `((id: string, title: string) => void)` | 否 | — | 编辑提交（Enter 或失焦）：入参为会话 id 与去空白、截断到 120 字符的新标题；清空或同名视为取消 |

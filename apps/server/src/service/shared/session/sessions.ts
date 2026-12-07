@@ -140,11 +140,13 @@ export class SessionService {
 			  }
 			| { purpose: "admin_debug"; debug: DebugSessionTarget }
 		),
+		authorize?: () => Promise<void>,
 	) {
 		// 挂载路径在此解析并落库：provider 事后查不到绑定关系，本地索引是唯一可回显的来源
 		const mounts = input.files?.length ? resolveMounts(input.files) : [];
 		if (mounts.length) await this.waitForFilesReady(mounts);
 		const target = input.purpose === "admin_debug" ? debugRuntime(input.debug) : input;
+		await authorize?.();
 		const info = await this.gateway.createSession({
 			agentId: target.remoteAgentId,
 			...(target.remoteAgentVersion !== undefined ? { agentVersion: target.remoteAgentVersion } : {}),
@@ -153,7 +155,7 @@ export class SessionService {
 		});
 		// 文件不进创建载荷（实测 2026-11-03：创建时 file_resource 回显成功但沙箱不物化），
 		// 改在建会话后走运行时挂载（实测可见），失败即建会话失败。
-		const files = await this.mountAfterCreate(info.session_id, mounts);
+		const files = await this.mountAfterCreate(info.session_id, mounts, authorize);
 		await this.sessionIndex.create({
 			...input,
 			sessionId: info.session_id,
@@ -168,9 +170,15 @@ export class SessionService {
 		sessionId: string,
 		input: GatewaySendInput & { attachments?: AttachmentRef[]; skills?: string[] },
 		beforeSend?: () => void | Promise<void>,
+		authorize?: () => Promise<void>,
 	) {
+		const admit = async () => {
+			await authorize?.();
+			await beforeSend?.();
+		};
 		return this.mutations.run(sessionId, () =>
 			this.streams.use(sessionId, async () => {
+				await authorize?.();
 				if (
 					deriveApprovalState(this.buffers.get(sessionId)?.events ?? [], this.buffers.get(sessionId)?.latestStatus)
 						.requires_action
@@ -199,8 +207,9 @@ export class SessionService {
 				const result = await this.sendWithMounts(
 					sessionId,
 					mounts,
-					() => this.usageLimits.runSend(sessionId, sendInput, beforeSend, send),
+					() => this.usageLimits.runSend(sessionId, sendInput, admit, send),
 					bound,
+					authorize,
 				);
 				this.streams.acceptTurn(sessionId, {
 					eventIds: result.event_ids,
@@ -216,16 +225,23 @@ export class SessionService {
 		);
 	}
 
-	async interrupt(sessionId: string) {
-		await this.mutations.run(sessionId, () => this.gateway.interrupt(sessionId));
+	async interrupt(sessionId: string, authorize?: () => Promise<void>) {
+		await this.mutations.run(sessionId, async () => {
+			await authorize?.();
+			await this.gateway.interrupt(sessionId);
+		});
 	}
 
-	async delete(sessionId: string) {
-		return this.mutations.exclusive(sessionId, (drain) => this.deleteSession.remove(sessionId, drain));
+	async delete(sessionId: string, authorize?: () => Promise<void>) {
+		return this.mutations.exclusive(sessionId, async (drain) => {
+			await authorize?.();
+			return this.deleteSession.remove(sessionId, drain);
+		});
 	}
 
-	async archive(sessionId: string) {
+	async archive(sessionId: string, authorize?: () => Promise<void>) {
 		return this.mutations.run(sessionId, async () => {
+			await authorize?.();
 			if ((await this.gateway.archiveSession(sessionId)) === "not_found") {
 				await this.memberUsage.markDeleted(sessionId, { remoteMissing: true });
 				return;
@@ -274,9 +290,9 @@ export class SessionService {
 		return this.streams.use(sessionId, () => this.approvals.list(sessionId));
 	}
 
-	respondToolApproval(sessionId: string, decision: ToolApprovalDecision) {
+	respondToolApproval(sessionId: string, decision: ToolApprovalDecision, authorize?: () => Promise<void>) {
 		return this.mutations.run(sessionId, () =>
-			this.streams.use(sessionId, () => this.approvals.respond(sessionId, decision)),
+			this.streams.use(sessionId, () => this.approvals.respond(sessionId, decision, authorize)),
 		);
 	}
 
@@ -411,11 +427,13 @@ export class SessionService {
 		mounts: AttachmentRef[],
 		run: () => Promise<{ event_ids: string[] }>,
 		bound: AttachmentRef[] = [],
+		authorize?: () => Promise<void>,
 	): Promise<{ event_ids: string[] }> {
 		if (!mounts.length && !bound.length) return run();
 		const mounted: { resourceId: string; file: AttachmentRef }[] = [];
 		try {
 			for (const file of mounts) {
+				await authorize?.();
 				const result = await this.gateway.mountSessionResource(sessionId, {
 					fileId: file.file_id,
 					mountPath: file.mount_path as string,
@@ -445,10 +463,15 @@ export class SessionService {
 	 * 建会话后逐个运行时挂载（创建载荷不带文件，实测创建时 file_resource 不物化）。
 	 * 挂载失败视为建会话失败：回滚已挂载资源、删除刚建的 provider 会话，避免留下无附件会话。
 	 */
-	private async mountAfterCreate(sessionId: string, mounts: AttachmentRef[]): Promise<AttachmentRef[]> {
+	private async mountAfterCreate(
+		sessionId: string,
+		mounts: AttachmentRef[],
+		authorize?: () => Promise<void>,
+	): Promise<AttachmentRef[]> {
 		const mounted: { resourceId: string; file: AttachmentRef }[] = [];
 		try {
 			for (const file of mounts) {
+				await authorize?.();
 				const result = await this.gateway.mountSessionResource(sessionId, {
 					fileId: file.file_id,
 					mountPath: file.mount_path as string,

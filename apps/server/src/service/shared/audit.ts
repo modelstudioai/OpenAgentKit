@@ -18,7 +18,14 @@ const agentActions = [
 	"catalog.unlist",
 	"branding.update",
 ];
-const storedActions = new Set([...agentActions, "members.oidc.bind", "members.oidc.unbind", "members.oidc.provision"]);
+const accessActions = ["agent_access.update", "groups.members.update", "members.groups.update", "groups.delete"];
+const storedActions = new Set([
+	...agentActions,
+	...accessActions,
+	"members.oidc.bind",
+	"members.oidc.unbind",
+	"members.oidc.provision",
+]);
 
 @Injectable()
 export class AuditService {
@@ -80,6 +87,7 @@ export class AuditService {
 				.andWhere("audit.id <= legacy.audit_through_id");
 			return this.visibleEntries(manager)
 				.andWhere(`(audit.subject = :subject OR EXISTS (${legacy.getQuery()}))`, { subject })
+				.orWhere("audit.action IN (:...accessActions) AND audit.subject = :subject", { accessActions, subject })
 				.orderBy("audit.id", "DESC")
 				.skip(options.offset)
 				.take(options.limit)

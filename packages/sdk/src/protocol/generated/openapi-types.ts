@@ -834,6 +834,8 @@ export interface paths {
                         "application/json": {
                             data: {
                                 slug: string;
+                                /** @enum {string} */
+                                permission?: "read" | "use";
                                 display_name: string;
                                 description?: string;
                                 icon?: string;
@@ -1016,6 +1018,8 @@ export interface paths {
                         "application/json": {
                             data: {
                                 slug: string;
+                                /** @enum {string} */
+                                permission?: "read" | "use";
                                 display_name: string;
                                 description?: string;
                                 icon?: string;
@@ -1301,6 +1305,9 @@ export interface paths {
                             data: {
                                 session_id: string;
                                 agent_slug: string;
+                                /** @enum {string} */
+                                permission?: "read" | "use";
+                                history_only?: boolean;
                                 title?: string;
                                 status?: string;
                                 created_at: string;
@@ -1375,6 +1382,9 @@ export interface paths {
                             data: {
                                 session_id: string;
                                 agent_slug: string;
+                                /** @enum {string} */
+                                permission?: "read" | "use";
+                                history_only?: boolean;
                                 title?: string;
                                 status?: string;
                                 created_at: string;
@@ -1557,6 +1567,9 @@ export interface paths {
                             data: {
                                 session_id: string;
                                 agent_slug: string;
+                                /** @enum {string} */
+                                permission?: "read" | "use";
+                                history_only?: boolean;
                                 title?: string;
                                 status?: string;
                                 created_at: string;
@@ -1881,6 +1894,9 @@ export interface paths {
                             data: {
                                 session_id: string;
                                 agent_slug: string;
+                                /** @enum {string} */
+                                permission?: "read" | "use";
+                                history_only?: boolean;
                                 title?: string;
                                 status?: string;
                                 created_at: string;
@@ -3636,6 +3652,8 @@ export interface paths {
                             data: {
                                 agents: {
                                     slug: string;
+                                    /** @enum {string} */
+                                    permission?: "read" | "use";
                                     display_name: string;
                                     description?: string;
                                     icon?: string;
@@ -24316,6 +24334,403 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/admin/agent-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    search?: string;
+                    limit?: number;
+                    offset?: number | null;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 可配置授权的目录条目 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                catalog_entry_id: string;
+                                display_name: string;
+                                slug: string;
+                                /** @enum {string} */
+                                status: "listed" | "unlisted" | "deleted";
+                            }[];
+                            total: number;
+                            /** @enum {string} */
+                            mode: "prepare" | "enforced";
+                        };
+                    };
+                };
+                /** @description 请求无效、访问被拒绝或授权版本已变化 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 请求无效、访问被拒绝或授权版本已变化 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 请求无效、访问被拒绝或授权版本已变化 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 请求无效、访问被拒绝或授权版本已变化 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 请求无效、访问被拒绝或授权版本已变化 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/agent-access/{catalogEntryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    catalogEntryId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 目录条目的员工授权名单及版本 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                entry: {
+                                    catalog_entry_id: string;
+                                    display_name: string;
+                                    slug: string;
+                                    /** @enum {string} */
+                                    status: "listed" | "unlisted" | "deleted";
+                                };
+                                access_revision: number;
+                                member_grants: {
+                                    member_id: string;
+                                    display_name: string;
+                                    username: string;
+                                    /** @enum {string} */
+                                    permission: "read" | "use";
+                                }[];
+                                group_grants: {
+                                    group_id: string;
+                                    name: string;
+                                    /** @enum {string} */
+                                    permission: "read" | "use";
+                                }[];
+                            };
+                        };
+                    };
+                };
+                /** @description 请求无效、访问被拒绝或授权版本已变化 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 请求无效、访问被拒绝或授权版本已变化 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 请求无效、访问被拒绝或授权版本已变化 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 请求无效、访问被拒绝或授权版本已变化 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 请求无效、访问被拒绝或授权版本已变化 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    catalogEntryId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        base_revision: number;
+                        changes: {
+                            /** @enum {string} */
+                            principal_type: "member" | "group";
+                            principal_id: string;
+                            /** @enum {string|null} */
+                            permission: "read" | "use" | null;
+                        }[];
+                    };
+                };
+            };
+            responses: {
+                /** @description 目录条目的员工授权名单及版本 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                entry: {
+                                    catalog_entry_id: string;
+                                    display_name: string;
+                                    slug: string;
+                                    /** @enum {string} */
+                                    status: "listed" | "unlisted" | "deleted";
+                                };
+                                access_revision: number;
+                                member_grants: {
+                                    member_id: string;
+                                    display_name: string;
+                                    username: string;
+                                    /** @enum {string} */
+                                    permission: "read" | "use";
+                                }[];
+                                group_grants: {
+                                    group_id: string;
+                                    name: string;
+                                    /** @enum {string} */
+                                    permission: "read" | "use";
+                                }[];
+                            };
+                        };
+                    };
+                };
+                /** @description 请求无效、访问被拒绝或授权版本已变化 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 请求无效、访问被拒绝或授权版本已变化 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 请求无效、访问被拒绝或授权版本已变化 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 请求无效、访问被拒绝或授权版本已变化 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 请求无效、访问被拒绝或授权版本已变化 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
+            };
+        };
         trace?: never;
     };
 }

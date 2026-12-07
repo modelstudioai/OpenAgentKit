@@ -1,6 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 
 import type {
+	AgentPermission,
 	AttachmentRef,
 	CatalogMemoryStore,
 	DebugSessionSummary,
@@ -15,6 +16,7 @@ import { CatalogAgentsEntity } from "../../../entity/tables/catalog-agents.entit
 import { KitSessionsEntity } from "../../../entity/tables/kit-sessions.entity.ts";
 import { StoreDatabase } from "../../../store/database.ts";
 import { likePattern } from "../../../store/sql.ts";
+import { AgentAccessService } from "../agent-access.ts";
 
 type Row = KitSessionsEntity & {
 	session_id: string;
@@ -188,15 +190,8 @@ function nextCursor(data: SessionSummary[], hasMore: boolean, context: string): 
 const activity = "COALESCE(session.last_event_at, session.created_at)";
 
 const notArchived = "COALESCE(session.status, '') <> 'archived'";
-const activeCatalogEntry =
-	"EXISTS (SELECT 1 FROM catalog_agents a WHERE a.id = session.catalog_entry_id AND a.deleted_at IS NULL)";
-
-function ownedSessions(manager: EntityManager, subjectId: string) {
-	return manager
-		.createQueryBuilder(KitSessionsEntity, "session")
-		.where({ subject_id: subjectId, purpose: "experience" })
-		.andWhere("session.agent_slug IS NOT NULL");
-}
+const activeCatalogEntry = "entry.id IS NOT NULL AND entry.deleted_at IS NULL";
+const historical = "entry.id IS NULL OR entry.deleted_at IS NOT NULL";
 
 function toSummary(row: KitSessionsEntity): SessionSummary {
 	return {
@@ -212,12 +207,30 @@ function toSummary(row: KitSessionsEntity): SessionSummary {
 /** 会话索引和本人会话目录共享身份、用途与分页条件。 */
 @Injectable()
 export class SessionIndexService {
-	constructor(@Inject(StoreDatabase) private readonly db: StoreDatabase) {}
+	constructor(
+		@Inject(StoreDatabase) private readonly db: StoreDatabase,
+		@Inject(AgentAccessService) private readonly access: AgentAccessService,
+	) {}
+
+	private accessibleSessions(manager: EntityManager, subjectId: string) {
+		const scope = this.access.sql("entry.id", subjectId);
+		const query = manager
+			.createQueryBuilder(KitSessionsEntity, "session")
+			.leftJoin(CatalogAgentsEntity, "entry", "entry.id = session.catalog_entry_id")
+			.where({ subject_id: subjectId, purpose: "experience" })
+			.andWhere("session.agent_slug IS NOT NULL");
+		if (this.access.mode === "enforced")
+			query.andWhere(
+				`(session.catalog_entry_id IS NULL OR (entry.id IS NOT NULL AND ${scope.allowed}))`,
+				scope.parameters,
+			);
+		return { query, scope };
+	}
 
 	async listAgentsForSubject(subjectId: string): Promise<string[]> {
 		const rows = await this.db.read((manager) =>
-			ownedSessions(manager, subjectId)
-				.select("session.agent_slug", "agent_slug")
+			this.accessibleSessions(manager, subjectId)
+				.query.select("session.agent_slug", "agent_slug")
 				.andWhere(notArchived)
 				.andWhere(activeCatalogEntry)
 				.groupBy("session.agent_slug")
@@ -250,7 +263,8 @@ export class SessionIndexService {
 			const context = JSON.stringify(scope);
 			const cursor = readCursor(query.pageToken, context);
 			if (activeEntryId === null) return { rows: [], context };
-			const page = ownedSessions(manager, subjectId).select([
+			const { query: page, scope: access } = this.accessibleSessions(manager, subjectId);
+			page.select([
 				"session.session_id",
 				"session.agent_slug",
 				"session.title",
@@ -258,6 +272,8 @@ export class SessionIndexService {
 				"session.created_at",
 				"session.last_event_at",
 			]);
+			page.addSelect(`CASE WHEN ${historical} THEN 'read' ELSE ${access.permission} END`, "permission");
+			page.addSelect(`CASE WHEN ${historical} THEN 1 ELSE 0 END`, "history_only");
 			if (query.agentSlug) page.andWhere({ agent_slug: query.agentSlug });
 			if (activeEntryId) page.andWhere({ catalog_entry_id: activeEntryId }).andWhere(activeCatalogEntry);
 			if (!includeArchived) page.andWhere(notArchived);
@@ -273,14 +289,20 @@ export class SessionIndexService {
 					id: cursor.id,
 				});
 			}
-			const rows = await page
+			const { entities, raw } = await page
 				.orderBy(activity, "DESC")
 				.addOrderBy("session.session_id", "DESC")
 				.limit(limit + 1)
-				.getMany();
+				.getRawAndEntities<{ permission: AgentPermission; history_only: number }>();
+			const rows = entities.map((row, index) => ({
+				...toSummary(row),
+				...(this.access.mode === "enforced"
+					? { permission: raw[index]!.permission, ...(raw[index]!.history_only ? { history_only: true } : {}) }
+					: {}),
+			}));
 			return { rows, context };
 		});
-		const data = rows.slice(0, limit).map(toSummary);
+		const data = rows.slice(0, limit);
 		return {
 			data,
 			next_page_token: nextCursor(data, rows.length > limit, context),
@@ -332,10 +354,7 @@ export class SessionIndexService {
 	/** 最近活动优先：侧栏「最近」与智能体分组都以 last_event_at（缺省回落 created_at）倒序为准。 */
 	async listForSubject(subjectId: string, options: { agentSlug?: string; limit?: number } = {}) {
 		const rows = (await this.db.read((manager) => {
-			const query = manager.createQueryBuilder(KitSessionsEntity, "session").where({
-				purpose: "experience",
-				subject_id: subjectId,
-			});
+			const { query } = this.accessibleSessions(manager, subjectId);
 			if (options.agentSlug) query.andWhere({ agent_slug: options.agentSlug });
 			return query
 				.orderBy("COALESCE(session.last_event_at, session.created_at)", "DESC")

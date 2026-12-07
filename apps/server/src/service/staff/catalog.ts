@@ -11,18 +11,20 @@ export class StaffCatalogService {
 		@Inject(KIT_PROVIDER_GATEWAY) private readonly gateway: ProviderGateway,
 	) {}
 
-	async listPublished() {
-		return (await this.catalog.listed()).map((entry) => AgentSummarySchema.parse(entry));
+	async listPublished(subject: string) {
+		return (await this.catalog.publishedForMember(subject)).map((entry) => AgentSummarySchema.parse(entry));
 	}
 
-	async requirePublished(slug: string) {
-		const entry = await this.catalog.getBySlug(slug);
-		if (entry?.status !== "listed" || entry.deleted) throw new KitError("not_found", "agent 不存在或未上架");
+	async requirePublished(subject: string, slug: string, permission: "read" | "use" = "read") {
+		const [entry] = await this.catalog.publishedForMember(subject, slug);
+		if (!entry) throw new KitError("not_found", "智能体不存在或不可访问");
+		if (permission === "use" && entry.permission !== "use")
+			throw new KitError("forbidden", "只有查看权限，无法创建会话");
 		return entry;
 	}
 
-	async publishedDetail(slug: string) {
-		const entry = await this.requirePublished(slug);
+	async publishedDetail(subject: string, slug: string) {
+		const entry = await this.requirePublished(subject, slug);
 		// 目录原始记忆配置不公开，网关只返回名称和描述。
 		const { memory_stores: catalogMemories, ...catalogEntry } = entry;
 		const detail = AgentDetailSchema.parse(catalogEntry);
@@ -41,11 +43,6 @@ export class StaffCatalogService {
 			}
 		}
 		return detail;
-	}
-
-	async requireExecutableSession(entryId: string | null) {
-		const entry = entryId ? await this.catalog.get(entryId) : null;
-		if (!entry || entry.deleted) throw new KitError("forbidden", "该智能体已删除，会话仅可查看历史");
 	}
 
 	async matchingEntryIds(query: string) {

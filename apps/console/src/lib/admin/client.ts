@@ -2,6 +2,10 @@ import type { MemoryStoreConfiguration } from "@openagentkit/sdk/protocol";
 import {
 	AdminIdentityViewSchema,
 	type AdminMembersPage,
+	AgentAccessDetailsSchema,
+	AgentAccessPageSchema,
+	type AgentAccessPatch,
+	type AgentAccessQuery,
 	type ApplyRequest,
 	type AttachmentRef,
 	type CatalogAgentView,
@@ -291,6 +295,19 @@ export function createAdminClient(options: AdminClientOptions) {
 	return {
 		identity: async (signal?: AbortSignal) =>
 			AdminIdentityViewSchema.parse(await get<unknown>("/api/admin/identity", signal)),
+		agentAccess: {
+			list: async (query: AgentAccessQuery, signal?: AbortSignal) => {
+				const params = new URLSearchParams({ limit: String(query.limit), offset: String(query.offset) });
+				if (query.search) params.set("search", query.search);
+				return AgentAccessPageSchema.parse(await request.json(`/api/admin/agent-access?${params}`, { signal }));
+			},
+			get: async (id: string, signal?: AbortSignal) =>
+				AgentAccessDetailsSchema.parse(await get(`/api/admin/agent-access/${encodeURIComponent(id)}`, signal)),
+			save: async (id: string, input: AgentAccessPatch) =>
+				AgentAccessDetailsSchema.parse(
+					await write(`/api/admin/agent-access/${encodeURIComponent(id)}`, "PATCH", input),
+				),
+		},
 		legacyOwnership: {
 			plan: (input: LegacyAdminOwnershipRequest) =>
 				write<unknown>("/api/admin/legacy-ownership/plan", "POST", input).then((data) =>

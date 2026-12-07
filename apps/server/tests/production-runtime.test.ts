@@ -105,8 +105,8 @@ it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块�
 			const expected = Object.entries(baseline.paths).flatMap(([path, methods]) =>
 				Object.keys(methods).map((method) => `${method} ${path.replaceAll(/\{([^}]+)\}/g, ":$1")}`),
 			);
-			expect(Object.keys(baseline.paths)).toHaveLength(143);
-			expect(expected).toHaveLength(175);
+			expect(Object.keys(baseline.paths)).toHaveLength(145);
+			expect(expected).toHaveLength(178);
 			expect(expected.filter((operation) => !active.has(operation))).toEqual([]);
 			const contracts = controllerContracts(routeControllers);
 			expect(contracts).toHaveLength(expected.length);

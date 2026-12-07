@@ -273,7 +273,10 @@ describe("用户组管理权限与删除确认", () => {
 		const recreated = await group(app, existing.name);
 		expect(recreated.group_id).not.toBe(existing.group_id);
 		expect(recreated.member_count).toBe(0);
-		expect(await services.audit.list()).toEqual([]);
+		expect(await services.audit.list()).toMatchObject([
+			{ action: "groups.delete", target: existing.group_id },
+			{ action: "groups.members.update", target: existing.group_id },
+		]);
 	});
 
 	it("过期删除计划被拒且保留组；重新生成计划可正常删除", async () => {
