@@ -406,13 +406,15 @@ Agent 显式版本按版本读取，旧记录版本仅作只读展示，不能�
 
 ### 员工权限
 
-Console 的「智能体资产」分组提供「员工权限」入口。授权按 `catalog_agents.id` 配置，
+Console「智能体管理」列表在操作栏显示「查看详情」「编辑」和「权限管理」。已关联目录条目的智能体可配置权限。
+鼠标悬停在 `…` 或点击该按钮可打开「更多操作」菜单，执行调试、上下架和删除。
+无当前模版关联的条目可在同页「历史目录条目」中管理授权。授权按 `catalog_agents.id` 配置，
 直接授权的候选与写入只接受 `kit_members.type = 'member'`。相同企业身份开通两种账号时，
 使用员工账号的独立 `member_id`。组授权复用 `kit_groups` 与 `kit_group_members`。
 
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
-| `admin.agentAccess.list` | `GET /api/admin/agent-access` | `search/limit/offset` 分页，返回 `{data,total,mode}` 和条目状态 | ✅ |
+| `admin.agentAccess.list` | `GET /api/admin/agent-access` | `search/limit/offset` 分页，返回 `{data,total,mode}` 和条目状态。`unlinked_only=true` 查询未关联任何有效模版的目录条目 | ✅ |
 | `admin.agentAccess.get` | `GET /api/admin/agent-access/:catalogEntryId` | 返回条目信息、`access_revision`、`member_grants`、`group_grants` | ✅ |
 | `admin.agentAccess.patch` | `PATCH /api/admin/agent-access/:catalogEntryId` | `{base_revision,changes}`，每项含 `principal_type`、`principal_id`、`permission`。`null` 撤销授权，版本冲突返回 409 | ✅ |
 

@@ -24347,6 +24347,7 @@ export interface paths {
             parameters: {
                 query?: {
                     search?: string;
+                    unlinked_only?: "true" | "false";
                     limit?: number;
                     offset?: number | null;
                 };

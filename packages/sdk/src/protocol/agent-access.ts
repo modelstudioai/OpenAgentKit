@@ -8,6 +8,7 @@ export type AgentAccessMode = z.infer<typeof AgentAccessModeSchema>;
 
 export const AgentAccessQuerySchema = z.object({
 	search: z.string().trim().max(100).optional(),
+	unlinked_only: z.enum(["true", "false"]).optional(),
 	limit: z.coerce.number().int().min(1).max(100).default(30),
 	offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
 });

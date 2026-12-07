@@ -13,6 +13,8 @@ import { KitAgentGroupGrantsEntity } from "../../../entity/tables/kit-agent-grou
 import { KitAgentMemberGrantsEntity } from "../../../entity/tables/kit-agent-member-grants.entity.ts";
 import { KitGroupsEntity } from "../../../entity/tables/kit-groups.entity.ts";
 import { KitMembersEntity } from "../../../entity/tables/kit-members.entity.ts";
+import { KitTemplateListingsEntity } from "../../../entity/tables/kit-template-listings.entity.ts";
+import { KitTemplatesEntity } from "../../../entity/tables/kit-templates.entity.ts";
 import { StoreDatabase } from "../../../store/database.ts";
 import { likePattern } from "../../../store/sql.ts";
 import { AgentAccessService } from "../../shared/agent-access.ts";
@@ -37,8 +39,8 @@ export class AdminAgentAccessService {
 	) {}
 
 	async list(input: AgentAccessQuery) {
-		const [entries, total] = await this.db.read((manager) =>
-			manager
+		const [entries, total] = await this.db.read((manager) => {
+			const query = manager
 				.createQueryBuilder(CatalogAgentsEntity, "entry")
 				.where("entry.id IS NOT NULL")
 				.andWhere(
@@ -46,13 +48,24 @@ export class AdminAgentAccessService {
 					{
 						pattern: likePattern((input.search ?? "").toLowerCase()),
 					},
-				)
+				);
+			if (input.unlinked_only === "true") {
+				const linked = query
+					.subQuery()
+					.select("1")
+					.from(KitTemplateListingsEntity, "link")
+					.innerJoin(KitTemplatesEntity, "t", "t.template_id = link.template_id")
+					.where("link.catalog_id = entry.id AND t.deleted_at IS NULL")
+					.getQuery();
+				query.andWhere(`NOT EXISTS ${linked}`);
+			}
+			return query
 				.orderBy("entry.display_name", "ASC")
 				.addOrderBy("entry.id", "ASC")
 				.skip(input.offset)
 				.take(input.limit)
-				.getManyAndCount(),
-		);
+				.getManyAndCount();
+		});
 		return { data: entries.map(entryView), total, mode: this.access.mode };
 	}
 

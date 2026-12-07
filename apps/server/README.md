@@ -105,8 +105,8 @@ node apps/server/dist/bin.js
 限制参数见 `src/config.ts` 与根 `.env.example`。凭据不会下发浏览器，也不会写进日志。
 `.env.example` 只作为模板，启动时不读取。
 
-已有部署先用 `KIT_AGENT_ACCESS_MODE=prepare` 启动并升级数据库。在 Console 的「员工权限」
-为已有智能体配置个人或组授权，用实际员工账号核对预期档位。切换时停止准备模式实例和旧 SSE，
+已有部署先用 `KIT_AGENT_ACCESS_MODE=prepare` 启动并升级数据库。在 Console 的「智能体管理」
+列表中，通过操作栏的「权限管理」配置个人或组授权，用实际员工账号核对预期档位。切换时停止准备模式实例和旧 SSE，
 由 `enforced` 实例承接员工请求。新部署默认按授权名单开放，缺少授权的条目隐藏。
 回退服务版本时先暂停员工侧入口，保留授权数据，并在恢复员工流量前复验鉴权模式。
 

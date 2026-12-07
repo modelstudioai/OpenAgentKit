@@ -6,7 +6,6 @@ import {
 	MenuOutlined,
 	PlusOutlined,
 	RightOutlined,
-	SafetyOutlined,
 	SettingOutlined,
 	TeamOutlined,
 } from "@ant-design/icons";
@@ -29,7 +28,6 @@ type NavigationKey =
 	| "groups.system"
 	| "items.templateCreate"
 	| "items.templateList"
-	| "items.agentAccess"
 	| "items.usage"
 	| "items.members"
 	| "items.branding"
@@ -42,7 +40,6 @@ const NAV_GROUPS: { title: NavigationKey; items: { id: ConsoleTab; label: Naviga
 		items: [
 			{ id: "template-create", label: "items.templateCreate", icon: <PlusOutlined /> },
 			{ id: "template-list", label: "items.templateList", icon: <BarsOutlined /> },
-			{ id: "agent-access", label: "items.agentAccess", icon: <SafetyOutlined /> },
 		],
 	},
 	{ title: "groups.stats", items: [{ id: "usage", label: "items.usage", icon: <BarChartOutlined /> }] },

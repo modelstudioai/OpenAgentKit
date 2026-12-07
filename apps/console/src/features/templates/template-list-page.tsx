@@ -1,11 +1,14 @@
+import { EllipsisOutlined } from "@ant-design/icons";
 import { useIsMobile } from "@openagentkit/sdk/hooks";
-import type { PlazaCategory, TemplatesQuery, TemplateView } from "@openagentkit/sdk/protocol";
+import type { AgentAccessMode, PlazaCategory, TemplatesQuery, TemplateView } from "@openagentkit/sdk/protocol";
 import type { TableColumnsType } from "antd";
-import { Button, Empty, Input, Result, Select, Table } from "antd";
-import { useEffect, useMemo, useState } from "react";
+import { Button, Dropdown, Empty, Input, Result, Select, Table } from "antd";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAdminQuery } from "../../lib/admin/use-admin-query.ts";
 import { getAdminClient } from "../../lib/api.ts";
+import { AgentAccessDialog, type AgentAccessTarget } from "../catalog/agent-access-dialog.tsx";
+import { AgentAccessHistory } from "../catalog/agent-access-history.tsx";
 import { PLAZA_CATEGORIES, plazaCategoryLabel } from "../catalog/plaza-categories.ts";
 import { useConsoleRoute } from "../navigation/console-router.tsx";
 import { EditTemplatePage } from "./edit-template-page.tsx";
@@ -17,7 +20,9 @@ import styles from "./template-pages.module.less";
 
 const PAGE_SIZE = 20;
 const SEARCH_DELAY_MS = 300;
-type TemplateAction = { kind: "listing" | "delete"; template: TemplateView };
+type TemplateAction =
+	| { kind: "listing" | "delete"; template: TemplateView }
+	| { kind: "access"; target: AgentAccessTarget };
 type TemplateStatusFilter = "" | NonNullable<TemplatesQuery["status"]>;
 type TemplateCategoryFilter = "" | PlazaCategory;
 
@@ -176,6 +181,12 @@ export function TemplateListPage({
 	const { route, navigate, complete } = useConsoleRoute();
 	const selected = route.page === "template-detail" ? route.id : undefined;
 	const editingId = route.page === "template-edit" ? route.id : undefined;
+	const canManage = identity.data?.role === "admin";
+	const history = useAdminQuery(
+		"agent-access:history-summary",
+		(signal) => client.agentAccess.list({ unlinked_only: "true", limit: 1, offset: 0 }, signal),
+		{ enabled: canManage && !selected && !editingId },
+	);
 	const setSelected = (id: string | null, tab?: "debug") =>
 		navigate(id ? { page: "template-detail", id, tab } : { page: "template-list" });
 	const setEditingId = (id: string | null) => navigate(id ? { page: "template-edit", id } : { page: "template-list" });
@@ -235,7 +246,7 @@ export function TemplateListPage({
 		<section aria-label={t("list.aria")} className={styles.pageStack}>
 			<header className={styles.rowBetween}>
 				<h2 className={styles.pageTitle}>{t("list.title")}</h2>
-				{identity.data?.role === "admin" ? (
+				{canManage ? (
 					<Button type="primary" disabled={actionBusy} onClick={onCreate}>
 						{t("list.create")}
 					</Button>
@@ -272,7 +283,7 @@ export function TemplateListPage({
 					loading={loading}
 					filtered={filtersActive}
 					onSelect={setSelected}
-					canManage={identity.data?.role === "admin"}
+					canManage={canManage}
 					busy={resultBusy}
 					onAction={setAction}
 					onEdit={setEditingId}
@@ -287,13 +298,25 @@ export function TemplateListPage({
 					if (nextCursor) setQuery((current) => ({ ...current, cursors: [...current.cursors, nextCursor] }));
 				}}
 			/>
+			<AgentAccessHistory
+				client={client}
+				count={history.data?.total}
+				enabled={canManage}
+				loadFailed={Boolean(history.error)}
+				busy={actionBusy}
+				onSelect={(target) => setAction({ kind: "access", target })}
+			/>
 			<TemplateActionDialog
 				action={action}
+				client={client}
+				accessMode={history.data?.mode}
 				onClose={() => setAction(null)}
+				onAccessSaved={setNotice}
 				onPendingChange={setActionBusy}
 				onComplete={(message, deleted) => {
 					setNotice(message);
 					setAction(null);
+					if (deleted) void history.refresh();
 					if (deleted || query.status) refreshAfterRemoval();
 					else void list.refresh();
 				}}
@@ -395,7 +418,7 @@ function TemplateTable({
 		{
 			title: t("fields.actions"),
 			fixed: narrow ? undefined : "right",
-			width: 300,
+			width: 270,
 			render: (_, template: TemplateView) => (
 				<TemplateActions
 					template={template}
@@ -439,6 +462,27 @@ function TemplateActions({
 	onEdit: (id: string) => void;
 }) {
 	const { t } = useTranslation("templates");
+	const { t: access } = useTranslation("catalog");
+	const [menuOpen, setMenuOpen] = useState(false);
+	const [focusMenu, setFocusMenu] = useState(false);
+	const menuPopup = useRef<HTMLDivElement>(null);
+	const moreButton = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+	useEffect(() => {
+		if (!menuOpen || !focusMenu || busy || !canManage) return;
+		const focusWhenVisible = () => {
+			const item = menuPopup.current?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])');
+			// Antd 会先测量浮层，等菜单项可见后再交接焦点。
+			if (!item?.getClientRects().length || getComputedStyle(item).visibility !== "visible") {
+				frame = requestAnimationFrame(focusWhenVisible);
+				return;
+			}
+			item.focus({ preventScroll: true });
+		};
+		let frame = requestAnimationFrame(focusWhenVisible);
+		return () => cancelAnimationFrame(frame);
+	}, [menuOpen, focusMenu, busy, canManage]);
+	const listing = template.listing;
+	const moreLabel = t("actions.more", { name: template.name });
 	return (
 		<div className={styles.actionsRow}>
 			<Button
@@ -461,42 +505,82 @@ function TemplateActions({
 					{t("actions.edit")}
 				</Button>
 			) : null}
-			{canManage ? (
+			{canManage && listing ? (
 				<Button
 					type="link"
 					size="small"
-					aria-label={t("actions.debugAria", { name: template.name })}
+					aria-label={access("agentAccess.editAria", { name: template.name })}
 					disabled={busy}
-					onClick={() => onSelect(template.template_id, "debug")}
+					onClick={() =>
+						onAction({
+							kind: "access",
+							target: { catalog_entry_id: listing.catalog_id, display_name: listing.display_name },
+						})
+					}
 				>
-					{t("actions.debug")}
+					{access("agentAccess.edit")}
 				</Button>
 			) : null}
 			{canManage ? (
-				<Button
-					type="link"
-					size="small"
-					aria-label={t("actions.listingAria", {
-						action: template.listing?.status === "listed" ? t("actions.unlist") : t("actions.list"),
-						name: template.name,
-					})}
+				<Dropdown
+					trigger={["hover", "click"]}
+					placement="bottomRight"
+					open={menuOpen}
+					popupRender={(menu) => <div ref={menuPopup}>{menu}</div>}
+					onOpenChange={(open) => {
+						setMenuOpen(open);
+						if (!open) setFocusMenu(false);
+					}}
 					disabled={busy}
-					onClick={() => onAction({ kind: "listing", template })}
+					menu={{
+						"aria-label": moreLabel,
+						onKeyDown: (event) => {
+							if (event.key !== "Escape") return;
+							event.stopPropagation();
+							setMenuOpen(false);
+							setFocusMenu(false);
+							moreButton.current?.focus({ preventScroll: true });
+						},
+						items: [
+							{
+								key: "debug",
+								label: t("actions.debug"),
+								disabled: busy,
+								onClick: () => onSelect(template.template_id, "debug"),
+							},
+							{
+								key: "listing",
+								label: t(listing?.status === "listed" ? "actions.unlist" : "actions.list"),
+								disabled: busy,
+								onClick: () => onAction({ kind: "listing", template }),
+							},
+							{
+								key: "delete",
+								label: t("actions.delete"),
+								disabled: busy,
+								danger: true,
+								onClick: () => onAction({ kind: "delete", template }),
+							},
+						],
+					}}
 				>
-					{template.listing?.status === "listed" ? t("actions.unlist") : t("actions.list")}
-				</Button>
-			) : null}
-			{canManage ? (
-				<Button
-					type="link"
-					size="small"
-					danger
-					aria-label={t("actions.deleteAria", { name: template.name })}
-					disabled={busy}
-					onClick={() => onAction({ kind: "delete", template })}
-				>
-					{t("actions.delete")}
-				</Button>
+					<Button
+						ref={moreButton}
+						type="text"
+						size="small"
+						icon={<EllipsisOutlined />}
+						aria-label={moreLabel}
+						aria-haspopup="menu"
+						aria-expanded={menuOpen}
+						onClickCapture={(event) => {
+							if ("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch") return;
+							// 悬停已经打开菜单时，鼠标点击仍保持展开。
+							event.stopPropagation();
+							setFocusMenu(event.detail === 0);
+							setMenuOpen(true);
+						}}
+					/>
+				</Dropdown>
 			) : null}
 		</div>
 	);
@@ -504,17 +588,38 @@ function TemplateActions({
 
 function TemplateActionDialog({
 	action,
+	client,
+	accessMode,
 	onClose,
+	onAccessSaved,
 	onComplete,
 	onPendingChange,
 }: {
 	action: TemplateAction | null;
+	client: ReturnType<typeof getAdminClient>;
+	accessMode?: AgentAccessMode;
 	onClose: () => void;
+	onAccessSaved: (message: string) => void;
 	onComplete: (message: string, deleted?: boolean) => void;
 	onPendingChange: (pending: boolean) => void;
 }) {
-	const { t } = useTranslation("templates");
+	const { t } = useTranslation(["templates", "catalog"]);
 	if (!action) return null;
+	if (action.kind === "access")
+		return (
+			<AgentAccessDialog
+				key={action.target.catalog_entry_id}
+				client={client}
+				target={action.target}
+				mode={accessMode}
+				onClose={onClose}
+				onPendingChange={onPendingChange}
+				onSaved={() => {
+					onAccessSaved(t("catalog:agentAccess.saved", { name: action.target.display_name }));
+					onClose();
+				}}
+			/>
+		);
 	const template = action.template;
 	if (action.kind === "delete")
 		return (

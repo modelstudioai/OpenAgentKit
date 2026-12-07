@@ -91,6 +91,7 @@ describe("管理端页面深链", () => {
 		"/project/versions",
 		"/project/debug",
 		"/catalog",
+		"/agent-access",
 		"/preset-packs/import",
 	])("已移除页面的旧入口回到模版列表并清除 Agent 定位：%s", (path) => {
 		const legacy = new URL(path, base);

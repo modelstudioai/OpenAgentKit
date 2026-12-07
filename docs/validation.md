@@ -128,7 +128,7 @@ KIT_LIVE=1 KIT_ENV=production pnpm --filter @openagentpack/kit-server exec tsx t
 员工智能体鉴权在强制模式覆盖个人和组权限合并、并发版本冲突、无权分页和直达访问、
 空绑定历史、同 `slug` 重建、撤权关闭实时连接及 Provider 写入前复核。升级验证保留
 045 的会话绑定和组关系。准备模式的兼容回归与强制模式的拒绝路径分别执行。
-Console 配置授权、React 与 Vue 只读展示及撤权断流由
+Console 列表行内配置授权、历史目录入口、React 与 Vue 只读展示及撤权断流由
 `pnpm --filter web exec playwright test --config playwright.agent-access.config.ts` 验证。
 
 ```bash

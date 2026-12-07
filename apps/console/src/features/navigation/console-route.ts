@@ -1,12 +1,4 @@
-export const CONSOLE_TABS = [
-	"template-create",
-	"template-list",
-	"agent-access",
-	"operations",
-	"usage",
-	"members",
-	"branding",
-] as const;
+export const CONSOLE_TABS = ["template-create", "template-list", "operations", "usage", "members", "branding"] as const;
 export type ConsoleTab = (typeof CONSOLE_TABS)[number];
 const PAGES = [
 	...CONSOLE_TABS,
@@ -47,7 +39,6 @@ const ROUTE_KEYS = [
 const PATHS: Record<ConsoleTab, string> = {
 	"template-create": "/templates/new",
 	"template-list": "/templates",
-	"agent-access": "/agent-access",
 	operations: "/operations",
 	usage: "/usage",
 	members: "/members",

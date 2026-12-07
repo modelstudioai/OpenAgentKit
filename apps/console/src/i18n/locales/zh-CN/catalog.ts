@@ -1,14 +1,15 @@
 /** catalog 命名空间：展示字段表单、记忆库/密钥库校验、远端资源选择器。 */
 export default {
 	agentAccess: {
-		title: "员工权限",
+		history: "历史目录条目",
 		search: "搜索智能体名称或标识",
 		name: "智能体",
 		status: "目录状态",
 		listed: "已上架",
 		unlisted: "已下架",
 		deleted: "已删除",
-		edit: "配置权限",
+		edit: "权限管理",
+		editAria: "管理 {{name}} 的员工权限",
 		configure: "员工权限 · {{name}}",
 		member: "个人授权",
 		group: "组授权",
@@ -24,6 +25,7 @@ export default {
 		conflict: "名单版本已变化，请重新加载后编辑。",
 		loading: "正在读取授权名单",
 		save: "保存变更",
+		saved: "已保存 {{name}} 的员工权限",
 		cancel: "取消",
 	},
 	agentPresentation: {

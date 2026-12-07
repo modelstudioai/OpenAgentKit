@@ -299,6 +299,7 @@ export function createAdminClient(options: AdminClientOptions) {
 			list: async (query: AgentAccessQuery, signal?: AbortSignal) => {
 				const params = new URLSearchParams({ limit: String(query.limit), offset: String(query.offset) });
 				if (query.search) params.set("search", query.search);
+				if (query.unlinked_only) params.set("unlinked_only", query.unlinked_only);
 				return AgentAccessPageSchema.parse(await request.json(`/api/admin/agent-access?${params}`, { signal }));
 			},
 			get: async (id: string, signal?: AbortSignal) =>

@@ -2,23 +2,24 @@ import {
 	type AgentAccessChange,
 	type AgentAccessDetails,
 	type AgentAccessEntry,
+	type AgentAccessMode,
 	type AgentPermission,
 	KitError,
 } from "@openagentkit/sdk/protocol";
-import { Alert, Button, Flex, Input, Modal, Select, Spin, Table, type TableColumnsType, Tag, Typography } from "antd";
+import { Alert, Button, Flex, Modal, Select, Spin, Table, type TableColumnsType, Typography } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { AdminClient } from "../../lib/admin/client.ts";
 import { useAdminMutation } from "../../lib/admin/use-admin-mutation.ts";
 import { useAdminQuery } from "../../lib/admin/use-admin-query.ts";
-import { getAdminClient } from "../../lib/api.ts";
 
 interface GrantRow extends AgentAccessChange {
 	label: string;
 	permission: AgentPermission;
 }
 
-const PAGE_SIZE = 30;
+export type AgentAccessTarget = Pick<AgentAccessEntry, "catalog_entry_id" | "display_name">;
+
 const rowKey = (row: AgentAccessChange) => `${row.principal_type}:${row.principal_id}`;
 
 function initialRows(details: AgentAccessDetails): GrantRow[] {
@@ -102,6 +103,7 @@ function GrantCandidates({
 function GrantEditor({
 	client,
 	details,
+	mode,
 	onClose,
 	onSaved,
 	onReload,
@@ -109,6 +111,7 @@ function GrantEditor({
 }: {
 	client: AdminClient;
 	details: AgentAccessDetails;
+	mode?: AgentAccessMode;
 	onClose: () => void;
 	onSaved: () => void;
 	onReload: () => void;
@@ -208,6 +211,7 @@ function GrantEditor({
 			width={660}
 		>
 			<Flex vertical gap="middle">
+				{mode === "prepare" && <Alert type="info" title={t("agentAccess.prepare")} />}
 				{deleted && <Alert type="info" title={t("agentAccess.deletedHint")} />}
 				{conflict ? (
 					<Alert
@@ -251,107 +255,50 @@ function GrantEditor({
 	);
 }
 
-export function AgentAccessPage({ onPendingChange }: { onPendingChange: (pending: boolean) => void }) {
+export function AgentAccessDialog({
+	client,
+	target,
+	mode,
+	onClose,
+	onSaved,
+	onPendingChange,
+}: {
+	client: AdminClient;
+	target: AgentAccessTarget;
+	mode?: AgentAccessMode;
+	onClose: () => void;
+	onSaved: () => void;
+	onPendingChange: (pending: boolean) => void;
+}) {
 	const { t } = useTranslation("catalog");
-	const client = useMemo(getAdminClient, []);
-	const [search, setSearch] = useState("");
-	const [page, setPage] = useState(1);
-	const [selection, setSelection] = useState<AgentAccessEntry | null>(null);
 	const [refresh, setRefresh] = useState(0);
-	const list = useAdminQuery(`agent-access:list:${search}:${page}`, (signal) =>
-		client.agentAccess.list({ search, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }, signal),
+	const detail = useAdminQuery(`agent-access:detail:${target.catalog_entry_id}:${refresh}`, (signal) =>
+		client.agentAccess.get(target.catalog_entry_id, signal),
 	);
-	const detail = useAdminQuery(
-		`agent-access:detail:${selection?.catalog_entry_id}:${refresh}`,
-		(signal) => client.agentAccess.get(selection!.catalog_entry_id, signal),
-		{ enabled: Boolean(selection) },
-	);
-	const columns: TableColumnsType<AgentAccessEntry> = [
-		{ title: t("agentAccess.name"), dataIndex: "display_name" },
-		{
-			title: t("agentAccess.status"),
-			dataIndex: "status",
-			render: (status: AgentAccessEntry["status"]) => (
-				<Tag>
-					{t(
-						status === "listed"
-							? "agentAccess.listed"
-							: status === "deleted"
-								? "agentAccess.deleted"
-								: "agentAccess.unlisted",
-					)}
-				</Tag>
-			),
-		},
-		{ key: "edit", render: (_, row) => <Button onClick={() => setSelection(row)}>{t("agentAccess.edit")}</Button> },
-	];
-	return (
-		<Flex vertical gap="middle">
-			<Typography.Title level={3}>{t("agentAccess.title")}</Typography.Title>
-			{list.data?.mode === "prepare" && <Alert type="info" title={t("agentAccess.prepare")} />}
-			<Input.Search
-				aria-label={t("agentAccess.search")}
-				placeholder={t("agentAccess.search")}
-				allowClear
-				maxLength={100}
-				onSearch={(value) => {
-					setSearch(value.trim());
-					setPage(1);
-				}}
+	if (detail.data)
+		return (
+			<GrantEditor
+				key={refresh}
+				client={client}
+				details={detail.data}
+				mode={mode}
+				onClose={onClose}
+				onSaved={onSaved}
+				onReload={() => setRefresh((value) => value + 1)}
+				onPendingChange={onPendingChange}
 			/>
-			{list.error ? (
+		);
+	return (
+		<Modal open title={t("agentAccess.configure", { name: target.display_name })} footer={null} onCancel={onClose}>
+			{detail.error ? (
 				<Alert
 					type="error"
-					title={list.error}
-					action={<Button onClick={() => void list.refresh()}>{t("retry")}</Button>}
+					title={detail.error}
+					action={<Button onClick={() => void detail.refresh()}>{t("retry")}</Button>}
 				/>
 			) : (
-				<Table
-					rowKey="catalog_entry_id"
-					columns={columns}
-					dataSource={list.data?.data}
-					loading={list.loading}
-					pagination={{
-						current: page,
-						pageSize: PAGE_SIZE,
-						total: list.data?.total,
-						showSizeChanger: false,
-						onChange: setPage,
-					}}
-				/>
+				<Spin description={t("agentAccess.loading")} />
 			)}
-			{selection &&
-				(detail.data ? (
-					<GrantEditor
-						key={`${selection.catalog_entry_id}:${refresh}`}
-						client={client}
-						details={detail.data}
-						onClose={() => setSelection(null)}
-						onSaved={() => {
-							setSelection(null);
-							void list.refresh();
-						}}
-						onReload={() => setRefresh((value) => value + 1)}
-						onPendingChange={onPendingChange}
-					/>
-				) : (
-					<Modal
-						open
-						title={t("agentAccess.configure", { name: selection.display_name })}
-						footer={null}
-						onCancel={() => setSelection(null)}
-					>
-						{detail.error ? (
-							<Alert
-								type="error"
-								title={detail.error}
-								action={<Button onClick={() => void detail.refresh()}>{t("retry")}</Button>}
-							/>
-						) : (
-							<Spin description={t("agentAccess.loading")} />
-						)}
-					</Modal>
-				))}
-		</Flex>
+		</Modal>
 	);
 }

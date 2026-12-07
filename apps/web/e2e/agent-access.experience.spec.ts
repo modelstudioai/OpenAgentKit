@@ -1,40 +1,110 @@
 import { randomUUID } from "node:crypto";
-import type { AgentAccessDetails, AgentAccessEntry, GroupView, MemberView } from "@openagentkit/sdk/protocol";
+import type {
+	AgentAccessDetails,
+	CatalogAgentView,
+	GroupView,
+	MemberView,
+	PlanResponse,
+	TemplateView,
+} from "@openagentkit/sdk/protocol";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, seedListedAgent } from "./helpers.ts";
+import {
+	ADMIN_TOKEN,
+	openConsoleNavigation,
+	openTemplateActions,
+	seedListedAgent,
+	templateMoreButton,
+} from "./helpers.ts";
 
-test("Console 建组并配置员工权限，退组后员工端降为只读", async ({ page, request, baseURL }) => {
-	const slug = `access-${randomUUID().slice(0, 12)}`;
-	const name = `权限助手 ${slug}`;
+test("Console 从智能体列表配置员工权限，退组后员工端降为只读", async ({ page, request, baseURL }, testInfo) => {
+	const suffix = randomUUID().slice(0, 12);
+	const name = `权限助手 ${suffix}`;
+	const templateName = `权限模版 ${suffix}`;
+	const legacyName = `历史助手 ${suffix}`;
 	const headers = { authorization: `Bearer ${ADMIN_TOKEN}` };
-	await seedListedAgent(request, slug, name);
+	const created = await request.post("/api/admin/templates", {
+		headers,
+		data: {
+			name: templateName,
+			category: "general",
+			remote_agent_id: testInfo.project.name === "vue" ? "agent_mock_designer" : "agent_mock_assistant",
+		},
+	});
+	expect(created.status()).toBe(201);
+	const { data: template } = (await created.json()) as { data: TemplateView };
+	await seedListedAgent(request, `legacy-access-${suffix}`, legacyName);
 	const {
 		data: { member },
 	} = (await (await request.get("/api/kit/auth/me")).json()) as { data: { member: MemberView } };
-	const catalog = await request.get(`/api/admin/agent-access?search=${slug}`, { headers });
-	expect(catalog.ok()).toBe(true);
-	const {
-		data: [entry],
-	} = (await catalog.json()) as { data: AgentAccessEntry[] };
-	expect((await request.get(`/api/kit/agents/${slug}`)).status()).toBe(404);
-	const adminPath = `/api/admin/agent-access/${entry!.catalog_entry_id}`;
 	const consolePage = await page.context().newPage();
 	try {
+		if (testInfo.project.name === "vue") await consolePage.setViewportSize({ width: 390, height: 844 });
 		const consoleUrl = new URL("http://localhost:5244/agent-access");
 		consoleUrl.searchParams.set("api", baseURL!);
 		await consolePage.goto(consoleUrl.href);
 		await consolePage.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
 		await consolePage.getByRole("button", { name: "进入", exact: true }).click();
-		const configure = consolePage.getByRole("row").filter({ hasText: name }).getByRole("button", { name: "配置权限" });
-		await configure.click();
+		const listUrl = new URL(consoleUrl.href);
+		listUrl.pathname = "/templates";
+		await expect(consolePage).toHaveURL(listUrl.href);
+		await openConsoleNavigation(consolePage);
+		await expect(
+			consolePage.getByRole("navigation").getByRole("button", { name: "员工权限", exact: true }),
+		).toHaveCount(0);
+		if (testInfo.project.name === "vue") await consolePage.keyboard.press("Escape");
+		const row = consolePage
+			.getByRole("row")
+			.filter({ has: consolePage.getByRole("cell", { name: templateName, exact: true }) });
+		const configure = row.getByRole("button", { name: `管理 ${templateName} 的员工权限` });
 		const dialog = consolePage.getByRole("dialog", { name: `员工权限 · ${name}` });
+		const openPermissions = async () => {
+			await consolePage.bringToFront();
+			await configure.click();
+			await expect(dialog.getByRole("button", { name: "保存变更", exact: true })).toBeVisible();
+			await expect(dialog).toHaveCSS("transform", "none");
+		};
+		await expect(templateMoreButton(row, templateName)).toBeEnabled();
+		await expect(configure).toHaveCount(0);
+
+		const listingPath = `/api/admin/templates/${template.template_id}/listing`;
+		const display = { display_name: name };
+		const planned = await request.post(`${listingPath}/plan`, { headers, data: display });
+		expect(planned.ok()).toBe(true);
+		const { data: plan } = (await planned.json()) as { data: PlanResponse };
+		const listed = await request.post(listingPath, {
+			headers,
+			data: { ...display, plan_id: plan.plan_id, confirm_token: plan.confirm_token },
+		});
+		expect(listed.ok()).toBe(true);
+		const { data: entry } = (await listed.json()) as { data: CatalogAgentView };
+		const adminPath = `/api/admin/agent-access/${entry.id}`;
+		expect((await request.get(`/api/kit/agents/${entry.slug}`)).status()).toBe(404);
+		await consolePage.reload();
+		const menu = await openTemplateActions(templateMoreButton(row, templateName));
+		await expect(menu.getByRole("menuitem")).toHaveText(["调试", "下架", "删除"]);
+		await menu.getByRole("menuitem", { name: "下架", exact: true }).click();
+		const unlist = consolePage.getByRole("dialog", { name: "确认下架", exact: true });
+		await unlist.getByRole("button", { name: "取消", exact: true }).click();
+		await expect(unlist).toHaveCount(0);
+		await openPermissions();
+		await expect(consolePage).toHaveURL(listUrl.href);
 		const search = dialog.getByRole("combobox", { name: "按姓名或用户名搜索员工" });
+		await search.click();
 		await search.fill(member.username);
 		await consolePage.getByText(`${member.display_name} (${member.username})`, { exact: true }).last().click();
 		await dialog.getByRole("button", { name: "保存变更" }).click();
 		await expect(dialog).toHaveCount(0);
 		const saved = (await (await request.get(adminPath, { headers })).json()) as { data: AgentAccessDetails };
 		expect(saved.data.member_grants).toMatchObject([{ member_id: member.member_id, permission: "read" }]);
+		await consolePage.getByRole("button", { name: "历史目录条目", exact: true }).click();
+		const history = consolePage.getByRole("region", { name: "历史目录条目", exact: true });
+		await expect(history.getByRole("cell", { name: legacyName, exact: true })).toBeVisible();
+		await expect(history.getByRole("cell", { name, exact: true })).toHaveCount(0);
+		await history.getByRole("button", { name: `管理 ${legacyName} 的员工权限` }).click();
+		const legacyDialog = consolePage.getByRole("dialog", { name: `员工权限 · ${legacyName}` });
+		await expect(legacyDialog.getByRole("combobox", { name: "按姓名或用户名搜索员工" })).toBeVisible();
+		await legacyDialog.getByRole("button", { name: "取消", exact: true }).click();
+		await expect(legacyDialog).toHaveCount(0);
 
 		await page.reload();
 		const cardButton = page.getByRole("button", { name: "查看智能体", exact: true }).first();
@@ -43,8 +113,9 @@ test("Console 建组并配置员工权限，退组后员工端降为只读", asy
 		await expect(page.getByText("只读权限，可查看智能体和本人会话。")).toBeVisible();
 		await expect(page.getByLabel("消息输入", { exact: true })).toHaveCount(0);
 
-		const groupName = `权限组 ${slug}`;
+		const groupName = `权限组 ${suffix}`;
 		const openGroups = async () => {
+			await openConsoleNavigation(consolePage);
 			await consolePage.getByRole("button", { name: "成员管理", exact: true }).click();
 			await consolePage.getByRole("button", { name: "用户组管理", exact: true }).click();
 			await expect(consolePage.getByRole("heading", { name: "用户组管理" })).toBeVisible();
@@ -79,10 +150,15 @@ test("Console 建组并配置员工权限，退组后员工端降为只读", asy
 			await request.get(`/api/admin/groups?${new URLSearchParams({ search: groupName })}`, { headers })
 		).json()) as { data: GroupView[] };
 		expect(group).toMatchObject({ name: groupName, member_count: 1 });
-		await consolePage.getByRole("button", { name: "员工权限", exact: true }).click();
-		await configure.click();
-		await dialog.getByRole("combobox", { name: "按名称搜索用户组" }).fill(groupName);
-		await consolePage.getByText(groupName, { exact: true }).last().click();
+		await openConsoleNavigation(consolePage);
+		await consolePage.getByRole("button", { name: "智能体管理", exact: true }).click();
+		await openPermissions();
+		const groupPicker = dialog.getByRole("combobox", { name: "按名称搜索用户组" });
+		await groupPicker.click();
+		await groupPicker.fill(groupName);
+		const groupOption = consolePage.getByText(groupName, { exact: true }).last();
+		await expect(groupOption).toBeVisible();
+		await groupOption.click();
 		await dialog.getByRole("combobox", { name: `权限 · ${groupName}` }).click();
 		await consolePage.getByText("可使用", { exact: true }).last().click();
 		await dialog.getByRole("button", { name: "保存变更" }).click();

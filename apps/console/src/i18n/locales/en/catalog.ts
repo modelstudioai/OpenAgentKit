@@ -1,13 +1,14 @@
 export default {
 	agentAccess: {
-		title: "Employee access",
+		history: "Historical catalog entries",
 		search: "Search by agent name or slug",
 		name: "Agent",
 		status: "Catalog status",
 		listed: "Listed",
 		unlisted: "Unlisted",
 		deleted: "Deleted",
-		edit: "Configure access",
+		edit: "Permissions",
+		editAria: "Manage employee access for {{name}}",
 		configure: "Employee access · {{name}}",
 		member: "Direct grants",
 		group: "Group grants",
@@ -23,6 +24,7 @@ export default {
 		conflict: "The grants changed. Reload them before editing.",
 		loading: "Loading grants",
 		save: "Save changes",
+		saved: "Employee access saved for {{name}}",
 		cancel: "Cancel",
 	},
 	agentPresentation: {
