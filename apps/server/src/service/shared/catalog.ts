@@ -1,9 +1,10 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { type CatalogAgentView, KitError } from "@openagentkit/sdk/protocol";
+import { type AgentPermission, type CatalogAgentView, KitError } from "@openagentkit/sdk/protocol";
 import { IsNull, Not } from "typeorm";
 import { CatalogAgentsEntity } from "../../entity/tables/catalog-agents.entity.ts";
 import { KitTemplateListingsEntity } from "../../entity/tables/kit-template-listings.entity.ts";
 import { StoreDatabase } from "../../store/database.ts";
+import { AgentAccessService } from "./agent-access.ts";
 
 export interface CatalogRow {
 	id: string;
@@ -153,7 +154,10 @@ function writableFields(view: CatalogAgentView) {
 
 @Injectable()
 export class CatalogService {
-	constructor(@Inject(StoreDatabase) private readonly db: StoreDatabase) {}
+	constructor(
+		@Inject(StoreDatabase) private readonly db: StoreDatabase,
+		@Inject(AgentAccessService) private readonly access: AgentAccessService,
+	) {}
 
 	async list(): Promise<CatalogAgentView[]> {
 		const rows = await this.db.read((manager) =>
@@ -164,6 +168,7 @@ export class CatalogService {
 		);
 		return (rows as CatalogRow[]).map(toView);
 	}
+
 	async listed(): Promise<CatalogAgentView[]> {
 		const rows = await this.db.read((manager) =>
 			manager.find(CatalogAgentsEntity, {
@@ -172,6 +177,22 @@ export class CatalogService {
 			}),
 		);
 		return (rows as CatalogRow[]).map(toView);
+	}
+
+	async publishedForMember(memberId: string, slug?: string) {
+		const scope = this.access.sql("catalog.id", memberId);
+		const { entities, raw } = await this.db.read((manager) => {
+			const query = manager
+				.createQueryBuilder(CatalogAgentsEntity, "catalog")
+				.where({ status: "listed", deleted_at: IsNull() })
+				.andWhere(scope.allowed, scope.parameters)
+				.addSelect(scope.permission, "permission")
+				.orderBy("catalog.ordering", "ASC")
+				.addOrderBy("catalog.created_at", "ASC");
+			if (slug !== undefined) query.andWhere({ slug });
+			return query.getRawAndEntities<{ permission: AgentPermission }>();
+		});
+		return entities.map((row, index) => ({ ...toView(row as CatalogRow), permission: raw[index]!.permission }));
 	}
 	async get(id: string): Promise<CatalogAgentView | null> {
 		const row = await this.db.read((manager) => manager.findOneBy(CatalogAgentsEntity, { id }));

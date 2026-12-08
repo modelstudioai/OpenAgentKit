@@ -23,11 +23,14 @@ import {
 } from "@openagentkit/sdk/protocol";
 import { type EntityManager, Not, type ObjectLiteral, type SelectQueryBuilder } from "typeorm";
 import type { z } from "zod";
+import { CatalogAgentsEntity } from "../../../entity/tables/catalog-agents.entity.ts";
+import { KitAgentGroupGrantsEntity } from "../../../entity/tables/kit-agent-group-grants.entity.ts";
 import { KitGroupMembersEntity } from "../../../entity/tables/kit-group-members.entity.ts";
 import { KitGroupsEntity } from "../../../entity/tables/kit-groups.entity.ts";
 import { KitMembersEntity } from "../../../entity/tables/kit-members.entity.ts";
 import { StoreDatabase } from "../../../store/database.ts";
 import { likePattern } from "../../../store/sql.ts";
+import { AgentAccessService } from "../../shared/agent-access.ts";
 import { AuditService } from "../../shared/audit.ts";
 import { ConfirmGate } from "../../shared/confirm-gate.ts";
 
@@ -123,6 +126,7 @@ export class GroupService {
 		@Inject(StoreDatabase) private readonly db: StoreDatabase,
 		@Inject(AuditService) private readonly audit: AuditService,
 		@Inject(ConfirmGate) private readonly gate: ConfirmGate,
+		@Inject(AgentAccessService) private readonly access: AgentAccessService,
 	) {}
 
 	async create(input: GroupInput, subject: string) {
@@ -144,20 +148,39 @@ export class GroupService {
 
 	async updateGroupMembers(groupId: string, input: GroupMembersPatch, subject: string) {
 		const patch = validated(GroupMembersPatchSchema, input);
-		const group = await this.changeMembers(groupId, patch.add_member_ids, patch.remove_member_ids);
-		await this.audit.append({ subject, action: "groups.members.update", target: groupId, detail: patch });
+		const group = await this.db.transaction(async () => {
+			const updated = await this.changeMembers(groupId, patch.add_member_ids, patch.remove_member_ids);
+			await this.audit.append({ subject, action: "groups.members.update", target: groupId, detail: updated.changes });
+			return updated.group;
+		});
+		if (patch.remove_member_ids.length)
+			await this.access.refreshStreams({ memberIds: new Set(patch.remove_member_ids) });
 		return group;
 	}
 
 	async updateMemberGroups(memberId: string, input: MemberGroupsPatch, subject: string) {
 		const patch = validated(MemberGroupsPatchSchema, input);
-		await this.changeGroups(memberId, patch.add_group_ids, patch.remove_group_ids);
-		await this.audit.append({ subject, action: "members.groups.update", target: memberId, detail: patch });
+		await this.db.transaction(async () => {
+			const changes = await this.changeGroups(memberId, patch.add_group_ids, patch.remove_group_ids);
+			await this.audit.append({ subject, action: "members.groups.update", target: memberId, detail: changes });
+		});
+		if (patch.remove_group_ids.length) await this.access.refreshStreams({ memberIds: new Set([memberId]) });
 		return { updated: true as const };
 	}
 
 	async planDelete(groupId: string, subject: string): Promise<PlanResponse> {
 		const group = await this.get(groupId);
+		const grants = await this.db.read((manager) =>
+			manager
+				.createQueryBuilder(KitAgentGroupGrantsEntity, "gg")
+				.innerJoin(CatalogAgentsEntity, "entry", "entry.id = gg.catalog_entry_id")
+				.select("gg.catalog_entry_id", "id")
+				.addSelect("entry.display_name", "name")
+				.addSelect("gg.permission", "permission")
+				.where({ group_id: groupId })
+				.orderBy("gg.catalog_entry_id", "ASC")
+				.getRawMany<{ id: string; name: string; permission: string }>(),
+		);
 		// 身份、目标与快照版本由签名共同绑定；随机 nonce 保证每次确认只能消费一次。
 		const planId = `group_delete:${groupId}:${group.revision}:${randomUUID()}`;
 		const issued = await this.gate.issue({ planId, action: `groups.delete:${groupId}`, subject });
@@ -173,6 +196,12 @@ export class GroupService {
 					destructive: true,
 					summary: `删除用户组「${group.name}」，移除 ${group.member_count} 位成员的组关联；用户账号、会话与历史数据保留。`,
 				},
+				...grants.map(({ id, name, permission }) => ({
+					resource: `agent-access:${id}`,
+					action: "delete" as const,
+					destructive: true,
+					summary: `撤销智能体「${name}」的组授权（${permission}）`,
+				})),
 			],
 		};
 	}
@@ -192,8 +221,8 @@ export class GroupService {
 			throw new KitError("confirmation_required", "删除确认计划无效");
 		}
 		// gate.consume 会 await：数据库事务内再次检查，防止期间成员变化或另一管理员修改。
-		await this.deleteAtRevision(groupId, revision);
-		await this.audit.append({ subject, action: "groups.delete", target: groupId });
+		const affected = await this.deleteAtRevision(groupId, revision, subject);
+		await this.access.refreshStreams(affected);
 		return { deleted: true as const };
 	}
 
@@ -224,10 +253,6 @@ export class GroupService {
 		const key = { group_id: groupId, member_id: memberId };
 		if (add) return this.db.insertEntityIfAbsent(KitGroupMembersEntity, key);
 		return this.db.write(async (manager) => Boolean((await manager.delete(KitGroupMembersEntity, key)).affected));
-	}
-
-	private async changeAndBump(groupId: string, memberId: string, add: boolean) {
-		if (await this.change(groupId, memberId, add)) await this.bump(groupId);
 	}
 
 	private async insertGroup(input: GroupInput): Promise<GroupView> {
@@ -355,25 +380,35 @@ export class GroupService {
 		);
 	}
 
-	private async changeMembers(groupId: string, add: string[], remove: string[]): Promise<GroupView> {
-		return await this.db.transaction(async () => {
-			await this.get(groupId);
-			for (const id of new Set([...add, ...remove])) await this.requireMember(id);
-			let changed = false;
-			for (const id of add) changed = (await this.change(groupId, id, true)) || changed;
-			for (const id of remove) changed = (await this.change(groupId, id, false)) || changed;
-			if (changed) await this.bump(groupId);
-			return await this.get(groupId);
-		});
+	private async changeMembers(groupId: string, add: string[], remove: string[]) {
+		await this.get(groupId);
+		for (const id of new Set([...add, ...remove])) await this.requireMember(id);
+		const changes = [];
+		for (const id of add) {
+			if (await this.change(groupId, id, true)) changes.push({ member_id: id, from: false, to: true });
+		}
+		for (const id of remove) {
+			if (await this.change(groupId, id, false)) changes.push({ member_id: id, from: true, to: false });
+		}
+		if (changes.length) await this.bump(groupId);
+		return { group: await this.get(groupId), changes };
 	}
 
-	private async changeGroups(memberId: string, add: string[], remove: string[]): Promise<void> {
-		await this.db.transaction(async () => {
-			await this.requireMember(memberId);
-			for (const id of new Set([...add, ...remove])) await this.get(id);
-			for (const id of add) await this.changeAndBump(id, memberId, true);
-			for (const id of remove) await this.changeAndBump(id, memberId, false);
-		});
+	private async changeGroups(memberId: string, add: string[], remove: string[]) {
+		await this.requireMember(memberId);
+		for (const id of new Set([...add, ...remove])) await this.get(id);
+		const changes = [];
+		for (const id of add) {
+			if (!(await this.change(id, memberId, true))) continue;
+			await this.bump(id);
+			changes.push({ group_id: id, from: false, to: true });
+		}
+		for (const id of remove) {
+			if (!(await this.change(id, memberId, false))) continue;
+			await this.bump(id);
+			changes.push({ group_id: id, from: true, to: false });
+		}
+		return changes;
 	}
 
 	async summaries(memberIds: string[]): Promise<Map<string, GroupSummary[]>> {
@@ -399,12 +434,40 @@ export class GroupService {
 		return result;
 	}
 
-	private async deleteAtRevision(groupId: string, revision: number): Promise<void> {
-		await this.db.transaction(async () => {
-			if ((await this.get(groupId)).revision !== revision)
-				throw new KitError("conflict", "用户组或成员关系已变化，请重新预览删除影响并确认");
-			await this.db.write((manager) => manager.delete(KitGroupMembersEntity, { group_id: groupId }));
-			await this.db.write((manager) => manager.delete(KitGroupsEntity, { group_id: groupId }));
+	private async deleteAtRevision(groupId: string, revision: number, subject: string) {
+		return this.db.transaction(async () => {
+			await this.get(groupId);
+			const key = { group_id: groupId };
+			const lock = await this.db.write((manager) =>
+				manager.increment(KitGroupsEntity, { ...key, revision }, "revision", 1),
+			);
+			if (!lock.affected) throw new KitError("conflict", "用户组或成员关系已变化，请重新预览删除影响并确认");
+			const { grants, members } = await this.db.write(async (manager) => {
+				const members = await manager.findBy(KitGroupMembersEntity, key);
+				const grants = await manager.find(KitAgentGroupGrantsEntity, {
+					where: key,
+					order: { catalog_entry_id: "ASC" },
+				});
+				for (const grant of grants)
+					await manager.increment(CatalogAgentsEntity, { id: grant.catalog_entry_id }, "access_revision", 1);
+				await manager.delete(KitAgentGroupGrantsEntity, key);
+				await manager.delete(KitGroupMembersEntity, key);
+				await manager.delete(KitGroupsEntity, key);
+				return { grants, members };
+			});
+			await this.audit.append({
+				subject,
+				action: "groups.delete",
+				target: groupId,
+				detail: {
+					member_ids: members.map(({ member_id }) => member_id),
+					changes: grants.map(({ catalog_entry_id, permission }) => ({ catalog_entry_id, from: permission, to: null })),
+				},
+			});
+			return {
+				memberIds: new Set(members.map(({ member_id }) => member_id)),
+				entryIds: new Set(grants.map(({ catalog_entry_id }) => catalog_entry_id)),
+			};
 		});
 	}
 }

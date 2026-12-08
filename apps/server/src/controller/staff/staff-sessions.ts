@@ -387,10 +387,21 @@ export class StaffSessionsController {
 	 */
 	@KitRoute(getSessionsBySessionIdStreamRoute)
 	async getSessionsBySessionIdStream(@KitInput() request: KitRequest<typeof getSessionsBySessionIdStreamRoute>) {
-		const row = await this.kitSessions.requireSession(request.identity.subjectId, request.pathParam("sessionId"));
+		const sessionId = request.pathParam("sessionId");
 		const grant = await createAuthStreamGuard(request, this.memberAuth);
-		return streamSession(request.signal, grant, (signal) =>
-			this.kitSessions.openStream(row.session_id, { after: request.query.after, signal }),
-		);
+		try {
+			const access = await this.kitSessions.watchSession(request.identity.subjectId, sessionId);
+			const response = streamSession(
+				request.signal,
+				grant,
+				(signal) => this.kitSessions.openStream(sessionId, { after: request.query.after, signal }),
+				access,
+			);
+			response.headers.set("cache-control", "private, no-store");
+			return response;
+		} catch (error) {
+			grant.close();
+			throw error;
+		}
 	}
 }

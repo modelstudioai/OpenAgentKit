@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KitError } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CatalogService } from "../src/service/shared/catalog.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
+import { createCatalogFixture } from "./helpers/agent-access.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
 import { createKitServices } from "./helpers/services.ts";
@@ -74,9 +74,9 @@ describe("上架目录的记忆挂载配置", () => {
 		expect((await update({ description: "保留记忆配置" })).status).toBe(200);
 		const reopened = await openDatabase(dataDir);
 		cleanup.push(() => reopened.close());
-		expect((await new CatalogService(createSqliteDatabase(reopened)).getBySlug("memory-agent"))?.memory_stores).toEqual(
-			expected,
-		);
+		expect(
+			(await createCatalogFixture(createSqliteDatabase(reopened)).getBySlug("memory-agent"))?.memory_stores,
+		).toEqual(expected);
 		expect((await update({ memory_stores: [] })).status).toBe(200);
 		expect((await services.catalog.getBySlug("memory-agent"))?.memory_stores).toEqual([]);
 	});

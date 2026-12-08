@@ -1,5 +1,11 @@
 /** chat 命名空间：会话页头、确认弹窗、附件与输入框。 */
 export default {
+	access: {
+		readOnly: "只读权限，可查看智能体和本人会话。",
+		historyOnly: "历史会话，可回看消息和下载已生成的产物。",
+		unavailable: "此会话已无法访问。",
+		emptyHistory: "暂无历史消息",
+	},
 	untitledSession: "未命名会话",
 	newSession: "新会话",
 	header: {

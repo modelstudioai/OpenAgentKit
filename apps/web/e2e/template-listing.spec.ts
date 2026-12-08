@@ -2,7 +2,13 @@ import type { CatalogAgentView, TemplateCreateInput, TemplateView } from "@opena
 import type { APIRequestContext, Page } from "@playwright/test";
 import { selectConsoleOption } from "./console-select-helpers.ts";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation } from "./helpers.ts";
+import {
+	ADMIN_TOKEN,
+	mockAdminIdentityUnavailable,
+	openConsoleNavigation,
+	openTemplateActions,
+	templateMoreButton,
+} from "./helpers.ts";
 
 const apiBase = process.env.KIT_E2E_API_URL ?? "http://localhost:8787";
 const templatesUrl = `${apiBase}/api/admin/templates`;
@@ -67,14 +73,20 @@ async function seedListedTemplate(request: APIRequestContext, template: Template
 }
 
 async function openListing(page: Page, name: string, action = "上架") {
-	await list(page)
-		.getByRole("button", { name: `${action}模版 ${name}`, exact: true })
-		.click();
+	const menu = await openTemplateActions(templateMoreButton(list(page), name));
+	await menu.getByRole("menuitem", { name: action, exact: true }).click();
 	await expect(confirmation(page, action)).toBeVisible();
 	await expect(page.getByRole("dialog")).toHaveCount(1);
 	await expect(confirmation(page, action)).toContainText(`是否${action}模版「${name}」？`);
 	await expect(confirmation(page, action).getByRole("textbox")).toHaveCount(0);
 	await expect(page.getByRole("button", { name: "预览上架计划", exact: true })).toHaveCount(0);
+}
+
+async function expectListingAction(page: Page, name: string, action: "上架" | "下架") {
+	const menu = await openTemplateActions(templateMoreButton(list(page), name));
+	await expect(menu.getByRole("menuitem", { name: action, exact: true })).toBeEnabled();
+	await page.keyboard.press("Escape");
+	await expect(menu).toBeHidden();
 }
 
 // 保护上架→下架→重新上架的闭环：状态、员工可见性和原目录身份一致，取消不写且提交单飞。
@@ -137,7 +149,7 @@ test("模版上下架：取消不写目录，确认后状态可见，重新上�
 	}
 	await expect(confirmation(page)).toHaveCount(0);
 	await expect(list(page).getByRole("cell", { name: "已上架", exact: true })).toBeVisible();
-	await expect(list(page).getByRole("button", { name: `下架模版 ${name}`, exact: true })).toBeEnabled();
+	await expectListingAction(page, name, "下架");
 	const entries = (await catalog(request)).filter((entry) => entry.display_name === name);
 	expect(entries).toHaveLength(1);
 	const entry = entries[0]!;
@@ -185,7 +197,7 @@ test("模版上下架：取消不写目录，确认后状态可见，重新上�
 	await confirmation(page, "下架").getByRole("button", { name: "确认下架", exact: true }).click();
 	await expect(confirmation(page, "下架")).toHaveCount(0);
 	await expect(list(page).getByRole("cell", { name: "未上架", exact: true })).toBeVisible();
-	await expect(list(page).getByRole("button", { name: `上架模版 ${name}`, exact: true })).toBeEnabled();
+	await expectListingAction(page, name, "上架");
 	await expect(listedAt.locator("time")).toHaveAttribute("datetime", entry.updated_at);
 	expect(unlistingWrites).toBe(1);
 	expect((await request.get(`${apiBase}/api/kit/agents/${entry.slug}`)).status()).toBe(404);
@@ -253,7 +265,7 @@ test("模版下架：窄屏计划或执行失败可重试，每次准备完成�
 	await dialog.getByRole("button", { name: "确认下架", exact: true }).click();
 	await expect(dialog).toHaveCount(0);
 	await expect(list(page).getByRole("cell", { name: "未上架", exact: true })).toBeVisible();
-	await expect(list(page).getByRole("button", { name: `上架模版 ${name}`, exact: true })).toBeEnabled();
+	await expectListingAction(page, name, "上架");
 	expect((await catalog(request)).find((item) => item.id === entry.id)?.status).toBe("unlisted");
 	expect(writes).toBe(2);
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -284,14 +296,14 @@ test("模版上下架：按状态筛选，身份未确认时隐藏上下架入�
 	await expect(list(page).getByRole("button", { name: `查看模版 ${listed.name}`, exact: true })).toBeVisible();
 	await expect(list(page).getByRole("cell", { name: "已上架", exact: true })).toBeVisible();
 	await expect(list(page).getByRole("cell", { name: "未上架", exact: true })).toBeVisible();
-	await expect(list(page).getByRole("button", { name: /^(上架|下架)模版 / })).toHaveCount(0);
+	await expect(templateMoreButton(list(page))).toHaveCount(0);
 	await selectConsoleOption(page, "上架状态", "未上架");
 	await expect(list(page).getByRole("button", { name: `查看模版 ${unlisted.name}`, exact: true })).toBeVisible();
 	await expect(list(page).getByRole("button", { name: `查看模版 ${listed.name}`, exact: true })).toHaveCount(0);
 	await selectConsoleOption(page, "上架状态", "已上架");
 	await expect(list(page).getByRole("button", { name: `查看模版 ${listed.name}`, exact: true })).toBeVisible();
 	await expect(list(page).getByRole("button", { name: `查看模版 ${unlisted.name}`, exact: true })).toHaveCount(0);
-	await expect(list(page).getByRole("button", { name: /^(上架|下架)模版 / })).toHaveCount(0);
+	await expect(templateMoreButton(list(page))).toHaveCount(0);
 	await list(page)
 		.getByRole("button", { name: `查看模版 ${listed.name}`, exact: true })
 		.click();

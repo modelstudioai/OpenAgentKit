@@ -18,9 +18,7 @@ export default {
 		delete: "Delete",
 		viewAria: "View agent {{name}}",
 		editAria: "Edit agent {{name}}",
-		debugAria: "Debug agent {{name}}",
-		listingAria: "{{action}} agent {{name}}",
-		deleteAria: "Delete agent {{name}}",
+		more: "More actions · {{name}}",
 	},
 	fields: {
 		name: "Agent name",

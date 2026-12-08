@@ -1,6 +1,8 @@
 import { CatalogAgentsEntity } from "./catalog-agents.entity.ts";
 import { KitAdminLegacySubjectsEntity } from "./kit-admin-legacy-subjects.entity.ts";
 import { KitAdminSessionsEntity } from "./kit-admin-sessions.entity.ts";
+import { KitAgentGroupGrantsEntity } from "./kit-agent-group-grants.entity.ts";
+import { KitAgentMemberGrantsEntity } from "./kit-agent-member-grants.entity.ts";
 import { KitAuditEntity } from "./kit-audit.entity.ts";
 import { KitBrandingEntity } from "./kit-branding.entity.ts";
 import { KitBrandingLogoEntity } from "./kit-branding-logo.entity.ts";
@@ -45,6 +47,8 @@ export const entityClasses = {
 	catalog_agents: CatalogAgentsEntity,
 	kit_admin_legacy_subjects: KitAdminLegacySubjectsEntity,
 	kit_admin_sessions: KitAdminSessionsEntity,
+	kit_agent_group_grants: KitAgentGroupGrantsEntity,
+	kit_agent_member_grants: KitAgentMemberGrantsEntity,
 	kit_audit: KitAuditEntity,
 	kit_branding: KitBrandingEntity,
 	kit_branding_logo: KitBrandingLogoEntity,

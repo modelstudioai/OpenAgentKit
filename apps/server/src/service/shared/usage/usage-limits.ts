@@ -42,6 +42,7 @@ interface Collection {
 	preview: Map<string, { tokenDelta: number; secondsDelta: number }>;
 }
 type Accepted = { event_ids: string[] };
+export type RecordSendTurn = () => void | Promise<void | (() => Promise<void>)>;
 type UsageLimitTimingConfig = Partial<ServerConfig> & {
 	usageLimitTiming?: { now?: () => Date; timeoutMs?: number };
 };
@@ -295,27 +296,30 @@ export class UsageLimitService {
 	runSend(
 		sessionId: string,
 		input: GatewaySendInput,
-		beforeSend: (() => void | Promise<void>) | undefined,
+		recordTurn: RecordSendTurn | undefined,
 		send: () => Promise<Accepted>,
+		authorize?: () => Promise<void>,
 	) {
 		return this.execute(
 			sessionId,
 			`message:${input.clientMessageId ?? randomUUID()}`,
 			createHash("sha256").update(input.text).digest("hex"),
-			beforeSend,
-			send,
+			{ recordTurn, send, authorize },
 		);
 	}
 
-	runApproval(sessionId: string, decision: ToolApprovalDecision, send: () => Promise<Accepted>) {
-		if (decision.result === "deny") return send();
+	runApproval(
+		sessionId: string,
+		decision: ToolApprovalDecision,
+		send: () => Promise<Accepted>,
+		authorize?: () => Promise<void>,
+	) {
+		if (decision.result === "deny") return this.submitAuthorized(send, authorize);
 		return this.execute(
 			sessionId,
 			`approval:${decision.batch_id}:${decision.call_id}`,
 			createHash("sha256").update(JSON.stringify(decision)).digest("hex"),
-			undefined,
-			send,
-			true,
+			{ send, authorize, continuation: true },
 		);
 	}
 
@@ -697,6 +701,21 @@ export class UsageLimitService {
 		return await this.view(memberId, started, await this.collect(memberId), monthKey(this.now()), undefined, dailyDays);
 	}
 
+	private async submitAuthorized(
+		send: () => Promise<Accepted>,
+		authorize?: () => Promise<void>,
+		rollback?: (() => Promise<void>) | void,
+	) {
+		try {
+			await authorize?.();
+		} catch (error) {
+			// 尚未提交给 Provider，回滚本次受理记录并保留原鉴权错误。
+			await rollback?.();
+			throw error;
+		}
+		return send();
+	}
+
 	private async finishSend(sessionId: string, key: string, send: () => Promise<Accepted>, reject: () => Promise<void>) {
 		try {
 			const result = await this.bounded(send());
@@ -744,14 +763,23 @@ export class UsageLimitService {
 		sessionId: string,
 		key: string,
 		hash: string,
-		beforeSend: (() => void | Promise<void>) | undefined,
-		send: () => Promise<Accepted>,
-		continuation = false,
+		{
+			send,
+			authorize,
+			recordTurn,
+			continuation = false,
+		}: {
+			send: () => Promise<Accepted>;
+			authorize?: () => Promise<void>;
+			recordTurn?: RecordSendTurn;
+			continuation?: boolean;
+		},
 	): Promise<Accepted> {
 		const local = await this.sessionIndex.get(sessionId);
 		if (local?.purpose !== "experience" || !(await this.members.findById(local.subject_id))) {
-			await beforeSend?.();
-			return send();
+			await authorize?.();
+			const rollbackTurn = await recordTurn?.();
+			return this.submitAuthorized(send, authorize, rollbackTurn);
 		}
 		return this.locked(local.subject_id, async () => {
 			const existing = this.replay(await this.accounting.request(sessionId, key), hash);
@@ -810,19 +838,31 @@ export class UsageLimitService {
 			const admittedMonth = await this.admissionMonth(sessionId, continuation, admittedAt);
 			this.assertAvailable(await this.view(local.subject_id, started, collected, admittedMonth, sessionId));
 			await this.assertTemplateAdmission(local.catalog_entry_id, admittedMonth, collected);
-			await beforeSend?.();
-			const reject = await this.accounting.begin({
-				sessionId,
-				memberId: local.subject_id,
-				key,
-				hash,
-				month: monthKey(admittedAt),
-				previousStatus,
-				now: admittedAt.toISOString(),
-				continuation,
-				available: collected.observations.get(sessionId) ?? { tokens: false, active_seconds: false },
+			await authorize?.();
+			const { reject, rollbackTurn } = await this.db.transaction(async () => {
+				const rollbackTurn = await recordTurn?.();
+				const reject = await this.accounting.begin({
+					sessionId,
+					memberId: local.subject_id,
+					key,
+					hash,
+					month: monthKey(admittedAt),
+					previousStatus,
+					now: admittedAt.toISOString(),
+					continuation,
+					available: collected.observations.get(sessionId) ?? { tokens: false, active_seconds: false },
+				});
+				return { reject, rollbackTurn };
 			});
-			return this.finishSend(sessionId, key, send, reject);
+			return this.submitAuthorized(
+				() => this.finishSend(sessionId, key, send, reject),
+				authorize,
+				() =>
+					this.db.transaction(async () => {
+						await reject();
+						await rollbackTurn?.();
+					}),
+			);
 		});
 	}
 

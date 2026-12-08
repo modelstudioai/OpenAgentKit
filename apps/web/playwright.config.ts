@@ -20,6 +20,7 @@ export default defineConfig({
 		"**/member-usage.spec.ts",
 		"**/member-usage-flow.spec.ts",
 		"**/usage-limits.spec.ts",
+		"**/agent-access.experience.spec.ts",
 		"**/attachment-retry.experience.spec.ts",
 		"**/desktop-host.experience.spec.ts",
 		"**/quota-banner.experience.spec.ts",
@@ -58,6 +59,7 @@ export default defineConfig({
 			env: {
 				KIT_ENV_FILE: "off",
 				KIT_GATEWAY: "mock",
+				KIT_AGENT_ACCESS_MODE: "prepare",
 				...oidcEnv,
 				ADMIN_TOKEN: "e2e-token",
 				KIT_ADMIN_TOKENS: "e2e-auditor:auditor,e2e-secondary:admin",

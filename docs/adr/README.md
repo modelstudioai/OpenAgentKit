@@ -16,7 +16,7 @@
 | [0009](./0009-provider-message-transform.md) | Provider 定义消息转换策略，Chat 持有事件快照和会话状态 |
 | [0010](./0010-local-member-directory.md) | 本地成员目录、加盐密码派生与创建时单次展示 |
 | [0011](./0011-local-member-login.md) | 默认成员登录、可撤销令牌与跨成员数据隔离 |
-| [0012](./0012-local-user-groups.md) | 本地用户组、双向成员关系与删除确认；分组暂不授予 Agent 权限 |
+| [0012](./0012-local-user-groups.md) | 本地用户组、双向成员关系、删除确认与员工智能体组授权（见状态更新） |
 | [0013](./0013-template-config-versions.md) | 独立模版配置版本、编辑乐观锁与关联 Catalog 原子同步 |
 | [0014](./0014-one-shot-resource-drafts.md) | 一次性资源批次、成功回执持久化与整批源码/state 清理 |
 | [0015](./0015-antd-console-only.md) | antd 仅限管理端使用；对话链路一律 kit-chat-ui |

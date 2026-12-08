@@ -1,7 +1,13 @@
 import type { TemplateView } from "@openagentkit/sdk/protocol";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation } from "./helpers.ts";
+import {
+	ADMIN_TOKEN,
+	mockAdminIdentityUnavailable,
+	openConsoleNavigation,
+	openTemplateActions,
+	templateMoreButton,
+} from "./helpers.ts";
 
 const apiBase = process.env.KIT_E2E_API_URL ?? "http://localhost:8787";
 const templatesUrl = `${apiBase}/api/admin/templates`;
@@ -40,9 +46,8 @@ async function openList(page: Page, search: string, token = ADMIN_TOKEN) {
 }
 
 async function openDelete(page: Page, name: string) {
-	await list(page)
-		.getByRole("button", { name: `删除模版 ${name}`, exact: true })
-		.click();
+	const menu = await openTemplateActions(templateMoreButton(list(page), name));
+	await menu.getByRole("menuitem", { name: "删除", exact: true }).click();
 	await expect(dialog(page)).toBeVisible();
 	await expect(page.getByRole("dialog")).toHaveCount(1);
 }
@@ -107,7 +112,7 @@ test("删除模版：窄屏失败重试仍需确认，身份未确认时隐藏�
 		await mockAdminIdentityUnavailable(unverifiedPage);
 		await openList(unverifiedPage, name);
 		await expect(list(unverifiedPage).getByRole("button", { name: `查看模版 ${name}`, exact: true })).toBeVisible();
-		await expect(list(unverifiedPage).getByRole("button", { name: /^删除模版 / })).toHaveCount(0);
+		await expect(templateMoreButton(list(unverifiedPage), name)).toHaveCount(0);
 	} finally {
 		await observer.close();
 	}
@@ -154,13 +159,12 @@ test("删除模版：删除末页唯一记录返回上一页并保留搜索", as
 	for (let i = 0; i < 21; i++) await seed(request, `${prefix}-${i}`);
 	await openList(page, prefix);
 	await list(page).getByRole("button", { name: "下一页", exact: true }).click();
-	await expect(list(page).getByRole("button", { name: /^删除模版 / })).toHaveCount(1);
-	await list(page)
-		.getByRole("button", { name: /^删除模版 / })
-		.click();
+	const more = templateMoreButton(list(page));
+	await expect(more).toHaveCount(1);
+	await (await openTemplateActions(more)).getByRole("menuitem", { name: "删除", exact: true }).click();
 	await dialog(page).getByRole("button", { name: "确认删除", exact: true }).click();
 	await expect(dialog(page)).toHaveCount(0);
 	await expect(list(page).getByRole("searchbox", { name: "搜索模版" })).toHaveValue(prefix);
-	await expect(list(page).getByRole("button", { name: /^删除模版 / })).toHaveCount(20);
+	await expect(more).toHaveCount(20);
 	await expect(list(page).getByRole("navigation", { name: "模版列表分页" })).toHaveCount(0);
 });

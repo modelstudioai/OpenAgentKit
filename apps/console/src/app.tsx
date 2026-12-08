@@ -141,7 +141,7 @@ function ConsoleApp({ auth, adminAuth, loginError }: AppProps) {
 				) : (
 					<MembersPage auth={auth} canMigrateLegacyOwnership={enterpriseAdmin} onPendingChange={setNavigationLocked} />
 				))}
-			{tab !== "template-create" && tab !== "template-list" ? (
+			{tab !== "template-create" && tab !== "template-list" && route.page !== "member-groups" ? (
 				<p className={styles.pageFootnote}>{t("footnote.agentAssets")}</p>
 			) : null}
 		</ConsoleLayout>

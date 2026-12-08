@@ -11,6 +11,7 @@ import type { ProviderGateway } from "../../../gateway/types.ts";
 import { StoreDatabase } from "../../../store/database.ts";
 import { KIT_METRICS, KIT_PROVIDER_GATEWAY } from "../../../utils/injection-tokens.ts";
 import type { Metrics } from "../../../utils/metrics.ts";
+import { AgentAccessService } from "../agent-access.ts";
 import { AuditService } from "../audit.ts";
 import { SessionHistoryService } from "./session-history.ts";
 import { SessionIndexService } from "./session-index.ts";
@@ -21,6 +22,7 @@ export class FileService {
 		@Inject(KIT_PROVIDER_GATEWAY) private readonly gateway: ProviderGateway,
 		@Inject(SessionHistoryService) private readonly history: SessionHistoryService,
 		@Inject(SessionIndexService) private readonly sessionIndex: SessionIndexService,
+		@Inject(AgentAccessService) private readonly agentAccess: AgentAccessService,
 		@Inject(StoreDatabase) private readonly db: StoreDatabase,
 		@Inject(AuditService) private readonly audit: AuditService,
 		@Inject(KIT_METRICS) private readonly metrics: Metrics,
@@ -85,9 +87,15 @@ export class FileService {
 	 */
 	async download(subjectId: string, fileId: string, sessionId?: string, purpose: SessionPurpose = "experience") {
 		if (await this.isUploadedBy(fileId, subjectId, purpose)) return this.gateway.downloadFile(fileId);
-		if (!sessionId || !(await this.sessionIndex.owns(sessionId, subjectId, purpose))) {
+		if (!sessionId) throw new KitError("not_found", "文件不存在");
+		const authorize = async () => {
+			if (purpose === "experience") {
+				const session = await this.sessionIndex.getForSubject(sessionId, subjectId);
+				if (session && (await this.agentAccess.sessionAccess(subjectId, session.catalog_entry_id))) return;
+			} else if (await this.sessionIndex.owns(sessionId, subjectId, purpose)) return;
 			throw new KitError("not_found", "文件不存在");
-		}
+		};
+		await authorize();
 		const history = await this.history.readSessionHistory(sessionId).then(
 			(events) => ({
 				delivered: events.some((event) => artifactsOf(event).some((file) => file.file_id === fileId)),
@@ -95,10 +103,14 @@ export class FileService {
 			}),
 			(error: unknown) => ({ delivered: false, error }),
 		);
-		if (history.delivered) return this.gateway.downloadFile(fileId);
+		if (history.delivered) {
+			await authorize();
+			return this.gateway.downloadFile(fileId);
+		}
 		// 会话 Files 清单是独立证据，历史暂时不可读时仍可据此授权。
 		const artifact = (await this.gateway.listSessionFiles(sessionId)).find((file) => file.file_id === fileId);
 		if (!artifact) throw history.error ?? new KitError("not_found", "文件不存在");
+		await authorize();
 		const file = await this.gateway.downloadFile(fileId);
 		// 产物不在上传目录，downloadFile 查不到元数据时会退化成 octet-stream 与裸 file_id，
 		// 用刚校验过的会话清单补真实文件名与 MIME，前端才能按类型预览。

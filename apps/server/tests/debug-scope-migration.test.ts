@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { createMockGateway } from "../src/module/gateways.ts";
-import { SessionIndexService } from "../src/service/shared/session/session-index.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
+import { createSessionIndexFixture } from "./helpers/agent-access.ts";
 import { createFileService } from "./helpers/file-service.ts";
 import { historicalSqlite } from "./helpers/historical-sqlite.ts";
 
@@ -27,7 +27,7 @@ INSERT INTO kit_uploaded_files VALUES ('old-file','same-subject','2026-10-20');
 				.prepare("SELECT error,publication_json,error_details_json FROM kit_operations WHERE operation_id=?")
 				.get("legacy-operation"),
 		).toMatchObject({ error: "historical failure", publication_json: null, error_details_json: null });
-		const sessions = new SessionIndexService(createSqliteDatabase(db));
+		const sessions = createSessionIndexFixture(createSqliteDatabase(db));
 		const gateway = createMockGateway();
 		const files = createFileService(db, gateway);
 		expect((await sessions.getForSubject("old-session", "same-subject"))?.summary).toMatchObject({
@@ -56,7 +56,7 @@ INSERT INTO kit_uploaded_files VALUES ('old-file','same-subject','2026-10-20');
 		);
 		db.close();
 		db = await openDatabase(dataDir);
-		const reopened = new SessionIndexService(createSqliteDatabase(db));
+		const reopened = createSessionIndexFixture(createSqliteDatabase(db));
 		expect((await reopened.listForSubject("same-subject")).map((row) => row.session_id)).toEqual(["old-session"]);
 		expect(
 			(await reopened.listDebugForSubject("same-subject", "project", "assistant")).map((row) => row.session_id),
@@ -83,7 +83,7 @@ INSERT INTO kit_sessions VALUES ('employee','admin','experience','assistant','ag
 `);
 		db.close();
 		db = await openDatabase(dataDir);
-		const index = new SessionIndexService(createSqliteDatabase(db));
+		const index = createSessionIndexFixture(createSqliteDatabase(db));
 		expect((await index.getDebugForSubject("project-debug", "admin"))?.summary).toMatchObject({
 			source: "project",
 			project_name: "project",
@@ -105,7 +105,7 @@ INSERT INTO kit_sessions VALUES ('employee','admin','experience','assistant','ag
 		});
 		db.close();
 		db = await openDatabase(dataDir);
-		const reopened = new SessionIndexService(createSqliteDatabase(db));
+		const reopened = createSessionIndexFixture(createSqliteDatabase(db));
 		expect(await reopened.getDebugForSubject("template-debug", "admin")).toMatchObject({
 			summary: { source: "template", remote_environment_id: "env_remote" },
 			runtime: { vault_ids: ["vault_1"] },
@@ -143,7 +143,7 @@ INSERT INTO kit_sessions (session_id, subject_id, purpose, remote_agent_id, debu
 		db.close();
 		db = await openDatabase(dataDir);
 		expect(db.prepare("SELECT * FROM kit_sessions ORDER BY session_id").all()).toMatchObject(originalRows);
-		const upgraded = new SessionIndexService(createSqliteDatabase(db));
+		const upgraded = createSessionIndexFixture(createSqliteDatabase(db));
 		expect(await upgraded.getDebugForSubject("template-explicit", "admin")).toMatchObject({
 			summary: { title: "环境覆盖", remote_environment_id: "env_remote" },
 			runtime: { agent_version: 3, vault_ids: ["vault_1"] },
@@ -173,8 +173,8 @@ INSERT INTO kit_sessions (session_id, subject_id, purpose, remote_agent_id, debu
 		db.close();
 		db = await openDatabase(dataDir);
 		expect(
-			(await new SessionIndexService(createSqliteDatabase(db)).getDebugForSubject("template-default", "admin"))?.runtime
-				.agent_version,
+			(await createSessionIndexFixture(createSqliteDatabase(db)).getDebugForSubject("template-default", "admin"))
+				?.runtime.agent_version,
 		).toBe(3);
 	} finally {
 		if (db.isOpen) db.close();

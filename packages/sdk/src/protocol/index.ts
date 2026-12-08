@@ -1,5 +1,20 @@
 export * from "./admin-legacy-ownership.ts";
 export {
+	type AgentAccessChange,
+	type AgentAccessDetails,
+	AgentAccessDetailsSchema,
+	type AgentAccessEntry,
+	type AgentAccessMode,
+	AgentAccessModeSchema,
+	AgentAccessPageSchema,
+	type AgentAccessPatch,
+	AgentAccessPatchSchema,
+	type AgentAccessQuery,
+	AgentAccessQuerySchema,
+	type AgentPermission,
+	AgentPermissionSchema,
+} from "./agent-access.ts";
+export {
 	type AgentCapabilities,
 	AgentCapabilitiesSchema,
 	type AgentDetail,

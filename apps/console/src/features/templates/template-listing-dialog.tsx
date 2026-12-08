@@ -50,15 +50,26 @@ export function TemplateListingDialog({
 	const message = unlisting
 		? t("listing.unlistMessage", { name: displayName })
 		: t("listing.listMessage", { name: displayName, note: listing ? t("listing.updateNote") : "" });
+	const okLabel = preparing ? t("listing.preparing") : error ? t("retry") : t("listing.confirm", { action });
 	return (
 		<Modal
 			open
 			centered
 			title={t("listing.title", { action })}
-			okText={preparing ? t("listing.preparing") : error ? t("retry") : t("listing.confirm", { action })}
-			okButtonProps={{ danger: unlisting, loading: busy }}
+			okText={okLabel}
+			okButtonProps={{
+				"aria-label": okLabel,
+				"aria-busy": busy,
+				danger: unlisting,
+				loading: busy,
+				disabled: confirm.pending,
+			}}
 			cancelText={t("cancel")}
-			onCancel={onClose}
+			cancelButtonProps={{ disabled: confirm.pending }}
+			closable={!confirm.pending}
+			keyboard={!confirm.pending}
+			mask={{ closable: !confirm.pending }}
+			onCancel={confirm.pending ? undefined : onClose}
 			onOk={() => {
 				if (busy) return;
 				if (error || !plan.data) {

@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { AdminAgentAccessController } from "../controller/admin/admin-agent-access.ts";
 import { AdminAgentVersionsController } from "../controller/admin/admin-agent-versions.ts";
 import { AdminAuditController } from "../controller/admin/admin-audit.ts";
 import { AdminAuthController } from "../controller/admin/admin-auth.ts";
@@ -86,6 +87,7 @@ const adminControllers = [
 	AdminMemoryStoresController,
 	AdminVaultsController,
 	AdminCatalogController,
+	AdminAgentAccessController,
 	AdminProviderController,
 	AdminOperationsController,
 	AdminMetricsController,

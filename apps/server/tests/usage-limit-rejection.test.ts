@@ -1,16 +1,14 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SessionEvent } from "@openagentkit/sdk/protocol";
+import { KitError, type SessionEvent } from "@openagentkit/sdk/protocol";
 import { setDefaultFetch } from "@openagentpack/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GatewaySessionInfo } from "../src/gateway/types.ts";
 import { createSdkGateway } from "../src/module/gateways.ts";
 import { AuditService } from "../src/service/shared/audit.ts";
-import { CatalogService } from "../src/service/shared/catalog.ts";
 import { MemberDirectoryService } from "../src/service/shared/member-directory.ts";
 import { SessionHistoryService } from "../src/service/shared/session/session-history.ts";
-import { SessionIndexService } from "../src/service/shared/session/session-index.ts";
 import { SessionRuntimeService } from "../src/service/shared/session/session-runtime.ts";
 import { ToolApprovalService } from "../src/service/shared/session/tool-approvals.ts";
 import { TemplateCatalogService } from "../src/service/shared/templates.ts";
@@ -20,6 +18,7 @@ import { UsageLimitService } from "../src/service/shared/usage/usage-limits.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
 import { createEventBufferRegistry } from "../src/utils/event-buffer.ts";
+import { createCatalogFixture, createSessionIndexFixture } from "./helpers/agent-access.ts";
 import { seedUsageMember } from "./helpers/usage-member.ts";
 
 const cleanup: (() => void)[] = [];
@@ -34,7 +33,7 @@ function entryId(db: Awaited<ReturnType<typeof openDatabase>>) {
 	return typeof row?.id === "string" ? row.id : undefined;
 }
 async function listing(db: Awaited<ReturnType<typeof openDatabase>>) {
-	const catalog = new CatalogService(createSqliteDatabase(db));
+	const catalog = createCatalogFixture(createSqliteDatabase(db));
 	const templates = new TemplateCatalogService(createSqliteDatabase(db));
 	const entry = await catalog.create({ slug: "agent", display_name: "模版条目", remote_agent_id: "remote-x" });
 	const created = await templates.createInitialVersion({
@@ -63,7 +62,7 @@ async function setup() {
 	const db = await openDatabase(dataDir);
 	cleanup.push(() => db.close());
 	const members = new MemberDirectoryService(createSqliteDatabase(db));
-	const index = new SessionIndexService(createSqliteDatabase(db));
+	const index = createSessionIndexFixture(createSqliteDatabase(db));
 	let now = new Date("2026-10-31T20:00:00.000Z");
 	await seedUsageMember(
 		db,
@@ -346,7 +345,7 @@ describe("明确拒绝与未知发送结果的恢复边界（合成 HTTP，不�
 		expect((await f.store.agentTotals(entryId(f.db)!, "2026-10")).tokens).toBe(100);
 	});
 
-	it("允许审批被明确拒绝后仍可人工重试，不被审批缓存或月度账本改写为未知", async () => {
+	it("允许审批在 Provider 提交前权限不足或被 Provider 明确拒绝后仍可人工重试", async () => {
 		const f = await setup();
 		const request: SessionEvent = {
 			event_id: "approval",
@@ -373,9 +372,18 @@ describe("明确拒绝与未知发送结果的恢复边界（合成 HTTP，不�
 			f.gateway,
 			new SessionHistoryService(f.gateway),
 			createEventBufferRegistry(),
-			(id, decision, send) => f.service.runApproval(id, decision, send),
+			(id, decision, send, authorize) => f.service.runApproval(id, decision, send, authorize),
 		);
 		const decision = { batch_id: "batch", call_id: "call", result: "allow" as const };
+		const authorize = async () => {
+			if ((await f.store.request("s", "approval:batch:call"))?.status !== "sending") return;
+			expect(f.db.isTransaction).toBe(false);
+			throw new KitError("forbidden", "该会话仅可查看历史");
+		};
+		await expect(approvals.respond("s", decision, authorize)).rejects.toMatchObject({ code: "forbidden" });
+		expect(f.post).not.toHaveBeenCalled();
+		expect(await f.store.pending("member")).toEqual([]);
+
 		await expect(approvals.respond("s", decision)).rejects.toMatchObject({ details: { request_rejected: true } });
 		f.respond(200);
 		await expect(approvals.respond("s", decision)).resolves.toEqual({ event_ids: ["accepted-2"] });

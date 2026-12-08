@@ -18,9 +18,7 @@ export default {
 		delete: "删除",
 		viewAria: "查看模版 {{name}}",
 		editAria: "编辑模版 {{name}}",
-		debugAria: "调试模版 {{name}}",
-		listingAria: "{{action}}模版 {{name}}",
-		deleteAria: "删除模版 {{name}}",
+		more: "更多操作 · {{name}}",
 	},
 	fields: {
 		name: "智能体名称",

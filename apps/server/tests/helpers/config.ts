@@ -6,6 +6,7 @@ export function testConfig(env: NodeJS.ProcessEnv) {
 		KIT_OIDC_ISSUER: "https://sso.example.test/realms/kit",
 		KIT_OIDC_CLIENT_ID: "kit-web",
 		KIT_OIDC_AUDIENCE: "kit-api",
+		KIT_AGENT_ACCESS_MODE: "prepare",
 		...env,
 	});
 }

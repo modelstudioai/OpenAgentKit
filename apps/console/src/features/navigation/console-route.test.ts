@@ -27,6 +27,7 @@ describe("管理端页面深链", () => {
 		{ page: "template-detail", id: "模版/?#%", version: 2, tab: "debug" },
 		{ page: "template-edit", id: "t1" },
 		{ page: "member-create" },
+		{ page: "member-groups" },
 		{ page: "member-usage", id: "m1", from: "usage", limits: "edit" },
 		{ page: "operations" },
 		{ page: "usage" },
@@ -64,6 +65,7 @@ describe("管理端页面深链", () => {
 		}
 		expect(consoleRouteTab(parse("/templates/t1/edit"))).toBe("template-list");
 		expect(consoleRouteTab(parse("/members/m1/usage?from=usage"))).toBe("usage");
+		expect(consoleRouteTab(parse("/members/groups"))).toBe("members");
 	});
 	it.each(["/groups", "/groups/", "/groups/g1", "/groups/%E0%A4%A"])(
 		"旧用户组入口回到成员列表并清除资源定位：%s",
@@ -89,6 +91,7 @@ describe("管理端页面深链", () => {
 		"/project/versions",
 		"/project/debug",
 		"/catalog",
+		"/agent-access",
 		"/preset-packs/import",
 	])("已移除页面的旧入口回到模版列表并清除 Agent 定位：%s", (path) => {
 		const legacy = new URL(path, base);

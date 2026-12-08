@@ -1,7 +1,13 @@
 import type { TemplateView } from "@openagentkit/sdk/protocol";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation } from "./helpers.ts";
+import {
+	ADMIN_TOKEN,
+	mockAdminIdentityUnavailable,
+	openConsoleNavigation,
+	openTemplateActions,
+	templateMoreButton,
+} from "./helpers.ts";
 
 const apiBase = process.env.KIT_E2E_API_URL ?? "http://localhost:8787";
 const templatesUrl = `${apiBase}/api/admin/templates`;
@@ -120,8 +126,9 @@ test("模版列表调试：直接进入当前版本、对话及历史版本切�
 	try {
 		const list = await openList(page, current.name);
 		expect(creations).toEqual([]);
+		const menu = await openTemplateActions(templateMoreButton(list, current.name));
 		const firstId = await createSession(page, sessions, () =>
-			list.getByRole("button", { name: `调试模版 ${current.name}`, exact: true }).click(),
+			menu.getByRole("menuitem", { name: "调试", exact: true }).click(),
 		);
 		expect(new URL(page.url()).pathname).toBe(`/templates/${current.template_id}/debug`);
 		expect(new URL(page.url()).searchParams.get("api")).toBe(apiBase);

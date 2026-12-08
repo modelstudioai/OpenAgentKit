@@ -107,6 +107,18 @@
 
 ## 数据面 `/api/kit/*`（终端用户）
 
+强制鉴权时，员工按登录身份的 `member_id` 访问当前目录条目和本人会话。个人与所有所属组授权
+取最高档，`use` 包含 `read`。无授权的条目与已绑定会话在搜索、计数、排行和分页之前过滤，
+直达访问返回 404。有读取资格的员工执行新建、发送、挂载、审批决定或中断时需要 `use`，
+仅可读时返回 403。服务端在 Provider 写入前复核权限。目录、会话和产物响应使用 `private, no-store`。
+
+目录条目、广场和会话视图返回当前有效 `permission`。已下架条目保留有权员工的原会话入口，
+仍有 `use` 时可按原会话 ID 继续发送。新会话需从已上架条目创建。
+已软删条目有 `read` 时可回看。仍为空绑定的旧会话保留本人回看、子线程及已交付产物下载。
+两类历史使用 `history_only: true`，按独立接口分页读取。
+非空 `catalog_entry_id` 丢失目录记录时按数据异常返回 404。本人改名、归档和删除需要读取资格，
+归档与删除仍使用一次性确认令牌。
+
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
 | `agents.list` | `GET /api/kit/agents` | 已上架 Catalog Entry 列表（slug/展示名/图标/描述/开场白/示例问题/主题/能力） | ✅ |
@@ -120,14 +132,14 @@
 | `sessions.plan` | `POST /api/kit/sessions/:sessionId/plan` | `{ action: archive\|delete }` → `{ plan_id, confirm_token, destructive, expires_at, diff }`；会话级破坏性动作的第一段 | ✅ |
 | `sessions.archive` | `POST /api/kit/sessions/:sessionId/archive` | `{ plan_id, confirm_token }` → `{data:{archived:true}}`。Provider 归档成功时更新本地状态；归档请求和随后查询的会话详情均返回 404 时清理本地索引、保留成员用量记录并返回成功。空令牌 400，目标不匹配及伪造/重放令牌 428 | ✅ |
 | `sessions.delete` | `DELETE /api/kit/sessions/:sessionId` | `{ plan_id, confirm_token }` → 确认后删除 Provider 会话及本地索引。Provider 会话详情明确返回 404 时清理本地索引并保留成员用量记录。远端仍存在的本地成员会话须先确认执行结束并保存用量快照，失败 409 提示重试。已删除会话及其已知用量继续计入成员统计 | ✅ |
-| `sessions.messages.send` | `POST /api/kit/sessions/:sessionId/messages` | `{ text, skills?, client_message_id?, attachments? }` → 发送并触发流式。会话关联的智能体已删除或 slug 无目录行（旧硬删孤儿）时 403 `forbidden`（会话保留只读，可回看历史）；下架未删不受影响。`skills` 为技能 token 授权名单（ADR-0016，从正文输入标记派生）：发送服务层在 mock/live 共用路径上把名单内技能名的 `/name` 输入标记转为协议 token `[使用 Skill:name]`（未授权名原样保留，无 skills 不改写），详见 `docs/protocol.md` 技能 token 节。`attachments` 非空时先经 SDK 公开 API 运行时挂载进 sandbox 再发送（发送失败自动卸载回滚；未就绪 409 `conflict` 可重试；非本人上传 404），详见 `docs/protocol.md`。订阅就绪及工具审批校验后，本地成员检查月度与日度 Token/执行时长，超限 403 `quota_exceeded`（月度 details 含 metric/month/limit/used/remaining/reset_at，日度含 period:"day"/day/reset_at，其余同），指标不可确认或上一轮未结束返回 409。随后记录 1 Turn；前置拒绝不写账本，成功受理的 `client_message_id` 重放不重复发送或计量 | ✅ |
+| `sessions.messages.send` | `POST /api/kit/sessions/:sessionId/messages` | `{ text, skills?, client_message_id?, attachments? }` → 发送并触发流式。会话仅可读时返回 403，有效权限及历史兼容见本节约定。`skills` 为技能 token 授权名单（ADR-0016，从正文输入标记派生）：发送服务层在 mock/live 共用路径上把名单内技能名的 `/name` 输入标记转为协议 token `[使用 Skill:name]`（未授权名原样保留，无 skills 不改写），详见 `docs/protocol.md` 技能 token 节。`attachments` 非空时先经 SDK 公开 API 运行时挂载进 sandbox 再发送（发送失败自动卸载回滚；未就绪 409 `conflict` 可重试；非本人上传 404），详见 `docs/protocol.md`。订阅就绪及工具审批校验后，本地成员检查月度与日度 Token/执行时长，超限 403 `quota_exceeded`（月度 details 含 metric/month/limit/used/remaining/reset_at，日度含 period:"day"/day/reset_at，其余同），指标不可确认或上一轮未结束返回 409。随后记录 1 Turn；前置拒绝不写账本，成功受理的 `client_message_id` 重放不重复发送或计量 | ✅ |
 | `sessions.interrupt` | `POST /api/kit/sessions/:sessionId/interrupt` | 中断当前 Turn | ✅ |
 | `sessions.events.list` | `GET /api/kit/sessions/:sessionId/events` | 完整快照历史分页，`?after_id=&limit=&page_token=` | ✅ |
 | `sessions.threads.list` | `GET /api/kit/sessions/:sessionId/threads` | 子 Agent 线程摘要分页，`?limit=&page_token=`；校验本人 experience Session，SDK 查询并按绑定版本补充 Agent 名称 | ✅ |
 | `sessions.threads.events` | `GET /api/kit/sessions/:sessionId/threads/:threadId/events` | 子 Agent 完整快照事件分页，最新在前；`?limit=&page_token=`；仅接受 `sthr_*`，与 Session 一起交给 Provider 校验 | ✅ |
 | `sessions.stream` | `GET /api/kit/sessions/:sessionId/stream` | 协议 3.0 实时 SSE，`?after=` 续传实时变更，失效后通过 `sessions.events.list` 加载历史 | ✅ |
 | `sessions.tool-approvals.list` | `GET /api/kit/sessions/:sessionId/tool-approvals` | 当前 requires_action、批次、待办调用与请求详情；归属检查，历史请求不自动激活 | ✅ |
-| `sessions.tool-approvals.respond` | `POST /api/kit/sessions/:sessionId/tool-approvals` | `{ batch_id, call_id, result: allow/deny, deny_message? }`；单项决策，原因最多 200 字符；会话原绑定的条目已软删或丢失时返回 403，过期或重复返回 409。本地成员 allow 还检查该轮开始月的限额，deny 不受额度阻止；执行结果由 Provider 事件确认 | ✅ |
+| `sessions.tool-approvals.respond` | `POST /api/kit/sessions/:sessionId/tool-approvals` | `{ batch_id, call_id, result: allow/deny, deny_message? }`；单项决策，原因最多 200 字符；会话仅可读时返回 403，过期或重复返回 409。本地成员 allow 还检查该轮开始月的限额，deny 不受额度阻止；执行结果由 Provider 事件确认 | ✅ |
 | `files.upload` | `POST /api/kit/files` | multipart（字段名 `file`）上传附件 → `{ file_id, filename, size }`；记录当前 subjectId，只有本人可挂载；黑名单扩展名（`.mjs`，实测 provider 415 拒绝）返回 400 `invalid_request`；超过 `KIT_UPLOAD_MAX_BYTES`（默认 20 MiB）返回 413 | ✅ |
 | `files.status` | `GET /api/kit/files/:fileId` | 本人上传附件的安全扫描状态 → `{ file_id, status, available }`（`checking → available`，实测 15~20s）；越权 / 非本人上传 404。客户端在上传后轮询到 `available` 再发送，服务端发送前的扫描闸门保留为兜底 | ✅ |
 | `files.download` | `GET /api/kit/files/:fileId/download` | 鉴权代理下载：本人上传文件可直接下载；Artifact 须带 `?session_id=`，验证本人 Session 的 Provider 事件历史确有该文件，或它出现在该会话的 Files 产物清单（`scope_id=sessionId`）中；越权 / 无归属证据 404，屏蔽预签名 URL | ✅ |
@@ -393,6 +405,26 @@ Agent 显式版本按版本读取，旧记录版本仅作只读展示，不能�
   配置/关联 Catalog 快照，修改版本、上下架或目录变动后旧计划返回 409；跨主体/目标或
   重放按不存在处理。计划和删除不依赖 Provider 在线。
 
+### 员工权限
+
+Console「智能体管理」列表在操作栏显示「查看详情」「编辑」和「权限管理」。已关联目录条目的智能体可配置权限。
+鼠标悬停在 `…` 或点击该按钮可打开「更多操作」菜单，执行调试、上下架和删除。
+无当前模版关联的条目可在同页「历史目录条目」中管理授权。授权按 `catalog_agents.id` 配置，
+直接授权的候选与写入只接受 `kit_members.type = 'member'`。相同企业身份开通两种账号时，
+使用员工账号的独立 `member_id`。组授权复用 `kit_groups` 与 `kit_group_members`。
+
+| op | 方法与路径 | 说明 | 状态 |
+| --- | --- | --- | --- |
+| `admin.agentAccess.list` | `GET /api/admin/agent-access` | `search/limit/offset` 分页，返回 `{data,total,mode}` 和条目状态。`unlinked_only=true` 查询未关联任何有效模版的目录条目 | ✅ |
+| `admin.agentAccess.get` | `GET /api/admin/agent-access/:catalogEntryId` | 返回条目信息、`access_revision`、`member_grants`、`group_grants` | ✅ |
+| `admin.agentAccess.patch` | `PATCH /api/admin/agent-access/:catalogEntryId` | `{base_revision,changes}`，每项含 `principal_type`、`principal_id`、`permission`。`null` 撤销授权，版本冲突返回 409 | ✅ |
+
+迁移 `046_agent_access_grants` 新增 `kit_agent_member_grants`、`kit_agent_group_grants`，
+分别以 `(catalog_entry_id, member_id)` 和 `(catalog_entry_id, group_id)` 为主键，
+约束 `permission IN ('read', 'use')`，并增加按主体反查的索引。
+授权更新、目录条目版本 `access_revision` 和审计原子提交。已软删条目仅支持撤销已有授权。
+删除组会清理组授权并更新受影响条目的授权版本。移出组后重新计算剩余授权。
+
 ### 上架目录（Catalog）
 
 管理端已移除独立上架目录页面；以下接口保留供模版上下架、既有客户端及体验目录使用。
@@ -416,9 +448,9 @@ Agent 显式版本按版本读取，旧记录版本仅作只读展示，不能�
 软删释放身份（迁移 `037`）。`slug` 的唯一约束与展示名冲突检查都排除已删行，
 删除后可新建同 slug 或同名条目。模版限额和逐日账按稳定的 `catalog_entry_id` 计量，
 旧账迁移规则见[协议](./protocol.md#session-月度限额)。
-员工端会话分组按会话绑定的条目 ID 展示未软删条目的历史，包含已下架的条目。
-已软删条目和无法确认归属的旧会话仍可通过会话列表、搜索与「最近」回看；
-新消息及工具审批决定返回 403。同 slug 重建后按新条目独立分组。
+员工端会话分组按会话绑定的条目 ID 展示仍有读取权限的未软删条目，包含已下架的条目。
+有读取权的已软删条目会话和空绑定的本人旧会话通过会话列表、搜索与「最近」回看。
+同 slug 重建后按新条目独立分组和授权。
 
 展示名按原字符串精确比较，范围包含已上架与未上架条目。历史同名数据不自动改名或删除，
 仍可保留原名修改其他信息，但新建和改名不能产生新的重名条目。
@@ -509,7 +541,8 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
 
 #### 用户组管理
 
-管理端已移除用户组界面；以下控制面 API、现有用户组和成员关系继续保留。
+Console「系统 → 成员管理 → 用户组管理」提供用户组搜索和创建。打开「管理组员」后，
+可以搜索并分页查看组员和可添加成员。添加、移除组员复用下表中的增量更新接口。
 
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
@@ -517,14 +550,14 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
 | `admin.groups.create` | `POST /api/admin/groups` | `{name,description?}` 新建空组；同名 `409 conflict` | ✅ |
 | `admin.groups.get` | `GET /api/admin/groups/:groupId` | 用户组详情、成员数量与 revision | ✅ |
 | `admin.groups.update` | `PATCH /api/admin/groups/:groupId` | `{name,description?}` 编辑名称和描述；不改变 ID 或成员关系 | ✅ |
-| `admin.groups.plan` | `POST /api/admin/groups/:groupId/plan` | `{action:delete}` → `PlanResponse`；展示组与成员关系删除影响 | ✅ |
-| `admin.groups.delete` | `DELETE /api/admin/groups/:groupId` | `{plan_id,confirm_token}` 确认删除；仅删除组及关联，不删除账号 | ✅ |
+| `admin.groups.plan` | `POST /api/admin/groups/:groupId/plan` | `{action:delete}` → `PlanResponse`；展示成员关系和受影响的智能体组授权 | ✅ |
+| `admin.groups.delete` | `DELETE /api/admin/groups/:groupId` | `{plan_id,confirm_token}` 确认删除组、成员关系和组授权；组版本变化需重新确认 | ✅ |
 | `admin.groups.members.list` | `GET /api/admin/groups/:groupId/members` | 搜索分页本地成员；支持 `membership`，行含 `is_member` | ✅ |
 | `admin.groups.members.patch` | `PATCH /api/admin/groups/:groupId/members` | `{add_member_ids,remove_member_ids}` 原子更新成员关系，返回组详情 | ✅ |
 | `admin.members.groups.list` | `GET /api/admin/members/:memberId/groups` | 搜索分页用户组；支持 `membership`，行含 `is_member` | ✅ |
 | `admin.members.groups.patch` | `PATCH /api/admin/members/:memberId/groups` | `{add_group_ids,remove_group_ids}` 原子更新同一份成员关系，返回 `{data:{updated:true}}` | ✅ |
 
-- 用户组维护需要管理员身份，组关系不限制 Agent 访问。用户组没有嵌套、
+- 用户组维护需要管理员身份。员工智能体组授权依据当前成员关系计算，见[员工权限](#员工权限)。用户组没有嵌套、
   启停状态或管理员权限；匿名、外部 JWT 不作为可配置成员。
 - 组详情包含 `group_id/name/description?/member_count/created_at/updated_at/revision`。
   `group_id` 自动生成且不复用；名称去首尾空格后 1–64 字符、精确比较唯一，描述最多 500

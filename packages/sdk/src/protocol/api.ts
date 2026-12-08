@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AgentPermissionSchema } from "./agent-access.ts";
 import type { SessionEvent } from "./events.ts";
 import { MemberOidcBindingInputSchema, MemberOidcBindingSchema } from "./oidc.ts";
 import { PublicationErrorDetailsSchema, PublicationReportSchema } from "./publication.ts";
@@ -34,6 +35,7 @@ export const PLAZA_CATEGORY_LABELS: Record<PlazaCategory, string> = {
 /** 体验页可见的上架条目（数据面）。 */
 export const AgentSummarySchema = z.object({
 	slug: z.string(),
+	permission: AgentPermissionSchema.optional(),
 	display_name: z.string(),
 	description: z.string().optional(),
 	icon: z.string().optional(),
@@ -123,6 +125,8 @@ export function uploadSizeRejectionReason(size: number): string | null {
 export const SessionSummarySchema = z.object({
 	session_id: z.string(),
 	agent_slug: z.string(),
+	permission: AgentPermissionSchema.optional(),
+	history_only: z.boolean().optional(),
 	title: z.string().optional(),
 	status: z.string().optional(),
 	created_at: z.string(),

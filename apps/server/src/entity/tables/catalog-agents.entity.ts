@@ -46,6 +46,9 @@ export class CatalogAgentsEntity {
 	@Column("text", { default: "unlisted" })
 	declare status: string;
 
+	@Column("integer", { default: 0 })
+	declare access_revision: number;
+
 	@Column("text")
 	declare created_at: string;
 

@@ -31,6 +31,7 @@ const uploadPaths = new Set(["/api/kit/files", "/api/admin/debug/files", "/api/a
 const draftUpload = /^\/api\/admin\/resource-drafts\/[^/]+\/resources\/(?:file|skill)-uploads$/;
 const noStore =
 	/^\/api\/(?:kit\/(?:auth\/|usage-limits$)|admin\/(?:auth\/|identity$|groups(?:\/|$)|members(?:\/|$)|templates(?:\/|$)|preset-packs(?:\/|$)|usage-limits\/))/;
+const accessResponses = /^\/api\/(?:kit\/(?:agents|plaza|session-agents|sessions|files)|admin\/agent-access)(?:\/|$)/;
 
 interface HttpBoundaryDependencies extends KitAuthorizationDependencies {
 	resourceDrafts: ResourceDraftService;
@@ -164,7 +165,8 @@ export function installHttpBoundary(app: INestApplication, services: HttpBoundar
 				return;
 			}
 			checkSessionOrigin(request, services.config, matchOrigin);
-			if (noStore.test(request.path)) request.setHeader("Cache-Control", "no-store");
+			if (accessResponses.test(request.path)) request.setHeader("Cache-Control", "private, no-store");
+			else if (noStore.test(request.path)) request.setHeader("Cache-Control", "no-store");
 			// Swagger 的 JSON 由 Express 注册，不经过 Nest 拦截器。
 			if (request.path === "/openapi.json") recordRequest(request, response, services);
 			next();

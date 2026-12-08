@@ -17,6 +17,7 @@ export class ToolApprovalService {
 		sessionId: string,
 		decision: ToolApprovalDecision,
 		send: () => Promise<{ event_ids: string[] }>,
+		authorize?: () => Promise<void>,
 	) => Promise<{ event_ids: string[] }>;
 	private readonly buffers: EventBufferRegistry;
 
@@ -28,6 +29,7 @@ export class ToolApprovalService {
 			sessionId: string,
 			decision: ToolApprovalDecision,
 			send: () => Promise<{ event_ids: string[] }>,
+			authorize?: () => Promise<void>,
 		) => Promise<{ event_ids: string[] }>,
 	) {
 		this.gateway = gateway;
@@ -41,12 +43,13 @@ export class ToolApprovalService {
 		return this.state(sessionId, true);
 	}
 
-	async respond(sessionId: string, decision: ToolApprovalDecision) {
+	async respond(sessionId: string, decision: ToolApprovalDecision, authorize?: () => Promise<void>) {
 		const key = approvalKey(sessionId, decision.batch_id, decision.call_id);
 		if (this.active.has(key) || this.submitted.has(key))
 			throw new KitError("conflict", "审批已提交或正在确认结果，请刷新");
 		this.active.add(key);
 		try {
+			await authorize?.();
 			const current = await this.state(sessionId, true);
 			const request = current.requests.find(
 				(item) => item.batch_id === decision.batch_id && item.call_id === decision.call_id,
@@ -73,7 +76,9 @@ export class ToolApprovalService {
 					throw new KitError("provider_error", "审批结果尚不确定，请先刷新查询；不会自动重发", { retryable: false });
 				}
 			};
-			return await (this.admit ? this.admit(sessionId, decision, send) : send());
+			if (this.admit) return await this.admit(sessionId, decision, send, authorize);
+			await authorize?.();
+			return await send();
 		} finally {
 			this.active.delete(key);
 		}

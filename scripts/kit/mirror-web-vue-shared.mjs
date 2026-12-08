@@ -22,6 +22,7 @@ const files = [
 	"src/lib/host.ts",
 	"src/lib/beijing-time.ts",
 	"src/lib/format-token-count.ts",
+	"src/lib/refresh-on-focus.ts",
 	"src/lib/session-artifacts.ts",
 	"src/i18n/server-error.ts",
 	"src/features/auth/browser-session.ts",

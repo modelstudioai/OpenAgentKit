@@ -1,4 +1,10 @@
 export default {
+	access: {
+		readOnly: "Read-only access to the agent and your conversations.",
+		historyOnly: "You can view past messages and download session outputs.",
+		unavailable: "This conversation is no longer accessible.",
+		emptyHistory: "No past messages",
+	},
 	untitledSession: "Untitled session",
 	newSession: "New session",
 	header: {

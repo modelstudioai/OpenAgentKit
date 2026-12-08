@@ -10,6 +10,7 @@ import {
 } from "@openagentkit/sdk/protocol";
 import type { ProviderGateway } from "../../gateway/types.ts";
 import { KIT_PROVIDER_GATEWAY } from "../../utils/injection-tokens.ts";
+import { AgentAccessService } from "../shared/agent-access.ts";
 import { AuditService } from "../shared/audit.ts";
 import { CatalogResourceService } from "../shared/catalog-resources.ts";
 import { ConfirmGate } from "../shared/confirm-gate.ts";
@@ -32,6 +33,7 @@ function sessionPlanPrefix(sessionId: string, action: SessionAction) {
 export class KitSessionService {
 	constructor(
 		@Inject(AuditService) private readonly audit: AuditService,
+		@Inject(AgentAccessService) private readonly access: AgentAccessService,
 		@Inject(StaffCatalogService) private readonly catalog: StaffCatalogService,
 		@Inject(FileService) private readonly files: FileService,
 		@Inject(ConfirmGate) private readonly gate: ConfirmGate,
@@ -73,27 +75,47 @@ export class KitSessionService {
 
 	async requireSession(subject: string, sessionId: string) {
 		const row = await this.sessionIndex.getForSubject(sessionId, subject);
-		if (!row) throw new KitError("not_found", "会话不存在");
-		return row;
+		const access = row ? await this.access.sessionAccess(subject, row.catalog_entry_id) : null;
+		if (!row || !access) throw new KitError("not_found", "会话不存在");
+		return { ...row, access };
+	}
+
+	async watchSession(subject: string, sessionId: string) {
+		const row = await this.requireSession(subject, sessionId);
+		if (this.access.mode === "prepare") return undefined;
+		if (row.access.history_only || row.catalog_entry_id === null) throw new KitError("forbidden", "该会话仅可查看历史");
+		return this.access.watch(subject, row.catalog_entry_id);
+	}
+
+	private async requireUse(subject: string, entryId: string | null) {
+		const access = await this.access.sessionAccess(subject, entryId);
+		if (!access) throw new KitError("not_found", "会话不存在");
+		if (access.permission !== "use") throw new KitError("forbidden", "该会话仅可查看历史");
 	}
 
 	async create(subject: string, input: CreateSessionRequest) {
 		const { catalog, files, sessions } = this;
-		const entry = await catalog.requirePublished(input.agent_slug);
+		const entry = await catalog.requirePublished(subject, input.agent_slug, "use");
 		await files.requireUploads(subject, input.files ?? []);
 		const sessionFiles = this.mergeSessionFiles(entry.files ?? [], input.files ?? []);
-		const info = await sessions.create({
-			subjectId: subject,
-			agentSlug: entry.slug,
-			catalogEntryId: entry.id,
-			remoteAgentId: entry.remote_agent_id,
-			...(entry.agent_version != null ? { remoteAgentVersion: entry.agent_version } : {}),
-			memoryStores: entry.memory_stores,
-			vaultIds: entry.vault_ids,
-			...(entry.remote_environment_id ? { remoteEnvironmentId: entry.remote_environment_id } : {}),
-			...(input.title ? { title: input.title } : {}),
-			...(sessionFiles.length ? { files: sessionFiles } : {}),
-		});
+		const info = await sessions.create(
+			{
+				subjectId: subject,
+				agentSlug: entry.slug,
+				catalogEntryId: entry.id,
+				remoteAgentId: entry.remote_agent_id,
+				...(entry.agent_version != null ? { remoteAgentVersion: entry.agent_version } : {}),
+				memoryStores: entry.memory_stores,
+				vaultIds: entry.vault_ids,
+				...(entry.remote_environment_id ? { remoteEnvironmentId: entry.remote_environment_id } : {}),
+				...(input.title ? { title: input.title } : {}),
+				...(sessionFiles.length ? { files: sessionFiles } : {}),
+			},
+			async () => {
+				const current = await catalog.requirePublished(subject, input.agent_slug, "use");
+				if (current.id !== entry.id) throw new KitError("not_found", "智能体不存在或不可访问");
+			},
+		);
 		return {
 			session_id: info.session_id,
 			agent_slug: entry.slug,
@@ -124,6 +146,7 @@ export class KitSessionService {
 		const remote = await this.gateway.getSession(row.session_id);
 		return {
 			...row.summary,
+			...(this.access.mode === "enforced" ? row.access : {}),
 			...(remote?.status ? { remote_status: remote.status } : {}),
 			...(remote?.usage ? { usage: remote.usage } : {}),
 			...(remote?.stats ? { stats: remote.stats } : {}),
@@ -143,7 +166,7 @@ export class KitSessionService {
 		await sessionIndex.setTitle(row.session_id, title);
 		const updated = await sessionIndex.get(row.session_id);
 		if (!updated) throw new KitError("not_found", "会话不存在");
-		return updated.summary;
+		return { ...updated.summary, ...(this.access.mode === "enforced" ? row.access : {}) };
 	}
 
 	async listPage(subject: string, query: Omit<SessionDirectoryQuery, "catalogEntryIds">) {
@@ -156,7 +179,8 @@ export class KitSessionService {
 	async send(subject: string, sessionId: string, input: SendMessageRequest) {
 		const { files, quota, sessions, usageLimits } = this;
 		const row = await this.requireSession(subject, sessionId);
-		await this.catalog.requireExecutableSession(row.catalog_entry_id);
+		const authorize = () => this.requireUse(subject, row.catalog_entry_id);
+		await authorize();
 		// 附件归属在挂载前校验，挂载、发送与失败回滚由共享会话服务完成。
 		if (input.attachments?.length) await files.requireUploads(subject, input.attachments);
 		const result = await sessions.send(
@@ -169,7 +193,7 @@ export class KitSessionService {
 			},
 			async () => {
 				// 本地成员使用月度限额，匿名和外部身份继续使用 Credits 政策。
-				await quota.chargeTurn({
+				return quota.reserveTurn({
 					enforceLimit: !(await usageLimits.isMember(subject)),
 					subjectId: subject,
 					agentSlug: row.agent_slug,
@@ -177,13 +201,16 @@ export class KitSessionService {
 					...(input.client_message_id ? { clientMessageId: input.client_message_id } : {}),
 				});
 			},
+			authorize,
 		);
 		return { session_id: row.session_id, accepted: true, event_ids: result.event_ids };
 	}
 
 	async interrupt(subject: string, sessionId: string) {
 		const row = await this.requireSession(subject, sessionId);
-		await this.sessions.interrupt(row.session_id);
+		const authorize = () => this.requireUse(subject, row.catalog_entry_id);
+		await authorize();
+		await this.sessions.interrupt(row.session_id, authorize);
 		return { interrupted: true };
 	}
 
@@ -211,21 +238,26 @@ export class KitSessionService {
 		}
 		const name = `session.${action}`;
 		await gate.consume({ planId: input.plan_id, action: name, subject, token: input.confirm_token });
-		await sessions[action](sessionId);
+		await sessions[action](sessionId, async () => {
+			await this.requireSession(subject, sessionId);
+		});
 		await audit.append({ subject, action: name, target: sessionId });
 		return action === "archive" ? { archived: true } : { deleted: true };
 	}
 
 	async approvals(subject: string, sessionId: string) {
 		const row = await this.requireSession(subject, sessionId);
+		if (this.access.mode === "enforced" && row.access.history_only)
+			throw new KitError("forbidden", "该会话仅可查看历史");
 		return this.sessions.toolApprovals(row.session_id);
 	}
 
 	async approve(subject: string, sessionId: string, decision: ToolApprovalDecision) {
 		const { audit, sessions } = this;
 		const row = await this.requireSession(subject, sessionId);
-		await this.catalog.requireExecutableSession(row.catalog_entry_id);
-		const result = await sessions.respondToolApproval(row.session_id, decision);
+		const authorize = () => this.requireUse(subject, row.catalog_entry_id);
+		await authorize();
+		const result = await sessions.respondToolApproval(row.session_id, decision, authorize);
 		await audit.append({
 			subject,
 			action: "session.tool_approval",

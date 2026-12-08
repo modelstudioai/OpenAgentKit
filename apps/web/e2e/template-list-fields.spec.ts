@@ -1,7 +1,7 @@
 import { PROTOCOL_VERSION, type TemplateView } from "@openagentkit/sdk/protocol";
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN } from "./helpers.ts";
+import { ADMIN_TOKEN, openTemplateActions, templateMoreButton } from "./helpers.ts";
 
 const apiBase = "https://template-fields.example/kit";
 const headings = [
@@ -48,6 +48,11 @@ const saved: TemplateView = {
 		listed_at: "2026-11-03T01:00:00.000Z",
 	},
 };
+const readResponses = new Map<string, object>([
+	["/api/admin/agent-access", { data: [], total: 0, mode: "enforced" }],
+	["/api/admin/remote/memory-stores", { data: [{ memory_store_id: "memory_project", name: "项目记忆" }] }],
+	["/api/admin/remote/vaults", { data: [{ vault_id: "vault_project", name: "项目密钥" }] }],
+]);
 
 function deferred() {
 	let resolve!: () => void;
@@ -144,10 +149,8 @@ async function openList(
 				},
 			});
 		}
-		if (path === "/api/admin/remote/memory-stores")
-			return route.fulfill({ json: { data: [{ memory_store_id: "memory_project", name: "项目记忆" }] } });
-		if (path === "/api/admin/remote/vaults")
-			return route.fulfill({ json: { data: [{ vault_id: "vault_project", name: "项目密钥" }] } });
+		const response = readResponses.get(path);
+		if (response) return route.fulfill({ json: response });
 		const match = /\/remote\/agents\/agent_shared\/versions\/(\d+)$/.exec(path);
 		if (match) return replyAgentVersion(route, Number(match[1]), options, state);
 		unexpected.push(path);
@@ -204,19 +207,51 @@ test("管理列表展示预览配置字段，按保存版本读取并保留运�
 	await expect(cell("保存时间").locator("time")).toHaveAttribute("datetime", saved.created_at);
 	await expect(cell("状态")).toHaveText("已上架");
 	await expect(cell("上架时间").locator("time")).toHaveAttribute("datetime", saved.listing!.listed_at!);
-	await expect(cell("操作").getByRole("button", { name: `下架模版 ${saved.name}`, exact: true })).toBeEnabled();
+	const actions = cell("操作");
+	await expect(actions.getByRole("button")).toHaveCount(4);
+	await expect(actions.getByRole("button", { name: `查看模版 ${saved.name}`, exact: true })).toBeEnabled();
+	await expect(actions.getByRole("button", { name: `编辑模版 ${saved.name}`, exact: true })).toBeEnabled();
+	await expect(actions.getByRole("button", { name: `管理 ${saved.name} 的员工权限`, exact: true })).toBeEnabled();
+	const more = templateMoreButton(actions, saved.name);
+	const search = list.getByRole("searchbox", { name: "搜索模版", exact: true });
+	await search.focus();
+	const menu = await openTemplateActions(more, (trigger) => trigger.hover());
+	await expect(search).toBeFocused();
+	await expect(menu.getByRole("menuitem")).toHaveText(["调试", "下架", "删除"]);
+	await more.click();
+	await expect(more).toHaveAttribute("aria-expanded", "true");
+	await menu.getByRole("menuitem", { name: "下架", exact: true }).hover();
+	await expect(menu).toBeVisible();
+	await list.getByRole("heading", { name: "智能体管理", exact: true }).hover();
+	await expect(menu).toBeHidden();
+	await openTemplateActions(more, (trigger) => trigger.press("Enter"));
+	await expect(menu.getByRole("menuitem", { name: "调试", exact: true })).toBeFocused();
+	await page.keyboard.press("ArrowDown");
+	await expect(menu.getByRole("menuitem", { name: "下架", exact: true })).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(menu).toBeHidden();
+	await expect(more).toBeFocused();
 	await expect(list.getByRole("row").filter({ hasText: "旧版助手" }).getByRole("cell").nth(1)).toHaveText("模型 2");
 	expect(reads.filter((path) => path.endsWith("/agent_shared/versions/1"))).toHaveLength(1);
 	expect(reads.filter((path) => path.endsWith("/agent_shared/versions/2"))).toHaveLength(1);
 	expect(unexpected).toEqual([]);
 	await page.screenshot({ path: test.info().outputPath("list-desktop.png") });
-	await page.setViewportSize({ width: 390, height: 844 });
-	await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-	await cell("操作")
-		.getByRole("button", { name: `查看模版 ${saved.name}`, exact: true })
-		.scrollIntoViewIfNeeded();
-	await expect(cell("操作").getByRole("button", { name: `查看模版 ${saved.name}`, exact: true })).toBeInViewport();
-	await page.screenshot({ path: test.info().outputPath("list-mobile.png") });
+});
+
+test.describe("窄屏触控", () => {
+	test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+	test("列表可以点按更多操作", async ({ page }) => {
+		await openList(page);
+		await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+		const row = page.getByRole("row").filter({ has: page.getByRole("cell", { name: saved.name, exact: true }) });
+		const view = row.getByRole("button", { name: `查看模版 ${saved.name}`, exact: true });
+		await view.scrollIntoViewIfNeeded();
+		await expect(view).toBeInViewport();
+		await page.screenshot({ path: test.info().outputPath("list-mobile.png") });
+		const menu = await openTemplateActions(templateMoreButton(row, saved.name), (trigger) => trigger.tap());
+		await expect(menu.getByRole("menuitem")).toHaveText(["调试", "下架", "删除"]);
+	});
 });
 
 test("配置读取失败可重试，空运行资源不额外读取元数据", async ({ page }) => {
@@ -252,7 +287,7 @@ test("搜索切换后丢弃旧页迟到的配置读取", async ({ page }) => {
 	try {
 		await delay.started.promise;
 		await expect(page.locator('.ant-table-wrapper [aria-busy="true"]')).toBeVisible();
-		await expect(page.getByRole("button", { name: `调试模版 ${saved.name}`, exact: true })).toBeDisabled();
+		await expect(templateMoreButton(page, saved.name)).toBeDisabled();
 		const cancelled = page.waitForEvent("requestfailed", (request) =>
 			request.url().endsWith("/agent_shared/versions/1"),
 		);

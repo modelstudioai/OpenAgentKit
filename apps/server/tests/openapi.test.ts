@@ -40,6 +40,8 @@ const REQUIRED_PATHS = [
 	"/api/admin/agents/{slug}/plan",
 	"/api/admin/metrics",
 	"/api/admin/members",
+	"/api/admin/agent-access",
+	"/api/admin/agent-access/{catalogEntryId}",
 ];
 
 describe("openapi 文档", () => {

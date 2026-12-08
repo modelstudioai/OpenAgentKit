@@ -96,6 +96,7 @@ node apps/server/dist/bin.js
 | `KIT_KEYCLOAK_ADMIN_FILE` | `.scratch/keycloak-bootstrap-admin.json` | 本地管理员 JSON，字段为 `username` 与 `password`。已有本地实例可指向现有管理员文件 |
 | `KIT_DATA_DIR` | `.data` | 本地数据目录，默认 SQLite 文件位于此处 |
 | `KIT_DB_DRIVER` | `sqlite` | 可选 `sqlite`、`mysql` 或 `postgres`（别名 `pg`） |
+| `KIT_AGENT_ACCESS_MODE` | `enforced` | 员工智能体鉴权。已有部署可用 `prepare` 保留准备期访问并配置授权，切到 `enforced` 后按名单生效 |
 | `KIT_DATABASE_URL` | 空 | 使用 MySQL 或 PostgreSQL 时填写所选数据库的连接地址 |
 | `KIT_CORS_ORIGINS` | 本地开发来源 | 跨域白名单，支持 `http://127.0.0.1:*` loopback 通配 |
 | `KIT_EVAL_WORKSPACES` | 空 | 管理端评测浏览的 workspace 根目录，逗号分隔 |
@@ -103,6 +104,11 @@ node apps/server/dist/bin.js
 变量放在哪一份文件、桌面壳如何读取公开地址，见 [配置文件说明](../../docs/configuration.md)。
 限制参数见 `src/config.ts` 与根 `.env.example`。凭据不会下发浏览器，也不会写进日志。
 `.env.example` 只作为模板，启动时不读取。
+
+已有部署先用 `KIT_AGENT_ACCESS_MODE=prepare` 启动并升级数据库。在 Console 的「智能体管理」
+列表中，通过操作栏的「权限管理」配置个人或组授权，用实际员工账号核对预期档位。切换时停止准备模式实例和旧 SSE，
+由 `enforced` 实例承接员工请求。新部署默认按授权名单开放，缺少授权的条目隐藏。
+回退服务版本时先暂停员工侧入口，保留授权数据，并在恢复员工流量前复验鉴权模式。
 
 ### 接入已有 Keycloak
 

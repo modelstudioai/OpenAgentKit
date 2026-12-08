@@ -26,6 +26,7 @@ export interface PlazaCardStrings {
 	turns30dPrefix: string;
 	turns30dSuffix: string;
 	start: string;
+	view: string;
 }
 
 const plazaCardStrings: KitStringTable<PlazaCardStrings> = {
@@ -54,6 +55,7 @@ const plazaCardStrings: KitStringTable<PlazaCardStrings> = {
 		turns30dPrefix: "近 30 天",
 		turns30dSuffix: "次",
 		start: "开始体验",
+		view: "查看智能体",
 	},
 	en: {
 		categories: {
@@ -80,6 +82,7 @@ const plazaCardStrings: KitStringTable<PlazaCardStrings> = {
 		turns30dPrefix: "Used",
 		turns30dSuffix: "times in the last 30 days",
 		start: "Try now",
+		view: "View agent",
 	},
 };
 

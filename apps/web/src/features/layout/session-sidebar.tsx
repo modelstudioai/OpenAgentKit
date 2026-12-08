@@ -202,6 +202,7 @@ function useDirectoryProps({
 			directory.groups.map((group) => ({
 				id: group.slug,
 				name: agentName(group.slug),
+				canCreate: agents.find((agent) => agent.slug === group.slug)?.permission !== "read",
 				sessions: distrust(group.sessions),
 				initialized: group.initialized,
 				loading: group.loading,
@@ -212,7 +213,7 @@ function useDirectoryProps({
 				onRetry: group.retry,
 				onLoadMore: group.loadMore,
 			})),
-		[directory.groups, agentName, distrust],
+		[directory.groups, agentName, agents, distrust],
 	);
 	const recent = useMemo<SessionSidebarPage>(
 		() => ({

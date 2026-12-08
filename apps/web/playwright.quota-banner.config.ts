@@ -41,6 +41,7 @@ export default defineConfig({
 			env: {
 				KIT_ENV_FILE: "off",
 				KIT_GATEWAY: "mock",
+				KIT_AGENT_ACCESS_MODE: "prepare",
 				...oidcEnv,
 				ADMIN_TOKEN: "e2e-token",
 				KIT_DATA_DIR: `${root}/.scratch/quota-banner-ui/data-${process.pid}-${Date.now()}`,

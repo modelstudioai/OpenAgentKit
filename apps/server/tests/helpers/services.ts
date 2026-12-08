@@ -2,6 +2,7 @@ import type { KitRuntimeServices } from "../../src/app-env.ts";
 import type { ServerConfig } from "../../src/config.ts";
 import { createGateway } from "../../src/module/gateways.ts";
 import { createInfrastructure } from "../../src/module/infrastructure.ts";
+import { AdminAgentAccessService } from "../../src/service/admin/catalog/agent-access.ts";
 import { AdminCatalogService } from "../../src/service/admin/catalog/catalog.ts";
 import { PresetPackService } from "../../src/service/admin/catalog/preset-packs.ts";
 import { TemplateDeletionService } from "../../src/service/admin/catalog/template-deletion.ts";
@@ -16,6 +17,7 @@ import { ProviderAdminService } from "../../src/service/admin/provider-admin.ts"
 import { ResourceDraftService } from "../../src/service/admin/resource-draft/resource-drafts.ts";
 import { TemplateUsageService } from "../../src/service/admin/template-usage.ts";
 import { AdminSessionService } from "../../src/service/shared/admin-session.ts";
+import { AgentAccessService } from "../../src/service/shared/agent-access.ts";
 import { AuditService } from "../../src/service/shared/audit.ts";
 import { BrandingService } from "../../src/service/shared/branding.ts";
 import { CatalogService } from "../../src/service/shared/catalog.ts";
@@ -83,11 +85,12 @@ export function createKitServices(
 	const gateway = createGateway(config, usageSnapshots);
 	const audit = new AuditService(database);
 	const branding = new BrandingService(database, audit);
-	const catalog = new CatalogService(database);
+	const access = new AgentAccessService(database, config);
+	const catalog = new CatalogService(database, access);
 	const memberDirectory = new MemberDirectoryService(database);
 	const memberAuth = new MemberAuthService(memberDirectory, database, audit);
 	const oidcAuthService = new OidcAuthService(config, database, memberDirectory, audit, memberAuth);
-	const sessionIndex = new SessionIndexService(database);
+	const sessionIndex = new SessionIndexService(database, access);
 	const operations = new OperationService(database);
 	const templateCatalog = new TemplateCatalogService(database);
 	const gate = new ConfirmGate(config);
@@ -123,11 +126,11 @@ export function createKitServices(
 		database,
 		runtime,
 	);
-	const files = new FileService(gateway, history, sessionIndex, database, audit, metrics);
+	const files = new FileService(gateway, history, sessionIndex, access, database, audit, metrics);
 	const adminCatalog = new AdminCatalogService(catalog, resources, audit, gate);
 	const staffCatalog = new StaffCatalogService(catalog, gateway);
 	const quota = new QuotaService(database, catalog, sessionIndex, audit, usageLimits);
-	const groups = new GroupService(database, audit, gate);
+	const groups = new GroupService(database, audit, gate, access);
 	const listing = new TemplateListingService(templateCatalog, gateway, resources, audit, catalog, gate, database);
 	const deletion = new TemplateDeletionService(templateCatalog, audit, catalog, gate, database);
 	const templates = new TemplateService(
@@ -167,9 +170,11 @@ export function createKitServices(
 		auditService: audit,
 		brandingService: branding,
 		adminCatalog,
+		adminAgentAccess: new AdminAgentAccessService(database, access, audit),
 		staffCatalog,
 		kitSessions: new KitSessionService(
 			audit,
+			access,
 			staffCatalog,
 			files,
 			gate,

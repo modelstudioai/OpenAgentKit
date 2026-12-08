@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CatalogAgentViewSchema } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it } from "vitest";
-import { SessionIndexService } from "../src/service/shared/session/session-index.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
+import { createSessionIndexFixture } from "./helpers/agent-access.ts";
 import { testConfig } from "./helpers/config.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
@@ -52,7 +52,7 @@ const T = {
 describe("会话索引列表", () => {
 	it("先查本人完整智能体目录，再按组分页；归档在截取前排除，游标绑定身份和筛选", async () => {
 		const db = await setupDb();
-		const index = new SessionIndexService(createSqliteDatabase(db));
+		const index = createSessionIndexFixture(createSqliteDatabase(db));
 		for (let i = 0; i < 205; i++) {
 			await index.create({
 				sessionId: `a-${String(i).padStart(3, "0")}`,
@@ -123,7 +123,7 @@ describe("会话索引列表", () => {
 
 	it("同 slug 重建后，分组和游标跟随新条目，历史会话仍可从列表和搜索读取", async () => {
 		const db = await setupDb();
-		const index = new SessionIndexService(createSqliteDatabase(db));
+		const index = createSessionIndexFixture(createSqliteDatabase(db));
 		const now = new Date().toISOString();
 		const insertEntry = (id: string, slug: string) =>
 			db
@@ -172,7 +172,7 @@ describe("会话索引列表", () => {
 
 	it("按最近活动排序：last_event_at 优先，缺失时回落 created_at", async () => {
 		const db = await setupDb();
-		const index = new SessionIndexService(createSqliteDatabase(db));
+		const index = createSessionIndexFixture(createSqliteDatabase(db));
 		// 打乱创建顺序，证明结果只由活动时间决定
 		for (const id of ["s3", "s1", "s4", "s2"])
 			await index.create({
@@ -187,7 +187,7 @@ describe("会话索引列表", () => {
 
 	it("点开回看不改排序：状态回落不推进 last_event_at，发消息才推进", async () => {
 		const db = await setupDb();
-		const index = new SessionIndexService(createSqliteDatabase(db));
+		const index = createSessionIndexFixture(createSqliteDatabase(db));
 		await index.create({
 			sessionId: "s1",
 			subjectId: "user-1",
@@ -213,7 +213,7 @@ describe("会话索引列表", () => {
 
 	it("agent 过滤分支同样按最近活动排序", async () => {
 		const db = await setupDb();
-		const index = new SessionIndexService(createSqliteDatabase(db));
+		const index = createSessionIndexFixture(createSqliteDatabase(db));
 		await index.create({
 			sessionId: "w-old",
 			subjectId: "user-1",
@@ -243,7 +243,7 @@ describe("会话索引列表", () => {
 
 	it("关键词在分页前检索标题与智能体，游标绑定关键词", async () => {
 		const db = await setupDb();
-		const index = new SessionIndexService(createSqliteDatabase(db));
+		const index = createSessionIndexFixture(createSqliteDatabase(db));
 		await index.create({
 			sessionId: "s1",
 			subjectId: "owner",
@@ -321,7 +321,7 @@ describe("会话索引列表", () => {
 
 	it("缺省单页 50 条并保留最近活动的头部；显式 limit 生效", async () => {
 		const db = await setupDb();
-		const index = new SessionIndexService(createSqliteDatabase(db));
+		const index = createSessionIndexFixture(createSqliteDatabase(db));
 		for (let i = 0; i < 55; i += 1) {
 			const id = `s-${String(i).padStart(2, "0")}`;
 			await index.create({
