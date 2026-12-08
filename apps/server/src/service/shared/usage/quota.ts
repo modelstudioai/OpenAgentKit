@@ -74,6 +74,14 @@ export interface QuotaState {
 	remaining: number;
 }
 
+interface ChargeTurnInput {
+	subjectId: string;
+	agentSlug: string;
+	sessionId: string;
+	clientMessageId?: string;
+	enforceLimit?: boolean;
+}
+
 function packView(row: QuotaPackRow): QuotaPackView {
 	return {
 		id: row.id,
@@ -155,14 +163,13 @@ export class QuotaService {
 	 * send 受理点扣费：先挡超限（403 `quota_exceeded`，不写账本），再幂等插账本。
 	 * 带 `client_message_id` 的重放（同 turn 重试）不重复扣、也不因已耗尽而误拒。
 	 */
-	async chargeTurn(input: {
-		subjectId: string;
-		agentSlug: string;
-		sessionId: string;
-		clientMessageId?: string;
-		enforceLimit?: boolean;
-	}) {
-		await this.db.transaction(async () => {
+	async chargeTurn(input: ChargeTurnInput) {
+		await this.reserveTurn(input);
+	}
+
+	/** 保留本次入账的回滚入口，供发送前的权限拒绝使用。 */
+	reserveTurn(input: ChargeTurnInput) {
+		return this.db.transaction(async () => {
 			const now = new Date();
 			if (input.clientMessageId && (await this.turnExists(input.sessionId, input.clientMessageId))) return;
 			const state = await this.stateFor(input.subjectId, now);
@@ -181,7 +188,7 @@ export class QuotaService {
 					},
 				);
 			}
-			await this.recordTurn({
+			return this.recordTurn({
 				subjectId: input.subjectId,
 				agentSlug: input.agentSlug,
 				sessionId: input.sessionId,
@@ -611,27 +618,38 @@ export class QuotaService {
 	}
 
 	/** 每个受理 Turn 扣一次；重复消息保留第一次入账。 */
-	private recordTurn(input: {
+	private async recordTurn(input: {
 		subjectId: string;
 		agentSlug: string;
 		sessionId: string;
 		clientMessageId?: string;
 		day: string;
 		month: string;
-	}): Promise<boolean> {
-		return this.db.insertEntityIfAbsent(
-			UsageTurnsEntity,
-			{
-				subject_id: input.subjectId,
-				agent_slug: input.agentSlug,
-				session_id: input.sessionId,
-				client_message_id: input.clientMessageId ?? null,
-				day: input.day,
-				month: input.month,
-				created_at: new Date().toISOString(),
-			},
-			[],
-		);
+	}) {
+		const values = {
+			subject_id: input.subjectId,
+			agent_slug: input.agentSlug,
+			session_id: input.sessionId,
+			client_message_id: input.clientMessageId ?? null,
+			day: input.day,
+			month: input.month,
+			created_at: new Date().toISOString(),
+		};
+		let recorded: { session_id: string; client_message_id: string } | string | number;
+		if (input.clientMessageId) {
+			if (!(await this.db.insertEntityIfAbsent(UsageTurnsEntity, values))) return;
+			recorded = { session_id: input.sessionId, client_message_id: input.clientMessageId };
+		} else {
+			const result = await this.db.write((manager) => manager.insert(UsageTurnsEntity, values));
+			const id: unknown = result.identifiers[0]?.id;
+			if (typeof id !== "number" && typeof id !== "string" && typeof id !== "bigint")
+				throw new Error("无法识别本次 Turn 记录");
+			// 外部库的主键为 BIGINT，保留驱动返回的精度。
+			recorded = typeof id === "bigint" ? id.toString() : id;
+		}
+		return async () => {
+			await this.db.write((manager) => manager.delete(UsageTurnsEntity, recorded));
+		};
 	}
 
 	private usedForMonth(subjectId: string, month: string) {

@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type {
 	AgentAccessDetails,
+	AgentPermission,
 	CatalogAgentView,
 	GroupView,
 	MemberView,
 	PlanResponse,
+	SessionDetail,
 	TemplateView,
 } from "@openagentkit/sdk/protocol";
 import { expect, test } from "./fixtures.ts";
@@ -16,7 +18,7 @@ import {
 	templateMoreButton,
 } from "./helpers.ts";
 
-test("Console 从智能体列表配置员工权限，退组后员工端降为只读", async ({ page, request, baseURL }, testInfo) => {
+test("员工会话在退组、撤权和重新授权后按当前权限恢复", async ({ page, request, baseURL }, testInfo) => {
 	const suffix = randomUUID().slice(0, 12);
 	const name = `权限助手 ${suffix}`;
 	const templateName = `权限模版 ${suffix}`;
@@ -165,11 +167,17 @@ test("Console 从智能体列表配置员工权限，退组后员工端降为只
 		await expect(dialog).toHaveCount(0);
 		const updated = (await (await request.get(adminPath, { headers })).json()) as { data: AgentAccessDetails };
 		expect(updated.data.group_grants).toMatchObject([{ group_id: group!.group_id, permission: "use" }]);
+		const accessRevision = updated.data.access_revision;
 
-		const revoke = (base_revision: number, principal_type: "member" | "group", principal_id: string) =>
+		const changePermission = (
+			base_revision: number,
+			principal_type: "member" | "group",
+			principal_id: string,
+			permission: AgentPermission | null,
+		) =>
 			request.patch(adminPath, {
 				headers,
-				data: { base_revision, changes: [{ principal_type, principal_id, permission: null }] },
+				data: { base_revision, changes: [{ principal_type, principal_id, permission }] },
 			});
 		await page.reload();
 		const input = page.getByLabel("消息输入", { exact: true });
@@ -189,13 +197,96 @@ test("Console 从智能体列表配置员工权限，退组后员工端降为只
 		await page.reload();
 		await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible();
 		await expect(page.getByText("只读权限，可查看智能体和本人会话。")).toBeVisible();
-		expect((await revoke(updated.data.access_revision, "group", group!.group_id)).ok()).toBe(true);
-		expect((await revoke(updated.data.access_revision + 1, "member", member.member_id)).ok()).toBe(true);
+		expect((await changePermission(accessRevision, "group", group!.group_id, null)).ok()).toBe(true);
+		expect((await changePermission(accessRevision + 1, "member", member.member_id, null)).ok()).toBe(true);
 		await expect(page.getByText("此会话已无法访问。")).toBeVisible();
 		await expect(page.getByText(/mock gateway 的流式回答/)).toHaveCount(0);
 		await expect(page.getByLabel("用户名", { exact: true })).toHaveCount(0);
-		expect((await request.get(`/api/kit/sessions/${sid}`)).status()).toBe(404);
+		const sessionPath = `/api/kit/sessions/${sid}`;
+		const recheck = async (status: number) => {
+			const detail = page.waitForResponse(
+				(response) =>
+					new URL(response.url()).pathname === sessionPath &&
+					response.request().method() === "GET" &&
+					response.status() === status,
+			);
+			await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+			return detail;
+		};
+		await page.bringToFront();
+		await recheck(404);
+		await expect(page.getByText("此会话已无法访问。")).toBeVisible();
+		await expect(page.getByText(/mock gateway 的流式回答/)).toHaveCount(0);
+
+		const timeOrigin = await page.evaluate(() => performance.timeOrigin);
+		expect((await changePermission(accessRevision + 2, "member", member.member_id, "read")).ok()).toBe(true);
+		const reopened = page.waitForResponse(
+			(response) => response.ok() && new URL(response.url()).pathname === `${sessionPath}/stream`,
+		);
+		const readable = await recheck(200);
+		expect(await readable.json()).toMatchObject({ data: { permission: "read" } });
+		await reopened;
+		await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible();
+		await expect(page.getByText("只读权限，可查看智能体和本人会话。")).toBeVisible();
+		await expect(input).toHaveCount(0);
+
+		expect((await changePermission(accessRevision + 3, "member", member.member_id, "use")).ok()).toBe(true);
+		const usable = await recheck(200);
+		expect(await usable.json()).toMatchObject({ data: { permission: "use" } });
+		await input.fill("重新授权后继续会话");
+		await page.getByRole("button", { name: "发送", exact: true }).click();
+		await expect(page.getByText(/mock gateway 的流式回答/).nth(1)).toBeVisible();
+		expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin);
 	} finally {
 		await consolePage.close();
 	}
+});
+
+test("智能体下架后仍可在有权限的原会话中发送", async ({ page, request }) => {
+	const slug = `delisted-session-${randomUUID().slice(0, 12)}`;
+	const headers = { authorization: `Bearer ${ADMIN_TOKEN}` };
+	await seedListedAgent(request, slug, slug);
+	const catalog = await request.get("/api/admin/agents", { headers });
+	expect(catalog.ok()).toBe(true);
+	const entries = (await catalog.json()) as { data: CatalogAgentView[] };
+	const entry = entries.data.find((agent) => agent.slug === slug);
+	expect(entry).toBeDefined();
+	const {
+		data: { member },
+	} = (await (await request.get("/api/kit/auth/me")).json()) as { data: { member: MemberView } };
+	const grant = await request.patch(`/api/admin/agent-access/${entry!.id}`, {
+		headers,
+		data: {
+			base_revision: 0,
+			changes: [{ principal_type: "member", principal_id: member.member_id, permission: "use" }],
+		},
+	});
+	expect(grant.ok()).toBe(true);
+	const session = await request.post("/api/kit/sessions", { data: { agent_slug: slug } });
+	expect(session.status()).toBe(201);
+	const { data: detail } = (await session.json()) as { data: SessionDetail };
+
+	const catalogPath = `/api/admin/agents/${slug}`;
+	const planned = await request.post(`${catalogPath}/plan`, {
+		headers,
+		data: { action: "listing", status: "unlisted" },
+	});
+	expect(planned.ok()).toBe(true);
+	const { data: plan } = (await planned.json()) as { data: PlanResponse };
+	const unlisted = await request.patch(catalogPath, {
+		headers,
+		data: { status: "unlisted", plan_id: plan.plan_id, confirm_token: plan.confirm_token },
+	});
+	expect(unlisted.ok()).toBe(true);
+	expect((await request.get(`/api/kit/agents/${slug}`)).status()).toBe(404);
+	expect((await request.post("/api/kit/sessions", { data: { agent_slug: slug } })).status()).toBe(404);
+
+	const conversation = new URL(page.url());
+	conversation.searchParams.set("agent", slug);
+	conversation.searchParams.set("session", detail.session_id);
+	await page.goto(conversation.href);
+	await page.getByLabel("消息输入", { exact: true }).fill("下架后继续原会话");
+	await page.getByRole("button", { name: "发送", exact: true }).click();
+	await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible();
+	await expect(page).toHaveURL(conversation.href);
 });

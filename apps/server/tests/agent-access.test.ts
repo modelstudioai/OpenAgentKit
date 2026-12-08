@@ -356,6 +356,47 @@ it("已进入附件扫描的发送在挂载前复核撤权", async () => {
 	expect(send).not.toHaveBeenCalled();
 });
 
+it.each([
+	{ label: "新消息 ID", clientMessageId: "new-turn", turnsAfterRetry: 2 },
+	{ label: "无消息 ID", clientMessageId: undefined, turnsAfterRetry: 2 },
+	{ label: "已有 Turn 记录", clientMessageId: "previous-turn", turnsAfterRetry: 1 },
+])("发送前权限复核拒绝时只回滚本次受理（$label）", async ({ clientMessageId, turnsAfterRetry }) => {
+	const { employee, services, publish, patch } = await fixture();
+	const alice = await employee("alice-dispatch");
+	const entry = await publish("dispatch-access");
+	await data(await patch(entry.id, 0, [grant("member", alice.id, "use")]));
+	const session = await data<SessionDetail>(await alice.post(createSessionPath, { agent_slug: entry.slug }), 201);
+	const path = `${sessionPath(session.session_id)}/messages`;
+	await services.quota.chargeTurn({
+		subjectId: alice.id,
+		agentSlug: entry.slug,
+		sessionId: session.session_id,
+		clientMessageId: "previous-turn",
+	});
+	const reserveTurn = services.quota.reserveTurn.bind(services.quota);
+	vi.spyOn(services.quota, "reserveTurn").mockImplementationOnce(async (input) => {
+		const rollback = await reserveTurn(input);
+		await services.adminAgentAccess.save(
+			entry.id,
+			{ base_revision: 1, changes: [grant("member", alice.id, "read")] },
+			admin,
+		);
+		return rollback;
+	});
+	const send = vi.spyOn(services.gateway, "sendMessage");
+	const message = { text: "已有会话继续发送", client_message_id: clientMessageId };
+	const denied = await alice.post(path, message);
+	expect(denied.status).toBe(403);
+	expect(await denied.json()).toMatchObject({ error: { code: "forbidden" } });
+	expect(send).not.toHaveBeenCalled();
+	expect((await services.quota.stateFor(alice.id)).used).toBe(1);
+
+	await data(await patch(entry.id, 2, [grant("member", alice.id, "use")]));
+	expect(await data(await alice.post(path, message), 202)).toMatchObject({ accepted: true });
+	expect(send).toHaveBeenCalledOnce();
+	expect((await services.quota.stateFor(alice.id)).used).toBe(turnsAfterRetry);
+});
+
 it("准备模式可预配，SQLite 045 升级保留员工、组关系和会话绑定", async () => {
 	const { employee, publish, patch } = await fixture("prepare");
 	const alice = await employee("alice-prepare");

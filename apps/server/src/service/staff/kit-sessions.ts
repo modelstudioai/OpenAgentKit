@@ -193,7 +193,7 @@ export class KitSessionService {
 			},
 			async () => {
 				// 本地成员使用月度限额，匿名和外部身份继续使用 Credits 政策。
-				await quota.chargeTurn({
+				return quota.reserveTurn({
 					enforceLimit: !(await usageLimits.isMember(subject)),
 					subjectId: subject,
 					agentSlug: row.agent_slug,

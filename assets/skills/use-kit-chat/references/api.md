@@ -1093,7 +1093,7 @@ export function createComposer(client: KitClient, options?: { retryDelayMs?: num
 ```
 
 
-<!-- source-sha256: deab51693858bf119a4c4cdc085d3a3bd33a7a9cd575cf0915e400f65c2eb8e1; doc-sha256: 7a008161631b4846c76e84f078ab0da7e02a9774088ac1fb4c4165b1daea417b -->
+<!-- source-sha256: e17e44002aeb805477019aa0ce5499ad89ebf73d91a5b4e9bd051e67361c52c9; doc-sha256: 7a008161631b4846c76e84f078ab0da7e02a9774088ac1fb4c4165b1daea417b -->
 
 ## deriveTitle
 
@@ -1110,7 +1110,7 @@ export function deriveTitle(text: string): string | undefined;
 ```
 
 
-<!-- source-sha256: deab51693858bf119a4c4cdc085d3a3bd33a7a9cd575cf0915e400f65c2eb8e1; doc-sha256: 7a008161631b4846c76e84f078ab0da7e02a9774088ac1fb4c4165b1daea417b -->
+<!-- source-sha256: e17e44002aeb805477019aa0ce5499ad89ebf73d91a5b4e9bd051e67361c52c9; doc-sha256: 7a008161631b4846c76e84f078ab0da7e02a9774088ac1fb4c4165b1daea417b -->
 
 ## createArtifactActions
 

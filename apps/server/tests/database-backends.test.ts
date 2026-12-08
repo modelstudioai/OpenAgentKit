@@ -10,6 +10,7 @@ import { createApp } from "../src/app.ts";
 import type { KitServices } from "../src/app-env.ts";
 import { KitMembersEntity } from "../src/entity/tables/kit-members.entity.ts";
 import { connectDatabase } from "../src/module/infrastructure.ts";
+import { QuotaService } from "../src/service/shared/usage/quota.ts";
 import { UsageAccountingService } from "../src/service/shared/usage/usage-accounting.ts";
 import type { DatabaseConnection } from "../src/store/connect.ts";
 import { StoreDatabase } from "../src/store/database.ts";
@@ -37,6 +38,7 @@ async function exerciseBackend(backend?: { driver: "mysql" | "postgres"; url?: s
 		return {
 			origin: await app.getUrl(),
 			database: app.get(StoreDatabase),
+			quota: app.get(QuotaService),
 			services: app.get<KitServices>(KIT_SERVICES),
 		};
 	}
@@ -192,6 +194,10 @@ async function exerciseBackend(backend?: { driver: "mysql" | "postgres"; url?: s
 			clientMessageId: "same-turn",
 		};
 		await Promise.all([services.quota.chargeTurn(charge), services.quota.chargeTurn(charge)]);
+		expect((await services.quota.stateFor(charge.subjectId)).used).toBe(1);
+		const rollbackTurn = await initial.quota.reserveTurn({ ...charge, clientMessageId: undefined });
+		expect((await services.quota.stateFor(charge.subjectId)).used).toBe(2);
+		await rollbackTurn?.();
 		expect((await services.quota.stateFor(charge.subjectId)).used).toBe(1);
 		const sent = await services.sessions.send(sessionId, { text: "验证用量写入", clientMessageId: "usage-turn" });
 		expect(sent.event_ids.length).toBeGreaterThan(0);

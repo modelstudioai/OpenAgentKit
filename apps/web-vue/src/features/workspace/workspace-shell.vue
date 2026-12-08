@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useAgentCatalog, useAgentResources } from "@openagentkit/sdk/agents/hooks-vue";
-import { useChat, useComposer } from "@openagentkit/sdk/chat/hooks-vue";
+import { useComposer } from "@openagentkit/sdk/chat/hooks-vue";
 import { useArtifactActions, useAttachments } from "@openagentkit/sdk/files/hooks-vue";
 import { useIsMobile } from "@openagentkit/sdk/hooks-vue";
 import {
@@ -13,7 +13,7 @@ import {
 import type { ChatProvider } from "@openagentkit/sdk/providers";
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
 import type { SessionAction } from "@openagentkit/sdk/sessions";
-import { useSessionDetails, useSessionDirectory, useSessionSearch } from "@openagentkit/sdk/sessions/hooks-vue";
+import { useSessionDirectory, useSessionSearch } from "@openagentkit/sdk/sessions/hooks-vue";
 import { type QuotaExceededDetails, readQuotaExceeded } from "@openagentkit/sdk/usage";
 import {
 	type AttachmentItem,
@@ -53,6 +53,7 @@ import MemberAccount from "../auth/member-account.vue";
 import ArtifactCard from "../chat/artifact-card.vue";
 import AsidePanel from "../chat/aside-panel.vue";
 import ExperienceSender from "../chat/experience-sender.vue";
+import { useConversationAccess } from "../chat/use-conversation-access.ts";
 import NewChatRecent from "../plaza/new-chat-recent.vue";
 import PlazaView from "../plaza/plaza-view.vue";
 import QuotaBanner from "../usage/quota-banner.vue";
@@ -100,33 +101,19 @@ const sendError = ref<string | null>(null);
 const quotaError = ref<QuotaExceededDetails | null>(null);
 const completedSessionId = ref<string | null>(null);
 const brandLogoFailed = ref(false);
-const sessionDetails = useSessionDetails(() => ({ client: props.client, sessionId: sessionId.value }));
-const sessionDetail = computed(() => {
-	const { data, error } = sessionDetails.snapshot.value;
-	return !error && data?.session_id === sessionId.value ? data : null;
-});
-const historyOnly = computed(() => sessionDetail.value?.history_only === true);
-const chat = useChat(() => ({
-	sessionId: sessionDetail.value?.session_id ?? null,
-	provider: props.chatProvider,
-	historyOnly: historyOnly.value,
-}));
-watch(sessionDetail, (detail) => chat.setMessageFiles(detail?.message_files ?? null));
-const revokedSessionId = ref<string | null>(null);
-const streamRevoked = computed(
-	() =>
-		chat.snapshot.value.sessionId === sessionId.value &&
-		(chat.streamError.value?.code === "forbidden" || chat.streamError.value?.code === "not_found"),
-);
-const revoked = computed(
-	() =>
-		streamRevoked.value ||
-		(sessionId.value !== null && revokedSessionId.value === sessionId.value && !historyOnly.value),
-);
-watch(sessionId, (value) => {
-	if (revokedSessionId.value !== value) revokedSessionId.value = null;
-});
-const readableSessionId = computed(() => (revoked.value ? null : (sessionDetail.value?.session_id ?? null)));
+// 防抖、游标分页和取消由 SDK 处理，检索覆盖尚未加载的历史会话。
+const searchResults = useSessionSearch(search, { client: props.client });
+const { chat, sessionDetail, detailError, historyOnly, revoked, readableSessionId, refreshAccess } =
+	useConversationAccess({
+		client: props.client,
+		provider: () => props.chatProvider,
+		sessionId,
+		reloadDirectory: () => {
+			agents.reload();
+			void directory.reload();
+			if (search.value.trim()) searchResults.retry();
+		},
+	});
 
 const currentAgent = computed(() => {
 	if (historyOnly.value) return null;
@@ -148,8 +135,7 @@ const activeSession = computed(() => {
 });
 const headerTitle = computed(() => {
 	if (!sessionId.value) return currentAgent.value?.display_name ?? t("chat:newSession");
-	const detail = sessionDetails.snapshot.value.data;
-	const opened = activeSession.value ?? (detail?.session_id === sessionId.value ? detail : null);
+	const opened = activeSession.value ?? sessionDetail.value;
 	return opened?.title || opened?.agent_slug || t("chat:untitledSession");
 });
 const mobileTitle = computed(() => {
@@ -158,7 +144,9 @@ const mobileTitle = computed(() => {
 	if (view.value === "chat") return headerTitle.value;
 	return currentAgent.value?.display_name ?? props.branding.productName;
 });
-const sessionUnavailable = computed(() => Boolean(chat.streamError.value) && chat.connection.value !== "reconnecting");
+const sessionUnavailable = computed(
+	() => revoked.value || (Boolean(chat.streamError.value) && chat.connection.value !== "reconnecting"),
+);
 /** 侧栏打开行实时状态：流式/审批/失败优先，刚完成标记只属于当前停留的会话。 */
 const activeStatus = computed(() => {
 	if (sessionUnavailable.value) return undefined;
@@ -190,23 +178,6 @@ function distrustSessions(sessions: SessionSummary[]): SessionSummary[] {
 			: session,
 	);
 }
-/**
- * 后端会话检索：防抖、游标分页与取消都归 useSessionSearch（与 React 同一控制器）。
- * 目录每页只取 10 条且分组按需展开，只做本地过滤会搜不到未加载的历史会话。
- */
-const searchResults = useSessionSearch(search, { client: props.client });
-function refreshAccess() {
-	agents.reload();
-	void directory.reload();
-	if (search.value.trim()) searchResults.retry();
-	void sessionDetails.reload();
-}
-watch(streamRevoked, (value) => {
-	if (value && sessionId.value) {
-		revokedSessionId.value = sessionId.value;
-		refreshAccess();
-	}
-});
 /** 防抖未落地时折叠成 loading 且不展示上一轮结果；行状态沿用目录口径清洗。 */
 const searchPage = computed<SessionSidebarPage | null>(() => {
 	if (!search.value.trim()) return null;
@@ -918,8 +889,8 @@ function stopChat() {
 				:on-recovered="() => (quotaError = null)"
 				:on-open-usage="() => navigate({ view: 'usage' })"
 			/>
-			<EmptyState v-if="sessionId && (revoked || sessionDetails.snapshot.value.error)"
-				:title="revoked ? t('chat:access.unavailable') : (sessionDetails.snapshot.value.error ?? '')" />
+			<EmptyState v-if="sessionId && (revoked || detailError)"
+				:title="revoked ? t('chat:access.unavailable') : (detailError ?? '')" />
 			<EmptyState v-else-if="sessionId && !sessionDetail" :title="t('common:loading')" loading />
 			<div v-else-if="!sessionId && agents.error.value" class="p-6">
 				<ErrorState :message="agents.error.value" :on-retry="agents.reload" />

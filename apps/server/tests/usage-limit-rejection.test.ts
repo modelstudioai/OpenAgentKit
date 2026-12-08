@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SessionEvent } from "@openagentkit/sdk/protocol";
+import { KitError, type SessionEvent } from "@openagentkit/sdk/protocol";
 import { setDefaultFetch } from "@openagentpack/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GatewaySessionInfo } from "../src/gateway/types.ts";
@@ -345,7 +345,7 @@ describe("明确拒绝与未知发送结果的恢复边界（合成 HTTP，不�
 		expect((await f.store.agentTotals(entryId(f.db)!, "2026-10")).tokens).toBe(100);
 	});
 
-	it("允许审批被明确拒绝后仍可人工重试，不被审批缓存或月度账本改写为未知", async () => {
+	it("允许审批在 Provider 提交前权限不足或被 Provider 明确拒绝后仍可人工重试", async () => {
 		const f = await setup();
 		const request: SessionEvent = {
 			event_id: "approval",
@@ -372,9 +372,18 @@ describe("明确拒绝与未知发送结果的恢复边界（合成 HTTP，不�
 			f.gateway,
 			new SessionHistoryService(f.gateway),
 			createEventBufferRegistry(),
-			(id, decision, send) => f.service.runApproval(id, decision, send),
+			(id, decision, send, authorize) => f.service.runApproval(id, decision, send, authorize),
 		);
 		const decision = { batch_id: "batch", call_id: "call", result: "allow" as const };
+		const authorize = async () => {
+			if ((await f.store.request("s", "approval:batch:call"))?.status !== "sending") return;
+			expect(f.db.isTransaction).toBe(false);
+			throw new KitError("forbidden", "该会话仅可查看历史");
+		};
+		await expect(approvals.respond("s", decision, authorize)).rejects.toMatchObject({ code: "forbidden" });
+		expect(f.post).not.toHaveBeenCalled();
+		expect(await f.store.pending("member")).toEqual([]);
+
 		await expect(approvals.respond("s", decision)).rejects.toMatchObject({ details: { request_rejected: true } });
 		f.respond(200);
 		await expect(approvals.respond("s", decision)).resolves.toEqual({ event_ids: ["accepted-2"] });

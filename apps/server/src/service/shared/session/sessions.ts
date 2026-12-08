@@ -19,7 +19,7 @@ import { createEventBufferRegistry } from "../../../utils/event-buffer.ts";
 import { KIT_CONFIG, KIT_EVENT_BUFFERS, KIT_METRICS, KIT_PROVIDER_GATEWAY } from "../../../utils/injection-tokens.ts";
 import type { Metrics } from "../../../utils/metrics.ts";
 import { MemberUsageService } from "../member-usage.ts";
-import { UsageLimitService } from "../usage/usage-limits.ts";
+import { type RecordSendTurn, UsageLimitService } from "../usage/usage-limits.ts";
 import { SessionDeletionService } from "./session-deletion.ts";
 import { SessionHistoryService } from "./session-history.ts";
 import type { SessionDirectoryQuery } from "./session-index.ts";
@@ -169,13 +169,9 @@ export class SessionService {
 	async send(
 		sessionId: string,
 		input: GatewaySendInput & { attachments?: AttachmentRef[]; skills?: string[] },
-		beforeSend?: () => void | Promise<void>,
+		recordTurn?: RecordSendTurn,
 		authorize?: () => Promise<void>,
 	) {
-		const admit = async () => {
-			await authorize?.();
-			await beforeSend?.();
-		};
 		return this.mutations.run(sessionId, () =>
 			this.streams.use(sessionId, async () => {
 				await authorize?.();
@@ -207,7 +203,7 @@ export class SessionService {
 				const result = await this.sendWithMounts(
 					sessionId,
 					mounts,
-					() => this.usageLimits.runSend(sessionId, sendInput, admit, send),
+					() => this.usageLimits.runSend(sessionId, sendInput, recordTurn, send, authorize),
 					bound,
 					authorize,
 				);

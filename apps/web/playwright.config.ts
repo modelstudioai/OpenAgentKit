@@ -20,6 +20,7 @@ export default defineConfig({
 		"**/member-usage.spec.ts",
 		"**/member-usage-flow.spec.ts",
 		"**/usage-limits.spec.ts",
+		"**/agent-access.experience.spec.ts",
 		"**/attachment-retry.experience.spec.ts",
 		"**/desktop-host.experience.spec.ts",
 		"**/quota-banner.experience.spec.ts",
