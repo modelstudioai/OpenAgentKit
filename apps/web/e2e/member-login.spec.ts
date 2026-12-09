@@ -142,8 +142,7 @@ test("成员登录：A/B 的会话、草稿、附件与用量隔离，刷新恢�
 	await page.goto(experienceUrl({ agent: slug }));
 	await expect(page.getByRole("heading", { name: "成员登录", exact: true })).toBeVisible();
 	const enterpriseLogin = page.getByRole("button", { name: "企业登录", exact: true });
-	if (process.env.KIT_E2E_MEMBER_AUTH_MODE === "member") await expect(enterpriseLogin).toHaveCount(0);
-	else await expect(enterpriseLogin).toBeVisible();
+	await expect(enterpriseLogin).toBeVisible();
 	await expect(page.getByRole("button", { name: /^(密码)?登录$/ })).toBeVisible();
 	await expect(page.getByLabel("消息输入")).toHaveCount(0);
 	expect((await request.get("/api/kit/sessions")).status()).toBe(401);

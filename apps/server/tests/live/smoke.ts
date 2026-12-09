@@ -5,6 +5,7 @@
  * 运行：KIT_LIVE=1 pnpm --filter @openagentpack/kit-server exec tsx tests/live/smoke.ts
  * 规则（AGENTS.md「真实 Cloud 验证」）：唯一前缀 + metadata、结束清理、不输出凭据。
  */
+import assert from "node:assert/strict";
 import { join } from "node:path";
 import {
 	archiveCloudAgent,
@@ -26,8 +27,9 @@ import {
 	syncProjectResourcesWithStateBackend,
 } from "@openagentpack/sdk";
 import { sanitizeSessionEvent } from "@openagentpack/sdk/session-events";
-import { loadConfig, redactSecrets } from "../../src/config.ts";
+import { redactSecrets } from "../../src/config.ts";
 import { createSdkGateway } from "../../src/module/gateways.ts";
+import { testConfig } from "../helpers/config.ts";
 
 const PREFIX =
 	process.env.KIT_LIVE_PREFIX ??
@@ -38,7 +40,7 @@ const PREFIX =
 const AGENT_KEY = `${PREFIX}-smoke`;
 
 async function buildRuntimeInput(): Promise<BackendRuntimeInput> {
-	const config = loadConfig({ ...process.env, KIT_GATEWAY: "sdk", KIT_AUTH_MODE: "anonymous" });
+	const config = testConfig({ ...process.env, KIT_GATEWAY: "sdk" });
 	if (!config.bailian) throw new Error("缺少 BAILIAN 凭据");
 	const providerConfig: Record<string, unknown> = { api_key: config.bailian.apiKey };
 	if (config.bailian.baseUrl) providerConfig.base_url = config.bailian.baseUrl;
@@ -182,7 +184,7 @@ async function verifySessionLifecycle(
 	if (!echoedText)
 		console.warn("[live] ⚠️ agent 未回显 marker：挂载成立，但该临时 Agent 可能没有文件读取工具（软断言）");
 
-	await gateway.archiveSession(created.session_id);
+	assert.equal(await gateway.archiveSession(created.session_id), "archived", "临时会话在归档时已不存在");
 	console.warn("[live] file session archived");
 	try {
 		await gateway.deleteSession(created.session_id);
@@ -253,7 +255,7 @@ async function main() {
 	if (!result.types.has("message")) throw new Error("live: 未收到 message 事件");
 	if ((result.types.get("session_status") ?? 0) < 1) throw new Error("live: 未收到 session_status（turn 未收敛）");
 
-	const liveConfig = loadConfig({ ...process.env, KIT_GATEWAY: "sdk", KIT_AUTH_MODE: "anonymous" });
+	const liveConfig = testConfig({ ...process.env, KIT_GATEWAY: "sdk" });
 	if (!liveConfig.bailian) throw new Error("live: 缺少 BAILIAN 凭据");
 	const lifecycle = await verifySessionLifecycle(input, createSdkGateway(liveConfig.bailian));
 	console.warn(

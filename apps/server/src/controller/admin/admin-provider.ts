@@ -7,6 +7,7 @@ import { ProviderAdminService } from "../../service/admin/provider-admin.ts";
 import { adminErrors as errors } from "./admin-schemas.ts";
 
 const getRemoteAgentsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/remote/agents",
 	tags: ["admin"],
@@ -33,6 +34,7 @@ const getRemoteAgentsRoute = defineRoute({
 });
 
 const getRemoteEnvironmentsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/remote/environments",
 	tags: ["admin"],

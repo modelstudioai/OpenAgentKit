@@ -90,8 +90,8 @@ Mock 提供 `assistant（agent_mock_assistant）` 等远端候选智能体：流
 Kit 本地库，不在百炼建账号；当前无自助注册、重置或停用。成员绑定 Keycloak 账号后也可选择「企业登录」。*
 
 **登录体验页**：打开 http://localhost:5173 ，用 `demo-member` + 初始密码登录。
-新会话空闲 12 小时或登录满 7 天时过期（刷新可用 Kit Cookie 恢复）；切换成员会清空页面旧数据；
-网络失败只重试、不自动降级匿名（匿名演示需显式 `KIT_AUTH_MODE=anonymous`）。
+新会话空闲 12 小时或登录满 7 天时过期，刷新可用 Kit Cookie 恢复。切换成员会清空页面旧数据。
+网络失败时可重试恢复登录状态。
 
 ![体验页成员登录：使用管理员创建的本地账号](/shots/local-demo/08-member-login.png)
 

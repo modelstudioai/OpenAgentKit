@@ -23,6 +23,7 @@ import {
 	type TurnPhase,
 	transportPosition,
 } from "./projection.ts";
+import type { ProviderTurn } from "./provider-turn.ts";
 
 export type { TurnPhase } from "./projection.ts";
 export type ConnectionState = "disconnected" | "connecting" | "connected" | "reconnecting";
@@ -35,6 +36,8 @@ export interface SessionStoreOptions {
 export interface SessionSnapshot {
 	sessionId: string | null;
 	providerStatus: string | null;
+	/** 主会话最新一轮的 Provider 执行证据，与 UI 的乐观相位独立。 */
+	providerTurn?: ProviderTurn | null;
 	turnRunning: boolean;
 	phase: TurnPhase;
 	connection: ConnectionState;
@@ -52,6 +55,7 @@ function empty(sessionId: string | null): SessionSnapshot {
 	return {
 		sessionId,
 		providerStatus: null,
+		providerTurn: null,
 		turnRunning: false,
 		phase: "idle",
 		connection: "disconnected",

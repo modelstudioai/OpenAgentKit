@@ -6,6 +6,7 @@ import { ResourceDraftService } from "../../service/admin/resource-draft/resourc
 import { adminErrors as errors } from "./admin-schemas.ts";
 
 const getOperationsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/operations",
 	tags: ["admin"],

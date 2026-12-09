@@ -1,25 +1,52 @@
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import type { Server } from "node:http";
+import { get, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import type { KitServices } from "../src/app-env.ts";
 import { loadConfig } from "../src/config.ts";
+import { KitRequest } from "../src/http/request.ts";
+import { controllerContracts } from "../src/http/routes.ts";
+import { routeControllers } from "../src/module/http-controllers.ts";
 import { BrandingService } from "../src/service/shared/branding.ts";
 import { OperationService } from "../src/service/shared/operations.ts";
 import { SessionIndexService } from "../src/service/shared/session/session-index.ts";
 import { SessionService } from "../src/service/shared/session/sessions.ts";
 import { KIT_SERVICES } from "../src/utils/injection-tokens.ts";
+import { testConfig } from "./helpers/config.ts";
 import { connectSessionStream, verifySse } from "./helpers/session-http.ts";
+
+it("拒绝匿名、单一登录以及缺少 Keycloak Realm 的启动配置", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "kit-auth-mode-"));
+	try {
+		const env = {
+			KIT_GATEWAY: "mock",
+			KIT_DATA_DIR: directory,
+			KIT_OIDC_ISSUER: "https://sso.example.test/realms/kit",
+			KIT_OIDC_CLIENT_ID: "kit-web",
+			KIT_OIDC_AUDIENCE: "kit-api",
+		};
+		expect(() => loadConfig({ ...env, KIT_AUTH_MODE: "anonymous" })).toThrow("KIT_AUTH_MODE 无效");
+		expect(() => loadConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory, KIT_KEYCLOAK_ENABLED: "false" })).toThrow(
+			"KIT_OIDC_ISSUER、KIT_OIDC_CLIENT_ID 和 KIT_OIDC_AUDIENCE 必须一起配置",
+		);
+		const config = loadConfig(env);
+		for (const override of [{ authMode: "anonymous" }, { authMode: "member" }, { passwordLogin: false }]) {
+			const invalidConfig = { ...config, ...override } as unknown as typeof config;
+			await expect(createApp(invalidConfig)).rejects.toThrow("员工端必须同时启用企业登录和密码登录");
+		}
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
 
 it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块上传限额", async () => {
 	const directory = await mkdtemp(join(tmpdir(), "kit-nest-runtime-"));
 	try {
-		const config = loadConfig({
+		const config = testConfig({
 			KIT_GATEWAY: "mock",
-			KIT_AUTH_MODE: "member",
 			KIT_DB_DRIVER: "sqlite",
 			KIT_DATA_DIR: directory,
 			KIT_UPLOAD_MAX_BYTES: "8",
@@ -39,9 +66,27 @@ it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块�
 			expect(services.runner).toBe(services.operations);
 			expect(app.get(BrandingService).records).toBe(services.branding);
 
-			const health = await fetch(`${origin}/healthz`);
-			expect(health.status).toBe(200);
-			expect(await health.json()).toMatchObject({ ok: true, gateway: "mock" });
+			const healthReply = vi.spyOn(KitRequest.prototype, "json");
+			try {
+				const health = await fetch(`${origin}/healthz`);
+				expect(health.status).toBe(200);
+				expect(await health.json()).toMatchObject({ ok: true, gateway: "mock" });
+				const forwarded = await new Promise<number | undefined>((resolve, reject) => {
+					get(origin, { path: `${origin}/healthz` }, (response) => {
+						response
+							.on("error", reject)
+							.on("end", () => resolve(response.statusCode))
+							.resume();
+					}).on("error", reject);
+				});
+				expect(forwarded).toBe(200);
+				const observed = healthReply.mock.contexts.map((request) =>
+					request instanceof KitRequest ? request.path : undefined,
+				);
+				expect(observed).toEqual(["/healthz", "/healthz"]);
+			} finally {
+				healthReply.mockRestore();
+			}
 
 			const baseline = JSON.parse(await readFile("openapi.json", "utf8")) as {
 				paths: Record<string, Record<string, unknown>>;
@@ -60,9 +105,14 @@ it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块�
 			const expected = Object.entries(baseline.paths).flatMap(([path, methods]) =>
 				Object.keys(methods).map((method) => `${method} ${path.replaceAll(/\{([^}]+)\}/g, ":$1")}`),
 			);
-			expect(Object.keys(baseline.paths)).toHaveLength(136);
-			expect(expected).toHaveLength(168);
+			expect(Object.keys(baseline.paths)).toHaveLength(143);
+			expect(expected).toHaveLength(175);
 			expect(expected.filter((operation) => !active.has(operation))).toEqual([]);
+			const contracts = controllerContracts(routeControllers);
+			expect(contracts).toHaveLength(expected.length);
+			for (const { method, path, access } of contracts) {
+				expect(["public", "member", "admin"], `${method} ${path}`).toContain(access?.kind);
+			}
 
 			const credentials = { username: "nest-runtime", password: `Kit1!${randomBytes(18).toString("base64url")}` };
 			await services.members.create(
@@ -71,6 +121,11 @@ it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块�
 			);
 			const primary = await services.memberAuth.login(credentials);
 			const observer = await services.memberAuth.login(credentials);
+			const member = await fetch(`${origin}/api/admin/members`, {
+				headers: { authorization: `Bearer ${primary.sessionToken}` },
+			});
+			expect(member.status).toBe(403);
+			expect(await member.json()).toMatchObject({ error: { code: "forbidden" } });
 			const session = await services.sessions.create({
 				subjectId: primary.view.member.member_id,
 				agentSlug: "assistant",

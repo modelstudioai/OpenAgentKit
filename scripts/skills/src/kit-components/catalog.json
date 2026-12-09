@@ -213,6 +213,13 @@
 		]
 	},
 	{
+		"name": "Toast",
+		"export": "Toast",
+		"description": "展示自动关闭的成功提示。",
+		"doc": "packages/chat-ui/src/components/toast/README.md",
+		"example": "examples/general.tsx"
+	},
+	{
 		"name": "EmptyState",
 		"export": "EmptyState",
 		"description": "显示带标题和可选提示的空态。",

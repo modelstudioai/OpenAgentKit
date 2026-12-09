@@ -19,6 +19,7 @@ import { defineRoute, KitInput, KitRoute } from "../../http/routes.ts";
 import { z } from "../../http/schemas.ts";
 import { streamResponse } from "../../http/sse.ts";
 import { ResourceDraftService } from "../../service/admin/resource-draft/resource-drafts.ts";
+import { AdminSessionService } from "../../service/shared/admin-session.ts";
 
 const errorBody = z.object({
 	error: z.object({ code: z.string(), message: z.string(), retryable: z.boolean().optional() }),
@@ -41,6 +42,7 @@ const execBody = z.object({ plan_id: z.string().min(1), confirm_token: z.string(
 const basePath = "/api/admin/resource-drafts/{name}/resources";
 
 const getResourceDraftsByNameResourcesRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: `${basePath}`,
 	tags: ["admin-resource-draft"],
@@ -57,6 +59,7 @@ const getResourceDraftsByNameResourcesRoute = defineRoute({
 });
 
 const getResourceDraftsByNameResourcesDeclarationsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: `${basePath}/declarations`,
 	tags: ["admin-resource-draft"],
@@ -75,6 +78,7 @@ const getResourceDraftsByNameResourcesDeclarationsRoute = defineRoute({
 });
 
 const getResourceDraftsByNameResourcesDeclarationsByTypeByIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: `${basePath}/declarations/{type}/{id}`,
 	tags: ["admin-resource-draft"],
@@ -91,6 +95,7 @@ const getResourceDraftsByNameResourcesDeclarationsByTypeByIdRoute = defineRoute(
 });
 
 const postResourceDraftsByNameResourcesValidateRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: `${basePath}/validate`,
 	tags: ["admin-resource-draft"],
@@ -109,6 +114,7 @@ const postResourceDraftsByNameResourcesValidateRoute = defineRoute({
 });
 
 const postResourceDraftsByNameResourcesPlanRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: `${basePath}/plan`,
 	tags: ["admin-resource-draft"],
@@ -135,6 +141,7 @@ const postResourceDraftsByNameResourcesPlanRoute = defineRoute({
 });
 
 const postResourceDraftsByNameResourcesPublishRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: `${basePath}/publish`,
 	tags: ["admin-resource-draft"],
@@ -149,6 +156,7 @@ const postResourceDraftsByNameResourcesPublishRoute = defineRoute({
 });
 
 const postResourceDraftsByNameResourcesDeclarationsByTypeByIdPreviewRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: `${basePath}/declarations/{type}/{id}/preview`,
 	tags: ["admin-resource-draft"],
@@ -166,6 +174,7 @@ const postResourceDraftsByNameResourcesDeclarationsByTypeByIdPreviewRoute = defi
 });
 
 const putResourceDraftsByNameResourcesDeclarationsByTypeByIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "put",
 	path: `${basePath}/declarations/{type}/{id}`,
 	tags: ["admin-resource-draft"],
@@ -183,6 +192,7 @@ const putResourceDraftsByNameResourcesDeclarationsByTypeByIdRoute = defineRoute(
 });
 
 const deleteResourceDraftsByNameResourcesDeclarationsByTypeByIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "delete",
 	path: `${basePath}/declarations/{type}/{id}`,
 	tags: ["admin-resource-draft"],
@@ -200,6 +210,7 @@ const deleteResourceDraftsByNameResourcesDeclarationsByTypeByIdRoute = defineRou
 });
 
 const getOperationsByOperationIdEventsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/operations/{operationId}/events",
 	tags: ["admin"],
@@ -214,6 +225,7 @@ const getOperationsByOperationIdEventsRoute = defineRoute({
 });
 
 const getOperationsByOperationIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/operations/{operationId}",
 	tags: ["admin"],
@@ -226,7 +238,10 @@ const getOperationsByOperationIdRoute = defineRoute({
 
 @Controller()
 export class AdminDraftResourcesController {
-	constructor(@Inject(ResourceDraftService) private readonly resourceDrafts: ResourceDraftService) {}
+	constructor(
+		@Inject(ResourceDraftService) private readonly resourceDrafts: ResourceDraftService,
+		@Inject(AdminSessionService) private readonly adminSessions: AdminSessionService,
+	) {}
 
 	/**
 	 * 读取批次修订号、智能体与环境清单，以及正在执行的变更。
@@ -396,47 +411,58 @@ export class AdminDraftResourcesController {
 		const operationId = request.pathParam("operationId");
 		const { resourceDrafts } = this;
 		if (!(await resourceDrafts.getOperation(operationId))) throw new KitError("not_found", "operation 不存在");
-		return streamResponse(request.signal, async (stream) => {
-			const signal = request.signal;
-			let unsubscribe: (() => void) | undefined;
-			let onAbort: (() => void) | undefined;
-			try {
-				await new Promise<void>((resolve, reject) => {
-					let terminal = false;
-					const publish = async (view: OperationView) => {
-						if (terminal || signal.aborted) return;
-						const done = ["succeeded", "failed", "cancelled"].includes(view.status);
-						terminal = done;
-						await stream.write(encodeFrame({ type: "operation", data: view as OperationProgress }));
-						if (done) {
-							await stream.write(
-								encodeFrame({
-									type: "done",
-									data: {
-										session_id: operationId,
-										status: view.status,
-										last_event_id: null,
-										reason: "operation_closed",
-									},
-								}),
-							);
-							resolve();
-						}
-					};
-					unsubscribe = resourceDrafts.subscribeOperation(
-						operationId,
-						(view) => void publish(view).catch(reject),
-						reject,
-					);
-					onAbort = resolve;
-					signal.addEventListener("abort", onAbort, { once: true });
-					if (signal.aborted) return resolve();
-				});
-			} finally {
-				unsubscribe?.();
-				if (onAbort) signal.removeEventListener("abort", onAbort);
-			}
-		});
+		const grant = await this.adminSessions.bindStream(request.adminSession);
+		const signal = AbortSignal.any([request.signal, grant.signal]);
+		return streamResponse(
+			signal,
+			async (stream) => {
+				let unsubscribe: (() => void) | undefined;
+				let onAbort: (() => void) | undefined;
+				try {
+					await new Promise<void>((resolve, reject) => {
+						let terminal = false;
+						let sending = Promise.resolve();
+						const publish = async (view: OperationView) => {
+							if (terminal || signal.aborted) return;
+							const done = ["succeeded", "failed", "cancelled"].includes(view.status);
+							terminal = done;
+							await grant.assertActive();
+							if (signal.aborted) return;
+							await stream.write(encodeFrame({ type: "operation", data: view as OperationProgress }));
+							if (done) {
+								await stream.write(
+									encodeFrame({
+										type: "done",
+										data: {
+											session_id: operationId,
+											status: view.status,
+											last_event_id: null,
+											reason: "operation_closed",
+										},
+									}),
+								);
+								resolve();
+							}
+						};
+						unsubscribe = resourceDrafts.subscribeOperation(
+							operationId,
+							(view) => {
+								sending = sending.then(() => publish(view));
+								void sending.catch(reject);
+							},
+							reject,
+						);
+						onAbort = resolve;
+						signal.addEventListener("abort", onAbort, { once: true });
+						if (signal.aborted) return resolve();
+					});
+				} finally {
+					unsubscribe?.();
+					if (onAbort) signal.removeEventListener("abort", onAbort);
+				}
+			},
+			() => grant.close(),
+		);
 	}
 
 	/**

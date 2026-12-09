@@ -1,6 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import type { AuditLogsPage, AuditLogsQuery, AuditLogView } from "@openagentkit/sdk/protocol";
-import { In } from "typeorm";
+import { type EntityManager, IsNull } from "typeorm";
+import { KitAdminLegacySubjectsEntity } from "../../entity/tables/kit-admin-legacy-subjects.entity.ts";
 import { KitAuditEntity } from "../../entity/tables/kit-audit.entity.ts";
 import { StoreDatabase } from "../../store/database.ts";
 
@@ -35,6 +36,14 @@ export class AuditService {
 			}),
 		);
 	}
+
+	async hasLegacyOidcUnbinds() {
+		// 旧版删除绑定，解绑审计的 detail 为空。
+		return this.db.read((manager) =>
+			manager.existsBy(KitAuditEntity, { action: "members.oidc.unbind", detail: IsNull() }),
+		);
+	}
+
 	async list(options: Partial<AuditLogsQuery> = {}) {
 		return (await this.db.read((manager) =>
 			manager.find(KitAuditEntity, {
@@ -44,15 +53,38 @@ export class AuditService {
 			}),
 		)) as AuditLogView[];
 	}
-	async page(subject: string, options: AuditLogsQuery): Promise<AuditLogsPage> {
-		const [rows, total] = await this.db.read((manager) =>
-			manager.findAndCount(KitAuditEntity, {
-				where: { subject, action: In(agentActions) },
-				order: { id: "DESC" },
-				take: options.limit,
-				skip: options.offset,
-			}),
+
+	private visibleEntries(manager: EntityManager) {
+		return manager
+			.createQueryBuilder(KitAuditEntity, "audit")
+			.where("audit.action IN (:...actions)", { actions: agentActions });
+	}
+
+	async migrationScope(subject: string) {
+		const row = await this.db.read((manager) =>
+			this.visibleEntries(manager)
+				.select("MAX(audit.id)", "through_id")
+				.addSelect("COUNT(*)", "total")
+				.andWhere("audit.subject = :subject", { subject })
+				.getRawOne<{ through_id: number | string | null; total: number | string }>(),
 		);
+		return { auditThrough: Number(row?.through_id ?? 0), auditCount: Number(row?.total ?? 0) };
+	}
+
+	async page(subject: string, options: AuditLogsQuery): Promise<AuditLogsPage> {
+		const [rows, total] = await this.db.read((manager) => {
+			const legacy = manager
+				.createQueryBuilder(KitAdminLegacySubjectsEntity, "legacy")
+				.select("1")
+				.where("legacy.admin_subject = :subject AND legacy.legacy_subject = audit.subject")
+				.andWhere("audit.id <= legacy.audit_through_id");
+			return this.visibleEntries(manager)
+				.andWhere(`(audit.subject = :subject OR EXISTS (${legacy.getQuery()}))`, { subject })
+				.orderBy("audit.id", "DESC")
+				.skip(options.offset)
+				.take(options.limit)
+				.getManyAndCount();
+		});
 		return { data: rows as AuditLogView[], total };
 	}
 }

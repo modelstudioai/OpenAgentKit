@@ -5,7 +5,16 @@ import { getRequest, type KitRequest } from "./request.ts";
 
 const contractKey = Symbol("kit-http-contract");
 
-export type RouteContract = Omit<RouteConfig, "method"> & { method: keyof typeof method; hide?: boolean };
+export type RouteAccess =
+	| { kind: "public" }
+	| { kind: "member"; session?: "restore" | "activity" }
+	| { kind: "admin"; session?: "restore" | "logout" };
+
+export type RouteContract = Omit<RouteConfig, "method"> & {
+	method: keyof typeof method;
+	access: RouteAccess;
+	hide?: boolean;
+};
 export type InvalidInputHandler = (result: { success: false; error: z.ZodError }) => void;
 
 export function defineRoute<const Route extends RouteContract>(route: Route): Route {

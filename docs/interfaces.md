@@ -17,17 +17,17 @@
 
 - 所有响应 `{ data }` 或 `{ error: { code, message, details? } }`；分页统一
   `{ data, next_page_token }`，cursor 是**不透明字符串**，不得转成数字页码。
-- 数据面 `/api/kit/*` 走终端用户 Identity（`subjectId`），控制面 `/api/admin/*` 走
-  管理员令牌。受保护的业务 API 校验 Kit 密码登录签发的成员 Bearer 或已绑定的 Keycloak access token。
-  缺少凭据或 Bearer 无效返回 401。
+- Kit 路由声明公开、成员或管理访问权限，由全局 Guard 按实际命中的接口校验身份。
+  数据面业务使用 `member` 会话，控制面业务使用 `admin` 会话或管理 Bearer。
+  会话凭据缺失或过期返回 401。管理 Bearer 无效或已停用时返回 403。
 - Session 消息发送、stream 与审批 GET/POST 要求 `x-kit-protocol-version: 3.0.0`（接受 3.x），
   缺失或混版返回 409。`after` 是 Kit 传输游标，与 Provider `event_id/after_id` 分离。
 - 时间戳一律 ISO-8601 UTC。ID 一律透传 Provider 原值，kit 不自造 ID（除 catalog /
   operation / plan 这类 kit 自有对象）。
-- **管理端身份与角色**：`ADMIN_TOKEN`（恒为 `admin`）+ `KIT_ADMIN_TOKENS="<token>:<role>,…"`
-  （role ∈ `admin|auditor`）。`auditor` 是**只读**角色：只能 `GET/HEAD/OPTIONS`，任何写方法
-  在中间件层就被拒（`403 forbidden`），因此新增路由不可能漏掉这条规则。审计里记的主体是
-  令牌指纹 `admin:<role>:<sha256前8位>`，不落令牌原文。
+- **管理端身份与令牌**。`ADMIN_TOKEN` 优先，`KIT_ADMIN_TOKENS` 按逗号追加裸令牌或 `<token>:admin`。
+  同一令牌按首次配置生效。升级前以 `<token>:auditor` 生效的令牌停用，即使后面有同令牌的管理员条目。
+  管理端身份响应的 `role` 固定为 `admin`。审计保存令牌指纹 `admin:admin:<sha256前8位>`，
+  历史记录保留原主体标识。
   Console 按规范化 `apiBaseUrl`（含路径前缀）保存令牌；配置或 `?api=` 改变目标时，
   不得向新后端发送其他目标的已存令牌。
 - **限流**：按 `subjectId` 的令牌桶（`KIT_RATE_LIMIT_RPS` 默认 20、`KIT_RATE_LIMIT_BURST`
@@ -49,7 +49,7 @@
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
 | `health` | `GET /healthz` | 存活与 gateway 模式（`sdk` / `mock`） | ✅ |
-| `config.get` | `GET /api/config` | 运行时公开配置 `apiBaseUrl`、`protocolVersion`、`auth`、能力开关及 `branding: {productName, logoUrl?}`。认证字段见下文。品牌由管理端保存，上传 Logo 的 `logoUrl` 指向 `/api/branding/logo?v=<hash>`。**所有端启动必读，禁止假设同源** | ✅ |
+| `config.get` | `GET /api/config` | 运行时公开配置 `apiBaseUrl`、`protocolVersion`、`auth`、可选的 `adminAuth`、能力开关及 `branding: {productName, logoUrl?}`。品牌由管理端保存，上传 Logo 的 `logoUrl` 指向 `/api/branding/logo?v=<hash>`。**所有端启动必读，禁止假设同源** | ✅ |
 | `branding.logo` | `GET /api/branding/logo` | 公开读取管理端上传的 Logo 二进制；响应 Content-Type 为图片类型，CSP sandbox 隔离同源权限并禁止脚本及外部资源（允许 SVG 内联样式），设置 nosniff；hash 查询参数用于缓存破坏，长缓存 immutable；不存在返回 404；不参与身份与限流 | ✅ |
 | `auth.login` | `POST /api/kit/auth/login` | `{username,password}` → `{data:{access_token,token_type: Bearer,expires_at,member}}`；网页带 `X-Kit-Session: cookie` 时设置 HttpOnly Cookie 并返回成员身份、有效期和公开的 `session_id`。仅本地密码成员可登录，错误凭据返回 401，登录限流返回 429。禁止缓存 | ✅ |
 | `auth.logout` | `POST /api/kit/auth/logout` | 撤销请求携带的令牌在 Kit 的访问权并关闭对应 SSE，幂等 204。已过期令牌也可退出。Keycloak 会话继续有效 | ✅ |
@@ -58,28 +58,27 @@
 
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
-| `auth.me` | `GET /api/kit/auth/me` | 恢复当前身份 `{data:{identity,member?,expires_at?}}`。密码和 OIDC 登录返回公开成员资料与有效期。兼容外部 JWT 返回 identity。Cookie 模式另返回公开会话标识。无效、过期或已撤销会话为 401 | ✅ |
+| `auth.me` | `GET /api/kit/auth/me` | 使用 Kit 会话恢复当前身份 `{data:{identity,member,expires_at}}`。Cookie 模式另返回公开会话标识。无效、过期或已撤销会话为 401 | ✅ |
 | `auth.exchangeOidc` | `POST /api/kit/auth/oidc/exchange` | 公开客户端模式验证 Keycloak access token 并兑换 Kit 会话，Cookie 与 Bearer 两种响应同登录接口。首次未绑定返回 403 | ✅ |
-| `auth.startOidc` | `POST /api/kit/auth/oidc/start` | 机密客户端网页提交 `{redirect_uri}`，成功返回 `{data:{authorization_url,state}}` 并设置临时 HttpOnly Cookie。地址须与该网页来源及服务端登记值匹配。兼容旧服务仅在授权 URL 提供 `state` | ✅ |
+| `auth.startOidc` | `POST /api/kit/auth/oidc/start` | 机密客户端网页提交 `{redirect_uri}`，成功返回 `{data:{authorization_url,state}}` 并设置临时 HttpOnly Cookie。通过 `prompt=login` 要求 Keycloak 重新验证。地址须与该网页来源及服务端登记值匹配。兼容旧服务仅在授权 URL 提供 `state` | ✅ |
 | `auth.completeOidc` | `POST /api/kit/auth/oidc/complete` | 同一浏览器提交 `{redirect_uri,state,code}`。已绑定返回 `{data:{status:"authenticated",session}}` 并设置 Kit 会话 Cookie；首次登录返回 `{data:{status:"onboarding",expires_at}}` | ✅ |
 | `auth.cancelOidc` | `POST /api/kit/auth/oidc/cancel` | 同一浏览器提交 `{state}` 放弃该机密登录流程，清理临时 Cookie，返回 204 | ✅ |
 | `auth.activity` | `POST /api/kit/auth/activity` | 已登录网页提交前台活动，返回更新后的会话有效期与身份 | ✅ |
 | `auth.completeOidcOnboarding` | `POST /api/kit/auth/oidc/onboarding` | 使用当前 Keycloak Bearer。传 `{action:"bind",username,password}` 验证已有成员，或传 `{action:"skip"}` 创建仅 SSO 成员。成功返回身份、成员和企业令牌有效期，客户端随后发起兑换。绑定冲突 409，验密限流 429 | ✅ |
 | `auth.completeConfidentialOidcOnboarding` | `POST /api/kit/auth/oidc/onboarding` | 机密客户端在相同操作体中附加 `state`，凭临时 Cookie 完成待绑定身份并签发 Kit Cookie，响应为登录会话视图 | ✅ |
 
-- 配置 Keycloak 时默认启用企业和密码登录。未配置的独立服务默认使用成员密码登录。macOS / Linux 的开发入口可自动启用本地 OIDC。
-  体验页配置缺少 auth 时按必须登录处理。
-- `KIT_KEYCLOAK_ENABLED=false` 关闭 Keycloak 接入。配置为 `oidc` 的部署按 `member` 模式启动，
-  `auth.oidc` 省略，Console 停用企业绑定。
-- 当前服务返回 `passwordLogin: true`。`oidc` 模式还提供 `auth.oidc: { issuer, clientId }`，
+- Kit Server 固定同时启用企业登录和 Kit 密码登录。启动需要完整的 Keycloak Realm 配置，macOS / Linux 的开发入口可自动准备本地 Realm。
+- 旧开关 `KIT_KEYCLOAK_ENABLED` 和 `KIT_OIDC_PASSWORD_LOGIN` 已退役。历史配置 `KIT_AUTH_MODE=member` 按 `oidc` 运行，设置 `anonymous` 时服务拒绝启动。
+- 服务端固定返回 `auth.mode: "oidc"`、`auth.passwordLogin: true` 和 `auth.oidc: { issuer, clientId }`。体验页启动时校验此合同。
   机密客户端额外提供 `auth.oidc.clientType: "confidential"`。该字段省略时，体验页使用公开客户端流程。
-  员工首次企业登录时可绑定已有 Kit 账号，点击「跳过」则自动创建仅支持 SSO 的成员。
+  允许自助入驻时，员工首次企业登录可绑定已有 Kit 账号，点击「跳过」则创建仅支持 SSO 的成员。
 - `auth.oidc.adminUsersUrl` 是当前 Keycloak Realm 用户管理页的完整链接。Server 默认按 issuer 生成，
   可用 `KIT_KEYCLOAK_USERS_URL` 覆盖。Console 创建用户页的链接和成员列表的「企业登录详情」
   均原样打开该地址。后端省略 `adminUsersUrl` 时，成员列表仍可展示已配置 Realm 的绑定状态。
 - 公开客户端登录兑换和首次绑定接收为员工端客户端和 Kit API 签发的 Keycloak access token。成员业务 API 通过 Kit 会话授权。
   已验证但尚未入驻的企业身份返回 403，`details.reason = oidc_onboarding_required`。
-  此时员工可完成首次登录或退出。已解绑的企业身份仍返回 403，只能由管理员重新绑定。
+  此时员工可完成首次登录或退出。已解绑的企业身份返回 `403 member_not_bound`，只能由管理员重新绑定。
+  旧库有待核对的历史解绑时，未绑定身份的企业登录和自助入驻也返回 `403 member_not_bound`。
   首登绑定输错 Kit 密码返回 401 和 `error.message_key = serverErrors.invalidCredentials`，可留在弹窗重试。
   公钥暂时不可用返回可重试的 `502 provider_error`。后续登录按 `(iss, sub)` 恢复成员。
 - 机密网页的 start、complete、cancel 和首次绑定请求携带 `X-Kit-Session: cookie` 及可信网页来源。
@@ -119,8 +118,8 @@
 | `sessions.artifacts.list` | `GET /api/kit/sessions/:sessionId/artifacts` | Provider Files API 按 `scope_id=sessionId` 返回 Agent 生成物（PDF/TTF/TXT 等），归属校验（非本人 404）；返回 `{data:[{file_id,filename,content_type?,size?}]}`，不读事件正文。SSE 事件中的 `artifact` 仍由 Chat 投影展示，两者按 `file_id` 合并 | ✅ |
 | `sessions.update` | `PATCH /api/kit/sessions/:sessionId` | 改标题（本地索引 + Provider 同步） | ✅ |
 | `sessions.plan` | `POST /api/kit/sessions/:sessionId/plan` | `{ action: archive\|delete }` → `{ plan_id, confirm_token, destructive, expires_at, diff }`；会话级破坏性动作的第一段 | ✅ |
-| `sessions.archive` | `POST /api/kit/sessions/:sessionId/archive` | `{ plan_id, confirm_token }` → 归档；空令牌 400、伪造/重放令牌 428 | ✅ |
-| `sessions.delete` | `DELETE /api/kit/sessions/:sessionId` | `{ plan_id, confirm_token }` → 删除 Provider 会话 + 本地索引；同上闸门。真实本地成员的 experience 会话必须先确认执行结束并持久化用量快照，失败 409 提示重试；已删除快照继续计入成员统计 | ✅ |
+| `sessions.archive` | `POST /api/kit/sessions/:sessionId/archive` | `{ plan_id, confirm_token }` → `{data:{archived:true}}`。Provider 归档成功时更新本地状态；归档请求和随后查询的会话详情均返回 404 时清理本地索引、保留成员用量记录并返回成功。空令牌 400，目标不匹配及伪造/重放令牌 428 | ✅ |
+| `sessions.delete` | `DELETE /api/kit/sessions/:sessionId` | `{ plan_id, confirm_token }` → 确认后删除 Provider 会话及本地索引。Provider 会话详情明确返回 404 时清理本地索引并保留成员用量记录。远端仍存在的本地成员会话须先确认执行结束并保存用量快照，失败 409 提示重试。已删除会话及其已知用量继续计入成员统计 | ✅ |
 | `sessions.messages.send` | `POST /api/kit/sessions/:sessionId/messages` | `{ text, skills?, client_message_id?, attachments? }` → 发送并触发流式。会话关联的智能体已删除或 slug 无目录行（旧硬删孤儿）时 403 `forbidden`（会话保留只读，可回看历史）；下架未删不受影响。`skills` 为技能 token 授权名单（ADR-0016，从正文输入标记派生）：发送服务层在 mock/live 共用路径上把名单内技能名的 `/name` 输入标记转为协议 token `[使用 Skill:name]`（未授权名原样保留，无 skills 不改写），详见 `docs/protocol.md` 技能 token 节。`attachments` 非空时先经 SDK 公开 API 运行时挂载进 sandbox 再发送（发送失败自动卸载回滚；未就绪 409 `conflict` 可重试；非本人上传 404），详见 `docs/protocol.md`。订阅就绪及工具审批校验后，本地成员检查月度与日度 Token/执行时长，超限 403 `quota_exceeded`（月度 details 含 metric/month/limit/used/remaining/reset_at，日度含 period:"day"/day/reset_at，其余同），指标不可确认或上一轮未结束返回 409。随后记录 1 Turn；前置拒绝不写账本，成功受理的 `client_message_id` 重放不重复发送或计量 | ✅ |
 | `sessions.interrupt` | `POST /api/kit/sessions/:sessionId/interrupt` | 中断当前 Turn | ✅ |
 | `sessions.events.list` | `GET /api/kit/sessions/:sessionId/events` | 完整快照历史分页，`?after_id=&limit=&page_token=` | ✅ |
@@ -224,15 +223,49 @@ Plan/确认令牌绑定批次、主体、当前修订号与声明及上传内容
 
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
-| `admin.branding.get` | `GET /api/admin/branding` | 返回员工端品牌 `{productName, logoUrl?, updatedAt, updatedBy?}`；admin/auditor 可读 | ✅ |
-| `admin.branding.update` | `PUT /api/admin/branding` | 保存 `{productName, logoUrl?}`；名称 trim 后 1–60 字。`logoUrl` 为字符串时切换到本站路径/http(s) URL 并清除上传文件；为 `null` 时清除 Logo；省略时保持现有 Logo。auditor 禁写；保存后写入审计并立即反映到 `GET /api/config` | ✅ |
-| `admin.branding.logo` | `POST /api/admin/branding/logo` | multipart `file`；仅接受 PNG/JPEG/WebP/SVG，最大 512KB；存储二进制并清除外部 URL，返回 `BrandingView`，`logoUrl` 指向 `/api/branding/logo?v=<hash>`；auditor 禁写并写审计 | ✅ |
+| `admin.branding.get` | `GET /api/admin/branding` | 返回员工端品牌 `{productName, logoUrl?, updatedAt, updatedBy?}`；管理员 可读 | ✅ |
+| `admin.branding.update` | `PUT /api/admin/branding` | 保存 `{productName, logoUrl?}`；名称 trim 后 1–60 字。`logoUrl` 为字符串时切换到本站路径/http(s) URL 并清除上传文件；为 `null` 时清除 Logo；省略时保持现有 Logo。保存后写入审计并立即反映到 `GET /api/config` | ✅ |
+| `admin.branding.logo` | `POST /api/admin/branding/logo` | multipart `file`；仅接受 PNG/JPEG/WebP/SVG，最大 512KB；存储二进制并清除外部 URL，返回 `BrandingView`，`logoUrl` 指向 `/api/branding/logo?v=<hash>`；成功后写入审计 | ✅ |
+
+### 管理员认证与旧主体迁移
+
+| op | 方法与路径 | 说明 | 状态 |
+| --- | --- | --- | --- |
+| `admin.identity` | `GET /api/admin/identity` | 返回当前 `role`、`subject`。管理员 Cookie 会话另返回公开的 `session_id` 与 `expires_at` | ✅ |
+| `admin.auth.startOidc` | `POST /api/admin/auth/oidc/start` | 接收 Console 登记的 `{redirect_uri}`，通过 `prompt=login` 要求 Keycloak 重新验证，返回 `{data:{authorization_url,state}}` 并设置临时 HttpOnly Cookie | ✅ |
+| `admin.auth.completeOidc` | `POST /api/admin/auth/oidc/complete` | 同一浏览器提交 `{redirect_uri,state,code}`。验证 Keycloak 和管理员 Group 后设置管理端 Cookie，返回与 Cookie 模式 `admin.identity` 相同的视图 | ✅ |
+| `admin.auth.cancelOidc` | `POST /api/admin/auth/oidc/cancel` | 提交 `{state}` 丢弃同一浏览器的登录交易和临时 Cookie，返回 204 | ✅ |
+| `admin.auth.activity` | `POST /api/admin/auth/activity` | 接收当前管理员 Cookie 和会话标识，按前台操作续空闲期，返回与 `admin.identity` 相同的会话视图。过期或已撤销为 401 | ✅ |
+| `admin.auth.logout` | `POST /api/admin/auth/logout` | 撤销当前管理员 Cookie 会话、关闭对应 SSE、清除 Cookie，返回 204 | ✅ |
+| `admin.legacyOwnership.plan` | `POST /api/admin/legacy-ownership/plan` | `{legacy_subject,keycloak_sub?}` 预览旧令牌主体的草稿、终态 Operation 和审计记录，并返回绑定到当前管理员的一次性确认令牌 | ✅ |
+| `admin.legacyOwnership.apply` | `POST /api/admin/legacy-ownership/apply` | 提交预览时的迁移参数和 `plan_id`、`confirm_token`。确认口径一致后，在单个事务中转移草稿和终态 Operation，并登记原审计记录的读取范围 | ✅ |
+
+- Group 模式复用一个机密 Keycloak Client。Server 核对已验签 access token 的完整 `groups` 路径。
+  `groups` 缺失或为空数组时按无组处理。无组账号及用户组账号可走员工企业登录，沿用既有绑定及
+  首次登录流程。Console 企业登录要求管理员组。账号属于两组时可登录两端，员工密码登录保持可用。
+- 启用后 `GET /api/config` 返回 `adminAuth: {mode:"oidc",redirectUri}`。Console 通过
+  `X-Kit-Session: cookie` 恢复会话，后续管理请求还需携带当前 `X-Kit-Session-Id`。
+  步骤中的网页来源及回调都要匹配登记值，写请求必须来自可信来源。Cookie 模式排除同时提交 Bearer。
+  管理 Bearer 可用于 API 自动化。
+- 新管理员会话空闲 12 小时或登录满 7 天时到期。读取身份只恢复会话，网页通过前台交互上报活动。
+  管理员 Cookie 请求复用最多 60 秒的 Keycloak 用户状态和组成员关系校验结果。到期后，移出管理员组、
+  停用、删除或迁移前的旧会话返回 401。无法完成复核时返回可重试的
+  `502 provider_error`（`details.reason=oidc_admin_authorization_unavailable`）。退出使用现有会话凭据撤销本次登录。
+- 企业管理员的主体由配置的 issuer 和已验证的 `sub` 派生。旧主体迁移必须显式确认。
+  管理员可在 Console「系统 → 成员管理」输入旧管理员 Token 并预览。Console 在浏览器内派生管理员的
+  `legacy_subject`，服务端从已认证的企业管理员会话中确定接手主体。API 可用 `keycloak_sub` 显式指定接手方。
+  省略 `keycloak_sub` 时须使用企业管理员会话，确认必须匹配预览的接手主体和发起管理员。
+  预览和确认分别向 Keycloak 核对接手账号是否存在、启用且属于管理员组。资格不足返回 403，复核服务不可用返回
+  可重试的 502。复核失败保留原归属及尚未过期的确认令牌。
+  待执行、发布中、结果待核对、清理待完成或活动批次冲突返回 409。
+  预览和确认按管理日志的动作筛选计算审计范围。`audit_count` 是迁移后接手人可查询的旧主体记录数。
+  单个旧主体只能迁移一次，原审计仍记录旧主体，仅开放确认范围内的记录。
+  接手可编辑批次时，通过原创建批次接口提交 `X-Kit-Draft-Key`，登记新浏览器的清理凭证。
 
 ### 管理员调试
 
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
-| `admin.identity` | `GET /api/admin/identity` | 当前 role/subject，供只读 UI 与草稿作用域使用；不返回令牌 | ✅ |
 | `debug.sessions.createTemplate` | `POST /api/admin/debug/sessions` | `CreateTemplateDebugSessionRequest`：`{remote_agent_id,agent_version?,remote_environment_id?,title?,files?,memory_stores?,vault_ids?}`；`agent_version` 为显式绑定的正整数，省略使用最新版本；环境省略时使用智能体默认环境，不查询环境目录、不传 Provider 环境覆盖；服务端重新校验远端目标及显式资源元数据后按所选版本建会话，来源为 template，不需要项目声明或 Catalog；文件最多 10、记忆库最多 8、密钥库最多 10，只挂载 ID 与配置，不读取凭据 | ✅ |
 | `debug.sessions.get` | `GET /api/admin/debug/sessions/:sessionId` | 归属校验后返回详情及附件；source 区分 project/template，项目来源包含声明键及源码 revision/source_dirty，模版来源包含远端环境、记忆与密钥库挂载配置；均含远端 Agent ID | ✅ |
 | `debug.sessions.messages.send` | `POST /api/admin/debug/sessions/:sessionId/messages` | 同 SendMessageRequest；复用就绪、幂等发送及审批检查，不扣员工 Credits；中途附件 400 | ✅ |
@@ -254,8 +287,8 @@ Plan/确认令牌绑定批次、主体、当前修订号与声明及上传内容
 元数据复核后使用，不记录为当前管理员上传，下载权限仍由既有上传或会话产物归属决定。
 迁移 `024_template_default_environment` 允许模版调试省略环境覆盖，完整保留既有会话索引、
 运行时配置及用途/来源/归属约束；不改动旧会话的显式环境引用。
-`auditor` 只能读取其权限范围内数据，所有写方法仍由统一中间件拒绝。消息、流、审批沿用
-协议版本校验；管理端请求通过 apiBaseUrl 和目标服务独立的管理令牌发送。
+消息、流、审批沿用
+协议版本校验；管理端请求通过 apiBaseUrl 发往目标服务，并携带目标服务的管理员会话或管理 Bearer。
 
 模版新建与编辑经「选择配置 → 预览调试」后保存；下一步先完成本批资源的 Build/Plan/显式发布及绑定解析，再自动调用 `debug.sessions.createTemplate`。返回配置且运行时不变时保留会话；运行时变更、保存成功或离开向导时清理自建根 Session。
 既有调试 API 的主体、用途隔离及资源复核合同保留，不新增后端操作，不修改或应用模版历史配置。
@@ -276,15 +309,15 @@ Agent 显式版本按版本读取，旧记录版本仅作只读展示，不能�
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
 | `templates.list` | `GET /api/admin/templates` | `search/status/category/limit/page_token` 搜索、上架状态及分类筛选与游标分页；`status` 可选 `listed`/`unlisted`，`category` 可选广场分类，均省略为全部；返回 `TemplatesPage`，关联信息含可选 `listing.listed_at` 最近上架时间；名称或 Agent 名称/ID 匹配，按创建时间及 ID 倒序；仅读本地目录 | ✅ |
-| `templates.create` | `POST /api/admin/templates` | `TemplateInput`：`name`、必填 `category`、远端 Agent ID、可选 `remote_environment_id` 与 `agent_version`、文件、记忆、密钥库引用和描述/开场白/示例问题；验证远端资源后写本地目录与第 1 版，返回 201 `TemplateView`；重名 409，auditor 禁写 | ✅ |
+| `templates.create` | `POST /api/admin/templates` | `TemplateInput`：`name`、必填 `category`、远端 Agent ID、可选 `remote_environment_id` 与 `agent_version`、文件、记忆、密钥库引用和描述/开场白/示例问题；验证远端资源后写本地目录与第 1 版，返回 201 `TemplateView`；重名 409 | ✅ |
 | `templates.get` | `GET /api/admin/templates/:templateId` | 返回最新完整 `TemplateView`（含当前关联的可选 `listing.listed_at`）；不存在 404，不依赖 Provider 在线 | ✅ |
-| `templates.versions` | `GET /api/admin/templates/:templateId/versions` | `TemplateVersionsQuery`：`limit` 默认 20、最大 100，`page_token` 绑定模版与上一页末尾版本；返回 `TemplateVersionsPage`：`data:TemplateVersionSummary[]`、`current_version` 与可选 `next_page_token`，摘要含版本、名称、保存时间、智能体及运行时配置；版本降序且包含当前版本，只读本地历史，admin/auditor 可读 | ✅ |
+| `templates.versions` | `GET /api/admin/templates/:templateId/versions` | `TemplateVersionsQuery`：`limit` 默认 20、最大 100，`page_token` 绑定模版与上一页末尾版本；返回 `TemplateVersionsPage`：`data:TemplateVersionSummary[]`、`current_version` 与可选 `next_page_token`，摘要含版本、名称、保存时间、智能体及运行时配置；版本降序且包含当前版本，只读本地历史，管理员 可读 | ✅ |
 | `templates.version` | `GET /api/admin/templates/:templateId/versions/:version` | 返回 `{data:TemplateVersionView}`；按模版 ID 与正整数版本读取不可变完整配置，`created_at` 为该版本保存时间，不包含当前 `listing/updated_at`；不存在 404，非法版本或跨模版游标 400，不查询 Provider | ✅ |
-| `templates.update` | `PUT /api/admin/templates/:templateId` | `TemplateUpdateInput`：编辑或应用历史版本的完整配置（含必填 `category`）加当前 `base_version`；复核资源后原子追加版本并同步关联 Catalog，返回最新 `TemplateView`；版本或名称冲突 409、不存在 404，auditor 禁写 | ✅ |
+| `templates.update` | `PUT /api/admin/templates/:templateId` | `TemplateUpdateInput`：编辑或应用历史版本的完整配置（含必填 `category`）加当前 `base_version`；复核资源后原子追加版本并同步关联 Catalog，返回最新 `TemplateView`；版本或名称冲突 409、不存在 404 | ✅ |
 | `templates.listing.plan` | `POST /api/admin/templates/:templateId/listing/plan` | `TemplateListingInput`：`{display_name}`，复核模版引用并返回 `PlanResponse`；不写入 Catalog，计划绑定主体、模版、展示名及目标条目状态 | ✅ |
-| `templates.listing.confirm` | `POST /api/admin/templates/:templateId/listing` | `TemplateListingRequest`：展示名及 `plan_id/confirm_token`，显式确认后原子创建或重新上架关联条目，返回 `CatalogAgentView`；缺少或无效确认 428，冲突 409，auditor 禁写 | ✅ |
+| `templates.listing.confirm` | `POST /api/admin/templates/:templateId/listing` | `TemplateListingRequest`：展示名及 `plan_id/confirm_token`，显式确认后原子创建或重新上架关联条目，返回 `CatalogAgentView`；缺少或无效确认 428，冲突 409 | ✅ |
 | `templates.delete.plan` | `POST /api/admin/templates/:templateId/delete/plan` | 无请求体，返回 `PlanResponse`；只读列出软删模版及关联 Catalog 的影响（标记删除；配置、历史版本与用量保留），绑定主体、目标、当前版本和关联条目快照；不访问 Provider | ✅ |
-| `templates.delete` | `DELETE /api/admin/templates/:templateId` | `ApplyRequest` 确认令牌；软删：同一事务标记模版与关联 Catalog 的 `deleted_at`，不改上下架状态，配置/版本/关联行与用量账本保留，返回 `{data:{deleted:true}}`；缺少/无效令牌 428、快照漂移 409、不存在（含已删）404，auditor 禁写 | ✅ |
+| `templates.delete` | `DELETE /api/admin/templates/:templateId` | `ApplyRequest` 确认令牌；软删：同一事务标记模版与关联 Catalog 的 `deleted_at`，不改上下架状态，配置/版本/关联行与用量账本保留，返回 `{data:{deleted:true}}`；缺少/无效令牌 428、快照漂移 409、不存在（含已删）404 | ✅ |
 
 - 名称去首尾空白后 1–64 字符，在模版目录内精确比较唯一；不会覆盖同名记录。
 - `category` 复用 `PlazaCategorySchema`，允许 `general/writing/coding/data/other`；新建与更新
@@ -440,19 +473,19 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
 | `admin.members.list` | `GET /api/admin/members` | 本地成员公开资料、`groups` 摘要、`usage_summary` 和当前 Realm 的可选绑定状态 `oidc_bound`；`?search=&limit=&page_token=` 搜索并以不透明游标分页；用量先返回缓存，按需后台刷新当前页成员的全部会话；不返回密码或派生值 | ✅ |
-| `admin.members.get` | `GET /api/admin/members/:memberId` | 按稳定 ID 返回 `{data: MemberView}` 公开资料，供成员用量深链恢复；管理员与 auditor 可读，不存在返回 404，不返回密码或派生值 | ✅ |
-| `admin.members.create` | `POST /api/admin/members` | 创建成员，字段含 `username`、`display_name`、可选 `email`、`auth_type: local`、`password_mode: auto\|custom` 和可选 `oidc_binding: {sub}`。custom 须带 `password`。未配置 Keycloak 时传绑定返回 400。成功返回 `{data:{member,initial_password?,oidc_binding?}}`，初始密码仅在选择 auto 时返回。重名或企业账号已有绑定返回 `409 conflict` | ✅ |
-| `admin.members.oidcBinding.get` | `GET /api/admin/members/:memberId/oidc-binding` | 查询当前配置的 Realm 绑定，返回 `{data:{issuer,sub,member_id,bound_at}}` 或 `{data:null}`；admin 和 auditor 可读 | ✅ |
+| `admin.members.get` | `GET /api/admin/members/:memberId` | 按稳定 ID 返回 `{data: MemberView}` 公开资料，供成员用量深链恢复；管理员可读，不存在返回 404，不返回密码或派生值 | ✅ |
+| `admin.members.create` | `POST /api/admin/members` | 创建成员，字段含 `username`、`display_name`、可选 `email`、`auth_type: local`、`password_mode: auto\|custom` 和可选 `oidc_binding: {sub}`。custom 须带 `password`。成功返回 `{data:{member,initial_password?,oidc_binding?}}`，初始密码仅在选择 auto 时返回。重名或企业账号已有绑定返回 `409 conflict` | ✅ |
+| `admin.members.oidcBinding.get` | `GET /api/admin/members/:memberId/oidc-binding` | 查询当前配置的 Realm 绑定，返回 `{data:{issuer,sub,member_id,bound_at}}` 或 `{data:null}`；管理员可读 | ✅ |
 | `admin.members.oidcBinding.put` | `PUT /api/admin/members/:memberId/oidc-binding` | `{sub}` 绑定已有成员；同一绑定重复提交幂等，成员或 Keycloak 用户已有其他绑定返回 409；仅 admin 可写 | ✅ |
 | `admin.members.oidcBinding.delete` | `DELETE /api/admin/members/:memberId/oidc-binding` | 解绑当前 Realm，幂等 204；撤销该绑定的访问权并关闭对应 SSE；仅 admin 可写 | ✅ |
-| `admin.members.usage` | `GET /api/admin/members/:memberId/usage` | `{data: MemberUsageSummary}`；可选 `agent_slug` 和 `catalog_entry_id` 筛选。`refresh=1` 强制调度后台刷新并立即返回当前缓存与进度；管理员与 auditor 可读 | ✅ |
+| `admin.members.usage` | `GET /api/admin/members/:memberId/usage` | `{data: MemberUsageSummary}`；可选 `agent_slug` 和 `catalog_entry_id` 筛选。`refresh=1` 强制调度后台刷新并立即返回当前缓存与进度；管理员可读 | ✅ |
 | `admin.members.sessions` | `GET /api/admin/members/:memberId/sessions` | 成员会话累计用量明细，含已删除快照；可选 `agent_slug`、`catalog_entry_id`、`cursor`、`limit`，limit 默认 20、最多 100；返回 `{data,next_cursor?}`；汇总不受明细分页大小限制 | ✅ |
-| `admin.usage.templates` | `GET /api/admin/usage/templates` | 以模版为主键聚合体验会话用量：只统计从该模版上架条目发起的会话（跨成员、含已删除）；模版全量返回（含已软删模版，行带 `deleted` 标记），0 会话也出现，行含 `remote_agent_id`（模版绑定智能体，控制台用它按 agent_id 过滤模型/工具用量明细）；与成员用量的 `agent_slug` 明细同口径；`?search=` 过滤模版名/智能体名/模版 ID。读取即登记新会话并按成员后台补采，返回当前缓存；管理员与 auditor 可读 | ✅ |
+| `admin.usage.templates` | `GET /api/admin/usage/templates` | 以模版为主键聚合体验会话用量：只统计从该模版上架条目发起的会话（跨成员、含已删除）；模版全量返回（含已软删模版，行带 `deleted` 标记），0 会话也出现，行含 `remote_agent_id`（模版绑定智能体，控制台用它按 agent_id 过滤模型/工具用量明细）；与成员用量的 `agent_slug` 明细同口径；`?search=` 过滤模版名/智能体名/模版 ID。读取即登记新会话并按成员后台补采，返回当前缓存；管理员可读 | ✅ |
 | `admin.usage.templateSessions` | `GET /api/admin/usage/templates/:templateId/sessions` | 模版会话用量明细（跨成员、含已删除快照）；`?cursor=&limit=`，limit 默认 20、最多 100；行附带成员 `member_display_name`/`member_username`；返回 `{data,next_cursor?}`；模版不存在 404 | ✅ |
-| `admin.usage.templateTrend` | `GET /api/admin/usage/templates/daily-trend` | 模版用量逐日趋势（管理端「使用趋势」柱状图）：来自限额账本条目逐日账 `kit_usage_limit_agent_days`，`tokens`=输入+输出 Token 增量、`active_seconds`=执行时长增量，按采集确认日（UTC 日键）归属，自模版限额账本启用起记录、不含更早历史；`?template_id=&days=`，`days` 仅支持 7/14/28（缺省 7），`template_id` 缺省为全部模版条目求和（非模版条目不计入；同一条目被多模版引用时随各模版重复计入，与「全部=各模版求和」一致）；区间零值补全到今天，返回 `{data:{days,from_day,to_day,since_day,data:[{day,tokens,active_seconds}]}}`（`since_day` 为逐日账最早记录日，无记录为 null）；模版不存在 404，管理员与 auditor 可读 | ✅ |
-| `admin.usage.templateLimit.get` / `.put` / `.delete` | `GET` · `PUT` · `DELETE /api/admin/usage/templates/:templateId/usage-limit` | 模版限额（月度与日度，同成员限额口径，主体为该模版上架条目下全部成员合计）；PUT body 为 `UsageLimitConfig`（月度与日度两组字段，未设置覆盖时不限量）；超限发送返回 403 `quota_exceeded`；模版不存在 404，auditor 只读 | ✅ |
-| `admin.usage.summary` | `GET /api/admin/usage/summary` | Provider 侧用量汇总（app-control usage.summary，对应上游 `POST /v1/agentstudio/usage/summary`）：维度由参数决定——传 `session_id` 为 `dimension:"session"`（按会话自身窗口，不传 `time_range`/`granularity`；本地账本已标记删除的会话直接返回零值空汇总、不查询 Provider），传 `agent_id` 为 `dimension:"agent"`，都不传为模版口径：服务端枚举全部模版（含已软删模版）绑定的 `remote_agent_id`（去重），逐个以 `dimension:"agent"` 查询并合并为各模版求和，未绑定模版的智能体不计入，无模版绑定时返回零值汇总；单个智能体查询失败不打挂整个请求，返回已成功部分的合并并在 `data.coverage` 标注 `{complete:false, missing_agent_ids}`（缺省即完整）；`?start_time=&end_time=`（毫秒，缺省最近 7 天）在服务端转成 UTC+8 偏移的 RFC 3339 字符串；返回 `{data:{query_range,data_updated_at,usage:{total,models,tools}}}`，指标统一为 `{value,unit}`（未知为 `null`、已知零值为 `0`；跨智能体合并时任一来源未知即未知，`cache_hit_ratio` 按合并后的 cache_read/input 重算，模型明细按 `model_name` 分组求和、工具明细按 `source`+`tool_name` 分组求和）；模型/工具明细同一次响应返回，无分页、无服务端名称筛选，单次明细合计上限 10 万条；管理员与 auditor 可读 | ✅ |
-| `admin.usage.trend` | `GET /api/admin/usage/trend` | 用量分桶趋势：传 `agent_id` 为 `dimension:"agent"`；都不传为模版口径：服务端枚举全部模版（含已软删模版）绑定的 `remote_agent_id`（去重），逐个以 `dimension:"agent"` 查询并按时间桶合并为各模版求和，未绑定模版的智能体不计入，无模版绑定时返回空点（Provider 侧，对应上游 `POST /v1/agentstudio/usage/trend`；单个智能体查询失败不打挂整个请求，返回已成功部分的合并并在 `data.coverage` 标注 `{complete:false, missing_agent_ids}`，缺省即完整；服务端分页游标缺失仍整体拒绝）；`?start_time=&end_time=`（毫秒，缺省最近 7 天）服务端转 UTC+8 RFC 3339；粒度由 `?granularity=` 参数决定（`hour`/`day`/`month`，缺省 `day`；UTC+8 对齐，上游不支持 session 维度）；无数据的时间桶省略而非补零，合并后按 `start_time` 升序；服务端以 `page_size=100` 逐 agent 聚合全部分页后返回 `{data:{query_range,data_updated_at,granularity,points:[{start_time,end_time,usage:{total,models,tools}}],has_more,next_page_token}}`（`has_more` 恒为 `false`；`page_token` 15 分钟过期（上游 410）时清空聚合从第一页整轮重查一次）；管理员与 auditor 可读 | ✅ |
+| `admin.usage.templateTrend` | `GET /api/admin/usage/templates/daily-trend` | 模版用量逐日趋势（管理端「使用趋势」柱状图）：来自限额账本条目逐日账 `kit_usage_limit_agent_days`，`tokens`=输入+输出 Token 增量、`active_seconds`=执行时长增量，按采集确认日（UTC 日键）归属，自模版限额账本启用起记录、不含更早历史；`?template_id=&days=`，`days` 仅支持 7/14/28（缺省 7），`template_id` 缺省为全部模版条目求和（非模版条目不计入；同一条目被多模版引用时随各模版重复计入，与「全部=各模版求和」一致）；区间零值补全到今天，返回 `{data:{days,from_day,to_day,since_day,data:[{day,tokens,active_seconds}]}}`（`since_day` 为逐日账最早记录日，无记录为 null）；模版不存在 404，管理员可读 | ✅ |
+| `admin.usage.templateLimit.get` / `.put` / `.delete` | `GET` · `PUT` · `DELETE /api/admin/usage/templates/:templateId/usage-limit` | 模版限额（月度与日度，同成员限额口径，主体为该模版上架条目下全部成员合计）；PUT body 为 `UsageLimitConfig`（月度与日度两组字段，未设置覆盖时不限量）；超限发送返回 403 `quota_exceeded`；模版不存在 404 | ✅ |
+| `admin.usage.summary` | `GET /api/admin/usage/summary` | Provider 侧用量汇总（app-control usage.summary，对应上游 `POST /v1/agentstudio/usage/summary`）：维度由参数决定——传 `session_id` 为 `dimension:"session"`（按会话自身窗口，不传 `time_range`/`granularity`；本地账本已标记删除的会话直接返回零值空汇总、不查询 Provider），传 `agent_id` 为 `dimension:"agent"`，都不传为模版口径：服务端枚举全部模版（含已软删模版）绑定的 `remote_agent_id`（去重），逐个以 `dimension:"agent"` 查询并合并为各模版求和，未绑定模版的智能体不计入，无模版绑定时返回零值汇总；单个智能体查询失败不打挂整个请求，返回已成功部分的合并并在 `data.coverage` 标注 `{complete:false, missing_agent_ids}`（缺省即完整）；`?start_time=&end_time=`（毫秒，缺省最近 7 天）在服务端转成 UTC+8 偏移的 RFC 3339 字符串；返回 `{data:{query_range,data_updated_at,usage:{total,models,tools}}}`，指标统一为 `{value,unit}`（未知为 `null`、已知零值为 `0`；跨智能体合并时任一来源未知即未知，`cache_hit_ratio` 按合并后的 cache_read/input 重算，模型明细按 `model_name` 分组求和、工具明细按 `source`+`tool_name` 分组求和）；模型/工具明细同一次响应返回，无分页、无服务端名称筛选，单次明细合计上限 10 万条；管理员可读 | ✅ |
+| `admin.usage.trend` | `GET /api/admin/usage/trend` | 用量分桶趋势：传 `agent_id` 为 `dimension:"agent"`；都不传为模版口径：服务端枚举全部模版（含已软删模版）绑定的 `remote_agent_id`（去重），逐个以 `dimension:"agent"` 查询并按时间桶合并为各模版求和，未绑定模版的智能体不计入，无模版绑定时返回空点（Provider 侧，对应上游 `POST /v1/agentstudio/usage/trend`；单个智能体查询失败不打挂整个请求，返回已成功部分的合并并在 `data.coverage` 标注 `{complete:false, missing_agent_ids}`，缺省即完整；服务端分页游标缺失仍整体拒绝）；`?start_time=&end_time=`（毫秒，缺省最近 7 天）服务端转 UTC+8 RFC 3339；粒度由 `?granularity=` 参数决定（`hour`/`day`/`month`，缺省 `day`；UTC+8 对齐，上游不支持 session 维度）；无数据的时间桶省略而非补零，合并后按 `start_time` 升序；服务端以 `page_size=100` 逐 agent 聚合全部分页后返回 `{data:{query_range,data_updated_at,granularity,points:[{start_time,end_time,usage:{total,models,tools}}],has_more,next_page_token}}`（`has_more` 恒为 `false`；`page_token` 15 分钟过期（上游 410）时清空聚合从第一页整轮重查一次）；管理员可读 | ✅ |
 
 - `member` 包含 `member_id`、`username`、`display_name`、可选 `email`、`auth_type: local | oidc`、
   `status: active`、`created_at`、`updated_at`。时间均为 ISO-8601 UTC。
@@ -462,7 +495,7 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
   包含用户名（忽略大小写）。自动生成密码遵循相同规则；密码不 trim、不落明文、不进错误详情。
 - 创建响应禁止缓存。密码登录模式的自动密码仅在创建成功页显示一次，自定义密码不回传。
   首次企业登录跳过绑定时创建的 `oidc` 成员没有密码，管理员创建的成员仍为 `local`。密码重置、删除与停用待实现。
-- GET / POST 均要求管理端身份，`auditor` 可以查询但不能创建。`member_id` 是 Kit 成员 ID，
+- GET / POST 均要求管理员身份。`member_id` 是 Kit 成员 ID，
   登录后作为 `subjectId`，不自动迁移既有匿名会话或 Credits。
 - Console 创建本地成员时提交账号资料与密码设置。配置 Keycloak Realm 后，成员列表每行返回
   `oidc_bound`，表示该成员在当前 Realm 是否有有效绑定。未配置 Realm 时省略此字段。
@@ -491,7 +524,7 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
 | `admin.members.groups.list` | `GET /api/admin/members/:memberId/groups` | 搜索分页用户组；支持 `membership`，行含 `is_member` | ✅ |
 | `admin.members.groups.patch` | `PATCH /api/admin/members/:memberId/groups` | `{add_group_ids,remove_group_ids}` 原子更新同一份成员关系，返回 `{data:{updated:true}}` | ✅ |
 
-- 本期只维护本地分组，不限制 Agent 访问；admin 可写、auditor 只读。用户组没有嵌套、
+- 用户组维护需要管理员身份，组关系不限制 Agent 访问。用户组没有嵌套、
   启停状态或管理员权限；匿名、外部 JWT 不作为可配置成员。
 - 组详情包含 `group_id/name/description?/member_count/created_at/updated_at/revision`。
   `group_id` 自动生成且不复用；名称去首尾空格后 1–64 字符、精确比较唯一，描述最多 500
@@ -511,7 +544,7 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
 #### 成员累计用量合同
 
 - 管理员端「用量」复用 `admin.members.list` 展示成员 Session 累计统计，支持成员搜索与
-  游标分页；Session 数包含已删除且保留快照的会话。列表「刷新列表」重新读取当前页并
+  游标分页；Session 数包含已删除的成员会话，包括删除前尚未采集用量的会话。列表「刷新列表」重新读取当前页并
   遵守采集 TTL，不强制刷新所有成员，也不将当前页加总标成全局总计。进入成员详情后，
   复用 `admin.members.usage` / `.sessions`，提供 Agent 筛选、明细分页与「刷新用量」强制采集。
 - `SessionUsage` 的可选字段为 `input_tokens`、`output_tokens`、`cache_read_input_tokens`、
@@ -545,8 +578,9 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
   停止或保存失败不发送 DELETE；远端删除结果不明时保留快照与写入保护，用户重新生成计划并
   显式确认重试后核实。网络错误后 GET 仍存在不代表 DELETE 被拒；重试采集和重启不能
   丢失此前的删除阶段。发出中断后的保护也不能因 idle 加后续采集失败而解除。
-  输入和输出 token 必须有效并成功落库；上游未提供缓存或时长指标时
-  可保存部分快照并明确标记，不能伪造为零。完整时序见 `docs/protocol.md`。
+  远端会话仍存在时，输入和输出 token 必须有效并成功落库。上游未提供缓存或时长指标时
+  可保存部分快照并明确标记。会话详情明确返回 404 时保留归属、已有数值及采集时间，缺失的用量保持未知。
+  完整时序见 `docs/protocol.md`。
 
 ### Session 限额（月度与日度）
 
@@ -556,12 +590,13 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
 | `admin.members.usageLimit.get` / `.put` / `.delete` | `GET /api/admin/members/:memberId/usage-limit` · `PUT /api/admin/members/:memberId/usage-limit` · `DELETE /api/admin/members/:memberId/usage-limit` | 获取、完整覆盖个人配置（月度与日度整体提交）、恢复默认；PUT 同默认配置 body（含日度跟随月度与「日 ≤ 月」校验，模版限额同规则）；均返回 `{data: MemberUsageLimitView}`，不存在成员 404 | ✅ |
 
 - Token 上限为非负安全整数，时长为非负有限秒数；月度字段均必传，日度字段缺省 `null`（跟随月度上限约束与展示，不做日度拦截），`0` 禁止新增消耗，日度不得高于月度（校验拒绝）。日度按 UTC 日键记账（增量归采集确认日），条目日账与成员逐日账同事务双写；任一启用周期、任一指标达限即拦截后续发送。
-  默认均不限量；覆盖配置整体替换默认，恢复默认后重新继承。写入仅 admin，可读含 auditor，
+  默认均不限量；覆盖配置整体替换默认，恢复默认后重新继承。管理端限额读写需要管理员身份。
   限额写入不记操作日志，所有响应禁止缓存。页面设置和恢复默认均展示差异后由用户确认。
 - `MemberUsageLimitView` 含 `member_id/month/reset_at/limits/override`、`tokens/active_seconds`、
   `day_state`（今日限额状态 `{day,reset_at,tokens,active_seconds}`）、`accounting_started_at/refreshed_at?` 与 `daily`。
   指标为 `{limit,used,remaining,status}`，状态是
-  `ok | exceeded | unavailable`；未知用量及剩余为 null，不能补零或用旧值继续放行。
+  `ok | exceeded | unavailable`；未知用量及剩余为 null。远端仍存在的会话须按当前采集判断准入；
+  已确认消失的会话按本地最后一次有效计量入账，保留既有月份未知标记。
   `daily` 为近 30 天（含今天，UTC 日键升序、零值补全）逐日 `{day,tokens,active_seconds}` 增量，
   与月账同事务双写、归因到采集确认日，跨天会话有滞后，仅供展示不参与限额判定。
   启用逐日账前的历史增量由一次性迁移按当月每日调用次数占比分摊（当日真实 Token 无法还原，
@@ -577,9 +612,9 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
 
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
-| `admin.eval.workspaces` | `GET /api/admin/eval/workspaces` | `KIT_EVAL_WORKSPACES` 配置的 workspace 列表（name/skill/runs 数）；auditor 可读 | ✅ |
+| `admin.eval.workspaces` | `GET /api/admin/eval/workspaces` | `KIT_EVAL_WORKSPACES` 配置的 workspace 列表（name/skill/runs 数） | ✅ |
 | `admin.eval.runs` | `GET /api/admin/eval/runs` | `?workspace=` 下 complete 的 run 摘要（pass_rate/baseline Δ/infra 排除），新→旧；残 run 跳过 | ✅ |
-| `admin.eval.runs.get` | `GET /api/admin/eval/runs/:runId` | `?workspace=`；逐 case 断言 + 基线 + `report_html` 原文（console 用 srcdoc 渲染，令牌不进 URL） | ✅ |
+| `admin.eval.runs.get` | `GET /api/admin/eval/runs/:runId` | `?workspace=`；返回逐 case 断言、基线和 `report_html` 原文 | ✅ |
 
 ### Credits 配额与提额审批（兼容 API）
 
@@ -602,26 +637,26 @@ Credits 政策、审批、override 或加油包操作。本地成员使用新月
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
 | `operations.list` | `GET /api/admin/operations` | 长任务 Operation 列表；管理端日志页使用 `admin.audit.list` | ✅ |
-| `presetPacks.preview` | `POST /api/admin/preset-packs/preview` | 创建页导入抽屉使用的只读配置准备。请求复用 `{remote_agent_id,agent_version?,resources:[{type,resource_id}]}`；重新发现并核验归属、固定版本、元数据和创建页可表示范围，返回 `{data:PresetPackPreview}`，仅含配置引用及安全名称，不含保存 ID/时间。响应 no-store，不写预设包/模版/会话索引，不调用 Provider 写操作。admin 可调用，auditor 沿现有 POST 权限拒绝；400 为无效选择，409 为资源已变化或不可用，502 为 Provider 失败。浏览器只在内存中回填配置，无需预先保存；旧 create/list/get 仅兼容历史保存流程 | ✅ |
-| `presetPacks.list` | `GET /api/admin/preset-packs` | 兼容历史保存流程：admin/auditor 读取本地已保存预设包摘要，响应 no-store，不查询 Provider。`search` 最多 200 字，按智能体名称、Agent ID 或预设包 ID 做字面包含匹配；`limit` 默认 10、范围 1–100，`offset` 默认 0、非负整数。按保存时间及 ID 倒序，分页与 total 使用同一过滤条件；返回 `{data:PresetPackSummary[],total}`，摘要只有 `preset_pack_id/remote_agent_id/remote_agent_name/agent_version/created_at/resource_count`，不返回资源明细。当前创建页导入抽屉展示远端智能体列表，不使用此目录；400 表示查询无效，401 表示未认证 | ✅ |
-| `presetPacks.create` | `POST /api/admin/preset-packs` | 兼容历史显式保存流程，当前 UI 不调用：admin 保存预设包，auditor 禁止写入；请求为 `{remote_agent_id,agent_version?,resources:[{type,resource_id}]}`，允许空资源列表。重新发现所选 Agent 的资源并核验每个身份，固定提交版本或当前版本，复用目录资源校验核实可用状态与安全元数据；返回 `201 {data:PresetPackView}`。配置仅含 Agent ID/版本、可选环境 ID、文件引用及路径、记忆库 ID/权限、密钥库 ID、安全名称与保存时间，写入 `kit_preset_packs`，响应 no-store。最多一个环境、10 个文件、8 个记忆库、10 个密钥库；无 ID、不支持的类型/文件权限、多文件路径或记忆权限冲突明确拒绝，记忆权限缺省只读。400 表示无效配置，409 表示资源已变化/越出所选 Agent 范围或文件尚不可用。失败不落库，不读取事件/正文/Credential，不创建会话、模版、发布或上架 | ✅ |
-| `presetPacks.get` | `GET /api/admin/preset-packs/:presetId` | admin/auditor 按 ID 读取历史保存的配置引用，返回 `{data:PresetPackView}`，响应 no-store；不重新查询 Provider 或恢复会话，缺失返回 404。兼容旧链接 `/templates/new?preset=<id>`：读取并初始化草稿，展示名称及文案留空，刷新重新读取历史记录。当前 UI 导入使用 `presetPacks.preview` 并只在内存中传递配置，不生成此链接、不写保存记录 | ✅ |
+| `presetPacks.preview` | `POST /api/admin/preset-packs/preview` | 创建页导入抽屉使用的只读配置准备。请求复用 `{remote_agent_id,agent_version?,resources:[{type,resource_id}]}`；重新发现并核验归属、固定版本、元数据和创建页可表示范围，返回 `{data:PresetPackPreview}`，仅含配置引用及安全名称，不含保存 ID/时间。响应 no-store，不写预设包/模版/会话索引，不调用 Provider 写操作。须有管理员身份；400 为无效选择，409 为资源已变化或不可用，502 为 Provider 失败。浏览器只在内存中回填配置，无需预先保存；旧 create/list/get 仅兼容历史保存流程 | ✅ |
+| `presetPacks.list` | `GET /api/admin/preset-packs` | 兼容历史保存流程：管理员 读取本地已保存预设包摘要，响应 no-store，不查询 Provider。`search` 最多 200 字，按智能体名称、Agent ID 或预设包 ID 做字面包含匹配；`limit` 默认 10、范围 1–100，`offset` 默认 0、非负整数。按保存时间及 ID 倒序，分页与 total 使用同一过滤条件；返回 `{data:PresetPackSummary[],total}`，摘要只有 `preset_pack_id/remote_agent_id/remote_agent_name/agent_version/created_at/resource_count`，不返回资源明细。当前创建页导入抽屉展示远端智能体列表，不使用此目录；400 表示查询无效，401 表示未认证 | ✅ |
+| `presetPacks.create` | `POST /api/admin/preset-packs` | 兼容历史显式保存流程，当前 UI 不调用：管理员可保存预设包；请求为 `{remote_agent_id,agent_version?,resources:[{type,resource_id}]}`，允许空资源列表。重新发现所选 Agent 的资源并核验每个身份，固定提交版本或当前版本，复用目录资源校验核实可用状态与安全元数据；返回 `201 {data:PresetPackView}`。配置仅含 Agent ID/版本、可选环境 ID、文件引用及路径、记忆库 ID/权限、密钥库 ID、安全名称与保存时间，写入 `kit_preset_packs`，响应 no-store。最多一个环境、10 个文件、8 个记忆库、10 个密钥库；无 ID、不支持的类型/文件权限、多文件路径或记忆权限冲突明确拒绝，记忆权限缺省只读。400 表示无效配置，409 表示资源已变化/越出所选 Agent 范围或文件尚不可用。失败不落库，不读取事件/正文/Credential，不创建会话、模版、发布或上架 | ✅ |
+| `presetPacks.get` | `GET /api/admin/preset-packs/:presetId` | 管理员 按 ID 读取历史保存的配置引用，返回 `{data:PresetPackView}`，响应 no-store；不重新查询 Provider 或恢复会话，缺失返回 404。兼容旧链接 `/templates/new?preset=<id>`：读取并初始化草稿，展示名称及文案留空，刷新重新读取历史记录。当前 UI 导入使用 `presetPacks.preview` 并只在内存中传递配置，不生成此链接、不写保存记录 | ✅ |
 | `operations.get` | `GET /api/admin/operations/:operationId` | Operation 状态、阶段、日志、结果；资源发布可选 publication 逐资源终态与安全 error_details，旧记录缺省兼容；报告不代替成功证明，retryable 不表示可重发 | ✅ |
 | `operations.events` | `GET /api/admin/operations/:operationId/events` | Operation 完整状态快照 SSE；连接即发送当前状态，终态发送 done；刷新可按 ID 恢复，不重发执行请求 | ✅ |
-| `admin.audit.list` | `GET /api/admin/audit` | 当前管理身份的操作审计日志，管理端「日志」页使用。`limit` 默认 100、范围 1–200，`offset` 默认 0、非负整数；服务端按已认证的管理员主体过滤后再分页及统计 total，不允许客户端指定其他主体，写入与查询共用智能体五类操作白名单：`templates.create/update/delete/listing` 与 `catalog.create/update/delete/list/unlist`（旧目录兼容入口）。其他动作不写入；排除其他管理员、成员、无主体及历史非白名单记录。按 ID 倒序返回 `{data:AuditLogView[],total}`，单条含 `id/at/subject/action/target/detail`（detail 保留可空 JSON 字符串，兼容历史记录）。admin/auditor 均只可读本人记录，响应 no-store；管理员主体为令牌指纹 `admin:<role>:<8hex>`，不含令牌原文，页面不展示操作人。智能体新建/编辑/删除及上下架成功后记录动作、目标与脱敏名称快照，编辑附配置版本，删除后日志保留；不记录配置正文或凭据 | ✅ |
+| `admin.audit.list` | `GET /api/admin/audit` | 当前管理身份的操作审计日志，管理端「日志」页使用。`limit` 默认 100、范围 1–200，`offset` 默认 0、非负整数；服务端按已认证的管理员主体过滤后再分页及统计 total，不允许客户端指定其他主体，写入与查询共用智能体五类操作白名单：`templates.create/update/delete/listing` 与 `catalog.create/update/delete/list/unlist`（旧目录兼容入口）。其他动作不写入；排除其他管理员、成员、无主体及历史非白名单记录。按 ID 倒序返回 `{data:AuditLogView[],total}`，单条含 `id/at/subject/action/target/detail`（detail 保留可空 JSON 字符串，兼容历史记录）。管理员 均只可读本人记录，响应 no-store；管理员主体为令牌指纹 `admin:<role>:<8hex>`，不含令牌原文，页面不展示操作人。智能体新建/编辑/删除及上下架成功后记录动作、目标与脱敏名称快照，编辑附配置版本，删除后日志保留；不记录配置正文或凭据 | ✅ |
 | `admin.metrics` | `GET /api/admin/metrics` | Prometheus 文本指标；label 只有路由模板/方法/状态码，绝不含令牌、事件正文与用户输入 | ✅ |
 | `remote.agents.list` | `GET /api/admin/remote/agents` | Provider 侧完整 Agent 列表；服务端通过 SDK 的百炼 MA Agent List 沿 Provider 游标读取全部页并按 ID 去重，返回 `{data: [{agent_id,name,version?,is_coordinator?}]}`，其中 `version` 是当前元数据而非运行绑定，`is_coordinator=true` 标记非空协调名册，供基础配置排除嵌套协调 Agent，不返回完整名册；导入预设包的首个智能体模块按完整结果在浏览器内每页展示 10 条名称、ID、版本，不按 Kit 模版或上架状态过滤；新建模版第一步按名称/ID 搜索并在浏览器内每页展示 10 条；不改变 Provider 资源 | ✅ |
-| `presetPacks.agentResources` | `GET /api/admin/preset-packs/agents/:agentId/resources` | 预设包只读发现，admin/auditor 可读，响应 no-store。SDK 按 `agent_id` 遍历全部可见会话并按 ID 去重，最多并发 4 个会话读取详情与全部运行时挂载页；核验列表/详情归属，合并环境、密钥库、创建资源与当前挂载引用。返回 `{data:PresetPackAgentResources}`，含 `agent_id/complete/sessions`；各会话仅有 ID、状态、可选时间、资源数组及可选安全错误摘要。资源只含类型、资源/文件/记忆/环境/密钥库引用、脱敏仓库 URL、挂载路径、权限和 session/runtime 来源，按同会话引用、路径及权限去重，保留不同权限供导入冲突校验。会话列表失败返回 502；个别资源分页失败保留已读各页及会话配置并标记 complete=false，不伪装完整。404 表示 Agent 不可访问；不查询事件、资源正文或凭据，不返回标题、变量或原始属性，不补写本地索引，不恢复删除或卸载历史 | ✅ |
+| `presetPacks.agentResources` | `GET /api/admin/preset-packs/agents/:agentId/resources` | 预设包只读发现，管理员 可读，响应 no-store。SDK 按 `agent_id` 遍历全部可见会话并按 ID 去重，最多并发 4 个会话读取详情与全部运行时挂载页；核验列表/详情归属，合并环境、密钥库、创建资源与当前挂载引用。返回 `{data:PresetPackAgentResources}`，含 `agent_id/complete/sessions`；各会话仅有 ID、状态、可选时间、资源数组及可选安全错误摘要。资源只含类型、资源/文件/记忆/环境/密钥库引用、脱敏仓库 URL、挂载路径、权限和 session/runtime 来源，按同会话引用、路径及权限去重，保留不同权限供导入冲突校验。会话列表失败返回 502；个别资源分页失败保留已读各页及会话配置并标记 complete=false，不伪装完整。404 表示 Agent 不可访问；不查询事件、资源正文或凭据，不返回标题、变量或原始属性，不补写本地索引，不恢复删除或卸载历史 | ✅ |
 | `remote.agents.versions` | `GET /api/admin/remote/agents/:agentId/versions` | 指定 Agent 的全部实际版本，返回 `{data:[{version:number}]}`；经 SDK 公开接口读取全部页，正整数版本去重后降序，异常或循环分页报错；只投影版本号，不下发 Provider 原始配置；模版第一步打开版本选择时按需查询，Agent 列表缺失合法版本号时自动查询以取得具体默认版本 | ✅ |
-| `remote.agents.version` | `GET /api/admin/remote/agents/:agentId/versions/:version` | `RemoteAgentVersionDetail`：精确历史版本的 `agent_id/name/version/created_at?/description?` 与 `configuration`（模型、指令、工具、Skill、MCP、multiagent）；SDK 公开接口按指定版本读取并校验 ID/版本一致，缺失或归档 404，不回退最新版；Skill 缺名引用按其版本补充名称，无版本时读当前元数据，补名失败保留引用，不改变绑定；只投影允许字段；description 与 instructions 按原文返回、展示和复制，不参与通用脱敏或 URL 裁剪/规范化，其原有占位符不表示受损。其他字段在服务端脱敏凭据、请求头、环境变量、命令参数与 URL 认证/查询信息，不下发原始 attributes/metadata。其他字段发生转换时附 `redacted_fields`，仅含受控配置区名 `name/description/model/instructions/tools/skills/mcp_servers/multiagent`；名册的 Provider 字符串 ID 或 `{type:agent,id}` 无损转为 `{agent_id}`，Self 的 id:null/version:null 按未设置省略，支持导入/另存；非空成员身份/版本及未知扩展保留以便明确拒绝有损复制；有损展示值即使无占位符也禁止另存，原版本仍可使用；admin/auditor 可读，抽屉展开单版时按需查询 | ✅ |
+| `remote.agents.version` | `GET /api/admin/remote/agents/:agentId/versions/:version` | `RemoteAgentVersionDetail`：精确历史版本的 `agent_id/name/version/created_at?/description?` 与 `configuration`（模型、指令、工具、Skill、MCP、multiagent）；SDK 公开接口按指定版本读取并校验 ID/版本一致，缺失或归档 404，不回退最新版；Skill 缺名引用按其版本补充名称，无版本时读当前元数据，补名失败保留引用，不改变绑定；只投影允许字段；description 与 instructions 按原文返回、展示和复制，不参与通用脱敏或 URL 裁剪/规范化，其原有占位符不表示受损。其他字段在服务端脱敏凭据、请求头、环境变量、命令参数与 URL 认证/查询信息，不下发原始 attributes/metadata。其他字段发生转换时附 `redacted_fields`，仅含受控配置区名 `name/description/model/instructions/tools/skills/mcp_servers/multiagent`；名册的 Provider 字符串 ID 或 `{type:agent,id}` 无损转为 `{agent_id}`，Self 的 id:null/version:null 按未设置省略，支持导入/另存；非空成员身份/版本及未知扩展保留以便明确拒绝有损复制；有损展示值即使无占位符也禁止另存，原版本仍可使用；管理员 可读，抽屉展开单版时按需查询 | ✅ |
 | `remote.environments.list` | `GET /api/admin/remote/environments` | Provider 侧完整环境列表 `{data:[{environment_id,name}]}`，供上架表单与新建模版环境导入抽屉按名称/ID 搜索选择；SDK 按游标读取全部页并按 ID 去重，无名称时回退 ID；缺失或重复游标报错，不返回截断列表；新建模版选择仅保留在页面草稿中 | ✅ |
-| `remote.environments.get` | `GET /api/admin/remote/environments/:environmentId` | `RemoteEnvironmentDetail`：环境 ID/名称、可选描述/作用域/版本/类型/时间、`package_status`（仅 `building` / `ready`）、逐项脱敏的字符串 `metadata`，以及 `configuration` 内的类型、网络策略、apt/pip/npm/go/cargo/gem 软件包、脱敏变量与脚本标记；`copy_restricted_fields` 以受控字段路径标记有损投影或表单无法复制的配置，原环境仍可直接使用；描述 null 不算投影损失，作用域不作为复制限制，SDK 支持且未脱敏的网络策略允许复制，可选 null 字段规范化为省略；UI 展示概览、网络策略、预装包和元数据。经 SDK 公开详情接口读取并验证 ID，缺失或归档 404；只从 attributes 补充已知包状态，未知不填；每层按白名单投影，敏感元数据值、变量值和脚本统一为 `[redacted]`，其余文本与 URL 脱敏，不返回原始 config/attributes/metadata；admin/auditor 可读，不创建会话、不改变环境选择 | ✅ |
+| `remote.environments.get` | `GET /api/admin/remote/environments/:environmentId` | `RemoteEnvironmentDetail`：环境 ID/名称、可选描述/作用域/版本/类型/时间、`package_status`（仅 `building` / `ready`）、逐项脱敏的字符串 `metadata`，以及 `configuration` 内的类型、网络策略、apt/pip/npm/go/cargo/gem 软件包、脱敏变量与脚本标记；`copy_restricted_fields` 以受控字段路径标记有损投影或表单无法复制的配置，原环境仍可直接使用；描述 null 不算投影损失，作用域不作为复制限制，SDK 支持且未脱敏的网络策略允许复制，可选 null 字段规范化为省略；UI 展示概览、网络策略、预装包和元数据。经 SDK 公开详情接口读取并验证 ID，缺失或归档 404；只从 attributes 补充已知包状态，未知不填；每层按白名单投影，敏感元数据值、变量值和脚本统一为 `[redacted]`，其余文本与 URL 脱敏，不返回原始 config/attributes/metadata；管理员 可读，不创建会话、不改变环境选择 | ✅ |
 | `remote.files.list` | `GET /api/admin/remote/files` | 已上传文件完整列表 `{data:[{file_id,filename,size?,status?,available}]}`，供上架表单与新建模版运行时步骤选择；SDK 遍历所有页并过滤普通上传来源，保留不可用状态供禁用；排除输出和 Session 内部副本，不返回下载 URL 或原始属性；模版文件选择仅保留页面引用 | ✅ |
 | `remote.memoryStores.get` | `GET /api/admin/remote/memory-stores/:storeId` | 返回 `MemoryStoreConfiguration`：`{memory_store_id,name,description,entries:[{key,content}],copy_restricted_fields?}`。仅管理身份显式导入后调用，先核验未归档库及 ID，SDK 公开接口以 20 条分页并遍历子目录、按 ID 去重，缺少正文时补读并核验路径/归属/SHA；缺失或循环游标、缺正文、重复路径、读期间变化、超出 1000 项/单项 100 KiB/总计 512 KiB 时拒绝不完整复制。只投影名称、描述和条目路径/正文，凭据式文本脱敏并标记不可复制，读写共用规则覆盖 JSON/YAML 引号及转义值，不返回 metadata/actor/原始错误。no-store，不落库、审计或日志，不修改原库，选择列表与会话挂载不调用。无效 ID 400、缺失/归档 404、读取不完整 502 | ✅ |
 | `remote.memoryStores.list` | `GET /api/admin/remote/memory-stores` | 未归档记忆库完整列表 `{data:[{memory_store_id,name}]}`，供上架表单与记忆库配置导入抽屉搜索选择，以及运行时资源详情在条目快照不可读时重新核验原库是否仍可引用；SDK 公开元数据接口遍历全部页，按 ID 去重，无名称回退 ID，缺失或循环游标报错；仅管理端可读，不读取记忆内容；模版配置仅保留页面草稿 | ✅ |
 | `remote.vaults.list` | `GET /api/admin/remote/vaults` | 未归档密钥库完整列表 `{data:[{vault_id,name}]}`，供上架表单与模版密钥库配置导入抽屉选择；SDK 公开接口完整分页并按 ID 去重，`display_name` 缺失回退 ID，异常分页报错；只返回库 ID 与名称，不读取凭据列表或内容；模版选择仅保留页面草稿 | ✅ |
-| `remote.vaults.get` | `GET /api/admin/remote/vaults/:vaultId` | `RemoteVaultDetail`：`{vault_id,name,credentials:[{credential_id,name,secret_name,allowed_hosts}]}`。仅 admin/auditor 显式查看或在模版表单展示已导入库时调用；校验安全 ID、SDK 返回 ID 一致、库未归档，再经 SDK 公开 runtime provider 的 `listCredentials` 查询所有页并按密钥 ID 去重。只投影展示字段并脱敏文本，不返回密钥值、auth、metadata、注入配置或原始错误，不缓存/落库/写资源。缺失或归档 404，无效 ID 400，Provider 故障 502；选择列表、绑定校验和会话创建不调用此接口 | ✅ |
-| `remote.skills.list` | `GET /api/admin/remote/skills` | 管理端 Skill 候选只读列表，查询参数 `source=official/custom`（默认 `custom`），`{data:RemoteSkill[]}` 含 `skill_id/name/description?/source/status/latest_version?/available`。SDK 公开列表按来源读取全部游标页并去重，缺失/循环游标拒绝返回截断结果；前端按名称/ID 搜索。名称和描述脱敏，不下发 attributes、正文或下载链接；仅 `active` 且存在明确版本时可选择。新建 Agent 保存 `{type,skill_id,version}` 固定版本引用，经 SDK 公开详情与精确版本元数据复核 ID、来源、版本和生效状态，缺失/失效拒绝且不回退最新。admin/auditor 可读，查询和保存校验均不创建资源、不下载 Skill、不 Build 或发布 | ✅ |
+| `remote.vaults.get` | `GET /api/admin/remote/vaults/:vaultId` | `RemoteVaultDetail`：`{vault_id,name,credentials:[{credential_id,name,secret_name,allowed_hosts}]}`。仅 管理员 显式查看或在模版表单展示已导入库时调用；校验安全 ID、SDK 返回 ID 一致、库未归档，再经 SDK 公开 runtime provider 的 `listCredentials` 查询所有页并按密钥 ID 去重。只投影展示字段并脱敏文本，不返回密钥值、auth、metadata、注入配置或原始错误，不缓存/落库/写资源。缺失或归档 404，无效 ID 400，Provider 故障 502；选择列表、绑定校验和会话创建不调用此接口 | ✅ |
+| `remote.skills.list` | `GET /api/admin/remote/skills` | 管理端 Skill 候选只读列表，查询参数 `source=official/custom`（默认 `custom`），`{data:RemoteSkill[]}` 含 `skill_id/name/description?/source/status/latest_version?/available`。SDK 公开列表按来源读取全部游标页并去重，缺失/循环游标拒绝返回截断结果；前端按名称/ID 搜索。名称和描述脱敏，不下发 attributes、正文或下载链接；仅 `active` 且存在明确版本时可选择。新建 Agent 保存 `{type,skill_id,version}` 固定版本引用，经 SDK 公开详情与精确版本元数据复核 ID、来源、版本和生效状态，缺失/失效拒绝且不回退最新。管理员 可读，查询和保存校验均不创建资源、不下载 Skill、不 Build 或发布 | ✅ |
 | `deployments.list` / `.run` / `.pause` / `.unpause` / `.runs` | `GET|POST /api/admin/deployments…` | 透传；run/pause/unpause 需确认令牌 | 📅 后续 |
 
 ## 跨层接口

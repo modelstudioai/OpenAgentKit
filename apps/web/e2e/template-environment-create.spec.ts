@@ -84,8 +84,8 @@ test("环境页内创建：明确失败保留草稿可重试，清空恢复默�
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
-test("环境导入：原引用不创建声明，审计员配置只读", async ({ page }) => {
-	await openInlineTemplate(page, "auditor");
+test("环境导入：原引用不创建声明，身份未确认时禁用编辑", async ({ page }) => {
+	await openInlineTemplate(page, "unavailable");
 	await selectInlineEnvironment(page, "选择环境 默认环境（env_mock_default）");
 	await expect(inlineSection(page, "环境")).toContainText("默认环境");
 	await expect(inlineSection(page, "环境").getByRole("textbox", { name: "环境名称", exact: true })).toHaveCount(0);

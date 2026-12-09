@@ -39,7 +39,13 @@ export type Schema = Table[];
 
 export type DataStep = { data: string[] } | { transform: "legacyFiles" | "rebuildDailyUsage" | "retireDrafts" };
 export type TableChange = { name: string; before: Table | null; after: Table | null };
-export type DdlStep = { sql: string; changes: TableChange[] };
+export type ConstraintDrop = {
+	table: string;
+	name: string;
+	kind: "primary" | "unique" | "foreignKey";
+	columns: string[];
+};
+export type DdlStep = { sql: string; changes: TableChange[]; constraintDrops?: ConstraintDrop[] };
 export type Step = DdlStep | DataStep;
 
 export interface Migration {

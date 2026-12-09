@@ -1,0 +1,26 @@
+{
+	"name": "desktop",
+	"version": "0.1.0",
+	"private": true,
+	"description": "OpenAgentKit 桌面壳：只套用户端，服务器地址在构建时写入",
+	"license": "Apache-2.0",
+	"type": "module",
+	"main": "./out/main/index.cjs",
+	"scripts": {
+		"dev": "node ../../scripts/ensure-electron-dev-signature.mjs && electron-vite dev --watch",
+		"build": "electron-vite build",
+		"typecheck": "tsc --noEmit",
+		"test": "vitest run",
+		"dist": "electron-vite build && electron-builder --publish never",
+		"clean": "rm -rf out release"
+	},
+	"devDependencies": {
+		"electron": "45.4.1",
+		"electron-builder": "26.18.0",
+		"electron-vite": "6.0.0",
+		"typescript": "^5.9.3",
+		"vite": "^7.1.9",
+		"vitest": "^3.2.4",
+		"@types/node": "^24.10.0"
+	}
+}

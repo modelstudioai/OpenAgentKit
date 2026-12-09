@@ -5,6 +5,72 @@ import { createSessionStore } from "./session-store.ts";
 const ev = (over: Partial<SessionEvent>): SessionEvent => ({ type: "message", role: "assistant", ...over });
 const text = (t: string) => [{ type: "text", text: t }];
 
+describe("Provider 回合执行时长", () => {
+	function statusEvent(eventId: string, status: string, ms?: number, reason?: string): SessionEvent {
+		return {
+			event_id: eventId,
+			type: "session_status",
+			...(ms === undefined ? {} : { created_at: new Date(Date.UTC(2026, 11, 6) + ms).toISOString() }),
+			content: [{ type: "data", data: { session_status: status, ...(reason && { stop_reason: { type: reason } }) } }],
+		};
+	}
+
+	it("发送等待不提供运行证据，Provider 只执行一秒时记录一秒", () => {
+		const store = createSessionStore("s1");
+		const pending = store.beginTurn({ text: "hello" });
+		expect(store.getSnapshot()).toMatchObject({ phase: "running", providerTurn: null });
+		store.acknowledgePending(pending.messageId, ["user"], pending.generation);
+		store.applyEvent(ev({ event_id: "user", role: "user", content: text("hello") }));
+		store.applyEvent(statusEvent("start", "running", 301_000));
+		expect(store.getSnapshot().providerTurn).toMatchObject({ status: "active", startEventId: "start" });
+		store.applyEvent(statusEvent("done", "idle", 302_000, "end_turn"));
+		expect(store.getSnapshot().providerTurn).toEqual({ status: "completed", startEventId: "start", activeMs: 1_000 });
+	});
+
+	it("按远端状态累计分段运行，重连重放不计入审批等待和重新调度", () => {
+		const store = createSessionStore("s1");
+		const start = statusEvent("start", "running", 0);
+		store.applyEvent(start);
+		store.beginReplay();
+		for (const event of [
+			start,
+			statusEvent("progress", "running", 60_000),
+			statusEvent("pause", "idle", 120_000, "requires_action"),
+			statusEvent("resume", "running", 720_000),
+			statusEvent("reschedule", "rescheduling", 800_000),
+			statusEvent("resume-again", "running", 900_000),
+			statusEvent("done", "idle", 1_001_001, "end_turn"),
+		])
+			store.applyEvent(event);
+		expect(store.getSnapshot().providerTurn).toMatchObject({ status: "active", startEventId: "start" });
+		store.finishReplay();
+		store.applyEvent(statusEvent("idle-confirmed", "idle", 1_001_002, "end_turn"));
+		expect(store.getSnapshot().providerTurn).toEqual({ status: "completed", startEventId: "start", activeMs: 301_001 });
+	});
+
+	it.each([
+		["archived", "end_turn"],
+		["deleted", undefined],
+		["terminated", undefined],
+		["failed", undefined],
+		["idle", undefined],
+		["idle", "interrupted"],
+		["idle", "cancelled"],
+	])("会话状态 %s、停止原因 %s 不投影为正常完成", (status, reason) => {
+		const store = createSessionStore("s1");
+		store.applyEvent(statusEvent("start", "running", 0));
+		store.applyEvent(statusEvent("terminal", status, 301_000, reason));
+		expect(store.getSnapshot().providerTurn).toBeNull();
+	});
+
+	it.each([undefined, 999])("运行结束时间 %s 未知或倒退时，保留完成证据但时长未知", (end) => {
+		const store = createSessionStore("s1");
+		store.applyEvent(statusEvent("start", "running", 1_000));
+		store.applyEvent(statusEvent("done", "idle", end, "end_turn"));
+		expect(store.getSnapshot().providerTurn).toEqual({ status: "completed", startEventId: "start", activeMs: null });
+	});
+});
+
 describe("session store", () => {
 	it("event_id 去重：重复事件只归并一次", () => {
 		const store = createSessionStore("s1");

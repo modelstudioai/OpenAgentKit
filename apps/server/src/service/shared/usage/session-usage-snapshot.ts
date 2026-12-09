@@ -7,7 +7,7 @@ import {
 	type SessionStats,
 	type SessionUsage,
 } from "@openagentkit/sdk/protocol";
-import { type EntityManager, IsNull } from "typeorm";
+import { type EntityManager, IsNull, type SelectQueryBuilder } from "typeorm";
 import { CatalogAgentsEntity } from "../../../entity/tables/catalog-agents.entity.ts";
 import { KitMembersEntity } from "../../../entity/tables/kit-members.entity.ts";
 import { KitSessionDeletionsEntity } from "../../../entity/tables/kit-session-deletions.entity.ts";
@@ -69,44 +69,50 @@ export class SessionUsageSnapshotService {
 		return (row ?? undefined) as SessionUsageSnapshot | undefined;
 	}
 
+	private memberSessions(manager: EntityManager) {
+		return manager
+			.createQueryBuilder(KitSessionsEntity, "s")
+			.innerJoin(KitMembersEntity, "m", "m.member_id = s.subject_id AND m.type = 'member'")
+			.where("s.purpose = :purpose", { purpose: "experience" });
+	}
+
+	private async registerSessions(manager: EntityManager, sessions: SelectQueryBuilder<KitSessionsEntity>) {
+		const missing = sessions
+			.clone()
+			.leftJoin(KitSessionUsageEntity, "u", "u.session_id = s.session_id")
+			.andWhere("u.session_id IS NULL")
+			.select([
+				"s.session_id",
+				"s.subject_id",
+				"s.agent_slug",
+				"s.title",
+				"s.status",
+				"s.created_at",
+				"s.catalog_entry_id",
+			]);
+		await manager
+			.createQueryBuilder()
+			.insert()
+			.into(KitSessionUsageEntity, [
+				"session_id",
+				"member_id",
+				"agent_slug",
+				"title",
+				"status",
+				"created_at",
+				"catalog_entry_id",
+			])
+			.valuesFromSelect(missing)
+			.updateEntity(false)
+			.execute();
+	}
+
 	async syncMember(memberId?: string) {
 		await this.db.transaction(() =>
 			this.db.write(async (manager) => {
-				const sessions = manager
-					.createQueryBuilder(KitSessionsEntity, "s")
-					.innerJoin(KitMembersEntity, "m", "m.member_id = s.subject_id")
-					.where("s.purpose = :purpose", { purpose: "experience" });
+				const sessions = this.memberSessions(manager);
 				if (memberId !== undefined) sessions.andWhere("m.member_id = :memberId", { memberId });
-
-				const missing = sessions
-					.clone()
-					.leftJoin(KitSessionUsageEntity, "u", "u.session_id = s.session_id")
-					.andWhere("u.session_id IS NULL")
-					.select([
-						"s.session_id",
-						"s.subject_id",
-						"s.agent_slug",
-						"s.title",
-						"s.status",
-						"s.created_at",
-						"s.catalog_entry_id",
-					]);
-				await manager
-					.createQueryBuilder()
-					.insert()
-					.into(KitSessionUsageEntity, [
-						"session_id",
-						"member_id",
-						"agent_slug",
-						"title",
-						"status",
-						"created_at",
-						"catalog_entry_id",
-					])
-					.valuesFromSelect(missing)
-					.updateEntity(false)
-					.execute();
-
+				await this.registerSessions(manager, sessions);
 				const title = sessions.select("s.title").andWhere("s.session_id = kit_session_usage.session_id");
 				const exists = title.clone().select("1");
 				await manager
@@ -128,7 +134,7 @@ export class SessionUsageSnapshotService {
 				.createQueryBuilder(KitSessionUsageEntity, "u")
 				.select("u.member_id", "member_id")
 				.distinct(true)
-				.innerJoin(KitMembersEntity, "m", "m.member_id = u.member_id")
+				.innerJoin(KitMembersEntity, "m", "m.member_id = u.member_id AND m.type = 'member'")
 				.getRawMany<{ member_id: string }>(),
 		);
 		return members.map(({ member_id }) => member_id);
@@ -197,11 +203,7 @@ export class SessionUsageSnapshotService {
 
 	isMemberSession(sessionId: string) {
 		return this.db.read((manager) =>
-			manager
-				.createQueryBuilder(KitSessionsEntity, "s")
-				.innerJoin(KitMembersEntity, "m", "m.member_id = s.subject_id")
-				.where({ purpose: "experience", session_id: sessionId })
-				.getExists(),
+			this.memberSessions(manager).andWhere("s.session_id = :sessionId", { sessionId }).getExists(),
 		);
 	}
 
@@ -273,23 +275,32 @@ export class SessionUsageSnapshotService {
 		);
 	}
 
-	async markDeleted(sessionId: string) {
+	async markDeleted(sessionId: string, options: { remoteMissing?: boolean } = {}) {
 		await this.db.transaction(async () => {
-			const row = await this.get(sessionId);
-			if (!row?.finalized_at) throw new KitError("conflict", "必须先成功保存最终用量快照");
+			if (!options.remoteMissing && !(await this.get(sessionId))?.finalized_at)
+				throw new KitError("conflict", "必须先成功保存最终用量快照");
 			await this.db.write(async (manager) => {
+				if (options.remoteMissing) {
+					const sessions = this.memberSessions(manager).andWhere("s.session_id = :sessionId", { sessionId });
+					await this.registerSessions(manager, sessions);
+				}
+				const now = new Date().toISOString();
 				await manager
 					.createQueryBuilder()
 					.update(KitSessionUsageEntity)
-					.set({ deleted_at: () => "COALESCE(deleted_at, :now)", status: "deleted" })
+					.set({
+						deleted_at: () => "COALESCE(deleted_at, :now)",
+						status: "deleted",
+						collection_status: () => "CASE WHEN captured_at IS NULL THEN 'not_found' ELSE collection_status END",
+					})
 					.where({ session_id: sessionId })
-					.setParameter("now", new Date().toISOString())
+					.setParameter("now", now)
 					.execute();
 				await manager.delete(KitSessionsEntity, { session_id: sessionId });
 				await manager.update(
 					KitSessionDeletionsEntity,
 					{ session_id: sessionId },
-					{ stage: "deleted", updated_at: new Date().toISOString() },
+					{ stage: "deleted", updated_at: now },
 				);
 			});
 		});

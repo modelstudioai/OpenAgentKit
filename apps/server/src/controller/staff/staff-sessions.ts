@@ -17,6 +17,7 @@ import { KitSessionService } from "../../service/staff/kit-sessions.ts";
 import { data, kitErrors as errors } from "./staff-schemas.ts";
 
 const postSessionsRoute = defineRoute({
+	access: { kind: "member" },
 	method: "post",
 	path: "/api/kit/sessions",
 	tags: ["kit"],
@@ -33,6 +34,7 @@ const postSessionsRoute = defineRoute({
 });
 
 const getSessionsBySessionIdRoute = defineRoute({
+	access: { kind: "member" },
 	method: "get",
 	path: "/api/kit/sessions/{sessionId}",
 	tags: ["kit"],
@@ -44,6 +46,7 @@ const getSessionsBySessionIdRoute = defineRoute({
 });
 
 const getSessionsBySessionIdArtifactsRoute = defineRoute({
+	access: { kind: "member" },
 	method: "get",
 	path: "/api/kit/sessions/{sessionId}/artifacts",
 	tags: ["kit"],
@@ -71,6 +74,7 @@ const getSessionsBySessionIdArtifactsRoute = defineRoute({
 });
 
 const patchSessionsBySessionIdRoute = defineRoute({
+	access: { kind: "member" },
 	method: "patch",
 	path: "/api/kit/sessions/{sessionId}",
 	tags: ["kit"],
@@ -85,6 +89,7 @@ const patchSessionsBySessionIdRoute = defineRoute({
 });
 
 const postSessionsBySessionIdMessagesRoute = defineRoute({
+	access: { kind: "member" },
 	method: "post",
 	path: "/api/kit/sessions/{sessionId}/messages",
 	tags: ["kit"],
@@ -100,6 +105,7 @@ const postSessionsBySessionIdMessagesRoute = defineRoute({
 });
 
 const postSessionsBySessionIdInterruptRoute = defineRoute({
+	access: { kind: "member" },
 	method: "post",
 	path: "/api/kit/sessions/{sessionId}/interrupt",
 	tags: ["kit"],
@@ -114,6 +120,7 @@ const postSessionsBySessionIdInterruptRoute = defineRoute({
 });
 
 const postSessionsBySessionIdPlanRoute = defineRoute({
+	access: { kind: "member" },
 	method: "post",
 	path: "/api/kit/sessions/{sessionId}/plan",
 	tags: ["kit"],
@@ -131,6 +138,7 @@ const postSessionsBySessionIdPlanRoute = defineRoute({
 });
 
 const postSessionsBySessionIdArchiveRoute = defineRoute({
+	access: { kind: "member" },
 	method: "post",
 	path: "/api/kit/sessions/{sessionId}/archive",
 	tags: ["kit"],
@@ -152,6 +160,7 @@ const postSessionsBySessionIdArchiveRoute = defineRoute({
 });
 
 const deleteSessionsBySessionIdRoute = defineRoute({
+	access: { kind: "member" },
 	method: "delete",
 	path: "/api/kit/sessions/{sessionId}",
 	tags: ["kit"],
@@ -173,6 +182,7 @@ const deleteSessionsBySessionIdRoute = defineRoute({
 });
 
 const getSessionsBySessionIdEventsRoute = defineRoute({
+	access: { kind: "member" },
 	method: "get",
 	path: "/api/kit/sessions/{sessionId}/events",
 	tags: ["kit"],
@@ -198,6 +208,7 @@ const getSessionsBySessionIdEventsRoute = defineRoute({
 });
 
 const getSessionsBySessionIdStreamRoute = defineRoute({
+	access: { kind: "member" },
 	method: "get",
 	path: "/api/kit/sessions/{sessionId}/stream",
 	tags: ["kit"],

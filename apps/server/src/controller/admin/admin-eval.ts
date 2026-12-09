@@ -8,6 +8,7 @@ import { EvalService } from "../../service/admin/eval.ts";
 import { adminErrors as errors } from "./admin-schemas.ts";
 
 const getEvalWorkspacesRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/eval/workspaces",
 	tags: ["admin"],
@@ -21,6 +22,7 @@ const getEvalWorkspacesRoute = defineRoute({
 });
 
 const getEvalRunsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/eval/runs",
 	tags: ["admin"],
@@ -35,6 +37,7 @@ const getEvalRunsRoute = defineRoute({
 });
 
 const getEvalRunsByRunIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/eval/runs/{runId}",
 	tags: ["admin"],

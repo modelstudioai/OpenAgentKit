@@ -19,6 +19,7 @@ const savedResponse = {
 };
 
 const postPresetPacksPreviewRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/preset-packs/preview",
 	tags: ["admin"],
@@ -38,6 +39,7 @@ const postPresetPacksPreviewRoute = defineRoute({
 });
 
 const getPresetPacksRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/preset-packs",
 	tags: ["admin"],
@@ -53,6 +55,7 @@ const getPresetPacksRoute = defineRoute({
 });
 
 const postPresetPacksRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/preset-packs",
 	tags: ["admin"],
@@ -69,6 +72,7 @@ const postPresetPacksRoute = defineRoute({
 });
 
 const getPresetPacksByPresetIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/preset-packs/{presetId}",
 	tags: ["admin"],
@@ -82,6 +86,7 @@ const getPresetPacksByPresetIdRoute = defineRoute({
 });
 
 const getPresetPacksAgentsByAgentIdResourcesRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/preset-packs/agents/{agentId}/resources",
 	tags: ["admin"],

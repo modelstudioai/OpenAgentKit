@@ -10,6 +10,7 @@ function location(options: { injected?: string; query?: string } = {}) {
 		Object.assign(new EventTarget(), {
 			location: {
 				origin: "https://web.example.test",
+				pathname: "/",
 				hash: "",
 				search: options.query ? `?agent=demo&api=${encodeURIComponent(options.query)}` : "?agent=demo",
 			},
@@ -23,6 +24,8 @@ function location(options: { injected?: string; query?: string } = {}) {
 	);
 }
 const noCookie = () => Response.json({ error: { code: "unauthorized", message: "请先登录" } }, { status: 401 });
+const oidc = { issuer: "https://sso.example.test/realms/kit", clientId: "kit-web" };
+const dualAuth = { mode: "oidc", passwordLogin: true, oidc };
 
 describe("体验页配置与成员认证接线", () => {
 	afterEach(() => vi.unstubAllGlobals());
@@ -41,12 +44,14 @@ describe("体验页配置与成员认证接线", () => {
 			target: "https://query.example.test/prefix",
 		},
 		{ probe: "https://web.example.test", target: "https://api.example.test/prefix" },
-	])("按完整目标地址初始化，旧配置缺少 auth 时要求成员登录：$target", async ({ injected, query, probe, target }) => {
+	])("按完整目标地址初始化双登录：$target", async ({ injected, query, probe, target }) => {
 		location({ injected, query });
 		const fetchImpl = vi
 			.fn<typeof fetch>()
 			.mockResolvedValueOnce(
-				Response.json({ data: { apiBaseUrl: "https://api.example.test/prefix/", protocolVersion: PROTOCOL_VERSION } }),
+				Response.json({
+					data: { apiBaseUrl: "https://api.example.test/prefix/", protocolVersion: PROTOCOL_VERSION, auth: dualAuth },
+				}),
 			)
 			.mockResolvedValueOnce(noCookie());
 		const { controller, baseUrl } = await bootstrapClient(fetchImpl);
@@ -69,26 +74,18 @@ describe("体验页配置与成员认证接线", () => {
 		}
 	});
 
-	it("服务端显式启用 anonymous 模式时保留原访客入口", async () => {
+	it.each([
+		{ label: "缺少认证配置", auth: undefined },
+		{ label: "仅支持密码", auth: { mode: "member", passwordLogin: true } },
+		{ label: "仅支持企业登录", auth: { mode: "oidc", passwordLogin: false, oidc } },
+		{ label: "匿名模式", auth: { mode: "anonymous", passwordLogin: true } },
+	])("$label 时拒绝初始化", async ({ auth }) => {
 		location();
 		const fetchImpl = vi
 			.fn<typeof fetch>()
-			.mockResolvedValueOnce(
-				Response.json({
-					data: { apiBaseUrl: "", protocolVersion: PROTOCOL_VERSION, auth: { mode: "anonymous", passwordLogin: true } },
-				}),
-			)
-			.mockResolvedValueOnce(noCookie());
-		const { controller } = await bootstrapClient(fetchImpl);
-		try {
-			await controller.start();
-			expect(controller.getSnapshot().status).toBe("anonymous");
-			expect(controller.getSnapshot().client).not.toBeNull();
-			expect(controller.getSnapshot().chatProvider).not.toBeNull();
-			expect(fetchImpl).toHaveBeenCalledTimes(2);
-		} finally {
-			controller.dispose();
-		}
+			.mockResolvedValueOnce(Response.json({ data: { apiBaseUrl: "", protocolVersion: PROTOCOL_VERSION, auth } }));
+		await expect(bootstrapClient(fetchImpl)).rejects.toThrow("体验页需要同时支持密码登录和企业登录的 Kit Server");
+		expect(fetchImpl).toHaveBeenCalledTimes(1);
 	});
 
 	it("公开配置协议不兼容时终止初始化，不进行登录恢复或业务请求", async () => {

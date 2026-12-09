@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation } from "./helpers.ts";
 
 async function openMembers(page: Page, api: string, token = ADMIN_TOKEN) {
 	const consoleUrl = new URL("http://localhost:5184/");
@@ -129,13 +129,14 @@ test("企业配置省略管理地址时仍可查看已有 Kit 绑定", { tag: "@
 	await expect(row.getByRole("button", { name: "解除绑定", exact: true })).toBeEnabled();
 });
 
-test("auditor 能查看绑定状态与 Keycloak 入口，不能解除关联", { tag: "@desktop" }, async ({
+test("身份未确认时保留绑定状态和 Keycloak 链接并隐藏解绑入口", { tag: "@desktop" }, async ({
 	page,
 	request,
 	baseURL,
 }) => {
 	const linked = await seedBoundMember(request);
-	await openMembers(page, baseURL!, "e2e-auditor");
+	await mockAdminIdentityUnavailable(page);
+	await openMembers(page, baseURL!);
 	const row = page.getByRole("row", { name: new RegExp(linked.username) });
 	await expect(row.getByRole("cell", { name: "已绑定", exact: true })).toBeVisible();
 	await expect(row.getByRole("link", { name: "企业登录详情", exact: true })).toBeVisible();

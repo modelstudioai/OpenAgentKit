@@ -3,15 +3,15 @@
 ## 顶层
 
 ```
-apps/            可运行应用（server / web / web-vue / console / storybook）
+apps/            可运行应用（server / web / web-vue / console / storybook / desktop）
 packages/        可复用包（sdk / chat-ui / chat-ui-vue / eval）
 assets/          生成产物（当前为 assets/skills；dist 不入库）
 docs/            权威文档（见 AGENTS.md 权威顺序）+ adr/ research/
-scripts/         仓库级脚本（start、dev、kit、skills、check-docs、check-no-inner-deps、lint-changed、build-release）
+scripts/         仓库级脚本（start、dev、kit、skills、check-docs、check-no-inner-deps、lint-changed、build-release、desktop-release）
 .githooks/       本地 hook（core.hooksPath）；完整本地验收使用 pnpm gate
 ```
 
-- 上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.10.0`，由精确版本与
+- 上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.11.0`，由精确版本与
   `pnpm-lock.yaml` integrity 锁定。
 - `scripts/start.mjs` 按 `KIT_ENV` 分流。`pnpm start:dev` 在 `.env.development` 和旧 `.env` 都不存在时
   交互配置 Mock / 真实百炼并生成管理员令牌，写入 `.env.development`；已有文件原样复用，然后接续
@@ -251,7 +251,7 @@ assets/skills/
 - `use-kit-chat` 指导 Hook 与生命周期；`kit-chat-provider` 指导默认及自建百炼后端合同。
   三者共用现有公开类型，不复制协议实现、不引入第二套事件模型。
 - `kit-database` 指导 Kit Server 接入 SQLite、MySQL 和 PostgreSQL，依据服务端配置与迁移合同。
-- `kit-keycloak` 指导 Kit Server 接入 Keycloak 员工 OIDC，依据服务端配置与成员绑定合同。
+- `kit-keycloak` 指导 Kit Server 接入员工和 Console 的 Keycloak OIDC，依据服务端认证与成员绑定合同。
 - Skill 正文、参考、元数据、示例注释与示例界面文案使用中文；Skill ID、文件名、API
   标识符和协议值沿用公开合同。
 - `pnpm gen:skills` 从 `scripts/skills/src/` 及共享 copy-in 脚本和说明生成 `assets/skills/`、
@@ -297,6 +297,7 @@ apps/web|console/
 本地成员管理在 `apps/console/src/features/members/`；对应 server 的 `controller/admin/admin-members.ts`、
 `service/admin/member/members.ts` 与 `service/shared/member-directory.ts`。密码派生只在服务端实现，API DTO 在
 `@openagentkit/sdk/protocol`，不引入 UI 组件库依赖。
+旧管理主体迁移入口位于成员管理页，由 `features/members/legacy-admin-ownership-action.tsx` 负责预览和确认。
 
 成员用量 DTO 在 `packages/sdk/src/protocol/session-usage.ts`；Gateway 的 `session-usage.ts`
 只做 Provider 详情白名单映射。server 的 `service/shared/member-usage.ts` 调度全量分批采集，

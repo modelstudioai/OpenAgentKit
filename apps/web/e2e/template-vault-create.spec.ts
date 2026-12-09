@@ -61,7 +61,7 @@ test("密钥库页内创建：密钥取消零写入，填写与确认后下一�
 	await expect(vault.getByRole("button", { name: "编辑密钥 项目服务", exact: true })).toBeVisible();
 });
 
-test("密钥库页内创建：空白名称阻止下一步，Escape 取消密钥后清空草稿，窄屏和只读可用", async ({ page }) => {
+test("密钥库页内创建：校验名称、取消密钥和身份未确认时禁用编辑", async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await openInlineTemplate(page);
 	const vault = inlineSection(page, "密钥库");
@@ -79,7 +79,7 @@ test("密钥库页内创建：空白名称阻止下一步，Escape 取消密钥�
 	await expect(vault.getByRole("textbox", { name: "密钥库名称", exact: true })).toHaveValue("");
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 	await leaveInlineTemplate(page);
-	await openInlineTemplate(page, "auditor");
+	await openInlineTemplate(page, "unavailable");
 	await expect(vault.getByRole("textbox", { name: "密钥库名称", exact: true })).toBeDisabled();
 	await expect(vault.getByRole("button", { name: "添加密钥", exact: true })).toBeDisabled();
 });

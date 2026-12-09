@@ -1,7 +1,7 @@
 import { PROTOCOL_VERSION, type RemoteEnvironmentDetail } from "@openagentkit/sdk/protocol";
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation } from "./helpers.ts";
 import { installAgentPublishReviewFixture } from "./template-agent-publish-fixture.ts";
 import {
 	confirmTemplateAgentSelection,
@@ -67,12 +67,16 @@ const remoteSkills = {
 };
 
 /** 创建入口只保存本地声明；SDK 文件、正文及权限合同由 server 测试保护。 */
-async function openTemplate(page: Page, create: (route: Route) => Promise<void>, role: "admin" | "auditor" = "admin") {
+async function openTemplate(
+	page: Page,
+	create: (route: Route) => Promise<void>,
+	identity: "available" | "unavailable" = "available",
+) {
 	const writes: string[] = [];
 	const bodies: unknown[] = [];
 	const skillSources: string[] = [];
 	const responses: Record<string, unknown> = {
-		"/api/admin/identity": { role, subject: `${role}:agent-create` },
+		"/api/admin/identity": { role: "admin", subject: "admin:agent-create" },
 		"/api/admin/remote/agents": agents,
 		"/api/admin/remote/environments": [{ environment_id: "env_existing", name: "当前运行环境" }],
 		"/api/admin/remote/environments/env_existing": {
@@ -169,6 +173,7 @@ async function openTemplate(page: Page, create: (route: Route) => Promise<void>,
 	);
 	const url = new URL(process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174/");
 	url.searchParams.set("api", apiBase);
+	if (identity === "unavailable") await mockAdminIdentityUnavailable(page);
 	await page.goto(url.href);
 	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
 	await page.getByRole("button", { name: "进入", exact: true }).click();
@@ -448,16 +453,10 @@ test("已有智能体修改另存新智能体：失败保留草稿、所选版�
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
-test("审计员可选择已有版本，基础配置不能编辑或保存", async ({ page }) => {
-	const state = await openTemplate(page, async () => {}, "auditor");
+test("身份未确认时禁用基础配置编辑和保存", async ({ page }) => {
+	const state = await openTemplate(page, async () => {}, "unavailable");
 	await expect(next(page)).toBeDisabled();
 	await expect(basic(page).getByRole("textbox", { name: "智能体名称", exact: true })).toBeDisabled();
-	await openTemplateAgentPicker(page);
-	await page.getByRole("button", { name: "选择智能体 Assistant 01（agent_01）", exact: true }).click();
-	await confirmTemplateAgentSelection(page);
-	await expect(
-		basic(page).getByRole("button", { name: "切换版本 Assistant 01（agent_01）", exact: true }),
-	).toBeEnabled();
 	expect(state.writes).toEqual([]);
 	expect(state.drafts.created).toBe(0);
 });

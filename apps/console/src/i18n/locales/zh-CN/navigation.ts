@@ -4,7 +4,6 @@ export default {
 		assets: "智能体资产",
 		stats: "统计",
 		system: "系统",
-		extend: "拓展",
 	},
 	items: {
 		templateCreate: "创建智能体",
@@ -13,7 +12,6 @@ export default {
 		members: "成员管理",
 		branding: "配置",
 		operations: "日志",
-		eval: "评测",
 	},
 	adminPortal: "管理员端",
 	navAria: "管理端导航",

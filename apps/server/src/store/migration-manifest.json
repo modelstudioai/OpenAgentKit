@@ -183,5 +183,22 @@
   {
     "id": "041_update_kit_oidc_login_flows_149cd0ec",
     "source": "version"
+  },
+  {
+    "id": "042_admin_oidc_ownership",
+    "source": "version"
+  },
+  {
+    "id": "043_admin_session_lifetimes",
+    "source": "version"
+  },
+  {
+    "id": "044_update_kit_admin_sessions_eb1e3112",
+    "source": "version"
+  },
+  {
+    "id": "045_member_account_types",
+    "source": "version",
+    "steps": true
   }
 ]

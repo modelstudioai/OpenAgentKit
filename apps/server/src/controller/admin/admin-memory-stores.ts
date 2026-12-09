@@ -8,6 +8,7 @@ import { ProviderAdminService } from "../../service/admin/provider-admin.ts";
 const errorBody = z.object({ error: z.object({ code: z.string(), message: z.string(), retryable: z.boolean() }) });
 
 const getRemoteMemoryStoresByStoreIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/remote/memory-stores/{storeId}",
 	tags: ["admin"],
@@ -26,6 +27,7 @@ const getRemoteMemoryStoresByStoreIdRoute = defineRoute({
 });
 
 const getRemoteMemoryStoresRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/remote/memory-stores",
 	tags: ["admin"],

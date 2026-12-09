@@ -8,6 +8,7 @@ import { StaffCatalogService } from "../../service/staff/catalog.ts";
 import { data, kitErrors as errors } from "./staff-schemas.ts";
 
 const getAgentsRoute = defineRoute({
+	access: { kind: "member" },
 	method: "get",
 	path: "/api/kit/agents",
 	tags: ["kit"],
@@ -21,6 +22,7 @@ const getAgentsRoute = defineRoute({
 });
 
 const getAgentsBySlugRoute = defineRoute({
+	access: { kind: "member" },
 	method: "get",
 	path: "/api/kit/agents/{slug}",
 	tags: ["kit"],

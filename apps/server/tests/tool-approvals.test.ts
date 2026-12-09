@@ -3,19 +3,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ToolApprovalsResponse } from "@openagentkit/sdk/protocol";
 import { describe, expect, it, vi } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
+import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
 import { createKitServices } from "./helpers/services.ts";
 
-const headers = { "content-type": "application/json", "x-kit-protocol-version": "3.0.0", cookie: "kit_subject=owner" };
+const headers = { "content-type": "application/json", "x-kit-protocol-version": "3.0.0", ...employeeHeaders("owner") };
 async function setup(text = "approval") {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-approval-"));
 	const services = createKitServices(
-		loadConfig({ KIT_GATEWAY: "mock", KIT_AUTH_MODE: "anonymous", KIT_DATA_DIR: dataDir, ADMIN_TOKEN: "test" }),
+		routeTestConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dataDir, ADMIN_TOKEN: "test" }),
 		await openDatabase(dataDir),
 	);
-	await services.catalog.upsert({ slug: "assistant", display_name: "Assistant", remote_agent_id: "mock" });
+	const catalogEntry = await services.catalog.upsert({
+		slug: "assistant",
+		display_name: "Assistant",
+		remote_agent_id: "mock",
+	});
 	await services.catalog.setStatus("assistant", "listed");
 	const app = createApp(services);
 	const created = await app.request("/api/kit/sessions", {
@@ -35,7 +39,7 @@ async function setup(text = "approval") {
 	};
 	const decide = (body: unknown, customHeaders = headers) =>
 		app.request(`${path}/tool-approvals`, { method: "POST", headers: customHeaders, body: JSON.stringify(body) });
-	return { app, services, sessionId: session.session_id, path, list, decide };
+	return { app, services, catalogEntry, sessionId: session.session_id, path, list, decide };
 }
 
 describe("工具审批协议与归属", () => {
@@ -92,7 +96,7 @@ describe("工具审批协议与归属", () => {
 	it("真实存在的会话对他人返回 404，过期批次和未知调用拒绝，拒绝原因限制 200 字", async () => {
 		const { app, path, list, decide } = await setup();
 		const state = await list();
-		const other = { ...headers, cookie: "kit_subject=other" };
+		const other = { ...headers, ...employeeHeaders("other") };
 		expect((await app.request(`${path}/tool-approvals`, { headers: other })).status).toBe(404);
 		expect((await decide({ batch_id: state.batch_id, call_id: "call_read", result: "allow" }, other)).status).toBe(404);
 		expect((await decide({ batch_id: "expired", call_id: "call_read", result: "allow" })).status).toBe(409);
@@ -101,6 +105,26 @@ describe("工具审批协议与归属", () => {
 			(await decide({ batch_id: state.batch_id, call_id: "call_read", result: "deny", deny_message: "拒".repeat(201) }))
 				.status,
 		).toBe(400);
+	});
+
+	it("目录条目删除后仍可查询审批，提交决定返回 OpenAPI 声明的 403", async () => {
+		const { app, services, catalogEntry, list, decide } = await setup();
+		const state = await list();
+		expect(state.pending_call_ids).toContain("call_read");
+		expect(await services.catalog.markDeletedAndDetachListing(catalogEntry.id)).toBe(true);
+
+		const rejected = await decide({ batch_id: state.batch_id, call_id: "call_read", result: "allow" });
+		expect(rejected.status).toBe(403);
+		expect(await rejected.json()).toMatchObject({ error: { code: "forbidden" } });
+		expect((await list()).pending_call_ids).toContain("call_read");
+		const doc = await (await app.request("/openapi.json")).json();
+		expect(doc).toMatchObject({
+			paths: {
+				"/api/kit/sessions/{sessionId}/tool-approvals": {
+					post: { responses: { 403: { content: { "application/json": { schema: expect.any(Object) } } } } },
+				},
+			},
+		});
 	});
 
 	it("同调用并发决定只发送一次，不确定结果不自动重发", async () => {

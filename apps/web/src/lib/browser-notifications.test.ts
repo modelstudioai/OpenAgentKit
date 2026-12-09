@@ -1,5 +1,45 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { requestCompletionNotificationPermission, showCompletionNotification } from "./browser-notifications.ts";
+import {
+	createTurnCompletionTracker,
+	requestCompletionNotificationPermission,
+	showCompletionNotification,
+} from "./browser-notifications.ts";
+
+describe("会话完成通知的运行时长", () => {
+	const active = { status: "active", startEventId: "provider-start" } as const;
+	const completed = (activeMs: number | null) => ({ ...active, status: "completed" as const, activeMs });
+
+	it.each([
+		[299_999, false],
+		[300_000, false],
+		[300_001, true],
+	])("运行 %i 毫秒后正常完成，通知为 %s", (elapsedMs, shouldNotify) => {
+		const observe = createTurnCompletionTracker();
+		expect(observe("session-1", "running", active).shouldNotify).toBe(false);
+		expect(observe("session-1", "idle", completed(elapsedMs))).toMatchObject({ completed: true, shouldNotify });
+	});
+
+	it("打开已完成的历史会话不提示，已提醒回合重新订阅也只提醒一次", () => {
+		const observe = createTurnCompletionTracker();
+		const result = completed(301_000);
+		expect(observe("history", "idle", result).shouldNotify).toBe(false);
+		observe("current", "running", active);
+		expect(observe("current", "idle").shouldNotify).toBe(false);
+		expect(observe("current", "idle", result).shouldNotify).toBe(true);
+		observe("current", "running", active);
+		expect(observe("current", "idle", result).shouldNotify).toBe(false);
+	});
+
+	it("本地运行相位、远端缺失时长和会话切换都不能触发通知", () => {
+		const observe = createTurnCompletionTracker();
+		observe("session-1", "running");
+		expect(observe("session-1", "idle").shouldNotify).toBe(false);
+		observe("session-1", "running", active);
+		expect(observe("session-1", "idle", completed(null)).shouldNotify).toBe(false);
+		observe("session-1", "running", active);
+		expect(observe("session-2", "idle", completed(301_000)).shouldNotify).toBe(false);
+	});
+});
 
 class FakeNotification {
 	static permission: NotificationPermission = "default";

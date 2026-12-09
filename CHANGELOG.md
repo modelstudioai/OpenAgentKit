@@ -12,14 +12,15 @@ OpenAgentKit 的首个公开版本，提供搭建百炼 Managed Agent 体验页�
   冻结设计 token。
 - **Server**：`@openagentpack/kit-server` 提供数据面 `/api/kit/*` 与控制面 `/api/admin/*`，
   支持 mock 与百炼 Managed Agent gateway。
-- **应用**：`apps/web` 体验页、`apps/console` 管理端、`apps/docs` 文档站、
-  `apps/desktop` Electron 桌面壳。
-- **工具**：`pnpm kit:create` / `pnpm kit:add` 脚手架、OpenAPI 生成、Skill 生成与评测、
-  桌面打包。
+- **应用**：`apps/web` 体验页、`apps/console` 管理端、`apps/storybook` 文档站、
+  `apps/desktop` 只套用户端的 Electron 桌面壳。
+- **工具**：`pnpm kit:add` 组件复制、OpenAPI 生成、Skill 生成与评测、桌面 Release。
 - **质量**：typecheck、Biome lint、Vitest、Playwright E2E、dependency-cruiser、文档一致性
   与零内网依赖检查。
 
 ### 说明
 
 - 包当前以 workspace 方式消费，尚未发布 npm。
-- 桌面壳为冒烟级：支持 mac / win 打包，签名、公证与自动更新待后续。
+- 桌面壳的服务器地址使用 `KIT_DESKTOP_SERVER_URL`：开发读 `.env.development`，本地打 Release 读 `.env.production` 并编译进安装包。GitHub 上读取仓库变量，未设置时安装包连接 `http://127.0.0.1:8787`。安装包为 Windows x64 exe、
+  Mac Intel dmg 和 Mac M 系列 dmg。安装盘上的「隐私与安全性」是网址文件，下载后双击仍打开系统设置里的这一页。正式版版本来自 `apps/desktop/package.json`，channel 按
+  channel 名、提交哈希和 UTC 分钟现算，不同 channel 各自一个 Release。

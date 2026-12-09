@@ -13,6 +13,7 @@ import { QuotaService } from "../../service/shared/usage/quota.ts";
 import { dailyWindowQuery, data, kitErrors as errors } from "./staff-schemas.ts";
 
 const getPlazaRoute = defineRoute({
+	access: { kind: "member" },
 	method: "get",
 	path: "/api/kit/plaza",
 	tags: ["kit"],
@@ -27,6 +28,7 @@ const getPlazaRoute = defineRoute({
 });
 
 const getQuotaRoute = defineRoute({
+	access: { kind: "member" },
 	method: "get",
 	path: "/api/kit/quota",
 	tags: ["kit"],
@@ -43,6 +45,7 @@ const getQuotaRoute = defineRoute({
 });
 
 const postQuotaRequestsRoute = defineRoute({
+	access: { kind: "member" },
 	method: "post",
 	path: "/api/kit/quota/requests",
 	tags: ["kit"],
@@ -57,6 +60,7 @@ const postQuotaRequestsRoute = defineRoute({
 });
 
 const getQuotaRequestsRoute = defineRoute({
+	access: { kind: "member" },
 	method: "get",
 	path: "/api/kit/quota/requests",
 	tags: ["kit"],

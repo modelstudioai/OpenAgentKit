@@ -22,6 +22,7 @@ const error = {
 const responses = { 400: error, 401: error, 404: error, 409: error, 502: error };
 
 const getSessionsBySessionIdToolApprovalsRoute = defineRoute({
+	access: { kind: "member" },
 	method: "get",
 	path: "/api/kit/sessions/{sessionId}/tool-approvals",
 	tags: ["kit"],
@@ -36,6 +37,7 @@ const getSessionsBySessionIdToolApprovalsRoute = defineRoute({
 });
 
 const postSessionsBySessionIdToolApprovalsRoute = defineRoute({
+	access: { kind: "member" },
 	method: "post",
 	path: "/api/kit/sessions/{sessionId}/tool-approvals",
 	tags: ["kit"],
@@ -50,6 +52,7 @@ const postSessionsBySessionIdToolApprovalsRoute = defineRoute({
 			content: { "application/json": { schema: z.object({ data: SendMessageResponseSchema }) } },
 		},
 		...responses,
+		403: { ...error, description: "会话绑定的智能体目录条目已删除或丢失" },
 	},
 });
 

@@ -10,6 +10,7 @@ import { KIT_CONFIG } from "../../utils/injection-tokens.ts";
 import { data, kitErrors as errors } from "./staff-schemas.ts";
 
 const postFilesRoute = defineRoute({
+	access: { kind: "member" },
 	method: "post",
 	path: "/api/kit/files",
 	tags: ["kit"],
@@ -38,6 +39,7 @@ const postFilesRoute = defineRoute({
 });
 
 const getFilesByFileIdRoute = defineRoute({
+	access: { kind: "member" },
 	method: "get",
 	path: "/api/kit/files/{fileId}",
 	tags: ["kit"],
@@ -58,6 +60,7 @@ const getFilesByFileIdRoute = defineRoute({
 });
 
 const getFilesByFileIdDownloadRoute = defineRoute({
+	access: { kind: "member" },
 	method: "get",
 	path: "/api/kit/files/{fileId}/download",
 	tags: ["kit"],

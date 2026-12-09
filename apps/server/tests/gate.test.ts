@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KitError } from "@openagentkit/sdk/protocol";
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import { ConfirmGate } from "../src/service/shared/confirm-gate.ts";
+import { testConfig } from "./helpers/config.ts";
 
 function gate() {
-	const config = loadConfig({
+	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: mkdtempSync(join(tmpdir(), "kit-gate-")),
 		ADMIN_TOKEN: "x",

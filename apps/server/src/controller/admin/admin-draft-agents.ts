@@ -18,6 +18,7 @@ const error = (description: string) => ({ description, content: { "application/j
 const basePath = "/api/admin/resource-drafts/{name}/resources";
 
 const getResourceDraftsByNameResourcesAgentOptionsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: `${basePath}/agent-options`,
 	tags: ["admin-resource-draft"],
@@ -34,6 +35,7 @@ const getResourceDraftsByNameResourcesAgentOptionsRoute = defineRoute({
 });
 
 const postResourceDraftsByNameResourcesAgentsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: `${basePath}/agents`,
 	tags: ["admin-resource-draft"],
@@ -54,7 +56,7 @@ const postResourceDraftsByNameResourcesAgentsRoute = defineRoute({
 		},
 		400: error("智能体参数无效"),
 		401: error("管理端未认证"),
-		403: error("auditor 不可写"),
+		403: error("管理端访问被拒绝"),
 		404: error("资源批次不存在"),
 		409: error("项目被修改或操作进行中"),
 	},

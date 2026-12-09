@@ -30,6 +30,7 @@ const response = {
 const params = z.object({ draftId: z.string() });
 
 const getResourceDraftsActiveRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/resource-drafts/active",
 	tags: ["admin-resource-draft"],
@@ -44,6 +45,7 @@ const getResourceDraftsActiveRoute = defineRoute({
 });
 
 const postResourceDraftsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/resource-drafts",
 	tags: ["admin-resource-draft"],
@@ -52,6 +54,7 @@ const postResourceDraftsRoute = defineRoute({
 });
 
 const getResourceDraftsByDraftIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/resource-drafts/{draftId}",
 	tags: ["admin-resource-draft"],
@@ -60,6 +63,7 @@ const getResourceDraftsByDraftIdRoute = defineRoute({
 });
 
 const postResourceDraftsByDraftIdDiscardRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/resource-drafts/{draftId}/discard",
 	tags: ["admin-resource-draft"],
@@ -74,6 +78,7 @@ const postResourceDraftsByDraftIdDiscardRoute = defineRoute({
 });
 
 const postResourceDraftsByDraftIdFinalizeRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/resource-drafts/{draftId}/finalize",
 	tags: ["admin-resource-draft"],

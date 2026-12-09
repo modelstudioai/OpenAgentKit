@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setDefaultFetch } from "@openagentpack/sdk";
 import { afterEach, expect, it, vi } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import { createSdkGateway } from "../src/module/gateways.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { testConfig } from "./helpers/config.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
 
@@ -112,11 +112,11 @@ it("条目配置只供管理身份读取，缺失404，原记忆库在本地修�
 	const db = await openDatabase(root);
 	try {
 		const services = createKitServices(
-			loadConfig({
+			testConfig({
 				KIT_GATEWAY: "mock",
 				KIT_DATA_DIR: root,
 				ADMIN_TOKEN: "admin",
-				KIT_ADMIN_TOKENS: "auditor:auditor",
+				KIT_ADMIN_TOKENS: "other-admin:admin",
 			}),
 			db,
 		);
@@ -125,7 +125,7 @@ it("条目配置只供管理身份读取，缺失404，原记忆库在本地修�
 		const writes = vi.spyOn(services.gateway, "resourceDraftDocument");
 		const original = await services.gateway.getRemoteMemoryStoreConfiguration("memory-guide");
 		expect(original?.entries.length).toBeGreaterThan(0);
-		for (const token of ["admin", "auditor"]) {
+		for (const token of ["admin", "other-admin"]) {
 			const response = await app.request(path, { headers: { authorization: `Bearer ${token}` } });
 			expect(response.status).toBe(200);
 			expect(response.headers.get("cache-control")).toBe("no-store");

@@ -3,23 +3,18 @@ name: Publish
 on:
   workflow_dispatch:
     inputs:
-      mode:
-        description: "先选上方分支。stable 只能选 main。channel 选要打包的分支。提交哈希和时间自动生成，不用填。"
-        required: true
-        type: choice
-        options: [stable, channel]
       channel:
-        description: "只在 channel 模式填写名字，例如 preview。不要填哈希或时间。stable 留空。"
+        description: "main 留空。其他分支填名字，例如 preview。"
         required: false
         type: string
 
 concurrency:
-  group: publish-${{ inputs.mode }}-${{ inputs.channel }}
+  group: publish-${{ github.ref }}-${{ inputs.channel }}
   cancel-in-progress: false
 
 jobs:
   prepare-stable:
-    if: inputs.mode == 'stable'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
     permissions:
@@ -27,6 +22,7 @@ jobs:
     outputs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
+      desktop_server_url: ${{ steps.meta.outputs.desktop_server_url }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -38,22 +34,24 @@ jobs:
         with:
           node-version: "24"
           cache: pnpm
-      - name: Require main for stable
-        if: github.ref != 'refs/heads/main'
+      - name: Reject channel name on main
+        if: inputs.channel != ''
         run: |
-          echo "::error::stable 只能从 main 发布。请把上方分支改成 main。"
+          echo "::error::main 只发正式版，请把 channel 留空。"
           exit 1
       - id: meta
         env:
           RELEASE_MODE: stable
+          KIT_DESKTOP_SERVER_URL: ${{ vars.KIT_DESKTOP_SERVER_URL }}
         run: node scripts/desktop-release.mjs prepare --push-tag
 
   prepare-channel:
-    if: inputs.mode == 'channel'
+    if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
+      desktop_server_url: ${{ steps.meta.outputs.desktop_server_url }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -64,22 +62,46 @@ jobs:
       - name: Require channel
         if: inputs.channel == ''
         run: |
-          echo "::error::mode=channel requires channel"
+          echo "::error::这个分支只发 channel，请填写名字，例如 preview。"
           exit 1
       - id: meta
         env:
           RELEASE_MODE: channel
           RELEASE_CHANNEL: ${{ inputs.channel }}
+          KIT_DESKTOP_SERVER_URL: ${{ vars.KIT_DESKTOP_SERVER_URL }}
         run: node scripts/desktop-release.mjs prepare
 
-  build:
+  web:
     needs: [prepare-stable, prepare-channel]
     if: always() && !cancelled() && (needs.prepare-stable.result == 'success' || needs.prepare-channel.result == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec turbo run build --filter=web
+      - name: Pack web dist
+        run: tar -C apps/web -czf web-dist.tgz dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web-dist.tgz
+          if-no-files-found: error
+
+  build:
+    needs: [prepare-stable, prepare-channel, web]
+    if: always() && needs.web.result == 'success' && (needs.prepare-stable.result == 'success' || needs.prepare-channel.result == 'success')
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-latest
             platform: mac
             args: "--mac --x64 --arm64"
           - os: windows-latest
@@ -96,13 +118,44 @@ jobs:
           node-version: "24"
           cache: pnpm
       - name: Apply channel version
-        if: inputs.mode == 'channel'
+        if: github.ref != 'refs/heads/main'
         env:
           RELEASE_VERSION: ${{ needs.prepare-channel.outputs.version }}
         run: node scripts/desktop-release.mjs apply-version
+      - name: Run package scripts with bash on Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: pnpm config set script-shell "C:/Program Files/Git/bin/bash.exe"
+      # 缓存必须在仓库外。根 package.json 是 type:module，放进仓库会让 icon-tool.js 的 require 失败。
+      - name: Cache Electron on macOS
+        if: runner.os == 'macOS'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+          key: electron-macos-${{ hashFiles('apps/desktop/package.json') }}
+      - name: Cache Electron on Windows
+        if: runner.os == 'Windows'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: electron-windows-${{ hashFiles('apps/desktop/package.json') }}
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec turbo run build --filter=web
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: .
+      - name: Unpack web dist
+        shell: bash
+        run: |
+          tar -xzf web-dist.tgz -C apps/web
+          test -f apps/web/dist/index.html
       - name: Build desktop shell
+        env:
+          KIT_DESKTOP_SERVER_URL: ${{ needs.prepare-stable.outputs.desktop_server_url || needs.prepare-channel.outputs.desktop_server_url }}
         run: pnpm --filter desktop build
       - name: Scan packaged files with gitleaks
         shell: bash
@@ -141,10 +194,32 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: pnpm --filter desktop exec electron-builder ${{ matrix.args }} --publish never
+      - name: Stamp privacy link on dmg
+        if: runner.os == 'macOS'
+        run: node scripts/stamp-desktop-dmg-link.mjs
+      - name: List installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(apps/desktop/release/*.dmg apps/desktop/release/*.exe)
+          if ((${#files[@]} == 0)); then
+            echo "没有找到安装包" >&2
+            exit 1
+          fi
+          for file in "${files[@]}"; do
+            bytes=$(wc -c < "$file" | tr -d ' ')
+            printf '%s  %s MB\n' "$(basename "$file")" "$((bytes / 1024 / 1024))"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.platform }}
-          path: apps/desktop/release/*
+          # 只传安装包。release/mac 与 release/mac-arm64 是未打包的临时目录，不进产物。
+          # dmg 和 exe 已经压缩过，再 zip 只会拖慢上传。
+          path: |
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.exe
+          compression-level: 0
           if-no-files-found: error
 
   publish:
@@ -166,7 +241,7 @@ jobs:
       - name: Checksums and GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_MODE: ${{ inputs.mode }}
+          RELEASE_MODE: ${{ github.ref == 'refs/heads/main' && 'stable' || 'channel' }}
           RELEASE_CHANNEL: ${{ inputs.channel }}
           TAG: ${{ needs.prepare-stable.outputs.tag || needs.prepare-channel.outputs.tag }}
         run: node scripts/desktop-release.mjs upload

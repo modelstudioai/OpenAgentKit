@@ -7,6 +7,8 @@ import {
 	stopReasonOf,
 	threadIdOf,
 } from "../protocol/index.ts";
+import { isProviderRunning, projectProviderTurn } from "./provider-turn.ts";
+
 export type TurnPhase = "idle" | "running" | "requires_action" | "stopping" | "failed" | "interrupted";
 
 export interface EventEntry {
@@ -111,7 +113,7 @@ function eventPhase(event: SessionEvent, previous: TurnPhase): TurnPhase {
 function statusPhase(event: SessionEvent, previous: TurnPhase): TurnPhase {
 	const status = sessionStatusOf(event);
 	const reason = stopReasonOf(event)?.type;
-	if (["running", "busy", "in_progress"].includes(status ?? "")) return "running";
+	if (isProviderRunning(status)) return "running";
 	if (status === "failed") return "failed";
 	if (status === "idle" && reason === "requires_action") return "requires_action";
 	if (status === "idle" && (reason === "interrupted" || reason === "cancelled")) return "interrupted";
@@ -123,7 +125,7 @@ function finalizeMessages(messages: ChatMessage[], phase: TurnPhase) {
 		if (message.status === "streaming")
 			message.status = phase === "idle" ? "done" : (phase as "failed" | "interrupted");
 }
-export function projectPhase(entries: EventEntry[], overlays: OptimisticOverlay[]) {
+function orderedObservations(entries: EventEntry[], overlays: OptimisticOverlay[]) {
 	const observations = entries
 		.filter((entry) => !threadIdOf(entry.event))
 		.map((entry) => ({
@@ -135,7 +137,10 @@ export function projectPhase(entries: EventEntry[], overlays: OptimisticOverlay[
 	for (const overlay of overlays)
 		if (!entries.some((entry) => matchesEcho(overlay, entry)))
 			observations.push({ sequence: overlay.sequence, transport: undefined, event: { type: "message" }, overlay });
-	observations.sort(compareOrder);
+	return observations.sort(compareOrder);
+}
+
+function phaseFromObservations(observations: ReturnType<typeof orderedObservations>) {
 	let phase: TurnPhase = "idle";
 	let providerStatus: string | null = null;
 	for (const observation of observations) {
@@ -147,6 +152,10 @@ export function projectPhase(entries: EventEntry[], overlays: OptimisticOverlay[
 		phase = eventPhase(observation.event, phase);
 	}
 	return { phase, providerStatus };
+}
+
+export function projectPhase(entries: EventEntry[], overlays: OptimisticOverlay[]) {
+	return phaseFromObservations(orderedObservations(entries, overlays));
 }
 function mergeAttachments(target: { messages: ChatMessage[] }, files: AttachmentRef[], identity: string) {
 	if (!files.length) return;
@@ -164,7 +173,9 @@ export function projectEvents(
 	const threads: Record<string, ChatMessage[]> = {};
 	const artifacts = new Map<string, ArtifactDescriptor>();
 	const { pending, matchedFiles } = splitOverlays(entries, overlays);
-	const { phase, providerStatus } = projectPhase(entries, overlays);
+	const observations = orderedObservations(entries, overlays);
+	const execution = phaseFromObservations(observations);
+	const providerTurn = projectProviderTurn(observations);
 	let lastEventId: string | null = null;
 	function addPending(position: number) {
 		for (const message of pending.get(position) ?? []) {
@@ -187,6 +198,6 @@ export function projectEvents(
 		if (event.event_id) lastEventId = event.event_id;
 	}
 	addPending(entries.length);
-	finalizeMessages(messages, phase);
-	return { messages, threads, artifacts: [...artifacts.values()], phase, providerStatus, lastEventId };
+	finalizeMessages(messages, execution.phase);
+	return { messages, threads, artifacts: [...artifacts.values()], ...execution, providerTurn, lastEventId };
 }

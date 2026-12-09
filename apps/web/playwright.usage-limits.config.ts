@@ -4,7 +4,7 @@ import { oidcEnv } from "./e2e/oidc-env.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 
-/** 独立成员数据库验证月度限额；浏览器 fixture 补充只读与失败恢复交互。 */
+/** 独立成员数据库验证月度限额；浏览器 fixture 补充状态展示与失败恢复交互。 */
 export default defineConfig({
 	testDir: "./e2e",
 	testMatch: "usage-limits.spec.ts",

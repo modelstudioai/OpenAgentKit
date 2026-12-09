@@ -346,6 +346,13 @@ module.exports = {
 			to: { path: "node_modules/@ali(fe)?/" },
 		},
 		{
+			name: "desktop-user-shell-only",
+			comment: "ADR-0033：桌面壳只套用户端，不依赖服务端或管理端",
+			severity: "error",
+			from: { path: "^apps/desktop/" },
+			to: { path: "^apps/(server|console)/" },
+		},
+		{
 			name: "antd-console-only",
 			comment: "antd 仅限管理端（ADR-0015）：apps/console 之外的源码禁止依赖 antd 与 @ant-design/*",
 			severity: "error",
@@ -369,6 +376,7 @@ module.exports = {
 					"(^|/)(tsup|vite|vitest).config.ts$",
 					sdkPublicSources, // 明确声明的功能子入口由构建直接消费，见 ADR-0026
 					"(^|/)apps/storybook/(source\\.config\\.ts|lib/|app/)",
+					"^apps/desktop/src/renderer/index\\.ts$", // electron-vite 从同目录 index.html 加载
 				],
 			},
 			to: {},

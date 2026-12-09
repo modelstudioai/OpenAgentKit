@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { AdminAgentVersionsController } from "../controller/admin/admin-agent-versions.ts";
 import { AdminAuditController } from "../controller/admin/admin-audit.ts";
+import { AdminAuthController } from "../controller/admin/admin-auth.ts";
 import { AdminBrandingController } from "../controller/admin/admin-branding.ts";
 import { AdminCatalogController } from "../controller/admin/admin-catalog.ts";
 import { AdminDebugController, AdminDebugFilesController } from "../controller/admin/admin-debug.ts";
@@ -17,6 +18,7 @@ import { AdminEnvironmentsController } from "../controller/admin/admin-environme
 import { AdminEvalController } from "../controller/admin/admin-eval.ts";
 import { AdminFilesController } from "../controller/admin/admin-files.ts";
 import { AdminGroupsController } from "../controller/admin/admin-groups.ts";
+import { AdminLegacyOwnershipController } from "../controller/admin/admin-legacy-ownership.ts";
 import { AdminMemberOidcBindingsController } from "../controller/admin/admin-member-oidc-bindings.ts";
 import { AdminMembersController, AdminMemberUsageController } from "../controller/admin/admin-members.ts";
 import { AdminMemoryStoresController } from "../controller/admin/admin-memory-stores.ts";
@@ -76,6 +78,8 @@ const adminControllers = [
 	AdminDraftResourcesController,
 	AdminAgentVersionsController,
 	AdminAuditController,
+	AdminAuthController,
+	AdminLegacyOwnershipController,
 	AdminEnvironmentsController,
 	AdminRemoteSkillsController,
 	AdminFilesController,

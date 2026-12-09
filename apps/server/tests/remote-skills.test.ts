@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RemoteSkillReference } from "@openagentkit/sdk/protocol";
 import { afterEach, expect, it, vi } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { testConfig } from "./helpers/config.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
 import { fixture } from "./helpers/yaml-draft.ts";
@@ -46,13 +46,13 @@ it("保存批次前复核精确 Skill 版本；空选择、重复或无效版本
 	}
 });
 
-it("管理员和auditor可读既有候选，未认证和非法来源不可访问，不增加远端资源或写入审计", async () => {
+it("管理员可读既有候选，未认证和非法来源不可访问，不增加远端资源或写入审计", async () => {
 	const dataDir = await mkdtemp(join(tmpdir(), "kit-remote-skills-"));
-	const config = loadConfig({
+	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "skill-admin",
-		KIT_ADMIN_TOKENS: "skill-auditor:auditor",
+		KIT_ADMIN_TOKENS: "skill-secondary:admin",
 		KIT_RATE_LIMIT_RPS: "0",
 	});
 	const db = await openDatabase(dataDir);
@@ -65,7 +65,7 @@ it("管理员和auditor可读既有候选，未认证和非法来源不可访问
 	const before = await services.gateway.listRemoteSkills("official");
 	expect(before).toContainEqual(expect.objectContaining({ skill_id: "skill_mock_research", available: true }));
 	const audit = await services.audit.list();
-	for (const token of ["skill-admin", "skill-auditor"]) {
+	for (const token of ["skill-admin", "skill-secondary"]) {
 		const response = await app.request("/api/admin/remote/skills?source=official", {
 			headers: { authorization: `Bearer ${token}` },
 		});

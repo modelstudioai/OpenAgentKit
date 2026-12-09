@@ -4,8 +4,8 @@ import { KitInput, KitRoute } from "../../http/routes.ts";
 import { threadEvents, threadListing, threadPage } from "../../http/session-thread-routes.ts";
 import { DebugService } from "../../service/admin/debug.ts";
 
-const debugThreads = threadListing("admin/debug");
-const debugEvents = threadEvents("admin/debug");
+const debugThreads = threadListing("admin/debug", { kind: "admin" });
+const debugEvents = threadEvents("admin/debug", { kind: "admin" });
 
 @Controller()
 export class AdminDebugSessionThreadsController {

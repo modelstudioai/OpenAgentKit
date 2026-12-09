@@ -91,7 +91,7 @@ export function createKeycloakSession(config: OidcClientConfig): MemberOidcSessi
 			const instance = await initialize();
 			saveReturnLocation();
 			try {
-				await instance.login({ redirectUri });
+				await instance.login({ redirectUri, prompt: "login" });
 			} catch {
 				window.sessionStorage.removeItem(returnKey());
 				throw new Error("无法打开企业登录，请重试");

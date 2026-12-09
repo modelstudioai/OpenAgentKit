@@ -10,6 +10,7 @@ import { useAdminQuery } from "../../lib/admin/use-admin-query.ts";
 import { adminRequest } from "../../lib/kit.ts";
 import { useConsoleRoute } from "../navigation/console-router.tsx";
 import { CreateMemberPage } from "./create-member-page.tsx";
+import { LegacyAdminOwnershipAction } from "./legacy-admin-ownership-action.tsx";
 import { MemberUnbindDialog } from "./member-unbind-dialog.tsx";
 import { MemberUsageRoute } from "./member-usage-route.tsx";
 import styles from "./members.module.less";
@@ -251,7 +252,7 @@ function MembersList({
 	);
 }
 
-function IdentityPending({ error, role, onRetry }: { error: string | null; role?: string; onRetry: () => void }) {
+function IdentityPending({ error, onRetry }: { error: string | null; onRetry: () => void }) {
 	const { t } = useTranslation("members");
 	if (error)
 		return (
@@ -262,7 +263,6 @@ function IdentityPending({ error, role, onRetry }: { error: string | null; role?
 				extra={<Button onClick={onRetry}>{t("list.retry")}</Button>}
 			/>
 		);
-	if (role === "auditor") return <p>{t("identity.auditorReadonly")}</p>;
 	return (
 		<div className={styles.pendingRow}>
 			<Spin size="small" />
@@ -274,9 +274,11 @@ function IdentityPending({ error, role, onRetry }: { error: string | null; role?
 export function MembersPage({
 	onPendingChange,
 	auth,
+	canMigrateLegacyOwnership,
 }: {
 	onPendingChange: (pending: boolean) => void;
 	auth?: KitRuntimeConfig["auth"];
+	canMigrateLegacyOwnership: boolean;
 }) {
 	const ssoEnabled = auth?.mode === "oidc";
 	const { t } = useTranslation("members");
@@ -284,7 +286,7 @@ export function MembersPage({
 	const creating = route.page === "member-create";
 	const client = useMemo(() => createAdminClient({ request: adminRequest() }), []);
 	const identity = useAdminQuery("members:identity", (signal) => client.identity(signal));
-	const canWrite = identity.data?.role === "admin";
+	const canWrite = Boolean(identity.data);
 	if (route.page === "member-usage" && route.id) return <MemberUsageRoute key={route.id} id={route.id} />;
 	if (creating) {
 		if (canWrite)
@@ -300,7 +302,7 @@ export function MembersPage({
 		return (
 			<section className={styles.stack}>
 				<Button onClick={() => navigate({ page: "members" })}>{t("identity.backToMembers")}</Button>
-				<IdentityPending error={identity.error} role={identity.data?.role} onRetry={() => void identity.refresh()} />
+				<IdentityPending error={identity.error} onRetry={() => void identity.refresh()} />
 			</section>
 		);
 	}
@@ -314,9 +316,12 @@ export function MembersPage({
 					<p className={styles.pageSub}>{t(ssoEnabled ? "binding.firstSignIn" : "page.sub")}</p>
 				</div>
 				{canWrite && (
-					<Button type="primary" onClick={() => navigate({ page: "member-create" })}>
-						{t("list.createUser")}
-					</Button>
+					<Flex gap="small" wrap>
+						{canMigrateLegacyOwnership && <LegacyAdminOwnershipAction onPendingChange={onPendingChange} />}
+						<Button type="primary" onClick={() => navigate({ page: "member-create" })}>
+							{t("list.createUser")}
+						</Button>
+					</Flex>
 				)}
 			</header>
 			{identity.error && (
@@ -327,7 +332,6 @@ export function MembersPage({
 					extra={<Button onClick={() => void identity.refresh()}>{t("list.retry")}</Button>}
 				/>
 			)}
-			{identity.data?.role === "auditor" && <p className={styles.mutedNote}>{t("identity.auditorNote")}</p>}
 			<MembersList
 				onCreate={() => navigate({ page: "member-create" })}
 				onUsage={(member) => navigate({ page: "member-usage", id: member.member_id })}

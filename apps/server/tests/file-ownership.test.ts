@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KitError } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
+import { employeeHeaders as headersFor, routeTestConfig } from "./helpers/route-subject.ts";
 import { createKitServices } from "./helpers/services.ts";
 
 const cleanup: (() => void)[] = [];
@@ -17,14 +17,12 @@ afterEach(() => {
 const owner = "anon_file_owner";
 const other = "anon_file_other";
 const json = { "content-type": "application/json", "x-kit-protocol-version": "3.0.0" };
-const headersFor = (subjectId: string) => ({ cookie: `kit_subject=${subjectId}` });
 
 async function makeApp() {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-file-ownership-"));
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
-	const config = loadConfig({
+	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
-		KIT_AUTH_MODE: "anonymous",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "admin-token",
 	});

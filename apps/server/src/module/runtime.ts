@@ -9,11 +9,13 @@ import { TemplateListingService } from "../service/admin/catalog/template-listin
 import { TemplateService } from "../service/admin/catalog/templates.ts";
 import { DebugService } from "../service/admin/debug.ts";
 import { EvalService } from "../service/admin/eval.ts";
+import { LegacyAdminOwnershipService } from "../service/admin/legacy-admin-ownership.ts";
 import { GroupService } from "../service/admin/member/groups.ts";
 import { MemberService } from "../service/admin/member/members.ts";
 import { ProviderAdminService } from "../service/admin/provider-admin.ts";
 import { ResourceDraftService } from "../service/admin/resource-draft/resource-drafts.ts";
 import { TemplateUsageService } from "../service/admin/template-usage.ts";
+import { AdminSessionService } from "../service/shared/admin-session.ts";
 import { AuditService } from "../service/shared/audit.ts";
 import { BrandingService } from "../service/shared/branding.ts";
 import { CatalogService } from "../service/shared/catalog.ts";
@@ -23,6 +25,7 @@ import { ConfirmGate } from "../service/shared/confirm-gate.ts";
 import { MemberAuthService } from "../service/shared/member-auth.ts";
 import { MemberDirectoryService } from "../service/shared/member-directory.ts";
 import { MemberUsageService } from "../service/shared/member-usage.ts";
+import { OidcAdminAuthorizationService } from "../service/shared/oidc-admin-authorization.ts";
 import { OidcAuthService } from "../service/shared/oidc-auth.ts";
 import { OperationService } from "../service/shared/operations.ts";
 import { FileService } from "../service/shared/session/files.ts";
@@ -51,6 +54,8 @@ import { createGateway } from "./gateways.ts";
 import { connectDatabase, createInfrastructure, type Infrastructure } from "./infrastructure.ts";
 
 const sharedServices = [
+	AdminSessionService,
+	OidcAdminAuthorizationService,
 	AuditService,
 	BrandingService,
 	CatalogService,
@@ -144,9 +149,9 @@ class SessionModule {}
 class ResourceDraftModule {}
 
 @Module({
-	imports: [SessionModule, MemberModule, CatalogModule],
-	providers: [ProviderAdminService, DebugService, EvalService, TemplateUsageService],
-	exports: [ProviderAdminService, DebugService, EvalService, TemplateUsageService],
+	imports: [SessionModule, MemberModule, CatalogModule, ResourceDraftModule],
+	providers: [ProviderAdminService, DebugService, EvalService, TemplateUsageService, LegacyAdminOwnershipService],
+	exports: [ProviderAdminService, DebugService, EvalService, TemplateUsageService, LegacyAdminOwnershipService],
 })
 class AdminModule {}
 
@@ -163,6 +168,8 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			MemberAuthService,
 			OidcAuthService,
 			ConfidentialOidcService,
+			AdminSessionService,
+			LegacyAdminOwnershipService,
 			GroupService,
 			MemberUsageService,
 			FileService,
@@ -192,6 +199,8 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			memberAuth: MemberAuthService,
 			oidcAuthService: OidcAuthService,
 			confidentialOidc: ConfidentialOidcService,
+			adminSessions: AdminSessionService,
+			legacyAdminOwnership: LegacyAdminOwnershipService,
 			groups: GroupService,
 			memberUsage: MemberUsageService,
 			files: FileService,
@@ -227,7 +236,9 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			memberAuth,
 			oidcAuthService,
 			confidentialOidc,
-			oidcAuth: core.config.oidc ? oidcAuthService : undefined,
+			adminSessions,
+			legacyAdminOwnership,
+			oidcAuth: oidcAuthService,
 			groups,
 			memberUsage,
 			files,
@@ -258,7 +269,11 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 class KitRuntimeModule {}
 
 export async function createManagedRuntime(config: ServerConfig) {
-	if (config.authMode === "oidc" && !config.oidc) throw new Error("缺少 Keycloak OIDC 配置");
+	if (config.authMode !== "oidc" || config.passwordLogin !== true) {
+		throw new Error("员工端必须同时启用企业登录和密码登录");
+	}
+	if (!config.oidc?.issuer || !config.oidc.clientId || !config.oidc.audience)
+		throw new Error("缺少 Keycloak OIDC 配置");
 	const database = await connectDatabase(config);
 	try {
 		const core = createInfrastructure(config, database);

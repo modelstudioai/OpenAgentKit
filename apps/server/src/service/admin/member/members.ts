@@ -103,8 +103,8 @@ export class MemberService {
 		return await this.db.transaction(async () => {
 			const inserted = await this.db.insertEntityIfAbsent(
 				KitMembersEntity,
-				{ ...member, email: member.email ?? null, password_hash: passwordHash },
-				["username"],
+				{ ...member, type: "member", email: member.email ?? null, password_hash: passwordHash },
+				["type", "username"],
 			);
 			if (!inserted) throw new KitError("conflict", "用户名已存在，请使用其他用户名");
 			await this.audit.append({ subject, action: "members.create", target: member.member_id });

@@ -1,12 +1,4 @@
-export const CONSOLE_TABS = [
-	"template-create",
-	"template-list",
-	"operations",
-	"usage",
-	"members",
-	"branding",
-	"eval",
-] as const;
+export const CONSOLE_TABS = ["template-create", "template-list", "operations", "usage", "members", "branding"] as const;
 export type ConsoleTab = (typeof CONSOLE_TABS)[number];
 const PAGES = [...CONSOLE_TABS, "template-detail", "template-edit", "member-create", "member-usage"] as const;
 export type ConsolePage = (typeof PAGES)[number];
@@ -21,8 +13,6 @@ export interface ConsoleRoute {
 	preset?: string;
 	from?: "usage";
 	limits?: "edit";
-	workspace?: string;
-	run?: string;
 }
 const ROUTE_KEYS = [
 	"page",
@@ -33,6 +23,7 @@ const ROUTE_KEYS = [
 	"step",
 	"preset",
 	"from",
+	// 清理旧评测链接的资源定位参数。
 	"workspace",
 	"run",
 	"limits",
@@ -45,7 +36,6 @@ const PATHS: Record<ConsoleTab, string> = {
 	usage: "/usage",
 	members: "/members",
 	branding: "/branding",
-	eval: "/eval",
 };
 
 const DETAIL_PATHS: { pattern: RegExp; page: ConsolePage; tab?: "debug" | "usage" }[] = [
@@ -94,8 +84,6 @@ function readRouteQuery(route: ConsoleRoute, params: URLSearchParams): ConsoleRo
 				from: params.get("from") === "usage" ? "usage" : undefined,
 				limits: params.get("limits") === "edit" ? "edit" : undefined,
 			};
-		case "eval":
-			return { ...route, workspace: params.get("workspace") || undefined, run: params.get("run") || undefined };
 		default:
 			return route;
 	}
@@ -136,7 +124,7 @@ export function consoleRouteHref(route: ConsoleRoute, base = window.location.hre
 	const url = new URL(base);
 	url.pathname = routePath(route);
 	for (const key of ROUTE_KEYS) url.searchParams.delete(key);
-	for (const key of ["version", "step", "preset", "from", "workspace", "run", "limits"] as const) {
+	for (const key of ["version", "step", "preset", "from", "limits"] as const) {
 		if (route[key] !== undefined) url.searchParams.set(key, String(route[key]));
 	}
 	return `${url.pathname}${url.search}${url.hash}`;

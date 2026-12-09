@@ -9,8 +9,8 @@ import {
 	type TemplateView,
 } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { testConfig } from "./helpers/config.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
 
@@ -28,11 +28,11 @@ async function setup() {
 	const db = await openDatabase(dataDir);
 	cleanup.push(() => db.close());
 	const services = createKitServices(
-		loadConfig({
+		testConfig({
 			KIT_GATEWAY: "mock",
 			KIT_DATA_DIR: dataDir,
 			ADMIN_TOKEN: adminToken,
-			KIT_ADMIN_TOKENS: "audit-test-reader:auditor,audit-test-other:admin",
+			KIT_ADMIN_TOKENS: "audit-test-reader:admin,audit-test-other:admin",
 			KIT_RATE_LIMIT_RPS: "0",
 		}),
 		db,

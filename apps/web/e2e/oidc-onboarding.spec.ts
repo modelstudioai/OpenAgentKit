@@ -4,7 +4,7 @@ import { expect, test } from "./fixtures.ts";
 test.use({ memberToken: async ({ page: _page }, use) => await use(undefined) });
 
 // 模拟授权服务与 Kit HTTP，使 React、Vue 使用实际的 Keycloak 适配器和 SDK 完成回跳与重登。
-async function enterpriseLoginFixture(page: Page, origin: string, dualLogin: boolean) {
+async function enterpriseLoginFixture(page: Page, origin: string) {
 	const issuer = `${origin}/realms/test`;
 	let nonce = "";
 	let token = "";
@@ -17,6 +17,7 @@ async function enterpriseLoginFixture(page: Page, origin: string, dualLogin: boo
 	await page.route(`${issuer}/protocol/openid-connect/auth?**`, async (route) => {
 		authorizations++;
 		const params = new URL(route.request().url()).searchParams;
+		expect(params.get("prompt")).toBe("login");
 		nonce = params.get("nonce")!;
 		const callback = new URL(params.get("redirect_uri")!);
 		callback.hash = new URLSearchParams({ code: "test-code", state: params.get("state")! }).toString();
@@ -32,7 +33,7 @@ async function enterpriseLoginFixture(page: Page, origin: string, dualLogin: boo
 	});
 	const config = {
 		apiBaseUrl: origin,
-		auth: { mode: "oidc", passwordLogin: dualLogin, oidc: { issuer, clientId: "kit-web" } },
+		auth: { mode: "oidc", passwordLogin: true, oidc: { issuer, clientId: "kit-web" } },
 		branding: { productName: "OpenAgentKit" },
 		protocolVersion: "3.0.0",
 	};
@@ -115,10 +116,11 @@ for (const choice of ["bind", "skip"] as const) {
 		baseURL,
 	}, info) => {
 		const origin = String(info.project.metadata.webUrl ?? baseURL);
-		const { choices, authorizations } = await enterpriseLoginFixture(page, origin, choice === "skip");
+		const { choices, authorizations } = await enterpriseLoginFixture(page, origin);
 		const desktopViewport = page.viewportSize();
 		if (choice === "skip") await page.setViewportSize({ width: 390, height: 844 });
 		await page.goto(`${origin}/?lang=zh-CN`);
+		await expect(page.getByRole("button", { name: /^(密码)?登录$/ })).toBeVisible();
 		const sso = page.getByRole("button", { name: "企业登录", exact: true });
 		await sso.click();
 		const dialog = page.getByRole("dialog", { name: "绑定已有账号" });

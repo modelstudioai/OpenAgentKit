@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AdminIdentityView, DebugSessionDetail, SessionThreadsResponse } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadConfig } from "../src/config.ts";
 import { SessionIndexService } from "../src/service/shared/session/session-index.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
+import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
 import { createKitServices } from "./helpers/services.ts";
 
 const cleanup: (() => void)[] = [];
@@ -25,12 +25,11 @@ const selected = { remote_agent_id: "agent_mock_assistant", remote_environment_i
 async function setup() {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-template-debug-"));
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
-	const config = loadConfig({
+	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
-		KIT_AUTH_MODE: "anonymous",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "template-admin",
-		KIT_ADMIN_TOKENS: "other-admin:admin,auditor:auditor",
+		KIT_ADMIN_TOKENS: "other-admin:admin,retired:auditor",
 		KIT_RATE_LIMIT_RPS: "0",
 	});
 	const db = await openDatabase(dataDir);
@@ -139,7 +138,7 @@ describe("模版远端资源调试", () => {
 		expect((await app.request(`/api/admin/debug/sessions/${session.session_id}`, { headers })).status).toBe(200);
 	});
 
-	it("拒绝选择后失效的资源、非法配置与auditor写入，均不创建Provider会话", async () => {
+	it("拒绝选择后失效的资源、非法配置与停用的令牌，均不创建Provider会话", async () => {
 		const { create, services } = await setup();
 		const createRemote = vi.spyOn(services.gateway, "createSession");
 		for (const input of [
@@ -154,7 +153,7 @@ describe("模版远端资源调试", () => {
 			{ ...selected, memory_stores: [{ memory_store_id: "memory-guide", access: "invalid" }] },
 		])
 			expect((await create(input)).status).toBe(400);
-		expect((await create(selected, "Bearer auditor")).status).toBe(403);
+		expect((await create(selected, "Bearer retired")).status).toBe(403);
 		expect(createRemote).not.toHaveBeenCalled();
 	});
 
@@ -187,7 +186,7 @@ describe("模版远端资源调试", () => {
 			expect(
 				(
 					await app.request(`/api/kit/sessions/${session.session_id}${suffix}`, {
-						headers: { cookie: `kit_subject=${subject}`, "x-kit-protocol-version": "3.0.0" },
+						headers: { ...employeeHeaders(subject), "x-kit-protocol-version": "3.0.0" },
 					})
 				).status,
 			).toBe(404);

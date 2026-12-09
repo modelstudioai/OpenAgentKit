@@ -64,7 +64,6 @@ export default {
 		defaultHint: "Applies to local members without personal limits. {{notice}}",
 		loadingDefault: "Loading default limits…",
 		lastSet: "Last set (UTC): {{time}}",
-		readOnly: "This identity is read-only.",
 		memberSectionAria: "Member limit settings",
 		templateSectionAria: "Template limit settings",
 		limitTitle: "Limit settings",

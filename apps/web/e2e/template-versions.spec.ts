@@ -1,7 +1,7 @@
 import { PLAZA_CATEGORY_LABELS, type TemplateCreateInput, type TemplateView } from "@openagentkit/sdk/protocol";
 import type { APIRequestContext, Locator, Page, Request } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation } from "./helpers.ts";
 
 const apiBase = process.env.KIT_E2E_API_URL ?? "http://localhost:8787";
 const templatesUrl = `${apiBase}/api/admin/templates`;
@@ -54,8 +54,9 @@ async function seedVersions(request: APIRequestContext) {
 async function openTemplate(page: Page, name: string) {
 	const url = new URL(process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174/");
 	url.searchParams.set("api", apiBase);
+	await mockAdminIdentityUnavailable(page);
 	await page.goto(url.href);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill("e2e-auditor");
+	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
 	await page.getByRole("button", { name: "进入", exact: true }).click();
 	await openConsoleNavigation(page);
 	await page.getByTestId("template-list-tab").click();
@@ -92,7 +93,7 @@ async function expectSnapshot(view: Locator, selected: TemplateView, other: Temp
 	await expect(view.getByRole("textbox")).toHaveCount(0);
 }
 
-// 保护时间线选择驱动主详情：失败不展示旧配置，重试和迟到响应隔离，审计员全程只读。
+// 保护时间线选择驱动主详情，失败和迟到响应不会串版本。
 test("模版历史版本：窄屏选择切换主详情，失败重试与迟到响应不串版本", async ({ page, request }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	const { first, current } = await seedVersions(request);
@@ -153,10 +154,11 @@ test("模版历史版本：窄屏选择切换主详情，失败重试与迟到�
 		await expect(selectVersion(page, 1)).not.toContainText("当前版本");
 		await selectVersion(page, 1).click();
 		await expect(drawer(page)).toHaveCount(0);
-		await expect(detail(page).getByRole("alert")).toContainText("历史版本暂不可用");
+		const historyError = detail(page).getByRole("alert").filter({ hasText: "历史版本暂不可用" });
+		await expect(historyError).toBeVisible();
 		await expect(detail(page).getByRole("region", { name: "展示配置", exact: true })).toHaveCount(0);
 		await expect(detail(page)).not.toContainText(current.description!);
-		await detail(page).getByRole("button", { name: "重试", exact: true }).click();
+		await historyError.getByRole("button", { name: "重试", exact: true }).click();
 		await expectSnapshot(detail(page), first, current);
 		await expect(detail(page).getByRole("button", { name: "应用此版本", exact: true })).toHaveCount(0);
 		await page.getByRole("button", { name: "版本管理", exact: true }).click();

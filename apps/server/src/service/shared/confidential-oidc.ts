@@ -8,8 +8,17 @@ import type { ServerConfig } from "../../config.ts";
 import { KitOidcLoginFlowsEntity } from "../../entity/tables/kit-oidc-login-flows.entity.ts";
 import { StoreDatabase } from "../../store/database.ts";
 import { KIT_CONFIG } from "../../utils/injection-tokens.ts";
+import { oidcClientAuthorization } from "../../utils/oidc-client-authorization.ts";
 import { createRateLimiter } from "../../utils/rate-limit.ts";
+import { AdminSessionService } from "./admin-session.ts";
 import { OidcAuthService, type VerifiedToken } from "./oidc-auth.ts";
+
+type LoginPurpose = "member" | "admin";
+interface OidcCallback {
+	redirect_uri: string;
+	state: string;
+	code: string;
+}
 
 const startTtl = 10 * 60_000;
 const onboardingTtl = 5 * 60_000;
@@ -43,7 +52,6 @@ const parRejected = () =>
 	});
 const clientAuthenticationFailed = (status: number, error?: string) =>
 	status === 401 || error === "invalid_client" || error === "invalid_client_credentials";
-const formEncode = (value: string) => new URLSearchParams({ v: value }).toString().slice(2);
 
 @Injectable()
 export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
@@ -55,10 +63,11 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 		@Inject(KIT_CONFIG) private readonly config: ServerConfig,
 		@Inject(StoreDatabase) private readonly db: StoreDatabase,
 		@Inject(OidcAuthService) private readonly oidc: OidcAuthService,
+		@Inject(AdminSessionService) private readonly adminSessions: AdminSessionService,
 	) {}
 
 	onModuleInit() {
-		if (this.config.authMode !== "oidc" || this.config.oidc?.clientType !== "confidential") return;
+		if (this.config.oidc.clientType !== "confidential") return;
 		this.cleanupTimer = setInterval(() => {
 			// 清理失败将在下次发起登录或下一次定时扫描时重试。请求路径始终校验 expires_at。
 			void this.pruneFlows().catch(() => {});
@@ -70,10 +79,10 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 		clearInterval(this.cleanupTimer);
 	}
 
-	private client() {
+	private client(purpose: LoginPurpose = "member") {
 		const oidc = this.config.oidc;
-		if (this.config.authMode !== "oidc" || oidc?.clientType !== "confidential")
-			throw new KitError("forbidden", "当前部署未启用机密客户端登录");
+		if (oidc.clientType !== "confidential") throw new KitError("forbidden", "当前部署未启用机密客户端登录");
+		if (purpose === "admin" && !oidc.groups) throw new KitError("forbidden", "当前部署未启用管理员企业登录");
 		return oidc;
 	}
 
@@ -83,12 +92,12 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 		);
 	}
 
-	private key(origin: string, cookie: string | undefined, state: string) {
-		const client = this.client();
+	private key(origin: string, cookie: string | undefined, state: string, purpose: LoginPurpose = "member") {
+		const client = this.client(purpose);
 		if (!cookie || !tokenFormat.test(cookie) || !tokenFormat.test(state)) throw expired();
-		return createHash("sha256")
-			.update(JSON.stringify([client.issuer, client.clientId, client.audience, origin, cookie, state]))
-			.digest("hex");
+		const parts = [client.issuer, client.clientId, client.audience, origin, cookie, state];
+		if (purpose === "admin") parts.push(purpose, client.groups!.admin, client.groups!.adminRedirectUri);
+		return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 	}
 
 	private verifier(seed: string, cookie: string | undefined, state: string) {
@@ -98,15 +107,18 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 			.digest("base64url");
 	}
 
-	private registered(origin: string, redirectUri: string) {
-		return this.client().redirectUris.includes(redirectUri) && new URL(redirectUri).origin === origin;
+	private registered(origin: string, redirectUri: string, purpose: LoginPurpose = "member") {
+		const client = this.client(purpose);
+		const registered =
+			purpose === "admin" ? client.groups?.adminRedirectUri === redirectUri : client.redirectUris.includes(redirectUri);
+		return registered && new URL(redirectUri).origin === origin;
 	}
 
-	async start(origin: string, redirectUri: string) {
-		const client = this.client();
-		if (!this.registered(origin, redirectUri))
+	async start(origin: string, redirectUri: string, purpose: LoginPurpose = "member") {
+		const client = this.client(purpose);
+		if (!this.registered(origin, redirectUri, purpose))
 			throw new KitError("invalid_request", "企业登录回调地址未登记或与网页来源不一致");
-		const limit = this.starts.take("oidc-start");
+		const limit = this.starts.take(purpose);
 		if (!limit.ok)
 			throw new KitError("rate_limited", "企业登录请求过于频繁，请稍后重试", {
 				retryable: true,
@@ -117,12 +129,13 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 		const flowCookie = random();
 		const seed = random();
 		const nonce = random();
-		const key = this.key(origin, flowCookie, state);
+		const key = this.key(origin, flowCookie, state, purpose);
 		const params = new URLSearchParams({
 			client_id: client.clientId,
 			response_type: "code",
 			response_mode: "fragment",
 			scope: "openid",
+			prompt: "login",
 			redirect_uri: redirectUri,
 			state,
 			nonce,
@@ -167,10 +180,12 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 
 	private requestWithClientCredentials(url: string | URL, body: URLSearchParams) {
 		const client = this.client();
-		const basic = Buffer.from(`${formEncode(client.clientId)}:${formEncode(client.clientSecret)}`).toString("base64");
 		return this.requestJson(url, {
 			method: "POST",
-			headers: { authorization: `Basic ${basic}`, accept: "application/json" },
+			headers: {
+				authorization: oidcClientAuthorization(client.clientId, client.clientSecret),
+				accept: "application/json",
+			},
 			body,
 		});
 	}
@@ -234,13 +249,48 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 		};
 	}
 
-	async complete(
+	complete(origin: string, cookie: string | undefined, input: OidcCallback) {
+		return this.exchange(origin, cookie, input, "member", async (key, proof, refresh) => {
+			await this.oidc.pruneSessions();
+			try {
+				return await this.accept(key, proof);
+			} catch (error) {
+				if (
+					!refresh ||
+					!(error instanceof KitError) ||
+					(error.details as { reason?: string } | undefined)?.reason !== "oidc_token_predates_binding"
+				)
+					throw error;
+				// Keycloak 的 iat 以秒计，仅对明确拒绝的旧凭据重新取证一次。
+				await delay(1000);
+				const next = await this.tokenRequest({ grant_type: "refresh_token", refresh_token: refresh });
+				if (next.proof.subjectKey !== proof.subjectKey || next.proof.sessionId !== proof.sessionId) throw expired();
+				return this.accept(key, { ...next.proof, profile: proof.profile });
+			}
+		});
+	}
+
+	completeAdmin(origin: string, cookie: string | undefined, input: OidcCallback) {
+		return this.exchange(origin, cookie, input, "admin", async (key, proof) => {
+			const authorization = await this.adminSessions.authorizeLogin(proof);
+			return this.oidc.withAdminBinding(proof, async () => {
+				await this.requireExchanging(key, Date.now());
+				const issued = await this.adminSessions.issue(authorization);
+				await this.db.write((manager) => manager.delete(KitOidcLoginFlowsEntity, { flow_hash: key }));
+				return issued;
+			});
+		});
+	}
+
+	private async exchange<T>(
 		origin: string,
 		cookie: string | undefined,
-		input: { redirect_uri: string; state: string; code: string },
+		input: OidcCallback,
+		purpose: LoginPurpose,
+		accept: (key: string, proof: VerifiedToken, refresh?: string) => Promise<T>,
 	) {
-		const key = this.key(origin, cookie, input.state);
-		if (!this.registered(origin, input.redirect_uri)) throw expired();
+		const key = this.key(origin, cookie, input.state, purpose);
+		if (!this.registered(origin, input.redirect_uri, purpose)) throw expired();
 		// 在换码前提交领取并清除 PKCE 种子和 nonce。结果未知时重新发起登录。
 		const { seed, nonce } = await this.db.transaction(async () => {
 			const flow = await this.db.read((manager) =>
@@ -274,23 +324,14 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 				code_verifier: this.verifier(seed, cookie, input.state),
 				redirect_uri: input.redirect_uri,
 			});
-			const proof = await this.oidc.verifyConfidentialLogin({ idToken, nonce, proof: accessProof, accessToken });
-			await this.oidc.pruneSessions();
-			try {
-				return await this.accept(key, proof);
-			} catch (error) {
-				if (
-					!refresh ||
-					!(error instanceof KitError) ||
-					(error.details as { reason?: string } | undefined)?.reason !== "oidc_token_predates_binding"
-				)
-					throw error;
-				// Keycloak 的 iat 以秒计，与既有公开登录一致，仅对明确拒绝的旧凭据重新取证一次。
-				await delay(1000);
-				const next = await this.tokenRequest({ grant_type: "refresh_token", refresh_token: refresh });
-				if (next.proof.subjectKey !== proof.subjectKey || next.proof.sessionId !== proof.sessionId) throw expired();
-				return await this.accept(key, { ...next.proof, profile: proof.profile });
-			}
+			const proof = await this.oidc.verifyConfidentialLogin({
+				idToken,
+				nonce,
+				proof: accessProof,
+				accessToken,
+				purpose,
+			});
+			return await accept(key, proof, refresh);
 		} catch (error) {
 			await this.db.write((manager) =>
 				manager.delete(KitOidcLoginFlowsEntity, { flow_hash: key, stage: "exchanging" }),
@@ -299,16 +340,21 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 		}
 	}
 
+	private async requireExchanging(key: string, now: number) {
+		const flow = await this.db.read((manager) =>
+			manager.findOne(KitOidcLoginFlowsEntity, {
+				where: { flow_hash: key, stage: "exchanging", expires_at: MoreThan(new Date(now).toISOString()) },
+				...(this.db.dialect === "sqlite" ? {} : { lock: { mode: "pessimistic_write" as const } }),
+			}),
+		);
+		if (!flow) throw expired();
+	}
+
 	private async accept(key: string, proof: VerifiedToken) {
 		return this.db.transaction(async () => {
 			const now = Date.now();
-			const flow = await this.db.read((manager) =>
-				manager.findOne(KitOidcLoginFlowsEntity, {
-					where: { flow_hash: key, stage: "exchanging", expires_at: MoreThan(new Date(now).toISOString()) },
-					...(this.db.dialect === "sqlite" ? {} : { lock: { mode: "pessimistic_write" as const } }),
-				}),
-			);
-			if (!flow || Date.parse(proof.expiresAt) <= now) throw expired();
+			await this.requireExchanging(key, now);
+			if (Date.parse(proof.expiresAt) <= now) throw expired();
 			const session = await this.oidc.exchangeVerified(proof, "cookie");
 			if (session) {
 				await this.db.write((manager) => manager.delete(KitOidcLoginFlowsEntity, { flow_hash: key }));
@@ -346,10 +392,10 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 		});
 	}
 
-	async cancel(origin: string, cookie: string | undefined, state: string) {
-		this.client();
+	async cancel(origin: string, cookie: string | undefined, state: string, purpose: LoginPurpose = "member") {
+		this.client(purpose);
 		if (!cookie) return;
-		const key = this.key(origin, cookie, state);
+		const key = this.key(origin, cookie, state, purpose);
 		await this.db.write((manager) => manager.delete(KitOidcLoginFlowsEntity, { flow_hash: key }));
 	}
 }

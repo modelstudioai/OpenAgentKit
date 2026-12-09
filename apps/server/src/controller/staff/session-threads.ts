@@ -4,8 +4,8 @@ import { KitInput, KitRoute } from "../../http/routes.ts";
 import { threadEvents, threadListing, threadPage } from "../../http/session-thread-routes.ts";
 import { KitSessionService } from "../../service/staff/kit-sessions.ts";
 
-const kitThreads = threadListing("kit");
-const kitEvents = threadEvents("kit");
+const kitThreads = threadListing("kit", { kind: "member" });
+const kitEvents = threadEvents("kit", { kind: "member" });
 
 /** Session 本地归属先于 Provider 查询。 */
 @Controller()

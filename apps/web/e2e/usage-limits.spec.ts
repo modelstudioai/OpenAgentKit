@@ -167,7 +167,7 @@ function fixtureSummary(): MemberUsageSummary {
 	};
 }
 
-async function fixtureConsole(page: Page, consoleUrl: string, role: "admin" | "auditor") {
+async function fixtureConsole(page: Page, consoleUrl: string) {
 	const summary = fixtureSummary();
 	const member: MemberView = {
 		member_id: "member-limits",
@@ -219,7 +219,7 @@ async function fixtureConsole(page: Page, consoleUrl: string, role: "admin" | "a
 		return route.fulfill({ json: { data: current } });
 	}
 	const responses: Record<string, unknown> = {
-		identity: { role, subject: `admin:${role}:fixture` },
+		identity: { role: "admin", subject: "admin:admin:fixture" },
 		members: [member],
 		[`members/${member.member_id}`]: member,
 		[`members/${member.member_id}/usage`]: summary,
@@ -242,7 +242,7 @@ async function fixtureConsole(page: Page, consoleUrl: string, role: "admin" | "a
 
 test("限额设置：采集不可确认仍可编辑，0 有效，保存失败保留差异并显式重试", async ({ page }, info) => {
 	await page.setViewportSize({ width: 390, height: 844 });
-	const { writes } = await fixtureConsole(page, String(info.config.metadata.consoleUrl), "admin");
+	const { writes } = await fixtureConsole(page, String(info.config.metadata.consoleUrl));
 	await page
 		.getByRole("row", { name: /限额样例成员/ })
 		.getByRole("button", { name: "设置限额", exact: true })
@@ -273,20 +273,19 @@ test("限额设置：采集不可确认仍可编辑，0 有效，保存失败保
 	);
 });
 
-test("auditor 可读实际成员限额与采集状态，不显示任何保存或恢复默认入口", async ({ page }, info) => {
-	const { writes } = await fixtureConsole(page, String(info.config.metadata.consoleUrl), "auditor");
+test("管理员可查看成员限额和采集状态，打开明细不提交设置", async ({ page }, info) => {
+	const { writes } = await fixtureConsole(page, String(info.config.metadata.consoleUrl));
 	const row = page.getByRole("row", { name: /限额样例成员/ });
 	await expect(row).toBeVisible();
 	await page.getByRole("button", { name: "限额设置", exact: true }).click();
 	await expect(page.getByRole("region", { name: "默认限额设置", exact: true })).toContainText("不限量");
-	await expect(page.getByRole("button", { name: "设置默认限额", exact: true })).toHaveCount(0);
-	await expect(row.getByRole("button", { name: "设置限额", exact: true })).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "设置默认限额", exact: true })).toBeEnabled();
+	await expect(row.getByRole("button", { name: "设置限额", exact: true })).toBeEnabled();
 	await row.getByRole("button", { name: "会话明细", exact: true }).click();
 	const panel = page.getByRole("region", { name: "成员限额设置", exact: true });
 	await expect(panel).toContainText("已用 120 / 100");
 	await expect(panel).toContainText("已达限额，后续发送受限");
 	await expect(panel).toContainText("用量暂不可确认");
-	await expect(panel).toContainText("当前身份只读");
-	await expect(page.getByRole("button", { name: /^(设置限额|保存限额|恢复默认)$/ })).toHaveCount(0);
+	await expect(panel.getByRole("button", { name: /^(保存限额|恢复默认)$/ })).toHaveCount(0);
 	expect(writes).toEqual([]);
 });

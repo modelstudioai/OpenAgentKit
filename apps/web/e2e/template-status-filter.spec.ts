@@ -1,5 +1,6 @@
 import { PROTOCOL_VERSION, type TemplateView } from "@openagentkit/sdk/protocol";
 import type { APIRequestContext, Page } from "@playwright/test";
+import { selectConsoleOption, selectedConsoleOption } from "./console-select-helpers.ts";
 import { expect, test } from "./fixtures.ts";
 import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
 
@@ -164,7 +165,7 @@ test("模版自动搜索：停止输入后查询，中文组词不请求，清�
 		if (url.pathname.endsWith("/config"))
 			return route.fulfill({ json: { data: { apiBaseUrl: fixtureBase, protocolVersion: PROTOCOL_VERSION } } });
 		if (url.pathname.endsWith("/identity"))
-			return route.fulfill({ json: { data: { role: "auditor", subject: "auditor:test" } } });
+			return route.fulfill({ json: { data: { role: "admin", subject: "admin:test" } } });
 		if (!url.pathname.endsWith("/templates")) return route.fulfill({ json: { data: [] } });
 		const search = url.searchParams.get("search") ?? "";
 		queries.push({ search, status: url.searchParams.get("status") });
@@ -187,12 +188,11 @@ test("模版自动搜索：停止输入后查询，中文组词不请求，清�
 	await page.getByTestId("template-list-tab").click();
 	const search = list(page).getByRole("searchbox", { name: "搜索模版", exact: true });
 	const rows = list(page).getByRole("button", { name: /^查看模版 / });
-	const status = list(page).getByRole("combobox", { name: "上架状态", exact: true });
 	await expect(rows).toHaveCount(3);
 	const filtered = page.waitForResponse(
 		(response) => new URL(response.url()).searchParams.get("status") === "unlisted",
 	);
-	await status.selectOption("unlisted");
+	await selectConsoleOption(page, "上架状态", "未上架");
 	await filtered;
 	await expect(rows).toHaveCount(3);
 	await expect(list(page).getByRole("button", { name: "搜索", exact: true })).toHaveCount(0);
@@ -239,6 +239,6 @@ test("模版自动搜索：停止输入后查询，中文组词不请求，清�
 	await search.fill("");
 	await page.clock.runFor(300);
 	await expect(rows).toHaveCount(3);
-	await expect(status).toHaveValue("unlisted");
+	await expect(selectedConsoleOption(page, "上架状态")).toContainText("未上架");
 	expect(queries.at(-1)).toEqual({ search: "", status: "unlisted" });
 });

@@ -25,6 +25,7 @@ function rejectInvalid(result: { success: boolean; error?: { issues: { message: 
 }
 
 const getTemplatesByTemplateIdVersionsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/templates/{templateId}/versions",
 	tags: ["admin"],
@@ -42,6 +43,7 @@ const getTemplatesByTemplateIdVersionsRoute = defineRoute({
 });
 
 const getTemplatesByTemplateIdVersionsByVersionRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/templates/{templateId}/versions/{version}",
 	tags: ["admin"],

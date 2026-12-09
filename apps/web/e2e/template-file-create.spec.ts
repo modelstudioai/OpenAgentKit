@@ -71,8 +71,8 @@ test("文件页内创建：提交明确失败后复用暂存，移除清空与�
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
-test("文件页内创建：审计员不能上传或保存", async ({ page }) => {
-	await openInlineTemplate(page, "auditor");
+test("文件页内创建：身份未确认时不能上传或保存", async ({ page }) => {
+	await openInlineTemplate(page, "unavailable");
 	await expect(inlineSection(page, "文件").locator('input[type="file"]')).toBeDisabled();
 	await expect(inlineNext(page)).toBeDisabled();
 });

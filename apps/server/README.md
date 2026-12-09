@@ -21,8 +21,7 @@ OpenAgentKit 服务端使用 NestJS 12.6.0 与 Express Adapter，向体验页提
   Provider 变化，没有凭据时可用 mock 跑完整链路。
 - **高风险动作两段式**：apply / destroy / publish / 上下架 / 删除会话先返回 plan 与确认
   令牌，缺令牌一律 `428`，服务端不代替用户确认。
-- **身份与归属**：支持 OIDC 与成员登录，数据面按 `subjectId` 过滤；管理端区分 `admin` 与只读
-  `auditor`。
+- **身份与归属**。支持 OIDC 与成员登录，数据面按 `subjectId` 过滤。管理端读写都需要 `admin` 身份。
 
 ## 快速开始
 
@@ -66,7 +65,8 @@ node apps/server/dist/bin.js
 
 从 `034_oidc_member_auth` 或已应用 `035_release_uncertain_drafts` 至
 `038_usage_entry_identity` 的主线数据库升级时，服务按清单补齐主线迁移，再执行
-`039_oidc_member_onboarding`、`040_member_cookie_sessions`、`041_update_kit_oidc_login_flows_149cd0ec`。
+`039_oidc_member_onboarding`、`040_member_cookie_sessions`、`041_update_kit_oidc_login_flows_149cd0ec`、
+`042_admin_oidc_ownership`。
 如果数据库已执行旧 `feat/login` 的登录迁移，服务识别原记录，只补齐缺失的主线和登录迁移。已有成员 ID、密码摘要、用户组和登录会话继续使用。
 
 ## 常用配置
@@ -75,22 +75,22 @@ node apps/server/dist/bin.js
 | --- | --- | --- |
 | `PORT` | `8787` | HTTP 端口 |
 | `ADMIN_TOKEN` | 空 | 管理端 bearer token。留空使用平台注入；生产入口拒绝占位值 `change-me` |
-| `KIT_ADMIN_TOKENS` | 空 | 追加 `token:admin` / `token:auditor`，逗号分隔 |
+| `KIT_ADMIN_TOKENS` | 空 | 按逗号追加裸令牌或 `token:admin`。升级前以 `token:auditor` 生效的旧令牌停用 |
 | `BAILIAN_API_KEY` | 空 | 百炼凭据，仅存在于服务端 |
 | `BAILIAN_BASE_URL` / `BAILIAN_WORKSPACE_ID` | 空 | 二选一，用于定位 workspace |
 | `KIT_GATEWAY` | `auto` | `auto` 有凭据走 SDK、否则 mock；也可显式 `mock` / `sdk` |
-| `KIT_AUTH_MODE` | 已配置 Keycloak 为 `oidc`，否则为 `member` | 可显式选 `member`、`oidc` 或 `anonymous`（演示） |
-| `KIT_KEYCLOAK_ENABLED` | `true` | 设为 `false` 时关闭本地 Keycloak 联动启动与 OIDC 接入，`oidc` 回到 `member` 登录 |
 | `KIT_SESSION_COOKIE_SAME_SITE` | `lax` | 同站网页或反向代理使用默认值。跨站部署可设 `none`，须使用 HTTPS，并在 `KIT_CORS_ORIGINS` 显式登记 HTTPS 网页来源。浏览器禁用第三方 Cookie 时使用同站代理 |
 | `KIT_SESSION_COOKIE_NAME` | 按部署地址派生 | 同域多实例可分别指定名称。按 API 路径前缀限定 Cookie；需要隔离信任边界的实例部署到不同主机名 |
-| `KIT_OIDC_ISSUER` | 空 | Keycloak Realm issuer，形如 `https://sso.example.com/realms/kit` |
-| `KIT_OIDC_CLIENT_ID` | 空 | 在 Keycloak 登记的 OIDC 客户端 ID |
+| `KIT_OIDC_ISSUER` | 本地开发联动时自动设置 | 必填。Keycloak Realm issuer，形如 `https://sso.example.com/realms/kit` |
+| `KIT_OIDC_CLIENT_ID` | 本地开发联动时自动设置 | 必填。在 Keycloak 登记的 OIDC 客户端 ID |
 | `KIT_OIDC_CLIENT_TYPE` | `public` | `public` 由网页使用 PKCE 换令牌，`confidential` 由 Kit 后端用客户端密钥和 PKCE 换令牌 |
 | `KIT_OIDC_CLIENT_SECRET` | 空 | 机密模式必填，由服务端环境注入 Keycloak 客户端的当前密钥 |
 | `KIT_OIDC_REDIRECT_URIS` | 空 | 机密模式必填。填写该客户端已登记的网页回调地址，逗号分隔，每项包含协议、主机、端口及路径 |
 | `KIT_OIDC_PAR_ENABLED` | `false` | 仅机密模式读取。设为 `true` 时，Kit Server 发起登录时向 Keycloak 提交 PAR |
-| `KIT_OIDC_AUDIENCE` | 空 | Kit API 的 access token audience，须与 Web 客户端 ID 不同 |
+| `KIT_OIDC_AUDIENCE` | 本地开发联动时自动设置 | 必填。Kit API 的 access token audience，须与 Web 客户端 ID 不同 |
+| `KIT_OIDC_LEGACY_UNBINDS_REVIEWED` | `false` | 核对旧库解绑历史并确认相关企业身份已撤权后设为 `true`，恢复未绑定身份的自助入驻 |
 | `KIT_KEYCLOAK_USERS_URL` | 按 issuer 生成 | Keycloak Realm 用户管理页的完整链接，供 Console 创建用户页和成员列表的「企业登录详情」使用 |
+| `KIT_KEYCLOAK_ADMIN_API_URL` | 按 issuer 生成 | Kit Server 读取当前 Realm 用户状态和组成员关系的 Admin REST API 根地址。如管理 API 单独部署，可指定同一 Realm 的 `https://sso-admin.example.com/admin/realms/kit` |
 | `KIT_KEYCLOAK_HOME` | 按需下载官方发行包 | 可指定已解压的 Keycloak 目录，相对路径以仓库根为基准 |
 | `KIT_KEYCLOAK_JAVA_HOME` | 优先复用兼容 Java | 可指定 Java 路径。`JAVA_HOME` 与 `PATH` 均无兼容 Java 时下载本地 Temurin 21 |
 | `KIT_KEYCLOAK_ADMIN_FILE` | `.scratch/keycloak-bootstrap-admin.json` | 本地管理员 JSON，字段为 `username` 与 `password`。已有本地实例可指向现有管理员文件 |
@@ -100,7 +100,8 @@ node apps/server/dist/bin.js
 | `KIT_CORS_ORIGINS` | 本地开发来源 | 跨域白名单，支持 `http://127.0.0.1:*` loopback 通配 |
 | `KIT_EVAL_WORKSPACES` | 空 | 管理端评测浏览的 workspace 根目录，逗号分隔 |
 
-完整配置与限制参数见 `src/config.ts` 与根 `.env.example`。凭据不会下发浏览器，也不会写进日志。
+变量放在哪一份文件、桌面壳如何读取公开地址，见 [配置文件说明](../../docs/configuration.md)。
+限制参数见 `src/config.ts` 与根 `.env.example`。凭据不会下发浏览器，也不会写进日志。
 `.env.example` 只作为模板，启动时不读取。
 
 ### 接入已有 Keycloak
@@ -124,16 +125,16 @@ issuer。部署说明见 [Keycloak Docker 快速开始](https://www.keycloak.org
 1. 创建或选用 Realm 和 OpenID Connect 客户端，启用 Standard flow 和 PKCE S256。
    公开客户端关闭 Client authentication，机密客户端开启并使用 Client ID and Secret。
    关闭 Direct access grants 与 Implicit flow。
-2. 客户端的 Valid redirect URIs 填写体验页的准确地址，含路径，省略查询和片段，本地默认
-   `http://127.0.0.1:5173/`。Web Origins 填写同一体验页的源（如
-   `http://127.0.0.1:5173`），同时在 Kit 的 `KIT_CORS_ORIGINS` 放行部署的 Web 和
-   Console 源。Keycloak 默认用 RS256，使用包含 `sub`、`jti` 和 `azp` 的常规 JWT access token。
+2. 客户端的 Valid redirect URIs 填写体验页的准确地址，含路径，省略查询和片段。浏览器体验页按实际源登记，
+   本地默认同时包含 `http://127.0.0.1:5173/` 和 `http://localhost:5173/`。桌面安装包固定为
+   `http://127.0.0.1:47321/`。Web Origins 填写对应源，安装包是 `http://127.0.0.1:47321`。
+   同时在 Kit 的 `KIT_CORS_ORIGINS` 放行部署的 Web 和 Console 源。安装包访问本机 Kit 时，默认跨域名单已包含
+   `http://127.0.0.1:*`。Keycloak 默认用 RS256，使用包含 `sub`、`jti` 和 `azp` 的常规 JWT access token。
 3. 为客户端添加 Audience mapper。将 Included Custom Audience 设置为 `kit-api`，
    开启 Add to access token，关闭 Add to ID token。
 4. 在开发配置 `.env.development` 或生产配置 `.env.production` 中填写这三项并重启 Kit Server：
 
    ```dotenv
-   KIT_AUTH_MODE=oidc
    KIT_OIDC_ISSUER=http://127.0.0.1:8080/realms/kit
    KIT_OIDC_CLIENT_ID=kit-web
    KIT_OIDC_AUDIENCE=kit-api
@@ -172,12 +173,13 @@ Realm 下的 `pushed_authorization_request_endpoint`，用相同的客户端密�
 Keycloak 报客户端认证失败时，核对 Client authentication、客户端 ID、密钥及其轮换时间。
 跨域访问时，在 `KIT_CORS_ORIGINS` 中登记网页来源，并按上表配置 Cookie。
 
-OIDC 模式同时开放企业登录和本地密码登录。旧版的 `KIT_OIDC_PASSWORD_LOGIN=false` 已退役，
-升级后持有有效 Kit 密码的成员即可使用账密入口。Console 成员列表的「绑定状态」列展示各成员在当前 Realm 的绑定情况。
+Kit Server 固定同时开放企业登录和 Kit 密码登录。旧开关 `KIT_KEYCLOAK_ENABLED` 和 `KIT_OIDC_PASSWORD_LOGIN` 已退役。
+历史配置 `KIT_AUTH_MODE=member` 按 `oidc` 运行，`anonymous` 会导致启动失败。
+Console 成员列表的「绑定状态」列展示各成员在当前 Realm 的绑定情况。
 管理员可在已绑定成员的操作栏点击「解除绑定」，确认后该企业身份的 Kit 访问立即撤销。
 恢复时，管理员核实目标成员和当前 Realm 的 `sub`，调用
 `PUT /api/admin/members/:memberId/oidc-binding`，请求体为 `{"sub":"<Keycloak 用户 ID>"}`，
-再让员工重新发起企业登录。旧版已删除的绑定没有保留企业身份，升级前请在 Keycloak 核实仍需禁用的账号。
+再让员工重新发起企业登录。
 
 网页通过 Kit HttpOnly Cookie 使用成员接口，刷新通过 `GET /api/kit/auth/me` 恢复。
 新会话空闲 12 小时或登录满 7 天时到期。管理员解绑会撤销相应企业绑定建立的会话；
@@ -187,15 +189,78 @@ OIDC 模式同时开放企业登录和本地密码登录。旧版的 `KIT_OIDC_P
 应先携带企业 Bearer 调用 `POST /api/kit/auth/oidc/exchange`，后续业务请求使用返回的 Kit Bearer。
 升级前的账密令牌保留原有效期，浏览器升级后重新登录一次。
 
-员工退出只结束本次 Kit 登录，Keycloak SSO 会话继续有效。接入钉钉或飞书时，在 Keycloak
-配置上游身份代理并将上游账号关联到已绑定的 Realm 用户，Kit 侧继续校验同一 issuer 和 subject。
+员工退出结束本次 Kit 登录。再次点击「企业登录」时，即使已有 Keycloak SSO 会话也会要求重新验证。
+接入钉钉或飞书时，在 Keycloak 配置上游身份代理并将上游账号关联到已绑定的 Realm 用户，
+Kit 侧继续校验同一 issuer 和 subject。
+
+### Console 企业登录
+
+在现有的机密客户端登记 Console 的精确回调地址，同时保留员工端的回调列表。创建管理员和用户两个
+Keycloak Group，并为该 Client 配置 [Group Membership mapper](https://www.keycloak.org/admin-api/protocol-mappers#group-membership)。
+将 Token Claim Name 设为 `groups`，开启 Full group path 和 Add to access token。
+在同一客户端启用 Service accounts roles，并为服务账号分配 `realm-management` 的只读 `view-users` 角色。
+若客户端限制角色范围，在该客户端的角色范围映射中纳入同一角色。令牌的 `sub` 使用 Keycloak 用户 ID。
+Keycloak 启用 Admin API audience 检查时，为该客户端添加可选 scope
+[`kc-admin-api`](https://www.keycloak.org/docs/26.8.2/upgrading/)，
+由 Kit 服务账号换票时申请。
+Kit Server 需要能访问 Keycloak 的 Admin REST API，默认使用 issuer 对应的 `/admin/realms/<realm>`。
+
+按部署实际地址和组路径配置以下三项，并将 Console 来源加入 `KIT_CORS_ORIGINS`。
+
+```dotenv
+KIT_OIDC_ADMIN_GROUP=/kit-admins
+KIT_OIDC_USER_GROUP=/kit-users
+KIT_OIDC_ADMIN_REDIRECT_URI=https://console.example.com/
+```
+
+重启后，`GET /api/config` 提供 `adminAuth`，Console 显示「企业登录」。
+无组账号和用户组账号可走员工端企业登录及既有成员绑定。管理端企业登录要求管理员组。
+需要同时使用两端的管理员账号加入两组。员工端 Kit 密码登录继续可用。
+现有管理 Bearer 可继续调用 API。要使旧管理凭据失效，从服务端配置撤下对应令牌并重启。
+跨站部署使用 HTTPS，并按部署来源设置 `KIT_SESSION_COOKIE_SAME_SITE=none`。
+管理端 Cookie 作用域为服务前缀下的 `/api/admin`。新会话在空闲 12 小时或登录满 7 天时到期，
+前台操作续空闲期限。Kit 在登录时读取账号状态和管理员组，复核结果最多使用 60 秒。此后管理请求、
+续期和已有流会重新检查。移除管理员组、停用或删除用户会在复核时撤销管理会话。
+暂时无法访问 Keycloak 管理接口时，需复核的管理请求返回可重试的 502，仍可主动退出。
+退出 Console 会撤销本次 Kit 管理会话，再次点击「企业登录」时要求 Keycloak 重新验证。
+从迁移 043 及更早版本升级后，现有 Console 企业登录会话需要重新登录一次。
+
+#### 迁移旧管理主体
+
+使用企业账号以管理员身份登录 Console，在「系统 → 成员管理」点击「迁移旧管理员数据」。
+填入旧管理员 Token 的完整值。Console 在浏览器中计算旧管理员主体，服务端根据当前企业管理员会话确定接手账号。
+核对草稿、已结束的操作和历史审计范围后，点击「确认迁移」。部署管理员可以通过以下 API 流程指定接手账号。
+
+预览和确认都会向 Keycloak 核对接手账号是否存在、启用且属于管理员组。资格不足返回 403，Keycloak 暂时无法复核
+返回可重试的 502。复核失败时数据仍归原主体，恢复资格后可在确认令牌到期前重试。
+
+1. 用旧令牌调用 `GET /api/admin/identity` 取得原 `subject`。核对其草稿与操作的归属，
+   并从配置对应的 Keycloak Realm 确认目标管理员的 `sub`。
+2. 用管理员身份调用 `POST /api/admin/legacy-ownership/plan`，提交
+   `{"legacy_subject":"<旧 subject>","keycloak_sub":"<目标 sub>"}`。
+   核对返回的目标主体、`draft_ids`、`operation_ids` 与 `audit_count`。
+3. 由同一管理员显式确认后，调用 `POST /api/admin/legacy-ownership/apply`，提交同样的主体，
+   附加计划返回的 `plan_id` 和 `confirm_token`。内容变化或有操作待处理时返回 409，
+   处理后重新生成计划。一个旧主体只迁移一次。
+4. 目标账号登录 Console 后，打开原草稿并继续编辑时会绑定当前浏览器的清理凭证。迁移保留
+   Operation 结果、日志与原始审计主体。确认范围之后由旧 Bearer 新建的记录仍归旧主体。
+
+### 升级有历史解绑的旧库
+
+旧版解绑会删除绑定，审计只记录 Kit 成员 ID。数据库有这类历史审计时，Kit 暂停未绑定企业身份的
+自助绑定和建号，返回 `403 member_not_bound`。管理员可核实其 Keycloak 用户 ID 后使用现有成员绑定接口授权。
+
+恢复自助入驻前，根据历史绑定备份和 Keycloak 记录核对旧解绑，禁用仍需撤权的企业账号或撤掉其 Kit
+客户端访问权限，并确认已有的 access token 已失效。核对完成后为 Kit Server 设置
+`KIT_OIDC_LEGACY_UNBINDS_REVIEWED=true` 并重启。当前版本保留企业身份的解绑记录，仅管理员可恢复该身份的 Kit 绑定。
 
 ### 开发时联动启动
 
 macOS / Linux 的开发入口在未指定外部 Realm 时准备本地 Keycloak。
 Keycloak 监听 `127.0.0.1:8180`，自动创建缺失的 `kit` Realm 和 `kit-web` 客户端。
 客户端使用 PKCE S256 与 `kit-api` audience。Web 与本地 Keycloak 共用 `KIT_WEB_DEV_PORT`，
-React 体验页默认使用 5173，Vue 体验页使用 5175。两端均登记 localhost 与 127.0.0.1 的精确回跳地址。端口被占用时 Web 启动会报错，
+React 体验页默认使用 5173，Vue 体验页使用 5175。两端均登记 localhost 与 127.0.0.1 的精确回跳地址。桌面安装包另外登记
+`http://127.0.0.1:47321/` 和 Web Origin `http://127.0.0.1:47321`。端口被占用时 Web 启动会报错，
 可在 `.env.development` 或启动命令中指定其他端口。首次启动会登记对应地址，后续启动也会补齐已有本地客户端
 的回跳地址和 Web Origin。
 

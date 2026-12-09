@@ -8,6 +8,7 @@ import { UsageLimitService } from "../../service/shared/usage/usage-limits.ts";
 import { dailyWindowQuery } from "./staff-schemas.ts";
 
 const getUsageLimitsRoute = defineRoute({
+	access: { kind: "member" },
 	method: "get",
 	path: "/api/kit/usage-limits",
 	tags: ["kit"],

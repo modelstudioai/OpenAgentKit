@@ -5,6 +5,7 @@ import type { TFunction } from "i18next";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDebounced } from "../../lib/use-debounced.ts";
+import { useRefreshOnFocus } from "../../lib/use-refresh-on-focus.ts";
 import type { NavigateFn } from "../../lib/use-route.ts";
 
 /** 全部网格：H5 单列，md 两列，xl 三列（AGENTS.md：同包靠断点适配，不出第二套布局）。 */
@@ -107,7 +108,8 @@ function PlazaResults({
 	onOpen: (slug: string) => void;
 }) {
 	const { t } = useTranslation(["plaza", "common"]);
-	if (error)
+	// 已有列表时后台刷新保留卡片，避免回到窗口时整页闪成加载或错误态。
+	if (error && !view)
 		return (
 			<div className="mt-8 min-w-0 [overflow-wrap:anywhere]">
 				<ErrorState message={error} onRetry={reload} />
@@ -162,6 +164,7 @@ export function PlazaView({
 		...(category ? { category } : {}),
 		...(q ? { q } : {}),
 	});
+	useRefreshOnFocus(reload);
 	/*
 	 * 切分类/搜索时 SDK 会新建查询实例，view 会短暂为空：分类 tab 由 view.categories 派生，
 	 * 直接吃空值会让除「全部」外的 tab 整体消失、结果区塌陷再弹回（表现为点击 tab 时页面剧烈抖动）。

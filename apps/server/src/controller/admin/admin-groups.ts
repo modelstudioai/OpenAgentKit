@@ -24,7 +24,7 @@ const errorBody = z.object({ error: z.object({ code: z.string(), message: z.stri
 const errors = {
 	400: { description: "用户组参数或分页游标无效", content: { "application/json": { schema: errorBody } } },
 	401: { description: "管理端未认证", content: { "application/json": { schema: errorBody } } },
-	403: { description: "管理端令牌无效或 auditor 写入被拒绝", content: { "application/json": { schema: errorBody } } },
+	403: { description: "管理端访问被拒绝", content: { "application/json": { schema: errorBody } } },
 	404: { description: "用户组或成员不存在", content: { "application/json": { schema: errorBody } } },
 	409: {
 		description: "名称已存在或删除计划的组与成员关系已变化",
@@ -53,6 +53,7 @@ function rejectInvalid(result: { success: boolean; error?: { issues: { message: 
 }
 
 const getGroupsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/groups",
 	tags,
@@ -64,6 +65,7 @@ const getGroupsRoute = defineRoute({
 });
 
 const postGroupsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/groups",
 	tags,
@@ -72,6 +74,7 @@ const postGroupsRoute = defineRoute({
 });
 
 const getGroupsByGroupIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/groups/{groupId}",
 	tags,
@@ -80,6 +83,7 @@ const getGroupsByGroupIdRoute = defineRoute({
 });
 
 const patchGroupsByGroupIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "patch",
 	path: "/api/admin/groups/{groupId}",
 	tags,
@@ -88,6 +92,7 @@ const patchGroupsByGroupIdRoute = defineRoute({
 });
 
 const postGroupsByGroupIdPlanRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/groups/{groupId}/plan",
 	tags,
@@ -102,6 +107,7 @@ const postGroupsByGroupIdPlanRoute = defineRoute({
 });
 
 const deleteGroupsByGroupIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "delete",
 	path: "/api/admin/groups/{groupId}",
 	tags,
@@ -119,6 +125,7 @@ const deleteGroupsByGroupIdRoute = defineRoute({
 });
 
 const getGroupsByGroupIdMembersRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/groups/{groupId}/members",
 	tags,
@@ -133,6 +140,7 @@ const getGroupsByGroupIdMembersRoute = defineRoute({
 });
 
 const patchGroupsByGroupIdMembersRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "patch",
 	path: "/api/admin/groups/{groupId}/members",
 	tags,
@@ -141,6 +149,7 @@ const patchGroupsByGroupIdMembersRoute = defineRoute({
 });
 
 const getMembersByMemberIdGroupsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/members/{memberId}/groups",
 	tags,
@@ -155,6 +164,7 @@ const getMembersByMemberIdGroupsRoute = defineRoute({
 });
 
 const patchMembersByMemberIdGroupsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "patch",
 	path: "/api/admin/members/{memberId}/groups",
 	tags,

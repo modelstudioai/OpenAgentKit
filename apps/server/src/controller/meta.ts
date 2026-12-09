@@ -1,5 +1,10 @@
 import { Controller, Inject } from "@nestjs/common";
-import { BRANDING_LOGO_PATH, KitAuthConfigSchema, PROTOCOL_VERSION } from "@openagentkit/sdk/protocol";
+import {
+	AdminAuthConfigSchema,
+	BRANDING_LOGO_PATH,
+	KitServerAuthConfigSchema,
+	PROTOCOL_VERSION,
+} from "@openagentkit/sdk/protocol";
 import type { ServerConfig } from "../config.ts";
 import type { KitRequest } from "../http/request.ts";
 import { defineRoute, KitInput, KitRoute } from "../http/routes.ts";
@@ -8,6 +13,7 @@ import { BrandingService } from "../service/shared/branding.ts";
 import { KIT_CONFIG, KIT_GATEWAY_MODE } from "../utils/injection-tokens.ts";
 
 const getHealthzRoute = defineRoute({
+	access: { kind: "public" },
 	method: "get",
 	path: "/healthz",
 	tags: ["meta"],
@@ -20,6 +26,7 @@ const getHealthzRoute = defineRoute({
 });
 
 const getApiConfigRoute = defineRoute({
+	access: { kind: "public" },
 	method: "get",
 	path: "/api/config",
 	tags: ["meta"],
@@ -33,7 +40,8 @@ const getApiConfigRoute = defineRoute({
 							apiBaseUrl: z.string(),
 							protocolVersion: z.string(),
 							gateway: z.enum(["sdk", "mock"]),
-							auth: KitAuthConfigSchema,
+							auth: KitServerAuthConfigSchema,
+							adminAuth: AdminAuthConfigSchema.optional(),
 							capabilities: z.object({
 								streaming: z.boolean(),
 								fileUpload: z.boolean(),
@@ -54,6 +62,7 @@ const getApiConfigRoute = defineRoute({
 });
 
 const getBrandingLogoRoute = defineRoute({
+	access: { kind: "public" },
 	method: "get",
 	path: BRANDING_LOGO_PATH,
 	tags: ["meta"],
@@ -104,21 +113,18 @@ export class MetaController {
 	async getApiConfig(@KitInput() request: KitRequest<typeof getApiConfigRoute>) {
 		const origin = this.config.publicBaseUrl;
 		const { authMode, oidc, passwordLogin } = this.config;
-		const auth = KitAuthConfigSchema.parse({
+		const auth = KitServerAuthConfigSchema.parse({
 			mode: authMode,
 			passwordLogin,
-			...(oidc
-				? {
-						oidc: {
-							issuer: oidc.issuer,
-							clientId: oidc.clientId,
-							adminUsersUrl: oidc.adminUsersUrl,
-							...(oidc.clientType === "confidential" ? { clientType: oidc.clientType } : {}),
-						},
-					}
-				: {}),
+			oidc: {
+				issuer: oidc.issuer,
+				clientId: oidc.clientId,
+				adminUsersUrl: oidc.adminUsersUrl,
+				...(oidc.clientType === "confidential" ? { clientType: oidc.clientType } : {}),
+			},
 		});
 		const branding = await this.brandingService.publicView();
+		const groups = oidc.clientType === "confidential" ? oidc.groups : undefined;
 		return request.json(
 			{
 				data: {
@@ -126,6 +132,7 @@ export class MetaController {
 					protocolVersion: PROTOCOL_VERSION,
 					gateway: this.gatewayMode,
 					auth,
+					...(groups ? { adminAuth: { mode: "oidc", redirectUri: groups.adminRedirectUri } } : {}),
 					capabilities: { streaming: true, fileUpload: true, artifacts: true, threads: true },
 					branding,
 				},

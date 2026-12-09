@@ -1,7 +1,7 @@
 import type { ResourceDraftView } from "@openagentkit/sdk/protocol";
 import type { Dialog, Page } from "@playwright/test";
 import { expect } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation } from "./helpers.ts";
 import { confirmTemplateAgentSelection, openTemplateAgentPicker } from "./template-agent-selection-helpers.ts";
 
 export const inlineApi = process.env.KIT_E2E_API_URL ?? "http://localhost:8787";
@@ -12,7 +12,7 @@ export const inlineReview = (page: Page) => page.getByRole("dialog", { name: "�
 const ownedDrafts = new WeakMap<Page, Set<string>>();
 
 /** 使用隔离 Mock 服务验证页内草稿，不自动确认资源发布。 */
-export async function openInlineTemplate(page: Page, role: "admin" | "auditor" = "admin") {
+export async function openInlineTemplate(page: Page, identity: "available" | "unavailable" = "available") {
 	if (!ownedDrafts.has(page)) {
 		const ids = new Set<string>();
 		ownedDrafts.set(page, ids);
@@ -39,12 +39,13 @@ export async function openInlineTemplate(page: Page, role: "admin" | "auditor" =
 		},
 		inlineApi.replace(/\/+$/, ""),
 	);
+	if (identity === "unavailable") await mockAdminIdentityUnavailable(page);
 	await page.goto(url.href);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(role === "admin" ? ADMIN_TOKEN : "e2e-auditor");
+	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
 	await page.getByRole("button", { name: "进入", exact: true }).click();
 	await expect(page.getByRole("heading", { name: "创建智能体", exact: true })).toBeVisible();
 	await page.getByRole("button", { name: "从零开始创建", exact: true }).click();
-	if (role === "admin")
+	if (identity === "available")
 		await page
 			.getByRole("region", { name: "展示配置", exact: true })
 			.getByRole("textbox", { name: "智能体名称", exact: true })

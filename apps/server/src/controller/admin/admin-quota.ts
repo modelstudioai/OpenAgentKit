@@ -11,7 +11,7 @@ import {
 	QuotaUsageRowSchema,
 	ReviewQuotaRequestSchema,
 } from "@openagentkit/sdk/protocol";
-import { requireAdmin, requireAdminWrite } from "../../http/identity.ts";
+import { requireAdmin } from "../../http/identity.ts";
 import type { KitRequest } from "../../http/request.ts";
 import { defineRoute, KitInput, KitRoute } from "../../http/routes.ts";
 import { z } from "../../http/schemas.ts";
@@ -19,6 +19,7 @@ import { QuotaService } from "../../service/shared/usage/quota.ts";
 import { adminErrors as errors } from "./admin-schemas.ts";
 
 const getQuotaPolicyRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/quota/policy",
 	tags: ["admin"],
@@ -32,6 +33,7 @@ const getQuotaPolicyRoute = defineRoute({
 });
 
 const putQuotaPolicyRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "put",
 	path: "/api/admin/quota/policy",
 	tags: ["admin"],
@@ -46,6 +48,7 @@ const putQuotaPolicyRoute = defineRoute({
 });
 
 const getQuotaOverridesRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/quota/overrides",
 	tags: ["admin"],
@@ -59,6 +62,7 @@ const getQuotaOverridesRoute = defineRoute({
 });
 
 const putQuotaOverridesBySubjectIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "put",
 	path: "/api/admin/quota/overrides/{subjectId}",
 	tags: ["admin"],
@@ -76,6 +80,7 @@ const putQuotaOverridesBySubjectIdRoute = defineRoute({
 });
 
 const deleteQuotaOverridesBySubjectIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "delete",
 	path: "/api/admin/quota/overrides/{subjectId}",
 	tags: ["admin"],
@@ -90,6 +95,7 @@ const deleteQuotaOverridesBySubjectIdRoute = defineRoute({
 });
 
 const postQuotaPacksRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/quota/packs",
 	tags: ["admin"],
@@ -104,6 +110,7 @@ const postQuotaPacksRoute = defineRoute({
 });
 
 const deleteQuotaPacksByPackIdRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "delete",
 	path: "/api/admin/quota/packs/{packId}",
 	tags: ["admin"],
@@ -118,6 +125,7 @@ const deleteQuotaPacksByPackIdRoute = defineRoute({
 });
 
 const getQuotaRequestsRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/quota/requests",
 	tags: ["admin"],
@@ -132,6 +140,7 @@ const getQuotaRequestsRoute = defineRoute({
 });
 
 const postQuotaRequestsByIdReviewRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "post",
 	path: "/api/admin/quota/requests/{id}/review",
 	tags: ["admin"],
@@ -149,6 +158,7 @@ const postQuotaRequestsByIdReviewRoute = defineRoute({
 });
 
 const getQuotaUsageRoute = defineRoute({
+	access: { kind: "admin" },
 	method: "get",
 	path: "/api/admin/quota/usage",
 	tags: ["admin"],
@@ -193,7 +203,7 @@ export class AdminQuotaController {
 	 */
 	@KitRoute(putQuotaPolicyRoute)
 	async putQuotaPolicy(@KitInput() request: KitRequest<typeof putQuotaPolicyRoute>) {
-		const { subject } = requireAdminWrite(request);
+		const { subject } = requireAdmin(request);
 		const body = request.input;
 		return request.json({ data: await this.quota.putPolicy(body.monthly_credits, subject) }, 200);
 	}
@@ -218,7 +228,7 @@ export class AdminQuotaController {
 	 */
 	@KitRoute(putQuotaOverridesBySubjectIdRoute)
 	async putQuotaOverridesBySubjectId(@KitInput() request: KitRequest<typeof putQuotaOverridesBySubjectIdRoute>) {
-		const { subject } = requireAdminWrite(request);
+		const { subject } = requireAdmin(request);
 		const body = request.input;
 		const view = await this.quota.putOverride(
 			{
@@ -239,7 +249,7 @@ export class AdminQuotaController {
 	 */
 	@KitRoute(deleteQuotaOverridesBySubjectIdRoute)
 	async deleteQuotaOverridesBySubjectId(@KitInput() request: KitRequest<typeof deleteQuotaOverridesBySubjectIdRoute>) {
-		const { subject } = requireAdminWrite(request);
+		const { subject } = requireAdmin(request);
 		const deleted = await this.quota.deleteOverride(request.pathParam("subjectId") ?? "", subject);
 		if (!deleted) throw new KitError("not_found", "该 subject 没有 override");
 		return request.json({ data: { deleted } }, 200);
@@ -253,7 +263,7 @@ export class AdminQuotaController {
 	 */
 	@KitRoute(postQuotaPacksRoute)
 	async postQuotaPacks(@KitInput() request: KitRequest<typeof postQuotaPacksRoute>) {
-		const { subject } = requireAdminWrite(request);
+		const { subject } = requireAdmin(request);
 		const body = request.input;
 		const view = await this.quota.createPack(
 			{
@@ -274,7 +284,7 @@ export class AdminQuotaController {
 	 */
 	@KitRoute(deleteQuotaPacksByPackIdRoute)
 	async deleteQuotaPacksByPackId(@KitInput() request: KitRequest<typeof deleteQuotaPacksByPackIdRoute>) {
-		const { subject } = requireAdminWrite(request);
+		const { subject } = requireAdmin(request);
 		const deleted = await this.quota.deletePack(request.pathParam("packId") ?? "", subject);
 		if (!deleted) throw new KitError("not_found", "加油包不存在");
 		return request.json({ data: { deleted } }, 200);
@@ -301,7 +311,7 @@ export class AdminQuotaController {
 	 */
 	@KitRoute(postQuotaRequestsByIdReviewRoute)
 	async postQuotaRequestsByIdReview(@KitInput() request: KitRequest<typeof postQuotaRequestsByIdReviewRoute>) {
-		const { subject } = requireAdminWrite(request);
+		const { subject } = requireAdmin(request);
 		const body = request.input;
 		const view = await this.quota.review(
 			request.pathParam("id") ?? "",

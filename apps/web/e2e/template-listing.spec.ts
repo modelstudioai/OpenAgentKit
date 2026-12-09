@@ -2,7 +2,7 @@ import type { CatalogAgentView, TemplateCreateInput, TemplateView } from "@opena
 import type { APIRequestContext, Page } from "@playwright/test";
 import { selectConsoleOption } from "./console-select-helpers.ts";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation } from "./helpers.ts";
 
 const apiBase = process.env.KIT_E2E_API_URL ?? "http://localhost:8787";
 const templatesUrl = `${apiBase}/api/admin/templates`;
@@ -259,11 +259,11 @@ test("模版下架：窄屏计划或执行失败可重试，每次准备完成�
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
-// 先存在两种状态的真实模版，等待身份和目录加载完成，再断言审计员没有上下架操作。
-test("模版上下架：auditor 可查看两种状态的模版，但没有上下架入口", async ({ page, request }) => {
+// 两种状态均使用真实模版。身份确认失败时隐藏上下架入口。
+test("模版上下架：按状态筛选，身份未确认时隐藏上下架入口", async ({ page, request }) => {
 	const prefix = `只读状态-${Date.now()}`;
 	const unlisted = await seedTemplate(request, { name: `${prefix}-未上架` });
-	const listed = await seedTemplate(request, { name: `${prefix}-已上架` });
+	const listed = await seedTemplate(request, { name: `${prefix}-已上架`, remote_agent_id: "agent_mock_designer" });
 	await seedListedTemplate(request, listed);
 	const writes: string[] = [];
 	page.on("request", (outgoing) => {
@@ -271,7 +271,8 @@ test("模版上下架：auditor 可查看两种状态的模版，但没有上下
 			writes.push(outgoing.url());
 		}
 	});
-	await login(page, "e2e-auditor");
+	await mockAdminIdentityUnavailable(page);
+	await login(page);
 	await openList(page, unlisted.name);
 	const search = list(page).getByRole("searchbox", { name: "搜索模版", exact: true });
 	const searched = page.waitForResponse((response) => {

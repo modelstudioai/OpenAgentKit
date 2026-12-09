@@ -49,11 +49,13 @@ export function ConsoleRouter({ children }: { children: ReactNode }) {
 	);
 
 	useEffect(() => {
-		window.history.replaceState(
-			{ ...window.history.state, [INDEX]: current.current.index },
-			"",
-			consoleRouteHref(current.current.route),
-		);
+		const replaceAddress = (route: ConsoleRoute, index: number) => {
+			const href = consoleRouteHref(route);
+			const { pathname, search, hash } = window.location;
+			if (href === `${pathname}${search}${hash}` && window.history.state?.[INDEX] === index) return;
+			window.history.replaceState({ ...window.history.state, [INDEX]: index }, "", href);
+		};
+		replaceAddress(current.current.route, current.current.index);
 		// popstate 已移动地址，但在确认之前不卸载页面。先回到当前条目，确认后再遍历原历史。
 		let restoring: { route: ConsoleRoute; index: number } | undefined;
 		let approved: number | undefined;
@@ -85,6 +87,7 @@ export function ConsoleRouter({ children }: { children: ReactNode }) {
 				approved = undefined;
 				moving.current = false;
 				const next = parseConsoleRoute(window.location);
+				replaceAddress(next, index);
 				current.current = { route: next, index };
 				setRoute(next);
 				return;

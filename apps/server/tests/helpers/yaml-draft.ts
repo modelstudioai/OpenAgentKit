@@ -4,11 +4,11 @@ import { join } from "node:path";
 import type { ResourceDraftView } from "@openagentkit/sdk/protocol";
 import { setDefaultFetch } from "@openagentpack/sdk";
 import { afterEach, expect, vi } from "vitest";
-import { loadConfig } from "../../src/config.ts";
 import { KitResourceDraftDocumentsEntity } from "../../src/entity/tables/kit-resource-draft-documents.entity.ts";
 import { KitResourceDraftsEntity } from "../../src/entity/tables/kit-resource-drafts.entity.ts";
 import { openDatabase } from "../../src/store/db.ts";
 import { createSqliteDatabase } from "../../src/store/sqlite.ts";
+import { testConfig } from "./config.ts";
 import { createTestApp as createApp } from "./http.ts";
 import { createKitServices } from "./services.ts";
 
@@ -25,7 +25,7 @@ export async function fixture(mode: "sdk" | "mock" = "mock", mainName = "main") 
 	const main = join(root, mainName);
 	await mkdir(main);
 	await writeFile(join(main, "keep.txt"), "main must remain");
-	const config = loadConfig({
+	const config = testConfig({
 		KIT_GATEWAY: mode,
 		KIT_DATA_DIR: root,
 		KIT_PROJECT_DIR: main,
