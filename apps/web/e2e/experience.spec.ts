@@ -29,9 +29,9 @@ test("体验外壳：侧栏常驻广场与聊天，usage 深链可达且不溢�
 	await expect(page.getByTestId("sidebar-new-chat")).toBeVisible();
 	await expect(page.getByRole("button", { name: "打开导航菜单", exact: true })).toHaveCount(0);
 	await assertPageFits();
-	// 点卡片「开始体验」→ 聊天视图：侧栏保持，页头出现「返回广场」，无用量导航残留。
+	// 点卡片进入 → 聊天视图：侧栏保持，页头出现「返回广场」，无用量导航残留。
 	await page.getByTestId("plaza-search").fill("e2e-agent");
-	await page.getByTestId("plaza-card-e2e-agent").getByRole("button", { name: "开始体验", exact: true }).click();
+	await page.getByTestId("plaza-card-e2e-agent").click();
 	await expect(page).toHaveURL(/agent=e2e-agent/);
 	await expect(page.locator("main > header")).toContainText("E2E 助手");
 	await expect(page.getByLabel("消息输入")).toBeVisible();
@@ -390,7 +390,7 @@ test("切换 Agent：广场入口清空当前对话、更新深链，侧栏目�
 	await page.getByTestId("nav-plaza").click();
 	await expect(page.getByRole("heading", { name: "Agent 广场", exact: true })).toBeVisible();
 	await page.getByTestId("plaza-search").fill("e2e-agent-2");
-	await page.getByTestId("plaza-card-e2e-agent-2").getByRole("button", { name: "开始体验", exact: true }).click();
+	await page.getByTestId("plaza-card-e2e-agent-2").click();
 
 	await expect(page).toHaveURL(/agent=e2e-agent-2/);
 	await expect(page.locator("main > header")).toContainText("E2E 二号");
