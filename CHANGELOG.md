@@ -1,35 +1,195 @@
-# Changelog
+# 更新日志
 
-## 未发布（首个公开版本）
+此处记录 OpenAgentKit 已合入 `main` 的改动，按合并时间倒序排列。日期使用北京时间。
 
-OpenAgentKit 的首个公开版本，提供搭建百炼 Managed Agent 体验页与管理端的全栈套件。
+变更分类参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
-### 包含
+[README](README.md)
 
-- **SDK**：`@openagentkit/sdk` 按聊天、会话、文件、智能体、用量与认证提供功能入口；
-  会话运行时按 Stream → Request → Provider → Chat 分层，React 接入位于各功能 `hooks/`。
-- **UI**：`@openagentpack/kit-chat-ui` 提供基于 Radix + Tailwind v4 的 copy-in 对话组件与
-  冻结设计 token。
-- **Server**：`@openagentpack/kit-server` 提供数据面 `/api/kit/*` 与控制面 `/api/admin/*`，
-  支持 mock 与百炼 Managed Agent gateway。
-- **应用**：`apps/web` 体验页、`apps/console` 管理端、`apps/storybook` 文档站、
-  `apps/desktop` 只套用户端的 Electron 桌面壳。
-- **工具**：`pnpm kit:add` 组件复制、OpenAPI 生成、Skill 生成与评测、桌面 Release。
-- **质量**：typecheck、Biome lint、Vitest、Playwright E2E、dependency-cruiser、文档一致性
-  与零内网依赖检查。
+## 2026-12-08 · 员工智能体权限与用户组管理
 
-### 关闭 SSO 前升级客户端
+### 新增
 
-只接受 `auth.mode=oidc` 的旧版 React Web / H5 和 Vue 体验页，以及内置这类 React 产物的 Windows 与 macOS
-桌面包，在服务端关闭 SSO 并返回 `auth.mode=member` 后会在登录页初始化时报错。
+- 支持按员工或用户组授予智能体的「只读」和「可使用」权限。服务端在读取目录、会话、附件和产物时校验权限，在发送消息和处理工具审批前复核。
+- Console 增加用户组和组员管理，并在智能体列表提供「权限管理」入口。
 
-升级期间保持 SSO 开启，先发布支持 `member` 的新版体验页，并让桌面用户安装新版桌面包。
-确认仍在使用的客户端已升级后，再设置 `KIT_SSO_ENABLED=false` 并重启 Kit Server。
-[关闭企业登录的升级步骤](./apps/server/README.md#关闭企业登录前升级客户端)
+### 变更
 
-### 说明
+- 存量部署升级时，先设 `KIT_AGENT_ACCESS_MODE=prepare`，按 `catalog_entry_id` 补齐并核对授权。确认覆盖后切换到 `enforced`。
 
-- 包当前以 workspace 方式消费，尚未发布 npm。
-- 桌面壳的服务器地址使用 `KIT_DESKTOP_SERVER_URL`：开发读 `.env.development`，本地打 Release 读 `.env.production` 并编译进安装包。GitHub 上读取仓库变量，未设置时安装包连接 `http://127.0.0.1:8787`。安装包为 Windows x64 exe、
-  Mac Intel dmg 和 Mac M 系列 dmg。安装盘上的「隐私与安全性」是网址文件，下载后双击仍打开系统设置里的这一页。正式版版本来自 `apps/desktop/package.json`，channel 按
-  channel 名、提交哈希和 UTC 分钟现算，不同 channel 各自一个 Release。
+## 2026-12-06 · 迁移 NestJS 服务端并完善 Keycloak 登录
+
+### 新增
+
+- 员工首次企业登录可绑定已有 Kit 账号或创建仅支持 SSO 的账号。
+- Console 支持按 Keycloak 管理员组登录并复核组成员资格。成员管理新增旧管理员令牌的数据归属迁移预览和确认。
+
+### 变更
+
+- Kit Server 迁移到 NestJS 和 TypeORM。SQLite、MySQL 和 PostgreSQL 共用实体定义，空库按实体建表，存量库通过增量迁移升级。SQLite 重建账户表时保留既有视图和触发器。
+- 员工端和 Console 改由服务端机密客户端换票，支持 PAR，浏览器使用 Kit HttpOnly Cookie。
+
+### 已移除
+
+- Console 移除拓展分组和评测页面。
+
+## 2026-12-06 · 修复远端会话缺失时的归档和删除
+
+### 变更
+
+- React 和 Vue 在浏览器窗口重新聚焦时刷新目录。后台任务累计执行超过 5 分钟且正常结束时发送完成通知，审批等待和重新调度期间暂停计时。
+
+### 修复
+
+- 归档和删除校验确认计划对应的目标会话。操作返回 404 时，先通过会话详情核实远端确已不存在，再清理本地索引，保留成员归属和已记账用量。
+
+## 2026-12-04 · 打包 Electron 桌面端并发布安装包
+
+### 新增
+
+- Electron 桌面壳内置员工端 Web，企业登录固定回跳到 `http://127.0.0.1:47321/`。
+- 发布产物包括 Windows x64 exe、Mac Intel dmg、Mac M 系列 dmg 和 `SHA256SUMS`。macOS 安装盘内的「隐私与安全性」网址文件可直接打开系统设置。
+
+### 变更
+
+- 开发从 `.env.development` 读取 `KIT_DESKTOP_SERVER_URL`，本地打包读取 `.env.production`，GitHub 发布读取仓库变量并将地址写入安装包。未设置时连接 `http://127.0.0.1:8787`。
+- `main` 发布正式版，版本取自 `apps/desktop/package.json`，同版本已有完整产物时须提高版本号。其他分支发布 channel 预览版，版本包含频道名、提交哈希和 UTC 分钟，各频道单独生成 Release。
+
+## 2026-12-01 · 支持从指定分支打包频道预览版
+
+### 变更
+
+- 调整 GitHub Actions 的手动发版入口。频道模式可选择要打包的分支并填写频道名。正式版仍从 `main` 发布，选错分支时报错。
+
+### 已移除
+
+- 移除工作流中手动填写服务端地址的输入项。
+
+### 内部
+
+- 将桌面打包输出目录加入 Git 忽略。
+
+## 2026-12-01 · 新增桌面端手动发布工作流
+
+### 内部
+
+- 在 `main` 新增可手动触发的 GitHub Actions `Publish` 工作流，定义正式版和频道预览模式，以及 Windows 和 macOS 打包、生成校验和与上传 GitHub Release 的步骤。
+
+## 2026-12-01 · 同时启用员工密码和企业登录
+
+### 变更
+
+- React 和 Vue 员工端同时提供 Kit 账号密码和企业 SSO 登录。已绑定员工用任一方式均可访问同一个 Kit 账号，服务端校验有效成员身份。
+- 原本采用匿名或仅密码登录的实例升级前需配置 Keycloak。生产环境缺少 `KIT_OIDC_ISSUER`、`KIT_OIDC_CLIENT_ID` 或 `KIT_OIDC_AUDIENCE` 时，服务端拒绝启动。 **(BREAKING)**
+
+## 2026-12-01 · 将用量汇总和趋势迁移到 Provider API
+
+### 变更
+
+- 用量汇总和趋势接入 Provider usage API，按本地目录条目归属。模版「全部」汇总按条目求和，并保留未知指标与已删除会话的历史用量。
+- 同一远端 Agent 由一个目录条目独占，模版选择器将已占用的 Agent 标为不可选。
+
+## 2026-12-01 · 拆分开发和生产环境配置
+
+### 变更
+
+- 本地开发读取 `.env.development`，仓库内生产启动读取 `.env.production`，独立服务端发行包使用部署环境。 **(BREAKING)**
+- 开发启动可从旧 `.env` 复制缺失的模式文件，保留已有配置。生产启动要求先准备 `.env.production`。
+
+## 2026-11-30 · 修复智能体发布重试和创建页操作区
+
+### 变更
+
+- 将创建智能体和预览调试的主操作固定在页脚，长表单滚动时仍可操作。
+
+### 修复
+
+- 发布结果待核对时保留原批次的 YAML、SDK state 和执行结果。确认可以重试后，新一轮发布使用独立批次并重新生成待确认计划。
+
+## 2026-11-25 · 接入 Keycloak 员工单点登录
+
+### 新增
+
+- React 和 Vue 体验页使用 Keycloak OIDC 授权码与 PKCE S256 登录，服务端将企业身份映射到 Kit 成员。Console 支持创建成员时绑定企业账号，也可管理已有成员的绑定。
+- macOS 和 Linux 的开发入口可准备本地 Keycloak，新增 `kit-keycloak` 接入 Skill。
+
+## 2026-11-25 · 新增 Vue 3 体验页和组件库
+
+### 新增
+
+- 新增 Vue 3 体验页、`@openagentpack/kit-chat-ui-vue` 和 SDK Vue hooks。Vue 参考实现覆盖登录、会话搜索、附件、产物、多 Agent 和工具审批。
+- 增加 Vue 组件复制和 Skill 示例，以 React 与 Vue 的端到端用例核对共有交互。
+
+## 2026-11-25 · 支持中英文切换和后台回复通知
+
+### 新增
+
+- React 体验页和 Console 支持中英文切换。Chat UI 词典随组件复制，SDK 提供本地化错误和计划摘要。
+- 员工端可在后台回复完成后发送浏览器通知。
+
+## 2026-11-25 · 支持组件与 SDK 源码复制并重组文档站
+
+### 新增
+
+- 组件复制支持将组件、示例、所需 SDK 源码及依赖带入目标项目。
+
+### 变更
+
+- 按使用场景重组文档站组件目录，补充智能体广场、资源面板和工具审批演示。
+
+## 2026-11-23 · 拆分会话历史与实时订阅并升级协议至 v3
+
+### 变更
+
+- 员工会话和 Console 调试会话通过 `/events` 分页读取历史，通过 `/stream` 接收实时事件。SDK 按 `event_id` 合并事件，有效的 `after` 游标可续传，游标失效时重读历史。
+- 使用 v2 组合 SSE 的部署需同步升级服务端、SDK 和前端，改用独立的 `/events` 请求读取历史。 **(BREAKING)**
+
+## 2026-11-20 · 新增三库接入 Skill
+
+### 新增
+
+- 新增 `kit-database` Skill 和文档站下载入口，覆盖 SQLite、MySQL 与 PostgreSQL 的连接配置、启动迁移和验证。
+
+### 已移除
+
+- Skill 生成和打包移除 `agents/openai.yaml` 客户端配置。
+
+## 2026-11-19 · 按需生成数据库迁移产物
+
+### 内部
+
+- 通过 `db:render` 按需生成 SQLite、MySQL 与 PostgreSQL 的迁移 SQL 和结构快照，服务端构建将所需迁移产物打入发行包。
+- `db:check` 校验共享定义、迁移清单和登记版本。
+
+## 2026-11-19 · 拆分 SQLite 迁移并统一三库结构定义
+
+### 新增
+
+- 新增 MySQL 和 PostgreSQL 存储适配，三库共用结构定义和历史迁移清单。
+
+### 内部
+
+- 将 SQLite 的 36 条历史迁移拆为独立文件，存量库沿用原有迁移 ID 和顺序。
+
+## 2026-11-19 · 统一 OpenAgentKit 品牌和 SDK 包名
+
+### 变更
+
+- 将对外品牌和根工作区名统一为 OpenAgentKit，SDK 更名为 `@openagentkit/sdk`。同步更新导入路径、OpenAPI 标题和文档站地址。 **(BREAKING)**
+- 数据库迁移更新系统默认品牌，保留管理员自定义的名称和 Logo。
+
+## 2026-11-17 · 将文档站部署到 GitHub Pages
+
+### 新增
+
+- 通过 GitHub Actions 从 `main` 发布文档站，适配 GitHub Pages 项目子路径下的导航、资源链接和组件预览。
+
+## 2026-11-17 · 新增首次启动引导和三栏会话示例
+
+### 新增
+
+- 新增一键启动和首次配置向导，可选择 Mock 或真实百炼。真实百炼支持配置 Workspace ID 或 Base URL。
+
+### 变更
+
+- 将开发 Skill 本地化为中文，补齐含会话列表和 Agent 信息的三栏示例，新建会话后刷新侧栏。补充在已有会话中挂载附件的说明。
