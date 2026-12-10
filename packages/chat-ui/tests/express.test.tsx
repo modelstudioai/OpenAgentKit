@@ -81,14 +81,18 @@ describe("附件", () => {
 		expect(ready).toContain("custom-card");
 		const uploading = renderToStaticMarkup(<Attachments.FileCard item={items[1]} />);
 		expect(uploading).toContain("上传中 40%");
-		expect(uploading).toMatch(/<progress[^>]*aria-label="图片.png 上传进度"[^>]*value="40"/);
-		expect(renderToStaticMarkup(<Attachments.FileCard item={{ ...item, status: "error" }} />)).toContain("上传失败");
+		// 上传中整卡被扫光层覆盖：status 区回读进度，正文列隐藏。
+		expect(uploading).toMatch(/<div[^>]*role="status"[^>]*aria-label="上传中 40%"/);
+		expect(uploading).toContain("invisible");
+		expect(renderToStaticMarkup(<Attachments.FileCard item={{ ...item, status: "error" }} />)).toContain("上传未成功");
 		const described = renderToStaticMarkup(
 			<Attachments.FileCard
 				item={{ ...item, status: "error", description: "文件超出限制", thumbUrl: "/preview.png" }}
 			/>,
 		);
-		expect(described).toContain("文件超出限制");
+		// 媒体形态（thumbUrl）是纯缩略图卡：不渲染文字说明，与 BailianBox 一致。
+		expect(described).toContain("w-[60px]");
+		expect(described).not.toContain("文件超出限制");
 		expect(described).toMatch(/<img[^>]*src="\/preview.png"/);
 	});
 });
