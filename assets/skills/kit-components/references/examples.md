@@ -74,11 +74,12 @@ export function ApprovalList({ approvals, submitApproval, refreshApprovals, stop
 [源文件](../examples/attachment-sender.tsx)
 
 ```tsx
-import { skillInputTokens } from "@openagentkit/sdk/protocol";
+import { mcpInputMarkerRanges, skillInputTokens } from "@openagentkit/sdk/protocol";
 import {
 	type AttachmentItem,
 	Attachments,
 	type AttachmentsRef,
+	McpGlyph,
 	Sender,
 	type SenderRef,
 	type SenderSelection,
@@ -97,6 +98,7 @@ export interface AttachmentSenderProps {
 	// 在应用回调中处理会话挂载，上传只得到文件引用。
 	onSubmit: (text: string, fileIds: string[], skills?: string[]) => Promise<void>;
 	skills?: SenderSkill[];
+	mcpServers?: { name: string; description?: string }[];
 	onStop: () => void;
 	canSend: boolean;
 	turnRunning: boolean;
@@ -111,6 +113,7 @@ export function AttachmentSender({
 	canSend,
 	turnRunning,
 	skills,
+	mcpServers,
 }: AttachmentSenderProps) {
 	const [draft, setDraft] = useState("");
 	const [selection, setSelection] = useState<SenderSelection>({ start: 0, end: 0 });
@@ -212,28 +215,43 @@ export function AttachmentSender({
 
 	const filesBlocked = files.some((file) => file.status !== "done" || !file.fileId);
 	const skillNames = skills?.map((skill) => skill.name) ?? [];
+	const mcpNames = mcpServers?.map((server) => server.name) ?? [];
 
 	return (
 		<div className="flex flex-col gap-2" data-kit-appearance="workspace">
 			<Suggestion
 				block
-				items={(skills ?? []).map((skill) => ({
-					value: skill.name,
-					label: skill.name,
-					description: skill.description,
-					icon: <SkillGlyph className="size-4" />,
-				}))}
+				items={[
+					...(skills ?? []).map((skill) => ({
+						value: skill.name,
+						label: skill.name,
+						description: skill.description,
+						icon: <SkillGlyph className="size-4" />,
+					})),
+					...(mcpServers ?? []).map((server) => ({
+						value: server.name,
+						label: server.name,
+						description: server.description,
+						icon: <McpGlyph className="size-4" />,
+					})),
+				]}
 				value={draft}
 				caret={selection.end}
 				trigger="/"
-				filter={(item, query) =>
-					item.value.toLowerCase().startsWith(query.toLowerCase()) &&
-					!skillInputTokens(draft, skillNames).includes(item.value)
-				}
+				filter={(item, query) => {
+					// MCP 是 @name 意图标记（ADR-0016），已插入的不重复候选。
+					const inserted = mcpInputMarkerRanges(draft, mcpNames).map((marker) => marker.name);
+					return (
+						item.value.toLowerCase().startsWith(query.toLowerCase()) &&
+						!skillInputTokens(draft, skillNames).includes(item.value) &&
+						!inserted.includes(item.value)
+					);
+				}}
 				onSelect={(_, item, context) => {
 					if (!context) return;
 					const end = draft[context.end] === " " ? context.end + 1 : context.end;
-					sender.current?.replaceRange(context.start, end, `/${item.value} `);
+					const prefix = mcpNames.includes(item.value) ? "@" : "/";
+					sender.current?.replaceRange(context.start, end, `${prefix}${item.value} `);
 				}}
 			>
 				{({ onKeyDown, inputProps }) => (
@@ -245,6 +263,7 @@ export function AttachmentSender({
 						variant="workspace"
 						value={draft}
 						skills={skills}
+						mcpServers={mcpServers}
 						onChange={setDraft}
 						placeholder="输入消息或粘贴文件"
 						loading={turnRunning}
@@ -293,6 +312,83 @@ export function AttachmentSender({
 			</Suggestion>
 			{error ? <p role="alert">{error}</p> : null}
 		</div>
+	);
+}
+```
+
+## cascade-menu.tsx
+
+[源文件](../examples/cascade-menu.tsx)
+
+```tsx
+import {
+	CascadeMenu,
+	CascadeMenuContent,
+	CascadeMenuItem,
+	CascadeMenuSeparator,
+	CascadeMenuSub,
+	CascadeMenuSubContent,
+	CascadeMenuSubTrigger,
+	CascadeMenuTrigger,
+} from "@openagentpack/kit-chat-ui";
+
+const PROJECTS = ["市场洞察", "增长实验", "客户成功"];
+
+// 会话行尾「更多操作」级联菜单：224 宽弹层（w-56）、32 高条目、危险区前实线分隔线；
+// 弹层右悬挂在正文上的偏移由 align/sideOffset/alignOffset 配置，二级子面板同。
+export function SessionCascadeMenu() {
+	return (
+		<CascadeMenu>
+			<CascadeMenuTrigger asChild>
+				<button
+					type="button"
+					aria-label="更多操作"
+					className="grid size-9 place-items-center rounded-[var(--kit-radius-sm)]"
+				>
+					<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="size-4">
+						<circle cx="5" cy="12" r="1.5" />
+						<circle cx="12" cy="12" r="1.5" />
+						<circle cx="19" cy="12" r="1.5" />
+					</svg>
+				</button>
+			</CascadeMenuTrigger>
+			<CascadeMenuContent className="w-56" alignOffset={48}>
+				<CascadeMenuItem icon={<span aria-hidden="true">✏️</span>} onSelect={() => undefined}>
+					重命名
+				</CascadeMenuItem>
+				<CascadeMenuItem icon={<span aria-hidden="true">📌</span>} onSelect={() => undefined}>
+					置顶
+				</CascadeMenuItem>
+				<CascadeMenuSub>
+					<CascadeMenuSubTrigger icon={<span aria-hidden="true">📂</span>}>移到项目</CascadeMenuSubTrigger>
+					<CascadeMenuSubContent className="w-56">
+						{PROJECTS.map((project) => (
+							<CascadeMenuItem key={project} onSelect={() => undefined}>
+								{project}
+							</CascadeMenuItem>
+						))}
+					</CascadeMenuSubContent>
+				</CascadeMenuSub>
+				<CascadeMenuItem icon={<span aria-hidden="true">⬇️</span>} onSelect={() => undefined}>
+					导出对话记录
+				</CascadeMenuItem>
+				<CascadeMenuItem
+					icon={<span aria-hidden="true">📋</span>}
+					onSelect={() => {
+						void navigator.clipboard.writeText("session-id").catch(() => undefined);
+					}}
+				>
+					复制 ID
+				</CascadeMenuItem>
+				<CascadeMenuItem icon={<span aria-hidden="true">🗄️</span>} onSelect={() => undefined}>
+					归档
+				</CascadeMenuItem>
+				<CascadeMenuSeparator />
+				<CascadeMenuItem danger icon={<span aria-hidden="true">🗑️</span>} onSelect={() => undefined}>
+					永久删除
+				</CascadeMenuItem>
+			</CascadeMenuContent>
+		</CascadeMenu>
 	);
 }
 ```
@@ -353,6 +449,101 @@ export function SessionChat({ sessionId, skills }: { sessionId: string | null; s
 }
 ```
 
+## composer-menu.tsx
+
+[源文件](../examples/composer-menu.tsx)
+
+```tsx
+import {
+	IconStack,
+	Menu,
+	MenuContent,
+	MenuItem,
+	MenuLabel,
+	MenuSeparator,
+	MenuSub,
+	MenuSubContent,
+	MenuSubTrigger,
+	MenuTrigger,
+	PillButton,
+	Switch,
+} from "@openagentpack/kit-chat-ui";
+import { useState } from "react";
+
+const SKILLS = [
+	{ id: "bpms", name: "BPMS 审批", description: "每当用户请求查询或处理审批单据时…" },
+	{ id: "report", name: "报表生成", description: "根据当前会话数据生成图表与导出" },
+];
+
+const CONNECTORS = [
+	{ id: "oa", name: "OA" },
+	{ id: "crm", name: "CRM" },
+];
+
+// 业务输入框「添加」菜单：PillButton 触发，分组标题、二级技能、四段 anatomy 与行内开关组合。
+// 行内开关是纯视觉用法：包 aria-hidden + pointer-events-none + tabIndex=-1，状态业务持有。
+export function ComposerAddMenu() {
+	return (
+		<Menu>
+			<MenuTrigger asChild>
+				<PillButton>添加</PillButton>
+			</MenuTrigger>
+			<MenuContent className="w-80">
+				<MenuLabel>选择知识库</MenuLabel>
+				<MenuItem icon={<span aria-hidden="true">📘</span>} description="审批单据与制度文档" onSelect={() => undefined}>
+					制度知识库
+				</MenuItem>
+				<MenuItem
+					icon={<span aria-hidden="true">🔗</span>}
+					trailing={
+						<IconStack items={CONNECTORS.map((connector) => <span key={connector.id}>{connector.name}</span>)} />
+					}
+					onSelect={() => undefined}
+				>
+					连接器
+				</MenuItem>
+				<MenuSeparator dashed />
+				<MenuSub>
+					<MenuSubTrigger icon={<span aria-hidden="true">🧩</span>} description="把技能能力装配进当前会话">
+						技能
+					</MenuSubTrigger>
+					<MenuSubContent>
+						{SKILLS.map((skill) => (
+							<MenuItem key={skill.id} description={skill.description} onSelect={() => undefined}>
+								{skill.name}
+							</MenuItem>
+						))}
+					</MenuSubContent>
+				</MenuSub>
+				<MenuSeparator />
+				<MenuItem
+					active
+					onSelect={() => undefined}
+					trailing={
+						<span aria-hidden="true" className="pointer-events-none" tabIndex={-1}>
+							<Switch checked />
+						</span>
+					}
+				>
+					联网搜索
+				</MenuItem>
+			</MenuContent>
+		</Menu>
+	);
+}
+
+// 独立受控开关：状态业务持有，组件只回传 onCheckedChange。
+export function ModelDetailToggle() {
+	const [detail, setDetail] = useState(false);
+	return (
+		<div className="flex items-center gap-2 text-[length:var(--kit-text-label)] text-[var(--kit-fg)]">
+			<span>展示模型明细</span>
+			<Switch checked={detail} onCheckedChange={setDetail} aria-label="展示模型明细" />
+		</div>
+	);
+}
+```
+
 ## content.tsx
 
 [源文件](../examples/content.tsx)
@@ -364,6 +555,7 @@ import {
 	ActionsCopy,
 	ActionsFeedback,
 	type ActionsFeedbackValue,
+	ActionsRegenerate,
 	ArtifactCard,
 	AttachmentFileCard,
 	type AttachmentItem,
@@ -373,6 +565,7 @@ import {
 	Markdown,
 	Mermaid,
 	Message,
+	MessageHeader,
 	MessageList,
 	ReasoningBlock,
 	SenderHeader,
@@ -392,11 +585,15 @@ export interface ContentExamplesProps {
 export function ContentExamples({ messages, tool, attachment, onDownload, onCopy }: ContentExamplesProps) {
 	const [feedback, setFeedback] = useState<ActionsFeedbackValue>("default");
 	const message = messages[0];
+	const onRegenerate = () => {
+		// 重新生成的请求逻辑由调用方实现。
+	};
 	return (
 		<div className="flex flex-col gap-3" data-kit-appearance="workspace">
 			{message ? (
 				<Message variant="workspace" message={message} onArtifactDownload={onDownload} onCopy={onCopy} />
 			) : null}
+			<MessageHeader avatarUrl="/brand/logo.svg" name="智能体" time="14:30" />
 			<div className="flex h-full min-h-0 flex-col">
 				<MessageList
 					variant="workspace"
@@ -404,6 +601,9 @@ export function ContentExamples({ messages, tool, attachment, onDownload, onCopy
 					autoScroll={false}
 					onArtifactDownload={onDownload}
 					onCopy={onCopy}
+					renderMessageHeader={(item) =>
+						item.role === "assistant" ? <MessageHeader name="智能体" time="14:30" /> : null
+					}
 					empty={<p>暂无消息</p>}
 				/>
 			</div>
@@ -430,10 +630,12 @@ export function ContentExamples({ messages, tool, attachment, onDownload, onCopy
 			>
 				<Actions.Copy text="报告已完成。" onCopy={onCopy} label="复制回答" />
 				<Actions.Feedback value={feedback} onChange={setFeedback} />
+				<Actions.Regenerate onRegenerate={onRegenerate} />
 			</Actions>
 			{/* 按需导入时也可使用等效的独立导出。 */}
 			<ActionsCopy text="另一段摘录。" onCopy={onCopy} label="复制摘录" />
 			<ActionsFeedback value={feedback} onChange={setFeedback} />
+			<ActionsRegenerate onRegenerate={onRegenerate} />
 			<SenderHeader title="已准备的文件" open closable={false}>
 				<Attachments.FileCard item={attachment} />
 				<AttachmentFileCard item={attachment} />
@@ -522,18 +724,22 @@ import {
 	Menu,
 	MenuContent,
 	MenuItem,
+	MenuSeparator,
 	MenuTrigger,
 	MessageAnchorRail,
 	MessageListSkeleton,
+	PromptDialog,
 	SessionList,
+	SessionSearchDialog,
 	SessionSidebar,
 	StatusIndicator,
 	SubAgentPanel,
 	ThreadPanel,
-	Toast,
+	ToastViewport,
 	Tooltip,
+	useToasts,
 } from "@openagentpack/kit-chat-ui";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export interface GeneralComponentsProps {
 	agent: AgentSummary;
@@ -645,8 +851,16 @@ export function ConversationAnchors() {
 	);
 }
 
-export function SessionDeletionFeedback({ sessionId, onDismiss }: { sessionId: string | null; onDismiss: () => void }) {
-	return sessionId ? <Toast key={sessionId} message="会话已删除" onDismiss={onDismiss} /> : null;
+// 完成通知卡：动作成功后 push 一条 success 通知（绿圈对勾），5 秒自动到期。
+export function SessionDeletionFeedback({ sessionId }: { sessionId: string | null }) {
+	const { toasts, push, dismiss } = useToasts();
+	const lastSessionRef = useRef<string | null>(null);
+	useEffect(() => {
+		if (!sessionId || lastSessionRef.current === sessionId) return;
+		lastSessionRef.current = sessionId;
+		push({ variant: "success", title: "会话已删除" });
+	}, [sessionId, push]);
+	return <ToastViewport toasts={toasts} onDismiss={dismiss} />;
 }
 
 // 切换会话后，尚无消息且流未连接时，在 MessageList.empty 中渲染骨架屏。
@@ -685,6 +899,47 @@ export function SessionNavigation(props: Pick<GeneralComponentsProps, "sessions"
 	);
 }
 
+// 全量检索弹窗：侧栏搜索框传 onOpenSearch 变触发按钮，query 与 items 接防抖后的后端检索。
+export function SessionSearchEntry(props: Pick<GeneralComponentsProps, "sessions" | "onSelect">) {
+	const [open, setOpen] = useState(false);
+	const [query, setQuery] = useState("");
+	const keyword = query.trim().toLowerCase();
+	const items = props.sessions
+		.filter(
+			(session) => !keyword || session.title?.toLowerCase().includes(keyword) || session.agent_slug.includes(keyword),
+		)
+		.map((session) => ({
+			id: session.session_id,
+			title: session.title || session.agent_slug,
+			meta: session.agent_slug,
+			date: session.last_event_at?.slice(0, 10) ?? session.created_at.slice(0, 10),
+		}));
+	return (
+		<aside className="flex min-h-0 w-72 flex-col border-r border-[var(--kit-border-subtle)] bg-[var(--kit-bg-subtle)]">
+			<SessionSidebar
+				groups={[
+					{ id: props.sessions[0]?.agent_slug ?? "agent", name: "助手", sessions: props.sessions, initialized: true },
+				]}
+				recent={{ sessions: props.sessions, initialized: true }}
+				activeId={null}
+				onOpenSearch={() => setOpen(true)}
+				onSelect={(session) => props.onSelect(session.session_id)}
+			/>
+			<SessionSearchDialog
+				open={open}
+				onOpenChange={(next) => {
+					setOpen(next);
+					if (!next) setQuery("");
+				}}
+				query={query}
+				onQueryChange={setQuery}
+				items={items}
+				onSelect={(item) => props.onSelect(item.id)}
+			/>
+		</aside>
+	);
+}
+
 export function ConnectionFailure({ onRetry }: Pick<GeneralComponentsProps, "onRetry">) {
 	return <ErrorState message="连接失败，已保留草稿。" onRetry={onRetry} />;
 }
@@ -699,6 +954,7 @@ export function AttachmentMenu({ onPick }: { onPick: (accept?: string) => void }
 			<MenuContent>
 				<MenuItem onSelect={() => onPick("image/*")}>上传图片</MenuItem>
 				<MenuItem onSelect={() => onPick("video/*")}>上传视频</MenuItem>
+				<MenuSeparator />
 				<MenuItem onSelect={() => onPick()}>上传文件</MenuItem>
 			</MenuContent>
 		</Menu>
@@ -729,6 +985,48 @@ export function ConfirmationPreview() {
 					}}
 				/>
 			) : null}
+		</div>
+	);
+}
+
+// 重命名类改值弹窗：预填全选，同值或空值视为未变更（确认不可用），业务回调由调用方执行。
+export function PromptDialogPreview() {
+	const [open, setOpen] = useState(false);
+	const [name, setName] = useState("调研任务");
+	return (
+		<div>
+			<button type="button" onClick={() => setOpen(true)}>
+				重命名任务
+			</button>
+			<p role="status">当前名称：{name}</p>
+			{open ? (
+				<PromptDialog
+					title="重命名任务"
+					initialValue={name}
+					placeholder="输入任务名称"
+					onCancel={() => setOpen(false)}
+					onConfirm={(value) => {
+						setName(value);
+						setOpen(false);
+					}}
+				/>
+			) : null}
+		</div>
+	);
+}
+
+// 错误通知卡：useToasts 持有时序（5 秒自动到期），push 放在接口报错处理里。
+export function ToastPreview() {
+	const { toasts, push, dismiss } = useToasts();
+	return (
+		<div>
+			<button
+				type="button"
+				onClick={() => push({ title: "下载失败，请稍后重试", description: "文件不存在或已过期，无法下载" })}
+			>
+				模拟下载失败
+			</button>
+			<ToastViewport toasts={toasts} onDismiss={dismiss} />
 		</div>
 	);
 }
@@ -790,6 +1088,190 @@ export function SubAgentPanelPreview() {
 		loadThreadEvents: async () => undefined,
 	};
 	return <SubAgentPanel multiAgent={multiAgent} />;
+}
+```
+
+## icons.tsx
+
+[源文件](../examples/icons.tsx)
+
+```tsx
+import {
+	ArrowsDiagonalIcon,
+	ArrowsDiagonalMinimize2Icon,
+	BookIcon,
+	BrainIcon,
+	BrandBilibiliIcon,
+	BrandGithubIcon,
+	CircleCheckFilledIcon,
+	CodeIcon,
+	CopyIcon,
+	DownloadIcon,
+	EditIcon,
+	FileDescriptionIcon,
+	FileTypeIcon,
+	fileIconType,
+	LayoutSidebarRightCollapseIcon,
+	PackageIcon,
+	PaperclipIcon,
+	PlayerPlayIcon,
+	PreviewIcon,
+	RefreshIcon,
+	SearchIcon,
+	SettingsIcon,
+	TextRecognitionIcon,
+	ToolIcon,
+	TrashIcon,
+	WorldIcon,
+	XIcon,
+} from "@openagentpack/kit-chat-ui";
+
+/** 图标默认继承父级文字色；color 可显式覆盖，推荐传冻结 token。 */
+export function IconGallery() {
+	return (
+		<div className="grid w-fit grid-cols-2 gap-x-6 gap-y-2 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
+			<span className="flex items-center gap-2">
+				<SearchIcon size={16} />
+				放大镜
+			</span>
+			<span className="flex items-center gap-2">
+				<SettingsIcon size={16} />
+				齿轮
+			</span>
+			<span className="flex items-center gap-2">
+				<EditIcon size={16} />
+				编辑
+			</span>
+			<span className="flex items-center gap-2">
+				<PaperclipIcon size={16} />
+				回形针
+			</span>
+			<span className="flex items-center gap-2">
+				<FileDescriptionIcon size={16} />
+				文档
+			</span>
+			<span className="flex items-center gap-2">
+				<BookIcon size={16} />
+				书本
+			</span>
+			<span className="flex items-center gap-2">
+				<BrainIcon size={16} />
+				大脑
+			</span>
+			<span className="flex items-center gap-2">
+				<WorldIcon size={16} />
+				地球
+			</span>
+			<span className="flex items-center gap-2">
+				<TextRecognitionIcon size={16} />
+				取景文字
+			</span>
+			<span className="flex items-center gap-2">
+				<ToolIcon size={16} />
+				扳手
+			</span>
+			<span className="flex items-center gap-2">
+				<PackageIcon size={20} />
+				包裹
+			</span>
+			<span className="flex items-center gap-2">
+				<LayoutSidebarRightCollapseIcon size={16} />
+				侧栏收起
+			</span>
+			<span className="flex items-center gap-2">
+				<BrandBilibiliIcon size={16} />
+				电视
+			</span>
+			<span className="flex items-center gap-2">
+				<BrandGithubIcon size={16} />
+				GitHub
+			</span>
+			<span className="flex items-center gap-2">
+				<DownloadIcon size={16} />
+				下载
+			</span>
+			<span className="flex items-center gap-2">
+				<CodeIcon size={16} />
+				代码
+			</span>
+			<span className="flex items-center gap-2">
+				<CopyIcon size={16} />
+				复制
+			</span>
+			<span className="flex items-center gap-2">
+				<RefreshIcon size={16} />
+				刷新
+			</span>
+			<span className="flex items-center gap-2">
+				<PlayerPlayIcon size={16} />
+				预览
+			</span>
+			<span className="flex items-center gap-2">
+				<PreviewIcon size={16} />
+				眼睛（预览）
+			</span>
+			<span className="flex items-center gap-2">
+				<ArrowsDiagonalIcon size={16} />
+				全屏
+			</span>
+			<span className="flex items-center gap-2">
+				<ArrowsDiagonalMinimize2Icon size={16} />
+				退出全屏
+			</span>
+			<span className="flex items-center gap-2">
+				<XIcon size={16} />
+				关闭
+			</span>
+			<span className="flex items-center gap-2">
+				<CircleCheckFilledIcon size={16} color="var(--kit-fg)" />
+				完成（实心）
+			</span>
+			<span className="flex items-center gap-2">
+				<TrashIcon size={16} color="var(--kit-danger)" />
+				删除
+			</span>
+			<span className="flex items-center gap-2">
+				<FileTypeIcon type={fileIconType("季度报告.pdf") ?? "file"} size={16} />
+				PDF 文件（彩色）
+			</span>
+			<span className="flex items-center gap-2">
+				<FileTypeIcon type="file" size={16} />
+				未知类型（兜底）
+			</span>
+			<span className="flex items-center gap-2">
+				<FileTypeIcon type="xlsx" size={16} />
+				XLSX 文件（彩色）
+			</span>
+		</div>
+	);
+}
+
+export function IconToolbar() {
+	return (
+		<div className="flex items-center gap-1">
+			<button
+				type="button"
+				aria-label="搜索"
+				className="grid size-8 place-items-center rounded-[var(--kit-radius-control)] hover:bg-[var(--kit-bg-subtle)]"
+			>
+				<SearchIcon size={16} />
+			</button>
+			<button
+				type="button"
+				aria-label="上传附件"
+				className="grid size-8 place-items-center rounded-[var(--kit-radius-control)] hover:bg-[var(--kit-bg-subtle)]"
+			>
+				<PaperclipIcon size={16} />
+			</button>
+			<button
+				type="button"
+				aria-label="删除"
+				className="grid size-8 place-items-center rounded-[var(--kit-radius-control)] hover:bg-[var(--kit-bg-subtle)]"
+			>
+				<TrashIcon size={16} color="var(--kit-danger)" />
+			</button>
+		</div>
+	);
 }
 ```
 
@@ -1035,6 +1517,64 @@ export function Composer({ en }: { en: boolean }) {
 }
 ```
 
+## model-selector.tsx
+
+[源文件](../examples/model-selector.tsx)
+
+```tsx
+import { ModelSelector } from "@openagentpack/kit-chat-ui";
+import { useState } from "react";
+
+// 受控选择：value 在智能模式与推荐模型里查同一个 id；不传 modes/models 时用内置 MA 目录，
+// 文案随 KitLocaleProvider 切换，触发器回显选中项的品牌 mark。
+export function ModelSelection({ auto }: { auto: boolean }) {
+	const [model, setModel] = useState(auto ? "auto" : "qwen3.8-max");
+	return <ModelSelector value={model} onChange={setModel} />;
+}
+```
+
+## portal-container.tsx
+
+[源文件](../examples/portal-container.tsx)
+
+```tsx
+import { Tooltip, useKitPortalContainer } from "@openagentpack/kit-chat-ui";
+
+// 业务侧读取弹层宿主容器：自建弹层可用它对齐组件弹层落点；undefined 表示未配置 Provider（回落 body）。
+export function ScopeHint() {
+	const container = useKitPortalContainer();
+	return (
+		<Tooltip content={container ? "弹层挂宿主容器" : "弹层挂 body"}>
+			<span>当前弹层落点</span>
+		</Tooltip>
+	);
+}
+```
+
+## portal-provider.tsx
+
+[源文件](../examples/portal-provider.tsx)
+
+```tsx
+import { KitPortalProvider, Menu, MenuContent, MenuItem, MenuTrigger } from "@openagentpack/kit-chat-ui";
+
+// 无 preflight 的宿主把 reset 作用域罩住弹层落点：弹层挂进带隔离属性的容器而非 body。
+export function ScopedMenu({ portalContainer }: { portalContainer: HTMLElement | null }) {
+	return (
+		<KitPortalProvider container={portalContainer}>
+			<Menu>
+				<MenuTrigger asChild>
+					<button type="button">操作</button>
+				</MenuTrigger>
+				<MenuContent>
+					<MenuItem onSelect={() => {}}>重命名</MenuItem>
+				</MenuContent>
+			</Menu>
+		</KitPortalProvider>
+	);
+}
+```
+
 ## prompts-suggestion.tsx
 
 [源文件](../examples/prompts-suggestion.tsx)
@@ -1161,6 +1701,82 @@ export function ReasoningLifecycle() {
 			</fieldset>
 			<ReasoningBlock text="先比较证据，再给出回答。" status={status} />
 		</div>
+	);
+}
+```
+
+## workspace-scale.tsx
+
+[源文件](../examples/workspace-scale.tsx)
+
+```tsx
+import {
+	Sender,
+	SenderScaleContext,
+	SenderScaledChangeContext,
+	useSenderScaleRequest,
+} from "@openagentpack/kit-chat-ui";
+import { type ReactNode, useState } from "react";
+
+// 自定义输入 dock：宿主读取缩放态请求做附加门控（如附件面板展开时不收缩），
+// 经回传上下文拿最终收缩状态，驱动 dock 列宽与回底按钮行和胶囊同步收放。
+export function GatedDockSender({ attachmentsOpen }: { attachmentsOpen: boolean }) {
+	const [dockScaled, setDockScaled] = useState(false);
+	const scaleRequest = useSenderScaleRequest();
+	const gated = attachmentsOpen ? false : scaleRequest;
+
+	return (
+		<SenderScaledChangeContext.Provider value={setDockScaled}>
+			<SenderScaleContext.Provider value={gated}>
+				<div
+					className={
+						dockScaled ? "mx-auto max-w-[var(--kit-sender-compact-width)]" : "mx-auto max-w-[var(--kit-chat-width)]"
+					}
+				>
+					<Sender variant="workspace" scaleOnBlur={gated} />
+				</div>
+			</SenderScaleContext.Provider>
+		</SenderScaledChangeContext.Provider>
+	);
+}
+
+// React 19.2 起 Context 自身即可作 Provider，等价 <SenderScaleContext.Provider value>。
+export function CompactGate({ value, children }: { value: boolean; children: ReactNode }) {
+	return <SenderScaleContext value={value}>{children}</SenderScaleContext>;
+}
+
+// 回传上下文同样可直接作 Provider，等价 <SenderScaledChangeContext.Provider value>。
+export function ReportGate({ report, children }: { report: (scaled: boolean) => void; children: ReactNode }) {
+	return <SenderScaledChangeContext value={report}>{children}</SenderScaledChangeContext>;
+}
+
+// render-prop 消费端等价 useContext(SenderScaleContext)，保留给旧代码。
+export function ScaleBadge({ children }: { children: ReactNode }) {
+	return (
+		<SenderScaleContext.Consumer>
+			{(scaled) => (
+				<span hidden={!scaled}>
+					输入栏已收起
+					{children}
+				</span>
+			)}
+		</SenderScaleContext.Consumer>
+	);
+}
+
+// 回传上下文的 render-prop 消费端：演示如何拿到上报函数（等价 useContext）。
+export function ScaleReset({ children }: { children: ReactNode }) {
+	return (
+		<SenderScaledChangeContext.Consumer>
+			{(reportScaled) => (
+				<span>
+					{children}
+					<button type="button" onClick={() => reportScaled(false)}>
+						收起输入栏
+					</button>
+				</span>
+			)}
+		</SenderScaledChangeContext.Consumer>
 	);
 }
 ```
