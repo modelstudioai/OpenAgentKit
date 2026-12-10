@@ -1,48 +1,61 @@
 <script setup lang="ts">
 import { usePlaza } from "@openagentkit/sdk/agents/hooks-vue";
-import type { PlazaCategory } from "@openagentkit/sdk/protocol";
+import type { PlazaCategory, PlazaEntry } from "@openagentkit/sdk/protocol";
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
 import { CategoryTabs, EmptyState, ErrorState, PlazaCard, type PlazaTabId } from "@openagentpack/kit-chat-ui-vue";
 import { computed, nextTick, onMounted, onUpdated, ref, watch } from "vue";
 import { useTranslation } from "../../i18n/index.ts";
 import { useDebounced } from "../../lib/use-debounced.ts";
-import { plazaCategoryName, sectionsOf } from "./sections.ts";
+import { featureEntries, plazaCategoryName } from "./sections.ts";
 
 const props = defineProps<{ client: KitClient }>();
 const emit = defineEmits<{ open: [slug: string] }>();
 const { t } = useTranslation(["plaza", "common"]);
 
-/** 卡片网格：H5 单列，md 两列，xl 三列（同包靠断点适配，不出第二套布局）。 */
+/** 全部网格：H5 单列，md 两列，xl 三列（同包靠断点适配，不出第二套布局）。 */
 const GRID = "grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3";
+/** 精选一行：md 三列、3xl（≥1920px）四列（与 infra MCP 广场列表同一断点），超出部分按断点隐藏，保证永远只有一行。 */
+const FEATURE_GRID = "grid min-w-0 grid-cols-1 gap-4 md:grid-cols-3 3xl:grid-cols-4";
 
-const tab = ref<PlazaTabId>("featured");
+const tab = ref<PlazaTabId>("all");
 const keyword = ref("");
 const trimmed = computed(() => keyword.value.trim());
 const q = useDebounced(trimmed, 250);
-const source = computed(() => {
-	const category = tab.value === "featured" ? undefined : (tab.value as PlazaCategory);
-	return {
-		client: props.client,
-		...(category ? { category } : {}),
-		...(q.value ? { q: q.value } : {}),
-	};
-});
-const { view, loading, error, reload } = usePlaza(source);
+const category = computed<PlazaCategory | undefined>(() =>
+	tab.value === "all" ? undefined : (tab.value as PlazaCategory),
+);
+const source = computed(() => ({
+	client: props.client,
+	...(category.value ? { category: category.value } : {}),
+	...(q.value ? { q: q.value } : {}),
+}));
+const { view, error, reload } = usePlaza(source);
 const searching = computed(() => q.value.length > 0);
+const agents = computed(() => view.value?.agents ?? []);
 const localizedCategories = computed(() =>
 	(view.value?.categories ?? []).map((item) => ({ ...item, name: plazaCategoryName(t, item.id) })),
 );
-const sections = computed(() => (view.value ? sectionsOf(view.value, tab.value, searching.value, t) : null));
 
 /*
- * CategoryTabs 是冻结公开面、不接受 data-testid；这里按它的渲染顺序（「精选」+ categories）
+ * 精选一行固定取「首次未过滤」快照：切分类或搜索时服务端只过滤 agents，
+ * featured 仍是全局序号，用过滤后的列表会挑不到条目。
+ */
+const baseAgents = ref<PlazaEntry[]>([]);
+watch(
+	[view, category, q],
+	() => {
+		if (view.value && !category.value && !q.value) baseAgents.value = view.value.agents;
+	},
+	{ immediate: true },
+);
+const featured = computed(() => featureEntries(baseAgents.value, view.value?.featured ?? []));
+
+/*
+ * CategoryTabs 是冻结公开面、不接受 data-testid；这里按它的渲染顺序（「全部」+ categories）
  * 给每个 tab 补 E2E 锚点，避免为了 testid 在 web 侧复制一份 tab 组件。
  */
 const tabsRef = ref<HTMLElement | null>(null);
-const tabIds = computed<PlazaTabId[]>(() => [
-	"featured",
-	...(view.value?.categories ?? []).map((category) => category.id),
-]);
+const tabIds = computed<PlazaTabId[]>(() => ["all", ...(view.value?.categories ?? []).map((entry) => entry.id)]);
 function applyTabTestIds() {
 	const buttons = tabsRef.value?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
 	if (!buttons) return;
@@ -94,67 +107,44 @@ function open(slug: string) {
 
 			<slot />
 
-			<div ref="tabsRef" data-testid="plaza-tabs" class="mt-6 min-w-0">
-				<CategoryTabs :categories="localizedCategories" :active="tab" :on-change="(next) => (tab = next)" />
-			</div>
-
 			<div v-if="error" class="mt-8 min-w-0 [overflow-wrap:anywhere]">
 				<ErrorState :message="error" :on-retry="reload" />
 			</div>
+			<!-- 重取期间沿用旧快照，只有首次进入（view 为空）才展示整块 loading 占位。 -->
 			<div
-				v-else-if="loading || !sections"
+				v-else-if="!view"
 				class="mt-8 rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] py-6"
 			>
 				<EmptyState :title="t('common:loading')" loading />
 			</div>
 			<template v-else>
-				<section v-if="sections.popular.length > 0" class="mt-8 min-w-0">
-					<div class="mb-4 flex flex-wrap items-baseline gap-2">
-						<h2 class="text-[length:var(--kit-text-heading)] font-semibold">{{ t("popularTitle") }}</h2>
-						<span class="text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">{{ t("popularHint") }}</span>
-					</div>
-					<div :class="GRID">
+				<section v-if="featured.length > 0" class="mt-8 min-w-0">
+					<h2 class="mb-4 text-[length:var(--kit-text-heading)] font-semibold">{{ t("featured") }}</h2>
+					<div :class="FEATURE_GRID">
 						<div
-							v-for="entry in sections.popular"
+							v-for="(entry, index) in featured"
 							:key="entry.slug"
-							:data-testid="`plaza-card-${entry.slug}`"
-							class="h-full min-w-0 [&>div]:h-full"
+							:data-testid="`plaza-featured-${entry.slug}`"
+							:class="[
+								'min-w-0 [&>div]:h-full',
+								index >= 3 ? 'hidden 3xl:block' : index >= 1 ? 'hidden md:block' : '',
+							]"
 						>
-							<PlazaCard :entry="entry" :on-open="open" />
-						</div>
-					</div>
-				</section>
-
-				<section v-if="sections.mine.length > 0" class="mt-8 min-w-0">
-					<div class="mb-4 flex flex-wrap items-baseline gap-2">
-						<h2 class="text-[length:var(--kit-text-heading)] font-semibold">{{ t("mineTitle") }}</h2>
-						<span class="text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">{{ t("mineHint") }}</span>
-					</div>
-					<div :class="GRID">
-						<div
-							v-for="entry in sections.mine"
-							:key="entry.slug"
-							:data-testid="`plaza-card-${entry.slug}`"
-							class="h-full min-w-0 [&>div]:h-full"
-						>
-							<PlazaCard :entry="entry" :on-open="open" />
+							<PlazaCard :entry="entry" :on-open="open" variant="feature" :cover-index="index" />
 						</div>
 					</div>
 				</section>
 
 				<section class="mt-8 min-w-0">
-					<div class="mb-4 flex flex-wrap items-baseline gap-2">
-						<h2 class="text-[length:var(--kit-text-heading)] font-semibold">{{ sections.mainTitle }}</h2>
-						<span
-							v-if="sections.mainHint"
-							class="text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]"
-						>
-							{{ sections.mainHint }}
-						</span>
+					<h2 class="mb-4 text-[length:var(--kit-text-heading)] font-semibold">
+						{{ searching ? t("searchResults") : t("all") }}
+					</h2>
+					<div ref="tabsRef" data-testid="plaza-tabs" class="mb-4 min-w-0">
+						<CategoryTabs :categories="localizedCategories" :active="tab" :on-change="(next) => (tab = next)" />
 					</div>
-					<div v-if="sections.main.length > 0" :class="GRID">
+					<div v-if="agents.length > 0" :class="GRID">
 						<div
-							v-for="entry in sections.main"
+							v-for="entry in agents"
 							:key="entry.slug"
 							:data-testid="`plaza-card-${entry.slug}`"
 							class="h-full min-w-0 [&>div]:h-full"

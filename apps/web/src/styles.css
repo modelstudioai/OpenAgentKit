@@ -1,6 +1,11 @@
 @import "tailwindcss";
 @import "@openagentpack/kit-chat-ui/theme.css";
 
+/* 宽屏断点：与 infra MCP 广场列表同一口径 —— 1920px 以上才切四列。 */
+@theme {
+	--breakpoint-3xl: 120rem;
+}
+
 /*
  * monorepo 显式扫描源：workspace 包经 node_modules 软链引入，Tailwind v4 的自动源探测会跳过
  * node_modules，导致 kit-chat-ui 里的工具类（例如侧栏 `max-md:hidden`）根本不生成、H5 断点失效。
@@ -28,4 +33,30 @@ body {
 		-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
 		"Noto Sans CJK SC", sans-serif;
 	-webkit-font-smoothing: antialiased;
+}
+
+/*
+ * 登录页左栏极光底（LoginHero 用）：参考阿里云 SSO 登录页的明亮 mesh 底色。
+ * 叠层顺序（自下而上）：紫→蓝→青浅色底 / 中部淡蓝过渡 / 四角浓色团 / 中心白高光 / 斜向白光带。
+ * 光带让画面有方向与纵深感，四角浓色与中心留白形成明暗对比，不发平。
+ * ::before 用负 inset 外扩后再 blur，父级 overflow-hidden 裁切处才不会露出 blur 的透明衰减白边。
+ * 只在 md 以上渲染，移动端单栏不出现。
+ */
+.kit-login-hero::before {
+	position: absolute;
+	inset: -140px;
+	z-index: 0;
+	content: "";
+	background:
+		linear-gradient(116deg, transparent 24%, rgb(255 255 255 / 52%) 46%, transparent 68%),
+		radial-gradient(36% 24% at 44% 24%, rgb(255 255 255 / 72%) 0%, transparent 68%),
+		radial-gradient(34% 26% at 94% 8%, rgb(139 92 246 / 88%) 0%, transparent 70%),
+		radial-gradient(42% 34% at 100% 50%, rgb(56 189 248 / 76%) 0%, transparent 72%),
+		radial-gradient(38% 32% at 86% 94%, rgb(45 212 191 / 78%) 0%, transparent 72%),
+		radial-gradient(34% 28% at 6% 78%, rgb(244 114 182 / 58%) 0%, transparent 70%),
+		radial-gradient(34% 28% at 6% 10%, rgb(167 139 250 / 82%) 0%, transparent 70%),
+		radial-gradient(56% 40% at 50% 58%, rgb(191 219 254 / 62%) 0%, transparent 76%),
+		linear-gradient(152deg, #f7f2ff 0%, #eff3ff 34%, #e9f9ff 64%, #ecfdf6 100%);
+	filter: blur(48px) saturate(1.2);
+	pointer-events: none;
 }

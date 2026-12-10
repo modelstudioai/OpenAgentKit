@@ -25,6 +25,8 @@ export interface PlazaCardStrings {
 	tryAsk: string;
 	turns30dPrefix: string;
 	turns30dSuffix: string;
+	/** 调用次数悬停提示：{{count}} 为格式化后的次数（如 3、1.2k）。 */
+	turns30dTooltip: string;
 	start: string;
 	view: string;
 }
@@ -54,6 +56,7 @@ const plazaCardStrings: KitStringTable<PlazaCardStrings> = {
 		tryAsk: "试试问：「{{prompt}}」",
 		turns30dPrefix: "近 30 天",
 		turns30dSuffix: "次",
+		turns30dTooltip: "近 30 天调用 {{count}} 次",
 		start: "开始体验",
 		view: "查看智能体",
 	},
@@ -81,6 +84,7 @@ const plazaCardStrings: KitStringTable<PlazaCardStrings> = {
 		tryAsk: 'Try asking: "{{prompt}}"',
 		turns30dPrefix: "Used",
 		turns30dSuffix: "times in the last 30 days",
+		turns30dTooltip: "Called {{count}} times in the last 30 days",
 		start: "Try now",
 		view: "View agent",
 	},
