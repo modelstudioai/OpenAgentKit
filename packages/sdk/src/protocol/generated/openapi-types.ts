@@ -4375,12 +4375,76 @@ export interface paths {
                     };
                     content?: never;
                 };
+                /** @description forbidden / quota_exceeded */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
                 /** @description 未配置可访问的回调地址，或尚未取得签名密钥 */
                 404: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
+                };
+                /** @description conflict / request_pending */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+                /** @description confirmation_required */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+                /** @description provider_error */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
                 };
             };
         };
@@ -5421,7 +5485,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 已保存的对外入口。未登记时 status 为 unconfigured */
+                /** @description 当前生效的回调地址，来自 KIT_WEBHOOK_PUBLIC_URL。未配置时 status 为 unconfigured */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -5469,8 +5533,23 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description not_found */
+                404: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -5499,6 +5578,22 @@ export interface paths {
                         };
                     };
                 };
+                /** @description confirmation_required（上下架等破坏性动作缺确认令牌） */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         put: {
@@ -5516,7 +5611,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description 已向百炼登记并测试连通。密钥不返回 */
+                /** @description 已拒绝。回调地址只来自环境变量 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -5564,8 +5659,23 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description not_found */
+                404: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -5594,6 +5704,22 @@ export interface paths {
                         };
                     };
                 };
+                /** @description confirmation_required（上下架等破坏性动作缺确认令牌） */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         post?: never;
@@ -5669,8 +5795,23 @@ export interface paths {
                         };
                     };
                 };
-                /** @description forbidden */
+                /** @description forbidden（管理端访问被拒绝） */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description not_found */
+                404: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -5699,6 +5840,22 @@ export interface paths {
                         };
                     };
                 };
+                /** @description confirmation_required（上下架等破坏性动作缺确认令牌） */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
             };
         };
         delete?: never;

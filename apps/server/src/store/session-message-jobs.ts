@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { KitSessionDeletionsEntity } from "../entity/tables/kit-session-deletions.entity.ts";
+import { KitSessionMessageJobsEntity } from "../entity/tables/kit-session-message-jobs.entity.ts";
+import { KitSessionsEntity } from "../entity/tables/kit-sessions.entity.ts";
 import type { StoreDatabase } from "./database.ts";
 
 export interface SessionMessageJob {
@@ -25,49 +28,82 @@ export interface SessionMessageTarget {
 	purpose: "experience" | "admin_debug";
 }
 
-const COLUMNS = `job_id, webhook_id, session_id, trigger_type, status, attempts, available_at, lease_until,
-	generation, merged_into_job_id, page_token, pages_written, stored_bytes, error_code, created_at, updated_at`;
+function asJob(row: KitSessionMessageJobsEntity): SessionMessageJob {
+	return {
+		job_id: row.job_id!,
+		webhook_id: row.webhook_id,
+		session_id: row.session_id,
+		trigger_type: row.trigger_type,
+		status: row.status,
+		attempts: row.attempts,
+		available_at: row.available_at,
+		lease_until: row.lease_until,
+		generation: row.generation,
+		merged_into_job_id: row.merged_into_job_id,
+		page_token: row.page_token,
+		pages_written: row.pages_written,
+		stored_bytes: row.stored_bytes,
+		error_code: row.error_code,
+		created_at: row.created_at,
+		updated_at: row.updated_at,
+	};
+}
 
 export function createSessionMessageJobStore(db: StoreDatabase) {
 	async function queuedJob(sessionId: string) {
-		return (await db.get(
-			`SELECT job_id FROM kit_session_message_jobs
-			WHERE session_id = ? AND status = 'queued' AND merged_into_job_id IS NULL
-			ORDER BY created_at ASC LIMIT 1`,
-			sessionId,
-		)) as { job_id: string } | undefined;
+		return db.read((manager) =>
+			manager
+				.createQueryBuilder(KitSessionMessageJobsEntity, "job")
+				.select("job.job_id", "job_id")
+				.where("job.session_id = :sessionId", { sessionId })
+				.andWhere("job.status = :status", { status: "queued" })
+				.andWhere("job.merged_into_job_id IS NULL")
+				.orderBy("job.created_at", "ASC")
+				.limit(1)
+				.getRawOne<{ job_id: string }>(),
+		);
 	}
 
 	return {
 		async accept(input: { webhookId: string; sessionId: string; triggerType: string; now: string }) {
 			return db.transaction(async () => {
-				const existing = await db.get(
-					"SELECT job_id FROM kit_session_message_jobs WHERE webhook_id = ?",
-					input.webhookId,
+				const existing = await db.read((manager) =>
+					manager.findOne(KitSessionMessageJobsEntity, {
+						where: { webhook_id: input.webhookId },
+						select: { job_id: true },
+					}),
 				);
 				if (existing) return "duplicate" as const;
 				const queued = await queuedJob(input.sessionId);
 				const jobId = `job_${randomUUID()}`;
 				const status = queued ? "merged" : "queued";
-				await db.run(
-					`INSERT INTO kit_session_message_jobs
-					(${COLUMNS}) VALUES (?,?,?,?,?,0,?,NULL,0,?,NULL,0,0,NULL,?,?)`,
-					jobId,
-					input.webhookId,
-					input.sessionId,
-					input.triggerType,
-					status,
-					input.now,
-					queued?.job_id ?? null,
-					input.now,
-					input.now,
+				await db.write((manager) =>
+					manager.insert(KitSessionMessageJobsEntity, {
+						job_id: jobId,
+						webhook_id: input.webhookId,
+						session_id: input.sessionId,
+						trigger_type: input.triggerType,
+						status,
+						attempts: 0,
+						available_at: input.now,
+						lease_until: null,
+						generation: 0,
+						merged_into_job_id: queued?.job_id ?? null,
+						page_token: null,
+						pages_written: 0,
+						stored_bytes: 0,
+						error_code: null,
+						created_at: input.now,
+						updated_at: input.now,
+					}),
 				);
 				if (queued) {
-					await db.run(
-						"UPDATE kit_session_message_jobs SET trigger_type = ?, updated_at = ? WHERE job_id = ?",
-						input.triggerType,
-						input.now,
-						queued.job_id,
+					await db.write((manager) =>
+						manager.update(
+							KitSessionMessageJobsEntity,
+							{ job_id: queued.job_id },
+							{ trigger_type: input.triggerType, updated_at: input.now },
+						),
 					);
 					return "merged" as const;
 				}
@@ -76,166 +112,229 @@ export function createSessionMessageJobStore(db: StoreDatabase) {
 		},
 
 		async recover(now: string) {
-			await db.run(
-				`UPDATE kit_session_message_jobs
-				SET status = 'queued', lease_until = NULL, updated_at = ?
-				WHERE status = 'running' AND lease_until IS NOT NULL AND lease_until <= ?`,
-				now,
-				now,
+			await db.write((manager) =>
+				manager
+					.createQueryBuilder()
+					.update(KitSessionMessageJobsEntity)
+					.set({ status: "queued", lease_until: null, updated_at: now })
+					.where("status = :status", { status: "running" })
+					.andWhere("lease_until IS NOT NULL")
+					.andWhere("lease_until <= :now", { now })
+					.execute(),
 			);
 		},
 
 		async claim(now: string, leaseUntil: string) {
 			return db.transaction(async () => {
-				const row = (await db.get(
-					`SELECT ${COLUMNS} FROM kit_session_message_jobs
-					WHERE status = 'queued' AND available_at <= ?
-					AND session_id NOT IN (
-						SELECT session_id FROM kit_session_message_jobs WHERE status = 'running'
-					)
-					ORDER BY created_at ASC LIMIT 1`,
-					now,
-				)) as SessionMessageJob | undefined;
-				if (!row) return null;
-				const generation = (await db.get(
-					"SELECT COALESCE(MAX(generation), 0) + 1 AS generation FROM kit_session_message_jobs WHERE session_id = ?",
-					row.session_id,
-				)) as { generation: number };
-				await db.run(
-					`UPDATE kit_session_message_jobs
-					SET status = 'running', lease_until = ?, generation = ?, updated_at = ?
-					WHERE job_id = ?`,
-					leaseUntil,
-					generation.generation,
-					now,
-					row.job_id,
+				const row = await db.read((manager) =>
+					manager
+						.createQueryBuilder(KitSessionMessageJobsEntity, "job")
+						.where("job.status = :status", { status: "queued" })
+						.andWhere("job.available_at <= :now", { now })
+						.andWhere(
+							`job.session_id NOT IN (${manager
+								.createQueryBuilder()
+								.subQuery()
+								.select("running.session_id")
+								.from(KitSessionMessageJobsEntity, "running")
+								.where("running.status = :running")
+								.getQuery()})`,
+							{ running: "running" },
+						)
+						.orderBy("job.created_at", "ASC")
+						.limit(1)
+						.getOne(),
 				);
-				return {
+				if (!row?.job_id) return null;
+				const generation = await db.read(async (manager) => {
+					const found = await manager
+						.createQueryBuilder(KitSessionMessageJobsEntity, "job")
+						.select("COALESCE(MAX(job.generation), 0) + 1", "generation")
+						.where("job.session_id = :sessionId", { sessionId: row.session_id })
+						.getRawOne<{ generation: string | number }>();
+					return Number(found?.generation ?? 1);
+				});
+				await db.write((manager) =>
+					manager.update(
+						KitSessionMessageJobsEntity,
+						{ job_id: row.job_id },
+						{ status: "running", lease_until: leaseUntil, generation, updated_at: now },
+					),
+				);
+				return asJob({
 					...row,
 					status: "running",
 					lease_until: leaseUntil,
-					generation: generation.generation,
+					generation,
 					updated_at: now,
-				};
+				});
 			});
 		},
 
 		async target(sessionId: string): Promise<SessionMessageTarget | "missing" | "deleting"> {
-			const deletion = (await db.get("SELECT stage FROM kit_session_deletions WHERE session_id = ?", sessionId)) as
-				| { stage: string }
-				| undefined;
+			const deletion = await db.read((manager) =>
+				manager.findOne(KitSessionDeletionsEntity, {
+					where: { session_id: sessionId },
+					select: { stage: true },
+				}),
+			);
 			if (deletion && deletion.stage !== "deleted") return "deleting";
-			const session = (await db.get("SELECT subject_id, purpose FROM kit_sessions WHERE session_id = ?", sessionId)) as
-				| SessionMessageTarget
-				| undefined;
-			return session ?? "missing";
+			const session = await db.read((manager) =>
+				manager.findOne(KitSessionsEntity, {
+					where: { session_id: sessionId },
+					select: { subject_id: true, purpose: true },
+				}),
+			);
+			if (!session) return "missing";
+			return {
+				subject_id: session.subject_id,
+				purpose: session.purpose as SessionMessageTarget["purpose"],
+			};
 		},
 
 		async savePage(
 			jobId: string,
 			input: { pageToken: string | null; pagesWritten: number; storedBytes: number; leaseUntil: string; now: string },
 		) {
-			await db.run(
-				`UPDATE kit_session_message_jobs
-				SET page_token = ?, pages_written = ?, stored_bytes = ?, lease_until = ?, updated_at = ?
-				WHERE job_id = ?`,
-				input.pageToken,
-				input.pagesWritten,
-				input.storedBytes,
-				input.leaseUntil,
-				input.now,
-				jobId,
+			await db.write((manager) =>
+				manager.update(
+					KitSessionMessageJobsEntity,
+					{ job_id: jobId },
+					{
+						page_token: input.pageToken,
+						pages_written: input.pagesWritten,
+						stored_bytes: input.storedBytes,
+						lease_until: input.leaseUntil,
+						updated_at: input.now,
+					},
+				),
 			);
 		},
 
 		async requeue(jobId: string, input: { attempts: number; availableAt: string; errorCode: string; now: string }) {
-			await db.run(
-				`UPDATE kit_session_message_jobs
-				SET status = 'queued', attempts = ?, available_at = ?, error_code = ?, lease_until = NULL, updated_at = ?
-				WHERE job_id = ?`,
-				input.attempts,
-				input.availableAt,
-				input.errorCode,
-				input.now,
-				jobId,
+			await db.write((manager) =>
+				manager.update(
+					KitSessionMessageJobsEntity,
+					{ job_id: jobId },
+					{
+						status: "queued",
+						attempts: input.attempts,
+						available_at: input.availableAt,
+						error_code: input.errorCode,
+						lease_until: null,
+						updated_at: input.now,
+					},
+				),
 			);
 		},
 
 		async finish(jobId: string, status: "succeeded" | "failed" | "skipped", errorCode: string | null, now: string) {
-			await db.run(
-				`UPDATE kit_session_message_jobs
-				SET status = ?, error_code = ?, lease_until = NULL, updated_at = ?
-				WHERE job_id = ?`,
-				status,
-				errorCode,
-				now,
-				jobId,
+			await db.write((manager) =>
+				manager.update(
+					KitSessionMessageJobsEntity,
+					{ job_id: jobId },
+					{ status, error_code: errorCode, lease_until: null, updated_at: now },
+				),
 			);
 		},
 
 		async inflight(sessionId: string) {
-			const row = (await db.get(
-				`SELECT status FROM kit_session_message_jobs
-				WHERE session_id = ? AND status IN ('queued', 'running') AND merged_into_job_id IS NULL
-				ORDER BY CASE status WHEN 'running' THEN 0 ELSE 1 END LIMIT 1`,
-				sessionId,
-			)) as { status: "queued" | "running" } | undefined;
+			const row = await db.read((manager) =>
+				manager
+					.createQueryBuilder(KitSessionMessageJobsEntity, "job")
+					.select("job.status", "status")
+					.where("job.session_id = :sessionId", { sessionId })
+					.andWhere("job.status IN (:...statuses)", { statuses: ["queued", "running"] })
+					.andWhere("job.merged_into_job_id IS NULL")
+					.orderBy(`CASE job.status WHEN 'running' THEN 0 ELSE 1 END`)
+					.limit(1)
+					.getRawOne<{ status: "queued" | "running" }>(),
+			);
 			return row?.status ?? null;
 		},
 
 		/** 历史请求领取本会话已有任务，不等后台退避。其他会话的任务不动。 */
 		async claimSession(sessionId: string, now: string, leaseUntil: string) {
 			return db.transaction(async () => {
-				await db.run(
-					`UPDATE kit_session_message_jobs
-					SET available_at = ?, updated_at = ?
-					WHERE session_id = ? AND status = 'queued' AND merged_into_job_id IS NULL AND available_at > ?`,
-					now,
-					now,
-					sessionId,
-					now,
+				await db.write((manager) =>
+					manager
+						.createQueryBuilder()
+						.update(KitSessionMessageJobsEntity)
+						.set({ available_at: now, updated_at: now })
+						.where("session_id = :sessionId", { sessionId })
+						.andWhere("status = :status", { status: "queued" })
+						.andWhere("merged_into_job_id IS NULL")
+						.andWhere("available_at > :now", { now })
+						.execute(),
 				);
-				const row = (await db.get(
-					`SELECT ${COLUMNS} FROM kit_session_message_jobs
-					WHERE session_id = ? AND status = 'queued' AND available_at <= ? AND merged_into_job_id IS NULL
-					AND session_id NOT IN (
-						SELECT session_id FROM kit_session_message_jobs WHERE status = 'running'
-					)
-					ORDER BY created_at ASC LIMIT 1`,
-					sessionId,
-					now,
-				)) as SessionMessageJob | undefined;
-				if (!row) return null;
-				const generation = (await db.get(
-					"SELECT COALESCE(MAX(generation), 0) + 1 AS generation FROM kit_session_message_jobs WHERE session_id = ?",
-					row.session_id,
-				)) as { generation: number };
-				await db.run(
-					`UPDATE kit_session_message_jobs
-					SET status = 'running', lease_until = ?, generation = ?, updated_at = ?
-					WHERE job_id = ?`,
-					leaseUntil,
-					generation.generation,
-					now,
-					row.job_id,
+				const row = await db.read((manager) =>
+					manager
+						.createQueryBuilder(KitSessionMessageJobsEntity, "job")
+						.where("job.session_id = :sessionId", { sessionId })
+						.andWhere("job.status = :status", { status: "queued" })
+						.andWhere("job.available_at <= :now", { now })
+						.andWhere("job.merged_into_job_id IS NULL")
+						.andWhere(
+							`job.session_id NOT IN (${manager
+								.createQueryBuilder()
+								.subQuery()
+								.select("running.session_id")
+								.from(KitSessionMessageJobsEntity, "running")
+								.where("running.status = :running")
+								.getQuery()})`,
+							{ running: "running" },
+						)
+						.orderBy("job.created_at", "ASC")
+						.limit(1)
+						.getOne(),
 				);
-				return { ...row, status: "running", lease_until: leaseUntil, generation: generation.generation, updated_at: now };
+				if (!row?.job_id) return null;
+				const generation = await db.read(async (manager) => {
+					const found = await manager
+						.createQueryBuilder(KitSessionMessageJobsEntity, "job")
+						.select("COALESCE(MAX(job.generation), 0) + 1", "generation")
+						.where("job.session_id = :sessionId", { sessionId: row.session_id })
+						.getRawOne<{ generation: string | number }>();
+					return Number(found?.generation ?? 1);
+				});
+				await db.write((manager) =>
+					manager.update(
+						KitSessionMessageJobsEntity,
+						{ job_id: row.job_id },
+						{ status: "running", lease_until: leaseUntil, generation, updated_at: now },
+					),
+				);
+				return asJob({
+					...row,
+					status: "running",
+					lease_until: leaseUntil,
+					generation,
+					updated_at: now,
+				});
 			});
 		},
 
 		async outcome(jobId: string) {
-			return (await db.get("SELECT status, error_code FROM kit_session_message_jobs WHERE job_id = ?", jobId)) as
-				| { status: string; error_code: string | null }
-				| undefined;
+			const row = await db.read((manager) =>
+				manager.findOne(KitSessionMessageJobsEntity, {
+					where: { job_id: jobId },
+					select: { status: true, error_code: true },
+				}),
+			);
+			return row ? { status: row.status, error_code: row.error_code } : undefined;
 		},
 
 		async hasNewerWork(sessionId: string, jobId: string) {
-			const row = await db.get(
-				`SELECT job_id FROM kit_session_message_jobs
-				WHERE session_id = ? AND job_id != ? AND status = 'queued' AND merged_into_job_id IS NULL
-				LIMIT 1`,
-				sessionId,
-				jobId,
+			const row = await db.read((manager) =>
+				manager
+					.createQueryBuilder(KitSessionMessageJobsEntity, "job")
+					.select("job.job_id", "job_id")
+					.where("job.session_id = :sessionId", { sessionId })
+					.andWhere("job.job_id != :jobId", { jobId })
+					.andWhere("job.status = :status", { status: "queued" })
+					.andWhere("job.merged_into_job_id IS NULL")
+					.limit(1)
+					.getRawOne<{ job_id: string }>(),
 			);
 			return Boolean(row);
 		},

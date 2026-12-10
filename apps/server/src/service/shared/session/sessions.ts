@@ -24,6 +24,7 @@ import { SessionDeletionService } from "./session-deletion.ts";
 import { SessionHistoryService } from "./session-history.ts";
 import type { SessionDirectoryQuery } from "./session-index.ts";
 import { type DebugSessionTarget, SessionIndexService } from "./session-index.ts";
+import { SessionMessageSyncService } from "./session-message-sync.ts";
 import { SessionMutations } from "./session-mutations.ts";
 import { SessionRuntimeService } from "./session-runtime.ts";
 import { SessionStreams } from "./session-streams.ts";
@@ -64,7 +65,7 @@ export class SessionService {
 	private readonly deleteSession;
 	private readonly approvals;
 	private activeStreams;
-	private readonly pendingStatusUpdates;
+	private readonly pendingStatusUpdates: Map<string, Promise<void>>;
 	private readonly fileScanTimeoutMs;
 	private readonly reconcileInflight;
 	private readonly reconcileCheckedAt;
@@ -83,20 +84,48 @@ export class SessionService {
 		@Inject(UsageLimitService) private readonly usageLimits: UsageLimitService,
 		@Inject(StoreDatabase) db: StoreDatabase,
 		@Inject(SessionRuntimeService) private readonly runtime: SessionRuntimeService,
+		@Inject(SessionMessageSyncService) private readonly messageSync: SessionMessageSyncService,
 	) {
 		this.fileScanTimeoutMs = config.fileScanTimeoutMs;
 		this.activeStreams = 0;
-		const pendingStatusUpdates = new Set<Promise<void>>();
+		const pendingStatusUpdates = new Map<string, Promise<void>>();
 		this.pendingStatusUpdates = pendingStatusUpdates;
+		const enqueueStream = messageSync.enqueueStream();
+		const enqueue = async (sessionId: string, triggerType: string) => {
+			if (!enqueueStream) return;
+			try {
+				const replica = await sessionIndex.replica(sessionId);
+				await enqueueStream({
+					webhookId: `sse_${sessionId}_${replica?.lastEventAt || "_open"}`,
+					sessionId,
+					triggerType,
+				});
+			} catch (error) {
+				console.error("[kit-server] 会话消息入队失败", error);
+			}
+		};
 		this.streams = new SessionStreams(gateway, history, buffers, runtime, config.pingIntervalMs, {
 			// 状态回落（含订阅水合的历史终态）只同步 status：last_event_at 是侧栏「最近」排序依据，
 			// 点开回看不得推进它；归档是显式操作，事件回放/水合也不得把已归档行改回 idle。
-			onStatus: (sessionId, status) => {
-				const update = sessionIndex.setStatusUnlessArchived(sessionId, status).catch(() => {
-					console.error("[kit-server] 同步会话索引状态失败");
+			onStatus: (sessionId, status, settled) => {
+				const update = (async () => {
+					await sessionIndex.setStatusUnlessArchived(sessionId, status);
+					if (settled) await sessionIndex.sealEpoch(sessionId);
+				})();
+				pendingStatusUpdates.set(sessionId, update);
+				void update.catch((error: unknown) => {
+					console.error("[kit-server] 同步会话索引状态失败", error);
 				});
-				pendingStatusUpdates.add(update);
-				void update.then(() => pendingStatusUpdates.delete(update));
+			},
+			onLiveSettled: (sessionId, status) => {
+				const write = pendingStatusUpdates.get(sessionId) ?? Promise.resolve();
+				void write.then(
+					() => enqueue(sessionId, `sse.${status}`),
+					() => undefined,
+				);
+			},
+			onSessionRemoved: (sessionId) => {
+				void enqueue(sessionId, "sse.removed");
 			},
 		});
 		this.approvals = new ToolApprovalService(gateway, history, buffers, usageLimits.runApproval.bind(usageLimits));
@@ -107,6 +136,7 @@ export class SessionService {
 			sessionIndex,
 			memberUsage,
 			db,
+			messages: messageSync.messages,
 			...config.sessionDeletionTiming,
 		});
 		this.mutations = new SessionMutations((id) => this.deleteSession.blocksMutations(id));
@@ -267,7 +297,7 @@ export class SessionService {
 		sessionId: string,
 		options: { afterId?: string; pageToken?: string; limit?: number; signal?: AbortSignal } = {},
 	) {
-		return this.gateway.listEvents(sessionId, options);
+		return this.messageSync.events(sessionId, options);
 	}
 
 	threads(sessionId: string, options: { pageToken?: string; limit?: number; signal?: AbortSignal } = {}) {

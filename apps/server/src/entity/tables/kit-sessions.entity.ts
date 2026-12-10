@@ -49,6 +49,18 @@ export class KitSessionsEntity {
 	@Column("text", { nullable: true })
 	declare last_event_at: string | null;
 
+	/** 离开 running 时封存的 last_event_at；供同步代号对照。 */
+	@Column("text", { nullable: true })
+	declare idle_epoch: string | null;
+
+	/** 上次完整副本对应的 idle_epoch。 */
+	@Column("text", { nullable: true })
+	declare messages_synced_epoch: string | null;
+
+	/** 上次完整副本时云上最后一条 event id；打开历史用它核对，不读 Mongo 末尾。 */
+	@Column("text", { nullable: true })
+	declare messages_synced_event_id: string | null;
+
 	@Column("text", { nullable: true })
 	declare files_json: string | null;
 

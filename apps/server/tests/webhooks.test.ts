@@ -3,10 +3,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { testConfig } from "../../tests/helpers/config.ts";
-import { createApp } from "../app.ts";
-import { createKitServices } from "../services/index.ts";
-import { openDatabase } from "../store/db.ts";
+import { testConfig } from "./helpers/config.ts";
+import { createTestApp as createApp } from "./helpers/http.ts";
+import { createKitServices } from "./helpers/services.ts";
+import { openDatabase } from "../src/store/db.ts";
 
 const rawKey = Buffer.from("session-message-secret");
 const secret = `whsec_${rawKey.toString("base64")}`;
@@ -30,13 +30,14 @@ function sign(body: string) {
 	};
 }
 
-function setup(enabled: boolean) {
+async function setup(enabled: boolean) {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-webhook-"));
-	const sqlite = openDatabase(dataDir);
+	const sqlite = await openDatabase(dataDir);
 	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "webhook-admin",
+		KIT_MONGODB_URL: "off",
 		...(enabled
 			? {
 					KIT_SESSION_MESSAGE_SYNC_MODE: "webhook",
@@ -45,6 +46,7 @@ function setup(enabled: boolean) {
 				}
 			: {}),
 	});
+	// 正文库关闭，调度器 wake 不会消费任务，便于断言入队结果。
 	const services = createKitServices(config, sqlite);
 	cleanup.push(async () => {
 		await services.close();
@@ -54,15 +56,15 @@ function setup(enabled: boolean) {
 }
 
 describe("百炼回调", () => {
-	it("未配置时返回 404，创建应用不会启动调度", () => {
-		const { app } = setup(false);
-		return expect(app.request("/api/kit/webhooks/bailian", { method: "POST", body: "{}" })).resolves.toMatchObject({
+	it("未配置时返回 404，创建应用不会启动调度", async () => {
+		const { app } = await setup(false);
+		await expect(app.request("/api/kit/webhooks/bailian", { method: "POST", body: "{}" })).resolves.toMatchObject({
 			status: 404,
 		});
 	});
 
 	it("终态通知入队，删除通知只确认，签名不对拒绝", async () => {
-		const { app, sqlite } = setup(true);
+		const { app, sqlite } = await setup(true);
 		const terminal = JSON.stringify({ type: "session.status_idled", data: { id: "sess_1" } });
 		const signed = sign(terminal);
 		const accepted = await app.request("/api/kit/webhooks/bailian", {

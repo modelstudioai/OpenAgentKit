@@ -3,17 +3,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KitError } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it } from "vitest";
+import { KitSessionMessageJobsEntity } from "../entity/tables/kit-session-message-jobs.entity.ts";
+import { KitSessionsEntity } from "../entity/tables/kit-sessions.entity.ts";
 import type { ListedSessionMessage } from "../gateway/session-messages.ts";
 import { openDatabase } from "../store/db.ts";
 import { createSessionMessageJobStore } from "../store/session-message-jobs.ts";
 import { createMemorySessionMessageStore } from "../store/session-messages.ts";
-import { createSessionUsageStore } from "../store/session-usage.ts";
 import { createSqliteDatabase } from "../store/sqlite.ts";
 import { createSessionMessageSync } from "./session-message-sync.ts";
 
-const cleanup: (() => void)[] = [];
-afterEach(() => {
-	for (const close of cleanup.splice(0).reverse()) close();
+const cleanup: (() => void | Promise<void>)[] = [];
+afterEach(async () => {
+	for (const close of cleanup.splice(0).reverse()) await close();
 });
 
 function message(id: string, text = "你好"): ListedSessionMessage {
@@ -30,28 +31,36 @@ function message(id: string, text = "你好"): ListedSessionMessage {
 	};
 }
 
-function database() {
+async function database() {
 	const dir = mkdtempSync(join(tmpdir(), "kit-message-sync-"));
-	const sqlite = openDatabase(dir);
-	cleanup.push(() => {
-		sqlite.close();
+	const sqlite = await openDatabase(dir);
+	const db = createSqliteDatabase(sqlite);
+	await db.initializeEntities();
+	cleanup.push(async () => {
+		await db.close();
 		rmSync(dir, { recursive: true, force: true });
 	});
-	const db = createSqliteDatabase(sqlite);
-	return { sqlite, db };
+	return db;
 }
 
-async function seedSession(db: ReturnType<typeof createSqliteDatabase>, sessionId = "sess_1") {
-	await db.run(
-		`INSERT INTO kit_sessions (session_id, subject_id, purpose, agent_slug, created_at)
-		VALUES (?, 'member_1', 'experience', 'assistant', '2026-11-20T00:00:00.000Z')`,
-		sessionId,
+async function seedSession(db: Awaited<ReturnType<typeof database>>, sessionId = "sess_1") {
+	await db.write((manager) =>
+		manager.insert(KitSessionsEntity, {
+			session_id: sessionId,
+			subject_id: "member_1",
+			purpose: "experience",
+			agent_slug: "assistant",
+			created_at: "2026-11-20T00:00:00.000Z",
+			last_event_at: "2026-11-20T00:00:00.000Z",
+			idle_epoch: "2026-11-20T00:00:00.000Z",
+			status: "idle",
+		}),
 	);
 }
 
 describe("终态消息写入", () => {
 	it("同一个通知不插第二行，同一会话还在排队就并到那一行", async () => {
-		const { db } = database();
+		const db = await database();
 		const jobs = createSessionMessageJobStore(db);
 		const now = "2026-11-20T00:00:00.000Z";
 		expect(
@@ -63,8 +72,11 @@ describe("终态消息写入", () => {
 		expect(
 			await jobs.accept({ webhookId: "wh_2", sessionId: "sess_1", triggerType: "session.thread_idled", now }),
 		).toBe("merged");
-		const rows = await db.all(
-			"SELECT webhook_id, status, trigger_type FROM kit_session_message_jobs ORDER BY created_at",
+		const rows = await db.read((manager) =>
+			manager.find(KitSessionMessageJobsEntity, {
+				order: { created_at: "ASC" },
+				select: { webhook_id: true, status: true, trigger_type: true },
+			}),
 		);
 		expect(rows).toEqual([
 			{ webhook_id: "wh_1", status: "queued", trigger_type: "session.thread_idled" },
@@ -73,7 +85,7 @@ describe("终态消息写入", () => {
 	});
 
 	it("从第一页写到最后，并删掉云上已经没有的消息", async () => {
-		const { db } = database();
+		const db = await database();
 		await seedSession(db);
 		const pages = [
 			{ messages: [message("evt_1"), message("evt_old")], next_page_token: null as string | null },
@@ -101,7 +113,7 @@ describe("终态消息写入", () => {
 	});
 
 	it("单条超限不写这一行，任务失败", async () => {
-		const { db } = database();
+		const db = await database();
 		await seedSession(db);
 		const messages = createMemorySessionMessageStore();
 		const sync = createSessionMessageSync({
@@ -114,15 +126,18 @@ describe("终态消息写入", () => {
 		});
 		await sync.accept({ webhookId: "wh_1", sessionId: "sess_1", triggerType: "session.status_idled" });
 		expect(await sync.runOnce()).toBe(true);
-		expect(await db.get("SELECT status, error_code FROM kit_session_message_jobs")).toEqual({
-			status: "failed",
-			error_code: "oversized_message",
-		});
+		const row = await db.read((manager) =>
+			manager.findOne(KitSessionMessageJobsEntity, {
+				where: {},
+				select: { status: true, error_code: true },
+			}),
+		);
+		expect(row).toEqual({ status: "failed", error_code: "oversized_message" });
 		expect(await messages.page("sess_1", 10)).toEqual([]);
 	});
 
 	it("云上暂时失败会延后，不是 Kit 会话则跳过", async () => {
-		const { db } = database();
+		const db = await database();
 		const sync = createSessionMessageSync({
 			jobs: createSessionMessageJobStore(db),
 			messages: createMemorySessionMessageStore(),
@@ -136,30 +151,28 @@ describe("终态消息写入", () => {
 		await seedSession(db);
 		await sync.accept({ webhookId: "wh_retry", sessionId: "sess_1", triggerType: "session.status_idled" });
 		expect(await sync.runOnce()).toBe(true);
-		expect(await db.get("SELECT status, attempts FROM kit_session_message_jobs WHERE webhook_id = 'wh_retry'")).toEqual(
-			{
-				status: "queued",
-				attempts: 1,
-			},
-		);
+		expect(
+			await db.read((manager) =>
+				manager.findOne(KitSessionMessageJobsEntity, {
+					where: { webhook_id: "wh_retry" },
+					select: { status: true, attempts: true },
+				}),
+			),
+		).toEqual({ status: "queued", attempts: 1 });
 		expect(await sync.runOnce()).toBe(false);
 		await sync.accept({ webhookId: "wh_skip", sessionId: "sess_unknown", triggerType: "session.status_idled" });
 		expect(await sync.runOnce()).toBe(true);
 		expect(
-			await db.get("SELECT status, error_code FROM kit_session_message_jobs WHERE webhook_id = 'wh_skip'"),
-		).toEqual({
-			status: "skipped",
-			error_code: "not_kit_session",
-		});
+			await db.read((manager) =>
+				manager.findOne(KitSessionMessageJobsEntity, {
+					where: { webhook_id: "wh_skip" },
+					select: { status: true, error_code: true },
+				}),
+			),
+		).toEqual({ status: "skipped", error_code: "not_kit_session" });
 	});
 
-	it("删除会话时先删消息正文，再删关系库里的会话行", async () => {
-		const { db } = database();
-		await seedSession(db);
-		await db.run(
-			`INSERT INTO kit_session_usage (session_id, member_id, agent_slug, created_at, finalized_at)
-			VALUES ('sess_1', 'member_1', 'assistant', '2026-11-20T00:00:00.000Z', '2026-11-20T00:01:00.000Z')`,
-		);
+	it("删除会话正文后集合为空", async () => {
 		const messages = createMemorySessionMessageStore();
 		await messages.upsert([
 			{
@@ -183,8 +196,6 @@ describe("终态消息写入", () => {
 			},
 		]);
 		await messages.deleteSession("sess_1");
-		await createSessionUsageStore(db).markDeleted("sess_1");
 		expect(await messages.page("sess_1", 10)).toEqual([]);
-		expect(await db.get("SELECT session_id FROM kit_sessions")).toBeUndefined();
 	});
 });

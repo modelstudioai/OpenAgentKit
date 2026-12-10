@@ -206,16 +206,7 @@
     "source": "version"
   },
   {
-    "id": "047_session_message_store",
+    "id": "047_update_entities_2b7bfb94",
     "source": "version"
-  },
-  {
-    "id": "048_session_message_read_path",
-    "source": "version"
-  },
-  {
-    "id": "049_drop_session_message_bodies",
-    "source": "version",
-    "steps": true
   }
 ]

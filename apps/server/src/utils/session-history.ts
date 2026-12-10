@@ -1,6 +1,6 @@
 import { KitError, type SessionEvent } from "@openagentkit/sdk/protocol";
 import type { ProviderSessionEvent } from "@openagentpack/sdk";
-import { toContractEvent } from "../gateway/sdk.ts";
+import { toContractEvent } from "../gateway/bailian/sdk.ts";
 import type { SessionMessageJobStore } from "../store/session-message-jobs.ts";
 import {
 	decodeMessageCursor,
@@ -8,7 +8,7 @@ import {
 	MESSAGE_STORE_UNCONFIGURED,
 	type SessionMessageStore,
 } from "../store/session-messages.ts";
-import type { SessionReplica } from "../store/sessions.ts";
+import type { SessionReplica } from "../store/session-replicas.ts";
 import type { SessionMessageSync } from "./session-message-sync.ts";
 
 /** 留给客户端 30 秒历史超时一点余量。到点就停止本次补同步。 */

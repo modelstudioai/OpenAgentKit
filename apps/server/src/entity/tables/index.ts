@@ -19,6 +19,7 @@ import { KitResourceDraftDocumentsEntity } from "./kit-resource-draft-documents.
 import { KitResourceDraftsEntity } from "./kit-resource-drafts.entity.ts";
 import { KitRetiredDirectoryDraftsEntity } from "./kit-retired-directory-drafts.entity.ts";
 import { KitSessionDeletionsEntity } from "./kit-session-deletions.entity.ts";
+import { KitSessionMessageJobsEntity } from "./kit-session-message-jobs.entity.ts";
 import { KitSessionUsageEntity } from "./kit-session-usage.entity.ts";
 import { KitSessionsEntity } from "./kit-sessions.entity.ts";
 import { KitTemplateListingsEntity } from "./kit-template-listings.entity.ts";
@@ -65,6 +66,7 @@ export const entityClasses = {
 	kit_resource_drafts: KitResourceDraftsEntity,
 	kit_retired_directory_drafts: KitRetiredDirectoryDraftsEntity,
 	kit_session_deletions: KitSessionDeletionsEntity,
+	kit_session_message_jobs: KitSessionMessageJobsEntity,
 	kit_session_usage: KitSessionUsageEntity,
 	kit_sessions: KitSessionsEntity,
 	kit_template_listings: KitTemplateListingsEntity,

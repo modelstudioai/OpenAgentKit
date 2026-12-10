@@ -70,6 +70,7 @@ async function setup() {
 		services.usageLimits,
 		database,
 		new SessionRuntimeService(),
+		services.sessionMessageSync,
 	);
 	const snapshot = (status = "idle"): GatewaySessionInfo => ({
 		session_id: session.session_id,
@@ -97,6 +98,7 @@ async function setup() {
 				restored.usageLimits,
 				createSqliteDatabase(reopened),
 				new SessionRuntimeService(),
+				restored.sessionMessageSync,
 			),
 		};
 	};
@@ -500,6 +502,7 @@ describe("成员会话删除前用量快照", () => {
 			t.services.usageLimits,
 			createSqliteDatabase(t.db),
 			new SessionRuntimeService(),
+			t.services.sessionMessageSync,
 		);
 		await restarted.delete(t.sessionId);
 		expect(remove).toHaveBeenCalledOnce();

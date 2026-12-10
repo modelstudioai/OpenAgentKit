@@ -3,6 +3,7 @@ import { Not } from "typeorm";
 import { KitSessionDeletionsEntity } from "../../../entity/tables/kit-session-deletions.entity.ts";
 import type { GatewaySessionInfo, ProviderGateway } from "../../../gateway/types.ts";
 import type { StoreDatabase } from "../../../store/database.ts";
+import type { SessionMessageStore } from "../../../store/session-messages.ts";
 import type { EventBufferRegistry } from "../../../utils/event-buffer.ts";
 import type { MemberUsageService } from "../member-usage.ts";
 import type { SessionHistoryService } from "./session-history.ts";
@@ -42,6 +43,8 @@ export interface SessionDeletionDeps {
 	sessionIndex: SessionIndexService;
 	memberUsage: MemberUsageService;
 	db: StoreDatabase;
+	/** 先删 MongoDB 正文，再删关系库会话行。 */
+	messages?: Pick<SessionMessageStore, "deleteSession">;
 	timeoutMs?: number;
 	pollMs?: number;
 }
@@ -73,6 +76,7 @@ export class SessionDeletionService {
 	private readonly db;
 	private readonly buffers;
 	private readonly pollMs;
+	private readonly messages?: Pick<SessionMessageStore, "deleteSession">;
 
 	constructor(deps: SessionDeletionDeps) {
 		const { gateway, buffers, sessionIndex, memberUsage, db } = deps;
@@ -82,6 +86,7 @@ export class SessionDeletionService {
 		this.history = deps.history;
 		this.db = db;
 		this.buffers = buffers;
+		this.messages = deps.messages;
 		this.timeoutMs = deps.timeoutMs ?? 30_000;
 		this.pollMs = deps.pollMs ?? 500;
 	}
@@ -92,6 +97,7 @@ export class SessionDeletionService {
 		if (!(await this.memberUsage.isMemberSession(sessionId))) {
 			await beforeDeadline(drain, Date.now() + this.timeoutMs);
 			await this.gateway.deleteSession(sessionId, { ignoreNotFound: true });
+			await this.messages?.deleteSession(sessionId);
 			await this.sessionIndex.remove(sessionId);
 			return;
 		}
@@ -217,6 +223,7 @@ export class SessionDeletionService {
 		attempt.confirmedDeleted = true;
 		attempt.executionStopped = true;
 		attempt.stage = "finalize";
+		await this.messages?.deleteSession(attempt.sessionId);
 		await this.memberUsage.markDeleted(attempt.sessionId, { remoteMissing: !captured });
 	}
 

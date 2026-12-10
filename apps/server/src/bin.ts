@@ -6,6 +6,7 @@ import {
 	isRepoServerEntry,
 	rejectPlaceholderAdminTokenUnlessDevelopment,
 } from "./monorepo-env.ts";
+import { prepareWebhookEndpoint } from "./startup/webhook-endpoint.ts";
 
 type EnvLoader = {
 	loadProductionEnv(options: { root: string; env: NodeJS.ProcessEnv }): { env: NodeJS.ProcessEnv };
@@ -36,7 +37,9 @@ async function loadMonorepoEnv(): Promise<NodeJS.ProcessEnv> {
 	}
 }
 
-const config = loadConfig(await loadMonorepoEnv());
+const startupEnv = await loadMonorepoEnv();
+const config = loadConfig(startupEnv);
+await prepareWebhookEndpoint(config, startupEnv);
 const app = await createApp(config);
 app.enableShutdownHooks(["SIGINT", "SIGTERM"]);
 try {

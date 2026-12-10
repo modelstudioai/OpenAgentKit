@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { BailianCredentials } from "../config.ts";
 import { redactSecrets } from "../config.ts";
-import { workspaceBaseUrl } from "../gateway/bailian-rest.ts";
+import { workspaceBaseUrl } from "../gateway/bailian/bailian-rest.ts";
 
 const CALLBACK_PATH = "/api/kit/webhooks/bailian";
 const STORE_NAME = "webhook-endpoint.json";

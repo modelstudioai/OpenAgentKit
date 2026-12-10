@@ -15,6 +15,7 @@ import { IsNull, Not, Or } from "typeorm";
 import { CatalogAgentsEntity } from "../../../entity/tables/catalog-agents.entity.ts";
 import { KitSessionsEntity } from "../../../entity/tables/kit-sessions.entity.ts";
 import { StoreDatabase } from "../../../store/database.ts";
+import type { SessionReplica } from "../../../store/session-replicas.ts";
 import { likePattern } from "../../../store/sql.ts";
 import { AgentAccessService } from "../agent-access.ts";
 
@@ -327,8 +328,64 @@ export class SessionIndexService {
 				status: "idle",
 				created_at: now,
 				last_event_at: now,
+				idle_epoch: now,
 				files_json: serializeFiles(input.files),
 			}),
+		);
+	}
+
+	async replica(sessionId: string): Promise<SessionReplica | null> {
+		await this.ensureIdleEpoch();
+		const row = await this.db.read((manager) => manager.findOneBy(KitSessionsEntity, { session_id: sessionId }));
+		if (!row) return null;
+		return {
+			status: row.status,
+			lastEventAt: row.last_event_at,
+			idleEpoch: row.idle_epoch,
+			messagesSyncedEpoch: row.messages_synced_epoch,
+			messagesSyncedEventId: row.messages_synced_event_id,
+		};
+	}
+
+	/**
+	 * 离开 running 后把当时的 last_event_at 封进 idle_epoch。
+	 * requires_action、failed 和 idle 都算这一回合已经稳定。调用前状态必须已经写好。
+	 */
+	async sealEpoch(sessionId: string) {
+		await this.db.write((manager) =>
+			manager
+				.createQueryBuilder()
+				.update(KitSessionsEntity)
+				.set({ idle_epoch: () => "last_event_at" })
+				.where("session_id = :sessionId", { sessionId })
+				.andWhere("status IS NOT NULL")
+				.andWhere("status <> :running", { running: "running" })
+				.andWhere("status <> :archived", { archived: "archived" })
+				.execute(),
+		);
+	}
+
+	/** 整段拉完且最后一条已定稿时，记下云上末尾事件编号。打开历史用它对照，不看 last_event_at。 */
+	async publishMessageEpoch(sessionId: string, epoch: string, eventId: string | null) {
+		const result = await this.db.write((manager) =>
+			manager.update(
+				KitSessionsEntity,
+				{ session_id: sessionId },
+				{ messages_synced_epoch: epoch, messages_synced_event_id: eventId },
+			),
+		);
+		return (result.affected ?? 0) > 0;
+	}
+
+	private async ensureIdleEpoch() {
+		await this.db.write((manager) =>
+			manager
+				.createQueryBuilder()
+				.update(KitSessionsEntity)
+				.set({ idle_epoch: () => "COALESCE(last_event_at, created_at)" })
+				.where("idle_epoch IS NULL")
+				.andWhere("(status IS NULL OR status <> :running)", { running: "running" })
+				.execute(),
 		);
 	}
 

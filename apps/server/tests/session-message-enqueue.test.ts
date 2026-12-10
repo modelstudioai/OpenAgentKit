@@ -2,11 +2,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createKitServices } from "../src/services/index.ts";
-import { createSessionService } from "../src/services/sessions.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createMemorySessionMessageStore } from "../src/store/session-messages.ts";
 import { testConfig } from "./helpers/config.ts";
+import { createKitServices } from "./helpers/services.ts";
 
 const cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -14,14 +13,15 @@ afterEach(async () => {
 	for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-function harness(env: Record<string, string> = {}) {
+async function harness(env: Record<string, string> = {}) {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-sse-enqueue-"));
-	const db = openDatabase(dataDir);
+	const db = await openDatabase(dataDir);
 	const services = createKitServices(
 		testConfig({
 			KIT_GATEWAY: "mock",
 			KIT_DATA_DIR: dataDir,
 			ADMIN_TOKEN: "enqueue-admin",
+			KIT_MONGODB_URL: "off",
 			...env,
 		}),
 		db,
@@ -34,7 +34,7 @@ function harness(env: Record<string, string> = {}) {
 	return { services, db };
 }
 
-function jobs(db: ReturnType<typeof openDatabase>) {
+function jobs(db: Awaited<ReturnType<typeof openDatabase>>) {
 	return db.prepare("SELECT webhook_id, trigger_type, status FROM kit_session_message_jobs").all() as Array<{
 		webhook_id: string;
 		trigger_type: string;
@@ -42,7 +42,7 @@ function jobs(db: ReturnType<typeof openDatabase>) {
 	}>;
 }
 
-async function session(services: ReturnType<typeof harness>["services"]) {
+async function session(services: Awaited<ReturnType<typeof harness>>["services"]) {
 	const created = await services.sessions.create({
 		subjectId: "member_enqueue",
 		agentSlug: "assistant",
@@ -53,7 +53,7 @@ async function session(services: ReturnType<typeof harness>["services"]) {
 
 describe("方案 A · 实时流入队", () => {
 	it("idle 与 failed 在封存后入队，键带上当时的 last_event_at", async () => {
-		const { services, db } = harness();
+		const { services, db } = await harness();
 		const sessionId = await session(services);
 		await services.sessions.send(sessionId, { text: "你好" });
 		await vi.waitFor(() => expect(jobs(db)).toHaveLength(1));
@@ -69,7 +69,7 @@ describe("方案 A · 实时流入队", () => {
 	});
 
 	it("requires_action、水合和 not_found 不入队", async () => {
-		const { services, db } = harness();
+		const { services, db } = await harness();
 		const pending = await session(services);
 		await services.sessions.send(pending, { text: "需要审批的操作" });
 		await vi.waitFor(async () => expect((await services.sessionIndex.get(pending))?.status).toBe("requires_action"));
@@ -86,27 +86,19 @@ describe("方案 A · 实时流入队", () => {
 	});
 
 	it("入队失败时发送仍然返回", async () => {
-		const { services } = harness();
+		const { services } = await harness();
 		const sessionId = await session(services);
-		const enqueueStream = vi.fn(async () => {
-			throw new Error("queue down");
-		});
-		const sessions = createSessionService({
-			gateway: services.gateway,
-			buffers: services.buffers,
-			sessionIndex: services.sessionIndex,
-			enqueueStream,
-		});
+		const accept = vi.spyOn(services.sessionMessageSync.sync, "accept").mockRejectedValue(new Error("queue down"));
 		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-		await expect(sessions.send(sessionId, { text: "你好" })).resolves.toMatchObject({
+		await expect(services.sessions.send(sessionId, { text: "你好" })).resolves.toMatchObject({
 			event_ids: [expect.any(String)],
 		});
-		await vi.waitFor(() => expect(enqueueStream).toHaveBeenCalled());
+		await vi.waitFor(() => expect(accept).toHaveBeenCalled());
 		await vi.waitFor(() => expect(logged).toHaveBeenCalledWith("[kit-server] 会话消息入队失败", expect.any(Error)));
 	});
 
 	it("webhook 模式不从实时流入队", async () => {
-		const { services, db } = harness({
+		const { services, db } = await harness({
 			KIT_SESSION_MESSAGE_SYNC_MODE: "webhook",
 			KIT_WEBHOOK_PUBLIC_URL: "https://kit.example.com",
 			KIT_WEBHOOK_SIGNING_SECRET: "whsec_dGVzdA==",

@@ -54,8 +54,6 @@ import { createSdkMemoryStoreGateway } from "./sdk-memory-stores.ts";
 import { createSdkPresetPackGateway } from "./sdk-preset-pack-resources.ts";
 import { createSdkRemoteSkillGateway } from "./sdk-remote-skills.ts";
 import { createSdkVaultGateway } from "./sdk-vaults.ts";
-import { withSendRejection } from "../shared/send-error.ts";
-import { sessionEventError } from "../shared/session-event-error.ts";
 import { type ListedSessionMessage, listedMessageFromProvider } from "../session-messages.ts";
 import { sessionUsageFromAttributes } from "./session-usage.ts";
 

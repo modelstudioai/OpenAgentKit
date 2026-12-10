@@ -8,7 +8,7 @@ import {
 	type SessionMessageRow,
 	type SessionMessageStore,
 } from "../store/session-messages.ts";
-import type { SessionReplica } from "../store/sessions.ts";
+import type { SessionReplica } from "../store/session-replicas.ts";
 
 const PAGE_LIMIT = 100;
 const MAX_ATTEMPTS = 4;

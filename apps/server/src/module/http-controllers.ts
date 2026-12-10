@@ -35,7 +35,9 @@ import { AdminTemplatesController } from "../controller/admin/admin-templates.ts
 import { AdminProviderUsageController, AdminUsageController } from "../controller/admin/admin-usage.ts";
 import { AdminUsageLimitsController } from "../controller/admin/admin-usage-limits.ts";
 import { AdminVaultsController } from "../controller/admin/admin-vaults.ts";
+import { AdminWebhookController } from "../controller/admin/admin-webhook.ts";
 import { MetaController } from "../controller/meta.ts";
+import { KitWebhooksController } from "../controller/staff/kit-webhooks.ts";
 import { MemberAuthController } from "../controller/staff/member-auth.ts";
 import { SessionDirectoryController } from "../controller/staff/session-directory.ts";
 import { SessionThreadsController } from "../controller/staff/session-threads.ts";
@@ -98,6 +100,7 @@ const adminControllers = [
 	AdminDebugController,
 	AdminDebugFilesController,
 	AdminDebugSessionThreadsController,
+	AdminWebhookController,
 ];
 
 @Module({ controllers: staffControllers })
@@ -106,6 +109,6 @@ class StaffHttpModule {}
 @Module({ controllers: adminControllers })
 class AdminHttpModule {}
 
-export const publicControllers = [MetaController];
+export const publicControllers = [MetaController, KitWebhooksController];
 export const routeControllers = [...publicControllers, ...staffControllers, ...adminControllers];
 export const httpModules = [StaffHttpModule, AdminHttpModule];

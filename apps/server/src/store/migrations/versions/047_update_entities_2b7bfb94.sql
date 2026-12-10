@@ -1,5 +1,3 @@
--- 三库共享结构，以 SQLite DDL 表达。改表后运行 db:generate。
-
 CREATE TABLE "catalog_agents" (
   "id" TEXT,
   "slug" TEXT NOT NULL,
@@ -15,6 +13,7 @@ CREATE TABLE "catalog_agents" (
   "visibility" TEXT NOT NULL DEFAULT 'public',
   "ordering" INTEGER NOT NULL DEFAULT 100,
   "status" TEXT NOT NULL DEFAULT 'unlisted',
+  "access_revision" INTEGER NOT NULL DEFAULT 0,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "category" TEXT NOT NULL DEFAULT 'general',
@@ -29,6 +28,55 @@ CREATE TABLE "catalog_agents" (
   PRIMARY KEY ("id"),
   CHECK (agent_version > 0)
 );
+
+CREATE UNIQUE INDEX "idx_catalog_agents_slug_active" ON "catalog_agents" ("slug") WHERE deleted_at IS NULL;
+
+CREATE TABLE "kit_admin_legacy_subjects" (
+  "legacy_subject" VARCHAR(32) NOT NULL,
+  "admin_subject" VARCHAR(75) NOT NULL,
+  "audit_through_id" INTEGER NOT NULL,
+  "applied_at" VARCHAR(30) NOT NULL,
+  "applied_by" VARCHAR(75) NOT NULL,
+  PRIMARY KEY ("legacy_subject")
+);
+
+CREATE INDEX "idx_admin_legacy_subjects_admin" ON "kit_admin_legacy_subjects" ("admin_subject");
+
+CREATE TABLE "kit_admin_sessions" (
+  "token_hash" VARCHAR(64) NOT NULL,
+  "subject" VARCHAR(75) NOT NULL,
+  "expires_at" VARCHAR(30) NOT NULL,
+  "created_at" VARCHAR(30),
+  "keycloak_sub" VARCHAR(255),
+  "authorization_expires_at" VARCHAR(30),
+  PRIMARY KEY ("token_hash")
+);
+
+CREATE INDEX "idx_admin_sessions_expiry" ON "kit_admin_sessions" ("expires_at");
+
+CREATE TABLE "kit_agent_group_grants" (
+  "catalog_entry_id" TEXT NOT NULL,
+  "group_id" TEXT NOT NULL,
+  "permission" VARCHAR(4) NOT NULL,
+  PRIMARY KEY ("catalog_entry_id", "group_id"),
+  FOREIGN KEY ("catalog_entry_id") REFERENCES "catalog_agents" ("id"),
+  FOREIGN KEY ("group_id") REFERENCES "kit_groups" ("group_id"),
+  CHECK (permission IN ('read', 'use'))
+);
+
+CREATE INDEX "idx_agent_group_grants_group" ON "kit_agent_group_grants" ("group_id", "catalog_entry_id");
+
+CREATE TABLE "kit_agent_member_grants" (
+  "catalog_entry_id" TEXT NOT NULL,
+  "member_id" TEXT NOT NULL,
+  "permission" VARCHAR(4) NOT NULL,
+  PRIMARY KEY ("catalog_entry_id", "member_id"),
+  FOREIGN KEY ("catalog_entry_id") REFERENCES "catalog_agents" ("id"),
+  FOREIGN KEY ("member_id") REFERENCES "kit_members" ("member_id"),
+  CHECK (permission IN ('read', 'use'))
+);
+
+CREATE INDEX "idx_agent_member_grants_member" ON "kit_agent_member_grants" ("member_id", "catalog_entry_id");
 
 CREATE TABLE "kit_audit" (
   "id" INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -59,6 +107,16 @@ CREATE TABLE "kit_branding_logo" (
   CHECK (id = 1)
 );
 
+CREATE TABLE "kit_group_members" (
+  "group_id" TEXT NOT NULL,
+  "member_id" TEXT NOT NULL,
+  PRIMARY KEY ("group_id", "member_id"),
+  FOREIGN KEY ("member_id") REFERENCES "kit_members" ("member_id"),
+  FOREIGN KEY ("group_id") REFERENCES "kit_groups" ("group_id")
+);
+
+CREATE INDEX "idx_group_members_member" ON "kit_group_members" ("member_id", "group_id");
+
 CREATE TABLE "kit_groups" (
   "group_id" TEXT,
   "name" TEXT NOT NULL,
@@ -77,6 +135,10 @@ CREATE TABLE "kit_member_sessions" (
   "member_id" TEXT NOT NULL,
   "created_at" TEXT NOT NULL,
   "expires_at" TEXT NOT NULL,
+  "login_method" TEXT,
+  "transport" TEXT,
+  "oidc_subject_key" TEXT,
+  "oidc_bound_at" TEXT,
   PRIMARY KEY ("token_hash")
 );
 
@@ -84,33 +146,52 @@ CREATE INDEX "idx_member_sessions_expiry" ON "kit_member_sessions" ("expires_at"
 
 CREATE INDEX "idx_member_sessions_member" ON "kit_member_sessions" ("member_id");
 
+CREATE INDEX "idx_member_sessions_oidc" ON "kit_member_sessions" ("oidc_subject_key");
+
 CREATE TABLE "kit_members" (
   "member_id" TEXT,
+  "type" VARCHAR(16) NOT NULL DEFAULT 'member',
   "username" TEXT COLLATE NOCASE NOT NULL,
   "display_name" TEXT NOT NULL,
   "email" TEXT,
   "auth_type" TEXT NOT NULL,
   "status" TEXT NOT NULL,
-  "password_hash" TEXT NOT NULL,
+  "password_hash" TEXT,
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   PRIMARY KEY ("member_id"),
-  UNIQUE ("username"),
-  CHECK (auth_type = 'local'),
-  CHECK (status = 'active')
+  UNIQUE ("member_id", "type"),
+  UNIQUE ("type", "username"),
+  CHECK ((auth_type = 'local' AND password_hash IS NOT NULL) OR (auth_type = 'oidc' AND password_hash IS NULL)),
+  CHECK (status = 'active'),
+  CHECK (type IN ('member', 'admin'))
 );
 
 CREATE INDEX "idx_members_created" ON "kit_members" ("created_at", "member_id");
 
+CREATE TABLE "kit_oidc_login_flows" (
+  "flow_hash" VARCHAR(64) NOT NULL,
+  "redirect_uri" TEXT NOT NULL,
+  "stage" TEXT NOT NULL,
+  "expires_at" TEXT NOT NULL,
+  "proof_json" TEXT,
+  PRIMARY KEY ("flow_hash")
+);
+
+CREATE INDEX "idx_oidc_login_flows_expiry" ON "kit_oidc_login_flows" ("expires_at");
+
 CREATE TABLE "kit_oidc_member_bindings" (
   "subject_key" TEXT NOT NULL,
+  "type" VARCHAR(16) NOT NULL DEFAULT 'member',
   "issuer_key" TEXT NOT NULL,
-  "member_id" TEXT NOT NULL,
+  "member_id" TEXT,
   "subject" TEXT NOT NULL,
   "bound_at" TEXT NOT NULL,
-  PRIMARY KEY ("subject_key"),
+  "onboarding_token_hash" TEXT,
+  PRIMARY KEY ("subject_key", "type"),
   UNIQUE ("issuer_key", "member_id"),
-  FOREIGN KEY ("member_id") REFERENCES "kit_members" ("member_id")
+  FOREIGN KEY ("member_id", "type") REFERENCES "kit_members" ("member_id", "type"),
+  CHECK (type IN ('member', 'admin'))
 );
 
 CREATE TABLE "kit_oidc_token_revocations" (
@@ -120,16 +201,6 @@ CREATE TABLE "kit_oidc_token_revocations" (
 );
 
 CREATE INDEX "idx_oidc_token_revocations_expiry" ON "kit_oidc_token_revocations" ("expires_at");
-
-CREATE TABLE "kit_group_members" (
-  "group_id" TEXT NOT NULL,
-  "member_id" TEXT NOT NULL,
-  PRIMARY KEY ("group_id", "member_id"),
-  FOREIGN KEY ("member_id") REFERENCES "kit_members" ("member_id"),
-  FOREIGN KEY ("group_id") REFERENCES "kit_groups" ("group_id")
-);
-
-CREATE INDEX "idx_group_members_member" ON "kit_group_members" ("member_id", "group_id");
 
 CREATE TABLE "kit_operations" (
   "operation_id" TEXT,
@@ -155,6 +226,17 @@ CREATE TABLE "kit_preset_packs" (
   PRIMARY KEY ("preset_pack_id")
 );
 
+CREATE TABLE "kit_resource_draft_documents" (
+  "draft_id" TEXT,
+  "revision" INTEGER NOT NULL DEFAULT 1,
+  "yaml" TEXT NOT NULL,
+  "assets_json" TEXT NOT NULL DEFAULT '[]',
+  "sdk_state_json" TEXT NOT NULL DEFAULT '{"resources":[]}',
+  "proof_json" TEXT,
+  PRIMARY KEY ("draft_id"),
+  FOREIGN KEY ("draft_id") REFERENCES "kit_resource_drafts" ("draft_id") ON DELETE CASCADE
+);
+
 CREATE TABLE "kit_resource_drafts" (
   "draft_id" TEXT,
   "owner" TEXT NOT NULL,
@@ -167,6 +249,7 @@ CREATE TABLE "kit_resource_drafts" (
   "created_at" TEXT NOT NULL,
   "updated_at" TEXT NOT NULL,
   "cleanup_key_hash" TEXT,
+  "cleanup_handoff_pending" INTEGER NOT NULL DEFAULT 0,
   "engine" TEXT NOT NULL DEFAULT 'directory',
   PRIMARY KEY ("draft_id"),
   CHECK (status IN ('draft','publishing','published','failed')),
@@ -174,17 +257,6 @@ CREATE TABLE "kit_resource_drafts" (
 );
 
 CREATE UNIQUE INDEX "idx_resource_drafts_active_owner" ON "kit_resource_drafts" ("owner") WHERE phase IN ('editable', 'executing') OR cleanup_pending = 1;
-
-CREATE TABLE "kit_resource_draft_documents" (
-  "draft_id" TEXT,
-  "revision" INTEGER NOT NULL DEFAULT 1,
-  "yaml" TEXT NOT NULL,
-  "assets_json" TEXT NOT NULL DEFAULT '[]',
-  "sdk_state_json" TEXT NOT NULL DEFAULT '{"resources":[]}',
-  "proof_json" TEXT,
-  PRIMARY KEY ("draft_id"),
-  FOREIGN KEY ("draft_id") REFERENCES "kit_resource_drafts" ("draft_id") ON DELETE CASCADE
-);
 
 CREATE TABLE "kit_retired_directory_drafts" (
   "draft_id" TEXT,
@@ -201,6 +273,32 @@ CREATE TABLE "kit_session_deletions" (
   "updated_at" TEXT NOT NULL,
   PRIMARY KEY ("session_id")
 );
+
+CREATE TABLE "kit_session_message_jobs" (
+  "job_id" TEXT,
+  "webhook_id" TEXT NOT NULL,
+  "session_id" TEXT NOT NULL,
+  "trigger_type" TEXT NOT NULL,
+  "status" TEXT NOT NULL,
+  "attempts" INTEGER NOT NULL DEFAULT 0,
+  "available_at" TEXT NOT NULL,
+  "lease_until" TEXT,
+  "generation" INTEGER NOT NULL DEFAULT 0,
+  "merged_into_job_id" TEXT,
+  "page_token" TEXT,
+  "pages_written" INTEGER NOT NULL DEFAULT 0,
+  "stored_bytes" INTEGER NOT NULL DEFAULT 0,
+  "error_code" TEXT,
+  "created_at" TEXT NOT NULL,
+  "updated_at" TEXT NOT NULL,
+  PRIMARY KEY ("job_id"),
+  UNIQUE ("webhook_id"),
+  CHECK (status IN ('queued', 'running', 'succeeded', 'failed', 'skipped', 'merged'))
+);
+
+CREATE INDEX "idx_session_message_jobs_due" ON "kit_session_message_jobs" ("status", "available_at", "created_at");
+
+CREATE INDEX "idx_session_message_jobs_session" ON "kit_session_message_jobs" ("session_id", "status");
 
 CREATE TABLE "kit_session_usage" (
   "session_id" TEXT,
@@ -225,6 +323,8 @@ CREATE TABLE "kit_session_usage" (
   PRIMARY KEY ("session_id")
 );
 
+CREATE INDEX "idx_session_usage_entry" ON "kit_session_usage" ("catalog_entry_id");
+
 CREATE INDEX "idx_session_usage_member" ON "kit_session_usage" ("member_id", "agent_slug", "created_at", "session_id");
 
 CREATE TABLE "kit_sessions" (
@@ -241,6 +341,9 @@ CREATE TABLE "kit_sessions" (
   "status" TEXT,
   "created_at" TEXT NOT NULL,
   "last_event_at" TEXT,
+  "idle_epoch" TEXT,
+  "messages_synced_epoch" TEXT,
+  "messages_synced_event_id" TEXT,
   "files_json" TEXT,
   "debug_source" TEXT,
   "remote_environment_id" TEXT,
@@ -258,23 +361,9 @@ CREATE TABLE "kit_sessions" (
 
 CREATE INDEX "idx_debug_sessions_project" ON "kit_sessions" ("purpose", "subject_id", "project_name", "agent_key", "created_at");
 
+CREATE INDEX "idx_sessions_entry" ON "kit_sessions" ("catalog_entry_id");
+
 CREATE INDEX "idx_sessions_subject" ON "kit_sessions" ("purpose", "subject_id", "created_at");
-
-CREATE TABLE "kit_templates" (
-  "template_id" TEXT,
-  "name" TEXT NOT NULL,
-  "remote_agent_id" TEXT NOT NULL,
-  "remote_agent_name" TEXT NOT NULL,
-  "config_json" TEXT NOT NULL,
-  "created_at" TEXT NOT NULL,
-  "version" INTEGER NOT NULL DEFAULT 1,
-  "updated_at" TEXT NOT NULL DEFAULT '',
-  "deleted_at" TEXT,
-  PRIMARY KEY ("template_id"),
-  CHECK (version > 0)
-);
-
-CREATE INDEX "idx_templates_created" ON "kit_templates" ("created_at", "template_id");
 
 CREATE TABLE "kit_template_listings" (
   "template_id" TEXT,
@@ -294,6 +383,24 @@ CREATE TABLE "kit_template_versions" (
   FOREIGN KEY ("template_id") REFERENCES "kit_templates" ("template_id") ON DELETE CASCADE,
   CHECK (version > 0)
 );
+
+CREATE TABLE "kit_templates" (
+  "template_id" TEXT,
+  "name" TEXT NOT NULL,
+  "remote_agent_id" TEXT NOT NULL,
+  "remote_agent_name" TEXT NOT NULL,
+  "config_json" TEXT NOT NULL,
+  "created_at" TEXT NOT NULL,
+  "version" INTEGER NOT NULL DEFAULT 1,
+  "updated_at" TEXT NOT NULL DEFAULT '',
+  "deleted_at" TEXT,
+  PRIMARY KEY ("template_id"),
+  CHECK (version > 0)
+);
+
+CREATE UNIQUE INDEX "idx_kit_templates_name_active" ON "kit_templates" ("name") WHERE deleted_at IS NULL;
+
+CREATE INDEX "idx_templates_created" ON "kit_templates" ("created_at", "template_id");
 
 CREATE TABLE "kit_uploaded_files" (
   "file_id" TEXT,
@@ -492,61 +599,3 @@ CREATE UNIQUE INDEX "idx_usage_turns_idempotency" ON "usage_turns" ("session_id"
 CREATE INDEX "idx_usage_turns_month_agent" ON "usage_turns" ("month", "agent_slug");
 
 CREATE INDEX "idx_usage_turns_subject_month" ON "usage_turns" ("subject_id", "month");
-
-CREATE UNIQUE INDEX "idx_catalog_agents_slug_active" ON "catalog_agents" ("slug") WHERE deleted_at IS NULL;
-
-CREATE UNIQUE INDEX "idx_kit_templates_name_active" ON "kit_templates" ("name") WHERE deleted_at IS NULL;
-
-CREATE INDEX "idx_sessions_entry" ON "kit_sessions" ("catalog_entry_id");
-
-CREATE INDEX "idx_session_usage_entry" ON "kit_session_usage" ("catalog_entry_id");
-
-CREATE TABLE "kit_session_message_jobs" (
-  "job_id" TEXT,
-  "webhook_id" TEXT NOT NULL,
-  "session_id" TEXT NOT NULL,
-  "trigger_type" TEXT NOT NULL,
-  "status" TEXT NOT NULL,
-  "attempts" INTEGER NOT NULL DEFAULT 0,
-  "available_at" TEXT NOT NULL,
-  "lease_until" TEXT,
-  "generation" INTEGER NOT NULL DEFAULT 0,
-  "merged_into_job_id" TEXT,
-  "page_token" TEXT,
-  "pages_written" INTEGER NOT NULL DEFAULT 0,
-  "stored_bytes" INTEGER NOT NULL DEFAULT 0,
-  "error_code" TEXT,
-  "created_at" TEXT NOT NULL,
-  "updated_at" TEXT NOT NULL,
-  PRIMARY KEY ("job_id"),
-  UNIQUE ("webhook_id"),
-  CHECK (status IN ('queued', 'running', 'succeeded', 'failed', 'skipped', 'merged'))
-);
-
-CREATE INDEX "idx_session_message_jobs_due" ON "kit_session_message_jobs" ("status", "available_at", "created_at");
-
-CREATE INDEX "idx_session_message_jobs_session" ON "kit_session_message_jobs" ("session_id", "status");
-
-CREATE TABLE "kit_session_messages" (
-  "session_id" TEXT NOT NULL,
-  "event_id" TEXT NOT NULL,
-  "object" TEXT NOT NULL,
-  "status" TEXT NOT NULL,
-  "role" TEXT NOT NULL,
-  "type" TEXT NOT NULL,
-  "created_at" TEXT NOT NULL,
-  "is_error" INTEGER,
-  "content_json" TEXT NOT NULL,
-  "metadata_json" TEXT,
-  "subject_id" TEXT NOT NULL,
-  "purpose" TEXT NOT NULL,
-  "stored_bytes" INTEGER NOT NULL,
-  "last_job_id" TEXT NOT NULL,
-  "synced_at" TEXT NOT NULL,
-  PRIMARY KEY ("session_id", "event_id"),
-  CHECK (purpose IN ('experience', 'admin_debug'))
-);
-
-CREATE INDEX "idx_session_messages_created" ON "kit_session_messages" ("session_id", "created_at");
-
-CREATE INDEX "idx_session_messages_subject" ON "kit_session_messages" ("subject_id");

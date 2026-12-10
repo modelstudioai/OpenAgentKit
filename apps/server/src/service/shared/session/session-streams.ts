@@ -171,8 +171,16 @@ class SessionSubscription {
 }
 
 export interface SessionStreamsOptions {
-	/** 非线程 session_status 归一后的回调（running/requires_action/failed/idle）：live 事件逐条触发，水合后按历史终态触发一次。 */
-	onStatus?: (sessionId: string, status: string) => void;
+	/**
+	 * 非线程 session_status 归一后的回调（running/requires_action/failed/idle）。
+	 * live 事件逐条触发，水合后按历史终态触发一次。
+	 * settled 只在实时事件把本回合从 running 带离时为 true，水合不封存代号。
+	 */
+	onStatus?: (sessionId: string, status: string, settled: boolean) => void;
+	/** 仅实时帧把主会话从 running 带到 idle 或 failed。水合、审批挂起和 not_found 不调用。 */
+	onLiveSettled?: (sessionId: string, status: "idle" | "failed") => void;
+	/** 仅实时帧把主会话标成删除或终止。打开时 getSession 已经是删除态不调用。 */
+	onSessionRemoved?: (sessionId: string) => void;
 }
 
 /** 一个 Session 一条持久上游连接；消费者退出时释放，断流不伪造业务完成。 */
@@ -271,7 +279,8 @@ export class SessionStreams {
 			// Provider 明确返回会话不存在：索引里的 running 再也等不到终态，回正为 idle 免得侧栏常驻运行标记。
 			if (error instanceof KitError && error.code === "not_found") {
 				this.turns.delete(pump.sessionId);
-				this.options.onStatus?.(pump.sessionId, "idle");
+				// settled=true 封存代号，但不走 onLiveSettled，故不入队。
+				this.options.onStatus?.(pump.sessionId, "idle", true);
 			}
 			this.fail(pump, error);
 		}
@@ -303,10 +312,13 @@ export class SessionStreams {
 
 	private acceptEvent(pump: SessionPump, event: SessionEvent) {
 		const isMainStatus = event.type === "session_status" && !threadIdOf(event);
-		if (isMainStatus && isSessionRemovedStatus(sessionStatusOf(event))) pump.terminal = true;
+		const removed = isMainStatus && isSessionRemovedStatus(sessionStatusOf(event));
+		const becameRemoved = removed && !pump.terminal;
+		if (removed) pump.terminal = true;
 		this.buffers.append(pump.sessionId, event);
 		pump.journal.append(event);
-		if (isMainStatus || this.turns.has(pump.sessionId)) this.project(pump);
+		if (becameRemoved) this.options.onSessionRemoved?.(pump.sessionId);
+		if (isMainStatus || this.turns.has(pump.sessionId)) this.project(pump, false, true);
 	}
 
 	private fail(pump: SessionPump, error: unknown) {
@@ -346,19 +358,24 @@ export class SessionStreams {
 				snapshots.map(({ event }) => event),
 			);
 			pump.hydrated = true;
-			this.project(pump, this.buffers.get(sessionId)?.latestStatus !== undefined);
+			this.project(pump, this.buffers.get(sessionId)?.latestStatus !== undefined, false);
 		} finally {
 			unsubscribe();
 		}
 	}
 
-	private project(pump: SessionPump, force = false) {
+	private project(pump: SessionPump, force = false, live = false) {
 		const { sessionId } = pump;
 		const projected = this.runtime.project(this.buffers.ensure(sessionId), this.turns.get(sessionId));
 		if (projected.finished) this.turns.delete(sessionId);
-		const changed = pump.lastStatus !== projected.status;
+		const previous = pump.lastStatus;
+		const changed = previous !== projected.status;
 		pump.lastStatus = projected.status;
-		if ((changed || force) && !pump.terminal) this.options.onStatus?.(sessionId, projected.status);
+		const settled = live && previous === "running" && projected.status !== "running";
+		if ((changed || force) && !pump.terminal) this.options.onStatus?.(sessionId, projected.status, settled);
+		if (!pump.terminal && settled && (projected.status === "idle" || projected.status === "failed")) {
+			this.options.onLiveSettled?.(sessionId, projected.status);
+		}
 	}
 
 	private dispose(pump: SessionPump) {
