@@ -20,13 +20,13 @@
 
 ```bash
 pnpm install
-pnpm dev console          # http://localhost:5174
+pnpm start:dev console    # http://localhost:5174
 ```
 
 或启动完整环境：
 
 ```bash
-pnpm dev                  # server + web + console + storybook
+pnpm start:dev            # server + web + console
 ```
 
 管理端使用 `ADMIN_TOKEN` 登录。本地开发令牌在仓库根 `.env.development`；`pnpm start:dev` 首次引导会写入随机令牌。

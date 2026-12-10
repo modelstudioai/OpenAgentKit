@@ -249,21 +249,20 @@ Mock 无需百炼凭据；真实百炼需输入 API Key（不回显），再选�
 默认 Mock 数据位于 `.scratch/local-demo/data`，真实百炼数据位于仓库根 `.data`。
 
 已有 `.env.development` 时直接复用，不重新选择模式、不替换令牌或补写字段。若只有旧 `.env`，
-`pnpm start:dev` 或 `pnpm dev` 会在启动前把它的原始内容复制到缺失的 `.env.development` 和
+`pnpm start:dev` 会在启动前把它的原始内容复制到缺失的 `.env.development` 和
 `.env.production`，不覆盖已有模式文件，也不删除 `.env`。`pnpm start` 不执行这次复制；没有
 `.env.production` 时直接退出。复制后，开发和生产分别只加载各自的模式文件作为 dotenv 来源。
 模式文件中的非空值覆盖 shell 同名变量。填入 Workspace ID 或 Base URL 后，另一地址字段的显式空值
 也会覆盖 shell 继承值。启动日志只打印被覆盖的变量名和被创建的文件名。
 
-开发时可用 `pnpm dev` 启动 server、web、web-vue 与 console；文档站用 `pnpm dev storybook`
-单独启动。服务端和体验页已经在跑时，用 `pnpm dev:desktop` 只开桌面窗口。也可用
-`pnpm start:dev server web` / `pnpm dev server web` 只启动指定目标。
+用 `pnpm start:dev server web` 可只启动 Server 和体验页；Vue 体验页和 Server 用 `pnpm start:dev server web-vue` 启动。
+文档站用 `pnpm start:dev storybook` 单独启动。服务端和体验页已经在跑时，用 `pnpm dev:desktop` 只开桌面窗口。
 `pnpm start` 不接受这些目标，只启动已构建的服务端。
 `pnpm setup` 可选，仅用于启用仓库 Git hooks。
 
 ### 项目配置 `kit.config.ts`
 
-仓库根目录默认提供 `kit.config.ts`。`pnpm start:dev` 和 `pnpm dev` 在文件缺失时创建默认配置，已有文件直接复用。
+仓库根目录默认提供 `kit.config.ts`。`pnpm start:dev` 在文件缺失时创建默认配置，已有文件直接复用。
 用 `defaults` 放公共值，用 `development` 和 `production` 放按环境覆盖的字段。
 启动命令按 `KIT_ENV` 选环境段。优先级从低到高为内置默认值、`defaults`、当前环境段、有效环境变量。
 已有 `.env.development`、`.env.production` 与平台环境继续可用。要使用文件里的值，需移除环境中的同名覆盖。
@@ -302,7 +301,7 @@ export default {
 生成的 `.env.development` 包含管理员令牌和引导中填写的值，项目配置已提供的字段继续由项目文件读取。
 已有模式文件原样复用。凭据及部署连接参数从模式文件或平台环境注入。
 
-macOS 或 Linux 上，干净的 checkout 安装依赖后可直接执行 `pnpm dev server`。
+macOS 或 Linux 上，安装依赖后运行 `pnpm start:dev server`。
 开发入口会自动准备本地 Keycloak，创建 `kit` Realm 与 `kit-web` 客户端。体验页同时提供成员账号密码和企业登录。
 首次启动需要访问 GitHub 下载发行包，重启会复用本地数据。详见[开发时联动启动](./apps/server/README.md#开发时联动启动)。
 
@@ -347,7 +346,7 @@ GitHub 上没有这份文件，发布读取仓库变量 `KIT_DESKTOP_SERVER_URL`
 从管理端创建或导入配置，无需本地目录型示例工程：
 
 ```bash
-pnpm dev server web console
+pnpm start:dev
 ```
 
 1. 打开[管理端](http://localhost:5174)，使用 `.env.development` 的 `ADMIN_TOKEN` 登录，进入「创建智能体」，

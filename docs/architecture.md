@@ -16,10 +16,10 @@ preload 写入构建时的 `KIT_DESKTOP_SERVER_URL`。开发窗口读取仓库�
 打安装包只读取仓库根 `.env.production`。文件不存在时才接受环境变量。未设置时连接 `http://127.0.0.1:8787`，不回落到另一份文件。
 GitHub 发布没有这份被忽略的生产文件，读取仓库变量 `KIT_DESKTOP_SERVER_URL`。变量为空时安装包连接 `http://127.0.0.1:8787`，发布继续。
 服务端和管理端不进安装包。安装包为 Windows x64 exe、Mac Intel dmg 和 Mac M 系列 dmg。
-默认 `pnpm dev` 不启动桌面壳。服务端和体验页已在跑时，用 `pnpm dev:desktop` 只开窗口。
+服务端和体验页已在跑时，用 `pnpm dev:desktop` 只开窗口。
 macOS 上这条命令会先补齐缺失的 Electron 二进制，再给没有签名的开发用 Electron 做临时 ad-hoc 签名，否则系统会立刻杀掉窗口。
 企业登录的授权和回跳留在发起登录的窗口，授权页可以返回体验页。HTTP 302 回到体验页后结束本轮授权。普通 http(s) 外链交给系统浏览器，其他协议拒绝。PDF 和图片在沙箱窗口里预览。安装包的企业登录回跳和 Web Origin 登记 `http://127.0.0.1:47321`。
-一起启动用 `pnpm dev server web desktop`。根目录 `pnpm build` 不编译桌面壳，编译桌面壳用
+一起启动用 `pnpm start:dev server web desktop`。根目录 `pnpm build` 不编译桌面壳，编译桌面壳用
 `pnpm build:desktop`。决定见 ADR-0033。
 
 本地 `pnpm start:dev` 由 `scripts/start.mjs` 提供首次配置引导。`.env.development` 与旧 `.env` 都不存在时，
@@ -30,8 +30,8 @@ macOS 上这条命令会先补齐缺失的 Electron 二进制，再给没有签�
 也不删除 `.env`。复制完成后，开发和生产分别从 `.env.development` 与 `.env.production` 取环境值。
 引导取消时不会创建 `.env.development`，独占创建防止并发覆盖。Mock 与真实百炼的默认数据目录分别是
 `.scratch/local-demo/data` 与 `.data`。配置完成后接续 `scripts/dev.mjs`。`pnpm start:dev` 默认启动
-server、web、console；`pnpm dev` 默认再包含 web-vue。也可传入指定目标；文档站用 `pnpm dev storybook`
-单独启动。两者都在启动应用前构建其工作区依赖。
+server、web、console。可显式指定目标，例如 `pnpm start:dev server web-vue` 或 `pnpm start:dev storybook`。
+开发编排在启动应用前构建其工作区依赖。
 `pnpm start` 进入同一个 `scripts/start.mjs`，由 `KIT_ENV=production` 走生产分支：不引导，要求
 `.env.production` 已经存在，不从旧 `.env` 复制。构建 `@openagentpack/kit-server` 后运行该包的生产入口。
 不启动 Vite、源码 watch 或本地 Keycloak。生产启动不接受开发目标参数。
@@ -40,9 +40,9 @@ Node 启动器读取其默认导出，按字段合并 `defaults` 和当前环境
 再用既有规则解析的环境变量覆盖。旧模式文件优先于项目配置，内置的网关、登录、数据库和端口默认值继续适用。
 配置加载在开发入口准备 Keycloak 之前完成，合并结果也用于 Server 配置和 Vite 开发代理。
 
-启动器用 `node:util.parseEnv` 解析当前模式文件。`pnpm dev` 与 `pnpm start:dev` 使用 development，`pnpm start`
+启动器用 `node:util.parseEnv` 解析当前模式文件。`pnpm start:dev` 使用 development，`pnpm start`
 使用 production。这两条 start 命令在根 `package.json` 用 cross-env 写入 `KIT_ENV`。直接运行
-`scripts/start.mjs` 且未设置 `KIT_ENV` 时退出。`pnpm dev` 以及服务端开发脚本在 `KIT_ENV` 不是
+`scripts/start.mjs` 且未设置 `KIT_ENV` 时退出。`pnpm dev:desktop` 和服务端包级开发脚本在显式设置的 `KIT_ENV` 不是
 development 时退出。其他值在启动前失败。文件选择不看 `NODE_ENV`。非空值覆盖 shell 同名变量。
 `BAILIAN_BASE_URL` 与 `BAILIAN_WORKSPACE_ID` 中一项已配置地址时，另一项的显式空值也覆盖 shell。
 相对 `KIT_DATA_DIR` 与 `KIT_EVAL_WORKSPACES` 只相对仓库根解析一次，绝对路径使用 `path.isAbsolute` 判断。

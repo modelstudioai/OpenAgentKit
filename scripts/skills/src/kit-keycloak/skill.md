@@ -27,8 +27,8 @@ Kit Server 默认同时开放企业登录和 Kit 成员密码登录。在 `.env.
 
 ## 本地联动启动
 
-macOS 或 Linux 上，安装项目依赖后在仓库根目录运行 `pnpm dev server`。
-需要同时打开体验页和 Console 时运行 `pnpm dev`。公开客户端省略 `KIT_OIDC_ISSUER` 时，
+macOS 或 Linux 上，安装项目依赖后在仓库根目录运行 `pnpm start:dev server`。
+需要同时打开体验页和 Console 时运行 `pnpm start:dev`。公开客户端省略 `KIT_OIDC_ISSUER` 时，
 开发脚本会自动准备本地 Keycloak，
 创建或复用 `kit` Realm 和 `kit-web` 客户端。默认 issuer 为
 `http://127.0.0.1:8180/realms/kit`，API 受众为 `kit-api`。

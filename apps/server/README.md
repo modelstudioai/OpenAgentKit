@@ -29,10 +29,10 @@ OpenAgentKit 服务端使用 NestJS 12.6.0 与 Express Adapter，向体验页提
 
 ```bash
 pnpm install
-pnpm dev server
+pnpm start:dev server
 ```
 
-需要生成随机 Kit 管理员令牌或接入真实百炼时，可以用 `pnpm start:dev server` 引导创建 `.env.development`。
+首次运行可按引导创建 `.env.development`、生成随机 Kit 管理员令牌和配置百炼接入。
 已有 `.env.development` 或旧 `.env` 会原样复用。`pnpm start:dev` 同时启动 Server、体验页与管理端。
 
 从仓库根目录启动已构建的服务端：
@@ -49,8 +49,8 @@ pnpm --filter @openagentpack/kit-server build
 node apps/server/dist/bin.js
 ```
 
-`pnpm dev`、`pnpm start:dev` 与单独的 `pnpm --filter ... dev` 都读取仓库根 `.env.development`。
-`pnpm dev` 和 filter 开发脚本在 `KIT_ENV` 不是 development 时退出。`pnpm start:dev` 由 cross-env 写成 development。
+`pnpm start:dev` 与单独的 `pnpm --filter @openagentpack/kit-server dev` 都读取仓库根 `.env.development`。
+`pnpm start:dev` 由 cross-env 设置 `KIT_ENV=development`。包级开发脚本遇到显式设置的其他模式时会退出。
 `pnpm start`、`node apps/server/dist/bin.js` 与 `pnpm --filter @openagentpack/kit-server start` 读取 `.env.production`。
 这三条生产入口不跟随壳层 `KIT_ENV`，也不复制旧 `.env`。读到的配置传给 `loadConfig`，不写回 `process.env`。
 只有入口位于仓库 `apps/server/` 时才读取模式文件，因此 checkout 里的发行包副本不会用到仓库的 `.env.production`。
@@ -326,7 +326,7 @@ KIT_DATABASE_URL=postgresql://kit_user:password@127.0.0.1:5432/kit
 declare remark: string | null;
 ```
 
-从仓库根目录运行 `pnpm dev server`。开发服务在启动和 Entity 文件保存后检查结构差异。上例的可空列会自动生成一个新版本并写入迁移清单，然后服务启动，在配置的开发库上应用该版本。相同结构再次保存或重启会沿用已登记的版本。新增表时，在 `src/entity/tables/index.ts` 登记实体类。
+从仓库根目录运行 `pnpm start:dev server`。开发服务在启动和 Entity 文件保存后检查结构差异。上例的可空列会自动生成一个新版本并写入迁移清单，然后服务启动，在配置的开发库上应用该版本。相同结构再次保存或重启会沿用已登记的版本。新增表时，在 `src/entity/tables/index.ts` 登记实体类。
 
 提交前审核三库的升级步骤，将 Entity、迁移清单、版本快照和需要的显式步骤一起提交。可以运行以下命令校验这些文件。
 

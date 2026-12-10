@@ -36,7 +36,7 @@ pnpm kit:add chat --dir /path/to/my-agent-app
 
 ## 部署
 
-- 本地：`pnpm dev`（文档站用 `pnpm dev storybook`）。生产先 `pnpm build`，再静态托管
+- 本地开发用 `pnpm start:dev`，文档站用 `pnpm start:dev storybook`。生产先 `pnpm build`，再静态托管
   `apps/web/dist`、`apps/console/dist`、`apps/storybook/out`。
 - 服务端：仓库内执行 `node apps/server/dist/bin.js` 时读取 `.env.production`，不跟随 shell 的 `KIT_ENV`，
   也不把文件配置写回进程环境。`ADMIN_TOKEN=change-me` 时退出。放在仓库其他目录的发行包只使用平台注入的环境。

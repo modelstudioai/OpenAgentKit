@@ -71,7 +71,7 @@ export default defineConfig({
 				KIT_CORS_ORIGINS: "http://localhost:5173,http://localhost:5174,http://127.0.0.1:*",
 			},
 		},
-		{ command: "pnpm dev", url: "http://localhost:5173", timeout: 60_000, reuseExistingServer: false },
+		{ command: "pnpm --filter web dev", url: "http://localhost:5173", timeout: 60_000, reuseExistingServer: false },
 		{
 			command: "pnpm --filter console dev",
 			url: "http://localhost:5174",

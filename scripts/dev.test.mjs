@@ -284,10 +284,12 @@ test("模式文件已存在时，dev 读取 development，不复制也不采用 
 	assert.ok(!result.stdout.includes("from-dev"));
 });
 
-test("根脚本用 cross-env 写入 KIT_ENV", () => {
+test("根开发入口使用 start:dev，保留桌面开发脚本", () => {
 	const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 	assert.equal(pkg.scripts.start, "cross-env KIT_ENV=production node scripts/start.mjs");
 	assert.equal(pkg.scripts["start:dev"], "cross-env KIT_ENV=development node scripts/start.mjs");
+	assert.equal(pkg.scripts.dev, undefined);
+	assert.equal(pkg.scripts["dev:desktop"], "node scripts/dev.mjs desktop");
 });
 
 test("生产入口只构建和启动 Server，使用生产项目配置及 .env.production", (t) => {
@@ -396,7 +398,7 @@ test("未设置 KIT_ENV 时不引导也不构建", (t) => {
 	assert.deepEqual(result.trace, []);
 });
 
-test("pnpm dev 拒绝 production，不复制也不启动", (t) => {
+test("开发编排拒绝 production，不复制也不启动", (t) => {
 	const legacy = "ADMIN_TOKEN=from-legacy\n";
 	const result = runDev(t, [], { envContent: legacy, inheritedEnv: { KIT_ENV: "production" } });
 	assert.equal(result.status, 1);

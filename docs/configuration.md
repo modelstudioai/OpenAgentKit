@@ -1,7 +1,7 @@
 # 配置文件
 
 模板是 [`.env.example`](../.env.example)，启动和打包都不读它。真实文件不提交。
-开发命令只读 `.env.development`：`pnpm dev`、`pnpm start:dev`、桌面开发窗口。`pnpm start:dev` 在文件不存在时会生成。
+开发环境文件是 `.env.development`。`pnpm start:dev` 在没有现有配置时引导生成该文件，桌面开发窗口也读取它。
 生产命令只读 `.env.production`：`pnpm start`、服务端生产入口、桌面安装包构建。这份文件需要从模板复制，不会自动生成。
 文件里的非空值覆盖 shell 同名变量。桌面壳不读 `KIT_PUBLIC_BASE_URL`。
 员工端默认同时提供 Kit 成员密码和 Keycloak 企业登录。启用企业登录的独立服务须同时配置
