@@ -150,8 +150,15 @@ export function loadLocalEnv({
 	const local = present ? parseEnv(readFileSync(file, "utf8")) : {};
 	// 模式由启动器选定。文件里的 KIT_ENV 不参与覆盖，避免子进程和实际读取的文件不一致。
 	delete local.KIT_ENV;
-	const { env: effectiveEnv, overridden } = applyLocalEnv(source, local);
-	const env = { ...project, ...effectiveEnv };
+	// 项目字段只接受非空的模式文件和平台覆盖。
+	const projectDefaults = Object.entries(project);
+	for (const [key] of projectDefaults) {
+		if (!local[key]?.trim()) delete local[key];
+	}
+	const { env, overridden } = applyLocalEnv(source, local);
+	for (const [key, value] of projectDefaults) {
+		if (!env[key]?.trim()) env[key] = value;
+	}
 	// 按来源选开关，避免项目默认值盖掉旧 env 中的开关，或 shell 新键盖掉模式文件的旧键。
 	const sso = readSsoSetting(local) || readSsoSetting(source) || project.KIT_SSO_ENABLED;
 	if (sso) env.KIT_SSO_ENABLED = sso;

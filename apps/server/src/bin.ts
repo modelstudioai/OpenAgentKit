@@ -36,7 +36,11 @@ async function loadMonorepoEnv(): Promise<NodeJS.ProcessEnv> {
 	}
 }
 
-const config = loadConfig(await loadMonorepoEnv());
+const env = await loadMonorepoEnv();
+const config = loadConfig(env);
+if (env.KIT_ENV?.trim() !== "development" && config.authMode === "member" && config.adminPrincipals.length === 0) {
+	throw new Error("生产环境关闭企业登录时必须配置有效的管理员令牌。请设置 ADMIN_TOKEN 或 KIT_ADMIN_TOKENS。");
+}
 const app = await createApp(config);
 app.enableShutdownHooks(["SIGINT", "SIGTERM"]);
 try {

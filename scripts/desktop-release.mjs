@@ -122,8 +122,13 @@ export function installerNames(version) {
 
 export function releaseNotes({ mode, channel }) {
 	const unsigned = "安装包未签名。";
-	if (mode === "channel") return `Channel \`${channel}\`。${unsigned}`;
-	return unsigned;
+	const installationNote = mode === "channel" ? `Channel \`${channel}\`。${unsigned}` : unsigned;
+	return [
+		installationNote,
+		"### 关闭 SSO 前升级客户端",
+		"只接受 `auth.mode=oidc` 的旧版 React Web / H5 和 Vue 体验页，以及内置这类 React 产物的 Windows 与 macOS 桌面包，在服务端关闭 SSO 后会在登录页初始化时报错。",
+		"升级期间保持 SSO 开启。先升级体验页并安装新版桌面包，确认客户端支持 `auth.mode=member` 后，再设置 `KIT_SSO_ENABLED=false` 并重启 Kit Server。",
+	].join("\n\n");
 }
 
 export const CHECKSUM_FILE = "SHA256SUMS";

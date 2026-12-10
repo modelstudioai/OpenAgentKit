@@ -18,6 +18,15 @@ OpenAgentKit 的首个公开版本，提供搭建百炼 Managed Agent 体验页�
 - **质量**：typecheck、Biome lint、Vitest、Playwright E2E、dependency-cruiser、文档一致性
   与零内网依赖检查。
 
+### 关闭 SSO 前升级客户端
+
+只接受 `auth.mode=oidc` 的旧版 React Web / H5 和 Vue 体验页，以及内置这类 React 产物的 Windows 与 macOS
+桌面包，在服务端关闭 SSO 并返回 `auth.mode=member` 后会在登录页初始化时报错。
+
+升级期间保持 SSO 开启，先发布支持 `member` 的新版体验页，并让桌面用户安装新版桌面包。
+确认仍在使用的客户端已升级后，再设置 `KIT_SSO_ENABLED=false` 并重启 Kit Server。
+[关闭企业登录的升级步骤](./apps/server/README.md#关闭企业登录前升级客户端)
+
 ### 说明
 
 - 包当前以 workspace 方式消费，尚未发布 npm。

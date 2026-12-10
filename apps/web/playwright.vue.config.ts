@@ -5,6 +5,7 @@ import { oidcEnv } from "./e2e/oidc-env.ts";
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const webVueDir = fileURLToPath(new URL("../web-vue", import.meta.url));
 const channel = (process.env.KIT_E2E_CHANNEL || "chrome") as "chrome" | "chromium";
+const backendPort = "8787";
 
 /** Vue 体验页双跑：复用 React 的体验用例，仅替换前端与端口。 */
 export default defineConfig({
@@ -24,7 +25,7 @@ export default defineConfig({
 		{
 			command: "node apps/server/dist/bin.js",
 			cwd: root,
-			url: "http://localhost:8787/healthz",
+			url: `http://localhost:${backendPort}/healthz`,
 			timeout: 30_000,
 			env: {
 				KIT_ENV_FILE: "off",
@@ -35,7 +36,7 @@ export default defineConfig({
 				KIT_RATE_LIMIT_RPS: "100",
 				KIT_RATE_LIMIT_BURST: "200",
 				KIT_DATA_DIR: `${root}/.scratch/web-vue-e2e`,
-				PORT: "8787",
+				PORT: backendPort,
 				KIT_CORS_ORIGINS: "http://localhost:5175",
 			},
 		},
@@ -45,6 +46,7 @@ export default defineConfig({
 			url: "http://localhost:5175",
 			timeout: 60_000,
 			reuseExistingServer: false,
+			env: { PORT: backendPort },
 		},
 	],
 });

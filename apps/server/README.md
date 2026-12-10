@@ -41,7 +41,8 @@ pnpm start:dev server
 pnpm start
 ```
 
-`pnpm start` 读取已有的 `.env.production`。在该文件或进程环境中提供 Keycloak 的 issuer、客户端 ID 和 API audience。
+`pnpm start` 读取已有的 `.env.production`。启用企业登录时，在该文件或进程环境中提供 Keycloak 的
+issuer、客户端 ID 和 API audience。关闭企业登录的生产启动须配置有效的管理员令牌。
 文件不存在时退出，不从旧 `.env` 复制，也不进入开发引导。也可以先构建再直接运行：
 
 ```bash
@@ -180,14 +181,6 @@ Realm 下的 `pushed_authorization_request_endpoint`，用相同的客户端密�
 Keycloak 报客户端认证失败时，核对 Client authentication、客户端 ID、密钥及其轮换时间。
 跨域访问时，在 `KIT_CORS_ORIGINS` 中登记网页来源，并按上表配置 Cookie。
 
-Kit Server 默认同时开放企业登录和 Kit 密码登录。在 `.env.development`、`.env.production` 或部署环境设置
-`KIT_SSO_ENABLED=false` 并重启，即可只使用 Kit 成员密码登录。关闭期间可省略 Keycloak 参数，Console 使用管理员令牌。
-旧变量 `KIT_KEYCLOAK_ENABLED` 继续有效。同一来源有两个值时，优先读取非空的 `KIT_SSO_ENABLED`。
-历史配置 `KIT_AUTH_MODE=member` 沿用当前开关，`anonymous` 会导致启动失败。`KIT_OIDC_PASSWORD_LOGIN` 已退役。
-
-关闭期间，企业认证签发的 Kit 会话无法访问业务接口。成员、企业绑定、历史会话和用量保留。
-已绑定 Kit 账号的员工可用原账号密码查看已有数据。仅 SSO 成员在重新启用原 Realm 后可继续使用已绑定的账号。
-
 Console 成员列表的「绑定状态」列展示各成员在当前 Realm 的绑定情况。
 管理员可在已绑定成员的操作栏点击「解除绑定」，确认后该企业身份的 Kit 访问立即撤销。
 恢复时，管理员核实目标成员和当前 Realm 的 `sub`，调用
@@ -205,6 +198,34 @@ Console 成员列表的「绑定状态」列展示各成员在当前 Realm 的�
 员工退出结束本次 Kit 登录。再次点击「企业登录」时，即使已有 Keycloak SSO 会话也会要求重新验证。
 接入钉钉或飞书时，在 Keycloak 配置上游身份代理并将上游账号关联到已绑定的 Realm 用户，
 Kit 侧继续校验同一 issuer 和 subject。
+
+### 关闭企业登录前升级客户端
+
+Kit Server 默认同时开放企业登录和 Kit 密码登录。关闭企业登录后，`GET /api/config` 返回
+`auth.mode=member` 和 `auth.passwordLogin=true`。只接受 `auth.mode=oidc` 的旧版体验页收到 `member` 时，
+会在显示登录页前报错。这包括从 `5781203c` 构建的 React Web / H5 和独立部署的 Vue 体验页，
+以及内置这类 React `apps/web/dist` 产物的 Windows 与 macOS 桌面安装包。
+
+已有部署按以下顺序切换。
+
+1. 升级期间保持企业登录开启。升级服务端前，在实际生效的配置源设置 `KIT_SSO_ENABLED=true`，
+   覆盖同一来源遗留的 `KIT_KEYCLOAK_ENABLED=false`。仓库部署中，`.env.production` 等模式文件里的
+   非空设置优先于平台注入的值。确认升级后的 `GET /api/config` 返回 `auth.mode=oidc`。
+2. 先发布支持 `auth.mode=member` 的 React 体验页，以及实际使用的 Vue 体验页。
+   使用桌面端的员工须安装包含新版 React 体验页的桌面包。确认仍在使用的客户端均已升级后再切换服务端。
+3. 在服务端配置 `ADMIN_TOKEN` 或通过 `KIT_ADMIN_TOKENS` 提供有效的管理员令牌。保持 SSO 开启，
+   向 Console 实际连接的 Kit Server 发送 `GET /api/admin/identity`，仅用 `Authorization: Bearer <令牌>`
+   认证。确认返回 HTTP 200 且 `data.role=admin`。验证失败时保持 SSO 开启，修复令牌配置后重新验证。
+4. 验证通过后，在 `.env.development`、`.env.production` 或部署环境设置 `KIT_SSO_ENABLED=false` 并重启。
+   确认 `GET /api/config` 返回 `auth.mode=member`，再用已有 Kit 账号在升级后的体验页及桌面端验证
+   账密登录、历史会话和用量。重新打开 Console，用验证过的令牌登录并进入「成员管理」。
+
+关闭期间可省略 Keycloak 参数。生产入口在缺少有效管理员令牌时会报错退出。
+企业认证签发的 Kit 会话无法访问业务接口。
+成员、企业绑定、历史会话和用量保留。已绑定 Kit 账号的员工可用原账号密码查看已有数据。
+仅 SSO 成员在重新启用原 Realm 后可继续使用已绑定的账号。
+
+历史配置 `KIT_AUTH_MODE=member` 沿用当前开关，`anonymous` 会导致启动失败。`KIT_OIDC_PASSWORD_LOGIN` 已退役。
 
 ### Console 企业登录
 

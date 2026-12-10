@@ -69,6 +69,30 @@ export default {
 	assert.equal(prod.KIT_EVAL_WORKSPACES, undefined);
 });
 
+test("平台注入空值时回落到 Kit 项目生产配置", (t) => {
+	const root = fixture(t);
+	writeFileSync(
+		join(root, "kit.config.ts"),
+		`export default {
+  production: {
+    server: { port: 8798 },
+    storage: { driver: "postgres", dataDir: "persistent-data" },
+  },
+};`,
+	);
+	const envFile = join(root, ".env.production");
+	writeFileSync(envFile, "KIT_DB_DRIVER=\n");
+	const source = { KIT_DB_DRIVER: "", KIT_DATA_DIR: "  ", PORT: "" };
+	const { env } = loadProductionEnv({ root, env: source });
+	assert.equal(env.KIT_DB_DRIVER, "postgres");
+	assert.equal(env.KIT_DATA_DIR, join(root, "persistent-data"));
+	assert.equal(env.PORT, "8798");
+
+	writeFileSync(envFile, 'KIT_DB_DRIVER="  "\n');
+	const overridden = loadProductionEnv({ root, env: { ...source, KIT_DB_DRIVER: "mysql" } });
+	assert.equal(overridden.env.KIT_DB_DRIVER, "mysql");
+});
+
 test("旧 env 继续覆盖 Kit 配置，迁移后的原始内容保持一致", (t) => {
 	const root = fixture(t);
 	writeFileSync(

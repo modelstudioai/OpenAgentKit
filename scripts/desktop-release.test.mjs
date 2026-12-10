@@ -100,9 +100,15 @@ function pngSize(buffer) {
 	return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
 }
 
-test("stable 与 channel 的 Release 说明都写明未签名", () => {
-	assert.equal(releaseNotes({ mode: "stable" }), "安装包未签名。");
-	assert.equal(releaseNotes({ mode: "channel", channel: "preview" }), "Channel `preview`。安装包未签名。");
+test("stable 与 channel 的 Release 说明都写明未签名及关闭 SSO 的升级顺序", () => {
+	const stable = releaseNotes({ mode: "stable" });
+	const preview = releaseNotes({ mode: "channel", channel: "preview" });
+	assert.match(stable, /^安装包未签名。/);
+	assert.match(preview, /^Channel `preview`。安装包未签名。/);
+	for (const notes of [stable, preview]) {
+		assert.match(notes, /`auth\.mode=oidc`.*Windows 与 macOS 桌面包/);
+		assert.match(notes, /先升级体验页并安装新版桌面包.*再设置 `KIT_SSO_ENABLED=false`/);
+	}
 });
 
 test("正式版要等安装包和 SHA256SUMS 都在才升版本，只缺校验文件可以补齐", () => {

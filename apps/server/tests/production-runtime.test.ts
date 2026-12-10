@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { get, type Server } from "node:http";
@@ -50,6 +51,31 @@ it("默认要求 Realm 配置，显式关闭时可仅用 Kit 密码登录，禁�
 		await rm(directory, { recursive: true, force: true });
 	}
 });
+
+it("生产入口关闭企业登录时拒绝仅配置已停用的管理员令牌", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "kit-admin-token-start-"));
+	try {
+		const result = spawnSync(process.execPath, ["--import", "tsx", "src/bin.ts"], {
+			cwd: new URL("../", import.meta.url),
+			env: {
+				KIT_ENV_FILE: "off",
+				KIT_SSO_ENABLED: "false",
+				KIT_ADMIN_TOKENS: "retired-token:auditor",
+				KIT_GATEWAY: "mock",
+				KIT_DB_DRIVER: "sqlite",
+				KIT_DATA_DIR: directory,
+				PORT: "0",
+			},
+			encoding: "utf8",
+			timeout: 10_000,
+		});
+		expect(result.error).toBeUndefined();
+		expect(result.status).toBe(1);
+		expect(result.stderr).toContain("生产环境关闭企业登录时必须配置有效的管理员令牌");
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+}, 15_000);
 
 it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块上传限额", async () => {
 	const directory = await mkdtemp(join(tmpdir(), "kit-nest-runtime-"));
