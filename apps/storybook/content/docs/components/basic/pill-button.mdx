@@ -1,0 +1,54 @@
+---
+title: PillButton 胶囊触发钮
+description: 32px 工具栏胶囊按钮：行首图标、主文案与唯一右侧插槽，常作菜单触发器
+---
+
+`PillButton` 是工具栏里的 32px 胶囊触发钮，anatomy 为 `[icon 16] [主文案] [右侧指示]`。右侧插槽唯一——
+内置 chevron-down 只是 `trailing` 缺席时的默认值；已选计数等业务指示通过 `trailing` 接管，
+不设独立 count 通道。无 active 态（设计稿无选中视觉证据，真出现单开形态再加）。
+
+```tsx
+import { PillButton } from "@openagentpack/kit-chat-ui";
+```
+
+copy-in 接入（复制后 import 改为项目内路径）：
+
+```bash
+pnpm kit:add pill-button
+```
+
+交给 coding agent 接入时使用 [kit-components Skill](/docs/skill/kit-components)；主题与渲染依赖见
+[组件总览](/docs/components#主题)。
+
+## 何时使用
+
+- 业务输入框的「添加」入口：作 `MenuTrigger asChild` 的子元素打开添加菜单，见
+  [Menu 命令菜单](/docs/components/basic/menu)。
+- 工具栏或行尾的轻量下拉触发器；与 `MenuSubTrigger` 的区别是这里是独立 button，不依赖菜单上下文。
+
+## API
+
+| 属性 | 说明 | 类型 | 默认值 |
+| --- | --- | --- | --- |
+| `icon` | 行首 16px 图标 | `React.ReactNode` | — |
+| `trailing` | 右侧唯一插槽：传值即整体接管（计数、图标） | `React.ReactNode` | — |
+| `chevron` | 既不传 trailing 也不要指示时置 false | `boolean` | `true` |
+| `className` | 追加到胶囊的 Tailwind 工具类 | `string` | — |
+| 其余属性 | 透传 button（`onClick`、`disabled`、`ref` 等） | `ComponentProps<"button">` | — |
+
+悬停底色、焦点轮廓与禁用态由组件定型；主文案走 `min-w-0 truncate`，超长截断不撑破胶囊。
+
+## 主题变量（Design Token）
+
+| Token | 用途 | 默认主题 | 工作区主题 |
+| --- | --- | --- | --- |
+| `--kit-surface` | 胶囊底色 | `#ffffff` | `#ffffff` |
+| `--kit-bg-subtle` | 悬停底色 | `#f6f7fb` | `#f7f7f7` |
+| `--kit-border` | 胶囊描边 | `#e3e6ef` | `#e5e5e5` |
+| `--kit-fg` | 主文案颜色 | `#101322` | `#171717` |
+| `--kit-fg-muted` | 内置 chevron 颜色 | `#5b6478` | `#737373` |
+| `--kit-text-label` | 文字档位 | `13px` | `13px` |
+| `--kit-leading-caption` | 文字行高 | `20px` | `20px` |
+| `--kit-focus` | 焦点轮廓 | `#4f46e5` | `#737373` |
+
+过渡消费 `--kit-duration-fast` + `--kit-ease-out`，`prefers-reduced-motion` 下自动降级为无动画。

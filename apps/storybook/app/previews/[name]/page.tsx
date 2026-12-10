@@ -13,7 +13,10 @@ export default async function PreviewPage({ params }: { params: Promise<{ name: 
 	const { name } = await params;
 	if (!isShowcaseName(name)) notFound();
 	return (
-		<main className="kit-demo-page" data-kit-appearance={name === "sender" ? undefined : "workspace"}>
+		<main
+			className="kit-demo-page"
+			data-kit-appearance={name === "sender" || name === "composer" ? undefined : "workspace"}
+		>
 			<ShowcaseDemo name={name} />
 		</main>
 	);

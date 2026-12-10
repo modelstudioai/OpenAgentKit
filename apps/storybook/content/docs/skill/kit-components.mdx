@@ -118,7 +118,7 @@ React 组件以 `@openagentpack/kit-chat-ui` 的公开导出为准，包含静�
 | 表达 | `Sender`、`Sender.Header`、`SenderHeader`、`Attachments`、`Attachments.FileCard`、`AttachmentFileCard`、`Suggestion`、`SkillGlyph` |
 | 反馈 | `Actions`、`Actions.Copy`、`ActionsCopy`、`Actions.Feedback`、`ActionsFeedback`、`FileCard`、`CodeHighlighter`、`Mermaid` |
 | 富内容与审批 | `Markdown`、`ReasoningBlock`、`ToolCallCard`、`ArtifactCard`、`ToolApprovalCard`、`ToolApprovalGroup` |
-| 页面组合与辅助交互 | `Layout`、`Chat`、`SessionSidebar`、`StatusIndicator`、`EmptyState`、`ErrorState`、`ConfirmDialog`、`ThreadPanel`、`SubAgentPanel`、`Tooltip`、`Menu`、`MenuTrigger`、`MenuContent`、`MenuItem` |
+| 页面组合与辅助交互 | `Layout`、`Chat`、`SessionSidebar`、`StatusIndicator`、`EmptyState`、`ErrorState`、`ConfirmDialog`、`ToastViewport`、`useToasts`、`ThreadPanel`、`SubAgentPanel`、`Tooltip`、`Menu`、`MenuTrigger`、`MenuContent`、`MenuItem` |
 | 广场与用量 | `PlazaCard`、`CategoryTabs`、`MeterBar`、`ActivityHeatmap` |
 
 API 参考为每个组件说明用途、导入方式、Props / Ref、最小示例与组合位置。静态子组件和
@@ -148,11 +148,12 @@ API 参考为每个组件说明用途、导入方式、Props / Ref、最小示�
 {/* skill-example: kit-components/examples/attachment-sender.tsx */}
 
 ```tsx
-import { skillInputTokens } from "@openagentkit/sdk/protocol";
+import { mcpInputMarkerRanges, skillInputTokens } from "@openagentkit/sdk/protocol";
 import {
 	type AttachmentItem,
 	Attachments,
 	type AttachmentsRef,
+	McpGlyph,
 	Sender,
 	type SenderRef,
 	type SenderSelection,
@@ -171,6 +172,7 @@ export interface AttachmentSenderProps {
 	// 在应用回调中处理会话挂载，上传只得到文件引用。
 	onSubmit: (text: string, fileIds: string[], skills?: string[]) => Promise<void>;
 	skills?: SenderSkill[];
+	mcpServers?: { name: string; description?: string }[];
 	onStop: () => void;
 	canSend: boolean;
 	turnRunning: boolean;
@@ -185,6 +187,7 @@ export function AttachmentSender({
 	canSend,
 	turnRunning,
 	skills,
+	mcpServers,
 }: AttachmentSenderProps) {
 	const [draft, setDraft] = useState("");
 	const [selection, setSelection] = useState<SenderSelection>({ start: 0, end: 0 });
@@ -286,28 +289,43 @@ export function AttachmentSender({
 
 	const filesBlocked = files.some((file) => file.status !== "done" || !file.fileId);
 	const skillNames = skills?.map((skill) => skill.name) ?? [];
+	const mcpNames = mcpServers?.map((server) => server.name) ?? [];
 
 	return (
 		<div className="flex flex-col gap-2" data-kit-appearance="workspace">
 			<Suggestion
 				block
-				items={(skills ?? []).map((skill) => ({
-					value: skill.name,
-					label: skill.name,
-					description: skill.description,
-					icon: <SkillGlyph className="size-4" />,
-				}))}
+				items={[
+					...(skills ?? []).map((skill) => ({
+						value: skill.name,
+						label: skill.name,
+						description: skill.description,
+						icon: <SkillGlyph className="size-4" />,
+					})),
+					...(mcpServers ?? []).map((server) => ({
+						value: server.name,
+						label: server.name,
+						description: server.description,
+						icon: <McpGlyph className="size-4" />,
+					})),
+				]}
 				value={draft}
 				caret={selection.end}
 				trigger="/"
-				filter={(item, query) =>
-					item.value.toLowerCase().startsWith(query.toLowerCase()) &&
-					!skillInputTokens(draft, skillNames).includes(item.value)
-				}
+				filter={(item, query) => {
+					// MCP 是 @name 意图标记（ADR-0016），已插入的不重复候选。
+					const inserted = mcpInputMarkerRanges(draft, mcpNames).map((marker) => marker.name);
+					return (
+						item.value.toLowerCase().startsWith(query.toLowerCase()) &&
+						!skillInputTokens(draft, skillNames).includes(item.value) &&
+						!inserted.includes(item.value)
+					);
+				}}
 				onSelect={(_, item, context) => {
 					if (!context) return;
 					const end = draft[context.end] === " " ? context.end + 1 : context.end;
-					sender.current?.replaceRange(context.start, end, `/${item.value} `);
+					const prefix = mcpNames.includes(item.value) ? "@" : "/";
+					sender.current?.replaceRange(context.start, end, `${prefix}${item.value} `);
 				}}
 			>
 				{({ onKeyDown, inputProps }) => (
@@ -319,6 +337,7 @@ export function AttachmentSender({
 						variant="workspace"
 						value={draft}
 						skills={skills}
+						mcpServers={mcpServers}
 						onChange={setDraft}
 						placeholder="输入消息或粘贴文件"
 						loading={turnRunning}

@@ -1,0 +1,41 @@
+---
+title: ModelSelector 模型选择器
+description: Sender 底栏的受控模型选择器：智能模式与推荐模型两分区，内置 MA 目录与自带颜色的品牌 mark
+---
+
+`ModelSelector` 定型体验页输入框底栏的模型选择器：触发器回显选中项的品牌 mark，面板分「智能模式」与
+「推荐模型」两个分区，行高、描边标签、分区间距对齐 infra pkg-model-selector 的渲染层规格。
+体验页 Sender 与新任务页都是它。
+
+```tsx
+import { ModelSelector } from "@openagentpack/kit-chat-ui";
+```
+
+copy-in 接入（复制后 import 改为项目内路径）：
+
+```bash
+pnpm kit:add model-selector
+pnpm add @radix-ui/react-dropdown-menu
+```
+
+交给 coding agent 接入时使用 [kit-components Skill](/docs/skill/kit-components)；主题与渲染依赖见
+[组件总览](/docs/components#主题)。
+
+## 何时使用
+
+- 需要让用户在会话入口切换模型 / 档位的输入区：受控 `value` + `onChange`，id 在两份清单里查同一个值。
+- 目录就是平台可选模型（内置 MA 目录）：不传 `modes`/`models` 即得到千问、DeepSeek、智谱 AI、月之暗面
+  的内置清单，文案随 `KitLocaleProvider` 切换。
+- 目录与内置不同：传 `modes` / `models` 整组替换，条目按 `{ id, name, description?, tags?, vision?, icon? }`
+  描述；`icon` 用自带颜色的 ReactNode 注入（品牌 mark 不走单色 icon 管线，不随文字色）。
+
+## 代码演示
+
+预览使用内置目录；演示面板内可查看源码与接入命令。
+
+### 基本用法
+
+点击触发器展开面板；模式行带浅底瓦片与说明第二行，模型行平铺不按厂商分组（与 infra 一致），
+选中项 icon 同时回显在触发器上。
+
+<Showcase name="model-selector" />

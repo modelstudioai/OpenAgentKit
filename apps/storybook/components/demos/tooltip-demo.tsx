@@ -79,6 +79,69 @@ export function TooltipOverflowDemo() {
 	);
 }
 
+/** 视口底缘碰撞（MCP 菜单同款）：贴底触发行悬停出长气泡，气泡整体上移贴底，箭头保持对准触发行。 */
+const COLLISION_ROWS = [
+	{
+		id: "us",
+		label: "慧选牛牛–美股证券数据库",
+		count: "6 个工具",
+		summary: "覆盖美股行情、财报与持仓数据，按证券代码检索基本面与交易口径字段。",
+	},
+	{
+		id: "cad",
+		label: "CAD建筑结构图纸解析",
+		count: "2 个工具",
+		summary:
+			"CAD Extractor MCP 是面向建筑结构专业的 CAD 图纸智能抽取服务。通过标准 MCP 协议接入智能体，用户提供 DWG/DXF 图纸的公网链接，即可自动识别梁、柱构件，提取梁编号、截面尺寸、配筋标注、柱节点和楼层信息，并输出结构化 JSON/CSV 及带有效期的下载链接。服务采用异步任务模式，无需安装 CAD 插件，适合批量图纸处理、算量复核、设计交底和 AI 应用数据准备，按成功抽取次数后付费。",
+	},
+	{
+		id: "media",
+		label: "红狐数据–新媒体内容创作",
+		count: "4 个工具",
+		summary: "面向新媒体运营的内容选题、图文草稿与热点追踪工具集。",
+	},
+];
+
+export function TooltipCollisionDemo() {
+	return (
+		<div
+			data-kit-appearance="workspace"
+			className="flex min-w-0 flex-1 flex-col bg-[var(--kit-bg)] text-[var(--kit-fg)]"
+		>
+			<p className="px-4 pt-3 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">
+				触发器贴近视口底缘：气泡整体上移贴底不溢出，箭头保持对准触发行。
+			</p>
+			<div className="flex flex-1 items-end p-4">
+				<div className="w-72 rounded-[var(--kit-radius-panel)] border border-[var(--kit-border)] bg-[var(--kit-surface)] p-1.5">
+					{COLLISION_ROWS.map((row) => (
+						<button
+							key={row.id}
+							type="button"
+							className="flex w-full items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-start hover:bg-[var(--kit-bg-subtle)]"
+						>
+							<Tooltip
+								side="right"
+								className="min-w-0 flex-1 truncate"
+								content={
+									<span className="block">
+										<span className="block font-medium">{row.label}</span>
+										<span className="mt-1 block">{row.summary}</span>
+									</span>
+								}
+							>
+								{row.label}
+							</Tooltip>
+							<span className="shrink-0 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">
+								{row.count}
+							</span>
+						</button>
+					))}
+				</div>
+			</div>
+		</div>
+	);
+}
+
 /** 锚点栏同款：side="left" 的富内容气泡（标题 + 摘要）；气泡可悬停进入并在内部滚动。 */
 const RAIL_ITEMS = [
 	{ label: "梳理核心结论", summary: "会话量环比增长 12%，工具失败率 0.8%" },

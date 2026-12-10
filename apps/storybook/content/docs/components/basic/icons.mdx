@@ -1,0 +1,113 @@
+---
+title: Icons 图标组件
+description: 由 scripts/kit/icons 生成的一组单色图标组件：size 与 color props，颜色经 currentColor 继承父级文字色
+---
+
+`@openagentpack/kit-chat-ui` 内置一组单色图标组件，Vue 版同步导出于 `@openagentpack/kit-chat-ui-vue`，
+两侧同名同语义。图标源文件在仓库 `scripts/kit/icons/*.svg`，经 `pnpm gen:icons` 生成 React 与 Vue
+组件，不手改生成物；调整图标先改源文件再重新生成。
+
+生成器做统一归一化：源 SVG 的根节点尺寸剥离（大小由 `size` 决定），所有色值改写为 `currentColor`
+（`fill="none"` 保留），因此图标默认继承父级文字色，`color` prop 可显式覆盖。含渐变、`defs`、
+`image` 等复杂元素的源文件会被生成器拒绝。
+
+```tsx
+import { SearchIcon, TrashIcon } from "@openagentpack/kit-chat-ui";
+
+<SearchIcon size={16} />
+<TrashIcon size={16} color="var(--kit-danger)" />
+```
+
+copy-in 接入（复制后 import 改为项目内路径）：
+
+```bash
+pnpm kit:add icons
+```
+
+交给 coding agent 接入时使用 [kit-components Skill](/docs/skill/kit-components)；主题与渲染依赖见
+[组件总览](/docs/components#主题)。
+
+## 图标清单
+
+| 组件 | 形状语义 | viewBox |
+| --- | --- | --- |
+| `SearchIcon` | 放大镜 | 16 |
+| `SettingsIcon` | 齿轮 | 16 |
+| `EditIcon` | 编辑笔与底框 | 16 |
+| `PaperclipIcon` | 回形针 | 16 |
+| `FileDescriptionIcon` | 带文字行的文档 | 16 |
+| `BookIcon` | 打开的书本 | 16 |
+| `BrainIcon` | 大脑 | 16 |
+| `WorldIcon` | 地球经纬线 | 16 |
+| `TextRecognitionIcon` | 取景框与文字行 | 16 |
+| `ToolIcon` | 扳手 | 16 |
+| `LayoutSidebarRightCollapseIcon` | 右侧栏收起 | 16 |
+| `BrandBilibiliIcon` | Bilibili 电视 | 16 |
+| `BrandGithubIcon` | GitHub 标志 | 16 |
+| `DownloadIcon` | 向下箭头与下载托盘 | 16 |
+| `PackageIcon` | 立体包裹 | 20 |
+| `TrashIcon` | 垃圾桶 | 16 |
+| `CopyIcon` | 复制（双副本方块） | 16 |
+| `ThumbUpIcon` | 占位圆形（待替换：点赞） | 16 |
+| `ThumbUpFilledIcon` | 占位圆形（待替换：点赞选中） | 16 |
+| `ThumbDownIcon` | 占位圆形（待替换：点踩） | 16 |
+| `ThumbDownFilledIcon` | 占位圆形（待替换：点踩选中） | 16 |
+| `RefreshIcon` | 占位圆形（待替换：重新生成） | 16 |
+| `ChevronDownIcon` | 展开收起（向下箭头） | 16 |
+| `ChevronRightIcon` | 折叠标记（朝右箭头，展开旋转 90° 朝下；自带 40% 墨色） | 16 |
+| `CircleCheckFilledIcon` | 完成勾选（实心圆 + 对勾） | 16 |
+| `ArrowDownIcon` | 向下箭头（回底） | 16 |
+| `CodeIcon` | 占位圆形（待替换：代码） | 16 |
+| `PreviewIcon` | 眼睛（预览） | 24 |
+
+## API
+
+所有图标共享 `IconProps`：
+
+| Prop | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `size` | `number \| string` | `16` | 宽高（px 或任意 CSS 长度），width 与 height 同值 |
+| `color` | `string` | 继承父级文字色 | 任意 CSS color 值，推荐传冻结 token（如 `var(--kit-fg-muted)`） |
+
+其余 `SVGProps` 透传到根 `<svg>`；图标默认 `aria-hidden="true"`（装饰语义），
+需要可访问名时由调用方在交互元素上提供 `aria-label`。
+
+## 何时使用
+
+- 员工端业务页与 chat-ui 组件的行内装饰图标；颜色跟随语境（文字色、muted、危险色）。
+- 删除等危险操作使用 `TrashIcon` 时显式传 `color="var(--kit-danger)"`——源文件的语义红已归一为
+  `currentColor`，不会自动变红。
+- 新增或调整图标：改 `scripts/kit/icons/*.svg` 后运行 `pnpm gen:icons`；`pnpm check:icons`
+  在门禁守护生成物不漂移。
+
+## 彩色文件类型图标
+
+文件类型彩色图标（产物卡等固定色场景）：源 PNG 在仓库 `scripts/kit/file-icons/`，文件名即
+类型键，经 `pnpm gen:icons` 以 base64 data URI 编入 React 与 Vue 模块——copy-in 与 npm dist
+均零配置，不产生独立资产文件。图标为固定彩色，不随主题/暗色变化，因此没有 `color` prop；
+72px 源图常用展示 16-24px。生成器校验 PNG 魔数与 8KB 体积上限，超出先压缩源图。
+
+```tsx
+import { FileTypeIcon } from "@openagentpack/kit-chat-ui";
+
+<FileTypeIcon type="pdf" size={24} />
+```
+
+copy-in 接入：
+
+```bash
+pnpm kit:add file-icons
+```
+
+类型清单：`audio`、`css`、`doc`、`docx`、`file`、`go`、`img`、`js`、`json`、`key`、`md`、`pdf`、
+`ppt`、`pptx`、`py`、`sql`、`ts`、`txt`、`url`、`video`、`xls`、`xlsx`、`xml`、`yaml`、`zip`。
+其中 `file` 是灰色空白文件兜底图标：`fileIconType` 未收录的扩展名统一回落到它，不再使用文本徽标。
+
+| Prop | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `type` | `FileTypeIconName` | 必填 | 文件类型键（`scripts/kit/file-icons/` 源文件名） |
+| `size` | `number \| string` | `16` | 宽高（px 或任意 CSS 长度） |
+
+React 侧 `className`/`style` 透传到根 `<img>`；默认 `aria-hidden="true"`（装饰语义）。
+文件名到类型的扩展名映射由 file-card 的 `fileIconType` 提供（产物卡与文件卡已内置接线），
+未收录扩展回落 `file` 灰色空白文件图标。

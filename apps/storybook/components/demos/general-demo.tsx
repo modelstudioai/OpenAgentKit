@@ -13,6 +13,8 @@ import {
 	MenuTrigger,
 	MessageList,
 	SessionList,
+	SessionSearchDialog,
+	type SessionSearchItem,
 	SessionSidebar,
 	StatusIndicator,
 	SubAgentPanel,
@@ -427,6 +429,64 @@ export function SessionSidebarWorkspaceDemo() {
 		</div>
 	);
 }
+
+/** 会话检索弹窗：侧栏搜索框变触发按钮，遮罩、combobox 键盘与结果行由 kit 提供；
+ * 演示用本地过滤模拟，真实应用把 query 接 useSessionSearch 的防抖检索。 */
+export function SessionSearchDemo() {
+	const [open, setOpen] = useState(false);
+	const [query, setQuery] = useState("");
+	const [note, setNote] = useState("点击左侧搜索框打开检索弹窗：↑↓ 移动，Enter 或点击行打开会话");
+	const items = SEARCH_DEMO_ITEMS.filter(
+		(item) => !query.trim() || item.title.includes(query.trim()) || (item.meta?.includes(query.trim()) ?? false),
+	);
+	return (
+		<div
+			data-kit-appearance="workspace"
+			className="flex min-w-0 flex-1 flex-col bg-[var(--kit-bg)] text-[var(--kit-fg)]"
+		>
+			<div className={TOOLBAR_CLASS}>
+				<span role="status">{note}</span>
+			</div>
+			<div className="flex min-h-0 flex-1">
+				<aside className="flex min-h-0 w-72 shrink-0 flex-col border-r border-[var(--kit-border-subtle)] bg-[var(--kit-bg-subtle)]">
+					<SessionSidebar
+						groups={[
+							{ id: "support-agent", name: "客服助手", sessions: [], initialized: true },
+							{ id: "writing-agent", name: "写作助手", sessions: [], initialized: true },
+						]}
+						recent={{ sessions: [], initialized: true }}
+						activeId={null}
+						onOpenSearch={() => setOpen(true)}
+						onSelect={() => undefined}
+					/>
+				</aside>
+				<SessionSearchDialog
+					open={open}
+					onOpenChange={(next) => {
+						setOpen(next);
+						if (!next) setQuery("");
+					}}
+					query={query}
+					onQueryChange={setQuery}
+					items={items}
+					onSelect={(item) => {
+						setNote(`已打开会话：${item.title}（${item.meta ?? "未命名"} · ${item.date ?? ""}）`);
+						setQuery("");
+					}}
+				/>
+				<div aria-hidden="true" className="min-w-0 flex-1" />
+			</div>
+		</div>
+	);
+}
+
+const SEARCH_DEMO_ITEMS: SessionSearchItem[] = [
+	{ id: "search-1", title: "整理 Q4 复盘会议纪要", meta: "写作助手", date: "2026-11-25" },
+	{ id: "search-2", title: "排查支付回调超时", meta: "客服助手", date: "2026-11-24" },
+	{ id: "search-3", title: "生成季度营收分析报告", meta: "报表助手", date: "2026-11-23" },
+	{ id: "search-4", title: "优化知识库召回测试", meta: "写作助手", date: "2026-11-21" },
+	{ id: "search-5", title: "周报草稿与数据核对", meta: "客服助手", date: "2026-11-19" },
+];
 
 /** 工作区页头：标题下拉切换 Agent，leading 放侧栏开关；compact 固定高度并省略描述。 */
 export function AgentHeaderDemo() {
