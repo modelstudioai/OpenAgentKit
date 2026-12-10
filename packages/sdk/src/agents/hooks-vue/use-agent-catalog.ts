@@ -9,5 +9,5 @@ export function useAgentCatalog(source: MaybeRefOrGetter<{ client?: KitClient }>
 		(signal) => client.agents(signal),
 		() => client.supports("agents"),
 	);
-	return { ...query, agents: computed(() => query.data.value ?? []) };
+	return { ...query, agents: computed(() => query.data.value ?? []), loaded: computed(() => query.data.value !== undefined) };
 }

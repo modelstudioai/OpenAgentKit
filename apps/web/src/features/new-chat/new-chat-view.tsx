@@ -6,7 +6,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AGENT_AVATARS } from "../../lib/agent-avatars.ts";
 import { resolveHostCapabilities } from "../../lib/host.ts";
-import { useFirstLoadDone } from "../../lib/use-first-load.ts";
 import { stagedAttachmentItems } from "../chat/attachment-items";
 import { ExperienceSender } from "../chat/experience-sender";
 import { DeployPromoCard } from "./deploy-promo-card.tsx";
@@ -135,6 +134,7 @@ const PROMPTS: { key: PromptKey; icon: keyof typeof PROMPT_ICONS }[] = [
 export function NewChatView({
 	agents,
 	agentsLoading,
+	agentsLoaded,
 	agentsError,
 	reloadAgents,
 	attachments,
@@ -142,6 +142,8 @@ export function NewChatView({
 }: {
 	agents: AgentSummary[];
 	agentsLoading: boolean;
+	/** 目录是否已完成首轮加载（Shell 侧持久 query 快照，跨视图重挂载不重置）。 */
+	agentsLoaded: boolean;
 	agentsError: string | null;
 	reloadAgents: () => void;
 	/** Shell 持有的共享附件控制器：新任务页暂存的文件随 Shell 状态带进会话页发送。 */
@@ -204,7 +206,7 @@ export function NewChatView({
 
 	const hasAgents = agents.length > 0;
 	// 只在首轮目录加载时出骨架；窗口聚焦等后台刷新不再重新亮起（否则每次切回都闪一次）。
-	const agentsLoaded = useFirstLoadDone(agentsLoading);
+	// agentsLoaded 来自 Shell 持有的 query 快照，不随本视图卸载/重挂载重置。
 	const resolvingAgents = agentsLoading && !hasAgents && !agentsLoaded;
 	/* 头像按全列表序轮训分配（五张依次循环）：搜索过滤时同一助手的头像保持稳定。 */
 	const avatarBySlug = useMemo(

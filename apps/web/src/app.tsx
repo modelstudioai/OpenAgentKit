@@ -49,7 +49,6 @@ import {
 import { createArtifactHost, resolveHostCapabilities } from "./lib/host.ts";
 import { useListedAgent } from "./lib/listed-agent.ts";
 import { createArtifactPoller, loadSessionArtifacts, mergeArtifacts } from "./lib/session-artifacts.ts";
-import { useFirstLoadDone } from "./lib/use-first-load.ts";
 import { useRefreshOnFocus } from "./lib/use-refresh-on-focus.ts";
 import { type NavigateFn, useRoute } from "./lib/use-route.ts";
 import { type SessionDirectory, useSessionDirectory } from "./lib/use-session-directory.ts";
@@ -286,6 +285,7 @@ function ChatView({
 	directory,
 	agents,
 	agentsLoading,
+	agentsLoaded,
 	agentsError,
 	reloadAgents,
 	attachments,
@@ -302,6 +302,8 @@ function ChatView({
 	directory: SessionDirectory;
 	agents: AgentSummary[];
 	agentsLoading: boolean;
+	/** 目录是否已完成首轮加载（持久的 query 快照，跨视图重挂载不重置）。 */
+	agentsLoaded: boolean;
 	agentsError: string | null;
 	reloadAgents: () => void;
 	/** Shell 持有的共享附件控制器：新任务页暂存的文件经同一实例带进本页发送。 */
@@ -339,8 +341,7 @@ function ChatView({
 		if (agentsLoading || agentsError || agents.length > 0) setAgentsRequested(true);
 	}, [agentsLoading, agentsError, agents.length]);
 	// 首轮之外的目录刷新（窗口聚焦等）不再触发整页骨架，已有空/就绪状态保持不变。
-	const catalogLoaded = useFirstLoadDone(agentsLoading);
-	const catalogLoading = (agentsLoading && !catalogLoaded) || (!agentsRequested && !agentsError && agents.length === 0);
+	const catalogLoading = (agentsLoading && !agentsLoaded) || (!agentsRequested && !agentsError && agents.length === 0);
 	// 会话访问：详情 / 历史只读 / 权限撤销由 hook 统一裁定；发送与审批只在 canExecute 时可用。
 	const {
 		chat,
@@ -638,6 +639,7 @@ function ChatView({
 				<NewChatView
 					agents={agents}
 					agentsLoading={false}
+					agentsLoaded={agentsLoaded}
 					agentsError={null}
 					reloadAgents={reloadAgents}
 					attachments={attachments}
@@ -800,7 +802,7 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 	const { view, agentSlug, sessionId, navigate } = useRoute();
 	const { t } = useTranslation("chat");
 	const { notifications, push, dismiss } = useNotifications();
-	const { agents, loading: agentsLoading, error: agentsError, reload: reloadAgents } = useAgentCatalog();
+	const { agents, loading: agentsLoading, loaded: agentsLoaded, error: agentsError, reload: reloadAgents } = useAgentCatalog();
 	useRefreshOnFocus(reloadAgents);
 	const directory = useSessionDirectory((id, action) => {
 		message.success({
@@ -833,6 +835,7 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 					directory={directory}
 					agents={agents}
 					agentsLoading={agentsLoading}
+					agentsLoaded={agentsLoaded}
 					agentsError={agentsError}
 					reloadAgents={reloadAgents}
 					attachments={attachments}
@@ -863,6 +866,7 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 				<NewChatView
 					agents={agents}
 					agentsLoading={agentsLoading}
+					agentsLoaded={agentsLoaded}
 					agentsError={agentsError}
 					reloadAgents={reloadAgents}
 					attachments={attachments}
