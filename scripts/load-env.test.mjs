@@ -29,6 +29,114 @@ function read(root, name) {
 	return readFileSync(join(root, name), "utf8");
 }
 
+test("Kit 配置按字段应用公共值与匹配的环境覆盖", (t) => {
+	const root = fixture(t);
+	writeFileSync(
+		join(root, "kit.config.ts"),
+		`const port: number = 8787;
+export default {
+  defaults: {
+    provider: { gateway: "auto" },
+    auth: { sso: { enabled: true } },
+    server: { port, corsOrigins: ["http://localhost:5173"] },
+    storage: { dataDir: "shared-data", driver: "sqlite" },
+  },
+  development: {
+    provider: { gateway: "mock" },
+    auth: { sso: { enabled: false } },
+    server: { corsOrigins: [] },
+    web: { devPort: 5193 },
+    eval: { workspaces: ["bench/first", "bench/second"] },
+  },
+  production: { server: { port: 8790 } },
+};`,
+	);
+	const dev = loadLocalEnv({ root, defaultMode: "development", env: {} }).env;
+	assert.equal(dev.KIT_GATEWAY, "mock");
+	assert.equal(dev.KIT_SSO_ENABLED, "false");
+	assert.equal(dev.PORT, "8787");
+	assert.equal(dev.KIT_CORS_ORIGINS, "");
+	assert.equal(dev.KIT_WEB_DEV_PORT, "5193");
+	assert.equal(dev.KIT_DATA_DIR, join(root, "shared-data"));
+	assert.equal(dev.KIT_DB_DRIVER, "sqlite");
+	assert.equal(dev.KIT_EVAL_WORKSPACES, ["bench/first", "bench/second"].map((dir) => join(root, dir)).join(","));
+	const prod = loadProductionEnv({ root, env: { KIT_ENV: "development" } }).env;
+	assert.equal(prod.KIT_GATEWAY, "auto");
+	assert.equal(prod.KIT_SSO_ENABLED, "true");
+	assert.equal(prod.PORT, "8790");
+	assert.equal(prod.KIT_CORS_ORIGINS, "http://localhost:5173");
+	assert.equal(prod.KIT_WEB_DEV_PORT, undefined);
+	assert.equal(prod.KIT_EVAL_WORKSPACES, undefined);
+});
+
+test("旧 env 继续覆盖 Kit 配置，迁移后的原始内容保持一致", (t) => {
+	const root = fixture(t);
+	writeFileSync(
+		join(root, "kit.config.ts"),
+		`export default { defaults: {
+  provider: { gateway: "mock" }, auth: { sso: { enabled: false } },
+  server: { port: 8791 }, storage: { dataDir: "new-data" },
+} };`,
+	);
+	const legacy = "# 旧部署\nKIT_GATEWAY=sdk\nKIT_KEYCLOAK_ENABLED=true\nKIT_DATA_DIR=existing-data\nPORT=\n";
+	writeFileSync(join(root, ".env"), legacy);
+	const source = { KIT_GATEWAY: "auto", PORT: "8792" };
+	const dev = loadLocalEnv({ root, defaultMode: "development", env: source, log: () => {} });
+	assert.equal(dev.env.KIT_GATEWAY, "sdk");
+	assert.equal(dev.env.KIT_SSO_ENABLED, "true");
+	assert.equal(dev.env.KIT_DATA_DIR, join(root, "existing-data"));
+	assert.equal(dev.env.PORT, "8792");
+	assert.deepEqual(dev.overridden, ["KIT_GATEWAY"]);
+	assert.deepEqual(source, { KIT_GATEWAY: "auto", PORT: "8792" });
+	for (const file of [".env", ".env.development", ".env.production"]) assert.equal(read(root, file), legacy);
+});
+
+test("企业登录开关按 env 来源决定优先级，同一来源的新名称优先", (t) => {
+	const root = fixture(t);
+	writeFileSync(join(root, "kit.config.ts"), `export default { defaults: { auth: { sso: { enabled: true } } } };`);
+	const file = join(root, ".env.development");
+	const shell = { KIT_SSO_ENABLED: "true" };
+	const load = (env = shell) => loadLocalEnv({ root, defaultMode: "development", env }).env.KIT_SSO_ENABLED;
+	writeFileSync(file, "KIT_KEYCLOAK_ENABLED=false\n");
+	assert.equal(load(), "false");
+	writeFileSync(file, "KIT_KEYCLOAK_ENABLED=false\nKIT_SSO_ENABLED=true\n");
+	assert.equal(load(), "true");
+	writeFileSync(file, "KIT_SSO_ENABLED=\n");
+	assert.equal(load({ KIT_KEYCLOAK_ENABLED: "false" }), "false");
+	assert.deepEqual(shell, { KIT_SSO_ENABLED: "true" });
+});
+
+test("旧 SSO 配置字段仍可覆盖公共值，同一配置段的新字段优先", (t) => {
+	const root = fixture(t);
+	writeFileSync(
+		join(root, "kit.config.ts"),
+		`export default {
+  defaults: { auth: { sso: { enabled: true } } },
+  development: { auth: { keycloak: { enabled: false } } },
+  production: { auth: { sso: { enabled: false }, keycloak: { enabled: true } } },
+};`,
+	);
+	for (const defaultMode of ["development", "production"]) {
+		const { env } = loadLocalEnv({ root, defaultMode, env: {} });
+		assert.equal(env.KIT_SSO_ENABLED, "false");
+		assert.equal(env.KIT_KEYCLOAK_ENABLED, undefined);
+	}
+});
+
+test("Kit 配置中无效的登录开关在迁移旧 env 前报错", (t) => {
+	const root = fixture(t);
+	writeFileSync(join(root, ".env"), "ADMIN_TOKEN=existing-token\n");
+	writeFileSync(
+		join(root, "kit.config.ts"),
+		`export default { development: { auth: { sso: { enabled: "false" } } } };`,
+	);
+	assert.throws(
+		() => loadLocalEnv({ root, defaultMode: "development", env: {} }),
+		/kit\.config\.ts\.development\.auth\.sso\.enabled 的值无效/,
+	);
+	assert.equal(existsSync(join(root, ".env.development")), false);
+});
+
 test("旧 .env 按原字节复制到两个缺失的模式文件，之后不再读取", (t) => {
 	const root = fixture(t);
 	const original = "# 保留注释\r\nADMIN_TOKEN=existing-token\r\nBAILIAN_API_KEY=\r\n";

@@ -3,7 +3,7 @@
 ## 状态更新：企业登录可按部署关闭
 
 本节更新「企业账号首次登录」中的启动和登录模式要求。Kit Server 默认同时开放 Kit 密码和企业登录。
-显式设置 `KIT_KEYCLOAK_ENABLED=false` 时，只开放成员密码登录，启动可省略 Keycloak 配置。
+显式设置 `KIT_SSO_ENABLED=false` 时，只开放成员密码登录，启动可省略 Keycloak 配置。
 公开配置返回 `member` 模式，Console 通过原有管理员令牌认证。
 
 切换只影响认证。成员、企业绑定、历史会话和用量沿用原记录。关闭期间，企业认证签发的 Kit 会话

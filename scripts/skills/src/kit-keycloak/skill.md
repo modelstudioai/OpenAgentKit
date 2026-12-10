@@ -13,10 +13,10 @@ access token，并用 `(iss, sub)` 找到对应的 `member_id`。公开客户端
 ## 登录模式
 
 Kit Server 默认同时开放企业登录和 Kit 成员密码登录。在 `.env.development`、`.env.production` 或部署环境
-设置 `KIT_KEYCLOAK_ENABLED=false` 并重启，员工端只接受 Kit 成员密码，Console 使用管理员令牌。
+设置 `KIT_SSO_ENABLED=false` 并重启，员工端只接受 Kit 成员密码，Console 使用管理员令牌。
 关闭期间可省略 Keycloak 配置。`GET /api/config` 返回 `data.auth.mode: "member"` 和 `data.auth.passwordLogin: true`。
 
-仍使用企业登录的存量部署，应在升级前将遗留的 `KIT_KEYCLOAK_ENABLED=false` 改成 `true` 或移除。
+旧变量 `KIT_KEYCLOAK_ENABLED` 继续有效。同一来源有两个值时，优先读取非空的 `KIT_SSO_ENABLED`。
 成员、企业绑定、历史会话和用量随原数据库保留。关闭期间，已绑定的员工可用原 Kit 账号密码继续访问，
 仅 SSO 成员需要重新启用原 Realm 才能使用已绑定的账号。
 历史配置 `KIT_AUTH_MODE=member` 沿用当前开关，设置 `anonymous` 时服务拒绝启动。`KIT_OIDC_PASSWORD_LOGIN` 已退役。

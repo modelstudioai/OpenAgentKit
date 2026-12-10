@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { resolveWebDevPort } from "../../../scripts/dev-web-port.ts";
-import { loadLocalEnv, requestedKitEnv, warnLegacyDataDir } from "../../../scripts/load-env.mjs";
+import { loadLocalEnv, readSsoSetting, requestedKitEnv, warnLegacyDataDir } from "../../../scripts/load-env.mjs";
 import { createKeycloakAdmin, provisionKeycloak, readKeycloakAdmin } from "./keycloak-dev.mjs";
 import { prepareKeycloakHome, prepareKeycloakJava } from "./keycloak-runtime.mjs";
 
@@ -209,7 +209,7 @@ try {
 	if (legacyMode && legacyMode !== "member" && legacyMode !== "oidc") {
 		throw new Error("KIT_AUTH_MODE 无效，支持的历史配置为 member 或 oidc");
 	}
-	const local = env.KIT_KEYCLOAK_ENABLED?.trim() === "false" ? undefined : managedKeycloak();
+	const local = readSsoSetting(env) === "false" ? undefined : managedKeycloak();
 	if (local) await startKeycloak(local);
 	signal.throwIfAborted();
 	const tsx = fileURLToPath(import.meta.resolve("tsx/cli"));

@@ -14,7 +14,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadLocalEnv, requestedKitEnv, warnLegacyDataDir } from "./load-env.mjs";
+import { ensureKitConfig, loadLocalEnv, requestedKitEnv, warnLegacyDataDir } from "./load-env.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const [nodeMajor, nodeMinor] = process.versions.node.split(".").map(Number);
@@ -29,6 +29,7 @@ if (requestedMode && requestedMode !== "development") {
 	process.exit(1);
 }
 
+ensureKitConfig(root);
 const { env } = loadLocalEnv({ root, defaultMode: "development", env: process.env });
 warnLegacyDataDir(root, env);
 

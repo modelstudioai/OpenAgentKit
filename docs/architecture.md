@@ -23,18 +23,23 @@ macOS 上这条命令会先补齐缺失的 Electron 二进制，再给没有签�
 `pnpm build:desktop`。决定见 ADR-0033。
 
 本地 `pnpm start:dev` 由 `scripts/start.mjs` 提供首次配置引导。`.env.development` 与旧 `.env` 都不存在时，
-选择 Mock 或真实百炼，生成 32 字节随机管理员令牌，并从 `.env.example` 创建权限为 `0600` 的
+选择 Mock 或真实百炼，或者采用项目配置指定的具体网关，生成 32 字节随机管理员令牌，并从 `.env.example` 创建权限为 `0600` 的
 `.env.development`。`.env.example` 只作模板，启动时不读取。API Key 输入隐藏回显，凭据和管理员令牌不写启动日志。
 已有 `.env.development`，或仅有旧 `.env` 时，不进入引导、不轮换令牌。若存在旧 `.env`，且
 `.env.development` 或 `.env.production` 缺失，启动前把 `.env` 的原始字节复制到缺失文件；已存在的模式文件不覆盖，
-也不删除 `.env`。复制完成后，开发命令只读 `.env.development`，生产启动只读 `.env.production`，不再打开 `.env`。
-引导取消不创建配置，独占创建防止并发覆盖。Mock 与真实百炼分别使用
+也不删除 `.env`。复制完成后，开发和生产分别从 `.env.development` 与 `.env.production` 取环境值。
+引导取消时不会创建 `.env.development`，独占创建防止并发覆盖。Mock 与真实百炼的默认数据目录分别是
 `.scratch/local-demo/data` 与 `.data`。配置完成后接续 `scripts/dev.mjs`。`pnpm start:dev` 默认启动
 server、web、console；`pnpm dev` 默认再包含 web-vue。也可传入指定目标；文档站用 `pnpm dev storybook`
 单独启动。两者都在启动应用前构建其工作区依赖。
 `pnpm start` 进入同一个 `scripts/start.mjs`，由 `KIT_ENV=production` 走生产分支：不引导，要求
 `.env.production` 已经存在，不从旧 `.env` 复制。构建 `@openagentpack/kit-server` 后运行该包的生产入口。
 不启动 Vite、源码 watch 或本地 Keycloak。生产启动不接受开发目标参数。
+仓库根默认提供 `kit.config.ts`，根开发命令在文件缺失时独占创建默认版本，已有文件直接复用。
+Node 启动器读取其默认导出，按字段合并 `defaults` 和当前环境段，
+再用既有规则解析的环境变量覆盖。旧模式文件优先于项目配置，内置的网关、登录、数据库和端口默认值继续适用。
+配置加载在开发入口准备 Keycloak 之前完成，合并结果也用于 Server 配置和 Vite 开发代理。
+
 启动器用 `node:util.parseEnv` 解析当前模式文件。`pnpm dev` 与 `pnpm start:dev` 使用 development，`pnpm start`
 使用 production。这两条 start 命令在根 `package.json` 用 cross-env 写入 `KIT_ENV`。直接运行
 `scripts/start.mjs` 且未设置 `KIT_ENV` 时退出。`pnpm dev` 以及服务端开发脚本在 `KIT_ENV` 不是
@@ -44,11 +49,11 @@ development 时退出。其他值在启动前失败。文件选择不看 `NODE_E
 未设置 `KIT_DATA_DIR` 时使用仓库根 `.data`。合并结果只传给子进程。旧 `.env` 的一次性复制只发生在开发命令，
 复制先写同目录临时文件再链接到目标名。直接运行 `node apps/server/dist/bin.js` 或包级 `start` 同样固定为
 production，不复制旧文件，也不跟随壳层 `KIT_ENV`。合并结果传给 `loadConfig`，不写回 `process.env`。
-只有入口位于该仓库 `apps/server/` 时才读取模式文件；放在 checkout 其他目录的发行包只使用平台环境。
+只有入口位于该仓库 `apps/server/` 时才读取项目配置和模式文件；放在 checkout 其他目录的发行包只使用平台环境。
 `KIT_ENV_FILE=off` 或父进程已装入环境时不再读取。除 `KIT_ENV=development` 外，`ADMIN_TOKEN=change-me` 会退出。
 开发启动若发现升级前包目录中的 `kit.sqlite` 与本次打开的目录不同，打印两处路径，不搬动数据库。生产启动不提示。
 
-员工端默认同时提供 Kit 成员密码和企业登录。`KIT_KEYCLOAK_ENABLED=false` 时，开发入口直接启动 Kit Server，
+员工端默认同时提供 Kit 成员密码和企业登录。`KIT_SSO_ENABLED=false` 时，开发入口直接启动 Kit Server，
 生产入口也可省略 Realm 配置。启用企业登录时，macOS 和 Linux 的开发入口可在未配置外部 issuer 时启动本地 Keycloak。
 发行包按需下载和校验，Realm 和客户端就绪后再启动 Kit Server。连接参数作为环境变量传给
 开发服务，详细默认值见[服务端 README](../apps/server/README.md#开发时联动启动)。

@@ -41,7 +41,7 @@ pnpm kit:add chat --dir /path/to/my-agent-app
 - 服务端：仓库内执行 `node apps/server/dist/bin.js` 时读取 `.env.production`，不跟随 shell 的 `KIT_ENV`，
   也不把文件配置写回进程环境。`ADMIN_TOKEN=change-me` 时退出。放在仓库其他目录的发行包只使用平台注入的环境。
 - 企业登录默认开启，独立服务需提供 `KIT_OIDC_ISSUER`、`KIT_OIDC_CLIENT_ID` 和 `KIT_OIDC_AUDIENCE`。
-  设置 `KIT_KEYCLOAK_ENABLED=false` 后可省略这三项，员工使用 Kit 账号密码，Console 使用管理员令牌。
+  设置 `KIT_SSO_ENABLED=false` 后可省略这三项，员工使用 Kit 账号密码，Console 使用管理员令牌。
 - 数据目录：`KIT_DATA_DIR` 必须位于持久化磁盘。仓库内相对路径相对仓库根，未设置时为仓库根 `.data`。
 - 反代场景：server 的 `/api/config` 返回空 `apiBaseUrl`（同源语义）；跨域直连用
   `KIT_PUBLIC_BASE_URL` + `KIT_CORS_ORIGINS` 白名单。API 与静态资源分别回退，不要把 API 错误改写成 HTML。

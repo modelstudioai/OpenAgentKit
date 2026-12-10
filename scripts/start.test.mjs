@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parseEnv } from "node:util";
+import { loadLocalEnv } from "./load-env.mjs";
 import { initializeEnv } from "./start.mjs";
 
 // 保护首次配置、既有凭据不变与中断恢复；只在临时目录使用虚构凭据。
@@ -36,22 +37,51 @@ function fixture(t, answers = []) {
 
 test("首次选择 Mock 后生成管理员令牌与开发环境配置", async (t) => {
 	const config = fixture(t, [""]);
-	assert.equal(await initializeEnv(config.root, config), true);
+	assert.equal(await initializeEnv(config.root, { ...config, env: { KIT_GATEWAY: "sdk" } }), true);
 	const path = join(config.root, ".env.development");
 	const env = parseEnv(readFileSync(path, "utf8"));
 	assert.equal(existsSync(join(config.root, ".env")), false);
 	assert.equal(existsSync(join(config.root, ".env.production")), false);
 	assert.equal(env.KIT_GATEWAY, "mock");
 	assert.equal(env.KIT_AUTH_MODE, undefined);
-	assert.equal(env.KIT_KEYCLOAK_ENABLED, undefined);
+	assert.equal(env.KIT_SSO_ENABLED, undefined);
 	assert.equal(env.KIT_OIDC_PASSWORD_LOGIN, undefined);
 	assert.equal(env.KIT_DATA_DIR, ".scratch/local-demo/data");
 	assert.match(env.ADMIN_TOKEN, /^[a-f0-9]{64}$/);
 	assert.equal(env.BAILIAN_API_KEY, "");
-	assert.equal(env.PORT, "8787");
+	assert.equal(env.PORT, undefined);
+	const { env: effective } = loadLocalEnv({ root: config.root, defaultMode: "development", env: {} });
+	assert.equal(effective.PORT, "8787");
+	assert.equal(effective.KIT_SSO_ENABLED, "true");
+	assert.equal(effective.KIT_DATA_DIR, join(config.root, ".scratch/local-demo/data"));
 	if (process.platform !== "win32") assert.equal(statSync(path).mode & 0o777, 0o600);
 	assert.equal(config.questions.length, 1);
 	assert.equal(config.closed, true);
+});
+
+test("首次启动已配置 Mock 时直接引导，生成的 env 不覆盖项目配置", async (t) => {
+	const { root } = fixture(t);
+	writeFileSync(
+		join(root, "kit.config.ts"),
+		`export default { development: {
+  provider: { gateway: "mock" }, auth: { sso: { enabled: false } },
+  server: { port: 8793, corsOrigins: ["http://localhost:5193"] }, storage: { dataDir: "configured-data" },
+} };`,
+	);
+	assert.equal(
+		await initializeEnv(root, { env: {}, createPrompt: () => assert.fail("已有 Mock 配置无需进入交互") }),
+		true,
+	);
+	const generated = parseEnv(readFileSync(join(root, ".env.development"), "utf8"));
+	assert.match(generated.ADMIN_TOKEN, /^[a-f0-9]{64}$/);
+	for (const key of ["KIT_GATEWAY", "KIT_DATA_DIR", "KIT_CORS_ORIGINS", "PORT"])
+		assert.equal(generated[key], undefined);
+	const { env } = loadLocalEnv({ root, defaultMode: "development", env: {} });
+	assert.equal(env.KIT_GATEWAY, "mock");
+	assert.equal(env.KIT_SSO_ENABLED, "false");
+	assert.equal(env.KIT_DATA_DIR, join(root, "configured-data"));
+	assert.equal(env.PORT, "8793");
+	assert.equal(env.KIT_CORS_ORIGINS, "http://localhost:5193");
 });
 
 for (const [address, value, field, unusedField] of [
@@ -88,6 +118,7 @@ test("已有 .env 连同注释、空值、换行与文件权限原样复用，�
 		false,
 	);
 	assert.equal(readFileSync(path, "utf8"), original);
+	assert.equal(existsSync(join(config.root, "kit.config.ts")), true);
 	assert.equal(statSync(path).mode, before.mode);
 	assert.equal(statSync(path).mtimeMs, before.mtimeMs);
 });

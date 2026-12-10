@@ -635,12 +635,17 @@ describe("Keycloak 员工 OIDC", () => {
 			timeout: 5000,
 		});
 		const providerSession = await gateway.getSession(sessionId);
-		// Provider 会话独立于 Kit 进程。Mock Gateway 的内存会话在重启后由这个快照代替。
+		const providerHistory = await gateway.listEvents(sessionId);
+		// Provider 会话独立于 Kit 进程。重开 Kit 后仍可读取原 Provider 的详情与历史。
 		function reuseProviderSession() {
 			const current = env.services().gateway;
 			const getSession = current.getSession.bind(current);
+			const listEvents = current.listEvents.bind(current);
 			vi.spyOn(current, "getSession").mockImplementation((id) =>
 				id === sessionId ? Promise.resolve(providerSession) : getSession(id),
+			);
+			vi.spyOn(current, "listEvents").mockImplementation((id, options) =>
+				id === sessionId ? Promise.resolve(providerHistory) : listEvents(id, options),
 			);
 		}
 
@@ -650,10 +655,12 @@ describe("Keycloak 员工 OIDC", () => {
 			expect(await responseData(sessions)).toEqual(
 				expect.arrayContaining([expect.objectContaining({ session_id: sessionId })]),
 			);
+			const events = await app.request(`/api/kit/sessions/${sessionId}/events`, { headers: requestHeaders });
+			expect(events.status).toBe(200);
 			const usage = await app.request("/api/kit/usage-limits?days=1", { headers: requestHeaders });
 			expect(usage.status).toBe(200);
 			const { member_id, tokens, active_seconds, daily } = await responseData<MemberUsageLimitView>(usage);
-			return { member_id, tokens, active_seconds, daily };
+			return { member_id, tokens, active_seconds, daily, events: await responseData(events) };
 		}
 
 		const original = await readHistory(enabled, headers(enterpriseToken));
@@ -662,12 +669,13 @@ describe("Keycloak 员工 OIDC", () => {
 			tokens: { used: 200 },
 			active_seconds: { used: 2 },
 			daily: [{ tokens: 200, active_seconds: 2 }],
+			events: expect.arrayContaining([expect.objectContaining({ type: "message", role: "assistant" })]),
 		});
 
 		const jwksRequests = env.fetchJwks.mock.calls.length;
 		const browser = { ...headers(), origin: "http://localhost:5173", "x-kit-session": "cookie" };
 		const disabled = await env.open({
-			KIT_KEYCLOAK_ENABLED: "false",
+			KIT_SSO_ENABLED: "false",
 			KIT_CORS_ORIGINS: browser.origin,
 			KIT_OIDC_ISSUER: undefined,
 			KIT_OIDC_CLIENT_ID: undefined,
@@ -700,7 +708,7 @@ describe("Keycloak 员工 OIDC", () => {
 		};
 		expect(await readHistory(disabled, local)).toEqual(original);
 
-		const restored = await env.open({ KIT_KEYCLOAK_ENABLED: "true" });
+		const restored = await env.open({ KIT_SSO_ENABLED: "true" });
 		reuseProviderSession();
 		const signedIn = await kitToken(restored, await env.accessToken("kc-switch-member"));
 		expect(await readHistory(restored, headers(signedIn))).toEqual(original);

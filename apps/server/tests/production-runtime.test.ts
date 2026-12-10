@@ -33,11 +33,14 @@ it("默认要求 Realm 配置，显式关闭时可仅用 Kit 密码登录，禁�
 		};
 		expect(() => loadConfig({ ...env, KIT_AUTH_MODE: "anonymous" })).toThrow("KIT_AUTH_MODE 无效");
 		expect(() => loadConfig(local)).toThrow("KIT_OIDC_ISSUER、KIT_OIDC_CLIENT_ID 和 KIT_OIDC_AUDIENCE 必须一起配置");
-		expect(loadConfig({ ...local, KIT_KEYCLOAK_ENABLED: "false" })).toMatchObject({
-			authMode: "member",
-			passwordLogin: true,
-			oidc: undefined,
-		});
+		for (const flag of ["KIT_SSO_ENABLED", "KIT_KEYCLOAK_ENABLED"]) {
+			expect(loadConfig({ ...local, [flag]: "false" })).toMatchObject({
+				authMode: "member",
+				passwordLogin: true,
+				oidc: undefined,
+			});
+		}
+		expect(loadConfig({ ...env, KIT_SSO_ENABLED: "true", KIT_KEYCLOAK_ENABLED: "false" }).authMode).toBe("oidc");
 		const config = loadConfig(env);
 		for (const override of [{ authMode: "anonymous" }, { authMode: "member" }, { passwordLogin: false }]) {
 			const invalidConfig = { ...config, ...override } as unknown as typeof config;

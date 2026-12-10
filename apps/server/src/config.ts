@@ -360,7 +360,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 	if (legacyMode && legacyMode !== "member" && legacyMode !== "oidc") {
 		throw new Error("KIT_AUTH_MODE 无效，支持的历史配置为 member 或 oidc");
 	}
-	const oidc = env.KIT_KEYCLOAK_ENABLED?.trim() === "false" ? undefined : parseOidc(env);
+	const ssoEnabled = (env.KIT_SSO_ENABLED?.trim() || env.KIT_KEYCLOAK_ENABLED?.trim()) !== "false";
+	const oidc = ssoEnabled ? parseOidc(env) : undefined;
 	const dataDir = resolve(env.KIT_DATA_DIR?.trim() || ".data");
 	mkdirSync(dataDir, { recursive: true });
 

@@ -71,7 +71,7 @@
   和 `auth.oidc: { issuer, clientId }`。体验页启动时校验认证配置。macOS / Linux 的开发入口可自动准备本地 Realm。
   机密客户端额外提供 `auth.oidc.clientType: "confidential"`。该字段省略时，体验页使用公开客户端流程。
   允许自助入驻时，员工首次企业登录可绑定已有 Kit 账号，点击「跳过」则创建仅支持 SSO 的成员。
-- `KIT_KEYCLOAK_ENABLED=false` 时可省略 Realm 配置。服务端返回 `auth: { mode: "member", passwordLogin: true }`，
+- `KIT_SSO_ENABLED=false` 时可省略 Realm 配置。服务端返回 `auth: { mode: "member", passwordLogin: true }`，
   省略 `auth.oidc` 和 `adminAuth`。企业登录接口拒绝请求，企业认证签发的员工及管理员会话访问业务接口返回 401。
   原成员账号、绑定、历史会话和用量保留，员工账密登录继续使用相同的 `member_id`。
 - 历史 `KIT_AUTH_MODE=member` 按当前开关运行，设置 `anonymous` 时服务拒绝启动。`KIT_OIDC_PASSWORD_LOGIN` 已退役。

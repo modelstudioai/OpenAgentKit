@@ -6,7 +6,8 @@
 文件里的非空值覆盖 shell 同名变量。桌面壳不读 `KIT_PUBLIC_BASE_URL`。
 员工端默认同时提供 Kit 成员密码和 Keycloak 企业登录。启用企业登录的独立服务须同时配置
 `KIT_OIDC_ISSUER`、`KIT_OIDC_CLIENT_ID` 和 `KIT_OIDC_AUDIENCE`，macOS / Linux 开发入口可准备本地 Keycloak。
-设置 `KIT_KEYCLOAK_ENABLED=false` 后，Kit 只接受成员密码登录，可省略 Keycloak 配置。
+设置 `KIT_SSO_ENABLED=false` 后，Kit 只接受成员密码登录，可省略 Keycloak 配置。
+旧变量 `KIT_KEYCLOAK_ENABLED` 继续有效。同一环境文件或同一组注入变量中，非空的 `KIT_SSO_ENABLED` 优先。
 
 | key | 默认项 | 是否必填 | 描述 |
 | --- | --- | --- | --- |
@@ -19,7 +20,7 @@
 | `KIT_DATABASE_URL` | 空 | 使用 MySQL 或 PostgreSQL 时必填 | 数据库连接地址 |
 | `ADMIN_TOKEN` | 空 | 管理端登录需要有效值 | 开发引导写入随机令牌。生产可留空，改用平台注入。生产入口拒绝 `change-me` |
 | `KIT_WEB_DEV_PORT` | `5173` | 否 | 本地体验页端口。桌面开发窗口打开这个地址 |
-| `KIT_KEYCLOAK_ENABLED` | `true` | 否 | `false` 时停用企业登录，开发入口跳过本地 Keycloak |
+| `KIT_SSO_ENABLED` | `true` | 否 | `false` 时停用企业登录，开发入口跳过本地 Keycloak |
 | `KIT_OIDC_ISSUER` | 空 | 启用企业登录的独立服务与后两项一起必填 | Realm issuer，例如 `https://sso.example.com/realms/kit`。本地回环地址可以是 HTTP |
 | `KIT_OIDC_CLIENT_ID` | 空 | 启用企业登录的独立服务与前后两项一起必填 | OIDC 客户端 ID |
 | `KIT_OIDC_AUDIENCE` | 空 | 启用企业登录的独立服务与前两项一起必填 | access token audience，须与客户端 ID 不同 |

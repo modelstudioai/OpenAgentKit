@@ -12,7 +12,7 @@ type EnvLoader = {
 };
 
 /**
- * 仓库内 apps/server 入口读取 .env.production，不复制旧 .env，也不跟随壳层 KIT_ENV。
+ * 仓库内 apps/server 入口合并项目配置和 .env.production，不复制旧 .env，也不跟随壳层 KIT_ENV。
  * 结果只传给 loadConfig，不写回 process.env。
  * KIT_ENV_FILE=off、父进程已装入，或入口不在 apps/server 时，只使用当前进程环境。
  * 除 KIT_ENV=development 外，占位令牌 change-me 一律拒绝。

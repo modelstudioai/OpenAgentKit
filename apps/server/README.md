@@ -81,7 +81,7 @@ node apps/server/dist/bin.js
 | `KIT_GATEWAY` | `auto` | `auto` 有凭据走 SDK、否则 mock；也可显式 `mock` / `sdk` |
 | `KIT_SESSION_COOKIE_SAME_SITE` | `lax` | 同站网页或反向代理使用默认值。跨站部署可设 `none`，须使用 HTTPS，并在 `KIT_CORS_ORIGINS` 显式登记 HTTPS 网页来源。浏览器禁用第三方 Cookie 时使用同站代理 |
 | `KIT_SESSION_COOKIE_NAME` | 按部署地址派生 | 同域多实例可分别指定名称。按 API 路径前缀限定 Cookie；需要隔离信任边界的实例部署到不同主机名 |
-| `KIT_KEYCLOAK_ENABLED` | `true` | 设为 `false` 时仅启用 Kit 成员密码登录，开发入口跳过 Keycloak 启动 |
+| `KIT_SSO_ENABLED` | `true` | 设为 `false` 时仅启用 Kit 成员密码登录，开发入口跳过 Keycloak 启动 |
 | `KIT_OIDC_ISSUER` | 本地开发联动时自动设置 | 启用企业登录时必填。Keycloak Realm issuer，形如 `https://sso.example.com/realms/kit` |
 | `KIT_OIDC_CLIENT_ID` | 本地开发联动时自动设置 | 启用企业登录时必填。在 Keycloak 登记的 OIDC 客户端 ID |
 | `KIT_OIDC_CLIENT_TYPE` | `public` | `public` 由网页使用 PKCE 换令牌，`confidential` 由 Kit 后端用客户端密钥和 PKCE 换令牌 |
@@ -181,8 +181,8 @@ Keycloak 报客户端认证失败时，核对 Client authentication、客户端 
 跨域访问时，在 `KIT_CORS_ORIGINS` 中登记网页来源，并按上表配置 Cookie。
 
 Kit Server 默认同时开放企业登录和 Kit 密码登录。在 `.env.development`、`.env.production` 或部署环境设置
-`KIT_KEYCLOAK_ENABLED=false` 并重启，即可只使用 Kit 成员密码登录。关闭期间可省略 Keycloak 参数，Console 使用管理员令牌。
-仍使用企业登录的存量部署，升级前将遗留的 `KIT_KEYCLOAK_ENABLED=false` 改成 `true` 或移除该变量。
+`KIT_SSO_ENABLED=false` 并重启，即可只使用 Kit 成员密码登录。关闭期间可省略 Keycloak 参数，Console 使用管理员令牌。
+旧变量 `KIT_KEYCLOAK_ENABLED` 继续有效。同一来源有两个值时，优先读取非空的 `KIT_SSO_ENABLED`。
 历史配置 `KIT_AUTH_MODE=member` 沿用当前开关，`anonymous` 会导致启动失败。`KIT_OIDC_PASSWORD_LOGIN` 已退役。
 
 关闭期间，企业认证签发的 Kit 会话无法访问业务接口。成员、企业绑定、历史会话和用量保留。

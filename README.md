@@ -182,6 +182,7 @@ OpenAgentKit/
 │   └── research/               # 上游调研与技术证据
 ├── .githooks/                  # Git 提交与推送检查
 ├── .env.example                # 配置模板，启动时不读取；复制为 .env.development 或 .env.production
+├── kit.config.ts                # 项目默认值与开发、生产覆盖，可纳入版本控制
 ├── AGENTS.md                   # 仓库开发规则入口
 ├── package.json                # 根依赖与常用命令
 └── pnpm-workspace.yaml         # 工作区配置
@@ -245,12 +246,12 @@ pnpm start                 # 读取 .env.production，构建并启动服务端 :
 Mock 无需百炼凭据；真实百炼需输入 API Key（不回显），再选择 Workspace ID 或 Base URL。
 管理员令牌写入 `.env.development`。登录管理端时使用该文件中的 `ADMIN_TOKEN`。
 生产环境写在 `.env.production`，留空则使用平台或 shell 注入的值；生产入口拒绝占位值 `change-me`。
-Mock 数据位于 `.scratch/local-demo/data`，真实百炼数据位于仓库根 `.data`。
+默认 Mock 数据位于 `.scratch/local-demo/data`，真实百炼数据位于仓库根 `.data`。
 
 已有 `.env.development` 时直接复用，不重新选择模式、不替换令牌或补写字段。若只有旧 `.env`，
 `pnpm start:dev` 或 `pnpm dev` 会在启动前把它的原始内容复制到缺失的 `.env.development` 和
 `.env.production`，不覆盖已有模式文件，也不删除 `.env`。`pnpm start` 不执行这次复制；没有
-`.env.production` 时直接退出。复制后开发命令只读 `.env.development`，生产启动只读 `.env.production`。
+`.env.production` 时直接退出。复制后，开发和生产分别只加载各自的模式文件作为 dotenv 来源。
 模式文件中的非空值覆盖 shell 同名变量。填入 Workspace ID 或 Base URL 后，另一地址字段的显式空值
 也会覆盖 shell 继承值。启动日志只打印被覆盖的变量名和被创建的文件名。
 
@@ -259,6 +260,47 @@ Mock 数据位于 `.scratch/local-demo/data`，真实百炼数据位于仓库根
 `pnpm start:dev server web` / `pnpm dev server web` 只启动指定目标。
 `pnpm start` 不接受这些目标，只启动已构建的服务端。
 `pnpm setup` 可选，仅用于启用仓库 Git hooks。
+
+### 项目配置 `kit.config.ts`
+
+仓库根目录默认提供 `kit.config.ts`。`pnpm start:dev` 和 `pnpm dev` 在文件缺失时创建默认配置，已有文件直接复用。
+用 `defaults` 放公共值，用 `development` 和 `production` 放按环境覆盖的字段。
+启动命令按 `KIT_ENV` 选环境段。优先级从低到高为内置默认值、`defaults`、当前环境段、有效环境变量。
+已有 `.env.development`、`.env.production` 与平台环境继续可用。要使用文件里的值，需移除环境中的同名覆盖。
+生产入口缺少项目文件时仍可用有效环境变量和内置默认值启动。
+
+以下是选择本地 Mock 联调的配置。生产继承 `defaults`，仍采用默认网关选择并启用企业登录。
+
+```ts
+import type { KitConfig } from "./scripts/kit-config.ts";
+
+export default {
+  defaults: {
+    provider: { gateway: "auto" },
+    auth: { sso: { enabled: true } },
+  },
+  development: {
+    provider: { gateway: "mock" },
+    auth: { sso: { enabled: false } },
+    storage: { dataDir: ".scratch/local-demo/data" },
+  },
+} satisfies KitConfig;
+```
+
+| 配置字段 | 对应环境变量 |
+| --- | --- |
+| `provider.gateway` | `KIT_GATEWAY` |
+| `auth.sso.enabled` | `KIT_SSO_ENABLED` |
+| `server.port`、`server.corsOrigins` | `PORT`、`KIT_CORS_ORIGINS` |
+| `web.devPort` | `KIT_WEB_DEV_PORT` |
+| `storage.dataDir`、`storage.driver` | `KIT_DATA_DIR`、`KIT_DB_DRIVER` |
+| `eval.workspaces` | `KIT_EVAL_WORKSPACES` |
+
+旧配置字段 `auth.keycloak.enabled` 仍可读取。同一配置段同时填写时，优先使用 `auth.sso.enabled`。
+
+首次执行 `pnpm start:dev` 时，明确配置 `mock` 或 `sdk` 可跳过模式选择；`sdk` 仍引导填写百炼凭据。
+生成的 `.env.development` 包含管理员令牌和引导中填写的值，项目配置已提供的字段继续由项目文件读取。
+已有模式文件原样复用。凭据及部署连接参数从模式文件或平台环境注入。
 
 macOS 或 Linux 上，干净的 checkout 安装依赖后可直接执行 `pnpm dev server`。
 开发入口会自动准备本地 Keycloak，创建 `kit` Realm 与 `kit-web` 客户端。体验页同时提供成员账号密码和企业登录。
@@ -280,13 +322,15 @@ GitHub 上没有这份文件，发布读取仓库变量 `KIT_DESKTOP_SERVER_URL`
 | `BAILIAN_BASE_URL` | 与 `BAILIAN_WORKSPACE_ID` 二选一 | 显式指定 Provider 地址 |
 | `ADMIN_TOKEN` | 需要有效值 | 管理端登录令牌。开发由引导写入 `.env.development`。生产可写在 `.env.production`，留空则使用平台或 shell 注入的值；生产入口拒绝 `change-me` |
 | `KIT_GATEWAY` | 否 | `auto`（默认）、`mock` 或 `sdk` |
-| `KIT_KEYCLOAK_ENABLED` | 否 | 企业登录默认开启。设为 `false` 时，员工只用 Kit 账密登录，Console 使用管理员令牌 |
+| `KIT_SSO_ENABLED` | 否 | 企业登录默认开启。设为 `false` 时，员工只用 Kit 账密登录，Console 使用管理员令牌 |
 | `KIT_OIDC_ISSUER` | 启用企业登录的独立服务或接入已有 Keycloak 时必填 | Realm 的完整 issuer 地址，须与令牌的 `iss` 一致 |
 | `KIT_OIDC_CLIENT_ID` / `KIT_OIDC_AUDIENCE` | 启用企业登录的独立服务或接入已有 Keycloak 时必填 | OIDC 客户端 ID 和 Kit API 的 audience，两者须不同 |
 | `KIT_DATA_DIR` | 否 | 本地数据目录。仓库内未设置时使用仓库根 `.data`，相对路径也相对仓库根。升级前的库若仍在 `apps/server` 下，开发启动会提示旧路径，不自动搬动 |
 | `KIT_CORS_ORIGINS` | 否 | 允许跨域的体验页来源 |
 | `KIT_PUBLIC_BASE_URL` | 否 | 跨域部署时的公开服务地址 |
 | `KIT_ADMIN_TOKENS` | 否 | 追加管理员令牌，格式为 `<token>` 或 `<token>:admin` |
+
+企业登录开关兼容旧变量 `KIT_KEYCLOAK_ENABLED`。模式文件优先于 shell 和平台环境，同一来源同时设置两项时取非空的 `KIT_SSO_ENABLED`。
 
 ### 部署
 
