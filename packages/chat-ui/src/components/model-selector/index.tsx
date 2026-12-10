@@ -107,7 +107,10 @@ export function ModelSelector({ value, onChange, modes, models, strings: strings
 			<MenuTrigger asChild>
 				<button type="button" aria-label={strings.triggerAria} className={TRIGGER}>
 					{selectedIcon ? (
-						<span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center [&>img]:size-5">
+						<span
+							aria-hidden="true"
+							className="flex size-5 shrink-0 items-center justify-center [&>img]:size-5 [&>svg]:size-5"
+						>
 							{selectedIcon}
 						</span>
 					) : (

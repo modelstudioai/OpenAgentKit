@@ -90,11 +90,12 @@ const MODE_MARKS: Record<BuiltinModeId, ReactNode> = {
 	performance: <ModePerformanceIcon />,
 };
 
+/* 菜单行品牌 mark 铺满 32 瓦片；触发器回显位由 TRIGGER_ICON 收回到 20。 */
 const BRAND_MARKS: Record<"qwen" | "deepseek" | "zhipu" | "moonshot", ReactNode> = {
-	qwen: <QwenMark size={20} />,
-	deepseek: <DeepSeekMark size={20} />,
-	zhipu: <ZhipuMark size={20} />,
-	moonshot: <KimiMark size={20} />,
+	qwen: <QwenMark size={32} />,
+	deepseek: <DeepSeekMark size={32} />,
+	zhipu: <ZhipuMark size={32} />,
+	moonshot: <KimiMark size={32} />,
 };
 
 /** 员工端可选模型目录，对齐百炼 MA 文档 define-agent「可选模型」章节；普通模型按文档表格
