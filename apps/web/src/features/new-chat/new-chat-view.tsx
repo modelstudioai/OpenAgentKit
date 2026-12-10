@@ -131,6 +131,7 @@ const PROMPTS: { key: PromptKey; icon: keyof typeof PROMPT_ICONS }[] = [
  * 真正发送时经 onSend 把首条消息交给 Shell，由 ChatView 建会话后自动发出。选择面板锚定触发词，在其正下方居中展开。
  * Sender 复用会话页的 ExperienceSender：附件上传/扫描/移除、技能与 MCP 候选、/ 触发选择全量同源；
  * 暂存附件由 Shell 持有的共享控制器保管，进会话页后随首条消息一起建会话发送。 */
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: 视图组装按设计稿自上而下平铺（问候、Sender、功能行、选择面板），拆分反而割裂稿面顺序
 export function NewChatView({
 	agents,
 	agentsLoading,
@@ -274,8 +275,7 @@ export function NewChatView({
 			</div>
 		);
 
-	const panel =
-		open && hasAgents ? (
+	const panel = open ? (
 			<div
 				ref={panelRef}
 				data-testid="agent-selector-panel"
@@ -283,97 +283,109 @@ export function NewChatView({
 				 * 入场动画只动 opacity，居中平移不会与之冲突。 */
 				className="absolute top-full left-1/2 z-20 mt-4 w-96 -translate-x-1/2 rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[rgb(255_255_255_/_93%)] p-1 text-left shadow-[var(--kit-shadow)] backdrop-blur-xl [animation:var(--kit-animate-overlay-in)]"
 			>
-				<div className="flex p-2">
-					{/* 聚焦不出额外描边：边框保持 --kit-border 灰，与 SessionSearchDialog 同款去黑。 */}
-					<input
-						ref={searchRef}
-						type="text"
-						value={keyword}
-						onChange={(event) => setKeyword(event.target.value)}
-						placeholder={t("newChat.searchPlaceholder")}
-						aria-label={t("newChat.searchAria")}
-						className="h-9 min-w-0 flex-1 rounded-l-[var(--kit-radius)] border border-r-0 border-[var(--kit-border)] bg-[var(--kit-surface)] px-3 text-[length:var(--kit-text-label)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none placeholder:text-[var(--kit-fg-muted)] focus:outline-none"
-					/>
-					<button
-						type="button"
-						aria-label={t("newChat.searchButtonAria")}
-						className="grid h-9 w-9 shrink-0 place-items-center rounded-r-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
-					>
-						<svg
-							aria-hidden="true"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							strokeWidth="1.5"
-							className="size-4"
+				{hasAgents ? (
+					<>
+					<div className="flex p-2">
+						{/* 聚焦不出额外描边：边框保持 --kit-border 灰，与 SessionSearchDialog 同款去黑。 */}
+						<input
+							ref={searchRef}
+							type="text"
+							value={keyword}
+							onChange={(event) => setKeyword(event.target.value)}
+							placeholder={t("newChat.searchPlaceholder")}
+							aria-label={t("newChat.searchAria")}
+							className="h-9 min-w-0 flex-1 rounded-l-[var(--kit-radius)] border border-r-0 border-[var(--kit-border)] bg-[var(--kit-surface)] px-3 text-[length:var(--kit-text-label)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none placeholder:text-[var(--kit-fg-muted)] focus:outline-none"
+						/>
+						<button
+							type="button"
+							aria-label={t("newChat.searchButtonAria")}
+							className="grid h-9 w-9 shrink-0 place-items-center rounded-r-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
 						>
-							<circle cx="10.5" cy="10.5" r="6.5" />
-							<path strokeLinecap="round" d="m16 16 4 4" />
-						</svg>
-					</button>
-				</div>
-				<p className="px-3 py-1.5 text-[length:var(--kit-text-caption)] leading-5 text-[var(--kit-fg-muted)]">
-					{t("newChat.groupLabel")}
-				</p>
-				{filtered.length > 0 ? (
-					<div
-						role="listbox"
-						aria-label={t("newChat.listAria")}
-						className="flex max-h-70 flex-col gap-0.5 overflow-y-auto"
-					>
-						{filtered.map((agent) => {
-							const isSelected = selected?.slug === agent.slug;
-							return (
-								<div key={agent.slug}>
-									<button
-										type="button"
-										role="option"
-										aria-selected={isSelected}
-										data-testid={`agent-option-${agent.slug}`}
-										onClick={() => pick(agent)}
-										className={`flex min-h-14 w-full items-center gap-2 rounded-[var(--kit-radius-control)] py-2 pr-1 pl-3 text-left transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)] ${
-											isSelected ? "bg-[#f0f7ff]" : "hover:bg-[var(--kit-nav-active)]"
-										}`}
-									>
-										<img
-											src={avatarBySlug.get(agent.slug)}
-											alt=""
-											aria-hidden="true"
-											className="size-8 shrink-0 rounded-lg object-contain"
-										/>
-										<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-											{/* 对号随名称行对齐（设计稿）：不放在整行 items-center 的层。 */}
-											<span className="flex items-center gap-2">
-												<span className="min-w-0 flex-1 truncate text-[length:var(--kit-text-label)] leading-5 font-semibold text-[var(--kit-fg)]">
-													{agent.display_name}
-												</span>
-												<span className="grid size-5 shrink-0 place-items-center text-[var(--kit-focus)]">
-													<svg
-														aria-hidden="true"
-														viewBox="0 0 18 18"
-														fill="none"
-														stroke="currentColor"
-														strokeWidth="1.1"
-														className={isSelected ? "block" : "hidden"}
-													>
-														<path d="m3.4 9.6 3.6 3.6 7.6-8.4" strokeLinecap="round" strokeLinejoin="round" />
-													</svg>
-												</span>
-											</span>
-											{agent.description ? (
-												<span className="truncate text-[length:var(--kit-text-caption)] leading-[18px] text-[var(--kit-fg-muted)]">
-													{agent.description}
-												</span>
-											) : null}
-										</span>
-									</button>
-								</div>
-							);
-						})}
+							<svg
+								aria-hidden="true"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								strokeWidth="1.5"
+								className="size-4"
+							>
+								<circle cx="10.5" cy="10.5" r="6.5" />
+								<path strokeLinecap="round" d="m16 16 4 4" />
+							</svg>
+						</button>
 					</div>
+					<p className="px-3 py-1.5 text-[length:var(--kit-text-caption)] leading-5 text-[var(--kit-fg-muted)]">
+						{t("newChat.groupLabel")}
+					</p>
+					{filtered.length > 0 ? (
+						<div
+							role="listbox"
+							aria-label={t("newChat.listAria")}
+							className="flex max-h-70 flex-col gap-0.5 overflow-y-auto"
+						>
+							{filtered.map((agent) => {
+								const isSelected = selected?.slug === agent.slug;
+								return (
+									<div key={agent.slug}>
+										<button
+											type="button"
+											role="option"
+											aria-selected={isSelected}
+											data-testid={`agent-option-${agent.slug}`}
+											onClick={() => pick(agent)}
+											className={`flex min-h-14 w-full items-center gap-2 rounded-[var(--kit-radius-control)] py-2 pr-1 pl-3 text-left transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)] ${
+												isSelected ? "bg-[#f0f7ff]" : "hover:bg-[var(--kit-nav-active)]"
+											}`}
+										>
+											<img
+												src={avatarBySlug.get(agent.slug)}
+												alt=""
+												aria-hidden="true"
+												className="size-8 shrink-0 rounded-lg object-contain"
+											/>
+											<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+												{/* 对号随名称行对齐（设计稿）：不放在整行 items-center 的层。 */}
+												<span className="flex items-center gap-2">
+													<span className="min-w-0 flex-1 truncate text-[length:var(--kit-text-label)] leading-5 font-semibold text-[var(--kit-fg)]">
+														{agent.display_name}
+													</span>
+													<span className="grid size-5 shrink-0 place-items-center text-[var(--kit-focus)]">
+														<svg
+															aria-hidden="true"
+															viewBox="0 0 18 18"
+															fill="none"
+															stroke="currentColor"
+															strokeWidth="1.1"
+															className={isSelected ? "block" : "hidden"}
+														>
+															<path d="m3.4 9.6 3.6 3.6 7.6-8.4" strokeLinecap="round" strokeLinejoin="round" />
+														</svg>
+													</span>
+												</span>
+												{agent.description ? (
+													<span className="truncate text-[length:var(--kit-text-caption)] leading-[18px] text-[var(--kit-fg-muted)]">
+														{agent.description}
+													</span>
+												) : null}
+											</span>
+										</button>
+									</div>
+								);
+							})}
+						</div>
+					) : (
+						<p className="px-3 pt-4 pb-5 text-center text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
+							{t("newChat.panelEmpty")}
+						</p>
+					)}
+					</>
 				) : (
-					<p className="px-3 pt-4 pb-5 text-center text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
-						{t("newChat.panelEmpty")}
+					/* 目录回且为空：下拉仍可打开，仅展示「暂无可用 Agent」 */
+					<p
+						data-testid="agent-selector-empty"
+						className="px-3 pt-4 pb-5 text-center text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]"
+					>
+						{t("newChat.emptyLine")}
 					</p>
 				)}
 			</div>
@@ -395,7 +407,7 @@ export function NewChatView({
 				aria-expanded={open}
 				aria-label={t("newChat.triggerAria")}
 				className={TRIGGER}
-				onClick={() => hasAgents && setOpen((value) => !value)}
+				onClick={() => setOpen((value) => !value)}
 			>
 				<img
 					src={selected ? avatarBySlug.get(selected.slug) : AGENT_AVATARS[0]}
@@ -423,11 +435,9 @@ export function NewChatView({
 							<span className={GREETING_TEXT}>{t(selected ? "newChat.mePrefix" : "newChat.pickPrefix")}</span>
 							{trigger}
 						</div>
-						<p className={GREETING_TEXT}>
-							{hasAgents || resolvingAgents ? t("newChat.invite") : t("newChat.emptyLine")}
-						</p>
+						<p className={GREETING_TEXT}>{t("newChat.invite")}</p>
 					</div>
-					{/* 无可用 Agent 时页面结构与新建任务一致：问候 + 输入框都在，仅提示文案不同。 */}
+					{/* 无可用 Agent 时页面结构与新建任务一致：问候 + 输入框都在，空态只体现在发送键置灰与悬停提示。 */}
 					<ExperienceSender
 						ref={senderRef}
 						items={attachmentItems}
@@ -436,6 +446,8 @@ export function NewChatView({
 						turnRunning={false}
 						/* 未选助手只锁发送键：先想后选的输入路径不被打断。 */
 						canSend={Boolean(selected)}
+						/* 目录已回且为空：发送键悬停提示「暂无可用 Agent」；加载中不误报空态。 */
+						submitBlockedHint={!hasAgents && !resolvingAgents ? t("newChat.emptyLine") : undefined}
 						disabled={pendingFiles.length > 0}
 						processing={scanningFiles}
 						onPickFile={(accept) => void pickAndUpload(accept ? { accept } : undefined)}

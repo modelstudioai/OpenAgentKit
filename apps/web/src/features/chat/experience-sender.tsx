@@ -10,6 +10,7 @@ import {
 	type SenderSkill,
 	SkillGlyph,
 	Suggestion,
+	Tooltip,
 	useSenderScaleRequest,
 } from "@openagentpack/kit-chat-ui";
 import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from "react";
@@ -76,6 +77,8 @@ interface ExperienceSenderProps {
 	mcpServers?: SenderMcpServer[];
 	turnRunning: boolean;
 	canSend: boolean;
+	/** 禁发原因（如「暂无可用 Agent」）：发送键置灰时悬停/聚焦提示，缺省不出气泡。 */
+	submitBlockedHint?: string;
 	disabled: boolean;
 	/** 暂存附件尚在 provider 安全扫描中：允许继续输入，仅禁发。 */
 	processing: boolean;
@@ -96,6 +99,7 @@ export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(fun
 		mcpServers,
 		turnRunning,
 		canSend,
+		submitBlockedHint,
 		disabled,
 		processing,
 		onPickFile,
@@ -219,6 +223,16 @@ export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(fun
 										<path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
 									</svg>
 								</span>
+							) : submitBlockedHint ? (
+								/* 禁发原因气泡：disabled 按钮不派发鼠标事件，置灰时让指针事件落到触发器
+								   span 上（同 html-preview-panel 的 disabled:pointer-events-none 手法），
+								   not-allowed 光标随之外移到触发器。 */
+								<Tooltip
+									className="inline-flex cursor-not-allowed [&>button:disabled]:pointer-events-none"
+									content={submitBlockedHint}
+								>
+									{origin}
+								</Tooltip>
 							) : (
 								origin
 							)}
