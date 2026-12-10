@@ -1,7 +1,16 @@
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 
 export const ADMIN_TOKEN = "e2e-token";
+
+export async function mockAdminIdentityUnavailable(page: Page): Promise<void> {
+	await page.route("**/api/admin/identity", (route) =>
+		route.fulfill({
+			status: 502,
+			json: { error: { code: "provider_error", message: "暂时无法确认管理员身份", retryable: true } },
+		}),
+	);
+}
 
 /** 管理端桌面导航常驻；手机先展开左侧菜单，重复调用保留已打开的抽屉。 */
 export async function openConsoleNavigation(page: Page): Promise<void> {
@@ -10,6 +19,25 @@ export async function openConsoleNavigation(page: Page): Promise<void> {
 	if (await drawer.isVisible()) return;
 	await page.getByRole("button", { name: "打开管理端导航", exact: true }).click();
 	await expect(drawer).toBeVisible();
+}
+
+export function templateMoreButton(container: Page | Locator, name?: string): Locator {
+	return container.getByRole("button", {
+		name: name === undefined ? /^更多操作 · / : `更多操作 · ${name}`,
+		exact: true,
+	});
+}
+
+export async function openTemplateActions(
+	button: Locator,
+	activate: (button: Locator) => Promise<void> = (trigger) => trigger.click(),
+): Promise<Locator> {
+	await expect(button).toBeEnabled();
+	const label = await button.getAttribute("aria-label");
+	await activate(button);
+	const menu = button.page().getByRole("menu", { name: label ?? undefined, exact: true });
+	await expect(menu).toBeVisible();
+	return menu;
 }
 
 export async function loginConsole(page: Page): Promise<void> {

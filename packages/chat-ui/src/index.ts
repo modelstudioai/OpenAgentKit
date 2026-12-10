@@ -155,6 +155,7 @@ export {
 } from "./components/suggestion/index.tsx";
 export { type SuggestionStrings, suggestionStrings } from "./components/suggestion/strings.ts";
 export { type ThreadPanelStrings, threadPanelStrings } from "./components/thread-panel/strings.ts";
+export { Toast, type ToastProps } from "./components/toast/index.tsx";
 export { ToolApprovalCard, type ToolApprovalCardProps, ToolApprovalGroup } from "./components/tool-approval/index.ts";
 export {
 	type ToolApprovalCardStrings,

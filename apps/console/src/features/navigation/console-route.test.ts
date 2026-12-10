@@ -27,18 +27,30 @@ describe("管理端页面深链", () => {
 		{ page: "template-detail", id: "模版/?#%", version: 2, tab: "debug" },
 		{ page: "template-edit", id: "t1" },
 		{ page: "member-create" },
+		{ page: "member-groups" },
 		{ page: "member-usage", id: "m1", from: "usage", limits: "edit" },
 		{ page: "operations" },
 		{ page: "usage" },
 		{ page: "members" },
 		{ page: "branding" },
-		{ page: "eval", workspace: "/tmp/评测", run: "run-1" },
 	])("页面与资源标识可往返解析：%j", (route) => {
 		const href = consoleRouteHref(route, base);
 		expect(parse(href)).toEqual(route);
 		expect(new URL(href, base).searchParams.get("api")).toBe("https://api.example.test/prefix");
 		expect(href).toContain("host=desktop");
 		expect(href).toContain("#anchor");
+	});
+	it("旧评测链接回到模版列表，清除评测定位并保留宿主参数", () => {
+		const legacy = new URL(base);
+		legacy.pathname = "/eval";
+		legacy.searchParams.set("workspace", "/tmp/评测");
+		legacy.searchParams.set("run", "run-1");
+
+		const route = parseConsoleRoute(legacy);
+		expect(route).toEqual({ page: "template-list" });
+		expect(consoleRouteHref(route, legacy.href)).toBe(
+			"/templates?api=https%3A%2F%2Fapi.example.test%2Fprefix&host=desktop#anchor",
+		);
 	});
 	it("切换一级页面清除资源定位，保留后端地址；根地址与非法路径回到管理首页", () => {
 		const detail = consoleRouteHref({ page: "template-detail", id: "t1", version: 2 }, base);
@@ -53,6 +65,7 @@ describe("管理端页面深链", () => {
 		}
 		expect(consoleRouteTab(parse("/templates/t1/edit"))).toBe("template-list");
 		expect(consoleRouteTab(parse("/members/m1/usage?from=usage"))).toBe("usage");
+		expect(consoleRouteTab(parse("/members/groups"))).toBe("members");
 	});
 	it.each(["/groups", "/groups/", "/groups/g1", "/groups/%E0%A4%A"])(
 		"旧用户组入口回到成员列表并清除资源定位：%s",
@@ -78,6 +91,7 @@ describe("管理端页面深链", () => {
 		"/project/versions",
 		"/project/debug",
 		"/catalog",
+		"/agent-access",
 		"/preset-packs/import",
 	])("已移除页面的旧入口回到模版列表并清除 Agent 定位：%s", (path) => {
 		const legacy = new URL(path, base);

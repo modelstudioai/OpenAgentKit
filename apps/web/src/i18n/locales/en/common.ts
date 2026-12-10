@@ -2,6 +2,8 @@
 export default {
 	serverErrors: {
 		invalidCredentials: "Incorrect username or password",
+		cookieSessionUnconfirmed:
+			"The browser did not retain this sign-in cookie, or the session changed. Sign in again using a same-site address.",
 		memberNotBound: "Your enterprise account is not linked to a Kit member. Contact your administrator.",
 		invalid_request: "The request parameters are invalid",
 		unauthorized: "Your session has expired. Sign in again.",
@@ -24,5 +26,9 @@ export default {
 	},
 	appTitle: "OpenAgentKit Workspace",
 	bootstrapFailed: "Unable to load the service configuration",
+	serverUnreachableHeading: "Can't reach the server",
+	serverUnreachableBody: "The window stays open. Retry after the server is back.",
+	serverUnreachableAddress: "Server: {{address}}",
+	serverAddressFixed: "This address was set at build time and can't be changed in the window.",
 	loading: "Loading…",
 };

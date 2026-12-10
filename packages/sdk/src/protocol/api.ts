@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AgentPermissionSchema } from "./agent-access.ts";
 import type { SessionEvent } from "./events.ts";
 import { MemberOidcBindingInputSchema, MemberOidcBindingSchema } from "./oidc.ts";
 import { PublicationErrorDetailsSchema, PublicationReportSchema } from "./publication.ts";
@@ -34,6 +35,7 @@ export const PLAZA_CATEGORY_LABELS: Record<PlazaCategory, string> = {
 /** 体验页可见的上架条目（数据面）。 */
 export const AgentSummarySchema = z.object({
 	slug: z.string(),
+	permission: AgentPermissionSchema.optional(),
 	display_name: z.string(),
 	description: z.string().optional(),
 	icon: z.string().optional(),
@@ -123,6 +125,8 @@ export function uploadSizeRejectionReason(size: number): string | null {
 export const SessionSummarySchema = z.object({
 	session_id: z.string(),
 	agent_slug: z.string(),
+	permission: AgentPermissionSchema.optional(),
+	history_only: z.boolean().optional(),
 	title: z.string().optional(),
 	status: z.string().optional(),
 	created_at: z.string(),
@@ -216,14 +220,14 @@ export const StreamQuerySchema = z.object({
 
 /** ---- 控制面 ---- */
 
-/** 本地成员账号；成员登录与现有 subjectId 的关联由后续身份功能接入。 */
+/** Kit 成员账号。业务数据通过稳定的 member_id 归属。 */
 export const MemberViewSchema = z.object({
 	usage_summary: MemberUsageSummarySchema.optional(),
 	member_id: z.string(),
 	username: z.string(),
 	display_name: z.string(),
 	email: z.string().optional(),
-	auth_type: z.literal("local"),
+	auth_type: z.enum(["local", "oidc"]),
 	status: z.literal("active"),
 	created_at: z.string(),
 	updated_at: z.string(),
@@ -235,6 +239,12 @@ export const MemberLoginRequestSchema = z.object({
 	password: z.string().min(1, "请输入密码").max(128, "密码长度超出限制"),
 });
 export type MemberLoginRequest = z.infer<typeof MemberLoginRequestSchema>;
+
+export const MemberOidcOnboardingRequestSchema = z.discriminatedUnion("action", [
+	MemberLoginRequestSchema.extend({ action: z.literal("bind") }).strict(),
+	z.strictObject({ action: z.literal("skip") }),
+]);
+export type MemberOidcOnboardingRequest = z.infer<typeof MemberOidcOnboardingRequestSchema>;
 
 export const MemberLoginResultSchema = z.object({
 	access_token: z.string(),
@@ -253,8 +263,46 @@ export const MemberAuthViewSchema = z.object({
 	}),
 	member: MemberViewSchema.optional(),
 	expires_at: z.string().optional(),
+	session_id: z.string().optional(),
 });
 export type MemberAuthView = z.infer<typeof MemberAuthViewSchema>;
+
+export const CookieMemberAuthViewSchema = MemberAuthViewSchema.extend({
+	member: MemberViewSchema,
+	expires_at: z.string(),
+	session_id: z.string(),
+});
+export type CookieMemberAuthView = z.infer<typeof CookieMemberAuthViewSchema>;
+
+const oidcRedirectUri = z.url({ protocol: /^https?$/ }).max(2048);
+const oidcState = z.string().min(1).max(256);
+
+export const OidcStartRequestSchema = z.strictObject({ redirect_uri: oidcRedirectUri });
+export type OidcStartRequest = z.infer<typeof OidcStartRequestSchema>;
+export const OidcStartViewSchema = z.object({
+	authorization_url: z.url({ protocol: /^https?$/ }),
+	/** PAR 授权 URL 不携带 state，旧版 Kit 仍从授权 URL 返回。 */
+	state: oidcState.optional(),
+});
+export type OidcStartView = z.infer<typeof OidcStartViewSchema>;
+
+export const OidcCompleteRequestSchema = OidcStartRequestSchema.extend({
+	state: oidcState,
+	code: z.string().min(1).max(4096),
+});
+export type OidcCompleteRequest = z.infer<typeof OidcCompleteRequestSchema>;
+export const OidcCompleteViewSchema = z.discriminatedUnion("status", [
+	z.object({ status: z.literal("authenticated"), session: CookieMemberAuthViewSchema }),
+	z.object({ status: z.literal("onboarding"), expires_at: z.iso.datetime() }),
+]);
+export type OidcCompleteView = z.infer<typeof OidcCompleteViewSchema>;
+
+/** 机密模式同时核对标签页 state 与浏览器的临时 HttpOnly Cookie。 */
+export const ConfidentialOidcOnboardingRequestSchema = z.discriminatedUnion("action", [
+	MemberOidcOnboardingRequestSchema.options[0].extend({ state: oidcState }),
+	MemberOidcOnboardingRequestSchema.options[1].extend({ state: oidcState }),
+]);
+export type ConfidentialOidcOnboardingRequest = z.infer<typeof ConfidentialOidcOnboardingRequestSchema>;
 
 const memberFields = {
 	username: z

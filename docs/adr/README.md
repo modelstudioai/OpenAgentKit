@@ -16,7 +16,7 @@
 | [0009](./0009-provider-message-transform.md) | Provider 定义消息转换策略，Chat 持有事件快照和会话状态 |
 | [0010](./0010-local-member-directory.md) | 本地成员目录、加盐密码派生与创建时单次展示 |
 | [0011](./0011-local-member-login.md) | 默认成员登录、可撤销令牌与跨成员数据隔离 |
-| [0012](./0012-local-user-groups.md) | 本地用户组、双向成员关系与删除确认；分组暂不授予 Agent 权限 |
+| [0012](./0012-local-user-groups.md) | 本地用户组、双向成员关系、删除确认与员工智能体组授权（见状态更新） |
 | [0013](./0013-template-config-versions.md) | 独立模版配置版本、编辑乐观锁与关联 Catalog 原子同步 |
 | [0014](./0014-one-shot-resource-drafts.md) | 一次性资源批次、成功回执持久化与整批源码/state 清理 |
 | [0015](./0015-antd-console-only.md) | antd 仅限管理端使用；对话链路一律 kit-chat-ui |
@@ -36,5 +36,8 @@
 | [0029](./0029-dual-framework-vue-implementation.md) | Web 体验提供 Vue 3 平行实现：SDK hooks-vue、chat-ui-vue、web-vue，按 L2 等价验收 |
 | [0030](./0030-chat-ui-npm-package.md) | chat-ui 以 npm 整包发布：单包公共 npm、零 SDK runtime 依赖，copy-in 并存 |
 | [0031](./0031-one-way-capability-parity.md) | 业务侧能力单向对齐开源侧：业务侧功能集 ⊆ 开源侧功能集 |
-| [0032](./0032-keycloak-member-oidc.md) | 员工端固定提供成员密码和 Keycloak 企业登录，OIDC 令牌显式绑定已有成员（见状态更新） |
-| [0033](./0033-session-message-store.md) | 终态会话消息可选择写入本地库；浏览器历史读本地副本，未同步先补同步 |
+| [0032](./0032-keycloak-member-oidc.md) | Keycloak 员工登录、首次自助绑定或建号、管理员解绑与撤权 |
+| [0033](./0033-desktop-user-shell-release.md) | 桌面壳只套用户端；地址在构建时写入；Windows exe 与两份 Mac dmg |
+| [0034](./0034-nestjs-server.md) | Kit Server 采用 NestJS 与 Express，沿用 HTTP、SSE、OpenAPI 和数据库合同 |
+| [0035](./0035-keycloak-admin-oidc.md) | Keycloak 双组准入、管理员 Cookie 会话及旧管理主体迁移 |
+| [0036](./0036-session-message-store.md) | 终态会话消息可选择写入本地库；浏览器历史读本地副本，未同步先补同步 |

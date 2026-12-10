@@ -980,15 +980,18 @@ async function stopTurn() {
 [源文件](../examples/member-auth.tsx)
 
 ```tsx
-import { createMemberAuthController, type MemberAuthController, type MemberAuthOptions } from "@openagentkit/sdk/auth";
+import {
+	type CookieMemberAuthOptions,
+	createCookieMemberAuthController,
+	type MemberAuthController,
+} from "@openagentkit/sdk/auth";
 import { useMemberAuth } from "@openagentkit/sdk/auth/hooks";
 import { KitProvider } from "@openagentkit/sdk/providers/kit/react";
 import type { FormEvent, ReactNode } from "react";
 
-// 公开配置解析出最终 API URL 后调用一次。宿主存储按带路径前缀的完整 URL 隔离，
-// 只保存会话令牌及有效期。
-export function createLogin(options: MemberAuthOptions) {
-	return createMemberAuthController(options);
+// 在解析完整 API 地址后创建控制器。浏览器携带 HttpOnly Cookie，页面通过 me 恢复成员。
+export function createLogin(options: CookieMemberAuthOptions) {
+	return createCookieMemberAuthController(options);
 }
 
 export function MemberRoot({ controller, children }: { controller: MemberAuthController; children: ReactNode }) {

@@ -252,6 +252,22 @@
 		]
 	},
 	{
+		"name": "createCookieMemberAuthController",
+		"export": "createCookieMemberAuthController",
+		"module": "auth",
+		"description": "通过 Kit HttpOnly Cookie 登录与恢复成员，按当前会话隔离业务请求。",
+		"doc": "apps/storybook/content/docs/sdk/client.mdx",
+		"example": "examples/member-auth.tsx"
+	},
+	{
+		"name": "CookieMemberAuthOptions",
+		"export": "CookieMemberAuthOptions",
+		"module": "auth",
+		"description": "指定 API 地址、认证模式、企业登录适配器与浏览器活动通知。",
+		"doc": "apps/storybook/content/docs/sdk/client.mdx",
+		"example": "examples/member-auth.tsx"
+	},
+	{
 		"name": "createMemberAuthController",
 		"export": "createMemberAuthController",
 		"module": "auth",
@@ -327,7 +343,15 @@
 		"name": "ChatSnapshot",
 		"export": "ChatSnapshot",
 		"module": "chat",
-		"description": "会话状态和原生多 Agent 视图。",
+		"description": "会话状态和原生多 Agent 视图，包含主会话的远端回合执行证据。",
+		"doc": "apps/storybook/content/docs/sdk/use-chat.mdx",
+		"example": "examples/custom-chat.tsx"
+	},
+	{
+		"name": "ProviderTurn",
+		"export": "ProviderTurn",
+		"module": "chat",
+		"description": "主会话的远端回合状态。正常完成时返回可核对的运行毫秒数，时间未知时为 null。",
 		"doc": "apps/storybook/content/docs/sdk/use-chat.mdx",
 		"example": "examples/custom-chat.tsx"
 	},

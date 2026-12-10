@@ -6,7 +6,6 @@ export default {
 	loadFailed: "Failed to load branding settings",
 	retry: "Retry",
 	saved: "Saved; the employee side picks it up after refreshing.",
-	readOnly: "This identity is read-only and cannot change branding.",
 	saveFailed: "Save failed",
 	logoInvalidUrl: "Enter a site path starting with a single /, or an http(s) URL",
 	fileTypeInvalid: "Only PNG, JPEG, WebP, or SVG images are supported",

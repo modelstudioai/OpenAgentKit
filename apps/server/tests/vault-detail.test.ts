@@ -4,11 +4,11 @@ import { join } from "node:path";
 import { RemoteVaultDetailSchema } from "@openagentkit/sdk/protocol";
 import { setDefaultFetch } from "@openagentpack/sdk";
 import { afterEach, expect, it, vi } from "vitest";
-import { createApp } from "../src/app.ts";
-import { createSdkGateway } from "../src/gateway/sdk.ts";
-import { createKitServices } from "../src/services/index.ts";
+import { createSdkGateway } from "../src/module/gateways.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { testConfig } from "./helpers/config.ts";
+import { createTestApp as createApp } from "./helpers/http.ts";
+import { createKitServices } from "./helpers/services.ts";
 
 const gateway = () =>
 	createSdkGateway({ apiKey: "test-provider-key", baseUrl: "https://provider.example.test/api/v1/agentstudio" });
@@ -130,21 +130,21 @@ it("非法 ID 不请求 Provider；不存在、归档或 ID 不一致的库不�
 
 it("详情只供管理员和审计员读取，不缓存；未认证拒绝、缺失库404、查看不执行写操作", async () => {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-vault-detail-"));
-	const db = openDatabase(dataDir);
+	const db = await openDatabase(dataDir);
 	try {
 		const services = createKitServices(
 			testConfig({
 				KIT_GATEWAY: "mock",
 				KIT_DATA_DIR: dataDir,
 				ADMIN_TOKEN: "admin",
-				KIT_ADMIN_TOKENS: "auditor:auditor",
+				KIT_ADMIN_TOKENS: "other-admin:admin",
 			}),
 			db,
 		);
 		const app = createApp(services);
 		const detail = vi.spyOn(services.gateway, "getRemoteVaultDetail");
 		const path = "/api/admin/remote/vaults/vlt_mock_1";
-		for (const token of ["admin", "auditor"]) {
+		for (const token of ["admin", "other-admin"]) {
 			const response = await app.request(path, { headers: { authorization: `Bearer ${token}` } });
 			expect(response.status).toBe(200);
 			expect(response.headers.get("cache-control")).toBe("no-store");

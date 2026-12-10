@@ -152,7 +152,7 @@ export function PlazaCard({
 					onClick={() => onOpen(entry.slug)}
 					className="flex min-h-9 shrink-0 items-center gap-1 rounded-[var(--kit-radius-sm)] bg-[var(--kit-accent)] px-3 py-2 text-[length:var(--kit-text-caption)] font-medium text-[var(--kit-accent-fg)] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] motion-safe:transition motion-safe:active:scale-95"
 				>
-					{strings.start}
+					{entry.permission === "read" ? strings.view : strings.start}
 					<MiniIcon className="h-3.5 w-3.5">
 						<path d="M5 12h14" />
 						<path d="m12 5 7 7-7 7" />

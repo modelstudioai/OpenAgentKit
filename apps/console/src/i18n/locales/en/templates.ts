@@ -18,9 +18,7 @@ export default {
 		delete: "Delete",
 		viewAria: "View agent {{name}}",
 		editAria: "Edit agent {{name}}",
-		debugAria: "Debug agent {{name}}",
-		listingAria: "{{action}} agent {{name}}",
-		deleteAria: "Delete agent {{name}}",
+		more: "More actions · {{name}}",
 	},
 	fields: {
 		name: "Agent name",
@@ -324,7 +322,6 @@ export default {
 		footerAria: "Agent configuration actions",
 		readPublished: "Reading published resources…",
 		retryRead: "Retry reading resources",
-		readOnly: "This identity is read-only and cannot debug or save agents.",
 		nextPreview: "Next: preview and debug",
 		backToConfig: "Back: configure",
 		saveEdit: "Save changes",
@@ -386,7 +383,6 @@ export default {
 		},
 		errors: {
 			unknownIdentity: "Unable to read administrator identity. Retry.",
-			notAdmin: "This identity cannot publish resources.",
 			mutationBusy: "The resource draft is being modified. Try again after it completes.",
 			planExpired: "The publish plan expired. Prepare the publish again.",
 			planChanged: "The resource draft changed. Prepare the publish again.",
@@ -465,7 +461,6 @@ export default {
 		readOnlyComposer: "This identity is read-only and cannot create sessions, send messages, or approve tool calls.",
 		examplePrompts: "Suggested prompts",
 		errors: { readOnly: "This identity is read-only", noSession: "Create a debug session first" },
-		detailReadOnly: "This identity is read-only and cannot create debug sessions.",
 		detailLoading: "Loading debug permission…",
 	},
 	detail: {

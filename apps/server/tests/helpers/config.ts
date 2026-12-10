@@ -6,8 +6,7 @@ export function testConfig(env: NodeJS.ProcessEnv) {
 		KIT_OIDC_ISSUER: "https://sso.example.test/realms/kit",
 		KIT_OIDC_CLIENT_ID: "kit-web",
 		KIT_OIDC_AUDIENCE: "kit-api",
-		/** 单测默认不连本机 MongoDB；需要正文存储时注入内存假实现或显式传入连接串。 */
-		KIT_MONGODB_URL: "off",
+		KIT_AGENT_ACCESS_MODE: "prepare",
 		...env,
 	});
 }

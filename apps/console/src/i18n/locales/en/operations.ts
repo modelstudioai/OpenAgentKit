@@ -2,6 +2,9 @@ export default {
 	progressDisconnected: "The operation progress connection was closed",
 	title: "Operation logs",
 	note: "Only records the current administrator's creates, edits, deletions, listings, and unlistings of agents, plus changes to employee-side branding and the callback URL.",
+	noteWithMigration:
+		"Shows this administrator’s agent and employee branding changes and those included in completed migrations.",
+
 	loadFailed: "Failed to load operation logs",
 	retry: "Retry",
 	empty: "No operation records",

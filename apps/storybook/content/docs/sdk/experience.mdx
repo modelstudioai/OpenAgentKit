@@ -328,10 +328,9 @@ export function Experience({
 
 ## 身份与宿主
 
-`createMemberAuthController` 同时接收 `createClient(request)` 与 `createChatProvider(request)`，
-为同一身份创建固定 token 的实例，退出、401 和切换身份会取消旧请求及响应正文。
-`createMemberSessionStorage(baseUrl, getStorage)` 是可注入的公开存储适配器；完整服务地址隔离登录态。
-浏览器可传 `() => window.sessionStorage`，其他宿主提供同形的 `getItem/setItem/removeItem`。
+官方 Web 和 Vue 使用 `createCookieMemberAuthController` 管理 Kit 的 HttpOnly 会话。浏览器刷新后通过
+`auth.me` 恢复成员，标签页换号时清理旧请求。自定义后端仍可使用
+`createMemberAuthController`，为其 Bearer 凭据提供按完整服务地址隔离的存储适配器。
 Host 只包含文件与剪贴板等交互能力，不保存 token、身份或服务地址。
 
 跨域文件下载若通过响应头提供文件名，需要后端暴露 `Content-Disposition`（CORS

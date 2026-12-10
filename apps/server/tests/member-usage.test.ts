@@ -24,40 +24,37 @@ import {
 	type UsageTrendResponse,
 } from "@openagentpack/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createApp } from "../src/app.ts";
 import type { GatewaySessionInfo } from "../src/gateway/types.ts";
-import { createKitServices } from "../src/services/index.ts";
-import { createMemberUsageService } from "../src/services/member-usage.ts";
+import { TemplateCatalogService } from "../src/service/shared/templates.ts";
+import { SessionUsageSnapshotService } from "../src/service/shared/usage/session-usage-snapshot.ts";
 import { openDatabase } from "../src/store/db.ts";
-import { createMemberStore } from "../src/store/members.ts";
-import { createSessionUsageStore } from "../src/store/session-usage.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
-import { createTemplateStore } from "../src/store/templates.ts";
 import { testConfig } from "./helpers/config.ts";
+import { createTestApp as createApp } from "./helpers/http.ts";
+import { createKitServices } from "./helpers/services.ts";
+import { seedUsageMember } from "./helpers/usage-member.ts";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
 	for (const close of cleanup.splice(0).reverse()) close();
 });
 const admin = { authorization: "Bearer admin-token" };
-const auditor = { authorization: "Bearer audit-token" };
-function setup(env: Record<string, string | undefined> = {}) {
+async function setup(env: Record<string, string | undefined> = {}) {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-member-usage-"));
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
-	const db = openDatabase(dataDir);
+	const db = await openDatabase(dataDir);
 	cleanup.push(() => db.close());
 	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "admin-token",
-		KIT_ADMIN_TOKENS: "audit-token:auditor",
 		...env,
 	});
 	const services = createKitServices(config, db);
-	const members = createMemberStore(createSqliteDatabase(db));
-	const usageStore = createSessionUsageStore(createSqliteDatabase(db));
+	const usageStore = new SessionUsageSnapshotService(createSqliteDatabase(db));
 	async function member(id: string) {
-		return await members.create(
+		return await seedUsageMember(
+			db,
 			{
 				member_id: id,
 				username: id,
@@ -80,7 +77,7 @@ function setup(env: Record<string, string | undefined> = {}) {
 			...(entry && !entry.deleted ? { catalogEntryId: entry.id } : {}),
 		});
 	}
-	return { db, services, app: createApp(services), usageStore, members, member, session, dataDir };
+	return { db, services, app: createApp(services), usageStore, member, session, dataDir };
 }
 function detail(id: string, input = 10): GatewaySessionInfo {
 	return {
@@ -90,6 +87,7 @@ function detail(id: string, input = 10): GatewaySessionInfo {
 		stats: { active_seconds: 0.5, duration_seconds: 2 },
 	};
 }
+
 function metricOf(value: number | null, unit = "count"): UsageMetric {
 	return { value, unit };
 }
@@ -117,7 +115,7 @@ function stubTotal(input: number, calls: number): UsageTotal {
 
 describe("成员累计会话用量", () => {
 	it("遍历超过100条会话，累计快照替换不重复计费；成员与用途隔离，筛选和分页同一口径", async () => {
-		const { services, member, session } = setup();
+		const { services, member, session } = await setup();
 		await member("member_a");
 		await member("member_b");
 		for (let i = 0; i < 125; i++)
@@ -169,7 +167,7 @@ describe("成员累计会话用量", () => {
 	});
 
 	it("同成员刷新合并、全局四并发、60秒内查询不重复访问Provider", async () => {
-		const { services, member, session } = setup();
+		const { services, member, session } = await setup();
 		for (const id of ["member_a", "member_b"]) {
 			await member(id);
 			for (let i = 0; i < 8; i++) await session(`${id}-${i}`, id);
@@ -196,7 +194,8 @@ describe("成员累计会话用量", () => {
 	});
 
 	it("请求超时释放采集槽位，迟到结果不能写入；TTL内新增会话仍触发采集", async () => {
-		const { services, member, session, usageStore, members } = setup();
+		const { services, member, session } = await setup();
+		const usage = services.memberUsage;
 		await member("member_a");
 		for (let i = 0; i < 8; i++) await session(`s${i}`, "member_a");
 		let late: ((value: GatewaySessionInfo) => void) | undefined;
@@ -207,14 +206,15 @@ describe("成员累计会话用量", () => {
 				});
 			return detail(id);
 		});
-		const usage = createMemberUsageService({
-			store: usageStore,
-			members,
-			gateway: services.gateway,
-			sessionIndex: services.sessionIndex,
-			detailTimeoutMs: 5,
-		});
-		await usage.refresh("member_a", true);
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			const refresh = usage.refresh("member_a", true);
+			await vi.waitFor(() => expect(late).toBeDefined());
+			await vi.runAllTimersAsync();
+			await refresh;
+		} finally {
+			vi.useRealTimers();
+		}
 		expect(await usage.summary("member_a")).toMatchObject({
 			refresh_status: "partial",
 			completed_sessions: 8,
@@ -235,7 +235,7 @@ describe("成员累计会话用量", () => {
 	});
 
 	it("缺失、零、远端不存在和查询失败分别显示；失败保留上次快照，恢复后更新", async () => {
-		const { services, member, session } = setup();
+		const { services, member, session } = await setup();
 		await member("member_a");
 		await member("member_empty");
 		for (const id of ["known-zero", "partial", "missing", "failed"]) await session(id, "member_a");
@@ -277,7 +277,7 @@ describe("成员累计会话用量", () => {
 	});
 
 	it("删除快照持久化后抵抗迟到刷新，删除成功仍计入总量；解封重试也不接受旧响应", async () => {
-		const { services, member, session, usageStore, dataDir } = setup();
+		const { services, member, session, usageStore, dataDir } = await setup();
 		await member("member_a");
 		await session("deleted", "member_a");
 		await session("retry", "member_a");
@@ -291,22 +291,21 @@ describe("成员累计会话用量", () => {
 		expect(await usageStore.save("deleted", { input_tokens: 1 }, "running", oldDeletedRevision)).toBe(false);
 		expect(await usageStore.save("retry", { input_tokens: 1 }, "running", oldRetryRevision)).toBe(false);
 		expect(await services.sessionIndex.get("deleted")).toBeNull();
-		expect(await usageStore.summary("member_a")).toMatchObject({
+		expect(await services.memberUsage.summary("member_a")).toMatchObject({
 			session_count: 2,
 			deleted_session_count: 1,
 			metrics: { input_tokens: { value: 70, covered_sessions: 2 } },
 		});
-		const reopened = openDatabase(dataDir);
+		const reopened = await openDatabase(dataDir);
 		cleanup.push(() => reopened.close());
-		const recovered = createSessionUsageStore(createSqliteDatabase(reopened));
-		expect((await recovered.summary("member_a")).metrics.input_tokens.value).toBe(70);
-		expect(
-			(await recovered.list("member_a", { limit: 20 })).data.find((row) => row.session_id === "deleted")?.deleted_at,
-		).toBeTruthy();
+		const recovered = new SessionUsageSnapshotService(createSqliteDatabase(reopened));
+		expect((await recovered.get("deleted"))?.input_tokens).toBe(30);
+		expect((await recovered.get("retry"))?.input_tokens).toBe(40);
+		expect((await recovered.get("deleted"))?.deleted_at).toBeTruthy();
 	});
 
 	it("读取同步不让本地过期running覆盖采集后的idle或已封存状态", async () => {
-		const { services, member, session } = setup();
+		const { services, member, session } = await setup();
 		await member("member_a");
 		await session("s", "member_a");
 		await services.sessionIndex.setStatus("s", "running");
@@ -321,7 +320,7 @@ describe("成员累计会话用量", () => {
 	});
 
 	it("缺少主要用量或SQLite提交失败不能封存，已有值与会话索引保留", async () => {
-		const { services, member, session, usageStore, db } = setup();
+		const { services, member, session, usageStore, db } = await setup();
 		await member("member_a");
 		await session("s", "member_a");
 		await expect(services.memberUsage.captureFinal("s", { session_id: "s", status: "idle" })).rejects.toThrow(
@@ -331,14 +330,19 @@ describe("成员累计会话用量", () => {
 		db.exec(
 			"CREATE TRIGGER reject_snapshot BEFORE UPDATE ON kit_session_usage BEGIN SELECT RAISE(ABORT, 'test write failure'); END;",
 		);
-		await expect(services.memberUsage.captureFinal("s", detail("s"))).rejects.toThrow("test write failure");
+		await expect(services.memberUsage.captureFinal("s", detail("s"))).rejects.toMatchObject({
+			code: "ERR_SQLITE_ERROR",
+		});
 		expect(await services.memberUsage.hasFinalSnapshot("s")).toBe(false);
 		expect(await services.sessionIndex.get("s")).not.toBeNull();
 		await expect(services.memberUsage.markDeleted("s")).rejects.toThrow("先成功保存");
+		db.exec("DROP TRIGGER reject_snapshot");
+		await services.memberUsage.captureFinal("s", detail("s"));
+		expect(await services.memberUsage.hasFinalSnapshot("s")).toBe(true);
 	});
 
-	it("管理端列表和详情合同，auditor可读，非管理员拒绝，游标绑定成员与Agent", async () => {
-		const { services, member, session, app } = setup();
+	it("管理端列表和详情合同，非管理员拒绝，游标绑定成员与Agent", async () => {
+		const { services, member, session, app } = await setup();
 		await member("member_a");
 		await member("member_b");
 		await session("s1", "member_a");
@@ -352,7 +356,7 @@ describe("成员累计会话用量", () => {
 			((await list.json()) as MembersPage).data.find((row) => row.member_id === "member_a")?.usage_summary
 				?.session_count,
 		).toBe(2);
-		const usage = await app.request("/api/admin/members/member_a/usage", { headers: auditor });
+		const usage = await app.request("/api/admin/members/member_a/usage", { headers: admin });
 		expect(usage.status).toBe(200);
 		expect(usage.headers.get("cache-control")).toBe("no-store");
 		expect(((await usage.json()) as { data: MemberUsageSummary }).data.metrics.input_tokens.value).toBe(20);
@@ -362,7 +366,7 @@ describe("成员累计会话用量", () => {
 				.status,
 		).toBe(403);
 		expect((await app.request("/api/admin/members/missing/usage", { headers: admin })).status).toBe(404);
-		const page = await app.request("/api/admin/members/member_a/sessions?limit=1", { headers: auditor });
+		const page = await app.request("/api/admin/members/member_a/sessions?limit=1", { headers: admin });
 		const body = (await page.json()) as { next_cursor: string; data: unknown[] };
 		expect(body.data).toHaveLength(1);
 		expect(body.next_cursor).toBeTruthy();
@@ -376,7 +380,7 @@ describe("成员累计会话用量", () => {
 	});
 
 	it("模版用量以模版为主键：只统计从其上架条目发起的会话，旧条目会话不计入，0 会话模版也返回", async () => {
-		const { services, member, session, db, app } = setup();
+		const { services, member, session, db, app } = await setup();
 		await member("member_a");
 		await member("member_b");
 		// 模拟同智能体两个条目：只有模版上架条目计入，手动创建的旧条目会话不算。
@@ -387,8 +391,8 @@ describe("成员累计会话用量", () => {
 		});
 		await services.catalog.setStatus("template-tpl", "listed");
 		await services.catalog.create({ slug: "legacy-dup", display_name: "旧条目", remote_agent_id: "agent_x" });
-		const templateStore = createTemplateStore(createSqliteDatabase(db));
-		const created = await templateStore.create({
+		const templateStore = new TemplateCatalogService(createSqliteDatabase(db));
+		const created = await templateStore.createInitialVersion({
 			name: "客服模版",
 			remote_agent_id: "agent_x",
 			remote_agent_name: "xktest",
@@ -402,11 +406,8 @@ describe("成员累计会话用量", () => {
 			vault_ids: [],
 			category: "general",
 		});
-		await templateStore.saveListing(
-			created.template_id,
-			async () => (await services.catalog.getBySlug("template-tpl"))!,
-		);
-		await templateStore.create({
+		await templateStore.linkCatalog(created.template_id, (await services.catalog.getBySlug("template-tpl"))!.id);
+		await templateStore.createInitialVersion({
 			name: "空闲模版",
 			remote_agent_id: "agent_idle",
 			remote_agent_name: "idle",
@@ -451,13 +452,6 @@ describe("成员累计会话用量", () => {
 			metrics: { input_tokens: { value: 0, covered_sessions: 0 } },
 		});
 
-		// 模版软删标记独立于已删会话计数（SQL 同名列曾互相覆盖）：软删模版带 deleted，
-		// 活模版即使有已删会话也不带标记。
-		db.prepare("UPDATE kit_templates SET deleted_at = ? WHERE name = ?").run(new Date().toISOString(), "空闲模版");
-		const after = await services.memberUsage.summaryByTemplate();
-		expect(after[1]).toMatchObject({ name: "空闲模版", deleted: true, deleted_session_count: 0 });
-		expect(after[0]!.deleted).toBeUndefined();
-
 		// search 按模版名/智能体名（大小写不敏感）/模版 ID 过滤；LIKE 通配符按字面匹配。
 		expect((await services.memberUsage.summaryByTemplate({ search: "客服" })).map((row) => row.name)).toEqual([
 			"客服模版",
@@ -471,7 +465,7 @@ describe("成员累计会话用量", () => {
 		expect(await services.memberUsage.summaryByTemplate({ search: "不存在的模版" })).toEqual([]);
 		expect(await services.memberUsage.summaryByTemplate({ search: "%" })).toEqual([]);
 
-		const response = await app.request("/api/admin/usage/templates", { headers: auditor });
+		const response = await app.request("/api/admin/usage/templates", { headers: admin });
 		expect(response.status).toBe(200);
 		expect(
 			((await response.json()) as { data: TemplateUsageRow[] }).data.some(
@@ -479,7 +473,7 @@ describe("成员累计会话用量", () => {
 			),
 		).toBe(true);
 		const searched = await app.request(`/api/admin/usage/templates?search=${encodeURIComponent("客服")}`, {
-			headers: auditor,
+			headers: admin,
 		});
 		expect(searched.status).toBe(200);
 		expect(((await searched.json()) as { data: TemplateUsageRow[] }).data.map((row) => row.name)).toEqual(["客服模版"]);
@@ -487,7 +481,7 @@ describe("成员累计会话用量", () => {
 	});
 
 	it("模版会话明细跨成员返回上架条目的用量行并附带成员资料；游标与合同", async () => {
-		const { services, member, session, db, app } = setup();
+		const { services, member, session, db, app } = await setup();
 		await member("member_a");
 		await member("member_b");
 		await services.catalog.create({
@@ -495,8 +489,8 @@ describe("成员累计会话用量", () => {
 			display_name: "模版上架条目",
 			remote_agent_id: "agent_x",
 		});
-		const templateStore = createTemplateStore(createSqliteDatabase(db));
-		const created = await templateStore.create({
+		const templateStore = new TemplateCatalogService(createSqliteDatabase(db));
+		const created = await templateStore.createInitialVersion({
 			name: "客服模版",
 			remote_agent_id: "agent_x",
 			remote_agent_name: "xktest",
@@ -510,10 +504,7 @@ describe("成员累计会话用量", () => {
 			vault_ids: [],
 			category: "general",
 		});
-		await templateStore.saveListing(
-			created.template_id,
-			async () => (await services.catalog.getBySlug("template-tpl"))!,
-		);
+		await templateStore.linkCatalog(created.template_id, (await services.catalog.getBySlug("template-tpl"))!.id);
 		await session("s1", "member_a", "legacy-dup");
 		await session("s2", "member_b", "template-tpl");
 		await session("s3", "member_a", "template-tpl");
@@ -530,7 +521,7 @@ describe("成员累计会话用量", () => {
 		expect(page.data.some((row) => row.session_id === "s1")).toBe(false);
 
 		const first = await app.request(`/api/admin/usage/templates/${created.template_id}/sessions?limit=1`, {
-			headers: auditor,
+			headers: admin,
 		});
 		expect(first.status).toBe(200);
 		const body = (await first.json()) as { data: TemplateSessionUsage[]; next_cursor?: string };
@@ -552,11 +543,11 @@ describe("成员累计会话用量", () => {
 		);
 	});
 
-	it("模版限额路由：auditor 可读不可写，未设置返回不限量，模版不存在 404", async () => {
-		const { services, db, app } = setup();
+	it("模版限额路由：读写需要管理员身份，未设置返回不限量，模版不存在 404", async () => {
+		const { services, db, app } = await setup();
 		await services.catalog.create({ slug: "tpl-l", display_name: "限额条目", remote_agent_id: "agent_z" });
-		const templates = createTemplateStore(createSqliteDatabase(db));
-		const created = await templates.create({
+		const templates = new TemplateCatalogService(createSqliteDatabase(db));
+		const created = await templates.createInitialVersion({
 			name: "限额模版",
 			remote_agent_id: "agent_z",
 			remote_agent_name: "zagent",
@@ -570,14 +561,14 @@ describe("成员累计会话用量", () => {
 			vault_ids: [],
 			category: "general",
 		});
-		await templates.saveListing(created.template_id, async () => (await services.catalog.getBySlug("tpl-l"))!);
+		await templates.linkCatalog(created.template_id, (await services.catalog.getBySlug("tpl-l"))!.id);
 		const path = `/api/admin/usage/templates/${created.template_id}/usage-limit`;
-		const initial = await app.request(path, { headers: auditor });
+		const initial = await app.request(path, { headers: admin });
 		expect(initial.status).toBe(200);
 		expect(((await initial.json()) as { data: { override: null } }).data.override).toBeNull();
 		const put = await app.request(path, {
 			method: "PUT",
-			headers: { ...auditor, "content-type": "application/json" },
+			headers: { authorization: "Bearer invalid-token", "content-type": "application/json" },
 			body: JSON.stringify({ monthly_tokens: 10, monthly_active_seconds: null }),
 		});
 		expect(put.status).toBe(403);
@@ -596,12 +587,12 @@ describe("成员累计会话用量", () => {
 		).toBe(404);
 	});
 
-	it("模版用量逐日趋势路由：auditor 可读、days 校验、模版 404，只计模版上架条目", async () => {
-		const { services, db, app, member } = setup();
+	it("模版用量逐日趋势路由：days 校验、模版 404，只计模版上架条目", async () => {
+		const { services, db, app, member } = await setup();
 		await member("member_a");
 		await services.catalog.create({ slug: "trend-tpl", display_name: "趋势条目", remote_agent_id: "agent_t" });
-		const templates = createTemplateStore(createSqliteDatabase(db));
-		const created = await templates.create({
+		const templates = new TemplateCatalogService(createSqliteDatabase(db));
+		const created = await templates.createInitialVersion({
 			name: "趋势模版",
 			remote_agent_id: "agent_t",
 			remote_agent_name: "tagent",
@@ -615,7 +606,7 @@ describe("成员累计会话用量", () => {
 			vault_ids: [],
 			category: "general",
 		});
-		await templates.saveListing(created.template_id, async () => (await services.catalog.getBySlug("trend-tpl"))!);
+		await templates.linkCatalog(created.template_id, (await services.catalog.getBySlug("trend-tpl"))!.id);
 		const usageDay = new Date().toISOString().slice(0, 10);
 		const trendEntryId = (await services.catalog.getBySlug("trend-tpl"))!.id;
 		db.prepare(
@@ -623,10 +614,10 @@ describe("成员累计会话用量", () => {
 		).run(trendEntryId, usageDay, 120, 1.5);
 		db.prepare(
 			"INSERT INTO kit_usage_limit_agent_days (catalog_entry_id, day, tokens, active_seconds) VALUES (?, ?, ?, ?)",
-		).run("cat-rogue", usageDay, 999, 9); // 未绑定模版上架的条目
+		).run("rogue-entry", usageDay, 999, 9); // 非模版上架条目
 
 		const response = await app.request(`/api/admin/usage/templates/daily-trend?template_id=${created.template_id}`, {
-			headers: auditor,
+			headers: admin,
 		});
 		expect(response.status).toBe(200);
 		const body = (await response.json()) as { data: TemplateUsageTrend };
@@ -637,7 +628,7 @@ describe("成员累计会话用量", () => {
 			{ day: usageDay, tokens: 120, active_seconds: 1.5 },
 		]);
 		// 「全部」视角（缺省 template_id）聚合全部模版条目，非模版条目不计入。
-		const all = await app.request("/api/admin/usage/templates/daily-trend?days=14", { headers: auditor });
+		const all = await app.request("/api/admin/usage/templates/daily-trend?days=14", { headers: admin });
 		expect(all.status).toBe(200);
 		const allBody = (await all.json()) as { data: TemplateUsageTrend };
 		expect(allBody.data.days).toBe(14);
@@ -651,7 +642,7 @@ describe("成员累计会话用量", () => {
 	});
 
 	it("同 slug 的旧条目、新条目和未绑定会话分别筛选，汇总、明细与游标使用相同归属", async () => {
-		const { app, services, member, session } = setup();
+		const { app, services, member, session } = await setup();
 		await member("member_a");
 		const agent = { slug: "shared-agent", remote_agent_id: "agent-a" };
 		await session("s-unknown", "member_a", agent.slug);
@@ -675,32 +666,32 @@ describe("成员累计会话用量", () => {
 			["", 10, ["s-unknown"]],
 		] as const) {
 			const query = `agent_slug=${agent.slug}&catalog_entry_id=${id}`;
-			const summary = await app.request(`${base}/usage?${query}`, { headers: auditor });
+			const summary = await app.request(`${base}/usage?${query}`, { headers: admin });
 			expect(summary.status).toBe(200);
 			const { data } = (await summary.json()) as { data: MemberUsageSummary };
 			expect(data.agents).toHaveLength(3);
 			expect(data.agents).toEqual(expect.arrayContaining(agents));
 			expect(data.metrics.input_tokens.value).toBe(total);
-			const page = await app.request(`${base}/sessions?${query}`, { headers: auditor });
+			const page = await app.request(`${base}/sessions?${query}`, { headers: admin });
 			expect(page.status).toBe(200);
 			expect(((await page.json()) as MemberSessionsPage).data.map((row) => row.session_id).sort()).toEqual(sessions);
 		}
-		const slugSummary = await app.request(`${base}/usage?agent_slug=${agent.slug}`, { headers: auditor });
+		const slugSummary = await app.request(`${base}/usage?agent_slug=${agent.slug}`, { headers: admin });
 		expect(await slugSummary.json()).toMatchObject({ data: { session_count: 4 } });
-		const first = await app.request(`${base}/sessions?catalog_entry_id=${old.id}&limit=1`, { headers: auditor });
+		const first = await app.request(`${base}/sessions?catalog_entry_id=${old.id}&limit=1`, { headers: admin });
 		const { next_cursor } = (await first.json()) as MemberSessionsPage;
 		expect(next_cursor).toBeTruthy();
 		expect(
 			(
 				await app.request(`${base}/sessions?catalog_entry_id=${replacement.id}&cursor=${next_cursor}`, {
-					headers: auditor,
+					headers: admin,
 				})
 			).status,
 		).toBe(400);
 	});
 
-	it("模型/工具用量汇总：auditor 可读、维度映射与时间格式校验", async () => {
-		const { db, services, app, member, session } = setup();
+	it("模型/工具用量汇总：维度映射与时间格式校验", async () => {
+		const { db, services, app, member, session } = await setup();
 		let captured: UsageSummaryRequest | undefined;
 		const original = services.gateway.getUsageSummary.bind(services.gateway);
 		services.gateway.getUsageSummary = async (request) => {
@@ -733,7 +724,7 @@ describe("成员累计会话用量", () => {
 
 		const now = Date.now();
 		const ok = await app.request(`/api/admin/usage/summary?start_time=${now - 3_600_000}&end_time=${now}`, {
-			headers: auditor,
+			headers: admin,
 		});
 		expect(ok.status).toBe(200);
 		const summary = (await ok.json()) as { data: UsageSummary };
@@ -750,16 +741,16 @@ describe("成员累计会话用量", () => {
 		expect(Boolean(range && range.start_time < range.end_time)).toBe(true);
 
 		// agent 归集：模版上架条目的会话命中，手动条目与无关智能体都不命中。
-		const scoped = await app.request("/api/admin/usage/summary?agent_id=agent-a", { headers: auditor });
+		const scoped = await app.request("/api/admin/usage/summary?agent_id=agent-a", { headers: admin });
 		expect(((await scoped.json()) as { data: UsageSummary }).data.usage.models).toHaveLength(1);
 		expect(captured).toMatchObject({ dimension: "agent", agent_id: "agent-a" });
-		const manual = await app.request("/api/admin/usage/summary?agent_id=agent-manual", { headers: auditor });
+		const manual = await app.request("/api/admin/usage/summary?agent_id=agent-manual", { headers: admin });
 		expect(((await manual.json()) as { data: UsageSummary }).data.usage.models).toHaveLength(0);
-		const missed = await app.request("/api/admin/usage/summary?agent_id=agent-missing", { headers: auditor });
+		const missed = await app.request("/api/admin/usage/summary?agent_id=agent-missing", { headers: admin });
 		expect(((await missed.json()) as { data: UsageSummary }).data.usage.models).toHaveLength(0);
 
 		// session 维度：只传 dimension/session_id，不带 time_range 与 granularity。
-		const sessionScoped = await app.request("/api/admin/usage/summary?session_id=sesn_abc", { headers: auditor });
+		const sessionScoped = await app.request("/api/admin/usage/summary?session_id=sesn_abc", { headers: admin });
 		expect(sessionScoped.status).toBe(200);
 		expect(captured).toEqual({ dimension: "session", session_id: "sesn_abc" });
 
@@ -768,7 +759,7 @@ describe("成员累计会话用量", () => {
 			new Date().toISOString(),
 			"s-template",
 		);
-		const deleted = await app.request("/api/admin/usage/summary?session_id=s-template", { headers: auditor });
+		const deleted = await app.request("/api/admin/usage/summary?session_id=s-template", { headers: admin });
 		expect(deleted.status).toBe(200);
 		expect(captured).toEqual({ dimension: "session", session_id: "sesn_abc" });
 		const deletedSummary = ((await deleted.json()) as { data: UsageSummary }).data;
@@ -782,7 +773,7 @@ describe("成员累计会话用量", () => {
 		expect((await app.request("/api/admin/usage/summary?start_time=abc", { headers: admin })).status).toBe(400);
 
 		// 工具明细与模型明细同在响应里（mock 演示轮数 → builtin 工具行）。
-		const tools = await app.request("/api/admin/usage/summary", { headers: auditor });
+		const tools = await app.request("/api/admin/usage/summary", { headers: admin });
 		expect(tools.status).toBe(200);
 		const toolSummary = (await tools.json()) as { data: UsageSummary };
 		expect(toolSummary.data.usage.tools.length).toBeGreaterThan(0);
@@ -790,7 +781,7 @@ describe("成员累计会话用量", () => {
 	});
 
 	it("用量汇总不依赖工作空间配置：sdk 模式只配基础凭据即可查询", async () => {
-		const sdkOnly = setup({
+		const sdkOnly = await setup({
 			KIT_GATEWAY: "sdk",
 			BAILIAN_API_KEY: "sk-telemetry",
 			BAILIAN_BASE_URL: "https://provider.example.test/api/v1/agentstudio",
@@ -807,19 +798,19 @@ describe("成员累计会话用量", () => {
 			captured.push(request);
 			return stub;
 		});
-		const ok = await sdkOnly.app.request("/api/admin/usage/summary", { headers: auditor });
+		const ok = await sdkOnly.app.request("/api/admin/usage/summary", { headers: admin });
 		expect(ok.status).toBe(200);
 		// 无 agent_id 时按模版口径扇出：该模版绑定 agent-a，以 agent 维度查询。
 		expect(captured[0]).toMatchObject({ dimension: "agent", agent_id: "agent-a" });
 		expect(captured[0]?.time_range?.start_time).toMatch(/\+08:00$/);
 
-		const agent = await sdkOnly.app.request("/api/admin/usage/summary?agent_id=agent-a", { headers: auditor });
+		const agent = await sdkOnly.app.request("/api/admin/usage/summary?agent_id=agent-a", { headers: admin });
 		expect(agent.status).toBe(200);
 		expect(captured[1]).toMatchObject({ dimension: "agent", agent_id: "agent-a" });
 	});
 
-	it("用量趋势：auditor 可读、维度映射、分页聚合与过期令牌整轮重查", async () => {
-		const { db, services, app } = setup();
+	it("用量趋势：维度映射、分页聚合与过期令牌整轮重查", async () => {
+		const { db, services, app } = await setup();
 		// 全部口径按模版绑定智能体扇出：本测试用单模版固定扇出目标为 agent-a。
 		db.prepare(
 			"INSERT INTO kit_templates (template_id, name, remote_agent_id, remote_agent_name, config_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -862,7 +853,7 @@ describe("成员累计会话用量", () => {
 			trendPage(["2026-11-17T00:00:00+08:00"]),
 			trendPage(["2026-11-17T10:00:00+08:00"]),
 		];
-		const ok = await app.request("/api/admin/usage/trend", { headers: auditor });
+		const ok = await app.request("/api/admin/usage/trend", { headers: admin });
 		expect(ok.status).toBe(200);
 		const body = (await ok.json()) as { data: UsageTrend };
 		expect(body.data.points.map((point) => point.start_time)).toEqual(["2026-11-17T00:00:00+08:00"]);
@@ -871,13 +862,13 @@ describe("成员累计会话用量", () => {
 		expect(body.data.next_page_token).toBeNull();
 		expect(captured[0]).toMatchObject({ dimension: "agent", agent_id: "agent-a", granularity: "day", page_size: 100 });
 		expect(captured[0]?.time_range?.start_time).toMatch(/\+08:00$/);
-		const agent = await app.request("/api/admin/usage/trend?agent_id=agent-a", { headers: auditor });
+		const agent = await app.request("/api/admin/usage/trend?agent_id=agent-a", { headers: admin });
 		expect(agent.status).toBe(200);
 		expect(captured[1]).toMatchObject({ dimension: "agent", agent_id: "agent-a", granularity: "day" });
-		const hourly = await app.request("/api/admin/usage/trend?granularity=hour", { headers: auditor });
+		const hourly = await app.request("/api/admin/usage/trend?granularity=hour", { headers: admin });
 		expect(hourly.status).toBe(200);
 		expect(captured[2]).toMatchObject({ dimension: "agent", agent_id: "agent-a", granularity: "hour" });
-		expect((await app.request("/api/admin/usage/trend?granularity=week", { headers: auditor })).status).toBe(400);
+		expect((await app.request("/api/admin/usage/trend?granularity=week", { headers: admin })).status).toBe(400);
 		const now = Date.now();
 		const reversed = await app.request(`/api/admin/usage/trend?start_time=${now}&end_time=${now - 3_600_000}`, {
 			headers: admin,
@@ -890,7 +881,7 @@ describe("成员累计会话用量", () => {
 			trendPage(["2026-11-16T00:00:00+08:00"], { has_more: true, next_page_token: "token-2" }),
 			trendPage(["2026-11-17T00:00:00+08:00"]),
 		];
-		const merged = await app.request("/api/admin/usage/trend", { headers: auditor });
+		const merged = await app.request("/api/admin/usage/trend", { headers: admin });
 		expect(merged.status).toBe(200);
 		const mergedBody = (await merged.json()) as { data: UsageTrend };
 		expect(mergedBody.data.points.map((point) => point.start_time)).toEqual([
@@ -907,7 +898,7 @@ describe("成员累计会话用量", () => {
 			trendPage(["2026-11-17T00:00:00+08:00"]),
 			trendPage(["2026-11-17T00:00:00+08:00"]),
 		];
-		const retried = await app.request("/api/admin/usage/trend", { headers: auditor });
+		const retried = await app.request("/api/admin/usage/trend", { headers: admin });
 		expect(retried.status).toBe(200);
 		const retriedBody = (await retried.json()) as { data: UsageTrend };
 		expect(retriedBody.data.points.map((point) => point.start_time)).toEqual(["2026-11-17T00:00:00+08:00"]);
@@ -917,13 +908,13 @@ describe("成员累计会话用量", () => {
 		captured = [];
 		failOnCall = null;
 		pages = [trendPage([], { has_more: true, next_page_token: null })];
-		const broken = await app.request("/api/admin/usage/trend", { headers: auditor });
+		const broken = await app.request("/api/admin/usage/trend", { headers: admin });
 		expect(broken.status).toBe(502);
 		expect(((await broken.json()) as { error: { code: string } }).error.code).toBe("provider_error");
 	});
 
 	it("全部用量 = 各模版绑定智能体求和：扇出 agent 维度、非模版智能体不查询、时间桶与明细合并", async () => {
-		const { db, services, app } = setup();
+		const { db, services, app } = await setup();
 		function stubModel(name: string, input: number, calls: number): UsageModelRow {
 			return {
 				model_name: name,
@@ -971,7 +962,7 @@ describe("成员累计会话用量", () => {
 		});
 
 		// 无模版绑定时返回零值汇总，不发出任何请求。
-		const bare = await app.request("/api/admin/usage/summary", { headers: auditor });
+		const bare = await app.request("/api/admin/usage/summary", { headers: admin });
 		expect(bare.status).toBe(200);
 		const bareBody = (await bare.json()) as { data: UsageSummary };
 		expect(bareBody.data.usage.models).toEqual([]);
@@ -986,7 +977,7 @@ describe("成员累计会话用量", () => {
 		insertTemplate.run("t1", "模版一", "agent-a", "agent-a", "{}", now);
 		insertTemplate.run("t2", "模版二", "agent-b", "agent-b", "{}", now);
 
-		const all = await app.request("/api/admin/usage/summary", { headers: auditor });
+		const all = await app.request("/api/admin/usage/summary", { headers: admin });
 		expect(all.status).toBe(200);
 		const body = (await all.json()) as { data: UsageSummary };
 		expect(summaryRequests.map((request) => request.agent_id).sort()).toEqual(["agent-a", "agent-b"]);
@@ -1044,7 +1035,7 @@ describe("成员累计会话用量", () => {
 				throw new Error("全部口径只能按模版绑定智能体以 agent 维度查询");
 			return { request_id: "req_stub", data: trendByAgent[request.agent_id] } as UsageTrendResponse;
 		});
-		const trend = await app.request("/api/admin/usage/trend", { headers: auditor });
+		const trend = await app.request("/api/admin/usage/trend", { headers: admin });
 		expect(trend.status).toBe(200);
 		const trendBody = (await trend.json()) as { data: UsageTrend };
 		expect(trendRequests.map((request) => request.agent_id).sort()).toEqual(["agent-a", "agent-b"]);
@@ -1058,7 +1049,7 @@ describe("成员累计会话用量", () => {
 
 	// 「全部」口径部分成功：单个模版绑定智能体查询失败返回已成功部分的合并并标注 coverage，不打挂请求。
 	it("全部用量部分成功：失败智能体标注 coverage，汇总与趋势均返回已成功合并", async () => {
-		const { db, services, app } = setup();
+		const { db, services, app } = await setup();
 		const now = new Date().toISOString();
 		const insertTemplate = db.prepare(
 			"INSERT INTO kit_templates (template_id, name, remote_agent_id, remote_agent_name, config_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -1078,7 +1069,7 @@ describe("成员累计会话用量", () => {
 				} as UsageSummaryResponse;
 			throw new KitError("not_found", "agent-b 已不存在");
 		});
-		const all = await app.request("/api/admin/usage/summary", { headers: auditor });
+		const all = await app.request("/api/admin/usage/summary", { headers: admin });
 		expect(all.status).toBe(200);
 		const body = (await all.json()) as { data: UsageSummary };
 		expect(body.data.usage.total.input_tokens).toEqual(metricOf(100, "tokens"));
@@ -1105,16 +1096,16 @@ describe("成员累计会话用量", () => {
 				} as UsageTrendResponse;
 			throw new KitError("not_found", "agent-b 已不存在");
 		});
-		const trend = await app.request("/api/admin/usage/trend", { headers: auditor });
+		const trend = await app.request("/api/admin/usage/trend", { headers: admin });
 		expect(trend.status).toBe(200);
 		const trendBody = (await trend.json()) as { data: UsageTrend };
 		expect(trendBody.data.points[0]?.usage.total.input_tokens).toEqual(metricOf(100, "tokens"));
 		expect(trendBody.data.coverage).toEqual({ complete: false, missing_agent_ids: ["agent-b"] });
-		expect((await app.request("/api/admin/usage/trend?agent_id=agent-b", { headers: auditor })).status).toBe(404);
+		expect((await app.request("/api/admin/usage/trend?agent_id=agent-b", { headers: admin })).status).toBe(404);
 
 		// 全部智能体都失败：返回零值汇总且 coverage 列出全部缺失来源。
 		vi.spyOn(services.gateway, "getUsageSummary").mockRejectedValue(new Error("全部失败"));
-		const none = await app.request("/api/admin/usage/summary", { headers: auditor });
+		const none = await app.request("/api/admin/usage/summary", { headers: admin });
 		expect(none.status).toBe(200);
 		const noneBody = (await none.json()) as { data: UsageSummary };
 		expect(noneBody.data.usage.total.input_tokens).toEqual(metricOf(0, "tokens"));

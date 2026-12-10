@@ -4,10 +4,10 @@ import { join } from "node:path";
 import type { DebugSessionDetail, PlanResponse, ToolApprovalsResponse } from "@openagentkit/sdk/protocol";
 import { KitError } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createApp } from "../src/app.ts";
-import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
-import { routeTestConfig } from "./helpers/route-subject.ts";
+import { createTestApp as createApp } from "./helpers/http.ts";
+import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
+import { createKitServices } from "./helpers/services.ts";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -20,19 +20,19 @@ const headers = {
 	"x-kit-protocol-version": "3.0.0",
 };
 const other = { ...headers, authorization: "Bearer other-admin" };
-const auditor = { ...headers, authorization: "Bearer auditor" };
+const retired = { ...headers, authorization: "Bearer retired" };
 
-function setup() {
+async function setup() {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-debug-"));
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
 	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "debug-admin",
-		KIT_ADMIN_TOKENS: "other-admin:admin,auditor:auditor",
+		KIT_ADMIN_TOKENS: "other-admin:admin,retired:auditor",
 		KIT_RATE_LIMIT_RPS: "0",
 	});
-	const db = openDatabase(dataDir);
+	const db = await openDatabase(dataDir);
 	cleanup.push(() => db.close());
 	const services = createKitServices(config, db);
 	const resolve = vi.spyOn(services.gateway, "listRemoteAgents");
@@ -51,7 +51,7 @@ function setup() {
 }
 
 async function upload(
-	app: ReturnType<typeof setup>["app"],
+	app: Awaited<ReturnType<typeof setup>>["app"],
 	path = "/api/admin/debug/files",
 	customHeaders: Record<string, string> = { authorization: headers.authorization },
 ) {
@@ -76,7 +76,7 @@ async function readUntilReady(response: Response) {
 
 describe("管理员调试合同", () => {
 	it("从已发布目标建会话，消息/审批复用运行时且不产生 Catalog 或员工 Credits", async () => {
-		const { app, create, services, db, resolve } = setup();
+		const { app, create, services, db, resolve } = await setup();
 		const session = await create({ title: "调试" });
 		expect(resolve).toHaveBeenCalled();
 		expect(session).toMatchObject({
@@ -121,17 +121,14 @@ describe("管理员调试合同", () => {
 	});
 
 	it("未发布拒绝且不创建 Provider Session；角色与跨管理员/跨用途隔离验证已存在资源", async () => {
-		const { app, create, createPath, resolve, services } = setup();
+		const { app, create, createPath, resolve, services } = await setup();
 		const identity = (
 			(await (await app.request("/api/admin/identity", { headers })).json()) as {
 				data: { subject: string; role: string };
 			}
 		).data;
 		expect(identity.role).toBe("admin");
-		expect(
-			((await (await app.request("/api/admin/identity", { headers: auditor })).json()) as { data: { role: string } })
-				.data.role,
-		).toBe("auditor");
+		expect((await app.request("/api/admin/identity", { headers: retired })).status).toBe(403);
 		const session = await create();
 		const path = `/api/admin/debug/sessions/${session.session_id}`;
 		expect((await app.request(path, { headers })).status).toBe(200);
@@ -145,9 +142,9 @@ describe("管理员调试合同", () => {
 				})
 			).status,
 		).toBe(404);
-		expect((await app.request(createPath, { method: "POST", headers: auditor, body: "{}" })).status).toBe(403);
+		expect((await app.request(createPath, { method: "POST", headers: retired, body: "{}" })).status).toBe(403);
 		// 相同 subject 的员工身份也不能访问调试域，不能靠管理员前缀作为隔离。
-		const employee = { cookie: `kit_subject=${identity.subject}`, "x-kit-protocol-version": "3.0.0" };
+		const employee = { ...employeeHeaders(identity.subject), "x-kit-protocol-version": "3.0.0" };
 		expect((await app.request(`/api/kit/sessions/${session.session_id}`, { headers: employee })).status).toBe(404);
 		expect((await app.request(`/api/kit/sessions/${session.session_id}/stream`, { headers: employee })).status).toBe(
 			404,
@@ -170,7 +167,7 @@ describe("管理员调试合同", () => {
 	});
 
 	it("调试历史分页独立，SSE 就绪和游标失效都不读取历史", async () => {
-		const { app, create, services } = setup();
+		const { app, create, services } = await setup();
 		const session = await create();
 		const path = `/api/admin/debug/sessions/${session.session_id}`;
 		expect((await app.request(`${path}/stream`, { headers: { authorization: headers.authorization } })).status).toBe(
@@ -220,18 +217,18 @@ describe("管理员调试合同", () => {
 	});
 
 	it("上传、挂载与交付下载都按用途及管理员主体隔离，中途附件拒绝", async () => {
-		const { app, create, services, db } = setup();
+		const { app, create, services, db } = await setup();
 		const identity = (
 			(await (await app.request("/api/admin/identity", { headers })).json()) as { data: { subject: string } }
 		).data;
 		const own = await upload(app);
 		expect((await app.request(`/api/admin/debug/files/${own.file_id}/download`, { headers })).status).toBe(200);
 		expect((await app.request(`/api/admin/debug/files/${own.file_id}/download`, { headers: other })).status).toBe(404);
-		const employeeHeaders = { cookie: `kit_subject=${identity.subject}` };
-		expect((await app.request(`/api/kit/files/${own.file_id}/download`, { headers: employeeHeaders })).status).toBe(
+		const debugSubjectHeaders = employeeHeaders(identity.subject);
+		expect((await app.request(`/api/kit/files/${own.file_id}/download`, { headers: debugSubjectHeaders })).status).toBe(
 			404,
 		);
-		const employeeUpload = await upload(app, "/api/kit/files", employeeHeaders);
+		const employeeUpload = await upload(app, "/api/kit/files", debugSubjectHeaders);
 		expect((await app.request(`/api/admin/debug/files/${employeeUpload.file_id}/download`, { headers })).status).toBe(
 			404,
 		);
@@ -269,7 +266,7 @@ describe("管理员调试合同", () => {
 		expect(
 			(
 				await app.request(`/api/kit/files/${artifact.file_id}/download?session_id=${session.session_id}`, {
-					headers: employeeHeaders,
+					headers: debugSubjectHeaders,
 				})
 			).status,
 		).toBe(404);
@@ -280,7 +277,7 @@ describe("管理员调试合同", () => {
 	});
 
 	it("删除必须先确认，令牌绑定实际调试会话，不可用于另一会话", async () => {
-		const { app, create, services } = setup();
+		const { app, create, services } = await setup();
 		const one = await create();
 		const two = await create();
 		const path = `/api/admin/debug/sessions/${one.session_id}`;

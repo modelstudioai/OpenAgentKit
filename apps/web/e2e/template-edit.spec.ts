@@ -7,7 +7,7 @@ import type {
 } from "@openagentkit/sdk/protocol";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation } from "./helpers.ts";
 import { openTemplateSaveDialog } from "./template-publish-helpers.ts";
 
 const apiBase = process.env.KIT_E2E_API_URL ?? "http://localhost:8787";
@@ -283,8 +283,8 @@ test("编辑模版：预填完整配置，保存递增版本并同步已上架�
 	}
 });
 
-// 保护乐观并发：旧编辑页遇到新版本时不覆盖、不重试，仍保留本地草稿；审计员没有编辑入口。
-test("编辑模版：并发更新冲突保留草稿与服务端新版本，auditor 只读", async ({ page, request, browser }) => {
+// 保护乐观并发和身份确认失败时的编辑入口。
+test("编辑模版：并发冲突保留草稿，身份未确认时隐藏编辑入口", async ({ page, request, browser }) => {
 	const name = `编辑冲突-${Date.now()}`;
 	const input: TemplateCreateInput = {
 		name,
@@ -302,9 +302,7 @@ test("编辑模版：并发更新冲突保留草稿与服务端新版本，audit
 	await login(page);
 	await openList(page, name);
 	await openEditor(page, name);
-	await expect(
-		page.getByRole("region", { name: "基础配置", exact: true }).getByRole("region", { name: "版本", exact: true }),
-	).toContainText("跟随最新版本");
+	await expect(page.getByRole("region", { name: "基础配置", exact: true }).getByText(/^跟随最新版本/)).toBeVisible();
 	const description = page
 		.getByRole("region", { name: "展示配置", exact: true })
 		.getByRole("textbox", { name: "描述", exact: true });
@@ -336,22 +334,22 @@ test("编辑模版：并发更新冲突保留草稿与服务端新版本，audit
 	await saveDialog(page).getByRole("button", { name: "取消", exact: true }).click();
 	await page.getByRole("button", { name: "上一步：选择配置", exact: true }).click();
 	await expect(description).toHaveValue("当前页面未保存的草稿");
-	await page.getByRole("button", { name: "返回模版列表", exact: true }).click();
 	const current = await request.get(url, { headers });
 	expect((await current.json()).data).toMatchObject({ version: 2, description: "另一个管理员保存的新版本" });
-	const auditor = await browser.newPage();
+	const observer = await browser.newPage();
 	try {
-		await login(auditor, "e2e-auditor");
-		await openList(auditor, name);
-		await expect(list(auditor).getByRole("button", { name: /^编辑模版 / })).toHaveCount(0);
-		await list(auditor)
+		await mockAdminIdentityUnavailable(observer);
+		await login(observer);
+		await openList(observer, name);
+		await expect(list(observer).getByRole("button", { name: /^编辑模版 / })).toHaveCount(0);
+		await list(observer)
 			.getByRole("button", { name: `查看模版 ${name}`, exact: true })
 			.click();
-		await expect(auditor.getByRole("region", { name: "模版详情", exact: true })).toContainText(
+		await expect(observer.getByRole("region", { name: "模版详情", exact: true })).toContainText(
 			"另一个管理员保存的新版本",
 		);
 	} finally {
-		await auditor.close();
+		await observer.close();
 	}
 });
 

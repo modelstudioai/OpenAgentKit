@@ -168,7 +168,7 @@ function useTemplateWorkflow(props: TemplateSaveActionProps) {
 		publish.start();
 	});
 	const pending = prepareAgent.pending || publish.busy || resolution.pending || saving || Boolean(input) || debugBusy;
-	const disabled = busy || pending || publish.blocked || !valid || identity.data?.role !== "admin";
+	const disabled = busy || pending || publish.blocked || !valid || !identity.data;
 	useEffect(() => {
 		onPendingChange(pending);
 		return () => onPendingChange(false);
@@ -271,7 +271,6 @@ export function TemplateSaveAction(props: TemplateSaveActionProps) {
 				/>
 			) : null}
 			{model.prepareError ? <Alert type="error" showIcon message={model.prepareError} /> : null}
-			{identity.data?.role === "auditor" ? <p>{t("workflow.readOnly")}</p> : null}
 			<TemplatePublishStatus publish={publish} onRetry={prepare} retryDisabled={disabled} />
 			{resolution.pending ? <p role="status">{t("workflow.readPublished")}</p> : null}
 			{resolution.error ? (

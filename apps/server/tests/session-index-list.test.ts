@@ -3,27 +3,37 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CatalogAgentViewSchema } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it } from "vitest";
-import { createApp } from "../src/app.ts";
-import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
-import { createSessionIndex } from "../src/store/sessions.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
+import { createSessionIndexFixture } from "./helpers/agent-access.ts";
 import { testConfig } from "./helpers/config.ts";
+import { createTestApp as createApp } from "./helpers/http.ts";
+import { createKitServices } from "./helpers/services.ts";
 
 const close: (() => void)[] = [];
 afterEach(() => {
 	for (const fn of close.splice(0).reverse()) fn();
 });
 
-function setupDb() {
+async function setupDb() {
 	const directory = mkdtempSync(join(tmpdir(), "kit-index-list-"));
 	close.push(() => rmSync(directory, { recursive: true, force: true }));
-	const db = openDatabase(directory);
+	const db = await openDatabase(directory);
 	close.push(() => db.close());
+	const create = db.prepare(
+		"INSERT INTO catalog_agents (id, slug, display_name, remote_agent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+	);
+	for (const slug of ["assistant", "writer", "private-agent", "archived-agent"])
+		create.run(`entry_${slug}`, slug, slug, "mock", "2025-01-01", "2025-01-01");
 	return db;
 }
 
-function stamp(db: ReturnType<typeof openDatabase>, sessionId: string, createdAt: string, lastEventAt: string | null) {
+function stamp(
+	db: Awaited<ReturnType<typeof openDatabase>>,
+	sessionId: string,
+	createdAt: string,
+	lastEventAt: string | null,
+) {
 	db.prepare("UPDATE kit_sessions SET created_at = ?, last_event_at = ? WHERE session_id = ?").run(
 		createdAt,
 		lastEventAt,
@@ -41,27 +51,35 @@ const T = {
 /** 列表读取是侧栏「最近/智能体分组」的数据源：排序与单页上限在这里锁定。 */
 describe("会话索引列表", () => {
 	it("先查本人完整智能体目录，再按组分页；归档在截取前排除，游标绑定身份和筛选", async () => {
-		const db = setupDb();
-		const index = createSessionIndex(createSqliteDatabase(db));
-		const assistant = { subjectId: "owner", agentSlug: "assistant", catalogEntryId: "cat-assistant" };
+		const db = await setupDb();
+		const index = createSessionIndexFixture(createSqliteDatabase(db));
 		for (let i = 0; i < 205; i++) {
-			const sessionId = `a-${String(i).padStart(3, "0")}`;
-			await index.create({ sessionId, ...assistant });
-			stamp(db, sessionId, "2026-01-01T00:00:00.000Z", null);
-			await index.create({ sessionId: `archived-${i}`, ...assistant });
+			await index.create({
+				sessionId: `a-${String(i).padStart(3, "0")}`,
+				subjectId: "owner",
+				agentSlug: "assistant",
+				catalogEntryId: "entry_assistant",
+			});
+			stamp(db, `a-${String(i).padStart(3, "0")}`, "2026-01-01T00:00:00.000Z", null);
+			await index.create({
+				sessionId: `archived-${i}`,
+				subjectId: "owner",
+				agentSlug: "assistant",
+				catalogEntryId: "entry_assistant",
+			});
 			await index.setStatus(`archived-${i}`, "archived");
 		}
 		await index.create({
 			sessionId: "writer-old",
 			subjectId: "owner",
 			agentSlug: "writer",
-			catalogEntryId: "cat-writer",
+			catalogEntryId: "entry_writer",
 		});
 		await index.create({
 			sessionId: "foreign",
 			subjectId: "another",
 			agentSlug: "private-agent",
-			catalogEntryId: "cat-private-agent",
+			catalogEntryId: "entry_private-agent",
 		});
 		await index.create({
 			sessionId: "debug",
@@ -69,27 +87,16 @@ describe("会话索引列表", () => {
 			purpose: "admin_debug",
 			debug: { project_name: "p", agent_key: "a", remote_agent_id: "r" },
 		});
-		// 会话分组校验会话绑定的目录行。
-		const insertEntry = (slug: string) =>
-			db
-				.prepare(
-					"INSERT INTO catalog_agents (id, slug, display_name, remote_agent_id, created_at, updated_at) VALUES (?, ?, ?, 'agent-a', ?, ?)",
-				)
-				.run(`cat-${slug}`, slug, slug, "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z");
-		insertEntry("assistant");
-		insertEntry("writer");
-		insertEntry("private-agent");
-		insertEntry("archived-agent");
 		await index.create({
 			sessionId: "only-archived",
 			subjectId: "owner",
 			agentSlug: "archived-agent",
-			catalogEntryId: "cat-archived-agent",
+			catalogEntryId: "entry_archived-agent",
 		});
 		await index.setStatus("only-archived", "archived");
 		expect(new Set(await index.listAgentsForSubject("owner"))).toEqual(new Set(["assistant", "writer"]));
 		expect(await index.listAgentsForSubject("another")).toEqual(["private-agent"]);
-		const query = { agentSlug: "assistant", activeEntryOnly: true, limit: 200, includeArchived: false };
+		const query = { agentSlug: "assistant", limit: 200, includeArchived: false };
 		const first = await index.pageForSubject("owner", query);
 		expect(first.data).toHaveLength(200);
 		expect(first.data.every((row) => row.status !== "archived")).toBe(true);
@@ -107,7 +114,6 @@ describe("会话索引列表", () => {
 			["another", query],
 			["owner", { ...query, agentSlug: "writer" }],
 			["owner", { ...query, includeArchived: true }],
-			["owner", { ...query, activeEntryOnly: false }],
 		] as const)
 			await expect(
 				index.pageForSubject(subject, { ...options, pageToken: first.next_page_token as string }),
@@ -116,8 +122,8 @@ describe("会话索引列表", () => {
 	});
 
 	it("同 slug 重建后，分组和游标跟随新条目，历史会话仍可从列表和搜索读取", async () => {
-		const db = setupDb();
-		const index = createSessionIndex(createSqliteDatabase(db));
+		const db = await setupDb();
+		const index = createSessionIndexFixture(createSqliteDatabase(db));
 		const now = new Date().toISOString();
 		const insertEntry = (id: string, slug: string) =>
 			db
@@ -165,20 +171,35 @@ describe("会话索引列表", () => {
 	});
 
 	it("按最近活动排序：last_event_at 优先，缺失时回落 created_at", async () => {
-		const db = setupDb();
-		const index = createSessionIndex(createSqliteDatabase(db));
+		const db = await setupDb();
+		const index = createSessionIndexFixture(createSqliteDatabase(db));
 		// 打乱创建顺序，证明结果只由活动时间决定
 		for (const id of ["s3", "s1", "s4", "s2"])
-			await index.create({ sessionId: id, subjectId: "user-1", agentSlug: "assistant" });
+			await index.create({
+				sessionId: id,
+				subjectId: "user-1",
+				agentSlug: "assistant",
+				catalogEntryId: "entry_assistant",
+			});
 		for (const [id, value] of Object.entries(T)) stamp(db, id, value.created, value.event);
 		expect((await index.listForSubject("user-1")).map((row) => row.session_id)).toEqual(["s1", "s2", "s4", "s3"]);
 	});
 
 	it("点开回看不改排序：状态回落不推进 last_event_at，发消息才推进", async () => {
-		const db = setupDb();
-		const index = createSessionIndex(createSqliteDatabase(db));
-		await index.create({ sessionId: "s1", subjectId: "user-1", agentSlug: "assistant" });
-		await index.create({ sessionId: "s2", subjectId: "user-1", agentSlug: "assistant" });
+		const db = await setupDb();
+		const index = createSessionIndexFixture(createSqliteDatabase(db));
+		await index.create({
+			sessionId: "s1",
+			subjectId: "user-1",
+			agentSlug: "assistant",
+			catalogEntryId: "entry_assistant",
+		});
+		await index.create({
+			sessionId: "s2",
+			subjectId: "user-1",
+			agentSlug: "assistant",
+			catalogEntryId: "entry_assistant",
+		});
 		stamp(db, "s1", "2026-01-01T00:00:00.000Z", "2026-03-01T00:00:00.000Z");
 		stamp(db, "s2", "2026-01-01T00:00:00.000Z", "2026-03-05T00:00:00.000Z");
 		expect((await index.listForSubject("user-1")).map((row) => row.session_id)).toEqual(["s2", "s1"]);
@@ -191,11 +212,26 @@ describe("会话索引列表", () => {
 	});
 
 	it("agent 过滤分支同样按最近活动排序", async () => {
-		const db = setupDb();
-		const index = createSessionIndex(createSqliteDatabase(db));
-		await index.create({ sessionId: "w-old", subjectId: "user-1", agentSlug: "writer" });
-		await index.create({ sessionId: "a-new", subjectId: "user-1", agentSlug: "assistant" });
-		await index.create({ sessionId: "w-new", subjectId: "user-1", agentSlug: "writer" });
+		const db = await setupDb();
+		const index = createSessionIndexFixture(createSqliteDatabase(db));
+		await index.create({
+			sessionId: "w-old",
+			subjectId: "user-1",
+			agentSlug: "writer",
+			catalogEntryId: "entry_writer",
+		});
+		await index.create({
+			sessionId: "a-new",
+			subjectId: "user-1",
+			agentSlug: "assistant",
+			catalogEntryId: "entry_assistant",
+		});
+		await index.create({
+			sessionId: "w-new",
+			subjectId: "user-1",
+			agentSlug: "writer",
+			catalogEntryId: "entry_writer",
+		});
 		stamp(db, "w-old", "2026-01-01T00:00:00.000Z", "2026-03-01T00:00:00.000Z");
 		stamp(db, "a-new", "2026-01-01T00:00:00.000Z", "2026-03-04T00:00:00.000Z");
 		stamp(db, "w-new", "2026-01-01T00:00:00.000Z", "2026-03-03T00:00:00.000Z");
@@ -206,19 +242,43 @@ describe("会话索引列表", () => {
 	});
 
 	it("关键词在分页前检索标题与智能体，游标绑定关键词", async () => {
-		const db = setupDb();
-		const index = createSessionIndex(createSqliteDatabase(db));
-		await index.create({ sessionId: "s1", subjectId: "owner", agentSlug: "assistant", title: "年度复盘" });
+		const db = await setupDb();
+		const index = createSessionIndexFixture(createSqliteDatabase(db));
+		await index.create({
+			sessionId: "s1",
+			subjectId: "owner",
+			agentSlug: "assistant",
+			catalogEntryId: "entry_assistant",
+			title: "年度复盘",
+		});
 		await index.create({
 			sessionId: "s2",
 			subjectId: "owner",
 			agentSlug: "writer",
-			catalogEntryId: "cat-writer",
+			catalogEntryId: "entry_writer",
 			title: "周报",
 		});
-		await index.create({ sessionId: "s3", subjectId: "owner", agentSlug: "assistant", title: "年度归档" });
-		await index.create({ sessionId: "s4", subjectId: "owner", agentSlug: "writer", title: "年度计划" });
-		await index.create({ sessionId: "foreign", subjectId: "another", agentSlug: "assistant", title: "年度复盘" });
+		await index.create({
+			sessionId: "s3",
+			subjectId: "owner",
+			agentSlug: "assistant",
+			catalogEntryId: "entry_assistant",
+			title: "年度归档",
+		});
+		await index.create({
+			sessionId: "s4",
+			subjectId: "owner",
+			agentSlug: "writer",
+			catalogEntryId: "entry_writer",
+			title: "年度计划",
+		});
+		await index.create({
+			sessionId: "foreign",
+			subjectId: "another",
+			agentSlug: "assistant",
+			catalogEntryId: "entry_assistant",
+			title: "年度复盘",
+		});
 		await index.setStatus("s3", "archived");
 		stamp(db, "s1", "2026-01-01T00:00:00.000Z", "2026-03-03T00:00:00.000Z");
 		stamp(db, "s2", "2026-01-01T00:00:00.000Z", "2026-03-02T00:00:00.000Z");
@@ -230,8 +290,8 @@ describe("会话索引列表", () => {
 		expect(await ids({ q: "年度", includeArchived: true })).toEqual(["s4", "s1", "s3"]);
 		expect(await ids({ q: "ASSISTANT", includeArchived: false })).toEqual(["s1"]);
 		expect(await ids({ q: "writer", includeArchived: false })).toEqual(["s4", "s2"]);
-		// 展示名命中的目录条目与标题、slug 命中取并集。
-		expect(await ids({ q: "年度", includeArchived: false, catalogEntryIds: ["cat-writer"] })).toEqual([
+		// Catalog 展示名命中的智能体由路由解析为目录条目 ID 列表，与标题/slug 命中取并集。
+		expect(await ids({ q: "年度", includeArchived: false, catalogEntryIds: ["entry_writer"] })).toEqual([
 			"s4",
 			"s1",
 			"s2",
@@ -260,11 +320,16 @@ describe("会话索引列表", () => {
 	});
 
 	it("缺省单页 50 条并保留最近活动的头部；显式 limit 生效", async () => {
-		const db = setupDb();
-		const index = createSessionIndex(createSqliteDatabase(db));
+		const db = await setupDb();
+		const index = createSessionIndexFixture(createSqliteDatabase(db));
 		for (let i = 0; i < 55; i += 1) {
 			const id = `s-${String(i).padStart(2, "0")}`;
-			await index.create({ sessionId: id, subjectId: "user-1", agentSlug: "assistant" });
+			await index.create({
+				sessionId: id,
+				subjectId: "user-1",
+				agentSlug: "assistant",
+				catalogEntryId: "entry_assistant",
+			});
 			stamp(db, id, "2026-01-01T00:00:00.000Z", new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString());
 		}
 		const all = await index.listForSubject("user-1");
@@ -277,7 +342,7 @@ describe("会话索引列表", () => {
 	it("HTTP 合同：limit 高于单页上限 200 被拒，200 可用", async () => {
 		const directory = mkdtempSync(join(tmpdir(), "kit-index-list-http-"));
 		close.push(() => rmSync(directory, { recursive: true, force: true }));
-		const db = openDatabase(directory);
+		const db = await openDatabase(directory);
 		close.push(() => db.close());
 		const config = testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory, ADMIN_TOKEN: "test-admin" });
 		const services = createKitServices(config, db);
@@ -291,24 +356,13 @@ describe("会话索引列表", () => {
 			},
 			"admin:test",
 		);
+		const entry = await services.catalog.create({ slug: "assistant", display_name: "助理", remote_agent_id: "mock" });
 		await services.sessions.create({
 			subjectId: member.member_id,
 			agentSlug: "assistant",
-			catalogEntryId: "cat-assistant",
+			catalogEntryId: entry.id,
 			remoteAgentId: "mock",
 		});
-		await services.catalog.insert(
-			CatalogAgentViewSchema.parse({
-				id: "cat-assistant",
-				slug: "assistant",
-				display_name: "助理",
-				capabilities: {},
-				remote_agent_id: "mock",
-				status: "listed",
-				created_at: "2026-01-01T00:00:00.000Z",
-				updated_at: "2026-01-01T00:00:00.000Z",
-			}),
-		);
 		const app = createApp(services);
 		const login = await app.request("/api/kit/auth/login", {
 			method: "POST",
@@ -326,16 +380,13 @@ describe("会话索引列表", () => {
 			sessionId: "other-member-session",
 			subjectId: "another",
 			agentSlug: "private-agent",
+			catalogEntryId: "entry_private-agent",
 		});
 		expect((await app.request("/api/kit/session-agents")).status).toBe(401);
 		const agents = await app.request("/api/kit/session-agents?subject_id=another", { headers });
 		expect(agents.status).toBe(200);
 		expect(await agents.json()).toEqual({ data: ["assistant"] });
-		expect((await app.request("/api/kit/sessions?active_entry_only=true", { headers })).status).toBe(400);
-		const filtered = await app.request(
-			"/api/kit/sessions?agent_slug=assistant&active_entry_only=true&include_archived=false",
-			{ headers },
-		);
+		const filtered = await app.request("/api/kit/sessions?agent_slug=assistant&include_archived=false", { headers });
 		expect(filtered.status).toBe(200);
 		expect(((await filtered.json()) as { data: { agent_slug: string }[] }).data.map((row) => row.agent_slug)).toEqual([
 			"assistant",
@@ -361,11 +412,6 @@ describe("会话索引列表", () => {
 			agentSlug: "year-assistant",
 			catalogEntryId: "cat-year-assistant",
 			title: "不相关标题",
-		});
-		await services.sessionIndex.create({
-			sessionId: "unbound-same-slug",
-			subjectId: member.member_id,
-			agentSlug: "year-assistant",
 		});
 		const byDisplayName = await app.request("/api/kit/sessions?q=年度&include_archived=false", { headers });
 		expect(byDisplayName.status).toBe(200);

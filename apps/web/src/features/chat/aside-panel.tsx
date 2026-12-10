@@ -163,7 +163,7 @@ export function AsidePanelSections({
 	onArtifactOpen,
 	onArtifactDownload,
 }: {
-	agent: AgentSummary;
+	agent: AgentSummary | null;
 	resources: RemoteAgentResources | null;
 	memories: AgentMemoryStore[] | null;
 	multiAgent?: ChatMultiAgent;
@@ -173,7 +173,7 @@ export function AsidePanelSections({
 }) {
 	return (
 		<>
-			<AsideAgentSection name={agent.display_name} description={agent.description} />
+			{agent && <AsideAgentSection name={agent.display_name} description={agent.description} />}
 			<SubAgentPanel multiAgent={multiAgent} />
 			<AsideAgentResourceSections resources={resources} />
 			<AsideMemoryStoresSection stores={memories} />

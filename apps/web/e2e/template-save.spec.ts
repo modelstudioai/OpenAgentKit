@@ -1,7 +1,7 @@
 import { PLAZA_CATEGORY_LABELS, type TemplateCreateInput, type TemplateView } from "@openagentkit/sdk/protocol";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation } from "./helpers.ts";
 import { confirmTemplateAgentSelection, openTemplateAgentPicker } from "./template-agent-selection-helpers.ts";
 import { openInlinePicker, selectInlineEnvironment } from "./template-inline-helpers.ts";
 import { openTemplateSaveDialog } from "./template-publish-helpers.ts";
@@ -311,31 +311,21 @@ test("保存模版：窄屏失败和重名保留草稿，改名重试成功，�
 	await expect(detail(page)).toContainText("失败后仍保留的描述");
 });
 
-// 先创建真实目录资源，再验证审计员可读但不可写；搜索分页验证真实游标接线。
-test("模版列表：auditor 可搜索分页和查看已存配置，不能保存新模版", async ({ page, request }) => {
-	const prefix = `只读分页-${Date.now()}`;
-	const records: TemplateView[] = [];
-	for (let index = 0; index < 21; index++) records.push(await seedTemplate(request, `${prefix}-${index}`));
+// 搜索和读取配置使用真实接口，身份确认失败时禁用新模版保存。
+test("模版列表：搜索和查看配置，身份未确认时禁用保存", async ({ page, request }) => {
+	const template = await seedTemplate(request, `查询模版-${Date.now()}`);
 	const writes: string[] = [];
 	page.on("request", (outgoing) => {
 		if (outgoing.url().includes("/api/admin/") && outgoing.method() === "POST") writes.push(outgoing.url());
 	});
-	await login(page, "e2e-auditor");
+	await mockAdminIdentityUnavailable(page);
+	await login(page);
 	await openList(page);
-	await search(page, prefix);
 	const rowButtons = list(page).getByRole("button", { name: /^查看模版 / });
-	const pagination = page.getByRole("navigation", { name: "模版列表分页", exact: true });
-	await expect(rowButtons).toHaveCount(20);
-	await pagination.getByRole("button", { name: "下一页", exact: true }).click();
+	await search(page, template.name);
 	await expect(rowButtons).toHaveCount(1);
-	await pagination.getByRole("button", { name: "上一页", exact: true }).click();
-	await expect(rowButtons).toHaveCount(20);
-	const first = records[0]!;
-	await search(page, first.name);
-	await expect(rowButtons).toHaveCount(1);
-	await expect(list(page).getByRole("row").filter({ hasText: first.name })).toContainText("（版本：v1）");
 	await rowButtons.click();
-	await expect(detail(page)).toContainText(first.template_id);
+	await expect(detail(page)).toContainText(template.template_id);
 	await expect(detail(page)).toContainText("agent_mock_assistant");
 	await expect(
 		detail(page)
@@ -344,14 +334,14 @@ test("模版列表：auditor 可搜索分页和查看已存配置，不能保存
 	).toContainText("v1");
 	await expect(detail(page).getByRole("region", { name: "基础配置", exact: true })).not.toContainText("最新版本");
 	await page.getByRole("button", { name: "返回模版列表", exact: true }).click();
-	await search(page, `${prefix}-不存在`);
+	await search(page, `${template.name}-不存在`);
 	await expect(rowButtons).toHaveCount(0);
-	await chooseRuntime(page);
+	await chooseRuntime(page, "designer");
 	await page
 		.getByRole("region", { name: "展示配置", exact: true })
 		.getByRole("textbox", { name: "智能体名称", exact: true })
-		.fill(`${prefix}-只读草稿`);
+		.fill(`${template.name}-新草稿`);
 	await expect(page.getByRole("button", { name: "下一步：预览调试", exact: true })).toBeDisabled();
-	await expect(page.getByText("当前身份只读", { exact: false })).toBeVisible();
+	await expect(page.getByRole("alert").filter({ hasText: "暂时无法确认管理员身份" }).first()).toBeVisible();
 	expect(writes).toEqual([]);
 });

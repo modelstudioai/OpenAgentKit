@@ -3,7 +3,7 @@ import { createSessionStore } from "@openagentkit/sdk/chat";
 import type { SessionEvent } from "@openagentkit/sdk/protocol";
 import { setDefaultFetch } from "@openagentpack/sdk";
 import { afterEach, describe, expect, it } from "vitest";
-import { createSdkGateway } from "../src/gateway/sdk.ts";
+import { createSdkGateway } from "../src/module/gateways.ts";
 
 const secret = "sk-unit-test-credential";
 const gateway = () => createSdkGateway({ apiKey: secret, baseUrl: "https://provider.example.test/api/v1/agentstudio" });
@@ -60,6 +60,7 @@ describe("真实 SDK 的 HTTP/SSE 契约", () => {
 		expect(events.every((event) => event.metadata?.raw === undefined)).toBe(true);
 		expect(store.getSnapshot()).toMatchObject({
 			phase: "idle",
+			providerTurn: { status: "completed", startEventId: "sevt_fixture1", activeMs: 0 },
 			messages: [
 				{ role: "user", status: "done" },
 				{

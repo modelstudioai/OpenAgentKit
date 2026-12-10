@@ -1,7 +1,11 @@
 import type { MemoryStoreConfiguration } from "@openagentkit/sdk/protocol";
 import {
-	type AdminIdentityView,
+	AdminIdentityViewSchema,
 	type AdminMembersPage,
+	AgentAccessDetailsSchema,
+	AgentAccessPageSchema,
+	type AgentAccessPatch,
+	type AgentAccessQuery,
 	type ApplyRequest,
 	type AttachmentRef,
 	type CatalogAgentView,
@@ -21,9 +25,12 @@ import {
 	type GroupsPage,
 	type GroupsQuery,
 	type GroupView,
+	type LegacyAdminOwnershipApply,
+	LegacyAdminOwnershipPlanSchema,
+	type LegacyAdminOwnershipRequest,
+	LegacyAdminOwnershipViewSchema,
 	type MemberGroupsPage,
 	type MemberGroupsPatch,
-	type MemberOidcBinding,
 	type MemberSessionsPage,
 	type MembersQuery,
 	type MemberUsageLimitView,
@@ -286,7 +293,32 @@ export function createAdminClient(options: AdminClientOptions) {
 		};
 	}
 	return {
-		identity: (signal?: AbortSignal) => get<AdminIdentityView>("/api/admin/identity", signal),
+		identity: async (signal?: AbortSignal) =>
+			AdminIdentityViewSchema.parse(await get<unknown>("/api/admin/identity", signal)),
+		agentAccess: {
+			list: async (query: AgentAccessQuery, signal?: AbortSignal) => {
+				const params = new URLSearchParams({ limit: String(query.limit), offset: String(query.offset) });
+				if (query.search) params.set("search", query.search);
+				if (query.unlinked_only) params.set("unlinked_only", query.unlinked_only);
+				return AgentAccessPageSchema.parse(await request.json(`/api/admin/agent-access?${params}`, { signal }));
+			},
+			get: async (id: string, signal?: AbortSignal) =>
+				AgentAccessDetailsSchema.parse(await get(`/api/admin/agent-access/${encodeURIComponent(id)}`, signal)),
+			save: async (id: string, input: AgentAccessPatch) =>
+				AgentAccessDetailsSchema.parse(
+					await write(`/api/admin/agent-access/${encodeURIComponent(id)}`, "PATCH", input),
+				),
+		},
+		legacyOwnership: {
+			plan: (input: LegacyAdminOwnershipRequest) =>
+				write<unknown>("/api/admin/legacy-ownership/plan", "POST", input).then((data) =>
+					LegacyAdminOwnershipPlanSchema.parse(data),
+				),
+			apply: (input: LegacyAdminOwnershipApply) =>
+				write<unknown>("/api/admin/legacy-ownership/apply", "POST", input).then((data) =>
+					LegacyAdminOwnershipViewSchema.parse(data),
+				),
+		},
 		remoteAgentVersions: (agentId: string, signal?: AbortSignal) =>
 			get<RemoteAgentVersion[]>(`/api/admin/remote/agents/${encodeURIComponent(agentId)}/versions`, signal),
 		remoteAgentVersion: (agentId: string, version: number, signal?: AbortSignal) =>
@@ -408,9 +440,6 @@ export function createAdminClient(options: AdminClientOptions) {
 		members: {
 			get: (id: string, signal?: AbortSignal) =>
 				get<MemberView>(`/api/admin/members/${encodeURIComponent(id)}`, signal),
-			oidcBinding: (id: string, signal?: AbortSignal) =>
-				request.json<{ data: MemberOidcBinding | null }>(oidcBindingPath(id), { signal }),
-			bindOidc: (id: string, sub: string) => write<MemberOidcBinding>(oidcBindingPath(id), "PUT", { sub }),
 			unbindOidc: (id: string) => request.response(oidcBindingPath(id), { method: "DELETE" }).then(() => undefined),
 			groups: (id: string, query: Partial<GroupMembershipQuery> = {}, signal?: AbortSignal) =>
 				request.json<MemberGroupsPage>(`${memberGroupsPath(id)}${groupQuery(query)}`, { signal }),

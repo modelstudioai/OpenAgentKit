@@ -301,6 +301,36 @@ it("Composer cancels a pending first session when the user selects an existing s
 	});
 });
 
+it("Composer keeps sending to the same session after its agent leaves the catalog", async () => {
+	const fetchImpl = vi.fn<typeof fetch>(async () => payload(detail));
+	const client = createKitClient({
+		request: request(fetchImpl),
+		operations: { createSession: { buildRequest: () => ({ path: "/create" }), mapResponse: result } },
+	});
+	const composer = own(createComposer(client));
+	let acceptedByBackend!: () => void;
+	const pending = new Promise<void>((resolve) => {
+		acceptedByBackend = resolve;
+	});
+	const send = vi.fn(async () => pending);
+	const onAccepted = vi.fn();
+	const binding = { agentSlug: "demo", sessionId: "existing", files: [], send, onAccepted };
+	composer.setTarget(binding.agentSlug, binding.sessionId);
+	const first = composer.send("in flight", binding);
+	await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+	composer.setTarget(null, binding.sessionId);
+	acceptedByBackend();
+	await first;
+	await composer.send("after unlisting", { ...binding, agentSlug: null });
+	expect(send).toHaveBeenLastCalledWith("after unlisting", {
+		sessionId: binding.sessionId,
+		attachments: [],
+		skills: undefined,
+	});
+	expect(onAccepted).toHaveBeenCalledTimes(2);
+	expect(fetchImpl).not.toHaveBeenCalled();
+});
+
 it("attachment removal aborts upload/scan and scan rejection becomes a removable failure", async () => {
 	let sequence = 0;
 	let scanSignal: AbortSignal | undefined;

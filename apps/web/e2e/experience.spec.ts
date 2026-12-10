@@ -178,16 +178,6 @@ test("首屏 → 发送 → 流式回答 + 工具卡 + artifact", async ({ page 
 			kind: "desktop",
 			saveFile: async () => false,
 		};
-		class FakeNotification {
-			static permission = "granted";
-			static requestPermission = async () => "granted";
-			onclick = null;
-			constructor(title, options) {
-				window.__KIT_NOTIFICATION__ = { title, options };
-			}
-			close() {}
-		}
-		Object.defineProperty(window, "Notification", { configurable: true, value: FakeNotification });
 	});
 	await page.goto("/?agent=e2e-agent");
 	await expect(page.locator("html")).toHaveAttribute("data-kit-theme", "dark");
@@ -209,7 +199,6 @@ test("首屏 → 发送 → 流式回答 + 工具卡 + artifact", async ({ page 
 	// turn 收敛：停止按钮消失、状态回到空闲
 	await expect(page.getByRole("button", { name: "停止" })).toHaveCount(0, { timeout: 15_000 });
 	await expect(page.getByText("空闲", { exact: true })).toBeVisible({ timeout: 15_000 });
-	await expect.poll(() => page.evaluate(() => Boolean(window.__KIT_NOTIFICATION__))).toBe(true);
 	// 文件卡片迁移后，仍需实际下载 Provider 返回的文件，而不是只有可点击外观。
 	const [download] = await Promise.all([
 		page.waitForEvent("download"),

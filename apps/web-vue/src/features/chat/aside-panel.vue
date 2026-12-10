@@ -11,7 +11,7 @@ import { computed } from "vue";
 import { useTranslation } from "../../i18n/index.ts";
 
 const props = defineProps<{
-	agent: AgentSummary;
+	agent: AgentSummary | null;
 	resources: RemoteAgentResources | null;
 	memories: AgentMemoryStore[] | null;
 	artifacts: ArtifactDescriptor[];
@@ -58,7 +58,7 @@ function artifactBadge(name: string | undefined, type: string | undefined): stri
 			</button>
 		</div>
 		<div class="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:py-5">
-			<details open class="kit-collapse group/agent min-w-0">
+			<details v-if="agent" open class="kit-collapse group/agent min-w-0">
 				<summary class="-mx-2 flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
 					<span class="text-[length:var(--kit-text-label)] font-medium text-[var(--kit-fg-muted)]">{{ t("aside.agentInfo") }}</span>
 					<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="ml-auto size-3.5 transition-transform group-open/agent:rotate-90">

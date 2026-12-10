@@ -23,12 +23,24 @@ export type DatabaseConfig =
 	| ({ driver: "mysql" } & DatabaseAddress)
 	| ({ driver: "postgres" } & DatabaseAddress);
 
-export interface OidcConfig {
+type OidcClient =
+	| { clientType: "public" }
+	| {
+			clientType: "confidential";
+			clientSecret: string;
+			redirectUris: string[];
+			parEnabled: boolean;
+			groups?: { admin: string; user: string; adminRedirectUri: string };
+	  };
+
+export type OidcConfig = OidcClient & {
 	issuer: string;
 	clientId: string;
 	audience: string;
 	adminUsersUrl: string;
-}
+	adminApiUrl: string;
+	legacyUnbindsReviewed: boolean;
+};
 
 export interface MongoConfig {
 	url: string;
@@ -38,12 +50,14 @@ export interface ServerConfig {
 	port: number;
 	dataDir: string;
 	database: DatabaseConfig;
+	agentAccessMode?: "prepare" | "enforced";
 	adminToken: string;
-	/** 标准服务入口固定为 oidc，密码登录与企业登录使用同一成员身份。 */
+	/** 员工端固定同时提供企业登录和成员密码登录。 */
 	readonly authMode: "oidc";
 	readonly passwordLogin: true;
 	oidc: OidcConfig;
 	corsOrigins: string[];
+	sessionCookie: { sameSite: "Lax" | "None"; name?: string };
 	gatewayMode: "auto" | "mock" | "sdk";
 	/** 解析后的实际 gateway 模式（auto 时按凭据有无决定） */
 	resolvedGateway: "mock" | "sdk";
@@ -74,7 +88,7 @@ export interface ServerConfig {
 	fileScanTimeoutMs: number;
 	/** **仅 mock gateway**：模拟 provider 的文件扫描耗时，用来离线测「未就绪 → 409 可重试」。 */
 	mockFileScanDelayMs: number;
-	/** 管理端令牌与角色：`ADMIN_TOKEN` 恒为 admin，`KIT_ADMIN_TOKENS` 可追加 admin/auditor。 */
+	/** `ADMIN_TOKEN` 和 `KIT_ADMIN_TOKENS` 配置的有效管理员令牌。 */
 	adminPrincipals: AdminPrincipal[];
 	/** 默认月度 Credits（`KIT_QUOTA_DEFAULT_MONTHLY`）；仅在政策行未被人工改过时生效。 */
 	quotaDefaultMonthly?: number;
@@ -82,31 +96,32 @@ export interface ServerConfig {
 	evalWorkspaces: string[];
 }
 
-/** 管理端主体：auditor 是只读角色（审计与运营查看），不能触发任何写/破坏性动作。 */
 export interface AdminPrincipal {
 	token: string;
-	role: "admin" | "auditor";
+	role: "admin";
 }
 
 /**
  * 解析 `KIT_ADMIN_TOKENS`：`<token>:<role>` 逗号分隔，role 省略为 admin。
- * 令牌只用于比较，不落库、不进日志；审计里记的是 `admin:<指纹>`。
+ * 旧的 :auditor 条目停用，但仍占用首次配置的位置。
  */
 export function parseAdminPrincipals(env: NodeJS.ProcessEnv): AdminPrincipal[] {
 	const out: AdminPrincipal[] = [];
 	const primary = env.ADMIN_TOKEN?.trim();
 	if (primary) out.push({ token: primary, role: "admin" });
+	const seen = new Set(out.map(({ token }) => token));
 	for (const entry of (env.KIT_ADMIN_TOKENS ?? "").split(",")) {
 		const item = entry.trim();
-		if (!item) continue;
 		const sep = item.lastIndexOf(":");
-		const role = (sep > 0 ? item.slice(sep + 1) : "admin").trim();
-		const token = (sep > 0 ? item.slice(0, sep) : item).trim();
+		const [token, role]: [string, string] =
+			sep > 0 ? [item.slice(0, sep).trim(), item.slice(sep + 1).trim()] : [item, "admin"];
 		if (!token) continue;
 		if (role !== "admin" && role !== "auditor") {
-			throw new Error(`KIT_ADMIN_TOKENS 角色只能是 admin|auditor，收到：${role}`);
+			throw new Error("KIT_ADMIN_TOKENS 只支持管理员令牌");
 		}
-		out.push({ token, role });
+		if (seen.has(token)) continue;
+		seen.add(token);
+		if (role === "admin") out.push({ token, role });
 	}
 	return out;
 }
@@ -136,7 +151,77 @@ function parseKeycloakUsersUrl(issuer: string, override?: string): string {
 	return url.href;
 }
 
+function parseKeycloakAdminApiUrl(issuer: string, override?: string): string {
+	const value = override?.trim();
+	if (!value) return issuer.replace(KEYCLOAK_REALM_PATH, "/admin/realms/$1");
+	const url = URL.parse(value.replace(/\/$/, ""));
+	const realm = issuer.slice(issuer.lastIndexOf("/") + 1);
+	if (
+		!url ||
+		!isKeycloakBrowserUrl(url) ||
+		url.search ||
+		url.hash ||
+		!url.pathname.endsWith("/admin/realms/" + realm)
+	) {
+		throw new Error("KIT_KEYCLOAK_ADMIN_API_URL 必须指向同一 Keycloak Realm 的 /admin/realms/<realm> URL");
+	}
+	return url.href;
+}
+
+function isOidcRedirectUri(value: string): boolean {
+	const url = URL.parse(value);
+	return Boolean(url && isKeycloakBrowserUrl(url) && url.href === value && !/[?#*]/.test(value));
+}
+
+function parseOidcGroups(env: NodeJS.ProcessEnv, redirectUris: string[]) {
+	const admin = env.KIT_OIDC_ADMIN_GROUP?.trim();
+	const user = env.KIT_OIDC_USER_GROUP?.trim();
+	const adminRedirectUri = env.KIT_OIDC_ADMIN_REDIRECT_URI?.trim();
+	if (!admin && !user && !adminRedirectUri) return undefined;
+	if (!admin || !user || !adminRedirectUri)
+		throw new Error("KIT_OIDC_ADMIN_GROUP、KIT_OIDC_USER_GROUP 和 KIT_OIDC_ADMIN_REDIRECT_URI 必须一起配置");
+	const groupPath = /^\/[^/\p{Cc}]+(?:\/[^/\p{Cc}]+)*$/u;
+	if (admin === user || !groupPath.test(admin) || !groupPath.test(user))
+		throw new Error("KIT_OIDC_ADMIN_GROUP 和 KIT_OIDC_USER_GROUP 必须是不同的 Keycloak 完整 Group 路径");
+	if (!isOidcRedirectUri(adminRedirectUri) || redirectUris.includes(adminRedirectUri))
+		throw new Error("KIT_OIDC_ADMIN_REDIRECT_URI 须登记独立且精确的 Console 回调地址");
+	return { admin, user, adminRedirectUri };
+}
+
+function parseOidcClient(env: NodeJS.ProcessEnv): OidcClient {
+	const clientType = env.KIT_OIDC_CLIENT_TYPE?.trim() || "public";
+	if (clientType === "public") {
+		if (env.KIT_OIDC_ADMIN_GROUP?.trim() || env.KIT_OIDC_USER_GROUP?.trim() || env.KIT_OIDC_ADMIN_REDIRECT_URI?.trim())
+			throw new Error("管理员 Keycloak 登录需要 KIT_OIDC_CLIENT_TYPE=confidential");
+		return { clientType };
+	}
+	if (clientType !== "confidential") throw new Error("KIT_OIDC_CLIENT_TYPE 只能是 public|confidential");
+	const clientSecret = env.KIT_OIDC_CLIENT_SECRET;
+	if (!clientSecret?.trim()) throw new Error("机密客户端必须配置 KIT_OIDC_CLIENT_SECRET");
+	const parEnabled = env.KIT_OIDC_PAR_ENABLED?.trim() || "false";
+	if (parEnabled !== "true" && parEnabled !== "false") {
+		throw new Error("KIT_OIDC_PAR_ENABLED 只能是 true|false");
+	}
+	const redirectUris = (env.KIT_OIDC_REDIRECT_URIS ?? "").split(",").map((item) => item.trim());
+	for (const uri of redirectUris) {
+		if (!isOidcRedirectUri(uri)) {
+			throw new Error(
+				"KIT_OIDC_REDIRECT_URIS 须列出精确的 HTTPS 网页回调地址（本地回环可用 HTTP），不含查询、片段和通配符",
+			);
+		}
+	}
+	const groups = parseOidcGroups(env, redirectUris);
+	return {
+		clientType,
+		clientSecret,
+		redirectUris: [...new Set(redirectUris)],
+		parEnabled: parEnabled === "true",
+		groups,
+	};
+}
+
 function parseOidc(env: NodeJS.ProcessEnv): OidcConfig {
+	const client = parseOidcClient(env);
 	const issuer = env.KIT_OIDC_ISSUER?.trim();
 	const clientId = env.KIT_OIDC_CLIENT_ID?.trim();
 	const audience = env.KIT_OIDC_AUDIENCE?.trim();
@@ -154,7 +239,18 @@ function parseOidc(env: NodeJS.ProcessEnv): OidcConfig {
 		throw new Error("KIT_OIDC_ISSUER 必须是 Keycloak Realm 的 HTTPS issuer；本地回环地址支持 HTTP");
 	}
 	if (clientId === audience) throw new Error("KIT_OIDC_AUDIENCE 必须与 KIT_OIDC_CLIENT_ID 不同");
-	return { issuer, clientId, audience, adminUsersUrl: parseKeycloakUsersUrl(issuer, env.KIT_KEYCLOAK_USERS_URL) };
+	const legacyUnbindsReviewed = env.KIT_OIDC_LEGACY_UNBINDS_REVIEWED?.trim();
+	if (legacyUnbindsReviewed && legacyUnbindsReviewed !== "true" && legacyUnbindsReviewed !== "false")
+		throw new Error("KIT_OIDC_LEGACY_UNBINDS_REVIEWED 只能是 true|false");
+	return {
+		...client,
+		issuer,
+		clientId,
+		audience,
+		adminUsersUrl: parseKeycloakUsersUrl(issuer, env.KIT_KEYCLOAK_USERS_URL),
+		adminApiUrl: parseKeycloakAdminApiUrl(issuer, env.KIT_KEYCLOAK_ADMIN_API_URL),
+		legacyUnbindsReviewed: legacyUnbindsReviewed === "true",
+	};
 }
 
 function parseBailianCredentials(env: NodeJS.ProcessEnv): BailianCredentials | undefined {
@@ -179,6 +275,17 @@ function parseCorsOrigins(env: NodeJS.ProcessEnv): string[] {
 		.split(",")
 		.map((s) => s.trim())
 		.filter(Boolean);
+}
+
+function parseSessionCookie(env: NodeJS.ProcessEnv, corsOrigins: string[]): ServerConfig["sessionCookie"] {
+	const sameSite = env.KIT_SESSION_COOKIE_SAME_SITE?.trim().toLowerCase() || "lax";
+	if (sameSite !== "lax" && sameSite !== "none") throw new Error("KIT_SESSION_COOKIE_SAME_SITE 须为 lax 或 none");
+	if (sameSite === "none" && (!corsOrigins.length || corsOrigins.some((entry) => !/^https:\/\/[^/*]+$/.test(entry)))) {
+		throw new Error("跨站会话 Cookie 需要在 KIT_CORS_ORIGINS 指定完整的 HTTPS 来源");
+	}
+	const name = env.KIT_SESSION_COOKIE_NAME?.trim();
+	if (name && !/^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/.test(name)) throw new Error("KIT_SESSION_COOKIE_NAME 无效");
+	return { sameSite: sameSite === "none" ? "None" : "Lax", ...(name ? { name } : {}) };
 }
 
 /** 体积/速率/超时类配置集中解析：`loadConfig` 只负责组装，避免单函数里堆满 `||` 分支。 */
@@ -299,6 +406,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 	const bailian = parseBailianCredentials(env);
 	const resolvedGateway = resolveGateway(mode, bailian);
 	const database = parseDatabase(env);
+	const agentAccessMode = env.KIT_AGENT_ACCESS_MODE?.trim() || "enforced";
+	if (agentAccessMode !== "prepare" && agentAccessMode !== "enforced")
+		throw new Error("KIT_AGENT_ACCESS_MODE 只能是 prepare 或 enforced");
+	const corsOrigins = parseCorsOrigins(env);
+	const legacyMode = env.KIT_AUTH_MODE?.trim();
+	if (legacyMode && legacyMode !== "member" && legacyMode !== "oidc") {
+		throw new Error("KIT_AUTH_MODE 无效，员工端固定启用企业登录和密码登录");
+	}
 	const oidc = parseOidc(env);
 	const dataDir = resolve(env.KIT_DATA_DIR?.trim() || ".data");
 	mkdirSync(dataDir, { recursive: true });
@@ -314,11 +429,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 		port: Number(env.PORT?.trim() || 8787),
 		dataDir,
 		database,
+		agentAccessMode,
 		adminToken: env.ADMIN_TOKEN?.trim() || "",
 		authMode: "oidc",
 		passwordLogin: true,
 		oidc,
-		corsOrigins: parseCorsOrigins(env),
+		corsOrigins,
+		sessionCookie: parseSessionCookie(env, corsOrigins),
 		gatewayMode: mode,
 		resolvedGateway,
 		...(bailian ? { bailian } : {}),
@@ -344,6 +461,7 @@ export function redactSecrets(input: string): string {
 	return input
 		.replace(/(sk-[A-Za-z0-9_-]{6,})/g, "sk-***")
 		.replace(/(Bearer\s+)[A-Za-z0-9._-]{8,}/gi, "$1***")
+		.replace(/kit_member_[A-Za-z0-9_-]{43}/g, "kit_member_***")
 		.replace(/(api[_-]?key["']?\s*[:=]\s*["']?)[A-Za-z0-9._-]{8,}/gi, "$1***")
 		.replace(/whsec_[A-Za-z0-9+/=_-]{8,}/g, "whsec_***")
 		.replace(/LTAI[A-Za-z0-9]{8,}/g, "LTAI***")

@@ -2,6 +2,7 @@
 export default {
 	serverErrors: {
 		invalidCredentials: "用户名或密码错误",
+		cookieSessionUnconfirmed: "浏览器未保存本次登录 Cookie，或会话已切换。请使用同站点地址重新登录。",
 		memberNotBound: "企业账号尚未绑定 Kit 成员，请联系管理员",
 		invalid_request: "请求参数无效",
 		unauthorized: "登录状态已失效，请重新登录",
@@ -24,5 +25,9 @@ export default {
 	},
 	appTitle: "OpenAgentKit 体验页",
 	bootstrapFailed: "无法读取服务配置",
+	serverUnreachableHeading: "暂时连不上服务器",
+	serverUnreachableBody: "窗口保持打开。服务器恢复后可以重试。",
+	serverUnreachableAddress: "要连接的服务器：{{address}}",
+	serverAddressFixed: "这个地址在构建时写入，窗口里不能修改。",
 	loading: "加载中…",
 };

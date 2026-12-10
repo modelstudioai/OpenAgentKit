@@ -1,7 +1,13 @@
 import type { TemplateView } from "@openagentkit/sdk/protocol";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import {
+	ADMIN_TOKEN,
+	mockAdminIdentityUnavailable,
+	openConsoleNavigation,
+	openTemplateActions,
+	templateMoreButton,
+} from "./helpers.ts";
 
 const apiBase = process.env.KIT_E2E_API_URL ?? "http://localhost:8787";
 const templatesUrl = `${apiBase}/api/admin/templates`;
@@ -58,8 +64,6 @@ async function openList(page: Page, name: string, token = ADMIN_TOKEN) {
 	const list = page.getByRole("region", { name: "模版列表", exact: true });
 	await list.getByRole("searchbox", { name: "搜索模版", exact: true }).fill(name);
 	await expect(list.getByRole("button", { name: `查看模版 ${name}`, exact: true })).toBeEnabled();
-	if (token === "e2e-auditor")
-		await expect(list.getByRole("button", { name: `调试模版 ${name}`, exact: true })).toHaveCount(0);
 	return list;
 }
 
@@ -122,8 +126,9 @@ test("模版列表调试：直接进入当前版本、对话及历史版本切�
 	try {
 		const list = await openList(page, current.name);
 		expect(creations).toEqual([]);
+		const menu = await openTemplateActions(templateMoreButton(list, current.name));
 		const firstId = await createSession(page, sessions, () =>
-			list.getByRole("button", { name: `调试模版 ${current.name}`, exact: true }).click(),
+			menu.getByRole("menuitem", { name: "调试", exact: true }).click(),
 		);
 		expect(new URL(page.url()).pathname).toBe(`/templates/${current.template_id}/debug`);
 		expect(new URL(page.url()).searchParams.get("api")).toBe(apiBase);
@@ -291,7 +296,7 @@ test("模版详情调试：换版加载期间删除旧会话，进入编辑后�
 	}
 });
 
-test("模版详情调试：窄屏审计员可切换 Tab 和历史版本，不能创建会话", async ({ page, request }) => {
+test("模版详情调试：窄屏可切换 Tab 和历史版本，身份未确认时不能创建会话", async ({ page, request }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	const { first, current } = await seed(request);
 	const writes: string[] = [];
@@ -299,10 +304,11 @@ test("模版详情调试：窄屏审计员可切换 Tab 和历史版本，不能
 		if (outgoing.url().includes("/api/admin/") && outgoing.method() !== "GET") writes.push(outgoing.url());
 	});
 	try {
-		await openDetail(page, current.name, "e2e-auditor");
+		await mockAdminIdentityUnavailable(page);
+		await openDetail(page, current.name);
 		await tab(page, "调试").click();
 		await expect(start(page)).toHaveCount(0);
-		await expect(detail(page)).toContainText("当前身份只读，无法创建调试会话。");
+		await expect(detail(page)).toContainText("正在加载调试权限");
 		await selectVersion(page, first.version);
 		await expect(start(page)).toHaveCount(0);
 		await tab(page, "模版信息").click();

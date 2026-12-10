@@ -9,7 +9,10 @@ const apiBaseUrl = "http://localhost:8805";
 export default defineConfig({
 	testDir: "./e2e",
 	metadata: { signedInMember: true },
-	testMatch: /(^|\/)(attachment-retry|session-artifacts|session-search)\.experience\.spec\.ts$/,
+	testMatch: [
+		"oidc-onboarding.spec.ts",
+		/(^|\/)(attachment-retry|browser-notification|session-artifacts|session-search)\.experience\.spec\.ts$/,
+	],
 	timeout: 90_000,
 	expect: { timeout: 20_000 },
 	workers: 1,
@@ -39,6 +42,7 @@ export default defineConfig({
 			env: {
 				KIT_ENV_FILE: "off",
 				KIT_GATEWAY: "mock",
+				KIT_AGENT_ACCESS_MODE: "prepare",
 				...oidcEnv,
 				ADMIN_TOKEN: "e2e-token",
 				KIT_RATE_LIMIT_RPS: "100",

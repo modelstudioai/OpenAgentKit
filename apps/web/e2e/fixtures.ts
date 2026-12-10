@@ -39,11 +39,16 @@ export const test = base.extend<{
 			await page.getByLabel("用户名", { exact: true }).fill(username);
 			await page.getByLabel("密码", { exact: true }).fill(data.initial_password);
 			const loggedIn = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/kit/auth/login");
-			await page.getByRole("button", { name: "密码登录", exact: true }).click();
+			await page.getByRole("button", { name: /^(密码)?登录$/ }).click();
 			const response = await loggedIn;
 			pwExpect(response.status()).toBe(200);
 			await pwExpect(page.getByLabel("用户名", { exact: true })).toHaveCount(0);
-			const login = (await response.json()).data as MemberLoginResult;
+			// 网页登录使用 HttpOnly Cookie。独立 API 夹具通过脚本登录取得自己的 Bearer。
+			const apiLogin = await page.request.post("/api/kit/auth/login", {
+				data: { username, password: data.initial_password },
+			});
+			pwExpect(apiLogin.status()).toBe(200);
+			const login = (await apiLogin.json()).data as MemberLoginResult;
 			await use(login.access_token);
 		},
 		{ auto: true },

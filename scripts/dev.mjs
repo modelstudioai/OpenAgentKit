@@ -8,7 +8,7 @@
  *   pnpm dev server web-vue         # 只启动 Vue 版体验页及其依赖
  *   pnpm dev storybook              # 文档站按需单独启动
  *
- * 目标：server(:8787) web(:5173) web-vue(:5175) console(:5174)；storybook(:3000) 需显式指定
+ * 目标：server(:8787) web(:5173) web-vue(:5175) console(:5174)；storybook(:3000) 与 desktop 需显式指定
  * 开发配置来自 .env.development。KIT_ENV 不是 development 时退出。合并结果只传给子进程。
  */
 import { spawn, spawnSync } from "node:child_process";
@@ -17,8 +17,9 @@ import { fileURLToPath } from "node:url";
 import { loadLocalEnv, requestedKitEnv, warnLegacyDataDir } from "./load-env.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-if (Number(process.versions.node.split(".")[0]) < 24) {
-	console.error(`[dev] 需要 Node.js >=24，当前为 ${process.version}。请切换到 Node.js 24 后重试。`);
+const [nodeMajor, nodeMinor] = process.versions.node.split(".").map(Number);
+if (nodeMajor < 24 || (nodeMajor === 24 && nodeMinor < 11)) {
+	console.error(`[dev] 需要 Node.js >=24.11.0，当前为 ${process.version}。请升级 Node.js 后重试。`);
 	process.exit(1);
 }
 
@@ -37,6 +38,7 @@ const ALL_TARGETS = {
 	"web-vue": { args: ["--filter", "web-vue", "dev"] },
 	console: { args: ["--filter", "console", "dev"] },
 	storybook: { args: ["--filter", "storybook", "dev"] },
+	desktop: { args: ["--filter", "desktop", "dev"] },
 };
 
 const requested = process.argv.slice(2).filter((a) => !a.startsWith("-"));

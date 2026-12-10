@@ -43,6 +43,26 @@ function fixture(active: ResourceDraftView | null = null) {
 }
 
 describe("模版新建资源页面所有权", () => {
+	it("保留迁移来的草稿，首次编辑时才登记新清理凭证", async () => {
+		const transferred = { ...draft(), cleanup_handoff_pending: true as const };
+		const visited = fixture(transferred);
+		visited.owner.acquire();
+		await expect(visited.owner.initialize()).resolves.toEqual(transferred);
+		await visited.owner.leave();
+		expect(visited.client.create).not.toHaveBeenCalled();
+		expect(visited.client.discard).not.toHaveBeenCalled();
+
+		const editing = fixture(transferred);
+		editing.owner.acquire();
+		await expect(editing.owner.ensureDraft()).resolves.toEqual(draft());
+		expect(editing.client.create).toHaveBeenCalledWith(editing.cleanupKey);
+		await editing.owner.leave();
+		expect(editing.client.discard).toHaveBeenCalledWith("batch-a", {
+			keepalive: false,
+			cleanupKey: editing.cleanupKey,
+		});
+	});
+
 	// StrictMode 不是真实离页；打开页面本身不写，关闭单个资源弹窗也不释放页面所有权。
 	it("StrictMode重放不清理；创建单飞，实际离页才清理", async () => {
 		const t = fixture();

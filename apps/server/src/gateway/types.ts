@@ -35,7 +35,6 @@ import type {
 	UsageTrendResponse,
 } from "@openagentpack/sdk";
 import type { ListedSessionMessage } from "./session-messages.ts";
-import type { YamlDraftStorage } from "./yaml-draft-document.ts";
 
 export interface GatewaySessionInfo {
 	session_id: string;
@@ -143,16 +142,26 @@ export interface SessionArtifactFile {
 	size?: number;
 }
 
+export interface YamlDraftStorage {
+	read(): Promise<{ revision: number; yaml: string; sdk_state_json: string; assets_json: string }>;
+	write(expected: string, yaml: string, assets?: string): Promise<string>;
+	writeState(state: string): Promise<void>;
+}
+
 export interface ProviderGateway {
 	resourceDraftDocument(id: string, assetRoot: string, storage: YamlDraftStorage): ResourceDraftGateway;
 	readonly mode: "sdk" | "mock";
 	createSession(input: GatewayCreateSessionInput): Promise<GatewaySessionInfo>;
+	/** 明确 404 时返回 null，其他读取错误抛出。 */
 	getSession(sessionId: string): Promise<GatewaySessionInfo | null>;
 	sendMessage(sessionId: string, input: GatewaySendInput): Promise<{ event_ids: string[] }>;
 	respondToolApproval(sessionId: string, input: GatewayApprovalInput): Promise<{ event_ids: string[] }>;
-	interrupt(sessionId: string): Promise<void>;
-	archiveSession(sessionId: string): Promise<void>;
-	deleteSession(sessionId: string): Promise<void>;
+	/** 删除协调可在中断请求返回 404 时核对详情，并在确认会话不存在后报告 not_found。 */
+	interrupt(sessionId: string, options?: { checkNotFound?: boolean }): Promise<"not_found" | undefined>;
+	/** 归档请求返回 404 时核对详情，确认会话不存在后报告 not_found。 */
+	archiveSession(sessionId: string): Promise<"archived" | "not_found">;
+	/** 启用 ignoreNotFound 时，仍须核对详情确认会话不存在。 */
+	deleteSession(sessionId: string, options?: { ignoreNotFound?: boolean }): Promise<void>;
 	/**
 	 * 运行时把已上传文件挂载进**运行中**会话（provider `POST /sessions/:id/resources`，
 	 * SDK `mountRemoteSessionResource`）。不产生会话事件；agent 在下一轮即可读取文件。
@@ -233,9 +242,9 @@ export interface ProviderGateway {
 	listRemoteVaults(): Promise<RemoteVault[]>;
 	/** 仅元数据校验；不存在或已归档返回 null。 */
 	getRemoteVault(vaultId: string): Promise<RemoteVault | null>;
-	/** Provider 侧用量汇总（app-control usage.summary）；模型与工具明细同一次响应返回，dimension 由路由层组装。 */
+	/** Provider 侧累计用量与明细，按会话或智能体维度查询。 */
 	getUsageSummary(request: UsageSummaryRequest, options?: { signal?: AbortSignal }): Promise<UsageSummaryResponse>;
-	/** Provider 侧用量分桶趋势（app-control usage.trend）；仅 workspace/agent 维度，UTC+8 时间桶，page_token 15 分钟过期。 */
+	/** Provider 侧用量分桶趋势。 */
 	getUsageTrend(request: UsageTrendRequest, options?: { signal?: AbortSignal }): Promise<UsageTrendResponse>;
 	/** 显式查看详情时查询密钥元数据，绝不返回密钥值。 */
 	getRemoteVaultDetail(vaultId: string): Promise<RemoteVaultDetail | null>;

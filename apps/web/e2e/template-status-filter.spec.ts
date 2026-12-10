@@ -1,7 +1,8 @@
 import { PROTOCOL_VERSION, type TemplateView } from "@openagentkit/sdk/protocol";
 import type { APIRequestContext, Page } from "@playwright/test";
+import { selectConsoleOption, selectedConsoleOption } from "./console-select-helpers.ts";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, openConsoleNavigation, openTemplateActions, templateMoreButton } from "./helpers.ts";
 
 const apiBase = process.env.KIT_E2E_API_URL ?? "http://localhost:8787";
 const templatesUrl = `${apiBase}/api/admin/templates`;
@@ -94,15 +95,15 @@ test("模版状态筛选：搜索分页保留条件，末页下架后退回上�
 	await expect(status).toHaveValue("listed");
 	await pagination.getByRole("button", { name: "下一页", exact: true }).click();
 	await expect(rows).toHaveCount(1);
-	const unlist = list(page).getByRole("button", { name: /^下架模版 / });
-	const removedName = (await unlist.getAttribute("aria-label"))?.replace("下架模版 ", "");
+	const removedName = (await rows.getAttribute("aria-label"))?.replace("查看模版 ", "");
 	expect(removedName).toBeTruthy();
 	const gate = Promise.withResolvers<void>();
 	await page.route(`${apiBase}/api/admin/agents/*`, async (route) => {
 		if (route.request().method() === "PATCH") await gate.promise;
 		await route.continue();
 	});
-	await unlist.click();
+	const unlistMenu = await openTemplateActions(templateMoreButton(list(page), removedName));
+	await unlistMenu.getByRole("menuitem", { name: "下架", exact: true }).click();
 	const confirmation = page.getByRole("alertdialog", { name: "确认下架", exact: true });
 	await confirmation.getByRole("button", { name: "确认下架", exact: true }).click();
 	try {
@@ -121,9 +122,8 @@ test("模版状态筛选：搜索分页保留条件，末页下架后退回上�
 	await status.selectOption("unlisted");
 	await expect(rows).toHaveCount(2);
 	await expect(list(page).getByRole("button", { name: `查看模版 ${removedName}`, exact: true })).toBeVisible();
-	await list(page)
-		.getByRole("button", { name: `上架模版 ${unpublished.name}`, exact: true })
-		.click();
+	const listMenu = await openTemplateActions(templateMoreButton(list(page), unpublished.name));
+	await listMenu.getByRole("menuitem", { name: "上架", exact: true }).click();
 	const listing = page.getByRole("alertdialog", { name: "确认上架", exact: true });
 	await listing.getByRole("button", { name: "确认上架", exact: true }).click();
 	await expect(listing).toHaveCount(0);
@@ -164,7 +164,7 @@ test("模版自动搜索：停止输入后查询，中文组词不请求，清�
 		if (url.pathname.endsWith("/config"))
 			return route.fulfill({ json: { data: { apiBaseUrl: fixtureBase, protocolVersion: PROTOCOL_VERSION } } });
 		if (url.pathname.endsWith("/identity"))
-			return route.fulfill({ json: { data: { role: "auditor", subject: "auditor:test" } } });
+			return route.fulfill({ json: { data: { role: "admin", subject: "admin:test" } } });
 		if (!url.pathname.endsWith("/templates")) return route.fulfill({ json: { data: [] } });
 		const search = url.searchParams.get("search") ?? "";
 		queries.push({ search, status: url.searchParams.get("status") });
@@ -187,12 +187,11 @@ test("模版自动搜索：停止输入后查询，中文组词不请求，清�
 	await page.getByTestId("template-list-tab").click();
 	const search = list(page).getByRole("searchbox", { name: "搜索模版", exact: true });
 	const rows = list(page).getByRole("button", { name: /^查看模版 / });
-	const status = list(page).getByRole("combobox", { name: "上架状态", exact: true });
 	await expect(rows).toHaveCount(3);
 	const filtered = page.waitForResponse(
 		(response) => new URL(response.url()).searchParams.get("status") === "unlisted",
 	);
-	await status.selectOption("unlisted");
+	await selectConsoleOption(page, "上架状态", "未上架");
 	await filtered;
 	await expect(rows).toHaveCount(3);
 	await expect(list(page).getByRole("button", { name: "搜索", exact: true })).toHaveCount(0);
@@ -239,6 +238,6 @@ test("模版自动搜索：停止输入后查询，中文组词不请求，清�
 	await search.fill("");
 	await page.clock.runFor(300);
 	await expect(rows).toHaveCount(3);
-	await expect(status).toHaveValue("unlisted");
+	await expect(selectedConsoleOption(page, "上架状态")).toContainText("未上架");
 	expect(queries.at(-1)).toEqual({ search: "", status: "unlisted" });
 });

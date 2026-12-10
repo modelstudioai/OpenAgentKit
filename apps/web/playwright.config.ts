@@ -15,9 +15,12 @@ export default defineConfig({
 	testIgnore: [
 		"**/vue-anchor.spec.ts",
 		"**/member-login.spec.ts",
+		"**/console-member-links.spec.ts",
+		"**/console-legacy-ownership.spec.ts",
 		"**/member-usage.spec.ts",
 		"**/member-usage-flow.spec.ts",
 		"**/usage-limits.spec.ts",
+		"**/agent-access.experience.spec.ts",
 		"**/attachment-retry.experience.spec.ts",
 		"**/desktop-host.experience.spec.ts",
 		"**/quota-banner.experience.spec.ts",
@@ -56,9 +59,10 @@ export default defineConfig({
 			env: {
 				KIT_ENV_FILE: "off",
 				KIT_GATEWAY: "mock",
+				KIT_AGENT_ACCESS_MODE: "prepare",
 				...oidcEnv,
 				ADMIN_TOKEN: "e2e-token",
-				KIT_ADMIN_TOKENS: "e2e-auditor:auditor",
+				KIT_ADMIN_TOKENS: "e2e-auditor:auditor,e2e-secondary:admin",
 				// 浏览器用例共用管理员身份并连续刷新表单；限流合同由 server 专项测试保护。
 				KIT_RATE_LIMIT_RPS: "100",
 				KIT_RATE_LIMIT_BURST: "200",

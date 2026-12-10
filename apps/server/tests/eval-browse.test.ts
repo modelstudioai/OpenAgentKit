@@ -2,10 +2,10 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createApp } from "../src/app.ts";
-import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { testConfig } from "./helpers/config.ts";
+import { createTestApp as createApp } from "./helpers/http.ts";
+import { createKitServices } from "./helpers/services.ts";
 
 const json = { "content-type": "application/json" };
 const admin = { authorization: "Bearer admin-token", ...json };
@@ -73,7 +73,7 @@ function fixtureWorkspace(): string {
 	return ws;
 }
 
-function makeApp(ws: string) {
+async function makeApp(ws: string) {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-evalbrowse-"));
 	const config = testConfig({
 		KIT_GATEWAY: "mock",
@@ -81,13 +81,13 @@ function makeApp(ws: string) {
 		ADMIN_TOKEN: "admin-token",
 		KIT_EVAL_WORKSPACES: ws,
 	});
-	return createApp(createKitServices(config, openDatabase(dataDir)));
+	return createApp(createKitServices(config, await openDatabase(dataDir)));
 }
 
 describe("评测浏览 ops（只读）", () => {
 	it("workspaces/runs/run 三级只读视图，残 run 被跳过", async () => {
 		const ws = fixtureWorkspace();
-		const app = makeApp(ws);
+		const app = await makeApp(ws);
 		const list = (await (await app.request("/api/admin/eval/workspaces", { headers: admin })).json()) as {
 			data: { path: string; skill_name?: string; runs: number }[];
 		};
@@ -113,7 +113,7 @@ describe("评测浏览 ops（只读）", () => {
 
 	it("未配置 workspace 与数据面身份都被拒", async () => {
 		const ws = fixtureWorkspace();
-		const app = makeApp(ws);
+		const app = await makeApp(ws);
 		const missing = await app.request("/api/admin/eval/runs?workspace=/nope", { headers: admin });
 		expect(missing.status).toBe(404);
 		const noAuth = await app.request("/api/admin/eval/workspaces");

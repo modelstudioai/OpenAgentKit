@@ -51,7 +51,7 @@ SDK、所需组件和随附示例一起复制，并生成相对导入路径。
 - **已有 KitClient 的应用**可继续在 `KitProvider` 内使用 `useChat(sessionId)`，
   见 [Context 示例](examples/default-chat.tsx)。
 - **本地成员登录**由 Kit Server 默认要求。挂载 `KitProvider` 前使用稳定的
-  `createMemberAuthController` 和 `useMemberAuth`，参考[成员登录示例](examples/member-auth.tsx)。
+  `createCookieMemberAuthController` 和 `useMemberAuth`，参考[成员登录示例](examples/member-auth.tsx)。
   宿主存储按最终完整的 API URL 隔离，只保存令牌和有效期。业务子树以 `generation` 为 key，
   切换账号时清理草稿、文件及会话状态。提供 `createClient(request)` 和 `createChatProvider(request)`，
   让显式 Provider 复用相同的固定身份与取消边界，再将 `auth.chatProvider` 传给 `useChat`。

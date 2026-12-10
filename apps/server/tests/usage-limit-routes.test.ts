@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PROTOCOL_VERSION } from "@openagentkit/sdk/protocol";
 import { afterEach, expect, it, vi } from "vitest";
-import { createApp } from "../src/app.ts";
-import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { testConfig } from "./helpers/config.ts";
+import { createTestApp as createApp } from "./helpers/http.ts";
+import { createKitServices } from "./helpers/services.ts";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -14,19 +14,17 @@ afterEach(() => {
 });
 const json = { "content-type": "application/json", "x-kit-protocol-version": PROTOCOL_VERSION };
 const admin = { ...json, authorization: "Bearer limits-admin" };
-const auditor = { ...json, authorization: "Bearer limits-auditor" };
 
 async function setup() {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-usage-limit-routes-"));
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
-	const db = openDatabase(dataDir);
+	const db = await openDatabase(dataDir);
 	cleanup.push(() => db.close());
 	const services = createKitServices(
 		testConfig({
 			KIT_GATEWAY: "mock",
 			KIT_DATA_DIR: dataDir,
 			ADMIN_TOKEN: "limits-admin",
-			KIT_ADMIN_TOKENS: "limits-auditor:auditor",
 		}),
 		db,
 	);
@@ -42,11 +40,11 @@ async function setup() {
 		"test-admin",
 	);
 	const login = await services.memberAuth.login({ username: member.username, password: "Limits!Flow2026" });
-	const memberHeaders = { ...json, authorization: `Bearer ${login.access_token}` };
+	const memberHeaders = { ...json, authorization: `Bearer ${login.sessionToken}` };
 	return { app, services, db, member, memberHeaders };
 }
 
-it("月度限额设置、成员覆盖与恢复默认可回读；auditor只读、成员只可读取自己的额度", async () => {
+it("月度限额设置、成员覆盖与恢复默认可回读；成员只可读取自己的额度", async () => {
 	const { app, member, memberHeaders } = await setup();
 	const policyPath = "/api/admin/usage-limits/policy";
 	const memberPath = `/api/admin/members/${member.member_id}/usage-limit`;
@@ -62,13 +60,13 @@ it("月度限额设置、成员覆盖与恢复默认可回读；auditor只读、
 	const saved = await app.request(policyPath, { method: "PUT", headers: admin, body: JSON.stringify(limits) });
 	expect(saved.status).toBe(200);
 	expect(await saved.json()).toMatchObject({ data: { limits } });
-	expect(await (await app.request(memberPath, { headers: auditor })).json()).toMatchObject({
+	expect(await (await app.request(memberPath, { headers: admin })).json()).toMatchObject({
 		data: { limits, override: null },
 	});
 	for (const method of ["PUT", "DELETE"]) {
 		const denied = await app.request(memberPath, {
 			method,
-			headers: auditor,
+			headers: { ...json, ...memberHeaders },
 			...(method === "PUT" ? { body: JSON.stringify(limits) } : {}),
 		});
 		expect(denied.status).toBe(403);

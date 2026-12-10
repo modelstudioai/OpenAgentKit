@@ -6,7 +6,7 @@
 
 ## 职责与入口
 
-- `src/lib/`、`src/i18n/server-error.ts`、`src/features/auth/` 下的会话存储与 Keycloak 适配器：由
+- `src/lib/`、`src/i18n/server-error.ts`、`src/features/auth/` 下的会话活动、标签页同步与 Keycloak 适配器：由
   `pnpm gen:web-vue-shared` 从 `apps/web` 镜像，不手改。
 - 产品文案（`auth`、`common` 命名空间）直接复用 `apps/web/src/i18n/locales`，不复制；
   本 app 只维护自己的 `workspace` 命名空间。

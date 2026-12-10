@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
+import { UsageAccountingService } from "../src/service/shared/usage/usage-accounting.ts";
 import { openDatabase } from "../src/store/db.ts";
-import { program } from "../src/store/schema/generated/sqlite.ts";
+import { program } from "../src/store/migrations/generated/sqlite.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
 import { sqliteHistory } from "../src/store/sqlite-history.ts";
-import { createUsageLimitStore } from "../src/store/usage-limits.ts";
 
 /** 用已登记版本的结构快照建立存量库，后续由实际启动入口继续迁移。 */
 function openAtVersion(dataDir: string, version: string) {
@@ -16,7 +16,7 @@ function openAtVersion(dataDir: string, version: string) {
 	if (through < 0) throw new Error(`缺少迁移快照 ${version}`);
 	const db = new DatabaseSync(join(dataDir, "kit.sqlite"));
 	db.exec("CREATE TABLE _kit_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
-	db.exec(readFileSync(new URL(`../src/store/schema/versions/${version}.sql`, import.meta.url), "utf8"));
+	db.exec(readFileSync(new URL(`../src/store/migrations/versions/${version}.sql`, import.meta.url), "utf8"));
 	const record = db.prepare("INSERT INTO _kit_migrations VALUES (?, ?)");
 	for (const id of [...sqliteHistory.map((migration) => migration.id), ...upgrades.slice(0, through + 1)])
 		record.run(id, "2026-11-01");
@@ -24,7 +24,7 @@ function openAtVersion(dataDir: string, version: string) {
 }
 
 /** 037 重建模版两表及全部子表外键父级：存量限额配置、模版本与上架关联必须原样保留。 */
-it("037 重建模版表保留存量限额配置", () => {
+it("037 重建模版表保留存量限额配置", async () => {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-limit-migration-"));
 	let db = openAtVersion(dataDir, "036_catalog_template_soft_delete");
 	try {
@@ -41,7 +41,7 @@ INSERT INTO kit_usage_limit_templates
   VALUES ('tpl_1', 10000, 3600, '2026-11-01', 'admin', 1000, 600);
 `);
 		db.close();
-		db = openDatabase(dataDir);
+		db = await openDatabase(dataDir);
 		expect(db.prepare("SELECT * FROM kit_usage_limit_templates").all()).toEqual([
 			{
 				template_id: "tpl_1",
@@ -67,7 +67,7 @@ INSERT INTO kit_usage_limit_templates
 	}
 });
 
-it("038 按会话存活窗口回填归属，仅将归属明确的月账与日账计入条目", () => {
+it("038 按会话存活窗口回填归属，仅将归属明确的月账与日账计入条目", async () => {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-entry-migration-"));
 	let db = openAtVersion(dataDir, "037_soft_delete_identity_reuse");
 	try {
@@ -93,7 +93,7 @@ INSERT INTO kit_usage_limit_agent_days (agent_slug, day, tokens, active_seconds)
   VALUES ('assistant', '2026-11-07', 300, 30), ('ghost', '2026-11-07', 50, 5), ('solo', '2026-11-08', 24, 14);
 `);
 		db.close();
-		db = openDatabase(dataDir);
+		db = await openDatabase(dataDir);
 		expect(db.prepare("SELECT session_id, catalog_entry_id FROM kit_sessions ORDER BY session_id").all()).toEqual([
 			{ session_id: "sess_new", catalog_entry_id: "entry_new" },
 			{ session_id: "sess_old", catalog_entry_id: "entry_old" },
@@ -155,8 +155,8 @@ INSERT INTO kit_sessions (session_id, subject_id, agent_slug, created_at) VALUES
   ('sess_later', 'member_1', 'older-day', '2026-11-18T10:00:00Z');
 `);
 		db.close();
-		db = openDatabase(dataDir);
-		const limits = createUsageLimitStore(createSqliteDatabase(db));
+		db = await openDatabase(dataDir);
+		const limits = new UsageAccountingService(createSqliteDatabase(db));
 		expect(await limits.agentTotals("entry_new", "2026-11")).toEqual({
 			tokens: 0,
 			active_seconds: 0,

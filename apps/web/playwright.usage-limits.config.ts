@@ -4,7 +4,7 @@ import { oidcEnv } from "./e2e/oidc-env.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 
-/** 独立成员数据库验证月度限额；浏览器 fixture 补充只读与失败恢复交互。 */
+/** 独立成员数据库验证月度限额；浏览器 fixture 补充状态展示与失败恢复交互。 */
 export default defineConfig({
 	testDir: "./e2e",
 	testMatch: "usage-limits.spec.ts",
@@ -37,6 +37,7 @@ export default defineConfig({
 			env: {
 				KIT_ENV_FILE: "off",
 				KIT_GATEWAY: "mock",
+				KIT_AGENT_ACCESS_MODE: "prepare",
 				...oidcEnv,
 				ADMIN_TOKEN: "e2e-token",
 				KIT_DATA_DIR: `${root}/.scratch/usage-limits-ui/data-${process.pid}-${Date.now()}`,

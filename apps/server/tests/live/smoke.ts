@@ -3,9 +3,9 @@
  * （声明 → plan → apply → 建会话 → 发消息 → 流式 → 清理）。
  *
  * 运行：KIT_LIVE=1 pnpm --filter @openagentpack/kit-server exec tsx tests/live/smoke.ts
- * 默认读取仓库根 .env.development；KIT_ENV=production 时改读 .env.production。
  * 规则（AGENTS.md「真实 Cloud 验证」）：唯一前缀 + metadata、结束清理、不输出凭据。
  */
+import assert from "node:assert/strict";
 import { join } from "node:path";
 import {
 	archiveCloudAgent,
@@ -28,13 +28,11 @@ import {
 } from "@openagentpack/sdk";
 import { sanitizeSessionEvent } from "@openagentpack/sdk/session-events";
 import { redactSecrets } from "../../src/config.ts";
-import { createSdkGateway } from "../../src/gateway/sdk.ts";
+import { createSdkGateway } from "../../src/module/gateways.ts";
 import { testConfig } from "../helpers/config.ts";
-import { loadLiveEnv } from "./env.ts";
 
-const env = await loadLiveEnv();
 const PREFIX =
-	env.KIT_LIVE_PREFIX ??
+	process.env.KIT_LIVE_PREFIX ??
 	`kit-live-${new Date()
 		.toISOString()
 		.replace(/[-:T.Z]/g, "")
@@ -42,7 +40,7 @@ const PREFIX =
 const AGENT_KEY = `${PREFIX}-smoke`;
 
 async function buildRuntimeInput(): Promise<BackendRuntimeInput> {
-	const config = testConfig({ ...env, KIT_GATEWAY: "sdk" });
+	const config = testConfig({ ...process.env, KIT_GATEWAY: "sdk" });
 	if (!config.bailian) throw new Error("缺少 BAILIAN 凭据");
 	const providerConfig: Record<string, unknown> = { api_key: config.bailian.apiKey };
 	if (config.bailian.baseUrl) providerConfig.base_url = config.bailian.baseUrl;
@@ -57,7 +55,7 @@ async function buildRuntimeInput(): Promise<BackendRuntimeInput> {
 			},
 			agents: {
 				[AGENT_KEY]: {
-					model: env.KIT_LIVE_MODEL ?? "qwen3.8-max",
+					model: process.env.KIT_LIVE_MODEL ?? "qwen3.8-max",
 					instructions: `你是 OpenAgentKit 的 live 冒烟测试临时 Agent（前缀 ${PREFIX}）。请始终只用一句不超过 20 字的话回复用户。`,
 					environment: `${PREFIX}-env`,
 					metadata: { kit: "live-validation", prefix: PREFIX },
@@ -186,7 +184,7 @@ async function verifySessionLifecycle(
 	if (!echoedText)
 		console.warn("[live] ⚠️ agent 未回显 marker：挂载成立，但该临时 Agent 可能没有文件读取工具（软断言）");
 
-	await gateway.archiveSession(created.session_id);
+	assert.equal(await gateway.archiveSession(created.session_id), "archived", "临时会话在归档时已不存在");
 	console.warn("[live] file session archived");
 	try {
 		await gateway.deleteSession(created.session_id);
@@ -257,7 +255,7 @@ async function main() {
 	if (!result.types.has("message")) throw new Error("live: 未收到 message 事件");
 	if ((result.types.get("session_status") ?? 0) < 1) throw new Error("live: 未收到 session_status（turn 未收敛）");
 
-	const liveConfig = testConfig({ ...env, KIT_GATEWAY: "sdk" });
+	const liveConfig = testConfig({ ...process.env, KIT_GATEWAY: "sdk" });
 	if (!liveConfig.bailian) throw new Error("live: 缺少 BAILIAN 凭据");
 	const lifecycle = await verifySessionLifecycle(input, createSdkGateway(liveConfig.bailian));
 	console.warn(

@@ -1,6 +1,15 @@
 import type { MemberOidcSession, StoredMemberSession } from "@openagentkit/sdk/auth";
 import { KitError, type OidcClientConfig } from "@openagentkit/sdk/protocol";
-import Keycloak from "keycloak-js";
+import Keycloak, { type KeycloakTokenParsed } from "keycloak-js";
+import { clearConfidentialRedirect } from "./confidential-keycloak-session.ts";
+
+function assertSameOidcSession(previous: KeycloakTokenParsed | undefined, instance: Keycloak) {
+	const next = instance.tokenParsed;
+	if (previous?.sub && next && previous.sub === next.sub && previous.iss === next.iss && previous.sid === next.sid)
+		return;
+	instance.clearToken();
+	throw new KitError("unauthorized", "企业登录身份已变更，请重新登录");
+}
 
 function returnKey() {
 	return `kit:oidc:return:${window.location.pathname}`;
@@ -23,30 +32,24 @@ export function restoreOidcReturnLocation() {
 	}
 }
 
-export function createKeycloakSession(config: OidcClientConfig, apiBaseUrl: string): MemberOidcSession {
+export function createKeycloakSession(config: OidcClientConfig): MemberOidcSession {
 	const issuer = new URL(config.issuer);
 	const realmPath = issuer.pathname.match(/^(.*)\/realms\/([A-Za-z0-9._-]+)$/);
 	const prefix = realmPath?.[1] ?? "";
 	const realm = realmPath?.[2] ?? "";
 	if (!realm) throw new Error("企业登录地址缺少 Keycloak Realm");
-	const markerKey = `kit:oidc:session:${JSON.stringify([apiBaseUrl, config.issuer, config.clientId])}`;
 	const redirectUri = `${window.location.origin}${window.location.pathname}`;
 	let client: Keycloak | undefined;
 	let initialized: Promise<Keycloak> | undefined;
 	let generation = 0;
 
 	function saveReturnLocation() {
+		clearConfidentialRedirect();
 		window.sessionStorage.setItem(returnKey(), window.location.search);
 	}
 
-	function initialize(restore: boolean) {
+	function initialize() {
 		if (initialized) return initialized;
-		const checkSso = restore && !isCallback() && window.sessionStorage.getItem(markerKey) === "1";
-		if (checkSso) {
-			// 在跳转前消费恢复标记，避免 Keycloak 无会话时重复导航。
-			window.sessionStorage.removeItem(markerKey);
-			saveReturnLocation();
-		}
 		const instance = new Keycloak({ url: `${issuer.origin}${prefix}`, realm, clientId: config.clientId });
 		client = instance;
 		initialized = instance
@@ -56,7 +59,6 @@ export function createKeycloakSession(config: OidcClientConfig, apiBaseUrl: stri
 				responseMode: "fragment",
 				checkLoginIframe: false,
 				redirectUri,
-				...(checkSso ? { onLoad: "check-sso" as const } : {}),
 			})
 			.then(() => instance)
 			.catch(() => {
@@ -76,22 +78,20 @@ export function createKeycloakSession(config: OidcClientConfig, apiBaseUrl: stri
 
 	return {
 		async restore() {
+			if (!isCallback()) return null;
 			const epoch = generation;
-			const instance = await initialize(true);
+			const instance = await initialize();
 			if (epoch !== generation) {
 				instance.clearToken();
 				return null;
 			}
-			const token = accessToken(instance);
-			if (token) window.sessionStorage.setItem(markerKey, "1");
-			else window.sessionStorage.removeItem(markerKey);
-			return token;
+			return accessToken(instance);
 		},
 		async login() {
-			const instance = await initialize(false);
+			const instance = await initialize();
 			saveReturnLocation();
 			try {
-				await instance.login({ redirectUri });
+				await instance.login({ redirectUri, prompt: "login" });
 			} catch {
 				window.sessionStorage.removeItem(returnKey());
 				throw new Error("无法打开企业登录，请重试");
@@ -99,7 +99,8 @@ export function createKeycloakSession(config: OidcClientConfig, apiBaseUrl: stri
 		},
 		async refresh() {
 			const epoch = generation;
-			const instance = await initialize(false);
+			const instance = await initialize();
+			const previous = instance.tokenParsed;
 			try {
 				await instance.updateToken(-1);
 			} catch (error) {
@@ -112,6 +113,7 @@ export function createKeycloakSession(config: OidcClientConfig, apiBaseUrl: stri
 				instance.clearToken();
 				throw new Error("企业登录已结束");
 			}
+			assertSameOidcSession(previous, instance);
 			const token = accessToken(instance);
 			if (!token) throw new Error("企业登录已失效，请重新登录");
 			return token;
@@ -119,8 +121,13 @@ export function createKeycloakSession(config: OidcClientConfig, apiBaseUrl: stri
 		clear() {
 			generation++;
 			client?.clearToken();
-			window.sessionStorage.removeItem(markerKey);
-			window.sessionStorage.removeItem(returnKey());
+			client = undefined;
+			initialized = undefined;
+			try {
+				window.sessionStorage.removeItem(returnKey());
+			} catch {
+				/* 密码或 Cookie 登录可以与禁用 Web Storage 同时使用。 */
+			}
 		},
 	};
 }

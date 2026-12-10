@@ -8,7 +8,7 @@ import {
 } from "@openagentkit/sdk/protocol";
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation } from "./helpers.ts";
 import {
 	confirmTemplateAgentSelection,
 	installTemplateAgentDetailFixture,
@@ -51,7 +51,7 @@ interface PublishFixture {
 	drafts: ReturnType<typeof resourceDraftFixture>;
 	hasDraft: boolean;
 	emptyDraft: boolean;
-	role: "admin" | "auditor";
+	identityAvailable: boolean;
 	revision: string;
 	validationError: boolean;
 	publishResponseError: boolean;
@@ -208,7 +208,7 @@ async function respondRead(route: Route, state: PublishFixture, path: string) {
 			json: { data: { requires_action: false, batch_id: null, pending_call_ids: [], requests: [] } },
 		});
 	const responses: Record<string, unknown> = {
-		"/api/admin/identity": { role: state.role, subject: `${state.role}:template-publish` },
+		"/api/admin/identity": { role: "admin", subject: "admin:template-publish" },
 		"/api/admin/preset-packs/agents/agent_existing/resources": {
 			agent_id: "agent_existing",
 			complete: true,
@@ -254,7 +254,7 @@ async function openTemplate(page: Page, options: Partial<PublishFixture> = {}) {
 		drafts: resourceDraftFixture(),
 		hasDraft: true,
 		emptyDraft: false,
-		role: "admin",
+		identityAvailable: true,
 		revision: "revision-1",
 		validationError: false,
 		publishResponseError: false,
@@ -288,13 +288,14 @@ async function openTemplate(page: Page, options: Partial<PublishFixture> = {}) {
 	await installTemplateAgentDetailFixture(page, apiBase);
 	const url = new URL(process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174/");
 	url.searchParams.set("api", apiBase);
+	if (!state.identityAvailable) await mockAdminIdentityUnavailable(page);
 	await page.goto(url.href);
 	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
 	await page.getByRole("button", { name: "进入", exact: true }).click();
 	await openConsoleNavigation(page);
 	await page.getByTestId("template-create-tab").click();
 	await page.getByRole("button", { name: "从零开始创建", exact: true }).click();
-	await configurePublishForm(page, "发布调试模版", state.hasDraft && state.role === "admin");
+	await configurePublishForm(page, "发布调试模版", state.hasDraft && state.identityAvailable);
 	return state;
 }
 
@@ -533,8 +534,8 @@ test("模版保存发布：进度读取失败只重连同一个操作，不重�
 	expect(state.publishes).toBe(1);
 });
 
-test("模版保存发布：审计员只能查看配置，不能保存、校验、发布或创建调试会话", async ({ page }) => {
-	const state = await openTemplate(page, { role: "auditor" });
+test("模版保存发布：身份未确认时禁用保存、校验、发布和调试", async ({ page }) => {
+	const state = await openTemplate(page, { identityAvailable: false });
 	await expect(next(page)).toBeDisabled();
 	await expect(saveDialog(page)).toHaveCount(0);
 	await expect(review(page)).toHaveCount(0);

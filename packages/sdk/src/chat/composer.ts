@@ -52,9 +52,9 @@ export function createComposer(client: KitClient, options: { retryDelayMs?: numb
 	return {
 		...store,
 		setTarget(slug: string | null, id: string | null) {
-			// 首次创建的 null → id 属于同一次发送，用户选择其他目标则取消旧流程。
+			// 已有会话按 ID 定位。首次创建后绑定本次生成的 ID 时继续当前发送。
 			const ownCreation = target?.id === null && created?.id === id;
-			if (target && (target.slug !== slug || (target.id !== id && !ownCreation))) {
+			if (target && ((!id && target.slug !== slug) || (target.id !== id && !ownCreation))) {
 				active?.abort();
 				created = undefined;
 				store.set({ pending: false, error: null });
@@ -63,7 +63,7 @@ export function createComposer(client: KitClient, options: { retryDelayMs?: numb
 		},
 		async send(text: string, binding: ComposerBinding, skills?: string[]) {
 			if (store.getSnapshot().pending) throw new KitError("conflict", "消息正在发送，请等待结果");
-			if (!binding.agentSlug) throw new KitError("conflict", "请先选择智能体");
+			if (!binding.sessionId && !binding.agentSlug) throw new KitError("conflict", "请先选择智能体");
 			const owner = new AbortController();
 			active = owner;
 			const files = [...binding.files];

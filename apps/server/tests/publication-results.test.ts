@@ -33,14 +33,14 @@ it("远端写入全失败后保留原批次，同一管理员可以用空批次�
 		status: "failed",
 		publication: { outcome: "unknown", mutation_started: true, resources: [{ status: "unknown" }] },
 	});
-	const retained = await t.store.document(old.draft_id);
+	const retained = await t.document(old.draft_id);
 	expect(retained).toMatchObject({ yaml: expect.stringContaining("previous-batch-only"), proof_json: null });
 	expect(await t.value("/api/admin/resource-drafts/active")).toBeNull();
 
 	const next = await t.create();
 	expect(next.draft_id).not.toBe(old.draft_id);
 	expect(await t.value(`${t.base(next)}/declarations`)).toEqual([]);
-	expect(JSON.parse((await t.store.document(next.draft_id))!.sdk_state_json)).toEqual({ resources: [] });
+	expect(JSON.parse((await t.document(next.draft_id))!.sdk_state_json)).toEqual({ resources: [] });
 	expect(await t.value(`/api/admin/resource-drafts/${old.draft_id}`)).toMatchObject({
 		recovery_action: "read_result",
 		operation_id,
@@ -55,7 +55,7 @@ it("远端写入全失败后保留原批次，同一管理员可以用空批次�
 	expect(writes).toEqual(["previous-batch-only"]);
 	expect(await t.wait((await t.publish(next, plan)).operation_id)).toMatchObject({ status: "succeeded" });
 	expect(writes).toEqual(["previous-batch-only", "new-batch-only"]);
-	expect(await t.store.document(old.draft_id)).toEqual(retained);
+	expect(await t.document(old.draft_id)).toEqual(retained);
 });
 
 it("发布进度写入失败后仍保存发布结果并完成批次", async () => {
@@ -120,9 +120,9 @@ it("Vault 已创建但凭据失败时持久保留已知 ID，不将未完成资�
 	});
 	expect(JSON.stringify(operation)).not.toContain("private credential response");
 	expect(JSON.stringify(operation)).not.toContain("private fixture credential");
-	expect(JSON.parse((await t.store.document(draft.draft_id))!.sdk_state_json).resources).toEqual([]);
-	expect((await t.store.document(draft.draft_id))?.proof_json).toBeNull();
-	t.restart();
+	expect(JSON.parse((await t.document(draft.draft_id))!.sdk_state_json).resources).toEqual([]);
+	expect((await t.document(draft.draft_id))?.proof_json).toBeNull();
+	await t.restart();
 	expect((await t.services.operations.get(operation.operation_id))?.publication).toEqual(operation.publication);
 	expect(await t.value(`/api/admin/resource-drafts/${draft.draft_id}`)).toMatchObject({
 		recovery_action: "read_result",
@@ -146,11 +146,9 @@ it("SDK 成功后 StateBackend 最终保存失败仍保留逐资源结果；报�
 	const draft = await t.create();
 	await t.agent(draft);
 	const confirmation = await t.plan(draft);
-	const save = t.store.writeState.bind(t.store);
 	let saves = 0;
-	vi.spyOn(t.store, "writeState").mockImplementation(async (id, value) => {
-		if (value.includes("agent_known") && ++saves > 1) throw new Error("private storage error");
-		await save(id, value);
+	t.onStateWrite((state) => {
+		if (state.includes("agent_known") && ++saves > 1) throw new Error("private storage error");
 	});
 	const operation = await t.wait((await t.publish(draft, confirmation)).operation_id);
 	expect(operation).toMatchObject({
@@ -163,9 +161,9 @@ it("SDK 成功后 StateBackend 最终保存失败仍保留逐资源结果；报�
 		error_details: { code: "publication.state_persist_failed", phase: "persist_state", mutation_started: true },
 	});
 	expect(JSON.stringify(operation)).not.toContain("private storage error");
-	expect((await t.store.document(draft.draft_id))?.proof_json).toBeNull();
+	expect((await t.document(draft.draft_id))?.proof_json).toBeNull();
 	const persisted = operation.publication;
-	t.restart();
+	await t.restart();
 	expect((await t.services.operations.get(operation.operation_id))?.publication).toEqual(persisted);
 	expect(await t.value(`/api/admin/resource-drafts/${draft.draft_id}`)).toMatchObject({
 		recovery_action: "read_result",
@@ -189,7 +187,7 @@ it("新增结果列兼容历史 Operation；重启保留已知结果并标记中
 		],
 	};
 	await store.update("interrupted", { status: "running", publication: report });
-	t.restart();
+	await t.restart();
 	expect(await t.services.operations.get("legacy")).toMatchObject({ status: "failed", error: "legacy message" });
 	expect(await t.services.operations.get("legacy")).not.toHaveProperty("publication");
 	expect(await t.services.operations.get("legacy")).not.toHaveProperty("error_details");

@@ -1,9 +1,5 @@
 import { ArrowLeftOutlined } from "@ant-design/icons";
-import {
-	CreateMemberRequestSchema,
-	type CreateMemberResponse,
-	type OidcClientConfig,
-} from "@openagentkit/sdk/protocol";
+import { CreateMemberRequestSchema, type CreateMemberResponse } from "@openagentkit/sdk/protocol";
 import { Alert, Button, Input, Radio, Typography } from "antd";
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -17,7 +13,6 @@ interface MemberDraft {
 	email: string;
 	password_mode: "auto" | "custom";
 	password: string;
-	oidc_binding: string;
 }
 
 const EMPTY_DRAFT: MemberDraft = {
@@ -26,18 +21,17 @@ const EMPTY_DRAFT: MemberDraft = {
 	email: "",
 	password_mode: "auto",
 	password: "",
-	oidc_binding: "",
 };
 
 function CreatedMember({
 	result,
 	passwordLogin,
-	canBindOidc,
+	ssoEnabled,
 	onBack,
 }: {
 	result: CreateMemberResponse["data"];
 	passwordLogin: boolean;
-	canBindOidc: boolean;
+	ssoEnabled: boolean;
 	onBack: () => void;
 }) {
 	const { t } = useTranslation("members");
@@ -55,12 +49,6 @@ function CreatedMember({
 					<dt className={styles.mutedText}>{t("columns.displayName")}</dt>
 					<dd className={styles.termValue}>{result.member.display_name}</dd>
 				</div>
-				{result.oidc_binding && (
-					<div>
-						<dt className={styles.mutedText}>{t("create.boundSubject")}</dt>
-						<dd className={styles.monoValue}>{result.oidc_binding.sub}</dd>
-					</div>
-				)}
 			</dl>
 			{passwordLogin && result.initial_password && (
 				<div className={styles.passwordPanel}>
@@ -76,7 +64,7 @@ function CreatedMember({
 				</div>
 			)}
 			{passwordLogin && <p className={styles.mutedText}>{t("create.memberAdded")}</p>}
-			{canBindOidc && !result.oidc_binding && <p className={styles.mutedText}>{t("create.memberAddedOidc")}</p>}
+			{ssoEnabled && <p className={styles.mutedText}>{t("binding.firstSignIn")}</p>}
 			<Button type="primary" onClick={onBack}>
 				{t("create.backToList")}
 			</Button>
@@ -94,12 +82,14 @@ function FieldError({ field, errors }: { field: keyof MemberDraft; errors: Recor
 
 export function CreateMemberPage({
 	passwordLogin,
-	oidc,
+	ssoEnabled,
+	adminUsersUrl,
 	onBack,
 	onPendingChange,
 }: {
 	passwordLogin: boolean;
-	oidc?: OidcClientConfig;
+	ssoEnabled: boolean;
+	adminUsersUrl?: string;
 	onBack: () => void;
 	onPendingChange: (pending: boolean) => void;
 }) {
@@ -107,8 +97,6 @@ export function CreateMemberPage({
 	const [draft, setDraft] = useState<MemberDraft>(EMPTY_DRAFT);
 	const [errors, setErrors] = useState<Record<string, string>>({});
 	const creation = useCreateMember(onPendingChange);
-	const sub = draft.oidc_binding.trim();
-	const oidcBinding = oidc && sub ? { sub } : undefined;
 	const update = (field: keyof MemberDraft, value: string) => {
 		setDraft((current) => ({ ...current, [field]: value }));
 		setErrors((current) => ({ ...current, [field]: "" }));
@@ -122,7 +110,6 @@ export function CreateMemberPage({
 			auth_type: "local",
 			password_mode: passwordMode,
 			...(passwordMode === "custom" ? { password: draft.password } : {}),
-			oidc_binding: oidcBinding,
 		});
 		if (!parsed.success) {
 			const next: Record<string, string> = {};
@@ -138,12 +125,7 @@ export function CreateMemberPage({
 	};
 	if (creation.result)
 		return (
-			<CreatedMember
-				result={creation.result}
-				passwordLogin={passwordLogin}
-				canBindOidc={Boolean(oidc)}
-				onBack={onBack}
-			/>
+			<CreatedMember result={creation.result} passwordLogin={passwordLogin} ssoEnabled={ssoEnabled} onBack={onBack} />
 		);
 	return (
 		<form
@@ -239,7 +221,6 @@ export function CreateMemberPage({
 					<h3 id="member-auth-methods" className={styles.sectionLabel}>
 						{t("columns.authMethod")}
 					</h3>
-					{passwordLogin && oidc && <p className={styles.mutedText}>{t("create.dualLogin")}</p>}
 					<fieldset className={styles.authMethod}>
 						<legend className={styles.legendTitle}>{t("create.passwordLogin")}</legend>
 						{passwordLogin ? (
@@ -293,43 +274,22 @@ export function CreateMemberPage({
 					</fieldset>
 					<fieldset className={styles.authMethod}>
 						<legend className={styles.legendTitle}>{t("create.ssoLogin")}</legend>
-						{oidc ? (
-							<div className={styles.fieldRow}>
-								<label htmlFor="member-oidc_binding">
-									{t("create.oidcSubject")} <span className={styles.mutedText}>{t("create.optional")}</span>
-								</label>
-								<Input
-									id="member-oidc_binding"
-									name="oidc_binding"
-									maxLength={255}
-									value={draft.oidc_binding}
-									onChange={(event) => update("oidc_binding", event.target.value)}
-									aria-invalid={!!errors.oidc_binding}
-									aria-describedby="member-oidc-binding-hint member-oidc_binding-error"
-								/>
-								<p id="member-oidc-binding-hint" className={styles.fieldHint}>
-									{t("create.oidcSubjectHint")}
-									{oidc.adminUsersUrl && (
-										<>
-											{" "}
-											<Trans
-												t={t}
-												i18nKey="create.oidcAdminUrl"
-												values={{ url: oidc.adminUsersUrl }}
-												components={{
-													adminLink: (
-														<Typography.Link href={oidc.adminUsersUrl} target="_blank" rel="noopener noreferrer" />
-													),
-												}}
-											/>
-										</>
-									)}
-								</p>
-								<FieldError field="oidc_binding" errors={errors} />
-							</div>
-						) : (
-							<p className={styles.mutedText}>{t("create.oidcDisabled")}</p>
-						)}
+						<p className={styles.fieldHint}>
+							{t(ssoEnabled ? "binding.firstSignIn" : "create.oidcDisabled")}
+							{adminUsersUrl && (
+								<>
+									{" "}
+									<Trans
+										t={t}
+										i18nKey="create.oidcAdminUrl"
+										values={{ url: adminUsersUrl }}
+										components={{
+											adminLink: <Typography.Link href={adminUsersUrl} target="_blank" rel="noopener noreferrer" />,
+										}}
+									/>
+								</>
+							)}
+						</p>
 					</fieldset>
 				</section>
 			</fieldset>

@@ -59,7 +59,7 @@ Kit 显式传入 `{ redact: false, truncate: false }` 以保留完整内容，SD
 
 ## SDK 公开入口
 
-本仓库使用已发布的 npm 包 `@openagentpack/sdk`，固定版本为 `0.10.0`，
+本仓库使用已发布的 npm 包 `@openagentpack/sdk`，固定版本为 `0.11.0`，
 包内容由 `pnpm-lock.yaml` 中的完整性摘要锁定。可在浏览器使用的 `@openagentpack/sdk/session-events`
 导出 `SessionEvent` 和 `createBailianSessionEventNormalizer`。
 服务端入口提供 `listSessionThreads` 和 `listSessionThreadEvents`。

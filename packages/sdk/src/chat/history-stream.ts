@@ -29,8 +29,12 @@ export async function streamWithSessionHistory(
 	client: ChatProvider,
 	sessionId: string,
 	handlers: StreamSessionOptions,
+	historyOnly = false,
 ): Promise<void> {
-	if (!client.listEvents) return client.stream(sessionId, handlers);
+	if (!client.listEvents) {
+		if (historyOnly) throw new KitError("invalid_request", "此会话接入未配置历史分页");
+		return client.stream(sessionId, handlers);
+	}
 	const listEvents = client.listEvents.bind(client);
 	const scope = new AbortScope(handlers.signal);
 	let rebuild = !handlers.after;
@@ -61,6 +65,10 @@ export async function streamWithSessionHistory(
 	}
 
 	try {
+		if (historyOnly) {
+			await rebuildHistory({ sessionId, replayed: 0 });
+			return;
+		}
 		await scope.wait(
 			client.stream(sessionId, {
 				...handlers,

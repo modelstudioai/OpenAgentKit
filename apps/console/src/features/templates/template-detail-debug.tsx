@@ -7,12 +7,10 @@ import { TemplateDebugPreview } from "./template-debug-preview.tsx";
 export function TemplateDetailDebug({
 	template,
 	canDebug,
-	readOnly,
 	onBusyChange,
 }: {
 	template: TemplateVersionView;
 	canDebug: boolean;
-	readOnly: boolean;
 	onBusyChange: (busy: boolean) => void;
 }) {
 	const { t } = useTranslation("templates");
@@ -38,5 +36,5 @@ export function TemplateDetailDebug({
 				onBusyChange={onBusyChange}
 			/>
 		);
-	return <EmptyState loading={!readOnly} title={readOnly ? t("debug.detailReadOnly") : t("debug.detailLoading")} />;
+	return <EmptyState loading title={t("debug.detailLoading")} />;
 }

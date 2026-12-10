@@ -7,6 +7,20 @@
 			content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
 		/>
 		<title>OpenAgentKit 体验页</title>
+		<!-- 暗色要在样式表生效前写上，否则换页时会先按 workspace 亮色白底画一帧。色值同 theme.css 的 --kit-bg。 -->
+		<script>
+			if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
+				document.documentElement.dataset.kitTheme = "dark";
+			}
+		</script>
+		<style>
+			html {
+				background: #ffffff;
+			}
+			html[data-kit-theme="dark"] {
+				background: #1a1a1a;
+			}
+		</style>
 	</head>
 	<body class="text-[length:var(--kit-text-base)] leading-[var(--kit-leading-body)] [&_:is(button,a,input,select,summary):focus-visible]:outline-2 [&_:is(button,a,input,select,summary):focus-visible]:outline-offset-2 [&_:is(button,a,input,select,summary):focus-visible]:outline-[var(--kit-focus)]">
 		<div id="root"></div>

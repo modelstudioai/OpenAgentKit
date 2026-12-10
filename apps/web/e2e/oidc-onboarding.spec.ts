@@ -1,0 +1,164 @@
+import type { Page, Route } from "@playwright/test";
+import { expect, test } from "./fixtures.ts";
+
+test.use({ memberToken: async ({ page: _page }, use) => await use(undefined) });
+
+// 模拟授权服务与 Kit HTTP，使 React、Vue 使用实际的 Keycloak 适配器和 SDK 完成回跳与重登。
+async function enterpriseLoginFixture(page: Page, origin: string) {
+	const issuer = `${origin}/realms/test`;
+	let nonce = "";
+	let token = "";
+	let expiresAt = "";
+	let member: { member_id: string; username: string; display_name: string; auth_type: string } | undefined;
+	const choices: string[] = [];
+	let authorizations = 0;
+	let active = false;
+	const sessionId = "e2e-member-session";
+	await page.route(`${issuer}/protocol/openid-connect/auth?**`, async (route) => {
+		authorizations++;
+		const params = new URL(route.request().url()).searchParams;
+		expect(params.get("prompt")).toBe("login");
+		nonce = params.get("nonce")!;
+		const callback = new URL(params.get("redirect_uri")!);
+		callback.hash = new URLSearchParams({ code: "test-code", state: params.get("state")! }).toString();
+		await route.fulfill({ status: 302, headers: { location: callback.href } });
+	});
+	await page.route(`${issuer}/protocol/openid-connect/token`, async (route) => {
+		const iat = Math.floor(Date.now() / 1000);
+		const exp = iat + 300;
+		expiresAt = new Date(exp * 1000).toISOString();
+		const claims = Buffer.from(JSON.stringify({ iat, exp, nonce, sub: "enterprise-staff" })).toString("base64url");
+		token = `e30.${claims}.test`;
+		await route.fulfill({ json: { token_type: "Bearer", access_token: token, id_token: token } });
+	});
+	const config = {
+		apiBaseUrl: origin,
+		auth: { mode: "oidc", passwordLogin: true, oidc: { issuer, clientId: "kit-web" } },
+		branding: { productName: "OpenAgentKit" },
+		protocolVersion: "3.0.0",
+	};
+	await page.route(`${origin}/api/config`, (route) => route.fulfill({ json: { data: config } }));
+	function identity(route: Route, cookie = false) {
+		if (!member) {
+			const error = {
+				code: "forbidden",
+				message: "请选择是否绑定已有账号",
+				retryable: false,
+				details: { reason: "oidc_onboarding_required" },
+			};
+			return route.fulfill({ status: 403, json: { error } });
+		}
+		const data = {
+			identity: { subjectId: member.member_id, displayName: member.display_name },
+			member: {
+				...member,
+				status: "active",
+				created_at: new Date().toISOString(),
+				updated_at: new Date().toISOString(),
+			},
+			expires_at: expiresAt,
+			...(cookie ? { session_id: sessionId } : {}),
+		};
+		return route.fulfill({ json: { data } });
+	}
+	await page.route(`${origin}/api/kit/**`, (route) => {
+		expect(active, "完成交换后才能发起业务请求").toBe(true);
+		expect(route.request().headers()["x-kit-session-id"]).toBe(sessionId);
+		expect(route.request().headers().authorization).toBeUndefined();
+		const path = new URL(route.request().url()).pathname;
+		if (path === "/api/kit/auth/activity") return identity(route, true);
+		const data = path === "/api/kit/plaza" ? { agents: [], featured: [], popular: [], categories: [] } : [];
+		return route.fulfill({ json: { data } });
+	});
+	await page.route(`${origin}/api/kit/auth/me`, (route) =>
+		active
+			? identity(route, true)
+			: route.fulfill({
+					status: 401,
+					json: { error: { code: "unauthorized", message: "请先登录", retryable: false } },
+				}),
+	);
+	await page.route(`${origin}/api/kit/auth/oidc/exchange`, (route) => {
+		expect(route.request().headers().authorization === `Bearer ${token}`).toBe(true);
+		expect(route.request().headers()["x-kit-session"]).toBe("cookie");
+		active = Boolean(member);
+		return identity(route, true);
+	});
+	await page.route(`${origin}/api/kit/auth/logout`, (route) => {
+		active = false;
+		return route.fulfill({ status: 204 });
+	});
+	await page.route(`${origin}/api/kit/auth/oidc/onboarding`, (route) => {
+		expect(route.request().headers().authorization === `Bearer ${token}`).toBe(true);
+		const input = route.request().postDataJSON();
+		choices.push(input.action);
+		if (input.action === "bind" && (input.username !== "original" || input.password !== "original-password")) {
+			const error = {
+				code: "unauthorized",
+				message: "用户名或密码错误",
+				message_key: "serverErrors.invalidCredentials",
+				retryable: false,
+			};
+			return route.fulfill({ status: 401, json: { error } });
+		}
+		member =
+			input.action === "bind"
+				? { member_id: "member_existing", username: "original", display_name: "原 Kit 成员", auth_type: "local" }
+				: { member_id: "member_new", username: "new-user", display_name: "新 Kit 成员", auth_type: "oidc" };
+		return identity(route);
+	});
+	return { choices, authorizations: () => authorizations };
+}
+
+for (const choice of ["bind", "skip"] as const) {
+	test(`企业账号首次登录：${choice === "bind" ? "验证已有 Kit 账号" : "跳过并创建成员"}，重登复用同一身份`, async ({
+		page,
+		baseURL,
+	}, info) => {
+		const origin = String(info.project.metadata.webUrl ?? baseURL);
+		const { choices, authorizations } = await enterpriseLoginFixture(page, origin);
+		const desktopViewport = page.viewportSize();
+		if (choice === "skip") await page.setViewportSize({ width: 390, height: 844 });
+		await page.goto(`${origin}/?lang=zh-CN`);
+		await expect(page.getByRole("button", { name: /^(密码)?登录$/ })).toBeVisible();
+		const sso = page.getByRole("button", { name: "企业登录", exact: true });
+		await sso.click();
+		const dialog = page.getByRole("dialog", { name: "绑定已有账号" });
+		await expect(dialog).toBeVisible();
+		await expect(dialog).toHaveAccessibleDescription(/选择「跳过」会创建一个仅支持企业单点登录（SSO）的独立 Kit 账号/);
+		await expect(dialog.getByLabel("用户名", { exact: true })).toBeFocused();
+		expect(choices).toEqual([]);
+		if (choice === "bind") {
+			await page.keyboard.press("Escape");
+			await sso.click();
+			await expect(dialog).toBeVisible();
+			expect(choices).toEqual([]);
+			await dialog.getByLabel("用户名", { exact: true }).fill("original");
+			await dialog.getByLabel("密码", { exact: true }).fill("wrong-password");
+			await dialog.getByRole("button", { name: "绑定并继续", exact: true }).click();
+			await expect(dialog.getByRole("alert")).toContainText("用户名或密码错误");
+			await expect(dialog.getByLabel("密码", { exact: true })).toBeEmpty();
+			await dialog.getByLabel("密码", { exact: true }).fill("original-password");
+			await dialog.getByRole("button", { name: "绑定并继续", exact: true }).click();
+		} else {
+			await dialog.getByRole("button", { name: "退出登录" }).click();
+			await sso.click();
+			await expect(dialog).toBeVisible();
+			expect(choices).toEqual([]);
+			await dialog.getByRole("button", { name: "跳过", exact: true }).click();
+			if (desktopViewport) await page.setViewportSize(desktopViewport);
+		}
+		const account = page.getByRole("button", { name: choice === "bind" ? "账号：原 Kit 成员" : "账号：新 Kit 成员" });
+		await expect(account).toBeVisible();
+		const redirects = authorizations();
+		await page.reload();
+		await expect(account).toBeVisible();
+		expect(authorizations()).toBe(redirects);
+		await account.click();
+		await page.getByRole("button", { name: "退出登录", exact: true }).click();
+		await sso.click();
+		await expect(account).toBeVisible();
+		await expect(dialog).toHaveCount(0);
+		expect(choices).toEqual(choice === "bind" ? ["bind", "bind"] : ["skip"]);
+	});
+}

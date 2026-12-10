@@ -36,6 +36,7 @@ export interface SessionSidebarPage {
 export interface SessionSidebarGroup extends SessionSidebarPage {
 	id: string;
 	name: string;
+	canCreate?: boolean;
 }
 
 export interface SessionSidebarEditing {
@@ -438,31 +439,33 @@ export const SessionSidebar = defineComponent({
 										: null,
 								],
 							),
-							h(
-								"button",
-								{
-									type: "button",
-									"data-testid": `sidebar-group-new-${group.id}`,
-									"aria-label": format(strings.value.newInGroup, { name: group.name }),
-									title: format(strings.value.newInGroup, { name: group.name }),
-									onClick: () => emit("new-chat", group.id),
-									class: `mr-0.5 grid size-6 shrink-0 cursor-pointer place-items-center rounded-[var(--kit-radius-xs)] text-[var(--kit-fg-muted)] transition-[opacity,color] duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:text-[var(--kit-fg)] ${FOCUS_RING} [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:opacity-0 group-hover/head:opacity-100 group-focus-within/head:opacity-100`,
-								},
-								[
-									h(
-										"svg",
+							group.canCreate === false
+								? null
+								: h(
+										"button",
 										{
-											"aria-hidden": "true",
-											viewBox: "0 0 24 24",
-											fill: "none",
-											stroke: "currentColor",
-											"stroke-width": "1.5",
-											class: "size-3.5",
+											type: "button",
+											"data-testid": `sidebar-group-new-${group.id}`,
+											"aria-label": format(strings.value.newInGroup, { name: group.name }),
+											title: format(strings.value.newInGroup, { name: group.name }),
+											onClick: () => emit("new-chat", group.id),
+											class: `mr-0.5 grid size-6 shrink-0 cursor-pointer place-items-center rounded-[var(--kit-radius-xs)] text-[var(--kit-fg-muted)] transition-[opacity,color] duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:text-[var(--kit-fg)] ${FOCUS_RING} [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:opacity-0 group-hover/head:opacity-100 group-focus-within/head:opacity-100`,
 										},
-										[h("path", { d: "M12 5v14M5 12h14", "stroke-linecap": "round" })],
+										[
+											h(
+												"svg",
+												{
+													"aria-hidden": "true",
+													viewBox: "0 0 24 24",
+													fill: "none",
+													stroke: "currentColor",
+													"stroke-width": "1.5",
+													class: "size-3.5",
+												},
+												[h("path", { d: "M12 5v14M5 12h14", "stroke-linecap": "round" })],
+											),
+										],
 									),
-								],
-							),
 						]),
 						h(
 							"div",

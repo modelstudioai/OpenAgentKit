@@ -3,7 +3,6 @@ export default {
 		assets: "Agent assets",
 		stats: "Statistics",
 		system: "System",
-		extend: "Extensions",
 	},
 	items: {
 		templateCreate: "Create agent",
@@ -12,7 +11,6 @@ export default {
 		members: "Members",
 		branding: "Settings",
 		operations: "Logs",
-		eval: "Evaluations",
 	},
 	adminPortal: "Admin console",
 	navAria: "Admin navigation",

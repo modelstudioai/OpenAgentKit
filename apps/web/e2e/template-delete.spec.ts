@@ -1,7 +1,13 @@
 import type { TemplateView } from "@openagentkit/sdk/protocol";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import {
+	ADMIN_TOKEN,
+	mockAdminIdentityUnavailable,
+	openConsoleNavigation,
+	openTemplateActions,
+	templateMoreButton,
+} from "./helpers.ts";
 
 const apiBase = process.env.KIT_E2E_API_URL ?? "http://localhost:8787";
 const templatesUrl = `${apiBase}/api/admin/templates`;
@@ -12,7 +18,7 @@ const selected = {
 	remote_environment_id: "env_mock_default",
 };
 const list = (page: Page) => page.getByRole("region", { name: "模版列表", exact: true });
-const dialog = (page: Page) => page.getByRole("alertdialog", { name: "确认删除", exact: true });
+const dialog = (page: Page) => page.getByRole("dialog", { name: "确认删除", exact: true });
 
 async function seed(request: APIRequestContext, name: string): Promise<TemplateView> {
 	const response = await request.post(templatesUrl, { headers, data: { ...selected, name } });
@@ -36,16 +42,14 @@ async function openList(page: Page, search: string, token = ADMIN_TOKEN) {
 	});
 	await list(page).getByRole("searchbox", { name: "搜索模版" }).fill(search);
 	await filtered;
-	await expect(list(page).getByRole("table")).toBeVisible();
+	await expect(list(page).getByRole("row").filter({ hasText: search }).first()).toBeVisible();
 }
 
 async function openDelete(page: Page, name: string) {
-	await list(page)
-		.getByRole("button", { name: `删除模版 ${name}`, exact: true })
-		.click();
+	const menu = await openTemplateActions(templateMoreButton(list(page), name));
+	await menu.getByRole("menuitem", { name: "删除", exact: true }).click();
 	await expect(dialog(page)).toBeVisible();
-	await expect(page.getByRole("alertdialog")).toHaveCount(1);
-	await expect(page.getByRole("dialog")).toHaveCount(0);
+	await expect(page.getByRole("dialog")).toHaveCount(1);
 }
 
 // 删除整个模版及关联入口，取消无写入；已存在会话不随目录一起删除。
@@ -97,19 +101,20 @@ test("删除模版：取消保留，确认删除已上架模版与目录并保�
 	expect((await catalog.json()).data.some((item: { id: string }) => item.id === entry.id)).toBe(false);
 });
 
-// 计划和提交失败都保留弹窗，重试不能静默执行删除；只读角色看到资源但没有删除入口。
-test("删除模版：窄屏失败重试仍需确认，auditor 只读", async ({ page, request, browser }) => {
+// 计划和提交失败时保留弹窗。身份确认失败时隐藏删除入口。
+test("删除模版：窄屏失败重试仍需确认，身份未确认时隐藏删除入口", async ({ page, request, browser }) => {
 	const name = `删除重试-${Date.now()}`;
 	const template = await seed(request, name);
 	const target = `${templatesUrl}/${template.template_id}`;
-	const auditor = await browser.newContext();
+	const observer = await browser.newContext();
 	try {
-		const auditPage = await auditor.newPage();
-		await openList(auditPage, name, "e2e-auditor");
-		await expect(list(auditPage).getByRole("button", { name: `查看模版 ${name}`, exact: true })).toBeVisible();
-		await expect(list(auditPage).getByRole("button", { name: /^删除模版 / })).toHaveCount(0);
+		const unverifiedPage = await observer.newPage();
+		await mockAdminIdentityUnavailable(unverifiedPage);
+		await openList(unverifiedPage, name);
+		await expect(list(unverifiedPage).getByRole("button", { name: `查看模版 ${name}`, exact: true })).toBeVisible();
+		await expect(templateMoreButton(list(unverifiedPage), name)).toHaveCount(0);
 	} finally {
-		await auditor.close();
+		await observer.close();
 	}
 	await page.setViewportSize({ width: 390, height: 844 });
 	let plans = 0;
@@ -154,13 +159,12 @@ test("删除模版：删除末页唯一记录返回上一页并保留搜索", as
 	for (let i = 0; i < 21; i++) await seed(request, `${prefix}-${i}`);
 	await openList(page, prefix);
 	await list(page).getByRole("button", { name: "下一页", exact: true }).click();
-	await expect(list(page).getByRole("button", { name: /^删除模版 / })).toHaveCount(1);
-	await list(page)
-		.getByRole("button", { name: /^删除模版 / })
-		.click();
+	const more = templateMoreButton(list(page));
+	await expect(more).toHaveCount(1);
+	await (await openTemplateActions(more)).getByRole("menuitem", { name: "删除", exact: true }).click();
 	await dialog(page).getByRole("button", { name: "确认删除", exact: true }).click();
 	await expect(dialog(page)).toHaveCount(0);
 	await expect(list(page).getByRole("searchbox", { name: "搜索模版" })).toHaveValue(prefix);
-	await expect(list(page).getByRole("button", { name: /^删除模版 / })).toHaveCount(20);
+	await expect(more).toHaveCount(20);
 	await expect(list(page).getByRole("navigation", { name: "模版列表分页" })).toHaveCount(0);
 });

@@ -74,7 +74,7 @@ test("管理端：切换后端先登录对应服务，不外发原后端令牌",
 	await page.goto(`${consoleBase}/?api=${encodeURIComponent(otherBase)}`);
 	// 登录表单出现即已完成公开配置；此时旧令牌存在，但管理页不能启动。
 	await expect(page.getByRole("heading", { name: "管理端登录" })).toBeVisible();
-	await expect(page.getByText(`当前服务：${otherBase}`)).toBeVisible();
+	await expect(page.getByText(otherBase)).toHaveCount(0);
 	expect(requests.filter(({ url }) => url.startsWith(otherBase))).toEqual([]);
 	await page.getByPlaceholder("ADMIN_TOKEN").fill("fake-other-token");
 	const otherTemplates = page.waitForResponse((response) =>

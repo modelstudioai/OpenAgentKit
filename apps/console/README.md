@@ -14,7 +14,7 @@
 - **Operation**：查看 apply / publish / destroy 等长任务的阶段、进度和日志。
 - **成员与用量**：创建本地成员、按成员查看 Session 累计用量、设置月度 Token / 执行时长限额。
 - **评测浏览**：配置 `KIT_EVAL_WORKSPACES` 后只读浏览 Skill 评测 workspace 与 run。
-- **审计**：查看智能体相关操作日志；`auditor` 角色只读。
+- **审计**：查看当前管理员的智能体操作日志。
 
 ## 快速开始
 
@@ -51,7 +51,6 @@ http://localhost:5174/?api=http://localhost:8787
 | `/usage` | 用量总览 |
 | `/members` | 成员列表 |
 | `/members/:id/usage` | 成员用量详情 |
-| `/eval` | 评测浏览 |
 
 页面使用 Browser History 路径路由；表单草稿、密码、凭据和确认令牌不进入 URL。
 

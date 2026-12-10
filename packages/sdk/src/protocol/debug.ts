@@ -6,7 +6,11 @@ export const SessionPurposeSchema = z.enum(["experience", "admin_debug"]);
 export type SessionPurpose = z.infer<typeof SessionPurposeSchema>;
 
 /** 调试绑定真实远端 Agent，不创建 Catalog Entry。project_revision 是启动时源码快照，不保证 Provider 版本锁定。 */
-export const DebugSessionSummarySchema = SessionSummarySchema.omit({ agent_slug: true }).extend({
+export const DebugSessionSummarySchema = SessionSummarySchema.omit({
+	agent_slug: true,
+	permission: true,
+	history_only: true,
+}).extend({
 	source: z.enum(["project", "template"]),
 	project_name: z.string().optional(),
 	agent_key: z.string().optional(),
@@ -32,5 +36,11 @@ export const CreateDebugSessionRequestSchema = z.object({
 });
 export type CreateDebugSessionRequest = z.infer<typeof CreateDebugSessionRequestSchema>;
 
-export const AdminIdentityViewSchema = z.object({ role: z.enum(["admin", "auditor"]), subject: z.string() });
+export const AdminIdentityViewSchema = z.object({ role: z.literal("admin"), subject: z.string() });
 export type AdminIdentityView = z.infer<typeof AdminIdentityViewSchema>;
+
+export const AdminCookieSessionViewSchema = AdminIdentityViewSchema.extend({
+	session_id: z.string().regex(/^[0-9a-f]{64}$/),
+	expires_at: z.iso.datetime(),
+});
+export type AdminCookieSessionView = z.infer<typeof AdminCookieSessionViewSchema>;
