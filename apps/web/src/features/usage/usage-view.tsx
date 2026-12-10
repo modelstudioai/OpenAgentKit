@@ -320,7 +320,7 @@ function UsageBody({
 	);
 }
 
-/** 我的用量（?view=usage）：额度卡 + 加油包 + 申请弹窗 + 活跃热力图 + 按应用分解 + 申请历史。 */
+/** 我的用量（/usage）：额度卡 + 加油包 + 申请弹窗 + 活跃热力图 + 按应用分解 + 申请历史。 */
 function CreditsUsageView({ navigate }: { navigate: NavigateFn }) {
 	const { t } = useTranslation("usage");
 	const { submit: createQuotaRequest } = useCreateQuotaRequest();

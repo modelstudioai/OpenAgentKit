@@ -27,6 +27,28 @@ function CardGrid({ entries, onOpen }: { entries: PlazaEntry[]; onOpen: (slug: s
 	);
 }
 
+/** 首屏目录骨架：标题 + 与真实网格同列的卡片占位，避免整页「加载中」。 */
+function PlazaSkeleton() {
+	return (
+		<div className="mt-8 min-w-0" aria-busy="true" data-testid="plaza-skeleton">
+			<div className="mb-4 h-6 w-36 rounded-md bg-[var(--kit-bg-subtle)] motion-safe:animate-pulse" />
+			<div className={GRID}>
+				{Array.from({ length: 6 }, (_, index) => (
+					<div
+						key={index}
+						className="flex h-40 flex-col gap-3 rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] p-4"
+					>
+						<div className="size-10 rounded-lg bg-[var(--kit-bg-subtle)] motion-safe:animate-pulse" />
+						<div className="h-4 w-1/2 rounded bg-[var(--kit-bg-subtle)] motion-safe:animate-pulse" />
+						<div className="h-3 w-4/5 rounded bg-[var(--kit-bg-subtle)] motion-safe:animate-pulse" />
+						<div className="mt-auto h-3 w-1/3 rounded bg-[var(--kit-bg-subtle)] motion-safe:animate-pulse" />
+					</div>
+				))}
+			</div>
+		</div>
+	);
+}
+
 function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
 	return (
 		<section className="mt-8 min-w-0">
@@ -136,12 +158,7 @@ function PlazaResults({
 				<ErrorState message={error} onRetry={reload} />
 			</div>
 		);
-	if (!view)
-		return (
-			<div className="mt-8 rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] py-6">
-				<EmptyState title={t("common:loading")} loading />
-			</div>
-		);
+	if (!view) return <PlazaSkeleton />;
 	const sections = sectionsOf(view, tab, searching, t);
 	return (
 		<>
@@ -168,18 +185,8 @@ function PlazaResults({
 	);
 }
 
-/** 广场（默认首页）：搜索 + 分类 tab + 精选/热门/我的分区。
- * 新建聊天页复用同一份内容（heading=false 隐藏「Agent 广场」标题，leading 放「最近使用」chips）。 */
-export function PlazaView({
-	navigate,
-	heading = true,
-	leading,
-}: {
-	navigate: NavigateFn;
-	heading?: boolean;
-	/** 渲染在页头行与分类 tab 之间的前置内容（如最近使用）。 */
-	leading?: ReactNode;
-}) {
+/** 广场（默认首页）：搜索 + 分类 tab + 精选/热门/我的分区。 */
+export function PlazaView({ navigate }: { navigate: NavigateFn }) {
 	const [tab, setTab] = useState<PlazaTabId>("featured");
 	const { t } = useTranslation("plaza");
 	const [keyword, setKeyword] = useState("");
@@ -214,9 +221,7 @@ export function PlazaView({
 			<div className="mx-auto w-full min-w-0 max-w-6xl px-4 py-6 md:px-8 md:py-8">
 				<div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
 					<div className="min-w-0">
-						{heading ? (
-							<h1 className="text-[length:var(--kit-text-display)] font-semibold leading-snug">{t("heading")}</h1>
-						) : null}
+						<h1 className="text-[length:var(--kit-text-display)] font-semibold leading-snug">{t("heading")}</h1>
 						<p className="mt-2 text-[length:var(--kit-text-label)] leading-relaxed text-[var(--kit-fg-muted)]">
 							{t("sub")}
 						</p>
@@ -244,7 +249,6 @@ export function PlazaView({
 						/>
 					</div>
 				</div>
-				{leading}
 				<div ref={tabsRef} data-testid="plaza-tabs" className="mt-6 min-w-0">
 					<CategoryTabs categories={localizedCategories} active={tab} onChange={setTab} />
 				</div>

@@ -5,7 +5,7 @@ import { seedListedAgent } from "./helpers.ts";
 test("资源面板记忆库：展示库名称与描述，可折叠", async ({ page, baseURL, request, isMobile }) => {
 	await seedListedAgent(request, "memory-agent", "记忆库助手", [{ memory_store_id: "memory-guide" }]);
 	const apiBase = new URL(baseURL as string).origin;
-	await page.goto(`/?agent=memory-agent&api=${encodeURIComponent(apiBase)}`);
+	await page.goto(`/chat/memory-agent?api=${encodeURIComponent(apiBase)}`);
 	if (isMobile) await page.getByRole("button", { name: "展开资源面板", exact: true }).click();
 	const section = page.locator("details").filter({ has: page.getByText("记忆库", { exact: true }) });
 	await expect(section).toBeVisible();
@@ -20,7 +20,7 @@ test("资源面板记忆库：展示库名称与描述，可折叠", async ({ pa
 test("未配置记忆库的 Agent 不渲染记忆库分区", async ({ page, baseURL, request, isMobile }) => {
 	await seedListedAgent(request);
 	const apiBase = new URL(baseURL as string).origin;
-	await page.goto(`/?agent=e2e-agent&api=${encodeURIComponent(apiBase)}`);
+	await page.goto(`/chat/e2e-agent?api=${encodeURIComponent(apiBase)}`);
 	if (isMobile) await page.getByRole("button", { name: "展开资源面板", exact: true }).click();
 	// 先证明详情查询已完成并渲染资源，避免初始化前的空态使负向断言误通过。
 	await expect(page.getByText("research", { exact: true })).toBeVisible();

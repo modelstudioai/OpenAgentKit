@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, newSession, openSessionList, seedListedAgent } from "./helpers.ts";
+import { ADMIN_TOKEN, newSession, openSessionList, pageSessionId, seedListedAgent } from "./helpers.ts";
 
 test.beforeEach(async ({ request, page }, testInfo) => {
 	test.skip(testInfo.project.name === "mobile", "移动端本轮不做：恢复随移动端适配批次");
@@ -16,8 +16,8 @@ test("体验外壳：侧栏常驻广场与聊天，usage 深链可达且不溢�
 			.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth))
 			.toBe(true);
 	};
-	// 广场（默认首页）：侧栏可见且广场导航处于选中态；桌面无抽屉开关。
-	await page.goto(`/?api=${encodeURIComponent(apiBase)}`);
+	// 广场（/plaza 深链；默认首页已是新任务页）：侧栏可见且广场导航处于选中态；桌面无抽屉开关。
+	await page.goto(`/plaza?api=${encodeURIComponent(apiBase)}`);
 	await expect(page).toHaveTitle("OpenAgentKit");
 	await expect(page.getByRole("heading", { name: "Agent 广场", exact: true })).toBeVisible();
 	const sidebar = page.getByTestId("experience-sidebar");
@@ -32,7 +32,7 @@ test("体验外壳：侧栏常驻广场与聊天，usage 深链可达且不溢�
 	// 点卡片「开始体验」→ 聊天视图：侧栏保持，页头出现「返回广场」，无用量导航残留。
 	await page.getByTestId("plaza-search").fill("e2e-agent");
 	await page.getByTestId("plaza-card-e2e-agent").getByRole("button", { name: "开始体验", exact: true }).click();
-	await expect(page).toHaveURL(/agent=e2e-agent/);
+	await expect(page).toHaveURL(/\/chat\/e2e-agent/);
 	await expect(page.locator("main > header")).toContainText("E2E 助手");
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 	await expect(sidebar).toBeVisible();
@@ -45,7 +45,7 @@ test("体验外壳：侧栏常驻广场与聊天，usage 深链可达且不溢�
 	await expect(page.getByTestId("sidebar-nav-plaza")).toHaveAttribute("aria-current", "page");
 	await assertPageFits();
 	// usage 深链仍可达（侧栏同样常驻），页面不溢出。
-	await page.goto(`/?view=usage&api=${encodeURIComponent(apiBase)}`);
+	await page.goto(`/usage?api=${encodeURIComponent(apiBase)}`);
 	await expect(page.getByTestId("usage-meter")).toBeVisible();
 	await expect(sidebar).toBeVisible();
 	await assertPageFits();
@@ -55,7 +55,8 @@ test("体验外壳：侧栏常驻广场与聊天，usage 深链可达且不溢�
 const LOGO_PNG =
 	"iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAOUlEQVR42u3WwQkAIAwEwXSSEq3YWmITQiLOwf7neVHNCwCAsYBc+2oAAAAAAAAAAADvAbxigG8AB8oWfKTBUTa9AAAAAElFTkSuQmCC";
 
-// 品牌 Logo 是员工端唯一的图片资产入口，覆盖四种可观测状态：未配置 → 上传图 → 失效地址回退 → 重新上传恢复。
+// 品牌 Logo 是员工端唯一可配置的图片入口（智能体内置头像为代码资产，不参与品牌配置），
+// 覆盖四种可观测状态：未配置（内置默认形象）→ 上传图 → 失效地址回退 → 重新上传恢复。
 // 品牌只在启动时随 /api/config 读一次，因此每次变更都要整页重载；断言重点放在「图片真被解码」而非仅存在 <img>，
 // 这是 React 与 Vue 共用 data-testid、但渲染分支各写一遍的地方，只修一边就会在这里露出来。
 test("品牌 Logo：真实上传图片解码渲染，失效地址回退首字母且可恢复", async ({ page, request, baseURL }) => {
@@ -73,13 +74,14 @@ test("品牌 Logo：真实上传图片解码渲染，失效地址回退首字母
 	const logo = sidebar.getByTestId("brand-logo");
 	const fallback = sidebar.getByTestId("brand-logo-fallback");
 	try {
-		// 无 Logo：只有首字母标记，不预留空图片位。
+		// 无 Logo：渲染内置默认形象（智能体头像第 1 张，2026-11-30 拍板），不出首字母标记。
 		await setBranding({ productName: "E2E 员工端", logoUrl: null });
 		await openApp();
-		await expect(logo).toHaveCount(0);
-		await expect(fallback).toHaveText("E");
+		await expect(logo).toBeVisible();
+		await expect(logo).toHaveAttribute("src", /agent-avatar-1/);
+		await expect(fallback).toHaveCount(0);
 
-		// 真实上传：浏览器必须解码成功，且尺寸/裁切与 React 版一致（size-8 + object-contain）。
+		// 真实上传：浏览器必须解码成功，且尺寸/裁切与 React 版一致（size-5 + object-contain）。
 		const uploaded = await request.post("/api/admin/branding/logo", {
 			headers: adminHeaders,
 			multipart: { file: { name: "logo.png", mimeType: "image/png", buffer: Buffer.from(LOGO_PNG, "base64") } },
@@ -94,7 +96,7 @@ test("品牌 Logo：真实上传图片解码渲染，失效地址回退首字母
 			.poll(() => logo.evaluate((element) => (element as HTMLImageElement).naturalWidth), { message: "Logo 未解码" })
 			.toBe(32);
 		const box = await logo.boundingBox();
-		expect([box?.width, box?.height]).toEqual([32, 32]);
+		expect([box?.width, box?.height]).toEqual([20, 20]);
 		expect(await logo.evaluate((element) => getComputedStyle(element).objectFit)).toBe("contain");
 
 		// 换成失效地址：回退首字母（管理端写 URL 会同时清掉已上传二进制，符合「二选一」语义）。
@@ -171,16 +173,14 @@ test("聊天页头：长名称与长错误保持可操作且不溢出", async ({
 });
 
 test("首屏 → 发送 → 流式回答 + 工具卡 + artifact", async ({ page }) => {
-	// 复用浏览器主题偏好；宿主无法保存时，仍通过浏览器桥实际下载文件。
-	await page.emulateMedia({ colorScheme: "dark" });
+	// 页面锁定亮色（bailian 外观不启用暗色）；宿主无法保存时，仍通过浏览器桥实际下载文件。
 	await page.addInitScript(() => {
 		window.__OPENAGENTPACK_KIT_BRIDGE__ = {
 			kind: "desktop",
 			saveFile: async () => false,
 		};
 	});
-	await page.goto("/?agent=e2e-agent");
-	await expect(page.locator("html")).toHaveAttribute("data-kit-theme", "dark");
+	await page.goto("/chat/e2e-agent");
 	// 页头标题显示当前 Agent（无会话时取 display_name）
 	await expect(page.locator("main header")).toContainText("E2E 助手");
 
@@ -224,7 +224,7 @@ test("回答复制：完整原文、失败反馈与重试", async ({ page }) => 
 			},
 		});
 	});
-	await page.goto("/?agent=e2e-agent");
+	await page.goto("/chat/e2e-agent");
 	const input = "复制 **原文**\n第二行";
 	await page.getByLabel("消息输入").fill(input);
 	await page.getByRole("button", { name: "发送", exact: true }).click();
@@ -250,7 +250,7 @@ test("回答复制：完整原文、失败反馈与重试", async ({ page }) => 
 
 // 同一条真实 mock 流式回答中的代码与图表必须完整呈现；用户输入仍保持原文。
 test("反馈富内容：代码高亮、Mermaid 图表和源码切换", async ({ page }) => {
-	await page.goto("/?agent=e2e-agent");
+	await page.goto("/chat/e2e-agent");
 	const code = 'const answer = "<script>只是文本</script>";';
 	const diagram = "flowchart LR\n  A[输入] --> B[输出]";
 	const input = `展示代码和图表\n\n\`\`\`javascript\n${code}\n\`\`\`\n\n\`\`\`mermaid\n${diagram}\n\`\`\`\n\n结束`;
@@ -275,7 +275,7 @@ test("反馈富内容：代码高亮、Mermaid 图表和源码切换", async ({ 
 // Shift+Enter 是「换行」而不是「发送」：Enter 的提交判定必须回答“该不该提交”，
 // 只回答“这键我处理过了”的话，插入换行的同一次按键会把消息一起发出去。
 test("Shift+Enter 只换行不发送，Enter 才把多行草稿一次发出", async ({ page }) => {
-	await page.goto("/?agent=e2e-agent");
+	await page.goto("/chat/e2e-agent");
 	let sends = 0;
 	const posted: string[] = [];
 	page.on("request", (request) => {
@@ -312,7 +312,7 @@ test("点击示例问题 → 发送并开始流式回答", async ({ page }) => {
 		}
 		await route.fulfill({ response, json: body });
 	});
-	await page.goto("/?agent=e2e-agent");
+	await page.goto("/chat/e2e-agent");
 
 	// 侧栏会话标题也会取首条消息，示例问题按钮限定在 main 内，避免同名会话条目干扰。
 	const pick = page.locator("main").getByRole("button", { name: prompt, exact: true });
@@ -327,7 +327,7 @@ test("点击示例问题 → 发送并开始流式回答", async ({ page }) => {
 // 保护 Suggestion + Sender 的职责边界：Suggestion 负责 "/" 查询、过滤与键盘选择，
 // Sender 只把选中的技能落成 chip；已选技能不再出现在后续候选里。
 test("斜杠技能：输入 / 唤出、键盘选择插入 chip、已选项不再出现", async ({ page }) => {
-	await page.goto("/?agent=e2e-agent");
+	await page.goto("/chat/e2e-agent");
 
 	const input = page.getByLabel("消息输入");
 	const listbox = page.getByRole("listbox", { name: "快捷指令" });
@@ -376,9 +376,9 @@ test("切换 Agent：广场入口清空当前对话、更新深链，侧栏目�
 	const apiBase = new URL(baseURL as string).origin;
 	const apiQuery = encodeURIComponent(apiBase);
 	// 留一个真实历史页面：经广场切 Agent 是 push 导航，后退先回广场，不回到失配的旧 Agent。
-	await page.goto(`/?view=usage&api=${apiQuery}`);
+	await page.goto(`/usage?api=${apiQuery}`);
 	await expect(page.getByTestId("usage-meter")).toBeVisible();
-	await page.goto(`/?agent=e2e-agent&api=${apiQuery}`);
+	await page.goto(`/chat/e2e-agent?api=${apiQuery}`);
 	const messages = page.getByRole("region", { name: "消息列表", exact: true });
 	await page.getByLabel("消息输入").fill("writer session marker");
 	await page.getByRole("button", { name: "发送" }).click();
@@ -392,7 +392,7 @@ test("切换 Agent：广场入口清空当前对话、更新深链，侧栏目�
 	await page.getByTestId("plaza-search").fill("e2e-agent-2");
 	await page.getByTestId("plaza-card-e2e-agent-2").getByRole("button", { name: "开始体验", exact: true }).click();
 
-	await expect(page).toHaveURL(/agent=e2e-agent-2/);
+	await expect(page).toHaveURL(/\/chat\/e2e-agent-2/);
 	await expect(page.locator("main > header")).toContainText("E2E 二号");
 	expect(new URL(page.url()).searchParams.get("api")).toBe(apiBase);
 	// 关键不变量：切走后不得残留上一个会话的消息（useChat(null) 必须释放旧 controller）
@@ -405,14 +405,14 @@ test("切换 Agent：广场入口清空当前对话、更新深链，侧栏目�
 	await page.goBack();
 	await expect(page.getByRole("heading", { name: "Agent 广场", exact: true })).toBeVisible();
 	await page.goForward();
-	await expect(page).toHaveURL(/agent=e2e-agent-2/);
+	await expect(page).toHaveURL(/\/chat\/e2e-agent-2/);
 	await expect(page.locator("main > header")).toContainText("E2E 二号");
 	expect(new URL(page.url()).searchParams.get("api")).toBe(apiBase);
 });
 
 // 分区标题可折叠：收起后内容从目录消失，再点恢复；分区是纯手动开关，不随会话状态弹开。
 test("侧栏分区：智能体与最近可折叠展开", async ({ page }) => {
-	await page.goto("/?agent=e2e-agent");
+	await page.goto("/chat/e2e-agent");
 	await page.getByLabel("消息输入").fill("collapse case");
 	await page.getByRole("button", { name: "发送" }).click();
 	await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible({ timeout: 15_000 });
@@ -448,7 +448,7 @@ test("断网一次后自动重连续传", async ({ page }) => {
 		}
 		return route.continue();
 	});
-	await page.goto("/?agent=e2e-agent");
+	await page.goto("/chat/e2e-agent");
 	await page.getByLabel("消息输入").fill("hello retry");
 	await page.getByRole("button", { name: "发送" }).click();
 	// 第一次流被掐断后，controller 退避重连，最终仍应拿到回答
@@ -601,7 +601,7 @@ test("消息列表：跟随生成 → 阅读历史暂停 → 回到底部恢复"
 });
 
 test("新会话与会话切换：恢复消息跟随", async ({ page }) => {
-	await page.goto("/?agent=e2e-agent");
+	await page.goto("/chat/e2e-agent");
 	const messages = page.getByRole("region", { name: "消息列表", exact: true });
 	const distanceToBottom = () =>
 		messages.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
@@ -641,7 +641,7 @@ test("新会话与会话切换：恢复消息跟随", async ({ page }) => {
 });
 
 test("会话归档与删除：两段式确认闸门 + 列表刷新", async ({ page }, testInfo) => {
-	await page.goto("/?agent=e2e-agent");
+	await page.goto("/chat/e2e-agent");
 	await page.getByLabel("消息输入").fill("lifecycle case");
 	await page.getByRole("button", { name: "发送" }).click();
 	await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible({ timeout: 15_000 });
@@ -711,19 +711,19 @@ test("会话归档与删除：两段式确认闸门 + 列表刷新", async ({ pa
 		.locator("xpath=ancestor::div[contains(@class,'group/session')]")
 		.getByRole("button", { name: "更多操作", exact: true })
 		.click();
-	await page.getByRole("menuitem", { name: "删除", exact: true }).click();
+	await page.getByRole("menuitem", { name: "永久删除", exact: true }).click();
 	await expect(page.getByRole("alertdialog", { name: "删除会话" })).toBeVisible();
 	await page.getByRole("alertdialog", { name: "删除会话" }).getByRole("button", { name: "确认" }).click();
 	await expect(sidebar.getByRole("button", { name: "更多操作" })).toHaveCount(0, { timeout: 10_000 });
 });
 
 test("附件：上传暂存 → 同一会话随消息挂载 → 刷新恢复", async ({ page }) => {
-	await page.goto("/?agent=e2e-agent");
+	await page.goto("/chat/e2e-agent");
 	await page.getByLabel("消息输入").fill("plain message");
 	await page.getByRole("button", { name: "发送" }).click();
 	await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible({ timeout: 15_000 });
 	await expect(page.getByText("空闲", { exact: true })).toBeVisible();
-	const sessionId = new URL(page.url()).searchParams.get("session");
+	const sessionId = pageSessionId(page);
 	expect(sessionId).not.toBeNull();
 
 	// 浏览器降级桥 = <input type=file>，Playwright 用 filechooser 事件驱动
@@ -751,7 +751,7 @@ test("附件：上传暂存 → 同一会话随消息挂载 → 刷新恢复", a
 	const accepted = await sent;
 	expect(accepted.ok()).toBe(true);
 	expect(accepted.request().postDataJSON()).toMatchObject({ text: "看这个文件", attachments: [{ file_id: fileId }] });
-	expect(new URL(page.url()).searchParams.get("session")).toBe(sessionId);
+	expect(pageSessionId(page)).toBe(sessionId);
 	await expect(page.getByText("看这个文件").first()).toBeVisible({ timeout: 15_000 });
 	await expect(page.getByLabel("消息输入")).toBeEmpty();
 	const messages = page.getByRole("region", { name: "消息列表", exact: true });
@@ -769,7 +769,7 @@ test("工具审批：审查参数 → 允许直提 → 拒绝直提 → 恢复�
 		if (/\/tool-approvals$/.test(request.url())) decisions.push(request.postDataJSON());
 		if (/\/messages$/.test(request.url())) messagePosts++;
 	});
-	await page.goto("/?agent=e2e-agent");
+	await page.goto("/chat/e2e-agent");
 	const messages = page.getByRole("region", { name: "消息列表", exact: true });
 	const input = page.getByLabel("消息输入");
 	await input.fill("approval artifact");
@@ -821,7 +821,7 @@ test("工具审批：审查参数 → 允许直提 → 拒绝直提 → 恢复�
 
 // 保护 SDK 累计快照收敛、未知块安全展示及切换会话后从历史重建。
 test("完整快照：正文不重复、未知内容安全展开、切会话后保持结果", async ({ page }) => {
-	await page.goto("/?agent=e2e-agent");
+	await page.goto("/chat/e2e-agent");
 	await page.getByLabel("消息输入").fill("snapshot artifact");
 	await page.getByRole("button", { name: "发送", exact: true }).click();
 	await expect(page.getByText("空闲", { exact: true })).toBeVisible();
@@ -859,7 +859,7 @@ test("审批响应丢失：刷新结果且不重发，剩余调用仍可拒绝",
 		expect(response.ok()).toBe(true);
 		await route.abort("connectionreset");
 	});
-	await page.goto("/?agent=e2e-agent");
+	await page.goto("/chat/e2e-agent");
 	await page.getByLabel("消息输入").fill("approval thread");
 	await page.getByRole("button", { name: "发送", exact: true }).click();
 	const read = page.getByRole("region", { name: "工具审批 read_file", exact: true });
@@ -883,7 +883,7 @@ test("协议混版：启动明确报错并阻止发送", async ({ page }) => {
 		body.data.protocolVersion = "1.0.0";
 		await route.fulfill({ response, json: body });
 	});
-	await page.goto("/?agent=e2e-agent");
+	await page.goto("/chat/e2e-agent");
 	await expect(page.getByRole("alert")).toContainText("客户端与服务端协议版本不兼容，请同步升级");
 	await expect(page.getByLabel("消息输入")).toHaveCount(0);
 });

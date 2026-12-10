@@ -37,7 +37,6 @@ function installBridge() {
 			calls.push({ capability: "copyText", text });
 			return true;
 		},
-		preferredColorScheme: () => "dark",
 	};
 	// 浏览器兜底一旦被调用就说明注入没生效：只记录，交给断言判定。
 	Object.defineProperty(navigator, "clipboard", {
@@ -57,7 +56,7 @@ const callsOf = async (page: Page, capability: string) =>
 /** 体验页与 API 分域：管理接口走 baseURL，页面用 project 指定的 webUrl 打开。 */
 function webUrlOf(info: import("@playwright/test").TestInfo) {
 	const api = String(info.project.use.baseURL);
-	return `${String(info.project.metadata.webUrl)}/?api=${encodeURIComponent(api)}&agent=e2e-agent`;
+	return `${String(info.project.metadata.webUrl)}/chat/e2e-agent?api=${encodeURIComponent(api)}`;
 }
 
 test.beforeEach(async ({ request }) => {
@@ -94,15 +93,12 @@ test("桌面壳接管：附件走注入 pickFiles 并透传 accept，不弹系�
 	expect(chooserOpened).toBe(false);
 });
 
-test("桌面壳接管：主题、复制与产物保存均由宿主完成，不调用浏览器实现", async ({ page }, info) => {
+test("桌面壳接管：复制与产物保存均由宿主完成，不调用浏览器实现", async ({ page }, info) => {
 	await page.addInitScript(installBridge);
-	// 系统偏好与壳偏好相反，才能证明生效的是壳而不是 matchMedia。
-	await page.emulateMedia({ colorScheme: "light" });
 	let downloaded = 0;
 	page.on("download", () => (downloaded += 1));
 
 	await page.goto(webUrlOf(info));
-	await expect(page.locator("html")).toHaveAttribute("data-kit-theme", "dark");
 
 	// mock gateway 只在正文含 artifact 关键字时交付产物卡，这里要它才能验证宿主接管保存。
 	const input = "桌面壳里的复制与保存 artifact";

@@ -50,7 +50,7 @@ test("每日 Token：日额度已达限而月额度可用，刷新失败保留�
 				? route.fulfill({ status: 503, json: { error: { code: "provider_error", message: "额度采集暂不可用" } } })
 				: route.fulfill({ json: { data: current } }),
 	);
-	await page.goto("/?view=usage");
+	await page.goto("/usage");
 	const daily = page.getByTestId("limit-daily-tokens");
 	const monthly = page.getByTestId("limit-tokens");
 	await expect(daily.getByRole("heading", { name: "每日 Token 用量", exact: true })).toBeVisible();
@@ -102,7 +102,7 @@ test("每日 Token：不限量、零上限和用量待确认分别展示", async
 		(url) => url.pathname === "/api/kit/usage-limits",
 		(route) => route.fulfill({ json: { data: current } }),
 	);
-	await page.goto("/?view=usage");
+	await page.goto("/usage");
 	const daily = page.getByTestId("limit-daily-tokens");
 	await expectMetric(daily, "今日已用", "20 Token");
 	await expectMetric(daily, "每日上限", "不限量");
@@ -133,7 +133,7 @@ test("Token 数量：卡片及热力图统一 K/M/B，悬停保留完整值，�
 		(url) => url.pathname === "/api/kit/usage-limits",
 		(route) => route.fulfill({ json: { data: current } }),
 	);
-	await page.goto("/?view=usage");
+	await page.goto("/usage");
 	const daily = page.getByTestId("limit-daily-tokens");
 	const monthly = page.getByTestId("limit-tokens");
 	await expectMetric(daily, "今日已用", "1.23M Token");
@@ -202,7 +202,7 @@ test("申请与审批记录、兼容额度重置时间均显示北京时间", as
 		(url) => url.pathname === "/api/kit/quota/requests",
 		(route) => route.fulfill({ json: { data: requests } }),
 	);
-	await page.goto("/?view=usage");
+	await page.goto("/usage");
 	await expect(page.getByTestId("usage-meter")).toContainText("2026-11-01 08:00:00 重置");
 	const history = page.getByTestId("usage-request-approved");
 	await expect(history).toContainText("2026-11-01 04:00:00");
@@ -250,7 +250,7 @@ test("Token 超限保留草稿，另一指标未确认或检查失败不解禁�
 			return route.fulfill({ json: { data } });
 		},
 	);
-	await page.goto(`/?agent=${slug}`);
+	await page.goto(`/chat/${slug}`);
 	await page.getByLabel("消息输入").fill("额度恢复后保留的草稿");
 	await page.getByRole("button", { name: "发送", exact: true }).click();
 	const banner = page.getByTestId("quota-banner");

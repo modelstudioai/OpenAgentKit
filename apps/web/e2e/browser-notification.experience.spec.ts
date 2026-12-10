@@ -1,6 +1,6 @@
 import type { SessionEvent } from "@openagentkit/sdk/protocol";
 import { expect, test } from "./fixtures.ts";
-import { seedListedAgent } from "./helpers.ts";
+import { pageSessionId, seedListedAgent } from "./helpers.ts";
 
 type NotificationProbe = {
 	permission: NotificationPermission;
@@ -79,20 +79,17 @@ test("浏览器通知只提醒远端运行超过五分钟且正常完成的回�
 		(window as unknown as { __notificationProbe: NotificationProbe }).__notificationProbe = probe;
 	});
 
-	const chatUrl = new URL("/", page.url());
-	chatUrl.searchParams.set("agent", slug);
-	chatUrl.searchParams.set("lang", "zh-CN");
-	if (baseURL) chatUrl.searchParams.set("api", baseURL);
-	await page.goto(chatUrl.href);
+	const apiQuery = baseURL ? `&api=${encodeURIComponent(baseURL)}` : "";
+	await page.goto(`/chat/${slug}?lang=zh-CN${apiQuery}`);
 	const input = page.getByLabel("消息输入", { exact: true });
 	const send = page.getByRole("button", { name: "发送", exact: true });
-	const status = page.locator("main header").getByRole("status");
+	// 当前头部无状态徽标：回合相位用发送钮与停止钮的切换表示（发送中出停止钮，收敛后消失）。
+	const stop = page.getByRole("button", { name: "停止", exact: true });
 	const replies = page.getByText(/mock gateway 的流式回答/);
 	await input.fill("写一份报告");
 	await send.click();
-	await expect(page).toHaveURL(/session=/);
+	await expect(page).toHaveURL(/\/chat\/.+\/.+/);
 	await expect(replies).toHaveCount(1);
-	await expect(status).toHaveText("空闲");
 
 	const probe = () =>
 		page.evaluate(() => (window as unknown as { __notificationProbe: NotificationProbe }).__notificationProbe);
@@ -109,7 +106,7 @@ test("浏览器通知只提醒远端运行超过五分钟且正常完成的回�
 	try {
 		await input.fill("再写一份报告");
 		await send.click();
-		await expect(status).toHaveText("生成中…");
+		await expect(stop).toBeVisible();
 		await page.evaluate(() => {
 			(window as unknown as { __notificationProbe: NotificationProbe }).__notificationProbe.clockOffsetMs = 301_000;
 		});
@@ -118,7 +115,7 @@ test("浏览器通知只提醒远端运行超过五分钟且正常完成的回�
 		releaseSend.resolve();
 	}
 	await expect(replies).toHaveCount(2);
-	await expect(status).toHaveText("空闲");
+	await expect(stop).toHaveCount(0);
 	expect((await probe()).shown).toHaveLength(0);
 
 	// 用状态事件的时间戳表示远端运行超过五分钟，跳过实际等待。
@@ -136,7 +133,7 @@ test("浏览器通知只提醒远端运行超过五分钟且正常完成的回�
 	const [notification] = (await probe()).shown;
 	expect(notification?.title).toContain(agentName);
 	expect(notification?.body).toBeTruthy();
-	expect(notification?.tag).toBe(new URL(page.url()).searchParams.get("session"));
+	expect(notification?.tag).toBe(pageSessionId(page));
 
 	await page.evaluate(() => {
 		(window as unknown as { __notificationProbe: NotificationProbe }).__notificationProbe.remoteFinish = {
@@ -147,6 +144,5 @@ test("浏览器通知只提醒远端运行超过五分钟且正常完成的回�
 	await input.fill("模拟远端终止");
 	await send.click();
 	await expect(replies).toHaveCount(4);
-	await expect(status).toHaveText("空闲");
 	expect((await probe()).shown).toHaveLength(1);
 });

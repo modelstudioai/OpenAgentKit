@@ -9,7 +9,7 @@ import { seedListedAgent } from "./helpers.ts";
  */
 
 function openApp(page: Page, info: TestInfo, baseURL: string) {
-	return page.goto(`${String(info.project.metadata.webUrl)}/?api=${encodeURIComponent(baseURL)}&agent=e2e-agent`);
+	return page.goto(`${String(info.project.metadata.webUrl)}/chat/e2e-agent?api=${encodeURIComponent(baseURL)}`);
 }
 
 async function attach(page: Page, name: string) {
@@ -85,7 +85,7 @@ test("带附件建会话遇到可重试冲突时自动重试，且只创建一�
 	).toBeVisible();
 	// 一次被拒 + 一次成功：既证明重试发生，也证明没有重复建会话。
 	await expect.poll(() => attempts).toBe(2);
-	await expect(page).toHaveURL(/session=/);
+	await expect(page).toHaveURL(/\/chat\/.+\/.+/);
 });
 
 test("不可重试冲突不重试，服务端原因包进发送失败横幅且草稿保留", async ({ page, baseURL }, info) => {
@@ -111,7 +111,7 @@ test("不可重试冲突不重试，服务端原因包进发送失败横幅且�
 	// 不可重试必须立刻停手：静默反复建会话会放大故障并留下半个会话。
 	await expect(page.getByRole("alert")).toContainText(`消息发送失败：该 Agent 暂不可用`);
 	await expect.poll(() => attempts).toBe(1);
-	await expect(page).not.toHaveURL(/session=/);
+	await expect(page).not.toHaveURL(/\/chat\/.+\/.+/);
 	// 失败不许吞输入：草稿与附件都留在原地，用户可以直接重试。
 	await expect(page.getByLabel("消息输入")).toHaveText(draft, { useInnerText: true });
 });

@@ -23,7 +23,7 @@ test("只在 Files 目录出现的产物无需刷新即进入面板", async ({ p
 		},
 	);
 	await page.goto(
-		`${String(info.project.metadata.webUrl)}/?api=${encodeURIComponent(baseURL as string)}&agent=e2e-agent`,
+		`${String(info.project.metadata.webUrl)}/chat/e2e-agent?api=${encodeURIComponent(baseURL as string)}`,
 	);
 	// 面板分区没有 testid，用两端同名的 group/artifacts 容器锚定，避免命中消息流里的产物卡片。
 	const artifacts = page.locator("xpath=//details[contains(@class, 'group/artifacts')]");
@@ -63,7 +63,7 @@ test("回合未结束（等待工具审批）时产物清单继续补取并进�
 		},
 	);
 	await page.goto(
-		`${String(info.project.metadata.webUrl)}/?api=${encodeURIComponent(baseURL as string)}&agent=e2e-agent`,
+		`${String(info.project.metadata.webUrl)}/chat/e2e-agent?api=${encodeURIComponent(baseURL as string)}`,
 	);
 
 	await page.getByLabel("消息输入").fill("approval artifact");

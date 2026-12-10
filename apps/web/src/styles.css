@@ -10,6 +10,11 @@
 @source "./**/*.{ts,tsx}";
 @source "../../../packages/chat-ui/src/**/*.{ts,tsx}";
 
+/* 体验页仅亮色（bailian 外观不启用暗色）：钉住 UA 渲染，系统暗色不翻转原生控件与滚动条。 */
+html {
+	color-scheme: light;
+}
+
 html,
 body,
 #root {

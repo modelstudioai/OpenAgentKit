@@ -129,9 +129,15 @@ export async function scrollSessionDirectoryDown(page: Page, touch: boolean) {
 	await cdp.detach();
 }
 
-/** 打开新建聊天页（?view=new，复用广场卡片）并点指定 Agent 的「开始体验」开始会话。 */
+/** 打开新建聊天页（/，默认首页）并在 Agent 选择面板里点指定 Agent 开始会话。 */
 export async function newSession(page: Page, slug = "e2e-agent"): Promise<void> {
 	await openSessionList(page);
 	await page.getByTestId("sidebar-new-chat").click();
-	await page.getByTestId(`plaza-card-${slug}`).getByRole("button", { name: "开始体验", exact: true }).click();
+	await page.getByTestId("agent-selector-trigger").click();
+	await page.getByTestId(`agent-option-${slug}`).click();
+}
+
+/** 会话页路径路由（/chat/{agent}/{session}）的会话 id：取路径末段并还原转义。 */
+export function pageSessionId(page: Page): string {
+	return decodeURIComponent(new URL(page.url()).pathname.split("/").pop() ?? "");
 }

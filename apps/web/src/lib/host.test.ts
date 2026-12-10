@@ -10,7 +10,6 @@ describe("体验页宿主能力", () => {
 		expect(host.pickFiles).toBeTypeOf("function");
 		expect(host.saveFile).toBeTypeOf("function");
 		expect(host.copyText).toBeTypeOf("function");
-		expect(host.preferredColorScheme).toBeTypeOf("function");
 	});
 
 	it("壳只覆盖已实现能力，缺失的复制仍走浏览器剪贴板", async () => {

@@ -19,7 +19,6 @@ export default {
 		internal: "Internal server error",
 	},
 	languageSwitcher: {
-		label: "Interface language",
 		zh: "中文",
 		en: "English",
 		switchTo: "Switch to {{language}}",

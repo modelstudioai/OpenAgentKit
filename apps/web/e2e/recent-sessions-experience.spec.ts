@@ -51,7 +51,7 @@ test("最近：全局每页十条，触底追加去重，切换会话保留已�
 			});
 		},
 	);
-	await page.goto(`/?agent=${current}`);
+	await page.goto(`/chat/${current}`);
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 	await openSessionList(page);
 	const recent = page.getByRole("navigation", { name: "最近会话", exact: true });
@@ -74,7 +74,7 @@ test("最近：全局每页十条，触底追加去重，切换会话保留已�
 	);
 	await recent.getByRole("button", { name: "最近历史 20", exact: true }).click();
 	expect((await opened).ok()).toBe(true);
-	await expect(page).toHaveURL(new RegExp(`agent=${other}&session=${detail.session_id}`));
+	await expect(page).toHaveURL(new RegExp(`/chat/${other}/${detail.session_id}`));
 	await openSessionList(page);
 	await expect(history).toHaveCount(25);
 	await expect(page.getByTestId("recent-sessions-load-more")).toHaveCount(0);
@@ -107,7 +107,7 @@ test("最近：翻页失败保留十条，重试原游标恢复", async ({ page,
 			});
 		},
 	);
-	await page.goto(`/?agent=${slug}`);
+	await page.goto(`/chat/${slug}`);
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 	await openSessionList(page);
 	const history = page
@@ -136,7 +136,7 @@ test("最近：从广场打开后保持来源高亮，分组与抽屉切换不�
 	const created = await request.post("/api/kit/sessions", { data: { agent_slug: slug, title } });
 	expect(created.ok()).toBe(true);
 	const { data: session } = await created.json();
-	await page.goto("/");
+	await page.goto("/plaza");
 	await expect(page.getByRole("heading", { name: "Agent 广场", exact: true })).toBeVisible();
 	await openSessionList(page);
 	const groupToggle = page.getByTestId(`sidebar-group-${slug}`);
@@ -147,7 +147,7 @@ test("最近：从广场打开后保持来源高亮，分组与抽屉切换不�
 	await expect(groupToggle).toHaveAttribute("aria-expanded", "false");
 	await expect(recentRow).toBeVisible();
 	await recentRow.click();
-	await expect(page).toHaveURL(new RegExp(`agent=${slug}&session=${session.session_id}`));
+	await expect(page).toHaveURL(new RegExp(`/chat/${slug}/${session.session_id}`));
 	await expect(page.getByRole("main")).toContainText(title);
 	await openSessionList(page);
 	await expect(recentRow).toHaveAttribute("aria-current", "true");

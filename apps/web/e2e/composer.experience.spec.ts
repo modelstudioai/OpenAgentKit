@@ -7,7 +7,7 @@ test("悬浮输入卡：短视口保留焦点、附件框内展示、停止后�
 	const slug = `composer-${Date.now().toString(36)}-${testInfo.project.name}`;
 	await seedListedAgent(request, slug, slug);
 	await page.setViewportSize({ width: 320, height: 844 });
-	await page.goto(`/?agent=${slug}`);
+	await page.goto(`/chat/${slug}`);
 	const input = page.getByLabel("消息输入", { exact: true });
 	const form = page.locator("form").filter({ has: input });
 	const attach = form.getByRole("button", { name: "添加附件", exact: true });
