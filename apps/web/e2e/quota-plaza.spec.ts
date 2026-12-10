@@ -66,6 +66,40 @@ test("广场首页：卡片渲染 + 分类 tab 过滤 + 点卡进聊天", async 
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 });
 
+test("广场分区标题：无精选不显示全部，有精选才显示全部", async ({ page, request }) => {
+	const slug = `plaza-heading-${Date.now()}`;
+	await seedPlazaAgent(request, slug, { featured: true });
+	let empty = true;
+	await page.route(
+		(url) => url.pathname === "/api/kit/plaza",
+		async (route) => {
+			if (empty) await route.fulfill({ json: { data: { agents: [], featured: [], categories: [] } } });
+			else await route.continue();
+		},
+	);
+	// 沿用登录夹具解析好的后端参数，兼容独立端口的专项配置。
+	const url = new URL(page.url());
+	url.pathname = "/plaza";
+	await page.goto(url.href);
+	await expect(page.getByText("暂无数据", { exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "精选", exact: true })).toHaveCount(0);
+	await expect(page.getByRole("heading", { name: "全部", exact: true })).toHaveCount(0);
+	await expect(page.getByRole("tab", { name: "全部", exact: true })).toBeVisible();
+
+	// 不隐藏搜索结果标题，也不影响搜索与分类入口。
+	await page.getByTestId("plaza-search").fill("没有匹配的条目");
+	await expect(page.getByRole("heading", { name: "搜索结果", exact: true })).toBeVisible();
+	await page.getByTestId("plaza-search").fill("");
+	await expect(page.getByRole("heading", { name: "搜索结果", exact: true })).toHaveCount(0);
+	await expect(page.getByRole("heading", { name: "全部", exact: true })).toHaveCount(0);
+
+	empty = false;
+	await page.reload();
+	await expect(page.getByRole("heading", { name: "精选", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "全部", exact: true })).toBeVisible();
+	await expect(page.getByTestId(`plaza-card-${slug}`)).toBeVisible();
+});
+
 test("兼容无成员限额的后端：展示 Credits 用量，申请提交后进入审批中", async ({ page, request, isMobile }, testInfo) => {
 	if (isMobile) await page.setViewportSize({ width: 320, height: 844 });
 	const slug = `quota-agent-${Date.now()}`;

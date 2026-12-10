@@ -76,10 +76,10 @@ function FeatureGrid({ entries, onOpen }: { entries: PlazaEntry[]; onOpen: (slug
 	);
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, children }: { title?: string; children: ReactNode }) {
 	return (
 		<section className="mt-8 min-w-0">
-			<h2 className="mb-4 text-[length:var(--kit-text-heading)] font-semibold">{title}</h2>
+			{title ? <h2 className="mb-4 text-[length:var(--kit-text-heading)] font-semibold">{title}</h2> : null}
 			{children}
 		</section>
 	);
@@ -145,7 +145,7 @@ function PlazaResults({
 					<FeatureGrid entries={featured} onOpen={onOpen} />
 				</Section>
 			) : null}
-			<Section title={searching ? t("searchResults") : t("all")}>
+			<Section title={searching ? t("searchResults") : featured.length > 0 ? t("all") : undefined}>
 				<div className="mb-4 min-w-0">{tabs}</div>
 				{view.agents.length > 0 ? (
 					<CardGrid entries={view.agents} onOpen={onOpen} />
