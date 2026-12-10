@@ -540,6 +540,13 @@ POST /api/kit/sessions/:id/messages       body { text, skills?: ["name", …], �
 - live 验证待探针：含 token 的任务是否触发技能 function_call（P1）、无 token 对照（P2）、
   事件 metadata 回显保留（P3），见 ADR-0016 后果节。
 
+**MCP 意图标记（`@name`）**：MCP 服务还有一组输入侧标记 `@name `（冻结在 protocol
+`mcp-directive.ts`，边界规则与技能标记一致），由 Sender 的 `mcpServers` 投影成 chip。
+它是纯输入侧的意图提示：发送后保留在正文里、**不转换**协议 token、不派生载荷；模型自主
+决定是否调用。气泡回显由调用方提供名单（Chat / MessageList 的 `mcpServers`，2026-12-03
+起）：已知名的 `@name ` 按输入标记原位穿插还原同款 chip，未知名与名单缺失按原文显示；
+名单是展示信息不是授权转换，与技能的载荷授权名单不同。见 ADR-0016 的「扩展：MCP 意图标记」。
+
 ## 版本协商
 
 本节只适用于 Kit Server；自建后端通过调用方的协议版本合同管理，不自动发送 Kit 版本头。

@@ -438,7 +438,7 @@ Console「智能体管理」列表在操作栏显示「查看详情」「编辑�
 | `catalog.setListing` | `PATCH /api/admin/agents/:slug` | `{status, plan_id, confirm_token}` 上/下架；缺令牌 `400`、伪造/重放 `428`（红线：上下架必须 plan → 确认） | ✅ |
 | `catalog.update` | `PUT /api/admin/agents/:slug` | 改展示信息与体验页配置（展示名/描述/图标/开场白/示例问题/能力/主题/可见性/排序/版本绑定/环境/文件/记忆/密钥库）；`agent_version` 与 `remote_environment_id` 省略保留、`null` 清除对应覆盖；改名与其他条目重名返回 `409 conflict`，保留自身原名可保存；**status 不在此路径改**，body 里夹带也忽略 | ✅ |
 | `catalog.delete` | `DELETE /api/admin/agents/:slug` | 在同一事务内软删条目并解除模版上架关联，需 `{plan_id, confirm_token}`（plan 的 `action:"delete"`）；缺令牌 `400`、伪造 `428`、条目不存在（含已删）`404`。Provider Agent、历史会话与用量账本均保留；slug 与展示名释放后可复用，用量区保留展示并带「已删除」标记 | ✅ |
-| `catalog.preview` | — | 体验页预览配置；当前用体验页 `?agent=<slug>` 深链代替 | 🚧 未实现 |
+| `catalog.preview` | — | 体验页预览配置；当前用体验页 `/chat/<slug>` 深链代替 | 🚧 未实现 |
 | `catalog.embed` | — | 生成嵌入代码片段（widget） | 📅 后续 |
 
 目录 ID 对应 API 的 `slug` 字段，长度为 3–64 位；首尾必须为英文字母或数字，中间还允许
