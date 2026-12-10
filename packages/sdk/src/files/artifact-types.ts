@@ -2,6 +2,9 @@
  * 声明为这些类型的产物不做预览尝试，直接下载。 */
 export const DANGEROUS_PREVIEW_TYPES = new Set(["text/html", "application/xhtml+xml", "image/svg+xml"]);
 
+/** HTML 文档类产物只允许经宿主的沙箱预览通道渲染（opaque origin iframe），永不进新窗口。 */
+export const HTML_PREVIEW_TYPES = new Set(["text/html", "application/xhtml+xml"]);
+
 const ARTIFACT_EXTENSION_TYPES: Record<string, string> = {
 	pdf: "application/pdf",
 	png: "image/png",
@@ -16,6 +19,8 @@ const ARTIFACT_EXTENSION_TYPES: Record<string, string> = {
 	wav: "audio/wav",
 	txt: "text/plain",
 	md: "text/plain",
+	html: "text/html",
+	htm: "text/html",
 };
 
 export function mimeOfType(value: string | undefined): string {
