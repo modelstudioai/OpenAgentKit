@@ -317,7 +317,8 @@ export const SubAgentCard = defineComponent({
 					h(
 						"div",
 						{
-							class: "mt-0.5 mb-1 ml-5 max-h-[var(--kit-sub-agent-body-height)] min-w-0 overflow-y-auto pl-3",
+							// 步骤与状态行间 8px，与执行组时间线同节奏（思考卡与工具行裸叠会贴死）。
+							class: "mt-0.5 mb-1 ml-5 max-h-[var(--kit-sub-agent-body-height)] min-w-0 space-y-2 overflow-y-auto pl-3",
 						},
 						[
 							current.task

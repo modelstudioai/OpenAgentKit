@@ -21,6 +21,9 @@ defineProps<{
 			>
 				<span class="h-2 w-2 rounded-full bg-[var(--kit-fg-muted)] motion-safe:animate-pulse" />
 			</span>
+			<div v-else-if="$slots.icon" class="shrink-0">
+				<slot name="icon" />
+			</div>
 			<div class="text-[length:var(--kit-text-title)] font-medium leading-snug text-[var(--kit-fg)]">{{ title }}</div>
 			<div v-if="hint" class="max-w-md text-[length:var(--kit-text-label)] leading-6">{{ hint }}</div>
 		</div>

@@ -99,7 +99,7 @@ export const MessageAnchorRail = defineComponent({
 				"nav",
 				{
 					"aria-label": strings.value.railAria,
-					class: `pointer-events-none absolute inset-y-0 right-2 z-10 flex w-[26px] flex-col justify-center max-md:hidden ${props.className}`,
+					class: `pointer-events-none absolute inset-y-0 right-2 z-10 flex w-5 flex-col justify-center max-md:hidden ${props.className}`,
 				},
 				props.items.map((item, index) => {
 					const active = index === props.activeIndex;
@@ -114,7 +114,7 @@ export const MessageAnchorRail = defineComponent({
 										type: "button",
 										"aria-label": format(strings.value.turnAria, { index: index + 1, label: item.label }),
 										"aria-current": active || undefined,
-										class: "relative block h-4 w-full cursor-pointer border-0 bg-transparent p-0",
+										class: "relative block h-3 w-full cursor-pointer border-0 bg-transparent p-0",
 										onClick: () => props.onSelect?.(index),
 									},
 									[
@@ -122,8 +122,8 @@ export const MessageAnchorRail = defineComponent({
 											"aria-hidden": "true",
 											class: `absolute top-1/2 right-1.5 h-0.5 -translate-y-1/2 rounded-full ${BAR_TRANSITION} ${
 												active
-													? "w-[18px] bg-[var(--kit-fg)]"
-													: "w-3 bg-[var(--kit-border)] group-hover:w-4 group-hover:bg-[var(--kit-fg-muted)] group-focus-visible:w-4 group-focus-visible:bg-[var(--kit-fg-muted)]"
+													? "w-3.5 bg-[var(--kit-fg)]"
+													: "w-2.5 bg-[var(--kit-border)] group-hover:w-3 group-hover:bg-[var(--kit-fg-muted)] group-focus-visible:w-3 group-focus-visible:bg-[var(--kit-fg-muted)]"
 											}`,
 										}),
 									],
@@ -174,7 +174,9 @@ function activeTurnIndexFromOffsets(
 	return current;
 }
 
-/** 锚点栏与滚动容器联动；offsets 存在时按行顶偏移定位。 */
+/** 锚点栏与滚动容器联动：当前回合取视口上沿 35% 处所在的回合。
+ * 跳转由 MessageList 的 jumpToAnchorTurn 执行——自绘缓动必须与其滚动状态机共用锁，
+ * 本 hook 只负责按 scroll/resize 同步当前回合，不直接改写 scrollTop。 */
 export function useAnchorRailSync(
 	viewport: Ref<HTMLElement | null>,
 	content: Ref<HTMLElement | null>,
@@ -209,19 +211,5 @@ export function useAnchorRailSync(
 		window.removeEventListener("resize", sync);
 		if (frame) cancelAnimationFrame(frame);
 	});
-	const jumpTo = (turnIndex: number) => {
-		const element = viewport.value;
-		const turn = turns.value[turnIndex];
-		if (!element || !turn) return;
-		const offsetTop = offsets?.value?.[turn.messageIndex];
-		if (offsetTop !== undefined) {
-			element.scrollTo({ top: Math.max(0, offsetTop - 16), behavior: prefersReducedMotion() ? "auto" : "smooth" });
-			return;
-		}
-		const child = content.value?.children[turn.messageIndex];
-		if (!child) return;
-		const top = child.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop;
-		element.scrollTo({ top: Math.max(0, top - 16), behavior: prefersReducedMotion() ? "auto" : "smooth" });
-	};
-	return { activeIndex, jumpTo };
+	return { activeIndex };
 }

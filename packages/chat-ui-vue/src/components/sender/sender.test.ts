@@ -5,6 +5,13 @@ import { describe, expect, it } from "vitest";
 import { nextTick } from "vue";
 import { atomicBackspace, Sender, serializeEditable } from "./index.ts";
 
+// jsdom 未实现 ResizeObserver：Sender 流光边框量宽依赖，补空桩避免挂载 effect 抛错。
+(globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= class {
+	observe() {}
+	unobserve() {}
+	disconnect() {}
+};
+
 describe("Sender（Vue）", () => {
 	it("atomicBackspace 删除完整技能标记与尾随空格", () => {
 		const value = "/review 帮我看下";
@@ -24,6 +31,23 @@ describe("Sender（Vue）", () => {
 		wrapper.unmount();
 	});
 
+	it("MCP 标记渲染成 data-mcp chip，与技能 chip 共存，往返序列化一致", async () => {
+		const wrapper = mount(Sender, {
+			props: {
+				defaultValue: "用 /review 查 @高德地图 ",
+				skills: [{ name: "review" }],
+				mcpServers: [{ name: "高德地图" }],
+			},
+			attachTo: document.body,
+		});
+		await nextTick();
+		expect(wrapper.find("[data-mcp='高德地图']").exists()).toBe(true);
+		expect(wrapper.find("[data-skill='review']").exists()).toBe(true);
+		const input = wrapper.find("[role='textbox']").element as HTMLElement;
+		expect(serializeEditable(input)).toBe("用 /review 查 @高德地图 ");
+		wrapper.unmount();
+	});
+
 	it("提交时派生技能名单", async () => {
 		const wrapper = mount(Sender, {
 			props: { defaultValue: "/review 帮我看看", skills: [{ name: "review" }] },
@@ -31,6 +55,23 @@ describe("Sender（Vue）", () => {
 		await nextTick();
 		await wrapper.find("form").trigger("submit");
 		expect(wrapper.emitted("submit")?.[0]).toEqual(["/review 帮我看看", ["review"]]);
+	});
+
+	it("结构化占位（数组）：overlay 渲染文本 + tag 芯片，data-placeholder 不设置；有草稿时隐藏", async () => {
+		const wrapper = mount(Sender, {
+			props: { placeholder: ["描述任务，输入 ", { tag: "/" }, " 或 ", { tag: "@" }] },
+		});
+		await nextTick();
+		expect(wrapper.text()).toContain("描述任务，输入");
+		expect(wrapper.find("form").html()).toContain("mx-[3px] inline-flex h-[22px]");
+		expect(wrapper.find("[data-placeholder]").exists()).toBe(false);
+		wrapper.unmount();
+		const draft = mount(Sender, {
+			props: { defaultValue: "草稿", placeholder: ["描述任务，输入 ", { tag: "/" }] },
+		});
+		await nextTick();
+		expect(draft.find("form").html()).not.toContain("mx-[3px]");
+		draft.unmount();
 	});
 
 	it("浏览器行块（Playwright fill / 原生回车）按行还原换行，空行不丢", () => {

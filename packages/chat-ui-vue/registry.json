@@ -8,6 +8,10 @@
 			"file": "src/components/kit-i18n/index.ts",
 			"deps": []
 		},
+		"kit-portal": {
+			"file": "src/components/kit-portal/index.ts",
+			"deps": []
+		},
 		"states": {
 			"file": "src/components/states/index.ts",
 			"deps": ["empty-state", "error-state"]
@@ -23,24 +27,53 @@
 		},
 		"menu": {
 			"file": "src/components/menu/index.ts",
-			"deps": [],
+			"deps": ["kit-portal"],
 			"npmDependencies": ["reka-ui"]
+		},
+		"icon-stack": {
+			"file": "src/components/icon-stack/index.ts",
+			"deps": []
+		},
+		"icons": {
+			"file": "src/components/icons/index.ts",
+			"deps": []
+		},
+		"file-icons": {
+			"file": "src/components/file-icons/index.ts",
+			"deps": []
+		},
+		"pill-button": {
+			"file": "src/components/pill-button/index.ts",
+			"deps": []
+		},
+		"switch": {
+			"file": "src/components/switch/index.ts",
+			"deps": []
 		},
 		"tooltip": {
 			"file": "src/components/tooltip/index.ts",
-			"deps": []
+			"deps": ["kit-portal"]
 		},
 		"confirm-dialog": {
 			"file": "src/components/confirm-dialog/index.ts",
-			"deps": ["kit-i18n"],
+			"deps": ["kit-i18n", "icons"],
 			"extraFiles": ["src/components/confirm-dialog/strings.ts"],
+			"npmDependencies": ["reka-ui"]
+		},
+		"prompt-dialog": {
+			"file": "src/components/prompt-dialog/index.ts",
+			"deps": ["kit-i18n"],
+			"extraFiles": ["src/components/prompt-dialog/strings.ts"],
 			"npmDependencies": ["reka-ui"]
 		},
 		"toast": {
 			"file": "src/components/toast/index.vue",
-			"deps": ["kit-i18n"],
-			"extraFiles": ["src/components/toast/strings.ts"],
-			"npmDependencies": ["class-variance-authority", "reka-ui"]
+			"deps": ["icons", "kit-i18n", "kit-portal"],
+			"extraFiles": [
+				"src/components/toast/strings.ts",
+				"src/components/toast/store.ts",
+				"src/components/toast/use-toasts.ts"
+			]
 		},
 		"code-highlighter": {
 			"file": "src/components/code-highlighter/index.ts",
@@ -72,8 +105,13 @@
 		},
 		"attachments": {
 			"file": "src/components/attachments/index.ts",
-			"deps": ["kit-i18n"],
+			"deps": ["file-icons", "kit-i18n"],
 			"extraFiles": ["src/components/attachments/strings.ts"]
+		},
+		"artifact-card": {
+			"file": "src/components/artifact-card/index.ts",
+			"deps": ["file-icons", "icons", "kit-i18n"],
+			"extraFiles": ["src/components/artifact-card/strings.ts"]
 		},
 		"actions": {
 			"file": "src/components/actions/index.ts",
@@ -87,6 +125,7 @@
 				"markdown",
 				"sender",
 				"actions",
+				"artifact-card",
 				"process-execution-group",
 				"process-sub-agent-card",
 				"processing-indicator"
@@ -106,7 +145,7 @@
 		},
 		"suggestion": {
 			"file": "src/components/suggestion/index.ts",
-			"deps": ["kit-i18n"],
+			"deps": ["kit-i18n", "tooltip"],
 			"extraFiles": ["src/components/suggestion/strings.ts"]
 		},
 		"chat": {
@@ -173,6 +212,12 @@
 			"file": "src/components/session-list/index.ts",
 			"deps": ["kit-i18n", "tooltip", "process-step"],
 			"extraFiles": ["src/components/session-list/strings.ts"]
+		},
+		"session-search": {
+			"file": "src/components/session-search/index.ts",
+			"deps": ["kit-i18n", "states", "kit-portal"],
+			"extraFiles": ["src/components/session-search/strings.ts"],
+			"npmDependencies": ["reka-ui"]
 		},
 		"session-sidebar": {
 			"file": "src/components/session-sidebar/index.ts",

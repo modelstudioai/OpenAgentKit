@@ -60,36 +60,74 @@ export const CodeHighlighter = defineComponent({
 
 		const renderHeader = (code: string, label: string) => {
 			if (props.header === false) return null;
-			return h(
-				"div",
-				{
-					class:
-						"flex items-center justify-between gap-2 border-b border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] px-3 py-2 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]",
-				},
-				[
-					h("div", { class: "min-w-0 truncate", title: label }, label),
-					props.copyable
-						? h("div", { class: "shrink-0" }, [
+			return h("div", { class: "flex min-h-12 items-center justify-between gap-2 py-2 pr-2 pl-5" }, [
+				h("div", { class: "flex min-w-0 items-center gap-2" }, [
+					h(
+						"svg",
+						{
+							viewBox: "0 0 24 24",
+							fill: "none",
+							stroke: "currentColor",
+							"stroke-width": "1.5",
+							"stroke-linecap": "round",
+							"stroke-linejoin": "round",
+							"aria-hidden": "true",
+							class: "size-4 shrink-0 text-[var(--kit-fg)]",
+						},
+						[
+							h("path", { d: "M10 12.5 8 15l2 2.5" }),
+							h("path", { d: "m14 12.5 2 2.5-2 2.5" }),
+							h("path", { d: "M14 2v4a2 2 0 0 0 2 2h4" }),
+							h("path", { d: "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z" }),
+						],
+					),
+					h(
+						"span",
+						{
+							class:
+								"min-w-0 truncate text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-medium text-[var(--kit-fg)]",
+							title: label,
+						},
+						label,
+					),
+				]),
+				props.copyable
+					? h(
+							"button",
+							{
+								type: "button",
+								"aria-label": strings.value.copyCode,
+								class:
+									"inline-flex size-8 shrink-0 items-center justify-center rounded-full text-[var(--kit-fg)] transition-colors hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]",
+								onClick: () => void copy(code),
+							},
+							[
 								h(
-									"button",
+									"svg",
 									{
-										type: "button",
-										"aria-label": strings.value.copyCode,
-										class:
-											"rounded-[var(--kit-radius-xs)] px-2 py-1 hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]",
-										onClick: () => void copy(code),
+										viewBox: "0 0 24 24",
+										fill: "none",
+										stroke: "currentColor",
+										"stroke-width": "1.5",
+										"stroke-linecap": "round",
+										"stroke-linejoin": "round",
+										"aria-hidden": "true",
+										class: "size-4",
 									},
-									strings.value.copyCode,
+									[
+										h("rect", { x: "9", y: "9", width: "13", height: "13", rx: "2", ry: "2" }),
+										h("path", { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" }),
+									],
 								),
-								h(
-									"span",
-									{ role: "status", class: "sr-only" },
-									copyState.value === "success" ? "✓" : copyState.value === "error" ? "×" : "",
-								),
-							])
-						: null,
-				],
-			);
+							],
+						)
+					: null,
+				h(
+					"span",
+					{ role: "status", class: "sr-only" },
+					copyState.value === "success" ? "✓" : copyState.value === "error" ? "×" : "",
+				),
+			]);
 		};
 
 		const renderBody = (code: string, language: string, highlighted: Array<VNode | string> | string) =>
@@ -99,8 +137,9 @@ export const CodeHighlighter = defineComponent({
 					role: "region",
 					"aria-label": strings.value.contentAria,
 					tabindex: 0,
-					class:
-						"m-0 flex overflow-x-auto rounded-none border-0 bg-[var(--kit-bg-subtle)] p-3 font-mono text-[length:var(--kit-text-base)] leading-6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)]",
+					class: `m-0 flex overflow-x-auto rounded-none border-0 font-mono text-[length:var(--kit-text-base)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)] ${
+						props.header === false ? "p-3 leading-6" : "pt-3 px-5 pb-5 leading-[var(--kit-leading-caption)]"
+					}`,
 				},
 				[
 					props.showLineNumbers
@@ -108,8 +147,7 @@ export const CodeHighlighter = defineComponent({
 								"span",
 								{
 									"aria-hidden": "true",
-									class:
-										"mr-3 shrink-0 select-none border-r border-[var(--kit-border-subtle)] pr-3 text-right text-[var(--kit-fg-muted)]",
+									class: "shrink-0 select-none pr-2.5 text-right text-[var(--kit-fg-muted)]",
 								},
 								Array.from({ length: code.split("\n").length }, (_, index) => index + 1).join("\n"),
 							)
@@ -144,7 +182,11 @@ export const CodeHighlighter = defineComponent({
 				{
 					"data-code-highlighter": "",
 					"aria-label": strings.value.blockAria,
-					class: `my-2 min-w-0 overflow-hidden rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-bg-subtle)] text-[var(--kit-fg)] ${props.className ?? ""}`,
+					class: `my-2 min-w-0 overflow-hidden text-[var(--kit-fg)] ${
+						props.header === false
+							? "rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-bg-subtle)]"
+							: "rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)]"
+					} ${props.className ?? ""}`,
 				},
 				[renderHeader(code, label), renderBody(code, language, highlighted)],
 			);

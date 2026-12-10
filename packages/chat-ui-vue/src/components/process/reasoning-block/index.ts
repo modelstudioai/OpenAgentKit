@@ -25,7 +25,13 @@ export const ReasoningBlock = defineComponent({
 		const state = computed(() =>
 			props.status === "streaming" ? "running" : props.status === "failed" ? "failed" : props.status ? "done" : "idle",
 		);
-		const verb = computed(() => (props.status ? strings.value[props.status] : strings.value.title));
+		const verb = computed(() =>
+			props.status === "failed"
+				? strings.value.failed
+				: props.status === "interrupted"
+					? strings.value.interrupted
+					: strings.value.label,
+		);
 		return () =>
 			h(
 				ProcessStep,
@@ -39,11 +45,12 @@ export const ReasoningBlock = defineComponent({
 				},
 				{
 					default: () =>
+						// 设计稿 312:14842：思考详情收进 tint 块（与工具参数/结果块同语言）。
 						h(
 							"div",
 							{
 								class:
-									"text-[var(--kit-fg-muted)] leading-[var(--kit-leading-body)] [overflow-wrap:anywhere] whitespace-pre-wrap",
+									"rounded-[var(--kit-radius-panel)] bg-[var(--kit-bg-subtle)] px-6 py-3 text-[var(--kit-fg-muted)] leading-[var(--kit-leading-body)] [overflow-wrap:anywhere] whitespace-pre-wrap",
 							},
 							props.text,
 						),

@@ -44,7 +44,7 @@ describe("SubAgentPanel（Vue）", () => {
 			},
 		});
 		expect(wrapper.text()).toContain("子 Agent");
-		expect(wrapper.text()).toContain("· 2");
+		expect(wrapper.text()).toContain("子 Agent 2");
 		expect(wrapper.text()).toContain("research");
 		expect(wrapper.text()).toContain("2 次");
 		expect(wrapper.text()).toContain("48s");
