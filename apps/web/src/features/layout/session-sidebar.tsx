@@ -881,7 +881,7 @@ export function SessionSidebar({
 			{/* 设计稿 36:3374：彩色标 20px 在左、品牌名 18/500 在右（设计稿渲染图为准），下接整宽
 			 * 胶囊 tab 栈（品牌行与栈间距 8），顺序 新任务/广场/搜索（技能与 MCP 两项按拍板不展示）。
 			 * 搜索入口从目录内的占位框改为 tab，testid 沿用 sidebar-search-trigger 供检索流程复用。 */}
-			<div className="flex h-11 shrink-0 items-center gap-2.5 pl-6 pr-4">
+			<div className="flex h-11 shrink-0 items-center gap-2.5 px-4">
 				<BrandLogo key={branding.logoUrl ?? "fallback"} logoUrl={branding.logoUrl} productName={productName} />
 				{/* 品牌名截断时用深色气泡提示全名（kit Tooltip 53-6699）；行贴视口顶缘，top 方位放不下会
 				 * 被碰撞夹回压住自己，固定向下弹。 */}
