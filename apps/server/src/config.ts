@@ -30,6 +30,10 @@ export interface OidcConfig {
 	adminUsersUrl: string;
 }
 
+export interface MongoConfig {
+	url: string;
+}
+
 export interface ServerConfig {
 	port: number;
 	dataDir: string;
@@ -49,16 +53,16 @@ export interface ServerConfig {
 	pingTimeoutMs: number;
 	/** 对外公开 base url；空串表示「与访问者同源」（反代/壳注入场景） */
 	publicBaseUrl: string;
-	/** 百炼回调公网地址。只认 KIT_WEBHOOK_PUBLIC_URL，管理端不能改写。 */
+	/** 终态消息入队方式。`stream` 看本地实时流，`webhook` 看公网回调，二者互斥。 */
+	sessionMessageSyncMode: "stream" | "webhook";
+	/** 百炼回调公网地址。只在 webhook 模式认 `KIT_WEBHOOK_PUBLIC_URL`，管理端不能改写。 */
 	webhookPublicUrl?: string;
 	/** 终态消息副本的签名密钥。环境变量只作测试覆盖；正式值保存在数据目录。不写入日志。 */
 	webhookSigningSecret?: string;
-	/** 已有签名密钥，并且配置了 KIT_WEBHOOK_PUBLIC_URL。 */
+	/** 仅 webhook 模式，并且公网地址与签名密钥都在时为真。 */
 	sessionMessageSync: boolean;
-	/** 浏览器历史从本地副本读，还是失败后再问云上。 */
-	sessionMessageReadMode: "db" | "fallback";
-	/** 一次历史请求里补同步的立即重试次数。 */
-	sessionMessageSyncAttempts: number;
+	/** 消息正文所在的 MongoDB。缺省本机 `mongodb://127.0.0.1:27017/kit`；设为 `off` 时不写正文，历史返回错误。 */
+	mongodb?: MongoConfig;
 	/** 单文件上传上限（字节）。超限直接 400，避免把大文件读进内存。 */
 	uploadMaxBytes: number;
 	/** 普通 JSON 请求体上限（字节）；上传路由单独用 uploadMaxBytes。 */
@@ -199,6 +203,27 @@ function parseEvalWorkspaces(env: NodeJS.ProcessEnv): string[] {
 		.map((p) => resolve(p));
 }
 
+const DEFAULT_MONGODB_URL = "mongodb://127.0.0.1:27017/kit";
+
+function parseMongo(env: NodeJS.ProcessEnv): MongoConfig | undefined {
+	const raw = env.KIT_MONGODB_URL?.trim();
+	if (raw === "off") return undefined;
+	const url = raw || DEFAULT_MONGODB_URL;
+	let parsed: URL;
+	try {
+		parsed = new URL(url);
+	} catch {
+		throw new Error("KIT_MONGODB_URL 不是合法的连接串");
+	}
+	if (parsed.protocol !== "mongodb:" && parsed.protocol !== "mongodb+srv:") {
+		throw new Error("KIT_MONGODB_URL 必须以 mongodb:// 或 mongodb+srv:// 开头");
+	}
+	if (!parsed.pathname || parsed.pathname === "/") {
+		throw new Error("KIT_MONGODB_URL 必须包含数据库名");
+	}
+	return { url };
+}
+
 function parseQuotaDefaultMonthly(env: NodeJS.ProcessEnv): number | undefined {
 	const raw = env.KIT_QUOTA_DEFAULT_MONTHLY?.trim();
 	if (!raw) return undefined;
@@ -239,6 +264,24 @@ function parseDatabaseAddress(value: string, driver: keyof typeof remoteDatabase
 	}
 }
 
+function parseSessionMessageSync(env: NodeJS.ProcessEnv): {
+	sessionMessageSyncMode: "stream" | "webhook";
+	webhookPublicUrl?: string;
+} {
+	const mode = env.KIT_SESSION_MESSAGE_SYNC_MODE?.trim() || "stream";
+	if (mode !== "stream" && mode !== "webhook") {
+		throw new Error("KIT_SESSION_MESSAGE_SYNC_MODE 只能是 stream 或 webhook");
+	}
+	const requested = env.KIT_WEBHOOK_PUBLIC_URL?.trim().replace(/\/+$/, "") || undefined;
+	if (mode === "webhook" && !requested) {
+		throw new Error("KIT_SESSION_MESSAGE_SYNC_MODE=webhook 必须配置 KIT_WEBHOOK_PUBLIC_URL");
+	}
+	return {
+		sessionMessageSyncMode: mode,
+		...(mode === "webhook" && requested ? { webhookPublicUrl: requested } : {}),
+	};
+}
+
 function parseDatabase(env: NodeJS.ProcessEnv): DatabaseConfig {
 	const configured = env.KIT_DB_DRIVER?.trim() || "sqlite";
 	const driver = configured === "pg" ? "postgres" : configured;
@@ -251,22 +294,6 @@ function parseDatabase(env: NodeJS.ProcessEnv): DatabaseConfig {
 	return { driver, ...parseDatabaseAddress(value, driver) };
 }
 
-function parseSessionMessageReadMode(env: NodeJS.ProcessEnv): "db" | "fallback" {
-	const value = env.KIT_SESSION_MESSAGE_READ_MODE?.trim() || "db";
-	if (value === "db" || value === "fallback") return value;
-	throw new Error("KIT_SESSION_MESSAGE_READ_MODE 只能是 db 或 fallback");
-}
-
-function parseSessionMessageSyncAttempts(env: NodeJS.ProcessEnv) {
-	const raw = env.KIT_SESSION_MESSAGE_SYNC_ATTEMPTS?.trim();
-	if (!raw) return 3;
-	const value = Number(raw);
-	if (!Number.isInteger(value) || value < 1 || value > 10) {
-		throw new Error("KIT_SESSION_MESSAGE_SYNC_ATTEMPTS 必须是 1 到 10 的整数");
-	}
-	return value;
-}
-
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 	const mode = parseGatewayMode(env);
 	const bailian = parseBailianCredentials(env);
@@ -276,13 +303,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 	const dataDir = resolve(env.KIT_DATA_DIR?.trim() || ".data");
 	mkdirSync(dataDir, { recursive: true });
 	const publicBaseUrl = (env.KIT_PUBLIC_BASE_URL ?? "").trim().replace(/\/+$/, "");
-	const webhookPublicUrl = env.KIT_WEBHOOK_PUBLIC_URL?.trim().replace(/\/+$/, "") || undefined;
+	const messageSync = parseSessionMessageSync(env);
 	const webhookSigningSecret = env.KIT_WEBHOOK_SIGNING_SECRET?.trim() || undefined;
 	if (webhookSigningSecret && !webhookSigningSecret.startsWith("whsec_")) {
 		throw new Error("KIT_WEBHOOK_SIGNING_SECRET 必须以 whsec_ 开头");
 	}
-	const sessionMessageReadMode = parseSessionMessageReadMode(env);
-	const sessionMessageSyncAttempts = parseSessionMessageSyncAttempts(env);
+	const mongodb = parseMongo(env);
 
 	return {
 		port: Number(env.PORT?.trim() || 8787),
@@ -298,11 +324,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 		...(bailian ? { bailian } : {}),
 		confirmSecret: env.KIT_CONFIRM_SECRET?.trim() || randomBytes(24).toString("hex"),
 		publicBaseUrl,
-		...(webhookPublicUrl ? { webhookPublicUrl } : {}),
+		...messageSync,
 		...(webhookSigningSecret ? { webhookSigningSecret } : {}),
-		sessionMessageSync: Boolean(webhookSigningSecret && webhookPublicUrl),
-		sessionMessageReadMode,
-		sessionMessageSyncAttempts,
+		sessionMessageSync:
+			messageSync.sessionMessageSyncMode === "webhook" && Boolean(webhookSigningSecret && messageSync.webhookPublicUrl),
+		...(mongodb ? { mongodb } : {}),
 		adminPrincipals: parseAdminPrincipals(env),
 		evalWorkspaces: parseEvalWorkspaces(env),
 		...(() => {
@@ -319,5 +345,7 @@ export function redactSecrets(input: string): string {
 		.replace(/(sk-[A-Za-z0-9_-]{6,})/g, "sk-***")
 		.replace(/(Bearer\s+)[A-Za-z0-9._-]{8,}/gi, "$1***")
 		.replace(/(api[_-]?key["']?\s*[:=]\s*["']?)[A-Za-z0-9._-]{8,}/gi, "$1***")
-		.replace(/whsec_[A-Za-z0-9+/=_-]{8,}/g, "whsec_***");
+		.replace(/whsec_[A-Za-z0-9+/=_-]{8,}/g, "whsec_***")
+		.replace(/LTAI[A-Za-z0-9]{8,}/g, "LTAI***")
+		.replace(/(mongodb(?:\+srv)?:\/\/)([^/\s:@]+):([^@\s]+)@/gi, "$1$2:***@");
 }

@@ -4,10 +4,14 @@ import { join } from "node:path";
 import { KitError, type SessionEvent } from "@openagentkit/sdk/protocol";
 import type { ProviderSessionEvent } from "@openagentpack/sdk";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ListedSessionMessage } from "../gateway/session-messages.ts";
+import { type ListedSessionMessage, listedMessageSettled } from "../gateway/session-messages.ts";
 import { openDatabase } from "../store/db.ts";
 import { createSessionMessageJobStore } from "../store/session-message-jobs.ts";
-import { createSessionMessageStore } from "../store/session-messages.ts";
+import {
+	createMemorySessionMessageStore,
+	createUnavailableSessionMessageStore,
+	type SessionMessageRow,
+} from "../store/session-messages.ts";
 import { createSessionIndex } from "../store/sessions.ts";
 import { createSqliteDatabase } from "../store/sqlite.ts";
 import { createSessionHistory } from "./session-history.ts";
@@ -56,36 +60,60 @@ function database() {
 	const db = createSqliteDatabase(sqlite);
 	const sessionIndex = createSessionIndex(db);
 	const jobs = createSessionMessageJobStore(db);
-	const messages = createSessionMessageStore(db);
+	const messages = createMemorySessionMessageStore();
 	return { db, sessionIndex, jobs, messages };
+}
+
+function stored(eventId: string, raw: string | null = null): SessionMessageRow {
+	return {
+		sessionId: "sess_1",
+		eventId,
+		ordinal: 0,
+		object: "message",
+		status: "completed",
+		role: "user",
+		type: "message",
+		createdAt: at,
+		isError: null,
+		contentJson: "[]",
+		metadataJson: null,
+		rawJson: raw,
+		subjectId: "member_1",
+		purpose: "experience",
+		storedBytes: 2,
+		lastJobId: "job",
+		syncedAt: at,
+	};
 }
 
 async function seed(
 	db: ReturnType<typeof createSqliteDatabase>,
-	input: { status?: string; idle?: string | null; synced?: string | null } = {},
+	input: { status?: string; idle?: string | null; synced?: string | null; eventId?: string | null } = {},
 ) {
 	await db.run(
 		`INSERT INTO kit_sessions
-		(session_id, subject_id, purpose, agent_slug, status, created_at, last_event_at, idle_epoch, messages_synced_epoch)
-		VALUES ('sess_1', 'member_1', 'experience', 'assistant', ?, ?, ?, ?, ?)`,
+		(session_id, subject_id, purpose, agent_slug, status, created_at, last_event_at, idle_epoch, messages_synced_epoch, messages_synced_event_id)
+		VALUES ('sess_1', 'member_1', 'experience', 'assistant', ?, ?, ?, ?, ?, ?)`,
 		input.status ?? "idle",
 		at,
 		at,
 		input.idle === undefined ? at : input.idle,
 		input.synced === undefined ? at : input.synced,
+		input.eventId === undefined ? null : input.eventId,
 	);
 }
 
+const settled = (id: string) => ({ id, settled: true });
+
 function historyOf(
 	stores: ReturnType<typeof database>,
-	mode: "db" | "fallback",
 	gateway: {
 		listMessagePage: () => Promise<{ messages: ListedSessionMessage[]; next_page_token: string | null }>;
-		listEvents?: () => Promise<{ events: SessionEvent[]; next_page_token: string | null }>;
 	},
+	tail: { id: string; settled: boolean } | null = null,
 ) {
 	let listed = 0;
-	let cloud = 0;
+	let tails = 0;
 	const sync = createSessionMessageSync({
 		jobs: stores.jobs,
 		messages: stores.messages,
@@ -101,88 +129,73 @@ function historyOf(
 		},
 	});
 	const history = createSessionHistory({
-		mode,
 		attempts: 2,
 		jobs: stores.jobs,
 		messages: stores.messages,
-		gateway: {
-			async listEvents() {
-				cloud += 1;
-				return gateway.listEvents?.() ?? { events: [], next_page_token: null };
-			},
-		},
 		sync,
 		replica: (sessionId) => stores.sessionIndex.replica(sessionId),
+		tail: async () => {
+			tails += 1;
+			return tail;
+		},
 	});
-	return { history, calls: () => ({ listed, cloud }) };
+	return { history, calls: () => ({ listed, tails }) };
 }
 
 describe("会话历史读取", () => {
-	it("代号对齐时直接读本地，不再问云上", async () => {
+	it("末尾已定稿且编号一致时只核对末尾，不再拉完整列表", async () => {
 		const stores = database();
-		await seed(stores.db);
-		const event = source("evt_1", "你好");
-		await stores.db.run(
-			`INSERT INTO kit_session_messages
-			(session_id, event_id, ordinal, object, status, role, type, created_at, content_json, raw_json, subject_id, purpose, stored_bytes, last_job_id, synced_at)
-			VALUES ('sess_1', 'evt_1', 0, 'message', 'completed', 'user', 'message', ?, '[]', ?, 'member_1', 'experience', 2, 'job', ?)`,
-			at,
-			JSON.stringify(event),
-			at,
+		await seed(stores.db, { eventId: "evt_1" });
+		await stores.messages.upsert([stored("evt_1", JSON.stringify(source("evt_1", "你好")))]);
+		const { history, calls } = historyOf(
+			stores,
+			{ listMessagePage: () => Promise.reject(new Error("不应拉取")) },
+			settled("evt_1"),
 		);
-		const { history, calls } = historyOf(stores, "db", {
-			listMessagePage: () => Promise.reject(new Error("不应拉取")),
-		});
 		const page = await history.events("sess_1", { limit: 10 });
 		expect(page.events.map((item) => item.event_id)).toEqual(["evt_1"]);
 		expect(page.next_page_token).toBeNull();
-		expect(calls()).toEqual({ listed: 0, cloud: 0 });
+		expect(calls()).toEqual({ listed: 0, tails: 1 });
 	});
 
 	it("空闲且代号未写下时补同步，并在结束后写下代号", async () => {
 		const stores = database();
 		await seed(stores.db, { synced: null });
-		const { history, calls } = historyOf(stores, "db", {
+		const { history, calls } = historyOf(stores, {
 			listMessagePage: () => Promise.resolve({ messages: [message("evt_2", "回复")], next_page_token: null }),
 		});
 		const page = await history.events("sess_1");
 		expect(page.events.map((item) => item.event_id)).toEqual(["evt_2"]);
 		expect(calls().listed).toBe(1);
-		expect(calls().cloud).toBe(0);
-		expect((await stores.sessionIndex.replica("sess_1"))?.messagesSyncedEpoch).toBe(at);
-		const again = historyOf(stores, "db", { listMessagePage: () => Promise.reject(new Error("不应再拉")) });
+		expect((await stores.sessionIndex.replica("sess_1"))?.messagesSyncedEventId).toBe("evt_2");
+		const again = historyOf(stores, { listMessagePage: () => Promise.reject(new Error("不应再拉")) }, settled("evt_2"));
 		await again.history.events("sess_1");
-		expect(again.calls().listed).toBe(0);
+		expect(again.calls()).toEqual({ listed: 0, tails: 1 });
 	});
 
-	it("回合进行中可以返回刚写入的页，但不写代号", async () => {
+	it("最后一条还在生长时可以返回刚写入的页，但不记下编号", async () => {
 		const stores = database();
 		await seed(stores.db, { status: "running", synced: null });
-		const { history } = historyOf(stores, "db", {
-			listMessagePage: () => Promise.resolve({ messages: [message("evt_3", "半截")], next_page_token: null }),
-		});
+		const growing = { ...message("evt_3", "半截"), status: "in_progress" };
+		const { history } = historyOf(
+			stores,
+			{ listMessagePage: () => Promise.resolve({ messages: [growing], next_page_token: null }) },
+			{ id: "evt_3", settled: false },
+		);
 		const page = await history.events("sess_1");
 		expect(page.events.map((item) => item.event_id)).toEqual(["evt_3"]);
-		expect((await stores.sessionIndex.replica("sess_1"))?.messagesSyncedEpoch).toBeNull();
+		expect((await stores.sessionIndex.replica("sess_1"))?.messagesSyncedEventId).toBeNull();
 	});
 
-	it("本地页按创建时间和事件编号翻页，云上游标在 db 模式无效", async () => {
+	it("本地页按创建时间和事件编号翻页，云上游标无效", async () => {
 		const stores = database();
-		await seed(stores.db);
-		for (const [ordinal, eventId] of ["evt_c", "evt_a", "evt_b"].entries()) {
-			await stores.db.run(
-				`INSERT INTO kit_session_messages
-				(session_id, event_id, ordinal, object, status, role, type, created_at, content_json, subject_id, purpose, stored_bytes, last_job_id, synced_at)
-				VALUES ('sess_1', ?, ?, 'message', 'completed', 'user', 'message', ?, '[]', 'member_1', 'experience', 2, 'job', ?)`,
-				eventId,
-				ordinal,
-				at,
-				at,
-			);
-		}
-		const { history, calls } = historyOf(stores, "db", {
-			listMessagePage: () => Promise.reject(new Error("不应拉取")),
-		});
+		await seed(stores.db, { eventId: "evt_b" });
+		await stores.messages.upsert(["evt_c", "evt_a", "evt_b"].map((eventId) => stored(eventId)));
+		const { history, calls } = historyOf(
+			stores,
+			{ listMessagePage: () => Promise.reject(new Error("不应拉取")) },
+			settled("evt_b"),
+		);
 		const first = await history.events("sess_1", { limit: 2 });
 		expect(first.events.map((item) => item.event_id)).toEqual(["evt_c", "evt_a"]);
 		expect(first.next_page_token).toMatch(/^kitm1\./);
@@ -192,45 +205,31 @@ describe("会话历史读取", () => {
 		await expect(history.events("sess_1", { pageToken: "page-2" })).rejects.toMatchObject({
 			code: "invalid_request",
 		});
-		expect(calls()).toEqual({ listed: 0, cloud: 0 });
+		expect(calls()).toEqual({ listed: 0, tails: 1 });
 	});
 
-	it("请求取消时停止补同步，fallback 也不再问云上", async () => {
+	it("请求取消时停止补同步", async () => {
 		const stores = database();
 		await seed(stores.db, { synced: null });
 		const controller = new AbortController();
-		const { history, calls } = historyOf(stores, "fallback", {
+		const { history } = historyOf(stores, {
 			listMessagePage: () => {
 				controller.abort();
 				return Promise.reject(new DOMException("已取消", "AbortError"));
 			},
-			listEvents: () => Promise.resolve({ events: [], next_page_token: null }),
 		});
 		await expect(history.events("sess_1", { signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
-		expect(calls().cloud).toBe(0);
 		expect(await stores.jobs.inflight("sess_1")).toBe("queued");
 	});
 
-	it("db 模式同步失败返回错误，fallback 改走云上", async () => {
+	it("同步失败返回错误，不再问云上", async () => {
 		const stores = database();
 		await seed(stores.db, { synced: null });
-		const failing = historyOf(stores, "db", {
+		const failing = historyOf(stores, {
 			listMessagePage: () => Promise.reject(new KitError("provider_error", "上游失败", { retryable: true })),
 		});
 		await expect(failing.history.events("sess_1")).rejects.toMatchObject({ code: "provider_error", retryable: true });
-		expect(failing.calls().cloud).toBe(0);
-
-		const cloudEvent: SessionEvent = { event_id: "evt_cloud", type: "message", created_at: at, content: [] };
-		const fallback = historyOf(stores, "fallback", {
-			listMessagePage: () => Promise.reject(new KitError("provider_error", "上游失败", { retryable: true })),
-			listEvents: () => Promise.resolve({ events: [cloudEvent], next_page_token: "page-2" }),
-		});
-		const page = await fallback.history.events("sess_1");
-		expect(page.events).toEqual([cloudEvent]);
-		expect(page.next_page_token).toBe("page-2");
-		const next = await fallback.history.events("sess_1", { pageToken: "page-2" });
-		expect(next.events).toEqual([cloudEvent]);
-		expect(fallback.calls().cloud).toBe(2);
+		expect(failing.calls().listed).toBe(2);
 	});
 
 	it("按列出顺序还原状态帧，等待批准的稳定会话写代号", async () => {
@@ -261,17 +260,104 @@ describe("会话历史读取", () => {
 				snapshot: status,
 			},
 		};
-		const { history, calls } = historyOf(stores, "db", {
+		const { history, calls } = historyOf(stores, {
 			listMessagePage: () => Promise.resolve({ messages: [statusMessage, reply], next_page_token: null }),
 		});
 		const page = await history.events("sess_1");
 		expect(page.events.map((item) => item.event_id)).toEqual(["evt_z_status", "evt_a_reply"]);
 		expect(page.events[0]?.type).toBe("session_status");
-		expect((await stores.sessionIndex.replica("sess_1"))?.messagesSyncedEpoch).toBe(at);
-		const again = historyOf(stores, "db", { listMessagePage: () => Promise.reject(new Error("不应再拉")) });
+		expect((await stores.sessionIndex.replica("sess_1"))?.messagesSyncedEventId).toBe("evt_a_reply");
+		const again = historyOf(
+			stores,
+			{ listMessagePage: () => Promise.reject(new Error("不应再拉")) },
+			settled("evt_a_reply"),
+		);
 		const rest = await again.history.events("sess_1", { afterId: "evt_z_status" });
 		expect(rest.events.map((item) => item.event_id)).toEqual(["evt_a_reply"]);
 		expect(again.calls().listed).toBe(0);
 		expect(calls().listed).toBe(1);
+	});
+
+	it("未配置消息存储时直接返回错误", async () => {
+		const stores = database();
+		await seed(stores.db);
+		const history = createSessionHistory({
+			attempts: 1,
+			jobs: stores.jobs,
+			messages: createUnavailableSessionMessageStore(),
+			sync: createSessionMessageSync({
+				jobs: stores.jobs,
+				messages: createUnavailableSessionMessageStore(),
+				gateway: { listMessagePage: () => Promise.reject(new Error("不应拉取")) },
+			}),
+			replica: (sessionId) => stores.sessionIndex.replica(sessionId),
+			tail: () => Promise.reject(new Error("不应问云上")),
+		});
+		await expect(history.events("sess_1")).rejects.toMatchObject({ code: "internal", message: "会话消息存储未配置" });
+	});
+
+	it("云上没有消息时，空的完整副本用空编号记住", async () => {
+		const stores = database();
+		await seed(stores.db, { synced: null });
+		const { history, calls } = historyOf(stores, {
+			listMessagePage: () => Promise.resolve({ messages: [], next_page_token: null }),
+		});
+		const page = await history.events("sess_1");
+		expect(page.events).toEqual([]);
+		expect(calls().listed).toBe(1);
+		expect((await stores.sessionIndex.replica("sess_1"))?.messagesSyncedEventId).toBe("");
+		const again = historyOf(stores, { listMessagePage: () => Promise.reject(new Error("不应再拉")) });
+		await again.history.events("sess_1");
+		expect(again.calls()).toEqual({ listed: 0, tails: 1 });
+	});
+
+	it("末尾编号变了就当场拉完整列表", async () => {
+		const stores = database();
+		await seed(stores.db, { eventId: "evt_old" });
+		await stores.messages.upsert([stored("evt_old")]);
+		const { history, calls } = historyOf(
+			stores,
+			{ listMessagePage: () => Promise.resolve({ messages: [message("evt_new", "新的")], next_page_token: null }) },
+			settled("evt_new"),
+		);
+		const page = await history.events("sess_1");
+		expect(page.events.map((item) => item.event_id)).toEqual(["evt_new"]);
+		expect(calls()).toEqual({ listed: 1, tails: 1 });
+		expect((await stores.sessionIndex.replica("sess_1"))?.messagesSyncedEventId).toBe("evt_new");
+	});
+
+	it("定稿看这条事件还会不会被改写", () => {
+		expect(listedMessageSettled(message("evt_done", "好"))).toBe(true);
+		expect(listedMessageSettled({ ...message("evt_open", "半截"), status: "in_progress" })).toBe(false);
+		const running: SessionEvent = {
+			event_id: "evt_run",
+			type: "session_status",
+			created_at: at,
+			content: [{ type: "data", data: { session_status: "running" } }],
+		};
+		const waiting: SessionEvent = {
+			event_id: "evt_wait",
+			type: "session_status",
+			created_at: at,
+			content: [{ type: "data", data: { session_status: "idle", stop_reason: { type: "requires_action" } } }],
+		};
+		const frame = (event: SessionEvent): ListedSessionMessage => {
+			const id = event.event_id ?? "";
+			return {
+				...message(id, ""),
+				type: "session_status",
+				role: "",
+				content: event.content,
+				source: {
+					type: "status",
+					raw_type: "session_status",
+					id,
+					raw: { id },
+					snapshot: event,
+				},
+			};
+		};
+		expect(listedMessageSettled(frame(running))).toBe(false);
+		expect(listedMessageSettled(frame(waiting))).toBe(true);
 	});
 });

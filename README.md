@@ -273,10 +273,7 @@ macOS 或 Linux 上，干净的 checkout 安装依赖后可直接执行 `pnpm de
 | `KIT_OIDC_CLIENT_ID` / `KIT_OIDC_AUDIENCE` | 独立服务或接入已有 Keycloak 时必填 | Web 公开客户端 ID 和 Kit API 的 audience，两者须不同 |
 | `KIT_DATA_DIR` | 否 | 本地数据目录。仓库内未设置时使用仓库根 `.data`，相对路径也相对仓库根。升级前的库若仍在 `apps/server` 下，开发启动会提示旧路径，不自动搬动 |
 | `KIT_CORS_ORIGINS` | 否 | 允许跨域的体验页来源 |
-| `KIT_PUBLIC_BASE_URL` | 否 | 跨域部署时的公开服务地址，覆盖前端 `apiBaseUrl`。不是百炼回调地址 |
-| `KIT_WEBHOOK_PUBLIC_URL` | 否 | 百炼终态回调的公网地址。只认这一项，管理端不能改写。留空则不登记回调 |
-| `KIT_SESSION_MESSAGE_READ_MODE` | 否 | 浏览器历史：`db`（默认，读本地副本，失败返回错误）或 `fallback`（失败后再问云上） |
-| `KIT_SESSION_MESSAGE_SYNC_ATTEMPTS` | 否 | 一次历史打开里补同步的立即重试次数，1 到 10，默认 3 |
+| `KIT_PUBLIC_BASE_URL` | 否 | 跨域部署时的公开服务地址 |
 | `KIT_ADMIN_TOKENS` | 否 | 追加 `admin` / `auditor` 令牌，格式 `<token>:<role>` |
 
 ### 部署
@@ -286,7 +283,6 @@ macOS 或 Linux 上，干净的 checkout 安装依赖后可直接执行 `pnpm de
 - 数据目录：`KIT_DATA_DIR` 必须位于持久化磁盘。仓库内相对路径相对仓库根，未设置时为仓库根 `.data`。
 - 反向代理：`/api` 与静态资源分别回退，不要把 API 错误改写成 HTML。
 - 跨域直连：配置 `KIT_PUBLIC_BASE_URL` 与 `KIT_CORS_ORIGINS`；同源部署使用 `/api/config` 的空 `apiBaseUrl`。
-- 终态回调：需要百炼回调时配置 `KIT_WEBHOOK_PUBLIC_URL`。它和 `KIT_PUBLIC_BASE_URL` 不是同一个地址。浏览器历史由 `KIT_SESSION_MESSAGE_READ_MODE` 决定读本地副本还是失败后问云上。
 
 完整说明见[部署文档](./apps/storybook/content/docs/guides.mdx)。
 

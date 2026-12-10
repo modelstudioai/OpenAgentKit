@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>方案 A · 本地 Server SSE proxy</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f7f4ec; --bg-2: #fffdf8; --line: #ddd6c8; --line-strong: #c4bba8;
+      --ink: #2a261f; --ink-dim: #5a544a; --ink-mute: #7a7368;
+      --copper: #b44a24; --ok: #3d6b3a; --warn: #9a6b1a; --fail: #b5453a;
+      --mono: "IBM Plex Mono", ui-monospace, monospace;
+      --sans: "Noto Sans SC", "PingFang SC", sans-serif;
+      --serif: "Newsreader", "Noto Serif SC", "Songti SC", serif;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 16px; line-height: 1.7; }
+    #progress { position: fixed; top: 0; left: 0; height: 2px; width: 0; background: var(--copper); z-index: 50; }
+    .rail { position: fixed; top: 0; left: 0; width: 200px; height: 100vh; padding: 32px 18px; border-right: 1px solid var(--line); background: var(--bg-2); display: flex; flex-direction: column; gap: 24px; }
+    .rail-mark { font-family: var(--mono); font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--copper); }
+    .rail nav { display: flex; flex-direction: column; gap: 2px; }
+    .rail a { color: var(--ink-mute); text-decoration: none; font-size: 13px; padding: 6px 0 6px 10px; border-left: 1px solid transparent; }
+    .rail a.active, .rail a:hover { color: var(--ink); border-left-color: var(--copper); }
+    .rail-foot { margin-top: auto; font-family: var(--mono); font-size: 10px; color: var(--ink-mute); line-height: 1.6; }
+    main { margin-left: 200px; }
+    header, section { padding: 32px 56px; border-bottom: 1px solid var(--line); }
+    .kicker { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--copper); margin-bottom: 8px; }
+    h1 { font-family: var(--serif); font-weight: 400; font-size: 36px; line-height: 1.15; margin: 0 0 10px; }
+    h2 { font-family: var(--serif); font-weight: 400; font-size: 28px; margin: 0 0 8px; }
+    h3 { font-size: 15px; margin: 22px 0 8px; }
+    p { max-width: 76ch; color: var(--ink-dim); margin: 0 0 10px; }
+    a { color: var(--copper); }
+    code { font-family: var(--mono); font-size: 0.86em; }
+    .pill { display: inline-block; font-family: var(--mono); font-size: 11px; line-height: 1.5; padding: 1px 8px; border-radius: 999px; }
+    .pill.wait { color: var(--warn); background: #f8f1e4; }
+    .pill.go { color: var(--ok); background: #e7f0e4; }
+    .pill.stop { color: var(--fail); background: #f8eeec; }
+    .n { font-family: var(--mono); font-weight: 500; color: var(--copper); background: #f8efe9; padding: 0 6px; border-radius: 4px; }
+    .n.bad { color: var(--fail); background: #f8eeec; }
+    table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 14px; }
+    th, td { text-align: left; padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-mute); font-weight: 500; }
+    td { color: var(--ink-dim); }
+    td:first-child { color: var(--ink); }
+    .flow { display: flex; flex-direction: column; align-items: center; margin-top: 16px; }
+    .box { width: min(680px, 100%); background: var(--bg-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; text-align: center; }
+    .box b { display: block; font-size: 14px; margin-bottom: 2px; }
+    .box span { display: block; color: var(--ink-dim); font-size: 13px; }
+    .box.go { border-color: #b7d0b2; background: #f3f8f1; }
+    .box.stop { border-color: #e4c4bf; background: #fbf6f5; }
+    .box.write { border-color: #e2b9a8; background: #fbf6f2; }
+    .arrow { width: 2px; height: 22px; background: var(--copper); position: relative; }
+    .arrow::after { content: ""; position: absolute; left: -4px; bottom: -1px; border: 5px solid transparent; border-top-color: var(--copper); }
+    .split { width: min(920px, 100%); display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .fork { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; color: var(--warn); background: #f8f1e4; border-radius: 999px; padding: 4px 12px; }
+    .join { font-family: var(--mono); font-size: 11px; color: var(--ink-mute); }
+    .meters { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 16px; }
+    .meters div { background: var(--bg-2); border: 1px solid var(--line); padding: 12px; }
+    .meters b { display: block; font-family: var(--serif); font-weight: 400; font-size: 28px; line-height: 1; }
+    .meters b small { font-size: 14px; color: var(--ink-dim); }
+    .meters span { display: block; margin-top: 6px; font-size: 12px; color: var(--ink-mute); }
+    .meters .hot b { color: var(--copper); }
+    .meters .bad b { color: var(--fail); }
+    @media (max-width: 900px) {
+      .rail { display: none; }
+      main { margin-left: 0; }
+      header, section { padding: 28px 20px; }
+      .split, .meters { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div id="progress"></div>
+  <aside class="rail">
+    <div class="rail-mark">方案 A<br />本地 Server SSE proxy</div>
+    <nav>
+      <a href="#flow">执行流程</a>
+      <a href="#decide">入队判断</a>
+      <a href="#scope">变更范围</a>
+      <a href="#test">测试</a>
+    </nav>
+    <div class="rail-foot">2026-12-10<br />已落地<br /><a href="../session-message-read-path/index.html">返回总方案</a></div>
+  </aside>
+  <main>
+    <header>
+      <div class="kicker">正向 · 方案 A · 已落地</div>
+      <h1>本地 Server SSE proxy <span class="pill go">已落地</span></h1>
+      <p>方案 A。浏览器继续打现有 <code>GET /api/kit/sessions/{id}/stream</code>。本地 Server SSE proxy 按会话只连云上一次，几个标签页一起看这一条连接。它看见主会话结束之后只入队。正文写入见总方案：调度器 <code>listMessagePage</code> 后写入 MongoDB。事件继续推给浏览器。方案 B Webhook 与反向补同步不在这份变更里。</p>
+      <div class="meters">
+        <div class="hot"><b>1</b><span>每会话一条上游</span></div>
+        <div><b>30<small>分</small></b><span>最后订阅者离开后再保持</span></div>
+        <div><b>0</b><span>新增 SSE 地址</span></div>
+        <div class="bad"><b>不写</b><span>流上的增量不入库</span></div>
+      </div>
+    </header>
+
+    <section id="flow">
+      <h2>执行流程</h2>
+      <p>入队看的是本地 Server SSE proxy，按会话判断，不按某一个标签页判断。同一个会话无论开几个页面，只向上游要一次 <code>GET /sessions/{id}/events/stream</code>，再把收到的事件分给这些页面。代码里这条连接叫 pump。</p>
+      <div class="flow">
+        <div class="box"><b>浏览器</b><span><code>GET /api/kit/sessions/{id}/stream</code>，地址不变</span></div>
+        <div class="arrow"></div>
+        <div class="box"><b>本地 Server SSE proxy</b><span><code>session-streams.ts</code> 按会话只连一次。事件照旧分给正在看的页面。</span></div>
+        <div class="arrow"></div>
+        <div class="fork">这帧要不要入队</div>
+        <div class="arrow"></div>
+        <div class="split">
+          <div class="box stop"><b>不入队</b><span>水合终态、<code>requires_action</code>、子线程单独结束、打开时已删除、<code>not_found</code> 回正 idle</span></div>
+          <div class="box go"><b>封存后入队</b><span>实时帧把主会话从 <code>running</code> 带到 <code>idle</code> 或 <code>failed</code>。<code>sealEpoch</code> 之后 <code>accept</code> + <code>wake</code></span></div>
+          <div class="box go"><b>删除终态入队</b><span>实时事件说明会话已删除或终止。这条连接被标成结束，不再走 <code>onStatus</code>，改走 <code>onSessionRemoved</code></span></div>
+        </div>
+        <div class="arrow"></div>
+        <div class="join">两条入队汇合。不入队的分支在这里结束</div>
+        <div class="arrow"></div>
+        <div class="box"><b>任务表</b><span><code>kit_session_message_jobs</code>。幂等键 <code>sse_{sessionId}_{lastEventAt}</code>，没有代号时用 <code>_open</code></span></div>
+        <div class="arrow"></div>
+        <div class="box write"><b>调度器写入 MongoDB</b><span><code>runOnce</code> → <code>listMessagePage</code> → MongoDB。分页和同步代号仍在调度器里。存储调整见总方案。</span></div>
+      </div>
+    </section>
+
+    <section id="decide">
+      <h2>入队判断</h2>
+      <p><code>settled</code> 今天的定义是：这是实时帧，上一状态是 <code>running</code>，这一状态不再是。<code>project()</code> 里算出来。水合把 <code>settled</code> 留成假。</p>
+      <table>
+        <thead><tr><th>本地 Server SSE proxy 看见什么</th><th>入队</th><th>接在哪</th></tr></thead>
+        <tbody>
+          <tr><td>实时 <code>idle</code>，停止原因不是 <code>requires_action</code></td><td><span class="pill go">入队</span></td><td>现有 <code>onStatus</code>：先 <code>setStatusUnlessArchived</code>，再 <code>sealEpoch</code>，然后 <code>accept</code> + <code>wake</code></td></tr>
+          <tr><td>实时 <code>failed</code></td><td><span class="pill go">入队</span></td><td>同上</td></tr>
+          <tr><td>实时帧把主会话标成 <code>terminated</code> / <code>deleted</code> / <code>archived</code></td><td><span class="pill go">入队</span></td><td><code>acceptEvent</code> 先把 <code>terminal</code> 设为真，随后 <code>onStatus</code> 不再调用。新增 <code>onSessionRemoved</code></td></tr>
+          <tr><td><code>requires_action</code></td><td><span class="pill stop">不入队</span></td><td>等批准后的下一次 <code>idle</code></td></tr>
+          <tr><td>只有子线程结束，主会话仍是 <code>running</code></td><td><span class="pill stop">不入队</span></td><td>等主会话结束。那一次列表已包含线程事件</td></tr>
+          <tr><td>水合到历史终态</td><td><span class="pill stop">不入队</span></td><td><code>settled</code> 为假</td></tr>
+          <tr><td>刚连上时，云上会话已经删除</td><td><span class="pill stop">不入队</span></td><td>只把这条连接标成结束，不回调</td></tr>
+          <tr><td>上游 <code>not_found</code>，索引被回正成 idle</td><td><span class="pill stop">不入队</span></td><td>今天 <code>onStatus(idle, true)</code> 是手写的。入队不要挂在所有 <code>settled === true</code> 上</td></tr>
+        </tbody>
+      </table>
+      <h3>入队之后</h3>
+      <p>只在 <code>KIT_SESSION_MESSAGE_SYNC_MODE</code> 为缺省或 <code>stream</code> 时入队。<code>webhook</code> 模式不传这个回调。入队失败只记日志，SSE 继续。同一会话已有排队任务时并入那一条。</p>
+      <p>最后一个页面关掉、回合还在进行时，本地 Server SSE proxy 再留 <span class="n">30 分钟</span>。这段时间内会话结束，仍会入队。超时后错过的内容，等下次打开历史再补。</p>
+    </section>
+
+    <section id="scope">
+      <h2>变更范围</h2>
+      <table>
+        <thead><tr><th>文件</th><th>改动</th></tr></thead>
+        <tbody>
+          <tr><td><code>apps/server/src/config.ts</code></td><td>解析 <code>KIT_SESSION_MESSAGE_SYNC_MODE</code>，缺省 <code>stream</code>。未知值拒绝启动。<code>webhook</code> 没有 <code>KIT_WEBHOOK_PUBLIC_URL</code> 也拒绝启动。<code>sessionMessageSync</code> 只在 webhook 且地址、签名密钥都齐时为真。</td></tr>
+          <tr><td><code>apps/server/src/bin.ts</code></td><td>只在 webhook 模式登记百炼回调。stream 却留着公网地址时打一行日志。</td></tr>
+          <tr><td><code>apps/server/src/services/index.ts</code></td><td>先创建 <code>sessionMessageSync</code> 和 <code>SessionMessageScheduler</code>，再创建会话服务。stream 模式传入入队函数：<code>accept</code> 后 <code>wake</code>。现在会话服务创建得更早，闭包拿不到调度器。</td></tr>
+          <tr><td><code>apps/server/src/services/sessions.ts</code></td><td><code>sealEpoch</code> 成功后，仅对这条连接上实时出现的 <code>idle</code>、<code>failed</code> 入队。<code>not_found</code> 的手写 <code>onStatus</code> 不入队。</td></tr>
+          <tr><td><code>apps/server/src/services/session-streams.ts</code></td><td>实时帧把 <code>terminal</code> 从假改成真时调用 <code>onSessionRemoved</code>。<code>getSession</code> 的初值不调用。</td></tr>
+          <tr><td><code>.env.example</code>、<code>docs/configuration.md</code></td><td>写上模式开关。缺省 stream。webhook 才需要公网地址。</td></tr>
+          <tr><td>ADR-0033、<code>docs/architecture.md</code>、<code>docs/interfaces.md</code></td><td>状态更新：SSE 终态可以入队，落库仍是调度器。ADR 原文保留。</td></tr>
+        </tbody>
+      </table>
+      <h3>不改</h3>
+      <table>
+        <thead><tr><th>范围</th><th>原因</th></tr></thead>
+        <tbody>
+          <tr><td><code>session-message-sync.ts</code>、<code>session-history.ts</code>、两张消息表</td><td>分页写入和打开历史的补同步已经共用，这次只加门铃。</td></tr>
+          <tr><td><code>routes/kit.ts</code>、<code>routes/session-stream.ts</code>、SDK 的 <code>/stream</code></td><td>不新增第二条 SSE，浏览器地址不变。</td></tr>
+          <tr><td><code>apps/web</code>、<code>apps/web-vue</code>、Chat UI</td><td>没有新的客户端合同。</td></tr>
+          <tr><td>数据库</td><td>幂等键继续用任务表已有的 <code>webhook_id</code>，不新增列。</td></tr>
+        </tbody>
+      </table>
+      <p>已经只配了 <code>KIT_WEBHOOK_PUBLIC_URL</code> 的安装，要显式加上 <code>KIT_SESSION_MESSAGE_SYNC_MODE=webhook</code>，公网回调才会继续入队。</p>
+    </section>
+
+    <section id="test">
+      <h2>测试</h2>
+      <table>
+        <thead><tr><th>位置</th><th>要看到</th></tr></thead>
+        <tbody>
+          <tr><td><code>session-streams.test.ts</code></td><td>实时删除终态调用 <code>onSessionRemoved</code>。打开时已删除不调用。<code>requires_action</code> 与水合终态的 <code>settled</code> 语义不变。</td></tr>
+          <tr><td>会话服务</td><td><code>idle</code>、<code>failed</code> 在 <code>sealEpoch</code> 后入队，键为 <code>sse_</code> 加会话编号加 <code>last_event_at</code>。<code>requires_action</code>、水合、<code>not_found</code> 不入队。入队抛错时流仍可写回。</td></tr>
+          <tr><td><code>webhooks.test.ts</code>、<code>webhook-settings.test.ts</code></td><td>stream 且配了公网地址时，回调路由 <span class="n bad">404</span>，管理端状态 <code>unconfigured</code>。webhook 模式仍入队并返回 200。</td></tr>
+          <tr><td><code>loadConfig</code></td><td>缺省 <code>stream</code>。未知值拒绝。<code>webhook</code> 缺地址拒绝。</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+  <script>
+    (() => {
+      const progress = document.getElementById("progress");
+      const links = [...document.querySelectorAll(".rail a")];
+      const sections = links.map((a) => document.querySelector(a.getAttribute("href"))).filter(Boolean);
+      const onScroll = () => {
+        const max = document.documentElement.scrollHeight - window.innerHeight;
+        if (progress) progress.style.width = max > 0 ? (window.scrollY / max) * 100 + "%" : "0%";
+        let current = sections[0];
+        for (const section of sections) if (section.getBoundingClientRect().top < 120) current = section;
+        if (!current) return;
+        links.forEach((a) => a.classList.toggle("active", a.getAttribute("href") === "#" + current.id));
+      };
+      window.addEventListener("scroll", onScroll, { passive: true });
+      onScroll();
+    })();
+  </script>
+</body>
+</html>

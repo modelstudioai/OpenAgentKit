@@ -1,16 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { KitError } from "@openagentkit/sdk/protocol";
-import type { ListedSessionMessage } from "../gateway/session-messages.ts";
+import { type ListedSessionMessage, listedMessageSettled } from "../gateway/session-messages.ts";
 import type { ProviderGateway } from "../gateway/types.ts";
 import type { SessionMessageJob, SessionMessageJobStore, SessionMessageTarget } from "../store/session-message-jobs.ts";
-import type { SessionMessageRow, SessionMessageStore } from "../store/session-messages.ts";
+import {
+	MESSAGE_STORE_UNCONFIGURED,
+	type SessionMessageRow,
+	type SessionMessageStore,
+} from "../store/session-messages.ts";
 import type { SessionReplica } from "../store/sessions.ts";
 
 const PAGE_LIMIT = 100;
 const MAX_ATTEMPTS = 4;
 const BACKOFF_MS = [10_000, 30_000, 60_000];
-const MESSAGE_MAX_BYTES = 256 * 1024;
-const SESSION_MAX_BYTES = 8 * 1024 * 1024;
+/** MongoDB 单文档上限 16MiB。留出字段名和其他属性，正文本身停在这之内。 */
+const MESSAGE_MAX_BYTES = 15 * 1024 * 1024;
 
 export interface SessionMessageSyncOptions {
 	jobs: SessionMessageJobStore;
@@ -18,7 +22,6 @@ export interface SessionMessageSyncOptions {
 	gateway: Pick<ProviderGateway, "listMessagePage">;
 	leaseMs?: number;
 	messageMaxBytes?: number;
-	sessionMaxBytes?: number;
 	now?: () => Date;
 	epochs?: {
 		snapshot(sessionId: string): Promise<SessionReplica | null>;
@@ -38,7 +41,6 @@ interface SyncContext {
 	gateway: Pick<ProviderGateway, "listMessagePage">;
 	leaseMs: number;
 	messageMaxBytes: number;
-	sessionMaxBytes: number;
 	now: () => Date;
 	epochs?: SessionMessageSyncOptions["epochs"];
 }
@@ -48,9 +50,8 @@ interface PageCursor {
 	pages: number;
 	written: number;
 	seen: string[];
-	known: Map<string, number>;
-	existing: number;
-	nextOrdinal: number;
+	/** 空列表视为定稿。有消息时由最后一条覆盖。 */
+	tailSettled: boolean;
 }
 
 type MessagePage = { messages: ListedSessionMessage[]; next_page_token: string | null };
@@ -68,10 +69,6 @@ function plus(now: Date, ms: number) {
 
 function skipCode(target: "missing" | "deleting") {
 	return target === "missing" ? "not_kit_session" : "deletion_in_progress";
-}
-
-function limitCode(messageBytes: number, messageMaxBytes: number) {
-	return messageBytes > messageMaxBytes ? "oversized_message" : "oversized_session";
 }
 
 async function retry(ctx: SyncContext, job: SessionMessageJob, errorCode: string) {
@@ -144,16 +141,12 @@ async function collectPage(
 	const batch: SessionMessageRow[] = [];
 	for (const message of page.messages) {
 		const size = bytesOf(message);
-		const previous = cursor.known.get(message.id) ?? 0;
-		if (size > ctx.messageMaxBytes || cursor.existing - previous + size > ctx.sessionMaxBytes) {
+		if (size > ctx.messageMaxBytes) {
 			if (batch.length > 0) await ctx.messages.upsert(batch);
-			await ctx.jobs.finish(job.job_id, "failed", limitCode(size, ctx.messageMaxBytes), ctx.now().toISOString());
+			await ctx.jobs.finish(job.job_id, "failed", "oversized_message", ctx.now().toISOString());
 			return null;
 		}
-		batch.push(messageRow(message, job, target, size, ctx.now().toISOString(), cursor.nextOrdinal));
-		cursor.nextOrdinal += 1;
-		cursor.existing = cursor.existing - previous + size;
-		cursor.known.set(message.id, size);
+		batch.push(messageRow(message, job, target, size, ctx.now().toISOString(), 0));
 		cursor.seen.push(message.id);
 	}
 	return batch;
@@ -174,6 +167,7 @@ async function writeOnePage(
 	const batch = await collectPage(ctx, job, target, page, cursor);
 	if (!batch) return "failed" as const;
 	if (batch.length > 0) await ctx.messages.upsert(batch);
+	noteTail(cursor, page);
 	cursor.pages += 1;
 	cursor.written += batch.reduce((sum, row) => sum + row.storedBytes, 0);
 	const at = ctx.now();
@@ -188,7 +182,12 @@ async function writeOnePage(
 	return page.next_page_token ? ("continue" as const) : ("done" as const);
 }
 
-async function finishJob(ctx: SyncContext, job: SessionMessageJob, seen: readonly string[], epoch?: string) {
+function noteTail(cursor: PageCursor, page: MessagePage) {
+	const last = page.messages.at(-1);
+	if (last) cursor.tailSettled = listedMessageSettled(last);
+}
+
+async function finishJob(ctx: SyncContext, job: SessionMessageJob, seen: readonly string[], tailSettled: boolean) {
 	const at = ctx.now().toISOString();
 	if (await ctx.jobs.hasNewerWork(job.session_id, job.job_id)) {
 		await ctx.jobs.finish(job.job_id, "skipped", "superseded", at);
@@ -197,15 +196,9 @@ async function finishJob(ctx: SyncContext, job: SessionMessageJob, seen: readonl
 	const fullPass = job.page_token == null;
 	if (fullPass) await ctx.messages.deleteMissing(job.session_id, seen);
 	await ctx.jobs.finish(job.job_id, "succeeded", null, at);
-	if (fullPass && epoch) await ctx.epochs?.publish(job.session_id, epoch, seen.at(-1) ?? null);
-}
-
-async function claimEpoch(ctx: SyncContext, job: SessionMessageJob) {
-	if (job.page_token != null || !ctx.epochs) return undefined;
+	if (!fullPass || !tailSettled || !ctx.epochs) return;
 	const snap = await ctx.epochs.snapshot(job.session_id);
-	if (!snap?.lastEventAt || !snap.status || snap.status === "running" || snap.idleEpoch !== snap.lastEventAt)
-		return undefined;
-	return snap.lastEventAt;
+	await ctx.epochs.publish(job.session_id, snap?.lastEventAt ?? "", seen.at(-1) ?? "");
 }
 
 async function release(ctx: SyncContext, job: SessionMessageJob, errorCode: string) {
@@ -213,16 +206,13 @@ async function release(ctx: SyncContext, job: SessionMessageJob, errorCode: stri
 	await ctx.jobs.requeue(job.job_id, { attempts: job.attempts, availableAt: at, errorCode, now: at });
 }
 
-async function openCursor(ctx: SyncContext, job: SessionMessageJob): Promise<PageCursor> {
-	const known = await ctx.messages.sizes(job.session_id);
+function openCursor(job: SessionMessageJob): PageCursor {
 	return {
 		token: job.page_token,
 		pages: job.pages_written,
 		written: job.stored_bytes,
 		seen: [],
-		known,
-		existing: [...known.values()].reduce((sum, size) => sum + size, 0),
-		nextOrdinal: job.page_token == null ? 0 : await ctx.messages.nextOrdinal(job.session_id),
+		tailSettled: true,
 	};
 }
 
@@ -232,11 +222,10 @@ async function runJob(ctx: SyncContext, job: SessionMessageJob) {
 		await ctx.jobs.finish(job.job_id, "skipped", skipCode(target), ctx.now().toISOString());
 		return;
 	}
-	const cursor = await openCursor(ctx, job);
-	const epoch = await claimEpoch(ctx, job);
+	const cursor = openCursor(job);
 	let step: "continue" | "done" | "failed" = "continue";
 	while (step === "continue") step = await writeOnePage(ctx, job, target, cursor);
-	if (step === "done") await finishJob(ctx, job, cursor.seen, epoch);
+	if (step === "done") await finishJob(ctx, job, cursor.seen, cursor.tailSettled);
 }
 
 function wait(ms: number, signal: AbortSignal | undefined, deadline: number) {
@@ -304,7 +293,6 @@ async function storeInlinePage(
 	target: SessionMessageTarget,
 	cursor: PageCursor,
 	page: MessagePage,
-	epoch: string | undefined,
 ) {
 	if (cursor.token && page.next_page_token === cursor.token) {
 		await ctx.jobs.finish(job.job_id, "failed", "cursor_repeat", ctx.now().toISOString());
@@ -313,6 +301,7 @@ async function storeInlinePage(
 	const batch = await collectPage(ctx, job, target, page, cursor);
 	if (!batch) return "rejected" as const;
 	if (batch.length > 0) await ctx.messages.upsert(batch);
+	noteTail(cursor, page);
 	cursor.pages += 1;
 	cursor.written += batch.reduce((sum, row) => sum + row.storedBytes, 0);
 	const at = ctx.now();
@@ -325,7 +314,7 @@ async function storeInlinePage(
 	});
 	cursor.token = page.next_page_token;
 	if (page.next_page_token) return "continue" as const;
-	await finishJob(ctx, job, cursor.seen, epoch);
+	await finishJob(ctx, job, cursor.seen, cursor.tailSettled);
 	return "synced" as const;
 }
 
@@ -335,15 +324,14 @@ async function pullInline(
 	target: SessionMessageTarget,
 	options: InlineSyncOptions,
 ) {
-	const cursor = await openCursor(ctx, job);
-	const epoch = await claimEpoch(ctx, job);
+	const cursor = openCursor(job);
 	const failures = { count: 0 };
 	while (true) {
 		if (await inlineHalt(ctx, job, options)) return "timeout" as const;
 		const page = await readInlinePage(ctx, job, cursor, options, failures);
 		if (page === "retry") continue;
 		if (page === "failed" || page === "rejected") return page;
-		const step = await storeInlinePage(ctx, job, target, cursor, page, epoch);
+		const step = await storeInlinePage(ctx, job, target, cursor, page);
 		if (step !== "continue") return step;
 	}
 }
@@ -379,7 +367,7 @@ async function runInline(ctx: SyncContext, job: SessionMessageJob, sessionId: st
 	const outcome = await pullInline(ctx, job, target, options);
 	if (outcome === "synced") return;
 	const row = await ctx.jobs.outcome(job.job_id);
-	const limited = row?.error_code === "oversized_message" || row?.error_code === "oversized_session";
+	const limited = row?.error_code === "oversized_message";
 	throw new KitError("provider_error", limited ? "会话消息超出本地存储上限" : "会话消息尚未同步到本地", {
 		retryable: !limited && outcome !== "rejected",
 	});
@@ -392,7 +380,6 @@ export function createSessionMessageSync(options: SessionMessageSyncOptions) {
 		gateway: options.gateway,
 		leaseMs: options.leaseMs ?? 2 * 60 * 1000,
 		messageMaxBytes: options.messageMaxBytes ?? MESSAGE_MAX_BYTES,
-		sessionMaxBytes: options.sessionMaxBytes ?? SESSION_MAX_BYTES,
 		now: () => options.now?.() ?? new Date(),
 		...(options.epochs ? { epochs: options.epochs } : {}),
 	};
@@ -405,6 +392,7 @@ export function createSessionMessageSync(options: SessionMessageSyncOptions) {
 			return ctx.jobs.recover(ctx.now().toISOString());
 		},
 		async runOnce() {
+			if (!ctx.messages.configured) return false;
 			const at = ctx.now();
 			const job = await ctx.jobs.claim(at.toISOString(), plus(at, ctx.leaseMs));
 			if (!job) return false;
@@ -413,6 +401,7 @@ export function createSessionMessageSync(options: SessionMessageSyncOptions) {
 		},
 		/** 历史请求内补同步。立即重试可重试错误，不使用后台的长退避。 */
 		async syncInline(sessionId: string, options: InlineSyncOptions) {
+			if (!ctx.messages.configured) throw new KitError("internal", MESSAGE_STORE_UNCONFIGURED);
 			while (Date.now() < options.deadline) {
 				options.signal?.throwIfAborted();
 				const job = await claimInline(ctx, sessionId, options);

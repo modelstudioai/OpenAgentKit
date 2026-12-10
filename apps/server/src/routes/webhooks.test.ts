@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { testConfig } from "../../tests/helpers/config.ts";
 import { createApp } from "../app.ts";
-import { loadConfig } from "../config.ts";
 import { createKitServices } from "../services/index.ts";
 import { openDatabase } from "../store/db.ts";
 
@@ -33,11 +33,17 @@ function sign(body: string) {
 function setup(enabled: boolean) {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-webhook-"));
 	const sqlite = openDatabase(dataDir);
-	const config = loadConfig({
+	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
 		ADMIN_TOKEN: "webhook-admin",
-		...(enabled ? { KIT_WEBHOOK_PUBLIC_URL: "https://kit.example.com", KIT_WEBHOOK_SIGNING_SECRET: secret } : {}),
+		...(enabled
+			? {
+					KIT_SESSION_MESSAGE_SYNC_MODE: "webhook",
+					KIT_WEBHOOK_PUBLIC_URL: "https://kit.example.com",
+					KIT_WEBHOOK_SIGNING_SECRET: secret,
+				}
+			: {}),
 	});
 	const services = createKitServices(config, sqlite);
 	cleanup.push(async () => {
@@ -108,23 +114,43 @@ describe("百炼回调", () => {
 		).toEqual({ session_id: "sess_official", trigger_type: "session.status_idled" });
 	});
 
-	it("只填回调公网地址时不拒绝启动，也不立刻打开回调", () => {
+	it("缺省是 stream，只填回调公网地址时忽略该地址", () => {
 		const dataDir = mkdtempSync(join(tmpdir(), "kit-webhook-config-"));
 		cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
-		expect(
-			loadConfig({
+		const config = testConfig({
+			KIT_GATEWAY: "mock",
+			KIT_DATA_DIR: dataDir,
+			KIT_WEBHOOK_PUBLIC_URL: "https://kit.example.com",
+		});
+		expect(config.sessionMessageSyncMode).toBe("stream");
+		expect(config.sessionMessageSync).toBe(false);
+		expect(config.webhookPublicUrl).toBeUndefined();
+	});
+
+	it("未知模式拒绝启动，webhook 模式缺少公网地址也拒绝启动", () => {
+		const dataDir = mkdtempSync(join(tmpdir(), "kit-webhook-config-"));
+		cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
+		expect(() =>
+			testConfig({
 				KIT_GATEWAY: "mock",
 				KIT_DATA_DIR: dataDir,
-				KIT_WEBHOOK_PUBLIC_URL: "https://kit.example.com",
-			}).sessionMessageSync,
-		).toBe(false);
+				KIT_SESSION_MESSAGE_SYNC_MODE: "poll",
+			}),
+		).toThrow(/stream 或 webhook/);
+		expect(() =>
+			testConfig({
+				KIT_GATEWAY: "mock",
+				KIT_DATA_DIR: dataDir,
+				KIT_SESSION_MESSAGE_SYNC_MODE: "webhook",
+			}),
+		).toThrow(/KIT_WEBHOOK_PUBLIC_URL/);
 	});
 
 	it("只填签名密钥时不打开回调", () => {
 		const dataDir = mkdtempSync(join(tmpdir(), "kit-webhook-config-"));
 		cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
 		expect(
-			loadConfig({
+			testConfig({
 				KIT_GATEWAY: "mock",
 				KIT_DATA_DIR: dataDir,
 				KIT_WEBHOOK_SIGNING_SECRET: secret,

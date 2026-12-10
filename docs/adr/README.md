@@ -37,4 +37,4 @@
 | [0030](./0030-chat-ui-npm-package.md) | chat-ui 以 npm 整包发布：单包公共 npm、零 SDK runtime 依赖，copy-in 并存 |
 | [0031](./0031-one-way-capability-parity.md) | 业务侧能力单向对齐开源侧：业务侧功能集 ⊆ 开源侧功能集 |
 | [0032](./0032-keycloak-member-oidc.md) | 员工端固定提供成员密码和 Keycloak 企业登录，OIDC 令牌显式绑定已有成员（见状态更新） |
-| [0033](./0033-session-message-store.md) | 终态会话消息可选择写入本地库，默认关闭 |
+| [0033](./0033-session-message-store.md) | 终态会话消息可选择写入本地库；浏览器历史读本地副本，未同步先补同步 |

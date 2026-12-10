@@ -59,6 +59,10 @@ interface Pump {
 	forgetTurn?: () => void;
 	onStatus?: (sessionId: string, status: string, settled: boolean) => void;
 	onTurnIdle?: (sessionId: string) => void;
+	/** 仅实时帧把主会话从 running 带到 idle 或 failed。水合、审批挂起和 not_found 不调用。 */
+	onLiveSettled?: (sessionId: string, status: "idle" | "failed") => void;
+	/** 仅实时帧把主会话标成删除或终止。打开时 getSession 已经是删除态不调用。 */
+	onSessionRemoved?: (sessionId: string) => void;
 }
 function streamError(error: unknown): KitError {
 	return sessionEventError(error, {
@@ -77,10 +81,13 @@ function failPump(pump: Pump, error: unknown) {
 }
 function acceptEvent(pump: Pump, buffers: EventBufferRegistry, sessionId: string, event: SessionEvent) {
 	const isMainStatus = event.type === "session_status" && !threadIdOf(event);
-	if (isMainStatus && isSessionRemovedStatus(sessionStatusOf(event))) pump.terminal = true;
+	const removed = isMainStatus && isSessionRemovedStatus(sessionStatusOf(event));
+	const becameRemoved = removed && !pump.terminal;
+	if (removed) pump.terminal = true;
 	buffers.append(sessionId, event);
 	pump.journal.append(event);
 	if (isMainStatus || pump.hasPendingTurn?.()) pump.project?.(sessionId, pump, false, true);
+	if (becameRemoved) pump.onSessionRemoved?.(sessionId);
 }
 
 function statusOfInfo(info: GatewaySessionInfo): string | undefined {
@@ -310,6 +317,10 @@ export interface SessionStreamsOptions {
 	onStatus?: (sessionId: string, status: string, settled: boolean) => void;
 	/** 仅实时事件把本回合从 running 带回 idle。水合和连接初值不调用。 */
 	onTurnIdle?: (sessionId: string) => void;
+	/** 仅实时帧把主会话从 running 带到 idle 或 failed。水合、审批挂起和 not_found 不调用。 */
+	onLiveSettled?: (sessionId: string, status: "idle" | "failed") => void;
+	/** 仅实时帧把主会话标成删除或终止。打开时 getSession 已经是删除态不调用。 */
+	onSessionRemoved?: (sessionId: string) => void;
 }
 
 export function createSessionStreams(
@@ -330,6 +341,9 @@ export function createSessionStreams(
 		const settled = live && previous === "running" && projected.status !== "running";
 		if (settled && projected.status === "idle") pump.onTurnIdle?.(sessionId);
 		if ((changed || force) && !pump.terminal) pump.onStatus?.(sessionId, projected.status, settled);
+		if (!pump.terminal && settled && (projected.status === "idle" || projected.status === "failed")) {
+			pump.onLiveSettled?.(sessionId, projected.status);
+		}
 	}
 	function dispose(sessionId: string, pump: Pump) {
 		if (pump.detachTimer) clearTimeout(pump.detachTimer);
@@ -368,6 +382,8 @@ export function createSessionStreams(
 			forgetTurn: () => turns.delete(sessionId),
 			onStatus: options.onStatus,
 			onTurnIdle: options.onTurnIdle,
+			onLiveSettled: options.onLiveSettled,
+			onSessionRemoved: options.onSessionRemoved,
 		};
 		pump.controller.signal.addEventListener(
 			"abort",

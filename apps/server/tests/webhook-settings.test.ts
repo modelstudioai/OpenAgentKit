@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.ts";
-import { loadConfig } from "../src/config.ts";
 import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { testConfig } from "./helpers/config.ts";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -23,7 +23,7 @@ function setup(withBailian = false) {
 	const db = openDatabase(dataDir);
 	cleanup.push(() => db.close());
 	const services = createKitServices(
-		loadConfig({
+		testConfig({
 			KIT_GATEWAY: "mock",
 			KIT_DATA_DIR: dataDir,
 			ADMIN_TOKEN: adminToken,
@@ -51,6 +51,28 @@ function request(
 }
 
 describe("管理端回调地址", () => {
+	it("stream 模式即使填写公网地址，管理端仍是未配置，回调路由不存在", async () => {
+		const dataDir = mkdtempSync(join(tmpdir(), "kit-webhook-settings-stream-"));
+		cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
+		const db = openDatabase(dataDir);
+		cleanup.push(() => db.close());
+		const services = createKitServices(
+			testConfig({
+				KIT_GATEWAY: "mock",
+				KIT_DATA_DIR: dataDir,
+				ADMIN_TOKEN: adminToken,
+				KIT_WEBHOOK_PUBLIC_URL: "https://kit.example.com",
+			}),
+			db,
+		);
+		const app = createApp(services);
+		const shown = await request(app, "/api/admin/webhook");
+		expect(shown.status).toBe(200);
+		expect(await shown.json()).toEqual({ data: { status: "unconfigured" } });
+		const posted = await app.request("/api/kit/webhooks/bailian", { method: "POST", body: "{}" });
+		expect(posted.status).toBe(404);
+	});
+
 	it("未配置时返回未配置，管理端写入一律拒绝", async () => {
 		const { app } = setup();
 		const initial = await request(app, "/api/admin/webhook");

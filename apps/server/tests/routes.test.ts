@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { createMemorySessionMessageStore } from "../src/store/session-messages.ts";
 import { testConfig } from "./helpers/config.ts";
 import { employeeRequest, routeTestConfig } from "./helpers/route-subject.ts";
 
@@ -17,7 +18,9 @@ function makeApp() {
 		ADMIN_TOKEN: "admin-token",
 		KIT_CORS_ORIGINS: "http://localhost:5173",
 	});
-	const services = createKitServices(config, openDatabase(dataDir));
+	const services = createKitServices(config, openDatabase(dataDir), {
+		messages: createMemorySessionMessageStore(),
+	});
 	return { app: createApp(services), services };
 }
 

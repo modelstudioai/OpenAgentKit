@@ -329,18 +329,15 @@ export function createSessionIndex(db: StoreDatabase) {
 				sessionId,
 			);
 		},
-		/** 再核对结束时的回合没有变。对不上就保持已写入的消息行，不把这一遍标成已同步。 */
+		/** 整段拉完且最后一条已定稿时，记下云上末尾事件编号。打开历史用它对照，不看 last_event_at。 */
 		async publishMessageEpoch(sessionId: string, epoch: string, eventId: string | null) {
 			const result = await db.run(
 				`UPDATE kit_sessions
 				SET messages_synced_epoch = ?, messages_synced_event_id = ?
-				WHERE session_id = ? AND status IS NOT NULL AND status <> 'running'
-				AND last_event_at = ? AND idle_epoch = ?`,
+				WHERE session_id = ?`,
 				epoch,
 				eventId,
 				sessionId,
-				epoch,
-				epoch,
 			);
 			return result.changes > 0;
 		},

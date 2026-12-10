@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import { createKitServices } from "../src/services/index.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { createMemorySessionMessageStore } from "../src/store/session-messages.ts";
 import { routeTestConfig } from "./helpers/route-subject.ts";
 
 const headers = { "content-type": "application/json", "x-kit-protocol-version": "3.0.0", cookie: "kit_subject=owner" };
@@ -14,6 +15,7 @@ async function setup(text = "approval") {
 	const services = createKitServices(
 		routeTestConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dataDir, ADMIN_TOKEN: "test" }),
 		openDatabase(dataDir),
+		{ messages: createMemorySessionMessageStore() },
 	);
 	await services.catalog.upsert({ slug: "assistant", display_name: "Assistant", remote_agent_id: "mock" });
 	await services.catalog.setStatus("assistant", "listed");

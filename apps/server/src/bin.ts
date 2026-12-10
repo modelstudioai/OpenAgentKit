@@ -45,8 +45,13 @@ const savedWebhook = readWebhookSettings(config.dataDir);
 if (!config.webhookPublicUrl && savedWebhook.status !== "error" && savedWebhook.publicUrl) {
 	console.error("[kit-server] 数据目录里的回调地址已忽略，请改用 KIT_WEBHOOK_PUBLIC_URL");
 }
+if (config.sessionMessageSyncMode === "stream" && startupEnv.KIT_WEBHOOK_PUBLIC_URL?.trim()) {
+	console.error(
+		"[kit-server] 当前是 stream 模式，已忽略 KIT_WEBHOOK_PUBLIC_URL。公网回调请设置 KIT_SESSION_MESSAGE_SYNC_MODE=webhook",
+	);
+}
 const webhookPublicUrl = config.webhookPublicUrl;
-if (webhookPublicUrl && !config.webhookSigningSecret) {
+if (config.sessionMessageSyncMode === "webhook" && webhookPublicUrl && !config.webhookSigningSecret) {
 	if (!config.bailian) {
 		console.error("[kit-server] 已有回调对外入口，但缺少百炼凭据，终态回调未启用");
 	} else {

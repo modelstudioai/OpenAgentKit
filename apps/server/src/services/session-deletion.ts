@@ -1,6 +1,7 @@
 import { KitError, sessionStatusOf } from "@openagentkit/sdk/protocol";
 import type { GatewaySessionInfo, ProviderGateway } from "../gateway/types.ts";
 import type { SessionDeletionStore } from "../store/session-deletions.ts";
+import type { SessionMessageStore } from "../store/session-messages.ts";
 import type { SessionIndex } from "../store/sessions.ts";
 import { readSessionApprovalSnapshot } from "./approval-history.ts";
 import type { EventBufferRegistry } from "./event-buffer.ts";
@@ -31,6 +32,7 @@ export interface SessionDeletionDeps {
 	sessionIndex: SessionIndex;
 	memberUsage: MemberUsageService;
 	deletionStore: SessionDeletionStore;
+	messages?: Pick<SessionMessageStore, "deleteSession">;
 	timeoutMs?: number;
 	pollMs?: number;
 }
@@ -151,6 +153,7 @@ export function createSessionDeletion(deps: SessionDeletionDeps) {
 			attempt.confirmedDeleted = true;
 		}
 		attempt.stage = "finalize";
+		await deps.messages?.deleteSession(attempt.sessionId);
 		await memberUsage.markDeleted(attempt.sessionId);
 	}
 	return async (sessionId: string, drain: Promise<unknown>) => {
@@ -159,6 +162,7 @@ export function createSessionDeletion(deps: SessionDeletionDeps) {
 		if (!(await memberUsage.isMemberSession(sessionId))) {
 			await beforeDeadline(drain, Date.now() + timeoutMs);
 			await gateway.deleteSession(sessionId);
+			await deps.messages?.deleteSession(sessionId);
 			await sessionIndex.remove(sessionId);
 			return;
 		}

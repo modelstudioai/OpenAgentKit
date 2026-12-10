@@ -12,6 +12,7 @@ import {
 import type { GatewaySendInput, GatewaySessionInfo, ProviderGateway } from "../gateway/types.ts";
 import type { SessionDeletionStore } from "../store/session-deletions.ts";
 import type { SessionDirectoryQuery } from "../store/session-directory.ts";
+import type { SessionMessageStore } from "../store/session-messages.ts";
 import type { DebugSessionTarget, SessionIndex } from "../store/sessions.ts";
 import { DEFAULT_MOUNT_PREFIX, resolveMounts } from "./attachments.ts";
 import type { EventBufferRegistry } from "./event-buffer.ts";
@@ -37,8 +38,11 @@ export interface SessionServiceDeps {
 	memberUsage?: MemberUsageService;
 	usageLimits?: UsageLimitService;
 	deletionStore?: SessionDeletionStore;
+	messages?: Pick<SessionMessageStore, "deleteSession">;
 	deletionTimeoutMs?: number;
 	deletionPollMs?: number;
+	/** stream 模式在封存代号之后入队。失败只记日志，不打断实时流。webhook 模式不传。 */
+	enqueueStream?: (input: { webhookId: string; sessionId: string; triggerType: string }) => Promise<unknown>;
 }
 
 function sessionResources(memoryStores: CatalogMemoryStore[] = [], vaultIds: string[] = [], environmentId?: string) {
@@ -70,16 +74,42 @@ export function createSessionService(deps: SessionServiceDeps) {
 	const pingIntervalMs = deps.pingIntervalMs ?? 15_000;
 	const fileScanTimeoutMs = deps.fileScanTimeoutMs ?? 20_000;
 	let activeStreams = 0;
+	const statusWrites = new Map<string, Promise<void>>();
+	async function enqueueStream(sessionId: string, triggerType: string) {
+		if (!deps.enqueueStream) return;
+		try {
+			const replica = await sessionIndex.replica(sessionId);
+			await deps.enqueueStream({
+				webhookId: `sse_${sessionId}_${replica?.lastEventAt || "_open"}`,
+				sessionId,
+				triggerType,
+			});
+		} catch (error) {
+			console.error("[kit-server] 会话消息入队失败", error);
+		}
+	}
 	const streams = createSessionStreams(gateway, buffers, pingIntervalMs, {
 		// 状态回落（含订阅水合的历史终态）只同步 status：last_event_at 是侧栏「最近」排序依据，
 		// 点开回看不得推进它；归档是显式操作，事件回放/水合也不得把已归档行改回 idle。
 		onStatus: (sessionId, status, settled) => {
-			void (async () => {
+			const write = (async () => {
 				await sessionIndex.setStatusUnlessArchived(sessionId, status);
 				if (settled) await sessionIndex.sealEpoch(sessionId);
-			})().catch((error: unknown) => {
+			})();
+			statusWrites.set(sessionId, write);
+			void write.catch((error: unknown) => {
 				console.error("[kit-server] 同步会话索引状态失败", error);
 			});
+		},
+		onLiveSettled: (sessionId, status) => {
+			const write = statusWrites.get(sessionId) ?? Promise.resolve();
+			void write.then(
+				() => enqueueStream(sessionId, `sse.${status}`),
+				() => undefined,
+			);
+		},
+		onSessionRemoved: (sessionId) => {
+			void enqueueStream(sessionId, "sse.removed");
 		},
 	});
 	const approvals = createToolApprovals(gateway, buffers, deps.usageLimits?.runApproval);
@@ -90,6 +120,7 @@ export function createSessionService(deps: SessionServiceDeps) {
 					...deps,
 					memberUsage: deps.memberUsage,
 					deletionStore: deps.deletionStore,
+					...(deps.messages ? { messages: deps.messages } : {}),
 					timeoutMs: deps.deletionTimeoutMs,
 					pollMs: deps.deletionPollMs,
 				})

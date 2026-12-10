@@ -45,7 +45,3 @@ pnpm kit:add chat --dir /path/to/my-agent-app
 - 数据目录：`KIT_DATA_DIR` 必须位于持久化磁盘。仓库内相对路径相对仓库根，未设置时为仓库根 `.data`。
 - 反代场景：server 的 `/api/config` 返回空 `apiBaseUrl`（同源语义）；跨域直连用
   `KIT_PUBLIC_BASE_URL` + `KIT_CORS_ORIGINS` 白名单。API 与静态资源分别回退，不要把 API 错误改写成 HTML。
-- 终态回调：`KIT_WEBHOOK_PUBLIC_URL` 是百炼回调的公网地址，只认这一项，管理端不能改写。留空则不登记。
-  它不替代 `KIT_PUBLIC_BASE_URL`。签名密钥在首次登记时写入数据目录。
-  `KIT_SESSION_MESSAGE_READ_MODE` 默认 `db`：浏览器历史读本地副本，失败返回错误；设为 `fallback` 时失败后再问云上。
-  `KIT_SESSION_MESSAGE_SYNC_ATTEMPTS` 是一次打开里的立即重试次数，默认 3，范围 1 到 10。

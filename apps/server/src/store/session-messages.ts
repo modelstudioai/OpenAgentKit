@@ -1,4 +1,4 @@
-import type { StoreDatabase } from "./database.ts";
+import { KitError } from "@openagentkit/sdk/protocol";
 
 export interface SessionMessageRow {
 	sessionId: string;
@@ -20,7 +20,19 @@ export interface SessionMessageRow {
 	syncedAt: string;
 }
 
-const PAGE_COLUMNS = `event_id, ordinal, object, status, role, type, created_at, is_error, content_json, metadata_json, raw_json`;
+export interface StoredSessionMessage {
+	event_id: string;
+	ordinal: number;
+	object: string;
+	status: string;
+	role: string;
+	type: string;
+	created_at: string;
+	is_error: number | null;
+	content_json: string;
+	metadata_json: string | null;
+	raw_json: string | null;
+}
 
 /** 游标是这一遍列出顺序里的位置。事件 ID 不能当顺序。 */
 export function encodeMessageCursor(ordinal: number) {
@@ -34,118 +46,131 @@ export function decodeMessageCursor(token: string): { ordinal: number } | null {
 	return { ordinal: Number(rest) };
 }
 
-export function createSessionMessageStore(db: StoreDatabase) {
+export const MESSAGE_STORE_UNCONFIGURED = "会话消息存储未配置";
+
+export function messageStoreUnavailable(): never {
+	throw new KitError("internal", MESSAGE_STORE_UNCONFIGURED);
+}
+
+/**
+ * 已有 event_id 保持原序号。新事件取当前最大序号加一。
+ * 调用方传入的 ordinal 不参与落点，避免整段重排把主键写到另一行上。
+ */
+export async function assignOrdinals(
+	rows: readonly SessionMessageRow[],
+	ordinalOf: (sessionId: string, eventId: string) => Promise<number | null>,
+	maxOrdinal: (sessionId: string) => Promise<number | null>,
+): Promise<SessionMessageRow[]> {
+	const placed: SessionMessageRow[] = [];
+	const next = new Map<string, number>();
+	for (const row of rows) {
+		const existing = await ordinalOf(row.sessionId, row.eventId);
+		let ordinal = existing;
+		if (ordinal == null) {
+			const cursor = next.get(row.sessionId);
+			const base = cursor ?? (await maxOrdinal(row.sessionId)) ?? -1;
+			ordinal = base + 1;
+			next.set(row.sessionId, ordinal);
+		}
+		placed.push({ ...row, ordinal });
+	}
+	return placed;
+}
+
+export function toStoredMessage(row: SessionMessageRow): StoredSessionMessage {
 	return {
-		async nextOrdinal(sessionId: string) {
-			const row = (await db.get(
-				"SELECT COALESCE(MAX(ordinal) + 1, 0) AS next_ordinal FROM kit_session_messages WHERE session_id = ?",
-				sessionId,
-			)) as { next_ordinal: number };
-			return row.next_ordinal;
-		},
-
-		async ordinalOf(sessionId: string, eventId: string) {
-			const row = (await db.get(
-				"SELECT ordinal FROM kit_session_messages WHERE session_id = ? AND event_id = ?",
-				sessionId,
-				eventId,
-			)) as { ordinal: number } | undefined;
-			return row?.ordinal ?? null;
-		},
-
-		async sizes(sessionId: string) {
-			const rows = (await db.all(
-				"SELECT event_id, stored_bytes FROM kit_session_messages WHERE session_id = ?",
-				sessionId,
-			)) as { event_id: string; stored_bytes: number }[];
-			return new Map(rows.map((row) => [row.event_id, row.stored_bytes]));
-		},
-
-		async upsert(rows: SessionMessageRow[]) {
-			if (rows.length === 0) return;
-			await db.transaction(async () => {
-				for (const row of rows) {
-					await db.upsert(
-						`INSERT INTO kit_session_messages
-						(session_id, event_id, ordinal, object, status, role, type, created_at, is_error, content_json, metadata_json,
-						raw_json, subject_id, purpose, stored_bytes, last_job_id, synced_at)
-						VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-						"session_id, event_id",
-						`ordinal=excluded.ordinal, object=excluded.object, status=excluded.status, role=excluded.role,
-						type=excluded.type, created_at=excluded.created_at, is_error=excluded.is_error,
-						content_json=excluded.content_json, metadata_json=excluded.metadata_json, raw_json=excluded.raw_json,
-						subject_id=excluded.subject_id, purpose=excluded.purpose, stored_bytes=excluded.stored_bytes,
-						last_job_id=excluded.last_job_id, synced_at=excluded.synced_at`,
-						row.sessionId,
-						row.eventId,
-						row.ordinal,
-						row.object,
-						row.status,
-						row.role,
-						row.type,
-						row.createdAt,
-						row.isError,
-						row.contentJson,
-						row.metadataJson,
-						row.rawJson,
-						row.subjectId,
-						row.purpose,
-						row.storedBytes,
-						row.lastJobId,
-						row.syncedAt,
-					);
-				}
-			});
-		},
-
-		async page(sessionId: string, limit: number, afterOrdinal?: number) {
-			const rows =
-				afterOrdinal == null
-					? await db.all(
-							`SELECT ${PAGE_COLUMNS} FROM kit_session_messages
-						WHERE session_id = ? ORDER BY ordinal, event_id LIMIT ?`,
-							sessionId,
-							limit,
-						)
-					: await db.all(
-							`SELECT ${PAGE_COLUMNS} FROM kit_session_messages
-						WHERE session_id = ? AND ordinal > ?
-						ORDER BY ordinal, event_id LIMIT ?`,
-							sessionId,
-							afterOrdinal,
-							limit,
-						);
-			return rows as {
-				event_id: string;
-				ordinal: number;
-				object: string;
-				status: string;
-				role: string;
-				type: string;
-				created_at: string;
-				is_error: number | null;
-				content_json: string;
-				metadata_json: string | null;
-				raw_json: string | null;
-			}[];
-		},
-
-		async deleteMissing(sessionId: string, seenIds: readonly string[]) {
-			const seen = new Set(seenIds);
-			const rows = (await db.all("SELECT event_id FROM kit_session_messages WHERE session_id = ?", sessionId)) as {
-				event_id: string;
-			}[];
-			const stale = rows.map((row) => row.event_id).filter((id) => !seen.has(id));
-			for (let index = 0; index < stale.length; index += 500) {
-				const chunk = stale.slice(index, index + 500);
-				await db.run(
-					`DELETE FROM kit_session_messages WHERE session_id = ? AND event_id IN (${chunk.map(() => "?").join(",")})`,
-					sessionId,
-					...chunk,
-				);
-			}
-		},
+		event_id: row.eventId,
+		ordinal: row.ordinal,
+		object: row.object,
+		status: row.status,
+		role: row.role,
+		type: row.type,
+		created_at: row.createdAt,
+		is_error: row.isError,
+		content_json: row.contentJson,
+		metadata_json: row.metadataJson,
+		raw_json: row.rawJson,
 	};
 }
 
-export type SessionMessageStore = ReturnType<typeof createSessionMessageStore>;
+export interface SessionMessageStore {
+	readonly configured: boolean;
+	upsert(rows: SessionMessageRow[]): Promise<void>;
+	page(sessionId: string, limit: number, afterOrdinal?: number): Promise<StoredSessionMessage[]>;
+	deleteMissing(sessionId: string, seenIds: readonly string[]): Promise<void>;
+	deleteSession(sessionId: string): Promise<void>;
+	ordinalOf(sessionId: string, eventId: string): Promise<number | null>;
+}
+
+interface MemoryBucket {
+	byEvent: Map<string, SessionMessageRow>;
+}
+
+/** 单测和本地服务替身。不连接 MongoDB。 */
+export function createMemorySessionMessageStore(): SessionMessageStore {
+	const sessions = new Map<string, MemoryBucket>();
+	const bucket = (sessionId: string) => {
+		let found = sessions.get(sessionId);
+		if (!found) {
+			found = { byEvent: new Map() };
+			sessions.set(sessionId, found);
+		}
+		return found;
+	};
+	const store: SessionMessageStore = {
+		configured: true,
+		async upsert(rows) {
+			const placed = await assignOrdinals(
+				rows,
+				(sessionId, eventId) => store.ordinalOf(sessionId, eventId),
+				async (sessionId) => {
+					const values = [...(sessions.get(sessionId)?.byEvent.values() ?? [])];
+					if (values.length === 0) return null;
+					return Math.max(...values.map((row) => row.ordinal));
+				},
+			);
+			for (const row of placed) bucket(row.sessionId).byEvent.set(row.eventId, row);
+		},
+		async page(sessionId, limit, afterOrdinal) {
+			const rows = [...(sessions.get(sessionId)?.byEvent.values() ?? [])]
+				.filter((row) => afterOrdinal == null || row.ordinal > afterOrdinal)
+				.sort((left, right) => left.ordinal - right.ordinal || left.eventId.localeCompare(right.eventId));
+			return rows.slice(0, limit).map(toStoredMessage);
+		},
+		async deleteMissing(sessionId, seenIds) {
+			const found = sessions.get(sessionId);
+			if (!found) return;
+			const seen = new Set(seenIds);
+			for (const eventId of found.byEvent.keys()) {
+				if (!seen.has(eventId)) found.byEvent.delete(eventId);
+			}
+		},
+		async deleteSession(sessionId) {
+			sessions.delete(sessionId);
+		},
+		async ordinalOf(sessionId, eventId) {
+			return sessions.get(sessionId)?.byEvent.get(eventId)?.ordinal ?? null;
+		},
+	};
+	return store;
+}
+
+/** 未配置 MongoDB。读写真正文会失败；删除是空操作，避免挡住关系库里的会话删除。 */
+export function createUnavailableSessionMessageStore(): SessionMessageStore {
+	return {
+		configured: false,
+		upsert() {
+			return Promise.reject(new KitError("internal", MESSAGE_STORE_UNCONFIGURED));
+		},
+		page() {
+			return Promise.reject(new KitError("internal", MESSAGE_STORE_UNCONFIGURED));
+		},
+		deleteMissing() {
+			return Promise.reject(new KitError("internal", MESSAGE_STORE_UNCONFIGURED));
+		},
+		async deleteSession() {},
+		ordinalOf() {
+			return Promise.reject(new KitError("internal", MESSAGE_STORE_UNCONFIGURED));
+		},
+	};
+}

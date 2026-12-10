@@ -183,6 +183,8 @@ export interface ProviderGateway {
 		sessionId: string,
 		options?: { pageToken?: string; limit?: number },
 	): Promise<{ messages: ListedSessionMessage[]; next_page_token: string | null }>;
+	/** 云上当前最后一条。历史打开只拿它的编号和是否定稿，不拉整段列表。 */
+	listMessageTail(sessionId: string, options?: { signal?: AbortSignal }): Promise<ListedSessionMessage | null>;
 	listThreads(
 		sessionId: string,
 		options?: { pageToken?: string; limit?: number; signal?: AbortSignal },

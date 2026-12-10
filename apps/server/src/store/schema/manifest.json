@@ -178,5 +178,10 @@
   {
     "id": "040_session_message_read_path",
     "source": "version"
+  },
+  {
+    "id": "041_drop_session_message_bodies",
+    "source": "version",
+    "steps": true
   }
 ]

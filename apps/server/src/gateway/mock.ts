@@ -989,6 +989,16 @@ export function createMockGateway(
 				next_page_token: end < messages.length ? `page:${end}` : null,
 			};
 		},
+		async listMessageTail(sessionId, options = {}) {
+			options.signal?.throwIfAborted();
+			const session = sessions.get(sessionId);
+			if (!session) throw new KitError("not_found", "会话不存在");
+			const messages = latestEvents(session.events).flatMap((event) => {
+				const message = listedFromMockEvent(event);
+				return message ? [message] : [];
+			});
+			return messages.at(-1) ?? null;
+		},
 		async listThreads(sessionId, options = {}) {
 			options.signal?.throwIfAborted();
 			const session = sessions.get(sessionId);

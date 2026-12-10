@@ -529,31 +529,3 @@ CREATE TABLE "kit_session_message_jobs" (
 CREATE INDEX "idx_session_message_jobs_due" ON "kit_session_message_jobs" ("status", "available_at", "created_at");
 
 CREATE INDEX "idx_session_message_jobs_session" ON "kit_session_message_jobs" ("session_id", "status");
-
-CREATE TABLE "kit_session_messages" (
-  "session_id" TEXT NOT NULL,
-  "event_id" TEXT NOT NULL,
-  "ordinal" INTEGER NOT NULL DEFAULT 0,
-  "object" TEXT NOT NULL,
-  "status" TEXT NOT NULL,
-  "role" TEXT NOT NULL,
-  "type" TEXT NOT NULL,
-  "created_at" TEXT NOT NULL,
-  "is_error" INTEGER,
-  "content_json" TEXT NOT NULL,
-  "metadata_json" TEXT,
-  "raw_json" TEXT,
-  "subject_id" TEXT NOT NULL,
-  "purpose" TEXT NOT NULL,
-  "stored_bytes" INTEGER NOT NULL,
-  "last_job_id" TEXT NOT NULL,
-  "synced_at" TEXT NOT NULL,
-  PRIMARY KEY ("session_id", "event_id"),
-  CHECK (purpose IN ('experience', 'admin_debug'))
-);
-
-CREATE INDEX "idx_session_messages_created" ON "kit_session_messages" ("session_id", "created_at");
-
-CREATE INDEX "idx_session_messages_ordinal" ON "kit_session_messages" ("session_id", "ordinal");
-
-CREATE INDEX "idx_session_messages_subject" ON "kit_session_messages" ("subject_id");

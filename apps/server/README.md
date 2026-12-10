@@ -15,8 +15,9 @@ OpenAgentKit 的服务端：用 Hono 包装百炼 Managed Agent，向体验页�
 
 几个关键设计：
 
-- **事件不落库**：Provider 是 Session、Event 与消息正文的唯一权威。Kit 数据库保存目录、
-  身份、索引和运营数据。
+- **正文另存 MongoDB**：Provider 仍是 Session 与 Event 的权威。缺省连本机
+  `mongodb://127.0.0.1:27017/kit`，终态消息正文写入 MongoDB；关系库只保存目录、身份、索引和运营数据。
+  设为 `off` 时不写正文。
 - **Provider 走 Gateway**：路由不直接调用上游 SDK，`SdkGateway` 与 `MockGateway` 隔离
   Provider 变化，没有凭据时可用 mock 跑完整链路。
 - **高风险动作两段式**：apply / destroy / publish / 上下架 / 删除会话先返回 plan 与确认
@@ -81,9 +82,6 @@ node apps/server/dist/bin.js
 | `KIT_DATABASE_URL` | 空 | 使用 MySQL 或 PostgreSQL 时填写所选数据库的连接地址 |
 | `KIT_CORS_ORIGINS` | 本地开发来源 | 跨域白名单，支持 `http://127.0.0.1:*` loopback 通配 |
 | `KIT_PUBLIC_BASE_URL` | 空 | 跨域部署时覆盖前端 `apiBaseUrl`，不是百炼回调地址 |
-| `KIT_WEBHOOK_PUBLIC_URL` | 空 | 百炼终态回调的公网地址。只认这一项，管理端不能改写。留空则不登记回调；签名密钥在首次登记时写入数据目录 |
-| `KIT_SESSION_MESSAGE_READ_MODE` | `db` | 浏览器历史。`db` 先读本地副本，失败返回错误；`fallback` 失败后再问云上。生产用 `db`，开发可设 `fallback` |
-| `KIT_SESSION_MESSAGE_SYNC_ATTEMPTS` | `3` | 一次历史打开里补同步的立即重试次数，取 1 到 10 的整数 |
 | `KIT_EVAL_WORKSPACES` | 空 | 管理端评测浏览的 workspace 根目录，逗号分隔 |
 
 完整配置与限制参数见 `src/config.ts` 与根 `.env.example`。凭据不会下发浏览器，也不会写进日志。

@@ -544,12 +544,27 @@ describe("索引状态回调", () => {
 			yield { event_id: "end", type: "session_status", metadata: { status: "terminated" } };
 		};
 		const onStatus = vi.fn();
-		const streams = createSessionStreams(gateway, createEventBufferRegistry(), 1000, { onStatus });
+		const onSessionRemoved = vi.fn();
+		const streams = createSessionStreams(gateway, createEventBufferRegistry(), 1000, { onStatus, onSessionRemoved });
 		const iterator = streams.frames(session.session_id, {});
 		await untilReady(iterator);
 		terminate.release();
 		expect((await iterator.next()).value?.type).toBe("event");
 		expect((await iterator.next()).value?.type).toBe("done");
 		expect(onStatus).not.toHaveBeenCalled();
+		expect(onSessionRemoved).toHaveBeenCalledTimes(1);
+		expect(onSessionRemoved).toHaveBeenCalledWith(session.session_id);
+	});
+
+	it("打开时云上会话已经删除，不调用 onSessionRemoved", async () => {
+		const gateway = createMockGateway();
+		const session = await gateway.createSession({ agentId: "a" });
+		gateway.getSession = async () => ({ session_id: session.session_id, status: "deleted" });
+		const onSessionRemoved = vi.fn();
+		const streams = createSessionStreams(gateway, createEventBufferRegistry(), 1000, { onSessionRemoved });
+		const frames: SseFrame[] = [];
+		for await (const frame of streams.frames(session.session_id, {})) frames.push(frame);
+		expect(frames.map(({ type }) => type)).toEqual(["ready", "done"]);
+		expect(onSessionRemoved).not.toHaveBeenCalled();
 	});
 });

@@ -116,7 +116,7 @@
       <a href="#code">代码位置</a>
       <a href="#diff">和截图的差别</a>
     </nav>
-    <div class="rail-foot">2026-12-01<br />合入 main 之后<br />React / Vue 体验端</div>
+    <div class="rail-foot">2026-12-01 快照<br />当前历史改读本地库<br />见读路径改造</div>
   </aside>
   <main>
     <header class="cover" id="cover">
@@ -131,7 +131,7 @@
           <li><b>03</b>mock 网关停在本进程，不访问百炼</li>
           <li><b>04</b>页面看到的是事件快照合并后的消息</li>
         </ol>
-        <p class="cover-note">范围是体验端打开已有会话。React（<code>apps/web</code>）和 Vue（<code>apps/web-vue</code>）走同一套历史路径。管理端调试会话走 <code>/api/admin/debug/sessions/…/events</code>，子 Agent 线程另有一条历史接口。行号按 2026-12-01 合入 main 后的工作区源码。</p>
+        <p class="cover-note">这是 2026-12-01 合入 main 时的链路：浏览器历史当时直接 <code>gateway.listEvents</code>。当前实现已改成读本地副本，未同步先补同步，见 <a href="../session-message-read-path/index.html">会话消息来源改造</a>。本页保留当时的四层调用和实时流路径。管理端调试会话仍走 <code>/api/admin/debug/sessions/…/events</code>，子 Agent 线程仍另有一条历史接口。</p>
       </div>
       <div class="cover-overview">
         <div class="sec-index">读这份报告</div>

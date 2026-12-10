@@ -1,3 +1,4 @@
+import { sessionStatusOf } from "@openagentkit/sdk/protocol";
 import type { ProviderSessionEvent } from "@openagentpack/sdk";
 
 export type { ProviderSessionEvent };
@@ -53,4 +54,25 @@ export function listedMessageFromProvider(event: ProviderSessionEvent): ListedSe
 		metadata: listedMetadata(raw),
 		is_error: typeof raw.is_error === "boolean" ? raw.is_error : null,
 	};
+}
+
+const growing = new Set(["in_progress", "running", "pending", "streaming"]);
+
+function sessionStatus(message: ListedSessionMessage) {
+	if (message.source?.snapshot) return sessionStatusOf(message.source.snapshot);
+	if (message.type !== "session_status" || !Array.isArray(message.content)) return undefined;
+	for (const block of message.content) {
+		if (!block || typeof block !== "object" || !("data" in block)) continue;
+		const data = block.data;
+		if (data && typeof data === "object" && "session_status" in data && typeof data.session_status === "string")
+			return data.session_status;
+	}
+	return undefined;
+}
+
+/** 同一条事件的正文还会不会变。编号相同只能说明没有新事件，定稿才说明这条可以当成本地副本。 */
+export function listedMessageSettled(message: ListedSessionMessage) {
+	if (growing.has(message.status)) return false;
+	const status = sessionStatus(message);
+	return status !== "running" && status !== "rescheduling";
 }

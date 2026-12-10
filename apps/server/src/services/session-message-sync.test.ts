@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ListedSessionMessage } from "../gateway/session-messages.ts";
 import { openDatabase } from "../store/db.ts";
 import { createSessionMessageJobStore } from "../store/session-message-jobs.ts";
-import { createSessionMessageStore } from "../store/session-messages.ts";
+import { createMemorySessionMessageStore } from "../store/session-messages.ts";
 import { createSessionUsageStore } from "../store/session-usage.ts";
 import { createSqliteDatabase } from "../store/sqlite.ts";
 import { createSessionMessageSync } from "./session-message-sync.ts";
@@ -79,9 +79,10 @@ describe("终态消息写入", () => {
 			{ messages: [message("evt_1"), message("evt_old")], next_page_token: null as string | null },
 			{ messages: [message("evt_1", "更新后的话")], next_page_token: null },
 		];
+		const messages = createMemorySessionMessageStore();
 		const sync = createSessionMessageSync({
 			jobs: createSessionMessageJobStore(db),
-			messages: createSessionMessageStore(db),
+			messages,
 			gateway: {
 				listMessagePage: async () => pages.shift() ?? pages[0]!,
 			},
@@ -91,16 +92,21 @@ describe("终态消息写入", () => {
 		expect(await sync.runOnce()).toBe(true);
 		await sync.accept({ webhookId: "wh_2", sessionId: "sess_1", triggerType: "session.status_terminated" });
 		expect(await sync.runOnce()).toBe(true);
-		const rows = await db.all("SELECT event_id, content_json FROM kit_session_messages ORDER BY event_id");
-		expect(rows).toEqual([{ event_id: "evt_1", content_json: JSON.stringify([{ type: "text", text: "更新后的话" }]) }]);
+		const rows = await messages.page("sess_1", 10);
+		expect(
+			rows.map((row) => ({ event_id: row.event_id, content_json: row.content_json, ordinal: row.ordinal })),
+		).toEqual([
+			{ event_id: "evt_1", content_json: JSON.stringify([{ type: "text", text: "更新后的话" }]), ordinal: 0 },
+		]);
 	});
 
 	it("单条超限不写这一行，任务失败", async () => {
 		const { db } = database();
 		await seedSession(db);
+		const messages = createMemorySessionMessageStore();
 		const sync = createSessionMessageSync({
 			jobs: createSessionMessageJobStore(db),
-			messages: createSessionMessageStore(db),
+			messages,
 			gateway: {
 				listMessagePage: async () => ({ messages: [message("evt_big", "这条太长了")], next_page_token: null }),
 			},
@@ -112,14 +118,14 @@ describe("终态消息写入", () => {
 			status: "failed",
 			error_code: "oversized_message",
 		});
-		expect(await db.get("SELECT event_id FROM kit_session_messages")).toBeUndefined();
+		expect(await messages.page("sess_1", 10)).toEqual([]);
 	});
 
 	it("云上暂时失败会延后，不是 Kit 会话则跳过", async () => {
 		const { db } = database();
 		const sync = createSessionMessageSync({
 			jobs: createSessionMessageJobStore(db),
-			messages: createSessionMessageStore(db),
+			messages: createMemorySessionMessageStore(),
 			gateway: {
 				listMessagePage: async () => {
 					throw new KitError("provider_error", "列出会话消息失败，请稍后重试", { retryable: true });
@@ -147,20 +153,38 @@ describe("终态消息写入", () => {
 		});
 	});
 
-	it("删除会话时一起删掉消息", async () => {
+	it("删除会话时先删消息正文，再删关系库里的会话行", async () => {
 		const { db } = database();
 		await seedSession(db);
 		await db.run(
 			`INSERT INTO kit_session_usage (session_id, member_id, agent_slug, created_at, finalized_at)
 			VALUES ('sess_1', 'member_1', 'assistant', '2026-11-20T00:00:00.000Z', '2026-11-20T00:01:00.000Z')`,
 		);
-		await db.run(
-			`INSERT INTO kit_session_messages
-			(session_id, event_id, ordinal, object, status, role, type, created_at, content_json, subject_id, purpose, stored_bytes, last_job_id, synced_at)
-			VALUES ('sess_1', 'evt_1', 0, 'message', 'completed', 'user', 'message', '2026-11-20T00:00:00.000Z', '[]', 'member_1', 'experience', 2, 'job_1', '2026-11-20T00:00:00.000Z')`,
-		);
+		const messages = createMemorySessionMessageStore();
+		await messages.upsert([
+			{
+				sessionId: "sess_1",
+				eventId: "evt_1",
+				ordinal: 0,
+				object: "message",
+				status: "completed",
+				role: "user",
+				type: "message",
+				createdAt: "2026-11-20T00:00:00.000Z",
+				isError: null,
+				contentJson: "[]",
+				metadataJson: null,
+				rawJson: null,
+				subjectId: "member_1",
+				purpose: "experience",
+				storedBytes: 2,
+				lastJobId: "job_1",
+				syncedAt: "2026-11-20T00:00:00.000Z",
+			},
+		]);
+		await messages.deleteSession("sess_1");
 		await createSessionUsageStore(db).markDeleted("sess_1");
+		expect(await messages.page("sess_1", 10)).toEqual([]);
 		expect(await db.get("SELECT session_id FROM kit_sessions")).toBeUndefined();
-		expect(await db.get("SELECT event_id FROM kit_session_messages")).toBeUndefined();
 	});
 });

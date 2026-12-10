@@ -310,6 +310,23 @@ async function readMessagePage(
 	};
 }
 
+async function readMessageTail(
+	context: Parameters<typeof listSessionEvents>[0],
+	sessionId: string,
+	options: { signal?: AbortSignal },
+) {
+	const page = await listSessionEvents(context, sessionId, {
+		event_format: "snapshot",
+		order: "desc",
+		limit: 1,
+		...(options.signal ? { signal: options.signal } : {}),
+	});
+	const event = page.events[0];
+	if (!event) return null;
+	const message = listedMessageFromProvider(event);
+	return message ? { ...message, source: event } : null;
+}
+
 export function createSdkGateway(credentials: BailianCredentials): ProviderGateway {
 	const toContract = (event: ProviderSessionEvent) =>
 		removeCredential(toContractEvent(event), credentials.apiKey) as SessionEvent;
@@ -475,6 +492,16 @@ export function createSdkGateway(credentials: BailianCredentials): ProviderGatew
 				const page = await readMessagePage(await ctx(), sessionId, options);
 				return { ...page, messages: page.messages.map((message) => redactListedMessage(message, credentials.apiKey)) };
 			} catch (error) {
+				throw messageListError(error);
+			}
+		},
+		async listMessageTail(sessionId, options = {}) {
+			try {
+				const message = await readMessageTail(await ctx(), sessionId, options);
+				return message ? redactListedMessage(message, credentials.apiKey) : null;
+			} catch (error) {
+				options.signal?.throwIfAborted();
+				if (error instanceof Error && error.name === "AbortError") throw error;
 				throw messageListError(error);
 			}
 		},
