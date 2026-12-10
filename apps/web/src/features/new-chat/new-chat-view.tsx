@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AGENT_AVATARS } from "../../lib/agent-avatars.ts";
 import { resolveHostCapabilities } from "../../lib/host.ts";
+import { useFirstLoadDone } from "../../lib/use-first-load.ts";
 import { stagedAttachmentItems } from "../chat/attachment-items";
 import { ExperienceSender } from "../chat/experience-sender";
 import { DeployPromoCard } from "./deploy-promo-card.tsx";
@@ -201,8 +202,9 @@ export function NewChatView({
 	);
 
 	const hasAgents = agents.length > 0;
-	/** 首轮目录未回：问候与输入框照常渲染，只有「选择智能体」位置出骨架。 */
-	const resolvingAgents = agentsLoading && !hasAgents;
+	// 只在首轮目录加载时出骨架；窗口聚焦等后台刷新不再重新亮起（否则每次切回都闪一次）。
+	const agentsLoaded = useFirstLoadDone(agentsLoading);
+	const resolvingAgents = agentsLoading && !hasAgents && !agentsLoaded;
 	/* 头像按全列表序轮训分配（五张依次循环）：搜索过滤时同一助手的头像保持稳定。 */
 	const avatarBySlug = useMemo(
 		() => new Map(agents.map((agent, index) => [agent.slug, AGENT_AVATARS[index % AGENT_AVATARS.length]])),
@@ -426,73 +428,71 @@ export function NewChatView({
 						</p>
 					</div>
 					{/* 无可用 Agent 时页面结构与新建任务一致：问候 + 输入框都在，仅提示文案不同。 */}
-					<>
-						<ExperienceSender
-							ref={senderRef}
-							items={attachmentItems}
-							skills={senderSkills}
-							mcpServers={senderMcpServers}
-							turnRunning={false}
-							/* 未选助手只锁发送键：先想后选的输入路径不被打断。 */
-							canSend={Boolean(selected)}
-							disabled={pendingFiles.length > 0}
-							processing={scanningFiles}
-							onPickFile={(accept) => void pickAndUpload(accept ? { accept } : undefined)}
-							onDrop={(files) => void upload(files)}
-							onRemove={removeStagedFile}
-							onSend={async (text, skills) => {
-								if (!selected) return false;
-								onSend(selected.slug, text, skills);
-								return true;
-							}}
-							onStop={() => {}}
-							value={draft}
-							onValueChange={setDraft}
-						/>
-						{/* 功能选择行：900 内渐隐收边，剩余建议靠方向钮横滚露出。 */}
-						<div className="relative">
-							<div
-								ref={promptsRef}
-								className="flex gap-3 overflow-x-auto pr-14 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-							>
-								{PROMPTS.map((prompt) => (
-									<button
-										key={prompt.key}
-										type="button"
-										data-testid={`new-chat-prompt-${prompt.key}`}
-										onClick={() => {
-											setDraft(t(`newChat.${prompt.key}`));
-											senderRef.current?.focus();
-										}}
-										className={PROMPT_CHIP}
-									>
-										{PROMPT_ICONS[prompt.icon]}
-										<span className="min-w-0">{t(`newChat.${prompt.key}`)}</span>
-									</button>
-								))}
-							</div>
-							<div className="pointer-events-none absolute inset-y-0 right-0 w-[60px] bg-gradient-to-l from-[var(--kit-bg)] to-transparent" />
-							<button
-								type="button"
-								aria-label={t("newChat.promptsNext")}
-								onClick={scrollPrompts}
-								className={`absolute inset-y-0 right-0 grid w-8 cursor-pointer place-items-center text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:text-[var(--kit-fg)] ${FOCUS_RING}`}
-							>
-								<svg
-									aria-hidden="true"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									strokeWidth="1.5"
-									strokeLinecap="round"
-									strokeLinejoin="round"
-									className="size-3"
+					<ExperienceSender
+						ref={senderRef}
+						items={attachmentItems}
+						skills={senderSkills}
+						mcpServers={senderMcpServers}
+						turnRunning={false}
+						/* 未选助手只锁发送键：先想后选的输入路径不被打断。 */
+						canSend={Boolean(selected)}
+						disabled={pendingFiles.length > 0}
+						processing={scanningFiles}
+						onPickFile={(accept) => void pickAndUpload(accept ? { accept } : undefined)}
+						onDrop={(files) => void upload(files)}
+						onRemove={removeStagedFile}
+						onSend={async (text, skills) => {
+							if (!selected) return false;
+							onSend(selected.slug, text, skills);
+							return true;
+						}}
+						onStop={() => {}}
+						value={draft}
+						onValueChange={setDraft}
+					/>
+					{/* 功能选择行：900 内渐隐收边，剩余建议靠方向钮横滚露出。 */}
+					<div className="relative">
+						<div
+							ref={promptsRef}
+							className="flex gap-3 overflow-x-auto pr-14 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+						>
+							{PROMPTS.map((prompt) => (
+								<button
+									key={prompt.key}
+									type="button"
+									data-testid={`new-chat-prompt-${prompt.key}`}
+									onClick={() => {
+										setDraft(t(`newChat.${prompt.key}`));
+										senderRef.current?.focus();
+									}}
+									className={PROMPT_CHIP}
 								>
-									<path d="m9 18 6-6-6-6" />
-								</svg>
-							</button>
+									{PROMPT_ICONS[prompt.icon]}
+									<span className="min-w-0">{t(`newChat.${prompt.key}`)}</span>
+								</button>
+							))}
 						</div>
-					</>
+						<div className="pointer-events-none absolute inset-y-0 right-0 w-[60px] bg-gradient-to-l from-[var(--kit-bg)] to-transparent" />
+						<button
+							type="button"
+							aria-label={t("newChat.promptsNext")}
+							onClick={scrollPrompts}
+							className={`absolute inset-y-0 right-0 grid w-8 cursor-pointer place-items-center text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:text-[var(--kit-fg)] ${FOCUS_RING}`}
+						>
+							<svg
+								aria-hidden="true"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								strokeWidth="1.5"
+								strokeLinecap="round"
+								strokeLinejoin="round"
+								className="size-3"
+							>
+								<path d="m9 18 6-6-6-6" />
+							</svg>
+						</button>
+					</div>
 				</div>
 				<DeployPromoCard />
 			</div>

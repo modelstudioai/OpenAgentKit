@@ -49,6 +49,7 @@ import {
 import { createArtifactHost, resolveHostCapabilities } from "./lib/host.ts";
 import { useListedAgent } from "./lib/listed-agent.ts";
 import { createArtifactPoller, loadSessionArtifacts, mergeArtifacts } from "./lib/session-artifacts.ts";
+import { useFirstLoadDone } from "./lib/use-first-load.ts";
 import { useRefreshOnFocus } from "./lib/use-refresh-on-focus.ts";
 import { type NavigateFn, useRoute } from "./lib/use-route.ts";
 import { type SessionDirectory, useSessionDirectory } from "./lib/use-session-directory.ts";
@@ -337,7 +338,9 @@ function ChatView({
 	useEffect(() => {
 		if (agentsLoading || agentsError || agents.length > 0) setAgentsRequested(true);
 	}, [agentsLoading, agentsError, agents.length]);
-	const catalogLoading = agentsLoading || (!agentsRequested && !agentsError && agents.length === 0);
+	// 首轮之外的目录刷新（窗口聚焦等）不再触发整页骨架，已有空/就绪状态保持不变。
+	const catalogLoaded = useFirstLoadDone(agentsLoading);
+	const catalogLoading = (agentsLoading && !catalogLoaded) || (!agentsRequested && !agentsError && agents.length === 0);
 	// 会话访问：详情 / 历史只读 / 权限撤销由 hook 统一裁定；发送与审批只在 canExecute 时可用。
 	const {
 		chat,
