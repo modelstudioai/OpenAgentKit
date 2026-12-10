@@ -8,7 +8,7 @@ import { useTranslation } from "../../i18n/index.ts";
 import { useDebounced } from "../../lib/use-debounced.ts";
 import { plazaCategoryName, sectionsOf } from "./sections.ts";
 
-const props = withDefaults(defineProps<{ client: KitClient; heading?: boolean }>(), { heading: true });
+const props = defineProps<{ client: KitClient }>();
 const emit = defineEmits<{ open: [slug: string] }>();
 const { t } = useTranslation(["plaza", "common"]);
 
@@ -64,9 +64,7 @@ function open(slug: string) {
 		<div class="mx-auto w-full min-w-0 max-w-6xl px-4 py-6 md:px-8 md:py-8">
 			<div class="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
 				<div class="min-w-0">
-					<h1 v-if="heading" class="text-[length:var(--kit-text-display)] font-semibold leading-snug">
-						{{ t("heading") }}
-					</h1>
+					<h1 class="text-[length:var(--kit-text-display)] font-semibold leading-snug">{{ t("heading") }}</h1>
 					<p class="mt-2 text-[length:var(--kit-text-label)] leading-relaxed text-[var(--kit-fg-muted)]">
 						{{ t("sub") }}
 					</p>

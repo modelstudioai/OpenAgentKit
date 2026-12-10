@@ -4,7 +4,6 @@ export interface HostCapabilities {
 	pickFiles?(options?: { multiple?: boolean; accept?: string }): Promise<File[] | null>;
 	saveFile?(input: { filename: string; blob: Blob }): Promise<boolean>;
 	copyText?(text: string): Promise<boolean>;
-	preferredColorScheme?(): "light" | "dark" | null;
 }
 
 declare global {
@@ -51,14 +50,10 @@ export function createBrowserHostCapabilities(): HostCapabilities {
 		},
 		saveFile: saveBlobInBrowser,
 		copyText: copyTextInBrowser,
-		preferredColorScheme() {
-			if (typeof window === "undefined" || typeof window.matchMedia !== "function") return null;
-			return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-		},
 	};
 }
 
-/** 注入能力逐项覆盖浏览器实现；主题偏好为 null 时继续使用浏览器偏好。 */
+/** 注入能力逐项覆盖浏览器实现。 */
 export function resolveHostCapabilities(): HostCapabilities {
 	const browser = createBrowserHostCapabilities();
 	if (typeof window === "undefined" || !window.__OPENAGENTPACK_KIT_BRIDGE__) return browser;
@@ -67,7 +62,6 @@ export function resolveHostCapabilities(): HostCapabilities {
 		pickFiles: injected.pickFiles ?? browser.pickFiles,
 		saveFile: injected.saveFile ?? browser.saveFile,
 		copyText: injected.copyText ?? browser.copyText,
-		preferredColorScheme: () => injected.preferredColorScheme?.() ?? browser.preferredColorScheme?.() ?? null,
 	};
 }
 
