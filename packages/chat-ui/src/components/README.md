@@ -5,6 +5,7 @@
 | 目录 | 用途 |
 | --- | --- |
 | [layout](layout/README.md) | Layout 页面布局 |
+| [aside-panel](aside-panel/README.md) | AsidePanel 资源面板内容 |
 | [chat](chat/README.md) | Chat 对话组合 |
 | [sender](sender/README.md) | Sender 输入框 |
 | [attachments](attachments/README.md) | Attachments 附件 |

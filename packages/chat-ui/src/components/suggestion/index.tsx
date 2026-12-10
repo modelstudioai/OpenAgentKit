@@ -1,5 +1,6 @@
 import { type AriaAttributes, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
+import { Tooltip } from "../tooltip/index.tsx";
 import suggestionStrings, { type SuggestionStrings } from "./strings.ts";
 
 export interface SuggestionItem {
@@ -197,10 +198,12 @@ function SuggestionOption({
 	onChoose: () => void;
 	className?: string;
 }) {
+	const rowRef = useRef<HTMLDivElement>(null);
 	return (
 		// biome-ignore lint/a11y/useKeyWithClickEvents: 键盘选择由输入框的 onKeyDown 统一处理（焦点始终留在输入框）
 		<div
 			id={id}
+			ref={rowRef}
 			role="option"
 			tabIndex={-1}
 			aria-selected={selected}
@@ -223,12 +226,16 @@ function SuggestionOption({
 				{item.label}
 			</span>
 			{item.description ? (
-				<span
-					title={typeof item.description === "string" ? item.description : undefined}
+				<Tooltip
+					side="right"
+					overflowOnly
+					// 锚到行根元素：描述 span 在列表内缩（p-1 + px-2.5），直接锚它会让气泡压住弹层边框
+					anchorRef={rowRef}
 					className="min-w-0 flex-1 truncate text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]"
+					content={item.description}
 				>
 					{item.description}
-				</span>
+				</Tooltip>
 			) : null}
 			{item.extra ? (
 				<span className="shrink-0 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">{item.extra}</span>
@@ -264,7 +271,7 @@ function SuggestionPopup({
 	return (
 		<div
 			className={cx(
-				"absolute bottom-full left-0 z-20 mb-2 flex max-w-full overflow-x-auto rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-surface)] shadow-[var(--kit-shadow)]",
+				"absolute bottom-full left-0 z-20 mb-2 flex max-w-full overflow-x-auto rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] shadow-[var(--kit-shadow)]",
 				block && "right-0",
 				classNames.popup,
 			)}

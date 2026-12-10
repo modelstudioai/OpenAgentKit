@@ -1,4 +1,12 @@
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import {
+	CopyIcon,
+	RefreshIcon,
+	ThumbDownFilledIcon,
+	ThumbDownIcon,
+	ThumbUpFilledIcon,
+	ThumbUpIcon,
+} from "../icons/index.tsx";
 import { resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import actionsStrings, { type ActionsStrings } from "./strings.ts";
 
@@ -40,7 +48,7 @@ function actionClass(variant: ActionsVariant): string {
 		"inline-flex items-center justify-center gap-1.5 rounded-[var(--kit-radius-sm)] border px-2 py-1.5 text-[length:var(--kit-text-caption)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-not-allowed disabled:opacity-50",
 		variant === "outlined" ? "border-[var(--kit-border)]" : "border-transparent",
 		variant === "filled" ? "bg-[var(--kit-bg-subtle)]" : "bg-transparent",
-		"enabled:hover:bg-[var(--kit-bg-subtle)]",
+		"enabled:hover:bg-[var(--kit-fill-faint)]",
 	);
 }
 
@@ -221,7 +229,7 @@ export function ActionsCopy({
 					className,
 				)}
 			>
-				<span aria-hidden>⧉</span>
+				<CopyIcon className="size-4 shrink-0" />
 				{copyButtonLabel(state, iconOnly, copyLabel, strings)}
 			</button>
 			<span role="status" className="sr-only">
@@ -266,16 +274,65 @@ export function ActionsFeedback({
 					aria-pressed={value === kind}
 					disabled={disabled}
 					onClick={() => onChange(value === kind ? "default" : kind)}
-					className={cx(
-						actionClass(variant),
-						value === kind ? "text-[var(--kit-accent)]" : "text-[var(--kit-fg-muted)]",
-					)}
+					className={cx(actionClass(variant), value === kind ? "text-[var(--kit-link)]" : "text-[var(--kit-fg-muted)]")}
 				>
-					<span aria-hidden>{kind === "like" ? "👍" : "👎"}</span>
+					{kind === "like" ? (
+						value === kind ? (
+							<ThumbUpFilledIcon className="size-4 shrink-0" />
+						) : (
+							<ThumbUpIcon className="size-4 shrink-0" />
+						)
+					) : value === kind ? (
+						<ThumbDownFilledIcon className="size-4 shrink-0" />
+					) : (
+						<ThumbDownIcon className="size-4 shrink-0" />
+					)}
 				</button>
 			))}
 		</fieldset>
 	);
 }
 
-export const Actions = Object.assign(ActionsBase, { Copy: ActionsCopy, Feedback: ActionsFeedback });
+export interface ActionsRegenerateProps {
+	onRegenerate?: () => void;
+	disabled?: boolean;
+	variant?: ActionsVariant;
+	className?: string;
+	/** 覆盖内置文案；语言由 KitLocaleProvider 提供，缺省 zh-CN。 */
+	strings?: Partial<ActionsStrings>;
+}
+
+/** 重新生成按钮（模型体验稿）：32×32 圆形图标钮，业务在回调里自行处理并发与确认。 */
+export function ActionsRegenerate({
+	onRegenerate,
+	disabled = false,
+	variant = "borderless",
+	className,
+	strings: stringsOverride,
+}: ActionsRegenerateProps) {
+	const strings = resolveStrings(actionsStrings, useKitLocale(), stringsOverride);
+	return (
+		<button
+			type="button"
+			aria-label={strings.regenerate}
+			title={strings.regenerate}
+			disabled={disabled}
+			onClick={onRegenerate}
+			className={cx(
+				"flex size-8 shrink-0 items-center justify-center rounded-full text-[length:var(--kit-text-caption)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-not-allowed disabled:opacity-50",
+				variant === "outlined" ? "border border-[var(--kit-border)]" : "border-0",
+				variant === "filled" ? "bg-[var(--kit-bg-subtle)]" : "bg-transparent",
+				"enabled:hover:bg-[var(--kit-fill-faint)] text-[var(--kit-fg-muted)]",
+				className,
+			)}
+		>
+			<RefreshIcon className="size-4 shrink-0" />
+		</button>
+	);
+}
+
+export const Actions = Object.assign(ActionsBase, {
+	Copy: ActionsCopy,
+	Feedback: ActionsFeedback,
+	Regenerate: ActionsRegenerate,
+});

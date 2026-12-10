@@ -1,6 +1,8 @@
 import type { ChatAgentThread, ChatMultiAgent } from "@openagentkit/sdk/chat";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useRef, useState } from "react";
+import { AsidePanelSection } from "../../aside-panel/index.tsx";
+import { ChevronRightIcon } from "../../icons/index.tsx";
 import { format, resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { ProcessSpinner } from "../step/index.tsx";
 import { formatDuration, isThreadRunning, StepRows, ThreadEventStates } from "../sub-agent-card/index.tsx";
@@ -60,6 +62,7 @@ function dialogStatusLabel(thread: ChatAgentThread, elapsed: string | null, stri
 /**
  * 右栏「子 Agent」分区：当前会话用到的子 Agent 按展示名去重，展开看每次派发；
  * 点任务行打开执行记录弹窗（读子线程自身事件，不依赖主消息流加载）。无数据不渲染。
+ * 渲染时自带分区间虚线分隔线（与体验页资源面板分区同规格，68:28061）。
  */
 export function SubAgentPanel({
 	multiAgent,
@@ -80,30 +83,8 @@ export function SubAgentPanel({
 	return (
 		<>
 			{groups.length > 0 ? (
-				<details open className={`kit-collapse group/subpanel mt-6 min-w-0 ${className}`}>
-					<summary
-						className={`-mx-2 flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden ${rowTransition}`}
-					>
-						<span className="text-[length:var(--kit-text-label)] font-medium text-[var(--kit-fg-muted)]">
-							{strings.label}
-						</span>
-						<span className="text-[length:var(--kit-text-meta)] text-[var(--kit-fg-muted)] tabular-nums">
-							{format(strings.dotCount, { count: groups.length })}
-						</span>
-						<svg
-							aria-hidden="true"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							strokeWidth="1.5"
-							strokeLinecap="round"
-							strokeLinejoin="round"
-							className={`ml-auto size-3.5 shrink-0 text-[var(--kit-fg-muted)] group-open/subpanel:rotate-90 ${rowTransition}`}
-						>
-							<path d="m9 6 6 6-6 6" />
-						</svg>
-					</summary>
-					<ul className="mt-1.5 flex flex-col">
+				<AsidePanelSection title={strings.label} count={groups.length} collapsible className={className}>
+					<ul className="m-0 flex list-none flex-col p-0">
 						{groups.map((group) => (
 							<li key={group.name}>
 								<details className="kit-collapse group/sa">
@@ -117,18 +98,9 @@ export function SubAgentPanel({
 										<span className="ml-auto shrink-0 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)] tabular-nums">
 											{format(strings.timesCount, { count: group.threads.length })}
 										</span>
-										<svg
-											aria-hidden="true"
-											viewBox="0 0 24 24"
-											fill="none"
-											stroke="currentColor"
-											strokeWidth="1.5"
-											strokeLinecap="round"
-											strokeLinejoin="round"
-											className={`size-3.5 shrink-0 text-[var(--kit-fg-muted)] group-open/sa:rotate-90 ${rowTransition}`}
-										>
-											<path d="m9 6 6 6-6 6" />
-										</svg>
+										<ChevronRightIcon
+											className={`size-3.5 shrink-0 text-[var(--kit-fg)] group-open/sa:rotate-90 ${rowTransition}`}
+										/>
 									</summary>
 									<ul className="ml-4 flex flex-col">
 										{group.threads.map((thread) => {
@@ -163,7 +135,7 @@ export function SubAgentPanel({
 							</li>
 						))}
 					</ul>
-				</details>
+				</AsidePanelSection>
 			) : null}
 			{active && multiAgent ? (
 				<SubAgentTaskDialog
@@ -261,7 +233,8 @@ function SubAgentTaskDialog({
 										</button>
 									</Dialog.Close>
 								</header>
-								<div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4 pt-3">
+								{/* 时间线行间 8px，与执行组时间线同节奏。 */}
+								<div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-5 pb-4 pt-3">
 									<Dialog.Description className="max-h-40 overflow-y-auto pb-3 text-[length:var(--kit-text-label)] leading-[var(--kit-leading-body)] whitespace-pre-wrap [overflow-wrap:anywhere]">
 										<span className="text-[var(--kit-fg-muted)]">{strings.mainTaskPrefix}</span>
 										{thread.task ?? strings.noTask}

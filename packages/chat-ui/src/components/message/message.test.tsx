@@ -36,7 +36,6 @@ describe("消息展示", () => {
 		expect(html).toContain("**原文** &lt;script&gt;示例&lt;/script&gt;");
 		expect(html).toMatch(/<strong\b[^>]*>回答正文<\/strong>/);
 		for (const content of [
-			"发送中…",
 			"发送失败",
 			"思考过程",
 			"先查看资料",
@@ -48,6 +47,7 @@ describe("消息展示", () => {
 		])
 			expect(html).toContain(content);
 		expect(html).not.toContain("开始对话");
+		expect(html).not.toContain("发送中…");
 	});
 
 	// 用户气泡附件与输入框附件同款展示；上传件不提供下载入口（本地已有原件），artifact 才有。
@@ -89,9 +89,20 @@ describe("消息展示", () => {
 		const workspace = renderToStaticMarkup(<MessageList variant="workspace" messages={messages} />);
 		expect(workspace.indexOf("lerna.json")).toBeLessThan(workspace.indexOf("bg-[var(--kit-user-bubble)]"));
 		expect(workspace).toContain("这是什么文件");
-		expect(workspace).toContain("发送中…");
+		expect(workspace).not.toContain("发送中…");
 		const fallback = renderToStaticMarkup(<MessageList messages={messages} />);
 		expect(fallback.indexOf("bg-[var(--kit-user-bubble)]")).toBeLessThan(fallback.indexOf("lerna.json"));
+	});
+
+
+	// 发送中的乐观气泡不再渲染状态行，也不能留下 workspace 布局的 mb-2 占位。
+	it("pending 用户消息不渲染发送状态占位", () => {
+		const messages: ChatMessage[] = [
+			{ id: "pending-only", role: "user", status: "pending", parts: [{ type: "text", text: "hello" }] },
+		];
+		const html = renderToStaticMarkup(<MessageList variant="workspace" messages={messages} />);
+		expect(html).not.toContain("发送中…");
+		expect(html).not.toContain('class="mb-2"');
 	});
 
 	// 保护 Provider 内容块的顺序，不能把正文收集到所有工具/文件之后；未知值仅作为文本。
@@ -336,5 +347,26 @@ describe("用户气泡技能 chip 还原（ADR-0016）", () => {
 		expect(plain).toContain("[使用 Skill:animate]");
 		const unknown = renderToStaticMarkup(<MessageList messages={[tokenMessage]} skills={["frontend-design"]} />);
 		expect(unknown).toContain("[使用 Skill:animate]");
+	});
+
+	// MCP 无协议 token 形态（ADR-0016），正文保留的即 @name 输入标记：已知名原位还原 chip，
+	// 未知名与名单缺失按原文显示；与技能协议 token 可同段交错。
+	it("已知 @name 输入标记还原 MCP chip，与技能 chip 交错且未知名按原文", () => {
+		const mcpMessage: ChatMessage = {
+			id: "u-mcp",
+			role: "user",
+			status: "done",
+			parts: [{ id: "q", type: "text", text: "@图像生成 生成耳机 logo，再 [使用 Skill:animate] 加转场" }],
+		};
+		const html = renderToStaticMarkup(
+			<MessageList messages={[mcpMessage]} skills={["animate"]} mcpServers={["图像生成"]} />,
+		);
+		expect(html).not.toContain("@图像生成");
+		expect(html).toContain("图像生成");
+		expect(html).not.toContain("[使用 Skill:animate]");
+		const chipCount = html.match(/--kit-skill-chip-bg/g)?.length ?? 0;
+		expect(chipCount).toBe(2);
+		const plain = renderToStaticMarkup(<MessageList messages={[mcpMessage]} skills={["animate"]} />);
+		expect(plain).toContain("@图像生成");
 	});
 });

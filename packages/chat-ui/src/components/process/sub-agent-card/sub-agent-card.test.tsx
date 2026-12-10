@@ -100,7 +100,7 @@ describe("子 Agent 卡", () => {
 		const html = renderToStaticMarkup(
 			<SubAgentCard threadId="sthr_a" multiAgent={multiAgent([thread({ messages: childMessages })])} />,
 		);
-		const positions = ["已思考", "读取文件", "data.csv", "研究结论"].map((text) => html.indexOf(text));
+		const positions = ["深度思考", "读取文件", "data.csv", "研究结论"].map((text) => html.indexOf(text));
 		expect(positions.every((position) => position >= 0)).toBe(true);
 		expect(positions).toEqual([...positions].sort((a, b) => a - b));
 	});
