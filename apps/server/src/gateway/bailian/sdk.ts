@@ -96,6 +96,18 @@ function providerUploadError(error: ApiError): KitError {
 	return new KitError("invalid_request", `文件不被接受：${detail}`);
 }
 
+/** 下载链路同理：产物过期/删除时 content 接口返回 4xx，裸抛会遮成 500 internal。 */
+function providerDownloadError(error: ApiError): KitError {
+	if (error.statusCode === 404 || error.statusCode === 410)
+		return new KitError("not_found", "文件不存在或已过期，无法下载");
+	const detail = providerResponseBodyMessage(error.responseBody) ?? `HTTP ${error.statusCode}`;
+	if (error.statusCode === 401) return new KitError("unauthorized", `Provider 凭据无效：${detail}`);
+	if (error.statusCode === 403) return new KitError("forbidden", `Provider 拒绝访问：${detail}`);
+	return new KitError("provider_error", `文件下载失败：${detail}`, {
+		retryable: error.statusCode === 429 || error.statusCode >= 500,
+	});
+}
+
 /** SDK 已完成累计快照转换；不得用触发帧 raw 覆盖它。正文完整传递，raw 不出网关。 */
 export function toContractEvent(provider: ProviderSessionEvent): SessionEvent {
 	return sanitizeSessionEvent(provider, { redact: false, truncate: false, includeRaw: false });
@@ -530,7 +542,13 @@ export function createSdkGateway(
 			}
 		},
 		async downloadFile(fileId) {
-			const body = await downloadRemoteFile(await ctx(), fileId);
+			let body: Uint8Array;
+			try {
+				body = await downloadRemoteFile(await ctx(), fileId);
+			} catch (error) {
+				if (error instanceof ApiError) throw providerDownloadError(error);
+				throw error;
+			}
 			// 事件产物常缺 content_type，固定 octet-stream 会让浏览器把可预览文件当附件下载；
 			// 从 Provider Files 元数据补真实文件名与 MIME，查不到（如已归档）时维持旧行为。
 			try {

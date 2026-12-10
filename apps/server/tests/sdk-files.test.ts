@@ -94,6 +94,26 @@ describe("上架已上传文件的 SDK HTTP 合同", () => {
 		});
 	});
 
+	it("下载被 Provider 拒绝时映射协议错误：404 过期归 not_found，5xx 可重试", async () => {
+		setDefaultFetch(async (input) => {
+			const path = new URL(String(input)).pathname;
+			if (path.endsWith("/files/expired/content"))
+				return Response.json({ error: { message: "file has expired" } }, { status: 404 });
+			return Response.json({ error: { message: "upstream unavailable" } }, { status: 503 });
+		});
+		const sdk = gateway();
+		await expect(sdk.downloadFile("expired")).rejects.toMatchObject({
+			code: "not_found",
+			message: "文件不存在或已过期，无法下载",
+			status: 404,
+			retryable: false,
+		});
+		await expect(sdk.downloadFile("unavailable")).rejects.toMatchObject({
+			code: "provider_error",
+			retryable: true,
+		});
+	});
+
 	it("上传被 Provider 拒绝时映射协议错误：415 带原因归 invalid_request，5xx 可重试", async () => {
 		setDefaultFetch(async () =>
 			Response.json(
