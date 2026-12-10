@@ -10,11 +10,8 @@ export default {
 	all: "全部",
 	searchResults: "搜索结果",
 	featured: "精选",
-	emptySearch: "没有匹配的 Agent",
-	emptyPlaza: "这里还没有 Agent",
-	emptyHint: "换个关键词，或到管理端上架一个。",
+	empty: "暂无数据",
 	heading: "Agent 广场",
-	sub: "挑一个同事上架的 Agent，点击卡片直接开聊",
-	searchPlaceholder: "搜索名称、描述或 slug",
+	searchPlaceholder: "搜索名称、描述",
 	searchAria: "搜索 Agent",
 };

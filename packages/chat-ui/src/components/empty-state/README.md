@@ -15,6 +15,7 @@
 | `title` | `string` | 是 | — | 状态标题或开场文案 |
 | `hint` | `string` | 否 | — | 补充说明 |
 | `loading` | `boolean` | 否 | `false` | 显示低强调进度标记，并用 `role="status"` 表达加载状态 |
+| `classNames` | `{ title?: string }` | 否 | — | 语义类名覆盖，只开放标题；传入时整体替换标题默认排版类（不与默认类合并），值仍取主题 token |
 
 ## 导出与使用
 

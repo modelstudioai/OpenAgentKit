@@ -4,6 +4,7 @@ import type { PlazaCategory, PlazaEntry } from "@openagentkit/sdk/protocol";
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
 import { CategoryTabs, EmptyState, ErrorState, PlazaCard, type PlazaTabId } from "@openagentpack/kit-chat-ui-vue";
 import { computed, nextTick, onMounted, onUpdated, ref, watch } from "vue";
+import plazaEmptyIcon from "../../../../web/src/assets/agents/agent-plaza-icon.svg";
 import { useTranslation } from "../../i18n/index.ts";
 import { useDebounced } from "../../lib/use-debounced.ts";
 import { featureEntries, plazaCategoryName } from "./sections.ts";
@@ -78,9 +79,6 @@ function open(slug: string) {
 			<div class="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
 				<div class="min-w-0">
 					<h1 class="text-[length:var(--kit-text-display)] font-semibold leading-snug">{{ t("heading") }}</h1>
-					<p class="mt-2 text-[length:var(--kit-text-label)] leading-relaxed text-[var(--kit-fg-muted)]">
-						{{ t("sub") }}
-					</p>
 				</div>
 				<div class="relative w-full lg:w-72 lg:shrink-0">
 					<svg
@@ -156,7 +154,16 @@ function open(slug: string) {
 						v-else
 						class="rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] py-6"
 					>
-						<EmptyState :title="searching ? t('emptySearch') : t('emptyPlaza')" :hint="t('emptyHint')" />
+						<EmptyState
+							:title="t('empty')"
+							:class-names="{
+								title: 'text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] text-[var(--kit-fg-tertiary)]',
+							}"
+						>
+							<template #icon>
+								<img :src="plazaEmptyIcon" alt="" aria-hidden="true" class="-mb-1 h-24 w-auto object-contain" />
+							</template>
+						</EmptyState>
 					</div>
 				</section>
 			</template>

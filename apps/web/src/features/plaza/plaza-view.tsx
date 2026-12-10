@@ -4,6 +4,7 @@ import { CategoryTabs, EmptyState, ErrorState, PlazaCard, type PlazaTabId } from
 import type { TFunction } from "i18next";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import plazaEmptyIcon from "../../assets/agents/agent-plaza-icon.svg";
 import { useDebounced } from "../../lib/use-debounced.ts";
 import { useRefreshOnFocus } from "../../lib/use-refresh-on-focus.ts";
 import type { NavigateFn } from "../../lib/use-route.ts";
@@ -150,7 +151,14 @@ function PlazaResults({
 					<CardGrid entries={view.agents} onOpen={onOpen} />
 				) : (
 					<div className="rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] py-6">
-						<EmptyState title={searching ? t("emptySearch") : t("emptyPlaza")} hint={t("emptyHint")} />
+						<EmptyState
+							icon={<img src={plazaEmptyIcon} alt="" aria-hidden="true" className="-mb-1 h-24 w-auto object-contain" />}
+							title={t("empty")}
+							classNames={{
+								title:
+									"text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] text-[var(--kit-fg-tertiary)]",
+							}}
+						/>
 					</div>
 				)}
 			</Section>
@@ -212,9 +220,6 @@ export function PlazaView({ navigate }: { navigate: NavigateFn }) {
 				<div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
 					<div className="min-w-0">
 						<h1 className="text-[length:var(--kit-text-display)] font-semibold leading-snug">{t("heading")}</h1>
-						<p className="mt-2 text-[length:var(--kit-text-label)] leading-relaxed text-[var(--kit-fg-muted)]">
-							{t("sub")}
-						</p>
 					</div>
 					<div className="relative w-full lg:w-72 lg:shrink-0">
 						<svg
