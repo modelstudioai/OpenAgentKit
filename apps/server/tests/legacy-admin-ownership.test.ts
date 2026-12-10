@@ -34,6 +34,8 @@ for (const [dialect, url] of [
 			KIT_OIDC_ADMIN_GROUP: "/kit-admins",
 			KIT_OIDC_USER_GROUP: "/kit-users",
 		});
+		const { oidc } = config;
+		if (!oidc) throw new Error("fixture missing Keycloak configuration");
 		const db = await openDatabaseConnection(config);
 		const {
 			audit,
@@ -44,11 +46,11 @@ for (const [dialect, url] of [
 		const legacy = `admin:admin:${randomBytes(4).toString("hex")}`;
 		const input = { legacy_subject: legacy };
 		const keycloakSub = randomUUID();
-		const subject = oidcAdminSubject(oidcSubjectKey(config.oidc.issuer, keycloakSub));
+		const subject = oidcAdminSubject(oidcSubjectKey(oidc.issuer, keycloakSub));
 		const actor = { subject, keycloakSub };
 		const bearer = { subject: legacy };
 		const otherSub = randomUUID();
-		const otherSso = { subject: oidcAdminSubject(oidcSubjectKey(config.oidc.issuer, otherSub)), keycloakSub: otherSub };
+		const otherSso = { subject: oidcAdminSubject(oidcSubjectKey(oidc.issuer, otherSub)), keycloakSub: otherSub };
 		const oldKey = randomUUID();
 		const op = randomUUID();
 		const verify = vi

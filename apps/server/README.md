@@ -81,13 +81,14 @@ node apps/server/dist/bin.js
 | `KIT_GATEWAY` | `auto` | `auto` 有凭据走 SDK、否则 mock；也可显式 `mock` / `sdk` |
 | `KIT_SESSION_COOKIE_SAME_SITE` | `lax` | 同站网页或反向代理使用默认值。跨站部署可设 `none`，须使用 HTTPS，并在 `KIT_CORS_ORIGINS` 显式登记 HTTPS 网页来源。浏览器禁用第三方 Cookie 时使用同站代理 |
 | `KIT_SESSION_COOKIE_NAME` | 按部署地址派生 | 同域多实例可分别指定名称。按 API 路径前缀限定 Cookie；需要隔离信任边界的实例部署到不同主机名 |
-| `KIT_OIDC_ISSUER` | 本地开发联动时自动设置 | 必填。Keycloak Realm issuer，形如 `https://sso.example.com/realms/kit` |
-| `KIT_OIDC_CLIENT_ID` | 本地开发联动时自动设置 | 必填。在 Keycloak 登记的 OIDC 客户端 ID |
+| `KIT_KEYCLOAK_ENABLED` | `true` | 设为 `false` 时仅启用 Kit 成员密码登录，开发入口跳过 Keycloak 启动 |
+| `KIT_OIDC_ISSUER` | 本地开发联动时自动设置 | 启用企业登录时必填。Keycloak Realm issuer，形如 `https://sso.example.com/realms/kit` |
+| `KIT_OIDC_CLIENT_ID` | 本地开发联动时自动设置 | 启用企业登录时必填。在 Keycloak 登记的 OIDC 客户端 ID |
 | `KIT_OIDC_CLIENT_TYPE` | `public` | `public` 由网页使用 PKCE 换令牌，`confidential` 由 Kit 后端用客户端密钥和 PKCE 换令牌 |
 | `KIT_OIDC_CLIENT_SECRET` | 空 | 机密模式必填，由服务端环境注入 Keycloak 客户端的当前密钥 |
 | `KIT_OIDC_REDIRECT_URIS` | 空 | 机密模式必填。填写该客户端已登记的网页回调地址，逗号分隔，每项包含协议、主机、端口及路径 |
 | `KIT_OIDC_PAR_ENABLED` | `false` | 仅机密模式读取。设为 `true` 时，Kit Server 发起登录时向 Keycloak 提交 PAR |
-| `KIT_OIDC_AUDIENCE` | 本地开发联动时自动设置 | 必填。Kit API 的 access token audience，须与 Web 客户端 ID 不同 |
+| `KIT_OIDC_AUDIENCE` | 本地开发联动时自动设置 | 启用企业登录时必填。Kit API 的 access token audience，须与 Web 客户端 ID 不同 |
 | `KIT_OIDC_LEGACY_UNBINDS_REVIEWED` | `false` | 核对旧库解绑历史并确认相关企业身份已撤权后设为 `true`，恢复未绑定身份的自助入驻 |
 | `KIT_KEYCLOAK_USERS_URL` | 按 issuer 生成 | Keycloak Realm 用户管理页的完整链接，供 Console 创建用户页和成员列表的「企业登录详情」使用 |
 | `KIT_KEYCLOAK_ADMIN_API_URL` | 按 issuer 生成 | Kit Server 读取当前 Realm 用户状态和组成员关系的 Admin REST API 根地址。如管理 API 单独部署，可指定同一 Realm 的 `https://sso-admin.example.com/admin/realms/kit` |
@@ -179,8 +180,14 @@ Realm 下的 `pushed_authorization_request_endpoint`，用相同的客户端密�
 Keycloak 报客户端认证失败时，核对 Client authentication、客户端 ID、密钥及其轮换时间。
 跨域访问时，在 `KIT_CORS_ORIGINS` 中登记网页来源，并按上表配置 Cookie。
 
-Kit Server 固定同时开放企业登录和 Kit 密码登录。旧开关 `KIT_KEYCLOAK_ENABLED` 和 `KIT_OIDC_PASSWORD_LOGIN` 已退役。
-历史配置 `KIT_AUTH_MODE=member` 按 `oidc` 运行，`anonymous` 会导致启动失败。
+Kit Server 默认同时开放企业登录和 Kit 密码登录。在 `.env.development`、`.env.production` 或部署环境设置
+`KIT_KEYCLOAK_ENABLED=false` 并重启，即可只使用 Kit 成员密码登录。关闭期间可省略 Keycloak 参数，Console 使用管理员令牌。
+仍使用企业登录的存量部署，升级前将遗留的 `KIT_KEYCLOAK_ENABLED=false` 改成 `true` 或移除该变量。
+历史配置 `KIT_AUTH_MODE=member` 沿用当前开关，`anonymous` 会导致启动失败。`KIT_OIDC_PASSWORD_LOGIN` 已退役。
+
+关闭期间，企业认证签发的 Kit 会话无法访问业务接口。成员、企业绑定、历史会话和用量保留。
+已绑定 Kit 账号的员工可用原账号密码查看已有数据。仅 SSO 成员在重新启用原 Realm 后可继续使用已绑定的账号。
+
 Console 成员列表的「绑定状态」列展示各成员在当前 Realm 的绑定情况。
 管理员可在已绑定成员的操作栏点击「解除绑定」，确认后该企业身份的 Kit 访问立即撤销。
 恢复时，管理员核实目标成员和当前 Realm 的 `sub`，调用

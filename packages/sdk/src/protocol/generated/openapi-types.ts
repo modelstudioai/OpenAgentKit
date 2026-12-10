@@ -72,6 +72,11 @@ export interface paths {
                                 gateway: "sdk" | "mock";
                                 auth: {
                                     /** @enum {string} */
+                                    mode: "member";
+                                    /** @enum {boolean} */
+                                    passwordLogin: true;
+                                } | {
+                                    /** @enum {string} */
                                     mode: "oidc";
                                     /** @enum {boolean} */
                                     passwordLogin: true;

@@ -60,6 +60,8 @@ async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite", parEn
 		...(driver === "sqlite" ? {} : { KIT_DB_DRIVER: driver, KIT_DATABASE_URL: urls[driver] }),
 		...env,
 	});
+	const { oidc } = config;
+	if (oidc?.clientType !== "confidential") throw Error("fixture missing confidential client");
 	const store = await openDatabaseConnection(config);
 	const services = createKitServices(config, store);
 	cleanup.push(services.close);
@@ -68,9 +70,8 @@ async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite", parEn
 	if (store !== other) cleanup.push(second.close);
 	const flows = services.confidentialOidc;
 	const next = second.confidentialOidc;
-	if (config.oidc?.clientType !== "confidential") throw Error("fixture missing confidential client");
 	const previous = new ConfidentialOidcService(
-		{ ...config, oidc: { ...config.oidc, clientSecret: wrongSecret } },
+		{ ...config, oidc: { ...oidc, clientSecret: wrongSecret } },
 		store,
 		services.oidcAuthService,
 		services.adminSessions,
@@ -116,7 +117,7 @@ async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite", parEn
 			{ status: adminDirectory.groupsStatus },
 		),
 	);
-	const adminUserUrl = `${config.oidc.adminApiUrl}/users/${subject}`;
+	const adminUserUrl = `${oidc.adminApiUrl}/users/${subject}`;
 	const request = globalThis.fetch;
 	const serviceGrant = (scope: string | null) => {
 		serviceScopes.push(scope);
@@ -159,7 +160,7 @@ async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite", parEn
 	};
 	vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
 		const url = new URL(input instanceof Request ? input.url : input);
-		return url.origin === new URL(issuer).origin || url.origin === new URL(config.oidc.adminApiUrl).origin
+		return url.origin === new URL(issuer).origin || url.origin === new URL(oidc.adminApiUrl).origin
 			? upstream(url, init)
 			: request(input, init);
 	});

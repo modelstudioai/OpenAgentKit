@@ -12,7 +12,11 @@ import {
 	captureConfidentialCallback,
 	createConfidentialKeycloakSession,
 } from "../features/auth/confidential-keycloak-session.ts";
-import { createKeycloakSession, restoreOidcReturnLocation } from "../features/auth/keycloak-session.ts";
+import {
+	createKeycloakSession,
+	discardKeycloakCallback,
+	restoreOidcReturnLocation,
+} from "../features/auth/keycloak-session.ts";
 import { createExampleClient } from "./backend.ts";
 import { createExampleChatProvider } from "./chat-backend.ts";
 
@@ -29,17 +33,19 @@ export async function bootstrapClient(fetchImpl?: typeof fetch) {
 		throw new KitError("conflict", "客户端与服务端协议版本不兼容，请同步升级");
 	const baseUrl = normalizeMemberApiBaseUrl(resolveApiBaseUrl(queryApi, config), window.location.origin);
 	const auth = KitServerAuthConfigSchema.safeParse(config.auth);
-	if (!auth.success) throw new KitError("conflict", "体验页需要同时支持密码登录和企业登录的 Kit Server，请同步升级");
-	const { mode, oidc, passwordLogin } = auth.data;
-	if (callback && oidc.clientType !== "confidential")
+	if (!auth.success) throw new KitError("conflict", "体验页需要支持 Kit 成员密码登录的 Kit Server，请同步升级");
+	const { mode, passwordLogin } = auth.data;
+	const oidc = auth.data.mode === "oidc" ? auth.data.oidc : undefined;
+	if (callback && oidc && oidc.clientType !== "confidential")
 		throw new KitError("unauthorized", "企业登录回调配置已变更，请重新登录");
+	if (!oidc && !callback) discardKeycloakCallback();
 	const controller = createCookieMemberAuthController({
 		baseUrl,
 		mode,
 		passwordLogin,
-		oidc: oidc.clientType !== "confidential" ? createKeycloakSession(oidc) : undefined,
+		oidc: oidc && oidc.clientType !== "confidential" ? createKeycloakSession(oidc) : undefined,
 		confidentialOidc:
-			oidc.clientType === "confidential" ? createConfidentialKeycloakSession(oidc, baseUrl, callback) : undefined,
+			oidc?.clientType === "confidential" ? createConfidentialKeycloakSession(oidc, baseUrl, callback) : undefined,
 		events: createBrowserSessionEvents(baseUrl, oidc),
 		fetchImpl,
 		createChatProvider: createExampleChatProvider,

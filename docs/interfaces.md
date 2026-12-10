@@ -67,11 +67,14 @@
 | `auth.completeOidcOnboarding` | `POST /api/kit/auth/oidc/onboarding` | 使用当前 Keycloak Bearer。传 `{action:"bind",username,password}` 验证已有成员，或传 `{action:"skip"}` 创建仅 SSO 成员。成功返回身份、成员和企业令牌有效期，客户端随后发起兑换。绑定冲突 409，验密限流 429 | ✅ |
 | `auth.completeConfidentialOidcOnboarding` | `POST /api/kit/auth/oidc/onboarding` | 机密客户端在相同操作体中附加 `state`，凭临时 Cookie 完成待绑定身份并签发 Kit Cookie，响应为登录会话视图 | ✅ |
 
-- Kit Server 固定同时启用企业登录和 Kit 密码登录。启动需要完整的 Keycloak Realm 配置，macOS / Linux 的开发入口可自动准备本地 Realm。
-- 旧开关 `KIT_KEYCLOAK_ENABLED` 和 `KIT_OIDC_PASSWORD_LOGIN` 已退役。历史配置 `KIT_AUTH_MODE=member` 按 `oidc` 运行，设置 `anonymous` 时服务拒绝启动。
-- 服务端固定返回 `auth.mode: "oidc"`、`auth.passwordLogin: true` 和 `auth.oidc: { issuer, clientId }`。体验页启动时校验此合同。
+- Kit Server 默认同时启用企业登录和 Kit 密码登录。启用时返回 `auth.mode: "oidc"`、`auth.passwordLogin: true`
+  和 `auth.oidc: { issuer, clientId }`。体验页启动时校验认证配置。macOS / Linux 的开发入口可自动准备本地 Realm。
   机密客户端额外提供 `auth.oidc.clientType: "confidential"`。该字段省略时，体验页使用公开客户端流程。
   允许自助入驻时，员工首次企业登录可绑定已有 Kit 账号，点击「跳过」则创建仅支持 SSO 的成员。
+- `KIT_KEYCLOAK_ENABLED=false` 时可省略 Realm 配置。服务端返回 `auth: { mode: "member", passwordLogin: true }`，
+  省略 `auth.oidc` 和 `adminAuth`。企业登录接口拒绝请求，企业认证签发的员工及管理员会话访问业务接口返回 401。
+  原成员账号、绑定、历史会话和用量保留，员工账密登录继续使用相同的 `member_id`。
+- 历史 `KIT_AUTH_MODE=member` 按当前开关运行，设置 `anonymous` 时服务拒绝启动。`KIT_OIDC_PASSWORD_LOGIN` 已退役。
 - `auth.oidc.adminUsersUrl` 是当前 Keycloak Realm 用户管理页的完整链接。Server 默认按 issuer 生成，
   可用 `KIT_KEYCLOAK_USERS_URL` 覆盖。Console 创建用户页的链接和成员列表的「企业登录详情」
   均原样打开该地址。后端省略 `adminUsersUrl` 时，成员列表仍可展示已配置 Realm 的绑定状态。
@@ -258,7 +261,7 @@ Plan/确认令牌绑定批次、主体、当前修订号与声明及上传内容
 - 启用后 `GET /api/config` 返回 `adminAuth: {mode:"oidc",redirectUri}`。Console 通过
   `X-Kit-Session: cookie` 恢复会话，后续管理请求还需携带当前 `X-Kit-Session-Id`。
   步骤中的网页来源及回调都要匹配登记值，写请求必须来自可信来源。Cookie 模式排除同时提交 Bearer。
-  管理 Bearer 可用于 API 自动化。
+  管理 Bearer 可用于 API 自动化。关闭 Keycloak 时 Console 使用管理 Bearer。
 - 新管理员会话空闲 12 小时或登录满 7 天时到期。读取身份只恢复会话，网页通过前台交互上报活动。
   管理员 Cookie 请求复用最多 60 秒的 Keycloak 用户状态和组成员关系校验结果。到期后，移出管理员组、
   停用、删除或迁移前的旧会话返回 401。无法完成复核时返回可重试的

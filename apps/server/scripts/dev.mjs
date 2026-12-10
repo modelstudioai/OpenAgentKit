@@ -44,10 +44,6 @@ function parseLocalIssuer(issuer) {
 }
 
 function managedKeycloak() {
-	const legacyMode = env.KIT_AUTH_MODE?.trim();
-	if (legacyMode && legacyMode !== "member" && legacyMode !== "oidc") {
-		throw new Error("KIT_AUTH_MODE 无效，员工端固定启用企业登录和密码登录");
-	}
 	// 机密客户端使用已登记的 Realm。
 	if (env.KIT_OIDC_CLIENT_TYPE?.trim() === "confidential") return undefined;
 	const home = env.KIT_KEYCLOAK_HOME?.trim();
@@ -209,7 +205,11 @@ async function ensureRealm(config, admin) {
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
 try {
-	const local = managedKeycloak();
+	const legacyMode = env.KIT_AUTH_MODE?.trim();
+	if (legacyMode && legacyMode !== "member" && legacyMode !== "oidc") {
+		throw new Error("KIT_AUTH_MODE 无效，支持的历史配置为 member 或 oidc");
+	}
+	const local = env.KIT_KEYCLOAK_ENABLED?.trim() === "false" ? undefined : managedKeycloak();
 	if (local) await startKeycloak(local);
 	signal.throwIfAborted();
 	const tsx = fileURLToPath(import.meta.resolve("tsx/cli"));

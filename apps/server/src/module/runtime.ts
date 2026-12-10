@@ -277,11 +277,11 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 class KitRuntimeModule {}
 
 export async function createManagedRuntime(config: ServerConfig) {
-	if (config.authMode !== "oidc" || config.passwordLogin !== true) {
-		throw new Error("员工端必须同时启用企业登录和密码登录");
+	const { authMode, passwordLogin, oidc } = config;
+	if (passwordLogin !== true || authMode !== (oidc ? "oidc" : "member")) {
+		throw new Error("员工端登录模式与认证配置不一致");
 	}
-	if (!config.oidc?.issuer || !config.oidc.clientId || !config.oidc.audience)
-		throw new Error("缺少 Keycloak OIDC 配置");
+	if (oidc && (!oidc.issuer || !oidc.clientId || !oidc.audience)) throw new Error("缺少 Keycloak OIDC 配置");
 	const database = await connectDatabase(config);
 	try {
 		const core = createInfrastructure(config, database);

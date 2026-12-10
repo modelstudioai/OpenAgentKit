@@ -36,7 +36,7 @@ async function resolveMember(
 	const options = {
 		transport,
 		passwordLogin: config.passwordLogin,
-		oidcIssuer: config.oidc.issuer,
+		oidcIssuer: config.oidc?.issuer,
 	};
 	let resolved = await memberAuth.resolve(token, {
 		...options,

@@ -201,53 +201,78 @@
                           ]
                         },
                         "auth": {
-                          "type": "object",
-                          "properties": {
-                            "mode": {
-                              "type": "string",
-                              "enum": [
-                                "oidc"
-                              ]
-                            },
-                            "passwordLogin": {
-                              "type": "boolean",
-                              "enum": [
-                                true
-                              ]
-                            },
-                            "oidc": {
+                          "oneOf": [
+                            {
                               "type": "object",
                               "properties": {
-                                "issuer": {
-                                  "type": "string",
-                                  "format": "uri"
-                                },
-                                "clientId": {
-                                  "type": "string",
-                                  "minLength": 1
-                                },
-                                "clientType": {
+                                "mode": {
                                   "type": "string",
                                   "enum": [
-                                    "public",
-                                    "confidential"
+                                    "member"
                                   ]
                                 },
-                                "adminUsersUrl": {
-                                  "type": "string",
-                                  "format": "uri"
+                                "passwordLogin": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
                                 }
                               },
                               "required": [
-                                "issuer",
-                                "clientId"
+                                "mode",
+                                "passwordLogin"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "mode": {
+                                  "type": "string",
+                                  "enum": [
+                                    "oidc"
+                                  ]
+                                },
+                                "passwordLogin": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
+                                },
+                                "oidc": {
+                                  "type": "object",
+                                  "properties": {
+                                    "issuer": {
+                                      "type": "string",
+                                      "format": "uri"
+                                    },
+                                    "clientId": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "clientType": {
+                                      "type": "string",
+                                      "enum": [
+                                        "public",
+                                        "confidential"
+                                      ]
+                                    },
+                                    "adminUsersUrl": {
+                                      "type": "string",
+                                      "format": "uri"
+                                    }
+                                  },
+                                  "required": [
+                                    "issuer",
+                                    "clientId"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "mode",
+                                "passwordLogin",
+                                "oidc"
                               ]
                             }
-                          },
-                          "required": [
-                            "mode",
-                            "passwordLogin",
-                            "oidc"
                           ]
                         },
                         "adminAuth": {

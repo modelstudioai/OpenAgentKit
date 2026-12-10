@@ -59,8 +59,9 @@ curl http://localhost:8787/healthz
 后续开发继续执行 `pnpm start:dev`。需要指定目标时使用 `pnpm start:dev server web`。
 `pnpm dev` 启动默认四个目标（server / web / web-vue / console），
 文档站用 `pnpm dev storybook` 单独启动；或用 `pnpm dev server web console` 只起应用。
-独立运行服务端须在 `.env.production` 或部署环境提供 `KIT_OIDC_ISSUER`、`KIT_OIDC_CLIENT_ID` 和
-`KIT_OIDC_AUDIENCE`。已有 `.env.production` 时，`pnpm start` 只构建并启动服务端。
+企业登录默认开启，独立服务须在 `.env.production` 或部署环境提供 `KIT_OIDC_ISSUER`、`KIT_OIDC_CLIENT_ID` 和
+`KIT_OIDC_AUDIENCE`。只用 Kit 账密登录时，设置 `KIT_KEYCLOAK_ENABLED=false` 即可省略这些参数。
+已有 `.env.production` 时，`pnpm start` 只构建并启动服务端。
 `pnpm setup` 是可选的 Git hooks 安装命令，不负责生成配置。
 
 ## 接下来

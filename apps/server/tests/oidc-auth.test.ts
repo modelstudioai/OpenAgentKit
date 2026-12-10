@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { CreateMemberResponse } from "@openagentkit/sdk/protocol";
+import type { CookieMemberAuthView, CreateMemberResponse, MemberUsageLimitView } from "@openagentkit/sdk/protocol";
 import { exportJWK, generateKeyPair, type JWTPayload, SignJWT } from "jose";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp, type KitServices } from "../src/app.ts";
@@ -556,11 +556,10 @@ describe("Keycloak 员工 OIDC", () => {
 		expect(await responseData(newLogin)).toMatchObject({ member: { auth_type: "oidc" } });
 	});
 
-	it("忽略旧登录开关，两种登录使用同一成员身份，退出按各自令牌撤销", async () => {
+	it("默认双登录沿用存量配置，两种登录使用同一成员身份，退出按各自令牌撤销", async () => {
 		const env = await fixture();
 		const app = await env.open({
 			KIT_AUTH_MODE: "member",
-			KIT_KEYCLOAK_ENABLED: "false",
 			KIT_OIDC_PASSWORD_LOGIN: "false",
 		});
 		const created = await requestCreateMember(app, "alice", "custom", "kc-alice");
@@ -608,11 +607,103 @@ describe("Keycloak 员工 OIDC", () => {
 		expect((await me(oidcToken)).status).toBe(401);
 	});
 
-	it("旧的仅密码登录配置仍须提供完整的 Keycloak Realm 参数", async () => {
+	it("在同一数据库关闭并重新开启 Keycloak，保留原成员的会话与已记账用量", async () => {
 		const env = await fixture();
-		await expect(
-			env.open({ KIT_AUTH_MODE: "member", KIT_KEYCLOAK_ENABLED: "false", KIT_OIDC_AUDIENCE: "" }),
-		).rejects.toThrow("KIT_OIDC_ISSUER、KIT_OIDC_CLIENT_ID 和 KIT_OIDC_AUDIENCE 必须一起配置");
+		const enabled = await env.open();
+		const created = await requestCreateMember(enabled, "switch-member", "custom", "kc-switch-member");
+		expect(created.status).toBe(201);
+		const { member } = await responseData<CreateMemberResponse["data"]>(created);
+		vi.setSystemTime(Date.now() + 2000);
+		const enterpriseToken = await kitToken(enabled, await env.accessToken("kc-switch-member"));
+		const { catalog, gateway } = env.services();
+		await catalog.upsert({ slug: "switch-agent", display_name: "切换助手", remote_agent_id: "agent_mock" });
+		await catalog.setStatus("switch-agent", "listed");
+		const createdSession = await enabled.request("/api/kit/sessions", {
+			method: "POST",
+			headers: headers(enterpriseToken),
+			body: JSON.stringify({ agent_slug: "switch-agent" }),
+		});
+		expect(createdSession.status).toBe(201);
+		const { session_id: sessionId } = await responseData<{ session_id: string }>(createdSession);
+		const sent = await enabled.request(`/api/kit/sessions/${sessionId}/messages`, {
+			method: "POST",
+			headers: headers(enterpriseToken),
+			body: JSON.stringify({ text: "记录本轮用量", client_message_id: "switch-turn" }),
+		});
+		expect(sent.status).toBe(202);
+		await vi.waitFor(async () => expect((await gateway.getSession(sessionId))?.status).toBe("idle"), {
+			timeout: 5000,
+		});
+		const providerSession = await gateway.getSession(sessionId);
+		// Provider 会话独立于 Kit 进程。Mock Gateway 的内存会话在重启后由这个快照代替。
+		function reuseProviderSession() {
+			const current = env.services().gateway;
+			const getSession = current.getSession.bind(current);
+			vi.spyOn(current, "getSession").mockImplementation((id) =>
+				id === sessionId ? Promise.resolve(providerSession) : getSession(id),
+			);
+		}
+
+		async function readHistory(app: TestApp, requestHeaders: RequestInit["headers"]) {
+			const sessions = await app.request("/api/kit/sessions", { headers: requestHeaders });
+			expect(sessions.status).toBe(200);
+			expect(await responseData(sessions)).toEqual(
+				expect.arrayContaining([expect.objectContaining({ session_id: sessionId })]),
+			);
+			const usage = await app.request("/api/kit/usage-limits?days=1", { headers: requestHeaders });
+			expect(usage.status).toBe(200);
+			const { member_id, tokens, active_seconds, daily } = await responseData<MemberUsageLimitView>(usage);
+			return { member_id, tokens, active_seconds, daily };
+		}
+
+		const original = await readHistory(enabled, headers(enterpriseToken));
+		expect(original).toMatchObject({
+			member_id: member.member_id,
+			tokens: { used: 200 },
+			active_seconds: { used: 2 },
+			daily: [{ tokens: 200, active_seconds: 2 }],
+		});
+
+		const jwksRequests = env.fetchJwks.mock.calls.length;
+		const browser = { ...headers(), origin: "http://localhost:5173", "x-kit-session": "cookie" };
+		const disabled = await env.open({
+			KIT_KEYCLOAK_ENABLED: "false",
+			KIT_CORS_ORIGINS: browser.origin,
+			KIT_OIDC_ISSUER: undefined,
+			KIT_OIDC_CLIENT_ID: undefined,
+			KIT_OIDC_AUDIENCE: undefined,
+			KIT_OIDC_CLIENT_TYPE: "confidential",
+		});
+		reuseProviderSession();
+		const config = await responseData<{ auth: unknown; adminAuth?: unknown }>(await disabled.request("/api/config"));
+		expect(config.auth).toEqual({ mode: "member", passwordLogin: true });
+		expect(config.adminAuth).toBeUndefined();
+		expect((await disabled.request("/api/kit/sessions")).status).toBe(401);
+		expect((await disabled.request("/api/kit/auth/me", { headers: headers(enterpriseToken) })).status).toBe(401);
+		expect((await exchange(disabled, await env.accessToken("kc-switch-member"))).status).toBe(403);
+		expect((await disabled.request("/api/admin/identity", { headers: headers(admin) })).status).toBe(200);
+		expect((await disabled.request(bindingPath(member.member_id), { headers: headers(admin) })).status).toBe(404);
+		expect(env.fetchJwks).toHaveBeenCalledTimes(jwksRequests);
+
+		const login = await disabled.request("/api/kit/auth/login", {
+			method: "POST",
+			headers: browser,
+			body: JSON.stringify({ username: member.username, password }),
+		});
+		expect(login.status).toBe(200);
+		const session = await responseData<CookieMemberAuthView>(login);
+		expect(session.member.member_id).toBe(member.member_id);
+		const local = {
+			...browser,
+			cookie: login.headers.get("set-cookie")!.split(";")[0]!,
+			"x-kit-session-id": session.session_id,
+		};
+		expect(await readHistory(disabled, local)).toEqual(original);
+
+		const restored = await env.open({ KIT_KEYCLOAK_ENABLED: "true" });
+		reuseProviderSession();
+		const signedIn = await kitToken(restored, await env.accessToken("kc-switch-member"));
+		expect(await readHistory(restored, headers(signedIn))).toEqual(original);
 	});
 
 	it("公开配置使用指定的用户管理页地址，保留独立的登录 issuer", async () => {
