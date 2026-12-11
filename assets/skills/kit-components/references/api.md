@@ -2236,7 +2236,7 @@ export function ModelSelector({ value, onChange, modes, models, strings: strings
 | `strings` | 否 | `Partial<ModelSelectorStrings> \| undefined` |
 | `open` | 否 | `boolean \| undefined` |
 
-<!-- source-sha256: 8391eb5f6531cb2df993f63c7c7da109111f3766c426b32715d18e66c74caac3; doc-sha256: 6e5118a3ad3cb69f1fbdbb1454265159b07af5739ae90e7e95ff860bd926c798 -->
+<!-- source-sha256: 964b4765e71a983968314f7edaacee30fd102ffef2f1c18eb17bd5408d1bdfab; doc-sha256: 6e5118a3ad3cb69f1fbdbb1454265159b07af5739ae90e7e95ff860bd926c798 -->
 
 ## CascadeMenu
 

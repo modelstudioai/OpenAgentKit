@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../menu/index.tsx";
+import { Tooltip } from "../tooltip/index.tsx";
 import { builtinModels, builtinModes } from "./defaults.tsx";
 import modelSelectorStrings, { type ModelSelectorStrings } from "./strings.ts";
 
@@ -11,7 +12,7 @@ export type { ModelSelectorStrings } from "./strings.ts";
 export interface ModelSelectorOption {
 	id: string;
 	name: string;
-	/** 模式行的第二行说明；模型行不渲染。 */
+	/** 第二行说明；模式行与模型行都渲染（模型行缺省时不渲染，保持单行）。 */
 	description?: string;
 	/** 名称旁的描边小标签。 */
 	tags?: string[];
@@ -41,17 +42,25 @@ const MODEL_TILE = "grid size-8 shrink-0 place-items-center rounded-[var(--kit-r
 
 /* 描边小标签（infra .tag：20 高、1px 边框）。 */
 const OPTION_TAG =
-	"flex h-5 shrink-0 items-center rounded-[var(--kit-radius-xs)] border border-[var(--kit-border)] px-2 text-[length:var(--kit-text-meta)] text-[var(--kit-fg-muted)]";
+	"flex h-5 shrink-0 items-center rounded-[var(--kit-radius-xs)] border border-[var(--kit-border)] px-2 text-[10px] leading-5 text-[var(--kit-fg-muted)]";
 
-/* 分区标题（infra .header：padding 10 8、14 bold）。MenuContent 是 flex 列，标题与行都要
- * shrink-0，否则面板超高时被 flex-shrink 均匀压扁（行高 32px、文字叠行的回归）。 */
+/* 分区标题对齐 infra .header/.title：padding 10 8、14px/700、默认文字色。
+ * 基类 MenuLabel 自带 px-3 py-1.5，同属性同优先级时按生成顺序会被 px-3 压住，
+ * 故内边距用 ! 强制；MenuContent 是 flex 列，标题与行都要 shrink-0，否则面板超高时
+ * 被 flex-shrink 均匀压扁（行高 32px、文字叠行的回归）。 */
 const SECTION_HEADER =
-	"shrink-0 px-2 py-2.5 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-bold text-[var(--kit-fg)]";
+	"shrink-0 px-2! py-2.5! text-[length:var(--kit-text-base)]! leading-[var(--kit-leading-label)] font-bold text-[var(--kit-fg)]!";
 
 /* 行级覆盖（infra .option：padding 12 16、icon 与内容 gap 12；Tailwind v4 同属性按数值序
  * 生成，大值覆盖小值；mx-1 对齐 infra .options 容器的 0 4px——行高亮块不贴面板边。
  * MenuItem 基类的 w-full 会让 mx-1 溢出右缘，覆盖回 w-auto 走 stretch） */
 const OPTION_ROW = "mx-1 w-auto! shrink-0 gap-3 px-4 py-3";
+
+/* 选中态对齐 agent-infra 模型选择器（antd controlItemBgActive）：
+ * 行底 #f0f7ff + 名称 500；不用内置选中勾——active 仍传入以保留 aria-checked/data-active，
+ * trailing 传占位节点接管行尾，抑制勾渲染。 */
+const SELECTED_ROW_BG = "#f0f7ff";
+const NO_CHECK_SLOT = <span aria-hidden="true" className="hidden" />;
 
 const ChevronDownIcon = () => (
 	<svg
@@ -123,13 +132,16 @@ export function ModelSelector({ value, onChange, modes, models, strings: strings
 			<MenuContent
 				side="top"
 				onCloseAutoFocus={(event) => event.preventDefault()}
-				className="max-h-[45vh] w-[362px] gap-0! overscroll-contain overflow-y-auto! p-0! [--kit-radius:var(--kit-radius-control)]"
+				className="max-h-[45vh] w-[362px] gap-1! overscroll-contain overflow-y-auto! p-0! [--kit-radius:var(--kit-radius-control)]"
 			>
 				<MenuLabel className={SECTION_HEADER}>{strings.smartModes}</MenuLabel>
 				{modeOptions.map((item) => (
 					<MenuItem
 						key={item.id}
 						className={OPTION_ROW}
+						active={value === item.id}
+						trailing={NO_CHECK_SLOT}
+						style={value === item.id ? { backgroundColor: SELECTED_ROW_BG } : undefined}
 						icon={
 							<span aria-hidden="true" className={MODE_TILE}>
 								{item.icon}
@@ -165,6 +177,9 @@ export function ModelSelector({ value, onChange, modes, models, strings: strings
 					<MenuItem
 						key={item.id}
 						className={OPTION_ROW}
+						active={value === item.id}
+						trailing={NO_CHECK_SLOT}
+						style={value === item.id ? { backgroundColor: SELECTED_ROW_BG } : undefined}
 						icon={
 							<span aria-hidden="true" className={MODEL_TILE}>
 								{item.icon}
@@ -172,9 +187,19 @@ export function ModelSelector({ value, onChange, modes, models, strings: strings
 						}
 						onSelect={() => onChange(item.id)}
 					>
-						<span className="flex min-w-0 items-center gap-2">
-							<span className={nameClass(value === item.id)}>{item.name}</span>
-							{item.vision ? <span className={OPTION_TAG}>{strings.vision}</span> : null}
+						<span className="flex min-w-0 flex-1 flex-col">
+							<span className="flex min-w-0 items-center gap-2">
+								<span className={nameClass(value === item.id)}>{item.name}</span>
+								{item.vision ? <span className={OPTION_TAG}>{strings.vision}</span> : null}
+							</span>
+							{item.description ? (
+								/* tooltip 只挂在描述文字上：悬停描述行看全文，悬停条目其余区域不出气泡 */
+								<Tooltip className="block w-fit max-w-full min-w-0" content={item.description} side="top">
+									<span className="block truncate text-[length:var(--kit-text-caption)] leading-5 text-[var(--kit-fg-muted)]">
+										{item.description}
+									</span>
+								</Tooltip>
+							) : null}
 						</span>
 					</MenuItem>
 				))}

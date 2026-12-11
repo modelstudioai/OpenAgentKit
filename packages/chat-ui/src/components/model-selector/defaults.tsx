@@ -18,6 +18,8 @@ export interface BuiltinModelOption {
 	name: string;
 	vision: boolean;
 	icon: ReactNode;
+	/** 可选第二行说明；内置目录不配，传入自定义 models 时才有。 */
+	description?: string;
 }
 
 type BuiltinModeId = "auto" | "balanced" | "economy" | "performance";
