@@ -14,8 +14,11 @@ const OidcAuthConfigSchema = z.object({
 	oidc: OidcClientConfigSchema,
 });
 
-/** 当前 Kit Server 同时提供成员密码和企业登录。 */
-export const KitServerAuthConfigSchema = OidcAuthConfigSchema.extend({ passwordLogin: z.literal(true) });
+/** Kit Server 始终支持成员密码登录，企业登录按部署配置启用。 */
+export const KitServerAuthConfigSchema = z.discriminatedUnion("mode", [
+	z.object({ mode: z.literal("member"), passwordLogin: z.literal(true) }),
+	OidcAuthConfigSchema.extend({ passwordLogin: z.literal(true) }),
+]);
 
 export const AdminAuthConfigSchema = z.object({
 	mode: z.literal("oidc"),

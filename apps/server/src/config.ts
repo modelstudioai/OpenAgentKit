@@ -48,10 +48,9 @@ export interface ServerConfig {
 	database: DatabaseConfig;
 	agentAccessMode?: "prepare" | "enforced";
 	adminToken: string;
-	/** 员工端固定同时提供企业登录和成员密码登录。 */
-	readonly authMode: "oidc";
+	readonly authMode: "member" | "oidc";
 	readonly passwordLogin: true;
-	oidc: OidcConfig;
+	oidc?: OidcConfig;
 	corsOrigins: string[];
 	sessionCookie: { sameSite: "Lax" | "None"; name?: string };
 	gatewayMode: "auto" | "mock" | "sdk";
@@ -359,9 +358,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 	const corsOrigins = parseCorsOrigins(env);
 	const legacyMode = env.KIT_AUTH_MODE?.trim();
 	if (legacyMode && legacyMode !== "member" && legacyMode !== "oidc") {
-		throw new Error("KIT_AUTH_MODE 无效，员工端固定启用企业登录和密码登录");
+		throw new Error("KIT_AUTH_MODE 无效，支持的历史配置为 member 或 oidc");
 	}
-	const oidc = parseOidc(env);
+	const ssoEnabled = (env.KIT_SSO_ENABLED?.trim() || env.KIT_KEYCLOAK_ENABLED?.trim()) !== "false";
+	const oidc = ssoEnabled ? parseOidc(env) : undefined;
 	const dataDir = resolve(env.KIT_DATA_DIR?.trim() || ".data");
 	mkdirSync(dataDir, { recursive: true });
 
@@ -371,7 +371,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 		database,
 		agentAccessMode,
 		adminToken: env.ADMIN_TOKEN?.trim() || "",
-		authMode: "oidc",
+		authMode: oidc ? "oidc" : "member",
 		passwordLogin: true,
 		oidc,
 		corsOrigins,

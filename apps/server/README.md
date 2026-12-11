@@ -29,10 +29,10 @@ OpenAgentKit 服务端使用 NestJS 12.6.0 与 Express Adapter，向体验页提
 
 ```bash
 pnpm install
-pnpm dev server
+pnpm start:dev server
 ```
 
-需要生成随机 Kit 管理员令牌或接入真实百炼时，可以用 `pnpm start:dev server` 引导创建 `.env.development`。
+首次运行可按引导创建 `.env.development`、生成随机 Kit 管理员令牌和配置百炼接入。
 已有 `.env.development` 或旧 `.env` 会原样复用。`pnpm start:dev` 同时启动 Server、体验页与管理端。
 
 从仓库根目录启动已构建的服务端：
@@ -41,7 +41,8 @@ pnpm dev server
 pnpm start
 ```
 
-`pnpm start` 读取已有的 `.env.production`。在该文件或进程环境中提供 Keycloak 的 issuer、客户端 ID 和 API audience。
+`pnpm start` 读取已有的 `.env.production`。启用企业登录时，在该文件或进程环境中提供 Keycloak 的
+issuer、客户端 ID 和 API audience。关闭企业登录的生产启动须配置有效的管理员令牌。
 文件不存在时退出，不从旧 `.env` 复制，也不进入开发引导。也可以先构建再直接运行：
 
 ```bash
@@ -49,8 +50,8 @@ pnpm --filter @openagentpack/kit-server build
 node apps/server/dist/bin.js
 ```
 
-`pnpm dev`、`pnpm start:dev` 与单独的 `pnpm --filter ... dev` 都读取仓库根 `.env.development`。
-`pnpm dev` 和 filter 开发脚本在 `KIT_ENV` 不是 development 时退出。`pnpm start:dev` 由 cross-env 写成 development。
+`pnpm start:dev` 与单独的 `pnpm --filter @openagentpack/kit-server dev` 都读取仓库根 `.env.development`。
+`pnpm start:dev` 由 cross-env 设置 `KIT_ENV=development`。包级开发脚本遇到显式设置的其他模式时会退出。
 `pnpm start`、`node apps/server/dist/bin.js` 与 `pnpm --filter @openagentpack/kit-server start` 读取 `.env.production`。
 这三条生产入口不跟随壳层 `KIT_ENV`，也不复制旧 `.env`。读到的配置传给 `loadConfig`，不写回 `process.env`。
 只有入口位于仓库 `apps/server/` 时才读取模式文件，因此 checkout 里的发行包副本不会用到仓库的 `.env.production`。
@@ -81,13 +82,14 @@ node apps/server/dist/bin.js
 | `KIT_GATEWAY` | `auto` | `auto` 有凭据走 SDK、否则 mock；也可显式 `mock` / `sdk` |
 | `KIT_SESSION_COOKIE_SAME_SITE` | `lax` | 同站网页或反向代理使用默认值。跨站部署可设 `none`，须使用 HTTPS，并在 `KIT_CORS_ORIGINS` 显式登记 HTTPS 网页来源。浏览器禁用第三方 Cookie 时使用同站代理 |
 | `KIT_SESSION_COOKIE_NAME` | 按部署地址派生 | 同域多实例可分别指定名称。按 API 路径前缀限定 Cookie；需要隔离信任边界的实例部署到不同主机名 |
-| `KIT_OIDC_ISSUER` | 本地开发联动时自动设置 | 必填。Keycloak Realm issuer，形如 `https://sso.example.com/realms/kit` |
-| `KIT_OIDC_CLIENT_ID` | 本地开发联动时自动设置 | 必填。在 Keycloak 登记的 OIDC 客户端 ID |
+| `KIT_SSO_ENABLED` | `true` | 设为 `false` 时仅启用 Kit 成员密码登录，开发入口跳过 Keycloak 启动 |
+| `KIT_OIDC_ISSUER` | 本地开发联动时自动设置 | 启用企业登录时必填。Keycloak Realm issuer，形如 `https://sso.example.com/realms/kit` |
+| `KIT_OIDC_CLIENT_ID` | 本地开发联动时自动设置 | 启用企业登录时必填。在 Keycloak 登记的 OIDC 客户端 ID |
 | `KIT_OIDC_CLIENT_TYPE` | `public` | `public` 由网页使用 PKCE 换令牌，`confidential` 由 Kit 后端用客户端密钥和 PKCE 换令牌 |
 | `KIT_OIDC_CLIENT_SECRET` | 空 | 机密模式必填，由服务端环境注入 Keycloak 客户端的当前密钥 |
 | `KIT_OIDC_REDIRECT_URIS` | 空 | 机密模式必填。填写该客户端已登记的网页回调地址，逗号分隔，每项包含协议、主机、端口及路径 |
 | `KIT_OIDC_PAR_ENABLED` | `false` | 仅机密模式读取。设为 `true` 时，Kit Server 发起登录时向 Keycloak 提交 PAR |
-| `KIT_OIDC_AUDIENCE` | 本地开发联动时自动设置 | 必填。Kit API 的 access token audience，须与 Web 客户端 ID 不同 |
+| `KIT_OIDC_AUDIENCE` | 本地开发联动时自动设置 | 启用企业登录时必填。Kit API 的 access token audience，须与 Web 客户端 ID 不同 |
 | `KIT_OIDC_LEGACY_UNBINDS_REVIEWED` | `false` | 核对旧库解绑历史并确认相关企业身份已撤权后设为 `true`，恢复未绑定身份的自助入驻 |
 | `KIT_KEYCLOAK_USERS_URL` | 按 issuer 生成 | Keycloak Realm 用户管理页的完整链接，供 Console 创建用户页和成员列表的「企业登录详情」使用 |
 | `KIT_KEYCLOAK_ADMIN_API_URL` | 按 issuer 生成 | Kit Server 读取当前 Realm 用户状态和组成员关系的 Admin REST API 根地址。如管理 API 单独部署，可指定同一 Realm 的 `https://sso-admin.example.com/admin/realms/kit` |
@@ -179,8 +181,6 @@ Realm 下的 `pushed_authorization_request_endpoint`，用相同的客户端密�
 Keycloak 报客户端认证失败时，核对 Client authentication、客户端 ID、密钥及其轮换时间。
 跨域访问时，在 `KIT_CORS_ORIGINS` 中登记网页来源，并按上表配置 Cookie。
 
-Kit Server 固定同时开放企业登录和 Kit 密码登录。旧开关 `KIT_KEYCLOAK_ENABLED` 和 `KIT_OIDC_PASSWORD_LOGIN` 已退役。
-历史配置 `KIT_AUTH_MODE=member` 按 `oidc` 运行，`anonymous` 会导致启动失败。
 Console 成员列表的「绑定状态」列展示各成员在当前 Realm 的绑定情况。
 管理员可在已绑定成员的操作栏点击「解除绑定」，确认后该企业身份的 Kit 访问立即撤销。
 恢复时，管理员核实目标成员和当前 Realm 的 `sub`，调用
@@ -198,6 +198,34 @@ Console 成员列表的「绑定状态」列展示各成员在当前 Realm 的�
 员工退出结束本次 Kit 登录。再次点击「企业登录」时，即使已有 Keycloak SSO 会话也会要求重新验证。
 接入钉钉或飞书时，在 Keycloak 配置上游身份代理并将上游账号关联到已绑定的 Realm 用户，
 Kit 侧继续校验同一 issuer 和 subject。
+
+### 关闭企业登录前升级客户端
+
+Kit Server 默认同时开放企业登录和 Kit 密码登录。关闭企业登录后，`GET /api/config` 返回
+`auth.mode=member` 和 `auth.passwordLogin=true`。只接受 `auth.mode=oidc` 的旧版体验页收到 `member` 时，
+会在显示登录页前报错。这包括从 `5781203c` 构建的 React Web / H5 和独立部署的 Vue 体验页，
+以及内置这类 React `apps/web/dist` 产物的 Windows 与 macOS 桌面安装包。
+
+已有部署按以下顺序切换。
+
+1. 升级期间保持企业登录开启。升级服务端前，在实际生效的配置源设置 `KIT_SSO_ENABLED=true`，
+   覆盖同一来源遗留的 `KIT_KEYCLOAK_ENABLED=false`。仓库部署中，`.env.production` 等模式文件里的
+   非空设置优先于平台注入的值。确认升级后的 `GET /api/config` 返回 `auth.mode=oidc`。
+2. 先发布支持 `auth.mode=member` 的 React 体验页，以及实际使用的 Vue 体验页。
+   使用桌面端的员工须安装包含新版 React 体验页的桌面包。确认仍在使用的客户端均已升级后再切换服务端。
+3. 在服务端配置 `ADMIN_TOKEN` 或通过 `KIT_ADMIN_TOKENS` 提供有效的管理员令牌。保持 SSO 开启，
+   向 Console 实际连接的 Kit Server 发送 `GET /api/admin/identity`，仅用 `Authorization: Bearer <令牌>`
+   认证。确认返回 HTTP 200 且 `data.role=admin`。验证失败时保持 SSO 开启，修复令牌配置后重新验证。
+4. 验证通过后，在 `.env.development`、`.env.production` 或部署环境设置 `KIT_SSO_ENABLED=false` 并重启。
+   确认 `GET /api/config` 返回 `auth.mode=member`，再用已有 Kit 账号在升级后的体验页及桌面端验证
+   账密登录、历史会话和用量。重新打开 Console，用验证过的令牌登录并进入「成员管理」。
+
+关闭期间可省略 Keycloak 参数。生产入口在缺少有效管理员令牌时会报错退出。
+企业认证签发的 Kit 会话无法访问业务接口。
+成员、企业绑定、历史会话和用量保留。已绑定 Kit 账号的员工可用原账号密码查看已有数据。
+仅 SSO 成员在重新启用原 Realm 后可继续使用已绑定的账号。
+
+历史配置 `KIT_AUTH_MODE=member` 沿用当前开关，`anonymous` 会导致启动失败。`KIT_OIDC_PASSWORD_LOGIN` 已退役。
 
 ### Console 企业登录
 
@@ -319,7 +347,7 @@ KIT_DATABASE_URL=postgresql://kit_user:password@127.0.0.1:5432/kit
 declare remark: string | null;
 ```
 
-从仓库根目录运行 `pnpm dev server`。开发服务在启动和 Entity 文件保存后检查结构差异。上例的可空列会自动生成一个新版本并写入迁移清单，然后服务启动，在配置的开发库上应用该版本。相同结构再次保存或重启会沿用已登记的版本。新增表时，在 `src/entity/tables/index.ts` 登记实体类。
+从仓库根目录运行 `pnpm start:dev server`。开发服务在启动和 Entity 文件保存后检查结构差异。上例的可空列会自动生成一个新版本并写入迁移清单，然后服务启动，在配置的开发库上应用该版本。相同结构再次保存或重启会沿用已登记的版本。新增表时，在 `src/entity/tables/index.ts` 登记实体类。
 
 提交前审核三库的升级步骤，将 Entity、迁移清单、版本快照和需要的显式步骤一起提交。可以运行以下命令校验这些文件。
 

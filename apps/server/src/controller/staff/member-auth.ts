@@ -244,8 +244,14 @@ export class MemberAuthController {
 		return request.json({ data: { access_token: issued.sessionToken, token_type: "Bearer", expires_at, member } });
 	}
 
+	private oidcClient() {
+		const oidc = this.config.oidc;
+		if (!oidc) throw new KitError("forbidden", "当前部署未启用企业登录");
+		return oidc;
+	}
+
 	private enterpriseToken(request: KitRequest) {
-		if (this.config.oidc.clientType === "confidential")
+		if (this.oidcClient().clientType === "confidential")
 			throw new KitError("forbidden", "机密客户端须通过服务端授权码流程登录");
 		const authorization = request.header("authorization");
 		if (!authorization?.startsWith("Bearer ")) throw new KitError("unauthorized", "请先完成企业登录");
@@ -253,7 +259,8 @@ export class MemberAuthController {
 	}
 
 	private confidentialOrigin(request: KitRequest): string {
-		if (this.config.oidc.clientType !== "confidential") throw new KitError("forbidden", "当前部署未启用机密客户端登录");
+		if (this.oidcClient().clientType !== "confidential")
+			throw new KitError("forbidden", "当前部署未启用机密客户端登录");
 		return requireOidcCookieOrigin(request);
 	}
 
@@ -334,7 +341,7 @@ export class MemberAuthController {
 	})
 	async postOidcOnboarding(@KitInput() request: KitRequest<typeof postOidcOnboardingRoute>) {
 		try {
-			if (this.config.oidc.clientType === "confidential") {
+			if (this.oidcClient().clientType === "confidential") {
 				const origin = this.confidentialOrigin(request);
 				if (!("state" in request.input)) throw new KitError("invalid_request", "机密客户端绑定需要本次登录的 state");
 				const { state, ...input } = request.input;

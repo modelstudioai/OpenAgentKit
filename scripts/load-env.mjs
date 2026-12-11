@@ -1,15 +1,31 @@
 /**
- * 启动时只解析一个模式文件。旧 `.env` 只在开发命令缺文件时按原字节复制一次，之后不再打开。
+ * 启动时解析可选的 Kit 配置和一个模式文件。旧 `.env` 只在开发命令缺文件时原样复制一次。
  * 使用 node:util.parseEnv，不把解析结果写回调用方的对象，避免空字符串清掉 shell 中已有的值。
  */
 import { randomBytes } from "node:crypto";
 import { existsSync, linkSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { parseEnv } from "node:util";
 
 const MODES = ["development", "production"];
 const BAILIAN_ADDRESS_KEYS = ["BAILIAN_BASE_URL", "BAILIAN_WORKSPACE_ID"];
 const PLACEHOLDER_ADMIN_TOKEN = "change-me";
+const require = createRequire(import.meta.url);
+const DEFAULT_KIT_CONFIG = `import type { KitConfig } from "./scripts/kit-config.ts";
+
+export default {
+	defaults: {
+		provider: { gateway: "auto" },
+		auth: { sso: { enabled: true } },
+		server: { port: 8787 },
+		web: { devPort: 5173 },
+		storage: { driver: "sqlite" },
+	},
+	development: {},
+	production: {},
+} satisfies KitConfig;
+`;
 
 /** 用解析结果检查往返，避免 #、空格或引号改变凭据内容。 */
 export function encodeEnvValue(value) {
@@ -22,6 +38,10 @@ export function requestedKitEnv(env = process.env) {
 	return env.KIT_ENV?.trim() || "";
 }
 
+export function readSsoSetting(env) {
+	return env.KIT_SSO_ENABLED?.trim() || env.KIT_KEYCLOAK_ENABLED?.trim();
+}
+
 export function resolveMode(defaultMode, env = process.env) {
 	const requested = requestedKitEnv(env) || defaultMode;
 	if (!MODES.includes(requested)) {
@@ -30,14 +50,22 @@ export function resolveMode(defaultMode, env = process.env) {
 	return requested;
 }
 
+export function loadKitConfigEnv(root, mode) {
+	const filename = path.resolve(root, "kit.config.ts");
+	if (!existsSync(filename)) return {};
+	// 只有使用项目配置才加载 TypeScript，允许启动器先检查 Node 版本。
+	const { kitConfigEnv } = require("./kit-config.ts");
+	return kitConfigEnv(require(filename).default, mode);
+}
+
 /**
  * 先写同目录临时文件，再链接到目标名。链接是原子的，且目标已存在时失败。
  * 写到一半被打断时目标路径仍不存在，下次会重新发布。
  */
-export function publishNewFile(destination, contents) {
+export function publishNewFile(destination, contents, mode = 0o600) {
 	const temporary = `${destination}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
 	try {
-		writeFileSync(temporary, contents, { mode: 0o600 });
+		writeFileSync(temporary, contents, { mode });
 		try {
 			linkSync(temporary, destination);
 		} catch (error) {
@@ -47,6 +75,13 @@ export function publishNewFile(destination, contents) {
 		return true;
 	} finally {
 		rmSync(temporary, { force: true });
+	}
+}
+
+export function ensureKitConfig(root) {
+	const filename = path.join(root, "kit.config.ts");
+	if (!existsSync(filename) && publishNewFile(filename, DEFAULT_KIT_CONFIG, 0o644)) {
+		console.log("[env] 已生成 kit.config.ts。");
 	}
 }
 
@@ -107,6 +142,7 @@ export function loadLocalEnv({
 	pathApi = path,
 }) {
 	const mode = resolveMode(defaultMode, source);
+	const project = loadKitConfigEnv(root, mode);
 	const created = migrate ? migrateLegacyEnv(root) : [];
 	const filename = `.env.${mode}`;
 	const file = path.join(root, filename);
@@ -114,7 +150,18 @@ export function loadLocalEnv({
 	const local = present ? parseEnv(readFileSync(file, "utf8")) : {};
 	// 模式由启动器选定。文件里的 KIT_ENV 不参与覆盖，避免子进程和实际读取的文件不一致。
 	delete local.KIT_ENV;
+	// 项目字段只接受非空的模式文件和平台覆盖。
+	const projectDefaults = Object.entries(project);
+	for (const [key] of projectDefaults) {
+		if (!local[key]?.trim()) delete local[key];
+	}
 	const { env, overridden } = applyLocalEnv(source, local);
+	for (const [key, value] of projectDefaults) {
+		if (!env[key]?.trim()) env[key] = value;
+	}
+	// 按来源选开关，避免项目默认值盖掉旧 env 中的开关，或 shell 新键盖掉模式文件的旧键。
+	const sso = readSsoSetting(local) || readSsoSetting(source) || project.KIT_SSO_ENABLED;
+	if (sso) env.KIT_SSO_ENABLED = sso;
 	resolveRepoPaths(root, env, pathApi);
 	// 子进程靠这个值区分开发与生产。文件里的同名项不能改掉本次已经选定的模式。
 	env.KIT_ENV = mode;
@@ -142,7 +189,7 @@ export function loadProductionEnv({ root, env: source, log = console.log, pathAp
 }
 
 /**
- * 一次性命令读取所选模式文件。不复制旧 .env，也不修改调用方对象。
+ * 一次性命令读取 Kit 配置及所选模式文件。不复制旧 .env，也不修改调用方对象。
  * 未设置 KIT_ENV 时读取 development。
  */
 export function loadModeFile({ root, env: source = process.env, log = () => {} } = {}) {

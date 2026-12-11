@@ -34,6 +34,14 @@ export function restoreOidcReturnLocation() {
 	}
 }
 
+/** 部署已关闭企业登录时，清理尚未消费的公开客户端回调。 */
+export function discardKeycloakCallback() {
+	if (!isCallback()) return;
+	const url = new URL(window.location.href);
+	url.hash = "";
+	window.history.replaceState(window.history.state, "", url);
+}
+
 export function createKeycloakSession(config: OidcClientConfig): MemberOidcSession {
 	const issuer = new URL(config.issuer);
 	const realmPath = issuer.pathname.match(/^(.*)\/realms\/([A-Za-z0-9._-]+)$/);

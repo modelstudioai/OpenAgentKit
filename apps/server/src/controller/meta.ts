@@ -116,15 +116,17 @@ export class MetaController {
 		const auth = KitServerAuthConfigSchema.parse({
 			mode: authMode,
 			passwordLogin,
-			oidc: {
-				issuer: oidc.issuer,
-				clientId: oidc.clientId,
-				adminUsersUrl: oidc.adminUsersUrl,
-				...(oidc.clientType === "confidential" ? { clientType: oidc.clientType } : {}),
-			},
+			...(oidc && {
+				oidc: {
+					issuer: oidc.issuer,
+					clientId: oidc.clientId,
+					adminUsersUrl: oidc.adminUsersUrl,
+					...(oidc.clientType === "confidential" ? { clientType: oidc.clientType } : {}),
+				},
+			}),
 		});
 		const branding = await this.brandingService.publicView();
-		const groups = oidc.clientType === "confidential" ? oidc.groups : undefined;
+		const groups = oidc?.clientType === "confidential" ? oidc.groups : undefined;
 		return request.json(
 			{
 				data: {

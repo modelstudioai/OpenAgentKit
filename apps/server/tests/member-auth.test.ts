@@ -124,12 +124,13 @@ describe("本地成员认证", () => {
 	it("默认要求登录；管理员创建后可登录、刷新恢复并保持跨设备会话归属；退出仅撤销当前凭据", async () => {
 		const { app, services, db, config, dataDir } = await makeApp();
 		expect(config.authMode).toBe("oidc");
+		expect(config.oidc).toBeDefined();
 		expect((await app.request("/api/kit/agents")).status).toBe(401);
 		const publicConfig = (await (await app.request("/api/config")).json()) as { data: { auth: unknown } };
 		expect(publicConfig.data.auth).toMatchObject({
 			mode: "oidc",
 			passwordLogin: true,
-			oidc: { issuer: config.oidc.issuer },
+			oidc: { issuer: config.oidc?.issuer },
 		});
 		await seedMember(app);
 		const first = await login(app, " ALICE ");

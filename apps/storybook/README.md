@@ -20,13 +20,13 @@ OpenAgentKit 的官方文档站与组件展示站，使用 Next.js + Fumadocs �
 
 ```bash
 pnpm install
-pnpm dev storybook             # http://localhost:3000
+pnpm start:dev storybook       # http://localhost:3000
 ```
 
 或启动完整环境：
 
 ```bash
-pnpm dev                  # server + web + console + storybook
+pnpm start:dev server web console storybook
 ```
 
 单独构建并静态托管：

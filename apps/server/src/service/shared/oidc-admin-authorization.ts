@@ -19,7 +19,7 @@ export class OidcAdminAuthorizationService {
 	/** 使用同一 Client 的只读服务账号检查当前 Realm 用户和完整 Group 路径。 */
 	async verify(subject: string): Promise<string | undefined> {
 		const { oidc } = this.config;
-		if (oidc.clientType !== "confidential" || !oidc.groups || subject === "." || subject === "..") return;
+		if (oidc?.clientType !== "confidential" || !oidc.groups || subject === "." || subject === "..") return;
 		const { issuer, clientId, clientSecret, adminApiUrl, groups } = oidc;
 		const expiresAt = new Date(Date.now() + authorizationWindowMs).toISOString();
 		const signal = AbortSignal.timeout(5_000);

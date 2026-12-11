@@ -1,10 +1,13 @@
 # 配置文件
 
 模板是 [`.env.example`](../.env.example)，启动和打包都不读它。真实文件不提交。
-开发命令只读 `.env.development`：`pnpm dev`、`pnpm start:dev`、桌面开发窗口。`pnpm start:dev` 在文件不存在时会生成。
+开发环境文件是 `.env.development`。`pnpm start:dev` 在没有现有配置时引导生成该文件，桌面开发窗口也读取它。
 生产命令只读 `.env.production`：`pnpm start`、服务端生产入口、桌面安装包构建。这份文件需要从模板复制，不会自动生成。
 文件里的非空值覆盖 shell 同名变量。桌面壳不读 `KIT_PUBLIC_BASE_URL`。
-员工端同时提供 Kit 成员密码登录和 Keycloak 企业登录。独立运行 Kit Server 时，`KIT_OIDC_ISSUER`、`KIT_OIDC_CLIENT_ID` 和 `KIT_OIDC_AUDIENCE` 必须一起配置。macOS / Linux 开发入口在这三项为空时准备本地 Keycloak。
+员工端默认同时提供 Kit 成员密码和 Keycloak 企业登录。启用企业登录的独立服务须同时配置
+`KIT_OIDC_ISSUER`、`KIT_OIDC_CLIENT_ID` 和 `KIT_OIDC_AUDIENCE`，macOS / Linux 开发入口可准备本地 Keycloak。
+设置 `KIT_SSO_ENABLED=false` 后，Kit 只接受成员密码登录，可省略 Keycloak 配置。
+旧变量 `KIT_KEYCLOAK_ENABLED` 继续有效。同一环境文件或同一组注入变量中，非空的 `KIT_SSO_ENABLED` 优先。
 
 | key | 默认项 | 是否必填 | 描述 |
 | --- | --- | --- | --- |
@@ -17,9 +20,10 @@
 | `KIT_DATABASE_URL` | 空 | 使用 MySQL 或 PostgreSQL 时必填 | 数据库连接地址 |
 | `ADMIN_TOKEN` | 空 | 管理端登录需要有效值 | 开发引导写入随机令牌。生产可留空，改用平台注入。生产入口拒绝 `change-me` |
 | `KIT_WEB_DEV_PORT` | `5173` | 否 | 本地体验页端口。桌面开发窗口打开这个地址 |
-| `KIT_OIDC_ISSUER` | 空 | 独立运行时与后两项一起必填 | Realm issuer，例如 `https://sso.example.com/realms/kit`。本地回环地址可以是 HTTP |
-| `KIT_OIDC_CLIENT_ID` | 空 | 独立运行时与前后两项一起必填 | Web 的公开 OIDC 客户端 ID |
-| `KIT_OIDC_AUDIENCE` | 空 | 独立运行时与前两项一起必填 | access token audience，须与客户端 ID 不同 |
+| `KIT_SSO_ENABLED` | `true` | 否 | `false` 时停用企业登录，开发入口跳过本地 Keycloak |
+| `KIT_OIDC_ISSUER` | 空 | 启用企业登录的独立服务与后两项一起必填 | Realm issuer，例如 `https://sso.example.com/realms/kit`。本地回环地址可以是 HTTP |
+| `KIT_OIDC_CLIENT_ID` | 空 | 启用企业登录的独立服务与前后两项一起必填 | OIDC 客户端 ID |
+| `KIT_OIDC_AUDIENCE` | 空 | 启用企业登录的独立服务与前两项一起必填 | access token audience，须与客户端 ID 不同 |
 | `KIT_KEYCLOAK_USERS_URL` | 按 issuer 生成 | 否 | Console 打开的用户管理页。含 `#` 时加引号 |
 | `KIT_KEYCLOAK_HOME` | 按需下载 | 否 | 已解压的 Keycloak 目录。相对路径相对仓库根 |
 | `KIT_KEYCLOAK_JAVA_HOME` | 优先本机 Java | 否 | 指定 Java。没有兼容 Java 时下载 Temurin 21 |
