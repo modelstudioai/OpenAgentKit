@@ -2,27 +2,54 @@ import { useAgentCatalog, useAgentResources } from "@openagentkit/sdk/agents/hoo
 import type { MemberAuthController } from "@openagentkit/sdk/auth";
 import type { ChatSnapshot } from "@openagentkit/sdk/chat";
 import { type UseChatResult, useComposer } from "@openagentkit/sdk/chat/hooks";
-import { useAttachments } from "@openagentkit/sdk/files/hooks";
 import { useIsMobile } from "@openagentkit/sdk/hooks";
 import type { AgentSummary, SessionDetail, SessionSummary } from "@openagentkit/sdk/protocol";
+import { KitError } from "@openagentkit/sdk/protocol";
 import { useKitClient } from "@openagentkit/sdk/providers/kit/react";
-import type { PendingSessionAction, SessionAction } from "@openagentkit/sdk/sessions";
+import type { PendingSessionAction } from "@openagentkit/sdk/sessions";
 import { type QuotaExceededDetails, readQuotaExceeded } from "@openagentkit/sdk/usage";
-import { type AttachmentItem, ConfirmDialog, EmptyState, ErrorState, Toast } from "@openagentpack/kit-chat-ui";
+import {
+	AsidePanel,
+	Chat,
+	ConfirmDialog,
+	EmptyState,
+	ErrorState,
+	MessageHeader,
+	MessageListSkeleton,
+	message,
+	NotificationViewport,
+	Prompts,
+	ToolApprovalGroup,
+	useNotifications,
+} from "@openagentpack/kit-chat-ui";
 import type { TFunction } from "i18next";
-import { type ComponentProps, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	type ComponentProps,
+	type Dispatch,
+	type ReactNode,
+	type SetStateAction,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { MemberAuthGate, type MemberExperienceProps } from "./features/auth/member-auth-gate.tsx";
 import { AsidePanelSections } from "./features/chat/aside-panel.tsx";
-import { ExperienceChatHeader } from "./features/chat/experience-chat-header.tsx";
-import { ExperienceConversation } from "./features/chat/experience-conversation.tsx";
+import { stagedAttachmentItems } from "./features/chat/attachment-items.ts";
+import { ExperienceSender } from "./features/chat/experience-sender.tsx";
+import { HtmlPreviewSlot } from "./features/chat/html-preview-panel.tsx";
+import { PreviewSplit } from "./features/chat/preview-resize-handle.tsx";
 import { isConversationAccessError, useConversationAccess } from "./features/chat/use-conversation-access.ts";
 import { useConversationArtifacts } from "./features/chat/use-conversation-artifacts.ts";
+import { useDraftAttachments } from "./features/chat/use-draft-attachments.ts";
 import { ExperienceLayout } from "./features/layout/experience-layout.tsx";
-import { NewChatRecent } from "./features/new-chat/new-chat-view.tsx";
+import { NewChatView } from "./features/new-chat/new-chat-view.tsx";
 import { PlazaView } from "./features/plaza/plaza-view.tsx";
 import { QuotaBanner } from "./features/usage/quota-banner.tsx";
 import { UsageView } from "./features/usage/usage-view.tsx";
+import { AGENT_AVATARS } from "./lib/agent-avatars.ts";
 import { type Branding, DEFAULT_BRAND_PRODUCT_NAME } from "./lib/branding.ts";
 import {
 	createTurnCompletionTracker,
@@ -132,32 +159,20 @@ function chatHeaderTitle({
 		: (agent?.display_name ?? t("newSession"));
 }
 
-/** 输入框附件行投影：暂存（含扫描态）/失败/上传中三类来源统一成 AttachmentItem。 */
-function stagedAttachmentItems({
-	files,
-	failures,
-	pending,
-	t,
-}: Pick<ReturnType<typeof useAttachments>, "files" | "failures" | "pending"> & {
-	t: TFunction<"chat">;
-}): AttachmentItem[] {
-	return [
-		...files.map((file) => ({
-			uid: file.file_id,
-			name: file.filename,
-			size: file.size,
-			status: file.timedOut ? ("error" as const) : ("done" as const),
-			description: file.available ? undefined : file.timedOut ? t("attachment.scanTimeout") : t("attachment.scanning"),
-		})),
-		...failures.map((file) => ({
-			uid: file.uid,
-			name: file.name,
-			size: file.size,
-			status: "error" as const,
-			description: file.message,
-		})),
-		...pending.map((file) => ({ uid: file.uid, name: file.name, size: file.size, status: "uploading" as const })),
-	];
+/** 新聊天页「发送才进会话」的交接载荷：选中的 Agent、首条消息文本与 /name 技能标记清单。 */
+interface PendingFirstMessage {
+	agentSlug: string;
+	text: string;
+	skills?: string[];
+}
+
+/** 助手消息头部时间（模型体验稿 HH:mm）；无效或缺失时间返回空串，MessageHeader 不渲染时间位。 */
+function headerTime(createdAt: string | undefined): string {
+	if (!createdAt) return "";
+	const date = new Date(createdAt);
+	if (Number.isNaN(date.getTime())) return "";
+	const pad = (value: number) => String(value).padStart(2, "0");
+	return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 type ChatGate = "loading" | "error" | "delisted" | "empty" | "ready";
@@ -221,16 +236,14 @@ function chatDirectoryFallback(
 	copy: {
 		error: string | null;
 		onRetry: () => void;
-		loading: string;
 		delisted: string;
-		emptyTitle: string;
-		emptyHint: string;
 	},
 ): ReactNode | null {
 	if (gate === "loading")
 		return (
+			/* 目录未回时给聊天区骨架：与进入会话后的历史回放骨架同形，不再出整页「加载中」。 */
 			<ExperienceLayout {...shell}>
-				<EmptyState title={copy.loading} loading />
+				<ChatAreaSkeleton />
 			</ExperienceLayout>
 		);
 	if (gate === "error")
@@ -241,27 +254,33 @@ function chatDirectoryFallback(
 				</div>
 			</ExperienceLayout>
 		);
-	if (gate === "delisted" || gate === "empty")
+	if (gate === "delisted")
 		return (
 			<ExperienceLayout {...shell}>
-				{gate === "delisted" ? (
-					<EmptyState title={copy.delisted} />
-				) : (
-					<EmptyState title={copy.emptyTitle} hint={copy.emptyHint} />
-				)}
+				<EmptyState title={copy.delisted} />
 			</ExperienceLayout>
 		);
 	return null;
 }
 
-function sessionAccessFallback(
-	shell: Omit<ComponentProps<typeof ExperienceLayout>, "children">,
-	error: string | null,
-	loading: string,
-) {
+/** 聊天区骨架：复用 MessageList 的阅读列宽（max-w）+ 左右内边距，目录/会话详情未回时占位不跳版。 */
+function ChatAreaSkeleton() {
+	return (
+		<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+			<div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 md:px-2.5">
+				<div className="mx-auto flex min-h-full w-full min-w-0 max-w-[var(--kit-chat-width)] flex-col gap-8 pt-6 pb-[var(--kit-dock-clearance)] md:pt-8">
+					<MessageListSkeleton />
+				</div>
+			</div>
+		</div>
+	);
+}
+
+/** 会话不可读（权限被撤销或详情返回 404/403）：整页空态。 */
+function sessionAccessFallback(shell: Omit<ComponentProps<typeof ExperienceLayout>, "children">, error: string) {
 	return (
 		<ExperienceLayout {...shell}>
-			{error ? <EmptyState title={error} /> : <EmptyState title={loading} loading />}
+			<EmptyState title={error} />
 		</ExperienceLayout>
 	);
 }
@@ -275,21 +294,35 @@ function ChatView({
 	directory,
 	agents,
 	agentsLoading,
+	agentsLoaded,
 	agentsError,
 	reloadAgents,
+	attachments,
+	draft,
+	setDraft,
+	pendingFirstMessage,
+	onConsumePendingFirstMessage,
 	dialogs,
 	branding,
 	...account
 }: {
 	navigate: NavigateFn;
-	/** 路由深链的 agent slug（?agent=）与会话 id（?session=）；切换即重订阅。 */
+	/** 路由深链的 agent slug（/chat/<slug> 段）与会话 id（末段）；切换即重订阅。 */
 	agentSlug: string | null;
 	sessionId: string | null;
 	directory: SessionDirectory;
 	agents: AgentSummary[];
 	agentsLoading: boolean;
+	/** 目录是否已完成首轮加载（持久的 query 快照，跨视图重挂载不重置）。 */
+	agentsLoaded: boolean;
 	agentsError: string | null;
 	reloadAgents: () => void;
+	attachments: ReturnType<typeof useDraftAttachments>;
+	draft: string;
+	setDraft: Dispatch<SetStateAction<string>>;
+	/** 新任务提交后只自动发送一次，草稿由 Shell 持有。 */
+	pendingFirstMessage: PendingFirstMessage | null;
+	onConsumePendingFirstMessage: () => void;
 	/** 目录动作确认弹窗（Shell 持有一份，跨视图共用）。 */
 	dialogs: ReactNode;
 	branding: Branding;
@@ -299,7 +332,9 @@ function ChatView({
 	const host = useMemo(resolveHostCapabilities, []);
 	const { sessions, reload: reloadSessions } = directory;
 	const [draftScope, setDraftScope] = useState(0);
-	const [sendError, setSendError] = useState<string | null>(null);
+	// 接口报错统一走右上角通知卡（对齐 bailian-web），不再用页面横幅；配额耗尽（403 quota_exceeded）
+	// 例外：它是可恢复的持续状态，保留 QuotaBanner + 禁用输入。
+	const { notifications, push, dismiss } = useNotifications();
 	// 发送请求在途（含新建会话）：列表尾「发送中…」指示的数据源，回合开始后由 turnRunning 接管。
 	// 配额耗尽（403 quota_exceeded）不与普通发送错误混在一起：它要出横幅 + 禁用输入，而不是一行红字
 	const [quotaError, setQuotaError] = useState<QuotaExceededDetails | null>(null);
@@ -312,6 +347,14 @@ function ChatView({
 		agentsLoading,
 		reloadAgents,
 	);
+	// 目录首轮请求尚未发出（query 初始 loading=false）也按加载处理，避免首帧误判「暂无可用 Agent」。
+	const [agentsRequested, setAgentsRequested] = useState(false);
+	useEffect(() => {
+		if (agentsLoading || agentsError || agents.length > 0) setAgentsRequested(true);
+	}, [agentsLoading, agentsError, agents.length]);
+	// 首轮之外的目录刷新（窗口聚焦等）不再触发整页骨架，已有空/就绪状态保持不变。
+	const catalogLoading = (agentsLoading && !agentsLoaded) || (!agentsRequested && !agentsError && agents.length === 0);
+	// 会话访问：详情 / 历史只读 / 权限撤销由 hook 统一裁定；发送与审批只在 canExecute 时可用。
 	const {
 		chat,
 		detail: sessionDetail,
@@ -330,7 +373,13 @@ function ChatView({
 		reloadAgents,
 		reloadSessions,
 	});
+	// 历史只读会话（Agent 已不可见）仍可回看消息：不绑定 Agent，只保留会话流。
 	const agent = historyOnly ? null : listedAgent;
+	// 消息头部头像与新聊天页选择器同源：内置吉祥物按目录顺序轮训分配，缺失回落第 1 张默认形象。
+	const agentAvatar = useMemo(() => {
+		const index = agent ? agents.findIndex((item) => item.slug === agent.slug) : -1;
+		return AGENT_AVATARS[(index >= 0 ? index : 0) % AGENT_AVATARS.length];
+	}, [agents, agent]);
 	// 切换会话的历史回放与断线重连期间（未 connected 且暂无消息）内容区显示加载态，而不是误显示新会话欢迎页。
 	// 重连中保留的旧错误不算硬错误（isSessionUnavailable），否则会退化成欢迎页。
 	const sessionLoading = isSessionReplayLoading(
@@ -349,9 +398,9 @@ function ChatView({
 		chat,
 		title: t("notification.completedTitle", { name: agent?.display_name ?? branding.productName }),
 		body: t("notification.completedBody"),
-		icon: branding.logoUrl,
+		...(branding.logoUrl ? { icon: branding.logoUrl } : {}),
 	});
-	// 会话切换或回到新会话态时重置输入框草稿；首次建会话（null→id）不清，发送失败后草稿仍可重试。
+	// 切换已有会话时重置 Sender 的局部选区与候选面板，草稿由 Shell 按目标清理。
 	const lastSessionRef = useRef<string | null>(null);
 	useEffect(() => {
 		if (lastSessionRef.current !== null) setDraftScope((value) => value + 1);
@@ -363,16 +412,10 @@ function ChatView({
 		failures: failedFiles,
 		processing: scanningFiles,
 		upload,
+		pickFiles,
 		remove: removeStagedFile,
 		consume: consumeStagedFiles,
-	} = useAttachments({ client });
-	const pickAndUpload = useCallback(
-		async (accept?: string) => {
-			const files = await host.pickFiles?.({ multiple: true, accept });
-			if (files?.length) await upload(files);
-		},
-		[host, upload],
-	);
+	} = attachments;
 
 	// Agent 资源一次拉取两处用：输入框技能选择（面板关闭时也要可用）与资源面板分区。
 	const resources = useAgentResources(agent?.slug ?? null);
@@ -386,6 +429,17 @@ function ChatView({
 			})),
 		[resources],
 	);
+	/** MCP 选择清单：与技能同款投影，"/" 候选共用，选中插 @name 意图标记。 */
+	const senderMcpServers = useMemo(
+		() =>
+			(resources?.mcp_servers ?? []).map(({ name, description }) => ({
+				name,
+				...(description ? { description } : {}),
+			})),
+		[resources],
+	);
+	/* 开场示例（去重）：没有示例时不展示「选择下面任一示例…」的引导文案。 */
+	const suggestedPrompts = useMemo(() => [...new Set(agent?.suggested_prompts ?? [])], [agent]);
 	const activeSession = useMemo(
 		() =>
 			sessions.find((session) => session.session_id === sessionId) ??
@@ -393,21 +447,33 @@ function ChatView({
 			null,
 		[sessions, sessionId, directory.recent.sessions],
 	);
-	const headerTitle = chatHeaderTitle({ activeSession, sessionDetail, sessionId, agent, t });
+	const _headerTitle = chatHeaderTitle({ activeSession, sessionDetail, sessionId, agent, t });
 
-	/** 发送失败分流：配额耗尽 → 横幅 + 禁用输入；其余 → 原有 sendError 文案。 */
+	/** 通知卡文案分层（对齐 bailian-web）：title 固定短文案，服务端业务原因放描述；
+	 * internal 是技术噪音（兜底 500），不上屏。 */
+	const pushSendError = useCallback(
+		(title: string, error: unknown) => {
+			push({
+				title,
+				description:
+					error instanceof KitError && error.code !== "internal" && error.message ? error.message : undefined,
+			});
+		},
+		[push],
+	);
+
+	/** 发送失败分流：配额耗尽 → QuotaBanner + 禁用输入；其余 → 通知卡。 */
 	const handleComposerError = useCallback(
 		(error: unknown) => {
 			const exceeded = readQuotaExceeded(error);
 			if (exceeded) {
 				setQuotaError(exceeded);
-				setSendError(null);
 				return;
 			}
 			if (isConversationAccessError(error)) refreshAccess();
-			setSendError(t("errors.sendFailed", { message: error instanceof Error ? error.message : String(error) }));
+			pushSendError(t("errors.sendFailed"), error);
 		},
-		[t, refreshAccess],
+		[pushSendError, refreshAccess, t],
 	);
 
 	const composer = useComposer({
@@ -419,7 +485,7 @@ function ChatView({
 		send: chat.send,
 		onSessionCreated: (id) => {
 			// 新会话立刻写进地址（replace）并刷新目录，侧栏分组随之出现。
-			navigate({ view: "chat", session: id }, { replace: true });
+			if (agent) attachments.continueInChat(agent.slug, id);
 			reloadSessions();
 		},
 	});
@@ -431,7 +497,7 @@ function ChatView({
 			// 在发送这一用户手势内申请权限；浏览器不支持或已拒绝时静默跳过。
 			void requestCompletionNotificationPermission();
 			try {
-				await composer.send(text, skills);
+				await composer.send(text.trim(), skills);
 				directory.refreshStatuses();
 				return true;
 			} catch (error) {
@@ -441,34 +507,50 @@ function ChatView({
 		},
 		[composer.send, directory.refreshStatuses, handleComposerError, canExecute],
 	);
-	const {
-		artifacts,
-		open: openArtifact,
-		download: downloadArtifact,
-	} = useConversationArtifacts({
+	const sendDraft = useCallback(
+		async (text: string, skills?: string[]) => {
+			if (await sendViaComposer(text, skills)) setDraft((current) => (current === text ? "" : current));
+		},
+		[sendViaComposer, setDraft],
+	);
+	// 首条消息的自动发送信号只消费一次。回执成功后按最新草稿决定是否清空。
+	const attemptedFirstMessage = useRef<PendingFirstMessage | null>(null);
+	useEffect(() => {
+		const pending = pendingFirstMessage;
+		if (!pending || attemptedFirstMessage.current === pending) return;
+		if (pending.agentSlug !== agentSlug || sessionId !== null || agent === null) return;
+		attemptedFirstMessage.current = pending;
+		onConsumePendingFirstMessage();
+		void sendDraft(pending.text, pending.skills);
+	}, [pendingFirstMessage, onConsumePendingFirstMessage, agentSlug, sessionId, agent, sendDraft]);
+	const { preview, artifacts, open, download } = useConversationArtifacts({
 		client,
 		sessionId: readableSessionId,
 		running: chat.turnRunning,
 		delivered: chat.artifacts,
 		host,
-		onError: setSendError,
 	});
+	const openArtifact = useCallback(
+		(id: string, contentType?: string) =>
+			open(id, contentType).catch((error: unknown) => pushSendError(t("errors.previewFailed"), error)),
+		[open, pushSendError, t],
+	);
+	const downloadArtifact = useCallback(
+		(id: string) => download(id).catch((error: unknown) => pushSendError(t("errors.downloadFailed"), error)),
+		[download, pushSendError, t],
+	);
 
-	/** 资源面板：桌面为页头之下的停靠右列（Layout 注入微表面），直接以 Agent 信息开始；
-	 * 移动端覆盖层保留标题行与关闭按钮。分区（Agent 信息 / 记忆库 / 会话产物）用 details + .kit-collapse
-	 * 折叠，默认展开；「会话产物」消费 chat.artifacts 紧凑文件行，点击预览、行尾按钮直接下载
-	 * （与消息内 ArtifactCard 同一取数链路），无产物时保留空态占位；skills/MCP 需数据面支持（另行立项），不先上占位。 */
+	/** 资源面板：桌面为内容区容器内的圆角卡片右列（Layout 提供卡片壳与右上常驻开关，标题行
+	 * 不注入关闭按钮），移动端保留全屏覆盖层标题行。卡内间距（内边距 16、标题行 32/16-500、
+	 * 分区 12/8、分区间 gap 12 + 9px 虚线、行高 36/6-12）统一由 AsidePanel 家族提供，业务侧
+	 * 只组装分区内容（设计稿 68:28061）。分区
+	 * （Agent 信息 / 记忆库 / 会话产物）用
+	 * details + .kit-collapse 折叠，默认展开；「会话产物」消费 chat.artifacts 紧凑文件行，
+	 * 点击预览、行尾按钮直接下载（与消息内 ArtifactCard 同一取数链路），无产物时保留空态占位；
+	 * skills/MCP 需数据面支持（另行立项），不先上占位。 */
 	const renderAsidePanel = ({ closeButton }: { closeButton: ReactNode }) => (
-		<div className="flex min-h-0 flex-1 flex-col">
-			{closeButton ? (
-				<div className="flex min-h-14 shrink-0 items-center gap-2 border-b border-[var(--kit-border-subtle)] px-4">
-					<span className="min-w-0 flex-1 truncate text-[length:var(--kit-text-label)] font-medium">
-						{t("header.asideTrigger")}
-					</span>
-					{closeButton}
-				</div>
-			) : null}
-			<div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:py-5">
+		<AsidePanel title={t("header.asideTrigger")} closeButton={closeButton}>
+			{agent ? (
 				<AsidePanelSections
 					agent={agent}
 					resources={resources}
@@ -478,8 +560,8 @@ function ChatView({
 					onArtifactOpen={(fileId, contentType) => void openArtifact(fileId, contentType)}
 					onArtifactDownload={(fileId) => void downloadArtifact(fileId)}
 				/>
-			</div>
-		</div>
+			) : null}
+		</AsidePanel>
 	);
 
 	const shellProps = {
@@ -495,7 +577,7 @@ function ChatView({
 	};
 	const gate = resolveChatGate({
 		waiting: waitingForAgent,
-		loading: agentsLoading,
+		loading: catalogLoading,
 		error: agentsError,
 		count: agents.length,
 		agentSlug,
@@ -504,14 +586,41 @@ function ChatView({
 	const fallback = chatDirectoryFallback(gate, shellProps, {
 		error: agentsError,
 		onRetry: reloadAgents,
-		loading: t("common:loading"),
 		delisted: t("layout:errors.agentDelisted"),
-		emptyTitle: t("noAgents.title"),
-		emptyHint: t("noAgents.hint"),
 	});
-	if (sessionId && !readableSessionId)
-		return sessionAccessFallback(shellProps, revoked ? t("access.unavailable") : detailError, t("common:loading"));
-	if (!sessionId && fallback) return fallback;
+	// 会话权限被撤销：整页空态，避免把不可读内容渲染成新会话欢迎页。
+	if (sessionId && !readableSessionId) {
+		if (revoked || detailError)
+			return sessionAccessFallback(
+				shellProps,
+				revoked ? t("access.unavailable") : (detailError ?? t("access.unavailable")),
+			);
+		// 权限详情未回：先出会话骨架（与历史回放同形），不再闪整页「加载中」。
+		return (
+			<ExperienceLayout {...shellProps}>
+				<ChatAreaSkeleton />
+			</ExperienceLayout>
+		);
+	}
+	// 没有可用 Agent：与新建任务页同构（问候 + Sender 都在），仅提示文案不同。
+	if (!sessionId && gate === "empty")
+		return (
+			<ExperienceLayout {...shellProps}>
+				<NewChatView
+					agents={agents}
+					agentsLoading={false}
+					agentsLoaded={agentsLoaded}
+					agentsError={null}
+					reloadAgents={reloadAgents}
+					attachments={attachments}
+					draft={draft}
+					onDraftChange={setDraft}
+					onSend={() => undefined}
+				/>
+			</ExperienceLayout>
+		);
+	// 无会话时才用目录空态兜底；带会话的历史只读页面继续渲染消息流。
+	if (!sessionId && (fallback || agent === null)) return fallback;
 
 	const attachmentItems = stagedAttachmentItems({
 		files: stagedFiles,
@@ -531,17 +640,6 @@ function ChatView({
 			asideOpen={asideOpen}
 			asideLabel={t("header.asideLabel")}
 			onAsideOpenChange={setAsideOpen}
-			header={(menuToggle) => (
-				<ExperienceChatHeader
-					menuToggle={menuToggle}
-					title={headerTitle}
-					historyOnly={historyOnly}
-					chat={chat}
-					asideOpen={asideOpen}
-					onBack={() => navigate({ view: "plaza" })}
-					onToggleAside={() => setAsideOpen((value) => !value)}
-				/>
-			)}
 		>
 			{quotaError && (
 				<QuotaBanner
@@ -550,71 +648,126 @@ function ChatView({
 					onOpenUsage={() => navigate({ view: "usage" })}
 				/>
 			)}
-			{sendError ? (
-				// 紧凑可关闭横幅：发送/下载/重命名等一次性失败提示不该是常驻大卡（对照 QuotaBanner 形态）。
-				<div
-					role="alert"
-					className="mx-4 mt-3 flex min-w-0 shrink-0 items-start gap-2.5 rounded-[var(--kit-radius)] border border-[var(--kit-danger)]/40 bg-[var(--kit-surface)] p-3 text-[length:var(--kit-text-caption)] leading-relaxed [overflow-wrap:anywhere]"
+			<NotificationViewport notifications={notifications} onDismiss={dismiss} />
+			{/* 预览分栏：拖过分割线后对话区改显式宽度（向左拖 = 预览加宽），未拖动时两侧 flex-1；
+			    夹取对齐稿——对话区最小 354px、上限为窗口宽的 0.72，每次打开预览回到默认比例。
+			    移动端预览整屏覆盖，分割线不渲染。 */}
+			<div className="flex min-h-0 min-w-0 flex-1">
+				<PreviewSplit
+					hasPreview={preview.state !== null}
+					fullscreen={preview.fullscreen}
+					ariaLabel={t("htmlPreview.resize")}
 				>
-					<svg
-						aria-hidden="true"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						strokeWidth="1.5"
-						strokeLinecap="round"
-						className="mt-0.5 size-4 shrink-0 text-[var(--kit-danger)]"
-					>
-						<circle cx="12" cy="12" r="9" />
-						<path d="M12 7v6m0 4h.01" />
-					</svg>
-					<p className="min-w-0 flex-1 text-[var(--kit-danger)]">{sendError}</p>
-					<button
-						type="button"
-						aria-label={t("header.closeError")}
-						onClick={() => setSendError(null)}
-						className="grid size-6 shrink-0 place-items-center rounded-[var(--kit-radius-xs)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
-					>
-						<svg
-							aria-hidden="true"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							strokeWidth="1.5"
-							strokeLinecap="round"
-							className="size-3.5"
-						>
-							<path d="M6 6l12 12M18 6L6 18" />
-						</svg>
-					</button>
-				</div>
-			) : null}
-			<ExperienceConversation
-				chat={chat}
-				agent={agent}
-				sessionId={sessionId}
-				sessionLoading={sessionLoading}
-				readOnly={readOnly}
-				historyOnly={historyOnly}
-				delivering={delivering}
-				draftScope={draftScope}
-				sender={{
-					items: attachmentItems,
-					skills: senderSkills,
-					turnRunning: chat.turnRunning,
-					canSend: sessionId === null || chat.canSend,
-					disabled: pendingFiles.length > 0 || quotaError !== null,
-					processing: scanningFiles,
-					onPickFile: (accept) => void pickAndUpload(accept),
-					onDrop: (files) => void upload(files),
-					onRemove: removeStagedFile,
-					onSend: sendViaComposer,
-				}}
-				onError={handleComposerError}
-				onArtifactOpen={(id, contentType) => void openArtifact(id, contentType)}
-				onArtifactDownload={(id) => void downloadArtifact(id)}
-				copyText={host.copyText}
-			/>
+					<Chat
+						variant="workspace"
+						messages={chat.messages}
+						multiAgent={chat.multiAgent}
+						turnRunning={chat.turnRunning}
+						sending={delivering}
+						anchorRail
+						skills={senderSkills}
+						mcpServers={senderMcpServers}
+						endorsement={t("endorsement")}
+						onStop={chat.stop}
+						renderMessageHeader={(message) =>
+							message.role === "assistant" ? (
+								// 模型体验稿助手头部：智能体头像 + 名称 + HH:mm；反馈与重新生成无数据面，不出按钮。
+								<MessageHeader
+									avatarUrl={agentAvatar}
+									name={agent?.display_name ?? ""}
+									time={headerTime(message.createdAt)}
+								/>
+							) : null
+						}
+						approvals={
+							!readOnly && chat.approvals.length > 0 ? (
+								<ToolApprovalGroup
+									approvals={chat.approvals}
+									onDecision={chat.submitApproval}
+									onRefresh={chat.refreshApprovals}
+									onStop={() => void chat.stop()}
+								/>
+							) : null
+						}
+						scrollKey={sessionId}
+						onArtifactOpen={(fileId, contentType) => void openArtifact(fileId, contentType)}
+						onArtifactDownload={(id) => void downloadArtifact(id)}
+						onCopy={async (text) => {
+							if (!(await host.copyText?.(text))) throw new Error(t("errors.copyFailed"));
+						}}
+						sender={
+							readOnly ? (
+								<p
+									role="status"
+									className="px-4 py-3 text-center text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]"
+								>
+									{t(historyOnly ? "access.historyOnly" : "access.readOnly")}
+								</p>
+							) : (
+								<ExperienceSender
+									key={draftScope}
+									items={attachmentItems}
+									skills={senderSkills}
+									mcpServers={senderMcpServers}
+									turnRunning={chat.turnRunning}
+									sending={delivering}
+									canSend={sessionId === null || chat.canSend}
+									disabled={agent === null || pendingFiles.length > 0 || quotaError !== null}
+									processing={scanningFiles}
+									onPickFile={(accept) => void pickFiles(accept)}
+									onDrop={(files) => void upload(files)}
+									onRemove={removeStagedFile}
+									value={draft}
+									onValueChange={setDraft}
+									onSend={sendDraft}
+									onStop={() => void chat.stop()}
+								/>
+							)
+						}
+						empty={
+							sessionLoading ? (
+								<MessageListSkeleton />
+							) : agent === null ? (
+								<EmptyState title={t("access.emptyHistory")} />
+							) : (
+								/* 空态渲染在 MessageList 已居中的阅读列内：此处不再加水平内缩与列宽，
+								 * 否则开场白比消息内容多缩进一档，首条消息出现时会横跳。 */
+								<div className="flex min-w-0 flex-1 items-center justify-center py-6">
+									<div className="w-full min-w-0">
+										<EmptyState
+											icon={
+												<img
+													src={agentAvatar}
+													alt=""
+													aria-hidden="true"
+													className="size-14 rounded-2xl object-contain"
+												/>
+											}
+											title={agent.opening_remarks ?? t("emptyChat.chatWith", { name: agent.display_name })}
+											hint={readOnly || suggestedPrompts.length === 0 ? undefined : t("emptyChat.hint")}
+										/>
+										{!readOnly && (
+											<Prompts
+												className="w-full"
+												wrap
+												items={suggestedPrompts.map((prompt) => ({
+													key: prompt,
+													label: prompt,
+													disabled: quotaError !== null || scanningFiles,
+												}))}
+												onItemClick={({ data }) => void sendViaComposer(data.key)}
+												classNames={{ list: "justify-center" }}
+											/>
+										)}
+									</div>
+								</div>
+							)
+						}
+					/>
+				</PreviewSplit>
+				{/* 资源面板收起时头部让出槽位给 Layout 悬浮面板开关（桌面停靠态），避免叠压关闭按钮。 */}
+				<HtmlPreviewSlot controller={preview} reserveAsideToggleSpace={!asideOpen} />
+			</div>
 		</ExperienceLayout>
 	);
 }
@@ -623,46 +776,63 @@ function ChatView({
 function Shell({ branding, ...account }: MemberExperienceProps & { branding: Branding }) {
 	const { view, agentSlug, sessionId, navigate } = useRoute();
 	const { t } = useTranslation("chat");
-	const [actionToast, setActionToast] = useState<{ action: SessionAction; sequence: number } | null>(null);
-	const { agents, loading: agentsLoading, error: agentsError, reload: reloadAgents } = useAgentCatalog();
+	const { notifications, dismiss } = useNotifications();
+	const {
+		agents,
+		loading: agentsLoading,
+		loaded: agentsLoaded,
+		error: agentsError,
+		reload: reloadAgents,
+	} = useAgentCatalog();
 	useRefreshOnFocus(reloadAgents);
 	const directory = useSessionDirectory((id, action) => {
-		setActionToast((current) => ({ action, sequence: (current?.sequence ?? 0) + 1 }));
+		message.success({
+			title: t(action === "archive" ? "sessionDialog.archiveSuccess" : "sessionDialog.deleteSuccess"),
+		});
 		// 归档/删除的正是当前打开会话时：清空地址回到新会话态，聊天页随路由重置。
 		if (id === sessionId) navigate({ view: "chat", session: null }, { replace: true });
 	});
 	const sessionFeedback = (
-		<>
-			<SessionActionDialog
-				busy={directory.actions.busy}
-				pending={directory.actions.pending}
-				onCancel={directory.actions.cancel}
-				onConfirm={() => void directory.actions.confirm()}
-			/>
-			{actionToast && (
-				<Toast
-					key={actionToast.sequence}
-					message={t(actionToast.action === "archive" ? "sessionDialog.archiveSuccess" : "sessionDialog.deleteSuccess")}
-					onDismiss={() => setActionToast((current) => (current === actionToast ? null : current))}
-				/>
-			)}
-		</>
+		<SessionActionDialog
+			busy={directory.actions.busy}
+			pending={directory.actions.pending}
+			onCancel={directory.actions.cancel}
+			onConfirm={() => void directory.actions.confirm()}
+		/>
 	);
+	const [draft, setDraft] = useState("");
+	const [pendingFirstMessage, setPendingFirstMessage] = useState<PendingFirstMessage | null>(null);
+	const consumeFirstMessage = useCallback(() => setPendingFirstMessage(null), []);
+	const leaveDraft = useCallback(() => {
+		setDraft("");
+		consumeFirstMessage();
+	}, [consumeFirstMessage]);
+	const draftAgentSlug = view === "chat" ? (agentSlug ?? agents[0]?.slug ?? null) : null;
+	const attachments = useDraftAttachments({ view, agentSlug: draftAgentSlug, sessionId }, navigate, leaveDraft);
 	if (view === "chat")
 		return (
-			<ChatView
-				navigate={navigate}
-				branding={branding}
-				{...account}
-				agentSlug={agentSlug}
-				sessionId={sessionId}
-				directory={directory}
-				agents={agents}
-				agentsLoading={agentsLoading}
-				agentsError={agentsError}
-				reloadAgents={reloadAgents}
-				dialogs={sessionFeedback}
-			/>
+			<>
+				<ChatView
+					navigate={navigate}
+					branding={branding}
+					{...account}
+					agentSlug={agentSlug}
+					sessionId={sessionId}
+					directory={directory}
+					agents={agents}
+					agentsLoading={agentsLoading}
+					agentsLoaded={agentsLoaded}
+					agentsError={agentsError}
+					reloadAgents={reloadAgents}
+					attachments={attachments}
+					draft={draft}
+					setDraft={setDraft}
+					pendingFirstMessage={pendingFirstMessage}
+					onConsumePendingFirstMessage={consumeFirstMessage}
+					dialogs={sessionFeedback}
+				/>
+				<NotificationViewport notifications={notifications} onDismiss={dismiss} />
+			</>
 		);
 	return (
 		<ExperienceLayout
@@ -679,15 +849,25 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 			{view === "usage" ? (
 				<UsageView navigate={navigate} />
 			) : view === "new" ? (
-				/* 新建聊天页复用广场内容：只隐藏「Agent 广场」标题，前面加「最近使用」chips。 */
-				<PlazaView
-					navigate={navigate}
-					heading={false}
-					leading={<NewChatRecent navigate={navigate} directory={directory} agents={agents} />}
+				/* 新任务页的首条消息与附件一起交给对应的聊天草稿。 */
+				<NewChatView
+					agents={agents}
+					agentsLoading={agentsLoading}
+					agentsLoaded={agentsLoaded}
+					agentsError={agentsError}
+					reloadAgents={reloadAgents}
+					attachments={attachments}
+					draft={draft}
+					onDraftChange={setDraft}
+					onSend={(agentSlug, text, skills) => {
+						setPendingFirstMessage({ agentSlug, text, skills });
+						attachments.continueInChat(agentSlug, null);
+					}}
 				/>
 			) : (
 				<PlazaView navigate={navigate} />
 			)}
+			<NotificationViewport notifications={notifications} onDismiss={dismiss} />
 		</ExperienceLayout>
 	);
 }
@@ -695,8 +875,6 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 export function App({ controller, branding }: { controller: MemberAuthController; branding: Branding }) {
 	useEffect(() => {
 		document.title = branding.productName.trim() || DEFAULT_BRAND_PRODUCT_NAME;
-		const scheme = resolveHostCapabilities().preferredColorScheme?.();
-		if (scheme === "dark") document.documentElement.dataset.kitTheme = scheme;
 	}, [branding.productName]);
 	return (
 		<MemberAuthGate controller={controller}>{(account) => <Shell branding={branding} {...account} />}</MemberAuthGate>

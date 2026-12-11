@@ -150,10 +150,13 @@ export function SessionChat({ sessionId, skills }: { sessionId: string | null; s
 | `scrollKey` | `string \| null` | — | 逻辑会话标识；变化时恢复滚底跟随 |
 | `sender` | `ReactNode` | — | 替换默认 Sender |
 | `anchorRail` | `boolean` | `false` | 主会话右缘显示回合锚点栏；规则见 [MessageList 回合锚点栏](/docs/components/general/message-list#回合锚点栏) |
-| `variant` | `"default" \| "workspace"` | `"default"` | workspace 用 `--kit-chat-width` 居中阅读宽度对齐消息、审批与输入区 |
+| `variant` | `"default" \| "workspace"` | `"default"` | workspace 用 `--kit-chat-width` 居中阅读宽度对齐消息、审批与输入区；列表向上滚动后失焦空草稿的输入区收成缩放态胶囊 |
 
 同一会话中向上阅读历史会暂停跟随，回到底部、`scrollKey` 变化或消息清空后恢复；关闭自动跟随时
-直接组合 `MessageList autoScroll={false}` 与 Sender。
+直接组合 `MessageList autoScroll={false}` 与 Sender。workspace 布局下，向上滚动还会把失焦且空草稿
+的输入区收成缩放态胶囊：请求经 `SenderScaleContext` 下发，Sender 判定后的生效结果经
+`SenderScaledChangeContext` 回传，对话列宽跟生效态——聚焦胶囊展开时列宽立即恢复，无需等滚动回底；
+机制见 [Sender 失焦缩放态](/docs/components/chat/sender#失焦缩放态)。
 
 ## 主题变量（Design Token）
 
@@ -162,9 +165,13 @@ export function SessionChat({ sessionId, skills }: { sessionId: string | null; s
 
 | Token | 用途 | 默认主题 | 工作区主题 |
 | --- | --- | --- | --- |
-| `--kit-chat-width` | workspace 阅读宽度：消息、审批提示与输入区共用同一居中宽度 | `48rem` | `48rem` |
+| `--kit-chat-width` | workspace 阅读宽度：消息、审批提示与输入区共用同一居中宽度 | `52.5rem` | `52.5rem` |
 | `--kit-warning-fg` | 「等待审批」精简提示文字与呼吸点 | `#b45309` | `#805917` |
 | `--kit-border-subtle` | 默认布局中输入区的上边界线（workspace 布局无边框） | `var(--kit-border)` | `#ececec` |
+| `--kit-sender-compact-width` / `--kit-sender-compact-height` | 缩放态胶囊的宽与高（见 [Sender 失焦缩放态](/docs/components/chat/sender#失焦缩放态)） | `640px` / `56px` | `640px` / `56px` |
+| `--kit-dock-overlap` / `--kit-dock-fade` | 输入 dock 上移压尾高度与压尾渐变长度（透明段从输入框顶边往上算） | `48px` / `48px` | `48px` / `48px` |
+| `--kit-dock-slot` | 回底按钮行占用的 dock 槽位高度 | `40px` | `40px` |
+| `--kit-dock-clearance` | 压尾后消息列底部避让净空 | `120px` | `120px` |
 
 「等待审批」提示走 `--kit-text-label` 文字档位；输入区底部留白用
 `--kit-space-3` / `--kit-space-6` 与移动端安全区取较大值。消息与输入区本体（气泡、分片、

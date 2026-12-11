@@ -145,7 +145,7 @@
 | `sessions.tool-approvals.respond` | `POST /api/kit/sessions/:sessionId/tool-approvals` | `{ batch_id, call_id, result: allow/deny, deny_message? }`；单项决策，原因最多 200 字符；会话仅可读时返回 403，过期或重复返回 409。本地成员 allow 还检查该轮开始月的限额，deny 不受额度阻止；执行结果由 Provider 事件确认 | ✅ |
 | `files.upload` | `POST /api/kit/files` | multipart（字段名 `file`）上传附件 → `{ file_id, filename, size }`；记录当前 subjectId，只有本人可挂载；黑名单扩展名（`.mjs`，实测 provider 415 拒绝）返回 400 `invalid_request`；超过 `KIT_UPLOAD_MAX_BYTES`（默认 20 MiB）返回 413 | ✅ |
 | `files.status` | `GET /api/kit/files/:fileId` | 本人上传附件的安全扫描状态 → `{ file_id, status, available }`（`checking → available`，实测 15~20s）；越权 / 非本人上传 404。客户端在上传后轮询到 `available` 再发送，服务端发送前的扫描闸门保留为兜底 | ✅ |
-| `files.download` | `GET /api/kit/files/:fileId/download` | 鉴权代理下载：本人上传文件可直接下载；Artifact 须带 `?session_id=`，验证本人 Session 的 Provider 事件历史确有该文件，或它出现在该会话的 Files 产物清单（`scope_id=sessionId`）中；越权 / 无归属证据 404，屏蔽预签名 URL | ✅ |
+| `files.download` | `GET /api/kit/files/:fileId/download` | 鉴权代理下载：本人上传文件可直接下载；Artifact 须带 `?session_id=`，验证本人 Session 的 Provider 事件历史确有该文件，或它出现在该会话的 Files 产物清单（`scope_id=sessionId`）中；越权 / 无归属证据 404，屏蔽预签名 URL。Provider 下载返回 401 时映射为 502 `provider_error` | ✅ |
 | `plaza.get` | `GET /api/kit/plaza` | 广场视图：已上架条目 + 每条目 `stats{mine,turns_30d,last_used_at}` + 顶层 `featured[]`/`popular[]`/`categories[]`；`?category=&q=` 过滤；popular 无用量数据时回退 ordering | ✅ |
 | `quota.get` | `GET /api/kit/quota` | 旧身份的兼容月度 Credits 口径；当前成员返回 Turn 运营计数，Credits 限额为不限量，应使用 `usageLimits.get` 查询有效限额；`?days=`（1..400，缺省 30）指定 `daily` 逐日 Turns 窗口（年维度热力一次查询近 53 周） | ✅ |
 | `usageLimits.get` | `GET /api/kit/usage-limits` | 当前本地成员 `{data: MemberUsageLimitView}`（含 `daily` 逐日增量供每日用量热力及 `day_state` 今日限额状态；`?days=`（1..400，缺省 30）指定 daily 窗口长度，含今天 UTC 零值补全）；受保护接口要求有效成员身份，失败不得解释为非成员；禁止缓存 | ✅ |
@@ -293,7 +293,7 @@ Plan/确认令牌绑定批次、主体、当前修订号与声明及上传内容
 | `debug.sessions.plan` | `POST /api/admin/debug/sessions/:sessionId/plan` | `{action:delete}` → 一次性确认令牌与删除影响 | ✅ |
 | `debug.sessions.delete` | `DELETE /api/admin/debug/sessions/:sessionId` | `{plan_id,confirm_token}` → 删除远端会话与本地索引 | ✅ |
 | `debug.files.upload` | `POST /api/admin/debug/files` | multipart file，沿用上传上限/扫描规则，归属当前管理员和 admin_debug 用途 | ✅ |
-| `debug.files.download` | `GET /api/admin/debug/files/:fileId/download` | 本人同用途上传或本人调试 Session 的 Artifact（带 session_id）；代理下载 | ✅ |
+| `debug.files.download` | `GET /api/admin/debug/files/:fileId/download` | 本人同用途上传或本人调试 Session 的 Artifact（带 session_id）；代理下载。Provider 下载返回 401 时映射为 502 `provider_error` | ✅ |
 
 会话与文件同时校验 `subject + purpose`，员工、不同管理员与不同用途之间均不可借用 ID。
 迁移 `007_admin_debug_scope` 将历史 Session 与文件标为 `experience`，不迁移事件正文。
@@ -441,7 +441,7 @@ Console「智能体管理」列表在操作栏显示「查看详情」「编辑�
 | `catalog.setListing` | `PATCH /api/admin/agents/:slug` | `{status, plan_id, confirm_token}` 上/下架；缺令牌 `400`、伪造/重放 `428`（红线：上下架必须 plan → 确认） | ✅ |
 | `catalog.update` | `PUT /api/admin/agents/:slug` | 改展示信息与体验页配置（展示名/描述/图标/开场白/示例问题/能力/主题/可见性/排序/版本绑定/环境/文件/记忆/密钥库）；`agent_version` 与 `remote_environment_id` 省略保留、`null` 清除对应覆盖；改名与其他条目重名返回 `409 conflict`，保留自身原名可保存；**status 不在此路径改**，body 里夹带也忽略 | ✅ |
 | `catalog.delete` | `DELETE /api/admin/agents/:slug` | 在同一事务内软删条目并解除模版上架关联，需 `{plan_id, confirm_token}`（plan 的 `action:"delete"`）；缺令牌 `400`、伪造 `428`、条目不存在（含已删）`404`。Provider Agent、历史会话与用量账本均保留；slug 与展示名释放后可复用，用量区保留展示并带「已删除」标记 | ✅ |
-| `catalog.preview` | — | 体验页预览配置；当前用体验页 `?agent=<slug>` 深链代替 | 🚧 未实现 |
+| `catalog.preview` | — | 体验页预览配置；当前用体验页 `/chat/<slug>` 深链代替 | 🚧 未实现 |
 | `catalog.embed` | — | 生成嵌入代码片段（widget） | 📅 后续 |
 
 目录 ID 对应 API 的 `slug` 字段，长度为 3–64 位；首尾必须为英文字母或数字，中间还允许

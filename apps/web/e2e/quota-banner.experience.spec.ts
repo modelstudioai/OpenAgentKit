@@ -46,7 +46,7 @@ test("配额横幅：服务端真实达限禁用发送，重新检查恢复且�
 	// 展示名同样受服务端唯一约束：两个 project 共用一份库，必须各用各的名字。
 	await seedListedAgent(request, slug, `配额横幅 Agent ${suffix}`);
 
-	await page.goto(`${webUrl}/?${new URLSearchParams({ api: apiBaseUrl, agent: slug })}`);
+	await page.goto(`${webUrl}/chat/${slug}?${new URLSearchParams({ api: apiBaseUrl })}`);
 	await page.getByLabel("用户名", { exact: true }).fill(username);
 	await page.getByLabel("密码", { exact: true }).fill(password);
 	await page.getByRole("button", { name: "密码登录", exact: true }).click();

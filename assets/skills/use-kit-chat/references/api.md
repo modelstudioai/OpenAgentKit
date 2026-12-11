@@ -1008,7 +1008,7 @@ export function createSessionDirectory(client: KitClient, options?: { onExecuted
 ```
 
 
-<!-- source-sha256: 48d14034427c0c240c54f595937cba8dd53806b0c9f9268692aa4c8aabb8c53f; doc-sha256: 7a008161631b4846c76e84f078ab0da7e02a9774088ac1fb4c4165b1daea417b -->
+<!-- source-sha256: 76547dab627e684eda31f7b2e6aa358476af2e2505056795456b28ea36e5069e; doc-sha256: 7a008161631b4846c76e84f078ab0da7e02a9774088ac1fb4c4165b1daea417b -->
 
 ## createSessionSearch
 
@@ -1025,7 +1025,7 @@ export function createSessionSearch(client: KitClient, delayMs?: number): { setQ
 ```
 
 
-<!-- source-sha256: 48d14034427c0c240c54f595937cba8dd53806b0c9f9268692aa4c8aabb8c53f; doc-sha256: 7a008161631b4846c76e84f078ab0da7e02a9774088ac1fb4c4165b1daea417b -->
+<!-- source-sha256: 76547dab627e684eda31f7b2e6aa358476af2e2505056795456b28ea36e5069e; doc-sha256: 7a008161631b4846c76e84f078ab0da7e02a9774088ac1fb4c4165b1daea417b -->
 
 ## createSessionDetails
 
@@ -1127,7 +1127,7 @@ export function createArtifactActions(client: KitClient, host: ArtifactHost): { 
 ```
 
 
-<!-- source-sha256: 8c7c21b0a44d5b9e4554b113d288b9d08ee746f6511d809a80426ba77b743e21; doc-sha256: 7a008161631b4846c76e84f078ab0da7e02a9774088ac1fb4c4165b1daea417b -->
+<!-- source-sha256: 29ddebf9109a0eefcaab0b26f7d26c1939a4b50c9b7fcdd48a9ddb5a40eb0e2a; doc-sha256: 7a008161631b4846c76e84f078ab0da7e02a9774088ac1fb4c4165b1daea417b -->
 
 ## resolveArtifactType
 
@@ -1144,7 +1144,7 @@ export function resolveArtifactType(declared: string | undefined, filename: stri
 ```
 
 
-<!-- source-sha256: 8e504c660107d7b05ced8c9c5b8a811e7b956ebec7f1e69670bf199ccdb1f4dd; doc-sha256: 7a008161631b4846c76e84f078ab0da7e02a9774088ac1fb4c4165b1daea417b -->
+<!-- source-sha256: 7e3d59b17238e3af695db59c41503ddecdb92f84e07600b53eb58d644268a767; doc-sha256: 7a008161631b4846c76e84f078ab0da7e02a9774088ac1fb4c4165b1daea417b -->
 
 ## previewableArtifactType
 
@@ -1161,7 +1161,7 @@ export function previewableArtifactType(type: string): boolean;
 ```
 
 
-<!-- source-sha256: 8e504c660107d7b05ced8c9c5b8a811e7b956ebec7f1e69670bf199ccdb1f4dd; doc-sha256: 7a008161631b4846c76e84f078ab0da7e02a9774088ac1fb4c4165b1daea417b -->
+<!-- source-sha256: 7e3d59b17238e3af695db59c41503ddecdb92f84e07600b53eb58d644268a767; doc-sha256: 7a008161631b4846c76e84f078ab0da7e02a9774088ac1fb4c4165b1daea417b -->
 
 ## createQuotaRecovery
 
@@ -1337,9 +1337,24 @@ import type { ArtifactHost } from "@openagentkit/sdk/files";
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
-| `reservePreview` | 否 | `(() => { show(blob: Blob): boolean \| Promise<boolean>; close(): void; } \| null) \| undefined` |
+| `reservePreview` | 否 | `(() => ArtifactPreviewTarget \| null) \| undefined` |
+| `reserveSandboxedPreview` | 否 | `((input: { filename: string; }) => ArtifactPreviewTarget \| null) \| undefined` |
 | `save` | 否 | `((input: { filename: string; blob: Blob; }) => Promise<boolean>) \| undefined` |
 | `fallbackSave` | 是 | `(input: { filename: string; blob: Blob; }) => Promise<boolean>` |
+
+
+### ArtifactPreviewTarget
+
+来自 `@openagentkit/sdk/files`。
+
+```ts
+import type { ArtifactPreviewTarget } from "@openagentkit/sdk/files";
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `show` | 是 | `(blob: Blob) => boolean \| Promise<boolean>` |
+| `close` | 是 | `() => void` |
 
 
 ### AttachmentRef

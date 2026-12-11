@@ -99,8 +99,17 @@ export function createSessionDirectory(
 			let timer: ReturnType<typeof setInterval> | undefined;
 			const reconcile = () => {
 				const state = store.getSnapshot();
-				const running = [...state.sessions, ...state.recent.sessions].filter((row) => row.status === "running");
-				const needed = running.some((row) => row.session_id !== sessionId) || (!currentExecuting && running.length > 0);
+				const rows = [...state.sessions, ...state.recent.sessions];
+				// 活跃相位含 requires_action：审批恢复（requires_action→running）不触发 observeChat reload，
+				// 轮询是索引回正的唯一途径；只盯 running 会在审批暂停后停摆，行标记滞留「等待」。
+				const live = rows.filter((row) => row.status === "running" || row.status === "requires_action");
+				const openRow = rows.find((row) => row.session_id === sessionId);
+				const needed =
+					live.some((row) => row.session_id !== sessionId) ||
+					(!currentExecuting && live.length > 0) ||
+					// 打开行在执行中但索引 disagrees（残留 requires_action/failed 或仍是 idle）：轮询到索引
+					// 写回 running 即停；行不在索引里时无重复展示行，不为它空转。
+					(currentExecuting && openRow !== undefined && openRow.status !== "running");
 				if (needed && !timer) {
 					timer = setInterval(() => void refreshStatuses(), 4000);
 					void refreshStatuses();

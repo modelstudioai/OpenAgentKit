@@ -24,4 +24,21 @@ export default {
 	password: "密码",
 	processing: "处理中…",
 	submit: "登录",
+	/* 登录页左栏视觉区文案。 */
+	hero: {
+		brand: "OpenAgentKit",
+		poweredBy: "Powered by Bailian",
+		protocol: {
+			title: "MA 协议原生对接",
+			description: "无需关注底层解析，专注业务场景",
+		},
+		approval: {
+			title: "工具与审批可视化",
+			description: "人工介入、多 Agent 协作全透明",
+		},
+		layers: {
+			title: "按需分层接入",
+			description: "组件 / Hooks / 完整应用自由选",
+		},
+	},
 };

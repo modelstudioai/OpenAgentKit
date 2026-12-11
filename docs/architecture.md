@@ -167,10 +167,10 @@ Vue 适配只管理订阅与生命周期，业务请求、SSE 与快照仍由同
 - 欢迎态复用 `EmptyState` 与 `Prompts` 整体居中，推荐问题按可用宽度排列；加载态使用
   `EmptyState loading`，错误态复用 `ErrorState`。广场、个人用量和成员登录共用主题卡片、
   控件与焦点样式，仍由原有 hooks 和页面编排持有数据、路由及认证状态。
-- 员工端在 `apps/web/index.html` 的根节点通过 `data-kit-appearance="workspace"` 选择独立
-  的暖灰视觉基础；亮暗色板、语义字号、实色表面、选中／焦点、状态色和圆角／阴影统一定义
-  在 `chat-ui/theme.css`。管理端与默认组件预览不启用该属性，保留原有色板；Portal 与
-  移动抽屉继承页面根节点主题。
+- 员工端在 `apps/web/index.html` 的根节点通过 `data-kit-appearance="bailian"` 选择百炼视觉
+  基础（颜色迁移自 console 的 antd-theme.ts 百炼 token，几何 token 沿用冻结默认）；亮暗色板、
+  语义字号、实色表面、选中／焦点、状态色和圆角／阴影统一定义在 `chat-ui/theme.css`。管理端与
+  默认组件预览不启用该属性，保留原有色板；Portal 与移动抽屉继承页面根节点主题。
 - `server`：使用 Kit SDK 的共享协议与允许的数据能力；上游 `@openagentpack/sdk` 的
   Provider 运行时访问集中在 gateway，不反向依赖 React 或应用 UI。
 - UI 组件栈边界：antd 仅限 `apps/console`（ADR-0015），其余 app 与全部 packages 禁止；
@@ -649,7 +649,7 @@ Kit Server → KitClient → createKitChatProvider ─────────�
   并取消迟到响应的正文，不额外增加请求超时或重试。
   恢复或撤销遇到网络错误时显示重试，不回落为匿名，不向另一后端转发旧令牌。
 - 体验页的 `src/lib/host.ts` 读取注入的宿主能力；能力缺失时回退浏览器实现。
-  主题偏好优先采用宿主注入值，为 null 时继续读取浏览器暗色偏好；文件下载优先调用宿主
+  体验页锁定亮色（bailian 外观不启用暗色），不读取系统或宿主的主题偏好；文件下载优先调用宿主
   `saveFile`，不支持时统一走 `saveBlobInBrowser`，不在业务组件重写对象 URL 下载逻辑。
 - 体验页在发送这一用户手势内按需申请浏览器通知权限。SDK 从 Provider 主会话状态事件投影
   `providerTurn`。体验页观察到当前会话的回合运行、累计运行超过 5 分钟且正常完成时，通过

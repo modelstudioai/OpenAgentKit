@@ -33,12 +33,8 @@ function isJsonPayload(text: string): boolean {
 function ToolOutput(value: unknown, strings: ToolCallCardStrings) {
 	const text = displayValue(value, strings.serializeFallback);
 	if (isJsonPayload(text))
-		return h(CodeHighlighter, {
-			lang: "json",
-			copyable: true,
-			className: "rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)]",
-			children: () => text,
-		});
+		// 执行结果不带语言头部栏（设计稿 312:14842），块底色由 ProcessValue 提供。
+		return h(CodeHighlighter, { lang: "json", header: false, children: () => text });
 	return h(ProcessValueCode, { text });
 }
 
@@ -57,22 +53,21 @@ export const ToolCallCard = defineComponent({
 			props.part.status === "running" ? "running" : props.part.status === "error" ? "failed" : "done",
 		);
 		return () => {
+			const inputText =
+				props.part.input !== undefined ? displayValue(props.part.input, strings.value.serializeFallback) : "";
 			const detail = [
 				props.part.input !== undefined
-					? h(ProcessValue, { label: strings.value.inputParams }, () =>
-							h(ProcessValueCode, { text: displayValue(props.part.input, strings.value.serializeFallback) }),
+					? h(
+							ProcessValue,
+							{ label: strings.value.inputParams, lang: isJsonPayload(inputText) ? "json" : undefined },
+							() => h(ProcessValueCode, { text: inputText }),
 						)
 					: null,
 				props.part.output !== undefined
 					? h(ProcessValue, { label: strings.value.result }, () =>
-							h(
-								"div",
-								{
-									class:
-										"animate-[var(--kit-animate-expand)] rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] px-3 py-2",
-								},
-								[ToolOutput(props.part.output, strings.value)],
-							),
+							h("div", { class: "animate-[var(--kit-animate-expand)]" }, [
+								ToolOutput(props.part.output, strings.value),
+							]),
 						)
 					: null,
 				props.part.input === undefined && props.part.output === undefined

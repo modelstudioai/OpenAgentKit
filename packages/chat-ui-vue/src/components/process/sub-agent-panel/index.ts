@@ -10,6 +10,7 @@ import {
 } from "reka-ui";
 import { computed, defineComponent, h, onScopeDispose, ref, watch } from "vue";
 import { format, resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
+import { ProcessSpinner } from "../step/index.ts";
 import { formatDuration, isThreadRunning, StepRows, ThreadEventStates } from "../sub-agent-card/index.ts";
 import subAgentPanelStrings, { type SubAgentPanelStrings } from "./strings.ts";
 
@@ -41,7 +42,29 @@ function taskMeta(thread: ChatAgentThread, strings: SubAgentPanelStrings): strin
 		: "";
 }
 
-/** 右栏子 Agent 分区与执行记录弹窗。 */
+const rowTransition =
+	"transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none";
+
+/** 分区行首图标：与流内子 Agent 卡同款（执行流）。 */
+const FlowIcon = (className: string) =>
+	h(
+		"svg",
+		{
+			"aria-hidden": "true",
+			viewBox: "0 0 24 24",
+			fill: "none",
+			stroke: "currentColor",
+			"stroke-width": "1.5",
+			class: className,
+		},
+		[
+			h("path", { "stroke-linecap": "round", "stroke-linejoin": "round", d: "M12 8V4H8" }),
+			h("rect", { x: "4", y: "8", width: "16", height: "12", rx: "2" }),
+			h("path", { "stroke-linecap": "round", "stroke-linejoin": "round", d: "M2 14h2M20 14h2M15 13v2M9 13v2" }),
+		],
+	);
+
+/** 右栏子 Agent 分区与执行记录弹窗；分区自带分区间虚线分隔线（与 React 版同规格）。 */
 export const SubAgentPanel = defineComponent({
 	name: "SubAgentPanel",
 	props: {
@@ -109,23 +132,21 @@ export const SubAgentPanel = defineComponent({
 			if (groups.value.length === 0) return null;
 			const thread = active.value;
 			return [
-				h("details", { open: true, class: `kit-collapse group/subpanel mt-6 min-w-0 ${props.className}` }, [
+				h("div", { "aria-hidden": "true", class: "mx-1 my-1 border-t border-dashed border-[var(--kit-border)]" }),
+				h("details", { open: true, class: `kit-collapse group/subpanel min-w-0 pt-3 pb-2 ${props.className}` }, [
 					h(
 						"summary",
 						{
-							class:
-								"-mx-2 flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1 [&::-webkit-details-marker]:hidden",
+							class: `flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-control)] px-2 py-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden ${rowTransition}`,
 						},
 						[
 							h(
 								"span",
-								{ class: "text-[length:var(--kit-text-label)] font-medium text-[var(--kit-fg-muted)]" },
-								strings.value.label,
-							),
-							h(
-								"span",
-								{ class: "text-[length:var(--kit-text-meta)] text-[var(--kit-fg-muted)]" },
-								format(strings.value.dotCount, { count: groups.value.length }),
+								{
+									class:
+										"text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-medium text-[var(--kit-fg)]",
+								},
+								`${strings.value.label} ${groups.value.length}`,
 							),
 							h(
 								"svg",
@@ -135,48 +156,98 @@ export const SubAgentPanel = defineComponent({
 									fill: "none",
 									stroke: "currentColor",
 									"stroke-width": "1.5",
-									class: "ml-auto size-3.5 transition-transform group-open/subpanel:rotate-90",
+									class: `ml-auto size-3.5 shrink-0 text-[var(--kit-fg-muted)] group-open/subpanel:rotate-90 ${rowTransition}`,
 								},
 								[h("path", { d: "m9 6 6 6-6 6" })],
 							),
 						],
 					),
-					...groups.value.map((group) =>
-						h("div", { key: group.name, class: "mt-2 min-w-0" }, [
-							h(
-								"div",
-								{
-									class:
-										"flex items-center gap-2 px-1.5 py-1 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]",
-								},
-								[
-									h("span", { class: "min-w-0 flex-1 truncate" }, group.name),
-									h("span", { class: "shrink-0" }, format(strings.value.timesCount, { count: group.threads.length })),
-								],
-							),
-							...group.threads.map((item) =>
-								h(
-									"button",
-									{
-										key: item.id,
-										type: "button",
-										class:
-											"flex w-full min-w-0 items-center gap-2 rounded-[var(--kit-radius-sm)] px-1.5 py-1.5 text-left text-[length:var(--kit-text-label)] hover:bg-[var(--kit-bg-subtle)]",
-										onClick: () => openThread(item),
-									},
-									[
-										h("span", { class: "min-w-0 flex-1 truncate" }, item.task || strings.value.noTask),
-										h(
-											"span",
-											{
-												class: `shrink-0 text-[length:var(--kit-text-caption)] ${item.status === "failed" ? "text-[var(--kit-danger)]" : "text-[var(--kit-fg-muted)]"}`,
-											},
-											taskMeta(item, strings.value),
+					h(
+						"ul",
+						{ class: "mt-2 flex flex-col" },
+						groups.value.map((group) =>
+							h("li", { key: group.name }, [
+								h("details", { class: "kit-collapse group/sa" }, [
+									h(
+										"summary",
+										{
+											class: `flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1.5 hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden ${rowTransition}`,
+										},
+										[
+											FlowIcon("size-4 shrink-0 text-[var(--kit-fg-muted)]"),
+											h(
+												"span",
+												{
+													class:
+														"min-w-0 truncate text-[length:var(--kit-text-label)] font-medium text-[var(--kit-fg)]",
+												},
+												group.name,
+											),
+											h(
+												"span",
+												{
+													class:
+														"ml-auto shrink-0 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)] tabular-nums",
+												},
+												format(strings.value.timesCount, { count: group.threads.length }),
+											),
+											h(
+												"svg",
+												{
+													"aria-hidden": "true",
+													viewBox: "0 0 24 24",
+													fill: "none",
+													stroke: "currentColor",
+													"stroke-width": "1.5",
+													class: `size-3.5 shrink-0 text-[var(--kit-fg-muted)] group-open/sa:rotate-90 ${rowTransition}`,
+												},
+												[h("path", { d: "m9 6 6 6-6 6" })],
+											),
+										],
+									),
+									h(
+										"ul",
+										{ class: "ml-4 flex flex-col" },
+										group.threads.map((item) =>
+											h("li", { key: item.id }, [
+												h(
+													"button",
+													{
+														type: "button",
+														class: `flex w-full cursor-pointer items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-left hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] ${rowTransition}`,
+														onClick: () => openThread(item),
+													},
+													[
+														isThreadRunning(item.status)
+															? h(ProcessSpinner, { className: "size-3 shrink-0 text-[var(--kit-accent)]" })
+															: h("span", {
+																	"aria-hidden": "true",
+																	class: `size-1.5 shrink-0 rounded-full ${item.status === "failed" ? "bg-[var(--kit-danger)]" : "bg-[var(--kit-fg-muted)]"}`,
+																}),
+														h(
+															"span",
+															{
+																class:
+																	"min-w-0 flex-1 truncate text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]",
+															},
+															item.task || strings.value.noTask,
+														),
+														h(
+															"span",
+															{
+																class:
+																	"shrink-0 text-[length:var(--kit-text-meta)] text-[var(--kit-fg-muted)] tabular-nums",
+															},
+															taskMeta(item, strings.value),
+														),
+													],
+												),
+											]),
 										),
-									],
-								),
-							),
-						]),
+									),
+								]),
+							]),
+						),
 					),
 				]),
 				dialog.value.open && thread && props.multiAgent
@@ -234,7 +305,8 @@ export const SubAgentPanel = defineComponent({
 															),
 														],
 													),
-													h("div", { class: "min-h-0 flex-1 overflow-y-auto px-5 pb-4 pt-3" }, [
+													// 时间线行间 8px，与执行组时间线同节奏。
+													h("div", { class: "min-h-0 flex-1 space-y-2 overflow-y-auto px-5 pb-4 pt-3" }, [
 														h(
 															DialogDescription,
 															{

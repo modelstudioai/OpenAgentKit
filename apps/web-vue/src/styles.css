@@ -1,6 +1,11 @@
 @import "tailwindcss";
 @import "@openagentpack/kit-chat-ui-vue/theme.css";
 
+/* 宽屏断点：与 infra MCP 广场列表同一口径 —— 1920px 以上才切四列。 */
+@theme {
+	--breakpoint-3xl: 120rem;
+}
+
 /*
  * Tailwind v4 自动源探测会跳过 node_modules；workspace 包必须显式声明。
  * 新增跨包组件目录时同步补一行。
@@ -8,6 +13,11 @@
 @source "../index.html";
 @source "./**/*.{ts,vue}";
 @source "../../../packages/chat-ui-vue/src/**/*.{vue,ts}";
+
+/* 体验页仅亮色（bailian 外观不启用暗色）：钉住 UA 渲染，系统暗色不翻转原生控件与滚动条。 */
+html {
+	color-scheme: light;
+}
 
 html,
 body,

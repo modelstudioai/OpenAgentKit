@@ -23,4 +23,21 @@ export default {
 	password: "Password",
 	processing: "Working…",
 	submit: "Sign in",
+	/* Copy for the left-hand visual column of the sign-in page. */
+	hero: {
+		brand: "OpenAgentKit",
+		poweredBy: "Powered by Bailian",
+		protocol: {
+			title: "Native MA protocol",
+			description: "Skip the parsing layer and focus on your product",
+		},
+		approval: {
+			title: "Tools and approvals in view",
+			description: "Human hand-off and multi-agent runs stay transparent",
+		},
+		layers: {
+			title: "Start at the layer you need",
+			description: "Components, hooks, or the full app — your choice",
+		},
+	},
 };

@@ -20,7 +20,9 @@ scripts/         仓库级脚本（start、dev、kit、skills、check-docs、che
   未设置 `KIT_ENV` 时 `scripts/start.mjs` 退出。
 - `scripts/build-release.mjs` 负责构建四个部署目标并收集后端生产依赖；产物放在被忽略的
   `.scratch/releases/kit-*`，不把 `.env` 或本地数据库纳入发布产物。
-- `scripts/kit/` 承载组件复制与组件目录命令：`kit:add`、`catalog:list`。
+- `scripts/kit/` 承载组件复制与组件目录命令：`kit:add`、`catalog:list`，以及
+  图标生成 `gen:icons`（源 SVG/PNG 放 `scripts/kit/icons/`、`scripts/kit/file-icons/`，
+  源文件不入库，缺失源从生成物反提；生成 React 与 Vue 图标组件）。
   它不是 workspace 包，不发布 npm，也不提供独立 bin；外部可分发 CLI 的
   决策见 ADR-0022。在仓库根目录运行 `pnpm kit:add <component> --dir <project>`，
   将 React 组件源码复制到已有项目。加上 `--framework vue` 可复制 Vue 组件及其依赖。
@@ -74,7 +76,7 @@ packages/<name>/
 - Chat UI 的独立组件放 `packages/chat-ui/src/components/<component>/`，执行过程组件放
   `components/process/<component>/`；每个目录包含 `index.tsx`（纯逻辑或聚合入口用 `index.ts`）、
   中文 `README.md` 和已有单测。复合组件的静态子组件与私有辅助逻辑随主组件维护；
-  `chrome`、`plaza`、`states`、`tool-approval` 保留为兼容 copy-in 的重导出入口。
+  `chrome`、`plaza`、`states`、`toast`、`tool-approval` 保留为兼容 copy-in 的重导出入口。
   `src/index.ts` 维护公开导出，`registry.json` 的 file/deps 与复制后相对导入同步调整。
 - 需要真实凭据的脚本放 `apps/server/tests/live/`（`smoke` / `record` / `cleanup`）：
   默认跳过，`KIT_LIVE=1` 才跑；`record.ts` 只读，不创建/修改/删除远端资源。

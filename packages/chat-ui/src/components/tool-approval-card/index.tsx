@@ -1,6 +1,7 @@
 import type { ChatToolApproval } from "@openagentkit/sdk/chat";
 import type { ToolApprovalDecision } from "@openagentkit/sdk/protocol";
 import { useState } from "react";
+import { ChevronRightIcon } from "../icons/index.tsx";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import toolApprovalCardStrings, { type ToolApprovalCardStrings } from "./strings.ts";
 
@@ -108,16 +109,8 @@ function ParameterPreview({
 				</span>
 				<span className="flex shrink-0 items-center gap-1 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)] transition-colors group-hover:text-[var(--kit-fg)]">
 					{strings.viewParams}
-					<svg
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						strokeWidth="1.5"
-						aria-hidden="true"
-						className="size-3.5 transition-transform group-open:rotate-90"
-					>
-						<path strokeLinecap="round" strokeLinejoin="round" d="m9 6 6 6-6 6" />
-					</svg>
+					{/* 折叠标记统一用 chevron-right 设计资产（自带 40% 墨色），钉在基色上不随行内 hover 变调。 */}
+					<ChevronRightIcon className="size-3.5 shrink-0 text-[var(--kit-fg)] transition-transform group-open:rotate-90" />
 				</span>
 			</summary>
 			<pre className="group-open:animate-[var(--kit-animate-expand)] border-t border-[var(--kit-border)] px-3 py-2 whitespace-pre-wrap font-mono text-[length:var(--kit-text-caption)] [overflow-wrap:anywhere]">

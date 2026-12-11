@@ -13,7 +13,7 @@ async function prepareSidebar(page: Page, request: APIRequestContext) {
 		});
 		expect(created.ok()).toBe(true);
 	}
-	await page.goto(`/?agent=${current}`);
+	await page.goto(`/chat/${current}`);
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 	await openSessionList(page);
 	await expect(page.getByTestId(`sidebar-group-new-${target}`)).toBeVisible();
@@ -24,11 +24,11 @@ async function prepareSidebar(page: Page, request: APIRequestContext) {
 test("侧栏新建：下架前后均核对目标智能体，拒绝时提示并保留草稿", async ({ page, request, isMobile }) => {
 	const { current, target } = await prepareSidebar(page, request);
 	await page.getByTestId(`sidebar-group-new-${target}`).click();
-	await expect(page).toHaveURL(`/?agent=${target}`);
+	await expect(page).toHaveURL(`/chat/${target}`);
 	await expect(page.getByRole("region", { name: "消息列表", exact: true })).toContainText(`和 ${target} 聊聊`);
 	await openSessionList(page);
 	await page.getByTestId(`sidebar-group-new-${current}`).click();
-	await expect(page).toHaveURL(`/?agent=${current}`);
+	await expect(page).toHaveURL(`/chat/${current}`);
 	await page.getByLabel("消息输入").fill("保留当前智能体的草稿");
 
 	// 页面仍缓存已上架目录时，在服务端下架目标，点击必须使用当前状态。
@@ -50,7 +50,7 @@ test("侧栏新建：下架前后均核对目标智能体，拒绝时提示并�
 	await (await checked).finished();
 	const notice = page.getByRole("alert").filter({ hasText: "该智能体已下架，暂时无法新建会话。" });
 	await expect(notice).toBeVisible();
-	await expect(page).toHaveURL(`/?agent=${current}`);
+	await expect(page).toHaveURL(`/chat/${current}`);
 	await notice.getByRole("button", { name: "关闭错误提示", exact: true }).click();
 	await expect(notice).toHaveCount(0);
 	if (isMobile) await page.getByRole("button", { name: "关闭导航菜单", exact: true }).click();
@@ -63,7 +63,7 @@ test("侧栏新建：下架前后均核对目标智能体，拒绝时提示并�
 	await openSessionList(page);
 	await page.getByTestId(`sidebar-group-new-${target}`).click();
 	await expect(notice).toBeVisible();
-	await expect(page).toHaveURL(`/?agent=${current}`);
+	await expect(page).toHaveURL(`/chat/${current}`);
 	if (isMobile) await page.getByRole("button", { name: "关闭导航菜单", exact: true }).click();
 	await expect(page.getByLabel("消息输入")).toHaveText("刷新后的草稿", { useInnerText: true });
 	await openSessionList(page);
@@ -71,7 +71,7 @@ test("侧栏新建：下架前后均核对目标智能体，拒绝时提示并�
 		.getByRole("navigation", { name: "最近会话", exact: true })
 		.getByRole("button", { name: `${target} history`, exact: true })
 		.click();
-	await expect(page).toHaveURL(new RegExp(`agent=${target}&session=`));
+	await expect(page).toHaveURL(new RegExp(`/chat/${target}/.+`));
 });
 
 test("侧栏：同 slug 重建后分组只显示新条目的会话，旧会话保留在最近", async ({ page, request }) => {
@@ -95,7 +95,7 @@ test("侧栏：同 slug 重建后分组只显示新条目的会话，旧会话�
 	expect(deleted.ok()).toBe(true);
 	await seedListedAgent(request, slug, `新目录条目-${suffix}`);
 
-	await page.goto(`/?agent=${slug}`);
+	await page.goto(`/chat/${slug}`);
 	await openSessionList(page);
 	const recent = page.getByRole("navigation", { name: "最近会话", exact: true });
 	await expect(recent.getByRole("button", { name: oldTitle, exact: true })).toBeVisible();
@@ -121,10 +121,10 @@ test("侧栏新建：上架状态查询失败保留页面，重试后可进入",
 	await page.getByTestId(`sidebar-group-new-${target}`).click();
 	const notice = page.getByRole("alert").filter({ hasText: "无法确认智能体上架状态，请稍后重试。" });
 	await expect(notice).toBeVisible();
-	await expect(page).toHaveURL(`/?agent=${current}`);
+	await expect(page).toHaveURL(`/chat/${current}`);
 	await page.unroute("**/api/kit/agents");
 	await page.getByTestId(`sidebar-group-new-${target}`).click();
-	await expect(page).toHaveURL(`/?agent=${target}`);
+	await expect(page).toHaveURL(`/chat/${target}`);
 	await expect(page.getByRole("region", { name: "消息列表", exact: true })).toContainText(`和 ${target} 聊聊`);
 	await expect(notice).toHaveCount(0);
 });

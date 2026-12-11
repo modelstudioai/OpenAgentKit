@@ -65,7 +65,8 @@ pnpm kit:add attachments
 | `items` | 附件列表，由调用方维护并写回 | [`AttachmentItem[]`](#attachmentitem) | `[]` |
 | `onSelectFiles` | 内置选择或拖放得到文件时触发；上传由调用方完成，再把结果写回 `items` | `(files: File[]) => void` | — |
 | `onPick` | 使用宿主文件选择器（如 Electron 对话框），提供后不再渲染内置 file input | `() => void` | — |
-| `onRemove` | 移除已完成或失败的文件；上传中的文件不显示移除入口 | `(item: AttachmentItem) => void` | — |
+| `onRemove` | 移除已完成或失败的文件；先走退场动画再回传，上传中的文件不显示移除入口 | `(item: AttachmentItem) => void` | — |
+| `onRetry` | 失败附件的重试动作；提供后失败卡片的图标位变重试按钮 | `() => void` | — |
 | `accept` | 传给内置 file input 的文件类型 | `string` | — |
 | `multiple` | 是否多选 | `boolean` | `true` |
 | `maxCount` | 数量上限；内置选择与拖放只接收剩余数量的文件 | `number` | — |
@@ -75,6 +76,7 @@ pnpm kit:add attachments
 | `getDropContainer` | 扩大拖放区域；目标元素需 `position: relative`，拖放提示覆盖其上 | `() => HTMLElement \| null` | 组件根节点 |
 | `className` | 根节点的 Tailwind 工具类 | `string` | — |
 | `classNames` | 语义槽位工具类：`root / list / item / placeholder / drop` | `Partial<Record<AttachmentsSemantic, string>>` | — |
+| `strings` | 覆盖内置文案（键见组件 strings.ts） | `Partial<AttachmentsStrings>` | — |
 
 选择入口只在提供 `onPick` 或 `onSelectFiles` 时可用；拖放还要求提供 `onSelectFiles`。
 `onPick` 的宿主选择器自行遵守 `accept / multiple / maxCount`——组件收不到宿主选中的文件。
@@ -86,7 +88,7 @@ pnpm kit:add attachments
 | `uid` | 唯一标识，移除与写回的定位键 | `string` |
 | `name` | 文件名 | `string` |
 | `size` / `type` | 大小与 MIME，决定体积文案与文件标识 | `number` / `string` |
-| `status` | 上传状态：`uploading` 显示进度并隐藏移除入口，`error` 用危险色描边 | `"uploading" \| "done" \| "error"` |
+| `status` | 上传状态：`uploading` 整卡被扫光层覆盖并隐藏移除入口，`error` 副行以危险色展示原因 | `"uploading" \| "done" \| "error"` |
 | `percent` | 上传进度；缺省显示不确定进度 | `number` |
 | `thumbUrl` | 图片缩略图；缺省按 MIME 或扩展名显示文件标识 | `string` |
 | `description` | 状态行内容，完成与失败态优先展示（如失败原因、扫描文案） | `ReactNode` |
@@ -110,8 +112,11 @@ import { AttachmentFileCard, type AttachmentFileCardProps } from "@openagentpack
 | --- | --- | --- | --- |
 | `item` | 文件数据：名称、大小、类型、缩略图、上传状态与说明 | [`AttachmentItem`](#attachmentitem) | 必填 |
 | `onRemove` | 提供后显示移除入口，点击回传当前文件；列表更新由调用方负责 | `(item: AttachmentItem) => void` | — |
+| `onRetry` | 失败态图标位变重试按钮；缺省仅展示失败文案 | `() => void` | — |
 | `disabled` | 禁用卡片操作并隐藏移除入口 | `boolean` | `false` |
+| `exiting` | 移除退场中：按 `--kit-animate-attachment-out` 收窄淡出 | `boolean` | `false` |
 | `className` | 卡片根节点的 Tailwind 工具类 | `string` | — |
+| `strings` | 覆盖内置文案（键见组件 strings.ts） | `Partial<AttachmentsStrings>` | — |
 
 ## 主题变量（Design Token）
 
@@ -121,12 +126,22 @@ import { AttachmentFileCard, type AttachmentFileCardProps } from "@openagentpack
 | Token | 用途 | 默认主题 | 工作区主题 |
 | --- | --- | --- | --- |
 | `--kit-bg-subtle` | 空列表占位底色 | `#f6f7fb` | `#f7f7f7` |
-| `--kit-border` | 占位与「添加」按钮的虚线描边、上传进度条轨道 | `#e3e6ef` | `#e5e5e5` |
-| `--kit-accent` | 占位与添加按钮的悬停描边/文字、拖放覆盖层虚线描边、上传进度条填充 | `#4f46e5` | `#171717` |
-| `--kit-surface` | 拖放覆盖层底色（90% 不透明） | `#ffffff` | `#ffffff` |
-| `--kit-danger` | 失败卡描边与失败原因文案 | `#dc2626` | `#ad372f` |
-| `--kit-fg-muted` | 占位说明文字、添加按钮与移除按钮 | `#5b6478` | `#737373` |
+| `--kit-border` | 占位与「添加」按钮的虚线描边、附件卡描边 | `#e3e6ef` | `#e5e5e5` |
+| `--kit-accent` | 占位与添加按钮的悬停描边/文字、拖放覆盖层虚线描边 | `#4f46e5` | `#171717` |
+| `--kit-surface` | 拖放覆盖层底色（90% 不透明）、附件卡与两侧渐隐遮罩底色 | `#ffffff` | `#ffffff` |
+| `--kit-radius-card` | 附件卡与「添加」按钮的圆角 | `16px` | `16px` |
+| `--kit-fill-faint` | 图标面底色与文件卡悬停底 | `rgb(16 19 34 / 4%)` | `rgb(20 21 28 / 4%)` |
+| `--kit-mask` | 移除按钮底色 | `rgb(0 0 0 / 30%)` | 同默认 |
+| `--kit-mask-strong` | 重试按钮悬停遮罩 | `rgb(0 0 0 / 60%)` | 同默认 |
+| `--kit-upload-sheen-base` | 上传扫光米白底（background-color 层，完整值见 theme.css） | — | 同默认 |
+| `--kit-upload-sheen` | 上传扫光暖色渐变（background-image 层，叠在底色上） | — | 同默认 |
+| `--kit-sheen-band` | 扫光白色光带（完整值见 theme.css） | — | 同默认 |
+| `--kit-danger` | 失败原因文案 | `#dc2626` | `#ad372f` |
+| `--kit-fg-muted` | 占位说明文字、添加按钮、副行扩展名 | `#5b6478` | `#737373` |
 
 键盘焦点环用 `--kit-focus`；占位标题与说明走 `--kit-text-label` / `--kit-text-caption` 文字档位。
-文件卡片本体（缩略图、文件名、体积文案）的 token 见 [FileCard](/docs/components/feedback/file-card)。
+扫光光带消费 `--kit-animate-sheen`，移除退场消费 `--kit-animate-attachment-out`，
+`prefers-reduced-motion` 下扫光静止、移除直接消失。黑色遮罩与扫光层取自 bailian-web
+BailianBox 定稿，不随主题翻转。文件卡片本体（缩略图、文件名、体积文案）的 token 见
+[FileCard](/docs/components/feedback/file-card)。
 更多主题配置见 [组件总览](/docs/components#主题)。

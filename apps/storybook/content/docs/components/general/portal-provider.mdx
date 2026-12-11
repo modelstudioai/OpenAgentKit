@@ -1,0 +1,20 @@
+---
+title: 弹层宿主容器（chat-ui portal）
+description: KitPortalProvider 把组件弹层挂到指定容器，让无 preflight 的宿主罩住弹层落点
+---
+
+`chat-ui` 的 `Menu`/`CascadeMenu`/`Tooltip`/`SessionSearchDialog` 弹层默认挂在 `body`：宿主带
+Tailwind preflight 时元素默认值已被统一重置，无需额外处理；无 preflight 的宿主（npm dist
+预编译路线）要自备等价 reset，且 reset 作用域必须罩住弹层落点。`KitPortalProvider` 把弹层
+挂到指定容器，让宿主的 reset 与样式隔离覆盖弹层。
+
+```tsx
+import { KitPortalProvider } from "@openagentpack/kit-chat-ui";
+```
+
+- `<KitPortalProvider container={element}>` 包在作用域根外层，上述组件的弹层挂到该容器；
+  未包裹时回落 body，行为与接入前一致。
+- 典型用法：容器是带隔离属性（如 `data-app-portal`）的 body 直下节点，宿主 reset 写成
+  `[data-app-portal] *` 等等价作用域，弹层落点随之被覆盖。
+- `container` 传 null（容器未就绪）时弹层回落 body，不静默丢失。
+- Provider 只改变弹层落点；reset 的内容与作用域仍由宿主自备，组件库不携带 preflight。

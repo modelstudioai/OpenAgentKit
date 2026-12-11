@@ -55,7 +55,8 @@ describe("工具调用卡", () => {
 		);
 		expect(html).toContain("读取文件");
 		expect(html).toContain("report.md");
-		expect(html).toContain("已完成");
+		// done 态由绿勾表意，状态字不再出现在摘要行（设计稿 312:14842）。
+		expect(html).not.toContain("已完成");
 		const running = renderToStaticMarkup(<ToolCallCard part={toolPart({ status: "running" })} />);
 		expect(running).toContain("执行中");
 	});
@@ -76,14 +77,23 @@ describe("工具调用卡", () => {
 });
 
 describe("思考块", () => {
-	it("始终默认收起，同一行露出内容预览；完成标签为已思考", () => {
+	it("bfal 深度思考卡：流式与有文本默认展开，标题固定为深度思考", () => {
 		const streaming = renderToStaticMarkup(<ReasoningBlock text="第一行分析\n第二行" status="streaming" />);
-		expect(streaming).toContain("思考中");
-		expect(streaming).not.toMatch(/<details[^>]* open/);
+		expect(streaming).toContain("深度思考");
+		expect(streaming).toMatch(/<details[^>]* open/);
 		expect(streaming).toContain("第一行分析");
 		const done = renderToStaticMarkup(<ReasoningBlock text="分析" status="done" />);
-		expect(done).toContain("已思考");
-		expect(done).not.toMatch(/<details[^>]* open/);
+		expect(done).toContain("深度思考");
+		expect(done).toMatch(/<details[^>]* open/);
+	});
+
+	it("失败与中断标签；空文本不默认展开", () => {
+		const failed = renderToStaticMarkup(<ReasoningBlock text="" status="failed" />);
+		expect(failed).toContain("思考失败");
+		expect(failed).not.toMatch(/<details[^>]* open/);
+		const interrupted = renderToStaticMarkup(<ReasoningBlock text="写到一半" status="interrupted" />);
+		expect(interrupted).toContain("已中断");
+		expect(interrupted).toMatch(/<details[^>]* open/);
 	});
 });
 
@@ -128,12 +138,13 @@ describe("执行容器分组", () => {
 		}),
 	];
 
-	it("连续思考/工具折成一个容器：头部状态、步数、总时长与时间线步骤", () => {
+	it("连续思考/工具折成一个容器：头部状态、总时长与时间线步骤", () => {
 		const html = renderToStaticMarkup(<ExecutionGroup parts={parts} />);
 		expect(html).toContain('aria-label="执行过程"');
 		expect(html).toContain("已执行");
-		expect(html).toContain("2 步");
-		expect(html).toContain("· 4s");
+		// 头部不再展示步数计数（设计稿 312:14842），时长去掉间隔点。
+		expect(html).not.toContain("步");
+		expect(html).toContain(">4s<");
 		expect(html).toContain("读取文件");
 		expect(html).toContain("a.css");
 	});
@@ -183,6 +194,6 @@ describe("消息列表集成", () => {
 		expect(positions).toEqual([...positions].sort((a, b) => a - b));
 		// 单个工具分片也归入执行容器，独立列表与子线程复用同一渲染。
 		expect(html).toContain('aria-label="执行过程"');
-		expect(html).toContain("1 步");
+		expect(html).not.toContain("步");
 	});
 });

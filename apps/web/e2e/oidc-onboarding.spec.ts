@@ -20,10 +20,12 @@ async function enterpriseLoginFixture(page: Page, origin: string) {
 		expect(params.get("prompt")).toBe("login");
 		nonce = params.get("nonce")!;
 		const callback = new URL(params.get("redirect_uri")!);
+		expect(callback.href).toBe(`${origin}/`);
 		callback.hash = new URLSearchParams({ code: "test-code", state: params.get("state")! }).toString();
 		await route.fulfill({ status: 302, headers: { location: callback.href } });
 	});
 	await page.route(`${issuer}/protocol/openid-connect/token`, async (route) => {
+		expect(new URLSearchParams(route.request().postData() ?? "").get("redirect_uri")).toBe(`${origin}/`);
 		const iat = Math.floor(Date.now() / 1000);
 		const exp = iat + 300;
 		expiresAt = new Date(exp * 1000).toISOString();
@@ -109,6 +111,22 @@ async function enterpriseLoginFixture(page: Page, origin: string) {
 	});
 	return { choices, authorizations: () => authorizations };
 }
+
+test("从会话深链发起企业登录使用根回调并恢复原地址", async ({ page, baseURL }, info) => {
+	const origin = String(info.project.metadata.webUrl ?? baseURL);
+	await enterpriseLoginFixture(page, origin);
+	const deepLink = new URL("/chat/demo/session-1", origin);
+	deepLink.searchParams.set("api", origin);
+	deepLink.searchParams.set("lang", "zh-CN");
+	await page.goto(deepLink.href);
+	await page.getByRole("button", { name: "企业登录", exact: true }).click();
+	const dialog = page.getByRole("dialog", { name: "绑定已有账号" });
+	await expect(dialog).toBeVisible();
+	await dialog.getByRole("button", { name: "跳过", exact: true }).click();
+	await expect(dialog).toHaveCount(0);
+	await expect(page.getByTestId("sidebar-new-chat")).toBeVisible();
+	await expect(page).toHaveURL(deepLink.href);
+});
 
 for (const choice of ["bind", "skip"] as const) {
 	test(`企业账号首次登录：${choice === "bind" ? "验证已有 Kit 账号" : "跳过并创建成员"}，重登复用同一身份`, async ({

@@ -59,9 +59,9 @@ test("成员删除会话：快照失败可重试，重新确认后删除，管�
 			json: { error: { code: "conflict", message: "用量快照保存失败，请重试", retryable: true } },
 		});
 	});
-	const sessionActions = page.getByTestId(`group-sessions-${slug}`).getByTitle("更多操作", { exact: true });
+	const sessionActions = page.getByRole("button", { name: "更多操作", exact: true }).first();
 	await sessionActions.click();
-	await page.getByRole("menuitem", { name: "删除", exact: true }).first().click();
+	await page.getByRole("menuitem", { name: "永久删除", exact: true }).first().click();
 	const dialog = page.getByRole("alertdialog", { name: "删除会话" });
 	await expect(dialog).toContainText("成功后才删除会话");
 	await dialog.getByRole("button", { name: "确认", exact: true }).click();

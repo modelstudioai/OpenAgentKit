@@ -53,17 +53,18 @@ http://localhost:5173/?api=http://localhost:8787
 
 ## 页面路由
 
-路由使用查询参数，便于静态托管：
+路由使用路径段，由 `src/lib/use-route.ts` 解析；静态托管需对应用路径回退 index.html（SPA fallback）：
 
 | URL | 页面 |
 | --- | --- |
-| `/` | Agent 广场 |
-| `?view=new` | 新建聊天选择页 |
-| `?agent=<slug>` | 指定 Agent 的聊天页 |
-| `?agent=<slug>&session=<id>` | 直达具体会话 |
-| `?view=usage` | 我的用量 |
+| `/` | 新任务页（默认首页） |
+| `/plaza` | Agent 广场 |
+| `/usage` | 我的用量 |
+| `/chat/<slug>` | 指定 Agent 的聊天页 |
+| `/chat/<slug>/<session>` | 直达具体会话 |
 
-`?api=` 是宿主或联调用的后端地址参数，会在导航时保留。页面不假设与 server 同源。
+旧查询参数深链（`/?agent=<slug>&session=<id>`、`/?view=plaza|usage|new`）仅在根路径兼容解析，
+首次访问自动归一为路径形式；`?api=`、`?lang=` 等宿主参数在导航时原样保留。页面不假设与 server 同源。
 
 ## 代码结构
 
@@ -78,7 +79,7 @@ src/lib/kit.ts           SDK client / controller 启动装配
 src/lib/backend.ts       公开 Client 的示例接口映射
 src/lib/chat-backend.ts  公开 ChatProvider 的示例后端配置
 src/lib/host.ts          宿主能力读取与浏览器降级
-src/lib/use-route.ts     查询参数路由
+src/lib/use-route.ts     路径路由
 e2e/                     Playwright 全栈与专项用例
 ```
 

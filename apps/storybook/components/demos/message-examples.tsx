@@ -82,6 +82,11 @@ const FILE_MESSAGES: ChatMessage[] = [
 		createdAt: "2026-11-09T02:00:00Z",
 		parts: [
 			{ id: "files-user:attachment", type: "attachment", file: { file_id: "file-data", filename: "data.csv" } },
+			{
+				id: "files-user:attachment-2",
+				type: "attachment",
+				file: { file_id: "file-unknown", filename: "设计资源.fig" },
+			},
 			{ id: "files-user:text", type: "text", text: "请把附件整理成周报。" },
 		],
 	},

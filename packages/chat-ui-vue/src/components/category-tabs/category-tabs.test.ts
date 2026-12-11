@@ -9,7 +9,7 @@ describe("CategoryTabs（Vue）", () => {
 		const wrapper = mount(CategoryTabs, {
 			props: {
 				categories: [{ id: "writing", name: "写作", count: 2 }],
-				active: "featured",
+				active: "all",
 				onChange,
 			},
 		});

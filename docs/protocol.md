@@ -327,7 +327,7 @@ HTTP 与流内共用一套 code。`message` 保留给日志和旧客户端兜底
 | `quota_exceeded` | 403 | 月度额度耗尽（`details` = `{month, limit, used, remaining, reset_at, metric?}`）；本地成员 metric 为 `tokens` 或 `active_seconds`，无 metric 为兼容 Credits；拒绝不写 Turn 账本，前端保留草稿并提供检查额度入口 |
 | `request_pending` | 409 | 已有一条待审批的提额申请，不能重复提交 |
 | `rate_limited` | 429 | 触发按 subject 的令牌桶限流；`retryable: true` 且带 `retry-after` 秒数 |
-| `provider_error` | 502 | Provider 返回错误（连接与审批使用安全摘要，不透传原始错误正文） |
+| `provider_error` | 502 | Provider 返回错误。连接和审批错误，以及下载遇到的上游 401，均使用安全摘要 |
 | `not_implemented` | 501 | 该 op 尚未实现（对照 `docs/interfaces.md` 状态列） |
 | `internal` | 500 | 未分类服务端错误 |
 
@@ -540,6 +540,13 @@ POST /api/kit/sessions/:id/messages       body { text, skills?: ["name", …], �
   调用（组件层 API 不动）。
 - live 验证待探针：含 token 的任务是否触发技能 function_call（P1）、无 token 对照（P2）、
   事件 metadata 回显保留（P3），见 ADR-0016 后果节。
+
+**MCP 意图标记（`@name`）**：MCP 服务还有一组输入侧标记 `@name `（冻结在 protocol
+`mcp-directive.ts`，边界规则与技能标记一致），由 Sender 的 `mcpServers` 投影成 chip。
+它是纯输入侧的意图提示：发送后保留在正文里、**不转换**协议 token、不派生载荷；模型自主
+决定是否调用。气泡回显由调用方提供名单（Chat / MessageList 的 `mcpServers`，2026-12-03
+起）：已知名的 `@name ` 按输入标记原位穿插还原同款 chip，未知名与名单缺失按原文显示；
+名单是展示信息不是授权转换，与技能的载荷授权名单不同。见 ADR-0016 的「扩展：MCP 意图标记」。
 
 ## 版本协商
 

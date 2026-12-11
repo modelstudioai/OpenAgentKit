@@ -40,3 +40,4 @@
 | [0033](./0033-desktop-user-shell-release.md) | 桌面壳只套用户端；地址在构建时写入；Windows exe 与两份 Mac dmg |
 | [0034](./0034-nestjs-server.md) | Kit Server 采用 NestJS 与 Express，沿用 HTTP、SSE、OpenAPI 和数据库合同 |
 | [0035](./0035-keycloak-admin-oidc.md) | Keycloak 双组准入、管理员 Cookie 会话及旧管理主体迁移 |
+| [0036](./0036-session-directory-and-bailian-theme.md) | 会话目录通过 `groups` 和 `recent` 接入，百炼主题提供独立样式入口 |

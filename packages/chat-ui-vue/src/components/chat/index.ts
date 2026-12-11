@@ -30,6 +30,8 @@ export const Chat = defineComponent({
 		anchorRail: { type: Boolean, default: false },
 		virtualize: { type: Boolean, default: true },
 		skills: { type: Array as () => Array<{ name: string; description?: string }>, default: undefined },
+		/** 当前会话可识别 MCP 服务；透传 Sender（@ 标记投影）与 MessageList（用户气泡 @name chip 还原）。 */
+		mcpServers: { type: Array as () => Array<{ name: string; description?: string }>, default: undefined },
 		multiAgent: { type: Object as () => ChatMultiAgent, default: undefined },
 		strings: { type: Object as () => Partial<ChatStrings>, default: undefined },
 	},
@@ -39,6 +41,7 @@ export const Chat = defineComponent({
 		const selection = ref<SenderSelection>({ start: 0, end: 0 });
 		const senderRef = ref<{ replaceRange: (start: number, end: number, text: string) => void } | null>(null);
 		const skillNames = computed(() => props.skills?.map((skill) => skill.name) ?? []);
+		const mcpNames = computed(() => props.mcpServers?.map((server) => server.name) ?? []);
 		const skillItems = computed<SuggestionItem[]>(() =>
 			(props.skills ?? []).map((skill) => ({ label: skill.name, value: skill.name, description: skill.description })),
 		);
@@ -77,6 +80,7 @@ export const Chat = defineComponent({
 						anchorRail: props.anchorRail,
 						virtualize: props.virtualize,
 						skills: skillNames.value,
+						mcpServers: mcpNames.value,
 						multiAgent: props.multiAgent,
 					},
 					{
@@ -156,6 +160,7 @@ export const Chat = defineComponent({
 												disabled: props.composerDisabled,
 												submitDisabled: !props.canSend,
 												skills: props.skills,
+												mcpServers: props.mcpServers,
 												inputProps,
 												onKeyDown,
 												onSubmit: submit,

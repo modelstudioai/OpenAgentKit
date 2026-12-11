@@ -1,6 +1,6 @@
 import { common, createLowlight } from "lowlight";
-import { type ReactNode, useMemo } from "react";
-import { Actions } from "../actions/index.tsx";
+import { type ReactNode, useMemo, useState } from "react";
+import { CopyIcon } from "../icons/index.tsx";
 import { resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import codeHighlighterStrings, { type CodeHighlighterStrings } from "./strings.ts";
 
@@ -69,43 +69,89 @@ export function CodeHighlighter({
 	const title = typeof header === "function" ? header() : header;
 	const label = title ?? language;
 	const lineCount = children.split("\n").length;
+	// header=false 的内嵌场景（工具输出、mermaid 源码）保持原平铺样式；消息代码块用模型体验稿 4617:37287 的卡片样式。
+	const embedded = title === false;
+	const [copyState, setCopyState] = useState<"" | "success" | "error">("");
+	const copy = async () => {
+		try {
+			await navigator.clipboard.writeText(children);
+			setCopyState("success");
+		} catch {
+			setCopyState("error");
+		}
+	};
 
 	return (
 		<section
 			data-code-highlighter
 			aria-label={strings.blockAria}
-			className={`my-2 min-w-0 overflow-hidden rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-bg-subtle)] text-[var(--kit-fg)] ${className ?? ""}`}
+			className={`min-w-0 overflow-hidden text-[var(--kit-fg)] ${
+				embedded
+					? "my-2 rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-bg-subtle)]"
+					: "rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)]"
+			} ${className ?? ""}`}
 		>
 			{title !== false && (
-				<div className="flex items-center justify-between gap-2 border-b border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] px-3 py-2 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">
-					<div className="min-w-0 truncate" title={typeof label === "string" ? label : undefined}>
-						{label}
+				<div className="flex min-h-13 items-center justify-between gap-2 py-2 pr-2 pl-5">
+					<div className="flex min-w-0 items-center gap-2">
+						<svg
+							aria-hidden
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="1.5"
+							strokeLinecap="round"
+							strokeLinejoin="round"
+							className="size-5 shrink-0 text-[var(--kit-fg)]"
+						>
+							<path d="M10 12.5 8 15l2 2.5" />
+							<path d="m14 12.5 2 2.5-2 2.5" />
+							<path d="M14 2v4a2 2 0 0 0 2 2h4" />
+							<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z" />
+						</svg>
+						<span
+							className="min-w-0 truncate text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-semibold text-[var(--kit-fg)]"
+							title={typeof label === "string" ? label : undefined}
+						>
+							{label}
+						</span>
 					</div>
 					{copyable && (
-						<div className="shrink-0">
-							<Actions.Copy text={children} label={strings.copyCode} />
-						</div>
+						<button
+							type="button"
+							aria-label={strings.copyCode}
+							onClick={() => void copy()}
+							className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-[var(--kit-fg)] transition-colors hover:bg-[var(--kit-fill-faint)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
+						>
+							<CopyIcon className="size-5" />
+						</button>
 					)}
+					<span role="status" className="sr-only">
+						{copyState === "success" ? "✓" : copyState === "error" ? "×" : ""}
+					</span>
 				</div>
 			)}
 			{/* biome-ignore lint/a11y/useSemanticElements: 保留预格式文本容器，同时将实际滚动区命名为代码内容。 */}
 			<pre
 				role="region"
 				aria-label={strings.contentAria}
-				// biome-ignore lint/a11y/noNoninteractiveTabindex: 代码的横向滚动区需要接收键盘焦点，让方向键可访问长行末尾。
+				// biome-ignore lint/a11y/noNoninteractiveTabindex: 代码的滚动区需要接收键盘焦点，让方向键可访问长行末尾。
 				tabIndex={0}
-				className="m-0 flex overflow-x-auto rounded-none border-0 bg-[var(--kit-bg-subtle)] p-3 font-mono text-[length:var(--kit-text-base)] leading-6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
+				className={`m-0 flex rounded-none border-0 font-mono focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)] ${
+					embedded
+						? "overflow-x-auto p-3 text-[length:var(--kit-text-base)] leading-6"
+						: "max-h-100 overflow-y-auto px-5 pt-3 pb-5 text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)]"
+				}`}
 			>
 				{showLineNumbers && (
-					<span
-						aria-hidden="true"
-						className="mr-3 shrink-0 select-none border-r border-[var(--kit-border-subtle)] pr-3 text-right text-[var(--kit-fg-muted)]"
-					>
+					<span aria-hidden="true" className="shrink-0 select-none pr-2.5 text-right text-[var(--kit-fg-muted)]">
 						{Array.from({ length: lineCount }, (_, index) => index + 1).join("\n")}
 					</span>
 				)}
 				<code
-					className="block min-w-0 flex-1 whitespace-pre rounded-none border-0 bg-transparent p-0 text-inherit"
+					className={`block min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 text-inherit ${
+						embedded ? "whitespace-pre" : "break-words whitespace-pre-wrap"
+					}`}
 					data-language={language}
 				>
 					{highlighted}

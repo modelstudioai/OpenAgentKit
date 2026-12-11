@@ -44,4 +44,12 @@ describe("提示集", () => {
 		expect(html).toContain("运维分组");
 		expect(html).toContain("热门分组");
 	});
+
+	// 横滚条带：溢出检测是客户端布局行为（SSR 无度量），静态输出不得预渲染翻页钮，
+	// 否则无溢出的调用方（平铺不满一行）会凭空多出箭头。
+	it("横滚条带静态输出不带翻页钮，滚动容器保持原类名", () => {
+		const html = renderToStaticMarkup(<Prompts items={[{ key: "a", label: "问题" }]} />);
+		expect(html).toContain("overflow-x-auto");
+		expect(html).not.toContain("aria-label");
+	});
 });

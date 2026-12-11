@@ -2,6 +2,9 @@
 :root {
 	--kit-bg: #ffffff;
 	--kit-bg-subtle: #f6f7fb;
+	/* 整页外壳底色（Layout 根，即员工端 experience-shell 层，2026-11-30 拍板）：中性黑 2% tint，
+	   业务侧不再自行配置；暗色外观映射回页面底色。 */
+	--kit-shell-bg: rgb(20 21 28 / 2%);
 	--kit-fg: #101322;
 	--kit-fg-muted: #5b6478;
 	--kit-border: #e3e6ef;
@@ -16,9 +19,30 @@
 	--kit-heat: #2563eb;
 	--kit-danger: #dc2626;
 	--kit-success: #059669;
+	/* bfal 消息展示还原（2026-11-29 拍板补 token）：思考脉冲紫、正文流光渐变与辉光、
+	   错误卡底/描边、链接语义色；bailian 外观给 bfal 稿值，其余外观走就近近似。 */
+	--kit-thinking: #615ced;
+	--kit-stream-hot: linear-gradient(
+		90deg,
+		#22d3ee 0%,
+		#38bdf8 22%,
+		#6366f1 44%,
+		#a855f7 60%,
+		#6366f1 78%,
+		#22d3ee 100%
+	);
+	--kit-stream-glow: rgb(99 102 241 / 26%);
+	--kit-stream-period: 1.5s;
+	--kit-danger-bg: #fff2f0;
+	--kit-danger-border: #ffccc7;
+	--kit-link: var(--kit-accent);
 	--kit-radius: 14px;
 	--kit-radius-sm: 9px;
 	--kit-radius-composer: 24px;
+	/* 交互内层圆角（会话选中行、浮层菜单条目）：设计稿 12，比常态 radius-sm 胖 2px。 */
+	--kit-radius-control: 12px;
+	/* 内容区容器圆角（聊天正文与资源面板共用的白底块，设计稿 301:40734）。 */
+	--kit-radius-panel: 12px;
 	--kit-composer-pane-max-height: 160px;
 	--kit-space-1: 4px;
 	--kit-space-2: 8px;
@@ -26,21 +50,72 @@
 	--kit-space-4: 16px;
 	--kit-space-6: 24px;
 	--kit-shadow: 0 8px 28px rgb(16 19 34 / 8%);
+	/* 搜索弹窗悬浮阴影（设计稿 252:29829 渲染态三层逐值取色 #363649）。 */
+	--kit-shadow-modal: 0 12px 32px rgb(54 54 73 / 12%), 0 12px 60px rgb(54 54 73 / 8%), 0 0 1px rgb(54 54 73 / 4%);
+	/* 右上角错误通知卡阴影（bailian-web Notification token boxShadow 逐值取色）。 */
+	--kit-shadow-notification: 0 2px 20px -4px rgb(0 0 0 / 10%);
+	/* Tooltip 深色气泡（设计稿 53-6699 ItemTip 定稿，2026-12-02 拍板组件化）：黑底白字，
+	   不随主题与外观翻转；暗色下近黑气泡靠亮字与阴影保持可读。 */
+	--kit-tooltip-bg: #1f1f27;
+	--kit-tooltip-fg: #ffffff;
+	--kit-tooltip-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+	/* 附件卡与上传扫光（bailian-web BailianBox AttachmentFileCard / UploadProgress token
+	   逐值取色）：卡 68 高 16 圆角；删除钮用 colorBgMask 黑 30%，失败重试悬停黑 60%；
+	   扫光层 = 暖色渐变叠米白底，168deg 白色光带按 --kit-animate-sheen 划过。 */
+	--kit-radius-card: 16px;
+	--kit-mask: rgb(0 0 0 / 30%);
+	--kit-mask-strong: rgb(0 0 0 / 60%);
+	/* 扫光 = 米白底（-base，进 background-color）+ 暖色渐变（-sheen，进 background-image）。
+	   拆两层而不是一个混合 shorthand：组件经 bg-[image:...] 写入 background-image，
+	   渐变叠在米白之上，等价于 bailian 的 background: 渐变 底色 简写。 */
+	--kit-upload-sheen: linear-gradient(
+		115deg,
+		rgb(244 210 189 / 80%) 0%,
+		rgb(249 239 216 / 80%) 50%,
+		rgb(231 214 219 / 80%) 100%
+	);
+	--kit-upload-sheen-base: rgb(248 246 241 / 92%);
+	--kit-sheen-band: linear-gradient(
+		168deg,
+		rgb(255 255 255 / 0%) 35%,
+		rgb(255 255 255 / 60%) 50%,
+		rgb(255 255 255 / 0%) 65%
+	);
+	/* 悬浮信息面板的向上投影：只往图片方向散，避免向下投影被卡片圆角裁成底部灰带。 */
+	--kit-shadow-float: 0 -10px 30px rgb(16 19 34 / 8%);
 	/* 语义补充：默认沿用既有外观，员工端可单独覆盖。 */
 	--kit-surface: var(--kit-bg);
 	--kit-nav-active: var(--kit-user-bubble);
 	--kit-border-subtle: var(--kit-border);
 	--kit-focus: var(--kit-accent);
+	--kit-fg-tertiary: var(--kit-fg-muted);
+	--kit-nav-fg: var(--kit-fg);
+	--kit-nav-fg-strong: var(--kit-fg);
+	--kit-user-bubble-fg: var(--kit-fg);
+	--kit-link-hover: var(--kit-link);
+	--kit-thinking-bg: var(--kit-bg-subtle);
+	/* Sender 框体独立成族（设计稿 Solution 68-21663）：bailian 覆盖为 80% 白底 + 30px 背景
+	   模糊，默认主题回落既有外观；禁用态仍走 --kit-bg-subtle 不受影响。 */
+	--kit-composer-bg: var(--kit-surface);
+	--kit-composer-border: var(--kit-border);
+	--kit-composer-shadow: var(--kit-shadow);
+	--kit-composer-backdrop-filter: none;
+	--kit-fill-faint: rgb(16 19 34 / 4%);
+	--kit-fill-subtle: rgb(16 19 34 / 6%);
+	--kit-fill-muted: rgb(16 19 34 / 12%);
+	--kit-scrollbar-thumb: rgb(16 19 34 / 15%);
 	--kit-overlay: rgb(0 0 0 / 40%);
 	--kit-danger-fg: #ffffff;
+	/* 会话列表状态徽标（审批/异常实色胶囊）的反白字；语义 -fg 是给浅底深字的对比色，实色底上读不出。 */
+	--kit-badge-fg: #ffffff;
 	--kit-warning: #f59e0b;
 	--kit-warning-fg: #b45309;
 	--kit-radius-xs: 3px;
-	/* 技能 chip 拍板形状（ADR-0016）：矩形小圆角，不随主题微调。 */
-	--kit-radius-chip: 6px;
-	/* 技能 chip 拍板色板（chip C 靛蓝 tint）：不随主题 accent 变灰，workspace 下仍按拍板出靛蓝。 */
-	--kit-skill-chip-bg: #eef2ff;
-	--kit-skill-chip-fg: #3730a3;
+	/* 技能 chip 形状（设计稿 Solution 276-13293，替代 ADR-0016 旧拍板）：圆角 8、高 24。 */
+	--kit-radius-chip: 8px;
+	/* 技能 chip 色板（设计稿 Solution 276-13293）：中性灰底 + 百炼蓝字。 */
+	--kit-skill-chip-bg: #14151c0a;
+	--kit-skill-chip-fg: #2564f8;
 	--kit-radius-icon-sm: 10px;
 	--kit-radius-icon: 12px;
 	--kit-text-meta: 11px;
@@ -58,7 +133,11 @@
 	--kit-code-string: #217250;
 	--kit-code-number: #99602e;
 	--kit-leading-body: 1.625;
-	--kit-chat-width: 48rem;
+	/* 侧导航行高对（设计稿 36:3373/3374）：标题行 12/20，条目 13/22（6px 上下 + 22 行高 = 34 条目高）。 */
+	--kit-leading-caption: 20px;
+	--kit-leading-label: 22px;
+	/* workspace 阅读列宽（设计稿 68:22852 output 定宽 900，2026-12-01 拍板收窄 840）。 */
+	--kit-chat-width: 52.5rem;
 	/* 滚动区边缘淡出层的最大模糊半径；配合 mask 渐变实现由清晰到模糊的渐进过渡。 */
 	--kit-blur-overlay: 8px;
 	/* 骨架屏占位：消息块底色、助手卡面、卡内文字条与扫光高光；暗色在主题段覆盖。 */
@@ -66,10 +145,29 @@
 	--kit-skeleton-card: #f7f7f7;
 	--kit-skeleton-bar: #e4e4e4;
 	--kit-skeleton-sheen: rgb(255 255 255 / 70%);
-	/* 资源面板宽度（标准档）：大屏 25rem，笔记本随视口收缩，下限 15rem；面板内容按可读下限截断。 */
-	--kit-aside-width: clamp(15rem, 22vw, 25rem);
+	/* 资源面板宽度（拍板定值）：卡内容 210 + 左右内边距 16 = 卡片 242，右缘留白 24 由
+	   DesktopAside 的 pr-6 承担 → 列宽 266px 固定，不再随视口收缩。 */
+	--kit-aside-width: 16.625rem;
+	/* 资源面板卡底色（设计稿 301:40733 面板卡灰）；workspace 黑白灰定稿「右侧面板纯白」在此覆盖。 */
+	--kit-aside-card: #fafafa;
+	/* 会话产物卡（设计稿 322:21710）：卡底是垂直渐变（顶部蓝 tint 50% → 底部白），
+	   DSL 会把渐变拍平成首段单色 #F0F7FF80；workspace 黑白灰沿用灰面。 */
+	--kit-artifact-bg: linear-gradient(180deg, rgb(79 70 229 / 8%) 0%, rgb(79 70 229 / 1%) 100%);
+	--kit-artifact-icon-bg: #ffffff;
+	/* 体验页侧导航宽度（设计稿 36:3373）。 */
+	--kit-sidebar-width: 200px;
 	/* 子 Agent 卡展开体的最大高度，超出内部滚动。 */
 	--kit-sub-agent-body-height: 26rem;
+	/* 输入 dock（模型体验稿 inputDock）：上移压尾高度、压尾渐变长度（透明段从输入框顶边
+	   往上算）、回底按钮行高、消息列底部避让（压尾后内容仍需的净空，稿 120px）。 */
+	--kit-dock-overlap: 48px;
+	--kit-dock-fade: 48px;
+	--kit-dock-slot: 40px;
+	--kit-dock-clearance: 120px;
+	/* Sender 失焦缩放态的紧凑尺寸（模型体验稿）：56px 高、约 640px 宽的居中胶囊单行
+	 （宽度按体验站截图实测，发送按钮 36px 实宽作比例基准）；展开态沿用 min-h-150 设计值。 */
+	--kit-sender-compact-height: 56px;
+	--kit-sender-compact-width: 640px;
 }
 [data-kit-theme="dark"] {
 	--kit-code-keyword: #bba2ee;
@@ -79,8 +177,19 @@
 	--kit-nav-active: var(--kit-user-bubble);
 	--kit-border-subtle: var(--kit-border);
 	--kit-focus: var(--kit-accent);
+	--kit-fg-tertiary: var(--kit-fg-muted);
+	--kit-nav-fg: var(--kit-fg);
+	--kit-nav-fg-strong: var(--kit-fg);
+	--kit-user-bubble-fg: var(--kit-fg);
+	--kit-link-hover: var(--kit-link);
+	--kit-thinking-bg: rgb(255 255 255 / 8%);
+	--kit-fill-faint: rgb(255 255 255 / 6%);
+	--kit-fill-subtle: rgb(255 255 255 / 8%);
+	--kit-fill-muted: rgb(255 255 255 / 14%);
+	--kit-scrollbar-thumb: rgb(255 255 255 / 18%);
 	--kit-bg: #0b0e1a;
 	--kit-bg-subtle: #141a2e;
+	--kit-shell-bg: var(--kit-bg);
 	--kit-fg: #e8ecf8;
 	--kit-fg-muted: #98a2bd;
 	--kit-border: #232b45;
@@ -89,13 +198,19 @@
 	--kit-heat: #60a5fa;
 	--kit-user-bubble: #1d2440;
 	--kit-assistant-bubble: #141a2e;
+	--kit-aside-card: #141a2e;
+	--kit-artifact-bg: linear-gradient(180deg, rgb(129 140 248 / 16%) 0%, rgb(129 140 248 / 5%) 100%);
+	--kit-artifact-icon-bg: #1d2440;
 	--kit-skeleton: #1a2136;
 	--kit-skeleton-card: #141a2e;
 	--kit-skeleton-bar: #232b45;
 	--kit-skeleton-sheen: rgb(255 255 255 / 8%);
 	--kit-shadow: 0 8px 28px rgb(0 0 0 / 45%);
+	--kit-shadow-float: 0 -10px 30px rgb(0 0 0 / 45%);
 	--kit-warning-fg: #fcd34d;
-	/* 技能 chip 拍板色板的暗色对应值。 */
+	--kit-danger-bg: rgb(255 77 79 / 12%);
+	--kit-danger-border: rgb(255 77 79 / 32%);
+	/* 技能 chip 暗色：设计稿未提供暗色变体，保留靛蓝 tint。 */
 	--kit-skill-chip-bg: rgb(129 140 248 / 14%);
 	--kit-skill-chip-fg: #a5b4fc;
 }
@@ -116,6 +231,11 @@
 	--kit-nav-active: #ececec;
 	--kit-user-bubble: #efefef;
 	--kit-assistant-bubble: #f7f7f7;
+	/* 黑白灰定稿：内容区与右侧面板纯白，灰面只留给左侧栏。 */
+	--kit-aside-card: #ffffff;
+	/* 产物卡走灰面：黑白灰定稿不给内容区加彩。 */
+	--kit-artifact-bg: var(--kit-bg-subtle);
+	--kit-artifact-icon-bg: var(--kit-surface);
 	--kit-danger: #ad372f;
 	--kit-danger-fg: #ffffff;
 	--kit-success: #217250;
@@ -125,12 +245,13 @@
 	--kit-radius: 16px;
 	--kit-radius-sm: 10px;
 	--kit-radius-xs: 4px;
-	/* 技能 chip 拍板色板：员工端黑白灰基调下仍按拍板出靛蓝。 */
-	--kit-skill-chip-bg: #eef2ff;
-	--kit-skill-chip-fg: #3730a3;
+	/* 技能 chip 色板：同默认块（设计稿 Solution 276-13293）。 */
+	--kit-skill-chip-bg: #14151c0a;
+	--kit-skill-chip-fg: #2564f8;
 	--kit-radius-icon-sm: 10px;
 	--kit-radius-icon: 12px;
 	--kit-shadow: 0 4px 20px rgb(23 23 23 / 6%), 0 1px 4px rgb(23 23 23 / 4%);
+	--kit-shadow-float: 0 -10px 30px rgb(23 23 23 / 6%);
 	--kit-text-meta: 12px;
 	--kit-text-title: 20px;
 	--kit-leading-body: 1.7;
@@ -152,6 +273,9 @@
 	--kit-nav-active: #383838;
 	--kit-user-bubble: #383838;
 	--kit-assistant-bubble: #292929;
+	--kit-aside-card: #292929;
+	--kit-artifact-bg: #292929;
+	--kit-artifact-icon-bg: #383838;
 	--kit-skeleton: #303030;
 	--kit-skeleton-card: #292929;
 	--kit-skeleton-bar: #3d3d3d;
@@ -162,10 +286,67 @@
 	--kit-warning: #d6aa5c;
 	--kit-warning-fg: #e2bb71;
 	--kit-overlay: rgb(0 0 0 / 55%);
+	--kit-danger-bg: rgb(250 148 137 / 14%);
+	--kit-danger-border: rgb(250 148 137 / 34%);
 	--kit-shadow: 0 4px 20px rgb(0 0 0 / 16%), 0 1px 4px rgb(0 0 0 / 12%);
+	--kit-shadow-float: 0 -10px 30px rgb(0 0 0 / 40%);
 	/* 技能 chip 拍板色板的暗色对应值（workspace 暗色）。 */
 	--kit-skill-chip-bg: rgb(129 140 248 / 14%);
 	--kit-skill-chip-fg: #a5b4fc;
+}
+
+/* 百炼主题：颜色迁移自 apps/console/src/lib/antd-theme.ts 的百炼 token（#2564f8 主色 +
+   #14151c 中性灰阶 + #f2f2f4 布局底色），选中底取百炼 Sidebar MenuItem 规格（#14151c0f）；
+   仅覆盖颜色，几何 token 沿用冻结默认值。强调色拍板用回黑白灰近黑（同 workspace），
+   按钮等强调面随之，聚焦与热力保留百炼蓝。console 的 antd 变量镜像归 apps/console/src/styles.css，
+   两处互不引用；与 console 一致不启用暗色，仅提供亮色值。 */
+[data-kit-appearance="bailian"] {
+	--kit-bg: #ffffff;
+	--kit-bg-subtle: #f2f2f4;
+	--kit-surface: #ffffff;
+	--kit-fg: rgb(20 21 28 / 90%);
+	--kit-fg-muted: #14151c99;
+	--kit-border: #e9e9ed;
+	--kit-border-subtle: #f2f2f4;
+	--kit-accent: #171717;
+	--kit-accent-fg: #ffffff;
+	--kit-focus: #2564f8;
+	--kit-nav-active: #14151c0f;
+	/* 用户气泡按 bfal 稿还原：浅蓝实底 #e3efff（原中性灰 #f5f5f5）。 */
+	--kit-user-bubble: #e3efff;
+	--kit-assistant-bubble: #fafafa;
+	--kit-link: #2564f8;
+	/* 产物卡渐变（设计稿 322:21710 渲染态逐 stop 取值）：顶部蓝 tint 50% → 底部白。 */
+	--kit-artifact-bg: linear-gradient(180deg, #f0f7ff80 0%, #ffffff 100%);
+	--kit-heat: #2564f8;
+	--kit-danger: #ff4d4f;
+	--kit-danger-fg: #ffffff;
+	--kit-success: #52c41a;
+	--kit-warning: #faad14;
+	--kit-warning-fg: #d48806;
+	--kit-overlay: rgb(20 21 28 / 30%);
+	/* 模型体验对话区还原（2026-12-01）：#14151C 灰阶三级、填充系、滚动条与思考面板底，
+	   色值取 bailian-model-experience less 硬回退值；小圆角按稿 --small-border-radius 4px。 */
+	--kit-fg-tertiary: #14151c66;
+	/* 侧栏文字两档（设计稿 68-21096 左菜单）：条目与 Tab 文案/图标 #14151CCC，
+	   品牌名与页脚账号名纯黑；其余外观回落 --kit-fg 不受影响。 */
+	--kit-nav-fg: #14151ccc;
+	--kit-nav-fg-strong: #000000;
+	--kit-radius-xs: 4px;
+	--kit-user-bubble-fg: #0d0d0d;
+	--kit-link-hover: #78a9ff;
+	--kit-thinking-bg: rgb(20 21 28 / 4%);
+	--kit-fill-faint: rgb(20 21 28 / 4%);
+	--kit-fill-subtle: rgb(20 21 28 / 6%);
+	--kit-fill-muted: rgb(20 21 28 / 12%);
+	--kit-scrollbar-thumb: rgb(20 21 28 / 15%);
+	--kit-shadow: 0 6px 16px rgb(0 0 0 / 8%), 0 3px 6px -4px rgb(0 0 0 / 12%), 0 9px 28px 8px rgb(0 0 0 / 5%);
+	/* Sender 框体（设计稿 Solution 68-21663）：80% 白底 + 30px 背景模糊、描边 #e5e7eb、
+	   柔和投影；与 theme-bailian.css 同值两处同步。 */
+	--kit-composer-bg: #ffffffcc;
+	--kit-composer-border: #e5e7eb;
+	--kit-composer-shadow: 0 2px 20px -4px rgb(0 0 0 / 10%);
+	--kit-composer-backdrop-filter: blur(30px);
 }
 
 /* 动效 token：组件状态变化必须有过渡（AGENTS.md UI 规范），时长/缓动/keyframes 冻结在此，
@@ -173,7 +354,13 @@
 :root {
 	--kit-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 	--kit-duration-fast: 160ms;
+	/* 中档时长（模型体验稿 200ms）：操作条/气泡悬停显隐、chevron 旋转等小过渡。 */
+	--kit-duration-md: 200ms;
 	--kit-duration-base: 240ms;
+	/* 输入框失焦缩放态时长（模型体验 BailianBox scaleOnBlur 380ms）。 */
+	--kit-duration-scale: 380ms;
+	/* 回到底部缓动时长（模型体验 SCROLL_TO_BOTTOM_DURATION_MS 400ms）。 */
+	--kit-duration-scroll: 400ms;
 	--kit-animate-in: kit-fade-up var(--kit-duration-base) var(--kit-ease-out) both;
 	--kit-animate-overlay-in: kit-fade-in var(--kit-duration-fast) ease-out both;
 	--kit-animate-overlay-out: kit-fade-out var(--kit-duration-fast) ease-in both;
@@ -182,10 +369,43 @@
 	--kit-animate-panel-in: kit-panel-in var(--kit-duration-base) var(--kit-ease-out) both;
 	--kit-animate-expand: kit-expand var(--kit-duration-fast) var(--kit-ease-out) both;
 	--kit-animate-skeleton: kit-skeleton-sweep var(--kit-skeleton-period) linear infinite;
+	/* 附件上传扫光（bailian-web UploadProgress 3.2s 光带）与移除退场（220ms 收窄淡出）。 */
+	--kit-animate-sheen: kit-sheen-sweep 3.2s linear infinite;
+	--kit-animate-attachment-out: kit-attachment-out 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 	/* 骨架屏扫光周期：比常规过渡长，扫光是持续状态不是完成反馈。 */
 	--kit-skeleton-period: 1.4s;
 	/* 执行中流光周期：高亮带只在周期约四分之一时段划过，需要比骨架屏更慢才不显急促。 */
 	--kit-shimmer-period: 2.4s;
+	/* Sender 流光边框（履带式彩环，2026-11-23 拍板）：色表按 Solution 设计稿 133:22007 REST
+	   渐变停点对齐（2026-12-03）：热点 绿 #2aff98（稿内左上线性段）、蓝 #7497ff（左侧径向）、
+	   紫 #ac8bff（右下径向）；三热点映进镜像闭环（紫锚点 ↔ 绿中点 + 蓝居两侧），白色过渡带
+	   对应稿内渐变 alpha 衰减到 0 的段落，周期 6s；--kit-glow-loop = 2×实测宽度由 Sender JS
+	   写入（镜像闭环接缝对齐），缺省 200% 兜底（≈2×宽，JS 未挂时仍无缝）。
+	   光晕带 3px + blur(12px) 取稿内光晕层描边 3px + layer blur 12 原值。 */
+	--kit-glow-ring: linear-gradient(
+		90deg,
+		#ac8bff 0%,
+		#c9baf6 8%,
+		#e7e7fe 17%,
+		#7497ff 25%,
+		#d6f3ec 31%,
+		#e2fbf2 38%,
+		#86efc0 45%,
+		#2aff98 50%,
+		#86efc0 55%,
+		#e2fbf2 62%,
+		#d6f3ec 69%,
+		#7497ff 75%,
+		#e7e7fe 83%,
+		#c9baf6 92%,
+		#ac8bff 100%
+	);
+	--kit-glow-period: 6s;
+	--kit-glow-band: 1px;
+	--kit-glow-halo-band: 3px;
+	--kit-glow-halo-blur: 12px;
+	--kit-glow-halo-outset: 20px;
+	--kit-glow-loop: 200%;
 	/* 允许 size 关键字参与过渡：启用 .kit-collapse 的 details 高度动画（Chromium 渐进增强）。 */
 	interpolate-size: allow-keywords;
 }
@@ -269,6 +489,56 @@
 		background-position: -200% 50%;
 	}
 }
+/* 附件上传扫光光带与卡片移除退场（消费 --kit-animate-sheen / --kit-animate-attachment-out）。 */
+@keyframes kit-sheen-sweep {
+	from {
+		transform: translateX(-130%);
+	}
+	to {
+		transform: translateX(230%);
+	}
+}
+@keyframes kit-attachment-out {
+	to {
+		width: 0;
+		min-width: 0;
+		padding-inline: 0;
+		border-width: 0;
+		opacity: 0;
+		transform: scale(0.92);
+	}
+}
+
+/* 正文流式出字：热区渐变流动（消费 --kit-stream-hot/--kit-stream-period）与光标闪烁。 */
+@keyframes kit-stream-flow {
+	from {
+		background-position: 0% 50%;
+	}
+	to {
+		background-position: -200% 50%;
+	}
+}
+@keyframes kit-caret-blink {
+	0%,
+	100% {
+		opacity: 1;
+	}
+	50% {
+		opacity: 0;
+	}
+}
+
+/* 履带式周流（playground composer-ring-roll）：±0.5 loop 恰好平移一个整周期，循环首尾
+   同帧无缝；上下半环共用本动画，::after 以 animation-direction: reverse 反向平移成履带，
+   端头中线处两半颜色恒等、接缝天然连续。 */
+@keyframes kit-glow-track {
+	from {
+		background-position-x: calc(var(--kit-glow-loop) * -0.5);
+	}
+	to {
+		background-position-x: calc(var(--kit-glow-loop) * 0.5);
+	}
+}
 
 /* 原生 <details> 高度过渡基类：给 details 加 .kit-collapse；不支持 ::details-content 的
    浏览器忽略本规则，保持瞬时开合。 */
@@ -301,6 +571,117 @@
 	animation: kit-shimmer-slide var(--kit-shimmer-period) linear infinite;
 }
 
+/* Sender 流光边框（履带式彩环，2026-11-23 拍板）：手法逐字移植 playground 设计师动效稿
+   （composer-ring / composer-edit-glow）。描边环走 form::before/::after，inset 外移 1px
+   盖住边框线；clip-path 劈上下半环反向平移（上半环多留 1px 重叠防竖边中缝断色）；
+   base background-position-x 即动画起点帧，RM 静态帧与设计稿配色一致。光晕 = halo 层
+   （父层持 blur + 挖框内 mask，filter 不与光带同层）内的光带复制：外撑 20px、光带 2.5px，
+   半径按基础圆角 + 外扩同心计算，光带同样劈半环反向平移、与描边环同拍。色表/周期/几何
+   全部消费冻结 token，loop 由 Sender JS 写入；workspace 变体经 .kit-sender-glow--composer
+   换算基础圆角。 */
+.kit-sender-glow {
+	--kit-glow-base-radius: var(--kit-radius);
+}
+
+.kit-sender-glow--composer {
+	--kit-glow-base-radius: var(--kit-radius-composer);
+}
+
+.kit-sender-glow::before,
+.kit-sender-glow::after {
+	content: "";
+	position: absolute;
+	/* 绝对定位相对 padding-box：外移 1px 对齐真正的边框带 */
+	inset: calc(-1 * var(--kit-glow-band));
+	z-index: 2;
+	border-radius: inherit;
+	padding: var(--kit-glow-band);
+	pointer-events: none;
+	background-image: var(--kit-glow-ring);
+	background-size: var(--kit-glow-loop) 100%;
+	background-repeat: repeat;
+	animation: kit-glow-track var(--kit-glow-period) linear infinite;
+	-webkit-mask:
+		linear-gradient(#fff 0 0) content-box,
+		linear-gradient(#fff 0 0);
+	-webkit-mask-composite: xor;
+	mask:
+		linear-gradient(#fff 0 0) content-box,
+		linear-gradient(#fff 0 0);
+	mask-composite: exclude;
+}
+
+.kit-sender-glow::before {
+	clip-path: inset(0 0 calc(50% - var(--kit-glow-band)) 0);
+	background-position-x: calc(-0.5 * var(--kit-glow-loop));
+}
+
+.kit-sender-glow::after {
+	clip-path: inset(50% 0 0 0);
+	background-position-x: calc(0.5 * var(--kit-glow-loop));
+	animation-direction: reverse;
+}
+
+.kit-sender-glow-halo {
+	position: absolute;
+	/* inset 相对 padding 盒：1px 边框之外再外 20px，给 blur 留溢出空间 */
+	inset: calc(-1px - var(--kit-glow-halo-outset));
+	z-index: 1;
+	border-radius: calc(var(--kit-glow-base-radius) + var(--kit-glow-halo-outset));
+	padding: var(--kit-glow-halo-outset);
+	pointer-events: none;
+	filter: blur(var(--kit-glow-halo-blur));
+	-webkit-mask:
+		linear-gradient(#fff 0 0) content-box,
+		linear-gradient(#fff 0 0);
+	-webkit-mask-composite: xor;
+	mask:
+		linear-gradient(#fff 0 0) content-box,
+		linear-gradient(#fff 0 0);
+	mask-composite: exclude;
+}
+
+/* 光带外边界落在边框盒外 halo-band 处：inset 相对 halo 层边框盒（= 框边框盒外撑 outset），
+   挖掉的正好是框的边框盒外 halo-band 带。 */
+.kit-sender-glow-halo > .kit-sender-glow-halo-band {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+
+.kit-sender-glow-halo > .kit-sender-glow-halo-band::before,
+.kit-sender-glow-halo > .kit-sender-glow-halo-band::after {
+	content: "";
+	position: absolute;
+	inset: calc(var(--kit-glow-halo-outset) - var(--kit-glow-halo-band));
+	border-radius: calc(var(--kit-glow-base-radius) + var(--kit-glow-halo-band));
+	padding: var(--kit-glow-halo-band);
+	pointer-events: none;
+	background-image: var(--kit-glow-ring);
+	background-size: var(--kit-glow-loop) 100%;
+	background-repeat: repeat;
+	animation: kit-glow-track var(--kit-glow-period) linear infinite;
+	-webkit-mask:
+		linear-gradient(#fff 0 0) content-box,
+		linear-gradient(#fff 0 0);
+	-webkit-mask-composite: xor;
+	mask:
+		linear-gradient(#fff 0 0) content-box,
+		linear-gradient(#fff 0 0);
+	mask-composite: exclude;
+}
+
+.kit-sender-glow-halo > .kit-sender-glow-halo-band::before {
+	clip-path: inset(0 0 calc(50% - var(--kit-glow-band)) 0);
+	background-position-x: calc(-0.5 * var(--kit-glow-loop));
+}
+
+.kit-sender-glow-halo > .kit-sender-glow-halo-band::after {
+	clip-path: inset(50% 0 0 0);
+	background-position-x: calc(0.5 * var(--kit-glow-loop));
+	animation-direction: reverse;
+}
+
 @media (prefers-reduced-motion: reduce) {
 	:root {
 		--kit-animate-in: none;
@@ -311,6 +692,8 @@
 		--kit-animate-panel-in: none;
 		--kit-animate-expand: none;
 		--kit-animate-skeleton: none;
+		--kit-animate-sheen: none;
+		--kit-animate-attachment-out: none;
 	}
 	.kit-collapse::details-content {
 		transition: none;
@@ -320,4 +703,30 @@
 		background-image: none;
 		color: inherit;
 	}
+	.kit-sender-glow::before,
+	.kit-sender-glow::after,
+	.kit-sender-glow-halo > .kit-sender-glow-halo-band::before,
+	.kit-sender-glow-halo > .kit-sender-glow-halo-band::after {
+		animation: none;
+	}
+}
+
+/* Tailwind v4 preflight 移除了 v3 的 button 手型（浏览器默认是箭头）：kit 交互钮统一补回
+   pointer，禁用态回落默认；菜单项维持显式 cursor-default（div role=item 不受本条影响）。 */
+button:not(:disabled),
+[role="button"]:not(:disabled) {
+	cursor: pointer;
+}
+
+/* 焦点环按设计约定统一去除（2026-12-03 拍板，与百炼 Solution 端 kit-host 同款）：UA 默认
+   :focus-visible 描边与 FOCUS_RING 工具类都不再展示。本文件不分层，压过 Tailwind utilities
+   层；键盘焦点提示交给各组件既有的 hover / 选中 / focus-within 状态。 */
+button:not(:disabled):focus-visible,
+[role]:focus-visible,
+input:not(:disabled):focus-visible,
+textarea:not(:disabled):focus-visible,
+select:not(:disabled):focus-visible,
+a:focus-visible,
+[contenteditable]:focus-visible {
+	outline: none;
 }

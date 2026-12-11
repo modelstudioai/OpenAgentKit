@@ -28,18 +28,21 @@ import {
 	MenuTrigger,
 	MessageListSkeleton,
 	Prompts,
+	SessionSearchDialog,
+	type SessionSearchItem,
 	SessionSidebar,
 	type SessionSidebarGroup,
 	type SessionSidebarPage,
 	type SessionSidebarSection,
-	StatusIndicator,
-	Toast,
+	ToastViewport,
 	ToolApprovalGroup,
-	Tooltip,
+	useToasts,
 } from "@openagentpack/kit-chat-ui-vue";
 import { computed, defineComponent, nextTick, onScopeDispose, ref, type VNode, watch } from "vue";
+import { AGENT_AVATARS } from "../../../../web/src/lib/agent-avatars.ts";
 import { useTranslation } from "../../i18n/index.ts";
-import type { Branding } from "../../lib/branding.ts";
+import { formatBeijingTime } from "../../lib/beijing-time.ts";
+import { type Branding, DEFAULT_BRAND_PRODUCT_NAME } from "../../lib/branding.ts";
 import {
 	createTurnCompletionTracker,
 	requestCompletionNotificationPermission,
@@ -54,7 +57,7 @@ import ArtifactCard from "../chat/artifact-card.vue";
 import AsidePanel from "../chat/aside-panel.vue";
 import ExperienceSender from "../chat/experience-sender.vue";
 import { useConversationAccess } from "../chat/use-conversation-access.ts";
-import NewChatRecent from "../plaza/new-chat-recent.vue";
+import NewChatView from "../new-chat/new-chat-view.vue";
 import PlazaView from "../plaza/plaza-view.vue";
 import QuotaBanner from "../usage/quota-banner.vue";
 import UsageView from "../usage/usage-view.vue";
@@ -79,17 +82,22 @@ const VNodeHost = defineComponent({
 });
 const { view, agentSlug, sessionId, navigate } = useRoute();
 const goToUsage = () => navigate({ view: "usage" });
-const actionToast = ref<{ action: SessionAction; sequence: number } | null>(null);
+const { toasts, push, dismiss } = useToasts();
 
 const directory = useSessionDirectory({
 	client: props.client,
 	// 归档/删除的正是当前打开会话时：清空地址回到新会话态，聊天页随路由重置。
 	onExecuted: (id, action) => {
-		actionToast.value = { action, sequence: (actionToast.value?.sequence ?? 0) + 1 };
+		push({
+			variant: "success",
+			title: t(action === "archive" ? "chat:sessionDialog.archiveSuccess" : "chat:sessionDialog.deleteSuccess"),
+		});
 		if (id === sessionId.value) navigate({ view: "chat", session: null }, { replace: true });
 	},
 });
 const agents = useAgentCatalog({ client: props.client });
+/** 新聊天页欢迎语的产品名（拍板稿 v4：欢迎使用 {{name}}）。 */
+const productName = computed(() => props.branding.productName.trim() || DEFAULT_BRAND_PRODUCT_NAME);
 const search = ref("");
 const selectedAgent = ref("");
 const selectedFrom = ref<{ sessionId: string; section: SessionSidebarSection } | null>(null);
@@ -166,7 +174,10 @@ watch(
 );
 watch(
 	[sessionId, activeStatus],
-	([id, status], _previous, onCleanup) => onCleanup(directory.watchStatuses(id, status !== undefined)),
+	// currentExecuting 只认回合中相位（completed 是纯前端提示、failed 时索引已由 observeChat 重取），
+	// 误判会借「打开行索引非 running」一直轮询。
+	([id, status], _previous, onCleanup) =>
+		onCleanup(directory.watchStatuses(id, status === "running" || status === "attention")),
 	{ immediate: true },
 );
 function distrustSessions(sessions: SessionSummary[]): SessionSummary[] {
@@ -178,21 +189,55 @@ function distrustSessions(sessions: SessionSummary[]): SessionSummary[] {
 			: session,
 	);
 }
-/** 防抖未落地时折叠成 loading 且不展示上一轮结果；行状态沿用目录口径清洗。 */
-const searchPage = computed<SessionSidebarPage | null>(() => {
-	if (!search.value.trim()) return null;
-	const state = searchResults.snapshot.value;
-	const pending = state.pending;
+/**
+ * 后端会话检索：防抖、游标分页与取消都归 useSessionSearch（与 React 同一控制器）。
+ * 目录每页只取 10 条且分组按需展开，只做本地过滤会搜不到未加载的历史会话。
+ */
+const searchOpen = ref(false);
+/** 空查询回退目录最近会话（打开即有列表），输入后切后端检索；两者分页状态随来源切换。 */
+const hasQuery = computed(() => search.value.trim().length > 0);
+function toSearchItem(session: SessionSummary) {
 	return {
-		sessions: pending ? [] : distrustSessions(state.sessions),
-		loading: pending || state.loading,
-		loadingMore: pending ? false : state.loadingMore,
-		hasMore: pending ? false : state.hasMore,
+		id: session.session_id,
+		title: session.title || session.agent_slug,
+		meta: agentName(session.agent_slug),
+		date: formatBeijingTime(session.last_event_at ?? session.created_at).slice(0, 10),
+	};
+}
+/** 防抖未落地时折叠成 loading 且不展示上一轮结果；行映射沿用目录口径清洗，时间列按展示时区格式化。 */
+const searchItems = computed<SessionSearchItem[]>(() => {
+	if (!hasQuery.value) return distrustSessions(directory.snapshot.value.recent.sessions).map(toSearchItem);
+	const state = searchResults.snapshot.value;
+	if (state.pending) return [];
+	return distrustSessions(state.sessions).map(toSearchItem);
+});
+const searchView = computed(() => {
+	const recent = directory.snapshot.value.recent;
+	if (!hasQuery.value)
+		return {
+			loading: recent.loading,
+			loadingMore: recent.loadingMore,
+			hasMore: recent.hasMore,
+			error: recent.error,
+			retry: () => recent.retry(),
+			loadMore: () => recent.loadMore(),
+		};
+	const state = searchResults.snapshot.value;
+	return {
+		loading: state.pending || state.loading,
+		loadingMore: state.pending ? false : state.loadingMore,
+		hasMore: state.pending ? false : state.hasMore,
 		error: state.error,
-		onRetry: searchResults.retry,
-		onLoadMore: searchResults.loadMore,
+		retry: () => searchResults.retry(),
+		loadMore: () => searchResults.loadMore(),
 	};
 });
+/** 检索弹窗确认：按会话 id 找回协议对象后走目录选中；关闭侧栏在模板槽位作用域内处理。 */
+function onSearchSelect(item: SessionSearchItem) {
+	const pool = hasQuery.value ? searchResults.snapshot.value.sessions : directory.snapshot.value.recent.sessions;
+	const session = pool.find((row) => row.session_id === item.id);
+	if (session) select(session, hasQuery.value ? "groups" : "recent");
+}
 
 const observeCompletion = createTurnCompletionTracker();
 watch(
@@ -225,6 +270,9 @@ watch(isMobile, (mobile) => {
 });
 
 const attachments = useAttachments({ client: props.client });
+const draft = ref("");
+const draftScope = ref(0);
+const pendingFirstMessage = ref<{ agent: string; text: string } | null>(null);
 const stagedFiles = computed(() => attachments.snapshot.value.files);
 const failedFiles = computed(() => attachments.snapshot.value.failures);
 const pendingFiles = computed(() => attachments.snapshot.value.pending);
@@ -262,6 +310,13 @@ const resources = computed(() => agentResources.resources.value);
 /** 输入选择器与消息气泡共用同一份技能清单：气泡按名称把 /skill 还原成 chip。 */
 const senderSkills = computed(() =>
 	(resources.value?.skills ?? []).map(({ name, description }) => ({
+		name,
+		...(description ? { description } : {}),
+	})),
+);
+/** MCP 选择清单：与技能同款投影，"/" 候选共用，选中插 @name 意图标记。 */
+const senderMcpServers = computed(() =>
+	(resources.value?.mcp_servers ?? []).map(({ name, description }) => ({
 		name,
 		...(description ? { description } : {}),
 	})),
@@ -345,17 +400,6 @@ const recent = computed<SessionSidebarPage>(() => ({
 	onLoadMore: directory.snapshot.value.recent.loadMore,
 }));
 
-/** 新建聊天页「最近使用」：按会话目录里的 Agent 活动序取前 5 个，回目录补全名称与图标。 */
-const recentAgents = computed(() => {
-	const rows = [];
-	for (const group of directory.snapshot.value.groups) {
-		const agent = agents.agents.value.find((item) => item.slug === group.slug);
-		if (!agent) continue;
-		rows.push(agent);
-		if (rows.length === 5) break;
-	}
-	return rows;
-});
 const activeSection = computed<SessionSidebarSection>(() =>
 	selectedFrom.value?.sessionId === sessionId.value ? selectedFrom.value.section : "groups",
 );
@@ -519,8 +563,9 @@ function removeAttachment(fileId: string) {
 }
 
 async function pickAndUpload(accept?: string) {
+	const scope = draftScope.value;
 	const files = await host.pickFiles?.({ multiple: true, accept });
-	if (files?.length) await uploadFiles(files);
+	if (files?.length && scope === draftScope.value) await uploadFiles(files);
 }
 
 async function copyMessageText(text: string) {
@@ -543,13 +588,17 @@ async function downloadArtifact(fileId: string) {
 	}
 }
 
-const draftScope = ref(0);
-let createdSessionId: string | null = null;
-watch([agentSlug, sessionId], ([, id], [, previousId]) => {
-	// 本次发送创建的会话沿用当前草稿，等消息被接受后再清空。
-	const ownCreation = previousId === null && id !== null && id === createdSessionId;
-	createdSessionId = null;
-	if (!ownCreation) draftScope.value += 1;
+const draftAgentSlug = computed(() => (view.value === "chat" ? (agentSlug.value ?? currentAgentSlug.value) : null));
+let draftDestination: { agent: string | null; session: string | null } | null = null;
+watch([view, draftAgentSlug, sessionId], ([currentView, slug, id]) => {
+	// 导航目标单独记录，首条消息开始发送后仍可完成草稿交接。
+	const destination = draftDestination;
+	draftDestination = null;
+	if (currentView === "chat" && destination?.agent === slug && destination.session === id) return;
+	draftScope.value += 1;
+	attachments.clear();
+	draft.value = "";
+	pendingFirstMessage.value = null;
 });
 
 /**
@@ -566,8 +615,9 @@ const composer = useComposer(() => ({
 	onAccepted: (ids: string[]) => attachments.consume(ids),
 	onSessionCreated: (id: string) => {
 		// 新会话立刻写进地址（replace）并刷新目录，侧栏分组随之出现。
-		createdSessionId = id;
-		navigate({ view: "chat", agent: currentAgentSlug.value, session: id }, { replace: true });
+		const agent = currentAgentSlug.value;
+		draftDestination = { agent, session: id };
+		navigate({ view: "chat", agent, session: id }, { replace: true });
 		void directory.reload();
 	},
 }));
@@ -593,7 +643,7 @@ async function send(text: string, skills?: string[]): Promise<boolean> {
 	// 有意与 React 保持的差别：重发前先清掉上一次失败横幅，成功发送不会留下过期提示。
 	sendError.value = null;
 	try {
-		await composer.send(text, skills);
+		await composer.send(text.trim(), skills);
 		directory.refreshStatuses();
 		return true;
 	} catch (error) {
@@ -601,6 +651,27 @@ async function send(text: string, skills?: string[]): Promise<boolean> {
 		return false;
 	}
 }
+
+async function sendDraft(text: string, skills?: string[]) {
+	if ((await send(text, skills)) && draft.value === text) draft.value = "";
+}
+
+/** 新任务的草稿沿用到聊天页，首条消息只自动发送一次。 */
+function startChatWith(agent: string, text: string) {
+	draftDestination = { agent, session: null };
+	pendingFirstMessage.value = { agent, text };
+	navigate({ view: "chat", agent, session: null });
+}
+
+watch(
+	[pendingFirstMessage, view, sessionId, agents.loading, agents.error, currentAgent],
+	([pending, currentView, currentSessionId, loading, error, agent]) => {
+		if (!pending || currentView !== "chat" || currentSessionId !== null || loading || error || !agent) return;
+		if (pending.agent !== agent.slug) return;
+		pendingFirstMessage.value = null;
+		void sendDraft(pending.text);
+	},
+);
 
 async function decideApproval(decision: ToolApprovalDecision) {
 	try {
@@ -646,8 +717,7 @@ function stopChat() {
 				:active-group-id="activeGroupId"
 				:editing="editing"
 				:action-error="actionError"
-				:search-input="search"
-				:search="searchPage"
+				:on-open-search="() => (searchOpen = true)"
 				:loading="directory.snapshot.value.loading"
 				:error="directory.snapshot.value.error"
 				:agent-name="agentName"
@@ -665,7 +735,6 @@ function stopChat() {
 				@load-more="loadMore"
 				@dismiss-error="actionError = null"
 				@reload="() => void directory.reload()"
-				@search-input="(value) => (search = value)"
 			>
 				<template #menu="{ session, section }">
 					<Menu>
@@ -696,9 +765,9 @@ function stopChat() {
 				<template #header>
 					<div class="flex min-h-14 shrink-0 items-center gap-3 px-5 py-3">
 						<img
-							v-if="branding.logoUrl && !brandLogoFailed"
+							v-if="!brandLogoFailed"
 							data-testid="brand-logo"
-							:src="brandLogoSrc(branding.logoUrl)"
+							:src="branding.logoUrl ? brandLogoSrc(branding.logoUrl) : AGENT_AVATARS[0]"
 							alt=""
 							aria-hidden="true"
 							class="size-8 shrink-0 rounded-[var(--kit-radius-sm)] object-contain"
@@ -708,7 +777,7 @@ function stopChat() {
 							v-else
 							data-testid="brand-logo-fallback"
 							aria-hidden="true"
-							class="grid size-8 shrink-0 place-items-center rounded-[var(--kit-radius-sm)] bg-[var(--kit-fg)] text-[length:var(--kit-text-label)] font-semibold text-[var(--kit-bg)]"
+							class="grid size-5 shrink-0 place-items-center rounded-[var(--kit-radius-sm)] bg-[var(--kit-fg)] text-[length:var(--kit-text-label)] font-semibold text-[var(--kit-bg)]"
 						>
 							{{ (branding.productName.trim() || "K").charAt(0).toUpperCase() }}
 						</div>
@@ -805,65 +874,45 @@ function stopChat() {
 					</div>
 				</template>
 			</SessionSidebar>
-		</template>
-
-		<template v-if="view === 'chat'" #header="{ menuToggle }">
-			<header class="flex min-h-11 shrink-0 items-center gap-2 px-3 md:px-4">
-				<button
-					type="button"
-					data-testid="nav-plaza"
-					:aria-label="t('workspace:backToPlaza')"
-					:title="t('workspace:backToPlaza')"
-					class="grid size-9 shrink-0 place-items-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
-					@click="goToPlaza"
-				>
-					<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="size-4">
-						<path d="M19 12H5" />
-						<path d="m12 19-7-7 7-7" />
-					</svg>
-				</button>
-				<VNodeHost v-if="menuToggle" :node="menuToggle" />
-				<Tooltip
-					class="block min-w-0 flex-1 truncate text-[length:var(--kit-text-base)] font-semibold"
-					:content="headerTitle"
-					overflow-only
-				>
-					{{ headerTitle }}
-				</Tooltip>
-				<StatusIndicator
-					v-if="!historyOnly"
-					:connected="chat.connected.value"
-					:turn-running="chat.turnRunning.value"
-					:phase="chat.phase.value"
-					:connection="chat.connection.value"
-					:error="chat.streamError.value"
-				/>
-				<button
-					type="button"
-					:aria-pressed="asideOpen"
-					:aria-label="asideOpen ? t('chat:header.asideCollapse') : t('chat:header.asideExpand')"
-					:title="asideOpen ? t('chat:header.asideCollapse') : t('chat:header.asideExpand')"
-					class="grid size-9 shrink-0 place-items-center rounded-[var(--kit-radius-sm)] transition-colors hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
-					:class="asideOpen ? 'bg-[var(--kit-bg-subtle)] text-[var(--kit-fg)]' : 'text-[var(--kit-fg-muted)]'"
-					@click="asideOpen = !asideOpen"
-				>
-					<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="size-4">
-						<rect x="3" y="4" width="18" height="16" rx="2" />
-						<path d="M15 4v16" />
-					</svg>
-				</button>
-			</header>
+			<SessionSearchDialog
+				:open="searchOpen"
+				:query="search"
+				:items="searchItems"
+				:loading="searchView.loading"
+				:loading-more="searchView.loadingMore"
+				:has-more="searchView.hasMore"
+				:error="searchView.error"
+				@query-change="(value) => (search = value)"
+				@retry="searchView.retry"
+				@load-more="searchView.loadMore"
+				@update:open="
+					(open) => {
+						searchOpen = open;
+						if (!open) search = '';
+					}
+				"
+				@select="
+					(item) => {
+						onSearchSelect(item);
+						closeSidebar();
+					}
+				"
+			/>
 		</template>
 
 		<UsageView v-if="view === 'usage'" :client="props.client" @open-agent="openAgent" />
-		<PlazaView
-			v-else-if="view === 'plaza' || view === 'new'"
-			:client="props.client"
-			:heading="view !== 'new'"
-			@open="openAgent"
-		>
-			<NewChatRecent v-if="view === 'new'" :agents="recentAgents" @open="openAgent" />
-		</PlazaView>
+		<NewChatView
+			v-else-if="view === 'new'"
+			v-model:value="draft"
+			:product-name="productName"
+			:agents="agents.agents.value"
+			:loading="agents.loading.value"
+			:loaded="agents.loaded.value"
+			:error="agents.error.value"
+			:on-retry="agents.reload"
+			@send="startChatWith"
+		/>
+		<PlazaView v-else-if="view === 'plaza'" :client="props.client" @open="openAgent" />
 		<div v-else class="flex min-h-0 flex-1 flex-col">
 			<div
 				v-if="sendError"
@@ -916,9 +965,11 @@ function stopChat() {
 					</p>
 					<ExperienceSender
 						v-else
+						v-model:value="draft"
 						:reset-key="draftScope"
 						:items="attachmentItems"
 						:skills="senderSkills"
+						:mcp-servers="senderMcpServers"
 						:turn-running="chat.turnRunning.value"
 						:sending="sending"
 						:can-send="sessionId ? chat.canSend.value : true"
@@ -927,7 +978,7 @@ function stopChat() {
 						:on-drop="uploadFiles"
 						:on-pick-file="pickAndUpload"
 						:on-remove="removeAttachment"
-						:on-send="send"
+						:on-send="sendDraft"
 						:on-stop="stopChat"
 					/>
 				</template>
@@ -986,10 +1037,5 @@ function stopChat() {
 		:on-confirm="confirmAction"
 		:on-cancel="cancelAction"
 	/>
-	<Toast
-		v-if="actionToast"
-		:key="actionToast.sequence"
-		:message="t(actionToast.action === 'archive' ? 'chat:sessionDialog.archiveSuccess' : 'chat:sessionDialog.deleteSuccess')"
-		@dismiss="actionToast = null"
-	/>
+	<ToastViewport :toasts="toasts" @dismiss="dismiss" />
 </template>
