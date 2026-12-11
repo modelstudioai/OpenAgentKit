@@ -24,8 +24,9 @@ description: 数据面 /api/kit/*、控制面 /api/admin/*、SSE 协议与错误
 Identity 表示 Kit 请求主体，其稳定 `subjectId` 决定会话和上传文件归属；Provider 访问权限
 由服务端凭据决定。管理端与成员体验页使用各自的身份。
 
-Kit Server 固定同时支持企业登录和密码登录，启动时要求完整的 Keycloak Realm 配置。成员密码登录提交 `{username,password}`，
-脚本得到 Kit 签发的 Bearer。使用企业身份时，先通过 `auth/oidc/exchange` 将 Keycloak access token 兑换为 Kit 凭证。
+Kit Server 默认同时支持企业登录和密码登录。设置 `KIT_SSO_ENABLED=false` 后只开放成员密码登录，
+启动可省略 Keycloak Realm 配置。成员密码登录提交 `{username,password}`，脚本得到 Kit 签发的 Bearer。
+使用企业身份时，公开客户端通过 `auth/oidc/exchange` 将 Keycloak access token 兑换为 Kit 凭证。
 机密客户端网页通过 `auth/oidc/start` 和 `auth/oidc/complete` 完成登录，Kit 服务端保管客户端密钥并兑换授权码。
 网页显式请求 Cookie 模式，服务端返回成员身份、公开会话标识和到期时间，通过 HttpOnly Cookie 传递凭据。
 两种入口建立的新会话都在空闲 12 小时或首次登录满 7 天时到期。

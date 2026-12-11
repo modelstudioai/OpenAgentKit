@@ -33,13 +33,13 @@ Web 启动时读取 `GET /api/config` 的 `branding` 字段，不再读取 `.env
 
 ```bash
 pnpm install
-pnpm dev web              # http://localhost:5173
+pnpm start:dev web        # http://localhost:5173
 ```
 
 完整本地环境：
 
 ```bash
-pnpm dev                  # server + web + console + storybook
+pnpm start:dev            # server + web + console
 ```
 
 首次使用需要在管理端（`http://localhost:5174`）创建成员，再用该账号登录体验页。

@@ -51,7 +51,7 @@ export class AdminSessionService {
 
 	private configured() {
 		const { oidc } = this.config;
-		if (oidc.clientType !== "confidential" || !oidc.groups)
+		if (oidc?.clientType !== "confidential" || !oidc.groups)
 			throw new KitError("forbidden", "当前部署未启用管理员企业登录");
 		return { oidc, groups: oidc.groups };
 	}
@@ -160,7 +160,8 @@ export class AdminSessionService {
 		token: string | undefined,
 		purpose: "access" | "logout" = "access",
 	): Promise<AuthenticatedAdminSession> {
-		if (this.config.oidc.clientType !== "confidential" || !this.config.oidc.groups) throw unauthorized();
+		const { oidc } = this.config;
+		if (oidc?.clientType !== "confidential" || !oidc.groups) throw unauthorized();
 		if (!token || !tokenPattern.test(token)) throw unauthorized();
 		const tokenHash = this.tokenHash(token);
 		const record = await (purpose === "logout" ? this.requireActive(tokenHash) : this.requireAuthorized(tokenHash));

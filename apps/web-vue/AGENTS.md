@@ -19,7 +19,7 @@
 2. 后端地址仍经宿主注入、`?api=` 与 `/api/config` 解析；浏览器只访问本端口，`/api` 由 Vite 代理。
 3. 页面使用 SDK 公开数据模块与 `hooks-vue`；不另写请求、SSE 或会话状态机。
 4. React 版是事实来源：共享模块只通过生成镜像同步，不手工分叉。
-5. 开发端口固定 5175；默认 `pnpm dev` 包含本应用。也可用 `pnpm dev server web-vue` 只启动对应应用。
+5. 开发端口固定 5175。使用 `pnpm start:dev server web-vue` 启动 Server 和本应用。
 
 ## 修改步骤
 

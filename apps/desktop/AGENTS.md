@@ -45,7 +45,7 @@ pnpm --filter desktop test
 pnpm test:scripts
 ```
 
-本地看窗口：`pnpm dev:desktop`。服务端和体验页已在跑时用它；否则 `pnpm dev server web desktop`。
+服务端和体验页已在跑时，用 `pnpm dev:desktop` 打开窗口。一起启动用 `pnpm start:dev server web desktop`。
 macOS 上这条命令会先检查开发用 Electron。二进制还没下载时先准备，没有签名时做临时 ad-hoc 签名，否则系统会立刻杀掉窗口。
 这不使用苹果证书，安装包仍然不签名。
 编译桌面壳：`pnpm build:desktop`。打安装包前要有 `apps/web/dist`。

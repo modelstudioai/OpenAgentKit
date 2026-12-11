@@ -38,7 +38,7 @@ export class LegacyAdminOwnershipService {
 
 	private target(requestedSub: string | undefined, actor: MigrationActor) {
 		const { oidc } = this.config;
-		if (oidc.clientType !== "confidential" || !oidc.groups)
+		if (oidc?.clientType !== "confidential" || !oidc.groups)
 			throw new KitError("forbidden", "启用管理员企业登录后才可迁移旧主体");
 		const sub = requestedSub ?? actor.keycloakSub;
 		if (!sub) throw new KitError("forbidden", "迁移到当前账号需要企业管理员会话");

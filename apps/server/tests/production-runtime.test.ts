@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { get, type Server } from "node:http";
@@ -18,29 +19,63 @@ import { KIT_SERVICES } from "../src/utils/injection-tokens.ts";
 import { testConfig } from "./helpers/config.ts";
 import { connectSessionStream, verifySse } from "./helpers/session-http.ts";
 
-it("拒绝匿名、单一登录以及缺少 Keycloak Realm 的启动配置", async () => {
+it("默认要求 Realm 配置，显式关闭时可仅用 Kit 密码登录，禁止匿名模式", async () => {
 	const directory = await mkdtemp(join(tmpdir(), "kit-auth-mode-"));
 	try {
-		const env = {
+		const local = {
 			KIT_GATEWAY: "mock",
 			KIT_DATA_DIR: directory,
+		};
+		const env = {
+			...local,
 			KIT_OIDC_ISSUER: "https://sso.example.test/realms/kit",
 			KIT_OIDC_CLIENT_ID: "kit-web",
 			KIT_OIDC_AUDIENCE: "kit-api",
 		};
 		expect(() => loadConfig({ ...env, KIT_AUTH_MODE: "anonymous" })).toThrow("KIT_AUTH_MODE 无效");
-		expect(() => loadConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory, KIT_KEYCLOAK_ENABLED: "false" })).toThrow(
-			"KIT_OIDC_ISSUER、KIT_OIDC_CLIENT_ID 和 KIT_OIDC_AUDIENCE 必须一起配置",
-		);
+		expect(() => loadConfig(local)).toThrow("KIT_OIDC_ISSUER、KIT_OIDC_CLIENT_ID 和 KIT_OIDC_AUDIENCE 必须一起配置");
+		for (const flag of ["KIT_SSO_ENABLED", "KIT_KEYCLOAK_ENABLED"]) {
+			expect(loadConfig({ ...local, [flag]: "false" })).toMatchObject({
+				authMode: "member",
+				passwordLogin: true,
+				oidc: undefined,
+			});
+		}
+		expect(loadConfig({ ...env, KIT_SSO_ENABLED: "true", KIT_KEYCLOAK_ENABLED: "false" }).authMode).toBe("oidc");
 		const config = loadConfig(env);
 		for (const override of [{ authMode: "anonymous" }, { authMode: "member" }, { passwordLogin: false }]) {
 			const invalidConfig = { ...config, ...override } as unknown as typeof config;
-			await expect(createApp(invalidConfig)).rejects.toThrow("员工端必须同时启用企业登录和密码登录");
+			await expect(createApp(invalidConfig)).rejects.toThrow("员工端登录模式与认证配置不一致");
 		}
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
 });
+
+it("生产入口关闭企业登录时拒绝仅配置已停用的管理员令牌", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "kit-admin-token-start-"));
+	try {
+		const result = spawnSync(process.execPath, ["--import", "tsx", "src/bin.ts"], {
+			cwd: new URL("../", import.meta.url),
+			env: {
+				KIT_ENV_FILE: "off",
+				KIT_SSO_ENABLED: "false",
+				KIT_ADMIN_TOKENS: "retired-token:auditor",
+				KIT_GATEWAY: "mock",
+				KIT_DB_DRIVER: "sqlite",
+				KIT_DATA_DIR: directory,
+				PORT: "0",
+			},
+			encoding: "utf8",
+			timeout: 10_000,
+		});
+		expect(result.error).toBeUndefined();
+		expect(result.status).toBe(1);
+		expect(result.stderr).toContain("生产环境关闭企业登录时必须配置有效的管理员令牌");
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+}, 15_000);
 
 it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块上传限额", async () => {
 	const directory = await mkdtemp(join(tmpdir(), "kit-nest-runtime-"));
