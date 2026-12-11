@@ -76,7 +76,7 @@ packages/<name>/
 - Chat UI 的独立组件放 `packages/chat-ui/src/components/<component>/`，执行过程组件放
   `components/process/<component>/`；每个目录包含 `index.tsx`（纯逻辑或聚合入口用 `index.ts`）、
   中文 `README.md` 和已有单测。复合组件的静态子组件与私有辅助逻辑随主组件维护；
-  `chrome`、`plaza`、`states`、`tool-approval` 保留为兼容 copy-in 的重导出入口。
+  `chrome`、`plaza`、`states`、`toast`、`tool-approval` 保留为兼容 copy-in 的重导出入口。
   `src/index.ts` 维护公开导出，`registry.json` 的 file/deps 与复制后相对导入同步调整。
 - 需要真实凭据的脚本放 `apps/server/tests/live/`（`smoke` / `record` / `cleanup`）：
   默认跳过，`KIT_LIVE=1` 才跑；`record.ts` 只读，不创建/修改/删除远端资源。

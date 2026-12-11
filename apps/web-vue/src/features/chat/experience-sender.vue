@@ -24,25 +24,24 @@ const props = defineProps<{
 	canSend: boolean;
 	disabled: boolean;
 	processing: boolean;
-	/** 会话/新会话作用域变化时清空草稿；不重挂组件，避免打断技能选择。 */
+	/** 会话切换时重置选区，草稿由页面管理。 */
 	resetKey: number;
 	onDrop: (files: File[]) => void | Promise<void>;
 	onPickFile?: (accept?: string) => void;
 	onRemove: (fileId: string) => void;
-	onSend: (text: string, skills?: string[]) => Promise<boolean>;
+	onSend: (text: string, skills?: string[]) => void;
 	onStop: () => void;
 }>();
 const { t } = useTranslation("chat");
 
-const value = ref("");
+const value = defineModel<string>("value", { required: true });
+const selection = ref<SenderSelection>({ start: 0, end: 0 });
 watch(
 	() => props.resetKey,
 	() => {
-		value.value = "";
 		selection.value = { start: 0, end: 0 };
 	},
 );
-const selection = ref<SenderSelection>({ start: 0, end: 0 });
 const senderRef = ref<{
 	replaceRange: (start: number, end: number, text: string) => void;
 } | null>(null);
@@ -94,7 +93,8 @@ function toggleSkill(name: string) {
 	if (draftSkills.value.includes(name)) {
 		value.value = value.value.replace(`/${name} `, "");
 	} else {
-		senderRef.value?.replaceRange(value.value.length, value.value.length, `/${name} `);
+		const separator = /\S$/.test(value.value) ? " " : "";
+		senderRef.value?.replaceRange(value.value.length, value.value.length, `${separator}/${name} `);
 	}
 }
 
@@ -109,11 +109,6 @@ function chooseMarker(item: { value: string; data?: unknown }, context?: { start
 	// 技能插 /name 标记、MCP 插 @name 意图标记（ADR-0016）。
 	const prefix = item.data === "skill" ? "/" : "@";
 	senderRef.value?.replaceRange(context.start, end, `${prefix}${item.value} `);
-}
-
-async function submit(text: string, derived?: string[]) {
-	const sent = await props.onSend(text.trim(), derived);
-	if (sent && value.value === text) value.value = "";
 }
 </script>
 
@@ -148,7 +143,7 @@ async function submit(text: string, derived?: string[]) {
 					:on-key-down="onKeyDown"
 					@update:value="(next) => (value = next)"
 					@selection-change="(next) => (selection = next)"
-					@submit="submit"
+					@submit="onSend"
 					@cancel="onStop"
 					@paste-file="onDrop"
 				>

@@ -114,6 +114,19 @@ describe("上架已上传文件的 SDK HTTP 合同", () => {
 		});
 	});
 
+	it("Provider 下载鉴权失败返回 502，响应文案使用安全摘要", async () => {
+		setDefaultFetch(async (input) => {
+			expect(new URL(String(input)).pathname).toBe("/api/v1/agentstudio/files/report/content");
+			return Response.json({ error: { message: "sk-unit-test-credential" } }, { status: 401 });
+		});
+		await expect(gateway().downloadFile("report")).rejects.toMatchObject({
+			code: "provider_error",
+			status: 502,
+			message: "Provider 文件下载鉴权失败",
+			retryable: false,
+		});
+	});
+
 	it("上传被 Provider 拒绝时映射协议错误：415 带原因归 invalid_request，5xx 可重试", async () => {
 		setDefaultFetch(async () =>
 			Response.json(

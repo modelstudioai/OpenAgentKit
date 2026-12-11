@@ -105,7 +105,7 @@ test("桌面壳接管：复制与产物保存均由宿主完成，不调用浏�
 	await page.getByLabel("消息输入").fill(input);
 	await page.getByRole("button", { name: "发送", exact: true }).click();
 	await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible({ timeout: 15_000 });
-	await expect(page.getByText("空闲", { exact: true })).toBeVisible({ timeout: 15_000 });
+	await expect(page.getByRole("button", { name: "发送", exact: true })).toBeVisible({ timeout: 15_000 });
 
 	const actions = page
 		.getByText(/mock gateway 的流式回答/)

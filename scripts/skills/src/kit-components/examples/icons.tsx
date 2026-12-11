@@ -1,4 +1,5 @@
 import {
+	ArchiveIcon,
 	ArrowsDiagonalIcon,
 	ArrowsDiagonalMinimize2Icon,
 	BookIcon,
@@ -6,16 +7,22 @@ import {
 	BrandBilibiliIcon,
 	BrandGithubIcon,
 	CircleCheckFilledIcon,
+	CircleCheckIcon,
+	CircleXIcon,
+	ClipboardIcon,
 	CodeIcon,
 	CopyIcon,
 	DownloadIcon,
 	EditIcon,
+	ExitFullscreenIcon,
 	FileDescriptionIcon,
 	FileTypeIcon,
 	fileIconType,
+	InfoIcon,
 	LayoutSidebarRightCollapseIcon,
 	PackageIcon,
 	PaperclipIcon,
+	PinnedIcon,
 	PlayerPlayIcon,
 	PreviewIcon,
 	RefreshIcon,
@@ -131,6 +138,34 @@ export function IconGallery() {
 			<span className="flex items-center gap-2">
 				<TrashIcon size={16} color="var(--kit-danger)" />
 				删除
+			</span>
+			<span className="flex items-center gap-2">
+				<ArchiveIcon size={16} />
+				归档
+			</span>
+			<span className="flex items-center gap-2">
+				<PinnedIcon size={16} />
+				置顶
+			</span>
+			<span className="flex items-center gap-2">
+				<ClipboardIcon size={16} />
+				剪贴板
+			</span>
+			<span className="flex items-center gap-2">
+				<CircleCheckIcon size={16} color="var(--kit-success)" />
+				成功
+			</span>
+			<span className="flex items-center gap-2">
+				<CircleXIcon size={16} color="var(--kit-danger)" />
+				失败
+			</span>
+			<span className="flex items-center gap-2">
+				<InfoIcon size={16} />
+				说明
+			</span>
+			<span className="flex items-center gap-2">
+				<ExitFullscreenIcon size={16} />
+				退出预览全屏
 			</span>
 			<span className="flex items-center gap-2">
 				<FileTypeIcon type={fileIconType("季度报告.pdf") ?? "file"} size={16} />

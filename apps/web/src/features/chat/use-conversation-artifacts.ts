@@ -1,10 +1,11 @@
+import { createArtifactActions } from "@openagentkit/sdk/files";
 import { useArtifactActions } from "@openagentkit/sdk/files/hooks";
 import type { ArtifactDescriptor } from "@openagentkit/sdk/protocol";
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { createArtifactHost, type HostCapabilities } from "../../lib/host.ts";
 import { createArtifactPoller, loadSessionArtifacts, mergeArtifacts } from "../../lib/session-artifacts.ts";
+import { useHtmlPreviewController } from "./use-html-preview.ts";
 
 export function useConversationArtifacts({
 	client,
@@ -12,20 +13,28 @@ export function useConversationArtifacts({
 	running,
 	delivered,
 	host,
-	onError,
 }: {
 	client: KitClient;
 	sessionId: string | null;
 	running: boolean;
 	delivered: ArtifactDescriptor[];
 	host: HostCapabilities;
-	onError: (message: string) => void;
 }) {
-	const { t } = useTranslation("chat");
-	const artifactHost = useMemo(() => createArtifactHost(host), [host]);
-	const [remoteArtifacts, setRemoteArtifacts] = useState<ArtifactDescriptor[]>([]);
+	const preview = useHtmlPreviewController(host);
+	const artifactHost = useMemo(() => createArtifactHost(host, preview.host), [host, preview.host]);
+	const previewActions = useMemo(
+		() => (sessionId ? createArtifactActions(client, artifactHost) : null),
+		[client, artifactHost, sessionId],
+	);
+	const closePreview = preview.close;
+	// 会话切换时在绘制前关闭旧面板，并取消读取，防止 SDK 把被关闭的预览回退成下载。
+	useLayoutEffect(() => {
+		closePreview();
+		return () => previewActions?.dispose();
+	}, [previewActions, closePreview]);
+
+	const [remote, setRemote] = useState<{ sessionId: string; files: ArtifactDescriptor[] } | null>(null);
 	const [version, setVersion] = useState(0);
-	const currentSession = useRef<string | null>(null);
 	const poller = useMemo(() => createArtifactPoller(() => setVersion((value) => value + 1)), []);
 	// 沙箱产物不进事件流，执行期间补取，回合收尾再补一次。
 	useEffect(() => {
@@ -40,34 +49,32 @@ export function useConversationArtifacts({
 	useEffect(() => () => poller.stop(), [poller]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: version 是轮询及回合收尾的刷新触发器
 	useEffect(() => {
-		if (currentSession.current !== sessionId) {
-			currentSession.current = sessionId;
-			setRemoteArtifacts([]);
+		if (!sessionId) {
+			setRemote(null);
+			return;
 		}
-		if (!sessionId) return;
 		const controller = new AbortController();
 		void loadSessionArtifacts(client, sessionId, controller.signal)
 			.then((files) => {
-				if (!controller.signal.aborted) setRemoteArtifacts(files);
+				if (!controller.signal.aborted) setRemote({ sessionId, files });
 			})
 			.catch(() => undefined);
 		return () => controller.abort();
 	}, [client, sessionId, version]);
-	const artifacts = useMemo(() => mergeArtifacts(remoteArtifacts, delivered), [remoteArtifacts, delivered]);
-	const actions = useArtifactActions({ client, host: artifactHost, sessionId: sessionId ?? undefined, artifacts });
+	const artifacts = useMemo(
+		() => mergeArtifacts(remote?.sessionId === sessionId ? remote.files : [], delivered),
+		[remote, sessionId, delivered],
+	);
 	const open = useCallback(
-		(id: string, contentType?: string) =>
-			actions
-				.open(id, contentType)
-				.catch((error: unknown) => onError(error instanceof Error ? error.message : t("errors.previewFailed"))),
-		[actions.open, onError, t],
+		async (id: string, contentType?: string) => {
+			try {
+				await previewActions?.open(id, { sessionId: sessionId ?? undefined, artifacts, contentType });
+			} catch (error) {
+				if (!(error instanceof DOMException && error.name === "AbortError")) throw error;
+			}
+		},
+		[previewActions, sessionId, artifacts],
 	);
-	const download = useCallback(
-		(id: string) =>
-			actions
-				.download(id)
-				.catch((error: unknown) => onError(error instanceof Error ? error.message : t("errors.downloadFailed"))),
-		[actions.download, onError, t],
-	);
-	return { artifacts, open, download };
+	const { download } = useArtifactActions({ client, host: artifactHost, sessionId: sessionId ?? undefined, artifacts });
+	return { preview, artifacts, open, download };
 }

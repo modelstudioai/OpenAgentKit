@@ -11,6 +11,11 @@
       "npmDependencies": ["@radix-ui/react-dialog", "@openagentkit/sdk"]
     },
     "aside-panel": { "file": "src/components/aside-panel/index.tsx", "deps": [] },
+    "sidebar-collapse-handle": {
+      "file": "src/components/sidebar-collapse-handle/index.tsx",
+      "deps": ["kit-i18n"],
+      "extraFiles": ["src/components/sidebar-collapse-handle/strings.ts"]
+    },
     "chat": {
       "file": "src/components/chat/index.tsx",
       "deps": ["kit-i18n", "sender", "suggestion", "message", "message-list", "process-step"],
@@ -71,7 +76,7 @@
     },
     "sub-agent-panel": {
       "file": "src/components/process/sub-agent-panel/index.tsx",
-      "deps": ["kit-i18n", "icons", "sub-agent-card"],
+      "deps": ["aside-panel", "kit-i18n", "icons", "sub-agent-card"],
       "extraFiles": ["src/components/process/sub-agent-panel/strings.ts"],
       "npmDependencies": ["@radix-ui/react-dialog"]
     },
@@ -186,12 +191,21 @@
       "npmDependencies": ["@radix-ui/react-dialog"]
     },
     "toast": {
-      "file": "src/components/toast/index.tsx",
+      "file": "src/components/toast/index.ts",
+      "deps": ["message-tip", "notification"]
+    },
+    "message-tip": {
+      "file": "src/components/message-tip/index.tsx",
+      "deps": ["icons", "kit-portal"],
+      "extraFiles": ["src/components/message-tip/store.ts"]
+    },
+    "notification": {
+      "file": "src/components/notification/index.tsx",
       "deps": ["icons", "kit-i18n", "kit-portal"],
       "extraFiles": [
-        "src/components/toast/strings.ts",
-        "src/components/toast/store.ts",
-        "src/components/toast/use-toasts.ts"
+        "src/components/notification/strings.ts",
+        "src/components/notification/store.ts",
+        "src/components/notification/use-notifications.ts"
       ]
     },
     "thread-panel": {

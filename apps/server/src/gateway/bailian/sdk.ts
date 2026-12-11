@@ -96,12 +96,12 @@ function providerUploadError(error: ApiError): KitError {
 	return new KitError("invalid_request", `文件不被接受：${detail}`);
 }
 
-/** 下载链路同理：产物过期/删除时 content 接口返回 4xx，裸抛会遮成 500 internal。 */
+/** 下载失败映射为 Kit 错误，只有 Kit 身份校验才触发客户端的 401 登录状态处理。 */
 function providerDownloadError(error: ApiError): KitError {
+	if (error.statusCode === 401) return new KitError("provider_error", "Provider 文件下载鉴权失败");
 	if (error.statusCode === 404 || error.statusCode === 410)
 		return new KitError("not_found", "文件不存在或已过期，无法下载");
 	const detail = providerResponseBodyMessage(error.responseBody) ?? `HTTP ${error.statusCode}`;
-	if (error.statusCode === 401) return new KitError("unauthorized", `Provider 凭据无效：${detail}`);
 	if (error.statusCode === 403) return new KitError("forbidden", `Provider 拒绝访问：${detail}`);
 	return new KitError("provider_error", `文件下载失败：${detail}`, {
 		retryable: error.statusCode === 429 || error.statusCode >= 500,

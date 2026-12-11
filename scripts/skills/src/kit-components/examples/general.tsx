@@ -15,6 +15,8 @@ import {
 	MenuTrigger,
 	MessageAnchorRail,
 	MessageListSkeleton,
+	MessageViewport,
+	message,
 	NotificationViewport,
 	PromptDialog,
 	SessionList,
@@ -24,7 +26,6 @@ import {
 	SubAgentPanel,
 	ThreadPanel,
 	Tooltip,
-	message,
 	useNotifications,
 } from "@openagentpack/kit-chat-ui";
 import { useEffect, useRef, useState } from "react";
@@ -302,7 +303,7 @@ export function PromptDialogPreview() {
 	);
 }
 
-// 错误通知卡：useNotifications 持有时序（5 秒自动到期），push 放在接口报错处理里。
+// 轻提示展示操作结果，错误通知卡由 useNotifications 持有和关闭。
 export function ToastPreview() {
 	const { notifications, push, dismiss } = useNotifications();
 	return (
@@ -313,6 +314,10 @@ export function ToastPreview() {
 			>
 				模拟下载失败
 			</button>
+			<button type="button" onClick={() => message.success({ title: "已保存" })}>
+				模拟保存成功
+			</button>
+			<MessageViewport />
 			<NotificationViewport notifications={notifications} onDismiss={dismiss} />
 		</div>
 	);

@@ -2,9 +2,8 @@ import { useAgentCatalog, useAgentResources } from "@openagentkit/sdk/agents/hoo
 import type { MemberAuthController } from "@openagentkit/sdk/auth";
 import type { ChatSnapshot } from "@openagentkit/sdk/chat";
 import { type UseChatResult, useComposer } from "@openagentkit/sdk/chat/hooks";
-import { useArtifactActions, useAttachments } from "@openagentkit/sdk/files/hooks";
 import { useIsMobile } from "@openagentkit/sdk/hooks";
-import type { AgentSummary, ArtifactDescriptor, SessionDetail, SessionSummary } from "@openagentkit/sdk/protocol";
+import type { AgentSummary, SessionDetail, SessionSummary } from "@openagentkit/sdk/protocol";
 import { KitError } from "@openagentkit/sdk/protocol";
 import { useKitClient } from "@openagentkit/sdk/providers/kit/react";
 import type { PendingSessionAction } from "@openagentkit/sdk/sessions";
@@ -24,7 +23,17 @@ import {
 	useNotifications,
 } from "@openagentpack/kit-chat-ui";
 import type { TFunction } from "i18next";
-import { type ComponentProps, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	type ComponentProps,
+	type Dispatch,
+	type ReactNode,
+	type SetStateAction,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { MemberAuthGate, type MemberExperienceProps } from "./features/auth/member-auth-gate.tsx";
 import { AsidePanelSections } from "./features/chat/aside-panel.tsx";
@@ -33,7 +42,8 @@ import { ExperienceSender } from "./features/chat/experience-sender.tsx";
 import { HtmlPreviewSlot } from "./features/chat/html-preview-panel.tsx";
 import { PreviewSplit } from "./features/chat/preview-resize-handle.tsx";
 import { isConversationAccessError, useConversationAccess } from "./features/chat/use-conversation-access.ts";
-import { useHtmlPreviewController } from "./features/chat/use-html-preview.ts";
+import { useConversationArtifacts } from "./features/chat/use-conversation-artifacts.ts";
+import { useDraftAttachments } from "./features/chat/use-draft-attachments.ts";
 import { ExperienceLayout } from "./features/layout/experience-layout.tsx";
 import { NewChatView } from "./features/new-chat/new-chat-view.tsx";
 import { PlazaView } from "./features/plaza/plaza-view.tsx";
@@ -46,9 +56,8 @@ import {
 	requestCompletionNotificationPermission,
 	showCompletionNotification,
 } from "./lib/browser-notifications.ts";
-import { createArtifactHost, resolveHostCapabilities } from "./lib/host.ts";
+import { resolveHostCapabilities } from "./lib/host.ts";
 import { useListedAgent } from "./lib/listed-agent.ts";
-import { createArtifactPoller, loadSessionArtifacts, mergeArtifacts } from "./lib/session-artifacts.ts";
 import { useRefreshOnFocus } from "./lib/use-refresh-on-focus.ts";
 import { type NavigateFn, useRoute } from "./lib/use-route.ts";
 import { type SessionDirectory, useSessionDirectory } from "./lib/use-session-directory.ts";
@@ -289,6 +298,8 @@ function ChatView({
 	agentsError,
 	reloadAgents,
 	attachments,
+	draft,
+	setDraft,
 	pendingFirstMessage,
 	onConsumePendingFirstMessage,
 	dialogs,
@@ -306,9 +317,10 @@ function ChatView({
 	agentsLoaded: boolean;
 	agentsError: string | null;
 	reloadAgents: () => void;
-	/** Shell 持有的共享附件控制器：新任务页暂存的文件经同一实例带进本页发送。 */
-	attachments: ReturnType<typeof useAttachments>;
-	/** 新聊天页发送时记下的首条消息；进聊天页自动发送一次后由回调消费清空。 */
+	attachments: ReturnType<typeof useDraftAttachments>;
+	draft: string;
+	setDraft: Dispatch<SetStateAction<string>>;
+	/** 新任务提交后只自动发送一次，草稿由 Shell 持有。 */
 	pendingFirstMessage: PendingFirstMessage | null;
 	onConsumePendingFirstMessage: () => void;
 	/** 目录动作确认弹窗（Shell 持有一份，跨视图共用）。 */
@@ -388,7 +400,7 @@ function ChatView({
 		body: t("notification.completedBody"),
 		...(branding.logoUrl ? { icon: branding.logoUrl } : {}),
 	});
-	// 会话切换或回到新会话态时重置输入框草稿；首次建会话（null→id）不清，发送失败后草稿仍可重试。
+	// 切换已有会话时重置 Sender 的局部选区与候选面板，草稿由 Shell 按目标清理。
 	const lastSessionRef = useRef<string | null>(null);
 	useEffect(() => {
 		if (lastSessionRef.current !== null) setDraftScope((value) => value + 1);
@@ -400,16 +412,10 @@ function ChatView({
 		failures: failedFiles,
 		processing: scanningFiles,
 		upload,
+		pickFiles,
 		remove: removeStagedFile,
 		consume: consumeStagedFiles,
 	} = attachments;
-	const pickAndUpload = useCallback(
-		async (options?: { accept?: string }) => {
-			const files = await host.pickFiles?.({ multiple: true, accept: options?.accept });
-			if (files?.length) await upload(files);
-		},
-		[host, upload],
-	);
 
 	// Agent 资源一次拉取两处用：输入框技能选择（面板关闭时也要可用）与资源面板分区。
 	const resources = useAgentResources(agent?.slug ?? null);
@@ -479,7 +485,7 @@ function ChatView({
 		send: chat.send,
 		onSessionCreated: (id) => {
 			// 新会话立刻写进地址（replace）并刷新目录，侧栏分组随之出现。
-			navigate({ view: "chat", session: id }, { replace: true });
+			if (agent) attachments.continueInChat(agent.slug, id);
 			reloadSessions();
 		},
 	});
@@ -491,7 +497,7 @@ function ChatView({
 			// 在发送这一用户手势内申请权限；浏览器不支持或已拒绝时静默跳过。
 			void requestCompletionNotificationPermission();
 			try {
-				await composer.send(text, skills);
+				await composer.send(text.trim(), skills);
 				directory.refreshStatuses();
 				return true;
 			} catch (error) {
@@ -501,73 +507,37 @@ function ChatView({
 		},
 		[composer.send, directory.refreshStatuses, handleComposerError, canExecute],
 	);
-	// 新聊天页「发送才进会话」：进聊天页时若带着首条消息，先消费再自动发送，重渲染不会重复触发。
+	const sendDraft = useCallback(
+		async (text: string, skills?: string[]) => {
+			if (await sendViaComposer(text, skills)) setDraft((current) => (current === text ? "" : current));
+		},
+		[sendViaComposer, setDraft],
+	);
+	// 首条消息的自动发送信号只消费一次。回执成功后按最新草稿决定是否清空。
+	const attemptedFirstMessage = useRef<PendingFirstMessage | null>(null);
 	useEffect(() => {
 		const pending = pendingFirstMessage;
-		if (!pending || pending.agentSlug !== agentSlug || sessionId !== null || agent === null) return;
+		if (!pending || attemptedFirstMessage.current === pending) return;
+		if (pending.agentSlug !== agentSlug || sessionId !== null || agent === null) return;
+		attemptedFirstMessage.current = pending;
 		onConsumePendingFirstMessage();
-		void sendViaComposer(pending.text, pending.skills);
-	}, [pendingFirstMessage, onConsumePendingFirstMessage, agentSlug, sessionId, agent, sendViaComposer]);
-	// HTML 沙箱预览面板（SDK 预约窗口时同步打开，blob 经 show 投递），控制器细节见 use-html-preview.ts。
-	const preview = useHtmlPreviewController(host);
-	const artifactHost = useMemo(() => createArtifactHost(host, preview.host), [host, preview.host]);
-	// Files API 补历史会话产物；事件里的 artifact 仍由 Chat 投影提供。
-	const [remoteArtifacts, setRemoteArtifacts] = useState<ArtifactDescriptor[]>([]);
-	const [artifactVersion, setArtifactVersion] = useState(0);
-	const artifactsSession = useRef<string | null>(null);
-	const artifactPoller = useMemo(() => createArtifactPoller(() => setArtifactVersion((value) => value + 1)), []);
-	// 沙箱产物不进事件流：执行期间按间隔补取，回合收尾再补一次，面板才能跟上生成节奏。
-	useEffect(() => {
-		// 收尾判定只能由 effect 本体做：写在 cleanup 里会先 stop 掉轮询器，wasRunning 恒为 false，
-		// 回合结束的补取就丢了（E2E「只在 Files 目录出现的产物」就是这么抓出来的）。
-		if (chat.turnRunning && readableSessionId) {
-			artifactPoller.start();
-			return;
-		}
-		const wasRunning = artifactPoller.running;
-		artifactPoller.stop();
-		if (wasRunning && readableSessionId) setArtifactVersion((value) => value + 1);
-	}, [artifactPoller, chat.turnRunning, readableSessionId]);
-	useEffect(() => () => artifactPoller.stop(), [artifactPoller]);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: artifactVersion 是回合结束后的显式刷新触发器
-	useEffect(() => {
-		if (!readableSessionId) {
-			artifactsSession.current = null;
-			setRemoteArtifacts([]);
-			return;
-		}
-		if (artifactsSession.current !== readableSessionId) {
-			artifactsSession.current = readableSessionId;
-			setRemoteArtifacts([]);
-		}
-		let active = true;
-		const controller = new AbortController();
-		loadSessionArtifacts(client, readableSessionId, controller.signal)
-			.then((files) => {
-				if (active) setRemoteArtifacts(files);
-			})
-			.catch(() => undefined);
-		return () => {
-			active = false;
-			controller.abort();
-		};
-	}, [client, readableSessionId, artifactVersion]);
-	const artifacts = useMemo(() => mergeArtifacts(remoteArtifacts, chat.artifacts), [remoteArtifacts, chat.artifacts]);
-	const artifactActions = useArtifactActions({
+		void sendDraft(pending.text, pending.skills);
+	}, [pendingFirstMessage, onConsumePendingFirstMessage, agentSlug, sessionId, agent, sendDraft]);
+	const { preview, artifacts, open, download } = useConversationArtifacts({
 		client,
-		host: artifactHost,
-		sessionId: readableSessionId ?? undefined,
-		artifacts,
+		sessionId: readableSessionId,
+		running: chat.turnRunning,
+		delivered: chat.artifacts,
+		host,
 	});
 	const openArtifact = useCallback(
 		(id: string, contentType?: string) =>
-			artifactActions.open(id, contentType).catch((error: unknown) => pushSendError(t("errors.previewFailed"), error)),
-		[artifactActions.open, pushSendError, t],
+			open(id, contentType).catch((error: unknown) => pushSendError(t("errors.previewFailed"), error)),
+		[open, pushSendError, t],
 	);
 	const downloadArtifact = useCallback(
-		(id: string) =>
-			artifactActions.download(id).catch((error: unknown) => pushSendError(t("errors.downloadFailed"), error)),
-		[artifactActions.download, pushSendError, t],
+		(id: string) => download(id).catch((error: unknown) => pushSendError(t("errors.downloadFailed"), error)),
+		[download, pushSendError, t],
 	);
 
 	/** 资源面板：桌面为内容区容器内的圆角卡片右列（Layout 提供卡片壳与右上常驻开关，标题行
@@ -643,6 +613,8 @@ function ChatView({
 					agentsError={null}
 					reloadAgents={reloadAgents}
 					attachments={attachments}
+					draft={draft}
+					onDraftChange={setDraft}
 					onSend={() => undefined}
 				/>
 			</ExperienceLayout>
@@ -738,13 +710,16 @@ function ChatView({
 									skills={senderSkills}
 									mcpServers={senderMcpServers}
 									turnRunning={chat.turnRunning}
+									sending={delivering}
 									canSend={sessionId === null || chat.canSend}
 									disabled={agent === null || pendingFiles.length > 0 || quotaError !== null}
 									processing={scanningFiles}
-									onPickFile={(accept) => void pickAndUpload(accept ? { accept } : undefined)}
+									onPickFile={(accept) => void pickFiles(accept)}
 									onDrop={(files) => void upload(files)}
 									onRemove={removeStagedFile}
-									onSend={sendViaComposer}
+									value={draft}
+									onValueChange={setDraft}
+									onSend={sendDraft}
 									onStop={() => void chat.stop()}
 								/>
 							)
@@ -801,8 +776,14 @@ function ChatView({
 function Shell({ branding, ...account }: MemberExperienceProps & { branding: Branding }) {
 	const { view, agentSlug, sessionId, navigate } = useRoute();
 	const { t } = useTranslation("chat");
-	const { notifications, push, dismiss } = useNotifications();
-	const { agents, loading: agentsLoading, loaded: agentsLoaded, error: agentsError, reload: reloadAgents } = useAgentCatalog();
+	const { notifications, dismiss } = useNotifications();
+	const {
+		agents,
+		loading: agentsLoading,
+		loaded: agentsLoaded,
+		error: agentsError,
+		reload: reloadAgents,
+	} = useAgentCatalog();
 	useRefreshOnFocus(reloadAgents);
 	const directory = useSessionDirectory((id, action) => {
 		message.success({
@@ -819,10 +800,15 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 			onConfirm={() => void directory.actions.confirm()}
 		/>
 	);
-	// 附件控制器在壳层持有：新任务页暂存的文件跨视图保留，进会话页随首条消息一起发送（发送成功经 onAccepted 消费）。
-	const client = useKitClient();
-	const attachments = useAttachments({ client });
+	const [draft, setDraft] = useState("");
 	const [pendingFirstMessage, setPendingFirstMessage] = useState<PendingFirstMessage | null>(null);
+	const consumeFirstMessage = useCallback(() => setPendingFirstMessage(null), []);
+	const leaveDraft = useCallback(() => {
+		setDraft("");
+		consumeFirstMessage();
+	}, [consumeFirstMessage]);
+	const draftAgentSlug = view === "chat" ? (agentSlug ?? agents[0]?.slug ?? null) : null;
+	const attachments = useDraftAttachments({ view, agentSlug: draftAgentSlug, sessionId }, navigate, leaveDraft);
 	if (view === "chat")
 		return (
 			<>
@@ -839,8 +825,10 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 					agentsError={agentsError}
 					reloadAgents={reloadAgents}
 					attachments={attachments}
+					draft={draft}
+					setDraft={setDraft}
 					pendingFirstMessage={pendingFirstMessage}
-					onConsumePendingFirstMessage={() => setPendingFirstMessage(null)}
+					onConsumePendingFirstMessage={consumeFirstMessage}
 					dialogs={sessionFeedback}
 				/>
 				<NotificationViewport notifications={notifications} onDismiss={dismiss} />
@@ -861,8 +849,7 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 			{view === "usage" ? (
 				<UsageView navigate={navigate} />
 			) : view === "new" ? (
-				/* 新任务页：问候 + 选择器 + Sender（设计稿 23-7992）；发送才建会话，消息经 Shell 交给 ChatView。
-				 * skills 随载荷交接（草稿里的 /name 标记），附件留在共享控制器由 ChatView 发送后消费。 */
+				/* 新任务页的首条消息与附件一起交给对应的聊天草稿。 */
 				<NewChatView
 					agents={agents}
 					agentsLoading={agentsLoading}
@@ -870,9 +857,11 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 					agentsError={agentsError}
 					reloadAgents={reloadAgents}
 					attachments={attachments}
+					draft={draft}
+					onDraftChange={setDraft}
 					onSend={(agentSlug, text, skills) => {
 						setPendingFirstMessage({ agentSlug, text, skills });
-						navigate({ view: "chat", agent: agentSlug, session: null });
+						attachments.continueInChat(agentSlug, null);
 					}}
 				/>
 			) : (

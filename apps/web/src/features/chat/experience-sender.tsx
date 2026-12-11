@@ -14,6 +14,7 @@ import {
 	useSenderScaleRequest,
 } from "@openagentpack/kit-chat-ui";
 import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ExperienceAddMenu } from "./experience-add-menu";
 
 /** MCP 候选项图标：扳手（与 Sender chip / 添加菜单的 MCP icon 同形）。 */
@@ -33,8 +34,6 @@ const WrenchIcon = () => (
 		/>
 	</svg>
 );
-
-import { useTranslation } from "react-i18next";
 
 function AttachmentPanel({
 	items,
@@ -76,6 +75,7 @@ interface ExperienceSenderProps {
 	/** 当前 Agent 可用的 MCP 服务；"/" 候选里选中插 `@name ` 意图标记，保留在正文提示模型（ADR-0016）。 */
 	mcpServers?: SenderMcpServer[];
 	turnRunning: boolean;
+	sending?: boolean;
 	canSend: boolean;
 	/** 禁发原因（如「暂无可用 Agent」）：发送键置灰时悬停/聚焦提示，缺省不出气泡。 */
 	submitBlockedHint?: string;
@@ -85,11 +85,10 @@ interface ExperienceSenderProps {
 	onPickFile: (accept?: string) => void;
 	onDrop: (files: File[]) => void;
 	onRemove: (fileId: string) => void;
-	onSend: (text: string, skills?: string[]) => Promise<boolean>;
+	onSend: (text: string, skills?: string[]) => void;
 	onStop: () => void;
-	/** 受控草稿：外部还要改写正文时传入（新任务页问候/功能胶囊路径）；缺省保持内部草稿态。 */
-	value?: string;
-	onValueChange?: (value: string) => void;
+	value: string;
+	onValueChange: (value: string) => void;
 }
 
 export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(function ExperienceSender(
@@ -98,6 +97,7 @@ export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(fun
 		skills,
 		mcpServers,
 		turnRunning,
+		sending = false,
 		canSend,
 		submitBlockedHint,
 		disabled,
@@ -107,7 +107,7 @@ export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(fun
 		onRemove,
 		onSend,
 		onStop,
-		value: controlledValue,
+		value,
 		onValueChange,
 	},
 	ref,
@@ -116,15 +116,7 @@ export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(fun
 	const { t } = useTranslation("chat");
 	// dock 缩放态请求（滚动离底）：附件面板展开时不缩放，避免紧凑态裁切附件区。
 	const scrollScaleRequest = useSenderScaleRequest();
-	const [internalValue, setInternalValue] = useState("");
-	const value = controlledValue ?? internalValue;
-	const setValue = (next: string | ((current: string) => string)) => {
-		const resolved = typeof next === "function" ? next(value) : next;
-		if (controlledValue === undefined) setInternalValue(resolved);
-		onValueChange?.(resolved);
-	};
 	const [selection, setSelection] = useState<SenderSelection>({ start: 0, end: 0 });
-	const [submitting, setSubmitting] = useState(false);
 	const senderRef = useRef<SenderRef>(null);
 	// 外部 ref（新任务页选中助手/功能胶囊后聚焦输入）转发到内部 Sender 句柄。
 	useImperativeHandle(ref, () => senderRef.current!);
@@ -157,9 +149,10 @@ export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(fun
 	const draftSkills = useMemo(() => skillInputTokens(value, skillNames), [value, skillNames]);
 	const toggleSkill = (name: string) => {
 		if (draftSkills.includes(name)) {
-			setValue(value.replace(`/${name} `, ""));
+			onValueChange(value.replace(`/${name} `, ""));
 		} else {
-			senderRef.current?.replaceRange(value.length, value.length, `/${name} `);
+			const separator = /\S$/.test(value) ? " " : "";
+			senderRef.current?.replaceRange(value.length, value.length, `${separator}/${name} `);
 		}
 	};
 	return (
@@ -195,27 +188,20 @@ export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(fun
 					skills={skills}
 					mcpServers={mcpServers}
 					placeholder={isMobile ? t("sender.placeholderMobile") : undefined}
-					onChange={setValue}
+					onChange={onValueChange}
 					onSelectionChange={setSelection}
 					onKeyDown={onKeyDown}
 					inputProps={inputProps}
 					onPasteFile={onDrop}
-					onSubmit={(text, derived) => {
-						setSubmitting(true);
-						void onSend(text.trim(), derived)
-							.then((sent) => {
-								if (sent) setValue((current) => (current === text ? "" : current));
-							})
-							.finally(() => setSubmitting(false));
-					}}
+					onSubmit={onSend}
 					onCancel={onStop}
 					loading={turnRunning}
-					submitDisabled={!canSend || submitting || processing}
+					submitDisabled={!canSend || sending || processing}
 					disabled={disabled}
 					// 提交请求在途时发送按钮换成加载环：还不是可停止的回合，不能用 loading 的停止形态。
 					suffix={(origin) => (
 						<>
-							{submitting ? (
+							{sending ? (
 								<span className="relative grid size-10 place-items-center rounded-full bg-[var(--kit-accent)] text-[var(--kit-accent-fg)] opacity-80">
 									<span className="sr-only">{t("sender.sendingSr")}</span>
 									<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="size-5 motion-safe:animate-spin">

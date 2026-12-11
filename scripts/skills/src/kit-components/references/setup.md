@@ -18,7 +18,9 @@
 
 | Registry 条目 | 可用组件 |
 | --- | --- |
-| `layout` | `Layout`，可组合会话侧栏、页头、聊天内容、弹窗和 Agent 资源面板 |
+| `layout` | `Layout`、`DesktopAside`、`AsideToggle` |
+| `sidebar-collapse-handle` | `SidebarCollapseHandle` |
+| `aside-panel` | `AsidePanel`、`AsidePanelSection`、`AsidePanelDivider`、`AsidePanelRow`、`AsidePanelRowButton` |
 | `agent-header` | `AgentHeader` |
 | `session-list` | `SessionList` |
 | `session-sidebar` | `SessionSidebar`，以及 `SessionList`、`EmptyState` 和 `ErrorState` |
@@ -34,6 +36,8 @@
 | `attachments` | `Attachments`、`Attachments.FileCard`、`AttachmentFileCard` 和 `FileCard` |
 | `suggestion` | `Suggestion` |
 | `actions` | `Actions`、`Actions.Copy`、`Actions.Feedback`、`Actions.Regenerate`、`ActionsCopy`、`ActionsFeedback`、`ActionsRegenerate` |
+| `message-tip` | `message`、`MessageViewport` |
+| `notification` | `NotificationViewport`、`useNotifications` |
 | `file-card` | `FileCard` |
 | `markdown` | `Markdown`，以及代码块和图表依赖 |
 | `code-highlighter` | `CodeHighlighter` 和 Actions |

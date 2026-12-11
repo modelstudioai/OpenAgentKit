@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AgentSummary } from "@openagentkit/sdk/protocol";
-import { EmptyState, ErrorState, Sender } from "@openagentpack/kit-chat-ui-vue";
+import { ErrorState, Sender, Tooltip } from "@openagentpack/kit-chat-ui-vue";
 import { computed, nextTick, onScopeDispose, ref, watch } from "vue";
 import { useTranslation } from "../../i18n/index.ts";
 
@@ -8,6 +8,7 @@ const props = defineProps<{
 	productName: string;
 	agents: AgentSummary[];
 	loading: boolean;
+	loaded: boolean;
 	error: string | null;
 	onRetry: () => void;
 }>();
@@ -22,13 +23,16 @@ const NAME_TEXT =
 
 const open = ref(false);
 const keyword = ref("");
-const selected = ref<AgentSummary | null>(null);
-const draft = ref("");
+const selectedSlug = ref<string | null>(null);
+const draft = defineModel<string>("value", { required: true });
 const triggerEl = ref<HTMLButtonElement | null>(null);
 const panelEl = ref<HTMLElement | null>(null);
 const searchEl = ref<HTMLInputElement | null>(null);
 const senderEl = ref<{ focus: () => void } | null>(null);
 
+const hasAgents = computed(() => props.agents.length > 0);
+const resolvingAgents = computed(() => props.loading && !hasAgents.value && !props.loaded);
+const selected = computed(() => props.agents.find((agent) => agent.slug === selectedSlug.value) ?? null);
 const filtered = computed(() => {
 	const q = keyword.value.trim().toLowerCase();
 	if (!q) return props.agents;
@@ -38,8 +42,8 @@ const filtered = computed(() => {
 /* 默认选中第一个智能体：列表到达后补默认值，不覆盖用户已选项。 */
 watch(
 	() => props.agents,
-	(agents) => {
-		if (!selected.value && agents.length > 0) selected.value = agents[0]!;
+	([first]) => {
+		if (selectedSlug.value === null && first) selectedSlug.value = first.slug;
 	},
 	{ immediate: true },
 );
@@ -72,7 +76,7 @@ function closePanel() {
 
 /** 选中即反馈：切「我是 xx」并关面板、聚焦下方输入；会话留待真正发送时创建。 */
 function pick(agent: AgentSummary) {
-	selected.value = agent;
+	selectedSlug.value = agent.slug;
 	closePanel();
 	senderEl.value?.focus();
 }
@@ -81,7 +85,6 @@ function pick(agent: AgentSummary) {
 function onComposerSubmit(value: string) {
 	if (!selected.value) return;
 	emit("send", selected.value.slug, value);
-	draft.value = "";
 }
 
 onScopeDispose(() => {
@@ -91,10 +94,7 @@ onScopeDispose(() => {
 </script>
 
 <template>
-	<div v-if="props.loading" class="flex h-full min-w-0 items-center justify-center">
-		<EmptyState :title="t('common:loading')" loading />
-	</div>
-	<div v-else-if="props.error" class="flex h-full min-w-0 items-center justify-center">
+	<div v-if="props.error" class="flex h-full min-w-0 items-center justify-center">
 		<div class="p-6"><ErrorState :message="props.error" :on-retry="props.onRetry" /></div>
 	</div>
 	<div v-else class="flex h-full min-w-0 flex-col overflow-y-auto">
@@ -103,8 +103,16 @@ onScopeDispose(() => {
 				<h1 class="text-center text-[length:var(--kit-text-display)] font-semibold leading-[1.5]">
 					{{ t("newChat.welcome", { name: props.productName }) }}
 				</h1>
-				<p class="mt-2 text-center text-[length:var(--kit-text-display)] font-semibold leading-[1.5]" aria-live="polite">
-					<template v-if="props.agents.length === 0">{{ t("newChat.emptyLine") }}</template>
+				<div class="mt-2 text-center text-[length:var(--kit-text-display)] font-semibold leading-[1.5]" aria-live="polite">
+					<template v-if="resolvingAgents">
+						{{ t("newChat.pickPrefix") }}
+						<span class="inline-flex items-center gap-1.5" role="status" data-testid="agent-selector-skeleton">
+							<span class="sr-only">{{ t("common:loading") }}</span>
+							<span aria-hidden="true" class="size-11.5 shrink-0 rounded-lg bg-[var(--kit-bg-subtle)] motion-safe:animate-pulse" />
+							<span aria-hidden="true" class="h-7 w-28 rounded-md bg-[var(--kit-bg-subtle)] motion-safe:animate-pulse" />
+						</span>
+						{{ t("newChat.pickSuffix") }}
+					</template>
 					<template v-else
 						>{{ selected ? t("newChat.chosenPrefix") : t("newChat.pickPrefix")
 						}}<span class="relative inline-flex"
@@ -124,12 +132,12 @@ onScopeDispose(() => {
 								<template v-else><span :class="NAME_TEXT">{{ t("newChat.pickTrigger") }}</span></template>
 							</button>
 							<div
-								v-if="open && props.agents.length > 0"
+								v-if="open"
 								ref="panelEl"
 								data-testid="agent-selector-panel"
 								class="absolute top-full left-1/2 z-20 mt-4 w-96 -translate-x-1/2 rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[rgb(255_255_255_/_93%)] p-1 text-left shadow-[var(--kit-shadow)] backdrop-blur-xl [animation:var(--kit-animate-overlay-in)]"
 							>
-								<div class="flex p-2">
+								<div v-if="hasAgents" class="flex p-2">
 									<input
 										ref="searchEl"
 										v-model="keyword"
@@ -156,7 +164,7 @@ onScopeDispose(() => {
 										</svg>
 									</button>
 								</div>
-								<p class="px-3 py-1.5 text-[length:var(--kit-text-caption)] leading-5 text-[var(--kit-fg-muted)]">
+								<p v-if="hasAgents" class="px-3 py-1.5 text-[length:var(--kit-text-caption)] leading-5 text-[var(--kit-fg-muted)]">
 									{{ t("newChat.groupLabel") }}
 								</p>
 								<div
@@ -206,19 +214,20 @@ onScopeDispose(() => {
 								</div>
 								<p
 									v-else
+									:data-testid="hasAgents ? undefined : 'agent-selector-empty'"
 									class="px-3 pt-4 pb-5 text-center text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]"
 								>
-									{{ t("newChat.panelEmpty") }}
+									{{ t(hasAgents ? "newChat.panelEmpty" : "newChat.emptyLine") }}
 								</p>
 							</div>
 						</span>
 						<template v-if="!selected">{{ t("newChat.pickSuffix") }}</template>
 						<template v-else>{{ t("newChat.chosenSuffix") }}</template>
 					</template>
-				</p>
+				</div>
 			</div>
 		</div>
-		<div v-if="props.agents.length > 0" class="flex shrink-0 justify-center px-4 pb-6">
+		<div class="flex shrink-0 justify-center px-4 pb-6">
 			<Sender
 				ref="senderEl"
 				variant="workspace"
@@ -226,7 +235,18 @@ onScopeDispose(() => {
 				v-model:value="draft"
 				:submit-disabled="!selected"
 				@submit="onComposerSubmit"
-			/>
+			>
+				<template #suffix="{ components }">
+					<Tooltip
+						v-if="!hasAgents && !resolvingAgents"
+						class-name="inline-flex cursor-not-allowed [&>button:disabled]:pointer-events-none"
+					>
+						<component :is="components.SendButton" />
+						<template #content>{{ t("newChat.emptyLine") }}</template>
+					</Tooltip>
+					<component :is="components.SendButton" v-else />
+				</template>
+			</Sender>
 		</div>
 	</div>
 </template>

@@ -69,6 +69,67 @@ export function ApprovalList({ approvals, submitApproval, refreshApprovals, stop
 }
 ```
 
+## aside-panels.tsx
+
+[源文件](../examples/aside-panels.tsx)
+
+```tsx
+import {
+	AsidePanel,
+	AsidePanelDivider,
+	AsidePanelRow,
+	AsidePanelRowButton,
+	AsidePanelSection,
+	AsideToggle,
+	DesktopAside,
+	SidebarCollapseHandle,
+} from "@openagentpack/kit-chat-ui";
+import { useState } from "react";
+
+// 桌面组合示例。需要移动端抽屉时，由 Layout 组合响应式侧栏和资源面板。
+export function AsidePanelsExample() {
+	const [collapsed, setCollapsed] = useState(false);
+	const [asideOpen, setAsideOpen] = useState(true);
+	const [showSummary, setShowSummary] = useState(false);
+
+	return (
+		<div className="flex h-80" data-kit-appearance="workspace">
+			<nav
+				aria-label="会话导航"
+				className={`relative shrink-0 border-r border-[var(--kit-border)] ${collapsed ? "w-14" : "w-40"}`}
+			>
+				<p className="truncate p-3">{collapsed ? "会话" : "调研会话"}</p>
+				<SidebarCollapseHandle collapsed={collapsed} onToggle={() => setCollapsed((value) => !value)} />
+			</nav>
+			<section aria-label="会话详情" className="relative flex min-w-0 flex-1">
+				<div className="min-w-0 flex-1 p-4 pt-16">
+					{showSummary ? "调研摘要已汇总三份资料。" : "从资源面板打开调研摘要。"}
+				</div>
+				<AsideToggle
+					open={asideOpen}
+					onToggle={() => setAsideOpen((value) => !value)}
+					openLabel="展开资源面板"
+					closeLabel="收起资源面板"
+				/>
+				<DesktopAside open={asideOpen}>
+					<AsidePanel title="会话资源">
+						<AsidePanelSection title="智能体" divider={false}>
+							<AsidePanelRow>调研助手</AsidePanelRow>
+						</AsidePanelSection>
+						<AsidePanelDivider />
+						<AsidePanelSection title="会话产物" count={1} collapsible divider={false}>
+							<AsidePanelRowButton aria-pressed={showSummary} onClick={() => setShowSummary((value) => !value)}>
+								调研摘要
+							</AsidePanelRowButton>
+						</AsidePanelSection>
+					</AsidePanel>
+				</DesktopAside>
+			</section>
+		</div>
+	);
+}
+```
+
 ## attachment-sender.tsx
 
 [源文件](../examples/attachment-sender.tsx)
@@ -728,6 +789,9 @@ import {
 	MenuTrigger,
 	MessageAnchorRail,
 	MessageListSkeleton,
+	MessageViewport,
+	message,
+	NotificationViewport,
 	PromptDialog,
 	SessionList,
 	SessionSearchDialog,
@@ -735,9 +799,8 @@ import {
 	StatusIndicator,
 	SubAgentPanel,
 	ThreadPanel,
-	ToastViewport,
 	Tooltip,
-	useToasts,
+	useNotifications,
 } from "@openagentpack/kit-chat-ui";
 import { useEffect, useRef, useState } from "react";
 
@@ -851,16 +914,15 @@ export function ConversationAnchors() {
 	);
 }
 
-// 完成通知卡：动作成功后 push 一条 success 通知（绿圈对勾），5 秒自动到期。
+// 成功轻提示：动作成功后 message.success 顶部居中提示，5 秒自动到期。
 export function SessionDeletionFeedback({ sessionId }: { sessionId: string | null }) {
-	const { toasts, push, dismiss } = useToasts();
 	const lastSessionRef = useRef<string | null>(null);
 	useEffect(() => {
 		if (!sessionId || lastSessionRef.current === sessionId) return;
 		lastSessionRef.current = sessionId;
-		push({ variant: "success", title: "会话已删除" });
-	}, [sessionId, push]);
-	return <ToastViewport toasts={toasts} onDismiss={dismiss} />;
+		message.success({ title: "会话已删除" });
+	}, [sessionId]);
+	return null;
 }
 
 // 切换会话后，尚无消息且流未连接时，在 MessageList.empty 中渲染骨架屏。
@@ -1015,9 +1077,9 @@ export function PromptDialogPreview() {
 	);
 }
 
-// 错误通知卡：useToasts 持有时序（5 秒自动到期），push 放在接口报错处理里。
+// 轻提示展示操作结果，错误通知卡由 useNotifications 持有和关闭。
 export function ToastPreview() {
-	const { toasts, push, dismiss } = useToasts();
+	const { notifications, push, dismiss } = useNotifications();
 	return (
 		<div>
 			<button
@@ -1026,7 +1088,11 @@ export function ToastPreview() {
 			>
 				模拟下载失败
 			</button>
-			<ToastViewport toasts={toasts} onDismiss={dismiss} />
+			<button type="button" onClick={() => message.success({ title: "已保存" })}>
+				模拟保存成功
+			</button>
+			<MessageViewport />
+			<NotificationViewport notifications={notifications} onDismiss={dismiss} />
 		</div>
 	);
 }
@@ -1097,6 +1163,7 @@ export function SubAgentPanelPreview() {
 
 ```tsx
 import {
+	ArchiveIcon,
 	ArrowsDiagonalIcon,
 	ArrowsDiagonalMinimize2Icon,
 	BookIcon,
@@ -1104,16 +1171,22 @@ import {
 	BrandBilibiliIcon,
 	BrandGithubIcon,
 	CircleCheckFilledIcon,
+	CircleCheckIcon,
+	CircleXIcon,
+	ClipboardIcon,
 	CodeIcon,
 	CopyIcon,
 	DownloadIcon,
 	EditIcon,
+	ExitFullscreenIcon,
 	FileDescriptionIcon,
 	FileTypeIcon,
 	fileIconType,
+	InfoIcon,
 	LayoutSidebarRightCollapseIcon,
 	PackageIcon,
 	PaperclipIcon,
+	PinnedIcon,
 	PlayerPlayIcon,
 	PreviewIcon,
 	RefreshIcon,
@@ -1229,6 +1302,34 @@ export function IconGallery() {
 			<span className="flex items-center gap-2">
 				<TrashIcon size={16} color="var(--kit-danger)" />
 				删除
+			</span>
+			<span className="flex items-center gap-2">
+				<ArchiveIcon size={16} />
+				归档
+			</span>
+			<span className="flex items-center gap-2">
+				<PinnedIcon size={16} />
+				置顶
+			</span>
+			<span className="flex items-center gap-2">
+				<ClipboardIcon size={16} />
+				剪贴板
+			</span>
+			<span className="flex items-center gap-2">
+				<CircleCheckIcon size={16} color="var(--kit-success)" />
+				成功
+			</span>
+			<span className="flex items-center gap-2">
+				<CircleXIcon size={16} color="var(--kit-danger)" />
+				失败
+			</span>
+			<span className="flex items-center gap-2">
+				<InfoIcon size={16} />
+				说明
+			</span>
+			<span className="flex items-center gap-2">
+				<ExitFullscreenIcon size={16} />
+				退出预览全屏
 			</span>
 			<span className="flex items-center gap-2">
 				<FileTypeIcon type={fileIconType("季度报告.pdf") ?? "file"} size={16} />

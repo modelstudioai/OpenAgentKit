@@ -10,8 +10,10 @@ export default defineConfig({
 	testDir: "./e2e",
 	metadata: { signedInMember: true },
 	testMatch: [
+		"html-preview.spec.ts",
+		"new-chat-catalog.spec.ts",
 		"oidc-onboarding.spec.ts",
-		/(^|\/)(attachment-retry|browser-notification|session-artifacts|session-search)\.experience\.spec\.ts$/,
+		/(^|\/)(attachment-retry|browser-notification|chat-draft|session-artifacts|session-search|skill-menu)\.experience\.spec\.ts$/,
 	],
 	timeout: 90_000,
 	expect: { timeout: 20_000 },
@@ -28,6 +30,7 @@ export default defineConfig({
 		},
 		{
 			name: "vue",
+			testIgnore: "html-preview.spec.ts",
 			use: { ...devices["Desktop Chrome"], channel: "chrome", locale: "zh-CN", baseURL: apiBaseUrl },
 			metadata: { webUrl: "http://localhost:5245" },
 		},

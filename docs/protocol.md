@@ -326,7 +326,7 @@ HTTP 与流内共用一套 code。`message` 保留给日志和旧客户端兜底
 | `quota_exceeded` | 403 | 月度额度耗尽（`details` = `{month, limit, used, remaining, reset_at, metric?}`）；本地成员 metric 为 `tokens` 或 `active_seconds`，无 metric 为兼容 Credits；拒绝不写 Turn 账本，前端保留草稿并提供检查额度入口 |
 | `request_pending` | 409 | 已有一条待审批的提额申请，不能重复提交 |
 | `rate_limited` | 429 | 触发按 subject 的令牌桶限流；`retryable: true` 且带 `retry-after` 秒数 |
-| `provider_error` | 502 | Provider 返回错误（连接与审批使用安全摘要，不透传原始错误正文） |
+| `provider_error` | 502 | Provider 返回错误。连接和审批错误，以及下载遇到的上游 401，均使用安全摘要 |
 | `not_implemented` | 501 | 该 op 尚未实现（对照 `docs/interfaces.md` 状态列） |
 | `internal` | 500 | 未分类服务端错误 |
 

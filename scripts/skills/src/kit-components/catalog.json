@@ -133,6 +133,80 @@
 		]
 	},
 	{
+		"name": "AsidePanel",
+		"export": "AsidePanel",
+		"description": "渲染资源面板的固定标题栏和可滚动内容区。",
+		"doc": "packages/chat-ui/src/components/aside-panel/README.md",
+		"example": "examples/aside-panels.tsx",
+		"notes": [
+			"传入 title 和分区内容。通过 Layout 的 aside 插槽在移动端接入 closeButton。"
+		]
+	},
+	{
+		"name": "AsidePanelSection",
+		"export": "AsidePanelSection",
+		"description": "组合资源分区标题、数量和内容行，支持折叠。",
+		"doc": "packages/chat-ui/src/components/aside-panel/README.md",
+		"example": "examples/aside-panels.tsx",
+		"notes": [
+			"collapsible 开启折叠，defaultOpen 默认 true。divider 控制标题上方的分隔线。"
+		]
+	},
+	{
+		"name": "AsidePanelDivider",
+		"export": "AsidePanelDivider",
+		"description": "在资源区内容之间渲染装饰性的虚线分隔线。",
+		"doc": "packages/chat-ui/src/components/aside-panel/README.md",
+		"example": "examples/aside-panels.tsx"
+	},
+	{
+		"name": "AsidePanelRow",
+		"export": "AsidePanelRow",
+		"description": "渲染静态资源行，可用 interactive 增加悬停底色。",
+		"doc": "packages/chat-ui/src/components/aside-panel/README.md",
+		"example": "examples/aside-panels.tsx"
+	},
+	{
+		"name": "AsidePanelRowButton",
+		"export": "AsidePanelRowButton",
+		"description": "渲染可通过鼠标或键盘触发的整行资源按钮。",
+		"doc": "packages/chat-ui/src/components/aside-panel/README.md",
+		"example": "examples/aside-panels.tsx",
+		"notes": [
+			"type 默认 button。打开资源等动作通过按钮回调交给调用方。"
+		]
+	},
+	{
+		"name": "DesktopAside",
+		"export": "DesktopAside",
+		"description": "为桌面资源面板提供停靠列和卡片容器。",
+		"doc": "packages/chat-ui/src/components/layout/README.md",
+		"example": "examples/aside-panels.tsx",
+		"notes": [
+			"open 控制列宽。收起后内容保持挂载并隔离键盘焦点。"
+		]
+	},
+	{
+		"name": "AsideToggle",
+		"export": "AsideToggle",
+		"description": "渲染桌面资源面板的开合按钮。",
+		"doc": "packages/chat-ui/src/components/layout/README.md",
+		"example": "examples/aside-panels.tsx",
+		"notes": [
+			"由调用方管理 open，并提供 onToggle、openLabel 和 closeLabel。"
+		]
+	},
+	{
+		"name": "SidebarCollapseHandle",
+		"export": "SidebarCollapseHandle",
+		"description": "渲染侧栏右缘用于折叠和展开的把手。",
+		"doc": "packages/chat-ui/src/components/sidebar-collapse-handle/README.md",
+		"example": "examples/aside-panels.tsx",
+		"notes": [
+			"在与侧栏等宽的相对定位容器内挂载。collapsed 和侧栏宽度由调用方控制，hideOnMobile 默认 true。"
+		]
+	},
+	{
 		"name": "Chat",
 		"export": "Chat",
 		"description": "组合消息列表、内联子 Agent 卡片、默认 Sender 和主 Agent 审批。",
@@ -279,26 +353,37 @@
 		]
 	},
 	{
-		"name": "ToastViewport",
-		"export": "ToastViewport",
-		"description": "右上角轻量通知卡（error 报错红圈 X、success 完成绿圈对勾），自动消失、可关闭、多条堆叠。",
-		"doc": "packages/chat-ui/src/components/toast/README.md",
+		"name": "MessageViewport",
+		"export": "MessageViewport",
+		"description": "渲染 message.success 和 message.error 产生的轻提示。",
+		"doc": "packages/chat-ui/src/components/message-tip/README.md",
 		"example": "examples/general.tsx",
 		"notes": [
-			"useToasts 持有时序：push 追加并 5 秒自动到期（duration 0 常驻），dismiss 立即移除。",
-			"组件不感知错误码；文案与展示时机由调用方决定，Portal 落点跟随 KitPortalProvider。"
+			"应用可显式挂载一次视口，也可由首次调用 message.success 或 message.error 自动挂载。",
+			"轻提示的 duration 默认 3000 毫秒，传 0 会保持显示，直到手动关闭。"
 		]
 	},
 	{
-		"name": "useToasts",
-		"export": "useToasts",
-		"kind": "helper",
-		"description": "持有通知时序（追加、自动到期、订阅），展示交给 ToastViewport。",
-		"doc": "packages/chat-ui/src/components/toast/README.md",
+		"name": "NotificationViewport",
+		"export": "NotificationViewport",
+		"description": "在右上角堆叠展示受控的错误通知卡。",
+		"doc": "packages/chat-ui/src/components/notification/README.md",
 		"example": "examples/general.tsx",
 		"notes": [
-			"push 的 duration 缺省 5000、传 0 常驻；自动到期与手动关闭共用 dismiss。",
-			"store 实例随组件持有（useRef），不全局单例，多实例互不影响。"
+			"传入 notifications 和 onDismiss，通知文案及展示时机由调用方决定。",
+			"Portal 落点跟随 KitPortalProvider，缺省挂到 body。"
+		]
+	},
+	{
+		"name": "useNotifications",
+		"export": "useNotifications",
+		"kind": "helper",
+		"description": "管理通知追加、自动到期和手动移除，为 NotificationViewport 提供状态。",
+		"doc": "packages/chat-ui/src/components/notification/README.md",
+		"example": "examples/general.tsx",
+		"notes": [
+			"push 返回通知 id，duration 默认 5000 毫秒，传 0 会保持显示。",
+			"每个 Hook 实例独立持有通知状态，dismiss 按 id 移除通知。"
 		]
 	},
 	{
@@ -1013,6 +1098,13 @@
 		]
 	},
 	{
+		"name": "ArchiveIcon",
+		"export": "ArchiveIcon",
+		"description": "渲染用于归档操作的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx"
+	},
+	{
 		"name": "ArrowsDiagonalIcon",
 		"export": "ArrowsDiagonalIcon",
 		"description": "渲染对角向外双箭头形状的单色图标。",
@@ -1091,6 +1183,27 @@
 		]
 	},
 	{
+		"name": "CircleCheckIcon",
+		"export": "CircleCheckIcon",
+		"description": "渲染圆圈内的描边对勾图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx"
+	},
+	{
+		"name": "CircleXIcon",
+		"export": "CircleXIcon",
+		"description": "渲染圆圈内的描边叉号图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx"
+	},
+	{
+		"name": "ClipboardIcon",
+		"export": "ClipboardIcon",
+		"description": "渲染剪贴板形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx"
+	},
+	{
 		"name": "CodeIcon",
 		"export": "CodeIcon",
 		"description": "渲染尖括号代码形状的单色图标。",
@@ -1135,6 +1248,13 @@
 		]
 	},
 	{
+		"name": "ExitFullscreenIcon",
+		"export": "ExitFullscreenIcon",
+		"description": "渲染用于退出全屏的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx"
+	},
+	{
 		"name": "FileDescriptionIcon",
 		"export": "FileDescriptionIcon",
 		"description": "渲染带文字行的文档形状的单色图标。",
@@ -1144,6 +1264,13 @@
 			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
 			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
 		]
+	},
+	{
+		"name": "InfoIcon",
+		"export": "InfoIcon",
+		"description": "渲染用于提示说明的单色信息图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx"
 	},
 	{
 		"name": "LayoutSidebarRightCollapseIcon",
@@ -1177,6 +1304,13 @@
 			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
 			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
 		]
+	},
+	{
+		"name": "PinnedIcon",
+		"export": "PinnedIcon",
+		"description": "渲染用于标记置顶状态的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx"
 	},
 	{
 		"name": "PlayerPlayIcon",

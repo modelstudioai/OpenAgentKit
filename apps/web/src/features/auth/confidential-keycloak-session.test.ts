@@ -9,7 +9,8 @@ import {
 const issuer = "https://login.example/auth/realms/employees";
 const config = { issuer, clientId: "web" };
 const api = "https://api.example/prefix";
-const page = "https://web.example/path/";
+const page = "https://web.example/chat/demo/session-1";
+const callbackPage = "https://web.example/";
 function browser() {
 	const data = new Map<string, string>();
 	const location = Object.assign(new URL(page), { assign: vi.fn() });
@@ -31,18 +32,20 @@ function browser() {
 }
 function authorize() {
 	const url = new URL(`${issuer}/protocol/openid-connect/auth`);
-	url.search = new URLSearchParams({ state: "test-state", client_id: "web", redirect_uri: page }).toString();
+	url.search = new URLSearchParams({ state: "test-state", client_id: "web", redirect_uri: callbackPage }).toString();
 	return url;
 }
 afterEach(() => vi.unstubAllGlobals());
 
 it("回调在读取配置前恢复原始 API 和深链，不持久化授权码，仅交给初始部署", () => {
 	const { location, data } = browser();
-	location.search = `?api=${encodeURIComponent(api)}&agent=demo`;
+	location.search = `?api=${encodeURIComponent(api)}&lang=zh-CN`;
 	location.hash = "#message";
 	const original = location.href;
-	createConfidentialKeycloakSession(config, api, undefined).redirect(authorize().href, "prior-id");
-	location.href = `${page}#state=test-state&code=one-time-code&iss=${encodeURIComponent(issuer)}`;
+	const start = createConfidentialKeycloakSession(config, api, undefined);
+	expect(start.redirectUri).toBe(callbackPage);
+	start.redirect(authorize().href, "prior-id");
+	location.href = `${callbackPage}#state=test-state&code=one-time-code&iss=${encodeURIComponent(issuer)}`;
 	const captured = captureConfidentialCallback();
 	expect(location.href).toBe(original);
 	expect([...data.values()].join("")).not.toContain("one-time-code");
@@ -61,12 +64,12 @@ it("旧标签或伪造 state 不能提交授权码，公开客户端的回调留
 	const { location } = browser();
 	createConfidentialKeycloakSession(config, api, undefined).redirect(authorize().href);
 	clearConfidentialRedirect();
-	location.href = `${page}#state=public&code=public-code`;
+	location.href = `${callbackPage}#state=public&code=public-code`;
 	expect(captureConfidentialCallback()).toBeUndefined();
 	expect(location.hash).toContain("public-code");
 	location.href = `${page}?api=${encodeURIComponent(api)}`;
 	createConfidentialKeycloakSession(config, api, undefined).redirect(authorize().href);
-	location.href = `${page}#state=other&code=invalid`;
+	location.href = `${callbackPage}#state=other&code=invalid`;
 	const captured = captureConfidentialCallback();
 	expect(location.searchParams.get("api")).toBe(api);
 	expect(() => createConfidentialKeycloakSession(config, api, captured).restore()).toThrow("不匹配");
@@ -82,7 +85,7 @@ it.each([
 		location.search = `?api=${encodeURIComponent(api)}`;
 		createConfidentialKeycloakSession(config, api, undefined).redirect(authorize().href, "prior-id");
 	}
-	location.href = page + fragment;
+	location.href = callbackPage + fragment;
 	const captured = captureConfidentialCallback();
 	const fetchImpl = vi.fn(async () =>
 		Response.json({ data: { session_id: "prior-id", member: { member_id: "old-account" } } }),
@@ -106,11 +109,15 @@ it.each([
 	}
 });
 
-it("授权地址必须来自当前 Realm 并指回原网页", () => {
+it("授权地址必须来自当前 Realm 并指回网页根路径", () => {
 	const { location, data } = browser();
+	const session = createConfidentialKeycloakSession(config, api, undefined);
 	const url = authorize();
 	url.hostname = "other.example";
-	expect(() => createConfidentialKeycloakSession(config, api, undefined).redirect(url.href)).toThrow("授权地址");
+	expect(() => session.redirect(url.href)).toThrow("授权地址");
+	const wrongCallback = authorize();
+	wrongCallback.searchParams.set("redirect_uri", page);
+	expect(() => session.redirect(wrongCallback.href)).toThrow("授权地址");
 	expect(location.assign).not.toHaveBeenCalled();
 	expect(data.size).toBe(0);
 });
@@ -130,7 +137,7 @@ it("PAR 跳转使用独立 state，并沿用原网页回调校验", () => {
 	expect(location.assign).not.toHaveBeenCalled();
 	session.redirect(url.href, "prior-id", "test-state");
 	expect(location.assign).toHaveBeenCalledWith(url.href);
-	location.href = `${page}#state=test-state&code=par-code&iss=${encodeURIComponent(issuer)}`;
+	location.href = `${callbackPage}#state=test-state&code=par-code&iss=${encodeURIComponent(issuer)}`;
 	const returned = createConfidentialKeycloakSession(config, api, captureConfidentialCallback());
 	expect(returned.restore()).toEqual({
 		kind: "code",

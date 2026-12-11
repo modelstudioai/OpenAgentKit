@@ -15,6 +15,9 @@ import {
 	MenuTrigger,
 	MessageAnchorRail,
 	MessageListSkeleton,
+	MessageViewport,
+	message,
+	NotificationViewport,
 	PromptDialog,
 	SessionList,
 	SessionSearchDialog,
@@ -22,9 +25,8 @@ import {
 	StatusIndicator,
 	SubAgentPanel,
 	ThreadPanel,
-	ToastViewport,
 	Tooltip,
-	useToasts,
+	useNotifications,
 } from "@openagentpack/kit-chat-ui";
 import { useEffect, useRef, useState } from "react";
 
@@ -138,16 +140,15 @@ export function ConversationAnchors() {
 	);
 }
 
-// 完成通知卡：动作成功后 push 一条 success 通知（绿圈对勾），5 秒自动到期。
+// 成功轻提示：动作成功后 message.success 顶部居中提示，5 秒自动到期。
 export function SessionDeletionFeedback({ sessionId }: { sessionId: string | null }) {
-	const { toasts, push, dismiss } = useToasts();
 	const lastSessionRef = useRef<string | null>(null);
 	useEffect(() => {
 		if (!sessionId || lastSessionRef.current === sessionId) return;
 		lastSessionRef.current = sessionId;
-		push({ variant: "success", title: "会话已删除" });
-	}, [sessionId, push]);
-	return <ToastViewport toasts={toasts} onDismiss={dismiss} />;
+		message.success({ title: "会话已删除" });
+	}, [sessionId]);
+	return null;
 }
 
 // 切换会话后，尚无消息且流未连接时，在 MessageList.empty 中渲染骨架屏。
@@ -302,9 +303,9 @@ export function PromptDialogPreview() {
 	);
 }
 
-// 错误通知卡：useToasts 持有时序（5 秒自动到期），push 放在接口报错处理里。
+// 轻提示展示操作结果，错误通知卡由 useNotifications 持有和关闭。
 export function ToastPreview() {
-	const { toasts, push, dismiss } = useToasts();
+	const { notifications, push, dismiss } = useNotifications();
 	return (
 		<div>
 			<button
@@ -313,7 +314,11 @@ export function ToastPreview() {
 			>
 				模拟下载失败
 			</button>
-			<ToastViewport toasts={toasts} onDismiss={dismiss} />
+			<button type="button" onClick={() => message.success({ title: "已保存" })}>
+				模拟保存成功
+			</button>
+			<MessageViewport />
+			<NotificationViewport notifications={notifications} onDismiss={dismiss} />
 		</div>
 	);
 }

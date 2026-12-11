@@ -1,13 +1,12 @@
 import { useAgentResources } from "@openagentkit/sdk/agents/hooks";
-import type { useAttachments } from "@openagentkit/sdk/files/hooks";
 import type { AgentSummary } from "@openagentkit/sdk/protocol";
 import { ErrorState, type SenderRef } from "@openagentpack/kit-chat-ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AGENT_AVATARS } from "../../lib/agent-avatars.ts";
-import { resolveHostCapabilities } from "../../lib/host.ts";
 import { stagedAttachmentItems } from "../chat/attachment-items";
 import { ExperienceSender } from "../chat/experience-sender";
+import type { useDraftAttachments } from "../chat/use-draft-attachments.ts";
 import { DeployPromoCard } from "./deploy-promo-card.tsx";
 
 const FOCUS_RING = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
@@ -138,6 +137,8 @@ export function NewChatView({
 	agentsError,
 	reloadAgents,
 	attachments,
+	draft,
+	onDraftChange,
 	onSend,
 }: {
 	agents: AgentSummary[];
@@ -146,15 +147,15 @@ export function NewChatView({
 	agentsLoaded: boolean;
 	agentsError: string | null;
 	reloadAgents: () => void;
-	/** Shell 持有的共享附件控制器：新任务页暂存的文件随 Shell 状态带进会话页发送。 */
-	attachments: ReturnType<typeof useAttachments>;
+	attachments: ReturnType<typeof useDraftAttachments>;
+	draft: string;
+	onDraftChange: (draft: string) => void;
 	onSend: (agentSlug: string, text: string, skills?: string[]) => void;
 }) {
 	const { t } = useTranslation(["chat", "common"]);
 	const [open, setOpen] = useState(false);
 	const [keyword, setKeyword] = useState("");
 	const [selected, setSelected] = useState<AgentSummary | null>(null);
-	const [draft, setDraft] = useState("");
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const panelRef = useRef<HTMLDivElement>(null);
 	const searchRef = useRef<HTMLInputElement>(null);
@@ -169,7 +170,6 @@ export function NewChatView({
 				? t("newChat.greetingAfternoon")
 				: t("newChat.greetingEvening");
 
-	const host = useMemo(resolveHostCapabilities, []);
 	/* 选中助手的技能/MCP 供 "/" 候选与添加菜单；未选时不拉资源。 */
 	const resources = useAgentResources(selected?.slug ?? null);
 	const senderSkills = useMemo(
@@ -190,15 +190,9 @@ export function NewChatView({
 		failures: failedFiles,
 		processing: scanningFiles,
 		upload,
+		pickFiles,
 		remove: removeStagedFile,
 	} = attachments;
-	const pickAndUpload = useCallback(
-		async (options?: { accept?: string }) => {
-			const files = await host.pickFiles?.({ multiple: true, accept: options?.accept });
-			if (files?.length) await upload(files);
-		},
-		[host, upload],
-	);
 	const attachmentItems = useMemo(
 		() => stagedAttachmentItems({ files: stagedFiles, failures: failedFiles, pending: pendingFiles, t }),
 		[stagedFiles, failedFiles, pendingFiles, t],
@@ -257,6 +251,7 @@ export function NewChatView({
 
 	/** 选中即反馈：切「我是 xx」并关面板、聚焦下方输入；会话留待真正发送时创建。 */
 	function pick(agent: AgentSummary) {
+		if (selected && selected.slug !== agent.slug) attachments.clearDraft();
 		setSelected(agent);
 		closePanel();
 		senderRef.current?.focus();
@@ -278,15 +273,15 @@ export function NewChatView({
 		);
 
 	const panel = open ? (
-			<div
-				ref={panelRef}
-				data-testid="agent-selector-panel"
-				/* 玻璃底与选中蓝底是拍板稿的业务定值；圆角/阴影/动效走冻结 token。
-				 * 入场动画只动 opacity，居中平移不会与之冲突。 */
-				className="absolute top-full left-1/2 z-20 mt-4 w-96 -translate-x-1/2 rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[rgb(255_255_255_/_93%)] p-1 text-left shadow-[var(--kit-shadow)] backdrop-blur-xl [animation:var(--kit-animate-overlay-in)]"
-			>
-				{hasAgents ? (
-					<>
+		<div
+			ref={panelRef}
+			data-testid="agent-selector-panel"
+			/* 玻璃底与选中蓝底是拍板稿的业务定值；圆角/阴影/动效走冻结 token。
+			 * 入场动画只动 opacity，居中平移不会与之冲突。 */
+			className="absolute top-full left-1/2 z-20 mt-4 w-96 -translate-x-1/2 rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[rgb(255_255_255_/_93%)] p-1 text-left shadow-[var(--kit-shadow)] backdrop-blur-xl [animation:var(--kit-animate-overlay-in)]"
+		>
+			{hasAgents ? (
+				<>
 					<div className="flex p-2">
 						{/* 聚焦不出额外描边：边框保持 --kit-border 灰，与 SessionSearchDialog 同款去黑。 */}
 						<input
@@ -380,18 +375,18 @@ export function NewChatView({
 							{t("newChat.panelEmpty")}
 						</p>
 					)}
-					</>
-				) : (
-					/* 目录回且为空：下拉仍可打开，仅展示「暂无可用 Agent」 */
-					<p
-						data-testid="agent-selector-empty"
-						className="px-3 pt-4 pb-5 text-center text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]"
-					>
-						{t("newChat.emptyLine")}
-					</p>
-				)}
-			</div>
-		) : null;
+				</>
+			) : (
+				/* 目录回且为空：下拉仍可打开，仅展示「暂无可用 Agent」 */
+				<p
+					data-testid="agent-selector-empty"
+					className="px-3 pt-4 pb-5 text-center text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]"
+				>
+					{t("newChat.emptyLine")}
+				</p>
+			)}
+		</div>
+	) : null;
 
 	const trigger = resolvingAgents ? (
 		<span className="inline-flex items-center gap-1.5" role="status" data-testid="agent-selector-skeleton">
@@ -452,17 +447,15 @@ export function NewChatView({
 						submitBlockedHint={!hasAgents && !resolvingAgents ? t("newChat.emptyLine") : undefined}
 						disabled={pendingFiles.length > 0}
 						processing={scanningFiles}
-						onPickFile={(accept) => void pickAndUpload(accept ? { accept } : undefined)}
+						onPickFile={(accept) => void pickFiles(accept)}
 						onDrop={(files) => void upload(files)}
 						onRemove={removeStagedFile}
-						onSend={async (text, skills) => {
-							if (!selected) return false;
-							onSend(selected.slug, text, skills);
-							return true;
+						onSend={(text, skills) => {
+							if (selected) onSend(selected.slug, text, skills);
 						}}
 						onStop={() => {}}
 						value={draft}
-						onValueChange={setDraft}
+						onValueChange={onDraftChange}
 					/>
 					{/* 功能选择行：900 内渐隐收边，剩余建议靠方向钮横滚露出。 */}
 					<div className="relative">
@@ -476,7 +469,7 @@ export function NewChatView({
 									type="button"
 									data-testid={`new-chat-prompt-${prompt.key}`}
 									onClick={() => {
-										setDraft(t(`newChat.${prompt.key}`));
+										onDraftChange(t(`newChat.${prompt.key}`));
 										senderRef.current?.focus();
 									}}
 									className={PROMPT_CHIP}

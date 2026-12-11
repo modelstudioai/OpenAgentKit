@@ -270,6 +270,9 @@ watch(isMobile, (mobile) => {
 });
 
 const attachments = useAttachments({ client: props.client });
+const draft = ref("");
+const draftScope = ref(0);
+const pendingFirstMessage = ref<{ agent: string; text: string } | null>(null);
 const stagedFiles = computed(() => attachments.snapshot.value.files);
 const failedFiles = computed(() => attachments.snapshot.value.failures);
 const pendingFiles = computed(() => attachments.snapshot.value.pending);
@@ -560,8 +563,9 @@ function removeAttachment(fileId: string) {
 }
 
 async function pickAndUpload(accept?: string) {
+	const scope = draftScope.value;
 	const files = await host.pickFiles?.({ multiple: true, accept });
-	if (files?.length) await uploadFiles(files);
+	if (files?.length && scope === draftScope.value) await uploadFiles(files);
 }
 
 async function copyMessageText(text: string) {
@@ -584,13 +588,17 @@ async function downloadArtifact(fileId: string) {
 	}
 }
 
-const draftScope = ref(0);
-let createdSessionId: string | null = null;
-watch([agentSlug, sessionId], ([, id], [, previousId]) => {
-	// 本次发送创建的会话沿用当前草稿，等消息被接受后再清空。
-	const ownCreation = previousId === null && id !== null && id === createdSessionId;
-	createdSessionId = null;
-	if (!ownCreation) draftScope.value += 1;
+const draftAgentSlug = computed(() => (view.value === "chat" ? (agentSlug.value ?? currentAgentSlug.value) : null));
+let draftDestination: { agent: string | null; session: string | null } | null = null;
+watch([view, draftAgentSlug, sessionId], ([currentView, slug, id]) => {
+	// 导航目标单独记录，首条消息开始发送后仍可完成草稿交接。
+	const destination = draftDestination;
+	draftDestination = null;
+	if (currentView === "chat" && destination?.agent === slug && destination.session === id) return;
+	draftScope.value += 1;
+	attachments.clear();
+	draft.value = "";
+	pendingFirstMessage.value = null;
 });
 
 /**
@@ -607,8 +615,9 @@ const composer = useComposer(() => ({
 	onAccepted: (ids: string[]) => attachments.consume(ids),
 	onSessionCreated: (id: string) => {
 		// 新会话立刻写进地址（replace）并刷新目录，侧栏分组随之出现。
-		createdSessionId = id;
-		navigate({ view: "chat", agent: currentAgentSlug.value, session: id }, { replace: true });
+		const agent = currentAgentSlug.value;
+		draftDestination = { agent, session: id };
+		navigate({ view: "chat", agent, session: id }, { replace: true });
 		void directory.reload();
 	},
 }));
@@ -634,7 +643,7 @@ async function send(text: string, skills?: string[]): Promise<boolean> {
 	// 有意与 React 保持的差别：重发前先清掉上一次失败横幅，成功发送不会留下过期提示。
 	sendError.value = null;
 	try {
-		await composer.send(text, skills);
+		await composer.send(text.trim(), skills);
 		directory.refreshStatuses();
 		return true;
 	} catch (error) {
@@ -643,22 +652,24 @@ async function send(text: string, skills?: string[]): Promise<boolean> {
 	}
 }
 
-/** 新聊天页「发送才进会话」：发送时记下（agent, 文本），进聊天页后由下方 watch 自动发送一次。 */
-const pendingFirstMessage = ref<{ agent: string; text: string } | null>(null);
+async function sendDraft(text: string, skills?: string[]) {
+	if ((await send(text, skills)) && draft.value === text) draft.value = "";
+}
 
+/** 新任务的草稿沿用到聊天页，首条消息只自动发送一次。 */
 function startChatWith(agent: string, text: string) {
+	draftDestination = { agent, session: null };
 	pendingFirstMessage.value = { agent, text };
 	navigate({ view: "chat", agent, session: null });
 }
 
-// 消费先行再发送：watch 重跑或路由抖动都不会重复发出同一条首消息。
 watch(
 	[pendingFirstMessage, view, sessionId, agents.loading, agents.error, currentAgent],
 	([pending, currentView, currentSessionId, loading, error, agent]) => {
 		if (!pending || currentView !== "chat" || currentSessionId !== null || loading || error || !agent) return;
 		if (pending.agent !== agent.slug) return;
 		pendingFirstMessage.value = null;
-		void send(pending.text);
+		void sendDraft(pending.text);
 	},
 );
 
@@ -892,9 +903,11 @@ function stopChat() {
 		<UsageView v-if="view === 'usage'" :client="props.client" @open-agent="openAgent" />
 		<NewChatView
 			v-else-if="view === 'new'"
+			v-model:value="draft"
 			:product-name="productName"
 			:agents="agents.agents.value"
 			:loading="agents.loading.value"
+			:loaded="agents.loaded.value"
 			:error="agents.error.value"
 			:on-retry="agents.reload"
 			@send="startChatWith"
@@ -952,6 +965,7 @@ function stopChat() {
 					</p>
 					<ExperienceSender
 						v-else
+						v-model:value="draft"
 						:reset-key="draftScope"
 						:items="attachmentItems"
 						:skills="senderSkills"
@@ -964,7 +978,7 @@ function stopChat() {
 						:on-drop="uploadFiles"
 						:on-pick-file="pickAndUpload"
 						:on-remove="removeAttachment"
-						:on-send="send"
+						:on-send="sendDraft"
 						:on-stop="stopChat"
 					/>
 				</template>
