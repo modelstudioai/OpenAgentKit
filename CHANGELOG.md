@@ -1,10 +1,34 @@
 # 更新日志
 
-此处记录 OpenAgentKit 已合入 `main` 的改动，按合并时间倒序排列。日期使用北京时间。
-
 变更分类参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
 [README](README.md)
+
+## 2026-12-11 · 支持关闭企业登录并新增项目配置
+
+### 新增
+
+- Kit Server 默认同时提供 Keycloak 企业登录和 Kit 账密登录。设置 `KIT_SSO_ENABLED=false` 后可省略 Keycloak 配置，员工使用 Kit 账密登录，Console 使用管理员令牌，开发启动跳过 Keycloak 和 Java 准备。
+- 仓库根目录新增 `kit.config.ts`，通过 `defaults`、`development` 和 `production` 配置 Provider 模式、企业登录、端口和存储等项目设置。
+
+### 变更
+
+- 关闭企业登录后，`GET /api/config` 返回 `auth.mode=member`。关闭期间，企业登录签发的会话无法访问业务接口。成员、企业绑定、历史会话和用量保留。
+- 旧变量 `KIT_KEYCLOAK_ENABLED` 继续有效，同一配置来源优先读取非空的 `KIT_SSO_ENABLED`。需要继续使用企业登录的部署，升级前在原配置来源用 `KIT_SSO_ENABLED=true` 覆盖遗留的 `KIT_KEYCLOAK_ENABLED=false`。
+- 先升级只接受 `auth.mode=oidc` 的 React Web / H5 和 Vue 体验页，以及内置旧 React 体验页的 Windows 与 macOS 桌面包。保持 SSO 开启，用管理员令牌调用 `GET /api/admin/identity`。确认返回 HTTP 200 且 `data.role=admin` 后再关闭 SSO。 [服务端升级步骤](./apps/server/README.md#关闭企业登录前升级客户端)
+
+### 已移除
+
+- 移除仓库根目录的 `pnpm dev`，本地开发统一使用 `pnpm start:dev`。**(BREAKING)**
+
+### 修复
+
+- 模式文件、shell 和平台环境均未提供有效值时，对应配置回落到 `kit.config.ts`，包括平台注入空值的情况。
+- 生产启动时，SSO 已关闭且缺少有效的管理员令牌会报错退出。
+
+### 内部
+
+- Playwright 将 React、Console 和 Vue 的 Vite 代理显式指向测试服务端端口，避免受项目端口设置影响。
 
 ## 2026-12-08 · 员工智能体权限与用户组管理
 
