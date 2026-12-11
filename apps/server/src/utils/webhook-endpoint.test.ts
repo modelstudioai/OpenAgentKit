@@ -90,4 +90,45 @@ describe("终态回调端点", () => {
 		await ensureWebhookSigningSecret({ dataDir, publicUrl: "https://other.example.com", credentials, fetchImpl });
 		expect(methods.map((line) => line.split(" ")[0])).toEqual(["POST", "POST", "DELETE"]);
 	});
+
+	it("本地丢失且云上同 URL 已存在时，列出后重置签名", async () => {
+		const dataDir = tempDir();
+		const methods: string[] = [];
+		const fetchImpl = (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+			const method = init?.method ?? "GET";
+			const url = String(input);
+			methods.push(`${method} ${url}`);
+			if (method === "POST" && url.endsWith("/webhook_endpoints")) {
+				return Promise.resolve(
+					new Response(JSON.stringify({ error: { code: "11800011", message: "an active webhook with the same url already exists" } }), {
+						status: 409,
+					}),
+				);
+			}
+			if (method === "GET" && url.endsWith("/webhook_endpoints")) {
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							data: [{ id: "wep_existing", url: "https://kit.example.com/api/kit/webhooks/bailian", status: "ACTIVE" }],
+						}),
+						{ status: 200 },
+					),
+				);
+			}
+			if (method === "POST" && url.endsWith("/reset_secret")) {
+				return Promise.resolve(
+					new Response(JSON.stringify({ id: "wep_existing", signing_secret: "whsec_cmVzZXQ=" }), { status: 200 }),
+				);
+			}
+			return Promise.reject(new Error(`unexpected ${method} ${url}`));
+		};
+		const secret = await ensureWebhookSigningSecret({
+			dataDir,
+			publicUrl: "https://kit.example.com",
+			credentials,
+			fetchImpl,
+		});
+		expect(secret).toBe("whsec_cmVzZXQ=");
+		expect(methods.map((line) => line.split(" ")[0])).toEqual(["POST", "GET", "POST"]);
+	});
 });

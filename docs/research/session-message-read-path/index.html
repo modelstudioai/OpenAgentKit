@@ -122,7 +122,7 @@
   </aside>
   <main>
     <header class="cover" id="overview">
-      <div class="kicker">技术方案 · 待审查</div>
+      <div class="kicker">技术方案 · 已落地</div>
       <h1>会话消息本地副本</h1>
       <p>正向方案 A 是本地 Server SSE proxy，方案 B 是 Webhook。两条都只负责发现这一轮结束了，然后入队，把正文提前写入 MongoDB。反向发生在打开历史的第一页：服务端倒序只取云上最后一条，用它的 event id 和关系库里记下的编号比较。相同且这条已是终态，就读 MongoDB；对不上，就在这次请求里把完整列表拉下来。正文在 MongoDB 集合 <code>kit_session_messages</code>，不再写入关系库。</p>
       <div class="cmp">

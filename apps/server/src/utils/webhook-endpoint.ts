@@ -71,7 +71,8 @@ export function readWebhookSettings(dataDir: string): WebhookSettingsView {
 
 /**
  * 同一回调地址复用已保存的密钥。地址变了，或上次登记失败时，向百炼新建端点。
- * 只在创建响应里拿到 signing_secret，并写入数据目录。
+ * 本地登记丢失但云上同 URL 仍在（HTTP 409）时，列出后 reset_secret 取回新密钥。
+ * signing_secret 只在创建 / reset 响应里出现，并写入数据目录。
  */
 export async function ensureWebhookSigningSecret(options: EnsureWebhookOptions): Promise<string> {
 	const publicUrl = assertPublicWebhookUrl(options.publicUrl);
@@ -83,18 +84,26 @@ export async function ensureWebhookSigningSecret(options: EnsureWebhookOptions):
 		if (stored.publicUrl !== publicUrl) writeStore(file, { ...stored, publicUrl });
 		return stored.signingSecret;
 	}
-	const created = await createEndpoint(options.credentials, callback, fetchImpl);
+	let endpoint: { id: string; signingSecret: string };
+	try {
+		endpoint = await createEndpoint(options.credentials, callback, fetchImpl);
+	} catch (error) {
+		if (!isDuplicateWebhookUrl(error)) throw error;
+		const existing = await findEndpointByUrl(options.credentials, callback, fetchImpl);
+		if (!existing) throw error;
+		endpoint = await resetEndpointSecret(options.credentials, existing.id, fetchImpl);
+	}
 	writeStore(file, {
 		publicUrl,
 		url: callback,
-		id: created.id,
-		signingSecret: created.signingSecret,
+		id: endpoint.id,
+		signingSecret: endpoint.signingSecret,
 		status: "active",
 	});
-	if (stored && stored.id !== created.id) {
+	if (stored && stored.id !== endpoint.id) {
 		await deleteEndpoint(options.credentials, stored.id, fetchImpl).catch(() => undefined);
 	}
-	return created.signingSecret;
+	return endpoint.signingSecret;
 }
 
 /** 让百炼向已登记的地址发一次测试。失败只记在本机状态里，不把密钥带回调用方。 */
@@ -178,16 +187,64 @@ async function createEndpoint(credentials: BailianCredentials, callback: string,
 	if (!response.ok) {
 		throw new Error(`创建 Webhook 失败：HTTP ${response.status} ${redactSecrets(text.slice(0, 300))}`);
 	}
+	return parseSecretResponse(text, "创建 Webhook");
+}
+
+async function findEndpointByUrl(credentials: BailianCredentials, callback: string, fetchImpl: typeof fetch) {
+	const response = await fetchImpl(`${workspaceBaseUrl(credentials)}/webhook_endpoints`, {
+		method: "GET",
+		headers: { authorization: `Bearer ${credentials.apiKey}` },
+	});
+	const text = await response.text();
+	if (!response.ok) {
+		throw new Error(`列出 Webhook 失败：HTTP ${response.status} ${redactSecrets(text.slice(0, 300))}`);
+	}
+	let body: { data?: unknown };
+	try {
+		body = JSON.parse(text) as { data?: unknown };
+	} catch {
+		throw new Error("列出 Webhook 的响应无法解析");
+	}
+	const rows = Array.isArray(body.data) ? body.data : [];
+	for (const row of rows) {
+		if (!row || typeof row !== "object") continue;
+		const item = row as { id?: unknown; url?: unknown };
+		if (typeof item.url === "string" && item.url === callback && typeof item.id === "string" && item.id) {
+			return { id: item.id };
+		}
+	}
+	return undefined;
+}
+
+async function resetEndpointSecret(credentials: BailianCredentials, id: string, fetchImpl: typeof fetch) {
+	const response = await fetchImpl(`${workspaceBaseUrl(credentials)}/webhook_endpoints/${id}/reset_secret`, {
+		method: "POST",
+		headers: { authorization: `Bearer ${credentials.apiKey}` },
+	});
+	const text = await response.text();
+	if (!response.ok) {
+		throw new Error(`重置 Webhook 签名失败：HTTP ${response.status} ${redactSecrets(text.slice(0, 300))}`);
+	}
+	const parsed = parseSecretResponse(text, "重置 Webhook 签名");
+	return { id: parsed.id || id, signingSecret: parsed.signingSecret };
+}
+
+function parseSecretResponse(text: string, action: string) {
 	let body: { id?: unknown; signing_secret?: unknown };
 	try {
 		body = JSON.parse(text) as { id?: unknown; signing_secret?: unknown };
 	} catch {
-		throw new Error("创建 Webhook 的响应无法解析");
+		throw new Error(`${action}的响应无法解析`);
 	}
 	const id = typeof body.id === "string" ? body.id : "";
 	const signingSecret = typeof body.signing_secret === "string" ? body.signing_secret : "";
-	if (!id || !signingSecret.startsWith("whsec_")) throw new Error("创建 Webhook 的响应缺少签名密钥");
+	if (!signingSecret.startsWith("whsec_")) throw new Error(`${action}的响应缺少签名密钥`);
 	return { id, signingSecret };
+}
+
+function isDuplicateWebhookUrl(error: unknown) {
+	const message = error instanceof Error ? error.message : String(error);
+	return message.includes("HTTP 409") && /same url already exists|already exists/i.test(message);
 }
 
 async function deleteEndpoint(credentials: BailianCredentials, id: string, fetchImpl: typeof fetch) {

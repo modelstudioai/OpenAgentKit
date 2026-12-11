@@ -105,7 +105,8 @@ export class DebugService {
 
 	async events(subject: string, sessionId: string, options: Parameters<SessionService["events"]>[1]) {
 		await this.requireSession(subject, sessionId);
-		const page = await this.sessions.events(sessionId, options);
+		// 调试历史仍读 Provider，不走员工端 MongoDB 副本（ADR-0036 / interfaces）。
+		const page = await this.gateway.listEvents(sessionId, options);
 		await this.audit.append({ subject, action: "debug.session.events", target: sessionId });
 		return page;
 	}

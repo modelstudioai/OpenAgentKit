@@ -40,4 +40,4 @@
 | [0033](./0033-desktop-user-shell-release.md) | 桌面壳只套用户端；地址在构建时写入；Windows exe 与两份 Mac dmg |
 | [0034](./0034-nestjs-server.md) | Kit Server 采用 NestJS 与 Express，沿用 HTTP、SSE、OpenAPI 和数据库合同 |
 | [0035](./0035-keycloak-admin-oidc.md) | Keycloak 双组准入、管理员 Cookie 会话及旧管理主体迁移 |
-| [0036](./0036-session-message-store.md) | 终态会话消息可选择写入本地库；浏览器历史读本地副本，未同步先补同步 |
+| [0036](./0036-session-message-store.md) | 终态会话消息写入本地 MongoDB；员工历史读副本，未同步先补同步；调试仍读 Provider |
