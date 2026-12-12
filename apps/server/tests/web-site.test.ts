@@ -17,11 +17,12 @@ afterEach(async () => {
 async function fixture(host: boolean) {
 	const dir = await mkdtemp(join(tmpdir(), "kit-site-"));
 	directories.push(dir);
-	const root = join(dir, "web");
+	const root = join(dir, ".deployment", "web");
 	await mkdir(join(root, "assets"), { recursive: true });
 	await writeFile(join(root, "index.html"), "<main>v1</main>");
 	await writeFile(join(root, "assets", "entry-12345678.js"), "export {}");
 	await writeFile(join(dir, "private.js"), "private");
+	await writeFile(join(root, "assets", ".private.js"), "private");
 	if (process.platform !== "win32") await symlink(join(dir, "private.js"), join(root, "assets", "linked.js"));
 	const config = testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dir, KIT_WEB_ROOT: host ? root : undefined });
 	return { root, app: createTestApp(createKitServices(config, await openDatabase(dir))) };
@@ -66,6 +67,7 @@ it("托管员工站点时可刷新深链、切换 HTML 和回退，不改变原�
 		"/api/missing",
 		"/assets/no-file",
 		"/assets/linked.js",
+		"/assets/.private.js",
 		"/assets/missing.js",
 		"/assets/%2e%2e%2fprivate.js",
 		"/brand/missing.png",

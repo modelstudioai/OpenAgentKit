@@ -29,14 +29,13 @@ pnpm start:dev console    # http://localhost:5174
 pnpm start:dev            # server + web + console
 ```
 
-管理端使用 `ADMIN_TOKEN` 登录。本地开发令牌在仓库根 `.env.development`；`pnpm start:dev` 首次引导会写入随机令牌。
-部署环境使用平台注入的 `ADMIN_TOKEN`。跨域或指定后端时使用：
+管理端支持管理员密码和 Keycloak 登录。首次使用先按[账号与交付手册](../../docs/auth-delivery.md)初始化。跨域或指定后端时使用：
 
 ```text
 http://localhost:5174/?api=http://localhost:8787
 ```
 
-管理员令牌按完整 `apiBaseUrl` 隔离保存在浏览器 localStorage，不进入 URL 或日志。
+新服务使用 HttpOnly Cookie，会话标识随后端切换清空。仅对未提供登录能力的旧服务保留旧版兼容入口。
 
 ## 页面路由
 

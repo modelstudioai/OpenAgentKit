@@ -3,7 +3,7 @@ import type { ServerResponse } from "node:http";
 import { extname, isAbsolute, join, relative, sep } from "node:path";
 import type { HttpRequest } from "./request.ts";
 
-type FileResponse = ServerResponse & { sendFile(path: string): void };
+type FileResponse = ServerResponse & { sendFile(path: string, options: { root: string }): void };
 
 // 不把站点目录变成通用文件服务器。只公开 Vite 输出和 public/brand。
 const asset = /^\/(?:assets|brand)\/.+\.(?:css|m?js|png|jpe?g|svg|ico|webp|gif|avif|woff2?|ttf|wasm|json)$/i;
@@ -57,6 +57,7 @@ export async function createWebSite(directory: string) {
 		} else {
 			res.setHeader("Cache-Control", path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache");
 		}
-		res.sendFile(file);
+		// 用已验证的站点根目录作为边界，部署目录本身可以位于隐藏的父目录下。
+		res.sendFile(relative(root, file), { root });
 	};
 }
