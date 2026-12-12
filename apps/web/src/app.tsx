@@ -709,7 +709,7 @@ function ChatView({
 				turnRunning={chat.turnRunning}
 				sending={delivering}
 				canSend={sessionId === null || chat.canSend}
-				disabled={agent === null || pendingFiles.length > 0 || quotaError !== null}
+				disabled={!canExecute || (!agent && !sessionDetail) || pendingFiles.length > 0 || quotaError !== null}
 				processing={scanningFiles}
 				onPickFile={(accept) => void pickFiles(accept)}
 				onDrop={(files) => void upload(files)}
