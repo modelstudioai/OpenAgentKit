@@ -115,7 +115,8 @@ async function logout(page: Page): Promise<void> {
 	const exit = page.getByRole("menuitem", { name: "退出登录", exact: true });
 	await expect(exit).toBeVisible();
 	const response = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/logout", "POST"));
-	await exit.click();
+	if (await page.evaluate(() => navigator.maxTouchPoints > 0)) await exit.tap();
+	else await exit.press("Enter");
 	expect((await response).status()).toBe(204);
 	await expect(page.getByRole("heading", { name: "成员登录", exact: true })).toBeVisible();
 	await expect(page.getByLabel("消息输入")).toHaveCount(0);
