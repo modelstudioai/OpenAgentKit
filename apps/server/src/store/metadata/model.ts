@@ -42,7 +42,8 @@ export type TableChange = { name: string; before: Table | null; after: Table | n
 export type ConstraintDrop = {
 	table: string;
 	name: string;
-	kind: "primary" | "unique" | "foreignKey";
+	kind: "primary" | "unique" | "foreignKey" | "check";
+	expression?: string;
 	columns: string[];
 };
 export type DdlStep = { sql: string; changes: TableChange[]; constraintDrops?: ConstraintDrop[] };

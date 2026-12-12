@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import type { MemberView, SessionDetail } from "@openagentkit/sdk/protocol";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, seedListedAgent } from "./helpers.ts";
+import { ADMIN_TOKEN, seedListedAgent, submitConsoleLogin } from "./helpers.ts";
 
 test("成员删除会话：快照失败可重试，重新确认后删除，管理端仍保留累计用量", async ({ page, request }, testInfo) => {
 	const suffix = Date.now().toString(36);
@@ -89,8 +89,7 @@ test("成员删除会话：快照失败可重试，重新确认后删除，管�
 	expect(new Set(plans).size).toBe(2);
 
 	await page.goto(`${testInfo.config.metadata.consoleUrl}/?api=${encodeURIComponent(apiBase)}`);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, ADMIN_TOKEN);
 	await page.getByTestId("members-tab").click();
 	await page
 		.getByRole("row", { name: new RegExp(username) })

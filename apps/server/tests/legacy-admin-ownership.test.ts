@@ -36,6 +36,7 @@ for (const [dialect, url] of [
 		});
 		const { oidc } = config;
 		if (!oidc) throw new Error("fixture missing Keycloak configuration");
+		oidc.legacyDualGroup = true;
 		const db = await openDatabaseConnection(config);
 		const {
 			audit,

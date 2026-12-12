@@ -6,12 +6,15 @@ import { additiveSteps, createTableSteps, forDialect, orderedNewTables, sameSche
 
 export const dialects = ["sqlite", "mysql", "postgres"] as const;
 const sqlName = z.string().regex(/^[a-z_][a-z0-9_]{0,62}$/);
-const constraintDrop = z.strictObject({
-	table: sqlName,
-	name: sqlName,
-	kind: z.enum(["primary", "unique", "foreignKey"]),
-	columns: z.array(sqlName).min(1),
-});
+const constraintDrop = z
+	.strictObject({
+		table: sqlName,
+		name: sqlName,
+		kind: z.enum(["primary", "unique", "foreignKey", "check"]),
+		expression: z.string().min(1).optional(),
+		columns: z.array(sqlName).min(1),
+	})
+	.refine((d) => (d.kind === "check") === !!d.expression, "删除 CHECK 时需提供唯一匹配的旧表达式");
 const explicitSchema = z.strictObject({
 	sqliteRebuild: z.boolean().optional(),
 	steps: z

@@ -128,7 +128,7 @@ export class MetaController {
 			}),
 		});
 		const branding = await this.brandingService.publicView();
-		const groups = oidc?.clientType === "confidential" ? oidc.groups : undefined;
+		const redirectUri = oidc?.groups?.adminRedirectUri;
 		return request.json(
 			{
 				data: {
@@ -136,7 +136,11 @@ export class MetaController {
 					protocolVersion: PROTOCOL_VERSION,
 					gateway: this.gatewayMode,
 					auth,
-					...(groups ? { adminAuth: { mode: "oidc", redirectUri: groups.adminRedirectUri } } : {}),
+					...(redirectUri ? { adminAuth: { mode: "oidc", redirectUri } } : {}),
+					login: {
+						member: { passwordLogin, oidcLogin: !!oidc },
+						admin: { passwordLogin: this.config.adminPasswordLogin, oidcLogin: !!redirectUri },
+					},
 					capabilities: { streaming: true, fileUpload: true, artifacts: true, threads: true },
 					branding,
 				},

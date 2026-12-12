@@ -83,12 +83,18 @@ async function states(db: MigrationConnection, dialect: ExternalDialect, step: D
 	return { before, after };
 }
 
+const mysqlDropClause = {
+	primary: "DROP INDEX",
+	unique: "DROP INDEX",
+	foreignKey: "DROP FOREIGN KEY",
+	check: "DROP CHECK",
+};
+
 async function ddlWithConstraintNames(db: MigrationConnection, dialect: ExternalDialect, step: DdlStep) {
 	// 历史 SQL 与 TypeORM 建表使用的物理约束名可能不同，按迁移前的列定位。
 	let { sql } = step;
 	for (const drop of step.constraintDrops ?? []) {
-		const clause =
-			dialect === "postgres" ? "DROP CONSTRAINT" : drop.kind === "foreignKey" ? "DROP FOREIGN KEY" : "DROP INDEX";
+		const clause = dialect === "postgres" ? "DROP CONSTRAINT" : mysqlDropClause[drop.kind];
 		const original = `${clause} ${identifier(drop.name, dialect)}`;
 		const name = sql.includes(original) ? await externalConstraintName(db, dialect, drop) : undefined;
 		if (!name) throw new MigrationError(`无法确定 ${drop.table} 的待移除约束 (${drop.columns.join(", ")})`);

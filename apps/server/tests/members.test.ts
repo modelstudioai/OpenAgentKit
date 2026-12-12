@@ -72,7 +72,8 @@ describe("成员创建与凭据隔离", () => {
 		const listed = await app.request("/api/admin/members", { headers: admin });
 		const listBody = await listed.text();
 		expect(listBody).not.toContain(data.initial_password);
-		expect(listBody).not.toContain("password");
+		expect(listBody.replaceAll('"has_password"', "")).not.toContain("password");
+		expect(data.member.has_password).toBe(true);
 		expect(JSON.parse(listBody).data).toEqual([expect.objectContaining(data.member)]);
 		expect(await services.audit.list()).toEqual([]);
 	});

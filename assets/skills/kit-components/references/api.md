@@ -466,7 +466,7 @@ export function Layout({ sidebar, header, mobileTitle, sidebarLabel, dialogs, as
 | `children` | 是 | `ReactNode` |
 | `strings` | 否 | `Partial<LayoutStrings> \| undefined` |
 
-<!-- source-sha256: dbf29ccc04c95d01c029f079b86ef2a72e1e70bc344aebb082f3356ab008f962; doc-sha256: 1d40294aecf09d71714964e2d78ee626297ea742869ea0294f1630069f3c1086 -->
+<!-- source-sha256: b5f38bed9aa124eb28c3f4e84b5dfda06ff0bcf983706d8b28a9f285138723db; doc-sha256: 1d40294aecf09d71714964e2d78ee626297ea742869ea0294f1630069f3c1086 -->
 
 ## AsidePanel
 
@@ -594,7 +594,7 @@ export function DesktopAside({ open, children }: { open: boolean; children: Reac
 | `open` | 是 | `boolean` |
 | `children` | 是 | `ReactNode` |
 
-<!-- source-sha256: dbf29ccc04c95d01c029f079b86ef2a72e1e70bc344aebb082f3356ab008f962; doc-sha256: dc09b5055abff5b5735403278c167f9e8408443c8f9b31b15f30b966ac6d5c74 -->
+<!-- source-sha256: b5f38bed9aa124eb28c3f4e84b5dfda06ff0bcf983706d8b28a9f285138723db; doc-sha256: dc09b5055abff5b5735403278c167f9e8408443c8f9b31b15f30b966ac6d5c74 -->
 
 ## AsideToggle
 
@@ -619,7 +619,7 @@ export function AsideToggle({ open, onToggle, openLabel, closeLabel, className }
 | `closeLabel` | 是 | `string` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: dbf29ccc04c95d01c029f079b86ef2a72e1e70bc344aebb082f3356ab008f962; doc-sha256: dc09b5055abff5b5735403278c167f9e8408443c8f9b31b15f30b966ac6d5c74 -->
+<!-- source-sha256: b5f38bed9aa124eb28c3f4e84b5dfda06ff0bcf983706d8b28a9f285138723db; doc-sha256: dc09b5055abff5b5735403278c167f9e8408443c8f9b31b15f30b966ac6d5c74 -->
 
 ## SidebarCollapseHandle
 

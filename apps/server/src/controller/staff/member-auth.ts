@@ -119,7 +119,7 @@ const postAuthLoginRoute = defineRoute({
 	tags: ["kit"],
 	request: {
 		headers: transportHeaders,
-		body: { required: true, content: { "application/json": { schema: MemberLoginRequestSchema } } },
+		body: { required: true, content: { "application/json": { schema: MemberLoginRequestSchema.strict() } } },
 	},
 	responses: {
 		200: {
@@ -316,6 +316,9 @@ export class MemberAuthController {
 		return undefined;
 	})
 	async postAuthLogin(@KitInput() request: KitRequest<typeof postAuthLoginRoute>) {
+		if (!this.config.passwordLogin) throw new KitError("forbidden", "当前部署已关闭员工密码登录");
+		if (sessionTransport(request) === "cookie" && request.header("authorization") !== undefined)
+			throw new KitError("invalid_request", "密码登录不能同时携带 Authorization");
 		try {
 			return this.sessionResponse(request, await this.memberAuth.login(request.input, sessionTransport(request)));
 		} catch (error) {

@@ -13,6 +13,7 @@ export default defineConfig({
 	webServer: [
 		{
 			...server,
+			command: "node apps/web/e2e/init-console.mjs && node apps/server/dist/bin.js",
 			env: {
 				...server.env,
 				KIT_AGENT_ACCESS_MODE: "enforced",

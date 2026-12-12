@@ -62,6 +62,8 @@ async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite", parEn
 	});
 	const { oidc } = config;
 	if (oidc?.clientType !== "confidential") throw Error("fixture missing confidential client");
+	// 老部署场景显式模拟服务启动已验证的 A 批次标记，新增场景另行测试。
+	if (oidc.groups?.admin && oidc.groups.user && oidc.groups.adminRedirectUri) oidc.legacyDualGroup = true;
 	const store = await openDatabaseConnection(config);
 	const services = createKitServices(config, store);
 	cleanup.push(services.close);
@@ -618,9 +620,15 @@ for (const driver of ["sqlite", "mysql", "postgres"] as const) {
 			const { adminSessions, oidcAuthService } = f.services;
 			const proof = await oidcAuthService.requireToken(await f.sign({ groups: [adminGroup] }));
 			const authorization = await adminSessions.authorizeLogin(proof);
-			const active = await adminSessions.issue(authorization);
-			const idle = await adminSessions.issue(authorization);
-			const legacy = await adminSessions.issue(authorization);
+			const [active, idle, legacy] = await oidcAuthService.withAdminBinding(
+				proof,
+				async (binding) =>
+					[
+						await adminSessions.issue(authorization, binding),
+						await adminSessions.issue(authorization, binding),
+						await adminSessions.issue(authorization, binding),
+					] as const,
+			);
 			const legacySession = await adminSessions.resolve(legacy.token);
 			await f.store.write((manager) =>
 				manager.update(

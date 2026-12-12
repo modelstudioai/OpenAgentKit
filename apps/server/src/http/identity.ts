@@ -67,6 +67,7 @@ export async function resolveIdentity(
 		if (!token) throw new KitError("unauthorized", "请先登录");
 		return resolveMember(request, config, memberAuth, transport, token, access);
 	}
+	if (cookieToken(request, config)) throw new KitError("unauthorized", "请明确选择 Cookie 会话");
 	const token = auth?.startsWith("Bearer ") ? auth.slice(7) : undefined;
 	if (token?.startsWith(MEMBER_TOKEN_PREFIX))
 		return resolveMember(request, config, memberAuth, transport, token, access);
@@ -94,6 +95,19 @@ export function resolveAdminIdentity(request: HeaderReader, config: ServerConfig
 		if (given.length !== want.length || !timingSafeEqual(given, want)) continue;
 		// 宿主可直接向 createApp 提供配置。首次匹配到的旧角色也必须停用。
 		if (principal.role !== "admin") break;
+		if (principal.machineId) {
+			if (
+				request.header("origin") ||
+				request.header("sec-fetch-site") ||
+				request.header("cookie") ||
+				request.header("x-kit-session")
+			)
+				throw new KitError("forbidden", "机器凭据只允许独立的服务请求");
+			return {
+				subject: `admin:svc:${createHash("sha256").update(principal.machineId).digest("hex")}`,
+				role: "admin",
+			};
+		}
 		return { subject: principalId(principal.token), role: principal.role };
 	}
 	throw new KitError("forbidden", "管理端令牌无效");

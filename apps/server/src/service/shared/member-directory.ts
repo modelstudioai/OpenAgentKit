@@ -5,7 +5,7 @@ import { type KitAccountType, KitMembersEntity } from "../../entity/tables/kit-m
 import { StoreDatabase } from "../../store/database.ts";
 import { likePattern } from "../../store/sql.ts";
 
-type MemberRow = Omit<MemberView, "email"> & { email: string | null };
+type MemberRow = Omit<MemberView, "email" | "auth_type"> & { email: string | null; auth_type: "local" | "oidc" | null };
 interface Cursor {
 	created_at: string;
 	member_id: string;
@@ -24,8 +24,8 @@ const MEMBER_COLUMNS = {
 } as const;
 
 function toView(row: MemberRow): MemberView {
-	const { email, ...member } = row;
-	return { ...member, ...(email ? { email } : {}) };
+	const { email, auth_type, ...member } = row;
+	return { ...member, ...(auth_type ? { auth_type } : {}), ...(email ? { email } : {}) };
 }
 
 function readCursor(token: string | undefined, search: string): Cursor | undefined {
@@ -96,20 +96,33 @@ export class MemberDirectoryService {
 				select: MEMBER_COLUMNS,
 			}),
 		)) as MemberRow | null;
-		return row ? toView(row) : null;
+		return row ? { ...toView(row), has_password: await this.hasPassword(memberId) } : null;
+	}
+
+	async hasPassword(memberId: string) {
+		return this.db.read((manager) =>
+			manager
+				.createQueryBuilder(KitMembersEntity, "m")
+				.where({ member_id: memberId, type: "member" })
+				.andWhere("m.password_hash IS NOT NULL")
+				.getExists(),
+		);
 	}
 
 	/** 仅供服务端密码验证使用；此返回值不可用于 API 或审计。 */
-	async findCredentials(username: string): Promise<{ member: MemberView; passwordHash: string } | null> {
+	async findCredentials(
+		username: string,
+		type: KitAccountType = "member",
+	): Promise<{ member: MemberView; passwordHash: string; version: number } | null> {
 		const row = (await this.db.read((manager) =>
 			manager.findOne(KitMembersEntity, {
-				where: { username, type: "member", auth_type: "local" },
-				select: { ...MEMBER_COLUMNS, password_hash: true },
+				where: { username, type },
+				select: { ...MEMBER_COLUMNS, password_hash: true, authorization_version: true },
 			}),
-		)) as (MemberRow & { password_hash: string | null }) | null;
+		)) as (MemberRow & { password_hash: string | null; authorization_version: number }) | null;
 		if (!row?.password_hash) return null;
-		const { password_hash: passwordHash, ...view } = row;
-		return { member: toView(view), passwordHash };
+		const { password_hash: passwordHash, authorization_version, ...view } = row;
+		return { member: { ...toView(view), has_password: true }, passwordHash, version: Number(authorization_version) };
 	}
 
 	async list(options: MembersQuery): Promise<MembersPage> {
@@ -117,7 +130,7 @@ export class MemberDirectoryService {
 		const cursor = readCursor(options.page_token, search);
 		// LIKE 的通配符按字面搜索，避免用户名中的下划线匹配其他成员。
 		const pattern = likePattern(search);
-		const rows = (await this.db.read((manager) => {
+		const rows = await this.db.read(async (manager) => {
 			const query = manager
 				.createQueryBuilder(KitMembersEntity, "member")
 				.select(Object.keys(MEMBER_COLUMNS).map((column) => `member.${column}`))
@@ -131,13 +144,18 @@ export class MemberDirectoryService {
 					at: cursor.created_at,
 					id: cursor.member_id,
 				});
-			return query
+			const { raw, entities } = await query
+				.addSelect("CASE WHEN member.password_hash IS NULL THEN 0 ELSE 1 END", "has_password")
 				.orderBy("member.created_at", "DESC")
 				.addOrderBy("member.member_id", "DESC")
 				.take(options.limit + 1)
-				.getMany();
-		})) as MemberRow[];
-		const data = rows.slice(0, options.limit).map(toView);
+				.getRawAndEntities<{ has_password: number | string }>();
+			return entities.map((row, index) => ({
+				...toView(row as MemberRow),
+				has_password: Number(raw[index]?.has_password) === 1,
+			}));
+		});
+		const data = rows.slice(0, options.limit);
 		const last = data.at(-1);
 		return {
 			data,

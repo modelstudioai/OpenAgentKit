@@ -29,7 +29,7 @@ export default defineConfig({
 	},
 	webServer: [
 		{
-			command: "pnpm --filter @openagentpack/kit-server exec tsx src/bin.ts",
+			command: "node apps/web/e2e/init-console.mjs src && pnpm --filter @openagentpack/kit-server exec tsx src/bin.ts",
 			cwd: root,
 			url: "http://localhost:8798/healthz",
 			timeout: 30_000,

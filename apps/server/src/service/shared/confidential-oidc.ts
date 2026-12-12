@@ -82,7 +82,8 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 	private client(purpose: LoginPurpose = "member") {
 		const oidc = this.config.oidc;
 		if (oidc?.clientType !== "confidential") throw new KitError("forbidden", "当前部署未启用机密客户端登录");
-		if (purpose === "admin" && !oidc.groups) throw new KitError("forbidden", "当前部署未启用管理员企业登录");
+		if (purpose === "admin" && !oidc.groups?.adminRedirectUri)
+			throw new KitError("forbidden", "当前部署未启用管理员企业登录");
 		return oidc;
 	}
 
@@ -96,7 +97,7 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 		const client = this.client(purpose);
 		if (!cookie || !tokenFormat.test(cookie) || !tokenFormat.test(state)) throw expired();
 		const parts = [client.issuer, client.clientId, client.audience, origin, cookie, state];
-		if (purpose === "admin") parts.push(purpose, client.groups!.admin, client.groups!.adminRedirectUri);
+		if (purpose === "admin") parts.push(purpose, client.groups?.admin ?? "", client.groups!.adminRedirectUri!);
 		return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 	}
 
@@ -273,9 +274,9 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 	completeAdmin(origin: string, cookie: string | undefined, input: OidcCallback) {
 		return this.exchange(origin, cookie, input, "admin", async (key, proof) => {
 			const authorization = await this.adminSessions.authorizeLogin(proof);
-			return this.oidc.withAdminBinding(proof, async () => {
+			return this.oidc.withAdminBinding(proof, async (binding) => {
 				await this.requireExchanging(key, Date.now());
-				const issued = await this.adminSessions.issue(authorization);
+				const issued = await this.adminSessions.issue(authorization, binding);
 				await this.db.write((manager) => manager.delete(KitOidcLoginFlowsEntity, { flow_hash: key }));
 				return issued;
 			});

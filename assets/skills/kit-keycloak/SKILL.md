@@ -18,7 +18,7 @@ access token，并用 `(iss, sub)` 找到对应的 `member_id`。公开客户端
 ## 登录模式
 
 Kit Server 默认同时开放企业登录和 Kit 成员密码登录。在 `.env.development`、`.env.production` 或部署环境
-设置 `KIT_SSO_ENABLED=false` 并重启，员工端只接受 Kit 成员密码，Console 使用管理员令牌。
+设置 `KIT_SSO_ENABLED=false` 并重启，两个平台分别使用本地密码入口。关闭前先验证管理员恢复路径。
 关闭期间可省略 Keycloak 配置。`GET /api/config` 返回 `data.auth.mode: "member"` 和 `data.auth.passwordLogin: true`。
 
 旧变量 `KIT_KEYCLOAK_ENABLED` 继续有效。同一来源有两个值时，优先读取非空的 `KIT_SSO_ENABLED`。
@@ -96,30 +96,11 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
 
 ## 为 Console 启用企业登录
 
-员工端和 Console 可共用同一个机密 Client。在同一 Client 的 Valid redirect URIs 登记独立的
-Console 回调地址，保留现有员工端回调。创建管理员和用户两个 Group，添加 Group Membership
-mapper。将 Token Claim Name 设为 `groups`，开启 Full group path 和 Add to access token。
-为此客户端启用 Service accounts roles，并将 `realm-management` 的 `view-users` 授予服务账号。
-客户端限制角色范围时，把同一角色加入客户端角色范围。令牌的 `sub` 使用 Keycloak 用户 ID。
-Keycloak 启用 Admin API audience 检查时，将 `kc-admin-api` 添加为该客户端的可选 scope。
-Kit Server 默认从 issuer 访问同一 Realm 的 Admin REST API。管理接口使用独立域名时，通过
-`KIT_KEYCLOAK_ADMIN_API_URL` 填写该 Realm 的 API 根地址，例如 `https://sso-admin.example.com/admin/realms/kit`。
-按实际地址与 Group 路径填写以下配置。
+沿用现有的 Public 或 Confidential Client。保留原员工回调，另行登记精确的 `KIT_OIDC_ADMIN_REDIRECT_URI`。将 Console 的实际来源加入 `KIT_CORS_ORIGINS`，Public 模式同时核对 Web Origins。用 `GET /api/config` 检查 `login.admin.oidcLogin` 与 `adminAuth.redirectUri`。
 
-```dotenv
-KIT_OIDC_ADMIN_GROUP=/kit-admins
-KIT_OIDC_USER_GROUP=/kit-users
-KIT_OIDC_ADMIN_REDIRECT_URI=https://console.example.com/
-```
+`KIT_OIDC_USER_GROUP`、`KIT_OIDC_ADMIN_GROUP` 分别接受完整的组路径。只在启用检查时配置 Group Membership mapper，将完整路径写入 access token 的 groups 数组。留空即允许该端所有经认证的企业身份通过。开启管理回调且管理员组留空时，首次登录自动创建管理员。先让部署负责人核对该范围。旧机密双组升级要保留原服务账号与组复核，并先完成 A 基线登记。
 
-在 `KIT_CORS_ORIGINS` 放行 Console 的实际来源。重启后，通过 `/api/config` 检查
-`data.adminAuth.redirectUri`。Console 企业登录要求管理员组，员工端企业登录允许无组账号和
-用户组账号。需要访问两端的管理员账号加入两组。员工端的 Kit 密码登录同时开放。
-管理员登录后获得 Kit 会话，空闲 12 小时或登录满 7 天时到期。网页前台操作可续空闲期限。
-Kit 在登录时复核管理员组及用户状态，结果最多使用 60 秒。验证撤权时，将测试用户移出管理员组，
-等待 60 秒后确认原会话失效。停用和删除用户同样会在复核时撤销会话。升级前的旧会话需重新登录一次。
-现有管理 Bearer 继续可调用管理 API。需要把旧令牌主体的草稿、操作和审计迁移给企业管理员时，
-先核对旧 `subject` 和目标 Keycloak `sub`，再按服务端 README 完成迁移计划与显式确认。
+密码入口由 `KIT_MEMBER_PASSWORD_LOGIN_ENABLED` 与 `KIT_ADMIN_PASSWORD_LOGIN_ENABLED` 分别控制。密码不检查分组。交互使用 Kit Cookie，个人账号可同时有本地密码和企业绑定。升级顺序及账号恢复命令见 docs/auth-delivery.md。
 
 ## 绑定成员与验收
 
@@ -140,7 +121,7 @@ Kit 在登录时复核管理员组及用户状态，结果最多使用 60 秒。
    应在 Keycloak 重新验证。验证后检查 `GET /api/kit/auth/me`，绑定者应得到原 Kit 账号的
    `data.member.member_id`，跳过者应得到首次创建的成员 ID。
    管理员登录 Console 后，可在成员列表查看绑定状态或解除已有绑定。Console 支持企业登录，
-   未启用 Console 企业登录的部署使用 `ADMIN_TOKEN`。开发环境可由 `pnpm start` 引导生成管理令牌。
+   未启用 Console 企业登录的部署先初始化首管并使用管理员密码。
 
 ## 排查启动或登录失败
 

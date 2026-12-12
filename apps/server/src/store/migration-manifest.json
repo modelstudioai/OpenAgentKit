@@ -208,5 +208,10 @@
   {
     "id": "047_auth_account_expansion",
     "source": "version"
+  },
+  {
+    "id": "048_auth_identity_backfill",
+    "source": "version",
+    "steps": true
   }
 ]

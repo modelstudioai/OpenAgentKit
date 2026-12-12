@@ -88,7 +88,7 @@ async function sessionLifetime(driver: Backend) {
 	await expect(local.resolve(issued.view.session_id!, cookie)).rejects.toMatchObject({ code: "unauthorized" });
 	await expect(local.resolve(issued.sessionToken, bearer)).rejects.toMatchObject({ code: "unauthorized" });
 	afterHours(7);
-	expect((await local.resolve(legacy, { ...bearer, activity: true })).view.expires_at).toBe(expiry(8));
+	await expect(local.resolve(legacy, { ...bearer, activity: true })).rejects.toMatchObject({ code: "unauthorized" });
 	afterHours(8);
 	await expect(local.resolve(legacy, bearer)).rejects.toMatchObject({ code: "unauthorized" });
 	expect((await local.resolve(issued.sessionToken, cookie)).view.expires_at).toBe(expiry(12));
@@ -185,6 +185,6 @@ async function concurrentExchange(driver: Backend) {
 }
 for (const driver of ["sqlite", "mysql", "postgres"] as const) {
 	const test = it.skipIf(driver !== "sqlite" && !urls[driver]);
-	test(`${driver} 前台活跃可滑动至七天，被动读和旧 Bearer 保留原期限`, () => sessionLifetime(driver));
+	test(`${driver} 前台活跃可滑动至七天，被动读取不续期，来源不明的旧会话需重新登录`, () => sessionLifetime(driver));
 	test(`${driver} 企业凭据只能兑换一次，解绑和并发兑换撤销该绑定的全部会话`, () => concurrentExchange(driver));
 }

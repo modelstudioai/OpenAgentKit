@@ -16,6 +16,7 @@ import {
 	openTemplateActions,
 	pageSessionId,
 	seedListedAgent,
+	submitConsoleLogin,
 	templateMoreButton,
 } from "./helpers.ts";
 
@@ -45,8 +46,7 @@ test("员工会话在退组、撤权和重新授权后按当前权限恢复", as
 		const consoleUrl = new URL("http://localhost:5244/agent-access");
 		consoleUrl.searchParams.set("api", baseURL!);
 		await consolePage.goto(consoleUrl.href);
-		await consolePage.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-		await consolePage.getByRole("button", { name: "进入", exact: true }).click();
+		await submitConsoleLogin(consolePage, ADMIN_TOKEN);
 		const listUrl = new URL(consoleUrl.href);
 		listUrl.pathname = "/templates";
 		await expect(consolePage).toHaveURL(listUrl.href);

@@ -66,7 +66,7 @@ async function fixture(mode: "prepare" | "enforced" = "enforced") {
 			method,
 			signal,
 			headers: {
-				authorization: `Bearer ${token}`,
+				...(token ? { authorization: `Bearer ${token}` } : {}),
 				[PROTOCOL_VERSION_HEADER]: PROTOCOL_VERSION,
 				...(body === undefined ? {} : { "content-type": "application/json" }),
 			},

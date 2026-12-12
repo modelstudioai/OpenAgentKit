@@ -86,7 +86,7 @@ export default {
 		legacyHint: "Enter the full admin token from the previous configuration.",
 		legacyInvalid: "Enter the full legacy token.",
 		recipient: "Recipient",
-		currentAccount: "Your current enterprise account",
+		currentAccount: "Your current administrator account",
 		scope: "Migration scope",
 		drafts: "Drafts ({{count}})",
 		operations: "Finished operations ({{count}})",

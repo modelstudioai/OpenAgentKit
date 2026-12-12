@@ -6,7 +6,7 @@ import type {
 } from "@openagentkit/sdk/protocol";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, legacyConsoleConfig, openConsoleNavigation } from "./helpers.ts";
 
 const consoleOrigin = "http://localhost:5184";
 const title = "迁移旧管理员数据";
@@ -50,7 +50,7 @@ test("旧管理员迁移先预览，取消或冲突后仅在重新确认时提�
 		const { data } = await response.json();
 		await route.fulfill({
 			response,
-			json: { data: { ...data, adminAuth: { mode: "oidc", redirectUri: `${consoleOrigin}/` } } },
+			json: { data: { ...data, login: undefined, adminAuth: { mode: "oidc", redirectUri: `${consoleOrigin}/` } } },
 		});
 	});
 	await page.route(`${api}/api/admin/identity`, (route) => route.fulfill({ headers, json: { data: view } }));
@@ -140,7 +140,7 @@ test("旧管理员迁移先预览，取消或冲突后仅在重新确认时提�
 	await preview.click();
 	await expect(region).toBeFocused();
 	await expect(region.getByText(legacy, { exact: true })).toBeVisible();
-	await expect(region.getByText("当前登录的企业账号", { exact: true })).toBeVisible();
+	await expect(region.getByText("当前登录的管理员账号", { exact: true })).toBeVisible();
 	await expect(region.getByText("draft_legacy", { exact: true })).toBeVisible();
 	await expect(region.getByText("op_legacy", { exact: true })).toBeVisible();
 	await expect(region.getByText("历史审计条数")).toBeVisible();
@@ -182,6 +182,7 @@ test("旧管理员迁移先预览，取消或冲突后仅在重新确认时提�
 });
 
 test("旧令牌管理员可读日志和管理成员，成员列表不显示迁移入口", { tag: "@desktop" }, async ({ page, baseURL }) => {
+	await legacyConsoleConfig(page);
 	await openConsole(page, baseURL!, "/operations");
 	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
 	await page.getByRole("button", { name: "进入", exact: true }).click();

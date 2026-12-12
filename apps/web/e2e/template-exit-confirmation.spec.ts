@@ -1,7 +1,7 @@
 import type { ResourceDraftView } from "@openagentkit/sdk/protocol";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN } from "./helpers.ts";
+import { ADMIN_TOKEN, submitConsoleLogin } from "./helpers.ts";
 import { confirmTemplateAgentSelection, openTemplateAgentPicker } from "./template-agent-selection-helpers.ts";
 
 const apiBase = process.env.KIT_E2E_API_URL ?? "http://localhost:8787";
@@ -11,8 +11,7 @@ async function loginConsole(page: Page) {
 	const url = new URL(process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174/");
 	url.searchParams.set("api", apiBase);
 	await page.goto(url.href);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, ADMIN_TOKEN);
 }
 
 async function enterCreate(page: Page) {

@@ -87,7 +87,7 @@ export default {
 		legacyHint: "填写旧配置中的完整管理员 Token。",
 		legacyInvalid: "请输入完整的旧 Token。",
 		recipient: "接手账号",
-		currentAccount: "当前登录的企业账号",
+		currentAccount: "当前登录的管理员账号",
 		scope: "迁移范围",
 		drafts: "草稿（{{count}}）",
 		operations: "已结束的操作（{{count}}）",

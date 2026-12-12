@@ -86,6 +86,8 @@ export class AdminMemberOidcBindingsController {
 	@KitRoute(deleteBinding)
 	async unbind(@KitInput() request: KitRequest<typeof deleteBinding>) {
 		const admin = requireAdmin(request);
+		if (request.adminSession && !(Date.now() - Date.parse(request.adminSession.authenticatedAt) < 5 * 60_000))
+			throw new KitError("forbidden", "解除企业绑定前请重新登录管理端");
 		await this.oidcAuth.unbind(request.params.memberId, admin.subject);
 		return request.empty(204);
 	}

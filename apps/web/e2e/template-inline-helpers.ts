@@ -1,7 +1,7 @@
 import type { ResourceDraftView } from "@openagentkit/sdk/protocol";
 import type { Dialog, Page } from "@playwright/test";
 import { expect } from "./fixtures.ts";
-import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation, submitConsoleLogin } from "./helpers.ts";
 import { confirmTemplateAgentSelection, openTemplateAgentPicker } from "./template-agent-selection-helpers.ts";
 
 export const inlineApi = process.env.KIT_E2E_API_URL ?? "http://localhost:8787";
@@ -41,8 +41,7 @@ export async function openInlineTemplate(page: Page, identity: "available" | "un
 	);
 	if (identity === "unavailable") await mockAdminIdentityUnavailable(page);
 	await page.goto(url.href);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, ADMIN_TOKEN);
 	await expect(page.getByRole("heading", { name: "创建智能体", exact: true })).toBeVisible();
 	await page.getByRole("button", { name: "从零开始创建", exact: true }).click();
 	if (identity === "available")

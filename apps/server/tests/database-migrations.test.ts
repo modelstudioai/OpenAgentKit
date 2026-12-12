@@ -194,7 +194,11 @@ it("SQLite 空库直接按实体建表，与历史升级的业务初始数据、
 		});
 		for (const table of sqliteProgram.current) {
 			const sql = `SELECT * FROM "${table.name}"`;
-			expect(fresh.prepare(sql).all()).toEqual(legacy.prepare(sql).all());
+			if (table.name === "kit_auth_baseline") {
+				// 跳过 A 直接升级的库不能根据当前组配置猜测旧策略。
+				expect(fresh.prepare(sql).all()).toEqual([]);
+				expect(legacy.prepare(sql).all()).toEqual([{ scope: "deployment", policy: "unreviewed", policy_hash: null }]);
+			} else expect(fresh.prepare(sql).all()).toEqual(legacy.prepare(sql).all());
 		}
 		const ids = "SELECT id FROM _kit_migrations ORDER BY id";
 		expect(fresh.prepare(ids).all()).toEqual(legacy.prepare(ids).all());

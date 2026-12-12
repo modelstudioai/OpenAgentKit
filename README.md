@@ -244,7 +244,7 @@ pnpm start                 # 读取 .env.production，构建并启动服务端 :
 没有 `.env.development` 和旧 `.env` 时，`pnpm start:dev` 引导选择 Mock 或真实百炼，生成随机 `ADMIN_TOKEN`，
 并以仅当前用户可读写的权限创建 `.env.development`。`.env.example` 只作模板，不会在启动时读取。
 Mock 无需百炼凭据；真实百炼需输入 API Key（不回显），再选择 Workspace ID 或 Base URL。
-管理员令牌写入 `.env.development`。登录管理端时使用该文件中的 `ADMIN_TOKEN`。
+管理端使用密码或企业登录。首次启动请按[账号初始化与升级手册](docs/auth-delivery.md)创建首管。
 生产环境写在 `.env.production`，留空则使用平台或 shell 注入的值；生产入口拒绝占位值 `change-me`。
 默认 Mock 数据位于 `.scratch/local-demo/data`，真实百炼数据位于仓库根 `.data`。
 
@@ -319,9 +319,9 @@ GitHub 上没有这份文件，发布读取仓库变量 `KIT_DESKTOP_SERVER_URL`
 | `BAILIAN_API_KEY` | 连接真实 Provider 时必填 | 百炼 API Key，只存在于服务端 |
 | `BAILIAN_WORKSPACE_ID` | 与 `BAILIAN_BASE_URL` 二选一 | 用于推导 Provider 地址 |
 | `BAILIAN_BASE_URL` | 与 `BAILIAN_WORKSPACE_ID` 二选一 | 显式指定 Provider 地址 |
-| `ADMIN_TOKEN` | 需要有效值 | 管理端登录令牌。开发由引导写入 `.env.development`。生产可写在 `.env.production`，留空则使用平台或 shell 注入的值；生产入口拒绝 `change-me` |
+| `ADMIN_TOKEN` | 兼容期可选 | 旧脚本管理令牌。新脚本改用 `KIT_MACHINE_TOKENS`，管理员交互使用 Cookie |
 | `KIT_GATEWAY` | 否 | `auto`（默认）、`mock` 或 `sdk` |
-| `KIT_SSO_ENABLED` | 否 | 企业登录默认开启。设为 `false` 时，员工只用 Kit 账密登录，Console 使用管理员令牌 |
+| `KIT_SSO_ENABLED` | 否 | 企业登录默认开启。设为 `false` 时，两端仅保留各自开启的密码入口 |
 | `KIT_OIDC_ISSUER` | 启用企业登录的独立服务或接入已有 Keycloak 时必填 | Realm 的完整 issuer 地址，须与令牌的 `iss` 一致 |
 | `KIT_OIDC_CLIENT_ID` / `KIT_OIDC_AUDIENCE` | 启用企业登录的独立服务或接入已有 Keycloak 时必填 | OIDC 客户端 ID 和 Kit API 的 audience，两者须不同 |
 | `KIT_DATA_DIR` | 否 | 本地数据目录。仓库内未设置时使用仓库根 `.data`，相对路径也相对仓库根。升级前的库若仍在 `apps/server` 下，开发启动会提示旧路径，不自动搬动 |
@@ -349,7 +349,7 @@ GitHub 上没有这份文件，发布读取仓库变量 `KIT_DESKTOP_SERVER_URL`
 pnpm start:dev
 ```
 
-1. 打开[管理端](http://localhost:5174)，使用 `.env.development` 的 `ADMIN_TOKEN` 登录，进入「创建智能体」，
+1. 打开[管理端](http://localhost:5174)，使用初始化的管理账号登录，进入「创建智能体」，
    选择「导入现有配置」或「从零开始创建」，填写展示信息、智能体配置及所需运行时资源。
 2. 点击「下一步：预览调试」。若有待发布资源，先审阅本批次计划并显式确认发布；仅复用已有远端
    配置时直接进入预览。调试后点击「保存智能体」，保存为模版。
@@ -402,7 +402,7 @@ Mock 提供本地模拟的资源和对话，成员登录仍由 Kit Server 校验
 
 ### 管理端和体验页分别用什么账号？
 
-本地管理端默认用 `.env.development` 里的 `ADMIN_TOKEN` 登录。进入「成员管理」创建成员后，用该成员的账号密码登录体验页。
+本地管理端使用独立的管理员账号登录。进入「成员管理」创建成员后，用该成员的账号密码登录体验页。
 已绑定 Keycloak 的成员也可以在启用企业登录时用原企业账号登录。
 
 ### 为什么 `pnpm start:dev` 会先构建？

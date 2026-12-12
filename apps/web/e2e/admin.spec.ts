@@ -1,6 +1,6 @@
 import { PROTOCOL_VERSION } from "@openagentkit/sdk/protocol";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN } from "./helpers.ts";
+import { submitConsoleLogin } from "./helpers.ts";
 
 const apiBase = process.env.KIT_E2E_API_URL ?? "http://localhost:8787";
 const consoleBase = process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174";
@@ -13,14 +13,15 @@ test("管理端：自定义跨域地址读取模版列表，公开配置不携�
 	expect(config.request().headers().authorization).toBeUndefined();
 	expect(config.headers()["access-control-allow-origin"]).toBe(consoleBase);
 
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
 	const templatesPromise = page.waitForResponse((response) =>
 		response.url().startsWith(`${apiBase}/api/admin/templates?`),
 	);
-	await page.getByRole("button", { name: "进入" }).click();
+	await submitConsoleLogin(page);
 	const templates = await templatesPromise;
 	expect(templates.ok()).toBe(true);
-	expect(templates.request().headers().authorization).toBe(`Bearer ${ADMIN_TOKEN}`);
+	expect(templates.request().headers().authorization).toBeUndefined();
+	expect(templates.request().headers()["x-kit-session"]).toBe("cookie");
+	expect(templates.request().headers()["x-kit-session-id"]).toBeTruthy();
 	expect(templates.headers()["access-control-allow-origin"]).toBe(consoleBase);
 	await expect(page.getByRole("region", { name: "模版列表", exact: true })).toBeVisible();
 });
@@ -115,11 +116,19 @@ test("管理端：公开配置失败只显示重试，恢复后才加载管理�
 	expect(adminRequests).toEqual([]);
 	await page.unroute("**/api/config");
 	await page.getByRole("button", { name: "重试" }).click();
+	await submitConsoleLogin(page);
 	await expect(page.getByRole("region", { name: "模版列表", exact: true })).toBeVisible();
 	expect(adminRequests.length).toBeGreaterThan(0);
 });
 
-test("管理端：无令牌与错令牌被拒", async ({ request }) => {
-	expect((await request.get("/api/admin/projects")).status()).toBe(401);
-	expect((await request.get("/api/admin/projects", { headers: { authorization: "Bearer wrong" } })).status()).toBe(403);
+test("管理端：无令牌与错令牌被拒", async ({ playwright }) => {
+	const request = await playwright.request.newContext({ baseURL: apiBase });
+	try {
+		expect((await request.get("/api/admin/identity")).status()).toBe(401);
+		expect((await request.get("/api/admin/identity", { headers: { authorization: "Bearer wrong" } })).status()).toBe(
+			403,
+		);
+	} finally {
+		await request.dispose();
+	}
 });

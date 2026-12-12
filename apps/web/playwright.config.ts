@@ -1,8 +1,10 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 import { oidcEnv } from "./e2e/oidc-env.ts";
 
 const E2E_CHANNEL = (process.env.KIT_E2E_CHANNEL || "chrome") as "chrome" | "chromium";
-const backendPort = "8787";
+const backendPort = process.env.KIT_E2E_PORT ?? "17787";
+process.env.KIT_E2E_API_URL ??= `http://localhost:${backendPort}`;
 
 /**
  * E2E：mock gateway 全栈（server + web + console）。
@@ -54,7 +56,7 @@ export default defineConfig({
 	],
 	webServer: [
 		{
-			command: "node ../server/dist/bin.js",
+			command: "node e2e/init-console.mjs && node ../server/dist/bin.js",
 			url: `http://localhost:${backendPort}/healthz`,
 			timeout: 30_000,
 			env: {
@@ -67,7 +69,9 @@ export default defineConfig({
 				// 浏览器用例共用管理员身份并连续刷新表单；限流合同由 server 专项测试保护。
 				KIT_RATE_LIMIT_RPS: "100",
 				KIT_RATE_LIMIT_BURST: "200",
-				KIT_DATA_DIR: ".data-e2e",
+				KIT_DATA_DIR: fileURLToPath(
+					new URL(`../../.scratch/full-e2e/data-${process.pid}-${Date.now()}`, import.meta.url),
+				),
 				PORT: backendPort,
 				KIT_CORS_ORIGINS: "http://localhost:5173,http://localhost:5174,http://127.0.0.1:*",
 			},

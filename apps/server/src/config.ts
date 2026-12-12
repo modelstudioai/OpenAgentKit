@@ -23,14 +23,20 @@ export type DatabaseConfig =
 	| ({ driver: "mysql" } & DatabaseAddress)
 	| ({ driver: "postgres" } & DatabaseAddress);
 
+interface OidcGroups {
+	admin?: string;
+	user?: string;
+	adminRedirectUri?: string;
+}
+
 type OidcClient =
-	| { clientType: "public" }
+	| { clientType: "public"; groups?: OidcGroups }
 	| {
 			clientType: "confidential";
 			clientSecret: string;
 			redirectUris: string[];
 			parEnabled: boolean;
-			groups?: { admin: string; user: string; adminRedirectUri: string };
+			groups?: OidcGroups;
 	  };
 
 export type OidcConfig = OidcClient & {
@@ -40,6 +46,8 @@ export type OidcConfig = OidcClient & {
 	adminUsersUrl: string;
 	adminApiUrl: string;
 	legacyUnbindsReviewed: boolean;
+	/** 仅由旧部署记录恢复，不从升级后的分组配置推断。 */
+	legacyDualGroup?: boolean;
 };
 
 export interface ServerConfig {
@@ -49,7 +57,8 @@ export interface ServerConfig {
 	agentAccessMode?: "prepare" | "enforced";
 	adminToken: string;
 	readonly authMode: "member" | "oidc";
-	readonly passwordLogin: true;
+	readonly passwordLogin: boolean;
+	readonly adminPasswordLogin: boolean;
 	oidc?: OidcConfig;
 	corsOrigins: string[];
 	sessionCookie: { sameSite: "Lax" | "None"; name?: string };
@@ -85,6 +94,7 @@ export interface ServerConfig {
 
 export interface AdminPrincipal {
 	token: string;
+	machineId?: string;
 	role: "admin";
 }
 
@@ -110,7 +120,19 @@ export function parseAdminPrincipals(env: NodeJS.ProcessEnv): AdminPrincipal[] {
 		seen.add(token);
 		if (role === "admin") out.push({ token, role });
 	}
+	addMachines(env.KIT_MACHINE_TOKENS, seen, out);
 	return out;
+}
+function addMachines(entries: string | undefined, seen: Set<string>, out: AdminPrincipal[]) {
+	// 同一机器 ID 可短期并存新旧密钥。禁止与旧静态令牌或其他机器共享密钥。
+	for (const entry of (entries ?? "").split(",")) {
+		if (!entry.trim()) continue;
+		const match = /^([a-z][a-z0-9._-]{1,62}):([A-Za-z0-9_-]{32,256})$/.exec(entry.trim());
+		if (!match?.[1] || !match[2] || seen.has(match[2]))
+			throw new Error("KIT_MACHINE_TOKENS 需要独立的机器 ID 及不重复的高强度密钥");
+		seen.add(match[2]);
+		out.push({ machineId: match[1], token: match[2], role: "admin" });
+	}
 }
 
 function parseGatewayMode(env: NodeJS.ProcessEnv): ServerConfig["gatewayMode"] {
@@ -148,7 +170,7 @@ function parseKeycloakAdminApiUrl(issuer: string, override?: string): string {
 		!isKeycloakBrowserUrl(url) ||
 		url.search ||
 		url.hash ||
-		!url.pathname.endsWith("/admin/realms/" + realm)
+		!url.pathname.endsWith(`/admin/realms/${realm}`)
 	) {
 		throw new Error("KIT_KEYCLOAK_ADMIN_API_URL 必须指向同一 Keycloak Realm 的 /admin/realms/<realm> URL");
 	}
@@ -160,27 +182,33 @@ function isOidcRedirectUri(value: string): boolean {
 	return Boolean(url && isKeycloakBrowserUrl(url) && url.href === value && !/[?#*]/.test(value));
 }
 
-function parseOidcGroups(env: NodeJS.ProcessEnv, redirectUris: string[]) {
-	const admin = env.KIT_OIDC_ADMIN_GROUP?.trim();
-	const user = env.KIT_OIDC_USER_GROUP?.trim();
-	const adminRedirectUri = env.KIT_OIDC_ADMIN_REDIRECT_URI?.trim();
+function parseOidcGroups(env: NodeJS.ProcessEnv, redirectUris: string[]): OidcGroups | undefined {
+	const admin = env.KIT_OIDC_ADMIN_GROUP?.trim() || undefined;
+	const user = env.KIT_OIDC_USER_GROUP?.trim() || undefined;
+	const adminRedirectUri = env.KIT_OIDC_ADMIN_REDIRECT_URI?.trim() || undefined;
 	if (!admin && !user && !adminRedirectUri) return undefined;
-	if (!admin || !user || !adminRedirectUri)
-		throw new Error("KIT_OIDC_ADMIN_GROUP、KIT_OIDC_USER_GROUP 和 KIT_OIDC_ADMIN_REDIRECT_URI 必须一起配置");
 	const groupPath = /^\/[^/\p{Cc}]+(?:\/[^/\p{Cc}]+)*$/u;
-	if (admin === user || !groupPath.test(admin) || !groupPath.test(user))
-		throw new Error("KIT_OIDC_ADMIN_GROUP 和 KIT_OIDC_USER_GROUP 必须是不同的 Keycloak 完整 Group 路径");
-	if (!isOidcRedirectUri(adminRedirectUri) || redirectUris.includes(adminRedirectUri))
+	if (admin && admin === user)
+		throw new Error("KIT_OIDC_ADMIN_GROUP 和 KIT_OIDC_USER_GROUP 必须是不同的完整 Group 路径");
+	if ((admin && !groupPath.test(admin)) || (user && !groupPath.test(user)))
+		throw new Error("KIT_OIDC_ADMIN_GROUP 和 KIT_OIDC_USER_GROUP 须为 Keycloak 完整 Group 路径");
+	if (adminRedirectUri && (!isOidcRedirectUri(adminRedirectUri) || redirectUris.includes(adminRedirectUri)))
 		throw new Error("KIT_OIDC_ADMIN_REDIRECT_URI 须登记独立且精确的 Console 回调地址");
 	return { admin, user, adminRedirectUri };
+}
+
+function loginSwitch(env: NodeJS.ProcessEnv, key: string) {
+	const value = env[key]?.trim();
+	if (value === undefined || value === "true") return true;
+	if (value === "false") return false;
+	throw new Error(`${key} 只能是 true|false`);
 }
 
 function parseOidcClient(env: NodeJS.ProcessEnv): OidcClient {
 	const clientType = env.KIT_OIDC_CLIENT_TYPE?.trim() || "public";
 	if (clientType === "public") {
-		if (env.KIT_OIDC_ADMIN_GROUP?.trim() || env.KIT_OIDC_USER_GROUP?.trim() || env.KIT_OIDC_ADMIN_REDIRECT_URI?.trim())
-			throw new Error("管理员 Keycloak 登录需要 KIT_OIDC_CLIENT_TYPE=confidential");
-		return { clientType };
+		const groups = parseOidcGroups(env, []);
+		return groups ? { clientType, groups } : { clientType };
 	}
 	if (clientType !== "confidential") throw new Error("KIT_OIDC_CLIENT_TYPE 只能是 public|confidential");
 	const clientSecret = env.KIT_OIDC_CLIENT_SECRET;
@@ -374,7 +402,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 		agentAccessMode,
 		adminToken: env.ADMIN_TOKEN?.trim() || "",
 		authMode: oidc ? "oidc" : "member",
-		passwordLogin: true,
+		passwordLogin: loginSwitch(env, "KIT_MEMBER_PASSWORD_LOGIN_ENABLED"),
+		adminPasswordLogin: loginSwitch(env, "KIT_ADMIN_PASSWORD_LOGIN_ENABLED"),
 		oidc,
 		corsOrigins,
 		sessionCookie: parseSessionCookie(env, corsOrigins),

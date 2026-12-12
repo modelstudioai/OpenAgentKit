@@ -3,7 +3,33 @@ import { expect } from "@playwright/test";
 
 export const ADMIN_TOKEN = "e2e-token";
 
+/** 仅用于兼容旧版本、身份读取故障的夹具。 */
+export async function legacyConsoleConfig(page: Page) {
+	await page.route("**/api/config", async (route) => {
+		const response = await route.fetch();
+		const { data } = await response.json();
+		delete data.login;
+		delete data.adminAuth;
+		await route.fulfill({ response, json: { data } });
+	});
+}
+export async function submitConsoleLogin(page: Page, legacyToken = ADMIN_TOKEN) {
+	const password = page.locator('input[name="password"]');
+	const legacy = page.getByPlaceholder("ADMIN_TOKEN");
+	await expect(password.or(legacy)).toBeVisible();
+	if (await legacy.isVisible()) {
+		await legacy.fill(legacyToken);
+		await page.getByRole("button", { name: /^进\s*入$/ }).click();
+		return;
+	}
+	await page.locator('input[name="username"]').fill("e2e-admin");
+	await password.fill("Test-Console!2026");
+	await page.getByRole("button", { name: "密码登录", exact: true }).click();
+	await expect(password).toHaveCount(0);
+}
+
 export async function mockAdminIdentityUnavailable(page: Page): Promise<void> {
+	await legacyConsoleConfig(page);
 	await page.route("**/api/admin/identity", (route) =>
 		route.fulfill({
 			status: 502,
@@ -42,8 +68,7 @@ export async function openTemplateActions(
 
 export async function loginConsole(page: Page): Promise<void> {
 	await page.goto(process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174/");
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, ADMIN_TOKEN);
 	await expect(page.getByRole("region", { name: "模版列表", exact: true })).toBeVisible();
 }
 

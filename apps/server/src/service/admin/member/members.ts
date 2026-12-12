@@ -108,7 +108,7 @@ export class MemberService {
 			);
 			if (!inserted) throw new KitError("conflict", "用户名已存在，请使用其他用户名");
 			await this.audit.append({ subject, action: "members.create", target: member.member_id });
-			const result: CreateMemberResponse["data"] = { member };
+			const result: CreateMemberResponse["data"] = { member: { ...member, has_password: true } };
 			if (value.oidc_binding)
 				result.oidc_binding = await this.oidcAuth.bind(member.member_id, value.oidc_binding.sub, subject);
 			if (this.config.passwordLogin && value.password_mode === "auto") result.initial_password = password;

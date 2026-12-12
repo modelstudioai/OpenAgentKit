@@ -7,7 +7,7 @@ export type KitAccountType = "member" | "admin";
 @Unique(["type", "username"])
 @Unique(["member_id", "type"])
 @Check("(auth_type = 'local' AND password_hash IS NOT NULL) OR (auth_type = 'oidc' AND password_hash IS NULL)")
-@Check("status = 'active'")
+@Check("status IN ('active', 'disabled')")
 @Check("type IN ('member', 'admin')")
 export class KitMembersEntity {
 	@Column({ type: "text", primary: true, nullable: true })
@@ -25,8 +25,8 @@ export class KitMembersEntity {
 	@Column("text", { nullable: true })
 	declare email: string | null;
 
-	@Column("text")
-	declare auth_type: string;
+	@Column("text", { nullable: true })
+	declare auth_type: string | null;
 
 	@Column("text")
 	declare status: string;

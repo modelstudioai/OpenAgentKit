@@ -10,7 +10,7 @@ import {
 import type { Page } from "@playwright/test";
 import { emptyUsageTrend, summaryFixture } from "./fixtures/usage.ts";
 import { expect, test } from "./fixtures.ts";
-import { openConsoleNavigation } from "./helpers.ts";
+import { openConsoleNavigation, submitConsoleLogin } from "./helpers.ts";
 
 const apiBase = "https://member-usage.example/kit";
 function summary(count: number, value: number | null): MemberUsageSummary {
@@ -136,8 +136,7 @@ async function bootstrap(
 		return route.fulfill({ json: { data: [] } });
 	});
 	await page.goto(`${consoleUrl}/?api=${encodeURIComponent(apiBase)}`);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill("usage-admin");
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, "usage-admin");
 	const tab = options.tab ?? "usage";
 	await openConsoleNavigation(page);
 	await page.getByTestId(`${tab}-tab`).click();

@@ -1,5 +1,11 @@
 export default {
 	heading: "Admin sign-in",
+	username: "Admin username",
+	password: "Password",
+	passwordLogin: "Sign in with password",
+	invalidPassword: "Sign-in failed. Check your credentials or contact your administrator.",
+	noLogin: "Admin sign-in is disabled on this site.",
+	sessionMismatch: "Session changed. Please sign in again.",
 	hintPrefix: "Enter the",
 	hintSuffix:
 		" (use .env.development at the repo root for local development or the platform-injected value for deployments). The token is sent only to the configured service.",

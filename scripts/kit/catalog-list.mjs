@@ -1,7 +1,7 @@
 // biome-ignore lint/suspicious/noUndeclaredEnvVars: 仓库命令直接读取本地 server 配置，不参与 Turbo 缓存。
 const base = process.env.KIT_API_BASE ?? "http://localhost:8787";
 // biome-ignore lint/suspicious/noUndeclaredEnvVars: 仓库命令直接读取本地管理端令牌，不参与 Turbo 缓存。
-const token = process.env.ADMIN_TOKEN ?? "";
+const token = process.env.KIT_MACHINE_TOKEN ?? process.env.ADMIN_TOKEN ?? "";
 const response = await fetch(`${base}/api/admin/agents`, {
 	headers: { authorization: `Bearer ${token}` },
 });

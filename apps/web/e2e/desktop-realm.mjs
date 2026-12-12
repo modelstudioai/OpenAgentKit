@@ -16,7 +16,7 @@ async function reservePort() {
 	return port;
 }
 
-export async function startRealm(dir, mode) {
+export async function startRealm(dir, mode, consoleBase) {
 	if (!["public", "confidential", "par"].includes(mode)) throw new Error("选择 public、confidential 或 par");
 	const home = process.env.KIT_KEYCLOAK_HOME;
 	if (!home) throw new Error("需要 KIT_KEYCLOAK_HOME 指向解压的 Keycloak 测试发行包");
@@ -42,8 +42,8 @@ export async function startRealm(dir, mode) {
 		standardFlowEnabled: true,
 		implicitFlowEnabled: false,
 		directAccessGrantsEnabled: false,
-		redirectUris: [`${base}/`],
-		webOrigins: [base],
+		redirectUris: [base, consoleBase].filter(Boolean).map((origin) => `${origin}/`),
+		webOrigins: [base, consoleBase].filter(Boolean),
 		attributes: { "pkce.code.challenge.method": "S256" },
 		protocolMappers: [
 			{
@@ -112,7 +112,8 @@ export async function startRealm(dir, mode) {
 			mode,
 			env: {
 				PORT: String(kitPort),
-				KIT_CORS_ORIGINS: base,
+				KIT_CORS_ORIGINS: client.webOrigins.join(","),
+				...(consoleBase ? { KIT_OIDC_ADMIN_REDIRECT_URI: `${consoleBase}/` } : {}),
 				KIT_SSO_ENABLED: "true",
 				KIT_OIDC_ISSUER: issuer,
 				KIT_OIDC_CLIENT_ID: clientId,

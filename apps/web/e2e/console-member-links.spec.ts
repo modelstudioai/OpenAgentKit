@@ -1,14 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation, submitConsoleLogin } from "./helpers.ts";
 
 async function openMembers(page: Page, api: string, token = ADMIN_TOKEN) {
 	const consoleUrl = new URL("http://localhost:5184/");
 	consoleUrl.searchParams.set("api", api);
 	await page.goto(consoleUrl.href);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(token);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, token);
 	await openConsoleNavigation(page);
 	await page.getByTestId("members-tab").click();
 	await expect(page.getByRole("dialog", { name: "管理端导航菜单", exact: true })).toBeHidden();

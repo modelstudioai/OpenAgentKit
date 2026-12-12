@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN } from "./helpers.ts";
+
 import { inlineApi, leaveInlineTemplate, openInlinePicker, openInlineTemplate } from "./template-inline-helpers.ts";
 import { installInlineSelectionFixture } from "./template-inline-selection-fixture.ts";
 
@@ -105,8 +105,9 @@ test("管理端键盘导航：Tab 聚焦主按钮时保留可见焦点轮廓", a
 	const url = new URL(process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174/");
 	url.searchParams.set("api", inlineApi);
 	await page.goto(url.href);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-	const enter = page.getByRole("button", { name: "进入", exact: true });
+	await page.locator('input[name="username"]').fill("e2e-admin");
+	await page.locator('input[name="password"]').fill("Test-Console!2026");
+	const enter = page.getByRole("button", { name: "密码登录", exact: true });
 	for (let index = 0; index < 4 && !(await enter.evaluate((element) => element === document.activeElement)); index++)
 		await page.keyboard.press("Tab");
 	await expect(enter).toBeFocused();

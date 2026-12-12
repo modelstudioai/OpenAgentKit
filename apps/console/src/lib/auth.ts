@@ -20,6 +20,14 @@ export function bindAdminBackend(baseUrl: string | undefined, useCookie = false)
 	cookieBackend = useCookie;
 	if (!baseUrl) return;
 	const target = normalizeAdminBaseUrl(baseUrl);
+	if (useCookie) {
+		try {
+			localStorage.removeItem(tokenKey(target));
+			if (target === window.location.origin) localStorage.removeItem(LEGACY_TOKEN_KEY);
+		} catch {
+			/* 浏览器禁用存储仍可使用 Cookie。 */
+		}
+	}
 	// 旧版本仅向页面同源根地址发请求，不能把它的无目标令牌迁移到任意新后端。
 	if (!useCookie && target === window.location.origin) {
 		const legacy = localStorage.getItem(LEGACY_TOKEN_KEY);

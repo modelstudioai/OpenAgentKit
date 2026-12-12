@@ -153,7 +153,7 @@ async function readUntil(reader: ReadableStreamDefaultReader<Uint8Array>, expect
 }
 
 describe("Keycloak 员工 OIDC", () => {
-	it("双组在机密 Client 中显式启用，必须指定独立回调与两个不同的完整路径", () => {
+	it("两端可独立设置组，管理回调单独配置，兼容两类 Client", () => {
 		const employee = "https://web.example.test/";
 		const options = {
 			KIT_OIDC_ISSUER: issuer,
@@ -169,11 +169,53 @@ describe("Keycloak 员工 OIDC", () => {
 		expect(loadConfig(options).oidc).toMatchObject({
 			groups: { admin: "/组/管理员", user: "/组/用户", adminRedirectUri: options.KIT_OIDC_ADMIN_REDIRECT_URI },
 		});
-		expect(() => loadConfig({ ...options, KIT_OIDC_USER_GROUP: "" })).toThrow("必须一起配置");
+		expect(loadConfig({ ...options, KIT_OIDC_USER_GROUP: " " }).oidc?.groups?.user).toBeUndefined();
+		expect(loadConfig({ ...options, KIT_OIDC_ADMIN_GROUP: "" }).oidc?.groups?.admin).toBeUndefined();
+		expect(loadConfig({ ...options, KIT_OIDC_ADMIN_REDIRECT_URI: "" }).oidc?.groups?.adminRedirectUri).toBeUndefined();
 		expect(() => loadConfig({ ...options, KIT_OIDC_USER_GROUP: "用户" })).toThrow("完整 Group 路径");
 		expect(() => loadConfig({ ...options, KIT_OIDC_USER_GROUP: options.KIT_OIDC_ADMIN_GROUP })).toThrow("不同");
 		expect(() => loadConfig({ ...options, KIT_OIDC_ADMIN_REDIRECT_URI: employee })).toThrow("独立");
-		expect(() => loadConfig({ ...options, KIT_OIDC_CLIENT_TYPE: "public" })).toThrow("confidential");
+		expect(loadConfig({ ...options, KIT_OIDC_CLIENT_TYPE: "public" }).oidc?.groups?.admin).toBe("/组/管理员");
+	});
+
+	it("Public 管理员按入口准入和建号，令牌一次消费，已有绑定也需要重新准入", async () => {
+		const env = await fixture();
+		const origin = "https://console.example.test";
+		const options = {
+			KIT_CORS_ORIGINS: origin,
+			KIT_OIDC_ADMIN_REDIRECT_URI: `${origin}/`,
+			KIT_OIDC_USER_GROUP: "/staff",
+		};
+		let app = await env.open(options);
+		const exchange = (token: string) =>
+			app.request("/api/admin/auth/oidc/exchange", {
+				method: "POST",
+				headers: { ...headers(token), origin, "x-kit-session": "cookie" },
+			});
+		const token = await env.accessToken("enterprise-user");
+		const first = await exchange(token);
+		expect(first.status).toBe(200);
+		const admin = await responseData<{ member_id: string; subject: string }>(first);
+		expect(admin).toMatchObject({ login_method: "oidc", role: "admin" });
+		expect((await exchange(token)).status).toBe(401);
+		expect((await exchange(await env.accessToken("enterprise-user"))).status).toBe(200);
+		const protectedConfig = { ...options, KIT_OIDC_ADMIN_GROUP: "/admin" };
+		app = await env.open(protectedConfig);
+		for (const groups of [undefined, [], ["/staff"], ["/admin/child"], "admin", ["/admin", 1]]) {
+			expect((await exchange(await env.accessToken("enterprise-user", { groups }))).status).toBe(403);
+		}
+		const accepted = await exchange(await env.accessToken("enterprise-user", { groups: ["/staff", "/admin"] }));
+		expect(await responseData(accepted)).toMatchObject({ member_id: admin.member_id, subject: admin.subject });
+		expect(
+			(
+				await app.request("/api/kit/auth/oidc/exchange", {
+					method: "POST",
+					headers: headers(await env.accessToken("enterprise-user")),
+				})
+			).status,
+		).toBe(403);
+		app = await env.open({ ...protectedConfig, KIT_OIDC_ADMIN_REDIRECT_URI: "" });
+		expect((await exchange(await env.accessToken("enterprise-user", { groups: ["/admin"] }))).status).toBe(403);
 	});
 
 	it("机密模式要求后端密钥和固定回调，误拼的客户端类型被拒绝", () => {
@@ -435,6 +477,12 @@ describe("Keycloak 员工 OIDC", () => {
 		expect(linked.member.auth_type).toBe("oidc");
 		expect(linked.member.member_id).not.toBe(local);
 		expect(linked.member.username).not.toBe(username);
+		const removeOnly = () =>
+			app.request(`/api/admin/members/${linked.member.member_id}/oidc-binding`, {
+				method: "DELETE",
+				headers: headers(admin),
+			});
+		expect((await Promise.all([removeOnly(), removeOnly()])).map((r) => r.status)).toEqual([409, 409]);
 		const beforeBinding = await exchange(app, previousToken);
 		expect(beforeBinding.status).toBe(401);
 		expect(await beforeBinding.json()).toMatchObject({ error: { details: { reason: "oidc_token_predates_binding" } } });

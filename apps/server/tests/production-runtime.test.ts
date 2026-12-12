@@ -43,7 +43,7 @@ it("默认要求 Realm 配置，显式关闭时可仅用 Kit 密码登录，禁�
 		}
 		expect(loadConfig({ ...env, KIT_SSO_ENABLED: "true", KIT_KEYCLOAK_ENABLED: "false" }).authMode).toBe("oidc");
 		const config = loadConfig(env);
-		for (const override of [{ authMode: "anonymous" }, { authMode: "member" }, { passwordLogin: false }]) {
+		for (const override of [{ authMode: "anonymous" }, { authMode: "member" }, { passwordLogin: "false" }]) {
 			const invalidConfig = { ...config, ...override } as unknown as typeof config;
 			await expect(createApp(invalidConfig)).rejects.toThrow("员工端登录模式与认证配置不一致");
 		}
@@ -71,7 +71,7 @@ it("生产入口关闭企业登录时拒绝仅配置已停用的管理员令牌"
 		});
 		expect(result.error).toBeUndefined();
 		expect(result.status).toBe(1);
-		expect(result.stderr).toContain("生产环境关闭企业登录时必须配置有效的管理员令牌");
+		expect(result.stderr).toContain("缺少可用的管理入口");
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
@@ -140,8 +140,8 @@ it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块�
 			const expected = Object.entries(baseline.paths).flatMap(([path, methods]) =>
 				Object.keys(methods).map((method) => `${method} ${path.replaceAll(/\{([^}]+)\}/g, ":$1")}`),
 			);
-			expect(Object.keys(baseline.paths)).toHaveLength(145);
-			expect(expected).toHaveLength(178);
+			expect(Object.keys(baseline.paths)).toHaveLength(147);
+			expect(expected).toHaveLength(180);
 			expect(expected.filter((operation) => !active.has(operation))).toEqual([]);
 			const contracts = controllerContracts(routeControllers);
 			expect(contracts).toHaveLength(expected.length);

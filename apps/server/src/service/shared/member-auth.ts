@@ -9,7 +9,7 @@ import {
 } from "@openagentkit/sdk/protocol";
 import { LessThanOrEqual } from "typeorm";
 import { KitMemberSessionsEntity } from "../../entity/tables/kit-member-sessions.entity.ts";
-import { KitOidcMemberBindingsEntity } from "../../entity/tables/kit-oidc-member-bindings.entity.ts";
+import type { KitAccountType } from "../../entity/tables/kit-members.entity.ts";
 import { StoreDatabase } from "../../store/database.ts";
 import { type AuthStreamBinding, watchSessionStream } from "../../utils/expiring-auth-stream.ts";
 import {
@@ -22,6 +22,7 @@ import {
 } from "../../utils/identity-types.ts";
 import { verifyPassword } from "../../utils/passwords.ts";
 import { createRateLimiter } from "../../utils/rate-limit.ts";
+import { accountVersion, requireBinding } from "./account-policy.ts";
 import { AuditService } from "./audit.ts";
 import { MemberDirectoryService } from "./member-directory.ts";
 
@@ -51,9 +52,16 @@ interface SessionBinding {
 	boundAt: string;
 }
 
-function viewOf(token: string, member: MemberView, expiresAt: string, cookie: boolean): SessionView {
+function viewOf(
+	token: string,
+	member: MemberView,
+	expiresAt: string,
+	cookie: boolean,
+	method: "password" | "oidc",
+): SessionView {
 	return {
 		identity: identityForMember(member),
+		login_method: method,
 		member,
 		expires_at: expiresAt,
 		...(cookie ? { session_id: memberCookieSessionId(token) } : {}),
@@ -73,13 +81,14 @@ export class MemberAuthService {
 		@Inject(AuditService) private readonly audit: AuditService,
 	) {}
 
-	async verifyCredentials(input: MemberLoginRequest) {
+	async verifyCredentials(input: MemberLoginRequest, type: KitAccountType = "member") {
 		const parsed = MemberLoginRequestSchema.safeParse(input);
 		if (!parsed.success) throw new KitError("invalid_request", "请输入有效的用户名和密码");
 		const { username, password } = parsed.data;
 		const global = this.globalLimiter.take("login");
 		if (!global.ok) this.failLimited(global.retryAfterSeconds);
-		const account = this.accountLimiter.take(digest(username));
+		const key = digest(`${type}:${username}`);
+		const account = this.accountLimiter.take(key);
 		if (!account.ok) this.failLimited(account.retryAfterSeconds);
 		// 未鉴权入口不能无限排队消耗 scrypt 线程池和内存；匿名 cookie 不参与此限流。
 		if (this.checkingPasswords >= 4) this.failLimited(1);
@@ -87,7 +96,7 @@ export class MemberAuthService {
 		let credential: Awaited<ReturnType<MemberDirectoryService["findCredentials"]>>;
 		let valid: boolean;
 		try {
-			credential = await this.members.findCredentials(username);
+			credential = await this.members.findCredentials(username, type);
 			valid = await verifyPassword(password, credential?.passwordHash);
 		} finally {
 			this.checkingPasswords -= 1;
@@ -97,13 +106,15 @@ export class MemberAuthService {
 				messageKey: "serverErrors.invalidCredentials",
 			});
 		}
-		return credential.member;
+		// 仅归还本次成功验证预占的一次尝试，不清空并发失败记录或全局上限。
+		this.accountLimiter.refund(key);
+		return { member: credential.member, version: credential.version };
 	}
 
 	async login(input: MemberLoginRequest, transport: SessionTransport = "bearer") {
-		const member = await this.verifyCredentials(input);
+		const { member, version } = await this.verifyCredentials(input);
 		await this.pruneExpired();
-		return this.db.transaction(() => this.issue(member, transport));
+		return this.db.transaction(() => this.issue(member, transport, undefined, version));
 	}
 
 	// 在发放事务之外清理，避免不同成员同时发放时 MySQL 的范围锁互相阻塞。
@@ -114,7 +125,13 @@ export class MemberAuthService {
 	}
 
 	/** 由已验证账密或已锁定企业绑定的事务调用。数据库只保存凭据摘要。 */
-	async issue(member: MemberView, transport: SessionTransport, binding?: SessionBinding): Promise<IssuedMemberSession> {
+	async issue(
+		member: MemberView,
+		transport: SessionTransport,
+		binding?: SessionBinding,
+		version?: number,
+	): Promise<IssuedMemberSession> {
+		const authorization_version = await accountVersion(this.db, member.member_id, "member", version, true);
 		const sessionToken = MEMBER_TOKEN_PREFIX + randomBytes(32).toString("base64url");
 		const now = Date.now();
 		const createdAt = new Date(now).toISOString();
@@ -122,6 +139,7 @@ export class MemberAuthService {
 		await this.db.write((manager) =>
 			manager.insert(KitMemberSessionsEntity, {
 				token_hash: digest(sessionToken),
+				authorization_version,
 				member_id: member.member_id,
 				created_at: createdAt,
 				expires_at: expiresAt,
@@ -135,7 +153,7 @@ export class MemberAuthService {
 		return {
 			sessionToken,
 			absoluteExpiresAt: new Date(now + KIT_SESSION_MAX_AGE_MS).toISOString(),
-			view: viewOf(sessionToken, member, expiresAt, transport === "cookie"),
+			view: viewOf(sessionToken, member, expiresAt, transport === "cookie", binding ? "oidc" : "password"),
 		};
 	}
 
@@ -144,7 +162,10 @@ export class MemberAuthService {
 		const tokenHash = digest(token);
 		const resolve = () => this.activeSession(tokenHash, access);
 		const { session, member } = await (access.activity ? this.db.transaction(resolve) : resolve());
-		return { session, view: viewOf(token, member, session.expires_at, access.transport === "cookie") };
+		return {
+			session,
+			view: viewOf(token, member, session.expires_at, access.transport === "cookie", session.login_method!),
+		};
 	}
 
 	async logout(token: string | undefined) {
@@ -204,27 +225,30 @@ export class MemberAuthService {
 	}
 
 	private async assertSource(session: AuthenticatedMemberSession, access?: SessionAccess) {
-		if (access && (session.transport ?? "bearer") !== access.transport) throw unauthorized();
-		if (session.login_method === "oidc") {
-			const { oidc_subject_key, oidc_bound_at } = session;
-			if (!oidc_subject_key || !oidc_bound_at || (access && !access.oidcIssuer)) throw unauthorized();
-			const bound = await this.db.read((manager) =>
-				manager.existsBy(KitOidcMemberBindingsEntity, {
-					subject_key: oidc_subject_key,
-					type: "member",
-					member_id: session.member_id,
-					bound_at: oidc_bound_at,
-					...(access?.oidcIssuer ? { issuer_key: digest(access.oidcIssuer) } : {}),
-				}),
-			);
-			if (!bound) throw unauthorized();
-		} else if (access && !access.passwordLogin) throw unauthorized();
+		if (!session.transport || (access && session.transport !== access.transport)) throw unauthorized();
+		if (session.authorization_version === null) throw unauthorized();
+		await accountVersion(this.db, session.member_id, "member", Number(session.authorization_version));
+		if (session.login_method === "password") return;
+		if (session.login_method !== "oidc" || (access && !access.oidcIssuer)) throw unauthorized();
+		await requireBinding(
+			this.db,
+			"member",
+			session.member_id,
+			session.oidc_subject_key,
+			session.oidc_bound_at,
+			access?.oidcIssuer ? digest(access.oidcIssuer) : undefined,
+		);
 	}
 
 	private async activeSession(tokenHash: string, access?: SessionAccess) {
 		const session = await this.findSession(tokenHash, access?.activity);
 		const now = Date.now();
-		if (!session || Date.parse(session.expires_at) <= now) throw unauthorized();
+		if (
+			!session ||
+			!(Date.parse(session.expires_at) > now) ||
+			!(Date.parse(session.created_at) + KIT_SESSION_MAX_AGE_MS > now)
+		)
+			throw unauthorized();
 		await this.assertSource(session, access);
 		const member = await this.members.findById(session.member_id);
 		if (member?.status !== "active") throw unauthorized();

@@ -42,7 +42,7 @@ pnpm start
 ```
 
 `pnpm start` 读取已有的 `.env.production`。启用企业登录时，在该文件或进程环境中提供 Keycloak 的
-issuer、客户端 ID 和 API audience。关闭企业登录的生产启动须配置有效的管理员令牌。
+issuer、客户端 ID 和 API audience。关闭企业登录前，先按[部署与恢复手册](../../docs/auth-delivery.md)初始化或恢复管理账号。
 文件不存在时退出，不从旧 `.env` 复制，也不进入开发引导。也可以先构建再直接运行：
 
 ```bash
@@ -75,14 +75,18 @@ node apps/server/dist/bin.js
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `PORT` | `8787` | HTTP 端口 |
-| `ADMIN_TOKEN` | 空 | 管理端 bearer token。留空使用平台注入；生产入口拒绝占位值 `change-me` |
+| `ADMIN_TOKEN` | 空 | 仅兼容旧脚本。留空使用平台注入；生产入口拒绝占位值 `change-me` |
 | `KIT_ADMIN_TOKENS` | 空 | 按逗号追加裸令牌或 `token:admin`。升级前以 `token:auditor` 生效的旧令牌停用 |
 | `BAILIAN_API_KEY` | 空 | 百炼凭据，仅存在于服务端 |
 | `BAILIAN_BASE_URL` / `BAILIAN_WORKSPACE_ID` | 空 | 二选一，用于定位 workspace |
 | `KIT_GATEWAY` | `auto` | `auto` 有凭据走 SDK、否则 mock；也可显式 `mock` / `sdk` |
 | `KIT_SESSION_COOKIE_SAME_SITE` | `lax` | 同站网页或反向代理使用默认值。跨站部署可设 `none`，须使用 HTTPS，并在 `KIT_CORS_ORIGINS` 显式登记 HTTPS 网页来源。浏览器禁用第三方 Cookie 时使用同站代理 |
 | `KIT_SESSION_COOKIE_NAME` | 按部署地址派生 | 同域多实例可分别指定名称。按 API 路径前缀限定 Cookie；需要隔离信任边界的实例部署到不同主机名 |
-| `KIT_SSO_ENABLED` | `true` | 设为 `false` 时仅启用 Kit 成员密码登录，开发入口跳过 Keycloak 启动 |
+| `KIT_SSO_ENABLED` | `true` | 关闭企业登录，开发入口跳过 Keycloak 启动 |
+| `KIT_MEMBER_PASSWORD_LOGIN_ENABLED` / `KIT_ADMIN_PASSWORD_LOGIN_ENABLED` | `true` | 独立控制员工和管理员密码登录，值为 true 或 false |
+| `KIT_MACHINE_TOKENS` | 空 | 服务调用使用逗号分隔的机器 ID 和随机密钥对 |
+| `KIT_OIDC_ADMIN_REDIRECT_URI` | 空 | 登记独立管理回调后才开放管理企业登录 |
+| `KIT_OIDC_USER_GROUP` / `KIT_OIDC_ADMIN_GROUP` | 空 | 仅企业登录使用，空值不检查对应端的组。管理端无组即允许全体企业用户建管 |
 | `KIT_OIDC_ISSUER` | 本地开发联动时自动设置 | 启用企业登录时必填。Keycloak Realm issuer，形如 `https://sso.example.com/realms/kit` |
 | `KIT_OIDC_CLIENT_ID` | 本地开发联动时自动设置 | 启用企业登录时必填。在 Keycloak 登记的 OIDC 客户端 ID |
 | `KIT_OIDC_CLIENT_TYPE` | `public` | `public` 由网页使用 PKCE 换令牌，`confidential` 由 Kit 后端用客户端密钥和 PKCE 换令牌 |
@@ -197,85 +201,17 @@ Console 成员列表的「绑定状态」列展示各成员在当前 Realm 的�
 接入钉钉或飞书时，在 Keycloak 配置上游身份代理并将上游账号关联到已绑定的 Realm 用户，
 Kit 侧继续校验同一 issuer 和 subject。
 
-### 关闭企业登录前升级客户端
+### Console 登录与迁移
 
-Kit Server 默认同时开放企业登录和 Kit 密码登录。关闭企业登录后，`GET /api/config` 返回
-`auth.mode=member` 和 `auth.passwordLogin=true`。只接受 `auth.mode=oidc` 的旧版体验页收到 `member` 时，
-会在显示登录页前报错。这包括从 `5781203c` 构建的 React Web / H5 和独立部署的 Vue 体验页，
-以及内置这类 React `apps/web/dist` 产物的 Windows 与 macOS 桌面安装包。
+先升级客户端和 A 批次，再以 B 批次启用按端登录。密码方式只查本地账号，按部署开关拒绝新登录。Console 以管理 Cookie 登录。关闭 SSO 前先验证管理员本地密码并核对员工是否还有可用凭据。已建立的企业会话在 SSO 关闭后不能继续访问业务。
 
-已有部署按以下顺序切换。
+复用 Public 或 Confidential 客户端，保留原员工回调，登记精确的 Console 回调，并将其来源加入 `KIT_CORS_ORIGINS`。Public 使用 PKCE，按需登记 Web Origins。仅启用分组检查的部署需要以 Group Membership mapper 在 access token 输出完整路径数组 `groups`。配置示例见 [.env.example](../../.env.example)。
 
-1. 升级期间保持企业登录开启。升级服务端前，在实际生效的配置源设置 `KIT_SSO_ENABLED=true`，
-   覆盖同一来源遗留的 `KIT_KEYCLOAK_ENABLED=false`。仓库部署中，`.env.production` 等模式文件里的
-   非空设置优先于平台注入的值。确认升级后的 `GET /api/config` 返回 `auth.mode=oidc`。
-2. 先发布支持 `auth.mode=member` 的 React 体验页，以及实际使用的 Vue 体验页。
-   使用桌面端的员工须安装包含新版 React 体验页的桌面包。确认仍在使用的客户端均已升级后再切换服务端。
-3. 在服务端配置 `ADMIN_TOKEN` 或通过 `KIT_ADMIN_TOKENS` 提供有效的管理员令牌。保持 SSO 开启，
-   向 Console 实际连接的 Kit Server 发送 `GET /api/admin/identity`，仅用 `Authorization: Bearer <令牌>`
-   认证。确认返回 HTTP 200 且 `data.role=admin`。验证失败时保持 SSO 开启，修复令牌配置后重新验证。
-4. 验证通过后，在 `.env.development`、`.env.production` 或部署环境设置 `KIT_SSO_ENABLED=false` 并重启。
-   确认 `GET /api/config` 返回 `auth.mode=member`，再用已有 Kit 账号在升级后的体验页及桌面端验证
-   账密登录、历史会话和用量。重新打开 Console，用验证过的令牌登录并进入「成员管理」。
-
-关闭期间可省略 Keycloak 参数。生产入口在缺少有效管理员令牌时会报错退出。
-企业认证签发的 Kit 会话无法访问业务接口。
-成员、企业绑定、历史会话和用量保留。已绑定 Kit 账号的员工可用原账号密码查看已有数据。
-仅 SSO 成员在重新启用原 Realm 后可继续使用已绑定的账号。
-
-历史配置 `KIT_AUTH_MODE=member` 沿用当前开关，`anonymous` 会导致启动失败。`KIT_OIDC_PASSWORD_LOGIN` 已退役。
-
-### Console 企业登录
-
-在现有的机密客户端登记 Console 的精确回调地址，同时保留员工端的回调列表。创建管理员和用户两个
-Keycloak Group，并为该 Client 配置 [Group Membership mapper](https://www.keycloak.org/admin-api/protocol-mappers#group-membership)。
-将 Token Claim Name 设为 `groups`，开启 Full group path 和 Add to access token。
-在同一客户端启用 Service accounts roles，并为服务账号分配 `realm-management` 的只读 `view-users` 角色。
-若客户端限制角色范围，在该客户端的角色范围映射中纳入同一角色。令牌的 `sub` 使用 Keycloak 用户 ID。
-Keycloak 启用 Admin API audience 检查时，为该客户端添加可选 scope
-[`kc-admin-api`](https://www.keycloak.org/docs/26.8.2/upgrading/)，
-由 Kit 服务账号换票时申请。
-Kit Server 需要能访问 Keycloak 的 Admin REST API，默认使用 issuer 对应的 `/admin/realms/<realm>`。
-
-按部署实际地址和组路径配置以下三项，并将 Console 来源加入 `KIT_CORS_ORIGINS`。
-
-```dotenv
-KIT_OIDC_ADMIN_GROUP=/kit-admins
-KIT_OIDC_USER_GROUP=/kit-users
-KIT_OIDC_ADMIN_REDIRECT_URI=https://console.example.com/
-```
-
-重启后，`GET /api/config` 提供 `adminAuth`，Console 显示「企业登录」。
-无组账号和用户组账号可走员工端企业登录及既有成员绑定。管理端企业登录要求管理员组。
-需要同时使用两端的管理员账号加入两组。员工端 Kit 密码登录继续可用。
-现有管理 Bearer 可继续调用 API。要使旧管理凭据失效，从服务端配置撤下对应令牌并重启。
-跨站部署使用 HTTPS，并按部署来源设置 `KIT_SESSION_COOKIE_SAME_SITE=none`。
-管理端 Cookie 作用域为服务前缀下的 `/api/admin`。新会话在空闲 12 小时或登录满 7 天时到期，
-前台操作续空闲期限。Kit 在登录时读取账号状态和管理员组，复核结果最多使用 60 秒。此后管理请求、
-续期和已有流会重新检查。移除管理员组、停用或删除用户会在复核时撤销管理会话。
-暂时无法访问 Keycloak 管理接口时，需复核的管理请求返回可重试的 502，仍可主动退出。
-退出 Console 会撤销本次 Kit 管理会话，再次点击「企业登录」时要求 Keycloak 重新验证。
-从迁移 043 及更早版本升级后，现有 Console 企业登录会话需要重新登录一次。
+从 A 保留的机密双组部署继续核对管理员状态和组，须保持原服务账号 view-users、Admin REST API 连通性及所需的 kc-admin-api scope。其余新策略仅登录时检查组。无管理员组的部署一旦开放管理企业登录，任意通过认证的企业身份都可自动获得管理账号。
 
 #### 迁移旧管理主体
 
-使用企业账号以管理员身份登录 Console，在「系统 → 成员管理」点击「迁移旧管理员数据」。
-填入旧管理员 Token 的完整值。Console 在浏览器中计算旧管理员主体，服务端根据当前企业管理员会话确定接手账号。
-核对草稿、已结束的操作和历史审计范围后，点击「确认迁移」。部署管理员可以通过以下 API 流程指定接手账号。
-
-预览和确认都会向 Keycloak 核对接手账号是否存在、启用且属于管理员组。资格不足返回 403，Keycloak 暂时无法复核
-返回可重试的 502。复核失败时数据仍归原主体，恢复资格后可在确认令牌到期前重试。
-
-1. 用旧令牌调用 `GET /api/admin/identity` 取得原 `subject`。核对其草稿与操作的归属，
-   并从配置对应的 Keycloak Realm 确认目标管理员的 `sub`。
-2. 用管理员身份调用 `POST /api/admin/legacy-ownership/plan`，提交
-   `{"legacy_subject":"<旧 subject>","keycloak_sub":"<目标 sub>"}`。
-   核对返回的目标主体、`draft_ids`、`operation_ids` 与 `audit_count`。
-3. 由同一管理员显式确认后，调用 `POST /api/admin/legacy-ownership/apply`，提交同样的主体，
-   附加计划返回的 `plan_id` 和 `confirm_token`。内容变化或有操作待处理时返回 409，
-   处理后重新生成计划。一个旧主体只迁移一次。
-4. 目标账号登录 Console 后，打开原草稿并继续编辑时会绑定当前浏览器的清理凭证。迁移保留
-   Operation 结果、日志与原始审计主体。确认范围之后由旧 Bearer 新建的记录仍归旧主体。
+使用当前管理账号在成员管理中预览和确认旧主体。脚本可向 `POST /api/admin/legacy-ownership/plan` 和 `/apply` 指定稳定 `admin_id`，旧双组模式也可用 `keycloak_sub`。详情见[交付手册](../../docs/auth-delivery.md)。
 
 ### 升级有历史解绑的旧库
 

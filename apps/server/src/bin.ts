@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { requireManagementPath, runAccountCommand } from "./account-command.ts";
 import { createApp } from "./app.ts";
 import { loadConfig } from "./config.ts";
 import {
@@ -38,18 +39,27 @@ async function loadMonorepoEnv(): Promise<NodeJS.ProcessEnv> {
 
 const env = await loadMonorepoEnv();
 const config = loadConfig(env);
-if (env.KIT_ENV?.trim() !== "development" && config.authMode === "member" && config.adminPrincipals.length === 0) {
-	throw new Error("生产环境关闭企业登录时必须配置有效的管理员令牌。请设置 ADMIN_TOKEN 或 KIT_ADMIN_TOKENS。");
-}
-const app = await createApp(config);
-app.enableShutdownHooks(["SIGINT", "SIGTERM"]);
-try {
-	await app.listen(config.port);
-	const { port } = app.getHttpServer().address();
-	console.warn(
-		`[kit-server] http://localhost:${port} gateway=${config.resolvedGateway} db=${config.database.driver} data=${config.dataDir}`,
-	);
-} catch (error) {
-	await app.close();
-	throw error;
+if (process.argv[2] === "accounts") {
+	try {
+		await runAccountCommand(config, process.argv.slice(3));
+	} catch (error) {
+		console.error(
+			error instanceof Error && error.name === "KitError" ? error.message : "账号维护失败，请核对参数及目标库",
+		);
+		process.exitCode = 1;
+	}
+} else {
+	if (env.KIT_ENV?.trim() !== "development") await requireManagementPath(config);
+	const app = await createApp(config);
+	app.enableShutdownHooks(["SIGINT", "SIGTERM"]);
+	try {
+		await app.listen(config.port);
+		const { port } = app.getHttpServer().address();
+		console.warn(
+			`[kit-server] http://localhost:${port} gateway=${config.resolvedGateway} db=${config.database.driver} data=${config.dataDir}`,
+		);
+	} catch (error) {
+		await app.close();
+		throw error;
+	}
 }

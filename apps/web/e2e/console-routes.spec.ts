@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, legacyConsoleConfig, openConsoleNavigation, submitConsoleLogin } from "./helpers.ts";
 import { confirmTemplateAgentSelection, openTemplateAgentPicker } from "./template-agent-selection-helpers.ts";
 import { saveInlineDraft } from "./template-inline-helpers.ts";
 
@@ -14,8 +14,7 @@ function url(path: string) {
 }
 async function login(page: Page, path = "/templates") {
 	await page.goto(url(path));
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, ADMIN_TOKEN);
 }
 async function pathIs(page: Page, path: string) {
 	await expect.poll(() => new URL(page.url()).pathname).toBe(path);
@@ -63,6 +62,7 @@ test("所有一级页面有独立路径，登录保留深链，刷新与前进�
 });
 
 test("停用的审计令牌直达创建成员页时被拒绝", async ({ page }) => {
+	await legacyConsoleConfig(page);
 	await page.goto(url("/members/new"));
 	await page.getByPlaceholder("ADMIN_TOKEN").fill("e2e-auditor");
 	const denied = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/admin/identity");
@@ -133,7 +133,7 @@ test("模版详情、历史版本与编辑可直达，编辑刷新保留已保�
 			.getByRole("region", { name: "展示配置", exact: true })
 			.getByRole("textbox", { name: "智能体名称", exact: true }),
 	).toHaveValue(`${name}-new`);
-	await page.getByRole("button", { name: "返回模版列表", exact: true }).click();
+	await page.getByRole("button", { name: /^(返回模版列表|返回)$/ }).click();
 	await pathIs(page, "/templates");
 	await page.goto(url("/templates/nonexistent"));
 	await expect(page.getByRole("alert")).toBeVisible();

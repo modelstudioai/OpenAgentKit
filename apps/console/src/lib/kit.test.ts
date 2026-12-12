@@ -243,7 +243,7 @@ describe("管理端启动与共享 Request", () => {
 		expect(headers.get("x-kit-session")).toBe("cookie");
 		expect(headers.get("x-kit-session-id")).toBe(view.session_id);
 		expect(headers.has("authorization")).toBe(false);
-		expect(localStorage.getItem("kit_admin_token")).toBe("legacy-same-origin-token");
+		expect(localStorage.getItem("kit_admin_token")).toBeNull();
 	});
 
 	it("旧的空闲期限到了会复核同一会话，接住另一标签页的续期", async () => {

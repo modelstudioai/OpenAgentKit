@@ -105,7 +105,7 @@ export async function bootstrapAdmin(fetchImpl?: typeof fetch) {
 	if (config.adminAuth !== undefined) AdminAuthConfigSchema.parse(config.adminAuth);
 	const baseUrl = normalizeAdminBaseUrl(resolveApiBaseUrl(explicit, config));
 	readLoginCapabilities(config);
-	const cookie = Boolean(config.adminAuth);
+	const cookie = Boolean(config.login || config.adminAuth);
 	bindAdminBackend(baseUrl, cookie);
 	const send = fetchImpl ?? globalThis.fetch;
 	const client = createRequest({
