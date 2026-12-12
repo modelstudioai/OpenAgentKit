@@ -414,7 +414,7 @@ it("SQLite 从主线 038 继续升级，原成员能用原密码登录", async (
 		const services = createKitServices(testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: tmpdir() }), db);
 		const response = await createTestApp(services).request("/api/kit/auth/login", {
 			method: "POST",
-			headers: { "content-type": "application/json" },
+			headers: { "content-type": "application/json", origin: "http://localhost:5173", "x-kit-session": "cookie" },
 			body: JSON.stringify({ username: "old_member", password }),
 		});
 		expect(response.status).toBe(200);

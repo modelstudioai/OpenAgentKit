@@ -31,7 +31,7 @@ const server = spawn(process.execPath, ["apps/server/dist/bin.js"], {
 		KIT_GATEWAY: "mock",
 		KIT_AGENT_ACCESS_MODE: "prepare",
 		KIT_SSO_ENABLED: "false",
-		ADMIN_TOKEN: admin,
+		KIT_MACHINE_TOKENS: `desktop-e2e:${admin}`,
 		KIT_DATA_DIR: join(dir, "db"),
 		KIT_WEB_ROOT: join(root, "apps/web/dist"),
 		PORT: "0",

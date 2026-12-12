@@ -7,7 +7,6 @@ import {
 	type AgentAccessDetails,
 	type AgentSummary,
 	createSseParser,
-	type MemberLoginResult,
 	type PlanResponse,
 	PROTOCOL_VERSION,
 	PROTOCOL_VERSION_HEADER,
@@ -20,6 +19,7 @@ import { KitMembersEntity } from "../src/entity/tables/kit-members.entity.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
 import { testConfig } from "./helpers/config.ts";
+import { readLogin, testHeaders } from "./helpers/cookie.ts";
 import { restoreSqliteVersion } from "./helpers/historical-sqlite.ts";
 import { createTestApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
@@ -55,7 +55,7 @@ async function fixture(mode: "prepare" | "enforced" = "enforced") {
 		KIT_GATEWAY: "mock",
 		KIT_AGENT_ACCESS_MODE: mode,
 		KIT_DATA_DIR: dataDir,
-		ADMIN_TOKEN: admin,
+		FIXTURE_MACHINE: admin,
 		KIT_RATE_LIMIT_RPS: "0",
 	});
 	const services = createKitServices(config, db);
@@ -66,7 +66,7 @@ async function fixture(mode: "prepare" | "enforced" = "enforced") {
 			method,
 			signal,
 			headers: {
-				...(token ? { authorization: `Bearer ${token}` } : {}),
+				...testHeaders(token),
 				[PROTOCOL_VERSION_HEADER]: PROTOCOL_VERSION,
 				...(body === undefined ? {} : { "content-type": "application/json" }),
 			},
@@ -77,7 +77,7 @@ async function fixture(mode: "prepare" | "enforced" = "enforced") {
 			{ username, display_name: username, password_mode: "custom", password },
 			admin,
 		);
-		const { access_token: token } = await data<MemberLoginResult>(
+		const { credential: token } = await readLogin(
 			await request("", "/api/kit/auth/login", "POST", { username, password }),
 		);
 		return {

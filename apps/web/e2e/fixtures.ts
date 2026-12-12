@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type {
+	CookieMemberAuthView,
 	CreateMemberResponse,
-	MemberLoginResult,
 	TemplateCreateInput,
 	TemplateView,
 } from "@openagentkit/sdk/protocol";
@@ -43,24 +43,43 @@ export const test = base.extend<{
 			const response = await loggedIn;
 			pwExpect(response.status()).toBe(200);
 			await pwExpect(page.getByLabel("用户名", { exact: true })).toHaveCount(0);
-			// 网页登录使用 HttpOnly Cookie。独立 API 夹具通过脚本登录取得自己的 Bearer。
-			const apiLogin = await page.request.post("/api/kit/auth/login", {
-				data: { username, password: data.initial_password },
-			});
-			pwExpect(apiLogin.status()).toBe(200);
-			const login = (await apiLogin.json()).data as MemberLoginResult;
-			await use(login.access_token);
+			// 只在测试浏览器上下文中沿用 HttpOnly Cookie。夹具仅传递公开会话 ID。
+			const { data: login } = (await response.json()) as { data: CookieMemberAuthView };
+			pwExpect(login).not.toHaveProperty("access_token");
+			pwExpect(login.session_id).toBeTruthy();
+			await use(login.session_id);
 		},
 		{ auto: true },
 	],
-	request: async ({ request, playwright, baseURL, memberToken }, use) => {
-		if (!memberToken) return use(request);
+	request: async ({ request, playwright, page, baseURL, memberToken }, use) => {
+		if (!memberToken || !baseURL) return use(request);
 		const memberRequest = await playwright.request.newContext({
 			baseURL,
-			extraHTTPHeaders: { authorization: `Bearer ${memberToken}` },
+			storageState: { cookies: await page.context().cookies(new URL("/api/kit/auth/me", baseURL).href), origins: [] },
+			extraHTTPHeaders: {
+				origin: new URL(page.url()).origin,
+				"x-kit-session": "cookie",
+				"x-kit-session-id": memberToken,
+			},
 		});
 		try {
-			await use(memberRequest);
+			// 机器管理请求必须使用独立上下文，不能继承网页 Cookie、Origin 或会话头。
+			const methods = new Set(["get", "post", "put", "patch", "delete", "head", "fetch"]);
+			await use(
+				new Proxy(request, {
+					get(target, key) {
+						const original = Reflect.get(target, key);
+						if (typeof original !== "function") return original;
+						if (!methods.has(String(key))) return original.bind(target);
+						return (path: string | { url(): string }, ...args: unknown[]) => {
+							const url = new URL(typeof path === "string" ? path : path.url(), baseURL);
+							const member = url.origin === new URL(baseURL).origin && url.pathname.startsWith("/api/kit/");
+							const api = member ? memberRequest : target;
+							return Reflect.apply(Reflect.get(api, key), api, [path, ...args]);
+						};
+					},
+				}),
+			);
 		} finally {
 			await memberRequest.dispose();
 		}

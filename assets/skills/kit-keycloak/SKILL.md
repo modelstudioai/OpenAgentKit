@@ -8,7 +8,7 @@ description: "为 OpenAgentKit 员工端和 Console 接入 Keycloak OIDC。适�
 Kit Web 通过 Keycloak 的授权码与 PKCE S256 登录。Kit Server 校验该 Realm 签发的
 access token，并用 `(iss, sub)` 找到对应的 `member_id`。公开客户端通过
 `POST /api/kit/auth/oidc/exchange` 换取 Kit 会话；机密客户端由 Kit Server 兑换授权码。
-网页使用 HttpOnly Cookie，脚本可使用 Kit Bearer。
+Web 与 Electron 交互使用 HttpOnly Cookie。服务调用使用独立的机器凭据，旧 Kit Bearer 不会签发。
 
 先核对当前仓库的 `.env.example`、`apps/server/README.md` 和实际运行的 Kit 服务。
 开发入口读取 `.env.development`，生产入口读取 `.env.production`。环境变量也可由部署平台注入。

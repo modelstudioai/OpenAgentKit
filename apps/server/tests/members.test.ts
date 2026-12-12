@@ -20,8 +20,8 @@ async function makeApp() {
 	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
-		ADMIN_TOKEN: "admin-token",
-		KIT_ADMIN_TOKENS: "audit-token:auditor",
+		FIXTURE_MACHINE: "admin-token",
+		FIXTURE_MACHINES: "audit-token:auditor",
 	});
 	const db = await openDatabase(dataDir);
 	cleanup.push(() => db.close());

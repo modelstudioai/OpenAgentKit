@@ -1,7 +1,7 @@
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 
-export const ADMIN_TOKEN = "e2e-token";
+export const ADMIN_TOKEN = "e2e-service-000000000000000000000000000001";
 
 /** 仅用于兼容旧版本、身份读取故障的夹具。 */
 export async function legacyConsoleConfig(page: Page) {
@@ -13,15 +13,9 @@ export async function legacyConsoleConfig(page: Page) {
 		await route.fulfill({ response, json: { data } });
 	});
 }
-export async function submitConsoleLogin(page: Page, legacyToken = ADMIN_TOKEN) {
+export async function submitConsoleLogin(page: Page, _legacyToken = ADMIN_TOKEN) {
 	const password = page.locator('input[name="password"]');
-	const legacy = page.getByPlaceholder("ADMIN_TOKEN");
-	await expect(password.or(legacy)).toBeVisible();
-	if (await legacy.isVisible()) {
-		await legacy.fill(legacyToken);
-		await page.getByRole("button", { name: /^进\s*入$/ }).click();
-		return;
-	}
+	await expect(password).toBeVisible();
 	await page.locator('input[name="username"]').fill("e2e-admin");
 	await password.fill("Test-Console!2026");
 	await page.getByRole("button", { name: "密码登录", exact: true }).click();

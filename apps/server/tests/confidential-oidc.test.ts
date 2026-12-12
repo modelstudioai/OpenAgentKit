@@ -21,13 +21,14 @@ const consoleRedirect = `${consoleOrigin}/sign-in`;
 const adminGroup = "/kit/admins";
 const userGroup = "/kit/users";
 const sessionCookieName = "kit_fixture_session";
+const machineKey = `test-api-admin-${"x".repeat(32)}`;
 const groupEnv = {
 	KIT_OIDC_ADMIN_GROUP: adminGroup,
 	KIT_OIDC_USER_GROUP: userGroup,
 	KIT_OIDC_ADMIN_REDIRECT_URI: consoleRedirect,
 	KIT_CORS_ORIGINS: [origin, consoleOrigin].join(","),
 	KIT_SESSION_COOKIE_NAME: sessionCookieName,
-	ADMIN_TOKEN: "test-api-admin",
+	KIT_MACHINE_TOKENS: `fixture:${machineKey}`,
 };
 const issuer = "https://sso.example.test/realms/test";
 const clientId = "kit-web";
@@ -471,8 +472,8 @@ it("管理 Cookie 可恢复且与员工和旧标签页隔离，退出撤销访�
 		grant.close();
 	}
 	expect(
-		await (await app.request("/api/admin/identity", { headers: { authorization: "Bearer test-api-admin" } })).json(),
-	).toEqual({ data: { role: "admin", subject: expect.stringMatching(/^admin:admin:/) } });
+		await (await app.request("/api/admin/identity", { headers: { authorization: `Bearer ${machineKey}` } })).json(),
+	).toEqual({ data: { role: "admin", subject: expect.stringMatching(/^admin:svc:/) } });
 
 	const next = await f.flows.start(consoleOrigin, consoleRedirect, "admin");
 	const params = new URL(next.authorizationUrl).searchParams;
@@ -506,7 +507,7 @@ it("显式指定的接手账号须在预览和确认时拥有管理员资格，�
 	const request = (action: "plan" | "apply", body: object) =>
 		app.request(`/api/admin/legacy-ownership/${action}`, {
 			method: "POST",
-			headers: { authorization: `Bearer ${groupEnv.ADMIN_TOKEN}`, "content-type": "application/json" },
+			headers: { authorization: `Bearer ${machineKey}`, "content-type": "application/json" },
 			body: JSON.stringify(body),
 		});
 

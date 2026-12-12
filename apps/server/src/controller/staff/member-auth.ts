@@ -5,7 +5,6 @@ import {
 	KitError,
 	MemberAuthViewSchema,
 	MemberLoginRequestSchema,
-	MemberLoginResultSchema,
 	MemberOidcOnboardingRequestSchema,
 	OidcCompleteRequestSchema,
 	OidcCompleteViewSchema,
@@ -28,7 +27,7 @@ import { z } from "../../http/schemas.ts";
 import { ConfidentialOidcService } from "../../service/shared/confidential-oidc.ts";
 import { MemberAuthService } from "../../service/shared/member-auth.ts";
 import { OidcAuthService } from "../../service/shared/oidc-auth.ts";
-import { MEMBER_TOKEN_PREFIX, memberCookieSessionId } from "../../utils/identity-types.ts";
+import { memberCookieSessionId } from "../../utils/identity-types.ts";
 import { KIT_CONFIG } from "../../utils/injection-tokens.ts";
 
 const errorBody = z
@@ -54,7 +53,7 @@ const errors = {
 	502: { description: "暂时无法验证企业登录", content: { "application/json": { schema: errorBody } } },
 };
 
-const transportHeaders = z.object({ [sessionHeader]: z.literal("cookie").optional() });
+const transportHeaders = z.object({ [sessionHeader]: z.literal("cookie") });
 const sessionHeaders = transportHeaders.extend({ [sessionIdHeader]: z.string().optional() });
 const cookieHeaders = z.object({ [sessionHeader]: z.literal("cookie") });
 
@@ -123,10 +122,10 @@ const postAuthLoginRoute = defineRoute({
 	},
 	responses: {
 		200: {
-			description: "签发 Kit 成员会话。浏览器 Cookie 模式返回成员身份，Bearer 模式返回访问令牌",
+			description: "通过 HttpOnly Cookie 签发 Kit 成员会话，响应体只返回公开会话信息",
 			content: {
 				"application/json": {
-					schema: z.object({ data: z.union([MemberLoginResultSchema, CookieMemberAuthViewSchema]) }),
+					schema: z.object({ data: CookieMemberAuthViewSchema }),
 				},
 			},
 		},
@@ -236,12 +235,13 @@ export class MemberAuthController {
 	) {}
 
 	private sessionResponse(request: KitRequest, issued: Awaited<ReturnType<MemberAuthService["login"]>>) {
-		if (sessionTransport(request) === "cookie") {
-			setSessionCookie(request, this.config, issued.sessionToken, issued.absoluteExpiresAt);
-			return request.json({ data: issued.view });
-		}
-		const { member, expires_at } = issued.view;
-		return request.json({ data: { access_token: issued.sessionToken, token_type: "Bearer", expires_at, member } });
+		setSessionCookie(request, this.config, issued.sessionToken, issued.absoluteExpiresAt);
+		return request.json({ data: issued.view });
+	}
+
+	private requireCookie(request: KitRequest) {
+		if (sessionTransport(request) !== "cookie" || !request.header("origin"))
+			throw new KitError("forbidden", "需要可信网页的 Cookie 请求");
 	}
 
 	private oidcClient() {
@@ -308,8 +308,8 @@ export class MemberAuthController {
 	/**
 	 * 验证本地成员账密并签发可撤销的 Kit 会话。
 	 *
-	 * @param request - 请求体包含 `username` 和 `password`。浏览器用 X-Kit-Session 选择 Cookie 模式。
-	 * @return 200，浏览器通过 Set-Cookie 接收凭据，响应体返回成员身份、session_id 和有效期。脚本接收 Bearer。
+	 * @param request - 请求体包含 `username` 和 `password`。须通过 X-Kit-Session 指定 cookie。
+	 * @return 200，浏览器通过 Set-Cookie 接收凭据，响应体返回成员身份、session_id 和有效期。
 	 */
 	@KitRoute(postAuthLoginRoute, (result) => {
 		if (!result.success) throw new KitError("invalid_request", "请输入有效的用户名和密码");
@@ -317,10 +317,11 @@ export class MemberAuthController {
 	})
 	async postAuthLogin(@KitInput() request: KitRequest<typeof postAuthLoginRoute>) {
 		if (!this.config.passwordLogin) throw new KitError("forbidden", "当前部署已关闭员工密码登录");
-		if (sessionTransport(request) === "cookie" && request.header("authorization") !== undefined)
+		this.requireCookie(request);
+		if (request.header("authorization") !== undefined)
 			throw new KitError("invalid_request", "密码登录不能同时携带 Authorization");
 		try {
-			return this.sessionResponse(request, await this.memberAuth.login(request.input, sessionTransport(request)));
+			return this.sessionResponse(request, await this.memberAuth.login(request.input, "cookie"));
 		} catch (error) {
 			return reportLoginLimit(request, error);
 		}
@@ -329,7 +330,8 @@ export class MemberAuthController {
 	/** 校验已绑定的企业身份，将一次性企业登录凭据兑换为 Kit 成员会话。 */
 	@KitRoute(postOidcExchangeRoute)
 	async postOidcExchange(@KitInput() request: KitRequest<typeof postOidcExchangeRoute>) {
-		const issued = await this.oidcAuth.exchange(this.enterpriseToken(request), sessionTransport(request));
+		this.requireCookie(request);
+		const issued = await this.oidcAuth.exchange(this.enterpriseToken(request), "cookie");
 		return this.sessionResponse(request, issued);
 	}
 
@@ -343,6 +345,7 @@ export class MemberAuthController {
 		return undefined;
 	})
 	async postOidcOnboarding(@KitInput() request: KitRequest<typeof postOidcOnboardingRoute>) {
+		this.requireCookie(request);
 		try {
 			if (this.oidcClient().clientType === "confidential") {
 				const origin = this.confidentialOrigin(request);
@@ -367,7 +370,7 @@ export class MemberAuthController {
 	/**
 	 * 读取当前令牌对应的身份，以及可用的成员资料和到期时间。
 	 *
-	 * @param request - 使用当前 Kit 会话的 Cookie 或受支持的 Bearer。首次恢复 Cookie 会话可省略会话标识。
+	 * @param request - 使用当前 Kit 会话的 Cookie。首次恢复 Cookie 会话可省略会话标识。
 	 * @return 200，返回当前身份及可用的成员资料和有效期。Cookie 模式同时返回公开会话标识。
 	 */
 	@KitRoute(getAuthMeRoute)
@@ -386,27 +389,20 @@ export class MemberAuthController {
 	/**
 	 * 撤销当前员工访问令牌，并关闭使用该令牌的 SSE 订阅。
 	 *
-	 * @param request - 携带 Kit Bearer，或 Cookie 及与之匹配的 X-Kit-Session-Id。
+	 * @param request - 携带 Cookie 及与之匹配的 X-Kit-Session-Id。
 	 * @return 204，撤销本次 Kit 会话并关闭对应订阅，浏览器同时清理 Cookie。
 	 */
 	@KitRoute(postAuthLogoutRoute)
 	async postAuthLogout(@KitInput() request: KitRequest<typeof postAuthLogoutRoute>) {
-		if (sessionTransport(request) === "cookie") {
-			const expected = request.header(sessionIdHeader);
-			if (!expected || request.header("authorization")) throw new KitError("unauthorized", "需要当前浏览器会话标识");
-			const token = cookieToken(request, this.config);
-			if (token) {
-				if (expected !== memberCookieSessionId(token)) throw new KitError("unauthorized", "当前浏览器会话已变更");
-				await this.logoutIfActive(request, token);
-				setSessionCookie(request, this.config, "", new Date(0).toISOString());
-			}
-			return request.empty(204);
+		this.requireCookie(request);
+		const expected = request.header(sessionIdHeader);
+		if (!expected || request.header("authorization")) throw new KitError("unauthorized", "需要当前浏览器会话标识");
+		const token = cookieToken(request, this.config);
+		if (token) {
+			if (expected !== memberCookieSessionId(token)) throw new KitError("unauthorized", "当前浏览器会话已变更");
+			await this.logoutIfActive(request, token);
+			setSessionCookie(request, this.config, "", new Date(0).toISOString());
 		}
-		const authorization = request.header("authorization");
-		const token = authorization?.startsWith("Bearer ") ? authorization.slice(7) : undefined;
-		if (!token) return request.empty(204);
-		if (!token.startsWith(MEMBER_TOKEN_PREFIX)) throw new KitError("unauthorized", "需要 Kit 成员令牌");
-		await this.logoutIfActive(request, token);
 		return request.empty(204);
 	}
 

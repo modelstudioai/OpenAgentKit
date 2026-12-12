@@ -9,7 +9,7 @@ import {
 import { createKitClient } from "@openagentkit/sdk/providers/kit";
 import { createRequest } from "@openagentkit/sdk/request";
 import i18n from "i18next";
-import { adminToken, bindAdminBackend, normalizeAdminBaseUrl } from "./auth.ts";
+import { bindAdminBackend, normalizeAdminBaseUrl } from "./auth.ts";
 
 let request: ReturnType<typeof createRequest> | undefined;
 let session: AdminCookieSessionView | null = null;
@@ -105,27 +105,20 @@ export async function bootstrapAdmin(fetchImpl?: typeof fetch) {
 	if (config.adminAuth !== undefined) AdminAuthConfigSchema.parse(config.adminAuth);
 	const baseUrl = normalizeAdminBaseUrl(resolveApiBaseUrl(explicit, config));
 	readLoginCapabilities(config);
-	const cookie = Boolean(config.login || config.adminAuth);
-	bindAdminBackend(baseUrl, cookie);
+	bindAdminBackend(baseUrl);
 	const send = fetchImpl ?? globalThis.fetch;
 	const client = createRequest({
 		baseUrl,
-		fetchImpl: cookie
-			? async (input, init) => {
-					const sessionId = new Headers(init?.headers).get("x-kit-session-id");
-					const response = await send(input, { ...init, credentials: "include" });
-					if (response.status === 401 && request === client && sessionId === session?.session_id) setAdminSession(null);
-					return response;
-				}
-			: fetchImpl,
+		fetchImpl: async (input, init) => {
+			const sessionId = new Headers(init?.headers).get("x-kit-session-id");
+			const response = await send(input, { ...init, credentials: "include" });
+			if (response.status === 401 && request === client && sessionId === session?.session_id) setAdminSession(null);
+			return response;
+		},
 		headers: (): HeadersInit => {
-			if (cookie) {
-				const headers = new Headers({ "x-kit-session": "cookie" });
-				if (request === client && session) headers.set("x-kit-session-id", session.session_id);
-				return headers;
-			}
-			const token = adminToken(baseUrl);
-			return token ? { authorization: `Bearer ${token}` } : {};
+			const headers = new Headers({ "x-kit-session": "cookie" });
+			if (request === client && session) headers.set("x-kit-session-id", session.session_id);
+			return headers;
 		},
 		mapHttpError: errorFromResponse,
 	});

@@ -18,7 +18,7 @@ async function setup() {
 	close.push(() => rmSync(directory, { recursive: true, force: true }));
 	const db = await openDatabase(directory);
 	close.push(() => db.close());
-	const config = testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory, ADMIN_TOKEN: "test-admin" });
+	const config = testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory, FIXTURE_MACHINE: "test-admin" });
 	const services = createKitServices(config, db);
 	const { member } = await services.members.create(
 		{

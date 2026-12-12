@@ -10,11 +10,12 @@ import { createApp, type KitServices } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
 import { KIT_SERVICES } from "../src/utils/injection-tokens.ts";
 import { signJwt } from "../src/utils/jwt.ts";
+import { loginHeaders, readLogin, testHeaders } from "./helpers/cookie.ts";
 import { restoreSqliteVersion } from "./helpers/historical-sqlite.ts";
 
 const issuer = "https://sso.example.test/auth/realms/kit";
 const password = "Local!Password2026";
-const admin = "test-admin";
+const admin = `fixture-admin-${"x".repeat(32)}`;
 const disposals: Array<() => Promise<void>> = [];
 
 afterEach(async () => {
@@ -27,7 +28,7 @@ function headers(token?: string) {
 	return {
 		"content-type": "application/json",
 		"x-kit-protocol-version": "3.0.0",
-		...(token ? { authorization: `Bearer ${token}` } : {}),
+		...testHeaders(token),
 	};
 }
 
@@ -54,10 +55,10 @@ async function fixture(prepareDatabase?: (directory: string) => void) {
 		app = await createApp(
 			loadConfig({
 				KIT_GATEWAY: "mock",
+				KIT_SESSION_COOKIE_NAME: "oidc_session",
 				KIT_AGENT_ACCESS_MODE: "prepare",
 				KIT_DATA_DIR: dir,
-				ADMIN_TOKEN: admin,
-				KIT_ADMIN_TOKENS: "retired-token:auditor",
+				KIT_MACHINE_TOKENS: `fixture:${admin}`,
 				KIT_JWT_SECRET: "test-legacy-secret",
 				KIT_OIDC_ISSUER: issuer,
 				KIT_OIDC_CLIENT_ID: "kit-web",
@@ -125,19 +126,22 @@ function bind(app: TestApp, memberId: string, sub: string, actor = admin) {
 function onboard(app: TestApp, token: string | undefined, input: object) {
 	return app.request("/api/kit/auth/oidc/onboarding", {
 		method: "POST",
-		headers: headers(token),
+		headers: { ...headers(token), ...loginHeaders },
 		body: JSON.stringify(input),
 	});
 }
 
 function exchange(app: TestApp, token: string, extra: Record<string, string> = {}) {
-	return app.request("/api/kit/auth/oidc/exchange", { method: "POST", headers: { ...headers(token), ...extra } });
+	return app.request("/api/kit/auth/oidc/exchange", {
+		method: "POST",
+		headers: { ...headers(token), ...loginHeaders, ...extra },
+	});
 }
 
 async function kitToken(app: TestApp, token: string) {
 	const response = await exchange(app, token);
 	expect(response.status).toBe(200);
-	return (await responseData<{ access_token: string }>(response)).access_token;
+	return (await readLogin(response)).credential;
 }
 
 async function readUntil(reader: ReadableStreamDefaultReader<Uint8Array>, expected?: string) {
@@ -209,7 +213,7 @@ describe("Keycloak 员工 OIDC", () => {
 			(
 				await app.request("/api/kit/auth/oidc/exchange", {
 					method: "POST",
-					headers: headers(await env.accessToken("enterprise-user")),
+					headers: { ...headers(await env.accessToken("enterprise-user")), origin, "x-kit-session": "cookie" },
 				})
 			).status,
 		).toBe(403);
@@ -297,7 +301,7 @@ describe("Keycloak 员工 OIDC", () => {
 			(
 				await app.request("/api/kit/auth/oidc/start", {
 					method: "POST",
-					headers: { ...headers(), origin },
+					headers: { "content-type": "application/json", origin },
 					body: JSON.stringify({ redirect_uri: uri }),
 				})
 			).ok,
@@ -637,7 +641,7 @@ describe("Keycloak 员工 OIDC", () => {
 			body: JSON.stringify({ username: "alice", password }),
 		});
 		expect(login.status).toBe(200);
-		const { access_token: localToken } = await responseData<{ access_token: string }>(login);
+		const localToken = (await readLogin(login)).credential;
 		const oidcToken = await kitToken(app, await env.accessToken("kc-alice"));
 		const me = (token: string) => app.request("/api/kit/auth/me", { headers: headers(token) });
 		for (const token of [localToken, oidcToken]) {
@@ -811,7 +815,7 @@ describe("Keycloak 员工 OIDC", () => {
 			body: JSON.stringify({ username: "alice", password }),
 		});
 		expect(oldLogin.status).toBe(200);
-		const oldToken = (await responseData<{ access_token: string }>(oldLogin)).access_token;
+		const oldToken = (await readLogin(oldLogin)).credential;
 		const catalog = env.services().catalog;
 		await catalog.upsert({ slug: "assistant", display_name: "助手", remote_agent_id: "agent_mock" });
 		await catalog.setStatus("assistant", "listed");
@@ -849,7 +853,7 @@ describe("Keycloak 员工 OIDC", () => {
 			(await app.request("/api/kit/auth/me", { headers: headers(signJwt({ sub: alice }, "test-legacy-secret")) }))
 				.status,
 		).toBe(401);
-		expect((await app.request("/api/admin/members", { headers: headers(aliceToken) })).status).toBe(403);
+		expect((await app.request("/api/admin/members", { headers: headers(aliceToken) })).status).toBe(401);
 		expect((await app.request("/api/admin/members", { headers: headers(admin) })).status).toBe(200);
 		expect(env.fetchJwks).toHaveBeenCalledTimes(1);
 	});

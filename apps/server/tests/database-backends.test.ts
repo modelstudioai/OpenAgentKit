@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { INestApplication } from "@nestjs/common";
-import type { MemberLoginResult, PlanResponse, ResourceDraftView, TemplateView } from "@openagentkit/sdk/protocol";
+import type { PlanResponse, ResourceDraftView, TemplateView } from "@openagentkit/sdk/protocol";
 import { expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import type { KitServices } from "../src/app-env.ts";
@@ -16,6 +16,7 @@ import type { DatabaseConnection } from "../src/store/connect.ts";
 import { StoreDatabase } from "../src/store/database.ts";
 import { KIT_SERVICES } from "../src/utils/injection-tokens.ts";
 import { testConfig } from "./helpers/config.ts";
+import { readLogin, testHeaders } from "./helpers/cookie.ts";
 
 async function exerciseBackend(backend?: { driver: "mysql" | "postgres"; url?: string }) {
 	const dataDir = await mkdtemp(join(tmpdir(), "kit-db-backend-"));
@@ -24,10 +25,11 @@ async function exerciseBackend(backend?: { driver: "mysql" | "postgres"; url?: s
 	const password = "Backend!Test2026";
 	const config = testConfig({
 		KIT_GATEWAY: "mock",
+		KIT_SESSION_COOKIE_NAME: "backend_session",
 		KIT_AGENT_ACCESS_MODE: "enforced",
 		KIT_DATA_DIR: dataDir,
 		KIT_QUOTA_DEFAULT_MONTHLY: "180",
-		ADMIN_TOKEN: admin,
+		FIXTURE_MACHINE: admin,
 		...(backend && { KIT_DB_DRIVER: backend.driver, KIT_DATABASE_URL: backend.url }),
 	});
 	let app: INestApplication | undefined;
@@ -58,7 +60,7 @@ async function exerciseBackend(backend?: { driver: "mysql" | "postgres"; url?: s
 				headers: {
 					"content-type": "application/json",
 					"x-kit-protocol-version": "3.0.0",
-					...(token ? { authorization: `Bearer ${token}` } : {}),
+					...testHeaders(token),
 				},
 				...(body === undefined ? {} : { body: JSON.stringify(body) }),
 			});
@@ -77,26 +79,26 @@ async function exerciseBackend(backend?: { driver: "mysql" | "postgres"; url?: s
 			}),
 			201,
 		);
-		const member = await data<MemberLoginResult>(
-			await request("/api/kit/auth/login", undefined, "POST", { username, password }),
-			200,
-		);
+		const member = await readLogin(await request("/api/kit/auth/login", undefined, "POST", { username, password }));
 		// 同一事务中的成员注销和品牌更新在回滚后都应恢复。
 		const initialBrand = await services.branding.get();
 		const cancelLogout = new Error("撤销本次注销");
 		await expect(
 			initial.database.transaction(async () => {
-				await services.memberAuth.logout(member.access_token);
+				await services.memberAuth.logout(member.credential);
 				await services.branding.update({ productName: suffix, updatedBy: admin });
 				expect((await services.branding.get()).product_name).toBe(suffix);
-				await expect(services.memberAuth.resolve(member.access_token)).rejects.toMatchObject({ code: "unauthorized" });
+				await expect(
+					services.memberAuth.resolve(member.credential, { transport: "cookie", passwordLogin: true }),
+				).rejects.toMatchObject({ code: "unauthorized" });
 				throw cancelLogout;
 			}),
 		).rejects.toBe(cancelLogout);
 		expect(await services.branding.get()).toEqual(initialBrand);
-		expect((await services.memberAuth.resolve(member.access_token)).view.identity.subjectId).toBe(
-			member.member.member_id,
-		);
+		expect(
+			(await services.memberAuth.resolve(member.credential, { transport: "cookie", passwordLogin: true })).view.identity
+				.subjectId,
+		).toBe(member.member.member_id);
 
 		const group = await services.groups.create({ name: `group-${suffix}` }, admin);
 		expect(
@@ -125,7 +127,7 @@ async function exerciseBackend(backend?: { driver: "mysql" | "postgres"; url?: s
 			200,
 		);
 		const agentPath = `/api/kit/agents/${agent.slug}`;
-		expect((await request(agentPath, member.access_token)).status).toBe(404);
+		expect((await request(agentPath, member.credential)).status).toBe(404);
 		await data(
 			await request(`/api/admin/agent-access/${agent.id}`, admin, "PATCH", {
 				base_revision: 0,
@@ -136,7 +138,7 @@ async function exerciseBackend(backend?: { driver: "mysql" | "postgres"; url?: s
 			}),
 			200,
 		);
-		expect(await data(await request(agentPath, member.access_token), 200)).toMatchObject({ permission: "use" });
+		expect(await data(await request(agentPath, member.credential), 200)).toMatchObject({ permission: "use" });
 		const edits = await Promise.all([
 			request(path, admin, "PUT", { ...input, base_version: 1, description: "版本更新 A" }),
 			request(path, admin, "PUT", { ...input, base_version: 1, description: "版本更新 B" }),
@@ -183,7 +185,7 @@ async function exerciseBackend(backend?: { driver: "mysql" | "postgres"; url?: s
 		}
 
 		const { session_id: sessionId } = await data<{ session_id: string }>(
-			await request("/api/kit/sessions", member.access_token, "POST", { agent_slug: agent.slug }),
+			await request("/api/kit/sessions", member.credential, "POST", { agent_slug: agent.slug }),
 			201,
 		);
 		const charge = {
@@ -269,8 +271,8 @@ async function exerciseBackend(backend?: { driver: "mysql" | "postgres"; url?: s
 		await stop();
 		expect(existsSync(join(dataDir, "kit.sqlite"))).toBe(config.database.driver === "sqlite");
 		({ origin } = await start());
-		expect((await request("/api/kit/auth/me", member.access_token)).status).toBe(200);
-		expect(await data(await request("/api/kit/sessions", member.access_token), 200)).toMatchObject([
+		expect((await request("/api/kit/auth/me", member.credential)).status).toBe(200);
+		expect(await data(await request("/api/kit/sessions", member.credential), 200)).toMatchObject([
 			{ session_id: sessionId, permission: "use" },
 		]);
 		await data(
@@ -280,12 +282,12 @@ async function exerciseBackend(backend?: { driver: "mysql" | "postgres"; url?: s
 			}),
 			200,
 		);
-		expect(await data(await request(`/api/kit/sessions/${sessionId}`, member.access_token), 200)).toMatchObject({
+		expect(await data(await request(`/api/kit/sessions/${sessionId}`, member.credential), 200)).toMatchObject({
 			permission: "read",
 		});
-		expect((await request(`/api/kit/sessions/${sessionId}/interrupt`, member.access_token, "POST")).status).toBe(403);
-		expect((await request("/api/kit/auth/logout", member.access_token, "POST")).status).toBe(204);
-		expect((await request("/api/kit/auth/me", member.access_token)).status).toBe(401);
+		expect((await request(`/api/kit/sessions/${sessionId}/interrupt`, member.credential, "POST")).status).toBe(403);
+		expect((await request("/api/kit/auth/logout", member.credential, "POST")).status).toBe(204);
+		expect((await request("/api/kit/auth/me", member.credential)).status).toBe(401);
 		await stop();
 		const db = await connectDatabase(config);
 		connection = db;

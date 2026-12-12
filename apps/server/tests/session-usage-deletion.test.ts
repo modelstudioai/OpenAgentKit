@@ -13,6 +13,7 @@ import { SessionService } from "../src/service/shared/session/sessions.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
 import { testConfig } from "./helpers/config.ts";
+import { loginHeaders, readLogin, testHeaders } from "./helpers/cookie.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
 
@@ -42,7 +43,7 @@ async function setup() {
 		db.close();
 		rmSync(directory, { recursive: true, force: true });
 	});
-	const config = testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory, ADMIN_TOKEN: "test-admin" });
+	const config = testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory, FIXTURE_MACHINE: "test-admin" });
 	const services = createKitServices(config, db);
 	const { member } = await services.members.create(
 		{
@@ -624,11 +625,10 @@ describe("成员会话删除前用量快照", () => {
 		const app = createApp(t.services);
 		const login = await app.request("/api/kit/auth/login", {
 			method: "POST",
-			headers: { "content-type": "application/json" },
+			headers: { ...loginHeaders, "content-type": "application/json" },
 			body: JSON.stringify({ username: "owner", password: "Usage!Delete2026" }),
 		});
-		const token = ((await login.json()) as { data: { access_token: string } }).data.access_token;
-		const headers = { "content-type": "application/json", authorization: `Bearer ${token}` };
+		const headers = { "content-type": "application/json", ...testHeaders((await readLogin(login)).credential) };
 		const interrupt = vi.spyOn(t.services.gateway, "interrupt");
 		const remove = vi.spyOn(t.services.gateway, "deleteSession");
 		const archive = vi.spyOn(t.services.gateway, "archiveSession");

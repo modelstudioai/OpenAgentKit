@@ -5,6 +5,7 @@ import { PROTOCOL_VERSION } from "@openagentkit/sdk/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { openDatabase } from "../src/store/db.ts";
 import { testConfig } from "./helpers/config.ts";
+import { loginHeaders, readLogin, testHeaders } from "./helpers/cookie.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
 
@@ -24,7 +25,7 @@ async function setup() {
 		testConfig({
 			KIT_GATEWAY: "mock",
 			KIT_DATA_DIR: dataDir,
-			ADMIN_TOKEN: "limits-admin",
+			FIXTURE_MACHINE: "limits-admin",
 		}),
 		db,
 	);
@@ -38,8 +39,14 @@ async function setup() {
 		},
 		"test-admin",
 	);
-	const login = await services.memberAuth.login({ username: member.username, password: "Limits!Flow2026" });
-	const memberHeaders = { ...json, authorization: `Bearer ${login.sessionToken}` };
+	const login = await readLogin(
+		await app.request("/api/kit/auth/login", {
+			method: "POST",
+			headers: { ...json, ...loginHeaders },
+			body: JSON.stringify({ username: member.username, password: "Limits!Flow2026" }),
+		}),
+	);
+	const memberHeaders = { ...json, ...testHeaders(login.credential) };
 	return { app, services, db, member, memberHeaders };
 }
 
@@ -68,7 +75,7 @@ it("月度限额设置、成员覆盖与恢复默认可回读；成员只可读�
 			headers: { ...json, ...memberHeaders },
 			...(method === "PUT" ? { body: JSON.stringify(limits) } : {}),
 		});
-		expect(denied.status).toBe(403);
+		expect(denied.status).toBe(401);
 	}
 	const override = { monthly_tokens: null, monthly_active_seconds: 0 };
 	expect(
@@ -77,7 +84,7 @@ it("月度限额设置、成员覆盖与恢复默认可回读；成员只可读�
 	const mine = await app.request("/api/kit/usage-limits", { headers: memberHeaders });
 	expect(mine.headers.get("cache-control")).toBe("no-store");
 	expect(await mine.json()).toMatchObject({ data: { member_id: member.member_id, limits: override, override } });
-	expect((await app.request(memberPath, { headers: memberHeaders })).status).toBe(403);
+	expect((await app.request(memberPath, { headers: memberHeaders })).status).toBe(401);
 	expect((await app.request(policyPath)).status).toBe(401);
 	const invalid = await app.request(memberPath, {
 		method: "PUT",

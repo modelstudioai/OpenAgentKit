@@ -64,8 +64,7 @@ export default defineConfig({
 				KIT_GATEWAY: "mock",
 				KIT_AGENT_ACCESS_MODE: "prepare",
 				...oidcEnv,
-				ADMIN_TOKEN: "e2e-token",
-				KIT_ADMIN_TOKENS: "e2e-auditor:auditor,e2e-secondary:admin",
+				KIT_MACHINE_TOKENS: "web-e2e:e2e-service-000000000000000000000000000001",
 				// 浏览器用例共用管理员身份并连续刷新表单；限流合同由 server 专项测试保护。
 				KIT_RATE_LIMIT_RPS: "100",
 				KIT_RATE_LIMIT_BURST: "200",

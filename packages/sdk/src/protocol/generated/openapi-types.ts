@@ -4356,8 +4356,8 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: {
-                    "x-kit-session"?: "cookie";
+                header: {
+                    "x-kit-session": "cookie";
                 };
                 path?: never;
                 cookie?: never;
@@ -4371,7 +4371,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description 签发 Kit 成员会话。浏览器 Cookie 模式返回成员身份，Bearer 模式返回访问令牌 */
+                /** @description 通过 HttpOnly Cookie 签发 Kit 成员会话，响应体只返回公开会话信息 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -4379,63 +4379,6 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: {
-                                access_token: string;
-                                /** @enum {string} */
-                                token_type: "Bearer";
-                                expires_at: string;
-                                member: {
-                                    usage_summary?: {
-                                        session_count: number;
-                                        deleted_session_count: number;
-                                        metrics: {
-                                            input_tokens: {
-                                                value: number | null;
-                                                covered_sessions: number;
-                                            };
-                                            output_tokens: {
-                                                value: number | null;
-                                                covered_sessions: number;
-                                            };
-                                            cache_read_input_tokens: {
-                                                value: number | null;
-                                                covered_sessions: number;
-                                            };
-                                            cache_creation_input_tokens: {
-                                                value: number | null;
-                                                covered_sessions: number;
-                                            };
-                                            active_seconds: {
-                                                value: number | null;
-                                                covered_sessions: number;
-                                            };
-                                            duration_seconds: {
-                                                value: number | null;
-                                                covered_sessions: number;
-                                            };
-                                        };
-                                        agents: {
-                                            slug: string;
-                                            catalog_entry_id?: string | null;
-                                            display_name: string | null;
-                                            deleted?: boolean;
-                                        }[];
-                                        refreshed_at?: string;
-                                        /** @enum {string} */
-                                        refresh_status: "idle" | "refreshing" | "partial" | "failed";
-                                        completed_sessions: number;
-                                    };
-                                    member_id: string;
-                                    username: string;
-                                    display_name: string;
-                                    email?: string;
-                                    has_password?: boolean;
-                                    oidc_bound?: boolean;
-                                    /** @enum {string} */
-                                    status: "active" | "disabled";
-                                    created_at: string;
-                                    updated_at: string;
-                                };
-                            } | {
                                 /** @enum {string} */
                                 login_method?: "password" | "oidc";
                                 identity: {
@@ -4567,8 +4510,8 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: {
-                    "x-kit-session"?: "cookie";
+                header: {
+                    "x-kit-session": "cookie";
                     "x-kit-session-id"?: string;
                 };
                 path?: never;
@@ -4719,8 +4662,8 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: {
-                    "x-kit-session"?: "cookie";
+                header: {
+                    "x-kit-session": "cookie";
                     "x-kit-session-id"?: string;
                 };
                 path?: never;
@@ -22029,8 +21972,8 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: {
-                    "x-kit-session"?: "cookie";
+                header: {
+                    "x-kit-session": "cookie";
                 };
                 path?: never;
                 cookie?: never;
@@ -22275,15 +22218,15 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: {
-                    "x-kit-session"?: "cookie";
+                header: {
+                    "x-kit-session": "cookie";
                 };
                 path?: never;
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description 签发 Kit 成员会话。浏览器 Cookie 模式返回成员身份，Bearer 模式返回访问令牌 */
+                /** @description 通过 HttpOnly Cookie 签发 Kit 成员会话，响应体只返回公开会话信息 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -22291,63 +22234,6 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: {
-                                access_token: string;
-                                /** @enum {string} */
-                                token_type: "Bearer";
-                                expires_at: string;
-                                member: {
-                                    usage_summary?: {
-                                        session_count: number;
-                                        deleted_session_count: number;
-                                        metrics: {
-                                            input_tokens: {
-                                                value: number | null;
-                                                covered_sessions: number;
-                                            };
-                                            output_tokens: {
-                                                value: number | null;
-                                                covered_sessions: number;
-                                            };
-                                            cache_read_input_tokens: {
-                                                value: number | null;
-                                                covered_sessions: number;
-                                            };
-                                            cache_creation_input_tokens: {
-                                                value: number | null;
-                                                covered_sessions: number;
-                                            };
-                                            active_seconds: {
-                                                value: number | null;
-                                                covered_sessions: number;
-                                            };
-                                            duration_seconds: {
-                                                value: number | null;
-                                                covered_sessions: number;
-                                            };
-                                        };
-                                        agents: {
-                                            slug: string;
-                                            catalog_entry_id?: string | null;
-                                            display_name: string | null;
-                                            deleted?: boolean;
-                                        }[];
-                                        refreshed_at?: string;
-                                        /** @enum {string} */
-                                        refresh_status: "idle" | "refreshing" | "partial" | "failed";
-                                        completed_sessions: number;
-                                    };
-                                    member_id: string;
-                                    username: string;
-                                    display_name: string;
-                                    email?: string;
-                                    has_password?: boolean;
-                                    oidc_bound?: boolean;
-                                    /** @enum {string} */
-                                    status: "active" | "disabled";
-                                    created_at: string;
-                                    updated_at: string;
-                                };
-                            } | {
                                 /** @enum {string} */
                                 login_method?: "password" | "oidc";
                                 identity: {
@@ -22481,8 +22367,8 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: {
-                    "x-kit-session"?: "cookie";
+                header: {
+                    "x-kit-session": "cookie";
                     "x-kit-session-id"?: string;
                 };
                 path?: never;

@@ -31,8 +31,8 @@ async function setup() {
 		testConfig({
 			KIT_GATEWAY: "mock",
 			KIT_DATA_DIR: dataDir,
-			ADMIN_TOKEN: adminToken,
-			KIT_ADMIN_TOKENS: "audit-test-reader:admin,audit-test-other:admin",
+			FIXTURE_MACHINE: adminToken,
+			FIXTURE_MACHINES: "audit-test-reader:admin,audit-test-other:admin",
 			KIT_RATE_LIMIT_RPS: "0",
 		}),
 		db,
@@ -158,7 +158,7 @@ describe("操作日志", () => {
 			"templates.create",
 		]);
 		for (const row of logs.data) {
-			expect(row.subject).toMatch(/^admin:admin:[0-9a-f]{8}$/);
+			expect(row.subject).toMatch(/^admin:svc:[0-9a-f]{64}$/);
 			expect(Number.isNaN(Date.parse(row.at))).toBe(false);
 			expect(JSON.parse(row.detail ?? "null").name).toBe(row.action === "templates.create" ? config.name : edited.name);
 		}

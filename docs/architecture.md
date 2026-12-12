@@ -49,7 +49,7 @@ development 时退出。其他值在启动前失败。文件选择不看 `NODE_E
 复制先写同目录临时文件再链接到目标名。直接运行 `node apps/server/dist/bin.js` 或包级 `start` 同样固定为
 production，不复制旧文件，也不跟随壳层 `KIT_ENV`。合并结果传给 `loadConfig`，不写回 `process.env`。
 只有入口位于该仓库 `apps/server/` 时才读取项目配置和模式文件；放在 checkout 其他目录的发行包只使用平台环境。
-`KIT_ENV_FILE=off` 或父进程已装入环境时不再读取。除 `KIT_ENV=development` 外，`ADMIN_TOKEN=change-me` 会退出。
+`KIT_ENV_FILE=off` 或父进程已装入环境时不再读取。遗留静态令牌非空即拒绝启动。
 开发启动若发现升级前包目录中的 `kit.sqlite` 与本次打开的目录不同，打印两处路径，不搬动数据库。生产启动不提示。
 
 员工端默认同时提供 Kit 成员密码和企业登录。`KIT_SSO_ENABLED=false` 时，开发入口直接启动 Kit Server，
@@ -352,7 +352,7 @@ Turbopack 编译进程的临时监听端口；文档站自身的开发及默认�
 
 发布产物不复制 `.env`、`.env.development`、`.env.production` 或本地数据库；凭据由部署环境仅向后端注入。
 服务端只在入口位于仓库 `apps/server/` 时读取模式文件。发行包，包括解压到 checkout 子目录的副本，只使用平台环境。
-平台注入的 `ADMIN_TOKEN=change-me` 在非 development 进程中拒绝启动。加载器位于 `apps/server` 但解析失败时，
+加载器位于 `apps/server` 但解析失败时，
 错误继续抛出，不当成发行包回退。
 数据目录与本地资源必须位于持久化磁盘，独立于可替换的代码产物，并避免并发启动多个写实例。
 
@@ -458,12 +458,11 @@ Keycloak 独立部署，SDK 的宿主接口隔离浏览器认证库。其他企�
 
 ### 管理员 OIDC 登录
 
-Console 与员工端可共用一个机密 Keycloak Client 和服务端换码服务。回调地址、登录交易和 Kit
-Cookie 分别绑定各自入口。服务端使用签名 access token 的 Group 路径判定准入，Console 管理
-主体由 issuer 与 sub 派生。管理员和员工的 Kit 会话均在空闲 12 小时或登录满 7 天时到期。
-管理会话的组资格由同一机密 Client 的只读服务账号在 Keycloak 复核，结果最多复用 60 秒。
-复核覆盖管理请求、活动续期和已打开的管理流。Keycloak 用户停用、删除或移出管理员组后，
-Kit 在复核时收回对应会话的管理权限。
+两端可共用 Public 或 Confidential 客户端。登录交易、回调、账号类型和 Cookie 按目标平台隔离。
+员工 Web 与 Electron 均走员工入口。管理员密码登录、员工密码登录只验证平台账号，独立控制开关。
+企业登录校验来源与签名后，先核对该端配置的完整组路径，再恢复绑定或创建账号。未配置组时允许所有
+通过企业认证的用户进入该端。会话闲置 12 小时或登录满 7 天到期。仅 A 记录的原机密双组部署
+保留原有无组员工准入和管理端 60 秒组复核，新部署在登录时判定企业准入。详见[升级手册](auth-delivery.md)。
 旧令牌主体通过带确认的管理接口迁移，持久化映射和审计读取范围。架构决策见
 [ADR-0035](./adr/0035-keycloak-admin-oidc.md)。
 
@@ -668,8 +667,8 @@ ProviderGateway，不改变 SDK 或 ChatProvider 合同。成员列表只读取�
 | --- | --- |
 | 凭据 | 只在 Kit Server 或自建后端的 env / 密钥管理；不进库、不下发、不入日志（脱敏过滤器） |
 | 终端用户 | 成员密码和企业登录均使用稳定 `member_id`，会话与用量按 `subjectId` 过滤；未登录的业务请求返回 401 |
-| 管理端 | 管理员 Cookie 会话或 `ADMIN_TOKEN` / `KIT_ADMIN_TOKENS` 管理 Bearer。Guard 验证 `admin` 身份，审计记录稳定主体标识 |
-| 成员目录 | 管理员可查询及创建成员。用户名大小写不敏感且唯一，密码只存加盐派生值 |
+| 管理端 | 管理员 Cookie 会话或独立的机器服务身份。Guard 验证 `admin` 身份，审计记录稳定主体标识 |
+| 成员目录 | 管理员可查询及创建成员。同一账号类型的用户名大小写不敏感且唯一，密码只存加盐派生值 |
 | 流量与体积 | 按 subject 令牌桶限流（429 + `retry-after`）；JSON 与上传分别有请求体上限（413） |
 | 观测 | `GET /api/admin/metrics`（Prometheus 文本）；label 只用路由模板/方法/状态码 |
 | 跨域 | `KIT_CORS_ORIGINS` 白名单，支持 loopback 端口通配（`http://127.0.0.1:*`，默认已含）；通配对非 loopback 域名一律忽略 |

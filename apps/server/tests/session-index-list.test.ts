@@ -7,6 +7,7 @@ import { openDatabase } from "../src/store/db.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
 import { createSessionIndexFixture } from "./helpers/agent-access.ts";
 import { testConfig } from "./helpers/config.ts";
+import { loginHeaders, readLogin, testHeaders } from "./helpers/cookie.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
 
@@ -344,7 +345,7 @@ describe("会话索引列表", () => {
 		close.push(() => rmSync(directory, { recursive: true, force: true }));
 		const db = await openDatabase(directory);
 		close.push(() => db.close());
-		const config = testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory, ADMIN_TOKEN: "test-admin" });
+		const config = testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory, FIXTURE_MACHINE: "test-admin" });
 		const services = createKitServices(config, db);
 		const { member } = await services.members.create(
 			{
@@ -365,12 +366,10 @@ describe("会话索引列表", () => {
 		const app = createApp(services);
 		const login = await app.request("/api/kit/auth/login", {
 			method: "POST",
-			headers: { "content-type": "application/json" },
+			headers: { ...loginHeaders, "content-type": "application/json" },
 			body: JSON.stringify({ username: "owner", password: "Index!List2026" }),
 		});
-		const headers = {
-			authorization: `Bearer ${((await login.json()) as { data: { access_token: string } }).data.access_token}`,
-		};
+		const headers = { "content-type": "application/json", ...testHeaders((await readLogin(login)).credential) };
 		expect((await app.request("/api/kit/sessions?limit=201", { headers })).status).toBe(400);
 		const capped = await app.request("/api/kit/sessions?limit=200", { headers });
 		expect(capped.status).toBe(200);

@@ -1,10 +1,11 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { GroupView, MemberLoginResult, MemberView, PlanResponse } from "@openagentkit/sdk/protocol";
+import type { GroupView, MemberView, PlanResponse } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../src/store/db.ts";
 import { testConfig } from "./helpers/config.ts";
+import { loginHeaders, readLogin, testHeaders } from "./helpers/cookie.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
 
@@ -21,8 +22,8 @@ async function setup() {
 	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
-		ADMIN_TOKEN: "group-admin-token",
-		KIT_ADMIN_TOKENS: "retired-group-token:auditor,other-admin-token:admin",
+		FIXTURE_MACHINE: "group-admin-token",
+		FIXTURE_MACHINES: "retired-group-token:auditor,other-admin-token:admin",
 		KIT_RATE_LIMIT_RPS: "1000",
 		KIT_RATE_LIMIT_BURST: "1000",
 	});
@@ -41,7 +42,7 @@ const missingGroup = "group_00000000-0000-4000-8000-000000000000";
 function request(app: App, path: string, method = "GET", body?: unknown, token = adminToken) {
 	return app.request(path, {
 		method,
-		headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+		headers: { ...testHeaders(token), "content-type": "application/json" },
 		...(body === undefined ? {} : { body: JSON.stringify(body) }),
 	});
 }
@@ -226,17 +227,17 @@ describe("用户组管理权限与删除确认", () => {
 		await services.catalog.upsert({ slug: "assistant", display_name: "助手", remote_agent_id: "agent_mock" });
 		await services.catalog.setStatus("assistant", "listed");
 		const login = async () =>
-			data<MemberLoginResult>(
+			readLogin(
 				await app.request("/api/kit/auth/login", {
 					method: "POST",
-					headers: { "content-type": "application/json" },
+					headers: { ...loginHeaders, "content-type": "application/json" },
 					body: JSON.stringify({ username: "alice", password }),
 				}),
 			);
 		const before = await login();
-		expect((await request(app, "/api/kit/agents", "GET", undefined, before.access_token)).status).toBe(200);
+		expect((await request(app, "/api/kit/agents", "GET", undefined, before.credential)).status).toBe(200);
 		const session = await data<{ session_id: string }>(
-			await request(app, "/api/kit/sessions", "POST", { agent_slug: "assistant" }, before.access_token),
+			await request(app, "/api/kit/sessions", "POST", { agent_slug: "assistant" }, before.credential),
 			201,
 		);
 		const initial = await plan(app, existing.group_id);
@@ -265,9 +266,9 @@ describe("用户组管理权限与删除确认", () => {
 		const after = await login();
 		expect(after.member).toEqual(before.member);
 		expect(after.member).not.toHaveProperty("groups");
-		expect((await request(app, "/api/kit/agents", "GET", undefined, after.access_token)).status).toBe(200);
+		expect((await request(app, "/api/kit/agents", "GET", undefined, after.credential)).status).toBe(200);
 		expect(
-			(await request(app, `/api/kit/sessions/${session.session_id}`, "GET", undefined, after.access_token)).status,
+			(await request(app, `/api/kit/sessions/${session.session_id}`, "GET", undefined, after.credential)).status,
 		).toBe(200);
 		const recreated = await group(app, existing.name);
 		expect(recreated.group_id).not.toBe(existing.group_id);

@@ -34,8 +34,6 @@ import { createAdminClient } from "./admin/index.ts";
 import { adminBaseUrl } from "./auth.ts";
 import { adminRequest } from "./kit.ts";
 
-export { adminToken, setAdminToken } from "./auth.ts";
-
 /** 与管理请求共用已解析的后端地址及动态管理员身份。 */
 export function getAdminClient() {
 	return createAdminClient({ request: adminRequest() });

@@ -47,7 +47,7 @@ async function setup(env: Record<string, string | undefined> = {}) {
 	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
-		ADMIN_TOKEN: "admin-token",
+		FIXTURE_MACHINE: "admin-token",
 		...env,
 	});
 	const services = createKitServices(config, db);
