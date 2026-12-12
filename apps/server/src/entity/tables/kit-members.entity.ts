@@ -34,6 +34,9 @@ export class KitMembersEntity {
 	@Column("text", { nullable: true })
 	declare password_hash: string | null;
 
+	@Column("integer", { default: 1 })
+	declare authorization_version: number;
+
 	@Column("text")
 	declare created_at: string;
 

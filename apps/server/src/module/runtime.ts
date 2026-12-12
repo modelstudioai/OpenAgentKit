@@ -19,6 +19,7 @@ import { TemplateUsageService } from "../service/admin/template-usage.ts";
 import { AdminSessionService } from "../service/shared/admin-session.ts";
 import { AgentAccessService } from "../service/shared/agent-access.ts";
 import { AuditService } from "../service/shared/audit.ts";
+import { captureAuthBaseline } from "../service/shared/auth-baseline.ts";
 import { BrandingService } from "../service/shared/branding.ts";
 import { CatalogService } from "../service/shared/catalog.ts";
 import { CatalogResourceService } from "../service/shared/catalog-resources.ts";
@@ -284,6 +285,7 @@ export async function createManagedRuntime(config: ServerConfig) {
 	if (oidc && (!oidc.issuer || !oidc.clientId || !oidc.audience)) throw new Error("缺少 Keycloak OIDC 配置");
 	const database = await connectDatabase(config);
 	try {
+		await captureAuthBaseline(database, config);
 		const core = createInfrastructure(config, database);
 		const module: DynamicModule = {
 			module: KitRuntimeModule,

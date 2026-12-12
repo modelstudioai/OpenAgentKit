@@ -11,6 +11,9 @@ export class KitMemberSessionsEntity {
 	@Column("text")
 	declare member_id: string;
 
+	@Column("integer", { nullable: true })
+	declare authorization_version: number | null;
+
 	@Column("text")
 	declare created_at: string;
 

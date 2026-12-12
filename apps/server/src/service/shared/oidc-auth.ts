@@ -492,6 +492,7 @@ export class OidcAuthService {
 				member_id: memberId,
 				bound_at: new Date().toISOString(),
 				onboarding_token_hash: null,
+				revoked_at: null,
 			};
 			if (!(await this.db.insertEntityIfAbsent(KitOidcMemberBindingsEntity, binding))) throw bindingConflict();
 			await this.audit.append({ subject: actor, action: "members.oidc.bind", target: memberId });
