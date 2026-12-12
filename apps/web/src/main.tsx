@@ -3,6 +3,7 @@ import { ErrorState } from "@openagentpack/kit-chat-ui";
 import i18n from "i18next";
 import { createRoot } from "react-dom/client";
 import { App } from "./app.tsx";
+import { readyDesktop } from "./features/auth/desktop-session.ts";
 import { ChatUILocaleBridge } from "./i18n/chat-ui-bridge.tsx";
 import { initI18n } from "./i18n/index.ts";
 import { bootstrapFailureMessage, isServerUnreachable } from "./lib/bootstrap-failure.ts";
@@ -55,6 +56,7 @@ let attempt = 0;
 async function openExperience() {
 	const current = ++attempt;
 	try {
+		await readyDesktop();
 		const { controller, config, baseUrl } = await bootstrapClient();
 		if (current !== attempt) {
 			controller.dispose();

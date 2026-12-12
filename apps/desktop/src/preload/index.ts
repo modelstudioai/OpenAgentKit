@@ -1,7 +1,33 @@
-import { contextBridge } from "electron";
+import { contextBridge, ipcRenderer } from "electron";
 
-declare const __KIT_DESKTOP_SERVER_URL__: string;
+function argument(name: string) {
+	const key = `--kit-${name}=`;
+	return process.argv.find((arg) => arg.startsWith(key))?.slice(key.length);
+}
 
-const apiBaseUrl = typeof __KIT_DESKTOP_SERVER_URL__ === "string" ? __KIT_DESKTOP_SERVER_URL__ : "";
-
-contextBridge.exposeInMainWorld("__OPENAGENTPACK_KIT__", { apiBaseUrl });
+// 沙箱 preload 也会随身份源页面重新加载。仅站点顶层文档有专用接口。
+if (process.isMainFrame && ["https:", "http:"].includes(location.protocol) && location.origin === argument("origin")) {
+	const role = argument("role");
+	const transaction = argument("transaction");
+	const ready = (version: number) => ipcRenderer.invoke("kit:ready", version);
+	if (role === "main" || role === "login") {
+		contextBridge.exposeInMainWorld("__OPENAGENTPACK_KIT__", { apiBaseUrl: argument("api") || location.origin });
+		contextBridge.exposeInMainWorld(
+			"kitDesktop",
+			role === "main"
+				? {
+						version: 1,
+						role,
+						ready,
+						openLogin: (provider: unknown) => ipcRenderer.invoke("kit:login", provider),
+						confirm: (ticket: string, identity: unknown) => ipcRenderer.invoke("kit:confirm", ticket, identity),
+					}
+				: {
+						version: 1,
+						role,
+						ready,
+						complete: (identity: unknown) => ipcRenderer.invoke("kit:complete", transaction, identity),
+					},
+		);
+	}
+}

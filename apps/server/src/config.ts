@@ -62,6 +62,8 @@ export interface ServerConfig {
 	pingTimeoutMs: number;
 	/** 对外公开 base url；空串表示「与访问者同源」（反代/壳注入场景） */
 	publicBaseUrl: string;
+	/** 可选的只读员工 Web 构建目录，独立部署 API 时不启用。 */
+	webRoot?: string;
 	/** 单文件上传上限（字节）。超限直接 400，避免把大文件读进内存。 */
 	uploadMaxBytes: number;
 	/** 普通 JSON 请求体上限（字节）；上传路由单独用 uploadMaxBytes。 */
@@ -381,6 +383,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 		...(bailian ? { bailian } : {}),
 		confirmSecret: env.KIT_CONFIRM_SECRET?.trim() || randomBytes(24).toString("hex"),
 		publicBaseUrl: (env.KIT_PUBLIC_BASE_URL ?? "").trim().replace(/\/+$/, ""),
+		webRoot: env.KIT_WEB_ROOT?.trim() ? resolve(env.KIT_WEB_ROOT.trim()) : undefined,
 		adminPrincipals: parseAdminPrincipals(env),
 		evalWorkspaces: parseEvalWorkspaces(env),
 		...(() => {

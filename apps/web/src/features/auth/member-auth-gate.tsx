@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { resolveServerErrorMessage } from "../../i18n/server-error.ts";
 import { MemberLoginForm } from "./member-login-form.tsx";
 import { OidcOnboardingDialog } from "./oidc-onboarding-dialog.tsx";
+import { useDesktopLogin } from "./use-desktop-login.ts";
 
 export interface MemberAccountProps {
 	member: MemberView | null;
@@ -29,8 +30,10 @@ export function MemberAuthGate({
 }) {
 	const { t } = useTranslation("auth");
 	const auth = useMemberAuth(controller);
+	const desktop = useDesktopLogin(controller, auth);
 	// 恢复登录期间不渲染任何 landing：刷新时整页留空，由恢复完成后的首个状态直接接管。
 	if (auth.status === "checking") return null;
+	if (desktop) return <DesktopStatus desktop={desktop} />;
 	if (auth.client && (auth.status === "signed-in" || auth.status === "anonymous")) {
 		if (!auth.chatProvider) return <ErrorState message={t("missingProvider")} />;
 		return (
@@ -59,5 +62,32 @@ export function MemberAuthGate({
 			onOidcLogin={controller.mode === "oidc" ? controller.loginWithOidc : undefined}
 			onRetry={auth.retry}
 		/>
+	);
+}
+
+function DesktopStatus({ desktop }: { desktop: NonNullable<ReturnType<typeof useDesktopLogin>> }) {
+	const { t } = useTranslation("auth");
+	const retry = desktop.phase === "failed" || desktop.phase === "cancelled";
+	return (
+		<main className="flex min-h-screen flex-col items-center justify-center gap-4 p-6">
+			<p role="status">
+				{t(
+					desktop.phase === "failed"
+						? "desktopFailed"
+						: desktop.phase === "cancelled"
+							? "desktopCancelled"
+							: "desktopWaiting",
+				)}
+			</p>
+			{retry && (
+				<button
+					type="button"
+					className="min-h-11 rounded-[var(--kit-radius-sm)] bg-[var(--kit-accent)] px-5 text-[var(--kit-accent-fg)]"
+					onClick={desktop.retry}
+				>
+					{t("desktopRetry")}
+				</button>
+			)}
+		</main>
 	);
 }

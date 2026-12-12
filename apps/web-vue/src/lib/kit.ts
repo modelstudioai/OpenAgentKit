@@ -12,6 +12,7 @@ import {
 	captureConfidentialCallback,
 	createConfidentialKeycloakSession,
 } from "../features/auth/confidential-keycloak-session.ts";
+import { rememberProvider } from "../features/auth/desktop-session.ts";
 import {
 	createKeycloakSession,
 	discardKeycloakCallback,
@@ -24,7 +25,9 @@ import { createExampleChatProvider } from "./chat-backend.ts";
 export async function bootstrapClient(fetchImpl?: typeof fetch) {
 	const callback = captureConfidentialCallback();
 	if (!callback) restoreOidcReturnLocation();
-	const queryApi = new URLSearchParams(window.location.search).get("api") ?? undefined;
+	const queryApi = window.kitDesktop
+		? undefined
+		: (new URLSearchParams(window.location.search).get("api") ?? undefined);
 	const probeBase = normalizeMemberApiBaseUrl(resolveApiBaseUrl(queryApi), window.location.origin);
 	const config = await createExampleClient(
 		createRequest({ baseUrl: probeBase, fetchImpl, mapHttpError: errorFromResponse }),
@@ -51,5 +54,6 @@ export async function bootstrapClient(fetchImpl?: typeof fetch) {
 		createChatProvider: createExampleChatProvider,
 		createClient: createExampleClient,
 	});
+	if (window.kitDesktop) rememberProvider(controller, oidc);
 	return { controller, config, baseUrl };
 }

@@ -107,7 +107,7 @@ flowchart LR
 
 Kit 部署在团队自己的环境中，提供应用界面、身份与运营管理；Agent 的推理和工具执行由百炼承载。
 体验页与管理端可以作为静态资源部署，通过 `/api/config` 注入的 `apiBaseUrl` 连接 Kit Server，
-支持前后端分开部署。桌面壳把体验页静态产物放在本机 `127.0.0.1` 上打开，连接地址在打包时写入。
+支持前后端分开部署。桌面壳打开客户部署的员工 HTTPS 站点，地址在打包时写入。
 服务端、管理端和数据库不进安装包。
 
 | 层次 | 职责 |
@@ -311,7 +311,7 @@ macOS 或 Linux 上，安装依赖后运行 `pnpm start:dev server`。
 `pnpm start` 使用 `.env.production`，不会由引导自动生成。请复制 `.env.example` 为 `.env.production` 后填写。
 打桌面安装包时，窗口连接的服务器地址是仓库根 `.env.production` 里的 `KIT_DESKTOP_SERVER_URL`。
 GitHub 上没有这份文件，发布读取仓库变量 `KIT_DESKTOP_SERVER_URL`。
-没设置时安装包连接 `http://127.0.0.1:8787`，发布继续。根目录 `pnpm build` 不编译桌面壳，编译安装包用 `pnpm build:desktop`。
+生产必须指定员工 HTTPS 页面，留空则构建失败。根目录 `pnpm build` 不编译桌面壳，编译壳使用 `pnpm build:desktop`。见[部署和打包](./docs/desktop-deployment.md)。
 每个变量的含义见 [配置文件说明](./docs/configuration.md)。
 
 | 变量 | 必填 | 说明 |

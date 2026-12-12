@@ -1,5 +1,9 @@
 export default {
 	restoring: "Restoring sign-in state…",
+	desktopWaiting: "Continue in the sign-in window.",
+	desktopFailed: "Could not verify your desktop session. Check your network and account, then try again.",
+	desktopCancelled: "Sign-in was cancelled or timed out.",
+	desktopRetry: "Verify sign-in again",
 	missingProvider: "The demo backend has no chat provider configured",
 	accountAria: "Account: {{name}}",
 	accountInfo: "Account",

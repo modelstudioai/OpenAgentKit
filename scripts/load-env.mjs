@@ -116,6 +116,8 @@ function resolveRepoPaths(root, env, pathApi) {
 	const dataDir = env.KIT_DATA_DIR?.trim();
 	if (!dataDir) env.KIT_DATA_DIR = pathApi.join(root, ".data");
 	else if (!pathApi.isAbsolute(dataDir)) env.KIT_DATA_DIR = pathApi.join(root, dataDir);
+	const webRoot = env.KIT_WEB_ROOT?.trim();
+	if (webRoot && !pathApi.isAbsolute(webRoot)) env.KIT_WEB_ROOT = pathApi.join(root, webRoot);
 	if (env.KIT_EVAL_WORKSPACES) {
 		env.KIT_EVAL_WORKSPACES = env.KIT_EVAL_WORKSPACES.split(",")
 			.map((segment) => segment.trim())

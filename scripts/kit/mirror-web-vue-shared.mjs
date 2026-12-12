@@ -27,6 +27,7 @@ const files = [
 	"src/lib/session-artifacts.ts",
 	"src/i18n/server-error.ts",
 	"src/features/auth/browser-session.ts",
+	"src/features/auth/desktop-session.ts",
 	"src/features/auth/confidential-keycloak-session.ts",
 	"src/features/auth/keycloak-session.ts",
 ];

@@ -30,6 +30,8 @@ export function createBrowserSessionEvents(
 				if (event.isTrusted && document.visibilityState === "visible") activity();
 			};
 			for (const name of ["pointerdown", "keydown", "wheel"]) window.addEventListener(name, interact, listenerOptions);
+			// 桌面窗口由主进程协调交接，避免失焦、恢复焦点或广播抢在显式回读之前切换账号。
+			if (window.kitDesktop) return () => events.abort();
 			window.addEventListener("focus", foreground, listenerOptions);
 			window.addEventListener("pageshow", foreground, listenerOptions);
 			document.addEventListener("visibilitychange", foreground, listenerOptions);

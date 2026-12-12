@@ -1,12 +1,23 @@
 <!doctype html>
 <html lang="zh-CN">
-	<head>
-		<meta charset="UTF-8" />
-		<title>OpenAgentKit</title>
-	</head>
-	<body>
-		<p id="lead">体验页没有打开。此安装包连接的服务器地址在构建时写入，窗口里不能修改。</p>
-		<p id="server"></p>
-		<script type="module" src="./index.ts"></script>
-	</body>
-</html>
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline';">
+<title>OpenAgentKit</title>
+<style>
+:root{color-scheme:light dark;font:16px/1.65 system-ui,sans-serif}
+body{display:grid;place-items:center;min-height:100vh;margin:0}
+main{max-width:32rem;padding:2rem}
+h1{font-size:1.55rem}
+p{opacity:.76;overflow-wrap:anywhere}
+button{border:0;padding:10px 24px;border-radius:10px;font:inherit;color:white;background:#2455c3;cursor:pointer}
+</style>
+</head>
+<body><main>
+<strong>OpenAgentKit</strong>
+<h1>暂时无法打开员工站点</h1>
+<p id="server"></p>
+<p>请检查网络、站点地址和证书。如果站点已更新，请确认桌面版本与站点兼容。企业认证中断后，请从登录窗口重新开始。</p>
+<button id="retry" type="button">重试</button>
+</main><script type="module" src="./index.ts"></script></body></html>

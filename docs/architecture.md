@@ -11,14 +11,13 @@
 | `apps/storybook` | Next.js 静态导出（`out/`） | 构建使用仓库 Node 版本，部署为静态托管 | Fumadocs 文档站与组件预览 |
 | `apps/desktop` | Electron 45 安装包 | Electron 自带的 Node 24 | 只套用户端。打 Release 时从仓库根 `.env.production` 编译服务器地址；GitHub 上改读仓库变量 |
 
-体验页采用 CSR，构建产物可独立静态部署。桌面安装包把这份静态产物放在 `http://127.0.0.1:47321/` 上打开，
-preload 写入构建时的 `KIT_DESKTOP_SERVER_URL`。开发窗口读取仓库根 `.env.development` 的同一键，
-打安装包只读取仓库根 `.env.production`。文件不存在时才接受环境变量。未设置时连接 `http://127.0.0.1:8787`，不回落到另一份文件。
-GitHub 发布没有这份被忽略的生产文件，读取仓库变量 `KIT_DESKTOP_SERVER_URL`。变量为空时安装包连接 `http://127.0.0.1:8787`，发布继续。
-服务端和管理端不进安装包。安装包为 Windows x64 exe、Mac Intel dmg 和 Mac M 系列 dmg。
+体验页采用 CSR，构建产物可独立静态部署。Web 与桌面复用员工站点，可由网关或 `KIT_WEB_ROOT` 托管。
+桌面独立发布。`KIT_DESKTOP_SERVER_URL` 为固定 HTTPS 员工入口，同源 `/api/` 经网关或 Server 提供。
+桌面安装包仅包含窗口、受限 preload 和离线错误页。安装包为 Windows x64 exe、Mac Intel dmg 和 Mac M 系列 dmg。
 服务端和体验页已在跑时，用 `pnpm dev:desktop` 只开窗口。
 macOS 上这条命令会先补齐缺失的 Electron 二进制，再给没有签名的开发用 Electron 做临时 ad-hoc 签名，否则系统会立刻杀掉窗口。
-企业登录的授权和回跳留在发起登录的窗口，授权页可以返回体验页。HTTP 302 回到体验页后结束本轮授权。普通 http(s) 外链交给系统浏览器，其他协议拒绝。PDF 和图片在沙箱窗口里预览。安装包的企业登录回跳和 Web Origin 登记 `http://127.0.0.1:47321`。
+主窗口与独立登录窗口共享站点分区，登录窗完成密码、Keycloak、PAR 和首次绑定。两窗分别回读会话，主进程核对公开标识后再挂载工作区。
+身份源页面无原生桥，不注入脚本。仅普通外链可交给系统浏览器。预览使用受限沙箱。具体规则见[桌面部署](./desktop-deployment.md)。
 一起启动用 `pnpm start:dev server web desktop`。根目录 `pnpm build` 不编译桌面壳，编译桌面壳用
 `pnpm build:desktop`。决定见 ADR-0033。
 

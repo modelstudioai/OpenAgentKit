@@ -101,10 +101,16 @@ async function login(page: Page, username: string, value = password): Promise<Re
 	return response;
 }
 
+async function openAccountMenu(page: Page) {
+	const account = page.getByTestId("sidebar-user-trigger");
+	if (await account.isVisible()) await account.hover();
+	else await page.getByRole("button", { name: "设置", exact: true }).click();
+}
+
 async function logout(page: Page): Promise<void> {
 	const response = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/logout", "POST"));
-	// 设置菜单在全局侧栏页脚：齿轮打开后从菜单退出，不再依赖具体视图。
-	await page.getByRole("button", { name: "设置", exact: true }).click();
+	// 设置菜单在全局侧栏页脚：账号打开后从菜单退出，不再依赖具体视图。
+	await openAccountMenu(page);
 	await page.getByRole("menuitem", { name: "退出登录", exact: true }).click();
 	expect((await response).status()).toBe(204);
 	await expect(page.getByRole("heading", { name: "成员登录", exact: true })).toBeVisible();
@@ -330,14 +336,14 @@ test("新任务与用量页的侧栏设置菜单可直接退出，登录态在�
 	const username = `login-shell-${suffix}`;
 	const displayName = "外壳退出回归成员";
 	await createMember(request, username, displayName);
-	// 空广场深链：登录后落新任务页，退出入口在侧栏页脚齿轮菜单，不依赖先进入聊天。
+	// 空广场深链：登录后落新任务页，退出入口在侧栏页脚账号菜单，不依赖先进入聊天。
 	await page.goto(experienceUrl());
 	await expect(page.getByRole("heading", { name: "成员登录", exact: true })).toBeVisible();
 	expect((await login(page, username)).ok()).toBe(true);
 	await expect(page.getByTestId("agent-selector-trigger")).toBeVisible();
-	// 页脚常驻展示用户名：齿轮打开设置菜单，退出入口在菜单内。
+	// 页脚常驻展示用户名：账号打开设置菜单，退出入口在菜单内。
 	await expect(page.getByText(displayName, { exact: true })).toBeVisible();
-	await page.getByRole("button", { name: "设置", exact: true }).click();
+	await openAccountMenu(page);
 	const plazaLogout = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/logout", "POST"));
 	await page.getByRole("menuitem", { name: "退出登录", exact: true }).click();
 	expect((await plazaLogout).status()).toBe(204);
@@ -347,7 +353,7 @@ test("新任务与用量页的侧栏设置菜单可直接退出，登录态在�
 	expect((await login(page, username)).ok()).toBe(true);
 	await readUsage(page);
 	await expect(page.getByText(displayName, { exact: true })).toBeVisible();
-	await page.getByRole("button", { name: "设置", exact: true }).click();
+	await openAccountMenu(page);
 	const usageLogout = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/logout", "POST"));
 	await page.getByRole("menuitem", { name: "退出登录", exact: true }).click();
 	expect((await usageLogout).status()).toBe(204);
