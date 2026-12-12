@@ -166,14 +166,14 @@ for (const choice of ["bind", "skip"] as const) {
 			await dialog.getByRole("button", { name: "跳过", exact: true }).click();
 			if (desktopViewport) await page.setViewportSize(desktopViewport);
 		}
-		const account = page.getByRole("button", { name: choice === "bind" ? "账号：原 Kit 成员" : "账号：新 Kit 成员" });
+		const account = page.getByRole("button", { name: choice === "bind" ? "原 Kit 成员" : "新 Kit 成员", exact: true });
 		await expect(account).toBeVisible();
 		const redirects = authorizations();
 		await page.reload();
 		await expect(account).toBeVisible();
 		expect(authorizations()).toBe(redirects);
-		await account.click();
-		await page.getByRole("button", { name: "退出登录", exact: true }).click();
+		await account.hover();
+		await page.getByRole("menuitem", { name: "退出登录", exact: true }).click();
 		await sso.click();
 		await expect(account).toBeVisible();
 		await expect(dialog).toHaveCount(0);

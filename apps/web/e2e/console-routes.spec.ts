@@ -161,7 +161,7 @@ test("成员创建与成员用量可刷新，并保持正确父导航", async ({
 	await expect(page.getByRole("heading", { name: "创建用户", exact: true })).toBeVisible();
 });
 
-test("浏览器返回遵守未发布资源退出确认，取消保留 URL 与草稿，确认后清理", async ({ page, request }) => {
+test("浏览器返回遵守未发布资源退出确认，取消保留 URL 与草稿，确认后清理", async ({ page }) => {
 	await login(page);
 	await page.getByTestId("template-create-tab").click();
 	await page.getByRole("button", { name: "从零开始创建", exact: true }).click();
@@ -174,6 +174,20 @@ test("浏览器返回遵守未发布资源退出确认，取消保留 URL 与草
 	await confirmTemplateAgentSelection(page);
 	await page.getByRole("textbox", { name: "环境名称", exact: true }).fill(`kit-e2e-route-env-${Date.now()}`);
 	const draft = await saveInlineDraft(page);
+	await expect(page.getByRole("dialog", { name: "确认发布", exact: true })).toHaveCount(0);
+	const identity = await page.request.get(`${api}/api/admin/identity`, {
+		headers: { "x-kit-session": "cookie", origin },
+	});
+	expect(identity.status()).toBe(200);
+	const ownerHeaders = {
+		"x-kit-session": "cookie",
+		"x-kit-session-id": (await identity.json()).data.session_id,
+		origin,
+	};
+	const draftStatus = async () =>
+		(await page.request.get(`${api}/api/admin/resource-drafts/${draft.draft_id}`, { headers: ownerHeaders })).status();
+	// 取消发布后等待服务端释放草稿，再触发浏览器导航。
+	await expect(page.getByTestId("template-list-tab")).toBeEnabled();
 	await page.evaluate(() => history.back());
 	const confirmation = page.getByRole("alertdialog", { name: "确认退出", exact: true });
 	await expect(confirmation).toBeVisible();
@@ -184,13 +198,11 @@ test("浏览器返回遵守未发布资源退出确认，取消保留 URL 与草
 			.getByRole("region", { name: "展示配置", exact: true })
 			.getByRole("textbox", { name: "智能体名称", exact: true }),
 	).toHaveValue("保留我的草稿");
-	expect((await request.get(`${api}/api/admin/resource-drafts/${draft.draft_id}`, { headers })).status()).toBe(200);
+	expect(await draftStatus()).toBe(200);
 	await page.evaluate(() => history.back());
 	await confirmation.getByRole("button", { name: "确认退出", exact: true }).click();
 	await pathIs(page, "/templates");
-	await expect
-		.poll(async () => (await request.get(`${api}/api/admin/resource-drafts/${draft.draft_id}`, { headers })).status())
-		.toBe(404);
+	await expect.poll(async () => await draftStatus()).toBe(404);
 	await page.evaluate(() => history.forward());
 	await pathIs(page, "/templates/new");
 	await page.getByRole("button", { name: "从零开始创建", exact: true }).click();
