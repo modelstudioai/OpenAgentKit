@@ -35,16 +35,7 @@ describe("消息展示", () => {
 		const html = renderToStaticMarkup(<MessageList messages={messages} empty={<p>开始对话</p>} />);
 		expect(html).toContain("**原文** &lt;script&gt;示例&lt;/script&gt;");
 		expect(html).toMatch(/<strong\b[^>]*>回答正文<\/strong>/);
-		for (const content of [
-			"发送失败",
-			"思考过程",
-			"先查看资料",
-			"search",
-			"问题",
-			"结果",
-			"报告.md",
-			"整理完成",
-		])
+		for (const content of ["发送失败", "思考过程", "先查看资料", "search", "问题", "结果", "报告.md", "整理完成"])
 			expect(html).toContain(content);
 		expect(html).not.toContain("开始对话");
 		expect(html).not.toContain("发送中…");
@@ -93,7 +84,6 @@ describe("消息展示", () => {
 		const fallback = renderToStaticMarkup(<MessageList messages={messages} />);
 		expect(fallback.indexOf("bg-[var(--kit-user-bubble)]")).toBeLessThan(fallback.indexOf("lerna.json"));
 	});
-
 
 	// 发送中的乐观气泡不再渲染状态行，也不能留下 workspace 布局的 mb-2 占位。
 	it("pending 用户消息不渲染发送状态占位", () => {

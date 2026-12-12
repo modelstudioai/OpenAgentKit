@@ -285,6 +285,89 @@ function sessionAccessFallback(shell: Omit<ComponentProps<typeof ExperienceLayou
 	);
 }
 
+function useCatalogLoading(agentsLoading: boolean, agentsLoaded: boolean, agentsError: string | null, count: number) {
+	// 目录首轮请求尚未发出（query 初始 loading=false）也按加载处理，避免首帧误判「暂无可用 Agent」。
+	const [agentsRequested, setAgentsRequested] = useState(false);
+	useEffect(() => {
+		if (agentsLoading || agentsError || count > 0) setAgentsRequested(true);
+	}, [agentsLoading, agentsError, count]);
+	// 首轮之外的目录刷新（窗口聚焦等）不再触发整页骨架，已有空/就绪状态保持不变。
+	return (agentsLoading && !agentsLoaded) || (!agentsRequested && !agentsError && count === 0);
+}
+function chatAccessPending(
+	shellProps: Omit<ComponentProps<typeof ExperienceLayout>, "children">,
+	revoked: boolean,
+	detailError: string | null | undefined,
+	unavailable: string,
+) {
+	if (revoked || detailError)
+		return sessionAccessFallback(shellProps, revoked ? unavailable : (detailError ?? unavailable));
+	// 权限详情未回：先出会话骨架（与历史回放同形），不再闪整页「加载中」。
+	return (
+		<ExperienceLayout {...shellProps}>
+			<ChatAreaSkeleton />
+		</ExperienceLayout>
+	);
+}
+function ChatWelcome({
+	sessionLoading,
+	agent,
+	agentAvatar,
+	readOnly,
+	suggestedPrompts,
+	disabled,
+	sendViaComposer,
+}: {
+	sessionLoading: boolean;
+	agent: AgentSummary | null;
+	agentAvatar: string | undefined;
+	readOnly: boolean;
+	suggestedPrompts: string[];
+	disabled: boolean;
+	sendViaComposer: (text: string) => Promise<boolean>;
+}) {
+	const { t } = useTranslation("chat");
+	if (sessionLoading) return <MessageListSkeleton />;
+	if (!agent) return <EmptyState title={t("access.emptyHistory")} />;
+	return (
+		/* 空态渲染在 MessageList 已居中的阅读列内：此处不再加水平内缩与列宽，
+		 * 否则开场白比消息内容多缩进一档，首条消息出现时会横跳。 */
+		<div className="flex min-w-0 flex-1 items-center justify-center py-6">
+			<div className="w-full min-w-0">
+				<EmptyState
+					icon={<img src={agentAvatar} alt="" aria-hidden="true" className="size-14 rounded-2xl object-contain" />}
+					title={agent.opening_remarks ?? t("emptyChat.chatWith", { name: agent.display_name })}
+					hint={readOnly || suggestedPrompts.length === 0 ? undefined : t("emptyChat.hint")}
+				/>
+				{!readOnly && (
+					<Prompts
+						className="w-full"
+						wrap
+						items={suggestedPrompts.map((prompt) => ({
+							key: prompt,
+							label: prompt,
+							disabled: disabled,
+						}))}
+						onItemClick={({ data }) => void sendViaComposer(data.key)}
+						classNames={{ list: "justify-center" }}
+					/>
+				)}
+			</div>
+		</div>
+	);
+}
+
+function chatApprovalGroup(chat: UseChatResult, readOnly: boolean) {
+	return !readOnly && chat.approvals.length > 0 ? (
+		<ToolApprovalGroup
+			approvals={chat.approvals}
+			onDecision={chat.submitApproval}
+			onRefresh={chat.refreshApprovals}
+			onStop={() => void chat.stop()}
+		/>
+	) : null;
+}
+
 /** 对话视图：组合会话、附件、审批与配额状态；路由态、全局目录与目录动作由 Shell 注入。 */
 function ChatView({
 	chatProvider,
@@ -347,13 +430,7 @@ function ChatView({
 		agentsLoading,
 		reloadAgents,
 	);
-	// 目录首轮请求尚未发出（query 初始 loading=false）也按加载处理，避免首帧误判「暂无可用 Agent」。
-	const [agentsRequested, setAgentsRequested] = useState(false);
-	useEffect(() => {
-		if (agentsLoading || agentsError || agents.length > 0) setAgentsRequested(true);
-	}, [agentsLoading, agentsError, agents.length]);
-	// 首轮之外的目录刷新（窗口聚焦等）不再触发整页骨架，已有空/就绪状态保持不变。
-	const catalogLoading = (agentsLoading && !agentsLoaded) || (!agentsRequested && !agentsError && agents.length === 0);
+	const catalogLoading = useCatalogLoading(agentsLoading, agentsLoaded, agentsError, agents.length);
 	// 会话访问：详情 / 历史只读 / 权限撤销由 hook 统一裁定；发送与审批只在 canExecute 时可用。
 	const {
 		chat,
@@ -588,20 +665,8 @@ function ChatView({
 		onRetry: reloadAgents,
 		delisted: t("layout:errors.agentDelisted"),
 	});
-	// 会话权限被撤销：整页空态，避免把不可读内容渲染成新会话欢迎页。
-	if (sessionId && !readableSessionId) {
-		if (revoked || detailError)
-			return sessionAccessFallback(
-				shellProps,
-				revoked ? t("access.unavailable") : (detailError ?? t("access.unavailable")),
-			);
-		// 权限详情未回：先出会话骨架（与历史回放同形），不再闪整页「加载中」。
-		return (
-			<ExperienceLayout {...shellProps}>
-				<ChatAreaSkeleton />
-			</ExperienceLayout>
-		);
-	}
+	if (sessionId && !readableSessionId)
+		return chatAccessPending(shellProps, revoked, detailError, t("access.unavailable"));
 	// 没有可用 Agent：与新建任务页同构（问候 + Sender 都在），仅提示文案不同。
 	if (!sessionId && gate === "empty")
 		return (
@@ -630,6 +695,32 @@ function ChatView({
 	});
 
 	const { activeStatus, staleStatusId } = sidebarStatus(chat, sessionId, completedSessionId);
+	function renderSender() {
+		return readOnly ? (
+			<p role="status" className="px-4 py-3 text-center text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
+				{t(historyOnly ? "access.historyOnly" : "access.readOnly")}
+			</p>
+		) : (
+			<ExperienceSender
+				key={draftScope}
+				items={attachmentItems}
+				skills={senderSkills}
+				mcpServers={senderMcpServers}
+				turnRunning={chat.turnRunning}
+				sending={delivering}
+				canSend={sessionId === null || chat.canSend}
+				disabled={agent === null || pendingFiles.length > 0 || quotaError !== null}
+				processing={scanningFiles}
+				onPickFile={(accept) => void pickFiles(accept)}
+				onDrop={(files) => void upload(files)}
+				onRemove={removeStagedFile}
+				value={draft}
+				onValueChange={setDraft}
+				onSend={sendDraft}
+				onStop={() => void chat.stop()}
+			/>
+		);
+	}
 
 	return (
 		<ExperienceLayout
@@ -679,89 +770,24 @@ function ChatView({
 								/>
 							) : null
 						}
-						approvals={
-							!readOnly && chat.approvals.length > 0 ? (
-								<ToolApprovalGroup
-									approvals={chat.approvals}
-									onDecision={chat.submitApproval}
-									onRefresh={chat.refreshApprovals}
-									onStop={() => void chat.stop()}
-								/>
-							) : null
-						}
+						approvals={chatApprovalGroup(chat, readOnly)}
 						scrollKey={sessionId}
 						onArtifactOpen={(fileId, contentType) => void openArtifact(fileId, contentType)}
 						onArtifactDownload={(id) => void downloadArtifact(id)}
 						onCopy={async (text) => {
 							if (!(await host.copyText?.(text))) throw new Error(t("errors.copyFailed"));
 						}}
-						sender={
-							readOnly ? (
-								<p
-									role="status"
-									className="px-4 py-3 text-center text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]"
-								>
-									{t(historyOnly ? "access.historyOnly" : "access.readOnly")}
-								</p>
-							) : (
-								<ExperienceSender
-									key={draftScope}
-									items={attachmentItems}
-									skills={senderSkills}
-									mcpServers={senderMcpServers}
-									turnRunning={chat.turnRunning}
-									sending={delivering}
-									canSend={sessionId === null || chat.canSend}
-									disabled={agent === null || pendingFiles.length > 0 || quotaError !== null}
-									processing={scanningFiles}
-									onPickFile={(accept) => void pickFiles(accept)}
-									onDrop={(files) => void upload(files)}
-									onRemove={removeStagedFile}
-									value={draft}
-									onValueChange={setDraft}
-									onSend={sendDraft}
-									onStop={() => void chat.stop()}
-								/>
-							)
-						}
+						sender={renderSender()}
 						empty={
-							sessionLoading ? (
-								<MessageListSkeleton />
-							) : agent === null ? (
-								<EmptyState title={t("access.emptyHistory")} />
-							) : (
-								/* 空态渲染在 MessageList 已居中的阅读列内：此处不再加水平内缩与列宽，
-								 * 否则开场白比消息内容多缩进一档，首条消息出现时会横跳。 */
-								<div className="flex min-w-0 flex-1 items-center justify-center py-6">
-									<div className="w-full min-w-0">
-										<EmptyState
-											icon={
-												<img
-													src={agentAvatar}
-													alt=""
-													aria-hidden="true"
-													className="size-14 rounded-2xl object-contain"
-												/>
-											}
-											title={agent.opening_remarks ?? t("emptyChat.chatWith", { name: agent.display_name })}
-											hint={readOnly || suggestedPrompts.length === 0 ? undefined : t("emptyChat.hint")}
-										/>
-										{!readOnly && (
-											<Prompts
-												className="w-full"
-												wrap
-												items={suggestedPrompts.map((prompt) => ({
-													key: prompt,
-													label: prompt,
-													disabled: quotaError !== null || scanningFiles,
-												}))}
-												onItemClick={({ data }) => void sendViaComposer(data.key)}
-												classNames={{ list: "justify-center" }}
-											/>
-										)}
-									</div>
-								</div>
-							)
+							<ChatWelcome
+								sessionLoading={sessionLoading}
+								agent={agent}
+								agentAvatar={agentAvatar}
+								readOnly={readOnly}
+								suggestedPrompts={suggestedPrompts}
+								disabled={quotaError !== null || scanningFiles}
+								sendViaComposer={sendViaComposer}
+							/>
 						}
 					/>
 				</PreviewSplit>

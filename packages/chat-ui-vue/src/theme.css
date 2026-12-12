@@ -52,11 +52,35 @@
 	--kit-shadow: 0 8px 28px rgb(16 19 34 / 8%);
 	/* 搜索弹窗悬浮阴影（设计稿 252:29829 渲染态三层逐值取色 #363649）。 */
 	--kit-shadow-modal: 0 12px 32px rgb(54 54 73 / 12%), 0 12px 60px rgb(54 54 73 / 8%), 0 0 1px rgb(54 54 73 / 4%);
+	/* 右上角错误通知卡阴影（bailian-web Notification token boxShadow 逐值取色）。 */
+	--kit-shadow-notification: 0 2px 20px -4px rgb(0 0 0 / 10%);
 	/* Tooltip 深色气泡（设计稿 53-6699 ItemTip 定稿，2026-12-02 拍板组件化）：黑底白字，
 	   不随主题与外观翻转；暗色下近黑气泡靠亮字与阴影保持可读。 */
 	--kit-tooltip-bg: #1f1f27;
 	--kit-tooltip-fg: #ffffff;
 	--kit-tooltip-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+	/* 附件卡与上传扫光（bailian-web BailianBox AttachmentFileCard / UploadProgress token
+	   逐值取色）：卡 68 高 16 圆角；删除钮用 colorBgMask 黑 30%，失败重试悬停黑 60%；
+	   扫光层 = 暖色渐变叠米白底，168deg 白色光带按 --kit-animate-sheen 划过。 */
+	--kit-radius-card: 16px;
+	--kit-mask: rgb(0 0 0 / 30%);
+	--kit-mask-strong: rgb(0 0 0 / 60%);
+	/* 扫光 = 米白底（-base，进 background-color）+ 暖色渐变（-sheen，进 background-image）。
+	   拆两层而不是一个混合 shorthand：组件经 bg-[image:...] 写入 background-image，
+	   渐变叠在米白之上，等价于 bailian 的 background: 渐变 底色 简写。 */
+	--kit-upload-sheen: linear-gradient(
+		115deg,
+		rgb(244 210 189 / 80%) 0%,
+		rgb(249 239 216 / 80%) 50%,
+		rgb(231 214 219 / 80%) 100%
+	);
+	--kit-upload-sheen-base: rgb(248 246 241 / 92%);
+	--kit-sheen-band: linear-gradient(
+		168deg,
+		rgb(255 255 255 / 0%) 35%,
+		rgb(255 255 255 / 60%) 50%,
+		rgb(255 255 255 / 0%) 65%
+	);
 	/* 悬浮信息面板的向上投影：只往图片方向散，避免向下投影被卡片圆角裁成底部灰带。 */
 	--kit-shadow-float: 0 -10px 30px rgb(16 19 34 / 8%);
 	/* 语义补充：默认沿用既有外观，员工端可单独覆盖。 */
@@ -345,6 +369,9 @@
 	--kit-animate-panel-in: kit-panel-in var(--kit-duration-base) var(--kit-ease-out) both;
 	--kit-animate-expand: kit-expand var(--kit-duration-fast) var(--kit-ease-out) both;
 	--kit-animate-skeleton: kit-skeleton-sweep var(--kit-skeleton-period) linear infinite;
+	/* 附件上传扫光（bailian-web UploadProgress 3.2s 光带）与移除退场（220ms 收窄淡出）。 */
+	--kit-animate-sheen: kit-sheen-sweep 3.2s linear infinite;
+	--kit-animate-attachment-out: kit-attachment-out 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 	/* 骨架屏扫光周期：比常规过渡长，扫光是持续状态不是完成反馈。 */
 	--kit-skeleton-period: 1.4s;
 	/* 执行中流光周期：高亮带只在周期约四分之一时段划过，需要比骨架屏更慢才不显急促。 */
@@ -460,6 +487,25 @@
 	}
 	to {
 		background-position: -200% 50%;
+	}
+}
+/* 附件上传扫光光带与卡片移除退场（消费 --kit-animate-sheen / --kit-animate-attachment-out）。 */
+@keyframes kit-sheen-sweep {
+	from {
+		transform: translateX(-130%);
+	}
+	to {
+		transform: translateX(230%);
+	}
+}
+@keyframes kit-attachment-out {
+	to {
+		width: 0;
+		min-width: 0;
+		padding-inline: 0;
+		border-width: 0;
+		opacity: 0;
+		transform: scale(0.92);
 	}
 }
 
@@ -646,6 +692,8 @@
 		--kit-animate-panel-in: none;
 		--kit-animate-expand: none;
 		--kit-animate-skeleton: none;
+		--kit-animate-sheen: none;
+		--kit-animate-attachment-out: none;
 	}
 	.kit-collapse::details-content {
 		transition: none;

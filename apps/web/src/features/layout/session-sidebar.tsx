@@ -13,6 +13,7 @@ import {
 	DownloadIcon,
 	EditIcon,
 	MenuItem,
+	message,
 	PromptDialog,
 	SearchIcon,
 	SessionSidebar as SessionDirectory,
@@ -23,7 +24,6 @@ import {
 	SettingsIcon,
 	Tooltip,
 	WorldIcon,
-	message,
 } from "@openagentpack/kit-chat-ui";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
