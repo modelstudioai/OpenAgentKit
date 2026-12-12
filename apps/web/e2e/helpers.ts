@@ -23,13 +23,18 @@ export async function submitConsoleLogin(page: Page, _legacyToken = ADMIN_TOKEN)
 }
 
 export async function mockAdminIdentityUnavailable(page: Page): Promise<void> {
-	await legacyConsoleConfig(page);
-	await page.route("**/api/admin/identity", (route) =>
-		route.fulfill({
+	// 正常执行启动恢复和登录后的身份回读，只让随后业务页面的身份核对不可用。
+	let verified = false;
+	await page.route("**/api/admin/identity", (route) => {
+		if (!verified) {
+			if (route.request().headers()["x-kit-session-id"]) verified = true;
+			return route.continue();
+		}
+		return route.fulfill({
 			status: 502,
 			json: { error: { code: "provider_error", message: "暂时无法确认管理员身份", retryable: true } },
-		}),
-	);
+		});
+	});
 }
 
 /** 管理端桌面导航常驻；手机先展开左侧菜单，重复调用保留已打开的抽屉。 */
