@@ -33,6 +33,8 @@ export default {
 		username: "Username",
 		email: "Email",
 		authMethod: "Auth method",
+		authBoth: "Password and SSO",
+		disabled: "Disabled",
 		authLocal: "Local account",
 		authOidc: "SSO only",
 		accountStatus: "Status",

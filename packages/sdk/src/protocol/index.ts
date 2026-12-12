@@ -188,9 +188,12 @@ export {
 	type KitRuntimeConfig,
 	KitRuntimeConfigSchema,
 	KitServerAuthConfigSchema,
+	type LoginCapabilities,
+	LoginCapabilitiesSchema,
 	type OidcClientConfig,
 	PROTOCOL_VERSION,
 	PROTOCOL_VERSION_HEADER,
+	readLoginCapabilities,
 } from "./config.ts";
 export * from "./debug.ts";
 export {

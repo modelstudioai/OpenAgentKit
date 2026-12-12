@@ -3,6 +3,7 @@ import {
 	AdminAuthConfigSchema,
 	BRANDING_LOGO_PATH,
 	KitServerAuthConfigSchema,
+	LoginCapabilitiesSchema,
 	PROTOCOL_VERSION,
 } from "@openagentkit/sdk/protocol";
 import type { ServerConfig } from "../config.ts";
@@ -42,6 +43,7 @@ const getApiConfigRoute = defineRoute({
 							gateway: z.enum(["sdk", "mock"]),
 							auth: KitServerAuthConfigSchema,
 							adminAuth: AdminAuthConfigSchema.optional(),
+							login: LoginCapabilitiesSchema.optional(),
 							capabilities: z.object({
 								streaming: z.boolean(),
 								fileUpload: z.boolean(),

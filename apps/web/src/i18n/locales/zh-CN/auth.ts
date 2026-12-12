@@ -11,6 +11,7 @@ export default {
 	defaultUser: "默认用户",
 	logout: "退出登录",
 	heading: "成员登录",
+	noLogin: "当前站点未开放员工登录，请联系管理员。",
 	intro: "使用管理员为你创建的用户名和密码登录。",
 	dualIntro: "使用 Kit 账号密码或企业账号登录。",
 	passwordSubmit: "密码登录",

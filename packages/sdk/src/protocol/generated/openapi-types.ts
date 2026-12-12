@@ -73,13 +73,11 @@ export interface paths {
                                 auth: {
                                     /** @enum {string} */
                                     mode: "member";
-                                    /** @enum {boolean} */
-                                    passwordLogin: true;
+                                    passwordLogin: boolean;
                                 } | {
                                     /** @enum {string} */
                                     mode: "oidc";
-                                    /** @enum {boolean} */
-                                    passwordLogin: true;
+                                    passwordLogin: boolean;
                                     oidc: {
                                         /** Format: uri */
                                         issuer: string;
@@ -95,6 +93,16 @@ export interface paths {
                                     mode: "oidc";
                                     /** Format: uri */
                                     redirectUri: string;
+                                };
+                                login?: {
+                                    member: {
+                                        passwordLogin: boolean;
+                                        oidcLogin: boolean;
+                                    };
+                                    admin: {
+                                        passwordLogin: boolean;
+                                        oidcLogin: boolean;
+                                    };
                                 };
                                 capabilities: {
                                     streaming: boolean;
@@ -4421,13 +4429,17 @@ export interface paths {
                                     display_name: string;
                                     email?: string;
                                     /** @enum {string} */
-                                    auth_type: "local" | "oidc";
+                                    auth_type?: "local" | "oidc";
+                                    has_password?: boolean;
+                                    oidc_bound?: boolean;
                                     /** @enum {string} */
-                                    status: "active";
+                                    status: "active" | "disabled";
                                     created_at: string;
                                     updated_at: string;
                                 };
                             } | {
+                                /** @enum {string} */
+                                login_method?: "password" | "oidc";
                                 identity: {
                                     subjectId: string;
                                     displayName?: string;
@@ -4482,9 +4494,11 @@ export interface paths {
                                     display_name: string;
                                     email?: string;
                                     /** @enum {string} */
-                                    auth_type: "local" | "oidc";
+                                    auth_type?: "local" | "oidc";
+                                    has_password?: boolean;
+                                    oidc_bound?: boolean;
                                     /** @enum {string} */
-                                    status: "active";
+                                    status: "active" | "disabled";
                                     created_at: string;
                                     updated_at: string;
                                 };
@@ -4574,6 +4588,8 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: {
+                                /** @enum {string} */
+                                login_method?: "password" | "oidc";
                                 identity: {
                                     subjectId: string;
                                     displayName?: string;
@@ -4628,9 +4644,11 @@ export interface paths {
                                     display_name: string;
                                     email?: string;
                                     /** @enum {string} */
-                                    auth_type: "local" | "oidc";
+                                    auth_type?: "local" | "oidc";
+                                    has_password?: boolean;
+                                    oidc_bound?: boolean;
                                     /** @enum {string} */
-                                    status: "active";
+                                    status: "active" | "disabled";
                                     created_at: string;
                                     updated_at: string;
                                 };
@@ -10204,17 +10222,18 @@ export interface paths {
                                 display_name: string;
                                 email?: string;
                                 /** @enum {string} */
-                                auth_type: "local" | "oidc";
+                                auth_type?: "local" | "oidc";
+                                has_password?: boolean;
+                                /** @description 是否已绑定当前 Keycloak Realm，未配置 Realm 时省略 */
+                                oidc_bound?: boolean;
                                 /** @enum {string} */
-                                status: "active";
+                                status: "active" | "disabled";
                                 created_at: string;
                                 updated_at: string;
                                 groups: {
                                     group_id: string;
                                     name: string;
                                 }[];
-                                /** @description 是否已绑定当前 Keycloak Realm，未配置 Realm 时省略 */
-                                oidc_bound?: boolean;
                             }[];
                             next_page_token?: string;
                         };
@@ -10314,7 +10333,7 @@ export interface paths {
                         /** Format: email */
                         email?: string;
                         /** @enum {string} */
-                        auth_type: "local";
+                        auth_type?: "local";
                         oidc_binding?: {
                             sub: string;
                         };
@@ -10328,7 +10347,7 @@ export interface paths {
                         /** Format: email */
                         email?: string;
                         /** @enum {string} */
-                        auth_type: "local";
+                        auth_type?: "local";
                         oidc_binding?: {
                             sub: string;
                         };
@@ -10394,9 +10413,11 @@ export interface paths {
                                     display_name: string;
                                     email?: string;
                                     /** @enum {string} */
-                                    auth_type: "local" | "oidc";
+                                    auth_type?: "local" | "oidc";
+                                    has_password?: boolean;
+                                    oidc_bound?: boolean;
                                     /** @enum {string} */
-                                    status: "active";
+                                    status: "active" | "disabled";
                                     created_at: string;
                                     updated_at: string;
                                 };
@@ -10567,9 +10588,11 @@ export interface paths {
                                 display_name: string;
                                 email?: string;
                                 /** @enum {string} */
-                                auth_type: "local" | "oidc";
+                                auth_type?: "local" | "oidc";
+                                has_password?: boolean;
+                                oidc_bound?: boolean;
                                 /** @enum {string} */
-                                status: "active";
+                                status: "active" | "disabled";
                                 created_at: string;
                                 updated_at: string;
                             };
@@ -12178,9 +12201,11 @@ export interface paths {
                                 display_name: string;
                                 email?: string;
                                 /** @enum {string} */
-                                auth_type: "local" | "oidc";
+                                auth_type?: "local" | "oidc";
+                                has_password?: boolean;
+                                oidc_bound?: boolean;
                                 /** @enum {string} */
-                                status: "active";
+                                status: "active" | "disabled";
                                 created_at: string;
                                 updated_at: string;
                                 is_member: boolean;
@@ -19878,6 +19903,9 @@ export interface paths {
                                 /** @enum {string} */
                                 role: "admin";
                                 subject: string;
+                                /** @enum {string} */
+                                login_method?: "password" | "oidc";
+                                member_id?: string;
                                 session_id: string;
                                 /** Format: date-time */
                                 expires_at: string;
@@ -22057,6 +22085,8 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: {
+                                /** @enum {string} */
+                                login_method?: "password" | "oidc";
                                 identity: {
                                     subjectId: string;
                                     displayName?: string;
@@ -22111,15 +22141,19 @@ export interface paths {
                                     display_name: string;
                                     email?: string;
                                     /** @enum {string} */
-                                    auth_type: "local" | "oidc";
+                                    auth_type?: "local" | "oidc";
+                                    has_password?: boolean;
+                                    oidc_bound?: boolean;
                                     /** @enum {string} */
-                                    status: "active";
+                                    status: "active" | "disabled";
                                     created_at: string;
                                     updated_at: string;
                                 };
                                 expires_at: string;
                                 session_id: string;
                             } | {
+                                /** @enum {string} */
+                                login_method?: "password" | "oidc";
                                 identity: {
                                     subjectId: string;
                                     displayName?: string;
@@ -22174,9 +22208,11 @@ export interface paths {
                                     display_name: string;
                                     email?: string;
                                     /** @enum {string} */
-                                    auth_type: "local" | "oidc";
+                                    auth_type?: "local" | "oidc";
+                                    has_password?: boolean;
+                                    oidc_bound?: boolean;
                                     /** @enum {string} */
-                                    status: "active";
+                                    status: "active" | "disabled";
                                     created_at: string;
                                     updated_at: string;
                                 };
@@ -22327,13 +22363,17 @@ export interface paths {
                                     display_name: string;
                                     email?: string;
                                     /** @enum {string} */
-                                    auth_type: "local" | "oidc";
+                                    auth_type?: "local" | "oidc";
+                                    has_password?: boolean;
+                                    oidc_bound?: boolean;
                                     /** @enum {string} */
-                                    status: "active";
+                                    status: "active" | "disabled";
                                     created_at: string;
                                     updated_at: string;
                                 };
                             } | {
+                                /** @enum {string} */
+                                login_method?: "password" | "oidc";
                                 identity: {
                                     subjectId: string;
                                     displayName?: string;
@@ -22388,9 +22428,11 @@ export interface paths {
                                     display_name: string;
                                     email?: string;
                                     /** @enum {string} */
-                                    auth_type: "local" | "oidc";
+                                    auth_type?: "local" | "oidc";
+                                    has_password?: boolean;
+                                    oidc_bound?: boolean;
                                     /** @enum {string} */
-                                    status: "active";
+                                    status: "active" | "disabled";
                                     created_at: string;
                                     updated_at: string;
                                 };
@@ -22482,6 +22524,8 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: {
+                                /** @enum {string} */
+                                login_method?: "password" | "oidc";
                                 identity: {
                                     subjectId: string;
                                     displayName?: string;
@@ -22536,9 +22580,11 @@ export interface paths {
                                     display_name: string;
                                     email?: string;
                                     /** @enum {string} */
-                                    auth_type: "local" | "oidc";
+                                    auth_type?: "local" | "oidc";
+                                    has_password?: boolean;
+                                    oidc_bound?: boolean;
                                     /** @enum {string} */
-                                    status: "active";
+                                    status: "active" | "disabled";
                                     created_at: string;
                                     updated_at: string;
                                 };
@@ -22736,6 +22782,8 @@ export interface paths {
                                 /** @enum {string} */
                                 status: "authenticated";
                                 session: {
+                                    /** @enum {string} */
+                                    login_method?: "password" | "oidc";
                                     identity: {
                                         subjectId: string;
                                         displayName?: string;
@@ -22790,9 +22838,11 @@ export interface paths {
                                         display_name: string;
                                         email?: string;
                                         /** @enum {string} */
-                                        auth_type: "local" | "oidc";
+                                        auth_type?: "local" | "oidc";
+                                        has_password?: boolean;
+                                        oidc_bound?: boolean;
                                         /** @enum {string} */
-                                        status: "active";
+                                        status: "active" | "disabled";
                                         created_at: string;
                                         updated_at: string;
                                     };
@@ -23669,6 +23719,9 @@ export interface paths {
                                 /** @enum {string} */
                                 role: "admin";
                                 subject: string;
+                                /** @enum {string} */
+                                login_method?: "password" | "oidc";
+                                member_id?: string;
                                 session_id: string;
                                 /** Format: date-time */
                                 expires_at: string;
@@ -24263,6 +24316,9 @@ export interface paths {
                                 /** @enum {string} */
                                 role: "admin";
                                 subject: string;
+                                /** @enum {string} */
+                                login_method?: "password" | "oidc";
+                                member_id?: string;
                                 session_id: string;
                                 /** Format: date-time */
                                 expires_at: string;

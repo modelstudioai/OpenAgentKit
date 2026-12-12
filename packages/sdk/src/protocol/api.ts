@@ -227,8 +227,11 @@ export const MemberViewSchema = z.object({
 	username: z.string(),
 	display_name: z.string(),
 	email: z.string().optional(),
-	auth_type: z.enum(["local", "oidc"]),
-	status: z.literal("active"),
+	/** @deprecated 仅兼容旧客户端展示，不用于判断凭据和权限。 */
+	auth_type: z.enum(["local", "oidc"]).optional(),
+	has_password: z.boolean().optional(),
+	oidc_bound: z.boolean().optional(),
+	status: z.enum(["active", "disabled"]),
 	created_at: z.string(),
 	updated_at: z.string(),
 });
@@ -255,6 +258,7 @@ export const MemberLoginResultSchema = z.object({
 export type MemberLoginResult = z.infer<typeof MemberLoginResultSchema>;
 
 export const MemberAuthViewSchema = z.object({
+	login_method: z.enum(["password", "oidc"]).optional(),
 	identity: z.object({
 		subjectId: z.string(),
 		displayName: z.string().optional(),
@@ -314,7 +318,7 @@ const memberFields = {
 		.toLowerCase(),
 	display_name: z.string().trim().min(1, "请输入显示名称").max(32, "显示名称最多 32 个字符"),
 	email: z.string().trim().max(254, "邮箱最多 254 个字符").email("请输入有效的邮箱地址").optional(),
-	auth_type: z.literal("local"),
+	auth_type: z.literal("local").optional(),
 	oidc_binding: MemberOidcBindingInputSchema.optional(),
 };
 

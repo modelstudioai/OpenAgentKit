@@ -29,7 +29,7 @@ export function MemberLoginForm({
 	const nextLabel = isEn ? t("common:languageSwitcher.zh") : t("common:languageSwitcher.en");
 	const [username, setUsername] = useState("");
 	const [password, setPassword] = useState("");
-	const description = t(onOidcLogin ? (onLogin ? "dualIntro" : "oidcIntro") : "intro");
+	const description = t(onOidcLogin ? (onLogin ? "dualIntro" : "oidcIntro") : onLogin ? "intro" : "noLogin");
 	return (
 		/* 两栏登录页：lg（1024px）以上才分栏，以下只保留右栏表单，与参考页断点一致。 */
 		<main className="grid min-h-full min-w-0 lg:grid-cols-2">

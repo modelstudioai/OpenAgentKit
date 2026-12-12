@@ -10,6 +10,7 @@ export default {
 	defaultUser: "Default user",
 	logout: "Sign out",
 	heading: "Member sign-in",
+	noLogin: "Employee sign-in is disabled. Contact your administrator.",
 	intro: "Sign in with the username and password created by your administrator.",
 	dualIntro: "Sign in with your Kit username and password or your enterprise account.",
 	passwordSubmit: "Password sign-in",

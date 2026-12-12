@@ -4,6 +4,7 @@ import {
 	type AdminCookieSessionView,
 	AdminCookieSessionViewSchema,
 	errorFromResponse,
+	readLoginCapabilities,
 } from "@openagentkit/sdk/protocol";
 import { createKitClient } from "@openagentkit/sdk/providers/kit";
 import { createRequest } from "@openagentkit/sdk/request";
@@ -103,6 +104,7 @@ export async function bootstrapAdmin(fetchImpl?: typeof fetch) {
 	}).config();
 	if (config.adminAuth !== undefined) AdminAuthConfigSchema.parse(config.adminAuth);
 	const baseUrl = normalizeAdminBaseUrl(resolveApiBaseUrl(explicit, config));
+	readLoginCapabilities(config);
 	const cookie = Boolean(config.adminAuth);
 	bindAdminBackend(baseUrl, cookie);
 	const send = fetchImpl ?? globalThis.fetch;

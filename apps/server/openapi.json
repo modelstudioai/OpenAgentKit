@@ -212,10 +212,7 @@
                                   ]
                                 },
                                 "passwordLogin": {
-                                  "type": "boolean",
-                                  "enum": [
-                                    true
-                                  ]
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -233,10 +230,7 @@
                                   ]
                                 },
                                 "passwordLogin": {
-                                  "type": "boolean",
-                                  "enum": [
-                                    true
-                                  ]
+                                  "type": "boolean"
                                 },
                                 "oidc": {
                                   "type": "object",
@@ -292,6 +286,45 @@
                           "required": [
                             "mode",
                             "redirectUri"
+                          ]
+                        },
+                        "login": {
+                          "type": "object",
+                          "properties": {
+                            "member": {
+                              "type": "object",
+                              "properties": {
+                                "passwordLogin": {
+                                  "type": "boolean"
+                                },
+                                "oidcLogin": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "passwordLogin",
+                                "oidcLogin"
+                              ]
+                            },
+                            "admin": {
+                              "type": "object",
+                              "properties": {
+                                "passwordLogin": {
+                                  "type": "boolean"
+                                },
+                                "oidcLogin": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "passwordLogin",
+                                "oidcLogin"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "member",
+                            "admin"
                           ]
                         },
                         "capabilities": {
@@ -9700,10 +9733,17 @@
                                     "oidc"
                                   ]
                                 },
+                                "has_password": {
+                                  "type": "boolean"
+                                },
+                                "oidc_bound": {
+                                  "type": "boolean"
+                                },
                                 "status": {
                                   "type": "string",
                                   "enum": [
-                                    "active"
+                                    "active",
+                                    "disabled"
                                   ]
                                 },
                                 "created_at": {
@@ -9717,7 +9757,6 @@
                                 "member_id",
                                 "username",
                                 "display_name",
-                                "auth_type",
                                 "status",
                                 "created_at",
                                 "updated_at"
@@ -9734,6 +9773,13 @@
                         {
                           "type": "object",
                           "properties": {
+                            "login_method": {
+                              "type": "string",
+                              "enum": [
+                                "password",
+                                "oidc"
+                              ]
+                            },
                             "identity": {
                               "type": "object",
                               "properties": {
@@ -9963,10 +10009,17 @@
                                     "oidc"
                                   ]
                                 },
+                                "has_password": {
+                                  "type": "boolean"
+                                },
+                                "oidc_bound": {
+                                  "type": "boolean"
+                                },
                                 "status": {
                                   "type": "string",
                                   "enum": [
-                                    "active"
+                                    "active",
+                                    "disabled"
                                   ]
                                 },
                                 "created_at": {
@@ -9980,7 +10033,6 @@
                                 "member_id",
                                 "username",
                                 "display_name",
-                                "auth_type",
                                 "status",
                                 "created_at",
                                 "updated_at"
@@ -10100,6 +10152,13 @@
                     "data": {
                       "type": "object",
                       "properties": {
+                        "login_method": {
+                          "type": "string",
+                          "enum": [
+                            "password",
+                            "oidc"
+                          ]
+                        },
                         "identity": {
                           "type": "object",
                           "properties": {
@@ -10329,10 +10388,17 @@
                                 "oidc"
                               ]
                             },
+                            "has_password": {
+                              "type": "boolean"
+                            },
+                            "oidc_bound": {
+                              "type": "boolean"
+                            },
                             "status": {
                               "type": "string",
                               "enum": [
-                                "active"
+                                "active",
+                                "disabled"
                               ]
                             },
                             "created_at": {
@@ -10346,7 +10412,6 @@
                             "member_id",
                             "username",
                             "display_name",
-                            "auth_type",
                             "status",
                             "created_at",
                             "updated_at"
@@ -21232,10 +21297,18 @@
                               "oidc"
                             ]
                           },
+                          "has_password": {
+                            "type": "boolean"
+                          },
+                          "oidc_bound": {
+                            "type": "boolean",
+                            "description": "是否已绑定当前 Keycloak Realm，未配置 Realm 时省略"
+                          },
                           "status": {
                             "type": "string",
                             "enum": [
-                              "active"
+                              "active",
+                              "disabled"
                             ]
                           },
                           "created_at": {
@@ -21261,17 +21334,12 @@
                                 "name"
                               ]
                             }
-                          },
-                          "oidc_bound": {
-                            "type": "boolean",
-                            "description": "是否已绑定当前 Keycloak Realm，未配置 Realm 时省略"
                           }
                         },
                         "required": [
                           "member_id",
                           "username",
                           "display_name",
-                          "auth_type",
                           "status",
                           "created_at",
                           "updated_at",
@@ -21526,7 +21594,6 @@
                     "required": [
                       "username",
                       "display_name",
-                      "auth_type",
                       "password_mode"
                     ]
                   },
@@ -21584,7 +21651,6 @@
                     "required": [
                       "username",
                       "display_name",
-                      "auth_type",
                       "password_mode",
                       "password"
                     ]
@@ -21811,10 +21877,17 @@
                                 "oidc"
                               ]
                             },
+                            "has_password": {
+                              "type": "boolean"
+                            },
+                            "oidc_bound": {
+                              "type": "boolean"
+                            },
                             "status": {
                               "type": "string",
                               "enum": [
-                                "active"
+                                "active",
+                                "disabled"
                               ]
                             },
                             "created_at": {
@@ -21828,7 +21901,6 @@
                             "member_id",
                             "username",
                             "display_name",
-                            "auth_type",
                             "status",
                             "created_at",
                             "updated_at"
@@ -22281,10 +22353,17 @@
                             "oidc"
                           ]
                         },
+                        "has_password": {
+                          "type": "boolean"
+                        },
+                        "oidc_bound": {
+                          "type": "boolean"
+                        },
                         "status": {
                           "type": "string",
                           "enum": [
-                            "active"
+                            "active",
+                            "disabled"
                           ]
                         },
                         "created_at": {
@@ -22298,7 +22377,6 @@
                         "member_id",
                         "username",
                         "display_name",
-                        "auth_type",
                         "status",
                         "created_at",
                         "updated_at"
@@ -25986,10 +26064,17 @@
                               "oidc"
                             ]
                           },
+                          "has_password": {
+                            "type": "boolean"
+                          },
+                          "oidc_bound": {
+                            "type": "boolean"
+                          },
                           "status": {
                             "type": "string",
                             "enum": [
-                              "active"
+                              "active",
+                              "disabled"
                             ]
                           },
                           "created_at": {
@@ -26006,7 +26091,6 @@
                           "member_id",
                           "username",
                           "display_name",
-                          "auth_type",
                           "status",
                           "created_at",
                           "updated_at",
@@ -43980,6 +44064,16 @@
                             "subject": {
                               "type": "string"
                             },
+                            "login_method": {
+                              "type": "string",
+                              "enum": [
+                                "password",
+                                "oidc"
+                              ]
+                            },
+                            "member_id": {
+                              "type": "string"
+                            },
                             "session_id": {
                               "type": "string",
                               "pattern": "^[0-9a-f]{64}$"
@@ -48603,6 +48697,13 @@
                         {
                           "type": "object",
                           "properties": {
+                            "login_method": {
+                              "type": "string",
+                              "enum": [
+                                "password",
+                                "oidc"
+                              ]
+                            },
                             "identity": {
                               "type": "object",
                               "properties": {
@@ -48832,10 +48933,17 @@
                                     "oidc"
                                   ]
                                 },
+                                "has_password": {
+                                  "type": "boolean"
+                                },
+                                "oidc_bound": {
+                                  "type": "boolean"
+                                },
                                 "status": {
                                   "type": "string",
                                   "enum": [
-                                    "active"
+                                    "active",
+                                    "disabled"
                                   ]
                                 },
                                 "created_at": {
@@ -48849,7 +48957,6 @@
                                 "member_id",
                                 "username",
                                 "display_name",
-                                "auth_type",
                                 "status",
                                 "created_at",
                                 "updated_at"
@@ -48872,6 +48979,13 @@
                         {
                           "type": "object",
                           "properties": {
+                            "login_method": {
+                              "type": "string",
+                              "enum": [
+                                "password",
+                                "oidc"
+                              ]
+                            },
                             "identity": {
                               "type": "object",
                               "properties": {
@@ -49101,10 +49215,17 @@
                                     "oidc"
                                   ]
                                 },
+                                "has_password": {
+                                  "type": "boolean"
+                                },
+                                "oidc_bound": {
+                                  "type": "boolean"
+                                },
                                 "status": {
                                   "type": "string",
                                   "enum": [
-                                    "active"
+                                    "active",
+                                    "disabled"
                                   ]
                                 },
                                 "created_at": {
@@ -49118,7 +49239,6 @@
                                 "member_id",
                                 "username",
                                 "display_name",
-                                "auth_type",
                                 "status",
                                 "created_at",
                                 "updated_at"
@@ -49458,10 +49578,17 @@
                                     "oidc"
                                   ]
                                 },
+                                "has_password": {
+                                  "type": "boolean"
+                                },
+                                "oidc_bound": {
+                                  "type": "boolean"
+                                },
                                 "status": {
                                   "type": "string",
                                   "enum": [
-                                    "active"
+                                    "active",
+                                    "disabled"
                                   ]
                                 },
                                 "created_at": {
@@ -49475,7 +49602,6 @@
                                 "member_id",
                                 "username",
                                 "display_name",
-                                "auth_type",
                                 "status",
                                 "created_at",
                                 "updated_at"
@@ -49492,6 +49618,13 @@
                         {
                           "type": "object",
                           "properties": {
+                            "login_method": {
+                              "type": "string",
+                              "enum": [
+                                "password",
+                                "oidc"
+                              ]
+                            },
                             "identity": {
                               "type": "object",
                               "properties": {
@@ -49721,10 +49854,17 @@
                                     "oidc"
                                   ]
                                 },
+                                "has_password": {
+                                  "type": "boolean"
+                                },
+                                "oidc_bound": {
+                                  "type": "boolean"
+                                },
                                 "status": {
                                   "type": "string",
                                   "enum": [
-                                    "active"
+                                    "active",
+                                    "disabled"
                                   ]
                                 },
                                 "created_at": {
@@ -49738,7 +49878,6 @@
                                 "member_id",
                                 "username",
                                 "display_name",
-                                "auth_type",
                                 "status",
                                 "created_at",
                                 "updated_at"
@@ -49858,6 +49997,13 @@
                     "data": {
                       "type": "object",
                       "properties": {
+                        "login_method": {
+                          "type": "string",
+                          "enum": [
+                            "password",
+                            "oidc"
+                          ]
+                        },
                         "identity": {
                           "type": "object",
                           "properties": {
@@ -50087,10 +50233,17 @@
                                 "oidc"
                               ]
                             },
+                            "has_password": {
+                              "type": "boolean"
+                            },
+                            "oidc_bound": {
+                              "type": "boolean"
+                            },
                             "status": {
                               "type": "string",
                               "enum": [
-                                "active"
+                                "active",
+                                "disabled"
                               ]
                             },
                             "created_at": {
@@ -50104,7 +50257,6 @@
                             "member_id",
                             "username",
                             "display_name",
-                            "auth_type",
                             "status",
                             "created_at",
                             "updated_at"
@@ -50380,6 +50532,13 @@
                             "session": {
                               "type": "object",
                               "properties": {
+                                "login_method": {
+                                  "type": "string",
+                                  "enum": [
+                                    "password",
+                                    "oidc"
+                                  ]
+                                },
                                 "identity": {
                                   "type": "object",
                                   "properties": {
@@ -50609,10 +50768,17 @@
                                         "oidc"
                                       ]
                                     },
+                                    "has_password": {
+                                      "type": "boolean"
+                                    },
+                                    "oidc_bound": {
+                                      "type": "boolean"
+                                    },
                                     "status": {
                                       "type": "string",
                                       "enum": [
-                                        "active"
+                                        "active",
+                                        "disabled"
                                       ]
                                     },
                                     "created_at": {
@@ -50626,7 +50792,6 @@
                                     "member_id",
                                     "username",
                                     "display_name",
-                                    "auth_type",
                                     "status",
                                     "created_at",
                                     "updated_at"
@@ -52904,6 +53069,16 @@
                         "subject": {
                           "type": "string"
                         },
+                        "login_method": {
+                          "type": "string",
+                          "enum": [
+                            "password",
+                            "oidc"
+                          ]
+                        },
+                        "member_id": {
+                          "type": "string"
+                        },
                         "session_id": {
                           "type": "string",
                           "pattern": "^[0-9a-f]{64}$"
@@ -54084,6 +54259,16 @@
                           ]
                         },
                         "subject": {
+                          "type": "string"
+                        },
+                        "login_method": {
+                          "type": "string",
+                          "enum": [
+                            "password",
+                            "oidc"
+                          ]
+                        },
+                        "member_id": {
                           "type": "string"
                         },
                         "session_id": {

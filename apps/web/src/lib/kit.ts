@@ -5,6 +5,7 @@ import {
 	isProtocolCompatible,
 	KitError,
 	KitServerAuthConfigSchema,
+	readLoginCapabilities,
 } from "@openagentkit/sdk/protocol";
 import { createRequest } from "@openagentkit/sdk/request";
 import { createBrowserSessionEvents } from "../features/auth/browser-session.ts";
@@ -36,8 +37,9 @@ export async function bootstrapClient(fetchImpl?: typeof fetch) {
 		throw new KitError("conflict", "客户端与服务端协议版本不兼容，请同步升级");
 	const baseUrl = normalizeMemberApiBaseUrl(resolveApiBaseUrl(queryApi, config), window.location.origin);
 	const auth = KitServerAuthConfigSchema.safeParse(config.auth);
-	if (!auth.success) throw new KitError("conflict", "体验页需要支持 Kit 成员密码登录的 Kit Server，请同步升级");
-	const { mode, passwordLogin } = auth.data;
+	if (!auth.success) throw new KitError("conflict", "体验页需要有效的 Kit 成员认证配置，请同步升级");
+	const { mode } = auth.data;
+	const { passwordLogin } = readLoginCapabilities(config).member;
 	const oidc = auth.data.mode === "oidc" ? auth.data.oidc : undefined;
 	if (callback && oidc && oidc.clientType !== "confidential")
 		throw new KitError("unauthorized", "企业登录回调配置已变更，请重新登录");

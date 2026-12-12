@@ -34,6 +34,8 @@ export default {
 		username: "用户名",
 		email: "邮箱",
 		authMethod: "认证方式",
+		authBoth: "密码及企业登录",
+		disabled: "已停用",
 		authLocal: "本地账号",
 		authOidc: "仅企业登录",
 		accountStatus: "账号状态",

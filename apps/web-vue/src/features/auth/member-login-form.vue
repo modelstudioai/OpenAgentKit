@@ -77,7 +77,7 @@ function retry() {
 					{{ t("heading") }}
 				</h1>
 				<p class="mt-3 text-[length:var(--kit-text-label)] leading-6 text-[var(--kit-fg-muted)]">
-					{{ t(onOidcLogin ? (onLogin ? "dualIntro" : "oidcIntro") : "intro") }}
+					{{ t(onOidcLogin ? (onLogin ? "dualIntro" : "oidcIntro") : onLogin ? "intro" : "noLogin") }}
 				</p>
 			</header>
 			<ErrorState
