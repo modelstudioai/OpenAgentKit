@@ -150,10 +150,7 @@ it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块�
 			}
 
 			const credentials = { username: "nest-runtime", password: `Kit1!${randomBytes(18).toString("base64url")}` };
-			await services.members.create(
-				{ ...credentials, display_name: "Nest runtime", auth_type: "local", password_mode: "custom" },
-				"test",
-			);
+			await services.members.create({ ...credentials, display_name: "Nest runtime", password_mode: "custom" }, "test");
 			const primary = await services.memberAuth.login(credentials);
 			const observer = await services.memberAuth.login(credentials);
 			const member = await fetch(`${origin}/api/admin/members`, {

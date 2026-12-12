@@ -5,7 +5,7 @@ import { type KitAccountType, KitMembersEntity } from "../../entity/tables/kit-m
 import { StoreDatabase } from "../../store/database.ts";
 import { likePattern } from "../../store/sql.ts";
 
-type MemberRow = Omit<MemberView, "email" | "auth_type"> & { email: string | null; auth_type: "local" | "oidc" | null };
+type MemberRow = Omit<MemberView, "email"> & { email: string | null };
 interface Cursor {
 	created_at: string;
 	member_id: string;
@@ -17,15 +17,14 @@ const MEMBER_COLUMNS = {
 	username: true,
 	display_name: true,
 	email: true,
-	auth_type: true,
 	status: true,
 	created_at: true,
 	updated_at: true,
 } as const;
 
 function toView(row: MemberRow): MemberView {
-	const { email, auth_type, ...member } = row;
-	return { ...member, ...(auth_type ? { auth_type } : {}), ...(email ? { email } : {}) };
+	const { email, ...member } = row;
+	return { ...member, ...(email ? { email } : {}) };
 }
 
 function readCursor(token: string | undefined, search: string): Cursor | undefined {
@@ -71,7 +70,6 @@ export class MemberDirectoryService {
 				username,
 				display_name: profile.displayName || username,
 				...(profile.email ? { email: profile.email } : {}),
-				auth_type: "oidc",
 				status: "active",
 				created_at: now,
 				updated_at: now,
@@ -83,7 +81,7 @@ export class MemberDirectoryService {
 					["type", "username"],
 				)
 			)
-				return member;
+				return { ...member, has_password: false };
 			// 用户名仅作展示；发生冲突时分配独立账号，避免把业务数据归给同名用户。
 			username = undefined;
 		}

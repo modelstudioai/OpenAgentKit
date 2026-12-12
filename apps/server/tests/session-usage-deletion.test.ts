@@ -48,7 +48,6 @@ async function setup() {
 		{
 			username: "owner",
 			display_name: "Owner",
-			auth_type: "local",
 			password_mode: "custom",
 			password: "Usage!Delete2026",
 		},

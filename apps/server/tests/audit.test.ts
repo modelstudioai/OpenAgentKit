@@ -83,7 +83,6 @@ describe("操作日志", () => {
 		await request("/api/admin/members", "POST", {
 			username: "audit-member",
 			display_name: "不记日志的成员",
-			auth_type: "local",
 			password_mode: "auto",
 		});
 		for (const action of [

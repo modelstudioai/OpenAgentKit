@@ -9727,13 +9727,6 @@
                                 "email": {
                                   "type": "string"
                                 },
-                                "auth_type": {
-                                  "type": "string",
-                                  "enum": [
-                                    "local",
-                                    "oidc"
-                                  ]
-                                },
                                 "has_password": {
                                   "type": "boolean"
                                 },
@@ -10002,13 +9995,6 @@
                                 },
                                 "email": {
                                   "type": "string"
-                                },
-                                "auth_type": {
-                                  "type": "string",
-                                  "enum": [
-                                    "local",
-                                    "oidc"
-                                  ]
                                 },
                                 "has_password": {
                                   "type": "boolean"
@@ -10381,13 +10367,6 @@
                             },
                             "email": {
                               "type": "string"
-                            },
-                            "auth_type": {
-                              "type": "string",
-                              "enum": [
-                                "local",
-                                "oidc"
-                              ]
                             },
                             "has_password": {
                               "type": "boolean"
@@ -21291,13 +21270,6 @@
                           "email": {
                             "type": "string"
                           },
-                          "auth_type": {
-                            "type": "string",
-                            "enum": [
-                              "local",
-                              "oidc"
-                            ]
-                          },
                           "has_password": {
                             "type": "boolean"
                           },
@@ -21563,12 +21535,6 @@
                         "maxLength": 254,
                         "format": "email"
                       },
-                      "auth_type": {
-                        "type": "string",
-                        "enum": [
-                          "local"
-                        ]
-                      },
                       "oidc_binding": {
                         "type": "object",
                         "properties": {
@@ -21616,12 +21582,6 @@
                         "type": "string",
                         "maxLength": 254,
                         "format": "email"
-                      },
-                      "auth_type": {
-                        "type": "string",
-                        "enum": [
-                          "local"
-                        ]
                       },
                       "oidc_binding": {
                         "type": "object",
@@ -21870,13 +21830,6 @@
                             },
                             "email": {
                               "type": "string"
-                            },
-                            "auth_type": {
-                              "type": "string",
-                              "enum": [
-                                "local",
-                                "oidc"
-                              ]
                             },
                             "has_password": {
                               "type": "boolean"
@@ -22346,13 +22299,6 @@
                         },
                         "email": {
                           "type": "string"
-                        },
-                        "auth_type": {
-                          "type": "string",
-                          "enum": [
-                            "local",
-                            "oidc"
-                          ]
                         },
                         "has_password": {
                           "type": "boolean"
@@ -26057,13 +26003,6 @@
                           },
                           "email": {
                             "type": "string"
-                          },
-                          "auth_type": {
-                            "type": "string",
-                            "enum": [
-                              "local",
-                              "oidc"
-                            ]
                           },
                           "has_password": {
                             "type": "boolean"
@@ -48927,13 +48866,6 @@
                                 "email": {
                                   "type": "string"
                                 },
-                                "auth_type": {
-                                  "type": "string",
-                                  "enum": [
-                                    "local",
-                                    "oidc"
-                                  ]
-                                },
                                 "has_password": {
                                   "type": "boolean"
                                 },
@@ -49208,13 +49140,6 @@
                                 },
                                 "email": {
                                   "type": "string"
-                                },
-                                "auth_type": {
-                                  "type": "string",
-                                  "enum": [
-                                    "local",
-                                    "oidc"
-                                  ]
                                 },
                                 "has_password": {
                                   "type": "boolean"
@@ -49572,13 +49497,6 @@
                                 "email": {
                                   "type": "string"
                                 },
-                                "auth_type": {
-                                  "type": "string",
-                                  "enum": [
-                                    "local",
-                                    "oidc"
-                                  ]
-                                },
                                 "has_password": {
                                   "type": "boolean"
                                 },
@@ -49847,13 +49765,6 @@
                                 },
                                 "email": {
                                   "type": "string"
-                                },
-                                "auth_type": {
-                                  "type": "string",
-                                  "enum": [
-                                    "local",
-                                    "oidc"
-                                  ]
                                 },
                                 "has_password": {
                                   "type": "boolean"
@@ -50226,13 +50137,6 @@
                             },
                             "email": {
                               "type": "string"
-                            },
-                            "auth_type": {
-                              "type": "string",
-                              "enum": [
-                                "local",
-                                "oidc"
-                              ]
                             },
                             "has_password": {
                               "type": "boolean"
@@ -50761,13 +50665,6 @@
                                     },
                                     "email": {
                                       "type": "string"
-                                    },
-                                    "auth_type": {
-                                      "type": "string",
-                                      "enum": [
-                                        "local",
-                                        "oidc"
-                                      ]
                                     },
                                     "has_password": {
                                       "type": "boolean"

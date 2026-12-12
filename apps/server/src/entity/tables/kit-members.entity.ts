@@ -25,7 +25,7 @@ export class KitMembersEntity {
 	@Column("text", { nullable: true })
 	declare email: string | null;
 
-	@Column("text", { nullable: true })
+	@Column({ type: "text", nullable: true, select: false, insert: false, update: false })
 	declare auth_type: string | null;
 
 	@Column("text")

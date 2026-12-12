@@ -350,7 +350,6 @@ describe("会话索引列表", () => {
 			{
 				username: "owner",
 				display_name: "Owner",
-				auth_type: "local",
 				password_mode: "custom",
 				password: "Index!List2026",
 			},

@@ -85,7 +85,6 @@ async function createMember(request: APIRequestContext, username: string, displa
 		data: {
 			username,
 			display_name: displayName,
-			auth_type: "local",
 			password_mode: "custom",
 			password,
 		},

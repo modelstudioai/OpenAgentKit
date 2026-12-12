@@ -61,8 +61,8 @@ function MembersContent({
 			title: t("columns.authMethod"),
 			width: 90,
 			render: (_, member) => {
-				const password = member.has_password ?? member.auth_type === "local";
-				const enterprise = member.oidc_bound ?? member.auth_type === "oidc";
+				const password = member.has_password;
+				const enterprise = member.oidc_bound;
 				if (password && enterprise) return t("columns.authBoth");
 				if (password) return t("columns.authLocal");
 				return enterprise ? t("columns.authOidc") : "—";

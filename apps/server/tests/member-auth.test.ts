@@ -39,7 +39,7 @@ async function seedMember(app: TestApp, username = "alice") {
 	const response = await app.request("/api/admin/members", {
 		method: "POST",
 		headers: headers("admin-token"),
-		body: JSON.stringify({ username, display_name: username, auth_type: "local", password_mode: "custom", password }),
+		body: JSON.stringify({ username, display_name: username, password_mode: "custom", password }),
 	});
 	expect(response.status).toBe(201);
 }

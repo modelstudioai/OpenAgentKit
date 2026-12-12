@@ -231,7 +231,7 @@ it("成员创建注册到控制面：管理员可创建并查询，匿名请求�
 	const created = await app.request("/api/admin/members", {
 		method: "POST",
 		headers,
-		body: JSON.stringify({ username: "member1", display_name: "成员一", auth_type: "local", password_mode: "auto" }),
+		body: JSON.stringify({ username: "member1", display_name: "成员一", password_mode: "auto" }),
 	});
 	expect(created.status).toBe(201);
 	const list = (await (await app.request("/api/admin/members", { headers })).json()) as {

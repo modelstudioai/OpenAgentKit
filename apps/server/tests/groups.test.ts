@@ -68,7 +68,6 @@ async function member(app: App, username = "alice") {
 			await request(app, "/api/admin/members", "POST", {
 				username,
 				display_name: username,
-				auth_type: "local",
 				password_mode: "custom",
 				password,
 			}),

@@ -416,7 +416,7 @@ it("SQLite 从主线 038 继续升级，原成员能用原密码登录", async (
 			body: JSON.stringify({ username: "old_member", password }),
 		});
 		expect(response.status).toBe(200);
-		expect(await response.json()).toMatchObject({ data: { member: { member_id: "member_main", auth_type: "local" } } });
+		expect(await response.json()).toMatchObject({ data: { member: { member_id: "member_main", has_password: true } } });
 	} finally {
 		db.close();
 	}

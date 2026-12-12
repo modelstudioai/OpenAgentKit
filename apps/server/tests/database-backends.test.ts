@@ -72,7 +72,6 @@ async function exerciseBackend(backend?: { driver: "mysql" | "postgres"; url?: s
 			await request("/api/admin/members", admin, "POST", {
 				username,
 				display_name: "数据库测试",
-				auth_type: "local",
 				password_mode: "custom",
 				password,
 			}),

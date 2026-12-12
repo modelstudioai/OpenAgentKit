@@ -33,7 +33,6 @@ async function setup() {
 		{
 			username: "limits-member",
 			display_name: "额度成员",
-			auth_type: "local",
 			password_mode: "custom",
 			password: "Limits!Flow2026",
 		},

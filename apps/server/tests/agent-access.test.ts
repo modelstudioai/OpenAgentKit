@@ -74,7 +74,7 @@ async function fixture(mode: "prepare" | "enforced" = "enforced") {
 		});
 	const employee = async (username: string) => {
 		const { member } = await services.members.create(
-			{ username, display_name: username, auth_type: "local", password_mode: "custom", password },
+			{ username, display_name: username, password_mode: "custom", password },
 			admin,
 		);
 		const { access_token: token } = await data<MemberLoginResult>(
@@ -184,7 +184,7 @@ it("管理员账号不能成为员工授权主体，并发更新仅能提交一�
 			type: "admin",
 			username: "alice-version",
 			display_name: "管理员",
-			auth_type: "oidc",
+
 			status: "active",
 			created_at: now,
 			updated_at: now,

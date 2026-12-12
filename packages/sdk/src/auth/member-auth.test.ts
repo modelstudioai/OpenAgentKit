@@ -19,7 +19,7 @@ const member = (username: string): MemberView => ({
 	member_id: `member_${username}`,
 	username,
 	display_name: username,
-	auth_type: "local",
+	has_password: true,
 	status: "active",
 	created_at: new Date().toISOString(),
 	updated_at: new Date().toISOString(),
@@ -223,7 +223,7 @@ describe("企业账号首次登录", () => {
 			}
 			return json({
 				identity: { subjectId: "member_new" },
-				member: { ...member("new"), auth_type: "oidc" },
+				member: { ...member("new"), has_password: false },
 				expires_at,
 			});
 		});

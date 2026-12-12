@@ -256,7 +256,6 @@ it("共用 Client 按签名 Group 隔离员工和管理员登录，员工密码�
 		{
 			...f.credentials,
 			display_name: "双组成员",
-			auth_type: "local",
 			password_mode: "custom",
 		},
 		"admin:fixture",
@@ -269,7 +268,7 @@ it("共用 Client 按签名 Group 隔离员工和管理员登录，员工密码�
 it("无组账号可绑定旧员工，空 groups 的令牌沿用原成员登录", async () => {
 	const f = await fixture("sqlite", false, groupEnv);
 	const { member } = await f.services.members.create(
-		{ ...f.credentials, display_name: "旧员工", auth_type: "local", password_mode: "custom" },
+		{ ...f.credentials, display_name: "旧员工", password_mode: "custom" },
 		"admin:fixture",
 	);
 	const login = await f.newCode();
@@ -333,7 +332,6 @@ for (const driver of ["sqlite", "mysql", "postgres"] as const) {
 						member_id: adminMemberId,
 						type: "admin",
 						display_name: "企业管理员",
-						auth_type: "oidc",
 						password_hash: null,
 					},
 				],
@@ -352,7 +350,7 @@ for (const driver of ["sqlite", "mysql", "postgres"] as const) {
 			).rejects.toMatchObject({ code: "not_found" });
 
 			const { member } = await f.services.members.create(
-				{ ...f.credentials, display_name: "员工", auth_type: "local", password_mode: "custom" },
+				{ ...f.credentials, display_name: "员工", password_mode: "custom" },
 				first.view.subject,
 			);
 			const flow = await f.newCode();
@@ -702,7 +700,7 @@ it("首次建号优先使用 ID Token，缺失的字段由同一身份的 UserIn
 	}
 	const result = await f.next.onboard(origin, flow.flowCookie, { action: "skip" }, flow.state);
 	expect(result.view.member).toMatchObject({
-		auth_type: "oidc",
+		has_password: false,
 		username: "id-user",
 		display_name: "企业姓名",
 		email: "work@example.test",
@@ -833,7 +831,7 @@ for (const driver of ["sqlite", "mysql", "postgres"] as const) {
 		async () => {
 			const f = await fixture(driver);
 			const { member } = await f.services.members.create(
-				{ ...f.credentials, display_name: "员工", auth_type: "local", password_mode: "custom" },
+				{ ...f.credentials, display_name: "员工", password_mode: "custom" },
 				"admin",
 			);
 			// 登录发起和回调之间密钥轮换，原 PKCE 挑战仍能成功兑换。
@@ -944,7 +942,7 @@ it("升级前未换码的登录交易需要重新发起", async () => {
 it("已验证原始 ID Token 后可刷新同一 Keycloak 会话的 Access Token", async () => {
 	const f = await fixture();
 	const { member } = await f.services.members.create(
-		{ ...f.credentials, display_name: "员工", auth_type: "local", password_mode: "custom" },
+		{ ...f.credentials, display_name: "员工", password_mode: "custom" },
 		"admin",
 	);
 	await f.services.oidcAuthService.bind(member.member_id, f.subject, "admin");
@@ -991,7 +989,7 @@ it("待绑定到期或取消后无法建号，已解绑企业身份无法重新�
 		else if (end === "cancel") await f.next.cancel(origin, flow.flowCookie, flow.state);
 		else {
 			const { member } = await f.services.members.create(
-				{ ...f.credentials, display_name: "员工", auth_type: "local", password_mode: "custom" },
+				{ ...f.credentials, display_name: "员工", password_mode: "custom" },
 				"admin",
 			);
 			await f.services.oidcAuthService.bind(member.member_id, f.subject, "admin");
@@ -1037,5 +1035,5 @@ it("会话签发故障同时回滚新成员、绑定和交易消费，相同待�
 	expect(await f.store.read((m) => m.existsBy(KitMembersEntity, { username: f.credentials.username }))).toBe(false);
 	failOnce.mockRestore();
 	const issued = await f.next.onboard(origin, flow.flowCookie, { action: "skip" }, flow.state);
-	expect(issued.view.member).toMatchObject({ username: f.credentials.username, auth_type: "oidc" });
+	expect(issued.view.member).toMatchObject({ username: f.credentials.username, has_password: false });
 });

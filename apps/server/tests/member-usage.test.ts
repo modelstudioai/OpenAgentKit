@@ -59,7 +59,7 @@ async function setup(env: Record<string, string | undefined> = {}) {
 				member_id: id,
 				username: id,
 				display_name: id,
-				auth_type: "local",
+				has_password: true,
 				status: "active",
 				created_at: new Date().toISOString(),
 				updated_at: new Date().toISOString(),

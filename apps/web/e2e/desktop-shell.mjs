@@ -59,7 +59,7 @@ try {
 	const created = await fetch(`${base}/api/admin/members`, {
 		method: "POST",
 		headers: { "content-type": "application/json", authorization: `Bearer ${admin}` },
-		body: JSON.stringify({ username, display_name: username, password_mode: "auto", auth_type: "local" }),
+		body: JSON.stringify({ username, display_name: username, password_mode: "auto", has_password: true }),
 	});
 	assert.equal(created.status, 201);
 	const password = (await created.json()).data.initial_password;

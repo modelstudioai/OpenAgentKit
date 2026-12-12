@@ -144,7 +144,7 @@ test("成员创建与成员用量可刷新，并保持正确父导航", async ({
 	const suffix = String(Date.now());
 	const response = await request.post(`${api}/api/admin/members`, {
 		headers,
-		data: { username: `route${suffix}`, display_name: `路由成员${suffix}`, auth_type: "local", password_mode: "auto" },
+		data: { username: `route${suffix}`, display_name: `路由成员${suffix}`, password_mode: "auto" },
 	});
 	expect(response.status()).toBe(201);
 	const member = (await response.json()).data.member;

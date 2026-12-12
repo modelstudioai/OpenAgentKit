@@ -100,7 +100,6 @@ function requestCreateMember(app: TestApp, username: string, passwordMode: "auto
 		body: JSON.stringify({
 			username,
 			display_name: username,
-			auth_type: "local",
 			password_mode: passwordMode,
 			...(passwordMode === "custom" ? { password } : {}),
 			...(sub ? { oidc_binding: { sub } } : {}),
@@ -430,7 +429,7 @@ describe("Keycloak 员工 OIDC", () => {
 		expect((await exchange(app, token)).status).toBe(403);
 		expect(await responseData(await onboard(app, token, input))).toMatchObject({
 			identity: { subjectId: memberId },
-			member: { member_id: memberId, auth_type: "local" },
+			member: { member_id: memberId, has_password: true },
 		});
 		const cookieHeaders = { origin: "http://127.0.0.1:5173", "x-kit-session": "cookie" };
 		const attempts = await Promise.all([exchange(app, token, cookieHeaders), exchange(app, token, cookieHeaders)]);
@@ -471,10 +470,10 @@ describe("Keycloak 员工 OIDC", () => {
 		]);
 		expect(results.some((r) => r.status === 200)).toBe(true);
 		expect(results.every((r) => r.status === 200 || r.status === 409)).toBe(true);
-		const linked = await responseData<{ member: { member_id: string; username: string; auth_type: string } }>(
+		const linked = await responseData<{ member: { member_id: string; username: string; has_password: boolean } }>(
 			await app.request("/api/kit/auth/me", { headers: headers(await kitToken(app, token)) }),
 		);
-		expect(linked.member.auth_type).toBe("oidc");
+		expect(linked.member.has_password).toBe(false);
 		expect(linked.member.member_id).not.toBe(local);
 		expect(linked.member.username).not.toBe(username);
 		const removeOnly = () =>
@@ -489,7 +488,7 @@ describe("Keycloak 员工 OIDC", () => {
 		vi.setSystemTime(Date.now() + 2000);
 		const nextLogin = await env.accessToken(subject, { preferred_username: "changed-name" });
 		expect(await responseData(await exchange(app, nextLogin))).toMatchObject({
-			member: { member_id: linked.member.member_id, auth_type: "oidc" },
+			member: { member_id: linked.member.member_id, has_password: false },
 		});
 		const list = await responseData<unknown[]>(
 			await app.request(`/api/admin/members?search=${username}`, { headers: headers(admin) }),
@@ -514,7 +513,7 @@ describe("Keycloak 员工 OIDC", () => {
 			username,
 			password,
 		});
-		expect(await responseData(bindLocal)).toMatchObject({ member: { member_id: local, auth_type: "local" } });
+		expect(await responseData(bindLocal)).toMatchObject({ member: { member_id: local, has_password: true } });
 	}
 
 	it("SQLite 同名用户并发跳过时只创建一个仅 SSO 成员，原成员可继续绑定", () => checkConcurrentOnboarding());
@@ -601,7 +600,7 @@ describe("Keycloak 员工 OIDC", () => {
 		expect(onboarding.status).toBe(200);
 		const newLogin = await exchange(app, newToken);
 		expect(newLogin.status).toBe(200);
-		expect(await responseData(newLogin)).toMatchObject({ member: { auth_type: "oidc" } });
+		expect(await responseData(newLogin)).toMatchObject({ member: { has_password: false } });
 	});
 
 	it("默认双登录沿用存量配置，两种登录使用同一成员身份，退出按各自令牌撤销", async () => {

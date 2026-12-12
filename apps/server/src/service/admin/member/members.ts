@@ -95,7 +95,6 @@ export class MemberService {
 			username: value.username,
 			display_name: value.display_name,
 			...(value.email ? { email: value.email } : {}),
-			auth_type: "local" as const,
 			status: "active" as const,
 			created_at: now,
 			updated_at: now,

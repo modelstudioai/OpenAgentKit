@@ -28,7 +28,7 @@ export const test = base.extend<{
 			const username = `e2e-${randomUUID().slice(0, 18)}`;
 			const created = await page.request.post("/api/admin/members", {
 				headers: { authorization: `Bearer ${ADMIN_TOKEN}` },
-				data: { username, display_name: username, auth_type: "local", password_mode: "auto" },
+				data: { username, display_name: username, password_mode: "auto" },
 			});
 			pwExpect(created.status()).toBe(201);
 			const { data } = (await created.json()) as CreateMemberResponse;

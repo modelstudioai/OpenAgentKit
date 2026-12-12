@@ -9,7 +9,7 @@ async function enterpriseLoginFixture(page: Page, origin: string) {
 	let nonce = "";
 	let token = "";
 	let expiresAt = "";
-	let member: { member_id: string; username: string; display_name: string; auth_type: string } | undefined;
+	let member: { member_id: string; username: string; display_name: string; has_password: boolean } | undefined;
 	const choices: string[] = [];
 	let authorizations = 0;
 	let active = false;
@@ -105,8 +105,8 @@ async function enterpriseLoginFixture(page: Page, origin: string) {
 		}
 		member =
 			input.action === "bind"
-				? { member_id: "member_existing", username: "original", display_name: "原 Kit 成员", auth_type: "local" }
-				: { member_id: "member_new", username: "new-user", display_name: "新 Kit 成员", auth_type: "oidc" };
+				? { member_id: "member_existing", username: "original", display_name: "原 Kit 成员", has_password: true }
+				: { member_id: "member_new", username: "new-user", display_name: "新 Kit 成员", has_password: false };
 		return identity(route);
 	});
 	return { choices, authorizations: () => authorizations };

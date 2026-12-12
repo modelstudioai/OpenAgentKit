@@ -20,7 +20,7 @@ describe("分端登录能力兼容", () => {
 		).toThrow();
 		expect(() => readLoginCapabilities({ auth, login: { member, admin: { ...admin, oidcLogin: true } } })).toThrow();
 	});
-	it("凭据能力与历史字段可独立返回", () => {
+	it("双凭据标志不透传历史登录字段", () => {
 		const account = {
 			member_id: "m",
 			username: "person",
@@ -29,7 +29,7 @@ describe("分端登录能力兼容", () => {
 			updated_at: "",
 			status: "active",
 		};
-		expect(MemberViewSchema.parse({ ...account, auth_type: "local" }).auth_type).toBe("local");
+		expect(MemberViewSchema.parse({ ...account, auth_type: "local" })).not.toHaveProperty("auth_type");
 		expect(MemberViewSchema.parse({ ...account, has_password: true, oidc_bound: true })).toMatchObject({
 			has_password: true,
 			oidc_bound: true,

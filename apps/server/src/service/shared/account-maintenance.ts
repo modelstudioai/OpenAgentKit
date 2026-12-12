@@ -61,7 +61,6 @@ export async function initializeAdmin(db: StoreDatabase, config: ServerConfig, u
 				type: "admin",
 				username: normalized,
 				display_name: normalized,
-				auth_type: "local",
 				password_hash,
 				status: "active",
 				created_at: now,
@@ -104,7 +103,7 @@ export async function maintainAccount(
 		}
 		const change =
 			action === "reset"
-				? { password_hash: await passwordFor(account.username, password ?? ""), auth_type: "local" }
+				? { password_hash: await passwordFor(account.username, password ?? "") }
 				: { status: action === "disable" ? "disabled" : "active" };
 		await db.write(async (m) => {
 			await m.update(
