@@ -254,23 +254,20 @@ Plan/确认令牌绑定批次、主体、当前修订号与声明及上传内容
 | `admin.legacyOwnership.plan` | `POST /api/admin/legacy-ownership/plan` | `{legacy_subject,admin_id?,keycloak_sub?}` 预览旧令牌主体的草稿、终态 Operation 和审计记录，并返回绑定到当前管理员的一次性确认令牌 | ✅ |
 | `admin.legacyOwnership.apply` | `POST /api/admin/legacy-ownership/apply` | 提交预览时的迁移参数和 `plan_id`、`confirm_token`。确认口径一致后，在单个事务中转移草稿和终态 Operation，并登记原审计记录的读取范围 | ✅ |
 
-- Group 模式复用一个机密 Keycloak Client。Server 核对已验签 access token 的完整 `groups` 路径。
-  `groups` 缺失或为空数组时按无组处理。无组账号及用户组账号可走员工企业登录，沿用既有绑定及
-  首次登录流程。Console 企业登录要求管理员组。账号属于两组时可登录两端，员工密码登录保持可用。
-- 启用后 `GET /api/config` 返回 `adminAuth: {mode:"oidc",redirectUri}`。Console 通过
+- 员工端与管理端分别按部署开关提供密码和企业登录。密码登录不校验组。企业登录支持 Public 或 Confidential。
+  目标端未配置组时不检查组，配置了组则须匹配完整路径，已绑定账号同样先检查。仅旧双组基线沿用无组员工例外。
+  企业首登可创建对应账号。管理员企业入口未设组时，所有经认证的企业用户都可成为管理员。
+- 启用管理端企业登录后 `GET /api/config` 返回 `adminAuth: {mode:"oidc",redirectUri}`。Console 通过
   `X-Kit-Session: cookie` 恢复会话，后续管理请求还需携带当前 `X-Kit-Session-Id`。
   步骤中的网页来源及回调都要匹配登记值，写请求必须来自可信来源。Cookie 模式排除同时提交 Bearer。
-  管理 Bearer 可用于 API 自动化。关闭 Keycloak 时 Console 使用管理 Bearer。
+  机器凭据可用于 API 自动化。关闭 Keycloak 时 Console 仅提供已开启的管理员密码入口。
 - 新管理员会话空闲 12 小时或登录满 7 天时到期。读取身份只恢复会话，网页通过前台交互上报活动。
-  管理员 Cookie 请求复用最多 60 秒的 Keycloak 用户状态和组成员关系校验结果。到期后，移出管理员组、
+  仅旧机密双组部署的企业管理员 Cookie 请求复用最多 60 秒的 Keycloak 用户状态和组成员关系校验结果。到期后，移出管理员组、
   停用、删除或迁移前的旧会话返回 401。无法完成复核时返回可重试的
   `502 provider_error`（`details.reason=oidc_admin_authorization_unavailable`）。退出使用现有会话凭据撤销本次登录。
-- 企业管理员的主体由配置的 issuer 和已验证的 `sub` 派生。旧主体迁移必须显式确认。
-  管理员可在 Console「系统 → 成员管理」输入旧管理员 Token 并预览。Console 在浏览器内派生管理员的
-  `legacy_subject`，服务端从已认证的企业管理员会话中确定接手主体。API 可用 `keycloak_sub` 显式指定接手方。
-  省略 `keycloak_sub` 时须使用企业管理员会话，确认必须匹配预览的接手主体和发起管理员。
-  预览和确认分别向 Keycloak 核对接手账号是否存在、启用且属于管理员组。资格不足返回 403，复核服务不可用返回
-  可重试的 502。复核失败保留原归属及尚未过期的确认令牌。
+- 旧主体迁移必须显式确认。管理账号可在 Console 预览并认领旧主体，API 可指定已核实的 `admin_id`。
+  旧机密双组部署还可用 `keycloak_sub` 指定目标，预览和确认分别核对目标企业账号状态和管理员组。
+  资格不足返回 403，复核服务不可用返回可重试的 502。复核失败保留原归属及尚未过期的确认令牌。
   待执行、发布中、结果待核对、清理待完成或活动批次冲突返回 409。
   预览和确认按管理日志的动作筛选计算审计范围。`audit_count` 是迁移后接手人可查询的旧主体记录数。
   单个旧主体只能迁移一次，原审计仍记录旧主体，仅开放确认范围内的记录。

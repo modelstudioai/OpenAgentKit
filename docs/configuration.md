@@ -18,7 +18,12 @@
 | `KIT_DATA_DIR` | `.data` | 否 | 本地数据目录。相对路径相对仓库根 |
 | `KIT_DB_DRIVER` | `sqlite` | 否 | `sqlite`、`mysql` 或 `postgres`（别名 `pg`） |
 | `KIT_DATABASE_URL` | 空 | 使用 MySQL 或 PostgreSQL 时必填 | 数据库连接地址 |
-| `ADMIN_TOKEN` | 空 | 管理端登录需要有效值 | 开发引导写入随机令牌。生产可留空，改用平台注入。生产入口拒绝 `change-me` |
+| `KIT_MEMBER_PASSWORD_LOGIN_ENABLED` | `true` | 否 | 员工密码入口，关闭后也拒绝直接登录请求 |
+| `KIT_ADMIN_PASSWORD_LOGIN_ENABLED` | `true` | 否 | 管理密码入口，关闭前核实其他管理路径 |
+| `KIT_OIDC_ADMIN_REDIRECT_URI` | 空 | 管理端企业登录必填 | 精确的管理端回调，独立于员工入口 |
+| `KIT_OIDC_USER_GROUP` | 空 | 否 | 员工企业登录的完整组路径，留空不校验该组 |
+| `KIT_OIDC_ADMIN_GROUP` | 空 | 否 | 管理企业登录开启且未设组时，所有经企业认证的用户可自动成为管理员 |
+| `KIT_MACHINE_TOKENS` | 空 | 否 | 机器调用身份及独立密钥，轮换与升级见[交付手册](auth-delivery.md) |
 | `KIT_WEB_DEV_PORT` | `5173` | 否 | 本地体验页端口。桌面开发窗口打开这个地址 |
 | `KIT_SSO_ENABLED` | `true` | 否 | `false` 时停用企业登录，开发入口跳过本地 Keycloak |
 | `KIT_OIDC_ISSUER` | 空 | 启用企业登录的独立服务与后两项一起必填 | Realm issuer，例如 `https://sso.example.com/realms/kit`。本地回环地址可以是 HTTP |
@@ -33,6 +38,6 @@
 | `KIT_PUBLIC_BASE_URL` | 空 | 否 | 服务端公开地址。留空表示与页面同源。桌面壳不读 |
 | `KIT_WEB_ROOT` | 空 | 否 | 可选员工静态站点目录。发行包使用 `sites/web` 的绝对路径，默认仅 API。见[部署说明](./desktop-deployment.md) |
 | `KIT_DESKTOP_SERVER_URL` | 空 | 生产桌面必填 | 客户员工站点 HTTPS 入口，禁止账号、密码、查询参数和片段。生产文件不存在时才读取环境变量。开发时留空使用 Vite 同源代理，可另设开发 API 地址 |
-| `KIT_ADMIN_TOKENS` | 空 | 否 | 追加 `<token>:<role>`，逗号分隔。`role` 为 `admin` 或 `auditor` |
+| `ADMIN_TOKEN`、`KIT_ADMIN_TOKENS` | 空 | 兼容期可选 | 旧脚本使用，新部署应使用独立机器身份 |
 | `KIT_GATEWAY` | `auto` | 否 | `auto`、`mock` 或 `sdk`。`auto` 在有凭据时走 SDK，否则走 mock |
 | `KIT_EVAL_WORKSPACES` | 空 | 否 | 评测页可浏览的 workspace 根目录，逗号分隔 |
