@@ -508,7 +508,7 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
 | --- | --- | --- | --- |
 | `admin.members.list` | `GET /api/admin/members` | 本地成员公开资料、`groups` 摘要、`usage_summary` 和当前 Realm 的可选绑定状态 `oidc_bound`；`?search=&limit=&page_token=` 搜索并以不透明游标分页；用量先返回缓存，按需后台刷新当前页成员的全部会话；不返回密码或派生值 | ✅ |
 | `admin.members.get` | `GET /api/admin/members/:memberId` | 按稳定 ID 返回 `{data: MemberView}` 公开资料，供成员用量深链恢复；管理员可读，不存在返回 404，不返回密码或派生值 | ✅ |
-| `admin.members.create` | `POST /api/admin/members` | 创建成员，字段含 `username`、`display_name`、可选 `email`、可选 `auth_type: local`、`password_mode: auto\|custom` 和可选 `oidc_binding: {sub}`。custom 须带 `password`。成功返回 `{data:{member,initial_password?,oidc_binding?}}`，初始密码仅在选择 auto 时返回。重名或企业账号已有绑定返回 `409 conflict` | ✅ |
+| `admin.members.create` | `POST /api/admin/members` | 创建成员，字段含 `username`、`display_name`、可选 `email`、`password_mode: auto\|custom` 和可选 `oidc_binding: {sub}`。custom 须带 `password`。成功返回 `{data:{member,initial_password?,oidc_binding?}}`，初始密码仅在选择 auto 时返回。重名或企业账号已有绑定返回 `409 conflict` | ✅ |
 | `admin.members.oidcBinding.get` | `GET /api/admin/members/:memberId/oidc-binding` | 查询当前配置的 Realm 绑定，返回 `{data:{issuer,sub,member_id,bound_at}}` 或 `{data:null}`；管理员可读 | ✅ |
 | `admin.members.oidcBinding.put` | `PUT /api/admin/members/:memberId/oidc-binding` | `{sub}` 绑定已有成员；同一绑定重复提交幂等，成员或 Keycloak 用户已有其他绑定返回 409；仅 admin 可写 | ✅ |
 | `admin.members.oidcBinding.delete` | `DELETE /api/admin/members/:memberId/oidc-binding` | 解绑当前 Realm，幂等 204；撤销该绑定的访问权并关闭对应 SSE；仅 admin 可写 | ✅ |
@@ -521,7 +521,7 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
 | `admin.usage.summary` | `GET /api/admin/usage/summary` | Provider 侧用量汇总（app-control usage.summary，对应上游 `POST /v1/agentstudio/usage/summary`）：维度由参数决定——传 `session_id` 为 `dimension:"session"`（按会话自身窗口，不传 `time_range`/`granularity`；本地账本已标记删除的会话直接返回零值空汇总、不查询 Provider），传 `agent_id` 为 `dimension:"agent"`，都不传为模版口径：服务端枚举全部模版（含已软删模版）绑定的 `remote_agent_id`（去重），逐个以 `dimension:"agent"` 查询并合并为各模版求和，未绑定模版的智能体不计入，无模版绑定时返回零值汇总；单个智能体查询失败不打挂整个请求，返回已成功部分的合并并在 `data.coverage` 标注 `{complete:false, missing_agent_ids}`（缺省即完整）；`?start_time=&end_time=`（毫秒，缺省最近 7 天）在服务端转成 UTC+8 偏移的 RFC 3339 字符串；返回 `{data:{query_range,data_updated_at,usage:{total,models,tools}}}`，指标统一为 `{value,unit}`（未知为 `null`、已知零值为 `0`；跨智能体合并时任一来源未知即未知，`cache_hit_ratio` 按合并后的 cache_read/input 重算，模型明细按 `model_name` 分组求和、工具明细按 `source`+`tool_name` 分组求和）；模型/工具明细同一次响应返回，无分页、无服务端名称筛选，单次明细合计上限 10 万条；管理员可读 | ✅ |
 | `admin.usage.trend` | `GET /api/admin/usage/trend` | 用量分桶趋势：传 `agent_id` 为 `dimension:"agent"`；都不传为模版口径：服务端枚举全部模版（含已软删模版）绑定的 `remote_agent_id`（去重），逐个以 `dimension:"agent"` 查询并按时间桶合并为各模版求和，未绑定模版的智能体不计入，无模版绑定时返回空点（Provider 侧，对应上游 `POST /v1/agentstudio/usage/trend`；单个智能体查询失败不打挂整个请求，返回已成功部分的合并并在 `data.coverage` 标注 `{complete:false, missing_agent_ids}`，缺省即完整；服务端分页游标缺失仍整体拒绝）；`?start_time=&end_time=`（毫秒，缺省最近 7 天）服务端转 UTC+8 RFC 3339；粒度由 `?granularity=` 参数决定（`hour`/`day`/`month`，缺省 `day`；UTC+8 对齐，上游不支持 session 维度）；无数据的时间桶省略而非补零，合并后按 `start_time` 升序；服务端以 `page_size=100` 逐 agent 聚合全部分页后返回 `{data:{query_range,data_updated_at,granularity,points:[{start_time,end_time,usage:{total,models,tools}}],has_more,next_page_token}}`（`has_more` 恒为 `false`；`page_token` 15 分钟过期（上游 410）时清空聚合从第一页整轮重查一次）；管理员可读 | ✅ |
 
-- `member` 包含 `member_id`、`username`、`display_name`、可选 `email`、凭据标志 `has_password`、`oidc_bound` 和过渡字段 `auth_type`、
+- `member` 包含 `member_id`、`username`、`display_name`、可选 `email`、凭据标志 `has_password`、`oidc_bound`、
   `status: active`、`created_at`、`updated_at`。时间均为 ISO-8601 UTC。
 - 用户名去首尾空格并转小写，3–32 个字母、数字、点、下划线或连字符，首字符须为字母或
   数字；唯一约束在数据库执行。显示名称去首尾空格后非空且不超过 32 字符。
