@@ -56,12 +56,12 @@ test("公开 SDK Provider：成员切换隔离旧连接、会话与草稿", { ta
 	await logout(page);
 	await expect.poll(() => closed).toBe(true);
 	const second = (await (await login(page, `sdk_b_${suffix}`)).json()).data as CookieMemberAuthView;
+	await expect(page.getByText("会话不存在", { exact: true })).toBeVisible();
+	await newSession(page, slug);
 	await expect(input).toBeVisible();
 	await expect(input).toBeEmpty();
 	await expect(page.getByText("SDK 成员 A 的消息", { exact: true })).toHaveCount(0);
 	expect((await readSession(second.session_id)).status()).toBe(404);
-	// A 的深链对 B 不可用；通过页面的新聊天入口创建 B 自己的会话。
-	await newSession(page, slug);
 	await input.fill("SDK 成员 B 的消息");
 	await page.getByRole("button", { name: "发送", exact: true }).click();
 	await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible();
@@ -103,8 +103,10 @@ async function login(page: Page, username: string, value = password): Promise<Re
 
 async function openAccountMenu(page: Page) {
 	const account = page.getByTestId("sidebar-user-trigger");
-	if (await account.isVisible()) await account.hover();
-	else await page.getByRole("button", { name: "设置", exact: true }).click();
+	if (await account.isVisible()) {
+		if (await page.evaluate(() => navigator.maxTouchPoints > 0)) await account.tap();
+		else await account.hover();
+	} else await page.getByRole("button", { name: "设置", exact: true }).click();
 }
 
 async function logout(page: Page): Promise<void> {
@@ -277,6 +279,8 @@ test("成员登录：A/B 的会话、草稿、附件与用量隔离，刷新恢�
 	expect(((await sessionsB.json()) as { data: SessionSummary[] }).data).toEqual([]);
 	// 先等待 B 的目录完成初始化，再断言 A 的内容没有进入新身份。
 	await expect(page.getByTestId("experience-sidebar")).toContainText("还没有会话记录");
+	await expect(page.getByText("会话不存在", { exact: true })).toBeVisible();
+	await newSession(page, slug);
 	await expect(page.getByLabel("消息输入")).toBeEmpty();
 	await expect(page.getByText(marker, { exact: true })).toHaveCount(0);
 	await expect(page.getByText("member-a-draft.txt", { exact: true })).toHaveCount(0);
@@ -360,23 +364,20 @@ test("新任务与用量页的侧栏设置菜单可直接退出，登录态在�
 	await expect(page.getByRole("heading", { name: "成员登录", exact: true })).toBeVisible();
 });
 
-test("手机广场页头可直接退出登录", { tag: "@mobile" }, async ({ page, request }) => {
-	test.skip(true, "移动端本轮不做：恢复随移动端适配批次");
+test("手机新任务页可从账号菜单退出登录", { tag: "@mobile" }, async ({ page, request }) => {
 	const suffix = Date.now().toString(36);
 	const username = `login-mobile-viewport-${suffix}`;
 	await createMember(request, username, "手机外壳退出成员");
 	await page.goto(experienceUrl());
 	await expect(page.getByRole("heading", { name: "成员登录", exact: true })).toBeVisible();
 	expect((await login(page, username)).ok()).toBe(true);
-	await expect(page.getByTestId("experience-shell")).toContainText("Agent 广场");
-	await page.getByRole("button", { name: "账号：手机外壳退出成员" }).click();
+	await expect(page.getByTestId("agent-selector-trigger")).toBeVisible();
+	await openSessionList(page);
 	await expect(page.getByText("手机外壳退出成员", { exact: true })).toBeVisible();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(
 		true,
 	);
-	const response = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/logout", "POST"));
-	await page.getByRole("button", { name: "退出登录", exact: true }).click();
-	expect((await response).status()).toBe(204);
+	await logout(page);
 	await expect(page.getByRole("heading", { name: "成员登录", exact: true })).toBeVisible();
 });
 
@@ -384,7 +385,6 @@ test("手机成员登录：未登录不能进入体验页，登录后可对话�
 	page,
 	request,
 }) => {
-	test.skip(true, "移动端本轮不做：恢复随移动端适配批次");
 	const suffix = Date.now().toString(36);
 	const username = `login-mobile-${suffix}`;
 	const slug = `mobile-agent-${suffix}`;
@@ -410,6 +410,7 @@ test("手机成员登录：未登录不能进入体验页，登录后可对话�
 		true,
 	);
 	await page.screenshot({ path: `${screenshotDirectory}/mobile-member-chat.png`, fullPage: true });
+	await openSessionList(page);
 	await logout(page);
 	expect(
 		await page.evaluate(() => Object.keys(sessionStorage).some((key) => key.startsWith("kit_member_session:"))),
