@@ -26,7 +26,7 @@ const screenshotDirectory = fileURLToPath(new URL("../../../.scratch/member-logi
 test("公开 SDK Provider：成员切换隔离旧连接、会话与草稿", { tag: "@desktop" }, async ({ page, request }) => {
 	const suffix = Date.now().toString(36);
 	const slug = `sdk-member-${suffix}`;
-	await seedListedAgent(request, slug, "SDK 成员示例");
+	await seedListedAgent(request, slug, `SDK 成员示例 ${suffix}`);
 	for (const username of [`sdk_a_${suffix}`, `sdk_b_${suffix}`]) await createMember(request, username, username);
 	await page.goto(experienceUrl({ agent: slug }));
 	const first = (await (await login(page, `sdk_a_${suffix}`)).json()).data as CookieMemberAuthView;
