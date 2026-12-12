@@ -26,7 +26,7 @@ const screenshotDirectory = fileURLToPath(new URL("../../../.scratch/member-logi
 test("公开 SDK Provider：成员切换隔离旧连接、会话与草稿", { tag: "@desktop" }, async ({ page, request }) => {
 	const suffix = Date.now().toString(36);
 	const slug = `sdk-member-${suffix}`;
-	await seedListedAgent(request, slug, "SDK 成员示例");
+	await seedListedAgent(request, slug, `SDK 成员示例 ${suffix}`);
 	for (const username of [`sdk_a_${suffix}`, `sdk_b_${suffix}`]) await createMember(request, username, username);
 	await page.goto(experienceUrl({ agent: slug }));
 	const first = (await (await login(page, `sdk_a_${suffix}`)).json()).data as CookieMemberAuthView;
@@ -105,15 +105,18 @@ async function openAccountMenu(page: Page) {
 	const account = page.getByTestId("sidebar-user-trigger");
 	if (await account.isVisible()) {
 		if (await page.evaluate(() => navigator.maxTouchPoints > 0)) await account.tap();
-		else await account.hover();
+		// 登录隔离测试要在流式更新期间稳定打开菜单。鼠标悬停交给企业登录流程覆盖。
+		else await account.press("ArrowDown");
 	} else await page.getByRole("button", { name: "设置", exact: true }).click();
 }
 
 async function logout(page: Page): Promise<void> {
-	const response = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/logout", "POST"));
 	// 设置菜单在全局侧栏页脚：账号打开后从菜单退出，不再依赖具体视图。
 	await openAccountMenu(page);
-	await page.getByRole("menuitem", { name: "退出登录", exact: true }).click();
+	const exit = page.getByRole("menuitem", { name: "退出登录", exact: true });
+	await expect(exit).toBeVisible();
+	const response = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/logout", "POST"));
+	await exit.click();
 	expect((await response).status()).toBe(204);
 	await expect(page.getByRole("heading", { name: "成员登录", exact: true })).toBeVisible();
 	await expect(page.getByLabel("消息输入")).toHaveCount(0);
