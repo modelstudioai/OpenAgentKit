@@ -125,6 +125,8 @@ export function createKitClient(options: KitClientOptions): KitClient {
 		"submitToolApproval",
 		"interrupt",
 		"events",
+		"mcpApp",
+		"callMcpAppTool",
 		"listThreads",
 		"listThreadEvents",
 		"sessionPlan",

@@ -9,6 +9,88 @@ export interface BailianCredentials {
 	workspaceId?: string;
 }
 
+export interface McpAppConfig {
+	agentId: string;
+	serverId: string;
+	url: string;
+	token: string;
+	tools: ReadonlySet<string>;
+	launchTool?: string;
+	kind?: "training";
+}
+
+function parseMcpAppBindings(env: NodeJS.ProcessEnv): McpAppConfig[] {
+	const legacy = parseMcpAppConfig(env);
+	const raw = env.KIT_MCP_APP_BINDINGS?.trim();
+	if (!raw) return legacy ? [legacy] : [];
+	const validName = (name: unknown): name is string => typeof name === "string" && /^[A-Za-z0-9_.-]{1,128}$/.test(name);
+	try {
+		const values: unknown = JSON.parse(raw);
+		if (!Array.isArray(values) || values.length > 32) throw new Error();
+		const bindings: McpAppConfig[] = legacy ? [legacy] : [];
+		for (const { agentId, serverId, url: endpoint, token, launchTool, kind, tools } of values) {
+			const url = typeof endpoint === "string" && URL.parse(endpoint);
+			if (
+				!validName(agentId) ||
+				!validName(serverId) ||
+				!validName(launchTool) ||
+				!url ||
+				url.protocol !== "https:" ||
+				url.username ||
+				url.password ||
+				url.search ||
+				url.hash ||
+				typeof token !== "string" ||
+				!token.trim() ||
+				!Array.isArray(tools) ||
+				!tools.every(validName) ||
+				(kind !== undefined && kind !== "training") ||
+				bindings.some(
+					(item) =>
+						item.agentId === agentId &&
+						item.serverId === serverId &&
+						(!item.launchTool || item.launchTool === launchTool),
+				)
+			)
+				throw new Error();
+			bindings.push({ agentId, serverId, url: url.href, token, launchTool, kind, tools: new Set(tools) });
+		}
+		return bindings;
+	} catch {
+		throw new Error(
+			"KIT_MCP_APP_BINDINGS 必须配置不同的 Agent、MCP 服务和启动工具组合，以及 HTTPS 地址、令牌和工具白名单",
+		);
+	}
+}
+
+function parseMcpAppConfig(env: NodeJS.ProcessEnv): McpAppConfig | undefined {
+	const agentId = env.KIT_MCP_APP_AGENT_ID?.trim();
+	const serverId = env.KIT_MCP_APP_SERVER_ID?.trim();
+	const endpoint = env.KIT_MCP_APP_URL?.trim();
+	const token = env.KIT_MCP_APP_TOKEN?.trim();
+	const tools = env.KIT_MCP_APP_TOOLS?.split(",")
+		.map((name) => name.trim())
+		.filter(Boolean);
+	if (!agentId && !serverId && !endpoint && !token && !tools?.length) return;
+	const url = endpoint ? URL.parse(endpoint) : null;
+	if (
+		!agentId ||
+		!serverId ||
+		!url ||
+		url.protocol !== "https:" ||
+		url.username ||
+		url.password ||
+		url.search ||
+		url.hash ||
+		!token ||
+		!tools?.length ||
+		tools.some((name) => !/^[A-Za-z0-9_.-]{1,128}$/.test(name))
+	) {
+		throw new Error("KIT_MCP_APP_* 需要有效的 Agent ID、MCP 服务 ID、HTTPS 地址、令牌和工具白名单");
+	}
+	return { agentId, serverId, url: url.href, token, tools: new Set(tools) };
+}
+
 interface DatabaseAddress {
 	host: string;
 	port: number;
@@ -57,6 +139,9 @@ export interface ServerConfig {
 	/** 解析后的实际 gateway 模式（auto 时按凭据有无决定） */
 	resolvedGateway: "mock" | "sdk";
 	bailian?: BailianCredentials;
+	mcpApp?: McpAppConfig;
+	mcpApps?: McpAppConfig[];
+	mcpTrainingFiles?: ReadonlySet<string>;
 	confirmSecret: string;
 	pingIntervalMs: number;
 	pingTimeoutMs: number;
@@ -379,6 +464,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 		gatewayMode: mode,
 		resolvedGateway,
 		...(bailian ? { bailian } : {}),
+		mcpApps: resolvedGateway === "sdk" ? parseMcpAppBindings(env) : [],
+		mcpTrainingFiles: new Set(
+			env.KIT_MCP_TRAINING_FILE_IDS?.split(",")
+				.map((id) => id.trim())
+				.filter(Boolean),
+		),
 		confirmSecret: env.KIT_CONFIRM_SECRET?.trim() || randomBytes(24).toString("hex"),
 		publicBaseUrl: (env.KIT_PUBLIC_BASE_URL ?? "").trim().replace(/\/+$/, ""),
 		adminPrincipals: parseAdminPrincipals(env),

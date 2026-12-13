@@ -23,11 +23,14 @@ import { MemberAuthService } from "../../src/service/shared/member-auth.ts";
 import { MemberUsageService } from "../../src/service/shared/member-usage.ts";
 import { OidcAuthService } from "../../src/service/shared/oidc-auth.ts";
 import { FileService } from "../../src/service/shared/session/files.ts";
+import { SessionHistoryService } from "../../src/service/shared/session/session-history.ts";
 import { SessionService } from "../../src/service/shared/session/sessions.ts";
 import { QuotaService } from "../../src/service/shared/usage/quota.ts";
 import { UsageLimitService } from "../../src/service/shared/usage/usage-limits.ts";
 import { StaffCatalogService } from "../../src/service/staff/catalog.ts";
 import { KitSessionService } from "../../src/service/staff/kit-sessions.ts";
+import { McpAppsService } from "../../src/service/staff/mcp-apps.ts";
+import { McpTrainingService } from "../../src/service/staff/mcp-training.ts";
 import {
 	KIT_CONFIG,
 	KIT_EVENT_BUFFERS,
@@ -55,6 +58,15 @@ async function listen(services: KitRuntimeServices) {
 		[FileService, services.files],
 		[GroupService, services.groups],
 		[KitSessionService, services.kitSessions],
+		[
+			McpAppsService,
+			new McpAppsService(
+				services.config,
+				services.kitSessions,
+				new SessionHistoryService(services.gateway),
+				new McpTrainingService(services.config, services.gate, services.operations),
+			),
+		],
 		[MemberAuthService, services.memberAuth],
 		[OidcAuthService, services.oidcAuthService],
 		[ConfidentialOidcService, services.confidentialOidc],

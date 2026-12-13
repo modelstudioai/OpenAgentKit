@@ -47,6 +47,7 @@ const getApiConfigRoute = defineRoute({
 								fileUpload: z.boolean(),
 								artifacts: z.boolean(),
 								threads: z.boolean(),
+								mcpApps: z.boolean().optional(),
 							}),
 							branding: z.object({
 								productName: z.string(),
@@ -135,7 +136,13 @@ export class MetaController {
 					gateway: this.gatewayMode,
 					auth,
 					...(groups ? { adminAuth: { mode: "oidc", redirectUri: groups.adminRedirectUri } } : {}),
-					capabilities: { streaming: true, fileUpload: true, artifacts: true, threads: true },
+					capabilities: {
+						streaming: true,
+						fileUpload: true,
+						artifacts: true,
+						threads: true,
+						...(this.config.mcpApp || this.config.mcpApps?.length ? { mcpApps: true } : {}),
+					},
 					branding,
 				},
 			},

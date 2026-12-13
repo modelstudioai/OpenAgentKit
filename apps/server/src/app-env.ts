@@ -191,6 +191,7 @@ export interface KitServices {
 
 /** Nest 装配和内部夹具持有实际的应用级单例。 */
 export type KitRuntimeServices = KitServices & {
+	operations: OperationService;
 	catalog: CatalogService;
 	sessionIndex: SessionIndexService;
 	audit: AuditService;

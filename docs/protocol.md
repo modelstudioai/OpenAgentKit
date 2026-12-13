@@ -275,6 +275,20 @@ CR/LF/CRLF、多行 `data`、注释心跳与业务 JSON 分别处理，业务对
 | `maxBufferedBytes`（实时缓冲字节） | 8 MiB |
 | `maxHistoryEvents`（单次完整重建事件数） | 10000 |
 
+## MCP Apps
+
+MCP App 使用现有 `mcp_call`、`mcp_call_output` 的 `call_id` 及服务标识关联，不新增 SSE 事件。
+Web 在成功调用所在的对话消息中挂载界面。Kit Server 从成员所属会话的 Provider 历史验证工具调用，
+再通过已配置远程 MCP 的 `tools/list` 和 `resources/read` 解析 `_meta.ui.resourceUri`。回看消息或重开面板只读取资源与状态。
+App 在独立沙箱代理下的 iframe 中运行，`tools/call` 由宿主转发给 Kit Server，服务端重新检查会话访问权和工具白名单。
+Kit Server 保管远端地址和鉴权信息，App 无权直接发起网络请求。
+
+一个 Kit Server 可按 Agent、MCP 服务和启动工具配置多个 App。训练面板由可信宿主显示确认对话，
+一次性令牌绑定同一成员、会话工具调用和不可变请求计划。训练写入由 Kit Server 在已配置的北京工作空间执行，
+调优文件、任务创建、查询和取消均使用同一个工作空间 ID。浏览器关闭或 iframe 卸载不终止后台任务。
+自动取消模式先记录已收到的任务 ID，尽早请求取消，只有详细状态返回 `CANCELED` 才确认取消完成。
+创建结果未知时按唯一任务名回查；取消结果未知时读取任务状态，未确认的写入不自动重放。
+
 ## 远端回合执行时间
 
 SDK 的 `providerTurn` 从主会话 `session_status` 投影。运行区间由 Provider 事件的 `created_at`

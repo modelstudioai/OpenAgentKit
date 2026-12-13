@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>选车助手</title>
+  <!-- STYLE -->
+</head>
+<body>
+  <header><h2>选车助手</h2><p>描述购车需求，从候选列表选一辆查看详情。车型和数据均为虚构示例。</p></header>
+  <section aria-labelledby="ask">
+    <h3 id="ask">1. 问车型</h3>
+    <div class="row">
+      <label class="grow">你想找什么样的车？<input id="query" maxlength="100" placeholder="例如：通勤轿车"></label>
+      <button id="search" class="primary" type="button">查找车型</button>
+    </div>
+    <div class="row chips"><button type="button" data-query="家用纯电 SUV">家用纯电 SUV</button><button type="button" data-query="通勤轿车">通勤轿车</button><button type="button" data-query="插混 MPV">插混 MPV</button></div>
+  </section>
+  <section aria-labelledby="select">
+    <h3 id="select">2. 选车型</h3>
+    <p id="status" role="status">请先查找车型。</p>
+    <div id="candidates" role="radiogroup" aria-label="候选车型"></div>
+    <button id="details" class="primary" type="button" disabled>查询所选车型</button>
+  </section>
+  <section aria-labelledby="read">
+    <h3 id="read">3. 看查询结果</h3>
+    <div id="result" role="status">选中车型后可以查看详情。</div>
+  </section>
+  <!-- SCRIPT -->
+</body>
+</html>

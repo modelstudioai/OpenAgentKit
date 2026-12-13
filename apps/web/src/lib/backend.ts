@@ -1,4 +1,10 @@
-import { KitError, PROTOCOL_VERSION, PROTOCOL_VERSION_HEADER } from "@openagentkit/sdk/protocol";
+import {
+	KitError,
+	McpAppResourceSchema,
+	McpAppToolResultSchema,
+	PROTOCOL_VERSION,
+	PROTOCOL_VERSION_HEADER,
+} from "@openagentkit/sdk/protocol";
 import { type ClientOperations, createKitClient, type KitClient } from "@openagentkit/sdk/providers/kit";
 import type { RequestClient } from "@openagentkit/sdk/request";
 
@@ -16,10 +22,11 @@ function mapPasswordLoginError(error: unknown): never {
 }
 
 /** Demo configuration only. An external frontend replaces these paths and response mappings for its own backend. */
-export function createExampleClient(request: RequestClient): KitClient {
+export function createExampleClient(request: RequestClient, mcpApps = false): KitClient {
 	const headers = { [PROTOCOL_VERSION_HEADER]: PROTOCOL_VERSION };
 	const json = { ...headers, "Content-Type": "application/json" };
 	const session = (id: string) => `/api/kit/sessions/${encodeURIComponent(id)}`;
+	const app = (id: string, callId: string) => `${session(id)}/mcp-apps/${encodeURIComponent(callId)}`;
 	const query = (values: Record<string, string | number | boolean | undefined>) => {
 		const params = new URLSearchParams();
 		for (const [key, value] of Object.entries(values))
@@ -37,6 +44,18 @@ export function createExampleClient(request: RequestClient): KitClient {
 		init: { ...body("POST", input), credentials: "include" as const, headers: { ...json, "X-Kit-Session": "cookie" } },
 	});
 	const operations: ClientOperations = {
+		...(mcpApps
+			? ({
+					mcpApp: {
+						buildRequest: ([id, callId]) => ({ path: app(id, callId), init: { headers } }),
+						mapResponse: async (response) => McpAppResourceSchema.parse(await data(response)),
+					},
+					callMcpAppTool: {
+						buildRequest: ([id, callId, input]) => ({ path: `${app(id, callId)}/tools`, init: body("POST", input) }),
+						mapResponse: async (response) => McpAppToolResultSchema.parse(await data(response)),
+					},
+				} satisfies ClientOperations)
+			: {}),
 		"auth.startOidc": { buildRequest: ([input]) => oidcRequest("start", input), mapResponse: data },
 		"auth.completeOidc": { buildRequest: ([input]) => oidcRequest("complete", input), mapResponse: data },
 		"auth.completeConfidentialOidcOnboarding": {

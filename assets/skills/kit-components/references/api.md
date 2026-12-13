@@ -1577,7 +1577,7 @@ export function ToolCallCard({ part, className, contentMaxHeight, strings: strin
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
-| `part` | 是 | `{ type: "tool"; toolId: string; name: string; status: "running" \| "done" \| "error"; input?: unknown; output?: unknown; startedAt?: string; endedAt?: string; } & { id?: string; }` |
+| `part` | 是 | `{ type: "tool"; toolId: string; name: string; status: "running" \| "done" \| "error"; mcp?: true; input?: unknown; output?: unknown; startedAt?: string; endedAt?: string; } & { id?: string; }` |
 | `className` | 否 | `string \| undefined` |
 | `contentMaxHeight` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ToolCallCardStrings> \| undefined` |
@@ -4322,7 +4322,7 @@ import type { MessageListStrings } from "@openagentpack/kit-chat-ui";
 来自 `@openagentkit/sdk/messages`。
 
 ```ts
-export type MessagePart = ({ type: "text"; text: string; } | { type: "reasoning"; text: string; status?: "streaming" | "done" | "failed" | "interrupted"; startedAt?: string; } | { type: "tool"; toolId: string; name: string; status: "running" | "done" | "error"; input?: unknown; output?: unknown; startedAt?: string; endedAt?: string; } | { type: "artifact"; artifact: ArtifactDescriptor; } | { type: "attachment"; file: AttachmentRef; } | { type: "status"; text: string; } | { type: "sub-agent"; threadId: string; } | { type: "unknown"; label: string; value: unknown; }) & { id?: string; };
+export type MessagePart = ({ type: "text"; text: string; } | { type: "reasoning"; text: string; status?: "streaming" | "done" | "failed" | "interrupted"; startedAt?: string; } | { type: "tool"; toolId: string; name: string; status: "running" | "done" | "error"; mcp?: true; input?: unknown; output?: unknown; startedAt?: string; endedAt?: string; } | { type: "artifact"; artifact: ArtifactDescriptor; } | { type: "attachment"; file: AttachmentRef; } | { type: "status"; text: string; } | { type: "sub-agent"; threadId: string; } | { type: "unknown"; label: string; value: unknown; }) & { id?: string; };
 ```
 
 | 字段 | 必填 | 类型 |
@@ -4859,7 +4859,7 @@ import type { SenderSelection } from "@openagentpack/kit-chat-ui";
 来自 `@openagentpack/kit-chat-ui`。
 
 ```ts
-export type SenderSemantic = "input" | "root" | "footer" | "prefix" | "suffix";
+export type SenderSemantic = "input" | "prefix" | "root" | "footer" | "suffix";
 ```
 
 

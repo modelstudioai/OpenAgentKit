@@ -6,6 +6,9 @@ import type {
 	CookieMemberAuthView,
 	EventsPage,
 	KitRuntimeConfig,
+	McpAppResource,
+	McpAppToolInput,
+	McpAppToolResult,
 	MemberAuthView,
 	MemberLoginRequest,
 	MemberLoginResult,
@@ -27,7 +30,7 @@ import type {
 	ToolApprovalDecision,
 	ToolApprovalsResponse,
 } from "../../protocol/index.ts";
-import { isProtocolCompatible, KitError } from "../../protocol/index.ts";
+import { isProtocolCompatible, KitError, PROTOCOL_VERSION, PROTOCOL_VERSION_HEADER } from "../../protocol/index.ts";
 import { loadSessionDirectory, type SessionListQuery } from "../../sessions/load-directory.ts";
 import { createTransport, type TransportOptions } from "./transport.ts";
 
@@ -42,6 +45,9 @@ function qs(params: Record<string, string | number | undefined>): string {
 	if (entries.length === 0) return "";
 	return `?${entries.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&")}`;
 }
+
+const appPath = (sessionId: string, callId: string) =>
+	`/api/kit/sessions/${encodeURIComponent(sessionId)}/mcp-apps/${encodeURIComponent(callId)}`;
 
 /** 数据面客户端。控制面操作由管理端直接走 transport（见 apps/console）。 */
 export function createLegacyKitClient(options: LegacyKitClientOptions) {
@@ -267,6 +273,22 @@ export function createLegacyKitClient(options: LegacyKitClientOptions) {
 
 		events: listEvents,
 		listEvents,
+		mcpApp: (sessionId: string, callId: string, signal?: AbortSignal) =>
+			transport
+				.request<{ data: McpAppResource }>(appPath(sessionId, callId), {
+					headers: { [PROTOCOL_VERSION_HEADER]: PROTOCOL_VERSION },
+					signal,
+				})
+				.then(({ data }) => data),
+		callMcpAppTool: (sessionId: string, callId: string, input: McpAppToolInput, signal?: AbortSignal) =>
+			transport
+				.request<{ data: McpAppToolResult }>(`${appPath(sessionId, callId)}/tools`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json", [PROTOCOL_VERSION_HEADER]: PROTOCOL_VERSION },
+					body: JSON.stringify(input),
+					signal,
+				})
+				.then(({ data }) => data),
 
 		listThreads: (sessionId: string, query: ThreadQueryOptions = {}): Promise<SessionThreadsResponse> =>
 			transport.request(

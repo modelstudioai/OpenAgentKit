@@ -40,6 +40,7 @@ import { AsidePanelSections } from "./features/chat/aside-panel.tsx";
 import { stagedAttachmentItems } from "./features/chat/attachment-items.ts";
 import { ExperienceSender } from "./features/chat/experience-sender.tsx";
 import { HtmlPreviewSlot } from "./features/chat/html-preview-panel.tsx";
+import { McpAppMessagePanels } from "./features/chat/mcp-app-panel.tsx";
 import { PreviewSplit } from "./features/chat/preview-resize-handle.tsx";
 import { isConversationAccessError, useConversationAccess } from "./features/chat/use-conversation-access.ts";
 import { useConversationArtifacts } from "./features/chat/use-conversation-artifacts.ts";
@@ -669,16 +670,19 @@ function ChatView({
 						mcpServers={senderMcpServers}
 						endorsement={t("endorsement")}
 						onStop={chat.stop}
-						renderMessageHeader={(message) =>
-							message.role === "assistant" ? (
-								// 模型体验稿助手头部：智能体头像 + 名称 + HH:mm；反馈与重新生成无数据面，不出按钮。
-								<MessageHeader
-									avatarUrl={agentAvatar}
-									name={agent?.display_name ?? ""}
-									time={headerTime(message.createdAt)}
-								/>
-							) : null
-						}
+						renderMessageHeader={(message) => {
+							if (message.role !== "assistant") return null;
+							return (
+								<>
+									<MessageHeader
+										avatarUrl={agentAvatar}
+										name={agent?.display_name ?? ""}
+										time={headerTime(message.createdAt)}
+									/>
+									<McpAppMessagePanels sessionId={sessionId} readOnly={readOnly} message={message} />
+								</>
+							);
+						}}
 						approvals={
 							!readOnly && chat.approvals.length > 0 ? (
 								<ToolApprovalGroup

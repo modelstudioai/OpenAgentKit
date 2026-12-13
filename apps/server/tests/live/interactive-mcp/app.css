@@ -1,0 +1,241 @@
+:root {
+	color-scheme: light dark;
+	font:
+		14px / 1.55 system-ui,
+		sans-serif;
+	--accent: #097343;
+}
+* {
+	box-sizing: border-box;
+}
+body {
+	margin: 0;
+	padding: 16px;
+}
+h2,
+h3,
+p {
+	margin: 0;
+}
+h2 {
+	font-size: 22px;
+	margin-bottom: 4px;
+}
+h3 {
+	font-size: 16px;
+	margin-bottom: 8px;
+}
+header {
+	margin-bottom: 12px;
+}
+section {
+	margin: 10px 0 0;
+	padding: 14px;
+	border: 1px solid GrayText;
+	border-radius: 12px;
+	min-width: 0;
+}
+button,
+input,
+select {
+	min-height: 36px;
+	border-radius: 6px;
+	border: 1px solid GrayText;
+	padding: 5px 9px;
+	font: inherit;
+}
+button {
+	cursor: pointer;
+}
+button:disabled {
+	opacity: 0.65;
+	cursor: default;
+}
+button.primary {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: white;
+	font-weight: 600;
+}
+label {
+	display: block;
+}
+label > input,
+label > select {
+	display: block;
+	width: 100%;
+	margin-top: 4px;
+}
+.row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: end;
+}
+.grow {
+	flex: 1 1 180px;
+}
+.chips {
+	margin-top: 8px;
+}
+.chips button {
+	min-height: 28px;
+}
+.candidate {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	border: 1px solid GrayText;
+	border-radius: 8px;
+	padding: 8px;
+	margin: 8px 0;
+	cursor: pointer;
+}
+.candidate:has(:checked) {
+	border-color: var(--accent);
+	background: color-mix(in srgb, #35d680 12%, Canvas);
+}
+.candidate input {
+	min-height: 0;
+	width: auto;
+	margin: 0;
+}
+.candidate small {
+	display: block;
+}
+.candidate strong:last-child {
+	margin-inline-start: auto;
+	white-space: nowrap;
+}
+.fields {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+	gap: 10px;
+}
+summary {
+	cursor: pointer;
+}
+details {
+	margin-top: 10px;
+}
+pre {
+	margin: 0;
+	max-height: 190px;
+	overflow: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+[role="status"] {
+	overflow-wrap: anywhere;
+}
+.actions {
+	margin-top: 10px;
+}
+.sales-app #source,
+.sales-app #scope {
+	color: GrayText;
+}
+.sales-summary {
+	display: flex;
+	justify-content: space-between;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+.sales-summary h3 {
+	margin-bottom: 0;
+}
+.sales-summary small {
+	margin-inline-end: 6px;
+}
+.sales-app {
+	--sales-chart-accent: var(--accent);
+}
+@media (prefers-color-scheme: dark) {
+	.sales-app {
+		--sales-chart-accent: #57cca0;
+	}
+}
+#total {
+	font-size: 20px;
+	font-variant-numeric: tabular-nums;
+}
+.sales-chart-types {
+	display: flex;
+	gap: 4px;
+	width: fit-content;
+	margin: 12px 0 0;
+	padding: 3px;
+	border: 1px solid color-mix(in srgb, GrayText 30%, Canvas);
+	border-radius: 8px;
+}
+.sales-chart-types button {
+	min-height: 29px;
+	padding: 3px 10px;
+	border: 1px solid transparent;
+	background: transparent;
+}
+.sales-chart-types button[aria-pressed="true"] {
+	border-color: color-mix(in srgb, var(--sales-chart-accent) 30%, Canvas);
+	background: color-mix(in srgb, var(--sales-chart-accent) 12%, Canvas);
+	color: var(--sales-chart-accent);
+	font-weight: 600;
+}
+.sales-app canvas:not([hidden]) {
+	display: block;
+	width: 100%;
+	height: 184px;
+	margin: 12px 0 4px;
+	color: GrayText;
+	background-color: Canvas;
+	border-color: color-mix(in srgb, GrayText 26%, Canvas);
+}
+.sales-bars {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr) max-content;
+	gap: 8px 10px;
+	margin: 16px 0 12px;
+	padding: 0;
+	list-style: none;
+	font-variant-numeric: tabular-nums;
+}
+.sales-bars li {
+	display: grid;
+	grid-template-columns: subgrid;
+	grid-column: 1 / -1;
+	align-items: center;
+}
+.sales-bars strong {
+	text-align: end;
+	white-space: nowrap;
+}
+.sales-bar {
+	height: 12px;
+	border-radius: 3px;
+	background: linear-gradient(
+		to right,
+		var(--sales-chart-accent) var(--fill),
+		color-mix(in srgb, GrayText 15%, Canvas) var(--fill)
+	);
+}
+.sales-app table {
+	width: 100%;
+	margin-top: 8px;
+	border-collapse: collapse;
+	font-variant-numeric: tabular-nums;
+}
+.sales-app th,
+.sales-app td {
+	padding: 4px 0;
+	text-align: start;
+	border-bottom: 1px solid color-mix(in srgb, GrayText 30%, Canvas);
+}
+.sales-app :is(th, td):last-child {
+	text-align: end;
+}
+.sales-filters form {
+	margin-top: 8px;
+}
+[hidden] {
+	display: none;
+}
