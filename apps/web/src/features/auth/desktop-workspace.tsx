@@ -3,6 +3,7 @@ import type { useMemberAuth } from "@openagentkit/sdk/auth/hooks";
 import { Activity, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { routeUrl } from "../../lib/use-route.ts";
+import type { createLoginActions } from "./browser-session.ts";
 import { watchDesktopSession } from "./desktop-foreground.ts";
 import { markDesktopLoginPending, requestDesktopLogin } from "./desktop-session.ts";
 import { type LoginFailure, MemberLoginForm } from "./member-login-form.tsx";
@@ -38,12 +39,14 @@ function workspaceState(auth: Auth, workspace: Workspace | null, blocked: boolea
 
 export function DesktopWorkspace({
 	auth,
+	actions,
 	controller,
 	host,
 	error,
 	children,
 }: {
 	auth: Auth;
+	actions: ReturnType<typeof createLoginActions>;
 	controller: MemberAuthController;
 	host: Extract<NonNullable<Window["kitDesktop"]>, { role: "main" }>;
 	error: LoginFailure;
@@ -76,11 +79,11 @@ export function DesktopWorkspace({
 		setNotice(null);
 		window.history.replaceState(null, "", routeUrl({ view: "new" }));
 		try {
-			await controller.logout();
+			await actions.logout();
 		} finally {
 			setEnding(false);
 		}
-	}, [controller]);
+	}, [actions]);
 	useEffect(() => {
 		if (switched && !auth.pending && !handoff) void logout().catch(() => undefined);
 	}, [switched, auth.pending, handoff, logout]);
@@ -111,12 +114,11 @@ export function DesktopWorkspace({
 				controller.passwordLogin
 					? (input) => {
 							setNotice(null);
-							return controller.login(input);
+							return actions.login(input);
 						}
 					: undefined
 			}
-			onOidcLogin={controller.mode === "oidc" ? enterpriseLogin : undefined}
-			onRetry={auth.status === "error" && !notice ? auth.retry : undefined}
+			onOidcLogin={controller.mode === "oidc" ? () => actions.loginWithOidc(enterpriseLogin) : undefined}
 			onExit={workspace ? () => void logout().catch(() => undefined) : undefined}
 		/>
 	);

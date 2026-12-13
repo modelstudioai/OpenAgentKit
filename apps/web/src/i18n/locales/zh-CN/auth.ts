@@ -27,6 +27,8 @@ export default {
 	legend: "成员账号",
 	username: "用户名",
 	password: "密码",
+	showPassword: "显示密码",
+	hidePassword: "隐藏密码",
 	processing: "处理中…",
 	submit: "登录",
 	/* 登录页左栏视觉区文案。 */

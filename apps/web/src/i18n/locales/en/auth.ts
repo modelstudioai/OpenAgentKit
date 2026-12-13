@@ -26,6 +26,8 @@ export default {
 	legend: "Member account",
 	username: "Username",
 	password: "Password",
+	showPassword: "Show password",
+	hidePassword: "Hide password",
 	processing: "Working…",
 	submit: "Sign in",
 	/* Copy for the left-hand visual column of the sign-in page. */

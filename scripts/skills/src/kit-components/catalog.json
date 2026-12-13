@@ -400,6 +400,7 @@
 		"doc": "packages/chat-ui/src/components/error-state/README.md",
 		"example": "examples/general.tsx",
 		"notes": [
+			"hideHeading 可隐藏默认标题，保留图标和正文。",
 			"提供 onRetry 时才显示重试按钮，由调用方定义重试行为。"
 		]
 	},

@@ -1,4 +1,4 @@
-import { ErrorState } from "@openagentpack/kit-chat-ui";
+import { ErrorState, PreviewIcon } from "@openagentpack/kit-chat-ui";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { setLocale } from "../../i18n/index.ts";
@@ -18,29 +18,11 @@ interface LoginProps {
 	error: LoginFailure;
 	onLogin?: (input: { username: string; password: string }) => Promise<void>;
 	onOidcLogin?: () => Promise<void>;
-	onRetry?: () => Promise<void>;
 	locked?: boolean;
 	onExit?: () => void;
 }
 
-function LoginFeedback({ error, pending, onRetry }: Pick<LoginProps, "error" | "pending" | "onRetry">) {
-	const { t } = useTranslation("common");
-	if (error instanceof InvalidMemberCredentials)
-		return (
-			<p role="alert" className="text-[length:var(--kit-text-label)] text-[var(--kit-danger)]">
-				{t("serverErrors.invalidCredentials")}
-			</p>
-		);
-	if (!error) return null;
-	return (
-		<ErrorState
-			message={error}
-			onRetry={pending || !onRetry ? undefined : () => void onRetry().catch(() => undefined)}
-		/>
-	);
-}
-
-export function MemberLoginForm({ pending, error, onLogin, onOidcLogin, onRetry, locked = false, onExit }: LoginProps) {
+export function MemberLoginForm({ pending, error, onLogin, onOidcLogin, locked = false, onExit }: LoginProps) {
 	const { t, i18n } = useTranslation(["auth", "common"]);
 	const isEn = i18n.resolvedLanguage === "en";
 	const nextLocale = isEn ? "zh-CN" : "en";
@@ -82,7 +64,12 @@ export function MemberLoginForm({ pending, error, onLogin, onOidcLogin, onRetry,
 							{description}
 						</p>
 					</header>
-					<LoginFeedback error={error} pending={pending} onRetry={onRetry} />
+					{error && (
+						<ErrorState
+							hideHeading
+							message={error instanceof InvalidMemberCredentials ? t("common:serverErrors.invalidCredentials") : error}
+						/>
+					)}
 				</LoginFields>
 			</div>
 		</main>
@@ -98,6 +85,7 @@ function LoginFields({
 }: Pick<LoginProps, "pending" | "onLogin" | "onOidcLogin" | "onExit"> & { children: ReactNode }) {
 	const [username, setUsername] = useState("");
 	const [password, setPassword] = useState("");
+	const [passwordVisible, setPasswordVisible] = useState(false);
 	const { t } = useTranslation("auth");
 	const enterpriseButton = onOidcLogin && (
 		<button
@@ -106,6 +94,7 @@ function LoginFields({
 			className={onLogin ? `${buttonClass} border border-[var(--kit-border)] text-[var(--kit-fg)]` : primaryButtonClass}
 			onClick={() => {
 				setPassword("");
+				setPasswordVisible(false);
 				void onOidcLogin().catch(() => undefined);
 			}}
 		>
@@ -123,6 +112,7 @@ function LoginFields({
 					.catch(() => undefined)
 					.finally(() => {
 						setPassword("");
+						setPasswordVisible(false);
 					});
 			}}
 		>
@@ -150,17 +140,32 @@ function LoginFields({
 							<label htmlFor="login-password" className="text-[length:var(--kit-text-label)] font-medium">
 								{t("password")}
 							</label>
-							<input
-								id="login-password"
-								name="password"
-								type="password"
-								autoComplete="current-password"
-								required
-								maxLength={128}
-								value={password}
-								onChange={(event) => setPassword(event.target.value)}
-								className={fieldClass}
-							/>
+							<div className="relative">
+								<input
+									id="login-password"
+									name="password"
+									type={passwordVisible ? "text" : "password"}
+									autoComplete="current-password"
+									required
+									maxLength={128}
+									value={password}
+									onChange={(event) => setPassword(event.target.value)}
+									className={`${fieldClass} pr-12`}
+								/>
+								<button
+									type="button"
+									aria-label={t(passwordVisible ? "hidePassword" : "showPassword")}
+									onClick={() => setPasswordVisible((visible) => !visible)}
+									className="absolute inset-y-0 right-0 grid w-11 cursor-pointer place-items-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-not-allowed"
+								>
+									<span className="relative">
+										<PreviewIcon size={20} />
+										{passwordVisible && (
+											<span aria-hidden="true" className="absolute inset-x-0 top-1/2 h-px rotate-45 bg-current" />
+										)}
+									</span>
+								</button>
+							</div>
 						</div>
 						<button type="submit" aria-busy={pending} className={primaryButtonClass}>
 							{t(pending ? "processing" : onOidcLogin ? "passwordSubmit" : "submit")}

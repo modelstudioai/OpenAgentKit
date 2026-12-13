@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { _electron, expect, request } from "@playwright/test";
 import { startRealm } from "./desktop-realm.mjs";
-import { seedListedAgent } from "./helpers.ts";
+import { seedListedAgent, submitVisiblePassword } from "./helpers.ts";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const desktop = join(root, "apps/desktop");
@@ -88,11 +88,12 @@ try {
 	assert.equal(await main.locator("#login-password").count(), realm?.mode === "par" ? 0 : 1);
 	// 与 Web 共用表单。单入口始终是主按钮，双入口时密码在前，企业登录为描边按钮。
 	const fields = main.locator('form[aria-labelledby="member-login-heading"] fieldset');
-	const actions = fields.getByRole("button");
-	await expect(actions.first()).toHaveCSS("background-color", "rgb(23, 23, 23)");
+	const primary = realm?.mode === "par" ? enterprise : fields.locator('button[type="submit"]');
+	await expect(primary).toHaveCSS("background-color", "rgb(23, 23, 23)");
+	if (realm?.mode === "par") await expect(fields.getByRole("button")).toHaveCount(1);
 	if (realm && realm.mode !== "par") {
 		const order = await fields.locator("input, button").evaluateAll((nodes) => nodes.map((node) => node.type));
-		assert.deepEqual(order, ["text", "password", "submit", "button"]);
+		assert.deepEqual(order, ["text", "password", "button", "submit", "button"]);
 		await expect(fields.getByText(/^(或|or)$/)).toHaveCount(0);
 		await expect(enterprise).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 		await expect(enterprise).toHaveCSS("border-top-width", "1px");
@@ -120,10 +121,13 @@ try {
 	let initialDocument = await main.evaluate(() => performance.timeOrigin);
 	if (!realm || realm.mode === "public") {
 		const denied = main.waitForResponse((r) => new URL(r.url()).pathname === "/api/kit/auth/login");
-		await passwordLogin(main, username, randomUUID());
+		await main.locator("#login-username").fill(username);
+		await submitVisiblePassword(main, (await main.locator("html").getAttribute("lang")) === "en" ? "en" : "zh-CN");
 		assert.equal((await denied).status(), 401);
 		const alert = main.locator("form").getByRole("alert");
 		await expect(alert).toHaveText(/^(用户名或密码错误|Incorrect username or password)$/);
+		await expect(alert.locator("svg")).toBeVisible();
+		await expect(alert.locator("strong, button")).toHaveCount(0);
 		await expect(main.getByRole("button", { name: /^(重试|Retry)$/ })).toHaveCount(0);
 		await expect(main.locator("#login-username")).toHaveValue(username);
 		await expect(main.locator("#login-username")).toBeEditable();
@@ -163,6 +167,10 @@ try {
 		});
 		await expect.poll(() => app.windows().length).toBe(1);
 		await expect(enterprise).toBeEnabled();
+		const cancelled = main.locator("form").getByRole("alert");
+		await expect(cancelled.locator("svg")).toBeVisible();
+		await expect(cancelled.locator("strong, button")).toHaveCount(0);
+		await expect(cancelled).not.toContainText(/用户名或密码错误|Incorrect username or password/);
 		if (realm.mode === "public") {
 			// 只压缩本次隔离进程的交接期限，执行生产超时回调后再正常重试。
 			await app.evaluate(() => {
@@ -236,7 +244,7 @@ try {
 		} else await skip.click();
 	} else {
 		await main.locator("#login-password").fill(password);
-		await fields.locator('button[type="submit"]').click();
+		await main.locator("#login-password").press("Enter");
 	}
 	await expect.poll(() => app.windows().length, { timeout: 12000 }).toBe(1);
 	await expect
@@ -336,11 +344,22 @@ try {
 		assert.equal(app.windows().length, 1);
 		process.stdout.write("通过 会话失效遮盖、同人草稿恢复、换人回到登录页、退出与草稿隔离\n");
 		await passwordLogin(restored, username, password);
-		await restored.route("**/api/kit/auth/logout", (route) => route.abort("failed"), { times: 1 });
-		await restored.getByTestId("sidebar-user-trigger").press("ArrowDown");
-		const interrupted = restored.waitForEvent("requestfailed", (req) => req.url().endsWith("/api/kit/auth/logout"));
-		await restored.getByRole("menuitem", { name: /退出登录|Sign out/ }).press("Enter");
-		await interrupted;
+		async function interruptLogout() {
+			await restored.route("**/api/kit/auth/logout", (route) => route.abort("failed"), { times: 1 });
+			await restored.getByTestId("sidebar-user-trigger").press("ArrowDown");
+			await restored.getByRole("menuitem", { name: /退出登录|Sign out/ }).press("Enter");
+			const alert = restored.locator("form").getByRole("alert");
+			await expect(alert.locator("svg")).toBeVisible();
+			await expect(alert.locator("strong, button")).toHaveCount(0);
+			await expect(restored.locator("#login-password")).toBeEnabled();
+		}
+		await interruptLogout();
+		const revoked = restored.waitForResponse((r) => r.url().endsWith("/api/kit/auth/logout"));
+		await passwordLogin(restored, second.username, second.password);
+		assert.equal((await revoked).status(), 204);
+		await expect(draft).toBeEmpty();
+		process.stdout.write("通过 退出断网后直接更换账号，先完成旧会话退出\n");
+		await interruptLogout();
 		await restored.reload();
 		await expect(restored.locator("#login-password")).toBeEnabled();
 		await expect(restored.getByTestId("sidebar-user-trigger")).toHaveCount(0);

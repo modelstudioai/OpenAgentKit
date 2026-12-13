@@ -1,7 +1,42 @@
-import type { APIRequestContext, Locator, Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page, Request } from "@playwright/test";
 import { expect } from "@playwright/test";
 
 export const ADMIN_TOKEN = "e2e-token";
+
+/** 密码显隐不应触发登录。最后以明文状态提交，验证拒绝后重新隐藏密码。 */
+export async function submitVisiblePassword(page: Page, locale: "zh-CN" | "en" = "zh-CN") {
+	const password = page.locator("#login-password");
+	const show = page.getByRole("button", { name: locale === "en" ? "Show password" : "显示密码", exact: true });
+	const hide = page.getByRole("button", { name: locale === "en" ? "Hide password" : "隐藏密码", exact: true });
+	const value = "Wrong-Login!2026";
+	let attempts = 0;
+	function countLogin(request: Request) {
+		if (request.method() === "POST" && new URL(request.url()).pathname === "/api/kit/auth/login") attempts++;
+	}
+	page.on("request", countLogin);
+	try {
+		await expect(password).toHaveAttribute("type", "password");
+		await password.fill(value);
+		await password.press("Tab");
+		await expect(show).toBeFocused();
+		await show.press("Space");
+		await expect(password).toHaveAttribute("type", "text");
+		await expect(password).toHaveValue(value);
+		await hide.press("Enter");
+		await expect(password).toHaveAttribute("type", "password");
+		await expect(password).toHaveValue(value);
+		await show.click();
+		await expect(password).toHaveAttribute("type", "text");
+		await expect(password).toHaveValue(value);
+		expect(attempts).toBe(0);
+	} finally {
+		page.off("request", countLogin);
+	}
+	await password.press("Enter");
+	await expect(password).toHaveValue("");
+	await expect(password).toHaveAttribute("type", "password");
+	await expect(show).toBeVisible();
+}
 
 /** 仅用于兼容旧版本、身份读取故障的夹具。 */
 export async function legacyConsoleConfig(page: Page) {

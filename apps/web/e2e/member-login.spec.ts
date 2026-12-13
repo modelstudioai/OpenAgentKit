@@ -7,7 +7,7 @@ import type {
 } from "@openagentkit/sdk/protocol";
 import type { APIRequestContext, Page, Request, Response } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, newSession, openSessionList, seedListedAgent } from "./helpers.ts";
+import { ADMIN_TOKEN, newSession, openSessionList, seedListedAgent, submitVisiblePassword } from "./helpers.ts";
 
 const apiBase = "http://localhost:8797";
 const password = "Login-E2e!2026";
@@ -166,7 +166,10 @@ test("成员登录：A/B 的会话、草稿、附件与用量隔离，刷新恢�
 
 	const originalUrl = page.url();
 	const originalPage = await page.evaluate(() => performance.timeOrigin);
-	expect((await login(page, memberA, "Wrong-Login!2026")).status()).toBe(401);
+	await page.locator("#login-username").fill(memberA);
+	const denied = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/login", "POST"));
+	await submitVisiblePassword(page);
+	expect((await denied).status()).toBe(401);
 	await expect(page.locator("form").getByRole("alert")).toHaveText("用户名或密码错误");
 	await expect(page.getByRole("button", { name: "重试", exact: true })).toHaveCount(0);
 	await expect(page.getByLabel("用户名", { exact: true })).toHaveValue(memberA);
@@ -178,7 +181,7 @@ test("成员登录：A/B 的会话、草稿、附件与用量隔离，刷新恢�
 	expect(await page.evaluate(() => performance.timeOrigin)).toBe(originalPage);
 	await page.getByLabel("密码", { exact: true }).fill(password);
 	const corrected = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/login", "POST"));
-	await page.getByRole("button", { name: "密码登录", exact: true }).click();
+	await page.locator("#login-password").press("Enter");
 	const responseA = await corrected;
 	expect(responseA.ok()).toBe(true);
 	const issuedA = ((await responseA.json()) as { data: CookieMemberAuthView }).data;
@@ -434,6 +437,32 @@ test("手机成员登录：未登录不能进入体验页，登录后可对话�
 	await expect(page.getByLabel("消息输入")).toHaveCount(0);
 });
 
+test("退出断网后再次主动登录，退出成功前不发送密码", { tag: "@desktop" }, async ({ page, request }) => {
+	const username = `resume-${Date.now().toString(36)}`;
+	await createMember(request, username, username);
+	await page.goto(experienceUrl());
+	expect((await login(page, username)).ok()).toBe(true);
+	await expect(page.getByTestId("sidebar-user-trigger")).toBeVisible();
+	const writes: string[] = [];
+	page.on("request", (req) => {
+		const path = new URL(req.url()).pathname;
+		if (req.method() === "POST" && /^\/api\/kit\/auth\/log(in|out)$/.test(path)) writes.push(path.split("/").pop()!);
+	});
+	await page.route(`${apiBase}/api/kit/auth/logout`, (route) => route.abort("failed"), { times: 2 });
+	await openAccountMenu(page);
+	await page.getByRole("menuitem", { name: "退出登录", exact: true }).press("Enter");
+	const alert = page.locator("form").getByRole("alert");
+	await expect(alert.locator("svg")).toBeVisible();
+	await expect(alert.locator("strong, button")).toHaveCount(0);
+	await page.locator("#login-username").fill(username);
+	await submitVisiblePassword(page);
+	await expect(alert).not.toContainText("用户名或密码错误");
+	expect(writes).toEqual(["logout", "logout"]);
+	expect((await login(page, username)).ok()).toBe(true);
+	await expect(page.getByTestId("sidebar-user-trigger")).toBeVisible();
+	expect(writes).toEqual(["logout", "logout", "logout", "login"]);
+});
+
 for (const legacyResponse of [false, true]) {
 	const responseName = legacyResponse ? "旧版无错误键" : "带错误键";
 	test(`英文登录页的凭据错误按界面语言提示（${responseName}）`, { tag: "@desktop" }, async ({ page, request }) => {
@@ -451,8 +480,7 @@ for (const legacyResponse of [false, true]) {
 		await page.goto(experienceUrl({ lang: "en" }));
 		await expect(page.locator("html")).toHaveAttribute("lang", "en");
 		await page.getByLabel("Username", { exact: true }).fill(username);
-		await page.getByLabel("Password", { exact: true }).fill("Wrong!Password2026");
-		await page.getByRole("button", { name: /^(Password sign-in|Sign in)$/ }).click();
+		await submitVisiblePassword(page, "en");
 		await expect(page.locator("form").getByRole("alert")).toHaveText("Incorrect username or password");
 		await expect(page.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
 	});

@@ -6,12 +6,14 @@ import { computed } from "vue";
 import { useLocale, useTranslation } from "../../i18n/index.ts";
 import { resolveServerErrorMessage } from "../../i18n/server-error.ts";
 import { InvalidMemberCredentials } from "../../lib/backend.ts";
+import { createLoginActions } from "./browser-session.ts";
 import MemberLoginForm from "./member-login-form.vue";
 import OidcOnboardingDialog from "./oidc-onboarding-dialog.vue";
 
 const props = defineProps<{ controller: MemberAuthController }>();
 const { t } = useTranslation("auth");
-const { snapshot, login, logout, retry } = useMemberAuth(() => props.controller);
+const { snapshot, logout, retry } = useMemberAuth(() => props.controller);
+const actions = computed(() => createLoginActions(props.controller));
 const locale = useLocale();
 const loginError = computed(() => {
 	// 翻译读取 i18next 当前语言，订阅切换以更新已显示的错误。
@@ -29,7 +31,7 @@ const loginError = computed(() => {
 			<div v-else :key="snapshot.generation" class="h-full min-h-0">
 				<slot
 					:member="snapshot.member"
-					:on-logout="logout"
+					:on-logout="actions.logout"
 					:client="snapshot.client"
 					:chatProvider="snapshot.chatProvider"
 				/>
@@ -48,9 +50,8 @@ const loginError = computed(() => {
 			:pending="snapshot.pending"
 			:error="loginError"
 			:invalid-credentials="snapshot.errorDetail instanceof InvalidMemberCredentials"
-			:on-login="controller.passwordLogin ? login : undefined"
-			:on-oidc-login="controller.mode === 'oidc' ? controller.loginWithOidc : undefined"
-			:on-retry="retry"
+			:on-login="controller.passwordLogin ? actions.login : undefined"
+			:on-oidc-login="controller.mode === 'oidc' ? actions.loginWithOidc : undefined"
 		/>
 	</template>
 </template>

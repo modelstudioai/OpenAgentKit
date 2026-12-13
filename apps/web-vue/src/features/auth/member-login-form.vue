@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ErrorState } from "@openagentpack/kit-chat-ui-vue";
+import { ErrorState, PreviewIcon } from "@openagentpack/kit-chat-ui-vue";
 import { ref } from "vue";
 import { setLocale, useTranslation } from "../../i18n/index.ts";
 
@@ -9,7 +9,6 @@ const props = defineProps<{
 	invalidCredentials: boolean;
 	onLogin?: (input: { username: string; password: string }) => Promise<void>;
 	onOidcLogin?: () => Promise<void>;
-	onRetry: () => Promise<void>;
 }>();
 
 const fieldClass =
@@ -18,6 +17,7 @@ const fieldClass =
 const { t, i18n } = useTranslation(["auth", "common"]);
 const username = ref("");
 const password = ref("");
+const passwordVisible = ref(false);
 
 function submit(event: Event) {
 	event.preventDefault();
@@ -27,16 +27,15 @@ function submit(event: Event) {
 		.catch(() => undefined)
 		.finally(() => {
 			password.value = "";
+			passwordVisible.value = false;
 		});
 }
 
 function beginSso() {
-	if (!props.pending) void props.onOidcLogin?.().catch(() => undefined);
-}
-
-function retry() {
 	if (props.pending) return;
-	void props.onRetry().catch(() => undefined);
+	password.value = "";
+	passwordVisible.value = false;
+	void props.onOidcLogin?.().catch(() => undefined);
 }
 </script>
 
@@ -81,13 +80,10 @@ function retry() {
 					{{ t(onOidcLogin ? (onLogin ? "dualIntro" : "oidcIntro") : onLogin ? "intro" : "noLogin") }}
 				</p>
 			</header>
-			<p v-if="invalidCredentials" role="alert" class="text-[length:var(--kit-text-label)] text-[var(--kit-danger)]">
-				{{ t("common:serverErrors.invalidCredentials") }}
-			</p>
 			<ErrorState
-				v-else-if="error"
-				:message="error"
-				:on-retry="pending ? undefined : retry"
+				v-if="invalidCredentials || error"
+				hide-heading
+				:message="invalidCredentials ? t('common:serverErrors.invalidCredentials') : error ?? ''"
 			/>
 			<fieldset :disabled="pending" class="min-w-0 space-y-5">
 				<legend class="sr-only">{{ t("legend") }}</legend>
@@ -110,16 +106,29 @@ function retry() {
 						<label for="login-password" class="text-[length:var(--kit-text-label)] font-medium">
 							{{ t("password") }}
 						</label>
-						<input
-							id="login-password"
-							v-model="password"
-							name="password"
-							type="password"
-							autocomplete="current-password"
-							required
-							maxlength="128"
-							:class="fieldClass"
-						/>
+						<div class="relative">
+							<input
+								id="login-password"
+								v-model="password"
+								name="password"
+								:type="passwordVisible ? 'text' : 'password'"
+								autocomplete="current-password"
+								required
+								maxlength="128"
+								:class="[fieldClass, 'pr-12']"
+							/>
+							<button
+								type="button"
+								:aria-label="t(passwordVisible ? 'hidePassword' : 'showPassword')"
+								@click="passwordVisible = !passwordVisible"
+								class="absolute inset-y-0 right-0 grid w-11 cursor-pointer place-items-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-not-allowed"
+							>
+								<span class="relative">
+									<PreviewIcon :size="20" />
+									<span v-if="passwordVisible" aria-hidden="true" class="absolute inset-x-0 top-1/2 h-px rotate-45 bg-current" />
+								</span>
+							</button>
+						</div>
 					</div>
 				</template>
 				<button

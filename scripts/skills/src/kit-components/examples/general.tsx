@@ -229,7 +229,7 @@ export function SessionSearchEntry(props: Pick<GeneralComponentsProps, "sessions
 }
 
 export function ConnectionFailure({ onRetry }: Pick<GeneralComponentsProps, "onRetry">) {
-	return <ErrorState message="连接失败，已保留草稿。" onRetry={onRetry} />;
+	return <ErrorState hideHeading message="连接失败，已保留草稿。" onRetry={onRetry} />;
 }
 
 // 用命令菜单选择附件类型，每项将自己的 accept 过滤条件交给调用方的选择器。

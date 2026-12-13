@@ -4,10 +4,11 @@ import type { MemberView } from "@openagentkit/sdk/protocol";
 import type { ChatProvider } from "@openagentkit/sdk/providers";
 import { KitProvider } from "@openagentkit/sdk/providers/kit/react";
 import { ErrorState } from "@openagentpack/kit-chat-ui";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { resolveServerErrorMessage } from "../../i18n/server-error.ts";
 import { InvalidMemberCredentials } from "../../lib/backend.ts";
+import { createLoginActions } from "./browser-session.ts";
 import { finishLogin } from "./desktop-session.ts";
 import { DesktopWorkspace, type Workspace } from "./desktop-workspace.tsx";
 import { MemberLoginForm } from "./member-login-form.tsx";
@@ -32,6 +33,7 @@ export function MemberAuthGate({
 }) {
 	const { t } = useTranslation("auth");
 	const auth = useMemberAuth(controller);
+	const actions = useMemo(() => createLoginActions(controller), [controller]);
 	const host = typeof window !== "undefined" ? window.kitDesktop : undefined;
 	const error = resolveServerErrorMessage(auth.errorDetail) ?? auth.error;
 	const loginError = auth.errorDetail instanceof InvalidMemberCredentials ? auth.errorDetail : error;
@@ -45,7 +47,7 @@ export function MemberAuthGate({
 	}
 	if (host?.role === "main")
 		return (
-			<DesktopWorkspace controller={controller} auth={auth} host={host} error={loginError}>
+			<DesktopWorkspace controller={controller} auth={auth} actions={actions} host={host} error={loginError}>
 				{renderWorkspace}
 			</DesktopWorkspace>
 		);
@@ -56,7 +58,7 @@ export function MemberAuthGate({
 			<EnterpriseResult controller={controller} host={host} signedIn={auth.status === "signed-in"} error={error} />
 		);
 	if (auth.status === "signed-in" || auth.status === "anonymous")
-		return renderWorkspace(auth, auth.logout, auth.generation);
+		return renderWorkspace(auth, actions.logout, auth.generation);
 	if (auth.status === "onboarding") {
 		return (
 			<OidcOnboardingDialog
@@ -72,9 +74,8 @@ export function MemberAuthGate({
 		<MemberLoginForm
 			pending={auth.pending}
 			error={loginError}
-			onLogin={controller.passwordLogin ? auth.login : undefined}
-			onOidcLogin={controller.mode === "oidc" ? controller.loginWithOidc : undefined}
-			onRetry={auth.retry}
+			onLogin={controller.passwordLogin ? actions.login : undefined}
+			onOidcLogin={controller.mode === "oidc" ? actions.loginWithOidc : undefined}
 		/>
 	);
 }

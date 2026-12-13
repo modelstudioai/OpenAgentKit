@@ -1053,19 +1053,21 @@ export function EmptyState({ icon, title, hint, loading, classNames, }: { icon?:
 说明来自 `packages/chat-ui/src/components/error-state/README.md`。
 [可编译示例](../examples/general.tsx)
 
+- hideHeading 可隐藏默认标题，保留图标和正文。
 - 提供 onRetry 时才显示重试按钮，由调用方定义重试行为。
 
 ```ts
-export function ErrorState({ message, onRetry, strings: stringsOverride, }: { message: string; onRetry?: () => void; strings?: Partial<ErrorStateStrings>; }): JSX.Element;
+export function ErrorState({ message, hideHeading, onRetry, strings: stringsOverride, }: { message: string; hideHeading?: boolean; onRetry?: () => void; strings?: Partial<ErrorStateStrings>; }): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `message` | 是 | `string` |
+| `hideHeading` | 否 | `boolean \| undefined` |
 | `onRetry` | 否 | `(() => void) \| undefined` |
 | `strings` | 否 | `Partial<ErrorStateStrings> \| undefined` |
 
-<!-- source-sha256: c2dab16b318d475b4cb970cd84c6979b871d035f0c983be4e69f2806e67eb497; doc-sha256: 852a01968d53a684c391d7dd2ce84104881a12d7b659ddded0e5b99968ed482d -->
+<!-- source-sha256: 0f651a88c07ab0561784b07760180900f1aa16f030249e288610b77467f22386; doc-sha256: 71888c4e1ad8cee7a59e1fce5a470c451a535478943cd1e505b75b09eb1738b4 -->
 
 ## SessionSidebar
 
