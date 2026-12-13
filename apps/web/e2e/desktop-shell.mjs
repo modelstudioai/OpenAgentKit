@@ -118,6 +118,76 @@ try {
 		await page.locator("#password").fill(realm.password);
 		await page.locator("#kc-login").click();
 	}
+	// 同一模态有工具栏和站点两个 WebContents，Playwright 会把它们都记为页面。
+	async function loginPage(prefix) {
+		const find = () =>
+			app
+				.context()
+				.pages()
+				.find((page) => page.url().startsWith(prefix));
+		await expect.poll(() => !!find(), { timeout: 15000 }).toBe(true);
+		return find();
+	}
+	async function cancelControl() {
+		const bar = await loginPage("data:text/html");
+		const button = bar.getByRole("button", { name: /^(取消登录|Cancel sign-in)$/ });
+		await expect(button).toBeVisible();
+		await expect(button).toBeInViewport();
+		assert.equal(await bar.evaluate(() => typeof window.kitDesktop), "undefined");
+		return button;
+	}
+	async function checkCancelled(button) {
+		await expect.poll(() => app.context().pages().length).toBe(1);
+		await expect(button).toBeEnabled();
+		assert.deepEqual(
+			await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.isEnabled())),
+			[true],
+		);
+	}
+	// CDP 键盘事件可绕开 before-input-event，向当前聚焦的原生 WebContents 发送按键。
+	async function pressNative(key, toolbar = false) {
+		await app.evaluate(
+			({ BrowserWindow, webContents }, { keyCode, toolbar }) => {
+				const modal = BrowserWindow.getAllWindows().find((win) => win.isModal());
+				const focused = toolbar ? modal.webContents : modal.contentView.children[0].webContents;
+				if (focused !== webContents.getFocusedWebContents()) throw new Error("登录窗口焦点不符");
+				focused.sendInputEvent({ type: "keyDown", keyCode });
+				// Chromium 的原生按钮需要回车字符，单独 keyDown 不会触发表单提交。
+				if (keyCode === "Enter") focused.sendInputEvent({ type: "char", keyCode: "\r" });
+				if (!focused.isDestroyed()) focused.sendInputEvent({ type: "keyUp", keyCode });
+			},
+			{ keyCode: key, toolbar },
+		);
+	}
+	async function cancelWhileLoading() {
+		const startUrl = `${base}/?desktop-sso=1`;
+		const held = Promise.withResolvers();
+		let intercepted = false;
+		await app.context().route(
+			startUrl,
+			async (route) => {
+				intercepted = true;
+				await held.promise;
+				await route.abort().catch(() => undefined);
+			},
+			{ times: 1 },
+		);
+		try {
+			await enterprise.click();
+			await expect.poll(() => intercepted).toBe(true);
+			const button = await cancelControl();
+			await expect
+				.poll(() =>
+					app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.isModal() && w.isVisible())),
+				)
+				.toBe(true);
+			await button.click();
+			await checkCancelled(enterprise);
+		} finally {
+			held.resolve();
+		}
+		process.stdout.write("通过 站点首个请求未返回时可见并可直接取消\n");
+	}
 	let initialDocument = await main.evaluate(() => performance.timeOrigin);
 	if (!realm || realm.mode === "public") {
 		const denied = main.waitForResponse((r) => new URL(r.url()).pathname === "/api/kit/auth/login");
@@ -138,39 +208,59 @@ try {
 		assert.equal(seen.filter(([, path]) => path === "/api/kit/auth/login").length, 1);
 	}
 	if (realm) {
+		if (realm.mode === "public") await cancelWhileLoading();
 		await enterprise.evaluate((button) => {
 			button.click();
 			button.click();
 		});
-		await expect.poll(() => app.windows().length).toBe(2);
-		const login = app.windows().find((page) => page !== main);
+		const login = await loginPage(realm.env.KIT_OIDC_ISSUER);
 		await expect(login.locator("#kc-login")).toBeVisible({ timeout: 15000 });
+		const cancel = await cancelControl();
+		const rect = await cancel.boundingBox();
 		assert.deepEqual(
-			await app.evaluate(({ BrowserWindow }) => {
+			await app.evaluate(({ BrowserWindow }, bottom) => {
 				const child = BrowserWindow.getAllWindows().find((win) => win.getParentWindow());
 				const parent = child.getParentWindow();
+				const [auth] = child.contentView.children;
 				// macOS 原生模态窗附在标题栏下方，居中基准是主窗内容区。
 				const area = process.platform === "darwin" ? parent.getContentBounds() : parent.getBounds();
 				const bounds = child.getBounds();
 				const centered =
 					Math.abs(bounds.x + bounds.width / 2 - (area.x + area.width / 2)) <= 1 &&
 					Math.abs(bounds.y + bounds.height / 2 - (area.y + area.height / 2)) <= 1;
-				return [child.isModal(), child.webContents.session === parent.webContents.session, centered];
-			}),
-			[true, true, true],
+				return [
+					BrowserWindow.getAllWindows().length,
+					child.isModal(),
+					auth.webContents.session === parent.webContents.session,
+					centered,
+					bottom <= auth.getBounds().y,
+				];
+			}, rect.y + rect.height),
+			[2, true, true, true, true],
 		);
-		// CDP 的键盘事件可绕开 Electron 原生 before-input-event，在真实 WebContents 上发送 Esc。
-		await app.evaluate(({ BrowserWindow }) => {
-			const child = BrowserWindow.getAllWindows().find((win) => win.getParentWindow());
-			child.focus();
-			child.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
-		});
-		await expect.poll(() => app.windows().length).toBe(1);
-		await expect(enterprise).toBeEnabled();
+		const field = login.locator(realm.mode === "public" ? "#username" : "#password");
+		await field.click();
+		await expect(field).toBeFocused();
+		await pressNative("Escape");
+		await checkCancelled(enterprise);
 		const cancelled = main.locator("form").getByRole("alert");
 		await expect(cancelled.locator("svg")).toBeVisible();
 		await expect(cancelled.locator("strong, button")).toHaveCount(0);
 		await expect(cancelled).not.toContainText(/用户名或密码错误|Incorrect username or password/);
+		await enterprise.click();
+		const again = await loginPage(realm.env.KIT_OIDC_ISSUER);
+		await again.locator("#password").click();
+		await expect(again.locator("#password")).toBeFocused();
+		const close = await cancelControl();
+		if (realm.mode === "confidential") {
+			await pressNative("F6");
+			await expect(close).toBeFocused();
+			await pressNative("Enter", true);
+		} else await close.click();
+		await checkCancelled(enterprise);
+		assert.equal(await main.evaluate(() => performance.timeOrigin), initialDocument);
+		await expect(main.getByTestId("sidebar-user-trigger")).toHaveCount(0);
+		process.stdout.write("通过 输入框聚焦时 Esc、常驻取消按钮、仅关闭子窗和重新发起登录\n");
 		if (realm.mode === "public") {
 			// 只压缩本次隔离进程的交接期限，执行生产超时回调后再正常重试。
 			await app.evaluate(() => {
@@ -196,7 +286,7 @@ try {
 		});
 		await enterprise.click();
 		const authorization = new URL((await started).url());
-		const next = app.windows().find((page) => page !== main);
+		const next = await loginPage(realm.env.KIT_OIDC_ISSUER);
 		assert.equal(authorization.searchParams.has("request_uri"), realm.mode === "par");
 		assert.equal(authorization.searchParams.has("redirect_uri"), realm.mode !== "par");
 		if (realm.mode !== "par") {
@@ -210,6 +300,7 @@ try {
 		await authorize(next);
 		const skip = next.getByRole("button", { name: /^跳过$|^Skip$/ });
 		await skip.waitFor({ timeout: 15000 });
+		await cancelControl();
 		if (realm.mode === "public") {
 			await next.locator('input[name="username"]').fill(username);
 			await next.locator('input[name="password"]').fill(password);
@@ -235,10 +326,9 @@ try {
 			assert.ok(!seen.some(([, path]) => path.startsWith("/api/kit/") && !path.includes("/auth/")));
 			seen.length = 0;
 			initialDocument = await main.evaluate(() => performance.timeOrigin);
-			const reopened = app.waitForEvent("window");
 			await enterprise.click();
 			const recovered = memberId(main);
-			await authorize(await reopened);
+			await authorize(await loginPage(realm.env.KIT_OIDC_ISSUER));
 			assert.equal(await recovered, createdId);
 			process.stdout.write("通过 交接断网后刷新仍需显式重新登录\n");
 		} else await skip.click();
@@ -289,13 +379,20 @@ try {
 		await lockWorkspace();
 		await expect(draft).toBeHidden();
 		await expect(restored.locator("#login-password")).toHaveCount(0);
-		const opened = app.waitForEvent("window");
-		await restored.getByRole("button", { name: /企业登录|Single sign-on/ }).click();
-		await authorize(await opened);
+		const renew = restored.getByRole("button", { name: /企业登录|Single sign-on/ });
+		await renew.click();
+		const interrupted = await loginPage(realm.env.KIT_OIDC_ISSUER);
+		await interrupted.locator("#password").click();
+		await (await cancelControl()).click();
+		await checkCancelled(renew);
+		await expect(restored.locator("dialog:modal")).toBeVisible();
+		await expect(draft).toBeHidden();
+		await renew.click();
+		await authorize(await loginPage(realm.env.KIT_OIDC_ISSUER));
 		await expect(draft).toBeVisible({ timeout: 12000 });
 		await expect(draft).toHaveText("PAR draft");
 		assert.equal(app.windows().length, 1);
-		process.stdout.write("通过 纯企业入口过期锁屏和 PAR 同人恢复\n");
+		process.stdout.write("通过 过期取消仍锁屏，PAR 同人重新授权后恢复原草稿\n");
 	}
 	if (!realm) {
 		const api = await request.newContext({ baseURL: base });

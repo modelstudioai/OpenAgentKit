@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, type IpcMainInvokeEvent, ipcMain, session, shell } from "electron";
 import { LoginHandoff } from "./handoff.ts";
+import { attachLoginView } from "./login-view.ts";
 import {
 	decidePreviewNavigation,
 	decideWindowOpen,
@@ -26,7 +27,9 @@ const preload = join(import.meta.dirname, "../preload/index.cjs");
 
 type WindowRole = "main" | "login";
 let main: BrowserWindow;
-let current: { win: BrowserWindow; handoff: LoginHandoff; timer: NodeJS.Timeout } | undefined;
+let current:
+	| { win: BrowserWindow; contents: Electron.WebContents; handoff: LoginHandoff; timer: NodeJS.Timeout }
+	| undefined;
 const readyWindows = new WeakSet<BrowserWindow>();
 const watchdog = new Map<BrowserWindow, NodeJS.Timeout>();
 
@@ -46,27 +49,30 @@ function clearWatch(win: BrowserWindow) {
 function createWindow(role: WindowRole, transaction?: string, provider?: EnterpriseLogin) {
 	const login = role === "login";
 	const allowLogin = loginPolicy(site, provider, development);
+	const webPreferences = {
+		sandbox: true,
+		contextIsolation: true,
+		nodeIntegration: false,
+		nodeIntegrationInSubFrames: false,
+		preload,
+		partition,
+		additionalArguments: [
+			`--kit-origin=${origin}`,
+			`--kit-role=${role}`,
+			`--kit-api=${(development && __KIT_DESKTOP_DEV_API__) || origin}`,
+			`--kit-transaction=${transaction ?? ""}`,
+		],
+	};
 	const win = new BrowserWindow({
 		title: "OpenAgentKit",
 		width: login ? 810 : 1200,
 		height: 800,
 		show: false,
 		autoHideMenuBar: true,
-		...(login ? { parent: main, modal: true } : {}),
-		webPreferences: {
-			sandbox: true,
-			contextIsolation: true,
-			nodeIntegration: false,
-			nodeIntegrationInSubFrames: false,
-			preload,
-			partition,
-			additionalArguments: [
-				`--kit-origin=${origin}`,
-				`--kit-role=${role}`,
-				`--kit-api=${(development && __KIT_DESKTOP_DEV_API__) || origin}`,
-				`--kit-transaction=${transaction ?? ""}`,
-			],
-		},
+		...(login ? { parent: main, modal: true, minWidth: 320, minHeight: 200, fullscreenable: false } : {}),
+		webPreferences: login
+			? { sandbox: true, contextIsolation: true, nodeIntegration: false, partition }
+			: webPreferences,
 	});
 	if (login) {
 		const parent = main.getBounds();
@@ -76,34 +82,30 @@ function createWindow(role: WindowRole, transaction?: string, provider?: Enterpr
 			Math.round(parent.y + (parent.height - child.height) / 2),
 		);
 	}
-	const contents = win.webContents;
-	if (login)
-		contents.on("before-input-event", (event, input) => {
-			if (input.type === "keyDown" && input.key === "Escape" && current?.win === win) {
-				event.preventDefault();
-				cancelLogin();
-			}
-		});
+	function cancelThisLogin() {
+		if (current?.win === win) cancelLogin();
+	}
+	const contents = login ? attachLoginView(win, webPreferences, cancelThisLogin) : win.webContents;
 	let failed = false;
 	function fail() {
 		if (win.isDestroyed() || failed) return;
 		failed = true;
 		clearWatch(win);
 		if (!login) cancelLogin();
-		void win.loadURL(offline).catch(() => {
+		void contents.loadURL(offline).catch(() => {
 			if (!win.isDestroyed()) win.close();
 		});
 		win.show();
 	}
 	function retrySite() {
-		if (login) cancelLogin();
+		if (login) cancelThisLogin();
 		else open();
 	}
 	function open() {
 		failed = false;
 		const url = new URL(site);
 		if (login) url.searchParams.set("desktop-sso", "1");
-		void win.loadURL(url.href).catch(fail);
+		void contents.loadURL(url.href).catch(fail);
 	}
 	win.on("closed", () => {
 		clearWatch(win);
@@ -173,11 +175,12 @@ function createWindow(role: WindowRole, transaction?: string, provider?: Enterpr
 		child.webContents.on("will-navigate", check);
 		child.webContents.on("will-redirect", check);
 	});
-	win.once("ready-to-show", () => {
-		if (!win.isDestroyed() && (failed || !watchdog.has(win))) win.show();
-	});
+	if (!login)
+		win.once("ready-to-show", () => {
+			if (!win.isDestroyed() && (failed || !watchdog.has(win))) win.show();
+		});
 	open();
-	return win;
+	return { win, contents };
 }
 
 function trusted(event: IpcMainInvokeEvent, win?: BrowserWindow, handshake = false) {
@@ -186,7 +189,7 @@ function trusted(event: IpcMainInvokeEvent, win?: BrowserWindow, handshake = fal
 		!win ||
 		(!handshake && !readyWindows.has(win)) ||
 		win.isDestroyed() ||
-		event.sender !== win.webContents ||
+		event.sender !== (win === main ? main.webContents : current?.contents) ||
 		!frame ||
 		frame !== event.sender.mainFrame ||
 		!URL.canParse(frame.url) ||
@@ -214,8 +217,8 @@ ipcMain.handle("kit:login", (event, config) => {
 	const provider = parseEnterprise(config, development);
 	if (!provider) throw new Error("当前站点未配置企业登录");
 	const handoff = new LoginHandoff(randomUUID());
-	const win = createWindow("login", handoff.transaction, provider);
-	current = { win, handoff, timer: setTimeout(cancelLogin, 10 * 60 * 1000) };
+	const { win, contents } = createWindow("login", handoff.transaction, provider);
+	current = { win, contents, handoff, timer: setTimeout(cancelLogin, 10 * 60 * 1000) };
 	return handoff.result;
 });
 ipcMain.handle("kit:complete", (event, id, receipt) => {
@@ -247,5 +250,5 @@ app.whenReady().then(() => {
 				new URL(details.requestingUrl).origin === origin,
 		);
 	});
-	main = createWindow("main");
+	main = createWindow("main").win;
 });

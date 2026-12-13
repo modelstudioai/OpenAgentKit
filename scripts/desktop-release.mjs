@@ -128,6 +128,7 @@ export function releaseNotes({ mode, channel }) {
 	return [
 		installationNote,
 		"本版桌面壳使用桌面桥 v2，请与支持主窗密码登录和企业模态认证的员工页面配套部署。",
+		"企业登录窗口顶部新增「取消登录」，页面加载时也可点击。按 Esc 可直接取消，按 F6 可在工具栏和登录页之间切换。会话过期后若取消登录，工作区仍保持锁定。",
 		"### 关闭 SSO 前升级客户端",
 		"只接受 `auth.mode=oidc` 的旧版 React Web / H5 和 Vue 体验页，以及内置这类 React 产物的 Windows 与 macOS 桌面包，在服务端关闭 SSO 后会在登录页初始化时报错。",
 		"升级期间保持 SSO 开启。先升级体验页并安装新版桌面包，确认客户端支持 `auth.mode=member` 后，再设置 `KIT_SSO_ENABLED=false` 并重启 Kit Server。",

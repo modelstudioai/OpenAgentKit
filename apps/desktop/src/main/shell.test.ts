@@ -78,5 +78,10 @@ test("两窗仅交接公开标识，取消、重放和身份不一致均不能�
 	cancel.cancel();
 	expect(await cancel.result).toBeNull();
 	expect(() => cancel.offer(identity)).toThrow();
+	const pending = new LoginHandoff("pending");
+	pending.offer(identity);
+	const receipt = await pending.result;
+	pending.cancel();
+	expect(pending.confirm(receipt?.transaction, identity)).toBe(false);
 	expect(() => new LoginHandoff("tx").offer({})).toThrow();
 });
