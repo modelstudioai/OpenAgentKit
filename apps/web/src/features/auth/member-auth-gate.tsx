@@ -53,7 +53,7 @@ export function MemberAuthGate({
 		return (
 			<EnterpriseResult controller={controller} host={host} signedIn={auth.status === "signed-in"} error={error} />
 		);
-	if (auth.client && (auth.status === "signed-in" || auth.status === "anonymous"))
+	if (auth.status === "signed-in" || auth.status === "anonymous")
 		return renderWorkspace(auth, auth.logout, auth.generation);
 	if (auth.status === "onboarding") {
 		return (

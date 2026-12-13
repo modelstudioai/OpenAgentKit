@@ -23,6 +23,30 @@ declare global {
 	}
 }
 type CookieController = ReturnType<typeof createCookieMemberAuthController>;
+// Electron 以站点隔离持久分区。只记录是否中断，绝不缓存身份或凭据。
+const pendingKey = "kit:desktop:login-pending";
+
+export function mayRestoreCookie() {
+	if (!window.kitDesktop) return true;
+	if (window.kitDesktop.role !== "main") return false;
+	try {
+		return window.localStorage.getItem(pendingKey) === null;
+	} catch {
+		return false;
+	}
+}
+
+export function markDesktopLoginPending(pending: boolean) {
+	try {
+		if (pending) window.localStorage.setItem(pendingKey, "1");
+		else window.localStorage.removeItem(pendingKey);
+		return true;
+	} catch {
+		// 存储不可用时禁止开始新的跨窗交接，但不得阻止退出。
+		return false;
+	}
+}
+
 const providers = new WeakMap<
 	MemberAuthController,
 	{ provider: Provider; restore: CookieController["restoreCookieSession"] }

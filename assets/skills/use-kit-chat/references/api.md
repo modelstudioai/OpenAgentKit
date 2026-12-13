@@ -557,7 +557,7 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 ```
 
 
-<!-- source-sha256: 5835f9c79e4998f511cd42c767809e505dac22951b8ad165962126002cdd8502; doc-sha256: 0b41e7165570922d1ccac3060ecfa8a676c39dc4634c30ffb97debb83d9715ae -->
+<!-- source-sha256: 8a538f24fa1490cbdebb8413564d63ac0f132a143cddc54c05900eb8e419dc1c; doc-sha256: 0b41e7165570922d1ccac3060ecfa8a676c39dc4634c30ffb97debb83d9715ae -->
 
 ## CookieMemberAuthOptions
 
@@ -578,6 +578,7 @@ import type { CookieMemberAuthOptions } from "@openagentkit/sdk/auth";
 | `baseUrl` | 是 | `string` |
 | `mode` | 是 | `"oidc" \| "member" \| "anonymous"` |
 | `passwordLogin` | 是 | `boolean` |
+| `restoreExistingCookie` | 否 | `boolean \| undefined` |
 | `oidc` | 否 | `MemberOidcSession \| undefined` |
 | `confidentialOidc` | 否 | `ConfidentialOidcBrowser \| undefined` |
 | `fetchImpl` | 否 | `{ (input: RequestInfo \| URL, init?: RequestInit): Promise<Response>; (input: string \| URL \| Request, init?: RequestInit): Promise<Response>; } \| undefined` |
@@ -585,7 +586,7 @@ import type { CookieMemberAuthOptions } from "@openagentkit/sdk/auth";
 | `createChatProvider` | 否 | `((request: RequestClient) => ChatProvider) \| undefined` |
 | `events` | 否 | `{ subscribe(handlers: { activity(): void; synchronize(): void; }): () => void; announce(): void; serialize?(action: () => Promise<void>): Promise<void>; } \| undefined` |
 
-<!-- source-sha256: 5835f9c79e4998f511cd42c767809e505dac22951b8ad165962126002cdd8502; doc-sha256: 0b41e7165570922d1ccac3060ecfa8a676c39dc4634c30ffb97debb83d9715ae -->
+<!-- source-sha256: 8a538f24fa1490cbdebb8413564d63ac0f132a143cddc54c05900eb8e419dc1c; doc-sha256: 0b41e7165570922d1ccac3060ecfa8a676c39dc4634c30ffb97debb83d9715ae -->
 
 ## createMemberAuthController
 

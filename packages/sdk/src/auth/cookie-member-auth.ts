@@ -26,6 +26,8 @@ export interface CookieMemberAuthOptions {
 	baseUrl: string;
 	mode: "member" | "anonymous" | "oidc";
 	passwordLogin: boolean;
+	/** 默认恢复已有 Cookie。宿主有未确认的登录事务时，仅接受显式登录或授权回调。 */
+	restoreExistingCookie?: boolean;
 	oidc?: MemberOidcSession;
 	confidentialOidc?: ConfidentialOidcBrowser;
 	fetchImpl?: typeof fetch;
@@ -104,7 +106,7 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 	let activityPending = false;
 	let syncAgain = false;
 	let beforeExchangeId: string | undefined;
-	let requireLogin = false;
+	let requireLogin = options.restoreExistingCookie === false;
 	let memberEndpoint: "unknown" | "available" | "missing" = "unknown";
 
 	function publish(patch: Partial<MemberAuthSnapshot>) {
@@ -428,20 +430,22 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 			throw error;
 		}
 	}
-	async function restoreLogin() {
-		const browser = options.confidentialOidc;
-		if (browser) {
-			try {
-				const flow = browser.restore();
-				if (flow) return await act(() => restoreConfidential(flow, browser), false);
-			} catch (error) {
-				requireLogin = true;
-				throw error;
-			}
+	async function resumeConfidential(browser: ConfidentialOidcBrowser) {
+		try {
+			const flow = browser.restore();
+			if (!flow) return false;
+			await act(() => restoreConfidential(flow, browser), false);
+			return true;
+		} catch (error) {
+			requireLogin = true;
+			throw error;
 		}
+	}
+	async function restoreLogin() {
+		if (options.confidentialOidc && (await resumeConfidential(options.confidentialOidc))) return;
 		candidate = (await options.oidc?.restore()) ?? null;
 		if (lifetime.signal.aborted) return;
-		if (!candidate) return synchronize();
+		if (!candidate) return requireLogin ? signedOut() : synchronize();
 		await act(async () => {
 			beforeExchangeId = await readSessionId();
 			await exchange();
@@ -598,7 +602,10 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 			if (busy || logoutId || candidate || confidentialPending || lifetime.signal.aborted)
 				throw new KitError("conflict", "当前无法接收登录会话");
 			await act(async () => {
-				const view = sessionView(await makeClient(connection(sessionId)).auth.me(lifetime.signal));
+				// 移交回执后，宿主关窗不会中止主窗的网络请求。限制复核时间，失败后禁止靠聚焦接管 Cookie。
+				if (!session) requireLogin = true;
+				const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(30_000)]);
+				const view = sessionView(await makeClient(connection(sessionId)).auth.me(signal));
 				if (view.session_id !== sessionId || !(await confirm(view)))
 					throw new KitError("unauthorized", "登录窗口与工作区身份不一致");
 				requireLogin = false;

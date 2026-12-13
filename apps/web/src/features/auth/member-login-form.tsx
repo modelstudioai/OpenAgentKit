@@ -1,5 +1,5 @@
 import { ErrorState } from "@openagentpack/kit-chat-ui";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { setLocale } from "../../i18n/index.ts";
 import { LoginHero } from "./login-hero.tsx";
@@ -10,6 +10,17 @@ const buttonClass =
 	"flex min-h-11 w-full items-center justify-center gap-2 rounded-[var(--kit-radius-sm)] px-4 py-2.5 text-[length:var(--kit-text-base)] font-medium transition-opacity enabled:hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-not-allowed disabled:opacity-50";
 const primaryButtonClass = `${buttonClass} bg-[var(--kit-accent)] text-[var(--kit-accent-fg)]`;
 
+interface LoginProps {
+	pending: boolean;
+	error: string | null;
+	onLogin?: (input: { username: string; password: string }) => Promise<void>;
+	onOidcLogin?: () => Promise<void>;
+	onRetry?: () => Promise<void>;
+	desktop?: boolean;
+	locked?: boolean;
+	onExit?: () => void;
+}
+
 export function MemberLoginForm({
 	pending,
 	error,
@@ -19,55 +30,18 @@ export function MemberLoginForm({
 	desktop = false,
 	locked = false,
 	onExit,
-}: {
-	pending: boolean;
-	error: string | null;
-	onLogin?: (input: { username: string; password: string }) => Promise<void>;
-	onOidcLogin?: () => Promise<void>;
-	onRetry?: () => Promise<void>;
-	desktop?: boolean;
-	locked?: boolean;
-	onExit?: () => void;
-}) {
+}: LoginProps) {
 	const { t, i18n } = useTranslation(["auth", "common"]);
 	const isEn = i18n.resolvedLanguage === "en";
 	const nextLocale = isEn ? "zh-CN" : "en";
 	const nextLabel = isEn ? t("common:languageSwitcher.zh") : t("common:languageSwitcher.en");
-	const [username, setUsername] = useState("");
-	const [password, setPassword] = useState("");
 	const description = t(onOidcLogin ? (onLogin ? "dualIntro" : "oidcIntro") : onLogin ? "intro" : "noLogin");
-	const enterpriseButton = onOidcLogin && (
-		<button
-			type="button"
-			aria-busy={pending}
-			className={
-				desktop || !onLogin
-					? primaryButtonClass
-					: `${buttonClass} border border-[var(--kit-border)] text-[var(--kit-fg)]`
-			}
-			onClick={() => void onOidcLogin().catch(() => undefined)}
-		>
-			{t("oidcSubmit")}
-		</button>
-	);
 	return (
 		/* 两栏登录页：lg（1024px）以上才分栏，以下只保留右栏表单，与参考页断点一致。 */
 		<main className={locked ? "grid min-h-full min-w-0" : "grid min-h-full min-w-0 lg:grid-cols-2"}>
 			{!locked && <LoginHero />}
 			<div className="grid min-h-full min-w-0 place-items-center px-4 py-8 sm:px-6">
-				<form
-					aria-labelledby="member-login-heading"
-					className="relative w-full min-w-0 max-w-sm space-y-6 rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] p-6 shadow-[var(--kit-shadow)] sm:p-8"
-					onSubmit={(event) => {
-						event.preventDefault();
-						if (pending || !onLogin) return;
-						void onLogin({ username: username.trim(), password })
-							.catch(() => undefined)
-							.finally(() => {
-								setPassword("");
-							});
-					}}
-				>
+				<LoginFields desktop={desktop} pending={pending} onLogin={onLogin} onOidcLogin={onOidcLogin} onExit={onExit}>
 					<button
 						type="button"
 						aria-label={t("common:languageSwitcher.switchTo", { language: nextLabel })}
@@ -104,63 +78,110 @@ export function MemberLoginForm({
 							onRetry={pending || !onRetry ? undefined : () => void onRetry().catch(() => undefined)}
 						/>
 					)}
-					<fieldset disabled={pending} className="min-w-0 space-y-5">
-						<legend className="sr-only">{t("legend")}</legend>
-						{desktop && enterpriseButton}
-						{desktop && onLogin && onOidcLogin && <p className="text-center text-[var(--kit-fg-muted)]">{t("or")}</p>}
-						{onLogin && (
-							<>
-								<div>
-									<label htmlFor="login-username" className="text-[length:var(--kit-text-label)] font-medium">
-										{t("username")}
-									</label>
-									<input
-										id="login-username"
-										name="username"
-										autoComplete="username"
-										required
-										maxLength={32}
-										value={username}
-										onChange={(event) => setUsername(event.target.value)}
-										className={fieldClass}
-									/>
-								</div>
-								<div>
-									<label htmlFor="login-password" className="text-[length:var(--kit-text-label)] font-medium">
-										{t("password")}
-									</label>
-									<input
-										id="login-password"
-										name="password"
-										type="password"
-										autoComplete="current-password"
-										required
-										maxLength={128}
-										value={password}
-										onChange={(event) => setPassword(event.target.value)}
-										className={fieldClass}
-									/>
-								</div>
-								<button
-									type="submit"
-									aria-busy={pending}
-									className={
-										desktop && onOidcLogin ? `${buttonClass} border border-[var(--kit-border)]` : primaryButtonClass
-									}
-								>
-									{t(pending ? "processing" : onOidcLogin ? "passwordSubmit" : "submit")}
-								</button>
-							</>
-						)}
-						{!desktop && enterpriseButton}
-						{onExit && (
-							<button type="button" className={buttonClass} onClick={onExit}>
-								{t("logout")}
-							</button>
-						)}
-					</fieldset>
-				</form>
+				</LoginFields>
 			</div>
 		</main>
+	);
+}
+
+function LoginFields({
+	desktop,
+	pending,
+	onLogin,
+	onOidcLogin,
+	onExit,
+	children,
+}: Pick<LoginProps, "desktop" | "pending" | "onLogin" | "onOidcLogin" | "onExit"> & { children: ReactNode }) {
+	const [username, setUsername] = useState("");
+	const [password, setPassword] = useState("");
+	const { t } = useTranslation("auth");
+	const enterpriseButton = onOidcLogin && (
+		<button
+			type="button"
+			aria-busy={pending}
+			className={
+				desktop || !onLogin
+					? primaryButtonClass
+					: `${buttonClass} border border-[var(--kit-border)] text-[var(--kit-fg)]`
+			}
+			onClick={() => {
+				setPassword("");
+				void onOidcLogin().catch(() => undefined);
+			}}
+		>
+			{t("oidcSubmit")}
+		</button>
+	);
+	return (
+		<form
+			aria-labelledby="member-login-heading"
+			className="relative w-full min-w-0 max-w-sm space-y-6 rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] p-6 shadow-[var(--kit-shadow)] sm:p-8"
+			onSubmit={(event) => {
+				event.preventDefault();
+				if (pending || !onLogin) return;
+				void onLogin({ username: username.trim(), password })
+					.catch(() => undefined)
+					.finally(() => {
+						setPassword("");
+					});
+			}}
+		>
+			{children}
+			<fieldset disabled={pending} className="min-w-0 space-y-5">
+				<legend className="sr-only">{t("legend")}</legend>
+				{desktop && enterpriseButton}
+				{desktop && onLogin && onOidcLogin && <p className="text-center text-[var(--kit-fg-muted)]">{t("or")}</p>}
+				{onLogin && (
+					<>
+						<div>
+							<label htmlFor="login-username" className="text-[length:var(--kit-text-label)] font-medium">
+								{t("username")}
+							</label>
+							<input
+								id="login-username"
+								name="username"
+								autoComplete="username"
+								required
+								maxLength={32}
+								value={username}
+								onChange={(event) => setUsername(event.target.value)}
+								className={fieldClass}
+							/>
+						</div>
+						<div>
+							<label htmlFor="login-password" className="text-[length:var(--kit-text-label)] font-medium">
+								{t("password")}
+							</label>
+							<input
+								id="login-password"
+								name="password"
+								type="password"
+								autoComplete="current-password"
+								required
+								maxLength={128}
+								value={password}
+								onChange={(event) => setPassword(event.target.value)}
+								className={fieldClass}
+							/>
+						</div>
+						<button
+							type="submit"
+							aria-busy={pending}
+							className={
+								desktop && onOidcLogin ? `${buttonClass} border border-[var(--kit-border)]` : primaryButtonClass
+							}
+						>
+							{t(pending ? "processing" : onOidcLogin ? "passwordSubmit" : "submit")}
+						</button>
+					</>
+				)}
+				{!desktop && enterpriseButton}
+				{onExit && (
+					<button type="button" className={buttonClass} onClick={onExit}>
+						{t("logout")}
+					</button>
+				)}
+			</fieldset>
+		</form>
 	);
 }

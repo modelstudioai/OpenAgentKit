@@ -166,14 +166,16 @@ for (const choice of ["bind", "skip"] as const) {
 			await dialog.getByRole("button", { name: "跳过", exact: true }).click();
 			if (desktopViewport) await page.setViewportSize(desktopViewport);
 		}
-		const account = page.getByRole("button", { name: choice === "bind" ? "原 Kit 成员" : "新 Kit 成员", exact: true });
+		const vue = info.project.name.startsWith("vue");
+		const name = choice === "bind" ? "原 Kit 成员" : "新 Kit 成员";
+		const account = page.getByRole("button", { name: vue ? `账号：${name}` : name, exact: true });
 		await expect(account).toBeVisible();
 		const redirects = authorizations();
 		await page.reload();
 		await expect(account).toBeVisible();
 		expect(authorizations()).toBe(redirects);
 		await account.hover();
-		await page.getByRole("menuitem", { name: "退出登录", exact: true }).click();
+		await page.getByRole(vue ? "button" : "menuitem", { name: "退出登录", exact: true }).click();
 		await sso.click();
 		await expect(account).toBeVisible();
 		await expect(dialog).toHaveCount(0);

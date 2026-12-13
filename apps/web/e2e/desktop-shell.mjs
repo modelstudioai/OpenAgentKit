@@ -98,7 +98,15 @@ try {
 		await page.locator("#login-password").fill(secret);
 		await page.locator('form[aria-labelledby="member-login-heading"] button[type="submit"]').click();
 	}
-	const initialDocument = await main.evaluate(() => performance.timeOrigin);
+	async function authorize(page) {
+		// 同一 Realm 已选定用户时，Keycloak 可能直接要求重新验证该用户的密码。
+		await page.locator("#password").waitFor({ timeout: 15000 });
+		const field = page.locator("#username");
+		if (await field.isVisible()) await field.fill(realm.username);
+		await page.locator("#password").fill(realm.password);
+		await page.locator("#kc-login").click();
+	}
+	let initialDocument = await main.evaluate(() => performance.timeOrigin);
 	if (realm) {
 		if (realm.mode !== "par")
 			assert.ok(
@@ -119,11 +127,23 @@ try {
 		assert.deepEqual(
 			await app.evaluate(({ BrowserWindow }) => {
 				const child = BrowserWindow.getAllWindows().find((win) => win.getParentWindow());
-				return [child.isModal(), child.webContents.session === child.getParentWindow().webContents.session];
+				const parent = child.getParentWindow();
+				// macOS 原生模态窗附在标题栏下方，居中基准是主窗内容区。
+				const area = process.platform === "darwin" ? parent.getContentBounds() : parent.getBounds();
+				const bounds = child.getBounds();
+				const centered =
+					Math.abs(bounds.x + bounds.width / 2 - (area.x + area.width / 2)) <= 1 &&
+					Math.abs(bounds.y + bounds.height / 2 - (area.y + area.height / 2)) <= 1;
+				return [child.isModal(), child.webContents.session === parent.webContents.session, centered];
 			}),
-			[true, true],
+			[true, true, true],
 		);
-		await login.keyboard.press("Escape");
+		// CDP 的键盘事件可绕开 Electron 原生 before-input-event，在真实 WebContents 上发送 Esc。
+		await app.evaluate(({ BrowserWindow }) => {
+			const child = BrowserWindow.getAllWindows().find((win) => win.getParentWindow());
+			child.focus();
+			child.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+		});
 		await expect.poll(() => app.windows().length).toBe(1);
 		await expect(enterprise).toBeEnabled();
 		if (realm.mode === "public") {
@@ -144,30 +164,58 @@ try {
 			await expect(main.getByTestId("sidebar-user-trigger")).toHaveCount(0);
 		}
 		// Keycloak 可在登录表单呈现前重定向并去掉 PAR 引用，校验首个导航请求。
-		const started = app
-			.context()
-			.waitForEvent("request", {
-				predicate: (request) =>
-					request.isNavigationRequest() && new URL(request.url()).pathname.endsWith("/protocol/openid-connect/auth"),
-				timeout: 15000,
-			});
+		const started = app.context().waitForEvent("request", {
+			predicate: (request) =>
+				request.isNavigationRequest() && new URL(request.url()).pathname.endsWith("/protocol/openid-connect/auth"),
+			timeout: 15000,
+		});
 		await enterprise.click();
 		const authorization = new URL((await started).url());
 		const next = app.windows().find((page) => page !== main);
 		assert.equal(authorization.searchParams.has("request_uri"), realm.mode === "par");
 		assert.equal(authorization.searchParams.has("redirect_uri"), realm.mode !== "par");
+		if (realm.mode !== "par") {
+			assert.equal(authorization.searchParams.get("code_challenge_method"), "S256");
+			assert.ok(authorization.searchParams.get("code_challenge"));
+			assert.equal(authorization.searchParams.get("redirect_uri"), `${base}/`);
+		}
 		await next.locator("#username").waitFor({ timeout: 15000 });
 		assert.equal(await next.evaluate(() => typeof window.kitDesktop), "undefined");
 		assert.equal(await next.evaluate(() => typeof window.__OPENAGENTPACK_KIT__), "undefined");
-		await next.locator("#username").fill(realm.username);
-		await next.locator("#password").fill(realm.password);
-		await next.locator("#kc-login").click();
+		await authorize(next);
 		const skip = next.getByRole("button", { name: /^跳过$|^Skip$/ });
 		await skip.waitFor({ timeout: 15000 });
 		if (realm.mode === "public") {
 			await next.locator('input[name="username"]').fill(username);
 			await next.locator('input[name="password"]').fill(password);
 			await next.locator('button[type="submit"]').click();
+		} else if (realm.mode === "confidential") {
+			// 模拟服务端已签发 Cookie，主窗第一次复核时网络中断。焦点和刷新都不能替代交接。
+			const memberId = async (page) => {
+				const response = await page.waitForResponse(
+					(r) => r.status() === 200 && new URL(r.url()).pathname === "/api/kit/auth/me",
+				);
+				return (await response.json()).data.member.member_id;
+			};
+			const first = memberId(next);
+			await main.route("**/api/kit/auth/me", (route) => route.abort("failed"), { times: 1 });
+			await skip.click();
+			const createdId = await first;
+			assert.ok(createdId);
+			await expect(enterprise).toBeEnabled({ timeout: 12000 });
+			await expect.poll(() => app.windows().length).toBe(1);
+			await main.evaluate(() => window.dispatchEvent(new Event("focus")));
+			await main.reload();
+			await expect(enterprise).toBeEnabled();
+			assert.ok(!seen.some(([, path]) => path.startsWith("/api/kit/") && !path.includes("/auth/")));
+			seen.length = 0;
+			initialDocument = await main.evaluate(() => performance.timeOrigin);
+			const reopened = app.waitForEvent("window");
+			await enterprise.click();
+			const recovered = memberId(main);
+			await authorize(await reopened);
+			assert.equal(await recovered, createdId);
+			process.stdout.write("通过 交接断网后刷新仍需显式重新登录\n");
 		} else await skip.click();
 	} else {
 		const denied = main.waitForResponse((r) => new URL(r.url()).pathname === "/api/kit/auth/login");
@@ -208,6 +256,27 @@ try {
 	await expect(restored.getByTestId("sidebar-user-trigger")).toBeVisible({ timeout: 10000 });
 	assert.equal(app.windows().length, 1);
 	process.stdout.write("通过 重启恢复原分区会话\n");
+	async function lockWorkspace() {
+		await app.evaluate(async ({ BrowserWindow }) => {
+			await BrowserWindow.getAllWindows()[0].webContents.session.clearStorageData({ storages: ["cookies"] });
+		});
+		await restored.evaluate(() => window.dispatchEvent(new Event("focus")));
+		await expect(restored.locator("dialog:modal")).toBeVisible();
+	}
+	if (realm?.mode === "par") {
+		const draft = restored.getByRole("combobox", { name: /消息输入|Message input/ });
+		await draft.fill("PAR draft");
+		await lockWorkspace();
+		await expect(draft).toBeHidden();
+		await expect(restored.locator("#login-password")).toHaveCount(0);
+		const opened = app.waitForEvent("window");
+		await restored.getByRole("button", { name: /企业登录|Single sign-on/ }).click();
+		await authorize(await opened);
+		await expect(draft).toBeVisible({ timeout: 12000 });
+		await expect(draft).toHaveText("PAR draft");
+		assert.equal(app.windows().length, 1);
+		process.stdout.write("通过 纯企业入口过期锁屏和 PAR 同人恢复\n");
+	}
 	if (!realm) {
 		const api = await request.newContext({ baseURL: base });
 		try {
@@ -232,11 +301,7 @@ try {
 		const chatUrl = restored.url();
 		await draft.fill("employee A draft");
 		async function expire() {
-			await app.evaluate(async ({ BrowserWindow }) => {
-				await BrowserWindow.getAllWindows()[0].webContents.session.clearStorageData({ storages: ["cookies"] });
-			});
-			await restored.evaluate(() => window.dispatchEvent(new Event("focus")));
-			await expect(restored.locator("dialog:modal")).toBeVisible();
+			await lockWorkspace();
 			await expect(draft).toBeHidden();
 		}
 		await expire();
@@ -258,6 +323,30 @@ try {
 		await expect(restored.locator("#login-password")).toBeEnabled();
 		assert.equal(app.windows().length, 1);
 		process.stdout.write("通过 会话失效遮盖、同人草稿恢复、换人回到登录页、退出与草稿隔离\n");
+		await passwordLogin(restored, username, password);
+		await restored.route("**/api/kit/auth/logout", (route) => route.abort("failed"), { times: 1 });
+		await restored.getByTestId("sidebar-user-trigger").press("ArrowDown");
+		const interrupted = restored.waitForEvent("requestfailed", (req) => req.url().endsWith("/api/kit/auth/logout"));
+		await restored.getByRole("menuitem", { name: /退出登录|Sign out/ }).press("Enter");
+		await interrupted;
+		await restored.reload();
+		await expect(restored.locator("#login-password")).toBeEnabled();
+		await expect(restored.getByTestId("sidebar-user-trigger")).toHaveCount(0);
+		process.stdout.write("通过 退出断网后刷新不恢复旧账号\n");
+		// 复用当前未启用企业登录的站点，仅覆盖公开登录开关，检查两项都禁用时的提示。
+		await restored.route("**/api/config", async (route) => {
+			const response = await route.fetch();
+			const body = await response.json();
+			body.data.auth.passwordLogin = false;
+			body.data.login.member.passwordLogin = false;
+			await route.fulfill({ response, json: body });
+		});
+		await restored.reload();
+		await expect(restored.getByText(/未开放员工登录|Employee sign-in is disabled/)).toBeVisible();
+		await expect(restored.locator("#login-password")).toHaveCount(0);
+		await expect(restored.getByRole("button", { name: /企业登录|Single sign-on/ })).toHaveCount(0);
+		assert.equal(app.windows().length, 1);
+		process.stdout.write("通过 未启用登录方式时隐藏两种入口\n");
 	}
 } finally {
 	await app?.close().catch(() => {});

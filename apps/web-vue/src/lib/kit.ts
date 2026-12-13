@@ -13,7 +13,7 @@ import {
 	captureConfidentialCallback,
 	createConfidentialKeycloakSession,
 } from "../features/auth/confidential-keycloak-session.ts";
-import { rememberProvider } from "../features/auth/desktop-session.ts";
+import { mayRestoreCookie, rememberProvider } from "../features/auth/desktop-session.ts";
 import {
 	createKeycloakSession,
 	discardKeycloakCallback,
@@ -48,6 +48,7 @@ export async function bootstrapClient(fetchImpl?: typeof fetch) {
 		baseUrl,
 		mode,
 		passwordLogin,
+		restoreExistingCookie: mayRestoreCookie(),
 		oidc: oidc && oidc.clientType !== "confidential" ? createKeycloakSession(oidc) : undefined,
 		confidentialOidc:
 			oidc?.clientType === "confidential" ? createConfidentialKeycloakSession(oidc, baseUrl, callback) : undefined,

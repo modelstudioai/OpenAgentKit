@@ -3,7 +3,8 @@ import type { useMemberAuth } from "@openagentkit/sdk/auth/hooks";
 import { Activity, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { routeUrl } from "../../lib/use-route.ts";
-import { requestDesktopLogin } from "./desktop-session.ts";
+import { watchDesktopSession } from "./desktop-foreground.ts";
+import { markDesktopLoginPending, requestDesktopLogin } from "./desktop-session.ts";
 import { MemberLoginForm } from "./member-login-form.tsx";
 
 type Auth = ReturnType<typeof useMemberAuth>;
@@ -29,6 +30,12 @@ function SessionLock({ children }: { children: ReactNode }) {
 	);
 }
 
+function workspaceState(auth: Auth, workspace: Workspace | null, blocked: boolean) {
+	const signedIn = auth.status === "signed-in" || auth.status === "anonymous";
+	const switched = !!(workspace && signedIn && workspace.member?.member_id !== auth.member?.member_id);
+	return { switched, visible: signedIn && !blocked && !switched };
+}
+
 export function DesktopWorkspace({
 	auth,
 	controller,
@@ -46,18 +53,24 @@ export function DesktopWorkspace({
 	const [workspace, setWorkspace] = useState<Workspace | null>(null);
 	const [handoff, setHandoff] = useState(false);
 	const [ending, setEnding] = useState(false);
-	const [notice, setNotice] = useState<string | null>(null);
+	const [notice, setNotice] = useState<"desktopCancelled" | "desktopFailed" | null>(null);
 	const inFlight = useRef(false);
-	const signedIn = auth.status === "signed-in" || auth.status === "anonymous";
-	const switched = !!(workspace && signedIn && workspace.member?.member_id !== auth.member?.member_id);
-	const visible = signedIn && !handoff && !ending && !switched;
+	const { switched, visible } = workspaceState(auth, workspace, handoff || ending);
+
+	useEffect(() => {
+		if (visible && auth.status === "signed-in" && !auth.pending) return watchDesktopSession(controller);
+	}, [controller, visible, auth.status, auth.pending]);
 
 	useLayoutEffect(() => {
-		if (visible && auth.client && auth.chatProvider)
+		if (visible && auth.client && auth.chatProvider) {
+			if (auth.member) markDesktopLoginPending(false);
 			setWorkspace({ client: auth.client, chatProvider: auth.chatProvider, member: auth.member });
+		}
 	}, [visible, auth.client, auth.chatProvider, auth.member]);
 
 	const logout = useCallback(async () => {
+		// 即使退出请求断网或用户立即关窗，也不能重新打开上一位成员的工作区。
+		markDesktopLoginPending(true);
 		setEnding(true);
 		setWorkspace(null);
 		setNotice(null);
@@ -73,14 +86,15 @@ export function DesktopWorkspace({
 	}, [switched, auth.pending, handoff, logout]);
 
 	async function enterpriseLogin() {
-		if (inFlight.current) return;
+		if (inFlight.current || controller.getSnapshot().pending) return;
 		inFlight.current = true;
 		setHandoff(true);
 		setNotice(null);
 		try {
-			if (!(await requestDesktopLogin(host, controller))) setNotice(t("desktopCancelled"));
+			if (!markDesktopLoginPending(true)) throw new Error("无法记录桌面登录状态");
+			if (!(await requestDesktopLogin(host, controller))) setNotice("desktopCancelled");
 		} catch {
-			setNotice(t("desktopFailed"));
+			setNotice("desktopFailed");
 		} finally {
 			inFlight.current = false;
 			setHandoff(false);
@@ -92,8 +106,8 @@ export function DesktopWorkspace({
 		<MemberLoginForm
 			desktop
 			locked={!!workspace}
-			pending={auth.pending || handoff || ending || switched}
-			error={error ?? notice}
+			pending={auth.pending || auth.status === "checking" || handoff || ending || switched}
+			error={notice ? t(notice) : error}
 			onLogin={
 				controller.passwordLogin
 					? (input) => {
@@ -103,7 +117,7 @@ export function DesktopWorkspace({
 					: undefined
 			}
 			onOidcLogin={controller.mode === "oidc" ? enterpriseLogin : undefined}
-			onRetry={auth.status === "error" ? auth.retry : undefined}
+			onRetry={auth.status === "error" && !notice ? auth.retry : undefined}
 			onExit={workspace ? () => void logout().catch(() => undefined) : undefined}
 		/>
 	);

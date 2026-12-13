@@ -55,6 +55,42 @@ function fixture(fetchImpl: typeof fetch, options: Partial<CookieMemberAuthOptio
 }
 
 describe("浏览器 Kit Cookie 会话", () => {
+	it("中断的交接不能通过启动或重新同步接管 Cookie，显式交接成功后恢复同步", async () => {
+		const issued = view("alice");
+		const fetchImpl = vi.fn(async () => json(issued));
+		const { controller, events } = fixture(fetchImpl, { restoreExistingCookie: false });
+		await controller.start();
+		events().synchronize();
+		await controller.retry();
+		expect(fetchImpl).not.toHaveBeenCalled();
+		expect(controller.getSnapshot()).toMatchObject({ status: "signed-out", client: null });
+		await controller.restoreCookieSession(issued.session_id, async () => true);
+		await controller.retry();
+		expect(fetchImpl).toHaveBeenCalledTimes(2);
+		expect(controller.getSnapshot().member?.member_id).toBe("alice");
+	});
+	it("主窗复核超时释放登录操作，丢弃迟到的响应并允许新交接", async () => {
+		const timeout = new AbortController();
+		const issued = view("alice");
+		let resolveLate!: (response: Response) => void;
+		const late = new Promise<Response>((resolve) => {
+			resolveLate = resolve;
+		});
+		const { controller } = fixture(vi.fn(async () => json(issued)).mockReturnValueOnce(late));
+		const confirm = vi.fn(async () => true);
+		const timer = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(timeout.signal);
+		try {
+			const attempt = controller.restoreCookieSession(issued.session_id, confirm);
+			timeout.abort();
+			await expect(attempt).rejects.toThrow();
+			expect(controller.getSnapshot()).toMatchObject({ pending: false, client: null });
+			resolveLate(json(issued));
+			await controller.restoreCookieSession(issued.session_id, confirm);
+			expect(confirm).toHaveBeenCalledTimes(1);
+		} finally {
+			timer.mockRestore();
+		}
+	});
 	it("交接绑定公开会话 ID，只有主窗确认后才发布工作区客户端", async () => {
 		const issued = view("alice");
 		const { controller } = fixture(async (_url, init) => {
