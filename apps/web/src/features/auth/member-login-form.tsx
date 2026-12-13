@@ -16,12 +16,18 @@ export function MemberLoginForm({
 	onLogin,
 	onOidcLogin,
 	onRetry,
+	desktop = false,
+	locked = false,
+	onExit,
 }: {
 	pending: boolean;
 	error: string | null;
 	onLogin?: (input: { username: string; password: string }) => Promise<void>;
 	onOidcLogin?: () => Promise<void>;
-	onRetry: () => Promise<void>;
+	onRetry?: () => Promise<void>;
+	desktop?: boolean;
+	locked?: boolean;
+	onExit?: () => void;
 }) {
 	const { t, i18n } = useTranslation(["auth", "common"]);
 	const isEn = i18n.resolvedLanguage === "en";
@@ -30,10 +36,24 @@ export function MemberLoginForm({
 	const [username, setUsername] = useState("");
 	const [password, setPassword] = useState("");
 	const description = t(onOidcLogin ? (onLogin ? "dualIntro" : "oidcIntro") : onLogin ? "intro" : "noLogin");
+	const enterpriseButton = onOidcLogin && (
+		<button
+			type="button"
+			aria-busy={pending}
+			className={
+				desktop || !onLogin
+					? primaryButtonClass
+					: `${buttonClass} border border-[var(--kit-border)] text-[var(--kit-fg)]`
+			}
+			onClick={() => void onOidcLogin().catch(() => undefined)}
+		>
+			{t("oidcSubmit")}
+		</button>
+	);
 	return (
 		/* 两栏登录页：lg（1024px）以上才分栏，以下只保留右栏表单，与参考页断点一致。 */
-		<main className="grid min-h-full min-w-0 lg:grid-cols-2">
-			<LoginHero />
+		<main className={locked ? "grid min-h-full min-w-0" : "grid min-h-full min-w-0 lg:grid-cols-2"}>
+			{!locked && <LoginHero />}
 			<div className="grid min-h-full min-w-0 place-items-center px-4 py-8 sm:px-6">
 				<form
 					aria-labelledby="member-login-heading"
@@ -72,17 +92,22 @@ export function MemberLoginForm({
 							Managed Agent
 						</p>
 						<h1 id="member-login-heading" className="text-[length:var(--kit-text-display)] font-medium leading-snug">
-							{t("heading")}
+							{t(locked ? "desktopLocked" : "heading")}
 						</h1>
 						<p className="mt-3 text-[length:var(--kit-text-label)] leading-6 text-[var(--kit-fg-muted)]">
 							{description}
 						</p>
 					</header>
 					{error && (
-						<ErrorState message={error} onRetry={pending ? undefined : () => void onRetry().catch(() => undefined)} />
+						<ErrorState
+							message={error}
+							onRetry={pending || !onRetry ? undefined : () => void onRetry().catch(() => undefined)}
+						/>
 					)}
 					<fieldset disabled={pending} className="min-w-0 space-y-5">
 						<legend className="sr-only">{t("legend")}</legend>
+						{desktop && enterpriseButton}
+						{desktop && onLogin && onOidcLogin && <p className="text-center text-[var(--kit-fg-muted)]">{t("or")}</p>}
 						{onLogin && (
 							<>
 								<div>
@@ -116,21 +141,21 @@ export function MemberLoginForm({
 										className={fieldClass}
 									/>
 								</div>
-								<button type="submit" aria-busy={pending} className={primaryButtonClass}>
+								<button
+									type="submit"
+									aria-busy={pending}
+									className={
+										desktop && onOidcLogin ? `${buttonClass} border border-[var(--kit-border)]` : primaryButtonClass
+									}
+								>
 									{t(pending ? "processing" : onOidcLogin ? "passwordSubmit" : "submit")}
 								</button>
 							</>
 						)}
-						{onOidcLogin && (
-							<button
-								type="button"
-								aria-busy={pending}
-								className={
-									onLogin ? `${buttonClass} border border-[var(--kit-border)] text-[var(--kit-fg)]` : primaryButtonClass
-								}
-								onClick={() => void onOidcLogin().catch(() => undefined)}
-							>
-								{t("oidcSubmit")}
+						{!desktop && enterpriseButton}
+						{onExit && (
+							<button type="button" className={buttonClass} onClick={onExit}>
+								{t("logout")}
 							</button>
 						)}
 					</fieldset>

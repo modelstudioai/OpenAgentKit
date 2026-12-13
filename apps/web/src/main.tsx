@@ -42,7 +42,8 @@ function showBootstrapFailure(error: unknown) {
 							fixedAddress: i18n.t("serverAddressFixed"),
 						})}
 						onRetry={() => {
-							void openExperience();
+							if (window.kitDesktop?.role === "login") window.close();
+							else void openExperience();
 						}}
 					/>
 				</div>
@@ -57,9 +58,20 @@ async function openExperience() {
 	const current = ++attempt;
 	try {
 		await readyDesktop();
+		const location = new URL(window.location.href);
+		const beginEnterprise = window.kitDesktop?.role === "login" && location.searchParams.get("desktop-sso") === "1";
+		if (beginEnterprise) {
+			location.searchParams.delete("desktop-sso");
+			window.history.replaceState(null, "", location);
+		}
 		const { controller, config, baseUrl } = await bootstrapClient();
 		if (current !== attempt) {
 			controller.dispose();
+			return;
+		}
+		if (beginEnterprise) {
+			await controller.start();
+			await controller.loginWithOidc();
 			return;
 		}
 		root.render(

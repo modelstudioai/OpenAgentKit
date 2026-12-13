@@ -553,11 +553,11 @@ export function useQuotaRequests(options?: { client?: KitClient; }): { requests:
 
 
 ```ts
-export function createCookieMemberAuthController(options: CookieMemberAuthOptions): MemberAuthController;
+export function createCookieMemberAuthController(options: CookieMemberAuthOptions): MemberAuthController & { restoreCookieSession(sessionId: string, confirm: (view: CookieMemberAuthView) => Promise<boolean>): Promise<void>; };
 ```
 
 
-<!-- source-sha256: 8339b0282e965bafe9a0ba3cda3a285e75198be68b2aa92c5e77850438ba947b; doc-sha256: 0b41e7165570922d1ccac3060ecfa8a676c39dc4634c30ffb97debb83d9715ae -->
+<!-- source-sha256: 5835f9c79e4998f511cd42c767809e505dac22951b8ad165962126002cdd8502; doc-sha256: 0b41e7165570922d1ccac3060ecfa8a676c39dc4634c30ffb97debb83d9715ae -->
 
 ## CookieMemberAuthOptions
 
@@ -585,7 +585,7 @@ import type { CookieMemberAuthOptions } from "@openagentkit/sdk/auth";
 | `createChatProvider` | 否 | `((request: RequestClient) => ChatProvider) \| undefined` |
 | `events` | 否 | `{ subscribe(handlers: { activity(): void; synchronize(): void; }): () => void; announce(): void; serialize?(action: () => Promise<void>): Promise<void>; } \| undefined` |
 
-<!-- source-sha256: 8339b0282e965bafe9a0ba3cda3a285e75198be68b2aa92c5e77850438ba947b; doc-sha256: 0b41e7165570922d1ccac3060ecfa8a676c39dc4634c30ffb97debb83d9715ae -->
+<!-- source-sha256: 5835f9c79e4998f511cd42c767809e505dac22951b8ad165962126002cdd8502; doc-sha256: 0b41e7165570922d1ccac3060ecfa8a676c39dc4634c30ffb97debb83d9715ae -->
 
 ## createMemberAuthController
 
@@ -1613,6 +1613,23 @@ export type ConfidentialOidcReturn = ConfidentialOidcPending | { kind: "code"; s
 export type ConnectionState = "disconnected" | "connecting" | "connected" | "reconnecting";
 ```
 
+
+
+### CookieMemberAuthView
+
+来自 `@openagentkit/sdk/protocol`。
+
+```ts
+export type CookieMemberAuthView = { identity: { subjectId: string; displayName?: string | undefined; tier?: string | undefined; metadata?: Record<string, unknown> | undefined; }; member: { member_id: string; username: string; display_name: string; status: "active" | "disabled"; created_at: string; updated_at: string; usage_summary?: { session_count: number; deleted_session_count: number; metrics: { input_tokens: { value: number | null; covered_sessions: number; }; output_tokens: { value: number | null; covered_sessions: number; }; cache_read_input_tokens: { value: number | null; covered_sessions: number; }; cache_creation_input_tokens: { value: number | null; covered_sessions: number; }; active_seconds: { value: number | null; covered_sessions: number; }; duration_seconds: { value: number | null; covered_sessions: number; }; }; agents: { slug: string; display_name: string | null; catalog_entry_id?: string | null | undefined; deleted?: boolean | undefined; }[]; refresh_status: "idle" | "refreshing" | "partial" | "failed"; completed_sessions: number; refreshed_at?: string | undefined; } | undefined; email?: string | undefined; auth_type?: "oidc" | "local" | undefined; has_password?: boolean | undefined; oidc_bound?: boolean | undefined; }; expires_at: string; session_id: string; login_method?: "password" | "oidc" | undefined; };
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `identity` | 是 | `{ subjectId: string; displayName?: string \| undefined; tier?: string \| undefined; metadata?: Record<string, unknown> \| undefined; }` |
+| `member` | 是 | `{ member_id: string; username: string; display_name: string; status: "active" \| "disabled"; created_at: string; updated_at: string; usage_summary?: { session_count: number; deleted_session_count: number; metrics: { input_tokens: { value: number \| null; covered_sessions: number; }; output_tokens: { value: number \| null; covered_sessions: number; }; cache_read_input_tokens: { value: number \| null; covered_sessions: number; }; cache_creation_input_tokens: { value: number \| null; covered_sessions: number; }; active_seconds: { value: number \| null; covered_sessions: number; }; duration_seconds: { value: number \| null; covered_sessions: number; }; }; agents: { slug: string; display_name: string \| null; catalog_entry_id?: string \| null \| undefined; deleted?: boolean \| undefined; }[]; refresh_status: "idle" \| "refreshing" \| "partial" \| "failed"; completed_sessions: number; refreshed_at?: string \| undefined; } \| undefined; email?: string \| undefined; auth_type?: "oidc" \| "local" \| undefined; has_password?: boolean \| undefined; oidc_bound?: boolean \| undefined; }` |
+| `expires_at` | 是 | `string` |
+| `session_id` | 是 | `string` |
+| `login_method` | 否 | `"password" \| "oidc" \| undefined` |
 
 
 ### DonePayload

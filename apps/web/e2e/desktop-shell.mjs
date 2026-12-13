@@ -8,8 +8,9 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { _electron, expect } from "@playwright/test";
+import { _electron, expect, request } from "@playwright/test";
 import { startRealm } from "./desktop-realm.mjs";
+import { seedListedAgent } from "./helpers.ts";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const desktop = join(root, "apps/desktop");
@@ -31,6 +32,7 @@ const server = spawn(process.execPath, ["apps/server/dist/bin.js"], {
 		KIT_GATEWAY: "mock",
 		KIT_AGENT_ACCESS_MODE: "prepare",
 		KIT_SSO_ENABLED: "false",
+		KIT_MEMBER_PASSWORD_LOGIN_ENABLED: String(realm?.mode !== "par"),
 		ADMIN_TOKEN: admin,
 		KIT_DATA_DIR: join(dir, "db"),
 		KIT_WEB_ROOT: join(root, "apps/web/dist"),
@@ -55,14 +57,17 @@ try {
 		});
 	});
 	const base = `http://localhost:${port}`;
-	const username = `shell-${randomUUID().slice(0, 10)}`;
-	const created = await fetch(`${base}/api/admin/members`, {
-		method: "POST",
-		headers: { "content-type": "application/json", authorization: `Bearer ${admin}` },
-		body: JSON.stringify({ username, display_name: username, password_mode: "auto", auth_type: "local" }),
-	});
-	assert.equal(created.status, 201);
-	const password = (await created.json()).data.initial_password;
+	async function createMember() {
+		const username = `shell-${randomUUID().slice(0, 10)}`;
+		const created = await fetch(`${base}/api/admin/members`, {
+			method: "POST",
+			headers: { "content-type": "application/json", authorization: `Bearer ${admin}` },
+			body: JSON.stringify({ username, display_name: username, password_mode: "auto", auth_type: "local" }),
+		});
+		assert.equal(created.status, 201);
+		return { username, password: (await created.json()).data.initial_password };
+	}
+	const { username, password } = await createMember();
 	const launch = () =>
 		_electron.launch({
 			executablePath: electron,
@@ -76,35 +81,79 @@ try {
 		});
 	app = await launch();
 	const main = await app.firstWindow();
-	await expect.poll(() => app.windows().length, { timeout: 15000 }).toBe(2);
-	const login = app.windows().find((page) => page !== main);
-	await expect(login.locator('input[type="password"]')).toBeVisible({ timeout: 10000 });
+	await expect(main.locator("#member-login-heading")).toBeVisible({ timeout: 15000 });
+	assert.equal(app.windows().length, 1);
+	const enterprise = main.getByRole("button", { name: /企业登录|Single sign-on/ });
+	assert.equal(await enterprise.count(), realm ? 1 : 0);
+	assert.equal(await main.locator("#login-password").count(), realm?.mode === "par" ? 0 : 1);
 	assert.equal(await main.evaluate(() => window.kitDesktop.role), "main");
-	assert.equal(await login.evaluate(() => window.kitDesktop.role), "login");
-	assert.equal(await login.evaluate(() => typeof window.kitDesktop.openLogin), "undefined");
 	assert.equal(await main.evaluate(() => typeof window.kitDesktop.complete), "undefined");
-	assert.equal(await login.evaluate(() => typeof window.require), "undefined");
-	assert.equal(await main.locator('input[type="password"]').count(), 0);
-	await login.close();
-	await expect.poll(() => app.windows().length).toBe(1);
-	await main.getByRole("button").first().click({ timeout: 5000 });
-	await expect.poll(() => app.windows().length, { timeout: 10000 }).toBe(2);
-	const next = app.windows().find((page) => page !== main);
 	const seen = [];
-	for (const page of [main, next])
-		page.on("response", (res) => {
-			const path = new URL(res.url()).pathname;
-			if (path.startsWith("/api/")) seen.push([page === main ? "main" : "login", path, res.status()]);
-		});
+	app.context().on("response", (res) => {
+		const path = new URL(res.url()).pathname;
+		if (path.startsWith("/api/")) seen.push([res.frame().page() === main ? "main" : "login", path, res.status()]);
+	});
+	async function passwordLogin(page, name, secret) {
+		await page.locator("#login-username").fill(name);
+		await page.locator("#login-password").fill(secret);
+		await page.locator('form[aria-labelledby="member-login-heading"] button[type="submit"]').click();
+	}
+	const initialDocument = await main.evaluate(() => performance.timeOrigin);
 	if (realm) {
-		// Keycloak 可在登录表单呈现前重定向并去掉 PAR 引用，校验首个导航请求。
-		const started = next.waitForRequest(
-			(request) =>
-				request.isNavigationRequest() && new URL(request.url()).pathname.endsWith("/protocol/openid-connect/auth"),
-			{ timeout: 15000 },
+		if (realm.mode !== "par")
+			assert.ok(
+				await enterprise.evaluate(
+					(el) =>
+						!!(
+							el.compareDocumentPosition(document.querySelector("#login-username")) & Node.DOCUMENT_POSITION_FOLLOWING
+						),
+				),
+			);
+		await enterprise.evaluate((button) => {
+			button.click();
+			button.click();
+		});
+		await expect.poll(() => app.windows().length).toBe(2);
+		const login = app.windows().find((page) => page !== main);
+		await expect(login.locator("#kc-login")).toBeVisible({ timeout: 15000 });
+		assert.deepEqual(
+			await app.evaluate(({ BrowserWindow }) => {
+				const child = BrowserWindow.getAllWindows().find((win) => win.getParentWindow());
+				return [child.isModal(), child.webContents.session === child.getParentWindow().webContents.session];
+			}),
+			[true, true],
 		);
-		await next.getByRole("button", { name: /企业登录|Single sign-on/ }).click({ timeout: 10000 });
+		await login.keyboard.press("Escape");
+		await expect.poll(() => app.windows().length).toBe(1);
+		await expect(enterprise).toBeEnabled();
+		if (realm.mode === "public") {
+			// 只压缩本次隔离进程的交接期限，执行生产超时回调后再正常重试。
+			await app.evaluate(() => {
+				const original = globalThis.setTimeout;
+				globalThis.setTimeout = (callback, delay, ...args) => {
+					if (delay !== 600000) return original(callback, delay, ...args);
+					globalThis.setTimeout = original;
+					return original(callback, 500, ...args);
+				};
+			});
+			const opened = app.waitForEvent("window");
+			await enterprise.click();
+			await opened;
+			await expect(enterprise).toBeEnabled();
+			assert.equal(app.windows().length, 1);
+			await expect(main.getByTestId("sidebar-user-trigger")).toHaveCount(0);
+		}
+		// Keycloak 可在登录表单呈现前重定向并去掉 PAR 引用，校验首个导航请求。
+		const started = app
+			.context()
+			.waitForEvent("request", {
+				predicate: (request) =>
+					request.isNavigationRequest() && new URL(request.url()).pathname.endsWith("/protocol/openid-connect/auth"),
+				timeout: 15000,
+			});
+		await enterprise.click();
 		const authorization = new URL((await started).url());
+		const next = app.windows().find((page) => page !== main);
 		assert.equal(authorization.searchParams.has("request_uri"), realm.mode === "par");
 		assert.equal(authorization.searchParams.has("redirect_uri"), realm.mode !== "par");
 		await next.locator("#username").waitFor({ timeout: 15000 });
@@ -121,9 +170,13 @@ try {
 			await next.locator('button[type="submit"]').click();
 		} else await skip.click();
 	} else {
-		await next.locator("input").first().fill(username, { timeout: 10000 });
-		await next.locator('input[type="password"]').fill(password);
-		await next.locator('button[type="submit"]').click();
+		const denied = main.waitForResponse((r) => new URL(r.url()).pathname === "/api/kit/auth/login");
+		await passwordLogin(main, username, randomUUID());
+		assert.equal((await denied).status(), 401);
+		await expect(main.locator("#login-username")).toHaveValue(username);
+		await expect(main.locator("#login-password")).toHaveValue("");
+		assert.equal(app.windows().length, 1);
+		await passwordLogin(main, username, password);
 	}
 	await expect.poll(() => app.windows().length, { timeout: 12000 }).toBe(1);
 	await expect
@@ -134,7 +187,9 @@ try {
 		.toBe(true);
 	const ok = (role) =>
 		seen.findIndex(([w, path, status]) => w === role && path === "/api/kit/auth/me" && status === 200);
-	assert.ok(ok("login") >= 0 && ok("main") > ok("login"));
+	assert.ok(ok("main") >= 0);
+	if (realm) assert.ok(ok("login") >= 0 && ok("main") > ok("login"));
+	assert.equal(await main.evaluate(() => performance.timeOrigin), initialDocument);
 	assert.ok(!seen.some(([w, path]) => w === "login" && path.startsWith("/api/kit/") && !path.includes("/auth/")));
 	const saved = await app.evaluate(async ({ BrowserWindow }) => {
 		const cookies = await BrowserWindow.getAllWindows()[0].webContents.session.cookies.get({});
@@ -142,16 +197,68 @@ try {
 	});
 	assert.equal(saved, true);
 	process.stdout.write(
-		`通过 窗口隔离、取消重开、HttpOnly Cookie、登录窗与主窗回读、工作区挂载 ${realm?.mode ?? "password"}\n`,
+		realm
+			? `通过 单窗启动、SSO 模态取消重开、HttpOnly Cookie 与两窗身份回读 ${realm.mode}\n`
+			: "通过 单窗启动、原页密码失败和成功、HttpOnly Cookie\n",
 	);
 	await app.close();
 	app = await launch();
 	const restored = await app.firstWindow();
 	await expect.poll(() => restored.evaluate(() => !!window.kitDesktop), { timeout: 10000 }).toBe(true);
-	await expect(restored.locator("main, aside").first()).toBeVisible({ timeout: 10000 });
-	await expect.poll(() => restored.locator('[role="status"]').count()).toBe(0);
+	await expect(restored.getByTestId("sidebar-user-trigger")).toBeVisible({ timeout: 10000 });
 	assert.equal(app.windows().length, 1);
 	process.stdout.write("通过 重启恢复原分区会话\n");
+	if (!realm) {
+		const api = await request.newContext({ baseURL: base });
+		try {
+			await seedListedAgent(api, "desktop-test", "Desktop test", undefined, admin);
+		} finally {
+			await api.dispose();
+		}
+		await restored.goto(`${base}/chat/desktop-test`);
+		const draft = restored.getByRole("combobox", { name: /消息输入|Message input/ });
+		const started = restored.waitForResponse((r) =>
+			/\/api\/kit\/sessions\/[^/]+\/stream$/.test(new URL(r.url()).pathname),
+		);
+		await draft.fill("isolated test message");
+		await restored.getByRole("button", { name: /^发送$|^Send$/ }).click();
+		const stream = (await started).request();
+		let streamClosed = false;
+		for (const event of ["requestfailed", "requestfinished"])
+			restored.on(event, (r) => {
+				if (r === stream) streamClosed = true;
+			});
+		await expect(restored.getByText(/mock gateway 的流式回答/).first()).toBeVisible();
+		const chatUrl = restored.url();
+		await draft.fill("employee A draft");
+		async function expire() {
+			await app.evaluate(async ({ BrowserWindow }) => {
+				await BrowserWindow.getAllWindows()[0].webContents.session.clearStorageData({ storages: ["cookies"] });
+			});
+			await restored.evaluate(() => window.dispatchEvent(new Event("focus")));
+			await expect(restored.locator("dialog:modal")).toBeVisible();
+			await expect(draft).toBeHidden();
+		}
+		await expire();
+		await expect.poll(() => streamClosed).toBe(true);
+		await passwordLogin(restored, username, password);
+		await expect(draft).toHaveText("employee A draft");
+		assert.equal(restored.url(), chatUrl);
+		await expire();
+		const second = await createMember();
+		await passwordLogin(restored, second.username, second.password);
+		await expect(restored.locator("dialog:modal")).toHaveCount(0);
+		await expect(restored.locator("#login-password")).toBeEnabled();
+		await expect(restored.getByText("employee A draft")).toHaveCount(0);
+		assert.equal(new URL(restored.url()).pathname, "/");
+		await passwordLogin(restored, second.username, second.password);
+		await expect(draft).toBeEmpty();
+		await restored.getByTestId("sidebar-user-trigger").press("ArrowDown");
+		await restored.getByRole("menuitem", { name: /退出登录|Sign out/ }).press("Enter");
+		await expect(restored.locator("#login-password")).toBeEnabled();
+		assert.equal(app.windows().length, 1);
+		process.stdout.write("通过 会话失效遮盖、同人草稿恢复、换人回到登录页、退出与草稿隔离\n");
+	}
 } finally {
 	await app?.close().catch(() => {});
 	if (server.exitCode === null && server.signalCode === null) {

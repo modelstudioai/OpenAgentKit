@@ -55,6 +55,25 @@ function fixture(fetchImpl: typeof fetch, options: Partial<CookieMemberAuthOptio
 }
 
 describe("浏览器 Kit Cookie 会话", () => {
+	it("交接绑定公开会话 ID，只有主窗确认后才发布工作区客户端", async () => {
+		const issued = view("alice");
+		const { controller } = fixture(async (_url, init) => {
+			const id = new Headers(init?.headers).get("x-kit-session-id");
+			return id ? json(issued) : rejected(401);
+		});
+		await controller.start();
+		const confirm = vi.fn(async () => false);
+		await expect(controller.restoreCookieSession("stale", confirm)).rejects.toThrow();
+		expect(confirm).not.toHaveBeenCalled();
+		await expect(controller.restoreCookieSession(issued.session_id, confirm)).rejects.toThrow();
+		expect(controller.getSnapshot()).toMatchObject({ status: "signed-out", client: null });
+		await controller.restoreCookieSession(issued.session_id, async (actual) => {
+			expect(actual.member.member_id).toBe("alice");
+			expect(controller.getSnapshot().client).toBeNull();
+			return true;
+		});
+		expect(controller.getSnapshot().status).toBe("signed-in");
+	});
 	it.each([404, 405, 501])("纯访客后端缺少成员端点（%i），后续聚焦沿用访客客户端", async (status) => {
 		const fetchImpl = vi.fn(async () => new Response(null, { status }));
 		const { controller, events } = fixture(fetchImpl, { mode: "anonymous" });

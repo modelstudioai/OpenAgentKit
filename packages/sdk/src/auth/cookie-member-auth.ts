@@ -74,7 +74,9 @@ function required<T>(operation: T | undefined): T {
 }
 
 /** 每个业务客户端固定一个公开会话 ID。Cookie 由浏览器管理，旧客户端无法借用新身份。 */
-export function createCookieMemberAuthController(options: CookieMemberAuthOptions): MemberAuthController {
+export function createCookieMemberAuthController(options: CookieMemberAuthOptions): MemberAuthController & {
+	restoreCookieSession(sessionId: string, confirm: (view: CookieMemberAuthView) => Promise<boolean>): Promise<void>;
+} {
 	const fetchImpl = options.fetchImpl ?? globalThis.fetch;
 	const listeners = new Set<() => void>();
 	let snapshot: MemberAuthSnapshot = {
@@ -592,6 +594,18 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 				await options.oidc.login();
 			}),
 		completeOidcOnboarding: (input) => act(() => completeOnboarding(input)),
+		async restoreCookieSession(sessionId, confirm) {
+			if (busy || logoutId || candidate || confidentialPending || lifetime.signal.aborted)
+				throw new KitError("conflict", "当前无法接收登录会话");
+			await act(async () => {
+				const view = sessionView(await makeClient(connection(sessionId)).auth.me(lifetime.signal));
+				if (view.session_id !== sessionId || !(await confirm(view)))
+					throw new KitError("unauthorized", "登录窗口与工作区身份不一致");
+				requireLogin = false;
+				memberEndpoint = "available";
+				install(view);
+			});
+		},
 		logout,
 		retry: () => (logoutId ? logout() : candidate ? act(() => exchange()) : synchronize()),
 		dispose: () => {

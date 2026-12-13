@@ -4,12 +4,13 @@ import type { MemberView } from "@openagentkit/sdk/protocol";
 import type { ChatProvider } from "@openagentkit/sdk/providers";
 import { KitProvider } from "@openagentkit/sdk/providers/kit/react";
 import { ErrorState } from "@openagentpack/kit-chat-ui";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { resolveServerErrorMessage } from "../../i18n/server-error.ts";
+import { finishLogin } from "./desktop-session.ts";
+import { DesktopWorkspace, type Workspace } from "./desktop-workspace.tsx";
 import { MemberLoginForm } from "./member-login-form.tsx";
 import { OidcOnboardingDialog } from "./oidc-onboarding-dialog.tsx";
-import { useDesktopLogin } from "./use-desktop-login.ts";
 
 export interface MemberAccountProps {
 	member: MemberView | null;
@@ -30,19 +31,30 @@ export function MemberAuthGate({
 }) {
 	const { t } = useTranslation("auth");
 	const auth = useMemberAuth(controller);
-	const desktop = useDesktopLogin(controller, auth);
-	// 恢复登录期间不渲染任何 landing：刷新时整页留空，由恢复完成后的首个状态直接接管。
-	if (auth.status === "checking") return null;
-	if (desktop) return <DesktopStatus desktop={desktop} />;
-	if (auth.client && (auth.status === "signed-in" || auth.status === "anonymous")) {
-		if (!auth.chatProvider) return <ErrorState message={t("missingProvider")} />;
+	const host = typeof window !== "undefined" ? window.kitDesktop : undefined;
+	const error = auth.errorDetail ? (resolveServerErrorMessage(auth.errorDetail) ?? auth.error) : auth.error;
+	function renderWorkspace(session: Workspace, onLogout: () => Promise<void>, key?: number) {
+		if (!session.client || !session.chatProvider) return <ErrorState message={t("missingProvider")} />;
 		return (
-			<KitProvider key={auth.generation} client={auth.client}>
-				{children({ member: auth.member, onLogout: auth.logout, chatProvider: auth.chatProvider })}
+			<KitProvider key={key} client={session.client}>
+				{children({ member: session.member, onLogout, chatProvider: session.chatProvider })}
 			</KitProvider>
 		);
 	}
-	const error = auth.errorDetail ? (resolveServerErrorMessage(auth.errorDetail) ?? auth.error) : auth.error;
+	if (host?.role === "main")
+		return (
+			<DesktopWorkspace controller={controller} auth={auth} host={host} error={error}>
+				{renderWorkspace}
+			</DesktopWorkspace>
+		);
+	// 恢复登录期间不渲染任何 landing：刷新时整页留空，由恢复完成后的首个状态直接接管。
+	if (auth.status === "checking") return null;
+	if (host?.role === "login" && auth.status !== "onboarding")
+		return (
+			<EnterpriseResult controller={controller} host={host} signedIn={auth.status === "signed-in"} error={error} />
+		);
+	if (auth.client && (auth.status === "signed-in" || auth.status === "anonymous"))
+		return renderWorkspace(auth, auth.logout, auth.generation);
 	if (auth.status === "onboarding") {
 		return (
 			<OidcOnboardingDialog
@@ -65,27 +77,32 @@ export function MemberAuthGate({
 	);
 }
 
-function DesktopStatus({ desktop }: { desktop: NonNullable<ReturnType<typeof useDesktopLogin>> }) {
+function EnterpriseResult({
+	controller,
+	host,
+	signedIn,
+	error,
+}: {
+	controller: MemberAuthController;
+	host: Extract<NonNullable<Window["kitDesktop"]>, { role: "login" }>;
+	signedIn: boolean;
+	error: string | null;
+}) {
 	const { t } = useTranslation("auth");
-	const retry = desktop.phase === "failed" || desktop.phase === "cancelled";
+	const [failed, setFailed] = useState(false);
+	useEffect(() => {
+		if (signedIn) void finishLogin(host, controller).catch(() => setFailed(true));
+	}, [signedIn, host, controller]);
 	return (
 		<main className="flex min-h-screen flex-col items-center justify-center gap-4 p-6">
-			<p role="status">
-				{t(
-					desktop.phase === "failed"
-						? "desktopFailed"
-						: desktop.phase === "cancelled"
-							? "desktopCancelled"
-							: "desktopWaiting",
-				)}
-			</p>
-			{retry && (
+			<p role="status">{error ?? t(failed || !signedIn ? "desktopFailed" : "restoring")}</p>
+			{(failed || !signedIn) && (
 				<button
 					type="button"
 					className="min-h-11 rounded-[var(--kit-radius-sm)] bg-[var(--kit-accent)] px-5 text-[var(--kit-accent-fg)]"
-					onClick={desktop.retry}
+					onClick={() => window.close()}
 				>
-					{t("desktopRetry")}
+					{t("desktopReturn")}
 				</button>
 			)}
 		</main>

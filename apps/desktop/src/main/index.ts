@@ -52,7 +52,7 @@ function createWindow(role: WindowRole, transaction?: string, provider?: Enterpr
 		height: 800,
 		show: false,
 		autoHideMenuBar: true,
-		...(login ? { parent: main } : {}),
+		...(login ? { parent: main, modal: true } : {}),
 		webPreferences: {
 			sandbox: true,
 			contextIsolation: true,
@@ -68,7 +68,22 @@ function createWindow(role: WindowRole, transaction?: string, provider?: Enterpr
 			],
 		},
 	});
+	if (login) {
+		const parent = main.getBounds();
+		const child = win.getBounds();
+		win.setPosition(
+			Math.round(parent.x + (parent.width - child.width) / 2),
+			Math.round(parent.y + (parent.height - child.height) / 2),
+		);
+	}
 	const contents = win.webContents;
+	if (login)
+		contents.on("before-input-event", (event, input) => {
+			if (input.type === "keyDown" && input.key === "Escape" && current?.win === win) {
+				event.preventDefault();
+				cancelLogin();
+			}
+		});
 	let failed = false;
 	function fail() {
 		if (win.isDestroyed() || failed) return;
@@ -86,7 +101,9 @@ function createWindow(role: WindowRole, transaction?: string, provider?: Enterpr
 	}
 	function open() {
 		failed = false;
-		void win.loadURL(site).catch(fail);
+		const url = new URL(site);
+		if (login) url.searchParams.set("desktop-sso", "1");
+		void win.loadURL(url.href).catch(fail);
 	}
 	win.on("closed", () => {
 		clearWatch(win);
@@ -182,11 +199,11 @@ function trusted(event: IpcMainInvokeEvent, win?: BrowserWindow, handshake = fal
 
 ipcMain.handle("kit:ready", (event, version) => {
 	const win = trusted(event, event.sender === main.webContents ? main : current?.win, true);
-	if (version !== 1) throw new Error("桌面版本不兼容");
+	if (version !== 2) throw new Error("桌面版本不兼容");
 	readyWindows.add(win);
 	clearWatch(win);
 	win.show();
-	return 1;
+	return 2;
 });
 ipcMain.handle("kit:login", (event, config) => {
 	trusted(event, main);
@@ -195,6 +212,7 @@ ipcMain.handle("kit:login", (event, config) => {
 		return current.handoff.result;
 	}
 	const provider = parseEnterprise(config, development);
+	if (!provider) throw new Error("当前站点未配置企业登录");
 	const handoff = new LoginHandoff(randomUUID());
 	const win = createWindow("login", handoff.transaction, provider);
 	current = { win, handoff, timer: setTimeout(cancelLogin, 10 * 60 * 1000) };
@@ -210,7 +228,7 @@ ipcMain.handle("kit:confirm", (event, id, actual) => {
 	trusted(event, main);
 	if (!current || id !== current.handoff.transaction) return false;
 	try {
-		return current.handoff.confirm(id, actual);
+		return actual !== null && current.handoff.confirm(id, actual);
 	} finally {
 		cancelLogin();
 	}

@@ -1,6 +1,6 @@
 # 员工站点与 Electron 发布
 
-先部署与桌面桥 v1 兼容的员工页面，普通 Web 仍支持独立部署。桌面与浏览器可以加载同一套 HTML、JS 和 CSS。桌面登录与网页复用员工接口，独立的 Electron 分区保存 Cookie。本阶段无需新增数据库迁移。
+配套部署桌面桥 v2 的壳和员工页面，普通 Web 仍支持独立部署。桌面与浏览器可以加载同一套 HTML、JS 和 CSS。桌面登录与网页复用员工接口，独立的 Electron 分区保存 Cookie。本阶段无需新增数据库迁移。
 
 ## 站点入口
 
@@ -55,10 +55,11 @@ location @employee {
 生产在仓库根 `.env.production` 配置 `KIT_DESKTOP_SERVER_URL=https://kit.example.com`。文件不存在时用同名环境变量。GitHub stable 和 channel 使用仓库变量。地址为空、协议不是 HTTPS、含凭据、查询或片段，均停止构建。变更站点地址需要重发安装包。开发运行 `pnpm start:dev server web desktop`，默认使用 Vite 同源代理。
 
 1. `pnpm build:desktop` 编译主进程、沙箱 preload 和离线重试页。发布工作流不下载业务 Web。macOS 执行 `pnpm --filter desktop exec electron-builder --mac --x64 --arm64 --publish never`，Windows 执行 `pnpm --filter desktop exec electron-builder --win --x64 --publish never`。Mac 按工作流处理安装盘快捷方式。归档两份 dmg、一份 exe 和 SHA256SUMS，注明未签名、壳版本、页面版本、入口和提交。
-2. 站点顶层主框架完成 v1 握手。站点不可用、证书错误或页面未能在 30 秒内握手时显示本地错误页。主窗口首次调用 `/api/kit/auth/me`。已登录时直接恢复，明确未登录后才通过 `kit:login` 打开单一登录窗口。网络错误应重试读取。
-3. 登录窗与主窗口共用站点分区。密码、Public PKCE、Confidential、PAR、企业多因素认证及首次绑定都在独立内置窗口中完成。企业认证禁止内嵌时停止桌面登录，用户可自行访问原 Web。复用员工站点时沿用原有 Keycloak 回调和 Web Origins，新增入口时登记新站点的精确根路径回调与源。无需信任本地 IP 或新增桌面 Client。
+2. 站点顶层主框架完成 v2 握手。站点不可用、证书错误或页面未能在 30 秒内握手时显示本地错误页。主窗读取 `/api/kit/auth/me`。已登录时直接恢复，未登录时按配置展示企业按钮和密码表单。密码就地提交并回读身份。
+3. 点击企业按钮后，`kit:login` 打开一个共享站点分区的模态子窗，直接发起 Public PKCE、Confidential 或 PAR，并在窗内完成企业多因素认证及首次绑定。按 Esc 可取消。企业认证禁止内嵌时停止桌面登录，用户可自行访问原 Web。沿用原有 Keycloak 回调和 Web Origins，新增入口时登记新站点的精确根路径回调与源。
 4. 服务端设置 HttpOnly Cookie。登录窗回读身份，通过 `kit:complete` 提交公开标识。主窗独立回读并通过 `kit:confirm` 核对事务、成员和会话。完成后关闭登录窗并挂载工作区。取消、超时、旧事务和身份不符不得进入工作区。两个窗口只共享浏览器会话，IPC 不传密码、Cookie、授权码或令牌。
 5. 主进程管理窗口退出与站点分区。端云协同仅预留生命周期，未来可由主进程启动 utilityProcess，按设备授权连接客户网关并在退出账号时取消任务。本期无本地服务、工具执行、设备凭据或 WSS 通道。
+6. 会话过期时主窗显示模态验证界面，旧会话请求与 SSE 终止。原成员重新登录后继续当前工作；退出或验证为其他成员时，卸载旧界面并返回首页登录表单。
 
 ## 验证
 

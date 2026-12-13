@@ -16,14 +16,14 @@ if (process.isMainFrame && ["https:", "http:"].includes(location.protocol) && lo
 			"kitDesktop",
 			role === "main"
 				? {
-						version: 1,
+						version: 2,
 						role,
 						ready,
 						openLogin: (provider: unknown) => ipcRenderer.invoke("kit:login", provider),
 						confirm: (ticket: string, identity: unknown) => ipcRenderer.invoke("kit:confirm", ticket, identity),
 					}
 				: {
-						version: 1,
+						version: 2,
 						role,
 						ready,
 						complete: (identity: unknown) => ipcRenderer.invoke("kit:complete", transaction, identity),

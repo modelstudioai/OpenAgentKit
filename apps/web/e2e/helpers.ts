@@ -78,8 +78,9 @@ export async function seedListedAgent(
 	slug = "e2e-agent",
 	displayName = "E2E 助手",
 	memoryStores?: { memory_store_id: string }[],
+	adminToken = ADMIN_TOKEN,
 ): Promise<void> {
-	const headers = { authorization: `Bearer ${ADMIN_TOKEN}`, "content-type": "application/json" };
+	const headers = { authorization: `Bearer ${adminToken}`, "content-type": "application/json" };
 	const created = await request.post("/api/admin/agents", {
 		headers,
 		data: { slug, display_name: displayName, remote_agent_id: "agent_mock_assistant", description: "e2e seed" },

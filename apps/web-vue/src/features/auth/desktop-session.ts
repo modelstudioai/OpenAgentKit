@@ -1,4 +1,4 @@
-import type { MemberAuthController } from "@openagentkit/sdk/auth";
+import type { createCookieMemberAuthController, MemberAuthController } from "@openagentkit/sdk/auth";
 import type { OidcClientConfig } from "@openagentkit/sdk/protocol";
 
 interface Identity {
@@ -13,7 +13,7 @@ interface DesktopBase {
 type Main = DesktopBase & {
 	role: "main";
 	openLogin(provider?: Provider): Promise<(Identity & { transaction: string }) | null>;
-	confirm(transaction: string, identity: Identity): Promise<boolean>;
+	confirm(transaction: string, identity: Identity | null): Promise<boolean>;
 };
 type Login = DesktopBase & { role: "login"; complete(identity: Identity): Promise<boolean> };
 
@@ -22,15 +22,23 @@ declare global {
 		kitDesktop?: Main | Login;
 	}
 }
-const providers = new WeakMap<MemberAuthController, Provider>();
+type CookieController = ReturnType<typeof createCookieMemberAuthController>;
+const providers = new WeakMap<
+	MemberAuthController,
+	{ provider: Provider; restore: CookieController["restoreCookieSession"] }
+>();
 
-export function rememberProvider(controller: MemberAuthController, config?: OidcClientConfig) {
-	if (config) providers.set(controller, { issuer: config.issuer, clientId: config.clientId });
+export function rememberProvider(controller: CookieController, config?: OidcClientConfig) {
+	if (config)
+		providers.set(controller, {
+			provider: { issuer: config.issuer, clientId: config.clientId },
+			restore: controller.restoreCookieSession,
+		});
 }
 
 export async function readyDesktop() {
 	const host = window.kitDesktop;
-	if (host && (host.version !== 1 || (await host.ready(1)) !== 1)) throw new Error("桌面版与员工页面不兼容，请升级");
+	if (host && (host.version !== 2 || (await host.ready(2)) !== 2)) throw new Error("桌面版与员工页面不兼容，请升级");
 }
 
 async function currentIdentity(controller: MemberAuthController) {
@@ -52,12 +60,18 @@ export async function finishLogin(host: Login, controller: MemberAuthController)
 
 /** 不使用窗口焦点来判定登录完成。主窗口必须从共享 Cookie 独立恢复，确认后才可挂载工作区。 */
 export async function requestDesktopLogin(host: Main, controller: MemberAuthController) {
-	const receipt = await host.openLogin(providers.get(controller));
+	const enterprise = providers.get(controller);
+	if (!enterprise) throw new Error("当前站点未配置企业登录");
+	const receipt = await host.openLogin(enterprise.provider);
 	if (!receipt) return false;
-	await controller.retry();
-	const actual = await currentIdentity(controller);
-	const verified = await host.confirm(receipt.transaction, actual);
-	if (!verified || receipt.memberId !== actual.memberId || receipt.sessionId !== actual.sessionId)
-		throw new Error("登录窗口与工作区身份不一致");
+	try {
+		await enterprise.restore(receipt.sessionId, async (view) => {
+			if (view.member.member_id !== receipt.memberId) return false;
+			return host.confirm(receipt.transaction, { memberId: view.member.member_id, sessionId: view.session_id });
+		});
+	} catch (error) {
+		await host.confirm(receipt.transaction, null);
+		throw error;
+	}
 	return true;
 }

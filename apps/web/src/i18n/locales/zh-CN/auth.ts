@@ -1,10 +1,11 @@
 /** auth 命名空间：成员登录与账号区文案。 */
 export default {
 	restoring: "正在恢复登录状态…",
-	desktopWaiting: "请在登录窗口中完成登录。",
+	desktopLocked: "会话已锁定，请重新登录",
+	or: "或",
+	desktopReturn: "返回登录",
 	desktopFailed: "暂时无法确认桌面会话，请检查网络和登录账号后重试。",
 	desktopCancelled: "登录已取消或超时。",
-	desktopRetry: "重新验证登录",
 	missingProvider: "未配置示例后端的 ChatProvider",
 	accountAria: "账号：{{name}}",
 	accountInfo: "账号信息",
