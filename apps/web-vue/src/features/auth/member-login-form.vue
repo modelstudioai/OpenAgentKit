@@ -30,8 +30,7 @@ const registering = computed(() => canRegister.value && view.value === "register
 const fields = computed(() =>
 	registering.value ? (["password", "confirm_password"] as const) : (["password"] as const),
 );
-const hintClass =
-	"mt-1.5 text-balance text-[length:var(--kit-text-caption)] leading-relaxed text-[var(--kit-fg-muted)]";
+const hintClass = "mt-1.5 text-[length:var(--kit-text-caption)] leading-relaxed text-[var(--kit-fg-muted)]";
 
 function resetSecrets() {
 	secrets.value = { password: "", confirm_password: "" };
