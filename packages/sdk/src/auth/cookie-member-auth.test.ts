@@ -357,7 +357,7 @@ describe("员工凭据和首次登录", () => {
 		clear: vi.fn(),
 	};
 	const password = { password: "Valid123!", confirm_password: "Valid123!" };
-	it("公开模式只将允许字段移交给主窗，主窗复核前没有业务客户端", async () => {
+	it("主窗无企业资料即可直接进入，重复点击只创建一次，复核前没有业务客户端", async () => {
 		const { controller: popup } = fixture(
 			async (url, init) => {
 				if (String(url).endsWith("/me")) return rejected(401);
@@ -374,27 +374,32 @@ describe("员工凭据和首次登录", () => {
 		expect(popup.getSnapshot().onboarding).toEqual(pending);
 		popup.dispose();
 		let issued = false;
+		let writes = 0;
 		const { controller, events } = fixture(
 			async (url, init) => {
 				if (String(url).endsWith("/me")) return issued ? json(view("alice")) : rejected(401);
 				expect(new Headers(init?.headers).has("authorization")).toBe(false);
 				expect(JSON.parse(String(init?.body))).toEqual({
 					state: pending.state,
-					action: "create",
-					username: "alice",
-					...password,
+					action: "enter",
 				});
+				writes++;
 				issued = true;
 				return json(view("alice"));
 			},
 			{ restoreExistingCookie: false },
 		);
 		await controller.start();
-		await controller.adoptOnboarding(pending);
+		const transaction = { state: pending.state, expires_at: pending.expires_at };
+		await controller.adoptOnboarding(transaction);
 		events().synchronize();
 		await controller.retry();
-		expect(controller.getSnapshot()).toMatchObject({ status: "onboarding", client: null, onboarding: pending });
-		await controller.completeOidcOnboarding({ action: "create", username: "alice", ...password });
+		expect(controller.getSnapshot()).toMatchObject({ status: "onboarding", client: null, onboarding: transaction });
+		await Promise.all([
+			controller.completeOidcOnboarding({ action: "enter" }),
+			controller.completeOidcOnboarding({ action: "enter" }),
+		]);
+		expect(writes).toBe(1);
 		expect(controller.getSnapshot().status).toBe("signed-in");
 		expect(controller.getSnapshot().onboarding).toBeUndefined();
 	});

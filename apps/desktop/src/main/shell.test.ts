@@ -86,17 +86,17 @@ test("两窗仅交接公开标识，取消、重放和身份不一致均不能�
 	expect(() => new LoginHandoff("tx").offer({})).toThrow();
 });
 
-test("首次登录移交只投影显示字段且禁止过期、重放或混入主动关联", async () => {
+test("首次登录移交不包含企业资料，禁止过期、重放或混入主动关联", async () => {
 	const pending = {
 		state: "flow",
 		expires_at: new Date(Date.now() + 60000).toISOString(),
-		profile: { subject: "user", preferred_username: "alice" },
+		previousSessionId: "old-session",
 	};
 	const handoff = new LoginHandoff("first");
 	expect(() => handoff.transfer({ ...pending, expires_at: "invalid" })).toThrow();
 	expect(() => handoff.transfer({ ...pending, expires_at: new Date(0).toISOString() })).toThrow();
-	expect(() => handoff.transfer({ ...pending, profile: {} })).toThrow();
-	handoff.transfer({ ...pending, profile: { ...pending.profile, token: "ignored" }, password: "ignored" });
+	expect(() => handoff.transfer({ ...pending, state: "" })).toThrow();
+	handoff.transfer({ ...pending, profile: { subject: "user", email: "ignored@example.test" }, password: "ignored" });
 	handoff.cancel();
 	expect(await handoff.result).toEqual({ transaction: "first", onboarding: pending });
 	expect(() => handoff.transfer(pending)).toThrow();

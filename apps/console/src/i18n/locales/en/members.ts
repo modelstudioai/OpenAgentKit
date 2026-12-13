@@ -77,7 +77,7 @@ export default {
 		unbound: "Unlinked",
 		unknown: "Unknown",
 		firstSignIn:
-			"With self-service enabled, employees can verify and link an existing Kit account or create one with a password at first enterprise sign-in. If password sign-in is off, Kit creates a passwordless account.",
+			"With self-service enabled, employees can continue with a separate account or verify and link an existing Kit account. Separate accounts cannot be merged. If password sign-in is off, Kit creates a passwordless account automatically.",
 	},
 	migration: {
 		open: "Migrate legacy admin data",

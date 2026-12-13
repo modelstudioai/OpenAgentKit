@@ -10,7 +10,16 @@ async function enterpriseLoginFixture(page: Page, origin: string) {
 	let nonce = "";
 	let token = "";
 	let expiresAt = "";
-	let member: { member_id: string; username: string; display_name: string; auth_type: string } | undefined;
+	let member:
+		| {
+				member_id: string;
+				username: string;
+				display_name: string;
+				auth_type: string;
+				has_password?: boolean;
+				oidc_bound?: boolean;
+		  }
+		| undefined;
 	const choices: string[] = [];
 	let authorizations = 0;
 	let active = false;
@@ -45,13 +54,18 @@ async function enterpriseLoginFixture(page: Page, origin: string) {
 		if (!member) {
 			const error = {
 				code: "forbidden",
-				message: "请选择是否首次企业登录",
+				message: "请完成首次企业登录",
 				retryable: false,
 				details: {
 					reason: "oidc_onboarding_required",
 					state: "flow",
 					expires_at: expiresAt,
-					profile: { subject: "enterprise-id", preferred_username: "new-user" },
+					profile: {
+						subject: "enterprise-id",
+						preferred_username: "new-user",
+						display_name: "样例姓名",
+						email: "person@example.test",
+					},
 				},
 			};
 			return route.fulfill({ status: 403, json: { error } });
@@ -102,6 +116,7 @@ async function enterpriseLoginFixture(page: Page, origin: string) {
 		expect(route.request().postDataJSON().state).toBe("flow");
 		const input = route.request().postDataJSON();
 		choices.push(input.action);
+		if (input.action !== "bind") expect(input).toEqual({ action: "enter", state: "flow" });
 		if (input.action === "bind" && (input.username !== "original" || input.password !== "original-password")) {
 			const error = {
 				code: "unauthorized",
@@ -114,7 +129,14 @@ async function enterpriseLoginFixture(page: Page, origin: string) {
 		member =
 			input.action === "bind"
 				? { member_id: "member_existing", username: "original", display_name: "原 Kit 成员", auth_type: "local" }
-				: { member_id: "member_new", username: "new-user", display_name: "新 Kit 成员", auth_type: "oidc" };
+				: {
+						member_id: "member_new",
+						username: "kc-internal",
+						display_name: "新 Kit 成员",
+						auth_type: "oidc",
+						has_password: false,
+						oidc_bound: true,
+					};
 		active = true;
 		return identity(route, true);
 	});
@@ -170,13 +192,15 @@ test("密码拒绝仅显示本地文案，网络、限流、服务及企业认�
 	await expect(alert).toHaveText("请稍后再试");
 });
 
-async function createAccount(page: Page) {
+async function enter(page: Page) {
 	const dialog = page.getByRole("dialog");
-	await dialog.getByRole("button", { name: "创建新账号" }).click();
-	await expect(dialog.locator('input[name="username"]')).toHaveValue("new-user");
-	await dialog.locator('input[name="password"]').fill("Sample!5493");
-	await dialog.locator('input[name="confirm_password"]').fill("Sample!5493");
-	await dialog.getByRole("button", { name: "创建并登录" }).click();
+	await expect(dialog.getByText("你可以直接进入，或关联已有账号，继续使用原来的数据。", { exact: true })).toBeVisible();
+	await expect(dialog.getByText("直接进入将创建独立账号，后续无法与其他已有账号合并。", { exact: true })).toBeVisible();
+	await expect(dialog.getByRole("button")).toHaveCount(3);
+	await expect(dialog.locator("input,img")).toHaveCount(0);
+	const direct = dialog.getByRole("button", { name: "直接进入", exact: true });
+	await expect(direct).toHaveAccessibleDescription("直接进入将创建独立账号，后续无法与其他已有账号合并。");
+	await direct.click();
 }
 
 test("从会话深链发起企业登录使用根回调并恢复原地址", async ({ page, baseURL }, info) => {
@@ -187,30 +211,30 @@ test("从会话深链发起企业登录使用根回调并恢复原地址", async
 	deepLink.searchParams.set("lang", "zh-CN");
 	await page.goto(deepLink.href);
 	await page.getByRole("button", { name: "企业登录", exact: true }).click();
-	const dialog = page.getByRole("dialog", { name: "首次企业登录" });
+	const dialog = page.getByRole("dialog", { name: "欢迎使用 OpenAgentKit" });
 	await expect(dialog).toBeVisible();
-	await createAccount(page);
+	await enter(page);
 	await expect(dialog).toHaveCount(0);
 	await expect(page.getByTestId("sidebar-new-chat")).toBeVisible();
 	await expect(page).toHaveURL(deepLink.href);
 });
 
-for (const choice of ["bind", "create"] as const) {
-	test(`企业账号首次登录：${choice === "bind" ? "验证已有 Kit 账号" : "主动创建并确认密码"}，重登复用同一身份`, async ({
+for (const choice of ["bind", "enter"] as const) {
+	test(`企业账号首次登录：${choice === "bind" ? "验证已有 Kit 账号" : "直接进入独立账号"}，重登复用同一身份`, async ({
 		page,
 		baseURL,
 	}, info) => {
 		const origin = String(info.project.metadata.webUrl ?? baseURL);
 		const { choices, authorizations } = await enterpriseLoginFixture(page, origin);
 		const desktopViewport = page.viewportSize();
-		if (choice === "create") await page.setViewportSize({ width: 390, height: 844 });
+		if (choice === "enter") await page.setViewportSize({ width: 390, height: 844 });
 		await page.goto(`${origin}/?lang=zh-CN`);
 		await expect(page.getByRole("button", { name: /^(密码)?登录$/ })).toBeVisible();
 		const sso = page.getByRole("button", { name: "企业登录", exact: true });
 		await sso.click();
-		const dialog = page.getByRole("dialog", { name: "首次企业登录" });
+		const dialog = page.getByRole("dialog", { name: "欢迎使用 OpenAgentKit" });
 		await expect(dialog).toBeVisible();
-		await expect(dialog).toContainText("new-user");
+		await expect(dialog).not.toContainText(/您好|new-user|enterprise-id|样例姓名|person@example.test/);
 		await expect(dialog.getByText("跳过")).toHaveCount(0);
 		await expect(dialog.locator("input")).toHaveCount(0);
 		expect(choices).toEqual([]);
@@ -218,6 +242,10 @@ for (const choice of ["bind", "create"] as const) {
 			await page.keyboard.press("Escape");
 			await sso.click();
 			await expect(dialog).toBeVisible();
+			expect(choices).toEqual([]);
+			await dialog.getByRole("button", { name: "关联已有账号" }).click();
+			await dialog.getByRole("button", { name: "返回" }).click();
+			await expect(dialog.getByRole("button", { name: "直接进入" })).toBeVisible();
 			expect(choices).toEqual([]);
 			await dialog.getByRole("button", { name: "关联已有账号" }).click();
 			await dialog.getByLabel("用户名", { exact: true }).fill("original");
@@ -232,10 +260,11 @@ for (const choice of ["bind", "create"] as const) {
 			await sso.click();
 			await expect(dialog).toBeVisible();
 			expect(choices).toEqual([]);
-			await createAccount(page);
+			await enter(page);
 			if (desktopViewport) await page.setViewportSize(desktopViewport);
 		}
 		const vue = info.project.name.startsWith("vue");
+		const menuRole = vue ? "button" : "menuitem";
 		const name = choice === "bind" ? "原 Kit 成员" : "新 Kit 成员";
 		const account = page.getByRole("button", { name: vue ? `账号：${name}` : name, exact: true });
 		await expect(account).toBeVisible();
@@ -244,10 +273,21 @@ for (const choice of ["bind", "create"] as const) {
 		await expect(account).toBeVisible();
 		expect(authorizations()).toBe(redirects);
 		const logoutUrl = `${origin}/api/kit/auth/logout`;
-		if (choice === "create") await page.route(logoutUrl, (route) => route.abort("failed"), { times: 1 });
+		if (choice === "enter") await page.route(logoutUrl, (route) => route.abort("failed"), { times: 1 });
 		await account.hover();
-		await page.getByRole(vue ? "button" : "menuitem", { name: "退出登录", exact: true }).click();
-		if (choice === "create") {
+		if (choice === "enter") {
+			await expect(page.locator("body")).not.toContainText("kc-internal");
+			await page.getByRole(menuRole, { name: "账号与安全" }).click();
+			const security = page.getByRole("dialog", { name: "账号与安全" });
+			await expect(security).not.toContainText(/kc-internal|修改密码|关联企业账号/);
+			await security.getByRole("button", { name: "设置账号密码" }).click();
+			await expect(security.locator('input[name="username"]')).toHaveValue("");
+			await page.keyboard.press("Escape");
+			await expect(security).toHaveCount(0);
+			await account.hover();
+		}
+		await page.getByRole(menuRole, { name: "退出登录", exact: true }).click();
+		if (choice === "enter") {
 			await expect(page.locator("form").getByRole("alert")).toBeVisible();
 			const revoked = page.waitForResponse(logoutUrl);
 			await sso.click();
@@ -255,6 +295,6 @@ for (const choice of ["bind", "create"] as const) {
 		} else await sso.click();
 		await expect(account).toBeVisible();
 		await expect(dialog).toHaveCount(0);
-		expect(choices).toEqual(choice === "bind" ? ["bind", "bind"] : ["create"]);
+		expect(choices).toEqual(choice === "bind" ? ["bind", "bind"] : ["enter"]);
 	});
 }

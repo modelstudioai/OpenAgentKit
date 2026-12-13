@@ -1,6 +1,7 @@
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { initI18n, setLocale } from "../../i18n/index.ts";
+import MemberAccount from "./member-account.vue";
 import OidcOnboardingDialog from "./oidc-onboarding-dialog.vue";
 
 enableAutoUnmount(afterEach);
@@ -22,12 +23,11 @@ function input(name: string) {
 	return field;
 }
 
-it("创建失败后保留用户名并清空、隐藏密码，返回后可关联已有账号或取消", async () => {
+it("直接进入只提交 enter，关联失败后清空并隐藏密码，可返回或取消", async () => {
 	const onComplete = vi.fn().mockRejectedValue(new Error());
 	const onLogout = vi.fn().mockResolvedValue(undefined);
 	mount(OidcOnboardingDialog, {
 		props: {
-			profile: { subject: "employee-id", preferred_username: "test.user" },
 			pending: false,
 			error: null,
 			onComplete,
@@ -36,39 +36,71 @@ it("创建失败后保留用户名并清空、隐藏密码，返回后可关联�
 		attachTo: document.body,
 	});
 	await flushPromises();
-	expect(document.body.textContent).toContain("employee-id");
-	expect(document.body.textContent).not.toContain("跳过");
-	await click("创建新账号");
-	expect(input("username").value).toBe("test.user");
-	input("username").value = "edited";
-	input("password").value = "Example!4";
-	input("confirm_password").value = "Example!5";
-	await click("创建并登录");
-	expect(onComplete).not.toHaveBeenCalled();
-	expect(document.body.textContent).toContain("两次输入的密码不一致");
-	input("confirm_password").value = "Example!4";
+	expect(document.body.textContent).toContain("欢迎使用 OpenAgentKit");
+	expect(document.body.textContent).toContain("直接进入将创建独立账号，后续无法与其他已有账号合并。");
+	expect(document.querySelector("input")).toBeNull();
+	expect(document.querySelectorAll("button")).toHaveLength(3);
+	await click("直接进入");
+	expect(onComplete.mock.calls).toEqual([[{ action: "enter" }]]);
+	expect(document.body.textContent).toContain("操作未完成");
+	await click("关联已有账号");
+	expect(document.body.textContent).not.toContain("操作未完成");
+	input("username").value = "legacy";
+	input("password").value = "old";
 	document.querySelector<HTMLButtonElement>("button[aria-pressed]")?.click();
 	await flushPromises();
 	expect(input("password").type).toBe("text");
-	await click("创建并登录");
-	expect(onComplete).toHaveBeenCalledWith({
-		action: "create",
-		username: "edited",
-		password: "Example!4",
-		confirm_password: "Example!4",
-	});
-	expect(input("username").value).toBe("edited");
-	expect(input("password").type).toBe("password");
-	expect(input("password").value).toBe("");
-	expect(input("confirm_password").value).toBe("");
-	await click("返回");
-	await click("关联已有账号");
-	input("username").value = "legacy";
-	input("password").value = "old";
 	await click("关联并登录");
 	expect(onComplete).toHaveBeenLastCalledWith({ action: "bind", username: "legacy", password: "old" });
-	await click("取消");
+	expect(input("username").value).toBe("legacy");
+	expect(input("password").type).toBe("password");
+	expect(input("password").value).toBe("");
+	await click("返回");
+	expect(document.querySelector("input")).toBeNull();
+	await click("×");
 	expect(onLogout).toHaveBeenCalledOnce();
+});
+
+it("进入处理中不能重复提交、切换关联或取消", async () => {
+	let finish: (() => void) | undefined;
+	const onComplete = vi.fn(
+		() =>
+			new Promise<void>((resolve) => {
+				finish = resolve;
+			}),
+	);
+	const onLogout = vi.fn();
+	mount(OidcOnboardingDialog, {
+		props: { pending: false, error: null, onComplete, onLogout },
+		attachTo: document.body,
+	});
+	await flushPromises();
+	const enter = document.querySelector<HTMLButtonElement>("button");
+	enter?.click();
+	enter?.click();
+	await flushPromises();
+	expect(onComplete).toHaveBeenCalledOnce();
+	expect(document.querySelectorAll("button:disabled")).toHaveLength(3);
+	finish?.();
+	await flushPromises();
+	expect(onLogout).not.toHaveBeenCalled();
+});
+
+it("旧成员展示名等于占位用户名时，菜单正文、提示和无障碍名称均不泄露占位名", async () => {
+	const member = {
+		member_id: "member-1",
+		display_name: "kc-placeholder",
+		username: "kc-placeholder",
+		has_password: false,
+		oidc_bound: true,
+		created_at: "",
+		updated_at: "",
+		status: "active" as const,
+	};
+	const menu = mount(MemberAccount, { props: { member, onLogout: vi.fn() } });
+	expect(menu.html()).not.toContain("kc-placeholder");
+	await menu.setProps({ member: { ...member, has_password: true, username: "chosen", display_name: "Member" } });
+	expect(menu.get("[title]").attributes("title")).toBe("chosen");
 });
 
 it.each(["set", "change"] as const)("账号与安全按 %s 提交对应凭据并在成功后关闭", async (action) => {
@@ -96,15 +128,20 @@ it.each(["set", "change"] as const)("账号与安全按 %s 提交对应凭据并
 		attachTo: document.body,
 	});
 	await flushPromises();
-	const label = action === "set" ? "Set password" : "Change password";
+	const label = action === "set" ? "Set username and password" : "Change password";
 	await click(label);
 	if (action === "set") {
-		expect(input("username").value).toBe("old.name");
+		expect(document.body.textContent).not.toContain("old.name");
+		expect(input("username").value).toBe("");
 		input("username").value = "edited";
 	} else {
 		input("current_password").value = "old";
 	}
 	input("password").value = "Example!4";
+	input("confirm_password").value = "Example!5";
+	await click(label);
+	expect(onUpdate).not.toHaveBeenCalled();
+	expect(document.body.textContent).toContain("Passwords do not match");
 	input("confirm_password").value = "Example!4";
 	await click(label);
 	expect(onUpdate).toHaveBeenCalledWith({

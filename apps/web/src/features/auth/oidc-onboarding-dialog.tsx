@@ -1,13 +1,8 @@
 import type { MemberAuthController } from "@openagentkit/sdk/auth";
-import {
-	type MemberOidcProfile,
-	MemberPasswordSchema,
-	MemberUsernameSchema,
-	type MemberView,
-} from "@openagentkit/sdk/protocol";
+import { MemberPasswordSchema, MemberUsernameSchema, type MemberView } from "@openagentkit/sdk/protocol";
 import { ErrorState } from "@openagentpack/kit-chat-ui";
 import * as Dialog from "@radix-ui/react-dialog";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 const fieldClass =
@@ -15,7 +10,7 @@ const fieldClass =
 const buttonClass =
 	"min-h-11 w-full rounded-[var(--kit-radius-sm)] px-3 font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:opacity-50";
 
-type Action = "create" | "bind" | "set" | "change";
+type Action = "bind" | "set" | "change";
 type Issue = "usernameRule" | "passwordRule" | "mismatch" | "failed";
 
 function credentialIssue(action: Action, username: string, password: string, confirmation: string): Issue | undefined {
@@ -30,7 +25,6 @@ function credentialIssue(action: Action, username: string, password: string, con
 }
 
 export function OidcOnboardingDialog({
-	profile,
 	member,
 	onUpdate,
 	onLink,
@@ -38,9 +32,7 @@ export function OidcOnboardingDialog({
 	error,
 	onComplete,
 	onLogout,
-	onRetry,
 }: {
-	profile?: MemberOidcProfile;
 	member?: MemberView;
 	onUpdate?: MemberAuthController["updatePassword"];
 	onLink?: () => Promise<void>;
@@ -48,9 +40,9 @@ export function OidcOnboardingDialog({
 	error: string | null;
 	onComplete: MemberAuthController["completeOidcOnboarding"];
 	onLogout: () => Promise<void>;
-	onRetry?: () => Promise<void>;
 }) {
 	const { t } = useTranslation("auth");
+	const noticeId = useId();
 	const [action, setAction] = useState<Action>();
 	const [issue, setIssue] = useState<Issue>();
 	const [visible, setVisible] = useState<Record<string, boolean>>({});
@@ -67,7 +59,6 @@ export function OidcOnboardingDialog({
 	const primary = `${buttonClass} bg-[var(--kit-accent)] text-[var(--kit-accent-fg)]`;
 	const secondary = `${buttonClass} border border-[var(--kit-border)]`;
 	const submitLabels = {
-		create: t("onboarding.createSubmit"),
 		bind: t("onboarding.bindSubmit"),
 		set: t("onboarding.set"),
 		change: t("onboarding.change"),
@@ -107,7 +98,7 @@ export function OidcOnboardingDialog({
 		if (busy || !action) return;
 		const form = event.currentTarget;
 		const data = new FormData(form);
-		const username = String(data.get("username") ?? member?.username ?? "").trim();
+		const username = String(data.get("username") ?? (action === "change" ? member?.username : "") ?? "").trim();
 		const password = String(data.get("password") ?? "");
 		const confirm_password = String(data.get("confirm_password") ?? "");
 		const current_password = String(data.get("current_password") ?? "");
@@ -119,8 +110,6 @@ export function OidcOnboardingDialog({
 			switch (action) {
 				case "bind":
 					return onComplete({ action, username, password });
-				case "create":
-					return onComplete({ action, username, password, confirm_password });
 				case "set":
 					return onUpdate?.({ action, username, password, confirm_password });
 				case "change":
@@ -128,31 +117,16 @@ export function OidcOnboardingDialog({
 			}
 		});
 	}
-	function renderIdentity() {
+	function renderHeader() {
 		return (
 			<>
-				<Dialog.Title className="text-[length:var(--kit-text-heading)] font-semibold">
+				<Dialog.Title className="pr-8 text-[length:var(--kit-text-heading)] font-semibold">
 					{t(member ? "onboarding.security" : "onboarding.title")}
 				</Dialog.Title>
-				<Dialog.Description className="my-3 break-all text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
-					{member ? member.username : t("onboarding.description")}
+				<Dialog.Description className="mt-2 mb-5 text-balance leading-relaxed break-words text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
+					{member ? (member.has_password ? member.username : t("onboarding.optional")) : t("onboarding.description")}
 				</Dialog.Description>
-				{profile && (
-					<div className="mb-4 rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] p-3 break-all">
-						<strong>{t("onboarding.identity")}</strong>
-						{Array.from(
-							new Set([profile.display_name, profile.preferred_username, profile.email, profile.subject]),
-						).map(
-							(value) =>
-								value && (
-									<bdi key={value} className="block">
-										{value}
-									</bdi>
-								),
-						)}
-					</div>
-				)}
-				{member && member.oidc_bound !== undefined && (
+				{member?.has_password && member.oidc_bound !== undefined && (
 					<p className="mb-3">{t(member.oidc_bound ? "onboarding.bound" : "onboarding.unbound")}</p>
 				)}
 			</>
@@ -176,19 +150,13 @@ export function OidcOnboardingDialog({
 							{t("username")}
 							<input
 								name="username"
-								autoComplete="username"
+								autoComplete={action === "set" ? "off" : "username"}
 								required
 								className={fieldClass}
-								defaultValue={
-									member?.username ??
-									(action === "create" ? (profile?.preferred_username ?? profile?.email?.split("@")[0]) : "")
-								}
 							/>
 						</label>
 					)}
-					{(action === "create" || action === "set") && (
-						<p className="text-[var(--kit-fg-muted)]">{t("onboarding.usernameRule")}</p>
-					)}
+					{action === "set" && <p className="text-[var(--kit-fg-muted)]">{t("onboarding.usernameRule")}</p>}
 					{action === "change" && secret("current_password", t("onboarding.current"), true)}
 					{secret("password", t(action === "bind" ? "password" : "onboarding.newPassword"), action === "bind")}
 					{action !== "bind" && (
@@ -227,12 +195,24 @@ export function OidcOnboardingDialog({
 					</>
 				) : (
 					<>
-						<button type="button" disabled={busy} className={primary} onClick={() => choose("create")}>
-							{t("onboarding.create")}
+						<button
+							type="button"
+							disabled={busy}
+							className={primary}
+							aria-describedby={noticeId}
+							onClick={() => void run(() => onComplete({ action: "enter" }))}
+						>
+							{busy ? t("processing") : t("onboarding.enter")}
 						</button>
 						<button type="button" disabled={busy} className={secondary} onClick={() => choose("bind")}>
 							{t("onboarding.bind")}
 						</button>
+						<p
+							id={noticeId}
+							className="border-t border-[var(--kit-border)] pt-3 text-balance text-[length:var(--kit-text-label)] leading-relaxed text-[var(--kit-fg-muted)]"
+						>
+							{t("onboarding.warning")}
+						</p>
 					</>
 				)}
 			</div>
@@ -283,25 +263,28 @@ export function OidcOnboardingDialog({
 				<Dialog.Overlay className="fixed inset-0 z-50 grid grid-rows-[minmax(0,1fr)] place-items-center bg-[var(--kit-overlay)] p-4">
 					<Dialog.Content
 						ref={content}
-						className="relative max-h-full w-full max-w-md overflow-y-auto rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] p-6 shadow-[var(--kit-shadow)]"
+						className="relative max-h-full w-full max-w-md overflow-y-auto rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] p-5 text-[var(--kit-fg)] sm:p-6 shadow-[var(--kit-shadow)]"
 						onInteractOutside={(event) => event.preventDefault()}
 						onEscapeKeyDown={(event) => busy && event.preventDefault()}
 					>
-						{renderIdentity()}
-						{message && <ErrorState message={message} onRetry={!busy && !issue ? onRetry : undefined} />}
+						{renderHeader()}
+						{message && <ErrorState message={message} />}
 						{action ? renderForm(action) : renderChoices()}
-						<div className="mt-3 flex gap-2">
-							{action && (
-								<button type="button" disabled={busy} className={secondary} onClick={() => choose()}>
-									{t("onboarding.back")}
-								</button>
-							)}
-							<Dialog.Close asChild>
-								<button type="button" disabled={busy} className={buttonClass}>
-									{t("onboarding.cancel")}
-								</button>
-							</Dialog.Close>
-						</div>
+						{action && (
+							<button type="button" disabled={busy} className={`mt-3 ${secondary}`} onClick={() => choose()}>
+								{t("onboarding.back")}
+							</button>
+						)}
+						<Dialog.Close asChild>
+							<button
+								type="button"
+								disabled={busy}
+								aria-label={t("onboarding.cancel")}
+								className="absolute top-3 right-3 grid size-11 place-items-center rounded-[var(--kit-radius-sm)] text-xl text-[var(--kit-fg-muted)] hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-[var(--kit-focus)]"
+							>
+								×
+							</button>
+						</Dialog.Close>
 					</Dialog.Content>
 				</Dialog.Overlay>
 			</Dialog.Portal>

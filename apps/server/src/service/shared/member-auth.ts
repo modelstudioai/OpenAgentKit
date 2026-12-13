@@ -159,6 +159,7 @@ export class MemberAuthService {
 						{ member_id, type: "member" },
 						{
 							username,
+							...(input.action === "set" ? { display_name: member.display_name } : {}),
 							password_hash,
 							auth_type: "local",
 							updated_at: new Date().toISOString(),

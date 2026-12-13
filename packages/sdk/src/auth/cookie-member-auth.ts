@@ -86,7 +86,7 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 		previousSessionId?: string;
 		state: string;
 		expires_at: string;
-		profile: MemberOidcProfile;
+		profile?: MemberOidcProfile;
 	}): Promise<void>;
 	updatePassword(input: MemberPasswordUpdateRequest): Promise<void>;
 	restoreCookieSession(sessionId: string, confirm: (view: CookieMemberAuthView) => Promise<boolean>): Promise<void>;
@@ -733,7 +733,7 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 				lifetime.signal.aborted ||
 				!state ||
 				!(Date.parse(expires_at) > Date.now()) ||
-				!MemberOidcProfileSchema.safeParse(profile).success
+				(profile !== undefined && !MemberOidcProfileSchema.safeParse(profile).success)
 			)
 				throw new KitError("conflict", "当前无法接收首次登录信息");
 			await act(async () => {

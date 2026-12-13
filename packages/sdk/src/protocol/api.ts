@@ -291,9 +291,11 @@ export const MemberPasswordUpdateRequestSchema = z
 export type MemberPasswordUpdateRequest = z.infer<typeof MemberPasswordUpdateRequestSchema>;
 export const MemberOidcOnboardingRequestSchema = z.discriminatedUnion("action", [
 	MemberLoginRequestSchema.extend({ action: z.literal("bind") }).strict(),
+	// 保留已发布客户端的显式设密建号。欢迎页使用不接受其他参数的 enter。
 	z
 		.strictObject({ action: z.literal("create"), username: MemberUsernameSchema, ...newPassword })
 		.superRefine(validatePassword),
+	z.strictObject({ action: z.literal("enter") }),
 ]);
 export type MemberOidcOnboardingRequest = z.infer<typeof MemberOidcOnboardingRequestSchema>;
 
@@ -356,10 +358,11 @@ export const OidcCompleteViewSchema = z.discriminatedUnion("status", [
 ]);
 export type OidcCompleteView = z.infer<typeof OidcCompleteViewSchema>;
 
-/** 机密模式同时核对标签页 state 与浏览器的临时 HttpOnly Cookie。 */
+/** 两种网页客户端都要核对交易 state 与浏览器的临时 HttpOnly Cookie。 */
 export const ConfidentialOidcOnboardingRequestSchema = z.discriminatedUnion("action", [
 	MemberOidcOnboardingRequestSchema.options[0].extend({ state: oidcState }),
 	MemberOidcOnboardingRequestSchema.options[1].safeExtend({ state: oidcState }),
+	MemberOidcOnboardingRequestSchema.options[2].extend({ state: oidcState }),
 ]);
 export type ConfidentialOidcOnboardingRequest = z.infer<typeof ConfidentialOidcOnboardingRequestSchema>;
 

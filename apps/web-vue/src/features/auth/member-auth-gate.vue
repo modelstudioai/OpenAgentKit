@@ -13,7 +13,7 @@ import OidcOnboardingDialog from "./oidc-onboarding-dialog.vue";
 
 const props = defineProps<{ controller: MemberAuthController }>();
 const { t } = useTranslation("auth");
-const { snapshot, logout, retry } = useMemberAuth(() => props.controller);
+const { snapshot, logout } = useMemberAuth(() => props.controller);
 const actions = computed(() => createLoginActions(props.controller));
 const locale = useLocale();
 const loginError = computed(() => {
@@ -94,10 +94,8 @@ async function link() {
 		</template>
 		<OidcOnboardingDialog
 			v-else-if="snapshot.status === 'onboarding'"
-			:profile="snapshot.onboarding?.profile"
 			:pending="snapshot.pending"
 			:error="loginError"
-			:on-retry="!snapshot.errorDetail || snapshot.errorDetail.retryable ? retry : undefined"
 			:on-complete="controller.completeOidcOnboarding"
 			:on-logout="logout"
 		/>

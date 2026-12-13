@@ -1028,6 +1028,17 @@ it("错误密钥可诊断，换票失败后禁止重放，跨来源和过期请�
 	expect(f.grants).toHaveLength(1);
 });
 
+it("旧无密码成员的内部名不作为成员详情或列表的显示名", async () => {
+	const f = await fixture();
+	const flow = await f.newCode();
+	await f.flows.complete(origin, flow.flowCookie, flow.input);
+	const issued = await f.next.onboard(origin, flow.flowCookie, { action: "enter" }, flow.state);
+	const { member_id, username } = issued.view.member;
+	await f.store.write((m) => m.update(KitMembersEntity, { member_id }, { display_name: username }));
+	expect(await f.services.members.get(member_id)).toMatchObject({ display_name: "企业成员" });
+	expect(await f.services.members.list({ limit: 10 })).toMatchObject({ data: [{ display_name: "企业成员" }] });
+});
+
 it("待绑定到期或取消后无法建号，已解绑企业身份无法重新领取", async () => {
 	const f = await fixture();
 	vi.useFakeTimers({ toFake: ["Date"] });
@@ -1046,9 +1057,7 @@ it("待绑定到期或取消后无法建号，已解绑企业身份无法重新�
 			await f.services.oidcAuthService.bind(member.member_id, f.subject, "admin");
 			await f.services.oidcAuthService.unbind(member.member_id, "admin");
 		}
-		await expect(
-			f.flows.onboard(origin, flow.flowCookie, createInput(f.credentials.username), flow.state),
-		).rejects.toMatchObject({
+		await expect(f.flows.onboard(origin, flow.flowCookie, { action: "enter" }, flow.state)).rejects.toMatchObject({
 			code: end === "revoke" ? "forbidden" : "unauthorized",
 		});
 	}
@@ -1068,13 +1077,11 @@ it("机密客户端遇到历史解绑时拒绝未绑定账号和升级前的待�
 		code: "forbidden",
 		details: { reason: "member_not_bound" },
 	});
-	await expect(
-		f.next.onboard(origin, pending.flowCookie, createInput(f.credentials.username), pending.state),
-	).rejects.toMatchObject({
+	await expect(f.next.onboard(origin, pending.flowCookie, { action: "enter" }, pending.state)).rejects.toMatchObject({
 		code: "forbidden",
 		details: { reason: "member_not_bound" },
 	});
-	expect(await f.store.read((m) => m.existsBy(KitMembersEntity, { username: f.credentials.username }))).toBe(false);
+	expect(await f.store.read((m) => m.existsBy(KitMembersEntity, { type: "member" }))).toBe(false);
 });
 
 it("会话签发故障同时回滚新成员、绑定和交易消费，相同待绑定交易可重试", async () => {
@@ -1086,11 +1093,9 @@ it("会话签发故障同时回滚新成员、绑定和交易消费，相同待�
 		if (entry.action === "member.auth.login") throw Error("injected login audit failure");
 		await append(entry);
 	});
-	await expect(
-		f.flows.onboard(origin, flow.flowCookie, createInput(f.credentials.username), flow.state),
-	).rejects.toThrow("injected");
-	expect(await f.store.read((m) => m.existsBy(KitMembersEntity, { username: f.credentials.username }))).toBe(false);
+	await expect(f.flows.onboard(origin, flow.flowCookie, { action: "enter" }, flow.state)).rejects.toThrow("injected");
+	expect(await f.store.read((m) => m.existsBy(KitMembersEntity, { type: "member" }))).toBe(false);
 	failOnce.mockRestore();
-	const issued = await f.next.onboard(origin, flow.flowCookie, createInput(f.credentials.username), flow.state);
-	expect(issued.view.member).toMatchObject({ username: f.credentials.username, auth_type: "local" });
+	const issued = await f.next.onboard(origin, flow.flowCookie, { action: "enter" }, flow.state);
+	expect(issued.view.member).toMatchObject({ has_password: false, auth_type: "oidc", oidc_bound: true });
 });

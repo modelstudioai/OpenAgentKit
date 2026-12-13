@@ -122,10 +122,8 @@ export function MemberAuthGate({
 	if (auth.status === "onboarding") {
 		return (
 			<OidcOnboardingDialog
-				profile={auth.onboarding?.profile}
 				pending={auth.pending}
 				error={error}
-				onRetry={!auth.errorDetail || auth.errorDetail.retryable ? auth.retry : undefined}
 				onComplete={controller.completeOidcOnboarding}
 				onLogout={auth.logout}
 			/>

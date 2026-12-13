@@ -755,9 +755,11 @@ function SidebarRail({
 	);
 }
 
-/** 页脚头像首字：与展示名同口径（display_name → 账号名 → 默认用户文案），空白名回退问号。 */
-function userInitialText(member: MemberView | null | undefined, defaultName: string): string {
-	return (member?.display_name || member?.username || defaultName).trim().charAt(0).toUpperCase() || "?";
+function accountLabel(member: MemberView | null | undefined, fallback: string) {
+	const username = member?.has_password ? member.username : undefined;
+	const name = member?.display_name;
+	const displayName = (username || name !== member?.username ? name : undefined) || username || fallback;
+	return { username, displayName, userInitial: displayName.trim().charAt(0).toUpperCase() || "?" };
 }
 
 /** 全局侧栏外壳：品牌 → 新聊天 → 广场 → 会话目录（kit 组件，搜索/分组/最近/错误行）→ 页脚
@@ -782,7 +784,7 @@ export function SessionSidebar({
 	const { t } = useTranslation("layout");
 	const { t: tAuth } = useTranslation("auth");
 	const productName = branding.productName.trim() || DEFAULT_BRAND_PRODUCT_NAME;
-	const userInitial = userInitialText(member, tAuth("defaultUser"));
+	const { username, displayName, userInitial } = accountLabel(member, tAuth("defaultUser"));
 	/* tab 栈高亮：新任务点亮 view=new，广场点亮 view=plaza；搜索 tab 只开弹窗，不承载路由。 */
 	const plazaActive = view === "plaza";
 	const go = useCallback(
@@ -998,9 +1000,9 @@ export function SessionSidebar({
 						</span>
 						<span
 							className="min-w-0 truncate text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] text-[var(--kit-nav-fg-strong)]"
-							title={member?.username}
+							title={username}
 						>
-							{member?.display_name ?? tAuth("defaultUser")}
+							{displayName}
 						</span>
 					</SidebarUserMenu>
 				</div>

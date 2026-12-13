@@ -198,19 +198,40 @@ describe("Keycloak 员工 OIDC", () => {
 				expires_at: expect.any(String),
 				profile: { subject: "first", preferred_username: "first", display_name: "员工" },
 			});
-			const input = { state: details.state, ...createInput("first") };
+			const input = { state: details.state, action: "enter" };
 			expect((await post(app, "oidc/onboarding", input)).status).toBe(401);
+			expect((await post(app, "oidc/onboarding", { ...input, password }, { cookie })).status).toBe(400);
 			if (cancel) expect((await post(app, "oidc/cancel", { state: details.state }, { cookie })).status).toBe(204);
 			else {
 				const issued = await post(app, "oidc/onboarding", input, { cookie });
 				expect(await responseData(issued)).toMatchObject({
-					member: { username: "first", oidc_bound: true, has_password: true },
+					member: { display_name: "员工", oidc_bound: true, has_password: false, auth_type: "oidc" },
 					session_id: expect.any(String),
 				});
 			}
 			expect((await post(app, "oidc/onboarding", input, { cookie })).status).toBe(401);
 		}
 		expect((await exchange(app, token)).status).toBe(401);
+		await createPasswordMember(app, "first");
+	});
+
+	it("Bearer 直接进入须有员工准入，同名并发只创建一个独立成员，后续仅能兑换一次", async () => {
+		const env = await fixture();
+		const app = await env.open({ KIT_OIDC_USER_GROUP: "/staff" });
+		const local = await createPasswordMember(app, "existing");
+		const input = { action: "enter" };
+		expect((await onboard(app, undefined, input)).status).toBe(401);
+		expect((await onboard(app, await env.accessToken("denied", { groups: ["/other"] }), input)).status).toBe(403);
+		const token = await env.accessToken("incoming", { groups: ["/staff"], preferred_username: "existing" });
+		expect((await onboard(app, token, { ...input, username: "existing" })).status).toBe(400);
+		const results = await Promise.all([onboard(app, token, input), onboard(app, token, input)]);
+		expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+		const { member } = await responseData<CookieMemberAuthView>(await exchange(app, token));
+		expect(member).toMatchObject({ display_name: "企业成员", has_password: false, oidc_bound: true });
+		expect(member.member_id).not.toBe(local);
+		expect(member.username).toMatch(/^kc-[0-9a-f]{28}$/);
+		expect((await exchange(app, token)).status).toBe(401);
+		expect(await responseData(await app.request("/api/admin/members", { headers: headers(admin) }))).toHaveLength(2);
 	});
 
 	it("关闭密码时自动创建独立员工，重新启用后原账号首次设密与改密使旧会话失效", async () => {
@@ -221,6 +242,7 @@ describe("Keycloak 员工 OIDC", () => {
 		app = await env.open({ ...stable, KIT_MEMBER_PASSWORD_LOGIN_ENABLED: "false" });
 		const verify = vi.spyOn(env.memberAuth(), "verifyCredentials");
 		const token = await env.accessToken("automatic", { preferred_username: "occupied" });
+		expect((await onboard(app, token, { action: "enter" })).status).toBe(403);
 		expect((await onboard(app, token, { action: "bind", username: "occupied", password })).status).toBe(403);
 		const issued = await exchange(app, token, browser);
 		const first = await responseData<CookieMemberAuthView>(issued);

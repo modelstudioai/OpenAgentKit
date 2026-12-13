@@ -130,7 +130,6 @@ export function DesktopWorkspace({
 			{shown && <Activity mode={visible ? "visible" : "hidden"}>{children(shown, logout)}</Activity>}
 			{auth.status === "onboarding" ? (
 				<OidcOnboardingDialog
-					profile={auth.onboarding?.profile}
 					pending={auth.pending}
 					error={resolveServerErrorMessage(auth.errorDetail) ?? auth.error}
 					onComplete={controller.completeOidcOnboarding}

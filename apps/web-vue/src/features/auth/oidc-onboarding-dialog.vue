@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { MemberAuthController } from "@openagentkit/sdk/auth";
 import {
-	type MemberOidcProfile,
 	MemberPasswordSchema,
 	type MemberPasswordUpdateRequest,
 	MemberUsernameSchema,
@@ -17,11 +16,10 @@ import {
 	DialogRoot,
 	DialogTitle,
 } from "reka-ui";
-import { computed, ref, watch } from "vue";
+import { computed, ref, useId, watch } from "vue";
 import { useTranslation } from "../../i18n/index.ts";
 
 const props = defineProps<{
-	profile?: MemberOidcProfile;
 	member?: MemberView;
 	onUpdate?: (input: MemberPasswordUpdateRequest) => Promise<void>;
 	onLink?: () => Promise<void>;
@@ -29,15 +27,15 @@ const props = defineProps<{
 	error: string | null;
 	onComplete: MemberAuthController["completeOidcOnboarding"];
 	onLogout: () => Promise<void>;
-	onRetry?: () => Promise<void>;
 }>();
 const { t } = useTranslation("auth");
+const noticeId = useId();
 const fieldClass =
 	"mt-1 block min-h-11 w-full rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-bg-subtle)] px-3 text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-[var(--kit-focus)]";
 const buttonClass =
 	"min-h-11 w-full rounded-[var(--kit-radius-sm)] px-3 font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:opacity-50";
 
-type Action = "create" | "bind" | "set" | "change";
+type Action = "bind" | "set" | "change";
 type Issue = "usernameRule" | "passwordRule" | "mismatch" | "failed";
 const action = ref<Action>();
 const issue = ref<Issue>();
@@ -54,15 +52,7 @@ const message = computed(() =>
 );
 const primary = `${buttonClass} bg-[var(--kit-accent)] text-[var(--kit-accent-fg)]`;
 const secondary = `${buttonClass} border border-[var(--kit-border)]`;
-const identity = computed(() => {
-	const profile = props.profile;
-	return profile
-		? [...new Set([profile.display_name, profile.preferred_username, profile.email, profile.subject].filter(Boolean))]
-		: [];
-});
-const submitLabel = computed(() =>
-	action.value === "create" ? "createSubmit" : action.value === "bind" ? "bindSubmit" : action.value,
-);
+const submitLabel = computed(() => (action.value === "bind" ? "bindSubmit" : action.value));
 const secrets = computed(() => [
 	...(action.value === "change" ? [{ name: "current_password", label: t("onboarding.current"), current: true }] : []),
 	{
@@ -132,7 +122,7 @@ async function submit(event: Event) {
 	if (busy.value || !selected) return;
 	const form = event.currentTarget as HTMLFormElement;
 	const data = new FormData(form);
-	const username = String(data.get("username") ?? member?.username ?? "").trim();
+	const username = String(data.get("username") ?? (selected === "change" ? member?.username : "") ?? "").trim();
 	const password = String(data.get("password") ?? "");
 	const confirm_password = String(data.get("confirm_password") ?? "");
 	const current_password = String(data.get("current_password") ?? "");
@@ -144,8 +134,6 @@ async function submit(event: Event) {
 		switch (selected) {
 			case "bind":
 				return onComplete({ action: selected, username, password });
-			case "create":
-				return onComplete({ action: selected, username, password, confirm_password });
 			case "set":
 				return onUpdate?.({ action: selected, username, password, confirm_password });
 			case "change":
@@ -165,25 +153,21 @@ function close(open: boolean) {
 				class="fixed inset-0 z-50 grid grid-rows-[minmax(0,1fr)] place-items-center bg-[var(--kit-overlay)] p-4"
 			>
 				<DialogContent
-					class="relative max-h-full w-full max-w-md overflow-y-auto rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] p-6 shadow-[var(--kit-shadow)]"
+					class="relative max-h-full w-full max-w-md overflow-y-auto rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] p-5 text-[var(--kit-fg)] sm:p-6 shadow-[var(--kit-shadow)]"
 					@interact-outside="(event: Event) => event.preventDefault()"
 					@escape-key-down="(event: Event) => busy && event.preventDefault()"
 				>
 					<div ref="panel">
-						<DialogTitle class="text-[length:var(--kit-text-heading)] font-semibold">
+						<DialogTitle class="pr-8 text-[length:var(--kit-text-heading)] font-semibold">
 							{{ t(member ? "onboarding.security" : "onboarding.title") }}
 						</DialogTitle>
-						<DialogDescription class="my-3 break-all text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
-							{{ member ? member.username : t("onboarding.description") }}
+						<DialogDescription class="mt-2 mb-5 text-balance leading-relaxed break-words text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
+							{{ member ? (member.has_password ? member.username : t("onboarding.optional")) : t("onboarding.description") }}
 						</DialogDescription>
-						<div v-if="profile" class="mb-4 rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] p-3 break-all">
-							<strong>{{ t("onboarding.identity") }}</strong>
-							<bdi v-for="value in identity" :key="value" class="block">{{ value }}</bdi>
-						</div>
-						<p v-if="member && member.oidc_bound !== undefined" class="mb-3">
+						<p v-if="member?.has_password && member.oidc_bound !== undefined" class="mb-3">
 							{{ t(member.oidc_bound ? "onboarding.bound" : "onboarding.unbound") }}
 						</p>
-						<ErrorState v-if="message" :message="message" :on-retry="!busy && !issue ? onRetry : undefined" />
+						<ErrorState v-if="message" :message="message" />
 						<form v-if="action" :key="action" :aria-busy="busy" @submit="submit" @input="edit">
 							<fieldset :disabled="busy" class="space-y-3 text-[length:var(--kit-text-label)]">
 								<legend class="mb-2 font-medium">{{ t("onboarding." + action) }}</legend>
@@ -191,16 +175,12 @@ function close(open: boolean) {
 									{{ t("username") }}
 									<input
 										name="username"
-										autocomplete="username"
+										:autocomplete="action === 'set' ? 'off' : 'username'"
 										required
 										:class="fieldClass"
-										:defaultValue="
-											member?.username ??
-											(action === 'create' ? profile?.preferred_username ?? profile?.email?.split('@')[0] : '')
-										"
 									/>
 								</label>
-								<p v-if="action === 'create' || action === 'set'" class="text-[var(--kit-fg-muted)]">
+								<p v-if="action === 'set'" class="text-[var(--kit-fg-muted)]">
 									{{ t("onboarding.usernameRule") }}
 								</p>
 								<div v-for="field in secrets" :key="field.name">
@@ -262,24 +242,23 @@ function close(open: boolean) {
 								</button>
 							</template>
 							<template v-else>
-								<button type="button" :disabled="busy" :class="primary" @click="choose('create')">
-									{{ t("onboarding.create") }}
+								<button type="button" :disabled="busy" :class="primary" :aria-describedby="noticeId" @click="run(() => onComplete({ action: 'enter' }))">
+									{{ busy ? t("processing") : t("onboarding.enter") }}
 								</button>
 								<button type="button" :disabled="busy" :class="secondary" @click="choose('bind')">
 									{{ t("onboarding.bind") }}
 								</button>
+								<p :id="noticeId" class="border-t border-[var(--kit-border)] pt-3 text-balance text-[length:var(--kit-text-label)] leading-relaxed text-[var(--kit-fg-muted)]">{{ t("onboarding.warning") }}</p>
 							</template>
 						</div>
-						<div class="mt-3 flex gap-2">
-							<button v-if="action" type="button" :disabled="busy" :class="secondary" @click="choose()">
-								{{ t("onboarding.back") }}
+						<button v-if="action" type="button" :disabled="busy" class="mt-3" :class="secondary" @click="choose()">
+							{{ t("onboarding.back") }}
+						</button>
+						<DialogClose as-child>
+							<button type="button" :disabled="busy" :aria-label="t('onboarding.cancel')" class="absolute top-3 right-3 grid size-11 place-items-center rounded-[var(--kit-radius-sm)] text-xl text-[var(--kit-fg-muted)] hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-[var(--kit-focus)]">
+								×
 							</button>
-							<DialogClose as-child
-								><button type="button" :disabled="busy" :class="buttonClass">
-									{{ t("onboarding.cancel") }}
-								</button></DialogClose
-							>
-						</div>
+						</DialogClose>
 					</div>
 				</DialogContent>
 			</DialogOverlay>

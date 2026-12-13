@@ -22070,6 +22070,10 @@ export interface paths {
                         confirm_password: string;
                         state: string;
                     } | {
+                        /** @enum {string} */
+                        action: "enter";
+                        state: string;
+                    } | {
                         username: string;
                         password: string;
                         /** @enum {string} */
@@ -22081,6 +22085,9 @@ export interface paths {
                         /** @description 8–32 位非空格 ASCII 字符，须包含大小写字母、数字和特殊字符；不能包含用户名（不区分大小写） */
                         password: string;
                         confirm_password: string;
+                    } | {
+                        /** @enum {string} */
+                        action: "enter";
                     };
                 };
             };

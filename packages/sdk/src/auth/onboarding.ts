@@ -12,8 +12,9 @@ export function authSignal(signal: AbortSignal) {
 
 export function passwordError(
 	error: unknown,
-	input: { password: string; current_password?: string; confirm_password?: string },
+	input: { password: string; current_password?: string; confirm_password?: string } | { action: "enter" },
 ) {
+	if (!("password" in input)) return error;
 	const message = error instanceof Error ? error.message : "";
 	const serialized = error instanceof KitError ? JSON.stringify([error.details, error.messageParams]) : "";
 	if (

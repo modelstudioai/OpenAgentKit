@@ -23,8 +23,23 @@ const MEMBER_COLUMNS = {
 	updated_at: true,
 } as const;
 
+const enterpriseMember = "企业成员";
+
+function oidcNames(
+	type: KitAccountType,
+	profile: { preferredUsername?: string; displayName?: string },
+	local?: string,
+) {
+	if (type === "member") return { username: local, displayName: profile.displayName ?? local ?? enterpriseMember };
+	const preferred = profile.preferredUsername?.trim().toLowerCase();
+	const username = preferred && /^[a-z0-9][a-z0-9_.-]{2,31}$/.test(preferred) ? preferred : undefined;
+	return { username, displayName: profile.displayName };
+}
+
 function toView(row: MemberRow): MemberView {
 	const { email, auth_type, ...member } = row;
+	// 旧版无密码成员缺少姓名时会把内部用户名存为显示名。
+	if (auth_type === "oidc" && member.display_name === member.username) member.display_name = enterpriseMember;
 	return { ...member, ...(auth_type ? { auth_type } : {}), ...(email ? { email } : {}) };
 }
 
@@ -62,16 +77,15 @@ export class MemberDirectoryService {
 		type: KitAccountType,
 		local?: { username: string; passwordHash: string },
 	): Promise<MemberView> {
-		const preferred = profile.preferredUsername?.trim().toLowerCase();
-		let username =
-			local?.username ?? (preferred && /^[a-z0-9][a-z0-9_.-]{2,31}$/.test(preferred) ? preferred : undefined);
+		const names = oidcNames(type, profile, local?.username);
+		let username = names.username;
 		const now = new Date().toISOString();
 		for (;;) {
 			username ??= `kc-${randomUUID().replaceAll("-", "").slice(0, 28)}`;
 			const member: MemberView = {
 				member_id: `member_${randomUUID()}`,
 				username,
-				display_name: profile.displayName || username,
+				display_name: names.displayName ?? username,
 				...(profile.email ? { email: profile.email } : {}),
 				auth_type: local ? "local" : "oidc",
 				status: "active",
@@ -90,7 +104,7 @@ export class MemberDirectoryService {
 				throw new KitError("conflict", "用户名已被使用，请更换用户名，或返回选择「关联已有账号」并验证原密码。", {
 					messageKey: "serverErrors.onboardingUsernameTaken",
 				});
-			// 用户名仅作展示；发生冲突时分配独立账号，避免把业务数据归给同名用户。
+			// 冲突时分配独立账号，避免把业务数据归给同名用户。
 			username = undefined;
 		}
 	}

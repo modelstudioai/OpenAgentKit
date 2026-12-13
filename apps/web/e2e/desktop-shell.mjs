@@ -332,10 +332,16 @@ try {
 		if (realm.mode !== "par") {
 			await expect(dialog).toBeVisible({ timeout: 15000 });
 			await expect.poll(() => app.windows().length).toBe(1);
-			await expect(dialog).toContainText(realm.username);
+			await expect(dialog).toHaveAccessibleName(/欢迎使用 OpenAgentKit|Welcome to OpenAgentKit/);
+			await expect(dialog).not.toContainText(/您好|tester|Kit Tester|example.test/i);
+			await expect(dialog.locator("input, img")).toHaveCount(0);
+			await expect(dialog.getByRole("button")).toHaveCount(3);
+			await expect(dialog.getByRole("button", { name: /直接进入|Continue directly/ })).toBeVisible();
+			await expect(dialog).toContainText(/后续无法与其他已有账号合并|can’t be merged/);
 			await expect(dialog.getByRole("button", { name: /^(跳过|Skip)$/ })).toHaveCount(0);
 			assert.ok(!seen.some(([, path]) => path.endsWith("/oidc/onboarding")));
-			await dialog.getByRole("button", { name: /^(取消|Cancel)$/ }).click();
+			if (realm.mode === "public") await main.keyboard.press("Escape");
+			else await dialog.getByRole("button", { name: /^(取消|Cancel)$/ }).click();
 			await expect(enterprise).toBeEnabled();
 			await enterprise.click();
 			await authorize(await loginPage(realm.env.KIT_OIDC_ISSUER));
@@ -345,30 +351,59 @@ try {
 		}
 		if (realm.mode === "public") {
 			await dialog.getByRole("button", { name: /关联已有账号|Link an existing account/ }).click();
+			await dialog.getByRole("button", { name: /^返回$|^Back$/ }).click();
+			await dialog.getByRole("button", { name: /关联已有账号|Link an existing account/ }).click();
 			await dialog.locator('input[name="username"]').fill(username);
 			await dialog.locator('input[name="password"]').fill(password);
 			await dialog.locator('button[type="submit"]').click();
 		} else if (realm.mode === "confidential") {
-			await dialog.getByRole("button", { name: /创建新账号|Create a new account/ }).click();
+			const first = main.waitForResponse("**/api/kit/auth/oidc/onboarding");
+			await dialog.getByRole("button", { name: /直接进入|Continue directly/ }).evaluate((button) => {
+				button.click();
+				button.click();
+			});
+			const created = await first;
+			assert.ok(created.ok());
+			const input = created.request().postDataJSON();
+			assert.equal(input.action, "enter");
+			assert.deepEqual(Object.keys(input).sort(), ["action", "state"]);
+			const { member } = (await created.json()).data;
+			const createdId = member.member_id;
+			assert.ok(createdId && !member.has_password && member.oidc_bound);
+			await expect(main.getByTestId("sidebar-new-chat")).toBeVisible();
+			assert.equal(seen.filter(([, path]) => path.endsWith("/oidc/onboarding")).length, 1);
+			await main.getByTestId("sidebar-user-trigger").hover();
+			await main.getByRole("menuitem", { name: /账号与安全|Account and security/ }).click();
+			await expect(dialog).not.toContainText(/修改密码|Change password|关联企业账号|Link enterprise account/);
+			await expect(dialog).not.toContainText(member.username);
+			await dialog.getByRole("button", { name: /设置账号密码|Set username and password/ }).click();
 			const account = dialog.locator('input[name="username"]');
-			await expect(account).toHaveValue(realm.username);
+			await expect(account).toBeEmpty();
 			const secret = `Pw!${randomUUID().slice(0, 12)}9`;
-			async function create(name) {
+			async function setPassword(name) {
 				await account.fill(name);
 				await dialog.locator('input[name="password"]').fill(secret);
 				await dialog.locator('input[name="confirm_password"]').fill(secret);
-				const created = main.waitForResponse("**/api/kit/auth/oidc/onboarding");
+				const updated = main.waitForResponse("**/api/kit/auth/password");
 				await dialog.locator('button[type="submit"]').click();
-				return await created;
+				return await updated;
 			}
-			assert.equal((await create(username)).status(), 409);
-			await expect(dialog.getByRole("alert")).toContainText(/关联已有账号|Link an existing account/);
-			const created = await create("shell-new");
-			assert.ok(created.ok());
-			const createdId = (await created.json()).data.member.member_id;
-			assert.ok(createdId);
+			assert.equal((await setPassword(username)).status(), 409);
+			await expect(dialog.getByRole("alert")).toContainText(/更换用户名|Choose another/);
+			const updated = await setPassword("shell-new");
+			assert.ok(updated.ok());
+			const savedMember = (await updated.json()).data.member;
+			assert.equal(savedMember.member_id, createdId);
+			assert.equal(savedMember.username, "shell-new");
+			assert.equal(savedMember.has_password, true);
 			credentials = { username: "shell-new", password: secret, memberId: createdId };
-			await expect(main.getByTestId("sidebar-new-chat")).toBeVisible();
+			await expect(dialog).toHaveCount(0);
+			await main.getByTestId("sidebar-user-trigger").hover();
+			await main.getByRole("menuitem", { name: /账号与安全|Account and security/ }).click();
+			await expect(dialog).toContainText("shell-new");
+			await expect(dialog.getByRole("button", { name: /修改密码|Change password/ })).toBeVisible();
+			await main.keyboard.press("Escape");
+			await expect(dialog).toHaveCount(0);
 			// 已绑定员工重登，主窗第一次复核时网络中断。焦点和刷新都不能替代交接。
 			const logout = main.waitForResponse("**/api/kit/auth/logout");
 			await main.getByTestId("sidebar-user-trigger").hover();
@@ -392,7 +427,7 @@ try {
 			);
 			await authorize(await loginPage(realm.env.KIT_OIDC_ISSUER));
 			assert.equal((await (await recovered).json()).data.member.member_id, createdId);
-			process.stdout.write("通过 重名拒绝、创建、交接断网后刷新仍需显式重新登录\n");
+			process.stdout.write("通过 直接进入防重复、补设账号密码重名拒绝、同 ID 重登与交接断网恢复\n");
 		}
 	} else {
 		await main.locator("#login-password").fill(password);

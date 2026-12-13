@@ -412,9 +412,9 @@ export class MemberAuthController {
 	}
 
 	/**
-	 * 完成企业账号首次登录，验证已有成员密码或创建带密码的成员。
-	 * @param request - 已登录的 Keycloak Bearer 令牌和员工选择的操作。
-	 * @return 200，返回绑定后的成员身份。
+	 * 完成企业账号首次登录，直接进入、关联已有成员或兼容旧版带密码建号。
+	 * @param request - 浏览器临时交易或 Keycloak Bearer 令牌和员工选择的操作。
+	 * @return 200，浏览器签发会话，Bearer 返回绑定后的成员身份供后续兑换。
 	 */
 	@KitRoute(postOidcOnboardingRoute, (result) => {
 		if (!result.success) throw new KitError("invalid_request", "首次登录参数无效");

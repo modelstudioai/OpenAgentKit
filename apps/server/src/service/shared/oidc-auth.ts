@@ -62,14 +62,12 @@ const unbound = () =>
 		messageKey: "serverErrors.memberNotBound",
 	});
 
-function profileFromClaims(claims: Record<string, unknown>, fallbackToUsername = false): VerifiedToken["profile"] {
+function profileFromClaims(claims: Record<string, unknown>): VerifiedToken["profile"] {
 	const preferredUsername =
 		typeof claims.preferred_username === "string" ? claims.preferred_username.trim() || undefined : undefined;
 	const name = typeof claims.name === "string" ? claims.name.trim() : undefined;
 	const email = claims.email_verified === true ? emailClaim.safeParse(claims.email) : undefined;
-	const displayName = toUSVString(
-		(name || (fallbackToUsername ? preferredUsername : undefined) || "").replaceAll("\u0000", "").slice(0, 32),
-	);
+	const displayName = toUSVString((name || "").replaceAll("\u0000", "").slice(0, 32));
 	return { preferredUsername, displayName: displayName || undefined, ...(email?.success ? { email: email.data } : {}) };
 }
 
@@ -160,7 +158,7 @@ export class OidcAuthService {
 				tokenKey: this.keyOf(jti),
 				issuedAt: iat * 1000,
 				expiresAt: new Date(exp * 1000).toISOString(),
-				profile: profileFromClaims(payload, true),
+				profile: profileFromClaims(payload),
 				...(allowedGroups ? { groups: allowedGroups } : {}),
 				...(groups && ungrouped ? { ungrouped: true } : {}),
 			};
@@ -478,6 +476,8 @@ export class OidcAuthService {
 				: undefined;
 		return this.db.transaction(async () => {
 			await this.assertCurrentProof(proof);
+			await this.requireSelfServiceOnboarding();
+			// enter 不提供本地凭据，只有旧版 create 会传入 local。
 			const member = credential?.member ?? (await this.members.createOidc(proof.profile, "member", local));
 			const binding = await this.insertOnboardingBinding(proof, member, !credential);
 			if (credential) await accountVersion(this.db, member.member_id, "member", credential.version, true);

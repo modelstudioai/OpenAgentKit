@@ -135,8 +135,8 @@ export function createConfidentialKeycloakSession(
 			window.sessionStorage.setItem(redirectKey, JSON.stringify(record));
 			window.location.assign(url.href);
 		},
-		savePending(pending) {
-			window.sessionStorage.setItem(pendingKey, JSON.stringify(pending));
+		savePending({ kind, state, expires_at, previousSessionId }) {
+			window.sessionStorage.setItem(pendingKey, JSON.stringify({ kind, state, expires_at, previousSessionId }));
 		},
 		clear() {
 			try {

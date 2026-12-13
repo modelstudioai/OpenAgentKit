@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { MemberView } from "@openagentkit/sdk/protocol";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { useTranslation } from "../../i18n/index.ts";
 
 const props = defineProps<{
@@ -15,13 +15,23 @@ function logout() {
 	open.value = false;
 	void Promise.resolve(props.onLogout()).catch(() => undefined);
 }
+
+const username = computed(() => (props.member?.has_password ? props.member.username : undefined));
+const displayName = computed(() => {
+	const { member } = props;
+	return (
+		(member && (username.value || member.display_name !== member.username) && member.display_name) ||
+		username.value ||
+		t("defaultUser")
+	);
+});
 </script>
 
 <template>
 	<div class="group relative flex min-h-10 min-w-0 items-center justify-end">
 		<button
 			type="button"
-			:aria-label="member ? t('accountAria', { name: member.display_name }) : t('accountInfo')"
+			:aria-label="member ? t('accountAria', { name: displayName }) : t('accountInfo')"
 			:aria-expanded="open"
 			class="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full border border-[var(--kit-border)] bg-[var(--kit-surface)] text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
 			@click="open = !open"
@@ -33,10 +43,10 @@ function logout() {
 		</button>
 		<span
 			v-if="member"
-			:title="member.username"
+			:title="username"
 			class="ml-2 min-w-0 max-w-40 truncate whitespace-nowrap text-[length:var(--kit-text-label)] font-medium"
 		>
-			{{ member.display_name }}
+			{{ displayName }}
 		</span>
 		<!-- 侧栏页脚左侧：浮层从头像向右、向上展开；8px 透明桥接区保证鼠标滑入时 hover 不中断。 -->
 		<div
@@ -51,10 +61,10 @@ function logout() {
 				class="flex min-w-40 flex-col items-stretch gap-2 rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] p-3 shadow-[var(--kit-shadow)]"
 			>
 				<span
-					:title="member?.username"
+					:title="username"
 					class="min-w-0 truncate whitespace-nowrap text-[length:var(--kit-text-label)] font-medium"
 				>
-					{{ member?.display_name ?? t("defaultUser") }}
+					{{ displayName }}
 				</span>
 				<div v-if="$slots.language" class="border-t border-[var(--kit-border-subtle)] pt-2">
 					<slot name="language" />

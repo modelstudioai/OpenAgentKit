@@ -230,7 +230,7 @@ async function main() {
 		created ? "[start] 已生成 .env.development 和随机管理员令牌。" : "[start] 复用已有环境配置，未修改配置。",
 	);
 	console.log(
-		"[start] Console 使用独立管理账号或企业登录。首管初始化见 docs/auth-delivery.md。员工首次企业登录可选择绑定已有账号或创建新成员。",
+		"[start] Console 使用独立管理账号或企业登录。首管初始化见 docs/auth-delivery.md。允许自助入驻时，员工首次企业登录可直接进入独立账号，开启密码登录后也可选择关联已有账号。",
 	);
 	// 同一进程接续现有依赖构建、日志与退出流程，不另起一套服务编排。
 	if (!process.argv.slice(2).length) process.argv.push("server", "web", "console");

@@ -100,10 +100,10 @@ async function currentIdentity(controller: MemberAuthController) {
 export async function finishLogin(host: Login, controller: MemberAuthController) {
 	const { status, onboarding } = controller.getSnapshot();
 	if (status === "onboarding") {
-		if (!host.onboarding || host.linkSessionId || !onboarding?.state || !onboarding.profile)
+		if (!host.onboarding || host.linkSessionId || !onboarding?.state)
 			throw new Error("无法移交首次登录，请同步升级桌面版与服务端");
-		const { state, expires_at, profile, previousSessionId } = onboarding;
-		if (!(await host.onboarding({ state, expires_at, profile, previousSessionId }))) throw new Error("登录窗口已过期");
+		const { state, expires_at, previousSessionId } = onboarding;
+		if (!(await host.onboarding({ state, expires_at, previousSessionId }))) throw new Error("登录窗口已过期");
 		return;
 	}
 	if (!(await host.complete(await currentIdentity(controller)))) throw new Error("登录窗口已过期");

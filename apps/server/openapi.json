@@ -48661,6 +48661,27 @@
                   {
                     "type": "object",
                     "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "enter"
+                        ]
+                      },
+                      "state": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "state"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
                       "username": {
                         "type": "string",
                         "minLength": 1,
@@ -48717,6 +48738,21 @@
                       "username",
                       "password",
                       "confirm_password"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "enter"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action"
                     ],
                     "additionalProperties": false
                   }
