@@ -2,7 +2,12 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CookieMemberAuthView, MemberAuthView, MemberLoginResult } from "@openagentkit/sdk/protocol";
+import type {
+	CookieMemberAuthView,
+	KitRuntimeConfig,
+	MemberAuthView,
+	MemberLoginResult,
+} from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { redactSecrets } from "../src/config.ts";
 import { streamSession } from "../src/http/session-stream.ts";
@@ -75,6 +80,81 @@ async function readUntil(reader: ReadableStreamDefaultReader<Uint8Array>, marker
 		if (marker && text.includes(marker)) return text;
 	}
 }
+
+describe("员工自助注册", () => {
+	const browser = { ...json, origin: "http://localhost:5173", "x-kit-session": "cookie" };
+	const input = { username: "Alice", password, confirm_password: password };
+	const register = (app: TestApp, changes: Record<string, unknown> = {}, overrides: Record<string, string> = {}) =>
+		app.request("/api/kit/auth/register", {
+			method: "POST",
+			headers: { ...browser, ...overrides },
+			body: JSON.stringify({ ...input, ...changes }),
+		});
+
+	it.each<Record<string, string>>([
+		{},
+		{ KIT_MEMBER_REGISTRATION_ENABLED: "false" },
+		{ KIT_MEMBER_REGISTRATION_ENABLED: "true", KIT_MEMBER_PASSWORD_LOGIN_ENABLED: "false" },
+	])("部署未开放或密码关闭，拒绝直接请求 %#", async (env) => {
+		const { app, db } = await makeApp(env);
+		const config = (await (await app.request("/api/config")).json()) as {
+			data: Required<Pick<KitRuntimeConfig, "login">>;
+		};
+		expect(config.data.login.member.registration).not.toBe(true);
+		expect((await register(app)).status).toBe(403);
+		expect(db.prepare("SELECT COUNT(*) AS n FROM kit_members").get()?.n).toBe(0);
+	});
+
+	it("自助注册只创建普通员工，并发重名不能覆盖，不签发会话或记录凭据", async () => {
+		const { app, db, services } = await makeApp({ KIT_MEMBER_REGISTRATION_ENABLED: "true" });
+		const config = (await (await app.request("/api/config")).json()) as {
+			data: Required<Pick<KitRuntimeConfig, "login">>;
+		};
+		expect(config.data.login.member.registration).toBe(true);
+		expect(config.data.login.admin).not.toHaveProperty("registration");
+		expect((await register(app, {}, { origin: "https://other.example.test" })).status).toBe(403);
+		expect((await register(app, {}, { authorization: "Bearer not-accepted" })).status).toBe(400);
+		for (const change of [
+			{ type: "admin" },
+			{ username: "?" },
+			{ confirm_password: "different" },
+			{ password: "secret", confirm_password: "secret" },
+			{ username: "private" },
+			{ oidc_binding: { sub: "other" } },
+		]) {
+			const refused = await register(app, change);
+			expect(refused.status).toBe(400);
+			expect(await refused.text()).not.toContain(password);
+		}
+		const results = await Promise.all([register(app), register(app, { username: " alice " })]);
+		expect(results.map((r) => r.status).sort()).toEqual([204, 409]);
+		const created = results.find((r) => r.status === 204)!;
+		expect(created.headers.get("set-cookie")).toBeNull();
+		expect(created.headers.get("cache-control")).toBe("no-store");
+		expect(await created.text()).toBe("");
+		expect(db.prepare("SELECT username,type,display_name FROM kit_members").all()).toEqual([
+			{ username: "alice", type: "member", display_name: "alice" },
+		]);
+		expect(db.prepare("SELECT COUNT(*) AS n FROM kit_member_sessions").get()?.n).toBe(0);
+		const { member } = await login(app);
+		expect(member).toMatchObject({ username: "alice", has_password: true, oidc_bound: false });
+		const audit = await services.audit.list();
+		expect(audit.filter((row) => row.action === "members.register")).toMatchObject([{ target: member.member_id }]);
+		expect(JSON.stringify(audit)).not.toContain(password);
+	});
+
+	it("注册失败整体回滚，限流响应附等待时间", async () => {
+		const { app, services, db } = await makeApp({ KIT_MEMBER_REGISTRATION_ENABLED: "true" });
+		vi.spyOn(services.audit, "append").mockRejectedValueOnce(new Error("audit unavailable"));
+		expect((await register(app)).status).toBe(500);
+		expect(db.prepare("SELECT COUNT(*) AS n FROM kit_members").get()?.n).toBe(0);
+		expect((await register(app)).status).toBe(204);
+		for (let i = 0; i < 8; i++) expect((await register(app)).status).toBe(409);
+		const limited = await register(app, { username: "other" });
+		expect(limited.status).toBe(429);
+		expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+	});
+});
 
 describe("本地成员认证", () => {
 	it("JSON 后缀媒体类型可以登录，格式损坏时响应和日志都不会包含请求内容", async () => {

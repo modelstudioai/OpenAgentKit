@@ -138,7 +138,11 @@ export class MetaController {
 					auth,
 					...(redirectUri ? { adminAuth: { mode: "oidc", redirectUri } } : {}),
 					login: {
-						member: { passwordLogin, oidcLogin: !!oidc },
+						member: {
+							passwordLogin,
+							oidcLogin: !!oidc,
+							...(passwordLogin && this.config.memberRegistration && { registration: true }),
+						},
 						admin: { passwordLogin: this.config.adminPasswordLogin, oidcLogin: !!redirectUri },
 					},
 					capabilities: { streaming: true, fileUpload: true, artifacts: true, threads: true },

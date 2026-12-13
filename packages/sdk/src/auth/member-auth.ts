@@ -8,6 +8,7 @@ import {
 	type MemberOidcOnboardingRequest,
 	type MemberOidcProfile,
 	type MemberPasswordUpdateRequest,
+	type MemberRegistrationRequest,
 	type MemberView,
 } from "../protocol/index.ts";
 import type { ChatProvider } from "../providers/contract.ts";
@@ -702,5 +703,6 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 }
 
 export type MemberAuthController = ReturnType<typeof createMemberAuthController> & {
+	register?(input: MemberRegistrationRequest): Promise<void>;
 	updatePassword?(input: MemberPasswordUpdateRequest): Promise<void>;
 };

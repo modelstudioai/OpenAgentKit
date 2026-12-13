@@ -37,7 +37,10 @@ export const KitAuthConfigSchema = z.discriminatedUnion("mode", [
 ]);
 
 const PlatformLoginSchema = z.object({ passwordLogin: z.boolean(), oidcLogin: z.boolean() });
-export const LoginCapabilitiesSchema = z.object({ member: PlatformLoginSchema, admin: PlatformLoginSchema });
+export const LoginCapabilitiesSchema = z.object({
+	member: PlatformLoginSchema.extend({ registration: z.boolean().optional() }),
+	admin: PlatformLoginSchema,
+});
 export type LoginCapabilities = z.infer<typeof LoginCapabilitiesSchema>;
 
 /** `GET /api/config` 的运行时公开配置。所有端启动必读，禁止假设同源。 */

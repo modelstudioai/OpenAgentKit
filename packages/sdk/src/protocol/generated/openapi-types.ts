@@ -98,6 +98,7 @@ export interface paths {
                                     member: {
                                         passwordLogin: boolean;
                                         oidcLogin: boolean;
+                                        registration?: boolean;
                                     };
                                     admin: {
                                         passwordLogin: boolean;
@@ -25269,6 +25270,86 @@ export interface paths {
                 };
                 /** @description 暂时无法验证企业登录 */
                 502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kit/auth/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "x-kit-session": "cookie";
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        username: string;
+                        /** @description 8–32 位非空格 ASCII 字符，须包含大小写字母、数字和特殊字符；不能包含用户名（不区分大小写） */
+                        password: string;
+                        confirm_password: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 已创建本地员工，须另行登录 */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 注册参数无效 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 员工注册未开放或请求来源不可信 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 用户名已被占用 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 登录尝试过于频繁 */
+                429: {
                     headers: {
                         [name: string]: unknown;
                     };

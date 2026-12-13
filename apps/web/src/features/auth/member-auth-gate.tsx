@@ -133,6 +133,7 @@ export function MemberAuthGate({
 		<MemberLoginForm
 			pending={auth.pending}
 			error={loginError}
+			onRegister={controller.register}
 			onLogin={controller.passwordLogin ? actions.login : undefined}
 			onOidcLogin={controller.mode === "oidc" ? actions.loginWithOidc : undefined}
 		/>

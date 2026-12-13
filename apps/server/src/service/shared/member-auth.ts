@@ -8,6 +8,8 @@ import {
 	MemberPasswordSchema,
 	type MemberPasswordUpdateRequest,
 	MemberPasswordUpdateRequestSchema,
+	type MemberRegistrationRequest,
+	MemberRegistrationRequestSchema,
 	type MemberView,
 } from "@openagentkit/sdk/protocol";
 import { IsNull, LessThanOrEqual } from "typeorm";
@@ -77,6 +79,7 @@ function viewOf(
 
 @Injectable()
 export class MemberAuthService {
+	private readonly registrationLimiter = createRateLimiter({ rps: 1 / 30, burst: 10 });
 	private readonly accountLimiter = createRateLimiter({ rps: 1 / 60, burst: 10 });
 	private readonly globalLimiter = createRateLimiter({ rps: 5, burst: 50 });
 	private readonly streams = new Map<string, Set<AbortController>>();
@@ -211,6 +214,21 @@ export class MemberAuthService {
 		// 仅归还本次成功验证预占的一次尝试，不清空并发失败记录或全局上限。
 		this.accountLimiter.refund(key);
 		return { member: credential.member, version: credential.version };
+	}
+
+	async register(input: MemberRegistrationRequest, peer: string) {
+		if (!this.config.passwordLogin || !this.config.memberRegistration)
+			throw new KitError("forbidden", "当前部署未开放员工注册");
+		const parsed = MemberRegistrationRequestSchema.safeParse(input);
+		if (!parsed.success) throw new KitError("invalid_request", "请检查用户名、密码和确认密码");
+		const limit = this.registrationLimiter.take(digest(peer));
+		if (!limit.ok) this.failLimited(limit.retryAfterSeconds);
+		const { username, password } = parsed.data;
+		const hash = await this.newPassword(username, password, `register:${username}`);
+		await this.db.transaction(async () => {
+			const member = await this.members.createLocal({ username, display_name: username }, hash);
+			await this.audit.append({ action: "members.register", target: member.member_id });
+		});
 	}
 
 	async login(input: MemberLoginRequest, transport: SessionTransport = "bearer") {

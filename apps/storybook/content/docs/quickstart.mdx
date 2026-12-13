@@ -53,6 +53,8 @@ curl http://localhost:8787/healthz
 | Kit Server | `http://localhost:8787` |
 | 开发 Keycloak | `http://127.0.0.1:8180` |
 
+允许员工自行建号时，在服务端设置 `KIT_MEMBER_REGISTRATION_ENABLED=true`，保持员工密码登录开启并重启。点击「注册」在原卡片创建本地员工账号，完成后输入密码登录。「返回登录」可随时取消尚未提交的填写。此功能默认关闭，开启后不需要 Keycloak 身份。
+
 打开体验页可使用管理员创建的成员账号密码登录，或选择「企业登录」使用已绑定的 Keycloak 账号。
 健康检查只证明服务已启动，真实百炼凭据和云端对话仍需在实际使用时验证。
 

@@ -55,6 +55,25 @@ function fixture(fetchImpl: typeof fetch, options: Partial<CookieMemberAuthOptio
 }
 
 describe("浏览器 Kit Cookie 会话", () => {
+	it("仅显式开放注册时提交一次，拒绝错误成功页且不接管身份", async () => {
+		const input = { username: "signup", password: "Test-Member!8", confirm_password: "Test-Member!8" };
+		const fetchImpl = vi
+			.fn<typeof fetch>()
+			.mockResolvedValueOnce(new Response("<html>fallback</html>"))
+			.mockResolvedValueOnce(new Response(null, { status: 204 }));
+		expect(fixture(fetchImpl).controller.register).toBeUndefined();
+		expect(fixture(fetchImpl, { passwordLogin: false, registration: true }).controller.register).toBeUndefined();
+		const { controller } = fixture(fetchImpl, { registration: true, restoreExistingCookie: false });
+		await controller.start();
+		await expect(controller.register!(input)).rejects.toThrow("无法确认注册结果");
+		expect(fetchImpl).toHaveBeenCalledTimes(1);
+		await controller.register!(input);
+		const [url, init] = fetchImpl.mock.calls[1]!;
+		expect(String(url)).toBe("https://kit.example/team/api/kit/auth/register");
+		expect(new Headers(init?.headers).get("x-kit-session")).toBe("cookie");
+		expect(init?.method).toBe("POST");
+		expect(controller.getSnapshot()).toMatchObject({ status: "signed-out", member: null, client: null });
+	});
 	it("中断的交接不能通过启动或重新同步接管 Cookie，显式交接成功后恢复同步", async () => {
 		const issued = view("alice");
 		const fetchImpl = vi.fn(async () => json(issued));

@@ -104,6 +104,7 @@ async function link() {
 			:pending="snapshot.pending"
 			:error="loginError"
 			:invalid-credentials="snapshot.errorDetail instanceof InvalidMemberCredentials"
+			:on-register="controller.register"
 			:on-login="controller.passwordLogin ? actions.login : undefined"
 			:on-oidc-login="controller.mode === 'oidc' ? actions.loginWithOidc : undefined"
 		/>

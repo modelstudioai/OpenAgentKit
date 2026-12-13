@@ -72,6 +72,31 @@ function readCursor(token: string | undefined, search: string): Cursor | undefin
 export class MemberDirectoryService {
 	constructor(@Inject(StoreDatabase) private readonly db: StoreDatabase) {}
 
+	/** 由调用方在本地建号事务中调用。只投影允许的员工字段，唯一性由数据库保证。 */
+	async createLocal(
+		{ username, display_name, email }: Pick<MemberView, "username" | "display_name" | "email">,
+		passwordHash: string,
+	) {
+		const now = new Date().toISOString();
+		const member = {
+			member_id: `member_${randomUUID()}`,
+			username,
+			display_name,
+			...(email ? { email } : {}),
+			auth_type: "local" as const,
+			status: "active" as const,
+			created_at: now,
+			updated_at: now,
+		};
+		const inserted = await this.db.insertEntityIfAbsent(
+			KitMembersEntity,
+			{ ...member, type: "member", email: member.email ?? null, password_hash: passwordHash },
+			["type", "username"],
+		);
+		if (!inserted) throw new KitError("conflict", "用户名已存在，请使用其他用户名");
+		return { ...member, has_password: true };
+	}
+
 	async createOidc(
 		profile: { preferredUsername?: string; displayName?: string; email?: string },
 		type: KitAccountType,

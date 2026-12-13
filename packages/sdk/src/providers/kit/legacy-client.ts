@@ -11,6 +11,7 @@ import type {
 	MemberLoginResult,
 	MemberOidcOnboardingRequest,
 	MemberPasswordUpdateRequest,
+	MemberRegistrationRequest,
 	MemberUsageLimitView,
 	OidcCompleteRequest,
 	OidcCompleteView,
@@ -59,7 +60,7 @@ export function createLegacyKitClient(options: LegacyKitClientOptions) {
 		},
 	});
 	// 登录事务只带浏览器 Cookie，宿主可能设置的旧 Authorization 和会话 ID 已由 issuance 隔离。
-	const oidcRequest = (body: unknown, signal?: AbortSignal): RequestInit => ({
+	const cookieRequest = (body: unknown, signal?: AbortSignal): RequestInit => ({
 		method: "POST",
 		credentials: "include",
 		headers: { "Content-Type": "application/json", "X-Kit-Session": "cookie" },
@@ -91,6 +92,10 @@ export function createLegacyKitClient(options: LegacyKitClientOptions) {
 	return {
 		transport,
 		auth: {
+			register: (body: MemberRegistrationRequest, signal?: AbortSignal) =>
+				issuance.response("/api/kit/auth/register", cookieRequest(body, signal)).then((response) => {
+					if (response.status !== 204) throw new Error("无法确认注册结果");
+				}),
 			loginWithCookie: (body: MemberLoginRequest, signal?: AbortSignal) =>
 				issuance
 					.request<{ data: CookieMemberAuthView }>("/api/kit/auth/login", {
@@ -112,7 +117,7 @@ export function createLegacyKitClient(options: LegacyKitClientOptions) {
 					.then((response) => response.data),
 			updatePassword: (body: MemberPasswordUpdateRequest, signal?: AbortSignal) =>
 				transport
-					.request<{ data: CookieMemberAuthView }>("/api/kit/auth/password", oidcRequest(body, signal))
+					.request<{ data: CookieMemberAuthView }>("/api/kit/auth/password", cookieRequest(body, signal))
 					.then((r) => r.data),
 			exchangeOidcWithCookie: (accessToken: string, signal?: AbortSignal, linkSessionId?: string) =>
 				issuance
@@ -130,18 +135,18 @@ export function createLegacyKitClient(options: LegacyKitClientOptions) {
 					.then((response) => response.data),
 			startOidc: (body: OidcStartRequest, signal?: AbortSignal) =>
 				issuance
-					.request<{ data: OidcStartView }>("/api/kit/auth/oidc/start", oidcRequest(body, signal))
+					.request<{ data: OidcStartView }>("/api/kit/auth/oidc/start", cookieRequest(body, signal))
 					.then((r) => r.data),
 			completeOidc: (body: OidcCompleteRequest, signal?: AbortSignal) =>
 				issuance
-					.request<{ data: OidcCompleteView }>("/api/kit/auth/oidc/complete", oidcRequest(body, signal))
+					.request<{ data: OidcCompleteView }>("/api/kit/auth/oidc/complete", cookieRequest(body, signal))
 					.then((r) => r.data),
 			completeConfidentialOidcOnboarding: (body: ConfidentialOidcOnboardingRequest, signal?: AbortSignal) =>
 				issuance
-					.request<{ data: CookieMemberAuthView }>("/api/kit/auth/oidc/onboarding", oidcRequest(body, signal))
+					.request<{ data: CookieMemberAuthView }>("/api/kit/auth/oidc/onboarding", cookieRequest(body, signal))
 					.then((r) => r.data),
 			cancelOidc: (body: { state: string }, signal?: AbortSignal) =>
-				issuance.response("/api/kit/auth/oidc/cancel", oidcRequest(body, signal)).then(() => undefined),
+				issuance.response("/api/kit/auth/oidc/cancel", cookieRequest(body, signal)).then(() => undefined),
 			activity: (signal?: AbortSignal) =>
 				transport
 					.request<{ data: MemberAuthView }>("/api/kit/auth/activity", { method: "POST", signal })

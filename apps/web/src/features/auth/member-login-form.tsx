@@ -1,9 +1,11 @@
 import { ErrorState, PreviewIcon } from "@openagentpack/kit-chat-ui";
-import { type ReactNode, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { setLocale } from "../../i18n/index.ts";
 import { InvalidMemberCredentials } from "../../lib/backend.ts";
 import { LoginHero } from "./login-hero.tsx";
+
+import { type Register, type RegistrationIssue, registerMember } from "./registration.ts";
 
 const fieldClass =
 	"mt-2 block min-h-11 w-full min-w-0 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-bg-subtle)] px-3 py-2.5 text-[length:var(--kit-text-heading)] transition-colors focus-visible:border-[var(--kit-focus)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:opacity-50";
@@ -16,169 +18,298 @@ export type LoginFailure = string | InvalidMemberCredentials | null;
 interface LoginProps {
 	pending: boolean;
 	error: LoginFailure;
+	onRegister?: Register;
 	onLogin?: (input: { username: string; password: string }) => Promise<void>;
 	onOidcLogin?: () => Promise<void>;
 	locked?: boolean;
 	onExit?: () => void;
 }
 
-export function MemberLoginForm({ pending, error, onLogin, onOidcLogin, locked = false, onExit }: LoginProps) {
-	const { t, i18n } = useTranslation(["auth", "common"]);
-	const isEn = i18n.resolvedLanguage === "en";
-	const nextLocale = isEn ? "zh-CN" : "en";
-	const nextLabel = isEn ? t("common:languageSwitcher.zh") : t("common:languageSwitcher.en");
-	const description = t(onOidcLogin ? (onLogin ? "dualIntro" : "oidcIntro") : onLogin ? "intro" : "noLogin");
+export function MemberLoginForm(props: LoginProps) {
+	const { locked } = props;
 	return (
 		/* 两栏登录页：lg（1024px）以上才分栏，以下只保留右栏表单，与参考页断点一致。 */
 		<main className={locked ? "grid min-h-full min-w-0" : "grid min-h-full min-w-0 lg:grid-cols-2"}>
 			{!locked && <LoginHero />}
 			<div className="grid min-h-full min-w-0 place-items-center px-4 py-8 sm:px-6">
-				<LoginFields pending={pending} onLogin={onLogin} onOidcLogin={onOidcLogin} onExit={onExit}>
-					<button
-						type="button"
-						aria-label={t("common:languageSwitcher.switchTo", { language: nextLabel })}
-						onClick={() => void setLocale(nextLocale)}
-						className="absolute top-3 right-3 inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] motion-reduce:transition-none"
-					>
-						<svg
-							aria-hidden="true"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							strokeWidth="1.5"
-							className="size-3.5"
-						>
-							<circle cx="12" cy="12" r="9" />
-							<path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
-						</svg>
-						<span>{nextLabel}</span>
-					</button>
-					<header className="text-center">
-						<p className="mb-3 text-[length:var(--kit-text-caption)] font-medium text-[var(--kit-fg-muted)]">
-							Managed Agent
-						</p>
-						<h1 id="member-login-heading" className="text-[length:var(--kit-text-display)] font-medium leading-snug">
-							{t(locked ? "desktopLocked" : "heading")}
-						</h1>
-						<p className="mt-3 text-[length:var(--kit-text-label)] leading-6 text-[var(--kit-fg-muted)]">
-							{description}
-						</p>
-					</header>
-					{error && (
-						<ErrorState
-							hideHeading
-							message={error instanceof InvalidMemberCredentials ? t("common:serverErrors.invalidCredentials") : error}
-						/>
-					)}
-				</LoginFields>
+				<LoginCard {...props} />
 			</div>
 		</main>
 	);
 }
-
-function LoginFields({
-	pending,
-	onLogin,
-	onOidcLogin,
-	onExit,
-	children,
-}: Pick<LoginProps, "pending" | "onLogin" | "onOidcLogin" | "onExit"> & { children: ReactNode }) {
-	const [username, setUsername] = useState("");
-	const [password, setPassword] = useState("");
-	const [passwordVisible, setPasswordVisible] = useState(false);
-	const { t } = useTranslation("auth");
-	const enterpriseButton = onOidcLogin && (
+function LanguageButton() {
+	const { t, i18n } = useTranslation(["auth", "common"]);
+	const isEn = i18n.resolvedLanguage === "en";
+	const nextLocale = isEn ? "zh-CN" : "en";
+	const nextLabel = isEn ? t("common:languageSwitcher.zh") : t("common:languageSwitcher.en");
+	return (
 		<button
 			type="button"
-			aria-busy={pending}
-			className={onLogin ? `${buttonClass} border border-[var(--kit-border)] text-[var(--kit-fg)]` : primaryButtonClass}
-			onClick={() => {
-				setPassword("");
-				setPasswordVisible(false);
-				void onOidcLogin().catch(() => undefined);
-			}}
+			aria-label={t("common:languageSwitcher.switchTo", { language: nextLabel })}
+			onClick={() => void setLocale(nextLocale)}
+			className="absolute top-3 right-3 inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] motion-reduce:transition-none"
 		>
-			{t("oidcSubmit")}
+			<svg
+				aria-hidden="true"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				strokeWidth="1.5"
+				className="size-3.5"
+			>
+				<circle cx="12" cy="12" r="9" />
+				<path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+			</svg>
+			<span>{nextLabel}</span>
 		</button>
 	);
+}
+
+function useCredentials({ pending, onLogin, onRegister, locked }: LoginProps) {
+	const [view, setView] = useState<"login" | "register" | "back" | "success">("login");
+	const [username, setUsername] = useState("");
+	const [password, setPassword] = useState("");
+	const [confirmation, setConfirmation] = useState("");
+	const [issue, setIssue] = useState<RegistrationIssue>();
+	const [submitting, setSubmitting] = useState(false);
+	const inFlight = useRef(false);
+	const form = useRef<HTMLFormElement>(null);
+	const canRegister = !!(onRegister && onLogin && !locked);
+	const registering = canRegister && view === "register";
+	const busy = pending || submitting;
+	useEffect(() => {
+		if (view === "login") return;
+		form.current?.querySelector<HTMLInputElement>(view === "success" ? "#login-password" : "#login-username")?.focus();
+	}, [view]);
+	function switchTo(next: typeof view) {
+		setView(next);
+		setIssue(undefined);
+		setPassword("");
+		setConfirmation("");
+	}
+	async function submit(event: FormEvent<HTMLFormElement>) {
+		event.preventDefault();
+		if (busy || inFlight.current || !onLogin) return;
+		if (registering && onRegister) {
+			inFlight.current = true;
+			setSubmitting(true);
+			try {
+				const problem = await registerMember(onRegister, { username, password, confirm_password: confirmation });
+				if (problem) return setIssue(problem);
+				setUsername(username.trim().toLowerCase());
+				switchTo("success");
+			} finally {
+				inFlight.current = false;
+				setSubmitting(false);
+			}
+			return;
+		}
+		setView("login");
+		await onLogin({ username: username.trim(), password })
+			.catch(() => undefined)
+			.finally(() => setPassword(""));
+	}
+	return {
+		registering,
+		canRegister,
+		form,
+		busy,
+		switchTo,
+		submit,
+		issue,
+		view,
+		username,
+		password,
+		confirmation,
+		setUsername,
+		setPassword,
+		setConfirmation,
+	};
+}
+
+type Credentials = ReturnType<typeof useCredentials>;
+
+function LoginCard(props: LoginProps) {
+	const { error } = props;
+	const state = useCredentials(props);
+	const { form, submit, registering, view, issue, busy } = state;
+	const { t } = useTranslation(["auth", "common"]);
+	const failure = error instanceof InvalidMemberCredentials ? t("common:serverErrors.invalidCredentials") : error;
+	const message = issue ? t(issue) : view === "login" && failure;
 	return (
 		<form
+			ref={form}
 			aria-labelledby="member-login-heading"
 			className="relative w-full min-w-0 max-w-sm space-y-6 rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] p-6 shadow-[var(--kit-shadow)] sm:p-8"
-			onSubmit={(event) => {
-				event.preventDefault();
-				if (pending || !onLogin) return;
-				void onLogin({ username: username.trim(), password })
-					.catch(() => undefined)
-					.finally(() => {
-						setPassword("");
-						setPasswordVisible(false);
-					});
-			}}
+			onSubmit={submit}
 		>
-			{children}
-			<fieldset disabled={pending} className="min-w-0 space-y-5">
-				<legend className="sr-only">{t("legend")}</legend>
-				{onLogin && (
-					<>
-						<div>
-							<label htmlFor="login-username" className="text-[length:var(--kit-text-label)] font-medium">
-								{t("username")}
-							</label>
-							<input
-								id="login-username"
-								name="username"
-								autoComplete="username"
-								required
-								maxLength={32}
-								value={username}
-								onChange={(event) => setUsername(event.target.value)}
-								className={fieldClass}
-							/>
-						</div>
-						<div>
-							<label htmlFor="login-password" className="text-[length:var(--kit-text-label)] font-medium">
-								{t("password")}
-							</label>
-							<div className="relative">
-								<input
-									id="login-password"
-									name="password"
-									type={passwordVisible ? "text" : "password"}
-									autoComplete="current-password"
-									required
-									maxLength={128}
-									value={password}
-									onChange={(event) => setPassword(event.target.value)}
-									className={`${fieldClass} pr-12`}
-								/>
-								<button
-									type="button"
-									aria-label={t(passwordVisible ? "hidePassword" : "showPassword")}
-									onClick={() => setPasswordVisible((visible) => !visible)}
-									className="absolute inset-y-0 right-0 grid w-11 cursor-pointer place-items-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-not-allowed"
-								>
-									<span className="relative">
-										<PreviewIcon size={20} />
-										{passwordVisible && (
-											<span aria-hidden="true" className="absolute inset-x-0 top-1/2 h-px rotate-45 bg-current" />
-										)}
-									</span>
-								</button>
-							</div>
-						</div>
-						<button type="submit" aria-busy={pending} className={primaryButtonClass}>
-							{t(pending ? "processing" : onOidcLogin ? "passwordSubmit" : "submit")}
-						</button>
-					</>
-				)}
-				{enterpriseButton}
-				{onExit && (
-					<button type="button" className={buttonClass} onClick={onExit}>
-						{t("logout")}
-					</button>
-				)}
+			<LanguageButton />
+			<LoginHeading {...props} registering={registering} success={view === "success"} />
+			{message && <ErrorState hideHeading message={message} />}
+			<fieldset key={registering ? "register" : "login"} disabled={busy} className="min-w-0 space-y-5">
+				<legend className="sr-only">{t(registering ? "registration.title" : "legend")}</legend>
+				{props.onLogin && <CredentialFields state={state} dual={!!props.onOidcLogin} />}
+				<OtherActions {...props} state={state} />
 			</fieldset>
 		</form>
+	);
+}
+
+function LoginHeading({
+	onOidcLogin,
+	onLogin,
+	locked,
+	registering,
+	success,
+}: LoginProps & { registering: boolean; success: boolean }) {
+	const { t } = useTranslation("auth");
+	const description = onOidcLogin ? (onLogin ? "dualIntro" : "oidcIntro") : onLogin ? "intro" : "noLogin";
+	return (
+		<header className="text-center">
+			<p className="mb-3 text-[length:var(--kit-text-caption)] font-medium text-[var(--kit-fg-muted)]">Managed Agent</p>
+			<h1 id="member-login-heading" className="text-[length:var(--kit-text-display)] font-medium leading-snug">
+				{t(registering ? "registration.title" : locked ? "desktopLocked" : "heading")}
+			</h1>
+			<p role="status" className="mt-3 text-[length:var(--kit-text-label)] leading-6 text-[var(--kit-fg-muted)]">
+				{t(registering ? "registration.description" : success ? "registration.success" : description)}
+			</p>
+		</header>
+	);
+}
+
+function CredentialFields({ state, dual }: { state: Credentials; dual: boolean }) {
+	const { t } = useTranslation("auth");
+	const { username, password, confirmation, setUsername, setPassword, setConfirmation, registering, busy } = state;
+	return (
+		<>
+			<div>
+				<label htmlFor="login-username" className="text-[length:var(--kit-text-label)] font-medium">
+					{t("username")}
+				</label>
+				<input
+					id="login-username"
+					name="username"
+					autoComplete="username"
+					required
+					maxLength={32}
+					value={username}
+					onChange={(event) => setUsername(event.target.value)}
+					className={fieldClass}
+					aria-describedby={registering ? "username-hint" : undefined}
+				/>
+				{registering && (
+					<p className={hintClass} id="username-hint">
+						{t("registration.usernameHint")}
+					</p>
+				)}
+			</div>
+			<Secret value={password} update={setPassword} registering={registering} />
+			{registering && <Secret value={confirmation} update={setConfirmation} registering confirm />}
+			<button type="submit" aria-busy={busy} className={primaryButtonClass}>
+				{t(busy ? "processing" : registering ? "registration.submit" : dual ? "passwordSubmit" : "submit")}
+			</button>
+		</>
+	);
+}
+
+function OtherActions({ onOidcLogin, onExit, onLogin, pending, state }: LoginProps & { state: Credentials }) {
+	const { registering, canRegister, switchTo } = state;
+	const { t } = useTranslation("auth");
+	return (
+		<>
+			{!registering && onOidcLogin && (
+				<button
+					type="button"
+					aria-busy={pending}
+					className={
+						onLogin ? `${buttonClass} border border-[var(--kit-border)] text-[var(--kit-fg)]` : primaryButtonClass
+					}
+					onClick={() => {
+						switchTo("login");
+						void onOidcLogin().catch(() => undefined);
+					}}
+				>
+					{t("oidcSubmit")}
+				</button>
+			)}
+			{canRegister && (
+				<p className="text-center text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
+					{!registering && t("registration.prompt")}
+					<button
+						type="button"
+						className="cursor-pointer px-1 py-1 font-medium text-[var(--kit-fg)] underline-offset-4 hover:underline disabled:cursor-not-allowed"
+						onClick={() => switchTo(registering ? "back" : "register")}
+					>
+						{t(registering ? "registration.back" : "registration.open")}
+					</button>
+				</p>
+			)}
+			{onExit && (
+				<button type="button" className={buttonClass} onClick={onExit}>
+					{t("logout")}
+				</button>
+			)}
+		</>
+	);
+}
+
+const hintClass =
+	"mt-1.5 text-balance text-[length:var(--kit-text-caption)] leading-relaxed text-[var(--kit-fg-muted)]";
+function Secret({
+	value,
+	update,
+	registering,
+	confirm = false,
+}: {
+	value: string;
+	update: (value: string) => void;
+	registering: boolean;
+	confirm?: boolean;
+}) {
+	const { t } = useTranslation("auth");
+	const [visible, setVisible] = useState(false);
+	useEffect(() => {
+		if (!value) setVisible(false);
+	}, [value]);
+	const id = confirm ? "register-confirm" : "login-password";
+	const label = t(confirm ? "onboarding.confirm" : "password");
+	const toggle = t(visible ? "hidePassword" : "showPassword");
+	return (
+		<div>
+			<label htmlFor={id} className="text-[length:var(--kit-text-label)] font-medium">
+				{label}
+			</label>
+			<div className="relative">
+				<input
+					id={id}
+					name={confirm ? "confirm_password" : "password"}
+					type={visible ? "text" : "password"}
+					autoComplete={registering ? "new-password" : "current-password"}
+					required
+					maxLength={registering ? 32 : 128}
+					value={value}
+					onChange={(event) => update(event.target.value)}
+					className={`${fieldClass} pr-12`}
+					aria-describedby={registering && !confirm ? "password-hint" : undefined}
+				/>
+				<button
+					type="button"
+					aria-label={confirm ? `${toggle} · ${label}` : toggle}
+					aria-pressed={visible}
+					onClick={() => setVisible(!visible)}
+					className="absolute inset-y-0 right-0 grid w-11 cursor-pointer place-items-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-not-allowed"
+				>
+					<span className="relative">
+						<PreviewIcon size={20} />
+						{visible && <span aria-hidden="true" className="absolute inset-x-0 top-1/2 h-px rotate-45 bg-current" />}
+					</span>
+				</button>
+			</div>
+			{registering && !confirm && (
+				<p id="password-hint" className={hintClass}>
+					{t("registration.passwordHint")}
+				</p>
+			)}
+		</div>
 	);
 }

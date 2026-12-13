@@ -45,7 +45,7 @@ export async function bootstrapClient(fetchImpl?: typeof fetch) {
 	const auth = KitServerAuthConfigSchema.safeParse(config.auth);
 	if (!auth.success) throw new KitError("conflict", "体验页需要有效的 Kit 成员认证配置，请同步升级");
 	const { mode } = auth.data;
-	const { passwordLogin } = readLoginCapabilities(config).member;
+	const { passwordLogin, registration } = readLoginCapabilities(config).member;
 	const oidc = auth.data.mode === "oidc" ? auth.data.oidc : undefined;
 	if (callback && oidc && oidc.clientType !== "confidential")
 		throw new KitError("unauthorized", "企业登录回调配置已变更，请重新登录");
@@ -55,6 +55,7 @@ export async function bootstrapClient(fetchImpl?: typeof fetch) {
 		baseUrl,
 		mode,
 		passwordLogin,
+		registration,
 		restoreExistingCookie: mayRestoreCookie(),
 		linkSessionId: link?.sessionId,
 		oidc: oidc && oidc.clientType !== "confidential" ? createKeycloakSession(oidc, link?.redirect) : undefined,

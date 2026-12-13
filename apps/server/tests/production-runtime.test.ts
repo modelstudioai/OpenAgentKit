@@ -140,8 +140,9 @@ it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块�
 			const expected = Object.entries(baseline.paths).flatMap(([path, methods]) =>
 				Object.keys(methods).map((method) => `${method} ${path.replaceAll(/\{([^}]+)\}/g, ":$1")}`),
 			);
-			expect(Object.keys(baseline.paths)).toHaveLength(148);
-			expect(expected).toHaveLength(181);
+			expect(Object.keys(baseline.paths)).toHaveLength(149);
+			expect(expected).toHaveLength(182);
+			expect(expected).toContain("post /api/kit/auth/register");
 			expect(expected.filter((operation) => !active.has(operation))).toEqual([]);
 			const contracts = controllerContracts(routeControllers);
 			expect(contracts).toHaveLength(expected.length);

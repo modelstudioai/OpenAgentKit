@@ -30,6 +30,7 @@ export interface CookieMemberAuthOptions {
 	baseUrl: string;
 	mode: "member" | "anonymous" | "oidc";
 	passwordLogin: boolean;
+	registration?: boolean;
 	linkSessionId?: string;
 	/** 默认恢复已有 Cookie。宿主有未确认的登录事务时，仅接受显式登录或授权回调。 */
 	restoreExistingCookie?: boolean;
@@ -691,6 +692,14 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 	return {
 		mode: options.mode,
 		passwordLogin: options.passwordLogin,
+		// 注册不签发会话。避免把注册失败写入登录状态，用户可随时回到原登录页。
+		register:
+			options.passwordLogin && options.registration && publicAuth.register
+				? (input) =>
+						required(publicAuth.register)(input, authSignal(lifetime.signal)).catch((error) => {
+							throw passwordError(error, input);
+						})
+				: undefined,
 		getSnapshot: () => snapshot,
 		subscribe: (listener) => {
 			listeners.add(listener);

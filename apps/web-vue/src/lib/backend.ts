@@ -48,6 +48,15 @@ export function createExampleClient(request: RequestClient): KitClient {
 			mapResponse: data,
 		},
 		"auth.cancelOidc": { buildRequest: ([input]) => oidcRequest("cancel", input), mapResponse: () => undefined },
+		"auth.register": {
+			buildRequest: ([input]) => ({
+				path: "/api/kit/auth/register",
+				init: { ...body("POST", input), credentials: "include", headers: { ...json, "X-Kit-Session": "cookie" } },
+			}),
+			mapResponse: (response) => {
+				if (response.status !== 204) throw new Error("无法确认注册结果");
+			},
+		},
 		"auth.loginWithCookie": {
 			buildRequest: ([input]) => ({
 				path: "/api/kit/auth/login",

@@ -299,6 +299,9 @@
                                 },
                                 "oidcLogin": {
                                   "type": "boolean"
+                                },
+                                "registration": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -56541,6 +56544,106 @@
           },
           "502": {
             "description": "暂时无法验证企业登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/kit/auth/register": {
+      "post": {
+        "tags": [
+          "kit"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "cookie"
+              ]
+            },
+            "required": true,
+            "name": "x-kit-session",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "username": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 32,
+                    "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 32,
+                    "pattern": "^[!-~]+$",
+                    "description": "8–32 位非空格 ASCII 字符，须包含大小写字母、数字和特殊字符；不能包含用户名（不区分大小写）"
+                  },
+                  "confirm_password": {
+                    "type": "string",
+                    "maxLength": 32
+                  }
+                },
+                "required": [
+                  "username",
+                  "password",
+                  "confirm_password"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "已创建本地员工，须另行登录"
+          },
+          "400": {
+            "description": "注册参数无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "员工注册未开放或请求来源不可信",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "用户名已被占用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "登录尝试过于频繁",
             "content": {
               "application/json": {
                 "schema": {

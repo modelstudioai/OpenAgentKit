@@ -30,6 +30,7 @@ const files = [
 	"src/features/auth/desktop-session.ts",
 	"src/features/auth/confidential-keycloak-session.ts",
 	"src/features/auth/keycloak-session.ts",
+	"src/features/auth/registration.ts",
 ];
 
 const differences = [];

@@ -83,6 +83,8 @@ export {
 	MemberPasswordSchema,
 	type MemberPasswordUpdateRequest,
 	MemberPasswordUpdateRequestSchema,
+	type MemberRegistrationRequest,
+	MemberRegistrationRequestSchema,
 	type MembersPage,
 	MembersPageSchema,
 	type MembersQuery,

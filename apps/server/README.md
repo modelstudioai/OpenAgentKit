@@ -83,6 +83,7 @@ node apps/server/dist/bin.js
 | `KIT_SESSION_COOKIE_SAME_SITE` | `lax` | 同站网页或反向代理使用默认值。跨站部署可设 `none`，须使用 HTTPS，并在 `KIT_CORS_ORIGINS` 显式登记 HTTPS 网页来源。浏览器禁用第三方 Cookie 时使用同站代理 |
 | `KIT_SESSION_COOKIE_NAME` | 按部署地址派生 | 同域多实例可分别指定名称。按 API 路径前缀限定 Cookie；需要隔离信任边界的实例部署到不同主机名 |
 | `KIT_SSO_ENABLED` | `true` | 关闭企业登录，开发入口跳过 Keycloak 启动 |
+| `KIT_MEMBER_REGISTRATION_ENABLED` | `false` | 显式开启后可在员工登录页自助注册本地员工，无需 Keycloak 验证。员工密码登录关闭时无效。仅允许受管账号的站点请保持关闭 |
 | `KIT_MEMBER_PASSWORD_LOGIN_ENABLED` / `KIT_ADMIN_PASSWORD_LOGIN_ENABLED` | `true` | 独立控制员工和管理员密码登录，值为 true 或 false |
 | `KIT_MACHINE_TOKENS` | 空 | 服务调用使用逗号分隔的机器 ID 和随机密钥对 |
 | `KIT_OIDC_ADMIN_REDIRECT_URI` | 空 | 登记独立管理回调后才开放管理企业登录 |

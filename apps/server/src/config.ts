@@ -58,6 +58,7 @@ export interface ServerConfig {
 	adminToken: string;
 	readonly authMode: "member" | "oidc";
 	readonly passwordLogin: boolean;
+	readonly memberRegistration: boolean;
 	readonly adminPasswordLogin: boolean;
 	oidc?: OidcConfig;
 	corsOrigins: string[];
@@ -197,9 +198,10 @@ function parseOidcGroups(env: NodeJS.ProcessEnv, redirectUris: string[]): OidcGr
 	return { admin, user, adminRedirectUri };
 }
 
-function loginSwitch(env: NodeJS.ProcessEnv, key: string) {
+function loginSwitch(env: NodeJS.ProcessEnv, key: string, fallback = true) {
 	const value = env[key]?.trim();
-	if (value === undefined || value === "true") return true;
+	if (value === undefined) return fallback;
+	if (value === "true") return true;
 	if (value === "false") return false;
 	throw new Error(`${key} 只能是 true|false`);
 }
@@ -403,6 +405,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 		adminToken: env.ADMIN_TOKEN?.trim() || "",
 		authMode: oidc ? "oidc" : "member",
 		passwordLogin: loginSwitch(env, "KIT_MEMBER_PASSWORD_LOGIN_ENABLED"),
+		memberRegistration: loginSwitch(env, "KIT_MEMBER_REGISTRATION_ENABLED", false),
 		adminPasswordLogin: loginSwitch(env, "KIT_ADMIN_PASSWORD_LOGIN_ENABLED"),
 		oidc,
 		corsOrigins,

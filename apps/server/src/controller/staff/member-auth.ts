@@ -8,6 +8,7 @@ import {
 	MemberLoginResultSchema,
 	MemberOidcOnboardingRequestSchema,
 	MemberPasswordUpdateRequestSchema,
+	MemberRegistrationRequestSchema,
 	OidcCompleteRequestSchema,
 	OidcCompleteViewSchema,
 	OidcExchangeRequestSchema,
@@ -113,6 +114,24 @@ const postOidcCancelRoute = defineRoute({
 	responses: {
 		204: { description: "丢弃该浏览器的登录交易和对应的临时 Cookie" },
 		...errors,
+	},
+});
+
+const postAuthRegisterRoute = defineRoute({
+	access: { kind: "public" },
+	method: "post",
+	path: "/api/kit/auth/register",
+	tags: ["kit"],
+	request: {
+		headers: cookieHeaders,
+		body: { required: true, content: { "application/json": { schema: MemberRegistrationRequestSchema } } },
+	},
+	responses: {
+		204: { description: "已创建本地员工，须另行登录" },
+		400: { ...errors[400], description: "注册参数无效" },
+		403: { ...errors[403], description: "员工注册未开放或请求来源不可信" },
+		409: { ...conflict, description: "用户名已被占用" },
+		429: errors[429],
 	},
 });
 
@@ -359,6 +378,22 @@ export class MemberAuthController {
 		await this.confidentialOidc.cancel(origin, cookieToken(request, this.config, state), state);
 		this.clearFlowCookie(request, state);
 		return request.empty(204);
+	}
+
+	/** 仅受信任的员工页面可自助创建本地员工，不设置或替换当前会话。 */
+	@KitRoute(postAuthRegisterRoute, (result) => {
+		if (!result.success) throw new KitError("invalid_request", "请检查用户名、密码和确认密码");
+		return undefined;
+	})
+	async postAuthRegister(@KitInput() request: KitRequest<typeof postAuthRegisterRoute>) {
+		if (request.header("authorization") !== undefined)
+			throw new KitError("invalid_request", "注册不接受 Authorization");
+		try {
+			await this.memberAuth.register(request.input, request.raw.socket.remoteAddress ?? "unknown");
+			return request.empty(204);
+		} catch (error) {
+			return reportLoginLimit(request, error);
+		}
 	}
 
 	/**

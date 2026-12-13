@@ -278,6 +278,11 @@ function validatePassword(
 	if (input.username && input.password.toLowerCase().includes(input.username))
 		ctx.addIssue({ code: "custom", path: ["password"], message: "密码不能包含用户名（不区分大小写）" });
 }
+export const MemberRegistrationRequestSchema = z
+	.strictObject({ username: MemberUsernameSchema, ...newPassword })
+	.superRefine(validatePassword);
+export type MemberRegistrationRequest = z.infer<typeof MemberRegistrationRequestSchema>;
+
 export const MemberPasswordUpdateRequestSchema = z
 	.discriminatedUnion("action", [
 		z.strictObject({ action: z.literal("set"), username: MemberUsernameSchema, ...newPassword }),

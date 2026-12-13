@@ -33,6 +33,7 @@ const server = spawn(process.execPath, ["apps/server/dist/bin.js"], {
 		KIT_AGENT_ACCESS_MODE: "prepare",
 		KIT_SSO_ENABLED: "false",
 		KIT_MEMBER_PASSWORD_LOGIN_ENABLED: String(realm?.mode !== "par"),
+		KIT_MEMBER_REGISTRATION_ENABLED: String(!realm || realm.mode === "par"),
 		ADMIN_TOKEN: admin,
 		KIT_DATA_DIR: join(dir, "db"),
 		KIT_WEB_ROOT: join(root, "apps/web/dist"),
@@ -103,6 +104,16 @@ try {
 	}
 	assert.equal(await main.evaluate(() => window.kitDesktop.role), "main");
 	assert.equal(await main.evaluate(() => typeof window.kitDesktop.complete), "undefined");
+	const signup = main.getByRole("button", { name: /^(注册|Sign up)$/ });
+	if (!realm) {
+		const before = main.url();
+		await signup.click();
+		await expect(main.locator('input[name="confirm_password"]')).toBeVisible();
+		await main.getByRole("button", { name: /返回登录|Back to sign in/ }).click();
+		assert.equal(main.url(), before);
+		assert.equal(app.windows().length, 1);
+		await expect(main.locator("#login-password")).toHaveValue("");
+	} else await expect(signup).toHaveCount(0);
 	const seen = [];
 	app.context().on("response", (res) => {
 		const path = new URL(res.url()).pathname;
@@ -484,6 +495,7 @@ try {
 		});
 		await restored.evaluate(() => window.dispatchEvent(new Event("focus")));
 		await expect(restored.locator("dialog:modal")).toBeVisible();
+		await expect(restored.getByRole("button", { name: /^(注册|Sign up)$/ })).toHaveCount(0);
 	}
 	if (realm?.mode === "par") {
 		const draft = restored.getByRole("combobox", { name: /消息输入|Message input/ });

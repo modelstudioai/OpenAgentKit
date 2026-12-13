@@ -112,6 +112,7 @@ export function DesktopWorkspace({
 			locked={!!workspace}
 			pending={auth.pending || auth.status === "checking" || handoff || ending || switched}
 			error={notice ? t(notice) : error}
+			onRegister={controller.register}
 			onLogin={
 				controller.passwordLogin
 					? (input) => {
