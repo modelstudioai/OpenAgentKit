@@ -178,7 +178,7 @@ describe("企业账号首次登录", () => {
 		expect(controller.getSnapshot().status).toBe(outcome === "success" ? "signed-in" : "signed-out");
 	});
 
-	it("仅对有效的未绑定身份展示选择，密码错误可重试，并发提交只发一次", async () => {
+	it.each(["wrong", "密码"])("密码脱敏后仍可更正，关联不重复提交（%#）", async (password) => {
 		const writes: unknown[] = [];
 		const { controller, storage, oidc, expires_at } = onboardingFixture(async (url, init) => {
 			expect(new Headers(init?.headers).get("authorization")).toBe("Bearer oidc-pending");
@@ -195,7 +195,7 @@ describe("企业账号首次登录", () => {
 			client: null,
 			chatProvider: null,
 		});
-		const bind = { action: "bind" as const, username: "alice", password: "wrong" };
+		const bind = { action: "bind" as const, username: "alice", password };
 		await expect(controller.completeOidcOnboarding(bind)).rejects.toMatchObject({
 			messageKey: "serverErrors.invalidCredentials",
 		});

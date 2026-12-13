@@ -136,6 +136,7 @@ export function OidcOnboardingDialog({
 		return (
 			<form
 				key={action}
+				className={action === "bind" && message ? "mt-6" : undefined}
 				onSubmit={submit}
 				aria-busy={busy}
 				onInput={() => {
@@ -268,7 +269,7 @@ export function OidcOnboardingDialog({
 						onEscapeKeyDown={(event) => busy && event.preventDefault()}
 					>
 						{renderHeader()}
-						{message && <ErrorState message={message} />}
+						{message && <ErrorState hideHeading={action === "bind"} message={message} />}
 						{action ? renderForm(action) : renderChoices()}
 						{action && (
 							<button type="button" disabled={busy} className={`mt-3 ${secondary}`} onClick={() => choose()}>

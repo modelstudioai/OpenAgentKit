@@ -22,9 +22,14 @@ export function passwordError(
 			(value) => value && (message.includes(value) || serialized.includes(JSON.stringify(value).slice(1, -1))),
 		)
 	) {
-		return error instanceof KitError
-			? new KitError(error.code, "操作失败，请检查输入后重试", { status: error.status })
-			: new Error("操作失败，请重试");
+		if (!(error instanceof KitError)) return new Error("操作失败，请重试");
+		// 输入可能与固定提示部分重合。脱敏后仍要区分密码错误与企业凭据失效。
+		const invalidCredentials =
+			error.status === 401 && error.code === "unauthorized" && error.messageKey === "serverErrors.invalidCredentials";
+		return new KitError(error.code, "操作失败，请检查输入后重试", {
+			status: error.status,
+			messageKey: invalidCredentials ? "serverErrors.invalidCredentials" : undefined,
+		});
 	}
 	return error;
 }

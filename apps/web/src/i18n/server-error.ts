@@ -32,13 +32,16 @@ function serverErrorText(code: ErrorCode): string {
 	}
 }
 
-/** 中文保留 server 具体提示；其他语言优先 message_key，缺键时按稳定 code 兜底。 */
+/** 凭据错误统一使用本地文案。其他错误中文保留服务端提示，其他语言优先按 message_key 翻译。 */
 export function resolveServerErrorMessage(error: unknown): string | undefined {
 	if (!(error instanceof KitError)) return undefined;
+	if (error.messageKey === "serverErrors.invalidCredentials")
+		return error.status === 401 && error.code === "unauthorized"
+			? i18n.t("serverErrors.invalidCredentials")
+			: serverErrorText(error.code);
 	const language = i18n.resolvedLanguage ?? i18n.language;
 	if (language?.toLowerCase().startsWith("zh")) return undefined;
 	if (error.messageKey === "serverErrors.memberNotBound") return i18n.t("serverErrors.memberNotBound");
-	if (error.messageKey === "serverErrors.invalidCredentials") return i18n.t("serverErrors.invalidCredentials");
 	if (error.messageKey === "serverErrors.usernameTaken") return i18n.t("serverErrors.usernameTaken");
 	if (error.messageKey === "serverErrors.enterpriseAlreadyLinked")
 		return i18n.t("serverErrors.enterpriseAlreadyLinked");

@@ -120,7 +120,7 @@ async function enterpriseLoginFixture(page: Page, origin: string) {
 		if (input.action === "bind" && (input.username !== "original" || input.password !== "original-password")) {
 			const error = {
 				code: "unauthorized",
-				message: "用户名或密码错误",
+				message: "禁止回显的关联接口详情",
 				message_key: "serverErrors.invalidCredentials",
 				retryable: false,
 			};
@@ -192,6 +192,48 @@ test("密码拒绝仅显示本地文案，网络、限流、服务及企业认�
 	await expect(alert).toHaveText("请稍后再试");
 });
 
+test("关联时英文凭据提示与登录页一致，冲突、限流和认证过期分别处理", async ({ page, baseURL }, info) => {
+	const origin = String(info.project.metadata.webUrl ?? baseURL);
+	const { choices, authorizations } = await enterpriseLoginFixture(page, origin);
+	await page.goto(`${origin}/?lang=zh-CN`);
+	await page.getByRole("button", { name: /English/ }).click();
+	await page.getByRole("button", { name: "Single sign-on" }).click();
+	const dialog = page.getByRole("dialog");
+	await dialog.getByRole("button", { name: "Link an existing account" }).click();
+	await dialog.locator('input[name="username"]').fill("original");
+	const submit = async () => {
+		await dialog.locator('input[name="password"]').fill("wrong-password");
+		await dialog.getByRole("button", { name: "Link and sign in" }).click();
+	};
+	await submit();
+	const alert = page.getByRole("alert");
+	await expect(alert).toHaveText("Incorrect username or password");
+	await expect(alert.locator("strong, button")).toHaveCount(0);
+	for (const [status, code, key, expected] of [
+		[409, "conflict", "serverErrors.enterpriseAlreadyLinked", "already linked"],
+		[429, "rate_limited", undefined, "Too many requests"],
+		[401, "unauthorized", undefined, "session has expired"],
+	] as const) {
+		await page.route(
+			`${origin}/api/kit/auth/oidc/onboarding`,
+			(route) => route.fulfill({ status, json: { error: { code, message: "服务端提示", message_key: key } } }),
+			{ times: 1 },
+		);
+		await submit();
+		await expect(alert).toContainText(expected);
+	}
+	await expect(dialog).toHaveCount(0);
+	expect(authorizations()).toBe(1);
+	await page.getByRole("button", { name: "Single sign-on" }).click();
+	await dialog.getByRole("button", { name: "Link an existing account" }).click();
+	await dialog.locator('input[name="username"]').fill("original");
+	await page.route(`${origin}/api/kit/auth/oidc/onboarding`, (route) => route.abort("failed"), { times: 1 });
+	await submit();
+	await expect(alert).toBeVisible();
+	await expect(alert).not.toContainText("Incorrect username or password");
+	expect(choices).toEqual(["bind"]);
+});
+
 async function enter(page: Page) {
 	const dialog = page.getByRole("dialog");
 	await expect(dialog.getByText("你可以直接进入，或关联已有账号，继续使用原来的数据。", { exact: true })).toBeVisible();
@@ -249,11 +291,21 @@ for (const choice of ["bind", "enter"] as const) {
 			expect(choices).toEqual([]);
 			await dialog.getByRole("button", { name: "关联已有账号" }).click();
 			await dialog.getByLabel("用户名", { exact: true }).fill("original");
-			await dialog.getByLabel("密码", { exact: true }).fill("wrong-password");
+			const password = dialog.locator('input[name="password"]');
+			await password.fill("wrong-password");
+			await dialog.getByRole("button", { name: "显示密码" }).click();
+			await expect(password).toHaveAttribute("type", "text");
 			await dialog.getByRole("button", { name: "关联并登录", exact: true }).click();
-			await expect(dialog.getByRole("alert")).toContainText("用户名或密码错误");
-			await expect(dialog.getByLabel("密码", { exact: true })).toBeEmpty();
-			await dialog.getByLabel("密码", { exact: true }).fill("original-password");
+			const alert = dialog.getByRole("alert");
+			await expect(alert).toHaveText("用户名或密码错误");
+			await expect(alert.locator("svg")).toBeVisible();
+			await expect(alert.locator("strong, button")).toHaveCount(0);
+			await expect(dialog.getByRole("button", { name: "重试" })).toHaveCount(0);
+			await expect(dialog.getByLabel("用户名", { exact: true })).toHaveValue("original");
+			await expect(password).toBeEmpty();
+			await expect(password).toHaveAttribute("type", "password");
+			await password.fill("original-password");
+			await expect(alert).toHaveCount(0);
 			await dialog.getByRole("button", { name: "关联并登录", exact: true }).click();
 		} else {
 			await dialog.getByRole("button", { name: "取消" }).click();

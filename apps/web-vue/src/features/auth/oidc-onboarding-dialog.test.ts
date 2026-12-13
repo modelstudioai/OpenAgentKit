@@ -26,7 +26,7 @@ function input(name: string) {
 it("直接进入只提交 enter，关联失败后清空并隐藏密码，可返回或取消", async () => {
 	const onComplete = vi.fn().mockRejectedValue(new Error());
 	const onLogout = vi.fn().mockResolvedValue(undefined);
-	mount(OidcOnboardingDialog, {
+	const dialog = mount(OidcOnboardingDialog, {
 		props: {
 			pending: false,
 			error: null,
@@ -43,6 +43,7 @@ it("直接进入只提交 enter，关联失败后清空并隐藏密码，可返�
 	await click("直接进入");
 	expect(onComplete.mock.calls).toEqual([[{ action: "enter" }]]);
 	expect(document.body.textContent).toContain("操作未完成");
+	expect(document.querySelector('[role="alert"] strong')).not.toBeNull();
 	await click("关联已有账号");
 	expect(document.body.textContent).not.toContain("操作未完成");
 	input("username").value = "legacy";
@@ -52,10 +53,24 @@ it("直接进入只提交 enter，关联失败后清空并隐藏密码，可返�
 	expect(input("password").type).toBe("text");
 	await click("关联并登录");
 	expect(onComplete).toHaveBeenLastCalledWith({ action: "bind", username: "legacy", password: "old" });
+	await dialog.setProps({ error: "用户名或密码错误" });
+	const alert = document.querySelector('[role="alert"]');
+	expect(alert?.textContent?.trim()).toBe("用户名或密码错误");
+	expect(alert?.querySelector("strong, button")).toBeNull();
+	expect(alert?.nextElementSibling?.tagName).toBe("FORM");
 	expect(input("username").value).toBe("legacy");
 	expect(input("password").type).toBe("password");
 	expect(input("password").value).toBe("");
+	input("password").value = "new";
+	input("password").dispatchEvent(new Event("input", { bubbles: true }));
+	await flushPromises();
+	expect(document.querySelector('[role="alert"]')).toBeNull();
+	await click("关联并登录");
+	expect(onComplete).toHaveBeenLastCalledWith({ action: "bind", username: "legacy", password: "new" });
+	await dialog.setProps({ error: "该企业账号已关联其他成员" });
+	expect(document.querySelector('[role="alert"]')?.textContent?.trim()).toBe("该企业账号已关联其他成员");
 	await click("返回");
+	expect(document.querySelector('[role="alert"]')).toBeNull();
 	expect(document.querySelector("input")).toBeNull();
 	await click("×");
 	expect(onLogout).toHaveBeenCalledOnce();

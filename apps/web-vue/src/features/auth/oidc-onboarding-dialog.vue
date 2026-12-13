@@ -167,8 +167,8 @@ function close(open: boolean) {
 						<p v-if="member?.has_password && member.oidc_bound !== undefined" class="mb-3">
 							{{ t(member.oidc_bound ? "onboarding.bound" : "onboarding.unbound") }}
 						</p>
-						<ErrorState v-if="message" :message="message" />
-						<form v-if="action" :key="action" :aria-busy="busy" @submit="submit" @input="edit">
+						<ErrorState v-if="message" :hide-heading="action === 'bind'" :message="message" />
+						<form v-if="action" :key="action" :class="{ 'mt-6': action === 'bind' && message }" :aria-busy="busy" @submit="submit" @input="edit">
 							<fieldset :disabled="busy" class="space-y-3 text-[length:var(--kit-text-label)]">
 								<legend class="mb-2 font-medium">{{ t("onboarding." + action) }}</legend>
 								<label v-if="action !== 'change'" class="block">
