@@ -69,7 +69,8 @@ function createWindow(role: WindowRole, transaction?: string, provider?: Enterpr
 		height: 800,
 		show: false,
 		autoHideMenuBar: true,
-		...(login ? { parent: main, modal: true, minWidth: 320, minHeight: 200, fullscreenable: false } : {}),
+		// 500px 居中认证卡片两侧留出浮动取消按钮和系统边框的空间。
+		...(login ? { parent: main, modal: true, minWidth: 660, minHeight: 200, fullscreenable: false } : {}),
 		webPreferences: login
 			? { sandbox: true, contextIsolation: true, nodeIntegration: false, partition }
 			: webPreferences,

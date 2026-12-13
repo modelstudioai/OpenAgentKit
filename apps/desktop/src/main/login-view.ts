@@ -1,64 +1,87 @@
 import { type BrowserWindow, WebContentsView, type WebPreferences } from "electron";
 
-const height = 48;
-const toolbar = `<!doctype html>
+const size = 36;
+const cancelPage = `<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action kit-cancel:">
-<title>企业登录</title>
 <style>
   :root { color-scheme: light dark }
-  body { margin: 0; font: 14px system-ui; background: Canvas; color: CanvasText }
-  form { box-sizing: border-box; height: ${height}px; padding: 0 16px; display: flex;
-    align-items: center; justify-content: space-between; border-bottom: 1px solid light-dark(#ddd, #444) }
-  button { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px; cursor: pointer;
-    font: inherit; font-weight: 500; color: inherit; background: ButtonFace; border: 1px solid ButtonBorder; border-radius: 8px }
-  button:hover { background: light-dark(#e3e5e9, #45474b) }
-  button:focus-visible { outline: 2px solid Highlight; outline-offset: 2px }
-  kbd { font: 12px system-ui; color: light-dark(#555, #ddd) }
+  body { margin: 0; overflow: hidden }
+  button { display: grid; place-items: center; width: 100vw; height: 100vh; padding: 0; cursor: pointer;
+    color: light-dark(#35383e, #f5f5f5); background: light-dark(#f5f6f8, #33363b);
+    border: 1px solid light-dark(#d8dbe0, #64676b); border-radius: 50%; outline: none }
+  button:hover { background: light-dark(#e2e5ea, #50545a) }
+  button:focus { outline: 2px solid Highlight; outline-offset: -3px }
 </style>
-<form action="kit-cancel:/"><strong>企业登录</strong>
-<button autofocus aria-keyshortcuts="Escape">取消登录<kbd aria-hidden="true">Esc</kbd></button></form></html>`;
+<form action="kit-cancel:/">
+<button aria-label="取消登录" aria-keyshortcuts="Escape">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
+<path d="M3 3L13 13M13 3L3 13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+</svg></button></form></html>`;
 
-/** 本地窗体保留顶部操作区，认证页独占下方视口，跨站导航时也不覆盖操作区。 */
+/** 认证页铺满子窗。仅右上角的圆形按钮使用独立的本地视图，不继承站点 preload。 */
 export function attachLoginView(win: BrowserWindow, webPreferences: WebPreferences, cancel: () => void) {
-	const bar = win.webContents;
 	const view = new WebContentsView({ webPreferences });
 	const auth = view.webContents;
+	const control = new WebContentsView({
+		webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+	});
+	const button = control.webContents;
+	control.setBackgroundColor("#00000000");
+	control.setBorderRadius(size / 2);
 	win.contentView.addChildView(view);
+	win.contentView.addChildView(control);
 	function layout() {
-		const { width, height: available } = win.contentView.getBounds();
-		view.setBounds({ x: 0, y: height, width, height: Math.max(0, available - height) });
+		const { width, height } = win.contentView.getBounds();
+		view.setBounds({ x: 0, y: 0, width, height });
+		control.setBounds({ x: width - size - 20, y: 8, width: size, height: size });
 	}
 	layout();
 	win.contentView.on("bounds-changed", layout);
-	// 站点错误页的 window.close() 只销毁认证视图。
-	auth.once("destroyed", cancel);
 	win.once("closed", () => {
-		if (!auth.isDestroyed()) auth.close();
+		for (const contents of [auth, button]) {
+			if (!contents.isDestroyed()) contents.close();
+		}
 	});
-	bar.setWindowOpenHandler(() => ({ action: "deny" }));
-	bar.on("will-navigate", (event) => {
+	button.setWindowOpenHandler(() => ({ action: "deny" }));
+	button.on("will-navigate", (event) => {
 		event.preventDefault();
 		if (event.url.startsWith("kit-cancel:")) cancel();
 	});
-	bar.on("before-input-event", (event, input) => {
+	button.on("before-input-event", (event, input) => {
 		if ((input.meta || input.control) && ["+", "=", "-"].includes(input.key)) event.preventDefault();
+		if (input.type === "keyDown" && ["Enter", " "].includes(input.key)) {
+			event.preventDefault();
+			cancel();
+		}
 	});
-	for (const contents of [bar, auth]) {
+	auth.once("destroyed", cancel);
+	button.once("destroyed", cancel);
+	function switchFocus(fromButton: boolean) {
+		if (fromButton) return auth.focus();
+		button.focus();
+		// 仅聚焦本地按钮，避免 autofocus 在首屏抢走认证页焦点。
+		void button.executeJavaScript("document.querySelector('button').focus()").catch(cancel);
+	}
+	for (const contents of [win.webContents, button, auth]) {
 		contents.on("before-input-event", (event, input) => {
 			if (input.type !== "keyDown") return;
 			if (input.key === "Escape") {
 				event.preventDefault();
 				cancel();
-			} else if (input.key === "F6") {
-				event.preventDefault();
-				(contents === bar ? auth : bar).focus();
+				return;
 			}
+			if (input.key !== "F6") return;
+			event.preventDefault();
+			if (input.isAutoRepeat) return;
+			switchFocus(contents === button);
 		});
 	}
-	bar.on("render-process-gone", cancel);
-	void bar.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(toolbar)}`).then(() => {
-		if (!win.isDestroyed()) win.show();
+	button.on("render-process-gone", cancel);
+	void button.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(cancelPage)}`).then(() => {
+		if (win.isDestroyed()) return;
+		win.show();
+		auth.focus();
 	}, cancel);
 	return auth;
 }

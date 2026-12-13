@@ -118,7 +118,7 @@ try {
 		await page.locator("#password").fill(realm.password);
 		await page.locator("#kc-login").click();
 	}
-	// 同一模态有工具栏和站点两个 WebContents，Playwright 会把它们都记为页面。
+	// 通过来源区分独立的关闭按钮和认证页，不能依赖 WebContents 的创建顺序。
 	async function loginPage(prefix) {
 		const find = () =>
 			app
@@ -129,12 +129,28 @@ try {
 		return find();
 	}
 	async function cancelControl() {
-		const bar = await loginPage("data:text/html");
-		const button = bar.getByRole("button", { name: /^(取消登录|Cancel sign-in)$/ });
+		const control = await loginPage("data:text/html");
+		const button = control.getByRole("button", { name: /^(取消登录|Cancel sign-in)$/ });
 		await expect(button).toBeVisible();
 		await expect(button).toBeInViewport();
-		assert.equal(await bar.evaluate(() => typeof window.kitDesktop), "undefined");
+		await expect(button.locator("svg")).toBeVisible();
+		await expect(control.locator("body")).toHaveText("");
+		assert.equal(await control.evaluate(() => typeof window.kitDesktop), "undefined");
 		return button;
+	}
+	async function checkLoginLayout(content) {
+		const { auth, close, width, height } = await app.evaluate(({ BrowserWindow }) => {
+			const modal = BrowserWindow.getAllWindows().find((win) => win.isModal());
+			const [auth, close] = modal.contentView.children;
+			const { width, height } = modal.contentView.getBounds();
+			return { auth: auth.getBounds(), close: close.getBounds(), width, height };
+		});
+		assert.deepEqual(auth, { x: 0, y: 0, width, height });
+		assert.ok(close.width >= 36 && close.height >= 36 && close.width === close.height);
+		const gap = width - close.x - close.width;
+		assert.ok(gap >= 0 && gap <= 32 && close.y >= 0 && close.y <= 24);
+		const box = await content.boundingBox();
+		assert.ok(box && (box.x + box.width <= close.x || box.y >= close.y + close.height), "关闭按钮遮挡认证内容");
 	}
 	async function checkCancelled(button) {
 		await expect.poll(() => app.context().pages().length).toBe(1);
@@ -145,18 +161,17 @@ try {
 		);
 	}
 	// CDP 键盘事件可绕开 before-input-event，向当前聚焦的原生 WebContents 发送按键。
-	async function pressNative(key, toolbar = false) {
+	async function pressNative(key, onClose = false) {
 		await app.evaluate(
-			({ BrowserWindow, webContents }, { keyCode, toolbar }) => {
+			({ BrowserWindow, webContents }, { keyCode, onClose }) => {
 				const modal = BrowserWindow.getAllWindows().find((win) => win.isModal());
-				const focused = toolbar ? modal.webContents : modal.contentView.children[0].webContents;
+				const focused = modal.contentView.children[onClose ? 1 : 0].webContents;
 				if (focused !== webContents.getFocusedWebContents()) throw new Error("登录窗口焦点不符");
 				focused.sendInputEvent({ type: "keyDown", keyCode });
-				// Chromium 的原生按钮需要回车字符，单独 keyDown 不会触发表单提交。
-				if (keyCode === "Enter") focused.sendInputEvent({ type: "char", keyCode: "\r" });
+				if (keyCode === "Enter" && !focused.isDestroyed()) focused.sendInputEvent({ type: "char", keyCode: "\r" });
 				if (!focused.isDestroyed()) focused.sendInputEvent({ type: "keyUp", keyCode });
 			},
-			{ keyCode: key, toolbar },
+			{ keyCode: key, onClose },
 		);
 	}
 	async function cancelWhileLoading() {
@@ -216,9 +231,12 @@ try {
 		const login = await loginPage(realm.env.KIT_OIDC_ISSUER);
 		await expect(login.locator("#kc-login")).toBeVisible({ timeout: 15000 });
 		const cancel = await cancelControl();
-		const rect = await cancel.boundingBox();
+		await checkLoginLayout(login.locator("#kc-form-login"));
+		const normal = await cancel.evaluate((button) => getComputedStyle(button).backgroundColor);
+		await cancel.hover();
+		await expect(cancel).not.toHaveCSS("background-color", normal);
 		assert.deepEqual(
-			await app.evaluate(({ BrowserWindow }, bottom) => {
+			await app.evaluate(({ BrowserWindow }) => {
 				const child = BrowserWindow.getAllWindows().find((win) => win.getParentWindow());
 				const parent = child.getParentWindow();
 				const [auth] = child.contentView.children;
@@ -233,10 +251,9 @@ try {
 					child.isModal(),
 					auth.webContents.session === parent.webContents.session,
 					centered,
-					bottom <= auth.getBounds().y,
 				];
-			}, rect.y + rect.height),
-			[2, true, true, true, true],
+			}),
+			[2, true, true, true],
 		);
 		const field = login.locator(realm.mode === "public" ? "#username" : "#password");
 		await field.click();
@@ -249,18 +266,28 @@ try {
 		await expect(cancelled).not.toContainText(/用户名或密码错误|Incorrect username or password/);
 		await enterprise.click();
 		const again = await loginPage(realm.env.KIT_OIDC_ISSUER);
+		if (realm.mode === "public") {
+			const width = await app.evaluate(({ BrowserWindow }) => {
+				const modal = BrowserWindow.getAllWindows().find((win) => win.isModal());
+				modal.setSize(modal.getMinimumSize()[0], 480);
+				return modal.contentView.getBounds().width;
+			});
+			await expect.poll(() => again.evaluate(() => window.innerWidth)).toBe(width);
+			await checkLoginLayout(again.locator("#kc-form-login"));
+		}
 		await again.locator("#password").click();
 		await expect(again.locator("#password")).toBeFocused();
 		const close = await cancelControl();
 		if (realm.mode === "confidential") {
 			await pressNative("F6");
 			await expect(close).toBeFocused();
+			await expect(close).not.toHaveCSS("outline-style", "none");
 			await pressNative("Enter", true);
 		} else await close.click();
 		await checkCancelled(enterprise);
 		assert.equal(await main.evaluate(() => performance.timeOrigin), initialDocument);
 		await expect(main.getByTestId("sidebar-user-trigger")).toHaveCount(0);
-		process.stdout.write("通过 输入框聚焦时 Esc、常驻取消按钮、仅关闭子窗和重新发起登录\n");
+		process.stdout.write("通过 输入框聚焦时 Esc、右上角关闭按钮、仅关闭子窗和重新发起登录\n");
 		if (realm.mode === "public") {
 			// 只压缩本次隔离进程的交接期限，执行生产超时回调后再正常重试。
 			await app.evaluate(() => {
@@ -301,6 +328,7 @@ try {
 		const skip = next.getByRole("button", { name: /^跳过$|^Skip$/ });
 		await skip.waitFor({ timeout: 15000 });
 		await cancelControl();
+		await checkLoginLayout(next.getByRole("dialog"));
 		if (realm.mode === "public") {
 			await next.locator('input[name="username"]').fill(username);
 			await next.locator('input[name="password"]').fill(password);
