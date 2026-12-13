@@ -64,6 +64,7 @@ import UsageView from "../usage/usage-view.vue";
 
 const props = defineProps<{
 	member: MemberView | null;
+	onSecurity?: () => void;
 	client: KitClient;
 	chatProvider: ChatProvider;
 	branding: Branding;
@@ -838,7 +839,7 @@ function stopChat() {
 				</template>
 				<template #footer>
 					<div class="flex shrink-0 items-center gap-1 border-t border-[var(--kit-border-subtle)] px-3 py-2">
-						<MemberAccount :member="member" :on-logout="() => emit('logout')">
+						<MemberAccount :on-security="onSecurity" :member="member" :on-logout="() => emit('logout')">
 							<template #language><LanguageSwitcher /></template>
 						</MemberAccount>
 						<span class="min-w-0 flex-1" />

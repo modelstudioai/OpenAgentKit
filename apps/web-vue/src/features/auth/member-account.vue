@@ -5,6 +5,7 @@ import { useTranslation } from "../../i18n/index.ts";
 
 const props = defineProps<{
 	member: MemberView | null;
+	onSecurity?: () => void;
 	onLogout: () => void | Promise<void>;
 }>();
 const { t } = useTranslation("auth");
@@ -58,6 +59,14 @@ function logout() {
 				<div v-if="$slots.language" class="border-t border-[var(--kit-border-subtle)] pt-2">
 					<slot name="language" />
 				</div>
+				<button
+					v-if="onSecurity"
+					type="button"
+					class="min-h-11 rounded-[var(--kit-radius-sm)] px-2 text-left text-[length:var(--kit-text-label)] hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-[var(--kit-focus)]"
+					@click="open = false; onSecurity()"
+				>
+					{{ t("onboarding.security") }}
+				</button>
 				<button
 					v-if="member"
 					type="button"

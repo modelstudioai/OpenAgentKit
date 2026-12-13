@@ -203,7 +203,12 @@ describe("企业账号首次登录", () => {
 		const correct = { ...bind, password: "Correct!123" };
 		await Promise.all([
 			controller.completeOidcOnboarding(correct),
-			controller.completeOidcOnboarding({ action: "skip" }),
+			controller.completeOidcOnboarding({
+				action: "create",
+				username: "tester",
+				password: "Valid123!",
+				confirm_password: "Valid123!",
+			}),
 		]);
 		expect(writes).toEqual([bind, correct]);
 		expect(controller.getSnapshot()).toMatchObject({ status: "signed-in", member: { member_id: "member_alice" } });
@@ -211,14 +216,19 @@ describe("企业账号首次登录", () => {
 		expect(oidc.clear).not.toHaveBeenCalled();
 	});
 
-	it("跳过绑定响应丢失后通过 me 恢复新成员，不重发创建请求", async () => {
+	it("创建账号响应丢失后通过 me 恢复新成员，不重发创建请求", async () => {
 		const visits: string[] = [];
 		const { controller, expires_at } = onboardingFixture(async (url, init) => {
 			const path = new URL(String(url)).pathname;
 			visits.push(path);
 			if (visits.length === 1) return onboardingRequired();
 			if (path.endsWith("/onboarding")) {
-				expect(JSON.parse(String(init?.body))).toEqual({ action: "skip" });
+				expect(JSON.parse(String(init?.body))).toEqual({
+					action: "create",
+					username: "tester",
+					password: "Valid123!",
+					confirm_password: "Valid123!",
+				});
 				throw new TypeError("response lost");
 			}
 			return json({
@@ -228,7 +238,12 @@ describe("企业账号首次登录", () => {
 			});
 		});
 		await controller.start();
-		await controller.completeOidcOnboarding({ action: "skip" });
+		await controller.completeOidcOnboarding({
+			action: "create",
+			username: "tester",
+			password: "Valid123!",
+			confirm_password: "Valid123!",
+		});
 		expect(visits).toEqual(["/api/kit/auth/me", "/api/kit/auth/oidc/onboarding", "/api/kit/auth/me"]);
 		expect(controller.getSnapshot()).toMatchObject({ status: "signed-in", member: { member_id: "member_new" } });
 	});
@@ -244,10 +259,15 @@ describe("企业账号首次登录", () => {
 		await controller.start();
 		if (end === "logout") await controller.logout();
 		else await vi.advanceTimersByTimeAsync(60_000);
-		await controller.completeOidcOnboarding({ action: "skip" });
+		await controller.completeOidcOnboarding({
+			action: "create",
+			username: "tester",
+			password: "Valid123!",
+			confirm_password: "Valid123!",
+		});
 		expect(controller.getSnapshot()).toMatchObject({ status: "signed-out", client: null });
 		expect(oidc.clear).toHaveBeenCalledOnce();
-		expect(visits).toEqual(end === "logout" ? ["/api/kit/auth/me", "/api/kit/auth/logout"] : ["/api/kit/auth/me"]);
+		expect(visits).toEqual(["/api/kit/auth/me"]);
 	});
 });
 

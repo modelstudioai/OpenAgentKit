@@ -6,6 +6,7 @@ import {
 	type MemberAuthView,
 	type MemberOidcBinding,
 	type MemberOidcOnboardingRequest,
+	MemberOidcOnboardingRequestSchema,
 	type MemberView,
 	OidcSubjectSchema,
 } from "@openagentkit/sdk/protocol";
@@ -13,6 +14,7 @@ import { createRemoteJWKSet, errors, jwtVerify } from "jose";
 import { In, IsNull, LessThanOrEqual } from "typeorm";
 import { z } from "zod";
 import type { OidcConfig, ServerConfig } from "../../config.ts";
+import { KitMemberSessionsEntity } from "../../entity/tables/kit-member-sessions.entity.ts";
 import type { KitAccountType } from "../../entity/tables/kit-members.entity.ts";
 import { KitOidcMemberBindingsEntity } from "../../entity/tables/kit-oidc-member-bindings.entity.ts";
 import { KitOidcTokenRevocationsEntity } from "../../entity/tables/kit-oidc-token-revocations.entity.ts";
@@ -21,7 +23,7 @@ import { identityForMember, oidcAdminSubject, oidcSubjectKey } from "../../utils
 import { KIT_CONFIG } from "../../utils/injection-tokens.ts";
 import { accountVersion, adminPrincipal } from "./account-policy.ts";
 import { AuditService } from "./audit.ts";
-import { MemberAuthService, type SessionTransport } from "./member-auth.ts";
+import { type AuthenticatedMemberSession, MemberAuthService, type SessionTransport } from "./member-auth.ts";
 import { MemberDirectoryService } from "./member-directory.ts";
 
 export interface VerifiedToken {
@@ -44,7 +46,10 @@ const invalidIdToken = () =>
 	});
 const verificationUnavailable = () =>
 	new KitError("provider_error", "暂时无法验证企业登录，请稍后重试", { retryable: true });
-const bindingConflict = () => new KitError("conflict", "成员或 Keycloak 用户已绑定，请先解除原绑定");
+const bindingConflict = () =>
+	new KitError("conflict", "Kit 账号或企业身份已有绑定，无法关联。请使用原账号登录或联系管理员。", {
+		messageKey: "serverErrors.enterpriseAlreadyLinked",
+	});
 const onboardingRequired = () =>
 	new KitError("forbidden", "请先完成企业账号首次登录", {
 		details: { reason: "oidc_onboarding_required" },
@@ -348,13 +353,34 @@ export class OidcAuthService {
 		if (!consumed) throw unauthorized();
 	}
 
-	async exchangeVerified(proof: VerifiedToken, transport: SessionTransport) {
+	private async linkMember(
+		proof: VerifiedToken,
+		transport: SessionTransport,
+		link: AuthenticatedMemberSession,
+		binding: KitOidcMemberBindingsEntity | null,
+	) {
+		if (transport !== "cookie" || !this.config.passwordLogin)
+			throw new KitError("forbidden", "当前部署不允许关联企业账号");
+		if (binding || (await this.byMember(link.member_id, true))) throw bindingConflict();
+		await this.requireSelfServiceOnboarding();
+		const { member } = await this.memberAuth.lockCookie(link);
+		if (!member.has_password || link.login_method !== "password") throw bindingConflict();
+		const linked = await this.insertOnboardingBinding(proof, member);
+		await this.db.write((m) => m.delete(KitMemberSessionsEntity, { token_hash: link.token_hash }));
+		return this.issue(proof, linked, member, transport);
+	}
+
+	async exchangeVerified(proof: VerifiedToken, transport: SessionTransport, link?: AuthenticatedMemberSession) {
 		this.requireEmployeeAccess(proof);
 		return this.db.transaction(async () => {
 			const binding = await this.bySubject(proof.subjectKey, "member", true);
+			if (link) return this.linkMember(proof, transport, link, binding);
 			if (!binding) {
 				await this.requireSelfServiceOnboarding();
-				return null;
+				if (this.config.passwordLogin) return null;
+				const member = await this.members.createOidc(proof.profile, "member");
+				const created = await this.insertOnboardingBinding(proof, member, true);
+				return this.issue(proof, created, member, transport);
 			}
 			return this.issue(proof, binding, await this.grant(proof, binding), transport);
 		});
@@ -414,15 +440,16 @@ export class OidcAuthService {
 		}
 	}
 
-	private async insertOnboardingBinding(proof: VerifiedToken, local: MemberView | undefined, raced: Error) {
-		const member = local ?? (await this.members.createOidc(proof.profile, "member"));
-		const inserted = await this.insertBinding(proof, member.member_id, "member");
-		if (!inserted) throw raced;
+	private async insertOnboardingBinding(proof: VerifiedToken, member: MemberView, created = false) {
+		if (!(await this.insertBinding(proof, member.member_id, "member"))) throw bindingConflict();
 		await this.audit.append({
 			subject: member.member_id,
-			action: local ? "members.oidc.bind" : "members.oidc.provision",
+			action: created ? "members.oidc.provision" : "members.oidc.bind",
 			target: member.member_id,
 		});
+		const binding = await this.bySubject(proof.subjectKey, "member", true);
+		if (binding?.member_id !== member.member_id) throw bindingConflict();
+		return binding;
 	}
 
 	private async finishOnboarding<T>(
@@ -431,30 +458,31 @@ export class OidcAuthService {
 		finish: (member: MemberView, binding: KitOidcMemberBindingsEntity) => Promise<T>,
 	) {
 		this.requireEmployeeAccess(proof);
+		if (!this.config.passwordLogin) throw new KitError("forbidden", "当前部署已关闭员工密码登录");
+		const parsed = MemberOidcOnboardingRequestSchema.safeParse(input);
+		if (!parsed.success) throw new KitError("invalid_request", "首次登录参数无效");
+		const value = parsed.data;
 		const existing = await this.bySubject(proof.subjectKey, "member");
-		if (existing) await this.grant(proof, existing);
-		else await this.requireSelfServiceOnboarding();
-		const credential = input.action === "bind" ? await this.memberAuth.verifyCredentials(input) : undefined;
-		const local = credential?.member;
-		const raced = new Error("OIDC 绑定并发写入");
-		const attempt = (create: boolean) =>
-			this.db.transaction(async () => {
-				await this.assertCurrentProof(proof);
-				if (create) await this.insertOnboardingBinding(proof, local, raced);
-				const binding = await this.bySubject(proof.subjectKey, "member", true);
-				if (!binding) throw bindingConflict();
-				if (credential) await accountVersion(this.db, credential.member.member_id, "member", credential.version, true);
-				const member = await this.grant(proof, binding);
-				if ((local && local.member_id !== member.member_id) || (!local && member.has_password)) throw bindingConflict();
-				return finish(member, binding);
-			});
-		try {
-			return await attempt(!existing);
-		} catch (error) {
-			// 回滚新建成员后读取唯一约束竞争的获胜绑定，避免留下未绑定的成员。
-			if (error !== raced) throw error;
-			return attempt(false);
+		if (existing) {
+			await this.grant(proof, existing);
+			throw bindingConflict();
 		}
+		await this.requireSelfServiceOnboarding();
+		const credential = value.action === "bind" ? await this.memberAuth.verifyCredentials(value) : undefined;
+		const local =
+			value.action === "create"
+				? {
+						username: value.username,
+						passwordHash: await this.memberAuth.newPassword(value.username, value.password, proof.subjectKey),
+					}
+				: undefined;
+		return this.db.transaction(async () => {
+			await this.assertCurrentProof(proof);
+			const member = credential?.member ?? (await this.members.createOidc(proof.profile, "member", local));
+			const binding = await this.insertOnboardingBinding(proof, member, !credential);
+			if (credential) await accountVersion(this.db, member.member_id, "member", credential.version, true);
+			return finish({ ...member, oidc_bound: true }, binding);
+		});
 	}
 
 	async onboard(token: string, input: MemberOidcOnboardingRequest): Promise<MemberAuthView> {

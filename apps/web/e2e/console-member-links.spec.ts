@@ -52,7 +52,10 @@ test("成员管理仅创建 Kit 账号，可直接打开 Keycloak、查看和解
 	const adminLink = page.getByRole("link", { name: oidc.adminUsersUrl, exact: true });
 	await expect(adminLink).toHaveAttribute("href", oidc.adminUsersUrl);
 	await expect(page.getByRole("textbox", { name: /Keycloak|subject/i })).toHaveCount(0);
-	if (mode === "oidc") await expect(page.getByText(/员工首次使用企业账号登录时/)).toBeVisible();
+	if (mode === "oidc")
+		await expect(
+			page.getByText(/员工首次企业登录.*关联.*创建新账号并设置密码.*关闭员工密码登录时自动创建无密码账号/),
+		).toBeVisible();
 	await page.getByRole("textbox", { name: "用户名", exact: true }).fill(username);
 	await page.getByRole("textbox", { name: "显示名", exact: true }).fill(displayName);
 	const created = page.waitForResponse(
@@ -63,7 +66,10 @@ test("成员管理仅创建 Kit 账号，可直接打开 Keycloak、查看和解
 	expect(result.status()).toBe(201);
 	expect(result.request().postDataJSON()).not.toHaveProperty("oidc_binding");
 	await expect(page.getByRole("heading", { name: "用户创建成功" })).toBeVisible();
-	if (mode === "oidc") await expect(page.getByText(/员工首次使用企业账号登录时/)).toBeVisible();
+	if (mode === "oidc")
+		await expect(
+			page.getByText(/员工首次企业登录.*关联.*创建新账号并设置密码.*关闭员工密码登录时自动创建无密码账号/),
+		).toBeVisible();
 	await page.getByRole("button", { name: "返回成员列表", exact: true }).click();
 
 	const row = page.getByRole("row", { name: new RegExp(username) });

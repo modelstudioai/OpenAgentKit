@@ -6,16 +6,24 @@ interface Identity {
 	sessionId: string;
 }
 type Provider = Pick<OidcClientConfig, "issuer" | "clientId">;
+type Pending = Parameters<CookieController["adoptOnboarding"]>[0];
+type Receipt = { transaction: string } & (Identity | { onboarding: Pending });
 interface DesktopBase {
 	version: number;
 	ready(version: number): Promise<number>;
 }
 type Main = DesktopBase & {
 	role: "main";
-	openLogin(provider?: Provider): Promise<(Identity & { transaction: string }) | null>;
+	supportsAccountLink?: boolean;
+	openLogin(provider?: Provider, linkSessionId?: string): Promise<Receipt | null>;
 	confirm(transaction: string, identity: Identity | null): Promise<boolean>;
 };
-type Login = DesktopBase & { role: "login"; complete(identity: Identity): Promise<boolean> };
+type Login = DesktopBase & {
+	role: "login";
+	linkSessionId?: string;
+	onboarding?(pending: Pending): Promise<boolean>;
+	complete(identity: Identity): Promise<boolean>;
+};
 
 declare global {
 	interface Window {
@@ -49,14 +57,25 @@ export function markDesktopLoginPending(pending: boolean) {
 
 const providers = new WeakMap<
 	MemberAuthController,
-	{ provider: Provider; restore: CookieController["restoreCookieSession"] }
+	{
+		provider: Provider;
+		restore: CookieController["restoreCookieSession"];
+		adopt: CookieController["adoptOnboarding"];
+		link?: (id: string) => Promise<void>;
+	}
 >();
 
-export function rememberProvider(controller: CookieController, config?: OidcClientConfig) {
+export function rememberProvider(
+	controller: CookieController,
+	config?: OidcClientConfig,
+	link?: (id: string) => Promise<void>,
+) {
 	if (config)
 		providers.set(controller, {
 			provider: { issuer: config.issuer, clientId: config.clientId },
 			restore: controller.restoreCookieSession,
+			adopt: controller.adoptOnboarding,
+			link,
 		});
 }
 
@@ -79,18 +98,53 @@ async function currentIdentity(controller: MemberAuthController) {
 }
 
 export async function finishLogin(host: Login, controller: MemberAuthController) {
+	const { status, onboarding } = controller.getSnapshot();
+	if (status === "onboarding") {
+		if (!host.onboarding || host.linkSessionId || !onboarding?.state || !onboarding.profile)
+			throw new Error("无法移交首次登录，请同步升级桌面版与服务端");
+		const { state, expires_at, profile, previousSessionId } = onboarding;
+		if (!(await host.onboarding({ state, expires_at, profile, previousSessionId }))) throw new Error("登录窗口已过期");
+		return;
+	}
 	if (!(await host.complete(await currentIdentity(controller)))) throw new Error("登录窗口已过期");
 }
 
+export async function linkEnterpriseAccount(controller: MemberAuthController) {
+	const host = window.kitDesktop;
+	const { member, pending } = controller.getSnapshot();
+	if (pending || !controller.passwordLogin || !member?.has_password || member.oidc_bound !== false)
+		throw new Error("当前无法关联企业账号");
+	const original = await currentIdentity(controller);
+	if (host?.role === "main" && host.supportsAccountLink) {
+		await requestDesktopLogin(host, controller, original);
+		return;
+	}
+	const link = providers.get(controller)?.link;
+	if (host || !link) throw new Error("请同步升级后关联企业账号");
+	await link(original.sessionId);
+}
+
 /** 不使用窗口焦点来判定登录完成。主窗口必须从共享 Cookie 独立恢复，确认后才可挂载工作区。 */
-export async function requestDesktopLogin(host: Main, controller: MemberAuthController) {
+export async function requestDesktopLogin(host: Main, controller: MemberAuthController, original?: Identity) {
 	const enterprise = providers.get(controller);
 	if (!enterprise) throw new Error("当前站点未配置企业登录");
-	const receipt = await host.openLogin(enterprise.provider);
+	const receipt = await (original
+		? host.openLogin(enterprise.provider, original.sessionId)
+		: host.openLogin(enterprise.provider));
 	if (!receipt) return false;
+	if ("onboarding" in receipt) {
+		if (original) throw new Error("关联企业账号时不能创建成员");
+		await enterprise.adopt(receipt.onboarding);
+		return true;
+	}
 	try {
 		await enterprise.restore(receipt.sessionId, async (view) => {
 			if (view.member.member_id !== receipt.memberId) return false;
+			if (
+				original &&
+				(receipt.memberId !== original.memberId || receipt.sessionId === original.sessionId || !view.member.oidc_bound)
+			)
+				return false;
 			return host.confirm(receipt.transaction, { memberId: view.member.member_id, sessionId: view.session_id });
 		});
 	} catch (error) {

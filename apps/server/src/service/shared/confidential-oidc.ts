@@ -11,6 +11,7 @@ import { KIT_CONFIG } from "../../utils/injection-tokens.ts";
 import { oidcClientAuthorization } from "../../utils/oidc-client-authorization.ts";
 import { createRateLimiter } from "../../utils/rate-limit.ts";
 import { AdminSessionService } from "./admin-session.ts";
+import type { AuthenticatedMemberSession } from "./member-auth.ts";
 import { OidcAuthService, type VerifiedToken } from "./oidc-auth.ts";
 
 type LoginPurpose = "member" | "admin";
@@ -67,7 +68,7 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 	) {}
 
 	onModuleInit() {
-		if (this.config.oidc?.clientType !== "confidential") return;
+		if (!this.config.oidc) return;
 		this.cleanupTimer = setInterval(() => {
 			// 清理失败将在下次发起登录或下一次定时扫描时重试。请求路径始终校验 expires_at。
 			void this.pruneFlows().catch(() => {});
@@ -94,9 +95,11 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 	}
 
 	private key(origin: string, cookie: string | undefined, state: string, purpose: LoginPurpose = "member") {
-		const client = this.client(purpose);
+		const client = purpose === "member" ? this.config.oidc : this.client(purpose);
+		if (!client) throw expired();
 		if (!cookie || !tokenFormat.test(cookie) || !tokenFormat.test(state)) throw expired();
 		const parts = [client.issuer, client.clientId, client.audience, origin, cookie, state];
+		if (client.clientType === "public") parts.push("public");
 		if (purpose === "admin") parts.push(purpose, client.groups?.admin ?? "", client.groups!.adminRedirectUri!);
 		return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 	}
@@ -115,10 +118,7 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 		return registered && new URL(redirectUri).origin === origin;
 	}
 
-	async start(origin: string, redirectUri: string, purpose: LoginPurpose = "member") {
-		const client = this.client(purpose);
-		if (!this.registered(origin, redirectUri, purpose))
-			throw new KitError("invalid_request", "企业登录回调地址未登记或与网页来源不一致");
+	private async limitStarts(purpose: LoginPurpose) {
 		const limit = this.starts.take(purpose);
 		if (!limit.ok)
 			throw new KitError("rate_limited", "企业登录请求过于频繁，请稍后重试", {
@@ -126,6 +126,45 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 				details: { retry_after: limit.retryAfterSeconds },
 			});
 		await this.pruneFlows();
+	}
+
+	private onboarding(proof: VerifiedToken) {
+		const expiresAt = new Date(Math.min(Date.now() + onboardingTtl, Date.parse(proof.expiresAt))).toISOString();
+		const { preferredUsername, displayName, email } = proof.profile;
+		return {
+			status: "onboarding" as const,
+			expiresAt,
+			profile: { subject: proof.subject, preferred_username: preferredUsername, display_name: displayName, email },
+		};
+	}
+
+	async exchangePublic(origin: string, token: string, link?: AuthenticatedMemberSession) {
+		if (this.config.oidc?.clientType !== "public") throw expired();
+		const proof = await this.oidc.requireToken(token);
+		await this.oidc.pruneSessions();
+		const session = await this.oidc.exchangeVerified(proof, "cookie", link);
+		if (session) return { status: "authenticated" as const, session };
+		await this.limitStarts("member");
+		const state = random(),
+			flowCookie = random();
+		const pending = this.onboarding(proof);
+		await this.db.write((m) =>
+			m.insert(KitOidcLoginFlowsEntity, {
+				flow_hash: this.key(origin, flowCookie, state),
+				redirect_uri: origin,
+				stage: "onboarding",
+				proof_json: JSON.stringify(proof),
+				expires_at: pending.expiresAt,
+			}),
+		);
+		return { ...pending, state, flowCookie };
+	}
+
+	async start(origin: string, redirectUri: string, purpose: LoginPurpose = "member") {
+		const client = this.client(purpose);
+		if (!this.registered(origin, redirectUri, purpose))
+			throw new KitError("invalid_request", "企业登录回调地址未登记或与网页来源不一致");
+		await this.limitStarts(purpose);
 		const state = random();
 		const flowCookie = random();
 		const seed = random();
@@ -250,11 +289,11 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 		};
 	}
 
-	complete(origin: string, cookie: string | undefined, input: OidcCallback) {
+	complete(origin: string, cookie: string | undefined, input: OidcCallback, link?: AuthenticatedMemberSession) {
 		return this.exchange(origin, cookie, input, "member", async (key, proof, refresh) => {
 			await this.oidc.pruneSessions();
 			try {
-				return await this.accept(key, proof);
+				return await this.accept(key, proof, link);
 			} catch (error) {
 				if (
 					!refresh ||
@@ -266,7 +305,7 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 				await delay(1000);
 				const next = await this.tokenRequest({ grant_type: "refresh_token", refresh_token: refresh });
 				if (next.proof.subjectKey !== proof.subjectKey || next.proof.sessionId !== proof.sessionId) throw expired();
-				return this.accept(key, { ...next.proof, profile: proof.profile });
+				return this.accept(key, { ...next.proof, profile: proof.profile }, link);
 			}
 		});
 	}
@@ -351,17 +390,17 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 		if (!flow) throw expired();
 	}
 
-	private async accept(key: string, proof: VerifiedToken) {
+	private async accept(key: string, proof: VerifiedToken, link?: AuthenticatedMemberSession) {
 		return this.db.transaction(async () => {
 			const now = Date.now();
 			await this.requireExchanging(key, now);
 			if (Date.parse(proof.expiresAt) <= now) throw expired();
-			const session = await this.oidc.exchangeVerified(proof, "cookie");
+			const session = await this.oidc.exchangeVerified(proof, "cookie", link);
 			if (session) {
 				await this.db.write((manager) => manager.delete(KitOidcLoginFlowsEntity, { flow_hash: key }));
 				return { status: "authenticated" as const, session };
 			}
-			const expiresAt = new Date(Math.min(now + onboardingTtl, Date.parse(proof.expiresAt))).toISOString();
+			const pending = this.onboarding(proof);
 			await this.db.write((manager) =>
 				manager.update(
 					KitOidcLoginFlowsEntity,
@@ -369,11 +408,11 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 					{
 						stage: "onboarding",
 						proof_json: JSON.stringify(proof),
-						expires_at: expiresAt,
+						expires_at: pending.expiresAt,
 					},
 				),
 			);
-			return { status: "onboarding" as const, expiresAt };
+			return pending;
 		});
 	}
 
@@ -385,7 +424,13 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 			expires_at: MoreThan(new Date().toISOString()),
 		});
 		const flow = await this.db.read((manager) => manager.findOneBy(KitOidcLoginFlowsEntity, pending()));
-		if (!flow?.proof_json || !this.registered(origin, flow.redirect_uri)) throw expired();
+		if (
+			!flow?.proof_json ||
+			(this.config.oidc?.clientType === "public"
+				? flow.redirect_uri !== origin
+				: !this.registered(origin, flow.redirect_uri))
+		)
+			throw expired();
 		const proof: VerifiedToken = JSON.parse(flow.proof_json);
 		return this.oidc.onboardWithCookie(proof, input, async () => {
 			const deleted = await this.db.write((manager) => manager.delete(KitOidcLoginFlowsEntity, pending()));
@@ -394,7 +439,7 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 	}
 
 	async cancel(origin: string, cookie: string | undefined, state: string, purpose: LoginPurpose = "member") {
-		this.client(purpose);
+		if (purpose === "admin") this.client(purpose);
 		if (!cookie) return;
 		const key = this.key(origin, cookie, state, purpose);
 		await this.db.write((manager) => manager.delete(KitOidcLoginFlowsEntity, { flow_hash: key }));

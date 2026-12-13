@@ -52,7 +52,7 @@ async function fixture(driver: Backend = "sqlite") {
 	if (otherStore !== store) cleanup.push(otherStore.close);
 	const directory = new MemberDirectoryService(otherStore);
 	const audit = new AuditService(otherStore);
-	const other = new MemberAuthService(directory, otherStore, audit);
+	const other = new MemberAuthService(directory, otherStore, audit, config);
 	const otherOidc = new OidcAuthService(config, otherStore, directory, audit, other);
 	return {
 		store,

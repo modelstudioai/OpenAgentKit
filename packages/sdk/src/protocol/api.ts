@@ -243,9 +243,57 @@ export const MemberLoginRequestSchema = z.object({
 });
 export type MemberLoginRequest = z.infer<typeof MemberLoginRequestSchema>;
 
+export const MemberPasswordSchema = z
+	.string()
+	.min(8, "密码须为 8–32 个字符")
+	.max(32, "密码须为 8–32 个字符")
+	.regex(/^[!-~]+$/, "密码仅支持非空格的 ASCII 字符")
+	.regex(/[a-z]/, "密码须包含小写字母")
+	.regex(/[A-Z]/, "密码须包含大写字母")
+	.regex(/[0-9]/, "密码须包含数字")
+	.regex(/[^a-zA-Z0-9]/, "密码须包含特殊字符")
+	.describe("8–32 位非空格 ASCII 字符，须包含大小写字母、数字和特殊字符；不能包含用户名（不区分大小写）");
+
+export const MemberUsernameSchema = z
+	.string()
+	.trim()
+	.min(3, "用户名须为 3–32 个字符")
+	.max(32, "用户名须为 3–32 个字符")
+	.regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/, "用户名须以字母或数字开头，仅含字母、数字、下划线、点和连字符")
+	.toLowerCase();
+export const MemberOidcProfileSchema = z.object({
+	subject: z.string().min(1),
+	preferred_username: z.string().optional(),
+	display_name: z.string().optional(),
+	email: z.string().optional(),
+});
+export type MemberOidcProfile = z.infer<typeof MemberOidcProfileSchema>;
+const newPassword = { password: MemberPasswordSchema, confirm_password: z.string().max(32) };
+function validatePassword(
+	input: { username?: string; password: string; confirm_password: string },
+	ctx: z.RefinementCtx,
+) {
+	if (input.password !== input.confirm_password)
+		ctx.addIssue({ code: "custom", path: ["confirm_password"], message: "两次输入的密码不一致" });
+	if (input.username && input.password.toLowerCase().includes(input.username))
+		ctx.addIssue({ code: "custom", path: ["password"], message: "密码不能包含用户名（不区分大小写）" });
+}
+export const MemberPasswordUpdateRequestSchema = z
+	.discriminatedUnion("action", [
+		z.strictObject({ action: z.literal("set"), username: MemberUsernameSchema, ...newPassword }),
+		z.strictObject({
+			action: z.literal("change"),
+			current_password: MemberLoginRequestSchema.shape.password,
+			...newPassword,
+		}),
+	])
+	.superRefine(validatePassword);
+export type MemberPasswordUpdateRequest = z.infer<typeof MemberPasswordUpdateRequestSchema>;
 export const MemberOidcOnboardingRequestSchema = z.discriminatedUnion("action", [
 	MemberLoginRequestSchema.extend({ action: z.literal("bind") }).strict(),
-	z.strictObject({ action: z.literal("skip") }),
+	z
+		.strictObject({ action: z.literal("create"), username: MemberUsernameSchema, ...newPassword })
+		.superRefine(validatePassword),
 ]);
 export type MemberOidcOnboardingRequest = z.infer<typeof MemberOidcOnboardingRequestSchema>;
 
@@ -290,48 +338,38 @@ export const OidcStartViewSchema = z.object({
 });
 export type OidcStartView = z.infer<typeof OidcStartViewSchema>;
 
+export const OidcExchangeRequestSchema = z.strictObject({ link_session_id: z.string().min(1).max(256).optional() });
+export type OidcExchangeRequest = z.infer<typeof OidcExchangeRequestSchema>;
 export const OidcCompleteRequestSchema = OidcStartRequestSchema.extend({
+	...OidcExchangeRequestSchema.shape,
 	state: oidcState,
 	code: z.string().min(1).max(4096),
 });
 export type OidcCompleteRequest = z.infer<typeof OidcCompleteRequestSchema>;
 export const OidcCompleteViewSchema = z.discriminatedUnion("status", [
 	z.object({ status: z.literal("authenticated"), session: CookieMemberAuthViewSchema }),
-	z.object({ status: z.literal("onboarding"), expires_at: z.iso.datetime() }),
+	z.object({
+		status: z.literal("onboarding"),
+		profile: MemberOidcProfileSchema.optional(),
+		expires_at: z.iso.datetime(),
+	}),
 ]);
 export type OidcCompleteView = z.infer<typeof OidcCompleteViewSchema>;
 
 /** 机密模式同时核对标签页 state 与浏览器的临时 HttpOnly Cookie。 */
 export const ConfidentialOidcOnboardingRequestSchema = z.discriminatedUnion("action", [
 	MemberOidcOnboardingRequestSchema.options[0].extend({ state: oidcState }),
-	MemberOidcOnboardingRequestSchema.options[1].extend({ state: oidcState }),
+	MemberOidcOnboardingRequestSchema.options[1].safeExtend({ state: oidcState }),
 ]);
 export type ConfidentialOidcOnboardingRequest = z.infer<typeof ConfidentialOidcOnboardingRequestSchema>;
 
 const memberFields = {
-	username: z
-		.string()
-		.trim()
-		.min(3, "用户名须为 3–32 个字符")
-		.max(32, "用户名须为 3–32 个字符")
-		.regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/, "用户名须以字母或数字开头，仅含字母、数字、下划线、点和连字符")
-		.toLowerCase(),
+	username: MemberUsernameSchema,
 	display_name: z.string().trim().min(1, "请输入显示名称").max(32, "显示名称最多 32 个字符"),
 	email: z.string().trim().max(254, "邮箱最多 254 个字符").email("请输入有效的邮箱地址").optional(),
 	auth_type: z.literal("local").optional(),
 	oidc_binding: MemberOidcBindingInputSchema.optional(),
 };
-
-export const MemberPasswordSchema = z
-	.string()
-	.min(8, "密码须为 8–32 个字符")
-	.max(32, "密码须为 8–32 个字符")
-	.regex(/^[!-~]+$/, "密码仅支持非空格的 ASCII 字符")
-	.regex(/[a-z]/, "密码须包含小写字母")
-	.regex(/[A-Z]/, "密码须包含大写字母")
-	.regex(/[0-9]/, "密码须包含数字")
-	.regex(/[^a-zA-Z0-9]/, "密码须包含特殊字符")
-	.describe("8–32 位非空格 ASCII 字符，须包含大小写字母、数字和特殊字符；不能包含用户名（不区分大小写）");
 
 export const CreateMemberRequestSchema = z
 	.discriminatedUnion("password_mode", [

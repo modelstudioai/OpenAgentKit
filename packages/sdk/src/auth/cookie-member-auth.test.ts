@@ -21,7 +21,7 @@ function view(name: string): CookieMemberAuthView {
 		},
 	};
 }
-function rejected(status: number, details?: { reason: string }) {
+function rejected(status: number, details?: { reason: string; [key: string]: unknown }) {
 	return Response.json(
 		{ error: { message: "denied", code: status === 403 ? "forbidden" : "unauthorized", details } },
 		{ status },
@@ -300,7 +300,12 @@ describe("浏览器 Kit Cookie 会话", () => {
 		await controller.start();
 		expect(controller.getSnapshot()).toMatchObject({ status: "onboarding", client: null });
 		expect(onboardingPending.every((pending) => !pending)).toBe(true);
-		const completion = controller.completeOidcOnboarding({ action: "skip" });
+		const completion = controller.completeOidcOnboarding({
+			action: "create",
+			username: "tester",
+			password: "Valid123!",
+			confirm_password: "Valid123!",
+		});
 		expect(controller.getSnapshot().pending).toBe(true);
 		await completion;
 		expect(posts).toEqual(["exchange", "onboarding", "exchange"]);
@@ -340,4 +345,179 @@ it("原生 SDK 将企业凭据兑换为 Kit Bearer，所有业务请求只用 Ki
 		["agents", "Bearer kit_member_issued"],
 		["logout", "Bearer kit_member_issued"],
 	]);
+});
+
+describe("员工凭据和首次登录", () => {
+	const profile = { subject: "idp-a", display_name: "Alice" };
+	const pending = { profile, state: "state-a", expires_at: view("alice").expires_at };
+	const oidc = {
+		restore: async () => ({ access_token: "kc-proof", expires_at: pending.expires_at }),
+		login: vi.fn(),
+		refresh: vi.fn(),
+		clear: vi.fn(),
+	};
+	const password = { password: "Valid123!", confirm_password: "Valid123!" };
+	it("公开模式只将允许字段移交给主窗，主窗复核前没有业务客户端", async () => {
+		const { controller: popup } = fixture(
+			async (url, init) => {
+				if (String(url).endsWith("/me")) return rejected(401);
+				expect(init?.body).toBeUndefined();
+				return rejected(403, {
+					reason: "oidc_onboarding_required",
+					...pending,
+					profile: { ...profile, access_token: "secret" },
+				});
+			},
+			{ mode: "oidc", oidc },
+		);
+		await popup.start();
+		expect(popup.getSnapshot().onboarding).toEqual(pending);
+		popup.dispose();
+		let issued = false;
+		const { controller, events } = fixture(
+			async (url, init) => {
+				if (String(url).endsWith("/me")) return issued ? json(view("alice")) : rejected(401);
+				expect(new Headers(init?.headers).has("authorization")).toBe(false);
+				expect(JSON.parse(String(init?.body))).toEqual({
+					state: pending.state,
+					action: "create",
+					username: "alice",
+					...password,
+				});
+				issued = true;
+				return json(view("alice"));
+			},
+			{ restoreExistingCookie: false },
+		);
+		await controller.start();
+		await controller.adoptOnboarding(pending);
+		events().synchronize();
+		await controller.retry();
+		expect(controller.getSnapshot()).toMatchObject({ status: "onboarding", client: null, onboarding: pending });
+		await controller.completeOidcOnboarding({ action: "create", username: "alice", ...password });
+		expect(controller.getSnapshot().status).toBe("signed-in");
+		expect(controller.getSnapshot().onboarding).toBeUndefined();
+	});
+	it("移交后仅允许回调时的原 Cookie，换号后不发送创建请求", async () => {
+		const previousSessionId = view("alice").session_id;
+		const fetchImpl = vi.fn(async () => json(view("bob")));
+		const { controller } = fixture(fetchImpl, { restoreExistingCookie: false });
+		await controller.adoptOnboarding({ ...pending, previousSessionId });
+		expect(controller.getSnapshot().onboarding?.previousSessionId).toBe(previousSessionId);
+		await expect(
+			controller.completeOidcOnboarding({ action: "create", username: "tester", ...password }),
+		).rejects.toThrow("账号已切换");
+		expect(fetchImpl).toHaveBeenCalledTimes(1);
+		expect(controller.getSnapshot().client).toBeNull();
+	});
+	it("密码更新超时后只读 Cookie 复核轮换结果，不重放密码", async () => {
+		const original = view("alice");
+		const next = { ...original, session_id: "rotated", member: { ...original.member, has_password: true } };
+		let writes = 0;
+		const { controller } = fixture(async (url) => {
+			if (String(url).endsWith("/me")) return json(writes ? next : original);
+			writes++;
+			throw new DOMException("timeout", "TimeoutError");
+		});
+		await controller.start();
+		await controller.updatePassword({ action: "set", username: "alice", ...password });
+		expect(writes).toBe(1);
+		expect(controller.getSnapshot().member?.has_password).toBe(true);
+	});
+	it("取消只关闭当前交易，过期后不能重新移交", async () => {
+		const calls: string[] = [];
+		const { controller } = fixture(async (url, init) => {
+			calls.push(String(url).split("/").at(-1)!);
+			expect(JSON.parse(String(init?.body))).toEqual({ state: pending.state });
+			return new Response(null, { status: 204 });
+		});
+		await controller.adoptOnboarding(pending);
+		await controller.logout();
+		expect(calls).toEqual(["cancel"]);
+		await expect(controller.adoptOnboarding({ ...pending, expires_at: new Date(0).toISOString() })).rejects.toThrow();
+	});
+	it.each(["public", "confidential"])("主动关联 %s 发送原会话 ID 并拒绝接收其他员工", async (mode) => {
+		const current = view("alice");
+		const other = view("bob");
+		other.member.oidc_bound = true;
+		let links = 0;
+		const { controller } = fixture(
+			async (url, init) => {
+				if (String(url).endsWith("/me")) return json(current);
+				expect(JSON.parse(String(init?.body)).link_session_id).toBe(current.session_id);
+				links++;
+				return json(mode === "public" ? other : { status: "authenticated", session: other });
+			},
+			{
+				mode: "oidc",
+				linkSessionId: current.session_id,
+				...(mode === "public"
+					? { oidc }
+					: {
+							confidentialOidc: {
+								restore: () => ({
+									kind: "code" as const,
+									code: "code",
+									state: "state",
+									previousSessionId: current.session_id,
+								}),
+								redirectUri: "https://web.example/",
+								clear: vi.fn(),
+								savePending: vi.fn(),
+								redirect: vi.fn(),
+							},
+						}),
+			},
+		);
+		await controller.start();
+		expect(links).toBe(1);
+		expect(controller.getSnapshot()).toMatchObject({
+			status: "signed-in",
+			member: current.member,
+			error: expect.any(String),
+		});
+	});
+	it("桌面关联子窗无回调时不接管旧 Cookie，回调失败也不触发移交", async () => {
+		const current = view("alice");
+		for (const returned of [false, true]) {
+			const fetchImpl = vi.fn(async (url: RequestInfo | URL) =>
+				String(url).endsWith("/me") ? json(current) : rejected(403),
+			);
+			const { controller } = fixture(fetchImpl, {
+				mode: "oidc",
+				restoreExistingCookie: false,
+				linkSessionId: current.session_id,
+				oidc: returned ? oidc : { ...oidc, restore: async () => null },
+			});
+			const states: string[] = [];
+			controller.subscribe(() => states.push(controller.getSnapshot().status));
+			await controller.start();
+			expect(states).not.toContain("signed-in");
+			expect(controller.getSnapshot().status).toBe("signed-out");
+			if (returned) expect(controller.getSnapshot().error).toBeTruthy();
+			else expect(fetchImpl).not.toHaveBeenCalled();
+		}
+	});
+	it("密码错误不泄露凭据，成功后轮换会话且旧客户端失效", async () => {
+		const current = view("alice");
+		const next = { ...current, session_id: "new", member: { ...current.member, has_password: true } };
+		let writes = 0;
+		const { controller } = fixture(async (url, init) => {
+			if (String(url).endsWith("/me")) return json(writes === 2 ? next : current);
+			expect(String(url)).toMatch(/auth\/password$/);
+			expect(new Headers(init?.headers).get("x-kit-session-id")).toBe(current.session_id);
+			if (++writes === 1) return rejected(401, { reason: "invalid", password: password.password });
+			return json(next);
+		});
+		await controller.start();
+		const old = controller.getSnapshot().client!;
+		const request = { action: "change" as const, current_password: "old", ...password };
+		await expect(controller.updatePassword(request)).rejects.toThrow();
+		expect(JSON.stringify(controller.getSnapshot())).not.toContain(password.password);
+		expect(controller.getSnapshot().client).toBe(old);
+		await controller.updatePassword(request);
+		expect(controller.getSnapshot().member?.has_password).toBe(true);
+		await expect(old.agents()).rejects.toThrow();
+		expect(writes).toBe(2);
+	});
 });

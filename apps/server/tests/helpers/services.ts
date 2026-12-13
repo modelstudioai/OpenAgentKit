@@ -88,7 +88,7 @@ export function createKitServices(
 	const access = new AgentAccessService(database, config);
 	const catalog = new CatalogService(database, access);
 	const memberDirectory = new MemberDirectoryService(database);
-	const memberAuth = new MemberAuthService(memberDirectory, database, audit);
+	const memberAuth = new MemberAuthService(memberDirectory, database, audit, config);
 	const oidcAuthService = new OidcAuthService(config, database, memberDirectory, audit, memberAuth);
 	const sessionIndex = new SessionIndexService(database, access);
 	const operations = new OperationService(database);

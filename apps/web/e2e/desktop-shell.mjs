@@ -65,9 +65,12 @@ try {
 			body: JSON.stringify({ username, display_name: username, password_mode: "auto", auth_type: "local" }),
 		});
 		assert.equal(created.status, 201);
-		return { username, password: (await created.json()).data.initial_password };
+		const data = (await created.json()).data;
+		return { username, password: data.initial_password, memberId: data.member.member_id };
 	}
-	const { username, password } = await createMember();
+	const original = await createMember();
+	const { username, password } = original;
+	let credentials = original;
 	const launch = () =>
 		_electron.launch({
 			executablePath: electron,
@@ -325,29 +328,58 @@ try {
 		assert.equal(await next.evaluate(() => typeof window.kitDesktop), "undefined");
 		assert.equal(await next.evaluate(() => typeof window.__OPENAGENTPACK_KIT__), "undefined");
 		await authorize(next);
-		const skip = next.getByRole("button", { name: /^跳过$|^Skip$/ });
-		await skip.waitFor({ timeout: 15000 });
-		await cancelControl();
-		await checkLoginLayout(next.getByRole("dialog"));
-		if (realm.mode === "public") {
-			await next.locator('input[name="username"]').fill(username);
-			await next.locator('input[name="password"]').fill(password);
-			await next.locator('button[type="submit"]').click();
-		} else if (realm.mode === "confidential") {
-			// 模拟服务端已签发 Cookie，主窗第一次复核时网络中断。焦点和刷新都不能替代交接。
-			const memberId = async (page) => {
-				const response = await page.waitForResponse(
-					(r) => r.status() === 200 && new URL(r.url()).pathname === "/api/kit/auth/me",
-				);
-				return (await response.json()).data.member.member_id;
-			};
-			const first = memberId(next);
-			await main.route("**/api/kit/auth/me", (route) => route.abort("failed"), { times: 1 });
-			await skip.click();
-			const createdId = await first;
-			assert.ok(createdId);
-			await expect(enterprise).toBeEnabled({ timeout: 12000 });
+		const dialog = main.getByRole("dialog");
+		if (realm.mode !== "par") {
+			await expect(dialog).toBeVisible({ timeout: 15000 });
 			await expect.poll(() => app.windows().length).toBe(1);
+			await expect(dialog).toContainText(realm.username);
+			await expect(dialog.getByRole("button", { name: /^(跳过|Skip)$/ })).toHaveCount(0);
+			assert.ok(!seen.some(([, path]) => path.endsWith("/oidc/onboarding")));
+			await dialog.getByRole("button", { name: /^(取消|Cancel)$/ }).click();
+			await expect(enterprise).toBeEnabled();
+			await enterprise.click();
+			await authorize(await loginPage(realm.env.KIT_OIDC_ISSUER));
+			await expect(dialog).toBeVisible({ timeout: 15000 });
+			await expect.poll(() => app.windows().length).toBe(1);
+			process.stdout.write("通过 子窗移交主窗、首次未选不建号、取消并重新授权\n");
+		}
+		if (realm.mode === "public") {
+			await dialog.getByRole("button", { name: /关联已有账号|Link an existing account/ }).click();
+			await dialog.locator('input[name="username"]').fill(username);
+			await dialog.locator('input[name="password"]').fill(password);
+			await dialog.locator('button[type="submit"]').click();
+		} else if (realm.mode === "confidential") {
+			await dialog.getByRole("button", { name: /创建新账号|Create a new account/ }).click();
+			const account = dialog.locator('input[name="username"]');
+			await expect(account).toHaveValue(realm.username);
+			const secret = `Pw!${randomUUID().slice(0, 12)}9`;
+			async function create(name) {
+				await account.fill(name);
+				await dialog.locator('input[name="password"]').fill(secret);
+				await dialog.locator('input[name="confirm_password"]').fill(secret);
+				const created = main.waitForResponse("**/api/kit/auth/oidc/onboarding");
+				await dialog.locator('button[type="submit"]').click();
+				return await created;
+			}
+			assert.equal((await create(username)).status(), 409);
+			await expect(dialog.getByRole("alert")).toContainText(/关联已有账号|Link an existing account/);
+			const created = await create("shell-new");
+			assert.ok(created.ok());
+			const createdId = (await created.json()).data.member.member_id;
+			assert.ok(createdId);
+			credentials = { username: "shell-new", password: secret, memberId: createdId };
+			await expect(main.getByTestId("sidebar-new-chat")).toBeVisible();
+			// 已绑定员工重登，主窗第一次复核时网络中断。焦点和刷新都不能替代交接。
+			const logout = main.waitForResponse("**/api/kit/auth/logout");
+			await main.getByTestId("sidebar-user-trigger").hover();
+			await main.getByRole("menuitem", { name: /退出登录|Sign out/ }).click();
+			await logout;
+			seen.length = 0;
+			await enterprise.click();
+			await main.route("**/api/kit/auth/me", (route) => route.abort("failed"), { times: 1 });
+			await authorize(await loginPage(realm.env.KIT_OIDC_ISSUER));
+			await expect.poll(() => app.windows().length).toBe(1);
+			await expect(enterprise).toBeEnabled({ timeout: 12000 });
 			await main.evaluate(() => window.dispatchEvent(new Event("focus")));
 			await main.reload();
 			await expect(enterprise).toBeEnabled();
@@ -355,11 +387,13 @@ try {
 			seen.length = 0;
 			initialDocument = await main.evaluate(() => performance.timeOrigin);
 			await enterprise.click();
-			const recovered = memberId(main);
+			const recovered = main.waitForResponse(
+				(r) => r.status() === 200 && new URL(r.url()).pathname === "/api/kit/auth/me",
+			);
 			await authorize(await loginPage(realm.env.KIT_OIDC_ISSUER));
-			assert.equal(await recovered, createdId);
-			process.stdout.write("通过 交接断网后刷新仍需显式重新登录\n");
-		} else await skip.click();
+			assert.equal((await (await recovered).json()).data.member.member_id, createdId);
+			process.stdout.write("通过 重名拒绝、创建、交接断网后刷新仍需显式重新登录\n");
+		}
 	} else {
 		await main.locator("#login-password").fill(password);
 		await main.locator("#login-password").press("Enter");
@@ -374,7 +408,8 @@ try {
 	const ok = (role) =>
 		seen.findIndex(([w, path, status]) => w === role && path === "/api/kit/auth/me" && status === 200);
 	assert.ok(ok("main") >= 0);
-	if (realm) assert.ok(ok("login") >= 0 && ok("main") > ok("login"));
+	if (realm && realm.mode !== "public") assert.ok(ok("login") >= 0 && ok("main") > ok("login"));
+	if (realm?.mode === "par") assert.ok(!seen.some(([, path]) => path.endsWith("/oidc/onboarding")));
 	assert.equal(await main.evaluate(() => performance.timeOrigin), initialDocument);
 	assert.ok(!seen.some(([w, path]) => w === "login" && path.startsWith("/api/kit/") && !path.includes("/auth/")));
 	const saved = await app.evaluate(async ({ BrowserWindow }) => {
@@ -394,6 +429,20 @@ try {
 	await expect(restored.getByTestId("sidebar-user-trigger")).toBeVisible({ timeout: 10000 });
 	assert.equal(app.windows().length, 1);
 	process.stdout.write("通过 重启恢复原分区会话\n");
+	if (realm && realm.mode !== "par") {
+		const currentId = () =>
+			restored.evaluate(async () => {
+				const r = await fetch("/api/kit/auth/me", { headers: { "X-Kit-Session": "cookie" } });
+				return (await r.json()).data.member.member_id;
+			});
+		assert.equal(await currentId(), credentials.memberId);
+		await restored.getByTestId("sidebar-user-trigger").hover();
+		await restored.getByRole("menuitem", { name: /退出登录|Sign out/ }).click();
+		await passwordLogin(restored, credentials.username, credentials.password);
+		await expect(restored.getByTestId("sidebar-user-trigger")).toBeVisible();
+		assert.equal(await currentId(), credentials.memberId);
+		process.stdout.write("通过 企业登录与密码登录返回同一成员 ID\n");
+	}
 	async function lockWorkspace() {
 		await app.evaluate(async ({ BrowserWindow }) => {
 			await BrowserWindow.getAllWindows()[0].webContents.session.clearStorageData({ storages: ["cookies"] });

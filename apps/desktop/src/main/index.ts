@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, type IpcMainInvokeEvent, ipcMain, session, shell } from "electron";
-import { LoginHandoff } from "./handoff.ts";
+import { LoginHandoff, linkId } from "./handoff.ts";
 import { attachLoginView } from "./login-view.ts";
 import {
 	decidePreviewNavigation,
@@ -46,7 +46,7 @@ function clearWatch(win: BrowserWindow) {
 	clearTimeout(watchdog.get(win));
 	watchdog.delete(win);
 }
-function createWindow(role: WindowRole, transaction?: string, provider?: EnterpriseLogin) {
+function createWindow(role: WindowRole, handoff?: LoginHandoff, provider?: EnterpriseLogin) {
 	const login = role === "login";
 	const allowLogin = loginPolicy(site, provider, development);
 	const webPreferences = {
@@ -60,7 +60,8 @@ function createWindow(role: WindowRole, transaction?: string, provider?: Enterpr
 			`--kit-origin=${origin}`,
 			`--kit-role=${role}`,
 			`--kit-api=${(development && __KIT_DESKTOP_DEV_API__) || origin}`,
-			`--kit-transaction=${transaction ?? ""}`,
+			`--kit-transaction=${handoff?.transaction ?? ""}`,
+			`--kit-link-session=${handoff?.linkSessionId ?? ""}`,
 		],
 	};
 	const win = new BrowserWindow({
@@ -209,18 +210,25 @@ ipcMain.handle("kit:ready", (event, version) => {
 	win.show();
 	return 2;
 });
-ipcMain.handle("kit:login", (event, config) => {
+ipcMain.handle("kit:login", (event, config, sessionId) => {
 	trusted(event, main);
 	if (current) {
 		current.win.focus();
-		return current.handoff.result;
+		throw new Error("已有企业登录正在进行");
 	}
 	const provider = parseEnterprise(config, development);
 	if (!provider) throw new Error("当前站点未配置企业登录");
-	const handoff = new LoginHandoff(randomUUID());
-	const { win, contents } = createWindow("login", handoff.transaction, provider);
+	const handoff = new LoginHandoff(randomUUID(), linkId(sessionId));
+	const { win, contents } = createWindow("login", handoff, provider);
 	current = { win, contents, handoff, timer: setTimeout(cancelLogin, 10 * 60 * 1000) };
 	return handoff.result;
+});
+ipcMain.handle("kit:onboarding", (event, id, pending) => {
+	trusted(event, current?.win);
+	if (!current || id !== current.handoff.transaction) return false;
+	current.handoff.transfer(pending);
+	cancelLogin();
+	return true;
 });
 ipcMain.handle("kit:complete", (event, id, receipt) => {
 	trusted(event, current?.win);

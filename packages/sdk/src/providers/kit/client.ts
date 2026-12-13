@@ -11,6 +11,7 @@ type HttpMethods = Omit<
 	LegacyKitClient,
 	"transport" | "auth" | "listEvents" | "stream" | "fileDownloadUrl" | "sessionDirectory"
 > & {
+	"auth.updatePassword": LegacyKitClient["auth"]["updatePassword"];
 	"auth.login": LegacyKitClient["auth"]["login"];
 	"auth.loginWithCookie": LegacyKitClient["auth"]["loginWithCookie"];
 	"auth.exchangeOidc": LegacyKitClient["auth"]["exchangeOidc"];
@@ -38,6 +39,7 @@ export interface ExplicitKitClientOptions {
 export type KitClientOptions = LegacyKitClientOptions | ExplicitKitClientOptions;
 type OptionalAuthOperations =
 	| "completeOidcOnboarding"
+	| "updatePassword"
 	| "loginWithCookie"
 	| "exchangeOidc"
 	| "exchangeOidcWithCookie"
@@ -141,6 +143,7 @@ export function createKitClient(options: KitClientOptions): KitClient {
 		auth: {
 			loginWithCookie: (...args) => invoke("auth.loginWithCookie", args, args[1]),
 			exchangeOidc: (...args) => invoke("auth.exchangeOidc", args, args[1]),
+			updatePassword: (...args) => invoke("auth.updatePassword", args, args[1]),
 			exchangeOidcWithCookie: (...args) => invoke("auth.exchangeOidcWithCookie", args, args[1]),
 			startOidc: (...args) => invoke("auth.startOidc", args, args[1]),
 			completeOidc: (...args) => invoke("auth.completeOidc", args, args[1]),

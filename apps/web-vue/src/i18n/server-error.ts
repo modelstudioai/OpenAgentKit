@@ -39,6 +39,11 @@ export function resolveServerErrorMessage(error: unknown): string | undefined {
 	if (language?.toLowerCase().startsWith("zh")) return undefined;
 	if (error.messageKey === "serverErrors.memberNotBound") return i18n.t("serverErrors.memberNotBound");
 	if (error.messageKey === "serverErrors.invalidCredentials") return i18n.t("serverErrors.invalidCredentials");
+	if (error.messageKey === "serverErrors.usernameTaken") return i18n.t("serverErrors.usernameTaken");
+	if (error.messageKey === "serverErrors.enterpriseAlreadyLinked")
+		return i18n.t("serverErrors.enterpriseAlreadyLinked");
+	if (error.messageKey === "serverErrors.onboardingUsernameTaken")
+		return i18n.t("serverErrors.onboardingUsernameTaken");
 	if (error.messageKey === "serverErrors.cookieSessionUnconfirmed")
 		return i18n.t("serverErrors.cookieSessionUnconfirmed");
 	if (error.messageKey && i18n.exists(error.messageKey)) {

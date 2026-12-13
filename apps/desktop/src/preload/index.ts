@@ -19,13 +19,16 @@ if (process.isMainFrame && ["https:", "http:"].includes(location.protocol) && lo
 						version: 2,
 						role,
 						ready,
-						openLogin: (provider: unknown) => ipcRenderer.invoke("kit:login", provider),
+						supportsAccountLink: true,
+						openLogin: (provider: unknown, sessionId?: string) => ipcRenderer.invoke("kit:login", provider, sessionId),
 						confirm: (ticket: string, identity: unknown) => ipcRenderer.invoke("kit:confirm", ticket, identity),
 					}
 				: {
 						version: 2,
 						role,
 						ready,
+						linkSessionId: argument("link-session") || undefined,
+						onboarding: (pending: unknown) => ipcRenderer.invoke("kit:onboarding", transaction, pending),
 						complete: (identity: unknown) => ipcRenderer.invoke("kit:complete", transaction, identity),
 					},
 		);

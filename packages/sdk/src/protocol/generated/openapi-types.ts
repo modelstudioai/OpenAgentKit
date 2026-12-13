@@ -22063,7 +22063,11 @@ export interface paths {
                         state: string;
                     } | {
                         /** @enum {string} */
-                        action: "skip";
+                        action: "create";
+                        username: string;
+                        /** @description 8–32 位非空格 ASCII 字符，须包含大小写字母、数字和特殊字符；不能包含用户名（不区分大小写） */
+                        password: string;
+                        confirm_password: string;
                         state: string;
                     } | {
                         username: string;
@@ -22072,12 +22076,16 @@ export interface paths {
                         action: "bind";
                     } | {
                         /** @enum {string} */
-                        action: "skip";
+                        action: "create";
+                        username: string;
+                        /** @description 8–32 位非空格 ASCII 字符，须包含大小写字母、数字和特殊字符；不能包含用户名（不区分大小写） */
+                        password: string;
+                        confirm_password: string;
                     };
                 };
             };
             responses: {
-                /** @description 企业账号已绑定；机密客户端同时签发 Kit 会话 Cookie 并返回公开会话标识 */
+                /** @description 企业账号已绑定；浏览器交易同时签发 Kit 会话 Cookie 并返回公开会话标识 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -22249,7 +22257,7 @@ export interface paths {
                         "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
-                /** @description 成员或企业账号已有其他绑定 */
+                /** @description 用户名或企业身份已被占用 */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -22303,7 +22311,13 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        link_session_id?: string;
+                    };
+                };
+            };
             responses: {
                 /** @description 签发 Kit 成员会话。浏览器 Cookie 模式返回成员身份，Bearer 模式返回访问令牌 */
                 200: {
@@ -22462,6 +22476,15 @@ export interface paths {
                 };
                 /** @description 企业账号需要完成首次登录或由管理员绑定 */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 用户名或企业身份已被占用 */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -22765,6 +22788,7 @@ export interface paths {
                     "application/json": {
                         /** Format: uri */
                         redirect_uri: string;
+                        link_session_id?: string;
                         state: string;
                         code: string;
                     };
@@ -22852,6 +22876,12 @@ export interface paths {
                             } | {
                                 /** @enum {string} */
                                 status: "onboarding";
+                                profile?: {
+                                    subject: string;
+                                    preferred_username?: string;
+                                    display_name?: string;
+                                    email?: string;
+                                };
                                 /** Format: date-time */
                                 expires_at: string;
                             };
@@ -22878,6 +22908,15 @@ export interface paths {
                 };
                 /** @description 企业账号需要完成首次登录或由管理员绑定 */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 用户名或企业身份已被占用 */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -25049,6 +25088,185 @@ export interface paths {
                                 details?: unknown;
                             };
                         };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kit/auth/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "x-kit-session": "cookie";
+                    "x-kit-session-id": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        action: "set";
+                        username: string;
+                        /** @description 8–32 位非空格 ASCII 字符，须包含大小写字母、数字和特殊字符；不能包含用户名（不区分大小写） */
+                        password: string;
+                        confirm_password: string;
+                    } | {
+                        /** @enum {string} */
+                        action: "change";
+                        current_password: string;
+                        /** @description 8–32 位非空格 ASCII 字符，须包含大小写字母、数字和特殊字符；不能包含用户名（不区分大小写） */
+                        password: string;
+                        confirm_password: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 更新密码并换发当前员工会话 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                /** @enum {string} */
+                                login_method?: "password" | "oidc";
+                                identity: {
+                                    subjectId: string;
+                                    displayName?: string;
+                                    tier?: string;
+                                    metadata?: {
+                                        [key: string]: unknown;
+                                    };
+                                };
+                                member: {
+                                    usage_summary?: {
+                                        session_count: number;
+                                        deleted_session_count: number;
+                                        metrics: {
+                                            input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            output_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            cache_read_input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            cache_creation_input_tokens: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            active_seconds: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                            duration_seconds: {
+                                                value: number | null;
+                                                covered_sessions: number;
+                                            };
+                                        };
+                                        agents: {
+                                            slug: string;
+                                            catalog_entry_id?: string | null;
+                                            display_name: string | null;
+                                            deleted?: boolean;
+                                        }[];
+                                        refreshed_at?: string;
+                                        /** @enum {string} */
+                                        refresh_status: "idle" | "refreshing" | "partial" | "failed";
+                                        completed_sessions: number;
+                                    };
+                                    member_id: string;
+                                    username: string;
+                                    display_name: string;
+                                    email?: string;
+                                    /** @enum {string} */
+                                    auth_type?: "local" | "oidc";
+                                    has_password?: boolean;
+                                    oidc_bound?: boolean;
+                                    /** @enum {string} */
+                                    status: "active" | "disabled";
+                                    created_at: string;
+                                    updated_at: string;
+                                };
+                                expires_at: string;
+                                session_id: string;
+                            };
+                        };
+                    };
+                };
+                /** @description 登录参数无效 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 用户名或密码错误，或登录已失效 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 企业账号需要完成首次登录或由管理员绑定 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 用户名或企业身份已被占用 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 登录尝试过于频繁 */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+                /** @description 暂时无法验证企业登录 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberAuthError"];
                     };
                 };
             };

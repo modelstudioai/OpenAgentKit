@@ -60,9 +60,11 @@ export class MemberDirectoryService {
 	async createOidc(
 		profile: { preferredUsername?: string; displayName?: string; email?: string },
 		type: KitAccountType,
+		local?: { username: string; passwordHash: string },
 	): Promise<MemberView> {
 		const preferred = profile.preferredUsername?.trim().toLowerCase();
-		let username = preferred && /^[a-z0-9][a-z0-9_.-]{2,31}$/.test(preferred) ? preferred : undefined;
+		let username =
+			local?.username ?? (preferred && /^[a-z0-9][a-z0-9_.-]{2,31}$/.test(preferred) ? preferred : undefined);
 		const now = new Date().toISOString();
 		for (;;) {
 			username ??= `kc-${randomUUID().replaceAll("-", "").slice(0, 28)}`;
@@ -71,7 +73,7 @@ export class MemberDirectoryService {
 				username,
 				display_name: profile.displayName || username,
 				...(profile.email ? { email: profile.email } : {}),
-				auth_type: "oidc",
+				auth_type: local ? "local" : "oidc",
 				status: "active",
 				created_at: now,
 				updated_at: now,
@@ -79,11 +81,15 @@ export class MemberDirectoryService {
 			if (
 				await this.db.insertEntityIfAbsent(
 					KitMembersEntity,
-					{ ...member, type, email: member.email ?? null, password_hash: null },
+					{ ...member, type, email: member.email ?? null, password_hash: local?.passwordHash ?? null },
 					["type", "username"],
 				)
 			)
-				return member;
+				return { ...member, has_password: !!local };
+			if (local)
+				throw new KitError("conflict", "用户名已被使用，请更换用户名，或返回选择「关联已有账号」并验证原密码。", {
+					messageKey: "serverErrors.onboardingUsernameTaken",
+				});
 			// 用户名仅作展示；发生冲突时分配独立账号，避免把业务数据归给同名用户。
 			username = undefined;
 		}

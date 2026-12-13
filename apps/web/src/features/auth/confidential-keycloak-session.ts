@@ -75,6 +75,7 @@ export function createConfidentialKeycloakSession(
 	config: OidcClientConfig,
 	baseUrl: string,
 	captured: CapturedCallback | undefined,
+	saveIntent?: (state: string) => void,
 ): ConfidentialOidcBrowser {
 	const redirectUri = `${window.location.origin}/`;
 	const scope = JSON.stringify([baseUrl, config.issuer, config.clientId, redirectUri]);
@@ -130,6 +131,7 @@ export function createConfidentialKeycloakSession(
 				hash: window.location.hash,
 				previousSessionId,
 			};
+			saveIntent?.(state);
 			window.sessionStorage.setItem(redirectKey, JSON.stringify(record));
 			window.location.assign(url.href);
 		},

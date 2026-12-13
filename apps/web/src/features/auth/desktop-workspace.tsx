@@ -2,11 +2,13 @@ import type { MemberAuthController } from "@openagentkit/sdk/auth";
 import type { useMemberAuth } from "@openagentkit/sdk/auth/hooks";
 import { Activity, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { resolveServerErrorMessage } from "../../i18n/server-error.ts";
 import { routeUrl } from "../../lib/use-route.ts";
 import type { createLoginActions } from "./browser-session.ts";
 import { watchDesktopSession } from "./desktop-foreground.ts";
 import { markDesktopLoginPending, requestDesktopLogin } from "./desktop-session.ts";
 import { type LoginFailure, MemberLoginForm } from "./member-login-form.tsx";
+import { OidcOnboardingDialog } from "./oidc-onboarding-dialog.tsx";
 
 type Auth = ReturnType<typeof useMemberAuth>;
 export type Workspace = Pick<Auth, "member" | "chatProvider" | "client">;
@@ -122,10 +124,21 @@ export function DesktopWorkspace({
 			onExit={workspace ? () => void logout().catch(() => undefined) : undefined}
 		/>
 	);
+	const login = workspace ? <SessionLock>{form}</SessionLock> : form;
 	return (
 		<>
 			{shown && <Activity mode={visible ? "visible" : "hidden"}>{children(shown, logout)}</Activity>}
-			{!visible && (workspace ? <SessionLock>{form}</SessionLock> : form)}
+			{auth.status === "onboarding" ? (
+				<OidcOnboardingDialog
+					profile={auth.onboarding?.profile}
+					pending={auth.pending}
+					error={resolveServerErrorMessage(auth.errorDetail) ?? auth.error}
+					onComplete={controller.completeOidcOnboarding}
+					onLogout={auth.logout}
+				/>
+			) : (
+				!visible && login
+			)}
 		</>
 	);
 }

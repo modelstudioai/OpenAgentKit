@@ -56,8 +56,8 @@ location @employee {
 
 1. `pnpm build:desktop` 编译主进程、沙箱 preload 和离线重试页。发布工作流不下载业务 Web。macOS 执行 `pnpm --filter desktop exec electron-builder --mac --x64 --arm64 --publish never`，Windows 执行 `pnpm --filter desktop exec electron-builder --win --x64 --publish never`。Mac 按工作流处理安装盘快捷方式。归档两份 dmg、一份 exe 和 SHA256SUMS，注明未签名、壳版本、页面版本、入口和提交。
 2. 站点顶层主框架完成 v2 握手。站点不可用、证书错误或页面未能在 30 秒内握手时显示本地错误页。主窗读取 `/api/kit/auth/me`。已登录时直接恢复，未登录时按配置展示企业按钮和密码表单。密码就地提交并回读身份。
-3. 点击企业按钮后，`kit:login` 打开一个共享站点分区、相对主窗居中的模态子窗，直接发起 Public PKCE、Confidential 或 PAR。在窗内完成企业认证，首次登录可绑定原账号或跳过并创建独立账号。企业认证禁止内嵌时停止桌面登录，用户可自行访问原 Web。沿用原有 Keycloak 回调和 Web Origins，新增入口时登记新站点的精确根路径回调与源。
-4. 服务端设置 HttpOnly Cookie。登录窗回读身份，通过 `kit:complete` 提交公开标识。主窗独立回读并通过 `kit:confirm` 核对事务、成员和会话。完成后关闭登录窗并挂载工作区。取消、超时、旧事务和身份不符不得进入工作区。两个窗口只共享浏览器会话，IPC 不传密码、Cookie、授权码或令牌。
+3. 点击企业按钮后，`kit:login` 打开一个共享站点分区、相对主窗居中的模态子窗，直接发起 Public PKCE、Confidential 或 PAR。子窗只处理企业认证。首次登录需要选择时，服务端签发临时 HttpOnly Cookie。子窗通过 `kit:onboarding` 交接交易标识、有效期、可选的原会话公开标识和身份展示字段后销毁。主窗与 Web 共用创建、关联及取消界面。提交成功后由主窗回读身份。关闭密码且允许自助入驻时自动创建无密码成员。企业认证禁止内嵌时停止桌面登录，用户可自行访问原 Web。沿用原有 Keycloak 回调和 Web Origins，新增入口时登记新站点的精确根路径回调与源。
+4. 已绑定、自动入驻或从「账号与安全」主动关联成功时，服务端直接设置会话 Cookie。登录窗回读身份，通过 `kit:complete` 提交公开标识。主窗独立回读并通过 `kit:confirm` 核对事务、成员和会话。完成后关闭登录窗并挂载工作区。取消、超时、旧事务和身份不符不得进入工作区。两个窗口只共享浏览器会话，IPC 不传密码、Cookie、授权码或令牌。
 5. 主进程管理窗口退出与站点分区。端云协同仅预留生命周期，未来可由主进程启动 utilityProcess，按设备授权连接客户网关并在退出账号时取消任务。本期无本地服务、工具执行、设备凭据或 WSS 通道。
 6. 会话过期时主窗显示模态验证界面，旧会话请求与 SSE 终止。原成员重新登录后继续当前工作，退出或验证为其他成员时，卸载旧界面并返回首页登录表单。
 
@@ -65,9 +65,11 @@ location @employee {
 
 仅已登录且可见的主窗在恢复焦点时复核会话。企业认证启动或退出时，主窗在该站点的本地存储中写入一个待确认标记，不含身份和凭据。主窗收到回执后最多等待 30 秒回读身份。中途取消、断网或超时后，即使服务端已写入 Cookie，刷新或重启也需显式登录。成功进入工作区后清除标记。普通 Web 不读取此标记。
 
+升级时同步替换 Server、员工页面和桌面壳。旧桥缺少首次登录移交和主动关联方法，不能用于这两条新路径。主动关联须先登录原账号，完成后核对仍是原成员。取消时原成员继续使用当前会话。
+
 ## 验证
 
-运行 `pnpm test:scripts`、`pnpm --filter desktop test`，依次构建 SDK、Server、Web 和桌面壳后，在已准备 Electron 运行时的本机运行 `node apps/web/e2e/desktop-shell.mjs`。无参数用例使用独立用户目录及临时本地 Kit，验证主窗密码、重启、失效锁屏、同人恢复草稿及换人和退出隔离。以下三种企业用例覆盖模态窗、输入框获焦时 Esc、取消重开、绑定或跳过、Cookie 交接和重启。Public 另验证首屏加载中取消和超时，Confidential 验证键盘操作与回读断网后的重新登录，PAR 验证过期时取消仍锁屏、同人登录后恢复草稿。还需单独核对客户 HTTPS 和企业身份源、三种安装包、独立浏览器并发、版本回退、资源和流。
+运行 `pnpm test:scripts`、`pnpm --filter desktop test`，依次构建 SDK、Server、Web 和桌面壳后，在已准备 Electron 运行时的本机运行 `node apps/web/e2e/desktop-shell.mjs`。无参数用例使用独立用户目录及临时本地 Kit，验证主窗密码、重启、失效锁屏、同人恢复草稿及换人和退出隔离。以下三种企业用例覆盖模态窗、输入框获焦时 Esc、取消重开、移交主窗、创建或关联、Cookie 交接和重启。Public 另验证首屏加载中取消和超时，Confidential 验证键盘操作与回读断网后的重新登录，PAR 验证过期时取消仍锁屏、同人登录后恢复草稿。还需单独核对客户 HTTPS 和企业身份源、三种安装包、独立浏览器并发、版本回退、资源和流。
 
 在测试机把 `KIT_KEYCLOAK_HOME`、`KIT_KEYCLOAK_JAVA_HOME` 指向解压的 Keycloak 和 Java 运行时。以下命令会在私有临时目录创建独立 Realm 和用户，测试结束后删除。请使用干净的测试发行包。测试不连接客户身份源。
 

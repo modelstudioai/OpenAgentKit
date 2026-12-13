@@ -6,12 +6,15 @@ import {
 	type MemberAuthView,
 	type MemberLoginRequest,
 	type MemberOidcOnboardingRequest,
+	type MemberOidcProfile,
+	type MemberPasswordUpdateRequest,
 	type MemberView,
 } from "../protocol/index.ts";
 import type { ChatProvider } from "../providers/contract.ts";
 import { createKitClient, type KitClient } from "../providers/kit/client.ts";
 import { createRequest, type RequestClient } from "../request/index.ts";
 import { bindChatProvider } from "./bound-chat-provider.ts";
+import { authSignal, onboardingProfile, passwordError } from "./onboarding.ts";
 
 export interface StoredMemberSession {
 	access_token: string;
@@ -50,6 +53,7 @@ export type MemberAuthOptions = MemberAuthConnection &
 	);
 
 export interface MemberAuthSnapshot {
+	onboarding?: { previousSessionId?: string; state?: string; expires_at: string; profile?: MemberOidcProfile };
 	status: "checking" | "signed-out" | "onboarding" | "signed-in" | "anonymous" | "error";
 	member: MemberView | null;
 	client: KitClient | null;
@@ -157,6 +161,7 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 	function publish(patch: Partial<MemberAuthSnapshot>) {
 		if (disposed) return;
 		snapshot = { ...snapshot, ...patch };
+		if (snapshot.status !== "onboarding") delete snapshot.onboarding;
 		for (const listener of listeners) listener();
 	}
 	function detach(status: MemberAuthSnapshot["status"], pending = false) {
@@ -430,7 +435,14 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 		if (disposed || epoch !== owner) return;
 		if (owner?.oidc && oidcErrorReason(error, 403) === "oidc_onboarding_required") {
 			clearPasswordStorage();
-			publish({ status: "onboarding", pending: false, member: null, client: null, chatProvider: null });
+			publish({
+				status: "onboarding",
+				onboarding: { expires_at: owner.oidc.current.expires_at, profile: onboardingProfile(error) },
+				pending: false,
+				member: null,
+				client: null,
+				chatProvider: null,
+			});
 			scheduleExpiry(owner, Date.parse(owner.oidc.current.expires_at));
 			return;
 		}
@@ -557,11 +569,11 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 			// 错误的 Kit 密码也会返回 401，不能让业务 client 把它当成企业令牌失效。
 			const auth = clientForToken(token.access_token).auth;
 			if (!auth.completeOidcOnboarding) throw new KitError("not_found", "当前后端未配置企业账号首次登录");
-			const result = await auth.completeOidcOnboarding(input, owner.abort.signal);
+			const result = await auth.completeOidcOnboarding(input, authSignal(owner.abort.signal));
 			if (nativeExchange) await acceptEnterprise(owner, token, owner.abort.signal);
 			else activateView(owner, token, result);
 		} catch (error) {
-			if (epoch === owner) await reconcileOnboarding(error, owner, token);
+			if (epoch === owner) await reconcileOnboarding(passwordError(error, input), owner, token);
 		} finally {
 			if (epoch === owner) publish({ pending: false });
 		}
@@ -582,7 +594,7 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 		const restoringOidc = snapshot.status === "checking" && epoch?.oidc;
 		if (disposed || (activeOperations && !restoringOidc)) return;
 		activeOperations++;
-		queueLogout();
+		if (snapshot.status !== "onboarding") queueLogout();
 		session = null;
 		clearStorage();
 		detach("signed-out", true);
@@ -689,4 +701,6 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 	};
 }
 
-export type MemberAuthController = ReturnType<typeof createMemberAuthController>;
+export type MemberAuthController = ReturnType<typeof createMemberAuthController> & {
+	updatePassword?(input: MemberPasswordUpdateRequest): Promise<void>;
+};

@@ -8,12 +8,16 @@ import { exportJWK, generateKeyPair, type JWTPayload, SignJWT } from "jose";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp, type KitServices } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
+import { MemberAuthService } from "../src/service/shared/member-auth.ts";
 import { KIT_SERVICES } from "../src/utils/injection-tokens.ts";
 import { signJwt } from "../src/utils/jwt.ts";
 import { restoreSqliteVersion } from "./helpers/historical-sqlite.ts";
 
 const issuer = "https://sso.example.test/auth/realms/kit";
 const password = "Local!Password2026";
+function createInput(username = "verified-new-user") {
+	return { action: "create", username, password, confirm_password: password };
+}
 const admin = "test-admin";
 const disposals: Array<() => Promise<void>> = [];
 
@@ -85,7 +89,13 @@ async function fixture(prepareDatabase?: (directory: string) => void) {
 			.setProtectedHeader({ alg: "RS256", kid: jwk.kid })
 			.sign(privateKey);
 	}
-	return { open, accessToken, fetchJwks, services: () => app!.get<KitServices>(KIT_SERVICES) };
+	return {
+		open,
+		accessToken,
+		fetchJwks,
+		memberAuth: () => app!.get(MemberAuthService),
+		services: () => app!.get<KitServices>(KIT_SERVICES),
+	};
 }
 
 type TestApp = Awaited<ReturnType<Awaited<ReturnType<typeof fixture>>["open"]>>;
@@ -153,6 +163,125 @@ async function readUntil(reader: ReadableStreamDefaultReader<Uint8Array>, expect
 }
 
 describe("Keycloak 员工 OIDC", () => {
+	const browser = { ...headers(), "x-kit-session": "cookie", origin: "http://localhost:5173" };
+	function post(app: TestApp, path: string, input: object, extra: Record<string, string> = {}) {
+		return app.request(`/api/kit/auth/${path}`, {
+			method: "POST",
+			headers: { ...browser, ...extra },
+			body: JSON.stringify(input),
+		});
+	}
+	function cookieOf(response: Response) {
+		return response.headers.getSetCookie().at(-1)!.split(";")[0]!;
+	}
+	it("公开客户端仅通过同一浏览器的一次性交易完成首次创建，允许取消", async () => {
+		const env = await fixture();
+		const app = await env.open();
+		const token = await env.accessToken("first", {
+			preferred_username: "first",
+			name: "员工",
+			email: "private@example.test",
+			email_verified: false,
+			secret: "hidden",
+		});
+		for (const cancel of [true, false]) {
+			const pending = await exchange(app, token, browser);
+			expect(pending.status).toBe(403);
+			expect(pending.headers.get("set-cookie")).toContain("HttpOnly");
+			const cookie = cookieOf(pending);
+			const {
+				error: { details },
+			} = (await pending.json()) as { error: { details: { state: string } } };
+			expect(details).toEqual({
+				reason: "oidc_onboarding_required",
+				state: expect.any(String),
+				expires_at: expect.any(String),
+				profile: { subject: "first", preferred_username: "first", display_name: "员工" },
+			});
+			const input = { state: details.state, ...createInput("first") };
+			expect((await post(app, "oidc/onboarding", input)).status).toBe(401);
+			if (cancel) expect((await post(app, "oidc/cancel", { state: details.state }, { cookie })).status).toBe(204);
+			else {
+				const issued = await post(app, "oidc/onboarding", input, { cookie });
+				expect(await responseData(issued)).toMatchObject({
+					member: { username: "first", oidc_bound: true, has_password: true },
+					session_id: expect.any(String),
+				});
+			}
+			expect((await post(app, "oidc/onboarding", input, { cookie })).status).toBe(401);
+		}
+		expect((await exchange(app, token)).status).toBe(401);
+	});
+
+	it("关闭密码时自动创建独立员工，重新启用后原账号首次设密与改密使旧会话失效", async () => {
+		const env = await fixture();
+		let app = await env.open();
+		await createPasswordMember(app, "occupied");
+		const stable = { KIT_SESSION_COOKIE_NAME: "test_staff" };
+		app = await env.open({ ...stable, KIT_MEMBER_PASSWORD_LOGIN_ENABLED: "false" });
+		const verify = vi.spyOn(env.memberAuth(), "verifyCredentials");
+		const token = await env.accessToken("automatic", { preferred_username: "occupied" });
+		expect((await onboard(app, token, { action: "bind", username: "occupied", password })).status).toBe(403);
+		const issued = await exchange(app, token, browser);
+		const first = await responseData<CookieMemberAuthView>(issued);
+		expect(first.member).toMatchObject({ has_password: false, oidc_bound: true });
+		expect(first.member.username).not.toBe("occupied");
+		const auth = { cookie: cookieOf(issued), "x-kit-session-id": first.session_id };
+		const set = { ...createInput("mine"), action: "set" };
+		expect((await post(app, "password", set, auth)).status).toBe(403);
+		expect(verify).not.toHaveBeenCalled();
+		app = await env.open(stable);
+		expect((await post(app, "password", { ...set, username: "occupied" }, auth)).status).toBe(409);
+		const updated = await post(app, "password", set, auth);
+		const second = await responseData<CookieMemberAuthView>(updated);
+		expect(second.member).toMatchObject({
+			member_id: first.member.member_id,
+			username: "mine",
+			has_password: true,
+			oidc_bound: true,
+		});
+		expect((await post(app, "password", set, auth)).status).toBe(401);
+		const next = { cookie: cookieOf(updated), "x-kit-session-id": second.session_id };
+		const change = {
+			action: "change",
+			current_password: password,
+			password: "New!Password2027",
+			confirm_password: "New!Password2027",
+		};
+		expect((await post(app, "password", { ...change, current_password: "wrong" }, next)).status).toBe(401);
+		const competing = await Promise.all([post(app, "password", change, next), post(app, "password", change, next)]);
+		expect(competing.map((r) => r.status).sort()).toEqual([200, 401]);
+		expect((await post(app, "password", change, next)).status).toBe(401);
+		expect((await post(app, "login", { username: "mine", password })).status).toBe(401);
+		expect((await post(app, "login", { username: "mine", password: change.password })).status).toBe(200);
+	});
+
+	it("主动关联校验 Cookie 和公开会话标识，已占用身份不切换成员", async () => {
+		const env = await fixture();
+		const app = await env.open();
+		const id = await createPasswordMember(app, "mine");
+		await bind(app, await createPasswordMember(app, "other"), "taken");
+		const login = await post(app, "login", { username: "mine", password });
+		const { session_id } = await responseData<CookieMemberAuthView>(login);
+		const cookie = cookieOf(login);
+		const link = async (sub: string, value: string, include = true) =>
+			post(
+				app,
+				"oidc/exchange",
+				{ link_session_id: value },
+				{ ...headers(await env.accessToken(sub)), ...(include ? { cookie } : {}) },
+			);
+		expect((await link("free", session_id, false)).status).toBe(401);
+		expect((await link("free", "stale")).status).toBe(401);
+		expect((await link("taken", session_id)).status).toBe(409);
+		const success = await link("free", session_id);
+		expect(await responseData(success)).toMatchObject({
+			member: { member_id: id, has_password: true, oidc_bound: true },
+			session_id: expect.not.stringMatching(session_id),
+		});
+		expect((await link("other", session_id)).status).toBe(401);
+	});
+
 	it("两端可独立设置组，管理回调单独配置，兼容两类 Client", () => {
 		const employee = "https://web.example.test/";
 		const options = {
@@ -362,7 +491,13 @@ describe("Keycloak 员工 OIDC", () => {
 		expect(calls).toEqual([badCode]);
 		const pending = await complete(first, code);
 		expect(pending.status).toBe(200);
-		expect(await pending.json()).toEqual({ data: { status: "onboarding", expires_at: expect.any(String) } });
+		expect(await pending.json()).toEqual({
+			data: {
+				status: "onboarding",
+				expires_at: expect.any(String),
+				profile: expect.objectContaining({ subject: expect.any(String) }),
+			},
+		});
 		const bind = (pw: string) =>
 			post(
 				"onboarding",
@@ -396,7 +531,7 @@ describe("Keycloak 员工 OIDC", () => {
 		expect(grantError).not.toContain(rejectedGrantCode);
 		expect((await complete(rejected, rejectedGrantCode)).status).toBe(401);
 		expect(
-			(await post("onboarding", { state: rejected.state, action: "skip" }, { cookie: rejected.cookie })).status,
+			(await post("onboarding", { state: rejected.state, ...createInput() }, { cookie: rejected.cookie })).status,
 		).toBe(401);
 		expect(calls).toEqual([badCode, code, rejectedGrantCode]);
 
@@ -465,31 +600,26 @@ describe("Keycloak 员工 OIDC", () => {
 		const local = await createPasswordMember(app, username);
 		const token = await env.accessToken(subject, { preferred_username: username, name: username });
 		const previousToken = await env.accessToken(subject);
-		const results = await Promise.all([
-			onboard(app, token, { action: "skip" }),
-			onboard(app, token, { action: "skip" }),
-		]);
-		expect(results.some((r) => r.status === 200)).toBe(true);
-		expect(results.every((r) => r.status === 200 || r.status === 409)).toBe(true);
+		expect((await onboard(app, token, { action: "skip" })).status).toBe(400);
+		const duplicate = await onboard(app, token, createInput(username));
+		expect(duplicate.status).toBe(409);
+		expect(await duplicate.json()).toMatchObject({ error: { message_key: "serverErrors.onboardingUsernameTaken" } });
+		const input = createInput(`new-${username}`);
+		const results = await Promise.all([onboard(app, token, input), onboard(app, token, input)]);
+		expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
 		const linked = await responseData<{ member: { member_id: string; username: string; auth_type: string } }>(
 			await app.request("/api/kit/auth/me", { headers: headers(await kitToken(app, token)) }),
 		);
-		expect(linked.member.auth_type).toBe("oidc");
+		expect(linked.member.auth_type).toBe("local");
 		expect(linked.member.member_id).not.toBe(local);
 		expect(linked.member.username).not.toBe(username);
-		const removeOnly = () =>
-			app.request(`/api/admin/members/${linked.member.member_id}/oidc-binding`, {
-				method: "DELETE",
-				headers: headers(admin),
-			});
-		expect((await Promise.all([removeOnly(), removeOnly()])).map((r) => r.status)).toEqual([409, 409]);
 		const beforeBinding = await exchange(app, previousToken);
 		expect(beforeBinding.status).toBe(401);
 		expect(await beforeBinding.json()).toMatchObject({ error: { details: { reason: "oidc_token_predates_binding" } } });
 		vi.setSystemTime(Date.now() + 2000);
 		const nextLogin = await env.accessToken(subject, { preferred_username: "changed-name" });
 		expect(await responseData(await exchange(app, nextLogin))).toMatchObject({
-			member: { member_id: linked.member.member_id, auth_type: "oidc" },
+			member: { member_id: linked.member.member_id, auth_type: "local" },
 		});
 		const list = await responseData<unknown[]>(
 			await app.request(`/api/admin/members?search=${username}`, { headers: headers(admin) }),
@@ -507,7 +637,7 @@ describe("Keycloak 员工 OIDC", () => {
 				headers: headers(),
 				body: JSON.stringify({ username, password }),
 			});
-		expect((await passwordLogin(linked.member.username)).status).toBe(401);
+		expect((await passwordLogin(linked.member.username)).status).toBe(200);
 		expect(await responseData(await passwordLogin(username))).toMatchObject({ member: { member_id: local } });
 		const bindLocal = await onboard(app, await env.accessToken(`local-${username}`), {
 			action: "bind",
@@ -517,12 +647,12 @@ describe("Keycloak 员工 OIDC", () => {
 		expect(await responseData(bindLocal)).toMatchObject({ member: { member_id: local, auth_type: "local" } });
 	}
 
-	it("SQLite 同名用户并发跳过时只创建一个仅 SSO 成员，原成员可继续绑定", () => checkConcurrentOnboarding());
+	it("SQLite 同名冲突后并发创建只生成一个双登录成员，原成员可继续绑定", () => checkConcurrentOnboarding());
 	for (const [driver, url] of [
 		["mysql", process.env.KIT_TEST_MYSQL_URL],
 		["postgres", process.env.KIT_TEST_POSTGRES_URL],
 	] as const) {
-		it.skipIf(!url)(`${driver} 同名用户并发跳过时只创建一个仅 SSO 成员，原成员可继续绑定`, () =>
+		it.skipIf(!url)(`${driver} 同名冲突后并发创建只生成一个双登录成员，原成员可继续绑定`, () =>
 			checkConcurrentOnboarding({ KIT_DB_DRIVER: driver, KIT_DATABASE_URL: url }),
 		);
 	}
@@ -568,7 +698,7 @@ describe("Keycloak 员工 OIDC", () => {
 
 		for (const response of [
 			await exchange(app, token),
-			await onboard(app, token, { action: "skip" }),
+			await onboard(app, token, createInput()),
 			await onboard(app, token, { action: "bind", username, password }),
 		]) {
 			expect(response.status).toBe(403);
@@ -593,15 +723,15 @@ describe("Keycloak 员工 OIDC", () => {
 		expect((await app.request(bindingPath(memberId), { method: "DELETE", headers: headers(admin) })).status).toBe(204);
 
 		app = await env.open({ KIT_OIDC_LEGACY_UNBINDS_REVIEWED: "true" });
-		const revoked = await onboard(app, await env.accessToken("approved-user"), { action: "skip" });
+		const revoked = await onboard(app, await env.accessToken("approved-user"), createInput());
 		expect(revoked.status).toBe(403);
 		expect(await revoked.json()).toMatchObject({ error: { details: { reason: "member_not_bound" } } });
 		const newToken = await env.accessToken("verified-new-user");
-		const onboarding = await onboard(app, newToken, { action: "skip" });
+		const onboarding = await onboard(app, newToken, createInput());
 		expect(onboarding.status).toBe(200);
 		const newLogin = await exchange(app, newToken);
 		expect(newLogin.status).toBe(200);
-		expect(await responseData(newLogin)).toMatchObject({ member: { auth_type: "oidc" } });
+		expect(await responseData(newLogin)).toMatchObject({ member: { auth_type: "local" } });
 	});
 
 	it("默认双登录沿用存量配置，两种登录使用同一成员身份，退出按各自令牌撤销", async () => {
@@ -901,7 +1031,7 @@ describe("Keycloak 员工 OIDC", () => {
 		expect((await app.request(bindingPath(alice), { method: "DELETE", headers: headers(admin) })).status).toBe(204);
 		expect(await readUntil(second)).toContain('"code":"unauthorized"');
 		expect((await me(fresh)).status).toBe(401);
-		expect((await onboard(app, await env.accessToken("kc-alice"), { action: "skip" })).status).toBe(403);
+		expect((await onboard(app, await env.accessToken("kc-alice"), createInput())).status).toBe(403);
 		expect((await bind(app, alice, "kc-alice")).status).toBe(200);
 		expect((await me(fresh)).status).toBe(401);
 		vi.setSystemTime(Date.now() + 2000);

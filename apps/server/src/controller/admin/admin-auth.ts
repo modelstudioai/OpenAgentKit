@@ -116,7 +116,10 @@ const postOidcCompleteRoute = defineRoute({
 	tags: ["admin"],
 	request: {
 		headers: cookieHeaders,
-		body: { required: true, content: { "application/json": { schema: OidcCompleteRequestSchema } } },
+		body: {
+			required: true,
+			content: { "application/json": { schema: OidcCompleteRequestSchema.omit({ link_session_id: true }) } },
+		},
 	},
 	responses: {
 		200: {

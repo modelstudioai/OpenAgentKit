@@ -5,11 +5,17 @@ import {
 	type MemberAuthView,
 	type MemberLoginRequest,
 	MemberLoginRequestSchema,
+	MemberPasswordSchema,
+	type MemberPasswordUpdateRequest,
+	MemberPasswordUpdateRequestSchema,
 	type MemberView,
 } from "@openagentkit/sdk/protocol";
-import { LessThanOrEqual } from "typeorm";
+import { IsNull, LessThanOrEqual } from "typeorm";
+import type { ServerConfig } from "../../config.ts";
 import { KitMemberSessionsEntity } from "../../entity/tables/kit-member-sessions.entity.ts";
 import type { KitAccountType } from "../../entity/tables/kit-members.entity.ts";
+import { KitMembersEntity } from "../../entity/tables/kit-members.entity.ts";
+import { KitOidcMemberBindingsEntity } from "../../entity/tables/kit-oidc-member-bindings.entity.ts";
 import { StoreDatabase } from "../../store/database.ts";
 import { type AuthStreamBinding, watchSessionStream } from "../../utils/expiring-auth-stream.ts";
 import {
@@ -20,7 +26,8 @@ import {
 	memberCookieSessionId,
 	sessionActivityExpiresAt,
 } from "../../utils/identity-types.ts";
-import { verifyPassword } from "../../utils/passwords.ts";
+import { KIT_CONFIG } from "../../utils/injection-tokens.ts";
+import { hashPassword, verifyPassword } from "../../utils/passwords.ts";
 import { createRateLimiter } from "../../utils/rate-limit.ts";
 import { accountVersion, requireBinding } from "./account-policy.ts";
 import { AuditService } from "./audit.ts";
@@ -79,28 +86,122 @@ export class MemberAuthService {
 		@Inject(MemberDirectoryService) private readonly members: MemberDirectoryService,
 		@Inject(StoreDatabase) private readonly db: StoreDatabase,
 		@Inject(AuditService) private readonly audit: AuditService,
+		@Inject(KIT_CONFIG) private readonly config: ServerConfig,
 	) {}
 
+	private async withBinding(member: MemberView) {
+		const issuer = this.config.oidc?.issuer;
+		const oidc_bound = await this.db.read((m) =>
+			m.existsBy(KitOidcMemberBindingsEntity, {
+				type: "member",
+				member_id: member.member_id,
+				revoked_at: IsNull(),
+				...(issuer ? { issuer_key: digest(issuer) } : {}),
+			}),
+		);
+		return { ...member, oidc_bound };
+	}
+
+	async newPassword(username: string, password: string, subject: string) {
+		if (!this.config.passwordLogin) throw new KitError("forbidden", "当前部署已关闭员工密码登录");
+		if (!MemberPasswordSchema.safeParse(password).success || password.toLowerCase().includes(username.toLowerCase()))
+			throw new KitError("invalid_request", "密码不符合要求或包含用户名");
+		return this.withPasswordLimit(digest(`password:${subject}`), () => hashPassword(password));
+	}
+
+	private async withPasswordLimit<T>(key: string, work: () => Promise<T>) {
+		const global = this.globalLimiter.take("login");
+		if (!global.ok) this.failLimited(global.retryAfterSeconds);
+		const limit = this.accountLimiter.take(key);
+		if (!limit.ok) this.failLimited(limit.retryAfterSeconds);
+		// 未鉴权入口不能无限排队消耗 scrypt 线程池和内存，派生与验证共用并发上限。
+		if (this.checkingPasswords >= 4) this.failLimited(1);
+		this.checkingPasswords++;
+		try {
+			return await work();
+		} finally {
+			this.checkingPasswords--;
+		}
+	}
+
+	async lockCookie(session: AuthenticatedMemberSession) {
+		if (session.transport !== "cookie") throw unauthorized();
+		await accountVersion(this.db, session.member_id, "member", Number(session.authorization_version), true);
+		return this.activeSession(
+			session.token_hash,
+			{ transport: "cookie", passwordLogin: this.config.passwordLogin, oidcIssuer: this.config.oidc?.issuer },
+			true,
+		);
+	}
+
+	async updatePassword(session: AuthenticatedMemberSession, request: MemberPasswordUpdateRequest) {
+		if (!this.config.passwordLogin) throw new KitError("forbidden", "当前部署已关闭员工密码登录");
+		const parsed = MemberPasswordUpdateRequestSchema.safeParse(request);
+		if (!parsed.success) throw new KitError("invalid_request", "密码参数无效");
+		const input = parsed.data;
+		const member_id = session.member_id;
+		const current = await this.members.findById(member_id);
+		if (!current) throw unauthorized();
+		if (input.action === "change") {
+			const verified = await this.verifyCredentials({ username: current.username, password: input.current_password });
+			if (verified.member.member_id !== member_id || verified.version !== Number(session.authorization_version))
+				throw unauthorized();
+		} else if (current.has_password) throw new KitError("conflict", "当前成员已设置密码");
+		const username = input.action === "set" ? input.username : current.username;
+		const password_hash = await this.newPassword(username, input.password, member_id);
+		const { issued, hashes } = await this.db.transaction(async () => {
+			const { member } = await this.lockCookie(session);
+			if (!!member.has_password !== (input.action === "change")) throw new KitError("conflict", "密码状态已变更");
+			const hashes = await this.db.write(async (manager) => {
+				try {
+					await manager.update(
+						KitMembersEntity,
+						{ member_id, type: "member" },
+						{
+							username,
+							password_hash,
+							auth_type: "local",
+							updated_at: new Date().toISOString(),
+							authorization_version: Number(session.authorization_version) + 1,
+						},
+					);
+				} catch (error) {
+					if (
+						error instanceof Error &&
+						(("code" in error && ["23505", "ER_DUP_ENTRY", "SQLITE_CONSTRAINT_UNIQUE"].includes(String(error.code))) ||
+							error.message.includes("UNIQUE constraint failed: kit_members."))
+					)
+						throw new KitError("conflict", "用户名已被使用，请更换用户名。", {
+							messageKey: "serverErrors.usernameTaken",
+						});
+					throw error;
+				}
+				const rows = await manager.find(KitMemberSessionsEntity, {
+					where: { member_id },
+					select: { token_hash: true },
+				});
+				await manager.delete(KitMemberSessionsEntity, { member_id });
+				return rows.flatMap((row) => (row.token_hash ? [row.token_hash] : []));
+			});
+			await this.audit.append({ action: "accounts.password", subject: member_id, target: member_id });
+			const updated = await this.members.findById(member_id);
+			if (!updated) throw unauthorized();
+			return { hashes, issued: await this.issue(updated, "cookie") };
+		});
+		this.closeStreams(hashes);
+		return issued;
+	}
+
 	async verifyCredentials(input: MemberLoginRequest, type: KitAccountType = "member") {
+		if (type === "member" && !this.config.passwordLogin) throw new KitError("forbidden", "当前部署已关闭员工密码登录");
 		const parsed = MemberLoginRequestSchema.safeParse(input);
 		if (!parsed.success) throw new KitError("invalid_request", "请输入有效的用户名和密码");
 		const { username, password } = parsed.data;
-		const global = this.globalLimiter.take("login");
-		if (!global.ok) this.failLimited(global.retryAfterSeconds);
 		const key = digest(`${type}:${username}`);
-		const account = this.accountLimiter.take(key);
-		if (!account.ok) this.failLimited(account.retryAfterSeconds);
-		// 未鉴权入口不能无限排队消耗 scrypt 线程池和内存；匿名 cookie 不参与此限流。
-		if (this.checkingPasswords >= 4) this.failLimited(1);
-		this.checkingPasswords += 1;
-		let credential: Awaited<ReturnType<MemberDirectoryService["findCredentials"]>>;
-		let valid: boolean;
-		try {
-			credential = await this.members.findCredentials(username, type);
-			valid = await verifyPassword(password, credential?.passwordHash);
-		} finally {
-			this.checkingPasswords -= 1;
-		}
+		const { credential, valid } = await this.withPasswordLimit(key, async () => {
+			const credential = await this.members.findCredentials(username, type);
+			return { credential, valid: await verifyPassword(password, credential?.passwordHash) };
+		});
 		if (!valid || !credential || credential.member.status !== "active") {
 			throw new KitError("unauthorized", "用户名或密码错误", {
 				messageKey: "serverErrors.invalidCredentials",
@@ -153,7 +254,13 @@ export class MemberAuthService {
 		return {
 			sessionToken,
 			absoluteExpiresAt: new Date(now + KIT_SESSION_MAX_AGE_MS).toISOString(),
-			view: viewOf(sessionToken, member, expiresAt, transport === "cookie", binding ? "oidc" : "password"),
+			view: viewOf(
+				sessionToken,
+				await this.withBinding(member),
+				expiresAt,
+				transport === "cookie",
+				binding ? "oidc" : "password",
+			),
 		};
 	}
 
@@ -164,7 +271,13 @@ export class MemberAuthService {
 		const { session, member } = await (access.activity ? this.db.transaction(resolve) : resolve());
 		return {
 			session,
-			view: viewOf(token, member, session.expires_at, access.transport === "cookie", session.login_method!),
+			view: viewOf(
+				token,
+				await this.withBinding(member),
+				session.expires_at,
+				access.transport === "cookie",
+				session.login_method!,
+			),
 		};
 	}
 
@@ -240,8 +353,8 @@ export class MemberAuthService {
 		);
 	}
 
-	private async activeSession(tokenHash: string, access?: SessionAccess) {
-		const session = await this.findSession(tokenHash, access?.activity);
+	private async activeSession(tokenHash: string, access?: SessionAccess, lock = false) {
+		const session = await this.findSession(tokenHash, lock || access?.activity);
 		const now = Date.now();
 		if (
 			!session ||

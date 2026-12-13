@@ -58,16 +58,18 @@
 | `auth.me` | `GET /api/kit/auth/me` | 使用 Kit 会话恢复当前身份 `{data:{identity,member,expires_at}}`。Cookie 模式另返回公开会话标识。无效、过期或已撤销会话为 401 | ✅ |
 | `auth.exchangeOidc` | `POST /api/kit/auth/oidc/exchange` | 公开客户端模式验证 Keycloak access token 并兑换 Kit 会话，Cookie 与 Bearer 两种响应同登录接口。首次未绑定返回 403 | ✅ |
 | `auth.startOidc` | `POST /api/kit/auth/oidc/start` | 机密客户端网页提交 `{redirect_uri}`，成功返回 `{data:{authorization_url,state}}` 并设置临时 HttpOnly Cookie。通过 `prompt=login` 要求 Keycloak 重新验证。地址须与该网页来源及服务端登记值匹配。兼容旧服务仅在授权 URL 提供 `state` | ✅ |
-| `auth.completeOidc` | `POST /api/kit/auth/oidc/complete` | 同一浏览器提交 `{redirect_uri,state,code}`。已绑定返回 `{data:{status:"authenticated",session}}` 并设置 Kit 会话 Cookie；首次登录返回 `{data:{status:"onboarding",expires_at}}` | ✅ |
-| `auth.cancelOidc` | `POST /api/kit/auth/oidc/cancel` | 同一浏览器提交 `{state}` 放弃该机密登录流程，清理临时 Cookie，返回 204 | ✅ |
+| `auth.completeOidc` | `POST /api/kit/auth/oidc/complete` | 同一浏览器提交 `{redirect_uri,state,code}`。直接登录返回 `{data:{status:"authenticated",session}}` 并设置 Kit 会话 Cookie。需要选择时返回 `{data:{status:"onboarding",expires_at,profile}}` | ✅ |
+| `auth.cancelOidc` | `POST /api/kit/auth/oidc/cancel` | 同一浏览器提交 `{state}` 放弃该登录或待绑定交易，清理临时 Cookie，返回 204 | ✅ |
 | `auth.activity` | `POST /api/kit/auth/activity` | 已登录网页提交前台活动，返回更新后的会话有效期与身份 | ✅ |
-| `auth.completeOidcOnboarding` | `POST /api/kit/auth/oidc/onboarding` | 使用当前 Keycloak Bearer。传 `{action:"bind",username,password}` 验证已有成员，或传 `{action:"skip"}` 创建仅 SSO 成员。成功返回身份、成员和企业令牌有效期，客户端随后发起兑换。绑定冲突 409，验密限流 429 | ✅ |
-| `auth.completeConfidentialOidcOnboarding` | `POST /api/kit/auth/oidc/onboarding` | 机密客户端在相同操作体中附加 `state`，凭临时 Cookie 完成待绑定身份并签发 Kit Cookie，响应为登录会话视图 | ✅ |
+| `auth.completeOidcOnboarding` | `POST /api/kit/auth/oidc/onboarding` | 兼容 Keycloak Bearer 客户端。传 `{action:"bind",username,password}` 验证原成员，或传 `{action:"create",username,password,confirm_password}` 创建成员。成功后另行兑换。禁止 skip，绑定冲突 409，验密限流 429 | ✅ |
+| `auth.completeConfidentialOidcOnboarding` | `POST /api/kit/auth/oidc/onboarding` | Public 和 Confidential 网页在相同操作体中附加 `state`，凭临时 Cookie 完成交易并签发 Kit Cookie，响应为登录会话视图 | ✅ |
+| `auth.updatePassword` | `POST /api/kit/auth/password` | 当前员工 Cookie 加会话标识。首次设密传 `{action:"set",username,password,confirm_password}`，改密传 `{action:"change",current_password,password,confirm_password}`。成功撤销原会话并签发新会话 | ✅ |
 
 - Kit Server 默认同时启用企业登录和 Kit 密码登录。启用时返回 `auth.mode: "oidc"`、`auth.passwordLogin: true`
   和 `auth.oidc: { issuer, clientId }`。体验页启动时校验认证配置。macOS / Linux 的开发入口可自动准备本地 Realm。
   机密客户端额外提供 `auth.oidc.clientType: "confidential"`。该字段省略时，体验页使用公开客户端流程。
-  允许自助入驻时，员工首次企业登录可绑定已有 Kit 账号，点击「跳过」则创建仅支持 SSO 的成员。
+  允许自助入驻且员工密码开启时，未绑定员工须创建或关联账号。密码关闭时自动创建无密码成员，拒绝自助验密和密码写入。
+- 已登录的密码员工主动关联时，Public 的 exchange 或 Confidential 的 complete 请求体附带 `link_session_id`，须与原员工 Cookie 匹配。服务端复核准入和双方未绑定，成功后轮换会话并保留成员 ID。占用返回 409，不切换账号。
 - `KIT_SSO_ENABLED=false` 时可省略 Realm 配置。服务端返回 `auth: { mode: "member", passwordLogin: true }`，
   省略 `auth.oidc` 和 `adminAuth`。企业登录接口拒绝请求，企业认证签发的员工及管理员会话访问业务接口返回 401。
   原成员账号、绑定、历史会话和用量保留，员工账密登录继续使用相同的 `member_id`。
@@ -76,7 +78,7 @@
   可用 `KIT_KEYCLOAK_USERS_URL` 覆盖。Console 创建用户页的链接和成员列表的「企业登录详情」
   均原样打开该地址。后端省略 `adminUsersUrl` 时，成员列表仍可展示已配置 Realm 的绑定状态。
 - 公开客户端登录兑换和首次绑定接收为员工端客户端和 Kit API 签发的 Keycloak access token。成员业务 API 通过 Kit 会话授权。
-  已验证但尚未入驻的企业身份返回 403，`details.reason = oidc_onboarding_required`。
+  需要选择账号时返回 403，`details.reason = oidc_onboarding_required`。Cookie 模式附加 `profile`、`state`、`expires_at` 和临时 HttpOnly Cookie。资料只用于展示与预填。
   此时员工可完成首次登录或退出。已解绑的企业身份返回 `403 member_not_bound`，只能由管理员重新绑定。
   旧库有待核对的历史解绑时，未绑定身份的企业登录和自助入驻也返回 `403 member_not_bound`。
   首登绑定输错 Kit 密码返回 401 和 `error.message_key = serverErrors.invalidCredentials`，可留在弹窗重试。
@@ -525,7 +527,7 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
 - 自定义密码为 8–32 个非空格 ASCII 字符，须同时含大写、小写、数字和特殊字符，且不能
   包含用户名（忽略大小写）。自动生成密码遵循相同规则；密码不 trim、不落明文、不进错误详情。
 - 创建响应禁止缓存。密码登录模式的自动密码仅在创建成功页显示一次，自定义密码不回传。
-  首次企业登录跳过绑定时创建的 `oidc` 成员没有密码，管理员创建的成员仍为 `local`。密码重置、删除与停用待实现。
+  以 `has_password` 和 `oidc_bound` 判断可用凭据。兼容字段 `auth_type` 不限制同一员工同时拥有两种凭据。
 - GET / POST 均要求管理员身份。`member_id` 是 Kit 成员 ID，
   登录后作为 `subjectId`，不自动迁移既有匿名会话或 Credits。
 - Console 创建本地成员时提交账号资料与密码设置。配置 Keycloak Realm 后，成员列表每行返回

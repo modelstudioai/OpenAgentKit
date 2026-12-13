@@ -99,11 +99,11 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
 
 ## 绑定成员与验收
 
-1. 在 Keycloak 的目标 Realm 准备员工账号。允许自助入驻时，员工首次从体验页发起企业登录会看到
-   「绑定已有账号」。有 Kit 本地账号的员工输入其用户名和密码即可沿用原成员及其会话和额度。
-   点击「跳过」会创建独立的仅 SSO 成员。两种选择都绑定当前企业身份，后续无需再次绑定。
+1. 在 Keycloak 的目标 Realm 准备员工账号。允许自助入驻且员工密码开启时，员工首次登录须选择
+   「关联已有账号」并验证原 Kit 账密，或「创建新账号」并设置用户名和密码。取消不建号。
+   关闭员工密码时，允许自助入驻的员工自动获得无密码账号。重开后可在「账号与安全」给原账号设密。
 2. 使用实际服务地址检查 `/healthz`、`/api/config` 和 Realm 的发现文档。确认
-   Kit 返回的 `data.auth.mode` 为 `oidc`，`data.auth.passwordLogin` 为 `true`，
+   Kit 返回的 `data.auth.mode` 为 `oidc`，`data.login.member.passwordLogin` 与部署开关一致，
    `data.auth.oidc` 中的 issuer 和客户端与预期一致。以下是默认本地端口的检查命令。
 
    ```bash
@@ -112,9 +112,9 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
    curl -fsS http://127.0.0.1:8180/realms/kit/.well-known/openid-configuration
    ```
 
-3. 用两个新的 Keycloak 测试账号分别完成绑定和跳过。员工端和 Console 退出后再次点击「企业登录」，
+3. 开启员工密码时用两个新的 Keycloak 测试账号分别完成关联和创建。员工端和 Console 退出后再次点击「企业登录」，
    应在 Keycloak 重新验证。验证后检查 `GET /api/kit/auth/me`，绑定者应得到原 Kit 账号的
-   `data.member.member_id`，跳过者应得到首次创建的成员 ID。
+   `data.member.member_id`，创建者应得到首次创建的成员 ID。
    管理员登录 Console 后，可在成员列表查看绑定状态或解除已有绑定。Console 支持企业登录，
    未启用 Console 企业登录的部署先初始化首管并使用管理员密码。
 
@@ -124,7 +124,7 @@ KIT_KEYCLOAK_HOME=vendor/keycloak
 | --- | --- |
 | 首次启动停在下载或 Java 探测 | 核对 GitHub 下载连接、`curl`、`tar` 与 Java 路径。已有发行包可通过 `KIT_KEYCLOAK_HOME` 复用。 |
 | 登录页提示回跳地址无效 | 比较浏览器实际地址和 Valid redirect URIs，包括 `localhost` 与 `127.0.0.1` 的差异。本地 React 端口可通过 `KIT_WEB_DEV_PORT` 调整，重启后会补齐本地回跳地址。桌面安装包复用员工站点的 HTTPS 回调。 |
-| `403 oidc_onboarding_required` | 在首次登录弹窗验证已有 Kit 密码，或点击「跳过」创建仅 SSO 成员。 |
+| `403 oidc_onboarding_required` | 核对企业身份后选择创建新账号或验证已有 Kit 账号并关联。 |
 | `403 member_not_bound` | 核对管理员解绑或旧库历史解绑。恢复访问时，管理员核实目标 Kit 成员和当前 Realm 的 Keycloak 用户 ID（`sub`），调用 `PUT /api/admin/members/:memberId/oidc-binding` 并提交 `{"sub":"<Keycloak 用户 ID>"}`，随后让员工重新登录。 |
 | 企业令牌兑换返回 `401` | 核对 access token 的有效期、`iss`、`aud` 和 `azp`。`aud` 应包含 Kit API 受众，`azp` 应为 Kit Web 客户端。换绑后重新登录。 |
 | 网页刷新后回到登录页 | 检查 Kit Cookie 的域名、路径、SameSite、跨域来源与有效期。通过 Kit 的 `auth/me` 恢复会话。 |

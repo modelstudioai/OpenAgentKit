@@ -10,6 +10,7 @@ import type {
 	MemberLoginRequest,
 	MemberLoginResult,
 	MemberOidcOnboardingRequest,
+	MemberPasswordUpdateRequest,
 	MemberUsageLimitView,
 	OidcCompleteRequest,
 	OidcCompleteView,
@@ -109,13 +110,22 @@ export function createLegacyKitClient(options: LegacyKitClientOptions) {
 						headers: { Authorization: `Bearer ${accessToken}` },
 					})
 					.then((response) => response.data),
-			exchangeOidcWithCookie: (accessToken: string, signal?: AbortSignal) =>
+			updatePassword: (body: MemberPasswordUpdateRequest, signal?: AbortSignal) =>
+				transport
+					.request<{ data: CookieMemberAuthView }>("/api/kit/auth/password", oidcRequest(body, signal))
+					.then((r) => r.data),
+			exchangeOidcWithCookie: (accessToken: string, signal?: AbortSignal, linkSessionId?: string) =>
 				issuance
 					.request<{ data: CookieMemberAuthView }>("/api/kit/auth/oidc/exchange", {
 						method: "POST",
 						signal,
 						credentials: "include",
-						headers: { Authorization: `Bearer ${accessToken}`, "X-Kit-Session": "cookie" },
+						body: linkSessionId === undefined ? undefined : JSON.stringify({ link_session_id: linkSessionId }),
+						headers: {
+							...(linkSessionId === undefined ? {} : { "Content-Type": "application/json" }),
+							Authorization: `Bearer ${accessToken}`,
+							"X-Kit-Session": "cookie",
+						},
 					})
 					.then((response) => response.data),
 			startOidc: (body: OidcStartRequest, signal?: AbortSignal) =>

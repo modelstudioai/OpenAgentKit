@@ -77,7 +77,7 @@ export default {
 		unbound: "Unlinked",
 		unknown: "Unknown",
 		firstSignIn:
-			"At first enterprise sign-in, employees can enter their existing Kit username and password to link their account, or skip to create a new SSO-only account.",
+			"With self-service enabled, employees can verify and link an existing Kit account or create one with a password at first enterprise sign-in. If password sign-in is off, Kit creates a passwordless account.",
 	},
 	migration: {
 		open: "Migrate legacy admin data",

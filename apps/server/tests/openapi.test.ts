@@ -25,6 +25,7 @@ const REQUIRED_PATHS = [
 	"/api/config",
 	"/api/kit/agents",
 	"/api/kit/auth/login",
+	"/api/kit/auth/password",
 	"/api/kit/auth/me",
 	"/api/kit/auth/oidc/onboarding",
 	"/api/kit/auth/logout",

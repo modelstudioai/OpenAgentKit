@@ -55,13 +55,25 @@ export function createExampleClient(request: RequestClient): KitClient {
 			}),
 			mapResponse: data,
 		},
+		"auth.updatePassword": {
+			buildRequest: ([input]) => ({
+				path: "/api/kit/auth/password",
+				init: { ...body("POST", input), credentials: "include", headers: { ...json, "X-Kit-Session": "cookie" } },
+			}),
+			mapResponse: data,
+		},
 		"auth.exchangeOidcWithCookie": {
-			buildRequest: ([token]) => ({
+			buildRequest: ([token, , linkSessionId]) => ({
 				path: "/api/kit/auth/oidc/exchange",
 				init: {
 					method: "POST",
 					credentials: "include",
-					headers: { ...headers, Authorization: `Bearer ${token}`, "X-Kit-Session": "cookie" },
+					body: linkSessionId === undefined ? undefined : JSON.stringify({ link_session_id: linkSessionId }),
+					headers: {
+						...(linkSessionId === undefined ? headers : json),
+						Authorization: `Bearer ${token}`,
+						"X-Kit-Session": "cookie",
+					},
 				},
 			}),
 			mapResponse: data,
