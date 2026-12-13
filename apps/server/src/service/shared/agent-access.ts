@@ -21,6 +21,10 @@ interface AccessSubscription {
 @Injectable()
 export class AgentAccessService {
 	readonly mode;
+	private personalEntryId?: string;
+	registerPersonalEntry(id: string) {
+		this.personalEntryId = id;
+	}
 	private readonly subscriptions = new Set<AccessSubscription>();
 
 	constructor(
@@ -51,6 +55,7 @@ export class AgentAccessService {
 	}
 
 	async sessionAccess(memberId: string, entryId: string | null): Promise<SessionAccess | null> {
+		if (this.mode === "prepare" && this.personalEntryId === entryId) return { permission: "use" };
 		if (entryId === null) return { permission: "read", history_only: true };
 		const scope = this.sql("entry.id", memberId);
 		const row = await this.db.read((manager) =>

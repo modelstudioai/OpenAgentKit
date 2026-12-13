@@ -7,24 +7,38 @@ import type { ServerConfig } from "../config.ts";
 import { installHttpBoundary } from "../http/boundary.ts";
 import { generateOpenApi } from "../http/openapi.ts";
 import { ResourceDraftService } from "../service/admin/resource-draft/resource-drafts.ts";
+import { WorkstationAgentsService } from "../service/personal/agents.ts";
 import { AdminSessionService } from "../service/shared/admin-session.ts";
 import { MemberAuthService } from "../service/shared/member-auth.ts";
 import { SessionService } from "../service/shared/session/sessions.ts";
 import { KIT_CONFIG, KIT_METRICS, KIT_RATE_LIMITER } from "../utils/injection-tokens.ts";
 import type { Metrics } from "../utils/metrics.ts";
 import type { RateLimiter } from "../utils/rate-limit.ts";
-import { httpModules, publicControllers, routeControllers } from "./http-controllers.ts";
+import { WorkstationAccess } from "../utils/workstation-access.ts";
+import {
+	httpModules,
+	personalControllers,
+	publicControllers,
+	routeControllers,
+	StaffHttpModule,
+} from "./http-controllers.ts";
+
+export interface HttpApplicationOptions {
+	workstation?: WorkstationAccess;
+}
 
 export async function createHttpApplication(
 	runtime: DynamicModule,
 	close?: () => Promise<void>,
+	{ workstation }: HttpApplicationOptions = {},
 ): Promise<INestApplication> {
 	const shutdown = new AbortController();
 	let sessions: SessionService | undefined;
 	@Module({
-		imports: [runtime, ...httpModules],
-		controllers: publicControllers,
+		imports: [runtime, ...(workstation ? [StaffHttpModule] : httpModules)],
+		controllers: workstation ? [...publicControllers, ...personalControllers] : publicControllers,
 		providers: [
+			...(workstation ? [WorkstationAgentsService, { provide: WorkstationAccess, useValue: workstation }] : []),
 			{
 				provide: Symbol("KitHttpShutdown"),
 				useValue: {
@@ -56,6 +70,7 @@ export async function createHttpApplication(
 			app,
 			{
 				config: app.get<ServerConfig>(KIT_CONFIG),
+				workstation,
 				memberAuth: app.get(MemberAuthService),
 				adminSessions: app.get(AdminSessionService),
 				resourceDrafts: app.get(ResourceDraftService),
@@ -64,11 +79,12 @@ export async function createHttpApplication(
 			},
 			shutdown.signal,
 		);
-		SwaggerModule.setup("docs", app, generateOpenApi(routeControllers), {
-			ui: false,
-			raw: ["json"],
-			jsonDocumentUrl: "/openapi.json",
-		});
+		if (!workstation)
+			SwaggerModule.setup("docs", app, generateOpenApi(routeControllers), {
+				ui: false,
+				raw: ["json"],
+				jsonDocumentUrl: "/openapi.json",
+			});
 		await app.init();
 		return app;
 	} catch (error) {

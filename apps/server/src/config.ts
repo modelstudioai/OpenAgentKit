@@ -73,6 +73,7 @@ export interface ServerConfig {
 	fileScanTimeoutMs: number;
 	/** **仅 mock gateway**：模拟 provider 的文件扫描耗时，用来离线测「未就绪 → 409 可重试」。 */
 	mockFileScanDelayMs: number;
+	workstationMockStatePath?: string;
 	/** `ADMIN_TOKEN` 和 `KIT_ADMIN_TOKENS` 配置的有效管理员令牌。 */
 	adminPrincipals: AdminPrincipal[];
 	/** 默认月度 Credits（`KIT_QUOTA_DEFAULT_MONTHLY`）；仅在政策行未被人工改过时生效。 */

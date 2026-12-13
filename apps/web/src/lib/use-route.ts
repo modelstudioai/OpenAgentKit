@@ -17,6 +17,7 @@ import { useCallback, useEffect, useState } from "react";
 export type ViewId = "plaza" | "new" | "chat" | "usage";
 
 export interface RouteTarget {
+	draft?: string | null;
 	view?: ViewId;
 	/** chat 深链的 agent slug；留在 chat 时缺省沿用当前值，传 null 显式清除。 */
 	agent?: string | null;
@@ -108,6 +109,8 @@ export function routeUrl(
 	params.delete("agent");
 	params.delete("view");
 	params.delete("session");
+	params.delete("draft");
+	if (next.view === "plaza" && next.draft) params.set("draft", next.draft);
 	const current = parseRoute(pathname, search);
 	const view = next.view ?? current.view;
 	if (view === "chat") {

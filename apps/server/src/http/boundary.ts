@@ -160,7 +160,7 @@ export function installHttpBoundary(app: INestApplication, services: HttpBoundar
 	app.use((raw: HttpRequest, response: ServerResponse, next: () => void) => {
 		const request = new KitRequest(raw, response, shutdown);
 		try {
-			if (cors(request, services.config, matchOrigin)) {
+			if (!services.workstation && cors(request, services.config, matchOrigin)) {
 				response.writeHead(204).end();
 				return;
 			}

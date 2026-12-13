@@ -152,6 +152,28 @@
 | `quota.requests.create` | `POST /api/kit/quota/requests` | 提交提额申请 `{requested_credits, reason?}`；已有 pending 时 409 `request_pending` | ✅ |
 | `quota.requests.list` | `GET /api/kit/quota/requests` | 我的申请历史 | ✅ |
 
+## 个人工作台 `/api/personal/*`
+
+以下接口只由 `pa` 运行入口注册，响应为 `no-store`。启动链接的片段在浏览器交换之前移除，
+凭据在五分钟内可消费一次。会话 Cookie 随本机进程退出失效，写请求校验启动地址的 Origin。
+真实百炼和演示状态下，个人主体固定于本机库。配置引导状态仅提供会话交换、状态和公开配置。
+
+| op | 方法与路径 | 说明 | 状态 |
+| --- | --- | --- | --- |
+| `personal.bootstrap` | `POST /api/personal/bootstrap` | `{ticket}` 一次性交换 HttpOnly 所有者会话 | ✅ |
+| `personal.status` | `GET /api/personal/status` | `connection` 为 `bailian`、`demo` 或 `setup` | ✅ |
+| `personal.environments` | `GET /api/personal/environments` | 当前连接可用环境的 ID 与名称 | ✅ |
+| `personal.drafts.list` | `GET /api/personal/drafts` | 当前草稿或待处理发布结果 | ✅ |
+| `personal.drafts.create` | `POST /api/personal/drafts` | 创建或恢复本人活动批次 | ✅ |
+| `personal.drafts.get` | `GET /api/personal/drafts/:draftId` | 草稿、恢复阶段、回执与可选目录 slug | ✅ |
+| `personal.drafts.save` | `PUT /api/personal/drafts/:draftId` | 校验 `base_revision` 后保存名称、模型、指令和可选已有环境 | ✅ |
+| `personal.drafts.plan` | `POST /api/personal/drafts/:draftId/plan` | 资源发布计划及一次性令牌 | ✅ |
+| `personal.drafts.publish` | `POST /api/personal/drafts/:draftId/publish` | 接受 `plan_id` 与 `confirm_token`，返回 `operation_id` | ✅ |
+| `personal.operations.get` | `GET /api/personal/operations/:operationId` | 仅读取本人发布 Operation | ✅ |
+| `personal.drafts.finalize` | `POST /api/personal/drafts/:draftId/finalize` | 按成功证明恢复回执或完成挂起的本地清理 | ✅ |
+| `personal.listing.plan` | `POST /api/personal/drafts/:draftId/listing/plan` | 从发布回执关联模版及明确的 Agent 版本，生成上架计划 | ✅ |
+| `personal.listing.confirm` | `POST /api/personal/drafts/:draftId/listing` | 确认后写入 Catalog，返回可建立会话的 slug | ✅ |
+
 ## 控制面 `/api/admin/*`（管理端）
 
 ### 已退役的目录接口

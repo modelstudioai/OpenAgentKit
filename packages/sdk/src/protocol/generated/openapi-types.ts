@@ -24739,6 +24739,798 @@ export interface paths {
         };
         trace?: never;
     };
+    "/api/personal/bootstrap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        ticket: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 个人工作台结果 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                /** @enum {string} */
+                                connection: "bailian" | "demo" | "setup";
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/personal/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 个人工作台结果 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                /** @enum {string} */
+                                connection: "bailian" | "demo" | "setup";
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/personal/environments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 个人工作台结果 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                environment_id: string;
+                                name: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/personal/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 个人工作台结果 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                draft_id: string;
+                                project_name: string;
+                                /** @enum {string} */
+                                status: "draft" | "publishing" | "published" | "failed";
+                                resources: {
+                                    /** @enum {string} */
+                                    type: "agent" | "environment" | "file" | "memory_store" | "vault";
+                                    id: string;
+                                    remote_id: string;
+                                    version?: number;
+                                }[];
+                                cleanup_pending: boolean;
+                                /** @enum {boolean} */
+                                cleanup_handoff_pending?: true;
+                                /** @enum {string} */
+                                recovery_action?: "replan" | "read_result" | "finalize" | "none";
+                                operation_id?: string;
+                                created_at: string;
+                                updated_at: string;
+                                name?: string;
+                                base_revision?: string;
+                                configuration?: {
+                                    name: string;
+                                    model: string;
+                                    instructions?: string;
+                                    remote_environment_id?: string;
+                                };
+                                catalog_slug?: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 个人工作台结果 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                draft_id: string;
+                                project_name: string;
+                                /** @enum {string} */
+                                status: "draft" | "publishing" | "published" | "failed";
+                                resources: {
+                                    /** @enum {string} */
+                                    type: "agent" | "environment" | "file" | "memory_store" | "vault";
+                                    id: string;
+                                    remote_id: string;
+                                    version?: number;
+                                }[];
+                                cleanup_pending: boolean;
+                                /** @enum {boolean} */
+                                cleanup_handoff_pending?: true;
+                                /** @enum {string} */
+                                recovery_action?: "replan" | "read_result" | "finalize" | "none";
+                                operation_id?: string;
+                                created_at: string;
+                                updated_at: string;
+                                name?: string;
+                                base_revision?: string;
+                                configuration?: {
+                                    name: string;
+                                    model: string;
+                                    instructions?: string;
+                                    remote_environment_id?: string;
+                                };
+                                catalog_slug?: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/personal/drafts/{draftId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    draftId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 个人工作台结果 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                draft_id: string;
+                                project_name: string;
+                                /** @enum {string} */
+                                status: "draft" | "publishing" | "published" | "failed";
+                                resources: {
+                                    /** @enum {string} */
+                                    type: "agent" | "environment" | "file" | "memory_store" | "vault";
+                                    id: string;
+                                    remote_id: string;
+                                    version?: number;
+                                }[];
+                                cleanup_pending: boolean;
+                                /** @enum {boolean} */
+                                cleanup_handoff_pending?: true;
+                                /** @enum {string} */
+                                recovery_action?: "replan" | "read_result" | "finalize" | "none";
+                                operation_id?: string;
+                                created_at: string;
+                                updated_at: string;
+                                name?: string;
+                                base_revision?: string;
+                                configuration?: {
+                                    name: string;
+                                    model: string;
+                                    instructions?: string;
+                                    remote_environment_id?: string;
+                                };
+                                catalog_slug?: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    draftId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name: string;
+                        model: string;
+                        instructions?: string;
+                        remote_environment_id?: string;
+                        base_revision: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 个人工作台结果 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                draft_id: string;
+                                project_name: string;
+                                /** @enum {string} */
+                                status: "draft" | "publishing" | "published" | "failed";
+                                resources: {
+                                    /** @enum {string} */
+                                    type: "agent" | "environment" | "file" | "memory_store" | "vault";
+                                    id: string;
+                                    remote_id: string;
+                                    version?: number;
+                                }[];
+                                cleanup_pending: boolean;
+                                /** @enum {boolean} */
+                                cleanup_handoff_pending?: true;
+                                /** @enum {string} */
+                                recovery_action?: "replan" | "read_result" | "finalize" | "none";
+                                operation_id?: string;
+                                created_at: string;
+                                updated_at: string;
+                                name?: string;
+                                base_revision?: string;
+                                configuration?: {
+                                    name: string;
+                                    model: string;
+                                    instructions?: string;
+                                    remote_environment_id?: string;
+                                };
+                                catalog_slug?: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/personal/drafts/{draftId}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    draftId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 个人工作台结果 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                plan_id: string;
+                                confirm_token: string;
+                                destructive: boolean;
+                                expires_at: number;
+                                diff: {
+                                    resource: string;
+                                    /** @enum {string} */
+                                    action: "create" | "update" | "delete" | "noop";
+                                    /** @default false */
+                                    destructive: boolean;
+                                    summary?: string;
+                                    summary_key?: string;
+                                    summary_params?: {
+                                        [key: string]: string | number | boolean | unknown;
+                                    };
+                                }[];
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/personal/drafts/{draftId}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    draftId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        plan_id: string;
+                        confirm_token: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 个人工作台结果 */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                operation_id: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/personal/operations/{operationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    operationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 个人工作台结果 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                operation_id: string;
+                                kind: string;
+                                /** @enum {string} */
+                                status: "pending" | "running" | "succeeded" | "failed" | "cancelled";
+                                phase?: string;
+                                progress: number;
+                                /** @default [] */
+                                log: string[];
+                                result?: unknown;
+                                error?: string;
+                                publication?: {
+                                    /** @enum {string} */
+                                    outcome: "succeeded" | "failed" | "partial" | "unknown";
+                                    mutation_started: boolean;
+                                    resources: {
+                                        /** @enum {string} */
+                                        type: "agent" | "environment" | "skill" | "file" | "memory_store" | "vault";
+                                        id: string;
+                                        /** @enum {string} */
+                                        status: "succeeded" | "failed" | "skipped" | "unknown";
+                                        remote_id?: string;
+                                        version?: number;
+                                        error_details?: {
+                                            code: string;
+                                            /** @enum {string} */
+                                            phase: "plan" | "prepare" | "execute" | "persist_state" | "bindings" | "receipt" | "cleanup" | "interrupted";
+                                            retryable: boolean;
+                                            mutation_started: boolean;
+                                            http_status?: number;
+                                        };
+                                    }[];
+                                };
+                                error_details?: {
+                                    code: string;
+                                    /** @enum {string} */
+                                    phase: "plan" | "prepare" | "execute" | "persist_state" | "bindings" | "receipt" | "cleanup" | "interrupted";
+                                    retryable: boolean;
+                                    mutation_started: boolean;
+                                    http_status?: number;
+                                };
+                                created_at: string;
+                                updated_at: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/personal/drafts/{draftId}/finalize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    draftId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 个人工作台结果 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                draft_id: string;
+                                project_name: string;
+                                /** @enum {string} */
+                                status: "draft" | "publishing" | "published" | "failed";
+                                resources: {
+                                    /** @enum {string} */
+                                    type: "agent" | "environment" | "file" | "memory_store" | "vault";
+                                    id: string;
+                                    remote_id: string;
+                                    version?: number;
+                                }[];
+                                cleanup_pending: boolean;
+                                /** @enum {boolean} */
+                                cleanup_handoff_pending?: true;
+                                /** @enum {string} */
+                                recovery_action?: "replan" | "read_result" | "finalize" | "none";
+                                operation_id?: string;
+                                created_at: string;
+                                updated_at: string;
+                                name?: string;
+                                base_revision?: string;
+                                configuration?: {
+                                    name: string;
+                                    model: string;
+                                    instructions?: string;
+                                    remote_environment_id?: string;
+                                };
+                                catalog_slug?: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/personal/drafts/{draftId}/listing/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    draftId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 个人工作台结果 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                plan_id: string;
+                                confirm_token: string;
+                                destructive: boolean;
+                                expires_at: number;
+                                diff: {
+                                    resource: string;
+                                    /** @enum {string} */
+                                    action: "create" | "update" | "delete" | "noop";
+                                    /** @default false */
+                                    destructive: boolean;
+                                    summary?: string;
+                                    summary_key?: string;
+                                    summary_params?: {
+                                        [key: string]: string | number | boolean | unknown;
+                                    };
+                                }[];
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/personal/drafts/{draftId}/listing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    draftId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        plan_id: string;
+                        confirm_token: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 个人工作台结果 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                slug: string;
+                                display_name: string;
+                                description?: string;
+                                icon?: string;
+                                opening_remarks?: string;
+                                /** @default [] */
+                                suggested_prompts: string[];
+                                capabilities?: {
+                                    /** @default true */
+                                    streaming: boolean;
+                                    /** @default true */
+                                    fileUpload: boolean;
+                                    /** @default true */
+                                    artifacts: boolean;
+                                    /** @default true */
+                                    threads: boolean;
+                                    /** @default true */
+                                    reasoning: boolean;
+                                };
+                                theme?: {
+                                    accent?: string;
+                                    iconBackground?: string;
+                                };
+                                remote_agent_id: string;
+                                remote_agent_version?: number;
+                                agent_version?: number | null;
+                                remote_environment_id?: string | null;
+                                files?: {
+                                    file_id: string;
+                                    filename?: string;
+                                    mount_path?: string;
+                                    size?: number;
+                                }[];
+                                memory_stores?: {
+                                    memory_store_id: string;
+                                    /**
+                                     * @default read_write
+                                     * @enum {string}
+                                     */
+                                    access: "read_only" | "read_write";
+                                    instructions?: string;
+                                }[];
+                                vault_ids?: string[];
+                                /**
+                                 * @default public
+                                 * @enum {string}
+                                 */
+                                visibility: "public" | "internal";
+                                /** @default 100 */
+                                ordering: number;
+                                /**
+                                 * @default general
+                                 * @enum {string}
+                                 */
+                                category: "general" | "writing" | "coding" | "data" | "other";
+                                /** @default false */
+                                featured: boolean;
+                                id: string;
+                                /** @enum {string} */
+                                status: "unlisted" | "listed";
+                                deleted?: boolean;
+                                created_at: string;
+                                updated_at: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {

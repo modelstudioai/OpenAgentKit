@@ -37,6 +37,7 @@ import { KitUsageLimitPolicyEntity } from "./kit-usage-limit-policy.entity.ts";
 import { KitUsageLimitRequestsEntity } from "./kit-usage-limit-requests.entity.ts";
 import { KitUsageLimitSessionsEntity } from "./kit-usage-limit-sessions.entity.ts";
 import { KitUsageLimitTemplatesEntity } from "./kit-usage-limit-templates.entity.ts";
+import { KitWorkstationDraftsEntity } from "./kit-workstation-drafts.entity.ts";
 import { QuotaOverrideEntity } from "./quota-override.entity.ts";
 import { QuotaPackEntity } from "./quota-pack.entity.ts";
 import { QuotaPolicyEntity } from "./quota-policy.entity.ts";
@@ -83,6 +84,7 @@ export const entityClasses = {
 	kit_usage_limit_requests: KitUsageLimitRequestsEntity,
 	kit_usage_limit_sessions: KitUsageLimitSessionsEntity,
 	kit_usage_limit_templates: KitUsageLimitTemplatesEntity,
+	kit_workstation_drafts: KitWorkstationDraftsEntity,
 	quota_override: QuotaOverrideEntity,
 	quota_pack: QuotaPackEntity,
 	quota_policy: QuotaPolicyEntity,

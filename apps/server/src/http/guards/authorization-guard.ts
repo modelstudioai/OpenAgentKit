@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { ServerResponse } from "node:http";
 import type { CanActivate, ExecutionContext } from "@nestjs/common";
 import { KitError } from "@openagentkit/sdk/protocol";
@@ -5,6 +6,12 @@ import type { ServerConfig } from "../../config.ts";
 import type { AdminSessionService } from "../../service/shared/admin-session.ts";
 import type { MemberAuthService } from "../../service/shared/member-auth.ts";
 import type { Metrics } from "../../utils/metrics.ts";
+import {
+	WORKSTATION_BOOTSTRAP_PATH,
+	WORKSTATION_OWNER,
+	WORKSTATION_STATUS_PATH,
+	type WorkstationAccess,
+} from "../../utils/workstation-access.ts";
 import { resolveAdminIdentity, resolveIdentity } from "../identity.ts";
 import { cookieToken, sessionIdHeader, sessionTransport } from "../member-cookie.ts";
 import { getRequest, type KitRequest, readOnlyMethods } from "../request.ts";
@@ -15,6 +22,7 @@ export interface KitAuthorizationDependencies {
 	memberAuth: MemberAuthService;
 	adminSessions: AdminSessionService;
 	metrics: Metrics;
+	workstation?: WorkstationAccess;
 }
 
 async function authenticateAdmin(
@@ -36,6 +44,30 @@ async function authenticateAdmin(
 	return session.identity;
 }
 
+function authenticateWorkstation(request: KitRequest, workstation: WorkstationAccess, access: RouteAccess) {
+	if (access.kind !== "member") throw new KitError("forbidden", "个人工作台不提供此接口");
+	workstation.requireOrigin(request.header("host"), request.header("origin"), !readOnlyMethods.has(request.method));
+	request.setHeader("Cache-Control", "no-store");
+	if (request.path === WORKSTATION_BOOTSTRAP_PATH && request.method === "POST") return true;
+	const cookie = request.header("cookie");
+	workstation.requireSession(cookie);
+	if (request.path !== WORKSTATION_STATUS_PATH && workstation.connection === "setup")
+		throw new KitError("conflict", "请先配置百炼连接或以演示模式启动");
+	if (request.path.startsWith("/api/personal/")) {
+		request.identity = { subjectId: WORKSTATION_OWNER, tier: "workstation" };
+	} else {
+		const previous = cookie?.match(/(?:^|;\s*)kit_subject=(anon_[A-Za-z0-9_-]{12})(?:;|$)/)?.[1];
+		const subjectId = previous ?? "anon_" + randomBytes(9).toString("base64url");
+		if (!previous)
+			request.setHeader(
+				"Set-Cookie",
+				"kit_subject=" + subjectId + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000",
+			);
+		request.identity = { subjectId, displayName: "个人用户", tier: "workstation" };
+	}
+	return true;
+}
+
 export class KitAuthorizationGuard implements CanActivate {
 	constructor(private readonly services: KitAuthorizationDependencies) {}
 
@@ -46,6 +78,8 @@ export class KitAuthorizationGuard implements CanActivate {
 
 		const http = context.switchToHttp();
 		const request = getRequest(http.getRequest());
+		const workstation = this.services.workstation;
+		if (workstation) return authenticateWorkstation(request, workstation, access);
 		if (access.kind === "member") {
 			request.identity = await resolveIdentity(request, this.services.config, this.services.memberAuth, access.session);
 			return true;

@@ -13,6 +13,7 @@ import {
 	DownloadIcon,
 	EditIcon,
 	MenuItem,
+	message,
 	PromptDialog,
 	SearchIcon,
 	SessionSidebar as SessionDirectory,
@@ -23,7 +24,6 @@ import {
 	SettingsIcon,
 	Tooltip,
 	WorldIcon,
-	message,
 } from "@openagentpack/kit-chat-ui";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -282,9 +282,13 @@ function SessionRowMenu({
 	);
 }
 
+function sidebarLogout(branding: Branding, onLogout: MemberAccountProps["onLogout"]) {
+	return branding.plazaLabel ? undefined : () => void onLogout().catch(() => undefined);
+}
+
 /** 设置菜单条目集（语言/我的用量/部署包/GitHub/退出登录）：rail 齿轮版与页脚 hover 版共用，
  * 条目增减只改这一处。语言为二级菜单，当前语言带选中勾。 */
-function SettingsMenuItems({ onUsage, onLogout }: { onUsage: () => void; onLogout: () => void }) {
+function SettingsMenuItems({ onUsage, onLogout }: { onUsage: () => void; onLogout?: () => void }) {
 	const { t } = useTranslation("layout");
 	const { t: tCommon } = useTranslation("common");
 	const { t: tAuth } = useTranslation("auth");
@@ -322,16 +326,18 @@ function SettingsMenuItems({ onUsage, onLogout }: { onUsage: () => void; onLogou
 			>
 				{t("visitGithub")}
 			</CascadeMenuItem>
-			<CascadeMenuItem icon={SETTINGS_LOGOUT_ICON} onSelect={onLogout}>
-				{tAuth("logout")}
-			</CascadeMenuItem>
+			{onLogout && (
+				<CascadeMenuItem icon={SETTINGS_LOGOUT_ICON} onSelect={onLogout}>
+					{tAuth("logout")}
+				</CascadeMenuItem>
+			)}
 		</>
 	);
 }
 
 /** 收起态窄列的设置菜单：齿轮按钮点击展开（窄列不展示用户名，无 hover 锚点）。
  * 弹层贴 footer 行底向上展开，avoidCollisions 关掉 Radix 避让翻面保精确偏移。 */
-function SidebarSettingsMenu({ onUsage, onLogout }: { onUsage: () => void; onLogout: () => void }) {
+function SidebarSettingsMenu({ onUsage, onLogout }: { onUsage: () => void; onLogout?: () => void }) {
 	const { t } = useTranslation("layout");
 	return (
 		<CascadeMenu>
@@ -367,7 +373,7 @@ function SidebarUserMenu({
 	children,
 }: {
 	onUsage: () => void;
-	onLogout: () => void;
+	onLogout?: () => void;
 	children: ReactNode;
 }) {
 	const [open, setOpen] = useState(false);
@@ -702,8 +708,8 @@ function SidebarRail({
 					type="button"
 					data-testid="sidebar-nav-plaza"
 					aria-current={plazaActive ? "page" : undefined}
-					aria-label={t("plaza")}
-					title={t("plaza")}
+					aria-label={branding.plazaLabel ?? t("plaza")}
+					title={branding.plazaLabel ?? t("plaza")}
 					onClick={() => go({ view: "plaza" })}
 					className={plazaActive ? RAIL_TAB_ACTIVE : RAIL_TAB}
 				>
@@ -722,10 +728,7 @@ function SidebarRail({
 			</nav>
 			<div className="min-h-0 flex-1" />
 			{searchDialog}
-			<SidebarSettingsMenu
-				onUsage={() => go({ view: "usage" })}
-				onLogout={() => void onLogout().catch(() => undefined)}
-			/>
+			<SidebarSettingsMenu onUsage={() => go({ view: "usage" })} onLogout={sidebarLogout(branding, onLogout)} />
 		</aside>
 	);
 }
@@ -914,7 +917,7 @@ export function SessionSidebar({
 					className={plazaActive ? TAB_ACTIVE : TAB_IDLE}
 				>
 					{TAB_PLAZA_ICON}
-					{t("plaza")}
+					{branding.plazaLabel ?? t("plaza")}
 				</button>
 				<button
 					type="button"
@@ -957,10 +960,7 @@ export function SessionSidebar({
 			<div className="shrink-0 pb-2">
 				<div className="mx-3.5 mt-4 border-t border-dashed border-[var(--kit-border)]" />
 				<div className="mt-2 flex h-8 items-center gap-2 px-3.5">
-					<SidebarUserMenu
-						onUsage={() => go({ view: "usage" })}
-						onLogout={() => void onLogout().catch(() => undefined)}
-					>
+					<SidebarUserMenu onUsage={() => go({ view: "usage" })} onLogout={sidebarLogout(branding, onLogout)}>
 						<span
 							aria-hidden="true"
 							data-testid="sidebar-user-avatar"

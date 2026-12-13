@@ -154,8 +154,15 @@ export class TemplateService {
 	}
 
 	async create(input: TemplateInput, subject: string) {
-		const config = validated(TemplateInputSchema, input);
-		const template = await this.templates.createInitialVersion(await this.prepareConfig(config));
+		return this.createPrepared(await this.prepareCreation(input), subject);
+	}
+
+	prepareCreation(input: TemplateInput) {
+		return this.prepareConfig(validated(TemplateInputSchema, input));
+	}
+
+	async createPrepared(config: TemplateRecord, subject: string) {
+		const template = await this.templates.createInitialVersion(config);
 		await this.audit.append({
 			subject,
 			action: "templates.create",

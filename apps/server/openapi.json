@@ -55211,6 +55211,1790 @@
           }
         }
       }
+    },
+    "/api/personal/bootstrap": {
+      "post": {
+        "tags": [
+          "personal-workstation"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ticket": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{43}$"
+                  }
+                },
+                "required": [
+                  "ticket"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "个人工作台结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "connection": {
+                          "type": "string",
+                          "enum": [
+                            "bailian",
+                            "demo",
+                            "setup"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "connection"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/personal/status": {
+      "get": {
+        "tags": [
+          "personal-workstation"
+        ],
+        "responses": {
+          "200": {
+            "description": "个人工作台结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "connection": {
+                          "type": "string",
+                          "enum": [
+                            "bailian",
+                            "demo",
+                            "setup"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "connection"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/personal/environments": {
+      "get": {
+        "tags": [
+          "personal-workstation"
+        ],
+        "responses": {
+          "200": {
+            "description": "个人工作台结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "environment_id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "environment_id",
+                          "name"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/personal/drafts": {
+      "get": {
+        "tags": [
+          "personal-workstation"
+        ],
+        "responses": {
+          "200": {
+            "description": "个人工作台结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "draft_id": {
+                            "type": "string"
+                          },
+                          "project_name": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "draft",
+                              "publishing",
+                              "published",
+                              "failed"
+                            ]
+                          },
+                          "resources": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "agent",
+                                    "environment",
+                                    "file",
+                                    "memory_store",
+                                    "vault"
+                                  ]
+                                },
+                                "id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128,
+                                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*$"
+                                },
+                                "remote_id": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "exclusiveMinimum": true
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "id",
+                                "remote_id"
+                              ]
+                            }
+                          },
+                          "cleanup_pending": {
+                            "type": "boolean"
+                          },
+                          "cleanup_handoff_pending": {
+                            "type": "boolean",
+                            "enum": [
+                              true
+                            ]
+                          },
+                          "recovery_action": {
+                            "type": "string",
+                            "enum": [
+                              "replan",
+                              "read_result",
+                              "finalize",
+                              "none"
+                            ]
+                          },
+                          "operation_id": {
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "base_revision": {
+                            "type": "string"
+                          },
+                          "configuration": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 255
+                              },
+                              "model": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "instructions": {
+                                "type": "string",
+                                "maxLength": 65536
+                              },
+                              "remote_environment_id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 256
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "model"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "catalog_slug": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "draft_id",
+                          "project_name",
+                          "status",
+                          "resources",
+                          "cleanup_pending",
+                          "created_at",
+                          "updated_at"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "personal-workstation"
+        ],
+        "responses": {
+          "200": {
+            "description": "个人工作台结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "draft_id": {
+                          "type": "string"
+                        },
+                        "project_name": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "draft",
+                            "publishing",
+                            "published",
+                            "failed"
+                          ]
+                        },
+                        "resources": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "agent",
+                                  "environment",
+                                  "file",
+                                  "memory_store",
+                                  "vault"
+                                ]
+                              },
+                              "id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128,
+                                "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*$"
+                              },
+                              "remote_id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "version": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "exclusiveMinimum": true
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "id",
+                              "remote_id"
+                            ]
+                          }
+                        },
+                        "cleanup_pending": {
+                          "type": "boolean"
+                        },
+                        "cleanup_handoff_pending": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "recovery_action": {
+                          "type": "string",
+                          "enum": [
+                            "replan",
+                            "read_result",
+                            "finalize",
+                            "none"
+                          ]
+                        },
+                        "operation_id": {
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "base_revision": {
+                          "type": "string"
+                        },
+                        "configuration": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 255
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "instructions": {
+                              "type": "string",
+                              "maxLength": 65536
+                            },
+                            "remote_environment_id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "catalog_slug": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "draft_id",
+                        "project_name",
+                        "status",
+                        "resources",
+                        "cleanup_pending",
+                        "created_at",
+                        "updated_at"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/personal/drafts/{draftId}": {
+      "get": {
+        "tags": [
+          "personal-workstation"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "draftId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "个人工作台结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "draft_id": {
+                          "type": "string"
+                        },
+                        "project_name": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "draft",
+                            "publishing",
+                            "published",
+                            "failed"
+                          ]
+                        },
+                        "resources": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "agent",
+                                  "environment",
+                                  "file",
+                                  "memory_store",
+                                  "vault"
+                                ]
+                              },
+                              "id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128,
+                                "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*$"
+                              },
+                              "remote_id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "version": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "exclusiveMinimum": true
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "id",
+                              "remote_id"
+                            ]
+                          }
+                        },
+                        "cleanup_pending": {
+                          "type": "boolean"
+                        },
+                        "cleanup_handoff_pending": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "recovery_action": {
+                          "type": "string",
+                          "enum": [
+                            "replan",
+                            "read_result",
+                            "finalize",
+                            "none"
+                          ]
+                        },
+                        "operation_id": {
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "base_revision": {
+                          "type": "string"
+                        },
+                        "configuration": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 255
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "instructions": {
+                              "type": "string",
+                              "maxLength": 65536
+                            },
+                            "remote_environment_id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "catalog_slug": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "draft_id",
+                        "project_name",
+                        "status",
+                        "resources",
+                        "cleanup_pending",
+                        "created_at",
+                        "updated_at"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "personal-workstation"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "draftId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "model": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "instructions": {
+                    "type": "string",
+                    "maxLength": 65536
+                  },
+                  "remote_environment_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "base_revision": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  }
+                },
+                "required": [
+                  "name",
+                  "model",
+                  "base_revision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "个人工作台结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "draft_id": {
+                          "type": "string"
+                        },
+                        "project_name": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "draft",
+                            "publishing",
+                            "published",
+                            "failed"
+                          ]
+                        },
+                        "resources": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "agent",
+                                  "environment",
+                                  "file",
+                                  "memory_store",
+                                  "vault"
+                                ]
+                              },
+                              "id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128,
+                                "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*$"
+                              },
+                              "remote_id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "version": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "exclusiveMinimum": true
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "id",
+                              "remote_id"
+                            ]
+                          }
+                        },
+                        "cleanup_pending": {
+                          "type": "boolean"
+                        },
+                        "cleanup_handoff_pending": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "recovery_action": {
+                          "type": "string",
+                          "enum": [
+                            "replan",
+                            "read_result",
+                            "finalize",
+                            "none"
+                          ]
+                        },
+                        "operation_id": {
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "base_revision": {
+                          "type": "string"
+                        },
+                        "configuration": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 255
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "instructions": {
+                              "type": "string",
+                              "maxLength": 65536
+                            },
+                            "remote_environment_id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "catalog_slug": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "draft_id",
+                        "project_name",
+                        "status",
+                        "resources",
+                        "cleanup_pending",
+                        "created_at",
+                        "updated_at"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/personal/drafts/{draftId}/plan": {
+      "post": {
+        "tags": [
+          "personal-workstation"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "draftId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "个人工作台结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "plan_id": {
+                          "type": "string"
+                        },
+                        "confirm_token": {
+                          "type": "string"
+                        },
+                        "destructive": {
+                          "type": "boolean"
+                        },
+                        "expires_at": {
+                          "type": "number"
+                        },
+                        "diff": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "resource": {
+                                "type": "string"
+                              },
+                              "action": {
+                                "type": "string",
+                                "enum": [
+                                  "create",
+                                  "update",
+                                  "delete",
+                                  "noop"
+                                ]
+                              },
+                              "destructive": {
+                                "type": "boolean",
+                                "default": false
+                              },
+                              "summary": {
+                                "type": "string"
+                              },
+                              "summary_key": {
+                                "type": "string"
+                              },
+                              "summary_params": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    },
+                                    {
+                                      "nullable": true
+                                    }
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "resource",
+                              "action"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "plan_id",
+                        "confirm_token",
+                        "destructive",
+                        "expires_at",
+                        "diff"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/personal/drafts/{draftId}/publish": {
+      "post": {
+        "tags": [
+          "personal-workstation"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "draftId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "plan_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "confirm_token": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "plan_id",
+                  "confirm_token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "个人工作台结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "operation_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "operation_id"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/personal/operations/{operationId}": {
+      "get": {
+        "tags": [
+          "personal-workstation"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "operationId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "个人工作台结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "operation_id": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending",
+                            "running",
+                            "succeeded",
+                            "failed",
+                            "cancelled"
+                          ]
+                        },
+                        "phase": {
+                          "type": "string"
+                        },
+                        "progress": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "log": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "default": []
+                        },
+                        "result": {
+                          "nullable": true
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "publication": {
+                          "type": "object",
+                          "properties": {
+                            "outcome": {
+                              "type": "string",
+                              "enum": [
+                                "succeeded",
+                                "failed",
+                                "partial",
+                                "unknown"
+                              ]
+                            },
+                            "mutation_started": {
+                              "type": "boolean"
+                            },
+                            "resources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "agent",
+                                      "environment",
+                                      "skill",
+                                      "file",
+                                      "memory_store",
+                                      "vault"
+                                    ]
+                                  },
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "succeeded",
+                                      "failed",
+                                      "skipped",
+                                      "unknown"
+                                    ]
+                                  },
+                                  "remote_id": {
+                                    "type": "string"
+                                  },
+                                  "version": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "exclusiveMinimum": true
+                                  },
+                                  "error_details": {
+                                    "type": "object",
+                                    "properties": {
+                                      "code": {
+                                        "type": "string"
+                                      },
+                                      "phase": {
+                                        "type": "string",
+                                        "enum": [
+                                          "plan",
+                                          "prepare",
+                                          "execute",
+                                          "persist_state",
+                                          "bindings",
+                                          "receipt",
+                                          "cleanup",
+                                          "interrupted"
+                                        ]
+                                      },
+                                      "retryable": {
+                                        "type": "boolean"
+                                      },
+                                      "mutation_started": {
+                                        "type": "boolean"
+                                      },
+                                      "http_status": {
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "code",
+                                      "phase",
+                                      "retryable",
+                                      "mutation_started"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "id",
+                                  "status"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "outcome",
+                            "mutation_started",
+                            "resources"
+                          ]
+                        },
+                        "error_details": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string"
+                            },
+                            "phase": {
+                              "type": "string",
+                              "enum": [
+                                "plan",
+                                "prepare",
+                                "execute",
+                                "persist_state",
+                                "bindings",
+                                "receipt",
+                                "cleanup",
+                                "interrupted"
+                              ]
+                            },
+                            "retryable": {
+                              "type": "boolean"
+                            },
+                            "mutation_started": {
+                              "type": "boolean"
+                            },
+                            "http_status": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "phase",
+                            "retryable",
+                            "mutation_started"
+                          ]
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "operation_id",
+                        "kind",
+                        "status",
+                        "progress",
+                        "created_at",
+                        "updated_at"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/personal/drafts/{draftId}/finalize": {
+      "post": {
+        "tags": [
+          "personal-workstation"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "draftId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "个人工作台结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "draft_id": {
+                          "type": "string"
+                        },
+                        "project_name": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "draft",
+                            "publishing",
+                            "published",
+                            "failed"
+                          ]
+                        },
+                        "resources": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "agent",
+                                  "environment",
+                                  "file",
+                                  "memory_store",
+                                  "vault"
+                                ]
+                              },
+                              "id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128,
+                                "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*$"
+                              },
+                              "remote_id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "version": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "exclusiveMinimum": true
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "id",
+                              "remote_id"
+                            ]
+                          }
+                        },
+                        "cleanup_pending": {
+                          "type": "boolean"
+                        },
+                        "cleanup_handoff_pending": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "recovery_action": {
+                          "type": "string",
+                          "enum": [
+                            "replan",
+                            "read_result",
+                            "finalize",
+                            "none"
+                          ]
+                        },
+                        "operation_id": {
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "base_revision": {
+                          "type": "string"
+                        },
+                        "configuration": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 255
+                            },
+                            "model": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "instructions": {
+                              "type": "string",
+                              "maxLength": 65536
+                            },
+                            "remote_environment_id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "model"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "catalog_slug": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "draft_id",
+                        "project_name",
+                        "status",
+                        "resources",
+                        "cleanup_pending",
+                        "created_at",
+                        "updated_at"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/personal/drafts/{draftId}/listing/plan": {
+      "post": {
+        "tags": [
+          "personal-workstation"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "draftId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "个人工作台结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "plan_id": {
+                          "type": "string"
+                        },
+                        "confirm_token": {
+                          "type": "string"
+                        },
+                        "destructive": {
+                          "type": "boolean"
+                        },
+                        "expires_at": {
+                          "type": "number"
+                        },
+                        "diff": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "resource": {
+                                "type": "string"
+                              },
+                              "action": {
+                                "type": "string",
+                                "enum": [
+                                  "create",
+                                  "update",
+                                  "delete",
+                                  "noop"
+                                ]
+                              },
+                              "destructive": {
+                                "type": "boolean",
+                                "default": false
+                              },
+                              "summary": {
+                                "type": "string"
+                              },
+                              "summary_key": {
+                                "type": "string"
+                              },
+                              "summary_params": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    },
+                                    {
+                                      "nullable": true
+                                    }
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "resource",
+                              "action"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "plan_id",
+                        "confirm_token",
+                        "destructive",
+                        "expires_at",
+                        "diff"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/personal/drafts/{draftId}/listing": {
+      "post": {
+        "tags": [
+          "personal-workstation"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "draftId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "plan_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "confirm_token": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "plan_id",
+                  "confirm_token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "个人工作台结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "slug": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{1,62}[A-Za-z0-9]$"
+                        },
+                        "display_name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 60
+                        },
+                        "description": {
+                          "type": "string",
+                          "maxLength": 400
+                        },
+                        "icon": {
+                          "type": "string",
+                          "maxLength": 512
+                        },
+                        "opening_remarks": {
+                          "type": "string",
+                          "maxLength": 2000
+                        },
+                        "suggested_prompts": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 200
+                          },
+                          "maxItems": 8,
+                          "default": []
+                        },
+                        "capabilities": {
+                          "type": "object",
+                          "properties": {
+                            "streaming": {
+                              "type": "boolean",
+                              "default": true
+                            },
+                            "fileUpload": {
+                              "type": "boolean",
+                              "default": true
+                            },
+                            "artifacts": {
+                              "type": "boolean",
+                              "default": true
+                            },
+                            "threads": {
+                              "type": "boolean",
+                              "default": true
+                            },
+                            "reasoning": {
+                              "type": "boolean",
+                              "default": true
+                            }
+                          }
+                        },
+                        "theme": {
+                          "type": "object",
+                          "properties": {
+                            "accent": {
+                              "type": "string"
+                            },
+                            "iconBackground": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "remote_agent_id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "remote_agent_version": {
+                          "type": "integer"
+                        },
+                        "agent_version": {
+                          "type": "integer",
+                          "nullable": true,
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "remote_environment_id": {
+                          "type": "string",
+                          "nullable": true,
+                          "minLength": 1
+                        },
+                        "files": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "file_id": {
+                                "type": "string"
+                              },
+                              "filename": {
+                                "type": "string"
+                              },
+                              "mount_path": {
+                                "type": "string"
+                              },
+                              "size": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            },
+                            "required": [
+                              "file_id"
+                            ]
+                          },
+                          "maxItems": 10
+                        },
+                        "memory_stores": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "memory_store_id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "access": {
+                                "type": "string",
+                                "enum": [
+                                  "read_only",
+                                  "read_write"
+                                ],
+                                "default": "read_write"
+                              },
+                              "instructions": {
+                                "type": "string",
+                                "maxLength": 4090
+                              }
+                            },
+                            "required": [
+                              "memory_store_id"
+                            ]
+                          },
+                          "maxItems": 8
+                        },
+                        "vault_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z0-9_-]+$"
+                          },
+                          "maxItems": 10
+                        },
+                        "visibility": {
+                          "type": "string",
+                          "enum": [
+                            "public",
+                            "internal"
+                          ],
+                          "default": "public"
+                        },
+                        "ordering": {
+                          "type": "integer",
+                          "default": 100
+                        },
+                        "category": {
+                          "type": "string",
+                          "enum": [
+                            "general",
+                            "writing",
+                            "coding",
+                            "data",
+                            "other"
+                          ],
+                          "default": "general"
+                        },
+                        "featured": {
+                          "type": "boolean",
+                          "default": false
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "unlisted",
+                            "listed"
+                          ]
+                        },
+                        "deleted": {
+                          "type": "boolean"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "updated_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "slug",
+                        "display_name",
+                        "remote_agent_id",
+                        "id",
+                        "status",
+                        "created_at",
+                        "updated_at"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

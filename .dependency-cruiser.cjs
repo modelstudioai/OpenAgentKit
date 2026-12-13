@@ -83,7 +83,7 @@ module.exports = {
 			comment: "共享业务服务独立于两端专属用例",
 			severity: "error",
 			from: { path: "^apps/server/src/service/shared/" },
-			to: { path: "^apps/server/src/service/(admin|staff)/" },
+			to: { path: "^apps/server/src/service/(admin|staff|personal)/" },
 		},
 		{
 			name: "server-service-persistence-api",
@@ -315,16 +315,23 @@ module.exports = {
 		},
 		{
 			name: "server-must-not-depend-on-ui",
-			comment: "apps/server 只依赖 protocol 与 SDK 数据入口；不得引入 React adapter/chat-ui/web/console",
+			comment: "apps/server 只依赖 protocol 与 SDK 数据入口",
 			severity: "error",
 			from: { path: "^apps/server/src" },
-			to: { path: `${sdkReact}|^packages/chat-ui/src/|^apps/(web|console|storybook)/` },
+			to: { path: `${sdkReact}|^packages/chat-ui/src/|^apps/(web|console|workstation|storybook)/` },
+		},
+		{
+			name: "workstation-app-boundary",
+			comment: "工作台经员工端仓库内入口复用体验组件和样式",
+			severity: "error",
+			from: { path: "^apps/workstation/src/" },
+			to: { path: "^apps/(?!workstation/)", pathNot: "^apps/web/src/(experience\\.ts|styles\\.css)$" },
 		},
 		{
 			name: "eval-node-only-consumers",
 			comment: "kit-eval 是 Node 侧评测管线（碰 SDK 与本地 workspace）：只允许 cli/server 消费，浏览器侧包禁止 import",
 			severity: "error",
-			from: { path: `^(apps/web|apps/console|packages/chat-ui)|${sdkReact}` },
+			from: { path: `^(apps/(web|console|workstation)|packages/chat-ui)|${sdkReact}` },
 			to: { path: "^packages/eval" },
 		},
 		{
@@ -332,7 +339,7 @@ module.exports = {
 			comment:
 				"浏览器产物不得 runtime import @openagentpack/sdk 主入口（Node-only bundle）。只允许 import type，或走 ./session-events 子路径",
 			severity: "error",
-			from: { path: "^(apps/web|apps/console|packages/(sdk|chat-ui))/src" },
+			from: { path: "^(apps/(web|console|workstation)|packages/(sdk|chat-ui))/src" },
 			to: {
 				path: "node_modules/@openagentpack/sdk/dist/(index|project-workspace|project-versions|file-lifecycle|scan-lifecycle)\\.js$",
 				dependencyTypes: ["npm"],

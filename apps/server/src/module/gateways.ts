@@ -19,6 +19,7 @@ export function createGateway(config: ServerConfig, snapshots: SessionUsageSnaps
 	if (config.resolvedGateway === "sdk" && config.bailian) return createSdkGateway(config.bailian);
 	return createMockGateway({
 		fileScanDelayMs: config.mockFileScanDelayMs,
+		workstationStatePath: config.workstationMockStatePath,
 		telemetry: {
 			byAgent: () => snapshots.telemetryByAgent(),
 			bySession: (id) => snapshots.telemetryBySession(id),

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import { type AgentPermission, type CatalogAgentView, KitError } from "@openagentkit/sdk/protocol";
 import { IsNull, Not } from "typeorm";
@@ -154,10 +155,26 @@ function writableFields(view: CatalogAgentView) {
 
 @Injectable()
 export class CatalogService {
+	private personalAgent?: CatalogAgentView;
 	constructor(
 		@Inject(StoreDatabase) private readonly db: StoreDatabase,
 		@Inject(AgentAccessService) private readonly access: AgentAccessService,
 	) {}
+
+	async usePersonalAgent(remoteAgentId: string): Promise<string> {
+		const existing = (await this.listed()).find((entry) => entry.remote_agent_id === remoteAgentId);
+		if (existing) return existing.slug;
+		const base = `personal-${createHash("sha256").update(remoteAgentId).digest("hex").slice(0, 16)}`;
+		let slug = base;
+		for (let suffix = 2; await this.getBySlug(slug); suffix++) slug = `${base}-${suffix}`;
+		this.personalAgent = {
+			...newEntry({ slug, display_name: "个人助手", remote_agent_id: remoteAgentId }),
+			id: slug,
+			status: "listed",
+		};
+		this.access.registerPersonalEntry(slug);
+		return slug;
+	}
 
 	async list(): Promise<CatalogAgentView[]> {
 		const rows = await this.db.read((manager) =>
@@ -192,13 +209,21 @@ export class CatalogService {
 			if (slug !== undefined) query.andWhere({ slug });
 			return query.getRawAndEntities<{ permission: AgentPermission }>();
 		});
-		return entities.map((row, index) => ({ ...toView(row as CatalogRow), permission: raw[index]!.permission }));
+		const entries = entities.map((row, index) => ({
+			...toView(row as CatalogRow),
+			permission: raw[index]!.permission,
+		}));
+		if (this.personalAgent && (!slug || this.personalAgent.slug === slug))
+			entries.unshift({ ...this.personalAgent, permission: "use" });
+		return entries;
 	}
 	async get(id: string): Promise<CatalogAgentView | null> {
+		if (this.personalAgent?.id === id) return this.personalAgent;
 		const row = await this.db.read((manager) => manager.findOneBy(CatalogAgentsEntity, { id }));
 		return row ? toView(row as CatalogRow) : null;
 	}
 	async getBySlug(slug: string): Promise<CatalogAgentView | null> {
+		if (this.personalAgent?.slug === slug) return this.personalAgent;
 		const row = await this.db.read((manager) =>
 			manager
 				.createQueryBuilder(CatalogAgentsEntity, "catalog")

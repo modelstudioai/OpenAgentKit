@@ -1,0 +1,4 @@
+@import "web/styles.css";
+
+@source "../index.html";
+@source "./**/*.{ts,tsx}";

@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { generateOpenApi } from "./http/openapi.ts";
-import { routeControllers } from "./module/http-controllers.ts";
+import { personalControllers, routeControllers } from "./module/http-controllers.ts";
 
 function readDocument(path: string): unknown {
 	try {
@@ -14,7 +14,7 @@ function readDocument(path: string): unknown {
 }
 
 const path = join(process.cwd(), "openapi.json");
-const document = generateOpenApi(routeControllers);
+const document = generateOpenApi([...routeControllers, ...personalControllers]);
 const previous = readDocument(path);
 if (!isDeepStrictEqual(previous, document)) {
 	// 新路由追加到末尾。沿用原路径的顺序和未变合同，避免一次新增接口重排整份 SDK 类型。

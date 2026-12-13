@@ -76,7 +76,7 @@ function FeatureGrid({ entries, onOpen }: { entries: PlazaEntry[]; onOpen: (slug
 	);
 }
 
-function Section({ title, children }: { title?: string; children: ReactNode }) {
+export function PlazaSection({ title, children }: { title?: string; children: ReactNode }) {
 	return (
 		<section className="mt-8 min-w-0">
 			{title ? <h2 className="mb-4 text-[length:var(--kit-text-heading)] font-semibold">{title}</h2> : null}
@@ -116,6 +116,7 @@ function PlazaResults({
 	error,
 	reload,
 	searching,
+	empty,
 	featured,
 	tabs,
 	onOpen,
@@ -125,6 +126,7 @@ function PlazaResults({
 	error: string | null;
 	reload: () => void;
 	searching: boolean;
+	empty?: { title: string; hint: string };
 	featured: PlazaEntry[];
 	tabs: ReactNode;
 	onOpen: (slug: string) => void;
@@ -141,11 +143,11 @@ function PlazaResults({
 	return (
 		<div aria-busy={loading || undefined}>
 			{featured.length > 0 ? (
-				<Section title={t("featured")}>
+				<PlazaSection title={t("featured")}>
 					<FeatureGrid entries={featured} onOpen={onOpen} />
-				</Section>
+				</PlazaSection>
 			) : null}
-			<Section title={searching ? t("searchResults") : featured.length > 0 ? t("all") : undefined}>
+			<PlazaSection title={searching ? t("searchResults") : featured.length > 0 ? t("all") : undefined}>
 				<div className="mb-4 min-w-0">{tabs}</div>
 				{view.agents.length > 0 ? (
 					<CardGrid entries={view.agents} onOpen={onOpen} />
@@ -153,7 +155,8 @@ function PlazaResults({
 					<div className="rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] py-6">
 						<EmptyState
 							icon={<img src={plazaEmptyIcon} alt="" aria-hidden="true" className="-mb-1 h-24 w-auto object-contain" />}
-							title={t("empty")}
+							title={empty?.title ?? t("empty")}
+							hint={empty?.hint}
 							classNames={{
 								title:
 									"text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] text-[var(--kit-fg-tertiary)]",
@@ -161,13 +164,35 @@ function PlazaResults({
 						/>
 					</div>
 				)}
-			</Section>
+			</PlazaSection>
 		</div>
 	);
 }
 
 /** 广场（默认首页）：搜索 + 精选一行 + 全部分类网格。 */
-export function PlazaView({ navigate }: { navigate: NavigateFn }) {
+export function ExperiencePage({ children }: { children: ReactNode }) {
+	return (
+		<div className="h-full min-w-0 overflow-y-auto">
+			<div className="mx-auto w-full min-w-0 max-w-6xl px-4 py-6 md:px-8 md:py-8">{children}</div>
+		</div>
+	);
+}
+
+export function PlazaView({
+	navigate,
+	title,
+	description,
+	actions,
+	trailing,
+	empty,
+}: {
+	navigate: NavigateFn;
+	title?: string;
+	description?: string;
+	actions?: ReactNode;
+	trailing?: ReactNode;
+	empty?: { title: string; hint: string };
+}) {
 	const [tab, setTab] = useState<PlazaTabId>("all");
 	const { t } = useTranslation("plaza");
 	const [keyword, setKeyword] = useState("");
@@ -215,50 +240,56 @@ export function PlazaView({ navigate }: { navigate: NavigateFn }) {
 	}, [tabIds]);
 
 	return (
-		<div className="h-full min-w-0 overflow-y-auto">
-			<div className="mx-auto w-full min-w-0 max-w-6xl px-4 py-6 md:px-8 md:py-8">
-				<div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-					<div className="min-w-0">
-						<h1 className="text-[length:var(--kit-text-display)] font-semibold leading-snug">{t("heading")}</h1>
-					</div>
-					<div className="relative w-full lg:w-72 lg:shrink-0">
-						<svg
-							aria-hidden="true"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							strokeWidth="1.5"
-							className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--kit-fg-muted)]"
-						>
-							<circle cx="10.5" cy="10.5" r="6.5" />
-							<path strokeLinecap="round" d="m16 16 4 4" />
-						</svg>
-						<input
-							type="search"
-							value={keyword}
-							onChange={(e) => setKeyword(e.target.value)}
-							placeholder={t("searchPlaceholder")}
-							aria-label={t("searchAria")}
-							data-testid="plaza-search"
-							className="min-h-11 w-full min-w-0 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-surface)] py-2 pl-10 pr-3 text-[length:var(--kit-text-heading)] placeholder:text-[var(--kit-fg-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] md:text-[length:var(--kit-text-label)]"
-						/>
-					</div>
+		<ExperiencePage>
+			<div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+				<div className="min-w-0 flex-1">
+					<h1 className="text-[length:var(--kit-text-display)] font-semibold leading-snug">{title ?? t("heading")}</h1>
+					{description && (
+						<p className="mt-2 text-[length:var(--kit-text-label)] leading-relaxed text-[var(--kit-fg-muted)]">
+							{description}
+						</p>
+					)}
 				</div>
-				<PlazaResults
-					view={stableView}
-					loading={loading}
-					error={error}
-					reload={reload}
-					searching={q.length > 0}
-					featured={featured}
-					tabs={
-						<div ref={tabsRef} data-testid="plaza-tabs" className="min-w-0">
-							<CategoryTabs categories={localizedCategories} active={tab} onChange={setTab} />
-						</div>
-					}
-					onOpen={(slug) => navigate({ view: "chat", agent: slug })}
-				/>
+				<div className="relative w-full lg:w-72 lg:shrink-0">
+					<svg
+						aria-hidden="true"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						strokeWidth="1.5"
+						className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--kit-fg-muted)]"
+					>
+						<circle cx="10.5" cy="10.5" r="6.5" />
+						<path strokeLinecap="round" d="m16 16 4 4" />
+					</svg>
+					<input
+						type="search"
+						value={keyword}
+						onChange={(e) => setKeyword(e.target.value)}
+						placeholder={t("searchPlaceholder")}
+						aria-label={t("searchAria")}
+						data-testid="plaza-search"
+						className="min-h-11 w-full min-w-0 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-surface)] py-2 pl-10 pr-3 text-[length:var(--kit-text-heading)] placeholder:text-[var(--kit-fg-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] md:text-[length:var(--kit-text-label)]"
+					/>
+				</div>
+				{actions}
 			</div>
-		</div>
+			<PlazaResults
+				view={stableView}
+				loading={loading}
+				error={error}
+				reload={reload}
+				searching={q.length > 0}
+				featured={actions ? [] : featured}
+				empty={q || category ? undefined : empty}
+				tabs={
+					<div ref={tabsRef} data-testid="plaza-tabs" className="min-w-0">
+						<CategoryTabs categories={localizedCategories} active={tab} onChange={setTab} />
+					</div>
+				}
+				onOpen={(slug) => navigate({ view: "chat", agent: slug })}
+			/>
+			{trailing}
+		</ExperiencePage>
 	);
 }

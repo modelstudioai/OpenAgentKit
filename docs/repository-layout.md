@@ -3,7 +3,7 @@
 ## 顶层
 
 ```
-apps/            可运行应用（server / web / web-vue / console / storybook / desktop）
+apps/            可运行应用（server / web / web-vue / console / workstation / storybook / desktop）
 packages/        可复用包（sdk / chat-ui / chat-ui-vue / eval）
 assets/          生成产物（当前为 assets/skills；dist 不入库）
 docs/            权威文档（见 AGENTS.md 权威顺序）+ adr/ research/
@@ -20,6 +20,8 @@ scripts/         仓库级脚本（start、dev、kit、skills、check-docs、che
   未设置 `KIT_ENV` 时 `scripts/start.mjs` 退出。
 - `scripts/build-release.mjs` 负责构建四个部署目标并收集后端生产依赖；产物放在被忽略的
   `.scratch/releases/kit-*`，不把 `.env` 或本地数据库纳入发布产物。
+- `scripts/build-web-runtime.mjs` 为 Bailian CLI 构建单平台 Workstation 运行包，产物位于
+  `.scratch/web-runtime/`。`scripts/smoke-web-runtime.mjs` 从空目录验证该产物。
 - `scripts/kit/` 承载组件复制与组件目录命令：`kit:add`、`catalog:list`，以及
   图标生成 `gen:icons`（源 SVG/PNG 放 `scripts/kit/icons/`、`scripts/kit/file-icons/`，
   源文件不入库，缺失源从生成物反提；生成 React 与 Vue 图标组件）。
@@ -63,7 +65,7 @@ packages/<name>/
 - 测试与被测源码同目录（`foo.ts` ↔ `foo.test.ts`）；需要 fixture 或多模块协同时放
   `tests/`，fixture 放 `tests/fixtures/`（入库前必须脱敏，见 `apps/server/AGENTS.md`）。
 - Server 的 `src/controller/` 提供 HTTP 接口，`src/service/` 组织用例并读写实体，跨域共用的业务类归 `service/shared/`。
-  Controller 按入口分为 `admin/` 和 `staff/`，按业务域注入对应的 Service 类。
+  Controller 按入口分为 `admin/`、`staff/` 和 `personal/`，按业务域注入对应的 Service 类。
   管理端 Controller 的文件名使用 `admin-` 前缀，类名使用 `Admin` 前缀。`controller/meta.ts` 提供公开端点。
   `src/http/` 承载共享请求管线、路由装饰器、SSE 和 OpenAPI 生成。
   管理端用例放在 `service/admin/`，员工端用例放在 `service/staff/`，目录内按业务域组织。
@@ -273,6 +275,10 @@ assets/skills/
   按 TypeScript 符号身份去重，参考优先列出其主入口，不按同名猜测两个合同相同。
 
 ## app 内
+
+- `apps/workstation` 装配个人接口客户端和草稿发布流程，使用 `web/experience` 与 `web/styles.css` 复用体验页及样式。
+  员工端页面、会话入口和数据绑定归属 `apps/web`。服务端接入位于
+  `controller/personal/` 和 `service/personal/`，通过现有服务执行资源发布与模版上架。
 
 - `apps/server/scripts/dev.mjs` 管理开发环境的 Kit Server 入口和可选的本地 Keycloak 子进程。
   `keycloak-runtime.mjs` 下载并校验本地发行包，`keycloak-dev.mjs` 创建缺失的 Realm 和客户端。

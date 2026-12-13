@@ -9,7 +9,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const DEFAULT_APPS = ["apps/web", "apps/console", "apps/web-vue"];
+export const DEFAULT_APPS = ["apps/web", "apps/console", "apps/web-vue", "apps/workstation"];
 export const DEFAULT_LOCALES = ["zh-CN", "en"];
 export const CHAT_UI_COMPONENT_DIRS = ["packages/chat-ui/src/components", "packages/chat-ui-vue/src/components"];
 

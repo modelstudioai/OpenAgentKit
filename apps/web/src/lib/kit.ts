@@ -1,4 +1,8 @@
-import { createCookieMemberAuthController, normalizeMemberApiBaseUrl } from "@openagentkit/sdk/auth";
+import {
+	createCookieMemberAuthController,
+	createMemberAuthController,
+	normalizeMemberApiBaseUrl,
+} from "@openagentkit/sdk/auth";
 import { resolveApiBaseUrl } from "@openagentkit/sdk/config";
 import {
 	errorFromResponse,
@@ -19,6 +23,17 @@ import {
 } from "../features/auth/keycloak-session.ts";
 import { createExampleClient } from "./backend.ts";
 import { createExampleChatProvider } from "./chat-backend.ts";
+
+/** 供已在本机入口完成鉴权的员工端宿主使用，请求沿用该站点的会话 Cookie。 */
+export function createAnonymousExperienceController(baseUrl: string) {
+	return createMemberAuthController({
+		baseUrl,
+		mode: "anonymous",
+		storage: { load: () => null, save: () => undefined },
+		createChatProvider: createExampleChatProvider,
+		createClient: createExampleClient,
+	});
+}
 
 /** 宿主注入 > ?api= > /api/config；启动先校验服务端协议，禁止静默混用版本。 */
 export async function bootstrapClient(fetchImpl?: typeof fetch) {

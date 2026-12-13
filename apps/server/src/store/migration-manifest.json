@@ -204,5 +204,9 @@
   {
     "id": "046_agent_access_grants",
     "source": "version"
+  },
+  {
+    "id": "047_update_kit_workstation_drafts",
+    "source": "version"
   }
 ]

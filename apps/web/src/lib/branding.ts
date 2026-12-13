@@ -1,6 +1,7 @@
 import { BRANDING_LOGO_PATH, DEFAULT_BRAND_PRODUCT_NAME } from "@openagentkit/sdk/protocol";
 
 export interface Branding {
+	plazaLabel?: string;
 	productName: string;
 	logoUrl?: string;
 }

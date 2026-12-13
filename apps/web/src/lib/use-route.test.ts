@@ -40,6 +40,12 @@ describe("路径路由", () => {
 		expect(routeUrl({ view: "chat", agent: "other", session: null }, "/chat/demo", "")).toBe("/chat/other");
 	});
 
+	it("草稿参数仅保留在工作台编辑页，离开时保留宿主参数", () => {
+		expect(routeUrl({ view: "plaza", draft: "d1" }, "/chat/demo/s1", "?lang=zh-CN")).toBe("/plaza?lang=zh-CN&draft=d1");
+		expect(routeUrl({ view: "plaza" }, "/plaza", "?draft=d1&lang=zh-CN")).toBe("/plaza?lang=zh-CN");
+		expect(routeUrl({ view: "chat", agent: "demo" }, "/plaza", "?draft=d1")).toBe("/chat/demo");
+	});
+
 	it("离开 chat 视图走各自路径并剥离旧路由键，agent/session 一并清除", () => {
 		expect(routeUrl({ view: "usage" }, "/chat/demo/s1", "?agent=demo")).toBe("/usage");
 		expect(routeUrl({ view: "plaza" }, "/chat/demo", "?api=x&agent=demo")).toBe("/plaza?api=x");

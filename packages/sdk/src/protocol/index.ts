@@ -326,3 +326,14 @@ export {
 	type UsageLimitPolicy,
 	UsageLimitPolicySchema,
 } from "./usage-limits.ts";
+export {
+	WorkstationBootstrapSchema,
+	type WorkstationConnection,
+	WorkstationConnectionSchema,
+	type WorkstationDraft,
+	type WorkstationDraftInput,
+	WorkstationDraftInputSchema,
+	WorkstationDraftSchema,
+	WorkstationEnvironmentsSchema,
+	WorkstationStatusSchema,
+} from "./workstation.ts";

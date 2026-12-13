@@ -5,6 +5,10 @@
   "description": "OpenAgentKit 体验页",
   "license": "Apache-2.0",
   "type": "module",
+  "exports": {
+    "./experience": "./src/experience.ts",
+    "./styles.css": "./src/styles.css"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",

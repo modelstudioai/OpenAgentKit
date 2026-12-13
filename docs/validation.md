@@ -42,6 +42,10 @@ pnpm verify:push   # pre-push hook 子集
 完整验收在本地执行 `pnpm gate` 与 `pnpm e2e`，结果记录在 PR 描述中。
 本地 hook 可被 `--no-verify` 绕过。
 
+构建 Bailian CLI Workstation 运行包时，执行 `pnpm build:web-runtime`，再运行
+`node scripts/smoke-web-runtime.mjs`。冒烟从空目录启动包内 Node，验证一次性会话交换、两只演示智能体的发布和上架、
+流式对话、重启恢复与退出。发布工作流对各平台分别执行。使用 `pnpm --filter workstation e2e` 验证浏览器操作。
+
 ### 环境与文档站准备
 
 Node 与 pnpm 分别遵循根 `engines` 和 `packageManager`。检查实际 `core.hooksPath`，

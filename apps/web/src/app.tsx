@@ -25,6 +25,7 @@ import {
 import type { TFunction } from "i18next";
 import {
 	type ComponentProps,
+	type ComponentType,
 	type Dispatch,
 	type ReactNode,
 	type SetStateAction,
@@ -772,8 +773,19 @@ function ChatView({
 	);
 }
 
-/** 查询参数路由与统一外壳：全局目录（含目录动作确认弹窗）在壳层持有，侧栏与聊天页共用同一次列表请求。 */
-function Shell({ branding, ...account }: MemberExperienceProps & { branding: Branding }) {
+export interface EmployeePlazaProps {
+	navigate: NavigateFn;
+	draftId: string | null;
+	reloadAgents: ReturnType<typeof useAgentCatalog>["reload"];
+}
+
+interface ExperienceProps {
+	branding: Branding;
+	plaza?: ComponentType<EmployeePlazaProps>;
+}
+
+/** 路由与统一外壳：全局目录（含目录动作确认弹窗）在壳层持有，侧栏与聊天页共用同一次列表请求。 */
+function Shell({ branding, plaza: Plaza, ...account }: MemberExperienceProps & ExperienceProps) {
 	const { view, agentSlug, sessionId, navigate } = useRoute();
 	const { t } = useTranslation("chat");
 	const { notifications, dismiss } = useNotifications();
@@ -864,6 +876,12 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 						attachments.continueInChat(agentSlug, null);
 					}}
 				/>
+			) : Plaza ? (
+				<Plaza
+					navigate={navigate}
+					draftId={new URLSearchParams(window.location.search).get("draft")}
+					reloadAgents={reloadAgents}
+				/>
 			) : (
 				<PlazaView navigate={navigate} />
 			)}
@@ -872,11 +890,13 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 	);
 }
 
-export function App({ controller, branding }: { controller: MemberAuthController; branding: Branding }) {
+export function App({ controller, branding, plaza }: ExperienceProps & { controller: MemberAuthController }) {
 	useEffect(() => {
 		document.title = branding.productName.trim() || DEFAULT_BRAND_PRODUCT_NAME;
 	}, [branding.productName]);
 	return (
-		<MemberAuthGate controller={controller}>{(account) => <Shell branding={branding} {...account} />}</MemberAuthGate>
+		<MemberAuthGate controller={controller}>
+			{(account) => <Shell branding={branding} plaza={plaza} {...account} />}
+		</MemberAuthGate>
 	);
 }

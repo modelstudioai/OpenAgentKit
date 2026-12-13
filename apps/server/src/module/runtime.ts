@@ -129,6 +129,7 @@ class MemberModule {}
 		CatalogResourceService,
 		TemplateCatalogService,
 		TemplateService,
+		TemplateListingService,
 		PresetPackService,
 	],
 })

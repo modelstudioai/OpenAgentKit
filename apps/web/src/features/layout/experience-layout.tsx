@@ -51,9 +51,12 @@ export function ExperienceLayout({
 }) {
 	// 未提供 header 时 Layout 只在移动端给标题栏（含抽屉开关），桌面正文不再有公共页头。
 	const { t } = useTranslation("layout");
-	const viewTitle = { usage: t("views.usage"), plaza: t("views.plaza"), new: t("views.new"), chat: t("views.chat") }[
-		view
-	];
+	const viewTitle = {
+		usage: t("views.usage"),
+		plaza: branding.plazaLabel ?? t("views.plaza"),
+		new: t("views.new"),
+		chat: t("views.chat"),
+	}[view];
 	// 桌面侧栏展开/收起（还原业务端 icon rail 形态）：收起走宽度过渡到 56 窄列，品牌标/导航/
 	// 搜索/设置的 icon 位保留可点；pill 常驻侧栏右缘垂直居中，收起后压窄列右缘成为展开入口；
 	// 不跨刷新持久化，移动端抽屉不参与。

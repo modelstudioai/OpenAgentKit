@@ -10,6 +10,14 @@ const priorLoginIds = new Map<string, string>([
 export function normalizeLoginHistory(raw: Set<string>, known: Set<string>) {
 	const applied = new Set(raw);
 	const inherited = new Set<string>();
+	const previousDraft = "035_update_kit_workstation_drafts_bd4fcdfa";
+	const currentDraft = "047_update_kit_workstation_drafts";
+	if (raw.has(previousDraft) && known.has(currentDraft)) {
+		if (!raw.has("034_oidc_member_auth") || raw.has(currentDraft)) throw new Error("个人草稿迁移缺失或重复");
+		applied.delete(previousDraft);
+		applied.add(currentDraft);
+		inherited.add(currentDraft);
+	}
 	let missingPriorId: string | undefined;
 	for (const [priorId, currentId] of priorLoginIds) {
 		if (!raw.has(priorId) || !known.has(currentId)) {

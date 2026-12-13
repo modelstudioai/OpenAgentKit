@@ -126,9 +126,13 @@ it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块�
 			const baseline = JSON.parse(await readFile("openapi.json", "utf8")) as {
 				paths: Record<string, Record<string, unknown>>;
 			};
+			baseline.paths = Object.fromEntries(
+				Object.entries(baseline.paths).filter(([path]) => !path.startsWith("/api/personal/")),
+			);
 			const document = await fetch(`${origin}/openapi.json`);
 			expect(document.status).toBe(200);
 			expect(await document.json()).toEqual(baseline);
+			expect((await fetch(`${origin}/api/personal/status`)).status).toBe(404);
 			const router = app.getHttpAdapter().getInstance().router as {
 				stack: Array<{ route?: { path: string; methods: Record<string, boolean> } }>;
 			};

@@ -26,6 +26,7 @@
 | `apps/web` | Web / H5 体验页，静态 CSR |
 | `apps/web-vue` | Web / H5 体验页的 Vue 3 平行实现，先做参考实现，暂不进发布产物 |
 | `apps/console` | 管理端，控制面客户端及业务 hooks |
+| `apps/workstation` | `pa` 个人智能体工作台，静态 CSR |
 | `apps/storybook` | Fumadocs 文档站、真实组件预览与静态下载 |
 | `apps/desktop` | 用户端 Electron 壳。地址从仓库根 `.env.production` 写入，安装包为 Windows exe 与两份 Mac dmg |
 | `packages/sdk` | 按功能组织的数据 SDK、协议、Provider 和可选 React hooks |

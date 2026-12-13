@@ -36,6 +36,7 @@ import { AdminProviderUsageController, AdminUsageController } from "../controlle
 import { AdminUsageLimitsController } from "../controller/admin/admin-usage-limits.ts";
 import { AdminVaultsController } from "../controller/admin/admin-vaults.ts";
 import { MetaController } from "../controller/meta.ts";
+import { WorkstationController } from "../controller/personal/workstation.ts";
 import { MemberAuthController } from "../controller/staff/member-auth.ts";
 import { SessionDirectoryController } from "../controller/staff/session-directory.ts";
 import { SessionThreadsController } from "../controller/staff/session-threads.ts";
@@ -101,11 +102,12 @@ const adminControllers = [
 ];
 
 @Module({ controllers: staffControllers })
-class StaffHttpModule {}
+export class StaffHttpModule {}
 
 @Module({ controllers: adminControllers })
 class AdminHttpModule {}
 
 export const publicControllers = [MetaController];
+export const personalControllers = [WorkstationController];
 export const routeControllers = [...publicControllers, ...staffControllers, ...adminControllers];
 export const httpModules = [StaffHttpModule, AdminHttpModule];

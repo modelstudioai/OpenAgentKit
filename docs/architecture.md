@@ -8,6 +8,7 @@
 | `apps/web` | 纯静态 CSR | 浏览器 | 体验页，支持 Web / H5 |
 | `apps/web-vue` | 纯静态 CSR | 浏览器 | 体验页 Vue 3 平行实现；先做参考实现，暂不进发布产物 |
 | `apps/console` | 纯静态 CSR | 浏览器 | 管理端 |
+| `apps/workstation` | 纯静态 CSR | 本机浏览器 | `pa` 个人智能体工作台 |
 | `apps/storybook` | Next.js 静态导出（`out/`） | 构建使用仓库 Node 版本，部署为静态托管 | Fumadocs 文档站与组件预览 |
 | `apps/desktop` | Electron 45 安装包 | Electron 自带的 Node 24 | 只套用户端。打 Release 时从仓库根 `.env.production` 编译服务器地址；GitHub 上改读仓库变量 |
 
@@ -356,6 +357,26 @@ Turbopack 编译进程的临时监听端口；文档站自身的开发及默认�
 平台注入的 `ADMIN_TOKEN=change-me` 在非 development 进程中拒绝启动。加载器位于 `apps/server` 但解析失败时，
 错误继续抛出，不当成发行包回退。
 数据目录与本地资源必须位于持久化磁盘，独立于可替换的代码产物，并避免并发启动多个写实例。
+
+## 个人智能体工作台
+
+`pnpm build:web-runtime` 为 `bl managed-agent pa` 打包 `sites/workstation`、Kit Server 和 Node.js 24。
+本机入口 `apps/server/dist/local-web.js` 绑定 IPv4 回环地址，提供公开配置、个人创作接口和员工端对话数据面。
+Workstation 有独立的启动入口和个人草稿发布页面，经 `web/experience` 复用员工端外壳、广场、会话目录和对话。
+「我的智能体」在员工端广场加入新建与草稿入口，共用员工端主题、语言切换和 SDK 对话链路。
+运行包格式为 3，员工端组件在构建时一并打包。
+
+CLI 通过子进程 stdin 提供备选百炼连接，优先读取个人 `openagentkit/.env` 的完整连接。
+缺少连接时展示配置引导。`--mock` 使用独立的演示库，已有 `BAILIAN_AGENT_ID` 继续作为个人目录入口。
+SQLite 在运行包之外按连接保存草稿、模版、目录与会话索引。演示 Provider 自己的快照文件记录模拟智能体及历史。
+
+CLI 从就绪消息读取启动链接。链接片段持有短期一次性凭据，Workstation 删除片段后交换 HttpOnly 本机会话。
+Server 校验回环 Host、请求 Origin 与本机会话。个人批次使用库内固定主体，`kit_subject` 继续区分同浏览器对话历史。
+个人接口复用资源批次、Operation、模版和 Catalog 服务。资源发布与上架分别执行计划与显式确认，
+按 `draft_id` 幂等关联发布回执和模版，Catalog 使用回执的具体 Agent 版本。
+
+推送 `kit-web-v<version>` 标签触发运行包发布。各平台先使用包内 Node 验证本机完整流程，
+再发布 `openagentkit-web-<platform>-<arch>.tgz` 及其 `.sha256`。CLI 固定消费已发布的版本，并按格式、版本和平台缓存通过校验的包。
 
 ## Server 内部结构
 

@@ -16,6 +16,7 @@
     "dev:desktop": "node scripts/dev.mjs desktop",
     "build": "turbo run build --filter=!desktop",
     "build:desktop": "pnpm --filter desktop build",
+    "build:web-runtime": "node scripts/build-web-runtime.mjs",
     "build:release": "node scripts/build-release.mjs",
     "kit:add": "node scripts/kit/add-component.mjs",
     "catalog:list": "node scripts/kit/catalog-list.mjs",

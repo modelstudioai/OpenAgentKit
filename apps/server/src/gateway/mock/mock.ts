@@ -33,6 +33,7 @@ import type { CreateDraftAssetStore } from "../shared/resource-draft/asset-store
 import { createYamlDraftGateway } from "../shared/resource-draft/yaml-draft-gateway.ts";
 import type { GatewaySendInput, GatewaySessionInfo, ProviderGateway } from "../types.ts";
 import { createMockRemoteSkillGateway } from "./mock-remote-skills.ts";
+import { WorkstationMockState } from "./workstation-state.ts";
 
 interface MockSession extends MockInspectableSession {
 	id: string;
@@ -63,6 +64,15 @@ const initialRemoteAgents = [
 	{ agent_id: "agent_mock_reviewer", name: "reviewer", version: 1 },
 	{ agent_id: "agent_mock_coder", name: "coder", version: 2 },
 ];
+
+interface WorkstationSnapshot {
+	agents: typeof initialRemoteAgents;
+	resources: MockPublishedResource[];
+	rosters: [string, unknown][];
+	sessions: (Omit<MockSession, "resources" | "waiters"> & {
+		resources: [string, { fileId: string; mountPath: string }][];
+	})[];
+}
 
 /** 回放 [start, end) 区间事件，返回新的游标。 */
 function* drainFrom(session: MockSession, start: number): Generator<SessionEvent, number> {
@@ -421,11 +431,35 @@ async function mockUsage(
  */
 export function createMockGateway(
 	createAssets: CreateDraftAssetStore,
-	options: { fileScanDelayMs?: number; telemetry?: MockTelemetrySource } = {},
+	options: { fileScanDelayMs?: number; telemetry?: MockTelemetrySource; workstationStatePath?: string } = {},
 ): ProviderGateway {
-	const remoteAgents = initialRemoteAgents.map((agent) => ({ ...agent }));
-	const publishedResources: MockPublishedResource[] = [];
-	const publishedRosters = new Map<string, unknown>();
+	const disk = options.workstationStatePath
+		? new WorkstationMockState<WorkstationSnapshot>(options.workstationStatePath)
+		: undefined;
+	const stored = disk?.read();
+	const remoteAgents = stored?.agents ?? initialRemoteAgents.map((agent) => ({ ...agent }));
+	const publishedResources: MockPublishedResource[] = stored?.resources ?? [];
+	const publishedRosters = new Map(stored?.rosters);
+	const sessions = new Map<string, MockSession>();
+	for (const session of stored?.sessions ?? []) {
+		const restored = { ...session, waiters: new Set<() => void>(), resources: new Map(session.resources) };
+		if (restored.status === "running" && !restored.approval) {
+			restored.status = "idle";
+			restored.events.push({ event_id: `evt_${randomUUID()}`, type: "session_status", metadata: { status: "idle" } });
+		}
+		sessions.set(restored.id, restored);
+	}
+	const persist = () => {
+		disk?.write({
+			agents: remoteAgents,
+			resources: publishedResources,
+			rosters: [...publishedRosters],
+			sessions: Array.from(sessions.values(), ({ resources, waiters: _waiters, ...session }) => ({
+				...session,
+				resources: [...resources],
+			})),
+		});
+	};
 	const recordPublished = (resources: MockPublishedResource[], rosters: MockPublishedAgentRoster[] = []) => {
 		for (const roster of rosters) publishedRosters.set(`${roster.agent_id}:${roster.version}`, roster.multiagent);
 		for (const resource of resources) {
@@ -441,8 +475,8 @@ export function createMockGateway(
 			if (existing >= 0) remoteAgents[existing] = agent;
 			else remoteAgents.push(agent);
 		}
+		persist();
 	};
-	const sessions = new Map<string, MockSession>();
 	const uploads = new Map<string, { bytes: Uint8Array; filename: string; mimeType: string; availableAt: number }>();
 	const remoteFile = (fileId: string): RemoteFile | null => {
 		const upload = uploads.get(fileId);
@@ -464,6 +498,7 @@ export function createMockGateway(
 
 	const push = (session: MockSession, event: SessionEvent) => {
 		session.events.push(event);
+		if (event.type === "session_status") persist();
 		for (const waiter of session.waiters) waiter();
 	};
 
@@ -803,6 +838,7 @@ export function createMockGateway(
 				bindings: structuredClone(input),
 				createdAt: Date.now(),
 			});
+			persist();
 			return {
 				session_id: id,
 				status: "idle",
@@ -889,10 +925,12 @@ export function createMockGateway(
 			const session = sessions.get(sessionId);
 			if (!session) return "not_found";
 			session.status = "archived";
+			persist();
 			return "archived";
 		},
 		async deleteSession(sessionId) {
 			sessions.delete(sessionId);
+			persist();
 		},
 		async mountSessionResource(sessionId, { fileId, mountPath }) {
 			const session = sessions.get(sessionId);

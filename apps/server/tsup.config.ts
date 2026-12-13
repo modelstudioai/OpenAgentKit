@@ -8,7 +8,7 @@ async function copySql(source: URL, target: URL) {
 }
 
 export default defineConfig({
-	entry: { app: "src/app.ts", bin: "src/bin.ts" },
+	entry: { app: "src/app.ts", bin: "src/bin.ts", "local-web": "src/local-web.ts" },
 	format: ["esm"],
 	dts: true,
 	sourcemap: true,
