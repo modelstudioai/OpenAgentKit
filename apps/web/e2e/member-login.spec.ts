@@ -164,12 +164,22 @@ test("成员登录：A/B 的会话、草稿、附件与用量隔离，刷新恢�
 	expect((await request.get("/api/kit/sessions")).status()).toBe(401);
 	await page.screenshot({ path: `${screenshotDirectory}/desktop-login.png`, fullPage: true });
 
-	expect((await login(page, memberA, "Wrong-Login!2026")).status()).toBe(401);
-	await expect(page.getByText("用户名或密码错误", { exact: true })).toBeVisible();
-	await expect(page.getByLabel("用户名", { exact: true })).toHaveValue(memberA);
-	await expect(page.getByLabel("密码", { exact: true })).toHaveValue("");
 	const originalUrl = page.url();
-	const responseA = await login(page, memberA);
+	const originalPage = await page.evaluate(() => performance.timeOrigin);
+	expect((await login(page, memberA, "Wrong-Login!2026")).status()).toBe(401);
+	await expect(page.locator("form").getByRole("alert")).toHaveText("用户名或密码错误");
+	await expect(page.getByRole("button", { name: "重试", exact: true })).toHaveCount(0);
+	await expect(page.getByLabel("用户名", { exact: true })).toHaveValue(memberA);
+	await expect(page.getByLabel("用户名", { exact: true })).toBeEditable();
+	await expect(page.getByLabel("密码", { exact: true })).toHaveValue("");
+	await expect(page.getByLabel("密码", { exact: true })).toBeEditable();
+	await expect(enterpriseLogin).toBeEnabled();
+	expect(page.url()).toBe(originalUrl);
+	expect(await page.evaluate(() => performance.timeOrigin)).toBe(originalPage);
+	await page.getByLabel("密码", { exact: true }).fill(password);
+	const corrected = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/login", "POST"));
+	await page.getByRole("button", { name: "密码登录", exact: true }).click();
+	const responseA = await corrected;
 	expect(responseA.ok()).toBe(true);
 	const issuedA = ((await responseA.json()) as { data: CookieMemberAuthView }).data;
 	await expect(page.getByText(displayA, { exact: true }).first()).toBeVisible();
@@ -443,6 +453,7 @@ for (const legacyResponse of [false, true]) {
 		await page.getByLabel("Username", { exact: true }).fill(username);
 		await page.getByLabel("Password", { exact: true }).fill("Wrong!Password2026");
 		await page.getByRole("button", { name: /^(Password sign-in|Sign in)$/ }).click();
-		await expect(page.getByText("Incorrect username or password", { exact: true })).toBeVisible();
+		await expect(page.locator("form").getByRole("alert")).toHaveText("Incorrect username or password");
+		await expect(page.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
 	});
 }

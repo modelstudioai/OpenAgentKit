@@ -112,6 +112,49 @@ async function enterpriseLoginFixture(page: Page, origin: string) {
 	return { choices, authorizations: () => authorizations };
 }
 
+test("密码拒绝仅显示本地文案，网络、限流、服务及企业认证错误保持独立", async ({ page, baseURL }, info) => {
+	const origin = String(info.project.metadata.webUrl ?? baseURL);
+	await enterpriseLoginFixture(page, origin);
+	await page.goto(`${origin}/?lang=zh-CN`);
+	const loginUrl = `${origin}/api/kit/auth/login`;
+	const form = page.locator('form[aria-labelledby="member-login-heading"]');
+	const alert = form.getByRole("alert");
+	const password = form.getByLabel("密码", { exact: true });
+	await form.getByLabel("用户名", { exact: true }).fill("test-member");
+	async function submit() {
+		await password.fill("invalid-test-input");
+		await form.getByRole("button", { name: "密码登录", exact: true }).click();
+		await expect(password).toHaveValue("");
+		await expect(password).toBeEditable();
+	}
+	for (const [status, code, message, messageKey] of [
+		[401, "unauthorized", "禁止回显的服务端详情", "serverErrors.invalidCredentials"],
+		[401, "unauthorized", "网关认证失败"],
+		[429, "rate_limited", "请稍后再试"],
+		[503, "provider_error", "服务暂不可用"],
+	] as const) {
+		await page.route(
+			loginUrl,
+			(route) => route.fulfill({ status, json: { error: { code, message, message_key: messageKey } } }),
+			{ times: 1 },
+		);
+		await submit();
+		if (messageKey) {
+			await expect(alert).toHaveText("用户名或密码错误");
+			await expect(form.getByRole("button", { name: "重试", exact: true })).toHaveCount(0);
+		} else await expect(alert).toContainText(message);
+	}
+	await page.route(loginUrl, (route) => route.abort("failed"), { times: 1 });
+	await submit();
+	await expect(alert).toBeVisible();
+	await expect(alert).not.toContainText("用户名或密码错误");
+	await page.route(`${origin}/api/kit/auth/oidc/exchange`, (route) =>
+		route.fulfill({ status: 401, json: { error: { code: "unauthorized", message: "企业身份验证失败" } } }),
+	);
+	await form.getByRole("button", { name: "企业登录", exact: true }).click();
+	await expect(alert).toContainText("企业身份验证失败");
+});
+
 test("从会话深链发起企业登录使用根回调并恢复原地址", async ({ page, baseURL }, info) => {
 	const origin = String(info.project.metadata.webUrl ?? baseURL);
 	await enterpriseLoginFixture(page, origin);

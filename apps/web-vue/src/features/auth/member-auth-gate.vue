@@ -5,6 +5,7 @@ import { ErrorState } from "@openagentpack/kit-chat-ui-vue";
 import { computed } from "vue";
 import { useLocale, useTranslation } from "../../i18n/index.ts";
 import { resolveServerErrorMessage } from "../../i18n/server-error.ts";
+import { InvalidMemberCredentials } from "../../lib/backend.ts";
 import MemberLoginForm from "./member-login-form.vue";
 import OidcOnboardingDialog from "./oidc-onboarding-dialog.vue";
 
@@ -46,6 +47,7 @@ const loginError = computed(() => {
 			v-else
 			:pending="snapshot.pending"
 			:error="loginError"
+			:invalid-credentials="snapshot.errorDetail instanceof InvalidMemberCredentials"
 			:on-login="controller.passwordLogin ? login : undefined"
 			:on-oidc-login="controller.mode === 'oidc' ? controller.loginWithOidc : undefined"
 			:on-retry="retry"

@@ -7,6 +7,7 @@ import { ErrorState } from "@openagentpack/kit-chat-ui";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { resolveServerErrorMessage } from "../../i18n/server-error.ts";
+import { InvalidMemberCredentials } from "../../lib/backend.ts";
 import { finishLogin } from "./desktop-session.ts";
 import { DesktopWorkspace, type Workspace } from "./desktop-workspace.tsx";
 import { MemberLoginForm } from "./member-login-form.tsx";
@@ -32,7 +33,8 @@ export function MemberAuthGate({
 	const { t } = useTranslation("auth");
 	const auth = useMemberAuth(controller);
 	const host = typeof window !== "undefined" ? window.kitDesktop : undefined;
-	const error = auth.errorDetail ? (resolveServerErrorMessage(auth.errorDetail) ?? auth.error) : auth.error;
+	const error = resolveServerErrorMessage(auth.errorDetail) ?? auth.error;
+	const loginError = auth.errorDetail instanceof InvalidMemberCredentials ? auth.errorDetail : error;
 	function renderWorkspace(session: Workspace, onLogout: () => Promise<void>, key?: number) {
 		if (!session.client || !session.chatProvider) return <ErrorState message={t("missingProvider")} />;
 		return (
@@ -43,7 +45,7 @@ export function MemberAuthGate({
 	}
 	if (host?.role === "main")
 		return (
-			<DesktopWorkspace controller={controller} auth={auth} host={host} error={error}>
+			<DesktopWorkspace controller={controller} auth={auth} host={host} error={loginError}>
 				{renderWorkspace}
 			</DesktopWorkspace>
 		);
@@ -69,7 +71,7 @@ export function MemberAuthGate({
 	return (
 		<MemberLoginForm
 			pending={auth.pending}
-			error={error}
+			error={loginError}
 			onLogin={controller.passwordLogin ? auth.login : undefined}
 			onOidcLogin={controller.mode === "oidc" ? controller.loginWithOidc : undefined}
 			onRetry={auth.retry}

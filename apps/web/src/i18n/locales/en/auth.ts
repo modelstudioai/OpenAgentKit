@@ -1,7 +1,6 @@
 export default {
 	restoring: "Restoring sign-in state…",
 	desktopLocked: "Session locked. Sign in again",
-	or: "or",
 	desktopReturn: "Back to sign-in",
 	desktopFailed: "Could not verify your desktop session. Check your network and account, then try again.",
 	desktopCancelled: "Sign-in was cancelled or timed out.",

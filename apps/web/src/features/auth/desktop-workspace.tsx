@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { routeUrl } from "../../lib/use-route.ts";
 import { watchDesktopSession } from "./desktop-foreground.ts";
 import { markDesktopLoginPending, requestDesktopLogin } from "./desktop-session.ts";
-import { MemberLoginForm } from "./member-login-form.tsx";
+import { type LoginFailure, MemberLoginForm } from "./member-login-form.tsx";
 
 type Auth = ReturnType<typeof useMemberAuth>;
 export type Workspace = Pick<Auth, "member" | "chatProvider" | "client">;
@@ -46,7 +46,7 @@ export function DesktopWorkspace({
 	auth: Auth;
 	controller: MemberAuthController;
 	host: Extract<NonNullable<Window["kitDesktop"]>, { role: "main" }>;
-	error: string | null;
+	error: LoginFailure;
 	children: (session: Workspace, logout: () => Promise<void>) => ReactNode;
 }) {
 	const { t } = useTranslation("auth");
@@ -104,7 +104,6 @@ export function DesktopWorkspace({
 	const shown = visible ? auth : workspace;
 	const form = (
 		<MemberLoginForm
-			desktop
 			locked={!!workspace}
 			pending={auth.pending || auth.status === "checking" || handoff || ending || switched}
 			error={notice ? t(notice) : error}

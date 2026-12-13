@@ -86,6 +86,17 @@ try {
 	const enterprise = main.getByRole("button", { name: /企业登录|Single sign-on/ });
 	assert.equal(await enterprise.count(), realm ? 1 : 0);
 	assert.equal(await main.locator("#login-password").count(), realm?.mode === "par" ? 0 : 1);
+	// 与 Web 共用表单。单入口始终是主按钮，双入口时密码在前，企业登录为描边按钮。
+	const fields = main.locator('form[aria-labelledby="member-login-heading"] fieldset');
+	const actions = fields.getByRole("button");
+	await expect(actions.first()).toHaveCSS("background-color", "rgb(23, 23, 23)");
+	if (realm && realm.mode !== "par") {
+		const order = await fields.locator("input, button").evaluateAll((nodes) => nodes.map((node) => node.type));
+		assert.deepEqual(order, ["text", "password", "submit", "button"]);
+		await expect(fields.getByText(/^(或|or)$/)).toHaveCount(0);
+		await expect(enterprise).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+		await expect(enterprise).toHaveCSS("border-top-width", "1px");
+	}
 	assert.equal(await main.evaluate(() => window.kitDesktop.role), "main");
 	assert.equal(await main.evaluate(() => typeof window.kitDesktop.complete), "undefined");
 	const seen = [];
@@ -107,16 +118,22 @@ try {
 		await page.locator("#kc-login").click();
 	}
 	let initialDocument = await main.evaluate(() => performance.timeOrigin);
+	if (!realm || realm.mode === "public") {
+		const denied = main.waitForResponse((r) => new URL(r.url()).pathname === "/api/kit/auth/login");
+		await passwordLogin(main, username, randomUUID());
+		assert.equal((await denied).status(), 401);
+		const alert = main.locator("form").getByRole("alert");
+		await expect(alert).toHaveText(/^(用户名或密码错误|Incorrect username or password)$/);
+		await expect(main.getByRole("button", { name: /^(重试|Retry)$/ })).toHaveCount(0);
+		await expect(main.locator("#login-username")).toHaveValue(username);
+		await expect(main.locator("#login-username")).toBeEditable();
+		await expect(main.locator("#login-password")).toHaveValue("");
+		await expect(main.locator("#login-password")).toBeEditable();
+		assert.equal(app.windows().length, 1);
+		assert.equal(await main.evaluate(() => performance.timeOrigin), initialDocument);
+		assert.equal(seen.filter(([, path]) => path === "/api/kit/auth/login").length, 1);
+	}
 	if (realm) {
-		if (realm.mode !== "par")
-			assert.ok(
-				await enterprise.evaluate(
-					(el) =>
-						!!(
-							el.compareDocumentPosition(document.querySelector("#login-username")) & Node.DOCUMENT_POSITION_FOLLOWING
-						),
-				),
-			);
 		await enterprise.evaluate((button) => {
 			button.click();
 			button.click();
@@ -218,13 +235,8 @@ try {
 			process.stdout.write("通过 交接断网后刷新仍需显式重新登录\n");
 		} else await skip.click();
 	} else {
-		const denied = main.waitForResponse((r) => new URL(r.url()).pathname === "/api/kit/auth/login");
-		await passwordLogin(main, username, randomUUID());
-		assert.equal((await denied).status(), 401);
-		await expect(main.locator("#login-username")).toHaveValue(username);
-		await expect(main.locator("#login-password")).toHaveValue("");
-		assert.equal(app.windows().length, 1);
-		await passwordLogin(main, username, password);
+		await main.locator("#login-password").fill(password);
+		await fields.locator('button[type="submit"]').click();
 	}
 	await expect.poll(() => app.windows().length, { timeout: 12000 }).toBe(1);
 	await expect

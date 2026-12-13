@@ -2,6 +2,7 @@ import { ErrorState } from "@openagentpack/kit-chat-ui";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { setLocale } from "../../i18n/index.ts";
+import { InvalidMemberCredentials } from "../../lib/backend.ts";
 import { LoginHero } from "./login-hero.tsx";
 
 const fieldClass =
@@ -10,27 +11,36 @@ const buttonClass =
 	"flex min-h-11 w-full items-center justify-center gap-2 rounded-[var(--kit-radius-sm)] px-4 py-2.5 text-[length:var(--kit-text-base)] font-medium transition-opacity enabled:hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-not-allowed disabled:opacity-50";
 const primaryButtonClass = `${buttonClass} bg-[var(--kit-accent)] text-[var(--kit-accent-fg)]`;
 
+export type LoginFailure = string | InvalidMemberCredentials | null;
+
 interface LoginProps {
 	pending: boolean;
-	error: string | null;
+	error: LoginFailure;
 	onLogin?: (input: { username: string; password: string }) => Promise<void>;
 	onOidcLogin?: () => Promise<void>;
 	onRetry?: () => Promise<void>;
-	desktop?: boolean;
 	locked?: boolean;
 	onExit?: () => void;
 }
 
-export function MemberLoginForm({
-	pending,
-	error,
-	onLogin,
-	onOidcLogin,
-	onRetry,
-	desktop = false,
-	locked = false,
-	onExit,
-}: LoginProps) {
+function LoginFeedback({ error, pending, onRetry }: Pick<LoginProps, "error" | "pending" | "onRetry">) {
+	const { t } = useTranslation("common");
+	if (error instanceof InvalidMemberCredentials)
+		return (
+			<p role="alert" className="text-[length:var(--kit-text-label)] text-[var(--kit-danger)]">
+				{t("serverErrors.invalidCredentials")}
+			</p>
+		);
+	if (!error) return null;
+	return (
+		<ErrorState
+			message={error}
+			onRetry={pending || !onRetry ? undefined : () => void onRetry().catch(() => undefined)}
+		/>
+	);
+}
+
+export function MemberLoginForm({ pending, error, onLogin, onOidcLogin, onRetry, locked = false, onExit }: LoginProps) {
 	const { t, i18n } = useTranslation(["auth", "common"]);
 	const isEn = i18n.resolvedLanguage === "en";
 	const nextLocale = isEn ? "zh-CN" : "en";
@@ -41,7 +51,7 @@ export function MemberLoginForm({
 		<main className={locked ? "grid min-h-full min-w-0" : "grid min-h-full min-w-0 lg:grid-cols-2"}>
 			{!locked && <LoginHero />}
 			<div className="grid min-h-full min-w-0 place-items-center px-4 py-8 sm:px-6">
-				<LoginFields desktop={desktop} pending={pending} onLogin={onLogin} onOidcLogin={onOidcLogin} onExit={onExit}>
+				<LoginFields pending={pending} onLogin={onLogin} onOidcLogin={onOidcLogin} onExit={onExit}>
 					<button
 						type="button"
 						aria-label={t("common:languageSwitcher.switchTo", { language: nextLabel })}
@@ -72,12 +82,7 @@ export function MemberLoginForm({
 							{description}
 						</p>
 					</header>
-					{error && (
-						<ErrorState
-							message={error}
-							onRetry={pending || !onRetry ? undefined : () => void onRetry().catch(() => undefined)}
-						/>
-					)}
+					<LoginFeedback error={error} pending={pending} onRetry={onRetry} />
 				</LoginFields>
 			</div>
 		</main>
@@ -85,13 +90,12 @@ export function MemberLoginForm({
 }
 
 function LoginFields({
-	desktop,
 	pending,
 	onLogin,
 	onOidcLogin,
 	onExit,
 	children,
-}: Pick<LoginProps, "desktop" | "pending" | "onLogin" | "onOidcLogin" | "onExit"> & { children: ReactNode }) {
+}: Pick<LoginProps, "pending" | "onLogin" | "onOidcLogin" | "onExit"> & { children: ReactNode }) {
 	const [username, setUsername] = useState("");
 	const [password, setPassword] = useState("");
 	const { t } = useTranslation("auth");
@@ -99,11 +103,7 @@ function LoginFields({
 		<button
 			type="button"
 			aria-busy={pending}
-			className={
-				desktop || !onLogin
-					? primaryButtonClass
-					: `${buttonClass} border border-[var(--kit-border)] text-[var(--kit-fg)]`
-			}
+			className={onLogin ? `${buttonClass} border border-[var(--kit-border)] text-[var(--kit-fg)]` : primaryButtonClass}
 			onClick={() => {
 				setPassword("");
 				void onOidcLogin().catch(() => undefined);
@@ -129,8 +129,6 @@ function LoginFields({
 			{children}
 			<fieldset disabled={pending} className="min-w-0 space-y-5">
 				<legend className="sr-only">{t("legend")}</legend>
-				{desktop && enterpriseButton}
-				{desktop && onLogin && onOidcLogin && <p className="text-center text-[var(--kit-fg-muted)]">{t("or")}</p>}
 				{onLogin && (
 					<>
 						<div>
@@ -164,18 +162,12 @@ function LoginFields({
 								className={fieldClass}
 							/>
 						</div>
-						<button
-							type="submit"
-							aria-busy={pending}
-							className={
-								desktop && onOidcLogin ? `${buttonClass} border border-[var(--kit-border)]` : primaryButtonClass
-							}
-						>
+						<button type="submit" aria-busy={pending} className={primaryButtonClass}>
 							{t(pending ? "processing" : onOidcLogin ? "passwordSubmit" : "submit")}
 						</button>
 					</>
 				)}
-				{!desktop && enterpriseButton}
+				{enterpriseButton}
 				{onExit && (
 					<button type="button" className={buttonClass} onClick={onExit}>
 						{t("logout")}

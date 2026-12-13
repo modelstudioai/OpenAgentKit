@@ -6,6 +6,7 @@ import { setLocale, useTranslation } from "../../i18n/index.ts";
 const props = defineProps<{
 	pending: boolean;
 	error: string | null;
+	invalidCredentials: boolean;
 	onLogin?: (input: { username: string; password: string }) => Promise<void>;
 	onOidcLogin?: () => Promise<void>;
 	onRetry: () => Promise<void>;
@@ -80,8 +81,11 @@ function retry() {
 					{{ t(onOidcLogin ? (onLogin ? "dualIntro" : "oidcIntro") : onLogin ? "intro" : "noLogin") }}
 				</p>
 			</header>
+			<p v-if="invalidCredentials" role="alert" class="text-[length:var(--kit-text-label)] text-[var(--kit-danger)]">
+				{{ t("common:serverErrors.invalidCredentials") }}
+			</p>
 			<ErrorState
-				v-if="error"
+				v-else-if="error"
 				:message="error"
 				:on-retry="pending ? undefined : retry"
 			/>
