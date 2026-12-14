@@ -1,12 +1,55 @@
 # 统一登录的部署与交付手册
 
-适用于按序升级的自部署实例。先发布员工站点与新桌面，再切换人的登录。版本 046 是原始数据库，A 截止 047，B 截止 048。C 的独立演练包不参与 A 和 B 的启动。禁止对已有数据库手工重放累计迁移、覆盖快照或修改登记表。
+客户只部署一套介质，入口为 `node auth-upgrade.mjs`，要求 Node.js ≥24.11 和 tar。A 仅离线保存原配置的 047 基线，B 是可持续运行的 048 兼容应用，C 是 049 清理应用。常规启动和账号命令不会把历史库升级到 049。**未完成旧客户端和管理脚本切换时，保留 B 的整个 runtime。** 不混跑不同阶段的节点，不让旧节点连接已清理的库。
 
-## C 清理版的兼容边界
+## 维护窗口操作
 
-本分支用于独立验证 049。A 和 B 的实际交付以对应批次手册为准。C 启动时若发现非空的 ADMIN_TOKEN 或 KIT_ADMIN_TOKENS 会退出。请先更新本地环境文件、容器配置、平台注入和脚本。机器凭据仅支持服务调用，严禁写入网页或桌面。管理端不再显示静态令牌表单。
+在受控目录解包，核对外部交付的压缩包摘要，进入解包目录后执行下列命令。对每个实例独立操作。正式升级前先在新目录的恢复副本完整演练一遍。
 
-员工登录、恢复和业务请求均须声明 X-Kit-Session 为 cookie。Public 的企业令牌只在首次准入和兑换环节提交。旧 SDK 中显式请求 Kit Bearer 的适配器不能连接 C，仍依赖此模式的部署留在 B。C 只在隔离库验收，外部调用方、缓存与离线客户端须另行确认。
+```bash
+shasum -a 256 -c SHA256SUMS
+node auth-upgrade.mjs prepare
+node auth-upgrade.mjs check
+node auth-upgrade.mjs dry-run
+```
+
+- `prepare` 验证内层摘要并展开三个 runtime，使用完整解包目录，不把客户配置放进介质。已完成的同版目录可复用。解包中断请换新目录。保留 A/B/C 下的 SQL、OpenAPI、SDK 和 release.json 作为版本证据。
+- 在检查前从受管环境注入原实例配置，包括绝对路径 KIT_DATA_DIR、KIT_DB_DRIVER 和外部库的 KIT_DATABASE_URL。明确设置 KIT_SSO_ENABLED，纯密码部署为 false。工具不读取项目环境文件。check 只读检查登记、资源计数、历史主体、绑定、管理员和存量双组指纹。dry-run 另外解析各阶段的有效配置，不写业务库，但配置解析可创建空数据目录。它不能预测锁等待或替代副本试升。
+- 关闭入口、后台任务、所有其他节点并确认无在途事务，保留独立的备份与恢复验证证据。设置 KIT_MAINTENANCE_ID 为维护单号、KIT_WRITES_STOPPED=true、KIT_MAINTENANCE_DIR 为所有升级节点共享的绝对目录。工具用独占目录防并发，停写声明由运维核实。异常退出留锁时核实进程、数据库锁、DDL 进度及备份后才能人工处理锁目录。无共享文件系统时只允许在唯一维护主机运行。
+- SQLite 预建权限 0700 的绝对目录 KIT_BACKUP_DIR。每次变更前工具在线备份数据库，复制到独立文件，验证完整性、外键和关键统计。外部库由 DBA 先按下文备份并恢复到不同库，KIT_RESTORE_URL 通过机密通道指向同方言的只读恢复副本。每个写入阶段重新备份，工具对照版本和业务统计，不代替内容校验。文件目录、密钥、配置和旧包另存。空库无历史数据，务必再次核实目标。
+- 使用 MySQL 8.4 的 InnoDB 一致性导出或存储快照，包含触发器、事件、例程和迁移进度。PostgreSQL 使用一致性快照或 pg_dump 自定义格式并用 pg_restore 恢复到新库，保留角色、扩展及 schema 搜索路径。认证使用受保护的客户端配置，禁止命令行传密码。恢复后对照表结构、行数、主键集合、密码哈希与绑定摘要、文件索引和审计范围，保留恢复耗时。仅统计相同不能证明备份相同。
+
+```bash
+node auth-upgrade.mjs backup
+node auth-upgrade.mjs compat --original-config
+node auth-upgrade.mjs check
+```
+
+046 和已有 047 必须使用历史有效配置，并由运维核实后提供 --original-config。A 按部署原有 issuer、Client、audience、双组和管理回调计算指纹，幂等写入并复核。047 已有记录不可覆盖。B 迁移并检查 048，按当前身份和版本处理历史绑定和会话。已有 048 仅做兼容核验。空库执行 compat 建到 048，按下节初始化管理员。已有 049 不回退。缺基线的 unreviewed、双组漂移、遗留绑定异常或二开差异必须先排查。预检发现不支持的版本请由客户按原版本路线升级到 046。
+
+部署 B/runtime/server 和 B/runtime/sites 的 Web、Console、文档站，二开客户端使用同批 sdk.tgz 与 openapi.json。启动命令为 `node B/runtime/server/dist/bin.js`，按部署方式配置站点根目录、网关与 KIT_WEB_ROOT。验证管理员与员工登录、退出、恢复、401 处理、SSE 和多标签页。切换前刷新 CDN 的 HTML、配置和服务工作线程，保留带哈希的旧静态资源到缓存失效，并更新 Electron 站点壳。核实离线客户端升级周期及接口日志。C 发布采用相同目录结构整批切换。
+
+## 身份与历史归属
+
+仅使用静态令牌的客户需先指定真实负责人，开启 KIT_ADMIN_PASSWORD_LOGIN_ENABLED，离线执行 init。旧令牌指纹不能证明个人身份。管理员通过企业准入可自动建号，两端 Cookie、回调和授权独立。管理员没有自助注册，员工注册不会获得管理权限。禁用企业登录前先验证备用管理账号实际可登录。
+
+- 全局目录、模版、组、限额和配置原样保留。员工的会话、用量、附件和权限仍按原 member_id。姓名、邮箱、首次登录顺序不作为迁移证据。
+- 核实旧主体和目标管理员 ID，准备 UTF-8 JSON 数组。每行字段为 legacy_subject、admin_id、verified 和 shared。仅 verified 为 true 且 shared 为 false 的唯一映射可提交。使用明确的本地数据库配置、同一实例的 KIT_API_BASE 和独立的 KIT_MACHINE_TOKEN。恢复单节点管理入口，保持其余写入暂停，先预览，再由获授权的同一操作员逐项核实并输入提示的映射。
+- `node auth-upgrade.mjs plan "$MAPPING"` 预览，`node auth-upgrade.mjs apply "$MAPPING"` 重新计划并交互确认，之后执行 check。已完成的相同映射跳过，冲突停止。未核实、重复、共享和无映射主体保留原数据，核对 pending 和退出码 2。待处理清单须由客户逐项签收，禁止将其默认分配给首管。结果不明时核对 kit_admin_legacy_subjects 的操作人、时间、目标及审计截止 ID，逐项核查已完成结果，禁止自动重发。
+- 仅转移符合条件的草稿与终态操作。活动批次冲突、清理中、未决发布或预览后范围变化均拒绝。审计仍以原主体记录，接收人只获得规定范围和截止点内的历史读取权限。检查 admin_debug 会话及文件的 subject_id、目的和总数，保留原权限，不随草稿转移。需访问时单独审批并在原权限下导出或重新上传。文件正文、Provider 数据与密钥不迁移。
+
+## 批准清理
+
+仅在 048 复核全部依赖后执行。停用旧脚本并以机器身份验证替代调用，不携带 Cookie、Origin 或员工会话头。清除 ADMIN_TOKEN 和 KIT_ADMIN_TOKENS 的环境文件、平台注入、容器和 CI 配置，等待人员 Kit Bearer 过期。保留 Keycloak 换票、服务账号及 Provider 凭据。外部应用、视图、触发器、报表、ETL、缓存及离线端均不得再读写 auth_type 或依赖旧会话协议。自定义数据库先在副本消除依赖，预检只能识别可见的部分对象。标准客户同样须核对活跃管理员、密码或企业准入、双组及恢复路径。
+
+批准记录是 UTF-8 JSON 对象。from 为数字 48，to 为数字 49，offline 为当前维护单号，pending 为 check 输出的原顺序数组。以下字段必须分别填写可追溯的非空证据编号，不能填入密码、令牌或申请正文。backup 和 restore 为本批备份和恢复，admins 为实测可登录管理员，scripts 为机器凭据切换，clients 为旧客户端与接口退出，groups 为准入复核，dependencies 为二开依赖检查，ownership 为遗留主体逐项处置，approval 为当次审批。审批真实性由操作者和复核人负责。
+
+```bash
+node auth-upgrade.mjs cleanup "$REVIEW_FILE" --approve=048-to-049
+node auth-upgrade.mjs check
+```
+
+缺少批准、存量令牌、活动人员 Bearer 或不满足依赖时保留兼容应用。已经开始 DDL 后如有异常必须先核对登记和物理结构，不能假定仍可启动 B。清理成功后启用 C/runtime。C 拒绝静态管理员凭据，网页登录、恢复及业务会话使用 X-Kit-Session: cookie，企业 access token 仅供换票和准入。此时以 has_password、oidc_bound 判断凭据。
 
 ## 操作前
 
@@ -26,10 +69,10 @@ node scripts/kit/accounts.mjs development init kit-owner < "$PASSWORD_FILE"
 独立发行包使用下列命令。先在环境中明确设置正确的数据库和数据目录，按需要逐条选择。init、reset 从标准输入读取口令。命令不接受明文口令参数。reset 也用于给已有企业账号第一次设密，账号 ID 须从已核实的目录或登录身份取得。
 
 ```bash
-node server/dist/bin.js accounts init kit-owner < "$PASSWORD_FILE"
-node server/dist/bin.js accounts reset "$ACCOUNT_ID" --confirm="$ACCOUNT_ID" < "$PASSWORD_FILE"
-node server/dist/bin.js accounts disable "$ACCOUNT_ID" --confirm="$ACCOUNT_ID"
-node server/dist/bin.js accounts enable "$ACCOUNT_ID" --confirm="$ACCOUNT_ID"
+node auth-upgrade.mjs init kit-owner < "$PASSWORD_FILE"
+node auth-upgrade.mjs reset "$ACCOUNT_ID" --confirm="$ACCOUNT_ID" < "$PASSWORD_FILE"
+node auth-upgrade.mjs disable "$ACCOUNT_ID" --confirm="$ACCOUNT_ID"
+node auth-upgrade.mjs enable "$ACCOUNT_ID" --confirm="$ACCOUNT_ID"
 ```
 
 已有管理员时 init 拒绝覆盖。重置和状态变更提升授权版本并使该账号所有旧会话失效。重新启用后须重新登录。停用管理员要求存在另一名密码可用的本地管理员。为只用企业登录的部署办理紧急恢复时，先隔离外部入口，在维护窗口内确认可用的替代管理员和开关。无可靠身份映射的账号应暂停并单独核对。
@@ -67,7 +110,19 @@ node server/dist/bin.js accounts enable "$ACCOUNT_ID" --confirm="$ACCOUNT_ID"
 
 复用原有 Public 或 Confidential Client。Public 用 PKCE，浏览器访问令牌端点时登记实际 Web Origins。Confidential 密钥与 PAR 在 Server。新增站点回调在 Keycloak 登记精确地址。员工站点回调不变时桌面不新增本地 IP 回调，CDN 资源地址不作为回调。配置组时检查 mapper 将完整路径写入 access token。未启用组检查的端不需要新增 mapper。
 
-## 按批次交付
+## 维护者复现交付
+
+三个独立干净检出分别准备依赖并执行 pnpm build:release 与 pnpm --filter @openagentpack/kit-server db:render。A 使用 2bfed7d，兼容 B 使用 ee2209d，清理 C 使用 615e1b8。编译产物的完整 revision 写入各阶段 release.json，打包时间与归档摘要随构建变化。工具源使用本手册所在版本。以下命令以仓库根目录为当前目录，DEST 必须是新目录。
+
+```bash
+node scripts/kit/auth-bundle.mjs "$DEST" "$A_SRC" "$B_SRC" "$C_SRC"
+node "$DEST/auth-upgrade.mjs" prepare
+node scripts/kit/auth-rehearsal.mjs "$DEST"
+```
+
+分发 DEST.tgz 及独立校验和。只分发 prepare 前生成的归档，禁止混入演练数据或配置。各阶段 sqlite、mysql、postgres 子目录的 precheck.sql 与 postcheck.sql 用于复核，delta-review.sql 仅作审阅，累计 SQL 不可重放。SQL 不会捕获配置基线。
+
+## 各阶段核对清单
 
 1. 在各批次独立、干净的源码检出中运行 pnpm gate、三库测试及 pnpm build:release。将原始压缩包复制到交付目录的相应批次子目录，命名为 kit-release.tgz。运行下列命令核验归档和 SQL。核验工具可以来自 B 或后续工程目录。SOURCE 指向构建这一批的检出，DEST 指向交付根目录。
 2. A 只扩表，保留旧登录。以原配置启动一次，形成 kit_auth_baseline 部署记录。旧 Confidential 双组使用 legacy_dual，保留员工无组例外、管理组复核和旧回调。保留管理 API 与服务账号权限。核对记录后再进 B。跳过 A 产生 unreviewed 时停止升级，退回升级前备份重新执行。仅有结构而未按原配置启动不算完成 A。
@@ -75,7 +130,7 @@ node server/dist/bin.js accounts enable "$ACCOUNT_ID" --confirm="$ACCOUNT_ID"
 4. 启动 B 后验证首管、各端密码开关、企业准入、首次建号及同浏览器双端隔离。检查 /api/config 的 login、员工 /api/kit/auth/me 和管理 /api/admin/identity。登录后刷新、前台活动、换号、旧标签、退出和 SSE 均须复验。按客户端预热、内部租户、试点客户、分批放量顺序观察。
 5. 旧主体迁移在成员管理中预览，核对旧指纹和目标账号。脚本通过 POST /api/admin/legacy-ownership/plan 提交 legacy_subject 和 admin_id。老双组可沿用 keycloak_sub。交互可省略目标，使用当前已验证主体。核实草稿、终态操作和审计范围后，由同一人显式确认并向 /apply 提交同样参数、plan_id 和 confirm_token。范围变化需重新预览。调试会话等未列在预览中的资源单独核对，不能默认转移。
 6. 自动化脚本和管理 SDK 以独立服务身份发送 Authorization Bearer，不带 Cookie、浏览器来源或会话头。服务身份具有管理权限，按用途隔离。轮换时同一 ID 新旧密钥短时并存，先验新再撤旧，主体保持不变。目录脚本从 KIT_MACHINE_TOKEN 读单条密钥。Provider 凭据、Keycloak 服务账号不变。旧静态管理令牌和人员 Bearer 仅在兼容期保留，Console 对新服务使用 Cookie。
-7. 确认无旧读写后才能在隔离副本演练 C。记录旧缓存和离线客户端的最长更新周期，确认没有旧读写、静态令牌和人员 Bearer，另行批准实际清理。每个阶段都需用该阶段的包、备份、脚本和恢复点。C 不得提前并入 A 或 B。
+7. 确认无旧读写后才能在隔离副本演练 C。记录旧缓存和离线客户端的最长更新周期，确认没有旧读写、静态令牌和人员 Bearer，另行批准实际清理。每个阶段都需用该阶段的包、备份、脚本和恢复点。未批准时不得将 C 连接历史库执行清理。
 
 ```bash
 node scripts/kit/auth-delivery.mjs "$BATCH" "$SOURCE" "$DEST/$BATCH/kit-release.tgz" "$DEST"
