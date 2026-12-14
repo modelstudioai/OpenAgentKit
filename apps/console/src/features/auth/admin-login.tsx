@@ -22,7 +22,6 @@ export function AdminLogin(props: AdminLoginProps) {
 
 	const [username, setUsername] = useState("");
 	const [password, setPassword] = useState("");
-	const description = props.onSso ? (props.password ? "dualIntro" : "oidcIntro") : props.password ? "intro" : "noLogin";
 	return (
 		<LoginLayout
 			t={(key) => t(key)}
@@ -51,15 +50,14 @@ export function AdminLogin(props: AdminLoginProps) {
 				}}
 			>
 				<header className="text-center">
-					<p className="mb-3 text-[length:var(--kit-text-caption)] font-medium text-[var(--kit-fg-muted)]">
-						Managed Agent
-					</p>
-					<h1 id="admin-login-heading" className="text-[length:var(--kit-text-display)] font-medium leading-snug">
+					<h1 id="admin-login-heading" className="mx-auto w-fit text-4xl font-medium leading-snug">
 						{t("heading")}
 					</h1>
-					<p role="status" className="mt-3 text-[length:var(--kit-text-label)] leading-6 text-[var(--kit-fg-muted)]">
-						{t(description)}
-					</p>
+					{!props.password && !props.onSso && (
+						<p role="status" className="mt-3 text-[length:var(--kit-text-label)] leading-6 text-[var(--kit-fg-muted)]">
+							{t("noLogin")}
+						</p>
+					)}
 				</header>
 				{error && <ErrorState hideHeading message={error} />}
 				<fieldset disabled={pending} className="mx-auto w-full min-w-0 max-w-sm space-y-5">
@@ -77,7 +75,7 @@ export function AdminLogin(props: AdminLoginProps) {
 							aria-busy={pending}
 							className={
 								props.password
-									? `${loginButtonClass} border border-[var(--kit-border)] text-[var(--kit-fg)]`
+									? loginButtonClass + " border border-[var(--kit-border)] text-[var(--kit-fg)]"
 									: loginPrimaryButtonClass
 							}
 							onClick={async () => {

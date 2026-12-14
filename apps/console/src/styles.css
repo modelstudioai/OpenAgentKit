@@ -91,11 +91,6 @@ label {
 	display: block;
 }
 
-/* 登录卡片沿用员工端的行内标签，字段间距由共享控件提供。 */
-.kit-login-surface form label {
-	display: inline;
-}
-
 /* 侧栏菜单已改为自绘结构（console-layout.module.less 的 .menu/.navItem 族），
    不再消费 antd Menu，历史上的 .ant-menu-* 覆盖规则随之一并移除。 */
 

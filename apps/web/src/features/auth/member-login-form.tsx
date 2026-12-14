@@ -146,16 +146,30 @@ function LoginHeading({
 	success,
 }: LoginProps & { registering: boolean; success: boolean }) {
 	const { t } = useTranslation("auth");
-	const description = onOidcLogin ? (onLogin ? "dualIntro" : "oidcIntro") : onLogin ? "intro" : "noLogin";
+	const description = registering
+		? "registration.description"
+		: success
+			? "registration.success"
+			: !onLogin && !onOidcLogin
+				? "noLogin"
+				: null;
 	return (
 		<header className="text-center">
-			<p className="mb-3 text-[length:var(--kit-text-caption)] font-medium text-[var(--kit-fg-muted)]">Managed Agent</p>
-			<h1 id="member-login-heading" className="text-[length:var(--kit-text-display)] font-medium leading-snug">
+			<h1
+				id="member-login-heading"
+				className={
+					locked || registering
+						? "text-3xl font-medium leading-snug"
+						: "mx-auto w-fit whitespace-nowrap text-4xl font-medium leading-snug"
+				}
+			>
 				{t(registering ? "registration.title" : locked ? "desktopLocked" : "heading")}
 			</h1>
-			<p role="status" className="mt-3 text-[length:var(--kit-text-label)] leading-6 text-[var(--kit-fg-muted)]">
-				{t(registering ? "registration.description" : success ? "registration.success" : description)}
-			</p>
+			{description && (
+				<p role="status" className="mt-3 text-[length:var(--kit-text-label)] leading-6 text-[var(--kit-fg-muted)]">
+					{t(description)}
+				</p>
+			)}
 		</header>
 	);
 }
