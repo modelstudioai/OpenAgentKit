@@ -10,8 +10,9 @@ export default {
 	accountInfo: "账号信息",
 	defaultUser: "默认用户",
 	logout: "退出登录",
-	heading: "欢迎使用",
+	heading: "成员登录",
 	noLogin: "当前站点未开放员工登录，请联系管理员。",
+	intro: "使用 Kit 账号和密码登录。",
 	registration: {
 		prompt: "还没有账号？",
 		open: "注册",
@@ -28,7 +29,9 @@ export default {
 		invalid: "请检查用户名和密码是否符合要求。",
 		unknown: "暂时无法确认注册结果，请先尝试登录。",
 	},
+	dualIntro: "使用 Kit 账号密码或企业账号登录。",
 	passwordSubmit: "密码登录",
+	oidcIntro: "使用企业账号登录。",
 	oidcSubmit: "企业登录",
 	onboarding: {
 		title: "欢迎使用 OpenAgentKit",

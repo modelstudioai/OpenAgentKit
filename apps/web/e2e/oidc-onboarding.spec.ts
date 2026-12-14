@@ -152,7 +152,7 @@ test.describe("移动端双登录", () => {
 		const password = page.getByLabel("Password", { exact: true });
 		await password.fill("mobile-draft");
 		await page.setViewportSize({ width: 390, height: 280 });
-		await page.getByRole("button", { name: "Enterprise SSO" }).evaluate((button) => button.scrollIntoView());
+		await page.getByRole("button", { name: "Single sign-on" }).evaluate((button) => button.scrollIntoView());
 
 		// 直接触摸图标中心，避免定位器自动滚动后绕开遮挡。
 		const eye = await page.getByRole("button", { name: "Show password" }).boundingBox();
@@ -224,7 +224,7 @@ test("关联时英文凭据提示与登录页一致，冲突、限流和认证�
 	const { choices, authorizations } = await enterpriseLoginFixture(page, origin);
 	await page.goto(`${origin}/?lang=zh-CN`);
 	await page.getByRole("button", { name: /English/ }).click();
-	await page.getByRole("button", { name: "Enterprise SSO" }).click();
+	await page.getByRole("button", { name: "Single sign-on" }).click();
 	const dialog = page.getByRole("dialog");
 	await dialog.getByRole("button", { name: "Link an existing account" }).click();
 	await dialog.locator('input[name="username"]').fill("original");
@@ -251,7 +251,7 @@ test("关联时英文凭据提示与登录页一致，冲突、限流和认证�
 	}
 	await expect(dialog).toHaveCount(0);
 	expect(authorizations()).toBe(1);
-	await page.getByRole("button", { name: "Enterprise SSO" }).click();
+	await page.getByRole("button", { name: "Single sign-on" }).click();
 	await dialog.getByRole("button", { name: "Link an existing account" }).click();
 	await dialog.locator('input[name="username"]').fill("original");
 	await page.route(`${origin}/api/kit/auth/oidc/onboarding`, (route) => route.abort("failed"), { times: 1 });

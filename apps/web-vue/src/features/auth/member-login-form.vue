@@ -14,7 +14,7 @@ const props = defineProps<{
 }>();
 
 const fieldClass =
-	"block min-h-11 w-full min-w-0 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-bg-subtle)] px-3 py-2.5 text-[length:var(--kit-text-heading)] transition-colors placeholder:text-[length:var(--kit-text-base)] placeholder:text-[var(--kit-fg-muted)] focus-visible:border-[var(--kit-focus)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:opacity-50";
+	"mt-2 block min-h-11 w-full min-w-0 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-bg-subtle)] px-3 py-2.5 text-[length:var(--kit-text-heading)] transition-colors focus-visible:border-[var(--kit-focus)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:opacity-50";
 const buttonClass =
 	"flex min-h-11 w-full items-center justify-center gap-2 rounded-[var(--kit-radius-sm)] px-4 py-2.5 text-[length:var(--kit-text-base)] font-medium transition-opacity enabled:hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-not-allowed disabled:opacity-50";
 const primaryButtonClass = `${buttonClass} bg-[var(--kit-accent)] text-[var(--kit-accent-fg)]`;
@@ -35,6 +35,9 @@ const submitting = ref(false);
 const busy = computed(() => props.pending || submitting.value);
 const canRegister = computed(() => !!(props.onLogin && props.onRegister));
 const registering = computed(() => canRegister.value && view.value === "register");
+const description = computed(() =>
+	props.onOidcLogin ? (props.onLogin ? "dualIntro" : "oidcIntro") : props.onLogin ? "intro" : "noLogin",
+);
 const fields = computed(() =>
 	registering.value ? (["password", "confirm_password"] as const) : (["password"] as const),
 );
@@ -111,15 +114,16 @@ function beginSso() {
 		<div class="flex min-h-0 min-w-0 flex-col overflow-y-auto px-4 after:h-16 sm:px-6">
 			<form ref="form"
 				aria-labelledby="member-login-heading"
-				class="m-auto w-full min-w-0 max-w-md shrink-0 space-y-6 rounded-[var(--kit-radius)] bg-[var(--kit-surface)] py-6 sm:py-8"
+				class="kit-login-surface m-auto w-full min-w-0 max-w-sm shrink-0 space-y-6 rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] p-6 leading-[var(--kit-leading-body)] text-[var(--kit-fg)] shadow-[var(--kit-shadow)] sm:p-8"
 				@submit="submit"
 			>
 				<header class="text-center">
-					<h1 id="member-login-heading" :class="registering ? 'text-3xl font-medium leading-snug' : 'mx-auto w-fit whitespace-nowrap text-4xl font-medium leading-snug'">
+					<p class="mb-3 text-[length:var(--kit-text-caption)] font-medium text-[var(--kit-fg-muted)]">Managed Agent</p>
+					<h1 id="member-login-heading" class="text-[length:var(--kit-text-display)] font-medium leading-snug">
 						{{ t(registering ? "registration.title" : "heading") }}
 					</h1>
-					<p v-if="registering || view==='success' || (!onLogin && !onOidcLogin)" role="status" class="mt-3 text-[length:var(--kit-text-label)] leading-6 text-[var(--kit-fg-muted)]">
-						{{ t(registering ? "registration.description" : view==="success" ? "registration.success" : "noLogin") }}
+					<p role="status" class="mt-3 text-[length:var(--kit-text-label)] leading-6 text-[var(--kit-fg-muted)]">
+						{{ t(registering ? "registration.description" : view==="success" ? "registration.success" : description) }}
 					</p>
 				</header>
 				<ErrorState v-if="issue" hide-heading :message="t(issue)" />
@@ -132,13 +136,13 @@ function beginSso() {
 					<legend class="sr-only">{{ t(registering ? "registration.title":"legend") }}</legend>
 					<template v-if="onLogin">
 						<div>
-							<label for="login-username" :class="registering ? 'text-[length:var(--kit-text-label)] font-medium' : 'sr-only'">
+							<label for="login-username" class="text-[length:var(--kit-text-label)] font-medium">
 								{{ t("username") }}
 							</label>
 							<input
 								id="login-username"
 								v-model="username"
-								name="username" :placeholder="t('usernamePlaceholder')"
+								name="username"
 								:aria-describedby="registering ? 'username-hint' : undefined"
 								autocomplete="username"
 								required
@@ -148,14 +152,14 @@ function beginSso() {
 							<p v-if="registering" id="username-hint" :class="hintClass">{{ t("registration.usernameHint") }}</p>
 						</div>
 						<div v-for="field in fields" :key="field">
-							<label :for="'login-'+field" :class="registering ? 'text-[length:var(--kit-text-label)] font-medium' : 'sr-only'">
+							<label :for="'login-'+field" class="text-[length:var(--kit-text-label)] font-medium">
 								{{ t(field==="password"?"password":"onboarding.confirm") }}
 							</label>
 							<div class="relative">
 								<input
 									:id="'login-'+field"
 									v-model="secrets[field]"
-									:name="field" :placeholder="t(field === 'password' ? 'passwordPlaceholder' : 'onboarding.confirm')"
+									:name="field"
 									:aria-describedby="registering && field==='password'?'password-hint':undefined"
 									:type="visible[field] ? 'text' : 'password'"
 									:autocomplete="registering?'new-password':'current-password'"

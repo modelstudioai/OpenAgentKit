@@ -161,7 +161,7 @@ export function LoginFields({ state, dual, t }: { t: Labels; state: Credentials;
 | `state` | 是 | `Credentials` |
 | `dual` | 是 | `boolean` |
 
-<!-- source-sha256: 4aafd0ee98e89c78f1704a719f7a211839c540fef712c768fc8b40247fd5cf86; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
+<!-- source-sha256: 6159077a568b4fac2dc069a409addc8036fad696ec8c257ecb71c8b75a93cfd8; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
 
 ## LoginLayout
 
@@ -184,7 +184,7 @@ export function LoginLayout({ locked, language, children, t, }: { locked?: boole
 | `children` | 是 | `ReactNode` |
 | `t` | 是 | `HeroText` |
 
-<!-- source-sha256: 4aafd0ee98e89c78f1704a719f7a211839c540fef712c768fc8b40247fd5cf86; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
+<!-- source-sha256: 6159077a568b4fac2dc069a409addc8036fad696ec8c257ecb71c8b75a93cfd8; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
 
 ## Actions
 

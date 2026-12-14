@@ -9,10 +9,9 @@ export default {
 	accountInfo: "Account",
 	defaultUser: "Default user",
 	logout: "Sign out",
-	heading: "Welcome",
-	passwordSubmit: "Sign in",
-	oidcSubmit: "Enterprise SSO",
+	heading: "Member sign-in",
 	noLogin: "Employee sign-in is disabled. Contact your administrator.",
+	intro: "Sign in with your Kit username and password.",
 	registration: {
 		prompt: "Don’t have an account?",
 		open: "Sign up",
@@ -30,6 +29,10 @@ export default {
 		invalid: "Check your username and password against the requirements.",
 		unknown: "Couldn’t confirm registration. Try signing in first.",
 	},
+	dualIntro: "Sign in with your Kit username and password or your enterprise account.",
+	passwordSubmit: "Password sign-in",
+	oidcIntro: "Sign in with your enterprise account.",
+	oidcSubmit: "Single sign-on",
 	onboarding: {
 		title: "Welcome to OpenAgentKit",
 		description: "Continue directly or link an existing account to keep using your data.",
