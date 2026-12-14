@@ -538,6 +538,9 @@ test("中英文登录布局：语言入口固定、标题单行、卡片与海�
 		await page.goto(experienceUrl({ lang: "zh-CN" }));
 		const passwordInput = page.locator("#login-password");
 		await expect(page.locator('label[for="login-username"]')).toHaveText("用户名");
+		const username = page.locator("#login-username");
+		await expect(username).toHaveAttribute("placeholder", "请输入用户名");
+		await expect(passwordInput).toHaveAttribute("placeholder", "请输入密码");
 		await passwordInput.fill("Layout-Only!2026");
 		await page.getByRole("button", { name: "显示密码", exact: true }).click();
 		await expect(passwordInput).toHaveAttribute("type", "text");
@@ -547,6 +550,8 @@ test("中英文登录布局：语言入口固定、标题单行、卡片与海�
 		await page.getByRole("button", { name: "切换到English", exact: true }).click();
 		await expect(page.getByRole("heading", { name: "Member sign-in", exact: true })).toBeVisible();
 		await expect(page.locator('label[for="login-username"]')).toHaveText("Username");
+		await expect(username).toHaveAttribute("placeholder", "Enter your username");
+		await expect(passwordInput).toHaveAttribute("placeholder", "Enter your password");
 		await expect(passwordInput).toHaveValue("Layout-Only!2026");
 		await expect(page.getByRole("button", { name: "Password sign-in", exact: true })).toBeVisible();
 		await expect(page.getByRole("button", { name: "Single sign-on", exact: true })).toBeVisible();

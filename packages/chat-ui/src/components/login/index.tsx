@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { PreviewIcon } from "../icons/index.tsx";
 
 const fieldClass =
-	"mt-2 block min-h-11 w-full min-w-0 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-bg-subtle)] px-3 py-2.5 text-[length:var(--kit-text-heading)] transition-colors focus-visible:border-[var(--kit-focus)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:opacity-50";
+	"mt-2 block min-h-11 w-full min-w-0 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-bg-subtle)] px-3 py-2.5 text-[length:var(--kit-text-heading)] transition-colors placeholder:text-[length:var(--kit-text-base)] placeholder:text-[var(--kit-fg-muted)] focus-visible:border-[var(--kit-focus)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:opacity-50";
 export const loginButtonClass =
 	"flex min-h-11 w-full items-center justify-center gap-2 rounded-[var(--kit-radius-sm)] px-4 py-2.5 text-[length:var(--kit-text-base)] font-medium transition-opacity enabled:hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-not-allowed disabled:opacity-50";
 export const loginPrimaryButtonClass = `${loginButtonClass} bg-[var(--kit-accent)] text-[var(--kit-accent-fg)]`;
@@ -167,6 +167,7 @@ export function LoginFields({ state, dual, t }: { t: Labels; state: Credentials;
 				<input
 					id="login-username"
 					name="username"
+					placeholder={registering ? undefined : t("usernamePlaceholder")}
 					autoComplete="username"
 					required
 					maxLength={32}
@@ -239,6 +240,7 @@ function Secret({
 				<input
 					id={id}
 					name={confirm ? "confirm_password" : "password"}
+					placeholder={registering ? undefined : t("passwordPlaceholder")}
 					type={visible ? "text" : "password"}
 					autoComplete={registering ? "new-password" : "current-password"}
 					required
