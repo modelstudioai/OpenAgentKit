@@ -7,6 +7,8 @@ import {
 	isRepoServerEntry,
 	rejectPlaceholderAdminTokenUnlessDevelopment,
 } from "./monorepo-env.ts";
+import { loadAuthBaseline } from "./service/shared/auth-baseline.ts";
+import { openDatabaseConnection } from "./store/connect.ts";
 
 type EnvLoader = {
 	loadProductionEnv(options: { root: string; env: NodeJS.ProcessEnv }): { env: NodeJS.ProcessEnv };
@@ -39,7 +41,36 @@ async function loadMonorepoEnv(): Promise<NodeJS.ProcessEnv> {
 
 const env = await loadMonorepoEnv();
 const config = loadConfig(env);
-if (process.argv[2] === "accounts") {
+if (process.argv[2] === "auth-cleanup") {
+	if (process.argv.length !== 4 || process.argv[3] !== "--approve=048-to-049" || process.stdin.isTTY)
+		throw new Error("须从统一升级工具确认清理");
+	let evidence = "";
+	for await (const chunk of process.stdin) {
+		evidence += chunk;
+		if (evidence.length > 2048) throw new Error("升级记录过长");
+	}
+	const record = JSON.parse(evidence);
+	for (const item of [
+		"backup",
+		"restore",
+		"admins",
+		"scripts",
+		"clients",
+		"groups",
+		"offline",
+		"dependencies",
+		"ownership",
+		"approval",
+	]) {
+		if (typeof record[item] !== "string" || !record[item].trim()) throw new Error("缺少升级复核记录 " + item);
+	}
+	const db = await openDatabaseConnection(config, "approved-cleanup");
+	try {
+		await loadAuthBaseline(db, config);
+	} finally {
+		await db.close();
+	}
+} else if (process.argv[2] === "accounts") {
 	try {
 		await runAccountCommand(config, process.argv.slice(3));
 	} catch (error) {

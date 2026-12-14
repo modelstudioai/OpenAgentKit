@@ -9,6 +9,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp, type KitServices } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
 import { MemberAuthService } from "../src/service/shared/member-auth.ts";
+import { openDatabaseConnection } from "../src/store/connect.ts";
+import { migrateSqliteSchema } from "../src/store/db.ts";
 import { KIT_SERVICES } from "../src/utils/injection-tokens.ts";
 import { signJwt } from "../src/utils/jwt.ts";
 import { loginHeaders, readLogin, testHeaders } from "./helpers/cookie.ts";
@@ -36,7 +38,7 @@ function headers(token?: string) {
 	};
 }
 
-async function fixture(prepareDatabase?: (directory: string) => void) {
+async function fixture(prepareDatabase?: (directory: string) => Promise<void>) {
 	vi.useFakeTimers({ toFake: ["Date"] });
 	const dir = mkdtempSync(join(tmpdir(), "kit-oidc-auth-"));
 	let app: Awaited<ReturnType<typeof createApp>> | undefined;
@@ -45,7 +47,7 @@ async function fixture(prepareDatabase?: (directory: string) => void) {
 		await app?.close();
 		rmSync(dir, { recursive: true, force: true });
 	});
-	prepareDatabase?.(dir);
+	await prepareDatabase?.(dir);
 	const { privateKey, publicKey } = await generateKeyPair("RS256", { extractable: true });
 	const jwk = { ...(await exportJWK(publicKey)), kid: "kit-oidc-test", alg: "RS256" };
 	const fetchJwks = vi.fn(async (url: string | URL) => {
@@ -709,12 +711,17 @@ describe("Keycloak 员工 OIDC", () => {
 	});
 
 	it("从主线升级后，有历史解绑时仅管理员能授权未绑定身份，核对后可恢复自助入驻", async () => {
-		const env = await fixture((directory) => {
+		const env = await fixture(async (directory) => {
 			using legacy = new DatabaseSync(join(directory, "kit.sqlite"));
 			restoreSqliteVersion(legacy, "038_usage_entry_identity");
 			legacy
 				.prepare("INSERT INTO kit_audit (at,subject,action,target) VALUES (?, ?, ?, ?)")
 				.run("2026-10-02T00:00:00.000Z", "legacy-admin", "members.oidc.unbind", "member_removed");
+			await expect(openDatabaseConnection({ dataDir: directory, database: { driver: "sqlite" } })).rejects.toThrow(
+				"049",
+			);
+			expect(legacy.prepare("SELECT MAX(id) AS id FROM _kit_migrations").get()?.id).toBe("038_usage_entry_identity");
+			await migrateSqliteSchema(legacy);
 		});
 		let app = await env.open();
 		const username = "upgrade-member";
