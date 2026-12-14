@@ -130,7 +130,7 @@ function resolveRepoPaths(root, env, pathApi) {
 export function assertProductionAdminToken(env) {
 	if (env.ADMIN_TOKEN?.trim() === PLACEHOLDER_ADMIN_TOKEN) {
 		throw new Error(
-			"生产环境不能使用占位管理员令牌 change-me。请在 .env.production 填写正式 ADMIN_TOKEN，或将该项留空以使用平台注入的值。",
+			"生产环境不能使用占位管理员令牌 change-me。请移除 ADMIN_TOKEN，使用管理员 Cookie 或独立的 KIT_MACHINE_TOKENS。",
 		);
 	}
 }

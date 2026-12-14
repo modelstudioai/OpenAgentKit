@@ -30,16 +30,14 @@ async function prepare() {
 		}
 		await mkdir(dir);
 		execFileSync("tar", ["-xzf", join(root, batch, "kit-release.tgz"), "-C", dir]);
-		if (batch !== "C") await copyFile(join(root, batch, "offline.mjs"), join(dir, "server/dist/offline.mjs"));
+		await copyFile(join(root, batch, "offline.mjs"), join(dir, "server/dist/offline.mjs"));
 		await writeFile(join(dir, ".ready"), sums, { flag: "wx" });
 	}
 }
 
-function run(batch, args = [], input) {
-	const offline = batch !== "C";
-	const file = offline ? join(stage(batch), "server/dist/offline.mjs") : bin(batch);
+function run(batch, args = []) {
+	const file = join(stage(batch), "server/dist/offline.mjs");
 	const child = spawnSync(process.execPath, [file, ...args], {
-		input,
 		env: { ...env, KIT_ENV_FILE: "off" },
 		stdio: ["pipe", "ignore", "pipe"],
 	});
@@ -116,8 +114,22 @@ async function cleanup(state) {
 	const check = await inspect();
 	assert.deepEqual(check, state);
 	assert.deepEqual(record.pending, state.pending, "须逐项核实未迁移主体清单");
-	const evidence = JSON.stringify({ ...record, pending: undefined });
-	run("C", ["auth-cleanup", flag], evidence);
+	for (const item of [
+		"backup",
+		"restore",
+		"admins",
+		"scripts",
+		"clients",
+		"groups",
+		"offline",
+		"dependencies",
+		"ownership",
+		"approval",
+	]) {
+		assert(typeof record[item] === "string" && record[item].trim(), "缺少复核记录 " + item);
+	}
+	const task = await import(new URL("./C/runtime/server/dist/offline.mjs", import.meta.url));
+	await task.cleanup();
 	const after = await inspect();
 	assert.equal(after.version, 49);
 	assert.deepEqual(after.counts, state.counts);

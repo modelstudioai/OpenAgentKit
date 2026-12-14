@@ -44,7 +44,7 @@ for (const [index, batch] of ["A", "B", "C"].entries()) {
 			.split("\n")
 			.map((line) => batch + "/" + line.slice(66)),
 	);
-	if (batch === "C") continue;
+	const cleanup = batch === "C";
 	const method = batch === "A" ? "captureAuthBaseline" : "loadAuthBaseline";
 	// 只连接存储，避免监听 HTTP、运行队列或启动业务恢复任务。
 	await build({
@@ -53,11 +53,13 @@ for (const [index, batch] of ["A", "B", "C"].entries()) {
  import {loadConfig} from "./config.ts";
  import {openDatabaseConnection} from "./store/connect.ts";
  import {${method}} from "./service/shared/auth-baseline.ts";
+ ${cleanup ? "export async function cleanup(){" : ""}
  const config=loadConfig(process.env);
  if(process.argv[2]!=="validate"){
- const db=await openDatabaseConnection(config);
+ const db=await openDatabaseConnection(config${cleanup ? ', "approved-cleanup"' : ""});
  try{await ${method}(db,config)}finally{await db.close()}
  }
+ ${cleanup ? "}" : ""}
  `,
 			resolveDir: join(source, "apps/server/src"),
 			loader: "ts",
