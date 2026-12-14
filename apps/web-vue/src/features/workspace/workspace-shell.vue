@@ -1002,7 +1002,7 @@ function stopChat() {
 					<div v-else-if="currentAgent" class="flex min-w-0 flex-1 items-center justify-center py-6">
 						<div class="w-full min-w-0">
 							<EmptyState
-								:title="currentAgent.opening_remarks || t('workspace:chatWith', { name: currentAgent.display_name })"
+								:title="currentAgent.opening_remarks || t('chat:emptyChat.chatWith', { name: currentAgent.display_name })"
 								:hint="readOnly ? undefined : t('workspace:chatHint')"
 							/>
 							<Prompts

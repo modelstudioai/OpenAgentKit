@@ -1,4 +1,4 @@
-/** plaza 命名空间：Agent 广场。 */
+/** plaza 命名空间：智能体广场。 */
 export default {
 	categories: {
 		general: "通用",
@@ -11,7 +11,7 @@ export default {
 	searchResults: "搜索结果",
 	featured: "精选",
 	empty: "暂无数据",
-	heading: "Agent 广场",
+	heading: "智能体广场",
 	searchPlaceholder: "搜索名称、描述",
-	searchAria: "搜索 Agent",
+	searchAria: "搜索 智能体",
 };

@@ -6,11 +6,8 @@ export default {
 	accountInfo: "账号信息",
 	defaultUser: "默认用户",
 	logout: "退出登录",
-	heading: "成员登录",
-	intro: "使用管理员为你创建的用户名和密码登录。",
-	dualIntro: "使用 Kit 账号密码或企业账号登录。",
+	heading: "欢迎使用",
 	passwordSubmit: "密码登录",
-	oidcIntro: "使用企业账号登录。",
 	oidcSubmit: "企业登录",
 	onboarding: {
 		title: "绑定已有账号",
@@ -22,6 +19,10 @@ export default {
 	legend: "成员账号",
 	username: "用户名",
 	password: "密码",
+	usernamePlaceholder: "请输入用户名",
+	passwordPlaceholder: "请输入密码",
+	showPassword: "显示密码",
+	hidePassword: "隐藏密码",
 	processing: "处理中…",
 	submit: "登录",
 	/* 登录页左栏视觉区文案。 */

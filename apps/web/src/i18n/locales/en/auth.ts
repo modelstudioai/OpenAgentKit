@@ -5,12 +5,9 @@ export default {
 	accountInfo: "Account",
 	defaultUser: "Default user",
 	logout: "Sign out",
-	heading: "Member sign-in",
-	intro: "Sign in with the username and password created by your administrator.",
-	dualIntro: "Sign in with your Kit username and password or your enterprise account.",
-	passwordSubmit: "Password sign-in",
-	oidcIntro: "Sign in with your enterprise account.",
-	oidcSubmit: "Single sign-on",
+	heading: "Welcome",
+	passwordSubmit: "Sign in",
+	oidcSubmit: "Enterprise SSO",
 	onboarding: {
 		title: "Link an existing account",
 		description:
@@ -21,6 +18,10 @@ export default {
 	legend: "Member account",
 	username: "Username",
 	password: "Password",
+	usernamePlaceholder: "Enter your username",
+	passwordPlaceholder: "Enter your password",
+	showPassword: "Show password",
+	hidePassword: "Hide password",
 	processing: "Working…",
 	submit: "Sign in",
 	/* Copy for the left-hand visual column of the sign-in page. */

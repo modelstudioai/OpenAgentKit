@@ -32,7 +32,7 @@
 3. **离线包只随 App 发版**，v1 不做 OTA；`agents-kit mobile pack` 负责把 Web 产物打进
    App 资源目录。
 4. **原生外壳承担原生职责**：导航/Tab、设置、推送、文件与分享、离线包管理；成员登录、
-   Agent 广场与切换、对话与 Artifact 全在同一个 WebView（成员登录后的调整见下文）。
+   智能体广场与切换、对话与 Artifact 全在同一个 WebView（成员登录后的调整见下文）。
 5. **运行时配置注入**：Web 产物不得假设同源或构建期写死后端地址；壳通过
    `window.__OPENAGENTPACK_KIT__` 注入 `apiBaseUrl`，浏览器兜底读 `GET /api/config`。
 
