@@ -31,7 +31,7 @@ test("会话生命周期：建会话请求在途时离开聊天会取消发送",
 	} finally {
 		release.resolve();
 	}
-	await expect(page.getByRole("heading", { name: "Agent 广场", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "智能体广场", exact: true })).toBeVisible();
 	await expect(page).not.toHaveURL(/\/chat\/.+\/.+/);
 });
 
@@ -79,7 +79,7 @@ test("会话生命周期：离开聊天后，侧栏收敛后台回合的生成�
 	);
 	await openSessionList(page);
 	await page.getByTestId("sidebar-nav-plaza").click();
-	await expect(page.getByRole("heading", { name: "Agent 广场", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "智能体广场", exact: true })).toBeVisible();
 	await openSessionList(page);
 	const recent = page.getByRole("navigation", { name: "最近会话", exact: true });
 	const running = recent.getByRole("img", { name: "生成中", exact: true });
