@@ -112,10 +112,30 @@ node auth-upgrade.mjs enable "$ACCOUNT_ID" --confirm="$ACCOUNT_ID"
 
 ## 维护者复现交付
 
-三个独立干净检出分别准备依赖并执行 pnpm build:release 与 pnpm --filter @openagentpack/kit-server db:render。A 使用 2bfed7d，兼容 B 使用 ee2209d，清理 C 使用 615e1b8。编译产物的完整 revision 写入各阶段 release.json，打包时间与归档摘要随构建变化。工具源使用本手册所在版本。以下命令以仓库根目录为当前目录，DEST 必须是新目录。
+从包含本手册的 B 分支完整历史即可复现。无需其他分支、标签、旧工作树或 Git 备份包。浅克隆须先补齐该分支历史。使用仓库指定的 Node.js 和 pnpm，在干净检出根目录执行下列命令。三个阶段固定到具体提交，打包工具使用当前检出。每个阶段的 release.json 记录完整 revision，构建时间和归档摘要会变化。
 
 ```bash
+set -e
+pnpm install --frozen-lockfile
+mkdir -p .scratch
+ROOT=$(mktemp -d "$PWD/.scratch/auth-build.XXXXXX")
+A_SRC="$ROOT/A"
+B_SRC="$ROOT/B"
+C_SRC="$ROOT/C"
+DEST="$ROOT/auth-delivery"
+checkout_stage() {
+  git merge-base --is-ancestor "$2" HEAD
+  git worktree add --detach "$1" "$2"
+}
+checkout_stage "$A_SRC" 2bfed7df619dcc6c75fb85c1c320f3355942445c
+checkout_stage "$B_SRC" ee2209d8f90ae74a064c3b8c91809c6bb9c6d7c6
+checkout_stage "$C_SRC" 615e1b8021bb1314b9038f96837ec17a2a3eb72d
+for src in "$A_SRC" "$B_SRC" "$C_SRC"; do
+  (cd "$src" && pnpm install --frozen-lockfile && pnpm build:release &&
+    pnpm --filter @openagentpack/kit-server db:render)
+done
 node scripts/kit/auth-bundle.mjs "$DEST" "$A_SRC" "$B_SRC" "$C_SRC"
+(cd "$ROOT" && shasum -a 256 auth-delivery.tgz > auth-delivery.tgz.sha256)
 node "$DEST/auth-upgrade.mjs" prepare
 node scripts/kit/auth-rehearsal.mjs "$DEST"
 ```
