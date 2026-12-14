@@ -8,20 +8,29 @@ import {
 } from "@openagentpack/kit-chat-ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { setLocale } from "../../i18n/index.ts";
 import { loginAdminPassword } from "../../lib/admin-oidc.ts";
-import { LanguageSwitcher } from "../navigation/language-switcher.tsx";
 
 type AdminLoginProps = { onSso?: () => Promise<void>; password?: boolean; error?: string };
 
 export function AdminLogin(props: AdminLoginProps) {
-	const { t } = useTranslation("auth");
+	const { t, i18n } = useTranslation(["auth", "common"]);
+	const isEn = i18n.resolvedLanguage === "en";
+	const nextLabel = isEn ? t("common:languageSwitcher.zh") : t("common:languageSwitcher.en");
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState(props.error);
 
 	const [username, setUsername] = useState("");
 	const [password, setPassword] = useState("");
 	return (
-		<LoginLayout t={(key) => t(key)} language={<LanguageSwitcher />}>
+		<LoginLayout
+			t={(key) => t(key)}
+			language={{
+				label: nextLabel,
+				ariaLabel: t("common:languageSwitcher.switchTo", { language: nextLabel }),
+				onClick: () => void setLocale(isEn ? "zh-CN" : "en"),
+			}}
+		>
 			<form
 				className={loginCardClass}
 				aria-labelledby="admin-login-heading"

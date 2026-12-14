@@ -1,5 +1,6 @@
 /* 冻结设计 token：业务代码不得新增颜色/间距/圆角/阴影常量（AGENTS.md UI 规范）。 */
-:root {
+:root,
+.kit-login-surface {
 	--kit-bg: #ffffff;
 	--kit-bg-subtle: #f6f7fb;
 	/* 整页外壳底色（Layout 根，即员工端 experience-shell 层，2026-11-30 拍板）：中性黑 2% tint，

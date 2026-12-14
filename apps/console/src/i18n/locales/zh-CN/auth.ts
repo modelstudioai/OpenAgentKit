@@ -22,7 +22,7 @@ export default {
 			description: "组件 / Hooks / 完整应用自由选",
 		},
 	},
-	heading: "管理端登录",
+	heading: "管理员登录",
 	username: "管理员用户名",
 	password: "密码",
 	passwordLogin: "密码登录",

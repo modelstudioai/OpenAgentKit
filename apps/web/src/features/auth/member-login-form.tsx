@@ -26,41 +26,24 @@ interface LoginProps {
 }
 
 export function MemberLoginForm(props: LoginProps) {
-	const { t } = useTranslation("auth");
-	return (
-		<LoginLayout t={(key) => t(key)} locked={props.locked} language={<LanguageButton />}>
-			<LoginCard {...props} />
-		</LoginLayout>
-	);
-}
-function LanguageButton() {
 	const { t, i18n } = useTranslation(["auth", "common"]);
 	const isEn = i18n.resolvedLanguage === "en";
 	const nextLocale = isEn ? "zh-CN" : "en";
 	const nextLabel = isEn ? t("common:languageSwitcher.zh") : t("common:languageSwitcher.en");
 	return (
-		<button
-			type="button"
-			aria-label={t("common:languageSwitcher.switchTo", { language: nextLabel })}
-			onClick={() => void setLocale(nextLocale)}
-			className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] motion-reduce:transition-none"
+		<LoginLayout
+			t={(key) => t(key)}
+			locked={props.locked}
+			language={{
+				label: nextLabel,
+				ariaLabel: t("common:languageSwitcher.switchTo", { language: nextLabel }),
+				onClick: () => void setLocale(nextLocale),
+			}}
 		>
-			<svg
-				aria-hidden="true"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				strokeWidth="1.5"
-				className="size-3.5"
-			>
-				<circle cx="12" cy="12" r="9" />
-				<path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
-			</svg>
-			<span>{nextLabel}</span>
-		</button>
+			<LoginCard {...props} />
+		</LoginLayout>
 	);
 }
-
 function useCredentials({ pending, onLogin, onRegister, locked }: LoginProps) {
 	const [view, setView] = useState<"login" | "register" | "back" | "success">("login");
 	const [username, setUsername] = useState("");

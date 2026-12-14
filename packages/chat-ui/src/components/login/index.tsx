@@ -77,7 +77,7 @@ export function LoginLayout({
 	t,
 }: {
 	locked?: boolean;
-	language: ReactNode;
+	language: { label: string; ariaLabel: string; onClick: () => void } | null;
 	children: ReactNode;
 	t: HeroText;
 }) {
@@ -87,11 +87,33 @@ export function LoginLayout({
 			className={
 				locked
 					? "grid h-full min-w-0 grid-rows-[auto_minmax(0,1fr)]"
-					: "grid h-full min-w-0 grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
+					: "kit-login-surface bg-[var(--kit-bg)] text-[var(--kit-fg)] grid h-dvh min-w-0 grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
 			}
 		>
 			{!locked && <LoginHero t={t} />}
-			<header className="flex min-h-16 items-start justify-end px-4 pt-4 sm:px-6 sm:pt-6">{language}</header>
+			<header className="flex min-h-16 items-start justify-end px-4 pt-4 sm:px-6 sm:pt-6">
+				{language && (
+					<button
+						type="button"
+						aria-label={language.ariaLabel}
+						onClick={language.onClick}
+						className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] motion-reduce:transition-none"
+					>
+						<svg
+							aria-hidden="true"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="1.5"
+							className="size-3.5"
+						>
+							<circle cx="12" cy="12" r="9" />
+							<path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+						</svg>
+						<span>{language.label}</span>
+					</button>
+				)}
+			</header>
 			<div className="flex min-h-0 min-w-0 flex-col overflow-y-auto px-4 after:h-16 sm:px-6">{children}</div>
 		</main>
 	);

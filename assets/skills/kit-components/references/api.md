@@ -161,7 +161,7 @@ export function LoginFields({ state, dual, t }: { t: Labels; state: Credentials;
 | `state` | 是 | `Credentials` |
 | `dual` | 是 | `boolean` |
 
-<!-- source-sha256: 1d7b667b4fe55981ec6fd96534b142370815736bf0d4f4dd002369ecc1f8f9cd; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
+<!-- source-sha256: 4aafd0ee98e89c78f1704a719f7a211839c540fef712c768fc8b40247fd5cf86; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
 
 ## LoginLayout
 
@@ -174,17 +174,17 @@ export function LoginFields({ state, dual, t }: { t: Labels; state: Credentials;
 
 
 ```ts
-export function LoginLayout({ locked, language, children, t, }: { locked?: boolean; language: ReactNode; children: ReactNode; t: HeroText; }): JSX.Element;
+export function LoginLayout({ locked, language, children, t, }: { locked?: boolean; language: { label: string; ariaLabel: string; onClick: () => void; } | null; children: ReactNode; t: HeroText; }): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `locked` | 否 | `boolean \| undefined` |
-| `language` | 是 | `ReactNode` |
+| `language` | 是 | `{ label: string; ariaLabel: string; onClick: () => void; } \| null` |
 | `children` | 是 | `ReactNode` |
 | `t` | 是 | `HeroText` |
 
-<!-- source-sha256: 1d7b667b4fe55981ec6fd96534b142370815736bf0d4f4dd002369ecc1f8f9cd; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
+<!-- source-sha256: 4aafd0ee98e89c78f1704a719f7a211839c540fef712c768fc8b40247fd5cf86; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
 
 ## Actions
 
