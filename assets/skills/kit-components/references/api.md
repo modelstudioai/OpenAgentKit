@@ -7,6 +7,8 @@
 
 ## 目录
 
+- [LoginFields](#loginfields)
+- [LoginLayout](#loginlayout)
 - [Actions](#actions)
 - [ActionsCopy](#actionscopy)
 - [ActionsFeedback](#actionsfeedback)
@@ -138,6 +140,51 @@
 - [WorldIcon](#worldicon)
 - [XIcon](#xicon)
 - [相关类型](#相关类型)
+
+## LoginFields
+
+展示受控用户名、密码、显隐按钮和提交操作。
+
+从 `@openagentpack/kit-chat-ui` 导入 `LoginFields`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/login/index.tsx`。
+说明来自 `packages/chat-ui/src/components/login/README.md`。
+[可编译示例](../examples/general.tsx)
+
+
+```ts
+export function LoginFields({ state, dual, t }: { t: Labels; state: Credentials; dual: boolean; }): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `t` | 是 | `Labels` |
+| `state` | 是 | `Credentials` |
+| `dual` | 是 | `boolean` |
+
+<!-- source-sha256: 1d7b667b4fe55981ec6fd96534b142370815736bf0d4f4dd002369ecc1f8f9cd; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
+
+## LoginLayout
+
+组合登录页的品牌区、语言切换和表单。
+
+从 `@openagentpack/kit-chat-ui` 导入 `LoginLayout`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/login/index.tsx`。
+说明来自 `packages/chat-ui/src/components/login/README.md`。
+[可编译示例](../examples/general.tsx)
+
+
+```ts
+export function LoginLayout({ locked, language, children, t, }: { locked?: boolean; language: ReactNode; children: ReactNode; t: HeroText; }): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `locked` | 否 | `boolean \| undefined` |
+| `language` | 是 | `ReactNode` |
+| `children` | 是 | `ReactNode` |
+| `t` | 是 | `HeroText` |
+
+<!-- source-sha256: 1d7b667b4fe55981ec6fd96534b142370815736bf0d4f4dd002369ecc1f8f9cd; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
 
 ## Actions
 
