@@ -21,7 +21,6 @@ async function seedBoundMember(request: APIRequestContext) {
 		data: {
 			username,
 			display_name: displayName,
-			auth_type: "local",
 			password_mode: "auto",
 			oidc_binding: { sub: randomUUID() },
 		},

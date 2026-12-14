@@ -64,14 +64,14 @@ test("所有一级页面有独立路径，登录保留深链，刷新与前进�
 test("停用的审计令牌直达创建成员页时被拒绝", async ({ page }) => {
 	await legacyConsoleConfig(page);
 	await page.goto(url("/members/new"));
-	await page.getByPlaceholder("ADMIN_TOKEN").fill("e2e-auditor");
-	const denied = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/admin/identity");
-	await page.getByRole("button", { name: "进入", exact: true }).click();
-	expect((await denied).status()).toBe(403);
-	await expect(page.getByText("管理端令牌无效", { exact: true })).toBeVisible();
-	await expect(page.getByRole("textbox")).toHaveCount(0);
+	await expect(page.getByText("当前站点未开放管理端登录，请联系部署管理员。")).toBeVisible();
+	await expect(page.getByPlaceholder("ADMIN_TOKEN")).toHaveCount(0);
+	const denied = await page.request.get(`${api}/api/admin/identity`, {
+		headers: { authorization: "Bearer e2e-auditor" },
+	});
+	expect(denied.status()).toBe(403);
 	await page.reload();
-	await expect(page.getByText("管理端令牌无效", { exact: true })).toBeVisible();
+	await expect(page.getByRole("textbox")).toHaveCount(0);
 });
 
 test("旧工作台深链回到模版列表，刷新不恢复 Agent 页面或请求项目数据", async ({ page }) => {
@@ -144,7 +144,7 @@ test("成员创建与成员用量可刷新，并保持正确父导航", async ({
 	const suffix = String(Date.now());
 	const response = await request.post(`${api}/api/admin/members`, {
 		headers,
-		data: { username: `route${suffix}`, display_name: `路由成员${suffix}`, auth_type: "local", password_mode: "auto" },
+		data: { username: `route${suffix}`, display_name: `路由成员${suffix}`, password_mode: "auto" },
 	});
 	expect(response.status()).toBe(201);
 	const member = (await response.json()).data.member;

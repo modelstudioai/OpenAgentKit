@@ -17,7 +17,6 @@ async function session() {
 				member_id: receipt.memberId,
 				username: "alice",
 				display_name: "Alice",
-				auth_type: "local",
 				status: "active",
 				created_at: now,
 				updated_at: now,

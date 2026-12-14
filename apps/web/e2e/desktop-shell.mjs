@@ -34,7 +34,7 @@ const server = spawn(process.execPath, ["apps/server/dist/bin.js"], {
 		KIT_SSO_ENABLED: "false",
 		KIT_MEMBER_PASSWORD_LOGIN_ENABLED: String(realm?.mode !== "par"),
 		KIT_MEMBER_REGISTRATION_ENABLED: String(!realm || realm.mode === "par"),
-		ADMIN_TOKEN: admin,
+		KIT_MACHINE_TOKENS: `desktop-e2e:${admin}`,
 		KIT_DATA_DIR: join(dir, "db"),
 		KIT_WEB_ROOT: join(root, "apps/web/dist"),
 		PORT: "0",
@@ -63,7 +63,7 @@ try {
 		const created = await fetch(`${base}/api/admin/members`, {
 			method: "POST",
 			headers: { "content-type": "application/json", authorization: `Bearer ${admin}` },
-			body: JSON.stringify({ username, display_name: username, password_mode: "auto", auth_type: "local" }),
+			body: JSON.stringify({ username, display_name: username, password_mode: "auto" }),
 		});
 		assert.equal(created.status, 201);
 		const data = (await created.json()).data;

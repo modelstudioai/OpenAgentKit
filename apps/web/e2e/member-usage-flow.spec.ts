@@ -14,7 +14,6 @@ test("成员删除会话：快照失败可重试，重新确认后删除，管�
 		data: {
 			username,
 			display_name: displayName,
-			auth_type: "local",
 			password_mode: "custom",
 			password: "Usage-E2e!2026",
 		},

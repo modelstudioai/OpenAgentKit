@@ -14,7 +14,7 @@ function view(name: string): CookieMemberAuthView {
 			member_id: name,
 			username: name,
 			display_name: name,
-			auth_type: "local",
+			has_password: true,
 			status: "active",
 			created_at: time,
 			updated_at: time,

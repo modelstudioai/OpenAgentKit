@@ -47,7 +47,7 @@ test("首次选择 Mock 后生成管理员令牌与开发环境配置", async (t
 	assert.equal(env.KIT_SSO_ENABLED, undefined);
 	assert.equal(env.KIT_OIDC_PASSWORD_LOGIN, undefined);
 	assert.equal(env.KIT_DATA_DIR, ".scratch/local-demo/data");
-	assert.match(env.ADMIN_TOKEN, /^[a-f0-9]{64}$/);
+	assert.match(env.KIT_MACHINE_TOKENS, /^local-dev:[a-f0-9]{64}$/);
 	assert.equal(env.BAILIAN_API_KEY, "");
 	assert.equal(env.PORT, undefined);
 	const { env: effective } = loadLocalEnv({ root: config.root, defaultMode: "development", env: {} });
@@ -73,7 +73,7 @@ test("首次启动已配置 Mock 时直接引导，生成的 env 不覆盖项目
 		true,
 	);
 	const generated = parseEnv(readFileSync(join(root, ".env.development"), "utf8"));
-	assert.match(generated.ADMIN_TOKEN, /^[a-f0-9]{64}$/);
+	assert.match(generated.KIT_MACHINE_TOKENS, /^local-dev:[a-f0-9]{64}$/);
 	for (const key of ["KIT_GATEWAY", "KIT_DATA_DIR", "KIT_CORS_ORIGINS", "PORT"])
 		assert.equal(generated[key], undefined);
 	const { env } = loadLocalEnv({ root, defaultMode: "development", env: {} });
@@ -98,7 +98,7 @@ for (const [address, value, field, unusedField] of [
 		assert.equal(env.BAILIAN_API_KEY, apiKey);
 		assert.equal(env[field], value);
 		assert.equal(env[unusedField], "");
-		assert.match(env.ADMIN_TOKEN, /^[a-f0-9]{64}$/);
+		assert.match(env.KIT_MACHINE_TOKENS, /^local-dev:[a-f0-9]{64}$/);
 		assert.equal(config.questions[1].secret, true);
 		assert.ok(config.questions.every(({ question }) => !question.includes(apiKey)));
 		assert.equal(config.closed, true);

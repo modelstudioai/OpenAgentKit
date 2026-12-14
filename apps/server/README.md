@@ -55,7 +55,7 @@ node apps/server/dist/bin.js
 `pnpm start`、`node apps/server/dist/bin.js` 与 `pnpm --filter @openagentpack/kit-server start` 读取 `.env.production`。
 这三条生产入口不跟随壳层 `KIT_ENV`，也不复制旧 `.env`。读到的配置传给 `loadConfig`，不写回 `process.env`。
 只有入口位于仓库 `apps/server/` 时才读取模式文件，因此 checkout 里的发行包副本不会用到仓库的 `.env.production`。
-除 `KIT_ENV=development` 外，`ADMIN_TOKEN=change-me` 时退出。
+C 批次启动前移除旧静态管理员令牌，按[升级手册](../../docs/auth-delivery.md)逐个迁移脚本。
 测试进程设置 `KIT_ENV_FILE=off` 后不再读取模式文件。`pnpm start` 遇到该开关会退出并要求取消它。
 旧 `.env` 只在开发命令发现模式文件缺失时复制一次。
 
@@ -75,8 +75,6 @@ node apps/server/dist/bin.js
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `PORT` | `8787` | HTTP 端口 |
-| `ADMIN_TOKEN` | 空 | 仅兼容旧脚本。留空使用平台注入；生产入口拒绝占位值 `change-me` |
-| `KIT_ADMIN_TOKENS` | 空 | 按逗号追加裸令牌或 `token:admin`。升级前以 `token:auditor` 生效的旧令牌停用 |
 | `BAILIAN_API_KEY` | 空 | 百炼凭据，仅存在于服务端 |
 | `BAILIAN_BASE_URL` / `BAILIAN_WORKSPACE_ID` | 空 | 二选一，用于定位 workspace |
 | `KIT_GATEWAY` | `auto` | `auto` 有凭据走 SDK、否则 mock；也可显式 `mock` / `sdk` |
@@ -195,9 +193,8 @@ Console 成员列表的「绑定状态」列展示各成员在当前 Realm 的�
 新会话空闲 12 小时或登录满 7 天时到期。管理员解绑会撤销相应企业绑定建立的会话；
 同一成员通过密码建立的会话可以继续使用。只在 Keycloak 退出或禁用用户时，既有 Kit 会话独立到期。
 
-使用 Kit SDK 的脚本可以继续使用账密登录返回的 Kit Bearer。公开客户端部署中，原先直接传企业令牌的集成，
-应先携带企业 Bearer 调用 `POST /api/kit/auth/oidc/exchange`，后续业务请求使用返回的 Kit Bearer。
-升级前的账密令牌保留原有效期，浏览器升级后重新登录一次。
+员工登录须声明 `X-Kit-Session: cookie`。Public 客户端只在企业准入和换票环节使用企业 Bearer。Kit 签发 HttpOnly Cookie，业务请求另带 `X-Kit-Session-Id`，仅首次 GET 恢复可以省略公开标识。
+原 Kit Bearer 停止使用。既有有效的人员 Cookie 可在原地址、作用域和配置不变时恢复。
 
 员工退出结束本次 Kit 登录。再次点击「企业登录」时，即使已有 Keycloak SSO 会话也会要求重新验证。
 接入钉钉或飞书时，在 Keycloak 配置上游身份代理并将上游账号关联到已绑定的 Realm 用户，

@@ -11,6 +11,7 @@ import { loadConfig } from "../src/config.ts";
 import { MemberAuthService } from "../src/service/shared/member-auth.ts";
 import { KIT_SERVICES } from "../src/utils/injection-tokens.ts";
 import { signJwt } from "../src/utils/jwt.ts";
+import { loginHeaders, readLogin, testHeaders } from "./helpers/cookie.ts";
 import { restoreSqliteVersion } from "./helpers/historical-sqlite.ts";
 
 const issuer = "https://sso.example.test/auth/realms/kit";
@@ -18,7 +19,7 @@ const password = "Local!Password2026";
 function createInput(username = "verified-new-user") {
 	return { action: "create", username, password, confirm_password: password };
 }
-const admin = "test-admin";
+const admin = `fixture-admin-${"x".repeat(32)}`;
 const disposals: Array<() => Promise<void>> = [];
 
 afterEach(async () => {
@@ -31,7 +32,7 @@ function headers(token?: string) {
 	return {
 		"content-type": "application/json",
 		"x-kit-protocol-version": "3.0.0",
-		...(token ? { authorization: `Bearer ${token}` } : {}),
+		...testHeaders(token),
 	};
 }
 
@@ -58,10 +59,10 @@ async function fixture(prepareDatabase?: (directory: string) => void) {
 		app = await createApp(
 			loadConfig({
 				KIT_GATEWAY: "mock",
+				KIT_SESSION_COOKIE_NAME: "oidc_session",
 				KIT_AGENT_ACCESS_MODE: "prepare",
 				KIT_DATA_DIR: dir,
-				ADMIN_TOKEN: admin,
-				KIT_ADMIN_TOKENS: "retired-token:auditor",
+				KIT_MACHINE_TOKENS: `fixture:${admin}`,
 				KIT_JWT_SECRET: "test-legacy-secret",
 				KIT_OIDC_ISSUER: issuer,
 				KIT_OIDC_CLIENT_ID: "kit-web",
@@ -110,7 +111,6 @@ function requestCreateMember(app: TestApp, username: string, passwordMode: "auto
 		body: JSON.stringify({
 			username,
 			display_name: username,
-			auth_type: "local",
 			password_mode: passwordMode,
 			...(passwordMode === "custom" ? { password } : {}),
 			...(sub ? { oidc_binding: { sub } } : {}),
@@ -136,19 +136,22 @@ function bind(app: TestApp, memberId: string, sub: string, actor = admin) {
 function onboard(app: TestApp, token: string | undefined, input: object) {
 	return app.request("/api/kit/auth/oidc/onboarding", {
 		method: "POST",
-		headers: headers(token),
+		headers: { ...headers(token), ...loginHeaders },
 		body: JSON.stringify(input),
 	});
 }
 
 function exchange(app: TestApp, token: string, extra: Record<string, string> = {}) {
-	return app.request("/api/kit/auth/oidc/exchange", { method: "POST", headers: { ...headers(token), ...extra } });
+	return app.request("/api/kit/auth/oidc/exchange", {
+		method: "POST",
+		headers: { ...headers(token), ...loginHeaders, ...extra },
+	});
 }
 
 async function kitToken(app: TestApp, token: string) {
 	const response = await exchange(app, token);
 	expect(response.status).toBe(200);
-	return (await responseData<{ access_token: string }>(response)).access_token;
+	return (await readLogin(response)).credential;
 }
 
 async function readUntil(reader: ReadableStreamDefaultReader<Uint8Array>, expected?: string) {
@@ -205,7 +208,7 @@ describe("Keycloak 员工 OIDC", () => {
 			else {
 				const issued = await post(app, "oidc/onboarding", input, { cookie });
 				expect(await responseData(issued)).toMatchObject({
-					member: { display_name: "员工", oidc_bound: true, has_password: false, auth_type: "oidc" },
+					member: { display_name: "员工", oidc_bound: true, has_password: false },
 					session_id: expect.any(String),
 				});
 			}
@@ -361,7 +364,7 @@ describe("Keycloak 员工 OIDC", () => {
 			(
 				await app.request("/api/kit/auth/oidc/exchange", {
 					method: "POST",
-					headers: headers(await env.accessToken("enterprise-user")),
+					headers: { ...headers(await env.accessToken("enterprise-user")), origin, "x-kit-session": "cookie" },
 				})
 			).status,
 		).toBe(403);
@@ -449,7 +452,7 @@ describe("Keycloak 员工 OIDC", () => {
 			(
 				await app.request("/api/kit/auth/oidc/start", {
 					method: "POST",
-					headers: { ...headers(), origin },
+					headers: { "content-type": "application/json", origin },
 					body: JSON.stringify({ redirect_uri: uri }),
 				})
 			).ok,
@@ -587,7 +590,7 @@ describe("Keycloak 员工 OIDC", () => {
 		expect((await exchange(app, token)).status).toBe(403);
 		expect(await responseData(await onboard(app, token, input))).toMatchObject({
 			identity: { subjectId: memberId },
-			member: { member_id: memberId, auth_type: "local" },
+			member: { member_id: memberId, has_password: true },
 		});
 		const cookieHeaders = { origin: "http://127.0.0.1:5173", "x-kit-session": "cookie" };
 		const attempts = await Promise.all([exchange(app, token, cookieHeaders), exchange(app, token, cookieHeaders)]);
@@ -629,10 +632,10 @@ describe("Keycloak 员工 OIDC", () => {
 		const input = createInput(`new-${username}`);
 		const results = await Promise.all([onboard(app, token, input), onboard(app, token, input)]);
 		expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
-		const linked = await responseData<{ member: { member_id: string; username: string; auth_type: string } }>(
+		const linked = await responseData<{ member: { member_id: string; username: string; has_password: boolean } }>(
 			await app.request("/api/kit/auth/me", { headers: headers(await kitToken(app, token)) }),
 		);
-		expect(linked.member.auth_type).toBe("local");
+		expect(linked.member.has_password).toBe(true);
 		expect(linked.member.member_id).not.toBe(local);
 		expect(linked.member.username).not.toBe(username);
 		const beforeBinding = await exchange(app, previousToken);
@@ -641,7 +644,7 @@ describe("Keycloak 员工 OIDC", () => {
 		vi.setSystemTime(Date.now() + 2000);
 		const nextLogin = await env.accessToken(subject, { preferred_username: "changed-name" });
 		expect(await responseData(await exchange(app, nextLogin))).toMatchObject({
-			member: { member_id: linked.member.member_id, auth_type: "local" },
+			member: { member_id: linked.member.member_id },
 		});
 		const list = await responseData<unknown[]>(
 			await app.request(`/api/admin/members?search=${username}`, { headers: headers(admin) }),
@@ -666,7 +669,7 @@ describe("Keycloak 员工 OIDC", () => {
 			username,
 			password,
 		});
-		expect(await responseData(bindLocal)).toMatchObject({ member: { member_id: local, auth_type: "local" } });
+		expect(await responseData(bindLocal)).toMatchObject({ member: { member_id: local, has_password: true } });
 	}
 
 	it("SQLite 同名冲突后并发创建只生成一个双登录成员，原成员可继续绑定", () => checkConcurrentOnboarding());
@@ -753,7 +756,7 @@ describe("Keycloak 员工 OIDC", () => {
 		expect(onboarding.status).toBe(200);
 		const newLogin = await exchange(app, newToken);
 		expect(newLogin.status).toBe(200);
-		expect(await responseData(newLogin)).toMatchObject({ member: { auth_type: "local" } });
+		expect(await responseData(newLogin)).toMatchObject({ member: { has_password: true } });
 	});
 
 	it("默认双登录沿用存量配置，两种登录使用同一成员身份，退出按各自令牌撤销", async () => {
@@ -790,7 +793,7 @@ describe("Keycloak 员工 OIDC", () => {
 			body: JSON.stringify({ username: "alice", password }),
 		});
 		expect(login.status).toBe(200);
-		const { access_token: localToken } = await responseData<{ access_token: string }>(login);
+		const localToken = (await readLogin(login)).credential;
 		const oidcToken = await kitToken(app, await env.accessToken("kc-alice"));
 		const me = (token: string) => app.request("/api/kit/auth/me", { headers: headers(token) });
 		for (const token of [localToken, oidcToken]) {
@@ -964,7 +967,7 @@ describe("Keycloak 员工 OIDC", () => {
 			body: JSON.stringify({ username: "alice", password }),
 		});
 		expect(oldLogin.status).toBe(200);
-		const oldToken = (await responseData<{ access_token: string }>(oldLogin)).access_token;
+		const oldToken = (await readLogin(oldLogin)).credential;
 		const catalog = env.services().catalog;
 		await catalog.upsert({ slug: "assistant", display_name: "助手", remote_agent_id: "agent_mock" });
 		await catalog.setStatus("assistant", "listed");
@@ -1002,7 +1005,7 @@ describe("Keycloak 员工 OIDC", () => {
 			(await app.request("/api/kit/auth/me", { headers: headers(signJwt({ sub: alice }, "test-legacy-secret")) }))
 				.status,
 		).toBe(401);
-		expect((await app.request("/api/admin/members", { headers: headers(aliceToken) })).status).toBe(403);
+		expect((await app.request("/api/admin/members", { headers: headers(aliceToken) })).status).toBe(401);
 		expect((await app.request("/api/admin/members", { headers: headers(admin) })).status).toBe(200);
 		expect(env.fetchJwks).toHaveBeenCalledTimes(1);
 	});

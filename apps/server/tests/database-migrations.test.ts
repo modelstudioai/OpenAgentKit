@@ -248,7 +248,7 @@ async function checkOidcUpgrade(db: MigrationConnection, migrate: () => Promise<
 	]);
 	await db.execute("UPDATE kit_oidc_member_bindings SET member_id = NULL WHERE subject_key = 'old-subject'");
 	await db.execute(
-		"INSERT INTO kit_members (member_id,username,display_name,auth_type,status,password_hash,created_at,updated_at) VALUES ('member_new','new','新员工','oidc','active',NULL,'2026-01-02','2026-01-02')",
+		"INSERT INTO kit_members (member_id,username,display_name,status,password_hash,created_at,updated_at) VALUES ('member_new','new','新员工','active',NULL,'2026-01-02','2026-01-02')",
 	);
 	await migrate();
 	expect(await db.rows("SELECT member_id FROM kit_oidc_member_bindings WHERE subject_key = 'old-subject'")).toEqual([
@@ -288,11 +288,11 @@ it("SQLite 从 034 升级，保留本地凭据和原绑定并支持撤权记录"
 const beforeAccountTypes = "044_update_kit_admin_sessions_eb1e3112";
 
 async function checkAccountTypeUpgrade(db: MigrationConnection, migrate: () => Promise<void>) {
-	const account = (id: string, type?: "admin") =>
+	const account = (id: string, type: "admin" | "member" = "member") =>
 		db.execute(
-			`INSERT INTO kit_members (member_id,username,display_name,auth_type,status,created_at,updated_at${type ? ",type" : ""})
-		VALUES (?, 'shared', '同名账号', 'oidc', 'active', '2026-01-01', '2026-01-01'${type ? ", 'admin'" : ""})`,
+			"INSERT INTO kit_members (member_id,username,display_name,type,status,created_at,updated_at) VALUES (?, 'shared', '同名账号', ?, 'active', '2026-01-01', '2026-01-01')",
 			id,
+			type,
 		);
 	const bind = (key: string, memberId: string | null, issuer = "issuer") =>
 		db.execute(
@@ -301,7 +301,9 @@ async function checkAccountTypeUpgrade(db: MigrationConnection, migrate: () => P
 			issuer,
 			memberId,
 		);
-	await account("employee");
+	await db.execute(
+		"INSERT INTO kit_members (member_id,username,display_name,auth_type,status,created_at,updated_at) VALUES ('employee', 'shared', '同名账号', 'oidc', 'active', '2026-01-01', '2026-01-01')",
+	);
 	await bind("shared-subject", "employee");
 	await bind("revoked-subject", null);
 	await migrate();
@@ -412,11 +414,11 @@ it("SQLite 从主线 038 继续升级，原成员能用原密码登录", async (
 		const services = createKitServices(testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: tmpdir() }), db);
 		const response = await createTestApp(services).request("/api/kit/auth/login", {
 			method: "POST",
-			headers: { "content-type": "application/json" },
+			headers: { "content-type": "application/json", origin: "http://localhost:5173", "x-kit-session": "cookie" },
 			body: JSON.stringify({ username: "old_member", password }),
 		});
 		expect(response.status).toBe(200);
-		expect(await response.json()).toMatchObject({ data: { member: { member_id: "member_main", auth_type: "local" } } });
+		expect(await response.json()).toMatchObject({ data: { member: { member_id: "member_main", has_password: true } } });
 	} finally {
 		db.close();
 	}
@@ -471,8 +473,8 @@ it("SQLite 在已有成员上应用生成的变更，失败时回滚 DDL 和版�
 		expect(db.prepare("SELECT monthly_credits FROM quota_policy WHERE id = 1").get()).toEqual({
 			monthly_credits: 200,
 		});
-		db.exec(`INSERT INTO kit_members (member_id, username, display_name, auth_type, status, password_hash, created_at, updated_at)
-			VALUES ('member_fixture', 'member_fixture', '成员', 'local', 'active', 'test-only', '2026-11-19', '2026-11-19')`);
+		db.exec(`INSERT INTO kit_members (member_id, username, display_name, status, password_hash, created_at, updated_at)
+			VALUES ('member_fixture', 'member_fixture', '成员', 'active', 'test-only', '2026-11-19', '2026-11-19')`);
 		const expected = withUpgrades(sqliteProgram, "sqlite");
 		const addRemark = expected.upgrades.at(-2)!;
 		const broken = {

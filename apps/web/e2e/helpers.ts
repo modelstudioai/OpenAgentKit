@@ -1,7 +1,7 @@
 import type { APIRequestContext, Locator, Page, Request } from "@playwright/test";
 import { expect } from "@playwright/test";
 
-export const ADMIN_TOKEN = "e2e-token";
+export const ADMIN_TOKEN = "e2e-service-000000000000000000000000000001";
 
 /** 密码显隐不应触发登录。最后以明文状态提交，验证拒绝后重新隐藏密码。 */
 export async function submitVisiblePassword(page: Page, locale: "zh-CN" | "en" = "zh-CN") {
@@ -48,15 +48,9 @@ export async function legacyConsoleConfig(page: Page) {
 		await route.fulfill({ response, json: { data } });
 	});
 }
-export async function submitConsoleLogin(page: Page, legacyToken = ADMIN_TOKEN) {
+export async function submitConsoleLogin(page: Page, _legacyToken = ADMIN_TOKEN) {
 	const password = page.locator('input[name="password"]');
-	const legacy = page.getByPlaceholder("ADMIN_TOKEN");
-	await expect(password.or(legacy)).toBeVisible();
-	if (await legacy.isVisible()) {
-		await legacy.fill(legacyToken);
-		await page.getByRole("button", { name: /^进\s*入$/ }).click();
-		return;
-	}
+	await expect(password).toBeVisible();
 	await page.locator('input[name="username"]').fill("e2e-admin");
 	await password.fill("Test-Console!2026");
 	await page.getByRole("button", { name: "密码登录", exact: true }).click();
@@ -64,13 +58,18 @@ export async function submitConsoleLogin(page: Page, legacyToken = ADMIN_TOKEN) 
 }
 
 export async function mockAdminIdentityUnavailable(page: Page): Promise<void> {
-	await legacyConsoleConfig(page);
-	await page.route("**/api/admin/identity", (route) =>
-		route.fulfill({
+	// 正常执行启动恢复和登录后的身份回读，只让随后业务页面的身份核对不可用。
+	let verified = false;
+	await page.route("**/api/admin/identity", (route) => {
+		if (!verified) {
+			if (route.request().headers()["x-kit-session-id"]) verified = true;
+			return route.continue();
+		}
+		return route.fulfill({
 			status: 502,
 			json: { error: { code: "provider_error", message: "暂时无法确认管理员身份", retryable: true } },
-		}),
-	);
+		});
+	});
 }
 
 /** 管理端桌面导航常驻；手机先展开左侧菜单，重复调用保留已打开的抽屉。 */

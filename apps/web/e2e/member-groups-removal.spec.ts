@@ -15,7 +15,6 @@ for (const width of [1280, 390]) {
 			data: {
 				username: `kit-e2e-m-${suffix}`,
 				display_name: `分组移除验收成员 ${suffix}`,
-				auth_type: "local",
 				password_mode: "auto",
 			},
 		});

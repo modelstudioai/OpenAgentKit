@@ -37,7 +37,7 @@ function member(id: string, name: string, usage: MemberUsageSummary): MemberView
 		member_id: id,
 		username: id,
 		display_name: name,
-		auth_type: "local",
+		has_password: true,
 		status: "active",
 		created_at: "2026-10-23T00:00:00Z",
 		updated_at: "2026-10-23T00:00:00Z",

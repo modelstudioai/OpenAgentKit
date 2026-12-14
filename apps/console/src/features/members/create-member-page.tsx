@@ -107,7 +107,6 @@ export function CreateMemberPage({
 			username: draft.username,
 			display_name: draft.display_name,
 			...(draft.email.trim() ? { email: draft.email.trim() } : {}),
-			auth_type: "local",
 			password_mode: passwordMode,
 			...(passwordMode === "custom" ? { password: draft.password } : {}),
 		});

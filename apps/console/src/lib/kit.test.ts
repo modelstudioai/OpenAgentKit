@@ -1,6 +1,6 @@
 import { PROTOCOL_VERSION } from "@openagentkit/sdk/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminApi, adminToken, setAdminToken } from "./api.ts";
+import { adminApi } from "./api.ts";
 import { adminBaseUrl, bindAdminBackend } from "./auth.ts";
 import { adminRequest, bootstrapAdmin, getAdminSession, setAdminSession, watchAdminActivity } from "./kit.ts";
 import { streamOperation } from "./sse.ts";
@@ -84,8 +84,8 @@ describe("管理端启动与共享 Request", () => {
 	])("$name", async ({ injected, query, remote, probe, target }) => {
 		setLocation({ injected, query });
 		localStorage.setItem("kit_admin_token", "legacy-same-origin-token");
-		expect(adminToken()).toBe("");
-		expect(() => setAdminToken("before-config")).toThrow("初始化");
+		expect(getAdminSession()).toBeNull();
+		expect(() => adminBaseUrl()).toThrow("初始化");
 		const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(configResponse(remote));
 		const result = await bootstrapAdmin(fetchImpl);
 		expect(result.baseUrl).toBe(target);
@@ -95,21 +95,18 @@ describe("管理端启动与共享 Request", () => {
 		fetchImpl.mockResolvedValueOnce(Response.json({ data: [] }));
 		await expect(adminApi.remoteAgents()).resolves.toEqual([]);
 		expect(fetchImpl.mock.calls[1]?.[0]).toBe(`${target}/api/admin/remote/agents`);
-		const sameOriginRoot = target === window.location.origin;
-		expect(adminToken()).toBe(sameOriginRoot ? "legacy-same-origin-token" : "");
-		expect(new Headers(fetchImpl.mock.calls[1]?.[1]?.headers).get("authorization")).toBe(
-			sameOriginRoot ? "Bearer legacy-same-origin-token" : null,
-		);
+		expect(localStorage.getItem("kit_admin_token")).toBeNull();
+		expect(new Headers(fetchImpl.mock.calls[1]?.[1]?.headers).has("authorization")).toBe(false);
 		expect(adminBaseUrl()).toBe(target);
-		// 新目标显式登录后才带凭据，初始化时没有冻结空令牌。
-		setAdminToken("target-token");
+		const view = adminView(Date.now() + 60_000);
+		setAdminSession(view);
 		fetchImpl.mockResolvedValueOnce(Response.json({ data: [] }));
 		await adminApi.remoteAgents();
-		expect(new Headers(fetchImpl.mock.calls[2]?.[1]?.headers).get("authorization")).toBe("Bearer target-token");
+		expect(new Headers(fetchImpl.mock.calls[2]?.[1]?.headers).get("x-kit-session-id")).toBe(view.session_id);
 	});
 
 	// 回归任意 ?api= 外发漏洞：相同 origin 的不同服务前缀也不能共享令牌。
-	it("令牌按完整目标隔离，切换后恢复原凭据且旧 Request 不读取新目标凭据", async () => {
+	it("切换目标清空会话，旧 Request 不读取新目标的会话标识", async () => {
 		localStorage.setItem("kit_admin_token", "legacy-root-token");
 		const fetchImpl = vi
 			.fn<typeof fetch>()
@@ -118,54 +115,54 @@ describe("管理端启动与共享 Request", () => {
 			);
 		setLocation({ query: "https://console.example.test/team-a/" });
 		await bootstrapAdmin(fetchImpl);
-		expect(adminToken()).toBe("");
-		setAdminToken("team-a-token");
+		expect(getAdminSession()).toBeNull();
+		setAdminSession(adminView(Date.now() + 60_000));
 		const previousRequest = adminRequest();
 
 		for (const target of ["https://console.example.test/team-b", "https://other.example.test/team-a"]) {
 			setLocation({ query: target });
 			await bootstrapAdmin(fetchImpl);
-			expect(adminToken()).toBe("");
+			expect(getAdminSession()).toBeNull();
 			await adminApi.remoteAgents();
 			expect(new Headers(fetchImpl.mock.lastCall?.[1]?.headers).has("authorization")).toBe(false);
-			setAdminToken("other-target-token");
+			setAdminSession(adminView(Date.now() + 60_000));
 			await previousRequest.json("/api/admin/remote/agents");
 			expect(fetchImpl.mock.lastCall?.[0]).toBe("https://console.example.test/team-a/api/admin/remote/agents");
-			expect(new Headers(fetchImpl.mock.lastCall?.[1]?.headers).get("authorization")).toBe("Bearer team-a-token");
+			expect(new Headers(fetchImpl.mock.lastCall?.[1]?.headers).get("x-kit-session-id")).toBeNull();
 		}
 
 		setLocation({ query: "https://CONSOLE.example.test:443/team-a///" });
 		await bootstrapAdmin(fetchImpl);
-		expect(adminToken()).toBe("team-a-token");
+		expect(getAdminSession()).toBeNull();
 		await adminApi.remoteAgents();
-		expect(new Headers(fetchImpl.mock.lastCall?.[1]?.headers).get("authorization")).toBe("Bearer team-a-token");
+		expect(new Headers(fetchImpl.mock.lastCall?.[1]?.headers).get("x-kit-session-id")).toBeNull();
 
 		setLocation();
 		await bootstrapAdmin(fetchImpl);
-		expect(adminToken()).toBe("legacy-root-token");
+		expect(getAdminSession()).toBeNull();
 		expect(localStorage.getItem("kit_admin_token")).toBeNull();
-		setAdminToken("new-root-token");
+		setAdminSession(adminView(Date.now() + 60_000));
 		await bootstrapAdmin(fetchImpl);
-		expect(adminToken()).toBe("new-root-token");
+		expect(getAdminSession()).toBeNull();
 	});
 
 	// 保护登录后/换令牌后的真实请求：共享客户端不能冻结初始化时的空令牌。
-	it("配额 HTTP 与 Operation 流共用配置地址并在每次请求读取最新令牌", async () => {
+	it("配额 HTTP 与 Operation 流共用配置地址并在每次请求读取最新会话标识", async () => {
 		const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(configResponse("https://api.example.test/prefix"));
 		await bootstrapAdmin(fetchImpl);
-		setAdminToken("first");
+		setAdminSession(adminView(Date.now() + 60_000));
 		fetchImpl.mockResolvedValueOnce(Response.json({ data: { monthly_credits: 100 } }));
 		await expect(adminApi.quota.policy()).resolves.toMatchObject({ monthly_credits: 100 });
-		setAdminToken("second");
+		setAdminSession({ ...adminView(Date.now() + 60_000), session_id: "b".repeat(64) });
 		fetchImpl.mockResolvedValueOnce(new Response(null, { status: 204 }));
 		await streamOperation("op/slash", vi.fn());
 
 		const [http, stream] = fetchImpl.mock.calls.slice(1);
 		expect(http?.[0]).toBe("https://api.example.test/prefix/api/admin/quota/policy");
-		expect(new Headers(http?.[1]?.headers).get("authorization")).toBe("Bearer first");
+		expect(new Headers(http?.[1]?.headers).get("x-kit-session-id")).toBe("a".repeat(64));
 		expect(new Headers(http?.[1]?.headers).get("content-type")).toBe("application/json");
 		expect(stream?.[0]).toBe("https://api.example.test/prefix/api/admin/operations/op%2Fslash/events");
-		expect(new Headers(stream?.[1]?.headers).get("authorization")).toBe("Bearer second");
+		expect(new Headers(stream?.[1]?.headers).get("x-kit-session-id")).toBe("b".repeat(64));
 		expect(new Headers(stream?.[1]?.headers).has("content-type")).toBe(false);
 	});
 
@@ -203,8 +200,8 @@ describe("管理端启动与共享 Request", () => {
 				: configResponse("", "1.0.0"),
 		);
 		await expect(bootstrapAdmin(fetchImpl)).rejects.toThrow();
-		expect(adminToken()).toBe("");
-		expect(() => setAdminToken("while-config-failed")).toThrow("初始化");
+		expect(getAdminSession()).toBeNull();
+		expect(() => adminBaseUrl()).toThrow("初始化");
 		expect(() => adminRequest()).toThrow("初始化");
 		await expect(adminApi.remoteAgents()).rejects.toThrow("初始化");
 		await expect(streamOperation("op", vi.fn())).rejects.toThrow("初始化");
@@ -229,7 +226,7 @@ describe("管理端启动与共享 Request", () => {
 		localStorage.setItem("kit_admin_token", "legacy-same-origin-token");
 		const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(oidcConfigResponse());
 		await bootstrapAdmin(fetchImpl);
-		expect(adminToken()).toBe("");
+		expect(getAdminSession()).toBeNull();
 		const view = adminView(Date.now() + 60_000);
 		setAdminSession(view);
 		fetchImpl.mockResolvedValueOnce(

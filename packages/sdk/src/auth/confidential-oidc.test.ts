@@ -23,7 +23,7 @@ function member(name: string): CookieMemberAuthView {
 			display_name: name,
 			username: name,
 			status: "active",
-			auth_type: "local",
+			has_password: true,
 			created_at: time,
 			updated_at: time,
 		},

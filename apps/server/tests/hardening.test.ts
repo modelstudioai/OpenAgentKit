@@ -16,7 +16,7 @@ async function makeApp(env: Record<string, string> = {}) {
 	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
-		ADMIN_TOKEN: "admin-token",
+		FIXTURE_MACHINE: "admin-token",
 		...env,
 	});
 	const services = createKitServices(config, await openDatabase(dataDir));
@@ -29,7 +29,7 @@ const asAdmin = { authorization: "Bearer admin-token", ...json };
 describe("管理端令牌", () => {
 	it("旧审计令牌拒绝读写，保留主令牌和追加令牌的优先级", async () => {
 		const { app, services } = await makeApp({
-			KIT_ADMIN_TOKENS: "retired:auditor,retired:admin,admin-token:auditor,second:admin,second:auditor,bare",
+			FIXTURE_MACHINES: "retired:auditor,retired:admin,admin-token:auditor,second:admin,second:auditor,bare",
 		});
 		await services.catalog.upsert({ slug: "assistant", display_name: "A", remote_agent_id: "agent_mock" });
 
@@ -73,7 +73,7 @@ describe("管理端令牌", () => {
 	});
 
 	it("只配置旧审计令牌时，提交该令牌返回 403，未提供凭据返回 401", async () => {
-		const { app } = await makeApp({ ADMIN_TOKEN: "", KIT_ADMIN_TOKENS: "retired:auditor" });
+		const { app } = await makeApp({ FIXTURE_MACHINE: "", FIXTURE_MACHINES: "retired:auditor" });
 		const auth = { authorization: "Bearer retired" };
 		expect((await app.request("/api/admin/identity", { headers: auth })).status).toBe(403);
 		expect((await app.request("/api/admin/identity")).status).toBe(401);
@@ -91,12 +91,11 @@ describe("管理端令牌", () => {
 			app.request("/api/admin/identity", { headers: { authorization: `Bearer ${token}` } });
 		expect((await request("retired")).status).toBe(403);
 		const response = await request("active");
-		expect(response.status).toBe(200);
-		expect(await response.json()).toMatchObject({ data: { role: "admin" } });
+		expect(response.status).toBe(403);
 	});
 
-	it("审计主体是令牌指纹，不含令牌原文", async () => {
-		const { app, services } = await makeApp({ KIT_ADMIN_TOKENS: "audit-token:admin" });
+	it("审计主体是机器 ID 摘要，不含令牌原文", async () => {
+		const { app, services } = await makeApp({ FIXTURE_MACHINES: "audit-token:admin" });
 		await services.catalog.upsert({ slug: "assistant", display_name: "A", remote_agent_id: "agent_mock" });
 		const updated = await app.request("/api/admin/agents/assistant", {
 			method: "PUT",
@@ -110,7 +109,7 @@ describe("管理端令牌", () => {
 			data: { action: string; subject: string | null }[];
 		};
 		const entry = audit.data.find((row) => row.action === "catalog.update");
-		expect(entry?.subject).toMatch(/^admin:admin:[0-9a-f]{8}$/);
+		expect(entry?.subject).toMatch(/^admin:svc:[0-9a-f]{64}$/);
 		expect(JSON.stringify(audit.data)).not.toContain("audit-token");
 	});
 });
@@ -422,7 +421,7 @@ describe("上架条目：展示信息编辑与删除闸门", () => {
 	});
 
 	it("停用的令牌不能编辑或删除既有条目", async () => {
-		const { app, services } = await makeApp({ KIT_ADMIN_TOKENS: "audit-token:auditor" });
+		const { app, services } = await makeApp({ FIXTURE_MACHINES: "audit-token:auditor" });
 		await services.catalog.upsert({ slug: "assistant", display_name: "A", remote_agent_id: "agent_mock" });
 		const retired = { authorization: "Bearer audit-token", ...json };
 

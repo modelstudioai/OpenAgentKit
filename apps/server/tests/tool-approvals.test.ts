@@ -12,7 +12,7 @@ const headers = { "content-type": "application/json", "x-kit-protocol-version": 
 async function setup(text = "approval") {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-approval-"));
 	const services = createKitServices(
-		routeTestConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dataDir, ADMIN_TOKEN: "test" }),
+		routeTestConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dataDir, FIXTURE_MACHINE: "test" }),
 		await openDatabase(dataDir),
 	);
 	const catalogEntry = await services.catalog.upsert({

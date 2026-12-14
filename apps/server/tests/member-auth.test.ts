@@ -6,7 +6,6 @@ import type {
 	CookieMemberAuthView,
 	KitRuntimeConfig,
 	MemberAuthView,
-	MemberLoginResult,
 } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { redactSecrets } from "../src/config.ts";
@@ -15,6 +14,7 @@ import { openDatabase } from "../src/store/db.ts";
 import { KIT_SESSION_IDLE_MS } from "../src/utils/identity-types.ts";
 import { signJwt } from "../src/utils/jwt.ts";
 import { testConfig } from "./helpers/config.ts";
+import { loginHeaders, readLogin, testHeaders } from "./helpers/cookie.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
 
@@ -26,7 +26,7 @@ afterEach(async () => {
 async function makeApp(env: Record<string, string> = {}) {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-member-auth-"));
 	dispose.push(() => rmSync(dataDir, { recursive: true, force: true }));
-	const config = testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dataDir, ADMIN_TOKEN: "admin-token", ...env });
+	const config = testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dataDir, FIXTURE_MACHINE: "admin-token", ...env });
 	const db = await openDatabase(dataDir);
 	const services = createKitServices(config, db);
 	dispose.push(services.close);
@@ -37,27 +37,27 @@ async function makeApp(env: Record<string, string> = {}) {
 
 type TestApp = Awaited<ReturnType<typeof makeApp>>["app"];
 const json = { "content-type": "application/json", "x-kit-protocol-version": "3.0.0" };
-const headers = (token: string) => ({ ...json, authorization: `Bearer ${token}` });
+const headers = (token: string) => ({ ...json, ...testHeaders(token) });
 const password = "Private!Password2026";
 
 async function seedMember(app: TestApp, username = "alice") {
 	const response = await app.request("/api/admin/members", {
 		method: "POST",
 		headers: headers("admin-token"),
-		body: JSON.stringify({ username, display_name: username, auth_type: "local", password_mode: "custom", password }),
+		body: JSON.stringify({ username, display_name: username, password_mode: "custom", password }),
 	});
 	expect(response.status).toBe(201);
 }
 
-async function login(app: TestApp, username = "alice"): Promise<MemberLoginResult> {
+async function login(app: TestApp, username = "alice") {
 	const response = await app.request("/api/kit/auth/login", {
 		method: "POST",
-		headers: json,
+		headers: { ...json, ...loginHeaders },
 		body: JSON.stringify({ username, password }),
 	});
 	expect(response.status).toBe(200);
 	expect(response.headers.get("cache-control")).toBe("no-store");
-	return ((await response.json()) as { data: MemberLoginResult }).data;
+	return readLogin(response);
 }
 
 async function createSession(app: TestApp, token: string) {
@@ -160,7 +160,7 @@ describe("本地成员认证", () => {
 	it("JSON 后缀媒体类型可以登录，格式损坏时响应和日志都不会包含请求内容", async () => {
 		const { app } = await makeApp();
 		await seedMember(app);
-		const vendorHeaders = { "content-type": "application/vnd.kit+json; charset=utf-8" };
+		const vendorHeaders = { ...loginHeaders, "content-type": "application/vnd.kit+json; charset=utf-8" };
 		const loginResponse = await app.request("/api/kit/auth/login", {
 			method: "POST",
 			headers: vendorHeaders,
@@ -172,7 +172,7 @@ describe("本地成员认证", () => {
 		try {
 			const response = await app.request("/api/kit/auth/login", {
 				method: "POST",
-				headers: json,
+				headers: { ...json, ...loginHeaders },
 				body: sensitive,
 			});
 			expect(response.status).toBe(400);
@@ -202,7 +202,7 @@ describe("本地成员认证", () => {
 	});
 
 	it("默认要求登录；管理员创建后可登录、刷新恢复并保持跨设备会话归属；退出仅撤销当前凭据", async () => {
-		const { app, services, db, config, dataDir } = await makeApp();
+		const { app, services, db, config, dataDir } = await makeApp({ KIT_SESSION_COOKIE_NAME: "member_restore" });
 		expect(config.authMode).toBe("oidc");
 		expect(config.oidc).toBeDefined();
 		expect((await app.request("/api/kit/agents")).status).toBe(401);
@@ -215,12 +215,15 @@ describe("本地成员认证", () => {
 		await seedMember(app);
 		const first = await login(app, " ALICE ");
 		const second = await login(app);
-		expect(first.access_token).toMatch(/^kit_member_[A-Za-z0-9_-]{43}$/);
-		expect(second.access_token).not.toBe(first.access_token);
+		expect(first.credential).toMatch(/^kit_member_[A-Za-z0-9_-]{43}$/);
+		expect(second.credential).not.toBe(first.credential);
+		expect(
+			(await app.request("/api/kit/auth/me", { headers: { authorization: `Bearer ${first.credential}` } })).status,
+		).toBe(401);
 		expect(second.member.member_id).toBe(first.member.member_id);
 		expect(Date.parse(first.expires_at) - Date.now()).toBeGreaterThan(KIT_SESSION_IDLE_MS - 5000);
-		const sessionId = await createSession(app, first.access_token);
-		const list = (await (await app.request("/api/kit/sessions", { headers: headers(second.access_token) })).json()) as {
+		const sessionId = await createSession(app, first.credential);
+		const list = (await (await app.request("/api/kit/sessions", { headers: headers(second.credential) })).json()) as {
 			data: { session_id: string }[];
 		};
 		expect(list.data.map((entry) => entry.session_id)).toEqual([sessionId]);
@@ -228,7 +231,7 @@ describe("本地成员认证", () => {
 		const restoredDb = await openDatabase(dataDir);
 		dispose.push(() => restoredDb.close());
 		const restarted = createApp(createKitServices(config, restoredDb));
-		const me = await restarted.request("/api/kit/auth/me", { headers: headers(first.access_token) });
+		const me = await restarted.request("/api/kit/auth/me", { headers: headers(first.credential) });
 		expect(me.status).toBe(200);
 		expect(me.headers.get("cache-control")).toBe("no-store");
 		const restored = ((await me.json()) as { data: MemberAuthView }).data;
@@ -236,19 +239,19 @@ describe("本地成员认证", () => {
 		expect(restored.member).toEqual(first.member);
 		expect(Date.parse(restored.expires_at!)).toBeGreaterThanOrEqual(Date.parse(first.expires_at));
 		const stored = JSON.stringify(db.prepare("SELECT * FROM kit_member_sessions").all());
-		expect(stored).not.toContain(first.access_token);
+		expect(stored).not.toContain(first.credential);
 		expect(stored).not.toContain(password);
-		expect(stored).toContain(createHash("sha256").update(first.access_token).digest("hex"));
+		expect(stored).toContain(createHash("sha256").update(first.credential).digest("hex"));
 		const audit = JSON.stringify(await services.audit.list());
-		expect(audit).not.toContain(first.access_token);
+		expect(audit).not.toContain(first.credential);
 		expect(audit).not.toContain(password);
 		for (let attempt = 0; attempt < 2; attempt++) {
 			expect(
-				(await app.request("/api/kit/auth/logout", { method: "POST", headers: headers(first.access_token) })).status,
+				(await app.request("/api/kit/auth/logout", { method: "POST", headers: headers(first.credential) })).status,
 			).toBe(204);
 		}
-		expect((await app.request("/api/kit/auth/me", { headers: headers(first.access_token) })).status).toBe(401);
-		expect((await app.request("/api/kit/auth/me", { headers: headers(second.access_token) })).status).toBe(200);
+		expect((await app.request("/api/kit/auth/me", { headers: headers(first.credential) })).status).toBe(401);
+		expect((await app.request("/api/kit/auth/me", { headers: headers(second.credential) })).status).toBe(200);
 	});
 
 	it("未知账号与错密码响应一致；参数错误不回显输入，匿名 cookie 不能绕过登录限流", async () => {
@@ -257,7 +260,7 @@ describe("本地成员认证", () => {
 		const wrong = async (username: string, value = "Wrong!Password2026", cookie = "") =>
 			app.request("/api/kit/auth/login", {
 				method: "POST",
-				headers: { ...json, cookie },
+				headers: { ...json, ...loginHeaders, cookie },
 				body: JSON.stringify({ username, password: value }),
 			});
 		const unknown = await wrong("missing");
@@ -289,31 +292,31 @@ describe("本地成员认证", () => {
 		await seedMember(app, "bob");
 		const alice = await login(app);
 		const bob = await login(app, "bob");
-		const sessionId = await createSession(app, alice.access_token);
-		expect((await app.request(`/api/kit/sessions/${sessionId}`, { headers: headers(bob.access_token) })).status).toBe(
+		const sessionId = await createSession(app, alice.credential);
+		expect((await app.request(`/api/kit/sessions/${sessionId}`, { headers: headers(bob.credential) })).status).toBe(
 			404,
 		);
 		expect(
-			(await app.request(`/api/kit/sessions/${sessionId}/events`, { headers: headers(bob.access_token) })).status,
+			(await app.request(`/api/kit/sessions/${sessionId}/events`, { headers: headers(bob.credential) })).status,
 		).toBe(404);
 		expect(
-			(await app.request(`/api/kit/sessions/${sessionId}/stream`, { headers: headers(bob.access_token) })).status,
+			(await app.request(`/api/kit/sessions/${sessionId}/stream`, { headers: headers(bob.credential) })).status,
 		).toBe(404);
 		const form = new FormData();
 		form.append("file", new Blob(["private"]), "private.txt");
 		const uploaded = await app.request("/api/kit/files", {
 			method: "POST",
-			headers: { authorization: `Bearer ${alice.access_token}` },
+			headers: testHeaders(alice.credential),
 			body: form,
 		});
 		expect(uploaded.status).toBe(201);
 		const fileId = ((await uploaded.json()) as { data: { file_id: string } }).data.file_id;
-		expect(
-			(await app.request(`/api/kit/files/${fileId}/download`, { headers: headers(bob.access_token) })).status,
-		).toBe(404);
+		expect((await app.request(`/api/kit/files/${fileId}/download`, { headers: headers(bob.credential) })).status).toBe(
+			404,
+		);
 		const mount = await app.request("/api/kit/sessions", {
 			method: "POST",
-			headers: headers(bob.access_token),
+			headers: headers(bob.credential),
 			body: JSON.stringify({ agent_slug: "assistant", files: [{ file_id: fileId }] }),
 		});
 		expect(mount.status).toBe(404);
@@ -333,7 +336,7 @@ describe("本地成员认证", () => {
 		expect(db.prepare("SELECT COUNT(*) AS count FROM kit_sessions").get()?.count).toBe(1);
 	});
 
-	it("跨源登录使用 Bearer，无需 cookie；CORS 允许授权头且不把会话 token 返回其他端点", async () => {
+	it("旧式隐式 Bearer 登录被拒绝，CORS 允许企业令牌兑换所需的授权头", async () => {
 		const { app } = await makeApp({ KIT_CORS_ORIGINS: "https://experience.example.com" });
 		await seedMember(app);
 		const preflight = await app.request("/api/kit/auth/login", {
@@ -352,12 +355,10 @@ describe("本地成员认证", () => {
 			headers: { ...json, origin: "https://experience.example.com", authorization: "Bearer expired-login" },
 			body: JSON.stringify({ username: "alice", password }),
 		});
-		expect(response.status).toBe(200);
+		expect([400, 403]).toContain(response.status);
 		expect(response.headers.get("access-control-allow-origin")).toBe("https://experience.example.com");
 		expect(response.headers.get("set-cookie")).toBeNull();
-		const result = ((await response.json()) as { data: MemberLoginResult }).data;
-		const me = await app.request("/api/kit/auth/me", { headers: headers(result.access_token) });
-		expect(await me.text()).not.toContain(result.access_token);
+		expect(await response.text()).not.toContain("access_token");
 	});
 
 	it("浏览器登录签发隔离的 Cookie，跨源写入和旧标签页无法操作当前会话", async () => {
@@ -472,11 +473,11 @@ describe("本地成员认证", () => {
 		expect(sameOrigin.headers.get("set-cookie")).toContain("Secure");
 	});
 
-	it("脚本读取智能体可续期，探活与会话后台轮询保留原到期时间", async () => {
+	it("仅显式活动续期，读取智能体与后台轮询保留原到期时间", async () => {
 		const { app } = await makeApp();
 		await seedMember(app);
 		const first = await login(app);
-		const auth = headers(first.access_token);
+		const auth = headers(first.credential);
 		const baseline = Date.parse(first.expires_at);
 		vi.useFakeTimers({ toFake: ["Date"] });
 		try {
@@ -489,6 +490,8 @@ describe("本地成员认证", () => {
 			expect((await app.request("/api/kit/sessions", { headers: auth })).status).toBe(200);
 			expect(await expiry()).toBe(baseline);
 			expect((await app.request("/api/kit/agents", { headers: auth })).status).toBe(200);
+			expect(await expiry()).toBe(baseline);
+			expect((await app.request("/api/kit/auth/activity", { method: "POST", headers: auth })).status).toBe(200);
 			expect(await expiry()).toBeGreaterThan(baseline);
 		} finally {
 			vi.useRealTimers();
@@ -500,16 +503,16 @@ describe("本地成员认证", () => {
 		await seedMember(app);
 		const first = await login(app);
 		const other = await login(app);
-		const sessionId = await createSession(app, first.access_token);
+		const sessionId = await createSession(app, first.credential);
 		const interrupted = vi.spyOn(services.gateway, "interrupt");
 		const response = await app.request(`/api/kit/sessions/${sessionId}/stream`, {
-			headers: headers(first.access_token),
+			headers: headers(first.credential),
 		});
 		const reader = response.body?.getReader();
 		if (!reader) throw new Error("SSE reader missing");
 		await readUntil(reader, "event: ready");
 		const otherResponse = await app.request(`/api/kit/sessions/${sessionId}/stream`, {
-			headers: headers(other.access_token),
+			headers: headers(other.credential),
 		});
 		const otherReader = otherResponse.body?.getReader();
 		if (!otherReader) throw new Error("SSE reader missing");
@@ -517,20 +520,20 @@ describe("本地成员认证", () => {
 		try {
 			const ended = readUntil(reader);
 			expect(
-				(await app.request("/api/kit/auth/logout", { method: "POST", headers: headers(first.access_token) })).status,
+				(await app.request("/api/kit/auth/logout", { method: "POST", headers: headers(first.credential) })).status,
 			).toBe(204);
 			expect(await ended).toContain('"code":"unauthorized"');
 			expect(interrupted).not.toHaveBeenCalled();
 			const continued = readUntil(otherReader, "event: event");
 			const sent = await app.request(`/api/kit/sessions/${sessionId}/messages`, {
 				method: "POST",
-				headers: headers(other.access_token),
+				headers: headers(other.credential),
 				body: JSON.stringify({ text: "still connected" }),
 			});
 			expect(sent.status).toBe(202);
 			expect(await continued).toContain("event: event");
 			expect(
-				(await app.request(`/api/kit/sessions/${sessionId}/stream`, { headers: headers(first.access_token) })).status,
+				(await app.request(`/api/kit/sessions/${sessionId}/stream`, { headers: headers(first.credential) })).status,
 			).toBe(401);
 		} finally {
 			await reader.cancel();
@@ -542,7 +545,7 @@ describe("本地成员认证", () => {
 		const { app, services } = await makeApp();
 		await seedMember(app);
 		const signedIn = await login(app);
-		const sessionId = await createSession(app, signedIn.access_token);
+		const sessionId = await createSession(app, signedIn.credential);
 		const grant = new AbortController();
 		let finishCheck!: () => void;
 		const pendingCheck = new Promise<void>((resolve) => {
@@ -555,7 +558,7 @@ describe("本地成员认证", () => {
 			close: vi.fn(),
 		});
 		const response = await app.request(`/api/kit/sessions/${sessionId}/stream`, {
-			headers: headers(signedIn.access_token),
+			headers: headers(signedIn.credential),
 		});
 		expect(response.status).toBe(200);
 		const reader = response.body?.getReader();
@@ -578,18 +581,18 @@ describe("本地成员认证", () => {
 		const { app, db } = await makeApp();
 		await seedMember(app);
 		const signedIn = await login(app);
-		const sessionId = await createSession(app, signedIn.access_token);
+		const sessionId = await createSession(app, signedIn.credential);
 		const expiresAt = new Date(Date.now() + 800).toISOString();
 		db.prepare("UPDATE kit_member_sessions SET expires_at = ?").run(expiresAt);
 		const response = await app.request(`/api/kit/sessions/${sessionId}/stream`, {
-			headers: headers(signedIn.access_token),
+			headers: headers(signedIn.credential),
 		});
 		expect(response.status).toBe(200);
 		const reader = response.body?.getReader();
 		if (!reader) throw new Error("SSE reader missing");
 		await readUntil(reader, "event: ready");
 		expect(await readUntil(reader)).toContain('"code":"unauthorized"');
-		expect((await app.request("/api/kit/auth/me", { headers: headers(signedIn.access_token) })).status).toBe(401);
+		expect((await app.request("/api/kit/auth/me", { headers: headers(signedIn.credential) })).status).toBe(401);
 		await reader.cancel();
 	});
 
@@ -597,7 +600,7 @@ describe("本地成员认证", () => {
 		const { app, services } = await makeApp();
 		await seedMember(app);
 		const signedIn = await login(app);
-		const sessionId = await createSession(app, signedIn.access_token);
+		const sessionId = await createSession(app, signedIn.credential);
 		const bind = services.memberAuth.bindStream.bind(services.memberAuth);
 		const released = vi.fn();
 		vi.spyOn(services.memberAuth, "bindStream").mockImplementation(async (record) => {
@@ -620,7 +623,7 @@ describe("本地成员认证", () => {
 			}
 		});
 		const response = await app.request(`/api/kit/sessions/${sessionId}/stream`, {
-			headers: headers(signedIn.access_token),
+			headers: headers(signedIn.credential),
 		});
 		expect(response.status).toBe(200);
 		// 不读取 body：ready 填满输出队列，下一条数据或认证错误会阻塞 writer。
@@ -629,7 +632,7 @@ describe("本地成员认证", () => {
 			if (blockedFrame === "data") {
 				const sent = await app.request(`/api/kit/sessions/${sessionId}/messages`, {
 					method: "POST",
-					headers: headers(signedIn.access_token),
+					headers: headers(signedIn.credential),
 					body: JSON.stringify({ text: "approval" }),
 				});
 				expect(sent.status).toBe(202);
@@ -637,7 +640,7 @@ describe("本地成员认证", () => {
 			expect(upstreamClosed).toBe(false);
 			expect(released).not.toHaveBeenCalled();
 			expect(
-				(await app.request("/api/kit/auth/logout", { method: "POST", headers: headers(signedIn.access_token) })).status,
+				(await app.request("/api/kit/auth/logout", { method: "POST", headers: headers(signedIn.credential) })).status,
 			).toBe(204);
 			await vi.waitFor(() => {
 				expect(services.metrics.snapshot().kit_sse_streams_active).toBe(0);

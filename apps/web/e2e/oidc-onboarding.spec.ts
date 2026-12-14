@@ -15,7 +15,7 @@ async function enterpriseLoginFixture(page: Page, origin: string) {
 				member_id: string;
 				username: string;
 				display_name: string;
-				auth_type: string;
+
 				has_password?: boolean;
 				oidc_bound?: boolean;
 		  }
@@ -128,12 +128,11 @@ async function enterpriseLoginFixture(page: Page, origin: string) {
 		}
 		member =
 			input.action === "bind"
-				? { member_id: "member_existing", username: "original", display_name: "原 Kit 成员", auth_type: "local" }
+				? { member_id: "member_existing", username: "original", display_name: "原 Kit 成员" }
 				: {
 						member_id: "member_new",
 						username: "kc-internal",
 						display_name: "新 Kit 成员",
-						auth_type: "oidc",
 						has_password: false,
 						oidc_bound: true,
 					};

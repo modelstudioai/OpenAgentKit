@@ -45,7 +45,7 @@ async function fixture(driver: Backend = "sqlite") {
 	const services = createKitServices(config, store);
 	cleanup.push(services.close);
 	const { member } = await services.members.create(
-		{ ...credentials, display_name: "成员", auth_type: "local", password_mode: "custom" },
+		{ ...credentials, display_name: "成员", password_mode: "custom" },
 		"admin",
 	);
 	const otherStore = db ? store : await openDatabaseConnection(config);

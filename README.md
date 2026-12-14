@@ -241,7 +241,7 @@ pnpm start:dev             # 首次引导配置，随后启动 server :8787 + we
 pnpm start                 # 读取 .env.production，构建并启动服务端 :8787
 ```
 
-没有 `.env.development` 和旧 `.env` 时，`pnpm start:dev` 引导选择 Mock 或真实百炼，生成随机 `ADMIN_TOKEN`，
+没有 `.env.development` 和旧 `.env` 时，`pnpm start:dev` 引导选择 Mock 或真实百炼，生成本机脚本的 `KIT_MACHINE_TOKENS`，
 并以仅当前用户可读写的权限创建 `.env.development`。`.env.example` 只作模板，不会在启动时读取。
 Mock 无需百炼凭据；真实百炼需输入 API Key（不回显），再选择 Workspace ID 或 Base URL。
 管理端使用密码或企业登录。首次启动请按[账号初始化与升级手册](docs/auth-delivery.md)创建首管。
@@ -298,7 +298,7 @@ export default {
 旧配置字段 `auth.keycloak.enabled` 仍可读取。同一配置段同时填写时，优先使用 `auth.sso.enabled`。
 
 首次执行 `pnpm start:dev` 时，明确配置 `mock` 或 `sdk` 可跳过模式选择；`sdk` 仍引导填写百炼凭据。
-生成的 `.env.development` 包含管理员令牌和引导中填写的值，项目配置已提供的字段继续由项目文件读取。
+生成的 `.env.development` 包含本地机器密钥和引导中填写的值，项目配置已提供的字段继续由项目文件读取。
 已有模式文件原样复用。凭据及部署连接参数从模式文件或平台环境注入。
 
 macOS 或 Linux 上，安装依赖后运行 `pnpm start:dev server`。
@@ -321,7 +321,7 @@ GitHub 上没有这份文件，发布读取仓库变量 `KIT_DESKTOP_SERVER_URL`
 | `BAILIAN_API_KEY` | 连接真实 Provider 时必填 | 百炼 API Key，只存在于服务端 |
 | `BAILIAN_WORKSPACE_ID` | 与 `BAILIAN_BASE_URL` 二选一 | 用于推导 Provider 地址 |
 | `BAILIAN_BASE_URL` | 与 `BAILIAN_WORKSPACE_ID` 二选一 | 显式指定 Provider 地址 |
-| `ADMIN_TOKEN` | 兼容期可选 | 旧脚本管理令牌。新脚本改用 `KIT_MACHINE_TOKENS`，管理员交互使用 Cookie |
+| `KIT_MACHINE_TOKENS` | 可选 | 本地服务脚本按机器 ID 配置独立随机密钥。管理员交互使用 Cookie |
 | `KIT_GATEWAY` | 否 | `auto`（默认）、`mock` 或 `sdk` |
 | `KIT_SSO_ENABLED` | 否 | 企业登录默认开启。设为 `false` 时，两端仅保留各自开启的密码入口 |
 | `KIT_OIDC_ISSUER` | 启用企业登录的独立服务或接入已有 Keycloak 时必填 | Realm 的完整 issuer 地址，须与令牌的 `iss` 一致 |
@@ -329,14 +329,13 @@ GitHub 上没有这份文件，发布读取仓库变量 `KIT_DESKTOP_SERVER_URL`
 | `KIT_DATA_DIR` | 否 | 本地数据目录。仓库内未设置时使用仓库根 `.data`，相对路径也相对仓库根。升级前的库若仍在 `apps/server` 下，开发启动会提示旧路径，不自动搬动 |
 | `KIT_CORS_ORIGINS` | 否 | 允许跨域的体验页来源 |
 | `KIT_PUBLIC_BASE_URL` | 否 | 跨域部署时的公开服务地址 |
-| `KIT_ADMIN_TOKENS` | 否 | 追加管理员令牌，格式为 `<token>` 或 `<token>:admin` |
 
 企业登录开关兼容旧变量 `KIT_KEYCLOAK_ENABLED`。模式文件优先于 shell 和平台环境，同一来源同时设置两项时取非空的 `KIT_SSO_ENABLED`。
 
 ### 部署
 
 - 前端：`pnpm build` 后静态托管 `apps/web/dist`、`apps/console/dist`、`apps/storybook/out`。
-- 服务端：仓库内执行 `node apps/server/dist/bin.js` 时读取 `.env.production`，不跟随 shell 的 `KIT_ENV`，也不把文件配置写回进程环境。`ADMIN_TOKEN=change-me` 时退出。放在仓库其他目录的发行包只使用平台注入的环境。
+- 服务端：仓库内执行 `node apps/server/dist/bin.js` 时读取 `.env.production`，不跟随 shell 的 `KIT_ENV`，也不把文件配置写回进程环境。非空的旧静态管理员令牌将阻止 C 版启动。放在仓库其他目录的发行包只使用平台注入的环境。
 - 数据目录：`KIT_DATA_DIR` 必须位于持久化磁盘。仓库内相对路径相对仓库根，未设置时为仓库根 `.data`。
 - 反向代理：`/api` 与静态资源分别回退，不要把 API 错误改写成 HTML。
 - 跨域直连：配置 `KIT_PUBLIC_BASE_URL` 与 `KIT_CORS_ORIGINS`；同源部署使用 `/api/config` 的空 `apiBaseUrl`。

@@ -36,7 +36,6 @@ test("配额横幅：服务端真实达限禁用发送，重新检查恢复且�
 		data: {
 			username,
 			display_name: "配额横幅回归成员",
-			auth_type: "local",
 			password_mode: "custom",
 			password,
 		},

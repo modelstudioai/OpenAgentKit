@@ -19,8 +19,8 @@ it("管理员发现指定 Agent 的会话与挂载，未认证拒绝且不混入
 	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
-		ADMIN_TOKEN: "preset-admin",
-		KIT_ADMIN_TOKENS: "preset-secondary:admin",
+		FIXTURE_MACHINE: "preset-admin",
+		FIXTURE_MACHINES: "preset-secondary:admin",
 		KIT_RATE_LIMIT_RPS: "0",
 	});
 	const db = await openDatabase(dataDir);

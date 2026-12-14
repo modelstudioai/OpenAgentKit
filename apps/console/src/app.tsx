@@ -22,7 +22,6 @@ import { TemplateListPage } from "./features/templates/template-list-page.tsx";
 import { SessionUsagePage } from "./features/usage/session-usage-page.tsx";
 import { logoutAdminOidc, startAdminOidc } from "./lib/admin-oidc.ts";
 import { antdTheme } from "./lib/antd-theme.ts";
-import { adminToken } from "./lib/api.ts";
 import { getAdminSession, subscribeAdminSession, watchAdminActivity } from "./lib/kit.ts";
 
 const PAGE_COMPONENTS = {
@@ -80,8 +79,6 @@ function ConsoleApp({ auth, adminAuth, loginError, login }: AppProps) {
 	const { message } = AntdApp.useApp();
 	const { route, navigate, complete, locked: navigationLocked, setLocked: setNavigationLocked } = useConsoleRoute();
 	const tab = consoleRouteTab(route);
-	const cookie = Boolean(login ?? adminAuth);
-	const [token, setToken] = useState(() => (cookie ? "" : adminToken()));
 	const [savedTemplateName, setSavedTemplateName] = useState<string>();
 	const session = useSyncExternalStore(subscribeAdminSession, getAdminSession);
 	const sessionId = session?.session_id;
@@ -89,7 +86,7 @@ function ConsoleApp({ auth, adminAuth, loginError, login }: AppProps) {
 		if (sessionId) return watchAdminActivity();
 	}, [sessionId]);
 	const [loggingOut, setLoggingOut] = useState(false);
-	if (cookie && !session)
+	if (!session)
 		return (
 			<AdminLogin
 				password={login?.admin.passwordLogin ?? false}
@@ -97,7 +94,6 @@ function ConsoleApp({ auth, adminAuth, loginError, login }: AppProps) {
 				error={loginError}
 			/>
 		);
-	if (!session && !token) return <AdminLogin onLogin={setToken} />;
 	const interactiveAdmin = session?.role === "admin";
 	const simplePage = renderSimplePage(tab, interactiveAdmin);
 	return (
@@ -110,24 +106,22 @@ function ConsoleApp({ auth, adminAuth, loginError, login }: AppProps) {
 			}}
 			disabled={navigationLocked}
 			headerActions={
-				cookie ? (
-					<Button
-						type="text"
-						loading={loggingOut}
-						onClick={async () => {
-							setLoggingOut(true);
-							try {
-								await logoutAdminOidc();
-							} catch {
-								void message.error(t("auth:oidcLogoutFailed"));
-							} finally {
-								setLoggingOut(false);
-							}
-						}}
-					>
-						{t("auth:oidcLogout")}
-					</Button>
-				) : null
+				<Button
+					type="text"
+					loading={loggingOut}
+					onClick={async () => {
+						setLoggingOut(true);
+						try {
+							await logoutAdminOidc();
+						} catch {
+							void message.error(t("auth:oidcLogoutFailed"));
+						} finally {
+							setLoggingOut(false);
+						}
+					}}
+				>
+					{t("auth:oidcLogout")}
+				</Button>
 			}
 		>
 			<TemplateDebugCleanupNotice />

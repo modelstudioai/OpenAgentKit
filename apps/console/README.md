@@ -29,13 +29,13 @@ pnpm start:dev console    # http://localhost:5174
 pnpm start:dev            # server + web + console
 ```
 
-管理端支持管理员密码和 Keycloak 登录。首次使用先按[账号与交付手册](../../docs/auth-delivery.md)初始化。跨域或指定后端时使用：
+管理端使用管理员密码或 Keycloak 登录。首次使用请阅读[账号与交付手册](../../docs/auth-delivery.md)。跨域或指定后端时使用：
 
 ```text
 http://localhost:5174/?api=http://localhost:8787
 ```
 
-新服务使用 HttpOnly Cookie，会话标识随后端切换清空。仅对未提供登录能力的旧服务保留旧版兼容入口。
+管理界面只使用 HttpOnly Cookie。请求按后端地址绑定当前会话标识，重新初始化后须向目标服务恢复身份。
 
 ## 页面路由
 

@@ -8,6 +8,7 @@ import {
 	type SessionEvent,
 } from "@openagentkit/sdk/protocol";
 import type { KitServices } from "../../src/app-env.ts";
+import { testHeaders } from "./cookie.ts";
 
 const deadlineMs = 15_000;
 
@@ -32,7 +33,7 @@ export async function connectSessionStream(path: URL, bearer: string) {
 	const abort = new AbortController();
 	try {
 		const response = await fetch(path, {
-			headers: { authorization: `Bearer ${bearer}`, [PROTOCOL_VERSION_HEADER]: PROTOCOL_VERSION },
+			headers: { ...testHeaders(bearer), [PROTOCOL_VERSION_HEADER]: PROTOCOL_VERSION },
 			signal: AbortSignal.any([abort.signal, AbortSignal.timeout(deadlineMs)]),
 		});
 		assert.equal(response.status, 200, "SSE HTTP 状态");
@@ -94,7 +95,7 @@ async function verifyHistory(url: URL, bearer: string, events: readonly (string 
 	const pages = new Set<string>();
 	for (;;) {
 		const response = await fetch(url, {
-			headers: { authorization: `Bearer ${bearer}` },
+			headers: { ...testHeaders(bearer) },
 			signal: AbortSignal.timeout(deadlineMs),
 		});
 		assert.equal(response.status, 200);
@@ -131,7 +132,7 @@ export async function verifySse(
 	};
 
 	const rejected = await fetch(path, {
-		headers: { authorization: `Bearer ${primaryToken}` },
+		headers: { ...testHeaders(primaryToken) },
 		signal: AbortSignal.timeout(deadlineMs),
 	});
 	assert.equal(rejected.status, 409, "缺少 Kit 协议头时应拒绝 SSE");

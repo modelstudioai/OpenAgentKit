@@ -213,5 +213,10 @@
     "id": "048_auth_identity_backfill",
     "source": "version",
     "steps": true
+  },
+  {
+    "id": "049_auth_credential_cleanup",
+    "source": "version",
+    "steps": true
   }
 ]

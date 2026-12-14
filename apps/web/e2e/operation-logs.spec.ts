@@ -80,7 +80,7 @@ test("日志只展示当前管理员的智能体操作，隐藏操作人和刷�
 	).toBe(200);
 	const memberResponse = await request.post(`${api}/api/admin/members`, {
 		headers,
-		data: { username: `log-${Date.now()}`, display_name: `${name}-成员`, auth_type: "local", password_mode: "auto" },
+		data: { username: `log-${Date.now()}`, display_name: `${name}-成员`, password_mode: "auto" },
 	});
 	expect(memberResponse.status()).toBe(201);
 	const { data: memberResult } = await memberResponse.json();

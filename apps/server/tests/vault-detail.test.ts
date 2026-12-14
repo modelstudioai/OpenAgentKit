@@ -136,8 +136,8 @@ it("详情只供管理员和审计员读取，不缓存；未认证拒绝、缺�
 			testConfig({
 				KIT_GATEWAY: "mock",
 				KIT_DATA_DIR: dataDir,
-				ADMIN_TOKEN: "admin",
-				KIT_ADMIN_TOKENS: "other-admin:admin",
+				FIXTURE_MACHINE: "admin",
+				FIXTURE_MACHINES: "other-admin:admin",
 			}),
 			db,
 		);

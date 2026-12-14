@@ -55,7 +55,6 @@ test("月度限额保存与回读：默认、个人与恢复默认；发送达�
 		data: {
 			username,
 			display_name: displayName,
-			auth_type: "local",
 			password_mode: "custom",
 			password: "Usage-Limit!2026",
 		},
@@ -172,7 +171,7 @@ async function fixtureConsole(page: Page, consoleUrl: string) {
 		member_id: "member-limits",
 		username: "limit-user",
 		display_name: "限额样例成员",
-		auth_type: "local",
+		has_password: true,
 		status: "active",
 		created_at: "2026-10-26T00:00:00Z",
 		updated_at: "2026-10-26T00:00:00Z",

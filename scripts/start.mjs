@@ -104,7 +104,7 @@ export async function initializeEnv(root, { createPrompt = createTerminalPrompt,
 		const mode = useConfiguredGateway
 			? preferredGateway
 			: await choose(ask, "运行模式：\n  1. Mock（无需百炼凭据）\n  2. 真实百炼\n请选择 [1]：", gateways);
-		const values = { ADMIN_TOKEN: randomBytes(32).toString("hex") };
+		const values = { KIT_MACHINE_TOKENS: `local-dev:${randomBytes(32).toString("hex")}` };
 		if (!useConfiguredGateway) values.KIT_GATEWAY = mode;
 		if (!project.KIT_DATA_DIR) values.KIT_DATA_DIR = mode === "mock" ? ".scratch/local-demo/data" : ".data";
 		if (mode === "sdk") {

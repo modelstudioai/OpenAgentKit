@@ -78,7 +78,7 @@ try {
 		} else {
 			await login.fill("console-admin");
 			await page.locator('input[name="password"]').fill(password);
-			await page.getByRole("button", { name: "密码登录" }).click();
+			await page.getByRole("button", { name: mode ? "密码登录":"登录",exact:true }).click();
 		}
 		const logout = page.getByRole("button", { name: "退出登录" });
 		await expect(logout).toBeVisible({ timeout: 15000 });

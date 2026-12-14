@@ -24,7 +24,7 @@ async function makeApp() {
 	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
-		ADMIN_TOKEN: "admin-token",
+		FIXTURE_MACHINE: "admin-token",
 	});
 	const db = await openDatabase(dataDir);
 	cleanup.push(() => db.close());

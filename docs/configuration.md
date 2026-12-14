@@ -38,6 +38,5 @@
 | `KIT_PUBLIC_BASE_URL` | 空 | 否 | 服务端公开地址。留空表示与页面同源。桌面壳不读 |
 | `KIT_WEB_ROOT` | 空 | 否 | 可选员工静态站点目录。发行包使用 `sites/web` 的绝对路径，默认仅 API。见[部署说明](./desktop-deployment.md) |
 | `KIT_DESKTOP_SERVER_URL` | 空 | 生产桌面必填 | 客户员工站点 HTTPS 入口，禁止账号、密码、查询参数和片段。生产文件不存在时才读取环境变量。开发时留空使用 Vite 同源代理，可另设开发 API 地址 |
-| `ADMIN_TOKEN`、`KIT_ADMIN_TOKENS` | 空 | 兼容期可选 | 旧脚本使用，新部署应使用独立机器身份 |
 | `KIT_GATEWAY` | `auto` | 否 | `auto`、`mock` 或 `sdk`。`auto` 在有凭据时走 SDK，否则走 mock |
 | `KIT_EVAL_WORKSPACES` | 空 | 否 | 评测页可浏览的 workspace 根目录，逗号分隔 |

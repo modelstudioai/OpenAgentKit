@@ -9474,7 +9474,7 @@
                 "cookie"
               ]
             },
-            "required": false,
+            "required": true,
             "name": "x-kit-session",
             "in": "header"
           }
@@ -9508,554 +9508,285 @@
         },
         "responses": {
           "200": {
-            "description": "签发 Kit 成员会话。浏览器 Cookie 模式返回成员身份，Bearer 模式返回访问令牌",
+            "description": "通过 HttpOnly Cookie 签发 Kit 成员会话，响应体只返回公开会话信息",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
                     "data": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "access_token": {
-                              "type": "string"
-                            },
-                            "token_type": {
-                              "type": "string",
-                              "enum": [
-                                "Bearer"
-                              ]
-                            },
-                            "expires_at": {
-                              "type": "string"
-                            },
-                            "member": {
-                              "type": "object",
-                              "properties": {
-                                "usage_summary": {
-                                  "type": "object",
-                                  "properties": {
-                                    "session_count": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    },
-                                    "deleted_session_count": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    },
-                                    "metrics": {
-                                      "type": "object",
-                                      "properties": {
-                                        "input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "output_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "cache_read_input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "cache_creation_input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "active_seconds": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "duration_seconds": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        }
-                                      },
-                                      "required": [
-                                        "input_tokens",
-                                        "output_tokens",
-                                        "cache_read_input_tokens",
-                                        "cache_creation_input_tokens",
-                                        "active_seconds",
-                                        "duration_seconds"
-                                      ]
-                                    },
-                                    "agents": {
-                                      "type": "array",
-                                      "items": {
-                                        "type": "object",
-                                        "properties": {
-                                          "slug": {
-                                            "type": "string"
-                                          },
-                                          "catalog_entry_id": {
-                                            "type": "string",
-                                            "nullable": true
-                                          },
-                                          "display_name": {
-                                            "type": "string",
-                                            "nullable": true
-                                          },
-                                          "deleted": {
-                                            "type": "boolean"
-                                          }
-                                        },
-                                        "required": [
-                                          "slug",
-                                          "display_name"
-                                        ]
-                                      }
-                                    },
-                                    "refreshed_at": {
-                                      "type": "string"
-                                    },
-                                    "refresh_status": {
-                                      "type": "string",
-                                      "enum": [
-                                        "idle",
-                                        "refreshing",
-                                        "partial",
-                                        "failed"
-                                      ]
-                                    },
-                                    "completed_sessions": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    }
-                                  },
-                                  "required": [
-                                    "session_count",
-                                    "deleted_session_count",
-                                    "metrics",
-                                    "agents",
-                                    "refresh_status",
-                                    "completed_sessions"
-                                  ]
-                                },
-                                "member_id": {
-                                  "type": "string"
-                                },
-                                "username": {
-                                  "type": "string"
-                                },
-                                "display_name": {
-                                  "type": "string"
-                                },
-                                "email": {
-                                  "type": "string"
-                                },
-                                "auth_type": {
-                                  "type": "string",
-                                  "enum": [
-                                    "local",
-                                    "oidc"
-                                  ]
-                                },
-                                "has_password": {
-                                  "type": "boolean"
-                                },
-                                "oidc_bound": {
-                                  "type": "boolean"
-                                },
-                                "status": {
-                                  "type": "string",
-                                  "enum": [
-                                    "active",
-                                    "disabled"
-                                  ]
-                                },
-                                "created_at": {
-                                  "type": "string"
-                                },
-                                "updated_at": {
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "member_id",
-                                "username",
-                                "display_name",
-                                "status",
-                                "created_at",
-                                "updated_at"
-                              ]
-                            }
-                          },
-                          "required": [
-                            "access_token",
-                            "token_type",
-                            "expires_at",
-                            "member"
+                      "type": "object",
+                      "properties": {
+                        "login_method": {
+                          "type": "string",
+                          "enum": [
+                            "password",
+                            "oidc"
                           ]
                         },
-                        {
+                        "identity": {
                           "type": "object",
                           "properties": {
-                            "login_method": {
-                              "type": "string",
-                              "enum": [
-                                "password",
-                                "oidc"
-                              ]
+                            "subjectId": {
+                              "type": "string"
                             },
-                            "identity": {
+                            "displayName": {
+                              "type": "string"
+                            },
+                            "tier": {
+                              "type": "string"
+                            },
+                            "metadata": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "nullable": true
+                              }
+                            }
+                          },
+                          "required": [
+                            "subjectId"
+                          ]
+                        },
+                        "member": {
+                          "type": "object",
+                          "properties": {
+                            "usage_summary": {
                               "type": "object",
                               "properties": {
-                                "subjectId": {
-                                  "type": "string"
+                                "session_count": {
+                                  "type": "integer",
+                                  "minimum": 0
                                 },
-                                "displayName": {
-                                  "type": "string"
+                                "deleted_session_count": {
+                                  "type": "integer",
+                                  "minimum": 0
                                 },
-                                "tier": {
-                                  "type": "string"
-                                },
-                                "metadata": {
-                                  "type": "object",
-                                  "additionalProperties": {
-                                    "nullable": true
-                                  }
-                                }
-                              },
-                              "required": [
-                                "subjectId"
-                              ]
-                            },
-                            "member": {
-                              "type": "object",
-                              "properties": {
-                                "usage_summary": {
+                                "metrics": {
                                   "type": "object",
                                   "properties": {
-                                    "session_count": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    },
-                                    "deleted_session_count": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    },
-                                    "metrics": {
+                                    "input_tokens": {
                                       "type": "object",
                                       "properties": {
-                                        "input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
                                         },
-                                        "output_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "cache_read_input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "cache_creation_input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "active_seconds": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "duration_seconds": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
                                         }
                                       },
                                       "required": [
-                                        "input_tokens",
-                                        "output_tokens",
-                                        "cache_read_input_tokens",
-                                        "cache_creation_input_tokens",
-                                        "active_seconds",
-                                        "duration_seconds"
+                                        "value",
+                                        "covered_sessions"
                                       ]
                                     },
-                                    "agents": {
-                                      "type": "array",
-                                      "items": {
-                                        "type": "object",
-                                        "properties": {
-                                          "slug": {
-                                            "type": "string"
-                                          },
-                                          "catalog_entry_id": {
-                                            "type": "string",
-                                            "nullable": true
-                                          },
-                                          "display_name": {
-                                            "type": "string",
-                                            "nullable": true
-                                          },
-                                          "deleted": {
-                                            "type": "boolean"
-                                          }
+                                    "output_tokens": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
                                         },
-                                        "required": [
-                                          "slug",
-                                          "display_name"
-                                        ]
-                                      }
-                                    },
-                                    "refreshed_at": {
-                                      "type": "string"
-                                    },
-                                    "refresh_status": {
-                                      "type": "string",
-                                      "enum": [
-                                        "idle",
-                                        "refreshing",
-                                        "partial",
-                                        "failed"
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
                                       ]
                                     },
-                                    "completed_sessions": {
-                                      "type": "integer",
-                                      "minimum": 0
+                                    "cache_read_input_tokens": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "cache_creation_input_tokens": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "active_seconds": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "duration_seconds": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
                                     }
                                   },
                                   "required": [
-                                    "session_count",
-                                    "deleted_session_count",
-                                    "metrics",
-                                    "agents",
-                                    "refresh_status",
-                                    "completed_sessions"
+                                    "input_tokens",
+                                    "output_tokens",
+                                    "cache_read_input_tokens",
+                                    "cache_creation_input_tokens",
+                                    "active_seconds",
+                                    "duration_seconds"
                                   ]
                                 },
-                                "member_id": {
+                                "agents": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "slug": {
+                                        "type": "string"
+                                      },
+                                      "catalog_entry_id": {
+                                        "type": "string",
+                                        "nullable": true
+                                      },
+                                      "display_name": {
+                                        "type": "string",
+                                        "nullable": true
+                                      },
+                                      "deleted": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "slug",
+                                      "display_name"
+                                    ]
+                                  }
+                                },
+                                "refreshed_at": {
                                   "type": "string"
                                 },
-                                "username": {
-                                  "type": "string"
-                                },
-                                "display_name": {
-                                  "type": "string"
-                                },
-                                "email": {
-                                  "type": "string"
-                                },
-                                "auth_type": {
+                                "refresh_status": {
                                   "type": "string",
                                   "enum": [
-                                    "local",
-                                    "oidc"
+                                    "idle",
+                                    "refreshing",
+                                    "partial",
+                                    "failed"
                                   ]
                                 },
-                                "has_password": {
-                                  "type": "boolean"
-                                },
-                                "oidc_bound": {
-                                  "type": "boolean"
-                                },
-                                "status": {
-                                  "type": "string",
-                                  "enum": [
-                                    "active",
-                                    "disabled"
-                                  ]
-                                },
-                                "created_at": {
-                                  "type": "string"
-                                },
-                                "updated_at": {
-                                  "type": "string"
+                                "completed_sessions": {
+                                  "type": "integer",
+                                  "minimum": 0
                                 }
                               },
                               "required": [
-                                "member_id",
-                                "username",
-                                "display_name",
-                                "status",
-                                "created_at",
-                                "updated_at"
+                                "session_count",
+                                "deleted_session_count",
+                                "metrics",
+                                "agents",
+                                "refresh_status",
+                                "completed_sessions"
                               ]
                             },
-                            "expires_at": {
+                            "member_id": {
                               "type": "string"
                             },
-                            "session_id": {
+                            "username": {
+                              "type": "string"
+                            },
+                            "display_name": {
+                              "type": "string"
+                            },
+                            "email": {
+                              "type": "string"
+                            },
+                            "has_password": {
+                              "type": "boolean"
+                            },
+                            "oidc_bound": {
+                              "type": "boolean"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "active",
+                                "disabled"
+                              ]
+                            },
+                            "created_at": {
+                              "type": "string"
+                            },
+                            "updated_at": {
                               "type": "string"
                             }
                           },
                           "required": [
-                            "identity",
-                            "member",
-                            "expires_at",
-                            "session_id"
+                            "member_id",
+                            "username",
+                            "display_name",
+                            "status",
+                            "created_at",
+                            "updated_at"
                           ]
+                        },
+                        "expires_at": {
+                          "type": "string"
+                        },
+                        "session_id": {
+                          "type": "string"
                         }
+                      },
+                      "required": [
+                        "identity",
+                        "member",
+                        "expires_at",
+                        "session_id"
                       ]
                     }
                   },
@@ -10132,7 +9863,7 @@
                 "cookie"
               ]
             },
-            "required": false,
+            "required": true,
             "name": "x-kit-session",
             "in": "header"
           },
@@ -10385,13 +10116,6 @@
                             "email": {
                               "type": "string"
                             },
-                            "auth_type": {
-                              "type": "string",
-                              "enum": [
-                                "local",
-                                "oidc"
-                              ]
-                            },
                             "has_password": {
                               "type": "boolean"
                             },
@@ -10506,7 +10230,7 @@
                 "cookie"
               ]
             },
-            "required": false,
+            "required": true,
             "name": "x-kit-session",
             "in": "header"
           },
@@ -21294,13 +21018,6 @@
                           "email": {
                             "type": "string"
                           },
-                          "auth_type": {
-                            "type": "string",
-                            "enum": [
-                              "local",
-                              "oidc"
-                            ]
-                          },
                           "has_password": {
                             "type": "boolean"
                           },
@@ -21566,12 +21283,6 @@
                         "maxLength": 254,
                         "format": "email"
                       },
-                      "auth_type": {
-                        "type": "string",
-                        "enum": [
-                          "local"
-                        ]
-                      },
                       "oidc_binding": {
                         "type": "object",
                         "properties": {
@@ -21619,12 +21330,6 @@
                         "type": "string",
                         "maxLength": 254,
                         "format": "email"
-                      },
-                      "auth_type": {
-                        "type": "string",
-                        "enum": [
-                          "local"
-                        ]
                       },
                       "oidc_binding": {
                         "type": "object",
@@ -21873,13 +21578,6 @@
                             },
                             "email": {
                               "type": "string"
-                            },
-                            "auth_type": {
-                              "type": "string",
-                              "enum": [
-                                "local",
-                                "oidc"
-                              ]
                             },
                             "has_password": {
                               "type": "boolean"
@@ -22349,13 +22047,6 @@
                         },
                         "email": {
                           "type": "string"
-                        },
-                        "auth_type": {
-                          "type": "string",
-                          "enum": [
-                            "local",
-                            "oidc"
-                          ]
                         },
                         "has_password": {
                           "type": "boolean"
@@ -26060,13 +25751,6 @@
                           },
                           "email": {
                             "type": "string"
-                          },
-                          "auth_type": {
-                            "type": "string",
-                            "enum": [
-                              "local",
-                              "oidc"
-                            ]
                           },
                           "has_password": {
                             "type": "boolean"
@@ -48576,7 +48260,7 @@
                 "cookie"
               ]
             },
-            "required": false,
+            "required": true,
             "name": "x-kit-session",
             "in": "header"
           }
@@ -49006,13 +48690,6 @@
                                 "email": {
                                   "type": "string"
                                 },
-                                "auth_type": {
-                                  "type": "string",
-                                  "enum": [
-                                    "local",
-                                    "oidc"
-                                  ]
-                                },
                                 "has_password": {
                                   "type": "boolean"
                                 },
@@ -49287,13 +48964,6 @@
                                 },
                                 "email": {
                                   "type": "string"
-                                },
-                                "auth_type": {
-                                  "type": "string",
-                                  "enum": [
-                                    "local",
-                                    "oidc"
-                                  ]
                                 },
                                 "has_password": {
                                   "type": "boolean"
@@ -49422,7 +49092,7 @@
                 "cookie"
               ]
             },
-            "required": false,
+            "required": true,
             "name": "x-kit-session",
             "in": "header"
           }
@@ -49447,554 +49117,285 @@
         },
         "responses": {
           "200": {
-            "description": "签发 Kit 成员会话。浏览器 Cookie 模式返回成员身份，Bearer 模式返回访问令牌",
+            "description": "通过 HttpOnly Cookie 签发 Kit 成员会话，响应体只返回公开会话信息",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
                     "data": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "access_token": {
-                              "type": "string"
-                            },
-                            "token_type": {
-                              "type": "string",
-                              "enum": [
-                                "Bearer"
-                              ]
-                            },
-                            "expires_at": {
-                              "type": "string"
-                            },
-                            "member": {
-                              "type": "object",
-                              "properties": {
-                                "usage_summary": {
-                                  "type": "object",
-                                  "properties": {
-                                    "session_count": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    },
-                                    "deleted_session_count": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    },
-                                    "metrics": {
-                                      "type": "object",
-                                      "properties": {
-                                        "input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "output_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "cache_read_input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "cache_creation_input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "active_seconds": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "duration_seconds": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        }
-                                      },
-                                      "required": [
-                                        "input_tokens",
-                                        "output_tokens",
-                                        "cache_read_input_tokens",
-                                        "cache_creation_input_tokens",
-                                        "active_seconds",
-                                        "duration_seconds"
-                                      ]
-                                    },
-                                    "agents": {
-                                      "type": "array",
-                                      "items": {
-                                        "type": "object",
-                                        "properties": {
-                                          "slug": {
-                                            "type": "string"
-                                          },
-                                          "catalog_entry_id": {
-                                            "type": "string",
-                                            "nullable": true
-                                          },
-                                          "display_name": {
-                                            "type": "string",
-                                            "nullable": true
-                                          },
-                                          "deleted": {
-                                            "type": "boolean"
-                                          }
-                                        },
-                                        "required": [
-                                          "slug",
-                                          "display_name"
-                                        ]
-                                      }
-                                    },
-                                    "refreshed_at": {
-                                      "type": "string"
-                                    },
-                                    "refresh_status": {
-                                      "type": "string",
-                                      "enum": [
-                                        "idle",
-                                        "refreshing",
-                                        "partial",
-                                        "failed"
-                                      ]
-                                    },
-                                    "completed_sessions": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    }
-                                  },
-                                  "required": [
-                                    "session_count",
-                                    "deleted_session_count",
-                                    "metrics",
-                                    "agents",
-                                    "refresh_status",
-                                    "completed_sessions"
-                                  ]
-                                },
-                                "member_id": {
-                                  "type": "string"
-                                },
-                                "username": {
-                                  "type": "string"
-                                },
-                                "display_name": {
-                                  "type": "string"
-                                },
-                                "email": {
-                                  "type": "string"
-                                },
-                                "auth_type": {
-                                  "type": "string",
-                                  "enum": [
-                                    "local",
-                                    "oidc"
-                                  ]
-                                },
-                                "has_password": {
-                                  "type": "boolean"
-                                },
-                                "oidc_bound": {
-                                  "type": "boolean"
-                                },
-                                "status": {
-                                  "type": "string",
-                                  "enum": [
-                                    "active",
-                                    "disabled"
-                                  ]
-                                },
-                                "created_at": {
-                                  "type": "string"
-                                },
-                                "updated_at": {
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "member_id",
-                                "username",
-                                "display_name",
-                                "status",
-                                "created_at",
-                                "updated_at"
-                              ]
-                            }
-                          },
-                          "required": [
-                            "access_token",
-                            "token_type",
-                            "expires_at",
-                            "member"
+                      "type": "object",
+                      "properties": {
+                        "login_method": {
+                          "type": "string",
+                          "enum": [
+                            "password",
+                            "oidc"
                           ]
                         },
-                        {
+                        "identity": {
                           "type": "object",
                           "properties": {
-                            "login_method": {
-                              "type": "string",
-                              "enum": [
-                                "password",
-                                "oidc"
-                              ]
+                            "subjectId": {
+                              "type": "string"
                             },
-                            "identity": {
+                            "displayName": {
+                              "type": "string"
+                            },
+                            "tier": {
+                              "type": "string"
+                            },
+                            "metadata": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "nullable": true
+                              }
+                            }
+                          },
+                          "required": [
+                            "subjectId"
+                          ]
+                        },
+                        "member": {
+                          "type": "object",
+                          "properties": {
+                            "usage_summary": {
                               "type": "object",
                               "properties": {
-                                "subjectId": {
-                                  "type": "string"
+                                "session_count": {
+                                  "type": "integer",
+                                  "minimum": 0
                                 },
-                                "displayName": {
-                                  "type": "string"
+                                "deleted_session_count": {
+                                  "type": "integer",
+                                  "minimum": 0
                                 },
-                                "tier": {
-                                  "type": "string"
-                                },
-                                "metadata": {
-                                  "type": "object",
-                                  "additionalProperties": {
-                                    "nullable": true
-                                  }
-                                }
-                              },
-                              "required": [
-                                "subjectId"
-                              ]
-                            },
-                            "member": {
-                              "type": "object",
-                              "properties": {
-                                "usage_summary": {
+                                "metrics": {
                                   "type": "object",
                                   "properties": {
-                                    "session_count": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    },
-                                    "deleted_session_count": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    },
-                                    "metrics": {
+                                    "input_tokens": {
                                       "type": "object",
                                       "properties": {
-                                        "input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
                                         },
-                                        "output_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "cache_read_input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "cache_creation_input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "active_seconds": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "duration_seconds": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
                                         }
                                       },
                                       "required": [
-                                        "input_tokens",
-                                        "output_tokens",
-                                        "cache_read_input_tokens",
-                                        "cache_creation_input_tokens",
-                                        "active_seconds",
-                                        "duration_seconds"
+                                        "value",
+                                        "covered_sessions"
                                       ]
                                     },
-                                    "agents": {
-                                      "type": "array",
-                                      "items": {
-                                        "type": "object",
-                                        "properties": {
-                                          "slug": {
-                                            "type": "string"
-                                          },
-                                          "catalog_entry_id": {
-                                            "type": "string",
-                                            "nullable": true
-                                          },
-                                          "display_name": {
-                                            "type": "string",
-                                            "nullable": true
-                                          },
-                                          "deleted": {
-                                            "type": "boolean"
-                                          }
+                                    "output_tokens": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
                                         },
-                                        "required": [
-                                          "slug",
-                                          "display_name"
-                                        ]
-                                      }
-                                    },
-                                    "refreshed_at": {
-                                      "type": "string"
-                                    },
-                                    "refresh_status": {
-                                      "type": "string",
-                                      "enum": [
-                                        "idle",
-                                        "refreshing",
-                                        "partial",
-                                        "failed"
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
                                       ]
                                     },
-                                    "completed_sessions": {
-                                      "type": "integer",
-                                      "minimum": 0
+                                    "cache_read_input_tokens": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "cache_creation_input_tokens": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "active_seconds": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "duration_seconds": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
                                     }
                                   },
                                   "required": [
-                                    "session_count",
-                                    "deleted_session_count",
-                                    "metrics",
-                                    "agents",
-                                    "refresh_status",
-                                    "completed_sessions"
+                                    "input_tokens",
+                                    "output_tokens",
+                                    "cache_read_input_tokens",
+                                    "cache_creation_input_tokens",
+                                    "active_seconds",
+                                    "duration_seconds"
                                   ]
                                 },
-                                "member_id": {
+                                "agents": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "slug": {
+                                        "type": "string"
+                                      },
+                                      "catalog_entry_id": {
+                                        "type": "string",
+                                        "nullable": true
+                                      },
+                                      "display_name": {
+                                        "type": "string",
+                                        "nullable": true
+                                      },
+                                      "deleted": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "slug",
+                                      "display_name"
+                                    ]
+                                  }
+                                },
+                                "refreshed_at": {
                                   "type": "string"
                                 },
-                                "username": {
-                                  "type": "string"
-                                },
-                                "display_name": {
-                                  "type": "string"
-                                },
-                                "email": {
-                                  "type": "string"
-                                },
-                                "auth_type": {
+                                "refresh_status": {
                                   "type": "string",
                                   "enum": [
-                                    "local",
-                                    "oidc"
+                                    "idle",
+                                    "refreshing",
+                                    "partial",
+                                    "failed"
                                   ]
                                 },
-                                "has_password": {
-                                  "type": "boolean"
-                                },
-                                "oidc_bound": {
-                                  "type": "boolean"
-                                },
-                                "status": {
-                                  "type": "string",
-                                  "enum": [
-                                    "active",
-                                    "disabled"
-                                  ]
-                                },
-                                "created_at": {
-                                  "type": "string"
-                                },
-                                "updated_at": {
-                                  "type": "string"
+                                "completed_sessions": {
+                                  "type": "integer",
+                                  "minimum": 0
                                 }
                               },
                               "required": [
-                                "member_id",
-                                "username",
-                                "display_name",
-                                "status",
-                                "created_at",
-                                "updated_at"
+                                "session_count",
+                                "deleted_session_count",
+                                "metrics",
+                                "agents",
+                                "refresh_status",
+                                "completed_sessions"
                               ]
                             },
-                            "expires_at": {
+                            "member_id": {
                               "type": "string"
                             },
-                            "session_id": {
+                            "username": {
+                              "type": "string"
+                            },
+                            "display_name": {
+                              "type": "string"
+                            },
+                            "email": {
+                              "type": "string"
+                            },
+                            "has_password": {
+                              "type": "boolean"
+                            },
+                            "oidc_bound": {
+                              "type": "boolean"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "active",
+                                "disabled"
+                              ]
+                            },
+                            "created_at": {
+                              "type": "string"
+                            },
+                            "updated_at": {
                               "type": "string"
                             }
                           },
                           "required": [
-                            "identity",
-                            "member",
-                            "expires_at",
-                            "session_id"
+                            "member_id",
+                            "username",
+                            "display_name",
+                            "status",
+                            "created_at",
+                            "updated_at"
                           ]
+                        },
+                        "expires_at": {
+                          "type": "string"
+                        },
+                        "session_id": {
+                          "type": "string"
                         }
+                      },
+                      "required": [
+                        "identity",
+                        "member",
+                        "expires_at",
+                        "session_id"
                       ]
                     }
                   },
@@ -50081,7 +49482,7 @@
                 "cookie"
               ]
             },
-            "required": false,
+            "required": true,
             "name": "x-kit-session",
             "in": "header"
           },
@@ -50333,13 +49734,6 @@
                             },
                             "email": {
                               "type": "string"
-                            },
-                            "auth_type": {
-                              "type": "string",
-                              "enum": [
-                                "local",
-                                "oidc"
-                              ]
                             },
                             "has_password": {
                               "type": "boolean"
@@ -50873,13 +50267,6 @@
                                     },
                                     "email": {
                                       "type": "string"
-                                    },
-                                    "auth_type": {
-                                      "type": "string",
-                                      "enum": [
-                                        "local",
-                                        "oidc"
-                                      ]
                                     },
                                     "has_password": {
                                       "type": "boolean"
@@ -56433,13 +55820,6 @@
                             },
                             "email": {
                               "type": "string"
-                            },
-                            "auth_type": {
-                              "type": "string",
-                              "enum": [
-                                "local",
-                                "oidc"
-                              ]
                             },
                             "has_password": {
                               "type": "boolean"

@@ -18,14 +18,14 @@
 - 所有响应 `{ data }` 或 `{ error: { code, message, details? } }`；分页统一
   `{ data, next_page_token }`，cursor 是**不透明字符串**，不得转成数字页码。
 - Kit 路由声明公开、成员或管理访问权限，由全局 Guard 按实际命中的接口校验身份。
-  数据面业务使用 `member` 会话，控制面业务使用 `admin` 会话或管理 Bearer。
-  会话凭据缺失或过期返回 401。管理 Bearer 无效或已停用时返回 403。
+  数据面业务使用 `member` 会话，控制面业务使用 `admin` 会话或机器 Bearer。
+  会话凭据缺失或过期返回 401。机器 Bearer 无效或已停用时返回 403。
 - Session 消息发送、stream 与审批 GET/POST 要求 `x-kit-protocol-version: 3.0.0`（接受 3.x），
   缺失或混版返回 409。`after` 是 Kit 传输游标，与 Provider `event_id/after_id` 分离。
 - 时间戳一律 ISO-8601 UTC。ID 一律透传 Provider 原值，kit 不自造 ID（除 catalog /
   operation / plan 这类 kit 自有对象）。
 - **管理端身份与令牌**。Console 以 Cookie 登录，请求附带 `x-kit-session: cookie` 和当前 `x-kit-session-id`，恢复时通过 identity 首读。
-  `KIT_MACHINE_TOKENS` 使用独立的机器 ID，审计为 `admin:svc:<sha256>`。兼容期旧脚本的 `ADMIN_TOKEN` 和 `KIT_ADMIN_TOKENS` 保留原指纹。
+  `KIT_MACHINE_TOKENS` 使用独立的机器 ID，审计为 `admin:svc:<sha256>`。非空旧静态令牌配置将阻止启动。
   旧版的 auditor 不生效。旧 Console 兼容分支只在对接没有 login 和 adminAuth 的旧服务时读取旧令牌。切换服务按规范化地址隔离凭据。
 - **限流**：按 `subjectId` 的令牌桶（`KIT_RATE_LIMIT_RPS` 默认 20、`KIT_RATE_LIMIT_BURST`
   默认 60，`RPS=0` 关闭）；超限 `429 rate_limited`（`retryable: true`）并带 `retry-after` 秒数。
@@ -49,7 +49,7 @@
 | `config.get` | `GET /api/config` | 运行时公开配置 `apiBaseUrl`、`protocolVersion`、`auth`、可选的 `adminAuth`、能力开关及 `branding: {productName, logoUrl?}`。品牌由管理端保存，上传 Logo 的 `logoUrl` 指向 `/api/branding/logo?v=<hash>`。**所有端启动必读，禁止假设同源** | ✅ |
 | `branding.logo` | `GET /api/branding/logo` | 公开读取管理端上传的 Logo 二进制；响应 Content-Type 为图片类型，CSP sandbox 隔离同源权限并禁止脚本及外部资源（允许 SVG 内联样式），设置 nosniff；hash 查询参数用于缓存破坏，长缓存 immutable；不存在返回 404；不参与身份与限流 | ✅ |
 | `auth.register` | `POST /api/kit/auth/register` | 仅 `login.member.registration=true` 时开放。可信网页发送 `X-Kit-Session: cookie`、`{username,password,confirm_password}`，创建本地普通员工，204 无响应体，不签发会话。参数错误 400、关闭或来源不可信 403、重名 409、限流 429。结果未知时先尝试登录，禁止自动重发。 | ✅ |
-| `auth.login` | `POST /api/kit/auth/login` | `{username,password}` → `{data:{access_token,token_type: Bearer,expires_at,member}}`；网页带 `X-Kit-Session: cookie` 时设置 HttpOnly Cookie 并返回成员身份、有效期和公开的 `session_id`。仅本地密码成员可登录，错误凭据返回 401，登录限流返回 429。禁止缓存 | ✅ |
+| `auth.login` | `POST /api/kit/auth/login` | 提交 `{username,password}` 和 `X-Kit-Session: cookie`，服务端设置 HttpOnly Cookie 并返回成员身份、有效期和公开的 `session_id`。仅本地密码成员可登录，错误凭据返回 401，登录限流返回 429。禁止缓存 | ✅ |
 | `auth.logout` | `POST /api/kit/auth/logout` | 撤销请求携带的令牌在 Kit 的访问权并关闭对应 SSE，幂等 204。已过期令牌也可退出。Keycloak 会话继续有效 | ✅ |
 
 ## 成员认证
@@ -57,7 +57,7 @@
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
 | `auth.me` | `GET /api/kit/auth/me` | 使用 Kit 会话恢复当前身份 `{data:{identity,member,expires_at}}`。Cookie 模式另返回公开会话标识。无效、过期或已撤销会话为 401 | ✅ |
-| `auth.exchangeOidc` | `POST /api/kit/auth/oidc/exchange` | 公开客户端模式验证 Keycloak access token 并兑换 Kit 会话，Cookie 与 Bearer 两种响应同登录接口。首次未绑定返回 403 | ✅ |
+| `auth.exchangeOidc` | `POST /api/kit/auth/oidc/exchange` | 公开客户端模式验证 Keycloak access token 并兑换 Kit 会话，通过 Cookie 签发，响应同密码登录。首次未绑定返回 403 | ✅ |
 | `auth.startOidc` | `POST /api/kit/auth/oidc/start` | 机密客户端网页提交 `{redirect_uri}`，成功返回 `{data:{authorization_url,state}}` 并设置临时 HttpOnly Cookie。通过 `prompt=login` 要求 Keycloak 重新验证。地址须与该网页来源及服务端登记值匹配。兼容旧服务仅在授权 URL 提供 `state` | ✅ |
 | `auth.completeOidc` | `POST /api/kit/auth/oidc/complete` | 同一浏览器提交 `{redirect_uri,state,code}`。直接登录返回 `{data:{status:"authenticated",session}}` 并设置 Kit 会话 Cookie。需要选择时返回 `{data:{status:"onboarding",expires_at,profile}}` | ✅ |
 | `auth.cancelOidc` | `POST /api/kit/auth/oidc/cancel` | 同一浏览器提交 `{state}` 放弃该登录或待绑定交易，清理临时 Cookie，返回 204 | ✅ |
@@ -99,7 +99,7 @@
   审计和日志不包含输入密码或令牌。登录独立限制全局 / 用户名尝试频率及并发密码派生数量。
 - 新会话空闲 12 小时、最长 7 天，数据库仅保存令牌摘要。升级前的账密凭据保留原 8 小时有效期。
 - 浏览器登录或兑换携带 `X-Kit-Session: cookie`，由 Kit 设置 HttpOnly Cookie。刷新先用 `GET /api/kit/auth/me` 读取当前成员和 `session_id`。成员请求（含 SSE）携带 Cookie 和 `X-Kit-Session-Id` 防止跨标签页串号；写操作校验来源。Cookie 模式不会在响应体返回访问令牌。
-- 网页只在前台交互时限频发送 `auth.activity`；脚本带 Kit Bearer 发起业务请求。读登录状态、SSE 心跳与后台轮询不会延长网页会话。到期由用户重新发起登录。
+- 网页只在前台交互时限频发送 `auth.activity`。读登录状态、SSE 心跳与后台轮询不会延长网页会话。到期由用户重新发起登录。
 - 退出、认证失效或用户切换会清理旧请求、SSE、消息、草稿、附件与用量。退出撤销失败时
   提供重试，业务页保持锁定。
 - 本地成员 `identity.subjectId = member.member_id`；已有匿名数据不会自动迁移。
@@ -302,7 +302,7 @@ Plan/确认令牌绑定批次、主体、当前修订号与声明及上传内容
 迁移 `024_template_default_environment` 允许模版调试省略环境覆盖，完整保留既有会话索引、
 运行时配置及用途/来源/归属约束；不改动旧会话的显式环境引用。
 消息、流、审批沿用
-协议版本校验；管理端请求通过 apiBaseUrl 发往目标服务，并携带目标服务的管理员会话或管理 Bearer。
+协议版本校验；管理端请求通过 apiBaseUrl 发往目标服务，并携带目标服务的管理员会话或机器 Bearer。
 
 模版新建与编辑经「选择配置 → 预览调试」后保存；下一步先完成本批资源的 Build/Plan/显式发布及绑定解析，再自动调用 `debug.sessions.createTemplate`。返回配置且运行时不变时保留会话；运行时变更、保存成功或离开向导时清理自建根 Session。
 既有调试 API 的主体、用途隔离及资源复核合同保留，不新增后端操作，不修改或应用模版历史配置。
@@ -508,7 +508,7 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
 | --- | --- | --- | --- |
 | `admin.members.list` | `GET /api/admin/members` | 本地成员公开资料、`groups` 摘要、`usage_summary` 和当前 Realm 的可选绑定状态 `oidc_bound`；`?search=&limit=&page_token=` 搜索并以不透明游标分页；用量先返回缓存，按需后台刷新当前页成员的全部会话；不返回密码或派生值 | ✅ |
 | `admin.members.get` | `GET /api/admin/members/:memberId` | 按稳定 ID 返回 `{data: MemberView}` 公开资料，供成员用量深链恢复；管理员可读，不存在返回 404，不返回密码或派生值 | ✅ |
-| `admin.members.create` | `POST /api/admin/members` | 创建成员，字段含 `username`、`display_name`、可选 `email`、可选 `auth_type: local`、`password_mode: auto\|custom` 和可选 `oidc_binding: {sub}`。custom 须带 `password`。成功返回 `{data:{member,initial_password?,oidc_binding?}}`，初始密码仅在选择 auto 时返回。重名或企业账号已有绑定返回 `409 conflict` | ✅ |
+| `admin.members.create` | `POST /api/admin/members` | 创建成员，字段含 `username`、`display_name`、可选 `email`、`password_mode: auto\|custom` 和可选 `oidc_binding: {sub}`。custom 须带 `password`。成功返回 `{data:{member,initial_password?,oidc_binding?}}`，初始密码仅在选择 auto 时返回。重名或企业账号已有绑定返回 `409 conflict` | ✅ |
 | `admin.members.oidcBinding.get` | `GET /api/admin/members/:memberId/oidc-binding` | 查询当前配置的 Realm 绑定，返回 `{data:{issuer,sub,member_id,bound_at}}` 或 `{data:null}`；管理员可读 | ✅ |
 | `admin.members.oidcBinding.put` | `PUT /api/admin/members/:memberId/oidc-binding` | `{sub}` 绑定已有成员；同一绑定重复提交幂等，成员或 Keycloak 用户已有其他绑定返回 409；仅 admin 可写 | ✅ |
 | `admin.members.oidcBinding.delete` | `DELETE /api/admin/members/:memberId/oidc-binding` | 解绑当前 Realm，幂等 204；撤销该绑定的访问权并关闭对应 SSE；仅 admin 可写 | ✅ |
@@ -521,14 +521,14 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
 | `admin.usage.summary` | `GET /api/admin/usage/summary` | Provider 侧用量汇总（app-control usage.summary，对应上游 `POST /v1/agentstudio/usage/summary`）：维度由参数决定——传 `session_id` 为 `dimension:"session"`（按会话自身窗口，不传 `time_range`/`granularity`；本地账本已标记删除的会话直接返回零值空汇总、不查询 Provider），传 `agent_id` 为 `dimension:"agent"`，都不传为模版口径：服务端枚举全部模版（含已软删模版）绑定的 `remote_agent_id`（去重），逐个以 `dimension:"agent"` 查询并合并为各模版求和，未绑定模版的智能体不计入，无模版绑定时返回零值汇总；单个智能体查询失败不打挂整个请求，返回已成功部分的合并并在 `data.coverage` 标注 `{complete:false, missing_agent_ids}`（缺省即完整）；`?start_time=&end_time=`（毫秒，缺省最近 7 天）在服务端转成 UTC+8 偏移的 RFC 3339 字符串；返回 `{data:{query_range,data_updated_at,usage:{total,models,tools}}}`，指标统一为 `{value,unit}`（未知为 `null`、已知零值为 `0`；跨智能体合并时任一来源未知即未知，`cache_hit_ratio` 按合并后的 cache_read/input 重算，模型明细按 `model_name` 分组求和、工具明细按 `source`+`tool_name` 分组求和）；模型/工具明细同一次响应返回，无分页、无服务端名称筛选，单次明细合计上限 10 万条；管理员可读 | ✅ |
 | `admin.usage.trend` | `GET /api/admin/usage/trend` | 用量分桶趋势：传 `agent_id` 为 `dimension:"agent"`；都不传为模版口径：服务端枚举全部模版（含已软删模版）绑定的 `remote_agent_id`（去重），逐个以 `dimension:"agent"` 查询并按时间桶合并为各模版求和，未绑定模版的智能体不计入，无模版绑定时返回空点（Provider 侧，对应上游 `POST /v1/agentstudio/usage/trend`；单个智能体查询失败不打挂整个请求，返回已成功部分的合并并在 `data.coverage` 标注 `{complete:false, missing_agent_ids}`，缺省即完整；服务端分页游标缺失仍整体拒绝）；`?start_time=&end_time=`（毫秒，缺省最近 7 天）服务端转 UTC+8 RFC 3339；粒度由 `?granularity=` 参数决定（`hour`/`day`/`month`，缺省 `day`；UTC+8 对齐，上游不支持 session 维度）；无数据的时间桶省略而非补零，合并后按 `start_time` 升序；服务端以 `page_size=100` 逐 agent 聚合全部分页后返回 `{data:{query_range,data_updated_at,granularity,points:[{start_time,end_time,usage:{total,models,tools}}],has_more,next_page_token}}`（`has_more` 恒为 `false`；`page_token` 15 分钟过期（上游 410）时清空聚合从第一页整轮重查一次）；管理员可读 | ✅ |
 
-- `member` 包含 `member_id`、`username`、`display_name`、可选 `email`、凭据标志 `has_password`、`oidc_bound` 和过渡字段 `auth_type`、
+- `member` 包含 `member_id`、`username`、`display_name`、可选 `email`、凭据标志 `has_password`、`oidc_bound`、
   `status: active`、`created_at`、`updated_at`。时间均为 ISO-8601 UTC。
 - 用户名去首尾空格并转小写，3–32 个字母、数字、点、下划线或连字符，首字符须为字母或
   数字；唯一约束在数据库执行。显示名称去首尾空格后非空且不超过 32 字符。
 - 自定义密码为 8–32 个非空格 ASCII 字符，须同时含大写、小写、数字和特殊字符，且不能
   包含用户名（忽略大小写）。自动生成密码遵循相同规则；密码不 trim、不落明文、不进错误详情。
 - 创建响应禁止缓存。密码登录模式的自动密码仅在创建成功页显示一次，自定义密码不回传。
-  以 `has_password` 和 `oidc_bound` 判断可用凭据。兼容字段 `auth_type` 不限制同一员工同时拥有两种凭据。
+  以 `has_password` 和 `oidc_bound` 判断可用凭据。同一员工可同时拥有两种凭据。
 - GET / POST 均要求管理员身份。`member_id` 是 Kit 成员 ID，
   登录后作为 `subjectId`，不自动迁移既有匿名会话或 Credits。
 - Console 创建本地成员时提交账号资料与密码设置。配置 Keycloak Realm 后，成员列表每行返回
