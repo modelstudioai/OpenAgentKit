@@ -746,7 +746,7 @@ it("首次建号优先使用 ID Token，缺失的字段由同一身份的 UserIn
 	}
 	const result = await f.next.onboard(origin, flow.flowCookie, createInput("id-user"), flow.state);
 	expect(result.view.member).toMatchObject({
- has_password:true,
+		has_password: true,
 		username: "id-user",
 		display_name: "企业姓名",
 		email: "work@example.test",

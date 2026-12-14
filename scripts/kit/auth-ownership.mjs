@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline/promises";
 
-export async function ownership(file, apply = false) {
+function endpoint() {
 	const { KIT_MACHINE_TOKEN: token, KIT_API_BASE: base } = process.env;
 	assert(token && base, "须注入机器令牌及目标服务地址");
 	const url = new URL(base);
@@ -14,6 +14,10 @@ export async function ownership(file, apply = false) {
 			(url.protocol === "https:" ||
 				(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))),
 	);
+	return { url, base, token };
+}
+export async function ownership(file, apply = false) {
+	const { url, base, token } = endpoint();
 	const rows = JSON.parse(await readFile(file, "utf8"));
 	assert(Array.isArray(rows));
 	const counts = new Map();

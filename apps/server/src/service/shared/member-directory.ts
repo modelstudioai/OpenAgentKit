@@ -35,10 +35,10 @@ function oidcNames(
 	return { username, displayName: profile.displayName };
 }
 
-function toView(row: MemberRow, has_password=true): MemberView {
+function toView(row: MemberRow, has_password = true): MemberView {
 	const { email, ...member } = row;
-	if(!has_password && member.display_name===member.username) member.display_name=enterpriseMember;
- return { ...member, has_password, ...(email ? { email } : {}) };
+	if (!has_password && member.display_name === member.username) member.display_name = enterpriseMember;
+	return { ...member, has_password, ...(email ? { email } : {}) };
 }
 
 function readCursor(token: string | undefined, search: string): Cursor | undefined {
@@ -137,7 +137,7 @@ export class MemberDirectoryService {
 				select: MEMBER_COLUMNS,
 			}),
 		)) as MemberRow | null;
-		return row ? toView(row,await this.hasPassword(memberId)) : null;
+		return row ? toView(row, await this.hasPassword(memberId)) : null;
 	}
 
 	async hasPassword(memberId: string) {
@@ -191,7 +191,7 @@ export class MemberDirectoryService {
 				.addOrderBy("member.member_id", "DESC")
 				.take(options.limit + 1)
 				.getRawAndEntities<{ has_password: number | string }>();
-			return entities.map((row,index)=>toView(row as MemberRow,Number(raw[index]?.has_password)===1));
+			return entities.map((row, index) => toView(row as MemberRow, Number(raw[index]?.has_password) === 1));
 		});
 		const data = rows.slice(0, options.limit);
 		const last = data.at(-1);

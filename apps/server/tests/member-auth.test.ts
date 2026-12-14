@@ -2,11 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type {
-	CookieMemberAuthView,
-	KitRuntimeConfig,
-	MemberAuthView,
-} from "@openagentkit/sdk/protocol";
+import type { CookieMemberAuthView, KitRuntimeConfig, MemberAuthView } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { redactSecrets } from "../src/config.ts";
 import { streamSession } from "../src/http/session-stream.ts";
