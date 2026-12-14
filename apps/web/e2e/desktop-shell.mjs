@@ -87,7 +87,7 @@ try {
 	const main = await app.firstWindow();
 	await expect(main.locator("#member-login-heading")).toBeVisible({ timeout: 15000 });
 	assert.equal(app.windows().length, 1);
-	const enterprise = main.getByRole("button", { name: /企业登录|Single sign-on/ });
+	const enterprise = main.getByRole("button", { name: /企业登录|Enterprise SSO/ });
 	assert.equal(await enterprise.count(), realm ? 1 : 0);
 	assert.equal(await main.locator("#login-password").count(), realm?.mode === "par" ? 0 : 1);
 	// 与 Web 共用表单。单入口始终是主按钮，双入口时密码在前，企业登录为描边按钮。
@@ -503,7 +503,7 @@ try {
 		await lockWorkspace();
 		await expect(draft).toBeHidden();
 		await expect(restored.locator("#login-password")).toHaveCount(0);
-		const renew = restored.getByRole("button", { name: /企业登录|Single sign-on/ });
+		const renew = restored.getByRole("button", { name: /企业登录|Enterprise SSO/ });
 		await renew.click();
 		const interrupted = await loginPage(realm.env.KIT_OIDC_ISSUER);
 		await interrupted.locator("#password").click();
@@ -596,7 +596,7 @@ try {
 		await restored.reload();
 		await expect(restored.getByText(/未开放员工登录|Employee sign-in is disabled/)).toBeVisible();
 		await expect(restored.locator("#login-password")).toHaveCount(0);
-		await expect(restored.getByRole("button", { name: /企业登录|Single sign-on/ })).toHaveCount(0);
+		await expect(restored.getByRole("button", { name: /企业登录|Enterprise SSO/ })).toHaveCount(0);
 		assert.equal(app.windows().length, 1);
 		process.stdout.write("通过 未启用登录方式时隐藏两种入口\n");
 	}

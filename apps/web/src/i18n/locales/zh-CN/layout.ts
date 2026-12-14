@@ -2,7 +2,7 @@
 export default {
 	views: {
 		usage: "我的用量",
-		plaza: "Agent 广场",
+		plaza: "智能体广场",
 		new: "新任务",
 		chat: "Agent 对话",
 	},

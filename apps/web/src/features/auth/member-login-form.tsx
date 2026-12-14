@@ -8,7 +8,7 @@ import { LoginHero } from "./login-hero.tsx";
 import { type Register, type RegistrationIssue, registerMember } from "./registration.ts";
 
 const fieldClass =
-	"mt-2 block min-h-11 w-full min-w-0 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-bg-subtle)] px-3 py-2.5 text-[length:var(--kit-text-heading)] transition-colors focus-visible:border-[var(--kit-focus)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:opacity-50";
+	"block min-h-11 w-full min-w-0 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-bg-subtle)] px-3 py-2.5 text-[length:var(--kit-text-heading)] transition-colors placeholder:text-[length:var(--kit-text-base)] placeholder:text-[var(--kit-fg-muted)] focus-visible:border-[var(--kit-focus)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:opacity-50";
 const buttonClass =
 	"flex min-h-11 w-full items-center justify-center gap-2 rounded-[var(--kit-radius-sm)] px-4 py-2.5 text-[length:var(--kit-text-base)] font-medium transition-opacity enabled:hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-not-allowed disabled:opacity-50";
 const primaryButtonClass = `${buttonClass} bg-[var(--kit-accent)] text-[var(--kit-accent-fg)]`;
@@ -28,10 +28,18 @@ interface LoginProps {
 export function MemberLoginForm(props: LoginProps) {
 	const { locked } = props;
 	return (
-		/* 两栏登录页：lg（1024px）以上才分栏，以下只保留右栏表单，与参考页断点一致。 */
-		<main className={locked ? "grid min-h-full min-w-0" : "grid min-h-full min-w-0 lg:grid-cols-2"}>
+		<main
+			className={
+				locked
+					? "grid h-full min-w-0 grid-rows-[auto_minmax(0,1fr)]"
+					: "grid h-full min-w-0 grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
+			}
+		>
 			{!locked && <LoginHero />}
-			<div className="grid min-h-full min-w-0 place-items-center px-4 py-8 sm:px-6">
+			<header className="flex min-h-16 items-start justify-end px-4 pt-4 sm:px-6 sm:pt-6">
+				<LanguageButton />
+			</header>
+			<div className="flex min-h-0 min-w-0 flex-col overflow-y-auto px-4 after:h-16 sm:px-6">
 				<LoginCard {...props} />
 			</div>
 		</main>
@@ -47,7 +55,7 @@ function LanguageButton() {
 			type="button"
 			aria-label={t("common:languageSwitcher.switchTo", { language: nextLabel })}
 			onClick={() => void setLocale(nextLocale)}
-			className="absolute top-3 right-3 inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] motion-reduce:transition-none"
+			className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] motion-reduce:transition-none"
 		>
 			<svg
 				aria-hidden="true"
@@ -140,13 +148,16 @@ function LoginCard(props: LoginProps) {
 		<form
 			ref={form}
 			aria-labelledby="member-login-heading"
-			className="relative w-full min-w-0 max-w-sm space-y-6 rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] p-6 shadow-[var(--kit-shadow)] sm:p-8"
+			className="m-auto w-full min-w-0 max-w-md shrink-0 space-y-6 rounded-[var(--kit-radius)] bg-[var(--kit-surface)] py-6 sm:py-8"
 			onSubmit={submit}
 		>
-			<LanguageButton />
 			<LoginHeading {...props} registering={registering} success={view === "success"} />
 			{message && <ErrorState hideHeading message={message} />}
-			<fieldset key={registering ? "register" : "login"} disabled={busy} className="min-w-0 space-y-5">
+			<fieldset
+				key={registering ? "register" : "login"}
+				disabled={busy}
+				className="mx-auto w-full min-w-0 max-w-sm space-y-5"
+			>
 				<legend className="sr-only">{t(registering ? "registration.title" : "legend")}</legend>
 				{props.onLogin && <CredentialFields state={state} dual={!!props.onOidcLogin} />}
 				<OtherActions {...props} state={state} />
@@ -163,16 +174,30 @@ function LoginHeading({
 	success,
 }: LoginProps & { registering: boolean; success: boolean }) {
 	const { t } = useTranslation("auth");
-	const description = onOidcLogin ? (onLogin ? "dualIntro" : "oidcIntro") : onLogin ? "intro" : "noLogin";
+	const description = registering
+		? "registration.description"
+		: success
+			? "registration.success"
+			: !onLogin && !onOidcLogin
+				? "noLogin"
+				: null;
 	return (
 		<header className="text-center">
-			<p className="mb-3 text-[length:var(--kit-text-caption)] font-medium text-[var(--kit-fg-muted)]">Managed Agent</p>
-			<h1 id="member-login-heading" className="text-[length:var(--kit-text-display)] font-medium leading-snug">
+			<h1
+				id="member-login-heading"
+				className={
+					locked || registering
+						? "text-3xl font-medium leading-snug"
+						: "mx-auto w-fit whitespace-nowrap text-4xl font-medium leading-snug"
+				}
+			>
 				{t(registering ? "registration.title" : locked ? "desktopLocked" : "heading")}
 			</h1>
-			<p role="status" className="mt-3 text-[length:var(--kit-text-label)] leading-6 text-[var(--kit-fg-muted)]">
-				{t(registering ? "registration.description" : success ? "registration.success" : description)}
-			</p>
+			{description && (
+				<p role="status" className="mt-3 text-[length:var(--kit-text-label)] leading-6 text-[var(--kit-fg-muted)]">
+					{t(description)}
+				</p>
+			)}
 		</header>
 	);
 }
@@ -183,12 +208,16 @@ function CredentialFields({ state, dual }: { state: Credentials; dual: boolean }
 	return (
 		<>
 			<div>
-				<label htmlFor="login-username" className="text-[length:var(--kit-text-label)] font-medium">
+				<label
+					htmlFor="login-username"
+					className={registering ? "text-[length:var(--kit-text-label)] font-medium" : "sr-only"}
+				>
 					{t("username")}
 				</label>
 				<input
 					id="login-username"
 					name="username"
+					placeholder={t("usernamePlaceholder")}
 					autoComplete="username"
 					required
 					maxLength={32}
@@ -275,7 +304,7 @@ function Secret({
 	const toggle = t(visible ? "hidePassword" : "showPassword");
 	return (
 		<div>
-			<label htmlFor={id} className="text-[length:var(--kit-text-label)] font-medium">
+			<label htmlFor={id} className={registering ? "text-[length:var(--kit-text-label)] font-medium" : "sr-only"}>
 				{label}
 			</label>
 			<div className="relative">
@@ -286,6 +315,7 @@ function Secret({
 					autoComplete={registering ? "new-password" : "current-password"}
 					required
 					maxLength={registering ? 32 : 128}
+					placeholder={confirm ? label : t("passwordPlaceholder")}
 					value={value}
 					onChange={(event) => update(event.target.value)}
 					className={`${fieldClass} pr-12`}

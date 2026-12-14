@@ -12,7 +12,7 @@ process.env.KIT_E2E_API_URL ??= `http://localhost:${backendPort}`;
 export default defineConfig({
 	testDir: "./e2e",
 	metadata: { signedInMember: true },
-	testMatch: /(^|\/)(experience|vue-anchor|(?:browser-notification|chat-lifecycle)\.experience)\.spec\.ts$/,
+	testMatch: /(^|\/)(experience|vue-anchor|(?:browser-notification|chat-lifecycle|locale)\.experience)\.spec\.ts$/,
 	timeout: 60_000,
 	expect: { timeout: 15_000 },
 	fullyParallel: false,
@@ -20,7 +20,7 @@ export default defineConfig({
 	retries: 0,
 	reporter: [["list"]],
 	use: { baseURL: "http://localhost:5175", locale: "zh-CN", trace: "on-first-retry" },
-	grep: /体验外壳|品牌 Logo|浏览器通知|Shift\+Enter |首屏 → 发送|回答复制|反馈富内容|点击示例问题|斜杠技能|切换 Agent|侧栏分区|断网一次|会话归档与删除|工具审批|消息锚点|附件：上传暂存|会话生命周期/,
+	grep: /体验外壳|插值文本按纯文本渲染|品牌 Logo|浏览器通知|Shift\+Enter |首屏 → 发送|回答复制|反馈富内容|点击示例问题|斜杠技能|切换 Agent|侧栏分区|断网一次|会话归档与删除|工具审批|消息锚点|附件：上传暂存|会话生命周期/,
 	projects: [{ name: "vue-desktop", use: { ...devices["Desktop Chrome"], channel } }],
 	webServer: [
 		{

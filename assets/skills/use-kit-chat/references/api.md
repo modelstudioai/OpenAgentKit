@@ -84,7 +84,7 @@ export function useAgentResources(slug: string | null, options?: { client?: KitC
 ```
 
 
-<!-- source-sha256: 264b8d29d1436b1cbc21d18f844ccb26a7d9b0e4f1f52460cf47dde6fdbc419b; doc-sha256: b6c7ef9da28494565f1f506f6d3cb9bb1244d2522f096886ce42f19484c4a4cc -->
+<!-- source-sha256: 264b8d29d1436b1cbc21d18f844ccb26a7d9b0e4f1f52460cf47dde6fdbc419b; doc-sha256: 927a0c67da950964a7ef496ed253b67e52a784bdf77838cadb061902decf6549 -->
 
 ## useUsageLimits
 
@@ -102,7 +102,7 @@ export function useUsageLimits(options?: { client?: KitClient; enabled?: boolean
 ```
 
 
-<!-- source-sha256: 03cede5e643d6616b0ce387706848ef0c0316524008ca74f674e16fce04cb355; doc-sha256: b6c7ef9da28494565f1f506f6d3cb9bb1244d2522f096886ce42f19484c4a4cc -->
+<!-- source-sha256: 03cede5e643d6616b0ce387706848ef0c0316524008ca74f674e16fce04cb355; doc-sha256: 927a0c67da950964a7ef496ed253b67e52a784bdf77838cadb061902decf6549 -->
 
 ## createChatController
 
@@ -502,7 +502,7 @@ export function usePlaza(options?: { client?: KitClient; category?: PlazaCategor
 ```
 
 
-<!-- source-sha256: b1926f867ac3ba5b07425e39a4d3ffc26d6ca0e678081f8161b88078b20f3bc6; doc-sha256: b6c7ef9da28494565f1f506f6d3cb9bb1244d2522f096886ce42f19484c4a4cc -->
+<!-- source-sha256: b1926f867ac3ba5b07425e39a4d3ffc26d6ca0e678081f8161b88078b20f3bc6; doc-sha256: 927a0c67da950964a7ef496ed253b67e52a784bdf77838cadb061902decf6549 -->
 
 ## useQuota
 
@@ -521,7 +521,7 @@ export function useQuota(options?: { client?: KitClient; days?: number; }): { qu
 ```
 
 
-<!-- source-sha256: 69cc3fd8e03c994aab981f569007286ad5acd20c2436da5d22a51a3071277c1d; doc-sha256: b6c7ef9da28494565f1f506f6d3cb9bb1244d2522f096886ce42f19484c4a4cc -->
+<!-- source-sha256: 69cc3fd8e03c994aab981f569007286ad5acd20c2436da5d22a51a3071277c1d; doc-sha256: 927a0c67da950964a7ef496ed253b67e52a784bdf77838cadb061902decf6549 -->
 
 ## useQuotaRequests
 
@@ -540,7 +540,7 @@ export function useQuotaRequests(options?: { client?: KitClient; }): { requests:
 ```
 
 
-<!-- source-sha256: 06ab02741f46208caf9166aaebcfe23b8338648deaa4d3e1b667985fd481b008; doc-sha256: b6c7ef9da28494565f1f506f6d3cb9bb1244d2522f096886ce42f19484c4a4cc -->
+<!-- source-sha256: 06ab02741f46208caf9166aaebcfe23b8338648deaa4d3e1b667985fd481b008; doc-sha256: 927a0c67da950964a7ef496ed253b67e52a784bdf77838cadb061902decf6549 -->
 
 ## createCookieMemberAuthController
 

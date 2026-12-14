@@ -2509,7 +2509,7 @@ export function PlazaCard({ entry, onOpen, strings: stringsOverride, variant, co
 | `variant` | 否 | `"default" \| "feature" \| undefined` |
 | `coverIndex` | 否 | `number \| undefined` |
 
-<!-- source-sha256: 26b6416bbedb7ab568a60c30ae86b803d17c67eb152690e0abec388d95856561; doc-sha256: 1a2a6bc88ae8aa8295a5ccf143d4e8a9cd48c828d246c0e5285a1bcf952b9c14 -->
+<!-- source-sha256: 26b6416bbedb7ab568a60c30ae86b803d17c67eb152690e0abec388d95856561; doc-sha256: eed3a6b303cdeb52d8872533bb8f998868e0ee6b489c68dc54f5b0d50b99d354 -->
 
 ## CategoryTabs
 
@@ -2534,7 +2534,7 @@ export function CategoryTabs({ categories, active, onChange, strings: stringsOve
 | `onChange` | 是 | `(next: PlazaTabId) => void` |
 | `strings` | 否 | `Partial<CategoryTabsStrings> \| undefined` |
 
-<!-- source-sha256: c742a84fccb85fc26fe937a8c257ee719cc34c07125b3bcf15d9ca39455fb0ec; doc-sha256: fd3f4df7e5e2dba9366717abf616a4963e9f9c67ad90f4340404f443d658b59c -->
+<!-- source-sha256: c742a84fccb85fc26fe937a8c257ee719cc34c07125b3bcf15d9ca39455fb0ec; doc-sha256: 057608242ca2569d98f84947377fd11e7c983781b5ba0cb29466712c789447a7 -->
 
 ## MeterBar
 

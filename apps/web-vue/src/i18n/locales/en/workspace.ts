@@ -4,6 +4,5 @@ export default {
 	next: "Current phase: login and identity lifecycle",
 	backToPlaza: "Back to plaza",
 	closeError: "Dismiss error notice",
-	chatWith: "Start chatting with {{name}}",
 	chatHint: "Send your first message to create a session.",
 };
