@@ -61,34 +61,34 @@ export function MemberLoginForm({
 	const [password, setPassword] = useState("");
 	const [revealPassword, setRevealPassword] = useState(false);
 	return (
-		/* 两栏登录页：lg（1024px）以上才分栏（海报 3 : 表单 2），以下只保留右栏表单。
-		 * lg 起钉住一屏高：语言切换只改文案不改页高，避免整页出滚动条导致右栏上下抖动。 */
-		<main className="grid min-h-full min-w-0 lg:h-full lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:overflow-hidden">
-			{/* 语言入口固定在视口右上角，表单独立滚动或文案变长时不随之移动。 */}
-			<button
-				type="button"
-				aria-label={t("common:languageSwitcher.switchTo", { language: nextLabel })}
-				onClick={() => void setLocale(nextLocale)}
-				className="fixed top-4 right-4 z-10 inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] motion-reduce:transition-none sm:top-6 sm:right-6"
-			>
-				<svg
-					aria-hidden="true"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					strokeWidth="1.5"
-					className="size-3.5"
-				>
-					<circle cx="12" cy="12" r="9" />
-					<path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
-				</svg>
-				<span>{nextLabel}</span>
-			</button>
+		<main className="grid h-full min-w-0 grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
 			<LoginHero />
-			<div className="grid min-h-full min-w-0 place-items-center px-4 py-16 sm:px-6 lg:min-h-0 lg:overflow-y-auto">
+			<header className="flex min-h-16 items-start justify-end px-4 pt-4 sm:px-6 sm:pt-6">
+				<button
+					type="button"
+					aria-label={t("common:languageSwitcher.switchTo", { language: nextLabel })}
+					onClick={() => void setLocale(nextLocale)}
+					className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] motion-reduce:transition-none"
+				>
+					<svg
+						aria-hidden="true"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						strokeWidth="1.5"
+						className="size-3.5"
+					>
+						<circle cx="12" cy="12" r="9" />
+						<path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+					</svg>
+					<span>{nextLabel}</span>
+				</button>
+			</header>
+			{/* 表单独立滚动。底部留白与顶栏等高，键盘挤压视口时优先收起留白。 */}
+			<div className="flex min-h-0 min-w-0 flex-col overflow-y-auto px-4 after:h-16 sm:px-6">
 				<form
 					aria-labelledby="member-login-heading"
-					className="w-full min-w-0 max-w-md space-y-6 rounded-[var(--kit-radius)] bg-[var(--kit-surface)] py-6 sm:py-8"
+					className="m-auto w-full min-w-0 max-w-md shrink-0 space-y-6 rounded-[var(--kit-radius)] bg-[var(--kit-surface)] py-6 sm:py-8"
 					onSubmit={(event) => {
 						event.preventDefault();
 						if (pending || !onLogin) return;
