@@ -123,7 +123,9 @@ export function OidcOnboardingDialog({
 				<Dialog.Title className="pr-8 text-[length:var(--kit-text-heading)] font-semibold">
 					{t(member ? "onboarding.security" : "onboarding.title")}
 				</Dialog.Title>
-				<Dialog.Description className="mt-2 mb-5 text-balance leading-relaxed break-words text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
+				<Dialog.Description
+					className={`mt-2 mb-5 leading-relaxed break-words text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)] ${!member || member.has_password ? "text-balance" : ""}`}
+				>
 					{member ? (member.has_password ? member.username : t("onboarding.optional")) : t("onboarding.description")}
 				</Dialog.Description>
 				{member?.has_password && member.oidc_bound !== undefined && (

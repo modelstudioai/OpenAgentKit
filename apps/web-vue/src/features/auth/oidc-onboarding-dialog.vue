@@ -161,7 +161,10 @@ function close(open: boolean) {
 						<DialogTitle class="pr-8 text-[length:var(--kit-text-heading)] font-semibold">
 							{{ t(member ? "onboarding.security" : "onboarding.title") }}
 						</DialogTitle>
-						<DialogDescription class="mt-2 mb-5 text-balance leading-relaxed break-words text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
+						<DialogDescription
+							class="mt-2 mb-5 leading-relaxed break-words text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]"
+							:class="{ 'text-balance': !member || member.has_password }"
+						>
 							{{ member ? (member.has_password ? member.username : t("onboarding.optional")) : t("onboarding.description") }}
 						</DialogDescription>
 						<p v-if="member?.has_password && member.oidc_bound !== undefined" class="mb-3">
