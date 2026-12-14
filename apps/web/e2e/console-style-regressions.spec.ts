@@ -107,7 +107,7 @@ test("管理端键盘导航：Tab 聚焦主按钮时保留可见焦点轮廓", a
 	await page.goto(url.href);
 	await page.locator('input[name="username"]').fill("e2e-admin");
 	await page.locator('input[name="password"]').fill("Test-Console!2026");
-	const enter = page.getByRole("button", { name: "密码登录", exact: true });
+	const enter = page.locator('form[aria-labelledby="admin-login-heading"] button[type="submit"]');
 	for (let index = 0; index < 4 && !(await enter.evaluate((element) => element === document.activeElement)); index++)
 		await page.keyboard.press("Tab");
 	await expect(enter).toBeFocused();

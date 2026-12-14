@@ -16,7 +16,7 @@ function endpoint() {
 	);
 	return { url, base, token };
 }
-export async function ownership(file, apply = false) {
+export async function ownership(file, apply, completed) {
 	const { url, base, token } = endpoint();
 	const rows = JSON.parse(await readFile(file, "utf8"));
 	assert(Array.isArray(rows));
@@ -33,7 +33,7 @@ export async function ownership(file, apply = false) {
 			headers: { "content-type": "application/json", authorization: "Bearer " + token },
 			body: JSON.stringify(body),
 		});
-		if (!res.ok) throw new Error("HTTP " + res.status + "，停止并核实映射、权限与范围，禁止自动重发");
+		assert(res.ok, `HTTP ${res.status}，停止并核实映射、权限与范围，禁止自动重发`);
 		return (await res.json()).data;
 	}
 	for (const row of rows) {
@@ -49,6 +49,11 @@ export async function ownership(file, apply = false) {
 			process.exitCode = 2;
 			continue;
 		}
+		if (completed.has(legacy_subject)) {
+			assert(completed.get(legacy_subject) === admin_id, "映射冲突，禁止更改已有归属");
+			console.log("已完成", legacy_subject, admin_id);
+			continue;
+		}
 		const input = { legacy_subject, admin_id };
 		const { plan_id, confirm_token, admin_subject, draft_ids, operation_ids, audit_count } = await request(
 			"plan",
@@ -57,6 +62,7 @@ export async function ownership(file, apply = false) {
 		const view = { legacy_subject, admin_subject, draft_ids, operation_ids, audit_count };
 		console.log(url.origin, admin_id, JSON.stringify(view));
 		if (!apply) continue;
+		assert(draft_ids.length || operation_ids.length || audit_count, "空范围不建立映射");
 		assert(process.stdin.isTTY && confirm_token && plan_id, "需要交互终端和有效计划");
 		const terminal = createInterface({ input: process.stdin, output: process.stdout });
 		try {

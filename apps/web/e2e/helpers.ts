@@ -53,7 +53,7 @@ export async function submitConsoleLogin(page: Page, _legacyToken = ADMIN_TOKEN)
 	await expect(password).toBeVisible();
 	await page.locator('input[name="username"]').fill("e2e-admin");
 	await password.fill("Test-Console!2026");
-	await page.getByRole("button", { name: "密码登录", exact: true }).click();
+	await page.locator('form[aria-labelledby="admin-login-heading"] button[type="submit"]').click();
 	await expect(password).toHaveCount(0);
 }
 
