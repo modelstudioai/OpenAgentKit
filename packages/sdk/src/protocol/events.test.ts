@@ -9,6 +9,7 @@ import {
 	stableEventId,
 	threadIdOf,
 } from "./events.ts";
+import { mcpToolCallOf } from "./mcp-apps.ts";
 
 const ev = (over: Partial<SessionEvent>): SessionEvent => ({ type: "message", ...over });
 
@@ -22,6 +23,20 @@ describe("事件派生读取", () => {
 		expect(bucketOf("session_status")).toBe("status");
 		expect(bucketOf("error")).toBe("error");
 		expect(bucketOf("never_seen_before")).toBe("other");
+	});
+
+	it("MCP 输出只有 metadata.tools 时仍关联原服务及调用", () => {
+		const metadata = { tools: { todo_list: { original_name: "todo_list", server_label: "mcp-demo" } } };
+		const data = { call_id: "call_1", name: "todo_list", output: '{"content":[]}' };
+		expect(mcpToolCallOf(ev({ type: "mcp_call_output", metadata, content: [{ type: "data", data }] }))).toEqual({
+			callId: "call_1",
+			name: "todo_list",
+			serverId: "mcp-demo",
+			data,
+		});
+		expect(
+			mcpToolCallOf(ev({ type: "tool_call_output", metadata, content: [{ type: "data", data }] })),
+		).toBeUndefined();
 	});
 
 	it("turn 结束判定", () => {

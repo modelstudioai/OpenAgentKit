@@ -36,6 +36,7 @@ import { AdminProviderUsageController, AdminUsageController } from "../controlle
 import { AdminUsageLimitsController } from "../controller/admin/admin-usage-limits.ts";
 import { AdminVaultsController } from "../controller/admin/admin-vaults.ts";
 import { MetaController } from "../controller/meta.ts";
+import { McpAppsController } from "../controller/staff/mcp-apps.ts";
 import { MemberAuthController } from "../controller/staff/member-auth.ts";
 import { SessionDirectoryController } from "../controller/staff/session-directory.ts";
 import { SessionThreadsController } from "../controller/staff/session-threads.ts";
@@ -47,6 +48,7 @@ import { ToolApprovalsController } from "../controller/staff/tool-approvals.ts";
 import { StaffUsageLimitsController } from "../controller/staff/usage-limits.ts";
 
 const staffControllers = [
+	McpAppsController,
 	MemberAuthController,
 	SessionDirectoryController,
 	SessionThreadsController,

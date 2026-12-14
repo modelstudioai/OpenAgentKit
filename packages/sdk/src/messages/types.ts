@@ -8,6 +8,8 @@ export type MessagePart = (
 			toolId: string;
 			name: string;
 			status: "running" | "done" | "error";
+			/** 来自带服务身份的 MCP 工具调用。界面资源及权限由宿主确认。 */
+			mcp?: true;
 			input?: unknown;
 			output?: unknown;
 			startedAt?: string;

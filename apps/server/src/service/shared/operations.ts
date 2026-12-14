@@ -68,17 +68,23 @@ export class OperationService {
 		for (const listener of this.listeners.get(view.operation_id) ?? []) listener(view);
 	}
 
-	async create(input: { operationId: string; kind: string; subject?: string }) {
+	async create(input: {
+		operationId: string;
+		kind: string;
+		subject?: string;
+		initial?: { status: OperationView["status"]; phase: string; result: unknown };
+	}) {
 		const now = new Date().toISOString();
 		await this.db.write((manager) =>
 			manager.insert(KitOperationsEntity, {
 				operation_id: input.operationId,
 				kind: input.kind,
 				subject: input.subject ?? null,
-				status: "pending",
-				phase: null,
+				status: input.initial?.status ?? "pending",
+				phase: input.initial?.phase ?? null,
 				progress: 0,
 				log: "[]",
+				...(input.initial ? { result: JSON.stringify(input.initial.result) } : {}),
 				created_at: now,
 				updated_at: now,
 			}),
@@ -147,6 +153,30 @@ export class OperationService {
 			manager.find(KitOperationsEntity, { order: { created_at: "DESC" }, take: limit }),
 		)) as Row[];
 		return rows.map(toView);
+	}
+
+	async activeByKind(kind: string) {
+		const rows = (await this.db.read((manager) =>
+			manager.findBy(KitOperationsEntity, [
+				{ kind, status: "pending" },
+				{ kind, status: "running" },
+			]),
+		)) as Row[];
+		return rows.map(toView);
+	}
+
+	async claimPhase(operationId: string, before: string, after: string) {
+		const result = await this.db.write((manager) =>
+			manager.update(
+				KitOperationsEntity,
+				{ operation_id: operationId, phase: before },
+				{
+					phase: after,
+					updated_at: new Date().toISOString(),
+				},
+			),
+		);
+		return result.affected === 1;
 	}
 
 	subscribe(

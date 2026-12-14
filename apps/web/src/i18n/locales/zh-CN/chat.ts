@@ -8,6 +8,19 @@ export default {
 	},
 	untitledSession: "未命名会话",
 	newSession: "新会话",
+	mcpApp: {
+		title: "MCP 应用",
+		open: "打开应用",
+		close: "收起应用",
+		error: "MCP 应用加载失败",
+		trainingTitle: "确认创建训练任务",
+		trainingTestTitle: "确认创建并自动取消测试任务",
+		trainingConfirm: "确认提交训练",
+		trainingTestConfirm: "确认创建并自动取消",
+		trainingBilling:
+			"北京业务空间 {{workspace}}。本次会创建真实训练任务，按训练 Token 计费（所选模型公开单价为 0.006 元/千 Token），以账单为准。",
+		trainingCancel: "后台在取得任务 ID 后尽早请求取消，并确认终态。取消前已消耗的 Token 可能产生费用。",
+	},
 	header: {
 		asideLabel: "资源面板",
 		asideTrigger: "资源",

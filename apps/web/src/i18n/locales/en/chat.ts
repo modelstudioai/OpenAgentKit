@@ -7,6 +7,20 @@ export default {
 	},
 	untitledSession: "Untitled session",
 	newSession: "New session",
+	mcpApp: {
+		title: "MCP app",
+		open: "Open app",
+		close: "Collapse app",
+		error: "Could not load the MCP app",
+		trainingTitle: "Confirm training job",
+		trainingTestTitle: "Confirm test job and automatic cancellation",
+		trainingConfirm: "Confirm training submission",
+		trainingTestConfirm: "Confirm creation and automatic cancellation",
+		trainingBilling:
+			"Beijing workspace {{workspace}}. This creates a real job billed by training tokens. The published rate for the selected model is CNY 0.006 per thousand tokens. Final charges follow your bill.",
+		trainingCancel:
+			"Cancellation is requested in the background after the job ID is available. Tokens used before cancellation can incur charges.",
+	},
 	header: {
 		asideLabel: "Resource panel",
 		asideTrigger: "Resources",

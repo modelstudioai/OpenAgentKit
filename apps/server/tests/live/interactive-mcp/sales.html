@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>经营数据分析</title>
+  <!-- STYLE -->
+</head>
+<body class="sales-app">
+  <header><h2>经营数据分析</h2><p id="source">合成销售数据 · 2026 年 1–6 月</p></header>
+  <p id="status" role="status" hidden></p>
+  <section id="result" aria-labelledby="chart-title" hidden>
+    <div class="sales-summary">
+      <div><h3 id="chart-title">查询结果</h3><p id="scope"></p></div>
+      <div><small>合计</small><strong id="total"></strong></div>
+    </div>
+    <fieldset id="chart-types" class="sales-chart-types" aria-label="图表类型" hidden>
+      <button id="line-chart" type="button" aria-pressed="true">折线图</button>
+      <button id="bar-chart" type="button" aria-pressed="false">条形图</button>
+    </fieldset>
+    <canvas id="trend" role="img" hidden></canvas>
+    <ul id="chart" class="sales-bars" aria-labelledby="chart-title"></ul>
+    <p id="empty" hidden>这段时间没有匹配的样例数据。可以在下方调整查询。</p>
+    <details id="values">
+      <summary>查看数据明细</summary>
+      <table><thead><tr><th id="dimension" scope="col"></th><th id="metric" scope="col"></th></tr></thead><tbody id="rows"></tbody></table>
+    </details>
+  </section>
+  <details id="filters" class="sales-filters">
+    <summary>调整查询</summary>
+    <form id="query">
+      <div class="fields">
+        <label>指标<select name="metric"><option value="revenue">销售额</option><option value="orders">订单量</option></select></label>
+        <label>统计维度<select name="groupBy"><option value="month">按月</option><option value="region">按地区</option><option value="channel">按渠道</option></select></label>
+        <label>起始月份<input name="from" type="month" value="2026-01" required></label>
+        <label>结束月份<input name="to" type="month" value="2026-06" required></label>
+        <label>地区<select name="region"><option value="">全部地区</option><option>华东</option><option>华南</option><option>华北</option></select></label>
+        <label>渠道<select name="channel"><option value="">全部渠道</option><option>官网</option><option>电商平台</option><option>门店</option></select></label>
+      </div>
+      <button class="primary actions" id="refresh" type="button" disabled>更新图表</button>
+    </form>
+  </details>
+  <!-- SCRIPT -->
+</body>
+</html>

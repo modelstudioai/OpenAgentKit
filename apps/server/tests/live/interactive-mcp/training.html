@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>百炼训练任务</title>
+  <!-- STYLE -->
+</head>
+<body>
+  <header><h2>百炼训练任务</h2><p id="workspace" role="status">正在读取业务空间和训练配置…</p></header>
+  <section aria-labelledby="base">
+    <h3 id="base">1. 基础模型</h3>
+    <div class="fields">
+      <label>基础模型<select id="model" disabled><option value="qwen3-4b-instruct-2507">Qwen3-4B-Instruct-2507</option><option value="qwen3-8b">Qwen3-8B</option></select></label>
+      <label>训练方式<input value="文本 SFT · LoRA" readonly></label>
+    </div>
+  </section>
+  <section aria-labelledby="dataset">
+    <h3 id="dataset">2. 训练集和验证方式</h3>
+    <div class="fields">
+      <label>训练集<select id="train-file"></select></label>
+      <label>验证方式<select id="validation-mode"><option value="split">自动切分 80% / 20%</option><option value="file">使用独立验证文件</option></select></label>
+      <label id="validation-field" hidden>验证集<select id="validation-file"></select></label>
+    </div>
+  </section>
+  <section aria-labelledby="parameters">
+    <h3 id="parameters">3. 训练超参</h3>
+    <div id="basic-fields" class="fields"></div>
+    <details><summary>高级参数</summary><div id="advanced-fields" class="fields"></div></details>
+  </section>
+  <section aria-labelledby="submit">
+    <h3 id="submit">4. 核对并提交</h3>
+    <p id="status" role="status"></p>
+    <pre id="preview" hidden></pre>
+    <div class="row actions">
+      <button id="review" type="button" disabled>预览请求</button>
+      <button id="create" class="primary" type="button" disabled>提交训练</button>
+      <button id="test" type="button" disabled>创建并自动取消测试任务</button>
+    </div>
+    <p id="job" role="status"></p>
+  </section>
+  <!-- SCRIPT -->
+</body>
+</html>

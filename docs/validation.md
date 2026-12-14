@@ -98,6 +98,18 @@ KIT_LIVE=1 pnpm --filter @openagentpack/kit-server exec tsx tests/live/smoke.ts
 KIT_LIVE=1 KIT_ENV=production pnpm --filter @openagentpack/kit-server exec tsx tests/live/smoke.ts
 ```
 
+远程 TODO MCP Apps 演示可用 `node apps/server/tests/live/todo-mcp/build.mjs` 在
+`.scratch/todo-mcp/fc/` 生成 Node.js 服务入口和 App HTML。将两文件打包部署为 FC Web 函数，
+分别配置 MA 只读令牌与 Kit 宿主令牌。浏览器验收覆盖 MA 工具调用、面板新增和完成、重开后的远程回读。
+
+选车与训练面板的远程包由 `node apps/server/tests/live/interactive-mcp/build.mjs` 生成，
+默认输出到 `.scratch/interactive-mcp/fc/`。选车验证搜索、改选、无结果与详情；真实训练验收
+先查文件归属、请求预览与拒绝路径，经可信宿主确认后只创建一条测试任务，按实际终态记录取消回执。
+
+经营数据分析 App 复用同一构建命令。FC 设置 `MCP_DEMO_PROFILE=sales`，由 MA 调用 `sales_chart` 查询合成销售数据，
+Kit 绑定该启动工具并仅向面板开放 `sales_refine`。按月份默认显示折线图，可切换至条形图，分类对比显示条形图。
+验收覆盖自然语言直接返回图表、图表切换、面板筛选后重新聚合、空结果和刷新恢复。
+
 ## 文档与生成物
 
 - `pnpm check:docs` 校验文档中的 `pnpm <script>` 存在、每个包有 `AGENTS.md`、

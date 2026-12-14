@@ -49,7 +49,7 @@
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
 | `health` | `GET /healthz` | 存活与 gateway 模式（`sdk` / `mock`） | ✅ |
-| `config.get` | `GET /api/config` | 运行时公开配置 `apiBaseUrl`、`protocolVersion`、`auth`、可选的 `adminAuth`、能力开关及 `branding: {productName, logoUrl?}`。品牌由管理端保存，上传 Logo 的 `logoUrl` 指向 `/api/branding/logo?v=<hash>`。**所有端启动必读，禁止假设同源** | ✅ |
+| `config.get` | `GET /api/config` | 运行时公开配置 `apiBaseUrl`、`protocolVersion`、`auth`、可选的 `adminAuth`、能力开关及 `branding: {productName, logoUrl?}`。服务配置 MCP Apps 时返回 `capabilities.mcpApps: true`。品牌由管理端保存，上传 Logo 的 `logoUrl` 指向 `/api/branding/logo?v=<hash>`。**所有端启动必读，禁止假设同源** | ✅ |
 | `branding.logo` | `GET /api/branding/logo` | 公开读取管理端上传的 Logo 二进制；响应 Content-Type 为图片类型，CSP sandbox 隔离同源权限并禁止脚本及外部资源（允许 SVG 内联样式），设置 nosniff；hash 查询参数用于缓存破坏，长缓存 immutable；不存在返回 404；不参与身份与限流 | ✅ |
 | `auth.login` | `POST /api/kit/auth/login` | `{username,password}` → `{data:{access_token,token_type: Bearer,expires_at,member}}`；网页带 `X-Kit-Session: cookie` 时设置 HttpOnly Cookie 并返回成员身份、有效期和公开的 `session_id`。仅本地密码成员可登录，错误凭据返回 401，登录限流返回 429。禁止缓存 | ✅ |
 | `auth.logout` | `POST /api/kit/auth/logout` | 撤销请求携带的令牌在 Kit 的访问权并关闭对应 SSE，幂等 204。已过期令牌也可退出。Keycloak 会话继续有效 | ✅ |
@@ -138,6 +138,8 @@
 | `sessions.messages.send` | `POST /api/kit/sessions/:sessionId/messages` | `{ text, skills?, client_message_id?, attachments? }` → 发送并触发流式。会话仅可读时返回 403，有效权限及历史兼容见本节约定。`skills` 为技能 token 授权名单（ADR-0016，从正文输入标记派生）：发送服务层在 mock/live 共用路径上把名单内技能名的 `/name` 输入标记转为协议 token `[使用 Skill:name]`（未授权名原样保留，无 skills 不改写），详见 `docs/protocol.md` 技能 token 节。`attachments` 非空时先经 SDK 公开 API 运行时挂载进 sandbox 再发送（发送失败自动卸载回滚；未就绪 409 `conflict` 可重试；非本人上传 404），详见 `docs/protocol.md`。订阅就绪及工具审批校验后，本地成员检查月度与日度 Token/执行时长，超限 403 `quota_exceeded`（月度 details 含 metric/month/limit/used/remaining/reset_at，日度含 period:"day"/day/reset_at，其余同），指标不可确认或上一轮未结束返回 409。随后记录 1 Turn；前置拒绝不写账本，成功受理的 `client_message_id` 重放不重复发送或计量 | ✅ |
 | `sessions.interrupt` | `POST /api/kit/sessions/:sessionId/interrupt` | 中断当前 Turn | ✅ |
 | `sessions.events.list` | `GET /api/kit/sessions/:sessionId/events` | 完整快照历史分页，`?after_id=&limit=&page_token=` | ✅ |
+| `sessions.mcpApps.resource` | `GET /api/kit/sessions/:sessionId/mcp-apps/:callId` | 读取已配置服务的 `ui://` HTML、原始工具输入及结果。要求本人可使用的 Session、绑定的 Agent 和同服务成功调用；缺资源或绑定返回 404 | ✅ |
+| `sessions.mcpApps.callTool` | `POST /api/kit/sessions/:sessionId/mcp-apps/:callId/tools` | 接收 `{name,arguments?}` 并向同一个远程 MCP 转发一次。复用会话归属及调用校验，仅调用服务端允许的工具，未授权返回 403，远端失败返回 502 | ✅ |
 | `sessions.threads.list` | `GET /api/kit/sessions/:sessionId/threads` | 子 Agent 线程摘要分页，`?limit=&page_token=`；校验本人 experience Session，SDK 查询并按绑定版本补充 Agent 名称 | ✅ |
 | `sessions.threads.events` | `GET /api/kit/sessions/:sessionId/threads/:threadId/events` | 子 Agent 完整快照事件分页，最新在前；`?limit=&page_token=`；仅接受 `sthr_*`，与 Session 一起交给 Provider 校验 | ✅ |
 | `sessions.stream` | `GET /api/kit/sessions/:sessionId/stream` | 协议 3.0 实时 SSE，`?after=` 续传实时变更，失效后通过 `sessions.events.list` 加载历史 | ✅ |
@@ -151,6 +153,11 @@
 | `usageLimits.get` | `GET /api/kit/usage-limits` | 当前本地成员 `{data: MemberUsageLimitView}`（含 `daily` 逐日增量供每日用量热力及 `day_state` 今日限额状态；`?days=`（1..400，缺省 30）指定 daily 窗口长度，含今天 UTC 零值补全）；受保护接口要求有效成员身份，失败不得解释为非成员；禁止缓存 | ✅ |
 | `quota.requests.create` | `POST /api/kit/quota/requests` | 提交提额申请 `{requested_credits, reason?}`；已有 pending 时 409 `request_pending` | ✅ |
 | `quota.requests.list` | `GET /api/kit/quota/requests` | 我的申请历史 | ✅ |
+
+训练面板沿用 `sessions.mcpApps.callTool`。仅与 `training_open` 成功调用绑定的成员会话可查询
+`training_options`、预览 `training_preview`、获取 `training_plan`、确认 `training_commit`
+和回读 `training_status`。预览按工作空间、模型实时超参和授权调优文件归一化。创建必须消费一次性令牌。
+同一面板已有任务时返回 409，缺少或重放令牌返回 428，回读返回同一 Operation 的百炼任务 ID、状态和请求 ID。
 
 ## 控制面 `/api/admin/*`（管理端）
 

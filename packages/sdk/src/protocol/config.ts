@@ -49,6 +49,7 @@ export const KitRuntimeConfigSchema = z.object({
 		fileUpload: z.boolean(),
 		artifacts: z.boolean(),
 		threads: z.boolean(),
+		mcpApps: z.boolean().optional(),
 	}),
 	branding: z.object({
 		productName: z.string(),

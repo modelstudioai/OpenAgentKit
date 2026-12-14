@@ -42,6 +42,8 @@ import { UsageAccountingService } from "../service/shared/usage/usage-accounting
 import { UsageLimitService } from "../service/shared/usage/usage-limits.ts";
 import { StaffCatalogService } from "../service/staff/catalog.ts";
 import { KitSessionService } from "../service/staff/kit-sessions.ts";
+import { McpAppsService } from "../service/staff/mcp-apps.ts";
+import { McpTrainingService } from "../service/staff/mcp-training.ts";
 import { StoreDatabase } from "../store/database.ts";
 import {
 	KIT_CONFIG,
@@ -145,8 +147,10 @@ class CatalogModule {}
 		QuotaService,
 		SessionService,
 		KitSessionService,
+		McpAppsService,
+		McpTrainingService,
 	],
-	exports: [FileService, UsageLimitService, QuotaService, SessionService, KitSessionService],
+	exports: [FileService, UsageLimitService, QuotaService, SessionService, KitSessionService, McpAppsService],
 })
 class SessionModule {}
 

@@ -49,7 +49,7 @@ export async function bootstrapClient(fetchImpl?: typeof fetch) {
 		events: createBrowserSessionEvents(baseUrl, oidc),
 		fetchImpl,
 		createChatProvider: createExampleChatProvider,
-		createClient: createExampleClient,
+		createClient: (request) => createExampleClient(request, config.capabilities?.mcpApps === true),
 	});
 	return { controller, config, baseUrl };
 }

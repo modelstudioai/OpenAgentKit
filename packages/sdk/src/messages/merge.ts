@@ -4,6 +4,7 @@ import {
 	bucketOf,
 	eventDataOf,
 	isTurnEndEvent,
+	mcpToolCallOf,
 	type SessionEvent,
 	sessionStatusOf,
 	stableEventId,
@@ -113,6 +114,7 @@ function mergeTool(message: ChatMessage, event: SessionEvent, eventId: string) {
 		message.parts.push(part);
 	}
 	if (metadata.tool_name !== undefined || data.name !== undefined || !outputEvent) part.name = name;
+	if (mcpToolCallOf(event)?.serverId) part.mcp = true;
 	const input = metadata.tool_input !== undefined ? metadata.tool_input : data.arguments;
 	if (input !== undefined) part.input = structuredClone(input);
 	if (outputEvent) {
