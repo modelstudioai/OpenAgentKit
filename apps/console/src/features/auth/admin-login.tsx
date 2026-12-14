@@ -1,4 +1,12 @@
-import { Alert, Button, Card, Input } from "antd";
+import {
+	ErrorState,
+	LoginFields,
+	LoginLayout,
+	loginButtonClass,
+	loginCardClass,
+	loginPrimaryButtonClass,
+} from "@openagentpack/kit-chat-ui";
+import { Button, Card, Input } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { loginAdminPassword } from "../../lib/admin-oidc.ts";
@@ -14,103 +22,100 @@ export function AdminLogin(props: AdminLoginProps) {
 	const { t } = useTranslation("auth");
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState("error" in props ? props.error : undefined);
-	return (
-		<div className={styles.loginRoot}>
-			<Card className={styles.loginCard}>
-				<div className="mb-4 flex justify-end">
+
+	const [username, setUsername] = useState("");
+	const [password, setPassword] = useState("");
+	if ("onLogin" in props)
+		return (
+			<div className={styles.loginRoot}>
+				<Card className={styles.loginCard}>
 					<LanguageSwitcher />
-				</div>
-				<h1 className={styles.loginTitle}>{t("heading")}</h1>
-				{!("onLogin" in props) ? (
-					<>
-						{error ? <Alert type="error" title={error} className={styles.fieldGap} /> : null}
-						{!props.password && !props.onSso && <p className={styles.loginHint}>{t("noLogin")}</p>}
-						{props.password && (
-							<form
-								onSubmit={async (event) => {
-									event.preventDefault();
-									if (pending) return;
-									const fields = new FormData(event.currentTarget);
-									setError(undefined);
-									setPending(true);
-									try {
-										await loginAdminPassword(
-											String(fields.get("username") ?? ""),
-											String(fields.get("password") ?? ""),
-										);
-									} catch {
-										setError(t("invalidPassword"));
-									} finally {
-										setPending(false);
-									}
-								}}
-							>
-								<Input
-									name="username"
-									autoComplete="username"
-									required
-									maxLength={32}
-									aria-label={t("username")}
-									placeholder={t("username")}
-									className={styles.fieldGap}
-								/>
-								<Input.Password
-									name="password"
-									autoComplete="current-password"
-									required
-									maxLength={128}
-									aria-label={t("password")}
-									placeholder={t("password")}
-									className={styles.fieldGap}
-								/>
-								<Button htmlType="submit" type="primary" block loading={pending} className={styles.fieldGap}>
-									{t("passwordLogin")}
-								</Button>
-							</form>
-						)}
-						{props.onSso && (
-							<Button
-								type={props.password ? "default" : "primary"}
-								block
-								loading={pending}
-								className={styles.fieldGap}
-								onClick={async () => {
-									setError(undefined);
-									setPending(true);
-									try {
-										await props.onSso?.();
-									} catch (cause) {
-										setError(cause instanceof Error ? cause.message : t("oidcFailed"));
-										setPending(false);
-									}
-								}}
-							>
-								{t("oidcLogin")}
-							</Button>
-						)}
-					</>
-				) : (
-					<>
-						<p className={styles.loginHint}>
-							{t("hintPrefix")} <code>ADMIN_TOKEN</code>
-							{t("hintSuffix")}
+					<h1>{t("heading")}</h1>
+					<p className={styles.loginHint}>
+						{t("hintPrefix")} <code>ADMIN_TOKEN</code>
+						{t("hintSuffix")}
+					</p>
+					<form
+						onSubmit={(event) => {
+							event.preventDefault();
+							const token = new FormData(event.currentTarget).get("token") as string;
+							setAdminToken(token);
+							props.onLogin(token);
+						}}
+					>
+						<Input.Password name="token" required placeholder="ADMIN_TOKEN" className={styles.fieldGap} />
+						<Button type="primary" htmlType="submit" block className={styles.fieldGap}>
+							{t("submit")}
+						</Button>
+					</form>
+				</Card>
+			</div>
+		);
+	return (
+		<LoginLayout t={(key) => t(key)} language={<LanguageSwitcher />}>
+			<form
+				className={loginCardClass}
+				aria-labelledby="admin-login-heading"
+				onSubmit={async (event) => {
+					event.preventDefault();
+					if (pending || !props.password) return;
+					setError(undefined);
+					setPending(true);
+					try {
+						await loginAdminPassword(username.trim(), password);
+					} catch {
+						setError(t("invalidPassword"));
+					} finally {
+						setPassword("");
+						setPending(false);
+					}
+				}}
+			>
+				<header className="text-center">
+					<h1 id="admin-login-heading" className="mx-auto w-fit text-4xl font-medium leading-snug">
+						{t("heading")}
+					</h1>
+					{!props.password && !props.onSso && (
+						<p role="status" className="mt-3 text-[length:var(--kit-text-label)] leading-6 text-[var(--kit-fg-muted)]">
+							{t("noLogin")}
 						</p>
-						<form
-							onSubmit={(event) => {
-								event.preventDefault();
-								const token = new FormData(event.currentTarget).get("token") as string;
-								setAdminToken(token);
-								props.onLogin(token);
+					)}
+				</header>
+				{error && <ErrorState hideHeading message={error} />}
+				<fieldset disabled={pending} className="mx-auto w-full min-w-0 max-w-sm space-y-5">
+					<legend className="sr-only">{t("heading")}</legend>
+					{props.password && (
+						<LoginFields
+							dual={!!props.onSso}
+							t={(key) => t(key)}
+							state={{ username, password, setUsername, setPassword, busy: pending }}
+						/>
+					)}
+					{props.onSso && (
+						<button
+							type="button"
+							aria-busy={pending}
+							className={
+								props.password
+									? loginButtonClass + " border border-[var(--kit-border)] text-[var(--kit-fg)]"
+									: loginPrimaryButtonClass
+							}
+							onClick={async () => {
+								setError(undefined);
+								setPending(true);
+								try {
+									await props.onSso?.();
+								} catch (cause) {
+									setError(cause instanceof Error ? cause.message : t("oidcFailed"));
+									setPending(false);
+								}
 							}}
 						>
-							<Input.Password name="token" required placeholder="ADMIN_TOKEN" className={styles.fieldGap} />
-							<Button type="primary" htmlType="submit" block className={styles.fieldGap}>
-								{t("submit")}
-							</Button>
-						</form>
-					</>
-				)}
-			</Card>
-		</div>
+							{t("oidcLogin")}
+						</button>
+					)}
+				</fieldset>
+			</form>
+		</LoginLayout>
 	);
 }

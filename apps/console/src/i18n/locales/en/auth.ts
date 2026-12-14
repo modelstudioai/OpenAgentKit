@@ -1,5 +1,27 @@
 export default {
-	heading: "Admin sign-in",
+	passwordSubmit: "Sign in",
+	usernamePlaceholder: "Enter your username",
+	passwordPlaceholder: "Enter your password",
+	showPassword: "Show password",
+	hidePassword: "Hide password",
+	processing: "Working…",
+	hero: {
+		brand: "OpenAgentKit",
+		poweredBy: "Powered by Bailian",
+		protocol: {
+			title: "Native MA protocol",
+			description: "Skip the parsing layer and focus on your product",
+		},
+		approval: {
+			title: "Tools and approvals in view",
+			description: "Human hand-off and multi-agent runs stay transparent",
+		},
+		layers: {
+			title: "Start at the layer you need",
+			description: "Components, hooks, or the full app — your choice",
+		},
+	},
+	heading: "Administrator sign-in",
 	username: "Admin username",
 	password: "Password",
 	passwordLogin: "Sign in with password",
@@ -9,7 +31,7 @@ export default {
 	hintPrefix: "Enter the",
 	hintSuffix:
 		" (use .env.development at the repo root for local development or the platform-injected value for deployments). The token is sent only to the configured service.",
-	submit: "Enter",
+	submit: "Sign in",
 	oidcLogin: "Enterprise sign-in",
 	oidcLogout: "Sign out",
 	oidcFailed: "Enterprise sign-in could not be completed. Please try again.",

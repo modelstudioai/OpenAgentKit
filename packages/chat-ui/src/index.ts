@@ -127,6 +127,13 @@ export {
 	type LayoutSidebarControls,
 } from "./components/layout/index.tsx";
 export { type LayoutStrings, layoutStrings } from "./components/layout/strings.ts";
+export {
+	LoginFields,
+	LoginLayout,
+	loginButtonClass,
+	loginCardClass,
+	loginPrimaryButtonClass,
+} from "./components/login/index.tsx";
 export { Markdown, type MarkdownVariant } from "./components/markdown/index.tsx";
 export { type MarkdownStrings, markdownStrings } from "./components/markdown/strings.ts";
 export {
