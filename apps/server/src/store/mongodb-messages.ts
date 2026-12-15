@@ -6,6 +6,9 @@ const MESSAGE_COLLECTION = "kit_session_messages";
 
 /** 未删除：false，或旧文档尚未写入该字段。 */
 const ACTIVE = { isDeleted: { $ne: true } } as const;
+/** 会话已删完正文后的封印行。迟到写入不得清掉 isDeleted。 */
+export const SESSION_SEAL_EVENT_ID = "__kit_session_sealed__";
+const SESSION_SEAL_ORDINAL = -1;
 
 export function createMongoMessageCollection(url: string): MessageDocumentCollection & { close(): Promise<void> } {
 	const client = new MongoClient(url);
@@ -32,6 +35,15 @@ export function createMongoMessageCollection(url: string): MessageDocumentCollec
 		}
 	}
 
+	async function isSealed(sessionId: string) {
+		const collection = await documents();
+		const found = await collection.findOne(
+			{ sessionId, eventId: SESSION_SEAL_EVENT_ID },
+			{ projection: { _id: 1 } },
+		);
+		return Boolean(found);
+	}
+
 	return {
 		async close() {
 			opening = undefined;
@@ -39,9 +51,10 @@ export function createMongoMessageCollection(url: string): MessageDocumentCollec
 		},
 		async put(row) {
 			const collection = await documents();
+			const sealed = await isSealed(row.sessionId);
 			await collection.replaceOne(
 				{ sessionId: row.sessionId, ordinal: row.ordinal },
-				{ ...row, isDeleted: false },
+				{ ...row, isDeleted: sealed },
 				{ upsert: true },
 			);
 		},
@@ -52,21 +65,25 @@ export function createMongoMessageCollection(url: string): MessageDocumentCollec
 		},
 		async maxOrdinal(sessionId) {
 			const collection = await documents();
-			const found = await collection.find({ sessionId }).sort({ ordinal: -1 }).limit(1).next();
+			const found = await collection
+				.find({ sessionId, ordinal: { $gte: 0 } })
+				.sort({ ordinal: -1 })
+				.limit(1)
+				.next();
 			return found?.ordinal ?? null;
 		},
 		async range(sessionId, afterOrdinal, limit) {
 			const collection = await documents();
 			const filter =
 				afterOrdinal == null
-					? { sessionId, ...ACTIVE }
+					? { sessionId, ...ACTIVE, ordinal: { $gte: 0 } }
 					: { sessionId, ...ACTIVE, ordinal: { $gt: afterOrdinal } };
 			return collection.find(filter).sort({ ordinal: 1 }).limit(limit).toArray();
 		},
 		async keys(sessionId) {
 			const collection = await documents();
 			const rows = await collection
-				.find({ sessionId, ...ACTIVE }, { projection: { ordinal: 1, eventId: 1 } })
+				.find({ sessionId, ...ACTIVE, ordinal: { $gte: 0 } }, { projection: { ordinal: 1, eventId: 1 } })
 				.toArray();
 			return rows.map((row) => ({ ordinal: row.ordinal, eventId: row.eventId }));
 		},
@@ -78,5 +95,26 @@ export function createMongoMessageCollection(url: string): MessageDocumentCollec
 				{ $set: { isDeleted: true } },
 			);
 		},
+		async sealSession(sessionId) {
+			const collection = await documents();
+			await collection.updateMany({ sessionId, ...ACTIVE }, { $set: { isDeleted: true } });
+			await collection.replaceOne(
+				{ sessionId, eventId: SESSION_SEAL_EVENT_ID },
+				{
+					sessionId,
+					ordinal: SESSION_SEAL_ORDINAL,
+					eventId: SESSION_SEAL_EVENT_ID,
+					type: "kit.seal",
+					role: "",
+					content: "",
+					raw: null,
+					createdAt: new Date(0).toISOString(),
+					storedBytes: 0,
+					isDeleted: true,
+				},
+				{ upsert: true },
+			);
+		},
+		isSealed,
 	};
 }

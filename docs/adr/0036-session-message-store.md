@@ -1,5 +1,7 @@
 # ADR-0036：终态会话消息写入本地 MongoDB 副本
 
+状态更新（2026-12-15）：删除会话会先封印（写封印行并标 `isDeleted`），迟到写入不得清掉删除标记。删缺仍可同 eventId 复活。删除远端前在 `preparing`/`captured` 阶段允许同步收齐正文；仅 `deleting`/`uncertain` 跳过任务。任务正文写入、删缺与发布末条前校验 `generation` 租约。无 Provider ID 的事件按绝对次序生成可区分合成编号；末条为合成编号时历史不对齐、需重新核对。
+
 状态更新（2026-12-15）：MongoDB 会话正文改为逻辑删除。删缺与删除会话只写 `isDeleted: true`，不物理删文档；历史分页与对齐只读未删除行。同 eventId 再次写入会置回 `isDeleted: false` 复活。关系库会话行仍物理删除；Mongo 逻辑删除失败则关系库不动。
 
 状态更新（2026-12-11）：现行方案以本条为准，下方历史状态更新与早期「决策」正文仅作背景。消息正文存 MongoDB 集合 `kit_session_messages`（`sessionId`+`ordinal` / `sessionId`+`eventId` 唯一）。`KIT_MONGODB_URL` 必须带数据库名，缺省 `mongodb://127.0.0.1:27017/kit`；`off` 时服务可启动，打开员工历史返回错误，正文不写回关系库。单条上限落在 MongoDB 单文档 16MiB 之内（实现 15MB），超限不截断。关系库只留 `kit_session_message_jobs` 与会话上的 `messages_synced_event_id`。缺省 `KIT_SESSION_MESSAGE_SYNC_MODE=stream`：本地 SSE proxy 在主会话离开 `running` 进入 idle（非 `requires_action`）或 failed 后封存代号并入队；删除/终止走 `onSessionRemoved`。`webhook` 须显式选择且配置 `KIT_WEBHOOK_PUBLIC_URL`。打开员工历史第一页向云上倒序取最后一条，与已同步编号比较；对齐且已定稿则读 MongoDB，否则同请求内补同步（固定 3 次）。子线程、管理端调试、水合、对账和审批仍读 Provider，不读该集合。删除会话先逻辑删除 MongoDB 正文再删关系库会话行。

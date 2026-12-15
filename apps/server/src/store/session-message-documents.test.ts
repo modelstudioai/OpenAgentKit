@@ -28,14 +28,16 @@ function row(eventId: string, text: string): SessionMessageRow {
 	};
 }
 
-function fakeCollection(): MessageDocumentCollection & { records: MessageDocument[] } {
+function fakeCollection(): MessageDocumentCollection & { records: MessageDocument[]; sealed: Set<string> } {
 	const records: MessageDocument[] = [];
+	const sealed = new Set<string>();
 	const active = (item: MessageDocument) => !item.isDeleted;
 	return {
 		records,
+		sealed,
 		async put(record) {
 			const index = records.findIndex((item) => item.sessionId === record.sessionId && item.ordinal === record.ordinal);
-			const next = { ...record, isDeleted: false };
+			const next = { ...record, isDeleted: sealed.has(record.sessionId) };
 			if (index >= 0) records[index] = next;
 			else records.push(next);
 		},
@@ -65,6 +67,15 @@ function fakeCollection(): MessageDocumentCollection & { records: MessageDocumen
 			for (const item of records) {
 				if (item.sessionId === sessionId && drop.has(item.ordinal) && !item.isDeleted) item.isDeleted = true;
 			}
+		},
+		async sealSession(sessionId) {
+			sealed.add(sessionId);
+			for (const item of records) {
+				if (item.sessionId === sessionId && !item.isDeleted) item.isDeleted = true;
+			}
+		},
+		async isSealed(sessionId) {
+			return sealed.has(sessionId);
 		},
 	};
 }
@@ -101,20 +112,23 @@ describe("MongoDB 消息正文", () => {
 		expect(await store.page("sess_1", 10)).toEqual([]);
 	});
 
-	it("逻辑删除后同 eventId 再次写入会复活", async () => {
+	it("删缺后同 eventId 再次写入会复活；封印后迟到写入保持删除", async () => {
 		const collection = fakeCollection();
 		const store = createDocumentSessionMessageStore(collection);
-		await store.upsert([row("evt_1", "旧文")]);
-		await store.deleteSession("sess_1");
+		await store.upsert([row("evt_1", "旧文"), row("evt_2", "另一条")]);
+		await store.deleteMissing("sess_1", ["evt_1"]);
 		await store.upsert([row("evt_1", "新文")]);
-		expect(collection.records).toEqual([
+		expect(collection.records.find((item) => item.eventId === "evt_1")).toEqual(
 			expect.objectContaining({
-				eventId: "evt_1",
 				ordinal: 0,
 				isDeleted: false,
 				content: JSON.stringify([{ type: "text", text: "新文" }]),
 			}),
-		]);
-		expect((await store.page("sess_1", 10)).map((item) => item.event_id)).toEqual(["evt_1"]);
+		);
+		await store.deleteSession("sess_1");
+		await store.upsert([row("evt_1", "迟到")]);
+		expect(collection.records.find((item) => item.eventId === "evt_1")?.isDeleted).toBe(true);
+		expect(await store.page("sess_1", 10)).toEqual([]);
+		expect(await collection.isSealed("sess_1")).toBe(true);
 	});
 });

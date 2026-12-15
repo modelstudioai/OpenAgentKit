@@ -114,6 +114,7 @@ interface MemoryBucket {
 /** 单测和本地服务替身。不连接 MongoDB。删除只打标记。 */
 export function createMemorySessionMessageStore(): SessionMessageStore {
 	const sessions = new Map<string, MemoryBucket>();
+	const sealed = new Set<string>();
 	const bucket = (sessionId: string) => {
 		let found = sessions.get(sessionId);
 		if (!found) {
@@ -135,7 +136,12 @@ export function createMemorySessionMessageStore(): SessionMessageStore {
 					return Math.max(...values.map((entry) => entry.row.ordinal));
 				},
 			);
-			for (const row of placed) bucket(row.sessionId).byEvent.set(row.eventId, { row, isDeleted: false });
+			for (const row of placed) {
+				bucket(row.sessionId).byEvent.set(row.eventId, {
+					row,
+					isDeleted: sealed.has(row.sessionId),
+				});
+			}
 		},
 		async page(sessionId, limit, afterOrdinal) {
 			const rows = [...(sessions.get(sessionId)?.byEvent.values() ?? [])]
@@ -153,6 +159,7 @@ export function createMemorySessionMessageStore(): SessionMessageStore {
 			}
 		},
 		async deleteSession(sessionId) {
+			sealed.add(sessionId);
 			const found = sessions.get(sessionId);
 			if (!found) return;
 			for (const [eventId, entry] of found.byEvent) {

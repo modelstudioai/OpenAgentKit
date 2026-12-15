@@ -32,6 +32,9 @@ export interface MessageDocumentCollection {
 	keys(sessionId: string): Promise<Array<{ ordinal: number; eventId: string }>>;
 	/** 逻辑删除指定序号；不物理删文档。 */
 	markDeleted(sessionId: string, ordinals: readonly number[]): Promise<void>;
+	/** 会话删完后封印：迟到写入不得清掉 isDeleted。 */
+	sealSession(sessionId: string): Promise<void>;
+	isSealed(sessionId: string): Promise<boolean>;
 }
 
 function documentOf(row: SessionMessageRow): MessageDocument {
@@ -99,8 +102,7 @@ export function createDocumentSessionMessageStore(collection: MessageDocumentCol
 			await collection.markDeleted(sessionId, stale);
 		},
 		async deleteSession(sessionId) {
-			const ordinals = (await collection.keys(sessionId)).map((key) => key.ordinal);
-			await collection.markDeleted(sessionId, ordinals);
+			await collection.sealSession(sessionId);
 		},
 		ordinalOf(sessionId, eventId) {
 			return collection.ordinalOf(sessionId, eventId);

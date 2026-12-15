@@ -1,6 +1,7 @@
 import { Controller, Inject } from "@nestjs/common";
 import { KitError } from "@openagentkit/sdk/protocol";
 import type { ServerConfig } from "../../config.ts";
+import { workspaceBaseUrl } from "../../gateway/bailian/bailian-rest.ts";
 import type { KitRequest } from "../../http/request.ts";
 import { defineRoute, KitInput, KitRoute } from "../../http/routes.ts";
 import { z } from "../../http/schemas.ts";
@@ -17,6 +18,7 @@ const WebhookSettingsSchema = z.object({
 	publicUrl: z.string().optional(),
 	callbackUrl: z.string().optional(),
 	status: z.enum(["unconfigured", "active", "error"]),
+	probeStatus: z.enum(["ok", "failed", "untested"]).optional(),
 	detail: z.string().optional(),
 	checkedAt: z.string().optional(),
 });
@@ -63,7 +65,7 @@ const postWebhookTestRoute = defineRoute({
 	tags: ["admin"],
 	responses: {
 		200: {
-			description: "向已登记地址发送一次测试。失败记在 status 与 detail，不返回密钥",
+			description: "向已登记地址发送一次测试。失败记在 probeStatus 与 detail，不返回密钥",
 			content: { "application/json": { schema: z.object({ data: WebhookSettingsSchema }) } },
 		},
 		...errors,
@@ -74,15 +76,28 @@ function viewOf(config: ServerConfig): WebhookSettingsView {
 	const publicUrl = config.webhookPublicUrl;
 	if (!publicUrl || !config.sessionMessageSync) return { status: "unconfigured", ...(publicUrl ? { publicUrl } : {}) };
 	const callbackUrl = webhookCallbackUrl(publicUrl);
-	const stored = readWebhookSettings(config.dataDir);
+	const serviceUrl = config.bailian ? workspaceBaseUrl(config.bailian) : "";
+	const stored = readWebhookSettings(config.dataDir, callbackUrl, serviceUrl);
 	const sameEndpoint = stored.callbackUrl === callbackUrl;
 	return {
 		publicUrl,
 		callbackUrl,
 		status: sameEndpoint && stored.status === "error" ? "error" : "active",
+		probeStatus: sameEndpoint ? (stored.probeStatus ?? "untested") : "untested",
 		...(sameEndpoint && stored.detail ? { detail: stored.detail } : {}),
 		...(sameEndpoint && stored.checkedAt ? { checkedAt: stored.checkedAt } : {}),
 	};
+}
+
+function assertWebhookTestable(config: ServerConfig) {
+	if (config.resolvedGateway === "mock") {
+		throw new KitError("conflict", "Mock 网关未启用云端回调，不能测试");
+	}
+	if (config.sessionMessageSyncMode !== "webhook" || !config.sessionMessageSync) {
+		throw new KitError("conflict", "当前未启用回调同步，不能测试");
+	}
+	if (!config.bailian) throw new KitError("conflict", "未配置百炼凭据，不能测试回调");
+	if (!config.webhookPublicUrl?.trim()) throw new KitError("conflict", "尚未配置回调公网地址");
 }
 
 /** 管理端只展示环境变量里的回调地址。签名密钥只留在数据目录，响应里不出现。 */
@@ -102,13 +117,12 @@ export class AdminWebhookController {
 
 	@KitRoute(postWebhookTestRoute)
 	async postWebhookTest(@KitInput() request: KitRequest<typeof postWebhookTestRoute>) {
-		const credentials = this.config.bailian;
-		if (!credentials) throw new KitError("conflict", "未配置百炼凭据，不能测试回调");
+		assertWebhookTestable(this.config);
 		try {
 			const data = await probeWebhookEndpoint({
 				dataDir: this.config.dataDir,
 				publicUrl: this.config.webhookPublicUrl ?? "",
-				credentials,
+				credentials: this.config.bailian!,
 			});
 			return request.json({ data }, 200);
 		} catch (error) {

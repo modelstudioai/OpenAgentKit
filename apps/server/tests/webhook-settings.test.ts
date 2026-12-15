@@ -122,7 +122,7 @@ describe("管理端回调地址", () => {
 		expect(row).toBeUndefined();
 	});
 
-	it("刷新后仍返回同一回调地址的探测失败", async () => {
+	it("刷新后仍返回同一回调地址的探测失败，登记保持 active", async () => {
 		const { app, services, dataDir } = await setup(true);
 		services.config.webhookPublicUrl = "https://kit.example.com";
 		services.config.webhookSigningSecret = "whsec_YWI=";
@@ -130,13 +130,20 @@ describe("管理端回调地址", () => {
 		writeFileSync(
 			join(dataDir, "webhook-endpoint.json"),
 			JSON.stringify({
-				publicUrl: "https://kit.example.com",
-				url: "https://kit.example.com/api/kit/webhooks/bailian",
-				id: "we_1",
-				signingSecret: "whsec_YWI=",
-				status: "error",
-				detail: "连通失败：HTTP 500",
-				checkedAt: "2026-12-01T00:00:00.000Z",
+				version: 1,
+				entries: [
+					{
+						publicUrl: "https://kit.example.com",
+						url: "https://kit.example.com/api/kit/webhooks/bailian",
+						id: "we_1",
+						signingSecret: "whsec_YWI=",
+						serviceUrl: "https://example.test/api/v1/agentstudio",
+						status: "active",
+						probeStatus: "failed",
+						detail: "连通失败：HTTP 500",
+						checkedAt: "2026-12-01T00:00:00.000Z",
+					},
+				],
 			}),
 		);
 		const shown = await request(app, "/api/admin/webhook");
@@ -144,10 +151,52 @@ describe("管理端回调地址", () => {
 			data: {
 				publicUrl: "https://kit.example.com",
 				callbackUrl: "https://kit.example.com/api/kit/webhooks/bailian",
-				status: "error",
+				status: "active",
+				probeStatus: "failed",
 				detail: "连通失败：HTTP 500",
 				checkedAt: "2026-12-01T00:00:00.000Z",
 			},
 		});
+	});
+
+	it("Mock 或 stream 模式直接调用测试接口不发云端请求", async () => {
+		const dataDir = mkdtempSync(join(tmpdir(), "kit-webhook-settings-mock-test-"));
+		const db = await openDatabase(dataDir);
+		const services = createKitServices(
+			testConfig({
+				KIT_GATEWAY: "mock",
+				KIT_DATA_DIR: dataDir,
+				ADMIN_TOKEN: adminToken,
+				KIT_WEBHOOK_PUBLIC_URL: "https://kit.example.com",
+				BAILIAN_API_KEY: "sk-test-key",
+				BAILIAN_BASE_URL: "https://example.test/api/v1/agentstudio",
+				KIT_MONGODB_URL: "off",
+			}),
+			db,
+		);
+		cleanup.push(async () => {
+			await services.close();
+			rmSync(dataDir, { recursive: true, force: true });
+		});
+		writeFileSync(
+			join(dataDir, "webhook-endpoint.json"),
+			JSON.stringify({
+				version: 1,
+				entries: [
+					{
+						publicUrl: "https://kit.example.com",
+						url: "https://kit.example.com/api/kit/webhooks/bailian",
+						id: "we_1",
+						signingSecret: "whsec_YWI=",
+						serviceUrl: "https://example.test/api/v1/agentstudio",
+						status: "active",
+					},
+				],
+			}),
+		);
+		const app = createApp(services);
+		const posted = await request(app, "/api/admin/webhook/test", { method: "POST" });
+		expect(posted.status).toBe(409);
+		expect(await posted.json()).toMatchObject({ error: { message: expect.stringMatching(/Mock|回调同步/) } });
 	});
 });

@@ -34,31 +34,53 @@ function listedMetadata(raw: Record<string, unknown>) {
 	return metadata;
 }
 
-/** 无 Provider ID 时用内容指纹生成可重复的本地编号，便于覆盖写入且不误判为空会话。 */
-function syntheticMessageId(
-	event: ProviderSessionEvent,
-	type: string,
-	role: string,
-	createdAt: string,
-	content: unknown,
-	metadata: unknown,
+/** 无 Provider ID 时用内容与出现次序生成可重放、可区分的本地编号。 */
+export function syntheticMessageId(
+	input: {
+		type: string;
+		role: string;
+		createdAt: string;
+		content: unknown;
+		metadata: unknown;
+		rawType?: string;
+		occurrence: number;
+	},
 ) {
-	const material = JSON.stringify({ type, role, createdAt, content, metadata, rawType: event.raw_type });
+	const material = JSON.stringify({
+		type: input.type,
+		role: input.role,
+		createdAt: input.createdAt,
+		content: input.content,
+		metadata: input.metadata,
+		rawType: input.rawType,
+		occurrence: input.occurrence,
+	});
 	return `kit.noid.${createHash("sha256").update(material).digest("hex").slice(0, 32)}`;
 }
 
 /**
  * 列出接口的每一项都入库，包括 session_status、reasoning、error。
- * 没有 Provider ID 时写入稳定的本地编号，避免副本同步丢掉终态。
+ * 没有 Provider ID 时先按内容生成编号；同步层再用绝对次序区分相同终态。
  */
-export function listedMessageFromProvider(event: ProviderSessionEvent): ListedSessionMessage {
+export function listedMessageFromProvider(event: ProviderSessionEvent, occurrence = 0): ListedSessionMessage {
 	const raw = event.raw ?? {};
 	const type = text(raw.type) ?? (event.raw_type || event.type);
 	const role = text(raw.role) ?? event.role ?? (type === "message" ? "assistant" : "");
 	const created_at = text(raw.created_at) ?? new Date(0).toISOString();
 	const content = listedContent(event, raw);
 	const metadata = listedMetadata(raw);
-	const id = text(raw.id) ?? event.id ?? syntheticMessageId(event, type, role, created_at, content, metadata);
+	const id =
+		text(raw.id) ??
+		event.id ??
+		syntheticMessageId({
+			type,
+			role,
+			createdAt: created_at,
+			content,
+			metadata,
+			rawType: event.raw_type,
+			occurrence,
+		});
 	return {
 		id,
 		object: text(raw.object) ?? "event",
@@ -70,6 +92,25 @@ export function listedMessageFromProvider(event: ProviderSessionEvent): ListedSe
 		metadata,
 		is_error: typeof raw.is_error === "boolean" ? raw.is_error : null,
 	};
+}
+
+/** 同步写入前按本页绝对次序重写合成编号，避免相同无 ID 终态互相覆盖。 */
+export function distinguishSyntheticIds(messages: ListedSessionMessage[], baseOccurrence: number): ListedSessionMessage[] {
+	return messages.map((message, index) => {
+		if (!message.id.startsWith("kit.noid.")) return message;
+		return {
+			...message,
+			id: syntheticMessageId({
+				type: message.type,
+				role: message.role,
+				createdAt: message.created_at,
+				content: message.content,
+				metadata: message.metadata,
+				rawType: message.source?.raw_type,
+				occurrence: baseOccurrence + index,
+			}),
+		};
+	});
 }
 
 const growing = new Set(["in_progress", "running", "pending", "streaming"]);

@@ -164,7 +164,7 @@ describe("终态回调端点", () => {
 		expect(creates).toBe(1);
 	});
 
-	it("切换工作空间后不复用旧登记", async () => {
+	it("切换工作空间后不复用旧登记，切回可恢复", async () => {
 		const dataDir = tempDir();
 		const posts: string[] = [];
 		const fetchImpl = (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -175,7 +175,7 @@ describe("终态回调端点", () => {
 				}),
 			);
 		};
-		await ensureWebhookSigningSecret({
+		const secretA = await ensureWebhookSigningSecret({
 			dataDir,
 			publicUrl: "https://kit.example.com",
 			credentials: { ...credentials, baseUrl: "https://ws-a.example/api/v1/agentstudio" },
@@ -187,9 +187,84 @@ describe("终态回调端点", () => {
 			credentials: { ...credentials, baseUrl: "https://ws-b.example/api/v1/agentstudio" },
 			fetchImpl,
 		});
+		const restored = await ensureWebhookSigningSecret({
+			dataDir,
+			publicUrl: "https://kit.example.com",
+			credentials: { ...credentials, baseUrl: "https://ws-a.example/api/v1/agentstudio" },
+			fetchImpl,
+		});
+		expect(restored).toBe(secretA);
 		expect(posts).toEqual([
 			"POST https://ws-a.example/api/v1/agentstudio/webhook_endpoints",
 			"POST https://ws-b.example/api/v1/agentstudio/webhook_endpoints",
 		]);
+	});
+
+	it("旧记录缺少 serviceUrl 时不会把 A 的密钥关联到 B", async () => {
+		const dataDir = tempDir();
+		const { writeFileSync } = await import("node:fs");
+		writeFileSync(
+			join(dataDir, "webhook-endpoint.json"),
+			JSON.stringify({
+				publicUrl: "https://kit.example.com",
+				url: "https://kit.example.com/api/kit/webhooks/bailian",
+				id: "wep_legacy",
+				signingSecret: "whsec_legacy",
+				status: "active",
+			}),
+		);
+		const posts: string[] = [];
+		const fetchImpl = (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+			const method = init?.method ?? "GET";
+			const url = String(input);
+			posts.push(`${method} ${url}`);
+			if (method === "GET" && url.endsWith("/webhook_endpoints")) {
+				return Promise.resolve(new Response(JSON.stringify({ data: [] }), { status: 200 }));
+			}
+			return Promise.resolve(
+				new Response(JSON.stringify({ id: "wep_b", signing_secret: "whsec_b" }), { status: 200 }),
+			);
+		};
+		const secret = await ensureWebhookSigningSecret({
+			dataDir,
+			publicUrl: "https://kit.example.com",
+			credentials: { ...credentials, baseUrl: "https://ws-b.example/api/v1/agentstudio" },
+			fetchImpl,
+		});
+		expect(secret).toBe("whsec_b");
+		expect(secret).not.toBe("whsec_legacy");
+		expect(posts.some((line) => line.startsWith("POST https://ws-b.example"))).toBe(true);
+	});
+
+	it("探测失败写入 probeStatus，登记 status 仍为 active", async () => {
+		const dataDir = tempDir();
+		const fetchImpl = (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+			const method = init?.method ?? "GET";
+			const url = String(input);
+			if (method === "POST" && url.endsWith("/webhook_endpoints")) {
+				return Promise.resolve(
+					new Response(JSON.stringify({ id: "wep_01", signing_secret: "whsec_YWI=" }), { status: 200 }),
+				);
+			}
+			if (method === "POST" && url.endsWith("/test")) {
+				return Promise.resolve(new Response("bad gateway", { status: 502 }));
+			}
+			return Promise.reject(new Error(`unexpected ${method} ${url}`));
+		};
+		await ensureWebhookSigningSecret({
+			dataDir,
+			publicUrl: "https://kit.example.com",
+			credentials,
+			fetchImpl,
+		});
+		const probed = await probeWebhookEndpoint({
+			dataDir,
+			publicUrl: "https://kit.example.com",
+			credentials,
+			fetchImpl,
+		});
+		expect(probed.status).toBe("active");
+		expect(probed.probeStatus).toBe("failed");
+		expect(probed.detail).toMatch(/502|连通失败/);
 	});
 });

@@ -65,7 +65,7 @@ export class SessionService {
 	private readonly deleteSession;
 	private readonly approvals;
 	private activeStreams;
-	private readonly pendingStatusUpdates: Map<string, Promise<void>>;
+	private readonly pendingOps: Set<Promise<void>>;
 	private readonly fileScanTimeoutMs;
 	private readonly reconcileInflight;
 	private readonly reconcileCheckedAt;
@@ -88,8 +88,9 @@ export class SessionService {
 	) {
 		this.fileScanTimeoutMs = config.fileScanTimeoutMs;
 		this.activeStreams = 0;
-		const pendingStatusUpdates = new Map<string, Promise<void>>();
-		this.pendingStatusUpdates = pendingStatusUpdates;
+		const pendingOps = new Set<Promise<void>>();
+		const latestBySession = new Map<string, Promise<void>>();
+		this.pendingOps = pendingOps;
 		const enqueueStream = messageSync.enqueueStream();
 		const enqueue = async (sessionId: string, triggerType: string) => {
 			if (!enqueueStream) return;
@@ -106,9 +107,11 @@ export class SessionService {
 		};
 		const trackPending = (sessionId: string, work: Promise<void>) => {
 			const tracked = work.finally(() => {
-				if (pendingStatusUpdates.get(sessionId) === tracked) pendingStatusUpdates.delete(sessionId);
+				pendingOps.delete(tracked);
+				if (latestBySession.get(sessionId) === tracked) latestBySession.delete(sessionId);
 			});
-			pendingStatusUpdates.set(sessionId, tracked);
+			pendingOps.add(tracked);
+			latestBySession.set(sessionId, tracked);
 			return tracked;
 		};
 		this.streams = new SessionStreams(gateway, history, buffers, runtime, config.pingIntervalMs, {
@@ -127,7 +130,7 @@ export class SessionService {
 				});
 			},
 			onLiveSettled: (sessionId, status) => {
-				const write = pendingStatusUpdates.get(sessionId) ?? Promise.resolve();
+				const write = latestBySession.get(sessionId) ?? Promise.resolve();
 				const pending = trackPending(
 					sessionId,
 					write.then(
@@ -155,6 +158,7 @@ export class SessionService {
 			memberUsage,
 			db,
 			messages: messageSync.messages,
+			flushMessages: (sessionId, deadline) => messageSync.flush(sessionId, deadline),
 			...config.sessionDeletionTiming,
 		});
 		this.mutations = new SessionMutations((id) => this.deleteSession.blocksMutations(id));
@@ -287,6 +291,7 @@ export class SessionService {
 		return this.mutations.run(sessionId, async () => {
 			await authorize?.();
 			if ((await this.gateway.archiveSession(sessionId)) === "not_found") {
+				await this.messageSync.messages.deleteSession(sessionId);
 				await this.memberUsage.markDeleted(sessionId, { remoteMissing: true });
 				return;
 			}
@@ -366,7 +371,7 @@ export class SessionService {
 
 	async closeStreams() {
 		this.streams.close();
-		await Promise.all([...this.pendingStatusUpdates.values()]);
+		await Promise.all([...this.pendingOps]);
 	}
 
 	/**

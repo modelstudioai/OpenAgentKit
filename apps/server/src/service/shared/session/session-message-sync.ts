@@ -80,6 +80,15 @@ export class SessionMessageSyncService implements OnModuleInit, OnModuleDestroy 
 		this.scheduler.wake();
 	}
 
+	/** 删除前尽量收齐正文。超时或失败由调用方决定是否继续删远端。 */
+	async flush(sessionId: string, deadline: number) {
+		if (!this.messages.configured) return;
+		await this.sync.syncInline(sessionId, {
+			attempts: HISTORY_SYNC_ATTEMPTS,
+			deadline,
+		});
+	}
+
 	/** stream 模式：封存代号后入队。失败只记日志。webhook 模式返回 no-op。 */
 	enqueueStream():
 		| ((input: { webhookId: string; sessionId: string; triggerType: string }) => Promise<void>)

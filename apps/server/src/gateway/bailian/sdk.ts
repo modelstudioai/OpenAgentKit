@@ -316,7 +316,10 @@ async function readMessagePage(
 		throw new KitError("provider_error", "事件历史缺少下一页游标", { retryable: true });
 	}
 	return {
-		messages: page.events.map((event) => ({ ...listedMessageFromProvider(event), source: event })),
+		messages: page.events.map((event, index) => ({
+			...listedMessageFromProvider(event, index),
+			source: event,
+		})),
 		next_page_token: page.next_page ?? null,
 	};
 }

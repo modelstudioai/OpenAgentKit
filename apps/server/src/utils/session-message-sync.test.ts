@@ -262,4 +262,88 @@ describe("终态消息写入", () => {
 		await messages.deleteSession("sess_1");
 		expect(await messages.page("sess_1", 10)).toEqual([]);
 	});
+
+	it("相同无 ID 终态按次序区分，两轮对话都可见", async () => {
+		const db = await database();
+		await seedSession(db);
+		const idle = message("kit.noid.same", "idle");
+		idle.type = "session_status";
+		idle.role = "";
+		const pages = [
+			{ messages: [message("e1"), { ...idle }], next_page_token: null as string | null },
+			{
+				messages: [message("e1"), { ...idle }, message("e2"), { ...idle }],
+				next_page_token: null,
+			},
+		];
+		const messages = createMemorySessionMessageStore();
+		const sync = createSessionMessageSync({
+			jobs: createSessionMessageJobStore(db),
+			messages,
+			gateway: {
+				listMessagePage: async () => pages.shift() ?? pages[0]!,
+			},
+		});
+		await sync.accept({ webhookId: "wh_idle_1", sessionId: "sess_1", triggerType: "session.status_idled" });
+		expect(await sync.runOnce()).toBe(true);
+		expect((await messages.page("sess_1", 10)).map((row) => row.event_id)).toHaveLength(2);
+		await sync.accept({ webhookId: "wh_idle_2", sessionId: "sess_1", triggerType: "session.status_idled" });
+		expect(await sync.runOnce()).toBe(true);
+		const ids = (await messages.page("sess_1", 10)).map((row) => row.event_id);
+		expect(ids).toHaveLength(4);
+		expect(ids[0]).toBe("e1");
+		expect(ids[2]).toBe("e2");
+		expect(ids[1]).not.toBe(ids[3]);
+		expect(ids[1]?.startsWith("kit.noid.")).toBe(true);
+		expect(ids[3]?.startsWith("kit.noid.")).toBe(true);
+	});
+
+	it("租约过期后旧代次不能覆盖新正文", async () => {
+		const db = await database();
+		await seedSession(db);
+		const jobs = createSessionMessageJobStore(db);
+		const messages = createMemorySessionMessageStore();
+		let releaseGen1!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			releaseGen1 = resolve;
+		});
+		let generationReads = 0;
+		const sync = createSessionMessageSync({
+			jobs,
+			messages,
+			gateway: {
+				listMessagePage: async () => {
+					generationReads += 1;
+					if (generationReads === 1) {
+						await gate;
+						return { messages: [message("evt_a", "旧版 A")], next_page_token: null };
+					}
+					return {
+						messages: [message("evt_a", "新版 A"), message("evt_b", "新增 B")],
+						next_page_token: null,
+					};
+				},
+			},
+			leaseMs: 50,
+			now: () => new Date("2026-11-20T00:00:00.000Z"),
+		});
+		await sync.accept({ webhookId: "wh_gen1", sessionId: "sess_1", triggerType: "session.status_idled" });
+		const gen1 = sync.runOnce();
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		await jobs.recover(new Date("2026-11-20T00:03:00.000Z").toISOString());
+		await sync.accept({ webhookId: "wh_gen2", sessionId: "sess_1", triggerType: "session.status_idled" });
+		expect(await sync.runOnce()).toBe(true);
+		const afterGen2 = await messages.page("sess_1", 10);
+		expect(afterGen2.map((row) => ({ id: row.event_id, text: row.content_json }))).toEqual([
+			{ id: "evt_a", text: JSON.stringify([{ type: "text", text: "新版 A" }]) },
+			{ id: "evt_b", text: JSON.stringify([{ type: "text", text: "新增 B" }]) },
+		]);
+		releaseGen1();
+		await gen1;
+		const afterStale = await messages.page("sess_1", 10);
+		expect(afterStale.map((row) => ({ id: row.event_id, text: row.content_json }))).toEqual([
+			{ id: "evt_a", text: JSON.stringify([{ type: "text", text: "新版 A" }]) },
+			{ id: "evt_b", text: JSON.stringify([{ type: "text", text: "新增 B" }]) },
+		]);
+	});
 });

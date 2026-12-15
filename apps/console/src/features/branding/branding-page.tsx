@@ -390,7 +390,7 @@ function SettingsForm({
 					void test.run().then((saved) => {
 						setWebhookBase(saved);
 						setPublicUrl(saved.publicUrl ?? "");
-						setWebhookError(saved.status === "error" ? saved.detail : undefined);
+						setWebhookError(saved.probeStatus === "failed" ? saved.detail : undefined);
 						onWebhookSaved();
 					});
 				}}

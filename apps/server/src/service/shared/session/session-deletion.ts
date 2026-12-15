@@ -45,6 +45,8 @@ export interface SessionDeletionDeps {
 	db: StoreDatabase;
 	/** 先逻辑删除 MongoDB 正文，再删关系库会话行。 */
 	messages?: Pick<SessionMessageStore, "deleteSession">;
+	/** 删远端前尽量把排队中的终态正文拉完；失败不阻断删除。 */
+	flushMessages?: (sessionId: string, deadline: number) => Promise<void>;
 	timeoutMs?: number;
 	pollMs?: number;
 }
@@ -77,6 +79,7 @@ export class SessionDeletionService {
 	private readonly buffers;
 	private readonly pollMs;
 	private readonly messages?: Pick<SessionMessageStore, "deleteSession">;
+	private readonly flushMessages?: (sessionId: string, deadline: number) => Promise<void>;
 
 	constructor(deps: SessionDeletionDeps) {
 		const { gateway, buffers, sessionIndex, memberUsage, db } = deps;
@@ -87,6 +90,7 @@ export class SessionDeletionService {
 		this.db = db;
 		this.buffers = buffers;
 		this.messages = deps.messages;
+		this.flushMessages = deps.flushMessages;
 		this.timeoutMs = deps.timeoutMs ?? 30_000;
 		this.pollMs = deps.pollMs ?? 500;
 	}
@@ -95,7 +99,15 @@ export class SessionDeletionService {
 		const row = await this.sessionIndex.get(sessionId);
 		if (!row) throw new KitError("not_found", "会话不存在");
 		if (!(await this.memberUsage.isMemberSession(sessionId))) {
-			await beforeDeadline(drain, Date.now() + this.timeoutMs);
+			const deadline = Date.now() + this.timeoutMs;
+			await beforeDeadline(drain, deadline);
+			if (this.flushMessages) {
+				try {
+					await beforeDeadline(this.flushMessages(sessionId, deadline), deadline);
+				} catch {
+					/* 同步失败仍删除，已落库正文靠封印保留。 */
+				}
+			}
 			await this.gateway.deleteSession(sessionId, { ignoreNotFound: true });
 			await this.messages?.deleteSession(sessionId);
 			await this.sessionIndex.remove(sessionId);
@@ -219,7 +231,16 @@ export class SessionDeletionService {
 		const info = await beforeDeadline(this.gateway.getSession(attempt.sessionId), attempt.deadline);
 		// 详情明确返回 404 时，保留已知用量并完成本地收尾。
 		const captured = info !== null && (await this.capture(attempt, info));
-		if (captured) await this.removeRemote(attempt);
+		if (captured) {
+			if (this.flushMessages) {
+				try {
+					await beforeDeadline(this.flushMessages(attempt.sessionId, attempt.deadline), attempt.deadline);
+				} catch {
+					/* 同步失败仍删除远端，已落库正文靠封印保留。 */
+				}
+			}
+			await this.removeRemote(attempt);
+		}
 		attempt.confirmedDeleted = true;
 		attempt.executionStopped = true;
 		attempt.stage = "finalize";

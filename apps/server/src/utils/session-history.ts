@@ -60,6 +60,8 @@ export function createSessionHistory(options: SessionHistoryOptions) {
 		const tail = await options.tail(sessionId, signal);
 		const saved = (await options.replica(sessionId))?.messagesSyncedEventId ?? null;
 		if (!tail) return saved === "";
+		// 合成编号无法可靠对应云上末条位置，避免仅凭相同内容指纹跳过同步。
+		if (tail.id.startsWith("kit.noid.") || (saved?.startsWith("kit.noid.") ?? false)) return false;
 		return tail.settled && saved === tail.id;
 	}
 

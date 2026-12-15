@@ -15,6 +15,7 @@ import { AuditService } from "../shared/audit.ts";
 import { CatalogResourceService } from "../shared/catalog-resources.ts";
 import { ConfirmGate } from "../shared/confirm-gate.ts";
 import { SessionIndexService } from "../shared/session/session-index.ts";
+import { SessionMessageSyncService } from "../shared/session/session-message-sync.ts";
 import { SessionService } from "../shared/session/sessions.ts";
 
 /** 管理员调试只增加用途与目标归属；执行、事件、审批和文件仍走共享服务。 */
@@ -23,6 +24,7 @@ export class DebugService {
 	constructor(
 		@Inject(SessionService) private readonly sessions: SessionService,
 		@Inject(SessionIndexService) private readonly sessionIndex: SessionIndexService,
+		@Inject(SessionMessageSyncService) private readonly messageSync: SessionMessageSyncService,
 		@Inject(KIT_PROVIDER_GATEWAY) private readonly gateway: ProviderGateway,
 		@Inject(CatalogResourceService) private readonly resources: CatalogResourceService,
 		@Inject(ConfirmGate) private readonly gate: ConfirmGate,
@@ -178,6 +180,7 @@ export class DebugService {
 			action: `debug.session.delete:${sessionId}`,
 		});
 		await this.gateway.deleteSession(sessionId);
+		await this.messageSync.messages.deleteSession(sessionId);
 		await this.sessionIndex.remove(sessionId);
 		await this.audit.append({ subject, action: "debug.session.delete", target: sessionId });
 		return { deleted: true };

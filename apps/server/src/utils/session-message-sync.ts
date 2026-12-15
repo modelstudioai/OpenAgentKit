@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { KitError } from "@openagentkit/sdk/protocol";
-import { type ListedSessionMessage, listedMessageSettled } from "../gateway/session-messages.ts";
+import {
+	distinguishSyntheticIds,
+	type ListedSessionMessage,
+	listedMessageSettled,
+} from "../gateway/session-messages.ts";
 import type { ProviderGateway } from "../gateway/types.ts";
 import type { SessionMessageJob, SessionMessageJobStore, SessionMessageTarget } from "../store/session-message-jobs.ts";
 import {
@@ -150,10 +154,14 @@ async function collectPage(
 	cursor: PageCursor,
 ) {
 	const batch: SessionMessageRow[] = [];
-	for (const message of page.messages) {
+	const messages = distinguishSyntheticIds(page.messages, cursor.pages * PAGE_LIMIT);
+	for (const message of messages) {
 		const size = bytesOf(message);
 		if (size > ctx.messageMaxBytes) {
-			if (batch.length > 0) await ctx.messages.upsert(batch);
+			if (batch.length > 0) {
+				if (!(await ctx.jobs.owns(job.job_id, job.generation))) return null;
+				await ctx.messages.upsert(batch);
+			}
 			await finish(ctx, job, "failed", "oversized_message");
 			return null;
 		}
@@ -188,18 +196,20 @@ async function writeOnePage(
 	}
 	const batch = await collectPage(ctx, job, target, page, cursor);
 	if (!batch) return "failed" as const;
+	if (!(await ctx.jobs.owns(job.job_id, job.generation))) return "stale" as const;
 	if (batch.length > 0) await ctx.messages.upsert(batch);
 	noteTail(cursor, page);
 	cursor.pages += 1;
 	cursor.written += batch.reduce((sum, row) => sum + row.storedBytes, 0);
 	const at = ctx.now();
-	await ctx.jobs.savePage(job.job_id, job.generation, {
+	const saved = await ctx.jobs.savePage(job.job_id, job.generation, {
 		pageToken: page.next_page_token,
 		pagesWritten: cursor.pages,
 		storedBytes: cursor.written,
 		leaseUntil: plus(at, ctx.leaseMs),
 		now: at.toISOString(),
 	});
+	if (!saved) return "stale" as const;
 	cursor.token = page.next_page_token;
 	return page.next_page_token ? ("continue" as const) : ("done" as const);
 }
@@ -211,16 +221,23 @@ function noteTail(cursor: PageCursor, page: MessagePage) {
 
 async function finishJob(ctx: SyncContext, job: SessionMessageJob, seen: readonly string[], tailSettled: boolean) {
 	const at = ctx.now().toISOString();
+	if (!(await ctx.jobs.owns(job.job_id, job.generation))) return;
 	if (await ctx.jobs.hasNewerWork(job.session_id, job.job_id)) {
 		await finish(ctx, job, "skipped", "superseded", at);
 		return;
 	}
 	const fullPass = job.page_token == null;
-	if (fullPass) await ctx.messages.deleteMissing(job.session_id, seen);
-	await finish(ctx, job, "succeeded", null, at);
-	if (!fullPass || !tailSettled || !ctx.epochs) return;
-	const snap = await ctx.epochs.snapshot(job.session_id);
-	await ctx.epochs.publish(job.session_id, snap?.lastEventAt ?? "", seen.at(-1) ?? "");
+	if (fullPass) {
+		if (!(await ctx.jobs.owns(job.job_id, job.generation))) return;
+		await ctx.messages.deleteMissing(job.session_id, seen);
+	}
+	if (!(await ctx.jobs.owns(job.job_id, job.generation))) return;
+	const shouldPublish = Boolean(fullPass && tailSettled && ctx.epochs);
+	const lastId = seen.at(-1) ?? "";
+	const epoch = shouldPublish ? ((await ctx.epochs?.snapshot(job.session_id))?.lastEventAt ?? "") : "";
+	const ok = await ctx.jobs.finish(job.job_id, job.generation, "succeeded", null, at);
+	if (!ok || !shouldPublish || !ctx.epochs) return;
+	await ctx.epochs.publish(job.session_id, epoch, lastId);
 }
 
 async function release(ctx: SyncContext, job: SessionMessageJob, errorCode: string) {
@@ -252,7 +269,7 @@ async function runJob(ctx: SyncContext, job: SessionMessageJob) {
 			return;
 		}
 		const cursor = openCursor(job);
-		let step: "continue" | "done" | "failed" = "continue";
+		let step: "continue" | "done" | "failed" | "stale" = "continue";
 		while (step === "continue") step = await writeOnePage(ctx, job, target, cursor);
 		if (step === "done") await finishJob(ctx, job, cursor.seen, cursor.tailSettled);
 	} catch {
@@ -332,18 +349,20 @@ async function storeInlinePage(
 	}
 	const batch = await collectPage(ctx, job, target, page, cursor);
 	if (!batch) return "rejected" as const;
+	if (!(await ctx.jobs.owns(job.job_id, job.generation))) return "stale" as const;
 	if (batch.length > 0) await ctx.messages.upsert(batch);
 	noteTail(cursor, page);
 	cursor.pages += 1;
 	cursor.written += batch.reduce((sum, row) => sum + row.storedBytes, 0);
 	const at = ctx.now();
-	await ctx.jobs.savePage(job.job_id, job.generation, {
+	const saved = await ctx.jobs.savePage(job.job_id, job.generation, {
 		pageToken: page.next_page_token,
 		pagesWritten: cursor.pages,
 		storedBytes: cursor.written,
 		leaseUntil: plus(at, ctx.leaseMs),
 		now: at.toISOString(),
 	});
+	if (!saved) return "stale" as const;
 	cursor.token = page.next_page_token;
 	if (page.next_page_token) return "continue" as const;
 	await finishJob(ctx, job, cursor.seen, cursor.tailSettled);
@@ -364,6 +383,7 @@ async function pullInline(
 		if (page === "retry") continue;
 		if (page === "failed" || page === "rejected") return page;
 		const step = await storeInlinePage(ctx, job, target, cursor, page);
+		if (step === "stale") return "failed" as const;
 		if (step !== "continue") return step;
 	}
 }

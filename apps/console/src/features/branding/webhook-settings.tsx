@@ -24,8 +24,8 @@ function connectionTone(
 	dirty: boolean,
 ): ConnectionTone {
 	if (testing) return "yellow";
-	if (error || (!dirty && saved.status === "error")) return "red";
-	if (!dirty && saved.status === "active") return "green";
+	if (error || (!dirty && saved.probeStatus === "failed")) return "red";
+	if (!dirty && saved.probeStatus === "ok") return "green";
 	return "gray";
 }
 
@@ -48,7 +48,7 @@ export function WebhookFields({
 	onTest: () => void;
 }) {
 	const tone = connectionTone(testing, error, saved, dirty);
-	const detail = error || (!dirty && saved.status === "error" ? saved.detail : undefined);
+	const detail = error || (!dirty && saved.probeStatus === "failed" ? saved.detail : undefined);
 	return (
 		<div className="max-w-2xl space-y-4">
 			<h2 className="text-base font-semibold">Webhook</h2>

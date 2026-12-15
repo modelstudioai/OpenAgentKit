@@ -178,7 +178,8 @@ export function createSessionMessageJobStore(db: StoreDatabase) {
 					select: { stage: true },
 				}),
 			);
-			if (deletion && deletion.stage !== "deleted") return "deleting";
+			// 仅远端删除已发出后挡写入；preparing/captured 仍允许 flush 收齐正文。
+			if (deletion && (deletion.stage === "deleting" || deletion.stage === "uncertain")) return "deleting";
 			const session = await db.read((manager) =>
 				manager.findOne(KitSessionsEntity, {
 					where: { session_id: sessionId },
@@ -192,12 +193,23 @@ export function createSessionMessageJobStore(db: StoreDatabase) {
 			};
 		},
 
+		/** 仍持有该代次 running 租约时才允许写正文与进度。 */
+		async owns(jobId: string, generation: number) {
+			const row = await db.read((manager) =>
+				manager.findOne(KitSessionMessageJobsEntity, {
+					where: { job_id: jobId, generation, status: "running" },
+					select: { job_id: true },
+				}),
+			);
+			return Boolean(row);
+		},
+
 		async savePage(
 			jobId: string,
 			generation: number,
 			input: { pageToken: string | null; pagesWritten: number; storedBytes: number; leaseUntil: string; now: string },
 		) {
-			await db.write((manager) =>
+			const result = await db.write((manager) =>
 				manager.update(
 					KitSessionMessageJobsEntity,
 					{ job_id: jobId, generation, status: "running" },
@@ -210,6 +222,7 @@ export function createSessionMessageJobStore(db: StoreDatabase) {
 					},
 				),
 			);
+			return (result.affected ?? 0) > 0;
 		},
 
 		async requeue(
@@ -240,13 +253,14 @@ export function createSessionMessageJobStore(db: StoreDatabase) {
 			errorCode: string | null,
 			now: string,
 		) {
-			await db.write((manager) =>
+			const result = await db.write((manager) =>
 				manager.update(
 					KitSessionMessageJobsEntity,
 					{ job_id: jobId, generation, status: "running" },
 					{ status, error_code: errorCode, lease_until: null, updated_at: now },
 				),
 			);
+			return (result.affected ?? 0) > 0;
 		},
 
 		async inflight(sessionId: string) {

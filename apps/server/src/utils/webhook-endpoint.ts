@@ -17,6 +17,8 @@ export interface WebhookSettingsView {
 	publicUrl?: string;
 	callbackUrl?: string;
 	status: "unconfigured" | "active" | "error";
+	/** 最近一次连通探测。与登记状态分开。 */
+	probeStatus?: "ok" | "failed" | "untested";
 	detail?: string;
 	checkedAt?: string;
 }
@@ -30,6 +32,7 @@ interface StoredWebhook {
 	status: "active" | "error";
 	/** 规范化后的百炼服务地址，用于识别工作空间。 */
 	serviceUrl: string;
+	probeStatus?: "ok" | "failed";
 	detail?: string;
 	checkedAt?: string;
 }
@@ -68,8 +71,12 @@ export function assertPublicWebhookUrl(publicUrl: string): string {
 }
 
 /** 管理端读取已保存的对外入口。不返回签名密钥。 */
-export function readWebhookSettings(dataDir: string): WebhookSettingsView {
-	const stored = readStore(join(dataDir, STORE_NAME));
+export function readWebhookSettings(dataDir: string, callbackUrl = "", serviceUrl = ""): WebhookSettingsView {
+	const entries = readEntries(join(dataDir, STORE_NAME));
+	const stored =
+		(callbackUrl && serviceUrl ? findEntry(entries, callbackUrl, serviceUrl) : undefined) ??
+		(callbackUrl ? findEntry(entries, callbackUrl, serviceUrl) ?? findLegacy(entries, callbackUrl) : undefined) ??
+		latestEntry(entries);
 	if (!stored) return { status: "unconfigured" };
 	return toView(stored);
 }
@@ -83,13 +90,26 @@ export async function ensureWebhookSigningSecret(options: EnsureWebhookOptions):
 	const callback = webhookCallbackUrl(publicUrl);
 	const serviceUrl = workspaceBaseUrl(options.credentials);
 	const file = join(options.dataDir, STORE_NAME);
-	const stored = readStore(file);
+	const entries = readEntries(file);
 	const fetchImpl = options.fetchImpl ?? fetch;
-	if (stored && canReuse(stored, callback, serviceUrl)) {
-		if (stored.publicUrl !== publicUrl || stored.serviceUrl !== serviceUrl) {
-			writeStore(file, { ...stored, publicUrl, serviceUrl });
+	const exact = findEntry(entries, callback, serviceUrl);
+	if (exact && canReuse(exact, callback, serviceUrl)) {
+		if (exact.publicUrl !== publicUrl) writeEntry(file, { ...exact, publicUrl });
+		return exact.signingSecret;
+	}
+	const legacy = findLegacy(entries, callback);
+	if (legacy) {
+		const existing = await findEndpointByUrl(options.credentials, callback, fetchImpl);
+		if (existing && existing.id === legacy.id) {
+			const migrated: StoredWebhook = {
+				...legacy,
+				publicUrl,
+				serviceUrl,
+				status: "active",
+			};
+			writeEntry(file, migrated);
+			return migrated.signingSecret;
 		}
-		return stored.signingSecret;
 	}
 	let endpoint: { id: string; signingSecret: string };
 	try {
@@ -98,16 +118,17 @@ export async function ensureWebhookSigningSecret(options: EnsureWebhookOptions):
 		if (!isDuplicateWebhookUrl(error)) throw error;
 		const existing = await findEndpointByUrl(options.credentials, callback, fetchImpl);
 		if (!existing) throw error;
-		if (stored && canReuse(stored, callback, serviceUrl)) {
-			writeStore(file, {
-				...stored,
+		const reusable = findEntry(entries, callback, serviceUrl);
+		if (reusable && canReuse(reusable, callback, serviceUrl)) {
+			writeEntry(file, {
+				...reusable,
 				publicUrl,
 				url: callback,
 				id: existing.id,
 				serviceUrl,
 				status: "active",
 			});
-			return stored.signingSecret;
+			return reusable.signingSecret;
 		}
 		if (!options.resetSecret) {
 			throw new Error(
@@ -116,7 +137,7 @@ export async function ensureWebhookSigningSecret(options: EnsureWebhookOptions):
 		}
 		endpoint = await resetEndpointSecret(options.credentials, existing.id, fetchImpl);
 	}
-	writeStore(file, {
+	writeEntry(file, {
 		publicUrl,
 		url: callback,
 		id: endpoint.id,
@@ -124,8 +145,10 @@ export async function ensureWebhookSigningSecret(options: EnsureWebhookOptions):
 		serviceUrl,
 		status: "active",
 	});
-	if (stored && stored.id !== endpoint.id && stored.serviceUrl === serviceUrl) {
-		await deleteEndpoint(options.credentials, stored.id, fetchImpl).catch(() => undefined);
+	for (const previous of entries) {
+		if (previous.serviceUrl !== serviceUrl || previous.id === endpoint.id) continue;
+		await deleteEndpoint(options.credentials, previous.id, fetchImpl).catch(() => undefined);
+		if (previous.url !== callback) removeEntry(file, previous);
 	}
 	return endpoint.signingSecret;
 }
@@ -133,8 +156,13 @@ export async function ensureWebhookSigningSecret(options: EnsureWebhookOptions):
 /** 让百炼向已登记的地址发一次测试。失败只记探测结果，不把登记标成 error，也不轮换密钥。 */
 export async function probeWebhookEndpoint(options: EnsureWebhookOptions): Promise<WebhookSettingsView> {
 	const file = join(options.dataDir, STORE_NAME);
-	const stored = readStore(file);
-	if (!stored) throw new Error("尚未登记回调地址");
+	const callback = webhookCallbackUrl(assertPublicWebhookUrl(options.publicUrl));
+	const serviceUrl = workspaceBaseUrl(options.credentials);
+	const entries = readEntries(file);
+	const stored = findEntry(entries, callback, serviceUrl) ?? findLegacy(entries, callback);
+	if (!stored || (stored.serviceUrl && stored.serviceUrl !== serviceUrl)) {
+		throw new Error("尚未登记回调地址");
+	}
 	const fetchImpl = options.fetchImpl ?? fetch;
 	let detail = "百炼已连通";
 	let probeFailed = false;
@@ -154,20 +182,18 @@ export async function probeWebhookEndpoint(options: EnsureWebhookOptions): Promi
 	}
 	const next: StoredWebhook = {
 		...stored,
+		serviceUrl: stored.serviceUrl || serviceUrl,
+		probeStatus: probeFailed ? "failed" : "ok",
 		detail,
 		checkedAt: new Date().toISOString(),
 	};
-	writeStore(file, next);
-	return {
-		...toView(next),
-		...(probeFailed ? { detail } : {}),
-	};
+	writeEntry(file, next);
+	return toView(next);
 }
 
 function canReuse(stored: StoredWebhook, callback: string, serviceUrl: string) {
 	if (stored.url !== callback || !stored.signingSecret.startsWith("whsec_")) return false;
-	// 旧文件没有 serviceUrl：首次复用时写入当前工作空间；之后按地址区分。
-	if (!stored.serviceUrl) return true;
+	if (!stored.serviceUrl) return false;
 	return stored.serviceUrl === serviceUrl;
 }
 
@@ -176,33 +202,86 @@ function toView(stored: StoredWebhook): WebhookSettingsView {
 		publicUrl: stored.publicUrl,
 		callbackUrl: stored.url,
 		status: stored.status,
+		probeStatus: stored.probeStatus ?? "untested",
 		...(stored.detail ? { detail: stored.detail } : {}),
 		...(stored.checkedAt ? { checkedAt: stored.checkedAt } : {}),
 	};
 }
 
-function readStore(file: string): StoredWebhook | undefined {
+function entryKey(entry: Pick<StoredWebhook, "serviceUrl" | "url">) {
+	return `${entry.serviceUrl}\0${entry.url}`;
+}
+
+function findEntry(entries: StoredWebhook[], callback: string, serviceUrl: string) {
+	if (!serviceUrl && !callback) return undefined;
+	if (serviceUrl && callback) {
+		return entries.find((entry) => entry.url === callback && entry.serviceUrl === serviceUrl);
+	}
+	if (serviceUrl) return entries.find((entry) => entry.serviceUrl === serviceUrl);
+	return entries.find((entry) => entry.url === callback);
+}
+
+function findLegacy(entries: StoredWebhook[], callback: string) {
+	return entries.find((entry) => entry.url === callback && !entry.serviceUrl);
+}
+
+function latestEntry(entries: StoredWebhook[]) {
+	return entries.at(-1);
+}
+
+function readEntries(file: string): StoredWebhook[] {
 	try {
-		const parsed = JSON.parse(readFileSync(file, "utf8")) as Partial<StoredWebhook>;
-		if (!parsed.url || !parsed.id || !parsed.signingSecret?.startsWith("whsec_")) return undefined;
-		return {
-			publicUrl: parsed.publicUrl || publicUrlFromCallback(parsed.url),
-			url: parsed.url,
-			id: parsed.id,
-			signingSecret: parsed.signingSecret,
-			serviceUrl: typeof parsed.serviceUrl === "string" ? parsed.serviceUrl : "",
-			status: parsed.status === "error" ? "error" : "active",
-			...(parsed.detail ? { detail: parsed.detail } : {}),
-			...(parsed.checkedAt ? { checkedAt: parsed.checkedAt } : {}),
-		};
+		const parsed = JSON.parse(readFileSync(file, "utf8")) as
+			| Partial<StoredWebhook>
+			| { version?: number; entries?: Partial<StoredWebhook>[] };
+		if (parsed && typeof parsed === "object" && Array.isArray((parsed as { entries?: unknown }).entries)) {
+			return ((parsed as { entries: Partial<StoredWebhook>[] }).entries)
+				.map(normalizeEntry)
+				.filter((entry): entry is StoredWebhook => Boolean(entry));
+		}
+		const single = normalizeEntry(parsed as Partial<StoredWebhook>);
+		return single ? [single] : [];
 	} catch {
-		return undefined;
+		return [];
 	}
 }
 
-function writeStore(file: string, stored: StoredWebhook): void {
+function normalizeEntry(parsed: Partial<StoredWebhook>): StoredWebhook | undefined {
+	if (!parsed.url || !parsed.id || !parsed.signingSecret?.startsWith("whsec_")) return undefined;
+	return {
+		publicUrl: parsed.publicUrl || publicUrlFromCallback(parsed.url),
+		url: parsed.url,
+		id: parsed.id,
+		signingSecret: parsed.signingSecret,
+		serviceUrl: typeof parsed.serviceUrl === "string" ? parsed.serviceUrl : "",
+		status: parsed.status === "error" ? "error" : "active",
+		...(parsed.probeStatus === "ok" || parsed.probeStatus === "failed" ? { probeStatus: parsed.probeStatus } : {}),
+		...(parsed.detail ? { detail: parsed.detail } : {}),
+		...(parsed.checkedAt ? { checkedAt: parsed.checkedAt } : {}),
+	};
+}
+
+function writeEntry(file: string, stored: StoredWebhook): void {
+	const entries = readEntries(file).filter((entry) => {
+		if (entryKey(entry) === entryKey(stored)) return false;
+		// 写入带归属的记录时去掉同回调的无归属旧行，避免误复用。
+		if (stored.serviceUrl && !entry.serviceUrl && entry.url === stored.url) return false;
+		return true;
+	});
+	entries.push(stored);
+	writeEntries(file, entries);
+}
+
+function removeEntry(file: string, target: StoredWebhook): void {
+	writeEntries(
+		file,
+		readEntries(file).filter((entry) => entryKey(entry) !== entryKey(target)),
+	);
+}
+
+function writeEntries(file: string, entries: StoredWebhook[]): void {
 	mkdirSync(join(file, ".."), { recursive: true });
-	writeFileSync(file, JSON.stringify(stored), { mode: 0o600 });
+	writeFileSync(file, JSON.stringify({ version: 1, entries }), { mode: 0o600 });
 }
 
 function publicUrlFromCallback(callback: string): string {

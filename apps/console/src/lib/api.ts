@@ -40,6 +40,8 @@ export interface WebhookSettingsView {
 	publicUrl?: string;
 	callbackUrl?: string;
 	status: "unconfigured" | "active" | "error";
+	/** 最近一次连通探测，与登记状态分开。 */
+	probeStatus?: "ok" | "failed" | "untested";
 	detail?: string;
 	checkedAt?: string;
 }

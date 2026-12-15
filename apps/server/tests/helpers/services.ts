@@ -221,6 +221,6 @@ export function createKitServices(
 		eval: new EvalService(config),
 		quota,
 		resourceDrafts,
-		debug: new DebugService(sessions, sessionIndex, gateway, resources, gate, audit),
+		debug: new DebugService(sessions, sessionIndex, sessionMessageSync, gateway, resources, gate, audit),
 	};
 }
