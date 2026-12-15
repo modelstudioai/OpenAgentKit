@@ -195,6 +195,56 @@ describe("session store", () => {
 		expect(reasoning).toMatchObject({ type: "reasoning", startedAt: "2026-10-30T03:00:00Z" });
 	});
 
+	it("回合结束收敛未收到输出的工具步骤，避免永久执行中", () => {
+		const store = createSessionStore("s1");
+		store.applyEvent(
+			ev({
+				event_id: "c1",
+				type: "tool_call",
+				created_at: "2026-10-30T03:00:01Z",
+				metadata: { tool_name: "bash", tool_input: "{}" },
+			}),
+		);
+		// 上游执行完成但 tool_call_output 丢失：只收到回合结束的 session_status
+		store.applyEvent(
+			ev({
+				event_id: "s2",
+				type: "session_status",
+				created_at: "2026-10-30T03:02:00Z",
+				metadata: { status: "idle", stop_reason: { type: "end_turn" } },
+			}),
+		);
+		const part = store.getSnapshot().messages[0]?.parts.find((p) => p.type === "tool");
+		expect(part).toMatchObject({
+			type: "tool",
+			status: "done",
+			startedAt: "2026-10-30T03:00:01Z",
+			endedAt: "2026-10-30T03:02:00Z",
+		});
+	});
+
+	it("回合中断时未返回的工具步骤按失败收敛", () => {
+		const store = createSessionStore("s1");
+		store.applyEvent(
+			ev({
+				event_id: "c1",
+				type: "tool_call",
+				created_at: "2026-10-30T03:00:01Z",
+				metadata: { tool_name: "bash", tool_input: "{}" },
+			}),
+		);
+		store.applyEvent(
+			ev({
+				event_id: "s2",
+				type: "session_status",
+				created_at: "2026-10-30T03:01:00Z",
+				metadata: { status: "idle", stop_reason: { type: "interrupted" } },
+			}),
+		);
+		const part = store.getSnapshot().messages[0]?.parts.find((p) => p.type === "tool");
+		expect(part).toMatchObject({ status: "error" });
+	});
+
 	it("error 事件把当前 assistant 消息标失败", () => {
 		const store = createSessionStore("s1");
 		store.applyEvent(ev({ event_id: "e1", content: text("partial") }));

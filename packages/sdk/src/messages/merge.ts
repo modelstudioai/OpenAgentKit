@@ -142,7 +142,16 @@ function completionStatus(event: SessionEvent): "done" | "failed" | "interrupted
 function completeMessages(target: ChatMessage[], event: SessionEvent): boolean {
 	const final = completionStatus(event);
 	if (!final) return false;
+	// 回合终态收敛仍在 running 的工具步骤：上游可能丢失 tool_call_output（执行已完成但事件缺口），
+	// 或断线重连只回放了部分事件；不收敛会让步骤永久停在「执行中」。迟到的输出事件仍会按
+	// toolId 找到同一步骤并覆盖 status/output。
+	const toolFinal = final === "done" ? "done" : "error";
 	for (const message of target) {
+		for (const part of message.parts) {
+			if (part.type !== "tool" || part.status !== "running") continue;
+			part.status = toolFinal;
+			part.endedAt ??= event.created_at;
+		}
 		if (message.status !== "streaming") continue;
 		message.status = final;
 		for (const part of message.parts) if (part.type === "reasoning" && part.status === "streaming") part.status = final;
