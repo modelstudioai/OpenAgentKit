@@ -3,6 +3,60 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation, submitConsoleLogin } from "./helpers.ts";
 
+test.use({ launchOptions: { ignoreDefaultArgs: ["--disable-back-forward-cache"] } });
+
+test.describe("管理员企业登录", () => {
+	test("启动期间防重，失败和浏览器后退后均可重试", { tag: "@desktop" }, async ({ page, baseURL }) => {
+		const consoleUrl = new URL("http://localhost:5184/");
+		const authorization = "http://127.0.0.1:18180/authorize";
+		await page.route("**/api/config", async (route) => {
+			const response = await route.fetch();
+			const { data } = await response.json();
+			data.auth.oidc.clientType = "confidential";
+			data.adminAuth = { mode: "oidc", redirectUri: consoleUrl.href };
+			data.login.admin.oidcLogin = true;
+			await route.fulfill({ response, json: { data } });
+		});
+		const first = Promise.withResolvers<void>();
+		let attempts = 0;
+		await page.route("**/api/admin/auth/oidc/start", async (route) => {
+			if (++attempts === 1) {
+				await first.promise;
+				await route.fulfill({ status: 500, json: {} });
+				return;
+			}
+			await route.fulfill({ json: { data: { authorization_url: authorization, state: "test-state" } } });
+		});
+		await page.route(authorization, (route) => route.fulfill({ contentType: "text/html", body: "授权页" }));
+		await page.addInitScript(() => {
+			window.addEventListener("pageshow", (event) => {
+				document.documentElement.dataset.restored = String(event.persisted);
+			});
+		});
+		consoleUrl.searchParams.set("api", baseURL!);
+		await page.goto(consoleUrl.href);
+		const sso = page.getByRole("button", { name: "企业登录" });
+		const username = page.locator('input[name="username"]');
+		await sso.click();
+		await expect(sso).toBeDisabled();
+		await expect(username).toBeDisabled();
+		await sso.evaluate((button: HTMLButtonElement) => button.click());
+		await expect.poll(() => attempts).toBe(1);
+		first.resolve();
+		await expect(sso).toBeEnabled();
+		await sso.click();
+		await page.waitForURL(authorization);
+		await page.goBack({ waitUntil: "commit" });
+		await expect(page.locator("html")).toHaveAttribute("data-restored", "true");
+		await expect(username).toBeEditable();
+		await username.fill("retry");
+		await expect(page.locator('input[name="password"]')).toBeEditable();
+		await sso.click();
+		await page.waitForURL(authorization);
+		expect(attempts).toBe(3);
+	});
+});
+
 async function openMembers(page: Page, api: string, token = ADMIN_TOKEN) {
 	const consoleUrl = new URL("http://localhost:5184/");
 	consoleUrl.searchParams.set("api", api);
