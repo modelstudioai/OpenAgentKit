@@ -85,6 +85,8 @@ export function AdminLogin(props: AdminLoginProps) {
 									await props.onSso?.();
 								} catch (cause) {
 									setError(cause instanceof Error ? cause.message : t("oidcFailed"));
+								} finally {
+									// 跳转发起后即结束等待，避免浏览器后退时从 BFCache 恢复禁用状态。
 									setPending(false);
 								}
 							}}
