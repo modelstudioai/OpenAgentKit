@@ -1,3 +1,4 @@
+import { eventDataOf } from "@openagentkit/sdk/protocol";
 import { setDefaultFetch, type UsageTrendRequest } from "@openagentpack/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sessionUsageFromAttributes } from "../src/gateway/bailian/session-usage.ts";
@@ -126,6 +127,40 @@ it("严格删除和普通中断保留 404 响应，其他动作错误不触发�
 });
 
 describe("MockGateway 累计用量与停止合同", () => {
+	it("每轮模型调用只计一次，按事件时间左闭右开筛选并分页，重读保持同一身份", async () => {
+		vi.useFakeTimers();
+		const mock = createMockGateway();
+		const { session_id: id } = await mock.createSession({ agentId: "agent" });
+		const window = {
+			types: ["model_request_end"],
+			createdAtGte: "2026-10-28T00:00:00.000Z",
+			createdAtLt: "2026-10-29T00:00:00.000Z",
+			limit: 1,
+		};
+		for (const time of [
+			"2026-10-27T23:59:00.000Z",
+			window.createdAtGte,
+			"2026-10-28T12:00:00.000Z",
+			window.createdAtLt,
+		]) {
+			vi.setSystemTime(new Date(time));
+			await mock.sendMessage(id, { text: "approval" });
+			await mock.interrupt(id);
+		}
+		const first = await mock.listEvents(id, window);
+		expect(first.events).toMatchObject([{ type: "model_request_end", created_at: window.createdAtGte }]);
+		expect(first.next_page_token).toBeTruthy();
+		const last = await mock.listEvents(id, { ...window, pageToken: first.next_page_token! });
+		expect(last.events).toMatchObject([{ type: "model_request_end", created_at: "2026-10-28T12:00:00.000Z" }]);
+		expect(last.next_page_token).toBeNull();
+		expect(last.events[0]?.event_id).not.toEqual(first.events[0]?.event_id);
+		for (const event of [...first.events, ...last.events]) {
+			expect(event.event_id).toBeTruthy();
+			expect(eventDataOf(event)).toMatchObject({ input_tokens: 120, output_tokens: 80 });
+		}
+		expect(await mock.listEvents(id, window)).toEqual(first);
+	});
+
 	it("从零开始，多轮累计、重复读取稳定，待审批与中断后状态分开", async () => {
 		vi.useFakeTimers();
 		const mock = createMockGateway();

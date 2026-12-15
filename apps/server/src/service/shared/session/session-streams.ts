@@ -173,6 +173,8 @@ class SessionSubscription {
 export interface SessionStreamsOptions {
 	/** 非线程 session_status 归一后的回调（running/requires_action/failed/idle）：live 事件逐条触发，水合后按历史终态触发一次。 */
 	onStatus?: (sessionId: string, status: string) => void;
+	/** 模型结束时实时入账，主会话结束或执行中断流时异步核对。 */
+	onUsage?: (sessionId: string, event?: SessionEvent) => void;
 }
 
 /** 一个 Session 一条持久上游连接；消费者退出时释放，断流不伪造业务完成。 */
@@ -278,6 +280,14 @@ export class SessionStreams {
 	}
 
 	private async consumeSource(pump: SessionPump) {
+		// 每条上游连接只监听一次去重后的实时变更，历史水合与客户端续传不会触发补采。
+		const unsubscribe = pump.journal.subscribe((change) => {
+			if (!change) return;
+			const { event } = change;
+			if (event.type === "model_request_end") this.options.onUsage?.(pump.sessionId, event);
+			else if (event.type === "session_status" && this.runtime.eventEnded(event))
+				this.options.onUsage?.(pump.sessionId);
+		});
 		try {
 			for await (const event of this.gateway.streamEvents(pump.sessionId, {
 				signal: pump.controller.signal,
@@ -297,7 +307,11 @@ export class SessionStreams {
 			if (!pump.controller.signal.aborted)
 				throw new KitError("provider_error", "上游事件流意外结束", { retryable: true });
 		} catch (error) {
-			if (!pump.controller.signal.aborted) this.fail(pump, error);
+			if (pump.controller.signal.aborted) return;
+			if (pump.lastStatus === "running" || this.turns.has(pump.sessionId)) this.options.onUsage?.(pump.sessionId);
+			this.fail(pump, error);
+		} finally {
+			unsubscribe();
 		}
 	}
 

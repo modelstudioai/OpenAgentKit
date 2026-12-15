@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { createSessionStore } from "@openagentkit/sdk/chat";
-import type { SessionEvent } from "@openagentkit/sdk/protocol";
+import { eventDataOf, type SessionEvent } from "@openagentkit/sdk/protocol";
 import { setDefaultFetch } from "@openagentpack/sdk";
 import { afterEach, describe, expect, it } from "vitest";
 import { createSdkGateway } from "../src/module/gateways.ts";
@@ -58,6 +58,9 @@ describe("真实 SDK 的 HTTP/SSE 契约", () => {
 		).toBe(true);
 		expect(events.some((event) => ["event_start", "event_delta"].includes(event.type))).toBe(false);
 		expect(events.every((event) => event.metadata?.raw === undefined)).toBe(true);
+		const model = events.find((event) => event.type === "model_request_end");
+		expect(model).toMatchObject({ event_id: "msg_fixture8", created_at: "2026-10-28T12:00:00.000Z" });
+		expect(model && eventDataOf(model)).toMatchObject({ input_tokens: 3792, output_tokens: 40 });
 		expect(store.getSnapshot()).toMatchObject({
 			phase: "idle",
 			providerTurn: { status: "completed", startEventId: "sevt_fixture1", activeMs: 0 },
@@ -74,6 +77,38 @@ describe("真实 SDK 的 HTTP/SSE 契约", () => {
 			],
 		});
 		expect(cancelled).toBe(true);
+	});
+
+	it("模型结束历史透传时间窗口，过滤空页后仍保留游标与原始计量身份", async () => {
+		const sdk = gateway();
+		const window = {
+			types: ["model_request_end"],
+			createdAtGte: "2026-10-28T00:00:00.000Z",
+			createdAtLt: "2026-10-29T00:00:00.000Z",
+		};
+		const frames = JSON.parse(
+			readFileSync(new URL("./fixtures/bailian-sse-event-envelope.json", import.meta.url), "utf8"),
+		) as Record<string, unknown>[];
+		const model = frames.find((frame) => frame.type === "model_request_end");
+		const calls: URLSearchParams[] = [];
+		setDefaultFetch(async (input) => {
+			const params = new URL(String(input)).searchParams;
+			calls.push(params);
+			return params.get("page") === "next"
+				? Response.json({ data: [model], has_more: false })
+				: Response.json({ data: [frames[0]], has_more: true, next_page: "next" });
+		});
+		const empty = await sdk.listEvents("session", window);
+		expect(empty).toEqual({ events: [], next_page_token: "next" });
+		const page = await sdk.listEvents("session", { ...window, pageToken: empty.next_page_token! });
+		expect(page.events).toMatchObject([
+			{ type: "model_request_end", event_id: "msg_fixture8", created_at: "2026-10-28T12:00:00.000Z" },
+		]);
+		expect(eventDataOf(page.events[0]!)).toMatchObject({ input_tokens: 3792, output_tokens: 40 });
+		for (const params of calls) {
+			expect(params.get("created_at[gte]")).toBe(window.createdAtGte);
+			expect(params.get("created_at[lt]")).toBe(window.createdAtLt);
+		}
 	});
 
 	it("历史快照完整保留结构与长正文、透传分页，剔除实际凭据与 raw", async () => {

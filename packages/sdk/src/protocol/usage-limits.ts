@@ -24,7 +24,17 @@ export const UsageLimitMetricStateSchema = z.object({
 });
 export type UsageLimitMetricState = z.infer<typeof UsageLimitMetricStateSchema>;
 
-/** 今日（UTC 日键）限额状态；limits 取自同一配置的 daily_* 字段。 */
+/** 旧服务不返回口径字段，按 UTC 日月解释。切换点为北京时间零点的绝对时间。 */
+export const accountingFields = {
+	accounting_version: z.enum(["legacy", "event_v1"]).optional(),
+	cutover_at: z.string().optional(),
+	time_zone: z.enum(["UTC", "Asia/Shanghai"]).optional(),
+};
+
+/** incomplete 时 tokens 仅为已确认小计；不能将 0 解读为当日没有消耗。 */
+export const dailyTokensStatus = z.enum(["legacy", "complete", "incomplete"]).optional();
+
+/** 今日限额状态；limits 取自同一配置的 daily_* 字段。 */
 export const UsageLimitDayStateSchema = z.object({
 	day: z.string(),
 	reset_at: z.string(),
@@ -33,8 +43,9 @@ export const UsageLimitDayStateSchema = z.object({
 });
 export type UsageLimitDayState = z.infer<typeof UsageLimitDayStateSchema>;
 
-/** 功能启用后受理执行的累计增量；按本轮开始的 UTC 月归属，不回填历史。 */
+/** 切换后按北京时间计量，Token 按模型调用结束时间，时长按受理时间。 */
 export const MemberUsageLimitViewSchema = z.object({
+	...accountingFields,
 	member_id: z.string(),
 	month: z.string(),
 	reset_at: z.string(),
@@ -45,11 +56,12 @@ export const MemberUsageLimitViewSchema = z.object({
 	day_state: UsageLimitDayStateSchema,
 	accounting_started_at: z.string(),
 	refreshed_at: z.string().optional(),
-	/** 近 30 天（含今天，UTC 日键升序，零值补全）逐日增量；与月账同事务双写，归因到采集确认日。 */
+	/** 默认近 30 天（含今天，日键升序）；历史 UTC 日账保留旧口径。 */
 	daily: z.array(
 		z.object({
 			day: z.string(),
 			tokens: z.number().int().nonnegative(),
+			tokens_status: dailyTokensStatus,
 			active_seconds: z.number().finite().nonnegative(),
 		}),
 	),
@@ -58,6 +70,7 @@ export type MemberUsageLimitView = z.infer<typeof MemberUsageLimitViewSchema>;
 
 /** 模版限额视图：只统计从该模版上架条目发起的会话；未设置覆盖时不限量。 */
 export const TemplateUsageLimitViewSchema = z.object({
+	...accountingFields,
 	template_id: z.string(),
 	month: z.string(),
 	reset_at: z.string(),

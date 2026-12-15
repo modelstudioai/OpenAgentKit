@@ -26,4 +26,11 @@ export class KitUsageLimitRequestsEntity {
 
 	@Column("text")
 	declare created_at: string;
+
+	/** 跨日缺少时长基线时，只标记受影响的两次受理日，明确拒绝会连同请求一起撤销。 */
+	@Column("text", { nullable: true })
+	declare seconds_gap_day: string | null;
+
+	@Column("text", { nullable: true })
+	declare previous_seconds_gap_day: string | null;
 }

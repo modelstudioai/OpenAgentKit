@@ -17,10 +17,10 @@ import { loginHeaders, readLogin, testHeaders } from "./helpers/cookie.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
 
-const close: (() => void)[] = [];
-afterEach(() => {
+const close: (() => void | Promise<void>)[] = [];
+afterEach(async () => {
 	vi.restoreAllMocks();
-	for (const fn of close.splice(0).reverse()) fn();
+	for (const fn of close.splice(0).reverse()) await fn();
 });
 const usage = { input_tokens: 120, output_tokens: 80, cache_read_input_tokens: 40, cache_creation_input_tokens: 0 };
 const stats = { active_seconds: 2, duration_seconds: 3 };
@@ -71,6 +71,11 @@ async function setup() {
 		database,
 		new SessionRuntimeService(),
 	);
+	close.push(async () => {
+		await sessions.closeStreams();
+		await services.sessions.closeStreams();
+		await services.usageLimits.onModuleDestroy();
+	});
 	const snapshot = (status = "idle"): GatewaySessionInfo => ({
 		session_id: session.session_id,
 		status,
@@ -115,6 +120,29 @@ async function setup() {
 
 // 保护真实的删除边界：Provider DELETE 之前已持久化数值；所有失败路径保留可恢复索引。
 describe("成员会话删除前用量快照", () => {
+	it("逐日用量封存失败保留会话，重试成功后才允许远端删除", async () => {
+		const t = await setup();
+		t.db.exec("INSERT INTO kit_usage_calendar (id, cutover_at) VALUES ('event_v1', '2020-01-01T16:00:00.000Z')");
+		const { gateway, usageLimits } = t.services;
+		const input = { text: "approval", clientMessageId: "before-delete" };
+		await usageLimits.runSend(t.sessionId, input, undefined, () => gateway.sendMessage(t.sessionId, input));
+		await gateway.interrupt(t.sessionId);
+		vi.spyOn(gateway, "listEvents").mockRejectedValueOnce(new Error("private-provider-error"));
+		const remove = vi.spyOn(gateway, "deleteSession");
+		await expect(t.sessions.delete(t.sessionId)).rejects.toMatchObject({
+			code: "conflict",
+			retryable: true,
+			details: { stage: "capture" },
+		});
+		expect(remove).not.toHaveBeenCalled();
+		expect(await t.services.sessionIndex.get(t.sessionId)).not.toBeNull();
+		await t.sessions.delete(t.sessionId);
+		expect(remove).toHaveBeenCalledOnce();
+		expect(
+			t.db.prepare("SELECT input_tokens, output_tokens FROM kit_usage_charges WHERE session_id = ?").all(t.sessionId),
+		).toEqual([{ input_tokens: 120, output_tokens: 80 }]);
+	});
+
 	it("运行会话中断受理后仍等待，停止且快照提交后才删除；保存的统计可重开数据库读取", async () => {
 		const t = await setup();
 		let stopped = false;

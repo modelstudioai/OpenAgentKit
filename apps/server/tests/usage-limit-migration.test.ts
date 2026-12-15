@@ -114,6 +114,8 @@ INSERT INTO kit_usage_limit_agent_days (agent_slug, day, tokens, active_seconds)
 				active_seconds: 15,
 				tokens_unknown: 0,
 				active_seconds_unknown: 1,
+				opening_tokens: null,
+				opening_seconds: null,
 			},
 		]);
 		expect(db.prepare("SELECT * FROM kit_usage_limit_agent_days").all()).toEqual([
