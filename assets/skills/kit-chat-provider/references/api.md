@@ -688,7 +688,7 @@ export function createBailianSessionEventNormalizer(options?: BailianSessionEven
 ```
 
 
-<!-- source-sha256: 7308ff12cdd0986aa4eb72049420e0256540ae2f20bcf08b851d7cb39323a6b2; doc-sha256: ba302cd83a7f10a8ff8e6802fa2896862d9dabc99e72deef437ba67b367f047e -->
+<!-- source-sha256: 7308ff12cdd0986aa4eb72049420e0256540ae2f20bcf08b851d7cb39323a6b2; doc-sha256: 8b2c7acb12af547984c97ede35e91c5d02ad483efec12386bb82542c4eb97aae -->
 
 ## BailianChatProviderOptions
 

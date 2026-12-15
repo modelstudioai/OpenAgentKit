@@ -1,8 +1,15 @@
 import { AbortScope } from "../internal/abort-scope.ts";
-import { KitError, mergeEventSnapshots, reconcileSnapshotHistory, type SessionEvent } from "../protocol/index.ts";
+import type { SnapshotUpdate } from "../protocol/event-snapshots.ts";
+import { KitError, mergeEventSnapshots, type SessionEvent } from "../protocol/index.ts";
 import type { ChatProvider, EventQueryOptions, StreamSessionOptions } from "../providers/contract.ts";
 import { accessError } from "./access-error.ts";
 import { sleep } from "./reconnect.ts";
+import {
+	catchUpLiveText,
+	isMainSessionTerminal,
+	reconcileChatSnapshots,
+	waitForSnapshotProgress,
+} from "./snapshot-recovery.ts";
 
 const RETRY_DELAYS = [500, 1000, 2000];
 const MAX_BUFFERED_EVENTS = 1024;
@@ -82,15 +89,15 @@ async function readHistory(
 
 async function retrySnapshots(
 	attempt: AbortScope,
-	tryCommit: () => Promise<boolean>,
+	tryCommit: (first: boolean) => Promise<boolean>,
 	conflict?: (exhausted: boolean) => void,
 ) {
 	try {
-		if (await tryCommit()) return;
+		if (await tryCommit(true)) return;
 		conflict?.(false);
 		for (const delay of RETRY_DELAYS) {
 			await sleep(delay, attempt.signal);
-			if (await tryCommit()) return;
+			if (await tryCommit(false)) return;
 		}
 		conflict?.(true);
 	} catch (error) {
@@ -127,8 +134,10 @@ export async function streamWithSessionHistory(
 	let ready = false;
 	let loading: Promise<void> | undefined;
 	let onCompletion: (() => void) | undefined;
+	let onProgress: ((event?: SessionEvent) => void) | undefined;
 	let done: Parameters<NonNullable<StreamSessionOptions["onDone"]>>[0] | undefined;
-	const pending: { event: SessionEvent; cursor?: string }[] = [];
+	const pending: SnapshotUpdate[] = [];
+	let ahead = new Map<string, SessionEvent>();
 	let bytes = 0;
 	const encoder = new TextEncoder();
 
@@ -150,19 +159,26 @@ export async function streamWithSessionHistory(
 		scope.check();
 		const baseline = !reset && preview ? preview : [];
 		const boundary = boundaryOf(baseline);
-		const visible = recovery?.inProgress?.() ?? [];
+		const visible = [
+			...baseline.filter((event) => event.metadata?.event_status === "completed"),
+			...(recovery?.inProgress?.() ?? baseline.filter((event) => event.metadata?.event_status === "in_progress")),
+		];
 		let history = baseline;
 		const attempt = new AbortScope(scope.signal);
+		let waiting = new Map<string, SessionEvent>();
 		function commit(): boolean {
 			scope.check();
-			let updates: ReturnType<typeof reconcileSnapshotHistory>;
+			let updates: SnapshotUpdate[];
 			try {
-				updates = reconcileSnapshotHistory(history, pending);
-				// 两次 HTTP 查询可能落在不同副本。只有最终候选能证明生命周期推进才覆盖正在展示的正文。
-				if (visible.length) reconcileSnapshotHistory(visible, updates);
+				const result = reconcileChatSnapshots(history, pending, visible);
+				waiting = result.waiting;
+				if (waiting.size) return false;
+				ahead = result.ahead;
+				updates = result.updates;
 			} catch (error) {
 				// 仅在客户端缓冲区处理无共同版本号的冲突，服务端写操作仍严格校验。
 				if (!(error instanceof KitError) || error.code !== "provider_error") throw error;
+				waiting.clear();
 				return false;
 			}
 			const cursor = pending.at(-1)?.cursor ?? info.cursor;
@@ -178,16 +194,33 @@ export async function streamWithSessionHistory(
 		}
 		// 无时间时发全量请求。有稳定 ID 的首轮结果仍可去重合并，避免副本落后造成闪退。
 		const retained = baseline.every((event) => event.event_id) ? baseline : [];
+		async function readAndCommit() {
+			const delta = await readHistory(listEvents, sessionId, attempt, boundary);
+			attempt.check();
+			history = mergePages(retained, delta);
+			if (commit()) return true;
+			// 订阅继续推进，明确完成的事件可以提前结束退避或取消正在执行的补查。
+			onCompletion = commit;
+			return false;
+		}
 		await retrySnapshots(
 			attempt,
-			async () => {
-				const delta = await readHistory(listEvents, sessionId, attempt, boundary);
+			async (first) => {
+				if (await readAndCommit()) return true;
 				attempt.check();
-				history = mergePages(retained, delta);
-				if (commit()) return true;
-				// 订阅继续推进，明确完成的事件可以提前结束退避或取消正在执行的补查。
-				onCompletion = commit;
-				return false;
+				if (!first || !waiting.size || historyOnly || done || pending.some(({ event }) => isMainSessionTerminal(event)))
+					return false;
+				const progress = waitForSnapshotProgress();
+				// 一条消息完成后，仍需观察本次核对中尚未解决的其他事件。
+				onProgress = (event) => progress.notify(waiting, event);
+				try {
+					await attempt.wait(progress.finished);
+				} finally {
+					onProgress = undefined;
+					progress.dispose();
+				}
+				attempt.check();
+				return readAndCommit();
 			},
 			recovery?.conflict,
 		);
@@ -218,12 +251,13 @@ export async function streamWithSessionHistory(
 				},
 				onEvent(event, cursor) {
 					scope.check();
-					if (!rebuild) return handlers.onEvent?.(event, cursor);
+					if (!rebuild) return handlers.onEvent?.(catchUpLiveText(ahead, event), cursor);
 					bytes += encoder.encode(JSON.stringify(event)).byteLength;
 					if (pending.length >= MAX_BUFFERED_EVENTS || bytes > MAX_BUFFERED_BYTES)
 						throw new KitError("provider_error", "读取历史期间实时事件缓冲超限", { retryable: true });
 					pending.push({ event, cursor });
 					if (event.metadata?.event_status === "completed") onCompletion?.();
+					onProgress?.(event);
 				},
 				onReady(info) {
 					scope.check();
@@ -237,6 +271,7 @@ export async function streamWithSessionHistory(
 				},
 				onDone(info) {
 					done = info;
+					onProgress?.();
 				},
 			}),
 		);

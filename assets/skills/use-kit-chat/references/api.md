@@ -191,7 +191,7 @@ export function createSessionStore(initialSessionId?: string | null, options?: S
 ```
 
 
-<!-- source-sha256: de640fbfbb9b4b4b20bd295a3e748e524c4c4cf2f220602909b874fe756634fb; doc-sha256: 5890704b0707a6ac577033e7d9b52cf62589ebea693fb50d558aa6c76a0c6dc7 -->
+<!-- source-sha256: c1a10e3eb36d9bd6b9041782e989d1bfff6968029cca1a5a670e95e8385b1968; doc-sha256: 5890704b0707a6ac577033e7d9b52cf62589ebea693fb50d558aa6c76a0c6dc7 -->
 
 ## SessionStoreOptions
 
@@ -211,7 +211,7 @@ import type { SessionStoreOptions } from "@openagentkit/sdk/chat";
 | --- | --- | --- |
 | `transformMessage` | 否 | `MessageTransformer \| undefined` |
 
-<!-- source-sha256: de640fbfbb9b4b4b20bd295a3e748e524c4c4cf2f220602909b874fe756634fb; doc-sha256: 5890704b0707a6ac577033e7d9b52cf62589ebea693fb50d558aa6c76a0c6dc7 -->
+<!-- source-sha256: c1a10e3eb36d9bd6b9041782e989d1bfff6968029cca1a5a670e95e8385b1968; doc-sha256: 5890704b0707a6ac577033e7d9b52cf62589ebea693fb50d558aa6c76a0c6dc7 -->
 
 ## useChat
 
@@ -481,7 +481,7 @@ export type ChatToolApproval = Omit<{ batch_id: string; call_id: string; request
 | `result` | 否 | `"allow" \| "deny" \| undefined` |
 | `status` | 是 | `"pending" \| "submitted" \| "uncertain" \| "submitting" \| "stale"` |
 
-<!-- source-sha256: de640fbfbb9b4b4b20bd295a3e748e524c4c4cf2f220602909b874fe756634fb; doc-sha256: 03e164c0199edd9510cc7c6ebd1036abc697a376d45c2586623da56a188c80aa -->
+<!-- source-sha256: c1a10e3eb36d9bd6b9041782e989d1bfff6968029cca1a5a670e95e8385b1968; doc-sha256: 03e164c0199edd9510cc7c6ebd1036abc697a376d45c2586623da56a188c80aa -->
 
 ## ToolApprovalDecision
 

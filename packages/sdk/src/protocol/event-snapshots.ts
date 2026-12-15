@@ -43,13 +43,22 @@ export function reconcileUnorderedSnapshot(previous: SessionEvent, incoming: Ses
 	throw snapshotConflict();
 }
 
-interface SnapshotUpdate {
+export interface SnapshotUpdate {
 	event: SessionEvent;
 	cursor?: string;
 }
 
 /** 先验证完整恢复视图，历史快照没有实时传输游标。 */
 export function reconcileSnapshotHistory(history: SessionEvent[], buffered: SnapshotUpdate[]): SnapshotUpdate[] {
+	return mergeSnapshotUpdates(history, buffered, reconcileUnorderedSnapshot);
+}
+
+/** 共享事件去重和顺序规则。客户端的展示策略只由 Chat 传入，不改变协议公开入口的严格校验。 */
+export function mergeSnapshotUpdates(
+	history: SessionEvent[],
+	buffered: SnapshotUpdate[],
+	resolve: typeof reconcileUnorderedSnapshot,
+): SnapshotUpdate[] {
 	const updates: SnapshotUpdate[] = history.map((event) => ({ event }));
 	const latest = new Map(history.filter((event) => event.event_id).map((event) => [event.event_id, event]));
 	const historicalIds = new Set(latest.keys());
@@ -71,8 +80,7 @@ export function reconcileSnapshotHistory(history: SessionEvent[], buffered: Snap
 		const last = bufferedLatest.get(event.event_id);
 		// 同一实时流的 completed 可以解决较早 partial 与历史重叠的歧义。
 		if (last && last.position !== position) continue;
-		const next =
-			previous && last ? reconcileUnorderedSnapshot(previous, last.event) : mergeEventSnapshots(previous, event);
+		const next = previous && last ? resolve(previous, last.event) : mergeEventSnapshots(previous, event);
 		if (next === previous) continue;
 		updates.push({ ...update, event: next });
 		latest.set(event.event_id, next);

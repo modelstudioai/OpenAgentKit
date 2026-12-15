@@ -374,15 +374,13 @@ describe("历史补拉与异常核对", () => {
 		}
 	});
 
-	it.each(["首次补拉", "主动同步"])("%s 收到旧 HTTP 生成中快照时保留已显示正文", async (mode) => {
+	it.each(["首次补拉", "主动同步"])("%s 收到旧 HTTP 前缀时立即保留较长正文，完成帧仍可缩短", async (mode) => {
 		const first = historyMessage("a", "ABCDE", "in_progress");
 		const list = vi
 			.fn<NonNullable<ChatProvider["listEvents"]>>()
 			.mockResolvedValueOnce({ data: [first], next_page_token: null });
 		if (mode === "主动同步") list.mockResolvedValueOnce({ data: [first], next_page_token: null });
-		list
-			.mockResolvedValueOnce({ data: [historyMessage("a", "AB", "in_progress")], next_page_token: null })
-			.mockResolvedValueOnce({ data: [historyMessage("a", "最终结果")], next_page_token: null });
+		list.mockResolvedValueOnce({ data: [historyMessage("a", "AB", "in_progress")], next_page_token: null });
 		const f = fixture(list);
 		try {
 			let ready = f.controller.connect();
@@ -391,13 +389,76 @@ describe("历史补拉与异常核对", () => {
 				await ready;
 				ready = f.controller.resync();
 			}
-			await vi.advanceTimersByTimeAsync(499);
-			expect(f.controller.connected).toBe(false);
-			expect(f.controller.getSnapshot().messages[0]?.parts).toMatchObject([{ text: "ABCDE" }]);
-			await vi.advanceTimersByTimeAsync(1);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(f.controller.connected).toBe(true);
 			await ready;
-			expect(f.controller.getSnapshot().messages[0]?.parts).toMatchObject([{ text: "最终结果" }]);
+			expect(f.controller.getSnapshot().messages[0]?.parts).toMatchObject([{ text: "ABCDE" }]);
+			f.event(historyMessage("a", "终稿"), "epoch:1");
+			expect(f.controller.getSnapshot().messages[0]?.parts).toMatchObject([{ text: "终稿" }]);
+			expect(list).toHaveBeenCalledTimes(mode === "主动同步" ? 3 : 2);
 			expect(f.stream).toHaveBeenCalledOnce();
+		} finally {
+			f.controller.dispose();
+		}
+	});
+
+	it.each([
+		["AB", "ABC"],
+		["ABC", "AB"],
+	])("补拉 %s 与 SSE %s 按原位合并并推进游标，生成中允许停止", async (http, live) => {
+		const list = vi
+			.fn<NonNullable<ChatProvider["listEvents"]>>()
+			.mockResolvedValueOnce({ data: [historyMessage("a", "A", "in_progress")], next_page_token: null })
+			.mockResolvedValueOnce({
+				data: [historyMessage("a", http, "in_progress"), historyMessage("b", "尾")],
+				next_page_token: null,
+			});
+		const f = fixture(list);
+		try {
+			const connected = f.controller.connect();
+			f.ready();
+			f.event(historyMessage("a", live, "in_progress"), "epoch:1");
+			await vi.advanceTimersByTimeAsync(0);
+			expect(f.controller.getSnapshot()).toMatchObject({
+				connection: "connected",
+				turnRunning: true,
+				canSend: false,
+				lastCursor: "epoch:1",
+				messages: [{ id: "assistant:a", parts: [{ text: "ABC尾" }] }],
+			});
+			await connected;
+			expect(list).toHaveBeenCalledTimes(2);
+			await f.controller.stop();
+			expect(f.client.interrupt).toHaveBeenCalledOnce();
+			expect(f.controller.getSnapshot().phase).toBe("stopping");
+			f.event({ event_id: "end", type: "session_status", metadata: { status: "idle" } }, "epoch:2");
+			expect(f.controller.getSnapshot()).toMatchObject({ turnRunning: false, canSend: true });
+		} finally {
+			f.controller.dispose();
+		}
+	});
+
+	it("只有两次 HTTP 快照时直接采纳较长正文，实时追平前只推进游标", async () => {
+		const list = vi
+			.fn<NonNullable<ChatProvider["listEvents"]>>()
+			.mockResolvedValueOnce({ data: [historyMessage("a", "你好", "in_progress")], next_page_token: null })
+			.mockResolvedValueOnce({ data: [historyMessage("a", "你好世界", "in_progress")], next_page_token: null });
+		const f = fixture(list);
+		try {
+			const connected = f.controller.connect();
+			f.ready();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(f.controller.connected).toBe(true);
+			await connected;
+			expect(list).toHaveBeenCalledTimes(2);
+			f.event(historyMessage("a", "你好世", "in_progress"), "epoch:1");
+			expect(f.controller.getSnapshot()).toMatchObject({
+				lastCursor: "epoch:1",
+				messages: [{ parts: [{ text: "你好世界" }] }],
+			});
+			f.event(historyMessage("a", "你好世界", "in_progress"), "epoch:2");
+			f.event(historyMessage("a", "你好", "in_progress"), "epoch:3");
+			expect(f.controller.getSnapshot().messages[0]?.parts).toMatchObject([{ text: "你好" }]);
 		} finally {
 			f.controller.dispose();
 		}
@@ -430,7 +491,9 @@ describe("历史补拉与异常核对", () => {
 		const f = fixture(list, status);
 		const connected = f.controller.connect();
 		f.ready();
-		f.event(historyMessage("answer", "另一份更长的正文", "in_progress"), "epoch:1");
+		// 即使正文只是追加，额外的元数据也不能按纯文本前缀直接合并。
+		const live = historyMessage("answer", "原文扩写", "in_progress");
+		f.event({ ...live, metadata: { ...live.metadata, source: "stream" } }, "epoch:1");
 		return { f, list, status, connected };
 	}
 

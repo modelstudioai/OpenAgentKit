@@ -4,7 +4,7 @@ import type { ChatProvider } from "../providers/contract.ts";
 import { accessError } from "./access-error.ts";
 import type { SessionSnapshot } from "./session-store.ts";
 
-const SILENCE_MS = 15_000;
+export const SILENCE_MS = 15_000;
 const SEND_GUARD_MS = 8_000;
 
 /** 只在生成停滞、快照冲突或异常重连时核对。状态只触发读回历史，不能直接结束回合。 */

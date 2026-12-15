@@ -269,7 +269,11 @@ export function createSessionStore(
 		},
 		applyEvent(event, cursor) {
 			const changed = upsert(replay ?? entries, replay ? replayIndex : index, event, cursor);
-			if (cursor && !replay) state = { ...state, lastCursor: cursor };
+			if (cursor && !replay && cursor !== state.lastCursor) {
+				state = { ...state, lastCursor: cursor };
+				// 实时流追平历史前，正文可能未变。同步新游标，无需重新计算消息或审批状态。
+				if (!changed) emit();
+			}
 			if (!changed) return "duplicate";
 			approvalOverride = null;
 			if (!replay) project();
