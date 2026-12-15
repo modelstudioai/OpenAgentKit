@@ -69,6 +69,7 @@ function AsideArtifactsSection({
 			title={t("aside.artifacts")}
 			count={!loading && artifacts.length > 0 ? artifacts.length : undefined}
 			collapsible
+			scrollable
 		>
 			{loading ? (
 				<>
