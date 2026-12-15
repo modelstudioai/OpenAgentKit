@@ -1,14 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation, submitConsoleLogin } from "./helpers.ts";
 
 async function openMembers(page: Page, api: string, token = ADMIN_TOKEN) {
 	const consoleUrl = new URL("http://localhost:5184/");
 	consoleUrl.searchParams.set("api", api);
 	await page.goto(consoleUrl.href);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(token);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, token);
 	await openConsoleNavigation(page);
 	await page.getByTestId("members-tab").click();
 	await expect(page.getByRole("dialog", { name: "管理端导航菜单", exact: true })).toBeHidden();
@@ -22,7 +21,6 @@ async function seedBoundMember(request: APIRequestContext) {
 		data: {
 			username,
 			display_name: displayName,
-			auth_type: "local",
 			password_mode: "auto",
 			oidc_binding: { sub: randomUUID() },
 		},
@@ -53,7 +51,12 @@ test("成员管理仅创建 Kit 账号，可直接打开 Keycloak、查看和解
 	const adminLink = page.getByRole("link", { name: oidc.adminUsersUrl, exact: true });
 	await expect(adminLink).toHaveAttribute("href", oidc.adminUsersUrl);
 	await expect(page.getByRole("textbox", { name: /Keycloak|subject/i })).toHaveCount(0);
-	if (mode === "oidc") await expect(page.getByText(/员工首次使用企业账号登录时/)).toBeVisible();
+	if (mode === "oidc")
+		await expect(
+			page.getByText(
+				/员工首次企业登录.*直接进入独立账号.*关联.*独立账号无法合并.*关闭员工密码登录时自动创建无密码账号/,
+			),
+		).toBeVisible();
 	await page.getByRole("textbox", { name: "用户名", exact: true }).fill(username);
 	await page.getByRole("textbox", { name: "显示名", exact: true }).fill(displayName);
 	const created = page.waitForResponse(
@@ -64,7 +67,12 @@ test("成员管理仅创建 Kit 账号，可直接打开 Keycloak、查看和解
 	expect(result.status()).toBe(201);
 	expect(result.request().postDataJSON()).not.toHaveProperty("oidc_binding");
 	await expect(page.getByRole("heading", { name: "用户创建成功" })).toBeVisible();
-	if (mode === "oidc") await expect(page.getByText(/员工首次使用企业账号登录时/)).toBeVisible();
+	if (mode === "oidc")
+		await expect(
+			page.getByText(
+				/员工首次企业登录.*直接进入独立账号.*关联.*独立账号无法合并.*关闭员工密码登录时自动创建无密码账号/,
+			),
+		).toBeVisible();
 	await page.getByRole("button", { name: "返回成员列表", exact: true }).click();
 
 	const row = page.getByRole("row", { name: new RegExp(username) });

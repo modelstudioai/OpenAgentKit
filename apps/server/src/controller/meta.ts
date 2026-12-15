@@ -3,6 +3,7 @@ import {
 	AdminAuthConfigSchema,
 	BRANDING_LOGO_PATH,
 	KitServerAuthConfigSchema,
+	LoginCapabilitiesSchema,
 	PROTOCOL_VERSION,
 } from "@openagentkit/sdk/protocol";
 import type { ServerConfig } from "../config.ts";
@@ -42,6 +43,7 @@ const getApiConfigRoute = defineRoute({
 							gateway: z.enum(["sdk", "mock"]),
 							auth: KitServerAuthConfigSchema,
 							adminAuth: AdminAuthConfigSchema.optional(),
+							login: LoginCapabilitiesSchema.optional(),
 							capabilities: z.object({
 								streaming: z.boolean(),
 								fileUpload: z.boolean(),
@@ -126,7 +128,7 @@ export class MetaController {
 			}),
 		});
 		const branding = await this.brandingService.publicView();
-		const groups = oidc?.clientType === "confidential" ? oidc.groups : undefined;
+		const redirectUri = oidc?.groups?.adminRedirectUri;
 		return request.json(
 			{
 				data: {
@@ -134,7 +136,15 @@ export class MetaController {
 					protocolVersion: PROTOCOL_VERSION,
 					gateway: this.gatewayMode,
 					auth,
-					...(groups ? { adminAuth: { mode: "oidc", redirectUri: groups.adminRedirectUri } } : {}),
+					...(redirectUri ? { adminAuth: { mode: "oidc", redirectUri } } : {}),
+					login: {
+						member: {
+							passwordLogin,
+							oidcLogin: !!oidc,
+							...(passwordLogin && this.config.memberRegistration && { registration: true }),
+						},
+						admin: { passwordLogin: this.config.adminPasswordLogin, oidcLogin: !!redirectUri },
+					},
 					capabilities: { streaming: true, fileUpload: true, artifacts: true, threads: true },
 					branding,
 				},

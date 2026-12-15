@@ -1,5 +1,13 @@
 import type { SqlValue } from "../database.ts";
-import { type Column, type ConstraintDrop, type ForeignKey, type Index, sameValue, type Table } from "./model.ts";
+import {
+	type Column,
+	type ConstraintDrop,
+	type ForeignKey,
+	type Index,
+	normalizeExpression,
+	sameValue,
+	type Table,
+} from "./model.ts";
 
 export interface MigrationConnection {
 	rows<T>(sql: string, ...values: SqlValue[]): Promise<T[]>;
@@ -97,12 +105,12 @@ const pgReferences = `SELECT c.conname AS name, a.attname AS column_name, ref.re
 	WHERE ns.nspname = current_schema() AND tbl.relname = ? AND c.contype = 'f'
 	ORDER BY c.conname, pos.n`;
 
-const mysqlChecks = `SELECT c.check_clause AS expression
+const mysqlChecks = `SELECT t.constraint_name AS name, c.check_clause AS expression
 	FROM information_schema.table_constraints t JOIN information_schema.check_constraints c
 	  ON t.constraint_schema = c.constraint_schema AND t.constraint_name = c.constraint_name
 	WHERE t.table_schema = DATABASE() AND t.table_name = ? AND t.constraint_type = 'CHECK' AND t.enforced = 'YES'`;
 
-const pgChecks = `SELECT pg_get_expr(c.conbin, c.conrelid) AS expression
+const pgChecks = `SELECT c.conname AS name, pg_get_expr(c.conbin, c.conrelid) AS expression
 	FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace ns ON ns.oid = t.relnamespace
 	WHERE ns.nspname = current_schema() AND t.relname = ? AND c.contype = 'c' AND c.convalidated`;
 
@@ -233,6 +241,16 @@ export async function readExternalTable(
 
 export async function externalConstraintName(db: MigrationConnection, dialect: ExternalDialect, drop: ConstraintDrop) {
 	const mysql = dialect === "mysql";
+	if (drop.kind === "check") {
+		if (!drop.expression) return undefined;
+		const constraints = await db.rows<{ name: string; expression: string }>(mysql ? mysqlChecks : pgChecks, drop.table);
+		const matches = constraints.filter(
+			(row) =>
+				normalizeExpression(mysql ? mysqlExpression(row.expression) : row.expression) ===
+				normalizeExpression(drop.expression),
+		);
+		return matches.length === 1 ? matches[0]?.name : undefined;
+	}
 	const rows =
 		drop.kind === "foreignKey"
 			? await db.rows<ForeignKeyRow>(mysql ? mysqlReferences : pgReferences, drop.table)

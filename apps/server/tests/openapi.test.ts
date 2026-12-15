@@ -16,7 +16,7 @@ import { createKitServices } from "./helpers/services.ts";
  */
 async function makeDocApp() {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-openapi-"));
-	const config = testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dataDir, ADMIN_TOKEN: "t" });
+	const config = testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dataDir, FIXTURE_MACHINE: "t" });
 	return createApp(createKitServices(config, await openDatabase(dataDir)));
 }
 
@@ -25,6 +25,8 @@ const REQUIRED_PATHS = [
 	"/api/config",
 	"/api/kit/agents",
 	"/api/kit/auth/login",
+	"/api/kit/auth/register",
+	"/api/kit/auth/password",
 	"/api/kit/auth/me",
 	"/api/kit/auth/oidc/onboarding",
 	"/api/kit/auth/logout",

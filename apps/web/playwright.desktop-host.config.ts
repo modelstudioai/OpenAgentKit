@@ -45,7 +45,7 @@ export default defineConfig({
 				KIT_GATEWAY: "mock",
 				KIT_AGENT_ACCESS_MODE: "prepare",
 				...oidcEnv,
-				ADMIN_TOKEN: "e2e-token",
+				KIT_MACHINE_TOKENS: "web-e2e:e2e-service-000000000000000000000000000001",
 				KIT_RATE_LIMIT_RPS: "100",
 				KIT_RATE_LIMIT_BURST: "200",
 				KIT_DATA_DIR: `${root}/.scratch/desktop-host-ui/data-${process.pid}-${Date.now()}`,

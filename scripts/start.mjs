@@ -104,7 +104,7 @@ export async function initializeEnv(root, { createPrompt = createTerminalPrompt,
 		const mode = useConfiguredGateway
 			? preferredGateway
 			: await choose(ask, "运行模式：\n  1. Mock（无需百炼凭据）\n  2. 真实百炼\n请选择 [1]：", gateways);
-		const values = { ADMIN_TOKEN: randomBytes(32).toString("hex") };
+		const values = { KIT_MACHINE_TOKENS: `local-dev:${randomBytes(32).toString("hex")}` };
 		if (!useConfiguredGateway) values.KIT_GATEWAY = mode;
 		if (!project.KIT_DATA_DIR) values.KIT_DATA_DIR = mode === "mock" ? ".scratch/local-demo/data" : ".data";
 		if (mode === "sdk") {
@@ -230,7 +230,7 @@ async function main() {
 		created ? "[start] 已生成 .env.development 和随机管理员令牌。" : "[start] 复用已有环境配置，未修改配置。",
 	);
 	console.log(
-		"[start] Console 按服务配置使用 Keycloak 或 ADMIN_TOKEN。员工首次企业登录可绑定已有 Kit 账号，或跳过并创建新成员。",
+		"[start] Console 使用独立管理账号或企业登录。首管初始化见 docs/auth-delivery.md。允许自助入驻时，员工首次企业登录可直接进入独立账号，开启密码登录后也可选择关联已有账号。",
 	);
 	// 同一进程接续现有依赖构建、日志与退出流程，不另起一套服务编排。
 	if (!process.argv.slice(2).length) process.argv.push("server", "web", "console");

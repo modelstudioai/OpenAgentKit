@@ -163,8 +163,8 @@ const memberClient = createKitClient({
 await memberClient.auth.me();
 ```
 
-首次企业登录收到 `oidc_onboarding_required` 时显示「绑定已有账号」。
-调用 `completeOidcOnboarding` 提交绑定或跳过，再完成兑换。已有绑定直接进入。
+首次企业登录进入 `onboarding` 状态时展示不含个人信息的欢迎弹窗。等待员工选择「直接进入」或「关联已有账号」。
+用 `completeOidcOnboarding` 提交 `enter` 或 `bind`。`enter` 不接收用户名或密码，会创建无法与其他已有账号合并的无密码独立成员。已有绑定直接进入。关闭员工密码时，符合自助入驻条件的员工自动获得无密码账号。
 下面的示例使用 Kit 的网页 Cookie 会话，宿主可注入前台活动和跨标签页通知。
 示例代码与 Skill 同源生成。
 
@@ -348,7 +348,8 @@ Provider 的预签名 URL 不下发给浏览器。
 | --- | --- |
 | `config()` | 读取配置并检查协议主版本 |
 | `auth.login(body)` / `auth.me()` / `auth.logout()` | 成员登录、恢复当前身份、撤销当前令牌 |
-| `auth.completeOidcOnboarding(input)` | 验证已有成员账密，或在首次企业登录时跳过并创建仅 SSO 成员 |
+| `auth.completeOidcOnboarding(input)` | 验证原账号密码后关联，或直接进入独立账号。取消调用控制器的 logout |
+| `auth.updatePassword(input)` | Cookie 会话中为原成员设置或修改密码，回读新会话 |
 | `agents()` / `agent(slug)` | 查询当前身份可见的 Agent 目录与详情 |
 | `plaza({ category?, q? })` | 查询广场、精选与热门条目、分类和统计 |
 | `quota()` / `quotaRequests()` | 查询当前身份的月度用量、额度及提额申请历史 |

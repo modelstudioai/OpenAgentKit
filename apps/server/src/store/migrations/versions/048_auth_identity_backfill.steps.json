@@ -1,0 +1,59 @@
+{
+  "sqliteRebuild": true,
+  "steps": [
+    {
+      "kind": "ddl",
+      "sqlite": "CREATE TABLE \"kit_members_auth\" (\n  \"member_id\" TEXT,\n  \"type\" VARCHAR(16) NOT NULL DEFAULT 'member',\n  \"username\" TEXT COLLATE NOCASE NOT NULL,\n  \"display_name\" TEXT NOT NULL,\n  \"email\" TEXT,\n  \"auth_type\" TEXT,\n  \"status\" TEXT NOT NULL,\n  \"password_hash\" TEXT,\n  \"authorization_version\" INTEGER NOT NULL DEFAULT 1,\n  \"created_at\" TEXT NOT NULL,\n  \"updated_at\" TEXT NOT NULL,\n  PRIMARY KEY (\"member_id\"),\n  UNIQUE (\"member_id\", \"type\"),\n  UNIQUE (\"type\", \"username\"),\n  CHECK ((auth_type = 'local' AND password_hash IS NOT NULL) OR (auth_type = 'oidc' AND password_hash IS NULL)),\n  CHECK (status IN ('active', 'disabled')),\n  CHECK (type IN ('member', 'admin'))\n); INSERT INTO kit_members_auth (member_id, type, username, display_name, email, auth_type, status, password_hash, authorization_version, created_at, updated_at) SELECT member_id, type, username, display_name, email, auth_type, status, password_hash, authorization_version, created_at, updated_at FROM kit_members; DROP TABLE kit_members; ALTER TABLE kit_members_auth RENAME TO kit_members; CREATE INDEX idx_members_created ON kit_members (created_at,member_id)",
+      "mysql": "ALTER TABLE `kit_members` DROP CHECK `kit_members_chk_2`, MODIFY COLUMN `auth_type` VARCHAR(20) NULL, ADD CHECK (status IN ('active', 'disabled'))",
+      "postgres": "ALTER TABLE \"kit_members\" DROP CONSTRAINT \"kit_members_status_check\", ALTER COLUMN \"auth_type\" DROP NOT NULL, ADD CHECK (status IN ('active', 'disabled'))",
+      "constraintDrops": {
+        "mysql": [
+          {
+            "table": "kit_members",
+            "name": "kit_members_chk_2",
+            "kind": "check",
+            "expression": "status = 'active'",
+            "columns": [
+              "status"
+            ]
+          }
+        ],
+        "postgres": [
+          {
+            "table": "kit_members",
+            "name": "kit_members_status_check",
+            "kind": "check",
+            "expression": "status = 'active'",
+            "columns": [
+              "status"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "data",
+      "sqlite": "INSERT INTO kit_auth_baseline (scope,policy) SELECT 'deployment','unreviewed' WHERE NOT EXISTS (SELECT 1 FROM kit_auth_baseline WHERE scope='deployment')",
+      "mysql": "INSERT INTO kit_auth_baseline (scope,policy) SELECT 'deployment','unreviewed' WHERE NOT EXISTS (SELECT 1 FROM kit_auth_baseline WHERE scope='deployment')",
+      "postgres": "INSERT INTO kit_auth_baseline (scope,policy) SELECT 'deployment','unreviewed' WHERE NOT EXISTS (SELECT 1 FROM kit_auth_baseline WHERE scope='deployment')"
+    },
+    {
+      "kind": "data",
+      "sqlite": "INSERT INTO kit_admin_principals (member_id, type, subject) SELECT b.member_id, 'admin', 'admin:oidc:' || b.subject_key FROM kit_oidc_member_bindings b JOIN kit_members m ON m.member_id=b.member_id AND m.type='admin' WHERE b.type='admin' AND b.revoked_at IS NULL AND length(b.subject_key)=64 AND (SELECT COUNT(*) FROM kit_oidc_member_bindings x WHERE x.member_id=b.member_id AND x.type='admin')=1",
+      "mysql": "INSERT INTO kit_admin_principals (member_id, type, subject) SELECT b.member_id, 'admin', CONCAT('admin:oidc:', b.subject_key) FROM kit_oidc_member_bindings b JOIN kit_members m ON m.member_id=b.member_id AND m.type='admin' WHERE b.type='admin' AND b.revoked_at IS NULL AND length(b.subject_key)=64 AND (SELECT COUNT(*) FROM kit_oidc_member_bindings x WHERE x.member_id=b.member_id AND x.type='admin')=1",
+      "postgres": "INSERT INTO kit_admin_principals (member_id, type, subject) SELECT b.member_id, 'admin', 'admin:oidc:' || b.subject_key FROM kit_oidc_member_bindings b JOIN kit_members m ON m.member_id=b.member_id AND m.type='admin' WHERE b.type='admin' AND b.revoked_at IS NULL AND length(b.subject_key)=64 AND (SELECT COUNT(*) FROM kit_oidc_member_bindings x WHERE x.member_id=b.member_id AND x.type='admin')=1"
+    },
+    {
+      "kind": "data",
+      "sqlite": "UPDATE kit_member_sessions SET authorization_version=1 WHERE authorization_version IS NULL AND transport IN ('cookie','bearer') AND ((login_method='password' AND oidc_subject_key IS NULL AND oidc_bound_at IS NULL) OR (login_method='oidc' AND EXISTS (SELECT 1 FROM kit_oidc_member_bindings b WHERE b.member_id=kit_member_sessions.member_id AND b.type='member' AND b.subject_key=kit_member_sessions.oidc_subject_key AND b.bound_at=kit_member_sessions.oidc_bound_at AND b.revoked_at IS NULL))) AND EXISTS (SELECT 1 FROM kit_members m WHERE m.member_id=kit_member_sessions.member_id AND m.type='member' AND m.status='active' AND m.authorization_version=1)",
+      "mysql": "UPDATE kit_member_sessions SET authorization_version=1 WHERE authorization_version IS NULL AND transport IN ('cookie','bearer') AND ((login_method='password' AND oidc_subject_key IS NULL AND oidc_bound_at IS NULL) OR (login_method='oidc' AND EXISTS (SELECT 1 FROM kit_oidc_member_bindings b WHERE b.member_id=kit_member_sessions.member_id AND b.type='member' AND b.subject_key=kit_member_sessions.oidc_subject_key AND b.bound_at=kit_member_sessions.oidc_bound_at AND b.revoked_at IS NULL))) AND EXISTS (SELECT 1 FROM kit_members m WHERE m.member_id=kit_member_sessions.member_id AND m.type='member' AND m.status='active' AND m.authorization_version=1)",
+      "postgres": "UPDATE kit_member_sessions SET authorization_version=1 WHERE authorization_version IS NULL AND transport IN ('cookie','bearer') AND ((login_method='password' AND oidc_subject_key IS NULL AND oidc_bound_at IS NULL) OR (login_method='oidc' AND EXISTS (SELECT 1 FROM kit_oidc_member_bindings b WHERE b.member_id=kit_member_sessions.member_id AND b.type='member' AND b.subject_key=kit_member_sessions.oidc_subject_key AND b.bound_at=kit_member_sessions.oidc_bound_at AND b.revoked_at IS NULL))) AND EXISTS (SELECT 1 FROM kit_members m WHERE m.member_id=kit_member_sessions.member_id AND m.type='member' AND m.status='active' AND m.authorization_version=1)"
+    },
+    {
+      "kind": "data",
+      "sqlite": "UPDATE kit_admin_sessions SET member_id=(SELECT p.member_id FROM kit_admin_principals p JOIN kit_oidc_member_bindings b ON p.member_id=b.member_id AND b.type='admin' WHERE p.subject=kit_admin_sessions.subject AND b.subject=kit_admin_sessions.keycloak_sub AND b.revoked_at IS NULL), login_method='oidc', authorization_version=1, oidc_subject_key=(SELECT b.subject_key FROM kit_admin_principals p JOIN kit_oidc_member_bindings b ON p.member_id=b.member_id AND b.type='admin' WHERE p.subject=kit_admin_sessions.subject AND b.subject=kit_admin_sessions.keycloak_sub AND b.revoked_at IS NULL), oidc_bound_at=(SELECT b.bound_at FROM kit_admin_principals p JOIN kit_oidc_member_bindings b ON p.member_id=b.member_id AND b.type='admin' WHERE p.subject=kit_admin_sessions.subject AND b.subject=kit_admin_sessions.keycloak_sub AND b.revoked_at IS NULL) WHERE member_id IS NULL AND authorization_expires_at IS NOT NULL AND created_at IS NOT NULL AND EXISTS (SELECT 1 FROM kit_admin_principals p JOIN kit_oidc_member_bindings b ON p.member_id=b.member_id AND b.type='admin' WHERE p.subject=kit_admin_sessions.subject AND b.subject=kit_admin_sessions.keycloak_sub AND b.revoked_at IS NULL AND b.bound_at <= kit_admin_sessions.created_at)",
+      "mysql": "UPDATE kit_admin_sessions SET member_id=(SELECT p.member_id FROM kit_admin_principals p JOIN kit_oidc_member_bindings b ON p.member_id=b.member_id AND b.type='admin' WHERE p.subject=kit_admin_sessions.subject AND b.subject=kit_admin_sessions.keycloak_sub AND b.revoked_at IS NULL), login_method='oidc', authorization_version=1, oidc_subject_key=(SELECT b.subject_key FROM kit_admin_principals p JOIN kit_oidc_member_bindings b ON p.member_id=b.member_id AND b.type='admin' WHERE p.subject=kit_admin_sessions.subject AND b.subject=kit_admin_sessions.keycloak_sub AND b.revoked_at IS NULL), oidc_bound_at=(SELECT b.bound_at FROM kit_admin_principals p JOIN kit_oidc_member_bindings b ON p.member_id=b.member_id AND b.type='admin' WHERE p.subject=kit_admin_sessions.subject AND b.subject=kit_admin_sessions.keycloak_sub AND b.revoked_at IS NULL) WHERE member_id IS NULL AND authorization_expires_at IS NOT NULL AND created_at IS NOT NULL AND EXISTS (SELECT 1 FROM kit_admin_principals p JOIN kit_oidc_member_bindings b ON p.member_id=b.member_id AND b.type='admin' WHERE p.subject=kit_admin_sessions.subject AND b.subject=kit_admin_sessions.keycloak_sub AND b.revoked_at IS NULL AND b.bound_at <= kit_admin_sessions.created_at)",
+      "postgres": "UPDATE kit_admin_sessions SET member_id=(SELECT p.member_id FROM kit_admin_principals p JOIN kit_oidc_member_bindings b ON p.member_id=b.member_id AND b.type='admin' WHERE p.subject=kit_admin_sessions.subject AND b.subject=kit_admin_sessions.keycloak_sub AND b.revoked_at IS NULL), login_method='oidc', authorization_version=1, oidc_subject_key=(SELECT b.subject_key FROM kit_admin_principals p JOIN kit_oidc_member_bindings b ON p.member_id=b.member_id AND b.type='admin' WHERE p.subject=kit_admin_sessions.subject AND b.subject=kit_admin_sessions.keycloak_sub AND b.revoked_at IS NULL), oidc_bound_at=(SELECT b.bound_at FROM kit_admin_principals p JOIN kit_oidc_member_bindings b ON p.member_id=b.member_id AND b.type='admin' WHERE p.subject=kit_admin_sessions.subject AND b.subject=kit_admin_sessions.keycloak_sub AND b.revoked_at IS NULL) WHERE member_id IS NULL AND authorization_expires_at IS NOT NULL AND created_at IS NOT NULL AND EXISTS (SELECT 1 FROM kit_admin_principals p JOIN kit_oidc_member_bindings b ON p.member_id=b.member_id AND b.type='admin' WHERE p.subject=kit_admin_sessions.subject AND b.subject=kit_admin_sessions.keycloak_sub AND b.revoked_at IS NULL AND b.bound_at <= kit_admin_sessions.created_at)"
+    }
+  ]
+}

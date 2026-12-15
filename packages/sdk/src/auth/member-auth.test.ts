@@ -19,7 +19,7 @@ const member = (username: string): MemberView => ({
 	member_id: `member_${username}`,
 	username,
 	display_name: username,
-	auth_type: "local",
+	has_password: true,
 	status: "active",
 	created_at: new Date().toISOString(),
 	updated_at: new Date().toISOString(),
@@ -178,7 +178,7 @@ describe("企业账号首次登录", () => {
 		expect(controller.getSnapshot().status).toBe(outcome === "success" ? "signed-in" : "signed-out");
 	});
 
-	it("仅对有效的未绑定身份展示选择，密码错误可重试，并发提交只发一次", async () => {
+	it.each(["wrong", "密码"])("密码脱敏后仍可更正，关联不重复提交（%#）", async (password) => {
 		const writes: unknown[] = [];
 		const { controller, storage, oidc, expires_at } = onboardingFixture(async (url, init) => {
 			expect(new Headers(init?.headers).get("authorization")).toBe("Bearer oidc-pending");
@@ -195,7 +195,7 @@ describe("企业账号首次登录", () => {
 			client: null,
 			chatProvider: null,
 		});
-		const bind = { action: "bind" as const, username: "alice", password: "wrong" };
+		const bind = { action: "bind" as const, username: "alice", password };
 		await expect(controller.completeOidcOnboarding(bind)).rejects.toMatchObject({
 			messageKey: "serverErrors.invalidCredentials",
 		});
@@ -203,7 +203,12 @@ describe("企业账号首次登录", () => {
 		const correct = { ...bind, password: "Correct!123" };
 		await Promise.all([
 			controller.completeOidcOnboarding(correct),
-			controller.completeOidcOnboarding({ action: "skip" }),
+			controller.completeOidcOnboarding({
+				action: "create",
+				username: "tester",
+				password: "Valid123!",
+				confirm_password: "Valid123!",
+			}),
 		]);
 		expect(writes).toEqual([bind, correct]);
 		expect(controller.getSnapshot()).toMatchObject({ status: "signed-in", member: { member_id: "member_alice" } });
@@ -211,24 +216,34 @@ describe("企业账号首次登录", () => {
 		expect(oidc.clear).not.toHaveBeenCalled();
 	});
 
-	it("跳过绑定响应丢失后通过 me 恢复新成员，不重发创建请求", async () => {
+	it("创建账号响应丢失后通过 me 恢复新成员，不重发创建请求", async () => {
 		const visits: string[] = [];
 		const { controller, expires_at } = onboardingFixture(async (url, init) => {
 			const path = new URL(String(url)).pathname;
 			visits.push(path);
 			if (visits.length === 1) return onboardingRequired();
 			if (path.endsWith("/onboarding")) {
-				expect(JSON.parse(String(init?.body))).toEqual({ action: "skip" });
+				expect(JSON.parse(String(init?.body))).toEqual({
+					action: "create",
+					username: "tester",
+					password: "Valid123!",
+					confirm_password: "Valid123!",
+				});
 				throw new TypeError("response lost");
 			}
 			return json({
 				identity: { subjectId: "member_new" },
-				member: { ...member("new"), auth_type: "oidc" },
+				member: { ...member("new"), has_password: false },
 				expires_at,
 			});
 		});
 		await controller.start();
-		await controller.completeOidcOnboarding({ action: "skip" });
+		await controller.completeOidcOnboarding({
+			action: "create",
+			username: "tester",
+			password: "Valid123!",
+			confirm_password: "Valid123!",
+		});
 		expect(visits).toEqual(["/api/kit/auth/me", "/api/kit/auth/oidc/onboarding", "/api/kit/auth/me"]);
 		expect(controller.getSnapshot()).toMatchObject({ status: "signed-in", member: { member_id: "member_new" } });
 	});
@@ -244,10 +259,15 @@ describe("企业账号首次登录", () => {
 		await controller.start();
 		if (end === "logout") await controller.logout();
 		else await vi.advanceTimersByTimeAsync(60_000);
-		await controller.completeOidcOnboarding({ action: "skip" });
+		await controller.completeOidcOnboarding({
+			action: "create",
+			username: "tester",
+			password: "Valid123!",
+			confirm_password: "Valid123!",
+		});
 		expect(controller.getSnapshot()).toMatchObject({ status: "signed-out", client: null });
 		expect(oidc.clear).toHaveBeenCalledOnce();
-		expect(visits).toEqual(end === "logout" ? ["/api/kit/auth/me", "/api/kit/auth/logout"] : ["/api/kit/auth/me"]);
+		expect(visits).toEqual(["/api/kit/auth/me"]);
 	});
 });
 

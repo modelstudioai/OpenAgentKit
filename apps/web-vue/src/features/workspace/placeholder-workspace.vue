@@ -1,15 +1,26 @@
 <script setup lang="ts">
 import type { MemberView } from "@openagentkit/sdk/protocol";
+import { computed } from "vue";
 import { useTranslation } from "../../i18n/index.ts";
 import type { Branding } from "../../lib/branding.ts";
 
-defineProps<{
+const props = defineProps<{
 	member: MemberView | null;
 	branding: Branding;
 }>();
 
 const emit = defineEmits<{ logout: [] }>();
 const { t } = useTranslation(["workspace", "auth"]);
+
+const username = computed(() => (props.member?.has_password ? props.member.username : undefined));
+const displayName = computed(() => {
+	const { member } = props;
+	return (
+		(member && (username.value || member.display_name !== member.username) && member.display_name) ||
+		username.value ||
+		t("auth:defaultUser")
+	);
+});
 </script>
 
 <template>
@@ -36,9 +47,9 @@ const { t } = useTranslation(["workspace", "auth"]);
 				<span
 					v-if="member"
 					class="min-w-0 max-w-40 truncate text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]"
-					:title="member.username"
+					:title="username"
 				>
-					{{ member.display_name }}
+					{{ displayName }}
 				</span>
 				<button
 					v-if="member"

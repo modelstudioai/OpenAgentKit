@@ -115,8 +115,8 @@ it("条目配置只供管理身份读取，缺失404，原记忆库在本地修�
 			testConfig({
 				KIT_GATEWAY: "mock",
 				KIT_DATA_DIR: root,
-				ADMIN_TOKEN: "admin",
-				KIT_ADMIN_TOKENS: "other-admin:admin",
+				FIXTURE_MACHINE: "admin",
+				FIXTURE_MACHINES: "other-admin:admin",
 			}),
 			db,
 		);

@@ -6,6 +6,7 @@ import { SwaggerModule } from "@nestjs/swagger";
 import type { ServerConfig } from "../config.ts";
 import { installHttpBoundary } from "../http/boundary.ts";
 import { generateOpenApi } from "../http/openapi.ts";
+import { createWebSite } from "../http/web-site.ts";
 import { ResourceDraftService } from "../service/admin/resource-draft/resource-drafts.ts";
 import { AdminSessionService } from "../service/shared/admin-session.ts";
 import { MemberAuthService } from "../service/shared/member-auth.ts";
@@ -64,6 +65,8 @@ export async function createHttpApplication(
 			},
 			shutdown.signal,
 		);
+		const { webRoot } = app.get<ServerConfig>(KIT_CONFIG);
+		if (webRoot) app.use(await createWebSite(webRoot));
 		SwaggerModule.setup("docs", app, generateOpenApi(routeControllers), {
 			ui: false,
 			raw: ["json"],

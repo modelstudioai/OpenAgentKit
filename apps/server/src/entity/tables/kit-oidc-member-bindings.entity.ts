@@ -25,6 +25,10 @@ export class KitOidcMemberBindingsEntity {
 	@Column("text")
 	declare bound_at: string;
 
+	/** 主动撤销后拒绝重新自助开户，区别于历史遗留的空绑定。 */
+	@Column("varchar", { length: 30, nullable: true })
+	declare revoked_at: string | null;
+
 	/** 发起首次绑定的已验签 token 可以立即使用；手工绑定继续按签发时间判断。 */
 	@Column("text", { nullable: true })
 	declare onboarding_token_hash: string | null;

@@ -24,7 +24,7 @@ async function setup() {
 	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
-		ADMIN_TOKEN: "admin-token",
+		FIXTURE_MACHINE: "admin-token",
 	});
 	const services = createKitServices(config, db);
 	const app = createApp(services);

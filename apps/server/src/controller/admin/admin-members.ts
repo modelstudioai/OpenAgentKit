@@ -129,7 +129,7 @@ export class AdminMembersController {
 	/**
 	 * 创建本地成员账号，自动生成的初始密码随创建结果返回一次。
 	 *
-	 * @param request - 请求体提供 `username`、`display_name`、`auth_type` 和 `password_mode`，自定义密码时另传 `password`。
+	 * @param request - 请求体提供 `username`、`display_name` 和 `password_mode`，自定义密码时另传 `password`。
 	 * @return 201，`data.member` 为新建成员，自动生成密码时附 `initial_password`。
 	 */
 	@KitRoute(postMembersRoute, (result) => {

@@ -236,10 +236,11 @@ test("相对数据目录只相对仓库根拼接一次", (t) => {
 	const root = fixture(t);
 	writeFileSync(
 		join(root, ".env.development"),
-		"KIT_DATA_DIR=.data\nKIT_EVAL_WORKSPACES=workspaces/a, /tmp/kit-eval\n",
+		"KIT_DATA_DIR=.data\nKIT_WEB_ROOT=sites/web\nKIT_EVAL_WORKSPACES=workspaces/a, /tmp/kit-eval\n",
 	);
 	const first = loadLocalEnv({ root, defaultMode: "development", env: {} });
 	assert.equal(first.env.KIT_DATA_DIR, join(root, ".data"));
+	assert.equal(first.env.KIT_WEB_ROOT, join(root, "sites/web"));
 	assert.equal(first.env.KIT_EVAL_WORKSPACES, `${join(root, "workspaces/a")},/tmp/kit-eval`);
 	const second = loadLocalEnv({ root, defaultMode: "development", env: first.env });
 	assert.equal(second.env.KIT_DATA_DIR, first.env.KIT_DATA_DIR);

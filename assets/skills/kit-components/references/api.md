@@ -7,6 +7,8 @@
 
 ## 目录
 
+- [LoginFields](#loginfields)
+- [LoginLayout](#loginlayout)
 - [Actions](#actions)
 - [ActionsCopy](#actionscopy)
 - [ActionsFeedback](#actionsfeedback)
@@ -138,6 +140,51 @@
 - [WorldIcon](#worldicon)
 - [XIcon](#xicon)
 - [相关类型](#相关类型)
+
+## LoginFields
+
+展示受控用户名、密码、显隐按钮和提交操作。
+
+从 `@openagentpack/kit-chat-ui` 导入 `LoginFields`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/login/index.tsx`。
+说明来自 `packages/chat-ui/src/components/login/README.md`。
+[可编译示例](../examples/general.tsx)
+
+
+```ts
+export function LoginFields({ state, dual, t }: { t: Labels; state: Credentials; dual: boolean; }): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `t` | 是 | `Labels` |
+| `state` | 是 | `Credentials` |
+| `dual` | 是 | `boolean` |
+
+<!-- source-sha256: 4aafd0ee98e89c78f1704a719f7a211839c540fef712c768fc8b40247fd5cf86; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
+
+## LoginLayout
+
+组合登录页的品牌区、语言切换和表单。
+
+从 `@openagentpack/kit-chat-ui` 导入 `LoginLayout`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/login/index.tsx`。
+说明来自 `packages/chat-ui/src/components/login/README.md`。
+[可编译示例](../examples/general.tsx)
+
+
+```ts
+export function LoginLayout({ locked, language, children, t, }: { locked?: boolean; language: { label: string; ariaLabel: string; onClick: () => void; } | null; children: ReactNode; t: HeroText; }): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `locked` | 否 | `boolean \| undefined` |
+| `language` | 是 | `{ label: string; ariaLabel: string; onClick: () => void; } \| null` |
+| `children` | 是 | `ReactNode` |
+| `t` | 是 | `HeroText` |
+
+<!-- source-sha256: 4aafd0ee98e89c78f1704a719f7a211839c540fef712c768fc8b40247fd5cf86; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
 
 ## Actions
 
@@ -466,7 +513,7 @@ export function Layout({ sidebar, header, mobileTitle, sidebarLabel, dialogs, as
 | `children` | 是 | `ReactNode` |
 | `strings` | 否 | `Partial<LayoutStrings> \| undefined` |
 
-<!-- source-sha256: dbf29ccc04c95d01c029f079b86ef2a72e1e70bc344aebb082f3356ab008f962; doc-sha256: 1d40294aecf09d71714964e2d78ee626297ea742869ea0294f1630069f3c1086 -->
+<!-- source-sha256: b5f38bed9aa124eb28c3f4e84b5dfda06ff0bcf983706d8b28a9f285138723db; doc-sha256: 1d40294aecf09d71714964e2d78ee626297ea742869ea0294f1630069f3c1086 -->
 
 ## AsidePanel
 
@@ -594,7 +641,7 @@ export function DesktopAside({ open, children }: { open: boolean; children: Reac
 | `open` | 是 | `boolean` |
 | `children` | 是 | `ReactNode` |
 
-<!-- source-sha256: dbf29ccc04c95d01c029f079b86ef2a72e1e70bc344aebb082f3356ab008f962; doc-sha256: dc09b5055abff5b5735403278c167f9e8408443c8f9b31b15f30b966ac6d5c74 -->
+<!-- source-sha256: b5f38bed9aa124eb28c3f4e84b5dfda06ff0bcf983706d8b28a9f285138723db; doc-sha256: dc09b5055abff5b5735403278c167f9e8408443c8f9b31b15f30b966ac6d5c74 -->
 
 ## AsideToggle
 
@@ -619,7 +666,7 @@ export function AsideToggle({ open, onToggle, openLabel, closeLabel, className }
 | `closeLabel` | 是 | `string` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: dbf29ccc04c95d01c029f079b86ef2a72e1e70bc344aebb082f3356ab008f962; doc-sha256: dc09b5055abff5b5735403278c167f9e8408443c8f9b31b15f30b966ac6d5c74 -->
+<!-- source-sha256: b5f38bed9aa124eb28c3f4e84b5dfda06ff0bcf983706d8b28a9f285138723db; doc-sha256: dc09b5055abff5b5735403278c167f9e8408443c8f9b31b15f30b966ac6d5c74 -->
 
 ## SidebarCollapseHandle
 
@@ -1053,19 +1100,21 @@ export function EmptyState({ icon, title, hint, loading, classNames, }: { icon?:
 说明来自 `packages/chat-ui/src/components/error-state/README.md`。
 [可编译示例](../examples/general.tsx)
 
+- hideHeading 可隐藏默认标题，保留图标和正文。
 - 提供 onRetry 时才显示重试按钮，由调用方定义重试行为。
 
 ```ts
-export function ErrorState({ message, onRetry, strings: stringsOverride, }: { message: string; onRetry?: () => void; strings?: Partial<ErrorStateStrings>; }): JSX.Element;
+export function ErrorState({ message, hideHeading, onRetry, strings: stringsOverride, }: { message: string; hideHeading?: boolean; onRetry?: () => void; strings?: Partial<ErrorStateStrings>; }): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `message` | 是 | `string` |
+| `hideHeading` | 否 | `boolean \| undefined` |
 | `onRetry` | 否 | `(() => void) \| undefined` |
 | `strings` | 否 | `Partial<ErrorStateStrings> \| undefined` |
 
-<!-- source-sha256: c2dab16b318d475b4cb970cd84c6979b871d035f0c983be4e69f2806e67eb497; doc-sha256: 852a01968d53a684c391d7dd2ce84104881a12d7b659ddded0e5b99968ed482d -->
+<!-- source-sha256: 0f651a88c07ab0561784b07760180900f1aa16f030249e288610b77467f22386; doc-sha256: 71888c4e1ad8cee7a59e1fce5a470c451a535478943cd1e505b75b09eb1738b4 -->
 
 ## SessionSidebar
 
@@ -4014,7 +4063,7 @@ import type { FileCardStrings } from "@openagentpack/kit-chat-ui";
 来自 `@openagentpack/kit-chat-ui`。
 
 ```ts
-export type FileTypeIconName = "file" | "url" | "img" | "audio" | "video" | "key" | "go" | "css" | "doc" | "docx" | "js" | "json" | "md" | "pdf" | "ppt" | "pptx" | "py" | "sql" | "ts" | "txt" | "xls" | "xlsx" | "xml" | "yaml" | "zip";
+export type FileTypeIconName = "file" | "url" | "key" | "img" | "audio" | "video" | "go" | "css" | "doc" | "docx" | "js" | "json" | "md" | "pdf" | "ppt" | "pptx" | "py" | "sql" | "ts" | "txt" | "xls" | "xlsx" | "xml" | "yaml" | "zip";
 ```
 
 

@@ -22,7 +22,6 @@ import { TemplateListPage } from "./features/templates/template-list-page.tsx";
 import { SessionUsagePage } from "./features/usage/session-usage-page.tsx";
 import { logoutAdminOidc, startAdminOidc } from "./lib/admin-oidc.ts";
 import { antdTheme } from "./lib/antd-theme.ts";
-import { adminToken } from "./lib/api.ts";
 import { getAdminSession, subscribeAdminSession, watchAdminActivity } from "./lib/kit.ts";
 
 const PAGE_COMPONENTS = {
@@ -38,6 +37,7 @@ function renderSimplePage(tab: ConsoleTab, includesMigratedAudit: boolean) {
 
 interface AppProps {
 	auth?: KitRuntimeConfig["auth"];
+	login?: KitRuntimeConfig["login"];
 	adminAuth?: KitRuntimeConfig["adminAuth"];
 	loginError?: string;
 }
@@ -71,12 +71,14 @@ export function App(props: AppProps) {
 	);
 }
 
-function ConsoleApp({ auth, adminAuth, loginError }: AppProps) {
+function isRootTab(next: string, route: ReturnType<typeof useConsoleRoute>["route"]) {
+	return next === route.page && !route.id && !route.tab && !route.preset;
+}
+function ConsoleApp({ auth, adminAuth, loginError, login }: AppProps) {
 	const { t } = useTranslation(["common", "auth"]);
 	const { message } = AntdApp.useApp();
 	const { route, navigate, complete, locked: navigationLocked, setLocked: setNavigationLocked } = useConsoleRoute();
 	const tab = consoleRouteTab(route);
-	const [token, setToken] = useState(() => (adminAuth ? "" : adminToken()));
 	const [savedTemplateName, setSavedTemplateName] = useState<string>();
 	const session = useSyncExternalStore(subscribeAdminSession, getAdminSession);
 	const sessionId = session?.session_id;
@@ -84,38 +86,42 @@ function ConsoleApp({ auth, adminAuth, loginError }: AppProps) {
 		if (sessionId) return watchAdminActivity();
 	}, [sessionId]);
 	const [loggingOut, setLoggingOut] = useState(false);
-	if (adminAuth && !session) return <AdminLogin onSso={() => startAdminOidc(adminAuth)} error={loginError} />;
-	if (!adminAuth && !token) return <AdminLogin onLogin={setToken} />;
-	const enterpriseAdmin = Boolean(adminAuth && session?.role === "admin");
-	const simplePage = renderSimplePage(tab, enterpriseAdmin);
+	if (!session)
+		return (
+			<AdminLogin
+				password={login?.admin.passwordLogin ?? false}
+				onSso={adminAuth ? () => startAdminOidc(adminAuth, auth?.oidc) : undefined}
+				error={loginError}
+			/>
+		);
+	const interactiveAdmin = session?.role === "admin";
+	const simplePage = renderSimplePage(tab, interactiveAdmin);
 	return (
 		<ConsoleLayout
 			tab={tab}
 			onChange={(next) => {
-				if (next === route.page && !route.id && !route.tab && !route.preset) return;
+				if (isRootTab(next, route)) return;
 				setSavedTemplateName(undefined);
 				navigate({ page: next });
 			}}
 			disabled={navigationLocked}
 			headerActions={
-				adminAuth ? (
-					<Button
-						type="text"
-						loading={loggingOut}
-						onClick={async () => {
-							setLoggingOut(true);
-							try {
-								await logoutAdminOidc();
-							} catch {
-								void message.error(t("auth:oidcLogoutFailed"));
-							} finally {
-								setLoggingOut(false);
-							}
-						}}
-					>
-						{t("auth:oidcLogout")}
-					</Button>
-				) : null
+				<Button
+					type="text"
+					loading={loggingOut}
+					onClick={async () => {
+						setLoggingOut(true);
+						try {
+							await logoutAdminOidc();
+						} catch {
+							void message.error(t("auth:oidcLogoutFailed"));
+						} finally {
+							setLoggingOut(false);
+						}
+					}}
+				>
+					{t("auth:oidcLogout")}
+				</Button>
 			}
 		>
 			<TemplateDebugCleanupNotice />
@@ -139,7 +145,7 @@ function ConsoleApp({ auth, adminAuth, loginError }: AppProps) {
 						}}
 					/>
 				) : (
-					<MembersPage auth={auth} canMigrateLegacyOwnership={enterpriseAdmin} onPendingChange={setNavigationLocked} />
+					<MembersPage auth={auth} canMigrateLegacyOwnership={interactiveAdmin} onPendingChange={setNavigationLocked} />
 				))}
 			{tab !== "template-create" && tab !== "template-list" && route.page !== "member-groups" ? (
 				<p className={styles.pageFootnote}>{t("footnote.agentAssets")}</p>

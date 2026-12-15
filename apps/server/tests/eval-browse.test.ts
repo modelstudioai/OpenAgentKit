@@ -78,7 +78,7 @@ async function makeApp(ws: string) {
 	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
-		ADMIN_TOKEN: "admin-token",
+		FIXTURE_MACHINE: "admin-token",
 		KIT_EVAL_WORKSPACES: ws,
 	});
 	return createApp(createKitServices(config, await openDatabase(dataDir)));

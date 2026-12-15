@@ -14,7 +14,7 @@ async function makeApp() {
 	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
-		ADMIN_TOKEN: "admin-token",
+		FIXTURE_MACHINE: "admin-token",
 		KIT_CORS_ORIGINS: "http://localhost:5173",
 	});
 	const services = createKitServices(config, await openDatabase(dataDir));
@@ -231,7 +231,7 @@ it("成员创建注册到控制面：管理员可创建并查询，匿名请求�
 	const created = await app.request("/api/admin/members", {
 		method: "POST",
 		headers,
-		body: JSON.stringify({ username: "member1", display_name: "成员一", auth_type: "local", password_mode: "auto" }),
+		body: JSON.stringify({ username: "member1", display_name: "成员一", password_mode: "auto" }),
 	});
 	expect(created.status).toBe(201);
 	const list = (await (await app.request("/api/admin/members", { headers })).json()) as {
@@ -268,7 +268,7 @@ describe("数据面路由", () => {
 		const config = testConfig({
 			KIT_GATEWAY: "mock",
 			KIT_DATA_DIR: dataDir,
-			ADMIN_TOKEN: "t",
+			FIXTURE_MACHINE: "t",
 			KIT_PUBLIC_BASE_URL: "https://kit.example.com/",
 		});
 		const app = createApp(createKitServices(config, await openDatabase(dataDir)));
@@ -433,7 +433,7 @@ describe("数据面路由", () => {
 });
 
 describe("控制面", () => {
-	it("无/错/对 ADMIN_TOKEN 分别 401/403/200", async () => {
+	it("无/错/对机器密钥分别 401/403/200", async () => {
 		const { app } = await makeApp();
 		expect((await app.request("/api/admin/agents")).status).toBe(401);
 		expect((await app.request("/api/admin/agents", { headers: { authorization: "Bearer wrong" } })).status).toBe(403);
@@ -885,7 +885,7 @@ describe("附件挂载语义（B1）", () => {
 		const config = routeTestConfig({
 			KIT_GATEWAY: "mock",
 			KIT_DATA_DIR: dataDir,
-			ADMIN_TOKEN: "t",
+			FIXTURE_MACHINE: "t",
 			KIT_UPLOAD_MAX_BYTES: "8",
 		});
 		const app = createApp(createKitServices(config, await openDatabase(dataDir)));

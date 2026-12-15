@@ -14,8 +14,8 @@ async function makeApp(env: Record<string, string> = {}) {
 	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
-		ADMIN_TOKEN: "admin-token",
-		KIT_ADMIN_TOKENS: "aud-token:auditor",
+		FIXTURE_MACHINE: "admin-token",
+		FIXTURE_MACHINES: "aud-token:auditor",
 		...env,
 	});
 	const services = createKitServices(config, await openDatabase(dataDir));

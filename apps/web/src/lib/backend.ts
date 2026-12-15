@@ -2,11 +2,15 @@ import { KitError, PROTOCOL_VERSION, PROTOCOL_VERSION_HEADER } from "@openagentk
 import { type ClientOperations, createKitClient, type KitClient } from "@openagentkit/sdk/providers/kit";
 import type { RequestClient } from "@openagentkit/sdk/request";
 
-/** 旧服务的密码登录 401 缺少 message_key，沿用两端现有的本地化词条。 */
+/** 只标记密码登录接口明确拒绝的凭据，不把会话失效、企业认证或网关错误当成密码错误。 */
+export class InvalidMemberCredentials extends KitError {}
+
 function mapPasswordLoginError(error: unknown): never {
-	if (!(error instanceof KitError) || error.status !== 401 || error.code !== "unauthorized" || error.messageKey)
-		throw error;
-	throw new KitError(error.code, error.message, {
+	if (!(error instanceof KitError) || error.status !== 401 || error.code !== "unauthorized") throw error;
+	// 旧版 Kit 没有 message_key，仅兼容该接口原有的凭据错误文案。
+	const legacy = !error.messageKey && error.message === "用户名或密码错误";
+	if (!legacy && error.messageKey !== "serverErrors.invalidCredentials") throw error;
+	throw new InvalidMemberCredentials(error.code, error.message, {
 		details: error.details,
 		messageKey: "serverErrors.invalidCredentials",
 		messageParams: error.messageParams,
@@ -44,6 +48,15 @@ export function createExampleClient(request: RequestClient): KitClient {
 			mapResponse: data,
 		},
 		"auth.cancelOidc": { buildRequest: ([input]) => oidcRequest("cancel", input), mapResponse: () => undefined },
+		"auth.register": {
+			buildRequest: ([input]) => ({
+				path: "/api/kit/auth/register",
+				init: { ...body("POST", input), credentials: "include", headers: { ...json, "X-Kit-Session": "cookie" } },
+			}),
+			mapResponse: (response) => {
+				if (response.status !== 204) throw new Error("无法确认注册结果");
+			},
+		},
 		"auth.loginWithCookie": {
 			buildRequest: ([input]) => ({
 				path: "/api/kit/auth/login",
@@ -51,13 +64,25 @@ export function createExampleClient(request: RequestClient): KitClient {
 			}),
 			mapResponse: data,
 		},
+		"auth.updatePassword": {
+			buildRequest: ([input]) => ({
+				path: "/api/kit/auth/password",
+				init: { ...body("POST", input), credentials: "include", headers: { ...json, "X-Kit-Session": "cookie" } },
+			}),
+			mapResponse: data,
+		},
 		"auth.exchangeOidcWithCookie": {
-			buildRequest: ([token]) => ({
+			buildRequest: ([token, , linkSessionId]) => ({
 				path: "/api/kit/auth/oidc/exchange",
 				init: {
 					method: "POST",
 					credentials: "include",
-					headers: { ...headers, Authorization: `Bearer ${token}`, "X-Kit-Session": "cookie" },
+					body: linkSessionId === undefined ? undefined : JSON.stringify({ link_session_id: linkSessionId }),
+					headers: {
+						...(linkSessionId === undefined ? headers : json),
+						Authorization: `Bearer ${token}`,
+						"X-Kit-Session": "cookie",
+					},
 				},
 			}),
 			mapResponse: data,

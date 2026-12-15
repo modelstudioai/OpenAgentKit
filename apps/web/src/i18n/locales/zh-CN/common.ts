@@ -2,6 +2,9 @@
 export default {
 	serverErrors: {
 		invalidCredentials: "用户名或密码错误",
+		usernameTaken: "用户名已被使用，请更换用户名。",
+		enterpriseAlreadyLinked: "Kit 账号或企业身份已有绑定，无法关联。请使用原账号登录或联系管理员。",
+		onboardingUsernameTaken: "用户名已被使用，请更换用户名，或返回选择「关联已有账号」并验证原密码。",
 		cookieSessionUnconfirmed: "浏览器未保存本次登录 Cookie，或会话已切换。请使用同站点地址重新登录。",
 		memberNotBound: "企业账号尚未绑定 Kit 成员，请联系管理员",
 		invalid_request: "请求参数无效",

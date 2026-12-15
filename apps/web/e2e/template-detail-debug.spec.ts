@@ -6,6 +6,7 @@ import {
 	mockAdminIdentityUnavailable,
 	openConsoleNavigation,
 	openTemplateActions,
+	submitConsoleLogin,
 	templateMoreButton,
 } from "./helpers.ts";
 
@@ -56,8 +57,7 @@ async function openList(page: Page, name: string, token = ADMIN_TOKEN) {
 	const url = new URL(process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174/");
 	url.searchParams.set("api", apiBase);
 	await page.goto(url.href);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(token);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, token);
 	await openConsoleNavigation(page);
 	await expect(page.getByRole("button", { name: "模版调试", exact: true })).toHaveCount(0);
 	await page.getByTestId("template-list-tab").click();

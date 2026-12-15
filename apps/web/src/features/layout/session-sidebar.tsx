@@ -13,6 +13,7 @@ import {
 	DownloadIcon,
 	EditIcon,
 	MenuItem,
+	message,
 	PromptDialog,
 	SearchIcon,
 	SessionSidebar as SessionDirectory,
@@ -23,7 +24,6 @@ import {
 	SettingsIcon,
 	Tooltip,
 	WorldIcon,
-	message,
 } from "@openagentpack/kit-chat-ui";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -284,7 +284,15 @@ function SessionRowMenu({
 
 /** 设置菜单条目集（语言/我的用量/部署包/GitHub/退出登录）：rail 齿轮版与页脚 hover 版共用，
  * 条目增减只改这一处。语言为二级菜单，当前语言带选中勾。 */
-function SettingsMenuItems({ onUsage, onLogout }: { onUsage: () => void; onLogout: () => void }) {
+function SettingsMenuItems({
+	onUsage,
+	onLogout,
+	onSecurity,
+}: {
+	onSecurity?: () => void;
+	onUsage: () => void;
+	onLogout: () => void;
+}) {
 	const { t } = useTranslation("layout");
 	const { t: tCommon } = useTranslation("common");
 	const { t: tAuth } = useTranslation("auth");
@@ -322,6 +330,11 @@ function SettingsMenuItems({ onUsage, onLogout }: { onUsage: () => void; onLogou
 			>
 				{t("visitGithub")}
 			</CascadeMenuItem>
+			{onSecurity && (
+				<CascadeMenuItem icon={<SettingsIcon size={16} />} onSelect={onSecurity}>
+					{tAuth("onboarding.security")}
+				</CascadeMenuItem>
+			)}
 			<CascadeMenuItem icon={SETTINGS_LOGOUT_ICON} onSelect={onLogout}>
 				{tAuth("logout")}
 			</CascadeMenuItem>
@@ -331,7 +344,15 @@ function SettingsMenuItems({ onUsage, onLogout }: { onUsage: () => void; onLogou
 
 /** 收起态窄列的设置菜单：齿轮按钮点击展开（窄列不展示用户名，无 hover 锚点）。
  * 弹层贴 footer 行底向上展开，avoidCollisions 关掉 Radix 避让翻面保精确偏移。 */
-function SidebarSettingsMenu({ onUsage, onLogout }: { onUsage: () => void; onLogout: () => void }) {
+function SidebarSettingsMenu({
+	onUsage,
+	onLogout,
+	onSecurity,
+}: {
+	onSecurity?: () => void;
+	onUsage: () => void;
+	onLogout: () => void;
+}) {
 	const { t } = useTranslation("layout");
 	return (
 		<CascadeMenu>
@@ -347,7 +368,7 @@ function SidebarSettingsMenu({ onUsage, onLogout }: { onUsage: () => void; onLog
 				</button>
 			</CascadeMenuTrigger>
 			<CascadeMenuContent side="top" alignOffset={50} sideOffset={-24} avoidCollisions={false} className="w-58">
-				<SettingsMenuItems onUsage={onUsage} onLogout={onLogout} />
+				<SettingsMenuItems onSecurity={onSecurity} onUsage={onUsage} onLogout={onLogout} />
 			</CascadeMenuContent>
 		</CascadeMenu>
 	);
@@ -363,11 +384,13 @@ function SidebarSettingsMenu({ onUsage, onLogout }: { onUsage: () => void; onLog
  * 共用 SettingsMenuItems。 */
 function SidebarUserMenu({
 	onUsage,
+	onSecurity,
 	onLogout,
 	children,
 }: {
 	onUsage: () => void;
 	onLogout: () => void;
+	onSecurity?: () => void;
 	children: ReactNode;
 }) {
 	const [open, setOpen] = useState(false);
@@ -425,7 +448,7 @@ function SidebarUserMenu({
 					scheduleClose();
 				}}
 			>
-				<SettingsMenuItems onUsage={onUsage} onLogout={onLogout} />
+				<SettingsMenuItems onSecurity={onSecurity} onUsage={onUsage} onLogout={onLogout} />
 			</CascadeMenuContent>
 		</CascadeMenu>
 	);
@@ -659,6 +682,7 @@ function SidebarRail({
 	closeSidebar,
 	searchDialog,
 	onOpenSearch,
+	onSecurity,
 	onLogout,
 }: {
 	branding: Branding;
@@ -668,7 +692,7 @@ function SidebarRail({
 	closeSidebar: () => void;
 	searchDialog: ReactNode;
 	onOpenSearch: () => void;
-} & Pick<MemberAccountProps, "onLogout">) {
+} & Pick<MemberAccountProps, "onLogout" | "onSecurity">) {
 	const { t } = useTranslation("layout");
 	const plazaActive = view === "plaza";
 	const go = useCallback(
@@ -724,15 +748,18 @@ function SidebarRail({
 			{searchDialog}
 			<SidebarSettingsMenu
 				onUsage={() => go({ view: "usage" })}
+				onSecurity={onSecurity}
 				onLogout={() => void onLogout().catch(() => undefined)}
 			/>
 		</aside>
 	);
 }
 
-/** 页脚头像首字：与展示名同口径（display_name → 账号名 → 默认用户文案），空白名回退问号。 */
-function userInitialText(member: MemberView | null | undefined, defaultName: string): string {
-	return (member?.display_name || member?.username || defaultName).trim().charAt(0).toUpperCase() || "?";
+function accountLabel(member: MemberView | null | undefined, fallback: string) {
+	const username = member?.has_password ? member.username : undefined;
+	const name = member?.display_name;
+	const displayName = (username || name !== member?.username ? name : undefined) || username || fallback;
+	return { username, displayName, userInitial: displayName.trim().charAt(0).toUpperCase() || "?" };
 }
 
 /** 全局侧栏外壳：品牌 → 新聊天 → 广场 → 会话目录（kit 组件，搜索/分组/最近/错误行）→ 页脚
@@ -750,13 +777,14 @@ export function SessionSidebar({
 	closeSidebar,
 	closeButton,
 	member,
+	onSecurity,
 	onLogout,
 	collapsed = false,
 }: SessionSidebarProps) {
 	const { t } = useTranslation("layout");
 	const { t: tAuth } = useTranslation("auth");
 	const productName = branding.productName.trim() || DEFAULT_BRAND_PRODUCT_NAME;
-	const userInitial = userInitialText(member, tAuth("defaultUser"));
+	const { username, displayName, userInitial } = accountLabel(member, tAuth("defaultUser"));
 	/* tab 栈高亮：新任务点亮 view=new，广场点亮 view=plaza；搜索 tab 只开弹窗，不承载路由。 */
 	const plazaActive = view === "plaza";
 	const go = useCallback(
@@ -869,6 +897,7 @@ export function SessionSidebar({
 				closeSidebar={closeSidebar}
 				searchDialog={searchDialog}
 				onOpenSearch={() => setSearchOpen(true)}
+				onSecurity={onSecurity}
 				onLogout={onLogout}
 			/>
 		);
@@ -959,6 +988,7 @@ export function SessionSidebar({
 				<div className="mt-2 flex h-8 items-center gap-2 px-3.5">
 					<SidebarUserMenu
 						onUsage={() => go({ view: "usage" })}
+						onSecurity={onSecurity}
 						onLogout={() => void onLogout().catch(() => undefined)}
 					>
 						<span
@@ -970,9 +1000,9 @@ export function SessionSidebar({
 						</span>
 						<span
 							className="min-w-0 truncate text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] text-[var(--kit-nav-fg-strong)]"
-							title={member?.username}
+							title={username}
 						>
-							{member?.display_name ?? tAuth("defaultUser")}
+							{displayName}
 						</span>
 					</SidebarUserMenu>
 				</div>

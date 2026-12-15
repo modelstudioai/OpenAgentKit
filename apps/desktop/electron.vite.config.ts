@@ -3,7 +3,10 @@ import { resolveDesktopPublicBaseUrl } from "../../scripts/desktop-release.mjs";
 
 export default defineConfig(({ command }) => {
 	const apiBaseUrl = resolveDesktopPublicBaseUrl(command === "serve" ? "development" : "production");
-	const define = { __KIT_DESKTOP_SERVER_URL__: JSON.stringify(apiBaseUrl) };
+	const define = {
+		__KIT_DESKTOP_SERVER_URL__: JSON.stringify(apiBaseUrl),
+		__KIT_DESKTOP_DEV_API__: JSON.stringify(command === "serve" ? apiBaseUrl : ""),
+	};
 	// 沙箱 preload 只能稳定加载 CJS。包本身是 type:module，所以产物用 .cjs，
 	// 避免 Electron 把 .js 当成 ESM。
 	const cjs = {

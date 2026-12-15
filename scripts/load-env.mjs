@@ -116,6 +116,8 @@ function resolveRepoPaths(root, env, pathApi) {
 	const dataDir = env.KIT_DATA_DIR?.trim();
 	if (!dataDir) env.KIT_DATA_DIR = pathApi.join(root, ".data");
 	else if (!pathApi.isAbsolute(dataDir)) env.KIT_DATA_DIR = pathApi.join(root, dataDir);
+	const webRoot = env.KIT_WEB_ROOT?.trim();
+	if (webRoot && !pathApi.isAbsolute(webRoot)) env.KIT_WEB_ROOT = pathApi.join(root, webRoot);
 	if (env.KIT_EVAL_WORKSPACES) {
 		env.KIT_EVAL_WORKSPACES = env.KIT_EVAL_WORKSPACES.split(",")
 			.map((segment) => segment.trim())
@@ -128,7 +130,7 @@ function resolveRepoPaths(root, env, pathApi) {
 export function assertProductionAdminToken(env) {
 	if (env.ADMIN_TOKEN?.trim() === PLACEHOLDER_ADMIN_TOKEN) {
 		throw new Error(
-			"生产环境不能使用占位管理员令牌 change-me。请在 .env.production 填写正式 ADMIN_TOKEN，或将该项留空以使用平台注入的值。",
+			"生产环境不能使用占位管理员令牌 change-me。请移除 ADMIN_TOKEN，使用管理员 Cookie 或独立的 KIT_MACHINE_TOKENS。",
 		);
 	}
 }

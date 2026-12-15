@@ -25,6 +25,13 @@ const storedActions = new Set([
 	"members.oidc.bind",
 	"members.oidc.unbind",
 	"members.oidc.provision",
+	"members.register",
+	"accounts.initialize",
+	"accounts.reset",
+	"accounts.enable",
+	"accounts.disable",
+	"accounts.password",
+	"accounts.login",
 ]);
 
 @Injectable()

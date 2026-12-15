@@ -8,7 +8,7 @@ import {
 } from "@openagentkit/sdk/protocol";
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation, submitConsoleLogin } from "./helpers.ts";
 import {
 	confirmTemplateAgentSelection,
 	installTemplateAgentDetailFixture,
@@ -290,8 +290,7 @@ async function openTemplate(page: Page, options: Partial<PublishFixture> = {}) {
 	url.searchParams.set("api", apiBase);
 	if (!state.identityAvailable) await mockAdminIdentityUnavailable(page);
 	await page.goto(url.href);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, ADMIN_TOKEN);
 	await openConsoleNavigation(page);
 	await page.getByTestId("template-create-tab").click();
 	await page.getByRole("button", { name: "从零开始创建", exact: true }).click();

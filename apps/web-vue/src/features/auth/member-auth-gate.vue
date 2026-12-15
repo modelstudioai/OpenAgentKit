@@ -2,21 +2,59 @@
 import type { MemberAuthController } from "@openagentkit/sdk/auth";
 import { useMemberAuth } from "@openagentkit/sdk/auth/hooks-vue";
 import { ErrorState } from "@openagentpack/kit-chat-ui-vue";
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { useLocale, useTranslation } from "../../i18n/index.ts";
 import { resolveServerErrorMessage } from "../../i18n/server-error.ts";
+import { InvalidMemberCredentials } from "../../lib/backend.ts";
+import { createLoginActions } from "./browser-session.ts";
+import { linkEnterpriseAccount } from "./desktop-session.ts";
 import MemberLoginForm from "./member-login-form.vue";
 import OidcOnboardingDialog from "./oidc-onboarding-dialog.vue";
 
 const props = defineProps<{ controller: MemberAuthController }>();
 const { t } = useTranslation("auth");
-const { snapshot, login, logout, retry } = useMemberAuth(() => props.controller);
+const { snapshot, logout } = useMemberAuth(() => props.controller);
+const actions = computed(() => createLoginActions(props.controller));
 const locale = useLocale();
 const loginError = computed(() => {
 	// 翻译读取 i18next 当前语言，订阅切换以更新已显示的错误。
 	void locale.value;
 	return resolveServerErrorMessage(snapshot.value.errorDetail) ?? snapshot.value.error;
 });
+const security = ref(false);
+const dismissed = ref<string | null>(null);
+const canLink = computed(
+	() =>
+		props.controller.mode === "oidc" &&
+		snapshot.value.member?.has_password &&
+		snapshot.value.member.oidc_bound === false,
+);
+const available = computed(() => {
+	const { member, status } = snapshot.value;
+	return (
+		status === "signed-in" &&
+		member &&
+		props.controller.passwordLogin &&
+		(props.controller.updatePassword || canLink.value) &&
+		(member.has_password || (member.has_password === false && member.oidc_bound))
+	);
+});
+watch(loginError, (error) => {
+	if (!error) dismissed.value = null;
+});
+watch(available, (value) => {
+	if (!value) security.value = false;
+});
+function showSecurity() {
+	security.value = true;
+}
+async function closeSecurity() {
+	dismissed.value = loginError.value;
+	security.value = false;
+}
+async function link() {
+	await linkEnterpriseAccount(props.controller);
+}
 </script>
 
 <template>
@@ -28,17 +66,36 @@ const loginError = computed(() => {
 			<div v-else :key="snapshot.generation" class="h-full min-h-0">
 				<slot
 					:member="snapshot.member"
-					:on-logout="logout"
+					:on-security="available ? showSecurity : undefined"
+					:on-logout="actions.logout"
 					:client="snapshot.client"
 					:chatProvider="snapshot.chatProvider"
 				/>
+				<OidcOnboardingDialog
+					v-if="security && available && snapshot.member"
+					:member="snapshot.member"
+					:pending="snapshot.pending"
+					:error="loginError !== dismissed ? loginError : null"
+					:on-complete="controller.completeOidcOnboarding"
+					:on-update="controller.updatePassword"
+					:on-link="canLink ? link : undefined"
+					:on-logout="closeSecurity"
+				/>
+				<div
+					v-else-if="snapshot.status === 'signed-in' && loginError && loginError !== dismissed"
+					class="fixed inset-x-4 top-4 z-50 mx-auto flex max-w-md items-center gap-2 rounded-[var(--kit-radius)] bg-[var(--kit-surface)] p-3 shadow-[var(--kit-shadow)]"
+				>
+					<ErrorState :message="loginError" />
+					<button type="button" class="min-h-11 shrink-0 px-2" @click="dismissed = loginError">
+						{{ t("onboarding.close") }}
+					</button>
+				</div>
 			</div>
 		</template>
 		<OidcOnboardingDialog
 			v-else-if="snapshot.status === 'onboarding'"
 			:pending="snapshot.pending"
 			:error="loginError"
-			:on-retry="!snapshot.errorDetail || snapshot.errorDetail.retryable ? retry : undefined"
 			:on-complete="controller.completeOidcOnboarding"
 			:on-logout="logout"
 		/>
@@ -46,9 +103,10 @@ const loginError = computed(() => {
 			v-else
 			:pending="snapshot.pending"
 			:error="loginError"
-			:on-login="controller.passwordLogin ? login : undefined"
-			:on-oidc-login="controller.mode === 'oidc' ? controller.loginWithOidc : undefined"
-			:on-retry="retry"
+			:invalid-credentials="snapshot.errorDetail instanceof InvalidMemberCredentials"
+			:on-register="controller.register"
+			:on-login="controller.passwordLogin ? actions.login : undefined"
+			:on-oidc-login="controller.mode === 'oidc' ? actions.loginWithOidc : undefined"
 		/>
 	</template>
 </template>

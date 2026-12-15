@@ -64,7 +64,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 // 已有用例覆盖「宿主拒绝保存 → 浏览器实际下载」，这里补齐另一半：宿主接管后不得再触碰浏览器能力。
-test("桌面壳接管：附件走注入 pickFiles 并透传 accept，不弹系统文件选择器", async ({ page }, info) => {
+test("桌面壳接管：附件走注入 pickFiles 并支持多选，不弹系统文件选择器", async ({ page }, info) => {
 	await page.addInitScript(installBridge);
 	let chooserOpened = false;
 	page.on("filechooser", () => (chooserOpened = true));
@@ -72,23 +72,23 @@ test("桌面壳接管：附件走注入 pickFiles 并透传 accept，不弹系�
 	await page.goto(webUrlOf(info));
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 
-	const attach = page.getByRole("button", { name: "添加附件" });
+	const attach = page.getByRole("button", { name: "添加", exact: true });
 	await attach.click();
-	await page.getByRole("menuitem", { name: "上传文件", exact: true }).click();
 	const uploaded = page.waitForResponse(
 		(response) => new URL(response.url()).pathname === "/api/kit/files" && response.request().method() === "POST",
 	);
+	await page.getByRole("menuitem", { name: "添加文件", exact: true }).click();
 	await expect(page.getByText("desktop-pick-1.txt").first()).toBeVisible({ timeout: 10_000 });
 	expect((await uploaded).ok()).toBe(true);
 
-	// 图片入口的 accept 必须原样交给壳：壳据此过滤文件对话框，丢了就会让用户选到不合法的类型。
+	// 合并后的文件入口支持连续选取文件。
 	await attach.click();
-	await page.getByRole("menuitem", { name: "上传图片", exact: true }).click();
+	await page.getByRole("menuitem", { name: "添加文件", exact: true }).click();
 	await expect(page.getByText("desktop-pick-2.txt").first()).toBeVisible({ timeout: 10_000 });
 
 	expect(await hostCalls(page)).toEqual([
 		{ capability: "pickFiles", multiple: true, accept: null },
-		{ capability: "pickFiles", multiple: true, accept: "image/*" },
+		{ capability: "pickFiles", multiple: true, accept: null },
 	]);
 	expect(chooserOpened).toBe(false);
 });

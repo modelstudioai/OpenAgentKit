@@ -356,7 +356,6 @@ export class GroupService {
 				"username",
 				"display_name",
 				"email",
-				"auth_type",
 				"status",
 				"created_at",
 				"updated_at",

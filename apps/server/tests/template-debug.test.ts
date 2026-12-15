@@ -28,8 +28,8 @@ async function setup() {
 	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
-		ADMIN_TOKEN: "template-admin",
-		KIT_ADMIN_TOKENS: "other-admin:admin,retired:auditor",
+		FIXTURE_MACHINE: "template-admin",
+		FIXTURE_MACHINES: "other-admin:admin,retired:auditor",
 		KIT_RATE_LIMIT_RPS: "0",
 	});
 	const db = await openDatabase(dataDir);

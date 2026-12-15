@@ -2,7 +2,7 @@ import { PLAZA_CATEGORY_LABELS, type PlazaCategory, type TemplateView } from "@o
 import type { APIRequestContext, Page } from "@playwright/test";
 import { selectConsoleOption, selectedConsoleOption } from "./console-select-helpers.ts";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, openConsoleNavigation, submitConsoleLogin } from "./helpers.ts";
 import { openTemplateSaveDialog } from "./template-publish-helpers.ts";
 
 const apiBase = process.env.KIT_E2E_API_URL ?? "http://localhost:8787";
@@ -42,8 +42,7 @@ async function openList(page: Page, prefix: string) {
 	const url = new URL(process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174/");
 	url.searchParams.set("api", apiBase);
 	await page.goto(url.href);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, ADMIN_TOKEN);
 	await openConsoleNavigation(page);
 	await page.getByTestId("template-list-tab").click();
 	const searched = page.waitForResponse((response) => {
