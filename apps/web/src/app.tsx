@@ -36,7 +36,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { MemberAuthGate, type MemberExperienceProps } from "./features/auth/member-auth-gate.tsx";
-import { AsidePanelSections } from "./features/chat/aside-panel.tsx";
+import { AsidePanelSections, AsidePanelSkeleton } from "./features/chat/aside-panel.tsx";
 import { stagedAttachmentItems } from "./features/chat/attachment-items.ts";
 import { ExperienceSender } from "./features/chat/experience-sender.tsx";
 import { HtmlPreviewSlot } from "./features/chat/html-preview-panel.tsx";
@@ -523,7 +523,13 @@ function ChatView({
 		onConsumePendingFirstMessage();
 		void sendDraft(pending.text, pending.skills);
 	}, [pendingFirstMessage, onConsumePendingFirstMessage, agentSlug, sessionId, agent, sendDraft]);
-	const { preview, artifacts, open, download } = useConversationArtifacts({
+	const {
+		preview,
+		artifacts,
+		loading: artifactsLoading,
+		open,
+		download,
+	} = useConversationArtifacts({
 		client,
 		sessionId: readableSessionId,
 		running: chat.turnRunning,
@@ -540,6 +546,9 @@ function ChatView({
 		[download, pushSendError, t],
 	);
 
+	/** 切会话窗口：会话详情未回（readableSessionId 为空）时面板走整体骨架；
+	 * 详情已回、产物仍在拉时只让「产物」分区占位。面板壳始终挂载，不收起再展开。 */
+	const asideLoading = sessionId !== null && !readableSessionId;
 	/** 资源面板：桌面为内容区容器内的圆角卡片右列（Layout 提供卡片壳与右上常驻开关，标题行
 	 * 不注入关闭按钮），移动端保留全屏覆盖层标题行。卡内间距（内边距 16、标题行 32/16-500、
 	 * 分区 12/8、分区间 gap 12 + 9px 虚线、行高 36/6-12）统一由 AsidePanel 家族提供，业务侧
@@ -550,13 +559,16 @@ function ChatView({
 	 * skills/MCP 需数据面支持（另行立项），不先上占位。 */
 	const renderAsidePanel = ({ closeButton }: { closeButton: ReactNode }) => (
 		<AsidePanel title={t("header.asideTrigger")} closeButton={closeButton}>
-			{agent ? (
+			{asideLoading ? (
+				<AsidePanelSkeleton />
+			) : agent ? (
 				<AsidePanelSections
 					agent={agent}
 					resources={resources}
 					memories={memories}
 					multiAgent={chat.multiAgent}
 					artifacts={artifacts}
+					artifactsLoading={artifactsLoading}
 					onArtifactOpen={(fileId, contentType) => void openArtifact(fileId, contentType)}
 					onArtifactDownload={(fileId) => void downloadArtifact(fileId)}
 				/>
@@ -595,9 +607,16 @@ function ChatView({
 				shellProps,
 				revoked ? t("access.unavailable") : (detailError ?? t("access.unavailable")),
 			);
-		// 权限详情未回：先出会话骨架（与历史回放同形），不再闪整页「加载中」。
+		// 权限详情未回：先出会话骨架（与历史回放同形），不再闪整页「加载中」；
+		// 资源面板照常挂载（内容走骨架），切会话时右侧不收起再展开。
 		return (
-			<ExperienceLayout {...shellProps}>
+			<ExperienceLayout
+				{...shellProps}
+				aside={renderAsidePanel}
+				asideOpen={asideOpen}
+				asideLabel={t("header.asideLabel")}
+				onAsideOpenChange={setAsideOpen}
+			>
 				<ChatAreaSkeleton />
 			</ExperienceLayout>
 		);

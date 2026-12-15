@@ -69,6 +69,7 @@ export default {
 		hint: "选择下面任一示例，或直接输入你的问题",
 	},
 	aside: {
+		loading: "正在加载资源…",
 		agentInfo: "Agent 信息",
 		artifacts: "产物",
 		artifactsEmpty: "发送消息后，生成的文件与图表会出现在这里",
