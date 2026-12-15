@@ -17,6 +17,7 @@ import { SessionIndexService } from "../src/service/shared/session/session-index
 import { SessionService } from "../src/service/shared/session/sessions.ts";
 import { KIT_SERVICES } from "../src/utils/injection-tokens.ts";
 import { testConfig } from "./helpers/config.ts";
+import { loginHeaders, readLogin, testHeaders } from "./helpers/cookie.ts";
 import { connectSessionStream, verifySse } from "./helpers/session-http.ts";
 
 it("默认要求 Realm 配置，显式关闭时可仅用 Kit 密码登录，禁止匿名模式", async () => {
@@ -43,7 +44,7 @@ it("默认要求 Realm 配置，显式关闭时可仅用 Kit 密码登录，禁�
 		}
 		expect(loadConfig({ ...env, KIT_SSO_ENABLED: "true", KIT_KEYCLOAK_ENABLED: "false" }).authMode).toBe("oidc");
 		const config = loadConfig(env);
-		for (const override of [{ authMode: "anonymous" }, { authMode: "member" }, { passwordLogin: false }]) {
+		for (const override of [{ authMode: "anonymous" }, { authMode: "member" }, { passwordLogin: "false" }]) {
 			const invalidConfig = { ...config, ...override } as unknown as typeof config;
 			await expect(createApp(invalidConfig)).rejects.toThrow("员工端登录模式与认证配置不一致");
 		}
@@ -71,7 +72,7 @@ it("生产入口关闭企业登录时拒绝仅配置已停用的管理员令牌"
 		});
 		expect(result.error).toBeUndefined();
 		expect(result.status).toBe(1);
-		expect(result.stderr).toContain("生产环境关闭企业登录时必须配置有效的管理员令牌");
+		expect(result.stderr).toContain("静态管理员令牌已停用");
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
@@ -140,8 +141,9 @@ it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块�
 			const expected = Object.entries(baseline.paths).flatMap(([path, methods]) =>
 				Object.keys(methods).map((method) => `${method} ${path.replaceAll(/\{([^}]+)\}/g, ":$1")}`),
 			);
-			expect(Object.keys(baseline.paths)).toHaveLength(145);
-			expect(expected).toHaveLength(178);
+			expect(Object.keys(baseline.paths)).toHaveLength(149);
+			expect(expected).toHaveLength(182);
+			expect(expected).toContain("post /api/kit/auth/register");
 			expect(expected.filter((operation) => !active.has(operation))).toEqual([]);
 			const contracts = controllerContracts(routeControllers);
 			expect(contracts).toHaveLength(expected.length);
@@ -150,23 +152,28 @@ it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块�
 			}
 
 			const credentials = { username: "nest-runtime", password: `Kit1!${randomBytes(18).toString("base64url")}` };
-			await services.members.create(
-				{ ...credentials, display_name: "Nest runtime", auth_type: "local", password_mode: "custom" },
-				"test",
-			);
-			const primary = await services.memberAuth.login(credentials);
-			const observer = await services.memberAuth.login(credentials);
+			await services.members.create({ ...credentials, display_name: "Nest runtime", password_mode: "custom" }, "test");
+			const login = async () =>
+				readLogin(
+					await fetch(`${origin}/api/kit/auth/login`, {
+						method: "POST",
+						headers: { ...loginHeaders, "content-type": "application/json" },
+						body: JSON.stringify(credentials),
+					}),
+				);
+			const primary = await login();
+			const observer = await login();
 			const member = await fetch(`${origin}/api/admin/members`, {
-				headers: { authorization: `Bearer ${primary.sessionToken}` },
+				headers: { authorization: `Bearer ${primary.credential}` },
 			});
 			expect(member.status).toBe(403);
 			expect(await member.json()).toMatchObject({ error: { code: "forbidden" } });
 			const session = await services.sessions.create({
-				subjectId: primary.view.member.member_id,
+				subjectId: primary.member.member_id,
 				agentSlug: "assistant",
 				remoteAgentId: "agent_mock_assistant",
 			});
-			await verifySse(services, origin, session.session_id, primary.sessionToken, observer.sessionToken);
+			await verifySse(services, origin, session.session_id, primary.credential, observer.credential);
 
 			const form = new FormData();
 			form.set("file", new File([new Uint8Array(8192)], "test.dat"));
@@ -176,7 +183,7 @@ it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块�
 				body: payload.body,
 				duplex: "half",
 				headers: {
-					authorization: `Bearer ${observer.sessionToken}`,
+					...testHeaders(observer.credential),
 					"content-type": payload.headers.get("content-type")!,
 				},
 			});
@@ -185,7 +192,7 @@ it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块�
 
 			const stream = await connectSessionStream(
 				new URL(`/api/kit/sessions/${session.session_id}/stream`, origin),
-				observer.sessionToken,
+				observer.credential,
 			);
 			try {
 				expect((await stream.next())?.event).toBe("ready");

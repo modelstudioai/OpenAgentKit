@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { initialRows, migrationIds } from "./baseline.ts";
+import { guardCleanup } from "./cleanup-guard.ts";
 import { currentTables, entityTableSteps } from "./entity-tables.ts";
 import type { MigrationProgram, Schema } from "./metadata/model.ts";
 import { sqliteTableDifference } from "./metadata/sqlite-model.ts";
@@ -63,6 +64,7 @@ export async function migrateSqliteSchema(db: DatabaseSync, selected?: Migration
 			.all()
 			.map((row) => String(row.id)),
 	);
+	guardCleanup(applied);
 	const known = new Set([...migrationIds, ...(selected?.upgrades.map(({ id }) => id) ?? [])]);
 	const { applied: normalized } = normalizeLoginHistory(applied, known);
 	for (const id of normalized) {

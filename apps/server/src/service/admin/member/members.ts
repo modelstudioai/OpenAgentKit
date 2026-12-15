@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from "node:crypto";
+import { randomInt } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import {
 	type CreateMemberRequest,
@@ -9,7 +9,6 @@ import {
 	MembersQuerySchema,
 } from "@openagentkit/sdk/protocol";
 import type { ServerConfig } from "../../../config.ts";
-import { KitMembersEntity } from "../../../entity/tables/kit-members.entity.ts";
 import { StoreDatabase } from "../../../store/database.ts";
 import { KIT_CONFIG } from "../../../utils/injection-tokens.ts";
 import { hashPassword } from "../../../utils/passwords.ts";
@@ -89,24 +88,8 @@ export class MemberService {
 		if (value.oidc_binding && !this.config.oidc) throw new KitError("invalid_request", "当前部署未配置 Keycloak");
 		const password = value.password_mode === "auto" ? generatePassword(value.username) : value.password;
 		const passwordHash = await hashPassword(password);
-		const now = new Date().toISOString();
-		const member = {
-			member_id: `member_${randomUUID()}`,
-			username: value.username,
-			display_name: value.display_name,
-			...(value.email ? { email: value.email } : {}),
-			auth_type: "local" as const,
-			status: "active" as const,
-			created_at: now,
-			updated_at: now,
-		};
 		return await this.db.transaction(async () => {
-			const inserted = await this.db.insertEntityIfAbsent(
-				KitMembersEntity,
-				{ ...member, type: "member", email: member.email ?? null, password_hash: passwordHash },
-				["type", "username"],
-			);
-			if (!inserted) throw new KitError("conflict", "用户名已存在，请使用其他用户名");
+			const member = await this.directory.createLocal(value, passwordHash);
 			await this.audit.append({ subject, action: "members.create", target: member.member_id });
 			const result: CreateMemberResponse["data"] = { member };
 			if (value.oidc_binding)

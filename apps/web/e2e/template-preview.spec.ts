@@ -1,7 +1,7 @@
 import type { TemplateView } from "@openagentkit/sdk/protocol";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, openConsoleNavigation, submitConsoleLogin } from "./helpers.ts";
 import { confirmTemplateAgentSelection, openTemplateAgentPicker } from "./template-agent-selection-helpers.ts";
 import { selectInlineEnvironment } from "./template-inline-helpers.ts";
 
@@ -37,8 +37,7 @@ test("模版预览：窄屏自动创建、返回保留、展示变更复用、�
 		const url = new URL(process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174/");
 		url.searchParams.set("api", apiBase);
 		await page.goto(url.href);
-		await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-		await page.getByRole("button", { name: "进入", exact: true }).click();
+		await submitConsoleLogin(page, ADMIN_TOKEN);
 		await openConsoleNavigation(page);
 		await page.getByTestId("template-create-tab").click();
 		await page.getByRole("button", { name: "从零开始创建", exact: true }).click();

@@ -19,7 +19,7 @@ it("目录环境持久化并用于后续体验会话；省略保留，null 清�
 		const config = routeTestConfig({
 			KIT_GATEWAY: "mock",
 			KIT_DATA_DIR: dataDir,
-			ADMIN_TOKEN: "admin-token",
+			FIXTURE_MACHINE: "admin-token",
 		});
 		const services = createKitServices(config, db);
 		const app = createApp(services);

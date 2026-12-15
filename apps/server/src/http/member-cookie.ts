@@ -20,7 +20,7 @@ export function sessionTransport(request: KitRequest) {
 export function requireOidcCookieOrigin(request: KitRequest) {
 	const origin = request.header("origin");
 	if (!origin || sessionTransport(request) !== "cookie" || request.header("authorization") !== undefined)
-		throw new KitError("forbidden", "机密客户端登录需要来自网页的 Cookie 请求");
+		throw new KitError("forbidden", "登录需要来自可信网页的 Cookie 请求");
 	return origin;
 }
 

@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, openConsoleNavigation, submitConsoleLogin } from "./helpers.ts";
 
 // 可在隔离端口运行；核心流程始终使用真实 Kit Server 路由与临时 SQLite。
 const consoleUrl = process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174/";
@@ -23,8 +23,7 @@ function isMembersResponse(response: Response, method: "GET" | "POST"): boolean 
 
 async function openMembers(page: Page): Promise<void> {
 	await page.goto(consoleUrl);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, ADMIN_TOKEN);
 	await openConsoleNavigation(page);
 	const listed = page.waitForResponse((response) => isMembersResponse(response, "GET"));
 	await page.getByTestId("members-tab").click();

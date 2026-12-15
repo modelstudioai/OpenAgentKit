@@ -1,7 +1,7 @@
 import { PROTOCOL_VERSION } from "@openagentkit/sdk/protocol";
 import type { Locator, Page, Request, Route } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, openConsoleNavigation, submitConsoleLogin } from "./helpers.ts";
 import { confirmTemplateAgentSelection, openTemplateAgentPicker } from "./template-agent-selection-helpers.ts";
 import { selectInlineEnvironment } from "./template-inline-helpers.ts";
 
@@ -133,8 +133,7 @@ async function openCreateTemplate(
 	const url = new URL(process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174/");
 	url.searchParams.set("api", apiBase);
 	await page.goto(url.href);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-	await page.getByRole("button", { name: /^进\s*入$/ }).click();
+	await submitConsoleLogin(page, ADMIN_TOKEN);
 	await openConsoleNavigation(page);
 	await page.getByTestId("template-create-tab").click();
 	await expect(page.getByRole("heading", { name: "创建智能体", exact: true })).toBeVisible();

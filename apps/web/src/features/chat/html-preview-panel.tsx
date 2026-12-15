@@ -166,7 +166,10 @@ export function HtmlPreviewPanel({
 					>
 						{/* 胶囊滑块 tab：滑块位移/宽度走冻结动效 token；激活态才渲染文字标签（稿 1081-62917）。
 						 * 阴影对齐稿 .toggleIndicator：0 1px 2px 6%（--kit-shadow 是抽屉档位，过重）。 */}
-						<div ref={tabsRef} className="relative inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--kit-fill-faint)] p-0.5">
+						<div
+							ref={tabsRef}
+							className="relative inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--kit-fill-faint)] p-0.5"
+						>
 							<span
 								aria-hidden="true"
 								className="absolute top-0.5 bottom-0.5 left-0 z-0 rounded-full bg-[var(--kit-bg)] shadow-[0_1px_2px_rgb(0_0_0/0.06)] transition-[left,width] duration-[var(--kit-duration-base)] ease-[var(--kit-ease-out)] motion-reduce:transition-none"
@@ -192,7 +195,9 @@ export function HtmlPreviewPanel({
 								className={tabClass(mode === "code")}
 							>
 								<CodeIcon size={16} />
-								{mode === "code" && <span className="whitespace-nowrap @max-[360px]:hidden">{t("htmlPreview.code")}</span>}
+								{mode === "code" && (
+									<span className="whitespace-nowrap @max-[360px]:hidden">{t("htmlPreview.code")}</span>
+								)}
 							</button>
 						</div>
 						<div className="flex items-center gap-2">

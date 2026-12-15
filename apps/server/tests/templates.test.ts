@@ -32,8 +32,8 @@ async function setup() {
 	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
-		ADMIN_TOKEN: "template-admin",
-		KIT_ADMIN_TOKENS: "retired:auditor",
+		FIXTURE_MACHINE: "template-admin",
+		FIXTURE_MACHINES: "retired:auditor",
 		KIT_RATE_LIMIT_RPS: "0",
 	});
 	async function reopen() {
@@ -122,7 +122,7 @@ describe("已保存模版目录", () => {
 			target: template.template_id,
 			detail: JSON.stringify({ name: template.name, version: template.version }),
 		});
-		expect(audit[0]?.subject).toMatch(/^admin:admin:[0-9a-f]{8}$/);
+		expect(audit[0]?.subject).toMatch(/^admin:svc:[0-9a-f]{64}$/);
 	});
 
 	// 保护重名并发与列表分页：不会覆盖已存配置，搜索按字面量，游标不能跨查询复用。

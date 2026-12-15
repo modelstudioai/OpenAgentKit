@@ -18,11 +18,19 @@ import {
 	resolveDesktopPublicBaseUrl,
 } from "./desktop-release.mjs";
 
-test("公开地址只接受不带凭据的 http(s)", () => {
+test("生产必须固定员工 HTTPS 站点，禁止凭据、查询参数和空片段", () => {
 	assert.equal(assertPublicBaseUrl("https://kit.example.com/"), "https://kit.example.com");
-	assert.equal(assertPublicBaseUrl("http://127.0.0.1:8787/prefix/"), "http://127.0.0.1:8787/prefix");
+	assert.equal(assertPublicBaseUrl("https://kit.example.com/prefix/"), "https://kit.example.com/prefix");
+	for (const bad of [
+		"http://127.0.0.1:8787",
+		"ftp://kit.example.com",
+		"https://kit.example.com?",
+		"https://kit.example.com/#",
+		"https:kit.example.com",
+		"https://@kit.example.com",
+	])
+		assert.throws(() => assertPublicBaseUrl(bad), /KIT_DESKTOP_SERVER_URL/);
 	assert.throws(() => assertPublicBaseUrl(""), /不能为空/);
-	assert.throws(() => assertPublicBaseUrl("ftp://kit.example.com"), /http 或 https/);
 	assert.throws(() => assertPublicBaseUrl("https://user:secret@kit.example.com"), /账号或密码/);
 	assert.throws(() => assertPublicBaseUrl("https://kit.example.com/path?api=1"), /查询参数/);
 	assert.throws(() => assertPublicBaseUrl("/relative"), /绝对 URL/);
@@ -66,6 +74,10 @@ test("安装包文件名覆盖 Windows exe 和两份 Mac dmg", () => {
 	assert.match(yml, /\$\{productName\}-\$\{version\}-win-\$\{arch\}\.\$\{ext\}/);
 	assert.match(yml, /^ {2}identity: null$/m);
 	assert.doesNotMatch(yml, /^linux:/m);
+	assert.doesNotMatch(yml, /web\/dist|extraResources/);
+	const workflow = readFileSync(new URL("../.github/workflows/publish.yml", import.meta.url), "utf8");
+	assert.doesNotMatch(workflow, /web-dist|needs\.web|apps\/web\/dist/);
+	assert.match(workflow, /apps\/desktop\/out/);
 	assert.match(yml, /^ {2}title: OpenAgentKit$/m);
 	assert.match(yml, /^icon: assets\/icon\.png$/m);
 	assert.match(yml, /background: assets\/dmg-background\.png/);
@@ -131,7 +143,7 @@ test("正式版 tag 只在指向同一完整提交时复用", () => {
 	assert.throws(() => decideStableTag(head, "abc"), /完整 SHA/);
 });
 
-test("开发读仓库根 .env.development，地址为空时连本机 8787", () => {
+test("开发读仓库根 .env.development，地址为空时使用同源 Vite 代理", () => {
 	const root = mkdtempSync(join(tmpdir(), "kit-desktop-dev-env-"));
 	writeFileSync(
 		join(root, ".env.development"),
@@ -140,11 +152,11 @@ test("开发读仓库根 .env.development，地址为空时连本机 8787", () =
 	writeFileSync(join(root, ".env.production"), "KIT_DESKTOP_SERVER_URL=https://prod.example.com\n");
 	assert.equal(
 		resolveDesktopPublicBaseUrl("development", { KIT_DESKTOP_SERVER_URL: "https://shell.example.com" }, root),
-		"http://127.0.0.1:8787",
+		"",
 	);
 	writeFileSync(join(root, ".env.development"), "KIT_DESKTOP_SERVER_URL=http://127.0.0.1:8787/kit/\n");
 	assert.equal(resolveDesktopPublicBaseUrl("development", {}, root), "http://127.0.0.1:8787/kit");
-	assert.equal(resolveDesktopPublicBaseUrl("development", {}, join(root, "missing")), "http://127.0.0.1:8787");
+	assert.equal(resolveDesktopPublicBaseUrl("development", {}, join(root, "missing")), "");
 	writeFileSync(join(root, ".env.development"), "KIT_DESKTOP_SERVER_URL=http://127.0.0.1:8787/kit?x=1\n");
 	assert.throws(() => resolveDesktopPublicBaseUrl("development", {}, root), /查询参数/);
 	rmSync(root, { recursive: true, force: true });
@@ -157,12 +169,12 @@ test("打安装包只读仓库根 .env.production，文件存在时不用环境�
 	const shell = { KIT_DESKTOP_SERVER_URL: "https://other.example.com" };
 	assert.equal(resolveDesktopPublicBaseUrl("production", shell, root), "https://kit.example.com");
 	writeFileSync(join(root, ".env.production"), "KIT_PUBLIC_BASE_URL=https://public.example.com\n");
-	assert.equal(resolveDesktopPublicBaseUrl("production", shell, root), "http://127.0.0.1:8787");
+	assert.throws(() => resolveDesktopPublicBaseUrl("production", shell, root), /不能为空/);
 	writeFileSync(join(root, ".env.production"), "ADMIN_TOKEN=secret\n");
-	assert.equal(resolveDesktopPublicBaseUrl("production", shell, root), "http://127.0.0.1:8787");
+	assert.throws(() => resolveDesktopPublicBaseUrl("production", shell, root), /不能为空/);
 	rmSync(join(root, ".env.production"));
 	assert.equal(resolveDesktopPublicBaseUrl("production", shell, root), "https://other.example.com");
-	assert.equal(resolveDesktopPublicBaseUrl("production", {}, root), "http://127.0.0.1:8787");
+	assert.throws(() => resolveDesktopPublicBaseUrl("production", {}, root), /不能为空/);
 	rmSync(root, { recursive: true, force: true });
 });
 

@@ -33,8 +33,8 @@ async function setup() {
 	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
-		ADMIN_TOKEN: "template-admin",
-		KIT_ADMIN_TOKENS: "other-admin:admin",
+		FIXTURE_MACHINE: "template-admin",
+		FIXTURE_MACHINES: "other-admin:admin",
 		KIT_RATE_LIMIT_RPS: "0",
 	});
 	const services = createKitServices(config, db);
@@ -118,7 +118,7 @@ describe("模版删除", () => {
 		expect((await services.templates.list({ limit: 10 })).data).toEqual([]);
 		expect(remote).not.toHaveBeenCalled();
 		expect((await services.audit.list()).find((row) => row.action === "templates.delete")).toMatchObject({
-			subject: expect.stringMatching(/^admin:admin:[0-9a-f]{8}$/),
+			subject: expect.stringMatching(/^admin:svc:[0-9a-f]{64}$/),
 			target: template.template_id,
 			detail: JSON.stringify({ name: template.name }),
 		});

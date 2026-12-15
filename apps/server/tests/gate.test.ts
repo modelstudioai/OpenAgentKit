@@ -10,7 +10,7 @@ function gate() {
 	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: mkdtempSync(join(tmpdir(), "kit-gate-")),
-		ADMIN_TOKEN: "x",
+		FIXTURE_MACHINE: "x",
 	});
 	return new ConfirmGate(config);
 }
@@ -34,7 +34,7 @@ describe("确认令牌闸门", () => {
 			g.consume({ planId: "p1", action: "project.apply", subject: "admin", token: "" }),
 		).rejects.toBeInstanceOf(KitError);
 		await expect(
-			g.consume({ planId: "p1", action: "project.apply", subject: "admin", token: confirmToken.split(".")[0] + ".!" }),
+			g.consume({ planId: "p1", action: "project.apply", subject: "admin", token: `${confirmToken.split(".")[0]}.!` }),
 		).rejects.toMatchObject({ code: "confirmation_required" });
 		await expect(
 			g.consume({ planId: "p1", action: "project.destroy", subject: "admin", token: confirmToken }),

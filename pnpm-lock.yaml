@@ -83,6 +83,9 @@ importers:
       i18next:
         specifier: ^27.1.5
         version: 27.2.2(typescript@5.9.3)
+      keycloak-js:
+        specifier: 26.2.5
+        version: 26.2.5
       react:
         specifier: ^19.3.0
         version: 19.3.0

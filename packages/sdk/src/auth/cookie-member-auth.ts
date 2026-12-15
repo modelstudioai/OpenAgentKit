@@ -8,6 +8,9 @@ import {
 	type MemberAuthView,
 	type MemberLoginRequest,
 	type MemberOidcOnboardingRequest,
+	type MemberOidcProfile,
+	MemberOidcProfileSchema,
+	type MemberPasswordUpdateRequest,
 } from "../protocol/index.ts";
 import type { ChatProvider } from "../providers/contract.ts";
 import { createKitClient, type KitClient } from "../providers/kit/client.ts";
@@ -20,12 +23,17 @@ import type {
 	MemberOidcSession,
 	StoredMemberSession,
 } from "./member-auth.ts";
+import { authSignal, onboardingProfile, passwordError, publicPending } from "./onboarding.ts";
 
 /** 由浏览器宿主提供前台交互和跨标签通知。SDK core 不创建 DOM 监听或访问存储。 */
 export interface CookieMemberAuthOptions {
 	baseUrl: string;
 	mode: "member" | "anonymous" | "oidc";
 	passwordLogin: boolean;
+	registration?: boolean;
+	linkSessionId?: string;
+	/** 默认恢复已有 Cookie。宿主有未确认的登录事务时，仅接受显式登录或授权回调。 */
+	restoreExistingCookie?: boolean;
 	oidc?: MemberOidcSession;
 	confidentialOidc?: ConfidentialOidcBrowser;
 	fetchImpl?: typeof fetch;
@@ -74,7 +82,16 @@ function required<T>(operation: T | undefined): T {
 }
 
 /** 每个业务客户端固定一个公开会话 ID。Cookie 由浏览器管理，旧客户端无法借用新身份。 */
-export function createCookieMemberAuthController(options: CookieMemberAuthOptions): MemberAuthController {
+export function createCookieMemberAuthController(options: CookieMemberAuthOptions): MemberAuthController & {
+	adoptOnboarding(pending: {
+		previousSessionId?: string;
+		state: string;
+		expires_at: string;
+		profile?: MemberOidcProfile;
+	}): Promise<void>;
+	updatePassword(input: MemberPasswordUpdateRequest): Promise<void>;
+	restoreCookieSession(sessionId: string, confirm: (view: CookieMemberAuthView) => Promise<boolean>): Promise<void>;
+} {
 	const fetchImpl = options.fetchImpl ?? globalThis.fetch;
 	const listeners = new Set<() => void>();
 	let snapshot: MemberAuthSnapshot = {
@@ -101,13 +118,16 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 	let lastActivity = -Infinity;
 	let activityPending = false;
 	let syncAgain = false;
+	let linkSessionId = options.linkSessionId;
+	let linkMemberId: string | undefined;
 	let beforeExchangeId: string | undefined;
-	let requireLogin = false;
+	let requireLogin = options.restoreExistingCookie === false || linkSessionId !== undefined;
 	let memberEndpoint: "unknown" | "available" | "missing" = "unknown";
 
 	function publish(patch: Partial<MemberAuthSnapshot>) {
 		if (lifetime.signal.aborted) return;
 		snapshot = { ...snapshot, ...patch };
+		if (snapshot.status !== "onboarding") delete snapshot.onboarding;
 		for (const listener of listeners) listener();
 	}
 	function discardIdentity() {
@@ -118,9 +138,16 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 		lastActivity = -Infinity;
 		activityPending = false;
 	}
-	function detach(status: MemberAuthSnapshot["status"]) {
+	function detach(status: MemberAuthSnapshot["status"], onboarding?: MemberAuthSnapshot["onboarding"]) {
 		discardIdentity();
-		publish({ status, member: null, client: null, chatProvider: null, generation: snapshot.generation + 1 });
+		publish({
+			status,
+			onboarding,
+			member: null,
+			client: null,
+			chatProvider: null,
+			generation: snapshot.generation + 1,
+		});
 	}
 	function report(error: unknown) {
 		publish({
@@ -209,6 +236,7 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 			);
 	}
 	function signedOut() {
+		if (linkSessionId !== undefined) return;
 		if (options.mode === "anonymous") install(undefined);
 		else detach("signed-out");
 	}
@@ -254,7 +282,7 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 		}
 		const turn = ++revision;
 		try {
-			const view = await publicAuth.me(lifetime.signal);
+			const view = await publicAuth.me(authSignal(lifetime.signal));
 			if (turn === revision) syncView(view);
 		} catch (error) {
 			if (turn === revision) syncFailure(error);
@@ -292,7 +320,9 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 	}
 	async function readSessionId() {
 		try {
-			return (await publicAuth.me(lifetime.signal)).session_id;
+			const current = await publicAuth.me(authSignal(lifetime.signal));
+			if (linkSessionId !== undefined) linkMemberId = current.member?.member_id;
+			return current.session_id;
 		} catch (error) {
 			if (!unauthenticated(error)) throw error;
 			return undefined;
@@ -301,9 +331,18 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 	async function accept(issued: CookieMemberAuthView) {
 		// 验证浏览器实际保存了本次签发的 Cookie；第三方 Cookie 被拦或并行换号均不能借用另一会话。
 		const expected = sessionView(issued);
+		if (
+			linkSessionId !== undefined &&
+			(expected.member.member_id !== linkMemberId ||
+				expected.session_id === linkSessionId ||
+				!expected.member.oidc_bound)
+		) {
+			requireLogin = true;
+			throw new KitError("unauthorized", "企业关联后的会话不匹配");
+		}
 		let view: CookieMemberAuthView;
 		try {
-			view = sessionView(await makeClient(connection(expected.session_id)).auth.me(lifetime.signal));
+			view = sessionView(await makeClient(connection(expected.session_id)).auth.me(authSignal(lifetime.signal)));
 			if (view.session_id !== expected.session_id || view.member.member_id !== expected.member.member_id)
 				throw new KitError("unauthorized", "Kit 会话已更换");
 		} catch (error) {
@@ -314,6 +353,7 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 			});
 		}
 		forgetOidc();
+		linkSessionId = undefined;
 		requireLogin = false;
 		memberEndpoint = "available";
 		install(view);
@@ -322,7 +362,7 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 	async function recoverIssue(error: unknown, matches: (view: CookieMemberAuthView) => boolean) {
 		// 写入可能已完成：仅查询当前 Cookie，绝不自动重放登录或兑换。
 		try {
-			const view = sessionView(await publicAuth.me(lifetime.signal));
+			const view = sessionView(await publicAuth.me(authSignal(lifetime.signal)));
 			if (matches(view)) {
 				await accept(view);
 				return;
@@ -332,8 +372,15 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 		}
 		throw error;
 	}
-	function showOnboarding(expiresAt: string) {
-		detach("onboarding");
+	function showOnboarding(expiresAt: string, profile = confidentialPending?.profile) {
+		if (linkSessionId !== undefined || !(Date.parse(expiresAt) > Date.now()))
+			throw new KitError("unauthorized", "无法继续首次登录，请重新进行企业登录");
+		detach("onboarding", {
+			state: confidentialPending?.state,
+			previousSessionId: confidentialPending?.previousSessionId,
+			expires_at: expiresAt,
+			profile: MemberOidcProfileSchema.safeParse(profile).data,
+		});
 		expiry = setTimeout(
 			() => {
 				forgetOidc();
@@ -364,7 +411,7 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 	async function restoreConfidential(flow: ConfidentialOidcReturn, browser: ConfidentialOidcBrowser) {
 		beforeExchangeId = flow.previousSessionId;
 		if (flow.kind === "cancel") {
-			await required(publicAuth.cancelOidc)({ state: flow.state }, lifetime.signal);
+			await required(publicAuth.cancelOidc)({ state: flow.state }, authSignal(lifetime.signal));
 			throw new KitError("unauthorized", "企业登录已取消，请重新登录");
 		}
 		if ((await readSessionId()) !== beforeExchangeId)
@@ -377,8 +424,8 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 			return;
 		}
 		const response = await required(publicAuth.completeOidc)(
-			{ redirect_uri: browser.redirectUri, state: flow.state, code: flow.code },
-			lifetime.signal,
+			{ redirect_uri: browser.redirectUri, state: flow.state, code: flow.code, ...linkBody() },
+			authSignal(lifetime.signal),
 		);
 		if (response.status === "authenticated") {
 			await confirmConfidentialIssue(async () => response.session);
@@ -388,29 +435,52 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 			kind: "onboarding",
 			state: flow.state,
 			expires_at: response.expires_at,
+			profile: MemberOidcProfileSchema.safeParse(response.profile).data,
 			previousSessionId: beforeExchangeId,
 		};
 		browser.savePending(pending);
 		confidentialPending = pending;
 		showOnboarding(pending.expires_at);
 	}
+	function beginPublicOnboarding(error: KitError, expiresAt: string) {
+		confidentialPending = publicPending(error, beforeExchangeId);
+		if (!confidentialPending) return showOnboarding(expiresAt, onboardingProfile(error));
+		candidate = null;
+		options.oidc?.clear();
+		showOnboarding(confidentialPending.expires_at);
+	}
+	function linkBody() {
+		if (linkSessionId === undefined) return {};
+		if (!linkMemberId || !linkSessionId || linkSessionId !== beforeExchangeId)
+			throw new KitError("unauthorized", "浏览器中的账号已切换，请重新开始关联");
+		return { link_session_id: linkSessionId };
+	}
 	async function exchange(expectedMember?: string, allowRefresh = true): Promise<void> {
 		if (!candidate) throw new KitError("unauthorized", "请重新进行企业登录");
 		const token = candidate.access_token;
 		let issued: CookieMemberAuthView | undefined;
 		try {
-			issued = await required(publicAuth.exchangeOidcWithCookie)(token, lifetime.signal);
+			issued = await required(publicAuth.exchangeOidcWithCookie)(
+				token,
+				authSignal(lifetime.signal),
+				linkBody().link_session_id,
+			);
 			await accept(issued);
 		} catch (error) {
-			if (allowRefresh && reason(error) === "oidc_token_predates_binding" && options.oidc) {
+			if (
+				linkSessionId === undefined &&
+				allowRefresh &&
+				reason(error) === "oidc_token_predates_binding" &&
+				options.oidc
+			) {
 				// Keycloak 的 iat 精确到秒。同秒登录只对服务端明确拒绝的凭据重新取证。
 				await new Promise<void>((resolve) => setTimeout(resolve, 1_000));
 				lifetime.signal.throwIfAborted();
 				candidate = await options.oidc.refresh();
 				return exchange(expectedMember, false);
 			}
-			if (reason(error) === "oidc_onboarding_required") {
-				showOnboarding(candidate.expires_at);
+			if (error instanceof KitError && error.status === 403 && reason(error) === "oidc_onboarding_required") {
+				beginPublicOnboarding(error, candidate.expires_at);
 				return;
 			}
 			forgetOidc();
@@ -426,24 +496,45 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 			throw error;
 		}
 	}
-	async function restoreLogin() {
-		const browser = options.confidentialOidc;
-		if (browser) {
-			try {
-				const flow = browser.restore();
-				if (flow) return await act(() => restoreConfidential(flow, browser), false);
-			} catch (error) {
-				requireLogin = true;
-				throw error;
-			}
+	async function resumeConfidential(browser: ConfidentialOidcBrowser) {
+		try {
+			const flow = browser.restore();
+			if (!flow) return false;
+			await act(() => restoreConfidential(flow, browser), false);
+			return true;
+		} catch (error) {
+			requireLogin = true;
+			throw error;
 		}
+	}
+	function restoreWithoutCallback() {
+		if (linkSessionId === undefined) return requireLogin ? signedOut() : synchronize();
+		if (options.restoreExistingCookie === false) return detach("signed-out");
+		throw new KitError("unauthorized", "企业关联已取消，请重新开始关联");
+	}
+	async function restoreLogin() {
+		if (options.confidentialOidc && (await resumeConfidential(options.confidentialOidc))) return;
 		candidate = (await options.oidc?.restore()) ?? null;
 		if (lifetime.signal.aborted) return;
-		if (!candidate) return synchronize();
+		if (!candidate) return restoreWithoutCallback();
 		await act(async () => {
 			beforeExchangeId = await readSessionId();
 			await exchange();
 		}, false);
+	}
+	async function recoverLink() {
+		const original = linkSessionId;
+		linkSessionId = undefined;
+		if (!original || options.restoreExistingCookie === false) return signedOut();
+		try {
+			const view = sessionView(await makeClient(connection(original)).auth.me(authSignal(lifetime.signal)));
+			if (view.session_id !== original || (linkMemberId && view.member.member_id !== linkMemberId)) return signedOut();
+			install(view);
+			requireLogin = false;
+		} catch {
+			// 无法确认原 Cookie 时保留关联错误，不接管其他会话。
+			signedOut();
+		}
 	}
 	async function start() {
 		let ready = false;
@@ -460,7 +551,7 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 		} catch (error) {
 			if (!lifetime.signal.aborted) {
 				forgetOidc();
-				signedOut();
+				await recoverLink();
 				report(error);
 			}
 		} finally {
@@ -493,8 +584,15 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 	}
 	async function logout() {
 		await act(async () => {
-			if (confidentialPending)
-				await ignoreExpired(required(publicAuth.cancelOidc)({ state: confidentialPending.state }, lifetime.signal));
+			if (snapshot.status === "onboarding") {
+				if (confidentialPending)
+					await ignoreExpired(
+						required(publicAuth.cancelOidc)({ state: confidentialPending.state }, authSignal(lifetime.signal)),
+					);
+				forgetOidc();
+				signedOut();
+				return;
+			}
 			logoutId ??= session?.session_id;
 			forgetOidc();
 			detach("signed-out");
@@ -519,7 +617,10 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 			return confirmConfidentialIssue(async () => {
 				if ((await readSessionId()) !== previousSessionId)
 					throw new KitError("unauthorized", "浏览器中的账号已切换，请重新开始企业登录");
-				return required(publicAuth.completeConfidentialOidcOnboarding)({ ...input, state }, lifetime.signal);
+				return required(publicAuth.completeConfidentialOidcOnboarding)(
+					{ ...input, state },
+					authSignal(lifetime.signal),
+				);
 			});
 		}
 		if (candidate) await onboardWithBearer(input, candidate.access_token);
@@ -528,7 +629,7 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 		const auth = makeClient(connection(undefined, token)).auth;
 		let view: MemberAuthView;
 		try {
-			view = await required(auth.completeOidcOnboarding)(input, lifetime.signal);
+			view = await required(auth.completeOidcOnboarding)(input, authSignal(lifetime.signal));
 		} catch (error) {
 			if (uncertain(error)) {
 				await exchange();
@@ -540,6 +641,32 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 			throw error;
 		}
 		await exchange(view.member?.member_id);
+	}
+	async function updatePassword(input: MemberPasswordUpdateRequest) {
+		const previous = session;
+		if (!options.passwordLogin || !previous) throw new KitError("forbidden", "当前无法更新密码");
+		const auth = makeClient(connection(previous.session_id)).auth;
+		let issued: CookieMemberAuthView | undefined;
+		try {
+			issued = await required(auth.updatePassword)(input, authSignal(lifetime.signal));
+			if (issued.member.member_id !== previous.member.member_id || issued.session_id === previous.session_id)
+				throw new KitError("unauthorized", "更新密码后的会话不匹配");
+			await accept(issued);
+		} catch (error) {
+			if (!issued && !uncertain(error)) throw error;
+			requireLogin = true;
+			signedOut();
+			if (uncertain(error))
+				return recoverIssue(
+					error,
+					(view) =>
+						view.member.member_id === previous.member.member_id &&
+						view.session_id !== previous.session_id &&
+						view.member.has_password === true &&
+						(!issued || view.session_id === issued.session_id),
+				);
+			throw error;
+		}
 	}
 	async function login(input: MemberLoginRequest) {
 		if (!options.passwordLogin || logoutId || candidate || confidentialPending)
@@ -565,6 +692,14 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 	return {
 		mode: options.mode,
 		passwordLogin: options.passwordLogin,
+		// 注册不签发会话。避免把注册失败写入登录状态，用户可随时回到原登录页。
+		register:
+			options.passwordLogin && options.registration && publicAuth.register
+				? (input) =>
+						required(publicAuth.register)(input, authSignal(lifetime.signal)).catch((error) => {
+							throw passwordError(error, input);
+						})
+				: undefined,
 		getSnapshot: () => snapshot,
 		subscribe: (listener) => {
 			listeners.add(listener);
@@ -591,9 +726,62 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 				if (logoutId || !options.oidc) throw new KitError("forbidden", "当前无法开始企业登录");
 				await options.oidc.login();
 			}),
-		completeOidcOnboarding: (input) => act(() => completeOnboarding(input)),
+		completeOidcOnboarding: (input) =>
+			act(() =>
+				completeOnboarding(input).catch((error) => {
+					throw passwordError(error, input);
+				}),
+			),
+		async adoptOnboarding({ state, expires_at, profile, previousSessionId }) {
+			if (
+				busy ||
+				session ||
+				logoutId ||
+				candidate ||
+				confidentialPending ||
+				lifetime.signal.aborted ||
+				!state ||
+				!(Date.parse(expires_at) > Date.now()) ||
+				(profile !== undefined && !MemberOidcProfileSchema.safeParse(profile).success)
+			)
+				throw new KitError("conflict", "当前无法接收首次登录信息");
+			await act(async () => {
+				requireLogin = true;
+				beforeExchangeId = previousSessionId;
+				confidentialPending = { kind: "onboarding", state, expires_at, profile, previousSessionId };
+				showOnboarding(expires_at);
+			});
+		},
+		updatePassword: (input) =>
+			act(() =>
+				updatePassword(input).catch((error) => {
+					throw passwordError(error, input);
+				}),
+			),
+		async restoreCookieSession(sessionId, confirm) {
+			if (busy || logoutId || candidate || confidentialPending || lifetime.signal.aborted)
+				throw new KitError("conflict", "当前无法接收登录会话");
+			await act(async () => {
+				// 移交回执后，宿主关窗不会中止主窗的网络请求。限制复核时间，失败后禁止靠聚焦接管 Cookie。
+				if (!session) requireLogin = true;
+				const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(30_000)]);
+				const view = sessionView(await makeClient(connection(sessionId)).auth.me(signal));
+				if (view.session_id !== sessionId || !(await confirm(view)))
+					throw new KitError("unauthorized", "登录窗口与工作区身份不一致");
+				requireLogin = false;
+				memberEndpoint = "available";
+				install(view);
+			});
+		},
 		logout,
-		retry: () => (logoutId ? logout() : candidate ? act(() => exchange()) : synchronize()),
+		retry: () =>
+			logoutId
+				? logout()
+				: snapshot.status === "onboarding"
+					? Promise.resolve()
+					: candidate
+						? act(() => exchange())
+						: synchronize(),
 		dispose: () => {
 			++revision;
 			lifetime.abort();

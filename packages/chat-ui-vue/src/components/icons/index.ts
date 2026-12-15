@@ -368,6 +368,35 @@ export const CircleCheckIcon = defineComponent({
 	},
 });
 
+export const CircleXIcon = defineComponent({
+	name: "CircleXIcon",
+	props: iconProps,
+	setup(props) {
+		return () =>
+			h(
+				"svg",
+				{
+					viewBox: "0 0 20 20",
+					width: props.size,
+					height: props.size,
+					fill: "none",
+					"aria-hidden": "true",
+					focusable: "false",
+					style: props.color ? { color: props.color } : undefined,
+				},
+				[
+					h("path", {
+						d: "M7.08333 7.08333L12.9167 12.9167M7.08333 12.9167L12.9167 7.08333M10 17.5C11.9891 17.5 13.8968 16.7098 15.3033 15.3033C16.7098 13.8968 17.5 11.9891 17.5 10C17.5 8.01088 16.7098 6.10322 15.3033 4.6967C13.8968 3.29018 11.9891 2.5 10 2.5C8.01088 2.5 6.10322 3.29018 4.6967 4.6967C3.29018 6.10322 2.5 8.01088 2.5 10C2.5 11.9891 3.29018 13.8968 4.6967 15.3033C6.10322 16.7098 8.01088 17.5 10 17.5Z",
+						"stroke-width": "1.375",
+						"stroke-linecap": "round",
+						"stroke-linejoin": "round",
+						stroke: "currentColor",
+					}),
+				],
+			);
+	},
+});
+
 export const ClipboardIcon = defineComponent({
 	name: "ClipboardIcon",
 	props: iconProps,
@@ -515,6 +544,35 @@ export const EditIcon = defineComponent({
 	},
 });
 
+export const ExitFullscreenIcon = defineComponent({
+	name: "ExitFullscreenIcon",
+	props: iconProps,
+	setup(props) {
+		return () =>
+			h(
+				"svg",
+				{
+					viewBox: "0 0 24 24",
+					width: props.size,
+					height: props.size,
+					fill: "none",
+					"aria-hidden": "true",
+					focusable: "false",
+					style: props.color ? { color: props.color } : undefined,
+				},
+				[
+					h("path", {
+						d: "M14 6v4h4m-4 0 6-6M10 18v-4H6m4 0-6 6",
+						"stroke-width": "1.65",
+						"stroke-linecap": "round",
+						"stroke-linejoin": "round",
+						stroke: "currentColor",
+					}),
+				],
+			);
+	},
+});
+
 export const FileDescriptionIcon = defineComponent({
 	name: "FileDescriptionIcon",
 	props: iconProps,
@@ -539,6 +597,35 @@ export const FileDescriptionIcon = defineComponent({
 						"stroke-linejoin": "round",
 						stroke: "currentColor",
 						"stroke-opacity": "0.6",
+					}),
+				],
+			);
+	},
+});
+
+export const InfoIcon = defineComponent({
+	name: "InfoIcon",
+	props: iconProps,
+	setup(props) {
+		return () =>
+			h(
+				"svg",
+				{
+					viewBox: "0 0 24 24",
+					width: props.size,
+					height: props.size,
+					fill: "none",
+					"aria-hidden": "true",
+					focusable: "false",
+					style: props.color ? { color: props.color } : undefined,
+				},
+				[
+					h("path", {
+						d: "M12 9h.01M11 12h1v4h1M3 12a9 9 0 1 0 18.001 0A9 9 0 0 0 3 12",
+						"stroke-width": "1.65",
+						"stroke-linecap": "round",
+						"stroke-linejoin": "round",
+						stroke: "currentColor",
 					}),
 				],
 			);

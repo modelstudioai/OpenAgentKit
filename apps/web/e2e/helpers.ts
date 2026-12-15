@@ -1,15 +1,75 @@
-import type { APIRequestContext, Locator, Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page, Request } from "@playwright/test";
 import { expect } from "@playwright/test";
 
-export const ADMIN_TOKEN = "e2e-token";
+export const ADMIN_TOKEN = "e2e-service-000000000000000000000000000001";
+
+/** 密码显隐不应触发登录。最后以明文状态提交，验证拒绝后重新隐藏密码。 */
+export async function submitVisiblePassword(page: Page, locale: "zh-CN" | "en" = "zh-CN") {
+	const password = page.locator("#login-password");
+	const show = page.getByRole("button", { name: locale === "en" ? "Show password" : "显示密码", exact: true });
+	const hide = page.getByRole("button", { name: locale === "en" ? "Hide password" : "隐藏密码", exact: true });
+	const value = "Wrong-Login!2026";
+	let attempts = 0;
+	function countLogin(request: Request) {
+		if (request.method() === "POST" && new URL(request.url()).pathname === "/api/kit/auth/login") attempts++;
+	}
+	page.on("request", countLogin);
+	try {
+		await expect(password).toHaveAttribute("type", "password");
+		await password.fill(value);
+		await password.press("Tab");
+		await expect(show).toBeFocused();
+		await show.press("Space");
+		await expect(password).toHaveAttribute("type", "text");
+		await expect(password).toHaveValue(value);
+		await hide.press("Enter");
+		await expect(password).toHaveAttribute("type", "password");
+		await expect(password).toHaveValue(value);
+		await show.click();
+		await expect(password).toHaveAttribute("type", "text");
+		await expect(password).toHaveValue(value);
+		expect(attempts).toBe(0);
+	} finally {
+		page.off("request", countLogin);
+	}
+	await password.press("Enter");
+	await expect(password).toHaveValue("");
+	await expect(password).toHaveAttribute("type", "password");
+	await expect(show).toBeVisible();
+}
+
+/** 仅用于兼容旧版本、身份读取故障的夹具。 */
+export async function legacyConsoleConfig(page: Page) {
+	await page.route("**/api/config", async (route) => {
+		const response = await route.fetch();
+		const { data } = await response.json();
+		delete data.login;
+		delete data.adminAuth;
+		await route.fulfill({ response, json: { data } });
+	});
+}
+export async function submitConsoleLogin(page: Page, _legacyToken = ADMIN_TOKEN) {
+	const password = page.locator('input[name="password"]');
+	await expect(password).toBeVisible();
+	await page.locator('input[name="username"]').fill("e2e-admin");
+	await password.fill("Test-Console!2026");
+	await page.locator('form[aria-labelledby="admin-login-heading"] button[type="submit"]').click();
+	await expect(password).toHaveCount(0);
+}
 
 export async function mockAdminIdentityUnavailable(page: Page): Promise<void> {
-	await page.route("**/api/admin/identity", (route) =>
-		route.fulfill({
+	// 正常执行启动恢复和登录后的身份回读，只让随后业务页面的身份核对不可用。
+	let verified = false;
+	await page.route("**/api/admin/identity", (route) => {
+		if (!verified) {
+			if (route.request().headers()["x-kit-session-id"]) verified = true;
+			return route.continue();
+		}
+		return route.fulfill({
 			status: 502,
 			json: { error: { code: "provider_error", message: "暂时无法确认管理员身份", retryable: true } },
-		}),
-	);
+		});
+	});
 }
 
 /** 管理端桌面导航常驻；手机先展开左侧菜单，重复调用保留已打开的抽屉。 */
@@ -42,8 +102,7 @@ export async function openTemplateActions(
 
 export async function loginConsole(page: Page): Promise<void> {
 	await page.goto(process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174/");
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, ADMIN_TOKEN);
 	await expect(page.getByRole("region", { name: "模版列表", exact: true })).toBeVisible();
 }
 
@@ -53,8 +112,9 @@ export async function seedListedAgent(
 	slug = "e2e-agent",
 	displayName = "E2E 助手",
 	memoryStores?: { memory_store_id: string }[],
+	adminToken = ADMIN_TOKEN,
 ): Promise<void> {
-	const headers = { authorization: `Bearer ${ADMIN_TOKEN}`, "content-type": "application/json" };
+	const headers = { authorization: `Bearer ${adminToken}`, "content-type": "application/json" };
 	const created = await request.post("/api/admin/agents", {
 		headers,
 		data: { slug, display_name: displayName, remote_agent_id: "agent_mock_assistant", description: "e2e seed" },

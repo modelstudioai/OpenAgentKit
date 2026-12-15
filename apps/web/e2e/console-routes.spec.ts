@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, legacyConsoleConfig, openConsoleNavigation, submitConsoleLogin } from "./helpers.ts";
 import { confirmTemplateAgentSelection, openTemplateAgentPicker } from "./template-agent-selection-helpers.ts";
 import { saveInlineDraft } from "./template-inline-helpers.ts";
 
@@ -14,8 +14,7 @@ function url(path: string) {
 }
 async function login(page: Page, path = "/templates") {
 	await page.goto(url(path));
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, ADMIN_TOKEN);
 }
 async function pathIs(page: Page, path: string) {
 	await expect.poll(() => new URL(page.url()).pathname).toBe(path);
@@ -63,15 +62,16 @@ test("所有一级页面有独立路径，登录保留深链，刷新与前进�
 });
 
 test("停用的审计令牌直达创建成员页时被拒绝", async ({ page }) => {
+	await legacyConsoleConfig(page);
 	await page.goto(url("/members/new"));
-	await page.getByPlaceholder("ADMIN_TOKEN").fill("e2e-auditor");
-	const denied = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/admin/identity");
-	await page.getByRole("button", { name: "进入", exact: true }).click();
-	expect((await denied).status()).toBe(403);
-	await expect(page.getByText("管理端令牌无效", { exact: true })).toBeVisible();
-	await expect(page.getByRole("textbox")).toHaveCount(0);
+	await expect(page.getByText("当前站点未开放管理端登录，请联系部署管理员。")).toBeVisible();
+	await expect(page.getByPlaceholder("ADMIN_TOKEN")).toHaveCount(0);
+	const denied = await page.request.get(`${api}/api/admin/identity`, {
+		headers: { authorization: "Bearer e2e-auditor" },
+	});
+	expect(denied.status()).toBe(403);
 	await page.reload();
-	await expect(page.getByText("管理端令牌无效", { exact: true })).toBeVisible();
+	await expect(page.getByRole("textbox")).toHaveCount(0);
 });
 
 test("旧工作台深链回到模版列表，刷新不恢复 Agent 页面或请求项目数据", async ({ page }) => {
@@ -133,7 +133,7 @@ test("模版详情、历史版本与编辑可直达，编辑刷新保留已保�
 			.getByRole("region", { name: "展示配置", exact: true })
 			.getByRole("textbox", { name: "智能体名称", exact: true }),
 	).toHaveValue(`${name}-new`);
-	await page.getByRole("button", { name: "返回模版列表", exact: true }).click();
+	await page.getByRole("button", { name: /^(返回模版列表|返回)$/ }).click();
 	await pathIs(page, "/templates");
 	await page.goto(url("/templates/nonexistent"));
 	await expect(page.getByRole("alert")).toBeVisible();
@@ -144,7 +144,7 @@ test("成员创建与成员用量可刷新，并保持正确父导航", async ({
 	const suffix = String(Date.now());
 	const response = await request.post(`${api}/api/admin/members`, {
 		headers,
-		data: { username: `route${suffix}`, display_name: `路由成员${suffix}`, auth_type: "local", password_mode: "auto" },
+		data: { username: `route${suffix}`, display_name: `路由成员${suffix}`, password_mode: "auto" },
 	});
 	expect(response.status()).toBe(201);
 	const member = (await response.json()).data.member;
@@ -161,7 +161,7 @@ test("成员创建与成员用量可刷新，并保持正确父导航", async ({
 	await expect(page.getByRole("heading", { name: "创建用户", exact: true })).toBeVisible();
 });
 
-test("浏览器返回遵守未发布资源退出确认，取消保留 URL 与草稿，确认后清理", async ({ page, request }) => {
+test("浏览器返回遵守未发布资源退出确认，取消保留 URL 与草稿，确认后清理", async ({ page }) => {
 	await login(page);
 	await page.getByTestId("template-create-tab").click();
 	await page.getByRole("button", { name: "从零开始创建", exact: true }).click();
@@ -174,6 +174,20 @@ test("浏览器返回遵守未发布资源退出确认，取消保留 URL 与草
 	await confirmTemplateAgentSelection(page);
 	await page.getByRole("textbox", { name: "环境名称", exact: true }).fill(`kit-e2e-route-env-${Date.now()}`);
 	const draft = await saveInlineDraft(page);
+	await expect(page.getByRole("dialog", { name: "确认发布", exact: true })).toHaveCount(0);
+	const identity = await page.request.get(`${api}/api/admin/identity`, {
+		headers: { "x-kit-session": "cookie", origin },
+	});
+	expect(identity.status()).toBe(200);
+	const ownerHeaders = {
+		"x-kit-session": "cookie",
+		"x-kit-session-id": (await identity.json()).data.session_id,
+		origin,
+	};
+	const draftStatus = async () =>
+		(await page.request.get(`${api}/api/admin/resource-drafts/${draft.draft_id}`, { headers: ownerHeaders })).status();
+	// 取消发布后等待服务端释放草稿，再触发浏览器导航。
+	await expect(page.getByTestId("template-list-tab")).toBeEnabled();
 	await page.evaluate(() => history.back());
 	const confirmation = page.getByRole("alertdialog", { name: "确认退出", exact: true });
 	await expect(confirmation).toBeVisible();
@@ -184,13 +198,11 @@ test("浏览器返回遵守未发布资源退出确认，取消保留 URL 与草
 			.getByRole("region", { name: "展示配置", exact: true })
 			.getByRole("textbox", { name: "智能体名称", exact: true }),
 	).toHaveValue("保留我的草稿");
-	expect((await request.get(`${api}/api/admin/resource-drafts/${draft.draft_id}`, { headers })).status()).toBe(200);
+	expect(await draftStatus()).toBe(200);
 	await page.evaluate(() => history.back());
 	await confirmation.getByRole("button", { name: "确认退出", exact: true }).click();
 	await pathIs(page, "/templates");
-	await expect
-		.poll(async () => (await request.get(`${api}/api/admin/resource-drafts/${draft.draft_id}`, { headers })).status())
-		.toBe(404);
+	await expect.poll(async () => await draftStatus()).toBe(404);
 	await page.evaluate(() => history.forward());
 	await pathIs(page, "/templates/new");
 	await page.getByRole("button", { name: "从零开始创建", exact: true }).click();

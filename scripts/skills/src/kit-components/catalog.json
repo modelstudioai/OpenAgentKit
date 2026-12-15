@@ -1,5 +1,19 @@
 [
 	{
+		"name": "LoginFields",
+		"export": "LoginFields",
+		"description": "展示受控用户名、密码、显隐按钮和提交操作。",
+		"doc": "packages/chat-ui/src/components/login/README.md",
+		"example": "examples/general.tsx"
+	},
+	{
+		"name": "LoginLayout",
+		"export": "LoginLayout",
+		"description": "组合登录页的品牌区、语言切换和表单。",
+		"doc": "packages/chat-ui/src/components/login/README.md",
+		"example": "examples/general.tsx"
+	},
+	{
 		"name": "Actions",
 		"export": "Actions",
 		"description": "组合回复操作、嵌套菜单、复制和受控反馈。",
@@ -400,6 +414,7 @@
 		"doc": "packages/chat-ui/src/components/error-state/README.md",
 		"example": "examples/general.tsx",
 		"notes": [
+			"hideHeading 可隐藏默认标题，保留图标和正文。",
 			"提供 onRetry 时才显示重试按钮，由调用方定义重试行为。"
 		]
 	},

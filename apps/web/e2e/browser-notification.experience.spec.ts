@@ -98,15 +98,17 @@ test("浏览器通知只提醒远端运行超过五分钟且正常完成的回�
 
 	// 请求尚未到达 Provider。推进浏览器计时后才放行，远端实际只执行一个短回合。
 	const releaseSend = Promise.withResolvers<void>();
+	const intercepted = Promise.withResolvers<void>();
 	await page.route("**/api/kit/sessions/*/messages", async (route) => {
 		if (route.request().method() !== "POST") return route.fallback();
+		intercepted.resolve();
 		await releaseSend.promise;
 		await route.continue();
 	});
 	try {
 		await input.fill("再写一份报告");
 		await send.click();
-		await expect(stop).toBeVisible();
+		await intercepted.promise;
 		await page.evaluate(() => {
 			(window as unknown as { __notificationProbe: NotificationProbe }).__notificationProbe.clockOffsetMs = 301_000;
 		});

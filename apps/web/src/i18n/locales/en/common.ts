@@ -2,6 +2,11 @@
 export default {
 	serverErrors: {
 		invalidCredentials: "Incorrect username or password",
+		usernameTaken: "This username is taken. Choose another.",
+		enterpriseAlreadyLinked:
+			"This Kit account or enterprise identity is already linked. Sign in with the original account or contact your administrator.",
+		onboardingUsernameTaken:
+			"This username is taken. Choose another or go back and select “Link an existing account” to verify your password.",
 		cookieSessionUnconfirmed:
 			"The browser did not retain this sign-in cookie, or the session changed. Sign in again using a same-site address.",
 		memberNotBound: "Your enterprise account is not linked to a Kit member. Contact your administrator.",

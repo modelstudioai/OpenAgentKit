@@ -15,6 +15,7 @@ export {
 export { type ActionsStrings, actionsStrings } from "./components/actions/strings.ts";
 export { type ActivityHeatmapStrings, activityHeatmapStrings } from "./components/activity-heatmap/strings.ts";
 export { type AgentHeaderStrings, agentHeaderStrings } from "./components/agent-header/strings.ts";
+export { ArtifactCard } from "./components/artifact-card/index.tsx";
 export {
 	AsidePanel,
 	AsidePanelDivider,
@@ -24,7 +25,6 @@ export {
 	AsidePanelSection,
 	type AsidePanelSectionProps,
 } from "./components/aside-panel/index.tsx";
-export { ArtifactCard } from "./components/artifact-card/index.tsx";
 export {
 	AttachmentFileCard,
 	type AttachmentFileCardProps,
@@ -127,6 +127,13 @@ export {
 	type LayoutSidebarControls,
 } from "./components/layout/index.tsx";
 export { type LayoutStrings, layoutStrings } from "./components/layout/strings.ts";
+export {
+	LoginFields,
+	LoginLayout,
+	loginButtonClass,
+	loginCardClass,
+	loginPrimaryButtonClass,
+} from "./components/login/index.tsx";
 export { Markdown, type MarkdownVariant } from "./components/markdown/index.tsx";
 export { type MarkdownStrings, markdownStrings } from "./components/markdown/strings.ts";
 export {
@@ -160,6 +167,8 @@ export {
 	type MessageListSkeletonStrings,
 	messageListSkeletonStrings,
 } from "./components/message-skeleton/strings.ts";
+export { MessageViewport, message } from "./components/message-tip/index.tsx";
+export type { MessageInput, MessageItem, MessageStore, MessageType } from "./components/message-tip/store.ts";
 export { type MeterBarStrings, meterBarStrings } from "./components/meter-bar/strings.ts";
 export {
 	ModelSelector,
@@ -167,6 +176,15 @@ export {
 	type ModelSelectorProps,
 } from "./components/model-selector/index.tsx";
 export { type ModelSelectorStrings, modelSelectorStrings } from "./components/model-selector/strings.ts";
+export { NotificationViewport } from "./components/notification/index.tsx";
+export type {
+	NotificationInput,
+	NotificationItem,
+	NotificationStore,
+	NotificationVariant,
+} from "./components/notification/store.ts";
+export { type NotificationStrings, notificationStrings } from "./components/notification/strings.ts";
+export { useNotifications } from "./components/notification/use-notifications.ts";
 export { PillButton } from "./components/pill-button/index.tsx";
 export { ActivityHeatmap, CategoryTabs, MeterBar, PlazaCard, type PlazaTabId } from "./components/plaza/index.ts";
 export { type PlazaCardStrings, plazaCardStrings } from "./components/plaza-card/strings.ts";
@@ -244,6 +262,11 @@ export {
 	type SessionSidebarStrings,
 	sessionSidebarStrings,
 } from "./components/session-sidebar/strings.ts";
+export { SidebarCollapseHandle } from "./components/sidebar-collapse-handle/index.tsx";
+export {
+	type SidebarCollapseHandleStrings,
+	sidebarCollapseHandleStrings,
+} from "./components/sidebar-collapse-handle/strings.ts";
 export { EmptyState, ErrorState } from "./components/states/index.ts";
 export { type StatusIndicatorStrings, statusIndicatorStrings } from "./components/status-indicator/strings.ts";
 export {
@@ -256,21 +279,7 @@ export {
 } from "./components/suggestion/index.tsx";
 export { type SuggestionStrings, suggestionStrings } from "./components/suggestion/strings.ts";
 export { Switch } from "./components/switch/index.tsx";
-export { SidebarCollapseHandle } from "./components/sidebar-collapse-handle/index.tsx";
-export { type SidebarCollapseHandleStrings, sidebarCollapseHandleStrings } from "./components/sidebar-collapse-handle/strings.ts";
 export { type ThreadPanelStrings, threadPanelStrings } from "./components/thread-panel/strings.ts";
-export { message } from "./components/message-tip/index.tsx";
-export type { MessageInput, MessageItem, MessageStore, MessageType } from "./components/message-tip/store.ts";
-export { MessageViewport } from "./components/message-tip/index.tsx";
-export { NotificationViewport } from "./components/notification/index.tsx";
-export type {
-	NotificationInput,
-	NotificationItem,
-	NotificationStore,
-	NotificationVariant,
-} from "./components/notification/store.ts";
-export { type NotificationStrings, notificationStrings } from "./components/notification/strings.ts";
-export { useNotifications } from "./components/notification/use-notifications.ts";
 export { ToolApprovalCard, type ToolApprovalCardProps, ToolApprovalGroup } from "./components/tool-approval/index.ts";
 export {
 	type ToolApprovalCardStrings,

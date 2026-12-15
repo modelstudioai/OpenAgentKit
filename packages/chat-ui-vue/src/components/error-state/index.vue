@@ -4,6 +4,7 @@ import errorStateStrings, { type ErrorStateStrings } from "./strings.ts";
 
 const props = defineProps<{
 	message: string;
+	hideHeading?: boolean;
 	onRetry?: () => void;
 	/** 覆盖内置文案（键见 strings.ts）；语言由 KitLocaleProvider 提供，缺省 zh-CN。 */
 	strings?: Partial<ErrorStateStrings>;
@@ -30,11 +31,12 @@ const strings = resolveStrings(errorStateStrings, useKitLocale(), props.strings)
 			<path d="M12 7v6m0 4h.01" />
 		</svg>
 		<div class="min-w-0 flex-1">
-			<strong class="text-[length:var(--kit-text-base)] font-medium text-[var(--kit-danger)]">
+			<strong v-if="!hideHeading" class="text-[length:var(--kit-text-base)] font-medium text-[var(--kit-danger)]">
 				{{ strings.heading }}
 			</strong>
 			<p
-				class="mt-1 whitespace-pre-wrap text-[length:var(--kit-text-label)] leading-6 text-[var(--kit-fg-muted)] [overflow-wrap:anywhere]"
+				:class="{ 'mt-1': !hideHeading }"
+				class="whitespace-pre-wrap text-[length:var(--kit-text-label)] leading-6 text-[var(--kit-fg-muted)] [overflow-wrap:anywhere]"
 			>
 				{{ message }}
 			</p>

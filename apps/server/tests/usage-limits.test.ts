@@ -90,7 +90,7 @@ async function setup() {
 				member_id: id,
 				username: id,
 				display_name: id,
-				auth_type: "local",
+				has_password: true,
 				status: "active",
 				created_at: current.toISOString(),
 				updated_at: current.toISOString(),

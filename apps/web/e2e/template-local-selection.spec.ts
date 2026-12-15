@@ -6,7 +6,7 @@ import {
 } from "@openagentkit/sdk/protocol";
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, openConsoleNavigation, submitConsoleLogin } from "./helpers.ts";
 import {
 	closeTemplateAgentPicker,
 	confirmTemplateAgentSelection,
@@ -375,8 +375,7 @@ async function enterTemplateView(page: Page, authenticated = false) {
 	url.searchParams.set("api", apiBase);
 	await page.goto(url.href);
 	if (!authenticated) {
-		await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-		await page.getByRole("button", { name: "进入", exact: true }).click();
+		await submitConsoleLogin(page, ADMIN_TOKEN);
 	}
 	await openConsoleNavigation(page);
 	await page.getByTestId("template-create-tab").click();

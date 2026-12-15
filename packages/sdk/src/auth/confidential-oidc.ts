@@ -1,6 +1,8 @@
+import type { MemberOidcProfile } from "../protocol/index.ts";
 /** 可在本标签刷新后恢复的首次登录信息。真正的身份凭证由服务端保管。 */
 export interface ConfidentialOidcPending {
 	kind: "onboarding";
+	profile?: MemberOidcProfile;
 	state: string;
 	expires_at: string;
 	previousSessionId?: string;

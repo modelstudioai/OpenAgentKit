@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { ErrorState } from "@openagentpack/kit-chat-ui-vue";
-import { computed, ref } from "vue";
+import { ErrorState, PreviewIcon } from "@openagentpack/kit-chat-ui-vue";
+import { computed, nextTick, ref } from "vue";
 import { setLocale, useLocale, useTranslation } from "../../i18n/index.ts";
+import { type Register, type RegistrationIssue, registerMember } from "./registration.ts";
 
 const props = defineProps<{
 	pending: boolean;
 	error: string | null;
+	invalidCredentials: boolean;
+	onRegister?: Register;
 	onLogin?: (input: { username: string; password: string }) => Promise<void>;
 	onOidcLogin?: () => Promise<void>;
-	onRetry: () => Promise<void>;
 }>();
 
 const fieldClass =
@@ -24,28 +26,61 @@ const nextLabel = computed(() =>
 	t(nextLocale.value === "en" ? "common:languageSwitcher.en" : "common:languageSwitcher.zh"),
 );
 const username = ref("");
-const password = ref("");
-const revealPassword = ref(false);
+const form = ref<HTMLFormElement>();
+const secrets = ref({ password: "", confirm_password: "" });
+const visible = ref({ password: false, confirm_password: false });
+const view = ref<"login" | "register" | "success" | "back">("login");
+const issue = ref<RegistrationIssue>();
+const submitting = ref(false);
+const busy = computed(() => props.pending || submitting.value);
+const canRegister = computed(() => !!(props.onLogin && props.onRegister));
+const registering = computed(() => canRegister.value && view.value === "register");
+const fields = computed(() =>
+	registering.value ? (["password", "confirm_password"] as const) : (["password"] as const),
+);
+const hintClass = "mt-1.5 text-[length:var(--kit-text-caption)] leading-relaxed text-[var(--kit-fg-muted)]";
 
-function submit(event: Event) {
+function resetSecrets() {
+	secrets.value = { password: "", confirm_password: "" };
+	visible.value = { password: false, confirm_password: false };
+}
+
+function switchTo(next: typeof view.value) {
+	view.value = next;
+	issue.value = undefined;
+	resetSecrets();
+	void nextTick(() =>
+		form.value?.querySelector<HTMLInputElement>(next === "success" ? "#login-password" : "#login-username")?.focus(),
+	);
+}
+
+async function submit(event: Event) {
 	event.preventDefault();
-	if (props.pending || !props.onLogin) return;
-	void props
-		.onLogin({ username: username.value.trim(), password: password.value })
+	if (busy.value || !props.onLogin) return;
+	if (registering.value && props.onRegister) {
+		submitting.value = true;
+		try {
+			issue.value = await registerMember(props.onRegister, { username: username.value, ...secrets.value });
+			if (issue.value) return;
+			username.value = username.value.trim().toLowerCase();
+			switchTo("success");
+		} finally {
+			submitting.value = false;
+		}
+		return;
+	}
+	view.value = "login";
+	await props
+		.onLogin({ username: username.value.trim(), password: secrets.value.password })
 		.catch(() => undefined)
-		.finally(() => {
-			password.value = "";
-			revealPassword.value = false;
-		});
+		.finally(resetSecrets);
 }
 
 function beginSso() {
-	if (!props.pending) void props.onOidcLogin?.().catch(() => undefined);
-}
-
-function retry() {
-	if (props.pending) return;
-	void props.onRetry().catch(() => undefined);
+	if (busy.value) return;
+	view.value = "login";
+	resetSecrets();
+	void props.onOidcLogin?.().catch(() => undefined);
 }
 </script>
 
@@ -74,103 +109,102 @@ function retry() {
 		</header>
 		<!-- 表单独立滚动，底部留白在视口变矮时收起。 -->
 		<div class="flex min-h-0 min-w-0 flex-col overflow-y-auto px-4 after:h-16 sm:px-6">
-			<form
+			<form ref="form"
 				aria-labelledby="member-login-heading"
 				class="m-auto w-full min-w-0 max-w-md shrink-0 space-y-6 rounded-[var(--kit-radius)] bg-[var(--kit-surface)] py-6 sm:py-8"
 				@submit="submit"
 			>
 				<header class="text-center">
-					<h1 id="member-login-heading" class="mx-auto w-fit whitespace-nowrap text-4xl font-medium leading-snug">
-						{{ t("heading") }}
+					<h1 id="member-login-heading" :class="registering ? 'text-3xl font-medium leading-snug' : 'mx-auto w-fit whitespace-nowrap text-4xl font-medium leading-snug'">
+						{{ t(registering ? "registration.title" : "heading") }}
 					</h1>
+					<p v-if="registering || view==='success' || (!onLogin && !onOidcLogin)" role="status" class="mt-3 text-[length:var(--kit-text-label)] leading-6 text-[var(--kit-fg-muted)]">
+						{{ t(registering ? "registration.description" : view==="success" ? "registration.success" : "noLogin") }}
+					</p>
 				</header>
+				<ErrorState v-if="issue" hide-heading :message="t(issue)" />
 				<ErrorState
-					v-if="error"
-					:message="error"
-					:on-retry="pending ? undefined : retry"
+					v-else-if="view==='login' && (invalidCredentials || error)"
+					hide-heading
+					:message="invalidCredentials ? t('common:serverErrors.invalidCredentials') : error ?? ''"
 				/>
-				<fieldset :disabled="pending" class="mx-auto w-full min-w-0 max-w-sm space-y-5">
-					<legend class="sr-only">{{ t("legend") }}</legend>
+				<fieldset :key="view==='register'?'register':'login'" :disabled="busy" class="mx-auto w-full min-w-0 max-w-sm space-y-5">
+					<legend class="sr-only">{{ t(registering ? "registration.title":"legend") }}</legend>
 					<template v-if="onLogin">
 						<div>
-							<label for="login-username" class="sr-only">
+							<label for="login-username" :class="registering ? 'text-[length:var(--kit-text-label)] font-medium' : 'sr-only'">
 								{{ t("username") }}
 							</label>
 							<input
 								id="login-username"
 								v-model="username"
-								name="username"
+								name="username" :placeholder="t('usernamePlaceholder')"
+								:aria-describedby="registering ? 'username-hint' : undefined"
 								autocomplete="username"
 								required
 								maxlength="32"
-								:placeholder="t('usernamePlaceholder')"
 								:class="fieldClass"
 							/>
+							<p v-if="registering" id="username-hint" :class="hintClass">{{ t("registration.usernameHint") }}</p>
 						</div>
-						<div class="relative">
-							<label for="login-password" class="sr-only">
-								{{ t("password") }}
+						<div v-for="field in fields" :key="field">
+							<label :for="'login-'+field" :class="registering ? 'text-[length:var(--kit-text-label)] font-medium' : 'sr-only'">
+								{{ t(field==="password"?"password":"onboarding.confirm") }}
 							</label>
-							<input
-								id="login-password"
-								v-model="password"
-								name="password"
-								:type="revealPassword ? 'text' : 'password'"
-								autocomplete="current-password"
-								required
-								maxlength="128"
-								:placeholder="t('passwordPlaceholder')"
-								class="pr-11"
-								:class="fieldClass"
-							/>
-							<button
-								type="button"
-								:aria-label="t(revealPassword ? 'hidePassword' : 'showPassword')"
-								:aria-pressed="revealPassword"
-								class="absolute inset-y-0 right-0 grid w-11 cursor-pointer place-items-center rounded-r-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-not-allowed disabled:opacity-50"
-								@click="revealPassword = !revealPassword"
-							>
-								<svg
-									aria-hidden="true"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									stroke-width="1.5"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									class="size-4.5"
+							<div class="relative">
+								<input
+									:id="'login-'+field"
+									v-model="secrets[field]"
+									:name="field" :placeholder="t(field === 'password' ? 'passwordPlaceholder' : 'onboarding.confirm')"
+									:aria-describedby="registering && field==='password'?'password-hint':undefined"
+									:type="visible[field] ? 'text' : 'password'"
+									:autocomplete="registering?'new-password':'current-password'"
+									required
+									:maxlength="registering?32:128"
+									:class="[fieldClass, 'pr-12']"
+								/>
+								<button
+									type="button"
+									:aria-label="t(visible[field] ? 'hidePassword' : 'showPassword') + (field === 'confirm_password' ? ' · '+ t('onboarding.confirm') : '')"
+									:aria-pressed="visible[field]"
+									@click="visible[field] = !visible[field]"
+									class="absolute inset-y-0 right-0 grid w-11 cursor-pointer place-items-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-not-allowed"
 								>
-									<template v-if="revealPassword">
-										<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" />
-										<path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
-										<path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" />
-										<path d="m2 2 20 20" />
-									</template>
-									<template v-else>
-										<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
-										<circle cx="12" cy="12" r="3" />
-									</template>
-								</svg>
-							</button>
+									<span class="relative">
+										<PreviewIcon :size="20" />
+										<span v-if="visible[field]" aria-hidden="true" class="absolute inset-x-0 top-1/2 h-px rotate-45 bg-current" />
+									</span>
+								</button>
+							</div>
+							<p v-if="registering && field==='password'" id="password-hint" :class="hintClass">{{ t("registration.passwordHint") }}</p>
 						</div>
 					</template>
 					<button
 						v-if="onLogin"
 						type="submit"
-						:aria-busy="pending"
+						:aria-busy="busy"
 						:class="primaryButtonClass"
 					>
-						{{ t(pending ? "processing" : onOidcLogin ? "passwordSubmit" : "submit") }}
+						<span
+							v-if="busy"
+							aria-hidden="true"
+							class="h-1.5 w-1.5 rounded-full bg-current motion-safe:animate-pulse"
+						/>
+						{{ t(busy ? "processing" : registering ? "registration.submit" : onOidcLogin ? "passwordSubmit" : "submit") }}
 					</button>
 					<button
-						v-if="onOidcLogin"
+						v-if="!registering && onOidcLogin"
 						type="button"
-						:aria-busy="pending"
+						:aria-busy="busy"
 						:class="onLogin ? [buttonClass, 'border border-[var(--kit-border)] text-[var(--kit-fg)]'] : primaryButtonClass"
 						@click="beginSso"
 					>
 						{{ t("oidcSubmit") }}
 					</button>
+					<p v-if="canRegister" class="text-center text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
+						<span v-if="!registering">{{ t("registration.prompt") }}</span>
+						<button type="button" class="cursor-pointer px-1 py-1 font-medium text-[var(--kit-fg)] underline-offset-4 hover:underline disabled:cursor-not-allowed" @click="switchTo(registering?'back':'register')">{{ t(registering ? "registration.back" : "registration.open") }}</button>
+					</p>
 				</fieldset>
 			</form>
 		</div>

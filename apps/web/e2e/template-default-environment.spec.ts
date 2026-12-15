@@ -1,7 +1,7 @@
 import { PROTOCOL_VERSION, type TemplateView } from "@openagentkit/sdk/protocol";
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, openConsoleNavigation, submitConsoleLogin } from "./helpers.ts";
 import {
 	confirmTemplateAgentSelection,
 	installTemplateAgentDetailFixture,
@@ -140,8 +140,7 @@ async function openTemplate(page: Page, editing = false) {
 	const url = new URL(process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174/");
 	url.searchParams.set("api", apiBase);
 	await page.goto(url.href);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, ADMIN_TOKEN);
 	await openConsoleNavigation(page);
 	await page.getByTestId(editing ? "template-list-tab" : "template-create-tab").click();
 	if (editing) await page.getByRole("button", { name: "编辑模版 默认环境模版", exact: true }).click();

@@ -1,0 +1,59 @@
+name: Package employee Web site
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.9
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec turbo run build --filter=web
+      - name: Scan packaged files with gitleaks
+        shell: bash
+        run: |
+          set -euo pipefail
+          V=8.21.2
+          os="$(uname -s)"
+          arch="$(uname -m)"
+          dir="${RUNNER_TEMP}/gitleaks"
+          mkdir -p "$dir"
+          case "$os" in
+            Darwin)
+              if [[ "$arch" == arm64 ]]; then asset="gitleaks_${V}_darwin_arm64.tar.gz"; else asset="gitleaks_${V}_darwin_x64.tar.gz"; fi
+              ;;
+            Linux)
+              asset="gitleaks_${V}_linux_x64.tar.gz"
+              ;;
+            *)
+              asset="gitleaks_${V}_windows_x64.zip"
+              ;;
+          esac
+          url="https://github.com/gitleaks/gitleaks/releases/download/v${V}/${asset}"
+          if [[ "$asset" == *.zip ]]; then
+            curl -sSfL "$url" -o "$dir/gitleaks.zip"
+            unzip -qo "$dir/gitleaks.zip" -d "$dir"
+            bin="$dir/gitleaks.exe"
+          else
+            curl -sSfL "$url" | tar -xz -C "$dir" gitleaks
+            bin="$dir/gitleaks"
+            chmod +x "$bin"
+          fi
+          "$bin" version
+          "$bin" detect --source apps/web/dist --no-git --redact
+      - name: Pack web dist
+        run: tar -C apps/web -czf web-dist.tgz dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web-dist.tgz
+          if-no-files-found: error

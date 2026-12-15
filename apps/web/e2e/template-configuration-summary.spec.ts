@@ -2,7 +2,7 @@ import { PROTOCOL_VERSION, type TemplateView } from "@openagentkit/sdk/protocol"
 import type { Locator, Page } from "@playwright/test";
 import { selectConsoleOption } from "./console-select-helpers.ts";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, openConsoleNavigation, submitConsoleLogin } from "./helpers.ts";
 import { confirmTemplateAgentSelection, openTemplateAgentPicker } from "./template-agent-selection-helpers.ts";
 
 const apiBase = "https://template-summary.example/kit";
@@ -104,8 +104,7 @@ async function openWizard(page: Page, editing = false, template = saved) {
 	const url = new URL(process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174/");
 	url.searchParams.set("api", apiBase);
 	await page.goto(url.href);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, ADMIN_TOKEN);
 	await openConsoleNavigation(page);
 	await page.getByTestId(editing ? "template-list-tab" : "template-create-tab").click();
 	if (editing) await page.getByRole("button", { name: `编辑模版 ${template.name}`, exact: true }).click();
