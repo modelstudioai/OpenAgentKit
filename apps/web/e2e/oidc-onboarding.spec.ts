@@ -112,6 +112,34 @@ async function enterpriseLoginFixture(page: Page, origin: string) {
 	return { choices, authorizations: () => authorizations };
 }
 
+test.describe("移动端双登录", () => {
+	test.use({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } });
+
+	test("键盘缩小视口后，滚到底部仍可点击密码显隐按钮", async ({ page, baseURL }, info) => {
+		const origin = String(info.project.metadata.webUrl ?? baseURL);
+		await enterpriseLoginFixture(page, origin);
+		await page.goto(`${origin}/?lang=en`);
+		const password = page.getByLabel("Password", { exact: true });
+		await password.fill("mobile-draft");
+		await page.setViewportSize({ width: 390, height: 280 });
+		await page.getByRole("button", { name: "Enterprise SSO" }).evaluate((button) => button.scrollIntoView());
+
+		// 直接触摸图标中心，避免定位器自动滚动后绕开遮挡。
+		const eye = await page.getByRole("button", { name: "Show password" }).boundingBox();
+		await page.touchscreen.tap(eye!.x + eye!.width / 2, eye!.y + eye!.height / 2);
+		await expect(page.locator("html")).toHaveAttribute("lang", "en");
+		await expect(password).toHaveAttribute("type", "text");
+		await expect(password).toHaveValue("mobile-draft");
+		await page.getByRole("button", { name: "Hide password" }).tap();
+		await expect(password).toHaveAttribute("type", "password");
+
+		const switcher = page.getByRole("button", { name: "Switch to 中文" });
+		await expect(switcher).toBeInViewport({ ratio: 1 });
+		await switcher.tap();
+		await expect(page.getByLabel("密码", { exact: true })).toHaveValue("mobile-draft");
+	});
+});
+
 test("从会话深链发起企业登录使用根回调并恢复原地址", async ({ page, baseURL }, info) => {
 	const origin = String(info.project.metadata.webUrl ?? baseURL);
 	await enterpriseLoginFixture(page, origin);

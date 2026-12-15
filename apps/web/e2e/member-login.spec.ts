@@ -56,12 +56,15 @@ test("公开 SDK Provider：成员切换隔离旧连接、会话与草稿", { ta
 	await logout(page);
 	await expect.poll(() => closed).toBe(true);
 	const second = (await (await login(page, `sdk_b_${suffix}`)).json()).data as CookieMemberAuthView;
-	await expect(input).toBeVisible();
-	await expect(input).toBeEmpty();
+	// A 的会话深链对 B 返回 404：整页空态（2026-12-07 权限改版），不渲染输入框与 A 的内容。
+	await expect(page.getByText("会话不存在", { exact: true })).toBeVisible();
+	await expect(input).toHaveCount(0);
 	await expect(page.getByText("SDK 成员 A 的消息", { exact: true })).toHaveCount(0);
 	expect((await readSession(second.session_id)).status()).toBe(404);
-	// A 的深链对 B 不可用；通过页面的新聊天入口创建 B 自己的会话。
+	// 通过页面的新聊天入口创建 B 自己的会话。
 	await newSession(page, slug);
+	await expect(input).toBeVisible();
+	await expect(input).toBeEmpty();
 	await input.fill("SDK 成员 B 的消息");
 	await page.getByRole("button", { name: "发送", exact: true }).click();
 	await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible();
@@ -103,11 +106,11 @@ async function login(page: Page, username: string, value = password): Promise<Re
 
 async function logout(page: Page): Promise<void> {
 	const response = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/logout", "POST"));
-	// 设置菜单在全局侧栏页脚：齿轮打开后从菜单退出，不再依赖具体视图。
-	await page.getByRole("button", { name: "设置", exact: true }).click();
+	// 设置菜单在全局侧栏页脚：用户名触发区打开后从菜单退出（齿轮已隐藏，2026-12-03），不再依赖具体视图。
+	await page.getByTestId("sidebar-user-trigger").click();
 	await page.getByRole("menuitem", { name: "退出登录", exact: true }).click();
 	expect((await response).status()).toBe(204);
-	await expect(page.getByRole("heading", { name: "成员登录", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "欢迎使用", exact: true })).toBeVisible();
 	await expect(page.getByLabel("消息输入")).toHaveCount(0);
 }
 
@@ -144,7 +147,7 @@ test("成员登录：A/B 的会话、草稿、附件与用量隔离，刷新恢�
 	await createMember(request, memberB, displayB);
 	await seedListedAgent(request, slug, "登录回归 Agent");
 	await page.goto(experienceUrl({ agent: slug }));
-	await expect(page.getByRole("heading", { name: "成员登录", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "欢迎使用", exact: true })).toBeVisible();
 	const enterpriseLogin = page.getByRole("button", { name: "企业登录", exact: true });
 	await expect(enterpriseLogin).toBeVisible();
 	await expect(page.getByRole("button", { name: /^(密码)?登录$/ })).toBeVisible();
@@ -271,7 +274,9 @@ test("成员登录：A/B 的会话、草稿、附件与用量隔离，刷新恢�
 	expect(((await sessionsB.json()) as { data: SessionSummary[] }).data).toEqual([]);
 	// 先等待 B 的目录完成初始化，再断言 A 的内容没有进入新身份。
 	await expect(page.getByTestId("experience-sidebar")).toContainText("还没有会话记录");
-	await expect(page.getByLabel("消息输入")).toBeEmpty();
+	// A 的深链对 B 是 404 整页空态：没有输入框，A 的草稿与附件无从泄漏。
+	await expect(page.getByText("会话不存在", { exact: true })).toBeVisible();
+	await expect(page.getByLabel("消息输入")).toHaveCount(0);
 	await expect(page.getByText(marker, { exact: true })).toHaveCount(0);
 	await expect(page.getByText("member-a-draft.txt", { exact: true })).toHaveCount(0);
 	const headers = sessionHeaders(issuedB.session_id);
@@ -330,28 +335,28 @@ test("新任务与用量页的侧栏设置菜单可直接退出，登录态在�
 	const username = `login-shell-${suffix}`;
 	const displayName = "外壳退出回归成员";
 	await createMember(request, username, displayName);
-	// 空广场深链：登录后落新任务页，退出入口在侧栏页脚齿轮菜单，不依赖先进入聊天。
+	// 空广场深链：登录后落新任务页，退出入口在侧栏页脚设置菜单，不依赖先进入聊天。
 	await page.goto(experienceUrl());
-	await expect(page.getByRole("heading", { name: "成员登录", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "欢迎使用", exact: true })).toBeVisible();
 	expect((await login(page, username)).ok()).toBe(true);
 	await expect(page.getByTestId("agent-selector-trigger")).toBeVisible();
-	// 页脚常驻展示用户名：齿轮打开设置菜单，退出入口在菜单内。
+	// 页脚常驻展示用户名：用户名触发区打开设置菜单，退出入口在菜单内。
 	await expect(page.getByText(displayName, { exact: true })).toBeVisible();
-	await page.getByRole("button", { name: "设置", exact: true }).click();
+	await page.getByTestId("sidebar-user-trigger").click();
 	const plazaLogout = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/logout", "POST"));
 	await page.getByRole("menuitem", { name: "退出登录", exact: true }).click();
 	expect((await plazaLogout).status()).toBe(204);
-	await expect(page.getByRole("heading", { name: "成员登录", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "欢迎使用", exact: true })).toBeVisible();
 
 	// 用量深链：页脚设置菜单同样直接退出。
 	expect((await login(page, username)).ok()).toBe(true);
 	await readUsage(page);
 	await expect(page.getByText(displayName, { exact: true })).toBeVisible();
-	await page.getByRole("button", { name: "设置", exact: true }).click();
+	await page.getByTestId("sidebar-user-trigger").click();
 	const usageLogout = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/logout", "POST"));
 	await page.getByRole("menuitem", { name: "退出登录", exact: true }).click();
 	expect((await usageLogout).status()).toBe(204);
-	await expect(page.getByRole("heading", { name: "成员登录", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "欢迎使用", exact: true })).toBeVisible();
 });
 
 test("手机广场页头可直接退出登录", { tag: "@mobile" }, async ({ page, request }) => {
@@ -360,9 +365,9 @@ test("手机广场页头可直接退出登录", { tag: "@mobile" }, async ({ pag
 	const username = `login-mobile-viewport-${suffix}`;
 	await createMember(request, username, "手机外壳退出成员");
 	await page.goto(experienceUrl());
-	await expect(page.getByRole("heading", { name: "成员登录", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "欢迎使用", exact: true })).toBeVisible();
 	expect((await login(page, username)).ok()).toBe(true);
-	await expect(page.getByTestId("experience-shell")).toContainText("Agent 广场");
+	await expect(page.getByTestId("experience-shell")).toContainText("智能体广场");
 	await page.getByRole("button", { name: "账号：手机外壳退出成员" }).click();
 	await expect(page.getByText("手机外壳退出成员", { exact: true })).toBeVisible();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(
@@ -371,7 +376,7 @@ test("手机广场页头可直接退出登录", { tag: "@mobile" }, async ({ pag
 	const response = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/logout", "POST"));
 	await page.getByRole("button", { name: "退出登录", exact: true }).click();
 	expect((await response).status()).toBe(204);
-	await expect(page.getByRole("heading", { name: "成员登录", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "欢迎使用", exact: true })).toBeVisible();
 });
 
 test("手机成员登录：未登录不能进入体验页，登录后可对话，退出及刷新保持登录门禁", { tag: "@mobile" }, async ({
@@ -385,7 +390,7 @@ test("手机成员登录：未登录不能进入体验页，登录后可对话�
 	await createMember(request, username, "手机回归成员");
 	await seedListedAgent(request, slug, "手机登录 Agent");
 	await page.goto(experienceUrl({ agent: slug }));
-	await expect(page.getByRole("heading", { name: "成员登录", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "欢迎使用", exact: true })).toBeVisible();
 	await expect(page.getByLabel("消息输入")).toHaveCount(0);
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(
 		true,
@@ -409,8 +414,149 @@ test("手机成员登录：未登录不能进入体验页，登录后可对话�
 		await page.evaluate(() => Object.keys(sessionStorage).some((key) => key.startsWith("kit_member_session:"))),
 	).toBe(false);
 	await page.reload();
-	await expect(page.getByRole("heading", { name: "成员登录", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "欢迎使用", exact: true })).toBeVisible();
 	await expect(page.getByLabel("消息输入")).toHaveCount(0);
+});
+
+test("首页空目录：保留邀请 slogan，草稿可编辑，仅发送键禁用并悬停提示", { tag: "@desktop" }, async ({
+	page,
+	request,
+}) => {
+	const suffix = Date.now().toString(36);
+	const username = `empty-catalog-${suffix}`;
+	await createMember(request, username, username);
+	const catalogGate = Promise.withResolvers<void>();
+	let catalogReads = 0;
+	let sessionWrites = 0;
+	await page.route(`${apiBase}/api/kit/agents`, async (route) => {
+		catalogReads += 1;
+		await catalogGate.promise;
+		await route.fulfill({ json: { data: [], next_page_token: null } });
+	});
+	page.on("request", (item) => {
+		if (item.method() === "POST" && new URL(item.url()).pathname === "/api/kit/sessions") sessionWrites += 1;
+	});
+	await page.goto(experienceUrl());
+	expect((await login(page, username)).ok()).toBe(true);
+	const input = page.getByLabel("消息输入", { exact: true });
+	const send = page.getByRole("button", { name: "发送", exact: true });
+	const invite = page.getByText("有什么需求尽管告诉我吧 ...", { exact: true });
+	await expect.poll(() => catalogReads).toBeGreaterThan(0);
+	await expect(invite).toBeVisible();
+	await expect(input).toBeEditable();
+	await input.fill("先写下需求，稍后再选择 Agent");
+	await expect(send).toBeDisabled();
+	const hoverSend = async () => {
+		const box = await send.boundingBox();
+		await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+	};
+	try {
+		// 加载中不能误报空目录；disabled 按钮也使用真实鼠标悬停验证。
+		await hoverSend();
+		await expect(page.getByRole("tooltip")).toHaveCount(0);
+	} finally {
+		await page.mouse.move(0, 0);
+		catalogGate.resolve();
+	}
+	await expect.poll(() => page.getByTestId("agent-selector-trigger").isVisible()).toBe(true);
+	await expect(invite).toBeVisible();
+	await expect(page.getByText("暂无可用 Agent", { exact: true })).toHaveCount(0);
+	await page.mouse.move(0, 0);
+	await hoverSend();
+	await expect(page.getByRole("tooltip")).toHaveText("暂无可用 Agent");
+	await expect(input).toHaveText("先写下需求，稍后再选择 Agent");
+	await input.press("Enter");
+	await expect(input).toHaveText("先写下需求，稍后再选择 Agent");
+	expect(sessionWrites).toBe(0);
+
+	// 英文与空目录聊天深链复用同一空态组件，提示只出现在发送键的气泡中。
+	await page.goto(experienceUrl({ agent: `empty-agent-${suffix}`, lang: "en" }));
+	await expect(page.getByText("Tell me what you need ...", { exact: true })).toBeVisible();
+	await expect(page.getByText("No agents available", { exact: true })).toHaveCount(0);
+	const englishInput = page.getByLabel("Message", { exact: true });
+	await expect(englishInput).toBeEditable();
+	await englishInput.fill("Draft before choosing an agent");
+	const englishSend = page.getByRole("button", { name: "Send", exact: true });
+	await expect(englishSend).toBeDisabled();
+	const englishBox = await englishSend.boundingBox();
+	await page.mouse.move(englishBox!.x + englishBox!.width / 2, englishBox!.y + englishBox!.height / 2);
+	await expect(page.getByRole("tooltip")).toHaveText("No agents available");
+	expect(sessionWrites).toBe(0);
+});
+
+test("中英文登录布局：语言入口固定、标题单行、宽表单与海报保持一屏", { tag: "@desktop" }, async ({ page }) => {
+	for (const viewport of [
+		{ width: 1280, height: 720 },
+		{ width: 1024, height: 600 },
+		{ width: 320, height: 640 },
+	]) {
+		await page.setViewportSize(viewport);
+		await page.goto(experienceUrl({ lang: "zh-CN" }));
+		const username = page.locator("#login-username");
+		const passwordInput = page.locator("#login-password");
+		await expect(username).toHaveAttribute("placeholder", "请输入用户名");
+		await passwordInput.fill("Layout-Only!2026");
+		await page.getByRole("button", { name: "显示密码", exact: true }).click();
+		await expect(passwordInput).toHaveAttribute("type", "text");
+		await page.getByRole("button", { name: "隐藏密码", exact: true }).click();
+		await expect(passwordInput).toHaveAttribute("type", "password");
+		const formBeforeSwitch = await page.locator("form").boundingBox();
+		await page.getByRole("button", { name: "切换到English", exact: true }).click();
+		await expect(page.getByRole("heading", { name: "Welcome", exact: true })).toBeVisible();
+		await expect(username).toHaveAttribute("placeholder", "Enter your username");
+		await expect(passwordInput).toHaveValue("Layout-Only!2026");
+		await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+		await expect(page.getByRole("button", { name: "Enterprise SSO", exact: true })).toBeVisible();
+		const switcher = page.getByRole("button", { name: "Switch to 中文", exact: true });
+		await expect(switcher).toBeVisible();
+		expect(await switcher.evaluate((element) => element.closest("form"))).toBeNull();
+		const switcherBox = await switcher.boundingBox();
+		expect(switcherBox!.y).toBeLessThanOrEqual(24);
+		expect(viewport.width - switcherBox!.x - switcherBox!.width).toBeLessThanOrEqual(24);
+		const formAfterSwitch = await page.locator("form").boundingBox();
+		expect(Math.abs(formAfterSwitch!.y - formBeforeSwitch!.y)).toBeLessThanOrEqual(1);
+		const layout = await page.evaluate(() => {
+			const heading = document.querySelector<HTMLHeadingElement>("#member-login-heading")!;
+			const input = document.querySelector<HTMLInputElement>("#login-username")!;
+			const range = document.createRange();
+			range.selectNodeContents(heading);
+			const heroLines = Array.from(document.querySelectorAll(".kit-login-hero p"), (paragraph) => {
+				const textRange = document.createRange();
+				textRange.selectNodeContents(paragraph);
+				return textRange.getClientRects().length;
+			});
+			return {
+				headingLines: range.getClientRects().length,
+				headingWidth: heading.getBoundingClientRect().width,
+				headingSize: Number.parseFloat(getComputedStyle(heading).fontSize),
+				formWidth: heading.closest("form")!.getBoundingClientRect().width,
+				inputWidth: input.getBoundingClientRect().width,
+				buttonWidth: document.querySelector('button[type="submit"]')!.getBoundingClientRect().width,
+				placeholderSize: Number.parseFloat(getComputedStyle(input, "::placeholder").fontSize),
+				inputSize: Number.parseFloat(getComputedStyle(input).fontSize),
+				heroLines,
+				scrollWidth: document.documentElement.scrollWidth,
+				scrollHeight: document.documentElement.scrollHeight,
+			};
+		});
+		expect(layout.headingLines).toBe(1);
+		expect(layout.headingSize).toBe(36);
+		expect(layout.headingWidth).toBeLessThanOrEqual(layout.formWidth);
+		expect(layout.inputWidth).toBeLessThanOrEqual(384);
+		expect(layout.buttonWidth).toBeCloseTo(layout.inputWidth, 0);
+		expect(layout.placeholderSize).toBeLessThan(layout.inputSize);
+		expect(layout.scrollWidth).toBeLessThanOrEqual(viewport.width);
+		expect(layout.scrollHeight).toBeLessThanOrEqual(viewport.height);
+		if (viewport.width >= 1024) expect(layout.heroLines).toEqual(Array(7).fill(1));
+		if (viewport.width === 1280) {
+			expect(layout.inputWidth).toBe(384);
+			await page.screenshot({ path: `${screenshotDirectory}/desktop-login-en.png`, fullPage: true });
+		}
+		await switcher.click();
+		await expect(page.getByRole("heading", { name: "欢迎使用", exact: true })).toBeVisible();
+		const formAfterReturn = await page.locator("form").boundingBox();
+		expect(Math.abs(formAfterReturn!.y - formBeforeSwitch!.y)).toBeLessThanOrEqual(1);
+	}
 });
 
 for (const legacyResponse of [false, true]) {
@@ -431,7 +577,7 @@ for (const legacyResponse of [false, true]) {
 		await expect(page.locator("html")).toHaveAttribute("lang", "en");
 		await page.getByLabel("Username", { exact: true }).fill(username);
 		await page.getByLabel("Password", { exact: true }).fill("Wrong!Password2026");
-		await page.getByRole("button", { name: /^(Password sign-in|Sign in)$/ }).click();
+		await page.getByRole("button", { name: "Sign in", exact: true }).click();
 		await expect(page.getByText("Incorrect username or password", { exact: true })).toBeVisible();
 	});
 }

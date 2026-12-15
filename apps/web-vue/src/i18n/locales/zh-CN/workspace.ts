@@ -4,6 +4,5 @@ export default {
 	next: "当前阶段：登录与身份生命周期",
 	backToPlaza: "返回广场",
 	closeError: "关闭错误提示",
-	chatWith: "和 {{name}} 开始对话",
 	chatHint: "发送第一条消息即会创建会话。",
 };

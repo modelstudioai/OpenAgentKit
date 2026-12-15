@@ -7,7 +7,7 @@ test.beforeEach(async ({ request, page }, testInfo) => {
 	await seedListedAgent(request);
 });
 
-// 全局侧栏常驻所有视图（品牌/新聊天/广场/会话目录/账号）；页头只属于聊天视图。
+// 全局侧栏常驻所有视图（品牌/新聊天/广场/会话目录/账号）。
 test("体验外壳：侧栏常驻广场与聊天，usage 深链可达且不溢出", async ({ page, baseURL }) => {
 	const apiBase = new URL(baseURL as string).origin;
 	const assertPageFits = async () => {
@@ -19,7 +19,7 @@ test("体验外壳：侧栏常驻广场与聊天，usage 深链可达且不溢�
 	// 广场（/plaza 深链；默认首页已是新任务页）：侧栏可见且广场导航处于选中态；桌面无抽屉开关。
 	await page.goto(`/plaza?api=${encodeURIComponent(apiBase)}`);
 	await expect(page).toHaveTitle("OpenAgentKit");
-	await expect(page.getByRole("heading", { name: "Agent 广场", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "智能体广场", exact: true })).toBeVisible();
 	const sidebar = page.getByTestId("experience-sidebar");
 	await expect(sidebar).toBeVisible();
 	await expect(sidebar.getByTestId("brand-name")).toContainText(/\S/);
@@ -29,24 +29,24 @@ test("体验外壳：侧栏常驻广场与聊天，usage 深链可达且不溢�
 	await expect(page.getByTestId("sidebar-new-chat")).toBeVisible();
 	await expect(page.getByRole("button", { name: "打开导航菜单", exact: true })).toHaveCount(0);
 	await assertPageFits();
-	// 点卡片进入 → 聊天视图：侧栏保持，页头出现「返回广场」，无用量导航残留。
+	// 点卡片进入聊天，侧栏保持可见，欢迎语展示所选智能体。
 	await page.getByTestId("plaza-search").fill("e2e-agent");
 	await page.getByTestId("plaza-card-e2e-agent").click();
 	await expect(page).toHaveURL(/\/chat\/e2e-agent/);
-	await expect(page.locator("main > header")).toContainText("E2E 助手");
+	await expect(page.getByText("和 E2E 助手 聊聊", { exact: true })).toBeVisible();
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 	await expect(sidebar).toBeVisible();
-	await expect(page.getByTestId("nav-plaza")).toBeVisible();
+	await expect(page.getByTestId("sidebar-nav-plaza")).toBeVisible();
 	await expect(page.getByTestId("nav-usage")).toHaveCount(0);
 	await assertPageFits();
-	// 页头返回广场 → 广场选中态回归。
-	await page.getByTestId("nav-plaza").click();
-	await expect(page.getByRole("heading", { name: "Agent 广场", exact: true })).toBeVisible();
+	// 从侧栏返回广场，恢复广场选中态。
+	await page.getByTestId("sidebar-nav-plaza").click();
+	await expect(page.getByRole("heading", { name: "智能体广场", exact: true })).toBeVisible();
 	await expect(page.getByTestId("sidebar-nav-plaza")).toHaveAttribute("aria-current", "page");
 	await assertPageFits();
 	// usage 深链仍可达（侧栏同样常驻），页面不溢出。
 	await page.goto(`/usage?api=${encodeURIComponent(apiBase)}`);
-	await expect(page.getByTestId("usage-meter")).toBeVisible();
+	await expect(page.getByTestId("member-usage-limits")).toBeVisible();
 	await expect(sidebar).toBeVisible();
 	await assertPageFits();
 });
@@ -377,7 +377,7 @@ test("切换 Agent：广场入口清空当前对话、更新深链，侧栏目�
 	const apiQuery = encodeURIComponent(apiBase);
 	// 留一个真实历史页面：经广场切 Agent 是 push 导航，后退先回广场，不回到失配的旧 Agent。
 	await page.goto(`/usage?api=${apiQuery}`);
-	await expect(page.getByTestId("usage-meter")).toBeVisible();
+	await expect(page.getByTestId("member-usage-limits")).toBeVisible();
 	await page.goto(`/chat/e2e-agent?api=${apiQuery}`);
 	const messages = page.getByRole("region", { name: "消息列表", exact: true });
 	await page.getByLabel("消息输入").fill("writer session marker");
@@ -387,13 +387,13 @@ test("切换 Agent：广场入口清空当前对话、更新深链，侧栏目�
 	await expect(messages.getByText("writer session marker", { exact: true }).first()).toBeVisible();
 
 	// 经广场进入另一个 Agent（SPA 导航：验证旧会话状态释放、深链与 api 参数正确）
-	await page.getByTestId("nav-plaza").click();
-	await expect(page.getByRole("heading", { name: "Agent 广场", exact: true })).toBeVisible();
+	await page.getByTestId("sidebar-nav-plaza").click();
+	await expect(page.getByRole("heading", { name: "智能体广场", exact: true })).toBeVisible();
 	await page.getByTestId("plaza-search").fill("e2e-agent-2");
 	await page.getByTestId("plaza-card-e2e-agent-2").click();
 
 	await expect(page).toHaveURL(/\/chat\/e2e-agent-2/);
-	await expect(page.locator("main > header")).toContainText("E2E 二号");
+	await expect(page.getByText("和 E2E 二号 聊聊", { exact: true })).toBeVisible();
 	expect(new URL(page.url()).searchParams.get("api")).toBe(apiBase);
 	// 关键不变量：切走后不得残留上一个会话的消息（useChat(null) 必须释放旧 controller）
 	await expect(messages.getByText("writer session marker", { exact: true }).first()).toHaveCount(0);
@@ -403,10 +403,10 @@ test("切换 Agent：广场入口清空当前对话、更新深链，侧栏目�
 	await expect(sidebar.getByTestId("sidebar-group-e2e-agent")).toContainText("1");
 	await expect(sidebar.getByTestId("sidebar-group-e2e-agent-2")).toHaveCount(0);
 	await page.goBack();
-	await expect(page.getByRole("heading", { name: "Agent 广场", exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { name: "智能体广场", exact: true })).toBeVisible();
 	await page.goForward();
 	await expect(page).toHaveURL(/\/chat\/e2e-agent-2/);
-	await expect(page.locator("main > header")).toContainText("E2E 二号");
+	await expect(page.getByText("和 E2E 二号 聊聊", { exact: true })).toBeVisible();
 	expect(new URL(page.url()).searchParams.get("api")).toBe(apiBase);
 });
 

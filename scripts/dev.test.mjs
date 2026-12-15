@@ -53,7 +53,7 @@ if (args[0] === "exec") {
   record("build-ready");
 } else {
   if (!existsSync("dependencies-ready")) process.exit(91);
-  record("dev", { target: args[1], command: args.at(-1) });
+  record("dev", { target: args[1], command: args.at(-1), noHash: process.env.KIT_WEB_NO_HASH });
   const timer = setInterval(() => {
     const started = readFileSync("trace.jsonl", "utf8").trim().split("\\n")
       .map((line) => JSON.parse(line)).filter((entry) => entry.stage === "dev");
@@ -149,6 +149,30 @@ test("指定 server 和 web 时，只启动所选应用", (t) => {
 			.map((entry) => entry.target)
 			.sort(),
 		["@openagentpack/kit-server", "web"],
+	);
+});
+
+test("KIT_WEB_PROXY_DEBUG=1 时 web 目标额外启动 watch 构建，其他目标不受影响", (t) => {
+	const result = runDev(t, ["web"], {
+		targetCount: 2,
+		inheritedEnv: { KIT_WEB_PROXY_DEBUG: "1" },
+	});
+	assert.equal(result.status, 0, result.stderr);
+	assert.deepEqual(
+		result.trace
+			.slice(2)
+			.map(({ target, command, noHash }) => [target, command, noHash])
+			.sort(),
+		[
+			["web", "--watch", "1"],
+			["web", "dev", undefined],
+		],
+	);
+	const serverOnly = runDev(t, ["server"], { inheritedEnv: { KIT_WEB_PROXY_DEBUG: "1" } });
+	assert.equal(serverOnly.status, 0, serverOnly.stderr);
+	assert.deepEqual(
+		serverOnly.trace.slice(2).map(({ target, command }) => [target, command]),
+		[["@openagentpack/kit-server", "dev"]],
 	);
 });
 

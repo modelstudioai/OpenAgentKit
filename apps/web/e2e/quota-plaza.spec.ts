@@ -50,9 +50,10 @@ test("广场首页：卡片渲染 + 分类 tab 过滤 + 点卡进聊天", async 
 	await expect(page.getByTestId(`plaza-card-${writer}`)).toHaveCount(0);
 	// 精选一行不随 tab 变化：分类筛选后仍保留 featured 条目。
 	await expect(page.getByTestId(`plaza-featured-${writer}`)).toBeVisible();
-	await page.getByRole("searchbox", { name: "搜索 Agent" }).fill("does-not-exist-in-plaza");
-	await expect(page.getByText("没有匹配的 Agent", { exact: true })).toBeVisible();
-	await page.getByRole("searchbox", { name: "搜索 Agent" }).fill("");
+	await page.getByRole("searchbox", { name: "搜索 智能体" }).fill("does-not-exist-in-plaza");
+	await expect(page.getByRole("heading", { name: "搜索结果", exact: true })).toBeVisible();
+	await expect(page.getByText("暂无数据", { exact: true })).toBeVisible();
+	await page.getByRole("searchbox", { name: "搜索 智能体" }).fill("");
 	await expect(page.getByTestId(`plaza-card-${coder}`)).toBeVisible();
 	await expect
 		.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth))
@@ -62,7 +63,8 @@ test("广场首页：卡片渲染 + 分类 tab 过滤 + 点卡进聊天", async 
 	await page.screenshot({ path: testInfo.outputPath("plaza-dark.png") });
 
 	await page.getByTestId(`plaza-card-${coder}`).click();
-	await expect(page.locator("main > header")).toContainText(coder, { timeout: 15_000 });
+	await expect(page).toHaveURL(new RegExp(`/chat/${coder}`));
+	await expect(page.getByText(`和 ${coder} 聊聊`, { exact: true })).toBeVisible();
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 });
 

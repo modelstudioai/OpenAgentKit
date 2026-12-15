@@ -1,6 +1,6 @@
 # apps/web — 体验页
 
-终端用户使用的纯静态 CSR 页面：成员登录后浏览 Agent 广场、创建会话、流式对话、处理工具
+终端用户使用的纯静态 CSR 页面：成员登录后浏览智能体广场、创建会话、流式对话、处理工具
 审批、查看文件产物与个人用量。
 
 本文件面向人类读者；页面职责、断点与宿主能力约定见 [AGENTS.md](./AGENTS.md)。
@@ -51,6 +51,18 @@ pnpm start:dev            # server + web + console
 http://localhost:5173/?api=http://localhost:8787
 ```
 
+## 独立构建与代理调试
+
+在仓库根目录运行 `pnpm dev:web` 可单独启动 Web 开发服务，运行 `pnpm build:web` 可构建 Web
+及其工作区依赖。默认产物写入 `apps/web/dist`，文件名包含内容哈希。
+
+需要将远端页面的静态资源映射到本机时，在根目录的 `.env.development` 中设置
+`KIT_WEB_PROXY_DEBUG=1` 后运行 `pnpm dev:web`。开发服务会额外启动监听构建，使用固定文件名。
+将页面的入口资源映射到 `http://localhost:5173/dist/assets/index.js` 和
+`http://localhost:5173/dist/assets/index.css`，每次重建完成后刷新页面即可。
+跨域加载时，用 `KIT_WEB_DEV_CORS_ORIGIN` 指定可信的页面来源，多个来源用逗号分隔。
+只需一次性生成固定文件名时，可在命令行设置 `KIT_WEB_NO_HASH=1` 后执行 `pnpm build:web`。
+
 ## 页面路由
 
 路由使用路径段，由 `src/lib/use-route.ts` 解析；静态托管需对应用路径回退 index.html（SPA fallback）：
@@ -58,7 +70,7 @@ http://localhost:5173/?api=http://localhost:8787
 | URL | 页面 |
 | --- | --- |
 | `/` | 新任务页（默认首页） |
-| `/plaza` | Agent 广场 |
+| `/plaza` | 智能体广场 |
 | `/usage` | 我的用量 |
 | `/chat/<slug>` | 指定 Agent 的聊天页 |
 | `/chat/<slug>/<session>` | 直达具体会话 |
@@ -70,7 +82,7 @@ http://localhost:5173/?api=http://localhost:8787
 
 ```text
 src/features/auth/       成员登录表单、Kit 会话恢复与企业登录回调
-src/features/plaza/      Agent 广场
+src/features/plaza/      智能体广场
 src/features/new-chat/   新建聊天选择
 src/features/chat/       输入绑定与资源面板
 src/features/layout/     体验页布局、会话侧栏与移动抽屉
