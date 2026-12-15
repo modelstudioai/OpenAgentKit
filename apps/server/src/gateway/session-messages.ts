@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { sessionStatusOf } from "@openagentkit/sdk/protocol";
 import type { ProviderSessionEvent } from "@openagentpack/sdk";
 
@@ -33,25 +34,40 @@ function listedMetadata(raw: Record<string, unknown>) {
 	return metadata;
 }
 
+/** 无 Provider ID 时用内容指纹生成可重复的本地编号，便于覆盖写入且不误判为空会话。 */
+function syntheticMessageId(
+	event: ProviderSessionEvent,
+	type: string,
+	role: string,
+	createdAt: string,
+	content: unknown,
+	metadata: unknown,
+) {
+	const material = JSON.stringify({ type, role, createdAt, content, metadata, rawType: event.raw_type });
+	return `kit.noid.${createHash("sha256").update(material).digest("hex").slice(0, 32)}`;
+}
+
 /**
  * 列出接口的每一项都入库，包括 session_status、reasoning、error。
- * 没有 id 的项无法按事件定位，仍然跳过。
+ * 没有 Provider ID 时写入稳定的本地编号，避免副本同步丢掉终态。
  */
-export function listedMessageFromProvider(event: ProviderSessionEvent): ListedSessionMessage | null {
+export function listedMessageFromProvider(event: ProviderSessionEvent): ListedSessionMessage {
 	const raw = event.raw ?? {};
-	const id = text(raw.id) ?? event.id;
-	if (!id) return null;
 	const type = text(raw.type) ?? (event.raw_type || event.type);
-	const role = text(raw.role) ?? event.role;
+	const role = text(raw.role) ?? event.role ?? (type === "message" ? "assistant" : "");
+	const created_at = text(raw.created_at) ?? new Date(0).toISOString();
+	const content = listedContent(event, raw);
+	const metadata = listedMetadata(raw);
+	const id = text(raw.id) ?? event.id ?? syntheticMessageId(event, type, role, created_at, content, metadata);
 	return {
 		id,
 		object: text(raw.object) ?? "event",
 		status: text(raw.status) ?? "completed",
-		role: role ?? (type === "message" ? "assistant" : ""),
+		role,
 		type,
-		created_at: text(raw.created_at) ?? new Date(0).toISOString(),
-		content: listedContent(event, raw),
-		metadata: listedMetadata(raw),
+		created_at,
+		content,
+		metadata,
 		is_error: typeof raw.is_error === "boolean" ? raw.is_error : null,
 	};
 }

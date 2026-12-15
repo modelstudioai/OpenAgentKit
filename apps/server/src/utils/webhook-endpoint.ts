@@ -26,7 +26,10 @@ interface StoredWebhook {
 	url: string;
 	id: string;
 	signingSecret: string;
+	/** 端点登记是否成功。连通性测试失败不改写此字段。 */
 	status: "active" | "error";
+	/** 规范化后的百炼服务地址，用于识别工作空间。 */
+	serviceUrl: string;
 	detail?: string;
 	checkedAt?: string;
 }
@@ -36,6 +39,8 @@ export interface EnsureWebhookOptions {
 	publicUrl: string;
 	credentials: BailianCredentials;
 	fetchImpl?: typeof fetch;
+	/** 仅管理操作显式轮换时为真。启动登记不得自动 reset_secret。 */
+	resetSecret?: boolean;
 }
 
 /** 把用户给的对外入口补成百炼要投递的完整回调。 */
@@ -70,18 +75,20 @@ export function readWebhookSettings(dataDir: string): WebhookSettingsView {
 }
 
 /**
- * 同一回调地址复用已保存的密钥。地址变了，或上次登记失败时，向百炼新建端点。
- * 本地登记丢失但云上同 URL 仍在（HTTP 409）时，列出后 reset_secret 取回新密钥。
- * signing_secret 只在创建 / reset 响应里出现，并写入数据目录。
+ * 同一工作空间、同一回调地址复用已保存的密钥。
+ * 地址或工作空间变了时向百炼新建端点。遇 409 时核对归属；密钥轮换仅在 resetSecret 时触发。
  */
 export async function ensureWebhookSigningSecret(options: EnsureWebhookOptions): Promise<string> {
 	const publicUrl = assertPublicWebhookUrl(options.publicUrl);
 	const callback = webhookCallbackUrl(publicUrl);
+	const serviceUrl = workspaceBaseUrl(options.credentials);
 	const file = join(options.dataDir, STORE_NAME);
 	const stored = readStore(file);
 	const fetchImpl = options.fetchImpl ?? fetch;
-	if (stored?.url === callback && stored.status !== "error") {
-		if (stored.publicUrl !== publicUrl) writeStore(file, { ...stored, publicUrl });
+	if (stored && canReuse(stored, callback, serviceUrl)) {
+		if (stored.publicUrl !== publicUrl || stored.serviceUrl !== serviceUrl) {
+			writeStore(file, { ...stored, publicUrl, serviceUrl });
+		}
 		return stored.signingSecret;
 	}
 	let endpoint: { id: string; signingSecret: string };
@@ -91,6 +98,22 @@ export async function ensureWebhookSigningSecret(options: EnsureWebhookOptions):
 		if (!isDuplicateWebhookUrl(error)) throw error;
 		const existing = await findEndpointByUrl(options.credentials, callback, fetchImpl);
 		if (!existing) throw error;
+		if (stored && canReuse(stored, callback, serviceUrl)) {
+			writeStore(file, {
+				...stored,
+				publicUrl,
+				url: callback,
+				id: existing.id,
+				serviceUrl,
+				status: "active",
+			});
+			return stored.signingSecret;
+		}
+		if (!options.resetSecret) {
+			throw new Error(
+				"云上已有相同回调地址的端点，但本地没有可用的签名密钥。请配置 KIT_WEBHOOK_SIGNING_SECRET，或删除云上端点后重试",
+			);
+		}
 		endpoint = await resetEndpointSecret(options.credentials, existing.id, fetchImpl);
 	}
 	writeStore(file, {
@@ -98,22 +121,23 @@ export async function ensureWebhookSigningSecret(options: EnsureWebhookOptions):
 		url: callback,
 		id: endpoint.id,
 		signingSecret: endpoint.signingSecret,
+		serviceUrl,
 		status: "active",
 	});
-	if (stored && stored.id !== endpoint.id) {
+	if (stored && stored.id !== endpoint.id && stored.serviceUrl === serviceUrl) {
 		await deleteEndpoint(options.credentials, stored.id, fetchImpl).catch(() => undefined);
 	}
 	return endpoint.signingSecret;
 }
 
-/** 让百炼向已登记的地址发一次测试。失败只记在本机状态里，不把密钥带回调用方。 */
+/** 让百炼向已登记的地址发一次测试。失败只记探测结果，不把登记标成 error，也不轮换密钥。 */
 export async function probeWebhookEndpoint(options: EnsureWebhookOptions): Promise<WebhookSettingsView> {
 	const file = join(options.dataDir, STORE_NAME);
 	const stored = readStore(file);
 	if (!stored) throw new Error("尚未登记回调地址");
 	const fetchImpl = options.fetchImpl ?? fetch;
-	let status: StoredWebhook["status"] = "active";
 	let detail = "百炼已连通";
+	let probeFailed = false;
 	try {
 		const response = await fetchImpl(`${workspaceBaseUrl(options.credentials)}/webhook_endpoints/${stored.id}/test`, {
 			method: "POST",
@@ -121,16 +145,30 @@ export async function probeWebhookEndpoint(options: EnsureWebhookOptions): Promi
 		});
 		const text = await response.text();
 		if (!response.ok) {
-			status = "error";
+			probeFailed = true;
 			detail = failureDetail(response.status, text);
 		}
 	} catch (error) {
-		status = "error";
+		probeFailed = true;
 		detail = redactSecrets(error instanceof Error ? error.message : "连通失败").slice(0, 300);
 	}
-	const next = { ...stored, status, detail, checkedAt: new Date().toISOString() };
+	const next: StoredWebhook = {
+		...stored,
+		detail,
+		checkedAt: new Date().toISOString(),
+	};
 	writeStore(file, next);
-	return toView(next);
+	return {
+		...toView(next),
+		...(probeFailed ? { detail } : {}),
+	};
+}
+
+function canReuse(stored: StoredWebhook, callback: string, serviceUrl: string) {
+	if (stored.url !== callback || !stored.signingSecret.startsWith("whsec_")) return false;
+	// 旧文件没有 serviceUrl：首次复用时写入当前工作空间；之后按地址区分。
+	if (!stored.serviceUrl) return true;
+	return stored.serviceUrl === serviceUrl;
 }
 
 function toView(stored: StoredWebhook): WebhookSettingsView {
@@ -152,6 +190,7 @@ function readStore(file: string): StoredWebhook | undefined {
 			url: parsed.url,
 			id: parsed.id,
 			signingSecret: parsed.signingSecret,
+			serviceUrl: typeof parsed.serviceUrl === "string" ? parsed.serviceUrl : "",
 			status: parsed.status === "error" ? "error" : "active",
 			...(parsed.detail ? { detail: parsed.detail } : {}),
 			...(parsed.checkedAt ? { checkedAt: parsed.checkedAt } : {}),

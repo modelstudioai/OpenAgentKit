@@ -172,6 +172,70 @@ describe("终态消息写入", () => {
 		).toEqual({ status: "skipped", error_code: "not_kit_session" });
 	});
 
+	it("正文写入失败后任务会重排，不卡住 running", async () => {
+		const db = await database();
+		await seedSession(db);
+		const messages = createMemorySessionMessageStore();
+		const original = messages.upsert.bind(messages);
+		let failed = false;
+		messages.upsert = async (rows) => {
+			if (!failed) {
+				failed = true;
+				throw new Error("mongo down");
+			}
+			return original(rows);
+		};
+		const sync = createSessionMessageSync({
+			jobs: createSessionMessageJobStore(db),
+			messages,
+			gateway: {
+				listMessagePage: async () => ({ messages: [message("evt_1")], next_page_token: null }),
+			},
+			leaseMs: 50,
+			now: () => new Date("2026-11-20T00:00:00.000Z"),
+		});
+		await sync.accept({ webhookId: "wh_store", sessionId: "sess_1", triggerType: "session.status_idled" });
+		expect(await sync.runOnce()).toBe(true);
+		expect(
+			await db.read((manager) =>
+				manager.findOne(KitSessionMessageJobsEntity, {
+					where: { webhook_id: "wh_store" },
+					select: { status: true, attempts: true, error_code: true },
+				}),
+			),
+		).toEqual({ status: "queued", attempts: 1, error_code: "store_error" });
+	});
+
+	it("循环分页游标时任务失败，不占住后台", async () => {
+		const db = await database();
+		await seedSession(db);
+		const tokens = ["A", "B", "A"];
+		let calls = 0;
+		const sync = createSessionMessageSync({
+			jobs: createSessionMessageJobStore(db),
+			messages: createMemorySessionMessageStore(),
+			gateway: {
+				listMessagePage: async (_sessionId, options) => {
+					calls += 1;
+					const token = options?.pageToken ?? null;
+					const next = tokens[token === null ? 0 : tokens.indexOf(token) + 1] ?? null;
+					return { messages: [message(`evt_${calls}`)], next_page_token: next };
+				},
+			},
+		});
+		await sync.accept({ webhookId: "wh_loop", sessionId: "sess_1", triggerType: "session.status_idled" });
+		expect(await sync.runOnce()).toBe(true);
+		expect(
+			await db.read((manager) =>
+				manager.findOne(KitSessionMessageJobsEntity, {
+					where: { webhook_id: "wh_loop" },
+					select: { status: true, error_code: true },
+				}),
+			),
+		).toEqual({ status: "failed", error_code: "cursor_repeat" });
+		expect(calls).toBeLessThan(10);
+	});
+
 	it("删除会话正文后集合为空", async () => {
 		const messages = createMemorySessionMessageStore();
 		await messages.upsert([

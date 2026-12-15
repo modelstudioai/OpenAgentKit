@@ -24,7 +24,8 @@ describe("会话消息调度器", () => {
 		});
 		await scheduler.start();
 		await scheduler.stop();
-		expect(order).toEqual(["recover", "run"]);
+		// start 回收一次；execute 每轮再回收一次，避免租约过期后卡住。
+		expect(order).toEqual(["recover", "recover", "run"]);
 	});
 
 	it("正在跑时再叫醒，不会并行，结束后再看一次", async () => {

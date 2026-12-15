@@ -14,10 +14,10 @@ const widths = [
 	[100, "content_type kind"],
 	[
 		128,
-		"catalog_entry_id catalog_id cleanup_key_hash draft_id group_id hash member_id operation_id preset_pack_id request_hash template_id token_hash",
+		"catalog_entry_id catalog_id cleanup_key_hash draft_id group_id hash job_id member_id operation_id preset_pack_id request_hash template_id token_hash",
 	],
 	[255, "agent_key agent_slug client_message_id file_id name owner project_name request_key session_id slug username"],
-	[512, "subject_id"],
+	[512, "subject_id webhook_id"],
 ] as const;
 const textWidths = new Map(widths.flatMap(([width, names]) => names.split(" ").map((name) => [name, width] as const)));
 const smallIntegers = new Set([

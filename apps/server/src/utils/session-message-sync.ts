@@ -13,6 +13,8 @@ import type { SessionReplica } from "../store/session-replicas.ts";
 const PAGE_LIMIT = 100;
 const MAX_ATTEMPTS = 4;
 const BACKOFF_MS = [10_000, 30_000, 60_000];
+/** 后台分页上限，防止循环游标占住唯一执行位。 */
+const MAX_BACKGROUND_PAGES = 10_000;
 /** MongoDB 单文档上限 16MiB。留出字段名和其他属性，正文本身停在这之内。 */
 const MESSAGE_MAX_BYTES = 15 * 1024 * 1024;
 
@@ -50,6 +52,7 @@ interface PageCursor {
 	pages: number;
 	written: number;
 	seen: string[];
+	visited: Set<string>;
 	/** 空列表视为定稿。有消息时由最后一条覆盖。 */
 	tailSettled: boolean;
 }
@@ -71,15 +74,25 @@ function skipCode(target: "missing" | "deleting") {
 	return target === "missing" ? "not_kit_session" : "deletion_in_progress";
 }
 
+async function finish(
+	ctx: SyncContext,
+	job: SessionMessageJob,
+	status: "succeeded" | "failed" | "skipped",
+	errorCode: string | null,
+	at = ctx.now().toISOString(),
+) {
+	await ctx.jobs.finish(job.job_id, job.generation, status, errorCode, at);
+}
+
 async function retry(ctx: SyncContext, job: SessionMessageJob, errorCode: string) {
 	const attempts = job.attempts + 1;
 	const at = ctx.now();
 	if (attempts >= MAX_ATTEMPTS) {
-		await ctx.jobs.finish(job.job_id, "failed", errorCode, at.toISOString());
+		await finish(ctx, job, "failed", errorCode, at.toISOString());
 		return;
 	}
 	const delay = BACKOFF_MS[Math.min(attempts - 1, BACKOFF_MS.length - 1)] ?? 60_000;
-	await ctx.jobs.requeue(job.job_id, {
+	await ctx.jobs.requeue(job.job_id, job.generation, {
 		attempts,
 		availableAt: plus(at, delay),
 		errorCode,
@@ -95,9 +108,7 @@ async function readPage(ctx: SyncContext, job: SessionMessageJob, token: string 
 		});
 	} catch (error) {
 		const retryable = error instanceof KitError ? error.retryable : true;
-		await (retryable
-			? retry(ctx, job, "provider_error")
-			: ctx.jobs.finish(job.job_id, "failed", "provider_error", ctx.now().toISOString()));
+		await (retryable ? retry(ctx, job, "provider_error") : finish(ctx, job, "failed", "provider_error"));
 		return null;
 	}
 }
@@ -143,7 +154,7 @@ async function collectPage(
 		const size = bytesOf(message);
 		if (size > ctx.messageMaxBytes) {
 			if (batch.length > 0) await ctx.messages.upsert(batch);
-			await ctx.jobs.finish(job.job_id, "failed", "oversized_message", ctx.now().toISOString());
+			await finish(ctx, job, "failed", "oversized_message");
 			return null;
 		}
 		batch.push(messageRow(message, job, target, size, ctx.now().toISOString(), 0));
@@ -152,16 +163,27 @@ async function collectPage(
 	return batch;
 }
 
+function cursorLoop(cursor: PageCursor, next: string | null) {
+	if (cursor.token && cursor.visited.has(cursor.token)) return true;
+	if (cursor.token) cursor.visited.add(cursor.token);
+	if (next && (next === cursor.token || cursor.visited.has(next))) return true;
+	return false;
+}
+
 async function writeOnePage(
 	ctx: SyncContext,
 	job: SessionMessageJob,
 	target: SessionMessageTarget,
 	cursor: PageCursor,
 ) {
+	if (cursor.pages >= MAX_BACKGROUND_PAGES) {
+		await finish(ctx, job, "failed", "page_limit");
+		return "failed" as const;
+	}
 	const page = await readPage(ctx, job, cursor.token);
 	if (!page) return "failed" as const;
-	if (cursor.token && page.next_page_token === cursor.token) {
-		await ctx.jobs.finish(job.job_id, "failed", "cursor_repeat", ctx.now().toISOString());
+	if (cursorLoop(cursor, page.next_page_token)) {
+		await finish(ctx, job, "failed", "cursor_repeat");
 		return "failed" as const;
 	}
 	const batch = await collectPage(ctx, job, target, page, cursor);
@@ -171,7 +193,7 @@ async function writeOnePage(
 	cursor.pages += 1;
 	cursor.written += batch.reduce((sum, row) => sum + row.storedBytes, 0);
 	const at = ctx.now();
-	await ctx.jobs.savePage(job.job_id, {
+	await ctx.jobs.savePage(job.job_id, job.generation, {
 		pageToken: page.next_page_token,
 		pagesWritten: cursor.pages,
 		storedBytes: cursor.written,
@@ -190,12 +212,12 @@ function noteTail(cursor: PageCursor, page: MessagePage) {
 async function finishJob(ctx: SyncContext, job: SessionMessageJob, seen: readonly string[], tailSettled: boolean) {
 	const at = ctx.now().toISOString();
 	if (await ctx.jobs.hasNewerWork(job.session_id, job.job_id)) {
-		await ctx.jobs.finish(job.job_id, "skipped", "superseded", at);
+		await finish(ctx, job, "skipped", "superseded", at);
 		return;
 	}
 	const fullPass = job.page_token == null;
 	if (fullPass) await ctx.messages.deleteMissing(job.session_id, seen);
-	await ctx.jobs.finish(job.job_id, "succeeded", null, at);
+	await finish(ctx, job, "succeeded", null, at);
 	if (!fullPass || !tailSettled || !ctx.epochs) return;
 	const snap = await ctx.epochs.snapshot(job.session_id);
 	await ctx.epochs.publish(job.session_id, snap?.lastEventAt ?? "", seen.at(-1) ?? "");
@@ -203,7 +225,12 @@ async function finishJob(ctx: SyncContext, job: SessionMessageJob, seen: readonl
 
 async function release(ctx: SyncContext, job: SessionMessageJob, errorCode: string) {
 	const at = ctx.now().toISOString();
-	await ctx.jobs.requeue(job.job_id, { attempts: job.attempts, availableAt: at, errorCode, now: at });
+	await ctx.jobs.requeue(job.job_id, job.generation, {
+		attempts: job.attempts,
+		availableAt: at,
+		errorCode,
+		now: at,
+	});
 }
 
 function openCursor(job: SessionMessageJob): PageCursor {
@@ -212,20 +239,25 @@ function openCursor(job: SessionMessageJob): PageCursor {
 		pages: job.pages_written,
 		written: job.stored_bytes,
 		seen: [],
+		visited: new Set(),
 		tailSettled: true,
 	};
 }
 
 async function runJob(ctx: SyncContext, job: SessionMessageJob) {
-	const target = await ctx.jobs.target(job.session_id);
-	if (target === "missing" || target === "deleting") {
-		await ctx.jobs.finish(job.job_id, "skipped", skipCode(target), ctx.now().toISOString());
-		return;
+	try {
+		const target = await ctx.jobs.target(job.session_id);
+		if (target === "missing" || target === "deleting") {
+			await finish(ctx, job, "skipped", skipCode(target));
+			return;
+		}
+		const cursor = openCursor(job);
+		let step: "continue" | "done" | "failed" = "continue";
+		while (step === "continue") step = await writeOnePage(ctx, job, target, cursor);
+		if (step === "done") await finishJob(ctx, job, cursor.seen, cursor.tailSettled);
+	} catch {
+		await retry(ctx, job, "store_error");
 	}
-	const cursor = openCursor(job);
-	let step: "continue" | "done" | "failed" = "continue";
-	while (step === "continue") step = await writeOnePage(ctx, job, target, cursor);
-	if (step === "done") await finishJob(ctx, job, cursor.seen, cursor.tailSettled);
 }
 
 function wait(ms: number, signal: AbortSignal | undefined, deadline: number) {
@@ -280,7 +312,7 @@ async function readInlinePage(
 		const retryable = !(error instanceof KitError) || error.retryable !== false;
 		failures.count += retryable ? 1 : 0;
 		if (!retryable || failures.count >= options.attempts) {
-			await ctx.jobs.finish(job.job_id, "failed", "provider_error", ctx.now().toISOString());
+			await finish(ctx, job, "failed", "provider_error");
 			return retryable ? "failed" : "rejected";
 		}
 		return "retry";
@@ -294,8 +326,8 @@ async function storeInlinePage(
 	cursor: PageCursor,
 	page: MessagePage,
 ) {
-	if (cursor.token && page.next_page_token === cursor.token) {
-		await ctx.jobs.finish(job.job_id, "failed", "cursor_repeat", ctx.now().toISOString());
+	if (cursorLoop(cursor, page.next_page_token)) {
+		await finish(ctx, job, "failed", "cursor_repeat");
 		return "rejected" as const;
 	}
 	const batch = await collectPage(ctx, job, target, page, cursor);
@@ -305,7 +337,7 @@ async function storeInlinePage(
 	cursor.pages += 1;
 	cursor.written += batch.reduce((sum, row) => sum + row.storedBytes, 0);
 	const at = ctx.now();
-	await ctx.jobs.savePage(job.job_id, {
+	await ctx.jobs.savePage(job.job_id, job.generation, {
 		pageToken: page.next_page_token,
 		pagesWritten: cursor.pages,
 		storedBytes: cursor.written,
@@ -361,10 +393,17 @@ async function claimInline(ctx: SyncContext, sessionId: string, options: InlineS
 async function runInline(ctx: SyncContext, job: SessionMessageJob, sessionId: string, options: InlineSyncOptions) {
 	const target = await ctx.jobs.target(sessionId);
 	if (target === "missing" || target === "deleting") {
-		await ctx.jobs.finish(job.job_id, "skipped", skipCode(target), ctx.now().toISOString());
+		await finish(ctx, job, "skipped", skipCode(target));
 		throw new KitError("not_found", "会话不存在");
 	}
-	const outcome = await pullInline(ctx, job, target, options);
+	let outcome: "synced" | "timeout" | "failed" | "rejected";
+	try {
+		outcome = await pullInline(ctx, job, target, options);
+	} catch (error) {
+		if (error instanceof KitError) throw error;
+		await release(ctx, job, "store_error");
+		throw new KitError("provider_error", "会话消息尚未同步到本地", { retryable: true });
+	}
 	if (outcome === "synced") return;
 	const row = await ctx.jobs.outcome(job.job_id);
 	const limited = row?.error_code === "oversized_message";

@@ -194,12 +194,13 @@ export function createSessionMessageJobStore(db: StoreDatabase) {
 
 		async savePage(
 			jobId: string,
+			generation: number,
 			input: { pageToken: string | null; pagesWritten: number; storedBytes: number; leaseUntil: string; now: string },
 		) {
 			await db.write((manager) =>
 				manager.update(
 					KitSessionMessageJobsEntity,
-					{ job_id: jobId },
+					{ job_id: jobId, generation, status: "running" },
 					{
 						page_token: input.pageToken,
 						pages_written: input.pagesWritten,
@@ -211,11 +212,15 @@ export function createSessionMessageJobStore(db: StoreDatabase) {
 			);
 		},
 
-		async requeue(jobId: string, input: { attempts: number; availableAt: string; errorCode: string; now: string }) {
+		async requeue(
+			jobId: string,
+			generation: number,
+			input: { attempts: number; availableAt: string; errorCode: string; now: string },
+		) {
 			await db.write((manager) =>
 				manager.update(
 					KitSessionMessageJobsEntity,
-					{ job_id: jobId },
+					{ job_id: jobId, generation, status: "running" },
 					{
 						status: "queued",
 						attempts: input.attempts,
@@ -228,11 +233,17 @@ export function createSessionMessageJobStore(db: StoreDatabase) {
 			);
 		},
 
-		async finish(jobId: string, status: "succeeded" | "failed" | "skipped", errorCode: string | null, now: string) {
+		async finish(
+			jobId: string,
+			generation: number,
+			status: "succeeded" | "failed" | "skipped",
+			errorCode: string | null,
+			now: string,
+		) {
 			await db.write((manager) =>
 				manager.update(
 					KitSessionMessageJobsEntity,
-					{ job_id: jobId },
+					{ job_id: jobId, generation, status: "running" },
 					{ status, error_code: errorCode, lease_until: null, updated_at: now },
 				),
 			);

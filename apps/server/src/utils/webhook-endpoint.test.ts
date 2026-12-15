@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { BailianCredentials } from "../config.ts";
-import { ensureWebhookSigningSecret, webhookCallbackUrl } from "./webhook-endpoint.ts";
+import { ensureWebhookSigningSecret, probeWebhookEndpoint, webhookCallbackUrl } from "./webhook-endpoint.ts";
 
 const credentials: BailianCredentials = {
 	apiKey: "sk-test-key",
@@ -91,7 +91,7 @@ describe("终态回调端点", () => {
 		expect(methods.map((line) => line.split(" ")[0])).toEqual(["POST", "POST", "DELETE"]);
 	});
 
-	it("本地丢失且云上同 URL 已存在时，列出后重置签名", async () => {
+	it("本地丢失且云上同 URL 已存在时，不自动重置签名", async () => {
 		const dataDir = tempDir();
 		const methods: string[] = [];
 		const fetchImpl = (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -115,20 +115,81 @@ describe("终态回调端点", () => {
 					),
 				);
 			}
-			if (method === "POST" && url.endsWith("/reset_secret")) {
+			return Promise.reject(new Error(`unexpected ${method} ${url}`));
+		};
+		await expect(
+			ensureWebhookSigningSecret({
+				dataDir,
+				publicUrl: "https://kit.example.com",
+				credentials,
+				fetchImpl,
+			}),
+		).rejects.toThrow(/KIT_WEBHOOK_SIGNING_SECRET|签名密钥/);
+		expect(methods.map((line) => line.split(" ")[0])).toEqual(["POST", "GET"]);
+		expect(methods.some((line) => line.includes("reset_secret"))).toBe(false);
+	});
+
+	it("探测失败后仍复用已登记密钥，不触发重建", async () => {
+		const dataDir = tempDir();
+		let creates = 0;
+		const fetchImpl = (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+			const method = init?.method ?? "GET";
+			const url = String(input);
+			if (method === "POST" && url.endsWith("/webhook_endpoints")) {
+				creates += 1;
 				return Promise.resolve(
-					new Response(JSON.stringify({ id: "wep_existing", signing_secret: "whsec_cmVzZXQ=" }), { status: 200 }),
+					new Response(JSON.stringify({ id: "wep_01", signing_secret: "whsec_YWI=" }), { status: 200 }),
 				);
+			}
+			if (method === "POST" && url.endsWith("/test")) {
+				return Promise.resolve(new Response("bad gateway", { status: 502 }));
 			}
 			return Promise.reject(new Error(`unexpected ${method} ${url}`));
 		};
-		const secret = await ensureWebhookSigningSecret({
+		const first = await ensureWebhookSigningSecret({
 			dataDir,
 			publicUrl: "https://kit.example.com",
 			credentials,
 			fetchImpl,
 		});
-		expect(secret).toBe("whsec_cmVzZXQ=");
-		expect(methods.map((line) => line.split(" ")[0])).toEqual(["POST", "GET", "POST"]);
+		const probed = await probeWebhookEndpoint({ dataDir, publicUrl: "https://kit.example.com", credentials, fetchImpl });
+		expect(probed.detail).toMatch(/502|连通失败/);
+		const second = await ensureWebhookSigningSecret({
+			dataDir,
+			publicUrl: "https://kit.example.com",
+			credentials,
+			fetchImpl,
+		});
+		expect(second).toBe(first);
+		expect(creates).toBe(1);
+	});
+
+	it("切换工作空间后不复用旧登记", async () => {
+		const dataDir = tempDir();
+		const posts: string[] = [];
+		const fetchImpl = (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+			posts.push(`${init?.method ?? "GET"} ${String(input)}`);
+			return Promise.resolve(
+				new Response(JSON.stringify({ id: `wep_${posts.length}`, signing_secret: `whsec_${posts.length}` }), {
+					status: 200,
+				}),
+			);
+		};
+		await ensureWebhookSigningSecret({
+			dataDir,
+			publicUrl: "https://kit.example.com",
+			credentials: { ...credentials, baseUrl: "https://ws-a.example/api/v1/agentstudio" },
+			fetchImpl,
+		});
+		await ensureWebhookSigningSecret({
+			dataDir,
+			publicUrl: "https://kit.example.com",
+			credentials: { ...credentials, baseUrl: "https://ws-b.example/api/v1/agentstudio" },
+			fetchImpl,
+		});
+		expect(posts).toEqual([
+			"POST https://ws-a.example/api/v1/agentstudio/webhook_endpoints",
+			"POST https://ws-b.example/api/v1/agentstudio/webhook_endpoints",
+		]);
 	});
 });

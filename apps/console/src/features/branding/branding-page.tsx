@@ -160,7 +160,7 @@ function useLogoEditor(initialUrl: string | undefined) {
 		setRemoveLogo(true);
 	};
 	const restore = (nextUrl?: string) => {
-		const value = nextUrl ?? baseline;
+		const value = nextUrl === undefined ? baseline : nextUrl;
 		setBaseline(value);
 		setLogoUrl(value);
 		clearDraft();
@@ -327,7 +327,7 @@ function SettingsForm({
 						(saved) => {
 							setProductName(saved.productName);
 							setNameBaseline(saved.productName);
-							editor.restore(saved.logoUrl);
+							editor.restore(saved.logoUrl ?? "");
 							onBrandSaved();
 						},
 						setBrandError,

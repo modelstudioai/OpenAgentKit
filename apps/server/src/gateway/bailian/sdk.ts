@@ -316,10 +316,7 @@ async function readMessagePage(
 		throw new KitError("provider_error", "事件历史缺少下一页游标", { retryable: true });
 	}
 	return {
-		messages: page.events.flatMap((event) => {
-			const message = listedMessageFromProvider(event);
-			return message ? [{ ...message, source: event }] : [];
-		}),
+		messages: page.events.map((event) => ({ ...listedMessageFromProvider(event), source: event })),
 		next_page_token: page.next_page ?? null,
 	};
 }
@@ -337,8 +334,7 @@ async function readMessageTail(
 	});
 	const event = page.events[0];
 	if (!event) return null;
-	const message = listedMessageFromProvider(event);
-	return message ? { ...message, source: event } : null;
+	return { ...listedMessageFromProvider(event), source: event };
 }
 
 export function createSdkGateway(

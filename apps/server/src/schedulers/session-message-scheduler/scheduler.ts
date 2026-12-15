@@ -66,6 +66,8 @@ export class SessionMessageScheduler {
 				this.again = false;
 				let worked = false;
 				try {
+					// 每轮先回收过期租约，避免消息库短暂故障后任务一直卡在 running。
+					await this.options.recover();
 					worked = await this.options.runOnce();
 				} catch {
 					// 这一条的失败状态由 runOnce 自己记下。下一轮间隔再看，避免失败后空转。

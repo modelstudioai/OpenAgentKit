@@ -104,28 +104,46 @@ export class SessionService {
 				console.error("[kit-server] 会话消息入队失败", error);
 			}
 		};
+		const trackPending = (sessionId: string, work: Promise<void>) => {
+			const tracked = work.finally(() => {
+				if (pendingStatusUpdates.get(sessionId) === tracked) pendingStatusUpdates.delete(sessionId);
+			});
+			pendingStatusUpdates.set(sessionId, tracked);
+			return tracked;
+		};
 		this.streams = new SessionStreams(gateway, history, buffers, runtime, config.pingIntervalMs, {
 			// 状态回落（含订阅水合的历史终态）只同步 status：last_event_at 是侧栏「最近」排序依据，
 			// 点开回看不得推进它；归档是显式操作，事件回放/水合也不得把已归档行改回 idle。
 			onStatus: (sessionId, status, settled) => {
-				const update = (async () => {
-					await sessionIndex.setStatusUnlessArchived(sessionId, status);
-					if (settled) await sessionIndex.sealEpoch(sessionId);
-				})();
-				pendingStatusUpdates.set(sessionId, update);
+				const update = trackPending(
+					sessionId,
+					(async () => {
+						await sessionIndex.setStatusUnlessArchived(sessionId, status);
+						if (settled) await sessionIndex.sealEpoch(sessionId);
+					})(),
+				);
 				void update.catch((error: unknown) => {
 					console.error("[kit-server] 同步会话索引状态失败", error);
 				});
 			},
 			onLiveSettled: (sessionId, status) => {
 				const write = pendingStatusUpdates.get(sessionId) ?? Promise.resolve();
-				void write.then(
-					() => enqueue(sessionId, `sse.${status}`),
-					() => undefined,
+				const pending = trackPending(
+					sessionId,
+					write.then(
+						() => enqueue(sessionId, `sse.${status}`),
+						() => undefined,
+					),
 				);
+				void pending.catch((error: unknown) => {
+					console.error("[kit-server] 会话消息入队失败", error);
+				});
 			},
 			onSessionRemoved: (sessionId) => {
-				void enqueue(sessionId, "sse.removed");
+				const pending = trackPending(sessionId, enqueue(sessionId, "sse.removed"));
+				void pending.catch((error: unknown) => {
+					console.error("[kit-server] 会话消息入队失败", error);
+				});
 			},
 		});
 		this.approvals = new ToolApprovalService(gateway, history, buffers, usageLimits.runApproval.bind(usageLimits));
@@ -348,7 +366,7 @@ export class SessionService {
 
 	async closeStreams() {
 		this.streams.close();
-		await Promise.all(this.pendingStatusUpdates);
+		await Promise.all([...this.pendingStatusUpdates.values()]);
 	}
 
 	/**

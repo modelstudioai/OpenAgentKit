@@ -312,20 +312,27 @@ function parseEvalWorkspaces(env: NodeJS.ProcessEnv): string[] {
 
 const DEFAULT_MONGODB_URL = "mongodb://127.0.0.1:27017/kit";
 
+/** 从连接串取出数据库名。支持多主机副本集，不依赖 WHATWG URL（其无法解析 host1,host2 形式）。 */
+function mongoDatabaseName(url: string): string | undefined {
+	const protocol = /^(mongodb(?:\+srv)?):\/\//i.exec(url);
+	if (!protocol) return undefined;
+	let rest = url.slice(protocol[0].length);
+	const at = rest.lastIndexOf("@");
+	if (at >= 0) rest = rest.slice(at + 1);
+	const slash = rest.indexOf("/");
+	if (slash < 0) return undefined;
+	const name = (rest.slice(slash + 1).split("?")[0] ?? "").split("#")[0] ?? "";
+	return name || undefined;
+}
+
 function parseMongo(env: NodeJS.ProcessEnv): MongoConfig | undefined {
 	const raw = env.KIT_MONGODB_URL?.trim();
 	if (raw === "off") return undefined;
 	const url = raw || DEFAULT_MONGODB_URL;
-	let parsed: URL;
-	try {
-		parsed = new URL(url);
-	} catch {
-		throw new Error("KIT_MONGODB_URL 不是合法的连接串");
-	}
-	if (parsed.protocol !== "mongodb:" && parsed.protocol !== "mongodb+srv:") {
+	if (!/^(mongodb(?:\+srv)?):\/\//i.test(url)) {
 		throw new Error("KIT_MONGODB_URL 必须以 mongodb:// 或 mongodb+srv:// 开头");
 	}
-	if (!parsed.pathname || parsed.pathname === "/") {
+	if (!mongoDatabaseName(url)) {
 		throw new Error("KIT_MONGODB_URL 必须包含数据库名");
 	}
 	return { url };
