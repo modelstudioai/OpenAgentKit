@@ -159,6 +159,15 @@
 		"example": "examples/backend-http.ts"
 	},
 	{
+		"name": "ChatProvider.readRemoteStatus",
+		"export": "ChatProvider",
+		"member": "readRemoteStatus",
+		"module": "providers",
+		"description": "可选的异常状态核对。读取当前会话的 remote_status，无法确认时返回 undefined。",
+		"doc": "apps/storybook/content/docs/sdk/custom-backend.mdx",
+		"example": "examples/normalized-provider.ts"
+	},
+	{
 		"name": "ChatProvider.sendMessage",
 		"export": "ChatProvider",
 		"member": "sendMessage",
@@ -292,6 +301,18 @@
 			"Kit 负责分帧和恢复，SDK 负责累计事件的转换。",
 			"订阅和发送消息通过两个独立请求完成。",
 			"使用 transformSessionEvent 生成展示数据，SDK 归一化在此前完成。"
+		]
+	},
+	{
+		"name": "createBailianSessionEventNormalizer",
+		"export": "createBailianSessionEventNormalizer",
+		"module": "providers/bailian",
+		"description": "将已解帧的百炼原始事件转换为累计 SessionEvent 快照，供已有订阅链路单独调用。",
+		"doc": "docs/protocol.md",
+		"example": "examples/normalize-bailian-events.ts",
+		"notes": [
+			"每条订阅创建一个实例，将解析后的业务对象依次传给 push。",
+			"有返回值时按 event_id 更新累计快照。重建历史前调用 clear。"
 		]
 	},
 	{

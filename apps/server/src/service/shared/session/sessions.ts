@@ -263,10 +263,7 @@ export class SessionService {
 		return sessions;
 	}
 
-	events(
-		sessionId: string,
-		options: { afterId?: string; pageToken?: string; limit?: number; signal?: AbortSignal } = {},
-	) {
+	events(sessionId: string, options: Parameters<ProviderGateway["listEvents"]>[1] = {}) {
 		return this.gateway.listEvents(sessionId, options);
 	}
 

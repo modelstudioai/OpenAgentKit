@@ -954,10 +954,13 @@ export function createMockGateway(
 			options.signal?.throwIfAborted();
 			const session = sessions.get(sessionId);
 			if (!session) return { events: [], next_page_token: null };
-			const snapshots = latestEvents(session.events);
+			const all = latestEvents(session.events);
+			const since = options.createdAtGte ? Date.parse(options.createdAtGte) : undefined;
+			const snapshots =
+				since === undefined ? all : all.filter((e) => e.created_at && Date.parse(e.created_at) >= since);
 			const start = options.pageToken
 				? Number(options.pageToken.slice(5))
-				: options.afterId
+				: since === undefined && options.afterId
 					? snapshots.findIndex((e) => e.event_id === options.afterId) + 1
 					: 0;
 			const end = Math.max(0, start) + (options.limit ?? 100);

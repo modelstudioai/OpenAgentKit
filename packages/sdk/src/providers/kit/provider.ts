@@ -8,9 +8,16 @@ export function createKitChatProvider(
 		KitClient,
 		"listEvents" | "stream" | "sendMessage" | "interrupt" | "toolApprovals" | "submitToolApproval"
 	> &
-		Partial<Pick<KitClient, "listThreads" | "listThreadEvents">>,
+		Partial<Pick<KitClient, "listThreads" | "listThreadEvents" | "session" | "supports">> &
+		Pick<ChatProvider, "readRemoteStatus">,
 ): ChatProvider {
+	const readRemoteStatus =
+		client.readRemoteStatus?.bind(client) ??
+		(client.session && client.supports?.("session") !== false
+			? async (id: string, signal: AbortSignal) => (await client.session!(id, signal)).remote_status
+			: undefined);
 	return {
+		...(readRemoteStatus ? { readRemoteStatus } : {}),
 		transformMessage: transformSessionEvent,
 		...(client.listEvents ? { listEvents: client.listEvents.bind(client) } : {}),
 		...(client.listThreads ? { listThreads: client.listThreads.bind(client) } : {}),

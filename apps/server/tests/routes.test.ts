@@ -337,6 +337,39 @@ describe("数据面路由", () => {
 		expect(failed.data.slug).toBe("assistant");
 	});
 
+	it("员工历史优先按创建时间过滤，再对含边界的快照分页，兼容 after_id", async () => {
+		const { app, services } = await makeApp();
+		const { session_id: sessionId } = await services.gateway.createSession({ agentId: "mock" });
+		await services.sessionIndex.create({ sessionId, subjectId: "alice", agentSlug: "assistant" });
+		vi.useFakeTimers({ toFake: ["Date"] });
+		try {
+			vi.setSystemTime(new Date("2026-12-15T00:00:00Z"));
+			await services.gateway.interrupt(sessionId);
+			vi.setSystemTime(new Date("2026-12-15T00:00:01Z"));
+			await services.gateway.interrupt(sessionId);
+		} finally {
+			vi.useRealTimers();
+		}
+		const { events } = await services.gateway.listEvents(sessionId);
+		const boundaryId = events.at(-2)?.event_id;
+		if (!boundaryId) throw new Error("缺少边界事件");
+		const headers = employeeHeaders("alice");
+		const path = `/api/kit/sessions/${sessionId}/events`;
+		const query = new URLSearchParams({
+			"created_at[gte]": "2026-12-15T08:00:01+08:00",
+			after_id: boundaryId,
+			limit: "1",
+		});
+		const first = await app.request(`${path}?${query}`, { headers });
+		expect(await first.json()).toMatchObject({ data: [{ event_id: boundaryId }], next_page_token: "page:1" });
+		query.set("page_token", "page:1");
+		const second = await app.request(`${path}?${query}`, { headers });
+		expect(await second.json()).toMatchObject({ data: [events.at(-1)], next_page_token: null });
+		const legacy = await app.request(`${path}?after_id=${boundaryId}`, { headers });
+		expect(await legacy.json()).toMatchObject({ data: [events.at(-1)], next_page_token: null });
+		expect((await app.request(`${path}?created_at%5Bgte%5D=bad`, { headers })).status).toBe(400);
+	});
+
 	it("员工历史独立分页，SSE 先就绪再传用户回显和实时回复", async () => {
 		const { app, services } = await makeApp();
 		await services.catalog.upsert({

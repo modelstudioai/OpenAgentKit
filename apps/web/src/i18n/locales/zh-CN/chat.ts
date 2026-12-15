@@ -51,6 +51,8 @@ export default {
 		resize: "调整预览面板宽度",
 	},
 	errors: {
+		connectionEnded: "实时连接已结束。",
+		syncFailed: "会话同步失败。",
 		sendFailed: "消息发送失败，请稍后重试",
 		previewFailed: "预览加载失败，请稍后重试",
 		downloadFailed: "下载失败，请稍后重试",

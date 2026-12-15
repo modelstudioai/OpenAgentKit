@@ -1,9 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type EventsPage, KitError, type SessionEvent, type ToolApprovalsResponse } from "../protocol/index.ts";
 import type { ChatProvider, StreamSessionOptions } from "../providers/contract.ts";
 import { createChatController } from "./controller.ts";
 
-function fixture(listEvents?: ChatProvider["listEvents"]) {
+function fixture(listEvents?: ChatProvider["listEvents"], readRemoteStatus?: ChatProvider["readRemoteStatus"]) {
 	let streamOptions: StreamSessionOptions = {};
 	let finish: () => void = () => undefined;
 	let fail: (error: unknown) => void = () => undefined;
@@ -21,6 +21,7 @@ function fixture(listEvents?: ChatProvider["listEvents"]) {
 	const client = {
 		stream,
 		...(listEvents ? { listEvents } : {}),
+		...(readRemoteStatus ? { readRemoteStatus } : {}),
 		sendMessage,
 		interrupt: vi.fn(async () => ({ interrupted: true })),
 		toolApprovals: vi.fn(async () => approvals),
@@ -37,6 +38,7 @@ function fixture(listEvents?: ChatProvider["listEvents"]) {
 		submitToolApproval,
 		ready: (cursor: string | null = "epoch:0") => streamOptions.onReady?.({ sessionId: "s1", replayed: 0, cursor }),
 		event: (event: SessionEvent, cursor?: string) => streamOptions.onEvent?.(event, cursor),
+		ping: () => streamOptions.onPing?.(Date.now()),
 		reset: () => streamOptions.onReset?.(),
 		end: () => {
 			streamOptions.onDone?.({ status: "deleted", lastEventId: null });
@@ -57,6 +59,16 @@ const historyMessage = (eventId: string, text: string, status = "completed"): Se
 	metadata: { event_status: status },
 });
 
+function deferredPage() {
+	let resolve!: (page: EventsPage) => void;
+	const promise = new Promise<EventsPage>((done) => {
+		resolve = done;
+	});
+	return { promise, resolve };
+}
+
+const emptyPage = { data: [], next_page_token: null };
+
 describe("独立历史与实时订阅", () => {
 	it("仅历史会话完整翻页而不订阅 SSE 或写入 Provider", async () => {
 		const list = vi
@@ -70,6 +82,7 @@ describe("独立历史与实时订阅", () => {
 			await history.connect();
 			expect(list).toHaveBeenCalledTimes(2);
 			expect(f.stream).not.toHaveBeenCalled();
+			expect(history.getSnapshot().historyLoaded).toBe(true);
 			expect(history.getSnapshot().messages).toHaveLength(2);
 			expect(history.getSnapshot().canSend).toBe(false);
 			await expect(history.send("只读")).rejects.toMatchObject({ code: "forbidden" });
@@ -82,43 +95,132 @@ describe("独立历史与实时订阅", () => {
 		}
 	});
 
-	it("先连实时流，完整读取历史后一次性合并交叉到达的快照", async () => {
-		let finishPage!: (page: EventsPage) => void;
-		const secondPage = new Promise<EventsPage>((resolve) => {
-			finishPage = resolve;
-		});
+	it("并行启动，历史先展示，ready 后分页补齐未完成事件并与缓冲快照去重", async () => {
+		const createdAt = "2026-10-30T03:00:01Z";
+		const partial = { ...historyMessage("b", "部分", "in_progress"), created_at: createdAt };
+		const lastPage = deferredPage();
 		const list = vi
 			.fn<NonNullable<ChatProvider["listEvents"]>>()
-			.mockResolvedValueOnce({ data: [historyMessage("a", "旧消息")], next_page_token: "opaque-next" })
-			.mockReturnValueOnce(secondPage);
+			.mockResolvedValueOnce({ data: [historyMessage("a", "历史"), partial], next_page_token: null })
+			.mockResolvedValueOnce({ data: [historyMessage("b", "完整")], next_page_token: "next" })
+			.mockReturnValueOnce(lastPage.promise);
 		const f = fixture(list);
 		const connected = f.controller.connect();
-		expect(list).not.toHaveBeenCalled();
-		f.ready("epoch:0");
-		await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2));
-		expect(list).toHaveBeenLastCalledWith("s1", expect.objectContaining({ pageToken: "opaque-next", limit: 100 }));
-		f.event(historyMessage("b", "完整快照"), "epoch:1");
-		f.event(historyMessage("c", "新消息"), "epoch:2");
-		expect(f.controller.getSnapshot()).toMatchObject({ messages: [], canSend: false });
-		finishPage({ data: [historyMessage("b", "部分", "in_progress")], next_page_token: null });
+		expect(list).toHaveBeenCalledOnce();
+		expect(f.stream).toHaveBeenCalledOnce();
+		await tick();
+		expect(f.controller.getSnapshot()).toMatchObject({
+			historyLoaded: true,
+			connection: "connecting",
+			canSend: false,
+			lastCursor: null,
+			messages: [{ parts: [{ text: "历史部分" }] }],
+		});
+		expect(list).toHaveBeenCalledOnce();
+		f.ready();
+		await tick();
+		expect(list.mock.calls[1]?.[1]).toMatchObject({ afterId: "a", createdAtGte: createdAt });
+		expect(list.mock.calls[2]?.[1]).toMatchObject({ pageToken: "next", createdAtGte: createdAt });
+		expect(list.mock.calls[2]?.[1]?.afterId).toBeUndefined();
+		f.event(partial, "epoch:1");
+		f.event(historyMessage("c", "补拉"), "epoch:2");
+		f.event(historyMessage("d", "实时"), "epoch:3");
+		expect(f.controller.getSnapshot()).toMatchObject({
+			canSend: false,
+			lastCursor: null,
+			messages: [{ parts: [{ text: "历史部分" }] }],
+		});
+		lastPage.resolve({ data: [historyMessage("c", "补拉")], next_page_token: null });
 		await connected;
 		expect(f.controller.getSnapshot()).toMatchObject({
 			canSend: true,
-			lastCursor: "epoch:2",
-			messages: [{ parts: [expect.objectContaining({ text: "旧消息完整快照新消息" })] }],
+			lastCursor: "epoch:3",
+			messages: [{ parts: [{ text: "历史完整补拉实时" }] }],
+		});
+		f.controller.dispose();
+	});
+
+	it("ready 早于初始分页时等待完整历史，后端忽略增量条件返回全量也不会重复或回退", async () => {
+		const secondPage = deferredPage();
+		const first = historyMessage("a", "旧消息");
+		const list = vi
+			.fn<NonNullable<ChatProvider["listEvents"]>>()
+			.mockResolvedValueOnce({
+				data: [first, historyMessage("b", "部分", "in_progress")],
+				next_page_token: "opaque-next",
+			})
+			.mockReturnValueOnce(secondPage.promise)
+			.mockResolvedValueOnce({
+				data: [first, historyMessage("b", "部分", "in_progress"), historyMessage("c", "新消息")],
+				next_page_token: null,
+			});
+		const f = fixture(list);
+		const connected = f.controller.connect();
+		f.ready();
+		await tick();
+		expect(list).toHaveBeenCalledTimes(2);
+		expect(list.mock.calls[1]?.[1]).toMatchObject({ pageToken: "opaque-next", limit: 100 });
+		expect(f.controller.getSnapshot()).toMatchObject({ historyLoaded: false, messages: [], canSend: false });
+		f.event(historyMessage("c", "新消息"), "epoch:1");
+		secondPage.resolve({ data: [historyMessage("b", "完整")], next_page_token: null });
+		await connected;
+		// 无可靠时间时重新查询全量，即使有 event_id 也不依赖上游的 after_id。
+		expect(list.mock.calls[2]?.[1]?.afterId).toBeUndefined();
+		expect(f.controller.getSnapshot()).toMatchObject({
+			lastCursor: "epoch:1",
+			messages: [{ parts: [{ text: "旧消息完整新消息" }] }],
+		});
+		f.controller.dispose();
+	});
+
+	it("空历史先结束加载，补拉完成前不会发送", async () => {
+		const gap = deferredPage();
+		const list = vi
+			.fn<NonNullable<ChatProvider["listEvents"]>>()
+			.mockResolvedValueOnce(emptyPage)
+			.mockReturnValueOnce(gap.promise);
+		const f = fixture(list);
+		const sending = f.controller.send("hi");
+		await tick();
+		expect(f.controller.getSnapshot()).toMatchObject({ historyLoaded: true, messages: [], canSend: false });
+		expect(f.sendMessage).not.toHaveBeenCalled();
+		f.ready();
+		await tick();
+		expect(list).toHaveBeenCalledTimes(2);
+		expect(list.mock.calls[1]?.[1]?.afterId).toBeUndefined();
+		expect(f.sendMessage).not.toHaveBeenCalled();
+		gap.resolve({ data: [historyMessage("a", "建连期间")], next_page_token: null });
+		await sending;
+		expect(f.sendMessage).toHaveBeenCalledOnce();
+		expect(f.controller.getSnapshot().messages[0]?.parts).toMatchObject([{ text: "建连期间" }]);
+		f.controller.dispose();
+	});
+
+	it("订阅先失败也允许在途历史完成，保留已读消息且禁止发送", async () => {
+		const page = deferredPage();
+		const f = fixture(() => page.promise);
+		const rejected = expect(f.controller.connect()).rejects.toThrow("订阅失败");
+		f.fail(new KitError("provider_error", "订阅失败"));
+		await tick();
+		page.resolve({ data: [historyMessage("a", "仍可查看")], next_page_token: null });
+		await rejected;
+		await tick();
+		expect(f.controller.getSnapshot()).toMatchObject({
+			historyLoaded: true,
+			connection: "disconnected",
+			canSend: false,
+			messages: [{ parts: [{ text: "仍可查看" }] }],
 		});
 		f.controller.dispose();
 	});
 
 	it("有效游标续传，reset 后重新分页，期间保留原有消息", async () => {
-		let finishPage!: (page: EventsPage) => void;
-		const nextHistory = new Promise<EventsPage>((resolve) => {
-			finishPage = resolve;
-		});
+		const nextHistory = deferredPage();
 		const list = vi
 			.fn<NonNullable<ChatProvider["listEvents"]>>()
 			.mockResolvedValueOnce({ data: [historyMessage("a", "历史")], next_page_token: null })
-			.mockReturnValueOnce(nextHistory);
+			.mockResolvedValueOnce(emptyPage)
+			.mockReturnValueOnce(nextHistory.promise);
 		const f = fixture(list);
 		const connected = f.controller.connect();
 		f.ready("epoch:0");
@@ -129,43 +231,43 @@ describe("独立历史与实时订阅", () => {
 		await vi.waitFor(() => expect(f.stream).toHaveBeenCalledTimes(2));
 		expect(f.stream).toHaveBeenLastCalledWith("s1", expect.objectContaining({ after: "epoch:1" }));
 		f.ready("epoch:1");
-		expect(list).toHaveBeenCalledOnce();
+		expect(list).toHaveBeenCalledTimes(2);
 		f.fail(error);
 		await vi.waitFor(() => expect(f.stream).toHaveBeenCalledTimes(3));
 		f.reset();
 		f.ready("next:0");
 		expect(f.controller.getSnapshot()).toMatchObject({
 			canSend: false,
-			messages: [{ parts: [expect.objectContaining({ text: "历史实时" })] }],
+			messages: [{ parts: [{ text: "历史实时" }] }],
 		});
-		finishPage({ data: [historyMessage("c", "补齐后的历史")], next_page_token: null });
+		nextHistory.resolve({ data: [historyMessage("c", "补齐后的历史")], next_page_token: null });
 		await f.controller.connect();
-		expect(list).toHaveBeenCalledTimes(2);
+		expect(list).toHaveBeenCalledTimes(3);
+		expect(list.mock.calls[2]?.[1]?.afterId).toBeUndefined();
 		expect(f.controller.getSnapshot()).toMatchObject({
 			lastCursor: "next:0",
-			messages: [{ parts: [expect.objectContaining({ text: "补齐后的历史" })] }],
+			messages: [{ parts: [{ text: "补齐后的历史" }] }],
 		});
 		expect(f.sendMessage).not.toHaveBeenCalled();
 		f.controller.dispose();
 	});
 
-	it("关闭会话同时取消历史与实时，已发出的迟到页不提交", async () => {
-		let finishPage!: (page: EventsPage) => void;
-		const page = new Promise<EventsPage>((resolve) => {
-			finishPage = resolve;
-		});
-		const list = vi.fn<NonNullable<ChatProvider["listEvents"]>>().mockReturnValue(page);
+	it.each(["初始", "补拉"])("关闭会话同时取消%s分页与实时，迟到页不提交", async (phase) => {
+		const page = deferredPage();
+		const list = vi.fn<NonNullable<ChatProvider["listEvents"]>>().mockReturnValue(page.promise);
+		if (phase === "补拉") list.mockResolvedValueOnce(emptyPage);
 		const f = fixture(list);
 		const rejected = expect(f.controller.connect()).rejects.toBeDefined();
-		f.ready("epoch:0");
-		const signal = list.mock.calls[0]?.[1]?.signal;
+		if (phase === "补拉") f.ready();
+		await tick();
+		const signal = list.mock.calls[phase === "补拉" ? 1 : 0]?.[1]?.signal;
 		expect(signal?.aborted).toBe(false);
 		f.controller.dispose();
 		await rejected;
 		expect(signal?.aborted).toBe(true);
 		expect(f.stream.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
-		finishPage({ data: [historyMessage("late", "迟到")], next_page_token: null });
-		await Promise.resolve();
+		page.resolve({ data: [historyMessage("late", "迟到")], next_page_token: null });
+		await tick();
 		expect(f.controller.getSnapshot().messages).toEqual([]);
 	});
 
@@ -174,38 +276,50 @@ describe("独立历史与实时订阅", () => {
 			.fn<NonNullable<ChatProvider["listEvents"]>>()
 			.mockResolvedValueOnce({ data: [historyMessage("incomplete", "半份历史")], next_page_token: "next" })
 			.mockRejectedValueOnce(new KitError("provider_error", "下一页暂不可用", { retryable: true }))
-			.mockResolvedValueOnce({ data: [historyMessage("complete", "完整历史")], next_page_token: null });
+			.mockResolvedValueOnce({ data: [historyMessage("complete", "完整历史")], next_page_token: null })
+			.mockResolvedValueOnce(emptyPage);
 		const f = fixture(list);
+		const views: string[] = [];
+		const unsubscribe = f.controller.subscribe(() => {
+			const part = f.controller.getSnapshot().messages[0]?.parts[0];
+			if (part?.type === "text") views.push(part.text);
+		});
 		const connected = f.controller.connect();
 		f.ready("first:0");
 		await vi.waitFor(() => expect(f.stream).toHaveBeenCalledTimes(2));
 		expect(f.stream.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
-		expect(f.controller.getSnapshot()).toMatchObject({ messages: [], canSend: false, lastCursor: null });
+		expect(f.controller.getSnapshot()).toMatchObject({ canSend: false, lastCursor: null });
 		f.ready("next:0");
 		await connected;
+		expect(views).not.toContain("半份历史");
 		expect(f.controller.getSnapshot()).toMatchObject({
 			lastCursor: "next:0",
-			messages: [{ parts: [expect.objectContaining({ text: "完整历史" })] }],
+			messages: [{ parts: [{ text: "完整历史" }] }],
 		});
+		unsubscribe();
 		f.controller.dispose();
 	});
 
-	it("历史分页从实时 ready 开始计时，超时取消本次历史读取和订阅", async () => {
+	it.each(["初始", "补拉"])("%s分页从请求发出独立计时，超时取消本次读取和订阅", async (phase) => {
 		vi.useFakeTimers();
 		const list = vi.fn<NonNullable<ChatProvider["listEvents"]>>(() => new Promise(() => {}));
+		if (phase === "补拉") list.mockResolvedValueOnce({ data: [historyMessage("a", "历史")], next_page_token: null });
 		const f = fixture(list);
 		const connected = f.controller.connect().catch(() => undefined);
 		try {
-			await vi.advanceTimersByTimeAsync(20_000);
-			f.ready("epoch:0");
-			const signal = list.mock.calls[0]?.[1]?.signal;
-			expect(signal).toBeDefined();
+			if (phase === "补拉") {
+				await vi.advanceTimersByTimeAsync(20_000);
+				f.ready();
+				await vi.advanceTimersByTimeAsync(0);
+			}
+			const signal = list.mock.calls[phase === "补拉" ? 1 : 0]?.[1]?.signal;
 			await vi.advanceTimersByTimeAsync(29_999);
 			expect(signal?.aborted).toBe(false);
 			await vi.advanceTimersByTimeAsync(1);
 			expect(signal?.aborted).toBe(true);
 			expect(f.stream.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
-			expect(f.controller.getSnapshot().streamError?.message).toBe("读取会话历史超时");
+			expect(f.controller.getSnapshot().streamError?.message).toContain("超时");
+			if (phase === "补拉") expect(f.controller.getSnapshot().messages[0]?.parts).toMatchObject([{ text: "历史" }]);
 		} finally {
 			f.controller.dispose();
 			await connected;
@@ -213,6 +327,317 @@ describe("独立历史与实时订阅", () => {
 		}
 	});
 });
+
+describe("历史补拉与异常核对", () => {
+	beforeEach(() => {
+		vi.useFakeTimers();
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it("三页 205 条历史先展示，ready 延迟三秒，含边界补拉一页后保留 206 个唯一锚点", async () => {
+		const events = Array.from(
+			{ length: 206 },
+			(_, i): SessionEvent => ({
+				...historyMessage(`u${i}`, `问题 ${i}`),
+				role: "user",
+				created_at: new Date(Date.UTC(2026, 11, 15, 0, 0, i)).toISOString(),
+			}),
+		);
+		const list = vi
+			.fn<NonNullable<ChatProvider["listEvents"]>>()
+			.mockResolvedValueOnce({ data: events.slice(0, 100), next_page_token: "second" })
+			.mockResolvedValueOnce({ data: events.slice(100, 200), next_page_token: "third" })
+			.mockResolvedValueOnce({ data: events.slice(200, 205), next_page_token: null })
+			.mockResolvedValueOnce({ data: events.slice(204), next_page_token: null });
+		const f = fixture(list);
+		try {
+			const connected = f.controller.connect();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(f.controller.getSnapshot().messages).toHaveLength(205);
+			expect(f.controller.getSnapshot()).toMatchObject({ historyLoaded: true, canSend: false });
+			await vi.advanceTimersByTimeAsync(3_000);
+			expect(list).toHaveBeenCalledTimes(3);
+			f.ready();
+			f.event(events[205]!, "epoch:1");
+			await connected;
+			expect(list.mock.calls.map(([, query]) => [query?.limit, query?.pageToken, query?.createdAtGte])).toEqual([
+				[100, undefined, undefined],
+				[100, "second", undefined],
+				[100, "third", undefined],
+				[100, undefined, events[204]?.created_at],
+			]);
+			expect(f.controller.getSnapshot().messages.map((m) => m.id)).toEqual(events.map((e) => e.event_id));
+		} finally {
+			f.controller.dispose();
+		}
+	});
+
+	it.each(["首次补拉", "主动同步"])("%s 收到旧 HTTP 生成中快照时保留已显示正文", async (mode) => {
+		const first = historyMessage("a", "ABCDE", "in_progress");
+		const list = vi
+			.fn<NonNullable<ChatProvider["listEvents"]>>()
+			.mockResolvedValueOnce({ data: [first], next_page_token: null });
+		if (mode === "主动同步") list.mockResolvedValueOnce({ data: [first], next_page_token: null });
+		list
+			.mockResolvedValueOnce({ data: [historyMessage("a", "AB", "in_progress")], next_page_token: null })
+			.mockResolvedValueOnce({ data: [historyMessage("a", "最终结果")], next_page_token: null });
+		const f = fixture(list);
+		try {
+			let ready = f.controller.connect();
+			f.ready();
+			if (mode === "主动同步") {
+				await ready;
+				ready = f.controller.resync();
+			}
+			await vi.advanceTimersByTimeAsync(499);
+			expect(f.controller.connected).toBe(false);
+			expect(f.controller.getSnapshot().messages[0]?.parts).toMatchObject([{ text: "ABCDE" }]);
+			await vi.advanceTimersByTimeAsync(1);
+			await ready;
+			expect(f.controller.getSnapshot().messages[0]?.parts).toMatchObject([{ text: "最终结果" }]);
+			expect(f.stream).toHaveBeenCalledOnce();
+		} finally {
+			f.controller.dispose();
+		}
+	});
+
+	it("SSE 先报网络错误、首轮历史随后拒绝访问时不再重连", async () => {
+		const f = fixture(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			throw new KitError("forbidden", "权限变更");
+		});
+		try {
+			const rejected = expect(f.controller.connect()).rejects.toMatchObject({ code: "forbidden" });
+			f.fail(new KitError("provider_error", "网络错误", { retryable: true }));
+			await vi.advanceTimersByTimeAsync(100);
+			await rejected;
+			expect(f.stream).toHaveBeenCalledOnce();
+			expect(f.controller.getSnapshot()).toMatchObject({ messages: [], streamError: { code: "forbidden" } });
+		} finally {
+			f.controller.dispose();
+		}
+	});
+
+	function openConflict() {
+		const partial = { ...historyMessage("answer", "原文", "in_progress"), created_at: "2026-12-15T00:00:00Z" };
+		const list = vi.fn<NonNullable<ChatProvider["listEvents"]>>().mockResolvedValue({
+			data: [partial],
+			next_page_token: null,
+		});
+		const status = vi.fn(async () => "running");
+		const f = fixture(list, status);
+		const connected = f.controller.connect();
+		f.ready();
+		f.event(historyMessage("answer", "另一份更长的正文", "in_progress"), "epoch:1");
+		return { f, list, status, connected };
+	}
+
+	it.each(["退避", "补查"])("冲突中保留原文与订阅并禁止停止，实时 completed 提前结束%s", async (phase) => {
+		const { f, list, status, connected } = openConflict();
+		try {
+			await vi.advanceTimersByTimeAsync(499);
+			const late = deferredPage();
+			if (phase === "补查") {
+				list.mockReturnValueOnce(late.promise);
+				await vi.advanceTimersByTimeAsync(1);
+				expect(list.mock.calls[2]?.[1]?.signal?.aborted).toBe(false);
+			}
+			expect(f.controller.getSnapshot()).toMatchObject({
+				messages: [{ parts: [{ text: "原文" }] }],
+				canSend: false,
+				turnRunning: true,
+			});
+			await expect(f.controller.stop()).rejects.toMatchObject({ code: "conflict" });
+			expect(f.client.interrupt).not.toHaveBeenCalled();
+			expect(status).toHaveBeenCalledOnce();
+			expect(f.stream.mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
+			f.event(historyMessage("answer", "完整"), "epoch:2");
+			await connected;
+			if (phase === "补查") {
+				expect(list.mock.calls[2]?.[1]?.signal?.aborted).toBe(true);
+				late.resolve({ data: [historyMessage("answer", "迟到旧正文", "in_progress")], next_page_token: null });
+			}
+			await vi.advanceTimersByTimeAsync(4_000);
+			expect(f.controller.getSnapshot()).toMatchObject({
+				connection: "connected",
+				lastCursor: "epoch:2",
+				messages: [{ parts: [{ text: "完整" }] }],
+			});
+			expect(list).toHaveBeenCalledTimes(phase === "补查" ? 3 : 2);
+			expect(f.stream).toHaveBeenCalledOnce();
+		} finally {
+			f.controller.dispose();
+		}
+	});
+
+	it("冲突分别退避 500、1000、2000 毫秒，耗尽后可在原订阅手动全量同步", async () => {
+		const { f, list, connected } = openConflict();
+		const rejected = expect(connected).rejects.toMatchObject({ code: "provider_error" });
+		try {
+			for (const [index, delay] of [500, 1000, 2000].entries()) {
+				await vi.advanceTimersByTimeAsync(delay - 1);
+				expect(list).toHaveBeenCalledTimes(index + 2);
+				await vi.advanceTimersByTimeAsync(1);
+				expect(list).toHaveBeenCalledTimes(index + 3);
+			}
+			await rejected;
+			expect(f.controller.getSnapshot()).toMatchObject({
+				canSend: false,
+				streamError: { code: "provider_error" },
+				messages: [{ parts: [{ text: "原文" }] }],
+			});
+			await vi.advanceTimersByTimeAsync(15_000);
+			expect(list).toHaveBeenCalledTimes(5);
+			expect(f.stream.mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
+			list.mockResolvedValueOnce({ data: [historyMessage("answer", "核对完成")], next_page_token: null });
+			await f.controller.resync();
+			expect(list).toHaveBeenCalledTimes(6);
+			expect(list.mock.calls[5]?.[1]?.createdAtGte).toBeUndefined();
+			expect(f.controller.getSnapshot()).toMatchObject({
+				connection: "connected",
+				streamError: null,
+				canSend: true,
+				messages: [{ parts: [{ text: "核对完成" }] }],
+			});
+			expect(f.stream).toHaveBeenCalledOnce();
+			expect(f.sendMessage).not.toHaveBeenCalled();
+			expect(f.client.interrupt).not.toHaveBeenCalled();
+			expect(f.submitToolApproval).not.toHaveBeenCalled();
+		} finally {
+			f.controller.dispose();
+		}
+	});
+
+	it.each([401, 403, 404])("订阅返回 %i 立即取消在途历史，忽略迟到页且不重试", async (status) => {
+		const page = deferredPage();
+		const list = vi.fn<NonNullable<ChatProvider["listEvents"]>>().mockReturnValue(page.promise);
+		const f = fixture(list);
+		try {
+			const rejected = expect(f.controller.connect()).rejects.toMatchObject({ status });
+			f.fail(new KitError("provider_error", "无法访问", { status, retryable: true }));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(list.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+			expect(f.stream.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+			await rejected;
+			page.resolve({ data: [historyMessage("late", "未授权历史")], next_page_token: null });
+			await vi.advanceTimersByTimeAsync(30_000);
+			expect(f.controller.getSnapshot()).toMatchObject({ messages: [], historyLoaded: false, canSend: false });
+			expect(f.stream).toHaveBeenCalledOnce();
+			expect(list).toHaveBeenCalledOnce();
+		} finally {
+			f.controller.dispose();
+		}
+	});
+
+	it("业务事件持续时不轮询，静默 15 秒即使有心跳也核对，idle 触发本连接全量重建", async () => {
+		const list = vi.fn<NonNullable<ChatProvider["listEvents"]>>().mockResolvedValue(emptyPage);
+		const status = vi.fn(async () => "idle");
+		const f = fixture(list, status);
+		try {
+			const connected = f.controller.connect();
+			f.ready();
+			await connected;
+			for (let i = 1; i <= 3; i++) {
+				f.event(historyMessage("a", `生成中 ${i}`, "in_progress"), `epoch:${i}`);
+				await vi.advanceTimersByTimeAsync(10_000);
+			}
+			f.ping();
+			await vi.advanceTimersByTimeAsync(4_999);
+			expect(status).not.toHaveBeenCalled();
+			expect(list).toHaveBeenCalledTimes(2);
+			const full = deferredPage();
+			list.mockReturnValueOnce(full.promise);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(status).toHaveBeenCalledOnce();
+			expect(list).toHaveBeenCalledTimes(3);
+			expect(list.mock.calls[2]?.[1]?.createdAtGte).toBeUndefined();
+			expect(list.mock.calls[2]?.[1]?.afterId).toBeUndefined();
+			expect(f.controller.getSnapshot()).toMatchObject({
+				canSend: false,
+				turnRunning: true,
+				messages: [{ parts: [{ text: "生成中 3" }] }],
+			});
+			full.resolve({
+				data: [
+					historyMessage("a", "最终回复"),
+					{ event_id: "end", type: "session_status", metadata: { status: "idle" } },
+				],
+				next_page_token: null,
+			});
+			await vi.advanceTimersByTimeAsync(30_000);
+			expect(f.controller.getSnapshot()).toMatchObject({
+				lastCursor: "epoch:3",
+				canSend: true,
+				turnRunning: false,
+				messages: [{ parts: [{ text: "最终回复" }] }],
+			});
+			expect(status).toHaveBeenCalledOnce();
+			expect(f.stream).toHaveBeenCalledOnce();
+		} finally {
+			f.controller.dispose();
+		}
+	});
+
+	it("状态未知不结束回合，持续静默每 15 秒最多核对一次，业务恢复后忽略迟到的 idle", async () => {
+		const list = vi.fn<NonNullable<ChatProvider["listEvents"]>>().mockResolvedValue(emptyPage);
+		let resolve!: (status: string) => void;
+		const status = vi
+			.fn<NonNullable<ChatProvider["readRemoteStatus"]>>()
+			.mockResolvedValueOnce(undefined)
+			.mockImplementationOnce(() => new Promise((done) => (resolve = done)));
+		const f = fixture(list, status);
+		try {
+			const connected = f.controller.connect();
+			f.ready();
+			await connected;
+			f.event(historyMessage("a", "短", "in_progress"));
+			await vi.advanceTimersByTimeAsync(29_999);
+			expect(status).toHaveBeenCalledOnce();
+			expect(f.controller.getSnapshot().turnRunning).toBe(true);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(status).toHaveBeenCalledTimes(2);
+			f.event(historyMessage("a", "新进展", "in_progress"));
+			resolve("idle");
+			await vi.advanceTimersByTimeAsync(0);
+			expect(list).toHaveBeenCalledTimes(2);
+			expect(f.controller.getSnapshot()).toMatchObject({
+				turnRunning: true,
+				messages: [{ parts: [{ text: "新进展" }] }],
+			});
+		} finally {
+			f.controller.dispose();
+		}
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(status).toHaveBeenCalledTimes(2);
+	});
+
+	it("等待工具审批时不以 idle 误判完成", async () => {
+		const list = vi.fn<NonNullable<ChatProvider["listEvents"]>>().mockResolvedValue(emptyPage);
+		const status = vi.fn(async () => "idle");
+		const f = fixture(list, status);
+		try {
+			const connected = f.controller.connect();
+			f.ready();
+			await connected;
+			f.event(historyMessage("a", "等待审批", "in_progress"));
+			f.event({
+				event_id: "pause",
+				type: "session_status",
+				metadata: { status: "idle", stop_reason: { type: "requires_action" } },
+			});
+			await vi.advanceTimersByTimeAsync(30_000);
+			expect(f.controller.getSnapshot()).toMatchObject({ phase: "requires_action", turnRunning: true, canSend: false });
+			expect(status).not.toHaveBeenCalled();
+			expect(list).toHaveBeenCalledTimes(2);
+			expect(f.submitToolApproval).not.toHaveBeenCalled();
+		} finally {
+			f.controller.dispose();
+		}
+	});
+});
+
 const pending: ToolApprovalsResponse = {
 	requires_action: true,
 	batch_id: "b1",

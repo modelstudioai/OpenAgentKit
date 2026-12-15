@@ -3177,6 +3177,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    "created_at[gte]"?: string;
                     after_id?: string;
                     page_token?: string;
                     limit?: number;

@@ -44,6 +44,15 @@
 		"example": "examples/controller.ts"
 	},
 	{
+		"name": "ChatController.resync",
+		"export": "ChatController",
+		"member": "resync",
+		"module": "chat",
+		"description": "手动请求重新同步，保留已有展示和待确认消息，不重发写请求。",
+		"doc": "apps/storybook/content/docs/sdk/use-chat.mdx",
+		"example": "examples/controller.ts"
+	},
+	{
 		"name": "createSessionStore",
 		"export": "createSessionStore",
 		"module": "chat",

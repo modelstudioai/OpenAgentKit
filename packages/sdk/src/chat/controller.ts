@@ -1,14 +1,18 @@
+import { AbortScope } from "../internal/abort-scope.ts";
 import {
 	type AttachmentRef,
 	composeSkillDirective,
 	KitError,
+	type SessionEvent,
 	type ToolApprovalDecision,
 	ToolApprovalDecisionSchema,
 } from "../protocol/index.ts";
 import type { ChatProvider } from "../providers/contract.ts";
+import { accessError } from "./access-error.ts";
 import { streamWithSessionHistory } from "./history-stream.ts";
 import { type ChatMultiAgent, createMultiAgentRuntime } from "./multi-agent.ts";
 import { type BackoffOptions, createBackoff, sleep } from "./reconnect.ts";
+import { watchRemoteStatus } from "./remote-status.ts";
 import { createSessionStore, type SessionSnapshot, type SessionStore } from "./session-store.ts";
 
 export interface ChatSnapshot extends SessionSnapshot {
@@ -42,6 +46,8 @@ export interface ChatController {
 	subscribe(listener: () => void): () => void;
 	/** 返回回放结束的 ready；订阅持续到 dispose 或不可恢复错误。 */
 	connect(): Promise<void>;
+	/** 保留消息和乐观状态，重新同步历史，不重发写操作。 */
+	resync(): Promise<void>;
 	send(text: string, options?: ChatSendOptions): Promise<void>;
 	stop(): Promise<void>;
 	refreshApprovals(): Promise<void>;
@@ -78,6 +84,24 @@ export function createChatController(
 	let disposed = false;
 	let loop: Promise<void> | null = null;
 	let connected = false;
+	let refresh: ((cursor?: string | null) => void) | undefined;
+	let conflict: KitError | undefined;
+	let forceFull = false;
+	let refused: KitError | undefined;
+	let attemptScope: AbortScope | undefined;
+	const monitor = watchRemoteStatus(
+		client,
+		sessionId,
+		store.getSnapshot,
+		() => {
+			if (connected && refresh) void resync().catch(() => undefined);
+			else if (!refresh) forceFull = true;
+		},
+		(error) => {
+			refused = error;
+			attemptScope?.fail(error);
+		},
+	);
 	// 原始 SSE 适配器可能没有传输 cursor，使用本地修订号识别查询期间的事件变化。
 	let streamRevision = 0;
 	const waiters = new Set<{ resolve: () => void; reject: (reason: unknown) => void }>();
@@ -85,6 +109,7 @@ export function createChatController(
 	const cancelled = () => new KitError("conflict", "会话连接已关闭");
 	const assertCurrent = () => {
 		if (disposed) throw cancelled();
+		if (refused) throw refused;
 	};
 	const assertLive = () => {
 		assertCurrent();
@@ -95,20 +120,21 @@ export function createChatController(
 		waiters.clear();
 	}
 
-	function streamOptions(backoff: ReturnType<typeof createBackoff>) {
+	function streamOptions(backoff: ReturnType<typeof createBackoff>, signal: AbortSignal) {
 		return {
-			after: store.getSnapshot().lastCursor,
-			signal: abort.signal,
+			after: forceFull ? null : store.getSnapshot().lastCursor,
+			signal,
 			onReset: () => {
 				if (disposed) return;
 				streamRevision++;
 				multiAgent.reset();
 				store.beginReplay();
 			},
-			onEvent: (event: Parameters<SessionStore["applyEvent"]>[0], cursor?: string) => {
+			onEvent: (event: SessionEvent, cursor?: string) => {
 				if (disposed) return;
 				multiAgent.observe(event);
 				if (store.applyEvent(event, cursor) === "applied") streamRevision++;
+				if (connected) monitor.progress();
 			},
 			onReady: (info: { cursor?: string | null }) => {
 				if (disposed) return;
@@ -116,8 +142,11 @@ export function createChatController(
 				store.finishReplay(info.cursor);
 				multiAgent.ready();
 				store.clearStreamError();
-				store.setConnection("connected");
+				conflict = undefined;
+				forceFull = false;
 				connected = true;
+				store.setConnection("connected");
+				if (!options.historyOnly) monitor.progress();
 				backoff.reset();
 				settle();
 			},
@@ -129,6 +158,15 @@ export function createChatController(
 	async function recover(error: unknown, backoff: ReturnType<typeof createBackoff>): Promise<boolean> {
 		connected = false;
 		if (disposed) return false;
+		refused ??= accessError(error);
+		if (refused) {
+			monitor.cancel();
+			multiAgent.reset();
+			store.reset(sessionId);
+			store.onStreamError({ code: refused.code, message: refused.message });
+			settle(refused);
+			return false;
+		}
 		const failure =
 			error instanceof KitError
 				? error
@@ -141,8 +179,65 @@ export function createChatController(
 			settle(failure);
 			return false;
 		}
-		await sleep(delay, abort.signal).catch(() => undefined);
-		return !disposed;
+		if (!options.historyOnly) monitor.anomaly();
+		return waitForReconnect(delay);
+	}
+	async function waitForReconnect(delay: number) {
+		const pause = new AbortScope(abort.signal);
+		attemptScope = pause;
+		try {
+			await sleep(delay, pause.signal).catch(() => undefined);
+			return !disposed;
+		} finally {
+			attemptScope = undefined;
+			pause.dispose();
+		}
+	}
+
+	function showHistory(events: SessionEvent[]) {
+		// 无游标重试时继续显示上一份快照，等新一轮对账成功后再整体替换。
+		if (disposed || refused || store.getSnapshot().historyLoaded) return;
+		streamRevision++;
+		store.beginReplay();
+		for (const event of events) store.applyEvent(event);
+		store.finishReplay(null);
+	}
+
+	function onConflict(exhausted: boolean) {
+		if (disposed) return;
+		if (!exhausted) return monitor.anomaly();
+		monitor.cancel();
+		conflict = new KitError("provider_error", "会话快照仍不一致，请重试同步");
+		store.onStreamError({ code: conflict.code, message: conflict.message });
+		store.setConnection("disconnected");
+		settle(conflict);
+	}
+
+	async function subscribeOnce(backoff: ReturnType<typeof createBackoff>) {
+		if (refused) throw refused;
+		const scope = new AbortScope(abort.signal);
+		attemptScope = scope;
+		try {
+			await streamWithSessionHistory(
+				client,
+				sessionId,
+				streamOptions(backoff, scope.signal),
+				showHistory,
+				options.historyOnly,
+				{
+					register: (start) => {
+						refresh = start;
+					},
+					inProgress: store.getInProgressEvents,
+					conflict: onConflict,
+				},
+			);
+		} finally {
+			refresh = undefined;
+			conflict = undefined;
+			attemptScope = undefined;
+			scope.dispose();
+		}
 	}
 	async function runLoop() {
 		const backoff = createBackoff(options.backoff);
@@ -150,7 +245,7 @@ export function createChatController(
 		while (!disposed) {
 			store.setConnection(attempt++ ? "reconnecting" : "connecting");
 			try {
-				await streamWithSessionHistory(client, sessionId, streamOptions(backoff), options.historyOnly);
+				await subscribeOnce(backoff);
 				if (options.historyOnly) return;
 				connected = false;
 				store.setConnection("disconnected");
@@ -164,13 +259,30 @@ export function createChatController(
 
 	function connect(): Promise<void> {
 		if (disposed) return Promise.reject(cancelled());
+		if (refused || conflict) return Promise.reject(refused ?? conflict);
 		if (connected) return Promise.resolve();
 		const ready = new Promise<void>((resolve, reject) => waiters.add({ resolve, reject }));
 		if (!loop)
 			loop = runLoop().finally(() => {
 				loop = null;
+				monitor.cancel();
 			});
 		return ready;
+	}
+	async function resync() {
+		assertCurrent();
+		if (refresh && (connected || conflict)) {
+			connected = false;
+			conflict = undefined;
+			forceFull = true;
+			store.clearStreamError();
+			store.setConnection("reconnecting");
+			refresh(store.getSnapshot().lastCursor);
+		} else if (!refresh && store.getSnapshot().connection === "disconnected") {
+			if (loop) await loop;
+			forceFull = true;
+		}
+		await connect();
 	}
 	async function refreshApprovalsChecked(): Promise<boolean> {
 		assertLive();
@@ -226,6 +338,7 @@ export function createChatController(
 			return () => listeners.delete(listener);
 		},
 		connect,
+		resync,
 		get connected() {
 			return connected;
 		},
@@ -240,6 +353,7 @@ export function createChatController(
 				clientMessageId,
 				...(sendOptions.attachments?.length ? { attachments: sendOptions.attachments } : {}),
 			});
+			monitor.progress(true);
 			try {
 				const result = await client.sendMessage(sessionId, sendRequestBody(text, clientMessageId, sendOptions));
 				assertCurrent();
@@ -251,6 +365,8 @@ export function createChatController(
 		},
 		async stop() {
 			assertLive();
+			if (!connected || !store.getSnapshot().turnRunning)
+				throw new KitError("conflict", "当前会话尚未就绪或没有运行中的回合");
 			store.markStopping();
 			try {
 				await client.interrupt(sessionId);
@@ -274,7 +390,7 @@ export function createChatController(
 				const revision = streamRevision;
 				const refreshed = await refreshApprovalsChecked();
 				assertCurrent();
-				if (!refreshed || revision !== streamRevision)
+				if (!connected || !refreshed || revision !== streamRevision)
 					throw new KitError("conflict", "审批状态已经变化，请刷新后重新查看并确认");
 				validateDecision(decision, reviewed);
 				store.setApprovalStatus(decision.batch_id, decision.call_id, "submitting");
@@ -293,6 +409,7 @@ export function createChatController(
 			if (disposed) return;
 			disposed = true;
 			connected = false;
+			monitor.cancel();
 			abort.abort();
 			multiAgent.dispose();
 			unsubscribeStore();

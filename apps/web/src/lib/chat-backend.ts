@@ -4,9 +4,11 @@ import {
 	PROTOCOL_VERSION,
 	PROTOCOL_VERSION_HEADER,
 	SendMessageResponseSchema,
+	type SessionDetail,
 	SessionThreadsResponseSchema,
 	ToolApprovalsResponseSchema,
 } from "@openagentkit/sdk/protocol";
+import type { EventQueryOptions } from "@openagentkit/sdk/providers";
 import {
 	createSessionEventChatProvider,
 	type SessionEventChatProviderOptions,
@@ -18,11 +20,12 @@ export function createExampleChatProvider(request: RequestClient) {
 	const headers = { [PROTOCOL_VERSION_HEADER]: PROTOCOL_VERSION };
 	const json = { ...headers, "Content-Type": "application/json" };
 	const sessionPath = (id: string) => `/api/kit/sessions/${encodeURIComponent(id)}`;
-	const queries = (input: { limit?: number; pageToken?: string; afterId?: string }) => {
+	const queries = (input: EventQueryOptions) => {
 		const query = new URLSearchParams();
 		if (input.limit !== undefined) query.set("limit", String(input.limit));
 		if (input.pageToken) query.set("page_token", input.pageToken);
-		if (input.afterId) query.set("after_id", input.afterId);
+		if (input.createdAtGte) query.set("created_at[gte]", input.createdAtGte);
+		else if (input.afterId) query.set("after_id", input.afterId);
 		return query.size ? `?${query}` : "";
 	};
 	const operations: SessionEventChatProviderOptions = {
@@ -96,5 +99,11 @@ export function createExampleChatProvider(request: RequestClient) {
 			},
 		},
 	};
-	return createSessionEventChatProvider(operations);
+	return {
+		...createSessionEventChatProvider(operations),
+		async readRemoteStatus(sessionId: string, signal: AbortSignal) {
+			const { data } = await request.json<{ data: SessionDetail }>(sessionPath(sessionId), { headers, signal });
+			return data.remote_status;
+		},
+	};
 }

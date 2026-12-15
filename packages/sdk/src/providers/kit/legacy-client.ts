@@ -83,7 +83,7 @@ export function createLegacyKitClient(options: LegacyKitClientOptions) {
 			.then((r) => ({ sessions: r.data, nextPageToken: r.next_page_token }));
 	const listEvents = (sessionId: string, query: EventQueryOptions = {}) =>
 		transport.request<EventsPage>(
-			`/api/kit/sessions/${encodeURIComponent(sessionId)}/events${qs({ after_id: query.afterId, limit: query.limit, page_token: query.pageToken })}`,
+			`/api/kit/sessions/${encodeURIComponent(sessionId)}/events${qs({ "created_at[gte]": query.createdAtGte, after_id: query.createdAtGte ? undefined : query.afterId, limit: query.limit, page_token: query.pageToken })}`,
 			{ signal: query.signal },
 		);
 

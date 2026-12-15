@@ -189,6 +189,7 @@ const getSessionsBySessionIdEventsRoute = defineRoute({
 	request: {
 		params: z.object({ sessionId: z.string() }),
 		query: z.object({
+			"created_at[gte]": z.iso.datetime({ offset: true }).optional(),
 			after_id: z.string().optional(),
 			page_token: z.string().optional(),
 			limit: z.coerce.number().min(1).max(100).optional(),
@@ -364,15 +365,16 @@ export class StaffSessionsController {
 	/**
 	 * 分页读取本人会话的历史事件。
 	 *
-	 * @param request - 路径参数 `sessionId` 指定本人会话，查询参数可传 `after_id`、`page_token` 和 `limit`。
+	 * @param request - 路径参数 `sessionId` 指定本人会话，查询参数 `created_at[gte]` 含边界且优先于 `after_id`，可用 `page_token` 和 `limit` 分页。
 	 * @return 200，`data` 为历史事件数组，`next_page_token` 为下一页游标。
 	 */
 	@KitRoute(getSessionsBySessionIdEventsRoute)
 	async getSessionsBySessionIdEvents(@KitInput() request: KitRequest<typeof getSessionsBySessionIdEventsRoute>) {
 		const query = request.query;
+		const createdAtGte = query["created_at[gte]"];
 		const page = await this.kitSessions.events(request.identity.subjectId, request.pathParam("sessionId"), {
 			signal: request.signal,
-			...(query.after_id ? { afterId: query.after_id } : {}),
+			...(createdAtGte ? { createdAtGte } : query.after_id ? { afterId: query.after_id } : {}),
 			...(query.page_token ? { pageToken: query.page_token } : {}),
 			...(query.limit ? { limit: query.limit } : {}),
 		});

@@ -478,7 +478,7 @@ export function createSdkGateway(
 					order: "asc",
 					page_token: options.pageToken,
 					signal: options.signal,
-					after_id: options.afterId,
+					...(options.createdAtGte ? { created_at_gte: options.createdAtGte } : { after_id: options.afterId }),
 					limit: options.limit,
 				});
 				if (page.has_more && !page.next_page) throw new KitError("provider_error", "事件历史缺少下一页游标");

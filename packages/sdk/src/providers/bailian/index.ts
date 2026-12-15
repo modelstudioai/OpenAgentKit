@@ -1,3 +1,4 @@
+export { createBailianSessionEventNormalizer } from "@openagentpack/sdk/session-events";
 export type {
 	BailianChatProviderOptions,
 	BailianEventsPage,

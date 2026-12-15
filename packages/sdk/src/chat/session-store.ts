@@ -41,6 +41,8 @@ export interface SessionSnapshot {
 	turnRunning: boolean;
 	phase: TurnPhase;
 	connection: ConnectionState;
+	/** 已收到完整首份历史（含空历史），不代表订阅就绪或允许发送。 */
+	historyLoaded: boolean;
 	canSend: boolean;
 	messages: ChatMessage[];
 	threads: Record<string, ChatMessage[]>;
@@ -59,6 +61,7 @@ function empty(sessionId: string | null): SessionSnapshot {
 		turnRunning: false,
 		phase: "idle",
 		connection: "disconnected",
+		historyLoaded: false,
 		canSend: false,
 		messages: [],
 		threads: {},
@@ -72,6 +75,8 @@ function empty(sessionId: string | null): SessionSnapshot {
 export interface SessionStore {
 	subscribe(listener: () => void): () => void;
 	getSnapshot(): SessionSnapshot;
+	/** 用于跨 HTTP 快照校验，仅返回当前可见的生成中事件副本。 */
+	getInProgressEvents?(): SessionEvent[];
 	reset(sessionId: string | null): void;
 	beginTurn(input: { text: string; clientMessageId?: string; attachments?: AttachmentRef[] }): {
 		messageId: string;
@@ -170,6 +175,12 @@ export function createSessionStore(
 			firstTransport: known?.firstTransport ?? transport,
 		};
 	}
+	// 重建历史时副本可能落后，已完成的同 ID 事件不能退回生成中。
+	function retainCompleted(known: Entry | undefined, next: SessionEvent) {
+		return known?.event.metadata?.event_status === "completed" && next.metadata?.event_status === "in_progress"
+			? known.event
+			: next;
+	}
 	function upsert(target: Entry[], targetIndex: Map<string, number>, event: SessionEvent, cursor?: string): boolean {
 		const identity = event.event_id || (cursor ? `transport:${cursor}` : stableEventId(event));
 		const position = targetIndex.get(identity);
@@ -181,7 +192,7 @@ export function createSessionStore(
 		// reset 只重建 Provider 集合，不把已观察的历史提升为乐观发送之后的新状态。
 		// 正文仍使用本次回放的权威快照；这里只继承相同身份的首次位置与未变化快照的观察次序。
 		const known = previousEntry ?? (target === replay ? entries[index.get(identity) ?? -1] : undefined);
-		const entry = observeEntry(identity, next, known, transport);
+		const entry = observeEntry(identity, retainCompleted(known, next), known, transport);
 		if (position === undefined) {
 			targetIndex.set(identity, target.length);
 			target.push(entry);
@@ -195,6 +206,10 @@ export function createSessionStore(
 			return () => listeners.delete(listener);
 		},
 		getSnapshot: () => state,
+		getInProgressEvents: () =>
+			entries
+				.filter(({ event }) => event.event_id && event.metadata?.event_status === "in_progress")
+				.map(({ event }) => structuredClone(event)),
 		reset(sessionId) {
 			generation++;
 			entries = [];
@@ -272,7 +287,7 @@ export function createSessionStore(
 				replayIndex = new Map();
 				approvalOverride = null;
 			}
-			if (cursor !== undefined) state = { ...state, lastCursor: cursor };
+			state = { ...state, historyLoaded: true, lastCursor: cursor === undefined ? state.lastCursor : cursor };
 			project();
 		},
 		setConnection(connection) {

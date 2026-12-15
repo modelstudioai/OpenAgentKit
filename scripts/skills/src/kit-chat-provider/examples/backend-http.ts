@@ -46,10 +46,12 @@ export function createBackendHttp(config: BackendConfig) {
 		"listEvents" | "sendMessage" | "interrupt" | "toolApprovals" | "submitToolApproval"
 	> = {
 		listEvents: {
-			buildRequest: ({ sessionId, limit, pageToken }) => {
+			buildRequest: ({ sessionId, limit, pageToken, createdAtGte, afterId }) => {
 				const query = new URLSearchParams();
 				if (limit !== undefined) query.set("limit", String(limit));
 				if (pageToken) query.set("page_token", pageToken);
+				if (createdAtGte) query.set("created_at[gte]", createdAtGte);
+				else if (afterId) query.set("after_id", afterId);
 				return { path: `${sessionPath(sessionId)}/events${query.size ? `?${query}` : ""}` };
 			},
 			mapResponse: async (response) => (await result(response)) as EventsPage,

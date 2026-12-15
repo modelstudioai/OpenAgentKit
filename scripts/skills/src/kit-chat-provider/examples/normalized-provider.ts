@@ -7,7 +7,7 @@ import { type BackendConfig, createBackendHttp } from "./backend-http.ts";
 // 此示例使用 /sessions、{ result } 和应用鉴权，遵循公开的 SessionEvent 和控制帧协议。
 export function createNormalizedProvider(config: BackendConfig): ChatProvider {
 	const backend = createBackendHttp(config);
-	return createSessionEventChatProvider({
+	const provider = createSessionEventChatProvider({
 		request: backend.request,
 		...backend.operations,
 		stream: {
@@ -27,4 +27,14 @@ export function createNormalizedProvider(config: BackendConfig): ChatProvider {
 			},
 		},
 	});
+	return {
+		...provider,
+		async readRemoteStatus(sessionId, signal) {
+			const { result } = await backend.request.json<{ result: { remote_status?: string } }>(
+				backend.sessionPath(sessionId),
+				{ signal },
+			);
+			return result.remote_status;
+		},
+	};
 }

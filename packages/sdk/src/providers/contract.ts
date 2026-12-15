@@ -27,10 +27,14 @@ export interface ThreadQueryOptions {
 
 export interface EventQueryOptions extends ThreadQueryOptions {
 	afterId?: string;
+	/** 不支持 afterId 的后端可改用此包含边界的时间过滤，翻页时保持不变。 */
+	createdAtGte?: string;
 }
 
 /** 前端会话合同；一次 stream 只建立一次订阅，恢复和写入编排由 Chat 负责。 */
 export interface ChatProvider {
+	/** 异常时按需读取会话详情中的 remote_status。返回未知状态不会结束回合。 */
+	readRemoteStatus?(sessionId: string, signal: AbortSignal): Promise<string | undefined>;
 	/** 定义事件的展示归并规则；省略时采用 Kit 默认规则，消息状态由 Chat 保存。 */
 	transformMessage?: MessageTransformer;
 	/** 纯实时 stream 配合升序历史分页。已在适配器内恢复历史的 Provider 省略此能力。 */

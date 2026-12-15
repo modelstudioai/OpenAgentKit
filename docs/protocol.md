@@ -63,8 +63,12 @@ React 和 Vue 在撤权后暂停订阅。新的详情请求确认同一会话恢
 `reset/ready/done/error/ping/operation` 是传输控制帧，独立于消息归并。
 连接初始可发送 SSE 注释 `: connected` 来刷新响应头。解析器忽略注释，客户端仍以 `ready` 帧判断会话就绪。
 首次订阅从 `ready` 开始，游标失效时发送 `reset → ready`，有效游标先补发实时变更再发 `ready`。
-空实时日志的起始游标为该连接世代的 `epoch:0`。首次和复位后 Client 在收到 `ready` 后
-通过各自的 `/events` 分页读取历史，同时缓冲实时事件，合并后一次性发布并开放发送。
+空实时日志的起始游标为该连接世代的 `epoch:0`。首次连接时，Client 并行读取 `/events` 与建立订阅。
+完整首轮历史（包括空结果）先发布，`historyLoaded` 为真时可展示，订阅仍可能处于连接中。
+首轮按升序每页 100 条查询，全部完成且收到 `ready` 后再补拉增量。每页沿用包含边界的
+`created_at[gte]`，从最早生成中事件的创建时间开始，若全部完成则用最后一条的创建时间。
+历史为空、时间不可靠或事件缺少 ID 时重新全量分页。与缓冲的实时快照按 `event_id` 对账后才开放发送、停止与审批。
+有效 `after` 续传跳过历史查询，`reset → ready` 后重新全量分页，成功前保留已显示的内容。
 普通 Turn 结束和等待工具批准都保留连接；会话切换/卸载同时取消历史查询和订阅，
 最后一个订阅者离开后，非 running 的 pump 释放上游连接；仍在 running 的回合继续在服务端
 有界跟踪，以匹配本轮 Provider 终态并更新目录索引。当前脱离订阅的跟踪上限为 30 分钟，
@@ -84,7 +88,12 @@ React 和 Vue 在撤权后暂停订阅。新的详情请求确认同一会话恢
   分页使用不透明 `page_token/next_page_token`，重复页游标明确失败。
   HTTP 历史与 SSE 的到达先后不代表快照的新旧；同 ID 重叠只接受相同快照或可证明的
   `in_progress → completed` 推进，丢弃迟到的 `in_progress` 降级。没有版本证据的冲突
-  在发布前明确失败，保留此前已展示的消息。
+  由客户端保留展示和订阅，按 0.5、1、2 秒重读，明确完成可提前结束等待。耗尽后提示用户调用
+  `resync()` 手动重新同步。服务端写入及审批校验仍严格拒绝无法确认顺序的快照。
+- Provider 可实现 `readRemoteStatus(sessionId, signal)` 返回会话详情的 `remote_status`。生成中
+  15 秒无业务事件、快照冲突或异常重连时才核对，每 15 秒最多一次。心跳不算进展，发送后
+  8 秒内忽略旧状态。明确终态只触发重读历史，等待审批和未知状态不推断结束。401、403、404
+  取消读取并清空不可访问的消息。切换会话取消历史、订阅、核对和计时器。
 - 用户消息及工具审批先等待订阅及历史加载完成，再 POST 一次。服务端按需校验本代上游
   的运行状态及待审批历史。SDK 的 `sendRemoteSessionEvents` 是通用发送入口。
 - 服务端分别维护有界实时传输日志和业务状态证据，事件正文只在内存中。实时日志按已投递的
@@ -140,7 +149,13 @@ React 和 Vue 在撤权后暂停订阅。新的详情请求确认同一会话恢
 同一工厂可配置自建后端的路径、HTTP 方法、JSON 包装与线程页顺序。原始百炼 SSE 仍走
 `createBailianChatProvider`；二者交付同一 `SessionEvent`，不重复转换标准事件。
 标准事件工厂默认等待 `ready` 最多 30 秒，45 秒无有效帧中断；配置只能取正整数。
-Controller 从收到 `ready` 开始给完整历史分页单独计时 30 秒，超时会取消本次查询和订阅并退避重试。
+首轮历史和就绪后补拉各自从发起查询开始计时 30 秒，超时取消本次查询和订阅并退避重试。
+订阅先失败时仍允许在途的首轮历史完成。切换会话或卸载会同时取消两路请求。
+
+补拉以最后一个事件的 `afterId` 为排他边界。有未完成快照时退到最早未完成事件的前一项。
+支持时间过滤的适配器可改用 `createdAtGte`，包含末项或最早未完成项的创建时间，并在翻页时
+保留该条件。`afterId` 只在补拉第一页提供，后续页使用 `pageToken`。缺少可靠边界时全量查询。
+重复事件和返回完整历史的后端均按事件身份合并，HTTP 边界不替代 SSE 传输游标。
 
 `ChatProvider` 复用 `stream`、`sendMessage`、`interrupt`、`toolApprovals`、
 `submitToolApproval`。标准纯实时接入还提供 `listEvents(sessionId, options): Promise<EventsPage>`。
@@ -221,6 +236,10 @@ CR/LF/CRLF、多行 `data`、注释心跳与业务 JSON 分别处理，业务对
 `createBailianSessionEventNormalizer` 累计转换。正确的未知事件保留；非法 JSON、关联字段
 缺失及无法支持的恢复合同明确失败。SDK 仍默认脱敏、截断；Kit 完整事件路径显式传入
 `{ redact: false, truncate: false }`，不输出 `raw`，错误只使用安全摘要。
+
+已有请求、解帧和会话控制的调用方可以从 `@openagentkit/sdk/providers/bailian` 独立导入
+`createBailianSessionEventNormalizer`。每条订阅创建一个实例，按到达顺序把解帧后的百炼业务 JSON
+对象传给 `push(raw)`。有返回值时按 `event_id` 归并累计 `SessionEvent`。重建历史前调用 `clear()`。
 
 ### 就绪与历史交叉
 

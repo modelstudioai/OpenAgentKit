@@ -18,6 +18,7 @@ export interface UseChatResult {
 	phase: ReturnType<ChatController["getSnapshot"]>["phase"];
 	providerTurn: ProviderTurn | null;
 	connection: ReturnType<ChatController["getSnapshot"]>["connection"];
+	historyLoaded: boolean;
 	canSend: boolean;
 	approvals: ReturnType<ChatController["getSnapshot"]>["approvals"];
 	refreshApprovals: () => Promise<void>;
@@ -29,6 +30,8 @@ export interface UseChatResult {
 	/** 注入会话详情的 message_files 关联；刷新后历史用户气泡据此补附件分片。 */
 	setMessageFiles: (entries: MessageFileAssociation[] | null) => void;
 	stop: () => Promise<void>;
+	/** 保留当前展示，重新同步会话。 */
+	resync: () => Promise<void>;
 }
 
 export interface UseChatOptions {
@@ -168,6 +171,7 @@ export function useChat(input: string | null | UseChatOptions): UseChatResult {
 			phase: snapshot.phase,
 			providerTurn: snapshot.providerTurn ?? null,
 			connection: snapshot.connection,
+			historyLoaded: snapshot.historyLoaded,
 			canSend: snapshot.canSend,
 			approvals: snapshot.approvals,
 			refreshApprovals: async () => {
@@ -182,6 +186,10 @@ export function useChat(input: string | null | UseChatOptions): UseChatResult {
 			send,
 			setMessageFiles,
 			stop,
+			resync: async () => {
+				assertActive();
+				await controller?.resync();
+			},
 		}),
 		[snapshot, controller, send, setMessageFiles, stop, assertActive],
 	);
@@ -193,6 +201,7 @@ const EMPTY_SNAPSHOT = {
 	providerTurn: null,
 	phase: "idle",
 	connection: "disconnected",
+	historyLoaded: false,
 	canSend: false,
 	approvals: [],
 	lastCursor: null,

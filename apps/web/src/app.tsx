@@ -58,6 +58,7 @@ import {
 } from "./lib/browser-notifications.ts";
 import { resolveHostCapabilities } from "./lib/host.ts";
 import { useListedAgent } from "./lib/listed-agent.ts";
+import { getSessionView } from "./lib/session-view.ts";
 import { useRefreshOnFocus } from "./lib/use-refresh-on-focus.ts";
 import { type NavigateFn, useRoute } from "./lib/use-route.ts";
 import { type SessionDirectory, useSessionDirectory } from "./lib/use-session-directory.ts";
@@ -119,19 +120,15 @@ function deriveActiveStatus({
 	return phase === "failed" ? "failed" : undefined;
 }
 
-/** 会话流硬错误（如远端会话不存在）：自动重连期间不算，错误态期间的索引状态不可信。 */
-function isSessionUnavailable(chat: Pick<UseChatResult, "streamError" | "connection">): boolean {
-	return chat.streamError !== null && chat.connection !== "reconnecting";
-}
-
 /** 侧栏状态注入：会话流报错时打开行不再用实时相位，并让该会话行压掉滞留的索引标记；
  * 「刚完成」提示并入 activeStatus 的 completed 值（只属于打开行，切换会话即清）。 */
 function sidebarStatus(
-	chat: Pick<UseChatResult, "phase" | "turnRunning" | "streamError" | "connection">,
+	chat: Pick<UseChatResult, "phase" | "turnRunning">,
+	unavailable: boolean,
 	sessionId: string | null,
 	completedSessionId: string | null,
 ): { activeStatus: ActiveStatus | undefined; staleStatusId: string | null } {
-	if (!isSessionUnavailable(chat))
+	if (!unavailable)
 		return {
 			activeStatus: deriveActiveStatus(chat) ?? (completedSessionId === sessionId ? "completed" : undefined),
 			staleStatusId: null,
@@ -219,15 +216,6 @@ function resolveChatGate(input: {
 	if (input.hasAgent) return "ready";
 	if (input.agentSlug !== null && input.count > 0) return "delisted";
 	return "empty";
-}
-
-function isSessionReplayLoading(
-	sessionId: string | null,
-	messageCount: number,
-	connection: string,
-	unavailable: boolean,
-): boolean {
-	return sessionId !== null && messageCount === 0 && connection !== "connected" && !unavailable;
 }
 
 function chatDirectoryFallback(
@@ -380,15 +368,14 @@ function ChatView({
 		const index = agent ? agents.findIndex((item) => item.slug === agent.slug) : -1;
 		return AGENT_AVATARS[(index >= 0 ? index : 0) % AGENT_AVATARS.length];
 	}, [agents, agent]);
-	// 切换会话的历史回放与断线重连期间（未 connected 且暂无消息）内容区显示加载态，而不是误显示新会话欢迎页。
-	// 重连中保留的旧错误不算硬错误（isSessionUnavailable），否则会退化成欢迎页。
-	const sessionLoading = isSessionReplayLoading(
-		sessionId,
-		chat.messages.length,
-		chat.connection,
-		isSessionUnavailable(chat),
-	);
-	const sessionUnavailable = isSessionUnavailable(chat);
+	const {
+		unavailable: sessionUnavailable,
+		canRetry,
+		canSend,
+		canControl,
+		canStop,
+	} = getSessionView(chat, sessionId, canExecute, sessionDetail);
+	const awaitingHistory = sessionId !== null && !chat.historyLoaded;
 	useEffect(
 		() => directory.observeChat({ sessionId, phase: chat.phase, failed: sessionUnavailable }),
 		[directory.observeChat, sessionId, chat.phase, sessionUnavailable],
@@ -490,10 +477,19 @@ function ChatView({
 		},
 	});
 
+	const stopChat = () => {
+		if (canStop) void chat.stop().catch(handleComposerError);
+	};
+	const resync = () => {
+		// SDK 会通过 streamError 保留同步失败提示，权限变化还需刷新会话详情。
+		void chat.resync().catch((error) => {
+			if (isConversationAccessError(error)) refreshAccess();
+		});
+	};
 	const delivering = composer.pending;
 	const sendViaComposer = useCallback(
 		async (text: string, skills?: string[]) => {
-			if (!canExecute) return false;
+			if (!canSend) return false;
 			// 在发送这一用户手势内申请权限；浏览器不支持或已拒绝时静默跳过。
 			void requestCompletionNotificationPermission();
 			try {
@@ -505,7 +501,7 @@ function ChatView({
 				return false;
 			}
 		},
-		[composer.send, directory.refreshStatuses, handleComposerError, canExecute],
+		[composer.send, directory.refreshStatuses, handleComposerError, canSend],
 	);
 	const sendDraft = useCallback(
 		async (text: string, skills?: string[]) => {
@@ -629,7 +625,7 @@ function ChatView({
 		t,
 	});
 
-	const { activeStatus, staleStatusId } = sidebarStatus(chat, sessionId, completedSessionId);
+	const { activeStatus, staleStatusId } = sidebarStatus(chat, sessionUnavailable, sessionId, completedSessionId);
 
 	return (
 		<ExperienceLayout
@@ -641,6 +637,14 @@ function ChatView({
 			asideLabel={t("header.asideLabel")}
 			onAsideOpenChange={setAsideOpen}
 		>
+			{sessionId && sessionUnavailable && (
+				<div className="mx-4 mt-3 shrink-0">
+					<ErrorState
+						message={t(chat.streamError ? "errors.syncFailed" : "errors.connectionEnded")}
+						onRetry={canRetry ? resync : undefined}
+					/>
+				</div>
+			)}
 			{quotaError && (
 				<QuotaBanner
 					details={quotaError}
@@ -668,7 +672,7 @@ function ChatView({
 						skills={senderSkills}
 						mcpServers={senderMcpServers}
 						endorsement={t("endorsement")}
-						onStop={chat.stop}
+						onStop={canStop ? stopChat : undefined}
 						renderMessageHeader={(message) =>
 							message.role === "assistant" ? (
 								// 模型体验稿助手头部：智能体头像 + 名称 + HH:mm；反馈与重新生成无数据面，不出按钮。
@@ -680,12 +684,12 @@ function ChatView({
 							) : null
 						}
 						approvals={
-							!readOnly && chat.approvals.length > 0 ? (
+							canControl && chat.approvals.length > 0 ? (
 								<ToolApprovalGroup
 									approvals={chat.approvals}
 									onDecision={chat.submitApproval}
 									onRefresh={chat.refreshApprovals}
-									onStop={() => void chat.stop()}
+									onStop={stopChat}
 								/>
 							) : null
 						}
@@ -709,9 +713,9 @@ function ChatView({
 									items={attachmentItems}
 									skills={senderSkills}
 									mcpServers={senderMcpServers}
-									turnRunning={chat.turnRunning}
+									turnRunning={canStop}
 									sending={delivering}
-									canSend={sessionId === null || chat.canSend}
+									canSend={canSend}
 									disabled={agent === null || pendingFiles.length > 0 || quotaError !== null}
 									processing={scanningFiles}
 									onPickFile={(accept) => void pickFiles(accept)}
@@ -720,13 +724,13 @@ function ChatView({
 									value={draft}
 									onValueChange={setDraft}
 									onSend={sendDraft}
-									onStop={() => void chat.stop()}
+									onStop={stopChat}
 								/>
 							)
 						}
 						empty={
-							sessionLoading ? (
-								<MessageListSkeleton />
+							awaitingHistory ? (
+								!sessionUnavailable && <MessageListSkeleton />
 							) : agent === null ? (
 								<EmptyState title={t("access.emptyHistory")} />
 							) : (
@@ -753,7 +757,7 @@ function ChatView({
 												items={suggestedPrompts.map((prompt) => ({
 													key: prompt,
 													label: prompt,
-													disabled: quotaError !== null || scanningFiles,
+													disabled: !canSend || quotaError !== null || scanningFiles,
 												}))}
 												onItemClick={({ data }) => void sendViaComposer(data.key)}
 												classNames={{ list: "justify-center" }}

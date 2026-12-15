@@ -57,6 +57,13 @@ Kit 管理分帧和恢复，SDK 管理百炼事件的累加与转换。
 Kit 显式传入 `{ redact: false, truncate: false }` 以保留完整内容，SDK 默认设置仍按原合同使用。
 复用现有归一器，展示时用完整快照替换内容。
 
+## 独立归一化
+
+已有请求、SSE 解帧和会话控制时，从 `@openagentkit/sdk/providers/bailian` 导入
+`createBailianSessionEventNormalizer`，参考[事件归一化示例](../examples/normalize-bailian-events.ts)。
+每条订阅创建一个实例，将已解析的百炼业务对象依次传给 `push(raw)`，有返回值时按
+`event_id` 更新累计快照。自定义帧需要先映射为百炼事件格式。
+
 ## SDK 公开入口
 
 本仓库使用已发布的 npm 包 `@openagentpack/sdk`，固定版本为 `0.11.0`，

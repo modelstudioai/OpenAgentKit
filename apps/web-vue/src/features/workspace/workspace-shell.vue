@@ -50,6 +50,7 @@ import {
 } from "../../lib/browser-notifications.ts";
 import { createArtifactHost, resolveHostCapabilities } from "../../lib/host.ts";
 import { createArtifactPoller, loadSessionArtifacts, mergeArtifacts } from "../../lib/session-artifacts.ts";
+import { getSessionView } from "../../lib/session-view.ts";
 import { useRoute } from "../../lib/use-route.ts";
 import LanguageSwitcher from "../auth/language-switcher.vue";
 import MemberAccount from "../auth/member-account.vue";
@@ -133,6 +134,9 @@ const readOnly = computed(
 		historyOnly.value ||
 		(sessionId.value ? sessionDetail.value?.permission === "read" : currentAgent.value?.permission === "read"),
 );
+const sessionView = computed(() =>
+	getSessionView(chat.snapshot.value, sessionId.value, !readOnly.value && !revoked.value, sessionDetail.value),
+);
 const activeSession = computed(() => {
 	if (!sessionId.value) return null;
 	for (const group of directory.snapshot.value.groups) {
@@ -152,9 +156,7 @@ const mobileTitle = computed(() => {
 	if (view.value === "chat") return headerTitle.value;
 	return currentAgent.value?.display_name ?? props.branding.productName;
 });
-const sessionUnavailable = computed(
-	() => revoked.value || (Boolean(chat.streamError.value) && chat.connection.value !== "reconnecting"),
-);
+const sessionUnavailable = computed(() => revoked.value || sessionView.value.unavailable);
 /** 侧栏打开行实时状态：流式/审批/失败优先，刚完成标记只属于当前停留的会话。 */
 const activeStatus = computed(() => {
 	if (sessionUnavailable.value) return undefined;
@@ -637,7 +639,7 @@ function handleComposerError(error: unknown) {
 }
 
 async function send(text: string, skills?: string[]): Promise<boolean> {
-	if (readOnly.value || revoked.value) return false;
+	if (!sessionView.value.canSend) return false;
 	// 在发送这一用户手势内申请通知权限；浏览器不支持或拒绝时静默跳过。
 	void requestCompletionNotificationPermission();
 	// 有意与 React 保持的差别：重发前先清掉上一次失败横幅，成功发送不会留下过期提示。
@@ -674,6 +676,7 @@ watch(
 );
 
 async function decideApproval(decision: ToolApprovalDecision) {
+	if (!sessionView.value.canControl) return;
 	try {
 		await chat.submitApproval(decision);
 	} catch (error) {
@@ -683,7 +686,14 @@ async function decideApproval(decision: ToolApprovalDecision) {
 }
 
 function stopChat() {
-	if (!readOnly.value) void chat.stop().catch(handleComposerError);
+	if (sessionView.value.canStop) void chat.stop().catch(handleComposerError);
+}
+
+function resync() {
+	// SDK 会通过 streamError 保留同步失败提示，权限变化还需刷新会话详情。
+	void chat.resync().catch((error) => {
+		if (error instanceof KitError && (error.code === "forbidden" || error.code === "not_found")) refreshAccess();
+	});
 }
 </script>
 
@@ -931,6 +941,12 @@ function stopChat() {
 					</svg>
 				</button>
 			</div>
+			<div v-if="sessionId && sessionDetail && !revoked && sessionUnavailable" class="mx-4 mt-3 shrink-0">
+				<ErrorState
+					:message="t(chat.streamError.value ? 'chat:errors.syncFailed' : 'chat:errors.connectionEnded')"
+					:on-retry="sessionView.canRetry ? resync : undefined"
+				/>
+			</div>
 			<QuotaBanner
 				v-if="quotaError"
 				:client="props.client"
@@ -952,7 +968,7 @@ function stopChat() {
 				anchor-rail
 				:turn-running="chat.turnRunning.value"
 				:sending="sending"
-				:can-send="!readOnly && (sessionId ? chat.canSend.value : true)"
+				:can-send="sessionView.canSend"
 				:skills="senderSkills"
 				:on-copy="copyMessageText"
 				:scroll-key="sessionId"
@@ -970,9 +986,9 @@ function stopChat() {
 						:items="attachmentItems"
 						:skills="senderSkills"
 						:mcp-servers="senderMcpServers"
-						:turn-running="chat.turnRunning.value"
+						:turn-running="sessionView.canStop"
 						:sending="sending"
-						:can-send="sessionId ? chat.canSend.value : true"
+						:can-send="sessionView.canSend"
 						:disabled="(!sessionId && !currentAgent) || attachmentItems.some((item) => item.status === 'uploading') || quotaError !== null"
 						:processing="processingFiles"
 						:on-drop="uploadFiles"
@@ -989,7 +1005,7 @@ function stopChat() {
 						:on-download="downloadArtifact"
 					/>
 				</template>
-				<template v-if="!readOnly && chat.approvals.value.length > 0" #approvals>
+				<template v-if="sessionView.canControl && chat.approvals.value.length > 0" #approvals>
 					<ToolApprovalGroup
 						:approvals="chat.approvals.value"
 						:on-decision="decideApproval"
@@ -998,7 +1014,9 @@ function stopChat() {
 					/>
 				</template>
 				<template #empty>
-					<MessageListSkeleton v-if="sessionId && (chat.connection.value === 'connecting' || chat.connection.value === 'reconnecting')" />
+					<template v-if="sessionId && !chat.historyLoaded.value">
+						<MessageListSkeleton v-if="!sessionUnavailable" />
+					</template>
 					<div v-else-if="currentAgent" class="flex min-w-0 flex-1 items-center justify-center py-6">
 						<div class="w-full min-w-0">
 							<EmptyState
@@ -1013,7 +1031,7 @@ function stopChat() {
 									[...new Set(currentAgent.suggested_prompts)].map((prompt) => ({
 										key: prompt,
 										label: prompt,
-										disabled: quotaError !== null || processingFiles,
+										disabled: !sessionView.canSend || quotaError !== null || processingFiles,
 									}))
 								"
 								:class-names="{ list: 'justify-center' }"

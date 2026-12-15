@@ -528,9 +528,9 @@ Provider 只有累计统计，状态结束与统计写入未被证明原子同�
 
 以下是默认 Kit Server 链路，既有 `useChat(sessionId)` 调用方式不变。
 
-1. 页面选择会话，Controller 建立 `/stream` 实时订阅。员工端走 `/api/kit/sessions/:id`，
-   管理员调试走 `/api/admin/debug/sessions/:id`。上游就绪后服务端发 `ready`，
-   Controller 再通过各自的 `/events` 读完历史分页，同时缓冲实时事件。合并后发布并开放发送。
+1. 页面选择会话，Controller 并行请求 `/events` 历史分页和 `/stream` 实时订阅。员工端走
+   `/api/kit/sessions/:id`，管理员调试走 `/api/admin/debug/sessions/:id`。首轮分页完成后立即
+   展示历史。收到 `ready` 后补拉建连期间的变化，与缓冲的实时事件合并去重后开放发送。
 2. 用户发送消息，SDK 保存独立的乐观消息。服务端校验归属，上游就绪后按需核验运行状态，再调用
    `gateway.sendEvent()`。消息与审批 POST 都只发送一次，断流恢复不会重发业务请求。
 3. gateway 通过 SDK 的 `snapshot` 模式消费完整 `SessionEvent`。server 在内存中维护
@@ -617,7 +617,7 @@ Kit Server → KitClient → createKitChatProvider ─────────�
   事件、不维护跨调用缓存，保留稳定消息和分片身份，支持同 ID 替换、清空及产物撤回。
 - Controller 统一安排订阅重试，保持乐观消息、快照替换、执行状态及审批编排。适配器每次
   只处理一次连接，不另开重试循环、不重发消息和审批。
-- 标准事件 Provider 必填 `listEvents`。Controller 在实时连接就绪后读历史分页并归并缓冲事件。
+- 标准事件 Provider 必填 `listEvents`。Controller 并行读历史与建立订阅，就绪后补拉增量并归并缓冲事件。
 - `useChat({ sessionId, provider })` 可以脱离 `KitProvider`。显式实例优先于 Context；
   实例与会话稳定时保持连接，切换或卸载释放旧订阅并隔离迟到回调。
 - 自建后端负责会话权限、实际发送与审批校验、历史完整性及真实上游订阅就绪保证。

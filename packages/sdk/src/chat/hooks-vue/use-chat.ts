@@ -27,6 +27,7 @@ const EMPTY_SNAPSHOT = {
 	providerTurn: null,
 	phase: "idle",
 	connection: "disconnected",
+	historyLoaded: false,
 	canSend: false,
 	approvals: [],
 	lastCursor: null,
@@ -193,10 +194,15 @@ export function useChat(input: MaybeRefOrGetter<string | null | UseChatOptions>)
 			snapshot.value.sessionId === sessionId.value ? (snapshot.value.providerTurn ?? null) : null,
 		),
 		connection: computed(() => snapshot.value.connection),
+		historyLoaded: computed(() => snapshot.value.historyLoaded),
 		canSend: computed(() => snapshot.value.canSend),
 		approvals: computed(() => snapshot.value.approvals),
 		send,
 		stop,
+		async resync() {
+			assertActive();
+			await entry?.controller.resync();
+		},
 		setMessageFiles,
 		refreshApprovals,
 		submitApproval,

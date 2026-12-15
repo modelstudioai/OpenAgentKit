@@ -51,6 +51,8 @@ export default {
 		resize: "Resize preview panel",
 	},
 	errors: {
+		connectionEnded: "The live connection has ended.",
+		syncFailed: "Couldn’t sync this conversation.",
 		sendFailed: "Failed to send the message. Please try again later.",
 		previewFailed: "Failed to load the preview. Please try again later.",
 		downloadFailed: "Failed to download the file. Please try again later.",

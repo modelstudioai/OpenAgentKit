@@ -165,21 +165,20 @@ export const MessageList = defineComponent({
 			scheduleLayout();
 		};
 		watch(
-			() => [props.messages, props.scrollKey] as const,
-			() => {
-				if (props.scrollKey) following.value = true;
+			[() => props.messages, () => props.scrollKey],
+			([messages, key], [previous, previousKey]) => {
+				if (key !== previousKey) {
+					heights.clear();
+					tick.value += 1;
+				}
+				// 同一会话补拉或替换消息快照时，保留用户上翻后的阅读位置。
+				if (key !== previousKey || (previous.length === 0) !== (messages.length === 0)) {
+					following.value = true;
+					atBottom.value = true;
+				}
 				void follow();
 			},
 			{ flush: "post" },
-		);
-		watch(
-			() => props.scrollKey,
-			() => {
-				heights.clear();
-				following.value = true;
-				tick.value += 1;
-				void follow();
-			},
 		);
 
 		onMounted(() => {

@@ -99,7 +99,15 @@ describe("真实 SDK 的 HTTP/SSE 契约", () => {
 				next_page: "opaque-next",
 			});
 		});
-		const result = await gateway().listEvents("session", { pageToken: "opaque-current", limit: 100 });
+		const createdAtGte = "2026-12-15T01:02:03.456789+08:00";
+		const result = await gateway().listEvents("session", {
+			createdAtGte,
+			afterId: "ignored",
+			pageToken: "opaque-current",
+			limit: 100,
+		});
+		expect(calls[0]?.searchParams.get("created_at[gte]")).toBe(createdAtGte);
+		expect(calls[0]?.searchParams.has("after_id")).toBe(false);
 		expect(calls[0]?.searchParams.get("page")).toBe("opaque-current");
 		expect(calls[0]?.searchParams.get("order")).toBe("asc");
 		expect(result.next_page_token).toBe("opaque-next");

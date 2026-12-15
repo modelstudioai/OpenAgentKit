@@ -134,10 +134,12 @@ export function createBackendHttp(config: BackendConfig) {
 		"listEvents" | "sendMessage" | "interrupt" | "toolApprovals" | "submitToolApproval"
 	> = {
 		listEvents: {
-			buildRequest: ({ sessionId, limit, pageToken }) => {
+			buildRequest: ({ sessionId, limit, pageToken, createdAtGte, afterId }) => {
 				const query = new URLSearchParams();
 				if (limit !== undefined) query.set("limit", String(limit));
 				if (pageToken) query.set("page_token", pageToken);
+				if (createdAtGte) query.set("created_at[gte]", createdAtGte);
+				else if (afterId) query.set("after_id", afterId);
 				return { path: `${sessionPath(sessionId)}/events${query.size ? `?${query}` : ""}` };
 			},
 			mapResponse: async (response) => (await result(response)) as EventsPage,
@@ -306,6 +308,24 @@ export function MultiAgentChat({ sessionId, provider }: { sessionId: string; pro
 }
 ```
 
+## normalize-bailian-events.ts
+
+[源文件](../examples/normalize-bailian-events.ts)
+
+```ts
+import type { SessionEvent } from "@openagentkit/sdk/protocol";
+import { createBailianSessionEventNormalizer } from "@openagentkit/sdk/providers/bailian";
+
+// 每条订阅创建一个处理器，传入 SSE 解帧后解析出的百炼业务对象。
+export function createBailianEventHandler(onSnapshot: (event: SessionEvent) => void) {
+	const normalizer = createBailianSessionEventNormalizer();
+	return (raw: Record<string, unknown>) => {
+		const snapshot = normalizer.push(raw);
+		if (snapshot) onSnapshot(snapshot);
+	};
+}
+```
+
 ## normalized-provider.ts
 
 [源文件](../examples/normalized-provider.ts)
@@ -320,7 +340,7 @@ import { type BackendConfig, createBackendHttp } from "./backend-http.ts";
 // 此示例使用 /sessions、{ result } 和应用鉴权，遵循公开的 SessionEvent 和控制帧协议。
 export function createNormalizedProvider(config: BackendConfig): ChatProvider {
 	const backend = createBackendHttp(config);
-	return createSessionEventChatProvider({
+	const provider = createSessionEventChatProvider({
 		request: backend.request,
 		...backend.operations,
 		stream: {
@@ -340,6 +360,16 @@ export function createNormalizedProvider(config: BackendConfig): ChatProvider {
 			},
 		},
 	});
+	return {
+		...provider,
+		async readRemoteStatus(sessionId, signal) {
+			const { result } = await backend.request.json<{ result: { remote_status?: string } }>(
+				backend.sessionPath(sessionId),
+				{ signal },
+			);
+			return result.remote_status;
+		},
+	};
 }
 ```
 

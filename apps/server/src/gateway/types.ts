@@ -184,7 +184,7 @@ export interface ProviderGateway {
 	fileStatus(fileId: string): Promise<{ available: boolean; status?: string }>;
 	listEvents(
 		sessionId: string,
-		options?: { afterId?: string; pageToken?: string; limit?: number; signal?: AbortSignal },
+		options?: { createdAtGte?: string; afterId?: string; pageToken?: string; limit?: number; signal?: AbortSignal },
 	): Promise<{ events: SessionEvent[]; next_page_token: string | null }>;
 	listThreads(
 		sessionId: string,

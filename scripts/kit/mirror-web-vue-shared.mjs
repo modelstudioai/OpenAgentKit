@@ -25,6 +25,7 @@ const files = [
 	"src/lib/format-token-count.ts",
 	"src/lib/refresh-on-focus.ts",
 	"src/lib/session-artifacts.ts",
+	"src/lib/session-view.ts",
 	"src/i18n/server-error.ts",
 	"src/features/auth/browser-session.ts",
 	"src/features/auth/confidential-keycloak-session.ts",

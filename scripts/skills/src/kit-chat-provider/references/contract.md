@@ -1,7 +1,7 @@
 # 前后端接入合同
 
 `ChatProvider` 有五个必需方法。复用 Kit 的公开事件和审批类型，确切声明见 [API 参考](api.md)。
-标准事件接入还需要 `listEvents`，用于在会话订阅就绪后独立读取历史。Provider 也可接收
+标准事件接入还需要 `listEvents`，用于首轮历史分页和订阅就绪后的增量补拉。Provider 也可接收
 可选的 `transformMessage` 策略，两个内置工厂均使用 `transformSessionEvent`。
 自定义展示时参考[消息转换](message-transform.md)，五个网络方法保持同一合同。
 
