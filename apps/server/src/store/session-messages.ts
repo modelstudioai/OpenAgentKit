@@ -102,11 +102,16 @@ export interface SessionMessageStore {
 	ordinalOf(sessionId: string, eventId: string): Promise<number | null>;
 }
 
-interface MemoryBucket {
-	byEvent: Map<string, SessionMessageRow>;
+interface MemoryEntry {
+	row: SessionMessageRow;
+	isDeleted: boolean;
 }
 
-/** 单测和本地服务替身。不连接 MongoDB。 */
+interface MemoryBucket {
+	byEvent: Map<string, MemoryEntry>;
+}
+
+/** 单测和本地服务替身。不连接 MongoDB。删除只打标记。 */
 export function createMemorySessionMessageStore(): SessionMessageStore {
 	const sessions = new Map<string, MemoryBucket>();
 	const bucket = (sessionId: string) => {
@@ -117,6 +122,7 @@ export function createMemorySessionMessageStore(): SessionMessageStore {
 		}
 		return found;
 	};
+	const active = (entry: MemoryEntry | undefined) => entry && !entry.isDeleted;
 	const store: SessionMessageStore = {
 		configured: true,
 		async upsert(rows) {
@@ -126,14 +132,15 @@ export function createMemorySessionMessageStore(): SessionMessageStore {
 				async (sessionId) => {
 					const values = [...(sessions.get(sessionId)?.byEvent.values() ?? [])];
 					if (values.length === 0) return null;
-					return Math.max(...values.map((row) => row.ordinal));
+					return Math.max(...values.map((entry) => entry.row.ordinal));
 				},
 			);
-			for (const row of placed) bucket(row.sessionId).byEvent.set(row.eventId, row);
+			for (const row of placed) bucket(row.sessionId).byEvent.set(row.eventId, { row, isDeleted: false });
 		},
 		async page(sessionId, limit, afterOrdinal) {
 			const rows = [...(sessions.get(sessionId)?.byEvent.values() ?? [])]
-				.filter((row) => afterOrdinal == null || row.ordinal > afterOrdinal)
+				.filter((entry) => active(entry) && (afterOrdinal == null || entry.row.ordinal > afterOrdinal))
+				.map((entry) => entry.row)
 				.sort((left, right) => left.ordinal - right.ordinal || left.eventId.localeCompare(right.eventId));
 			return rows.slice(0, limit).map(toStoredMessage);
 		},
@@ -141,15 +148,19 @@ export function createMemorySessionMessageStore(): SessionMessageStore {
 			const found = sessions.get(sessionId);
 			if (!found) return;
 			const seen = new Set(seenIds);
-			for (const eventId of found.byEvent.keys()) {
-				if (!seen.has(eventId)) found.byEvent.delete(eventId);
+			for (const [eventId, entry] of found.byEvent) {
+				if (!seen.has(eventId) && !entry.isDeleted) found.byEvent.set(eventId, { ...entry, isDeleted: true });
 			}
 		},
 		async deleteSession(sessionId) {
-			sessions.delete(sessionId);
+			const found = sessions.get(sessionId);
+			if (!found) return;
+			for (const [eventId, entry] of found.byEvent) {
+				if (!entry.isDeleted) found.byEvent.set(eventId, { ...entry, isDeleted: true });
+			}
 		},
 		async ordinalOf(sessionId, eventId) {
-			return sessions.get(sessionId)?.byEvent.get(eventId)?.ordinal ?? null;
+			return sessions.get(sessionId)?.byEvent.get(eventId)?.row.ordinal ?? null;
 		},
 	};
 	return store;

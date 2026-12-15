@@ -43,7 +43,7 @@ export interface SessionDeletionDeps {
 	sessionIndex: SessionIndexService;
 	memberUsage: MemberUsageService;
 	db: StoreDatabase;
-	/** 先删 MongoDB 正文，再删关系库会话行。 */
+	/** 先逻辑删除 MongoDB 正文，再删关系库会话行。 */
 	messages?: Pick<SessionMessageStore, "deleteSession">;
 	timeoutMs?: number;
 	pollMs?: number;

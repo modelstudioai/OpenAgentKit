@@ -5,7 +5,7 @@ import {
 	toStoredMessage,
 } from "./session-messages.ts";
 
-/** 正文集合里的一条消息。同一会话内用 ordinal 排序，用 eventId 覆盖。 */
+/** 正文集合里的一条消息。同一会话内用 ordinal 排序，用 eventId 覆盖。删除只写 isDeleted。 */
 export interface MessageDocument {
 	sessionId: string;
 	ordinal: number;
@@ -16,15 +16,22 @@ export interface MessageDocument {
 	raw: string | null;
 	createdAt: string;
 	storedBytes: number;
+	/** false / 缺省表示仍有效。 */
+	isDeleted: boolean;
 }
 
 export interface MessageDocumentCollection {
 	put(row: MessageDocument): Promise<void>;
+	/** 含已逻辑删除的文档，便于同 eventId 覆盖复活并避开唯一索引冲突。 */
 	ordinalOf(sessionId: string, eventId: string): Promise<number | null>;
+	/** 含已逻辑删除的文档，避免新序号撞上旧文档的唯一键。 */
 	maxOrdinal(sessionId: string): Promise<number | null>;
+	/** 只返回未删除文档。 */
 	range(sessionId: string, afterOrdinal: number | undefined, limit: number): Promise<MessageDocument[]>;
+	/** 只返回未删除文档，供删缺对齐。 */
 	keys(sessionId: string): Promise<Array<{ ordinal: number; eventId: string }>>;
-	deleteOrdinals(sessionId: string, ordinals: readonly number[]): Promise<void>;
+	/** 逻辑删除指定序号；不物理删文档。 */
+	markDeleted(sessionId: string, ordinals: readonly number[]): Promise<void>;
 }
 
 function documentOf(row: SessionMessageRow): MessageDocument {
@@ -38,6 +45,7 @@ function documentOf(row: SessionMessageRow): MessageDocument {
 		raw: row.rawJson,
 		createdAt: row.createdAt,
 		storedBytes: row.storedBytes,
+		isDeleted: false,
 	};
 }
 
@@ -88,11 +96,11 @@ export function createDocumentSessionMessageStore(collection: MessageDocumentCol
 			const stale = (await collection.keys(sessionId))
 				.filter((key) => !seen.has(key.eventId))
 				.map((key) => key.ordinal);
-			await collection.deleteOrdinals(sessionId, stale);
+			await collection.markDeleted(sessionId, stale);
 		},
 		async deleteSession(sessionId) {
 			const ordinals = (await collection.keys(sessionId)).map((key) => key.ordinal);
-			await collection.deleteOrdinals(sessionId, ordinals);
+			await collection.markDeleted(sessionId, ordinals);
 		},
 		ordinalOf(sessionId, eventId) {
 			return collection.ordinalOf(sessionId, eventId);

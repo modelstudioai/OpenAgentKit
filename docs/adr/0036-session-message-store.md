@@ -1,6 +1,8 @@
 # ADR-0036：终态会话消息写入本地 MongoDB 副本
 
-状态更新（2026-12-11）：现行方案以本条为准，下方历史状态更新与早期「决策」正文仅作背景。消息正文存 MongoDB 集合 `kit_session_messages`（`sessionId`+`ordinal` / `sessionId`+`eventId` 唯一）。`KIT_MONGODB_URL` 必须带数据库名，缺省 `mongodb://127.0.0.1:27017/kit`；`off` 时服务可启动，打开员工历史返回错误，正文不写回关系库。单条上限落在 MongoDB 单文档 16MiB 之内（实现 15MB），超限不截断。关系库只留 `kit_session_message_jobs` 与会话上的 `messages_synced_event_id`。缺省 `KIT_SESSION_MESSAGE_SYNC_MODE=stream`：本地 SSE proxy 在主会话离开 `running` 进入 idle（非 `requires_action`）或 failed 后封存代号并入队；删除/终止走 `onSessionRemoved`。`webhook` 须显式选择且配置 `KIT_WEBHOOK_PUBLIC_URL`。打开员工历史第一页向云上倒序取最后一条，与已同步编号比较；对齐且已定稿则读 MongoDB，否则同请求内补同步（固定 3 次）。子线程、管理端调试、水合、对账和审批仍读 Provider，不读该集合。删除会话先删 MongoDB 文档再删关系库会话行。
+状态更新（2026-12-15）：MongoDB 会话正文改为逻辑删除。删缺与删除会话只写 `isDeleted: true`，不物理删文档；历史分页与对齐只读未删除行。同 eventId 再次写入会置回 `isDeleted: false` 复活。关系库会话行仍物理删除；Mongo 逻辑删除失败则关系库不动。
+
+状态更新（2026-12-11）：现行方案以本条为准，下方历史状态更新与早期「决策」正文仅作背景。消息正文存 MongoDB 集合 `kit_session_messages`（`sessionId`+`ordinal` / `sessionId`+`eventId` 唯一）。`KIT_MONGODB_URL` 必须带数据库名，缺省 `mongodb://127.0.0.1:27017/kit`；`off` 时服务可启动，打开员工历史返回错误，正文不写回关系库。单条上限落在 MongoDB 单文档 16MiB 之内（实现 15MB），超限不截断。关系库只留 `kit_session_message_jobs` 与会话上的 `messages_synced_event_id`。缺省 `KIT_SESSION_MESSAGE_SYNC_MODE=stream`：本地 SSE proxy 在主会话离开 `running` 进入 idle（非 `requires_action`）或 failed 后封存代号并入队；删除/终止走 `onSessionRemoved`。`webhook` 须显式选择且配置 `KIT_WEBHOOK_PUBLIC_URL`。打开员工历史第一页向云上倒序取最后一条，与已同步编号比较；对齐且已定稿则读 MongoDB，否则同请求内补同步（固定 3 次）。子线程、管理端调试、水合、对账和审批仍读 Provider，不读该集合。删除会话先逻辑删除 MongoDB 正文再删关系库会话行。
 
 状态更新（2026-12-10）：消息正文改存 MongoDB，放弃表格存储与 OTS 草案。
 
@@ -24,7 +26,7 @@
 1. 缺省 `KIT_SESSION_MESSAGE_SYNC_MODE=stream`。本地实时流看见主会话从 `running` 进入 `idle`（停止原因不是 `requires_action`）或 `failed` 时，封存代号后入队；删除或终止走单独回调。`webhook` 必须显式选择，并且要有 `KIT_WEBHOOK_PUBLIC_URL`。
 2. 回调或 SSE 入队后立刻回复/继续推流。调度器分页拉取列出事件的结果，按消息写入 MongoDB。已有 `event_id` 覆盖原序号，新消息序号取当前最大值加一。
 3. 按列出顺序保存接口返回的每一项，包括 `session_status`、`reasoning` 和 `error`，并保留原始事件以便还原成 `SessionEvent`。写入前去掉服务端 API Key。超限的一行不写、不截断，任务标失败。实时流、水合、对账、工具审批、子线程与管理端调试仍读云上。只有整段从第一页拉完且当时最后一条已定稿，才写下 `messages_synced_event_id`。
-4. 删除会话时先删 MongoDB 上该会话的文档，再删关系库里的 `kit_sessions`。MongoDB 删除失败则关系库不动。
+4. 删除会话时先逻辑删除 MongoDB 上该会话的正文（写 `isDeleted: true`），再删关系库里的 `kit_sessions`。MongoDB 标记失败则关系库不动。
 
 ## 理由
 

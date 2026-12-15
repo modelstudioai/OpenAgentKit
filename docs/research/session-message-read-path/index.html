@@ -207,7 +207,7 @@
         <article>
           <p><strong>MongoDB 存放正文</strong></p>
           <p>集合固定 <code>kit_session_messages</code>。一条消息一个文档，按 <code>sessionId</code> + <code>ordinal</code> 唯一。历史按序号往后翻。</p>
-          <p>文档字段：<code>eventId</code>、<code>type</code>、<code>role</code>、<code>content</code>、<code>raw</code>、<code>createdAt</code>、<code>storedBytes</code>。同一序号再次覆盖写入，重试安全。</p>
+          <p>文档字段：<code>eventId</code>、<code>type</code>、<code>role</code>、<code>content</code>、<code>raw</code>、<code>createdAt</code>、<code>storedBytes</code>、<code>isDeleted</code>。同一序号再次覆盖写入会置回 <code>false</code>；删缺与删会话只写 <code>isDeleted: true</code>，不物理删。</p>
           <p>另一个唯一索引是 <code>sessionId</code> + <code>eventId</code>，用来把已有事件换回原来的序号。两个索引在第一次连接时由驱动创建，不用事先建表。</p>
         </article>
       </div>
@@ -222,8 +222,8 @@
         <tbody>
           <tr><td>写入一页</td><td>SQL 事务里 upsert 正文行，并推进任务游标</td><td>先把文档写入 MongoDB，成功后再把任务游标写进关系库。进程在中间停掉，重试覆盖同一序号</td></tr>
           <tr><td>打开历史</td><td><code>SELECT</code> 关系库里的正文表</td><td>第一页向云上要最后一条。对上则按序号读 MongoDB，对不上再拉完整列表</td></tr>
-          <tr><td>删缺</td><td>SQL <code>DELETE</code> 本次云上列表里没有的 <code>event_id</code></td><td>按会话读出文档，删掉云上已没有的那几条</td></tr>
-          <tr><td>删除会话</td><td>正文行和 <code>kit_sessions</code> 同一个 SQL 事务</td><td>MongoDB 与关系库没有共同事务。先删该会话的文档，再删关系库会话行。MongoDB 删失败则关系库不动，下次删除重试</td></tr>
+          <tr><td>删缺</td><td>SQL <code>DELETE</code> 本次云上列表里没有的 <code>event_id</code></td><td>按会话读出文档，给云上已没有的那几条打上 <code>isDeleted: true</code></td></tr>
+          <tr><td>删除会话</td><td>正文行和 <code>kit_sessions</code> 同一个 SQL 事务</td><td>MongoDB 与关系库没有共同事务。先逻辑删除该会话正文，再删关系库会话行。MongoDB 标记失败则关系库不动，下次删除重试</td></tr>
           <tr><td>实时流上的增量</td><td>不入库</td><td>仍不入库。MongoDB 只收完整一页</td></tr>
         </tbody>
       </table>
@@ -330,7 +330,7 @@
         <div class="arrow"></div>
         <div class="box write"><b>写入 MongoDB</b><span>已有 <code>eventId</code> 就覆盖原序号。新事件序号取当前最大值加一。单条超过上限，任务失败，不截断</span></div>
         <div class="arrow"></div>
-        <div class="box"><b>删缺</b><span>整段对齐之后，删掉 MongoDB 里云上已经没有的事件</span></div>
+        <div class="box"><b>删缺</b><span>整段对齐之后，给 MongoDB 里云上已经没有的事件打上 <code>isDeleted: true</code></span></div>
         <div class="arrow"></div>
         <div class="box"><b>记下最后一条的 event id</b><span>整段写完，而且当时最后一条已是终态：把这个 event id 写入 <code>messages_synced_event_id</code>。一条都没有就记空字符串。还在生长就不记，下次打开再拉</span></div>
       </div>
@@ -358,7 +358,7 @@
           <tr><td>新的消息存储实现</td><td>保持现有 <code>SessionMessageStore</code> 的方法：<code>upsert</code>、<code>page</code>、<code>deleteMissing</code>、<code>ordinalOf</code>。里面改成 MongoDB。同步和历史的调用方不各写一套</td></tr>
           <tr><td><code>session-message-sync.ts</code></td><td>单条上限改为 15MB。去掉按会话累计的 8MB 判断。分页、重试、同步代号逻辑保留</td></tr>
           <tr><td><code>session-history.ts</code></td><td>第一页核对云上最后一条的编号和是否定稿。对上读 MongoDB，对不上 <code>syncInline</code></td></tr>
-          <tr><td>删除会话</td><td>先删 MongoDB 里该会话的文档，再删关系库</td></tr>
+          <tr><td>删除会话</td><td>先逻辑删除 MongoDB 里该会话正文，再删关系库</td></tr>
           <tr><td>关系库 schema</td><td>停止使用关系库里的正文表。任务表和会话代号保留。已有 SQLite 里的旧正文不自动搬迁，下一次对齐时按云上列表重写 MongoDB</td></tr>
           <tr><td>配置</td><td>只认 <code>KIT_MONGODB_URL</code>，必须带数据库名，缺省本机 <code>mongodb://127.0.0.1:27017/kit</code>，<code>off</code> 关闭。集合固定 <code>kit_session_messages</code>，两个唯一索引由驱动创建。一次历史打开固定补同步 3 次。连接串只留在服务端，不进浏览器、仓库和日志</td></tr>
           <tr><td>测试</td><td>单测用内存假实现。不要求每台开发机连真实 MongoDB</td></tr>
@@ -375,7 +375,7 @@
           <tr><td>单条上限</td><td>15MB，留在 MongoDB 单文档 16MB 之内。超限不截断</td></tr>
           <tr><td>单会话 8MB</td><td>取消。若仍要预算，做成显式配置，缺省不限制会话总量</td></tr>
           <tr><td><code>KIT_MONGODB_URL=off</code></td><td>服务可启动。打开历史返回明确错误，正文不写回关系库</td></tr>
-          <tr><td>删除顺序</td><td>先删 MongoDB 里该会话的文档，后删关系库。两边成功才算删完</td></tr>
+          <tr><td>删除顺序</td><td>先逻辑删除 MongoDB 正文，后删关系库。两边成功才算删完</td></tr>
           <tr><td>旧 SQLite 正文</td><td>不迁移。下次该会话对齐时从云上重写</td></tr>
           <tr><td>方案 A 的空窗</td><td>连接在无人观看 30 分钟后拆掉。这期间结束的轮次，等下次打开历史再补</td></tr>
           <tr><td><code>requires_action</code></td><td>方案 A 不入队。用户继续或放弃之后，下一次真正的 idle 再入队；期间靠反向补同步</td></tr>
