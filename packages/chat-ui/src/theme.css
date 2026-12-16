@@ -160,11 +160,13 @@
 	/* 子 Agent 卡展开体的最大高度，超出内部滚动。 */
 	--kit-sub-agent-body-height: 26rem;
 	/* 输入 dock（模型体验稿 inputDock）：上移压尾高度、压尾渐变长度（透明段从输入框顶边
-	   往上算）、回底按钮行高、消息列底部避让（压尾后内容仍需的净空，稿 120px）。 */
+	   往上算）、回底按钮行高、消息列底部避让（压尾后内容仍需的净空；稿 120px）。
+	   实际观感收紧要同时看渐变带：渐变必须收在内容下缘之下，否则末条消息会被白底吃掉，
+	   因此避让收到 40px 时渐变同步从 48px 收到 24px。 */
 	--kit-dock-overlap: 48px;
-	--kit-dock-fade: 48px;
+	--kit-dock-fade: 24px;
 	--kit-dock-slot: 40px;
-	--kit-dock-clearance: 120px;
+	--kit-dock-clearance: 40px;
 	/* Sender 失焦缩放态的紧凑尺寸（模型体验稿）：56px 高、约 640px 宽的居中胶囊单行
 	 （宽度按体验站截图实测，发送按钮 36px 实宽作比例基准）；展开态沿用 min-h-150 设计值。 */
 	--kit-sender-compact-height: 56px;
