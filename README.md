@@ -53,32 +53,38 @@
 ```text
 OpenAgentKit/
 ├── apps/                       # 可运行应用
-│   ├── web/                    # Web / H5 体验页
-│   ├── web-vue/                # 体验页的 Vue 平行实现，不进发布产物
-│   ├── console/                # 管理端
-│   ├── server/                 # Kit Server
-│   ├── desktop/                # Electron 用户端，套体验页静态产物
-│   └── storybook/              # Fumadocs 文档站
+│   ├── web/                    # React 体验页（Web / H5）
+│   ├── web-vue/                # Vue 3 体验页（参考实现，暂不随版本发布）
+│   ├── console/                # 智能体与成员管理端
+│   ├── server/                 # Kit Server（NestJS）
+│   ├── desktop/                # Electron 桌面端，加载员工站点
+│   └── storybook/              # 文档站与组件预览
+│       └── content/docs/       # 使用指南、SDK 与 API 文档
 ├── packages/                   # 功能包
-│   ├── sdk/                    # 会话运行时、协议、后端适配与 React hooks
-│   ├── chat-ui/                # 对话与交互组件
-│   ├── chat-ui-vue/            # chat-ui 的 Vue 3 平行实现
-│   └── eval/                   # Skill 效果评测工具
-├── assets/
-│   └── skills/                 # 生成的开发 Skill，供 coding agent 使用
-├── scripts/
-│   ├── kit/                    # 组件复制与组件目录命令
-│   ├── skills/                 # 开发 Skill 源码、生成与打包脚本
-│   ├── start.mjs               # 开发引导与生产启动
-│   ├── dev.mjs                 # 本地开发启动入口
-│   └── desktop-release.mjs     # 桌面正式版与 channel 的版本、地址和 GitHub Release
-├── docs/                       # 项目设计与开发文档
+│   ├── sdk/                    # 会话协议与运行时、后端适配、React / Vue 接口
+│   ├── chat-ui/                # React 对话组件
+│   ├── chat-ui-vue/            # Vue 3 对话组件
+│   └── eval/                   # Skill 评测与结果对比
+├── assets/skills/              # 生成的开发 Skill
+├── scripts/                    # 开发与构建脚本
+│   ├── kit/                    # 组件复制、图标生成与账号维护
+│   ├── skills/                 # 生成与打包开发 Skill
+│   │   └── src/                # 开发 Skill 源码
+│   ├── start.mjs               # 开发与生产启动入口
+│   ├── dev.mjs                 # 启动本地开发服务
+│   ├── load-env.mjs            # 加载项目配置与环境变量
+│   ├── build-release.mjs       # 打包服务端、体验页、管理端和文档站
+│   └── desktop-release.mjs     # 桌面端版本与发布管理
+├── docs/                       # 架构、接口、协议与验收文档
 │   ├── adr/                    # 架构决策记录
-│   ├── images/                 # README 等文档使用的图片
-│   └── research/               # 上游调研与技术证据
+│   ├── images/                 # 架构图与界面截图
+│   ├── research/               # 技术调研
+│   └── skills/                 # 贡献者工具（React 转 Vue）
+├── .github/workflows/          # GitHub Actions 构建与发布流程
 ├── .githooks/                  # Git 提交与推送检查
-├── .env.example                # 配置模板，启动时不读取；复制为 .env.development 或 .env.production
-├── kit.config.ts                # 项目默认值与开发、生产覆盖，可纳入版本控制
+├── .env.example                # 环境变量模板
+├── kit.config.ts               # 项目默认配置与环境覆盖
+├── FAQ.md                      # 常见问题与解答
 ├── AGENTS.md                   # 仓库开发规则入口
 ├── package.json                # 根依赖与常用命令
 └── pnpm-workspace.yaml         # 工作区配置
