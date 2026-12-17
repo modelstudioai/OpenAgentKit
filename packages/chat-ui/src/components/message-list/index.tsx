@@ -545,7 +545,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 	// 锚点刻度不足两个时栏体不渲染（栏内自守），右缘刻度位 pr-12 同步撤掉，避免留下多余空白列。
 	const hasAnchors = anchorTurns.length >= 2;
 	const virtual = useVirtualMessages({ messages, viewportRef, contentRef, scrollKey, virtualize });
-	const { activeIndex: activeAnchor } = useAnchorRailSync(
+	const { activeIndexes: activeAnchors } = useAnchorRailSync(
 		viewportRef,
 		contentRef,
 		anchorTurns,
@@ -841,7 +841,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 				/>
 			) : null}
 			{anchorRail ? (
-				<MessageAnchorRail items={anchorTurns} activeIndex={activeAnchor} onSelect={jumpToAnchorTurn} />
+				<MessageAnchorRail items={anchorTurns} activeIndexes={activeAnchors} onSelect={jumpToAnchorTurn} />
 			) : null}
 			{scrollBottomButton ? (
 				<BackToBottomButton hidden={isEmpty || atBottom} onClick={scrollToBottom} strings={strings} />

@@ -36,7 +36,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { MemberAuthGate, type MemberExperienceProps } from "./features/auth/member-auth-gate.tsx";
-import { AsidePanelSections } from "./features/chat/aside-panel.tsx";
+import { AsidePanelSections, AsidePanelSkeleton } from "./features/chat/aside-panel.tsx";
 import { stagedAttachmentItems } from "./features/chat/attachment-items.ts";
 import { ExperienceSender } from "./features/chat/experience-sender.tsx";
 import { HtmlPreviewSlot } from "./features/chat/html-preview-panel.tsx";
@@ -299,12 +299,14 @@ function chatAccessPending(
 	revoked: boolean,
 	detailError: string | null | undefined,
 	unavailable: string,
+	asideProps: Pick<ComponentProps<typeof ExperienceLayout>, "aside" | "asideOpen" | "asideLabel" | "onAsideOpenChange">,
 ) {
 	if (revoked || detailError)
 		return sessionAccessFallback(shellProps, revoked ? unavailable : (detailError ?? unavailable));
-	// 权限详情未回：先出会话骨架（与历史回放同形），不再闪整页「加载中」。
+	// 权限详情未回：先出会话骨架（与历史回放同形），不再闪整页「加载中」；
+	// 资源面板照常挂载（内容走骨架），切会话时右侧不收起再展开。
 	return (
-		<ExperienceLayout {...shellProps}>
+		<ExperienceLayout {...shellProps} {...asideProps}>
 			<ChatAreaSkeleton />
 		</ExperienceLayout>
 	);
@@ -600,7 +602,13 @@ function ChatView({
 		onConsumePendingFirstMessage();
 		void sendDraft(pending.text, pending.skills);
 	}, [pendingFirstMessage, onConsumePendingFirstMessage, agentSlug, sessionId, agent, sendDraft]);
-	const { preview, artifacts, open, download } = useConversationArtifacts({
+	const {
+		preview,
+		artifacts,
+		loading: artifactsLoading,
+		open,
+		download,
+	} = useConversationArtifacts({
 		client,
 		sessionId: readableSessionId,
 		running: chat.turnRunning,
@@ -625,15 +633,20 @@ function ChatView({
 	 * details + .kit-collapse 折叠，默认展开；「会话产物」消费 chat.artifacts 紧凑文件行，
 	 * 点击预览、行尾按钮直接下载（与消息内 ArtifactCard 同一取数链路），无产物时保留空态占位；
 	 * skills/MCP 需数据面支持（另行立项），不先上占位。 */
+	// 切会话窗口：会话详情未回（readableSessionId 为空）时面板走整体骨架；
+	// 详情已回、产物仍在拉时只让「产物」分区占位。面板壳始终挂载，不收起再展开。
 	const renderAsidePanel = ({ closeButton }: { closeButton: ReactNode }) => (
 		<AsidePanel title={t("header.asideTrigger")} closeButton={closeButton}>
-			{agent ? (
+			{sessionId !== null && !readableSessionId ? (
+				<AsidePanelSkeleton />
+			) : agent ? (
 				<AsidePanelSections
 					agent={agent}
 					resources={resources}
 					memories={memories}
 					multiAgent={chat.multiAgent}
 					artifacts={artifacts}
+					artifactsLoading={artifactsLoading}
 					onArtifactOpen={(fileId, contentType) => void openArtifact(fileId, contentType)}
 					onArtifactDownload={(fileId) => void downloadArtifact(fileId)}
 				/>
@@ -666,7 +679,13 @@ function ChatView({
 		delisted: t("layout:errors.agentDelisted"),
 	});
 	if (sessionId && !readableSessionId)
-		return chatAccessPending(shellProps, revoked, detailError, t("access.unavailable"));
+		return chatAccessPending(shellProps, revoked, detailError, t("access.unavailable"), {
+			// 权限详情未回：资源面板照常挂载（内容走骨架），切会话时右侧不收起再展开
+			aside: renderAsidePanel,
+			asideOpen,
+			asideLabel: t("header.asideLabel"),
+			onAsideOpenChange: setAsideOpen,
+		});
 	// 没有可用 Agent：与新建任务页同构（问候 + Sender 都在），仅提示文案不同。
 	if (!sessionId && gate === "empty")
 		return (
