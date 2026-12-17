@@ -129,15 +129,6 @@ OpenAgentKit/
 上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.11.0`，由精确版本与
 `pnpm-lock.yaml` integrity 锁定。
 
-## 文档
-
-- [在线文档站](https://modelstudioai.github.io/OpenAgentKit/)：用户文档、组件预览、SDK 接入与 API 参考。
-- [使用文档](./apps/storybook/README.md)：快速开始、本地 Demo、核心概念、SDK、组件、API 与开发 Skill。
-- [工程文档](./docs/README.md)：架构、目录、接口、协议、测试与 ADR。
-- 核心参考：[架构](./docs/architecture.md)、[配置文件](./docs/configuration.md)、[接口](./docs/interfaces.md)、[协议](./docs/protocol.md)、
-  [测试与验收](./docs/validation.md)。
-- [贡献指南](./apps/storybook/content/docs/contributing.mdx) 与 [仓库开发规则](./AGENTS.md)。
-
 ## 优势
 
 ### 覆盖完整交付链路
