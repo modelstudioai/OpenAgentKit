@@ -9,9 +9,7 @@
 
 ## 界面预览
 
-| Agent 终端 | 对话、执行过程与工具审批 |
-| --- | --- |
-| <img src="./apps/storybook/public/shots/local-demo/09-web-plaza.png" alt="体验页广场" width="100%" /> | <img src="./apps/storybook/public/shots/local-demo/13-tool-approval.png" alt="对话与工具审批" width="100%" /> |
+![OpenAgentKit 对话页示例，数据分析助手对比各渠道新增用户并生成周报](./docs/images/web-chat.jpg)
 
 ## 如何接入
 
