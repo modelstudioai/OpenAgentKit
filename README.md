@@ -93,34 +93,6 @@ Kit Context 由 `@openagentkit/sdk/providers/kit/react` 提供。
 
 ![OpenAgentKit 核心功能架构](./docs/images/managed-agent-architecture.svg)
 
-### 应用界面、业务服务与云端执行分层
-
-完整应用的主要调用关系如下：
-
-```mermaid
-flowchart LR
-  Member[成员] --> Web[体验页 Web / H5]
-  Member --> Desktop[桌面壳]
-  Admin[管理员] --> Console[管理端]
-  Web -->|会话、消息流、文件与审批| Server[Kit Server]
-  Desktop -->|同一套会话接口，地址在构建时写入| Server
-  Console -->|配置、调试、发布与上下架| Server
-  Server --> SDK[OpenAgentPack SDK]
-  SDK --> MA[百炼 Managed Agent]
-```
-
-Kit 部署在团队自己的环境中，提供应用界面、身份与运营管理；Agent 的推理和工具执行由百炼承载。
-体验页与管理端可以作为静态资源部署，通过 `/api/config` 注入的 `apiBaseUrl` 连接 Kit Server，
-支持前后端分开部署。桌面壳打开客户部署的员工 HTTPS 站点，地址在打包时写入。
-服务端、管理端和数据库不进安装包。
-
-| 层次 | 职责 |
-| --- | --- |
-| 组件与页面 | 提供成员体验与管理入口，展示消息、工具、子 Agent 和文件，通过 hooks 与回调连接业务动作 |
-| 会话运行时 | 将事件整理为消息与执行状态，处理历史、实时更新、断线恢复和交互编排 |
-| Kit Server | 校验应用身份与会话归属，处理配置发布、文件代理、用量限额和操作记录，通过 SDK 接入百炼 |
-| 百炼 Managed Agent | 承载 Agent 运行，提供会话、事件、工具执行与文件结果 |
-
 ### 用稳定的契约连接界面与后端
 
 前端数据接入按四层组织，各层都有独立入口：
