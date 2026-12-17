@@ -7,6 +7,12 @@
 [快速开始](https://modelstudioai.github.io/OpenAgentKit/docs/quickstart/) ·
 [组件预览](https://modelstudioai.github.io/OpenAgentKit/docs/components/)
 
+## 介绍视频
+
+[![观看 OpenAgentKit 介绍视频（1 分 03 秒）](./docs/images/openagentkit-intro.jpg)](https://modelstudioai.github.io/OpenAgentKit/videos/openagentkit-intro.mp4)
+
+[▶ 在线播放（1:03）](https://modelstudioai.github.io/OpenAgentKit/videos/openagentkit-intro.mp4) · [下载 MP4（8.5 MB）](./apps/storybook/public/videos/openagentkit-intro.mp4?raw=1)
+
 ## 架构设计
 
 ![基于百炼 Managed Agent 的 OpenAgentKit 企业应用架构](./docs/images/managed-agent-architecture.png)
