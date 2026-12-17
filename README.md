@@ -39,17 +39,14 @@
 
 ## 仓库组成
 
-| 层 | 包 | 职责 |
+| 模块 | 职责 | 源码 |
 | --- | --- | --- |
-| 契约 | `@openagentkit/sdk/protocol` | SDK 子入口：同构事件、SSE 帧、错误模型与 API schema |
-| SDK | `@openagentkit/sdk` 的功能入口 | 按功能提供请求、Provider、聊天、会话、文件、认证和用量；React 通过各功能 `/hooks` 可选接入，Kit Context 在 `/providers/kit/react`，通用屏幕判断在 `/hooks`；管理业务归 Console |
-| UI 组件 | `@openagentpack/kit-chat-ui` | copy-in Chat 产品 UI（Radix + Tailwind v4） |
-| 服务端 | `@openagentpack/kit-server` | NestJS 应用工厂，提供数据面 `/api/kit/*` 和控制面 `/api/admin/*` |
-
-组件复制与组件目录命令位于 `scripts/kit/`，在仓库根目录通过
-`pnpm kit:add <component> --dir <project>`、`pnpm catalog:list` 调用。
-
-应用：`apps/web`（体验页）、`apps/web-vue`（体验页的 Vue 平行实现，不进发布产物）、`apps/console`（管理端）、`apps/server`（服务端）、`apps/desktop`（Electron 用户端，套体验页静态产物）。
+| 用户端 | 在 Web、H5 和桌面端浏览智能体、发起对话 | [React](./apps/web) · [Vue 3 参考实现](./apps/web-vue) · [Electron](./apps/desktop) |
+| 管理端 | 配置和上架智能体，管理成员、权限与用量 | [Console](./apps/console) |
+| 服务端 | 处理身份认证、会话管理和百炼调用 | [Kit Server](./apps/server) |
+| SDK | 封装会话协议、流式消息和后端适配 | [`@openagentkit/sdk`](./packages/sdk) |
+| 对话组件 | 提供消息、输入框、附件和工具审批组件 | [React](./packages/chat-ui) · [Vue 3](./packages/chat-ui-vue) |
+| 开发与评测 | 预览组件、使用开发 Skill、对比评测结果 | [文档站](./apps/storybook) · [开发 Skill](./assets/skills) · [评测工具](./packages/eval) |
 
 ## 目录结构
 
