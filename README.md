@@ -118,15 +118,25 @@ pnpm start:dev
 
 [环境配置](./docs/configuration.md) · [服务部署](./docs/architecture.md#独立发布产物) · [桌面端打包](./docs/desktop-deployment.md)
 
+## 接入企业单点登录（SSO）
+
+OpenAgentKit 通过 Keycloak 接入企业账号。macOS 和 Linux 下，按默认配置运行 `pnpm start:dev` 会[自动准备本地 Keycloak](./apps/server/README.md#开发时联动启动)。
+
+1. **[接入已有 Keycloak](./apps/server/README.md#接入已有-keycloak)** 时，在 OIDC 客户端登记体验页回调地址和 Web Origins，配置 API 受众。
+   在服务端设置 `KIT_OIDC_ISSUER`、`KIT_OIDC_CLIENT_ID` 和 `KIT_OIDC_AUDIENCE`，然后重启 Kit Server。
+2. **员工登录**时，在[体验页](http://localhost:5173)选择「企业登录」，通过 Keycloak 验证后返回。已绑定的员工直接进入。
+   允许自助入驻且开启员工密码登录时，[首次登录](./assets/skills/kit-keycloak/SKILL.md#绑定成员与验收)可选「关联已有账号」，验证原密码后沿用历史会话和额度。选择「直接进入」会创建无法合并的独立账号。
+3. **[启用管理端企业登录](./assets/skills/kit-keycloak/SKILL.md#为-console-启用企业登录)** 需另行登记回调地址并设置 `KIT_OIDC_ADMIN_REDIRECT_URI`。
+   建议用 `KIT_OIDC_ADMIN_GROUP` 限定管理员组。**若该项留空，所有通过企业认证的用户都能在首次登录管理端时获得管理员账号。**
+
 ## 本地体验：创建 → 发布 → 预览调试 → 上架 → 对话
 
-1. 打开[管理端](http://localhost:5174)，使用初始化的管理账号登录，进入「创建智能体」，
+1. 登录[管理端](http://localhost:5174)，进入「创建智能体」，
    选择「导入现有配置」或「从零开始创建」，填写展示信息、智能体配置及所需运行时资源。
 2. 点击「下一步：预览调试」。若有待发布资源，先审阅本批次计划并显式确认发布；仅复用已有远端
    配置时直接进入预览。调试后点击「保存智能体」，保存为模版。
 3. 在「智能体管理」列表点击「上架」，审阅计划并确认。使用本地密码登录时，在「成员管理」创建账号。
-   企业员工可用 Keycloak 登录[体验页](http://localhost:5173)。允许自助入驻时，首次登录可选择「直接进入」创建无密码独立账号，
-   或「关联已有账号」并验证原账号密码。独立账号不能合并，可在「账号与安全」设置账号密码。关闭员工密码登录时自动创建无密码成员。已有绑定直接进入。登录后在广场选择智能体开始对话。
+4. 用成员账号或企业账号登录[体验页](http://localhost:5173)，在广场选择已获授权的智能体开始对话。
 
 `KIT_GATEWAY=mock` 使用本地模拟数据；连接真实 Provider 时，确认发布会创建远端资源。
 测试与验收命令见 [`docs/validation.md`](./docs/validation.md)。
