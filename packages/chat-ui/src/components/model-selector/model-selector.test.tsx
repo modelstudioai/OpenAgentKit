@@ -67,7 +67,7 @@ describe("ModelSelector 模型行", () => {
 		const active = options.find((item) => item.getAttribute("aria-checked") === "true");
 		expect(active?.textContent).toContain("Qwen-Max");
 		// 选中态对齐 infra（antd controlItemBgActive = #f0f7ff）
-		expect(active?.style.backgroundColor.toLowerCase().replace(/\s/g, "")).toMatch(/^#f0f7ff$|^rgb\(240,247,255\)$/);
+		expect(active?.style.backgroundColor.toLowerCase().replace(/\s/g, "")).toBe("var(--kit-option-active-bg)");
 		const inactive = options.find((item) => item.getAttribute("aria-checked") === "false");
 		expect(inactive?.textContent).toContain("Qwen-Plus");
 		expect(inactive?.style.backgroundColor).toBe("");

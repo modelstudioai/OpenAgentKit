@@ -28,6 +28,7 @@
 	--kit-nav-active: #14151c0f;
 	/* 用户气泡按 bfal 稿还原：浅蓝实底 #e3efff（原中性灰 #f5f5f5）。 */
 	--kit-user-bubble: #e3efff;
+	--kit-option-active-bg: #f0f7ff;
 	--kit-assistant-bubble: #fafafa;
 	--kit-heat: #2564f8;
 	--kit-danger: #ff4d4f;

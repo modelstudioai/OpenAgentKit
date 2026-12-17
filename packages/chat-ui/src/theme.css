@@ -12,6 +12,8 @@
 	--kit-accent: #4f46e5;
 	--kit-accent-fg: #ffffff;
 	--kit-user-bubble: #eef0ff;
+	/* 选项类菜单（模型选择等）选中行底色：浅色主题沿用设计稿浅蓝，深色/黑白灰随主题切换。 */
+	--kit-option-active-bg: #f0f7ff;
 	--kit-assistant-bubble: #f6f7fb;
 	/* 管理端用量统计卡底色（产品指定）；console 不启用暗色主题，仅提供亮色值。 */
 	--kit-stat-tint: #e3f1ff;
@@ -200,6 +202,7 @@
 	--kit-accent-fg: #0b0e1a;
 	--kit-heat: #60a5fa;
 	--kit-user-bubble: #1d2440;
+	--kit-option-active-bg: var(--kit-user-bubble);
 	--kit-assistant-bubble: #141a2e;
 	--kit-aside-card: #141a2e;
 	--kit-artifact-bg: linear-gradient(180deg, rgb(129 140 248 / 16%) 0%, rgb(129 140 248 / 5%) 100%);
@@ -232,6 +235,7 @@
 	--kit-accent-fg: #ffffff;
 	--kit-focus: #737373;
 	--kit-nav-active: #ececec;
+	--kit-option-active-bg: var(--kit-nav-active);
 	--kit-user-bubble: #efefef;
 	--kit-assistant-bubble: #f7f7f7;
 	/* 黑白灰定稿：内容区与右侧面板纯白，灰面只留给左侧栏。 */

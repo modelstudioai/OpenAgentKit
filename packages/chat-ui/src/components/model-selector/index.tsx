@@ -57,9 +57,9 @@ const SECTION_HEADER =
 const OPTION_ROW = "mx-1 w-auto! shrink-0 gap-3 px-4 py-3";
 
 /* 选中态对齐 agent-infra 模型选择器（antd controlItemBgActive）：
- * 行底 #f0f7ff + 名称 500；不用内置选中勾——active 仍传入以保留 aria-checked/data-active，
+ * 行底 --kit-option-active-bg（浅色 #f0f7ff / 深色随主题）+ 名称 500；不用内置选中勾——active 仍传入以保留 aria-checked/data-active，
  * trailing 传占位节点接管行尾，抑制勾渲染。 */
-const SELECTED_ROW_BG = "#f0f7ff";
+const SELECTED_ROW_BG = "var(--kit-option-active-bg)";
 const NO_CHECK_SLOT = <span aria-hidden="true" className="hidden" />;
 
 const ChevronDownIcon = () => (
