@@ -79,23 +79,28 @@ const BAR_TRANSITION =
 	"transition-[width,background-color] duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none";
 
 /** 会话锚点栏：右缘一列固定间距的刻度（Qoder 形态），与内容位置无关、在会话区域垂直居中排列。
- * 悬停/键盘聚焦显示「标题 + 内容摘要」tooltip，当前回合常亮；点击经 onSelect 交还调用方。
- * 刻度不足两个时不渲染。 */
+ * 悬停/键盘聚焦显示「标题 + 内容摘要」tooltip；视口内可见的回合全部常亮（一屏多条消息时
+ * 多个锚点同时高亮），点击经 onSelect 交还调用方。刻度不足两个时不渲染。 */
 export function MessageAnchorRail({
 	items,
 	activeIndex,
+	activeIndexes,
 	onSelect,
 	className = "",
 	strings: stringsOverride,
 }: {
 	items: readonly MessageAnchorItem[];
-	activeIndex: number;
+	/** 兼容旧用法的单一激活索引；与 activeIndexes 同时提供时以集合为准。 */
+	activeIndex?: number;
+	/** 视口内可见的全部回合：一屏显示多条消息时多个锚点一起高亮。 */
+	activeIndexes?: readonly number[];
 	onSelect?: (index: number) => void;
 	className?: string;
 	/** 覆盖内置文案（键见 strings.ts）；语言由 KitLocaleProvider 提供，缺省 zh-CN。 */
 	strings?: Partial<MessageAnchorRailStrings>;
 }) {
 	const strings = resolveStrings(messageAnchorRailStrings, useKitLocale(), stringsOverride);
+	const activeSet = new Set(activeIndexes ?? (activeIndex === undefined ? [] : [activeIndex]));
 	if (items.length < 2) return null;
 	return (
 		<nav
@@ -103,7 +108,7 @@ export function MessageAnchorRail({
 			className={`pointer-events-none absolute inset-y-0 right-2 z-10 flex w-5 flex-col justify-center max-md:hidden ${className}`}
 		>
 			{items.map((item, index) => {
-				const active = index === activeIndex;
+				const active = activeSet.has(index);
 				return (
 					<Tooltip
 						key={`${index}:${item.label}`}
@@ -179,6 +184,48 @@ function activeTurnIndexFromOffsets(
 	return current;
 }
 
+/** 视口内可见的回合集合：当前回合（35% 判定线/贴底兜底）必选，再加上所有起点消息
+ * 与视口相交的回合——一屏显示多条消息时多个锚点同时高亮。 */
+function visibleTurnIndexes(
+	viewport: HTMLElement,
+	children: HTMLCollection | undefined,
+	turns: readonly MessageAnchorTurn[],
+	current: number,
+): number[] {
+	const viewportRect = viewport.getBoundingClientRect();
+	const active = new Set<number>([current]);
+	for (const [index, turn] of turns.entries()) {
+		const element = children?.[turn.messageIndex];
+		if (!element) continue;
+		const rect = element.getBoundingClientRect();
+		if (rect.top < viewportRect.bottom && rect.bottom > viewportRect.top) active.add(index);
+	}
+	return [...active].sort((a, b) => a - b);
+}
+
+/** 虚拟窗口模式的可见回合集合：未渲染行按行顶偏移前缀和判定与视口相交。 */
+function visibleTurnIndexesFromOffsets(
+	viewport: HTMLElement,
+	turns: readonly MessageAnchorTurn[],
+	offsets: readonly number[],
+	current: number,
+): number[] {
+	const top = viewport.scrollTop;
+	const bottom = top + viewport.clientHeight;
+	const active = new Set<number>([current]);
+	for (const [index, turn] of turns.entries()) {
+		const start = offsets[turn.messageIndex];
+		if (start === undefined) continue;
+		const end = offsets[turn.messageIndex + 1] ?? viewport.scrollHeight;
+		if (start < bottom && end > top) active.add(index);
+	}
+	return [...active].sort((a, b) => a - b);
+}
+
+function sameIndexes(a: readonly number[], b: readonly number[]): boolean {
+	return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
 /** 锚点栏与滚动容器联动：当前回合取视口上沿 35% 处所在的回合。
  * 跳转由 MessageList 的 jumpToAnchorTurn 执行——自绘缓动必须与其滚动状态机共用锁，
  * 本 hook 只负责按 scroll/resize 同步当前回合，不直接改写 scrollTop。 */
@@ -188,8 +235,9 @@ export function useAnchorRailSync(
 	turns: readonly MessageAnchorTurn[],
 	enabled: boolean,
 	offsetsRef?: RefObject<number[] | null>,
-): { activeIndex: number } {
+): { activeIndex: number; activeIndexes: number[] } {
 	const [activeIndex, setActiveIndex] = useState(0);
+	const [activeIndexes, setActiveIndexes] = useState<number[]>([0]);
 	const frameRef = useRef(0);
 
 	const sync = useCallback(() => {
@@ -199,11 +247,14 @@ export function useAnchorRailSync(
 			const viewport = viewportRef.current;
 			if (!enabled || !viewport || turns.length === 0) return;
 			const offsets = offsetsRef?.current;
-			setActiveIndex(
-				offsets
-					? activeTurnIndexFromOffsets(viewport, turns, offsets)
-					: activeTurnIndex(viewport, contentRef.current?.children, turns),
-			);
+			const current = offsets
+				? activeTurnIndexFromOffsets(viewport, turns, offsets)
+				: activeTurnIndex(viewport, contentRef.current?.children, turns);
+			const visible = offsets
+				? visibleTurnIndexesFromOffsets(viewport, turns, offsets, current)
+				: visibleTurnIndexes(viewport, contentRef.current?.children, turns, current);
+			setActiveIndex(current);
+			setActiveIndexes((previous) => (sameIndexes(previous, visible) ? previous : visible));
 		});
 	}, [contentRef, enabled, offsetsRef, turns, viewportRef]);
 
@@ -221,5 +272,5 @@ export function useAnchorRailSync(
 		};
 	}, [enabled, sync, viewportRef]);
 
-	return { activeIndex };
+	return { activeIndex, activeIndexes };
 }

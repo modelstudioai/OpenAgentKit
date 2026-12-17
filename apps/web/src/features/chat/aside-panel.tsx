@@ -51,13 +51,15 @@ function AsideAgentSection({ name, description }: { name: string; description: s
 }
 
 /** 资源面板「会话产物」分区：行点击新窗口预览（不可预览类型由调用方回退下载）、
- * 行尾下载按钮直接下载；两个交互并列不嵌套；无产物时保留空态占位。 */
+ * 行尾下载按钮直接下载；两个交互并列不嵌套；无产物时保留空态占位，切会话拉取期间走骨架。 */
 function AsideArtifactsSection({
 	artifacts,
+	loading = false,
 	onArtifactOpen,
 	onArtifactDownload,
 }: {
 	artifacts: ArtifactDescriptor[];
+	loading?: boolean;
 	onArtifactOpen: (fileId: string, contentType?: string) => void;
 	onArtifactDownload: (fileId: string) => void;
 }) {
@@ -65,10 +67,16 @@ function AsideArtifactsSection({
 	return (
 		<AsidePanelSection
 			title={t("aside.artifacts")}
-			count={artifacts.length > 0 ? artifacts.length : undefined}
+			count={!loading && artifacts.length > 0 ? artifacts.length : undefined}
 			collapsible
+			scrollable
 		>
-			{artifacts.length > 0 ? (
+			{loading ? (
+				<>
+					<AsideSkeletonRow width="w-3/5" />
+					<AsideSkeletonRow width="w-2/5" />
+				</>
+			) : artifacts.length > 0 ? (
 				artifacts.map((artifact) => {
 					const name = artifact.filename ?? artifact.file_id;
 					const fileType = fileIconType(name, artifact.content_type);
@@ -121,6 +129,45 @@ function AsideArtifactsSection({
 	);
 }
 
+/** 骨架条：扫光与底色沿用 kit 骨架 token（与 MessageListSkeleton 同源），不引入新视觉。 */
+const SKELETON_BLOCK =
+	"relative overflow-hidden bg-[var(--kit-skeleton-bar)] after:pointer-events-none after:absolute after:inset-0 after:content-[''] after:-translate-x-full after:bg-linear-to-r after:from-transparent after:via-[var(--kit-skeleton-sheen)] after:to-transparent after:animate-(--kit-animate-skeleton)";
+
+function AsideSkeletonTitle() {
+	return <span aria-hidden className={`${SKELETON_BLOCK} inline-block h-3.5 w-12 rounded-[var(--kit-radius-xs)]`} />;
+}
+
+/** 资源行骨架：与真实行同节奏（16 图标块 + 文字条），宽度按行错开。 */
+function AsideSkeletonRow({ width }: { width: string }) {
+	return (
+		<AsidePanelRow>
+			<span aria-hidden className={`${SKELETON_BLOCK} size-4 shrink-0 rounded-[var(--kit-radius-xs)]`} />
+			<span aria-hidden className={`${SKELETON_BLOCK} h-3 min-w-0 rounded-full ${width}`} />
+		</AsidePanelRow>
+	);
+}
+
+/** 面板整体骨架：切会话/权限回读期间占位，面板壳与分区节奏保持常驻，不再收起再展开。 */
+export function AsidePanelSkeleton() {
+	const { t } = useTranslation("chat");
+	return (
+		<div role="status" aria-label={t("aside.loading")} className="animate-(--kit-animate-overlay-in)">
+			<AsidePanelSection title={<AsideSkeletonTitle />} divider={false} collapsible>
+				<AsideSkeletonRow width="w-1/2" />
+			</AsidePanelSection>
+			<AsidePanelSection title={<AsideSkeletonTitle />} collapsible>
+				<AsideSkeletonRow width="w-3/5" />
+				<AsideSkeletonRow width="w-2/5" />
+				<AsideSkeletonRow width="w-1/2" />
+			</AsidePanelSection>
+			<AsidePanelSection title={<AsideSkeletonTitle />} collapsible>
+				<AsideSkeletonRow width="w-2/5" />
+				<AsideSkeletonRow width="w-1/2" />
+			</AsidePanelSection>
+		</div>
+	);
+}
+
 /** 资源面板主体：Agent 信息 + 子 Agent 分区 + MCP/工具/Skills 分区 + 会话产物。资源由 ChatView
  * 拉取后传入（输入框技能选择与这里共用一份数据），不再随面板开合懒加载。 */
 export function AsidePanelSections({
@@ -129,6 +176,7 @@ export function AsidePanelSections({
 	memories,
 	multiAgent,
 	artifacts,
+	artifactsLoading = false,
 	onArtifactOpen,
 	onArtifactDownload,
 }: {
@@ -137,6 +185,8 @@ export function AsidePanelSections({
 	memories: AgentMemoryStore[] | null;
 	multiAgent?: ChatMultiAgent;
 	artifacts: ArtifactDescriptor[];
+	/** 切会话拉产物期间只让「产物」分区走骨架，其余已完成分区不闪 */
+	artifactsLoading?: boolean;
 	onArtifactOpen: (fileId: string, contentType?: string) => void;
 	onArtifactDownload: (fileId: string) => void;
 }) {
@@ -148,6 +198,7 @@ export function AsidePanelSections({
 			<AsideMemoryStoresSection stores={memories} />
 			<AsideArtifactsSection
 				artifacts={artifacts}
+				loading={artifactsLoading}
 				onArtifactOpen={onArtifactOpen}
 				onArtifactDownload={onArtifactDownload}
 			/>

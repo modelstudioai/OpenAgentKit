@@ -74,6 +74,14 @@ describe("会话锚点栏", () => {
 		expect(renderToStaticMarkup(<MessageAnchorRail items={items.slice(0, 1)} activeIndex={0} />)).toBe("");
 	});
 
+	it("一屏多条消息可见时多个锚点同时高亮（activeIndexes 集合）", () => {
+		const items = [{ label: "第一问" }, { label: "第二问" }, { label: "第三问" }];
+		const html = renderToStaticMarkup(<MessageAnchorRail items={items} activeIndexes={[0, 1]} />);
+		expect((html.match(/aria-current="true"/g) ?? []).length).toBe(2);
+		const single = renderToStaticMarkup(<MessageAnchorRail items={items} activeIndex={2} />);
+		expect((single.match(/aria-current="true"/g) ?? []).length).toBe(1);
+	});
+
 	it("MessageList 开启 anchorRail 时渲染锚点栏并按消息下标定位回合，默认关闭", () => {
 		const messages: ChatMessage[] = [
 			userMessage("u1", [{ type: "text", text: "第一问" }]),
