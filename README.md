@@ -11,59 +11,6 @@
 
 ![基于百炼 Managed Agent 的 OpenAgentKit 企业应用架构](./docs/images/managed-agent-architecture.png)
 
-### 仓库组成
-
-| 层 | 包 | 职责 |
-| --- | --- | --- |
-| 契约 | `@openagentkit/sdk/protocol` | SDK 子入口：同构事件、SSE 帧、错误模型与 API schema |
-| SDK | `@openagentkit/sdk` 的功能入口 | 按功能提供请求、Provider、聊天、会话、文件、认证和用量；React 通过各功能 `/hooks` 可选接入，Kit Context 在 `/providers/kit/react`，通用屏幕判断在 `/hooks`；管理业务归 Console |
-| UI 组件 | `@openagentpack/kit-chat-ui` | copy-in Chat 产品 UI（Radix + Tailwind v4） |
-| 服务端 | `@openagentpack/kit-server` | NestJS 应用工厂，提供数据面 `/api/kit/*` 和控制面 `/api/admin/*` |
-
-组件复制与组件目录命令位于 `scripts/kit/`，在仓库根目录通过
-`pnpm kit:add <component> --dir <project>`、`pnpm catalog:list` 调用。
-
-应用：`apps/web`（体验页）、`apps/web-vue`（体验页的 Vue 平行实现，不进发布产物）、`apps/console`（管理端）、`apps/server`（服务端）、`apps/desktop`（Electron 用户端，套体验页静态产物）。
-
-### 目录结构
-
-```text
-OpenAgentKit/
-├── apps/                       # 可运行应用
-│   ├── web/                    # Web / H5 体验页
-│   ├── web-vue/                # 体验页的 Vue 平行实现，不进发布产物
-│   ├── console/                # 管理端
-│   ├── server/                 # Kit Server
-│   ├── desktop/                # Electron 用户端，套体验页静态产物
-│   └── storybook/              # Fumadocs 文档站
-├── packages/                   # 功能包
-│   ├── sdk/                    # 会话运行时、协议、后端适配与 React hooks
-│   ├── chat-ui/                # 对话与交互组件
-│   ├── chat-ui-vue/            # chat-ui 的 Vue 3 平行实现
-│   └── eval/                   # Skill 效果评测工具
-├── assets/
-│   └── skills/                 # 生成的开发 Skill，供 coding agent 使用
-├── scripts/
-│   ├── kit/                    # 组件复制与组件目录命令
-│   ├── skills/                 # 开发 Skill 源码、生成与打包脚本
-│   ├── start.mjs               # 开发引导与生产启动
-│   ├── dev.mjs                 # 本地开发启动入口
-│   └── desktop-release.mjs     # 桌面正式版与 channel 的版本、地址和 GitHub Release
-├── docs/                       # 项目设计与开发文档
-│   ├── adr/                    # 架构决策记录
-│   ├── images/                 # README 等文档使用的图片
-│   └── research/               # 上游调研与技术证据
-├── .githooks/                  # Git 提交与推送检查
-├── .env.example                # 配置模板，启动时不读取；复制为 .env.development 或 .env.production
-├── kit.config.ts                # 项目默认值与开发、生产覆盖，可纳入版本控制
-├── AGENTS.md                   # 仓库开发规则入口
-├── package.json                # 根依赖与常用命令
-└── pnpm-workspace.yaml         # 工作区配置
-```
-
-上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.11.0`，由精确版本与
-`pnpm-lock.yaml` integrity 锁定。
-
 ## 界面预览
 
 ![OpenAgentKit 对话页示例，数据分析助手对比各渠道新增用户并生成周报](./docs/images/web-chat.jpg)
@@ -101,6 +48,59 @@ Kit Context 由 `@openagentkit/sdk/providers/kit/react` 提供。
 
 组件复制工具、组件交互预览、接口文档和示例共同提供接入参考。项目还提供 Skill 效果评测工具，
 支持通过测试案例、断言、报告与版本差异检查评估技能迭代效果。
+
+## 仓库组成
+
+| 层 | 包 | 职责 |
+| --- | --- | --- |
+| 契约 | `@openagentkit/sdk/protocol` | SDK 子入口：同构事件、SSE 帧、错误模型与 API schema |
+| SDK | `@openagentkit/sdk` 的功能入口 | 按功能提供请求、Provider、聊天、会话、文件、认证和用量；React 通过各功能 `/hooks` 可选接入，Kit Context 在 `/providers/kit/react`，通用屏幕判断在 `/hooks`；管理业务归 Console |
+| UI 组件 | `@openagentpack/kit-chat-ui` | copy-in Chat 产品 UI（Radix + Tailwind v4） |
+| 服务端 | `@openagentpack/kit-server` | NestJS 应用工厂，提供数据面 `/api/kit/*` 和控制面 `/api/admin/*` |
+
+组件复制与组件目录命令位于 `scripts/kit/`，在仓库根目录通过
+`pnpm kit:add <component> --dir <project>`、`pnpm catalog:list` 调用。
+
+应用：`apps/web`（体验页）、`apps/web-vue`（体验页的 Vue 平行实现，不进发布产物）、`apps/console`（管理端）、`apps/server`（服务端）、`apps/desktop`（Electron 用户端，套体验页静态产物）。
+
+## 目录结构
+
+```text
+OpenAgentKit/
+├── apps/                       # 可运行应用
+│   ├── web/                    # Web / H5 体验页
+│   ├── web-vue/                # 体验页的 Vue 平行实现，不进发布产物
+│   ├── console/                # 管理端
+│   ├── server/                 # Kit Server
+│   ├── desktop/                # Electron 用户端，套体验页静态产物
+│   └── storybook/              # Fumadocs 文档站
+├── packages/                   # 功能包
+│   ├── sdk/                    # 会话运行时、协议、后端适配与 React hooks
+│   ├── chat-ui/                # 对话与交互组件
+│   ├── chat-ui-vue/            # chat-ui 的 Vue 3 平行实现
+│   └── eval/                   # Skill 效果评测工具
+├── assets/
+│   └── skills/                 # 生成的开发 Skill，供 coding agent 使用
+├── scripts/
+│   ├── kit/                    # 组件复制与组件目录命令
+│   ├── skills/                 # 开发 Skill 源码、生成与打包脚本
+│   ├── start.mjs               # 开发引导与生产启动
+│   ├── dev.mjs                 # 本地开发启动入口
+│   └── desktop-release.mjs     # 桌面正式版与 channel 的版本、地址和 GitHub Release
+├── docs/                       # 项目设计与开发文档
+│   ├── adr/                    # 架构决策记录
+│   ├── images/                 # README 等文档使用的图片
+│   └── research/               # 上游调研与技术证据
+├── .githooks/                  # Git 提交与推送检查
+├── .env.example                # 配置模板，启动时不读取；复制为 .env.development 或 .env.production
+├── kit.config.ts                # 项目默认值与开发、生产覆盖，可纳入版本控制
+├── AGENTS.md                   # 仓库开发规则入口
+├── package.json                # 根依赖与常用命令
+└── pnpm-workspace.yaml         # 工作区配置
+```
+
+上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.11.0`，由精确版本与
+`pnpm-lock.yaml` integrity 锁定。
 
 ## 快速开始
 
