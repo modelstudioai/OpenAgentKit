@@ -104,122 +104,21 @@ OpenAgentKit/
 
 ## 快速开始
 
-开发与运行需要 Node.js ≥ 24.11.0 和 pnpm 9.15.9。
+准备好 Node.js ≥ 24.11.0 和 pnpm 9.15.9，在仓库根目录运行以下命令。
 
 ```bash
 pnpm install
-pnpm start:dev             # 首次引导配置，随后启动 server :8787 + web :5173 + console :5174
-pnpm start                 # 读取 .env.production，构建并启动服务端 :8787
-```
-
-没有 `.env.development` 和旧 `.env` 时，`pnpm start:dev` 引导选择 Mock 或真实百炼，生成本机脚本的 `KIT_MACHINE_TOKENS`，
-并以仅当前用户可读写的权限创建 `.env.development`。`.env.example` 只作模板，不会在启动时读取。
-Mock 无需百炼凭据；真实百炼需输入 API Key（不回显），再选择 Workspace ID 或 Base URL。
-管理端使用密码或企业登录。首次启动请按[账号初始化与升级手册](docs/auth-delivery.md)创建首管。
-生产环境写在 `.env.production`，留空则使用平台或 shell 注入的值；生产入口拒绝占位值 `change-me`。
-默认 Mock 数据位于 `.scratch/local-demo/data`，真实百炼数据位于仓库根 `.data`。
-
-已有 `.env.development` 时直接复用，不重新选择模式、不替换令牌或补写字段。若只有旧 `.env`，
-`pnpm start:dev` 会在启动前把它的原始内容复制到缺失的 `.env.development` 和
-`.env.production`，不覆盖已有模式文件，也不删除 `.env`。`pnpm start` 不执行这次复制；没有
-`.env.production` 时直接退出。复制后，开发和生产分别只加载各自的模式文件作为 dotenv 来源。
-模式文件中的非空值覆盖 shell 同名变量。填入 Workspace ID 或 Base URL 后，另一地址字段的显式空值
-也会覆盖 shell 继承值。启动日志只打印被覆盖的变量名和被创建的文件名。
-
-用 `pnpm start:dev server web` 可只启动 Server 和体验页；Vue 体验页和 Server 用 `pnpm start:dev server web-vue` 启动。
-文档站用 `pnpm start:dev storybook` 单独启动。服务端和体验页已经在跑时，用 `pnpm dev:desktop` 只开桌面窗口。
-`pnpm start` 不接受这些目标，只启动已构建的服务端。
-`pnpm setup` 可选，仅用于启用仓库 Git hooks。
-
-### 项目配置 `kit.config.ts`
-
-仓库根目录默认提供 `kit.config.ts`。`pnpm start:dev` 在文件缺失时创建默认配置，已有文件直接复用。
-用 `defaults` 放公共值，用 `development` 和 `production` 放按环境覆盖的字段。
-启动命令按 `KIT_ENV` 选环境段。优先级从低到高为内置默认值、`defaults`、当前环境段、有效环境变量。
-已有 `.env.development`、`.env.production` 与平台环境继续可用。要使用文件里的值，需移除环境中的同名覆盖。
-生产入口缺少项目文件时仍可用有效环境变量和内置默认值启动。
-
-以下是选择本地 Mock 联调的配置。生产继承 `defaults`，仍采用默认网关选择并启用企业登录。
-
-```ts
-import type { KitConfig } from "./scripts/kit-config.ts";
-
-export default {
-  defaults: {
-    provider: { gateway: "auto" },
-    auth: { sso: { enabled: true } },
-  },
-  development: {
-    provider: { gateway: "mock" },
-    auth: { sso: { enabled: false } },
-    storage: { dataDir: ".scratch/local-demo/data" },
-  },
-} satisfies KitConfig;
-```
-
-| 配置字段 | 对应环境变量 |
-| --- | --- |
-| `provider.gateway` | `KIT_GATEWAY` |
-| `auth.sso.enabled` | `KIT_SSO_ENABLED` |
-| `server.port`、`server.corsOrigins` | `PORT`、`KIT_CORS_ORIGINS` |
-| `web.devPort` | `KIT_WEB_DEV_PORT` |
-| `storage.dataDir`、`storage.driver` | `KIT_DATA_DIR`、`KIT_DB_DRIVER` |
-| `eval.workspaces` | `KIT_EVAL_WORKSPACES` |
-
-旧配置字段 `auth.keycloak.enabled` 仍可读取。同一配置段同时填写时，优先使用 `auth.sso.enabled`。
-
-首次执行 `pnpm start:dev` 时，明确配置 `mock` 或 `sdk` 可跳过模式选择；`sdk` 仍引导填写百炼凭据。
-生成的 `.env.development` 包含本地机器密钥和引导中填写的值，项目配置已提供的字段继续由项目文件读取。
-已有模式文件原样复用。凭据及部署连接参数从模式文件或平台环境注入。
-
-macOS 或 Linux 上，安装依赖后运行 `pnpm start:dev server`。
-如需允许员工自行注册本地账号，在服务端设置 `KIT_MEMBER_REGISTRATION_ENABLED=true` 并保持员工密码登录开启，重启后刷新员工页。点击登录卡片底部的「注册」，填写用户名、密码和确认密码。注册后回到登录卡片，输入密码即可登录。自助注册默认关闭，开启后无需企业身份即可创建普通员工账号。仅允许企业成员接入的部署请保持关闭。
-
-开发入口会自动准备本地 Keycloak，创建 `kit` Realm 与 `kit-web` 客户端。体验页同时提供成员账号密码和企业登录。
-首次启动需要访问 GitHub 下载发行包，重启会复用本地数据。详见[开发时联动启动](./apps/server/README.md#开发时联动启动)。
-
-### 配置
-
-`pnpm start:dev` 自动生成 `.env.development`；也可以复制 `.env.example` 为 `.env.development` 后手动填写。
-`pnpm start` 使用 `.env.production`，不会由引导自动生成。请复制 `.env.example` 为 `.env.production` 后填写。
-打桌面安装包时，窗口连接的服务器地址是仓库根 `.env.production` 里的 `KIT_DESKTOP_SERVER_URL`。
-GitHub 上没有这份文件，发布读取仓库变量 `KIT_DESKTOP_SERVER_URL`。
-生产必须指定员工 HTTPS 页面，留空则构建失败。根目录 `pnpm build` 不编译桌面壳，编译壳使用 `pnpm build:desktop`。见[部署和打包](./docs/desktop-deployment.md)。
-每个变量的含义见 [配置文件说明](./docs/configuration.md)。
-
-| 变量 | 必填 | 说明 |
-| --- | --- | --- |
-| `BAILIAN_API_KEY` | 连接真实 Provider 时必填 | 百炼 API Key，只存在于服务端 |
-| `BAILIAN_WORKSPACE_ID` | 与 `BAILIAN_BASE_URL` 二选一 | 用于推导 Provider 地址 |
-| `BAILIAN_BASE_URL` | 与 `BAILIAN_WORKSPACE_ID` 二选一 | 显式指定 Provider 地址 |
-| `KIT_MACHINE_TOKENS` | 可选 | 本地服务脚本按机器 ID 配置独立随机密钥。管理员交互使用 Cookie |
-| `KIT_GATEWAY` | 否 | `auto`（默认）、`mock` 或 `sdk` |
-| `KIT_SSO_ENABLED` | 否 | 企业登录默认开启。设为 `false` 时，两端仅保留各自开启的密码入口 |
-| `KIT_OIDC_ISSUER` | 启用企业登录的独立服务或接入已有 Keycloak 时必填 | Realm 的完整 issuer 地址，须与令牌的 `iss` 一致 |
-| `KIT_OIDC_CLIENT_ID` / `KIT_OIDC_AUDIENCE` | 启用企业登录的独立服务或接入已有 Keycloak 时必填 | OIDC 客户端 ID 和 Kit API 的 audience，两者须不同 |
-| `KIT_DATA_DIR` | 否 | 本地数据目录。仓库内未设置时使用仓库根 `.data`，相对路径也相对仓库根。升级前的库若仍在 `apps/server` 下，开发启动会提示旧路径，不自动搬动 |
-| `KIT_CORS_ORIGINS` | 否 | 允许跨域的体验页来源 |
-| `KIT_PUBLIC_BASE_URL` | 否 | 跨域部署时的公开服务地址 |
-
-企业登录开关兼容旧变量 `KIT_KEYCLOAK_ENABLED`。模式文件优先于 shell 和平台环境，同一来源同时设置两项时取非空的 `KIT_SSO_ENABLED`。
-
-### 部署
-
-- 前端：`pnpm build` 后静态托管 `apps/web/dist`、`apps/console/dist`、`apps/storybook/out`。
-- 服务端：仓库内执行 `node apps/server/dist/bin.js` 时读取 `.env.production`，不跟随 shell 的 `KIT_ENV`，也不把文件配置写回进程环境。非空的旧静态管理员令牌将阻止 C 版启动。放在仓库其他目录的发行包只使用平台注入的环境。
-- 数据目录：`KIT_DATA_DIR` 必须位于持久化磁盘。仓库内相对路径相对仓库根，未设置时为仓库根 `.data`。
-- 反向代理：`/api` 与静态资源分别回退，不要把 API 错误改写成 HTML。
-- 跨域直连：配置 `KIT_PUBLIC_BASE_URL` 与 `KIT_CORS_ORIGINS`；同源部署使用 `/api/config` 的空 `apiBaseUrl`。
-
-完整说明见[部署文档](./apps/storybook/content/docs/guides.mdx)。
-
-## 本地体验：创建 → 发布 → 预览调试 → 上架 → 对话
-
-从管理端创建或导入配置，无需本地目录型示例工程：
-
-```bash
 pnpm start:dev
 ```
+
+首次启动选择 **Mock**，无需百炼凭据。已有开发配置时，启动脚本会直接复用。
+
+使用本地密码登录时，先[创建管理员账号](./docs/auth-delivery.md#首管与账号维护)。
+在[管理端](http://localhost:5174)创建并上架智能体后，用成员账号登录[体验页](http://localhost:5173)开始对话。
+
+[环境配置](./docs/configuration.md) · [服务部署](./docs/architecture.md#独立发布产物) · [桌面端打包](./docs/desktop-deployment.md)
+
+## 本地体验：创建 → 发布 → 预览调试 → 上架 → 对话
 
 1. 打开[管理端](http://localhost:5174)，使用初始化的管理账号登录，进入「创建智能体」，
    选择「导入现有配置」或「从零开始创建」，填写展示信息、智能体配置及所需运行时资源。
