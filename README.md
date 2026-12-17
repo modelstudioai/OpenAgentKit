@@ -111,7 +111,18 @@ pnpm install
 pnpm start:dev
 ```
 
-首次启动选择 **Mock**，无需百炼凭据。已有开发配置时，启动脚本会直接复用。
+首次启动时，直接回车选择 **Mock**，无需百炼凭据。要接入**真实百炼**，选择 `2`，按提示输入 API Key，再填写 Workspace ID 或 Base URL。
+
+启动脚本会复用仓库根目录的 `.env.development`。从 Mock 切换到百炼时，修改文件中的以下配置，然后重新运行 `pnpm start:dev`。
+
+```dotenv
+KIT_GATEWAY=sdk
+BAILIAN_API_KEY=<你的百炼 API Key>
+BAILIAN_WORKSPACE_ID=<你的百炼工作空间 ID>
+BAILIAN_BASE_URL=
+```
+
+如果使用 Base URL，请填写 `BAILIAN_BASE_URL` 并将 `BAILIAN_WORKSPACE_ID` 留空。请勿提交包含密钥的配置文件。
 
 使用本地密码登录时，先[创建管理员账号](./docs/auth-delivery.md#首管与账号维护)。
 在[管理端](http://localhost:5174)创建并上架智能体后，用成员账号登录[体验页](http://localhost:5173)开始对话。
