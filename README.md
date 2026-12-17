@@ -47,7 +47,7 @@ Kit Context 由 `@openagentkit/sdk/providers/kit/react` 提供。
 
 ## 架构设计
 
-![OpenAgentKit 核心功能架构](./docs/images/managed-agent-architecture.svg)
+![基于百炼 Managed Agent 的 OpenAgentKit 企业应用架构](./docs/images/managed-agent-architecture.png)
 
 ### 仓库组成
 
