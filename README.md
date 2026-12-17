@@ -13,23 +13,6 @@
 | --- | --- |
 | <img src="./apps/storybook/public/shots/local-demo/09-web-plaza.png" alt="体验页广场" width="100%" /> | <img src="./apps/storybook/public/shots/local-demo/13-tool-approval.png" alt="对话与工具审批" width="100%" /> |
 
-## OpenAgentKit 的三大优势
-
-1. **中心化管控**
-
-   企业通过百炼 Managed Agent 在云端统一维护和升级 Agent。管理员可以在管理端上架 Agent，
-   授权员工使用，无需在每台终端上单独配置。
-
-2. **全自主定制**
-
-   OpenAgentKit 开放全栈源码。企业可以按业务需求定制界面和服务，
-   也可以将对话、工具审批等能力集成到已有产品中。
-
-3. **配套完整**
-
-   企业可以自行部署体验页、管理端和 Kit Server，员工通过 Web 或桌面端使用 Agent。
-   开发团队也可以按需复用对话组件、会话运行时和开发 Skill。
-
 ## 如何接入
 
 ### 提供两条接入路径
