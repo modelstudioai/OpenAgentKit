@@ -7,44 +7,6 @@
 [快速开始](https://modelstudioai.github.io/OpenAgentKit/docs/quickstart/) ·
 [组件预览](https://modelstudioai.github.io/OpenAgentKit/docs/components/)
 
-## 界面预览
-
-![OpenAgentKit 对话页示例，数据分析助手对比各渠道新增用户并生成周报](./docs/images/web-chat.jpg)
-
-## 如何接入
-
-### 提供两条接入路径
-
-| 使用方式 | 交付内容 | 如何开始 |
-| --- | --- | --- |
-| 搭建完整应用 | Agent 终端、管理端、Kit Server 与示例 | 配置服务，导入或创建 Agent，调试并上架，向成员开放使用 |
-| 集成到已有系统 | UI 组件、会话运行时、React hooks 与开发 Skill | 复用完整对话界面，或按需组合组件，通过适配层连接现有百炼后端 |
-
-这两条路径复用同一套会话契约与展示能力。团队可以先运行完整应用验证流程，
-再根据业务需要定制界面或替换后端接入。
-
-### 按需复用组件与会话能力
-
-已有产品可以只引入展示组件，也可以连同会话状态管理一起接入。
-
-| 交付部分 | 主要内容 | 适用任务 |
-| --- | --- | --- |
-| UI 组件 `@openagentpack/kit-chat-ui` | Chat、Message、Sender、Attachments、FileCard、ToolApprovalCard 等 | 组合对话、输入、附件、文件和审批界面；支持将组件及声明依赖复制到业务项目中修改 |
-| 会话运行时 `@openagentkit/sdk` 的功能入口 | 流解析、请求、后端适配、消息状态、重连与会话动作 | 接入既有后端，管理流式数据与会话交互；非 React 应用可直接订阅会话状态 |
-| React hooks `@openagentkit/sdk/<功能>/hooks` | `useChat`、`useSessions`、`useAgentCatalog` 等 | 将连接、消息、发送、停止与审批绑定到 React 页面 |
-| 开发 Skill | `kit-components`、`use-kit-chat`、`kit-chat-provider`、`kit-database`、`kit-keycloak` | 指导 coding agent 组合组件、管理会话、接入对话后端、配置数据库和企业登录。三个对话 Skill 的离线包支持将组件、示例和 Kit SDK 源码复制到业务项目 |
-
-SDK 按功能导入，例如 `@openagentkit/sdk/chat`、`@openagentkit/sdk/chat/hooks`
-与 `@openagentkit/sdk/sessions/hooks`，不提供根聚合入口。
-Kit Context 由 `@openagentkit/sdk/providers/kit/react` 提供。
-
-开发 Skill 在写代码时提供指导；对话输入框里的技能选择用于向云端 Agent 表达使用意图，
-两者分别服务开发过程与业务执行。可直接浏览 [`assets/skills/`](./assets/skills)，
-接入说明见[开发 Skill 文档](./apps/storybook/content/docs/skill/index.mdx)。
-
-组件复制工具、组件交互预览、接口文档和示例共同提供接入参考。项目还提供 Skill 效果评测工具，
-支持通过测试案例、断言、报告与版本差异检查评估技能迭代效果。
-
 ## 架构设计
 
 ![基于百炼 Managed Agent 的 OpenAgentKit 企业应用架构](./docs/images/managed-agent-architecture.png)
@@ -101,6 +63,44 @@ OpenAgentKit/
 
 上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.11.0`，由精确版本与
 `pnpm-lock.yaml` integrity 锁定。
+
+## 界面预览
+
+![OpenAgentKit 对话页示例，数据分析助手对比各渠道新增用户并生成周报](./docs/images/web-chat.jpg)
+
+## 如何接入
+
+### 提供两条接入路径
+
+| 使用方式 | 交付内容 | 如何开始 |
+| --- | --- | --- |
+| 搭建完整应用 | Agent 终端、管理端、Kit Server 与示例 | 配置服务，导入或创建 Agent，调试并上架，向成员开放使用 |
+| 集成到已有系统 | UI 组件、会话运行时、React hooks 与开发 Skill | 复用完整对话界面，或按需组合组件，通过适配层连接现有百炼后端 |
+
+这两条路径复用同一套会话契约与展示能力。团队可以先运行完整应用验证流程，
+再根据业务需要定制界面或替换后端接入。
+
+### 按需复用组件与会话能力
+
+已有产品可以只引入展示组件，也可以连同会话状态管理一起接入。
+
+| 交付部分 | 主要内容 | 适用任务 |
+| --- | --- | --- |
+| UI 组件 `@openagentpack/kit-chat-ui` | Chat、Message、Sender、Attachments、FileCard、ToolApprovalCard 等 | 组合对话、输入、附件、文件和审批界面；支持将组件及声明依赖复制到业务项目中修改 |
+| 会话运行时 `@openagentkit/sdk` 的功能入口 | 流解析、请求、后端适配、消息状态、重连与会话动作 | 接入既有后端，管理流式数据与会话交互；非 React 应用可直接订阅会话状态 |
+| React hooks `@openagentkit/sdk/<功能>/hooks` | `useChat`、`useSessions`、`useAgentCatalog` 等 | 将连接、消息、发送、停止与审批绑定到 React 页面 |
+| 开发 Skill | `kit-components`、`use-kit-chat`、`kit-chat-provider`、`kit-database`、`kit-keycloak` | 指导 coding agent 组合组件、管理会话、接入对话后端、配置数据库和企业登录。三个对话 Skill 的离线包支持将组件、示例和 Kit SDK 源码复制到业务项目 |
+
+SDK 按功能导入，例如 `@openagentkit/sdk/chat`、`@openagentkit/sdk/chat/hooks`
+与 `@openagentkit/sdk/sessions/hooks`，不提供根聚合入口。
+Kit Context 由 `@openagentkit/sdk/providers/kit/react` 提供。
+
+开发 Skill 在写代码时提供指导；对话输入框里的技能选择用于向云端 Agent 表达使用意图，
+两者分别服务开发过程与业务执行。可直接浏览 [`assets/skills/`](./assets/skills)，
+接入说明见[开发 Skill 文档](./apps/storybook/content/docs/skill/index.mdx)。
+
+组件复制工具、组件交互预览、接口文档和示例共同提供接入参考。项目还提供 Skill 效果评测工具，
+支持通过测试案例、断言、报告与版本差异检查评估技能迭代效果。
 
 ## 快速开始
 
