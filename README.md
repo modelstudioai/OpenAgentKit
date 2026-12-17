@@ -149,12 +149,6 @@ OpenAgentKit 通过 Keycloak 接入企业账号。macOS 和 Linux 下，按默�
 `KIT_GATEWAY=mock` 使用本地模拟数据；连接真实 Provider 时，确认发布会创建远端资源。
 测试与验收命令见 [`docs/validation.md`](./docs/validation.md)。
 
-## 安全
-
-- Provider 凭据（`BAILIAN_API_KEY`、vault credential 等）只存在于服务端，不下发浏览器、不写入仓库或日志。
-- `apply` / `destroy` / `publish` / 上下架等破坏性操作必须经过 plan 与显式确认，不能代替用户补确认。
-- 发现安全问题请不要公开提交 issue；请通过 GitHub Security Advisory 或维护者私下联系。
-
 ## 参与开发
 
 先读 [`AGENTS.md`](./AGENTS.md)：它定义了冲突时的权威顺序、必须停下来记录阻塞的红线、
