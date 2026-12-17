@@ -99,6 +99,7 @@ node apps/server/dist/bin.js
 | `KIT_DB_DRIVER` | `sqlite` | 可选 `sqlite`、`mysql` 或 `postgres`（别名 `pg`） |
 | `KIT_AGENT_ACCESS_MODE` | `enforced` | 员工智能体鉴权。已有部署可用 `prepare` 保留准备期访问并配置授权，切到 `enforced` 后按名单生效 |
 | `KIT_DATABASE_URL` | 空 | 使用 MySQL 或 PostgreSQL 时填写所选数据库的连接地址 |
+| `KIT_MONGODB_URL` | `mongodb://127.0.0.1:27017/kit` | 消息正文存储的单连接串，须包含数据库名；设为 `off` 关闭。可明确识别的未编码凭据由连接层处理，整条连接串加引号 |
 | `KIT_CORS_ORIGINS` | 本地开发来源 | 跨域白名单，支持 `http://127.0.0.1:*` loopback 通配 |
 | `KIT_PUBLIC_BASE_URL` | 空 | 跨域部署时覆盖前端 `apiBaseUrl`，不是百炼回调地址 |
 | `KIT_EVAL_WORKSPACES` | 空 | 管理端评测浏览的 workspace 根目录，逗号分隔 |
@@ -311,6 +312,10 @@ KIT_DATABASE_URL=postgresql://kit_user:password@127.0.0.1:5432/kit
 
 用户名和密码含 URL 保留字符时需要百分号编码。两种外部连接均可追加 `?ssl=true` 开启 TLS 并校验服务端证书。
 每个服务实例使用所选库中自己的数据。
+
+### MongoDB 消息正文连接
+
+只填写 `KIT_MONGODB_URL`，无需独立的用户名或密码配置项。已有已编码 URI 原样兼容；可明确识别的密码特殊字符在连接层自动处理。完整连接串加引号，避免 `.env` 将 `#` 后的内容截断。副本集、认证库示例与歧义字符限制见[配置文件说明](../../docs/configuration.md#mongodb-单连接串)。
 
 ### 维护表结构
 

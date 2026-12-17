@@ -316,9 +316,7 @@ const DEFAULT_MONGODB_URL = "mongodb://127.0.0.1:27017/kit";
 function mongoDatabaseName(url: string): string | undefined {
 	const protocol = /^(mongodb(?:\+srv)?):\/\//i.exec(url);
 	if (!protocol) return undefined;
-	let rest = url.slice(protocol[0].length);
-	const at = rest.lastIndexOf("@");
-	if (at >= 0) rest = rest.slice(at + 1);
+	const rest = url.slice(protocol[0].length);
 	const slash = rest.indexOf("/");
 	if (slash < 0) return undefined;
 	const name = (rest.slice(slash + 1).split("?")[0] ?? "").split("#")[0] ?? "";
@@ -472,5 +470,5 @@ export function redactSecrets(input: string): string {
 		.replace(/(api[_-]?key["']?\s*[:=]\s*["']?)[A-Za-z0-9._-]{8,}/gi, "$1***")
 		.replace(/whsec_[A-Za-z0-9+/=_-]{8,}/g, "whsec_***")
 		.replace(/LTAI[A-Za-z0-9]{8,}/g, "LTAI***")
-		.replace(/(mongodb(?:\+srv)?:\/\/)([^/\s:@]+):([^@\s]+)@/gi, "$1$2:***@");
+		.replace(/(mongodb(?:\+srv)?:\/\/)([^:\s]+):([^\r\n]*)@/gi, "$1$2:***@");
 }
