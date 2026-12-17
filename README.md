@@ -9,9 +9,9 @@
 
 ## 介绍视频
 
-[![观看 OpenAgentKit 介绍视频（1 分 03 秒）](./docs/images/openagentkit-intro.jpg)](https://modelstudioai.github.io/OpenAgentKit/videos/openagentkit-intro.mp4)
+https://github.com/user-attachments/assets/e386912f-dcf8-4394-a234-e6008474236c
 
-[▶ 在线播放（1:03）](https://modelstudioai.github.io/OpenAgentKit/videos/openagentkit-intro.mp4) · [下载 MP4（8.5 MB）](./apps/storybook/public/videos/openagentkit-intro.mp4?raw=1)
+[下载 MP4（1:03 · 8.5 MB）](./apps/storybook/public/videos/openagentkit-intro.mp4?raw=1)
 
 ## 架构设计
 
