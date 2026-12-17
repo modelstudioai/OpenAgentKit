@@ -93,27 +93,6 @@ Kit Context 由 `@openagentkit/sdk/providers/kit/react` 提供。
 
 ![OpenAgentKit 核心功能架构](./docs/images/managed-agent-architecture.svg)
 
-### 用稳定的契约连接界面与后端
-
-前端数据接入按四层组织，各层都有独立入口：
-
-| 层次 | 处理什么 | 对开发者的作用 |
-| --- | --- | --- |
-| Stream | 将字节流解码、切分为原始 SSE 帧 | 复用流读取与取消能力 |
-| Request | HTTP 请求、身份头、响应与错误 | 统一应用的请求方式 |
-| Provider | 将后端接口和事件接入会话合同，提供事件到消息的转换规则 | 连接默认 Kit Server 或自建百炼后端 |
-| Chat | 持有事件快照与消息状态，编排重连、发送、停止和审批 | 通过 Controller 或 `useChat` 驱动页面 |
-
-上游 `@openagentpack/sdk` 负责百炼 API 接入与事件规范化；本仓库的 `@openagentkit/sdk`
-复用上游的 `SessionEvent` 契约，将事件快照转为可展示的消息、工具状态和文件信息。
-历史与实时流进入同一条处理链路，同一事件的后续快照会更新对应展示，UI 使用稳定的消息分片标识。
-
-采用 Kit Server 时可复用仓库的 Provider 接入；已有后端时，可以实现 `ChatProvider`，
-也可以使用 `@openagentkit/sdk/providers/bailian` 的 `createBailianChatProvider`
-接入自建后端转发的百炼原始 SSE，Provider 凭据仍保留在服务端。
-业务方可保留自己的身份、会话目录与文件接口。完整会话接入需要明确的订阅就绪、历史恢复、发送、
-中断和审批，详见[架构](./docs/architecture.md)与[协议](./docs/protocol.md)。
-
 ### 仓库组成
 
 | 层 | 包 | 职责 |
