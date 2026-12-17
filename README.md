@@ -1,32 +1,42 @@
 # OpenAgentKit
 
-**OpenAgentKit 是面向百炼 Managed Agent 的应用开发与交付套件。**
-它提供可自托管的体验页、管理端和服务端，也提供可按需复用的对话组件、会话运行时、React hooks
-与开发 Skill，帮助团队把云端 Agent 接到实际产品中。
+**OpenAgentKit 是百炼提供的全栈解决方案套件，帮助企业搭建自有 Agent 应用。**
 
 [![Deploy docs](https://github.com/modelstudioai/OpenAgentKit/actions/workflows/docs.yml/badge.svg)](https://github.com/modelstudioai/OpenAgentKit/actions/workflows/docs.yml)
 [在线文档](https://modelstudioai.github.io/OpenAgentKit/) ·
 [快速开始](https://modelstudioai.github.io/OpenAgentKit/docs/quickstart/) ·
 [组件预览](https://modelstudioai.github.io/OpenAgentKit/docs/components/)
 
-团队可以直接搭建自己的 Agent 应用，也可以在已有业务系统中逐步引入所需能力，适用于团队助手门户、
-业务工作台中的智能助手，以及需要展示工具执行、人工审批和文件交付的对话场景。
+## 界面预览
 
-## 背景
+| Agent 终端 | 对话、执行过程与工具审批 |
+| --- | --- |
+| <img src="./apps/storybook/public/shots/local-demo/09-web-plaza.png" alt="体验页广场" width="100%" /> | <img src="./apps/storybook/public/shots/local-demo/13-tool-approval.png" alt="对话与工具审批" width="100%" /> |
 
-一个能在云端运行的 Agent，要真正进入业务，还需要一套让用户发现、使用和持续管理它的产品界面。
+## OpenAgentKit 的三大优势
 
-例如，团队已经在百炼配置好了一个报告助手，希望成员登录后就能上传资料、查看生成过程、确认工具操作，
-再下载报告。开发者需要衔接的环节包括：流式消息与历史会话、附件与文件结果、工具审批、
-多 Agent 协作展示，以及账号、用量和部署。它们共同决定了 Agent 能否成为日常可用的业务工具。
+1. **中心化管控**
 
-## 做了什么
+   企业通过百炼 Managed Agent 在云端统一维护和升级 Agent。管理员可以在管理端上架 Agent，
+   授权员工使用，无需在每台终端上单独配置。
+
+2. **全自主定制**
+
+   OpenAgentKit 开放全栈源码。企业可以按业务需求定制界面和服务，
+   也可以将对话、工具审批等能力集成到已有产品中。
+
+3. **配套完整**
+
+   企业可以自行部署体验页、管理端和 Kit Server，员工通过 Web 或桌面端使用 Agent。
+   开发团队也可以按需复用对话组件、会话运行时和开发 Skill。
+
+## 如何接入
 
 ### 提供两条接入路径
 
 | 使用方式 | 交付内容 | 如何开始 |
 | --- | --- | --- |
-| 搭建完整应用 | 体验页、管理端、Kit Server 与示例 | 配置服务，导入或创建 Agent，调试并上架，向成员开放使用 |
+| 搭建完整应用 | Agent 终端、管理端、Kit Server 与示例 | 配置服务，导入或创建 Agent，调试并上架，向成员开放使用 |
 | 集成到已有系统 | UI 组件、会话运行时、React hooks 与开发 Skill | 复用完整对话界面，或按需组合组件，通过适配层连接现有百炼后端 |
 
 这两条路径复用同一套会话契约与展示能力。团队可以先运行完整应用验证流程，
@@ -78,12 +88,6 @@ Kit Context 由 `@openagentkit/sdk/providers/kit/react` 提供。
 
 组件复制工具、组件交互预览、接口文档和示例共同提供接入参考。项目还提供 Skill 效果评测工具，
 支持通过测试案例、断言、报告与版本差异检查评估技能迭代效果。
-
-## 界面预览
-
-| 体验页广场 | 对话、执行过程与工具审批 |
-| --- | --- |
-| <img src="./apps/storybook/public/shots/local-demo/09-web-plaza.png" alt="体验页广场" width="100%" /> | <img src="./apps/storybook/public/shots/local-demo/13-tool-approval.png" alt="对话与工具审批" width="100%" /> |
 
 ## 架构设计
 
