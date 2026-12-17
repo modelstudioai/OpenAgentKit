@@ -142,13 +142,13 @@
 | `sessions.threads.events` | `GET /api/kit/sessions/:sessionId/threads/:threadId/events` | 子 Agent 完整快照事件分页，最新在前；`?limit=&page_token=`；仅接受 `sthr_*`，与 Session 一起交给 Provider 校验 | ✅ |
 | `sessions.stream` | `GET /api/kit/sessions/:sessionId/stream` | 协议 3.0 实时 SSE，`?after=` 续传实时变更，失效后通过 `sessions.events.list` 加载历史 | ✅ |
 | `sessions.tool-approvals.list` | `GET /api/kit/sessions/:sessionId/tool-approvals` | 当前 requires_action、批次、待办调用与请求详情；归属检查，历史请求不自动激活 | ✅ |
-| `sessions.tool-approvals.respond` | `POST /api/kit/sessions/:sessionId/tool-approvals` | `{ batch_id, call_id, result: allow/deny, deny_message? }`；单项决策，原因最多 200 字符；会话仅可读时返回 403，过期或重复返回 409。本地成员 allow 还检查该轮开始月的限额，deny 不受额度阻止；执行结果由 Provider 事件确认 | ✅ |
+| `sessions.tool-approvals.respond` | `POST /api/kit/sessions/:sessionId/tool-approvals` | `{ batch_id, call_id, result: allow/deny, deny_message? }`。单项决策，原因最多 200 字符。会话仅可读时返回 403，过期或重复返回 409。本地成员 allow 还须通过 Session 限额检查，切换后 Token 检查当前周期，时长沿用原轮受理周期。deny 不受额度阻止。执行结果由 Provider 事件确认 | ✅ |
 | `files.upload` | `POST /api/kit/files` | multipart（字段名 `file`）上传附件 → `{ file_id, filename, size }`；记录当前 subjectId，只有本人可挂载；黑名单扩展名（`.mjs`，实测 provider 415 拒绝）返回 400 `invalid_request`；超过 `KIT_UPLOAD_MAX_BYTES`（默认 20 MiB）返回 413 | ✅ |
 | `files.status` | `GET /api/kit/files/:fileId` | 本人上传附件的安全扫描状态 → `{ file_id, status, available }`（`checking → available`，实测 15~20s）；越权 / 非本人上传 404。客户端在上传后轮询到 `available` 再发送，服务端发送前的扫描闸门保留为兜底 | ✅ |
 | `files.download` | `GET /api/kit/files/:fileId/download` | 鉴权代理下载：本人上传文件可直接下载；Artifact 须带 `?session_id=`，验证本人 Session 的 Provider 事件历史确有该文件，或它出现在该会话的 Files 产物清单（`scope_id=sessionId`）中；越权 / 无归属证据 404，屏蔽预签名 URL。Provider 下载返回 401 时映射为 502 `provider_error` | ✅ |
 | `plaza.get` | `GET /api/kit/plaza` | 广场视图：已上架条目 + 每条目 `stats{mine,turns_30d,last_used_at}` + 顶层 `featured[]`/`popular[]`/`categories[]`；`?category=&q=` 过滤；popular 无用量数据时回退 ordering | ✅ |
 | `quota.get` | `GET /api/kit/quota` | 旧身份的兼容月度 Credits 口径；当前成员返回 Turn 运营计数，Credits 限额为不限量，应使用 `usageLimits.get` 查询有效限额；`?days=`（1..400，缺省 30）指定 `daily` 逐日 Turns 窗口（年维度热力一次查询近 53 周） | ✅ |
-| `usageLimits.get` | `GET /api/kit/usage-limits` | 当前本地成员 `{data: MemberUsageLimitView}`（含 `daily` 逐日增量供每日用量热力及 `day_state` 今日限额状态；`?days=`（1..400，缺省 30）指定 daily 窗口长度，含今天 UTC 零值补全）；受保护接口要求有效成员身份，失败不得解释为非成员；禁止缓存 | ✅ |
+| `usageLimits.get` | `GET /api/kit/usage-limits` | 当前本地成员 `{data: MemberUsageLimitView}`，含计量口径、月度状态、`day_state` 今日状态与 `daily` 逐日用量。`?days=`（1..400，缺省 30）仅指定含今天的逐日窗口长度。要求有效成员身份，查询失败不得解释为非成员。禁止缓存 | ✅ |
 | `quota.requests.create` | `POST /api/kit/quota/requests` | 提交提额申请 `{requested_credits, reason?}`；已有 pending 时 409 `request_pending` | ✅ |
 | `quota.requests.list` | `GET /api/kit/quota/requests` | 我的申请历史 | ✅ |
 
@@ -449,7 +449,7 @@ Console「智能体管理」列表在操作栏显示「查看详情」「编辑�
 
 软删释放身份（迁移 `037`）。`slug` 的唯一约束与展示名冲突检查都排除已删行，
 删除后可新建同 slug 或同名条目。模版限额和逐日账按稳定的 `catalog_entry_id` 计量，
-旧账迁移规则见[协议](./protocol.md#session-月度限额)。
+旧账迁移规则见[协议](./protocol.md#session-日度与月度限额)。
 员工端会话分组按会话绑定的条目 ID 展示仍有读取权限的未软删条目，包含已下架的条目。
 有读取权的已软删条目会话和空绑定的本人旧会话通过会话列表、搜索与「最近」回看。
 同 slug 重建后按新条目独立分组和授权。
@@ -516,7 +516,7 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
 | `admin.members.sessions` | `GET /api/admin/members/:memberId/sessions` | 成员会话累计用量明细，含已删除快照；可选 `agent_slug`、`catalog_entry_id`、`cursor`、`limit`，limit 默认 20、最多 100；返回 `{data,next_cursor?}`；汇总不受明细分页大小限制 | ✅ |
 | `admin.usage.templates` | `GET /api/admin/usage/templates` | 以模版为主键聚合体验会话用量：只统计从该模版上架条目发起的会话（跨成员、含已删除）；模版全量返回（含已软删模版，行带 `deleted` 标记），0 会话也出现，行含 `remote_agent_id`（模版绑定智能体，控制台用它按 agent_id 过滤模型/工具用量明细）；与成员用量的 `agent_slug` 明细同口径；`?search=` 过滤模版名/智能体名/模版 ID。读取即登记新会话并按成员后台补采，返回当前缓存；管理员可读 | ✅ |
 | `admin.usage.templateSessions` | `GET /api/admin/usage/templates/:templateId/sessions` | 模版会话用量明细（跨成员、含已删除快照）；`?cursor=&limit=`，limit 默认 20、最多 100；行附带成员 `member_display_name`/`member_username`；返回 `{data,next_cursor?}`；模版不存在 404 | ✅ |
-| `admin.usage.templateTrend` | `GET /api/admin/usage/templates/daily-trend` | 模版用量逐日趋势（管理端「使用趋势」柱状图）：来自限额账本条目逐日账 `kit_usage_limit_agent_days`，`tokens`=输入+输出 Token 增量、`active_seconds`=执行时长增量，按采集确认日（UTC 日键）归属，自模版限额账本启用起记录、不含更早历史；`?template_id=&days=`，`days` 仅支持 7/14/28（缺省 7），`template_id` 缺省为全部模版条目求和（非模版条目不计入；同一条目被多模版引用时随各模版重复计入，与「全部=各模版求和」一致）；区间零值补全到今天，返回 `{data:{days,from_day,to_day,since_day,data:[{day,tokens,active_seconds}]}}`（`since_day` 为逐日账最早记录日，无记录为 null）；模版不存在 404，管理员可读 | ✅ |
+| `admin.usage.templateTrend` | `GET /api/admin/usage/templates/daily-trend` | 管理员查询模版限额逐日账 `kit_usage_limit_agent_days`，自启用起记录。`?template_id=&days=` 的 `days` 仅支持 7/14/28（缺省 7），省略 `template_id` 时对各模版求和，同一条目被多模版引用时按各模版重复计入，排除非模版条目。返回 `{data:{days,from_day,to_day,since_day,accounting_version?,time_zone?,cutover_at?,data:[{day,tokens,tokens_status?,active_seconds}]}}`，逐日补齐至今天，`since_day` 为逐日账最早记录日，无记录为 null。计量口径同 Session 限额。模版不存在返回 404 | ✅ |
 | `admin.usage.templateLimit.get` / `.put` / `.delete` | `GET` · `PUT` · `DELETE /api/admin/usage/templates/:templateId/usage-limit` | 模版限额（月度与日度，同成员限额口径，主体为该模版上架条目下全部成员合计）；PUT body 为 `UsageLimitConfig`（月度与日度两组字段，未设置覆盖时不限量）；超限发送返回 403 `quota_exceeded`；模版不存在 404 | ✅ |
 | `admin.usage.summary` | `GET /api/admin/usage/summary` | Provider 侧用量汇总（app-control usage.summary，对应上游 `POST /v1/agentstudio/usage/summary`）：维度由参数决定——传 `session_id` 为 `dimension:"session"`（按会话自身窗口，不传 `time_range`/`granularity`；本地账本已标记删除的会话直接返回零值空汇总、不查询 Provider），传 `agent_id` 为 `dimension:"agent"`，都不传为模版口径：服务端枚举全部模版（含已软删模版）绑定的 `remote_agent_id`（去重），逐个以 `dimension:"agent"` 查询并合并为各模版求和，未绑定模版的智能体不计入，无模版绑定时返回零值汇总；单个智能体查询失败不打挂整个请求，返回已成功部分的合并并在 `data.coverage` 标注 `{complete:false, missing_agent_ids}`（缺省即完整）；`?start_time=&end_time=`（毫秒，缺省最近 7 天）在服务端转成 UTC+8 偏移的 RFC 3339 字符串；返回 `{data:{query_range,data_updated_at,usage:{total,models,tools}}}`，指标统一为 `{value,unit}`（未知为 `null`、已知零值为 `0`；跨智能体合并时任一来源未知即未知，`cache_hit_ratio` 按合并后的 cache_read/input 重算，模型明细按 `model_name` 分组求和、工具明细按 `source`+`tool_name` 分组求和）；模型/工具明细同一次响应返回，无分页、无服务端名称筛选，单次明细合计上限 10 万条；管理员可读 | ✅ |
 | `admin.usage.trend` | `GET /api/admin/usage/trend` | 用量分桶趋势：传 `agent_id` 为 `dimension:"agent"`；都不传为模版口径：服务端枚举全部模版（含已软删模版）绑定的 `remote_agent_id`（去重），逐个以 `dimension:"agent"` 查询并按时间桶合并为各模版求和，未绑定模版的智能体不计入，无模版绑定时返回空点（Provider 侧，对应上游 `POST /v1/agentstudio/usage/trend`；单个智能体查询失败不打挂整个请求，返回已成功部分的合并并在 `data.coverage` 标注 `{complete:false, missing_agent_ids}`，缺省即完整；服务端分页游标缺失仍整体拒绝）；`?start_time=&end_time=`（毫秒，缺省最近 7 天）服务端转 UTC+8 RFC 3339；粒度由 `?granularity=` 参数决定（`hour`/`day`/`month`，缺省 `day`；UTC+8 对齐，上游不支持 session 维度）；无数据的时间桶省略而非补零，合并后按 `start_time` 升序；服务端以 `page_size=100` 逐 agent 聚合全部分页后返回 `{data:{query_range,data_updated_at,granularity,points:[{start_time,end_time,usage:{total,models,tools}}],has_more,next_page_token}}`（`has_more` 恒为 `false`；`page_token` 15 分钟过期（上游 410）时清空聚合从第一页整轮重查一次）；管理员可读 | ✅ |
@@ -606,15 +606,16 @@ Console「系统 → 成员管理 → 用户组管理」提供用户组搜索和
 - 统计只关联本地目录中真实存在的成员与 experience 会话，不包含匿名、外部 JWT、管理员
   调试会话。刷新默认 60 秒 TTL，新建的待采集会话可提前触发刷新；同一成员合并任务，最多
   4 个有效采集任务。单个详情等待 15 秒后标记失败并忽略迟到结果；SDK 未提供详情取消信号，
-  不保证超时底层 HTTP 已终止。历史记录分批遍历全部会话。此累计统计与月度限额的独立
-  基线和增量账本不可混用。
+  不保证超时底层 HTTP 已终止。历史记录分批遍历全部会话。此累计统计独立于 Session
+  日度与月度限额，不能用前后两次累计值之差推算今日 Token。
 - 成员删除路径的失败返回 `409 conflict`，`retryable=true`，错误详情含
   `stage: stop | capture | delete | finalize`、`execution_stopped`、`deletion_uncertain`。
   停止或保存失败不发送 DELETE；远端删除结果不明时保留快照与写入保护，用户重新生成计划并
   显式确认重试后核实。网络错误后 GET 仍存在不代表 DELETE 被拒；重试采集和重启不能
   丢失此前的删除阶段。发出中断后的保护也不能因 idle 加后续采集失败而解除。
   远端会话仍存在时，输入和输出 token 必须有效并成功落库。上游未提供缓存或时长指标时
-  可保存部分快照并明确标记。会话详情明确返回 404 时保留归属、已有数值及采集时间，缺失的用量保持未知。
+  可保存部分快照并明确标记。切换后还须在删除前补采已受理会话的模型调用，Token 无法确认时
+  返回 `stage=capture`。会话详情明确返回 404 时保留归属、已有数值及采集时间，缺失的用量保持未知。
   完整时序见 `docs/protocol.md`。
 
 ### Session 限额（月度与日度）
@@ -624,24 +625,30 @@ Console「系统 → 成员管理 → 用户组管理」提供用户组搜索和
 | `admin.usageLimits.policy.get` / `.put` | `GET /api/admin/usage-limits/policy` · `PUT /api/admin/usage-limits/policy` | 默认配置；PUT `{monthly_tokens,monthly_active_seconds,daily_tokens?,daily_active_seconds?}`（日度缺省不限量，未设置时跟随月度上限约束与展示），返回 `{data:{limits,updated_at?,updated_by?}}`；日度上限不得高于月度上限（Token 与执行时长分别校验，违反 400） | ✅ |
 | `admin.members.usageLimit.get` / `.put` / `.delete` | `GET /api/admin/members/:memberId/usage-limit` · `PUT /api/admin/members/:memberId/usage-limit` · `DELETE /api/admin/members/:memberId/usage-limit` | 获取、完整覆盖个人配置（月度与日度整体提交）、恢复默认；PUT 同默认配置 body（含日度跟随月度与「日 ≤ 月」校验，模版限额同规则）；均返回 `{data: MemberUsageLimitView}`，不存在成员 404 | ✅ |
 
-- Token 上限为非负安全整数，时长为非负有限秒数；月度字段均必传，日度字段缺省 `null`（跟随月度上限约束与展示，不做日度拦截），`0` 禁止新增消耗，日度不得高于月度（校验拒绝）。日度按 UTC 日键记账（增量归采集确认日），条目日账与成员逐日账同事务双写；任一启用周期、任一指标达限即拦截后续发送。
-  默认均不限量；覆盖配置整体替换默认，恢复默认后重新继承。管理端限额读写需要管理员身份。
-  限额写入不记操作日志，所有响应禁止缓存。页面设置和恢复默认均展示差异后由用户确认。
+- Token 上限为非负安全整数，时长为非负有限秒数。月度字段均必传，日度字段缺省 `null`
+  （跟随月度上限约束与展示，不做日度拦截），`0` 禁止新增消耗，日度不得高于月度。
+  默认均不限量。个人覆盖配置整体替换默认，恢复默认后重新继承。管理端限额读写需要管理员身份。
+  默认、个人和模版限额变更均写入审计。所有响应禁止缓存。
+  页面设置和恢复默认均展示差异后由用户确认。
 - `MemberUsageLimitView` 含 `member_id/month/reset_at/limits/override`、`tokens/active_seconds`、
   `day_state`（今日限额状态 `{day,reset_at,tokens,active_seconds}`）、`accounting_started_at/refreshed_at?` 与 `daily`。
-  指标为 `{limit,used,remaining,status}`，状态是
-  `ok | exceeded | unavailable`；未知用量及剩余为 null。远端仍存在的会话须按当前采集判断准入；
-  已确认消失的会话按本地最后一次有效计量入账，保留既有月份未知标记。
-  `daily` 为近 30 天（含今天，UTC 日键升序、零值补全）逐日 `{day,tokens,active_seconds}` 增量，
-  与月账同事务双写、归因到采集确认日，跨天会话有滞后，仅供展示不参与限额判定。
-  启用逐日账前的历史增量由一次性迁移按当月每日调用次数占比分摊（当日真实 Token 无法还原，
-  属估算），每日总和与当月月账一致；无调用记录的月份保持空缺，之后新增量实时逐日记。
-- 范围是本地成员所有 experience 会话，不受 Agent 筛选或页面分页影响。Token 是输入加输出，
-  时长为 `active_seconds`；缓存与 `duration_seconds` 不参与限额。任一启用指标 `used >= limit`
-  时拒绝后续发送和允许工具执行；拒绝审批、中断与确认删除仍可执行。
-- 首次成功采集建基线，不回填启用前历史；UTC 月增量按 Kit 受理轮次的开始月归属，月初重置。
-  跨月一轮归开始月。Provider 延迟上报可能归到下一次受理月，不保证按实际发生时间精确切月。
-  已运行一轮可超过上限，系统不会自动中断；协议中的不确定发送保护与未知指标规则仍适用。
+  成员和模版的日、月指标均为 `{limit,used,remaining,status}`，状态是
+  `ok | exceeded | unavailable`。未知用量及剩余均为 null。卡片与准入检查使用相应周期状态，
+  不从所选 `daily` 窗口推算。成员范围为本人所有 experience 会话，不受 Agent 筛选或分页影响。
+- 成员和模版限额视图、模版限额逐日趋势共享可选的 `accounting_version`、`time_zone`、
+  `cutover_at`。旧服务缺少口径字段时按 `legacy`、`UTC` 解释。`cutover_at` 是切换的绝对时间，
+  与成员首次计量时间 `accounting_started_at`、采集时间 `refreshed_at` 含义不同。切换后为
+  `event_v1`、`Asia/Shanghai`，日、月分别于北京时间零点和每月 1 日零点重置。以对应的
+  `reset_at` 为准。切换月保留原月账期初值，旧日账及其历史估算不重算。
+- 成员 `daily` 与模版趋势的逐日记录为 `{day,tokens,tokens_status?,active_seconds}`，
+  日键升序，补齐到今天。切换后 `tokens_status` 为 `legacy`（历史 UTC 日账）、`complete`
+  （无已知缺口）或 `incomplete`（仅含已确认小计，即使为 0 也不能断言当天没有消耗）。
+  缺口影响的日、月 Token 指标为 `unavailable`。省略逐日状态时按计量口径和切换时间解释日键。
+- 新口径按模型调用结束时间归集输入与输出 Token，按 Kit 受理轮次的时间归集
+  `active_seconds` 增量，均取北京时间日、月。缓存 Token 不另加，`duration_seconds` 不参与。
+  任一启用指标 `used >= limit` 时拒绝新消息和工具审批中的 `allow` 请求。已运行一轮可超过上限，
+  拒绝审批、中断与确认删除仍可执行。缺口处理与错误详情见[协议](./protocol.md#session-日度与月度限额)。
+  管理端 Provider 用量汇总和分桶趋势继续按上游接口的时间范围查询。
 
 ### 评测浏览（只读）
 
@@ -654,7 +661,7 @@ Console「系统 → 成员管理 → 用户组管理」提供用户组搜索和
 ### Credits 配额与提额审批（兼容 API）
 
 以下服务端接口保留兼容；管理员端「用量」展示 Session 用量及 Token/执行时长限额，不提供
-Credits 政策、审批、override 或加油包操作。本地成员使用新月度限额，不受这些 Credits 配置
+Credits 政策、审批、override 或加油包操作。本地成员使用 Session 日度与月度限额，不受这些 Credits 配置
 控制。匿名/JWT 的 Credits 记录沿用历史口径。
 
 | op | 方法与路径 | 说明 | 状态 |

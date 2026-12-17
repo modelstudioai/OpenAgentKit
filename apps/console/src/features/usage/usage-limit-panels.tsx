@@ -1,5 +1,5 @@
 import { ReloadOutlined } from "@ant-design/icons";
-import type { UsageLimitDayState, UsageLimitMetricState } from "@openagentkit/sdk/protocol";
+import type { TemplateUsageLimitView, UsageLimitMetricState } from "@openagentkit/sdk/protocol";
 import { Button, Popover, Progress, Result, Tag, Tooltip } from "antd";
 import type { TFunction } from "i18next";
 import { useMemo, useState } from "react";
@@ -22,8 +22,15 @@ export function useUsageLimitAccess() {
 	return { client, identity, canWrite: Boolean(identity.data) };
 }
 
-function timeText(value: string | undefined, t: TFunction<"usage">) {
-	return value ? new Date(value).toLocaleString("zh-CN", { timeZone: "UTC", hour12: false }) : t("panels.notUpdated");
+function timeText(value: string | undefined, t: TFunction<"usage">, timeZone: string = "UTC") {
+	return value ? new Date(value).toLocaleString("zh-CN", { timeZone, hourCycle: "h23" }) : t("panels.notUpdated");
+}
+
+function usagePeriod(view: MemberUsageLimitView | TemplateUsageLimitView, t: TFunction<"usage">) {
+	const zone = view.time_zone ?? (view.accounting_version === "event_v1" ? "Asia/Shanghai" : "UTC");
+	const label = zone === "UTC" ? "UTC" : t("limits.beijing");
+	const cutover = view.cutover_at && timeText(view.cutover_at, t, "Asia/Shanghai");
+	return { zone, label, note: cutover ? t("limits.cutover", { time: cutover }) : "" };
 }
 
 function LoadError({ error, onRetry }: { error: string; onRetry: () => void }) {
@@ -161,16 +168,11 @@ function PeriodUsageStatus({
 }: {
 	period: LimitPeriod;
 	onChange: (period: LimitPeriod) => void;
-	view: {
-		month: string;
-		reset_at: string;
-		tokens: UsageLimitMetricState;
-		active_seconds: UsageLimitMetricState;
-		day_state: UsageLimitDayState;
-	};
+	view: TemplateUsageLimitView;
 	scopeLabel: string;
 }) {
 	const { t } = useTranslation("usage");
+	const { zone, label, note } = usagePeriod(view, t);
 	const active =
 		period === "month"
 			? { key: view.month, resetAt: view.reset_at, tokens: view.tokens, seconds: view.active_seconds }
@@ -188,11 +190,13 @@ function PeriodUsageStatus({
 						key: active.key,
 						period: period === "month" ? t("period.monthShort") : t("period.dayShort"),
 						scope: scopeLabel,
-						reset: timeText(active.resetAt, t),
+						zone: label,
+						reset: timeText(active.resetAt, t, zone),
 					})}
 				</p>
 				<LimitPeriodTabs period={period} onChange={onChange} />
 			</div>
+			{note && <p className={styles.metaText}>{note}</p>}
 			<div className={styles.balanceColumns}>
 				<MetricBalance
 					title={period === "month" ? t("periodStatus.tokensMonth") : t("periodStatus.tokensDay")}
@@ -333,6 +337,7 @@ function LimitCardHead({
 /** 当前周期的限额进度区：两行进度 + 元信息（周期/重置/计量/更新 + 规则说明弹层）+ 超限警示。 */
 function LimitOverview({ current, period }: { current: MemberUsageLimitView; period: LimitPeriod }) {
 	const { t } = useTranslation("usage");
+	const { zone, label, note } = usagePeriod(current, t);
 	const active =
 		period === "month"
 			? { key: current.month, resetAt: current.reset_at, tokens: current.tokens, seconds: current.active_seconds }
@@ -375,9 +380,10 @@ function LimitOverview({ current, period }: { current: MemberUsageLimitView; per
 				{t("limits.rowMeta", {
 					key: active.key,
 					period: period === "month" ? t("period.monthShort") : t("period.dayShort"),
-					reset: timeText(active.resetAt, t),
-					started: timeText(current.accounting_started_at, t),
-					updated: timeText(current.refreshed_at, t),
+					zone: label,
+					reset: timeText(active.resetAt, t, zone),
+					started: timeText(current.accounting_started_at, t, zone),
+					updated: timeText(current.refreshed_at, t, zone),
 				})}
 				<Popover
 					content={<span className={styles.preLine}>{t("limitNotice")}</span>}
@@ -389,6 +395,7 @@ function LimitOverview({ current, period }: { current: MemberUsageLimitView; per
 					</button>
 				</Popover>
 			</p>
+			{note && <p className={styles.metaText}>{note}</p>}
 			{(active.tokens.status !== "ok" || active.seconds.status !== "ok") && (
 				<div role="status" className={styles.limitStatuses}>
 					{active.tokens.status !== "ok" && (

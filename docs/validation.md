@@ -139,6 +139,29 @@ pnpm --filter @openagentpack/kit-server db:render
 pnpm --filter @openagentpack/kit-server exec vitest run tests/database-backends.test.ts tests/database-migrations.test.ts
 ```
 
+### Session 日度与月度限额
+
+- 用固定时钟模拟昨晚结束、今日首次补采的调用。昨天的 13.95M Token 只进入昨天的日账，
+  今日无新调用时不应触发日限额。跨北京时间零点和月界时，分别核对模型调用的结束时间和
+  执行时长的受理时间。升级库和重启要保留全库切换点、历史 UTC 日账及切换月期初值。
+- 用 Mock Gateway 验证 SSE 送达、漏帧、重放和历史分页，包括过滤后空页、游标异常及超时。
+  反复切换 `days=1` 和 `days=371`，检查成员、模版及共享条目只入账一次。缺口未补齐时
+  区分已确认小计和未知状态，启用限额时验证 409、补采恢复、实际达限 403 和删除前保护。
+- 体验页验证旧响应兼容、切换日界、卡片与热力图共用一次查询、跨日和回到前台刷新、
+  刷新失败保留原值及草稿恢复。管理端限额读写与 Provider 用量趋势分开验证。
+
+完成上面的数据库准备后可按改动范围选择以下离线回归。真实 Cloud 的事件可用性、时间字段和
+累计值一致性仍须在显式启用 Live 后单独验证。
+
+```bash
+pnpm --filter @openagentpack/kit-server exec vitest run tests/usage-events.test.ts tests/usage-event-accounting.test.ts tests/usage-limit-routes.test.ts tests/usage-limits.test.ts tests/usage-limit-migration.test.ts
+pnpm --filter @openagentpack/kit-server exec vitest run tests/sdk-session-events.test.ts tests/session-streams.test.ts tests/session-usage-deletion.test.ts
+pnpm --filter web e2e usage-limit-recovery.experience.spec.ts
+pnpm --filter web exec playwright test --config playwright.usage-limits.config.ts
+```
+
+### 验收记录
+
 生成物、lockfile 与构建缓存不计入手写文件规模；生产源码超过 800 行、测试或脚本超过 1000 行时，
 按变化原因评估职责拆分，不机械切文件。规范维护不能通过删去有效合同来缩短入口文件。
 记录真实执行的步骤和环境；取消、跳过或环境失败不计为通过，Mock / 离线结果不能替代 Cloud。

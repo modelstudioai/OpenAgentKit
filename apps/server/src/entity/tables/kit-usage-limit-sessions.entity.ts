@@ -23,4 +23,31 @@ export class KitUsageLimitSessionsEntity {
 
 	@Column("text", { nullable: true })
 	declare captured_at: string | null;
+
+	@Column("text", { nullable: true })
+	declare admission_day: string | null;
+
+	@Column("text", { nullable: true })
+	declare events_from: string | null;
+
+	@Column("text", { nullable: true })
+	declare synced_until: string | null;
+
+	@Column("integer", { default: 0 })
+	declare sync_pending: number;
+
+	@Column("integer", { nullable: true })
+	declare expected_input: number | null;
+
+	@Column("integer", { nullable: true })
+	declare expected_output: number | null;
+
+	@Column("text", { nullable: true })
+	declare gap_from: string | null;
+
+	@Column("text", { nullable: true })
+	declare gap_until: string | null;
+
+	@Column("integer", { default: 0 })
+	declare legacy_gap: number;
 }

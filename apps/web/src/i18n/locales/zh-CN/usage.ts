@@ -63,12 +63,13 @@ export default {
 		unitSeconds: "秒",
 		dayHint: "自 {{start}} 起 · {{reset}} 重置",
 		activityTitle: "每日用量情况",
-		activityLoading: "正在加载每日用量…",
 		refreshing: "刷新中…",
 		refresh: "刷新用量",
 		noteCompute: "Token 按输入与输出之和计算；执行时长不含会话闲置时间。",
-		noteSince:
-			"自 {{start}} 起记录新受理执行的用量增量，按该轮开始所属的计量月归属，不回填历史用量；延迟上报可能归入后续月份。",
+		noteSince: "自 {{start}} 起记录用量，不回填历史用量。每日 08:00 重置，增量记在采集确认日，月度用量归入该轮开始月。",
+		noteEvents: "每天和每月按北京时间零点重置。Token 按每次模型调用的结束时间统计，执行时长按该轮受理时间统计。",
+		noteCutover: "从 {{time}} 起按零点划分日期，此前的数据仍按每日 08:00 起算，不回算历史用量。",
+		mixedMonth: "本月包含 {{time}} 切换前按原规则统计的用量。",
 		noteLimits:
 			"每日与每月额度独立计算；任一启用的指标达到限额后，后续发送会被拒绝。正在执行的一轮不会强制停止，可能超出限额。",
 		noteCollection:
@@ -76,8 +77,9 @@ export default {
 		lastCollected: "最近采集：{{time}}",
 	},
 	heatmap: {
-		range: "统计 {{from}} ~ {{to}}（每日 08:00 起）",
-		aria: "近 12 个月每日用量热力图（{{from}} ~ {{to}}，每日 08:00 起）",
+		range: "统计 {{from}} ~ {{to}}",
+		aria: "近 12 个月每日用量热力图（{{from}} ~ {{to}}）",
+		incomplete: "{{since}} 起 · 用量待确认",
 		tooltip: "{{since}} 起 · {{amount}} {{unit}}",
 		monthSuffix: "月",
 		less: "不活跃",

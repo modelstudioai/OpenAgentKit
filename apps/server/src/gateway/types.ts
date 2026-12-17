@@ -184,7 +184,16 @@ export interface ProviderGateway {
 	fileStatus(fileId: string): Promise<{ available: boolean; status?: string }>;
 	listEvents(
 		sessionId: string,
-		options?: { afterId?: string; pageToken?: string; limit?: number; signal?: AbortSignal },
+		options?: {
+			afterId?: string;
+			pageToken?: string;
+			limit?: number;
+			signal?: AbortSignal;
+			/** 时间窗口左闭右开。类型过滤后可能返回空页，后续页仍按游标读取。 */
+			types?: string[];
+			createdAtGte?: string;
+			createdAtLt?: string;
+		},
 	): Promise<{ events: SessionEvent[]; next_page_token: string | null }>;
 	listThreads(
 		sessionId: string,

@@ -5,6 +5,7 @@ import type { GatewaySessionInfo, ProviderGateway } from "../../../gateway/types
 import type { StoreDatabase } from "../../../store/database.ts";
 import type { EventBufferRegistry } from "../../../utils/event-buffer.ts";
 import type { MemberUsageService } from "../member-usage.ts";
+import type { UsageLimitService } from "../usage/usage-limits.ts";
 import type { SessionHistoryService } from "./session-history.ts";
 import type { SessionIndexService } from "./session-index.ts";
 
@@ -41,6 +42,7 @@ export interface SessionDeletionDeps {
 	buffers: EventBufferRegistry;
 	sessionIndex: SessionIndexService;
 	memberUsage: MemberUsageService;
+	usageLimits: UsageLimitService;
 	db: StoreDatabase;
 	timeoutMs?: number;
 	pollMs?: number;
@@ -67,6 +69,7 @@ function failureMessage(attempt: Attempt) {
 export class SessionDeletionService {
 	private readonly sessionIndex;
 	private readonly memberUsage;
+	private readonly usageLimits;
 	private readonly timeoutMs;
 	private readonly gateway;
 	private readonly history;
@@ -78,6 +81,7 @@ export class SessionDeletionService {
 		const { gateway, buffers, sessionIndex, memberUsage, db } = deps;
 		this.sessionIndex = sessionIndex;
 		this.memberUsage = memberUsage;
+		this.usageLimits = deps.usageLimits;
 		this.gateway = gateway;
 		this.history = deps.history;
 		this.db = db;
@@ -161,6 +165,8 @@ export class SessionDeletionService {
 		if (final === null) return false;
 		if (!(await this.stopped(final, attempt.deadline))) throw new KitError("conflict", "会话状态发生变化");
 		await this.memberUsage.captureFinal(attempt.sessionId, final);
+		// 远端删除后不能再补查模型调用历史，先按本次终态快照封存日用量。
+		await this.usageLimits.captureUsageBeforeDelete(attempt.sessionId, final);
 		// 封存新快照不能覆盖旧请求的不确定性，否则重启会丢失迟到 DELETE / interrupt 的保护。
 		if (!attempt.remoteStarted && !attempt.keepWriteProtection)
 			await this.setDeletionStage(attempt.sessionId, attempt.subjectId, "captured");

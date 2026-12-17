@@ -6962,7 +6962,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 模版用量逐日趋势（限额账本条目逐日账：tokens=输入+输出增量、active_seconds=执行时长增量，按采集确认日归属，自模版限额账本启用起记录、不含更早历史）；template_id 缺省为全部模版条目求和；零值补全到今天（UTC 日键）；模版不存在 404 */
+                /** @description 模版限额账本逐日趋势。旧账保留 UTC 日键。切换后按北京时间统计，Token 归模型调用结束日，执行时长归受理日。tokens_status 为 incomplete 时仅含已确认小计。template_id 缺省为全部模版条目求和，模版不存在返回 404。 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -6970,6 +6970,11 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: {
+                                /** @enum {string} */
+                                accounting_version?: "legacy" | "event_v1";
+                                cutover_at?: string;
+                                /** @enum {string} */
+                                time_zone?: "UTC" | "Asia/Shanghai";
                                 days: number;
                                 from_day: string;
                                 to_day: string;
@@ -6977,6 +6982,8 @@ export interface paths {
                                 data: {
                                     day: string;
                                     tokens: number;
+                                    /** @enum {string} */
+                                    tokens_status?: "legacy" | "complete" | "incomplete";
                                     active_seconds: number;
                                 }[];
                             };
@@ -14316,7 +14323,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 默认成员月度限额 */
+                /** @description 默认成员日度与月度限额 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -14421,7 +14428,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description 默认成员月度限额 */
+                /** @description 默认成员日度与月度限额 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -14531,7 +14538,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 成员生效月度限额与增量计量状态 */
+                /** @description 成员生效日月限额与计量状态。旧账按 UTC 保留，切换后按北京时间统计。 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -14539,6 +14546,11 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: {
+                                /** @enum {string} */
+                                accounting_version?: "legacy" | "event_v1";
+                                cutover_at?: string;
+                                /** @enum {string} */
+                                time_zone?: "UTC" | "Asia/Shanghai";
                                 member_id: string;
                                 month: string;
                                 reset_at: string;
@@ -14595,6 +14607,8 @@ export interface paths {
                                 daily: {
                                     day: string;
                                     tokens: number;
+                                    /** @enum {string} */
+                                    tokens_status?: "legacy" | "complete" | "incomplete";
                                     active_seconds: number;
                                 }[];
                             };
@@ -14686,7 +14700,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description 成员生效月度限额与增量计量状态 */
+                /** @description 成员生效日月限额与计量状态。旧账按 UTC 保留，切换后按北京时间统计。 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -14694,6 +14708,11 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: {
+                                /** @enum {string} */
+                                accounting_version?: "legacy" | "event_v1";
+                                cutover_at?: string;
+                                /** @enum {string} */
+                                time_zone?: "UTC" | "Asia/Shanghai";
                                 member_id: string;
                                 month: string;
                                 reset_at: string;
@@ -14750,6 +14769,8 @@ export interface paths {
                                 daily: {
                                     day: string;
                                     tokens: number;
+                                    /** @enum {string} */
+                                    tokens_status?: "legacy" | "complete" | "incomplete";
                                     active_seconds: number;
                                 }[];
                             };
@@ -14831,7 +14852,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 成员生效月度限额与增量计量状态 */
+                /** @description 成员生效日月限额与计量状态。旧账按 UTC 保留，切换后按北京时间统计。 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -14839,6 +14860,11 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: {
+                                /** @enum {string} */
+                                accounting_version?: "legacy" | "event_v1";
+                                cutover_at?: string;
+                                /** @enum {string} */
+                                time_zone?: "UTC" | "Asia/Shanghai";
                                 member_id: string;
                                 month: string;
                                 reset_at: string;
@@ -14895,6 +14921,8 @@ export interface paths {
                                 daily: {
                                     day: string;
                                     tokens: number;
+                                    /** @enum {string} */
+                                    tokens_status?: "legacy" | "complete" | "incomplete";
                                     active_seconds: number;
                                 }[];
                             };
@@ -14987,7 +15015,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 当前本地成员月度额度（daily 为最近 days 天逐日增量，缺省 30、最多 400）；匿名与外部身份为 null */
+                /** @description 当前本地成员日月限额。daily 为最近 days 天逐日增量，缺省 30、最多 400。旧账按 UTC 保留，切换后按北京时间统计。tokens_status 为 incomplete 时仅含已确认小计。匿名与外部身份为 null。 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -14995,6 +15023,11 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: {
+                                /** @enum {string} */
+                                accounting_version?: "legacy" | "event_v1";
+                                cutover_at?: string;
+                                /** @enum {string} */
+                                time_zone?: "UTC" | "Asia/Shanghai";
                                 member_id: string;
                                 month: string;
                                 reset_at: string;
@@ -15051,6 +15084,8 @@ export interface paths {
                                 daily: {
                                     day: string;
                                     tokens: number;
+                                    /** @enum {string} */
+                                    tokens_status?: "legacy" | "complete" | "incomplete";
                                     active_seconds: number;
                                 }[];
                             } | null;
@@ -15145,7 +15180,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 模版生效月度限额与条目累计状态（未设置覆盖时不限量） */
+                /** @description 模版生效日月限额与条目计量状态。未设置覆盖时不限量，旧账按 UTC 保留，切换后按北京时间统计。 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -15153,6 +15188,11 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: {
+                                /** @enum {string} */
+                                accounting_version?: "legacy" | "event_v1";
+                                cutover_at?: string;
+                                /** @enum {string} */
+                                time_zone?: "UTC" | "Asia/Shanghai";
                                 template_id: string;
                                 month: string;
                                 reset_at: string;
@@ -15294,7 +15334,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description 模版生效月度限额与条目累计状态（未设置覆盖时不限量） */
+                /** @description 模版生效日月限额与条目计量状态。未设置覆盖时不限量，旧账按 UTC 保留，切换后按北京时间统计。 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -15302,6 +15342,11 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: {
+                                /** @enum {string} */
+                                accounting_version?: "legacy" | "event_v1";
+                                cutover_at?: string;
+                                /** @enum {string} */
+                                time_zone?: "UTC" | "Asia/Shanghai";
                                 template_id: string;
                                 month: string;
                                 reset_at: string;
@@ -15433,7 +15478,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 模版生效月度限额与条目累计状态（未设置覆盖时不限量） */
+                /** @description 模版生效日月限额与条目计量状态。未设置覆盖时不限量，旧账按 UTC 保留，切换后按北京时间统计。 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -15441,6 +15486,11 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: {
+                                /** @enum {string} */
+                                accounting_version?: "legacy" | "event_v1";
+                                cutover_at?: string;
+                                /** @enum {string} */
+                                time_zone?: "UTC" | "Asia/Shanghai";
                                 template_id: string;
                                 month: string;
                                 reset_at: string;

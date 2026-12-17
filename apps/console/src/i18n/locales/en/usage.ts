@@ -1,6 +1,6 @@
 export default {
 	limitNotice:
-		"Counted in UTC: each run counts toward its start month; daily increments count toward the confirmation day, and history before enablement is not backfilled. Tokens are input + output without adding cache tokens; execution time counts only actual run time. Monthly and daily limits take effect independently: once any metric in either period hits the limit, further sends are blocked; a running turn may exceed the limit and is not force-stopped. When no daily limit is set, the monthly limit still applies; unlimited only when both are unset. A daily limit cannot exceed the monthly limit.",
+		"After the switch, days and months start at midnight Beijing time. Input and output tokens count when each model call ends. Cached tokens count only once. Execution time counts toward the period when the turn was accepted. Earlier usage follows UTC, by collection day and turn start month. Reaching any enabled limit blocks further sends. An active turn can exceed the limit. Daily limits cannot exceed monthly limits. Monthly limits still apply when daily limits are unset.",
 	unlimited: "Unlimited",
 	unitSeconds: "s",
 	period: {
@@ -22,8 +22,10 @@ export default {
 		tokenSub: "input + output",
 		runtimeLabel: "Run time",
 		runtimeSub: "execution time only",
+		beijing: "Beijing time",
+		cutover: "The switch takes effect at {{time}} Beijing time. That month retains earlier usage recorded in UTC.",
 		rowMeta:
-			"{{key}} (UTC {{period}}) · Next reset {{reset}} UTC · Metering started {{started}} · Last updated {{updated}} UTC",
+			"{{key}} ({{zone}} {{period}}) · Next reset {{reset}} · Metering started {{started}} · Last updated {{updated}}",
 		progressAria: "{{label}} usage progress",
 		rulesTitle: "Limit rules",
 		rulesButton: "Rules",
@@ -92,7 +94,7 @@ export default {
 		},
 	},
 	periodStatus: {
-		meta: "{{key}} (UTC {{period}}) · {{scope}} · Next reset: {{reset}} UTC",
+		meta: "{{key}} ({{zone}} {{period}}) · {{scope}} · Next reset {{reset}}",
 		tokensMonth: "Tokens this month (input + output)",
 		tokensDay: "Tokens today (input + output)",
 		secondsMonth: "Run time this month",

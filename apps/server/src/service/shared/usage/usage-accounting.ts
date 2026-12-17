@@ -1,7 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 
 import { KitError } from "@openagentkit/sdk/protocol";
-import { type EntityManager, MoreThanOrEqual, Not } from "typeorm";
+import { type EntityManager, Like, MoreThanOrEqual, Not } from "typeorm";
 import { CatalogAgentsEntity } from "../../../entity/tables/catalog-agents.entity.ts";
 import { KitSessionUsageEntity } from "../../../entity/tables/kit-session-usage.entity.ts";
 import { KitSessionsEntity } from "../../../entity/tables/kit-sessions.entity.ts";
@@ -15,15 +15,7 @@ import { KitUsageLimitRequestsEntity } from "../../../entity/tables/kit-usage-li
 import { KitUsageLimitSessionsEntity } from "../../../entity/tables/kit-usage-limit-sessions.entity.ts";
 import { StoreDatabase } from "../../../store/database.ts";
 
-export interface UsageLimitSession {
-	session_id: string;
-	member_id: string;
-	input_tokens: number | null;
-	output_tokens: number | null;
-	active_seconds: number | null;
-	admission_month: string | null;
-	captured_at: string | null;
-}
+export type UsageLimitSession = KitUsageLimitSessionsEntity & { session_id: string };
 
 export interface UsageLimitRequest {
 	session_id: string;
@@ -109,7 +101,7 @@ export class UsageAccountingService {
 	}
 
 	/** 会话的记账条目：优先用量账本行（保留已删除会话），退回会话索引。 */
-	private async catalogEntryOf(sessionId: string): Promise<string | null> {
+	async catalogEntryOf(sessionId: string): Promise<string | null> {
 		return this.db.read(async (manager) => {
 			const query = { select: { catalog_entry_id: true }, where: { session_id: sessionId } };
 			const archived = await manager.findOne(KitSessionUsageEntity, query);
@@ -234,7 +226,7 @@ export class UsageAccountingService {
 		return row ?? { tokens: 0, active_seconds: 0 };
 	}
 
-	/** 逐日增量账与月账同事务双写；day 是采集确认日的 UTC 日键，零增量不落行。 */
+	/** 与月账同事务双写，日期由所属计量版本给出，零增量不落行。 */
 	private async addMemberDaily(memberId: string, day: string, tokenDelta: number, secondsDelta: number) {
 		if (tokenDelta === 0 && secondsDelta === 0) return;
 		const previous = await this.memberDayTotals(memberId, day);
@@ -263,6 +255,7 @@ export class UsageAccountingService {
 				{ session_id: row.session_id },
 				{
 					admission_month: month,
+					sync_pending: 1,
 					input_tokens: lostTokens ? null : row.input_tokens,
 					output_tokens: lostTokens ? null : row.output_tokens,
 					active_seconds: lostSeconds ? null : row.active_seconds,
@@ -410,6 +403,11 @@ export class UsageAccountingService {
 				KitUsageLimitSessionsEntity,
 				{ session_id: row.session_id },
 				{
+					admission_day: row.admission_day,
+					events_from: row.events_from,
+					expected_input: row.expected_input,
+					expected_output: row.expected_output,
+					sync_pending: row.sync_pending,
 					admission_month: row.admission_month,
 					input_tokens: row.input_tokens,
 					output_tokens: row.output_tokens,
@@ -440,7 +438,19 @@ export class UsageAccountingService {
 			this.db.transaction(() => this.revertCommitted(input, row, previousMonths, entryId, previousAgentMonths));
 	}
 
-	/** 一次采集观测的全部记账：月账、条目月账、成员与条目逐日账（同事务），再由调用方推进会话基线。 */
+	/** 按发生日更新成员及条目的日月账，和去重凭据在同一事务。 */
+	async postUsage(row: UsageLimitSession, entryId: string | null, day: string, tokens: number, seconds: number) {
+		if (!tokens && !seconds) return;
+		const month = day.slice(0, 7);
+		await this.addMonthly({ ...row, admission_month: month }, tokens, seconds);
+		await this.addMemberDaily(row.member_id, day, tokens, seconds);
+		if (entryId) {
+			await this.addAgentMonthly(entryId, month, tokens, seconds);
+			await this.addAgentDaily(entryId, day, tokens, seconds);
+		}
+	}
+
+	/** 切换前沿用累计增量与 UTC 账本。 */
 	private async applyObservation(row: UsageLimitSession, next: ReturnType<typeof observation>, now: string) {
 		const entryId = await this.catalogEntryOf(row.session_id);
 		await this.addMonthly(row, next.tokenDelta, next.secondsDelta);
@@ -513,14 +523,29 @@ export class UsageAccountingService {
 		) as Promise<UsageLimitSession[]>;
 	}
 
-	/** 模版准入的跨成员只读清单：该条目当月入账的全部会话（含其他成员，归属反查与 catalogEntryOf 同口径）。 */
-	templateSessions(entryId: string, month: string) {
+	/** 逐日趋势须包含仅有缺口、尚无用量数值的会话。 */
+	templateGaps(templateId: string | null) {
+		return this.db.read((manager) => {
+			const query = manager
+				.createQueryBuilder(KitUsageLimitSessionsEntity, "s")
+				.select(["s.session_id", "s.gap_from", "s.gap_until"])
+				.leftJoin(KitSessionUsageEntity, "u", "u.session_id = s.session_id")
+				.leftJoin(KitSessionsEntity, "i", "i.session_id = s.session_id AND i.purpose = 'experience'")
+				.innerJoin(KitTemplateListingsEntity, "l", "l.catalog_id = COALESCE(u.catalog_entry_id, i.catalog_entry_id)")
+				.where("s.gap_from IS NOT NULL");
+			if (templateId) query.andWhere("l.template_id = :templateId", { templateId });
+			return query.getMany();
+		});
+	}
+
+	/** 旧账仅查受理月，新账还要包含跨月待结算的会话。 */
+	templateSessions(entryId: string, month?: string) {
 		return this.db.read((manager) =>
 			manager
 				.createQueryBuilder(KitUsageLimitSessionsEntity, "s")
 				.leftJoin(KitSessionUsageEntity, "u", "u.session_id = s.session_id")
 				.leftJoin(KitSessionsEntity, "i", "i.session_id = s.session_id AND i.purpose = 'experience'")
-				.where({ admission_month: month })
+				.where(month ? { admission_month: month } : "s.admission_month IS NOT NULL")
 				.andWhere("COALESCE(u.catalog_entry_id, i.catalog_entry_id) = :entryId", { entryId })
 				.orderBy("s.session_id")
 				.getMany(),
@@ -547,7 +572,7 @@ export class UsageAccountingService {
 		);
 	}
 
-	async observe(sessionId: string, values: UsageObservation, now: string, useLastKnown = false) {
+	async observe(sessionId: string, values: UsageObservation, now: string, useLastKnown = false, running = false) {
 		return await this.db.transaction(async () => {
 			const row = await this.session(sessionId);
 			if (!row) throw new KitError("not_found", "会话用量基线不存在");
@@ -562,11 +587,52 @@ export class UsageAccountingService {
 						output_tokens: next.output,
 						active_seconds: next.seconds,
 						captured_at: next.tokensKnown && next.secondsKnown ? now : row.captured_at,
+						sync_pending: Number(!!row.admission_month && (running || !next.tokensKnown)),
 					},
 				),
 			);
 			return observationAvailability(next, useLastKnown);
 		});
+	}
+
+	/** 旧会话只有受理月，跨切换审批可从上一条消息回执恢复原 UTC 日。 */
+	async durationDay(sessionId: string) {
+		const row = await this.session(sessionId);
+		if (row?.admission_day || !row?.admission_month) return row?.admission_day ?? undefined;
+		const original = await this.db.read((manager) =>
+			manager.findOne(KitUsageLimitRequestsEntity, {
+				where: { session_id: sessionId, request_key: Like("message:%") },
+				order: { created_at: "DESC" },
+			}),
+		);
+		return original?.created_at.slice(0, 10);
+	}
+
+	/** 只保留明确失去分割依据的两天。请求被拒绝时随受理回执自动撤销。 */
+	async durationGaps(scope: { memberId: string } | { entryId: string }) {
+		const rows = await this.db.read((manager) => {
+			const query = manager
+				.createQueryBuilder(KitUsageLimitRequestsEntity, "r")
+				.select("r.seconds_gap_day", "day")
+				.addSelect("r.previous_seconds_gap_day", "previous_day")
+				.where("r.seconds_gap_day IS NOT NULL");
+			if ("memberId" in scope) query.andWhere("r.member_id = :memberId", scope);
+			else
+				query
+					.leftJoin(KitSessionUsageEntity, "u", "u.session_id = r.session_id")
+					.leftJoin(KitSessionsEntity, "i", "i.session_id = r.session_id AND i.purpose = 'experience'")
+					.andWhere("COALESCE(u.catalog_entry_id, i.catalog_entry_id) = :entryId", scope);
+			return query.getRawMany<{ day: string; previous_day: string | null }>();
+		});
+		const periods = new Set<string>();
+		for (const row of rows) {
+			for (const day of [row.day, row.previous_day]) {
+				if (!day) continue;
+				periods.add(day);
+				periods.add(day.slice(0, 7));
+			}
+		}
+		return periods;
 	}
 
 	async request(sessionId: string, key: string) {
@@ -585,20 +651,50 @@ export class UsageAccountingService {
 		) as Promise<UsageLimitRequest[]>;
 	}
 
+	private beginEventPeriod(
+		row: UsageLimitSession,
+		day: string,
+		now: string,
+		continuation: boolean,
+		lostSeconds: boolean,
+	) {
+		const values: Partial<UsageLimitSession> = { sync_pending: 1 };
+		if (!continuation || !row.admission_month) {
+			values.admission_day = day;
+			values.admission_month = day.slice(0, 7);
+		}
+		if (lostSeconds) values.active_seconds = null;
+		if (!row.events_from && !row.admission_month) {
+			values.events_from = now;
+			values.expected_input = row.input_tokens;
+			values.expected_output = row.output_tokens;
+		}
+		return this.db.write((manager) =>
+			manager.update(KitUsageLimitSessionsEntity, { session_id: row.session_id }, values),
+		);
+	}
+
 	async begin(input: {
 		sessionId: string;
 		memberId: string;
 		key: string;
 		hash: string;
 		month: string;
+		day?: string;
 		previousStatus: string | null;
 		now: string;
 		continuation?: boolean;
 		available: { tokens: boolean; active_seconds: boolean };
 	}) {
 		return await this.db.transaction(async () => {
+			const row = await this.session(input.sessionId);
+			if (!row) throw new KitError("not_found", "会话用量基线不存在");
+			const lostSeconds =
+				input.day && !input.continuation && row.admission_day !== input.day && !input.available.active_seconds;
 			await this.db.write((manager) =>
 				manager.insert(KitUsageLimitRequestsEntity, {
+					seconds_gap_day: lostSeconds ? input.day : null,
+					previous_seconds_gap_day: lostSeconds ? row.admission_day : null,
 					session_id: input.sessionId,
 					request_key: input.key,
 					member_id: input.memberId,
@@ -608,16 +704,20 @@ export class UsageAccountingService {
 					created_at: input.now,
 				}),
 			);
-			const row = await this.session(input.sessionId);
-			if (!row) throw new KitError("not_found", "会话用量基线不存在");
-			const month = input.continuation ? (row.admission_month ?? input.month) : input.month;
-			const previousMonths = await Promise.all(
-				[...new Set([month, row.admission_month])]
-					.filter((value): value is string => value !== null)
-					.map(async (value) => ({ month: value, totals: await this.totals(row.member_id, value) })),
-			);
+			const month = !input.day && input.continuation ? (row.admission_month ?? input.month) : input.month;
+			const previousMonths = input.day
+				? []
+				: await Promise.all(
+						[...new Set([month, row.admission_month])]
+							.filter((value): value is string => value !== null)
+							.map(async (value) => ({ month: value, totals: await this.totals(row.member_id, value) })),
+					);
 			// 条目月账是跨成员共享账本：begin 前后各固定一份快照，回滚只回退未知标记（restoreAgentUnknown）。
 			const entryId = await this.catalogEntryOf(input.sessionId);
+			if (input.day) {
+				await this.beginEventPeriod(row, input.day, input.now, !!input.continuation, !!lostSeconds);
+				return this.revertBegin(input, row, [], entryId, []);
+			}
 			const previousAgentMonths = await this.beginAgentMonths(entryId, month, row, input.available);
 			// 成员锁覆盖 POST；仅明确未受理时恢复本次 begin 改动，不撤销此前采集的增量。
 			// 闭包不落库；进程在 POST 后退出时，持久 sending 继续保护未知结果。

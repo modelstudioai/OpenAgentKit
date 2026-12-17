@@ -17,7 +17,8 @@ const getUsageLimitsRoute = defineRoute({
 	},
 	responses: {
 		200: {
-			description: "当前本地成员月度额度（daily 为最近 days 天逐日增量，缺省 30、最多 400）；匿名与外部身份为 null",
+			description:
+				"当前本地成员日月限额。daily 为最近 days 天逐日增量，缺省 30、最多 400。旧账按 UTC 保留，切换后按北京时间统计。tokens_status 为 incomplete 时仅含已确认小计。匿名与外部身份为 null。",
 			content: { "application/json": { schema: z.object({ data: MemberUsageLimitViewSchema.nullable() }) } },
 		},
 		...usageLimitErrors,

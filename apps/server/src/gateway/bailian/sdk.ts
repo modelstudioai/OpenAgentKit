@@ -480,6 +480,9 @@ export function createSdkGateway(
 					signal: options.signal,
 					after_id: options.afterId,
 					limit: options.limit,
+					types: options.types,
+					created_at_gte: options.createdAtGte,
+					created_at_lt: options.createdAtLt,
 				});
 				if (page.has_more && !page.next_page) throw new KitError("provider_error", "事件历史缺少下一页游标");
 				return { events: page.events.map(toContract), next_page_token: page.next_page ?? null };

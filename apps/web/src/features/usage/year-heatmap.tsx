@@ -1,11 +1,8 @@
-import { ErrorState } from "@openagentpack/kit-chat-ui";
 import type { TFunction } from "i18next";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { formatUsageDayStart } from "../../lib/beijing-time.ts";
+import type { HeatmapDay } from "../../lib/beijing-time.ts";
 import { formatExactTokenCount, formatTokenCount } from "../../lib/format-token-count.ts";
-
-const numberText = (value: number) => value.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
 
 /** 日键标注聚合区间的北京时间分界；不将日聚合数据重新分桶。 */
 export function activityRange(days: { day: string }[], t: TFunction<"usage">): string {
@@ -45,22 +42,6 @@ export function CardShell({
 	);
 }
 
-export function LoadingBody({ label }: { label: string }) {
-	return (
-		<p role="status" className="mt-5 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
-			{label}
-		</p>
-	);
-}
-
-export function HeatmapError({ message, onRetry }: { message: string; onRetry: () => void }) {
-	return (
-		<div className="mt-4">
-			<ErrorState message={message} onRetry={onRetry} />
-		</div>
-	);
-}
-
 /** 与 chat-ui ActivityHeatmap 同一套四级色阶：满档蓝走 --kit-heat，零档用 --kit-border。 */
 const HEAT_LEVELS = [
 	"bg-[var(--kit-border)]",
@@ -70,22 +51,16 @@ const HEAT_LEVELS = [
 ];
 
 /** 年维度热力：近 53 周按周列排布（周一为首行），月份标注在月首列上方；色阶沿用 HEAT_LEVELS，hover 显示「日期 · 用量」。 */
-export function YearHeatmap({
-	days,
-	testId = "usage-activity",
-}: {
-	days: { day: string; amount: number; unit: string }[];
-	testId?: string;
-}) {
+export function YearHeatmap({ days, testId = "usage-activity" }: { days: HeatmapDay[]; testId?: string }) {
 	const { t } = useTranslation("usage");
-	const max = days.reduce((m, d) => Math.max(m, d.amount), 0);
+	const max = days.reduce((m, d) => (d.amount === null ? m : Math.max(m, d.amount)), 0);
 	const levelOf = (amount: number) => (amount <= 0 ? 0 : amount <= max / 3 ? 1 : amount <= (max * 2) / 3 ? 2 : 3);
 	// 首格对齐周一行：前置空占位数 = 序列首日的 UTC 周几（周一 = 0）。
 	const first = days.at(0);
 	const offset = first ? (new Date(`${first.day}T00:00:00.000Z`).getUTCDay() + 6) % 7 : 0;
-	const columns: { label: string | null; cells: ({ day: string; amount: number; unit: string } | null)[] }[] = [];
+	const columns: { label: string | null; cells: (HeatmapDay | null)[] }[] = [];
 	for (let start = 0; start < days.length + offset; start += 7) {
-		const cells = Array.from({ length: 7 }, (_, row): { day: string; amount: number; unit: string } | null => {
+		const cells = Array.from({ length: 7 }, (_, row): HeatmapDay | null => {
 			const index = start + row - offset;
 			return index >= 0 && index < days.length ? (days[index] ?? null) : null;
 		});
@@ -126,22 +101,28 @@ export function YearHeatmap({
 									<div
 										key={cell.day}
 										data-day={cell.day}
-										title={cell.unit === "Token" ? `${formatExactTokenCount(cell.amount)} Token` : undefined}
+										title={
+											cell.amount === null
+												? t("member.statusUnavailable")
+												: `${formatExactTokenCount(cell.amount)} Token`
+										}
 										className="group relative"
 									>
 										<span
 											aria-hidden="true"
-											className={`block aspect-square w-full rounded-[2px] ${HEAT_LEVELS[levelOf(cell.amount)]}`}
+											className={`block aspect-square w-full rounded-[2px] ${cell.amount === null ? "border border-dashed border-[var(--kit-fg-muted)]" : HEAT_LEVELS[levelOf(cell.amount)]}`}
 										/>
 										<div
 											role="tooltip"
 											className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 hidden -translate-x-1/2 rounded-[var(--kit-radius-sm)] bg-[var(--kit-fg)] px-2 py-1 text-[length:var(--kit-text-meta)] whitespace-nowrap text-[var(--kit-bg)] shadow-[var(--kit-shadow)] group-hover:block"
 										>
-											{t("heatmap.tooltip", {
-												since: formatUsageDayStart(cell.day),
-												amount: cell.unit === "Token" ? formatTokenCount(cell.amount) : numberText(cell.amount),
-												unit: cell.unit,
-											})}
+											{cell.amount === null
+												? t("heatmap.incomplete", { since: cell.start })
+												: t("heatmap.tooltip", {
+														since: cell.start,
+														amount: formatTokenCount(cell.amount),
+														unit: "Token",
+													})}
 										</div>
 									</div>
 								) : (
@@ -166,6 +147,11 @@ export function HeatLegend() {
 				<span key={cls} aria-hidden="true" className={`h-3 w-3 rounded-[var(--kit-radius-xs)] ${cls}`} />
 			))}
 			{t("heatmap.more")}
+			<span
+				aria-hidden="true"
+				className="h-3 w-3 rounded-[var(--kit-radius-xs)] border border-dashed border-[var(--kit-fg-muted)]"
+			/>
+			{t("member.remainingPending")}
 		</span>
 	);
 }

@@ -19,4 +19,10 @@ export class KitUsageLimitAgentMonthsEntity {
 
 	@Column("integer", { default: 0 })
 	declare active_seconds_unknown: number;
+
+	@Column("integer", { nullable: true })
+	declare opening_tokens: number | null;
+
+	@Column("real", { nullable: true })
+	declare opening_seconds: number | null;
 }

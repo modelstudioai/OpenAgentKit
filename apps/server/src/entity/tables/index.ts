@@ -27,6 +27,8 @@ import { KitTemplateListingsEntity } from "./kit-template-listings.entity.ts";
 import { KitTemplateVersionsEntity } from "./kit-template-versions.entity.ts";
 import { KitTemplatesEntity } from "./kit-templates.entity.ts";
 import { KitUploadedFilesEntity } from "./kit-uploaded-files.entity.ts";
+import { KitUsageCalendarEntity } from "./kit-usage-calendar.entity.ts";
+import { KitUsageChargesEntity } from "./kit-usage-charges.entity.ts";
 import { KitUsageLimitAgentDaysEntity } from "./kit-usage-limit-agent-days.entity.ts";
 import { KitUsageLimitAgentDaysLegacyEntity } from "./kit-usage-limit-agent-days-legacy.entity.ts";
 import { KitUsageLimitAgentMonthsEntity } from "./kit-usage-limit-agent-months.entity.ts";
@@ -75,6 +77,8 @@ export const entityClasses = {
 	kit_template_versions: KitTemplateVersionsEntity,
 	kit_templates: KitTemplatesEntity,
 	kit_uploaded_files: KitUploadedFilesEntity,
+	kit_usage_calendar: KitUsageCalendarEntity,
+	kit_usage_charges: KitUsageChargesEntity,
 	kit_usage_limit_agent_days: KitUsageLimitAgentDaysEntity,
 	kit_usage_limit_agent_days_legacy: KitUsageLimitAgentDaysLegacyEntity,
 	kit_usage_limit_agent_months: KitUsageLimitAgentMonthsEntity,

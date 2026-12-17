@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import {
 	type AttachmentRef,
 	KitError,
-	mergeEventSnapshots,
 	type RemoteFile,
 	type SessionEvent,
 	type SessionThreadSummary,
@@ -33,6 +32,7 @@ import type { CreateDraftAssetStore } from "../shared/resource-draft/asset-store
 import { createYamlDraftGateway } from "../shared/resource-draft/yaml-draft-gateway.ts";
 import type { GatewaySendInput, GatewaySessionInfo, ProviderGateway } from "../types.ts";
 import { createMockRemoteSkillGateway } from "./mock-remote-skills.ts";
+import { latestEvents, mockModelRequestEnd, mockSessionEventPage, mockSessionUsage } from "./mock-session-events.ts";
 
 interface MockSession extends MockInspectableSession {
 	id: string;
@@ -85,20 +85,6 @@ function waitForChange(session: MockSession, signal?: AbortSignal): Promise<void
 		session.waiters.add(waiter);
 		signal?.addEventListener("abort", waiter, { once: true });
 	});
-}
-
-function latestEvents(events: SessionEvent[]) {
-	const snapshots: SessionEvent[] = [];
-	const positions = new Map<string, number>();
-	for (const event of events) {
-		const position = event.event_id ? positions.get(event.event_id) : undefined;
-		if (position !== undefined) snapshots[position] = mergeEventSnapshots(snapshots[position], event);
-		else {
-			if (event.event_id) positions.set(event.event_id, snapshots.length);
-			snapshots.push(event);
-		}
-	}
-	return snapshots;
 }
 
 /** mock 遥测使用的演示模型名。 */
@@ -818,12 +804,7 @@ export function createMockGateway(
 						status: s.status,
 						...(s.stopReason ? { stop_reason: { type: s.stopReason } } : {}),
 						// 固定每轮演示数值，累计快照的重复读取不会增长，也不代表真实模型消耗。
-						usage: {
-							input_tokens: s.turns * 120,
-							output_tokens: s.turns * 80,
-							cache_read_input_tokens: s.turns * 40,
-							cache_creation_input_tokens: 0,
-						},
+						usage: mockSessionUsage(s.turns),
 						stats: { active_seconds: s.turns * 2, duration_seconds: s.turns * 3 },
 						...(s.files.length ? { files: s.files } : {}),
 					}
@@ -844,13 +825,14 @@ export function createMockGateway(
 			session.status = "running";
 			session.stopReason = undefined;
 			session.generation += 1;
-			session.turns += 1;
 			push(session, {
 				event_id: `evt_${randomUUID().slice(0, 8)}`,
 				type: "session_status",
 				created_at: new Date().toISOString(),
 				metadata: { status: "running" },
 			});
+			session.turns += 1;
+			push(session, mockModelRequestEnd(MOCK_MODEL_NAME));
 			if (/approval|审批/.test(input.text)) beginApproval(session, input.text);
 			else void generate(session, input.text, /artifact|文件|报告/.test(input.text));
 			return { event_ids: [userEvent.event_id as string] };
@@ -954,17 +936,7 @@ export function createMockGateway(
 			options.signal?.throwIfAborted();
 			const session = sessions.get(sessionId);
 			if (!session) return { events: [], next_page_token: null };
-			const snapshots = latestEvents(session.events);
-			const start = options.pageToken
-				? Number(options.pageToken.slice(5))
-				: options.afterId
-					? snapshots.findIndex((e) => e.event_id === options.afterId) + 1
-					: 0;
-			const end = Math.max(0, start) + (options.limit ?? 100);
-			return {
-				events: snapshots.slice(Math.max(0, start), end),
-				next_page_token: end < snapshots.length ? `page:${end}` : null,
-			};
+			return mockSessionEventPage(session.events, options);
 		},
 		async listThreads(sessionId, options = {}) {
 			options.signal?.throwIfAborted();
