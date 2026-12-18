@@ -1,7 +1,7 @@
 import { PROTOCOL_VERSION, type TemplateView } from "@openagentkit/sdk/protocol";
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openTemplateActions, templateMoreButton } from "./helpers.ts";
+import { ADMIN_TOKEN, openTemplateActions, submitConsoleLogin, templateMoreButton } from "./helpers.ts";
 
 const apiBase = "https://template-fields.example/kit";
 const headings = [
@@ -160,8 +160,7 @@ async function openList(
 	url.pathname = "/templates";
 	url.searchParams.set("api", apiBase);
 	await page.goto(url.href);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, ADMIN_TOKEN);
 	await expect(page.getByRole("heading", { name: "智能体管理", exact: true }))
 		.toBeVisible()
 		.catch((error) => {

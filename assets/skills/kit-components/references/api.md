@@ -7,6 +7,8 @@
 
 ## 目录
 
+- [LoginFields](#loginfields)
+- [LoginLayout](#loginlayout)
 - [Actions](#actions)
 - [ActionsCopy](#actionscopy)
 - [ActionsFeedback](#actionsfeedback)
@@ -99,6 +101,7 @@
 - [Suggestion](#suggestion)
 - [ToolApprovalCard](#toolapprovalcard)
 - [ToolApprovalGroup](#toolapprovalgroup)
+- [DeployPromoCard](#deploypromocard)
 - [PlazaCard](#plazacard)
 - [CategoryTabs](#categorytabs)
 - [MeterBar](#meterbar)
@@ -138,6 +141,51 @@
 - [WorldIcon](#worldicon)
 - [XIcon](#xicon)
 - [相关类型](#相关类型)
+
+## LoginFields
+
+展示受控用户名、密码、显隐按钮和提交操作。
+
+从 `@openagentpack/kit-chat-ui` 导入 `LoginFields`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/login/index.tsx`。
+说明来自 `packages/chat-ui/src/components/login/README.md`。
+[可编译示例](../examples/general.tsx)
+
+
+```ts
+export function LoginFields({ state, dual, t }: { t: Labels; state: Credentials; dual: boolean; }): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `t` | 是 | `Labels` |
+| `state` | 是 | `Credentials` |
+| `dual` | 是 | `boolean` |
+
+<!-- source-sha256: 4aafd0ee98e89c78f1704a719f7a211839c540fef712c768fc8b40247fd5cf86; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
+
+## LoginLayout
+
+组合登录页的品牌区、语言切换和表单。
+
+从 `@openagentpack/kit-chat-ui` 导入 `LoginLayout`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/login/index.tsx`。
+说明来自 `packages/chat-ui/src/components/login/README.md`。
+[可编译示例](../examples/general.tsx)
+
+
+```ts
+export function LoginLayout({ locked, language, children, t, }: { locked?: boolean; language: { label: string; ariaLabel: string; onClick: () => void; } | null; children: ReactNode; t: HeroText; }): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `locked` | 否 | `boolean \| undefined` |
+| `language` | 是 | `{ label: string; ariaLabel: string; onClick: () => void; } \| null` |
+| `children` | 是 | `ReactNode` |
+| `t` | 是 | `HeroText` |
+
+<!-- source-sha256: 4aafd0ee98e89c78f1704a719f7a211839c540fef712c768fc8b40247fd5cf86; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
 
 ## Actions
 
@@ -466,7 +514,7 @@ export function Layout({ sidebar, header, mobileTitle, sidebarLabel, dialogs, as
 | `children` | 是 | `ReactNode` |
 | `strings` | 否 | `Partial<LayoutStrings> \| undefined` |
 
-<!-- source-sha256: dbf29ccc04c95d01c029f079b86ef2a72e1e70bc344aebb082f3356ab008f962; doc-sha256: 1d40294aecf09d71714964e2d78ee626297ea742869ea0294f1630069f3c1086 -->
+<!-- source-sha256: b5f38bed9aa124eb28c3f4e84b5dfda06ff0bcf983706d8b28a9f285138723db; doc-sha256: 1d40294aecf09d71714964e2d78ee626297ea742869ea0294f1630069f3c1086 -->
 
 ## AsidePanel
 
@@ -489,7 +537,7 @@ export function AsidePanel({ title, closeButton, children, className, ...props }
 | `closeButton` | 否 | `ReactNode` |
 | `children` | 是 | `ReactNode` |
 
-<!-- source-sha256: b8384585fad2fa7ccd70f6cd0788d71397f579302cfdfe56295fd0154c8763f4; doc-sha256: e92c8093b61905165a54b6a47b3bf286bb1a82c50fb6a940edea8e01d7cb44ef -->
+<!-- source-sha256: d32171e888c58db74295c748ae2d322032482cea72089a4feb04fc391092c1a4; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
 
 ## AsidePanelSection
 
@@ -503,7 +551,7 @@ export function AsidePanel({ title, closeButton, children, className, ...props }
 - collapsible 开启折叠，defaultOpen 默认 true。divider 控制标题上方的分隔线。
 
 ```ts
-export function AsidePanelSection({ title, count, divider, collapsible, defaultOpen, indicator, children, className, }: AsidePanelSectionProps): JSX.Element;
+export function AsidePanelSection({ title, count, divider, collapsible, defaultOpen, indicator, scrollable, children, className, }: AsidePanelSectionProps): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
@@ -514,10 +562,11 @@ export function AsidePanelSection({ title, count, divider, collapsible, defaultO
 | `collapsible` | 否 | `boolean \| undefined` |
 | `defaultOpen` | 否 | `boolean \| undefined` |
 | `indicator` | 否 | `boolean \| undefined` |
+| `scrollable` | 否 | `boolean \| undefined` |
 | `children` | 否 | `ReactNode` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: b8384585fad2fa7ccd70f6cd0788d71397f579302cfdfe56295fd0154c8763f4; doc-sha256: e92c8093b61905165a54b6a47b3bf286bb1a82c50fb6a940edea8e01d7cb44ef -->
+<!-- source-sha256: d32171e888c58db74295c748ae2d322032482cea72089a4feb04fc391092c1a4; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
 
 ## AsidePanelDivider
 
@@ -534,7 +583,7 @@ export function AsidePanelDivider(): JSX.Element;
 ```
 
 
-<!-- source-sha256: b8384585fad2fa7ccd70f6cd0788d71397f579302cfdfe56295fd0154c8763f4; doc-sha256: e92c8093b61905165a54b6a47b3bf286bb1a82c50fb6a940edea8e01d7cb44ef -->
+<!-- source-sha256: d32171e888c58db74295c748ae2d322032482cea72089a4feb04fc391092c1a4; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
 
 ## AsidePanelRow
 
@@ -554,7 +603,7 @@ export function AsidePanelRow({ className, interactive, children, ...props }: HT
 | --- | --- | --- |
 | `interactive` | 否 | `boolean \| undefined` |
 
-<!-- source-sha256: b8384585fad2fa7ccd70f6cd0788d71397f579302cfdfe56295fd0154c8763f4; doc-sha256: e92c8093b61905165a54b6a47b3bf286bb1a82c50fb6a940edea8e01d7cb44ef -->
+<!-- source-sha256: d32171e888c58db74295c748ae2d322032482cea72089a4feb04fc391092c1a4; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
 
 ## AsidePanelRowButton
 
@@ -572,7 +621,7 @@ export function AsidePanelRowButton({ className, type, children, ...props }: But
 ```
 
 
-<!-- source-sha256: b8384585fad2fa7ccd70f6cd0788d71397f579302cfdfe56295fd0154c8763f4; doc-sha256: e92c8093b61905165a54b6a47b3bf286bb1a82c50fb6a940edea8e01d7cb44ef -->
+<!-- source-sha256: d32171e888c58db74295c748ae2d322032482cea72089a4feb04fc391092c1a4; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
 
 ## DesktopAside
 
@@ -594,7 +643,7 @@ export function DesktopAside({ open, children }: { open: boolean; children: Reac
 | `open` | 是 | `boolean` |
 | `children` | 是 | `ReactNode` |
 
-<!-- source-sha256: dbf29ccc04c95d01c029f079b86ef2a72e1e70bc344aebb082f3356ab008f962; doc-sha256: dc09b5055abff5b5735403278c167f9e8408443c8f9b31b15f30b966ac6d5c74 -->
+<!-- source-sha256: b5f38bed9aa124eb28c3f4e84b5dfda06ff0bcf983706d8b28a9f285138723db; doc-sha256: dc09b5055abff5b5735403278c167f9e8408443c8f9b31b15f30b966ac6d5c74 -->
 
 ## AsideToggle
 
@@ -619,7 +668,7 @@ export function AsideToggle({ open, onToggle, openLabel, closeLabel, className }
 | `closeLabel` | 是 | `string` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: dbf29ccc04c95d01c029f079b86ef2a72e1e70bc344aebb082f3356ab008f962; doc-sha256: dc09b5055abff5b5735403278c167f9e8408443c8f9b31b15f30b966ac6d5c74 -->
+<!-- source-sha256: b5f38bed9aa124eb28c3f4e84b5dfda06ff0bcf983706d8b28a9f285138723db; doc-sha256: dc09b5055abff5b5735403278c167f9e8408443c8f9b31b15f30b966ac6d5c74 -->
 
 ## SidebarCollapseHandle
 
@@ -1053,19 +1102,21 @@ export function EmptyState({ icon, title, hint, loading, classNames, }: { icon?:
 说明来自 `packages/chat-ui/src/components/error-state/README.md`。
 [可编译示例](../examples/general.tsx)
 
+- hideHeading 可隐藏默认标题，保留图标和正文。
 - 提供 onRetry 时才显示重试按钮，由调用方定义重试行为。
 
 ```ts
-export function ErrorState({ message, onRetry, strings: stringsOverride, }: { message: string; onRetry?: () => void; strings?: Partial<ErrorStateStrings>; }): JSX.Element;
+export function ErrorState({ message, hideHeading, onRetry, strings: stringsOverride, }: { message: string; hideHeading?: boolean; onRetry?: () => void; strings?: Partial<ErrorStateStrings>; }): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `message` | 是 | `string` |
+| `hideHeading` | 否 | `boolean \| undefined` |
 | `onRetry` | 否 | `(() => void) \| undefined` |
 | `strings` | 否 | `Partial<ErrorStateStrings> \| undefined` |
 
-<!-- source-sha256: c2dab16b318d475b4cb970cd84c6979b871d035f0c983be4e69f2806e67eb497; doc-sha256: 852a01968d53a684c391d7dd2ce84104881a12d7b659ddded0e5b99968ed482d -->
+<!-- source-sha256: 0f651a88c07ab0561784b07760180900f1aa16f030249e288610b77467f22386; doc-sha256: 71888c4e1ad8cee7a59e1fce5a470c451a535478943cd1e505b75b09eb1738b4 -->
 
 ## SessionSidebar
 
@@ -1455,7 +1506,7 @@ export function MessageList(props: MessageListProps & RefAttributes<MessageListR
 | `onAtBottomChange` | 否 | `((atBottom: boolean) => void) \| undefined` |
 | `onScaleOnBlurChange` | 否 | `((scaleOnBlur: boolean) => void) \| undefined` |
 
-<!-- source-sha256: d572cea1b88d27d306e1bbf5acd471add6d5d024cb283160cd68cc26d873e20c; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
+<!-- source-sha256: 1005328965403112b7271d88cb165d9c8cfea6c38899e19d694986f6cf4a72e7; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
 
 ## MessageHeader
 
@@ -1496,18 +1547,19 @@ export function MessageHeader({ avatar, avatarUrl, name, time, className }: Mess
 - MessageList.anchorRail 派生回合，随滚动更新当前锚点。跳转只滚动自身容器。
 
 ```ts
-export function MessageAnchorRail({ items, activeIndex, onSelect, className, strings: stringsOverride, }: { items: readonly MessageAnchorItem[]; activeIndex: number; onSelect?: (index: number) => void; className?: string; strings?: Partial<MessageAnchorRailStrings>; }): JSX.Element | null;
+export function MessageAnchorRail({ items, activeIndex, activeIndexes, onSelect, className, strings: stringsOverride, }: { items: readonly MessageAnchorItem[]; activeIndex?: number; activeIndexes?: readonly number[]; onSelect?: (index: number) => void; className?: string; strings?: Partial<MessageAnchorRailStrings>; }): JSX.Element | null;
 ```
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `items` | 是 | `readonly MessageAnchorItem[]` |
-| `activeIndex` | 是 | `number` |
+| `activeIndex` | 否 | `number \| undefined` |
+| `activeIndexes` | 否 | `readonly number[] \| undefined` |
 | `onSelect` | 否 | `((index: number) => void) \| undefined` |
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<MessageAnchorRailStrings> \| undefined` |
 
-<!-- source-sha256: f615deca6cb47b94bedbb3c7179c0428ccc878d4b8a417916f0088252caf9a48; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
+<!-- source-sha256: ecb0ba8b6ae6a8878ed8a56318e6b3d90bb42aa4d3b3a708d1fc6282d1299686; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
 
 ## MessageListSkeleton
 
@@ -2236,7 +2288,7 @@ export function ModelSelector({ value, onChange, modes, models, strings: strings
 | `strings` | 否 | `Partial<ModelSelectorStrings> \| undefined` |
 | `open` | 否 | `boolean \| undefined` |
 
-<!-- source-sha256: 8391eb5f6531cb2df993f63c7c7da109111f3766c426b32715d18e66c74caac3; doc-sha256: 6e5118a3ad3cb69f1fbdbb1454265159b07af5739ae90e7e95ff860bd926c798 -->
+<!-- source-sha256: f763c64fb07f43355f1520da112a569147d0c0986b2355e31e408884856a4d5a; doc-sha256: 6e5118a3ad3cb69f1fbdbb1454265159b07af5739ae90e7e95ff860bd926c798 -->
 
 ## CascadeMenu
 
@@ -2483,6 +2535,37 @@ export function ToolApprovalGroup({ approvals, onDecision, onRefresh, onStop, st
 | `strings` | 否 | `Partial<ToolApprovalGroupStrings> \| undefined` |
 
 <!-- source-sha256: bae0c5e03c214df3078c3e2ea780b0dc3a8cd49dd929657468ac287b6f8dd88c; doc-sha256: 12a12808afa40adb18b50a49ebc352d51a9c057d3091221f55b4ac8096386d79 -->
+
+## DeployPromoCard
+
+在新建任务页底部展示部署推广条，提供下载部署与 GitHub 入口。
+
+从 `@openagentpack/kit-chat-ui` 导入 `DeployPromoCard`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/deploy-promo/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/feedback/deploy-promo-card.mdx`。
+[可编译示例](../examples/deploy-promo.tsx)
+
+- 文案、插画地址与跳转由调用方提供，关闭态写入 dismissedKey 指定的 localStorage 键。
+
+```ts
+export function DeployPromoCard({ mascotSrc, title, description, actionLabel, onAction, onGithub, dismissedKey, ariaLabel, githubAriaLabel, closeAriaLabel, className, }: DeployPromoCardProps): JSX.Element | null;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `mascotSrc` | 是 | `string` |
+| `title` | 是 | `string` |
+| `description` | 是 | `string` |
+| `actionLabel` | 是 | `string` |
+| `onAction` | 是 | `() => void` |
+| `onGithub` | 否 | `(() => void) \| undefined` |
+| `dismissedKey` | 否 | `string \| undefined` |
+| `ariaLabel` | 否 | `string \| undefined` |
+| `githubAriaLabel` | 否 | `string \| undefined` |
+| `closeAriaLabel` | 否 | `string \| undefined` |
+| `className` | 否 | `string \| undefined` |
+
+<!-- source-sha256: 706246ec4fab6430aaf1c0ab6bb85e014d53e30e576b874dc9e0bb47a12faa20; doc-sha256: 07b39cf6d941b8915f5b2783fef0c65c54e53f686fe5ce6b6b14214c4672c822 -->
 
 ## PlazaCard
 
@@ -3604,6 +3687,7 @@ import type { AsidePanelSectionProps } from "@openagentpack/kit-chat-ui";
 | `collapsible` | 否 | `boolean \| undefined` |
 | `defaultOpen` | 否 | `boolean \| undefined` |
 | `indicator` | 否 | `boolean \| undefined` |
+| `scrollable` | 否 | `boolean \| undefined` |
 | `children` | 否 | `ReactNode` |
 | `className` | 否 | `string \| undefined` |
 
@@ -3941,6 +4025,29 @@ export type ConnectionState = "disconnected" | "connecting" | "connected" | "rec
 
 
 
+### DeployPromoCardProps
+
+来自 `@openagentpack/kit-chat-ui`。
+
+```ts
+import type { DeployPromoCardProps } from "@openagentpack/kit-chat-ui";
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `mascotSrc` | 是 | `string` |
+| `title` | 是 | `string` |
+| `description` | 是 | `string` |
+| `actionLabel` | 是 | `string` |
+| `onAction` | 是 | `() => void` |
+| `onGithub` | 否 | `(() => void) \| undefined` |
+| `dismissedKey` | 否 | `string \| undefined` |
+| `ariaLabel` | 否 | `string \| undefined` |
+| `githubAriaLabel` | 否 | `string \| undefined` |
+| `closeAriaLabel` | 否 | `string \| undefined` |
+| `className` | 否 | `string \| undefined` |
+
+
 ### ErrorStateStrings
 
 来自 `@openagentpack/kit-chat-ui`。
@@ -4014,7 +4121,7 @@ import type { FileCardStrings } from "@openagentpack/kit-chat-ui";
 来自 `@openagentpack/kit-chat-ui`。
 
 ```ts
-export type FileTypeIconName = "file" | "url" | "img" | "audio" | "video" | "key" | "go" | "css" | "doc" | "docx" | "js" | "json" | "md" | "pdf" | "ppt" | "pptx" | "py" | "sql" | "ts" | "txt" | "xls" | "xlsx" | "xml" | "yaml" | "zip";
+export type FileTypeIconName = "file" | "url" | "key" | "img" | "audio" | "video" | "go" | "css" | "doc" | "docx" | "js" | "json" | "md" | "pdf" | "ppt" | "pptx" | "py" | "sql" | "ts" | "txt" | "xls" | "xlsx" | "xml" | "yaml" | "zip";
 ```
 
 

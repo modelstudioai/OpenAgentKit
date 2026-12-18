@@ -219,7 +219,7 @@ export const MessageList = defineComponent({
 			if (frame) cancelAnimationFrame(frame);
 		});
 
-		const { activeIndex } = useAnchorRailSync(
+		const { activeIndexes } = useAnchorRailSync(
 			viewport,
 			content,
 			anchorTurns,
@@ -383,7 +383,7 @@ export const MessageList = defineComponent({
 				props.anchorRail
 					? h(MessageAnchorRail, {
 							items: anchorTurns.value,
-							activeIndex: activeIndex.value,
+							activeIndexes: activeIndexes.value,
 							onSelect: jumpToAnchorTurn,
 						})
 					: null,

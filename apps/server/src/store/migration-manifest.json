@@ -204,5 +204,19 @@
   {
     "id": "046_agent_access_grants",
     "source": "version"
+  },
+  {
+    "id": "047_auth_account_expansion",
+    "source": "version"
+  },
+  {
+    "id": "048_auth_identity_backfill",
+    "source": "version",
+    "steps": true
+  },
+  {
+    "id": "049_auth_credential_cleanup",
+    "source": "version",
+    "steps": true
   }
 ]

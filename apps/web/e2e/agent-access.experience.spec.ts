@@ -14,7 +14,9 @@ import {
 	ADMIN_TOKEN,
 	openConsoleNavigation,
 	openTemplateActions,
+	pageSessionId,
 	seedListedAgent,
+	submitConsoleLogin,
 	templateMoreButton,
 } from "./helpers.ts";
 
@@ -44,8 +46,7 @@ test("员工会话在退组、撤权和重新授权后按当前权限恢复", as
 		const consoleUrl = new URL("http://localhost:5244/agent-access");
 		consoleUrl.searchParams.set("api", baseURL!);
 		await consolePage.goto(consoleUrl.href);
-		await consolePage.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-		await consolePage.getByRole("button", { name: "进入", exact: true }).click();
+		await submitConsoleLogin(consolePage, ADMIN_TOKEN);
 		const listUrl = new URL(consoleUrl.href);
 		listUrl.pathname = "/templates";
 		await expect(consolePage).toHaveURL(listUrl.href);
@@ -108,10 +109,9 @@ test("员工会话在退组、撤权和重新授权后按当前权限恢复", as
 		await legacyDialog.getByRole("button", { name: "取消", exact: true }).click();
 		await expect(legacyDialog).toHaveCount(0);
 
-		await page.reload();
-		const cardButton = page.getByRole("button", { name: "查看智能体", exact: true }).first();
-		await expect(cardButton).toBeVisible();
-		await cardButton.click();
+		const readOnly = new URL(page.url());
+		readOnly.pathname = `/chat/${entry.slug}`;
+		await page.goto(readOnly.href);
 		await expect(page.getByText("只读权限，可查看智能体和本人会话。")).toBeVisible();
 		await expect(page.getByLabel("消息输入", { exact: true })).toHaveCount(0);
 
@@ -184,7 +184,7 @@ test("员工会话在退组、撤权和重新授权后按当前权限恢复", as
 		await input.fill("有可使用权限的消息");
 		await page.getByRole("button", { name: "发送", exact: true }).click();
 		await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible();
-		const sid = new URL(page.url()).searchParams.get("session");
+		const sid = pageSessionId(page);
 		expect(sid).toBeTruthy();
 
 		await openGroups();
@@ -282,8 +282,7 @@ test("智能体下架后仍可在有权限的原会话中发送", async ({ page,
 	expect((await request.post("/api/kit/sessions", { data: { agent_slug: slug } })).status()).toBe(404);
 
 	const conversation = new URL(page.url());
-	conversation.searchParams.set("agent", slug);
-	conversation.searchParams.set("session", detail.session_id);
+	conversation.pathname = `/chat/${slug}/${detail.session_id}`;
 	await page.goto(conversation.href);
 	await page.getByLabel("消息输入", { exact: true }).fill("下架后继续原会话");
 	await page.getByRole("button", { name: "发送", exact: true }).click();

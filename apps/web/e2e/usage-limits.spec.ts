@@ -10,7 +10,7 @@ import {
 import type { APIRequestContext, Page, Route } from "@playwright/test";
 import { emptyUsageTrend, summaryFixture } from "./fixtures/usage.ts";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation, seedListedAgent } from "./helpers.ts";
+import { ADMIN_TOKEN, openConsoleNavigation, seedListedAgent, submitConsoleLogin } from "./helpers.ts";
 
 const unlimited: UsageLimitConfig = {
 	monthly_tokens: null,
@@ -22,8 +22,7 @@ const headers = { authorization: `Bearer ${ADMIN_TOKEN}` };
 
 async function openConsole(page: Page, url: string, apiBase: string, token = ADMIN_TOKEN) {
 	await page.goto(`${url}/?api=${encodeURIComponent(apiBase)}`);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(token);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, token);
 	await openConsoleNavigation(page);
 	await page.getByTestId("usage-tab").click();
 	await expect(page.getByRole("heading", { name: "Session 用量", exact: true })).toBeVisible();
@@ -56,7 +55,6 @@ test("月度限额保存与回读：默认、个人与恢复默认；发送达�
 		data: {
 			username,
 			display_name: displayName,
-			auth_type: "local",
 			password_mode: "custom",
 			password: "Usage-Limit!2026",
 		},
@@ -173,7 +171,7 @@ async function fixtureConsole(page: Page, consoleUrl: string) {
 		member_id: "member-limits",
 		username: "limit-user",
 		display_name: "限额样例成员",
-		auth_type: "local",
+		has_password: true,
 		status: "active",
 		created_at: "2026-10-26T00:00:00Z",
 		updated_at: "2026-10-26T00:00:00Z",

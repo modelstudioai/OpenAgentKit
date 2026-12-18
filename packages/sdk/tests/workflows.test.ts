@@ -81,7 +81,7 @@ it("auth factory restores opaque tokens and permanently cancels the previous Cli
 		member_id: "a",
 		username: "a",
 		display_name: "A",
-		auth_type: "local",
+		has_password: true,
 		status: "active",
 		created_at: expires_at,
 		updated_at: expires_at,

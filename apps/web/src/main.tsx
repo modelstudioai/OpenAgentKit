@@ -3,6 +3,7 @@ import { ErrorState } from "@openagentpack/kit-chat-ui";
 import i18n from "i18next";
 import { createRoot } from "react-dom/client";
 import { App } from "./app.tsx";
+import { readyDesktop } from "./features/auth/desktop-session.ts";
 import { ChatUILocaleBridge } from "./i18n/chat-ui-bridge.tsx";
 import { initI18n } from "./i18n/index.ts";
 import { bootstrapFailureMessage, isServerUnreachable } from "./lib/bootstrap-failure.ts";
@@ -41,7 +42,8 @@ function showBootstrapFailure(error: unknown) {
 							fixedAddress: i18n.t("serverAddressFixed"),
 						})}
 						onRetry={() => {
-							void openExperience();
+							if (window.kitDesktop?.role === "login") window.close();
+							else void openExperience();
 						}}
 					/>
 				</div>
@@ -55,9 +57,21 @@ let attempt = 0;
 async function openExperience() {
 	const current = ++attempt;
 	try {
+		await readyDesktop();
+		const location = new URL(window.location.href);
+		const beginEnterprise = window.kitDesktop?.role === "login" && location.searchParams.get("desktop-sso") === "1";
+		if (beginEnterprise) {
+			location.searchParams.delete("desktop-sso");
+			window.history.replaceState(null, "", location);
+		}
 		const { controller, config, baseUrl } = await bootstrapClient();
 		if (current !== attempt) {
 			controller.dispose();
+			return;
+		}
+		if (beginEnterprise) {
+			await controller.start();
+			await controller.loginWithOidc();
 			return;
 		}
 		root.render(

@@ -56,7 +56,11 @@ export class AdminLegacyOwnershipController {
 		request.setHeader("Cache-Control", "no-store");
 		const { subject } = requireAdmin(request);
 		return request.json({
-			data: await this.ownership.plan(request.input, { subject, keycloakSub: request.adminSession?.keycloakSub }),
+			data: await this.ownership.plan(request.input, {
+				subject,
+				memberId: request.adminSession?.memberId,
+				keycloakSub: request.adminSession?.keycloakSub,
+			}),
 		});
 	}
 
@@ -65,7 +69,11 @@ export class AdminLegacyOwnershipController {
 		request.setHeader("Cache-Control", "no-store");
 		const { subject } = requireAdmin(request);
 		return request.json({
-			data: await this.ownership.apply(request.input, { subject, keycloakSub: request.adminSession?.keycloakSub }),
+			data: await this.ownership.apply(request.input, {
+				subject,
+				memberId: request.adminSession?.memberId,
+				keycloakSub: request.adminSession?.keycloakSub,
+			}),
 		});
 	}
 }

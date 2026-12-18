@@ -109,16 +109,37 @@ describe("体验页配置与成员认证接线", () => {
 		}
 	});
 
+	it("纯企业登录仍能启动会话恢复且不显示密码入口", async () => {
+		location();
+		const data = {
+			apiBaseUrl: "",
+			protocolVersion: PROTOCOL_VERSION,
+			auth: { ...dualAuth, passwordLogin: false },
+			login: { member: { passwordLogin: false, oidcLogin: true }, admin: { passwordLogin: true, oidcLogin: false } },
+		};
+		const fetchImpl = vi
+			.fn<typeof fetch>()
+			.mockResolvedValueOnce(Response.json({ data }))
+			.mockResolvedValueOnce(noCookie());
+		const { controller } = await bootstrapClient(fetchImpl);
+		try {
+			expect(controller).toMatchObject({ mode: "oidc", passwordLogin: false });
+			await controller.start();
+			expect(controller.getSnapshot().status).toBe("signed-out");
+		} finally {
+			controller.dispose();
+		}
+	});
+
 	it.each([
 		{ label: "缺少认证配置", auth: undefined },
-		{ label: "仅支持企业登录", auth: { mode: "oidc", passwordLogin: false, oidc } },
 		{ label: "匿名模式", auth: { mode: "anonymous", passwordLogin: true } },
 	])("$label 时拒绝初始化", async ({ auth }) => {
 		location();
 		const fetchImpl = vi
 			.fn<typeof fetch>()
 			.mockResolvedValueOnce(Response.json({ data: { apiBaseUrl: "", protocolVersion: PROTOCOL_VERSION, auth } }));
-		await expect(bootstrapClient(fetchImpl)).rejects.toThrow("体验页需要支持 Kit 成员密码登录的 Kit Server");
+		await expect(bootstrapClient(fetchImpl)).rejects.toThrow("体验页需要有效的 Kit 成员认证配置");
 		expect(fetchImpl).toHaveBeenCalledTimes(1);
 	});
 

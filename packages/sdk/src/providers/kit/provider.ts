@@ -8,7 +8,10 @@ export function createKitChatProvider(
 		KitClient,
 		"listEvents" | "stream" | "sendMessage" | "interrupt" | "toolApprovals" | "submitToolApproval"
 	> &
-		Partial<Pick<KitClient, "listThreads" | "listThreadEvents" | "session" | "supports">> &
+		Partial<Pick<KitClient, "listThreads" | "listThreadEvents" | "supports">> & {
+			/** 只读取 remote_status：结构化放宽后，管理端调试会话这类窄客户端也能直接接入。 */
+			session?: (id: string, signal?: AbortSignal) => Promise<{ remote_status?: string | undefined }>;
+		} &
 		Pick<ChatProvider, "readRemoteStatus">,
 ): ChatProvider {
 	const readRemoteStatus =

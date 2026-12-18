@@ -107,7 +107,7 @@ flowchart LR
 
 Kit 部署在团队自己的环境中，提供应用界面、身份与运营管理；Agent 的推理和工具执行由百炼承载。
 体验页与管理端可以作为静态资源部署，通过 `/api/config` 注入的 `apiBaseUrl` 连接 Kit Server，
-支持前后端分开部署。桌面壳把体验页静态产物放在本机 `127.0.0.1` 上打开，连接地址在打包时写入。
+支持前后端分开部署。桌面壳打开客户部署的员工 HTTPS 站点，地址在打包时写入。
 服务端、管理端和数据库不进安装包。
 
 | 层次 | 职责 |
@@ -241,10 +241,10 @@ pnpm start:dev             # 首次引导配置，随后启动 server :8787 + we
 pnpm start                 # 读取 .env.production，构建并启动服务端 :8787
 ```
 
-没有 `.env.development` 和旧 `.env` 时，`pnpm start:dev` 引导选择 Mock 或真实百炼，生成随机 `ADMIN_TOKEN`，
+没有 `.env.development` 和旧 `.env` 时，`pnpm start:dev` 引导选择 Mock 或真实百炼，生成本机脚本的 `KIT_MACHINE_TOKENS`，
 并以仅当前用户可读写的权限创建 `.env.development`。`.env.example` 只作模板，不会在启动时读取。
 Mock 无需百炼凭据；真实百炼需输入 API Key（不回显），再选择 Workspace ID 或 Base URL。
-管理员令牌写入 `.env.development`。登录管理端时使用该文件中的 `ADMIN_TOKEN`。
+管理端使用密码或企业登录。首次启动请按[账号初始化与升级手册](docs/auth-delivery.md)创建首管。
 生产环境写在 `.env.production`，留空则使用平台或 shell 注入的值；生产入口拒绝占位值 `change-me`。
 默认 Mock 数据位于 `.scratch/local-demo/data`，真实百炼数据位于仓库根 `.data`。
 
@@ -298,10 +298,12 @@ export default {
 旧配置字段 `auth.keycloak.enabled` 仍可读取。同一配置段同时填写时，优先使用 `auth.sso.enabled`。
 
 首次执行 `pnpm start:dev` 时，明确配置 `mock` 或 `sdk` 可跳过模式选择；`sdk` 仍引导填写百炼凭据。
-生成的 `.env.development` 包含管理员令牌和引导中填写的值，项目配置已提供的字段继续由项目文件读取。
+生成的 `.env.development` 包含本地机器密钥和引导中填写的值，项目配置已提供的字段继续由项目文件读取。
 已有模式文件原样复用。凭据及部署连接参数从模式文件或平台环境注入。
 
 macOS 或 Linux 上，安装依赖后运行 `pnpm start:dev server`。
+如需允许员工自行注册本地账号，在服务端设置 `KIT_MEMBER_REGISTRATION_ENABLED=true` 并保持员工密码登录开启，重启后刷新员工页。点击登录卡片底部的「注册」，填写用户名、密码和确认密码。注册后回到登录卡片，输入密码即可登录。自助注册默认关闭，开启后无需企业身份即可创建普通员工账号。仅允许企业成员接入的部署请保持关闭。
+
 开发入口会自动准备本地 Keycloak，创建 `kit` Realm 与 `kit-web` 客户端。体验页同时提供成员账号密码和企业登录。
 首次启动需要访问 GitHub 下载发行包，重启会复用本地数据。详见[开发时联动启动](./apps/server/README.md#开发时联动启动)。
 
@@ -311,7 +313,7 @@ macOS 或 Linux 上，安装依赖后运行 `pnpm start:dev server`。
 `pnpm start` 使用 `.env.production`，不会由引导自动生成。请复制 `.env.example` 为 `.env.production` 后填写。
 打桌面安装包时，窗口连接的服务器地址是仓库根 `.env.production` 里的 `KIT_DESKTOP_SERVER_URL`。
 GitHub 上没有这份文件，发布读取仓库变量 `KIT_DESKTOP_SERVER_URL`。
-没设置时安装包连接 `http://127.0.0.1:8787`，发布继续。根目录 `pnpm build` 不编译桌面壳，编译安装包用 `pnpm build:desktop`。
+生产必须指定员工 HTTPS 页面，留空则构建失败。根目录 `pnpm build` 不编译桌面壳，编译壳使用 `pnpm build:desktop`。见[部署和打包](./docs/desktop-deployment.md)。
 每个变量的含义见 [配置文件说明](./docs/configuration.md)。
 
 | 变量 | 必填 | 说明 |
@@ -319,22 +321,21 @@ GitHub 上没有这份文件，发布读取仓库变量 `KIT_DESKTOP_SERVER_URL`
 | `BAILIAN_API_KEY` | 连接真实 Provider 时必填 | 百炼 API Key，只存在于服务端 |
 | `BAILIAN_WORKSPACE_ID` | 与 `BAILIAN_BASE_URL` 二选一 | 用于推导 Provider 地址 |
 | `BAILIAN_BASE_URL` | 与 `BAILIAN_WORKSPACE_ID` 二选一 | 显式指定 Provider 地址 |
-| `ADMIN_TOKEN` | 需要有效值 | 管理端登录令牌。开发由引导写入 `.env.development`。生产可写在 `.env.production`，留空则使用平台或 shell 注入的值；生产入口拒绝 `change-me` |
+| `KIT_MACHINE_TOKENS` | 可选 | 本地服务脚本按机器 ID 配置独立随机密钥。管理员交互使用 Cookie |
 | `KIT_GATEWAY` | 否 | `auto`（默认）、`mock` 或 `sdk` |
-| `KIT_SSO_ENABLED` | 否 | 企业登录默认开启。设为 `false` 时，员工只用 Kit 账密登录，Console 使用管理员令牌 |
+| `KIT_SSO_ENABLED` | 否 | 企业登录默认开启。设为 `false` 时，两端仅保留各自开启的密码入口 |
 | `KIT_OIDC_ISSUER` | 启用企业登录的独立服务或接入已有 Keycloak 时必填 | Realm 的完整 issuer 地址，须与令牌的 `iss` 一致 |
 | `KIT_OIDC_CLIENT_ID` / `KIT_OIDC_AUDIENCE` | 启用企业登录的独立服务或接入已有 Keycloak 时必填 | OIDC 客户端 ID 和 Kit API 的 audience，两者须不同 |
 | `KIT_DATA_DIR` | 否 | 本地数据目录。仓库内未设置时使用仓库根 `.data`，相对路径也相对仓库根。升级前的库若仍在 `apps/server` 下，开发启动会提示旧路径，不自动搬动 |
 | `KIT_CORS_ORIGINS` | 否 | 允许跨域的体验页来源 |
 | `KIT_PUBLIC_BASE_URL` | 否 | 跨域部署时的公开服务地址 |
-| `KIT_ADMIN_TOKENS` | 否 | 追加管理员令牌，格式为 `<token>` 或 `<token>:admin` |
 
 企业登录开关兼容旧变量 `KIT_KEYCLOAK_ENABLED`。模式文件优先于 shell 和平台环境，同一来源同时设置两项时取非空的 `KIT_SSO_ENABLED`。
 
 ### 部署
 
 - 前端：`pnpm build` 后静态托管 `apps/web/dist`、`apps/console/dist`、`apps/storybook/out`。
-- 服务端：仓库内执行 `node apps/server/dist/bin.js` 时读取 `.env.production`，不跟随 shell 的 `KIT_ENV`，也不把文件配置写回进程环境。`ADMIN_TOKEN=change-me` 时退出。放在仓库其他目录的发行包只使用平台注入的环境。
+- 服务端：仓库内执行 `node apps/server/dist/bin.js` 时读取 `.env.production`，不跟随 shell 的 `KIT_ENV`，也不把文件配置写回进程环境。非空的旧静态管理员令牌将阻止 C 版启动。放在仓库其他目录的发行包只使用平台注入的环境。
 - 数据目录：`KIT_DATA_DIR` 必须位于持久化磁盘。仓库内相对路径相对仓库根，未设置时为仓库根 `.data`。
 - 反向代理：`/api` 与静态资源分别回退，不要把 API 错误改写成 HTML。
 - 跨域直连：配置 `KIT_PUBLIC_BASE_URL` 与 `KIT_CORS_ORIGINS`；同源部署使用 `/api/config` 的空 `apiBaseUrl`。
@@ -349,13 +350,13 @@ GitHub 上没有这份文件，发布读取仓库变量 `KIT_DESKTOP_SERVER_URL`
 pnpm start:dev
 ```
 
-1. 打开[管理端](http://localhost:5174)，使用 `.env.development` 的 `ADMIN_TOKEN` 登录，进入「创建智能体」，
+1. 打开[管理端](http://localhost:5174)，使用初始化的管理账号登录，进入「创建智能体」，
    选择「导入现有配置」或「从零开始创建」，填写展示信息、智能体配置及所需运行时资源。
 2. 点击「下一步：预览调试」。若有待发布资源，先审阅本批次计划并显式确认发布；仅复用已有远端
    配置时直接进入预览。调试后点击「保存智能体」，保存为模版。
 3. 在「智能体管理」列表点击「上架」，审阅计划并确认。使用本地密码登录时，在「成员管理」创建账号。
-   企业员工可直接用 Keycloak 账号登录[体验页](http://localhost:5173)。首次登录弹出「绑定已有账号」，
-   验证 Kit 用户名和密码可沿用原账号，点击「跳过」则创建仅支持 SSO 的新成员。登录后在广场选择智能体开始对话。
+   企业员工可用 Keycloak 登录[体验页](http://localhost:5173)。允许自助入驻时，首次登录可选择「直接进入」创建无密码独立账号，
+   或「关联已有账号」并验证原账号密码。独立账号不能合并，可在「账号与安全」设置账号密码。关闭员工密码登录时自动创建无密码成员。已有绑定直接进入。登录后在广场选择智能体开始对话。
 
 `KIT_GATEWAY=mock` 使用本地模拟数据；连接真实 Provider 时，确认发布会创建远端资源。
 测试与验收命令见 [`docs/validation.md`](./docs/validation.md)。
@@ -402,7 +403,7 @@ Mock 提供本地模拟的资源和对话，成员登录仍由 Kit Server 校验
 
 ### 管理端和体验页分别用什么账号？
 
-本地管理端默认用 `.env.development` 里的 `ADMIN_TOKEN` 登录。进入「成员管理」创建成员后，用该成员的账号密码登录体验页。
+本地管理端使用独立的管理员账号登录。进入「成员管理」创建成员后，用该成员的账号密码登录体验页。
 已绑定 Keycloak 的成员也可以在启用企业登录时用原企业账号登录。
 
 ### 为什么 `pnpm start:dev` 会先构建？

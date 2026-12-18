@@ -9,8 +9,11 @@ export interface AdminIdentity {
 
 export interface AuthenticatedAdminSession {
 	tokenHash: string;
+	authenticatedAt: string;
 	identity: AdminIdentity;
 	keycloakSub: string | null;
+	memberId: string;
+	loginMethod: "password" | "oidc";
 	sessionId: string;
 	expiresAt: string;
 }

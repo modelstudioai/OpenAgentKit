@@ -48,6 +48,7 @@ export {
 	LayoutSidebarRightCollapseIcon,
 	PackageIcon,
 	PaperclipIcon,
+	PreviewIcon,
 	SearchIcon,
 	SettingsIcon,
 	TextRecognitionIcon,

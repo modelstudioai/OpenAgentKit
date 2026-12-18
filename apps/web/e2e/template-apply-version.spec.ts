@@ -6,7 +6,7 @@ import {
 } from "@openagentkit/sdk/protocol";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, openConsoleNavigation, submitConsoleLogin } from "./helpers.ts";
 
 const apiBase = process.env.KIT_E2E_API_URL ?? "http://localhost:8787";
 const templatesUrl = `${apiBase}/api/admin/templates`;
@@ -79,8 +79,7 @@ async function openTemplate(page: Page, template: TemplateView, authenticated = 
 	url.searchParams.set("api", apiBase);
 	await page.goto(url.href);
 	if (!authenticated) {
-		await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-		await page.getByRole("button", { name: "进入", exact: true }).click();
+		await submitConsoleLogin(page, ADMIN_TOKEN);
 	}
 	await openConsoleNavigation(page);
 	await page.getByTestId("template-list-tab").click();

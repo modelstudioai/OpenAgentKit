@@ -49,7 +49,7 @@ async function setup(reuseAcrossTurns = false) {
 			member_id: "member",
 			username: "member",
 			display_name: "Member",
-			auth_type: "local",
+			has_password: true,
 			status: "active",
 			created_at: now,
 			updated_at: now,

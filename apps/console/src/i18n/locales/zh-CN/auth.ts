@@ -1,9 +1,37 @@
-/** auth 命名空间：管理端登录页。 */
+/** auth 命名空间：管理员登录页。 */
 export default {
-	heading: "管理端登录",
+	passwordSubmit: "密码登录",
+	usernamePlaceholder: "请输入用户名",
+	passwordPlaceholder: "请输入密码",
+	showPassword: "显示密码",
+	hidePassword: "隐藏密码",
+	processing: "处理中…",
+	hero: {
+		brand: "OpenAgentKit",
+		poweredBy: "Powered by Bailian",
+		protocol: {
+			title: "MA 协议原生对接",
+			description: "无需关注底层解析，专注业务场景",
+		},
+		approval: {
+			title: "工具与审批可视化",
+			description: "人工介入、多 Agent 协作全透明",
+		},
+		layers: {
+			title: "按需分层接入",
+			description: "组件 / Hooks / 完整应用自由选",
+		},
+	},
+	heading: "管理员登录",
+	username: "管理员用户名",
+	password: "密码",
+	passwordLogin: "密码登录",
+	invalidPassword: "登录失败，请核对用户名和密码或联系管理员。",
+	noLogin: "当前站点未开放管理端登录，请联系部署管理员。",
+	sessionMismatch: "登录会话已变更，请重新登录。",
 	hintPrefix: "请输入",
 	hintSuffix: "（本地开发见仓库根 .env.development，部署环境使用平台注入的值）。令牌仅发送给配置的服务。",
-	submit: "进入",
+	submit: "登录",
 	oidcLogin: "企业登录",
 	oidcLogout: "退出登录",
 	oidcFailed: "企业登录未完成，请重新登录。",

@@ -1,6 +1,7 @@
 {
   "title": "反馈",
   "pages": [
+    "deploy-promo-card",
     "actions",
     "reasoning-block",
     "tool-call-card",

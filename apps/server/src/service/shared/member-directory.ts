@@ -17,15 +17,28 @@ const MEMBER_COLUMNS = {
 	username: true,
 	display_name: true,
 	email: true,
-	auth_type: true,
 	status: true,
 	created_at: true,
 	updated_at: true,
 } as const;
 
-function toView(row: MemberRow): MemberView {
+const enterpriseMember = "企业成员";
+
+function oidcNames(
+	type: KitAccountType,
+	profile: { preferredUsername?: string; displayName?: string },
+	local?: string,
+) {
+	if (type === "member") return { username: local, displayName: profile.displayName ?? local ?? enterpriseMember };
+	const preferred = profile.preferredUsername?.trim().toLowerCase();
+	const username = preferred && /^[a-z0-9][a-z0-9_.-]{2,31}$/.test(preferred) ? preferred : undefined;
+	return { username, displayName: profile.displayName };
+}
+
+function toView(row: MemberRow, has_password = true): MemberView {
 	const { email, ...member } = row;
-	return { ...member, ...(email ? { email } : {}) };
+	if (!has_password && member.display_name === member.username) member.display_name = enterpriseMember;
+	return { ...member, has_password, ...(email ? { email } : {}) };
 }
 
 function readCursor(token: string | undefined, search: string): Cursor | undefined {
@@ -57,21 +70,45 @@ function readCursor(token: string | undefined, search: string): Cursor | undefin
 export class MemberDirectoryService {
 	constructor(@Inject(StoreDatabase) private readonly db: StoreDatabase) {}
 
+	/** 由调用方在本地建号事务中调用。只投影允许的员工字段，唯一性由数据库保证。 */
+	async createLocal(
+		{ username, display_name, email }: Pick<MemberView, "username" | "display_name" | "email">,
+		passwordHash: string,
+	) {
+		const now = new Date().toISOString();
+		const member = {
+			member_id: `member_${randomUUID()}`,
+			username,
+			display_name,
+			...(email ? { email } : {}),
+			status: "active" as const,
+			created_at: now,
+			updated_at: now,
+		};
+		const inserted = await this.db.insertEntityIfAbsent(
+			KitMembersEntity,
+			{ ...member, type: "member", email: member.email ?? null, password_hash: passwordHash },
+			["type", "username"],
+		);
+		if (!inserted) throw new KitError("conflict", "用户名已存在，请使用其他用户名");
+		return { ...member, has_password: true };
+	}
+
 	async createOidc(
 		profile: { preferredUsername?: string; displayName?: string; email?: string },
 		type: KitAccountType,
+		local?: { username: string; passwordHash: string },
 	): Promise<MemberView> {
-		const preferred = profile.preferredUsername?.trim().toLowerCase();
-		let username = preferred && /^[a-z0-9][a-z0-9_.-]{2,31}$/.test(preferred) ? preferred : undefined;
+		const names = oidcNames(type, profile, local?.username);
+		let username = names.username;
 		const now = new Date().toISOString();
 		for (;;) {
 			username ??= `kc-${randomUUID().replaceAll("-", "").slice(0, 28)}`;
 			const member: MemberView = {
 				member_id: `member_${randomUUID()}`,
 				username,
-				display_name: profile.displayName || username,
+				display_name: names.displayName ?? username,
 				...(profile.email ? { email: profile.email } : {}),
-				auth_type: "oidc",
 				status: "active",
 				created_at: now,
 				updated_at: now,
@@ -79,12 +116,16 @@ export class MemberDirectoryService {
 			if (
 				await this.db.insertEntityIfAbsent(
 					KitMembersEntity,
-					{ ...member, type, email: member.email ?? null, password_hash: null },
+					{ ...member, type, email: member.email ?? null, password_hash: local?.passwordHash ?? null },
 					["type", "username"],
 				)
 			)
-				return member;
-			// 用户名仅作展示；发生冲突时分配独立账号，避免把业务数据归给同名用户。
+				return { ...member, has_password: !!local };
+			if (local)
+				throw new KitError("conflict", "用户名已被使用，请更换用户名，或返回选择「关联已有账号」并验证原密码。", {
+					messageKey: "serverErrors.onboardingUsernameTaken",
+				});
+			// 冲突时分配独立账号，避免把业务数据归给同名用户。
 			username = undefined;
 		}
 	}
@@ -96,20 +137,33 @@ export class MemberDirectoryService {
 				select: MEMBER_COLUMNS,
 			}),
 		)) as MemberRow | null;
-		return row ? toView(row) : null;
+		return row ? toView(row, await this.hasPassword(memberId)) : null;
+	}
+
+	async hasPassword(memberId: string) {
+		return this.db.read((manager) =>
+			manager
+				.createQueryBuilder(KitMembersEntity, "m")
+				.where({ member_id: memberId, type: "member" })
+				.andWhere("m.password_hash IS NOT NULL")
+				.getExists(),
+		);
 	}
 
 	/** 仅供服务端密码验证使用；此返回值不可用于 API 或审计。 */
-	async findCredentials(username: string): Promise<{ member: MemberView; passwordHash: string } | null> {
+	async findCredentials(
+		username: string,
+		type: KitAccountType = "member",
+	): Promise<{ member: MemberView; passwordHash: string; version: number } | null> {
 		const row = (await this.db.read((manager) =>
 			manager.findOne(KitMembersEntity, {
-				where: { username, type: "member", auth_type: "local" },
-				select: { ...MEMBER_COLUMNS, password_hash: true },
+				where: { username, type },
+				select: { ...MEMBER_COLUMNS, password_hash: true, authorization_version: true },
 			}),
-		)) as (MemberRow & { password_hash: string | null }) | null;
+		)) as (MemberRow & { password_hash: string | null; authorization_version: number }) | null;
 		if (!row?.password_hash) return null;
-		const { password_hash: passwordHash, ...view } = row;
-		return { member: toView(view), passwordHash };
+		const { password_hash: passwordHash, authorization_version, ...view } = row;
+		return { member: { ...toView(view), has_password: true }, passwordHash, version: Number(authorization_version) };
 	}
 
 	async list(options: MembersQuery): Promise<MembersPage> {
@@ -117,7 +171,7 @@ export class MemberDirectoryService {
 		const cursor = readCursor(options.page_token, search);
 		// LIKE 的通配符按字面搜索，避免用户名中的下划线匹配其他成员。
 		const pattern = likePattern(search);
-		const rows = (await this.db.read((manager) => {
+		const rows = await this.db.read(async (manager) => {
 			const query = manager
 				.createQueryBuilder(KitMembersEntity, "member")
 				.select(Object.keys(MEMBER_COLUMNS).map((column) => `member.${column}`))
@@ -131,13 +185,15 @@ export class MemberDirectoryService {
 					at: cursor.created_at,
 					id: cursor.member_id,
 				});
-			return query
+			const { raw, entities } = await query
+				.addSelect("CASE WHEN member.password_hash IS NULL THEN 0 ELSE 1 END", "has_password")
 				.orderBy("member.created_at", "DESC")
 				.addOrderBy("member.member_id", "DESC")
 				.take(options.limit + 1)
-				.getMany();
-		})) as MemberRow[];
-		const data = rows.slice(0, options.limit).map(toView);
+				.getRawAndEntities<{ has_password: number | string }>();
+			return entities.map((row, index) => toView(row as MemberRow, Number(raw[index]?.has_password) === 1));
+		});
+		const data = rows.slice(0, options.limit);
 		const last = data.at(-1);
 		return {
 			data,

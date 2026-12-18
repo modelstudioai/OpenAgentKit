@@ -109,10 +109,7 @@ it("YAML 草稿支持五类资源、原文和修订校验，不创建源码目�
 	expect((await t.request(receipt, "GET", undefined, "admin-b")).status).toBe(404);
 	expect((await t.request(`/api/admin/operations/${op.operation_id}`, "GET", undefined, "admin-b")).status).toBe(404);
 	const credentials = { username: "receipt-reader", password: `Kit1!${randomUUID().slice(0, 18)}` };
-	await t.services.members.create(
-		{ ...credentials, display_name: "Receipt reader", auth_type: "local", password_mode: "custom" },
-		"test",
-	);
+	await t.services.members.create({ ...credentials, display_name: "Receipt reader", password_mode: "custom" }, "test");
 	const member = await t.services.memberAuth.login(credentials);
 	expect((await t.request(receipt, "GET", undefined, member.sessionToken)).status).toBe(403);
 	expect(saved.resources.find((item) => item.id === created.agent.id)?.version).toBe(1);

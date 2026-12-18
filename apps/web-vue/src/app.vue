@@ -32,10 +32,11 @@ function reload() {
 			<ErrorState :message="bootstrapError" :on-retry="reload" />
 		</main>
 		<MemberAuthGate v-else-if="controller" :controller="controller">
-			<template #default="{ member, onLogout, client, chatProvider }">
+			<template #default="{ member, onLogout, onSecurity, client, chatProvider }">
 				<WorkspaceShell
 					v-if="client && chatProvider"
 					:member="member"
+					:on-security="onSecurity"
 					:client="client"
 					:chat-provider="chatProvider"
 					:branding="branding"

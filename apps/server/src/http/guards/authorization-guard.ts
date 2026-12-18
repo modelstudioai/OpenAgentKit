@@ -22,7 +22,11 @@ async function authenticateAdmin(
 	services: KitAuthorizationDependencies,
 	access: Extract<RouteAccess, { kind: "admin" }>,
 ) {
-	if (sessionTransport(request) !== "cookie") return resolveAdminIdentity(request, services.config);
+	if (sessionTransport(request) !== "cookie") {
+		if (cookieToken(request, services.config, undefined, "admin"))
+			throw new KitError("invalid_request", "管理端 Cookie 不能与其他凭据混用");
+		return resolveAdminIdentity(request, services.config);
+	}
 	if (request.header("authorization") !== undefined)
 		throw new KitError("invalid_request", "管理员 Cookie 请求不能同时携带 Authorization");
 	const session = await services.adminSessions.resolve(

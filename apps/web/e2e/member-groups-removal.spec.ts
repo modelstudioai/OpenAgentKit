@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN } from "./helpers.ts";
+import { ADMIN_TOKEN, submitConsoleLogin } from "./helpers.ts";
 
 const api = process.env.KIT_E2E_API_URL ?? "http://localhost:8787";
 const origin = process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174";
@@ -15,7 +15,6 @@ for (const width of [1280, 390]) {
 			data: {
 				username: `kit-e2e-m-${suffix}`,
 				display_name: `分组移除验收成员 ${suffix}`,
-				auth_type: "local",
 				password_mode: "auto",
 			},
 		});
@@ -45,8 +44,7 @@ for (const width of [1280, 390]) {
 			return target.href;
 		};
 		await page.goto(consoleUrl("/groups"));
-		await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-		await page.getByRole("button", { name: "进入", exact: true }).click();
+		await submitConsoleLogin(page, ADMIN_TOKEN);
 		for (const path of ["/members", "/groups", `/groups/${group.group_id}`]) {
 			await page.goto(consoleUrl(path));
 			await expect(page).toHaveURL(consoleUrl("/members"));

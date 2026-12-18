@@ -4,6 +4,7 @@ import { type AdminCookieSessionView, KitError } from "@openagentkit/sdk/protoco
 import { LessThan, LessThanOrEqual, MoreThan } from "typeorm";
 import type { ServerConfig } from "../../config.ts";
 import { KitAdminSessionsEntity } from "../../entity/tables/kit-admin-sessions.entity.ts";
+import type { KitOidcMemberBindingsEntity } from "../../entity/tables/kit-oidc-member-bindings.entity.ts";
 import { StoreDatabase } from "../../store/database.ts";
 import { type AuthStreamBinding, expiringAuthStream, watchSessionStream } from "../../utils/expiring-auth-stream.ts";
 import {
@@ -14,6 +15,8 @@ import {
 	sessionActivityExpiresAt,
 } from "../../utils/identity-types.ts";
 import { KIT_CONFIG } from "../../utils/injection-tokens.ts";
+import { accountVersion, adminPrincipal, requireBinding } from "./account-policy.ts";
+import { AuditService } from "./audit.ts";
 import { OidcAdminAuthorizationService } from "./oidc-admin-authorization.ts";
 import type { VerifiedToken } from "./oidc-auth.ts";
 
@@ -21,7 +24,8 @@ interface AdminLoginAuthorization {
 	subject: string;
 	keycloakSub: string;
 	proofExpiresAt: string;
-	authorizationExpiresAt: string;
+	authorizationExpiresAt: string | null;
+	subjectKey: string;
 }
 
 type AuthorizedSessionRecord = KitAdminSessionsEntity & {
@@ -51,47 +55,82 @@ export class AdminSessionService {
 
 	private configured() {
 		const { oidc } = this.config;
-		if (oidc?.clientType !== "confidential" || !oidc.groups)
-			throw new KitError("forbidden", "当前部署未启用管理员企业登录");
+		if (!oidc?.groups?.adminRedirectUri) throw new KitError("forbidden", "当前部署未启用管理员企业登录");
 		return { oidc, groups: oidc.groups };
 	}
 
 	private tokenHash(token: string) {
-		const { oidc, groups } = this.configured();
-		return hash(JSON.stringify([oidc.issuer, oidc.clientId, oidc.audience, groups.admin, token]));
+		return hash(`kit-admin-session:${token}`);
 	}
 
 	async authorizeLogin(proof: VerifiedToken): Promise<AdminLoginAuthorization> {
-		const { groups } = this.configured();
-		if (!proof.groups?.includes(groups.admin)) throw groupRequired();
+		const { oidc, groups } = this.configured();
+		if (groups.admin && !proof.groups?.includes(groups.admin)) throw groupRequired();
 		if (!(Date.parse(proof.expiresAt) > Date.now())) throw unauthorized();
-		const authorizationExpiresAt = await this.authorization.verify(proof.subject);
-		if (!authorizationExpiresAt) throw groupRequired();
+		const authorizationExpiresAt = oidc.legacyDualGroup ? await this.authorization.verify(proof.subject) : null;
+		if (oidc.legacyDualGroup && !authorizationExpiresAt) throw groupRequired();
 		return {
 			subject: oidcAdminSubject(proof.subjectKey),
+			subjectKey: proof.subjectKey,
 			keycloakSub: proof.subject,
 			proofExpiresAt: proof.expiresAt,
-			authorizationExpiresAt,
+			authorizationExpiresAt: authorizationExpiresAt ?? null,
 		};
 	}
 
-	async issue(authorization: AdminLoginAuthorization) {
+	async issue(authorization: AdminLoginAuthorization, binding: KitOidcMemberBindingsEntity) {
+		const now = new Date().toISOString();
+		if (
+			authorization.proofExpiresAt <= now ||
+			(authorization.authorizationExpiresAt && authorization.authorizationExpiresAt <= now) ||
+			!binding.member_id ||
+			binding.type !== "admin" ||
+			binding.subject_key !== authorization.subjectKey ||
+			binding.revoked_at
+		)
+			throw unauthorized();
+		return this.createSession(binding.member_id, undefined, { authorization, binding });
+	}
+
+	issuePassword(memberId: string, version: number) {
+		if (!this.config.adminPasswordLogin) throw new KitError("forbidden", "当前部署已关闭管理端密码登录");
+		return this.db.transaction(() => this.createSession(memberId, version));
+	}
+
+	private async createSession(
+		memberId: string,
+		version?: number,
+		enterprise?: { authorization: AdminLoginAuthorization; binding: KitOidcMemberBindingsEntity },
+	) {
+		const authorization_version = await accountVersion(this.db, memberId, "admin", version, true);
+		// 首次建号时已经确立主体。旧账号缺少唯一归属时不得凭本次登录擅自认领。
+		const subject = await adminPrincipal(this.db, memberId);
 		const now = Date.now();
 		const createdAt = new Date(now).toISOString();
-		const { subject, keycloakSub, proofExpiresAt, authorizationExpiresAt } = authorization;
-		if (proofExpiresAt <= createdAt || authorizationExpiresAt <= createdAt) throw unauthorized();
 		const expiresAt = new Date(now + KIT_SESSION_IDLE_MS).toISOString();
 		const token = tokenPrefix + randomBytes(32).toString("base64url");
+		const login_method = enterprise ? ("oidc" as const) : ("password" as const);
 		await this.db.write(async (manager) => {
 			await manager.delete(KitAdminSessionsEntity, { expires_at: LessThanOrEqual(createdAt) });
 			await manager.insert(KitAdminSessionsEntity, {
 				token_hash: this.tokenHash(token),
+				member_id: memberId,
 				subject,
-				expires_at: expiresAt,
+				login_method,
+				authorization_version,
 				created_at: createdAt,
-				keycloak_sub: keycloakSub,
-				authorization_expires_at: authorizationExpiresAt,
+				expires_at: expiresAt,
+				keycloak_sub: enterprise?.authorization.keycloakSub ?? null,
+				authorization_expires_at: enterprise?.authorization.authorizationExpiresAt ?? null,
+				oidc_subject_key: enterprise?.binding.subject_key ?? null,
+				oidc_bound_at: enterprise?.binding.bound_at ?? null,
 			});
+		});
+		await new AuditService(this.db).append({
+			subject,
+			action: "accounts.login",
+			target: memberId,
+			detail: { login_method },
 		});
 		return {
 			token,
@@ -99,6 +138,8 @@ export class AdminSessionService {
 			view: {
 				subject,
 				role: "admin" as const,
+				member_id: memberId,
+				login_method,
 				session_id: hash(`kit-admin-session-id:${token}`),
 				expires_at: expiresAt,
 			},
@@ -112,7 +153,23 @@ export class AdminSessionService {
 				...(lock && this.db.dialect !== "sqlite" ? { lock: { mode: "pessimistic_write" as const } } : {}),
 			}),
 		);
-		if (!record || !(Date.parse(record.expires_at) > Date.now())) throw unauthorized();
+		if (
+			!record?.member_id ||
+			!record.login_method ||
+			record.authorization_version === null ||
+			!(Date.parse(record.expires_at) > Date.now()) ||
+			!record.created_at ||
+			!(Date.parse(record.created_at) + KIT_SESSION_MAX_AGE_MS > Date.now())
+		)
+			throw unauthorized();
+		const id = record.member_id;
+		await accountVersion(this.db, id, "admin", Number(record.authorization_version));
+		if ((await adminPrincipal(this.db, id)) !== record.subject) throw unauthorized();
+		if (record.login_method === "oidc") {
+			const oidc = this.config.oidc;
+			if (!oidc?.groups?.adminRedirectUri) throw unauthorized();
+			await requireBinding(this.db, "admin", id, record.oidc_subject_key, record.oidc_bound_at, hash(oidc.issuer));
+		} else if (record.login_method !== "password") throw unauthorized();
 		return record;
 	}
 
@@ -147,6 +204,8 @@ export class AdminSessionService {
 	}
 
 	private async requireAuthorized(tokenHash: string) {
+		const active = await this.requireActive(tokenHash);
+		if (active.login_method === "password" || !this.config.oidc?.legacyDualGroup) return active;
 		const record = await this.authorizationRecord(tokenHash);
 		if (record.authorization_expires_at > new Date().toISOString()) return record;
 		const checking = this.checks.get(tokenHash);
@@ -161,14 +220,23 @@ export class AdminSessionService {
 		purpose: "access" | "logout" = "access",
 	): Promise<AuthenticatedAdminSession> {
 		const { oidc } = this.config;
-		if (oidc?.clientType !== "confidential" || !oidc.groups) throw unauthorized();
 		if (!token || !tokenPattern.test(token)) throw unauthorized();
-		const tokenHash = this.tokenHash(token);
+		let tokenHash = this.tokenHash(token);
+		if (
+			oidc?.legacyDualGroup &&
+			oidc.groups?.admin &&
+			!(await this.db.read((m) => m.existsBy(KitAdminSessionsEntity, { token_hash: tokenHash })))
+		) {
+			tokenHash = hash(JSON.stringify([oidc.issuer, oidc.clientId, oidc.audience, oidc.groups.admin, token]));
+		}
 		const record = await (purpose === "logout" ? this.requireActive(tokenHash) : this.requireAuthorized(tokenHash));
 		return {
 			tokenHash,
+			authenticatedAt: record.created_at!,
 			identity: { role: "admin", subject: record.subject },
 			keycloakSub: record.keycloak_sub,
+			memberId: record.member_id!,
+			loginMethod: record.login_method!,
 			sessionId: hash(`kit-admin-session-id:${token}`),
 			expiresAt: record.expires_at,
 		};
@@ -187,7 +255,14 @@ export class AdminSessionService {
 					record.expires_at = expiresAt;
 				}
 			}
-			return { subject: record.subject, role: "admin", session_id: session.sessionId, expires_at: record.expires_at };
+			return {
+				subject: record.subject,
+				role: "admin",
+				member_id: session.memberId,
+				login_method: session.loginMethod,
+				session_id: session.sessionId,
+				expires_at: record.expires_at,
+			};
 		});
 	}
 
@@ -208,7 +283,9 @@ export class AdminSessionService {
 			session.tokenHash,
 			async () => {
 				const { expires_at, authorization_expires_at } = await this.requireAuthorized(session.tokenHash);
-				return authorization_expires_at < expires_at ? authorization_expires_at : expires_at;
+				return authorization_expires_at && authorization_expires_at < expires_at
+					? authorization_expires_at
+					: expires_at;
 			},
 			unauthorized,
 		);

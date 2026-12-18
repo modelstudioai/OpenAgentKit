@@ -8,6 +8,8 @@ import {
 	EmptyState,
 	ErrorState,
 	Layout,
+	LoginFields,
+	LoginLayout,
 	Menu,
 	MenuContent,
 	MenuItem,
@@ -229,7 +231,7 @@ export function SessionSearchEntry(props: Pick<GeneralComponentsProps, "sessions
 }
 
 export function ConnectionFailure({ onRetry }: Pick<GeneralComponentsProps, "onRetry">) {
-	return <ErrorState message="连接失败，已保留草稿。" onRetry={onRetry} />;
+	return <ErrorState hideHeading message="连接失败，已保留草稿。" onRetry={onRetry} />;
 }
 
 // 用命令菜单选择附件类型，每项将自己的 accept 过滤条件交给调用方的选择器。
@@ -380,4 +382,27 @@ export function SubAgentPanelPreview() {
 		loadThreadEvents: async () => undefined,
 	};
 	return <SubAgentPanel multiAgent={multiAgent} />;
+}
+
+export function LoginExample({
+	submit,
+	translate,
+}: {
+	submit: (user: string, password: string) => void;
+	translate: (key: string) => string;
+}) {
+	const [username, setUsername] = useState("");
+	const [password, setPassword] = useState("");
+	return (
+		<LoginLayout t={translate} language={null}>
+			<form
+				onSubmit={(event) => {
+					event.preventDefault();
+					submit(username, password);
+				}}
+			>
+				<LoginFields t={translate} dual={false} state={{ username, password, setUsername, setPassword, busy: false }} />
+			</form>
+		</LoginLayout>
+	);
 }

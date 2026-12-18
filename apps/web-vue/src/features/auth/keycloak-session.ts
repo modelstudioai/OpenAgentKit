@@ -12,6 +12,41 @@ function assertSameOidcSession(previous: KeycloakTokenParsed | undefined, instan
 }
 
 const returnKey = "kit:oidc:return:/";
+const linkKey = "kit:oidc:link:/";
+
+/** 关联意图仅限本标签页发起的这一次授权。公开会话标识不能单独用于登录。 */
+export function createOidcLink(baseUrl: string, config: OidcClientConfig, callbackState?: string | null) {
+	const scope = JSON.stringify([baseUrl, config.issuer, config.clientId]);
+	let original: string | undefined;
+	function consume() {
+		if (window.kitDesktop?.role === "login") return callbackState ? window.kitDesktop.linkSessionId : undefined;
+		if (!callbackState) return;
+		const saved = window.sessionStorage.getItem(linkKey);
+		if (!saved) return;
+		window.sessionStorage.removeItem(linkKey);
+		const record = JSON.parse(saved);
+		if (record?.scope !== scope || record.state !== callbackState || typeof record.id !== "string" || !record.id)
+			throw new KitError("unauthorized", "企业关联请求不匹配，请重新操作");
+		return record.id as string;
+	}
+	return {
+		sessionId: consume(),
+		async start(id: string, login: () => Promise<void>) {
+			if (original) throw new KitError("conflict", "正在关联企业账号");
+			original = id;
+			try {
+				await login();
+			} finally {
+				original = undefined;
+			}
+		},
+		redirect(state: string | null) {
+			if (!state) throw new KitError("unauthorized", "企业登录缺少授权标识");
+			if (original) window.sessionStorage.setItem(linkKey, JSON.stringify({ scope, state, id: original }));
+			else window.sessionStorage.removeItem(linkKey);
+		},
+	};
+}
 
 function isCallback() {
 	const params = new URLSearchParams(window.location.hash.slice(1));
@@ -42,7 +77,10 @@ export function discardKeycloakCallback() {
 	window.history.replaceState(window.history.state, "", url);
 }
 
-export function createKeycloakSession(config: OidcClientConfig): MemberOidcSession {
+export function createKeycloakSession(
+	config: OidcClientConfig,
+	redirect?: (state: string | null) => void,
+): MemberOidcSession {
 	const issuer = new URL(config.issuer);
 	const realmPath = issuer.pathname.match(/^(.*)\/realms\/([A-Za-z0-9._-]+)$/);
 	const prefix = realmPath?.[1] ?? "";
@@ -102,7 +140,9 @@ export function createKeycloakSession(config: OidcClientConfig): MemberOidcSessi
 			const instance = await initialize();
 			saveReturnLocation();
 			try {
-				await instance.login({ redirectUri, prompt: "login" });
+				const url = new URL(await instance.createLoginUrl({ redirectUri, prompt: "login" }));
+				redirect?.(url.searchParams.get("state"));
+				window.location.assign(url.href);
 			} catch {
 				window.sessionStorage.removeItem(returnKey);
 				throw new Error("无法打开企业登录，请重试");

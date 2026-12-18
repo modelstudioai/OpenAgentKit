@@ -1,0 +1,56 @@
+---
+title: DeployPromoCard 部署推广条
+description: 在新建任务页底部展示部署推广条，提供下载部署与 GitHub 入口
+---
+
+`DeployPromoCard` 是新建任务页底部的推广条：左侧吉祥物插画、中间标题与描述，右侧 GitHub 图标钮与实心主按钮，右上角关闭。文案、插画地址与跳转都由调用方提供，员工端与业务侧共用同一份结构。
+
+```tsx
+import { DeployPromoCard } from "@openagentpack/kit-chat-ui";
+```
+
+copy-in 接入（复制后 import 改为项目内路径）
+
+```bash
+pnpm kit:add deploy-promo-card
+```
+
+主题与渲染依赖见 [组件总览](/docs/components#主题)。
+
+## 何时使用
+
+- 新建任务页底部需要引导用户下载客户端或部署自建环境时。
+- 需要同一份推广条结构在不同端使用不同文案、插画与跳转时。 [DeployPromoCard 业务侧用法](/docs/components/feedback/deploy-promo-card)
+
+## 接入
+
+组件以 `absolute` 定位贴在容器底部居中，父容器需要 `relative`。关闭后写入 `dismissedKey` 指定的 `localStorage` 键（默认 `kit.deployPromo.dismissed`），存储不可用时只关闭当前会话内的展示。
+
+## API
+
+### DeployPromoCard
+
+| 属性 | 说明 | 类型 | 默认值 |
+| --- | --- | --- | --- |
+| `mascotSrc` | 必填，吉祥物插画地址 | `string` | — |
+| `title` | 必填，标题文案 | `string` | — |
+| `description` | 必填，描述文案 | `string` | — |
+| `actionLabel` | 必填，主按钮文案 | `string` | — |
+| `onAction` | 必填，主按钮点击 | `() => void` | — |
+| `onGithub` | 可选，GitHub 图标钮点击；省略时不渲染该按钮 | `() => void` | — |
+| `dismissedKey` | 可选，关闭后写入的 `localStorage` 键 | `string` | `kit.deployPromo.dismissed` |
+| `ariaLabel` | 可选，推广条的无障碍名称 | `string` | — |
+| `githubAriaLabel` | 可选，GitHub 图标钮的无障碍名称 | `string` | — |
+| `closeAriaLabel` | 可选，关闭按钮的无障碍名称 | `string` | — |
+| `className` | 可选，挂在最外层容器上的自定义类名 | `string` | — |
+
+## 主题变量（Design Token）
+
+| Token | 用途 | 默认主题 | 工作区主题 |
+| --- | --- | --- | --- |
+| `--kit-surface` | 卡片底色 | `#ffffff` | `#ffffff` |
+| `--kit-shell-bg` | 内容条底色 | `#f6f7fb` | `#f7f7f7` |
+| `--kit-border` | 卡片与图标钮描边 | `#e6e8ef` | `#e5e5e5` |
+| `--kit-fg` / `--kit-fg-muted` | 标题与描述文字 | `#101322` / `#6b7280` | `#171717` / `#737373` |
+
+卡片使用 `--kit-radius-panel` 与 `--kit-shadow`，按钮与图标钮使用 `--kit-radius`，焦点环使用 `--kit-focus`。

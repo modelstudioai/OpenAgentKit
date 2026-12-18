@@ -7,7 +7,7 @@ import type {
 } from "@openagentkit/sdk/protocol";
 import type { APIRequestContext, Page, Request, Response } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, newSession, openSessionList, seedListedAgent } from "./helpers.ts";
+import { ADMIN_TOKEN, newSession, openSessionList, seedListedAgent, submitVisiblePassword } from "./helpers.ts";
 
 const apiBase = "http://localhost:8797";
 const password = "Login-E2e!2026";
@@ -26,7 +26,7 @@ const screenshotDirectory = fileURLToPath(new URL("../../../.scratch/member-logi
 test("公开 SDK Provider：成员切换隔离旧连接、会话与草稿", { tag: "@desktop" }, async ({ page, request }) => {
 	const suffix = Date.now().toString(36);
 	const slug = `sdk-member-${suffix}`;
-	await seedListedAgent(request, slug, "SDK 成员示例");
+	await seedListedAgent(request, slug, `SDK 成员示例 ${suffix}`);
 	for (const username of [`sdk_a_${suffix}`, `sdk_b_${suffix}`]) await createMember(request, username, username);
 	await page.goto(experienceUrl({ agent: slug }));
 	const first = (await (await login(page, `sdk_a_${suffix}`)).json()).data as CookieMemberAuthView;
@@ -56,15 +56,12 @@ test("公开 SDK Provider：成员切换隔离旧连接、会话与草稿", { ta
 	await logout(page);
 	await expect.poll(() => closed).toBe(true);
 	const second = (await (await login(page, `sdk_b_${suffix}`)).json()).data as CookieMemberAuthView;
-	// A 的会话深链对 B 返回 404：整页空态（2026-12-07 权限改版），不渲染输入框与 A 的内容。
 	await expect(page.getByText("会话不存在", { exact: true })).toBeVisible();
-	await expect(input).toHaveCount(0);
-	await expect(page.getByText("SDK 成员 A 的消息", { exact: true })).toHaveCount(0);
-	expect((await readSession(second.session_id)).status()).toBe(404);
-	// 通过页面的新聊天入口创建 B 自己的会话。
 	await newSession(page, slug);
 	await expect(input).toBeVisible();
 	await expect(input).toBeEmpty();
+	await expect(page.getByText("SDK 成员 A 的消息", { exact: true })).toHaveCount(0);
+	expect((await readSession(second.session_id)).status()).toBe(404);
 	await input.fill("SDK 成员 B 的消息");
 	await page.getByRole("button", { name: "发送", exact: true }).click();
 	await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible();
@@ -88,7 +85,6 @@ async function createMember(request: APIRequestContext, username: string, displa
 		data: {
 			username,
 			display_name: displayName,
-			auth_type: "local",
 			password_mode: "custom",
 			password,
 		},
@@ -104,11 +100,23 @@ async function login(page: Page, username: string, value = password): Promise<Re
 	return response;
 }
 
+async function openAccountMenu(page: Page) {
+	const account = page.getByTestId("sidebar-user-trigger");
+	if (await account.isVisible()) {
+		if (await page.evaluate(() => navigator.maxTouchPoints > 0)) await account.tap();
+		// 登录隔离测试要在流式更新期间稳定打开菜单。鼠标悬停交给企业登录流程覆盖。
+		else await account.press("ArrowDown");
+	} else await page.getByRole("button", { name: "设置", exact: true }).click();
+}
+
 async function logout(page: Page): Promise<void> {
+	// 设置菜单在全局侧栏页脚：账号打开后从菜单退出，不再依赖具体视图。
+	await openAccountMenu(page);
+	const exit = page.getByRole("menuitem", { name: "退出登录", exact: true });
+	await expect(exit).toBeVisible();
 	const response = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/logout", "POST"));
-	// 设置菜单在全局侧栏页脚：用户名触发区打开后从菜单退出（齿轮已隐藏，2026-12-03），不再依赖具体视图。
-	await page.getByTestId("sidebar-user-trigger").click();
-	await page.getByRole("menuitem", { name: "退出登录", exact: true }).click();
+	if (await page.evaluate(() => navigator.maxTouchPoints > 0)) await exit.tap();
+	else await exit.press("Enter");
 	expect((await response).status()).toBe(204);
 	await expect(page.getByRole("heading", { name: "欢迎使用", exact: true })).toBeVisible();
 	await expect(page.getByLabel("消息输入")).toHaveCount(0);
@@ -155,12 +163,25 @@ test("成员登录：A/B 的会话、草稿、附件与用量隔离，刷新恢�
 	expect((await request.get("/api/kit/sessions")).status()).toBe(401);
 	await page.screenshot({ path: `${screenshotDirectory}/desktop-login.png`, fullPage: true });
 
-	expect((await login(page, memberA, "Wrong-Login!2026")).status()).toBe(401);
-	await expect(page.getByText("用户名或密码错误", { exact: true })).toBeVisible();
-	await expect(page.getByLabel("用户名", { exact: true })).toHaveValue(memberA);
-	await expect(page.getByLabel("密码", { exact: true })).toHaveValue("");
 	const originalUrl = page.url();
-	const responseA = await login(page, memberA);
+	const originalPage = await page.evaluate(() => performance.timeOrigin);
+	await page.locator("#login-username").fill(memberA);
+	const denied = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/login", "POST"));
+	await submitVisiblePassword(page);
+	expect((await denied).status()).toBe(401);
+	await expect(page.locator("form").getByRole("alert")).toHaveText("用户名或密码错误");
+	await expect(page.getByRole("button", { name: "重试", exact: true })).toHaveCount(0);
+	await expect(page.getByLabel("用户名", { exact: true })).toHaveValue(memberA);
+	await expect(page.getByLabel("用户名", { exact: true })).toBeEditable();
+	await expect(page.getByLabel("密码", { exact: true })).toHaveValue("");
+	await expect(page.getByLabel("密码", { exact: true })).toBeEditable();
+	await expect(enterpriseLogin).toBeEnabled();
+	expect(page.url()).toBe(originalUrl);
+	expect(await page.evaluate(() => performance.timeOrigin)).toBe(originalPage);
+	await page.getByLabel("密码", { exact: true }).fill(password);
+	const corrected = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/login", "POST"));
+	await page.locator("#login-password").press("Enter");
+	const responseA = await corrected;
 	expect(responseA.ok()).toBe(true);
 	const issuedA = ((await responseA.json()) as { data: CookieMemberAuthView }).data;
 	await expect(page.getByText(displayA, { exact: true }).first()).toBeVisible();
@@ -274,9 +295,9 @@ test("成员登录：A/B 的会话、草稿、附件与用量隔离，刷新恢�
 	expect(((await sessionsB.json()) as { data: SessionSummary[] }).data).toEqual([]);
 	// 先等待 B 的目录完成初始化，再断言 A 的内容没有进入新身份。
 	await expect(page.getByTestId("experience-sidebar")).toContainText("还没有会话记录");
-	// A 的深链对 B 是 404 整页空态：没有输入框，A 的草稿与附件无从泄漏。
 	await expect(page.getByText("会话不存在", { exact: true })).toBeVisible();
-	await expect(page.getByLabel("消息输入")).toHaveCount(0);
+	await newSession(page, slug);
+	await expect(page.getByLabel("消息输入")).toBeEmpty();
 	await expect(page.getByText(marker, { exact: true })).toHaveCount(0);
 	await expect(page.getByText("member-a-draft.txt", { exact: true })).toHaveCount(0);
 	const headers = sessionHeaders(issuedB.session_id);
@@ -335,14 +356,14 @@ test("新任务与用量页的侧栏设置菜单可直接退出，登录态在�
 	const username = `login-shell-${suffix}`;
 	const displayName = "外壳退出回归成员";
 	await createMember(request, username, displayName);
-	// 空广场深链：登录后落新任务页，退出入口在侧栏页脚设置菜单，不依赖先进入聊天。
+	// 空广场深链：登录后落新任务页，退出入口在侧栏页脚账号菜单，不依赖先进入聊天。
 	await page.goto(experienceUrl());
 	await expect(page.getByRole("heading", { name: "欢迎使用", exact: true })).toBeVisible();
 	expect((await login(page, username)).ok()).toBe(true);
 	await expect(page.getByTestId("agent-selector-trigger")).toBeVisible();
-	// 页脚常驻展示用户名：用户名触发区打开设置菜单，退出入口在菜单内。
+	// 页脚常驻展示用户名：账号打开设置菜单，退出入口在菜单内。
 	await expect(page.getByText(displayName, { exact: true })).toBeVisible();
-	await page.getByTestId("sidebar-user-trigger").click();
+	await openAccountMenu(page);
 	const plazaLogout = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/logout", "POST"));
 	await page.getByRole("menuitem", { name: "退出登录", exact: true }).click();
 	expect((await plazaLogout).status()).toBe(204);
@@ -352,30 +373,27 @@ test("新任务与用量页的侧栏设置菜单可直接退出，登录态在�
 	expect((await login(page, username)).ok()).toBe(true);
 	await readUsage(page);
 	await expect(page.getByText(displayName, { exact: true })).toBeVisible();
-	await page.getByTestId("sidebar-user-trigger").click();
+	await openAccountMenu(page);
 	const usageLogout = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/logout", "POST"));
 	await page.getByRole("menuitem", { name: "退出登录", exact: true }).click();
 	expect((await usageLogout).status()).toBe(204);
 	await expect(page.getByRole("heading", { name: "欢迎使用", exact: true })).toBeVisible();
 });
 
-test("手机广场页头可直接退出登录", { tag: "@mobile" }, async ({ page, request }) => {
-	test.skip(true, "移动端本轮不做：恢复随移动端适配批次");
+test("手机新任务页可从账号菜单退出登录", { tag: "@mobile" }, async ({ page, request }) => {
 	const suffix = Date.now().toString(36);
 	const username = `login-mobile-viewport-${suffix}`;
 	await createMember(request, username, "手机外壳退出成员");
 	await page.goto(experienceUrl());
 	await expect(page.getByRole("heading", { name: "欢迎使用", exact: true })).toBeVisible();
 	expect((await login(page, username)).ok()).toBe(true);
-	await expect(page.getByTestId("experience-shell")).toContainText("智能体广场");
-	await page.getByRole("button", { name: "账号：手机外壳退出成员" }).click();
+	await expect(page.getByTestId("agent-selector-trigger")).toBeVisible();
+	await openSessionList(page);
 	await expect(page.getByText("手机外壳退出成员", { exact: true })).toBeVisible();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(
 		true,
 	);
-	const response = page.waitForResponse((item) => isResponse(item, "/api/kit/auth/logout", "POST"));
-	await page.getByRole("button", { name: "退出登录", exact: true }).click();
-	expect((await response).status()).toBe(204);
+	await logout(page);
 	await expect(page.getByRole("heading", { name: "欢迎使用", exact: true })).toBeVisible();
 });
 
@@ -383,7 +401,6 @@ test("手机成员登录：未登录不能进入体验页，登录后可对话�
 	page,
 	request,
 }) => {
-	test.skip(true, "移动端本轮不做：恢复随移动端适配批次");
 	const suffix = Date.now().toString(36);
 	const username = `login-mobile-${suffix}`;
 	const slug = `mobile-agent-${suffix}`;
@@ -409,6 +426,7 @@ test("手机成员登录：未登录不能进入体验页，登录后可对话�
 		true,
 	);
 	await page.screenshot({ path: `${screenshotDirectory}/mobile-member-chat.png`, fullPage: true });
+	await openSessionList(page);
 	await logout(page);
 	expect(
 		await page.evaluate(() => Object.keys(sessionStorage).some((key) => key.startsWith("kit_member_session:"))),
@@ -416,6 +434,32 @@ test("手机成员登录：未登录不能进入体验页，登录后可对话�
 	await page.reload();
 	await expect(page.getByRole("heading", { name: "欢迎使用", exact: true })).toBeVisible();
 	await expect(page.getByLabel("消息输入")).toHaveCount(0);
+});
+
+test("退出断网后再次主动登录，退出成功前不发送密码", { tag: "@desktop" }, async ({ page, request }) => {
+	const username = `resume-${Date.now().toString(36)}`;
+	await createMember(request, username, username);
+	await page.goto(experienceUrl());
+	expect((await login(page, username)).ok()).toBe(true);
+	await expect(page.getByTestId("sidebar-user-trigger")).toBeVisible();
+	const writes: string[] = [];
+	page.on("request", (req) => {
+		const path = new URL(req.url()).pathname;
+		if (req.method() === "POST" && /^\/api\/kit\/auth\/log(in|out)$/.test(path)) writes.push(path.split("/").pop()!);
+	});
+	await page.route(`${apiBase}/api/kit/auth/logout`, (route) => route.abort("failed"), { times: 2 });
+	await openAccountMenu(page);
+	await page.getByRole("menuitem", { name: "退出登录", exact: true }).press("Enter");
+	const alert = page.locator("form").getByRole("alert");
+	await expect(alert.locator("svg")).toBeVisible();
+	await expect(alert.locator("strong, button")).toHaveCount(0);
+	await page.locator("#login-username").fill(username);
+	await submitVisiblePassword(page);
+	await expect(alert).not.toContainText("用户名或密码错误");
+	expect(writes).toEqual(["logout", "logout"]);
+	expect((await login(page, username)).ok()).toBe(true);
+	await expect(page.getByTestId("sidebar-user-trigger")).toBeVisible();
+	expect(writes).toEqual(["logout", "logout", "logout", "login"]);
 });
 
 test("首页空目录：保留邀请 slogan，草稿可编辑，仅发送键禁用并悬停提示", { tag: "@desktop" }, async ({
@@ -492,9 +536,11 @@ test("中英文登录布局：语言入口固定、标题单行、宽表单与�
 	]) {
 		await page.setViewportSize(viewport);
 		await page.goto(experienceUrl({ lang: "zh-CN" }));
+		await expect(page.locator('label[for="login-username"]')).toHaveText("用户名");
 		const username = page.locator("#login-username");
 		const passwordInput = page.locator("#login-password");
 		await expect(username).toHaveAttribute("placeholder", "请输入用户名");
+		await expect(passwordInput).toHaveAttribute("placeholder", "请输入密码");
 		await passwordInput.fill("Layout-Only!2026");
 		await page.getByRole("button", { name: "显示密码", exact: true }).click();
 		await expect(passwordInput).toHaveAttribute("type", "text");
@@ -502,8 +548,10 @@ test("中英文登录布局：语言入口固定、标题单行、宽表单与�
 		await expect(passwordInput).toHaveAttribute("type", "password");
 		const formBeforeSwitch = await page.locator("form").boundingBox();
 		await page.getByRole("button", { name: "切换到English", exact: true }).click();
+		await expect(page.locator('label[for="login-username"]')).toHaveText("Username");
 		await expect(page.getByRole("heading", { name: "Welcome", exact: true })).toBeVisible();
 		await expect(username).toHaveAttribute("placeholder", "Enter your username");
+		await expect(passwordInput).toHaveAttribute("placeholder", "Enter your password");
 		await expect(passwordInput).toHaveValue("Layout-Only!2026");
 		await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
 		await expect(page.getByRole("button", { name: "Enterprise SSO", exact: true })).toBeVisible();
@@ -532,6 +580,8 @@ test("中英文登录布局：语言入口固定、标题单行、宽表单与�
 				formWidth: heading.closest("form")!.getBoundingClientRect().width,
 				inputWidth: input.getBoundingClientRect().width,
 				buttonWidth: document.querySelector('button[type="submit"]')!.getBoundingClientRect().width,
+				shadow: getComputedStyle(input.form!).boxShadow,
+				labelHeight: input.labels![0]!.getBoundingClientRect().height,
 				placeholderSize: Number.parseFloat(getComputedStyle(input, "::placeholder").fontSize),
 				inputSize: Number.parseFloat(getComputedStyle(input).fontSize),
 				heroLines,
@@ -544,6 +594,8 @@ test("中英文登录布局：语言入口固定、标题单行、宽表单与�
 		expect(layout.headingWidth).toBeLessThanOrEqual(layout.formWidth);
 		expect(layout.inputWidth).toBeLessThanOrEqual(384);
 		expect(layout.buttonWidth).toBeCloseTo(layout.inputWidth, 0);
+		expect(layout.shadow).toBe("none");
+		expect(layout.labelHeight).toBeLessThanOrEqual(1);
 		expect(layout.placeholderSize).toBeLessThan(layout.inputSize);
 		expect(layout.scrollWidth).toBeLessThanOrEqual(viewport.width);
 		expect(layout.scrollHeight).toBeLessThanOrEqual(viewport.height);
@@ -576,8 +628,8 @@ for (const legacyResponse of [false, true]) {
 		await page.goto(experienceUrl({ lang: "en" }));
 		await expect(page.locator("html")).toHaveAttribute("lang", "en");
 		await page.getByLabel("Username", { exact: true }).fill(username);
-		await page.getByLabel("Password", { exact: true }).fill("Wrong!Password2026");
-		await page.getByRole("button", { name: "Sign in", exact: true }).click();
-		await expect(page.getByText("Incorrect username or password", { exact: true })).toBeVisible();
+		await submitVisiblePassword(page, "en");
+		await expect(page.locator("form").getByRole("alert")).toHaveText("Incorrect username or password");
+		await expect(page.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
 	});
 }

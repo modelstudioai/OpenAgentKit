@@ -1,5 +1,6 @@
 import type { DataSource } from "typeorm";
 import { initialRows, migrationIds, upgradeIds } from "./baseline.ts";
+import { guardCleanup } from "./cleanup-guard.ts";
 import { currentTables, entityTableSteps } from "./entity-tables.ts";
 import {
 	applyVersions,
@@ -38,6 +39,7 @@ export async function initializeExternal(
 		await applyVersions(db, dialect, state.progress, [version], transaction, validate);
 		return;
 	}
+	guardCleanup(state.applied);
 	// 跨版本续建固定原始物理表顺序和种子。历史指纹匹配后先完成旧基线，再执行增量。
 	const { upgradeExternal } = await import("./migrations/runner.ts");
 	const { program } =

@@ -21,13 +21,14 @@ const consoleRedirect = `${consoleOrigin}/sign-in`;
 const adminGroup = "/kit/admins";
 const userGroup = "/kit/users";
 const sessionCookieName = "kit_fixture_session";
+const machineKey = `test-api-admin-${"x".repeat(32)}`;
 const groupEnv = {
 	KIT_OIDC_ADMIN_GROUP: adminGroup,
 	KIT_OIDC_USER_GROUP: userGroup,
 	KIT_OIDC_ADMIN_REDIRECT_URI: consoleRedirect,
 	KIT_CORS_ORIGINS: [origin, consoleOrigin].join(","),
 	KIT_SESSION_COOKIE_NAME: sessionCookieName,
-	ADMIN_TOKEN: "test-api-admin",
+	KIT_MACHINE_TOKENS: `fixture:${machineKey}`,
 };
 const issuer = "https://sso.example.test/realms/test";
 const clientId = "kit-web";
@@ -62,6 +63,8 @@ async function fixture(driver: "mysql" | "postgres" | "sqlite" = "sqlite", parEn
 	});
 	const { oidc } = config;
 	if (oidc?.clientType !== "confidential") throw Error("fixture missing confidential client");
+	// 老部署场景显式模拟服务启动已验证的 A 批次标记，新增场景另行测试。
+	if (oidc.groups?.admin && oidc.groups.user && oidc.groups.adminRedirectUri) oidc.legacyDualGroup = true;
 	const store = await openDatabaseConnection(config);
 	const services = createKitServices(config, store);
 	cleanup.push(services.close);
@@ -254,7 +257,6 @@ it("共用 Client 按签名 Group 隔离员工和管理员登录，员工密码�
 		{
 			...f.credentials,
 			display_name: "双组成员",
-			auth_type: "local",
 			password_mode: "custom",
 		},
 		"admin:fixture",
@@ -264,10 +266,50 @@ it("共用 Client 按签名 Group 隔离员工和管理员登录，员工密码�
 	});
 });
 
+it("主动关联在换码后再次验证原员工会话，失效不落绑定", async () => {
+	const f = await fixture();
+	const { member } = await f.services.members.create(
+		{ ...f.credentials, display_name: "员工", password_mode: "custom" },
+		"admin:fixture",
+	);
+	const auth = f.services.memberAuth;
+	const attempt = async (revoke: boolean) => {
+		const issued = await auth.login(f.credentials, "cookie");
+		const { session } = await auth.resolve(issued.sessionToken, { transport: "cookie", passwordLogin: true });
+		const flow = await f.newCode();
+		if (revoke) await auth.logout(issued.sessionToken);
+		return f.next.complete(origin, flow.flowCookie, flow.input, session);
+	};
+	await expect(attempt(true)).rejects.toMatchObject({ code: "unauthorized" });
+	expect(await f.services.oidcAuthService.getBinding(member.member_id)).toBeNull();
+	await expect(attempt(false)).resolves.toMatchObject({
+		status: "authenticated",
+		session: { view: { member: { member_id: member.member_id, oidc_bound: true } } },
+	});
+});
+
+it("关闭密码时企业登录先校验员工组，再直接签发无密码成员会话", async () => {
+	const f = await fixture("sqlite", false, {
+		KIT_MEMBER_PASSWORD_LOGIN_ENABLED: "false",
+		KIT_OIDC_USER_GROUP: userGroup,
+	});
+	const complete = async () => {
+		const flow = await f.newCode();
+		return f.next.complete(origin, flow.flowCookie, flow.input);
+	};
+	await expect(complete()).rejects.toMatchObject({ code: "forbidden" });
+	expect(await f.store.read((m) => m.count(KitMembersEntity))).toBe(0);
+	f.setToken(await f.sign({ groups: [userGroup] }));
+	await expect(complete()).resolves.toMatchObject({
+		status: "authenticated",
+		session: { view: { member: { has_password: false, oidc_bound: true } } },
+	});
+});
+
 it("无组账号可绑定旧员工，空 groups 的令牌沿用原成员登录", async () => {
 	const f = await fixture("sqlite", false, groupEnv);
 	const { member } = await f.services.members.create(
-		{ ...f.credentials, display_name: "旧员工", auth_type: "local", password_mode: "custom" },
+		{ ...f.credentials, display_name: "旧员工", password_mode: "custom" },
 		"admin:fixture",
 	);
 	const login = await f.newCode();
@@ -331,7 +373,6 @@ for (const driver of ["sqlite", "mysql", "postgres"] as const) {
 						member_id: adminMemberId,
 						type: "admin",
 						display_name: "企业管理员",
-						auth_type: "oidc",
 						password_hash: null,
 					},
 				],
@@ -350,7 +391,7 @@ for (const driver of ["sqlite", "mysql", "postgres"] as const) {
 			).rejects.toMatchObject({ code: "not_found" });
 
 			const { member } = await f.services.members.create(
-				{ ...f.credentials, display_name: "员工", auth_type: "local", password_mode: "custom" },
+				{ ...f.credentials, display_name: "员工", password_mode: "custom" },
 				first.view.subject,
 			);
 			const flow = await f.newCode();
@@ -471,8 +512,8 @@ it("管理 Cookie 可恢复且与员工和旧标签页隔离，退出撤销访�
 		grant.close();
 	}
 	expect(
-		await (await app.request("/api/admin/identity", { headers: { authorization: "Bearer test-api-admin" } })).json(),
-	).toEqual({ data: { role: "admin", subject: expect.stringMatching(/^admin:admin:/) } });
+		await (await app.request("/api/admin/identity", { headers: { authorization: `Bearer ${machineKey}` } })).json(),
+	).toEqual({ data: { role: "admin", subject: expect.stringMatching(/^admin:svc:/) } });
 
 	const next = await f.flows.start(consoleOrigin, consoleRedirect, "admin");
 	const params = new URL(next.authorizationUrl).searchParams;
@@ -506,7 +547,7 @@ it("显式指定的接手账号须在预览和确认时拥有管理员资格，�
 	const request = (action: "plan" | "apply", body: object) =>
 		app.request(`/api/admin/legacy-ownership/${action}`, {
 			method: "POST",
-			headers: { authorization: `Bearer ${groupEnv.ADMIN_TOKEN}`, "content-type": "application/json" },
+			headers: { authorization: `Bearer ${machineKey}`, "content-type": "application/json" },
 			body: JSON.stringify(body),
 		});
 
@@ -618,9 +659,15 @@ for (const driver of ["sqlite", "mysql", "postgres"] as const) {
 			const { adminSessions, oidcAuthService } = f.services;
 			const proof = await oidcAuthService.requireToken(await f.sign({ groups: [adminGroup] }));
 			const authorization = await adminSessions.authorizeLogin(proof);
-			const active = await adminSessions.issue(authorization);
-			const idle = await adminSessions.issue(authorization);
-			const legacy = await adminSessions.issue(authorization);
+			const [active, idle, legacy] = await oidcAuthService.withAdminBinding(
+				proof,
+				async (binding) =>
+					[
+						await adminSessions.issue(authorization, binding),
+						await adminSessions.issue(authorization, binding),
+						await adminSessions.issue(authorization, binding),
+					] as const,
+			);
 			const legacySession = await adminSessions.resolve(legacy.token);
 			await f.store.write((manager) =>
 				manager.update(
@@ -659,6 +706,11 @@ for (const driver of ["sqlite", "mysql", "postgres"] as const) {
 	);
 }
 
+function createInput(username: string) {
+	const password = "Kit!2026FixtureTest";
+	return { action: "create" as const, username, password, confirm_password: password };
+}
+
 it("首次建号优先使用 ID Token，缺失的字段由同一身份的 UserInfo 补齐", async () => {
 	const f = await fixture();
 	const accessToken = await f.sign({
@@ -692,9 +744,9 @@ it("首次建号优先使用 ID Token，缺失的字段由同一身份的 UserIn
 	for (const hidden of [accessToken, idToken, "https://unexpected.example.test/unused"]) {
 		expect(pending.proof_json).not.toContain(hidden);
 	}
-	const result = await f.next.onboard(origin, flow.flowCookie, { action: "skip" }, flow.state);
+	const result = await f.next.onboard(origin, flow.flowCookie, createInput("id-user"), flow.state);
 	expect(result.view.member).toMatchObject({
-		auth_type: "oidc",
+		has_password: true,
 		username: "id-user",
 		display_name: "企业姓名",
 		email: "work@example.test",
@@ -714,7 +766,7 @@ it("ID Token 资料齐全时直接用于新账号", async () => {
 		}),
 	);
 	expect(await f.flows.complete(origin, flow.flowCookie, flow.input)).toMatchObject({ status: "onboarding" });
-	const result = await f.next.onboard(origin, flow.flowCookie, { action: "skip" }, flow.state);
+	const result = await f.next.onboard(origin, flow.flowCookie, createInput("complete-profile"), flow.state);
 	expect(result.view.member).toMatchObject({
 		username: "complete-profile",
 		display_name: "身份令牌姓名",
@@ -742,7 +794,7 @@ it.each(["subject-mismatch", "unavailable", "unverified-email"] as const)(
 			);
 		}
 		expect(await f.flows.complete(origin, flow.flowCookie, flow.input)).toMatchObject({ status: "onboarding" });
-		const result = await f.next.onboard(origin, flow.flowCookie, { action: "skip" }, flow.state);
+		const result = await f.next.onboard(origin, flow.flowCookie, createInput(f.credentials.username), flow.state);
 		expect(result.view.member.display_name).toBe(failure === "unverified-email" ? "UserInfo 姓名" : "访问令牌姓名");
 		expect(result.view.member.email).toBeUndefined();
 		expect(f.userInfo).toHaveBeenCalledOnce();
@@ -825,7 +877,7 @@ for (const driver of ["sqlite", "mysql", "postgres"] as const) {
 		async () => {
 			const f = await fixture(driver);
 			const { member } = await f.services.members.create(
-				{ ...f.credentials, display_name: "员工", auth_type: "local", password_mode: "custom" },
+				{ ...f.credentials, display_name: "员工", password_mode: "custom" },
 				"admin",
 			);
 			// 登录发起和回调之间密钥轮换，原 PKCE 挑战仍能成功兑换。
@@ -876,7 +928,9 @@ for (const driver of ["sqlite", "mysql", "postgres"] as const) {
 					})
 				).view.member.member_id,
 			).toBe(member.member_id);
-			await expect(f.next.onboard(origin, flow.flowCookie, { action: "skip" }, flow.state)).rejects.toMatchObject({
+			await expect(
+				f.next.onboard(origin, flow.flowCookie, createInput(f.credentials.username), flow.state),
+			).rejects.toMatchObject({
 				code: "unauthorized",
 			});
 		},
@@ -915,7 +969,9 @@ it("拒绝缺失或无效的 ID Token，失败交易无法换票重试或进入�
 		await expect(f.flows.complete(origin, flow.flowCookie, flow.input)).rejects.toMatchObject({
 			code: "unauthorized",
 		});
-		await expect(f.flows.onboard(origin, flow.flowCookie, { action: "skip" }, flow.state)).rejects.toMatchObject({
+		await expect(
+			f.flows.onboard(origin, flow.flowCookie, createInput(f.credentials.username), flow.state),
+		).rejects.toMatchObject({
 			code: "unauthorized",
 		});
 	}
@@ -936,7 +992,7 @@ it("升级前未换码的登录交易需要重新发起", async () => {
 it("已验证原始 ID Token 后可刷新同一 Keycloak 会话的 Access Token", async () => {
 	const f = await fixture();
 	const { member } = await f.services.members.create(
-		{ ...f.credentials, display_name: "员工", auth_type: "local", password_mode: "custom" },
+		{ ...f.credentials, display_name: "员工", password_mode: "custom" },
 		"admin",
 	);
 	await f.services.oidcAuthService.bind(member.member_id, f.subject, "admin");
@@ -971,6 +1027,17 @@ it("错误密钥可诊断，换票失败后禁止重放，跨来源和过期请�
 	expect(f.grants).toHaveLength(1);
 });
 
+it("旧无密码成员的内部名不作为成员详情或列表的显示名", async () => {
+	const f = await fixture();
+	const flow = await f.newCode();
+	await f.flows.complete(origin, flow.flowCookie, flow.input);
+	const issued = await f.next.onboard(origin, flow.flowCookie, { action: "enter" }, flow.state);
+	const { member_id, username } = issued.view.member;
+	await f.store.write((m) => m.update(KitMembersEntity, { member_id }, { display_name: username }));
+	expect(await f.services.members.get(member_id)).toMatchObject({ display_name: "企业成员" });
+	expect(await f.services.members.list({ limit: 10 })).toMatchObject({ data: [{ display_name: "企业成员" }] });
+});
+
 it("待绑定到期或取消后无法建号，已解绑企业身份无法重新领取", async () => {
 	const f = await fixture();
 	vi.useFakeTimers({ toFake: ["Date"] });
@@ -983,13 +1050,13 @@ it("待绑定到期或取消后无法建号，已解绑企业身份无法重新�
 		else if (end === "cancel") await f.next.cancel(origin, flow.flowCookie, flow.state);
 		else {
 			const { member } = await f.services.members.create(
-				{ ...f.credentials, display_name: "员工", auth_type: "local", password_mode: "custom" },
+				{ ...f.credentials, display_name: "员工", password_mode: "custom" },
 				"admin",
 			);
 			await f.services.oidcAuthService.bind(member.member_id, f.subject, "admin");
 			await f.services.oidcAuthService.unbind(member.member_id, "admin");
 		}
-		await expect(f.flows.onboard(origin, flow.flowCookie, { action: "skip" }, flow.state)).rejects.toMatchObject({
+		await expect(f.flows.onboard(origin, flow.flowCookie, { action: "enter" }, flow.state)).rejects.toMatchObject({
 			code: end === "revoke" ? "forbidden" : "unauthorized",
 		});
 	}
@@ -1009,11 +1076,11 @@ it("机密客户端遇到历史解绑时拒绝未绑定账号和升级前的待�
 		code: "forbidden",
 		details: { reason: "member_not_bound" },
 	});
-	await expect(f.next.onboard(origin, pending.flowCookie, { action: "skip" }, pending.state)).rejects.toMatchObject({
+	await expect(f.next.onboard(origin, pending.flowCookie, { action: "enter" }, pending.state)).rejects.toMatchObject({
 		code: "forbidden",
 		details: { reason: "member_not_bound" },
 	});
-	expect(await f.store.read((m) => m.existsBy(KitMembersEntity, { username: f.credentials.username }))).toBe(false);
+	expect(await f.store.read((m) => m.existsBy(KitMembersEntity, { type: "member" }))).toBe(false);
 });
 
 it("会话签发故障同时回滚新成员、绑定和交易消费，相同待绑定交易可重试", async () => {
@@ -1025,9 +1092,9 @@ it("会话签发故障同时回滚新成员、绑定和交易消费，相同待�
 		if (entry.action === "member.auth.login") throw Error("injected login audit failure");
 		await append(entry);
 	});
-	await expect(f.flows.onboard(origin, flow.flowCookie, { action: "skip" }, flow.state)).rejects.toThrow("injected");
-	expect(await f.store.read((m) => m.existsBy(KitMembersEntity, { username: f.credentials.username }))).toBe(false);
+	await expect(f.flows.onboard(origin, flow.flowCookie, { action: "enter" }, flow.state)).rejects.toThrow("injected");
+	expect(await f.store.read((m) => m.existsBy(KitMembersEntity, { type: "member" }))).toBe(false);
 	failOnce.mockRestore();
-	const issued = await f.next.onboard(origin, flow.flowCookie, { action: "skip" }, flow.state);
-	expect(issued.view.member).toMatchObject({ username: f.credentials.username, auth_type: "oidc" });
+	const issued = await f.next.onboard(origin, flow.flowCookie, { action: "enter" }, flow.state);
+	expect(issued.view.member).toMatchObject({ has_password: false, oidc_bound: true });
 });

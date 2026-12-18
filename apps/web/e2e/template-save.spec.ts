@@ -1,7 +1,7 @@
 import { PLAZA_CATEGORY_LABELS, type TemplateCreateInput, type TemplateView } from "@openagentkit/sdk/protocol";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation, submitConsoleLogin } from "./helpers.ts";
 import { confirmTemplateAgentSelection, openTemplateAgentPicker } from "./template-agent-selection-helpers.ts";
 import { openInlinePicker, selectInlineEnvironment } from "./template-inline-helpers.ts";
 import { openTemplateSaveDialog } from "./template-publish-helpers.ts";
@@ -17,8 +17,7 @@ async function login(page: Page, token = ADMIN_TOKEN) {
 	const url = new URL(process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174/");
 	url.searchParams.set("api", apiBase);
 	await page.goto(url.href);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(token);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, token);
 }
 
 async function chooseRuntime(page: Page, agent: "assistant" | "designer" = "assistant") {

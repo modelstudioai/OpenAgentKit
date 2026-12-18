@@ -36,7 +36,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { MemberAuthGate, type MemberExperienceProps } from "./features/auth/member-auth-gate.tsx";
-import { AsidePanelSections } from "./features/chat/aside-panel.tsx";
+import { AsidePanelSections, AsidePanelSkeleton } from "./features/chat/aside-panel.tsx";
 import { stagedAttachmentItems } from "./features/chat/attachment-items.ts";
 import { ExperienceSender } from "./features/chat/experience-sender.tsx";
 import { HtmlPreviewSlot } from "./features/chat/html-preview-panel.tsx";
@@ -273,6 +273,33 @@ function sessionAccessFallback(shell: Omit<ComponentProps<typeof ExperienceLayou
 	);
 }
 
+function useCatalogLoading(agentsLoading: boolean, agentsLoaded: boolean, agentsError: string | null, count: number) {
+	// 目录首轮请求尚未发出（query 初始 loading=false）也按加载处理，避免首帧误判「暂无可用 Agent」。
+	const [agentsRequested, setAgentsRequested] = useState(false);
+	useEffect(() => {
+		if (agentsLoading || agentsError || count > 0) setAgentsRequested(true);
+	}, [agentsLoading, agentsError, count]);
+	// 首轮之外的目录刷新（窗口聚焦等）不再触发整页骨架，已有空/就绪状态保持不变。
+	return (agentsLoading && !agentsLoaded) || (!agentsRequested && !agentsError && count === 0);
+}
+function chatAccessPending(
+	shellProps: Omit<ComponentProps<typeof ExperienceLayout>, "children">,
+	revoked: boolean,
+	detailError: string | null | undefined,
+	unavailable: string,
+	asideProps: Pick<ComponentProps<typeof ExperienceLayout>, "aside" | "asideOpen" | "asideLabel" | "onAsideOpenChange">,
+) {
+	if (revoked || detailError)
+		return sessionAccessFallback(shellProps, revoked ? unavailable : (detailError ?? unavailable));
+	// 权限详情未回：先出会话骨架（与历史回放同形），不再闪整页「加载中」；
+	// 资源面板照常挂载（内容走骨架），切会话时右侧不收起再展开。
+	return (
+		<ExperienceLayout {...shellProps} {...asideProps}>
+			<ChatAreaSkeleton />
+		</ExperienceLayout>
+	);
+}
+
 /** 对话视图：组合会话、附件、审批与配额状态；路由态、全局目录与目录动作由 Shell 注入。 */
 function ChatView({
 	chatProvider,
@@ -335,13 +362,7 @@ function ChatView({
 		agentsLoading,
 		reloadAgents,
 	);
-	// 目录首轮请求尚未发出（query 初始 loading=false）也按加载处理，避免首帧误判「暂无可用 Agent」。
-	const [agentsRequested, setAgentsRequested] = useState(false);
-	useEffect(() => {
-		if (agentsLoading || agentsError || agents.length > 0) setAgentsRequested(true);
-	}, [agentsLoading, agentsError, agents.length]);
-	// 首轮之外的目录刷新（窗口聚焦等）不再触发整页骨架，已有空/就绪状态保持不变。
-	const catalogLoading = (agentsLoading && !agentsLoaded) || (!agentsRequested && !agentsError && agents.length === 0);
+	const catalogLoading = useCatalogLoading(agentsLoading, agentsLoaded, agentsError, agents.length);
 	// 会话访问：详情 / 历史只读 / 权限撤销由 hook 统一裁定；发送与审批只在 canExecute 时可用。
 	const {
 		chat,
@@ -519,7 +540,13 @@ function ChatView({
 		onConsumePendingFirstMessage();
 		void sendDraft(pending.text, pending.skills);
 	}, [pendingFirstMessage, onConsumePendingFirstMessage, agentSlug, sessionId, agent, sendDraft]);
-	const { preview, artifacts, open, download } = useConversationArtifacts({
+	const {
+		preview,
+		artifacts,
+		loading: artifactsLoading,
+		open,
+		download,
+	} = useConversationArtifacts({
 		client,
 		sessionId: readableSessionId,
 		running: chat.turnRunning,
@@ -544,15 +571,20 @@ function ChatView({
 	 * details + .kit-collapse 折叠，默认展开；「会话产物」消费 chat.artifacts 紧凑文件行，
 	 * 点击预览、行尾按钮直接下载（与消息内 ArtifactCard 同一取数链路），无产物时保留空态占位；
 	 * skills/MCP 需数据面支持（另行立项），不先上占位。 */
+	// 切会话窗口：会话详情未回（readableSessionId 为空）时面板走整体骨架；
+	// 详情已回、产物仍在拉时只让「产物」分区占位。面板壳始终挂载，不收起再展开。
 	const renderAsidePanel = ({ closeButton }: { closeButton: ReactNode }) => (
 		<AsidePanel title={t("header.asideTrigger")} closeButton={closeButton}>
-			{agent ? (
+			{sessionId !== null && !readableSessionId ? (
+				<AsidePanelSkeleton />
+			) : agent ? (
 				<AsidePanelSections
 					agent={agent}
 					resources={resources}
 					memories={memories}
 					multiAgent={chat.multiAgent}
 					artifacts={artifacts}
+					artifactsLoading={artifactsLoading}
 					onArtifactOpen={(fileId, contentType) => void openArtifact(fileId, contentType)}
 					onArtifactDownload={(fileId) => void downloadArtifact(fileId)}
 				/>
@@ -584,20 +616,14 @@ function ChatView({
 		onRetry: reloadAgents,
 		delisted: t("layout:errors.agentDelisted"),
 	});
-	// 会话权限被撤销：整页空态，避免把不可读内容渲染成新会话欢迎页。
-	if (sessionId && !readableSessionId) {
-		if (revoked || detailError)
-			return sessionAccessFallback(
-				shellProps,
-				revoked ? t("access.unavailable") : (detailError ?? t("access.unavailable")),
-			);
-		// 权限详情未回：先出会话骨架（与历史回放同形），不再闪整页「加载中」。
-		return (
-			<ExperienceLayout {...shellProps}>
-				<ChatAreaSkeleton />
-			</ExperienceLayout>
-		);
-	}
+	if (sessionId && !readableSessionId)
+		return chatAccessPending(shellProps, revoked, detailError, t("access.unavailable"), {
+			// 权限详情未回：资源面板照常挂载（内容走骨架），切会话时右侧不收起再展开
+			aside: renderAsidePanel,
+			asideOpen,
+			asideLabel: t("header.asideLabel"),
+			onAsideOpenChange: setAsideOpen,
+		});
 	// 没有可用 Agent：与新建任务页同构（问候 + Sender 都在），仅提示文案不同。
 	if (!sessionId && gate === "empty")
 		return (
@@ -626,6 +652,32 @@ function ChatView({
 	});
 
 	const { activeStatus, staleStatusId } = sidebarStatus(chat, sessionUnavailable, sessionId, completedSessionId);
+	function renderSender() {
+		return readOnly ? (
+			<p role="status" className="px-4 py-3 text-center text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
+				{t(historyOnly ? "access.historyOnly" : "access.readOnly")}
+			</p>
+		) : (
+			<ExperienceSender
+				key={draftScope}
+				items={attachmentItems}
+				skills={senderSkills}
+				mcpServers={senderMcpServers}
+				turnRunning={canStop}
+				sending={delivering}
+				canSend={canSend}
+				disabled={agent === null || pendingFiles.length > 0 || quotaError !== null}
+				processing={scanningFiles}
+				onPickFile={(accept) => void pickFiles(accept)}
+				onDrop={(files) => void upload(files)}
+				onRemove={removeStagedFile}
+				value={draft}
+				onValueChange={setDraft}
+				onSend={sendDraft}
+				onStop={stopChat}
+			/>
+		);
+	}
 
 	return (
 		<ExperienceLayout
@@ -699,35 +751,7 @@ function ChatView({
 						onCopy={async (text) => {
 							if (!(await host.copyText?.(text))) throw new Error(t("errors.copyFailed"));
 						}}
-						sender={
-							readOnly ? (
-								<p
-									role="status"
-									className="px-4 py-3 text-center text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]"
-								>
-									{t(historyOnly ? "access.historyOnly" : "access.readOnly")}
-								</p>
-							) : (
-								<ExperienceSender
-									key={draftScope}
-									items={attachmentItems}
-									skills={senderSkills}
-									mcpServers={senderMcpServers}
-									turnRunning={canStop}
-									sending={delivering}
-									canSend={canSend}
-									disabled={agent === null || pendingFiles.length > 0 || quotaError !== null}
-									processing={scanningFiles}
-									onPickFile={(accept) => void pickFiles(accept)}
-									onDrop={(files) => void upload(files)}
-									onRemove={removeStagedFile}
-									value={draft}
-									onValueChange={setDraft}
-									onSend={sendDraft}
-									onStop={stopChat}
-								/>
-							)
-						}
+						sender={renderSender()}
 						empty={
 							awaitingHistory ? (
 								!sessionUnavailable && <MessageListSkeleton />

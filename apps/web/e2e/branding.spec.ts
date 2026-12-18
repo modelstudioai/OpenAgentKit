@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, seedListedAgent } from "./helpers.ts";
+import { ADMIN_TOKEN, seedListedAgent, submitConsoleLogin } from "./helpers.ts";
 
 const headers = { authorization: `Bearer ${ADMIN_TOKEN}`, "content-type": "application/json" };
 const logoFile = fileURLToPath(new URL("../public/brand/kit-logo.svg", import.meta.url));
@@ -11,8 +11,7 @@ async function loginConsoleAtApi(page: import("@playwright/test").Page) {
 	const target = new URL(consoleOrigin);
 	target.searchParams.set("api", api);
 	await page.goto(target.href);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, ADMIN_TOKEN);
 	await expect(page.getByRole("region", { name: "模版列表", exact: true })).toBeVisible();
 }
 

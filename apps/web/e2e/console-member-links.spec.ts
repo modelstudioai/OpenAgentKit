@@ -1,14 +1,67 @@
 import { randomUUID } from "node:crypto";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, mockAdminIdentityUnavailable, openConsoleNavigation, submitConsoleLogin } from "./helpers.ts";
+
+test.use({ launchOptions: { ignoreDefaultArgs: ["--disable-back-forward-cache"] } });
+
+test.describe("管理员企业登录", () => {
+	test("启动期间防重，失败和浏览器后退后均可重试", { tag: "@desktop" }, async ({ page, baseURL }) => {
+		const consoleUrl = new URL("http://localhost:5184/");
+		const authorization = "http://127.0.0.1:18180/authorize";
+		await page.route("**/api/config", async (route) => {
+			const response = await route.fetch();
+			const { data } = await response.json();
+			data.auth.oidc.clientType = "confidential";
+			data.adminAuth = { mode: "oidc", redirectUri: consoleUrl.href };
+			data.login.admin.oidcLogin = true;
+			await route.fulfill({ response, json: { data } });
+		});
+		const first = Promise.withResolvers<void>();
+		let attempts = 0;
+		await page.route("**/api/admin/auth/oidc/start", async (route) => {
+			if (++attempts === 1) {
+				await first.promise;
+				await route.fulfill({ status: 500, json: {} });
+				return;
+			}
+			await route.fulfill({ json: { data: { authorization_url: authorization, state: "test-state" } } });
+		});
+		await page.route(authorization, (route) => route.fulfill({ contentType: "text/html", body: "授权页" }));
+		await page.addInitScript(() => {
+			window.addEventListener("pageshow", (event) => {
+				document.documentElement.dataset.restored = String(event.persisted);
+			});
+		});
+		consoleUrl.searchParams.set("api", baseURL!);
+		await page.goto(consoleUrl.href);
+		const sso = page.getByRole("button", { name: "企业登录" });
+		const username = page.locator('input[name="username"]');
+		await sso.click();
+		await expect(sso).toBeDisabled();
+		await expect(username).toBeDisabled();
+		await sso.evaluate((button: HTMLButtonElement) => button.click());
+		await expect.poll(() => attempts).toBe(1);
+		first.resolve();
+		await expect(sso).toBeEnabled();
+		await sso.click();
+		await page.waitForURL(authorization);
+		await page.goBack({ waitUntil: "commit" });
+		await expect(page.locator("html")).toHaveAttribute("data-restored", "true");
+		await expect(username).toBeEditable();
+		await username.fill("retry");
+		await expect(page.locator('input[name="password"]')).toBeEditable();
+		await sso.click();
+		await page.waitForURL(authorization);
+		expect(attempts).toBe(3);
+	});
+});
 
 async function openMembers(page: Page, api: string, token = ADMIN_TOKEN) {
 	const consoleUrl = new URL("http://localhost:5184/");
 	consoleUrl.searchParams.set("api", api);
 	await page.goto(consoleUrl.href);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(token);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, token);
 	await openConsoleNavigation(page);
 	await page.getByTestId("members-tab").click();
 	await expect(page.getByRole("dialog", { name: "管理端导航菜单", exact: true })).toBeHidden();
@@ -22,7 +75,6 @@ async function seedBoundMember(request: APIRequestContext) {
 		data: {
 			username,
 			display_name: displayName,
-			auth_type: "local",
 			password_mode: "auto",
 			oidc_binding: { sub: randomUUID() },
 		},
@@ -53,7 +105,12 @@ test("成员管理仅创建 Kit 账号，可直接打开 Keycloak、查看和解
 	const adminLink = page.getByRole("link", { name: oidc.adminUsersUrl, exact: true });
 	await expect(adminLink).toHaveAttribute("href", oidc.adminUsersUrl);
 	await expect(page.getByRole("textbox", { name: /Keycloak|subject/i })).toHaveCount(0);
-	if (mode === "oidc") await expect(page.getByText(/员工首次使用企业账号登录时/)).toBeVisible();
+	if (mode === "oidc")
+		await expect(
+			page.getByText(
+				/员工首次企业登录.*直接进入独立账号.*关联.*独立账号无法合并.*关闭员工密码登录时自动创建无密码账号/,
+			),
+		).toBeVisible();
 	await page.getByRole("textbox", { name: "用户名", exact: true }).fill(username);
 	await page.getByRole("textbox", { name: "显示名", exact: true }).fill(displayName);
 	const created = page.waitForResponse(
@@ -64,7 +121,12 @@ test("成员管理仅创建 Kit 账号，可直接打开 Keycloak、查看和解
 	expect(result.status()).toBe(201);
 	expect(result.request().postDataJSON()).not.toHaveProperty("oidc_binding");
 	await expect(page.getByRole("heading", { name: "用户创建成功" })).toBeVisible();
-	if (mode === "oidc") await expect(page.getByText(/员工首次使用企业账号登录时/)).toBeVisible();
+	if (mode === "oidc")
+		await expect(
+			page.getByText(
+				/员工首次企业登录.*直接进入独立账号.*关联.*独立账号无法合并.*关闭员工密码登录时自动创建无密码账号/,
+			),
+		).toBeVisible();
 	await page.getByRole("button", { name: "返回成员列表", exact: true }).click();
 
 	const row = page.getByRole("row", { name: new RegExp(username) });

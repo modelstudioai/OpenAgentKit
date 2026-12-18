@@ -34,6 +34,8 @@ export default {
 		username: "用户名",
 		email: "邮箱",
 		authMethod: "认证方式",
+		authBoth: "密码及企业登录",
+		disabled: "已停用",
 		authLocal: "本地账号",
 		authOidc: "仅企业登录",
 		accountStatus: "账号状态",
@@ -76,7 +78,7 @@ export default {
 		unbound: "未绑定",
 		unknown: "未知",
 		firstSignIn:
-			"员工首次使用企业账号登录时，可输入已有 Kit 账号的用户名和密码完成绑定，也可跳过并创建仅支持企业登录的新账号。",
+			"允许自助入驻时，员工首次企业登录可直接进入独立账号，或验证并关联已有 Kit 账号。独立账号无法合并。关闭员工密码登录时自动创建无密码账号。",
 	},
 	migration: {
 		open: "迁移旧管理员数据",
@@ -85,7 +87,7 @@ export default {
 		legacyHint: "填写旧配置中的完整管理员 Token。",
 		legacyInvalid: "请输入完整的旧 Token。",
 		recipient: "接手账号",
-		currentAccount: "当前登录的企业账号",
+		currentAccount: "当前登录的管理员账号",
 		scope: "迁移范围",
 		drafts: "草稿（{{count}}）",
 		operations: "已结束的操作（{{count}}）",

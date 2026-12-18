@@ -33,6 +33,8 @@ export default {
 		username: "Username",
 		email: "Email",
 		authMethod: "Auth method",
+		authBoth: "Password and SSO",
+		disabled: "Disabled",
 		authLocal: "Local account",
 		authOidc: "SSO only",
 		accountStatus: "Status",
@@ -75,7 +77,7 @@ export default {
 		unbound: "Unlinked",
 		unknown: "Unknown",
 		firstSignIn:
-			"At first enterprise sign-in, employees can enter their existing Kit username and password to link their account, or skip to create a new SSO-only account.",
+			"With self-service enabled, employees can continue with a separate account or verify and link an existing Kit account. Separate accounts cannot be merged. If password sign-in is off, Kit creates a passwordless account automatically.",
 	},
 	migration: {
 		open: "Migrate legacy admin data",
@@ -84,7 +86,7 @@ export default {
 		legacyHint: "Enter the full admin token from the previous configuration.",
 		legacyInvalid: "Enter the full legacy token.",
 		recipient: "Recipient",
-		currentAccount: "Your current enterprise account",
+		currentAccount: "Your current administrator account",
 		scope: "Migration scope",
 		drafts: "Drafts ({{count}})",
 		operations: "Finished operations ({{count}})",
