@@ -1,6 +1,7 @@
 import type { MessagePart } from "@openagentkit/sdk/messages";
 import { computed, defineComponent, h, onScopeDispose, ref, watch } from "vue";
 import { resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
+import { formatDuration } from "../duration.ts";
 import { ReasoningBlock } from "../reasoning-block/index.ts";
 import { ProcessDots } from "../step/index.ts";
 import { ToolCallCard } from "../tool-call-card/index.ts";
@@ -12,14 +13,6 @@ export type ProcessPart = Extract<MessagePart, { type: "reasoning" | "tool" }>;
 
 export function isProcessPart(part: MessagePart): part is ProcessPart {
 	return part.type === "reasoning" || part.type === "tool";
-}
-
-function formatDuration(ms: number): string {
-	const total = Math.max(0, Math.floor(ms / 1000));
-	if (total < 60) return `${total}s`;
-	const minutes = Math.floor(total / 60);
-	if (minutes < 60) return `${minutes}m${total % 60}s`;
-	return `${Math.floor(minutes / 60)}h${minutes % 60}m`;
 }
 
 /** 回合执行容器：连续的思考/工具分片折成一组，一次折叠收起全部执行痕迹。 */

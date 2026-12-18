@@ -3,19 +3,14 @@ import type { ChatMessage, MessagePart } from "@openagentkit/sdk/messages";
 import { computed, defineComponent, h, onScopeDispose, type PropType, ref, watch } from "vue";
 import { format, resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { Markdown } from "../../markdown/index.ts";
+import { formatDuration } from "../duration.ts";
 import { ReasoningBlock } from "../reasoning-block/index.ts";
 import { ToolCallCard } from "../tool-call-card/index.ts";
 import subAgentCardStrings, { type SubAgentCardStrings } from "./strings.ts";
 
 export { type SubAgentCardStrings, subAgentCardStrings };
 
-export function formatDuration(ms: number): string {
-	const total = Math.max(0, Math.floor(ms / 1000));
-	if (total < 60) return `${total}s`;
-	const minutes = Math.floor(total / 60);
-	if (minutes < 60) return `${minutes}m${total % 60}s`;
-	return `${Math.floor(minutes / 60)}h${minutes % 60}m`;
-}
+export { formatDuration };
 
 const TERMINAL = new Set(["idle", "terminated"]);
 export function isThreadRunning(status: string | null): boolean {

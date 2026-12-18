@@ -56,7 +56,7 @@ describe("SubAgentCard（Vue）", () => {
 				]),
 			},
 		});
-		expect(wrapper.text()).toContain("已完成 · 40s");
+		expect(wrapper.text()).toContain("已完成 · 40.0s");
 		expect(wrapper.find("details").attributes("open")).toBeUndefined();
 		expect(wrapper.get("strong").text()).toBe("结论");
 	});

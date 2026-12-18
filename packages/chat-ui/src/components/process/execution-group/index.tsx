@@ -2,6 +2,7 @@ import type { MessagePart } from "@openagentkit/sdk/messages";
 import { useEffect, useState } from "react";
 import { ChevronRightIcon } from "../../icons/index.tsx";
 import { resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
+import { formatDuration } from "../duration.ts";
 import { ReasoningBlock } from "../reasoning-block/index.tsx";
 import { ProcessDots } from "../step/index.tsx";
 import { ToolCallCard } from "../tool-call-card/index.tsx";
@@ -13,14 +14,6 @@ export type { ProcessPart };
 
 export function isProcessPart(part: MessagePart): part is ProcessPart {
 	return part.type === "reasoning" || part.type === "tool";
-}
-
-function formatDuration(ms: number): string {
-	const total = Math.max(0, Math.floor(ms / 1000));
-	if (total < 60) return `${total}s`;
-	const minutes = Math.floor(total / 60);
-	if (minutes < 60) return `${minutes}m${total % 60}s`;
-	return `${Math.floor(minutes / 60)}h${minutes % 60}m`;
 }
 
 /** 运行中每秒重算；完成后用结束时间戳定格。缺时间戳（旧数据/手构消息）不显示时长。 */

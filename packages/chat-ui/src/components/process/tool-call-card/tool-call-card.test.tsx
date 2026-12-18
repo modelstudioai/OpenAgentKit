@@ -144,7 +144,7 @@ describe("执行容器分组", () => {
 		expect(html).toContain("已执行");
 		// 头部不再展示步数计数（设计稿 312:14842），时长去掉间隔点。
 		expect(html).not.toContain("步");
-		expect(html).toContain(">4s<");
+		expect(html).toContain(">4.0s<");
 		expect(html).toContain("读取文件");
 		expect(html).toContain("a.css");
 	});
