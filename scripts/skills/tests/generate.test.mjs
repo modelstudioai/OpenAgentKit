@@ -218,7 +218,12 @@ test("stale generated output fails read-only checking and can be regenerated det
 test("one generation synchronizes SDK and component examples with their source files", () => {
 	const directory = mkdtempSync(resolve(tmpdir(), "kit-skills-sdk-docs-"));
 	try {
-		for (const path of ["scripts/skills/src", "apps/storybook/content", "packages/chat-ui/src/components"]) {
+		for (const path of [
+			"scripts/skills/src",
+			"apps/storybook/content",
+			"packages/chat-ui/src/components",
+			"docs/protocol.md",
+		]) {
 			cpSync(resolve(repositoryRoot, path), resolve(directory, path), { recursive: true });
 		}
 		const examples = [

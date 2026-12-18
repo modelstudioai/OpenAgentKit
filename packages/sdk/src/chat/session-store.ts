@@ -6,14 +6,13 @@ import {
 	type AttachmentRef,
 	deriveApprovalState,
 	type MessageFileAssociation,
-	mergeEventSnapshots,
 	type SessionEvent,
 	stableEventId,
 	type ToolApproval,
 	type ToolApprovalsResponse,
 	threadIdOf,
 } from "../protocol/index.ts";
-
+import { mergeChatEvent } from "./event-merge.ts";
 import {
 	attachmentParts,
 	compareEventUpdates,
@@ -110,6 +109,11 @@ export function createSessionStore(
 	initialSessionId: string | null = null,
 	options: SessionStoreOptions = {},
 ): SessionStore {
+	return createControllerStore(initialSessionId, options);
+}
+
+// 控制器可把归并后的事件交给子线程，避免状态帧丢失原文或线程归属。公开 Store 契约不变。
+export function createControllerStore(initialSessionId: string | null, options: SessionStoreOptions) {
 	const transformMessage = options.transformMessage ?? transformSessionEvent;
 	let state = empty(initialSessionId);
 	let generation = 0;
@@ -175,29 +179,28 @@ export function createSessionStore(
 			firstTransport: known?.firstTransport ?? transport,
 		};
 	}
-	// 重建历史时副本可能落后，已完成的同 ID 事件不能退回生成中。
-	function retainCompleted(known: Entry | undefined, next: SessionEvent) {
-		return known?.event.metadata?.event_status === "completed" && next.metadata?.event_status === "in_progress"
-			? known.event
-			: next;
+	// 重建仅恢复同一 ID 的消息，状态及审批仍由新一轮回放提供。
+	function replayBase(known: Entry | undefined, event: SessionEvent, previous?: SessionEvent) {
+		if (previous) return previous;
+		if (known?.event.metadata?.event_status === "completed" && event.metadata?.event_status === "in_progress")
+			return known.event;
+		return event.type === "message" || event.type === "reasoning" ? known?.event : undefined;
 	}
-	function upsert(target: Entry[], targetIndex: Map<string, number>, event: SessionEvent, cursor?: string): boolean {
+	function upsert(target: Entry[], targetIndex: Map<string, number>, event: SessionEvent, cursor?: string) {
 		const identity = event.event_id || (cursor ? `transport:${cursor}` : stableEventId(event));
 		const position = targetIndex.get(identity);
 		const previousEntry = position === undefined ? undefined : target[position];
-		const previous = previousEntry?.event;
-		const next = mergeEventSnapshots(previous, structuredClone(event));
-		if (previous === next) return false;
-		const transport = transportPosition(cursor) ?? previousEntry?.transport;
-		// reset 只重建 Provider 集合，不把已观察的历史提升为乐观发送之后的新状态。
-		// 正文仍使用本次回放的权威快照；这里只继承相同身份的首次位置与未变化快照的观察次序。
 		const known = previousEntry ?? (target === replay ? entries[index.get(identity) ?? -1] : undefined);
-		const entry = observeEntry(identity, retainCompleted(known, next), known, transport);
+		const previous = previousEntry?.event;
+		const next = mergeChatEvent(replayBase(known, event, previous), structuredClone(event));
+		if (previous === next) return { event: next, changed: false };
+		const transport = transportPosition(cursor) ?? previousEntry?.transport;
+		const entry = observeEntry(identity, next, known, transport);
 		if (position === undefined) {
 			targetIndex.set(identity, target.length);
 			target.push(entry);
 		} else target[position] = entry;
-		return true;
+		return { event: next, changed: true };
 	}
 
 	return {
@@ -267,8 +270,9 @@ export function createSessionStore(
 			messageFiles = map;
 			project();
 		},
-		applyEvent(event, cursor) {
-			const changed = upsert(replay ?? entries, replay ? replayIndex : index, event, cursor);
+		applyEvent(event, cursor?: string, observe?: (merged: SessionEvent) => void) {
+			const { changed, event: merged } = upsert(replay ?? entries, replay ? replayIndex : index, event, cursor);
+			observe?.(merged);
 			if (cursor && !replay && cursor !== state.lastCursor) {
 				state = { ...state, lastCursor: cursor };
 				// 实时流追平历史前，正文可能未变。同步新游标，无需重新计算消息或审批状态。
@@ -326,6 +330,6 @@ export function createSessionStore(
 			emit();
 		},
 		generation: () => generation,
-	};
+	} satisfies SessionStore;
 }
 export { ensureAssistant } from "../messages/merge.ts";

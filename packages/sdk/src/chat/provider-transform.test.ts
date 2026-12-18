@@ -137,7 +137,9 @@ describe("Provider message transformation through ChatController", () => {
 			expect(texts(controller.getSnapshot().messages)).toEqual(["HELLO AGAIN"]);
 			expect(controller.getSnapshot().messages[0]?.parts[0]?.id).toBe(firstMessage?.parts[0]?.id);
 			f.event("s1", { ...message("a", ""), content: [] }, "epoch:4");
-			expect(controller.getSnapshot().messages).toMatchObject([{ id: firstMessage?.id, parts: [] }]);
+			expect(controller.getSnapshot().messages).toMatchObject([
+				{ id: firstMessage?.id, parts: [{ text: "HELLO AGAIN" }] },
+			]);
 			expect(texts(first.messages)).toEqual(["HELLO"]);
 			expect(updated?.parts).toMatchObject([{ type: "text", text: "HELLO WORLD" }]);
 		} finally {

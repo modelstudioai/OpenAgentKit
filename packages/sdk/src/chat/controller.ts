@@ -13,7 +13,7 @@ import { streamWithSessionHistory } from "./history-stream.ts";
 import { type ChatMultiAgent, createMultiAgentRuntime } from "./multi-agent.ts";
 import { type BackoffOptions, createBackoff, sleep } from "./reconnect.ts";
 import { watchRemoteStatus } from "./remote-status.ts";
-import { createSessionStore, type SessionSnapshot, type SessionStore } from "./session-store.ts";
+import { createControllerStore, type SessionSnapshot, type SessionStore } from "./session-store.ts";
 
 export interface ChatSnapshot extends SessionSnapshot {
 	multiAgent: ChatMultiAgent;
@@ -62,7 +62,7 @@ export function createChatController(
 	sessionId: string,
 	options: { backoff?: BackoffOptions; historyOnly?: boolean } = {},
 ): ChatController {
-	const store = createSessionStore(sessionId, { transformMessage: client.transformMessage?.bind(client) });
+	const store = createControllerStore(sessionId, { transformMessage: client.transformMessage?.bind(client) });
 	const listeners = new Set<() => void>();
 	let snapshot: ChatSnapshot;
 	let publishThreads: () => void = () => undefined;
@@ -132,8 +132,7 @@ export function createChatController(
 			},
 			onEvent: (event: SessionEvent, cursor?: string) => {
 				if (disposed) return;
-				multiAgent.observe(event);
-				if (store.applyEvent(event, cursor) === "applied") streamRevision++;
+				if (store.applyEvent(event, cursor, multiAgent.observe) === "applied") streamRevision++;
 				if (connected) monitor.progress();
 			},
 			onReady: (info: { cursor?: string | null }) => {

@@ -1,11 +1,12 @@
-import { mergeSnapshotUpdates, type SnapshotUpdate, snapshotFingerprint } from "../protocol/event-snapshots.ts";
+import { type SnapshotUpdate, snapshotFingerprint } from "../protocol/event-snapshots.ts";
 import {
 	isTerminalSessionStatus,
-	reconcileUnorderedSnapshot,
 	type SessionEvent,
 	sessionStatusOf,
+	snapshotConflict,
 	threadIdOf,
 } from "../protocol/index.ts";
+import { mergeChatEvent } from "./event-merge.ts";
 import { SILENCE_MS } from "./remote-status.ts";
 
 const MAX_WAIT_MS = 60_000;
@@ -26,7 +27,13 @@ function partialText(event: SessionEvent) {
 function withoutLastText(event: SessionEvent) {
 	const content = event.content ?? [];
 	const masked = content.map((block, i) => (i === content.length - 1 ? { ...block, text: "" } : block));
-	return snapshotFingerprint({ ...event, content: masked });
+	return snapshotFingerprint({ type: event.type, content: masked, metadata: { thread_id: threadIdOf(event) } });
+}
+
+function trailsBaseline(baseline: SessionEvent, event: SessionEvent) {
+	const a = partialText(baseline);
+	const b = partialText(event);
+	return a && b && a !== b && a.startsWith(b) && withoutLastText(baseline) === withoutLastText(event);
 }
 
 /** 历史可能领先于同一订阅的后续帧。实时流追平或改写后，恢复按流内顺序更新。 */
@@ -34,42 +41,116 @@ export function catchUpLiveText(ahead: Map<string, SessionEvent>, event: Session
 	if (!event.event_id) return event;
 	const baseline = ahead.get(event.event_id);
 	if (!baseline) return event;
-	const a = partialText(baseline);
-	const b = partialText(event);
-	if (a && b && a !== b && a.startsWith(b) && withoutLastText(baseline) === withoutLastText(event)) return baseline;
+	if (trailsBaseline(baseline, event)) return baseline;
 	ahead.delete(event.event_id);
 	return event;
 }
 
-/** 只为展示选择累计正文，无法判定顺序时保留整份可见历史，等待明确完成。 */
-export function reconcileChatSnapshots(history: SessionEvent[], pending: SnapshotUpdate[], visible: SessionEvent[]) {
+/** 每一页到达时已经收到的 SSE 条数。仅用于本次合并，不充当业务版本或重连游标。 */
+export interface HistoryPage {
+	data: SessionEvent[];
+	streamOffset: number;
+}
+
+/** 按历史页保留首次出现的位置。仅在 SSE 中出现的事件仍按流内顺序重放。 */
+function historyAnchors(pages: HistoryPage[]) {
+	const updates: SnapshotUpdate[] = [];
+	const anchors = new Map<string, SnapshotUpdate>();
+	for (const { data } of pages) {
+		for (const event of data) {
+			if (event.event_id && anchors.has(event.event_id)) continue;
+			const slot = { event };
+			if (event.event_id) anchors.set(event.event_id, slot);
+			updates.push(slot);
+		}
+	}
+	return { updates, anchors };
+}
+
+// 在收到空完成帧之前就保护较长正文。流内的后续改写只与另一来源的进度比较。
+function trackPartials() {
+	const history = new Map<string, SessionEvent>();
+	const live = new Map<string, SessionEvent>();
+	function observe(event: SessionEvent, stream: boolean) {
+		const id = event.event_id;
+		if (!id || !partialText(event)) return event;
+		const source = stream ? live : history;
+		source.set(id, event);
+		const other = (stream ? history : live).get(id);
+		return other && trailsBaseline(other, event) ? { ...event, content: other.content } : event;
+	}
+	return { history, live, observe };
+}
+
+export function mergeChatPages(pages: HistoryPage[], pending: SnapshotUpdate[], partials = trackPartials()) {
+	const { updates, anchors } = historyAnchors(pages);
+	const seen = new Set<string>();
+	function apply(update: SnapshotUpdate, stream: boolean) {
+		const incoming = partials.observe(update.event, stream);
+		const id = incoming.event_id;
+		const slot = id && anchors.get(id);
+		if (!slot || !id) {
+			if (stream) updates.push({ ...update });
+			return;
+		}
+		const previous = seen.has(id) ? slot.event : undefined;
+		const event = mergeChatEvent(previous, incoming);
+		seen.add(id);
+		// 同 ID 状态变化需要在原有消息之后被观察到。store 在原槽更新，并记录本次观察次序。
+		if (previous && event.type === "session_status" && sessionStatusOf(previous) !== sessionStatusOf(event)) {
+			const change = { ...update, event };
+			anchors.set(id, change);
+			updates.push(change);
+			return;
+		}
+		slot.event = event;
+		if (update.cursor) slot.cursor = update.cursor;
+	}
+	// 每页只保存一个流位置。首屏展示时不消费缓冲区，ready 后才交错重放。
+	let offset = 0;
+	function drain(until: number) {
+		while (offset < until && offset < pending.length) apply(pending[offset++]!, true);
+	}
+	for (const page of pages) {
+		drain(page.streamOffset);
+		for (const event of page.data) apply({ event }, false);
+	}
+	drain(pending.length);
+	return updates;
+}
+
+/** 仅比较各来源最后一份生成中的累计正文，不让已被后续帧修正的中间结果触发等待。 */
+function selectPartial(current: SessionEvent, candidate: SessionEvent | undefined, waiting: Map<string, SessionEvent>) {
+	const a = partialText(current);
+	const b = candidate && partialText(candidate);
+	if (!current.event_id || !candidate || !a || !b) return current;
+	if (withoutLastText(current) !== withoutLastText(candidate)) throw snapshotConflict();
+	if (a.startsWith(b)) return current;
+	if (b.startsWith(a)) return { ...current, content: candidate.content };
+	waiting.set(current.event_id, candidate);
+	return current;
+}
+
+export function reconcileChatSnapshots(pages: HistoryPage[], pending: SnapshotUpdate[], visible: SessionEvent[]) {
 	const waiting = new Map<string, SessionEvent>();
 	const ahead = new Map<string, SessionEvent>();
-	for (const event of history) if (event.event_id && partialText(event)) ahead.set(event.event_id, event);
-	for (const { event } of pending) if (event.event_id) ahead.delete(event.event_id);
-	function resolve(previous: SessionEvent, incoming: SessionEvent) {
-		const a = partialText(previous);
-		const b = partialText(incoming);
-		if (previous.event_id && a && b && a !== b && withoutLastText(previous) === withoutLastText(incoming)) {
-			if (b.startsWith(a)) return incoming;
-			if (a.startsWith(b)) {
-				ahead.set(previous.event_id, previous);
-				return previous;
-			}
-			if (!waiting.has(previous.event_id)) waiting.set(previous.event_id, incoming);
-			return previous;
-		}
-		return reconcileUnorderedSnapshot(previous, incoming);
+	const partials = trackPartials();
+	const updates = mergeChatPages(pages, pending, partials);
+	const latest = new Map(updates.map((update) => [update.event.event_id, update]));
+	const { history, live } = partials;
+	for (const previous of visible) {
+		const slot = previous.event_id && latest.get(previous.event_id);
+		if (!slot || previous === slot.event) continue;
+		slot.event = selectPartial(mergeChatEvent(previous, slot.event), previous, waiting);
 	}
-
-	const updates = mergeSnapshotUpdates(history, pending, resolve);
-	if (visible.length) {
-		// 原位替换最终候选，避免旧 HTTP 副本让正文回退，保持事件顺序和传输游标。
-		const latest = new Map(updates.map((update) => [update.event.event_id, update]));
-		for (const previous of visible) {
-			const next = previous.event_id && latest.get(previous.event_id);
-			if (next && next.event !== previous) next.event = resolve(previous, next.event);
-		}
+	for (const [id, slot] of latest) {
+		if (!id || !partialText(slot.event)) continue;
+		const stream = live.get(id);
+		slot.event = selectPartial(slot.event, history.get(id), waiting);
+		slot.event = selectPartial(slot.event, stream, waiting);
+		// 等待期以真实流进度计时。流已追平时，后续合法改写（包括缩短）直接生效。
+		if (stream && waiting.has(id)) waiting.set(id, stream);
+		if (!stream || partialText(slot.event) !== partialText(stream)) ahead.set(id, slot.event);
 	}
 	return { updates, waiting, ahead };
 }

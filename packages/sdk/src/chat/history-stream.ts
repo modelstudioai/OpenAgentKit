@@ -1,12 +1,14 @@
 import { AbortScope } from "../internal/abort-scope.ts";
 import type { SnapshotUpdate } from "../protocol/event-snapshots.ts";
-import { KitError, mergeEventSnapshots, type SessionEvent } from "../protocol/index.ts";
+import { KitError, type SessionEvent } from "../protocol/index.ts";
 import type { ChatProvider, EventQueryOptions, StreamSessionOptions } from "../providers/contract.ts";
 import { accessError } from "./access-error.ts";
 import { sleep } from "./reconnect.ts";
 import {
 	catchUpLiveText,
+	type HistoryPage,
 	isMainSessionTerminal,
+	mergeChatPages,
 	reconcileChatSnapshots,
 	waitForSnapshotProgress,
 } from "./snapshot-recovery.ts";
@@ -31,21 +33,6 @@ function boundaryOf(history: SessionEvent[]): Boundary {
 	return { afterId, createdAtGte };
 }
 
-// 先合并候选，发布前再与可见快照核对。兼容包含边界的增量、重复分页以及忽略过滤条件的全量响应。
-function mergePages(history: SessionEvent[], delta: SessionEvent[]) {
-	const events = [...history];
-	const positions = new Map<string, number>();
-	for (const [i, event] of events.entries()) if (event.event_id) positions.set(event.event_id, i);
-	for (const event of delta) {
-		const position = event.event_id ? positions.get(event.event_id) : undefined;
-		if (position === undefined) {
-			if (event.event_id) positions.set(event.event_id, events.length);
-			events.push(event);
-		} else events[position] = mergeEventSnapshots(events[position], event);
-	}
-	return events;
-}
-
 function pageQuery(boundary: Boundary, pageToken?: string) {
 	return {
 		limit: 100,
@@ -59,6 +46,7 @@ async function readHistory(
 	listEvents: NonNullable<ChatProvider["listEvents"]>,
 	sessionId: string,
 	scope: AbortScope,
+	pending: SnapshotUpdate[],
 	boundary: Boundary = {},
 ) {
 	const deadline = setTimeout(
@@ -66,7 +54,7 @@ async function readHistory(
 		30_000,
 	);
 	try {
-		const events: SessionEvent[] = [];
+		const pages: HistoryPage[] = [];
 		const seen = new Set<string>();
 		let pageToken: string | undefined;
 		do {
@@ -74,14 +62,14 @@ async function readHistory(
 			const page = await scope.wait(listEvents(sessionId, { ...pageQuery(boundary, pageToken), signal: scope.signal }));
 			if (!Array.isArray(page?.data) || page.data.some((event) => typeof event?.type !== "string"))
 				throw new KitError("provider_error", "后端会话历史格式无效");
-			events.push(...page.data);
+			pages.push({ data: page.data, streamOffset: pending.length });
 			const next = page.next_page_token;
 			if (next != null && (typeof next !== "string" || !next || seen.has(next)))
 				throw new KitError("provider_error", "会话历史分页游标无效或重复");
 			if (next != null) seen.add(next);
 			pageToken = next ?? undefined;
 		} while (pageToken);
-		return events;
+		return pages;
 	} finally {
 		clearTimeout(deadline);
 	}
@@ -143,12 +131,12 @@ export async function streamWithSessionHistory(
 
 	let initial =
 		rebuild && !historyOnly
-			? readHistory(listEvents, sessionId, scope)
-					.then((events) => {
+			? readHistory(listEvents, sessionId, scope, pending)
+					.then((pages) => {
 						scope.check();
-						const history = mergePages([], events);
+						const history = mergeChatPages(pages, []).map(({ event }) => event);
 						if (!reset) onHistory(history);
-						return history;
+						return { pages, history };
 					})
 					.catch((error: unknown) => scope.fail(error))
 			: undefined;
@@ -157,13 +145,13 @@ export async function streamWithSessionHistory(
 		const preview = await initial;
 		initial = undefined;
 		scope.check();
-		const baseline = !reset && preview ? preview : [];
+		const baseline = !reset && preview ? preview.history : [];
 		const boundary = boundaryOf(baseline);
 		const visible = [
 			...baseline.filter((event) => event.metadata?.event_status === "completed"),
 			...(recovery?.inProgress?.() ?? baseline.filter((event) => event.metadata?.event_status === "in_progress")),
 		];
-		let history = baseline;
+		let history: HistoryPage[] = [];
 		const attempt = new AbortScope(scope.signal);
 		let waiting = new Map<string, SessionEvent>();
 		function commit(): boolean {
@@ -193,11 +181,11 @@ export async function streamWithSessionHistory(
 			return true;
 		}
 		// 无时间时发全量请求。有稳定 ID 的首轮结果仍可去重合并，避免副本落后造成闪退。
-		const retained = baseline.every((event) => event.event_id) ? baseline : [];
+		const retained = !reset && preview && baseline.every((event) => event.event_id) ? preview.pages : [];
 		async function readAndCommit() {
-			const delta = await readHistory(listEvents, sessionId, attempt, boundary);
+			const delta = await readHistory(listEvents, sessionId, attempt, pending, boundary);
 			attempt.check();
-			history = mergePages(retained, delta);
+			history = [...retained, ...delta];
 			if (commit()) return true;
 			// 订阅继续推进，明确完成的事件可以提前结束退避或取消正在执行的补查。
 			onCompletion = commit;

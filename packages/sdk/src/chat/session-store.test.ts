@@ -302,13 +302,14 @@ describe("snapshot projection", () => {
 		expect(final?.parts).toMatchObject([{ type: "text", text: "你好" }]);
 		expect(store.getSnapshot().lastCursor).toBe("epoch:3");
 	});
-	it("缺失正文保留，显式空数组清空而不是保留旧内容", () => {
+	it("仅更新状态、空数组和空文本保留已完成的正文", () => {
 		const store = createSessionStore();
 		store.applyEvent(ev({ event_id: "a", content: text("partial") }));
 		store.applyEvent(ev({ event_id: "a", metadata: { event_status: "completed" } }));
 		expect(store.getSnapshot().messages[0]?.parts).toMatchObject([{ text: "partial" }]);
 		store.applyEvent(ev({ event_id: "a", content: [] }));
-		expect(store.getSnapshot().messages[0]?.parts).toEqual([]);
+		store.applyEvent(ev({ event_id: "a", content: text("") }));
+		expect(store.getSnapshot().messages[0]?.parts).toMatchObject([{ text: "partial" }]);
 	});
 	it("多内容块保持正文/未知/正文顺序，未知 JSON 仅投影数据", () => {
 		const store = createSessionStore();

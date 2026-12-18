@@ -615,11 +615,11 @@ import type { MessageTransformResult } from "@openagentkit/sdk/messages";
 
 
 ```ts
-export function createKitChatProvider(client: Pick<KitClient, "listEvents" | "stream" | "sendMessage" | "interrupt" | "toolApprovals" | "submitToolApproval"> & Partial<Pick<KitClient, "listThreads" | "listThreadEvents" | "session" | "supports">> & Pick<ChatProvider, "readRemoteStatus">): ChatProvider;
+export function createKitChatProvider(client: Pick<KitClient, "listEvents" | "stream" | "sendMessage" | "interrupt" | "toolApprovals" | "submitToolApproval"> & Partial<Pick<KitClient, "listThreads" | "listThreadEvents" | "supports">> & { session?: (id: string, signal?: AbortSignal) => Promise<{ remote_status?: string | undefined; }>; } & Pick<ChatProvider, "readRemoteStatus">): ChatProvider;
 ```
 
 
-<!-- source-sha256: 02b8489a33fbb1f2d2f826f9bb20b9681ab0ae19f11748d3f561be3b42276217; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 6eb280beab119793ed33a2e14fe51de5c36c483f89f783e71ec3a21e8f17d81a; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
 
 ## StreamSessionOptions
 
@@ -688,7 +688,7 @@ export function createBailianSessionEventNormalizer(options?: BailianSessionEven
 ```
 
 
-<!-- source-sha256: 7308ff12cdd0986aa4eb72049420e0256540ae2f20bcf08b851d7cb39323a6b2; doc-sha256: da22df05ce686b2cd0ad6f30a010784e0466e0c867c934f5fd2a7585c32d6679 -->
+<!-- source-sha256: 7308ff12cdd0986aa4eb72049420e0256540ae2f20bcf08b851d7cb39323a6b2; doc-sha256: d58ec8497bd9ab629ead56edb8198416d6e3bf3d82d930da54a3dea8bff73990 -->
 
 ## BailianChatProviderOptions
 

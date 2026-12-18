@@ -491,9 +491,9 @@ describe("历史补拉与异常核对", () => {
 		const f = fixture(list, status);
 		const connected = f.controller.connect();
 		f.ready();
-		// 即使正文只是追加，额外的元数据也不能按纯文本前缀直接合并。
+		// 生成中的内容块结构不同，无法按同一段累计文本安全合并。
 		const live = historyMessage("answer", "原文扩写", "in_progress");
-		f.event({ ...live, metadata: { ...live.metadata, source: "stream" } }, "epoch:1");
+		f.event({ ...live, content: [{ type: "text", text: "新增段落" }, ...live.content!] }, "epoch:1");
 		return { f, list, status, connected };
 	}
 
