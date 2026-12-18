@@ -14,7 +14,7 @@ import { createSessionMessageSync, type SessionMessageSync } from "../../../util
 import { SessionIndexService } from "./session-index.ts";
 
 /**
- * 终态消息入队、调度写入 MongoDB，以及浏览器历史读本地副本。
+ * 终态消息入队、调度写入 MongoDB。已配置时浏览器历史读本地副本；未配置时直接读 Provider。
  * 方案 A（stream）由 SessionService 在 SSE 终态后调用 enqueueStream；方案 B 走 webhook accept。
  */
 @Injectable()
@@ -55,6 +55,7 @@ export class SessionMessageSyncService implements OnModuleInit, OnModuleDestroy 
 				const message = await gateway.listMessageTail(sessionId, signal ? { signal } : {});
 				return message ? { id: message.id, settled: listedMessageSettled(message) } : null;
 			},
+			providerEvents: (sessionId, query) => gateway.listEvents(sessionId, query),
 		});
 		this.scheduler = new SessionMessageScheduler({
 			intervalMs: 2_000,

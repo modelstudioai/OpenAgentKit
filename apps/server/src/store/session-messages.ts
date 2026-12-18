@@ -173,7 +173,7 @@ export function createMemorySessionMessageStore(): SessionMessageStore {
 	return store;
 }
 
-/** 未配置 MongoDB。读写真正文会失败；删除是空操作，避免挡住关系库里的会话删除。 */
+/** 未配置 MongoDB。对该存储的读写会失败；员工历史改读 Provider。删除是空操作，避免挡住关系库里的会话删除。 */
 export function createUnavailableSessionMessageStore(): SessionMessageStore {
 	return {
 		configured: false,

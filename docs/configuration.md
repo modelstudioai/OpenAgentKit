@@ -29,7 +29,7 @@
 | `KIT_PUBLIC_BASE_URL` | 空 | 否 | 服务端公开地址。留空表示与页面同源。桌面壳不读 |
 | `KIT_SESSION_MESSAGE_SYNC_MODE` | `stream` | 否 | `stream` 或 `webhook`。缺省 `stream`：本地实时流看见主会话结束就入队，由调度器写入 MongoDB。未知值拒绝启动 |
 | `KIT_WEBHOOK_PUBLIC_URL` | 空 | `webhook` 模式必填 | 百炼终态回调的公网地址。只在 `KIT_SESSION_MESSAGE_SYNC_MODE=webhook` 时登记，管理端不能改写。`stream` 模式忽略这一项。签名密钥在首次登记时写入数据目录 |
-| `KIT_MONGODB_URL` | `mongodb://127.0.0.1:27017/kit` | 否 | 唯一的 MongoDB 连接配置，必须包含数据库名。可明确识别的未编码凭据由连接层处理，完整连接串加引号；限制见下文。缺省连本机。设为 `off` 则不写正文，打开历史返回错误。集合固定 `kit_session_messages`，启动后创建 `sessionId` + `ordinal` 和 `sessionId` + `eventId` 两个唯一索引 |
+| `KIT_MONGODB_URL` | `mongodb://127.0.0.1:27017/kit` | 否 | 唯一的 MongoDB 连接配置，必须包含数据库名。可明确识别的未编码凭据由连接层处理，完整连接串加引号；限制见下文。缺省连本机。设为 `off` 则不回写正文，员工历史直接读云端。集合固定 `kit_session_messages`，启动后创建 `sessionId` + `ordinal` 和 `sessionId` + `eventId` 两个唯一索引 |
 | `KIT_DESKTOP_SERVER_URL` | `http://127.0.0.1:8787` | 否 | 桌面窗口要连接的地址。不写时连本机 8787。显式填写时须为不带账号、密码、查询参数或片段的 http(s) 绝对地址。GitHub 上没有 `.env.production`，发布读取仓库变量 `KIT_DESKTOP_SERVER_URL`。变量为空时安装包连接 `http://127.0.0.1:8787`，发布继续。安装包里的体验页固定打开 `http://127.0.0.1:47321/`，企业登录的回跳地址和 Web Origin 登记这个源 |
 | `KIT_ADMIN_TOKENS` | 空 | 否 | 追加 `<token>:<role>`，逗号分隔。`role` 为 `admin` 或 `auditor` |
 | `KIT_GATEWAY` | `auto` | 否 | `auto`、`mock` 或 `sdk`。`auto` 在有凭据时走 SDK，否则走 mock |

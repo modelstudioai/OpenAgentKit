@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { KitError, SessionEvent } from "@openagentkit/sdk/protocol";
+import type { SessionEvent } from "@openagentkit/sdk/protocol";
 import type { ProviderSessionEvent } from "@openagentpack/sdk";
 import { afterEach, describe, expect, it } from "vitest";
 import { KitSessionsEntity } from "../entity/tables/kit-sessions.entity.ts";
@@ -149,6 +149,9 @@ function historyOf(
 			tails += 1;
 			return tail;
 		},
+		providerEvents: async () => {
+			throw new Error("不应读云上整页");
+		},
 	});
 	return { history, calls: () => ({ listed, tails }) };
 }
@@ -198,9 +201,19 @@ describe("会话历史读取", () => {
 		expect((await stores.sessionIndex.replica("sess_1"))?.messagesSyncedEventId).toBeNull();
 	});
 
-	it("未配置正文库时打开历史返回错误，不退回关系库", async () => {
+	it("未配置正文库时直接读云上事件页，不补同步也不写本地", async () => {
 		const stores = await database();
 		await seed(stores);
+		const cloud: SessionEvent = {
+			event_id: "evt_cloud",
+			type: "message",
+			role: "user",
+			created_at: at,
+			content: [{ type: "text", text: "云上" }],
+		};
+		let listed = 0;
+		let tails = 0;
+		let pages = 0;
 		const history = createSessionHistory({
 			attempts: 1,
 			jobs: stores.jobs,
@@ -208,14 +221,30 @@ describe("会话历史读取", () => {
 			sync: createSessionMessageSync({
 				jobs: stores.jobs,
 				messages: createUnavailableSessionMessageStore(),
-				gateway: { listMessagePage: async () => ({ messages: [], next_page_token: null }) },
+				gateway: {
+					listMessagePage: async () => {
+						listed += 1;
+						return { messages: [], next_page_token: null };
+					},
+				},
 			}),
 			replica: (sessionId) => stores.sessionIndex.replica(sessionId),
-			tail: async () => null,
+			tail: async () => {
+				tails += 1;
+				return null;
+			},
+			providerEvents: async (sessionId, query) => {
+				pages += 1;
+				expect(sessionId).toBe("sess_1");
+				expect(query).toEqual({ limit: 20, pageToken: "prov_page", afterId: "evt_0" });
+				return { events: [cloud], next_page_token: "prov_next" };
+			},
 		});
-		await expect(history.events("sess_1")).rejects.toMatchObject({
-			code: "internal",
-		} satisfies Partial<KitError>);
+		await expect(history.events("sess_1", { pageToken: "prov_page", afterId: "evt_0", limit: 20 })).resolves.toEqual({
+			events: [cloud],
+			next_page_token: "prov_next",
+		});
+		expect({ listed, tails, pages }).toEqual({ listed: 0, tails: 0, pages: 1 });
 	});
 
 	it("云上一条都没有且已记过空编号时直接返回空列表", async () => {

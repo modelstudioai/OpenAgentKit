@@ -17,7 +17,7 @@ OpenAgentKit 服务端使用 NestJS 12.6.0 与 Express Adapter，向体验页提
 
 - **正文另存 MongoDB**：Provider 仍是 Session 与 Event 的权威。缺省连本机
   `mongodb://127.0.0.1:27017/kit`，终态消息正文写入 MongoDB；关系库只保存目录、身份、索引和运营数据。
-  设为 `off` 时不写正文。
+  设为 `off` 时不回写正文，员工历史直接读云端。
 - **Provider 走 Gateway**：路由不直接调用上游 SDK，`SdkGateway` 与 `MockGateway` 隔离
   Provider 变化，没有凭据时可用 mock 跑完整链路。
 - **高风险动作两段式**：apply / destroy / publish / 上下架 / 删除会话先返回 plan 与确认
@@ -99,7 +99,7 @@ node apps/server/dist/bin.js
 | `KIT_DB_DRIVER` | `sqlite` | 可选 `sqlite`、`mysql` 或 `postgres`（别名 `pg`） |
 | `KIT_AGENT_ACCESS_MODE` | `enforced` | 员工智能体鉴权。已有部署可用 `prepare` 保留准备期访问并配置授权，切到 `enforced` 后按名单生效 |
 | `KIT_DATABASE_URL` | 空 | 使用 MySQL 或 PostgreSQL 时填写所选数据库的连接地址 |
-| `KIT_MONGODB_URL` | `mongodb://127.0.0.1:27017/kit` | 消息正文存储的单连接串，须包含数据库名；设为 `off` 关闭。可明确识别的未编码凭据由连接层处理，整条连接串加引号 |
+| `KIT_MONGODB_URL` | `mongodb://127.0.0.1:27017/kit` | 消息正文存储的单连接串，须包含数据库名；设为 `off` 则不回写，员工历史直接读云端。可明确识别的未编码凭据由连接层处理，整条连接串加引号 |
 | `KIT_CORS_ORIGINS` | 本地开发来源 | 跨域白名单，支持 `http://127.0.0.1:*` loopback 通配 |
 | `KIT_PUBLIC_BASE_URL` | 空 | 跨域部署时覆盖前端 `apiBaseUrl`，不是百炼回调地址 |
 | `KIT_EVAL_WORKSPACES` | 空 | 管理端评测浏览的 workspace 根目录，逗号分隔 |

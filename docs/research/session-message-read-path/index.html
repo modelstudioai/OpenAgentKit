@@ -227,7 +227,7 @@
           <tr><td>实时流上的增量</td><td>不入库</td><td>仍不入库。MongoDB 只收完整一页</td></tr>
         </tbody>
       </table>
-      <p class="note"><strong>关闭正文库。</strong> <code>KIT_MONGODB_URL</code> 缺省是本机 <code>mongodb://127.0.0.1:27017/kit</code>。设为 <code>off</code> 时服务仍可启动，对话和实时流照旧，打开历史返回明确错误。正文不退回 SQLite。</p>
+      <p class="note"><strong>关闭正文库。</strong> <code>KIT_MONGODB_URL</code> 缺省是本机 <code>mongodb://127.0.0.1:27017/kit</code>。设为 <code>off</code> 时服务仍可启动，不回写正文，员工历史直接读云端。正文不退回 SQLite。</p>
     </section>
 
     <section id="plan-a">
@@ -287,7 +287,7 @@
       <h2>反向 · 打开历史时怎么核对 <span class="pill live">读路径已落地</span></h2>
       <p>浏览器打开历史，打的仍是 <code>GET /api/kit/sessions/{id}/events</code>。第一页没有本地翻页游标。服务端在读正文之前，先向云上列事件，<code>order=desc</code>、<code>limit=1</code>。倒序的第一条就是当前最后一条。拿出它的 event id，再看这条是不是终态，然后和关系库里记下的编号比较。</p>
       <p>比较的编号在 <code>kit_sessions.messages_synced_event_id</code>。上次把云上整段列表写进 MongoDB、并且当时最后一条已经是终态时，把那个 event id 写在这里。文档里也有 event id，核对时不去扫集合里的最后一条。</p>
-      <p>两个 id 相同，云上这条已是终态，并且没有任务正在写：直接读 MongoDB 返回这一页。否则就在这次请求里把完整列表拉下来写进 MongoDB，最多 <span class="n">3</span> 次，预算约 <span class="n">25 秒</span>。写不完返回 <span class="n bad">502</span>。后面带着 <code>kitm1.</code> 游标的页只翻 MongoDB，不再问云上。<code>KIT_MONGODB_URL=off</code> 时直接返回错误，这时也不问云上。</p>
+      <p>两个 id 相同，云上这条已是终态，并且没有任务正在写：直接读 MongoDB 返回这一页。否则就在这次请求里把完整列表拉下来写进 MongoDB，最多 <span class="n">3</span> 次，预算约 <span class="n">25 秒</span>。写不完返回 <span class="n bad">502</span>。后面带着 <code>kitm1.</code> 游标的页只翻 MongoDB，不再问云上。<code>KIT_MONGODB_URL=off</code> 时不回写，员工历史整页直接读云端，游标原样透传。</p>
       <div class="flow">
         <div class="box"><b>打开历史第一页</b><span>没有 <code>kitm1.</code> 游标。服务端先不读正文</span></div>
         <div class="arrow"></div>
@@ -374,7 +374,7 @@
           <tr><td>缺省模式</td><td>内网部署缺省方案 A。<code>stream</code> 与 <code>webhook</code> 互斥</td></tr>
           <tr><td>单条上限</td><td>15MB，留在 MongoDB 单文档 16MB 之内。超限不截断</td></tr>
           <tr><td>单会话 8MB</td><td>取消。若仍要预算，做成显式配置，缺省不限制会话总量</td></tr>
-          <tr><td><code>KIT_MONGODB_URL=off</code></td><td>服务可启动。打开历史返回明确错误，正文不写回关系库</td></tr>
+          <tr><td><code>KIT_MONGODB_URL=off</code></td><td>服务可启动。不回写正文，员工历史直接读云端，正文不写回关系库</td></tr>
           <tr><td>删除顺序</td><td>先逻辑删除 MongoDB 正文，后删关系库。两边成功才算删完</td></tr>
           <tr><td>旧 SQLite 正文</td><td>不迁移。下次该会话对齐时从云上重写</td></tr>
           <tr><td>方案 A 的空窗</td><td>连接在无人观看 30 分钟后拆掉。这期间结束的轮次，等下次打开历史再补</td></tr>

@@ -2,12 +2,7 @@ import { KitError, type SessionEvent } from "@openagentkit/sdk/protocol";
 import type { ProviderSessionEvent } from "@openagentpack/sdk";
 import { toContractEvent } from "../gateway/bailian/sdk.ts";
 import type { SessionMessageJobStore } from "../store/session-message-jobs.ts";
-import {
-	decodeMessageCursor,
-	encodeMessageCursor,
-	MESSAGE_STORE_UNCONFIGURED,
-	type SessionMessageStore,
-} from "../store/session-messages.ts";
+import { decodeMessageCursor, encodeMessageCursor, type SessionMessageStore } from "../store/session-messages.ts";
 import type { SessionReplica } from "../store/session-replicas.ts";
 import type { SessionMessageSync } from "./session-message-sync.ts";
 
@@ -33,6 +28,11 @@ export interface SessionHistoryOptions {
 	replica(sessionId: string): Promise<SessionReplica | null>;
 	/** 云上当前最后一条。空列表返回 null。 */
 	tail(sessionId: string, signal?: AbortSignal): Promise<{ id: string; settled: boolean } | null>;
+	/** 未配置 MongoDB 时直接返回云上这一页。不入队、不补同步、不写本地。 */
+	providerEvents(
+		sessionId: string,
+		query: { pageToken?: string; afterId?: string; limit?: number; signal?: AbortSignal },
+	): Promise<{ events: SessionEvent[]; next_page_token: string | null }>;
 }
 
 function restore(row: StoredMessage): SessionEvent {
@@ -105,15 +105,23 @@ export function createSessionHistory(options: SessionHistoryOptions) {
 
 	return {
 		/**
-		 * 第一页只向云上要最后一条。编号与上次完整副本一致，且这条已经定稿，就读 MongoDB。
+		 * 已配置 MongoDB：第一页只向云上要最后一条。编号与上次完整副本一致，且这条已经定稿，就读 MongoDB。
 		 * 否则在这次请求里补同步。带 kitm1 游标的后续页不再问云上。
+		 * 未配置时关闭回写，整页改读 Provider，游标原样透传。
 		 */
 		async events(
 			sessionId: string,
 			query: { pageToken?: string; afterId?: string; limit?: number; signal?: AbortSignal } = {},
 		) {
-			if (!options.messages.configured) throw new KitError("internal", MESSAGE_STORE_UNCONFIGURED);
 			const limit = query.limit ?? 100;
+			if (!options.messages.configured) {
+				return options.providerEvents(sessionId, {
+					limit,
+					...(query.pageToken ? { pageToken: query.pageToken } : {}),
+					...(query.afterId ? { afterId: query.afterId } : {}),
+					...(query.signal ? { signal: query.signal } : {}),
+				});
+			}
 			const token = query.pageToken;
 			if (token && !token.startsWith("kitm1.")) throw new KitError("invalid_request", "历史游标无效");
 			if (token || (await aligned(sessionId, query.signal))) return localPage(sessionId, token, query.afterId, limit);

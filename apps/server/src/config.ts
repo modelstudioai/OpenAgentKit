@@ -75,7 +75,7 @@ export interface ServerConfig {
 	webhookSigningSecret?: string;
 	/** 仅 webhook 模式，并且公网地址与签名密钥都在时为真。 */
 	sessionMessageSync: boolean;
-	/** 消息正文所在的 MongoDB。缺省本机 `mongodb://127.0.0.1:27017/kit`；设为 `off` 时不写正文，历史返回错误。 */
+	/** 消息正文所在的 MongoDB。缺省本机 `mongodb://127.0.0.1:27017/kit`；设为 `off` 时不回写，员工历史直接读云端。 */
 	mongodb?: MongoConfig;
 	/** 单文件上传上限（字节）。超限直接 400，避免把大文件读进内存。 */
 	uploadMaxBytes: number;
