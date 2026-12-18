@@ -17,6 +17,8 @@ export interface SessionMessageJob {
 	merged_into_job_id: string | null;
 	page_token: string | null;
 	pages_written: number;
+	/** 领取前已有半轮进度。只挂在这次运行的内存对象上，不入库。 */
+	resumesPartial?: boolean;
 	stored_bytes: number;
 	error_code: string | null;
 	created_at: string;
@@ -322,20 +324,35 @@ export function createSessionMessageJobStore(db: StoreDatabase) {
 						.getRawOne<{ generation: string | number }>();
 					return Number(found?.generation ?? 1);
 				});
+				// 历史接手不能沿用半轮游标，否则删缺看不到第一页已经消失的事件。
+				const resumesPartial = row.page_token != null || row.pages_written > 0;
 				await db.write((manager) =>
 					manager.update(
 						KitSessionMessageJobsEntity,
 						{ job_id: row.job_id },
-						{ status: "running", lease_until: leaseUntil, generation, updated_at: now },
+						{
+							status: "running",
+							lease_until: leaseUntil,
+							generation,
+							page_token: null,
+							pages_written: 0,
+							stored_bytes: 0,
+							updated_at: now,
+						},
 					),
 				);
-				return asJob({
+				const job = asJob({
 					...row,
 					status: "running",
 					lease_until: leaseUntil,
 					generation,
+					page_token: null,
+					pages_written: 0,
+					stored_bytes: 0,
 					updated_at: now,
 				});
+				if (resumesPartial) job.resumesPartial = true;
+				return job;
 			});
 		},
 

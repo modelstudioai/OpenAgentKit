@@ -59,10 +59,15 @@ export function createSessionHistory(options: SessionHistoryOptions) {
 		if (await options.jobs.inflight(sessionId)) return false;
 		const tail = await options.tail(sessionId, signal);
 		const saved = (await options.replica(sessionId))?.messagesSyncedEventId ?? null;
-		if (!tail) return saved === "";
+		if (!tail) {
+			if (saved !== "") return false;
+			return (await options.messages.page(sessionId, 1)).length === 0;
+		}
 		// 合成编号无法可靠对应云上末条位置，避免仅凭相同内容指纹跳过同步。
 		if (tail.id.startsWith("kit.noid.") || (saved?.startsWith("kit.noid.") ?? false)) return false;
-		return tail.settled && saved === tail.id;
+		if (!(tail.settled && saved === tail.id)) return false;
+		if (!(await options.messages.hasVisible(sessionId, tail.id))) return false;
+		return options.messages.matchesReplica(sessionId);
 	}
 
 	async function localPage(
@@ -106,7 +111,8 @@ export function createSessionHistory(options: SessionHistoryOptions) {
 	return {
 		/**
 		 * 已配置 MongoDB：第一页只向云上要最后一条。编号与上次完整副本一致，且这条已经定稿，就读 MongoDB。
-		 * 否则在这次请求里补同步。带 kitm1 游标的后续页不再问云上。
+		 * 否则在这次请求里补同步。补同步若被更新任务接管，会接着拉完那一轮，不返回还没删缺的副本。
+		 * 带 kitm1 游标的后续页不再问云上。
 		 * 未配置时关闭回写，整页改读 Provider，游标原样透传。
 		 */
 		async events(

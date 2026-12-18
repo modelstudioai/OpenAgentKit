@@ -107,11 +107,6 @@ export const adminApi = {
 	webhook: {
 		get: (signal?: AbortSignal) =>
 			request<{ data: WebhookSettingsView }>("/api/admin/webhook", { signal }).then((result) => result.data),
-		update: (publicUrl: string) =>
-			request<{ data: WebhookSettingsView }>("/api/admin/webhook", {
-				method: "PUT",
-				body: JSON.stringify({ publicUrl }),
-			}).then((result) => result.data),
 		test: () =>
 			request<{ data: WebhookSettingsView }>("/api/admin/webhook/test", { method: "POST" }).then(
 				(result) => result.data,

@@ -1,5 +1,9 @@
 import { type Collection, MongoClient } from "mongodb";
-import type { MessageDocument, MessageDocumentCollection } from "./session-message-documents.ts";
+import {
+	MessageOrdinalConflictError,
+	type MessageDocument,
+	type MessageDocumentCollection,
+} from "./session-message-documents.ts";
 
 /** 正文集合。启动后按需创建，不读环境变量。 */
 const MESSAGE_COLLECTION = "kit_session_messages";
@@ -9,6 +13,18 @@ const ACTIVE = { isDeleted: { $ne: true } } as const;
 /** 会话已删完正文后的封印行。迟到写入不得清掉 isDeleted。 */
 export const SESSION_SEAL_EVENT_ID = "__kit_session_sealed__";
 const SESSION_SEAL_ORDINAL = -1;
+/** 空列表删缺没有正文行，用这条记下代次水位。 */
+const SYNC_WATERMARK_EVENT_ID = "__kit_sync_generation__";
+const FINGERPRINT_PREFIX = "kitfp1:";
+const SYNC_WATERMARK_ORDINAL = -2;
+
+function newerThan(sessionId: string, generation: number) {
+	return {
+		sessionId,
+		generation: { $gt: generation },
+		$or: [{ ordinal: { $gte: 0 } }, { eventId: SYNC_WATERMARK_EVENT_ID }],
+	};
+}
 
 /** 只修复可明确定位的凭据；不改主机、数据库或查询参数。 */
 function encodeMongoCredentials(url: string): string | undefined {
@@ -91,12 +107,121 @@ export function createMongoMessageCollection(url: string): MessageDocumentCollec
 		},
 		async put(row) {
 			const collection = await documents();
-			const sealed = await isSealed(row.sessionId);
-			await collection.replaceOne(
-				{ sessionId: row.sessionId, ordinal: row.ordinal },
-				{ ...row, isDeleted: sealed },
-				{ upsert: true },
+			const generation = row.generation ?? 0;
+			const next = { ...row, generation };
+			const writable = {
+				sessionId: row.sessionId,
+				eventId: row.eventId,
+				$or: [{ generation: { $lte: generation } }, { generation: { $exists: false } }],
+			};
+			const replaced = await collection.replaceOne({ ...writable, ordinal: row.ordinal }, next);
+			let ordinal = row.ordinal;
+			if (replaced.matchedCount === 0) {
+				const occupied = await collection.findOne(
+					{ sessionId: row.sessionId, ordinal: row.ordinal },
+					{ projection: { eventId: 1 } },
+				);
+				if (occupied && occupied.eventId !== row.eventId) throw new MessageOrdinalConflictError();
+				const existing = await collection.findOne(
+					{ sessionId: row.sessionId, eventId: row.eventId },
+					{ projection: { ordinal: 1, generation: 1 } },
+				);
+				if (existing) {
+					ordinal = existing.ordinal;
+					if ((existing.generation ?? 0) <= generation) {
+						await collection.replaceOne(writable, { ...next, ordinal });
+					}
+				} else {
+					try {
+						await collection.insertOne(next);
+					} catch (error) {
+						const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+						if (code !== 11000) throw error;
+						throw new MessageOrdinalConflictError();
+					}
+				}
+			}
+			if (await isSealed(row.sessionId)) {
+				await collection.updateOne({ sessionId: row.sessionId, ordinal }, { $set: { isDeleted: true } });
+			} else {
+				const newer = await collection.findOne(newerThan(row.sessionId, generation), { projection: { _id: 1 } });
+				if (newer) {
+					await collection.updateOne(
+						{ sessionId: row.sessionId, ordinal, generation },
+						{ $set: { isDeleted: true } },
+					);
+				}
+			}
+			return ordinal;
+		},
+		async superseded(sessionId, generation) {
+			const collection = await documents();
+			const found = await collection.findOne(newerThan(sessionId, generation), { projection: { _id: 1 } });
+			return Boolean(found);
+		},
+		async writeFingerprint(sessionId, fingerprint) {
+			const collection = await documents();
+			const watermark = {
+				sessionId,
+				ordinal: SYNC_WATERMARK_ORDINAL,
+				eventId: SYNC_WATERMARK_EVENT_ID,
+				type: "kit.generation",
+				role: "",
+				raw: null,
+				createdAt: new Date(0).toISOString(),
+				storedBytes: 0,
+				isDeleted: true,
+				generation: 0,
+			};
+			try {
+				await collection.updateOne(
+					{ sessionId, eventId: SYNC_WATERMARK_EVENT_ID },
+					{ $set: { content: `${FINGERPRINT_PREFIX}${fingerprint}` }, $setOnInsert: watermark },
+					{ upsert: true },
+				);
+			} catch (error) {
+				const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+				if (code !== 11000) throw error;
+				await collection.updateOne(
+					{ sessionId, eventId: SYNC_WATERMARK_EVENT_ID },
+					{ $set: { content: `${FINGERPRINT_PREFIX}${fingerprint}` } },
+				);
+			}
+		},
+		async readFingerprint(sessionId) {
+			const collection = await documents();
+			const found = await collection.findOne(
+				{ sessionId, eventId: SYNC_WATERMARK_EVENT_ID },
+				{ projection: { content: 1 } },
 			);
+			const content = found?.content ?? "";
+			return content.startsWith(FINGERPRINT_PREFIX) ? content.slice(FINGERPRINT_PREFIX.length) : null;
+		},
+		async noteGeneration(sessionId, generation) {
+			const collection = await documents();
+			const watermark = {
+				sessionId,
+				ordinal: SYNC_WATERMARK_ORDINAL,
+				eventId: SYNC_WATERMARK_EVENT_ID,
+				type: "kit.generation",
+				role: "",
+				content: "",
+				raw: null,
+				createdAt: new Date(0).toISOString(),
+				storedBytes: 0,
+				isDeleted: true,
+			};
+			try {
+				await collection.updateOne(
+					{ sessionId, eventId: SYNC_WATERMARK_EVENT_ID },
+					{ $max: { generation }, $setOnInsert: watermark },
+					{ upsert: true },
+				);
+			} catch (error) {
+				const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+				if (code !== 11000) throw error;
+				await collection.updateOne({ sessionId, eventId: SYNC_WATERMARK_EVENT_ID }, { $max: { generation } });
+			}
 		},
 		async ordinalOf(sessionId, eventId) {
 			const collection = await documents();
@@ -113,31 +238,39 @@ export function createMongoMessageCollection(url: string): MessageDocumentCollec
 			return found?.ordinal ?? null;
 		},
 		async range(sessionId, afterOrdinal, limit) {
+			if (await isSealed(sessionId)) return [];
 			const collection = await documents();
 			const filter =
 				afterOrdinal == null
 					? { sessionId, ...ACTIVE, ordinal: { $gte: 0 } }
 					: { sessionId, ...ACTIVE, ordinal: { $gt: afterOrdinal } };
-			return collection.find(filter).sort({ ordinal: 1 }).limit(limit).toArray();
+			const rows = await collection.find(filter).sort({ ordinal: 1 }).limit(limit).toArray();
+			if (await isSealed(sessionId)) return [];
+			return rows;
 		},
 		async keys(sessionId) {
+			if (await isSealed(sessionId)) return [];
 			const collection = await documents();
 			const rows = await collection
 				.find({ sessionId, ...ACTIVE, ordinal: { $gte: 0 } }, { projection: { ordinal: 1, eventId: 1 } })
 				.toArray();
+			if (await isSealed(sessionId)) return [];
 			return rows.map((row) => ({ ordinal: row.ordinal, eventId: row.eventId }));
 		},
-		async markDeleted(sessionId, ordinals) {
+		async markDeleted(sessionId, ordinals, generation) {
 			if (ordinals.length === 0) return;
 			const collection = await documents();
+			const fence =
+				generation == null
+					? {}
+					: { $or: [{ generation: { $lte: generation } }, { generation: { $exists: false } }] };
 			await collection.updateMany(
-				{ sessionId, ordinal: { $in: [...ordinals] }, ...ACTIVE },
+				{ sessionId, ordinal: { $in: [...ordinals] }, ...ACTIVE, ...fence },
 				{ $set: { isDeleted: true } },
 			);
 		},
 		async sealSession(sessionId) {
 			const collection = await documents();
-			await collection.updateMany({ sessionId, ...ACTIVE }, { $set: { isDeleted: true } });
 			await collection.replaceOne(
 				{ sessionId, eventId: SESSION_SEAL_EVENT_ID },
 				{
@@ -151,9 +284,11 @@ export function createMongoMessageCollection(url: string): MessageDocumentCollec
 					createdAt: new Date(0).toISOString(),
 					storedBytes: 0,
 					isDeleted: true,
+					generation: 0,
 				},
 				{ upsert: true },
 			);
+			await collection.updateMany({ sessionId, ...ACTIVE }, { $set: { isDeleted: true } });
 		},
 		isSealed,
 	};

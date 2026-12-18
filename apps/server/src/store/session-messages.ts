@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { KitError } from "@openagentkit/sdk/protocol";
 
 export interface SessionMessageRow {
@@ -52,10 +53,18 @@ export function messageStoreUnavailable(): never {
 	throw new KitError("internal", MESSAGE_STORE_UNCONFIGURED);
 }
 
+/** 完整副本的事件编号指纹。顺序无关，同一编号只计一次，用来发现中间缺条或多条。 */
+export function replicaFingerprint(eventIds: readonly string[]): string {
+	return createHash("sha256")
+		.update([...new Set(eventIds)].sort().join("\n"))
+		.digest("hex");
+}
+
 /**
  * 已有 event_id 保持原序号。新事件取当前最大序号加一。
  * 调用方传入的 ordinal 不参与落点，避免整段重排把主键写到另一行上。
  */
+
 export async function assignOrdinals(
 	rows: readonly SessionMessageRow[],
 	ordinalOf: (sessionId: string, eventId: string) => Promise<number | null>,
@@ -95,20 +104,32 @@ export function toStoredMessage(row: SessionMessageRow): StoredSessionMessage {
 
 export interface SessionMessageStore {
 	readonly configured: boolean;
-	upsert(rows: SessionMessageRow[]): Promise<void>;
+	/** generation 更小的写入不能覆盖已有更高代次。缺省 0，供直接写入的测试使用。 */
+	upsert(rows: SessionMessageRow[], generation?: number): Promise<void>;
 	page(sessionId: string, limit: number, afterOrdinal?: number): Promise<StoredSessionMessage[]>;
-	deleteMissing(sessionId: string, seenIds: readonly string[]): Promise<void>;
+	/** 只删除不高于本次代次的缺席行。缺省不限代次。 */
+	deleteMissing(sessionId: string, seenIds: readonly string[], generation?: number): Promise<void>;
 	deleteSession(sessionId: string): Promise<void>;
 	ordinalOf(sessionId: string, eventId: string): Promise<number | null>;
+	/** 当前库里未删除、且会话未封印的正文。 */
+	hasVisible(sessionId: string, eventId: string): Promise<boolean>;
+	/** 记下这次完整副本的事件编号。 */
+	rememberReplica(sessionId: string, eventIds: readonly string[]): Promise<void>;
+	/** 可见事件编号与上次完整副本一致。没有指纹时返回 false。 */
+	matchesReplica(sessionId: string): Promise<boolean>;
 }
 
 interface MemoryEntry {
 	row: SessionMessageRow;
 	isDeleted: boolean;
+	generation: number;
 }
 
 interface MemoryBucket {
 	byEvent: Map<string, MemoryEntry>;
+	/** 已完成删缺的最高代次。空列表没有正文行，靠它挡住旧代次复活。 */
+	watermark: number;
+	fingerprint: string | null;
 }
 
 /** 单测和本地服务替身。不连接 MongoDB。删除只打标记。 */
@@ -118,7 +139,7 @@ export function createMemorySessionMessageStore(): SessionMessageStore {
 	const bucket = (sessionId: string) => {
 		let found = sessions.get(sessionId);
 		if (!found) {
-			found = { byEvent: new Map() };
+			found = { byEvent: new Map(), watermark: 0, fingerprint: null };
 			sessions.set(sessionId, found);
 		}
 		return found;
@@ -126,7 +147,7 @@ export function createMemorySessionMessageStore(): SessionMessageStore {
 	const active = (entry: MemoryEntry | undefined) => entry && !entry.isDeleted;
 	const store: SessionMessageStore = {
 		configured: true,
-		async upsert(rows) {
+		async upsert(rows, generation = 0) {
 			const placed = await assignOrdinals(
 				rows,
 				(sessionId, eventId) => store.ordinalOf(sessionId, eventId),
@@ -137,25 +158,42 @@ export function createMemorySessionMessageStore(): SessionMessageStore {
 				},
 			);
 			for (const row of placed) {
-				bucket(row.sessionId).byEvent.set(row.eventId, {
-					row,
+				const found = bucket(row.sessionId);
+				// 更高水位或任一更高代次都说明本会话已经被接管，不能再追加。
+				const superseded =
+					found.watermark > generation ||
+					[...found.byEvent.values()].some((entry) => entry.generation > generation);
+				if (superseded) continue;
+				let ordinal = row.ordinal;
+				const taken = (candidate: number) =>
+					[...found.byEvent.values()].some((entry) => entry.row.eventId !== row.eventId && entry.row.ordinal === candidate);
+				while (taken(ordinal)) {
+					const values = [...found.byEvent.values()];
+					ordinal = Math.max(...values.map((entry) => entry.row.ordinal)) + 1;
+				}
+				found.byEvent.set(row.eventId, {
+					row: { ...row, ordinal },
 					isDeleted: sealed.has(row.sessionId),
+					generation,
 				});
 			}
 		},
 		async page(sessionId, limit, afterOrdinal) {
+			if (sealed.has(sessionId)) return [];
 			const rows = [...(sessions.get(sessionId)?.byEvent.values() ?? [])]
 				.filter((entry) => active(entry) && (afterOrdinal == null || entry.row.ordinal > afterOrdinal))
 				.map((entry) => entry.row)
 				.sort((left, right) => left.ordinal - right.ordinal || left.eventId.localeCompare(right.eventId));
 			return rows.slice(0, limit).map(toStoredMessage);
 		},
-		async deleteMissing(sessionId, seenIds) {
-			const found = sessions.get(sessionId);
-			if (!found) return;
+		async deleteMissing(sessionId, seenIds, generation = Number.POSITIVE_INFINITY) {
+			if (!Number.isFinite(generation) && !sessions.has(sessionId)) return;
+			const found = bucket(sessionId);
+			if (Number.isFinite(generation)) found.watermark = Math.max(found.watermark, generation);
 			const seen = new Set(seenIds);
 			for (const [eventId, entry] of found.byEvent) {
-				if (!seen.has(eventId) && !entry.isDeleted) found.byEvent.set(eventId, { ...entry, isDeleted: true });
+				if (!seen.has(eventId) && !entry.isDeleted && entry.generation <= generation)
+					found.byEvent.set(eventId, { ...entry, isDeleted: true });
 			}
 		},
 		async deleteSession(sessionId) {
@@ -168,6 +206,21 @@ export function createMemorySessionMessageStore(): SessionMessageStore {
 		},
 		async ordinalOf(sessionId, eventId) {
 			return sessions.get(sessionId)?.byEvent.get(eventId)?.row.ordinal ?? null;
+		},
+		async hasVisible(sessionId, eventId) {
+			if (sealed.has(sessionId)) return false;
+			const entry = sessions.get(sessionId)?.byEvent.get(eventId);
+			return Boolean(entry && !entry.isDeleted);
+		},
+		async rememberReplica(sessionId, eventIds) {
+			bucket(sessionId).fingerprint = replicaFingerprint(eventIds);
+		},
+		async matchesReplica(sessionId) {
+			if (sealed.has(sessionId)) return false;
+			const found = sessions.get(sessionId);
+			if (!found?.fingerprint) return false;
+			const visible = [...found.byEvent.values()].filter((entry) => !entry.isDeleted).map((entry) => entry.row.eventId);
+			return replicaFingerprint(visible) === found.fingerprint;
 		},
 	};
 	return store;
@@ -188,6 +241,15 @@ export function createUnavailableSessionMessageStore(): SessionMessageStore {
 		},
 		async deleteSession() {},
 		ordinalOf() {
+			return Promise.reject(new KitError("internal", MESSAGE_STORE_UNCONFIGURED));
+		},
+		hasVisible() {
+			return Promise.reject(new KitError("internal", MESSAGE_STORE_UNCONFIGURED));
+		},
+		rememberReplica() {
+			return Promise.reject(new KitError("internal", MESSAGE_STORE_UNCONFIGURED));
+		},
+		matchesReplica() {
 			return Promise.reject(new KitError("internal", MESSAGE_STORE_UNCONFIGURED));
 		},
 	};

@@ -179,7 +179,9 @@ export class DebugService {
 			subject,
 			action: `debug.session.delete:${sessionId}`,
 		});
-		await this.gateway.deleteSession(sessionId);
+		// 远端已不在时只补本地封印和索引。重复 DELETE 的 404 不能挡住上次没收完的清理。
+		const remote = await this.gateway.getSession(sessionId);
+		if (remote) await this.gateway.deleteSession(sessionId);
 		await this.messageSync.messages.deleteSession(sessionId);
 		await this.sessionIndex.remove(sessionId);
 		await this.audit.append({ subject, action: "debug.session.delete", target: sessionId });

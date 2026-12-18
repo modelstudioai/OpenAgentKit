@@ -9,6 +9,7 @@ import type { ListedSessionMessage } from "../gateway/session-messages.ts";
 import { openDatabase } from "../store/db.ts";
 import { createSessionMessageJobStore } from "../store/session-message-jobs.ts";
 import { createMemorySessionMessageStore } from "../store/session-messages.ts";
+import type { SessionReplica } from "../store/session-replicas.ts";
 import { createSqliteDatabase } from "../store/sqlite.ts";
 import { createSessionMessageSync } from "./session-message-sync.ts";
 
@@ -16,6 +17,25 @@ const cleanup: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
 	for (const close of cleanup.splice(0).reverse()) await close();
 });
+
+function epochs(published: Array<string | null>) {
+	const replica: SessionReplica = {
+		status: "idle",
+		lastEventAt: "2026-11-20T00:00:00.000Z",
+		idleEpoch: "2026-11-20T00:00:00.000Z",
+		messagesSyncedEpoch: "2026-11-20T00:00:00.000Z",
+		messagesSyncedEventId: "evt_old",
+	};
+	return {
+		snapshot: async () => replica,
+		publish: async (_sessionId: string, epoch: string, eventId: string | null) => {
+			published.push(eventId);
+			replica.messagesSyncedEpoch = epoch;
+			replica.messagesSyncedEventId = eventId;
+			return true;
+		},
+	};
+}
 
 function message(id: string, text = "你好"): ListedSessionMessage {
 	return {
@@ -345,5 +365,456 @@ describe("终态消息写入", () => {
 			{ id: "evt_a", text: JSON.stringify([{ type: "text", text: "新版 A" }]) },
 			{ id: "evt_b", text: JSON.stringify([{ type: "text", text: "新增 B" }]) },
 		]);
+	});
+
+	it("正文写入进行中被接管后，旧代次落库也不能覆盖新正文", async () => {
+		const db = await database();
+		await seedSession(db);
+		const jobs = createSessionMessageJobStore(db);
+		const inner = createMemorySessionMessageStore();
+		let releaseGen1!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			releaseGen1 = resolve;
+		});
+		let entered!: () => void;
+		const started = new Promise<void>((resolve) => {
+			entered = resolve;
+		});
+		const messages = {
+			configured: true,
+			upsert: async (rows: Parameters<typeof inner.upsert>[0], generation?: number) => {
+				if (generation === 1) {
+					entered();
+					await gate;
+				}
+				await inner.upsert(rows, generation);
+			},
+			page: (...args: Parameters<typeof inner.page>) => inner.page(...args),
+			deleteMissing: (...args: Parameters<typeof inner.deleteMissing>) => inner.deleteMissing(...args),
+			deleteSession: (sessionId: string) => inner.deleteSession(sessionId),
+			ordinalOf: (sessionId: string, eventId: string) => inner.ordinalOf(sessionId, eventId),
+			hasVisible: (sessionId: string, eventId: string) => inner.hasVisible(sessionId, eventId),
+			rememberReplica: (sessionId: string, eventIds: readonly string[]) => inner.rememberReplica(sessionId, eventIds),
+			matchesReplica: (sessionId: string) => inner.matchesReplica(sessionId),
+		};
+		let reads = 0;
+		const sync = createSessionMessageSync({
+			jobs,
+			messages,
+			gateway: {
+				listMessagePage: async () => {
+					reads += 1;
+					if (reads === 1)
+						return { messages: [message("evt_a", "旧版 A"), message("evt_b", "乙")], next_page_token: null };
+					return { messages: [message("evt_a", "新版 A"), message("evt_b", "乙")], next_page_token: null };
+				},
+			},
+			leaseMs: 50,
+			now: () => new Date("2026-11-20T00:00:00.000Z"),
+		});
+		await sync.accept({ webhookId: "wh_gen1", sessionId: "sess_1", triggerType: "session.status_idled" });
+		const gen1 = sync.runOnce();
+		await started;
+		await jobs.recover(new Date("2026-11-20T00:03:00.000Z").toISOString());
+		await sync.accept({ webhookId: "wh_gen2", sessionId: "sess_1", triggerType: "session.status_idled" });
+		expect(await sync.runOnce()).toBe(true);
+		releaseGen1();
+		await gen1;
+		expect((await messages.page("sess_1", 10)).map((row) => row.content_json)).toEqual([
+			JSON.stringify([{ type: "text", text: "新版 A" }]),
+			JSON.stringify([{ type: "text", text: "乙" }]),
+		]);
+	});
+
+	it("清理缺失行时被接管，旧代次不能删掉新正文", async () => {
+		const db = await database();
+		await seedSession(db);
+		const jobs = createSessionMessageJobStore(db);
+		const inner = createMemorySessionMessageStore();
+		let releaseGen1!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			releaseGen1 = resolve;
+		});
+		let entered!: () => void;
+		const started = new Promise<void>((resolve) => {
+			entered = resolve;
+		});
+		const messages = {
+			configured: true,
+			upsert: (rows: Parameters<typeof inner.upsert>[0], generation?: number) => inner.upsert(rows, generation),
+			page: (...args: Parameters<typeof inner.page>) => inner.page(...args),
+			deleteMissing: async (
+				sessionId: string,
+				seenIds: readonly string[],
+				generation?: number,
+			) => {
+				if (generation === 1) {
+					entered();
+					await gate;
+				}
+				await inner.deleteMissing(sessionId, seenIds, generation);
+			},
+			deleteSession: (sessionId: string) => inner.deleteSession(sessionId),
+			ordinalOf: (sessionId: string, eventId: string) => inner.ordinalOf(sessionId, eventId),
+			hasVisible: (sessionId: string, eventId: string) => inner.hasVisible(sessionId, eventId),
+			rememberReplica: (sessionId: string, eventIds: readonly string[]) => inner.rememberReplica(sessionId, eventIds),
+			matchesReplica: (sessionId: string) => inner.matchesReplica(sessionId),
+		};
+		let reads = 0;
+		const sync = createSessionMessageSync({
+			jobs,
+			messages,
+			gateway: {
+				listMessagePage: async () => {
+					reads += 1;
+					if (reads === 1)
+						return { messages: [message("evt_old", "旧"), message("evt_b", "乙")], next_page_token: null };
+					return { messages: [message("evt_new", "新"), message("evt_b", "乙")], next_page_token: null };
+				},
+			},
+			leaseMs: 50,
+			now: () => new Date("2026-11-20T00:00:00.000Z"),
+		});
+		await sync.accept({ webhookId: "wh_gen1", sessionId: "sess_1", triggerType: "session.status_idled" });
+		const gen1 = sync.runOnce();
+		await started;
+		await jobs.recover(new Date("2026-11-20T00:03:00.000Z").toISOString());
+		await sync.accept({ webhookId: "wh_gen2", sessionId: "sess_1", triggerType: "session.status_idled" });
+		expect(await sync.runOnce()).toBe(true);
+		releaseGen1();
+		await gen1;
+		expect((await messages.page("sess_1", 10)).map((row) => row.event_id).sort()).toEqual(["evt_b", "evt_new"]);
+	});
+
+	it("新代次完成后，旧代次不能再追加当时没有的事件", async () => {
+		const db = await database();
+		await seedSession(db);
+		const jobs = createSessionMessageJobStore(db);
+		const inner = createMemorySessionMessageStore();
+		let releaseGen1!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			releaseGen1 = resolve;
+		});
+		let entered!: () => void;
+		const started = new Promise<void>((resolve) => {
+			entered = resolve;
+		});
+		const messages = {
+			configured: true,
+			upsert: async (rows: Parameters<typeof inner.upsert>[0], generation?: number) => {
+				if (generation === 1) {
+					entered();
+					await gate;
+				}
+				await inner.upsert(rows, generation);
+			},
+			page: (...args: Parameters<typeof inner.page>) => inner.page(...args),
+			deleteMissing: (...args: Parameters<typeof inner.deleteMissing>) => inner.deleteMissing(...args),
+			deleteSession: (sessionId: string) => inner.deleteSession(sessionId),
+			ordinalOf: (sessionId: string, eventId: string) => inner.ordinalOf(sessionId, eventId),
+			hasVisible: (sessionId: string, eventId: string) => inner.hasVisible(sessionId, eventId),
+			rememberReplica: (sessionId: string, eventIds: readonly string[]) => inner.rememberReplica(sessionId, eventIds),
+			matchesReplica: (sessionId: string) => inner.matchesReplica(sessionId),
+		};
+		let reads = 0;
+		const sync = createSessionMessageSync({
+			jobs,
+			messages,
+			gateway: {
+				listMessagePage: async () => {
+					reads += 1;
+					if (reads === 1)
+						return { messages: [message("evt_old", "旧"), message("evt_b", "乙")], next_page_token: null };
+					return { messages: [message("evt_new", "新"), message("evt_b", "乙")], next_page_token: null };
+				},
+			},
+			leaseMs: 50,
+			now: () => new Date("2026-11-20T00:00:00.000Z"),
+		});
+		await sync.accept({ webhookId: "wh_gen1", sessionId: "sess_1", triggerType: "session.status_idled" });
+		const gen1 = sync.runOnce();
+		await started;
+		await jobs.recover(new Date("2026-11-20T00:03:00.000Z").toISOString());
+		await sync.accept({ webhookId: "wh_gen2", sessionId: "sess_1", triggerType: "session.status_idled" });
+		expect(await sync.runOnce()).toBe(true);
+		releaseGen1();
+		await gen1;
+		expect((await messages.page("sess_1", 10)).map((row) => row.event_id).sort()).toEqual(["evt_b", "evt_new"]);
+	});
+
+	it("新代次把会话收成空列表后，旧代次不能把正文写回来", async () => {
+		const db = await database();
+		await seedSession(db);
+		const jobs = createSessionMessageJobStore(db);
+		const inner = createMemorySessionMessageStore();
+		let releaseGen1!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			releaseGen1 = resolve;
+		});
+		let entered!: () => void;
+		const started = new Promise<void>((resolve) => {
+			entered = resolve;
+		});
+		const messages = {
+			configured: true,
+			upsert: async (rows: Parameters<typeof inner.upsert>[0], generation?: number) => {
+				if (generation === 1) {
+					entered();
+					await gate;
+				}
+				await inner.upsert(rows, generation);
+			},
+			page: (...args: Parameters<typeof inner.page>) => inner.page(...args),
+			deleteMissing: (...args: Parameters<typeof inner.deleteMissing>) => inner.deleteMissing(...args),
+			deleteSession: (sessionId: string) => inner.deleteSession(sessionId),
+			ordinalOf: (sessionId: string, eventId: string) => inner.ordinalOf(sessionId, eventId),
+			hasVisible: (sessionId: string, eventId: string) => inner.hasVisible(sessionId, eventId),
+			rememberReplica: (sessionId: string, eventIds: readonly string[]) => inner.rememberReplica(sessionId, eventIds),
+			matchesReplica: (sessionId: string) => inner.matchesReplica(sessionId),
+		};
+		let reads = 0;
+		const sync = createSessionMessageSync({
+			jobs,
+			messages,
+			gateway: {
+				listMessagePage: async () => {
+					reads += 1;
+					if (reads === 1) return { messages: [message("evt_old", "旧")], next_page_token: null };
+					return { messages: [], next_page_token: null };
+				},
+			},
+			leaseMs: 50,
+			now: () => new Date("2026-11-20T00:00:00.000Z"),
+		});
+		await sync.accept({ webhookId: "wh_gen1", sessionId: "sess_1", triggerType: "session.status_idled" });
+		const gen1 = sync.runOnce();
+		await started;
+		await jobs.recover(new Date("2026-11-20T00:03:00.000Z").toISOString());
+		await sync.accept({ webhookId: "wh_gen2", sessionId: "sess_1", triggerType: "session.status_idled" });
+		expect(await sync.runOnce()).toBe(true);
+		releaseGen1();
+		await gen1;
+		expect(await messages.page("sess_1", 10)).toEqual([]);
+	});
+
+	it("还没写正文就失败时，保留已发布的末条标记", async () => {
+		const db = await database();
+		await seedSession(db);
+		const published: Array<string | null> = [];
+		const sync = createSessionMessageSync({
+			jobs: createSessionMessageJobStore(db),
+			messages: createMemorySessionMessageStore(),
+			epochs: epochs(published),
+			gateway: {
+				listMessagePage: async () => {
+					throw new KitError("provider_error", "列出会话消息失败", { retryable: false });
+				},
+			},
+			now: () => new Date("2026-11-20T00:00:00.000Z"),
+		});
+		await sync.accept({ webhookId: "wh_fail", sessionId: "sess_1", triggerType: "session.status_idled" });
+		expect(await sync.runOnce()).toBe(true);
+		expect(published).toEqual([]);
+	});
+
+	it("半轮写过正文后失败，会撤掉已发布的末条标记", async () => {
+		const db = await database();
+		await seedSession(db);
+		const published: Array<string | null> = [];
+		let page = 0;
+		const sync = createSessionMessageSync({
+			jobs: createSessionMessageJobStore(db),
+			messages: createMemorySessionMessageStore(),
+			epochs: epochs(published),
+			gateway: {
+				listMessagePage: async () => {
+					page += 1;
+					if (page === 1) return { messages: [message("evt_kept", "留")], next_page_token: "p2" };
+					throw new KitError("provider_error", "列出会话消息失败", { retryable: false });
+				},
+			},
+			now: () => new Date("2026-11-20T00:00:00.000Z"),
+		});
+		await sync.accept({ webhookId: "wh_partial", sessionId: "sess_1", triggerType: "session.status_idled" });
+		expect(await sync.runOnce()).toBe(true);
+		expect(published).toEqual([null]);
+		expect(
+			await db.read((manager) =>
+				manager.findOne(KitSessionMessageJobsEntity, {
+					where: { webhook_id: "wh_partial" },
+					select: { status: true, error_code: true },
+				}),
+			),
+		).toEqual({ status: "failed", error_code: "provider_error" });
+	});
+
+	it("历史接手半轮任务后还没写就失败，也会撤掉末条标记", async () => {
+		const db = await database();
+		await seedSession(db);
+		const published: Array<string | null> = [];
+		let phase: "partial" | "stop" = "partial";
+		const sync = createSessionMessageSync({
+			jobs: createSessionMessageJobStore(db),
+			messages: createMemorySessionMessageStore(),
+			epochs: epochs(published),
+			now: () => new Date("2026-11-20T00:00:00.000Z"),
+			gateway: {
+				listMessagePage: async (_sessionId, query) => {
+					if (phase === "partial") {
+						if (!query?.pageToken) return { messages: [message("evt_kept", "留")], next_page_token: "p2" };
+						phase = "stop";
+						throw new Error("第二页临时失败");
+					}
+					throw new KitError("provider_error", "列出会话消息失败", { retryable: false });
+				},
+			},
+		});
+		await sync.accept({ webhookId: "wh_resume", sessionId: "sess_1", triggerType: "session.status_idled" });
+		expect(await sync.runOnce()).toBe(true);
+		expect(published).toEqual([null]);
+		await expect(sync.syncInline("sess_1", { attempts: 1, deadline: Date.now() + 5_000 })).rejects.toThrow(
+			"会话消息尚未同步到本地",
+		);
+		expect(published.every((id) => id === null)).toBe(true);
+	});
+
+	it("写完发现有更新任务而跳过时，末条标记已经撤掉", async () => {
+		const db = await database();
+		await seedSession(db);
+		const published: Array<string | null> = [];
+		const inner = createMemorySessionMessageStore();
+		await inner.upsert([
+			{
+				sessionId: "sess_1",
+				eventId: "evt_old",
+				ordinal: 0,
+				object: "message",
+				status: "completed",
+				role: "user",
+				type: "message",
+				createdAt: "2026-11-20T00:00:00.000Z",
+				isError: null,
+				contentJson: JSON.stringify([{ type: "text", text: "旧" }]),
+				metadataJson: null,
+				rawJson: null,
+				subjectId: "member_1",
+				purpose: "experience",
+				storedBytes: 1,
+				lastJobId: "job_old",
+				syncedAt: "2026-11-20T00:00:00.000Z",
+			},
+		]);
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let entered!: () => void;
+		const started = new Promise<void>((resolve) => {
+			entered = resolve;
+		});
+		let held = false;
+		const messages = {
+			configured: true,
+			upsert: async (rows: Parameters<typeof inner.upsert>[0], generation?: number) => {
+				if (!held) {
+					held = true;
+					entered();
+					await gate;
+				}
+				await inner.upsert(rows, generation);
+			},
+			page: (...args: Parameters<typeof inner.page>) => inner.page(...args),
+			deleteMissing: (...args: Parameters<typeof inner.deleteMissing>) => inner.deleteMissing(...args),
+			deleteSession: (sessionId: string) => inner.deleteSession(sessionId),
+			ordinalOf: (sessionId: string, eventId: string) => inner.ordinalOf(sessionId, eventId),
+			hasVisible: (sessionId: string, eventId: string) => inner.hasVisible(sessionId, eventId),
+			rememberReplica: (sessionId: string, eventIds: readonly string[]) => inner.rememberReplica(sessionId, eventIds),
+			matchesReplica: (sessionId: string) => inner.matchesReplica(sessionId),
+		};
+		let reads = 0;
+		const sync = createSessionMessageSync({
+			jobs: createSessionMessageJobStore(db),
+			messages,
+			epochs: epochs(published),
+			now: () => new Date("2026-11-20T00:00:00.000Z"),
+			gateway: {
+				listMessagePage: async () => {
+					reads += 1;
+					if (reads === 1) return { messages: [message("evt_kept", "留")], next_page_token: null };
+					throw new KitError("provider_error", "列出会话消息失败", { retryable: false });
+				},
+			},
+		});
+		await sync.accept({ webhookId: "wh_old", sessionId: "sess_1", triggerType: "session.status_idled" });
+		const first = sync.runOnce();
+		await started;
+		await sync.accept({ webhookId: "wh_new", sessionId: "sess_1", triggerType: "session.status_idled" });
+		release();
+		expect(await first).toBe(true);
+		expect(await sync.runOnce()).toBe(true);
+		expect(published).toEqual([null]);
+		expect((await messages.page("sess_1", 10)).map((row) => row.event_id).sort()).toEqual(["evt_kept", "evt_old"]);
+		expect(
+			await db.read((manager) =>
+				manager.find(KitSessionMessageJobsEntity, {
+					order: { created_at: "ASC" },
+					select: { webhook_id: true, status: true, error_code: true },
+				}),
+			),
+		).toEqual([
+			{ webhook_id: "wh_old", status: "skipped", error_code: "superseded" },
+			{ webhook_id: "wh_new", status: "failed", error_code: "provider_error" },
+		]);
+	});
+
+	it("正文已写入但进度未落库时，标记保持撤掉", async () => {
+		const db = await database();
+		await seedSession(db);
+		const published: Array<string | null> = [];
+		const inner = createMemorySessionMessageStore();
+		let written = false;
+		let clock = new Date("2026-11-20T00:00:00.000Z");
+		const messages = {
+			configured: true,
+			upsert: async (rows: Parameters<typeof inner.upsert>[0], generation?: number) => {
+				await inner.upsert(rows, generation);
+				written = true;
+				throw new Error("mongo down");
+			},
+			page: (...args: Parameters<typeof inner.page>) => inner.page(...args),
+			deleteMissing: (...args: Parameters<typeof inner.deleteMissing>) => inner.deleteMissing(...args),
+			deleteSession: (sessionId: string) => inner.deleteSession(sessionId),
+			ordinalOf: (sessionId: string, eventId: string) => inner.ordinalOf(sessionId, eventId),
+			hasVisible: (sessionId: string, eventId: string) => inner.hasVisible(sessionId, eventId),
+			rememberReplica: (sessionId: string, eventIds: readonly string[]) => inner.rememberReplica(sessionId, eventIds),
+			matchesReplica: (sessionId: string) => inner.matchesReplica(sessionId),
+		};
+		const sync = createSessionMessageSync({
+			jobs: createSessionMessageJobStore(db),
+			messages,
+			epochs: epochs(published),
+			now: () => clock,
+			gateway: {
+				listMessagePage: async () => {
+					if (written) throw new KitError("provider_error", "列出会话消息失败", { retryable: false });
+					return { messages: [message("evt_kept", "留")], next_page_token: null };
+				},
+			},
+		});
+		await sync.accept({ webhookId: "wh_write", sessionId: "sess_1", triggerType: "session.status_idled" });
+		expect(await sync.runOnce()).toBe(true);
+		expect(published).toEqual([null]);
+		expect((await messages.page("sess_1", 10)).map((row) => row.event_id)).toEqual(["evt_kept"]);
+		clock = new Date("2026-11-20T00:01:00.000Z");
+		expect(await sync.runOnce()).toBe(true);
+		expect(published).toEqual([null]);
+		expect(
+			await db.read((manager) =>
+				manager.findOne(KitSessionMessageJobsEntity, {
+					where: { webhook_id: "wh_write" },
+					select: { status: true, error_code: true },
+				}),
+			),
+		).toEqual({ status: "failed", error_code: "provider_error" });
 	});
 });

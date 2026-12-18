@@ -108,7 +108,20 @@ export class SessionDeletionService {
 					/* 同步失败仍删除，已落库正文靠封印保留。 */
 				}
 			}
-			await this.gateway.deleteSession(sessionId, { ignoreNotFound: true });
+			// 时限在发起前检查。Promise 一旦作为参数求值，DELETE 就已经发出。
+			if (Date.now() >= deadline) {
+				throw new KitError("conflict", "删除超时，远端会话未删除，请重试", { retryable: true });
+			}
+			const pending = this.gateway.deleteSession(sessionId, { ignoreNotFound: true });
+			void pending.catch(() => {});
+			try {
+				await beforeDeadline(pending, deadline);
+			} catch (error) {
+				if (error instanceof DeadlineError) {
+					throw new KitError("conflict", "删除结果尚未确认，请重试", { retryable: true });
+				}
+				throw error;
+			}
 			await this.messages?.deleteSession(sessionId);
 			await this.sessionIndex.remove(sessionId);
 			return;
@@ -188,9 +201,18 @@ export class SessionDeletionService {
 	private async removeRemote(attempt: Attempt) {
 		attempt.stage = "delete";
 		await this.setDeletionStage(attempt.sessionId, attempt.subjectId, "deleting");
+		if (Date.now() >= attempt.deadline) {
+			await this.setDeletionStage(
+				attempt.sessionId,
+				attempt.subjectId,
+				attempt.keepWriteProtection ? "captured" : "preparing",
+			);
+			throw new DeadlineError();
+		}
 		attempt.remoteStarted = true;
+		const pending = this.gateway.deleteSession(attempt.sessionId);
 		try {
-			await beforeDeadline(this.gateway.deleteSession(attempt.sessionId), attempt.deadline);
+			await beforeDeadline(pending, attempt.deadline);
 		} catch (error) {
 			await this.setDeletionStage(attempt.sessionId, attempt.subjectId, "uncertain");
 			// 超时请求可能仍执行，保持封存与写保护直到下一次确认。

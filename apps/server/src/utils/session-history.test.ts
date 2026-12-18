@@ -161,6 +161,7 @@ describe("会话历史读取", () => {
 		const stores = await database();
 		await seed(stores, { eventId: "evt_1" });
 		await stores.messages.upsert([stored("evt_1", JSON.stringify(source("evt_1", "你好")))]);
+		await stores.messages.rememberReplica("sess_1", ["evt_1"]);
 		const { history, calls } = historyOf(
 			stores,
 			{ listMessagePage: () => Promise.reject(new Error("不应拉取")) },
@@ -247,6 +248,21 @@ describe("会话历史读取", () => {
 		expect({ listed, tails, pages }).toEqual({ listed: 0, tails: 0, pages: 1 });
 	});
 
+	it("云端为空但消息库还有正文时，不把副本当成已对齐", async () => {
+		const stores = await database();
+		await seed(stores, { eventId: "" });
+		await stores.messages.upsert([stored("evt_ghost")]);
+		const { history, calls } = historyOf(
+			stores,
+			{ listMessagePage: () => Promise.resolve({ messages: [], next_page_token: null }) },
+			null,
+		);
+		const page = await history.events("sess_1");
+		expect(page.events).toEqual([]);
+		expect(calls().listed).toBe(1);
+		expect(await stores.messages.page("sess_1", 10)).toEqual([]);
+	});
+
 	it("云上一条都没有且已记过空编号时直接返回空列表", async () => {
 		const stores = await database();
 		await seed(stores, { eventId: "" });
@@ -274,4 +290,266 @@ describe("会话历史读取", () => {
 		expect(page.events.map((item) => item.event_id)).toEqual(["evt_new"]);
 		expect((await stores.sessionIndex.replica("sess_1"))?.messagesSyncedEventId).toBe("evt_new");
 	});
+
+	it("末条还在但中间缺一条时，不把残缺副本当成已对齐", async () => {
+		const stores = await database();
+		await seed(stores, { eventId: "idle" });
+		await stores.messages.upsert([stored("u1"), stored("old"), stored("idle")]);
+		await stores.messages.rememberReplica("sess_1", ["u1", "old", "idle"]);
+		await stores.messages.deleteMissing("sess_1", ["u1", "idle"]);
+		const { history, calls } = historyOf(
+			stores,
+			{
+				listMessagePage: () =>
+					Promise.resolve({
+						messages: [message("u1", "一"), message("idle", "停")],
+						next_page_token: null,
+					}),
+			},
+			settled("idle"),
+		);
+		const page = await history.events("sess_1");
+		expect(page.events.map((item) => item.event_id)).toEqual(["u1", "idle"]);
+		expect(calls().listed).toBe(1);
+		const again = await history.events("sess_1");
+		expect(again.events.map((item) => item.event_id)).toEqual(["u1", "idle"]);
+		expect(calls().listed).toBe(1);
+	});
+
+	it("关系库末条还在但消息库没有这条时，不把空库当成空会话", async () => {
+		const stores = await database();
+		await seed(stores, { eventId: "evt_kept" });
+		const { history, calls } = historyOf(stores, {
+			listMessagePage: () => Promise.resolve({ messages: [message("evt_kept", "还在")], next_page_token: null }),
+		}, settled("evt_kept"));
+		const page = await history.events("sess_1");
+		expect(page.events.map((item) => item.event_id)).toEqual(["evt_kept"]);
+		expect(calls().listed).toBe(1);
+	});
+
+	it("历史接手续传任务时从第一页重建，不再返回上游已移除的事件", async () => {
+		const stores = await database();
+		await seed(stores, { synced: null });
+		let mode: "initial" | "partial" | "rebuilt" = "initial";
+		const sync = createSessionMessageSync({
+			jobs: stores.jobs,
+			messages: stores.messages,
+			gateway: {
+				listMessagePage: async (_sessionId, query) => {
+					if (mode === "initial") {
+						return {
+							messages: [message("u1", "一"), message("old", "旧"), message("u2", "二"), message("idle", "停")],
+							next_page_token: null,
+						};
+					}
+					if (mode === "partial") {
+						if (!query?.pageToken) return { messages: [message("u1", "一")], next_page_token: "p2" };
+						throw new Error("第二页临时失败");
+					}
+					return { messages: [message("u1", "一"), message("u2", "二"), message("idle", "停")], next_page_token: null };
+				},
+			},
+			epochs: {
+				snapshot: (sessionId) => stores.sessionIndex.replica(sessionId),
+				publish: (sessionId, epoch, eventId) => stores.sessionIndex.publishMessageEpoch(sessionId, epoch, eventId),
+			},
+		});
+		const history = createSessionHistory({
+			attempts: 3,
+			jobs: stores.jobs,
+			messages: stores.messages,
+			sync,
+			replica: (sessionId) => stores.sessionIndex.replica(sessionId),
+			tail: async () => settled("idle"),
+			providerEvents: async () => {
+				throw new Error("不应读云上整页");
+			},
+		});
+		expect((await history.events("sess_1")).events.map((item) => item.event_id)).toEqual(["u1", "old", "u2", "idle"]);
+		mode = "partial";
+		await sync.accept({ webhookId: "wh_resume", sessionId: "sess_1", triggerType: "session.status_idled" });
+		expect(await sync.runOnce()).toBe(true);
+		mode = "rebuilt";
+		const first = await history.events("sess_1");
+		expect(first.events.map((item) => item.event_id)).toEqual(["u1", "u2", "idle"]);
+		const second = await history.events("sess_1");
+		expect(second.events.map((item) => item.event_id)).toEqual(["u1", "u2", "idle"]);
+	});
+
+	it("补同步写到一半出现更新任务时，不返回云上已删除的事件，后续页也不再翻到它", async () => {
+		const stores = await database();
+		await seed(stores, { synced: null });
+		await stores.messages.upsert([stored("evt_old")]);
+		const { history, messages, open, release } = gatedHistory(stores, () => ({
+			messages: [message("evt_kept", "留"), message("evt_tail", "尾")],
+			next_page_token: null,
+		}));
+		const pending = history.events("sess_1", { limit: 1 });
+		await open;
+		await stores.jobs.accept({
+			webhookId: "wh_new",
+			sessionId: "sess_1",
+			triggerType: "session.status_idled",
+			now: at,
+		});
+		release();
+		const first = await pending;
+		expect(first.events.map((item) => item.event_id)).toEqual(["evt_kept"]);
+		expect(first.next_page_token?.startsWith("kitm1.")).toBe(true);
+		const second = await history.events("sess_1", { pageToken: first.next_page_token ?? "", limit: 1 });
+		expect(second.events.map((item) => item.event_id)).toEqual(["evt_tail"]);
+		expect(await messages.hasVisible("sess_1", "evt_old")).toBe(false);
+	});
+
+	it("删缺期间出现更新任务时，不把这一轮快照交给历史", async () => {
+		const stores = await database();
+		await seed(stores, { synced: null });
+		await stores.messages.upsert([stored("evt_old")]);
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let entered!: () => void;
+		const open = new Promise<void>((resolve) => {
+			entered = resolve;
+		});
+		let held = false;
+		let reads = 0;
+		const inner = stores.messages;
+		const messages = {
+			configured: true as const,
+			upsert: (rows: Parameters<typeof inner.upsert>[0], generation?: number) => inner.upsert(rows, generation),
+			page: (...args: Parameters<typeof inner.page>) => inner.page(...args),
+			deleteMissing: async (sessionId: string, seenIds: readonly string[], generation?: number) => {
+				if (!held) {
+					held = true;
+					entered();
+					await gate;
+				}
+				await inner.deleteMissing(sessionId, seenIds, generation);
+			},
+			deleteSession: (sessionId: string) => inner.deleteSession(sessionId),
+			ordinalOf: (sessionId: string, eventId: string) => inner.ordinalOf(sessionId, eventId),
+			hasVisible: (sessionId: string, eventId: string) => inner.hasVisible(sessionId, eventId),
+			rememberReplica: (sessionId: string, eventIds: readonly string[]) => inner.rememberReplica(sessionId, eventIds),
+			matchesReplica: (sessionId: string) => inner.matchesReplica(sessionId),
+		};
+		const sync = createSessionMessageSync({
+			jobs: stores.jobs,
+			messages,
+			gateway: {
+				listMessagePage: async () => {
+					reads += 1;
+					if (reads === 1) return { messages: [message("evt_kept", "留")], next_page_token: null };
+					return { messages: [message("evt_kept", "留"), message("evt_new", "新")], next_page_token: null };
+				},
+			},
+			epochs: {
+				snapshot: (sessionId) => stores.sessionIndex.replica(sessionId),
+				publish: (sessionId, epoch, eventId) => stores.sessionIndex.publishMessageEpoch(sessionId, epoch, eventId),
+			},
+		});
+		const history = createSessionHistory({
+			attempts: 3,
+			jobs: stores.jobs,
+			messages,
+			sync,
+			replica: (sessionId) => stores.sessionIndex.replica(sessionId),
+			tail: async () => settled("evt_new"),
+			providerEvents: async () => {
+				throw new Error("不应读云上整页");
+			},
+		});
+		const pending = history.events("sess_1");
+		await open;
+		await stores.jobs.accept({
+			webhookId: "wh_late",
+			sessionId: "sess_1",
+			triggerType: "session.status_idled",
+			now: at,
+		});
+		release();
+		const page = await pending;
+		expect(page.events.map((item) => item.event_id)).toEqual(["evt_kept", "evt_new"]);
+		expect((await stores.sessionIndex.replica("sess_1"))?.messagesSyncedEventId).toBe("evt_new");
+		expect(await messages.hasVisible("sess_1", "evt_old")).toBe(false);
+	});
+
+	it("更新任务没拉完时，历史接口报错，不把未删缺的副本返回", async () => {
+		const stores = await database();
+		await seed(stores, { synced: null });
+		await stores.messages.upsert([stored("evt_old")]);
+		let reads = 0;
+		const { history, open, release } = gatedHistory(stores, () => {
+			reads += 1;
+			if (reads === 1) return { messages: [message("evt_kept", "留")], next_page_token: null };
+			throw new Error("第二遍拉取失败");
+		}, 1);
+		const pending = history.events("sess_1");
+		await open;
+		await stores.jobs.accept({
+			webhookId: "wh_new",
+			sessionId: "sess_1",
+			triggerType: "session.status_idled",
+			now: at,
+		});
+		release();
+		await expect(pending).rejects.toThrow("会话消息尚未同步到本地");
+	});
 });
+
+function gatedHistory(
+	stores: Awaited<ReturnType<typeof database>>,
+	list: () => { messages: ListedSessionMessage[]; next_page_token: string | null },
+	attempts = 3,
+) {
+	let release!: () => void;
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let entered!: () => void;
+	const open = new Promise<void>((resolve) => {
+		entered = resolve;
+	});
+	let held = false;
+	const inner = stores.messages;
+	const messages = {
+		configured: true as const,
+		upsert: async (rows: Parameters<typeof inner.upsert>[0], generation?: number) => {
+			if (!held) {
+				held = true;
+				entered();
+				await gate;
+			}
+			await inner.upsert(rows, generation);
+		},
+		page: (...args: Parameters<typeof inner.page>) => inner.page(...args),
+		deleteMissing: (...args: Parameters<typeof inner.deleteMissing>) => inner.deleteMissing(...args),
+		deleteSession: (sessionId: string) => inner.deleteSession(sessionId),
+		ordinalOf: (sessionId: string, eventId: string) => inner.ordinalOf(sessionId, eventId),
+		hasVisible: (sessionId: string, eventId: string) => inner.hasVisible(sessionId, eventId),
+		rememberReplica: (sessionId: string, eventIds: readonly string[]) => inner.rememberReplica(sessionId, eventIds),
+		matchesReplica: (sessionId: string) => inner.matchesReplica(sessionId),
+	};
+	const sync = createSessionMessageSync({
+		jobs: stores.jobs,
+		messages,
+		gateway: { listMessagePage: async () => list() },
+		epochs: {
+			snapshot: (sessionId) => stores.sessionIndex.replica(sessionId),
+			publish: (sessionId, epoch, eventId) => stores.sessionIndex.publishMessageEpoch(sessionId, epoch, eventId),
+		},
+	});
+	const history = createSessionHistory({
+		attempts,
+		jobs: stores.jobs,
+		messages,
+		sync,
+		replica: (sessionId) => stores.sessionIndex.replica(sessionId),
+		tail: async () => settled("evt_tail"),
+		providerEvents: async () => {
+			throw new Error("不应读云上整页");
+		},
+	});
+	return { history, messages, open, release };
+}

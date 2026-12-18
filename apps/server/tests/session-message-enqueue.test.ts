@@ -97,6 +97,24 @@ describe("方案 A · 实时流入队", () => {
 		await vi.waitFor(() => expect(logged).toHaveBeenCalledWith("[kit-server] 会话消息入队失败", expect.any(Error)));
 	});
 
+	it("审批挂起不入队，挂起结束后的 idle 仍入队", async () => {
+		const { services, db } = await harness();
+		const sessionId = await session(services);
+		await services.sessions.send(sessionId, { text: "需要审批的操作" });
+		await vi.waitFor(async () => expect((await services.sessionIndex.get(sessionId))?.status).toBe("requires_action"));
+		expect(jobs(db)).toEqual([]);
+		const pending = await services.sessions.toolApprovals(sessionId);
+		expect(pending.requires_action).toBe(true);
+		for (const callId of pending.pending_call_ids) {
+			await services.sessions.respondToolApproval(sessionId, {
+				batch_id: pending.batch_id ?? "",
+				call_id: callId,
+				result: "allow",
+			});
+		}
+		await vi.waitFor(() => expect(jobs(db).map((row) => row.trigger_type)).toContain("sse.idle"));
+	});
+
 	it("webhook 模式不从实时流入队", async () => {
 		const { services, db } = await harness({
 			KIT_SESSION_MESSAGE_SYNC_MODE: "webhook",

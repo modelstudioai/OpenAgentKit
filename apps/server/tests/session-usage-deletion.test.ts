@@ -42,7 +42,12 @@ async function setup() {
 		db.close();
 		rmSync(directory, { recursive: true, force: true });
 	});
-	const config = testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory, ADMIN_TOKEN: "test-admin" });
+	const config = testConfig({
+		KIT_GATEWAY: "mock",
+		KIT_DATA_DIR: directory,
+		ADMIN_TOKEN: "test-admin",
+		KIT_MONGODB_URL: "off",
+	});
 	const services = createKitServices(config, db);
 	const { member } = await services.members.create(
 		{
@@ -678,5 +683,45 @@ describe("成员会话删除前用量快照", () => {
 			.prepare("SELECT status FROM kit_usage_limit_requests WHERE session_id = ?")
 			.get(t.sessionId);
 		expect(oldRequest).toEqual({ status: "settled" });
+	});
+
+	it("补同步超过删除时限后不再发出远端 DELETE", async () => {
+		const t = await setup();
+		vi.spyOn(t.services.gateway, "getSession").mockResolvedValue(t.snapshot());
+		const remove = vi.spyOn(t.services.gateway, "deleteSession").mockResolvedValue();
+		vi.spyOn(t.services.sessionMessageSync, "flush").mockImplementation(
+			() => new Promise((resolve) => setTimeout(resolve, 200)),
+		);
+		await expect(t.sessions.delete(t.sessionId)).rejects.toMatchObject({ code: "conflict", retryable: true });
+		expect(remove).not.toHaveBeenCalled();
+		expect(await t.services.sessionIndex.get(t.sessionId)).not.toBeNull();
+	});
+
+	it("非成员会话远端删除挂起时不清理本地索引", async () => {
+		const t = await setup();
+		vi.spyOn(t.services.memberUsage, "isMemberSession").mockResolvedValue(false);
+		vi.spyOn(t.services.gateway, "deleteSession").mockImplementation(() => new Promise(() => {}));
+		await expect(t.sessions.delete(t.sessionId)).rejects.toMatchObject({
+			code: "conflict",
+			message: "删除结果尚未确认，请重试",
+			retryable: true,
+		});
+		expect(await t.services.sessionIndex.get(t.sessionId)).not.toBeNull();
+	});
+
+	it("非成员会话补同步超时后保留本地索引", async () => {
+		const t = await setup();
+		vi.spyOn(t.services.memberUsage, "isMemberSession").mockResolvedValue(false);
+		const remove = vi.spyOn(t.services.gateway, "deleteSession").mockResolvedValue();
+		vi.spyOn(t.services.sessionMessageSync, "flush").mockImplementation(
+			() => new Promise((resolve) => setTimeout(resolve, 200)),
+		);
+		await expect(t.sessions.delete(t.sessionId)).rejects.toMatchObject({
+			code: "conflict",
+			message: "删除超时，远端会话未删除，请重试",
+			retryable: true,
+		});
+		expect(remove).not.toHaveBeenCalled();
+		expect(await t.services.sessionIndex.get(t.sessionId)).not.toBeNull();
 	});
 });

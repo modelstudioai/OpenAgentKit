@@ -48,6 +48,9 @@ try {
 	console.warn(
 		`[kit-server] http://localhost:${port} gateway=${config.resolvedGateway} db=${config.database.driver} data=${config.dataDir}`,
 	);
+	if (!startupEnv.KIT_MONGODB_URL?.trim()) {
+		console.warn("[kit-server] 未设置 KIT_MONGODB_URL，消息正文写入本机 MongoDB。不回写请设为 off");
+	}
 } catch (error) {
 	await app.close();
 	throw error;

@@ -14,6 +14,10 @@ import { createLiveEventJournal } from "../../../utils/live-event-journal.ts";
 import type { SessionHistoryService } from "./session-history.ts";
 import type { AcceptedTurn, SessionRuntimeService } from "./session-runtime.ts";
 
+function keepsLiveSource(status: string | undefined) {
+	return status === "running" || status === "requires_action";
+}
+
 const MAX_QUEUE_FRAMES = 1024;
 const MAX_QUEUE_BYTES = 8 * 1024 * 1024;
 const DETACHED_TIMEOUT_MS = 30 * 60_000;
@@ -177,7 +181,7 @@ export interface SessionStreamsOptions {
 	 * settled 只在实时事件把本回合从 running 带离时为 true，水合不封存代号。
 	 */
 	onStatus?: (sessionId: string, status: string, settled: boolean) => void;
-	/** 仅实时帧把主会话从 running 带到 idle 或 failed。水合、审批挂起和 not_found 不调用。 */
+	/** 实时帧进入 idle 或 failed。审批挂起本身不入队；挂起后继续跟踪，结束后的 idle/failed 仍入队。水合和 not_found 不调用。 */
 	onLiveSettled?: (sessionId: string, status: "idle" | "failed") => void;
 	/** 仅实时帧把主会话标成删除或终止。打开时 getSession 已经是删除态不调用。 */
 	onSessionRemoved?: (sessionId: string) => void;
@@ -296,7 +300,7 @@ export class SessionStreams {
 				this.acceptEvent(pump, event);
 				if (
 					pump.terminal ||
-					(pump.references === 0 && pump.lastStatus !== undefined && pump.lastStatus !== "running")
+					(pump.references === 0 && pump.lastStatus !== undefined && !keepsLiveSource(pump.lastStatus))
 				) {
 					pump.journal.notify();
 					this.endSource(pump);
@@ -371,10 +375,21 @@ export class SessionStreams {
 		const previous = pump.lastStatus;
 		const changed = previous !== projected.status;
 		pump.lastStatus = projected.status;
-		const settled = live && previous === "running" && projected.status !== "running";
-		if ((changed || force) && !pump.terminal) this.options.onStatus?.(sessionId, projected.status, settled);
-		if (!pump.terminal && settled && (projected.status === "idle" || projected.status === "failed")) {
-			this.options.onLiveSettled?.(sessionId, projected.status);
+		const leftRunning = live && previous === "running" && projected.status !== "running";
+		if ((changed || force) && !pump.terminal) this.options.onStatus?.(sessionId, projected.status, leftRunning);
+		const terminalCopy =
+			live &&
+			!pump.terminal &&
+			(projected.status === "idle" || projected.status === "failed") &&
+			(previous === "running" || previous === "requires_action");
+		if (terminalCopy) this.options.onLiveSettled?.(sessionId, projected.status);
+		// 审批结束后会重新进入 running。挂起期间的拆线计时不能把这一段提前掐掉。
+		if (live && previous === "requires_action" && projected.status === "running" && pump.references === 0) {
+			if (pump.detachTimer) {
+				clearTimeout(pump.detachTimer);
+				pump.detachTimer = undefined;
+			}
+			this.armDetach(pump);
 		}
 	}
 
@@ -390,16 +405,20 @@ export class SessionStreams {
 		this.dispose(pump);
 	}
 
+	private armDetach(pump: SessionPump) {
+		if (pump.detachTimer || pump.references > 0 || pump.terminal || pump.controller.signal.aborted) return;
+		if (!keepsLiveSource(pump.lastStatus)) return;
+		pump.detachTimer = setTimeout(() => {
+			this.turns.delete(pump.sessionId);
+			this.stop(pump);
+		}, DETACHED_TIMEOUT_MS);
+		pump.detachTimer.unref?.();
+	}
+
 	private releaseWhenIdle(pump: SessionPump) {
 		if (pump.references > 0) return;
-		if (!pump.controller.signal.aborted && !pump.terminal && pump.lastStatus === "running") {
-			if (!pump.detachTimer) {
-				pump.detachTimer = setTimeout(() => {
-					this.turns.delete(pump.sessionId);
-					this.stop(pump);
-				}, DETACHED_TIMEOUT_MS);
-				pump.detachTimer.unref?.();
-			}
+		if (!pump.controller.signal.aborted && !pump.terminal && keepsLiveSource(pump.lastStatus)) {
+			this.armDetach(pump);
 			return;
 		}
 		this.stop(pump);

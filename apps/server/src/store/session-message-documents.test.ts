@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
 	createDocumentSessionMessageStore,
+	MessageOrdinalConflictError,
 	type MessageDocument,
 	type MessageDocumentCollection,
 } from "./session-message-documents.ts";
+import { createMemorySessionMessageStore } from "./session-messages.ts";
 import type { SessionMessageRow } from "./session-messages.ts";
 
 function row(eventId: string, text: string): SessionMessageRow {
@@ -31,15 +33,25 @@ function row(eventId: string, text: string): SessionMessageRow {
 function fakeCollection(): MessageDocumentCollection & { records: MessageDocument[]; sealed: Set<string> } {
 	const records: MessageDocument[] = [];
 	const sealed = new Set<string>();
+	const watermarks = new Map<string, number>();
+	const fingerprints = new Map<string, string>();
 	const active = (item: MessageDocument) => !item.isDeleted;
 	return {
 		records,
 		sealed,
 		async put(record) {
+			const sameEvent = records.find((item) => item.sessionId === record.sessionId && item.eventId === record.eventId);
+			if (sameEvent && sameEvent.ordinal !== record.ordinal) {
+				if (sameEvent.generation <= record.generation) Object.assign(sameEvent, { ...record, ordinal: sameEvent.ordinal });
+				return sameEvent.ordinal;
+			}
 			const index = records.findIndex((item) => item.sessionId === record.sessionId && item.ordinal === record.ordinal);
-			const next = { ...record, isDeleted: sealed.has(record.sessionId) };
+			if (index >= 0 && records[index]!.eventId !== record.eventId) throw new MessageOrdinalConflictError();
+			if (index >= 0 && records[index]!.generation > record.generation) return record.ordinal;
+			const next = { ...record };
 			if (index >= 0) records[index] = next;
 			else records.push(next);
+			return record.ordinal;
 		},
 		async ordinalOf(sessionId, eventId) {
 			return records.find((item) => item.sessionId === sessionId && item.eventId === eventId)?.ordinal ?? null;
@@ -62,10 +74,12 @@ function fakeCollection(): MessageDocumentCollection & { records: MessageDocumen
 				.filter((item) => active(item) && item.sessionId === sessionId)
 				.map((item) => ({ ordinal: item.ordinal, eventId: item.eventId }));
 		},
-		async markDeleted(sessionId, ordinals) {
+		async markDeleted(sessionId, ordinals, generation) {
 			const drop = new Set(ordinals);
 			for (const item of records) {
-				if (item.sessionId === sessionId && drop.has(item.ordinal) && !item.isDeleted) item.isDeleted = true;
+				if (item.sessionId !== sessionId || !drop.has(item.ordinal) || item.isDeleted) continue;
+				if (generation != null && item.generation > generation) continue;
+				item.isDeleted = true;
 			}
 		},
 		async sealSession(sessionId) {
@@ -76,6 +90,19 @@ function fakeCollection(): MessageDocumentCollection & { records: MessageDocumen
 		},
 		async isSealed(sessionId) {
 			return sealed.has(sessionId);
+		},
+		async superseded(sessionId, generation) {
+			if ((watermarks.get(sessionId) ?? 0) > generation) return true;
+			return records.some((item) => item.sessionId === sessionId && item.ordinal >= 0 && item.generation > generation);
+		},
+		async noteGeneration(sessionId, generation) {
+			watermarks.set(sessionId, Math.max(watermarks.get(sessionId) ?? 0, generation));
+		},
+		async writeFingerprint(sessionId, fingerprint) {
+			fingerprints.set(sessionId, fingerprint);
+		},
+		async readFingerprint(sessionId) {
+			return fingerprints.get(sessionId) ?? null;
 		},
 	};
 }
@@ -95,6 +122,18 @@ describe("MongoDB 消息正文", () => {
 		]);
 		const page = await store.page("sess_1", 1, 0);
 		expect(page.map((item) => item.event_id)).toEqual(["evt_2"]);
+	});
+
+	it("完整副本的事件编号对不上时，中间缺条也能看出来", async () => {
+		const store = createDocumentSessionMessageStore(fakeCollection());
+		await store.upsert([row("evt_a", "一"), row("evt_b", "二"), row("evt_c", "三")]);
+		expect(await store.matchesReplica("sess_1")).toBe(false);
+		await store.rememberReplica("sess_1", ["evt_a", "evt_b", "evt_c"]);
+		expect(await store.matchesReplica("sess_1")).toBe(true);
+		await store.deleteMissing("sess_1", ["evt_a", "evt_c"]);
+		expect(await store.matchesReplica("sess_1")).toBe(false);
+		await store.rememberReplica("sess_1", ["evt_c", "evt_a"]);
+		expect(await store.matchesReplica("sess_1")).toBe(true);
 	});
 
 	it("删缺与删会话只打 isDeleted，历史分页不再返回", async () => {
@@ -130,5 +169,107 @@ describe("MongoDB 消息正文", () => {
 		expect(collection.records.find((item) => item.eventId === "evt_1")?.isDeleted).toBe(true);
 		expect(await store.page("sess_1", 10)).toEqual([]);
 		expect(await collection.isSealed("sess_1")).toBe(true);
+	});
+
+	it("旧代次不能覆盖新正文，也不能删掉新代次的行", async () => {
+		const collection = fakeCollection();
+		const store = createDocumentSessionMessageStore(collection);
+		await store.upsert([row("evt_a", "新"), row("evt_b", "乙")], 2);
+		await store.upsert([row("evt_a", "旧")], 1);
+		await store.deleteMissing("sess_1", ["evt_a"], 1);
+		expect((await store.page("sess_1", 10)).map((item) => item.event_id)).toEqual(["evt_a", "evt_b"]);
+		expect(collection.records.find((item) => item.eventId === "evt_a")?.content).toBe(
+			JSON.stringify([{ type: "text", text: "新" }]),
+		);
+	});
+
+	it("旧代次不能在新代次完成后再追加事件", async () => {
+		const collection = fakeCollection();
+		const store = createDocumentSessionMessageStore(collection);
+		await store.upsert([row("evt_new", "新"), row("evt_b", "乙")], 2);
+		await store.upsert([row("evt_old", "旧")], 1);
+		expect((await store.page("sess_1", 10)).map((item) => item.event_id)).toEqual(["evt_new", "evt_b"]);
+		expect(collection.records.map((item) => item.eventId)).toEqual(["evt_new", "evt_b"]);
+	});
+
+	it("空列表删缺会记下代次，旧代次不能把已删正文写回来", async () => {
+		const collection = fakeCollection();
+		const store = createDocumentSessionMessageStore(collection);
+		await store.upsert([row("evt_old", "旧")], 1);
+		await store.deleteMissing("sess_1", [], 2);
+		await store.upsert([row("evt_old", "复活")], 1);
+		expect(await store.page("sess_1", 10)).toEqual([]);
+		expect(collection.records.find((item) => item.eventId === "evt_old")?.isDeleted).toBe(true);
+	});
+
+	it("封印完成后再落地的写入保持删除，读取始终为空", async () => {
+		const collection = fakeCollection();
+		const store = createDocumentSessionMessageStore(collection);
+		await store.upsert([row("evt_1", "已有")]);
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let entered!: () => void;
+		const started = new Promise<void>((resolve) => {
+			entered = resolve;
+		});
+		const original = collection.put.bind(collection);
+		collection.put = async (record) => {
+			if (record.eventId === "evt_1" && record.content.includes("更新")) {
+				entered();
+				await gate;
+			}
+			return original(record);
+		};
+		const writing = store.upsert([row("evt_1", "更新"), row("evt_new", "新增")]);
+		await started;
+		await store.deleteSession("sess_1");
+		release();
+		await writing;
+		expect(collection.records.find((item) => item.eventId === "evt_1")?.isDeleted).toBe(true);
+		expect(collection.records.find((item) => item.eventId === "evt_new")?.isDeleted).toBe(true);
+		expect(await store.page("sess_1", 10)).toEqual([]);
+	});
+
+	it("序号被占用后改写到空位，两条都保留", async () => {
+		const collection = fakeCollection();
+		const store = createDocumentSessionMessageStore(collection);
+		await store.upsert([row("evt_a", "甲")]);
+		const original = collection.put.bind(collection);
+		let conflicts = 0;
+		collection.put = async (record) => {
+			if (record.eventId === "evt_c" && conflicts === 0) {
+				conflicts += 1;
+				throw new MessageOrdinalConflictError();
+			}
+			return original(record);
+		};
+		await store.upsert([row("evt_b", "乙"), row("evt_c", "丙")]);
+		expect(conflicts).toBe(1);
+		expect((await store.page("sess_1", 10)).map((item) => item.event_id).sort()).toEqual(["evt_a", "evt_b", "evt_c"]);
+	});
+
+	it("两个新事件抢到同一序号时都保留", async () => {
+		const collection = fakeCollection();
+		const store = createDocumentSessionMessageStore(collection);
+		await store.upsert([row("evt_a", "甲")]);
+		await Promise.all([store.upsert([row("evt_b", "乙")], 1), store.upsert([row("evt_c", "丙")], 1)]);
+		expect((await store.page("sess_1", 10)).map((item) => item.event_id).sort()).toEqual(["evt_a", "evt_b", "evt_c"]);
+	});
+
+	it("重叠写入时更高代次的新事件不会被丢掉", async () => {
+		const collection = fakeCollection();
+		const store = createDocumentSessionMessageStore(collection);
+		await store.upsert([row("evt_a", "甲")]);
+		await Promise.all([store.upsert([row("evt_low", "低")], 1), store.upsert([row("evt_high", "高")], 2)]);
+		expect((await store.page("sess_1", 10)).map((item) => item.event_id)).toContain("evt_high");
+	});
+
+	it("内存库里两个新事件抢到同一序号时都保留", async () => {
+		const store = createMemorySessionMessageStore();
+		await store.upsert([row("evt_a", "甲")]);
+		await Promise.all([store.upsert([row("evt_b", "乙")], 1), store.upsert([row("evt_c", "丙")], 1)]);
+		expect((await store.page("sess_1", 10)).map((item) => item.event_id).sort()).toEqual(["evt_a", "evt_b", "evt_c"]);
 	});
 });

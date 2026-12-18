@@ -88,11 +88,54 @@ async function finish(
 	await ctx.jobs.finish(job.job_id, job.generation, status, errorCode, at);
 }
 
+const runState = new WeakMap<SessionMessageJob, { dirty: boolean; retired: boolean }>();
+
+function stateOf(job: SessionMessageJob) {
+	let state = runState.get(job);
+	if (!state) {
+		state = {
+			dirty: job.page_token != null || job.pages_written > 0 || job.resumesPartial === true,
+			retired: false,
+		};
+		runState.set(job, state);
+	}
+	return state;
+}
+
+/** 副本可能已经和已发布末条不一致。仍持有租约时先撤标记，完整同步成功后再重新发布。 */
+async function retireMarker(ctx: SyncContext, job: SessionMessageJob) {
+	const state = stateOf(job);
+	if (!state.dirty || state.retired || !ctx.epochs) return;
+	if (!(await ctx.jobs.owns(job.job_id, job.generation))) return;
+	await ctx.epochs.publish(job.session_id, "", null);
+	state.retired = true;
+}
+
+/** 在改副本之前撤掉末条标记。进度还没写入任务行时，后续失败也能靠这次撤标记挡住旧副本。 */
+async function prepareWrite(ctx: SyncContext, job: SessionMessageJob) {
+	if (!(await ctx.jobs.owns(job.job_id, job.generation))) return false;
+	const state = stateOf(job);
+	if (!state.retired && ctx.epochs) {
+		await ctx.epochs.publish(job.session_id, "", null);
+		state.retired = true;
+		if (!(await ctx.jobs.owns(job.job_id, job.generation))) return false;
+	}
+	state.dirty = true;
+	state.retired = true;
+	return true;
+}
+
+/** 本轮已经写过正文，或接手时库里已是半轮。失败退出前撤掉末条标记，避免历史继续读这份副本。 */
+async function failTerminal(ctx: SyncContext, job: SessionMessageJob, errorCode: string, at = ctx.now().toISOString()) {
+	await retireMarker(ctx, job);
+	await finish(ctx, job, "failed", errorCode, at);
+}
+
 async function retry(ctx: SyncContext, job: SessionMessageJob, errorCode: string) {
 	const attempts = job.attempts + 1;
 	const at = ctx.now();
 	if (attempts >= MAX_ATTEMPTS) {
-		await finish(ctx, job, "failed", errorCode, at.toISOString());
+		await failTerminal(ctx, job, errorCode, at.toISOString());
 		return;
 	}
 	const delay = BACKOFF_MS[Math.min(attempts - 1, BACKOFF_MS.length - 1)] ?? 60_000;
@@ -112,7 +155,7 @@ async function readPage(ctx: SyncContext, job: SessionMessageJob, token: string 
 		});
 	} catch (error) {
 		const retryable = error instanceof KitError ? error.retryable : true;
-		await (retryable ? retry(ctx, job, "provider_error") : finish(ctx, job, "failed", "provider_error"));
+		await (retryable ? retry(ctx, job, "provider_error") : failTerminal(ctx, job, "provider_error"));
 		return null;
 	}
 }
@@ -159,10 +202,10 @@ async function collectPage(
 		const size = bytesOf(message);
 		if (size > ctx.messageMaxBytes) {
 			if (batch.length > 0) {
-				if (!(await ctx.jobs.owns(job.job_id, job.generation))) return null;
-				await ctx.messages.upsert(batch);
+				if (!(await prepareWrite(ctx, job))) return null;
+				await ctx.messages.upsert(batch, job.generation);
 			}
-			await finish(ctx, job, "failed", "oversized_message");
+			await failTerminal(ctx, job, "oversized_message");
 			return null;
 		}
 		batch.push(messageRow(message, job, target, size, ctx.now().toISOString(), 0));
@@ -185,19 +228,19 @@ async function writeOnePage(
 	cursor: PageCursor,
 ) {
 	if (cursor.pages >= MAX_BACKGROUND_PAGES) {
-		await finish(ctx, job, "failed", "page_limit");
+		await failTerminal(ctx, job, "page_limit");
 		return "failed" as const;
 	}
 	const page = await readPage(ctx, job, cursor.token);
 	if (!page) return "failed" as const;
 	if (cursorLoop(cursor, page.next_page_token)) {
-		await finish(ctx, job, "failed", "cursor_repeat");
+		await failTerminal(ctx, job, "cursor_repeat");
 		return "failed" as const;
 	}
 	const batch = await collectPage(ctx, job, target, page, cursor);
 	if (!batch) return "failed" as const;
-	if (!(await ctx.jobs.owns(job.job_id, job.generation))) return "stale" as const;
-	if (batch.length > 0) await ctx.messages.upsert(batch);
+	if (batch.length > 0 && !(await prepareWrite(ctx, job))) return "stale" as const;
+	if (batch.length > 0) await ctx.messages.upsert(batch, job.generation);
 	noteTail(cursor, page);
 	cursor.pages += 1;
 	cursor.written += batch.reduce((sum, row) => sum + row.storedBytes, 0);
@@ -219,25 +262,48 @@ function noteTail(cursor: PageCursor, page: MessagePage) {
 	if (last) cursor.tailSettled = listedMessageSettled(last);
 }
 
-async function finishJob(ctx: SyncContext, job: SessionMessageJob, seen: readonly string[], tailSettled: boolean) {
+/** ready：完整一轮已删缺，历史可以读。superseded：有更新任务，本轮没删缺。stale：租约丢了或只跑了半轮。 */
+type FinishOutcome = "ready" | "superseded" | "stale";
+
+/** 已有更新任务时撤掉末条标记并跳过本轮。返回 null 表示仍由本轮继续。 */
+async function yieldToNewer(ctx: SyncContext, job: SessionMessageJob, at: string): Promise<FinishOutcome | null> {
+	if (!(await ctx.jobs.owns(job.job_id, job.generation))) return "stale";
+	if (!(await ctx.jobs.hasNewerWork(job.session_id, job.job_id))) return null;
+	await retireMarker(ctx, job);
+	const skipped = await ctx.jobs.finish(job.job_id, job.generation, "skipped", "superseded", at);
+	return skipped ? "superseded" : "stale";
+}
+
+async function finishJob(
+	ctx: SyncContext,
+	job: SessionMessageJob,
+	seen: readonly string[],
+	tailSettled: boolean,
+): Promise<FinishOutcome> {
 	const at = ctx.now().toISOString();
-	if (!(await ctx.jobs.owns(job.job_id, job.generation))) return;
-	if (await ctx.jobs.hasNewerWork(job.session_id, job.job_id)) {
-		await finish(ctx, job, "skipped", "superseded", at);
-		return;
-	}
+	const early = await yieldToNewer(ctx, job, at);
+	if (early) return early;
 	const fullPass = job.page_token == null;
 	if (fullPass) {
-		if (!(await ctx.jobs.owns(job.job_id, job.generation))) return;
-		await ctx.messages.deleteMissing(job.session_id, seen);
+		if (!(await ctx.jobs.owns(job.job_id, job.generation))) return "stale";
+		await ctx.messages.deleteMissing(job.session_id, seen, job.generation);
 	}
-	if (!(await ctx.jobs.owns(job.job_id, job.generation))) return;
+	// 删缺期间可能插入更新任务。这时不能发布本轮快照，否则历史会把即将被替换的副本当成对齐。
+	const late = await yieldToNewer(ctx, job, at);
+	if (late) return late;
 	const shouldPublish = Boolean(fullPass && tailSettled && ctx.epochs);
 	const lastId = seen.at(-1) ?? "";
 	const epoch = shouldPublish ? ((await ctx.epochs?.snapshot(job.session_id))?.lastEventAt ?? "") : "";
+	// 半轮续传没有完整 seen，不能删缺。先撤掉已发布标记，避免历史把混有旧事件的副本当成对齐。
+	if (!fullPass) await retireMarker(ctx, job);
+	if (shouldPublish) {
+		if (!(await ctx.jobs.owns(job.job_id, job.generation))) return "stale";
+		await ctx.messages.rememberReplica(job.session_id, seen);
+	}
 	const ok = await ctx.jobs.finish(job.job_id, job.generation, "succeeded", null, at);
-	if (!ok || !shouldPublish || !ctx.epochs) return;
-	await ctx.epochs.publish(job.session_id, epoch, lastId);
+	if (!ok || !fullPass) return "stale";
+	if (shouldPublish && ctx.epochs) await ctx.epochs.publish(job.session_id, epoch, lastId);
+	return "ready";
 }
 
 async function release(ctx: SyncContext, job: SessionMessageJob, errorCode: string) {
@@ -265,6 +331,7 @@ async function runJob(ctx: SyncContext, job: SessionMessageJob) {
 	try {
 		const target = await ctx.jobs.target(job.session_id);
 		if (target === "missing" || target === "deleting") {
+			await retireMarker(ctx, job);
 			await finish(ctx, job, "skipped", skipCode(target));
 			return;
 		}
@@ -329,7 +396,7 @@ async function readInlinePage(
 		const retryable = !(error instanceof KitError) || error.retryable !== false;
 		failures.count += retryable ? 1 : 0;
 		if (!retryable || failures.count >= options.attempts) {
-			await finish(ctx, job, "failed", "provider_error");
+			await failTerminal(ctx, job, "provider_error");
 			return retryable ? "failed" : "rejected";
 		}
 		return "retry";
@@ -344,13 +411,13 @@ async function storeInlinePage(
 	page: MessagePage,
 ) {
 	if (cursorLoop(cursor, page.next_page_token)) {
-		await finish(ctx, job, "failed", "cursor_repeat");
+		await failTerminal(ctx, job, "cursor_repeat");
 		return "rejected" as const;
 	}
 	const batch = await collectPage(ctx, job, target, page, cursor);
 	if (!batch) return "rejected" as const;
-	if (!(await ctx.jobs.owns(job.job_id, job.generation))) return "stale" as const;
-	if (batch.length > 0) await ctx.messages.upsert(batch);
+	if (batch.length > 0 && !(await prepareWrite(ctx, job))) return "stale" as const;
+	if (batch.length > 0) await ctx.messages.upsert(batch, job.generation);
 	noteTail(cursor, page);
 	cursor.pages += 1;
 	cursor.written += batch.reduce((sum, row) => sum + row.storedBytes, 0);
@@ -365,8 +432,10 @@ async function storeInlinePage(
 	if (!saved) return "stale" as const;
 	cursor.token = page.next_page_token;
 	if (page.next_page_token) return "continue" as const;
-	await finishJob(ctx, job, cursor.seen, cursor.tailSettled);
-	return "synced" as const;
+	const finished = await finishJob(ctx, job, cursor.seen, cursor.tailSettled);
+	if (finished === "ready") return "synced" as const;
+	if (finished === "superseded") return "superseded" as const;
+	return "stale" as const;
 }
 
 async function pullInline(
@@ -384,6 +453,7 @@ async function pullInline(
 		if (page === "failed" || page === "rejected") return page;
 		const step = await storeInlinePage(ctx, job, target, cursor, page);
 		if (step === "stale") return "failed" as const;
+		if (step === "superseded") return "superseded" as const;
 		if (step !== "continue") return step;
 	}
 }
@@ -413,10 +483,11 @@ async function claimInline(ctx: SyncContext, sessionId: string, options: InlineS
 async function runInline(ctx: SyncContext, job: SessionMessageJob, sessionId: string, options: InlineSyncOptions) {
 	const target = await ctx.jobs.target(sessionId);
 	if (target === "missing" || target === "deleting") {
+		await retireMarker(ctx, job);
 		await finish(ctx, job, "skipped", skipCode(target));
 		throw new KitError("not_found", "会话不存在");
 	}
-	let outcome: "synced" | "timeout" | "failed" | "rejected";
+	let outcome: "synced" | "timeout" | "failed" | "rejected" | "superseded";
 	try {
 		outcome = await pullInline(ctx, job, target, options);
 	} catch (error) {
@@ -424,7 +495,8 @@ async function runInline(ctx: SyncContext, job: SessionMessageJob, sessionId: st
 		await release(ctx, job, "store_error");
 		throw new KitError("provider_error", "会话消息尚未同步到本地", { retryable: true });
 	}
-	if (outcome === "synced") return;
+	if (outcome === "synced") return "synced" as const;
+	if (outcome === "superseded") return "superseded" as const;
 	const row = await ctx.jobs.outcome(job.job_id);
 	const limited = row?.error_code === "oversized_message";
 	throw new KitError("provider_error", limited ? "会话消息超出本地存储上限" : "会话消息尚未同步到本地", {
@@ -458,14 +530,18 @@ export function createSessionMessageSync(options: SessionMessageSyncOptions) {
 			await runJob(ctx, job);
 			return true;
 		},
-		/** 历史请求内补同步。立即重试可重试错误，不使用后台的长退避。 */
+		/**
+		 * 历史请求内补同步。立即重试可重试错误，不使用后台的长退避。
+		 * 本轮发现更新任务就改拉那一轮；没做删缺或丢掉租约时不返回，避免历史读到混有旧事件的副本。
+		 */
 		async syncInline(sessionId: string, options: InlineSyncOptions) {
 			if (!ctx.messages.configured) throw new KitError("internal", MESSAGE_STORE_UNCONFIGURED);
 			while (Date.now() < options.deadline) {
 				options.signal?.throwIfAborted();
 				const job = await claimInline(ctx, sessionId, options);
 				if (!job) continue;
-				await runInline(ctx, job, sessionId, options);
+				const outcome = await runInline(ctx, job, sessionId, options);
+				if (outcome === "superseded") continue;
 				return;
 			}
 			throw new KitError("provider_error", "会话消息尚未同步到本地", { retryable: true });
