@@ -30,10 +30,6 @@ https://github.com/user-attachments/assets/e386912f-dcf8-4394-a234-e6008474236c
 </tr>
 </table>
 
-## 架构预览
-
-![基于百炼 Managed Agent 的 OpenAgentKit 企业应用架构](./docs/images/managed-agent-architecture.png)
-
 ## 优势
 
 ### 快速上线企业级 Agent 应用
@@ -83,6 +79,10 @@ OpenAgentKit 原生对接百炼 Managed Agent API 和会话事件流协议，内
 | SDK | 封装会话协议、流式消息和后端适配 | [`@openagentkit/sdk`](./packages/sdk) |
 | 对话组件 | 提供消息、输入框、附件和工具审批组件 | [React](./packages/chat-ui) · [Vue 3](./packages/chat-ui-vue) |
 | 开发与评测 | 预览组件、使用开发 Skill、对比评测结果 | [文档站](./apps/storybook) · [开发 Skill](./assets/skills) · [评测工具](./packages/eval) |
+
+## 架构预览
+
+![基于百炼 Managed Agent 的 OpenAgentKit 企业应用架构](./docs/images/managed-agent-architecture.png)
 
 ## 目录结构
 
