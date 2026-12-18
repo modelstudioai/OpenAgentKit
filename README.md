@@ -18,21 +18,21 @@ https://github.com/user-attachments/assets/e386912f-dcf8-4394-a234-e6008474236c
 </td>
 <td width="50%" align="center" valign="top">
 
-### 架构预览
+### 界面预览
 
-![基于百炼 Managed Agent 的 OpenAgentKit 企业应用架构](./docs/images/managed-agent-architecture.png)
+![OpenAgentKit 对话页示例，数据分析助手对比各渠道新增用户并生成周报](./docs/images/web-chat.jpg)
 
 </td>
 </tr>
 <tr>
 <td align="center"><a href="./apps/storybook/public/videos/openagentkit-intro.mp4?raw=1">下载 MP4（1:03 · 8.5 MB）</a></td>
-<td align="center"><a href="./docs/images/managed-agent-architecture.png">查看原图</a></td>
+<td align="center"><a href="./docs/images/web-chat.jpg">查看原图</a></td>
 </tr>
 </table>
 
-## 界面预览
+## 架构预览
 
-![OpenAgentKit 对话页示例，数据分析助手对比各渠道新增用户并生成周报](./docs/images/web-chat.jpg)
+![基于百炼 Managed Agent 的 OpenAgentKit 企业应用架构](./docs/images/managed-agent-architecture.png)
 
 ## 优势
 
