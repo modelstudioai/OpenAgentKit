@@ -47,6 +47,33 @@ OpenAgentKit 原生对接百炼 Managed Agent API 和会话事件流协议，内
 管理员只需维护一套 Agent 配置，按成员或用户组授权，就能让指定团队或全体员工共用同一个 Agent。
 模型、提示词、工具或技能统一更新后，新会话采用新配置，已有会话沿用原配置，员工无需手动升级。
 
+## 快速开始
+
+准备好 Node.js ≥ 24.11.0 和 pnpm 9.15.9，在仓库根目录运行以下命令。
+
+```bash
+pnpm install
+pnpm start:dev
+```
+
+首次启动时，直接回车选择 **Mock**，无需百炼凭据。要接入**真实百炼**，选择 `2`，按提示输入 API Key，再填写 Workspace ID 或 Base URL。
+
+启动脚本会复用仓库根目录的 `.env.development`。从 Mock 切换到百炼时，修改文件中的以下配置，然后重新运行 `pnpm start:dev`。
+
+```dotenv
+KIT_GATEWAY=sdk
+BAILIAN_API_KEY=<你的百炼 API Key>
+BAILIAN_WORKSPACE_ID=<你的百炼工作空间 ID>
+BAILIAN_BASE_URL=
+```
+
+如果使用 Base URL，请填写 `BAILIAN_BASE_URL` 并将 `BAILIAN_WORKSPACE_ID` 留空。请勿提交包含密钥的配置文件。
+
+使用本地密码登录时，先[创建管理员账号](./docs/auth-delivery.md#首管与账号维护)。
+在[管理端](http://localhost:5174)创建并上架智能体后，用成员账号登录[体验页](http://localhost:5173)开始对话。
+
+[环境配置](./docs/configuration.md) · [服务部署](./docs/architecture.md#独立发布产物) · [桌面端打包](./docs/desktop-deployment.md)
+
 ## 如何接入
 
 ### 提供两条接入路径
@@ -128,33 +155,6 @@ OpenAgentKit/
 
 上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.11.0`，由精确版本与
 `pnpm-lock.yaml` integrity 锁定。
-
-## 快速开始
-
-准备好 Node.js ≥ 24.11.0 和 pnpm 9.15.9，在仓库根目录运行以下命令。
-
-```bash
-pnpm install
-pnpm start:dev
-```
-
-首次启动时，直接回车选择 **Mock**，无需百炼凭据。要接入**真实百炼**，选择 `2`，按提示输入 API Key，再填写 Workspace ID 或 Base URL。
-
-启动脚本会复用仓库根目录的 `.env.development`。从 Mock 切换到百炼时，修改文件中的以下配置，然后重新运行 `pnpm start:dev`。
-
-```dotenv
-KIT_GATEWAY=sdk
-BAILIAN_API_KEY=<你的百炼 API Key>
-BAILIAN_WORKSPACE_ID=<你的百炼工作空间 ID>
-BAILIAN_BASE_URL=
-```
-
-如果使用 Base URL，请填写 `BAILIAN_BASE_URL` 并将 `BAILIAN_WORKSPACE_ID` 留空。请勿提交包含密钥的配置文件。
-
-使用本地密码登录时，先[创建管理员账号](./docs/auth-delivery.md#首管与账号维护)。
-在[管理端](http://localhost:5174)创建并上架智能体后，用成员账号登录[体验页](http://localhost:5173)开始对话。
-
-[环境配置](./docs/configuration.md) · [服务部署](./docs/architecture.md#独立发布产物) · [桌面端打包](./docs/desktop-deployment.md)
 
 ## 接入企业单点登录（SSO）
 
