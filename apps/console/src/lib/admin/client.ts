@@ -440,7 +440,13 @@ export function createAdminClient(options: AdminClientOptions) {
 		members: {
 			get: (id: string, signal?: AbortSignal) =>
 				get<MemberView>(`/api/admin/members/${encodeURIComponent(id)}`, signal),
-			unbindOidc: (id: string) => request.response(oidcBindingPath(id), { method: "DELETE" }).then(() => undefined),
+			unbindOidc: (id: string, sourceId?: string) =>
+				request
+					.response(oidcBindingPath(id), {
+						method: "DELETE",
+						...(sourceId && { headers: { "x-kit-auth-source": sourceId } }),
+					})
+					.then(() => undefined),
 			groups: (id: string, query: Partial<GroupMembershipQuery> = {}, signal?: AbortSignal) =>
 				request.json<MemberGroupsPage>(`${memberGroupsPath(id)}${groupQuery(query)}`, { signal }),
 			updateGroups: (id: string, input: MemberGroupsPatch) =>

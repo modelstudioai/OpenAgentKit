@@ -4469,6 +4469,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;
@@ -4617,6 +4621,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;
@@ -10192,8 +10200,11 @@ export interface paths {
                                 display_name: string;
                                 email?: string;
                                 has_password?: boolean;
-                                /** @description 是否已绑定当前 Keycloak Realm，未配置 Realm 时省略 */
                                 oidc_bound?: boolean;
+                                oidc_sources?: {
+                                    id: string;
+                                    label: string;
+                                }[];
                                 /** @enum {string} */
                                 status: "active" | "disabled";
                                 created_at: string;
@@ -10378,6 +10389,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;
@@ -10551,6 +10566,10 @@ export interface paths {
                                 email?: string;
                                 has_password?: boolean;
                                 oidc_bound?: boolean;
+                                oidc_sources?: {
+                                    id: string;
+                                    label: string;
+                                }[];
                                 /** @enum {string} */
                                 status: "active" | "disabled";
                                 created_at: string;
@@ -12168,6 +12187,10 @@ export interface paths {
                                 email?: string;
                                 has_password?: boolean;
                                 oidc_bound?: boolean;
+                                oidc_sources?: {
+                                    id: string;
+                                    label: string;
+                                }[];
                                 /** @enum {string} */
                                 status: "active" | "disabled";
                                 created_at: string;
@@ -22122,6 +22145,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;
@@ -22187,6 +22214,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;
@@ -22353,6 +22384,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;
@@ -22512,6 +22547,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;
@@ -22771,6 +22810,10 @@ export interface paths {
                                         email?: string;
                                         has_password?: boolean;
                                         oidc_bound?: boolean;
+                                        oidc_sources?: {
+                                            id: string;
+                                            label: string;
+                                        }[];
                                         /** @enum {string} */
                                         status: "active" | "disabled";
                                         created_at: string;
@@ -25113,6 +25156,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;

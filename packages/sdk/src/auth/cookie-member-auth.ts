@@ -231,6 +231,7 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 			publish({
 				status: view ? "signed-in" : "anonymous",
 				member: view?.member ?? null,
+				loginMethod: view?.login_method,
 				client: { ...client, stream: guardStream(owner, client.stream.bind(client)) },
 				chatProvider: provider ? bindChatProvider(provider, guardStream(owner, provider.stream.bind(provider))) : null,
 				generation: snapshot.generation + 1,

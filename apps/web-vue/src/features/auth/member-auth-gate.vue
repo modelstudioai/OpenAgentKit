@@ -7,7 +7,7 @@ import { useLocale, useTranslation } from "../../i18n/index.ts";
 import { resolveServerErrorMessage } from "../../i18n/server-error.ts";
 import { InvalidMemberCredentials } from "../../lib/backend.ts";
 import { createLoginActions } from "./browser-session.ts";
-import { linkEnterpriseAccount } from "./desktop-session.ts";
+import { accountLinks, linkEnterpriseAccount } from "./desktop-session.ts";
 import MemberLoginForm from "./member-login-form.vue";
 import OidcOnboardingDialog from "./oidc-onboarding-dialog.vue";
 
@@ -23,12 +23,11 @@ const loginError = computed(() => {
 });
 const security = ref(false);
 const dismissed = ref<string | null>(null);
-const canLink = computed(
-	() =>
-		props.controller.mode === "oidc" &&
-		snapshot.value.member?.has_password &&
-		snapshot.value.member.oidc_bound === false,
-);
+const links = computed(() => {
+	void snapshot.value;
+	return accountLinks(props.controller);
+});
+const canLink = computed(() => links.value.enabled);
 const available = computed(() => {
 	const { member, status } = snapshot.value;
 	return (
@@ -82,7 +81,7 @@ function beginLogin(id?: string) {
 					:error="loginError !== dismissed ? loginError : null"
 					:on-complete="controller.completeOidcOnboarding"
 					:on-update="controller.updatePassword"
-					:link-sources="controller.loginSources"
+					:link-sources="links.sources"
 					:on-link="canLink ? link : undefined"
 					:on-logout="closeSecurity"
 				/>

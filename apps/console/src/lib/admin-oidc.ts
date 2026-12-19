@@ -1,3 +1,4 @@
+import { validOidcFragment } from "@openagentkit/sdk/auth";
 import {
 	type AdminAuthConfig,
 	AdminCookieSessionViewSchema,
@@ -227,7 +228,8 @@ async function handleCallback(
 		!config ||
 		"invalid" in callback ||
 		callback.pending.baseUrl !== adminBaseUrl() ||
-		callback.pending.redirectUri !== config.redirectUri
+		callback.pending.redirectUri !== config.redirectUri ||
+		!validOidcFragment(new URLSearchParams(callback.fragment.slice(1)), oidc?.issuer)
 	)
 		return i18n.t("auth:oidcFailed");
 	if (callback.pending.publicClient) {

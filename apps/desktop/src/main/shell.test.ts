@@ -149,4 +149,6 @@ test("注册扩展只接受站点允许的客户端和授权路径，不能省�
 	expect(policy(url.replace("authorize", "other"))).toBe(false);
 	expect(policy(url)).toBe(true);
 	expect(policy(origin + "/#state=nonce&code=a&iss=wrong")).toBe(false);
+	expect(policy(origin + "/wrong#state=nonce&code=a")).toBe(false);
+	expect(policy(`${origin}/#state=nonce&code=a&iss=${source.issuer}&iss=${source.issuer}`)).toBe(false);
 });

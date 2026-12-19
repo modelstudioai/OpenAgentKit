@@ -7,7 +7,7 @@ import {
 	MemberOidcOnboardingRequestSchema,
 	type MemberView,
 } from "@openagentkit/sdk/protocol";
-import { In, IsNull, LessThanOrEqual } from "typeorm";
+import { IsNull, LessThanOrEqual } from "typeorm";
 import type { ServerConfig } from "../../config.ts";
 import { KitMemberSessionsEntity } from "../../entity/tables/kit-member-sessions.entity.ts";
 import type { KitAccountType } from "../../entity/tables/kit-members.entity.ts";
@@ -106,18 +106,9 @@ export class OidcAuthService {
 		);
 	}
 
-	async boundMemberIds(memberIds: string[]): Promise<Set<string> | undefined> {
-		if (!this.provider) return undefined;
-		if (!memberIds.length) return new Set();
-		const { issuerKey } = this.provider;
-		const rows = await this.db.read((manager) =>
-			manager
-				.createQueryBuilder(KitOidcMemberBindingsEntity, "binding")
-				.select("binding.member_id", "member_id")
-				.where({ issuer_key: issuerKey, type: "member", member_id: In(memberIds) })
-				.getRawMany<{ member_id: string }>(),
-		);
-		return new Set(rows.map((row) => row.member_id));
+	async bindingStatus(memberIds: string[]) {
+		if (!this.config.loginSources?.member.sources.length && !this.provider) return;
+		return this.memberAuth.bindingStatus(memberIds);
 	}
 
 	private isRevoked(tokenKey: string) {

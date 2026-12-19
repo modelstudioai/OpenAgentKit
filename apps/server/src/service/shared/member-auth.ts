@@ -10,7 +10,7 @@ import {
 	MemberRegistrationRequestSchema,
 	type MemberView,
 } from "@openagentkit/sdk/protocol";
-import { IsNull, LessThanOrEqual } from "typeorm";
+import { In, IsNull, LessThanOrEqual } from "typeorm";
 import type { ServerConfig } from "../../config.ts";
 import { KitMemberSessionsEntity } from "../../entity/tables/kit-member-sessions.entity.ts";
 import type { KitAccountType } from "../../entity/tables/kit-members.entity.ts";
@@ -90,16 +90,45 @@ export class MemberAuthService {
 		@Inject(AuthSourceRegistry) private readonly sources: AuthSourceRegistry,
 	) {}
 
-	private async withBinding(member: MemberView, issuer = this.sources.enterprise?.config.issuer) {
-		const oidc_bound = await this.db.read((m) =>
-			m.existsBy(KitOidcMemberBindingsEntity, {
-				type: "member",
-				member_id: member.member_id,
-				revoked_at: IsNull(),
-				...(issuer ? { issuer_key: digest(issuer) } : {}),
-			}),
-		);
-		return { ...member, oidc_bound };
+	async bindingStatus(memberIds: string[]) {
+		const registry = this.config.loginSources;
+		const sources = registry?.providers.filter((p) => registry.member.sources.includes(p.id)) ?? [];
+		const issuers = sources.map((p) => digest(p.client.issuer));
+		if (!registry && this.config.oidc) issuers.push(digest(this.config.oidc.issuer));
+		const rows = memberIds.length
+			? await this.db.read((m) =>
+					m.find(KitOidcMemberBindingsEntity, {
+						select: { member_id: true, issuer_key: true },
+						where: {
+							type: "member",
+							member_id: In(memberIds),
+							revoked_at: IsNull(),
+							...(registry || issuers.length ? { issuer_key: In(issuers) } : {}),
+						},
+					}),
+				)
+			: [];
+		const active = new Map<string, Set<string>>();
+		for (const row of rows) {
+			if (!row.member_id) continue;
+			const keys = active.get(row.member_id) ?? new Set<string>();
+			keys.add(row.issuer_key);
+			active.set(row.member_id, keys);
+		}
+		return (id: string) => {
+			const keys = active.get(id);
+			return {
+				oidc_bound: !!keys,
+				...(registry && {
+					oidc_sources: sources.filter((_, i) => keys?.has(issuers[i]!)).map(({ id, label }) => ({ id, label })),
+				}),
+			};
+		};
+	}
+
+	private async withBinding(member: MemberView) {
+		const status = await this.bindingStatus([member.member_id]);
+		return { ...member, ...status(member.member_id) };
 	}
 
 	async newPassword(username: string, password: string, subject: string) {
@@ -252,9 +281,7 @@ export class MemberAuthService {
 			session,
 			view: viewOf(
 				token,
-				session.login_method === "oidc"
-					? { ...member, oidc_bound: true }
-					: await this.withBinding(member, this.config.oidc?.issuer),
+				await this.withBinding(member),
 				session.expires_at,
 				access.transport === "cookie",
 				session.login_method!,

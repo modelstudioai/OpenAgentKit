@@ -9866,6 +9866,24 @@
                             "oidc_bound": {
                               "type": "boolean"
                             },
+                            "oidc_sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label"
+                                ]
+                              }
+                            },
                             "status": {
                               "type": "string",
                               "enum": [
@@ -10235,6 +10253,24 @@
                             },
                             "oidc_bound": {
                               "type": "boolean"
+                            },
+                            "oidc_sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label"
+                                ]
+                              }
                             },
                             "status": {
                               "type": "string",
@@ -21136,8 +21172,25 @@
                             "type": "boolean"
                           },
                           "oidc_bound": {
-                            "type": "boolean",
-                            "description": "是否已绑定当前 Keycloak Realm，未配置 Realm 时省略"
+                            "type": "boolean"
+                          },
+                          "oidc_sources": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "label"
+                              ]
+                            }
                           },
                           "status": {
                             "type": "string",
@@ -21699,6 +21752,24 @@
                             "oidc_bound": {
                               "type": "boolean"
                             },
+                            "oidc_sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label"
+                                ]
+                              }
+                            },
                             "status": {
                               "type": "string",
                               "enum": [
@@ -22167,6 +22238,24 @@
                         },
                         "oidc_bound": {
                           "type": "boolean"
+                        },
+                        "oidc_sources": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "label"
+                            ]
+                          }
                         },
                         "status": {
                           "type": "string",
@@ -25895,6 +25984,24 @@
                           },
                           "oidc_bound": {
                             "type": "boolean"
+                          },
+                          "oidc_sources": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "label"
+                              ]
+                            }
                           },
                           "status": {
                             "type": "string",
@@ -48842,6 +48949,24 @@
                                 "oidc_bound": {
                                   "type": "boolean"
                                 },
+                                "oidc_sources": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label"
+                                    ]
+                                  }
+                                },
                                 "status": {
                                   "type": "string",
                                   "enum": [
@@ -49116,6 +49241,24 @@
                                 },
                                 "oidc_bound": {
                                   "type": "boolean"
+                                },
+                                "oidc_sources": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label"
+                                    ]
+                                  }
                                 },
                                 "status": {
                                   "type": "string",
@@ -49515,6 +49658,24 @@
                             "oidc_bound": {
                               "type": "boolean"
                             },
+                            "oidc_sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label"
+                                ]
+                              }
+                            },
                             "status": {
                               "type": "string",
                               "enum": [
@@ -49894,6 +50055,24 @@
                             },
                             "oidc_bound": {
                               "type": "boolean"
+                            },
+                            "oidc_sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label"
+                                ]
+                              }
                             },
                             "status": {
                               "type": "string",
@@ -50443,6 +50622,24 @@
                                     },
                                     "oidc_bound": {
                                       "type": "boolean"
+                                    },
+                                    "oidc_sources": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "id": {
+                                            "type": "string"
+                                          },
+                                          "label": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "id",
+                                          "label"
+                                        ]
+                                      }
                                     },
                                     "status": {
                                       "type": "string",
@@ -56036,6 +56233,24 @@
                             },
                             "oidc_bound": {
                               "type": "boolean"
+                            },
+                            "oidc_sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label"
+                                ]
+                              }
                             },
                             "status": {
                               "type": "string",

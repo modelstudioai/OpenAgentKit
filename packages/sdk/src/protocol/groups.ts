@@ -38,7 +38,6 @@ export const MemberGroupsPageSchema = GroupsPageSchema.extend({ data: z.array(Me
 export type MemberGroupsPage = z.infer<typeof MemberGroupsPageSchema>;
 export const AdminMemberViewSchema = MemberViewSchema.extend({
 	groups: z.array(GroupSummarySchema),
-	oidc_bound: z.boolean().optional().describe("是否已绑定当前 Keycloak Realm，未配置 Realm 时省略"),
 });
 export type AdminMemberView = z.infer<typeof AdminMemberViewSchema>;
 export const AdminMembersPageSchema = GroupsPageSchema.extend({ data: z.array(AdminMemberViewSchema) });

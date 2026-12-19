@@ -145,10 +145,25 @@ export async function finishLogin(host: Login, controller: MemberAuthController)
 	if (!(await host.complete(await currentIdentity(controller)))) throw new Error("登录窗口已过期");
 }
 
+export function accountLinks(controller: MemberAuthController) {
+	const { member, loginMethod } = controller.getSnapshot();
+	const sources = controller.loginSources?.filter(
+		(source) => !member?.oidc_sources?.some((bound) => bound.id === source.id),
+	);
+	const enabled =
+		controller.mode === "oidc" &&
+		controller.passwordLogin &&
+		member?.has_password &&
+		loginMethod !== "oidc" &&
+		(member.oidc_sources ? !!sources?.length : member.oidc_bound === false);
+	return { enabled, sources };
+}
+
 export async function linkEnterpriseAccount(controller: MemberAuthController, sourceId?: string) {
 	const host = window.kitDesktop;
-	const { member, pending } = controller.getSnapshot();
-	if (pending || !controller.passwordLogin || !member?.has_password || member.oidc_bound !== false)
+	const { pending } = controller.getSnapshot();
+	const { enabled, sources } = accountLinks(controller);
+	if (pending || !enabled || (sources && !sources.some((s) => s.id === sourceId)))
 		throw new Error("当前无法关联企业账号");
 	const original = await currentIdentity(controller);
 	if (host?.role === "main" && host.supportsAccountLink) {
@@ -196,7 +211,10 @@ export async function requestDesktopLogin(
 			if (view.member.member_id !== receipt.memberId) return false;
 			if (
 				original &&
-				(receipt.memberId !== original.memberId || receipt.sessionId === original.sessionId || !view.member.oidc_bound)
+				(receipt.memberId !== original.memberId ||
+					receipt.sessionId === original.sessionId ||
+					!view.member.oidc_bound ||
+					(sourceId && !view.member.oidc_sources?.some((s) => s.id === sourceId)))
 			)
 				return false;
 			return host.confirm(receipt.transaction, { memberId: view.member.member_id, sessionId: view.session_id });

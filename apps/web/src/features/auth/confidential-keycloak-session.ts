@@ -1,4 +1,5 @@
 import type { ConfidentialOidcBrowser, ConfidentialOidcPending, ConfidentialOidcReturn } from "@openagentkit/sdk/auth";
+import { validOidcFragment } from "@openagentkit/sdk/auth";
 import { KitError, type OidcClientConfig } from "@openagentkit/sdk/protocol";
 
 interface RedirectRecord {
@@ -44,6 +45,7 @@ export function captureConfidentialCallback(): CapturedCallback | undefined {
 	if (!stored) return; // 已有公开客户端由 keycloak-js 自行校验及清理回调。
 	let source: RedirectRecord;
 	try {
+		if (window.location.href.split("#")[0] !== window.location.origin + "/") throw invalidCallback();
 		source = JSON.parse(stored) as RedirectRecord;
 	} catch {
 		clearConfidentialRedirect();
@@ -58,12 +60,7 @@ export function captureConfidentialCallback(): CapturedCallback | undefined {
 function validateCallback(captured: CapturedCallback, scope: string, issuer: string): ConfidentialOidcReturn {
 	const { source, response } = captured;
 	const state = response.get("state");
-	if (
-		!state ||
-		source.scope !== scope ||
-		source.state !== state ||
-		(response.has("iss") && response.get("iss") !== issuer)
-	)
+	if (!state || source.scope !== scope || source.state !== state || !validOidcFragment(response, issuer))
 		throw invalidCallback();
 	if (response.has("error")) return { kind: "cancel", state, previousSessionId: source.previousSessionId };
 	const code = response.get("code");

@@ -58,6 +58,7 @@ export interface MemberAuthSnapshot {
 	onboarding?: { previousSessionId?: string; state?: string; expires_at: string; profile?: MemberOidcProfile };
 	status: "checking" | "signed-out" | "onboarding" | "signed-in" | "anonymous" | "error";
 	member: MemberView | null;
+	loginMethod?: "password" | "oidc";
 	client: KitClient | null;
 	chatProvider: ChatProvider | null;
 	generation: number;

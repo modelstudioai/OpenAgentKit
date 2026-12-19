@@ -522,7 +522,7 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
 
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
-| `admin.members.list` | `GET /api/admin/members` | 本地成员公开资料、`groups` 摘要、`usage_summary` 和当前 Realm 的可选绑定状态 `oidc_bound`；`?search=&limit=&page_token=` 搜索并以不透明游标分页；用量先返回缓存，按需后台刷新当前页成员的全部会话；不返回密码或派生值 | ✅ |
+| `admin.members.list` | `GET /api/admin/members` | 本地成员公开资料、`groups` 摘要、`usage_summary` 和员工端可选绑定状态 `oidc_bound`、`oidc_sources`；`?search=&limit=&page_token=` 搜索并以不透明游标分页；用量先返回缓存，按需后台刷新当前页成员的全部会话；不返回密码或派生值 | ✅ |
 | `admin.members.get` | `GET /api/admin/members/:memberId` | 按稳定 ID 返回 `{data: MemberView}` 公开资料，供成员用量深链恢复；管理员可读，不存在返回 404，不返回密码或派生值 | ✅ |
 | `admin.members.create` | `POST /api/admin/members` | 创建成员，字段含 `username`、`display_name`、可选 `email`、`password_mode: auto\|custom` 和可选 `oidc_binding: {sub}`。custom 须带 `password`。成功返回 `{data:{member,initial_password?,oidc_binding?}}`，初始密码仅在选择 auto 时返回。重名或企业账号已有绑定返回 `409 conflict` | ✅ |
 | `admin.members.oidcBinding.get` | `GET /api/admin/members/:memberId/oidc-binding` | 查询当前配置的 Realm 绑定，返回 `{data:{issuer,sub,member_id,bound_at}}` 或 `{data:null}`；管理员可读 | ✅ |
@@ -547,9 +547,10 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
   以 `has_password` 和 `oidc_bound` 判断可用凭据。同一员工可同时拥有两种凭据。
 - GET / POST 均要求管理员身份。`member_id` 是 Kit 成员 ID，
   登录后作为 `subjectId`，不自动迁移既有匿名会话或 Credits。
-- Console 创建本地成员时提交账号资料与密码设置。配置 Keycloak Realm 后，成员列表每行返回
-  `oidc_bound`，表示该成员在当前 Realm 是否有有效绑定。未配置 Realm 时省略此字段。
-  Console 在「绑定状态」列展示结果，管理员可在已绑定成员的操作栏点击「解除绑定」并确认。
+- Console 创建本地成员时提交账号资料与密码设置。配置企业登录后，成员列表的 `oidc_bound` 表示该成员在任一可用员工来源有未撤销的员工绑定。未配置时列表省略此字段。
+  注册扩展后，列表和员工会话的 `member` 都以 `oidc_sources` 返回这些绑定的公开 `id` 和 `label`，无绑定返回空数组。管理员角色的绑定不计入。
+  Console 展示来源名称并按来源确认解绑，DELETE 显式发送 `X-Kit-Auth-Source`。省略该头仍只操作默认来源。解绑只撤销该绑定的员工会话，保留密码、其他来源与管理会话。
+  员工使用密码会话时可关联尚未绑定的来源。旧服务未返回来源列表时，仍按单源绑定标志判断。
   配置了 Realm 但旧版服务未返回该字段时，状态显示为未知。
   管理端 API 继续接受创建请求中的 `oidc_binding`，成员和绑定在同一事务中写入，冲突时整笔回滚。
   恢复已撤销的企业访问时，管理员核实目标成员及当前 Realm 内大小写敏感的 `sub`，调用
