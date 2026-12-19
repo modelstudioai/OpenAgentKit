@@ -20,6 +20,8 @@ type Main = DesktopBase & {
 };
 type Login = DesktopBase & {
 	role: "login";
+	provider?: OidcClientConfig;
+	authorize?(state: string): boolean;
 	linkSessionId?: string;
 	onboarding?(pending: Pending): Promise<boolean>;
 	complete(identity: Identity): Promise<boolean>;

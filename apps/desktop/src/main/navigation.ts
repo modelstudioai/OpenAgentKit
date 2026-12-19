@@ -2,6 +2,7 @@
 export interface EnterpriseLogin {
 	issuer: string;
 	clientId: string;
+	clientType?: "public" | "confidential";
 }
 export type NavigationDecision = "allow" | "external" | "deny";
 
@@ -28,8 +29,22 @@ export function parseEnterprise(input: unknown, dev: boolean): EnterpriseLogin |
 		input.clientId.length <= 512
 	) {
 		const url = webUrl(input.issuer);
-		if (url && secure(url, dev) && !url.hash && !url.search && /\/realms\/[\w.-]+$/.test(url.pathname))
-			return { issuer: url.href, clientId: input.clientId };
+		const clientType = "clientType" in input ? input.clientType : undefined;
+		if (clientType !== undefined && clientType !== "public" && clientType !== "confidential")
+			throw new Error("无效的客户端类型");
+		if (
+			url &&
+			url.href === input.issuer &&
+			secure(url, dev) &&
+			!url.hash &&
+			!url.search &&
+			/\/realms\/[\w.-]+$/.test(url.pathname)
+		)
+			return {
+				issuer: url.href,
+				clientId: input.clientId,
+				...(clientType ? { clientType } : {}),
+			};
 	}
 	throw new Error("企业登录配置无效");
 }
@@ -69,18 +84,41 @@ function authorization(url: URL, origin: string, { issuer, clientId }: Enterpris
 	if (p.has("request_uri")) return p.size === 2 && p.get("request_uri")?.trim() ? { state: null, issuer } : undefined;
 	if (p.getAll("redirect_uri").length !== 1 || p.get("redirect_uri") !== origin + "/") return;
 	if (p.getAll("state").length !== 1 || !p.get("state") || p.get("response_type") !== "code") return;
+	if (["response_type", "code_challenge_method", "code_challenge"].some((key) => p.getAll(key).length !== 1)) return;
 	if (p.get("code_challenge_method") !== "S256" || !p.get("code_challenge")) return;
 	return { state: p.get("state"), issuer };
 }
 
+function checkedAuthorization(url: URL, origin: string, oidc: EnterpriseLogin, bound?: string) {
+	const request = authorization(url, origin, oidc);
+	if (!request || (bound && request.state && request.state !== bound)) return;
+	if (!request.state && oidc.clientType === "public") return;
+	if (
+		bound &&
+		request.state &&
+		(!url.searchParams.get("nonce") ||
+			url.searchParams.getAll("nonce").length !== 1 ||
+			url.searchParams.getAll("response_mode").length !== 1 ||
+			url.searchParams.get("response_mode") !== "fragment")
+	)
+		return;
+
+	return request;
+}
 function validCallback(url: URL, state: string | null, issuer: string) {
-	if (url.pathname !== "/") return false;
+	if (url.pathname !== "/" || (url.hash && url.search)) return false;
 	const callback = url.hash ? new URLSearchParams(url.hash.slice(1)) : url.searchParams;
 	// 重定向事件的 fragment 可能只在最终文档可见。Web 和服务端仍须校验 state、PKCE 与 issuer。
 	if (!callback.size) return true;
 	if (callback.getAll("state").length !== 1 || !callback.get("state")) return false;
 	if (state && callback.get("state") !== state) return false;
-	if (callback.has("iss") && callback.get("iss") !== issuer) return false;
+	if (
+		callback.has("access_token") ||
+		callback.has("id_token") ||
+		callback.getAll("iss").length > 1 ||
+		(callback.has("iss") && callback.get("iss") !== issuer)
+	)
+		return false;
 	const result = callback.has("error") ? "error" : "code";
 	return (
 		callback.has("code") !== callback.has("error") && callback.getAll(result).length === 1 && !!callback.get(result)
@@ -91,19 +129,61 @@ export function loginPolicy(site: string, oidc: EnterpriseLogin | undefined, dev
 	const origin = new URL(site).origin;
 	const endpoint = oidc ? new URL(oidc.issuer + "/protocol/openid-connect/auth") : undefined;
 	let active: { state: string | null; issuer: string } | undefined;
-	return (value: string): boolean => {
+	let bound: string | undefined;
+	let completed = false;
+	let arrived = false;
+	let started = false;
+	function handshake(value: string) {
+		if (!oidc || completed) return false;
+		const url = webUrl(value);
+		if (!url || url.origin !== origin) return false;
+		if (!started) {
+			const initial = new URL(site);
+			initial.searchParams.set("desktop-sso", "1");
+			if (url.href !== initial.href) return false;
+			started = true;
+			return true;
+		}
+		if (!arrived || !active || !url.hash || !validCallback(url, active.state, active.issuer)) return false;
+		completed = new URLSearchParams(url.hash.slice(1)).has("code");
+		active = undefined;
+		return true;
+	}
+	function begin(url: URL) {
+		if (!oidc || url.origin !== endpoint?.origin || url.pathname !== endpoint.pathname) return false;
+		const request = checkedAuthorization(url, origin, oidc, bound);
+		if (!request) return false;
+		active = { issuer: request.issuer, state: bound ?? request.state };
+		return true;
+	}
+	function allow(value: string): boolean {
+		if (completed || arrived) return false;
 		const url = webUrl(value);
 		if (!url || !secure(url, dev)) return false;
 		if (active) {
+			// 首跳已锁定后允许原有 HTTPS MFA 链，外站始终没有桌面桥。
 			if (url.origin !== origin) return true;
 			if (!validCallback(url, active.state, active.issuer)) return false;
-			active = undefined;
+			arrived = true;
 			return true;
 		}
-		if (oidc && url.origin === endpoint?.origin && url.pathname === endpoint.pathname) {
-			active = authorization(url, origin, oidc);
-			return !!active;
-		}
-		return url.origin === origin && !authLink(url);
-	};
+		return begin(url);
+	}
+	return Object.assign(allow, {
+		handshake,
+		completed: () => completed,
+		bind(state: unknown) {
+			if (
+				!started ||
+				bound ||
+				active ||
+				completed ||
+				typeof state !== "string" ||
+				!/^[a-zA-Z0-9._~-]{1,256}$/.test(state)
+			)
+				return false;
+			bound = state;
+			return true;
+		},
+	});
 }

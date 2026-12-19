@@ -322,6 +322,9 @@ console `src/lib/admin/use-member-usage.ts` 只订阅 Controller 并管理生命
 `http/auth-stream.ts` 负责已建立 SSE 的撤销 / 到期。文件归属在
 `service/shared/session/files.ts` 通过实体记录和校验，文件字节保存在 Provider。
 Server 在 `service/shared/auth-sources.ts` 按部署配置固定注册密码源和可选的 Keycloak 源。
+每个 Server 实例持有自己的 `AuthSourceRegistry`。独立实现可在服务装配时调用
+`registry.register(ProviderClass, instance)`，用 `registry.get(ProviderClass)` 取得同一实例。
+构造器不可重复注册，注册本身不新增登录入口、角色权限或存储值。员工与管理端均沿用原有授权检查。
 `password-provider.ts` 管理密码校验、派生和共享限流，`keycloak-provider.ts` 管理验签和资料读取，
 `login-policy.ts` 按账号类型检查密码开关和组准入。企业自有和 Kit 自带 Keycloak 使用相同入口。
 `service/shared/oidc-auth.ts` 管理绑定及企业登录兑换。客户端 ID 限制令牌来源，
