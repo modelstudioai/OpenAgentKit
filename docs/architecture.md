@@ -262,7 +262,8 @@ Console 模态确认保留焦点约束、显式动作与关闭后的焦点恢复
 
 管理端以 Browser History API（`pushState` / `replaceState` / `popstate`）实现路径路由；
 应用仍是静态 CSR，不需要服务端渲染。URL 决定页面与资源定位，认证只拦截内容，不丢弃原路径。
-根路径 `/`、旧权限页 `/agent-access`、旧上架目录 `/catalog`、旧导入预设包页 `/preset-packs/import`、旧评测页 `/eval`、
+根路径 `/` 无路由定位参数时显示模版列表并保留原路径、宿主参数和锚点，显式进入列表使用 `/templates`。
+带路由定位参数的根路径、旧权限页 `/agent-access`、旧上架目录 `/catalog`、旧导入预设包页 `/preset-packs/import`、旧评测页 `/eval`、
 旧工作台 `/project` 及其子页面和无法识别的路径规范化到 `/templates`。旧评测链接中的 `workspace` 和 `run` 参数会清除。
 旧 `agent` 定位参数会清除，旧工作台不再渲染或请求项目数据；智能体资产父菜单同样进入模版列表。
 管理端不提供独立上架目录页面；上下架与展示配置维护由模版管理承载，底层 Catalog 数据与接口保留。
