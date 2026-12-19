@@ -17,6 +17,7 @@ import {
 import { KIT_CONFIG } from "../../utils/injection-tokens.ts";
 import { accountVersion, adminPrincipal, requireBinding } from "./account-policy.ts";
 import { AuditService } from "./audit.ts";
+import { LoginPolicy } from "./login-policy.ts";
 import { OidcAdminAuthorizationService } from "./oidc-admin-authorization.ts";
 import type { VerifiedToken } from "./oidc-auth.ts";
 
@@ -36,10 +37,6 @@ type AuthorizedSessionRecord = KitAdminSessionsEntity & {
 const tokenPrefix = "kit_admin_session_";
 const tokenPattern = /^kit_admin_session_[A-Za-z0-9_-]{43}$/;
 const unauthorized = () => new KitError("unauthorized", "管理员会话已失效，请重新登录");
-const groupRequired = () =>
-	new KitError("forbidden", "企业账号没有管理端访问权限", {
-		details: { reason: "oidc_admin_group_required" },
-	});
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
 @Injectable()
@@ -56,7 +53,7 @@ export class AdminSessionService {
 	private configured() {
 		const { oidc } = this.config;
 		if (!oidc?.groups?.adminRedirectUri) throw new KitError("forbidden", "当前部署未启用管理员企业登录");
-		return { oidc, groups: oidc.groups };
+		return oidc;
 	}
 
 	private tokenHash(token: string) {
@@ -64,11 +61,11 @@ export class AdminSessionService {
 	}
 
 	async authorizeLogin(proof: VerifiedToken): Promise<AdminLoginAuthorization> {
-		const { oidc, groups } = this.configured();
-		if (groups.admin && !proof.groups?.includes(groups.admin)) throw groupRequired();
+		const oidc = this.configured();
+		LoginPolicy.admin.requireGroup(oidc, proof);
 		if (!(Date.parse(proof.expiresAt) > Date.now())) throw unauthorized();
 		const authorizationExpiresAt = oidc.legacyDualGroup ? await this.authorization.verify(proof.subject) : null;
-		if (oidc.legacyDualGroup && !authorizationExpiresAt) throw groupRequired();
+		if (oidc.legacyDualGroup && !authorizationExpiresAt) throw LoginPolicy.groupRequired();
 		return {
 			subject: oidcAdminSubject(proof.subjectKey),
 			subjectKey: proof.subjectKey,
@@ -93,7 +90,7 @@ export class AdminSessionService {
 	}
 
 	issuePassword(memberId: string, version: number) {
-		if (!this.config.adminPasswordLogin) throw new KitError("forbidden", "当前部署已关闭管理端密码登录");
+		LoginPolicy.admin.requirePassword(this.config);
 		return this.db.transaction(() => this.createSession(memberId, version));
 	}
 

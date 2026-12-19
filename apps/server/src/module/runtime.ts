@@ -20,6 +20,7 @@ import { AdminSessionService } from "../service/shared/admin-session.ts";
 import { AgentAccessService } from "../service/shared/agent-access.ts";
 import { AuditService } from "../service/shared/audit.ts";
 import { loadAuthBaseline } from "../service/shared/auth-baseline.ts";
+import { AuthSourceRegistry } from "../service/shared/auth-sources.ts";
 import { BrandingService } from "../service/shared/branding.ts";
 import { CatalogService } from "../service/shared/catalog.ts";
 import { CatalogResourceService } from "../service/shared/catalog-resources.ts";
@@ -94,6 +95,7 @@ function infrastructureModule(core: Infrastructure): DynamicModule {
 @Module({
 	providers: [
 		MemberService,
+		AuthSourceRegistry,
 		MemberAuthService,
 		OidcAuthService,
 		ConfidentialOidcService,
