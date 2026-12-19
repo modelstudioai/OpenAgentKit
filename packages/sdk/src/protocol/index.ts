@@ -199,6 +199,7 @@ export {
 	KitServerAuthConfigSchema,
 	type LoginCapabilities,
 	LoginCapabilitiesSchema,
+	type LoginSource,
 	type OidcClientConfig,
 	PROTOCOL_VERSION,
 	PROTOCOL_VERSION_HEADER,

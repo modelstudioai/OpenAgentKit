@@ -5,6 +5,7 @@ import {
 	CookieMemberAuthViewSchema,
 	errorFromResponse,
 	KitError,
+	type LoginSource,
 	type MemberAuthView,
 	type MemberLoginRequest,
 	type MemberOidcOnboardingRequest,
@@ -31,6 +32,12 @@ export interface CookieMemberAuthOptions {
 	mode: "member" | "anonymous" | "oidc";
 	passwordLogin: boolean;
 	registration?: boolean;
+	sources?: {
+		items: LoginSource[];
+		current: string;
+		automatic?: string;
+		create(source: LoginSource): Pick<CookieMemberAuthOptions, "oidc" | "confidentialOidc">;
+	};
 	linkSessionId?: string;
 	/** 默认恢复已有 Cookie。宿主有未确认的登录事务时，仅接受显式登录或授权回调。 */
 	restoreExistingCookie?: boolean;
@@ -84,6 +91,7 @@ function required<T>(operation: T | undefined): T {
 /** 每个业务客户端固定一个公开会话 ID。Cookie 由浏览器管理，旧客户端无法借用新身份。 */
 export function createCookieMemberAuthController(options: CookieMemberAuthOptions): MemberAuthController & {
 	adoptOnboarding(pending: {
+		sourceId?: string;
 		previousSessionId?: string;
 		state: string;
 		expires_at: string;
@@ -92,6 +100,7 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 	updatePassword(input: MemberPasswordUpdateRequest): Promise<void>;
 	restoreCookieSession(sessionId: string, confirm: (view: CookieMemberAuthView) => Promise<boolean>): Promise<void>;
 } {
+	let sourceId = options.sources?.current;
 	const fetchImpl = options.fetchImpl ?? globalThis.fetch;
 	const listeners = new Set<() => void>();
 	let snapshot: MemberAuthSnapshot = {
@@ -169,6 +178,11 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 				const scope = new AbortScope(signal);
 				try {
 					scope.check();
+					if (sourceId && String(url).includes("/auth/oidc/")) {
+						const headers = new Headers(init?.headers);
+						headers.set("X-Kit-Auth-Source", sourceId);
+						init = { ...init, headers };
+					}
 					const response = await scope.wait(fetchImpl(url, { ...init, credentials: "include", signal }), (late) =>
 						late.body?.cancel(),
 					);
@@ -548,6 +562,8 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 		});
 		try {
 			await restoreLogin();
+			if (snapshot.status === "signed-out" && !snapshot.error && options.sources?.automatic && !lifetime.signal.aborted)
+				await beginLogin(options.sources.automatic);
 		} catch (error) {
 			if (!lifetime.signal.aborted) {
 				forgetOidc();
@@ -689,6 +705,28 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 			);
 		}
 	}
+	function selectAdapter(id?: string) {
+		const source = id ? options.sources?.items.find((s) => s.id === id) : undefined;
+		if (id !== undefined && !source) throw new KitError("forbidden", "登录来源不可用");
+		sourceId = source?.id ?? options.sources?.current;
+		return source && options.sources ? options.sources.create(source) : options;
+	}
+	const beginLogin = (id?: string) =>
+		act(async () => {
+			if (logoutId || confidentialPending || candidate) throw new KitError("forbidden", "当前无法开始企业登录");
+			const adapter = selectAdapter(id);
+			if (adapter.confidentialOidc) {
+				const previousId = await readSessionId();
+				const { authorization_url, state } = await required(publicAuth.startOidc)(
+					{ redirect_uri: adapter.confidentialOidc.redirectUri },
+					lifetime.signal,
+				);
+				adapter.confidentialOidc.redirect(authorization_url, previousId, state);
+				return;
+			}
+			if (!adapter.oidc) throw new KitError("forbidden", "当前无法开始企业登录");
+			await adapter.oidc.login();
+		});
 	return {
 		mode: options.mode,
 		passwordLogin: options.passwordLogin,
@@ -712,27 +750,18 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 			return started;
 		},
 		login: (input) => act(() => login(input)),
-		loginWithOidc: () =>
-			act(async () => {
-				if (options.confidentialOidc && !logoutId && !confidentialPending) {
-					const previousId = await readSessionId();
-					const { authorization_url, state } = await required(publicAuth.startOidc)(
-						{ redirect_uri: options.confidentialOidc.redirectUri },
-						lifetime.signal,
-					);
-					options.confidentialOidc.redirect(authorization_url, previousId, state);
-					return;
-				}
-				if (logoutId || !options.oidc) throw new KitError("forbidden", "当前无法开始企业登录");
-				await options.oidc.login();
-			}),
+		loginSources: options.sources?.items,
+		loginWithSource: beginLogin,
+		loginWithOidc: () => beginLogin(),
 		completeOidcOnboarding: (input) =>
 			act(() =>
 				completeOnboarding(input).catch((error) => {
 					throw passwordError(error, input);
 				}),
 			),
-		async adoptOnboarding({ state, expires_at, profile, previousSessionId }) {
+		async adoptOnboarding({ state, expires_at, profile, previousSessionId, sourceId: adopted }) {
+			if (adopted !== undefined && !options.sources?.items.some((s) => s.id === adopted))
+				throw new KitError("forbidden", "登录来源不可用");
 			if (
 				busy ||
 				session ||
@@ -747,6 +776,7 @@ export function createCookieMemberAuthController(options: CookieMemberAuthOption
 				throw new KitError("conflict", "当前无法接收首次登录信息");
 			await act(async () => {
 				requireLogin = true;
+				sourceId = adopted ?? options.sources?.current;
 				beforeExchangeId = previousSessionId;
 				confidentialPending = { kind: "onboarding", state, expires_at, profile, previousSessionId };
 				showOnboarding(expires_at);

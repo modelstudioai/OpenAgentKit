@@ -23,33 +23,9 @@ export type DatabaseConfig =
 	| ({ driver: "mysql" } & DatabaseAddress)
 	| ({ driver: "postgres" } & DatabaseAddress);
 
-interface OidcGroups {
-	admin?: string;
-	user?: string;
-	adminRedirectUri?: string;
-}
+import type { OidcClient, OidcConfig, OidcGroups, RegisteredLogins } from "./login-types.ts";
 
-type OidcClient =
-	| { clientType: "public"; groups?: OidcGroups }
-	| {
-			clientType: "confidential";
-			clientSecret: string;
-			redirectUris: string[];
-			parEnabled: boolean;
-			groups?: OidcGroups;
-	  };
-
-export type OidcConfig = OidcClient & {
-	issuer: string;
-	clientId: string;
-	audience: string;
-	adminUsersUrl: string;
-	adminApiUrl: string;
-	legacyUnbindsReviewed: boolean;
-	/** 仅由旧部署记录恢复，不从升级后的分组配置推断。 */
-	legacyDualGroup?: boolean;
-};
-
+export type { OidcConfig } from "./login-types.ts";
 export interface ServerConfig {
 	port: number;
 	dataDir: string;
@@ -60,6 +36,7 @@ export interface ServerConfig {
 	readonly memberRegistration: boolean;
 	readonly adminPasswordLogin: boolean;
 	oidc?: OidcConfig;
+	loginSources?: RegisteredLogins;
 	corsOrigins: string[];
 	sessionCookie: { sameSite: "Lax" | "None"; name?: string };
 	gatewayMode: "auto" | "mock" | "sdk";

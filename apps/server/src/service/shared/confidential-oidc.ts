@@ -67,8 +67,11 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 		@Inject(AdminSessionService) private readonly adminSessions: AdminSessionService,
 	) {}
 
+	private get selected() {
+		return this.config.loginSources ? this.oidc.client : this.config.oidc;
+	}
 	onModuleInit() {
-		if (!this.config.oidc) return;
+		if (!this.selected && !this.config.loginSources?.providers.length) return;
 		this.cleanupTimer = setInterval(() => {
 			// 清理失败将在下次发起登录或下一次定时扫描时重试。请求路径始终校验 expires_at。
 			void this.pruneFlows().catch(() => {});
@@ -81,7 +84,7 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 	}
 
 	private client(purpose: LoginPurpose = "member") {
-		const oidc = this.config.oidc;
+		const oidc = this.selected;
 		if (oidc?.clientType !== "confidential") throw new KitError("forbidden", "当前部署未启用机密客户端登录");
 		if (purpose === "admin" && !oidc.groups?.adminRedirectUri)
 			throw new KitError("forbidden", "当前部署未启用管理员企业登录");
@@ -95,10 +98,16 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 	}
 
 	private key(origin: string, cookie: string | undefined, state: string, purpose: LoginPurpose = "member") {
-		const client = purpose === "member" ? this.config.oidc : this.client(purpose);
+		const client = purpose === "member" ? this.selected : this.client(purpose);
 		if (!client) throw expired();
 		if (!cookie || !tokenFormat.test(cookie) || !tokenFormat.test(state)) throw expired();
 		const parts = [client.issuer, client.clientId, client.audience, origin, cookie, state];
+		if (client.endpoints)
+			parts.push(
+				purpose,
+				this.config.loginSources?.providers.find((s) => s.client === client)?.id ?? "",
+				client.endpoints.authorization,
+			);
 		if (client.clientType === "public") parts.push("public");
 		if (purpose === "admin") parts.push(purpose, client.groups?.admin ?? "", client.groups!.adminRedirectUri!);
 		return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
@@ -139,7 +148,7 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 	}
 
 	async exchangePublic(origin: string, token: string, link?: AuthenticatedMemberSession) {
-		if (this.config.oidc?.clientType !== "public") throw expired();
+		if (this.selected?.clientType !== "public") throw expired();
 		const proof = await this.oidc.requireToken(token);
 		await this.oidc.pruneSessions();
 		const session = await this.oidc.exchangeVerified(proof, "cookie", link);
@@ -184,7 +193,7 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 				.update(this.verifier(seed, flowCookie, state))
 				.digest("base64url"),
 		});
-		const url = new URL(`${client.issuer}/protocol/openid-connect/auth`);
+		const url = new URL(client.endpoints?.authorization ?? `${client.issuer}/protocol/openid-connect/auth`);
 		url.search = client.parEnabled
 			? new URLSearchParams({
 					client_id: client.clientId,
@@ -271,7 +280,7 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 	private async tokenRequest(grant: Record<string, string>) {
 		const { issuer } = this.client();
 		const { response, data } = await this.requestWithClientCredentials(
-			`${issuer}/protocol/openid-connect/token`,
+			this.client().endpoints?.token ?? `${issuer}/protocol/openid-connect/token`,
 			new URLSearchParams(grant),
 		);
 		const payload = tokenResponse.safeParse(data).data;
@@ -312,7 +321,7 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 
 	completeAdmin(origin: string, cookie: string | undefined, input: OidcCallback) {
 		return this.exchange(origin, cookie, input, "admin", async (key, proof) => {
-			const authorization = await this.adminSessions.authorizeLogin(proof);
+			const authorization = await this.adminSessions.authorizeLogin(proof, this.selected);
 			return this.oidc.withAdminBinding(proof, async (binding) => {
 				await this.requireExchanging(key, Date.now());
 				const issued = await this.adminSessions.issue(authorization, binding);
@@ -426,7 +435,7 @@ export class ConfidentialOidcService implements OnModuleInit, OnModuleDestroy {
 		const flow = await this.db.read((manager) => manager.findOneBy(KitOidcLoginFlowsEntity, pending()));
 		if (
 			!flow?.proof_json ||
-			(this.config.oidc?.clientType === "public"
+			(this.selected?.clientType === "public"
 				? flow.redirect_uri !== origin
 				: !this.registered(origin, flow.redirect_uri))
 		)

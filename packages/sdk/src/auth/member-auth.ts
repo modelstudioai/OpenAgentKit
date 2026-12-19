@@ -3,6 +3,7 @@ import { abortableResponse } from "../internal/body.ts";
 import {
 	errorFromResponse,
 	KitError,
+	type LoginSource,
 	type MemberAuthView,
 	type MemberLoginRequest,
 	type MemberOidcOnboardingRequest,
@@ -703,6 +704,8 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 }
 
 export type MemberAuthController = ReturnType<typeof createMemberAuthController> & {
+	loginSources?: readonly LoginSource[];
+	loginWithSource?(id: string): Promise<void>;
 	register?(input: MemberRegistrationRequest): Promise<void>;
 	updatePassword?(input: MemberPasswordUpdateRequest): Promise<void>;
 };

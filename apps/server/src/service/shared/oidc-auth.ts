@@ -52,8 +52,18 @@ export class OidcAuthService {
 		@Inject(AuthSourceRegistry) private readonly sources: AuthSourceRegistry,
 	) {}
 
+	withSource<T>(role: KitAccountType, id: string | undefined, work: () => T) {
+		return this.sources.run(role, id, work);
+	}
+	get client() {
+		return this.provider?.config;
+	}
+	private sourceDetail() {
+		const id = this.config.loginSources?.providers.find((s) => s.client === this.client)?.id;
+		return id ? { source: id } : undefined;
+	}
 	private get provider() {
-		return this.sources.keycloak;
+		return this.sources.enterprise;
 	}
 
 	private configured() {
@@ -292,6 +302,7 @@ export class OidcAuthService {
 			subject: member.member_id,
 			action: created ? "members.oidc.provision" : "members.oidc.bind",
 			target: member.member_id,
+			detail: this.sourceDetail(),
 		});
 		const binding = await this.bySubject(proof.subjectKey, "member", true);
 		if (binding?.member_id !== member.member_id) throw bindingConflict();
@@ -379,7 +390,12 @@ export class OidcAuthService {
 				revoked_at: null,
 			};
 			if (!(await this.db.insertEntityIfAbsent(KitOidcMemberBindingsEntity, binding))) throw bindingConflict();
-			await this.audit.append({ subject: actor, action: "members.oidc.bind", target: memberId });
+			await this.audit.append({
+				subject: actor,
+				action: "members.oidc.bind",
+				target: memberId,
+				detail: this.sourceDetail(),
+			});
 			return this.bindingView(binding);
 		});
 	}
@@ -406,7 +422,7 @@ export class OidcAuthService {
 				subject: actor,
 				action: "members.oidc.unbind",
 				target: memberId,
-				detail: { revocation_retained: true },
+				detail: { revocation_retained: true, ...this.sourceDetail() },
 			});
 			return this.memberAuth.revokeBinding(memberId, { subjectKey: current.subject_key, boundAt: current.bound_at });
 		});

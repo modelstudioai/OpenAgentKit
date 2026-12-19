@@ -20,7 +20,8 @@ interface LoginProps {
 	error: LoginFailure;
 	onRegister?: Register;
 	onLogin?: (input: { username: string; password: string }) => Promise<void>;
-	onOidcLogin?: () => Promise<void>;
+	sources?: readonly { id: string; label: string }[];
+	onOidcLogin?: (id?: string) => Promise<void>;
 	locked?: boolean;
 	onExit?: () => void;
 }
@@ -174,26 +175,29 @@ function LoginHeading({
 	);
 }
 
-function OtherActions({ onOidcLogin, onExit, onLogin, pending, state }: LoginProps & { state: Credentials }) {
+function OtherActions({ sources, onOidcLogin, onExit, onLogin, pending, state }: LoginProps & { state: Credentials }) {
 	const { registering, canRegister, switchTo } = state;
 	const { t } = useTranslation("auth");
 	return (
 		<>
-			{!registering && onOidcLogin && (
-				<button
-					type="button"
-					aria-busy={pending}
-					className={
-						onLogin ? `${buttonClass} border border-[var(--kit-border)] text-[var(--kit-fg)]` : primaryButtonClass
-					}
-					onClick={() => {
-						switchTo("login");
-						void onOidcLogin().catch(() => undefined);
-					}}
-				>
-					{t("oidcSubmit")}
-				</button>
-			)}
+			{!registering &&
+				onOidcLogin &&
+				(sources ?? [undefined]).map((source) => (
+					<button
+						key={source?.id ?? "legacy"}
+						type="button"
+						aria-busy={pending}
+						className={
+							onLogin ? `${buttonClass} border border-[var(--kit-border)] text-[var(--kit-fg)]` : primaryButtonClass
+						}
+						onClick={() => {
+							switchTo("login");
+							void onOidcLogin(source?.id).catch(() => undefined);
+						}}
+					>
+						{source?.label ?? t("oidcSubmit")}
+					</button>
+				))}
 			{canRegister && (
 				<p className="text-center text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
 					{!registering && t("registration.prompt")}

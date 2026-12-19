@@ -27,8 +27,9 @@ import {
 	sessionActivityExpiresAt,
 } from "../../utils/identity-types.ts";
 import { KIT_CONFIG } from "../../utils/injection-tokens.ts";
+
 import { createRateLimiter } from "../../utils/rate-limit.ts";
-import { accountVersion, requireBinding } from "./account-policy.ts";
+import { accountVersion, requireBinding, sessionSource } from "./account-policy.ts";
 import { AuditService } from "./audit.ts";
 import { AuthSourceRegistry } from "./auth-sources.ts";
 import { MemberDirectoryService } from "./member-directory.ts";
@@ -89,8 +90,7 @@ export class MemberAuthService {
 		@Inject(AuthSourceRegistry) private readonly sources: AuthSourceRegistry,
 	) {}
 
-	private async withBinding(member: MemberView) {
-		const issuer = this.config.oidc?.issuer;
+	private async withBinding(member: MemberView, issuer = this.sources.enterprise?.config.issuer) {
 		const oidc_bound = await this.db.read((m) =>
 			m.existsBy(KitOidcMemberBindingsEntity, {
 				type: "member",
@@ -252,7 +252,9 @@ export class MemberAuthService {
 			session,
 			view: viewOf(
 				token,
-				await this.withBinding(member),
+				session.login_method === "oidc"
+					? { ...member, oidc_bound: true }
+					: await this.withBinding(member, this.config.oidc?.issuer),
 				session.expires_at,
 				access.transport === "cookie",
 				session.login_method!,
@@ -315,13 +317,15 @@ export class MemberAuthService {
 		await accountVersion(this.db, session.member_id, "member", Number(session.authorization_version));
 		if (session.login_method === "password") return;
 		if (session.login_method !== "oidc" || (access && !access.oidcIssuer)) throw unauthorized();
+		const client = await sessionSource(this.db, this.config, "member", session.oidc_subject_key);
+		if (!client || (!this.config.loginSources && access && access.oidcIssuer !== client.issuer)) throw unauthorized();
 		await requireBinding(
 			this.db,
 			"member",
 			session.member_id,
 			session.oidc_subject_key,
 			session.oidc_bound_at,
-			access?.oidcIssuer ? digest(access.oidcIssuer) : undefined,
+			digest(client.issuer),
 		);
 	}
 

@@ -1,6 +1,8 @@
 /** 仅在独立的登录窗口内建立授权跳转链。站点和企业身份源均来自已校验的入口。 */
 export interface EnterpriseLogin {
 	issuer: string;
+	id?: string;
+	authorizationEndpoint?: string;
 	clientId: string;
 	clientType?: "public" | "confidential";
 }
@@ -17,6 +19,20 @@ function secure(url: URL, dev: boolean) {
 	return url.protocol === "https:" || (dev && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname));
 }
 
+function extension(input: object, issuer: URL, dev: boolean) {
+	const id = "id" in input ? input.id : undefined;
+	if (id !== undefined && (typeof id !== "string" || !/^[a-z][a-z0-9_-]{0,47}$/.test(id)))
+		throw new Error("登录标识无效");
+	const endpoint = "authorizationEndpoint" in input ? input.authorizationEndpoint : undefined;
+	if (endpoint === undefined) {
+		if (!/\/realms\/[\w.-]+$/.test(issuer.pathname)) throw new Error("无效的登录地址");
+		return { id };
+	}
+	const url = typeof endpoint === "string" ? webUrl(endpoint) : undefined;
+	if (!id || !url || url.origin !== issuer.origin || !secure(url, dev) || url.search || url.hash)
+		throw new Error("无效的扩展地址");
+	return { id, authorizationEndpoint: url.href };
+}
 export function parseEnterprise(input: unknown, dev: boolean): EnterpriseLogin | undefined {
 	if (input == null) return;
 	if (
@@ -32,15 +48,9 @@ export function parseEnterprise(input: unknown, dev: boolean): EnterpriseLogin |
 		const clientType = "clientType" in input ? input.clientType : undefined;
 		if (clientType !== undefined && clientType !== "public" && clientType !== "confidential")
 			throw new Error("无效的客户端类型");
-		if (
-			url &&
-			url.href === input.issuer &&
-			secure(url, dev) &&
-			!url.hash &&
-			!url.search &&
-			/\/realms\/[\w.-]+$/.test(url.pathname)
-		)
+		if (url && url.href === input.issuer && secure(url, dev) && !url.hash && !url.search)
 			return {
+				...extension(input, url, dev),
 				issuer: url.href,
 				clientId: input.clientId,
 				...(clientType ? { clientType } : {}),
@@ -127,7 +137,9 @@ function validCallback(url: URL, state: string | null, issuer: string) {
 
 export function loginPolicy(site: string, oidc: EnterpriseLogin | undefined, dev: boolean) {
 	const origin = new URL(site).origin;
-	const endpoint = oidc ? new URL(oidc.issuer + "/protocol/openid-connect/auth") : undefined;
+	const endpoint = oidc
+		? new URL(oidc.authorizationEndpoint ?? oidc.issuer + "/protocol/openid-connect/auth")
+		: undefined;
 	let active: { state: string | null; issuer: string } | undefined;
 	let bound: string | undefined;
 	let completed = false;
@@ -152,7 +164,7 @@ export function loginPolicy(site: string, oidc: EnterpriseLogin | undefined, dev
 	function begin(url: URL) {
 		if (!oidc || url.origin !== endpoint?.origin || url.pathname !== endpoint.pathname) return false;
 		const request = checkedAuthorization(url, origin, oidc, bound);
-		if (!request) return false;
+		if (!request || (oidc.id && !bound)) return false;
 		active = { issuer: request.issuer, state: bound ?? request.state };
 		return true;
 	}

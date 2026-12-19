@@ -4,19 +4,10 @@ import { KitError, OidcSubjectSchema } from "@openagentkit/sdk/protocol";
 import { createRemoteJWKSet, errors, jwtVerify } from "jose";
 import { z } from "zod";
 import type { OidcConfig } from "../../config.ts";
+import type { VerifiedToken } from "../../login-types.ts";
 import { oidcSubjectKey } from "../../utils/identity-types.ts";
 
-export interface VerifiedToken {
-	sessionId?: string;
-	subject: string;
-	subjectKey: string;
-	tokenKey: string;
-	issuedAt: number;
-	expiresAt: string;
-	profile: { preferredUsername?: string; displayName?: string; email?: string };
-	groups?: string[];
-	ungrouped?: true;
-}
+export type { VerifiedToken } from "../../login-types.ts";
 
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 const invalidIdToken = () =>
@@ -50,14 +41,17 @@ function isInvalidToken(error: unknown): boolean {
 	);
 }
 
-export class KeycloakProvider {
+export class OidcProvider {
 	readonly issuerKey: string;
 	private readonly jwks: ReturnType<typeof createRemoteJWKSet>;
 	constructor(readonly config: OidcConfig) {
 		this.issuerKey = digest(config.issuer);
-		this.jwks = createRemoteJWKSet(new URL(`${config.issuer}/protocol/openid-connect/certs`), {
-			timeoutDuration: 3000,
-		});
+		this.jwks = createRemoteJWKSet(
+			new URL(config.endpoints?.jwks ?? `${config.issuer}/protocol/openid-connect/certs`),
+			{
+				timeoutDuration: 3000,
+			},
+		);
 	}
 	keyOf(value: string) {
 		return oidcSubjectKey(this.config.issuer, value);
@@ -119,7 +113,8 @@ export class KeycloakProvider {
 	async readUserInfo(accessToken: string, subject: string): Promise<VerifiedToken["profile"] | undefined> {
 		const { config } = this;
 		try {
-			const response = await fetch(`${config.issuer}/protocol/openid-connect/userinfo`, {
+			if (config.endpoints && !config.endpoints.userInfo) return;
+			const response = await fetch(config.endpoints?.userInfo ?? `${config.issuer}/protocol/openid-connect/userinfo`, {
 				headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" },
 				redirect: "error",
 				signal: AbortSignal.timeout(3000),
@@ -162,3 +157,4 @@ export class KeycloakProvider {
 		return profile;
 	}
 }
+export class KeycloakProvider extends OidcProvider {}

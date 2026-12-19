@@ -244,7 +244,7 @@ ipcMain.handle("kit:login", async (event, config, sessionId) => {
 		);
 		request.signal.throwIfAborted();
 		trusted(event, main);
-		const handoff = new LoginHandoff(randomUUID(), linkId(sessionId));
+		const handoff = new LoginHandoff(randomUUID(), linkId(sessionId), provider.id);
 		const { win, contents, policy } = createWindow("login", handoff, provider);
 		current = {
 			win,

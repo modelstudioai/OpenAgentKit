@@ -65,6 +65,7 @@ export function MemberAuthGate({
 			</div>
 		);
 	}
+	const linkSources = controller.loginSources;
 	function renderWorkspace(session: Workspace, onLogout: () => Promise<void>, key?: number) {
 		if (!session.client || !session.chatProvider) return <ErrorState message={t("missingProvider")} />;
 		const member = session.member;
@@ -81,10 +82,11 @@ export function MemberAuthGate({
 						error={notice}
 						onComplete={controller.completeOidcOnboarding}
 						onUpdate={controller.updatePassword}
+						linkSources={linkSources}
 						onLink={
 							link
-								? async () => {
-										await linkEnterpriseAccount(controller);
+								? async (sourceId) => {
+										await linkEnterpriseAccount(controller, sourceId);
 									}
 								: undefined
 						}
@@ -135,7 +137,15 @@ export function MemberAuthGate({
 			error={loginError}
 			onRegister={controller.register}
 			onLogin={controller.passwordLogin ? actions.login : undefined}
-			onOidcLogin={controller.mode === "oidc" ? actions.loginWithOidc : undefined}
+			sources={controller.loginSources}
+			onOidcLogin={
+				controller.mode === "oidc"
+					? (id) =>
+							actions.loginWithOidc(
+								id && controller.loginWithSource ? () => controller.loginWithSource!(id) : undefined,
+							)
+					: undefined
+			}
 		/>
 	);
 }

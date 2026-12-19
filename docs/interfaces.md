@@ -52,6 +52,22 @@
 | `auth.login` | `POST /api/kit/auth/login` | 提交 `{username,password}` 和 `X-Kit-Session: cookie`，服务端设置 HttpOnly Cookie 并返回成员身份、有效期和公开的 `session_id`。仅本地密码成员可登录，错误凭据返回 401，登录限流返回 429。禁止缓存 | ✅ |
 | `auth.logout` | `POST /api/kit/auth/logout` | 撤销请求携带的令牌在 Kit 的访问权并关闭对应 SSE，幂等 204。已过期令牌也可退出。Keycloak 会话继续有效 | ✅ |
 
+## 登录提供方注册
+
+原有 `createApp(config)` 仍只装配密码和按原环境启用的单个 Keycloak。扩展由可信宿主在装配时显式传入，默认启动命令不扫描插件目录。示例中 `provider` 是宿主实现的独立实例。
+
+```ts
+const app = await createApp(config, [
+  { id: "partner", label: "合作方登录", roles: ["member", "admin"], provider },
+]);
+```
+
+实现 `EnterpriseProvider` 或继承 `OidcProvider`，每个模块使用自己的构造器和唯一 issuer。协议为机密 OIDC 授权码、PKCE S256、fragment、客户端 Basic 换码，授权、换码和 JWKS 端点与 issuer 同源。扩展的用户资料端点可省略。内置验签器要求 RS256、访问令牌的 typ=Bearer、azp、aud、sub、iat、exp、jti，以及 ID Token 的 nonce、sub 和客户端受众。自定义验签器承担相同校验责任。密钥只在服务端提供。扩展不支持 PAR，内置 Keycloak 的 Public、Confidential 和 PAR 保持原行为。管理员须独立登记回调和组，历史双组部署禁止加挂管理扩展。无动态停用或多 Keycloak 配置。
+
+仅注册扩展时，公开配置 `login.member` 和 `login.admin` 可带 `sources`、`legacy` 和 `automatic`。每项包括标识、显示名、issuer、clientId 和客户端类型，管理项另有 redirectUri，扩展另有 authorizationEndpoint。原入口优先作为兼容项，无原入口时使用本端首个注册项。可选 `automatic: ["member"]` 或 `["admin"]` 指定恢复失败后一次自动发起，默认手动。请先更新服务端，再更新 SDK、网页与桌面壳，确认旧客户端继续使用原入口后才注册扩展。旧 Console 仍取员工客户端，只在旧入口共用客户端时兼容。
+
+登录、回调、取消、首次入驻和管理员维护员工绑定的请求用 `X-Kit-Auth-Source` 指定入口，省略沿用兼容项。事务绑定入口、签发方、客户端、回调、来源、state 与临时 Cookie。错误来源不得换码。049 中仍用 password 或 oidc，恢复时按角色和原绑定的 issuer 摘要匹配注册项并校验绑定时间、账号状态及权限版本。退出使用原会话标识与 Cookie，不凭来源头改变身份。不得按邮箱合并。
+
 ## 成员认证
 
 | op | 方法与路径 | 说明 | 状态 |

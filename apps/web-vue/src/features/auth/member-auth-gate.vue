@@ -52,8 +52,12 @@ async function closeSecurity() {
 	dismissed.value = loginError.value;
 	security.value = false;
 }
-async function link() {
-	await linkEnterpriseAccount(props.controller);
+async function link(sourceId?: string) {
+	await linkEnterpriseAccount(props.controller, sourceId);
+}
+function beginLogin(id?: string) {
+	const login = props.controller.loginWithSource;
+	return actions.value.loginWithOidc(id && login ? () => login(id) : undefined);
 }
 </script>
 
@@ -78,6 +82,7 @@ async function link() {
 					:error="loginError !== dismissed ? loginError : null"
 					:on-complete="controller.completeOidcOnboarding"
 					:on-update="controller.updatePassword"
+					:link-sources="controller.loginSources"
 					:on-link="canLink ? link : undefined"
 					:on-logout="closeSecurity"
 				/>
@@ -106,7 +111,8 @@ async function link() {
 			:invalid-credentials="snapshot.errorDetail instanceof InvalidMemberCredentials"
 			:on-register="controller.register"
 			:on-login="controller.passwordLogin ? actions.login : undefined"
-			:on-oidc-login="controller.mode === 'oidc' ? actions.loginWithOidc : undefined"
+			:sources="controller.loginSources"
+			:on-oidc-login="controller.mode === 'oidc' ? beginLogin : undefined"
 		/>
 	</template>
 </template>

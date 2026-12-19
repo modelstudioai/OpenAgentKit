@@ -30,7 +30,9 @@ function onboarding(value: unknown) {
 	};
 }
 
-type Result = Receipt | { transaction: string; onboarding: ReturnType<typeof onboarding> } | null;
+type Result =
+	| ((Receipt | { transaction: string; onboarding: ReturnType<typeof onboarding> }) & { sourceId?: string })
+	| null;
 export function identity(input: unknown): Identity {
 	if (
 		typeof input !== "object" ||
@@ -59,16 +61,25 @@ export class LoginHandoff {
 	constructor(
 		readonly transaction: string,
 		readonly linkSessionId?: string,
+		readonly sourceId?: string,
 	) {}
 	transfer(input: unknown) {
 		if (this.closed || this.expected || this.linkSessionId) throw new Error("不能移交首次登录");
-		this.resolve({ transaction: this.transaction, onboarding: onboarding(input) });
+		this.resolve({
+			transaction: this.transaction,
+			...(this.sourceId ? { sourceId: this.sourceId } : {}),
+			onboarding: onboarding(input),
+		});
 		this.closed = true;
 	}
 	offer(input: unknown) {
 		if (this.closed || this.expected) throw new Error("登录结果已失效");
 		this.expected = identity(input);
-		this.resolve({ transaction: this.transaction, ...this.expected });
+		this.resolve({
+			transaction: this.transaction,
+			...(this.sourceId ? { sourceId: this.sourceId } : {}),
+			...this.expected,
+		});
 	}
 	confirm(transaction: unknown, input: unknown) {
 		if (this.closed || transaction !== this.transaction || !this.expected) return false;

@@ -81,6 +81,8 @@ export interface paths {
                                     oidc: {
                                         /** Format: uri */
                                         issuer: string;
+                                        /** Format: uri */
+                                        authorizationEndpoint?: string;
                                         clientId: string;
                                         /** @enum {string} */
                                         clientType?: "public" | "confidential";
@@ -98,11 +100,41 @@ export interface paths {
                                     member: {
                                         passwordLogin: boolean;
                                         oidcLogin: boolean;
+                                        sources?: {
+                                            /** Format: uri */
+                                            issuer: string;
+                                            /** Format: uri */
+                                            authorizationEndpoint?: string;
+                                            clientId: string;
+                                            /** @enum {string} */
+                                            clientType?: "public" | "confidential";
+                                            id: string;
+                                            label: string;
+                                            /** Format: uri */
+                                            redirectUri?: string;
+                                        }[];
+                                        automatic?: string;
+                                        legacy?: string;
                                         registration?: boolean;
                                     };
                                     admin: {
                                         passwordLogin: boolean;
                                         oidcLogin: boolean;
+                                        sources?: {
+                                            /** Format: uri */
+                                            issuer: string;
+                                            /** Format: uri */
+                                            authorizationEndpoint?: string;
+                                            clientId: string;
+                                            /** @enum {string} */
+                                            clientType?: "public" | "confidential";
+                                            id: string;
+                                            label: string;
+                                            /** Format: uri */
+                                            redirectUri?: string;
+                                        }[];
+                                        automatic?: string;
+                                        legacy?: string;
                                     };
                                 };
                                 capabilities: {
@@ -10923,7 +10955,9 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "x-kit-auth-source"?: string;
+                };
                 path: {
                     memberId: string;
                 };
@@ -11029,7 +11063,9 @@ export interface paths {
         put: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "x-kit-auth-source"?: string;
+                };
                 path: {
                     memberId: string;
                 };
@@ -11142,7 +11178,9 @@ export interface paths {
         delete: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "x-kit-auth-source"?: string;
+                };
                 path: {
                     memberId: string;
                 };
@@ -21975,6 +22013,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -22236,6 +22275,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -22550,6 +22590,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -22645,6 +22686,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -22828,6 +22870,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -23468,6 +23511,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -23596,6 +23640,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -23732,6 +23777,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -24848,6 +24894,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                     authorization: string;
                 };
                 path?: never;

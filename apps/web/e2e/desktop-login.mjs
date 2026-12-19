@@ -34,14 +34,17 @@ const realm = createServer((req, res) =>
 		res.end();
 	}),
 );
+const extension = process.argv[2] === "extension";
+const automatic = extension && process.argv.includes("--automatic");
+const loginName = extension ? "Example Login" : /企业登录|Enterprise SSO/;
 const mfa = createServer((req, res) => {
 	const target = new URL(req.url, base).searchParams.get("return");
-	if (!target?.startsWith(base + "/#")) return res.end();
+	if (!target?.startsWith(base + "/#") && !target?.startsWith(base + "/admin/#")) return res.end();
 	res.setHeader("Content-Type", "text/html");
 	res.end(`<a href="${target}">Confirm</a>`);
 });
 const challenge = `http://127.0.0.1:${await listen(mfa)}/`;
-const issuer = `http://127.0.0.1:${await listen(realm)}/realms/demo`;
+const issuer = `http://127.0.0.1:${await listen(realm)}${extension ? "/identity" : "/realms/demo"}`;
 const path = issuer + "/protocol/openid-connect";
 const secret = randomUUID();
 async function respond(req, res) {
@@ -68,27 +71,35 @@ async function respond(req, res) {
 		const id = url.searchParams.get("client_id");
 		const params = par ? pushed.get(url.searchParams.get("request_uri")) : url.searchParams;
 		assert.equal(params.get("client_id"), id);
-		assert.equal(params.get("redirect_uri"), base + "/");
+		assert.ok([base + "/", base + "/admin/"].includes(params.get("redirect_uri")));
 		assert.equal(params.get("code_challenge_method"), "S256");
 		assert.ok(params.get("nonce"));
 		const code = randomUUID();
 		codes.set(code, params);
 		starts.push(id);
-		const callback = base + "/#" + new URLSearchParams({ state: params.get("state"), code, iss: issuer });
+		const callback =
+			params.get("redirect_uri") + "#" + new URLSearchParams({ state: params.get("state"), code, iss: issuer });
 		res.setHeader("Content-Type", "text/html");
 		return res.end(`<a href="${challenge}?return=${encodeURIComponent(callback)}">Continue</a>`);
 	}
 	if (url.pathname.endsWith("/token")) {
 		const params = codes.get(body.get("code"));
 		codes.delete(body.get("code"));
-		assert.equal(body.get("redirect_uri"), base + "/");
+		assert.equal(body.get("redirect_uri"), params.get("redirect_uri"));
 		assert.equal(
 			createHash("sha256").update(body.get("code_verifier")).digest("base64url"),
 			params.get("code_challenge"),
 		);
 		const id = params.get("client_id");
 		const sign = (aud, typ) =>
-			new SignJWT({ nonce: params.get("nonce"), azp: id, typ, preferred_username: "fixture", sid: "fixture" })
+			new SignJWT({
+				groups: ["/staff", "/owners"],
+				nonce: params.get("nonce"),
+				azp: id,
+				typ,
+				preferred_username: "fixture",
+				sid: "fixture",
+			})
 				.setIssuer(issuer)
 				.setSubject("one")
 				.setIssuedAt()
@@ -110,31 +121,36 @@ const dir = await mkdtemp(join(tmpdir(), "desktop-login-"));
 const par = process.argv[2] === "par";
 const provider = { issuer, clientId: "desktop" };
 reservation.close();
-const server = spawn(process.execPath, ["apps/server/dist/bin.js"], {
-	cwd: root,
-	env: {
-		PATH: process.env.PATH,
-		HOME: dir,
-		KIT_ENV_FILE: "off",
-		KIT_GATEWAY: "mock",
-		KIT_AGENT_ACCESS_MODE: "prepare",
-		KIT_DATA_DIR: join(dir, "store"),
-		KIT_WEB_ROOT: join(root, "apps/web/dist"),
-		PORT: String(port),
-		KIT_OIDC_ISSUER: issuer,
-		KIT_OIDC_CLIENT_ID: provider.clientId,
-		KIT_OIDC_AUDIENCE: "server",
-		...(par
-			? {
-					KIT_OIDC_CLIENT_TYPE: "confidential",
-					KIT_OIDC_CLIENT_SECRET: secret,
-					KIT_OIDC_PAR_ENABLED: "true",
-					KIT_OIDC_REDIRECT_URIS: base + "/",
-				}
-			: {}),
-		KIT_MACHINE_TOKENS: "fixture:" + randomUUID(),
+const server = spawn(
+	process.execPath,
+	extension ? ["--import", "tsx", "tests/fixtures/extension-login.ts"] : ["apps/server/dist/bin.js"],
+	{
+		cwd: extension ? join(root, "apps/server") : root,
+		env: {
+			PATH: process.env.PATH,
+			HOME: dir,
+			KIT_ENV_FILE: "off",
+			KIT_GATEWAY: "mock",
+			KIT_AGENT_ACCESS_MODE: "prepare",
+			KIT_DATA_DIR: join(dir, "store"),
+			KIT_WEB_ROOT: join(root, "apps/web/dist"),
+			PORT: String(port),
+			KIT_OIDC_ISSUER: extension ? new URL("/realms/builtin", issuer).href : issuer,
+			...(extension ? { TEST_ISSUER: issuer, TEST_SECRET: secret, TEST_AUTOMATIC: String(automatic) } : {}),
+			KIT_OIDC_CLIENT_ID: provider.clientId,
+			KIT_OIDC_AUDIENCE: "server",
+			...(par
+				? {
+						KIT_OIDC_CLIENT_TYPE: "confidential",
+						KIT_OIDC_CLIENT_SECRET: secret,
+						KIT_OIDC_PAR_ENABLED: "true",
+						KIT_OIDC_REDIRECT_URIS: base + "/",
+					}
+				: {}),
+			KIT_MACHINE_TOKENS: "fixture:" + randomUUID(),
+		},
 	},
-});
+);
 let app;
 try {
 	await expect
@@ -161,7 +177,7 @@ try {
 		});
 	app = await launch();
 	let main = await app.firstWindow();
-	const enterprise = () => main.getByRole("button", { name: /企业登录|Enterprise SSO/ });
+	const enterprise = () => main.getByRole("button", { name: loginName });
 	async function authView() {
 		const find = () =>
 			app
@@ -174,7 +190,7 @@ try {
 		assert.equal(new URL(main.url()).origin, base);
 		return page;
 	}
-	await enterprise().click();
+	if (!automatic) await enterprise().click();
 	await authView();
 	assert.deepEqual(starts, ["desktop"]);
 	assert.equal(
@@ -246,17 +262,37 @@ try {
 	if (process.argv.includes("--browser")) {
 		const browser = await chromium.launch({ channel: "chrome", headless: true });
 		try {
-			const page = await browser.newPage();
-			await page.goto(base);
-			await page.getByRole("button", { name: /企业登录|Enterprise SSO/ }).click();
-			await page.getByText("Continue").click();
-			await page.getByText("Confirm").click();
-			await expect(page.getByTestId("sidebar-user-trigger")).toBeVisible({ timeout: 12000 });
+			for (const target of extension ? ["web", "web-vue", "console"] : ["web"]) {
+				const page = await browser.newPage();
+				if (target !== "web")
+					await page.route(base + "/**", (route) => {
+						const path = new URL(route.request().url()).pathname;
+						if (path.startsWith("/api/")) return route.continue();
+						return route.fulfill({
+							path: join(root, "apps", target, "dist", path === "/" || path === "/admin/" ? "index.html" : path),
+						});
+					});
+				page.setDefaultTimeout(12000);
+				await page.goto(base);
+				if (!automatic || target === "console") await page.getByRole("button", { name: loginName }).click();
+				await page.getByText("Continue").click();
+				const restored = page.waitForResponse(
+					(r) =>
+						r.url().endsWith(target === "console" ? "/api/admin/identity" : "/api/kit/auth/me") && r.status() === 200,
+				);
+				await page.getByText("Confirm").click();
+				await restored;
+				if (target === "web") await expect(page.getByTestId("sidebar-user-trigger")).toBeVisible({ timeout: 12000 });
+				process.stdout.write(`通过 ${target} 登录及回读\n`);
+				await page.close();
+			}
 		} finally {
 			await browser.close();
 		}
 	}
-	process.stdout.write(`通过 单客户端登录、MFA、取消重试、首次入驻与退出 ${par ? "PAR" : "Public"}\n`);
+	process.stdout.write(
+		`通过 登录、MFA、取消重试、首次入驻与退出 ${extension ? "Extension" : par ? "PAR" : "Public"}\n`,
+	);
 } finally {
 	await app?.close();
 	server.kill();

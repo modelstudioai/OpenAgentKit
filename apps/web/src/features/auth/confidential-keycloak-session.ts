@@ -106,7 +106,7 @@ export function createConfidentialKeycloakSession(
 		restore,
 		redirect(authorizationUrl, previousSessionId, startState) {
 			const url = new URL(authorizationUrl);
-			const endpoint = new URL(`${config.issuer}/protocol/openid-connect/auth`);
+			const endpoint = new URL(config.authorizationEndpoint ?? `${config.issuer}/protocol/openid-connect/auth`);
 			const urlState = url.searchParams.get("state");
 			const state = startState ?? urlState;
 			const parametersMatch = url.searchParams.has("request_uri")
