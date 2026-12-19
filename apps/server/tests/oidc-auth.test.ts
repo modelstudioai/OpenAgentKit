@@ -168,6 +168,22 @@ async function readUntil(reader: ReadableStreamDefaultReader<Uint8Array>, expect
 }
 
 describe("Keycloak 员工 OIDC", () => {
+	it("同 issuer 更换客户端保留原绑定，拒绝旧客户端和相同邮箱的其他主体", async () => {
+		const { open, accessToken } = await fixture();
+		const first = await open();
+		const id = await createPasswordMember(first, "client-change");
+		expect((await bind(first, id, "original")).status).toBe(200);
+		const claims = { email: "same@example.test", email_verified: true };
+		vi.setSystemTime(Date.now() + 2000);
+		await kitToken(first, await accessToken("original", claims));
+		const next = await open({ KIT_OIDC_CLIENT_ID: "new-web" });
+		expect((await exchange(next, await accessToken("original", claims))).status).toBe(401);
+		const current = { ...claims, azp: "new-web" };
+		expect((await exchange(next, await accessToken("different", current))).status).toBe(403);
+		const response = await exchange(next, await accessToken("original", current));
+		expect(response.status).toBe(200);
+		expect(await responseData<CookieMemberAuthView>(response)).toMatchObject({ member: { member_id: id } });
+	});
 	const browser = { ...headers(), "x-kit-session": "cookie", origin: "http://localhost:5173" };
 	function post(app: TestApp, path: string, input: object, extra: Record<string, string> = {}) {
 		return app.request(`/api/kit/auth/${path}`, {
