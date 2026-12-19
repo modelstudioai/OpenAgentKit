@@ -239,6 +239,10 @@
                                       "type": "string",
                                       "format": "uri"
                                     },
+                                    "authorizationEndpoint": {
+                                      "type": "string",
+                                      "format": "uri"
+                                    },
                                     "clientId": {
                                       "type": "string",
                                       "minLength": 1
@@ -300,6 +304,61 @@
                                 "oidcLogin": {
                                   "type": "boolean"
                                 },
+                                "sources": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "issuer": {
+                                        "type": "string",
+                                        "format": "uri"
+                                      },
+                                      "authorizationEndpoint": {
+                                        "type": "string",
+                                        "format": "uri"
+                                      },
+                                      "clientId": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "clientType": {
+                                        "type": "string",
+                                        "enum": [
+                                          "public",
+                                          "confidential"
+                                        ]
+                                      },
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 64
+                                      },
+                                      "redirectUri": {
+                                        "type": "string",
+                                        "format": "uri"
+                                      }
+                                    },
+                                    "required": [
+                                      "issuer",
+                                      "clientId",
+                                      "id",
+                                      "label"
+                                    ]
+                                  },
+                                  "maxItems": 16
+                                },
+                                "automatic": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+                                },
+                                "legacy": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+                                },
                                 "registration": {
                                   "type": "boolean"
                                 }
@@ -317,6 +376,61 @@
                                 },
                                 "oidcLogin": {
                                   "type": "boolean"
+                                },
+                                "sources": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "issuer": {
+                                        "type": "string",
+                                        "format": "uri"
+                                      },
+                                      "authorizationEndpoint": {
+                                        "type": "string",
+                                        "format": "uri"
+                                      },
+                                      "clientId": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "clientType": {
+                                        "type": "string",
+                                        "enum": [
+                                          "public",
+                                          "confidential"
+                                        ]
+                                      },
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 64
+                                      },
+                                      "redirectUri": {
+                                        "type": "string",
+                                        "format": "uri"
+                                      }
+                                    },
+                                    "required": [
+                                      "issuer",
+                                      "clientId",
+                                      "id",
+                                      "label"
+                                    ]
+                                  },
+                                  "maxItems": 16
+                                },
+                                "automatic": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+                                },
+                                "legacy": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9_-]{0,47}$"
                                 }
                               },
                               "required": [
@@ -9752,6 +9866,24 @@
                             "oidc_bound": {
                               "type": "boolean"
                             },
+                            "oidc_sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label"
+                                ]
+                              }
+                            },
                             "status": {
                               "type": "string",
                               "enum": [
@@ -10121,6 +10253,24 @@
                             },
                             "oidc_bound": {
                               "type": "boolean"
+                            },
+                            "oidc_sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label"
+                                ]
+                              }
                             },
                             "status": {
                               "type": "string",
@@ -21022,8 +21172,25 @@
                             "type": "boolean"
                           },
                           "oidc_bound": {
-                            "type": "boolean",
-                            "description": "是否已绑定当前 Keycloak Realm，未配置 Realm 时省略"
+                            "type": "boolean"
+                          },
+                          "oidc_sources": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "label"
+                              ]
+                            }
                           },
                           "status": {
                             "type": "string",
@@ -21585,6 +21752,24 @@
                             "oidc_bound": {
                               "type": "boolean"
                             },
+                            "oidc_sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label"
+                                ]
+                              }
+                            },
                             "status": {
                               "type": "string",
                               "enum": [
@@ -22053,6 +22238,24 @@
                         },
                         "oidc_bound": {
                           "type": "boolean"
+                        },
+                        "oidc_sources": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "label"
+                            ]
+                          }
                         },
                         "status": {
                           "type": "string",
@@ -23034,6 +23237,14 @@
             "required": true,
             "name": "memberId",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-auth-source",
+            "in": "header"
           }
         ],
         "responses": {
@@ -23266,6 +23477,14 @@
             "required": true,
             "name": "memberId",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-auth-source",
+            "in": "header"
           }
         ],
         "requestBody": {
@@ -23517,6 +23736,14 @@
             "required": true,
             "name": "memberId",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-auth-source",
+            "in": "header"
           }
         ],
         "responses": {
@@ -25757,6 +25984,24 @@
                           },
                           "oidc_bound": {
                             "type": "boolean"
+                          },
+                          "oidc_sources": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "label"
+                              ]
+                            }
                           },
                           "status": {
                             "type": "string",
@@ -48263,6 +48508,14 @@
             "required": true,
             "name": "x-kit-session",
             "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-auth-source",
+            "in": "header"
           }
         ],
         "requestBody": {
@@ -48696,6 +48949,24 @@
                                 "oidc_bound": {
                                   "type": "boolean"
                                 },
+                                "oidc_sources": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label"
+                                    ]
+                                  }
+                                },
                                 "status": {
                                   "type": "string",
                                   "enum": [
@@ -48971,6 +49242,24 @@
                                 "oidc_bound": {
                                   "type": "boolean"
                                 },
+                                "oidc_sources": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label"
+                                    ]
+                                  }
+                                },
                                 "status": {
                                   "type": "string",
                                   "enum": [
@@ -49094,6 +49383,14 @@
             },
             "required": true,
             "name": "x-kit-session",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-auth-source",
             "in": "header"
           }
         ],
@@ -49360,6 +49657,24 @@
                             },
                             "oidc_bound": {
                               "type": "boolean"
+                            },
+                            "oidc_sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label"
+                                ]
+                              }
                             },
                             "status": {
                               "type": "string",
@@ -49741,6 +50056,24 @@
                             "oidc_bound": {
                               "type": "boolean"
                             },
+                            "oidc_sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label"
+                                ]
+                              }
+                            },
                             "status": {
                               "type": "string",
                               "enum": [
@@ -49851,6 +50184,14 @@
             },
             "required": true,
             "name": "x-kit-session",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-auth-source",
             "in": "header"
           }
         ],
@@ -49976,6 +50317,14 @@
             },
             "required": true,
             "name": "x-kit-session",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-auth-source",
             "in": "header"
           }
         ],
@@ -50274,6 +50623,24 @@
                                     "oidc_bound": {
                                       "type": "boolean"
                                     },
+                                    "oidc_sources": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "id": {
+                                            "type": "string"
+                                          },
+                                          "label": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "id",
+                                          "label"
+                                        ]
+                                      }
+                                    },
                                     "status": {
                                       "type": "string",
                                       "enum": [
@@ -50445,6 +50812,14 @@
             },
             "required": true,
             "name": "x-kit-session",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-auth-source",
             "in": "header"
           }
         ],
@@ -52293,6 +52668,14 @@
             "required": true,
             "name": "x-kit-session",
             "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-auth-source",
+            "in": "header"
           }
         ],
         "requestBody": {
@@ -52544,6 +52927,14 @@
             },
             "required": true,
             "name": "x-kit-session",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-auth-source",
             "in": "header"
           }
         ],
@@ -52829,6 +53220,14 @@
             },
             "required": true,
             "name": "x-kit-session",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-auth-source",
             "in": "header"
           }
         ],
@@ -55236,6 +55635,14 @@
             "schema": {
               "type": "string"
             },
+            "required": false,
+            "name": "x-kit-auth-source",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
             "required": true,
             "name": "authorization",
             "in": "header"
@@ -55826,6 +56233,24 @@
                             },
                             "oidc_bound": {
                               "type": "boolean"
+                            },
+                            "oidc_sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label"
+                                ]
+                              }
                             },
                             "status": {
                               "type": "string",

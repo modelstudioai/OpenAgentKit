@@ -87,7 +87,9 @@ const postExchangeRoute = defineRoute({
 	method: "post",
 	path: "/api/admin/auth/oidc/exchange",
 	tags: ["admin"],
-	request: { headers: cookieHeaders.extend({ authorization: z.string() }) },
+	request: {
+		headers: cookieHeaders.extend({ "x-kit-auth-source": z.string().optional() }).extend({ authorization: z.string() }),
+	},
 	responses: loginResponses,
 });
 
@@ -97,7 +99,7 @@ const postOidcStartRoute = defineRoute({
 	path: "/api/admin/auth/oidc/start",
 	tags: ["admin"],
 	request: {
-		headers: cookieHeaders,
+		headers: cookieHeaders.extend({ "x-kit-auth-source": z.string().optional() }),
 		body: { required: true, content: { "application/json": { schema: OidcStartRequestSchema } } },
 	},
 	responses: {
@@ -115,7 +117,7 @@ const postOidcCompleteRoute = defineRoute({
 	path: "/api/admin/auth/oidc/complete",
 	tags: ["admin"],
 	request: {
-		headers: cookieHeaders,
+		headers: cookieHeaders.extend({ "x-kit-auth-source": z.string().optional() }),
 		body: {
 			required: true,
 			content: { "application/json": { schema: OidcCompleteRequestSchema.omit({ link_session_id: true }) } },
@@ -136,7 +138,7 @@ const postOidcCancelRoute = defineRoute({
 	path: "/api/admin/auth/oidc/cancel",
 	tags: ["admin"],
 	request: {
-		headers: cookieHeaders,
+		headers: cookieHeaders.extend({ "x-kit-auth-source": z.string().optional() }),
 		body: {
 			required: true,
 			content: { "application/json": { schema: OidcCompleteRequestSchema.pick({ state: true }) } },
@@ -222,62 +224,70 @@ export class AdminAuthController {
 	/** Public 使用浏览器 PKCE，只有该专用交换入口接收管理端的企业令牌。 */
 	@KitRoute(postExchangeRoute)
 	async exchange(@KitInput() request: KitRequest<typeof postExchangeRoute>) {
-		const oidc = this.config.oidc;
-		if (
-			oidc?.clientType !== "public" ||
-			!oidc.groups?.adminRedirectUri ||
-			request.header("origin") !== new URL(oidc.groups.adminRedirectUri).origin ||
-			sessionTransport(request) !== "cookie"
-		)
-			throw new KitError("forbidden", "当前来源未启用管理端 Public 登录");
-		const header = request.header("authorization");
-		if (!header?.startsWith("Bearer ")) throw new KitError("unauthorized", "请先完成企业登录");
-		const proof = await this.enterprise.requireToken(header.slice(7));
-		const authorization = await this.sessions.authorizeLogin(proof);
-		await this.enterprise.pruneSessions();
-		const issued = await this.enterprise.withAdminBinding(proof, (binding) =>
-			this.sessions.issue(authorization, binding),
-		);
-		setSessionCookie(request, this.config, issued.token, issued.absoluteExpiresAt, undefined, "admin");
-		return request.json({ data: issued.view });
+		return this.enterprise.withSource("admin", request.header("x-kit-auth-source"), async () => {
+			const oidc = this.enterprise.client;
+			if (
+				oidc?.clientType !== "public" ||
+				!oidc.groups?.adminRedirectUri ||
+				request.header("origin") !== new URL(oidc.groups.adminRedirectUri).origin ||
+				sessionTransport(request) !== "cookie"
+			)
+				throw new KitError("forbidden", "当前来源未启用管理端 Public 登录");
+			const header = request.header("authorization");
+			if (!header?.startsWith("Bearer ")) throw new KitError("unauthorized", "请先完成企业登录");
+			const proof = await this.enterprise.requireToken(header.slice(7));
+			const authorization = await this.sessions.authorizeLogin(proof, oidc);
+			await this.enterprise.pruneSessions();
+			const issued = await this.enterprise.withAdminBinding(proof, (binding) =>
+				this.sessions.issue(authorization, binding),
+			);
+			setSessionCookie(request, this.config, issued.token, issued.absoluteExpiresAt, undefined, "admin");
+			return request.json({ data: issued.view });
+		});
 	}
 
 	@KitRoute(postOidcStartRoute)
 	async postOidcStart(@KitInput() request: KitRequest<typeof postOidcStartRoute>) {
-		const origin = requireOidcCookieOrigin(request);
-		try {
-			const flow = await this.oidc.start(origin, request.input.redirect_uri, "admin");
-			setSessionCookie(request, this.config, flow.flowCookie, flow.expiresAt, flow.state, "admin");
-			return request.json({ data: { authorization_url: flow.authorizationUrl, state: flow.state } });
-		} catch (error) {
-			if (error instanceof KitError && error.code === "rate_limited") {
-				request.setHeader("Retry-After", String((error.details as { retry_after: number }).retry_after));
+		return this.enterprise.withSource("admin", request.header("x-kit-auth-source"), async () => {
+			const origin = requireOidcCookieOrigin(request);
+			try {
+				const flow = await this.oidc.start(origin, request.input.redirect_uri, "admin");
+				setSessionCookie(request, this.config, flow.flowCookie, flow.expiresAt, flow.state, "admin");
+				return request.json({ data: { authorization_url: flow.authorizationUrl, state: flow.state } });
+			} catch (error) {
+				if (error instanceof KitError && error.code === "rate_limited") {
+					request.setHeader("Retry-After", String((error.details as { retry_after: number }).retry_after));
+				}
+				throw error;
 			}
-			throw error;
-		}
+		});
 	}
 
 	@KitRoute(postOidcCompleteRoute)
 	async postOidcComplete(@KitInput() request: KitRequest<typeof postOidcCompleteRoute>) {
-		const origin = requireOidcCookieOrigin(request);
-		const { state } = request.input;
-		try {
-			const cookie = cookieToken(request, this.config, state, "admin");
-			const issued = await this.oidc.completeAdmin(origin, cookie, request.input);
-			setSessionCookie(request, this.config, issued.token, issued.absoluteExpiresAt, undefined, "admin");
-			return request.json({ data: issued.view });
-		} finally {
-			setSessionCookie(request, this.config, "", expired, state, "admin");
-		}
+		return this.enterprise.withSource("admin", request.header("x-kit-auth-source"), async () => {
+			const origin = requireOidcCookieOrigin(request);
+			const { state } = request.input;
+			try {
+				const cookie = cookieToken(request, this.config, state, "admin");
+				const issued = await this.oidc.completeAdmin(origin, cookie, request.input);
+				setSessionCookie(request, this.config, issued.token, issued.absoluteExpiresAt, undefined, "admin");
+				return request.json({ data: issued.view });
+			} finally {
+				setSessionCookie(request, this.config, "", expired, state, "admin");
+			}
+		});
 	}
 
 	@KitRoute(postOidcCancelRoute)
 	async postOidcCancel(@KitInput() request: KitRequest<typeof postOidcCancelRoute>) {
-		const origin = requireOidcCookieOrigin(request);
-		const { state } = request.input;
-		await this.oidc.cancel(origin, cookieToken(request, this.config, state, "admin"), state, "admin");
-		setSessionCookie(request, this.config, "", expired, state, "admin");
-		return request.empty(204);
+		return this.enterprise.withSource("admin", request.header("x-kit-auth-source"), async () => {
+			const origin = requireOidcCookieOrigin(request);
+			const { state } = request.input;
+			await this.oidc.cancel(origin, cookieToken(request, this.config, state, "admin"), state, "admin");
+			setSessionCookie(request, this.config, "", expired, state, "admin");
+			return request.empty(204);
+		});
 	}
 
 	@KitRoute(postLogoutRoute)

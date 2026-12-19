@@ -1,7 +1,10 @@
+import { validOidcFragment } from "@openagentkit/sdk/auth";
 import {
 	type AdminAuthConfig,
 	AdminCookieSessionViewSchema,
 	KitError,
+	type LoginCapabilities,
+	type LoginSource,
 	type OidcClientConfig,
 	OidcCompleteRequestSchema,
 	OidcStartViewSchema,
@@ -13,6 +16,8 @@ import { adminRequest, setAdminSession } from "./kit.ts";
 const pendingKey = "kit.console.oidc";
 const authPath = "/api/admin/auth";
 interface PendingLogin {
+	source?: string;
+	client?: string;
 	state: string;
 	redirectUri: string;
 	baseUrl: string;
@@ -33,6 +38,8 @@ function readPendingLogin(): PendingLogin | undefined {
 			typeof pending.returnUrl === "string"
 		) {
 			return {
+				source: pending.source,
+				client: pending.client,
 				state: pending.state,
 				redirectUri: pending.redirectUri,
 				baseUrl: pending.baseUrl,
@@ -64,10 +71,13 @@ export function takeAdminOidcCallback(): Callback | undefined {
 	return { pending, fragment, code: params.has("error") ? null : params.get("code") };
 }
 
-function post(path: string, data: object) {
+function selection(id?: string): Record<string, string> {
+	return id ? { "x-kit-auth-source": id } : {};
+}
+function post(path: string, data: object, id?: string) {
 	return adminRequest().json<{ data: unknown }>(`${authPath}${path}`, {
 		method: "POST",
-		headers: { "content-type": "application/json" },
+		headers: { ...selection(id), "content-type": "application/json" },
 		body: JSON.stringify(data),
 	});
 }
@@ -88,7 +98,33 @@ async function publicClient(config: OidcClientConfig, redirectUri: string) {
 	return client;
 }
 
-export async function startAdminOidc(config: AdminAuthConfig, oidc?: OidcClientConfig) {
+function fingerprint(source: LoginSource) {
+	return JSON.stringify([source.issuer, source.clientId, source.clientType, source.authorizationEndpoint]);
+}
+function checkRedirect(source: LoginSource, flow: { authorization_url: string; state?: string }) {
+	const url = new URL(flow.authorization_url);
+	const params = new URLSearchParams(url.search);
+	url.search = "";
+	if (
+		url.href !== source.authorizationEndpoint ||
+		params.get("client_id") !== source.clientId ||
+		params.get("redirect_uri") !== source.redirectUri ||
+		params.get("state") !== flow.state ||
+		params.get("code_challenge_method") !== "S256" ||
+		!params.get("nonce")
+	)
+		throw new Error(i18n.t("auth:oidcFailed"));
+}
+export function startAdminSource(source: LoginSource) {
+	if (!source.redirectUri) throw new Error(i18n.t("auth:oidcFailed"));
+	return startAdminOidc({ mode: "oidc", redirectUri: source.redirectUri }, source, source);
+}
+function autoKey() {
+	return `${pendingKey}.automatic:${adminBaseUrl()}`;
+}
+export async function startAdminOidc(config: AdminAuthConfig, oidc?: OidcClientConfig, source?: LoginSource) {
+	const chosen = source ? { source: source.id, client: fingerprint(source) } : {};
+	if (source) sessionStorage.setItem(autoKey(), "1");
 	if (new URL(config.redirectUri).origin !== window.location.origin)
 		throw new Error(i18n.t("auth:oidcRedirectMismatch"));
 	if (oidc && oidc.clientType !== "confidential") {
@@ -99,6 +135,7 @@ export async function startAdminOidc(config: AdminAuthConfig, oidc?: OidcClientC
 		sessionStorage.setItem(
 			pendingKey,
 			JSON.stringify({
+				...chosen,
 				state,
 				baseUrl: adminBaseUrl(),
 				redirectUri: config.redirectUri,
@@ -110,10 +147,12 @@ export async function startAdminOidc(config: AdminAuthConfig, oidc?: OidcClientC
 		window.location.assign(url.href);
 		return;
 	}
-	const { data } = await post("/oidc/start", { redirect_uri: config.redirectUri });
+	const { data } = await post("/oidc/start", { redirect_uri: config.redirectUri }, source?.id);
 	const started = OidcStartViewSchema.parse(data);
+	if (source?.authorizationEndpoint) checkRedirect(source, started);
 	if (!started.state) throw new Error(i18n.t("auth:oidcFailed"));
 	const pending: PendingLogin = {
+		...chosen,
 		state: started.state,
 		baseUrl: adminBaseUrl(),
 		redirectUri: config.redirectUri,
@@ -151,7 +190,7 @@ async function finishPublic(callback: Extract<Callback, { pending: PendingLogin 
 			if (!client.authenticated || !client.token) throw new Error(i18n.t("auth:oidcFailed"));
 			const { data } = await adminRequest().json<{ data: unknown }>(`${authPath}/oidc/exchange`, {
 				method: "POST",
-				headers: { authorization: `Bearer ${client.token}` },
+				headers: { ...selection(pending.source), authorization: `Bearer ${client.token}` },
 			});
 			await acceptCookie(data);
 		} finally {
@@ -162,10 +201,57 @@ async function finishPublic(callback: Extract<Callback, { pending: PendingLogin 
 	}
 }
 
+async function autoLogin(entry?: LoginCapabilities["admin"]) {
+	const automatic = entry?.sources?.find((s) => s.id === entry.automatic);
+	if (automatic) {
+		try {
+			if (!sessionStorage.getItem(autoKey())) await startAdminSource(automatic);
+		} catch {
+			return i18n.t("auth:oidcFailed");
+		}
+	}
+	return;
+}
+async function handleCallback(
+	callback: Callback,
+	config?: AdminAuthConfig,
+	oidc?: OidcClientConfig,
+	entry?: LoginCapabilities["admin"],
+): Promise<string | undefined> {
+	if ("pending" in callback && callback.pending.source) {
+		const source = entry?.sources?.find((s) => s.id === callback.pending.source);
+		if (!source?.redirectUri || fingerprint(source) !== callback.pending.client) return i18n.t("auth:oidcFailed");
+		config = { mode: "oidc", redirectUri: source.redirectUri };
+		oidc = source;
+	}
+	if (
+		!config ||
+		"invalid" in callback ||
+		callback.pending.baseUrl !== adminBaseUrl() ||
+		callback.pending.redirectUri !== config.redirectUri ||
+		!validOidcFragment(new URLSearchParams(callback.fragment.slice(1)), oidc?.issuer)
+	)
+		return i18n.t("auth:oidcFailed");
+	if (callback.pending.publicClient) {
+		if (!oidc) return i18n.t("auth:oidcFailed");
+		await finishPublic(callback, oidc);
+		return;
+	}
+	const { pending, code } = callback;
+	if (!code) {
+		await post("/oidc/cancel", { state: pending.state }, pending.source);
+		return i18n.t("auth:oidcFailed");
+	}
+	const input = OidcCompleteRequestSchema.parse({ state: pending.state, code, redirect_uri: config.redirectUri });
+	const { data } = await post("/oidc/complete", input, pending.source);
+	await acceptCookie(data);
+}
+
 export async function restoreAdminOidc(
 	config?: AdminAuthConfig,
 	callback?: Callback,
 	oidc?: OidcClientConfig,
+	entry?: LoginCapabilities["admin"],
 ): Promise<string | undefined> {
 	try {
 		if (!callback) {
@@ -173,28 +259,11 @@ export async function restoreAdminOidc(
 			setAdminSession(AdminCookieSessionViewSchema.parse(data));
 			return;
 		}
-		if (
-			!config ||
-			"invalid" in callback ||
-			callback.pending.baseUrl !== adminBaseUrl() ||
-			callback.pending.redirectUri !== config.redirectUri
-		)
-			return i18n.t("auth:oidcFailed");
-		if (callback.pending.publicClient) {
-			if (!oidc) return i18n.t("auth:oidcFailed");
-			await finishPublic(callback, oidc);
-			return;
-		}
-		const { pending, code } = callback;
-		if (!code) {
-			await post("/oidc/cancel", { state: pending.state });
-			return i18n.t("auth:oidcFailed");
-		}
-		const input = OidcCompleteRequestSchema.parse({ state: pending.state, code, redirect_uri: config.redirectUri });
-		const { data } = await post("/oidc/complete", input);
-		await acceptCookie(data);
+		return await handleCallback(callback, config, oidc, entry);
 	} catch (error) {
-		if (!callback && error instanceof KitError && error.status === 401) return;
+		if (!callback && error instanceof KitError && error.status === 401) {
+			return autoLogin(entry);
+		}
 		if (
 			error instanceof KitError &&
 			(error.details as { reason?: string } | undefined)?.reason === "oidc_admin_group_required"
@@ -205,6 +274,11 @@ export async function restoreAdminOidc(
 }
 
 export async function logoutAdminOidc() {
+	try {
+		sessionStorage.setItem(autoKey(), "1");
+	} catch {
+		/* 无存储时不发起自动登录。 */
+	}
 	try {
 		await adminRequest().response(`${authPath}/logout`, { method: "POST" });
 	} catch (error) {

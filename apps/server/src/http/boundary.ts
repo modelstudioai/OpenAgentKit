@@ -53,7 +53,7 @@ function cors(request: KitRequest, config: ServerConfig, matchOrigin: OriginMatc
 	request.setHeader("Access-Control-Allow-Methods", "GET,HEAD,PUT,POST,DELETE,PATCH,QUERY");
 	request.setHeader(
 		"Access-Control-Allow-Headers",
-		`content-type,authorization,${sessionHeader},${sessionIdHeader},${PROTOCOL_VERSION_HEADER},${RESOURCE_DRAFT_KEY_HEADER}`,
+		`content-type,authorization,x-kit-auth-source,${sessionHeader},${sessionIdHeader},${PROTOCOL_VERSION_HEADER},${RESOURCE_DRAFT_KEY_HEADER}`,
 	);
 	return true;
 }

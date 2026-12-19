@@ -20,7 +20,7 @@ import { TemplateDebugCleanupNotice } from "./features/templates/template-debug-
 import { TemplateExitConfirmationProvider } from "./features/templates/template-exit-confirmation.tsx";
 import { TemplateListPage } from "./features/templates/template-list-page.tsx";
 import { SessionUsagePage } from "./features/usage/session-usage-page.tsx";
-import { logoutAdminOidc, startAdminOidc } from "./lib/admin-oidc.ts";
+import { logoutAdminOidc, startAdminOidc, startAdminSource } from "./lib/admin-oidc.ts";
 import { antdTheme } from "./lib/antd-theme.ts";
 import { getAdminSession, subscribeAdminSession, watchAdminActivity } from "./lib/kit.ts";
 
@@ -90,7 +90,12 @@ function ConsoleApp({ auth, adminAuth, loginError, login }: AppProps) {
 		return (
 			<AdminLogin
 				password={login?.admin.passwordLogin ?? false}
-				onSso={adminAuth ? () => startAdminOidc(adminAuth, auth?.oidc) : undefined}
+				sources={login?.admin.sources}
+				onSso={
+					adminAuth
+						? (source) => (source ? startAdminSource(source) : startAdminOidc(adminAuth, auth?.oidc))
+						: undefined
+				}
 				error={loginError}
 			/>
 		);

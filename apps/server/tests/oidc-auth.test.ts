@@ -93,6 +93,7 @@ async function fixture(prepareDatabase?: (directory: string) => Promise<void>) {
 			.sign(privateKey);
 	}
 	return {
+		directory: dir,
 		open,
 		accessToken,
 		fetchJwks,
@@ -168,6 +169,42 @@ async function readUntil(reader: ReadableStreamDefaultReader<Uint8Array>, expect
 }
 
 describe("Keycloak 员工 OIDC", () => {
+	it("自动建号持久化已验证邮箱后，切换客户端的同邮箱新主体仍须首次入驻", async () => {
+		const { directory, open, accessToken } = await fixture();
+		const claims = { email: "verified@example.test", email_verified: true };
+		const initial = await open({ KIT_MEMBER_PASSWORD_LOGIN_ENABLED: "false" });
+		const created = await exchange(initial, await accessToken("persisted", claims));
+		expect(created.status).toBe(200);
+		const { member } = await responseData<CookieMemberAuthView>(created);
+		using db = new DatabaseSync(join(directory, "kit.sqlite"), { readOnly: true });
+		const accounts = () => db.prepare("SELECT member_id,email FROM kit_members WHERE type = 'member'").all();
+		const bindings = () => db.prepare("SELECT * FROM kit_oidc_member_bindings WHERE type = 'member'").all();
+		expect(accounts()).toEqual([{ member_id: member.member_id, email: claims.email }]);
+		const before = bindings();
+		expect(before).toMatchObject([{ member_id: member.member_id, subject: "persisted", revoked_at: null }]);
+		const next = await open({ KIT_OIDC_CLIENT_ID: "another-client", KIT_MEMBER_PASSWORD_LOGIN_ENABLED: "true" });
+		const denied = await exchange(next, await accessToken("unrelated", { ...claims, azp: "another-client" }));
+		expect(denied.status).toBe(403);
+		expect(await denied.json()).toMatchObject({ error: { details: { reason: "oidc_onboarding_required" } } });
+		expect(bindings()).toEqual(before);
+		expect(accounts()).toEqual([{ member_id: member.member_id, email: claims.email }]);
+	});
+	it("同 issuer 更换客户端保留原绑定，拒绝旧客户端和相同邮箱的其他主体", async () => {
+		const { open, accessToken } = await fixture();
+		const first = await open();
+		const id = await createPasswordMember(first, "client-change");
+		expect((await bind(first, id, "original")).status).toBe(200);
+		const claims = { email: "same@example.test", email_verified: true };
+		vi.setSystemTime(Date.now() + 2000);
+		await kitToken(first, await accessToken("original", claims));
+		const next = await open({ KIT_OIDC_CLIENT_ID: "new-web" });
+		expect((await exchange(next, await accessToken("original", claims))).status).toBe(401);
+		const current = { ...claims, azp: "new-web" };
+		expect((await exchange(next, await accessToken("different", current))).status).toBe(403);
+		const response = await exchange(next, await accessToken("original", current));
+		expect(response.status).toBe(200);
+		expect(await responseData<CookieMemberAuthView>(response)).toMatchObject({ member: { member_id: id } });
+	});
 	const browser = { ...headers(), "x-kit-session": "cookie", origin: "http://localhost:5173" };
 	function post(app: TestApp, path: string, input: object, extra: Record<string, string> = {}) {
 		return app.request(`/api/kit/auth/${path}`, {

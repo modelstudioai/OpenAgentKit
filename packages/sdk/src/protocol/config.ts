@@ -2,6 +2,7 @@ import { z } from "zod";
 
 const OidcClientConfigSchema = z.object({
 	issuer: z.url(),
+	authorizationEndpoint: z.url({ protocol: /^https?$/ }).optional(),
 	clientId: z.string().min(1),
 	clientType: z.enum(["public", "confidential"]).optional(),
 	adminUsersUrl: z.url({ protocol: /^https?$/ }).optional(),
@@ -36,7 +37,20 @@ export const KitAuthConfigSchema = z.discriminatedUnion("mode", [
 	}),
 ]);
 
-const PlatformLoginSchema = z.object({ passwordLogin: z.boolean(), oidcLogin: z.boolean() });
+const sourceId = z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/);
+const sourceSchema = OidcClientConfigSchema.omit({ adminUsersUrl: true }).extend({
+	id: sourceId,
+	label: z.string().min(1).max(64),
+	redirectUri: z.url().optional(),
+});
+export type LoginSource = z.infer<typeof sourceSchema>;
+const PlatformLoginSchema = z.object({
+	passwordLogin: z.boolean(),
+	oidcLogin: z.boolean(),
+	sources: z.array(sourceSchema).max(16).optional(),
+	automatic: sourceId.optional(),
+	legacy: sourceId.optional(),
+});
 export const LoginCapabilitiesSchema = z.object({
 	member: PlatformLoginSchema.extend({ registration: z.boolean().optional() }),
 	admin: PlatformLoginSchema,
@@ -74,12 +88,25 @@ export function readLoginCapabilities(
 	const adminOidc = config.adminAuth !== undefined;
 	if (config.login === undefined) return { member, admin: { passwordLogin: false, oidcLogin: adminOidc } };
 	const login = LoginCapabilitiesSchema.parse(config.login);
+	for (const [role, entry] of Object.entries(login)) {
+		const ids = new Set(entry.sources?.map((s) => s.id));
+		if (
+			(entry.automatic && !ids.has(entry.automatic)) ||
+			(entry.legacy && !ids.has(entry.legacy)) ||
+			(entry.sources &&
+				(ids.size !== entry.sources.length ||
+					!!ids.size !== entry.oidcLogin ||
+					!!ids.size !== !!entry.legacy ||
+					entry.sources.some((s) => (role === "admin") !== !!s.redirectUri)))
+		)
+			throw new Error("登录来源配置不一致");
+	}
 	if (
 		!config.auth ||
 		login.member.passwordLogin !== member.passwordLogin ||
 		login.member.oidcLogin !== member.oidcLogin ||
 		login.admin.oidcLogin !== adminOidc ||
-		(adminOidc && !member.oidcLogin)
+		(adminOidc && !member.oidcLogin && !login.admin.sources?.length)
 	)
 		throw new Error("登录配置不一致，请检查服务版本");
 	return login;

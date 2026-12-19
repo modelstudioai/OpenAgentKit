@@ -81,6 +81,8 @@ export interface paths {
                                     oidc: {
                                         /** Format: uri */
                                         issuer: string;
+                                        /** Format: uri */
+                                        authorizationEndpoint?: string;
                                         clientId: string;
                                         /** @enum {string} */
                                         clientType?: "public" | "confidential";
@@ -98,11 +100,41 @@ export interface paths {
                                     member: {
                                         passwordLogin: boolean;
                                         oidcLogin: boolean;
+                                        sources?: {
+                                            /** Format: uri */
+                                            issuer: string;
+                                            /** Format: uri */
+                                            authorizationEndpoint?: string;
+                                            clientId: string;
+                                            /** @enum {string} */
+                                            clientType?: "public" | "confidential";
+                                            id: string;
+                                            label: string;
+                                            /** Format: uri */
+                                            redirectUri?: string;
+                                        }[];
+                                        automatic?: string;
+                                        legacy?: string;
                                         registration?: boolean;
                                     };
                                     admin: {
                                         passwordLogin: boolean;
                                         oidcLogin: boolean;
+                                        sources?: {
+                                            /** Format: uri */
+                                            issuer: string;
+                                            /** Format: uri */
+                                            authorizationEndpoint?: string;
+                                            clientId: string;
+                                            /** @enum {string} */
+                                            clientType?: "public" | "confidential";
+                                            id: string;
+                                            label: string;
+                                            /** Format: uri */
+                                            redirectUri?: string;
+                                        }[];
+                                        automatic?: string;
+                                        legacy?: string;
                                     };
                                 };
                                 capabilities: {
@@ -4437,6 +4469,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;
@@ -4585,6 +4621,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;
@@ -10160,8 +10200,11 @@ export interface paths {
                                 display_name: string;
                                 email?: string;
                                 has_password?: boolean;
-                                /** @description 是否已绑定当前 Keycloak Realm，未配置 Realm 时省略 */
                                 oidc_bound?: boolean;
+                                oidc_sources?: {
+                                    id: string;
+                                    label: string;
+                                }[];
                                 /** @enum {string} */
                                 status: "active" | "disabled";
                                 created_at: string;
@@ -10346,6 +10389,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;
@@ -10519,6 +10566,10 @@ export interface paths {
                                 email?: string;
                                 has_password?: boolean;
                                 oidc_bound?: boolean;
+                                oidc_sources?: {
+                                    id: string;
+                                    label: string;
+                                }[];
                                 /** @enum {string} */
                                 status: "active" | "disabled";
                                 created_at: string;
@@ -10923,7 +10974,9 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "x-kit-auth-source"?: string;
+                };
                 path: {
                     memberId: string;
                 };
@@ -11029,7 +11082,9 @@ export interface paths {
         put: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "x-kit-auth-source"?: string;
+                };
                 path: {
                     memberId: string;
                 };
@@ -11142,7 +11197,9 @@ export interface paths {
         delete: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "x-kit-auth-source"?: string;
+                };
                 path: {
                     memberId: string;
                 };
@@ -12130,6 +12187,10 @@ export interface paths {
                                 email?: string;
                                 has_password?: boolean;
                                 oidc_bound?: boolean;
+                                oidc_sources?: {
+                                    id: string;
+                                    label: string;
+                                }[];
                                 /** @enum {string} */
                                 status: "active" | "disabled";
                                 created_at: string;
@@ -21975,6 +22036,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -22083,6 +22145,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;
@@ -22148,6 +22214,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;
@@ -22236,6 +22306,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -22313,6 +22384,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;
@@ -22472,6 +22547,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;
@@ -22550,6 +22629,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -22645,6 +22725,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -22729,6 +22810,10 @@ export interface paths {
                                         email?: string;
                                         has_password?: boolean;
                                         oidc_bound?: boolean;
+                                        oidc_sources?: {
+                                            id: string;
+                                            label: string;
+                                        }[];
                                         /** @enum {string} */
                                         status: "active" | "disabled";
                                         created_at: string;
@@ -22828,6 +22913,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -23468,6 +23554,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -23596,6 +23683,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -23732,6 +23820,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -24848,6 +24937,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                     authorization: string;
                 };
                 path?: never;
@@ -25066,6 +25156,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;

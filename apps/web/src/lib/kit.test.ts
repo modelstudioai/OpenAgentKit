@@ -80,6 +80,7 @@ describe("体验页配置与成员认证接线", () => {
 
 	it("关闭企业登录后放弃旧回调，恢复深链并显示成员密码登录", async () => {
 		location({ hash: "#code=abandoned&state=previous" });
+		window.location.search = ""; // 登记回调为根路径，深链参数来自会话存储。
 		window.sessionStorage.setItem("kit:oidc:return:/", "?agent=original");
 		const fetchImpl = vi
 			.fn<typeof fetch>()

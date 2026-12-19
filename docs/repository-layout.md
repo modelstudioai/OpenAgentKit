@@ -321,7 +321,15 @@ console `src/lib/admin/use-member-usage.ts` 只订阅 Controller 并管理生命
 成员认证在 server 的 `controller/staff/member-auth.ts` 和 `service/shared/member-auth.ts`。登录会话由 Service 读写；`utils/passwords.ts` 负责密码派生与验证，
 `http/auth-stream.ts` 负责已建立 SSE 的撤销 / 到期。文件归属在
 `service/shared/session/files.ts` 通过实体记录和校验，文件字节保存在 Provider。
-Keycloak 验签、成员绑定及企业登录兑换由 `service/shared/oidc-auth.ts` 管理；
+Server 在 `service/shared/auth-sources.ts` 按部署配置固定注册密码源和可选的 Keycloak 源。
+每个 Server 实例持有自己的 `AuthSourceRegistry`。独立实现可在服务装配时调用
+`registry.register(ProviderClass, instance)`，用 `registry.get(ProviderClass)` 取得同一实例。
+构造器不可重复注册，注册本身不新增登录入口、角色权限或存储值。员工与管理端均沿用原有授权检查。
+`password-provider.ts` 管理密码校验、派生和共享限流，`keycloak-provider.ts` 管理验签和资料读取，
+`login-policy.ts` 按账号类型检查密码开关和组准入。企业自有和 Kit 自带 Keycloak 使用相同入口。
+`service/shared/oidc-auth.ts` 管理绑定及企业登录兑换。客户端 ID 限制令牌来源，
+绑定按 issuer、sub 和账号类型识别，同一 issuer 下每个账号最多一个绑定，切换客户端不重建绑定。
+
 `service/shared/confidential-oidc.ts` 处理机密客户端的服务端 PKCE 和短期登录记录。SDK 的
 `auth/` 管理成员会话与固定身份 Client，`auth/hooks/` 绑定生命周期。Web 的
 `features/auth/` 负责表单、前台活动及标签页同步；Keycloak 适配器负责授权跳转与回调。

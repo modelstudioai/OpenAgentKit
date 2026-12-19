@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config.ts";
 import { KitMemberSessionsEntity } from "../src/entity/tables/kit-member-sessions.entity.ts";
 import { AuditService } from "../src/service/shared/audit.ts";
+import { AuthSourceRegistry } from "../src/service/shared/auth-sources.ts";
 import { MemberAuthService } from "../src/service/shared/member-auth.ts";
 import { MemberDirectoryService } from "../src/service/shared/member-directory.ts";
 import { OidcAuthService } from "../src/service/shared/oidc-auth.ts";
@@ -52,8 +53,9 @@ async function fixture(driver: Backend = "sqlite") {
 	if (otherStore !== store) cleanup.push(otherStore.close);
 	const directory = new MemberDirectoryService(otherStore);
 	const audit = new AuditService(otherStore);
-	const other = new MemberAuthService(directory, otherStore, audit, config);
-	const otherOidc = new OidcAuthService(config, otherStore, directory, audit, other);
+	const sources = new AuthSourceRegistry(config, directory);
+	const other = new MemberAuthService(directory, otherStore, audit, config, sources);
+	const otherOidc = new OidcAuthService(config, otherStore, directory, audit, other, sources);
 	return {
 		store,
 		audit: services.auditService,
