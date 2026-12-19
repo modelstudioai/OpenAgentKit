@@ -21,6 +21,20 @@ async function pathIs(page: Page, path: string) {
 	expect(new URL(page.url()).searchParams.get("api")).toBe(api);
 }
 
+test("首页刷新和历史回退保留宿主参数，模版列表有独立路径", async ({ page }) => {
+	await login(page, "/?host=demo#anchor");
+	await expect(page.getByTestId("template-list-tab")).toHaveAttribute("aria-current", "page");
+	await page.reload();
+	await expect(page.getByTestId("template-list-tab")).toHaveAttribute("aria-current", "page");
+	await pathIs(page, "/");
+	await page.getByTestId("template-list-tab").click();
+	await pathIs(page, "/templates");
+	await page.goBack();
+	await pathIs(page, "/");
+	expect(new URL(page.url()).searchParams.get("host")).toBe("demo");
+	expect(new URL(page.url()).hash).toBe("#anchor");
+});
+
 // 保护静态入口直达、刷新后路由恢复、菜单高亮，以及真实浏览器历史同步。
 test("所有一级页面有独立路径，登录保留深链，刷新与前进后退恢复页面", async ({ page }) => {
 	await login(page, "/operations");

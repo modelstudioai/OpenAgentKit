@@ -72,7 +72,7 @@ export function App(props: AppProps) {
 }
 
 function isRootTab(next: string, route: ReturnType<typeof useConsoleRoute>["route"]) {
-	return next === route.page && !route.id && !route.tab && !route.preset;
+	return next === route.page && !route.root && !route.id && !route.tab && !route.preset;
 }
 function ConsoleApp({ auth, adminAuth, loginError, login }: AppProps) {
 	const { t } = useTranslation(["common", "auth"]);
