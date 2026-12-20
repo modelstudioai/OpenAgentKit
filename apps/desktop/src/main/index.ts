@@ -235,6 +235,7 @@ ipcMain.handle("kit:login", async (event, config, sessionId) => {
 	const request = new AbortController();
 	checking = request;
 	try {
+		const frame = event.senderFrame;
 		const provider = await readSource(
 			api,
 			config,
@@ -244,6 +245,7 @@ ipcMain.handle("kit:login", async (event, config, sessionId) => {
 		);
 		request.signal.throwIfAborted();
 		trusted(event, main);
+		if (!frame || frame !== event.sender.mainFrame) throw new Error("无效的桌面窗口");
 		const handoff = new LoginHandoff(randomUUID(), linkId(sessionId), provider.id);
 		const { win, contents, policy } = createWindow("login", handoff, provider);
 		current = {

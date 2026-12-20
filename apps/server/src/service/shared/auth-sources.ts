@@ -133,15 +133,16 @@ export class AuthSourceRegistry extends ProviderRegistry {
 	private readonly selected = new AsyncLocalStorage<{ provider?: EnterpriseProvider }>();
 	get enterprise() {
 		const scope = this.selected.getStore();
-		return scope ? scope.provider : this.get(KeycloakProvider);
+		return scope ? scope.provider : this.resolveProvider("member");
+	}
+	private resolveProvider(role: LoginRole, id?: string) {
+		const client = selectSource(this.config, role, id);
+		if (!client) return;
+		const extension = this.config.loginSources?.providers.find((p) => p.client === client)?.provider;
+		return extension ? this.get(extension.constructor as ProviderKey<EnterpriseProvider>) : this.get(KeycloakProvider);
 	}
 	run<T>(role: LoginRole, id: string | undefined, work: () => T) {
-		const client = selectSource(this.config, role, id);
-		const extension = this.config.loginSources?.providers.find((p) => p.client === client)?.provider;
-		const provider = extension
-			? this.get(extension.constructor as ProviderKey<EnterpriseProvider>)
-			: this.get(KeycloakProvider);
-		return this.selected.run({ provider: client ? provider : undefined }, work);
+		return this.selected.run({ provider: this.resolveProvider(role, id) }, work);
 	}
 	constructor(
 		@Inject(KIT_CONFIG) private readonly config: ServerConfig,
