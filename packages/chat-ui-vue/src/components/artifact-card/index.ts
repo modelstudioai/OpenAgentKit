@@ -1,3 +1,4 @@
+import { previewableArtifactType, resolveArtifactType } from "@openagentkit/sdk/files";
 import { computed, defineComponent, h } from "vue";
 import { FileTypeIcon, type FileTypeIconName } from "../file-icons/index.ts";
 import { PreviewIcon } from "../icons/index.ts";
@@ -85,6 +86,17 @@ function typeLabel(type: string | undefined, strings: ArtifactCardStrings): stri
 	return undefined;
 }
 
+/** 宿主预览通道能否承接该产物：图片/音视频/PDF/纯文本走新窗口，HTML 走沙箱面板；
+ * PPTX 等其余类型只能下载，不提供预览入口。 */
+export function canPreviewArtifact(filename: string, contentType?: string): boolean {
+	const resolvedType = resolveArtifactType(contentType, filename, "");
+	return (
+		resolvedType === "text/html" ||
+		resolvedType === "application/xhtml+xml" ||
+		previewableArtifactType(resolvedType)
+	);
+}
+
 /** 会话产物卡（设计稿 322:22094）：图标块 + 文件名 + 预览/下载图标 + 类型 meta，宽度随内容自适应。 */
 export const ArtifactCard = defineComponent({
 	name: "ArtifactCard",
@@ -100,6 +112,7 @@ export const ArtifactCard = defineComponent({
 		const strings = computed(() => resolveStrings(artifactCardStrings, useKitLocale(), props.strings));
 		const typeText = computed(() => typeLabel(props.contentType, strings.value));
 		const fileType = computed(() => fileIconType(props.filename, props.contentType));
+		const openable = computed(() => Boolean(props.onOpen) && canPreviewArtifact(props.filename, props.contentType));
 		const iconActionClass =
 			"grid size-7 shrink-0 cursor-pointer place-items-center rounded-[var(--kit-radius-xs)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none enabled:hover:bg-[var(--kit-nav-active)] enabled:hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
 		return () =>
@@ -120,7 +133,7 @@ export const ArtifactCard = defineComponent({
 					),
 					h("div", { class: "flex min-w-0 flex-col gap-1" }, [
 						h("div", { class: "flex min-w-0 items-center gap-2" }, [
-							props.onOpen
+							openable.value
 								? h(
 										"button",
 										{
@@ -142,7 +155,7 @@ export const ArtifactCard = defineComponent({
 										},
 										props.filename,
 									),
-							props.onOpen
+							openable.value
 								? h(
 										"button",
 										{

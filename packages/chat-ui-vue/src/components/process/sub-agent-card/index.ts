@@ -1,6 +1,7 @@
 import type { ChatAgentThread, ChatMultiAgent } from "@openagentkit/sdk/chat";
 import type { ChatMessage, MessagePart } from "@openagentkit/sdk/messages";
 import { computed, defineComponent, h, onScopeDispose, type PropType, ref, watch } from "vue";
+import { canPreviewArtifact } from "../../artifact-card/index.ts";
 import { format, resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { Markdown } from "../../markdown/index.ts";
 import { ReasoningBlock } from "../reasoning-block/index.ts";
@@ -30,6 +31,7 @@ function ArtifactRow(props: {
 	onArtifactDownload?: (fileId: string) => void;
 }) {
 	const name = props.artifact.filename ?? props.artifact.file_id;
+	const openable = Boolean(props.onArtifactOpen) && canPreviewArtifact(name, props.artifact.content_type);
 	return h(
 		"div",
 		{
@@ -46,7 +48,7 @@ function ArtifactRow(props: {
 				},
 				"FILE",
 			),
-			props.onArtifactOpen
+			openable
 				? h(
 						"button",
 						{

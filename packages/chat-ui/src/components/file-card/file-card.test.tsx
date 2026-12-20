@@ -101,4 +101,21 @@ describe("文件卡片", () => {
 		expect(downloadOnly).toContain('aria-label="下载 报告.pdf"');
 		expect(downloadOnly).not.toContain('aria-label="打开');
 	});
+
+	// 预览入口按类型门控：不可预览的产物不能只留下点下去变下载的「眼睛」。
+	it("不可预览类型隐藏预览入口，PDF/图片/HTML 保留", () => {
+		const render = (filename: string) =>
+			renderToStaticMarkup(
+				<ArtifactCard filename={filename} onOpen={() => undefined} onDownload={() => undefined} />,
+			);
+
+		const pptx = render("简单示例.pptx");
+		expect(pptx).toContain('aria-label="下载 简单示例.pptx"');
+		expect(pptx).not.toContain('aria-label="打开');
+		expect(pptx.match(/<button/g)).toHaveLength(1);
+
+		expect(render("报告.pdf")).toContain('aria-label="打开 报告.pdf"');
+		expect(render("截图.png")).toContain('aria-label="打开 截图.png"');
+		expect(render("页面.html")).toContain('aria-label="打开 页面.html"');
+	});
 });
