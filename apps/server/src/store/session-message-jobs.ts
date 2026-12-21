@@ -206,6 +206,24 @@ export function createSessionMessageJobStore(db: StoreDatabase) {
 			return Boolean(row);
 		},
 
+		/** SQL 单独回滚时，只有仍持有本次租约的任务可以提高自己的代次。 */
+		async advanceGeneration(job: SessionMessageJob, floor: number) {
+			if (!Number.isSafeInteger(floor) || floor < 0 || floor >= 2_147_483_647) throw new Error("无效的消息同步代次");
+			const result = await db.write((manager) =>
+				manager.update(
+					KitSessionMessageJobsEntity,
+					{ job_id: job.job_id, generation: job.generation, status: "running" },
+					{ generation: floor + 1 },
+				),
+			);
+			if (!result.affected) return false;
+			job.generation = floor + 1;
+			return true;
+		},
+
+		/** 只包围 SQL 阶段切换，不在事务中等待 Provider 或消息库。 */
+		transaction: <T>(work: () => Promise<T>) => db.transaction(work),
+
 		async savePage(
 			jobId: string,
 			generation: number,

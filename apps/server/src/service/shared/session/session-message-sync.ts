@@ -41,7 +41,6 @@ export class SessionMessageSyncService implements OnModuleInit, OnModuleDestroy 
 			messages: this.messages,
 			gateway,
 			epochs: {
-				snapshot: (sessionId) => sessionIndex.replica(sessionId),
 				publish: (sessionId, epoch, eventId) => sessionIndex.publishMessageEpoch(sessionId, epoch, eventId),
 			},
 		});
@@ -81,7 +80,7 @@ export class SessionMessageSyncService implements OnModuleInit, OnModuleDestroy 
 		this.scheduler.wake();
 	}
 
-	/** 删除前尽量收齐正文。超时或失败由调用方决定是否继续删远端。 */
+	/** 启用副本后，首次 DELETE 前应收齐正文。失败时由删除流程保留远端会话。 */
 	async flush(sessionId: string, deadline: number) {
 		if (!this.messages.configured) return;
 		await this.sync.syncInline(sessionId, {

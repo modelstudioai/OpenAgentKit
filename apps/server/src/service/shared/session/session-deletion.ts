@@ -3,7 +3,6 @@ import { Not } from "typeorm";
 import { KitSessionDeletionsEntity } from "../../../entity/tables/kit-session-deletions.entity.ts";
 import type { GatewaySessionInfo, ProviderGateway } from "../../../gateway/types.ts";
 import type { StoreDatabase } from "../../../store/database.ts";
-import type { SessionMessageStore } from "../../../store/session-messages.ts";
 import type { EventBufferRegistry } from "../../../utils/event-buffer.ts";
 import type { MemberUsageService } from "../member-usage.ts";
 import type { SessionHistoryService } from "./session-history.ts";
@@ -18,6 +17,8 @@ interface SessionDeletion {
 }
 
 class DeadlineError extends Error {}
+class MessageSyncError extends Error {}
+
 async function beforeDeadline<T>(work: Promise<T>, deadline: number): Promise<T> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
@@ -44,15 +45,16 @@ export interface SessionDeletionDeps {
 	memberUsage: MemberUsageService;
 	db: StoreDatabase;
 	/** 先逻辑删除 MongoDB 正文，再删关系库会话行。 */
-	messages?: Pick<SessionMessageStore, "deleteSession">;
-	/** 删远端前尽量把排队中的终态正文拉完；失败不阻断删除。 */
-	flushMessages?: (sessionId: string, deadline: number) => Promise<void>;
+	messages: { deleteSession(sessionId: string): Promise<void> };
+	/** 已启用副本时，首次发出 DELETE 前必须完成补同步。 */
+	flushMessages: (sessionId: string, deadline: number) => Promise<void>;
 	timeoutMs?: number;
 	pollMs?: number;
 }
 interface Attempt {
 	sessionId: string;
 	subjectId: string;
+	member: boolean;
 	deadline: number;
 	stage: "stop" | "capture" | "delete" | "finalize";
 	executionStopped: boolean;
@@ -60,15 +62,20 @@ interface Attempt {
 	confirmedDeleted: boolean;
 	keepWriteProtection: boolean;
 }
-function failureMessage(attempt: Attempt) {
+function failureMessage(attempt: Attempt, error: unknown) {
 	if (attempt.confirmedDeleted) return "远端会话已不存在，本地删除状态待恢复，请重试";
+	if (error instanceof MessageSyncError) return "会话消息同步失败，远端会话未删除，请重试";
+	if (!attempt.member) {
+		if (attempt.remoteStarted) return "删除结果尚未确认，请重试";
+		return error instanceof DeadlineError ? "删除超时，远端会话未删除，请重试" : "未能完成删除准备，请重试";
+	}
 	if (attempt.remoteStarted) return "删除结果尚未确认，用量快照已保存，请重试删除以核实状态";
 	if (attempt.stage === "capture") return "执行已停止，用量保存失败，会话未删除，请重试";
 	if (attempt.stage === "delete") return "用量快照已保存，删除失败，会话未删除，请重试";
 	return "未能确认执行已停止，会话未删除，请重试";
 }
 
-/** 已通过确认闸门后调用。只有本次快照落库成功，才会向 Provider 发 DELETE。 */
+/** 已通过确认闸门后调用。所有会话先持久化删除阶段，成员会话还须保存最新用量快照。 */
 export class SessionDeletionService {
 	private readonly sessionIndex;
 	private readonly memberUsage;
@@ -78,8 +85,8 @@ export class SessionDeletionService {
 	private readonly db;
 	private readonly buffers;
 	private readonly pollMs;
-	private readonly messages?: Pick<SessionMessageStore, "deleteSession">;
-	private readonly flushMessages?: (sessionId: string, deadline: number) => Promise<void>;
+	private readonly messages: SessionDeletionDeps["messages"];
+	private readonly flushMessages: SessionDeletionDeps["flushMessages"];
 
 	constructor(deps: SessionDeletionDeps) {
 		const { gateway, buffers, sessionIndex, memberUsage, db } = deps;
@@ -98,41 +105,15 @@ export class SessionDeletionService {
 	async remove(sessionId: string, drain: Promise<unknown>) {
 		const row = await this.sessionIndex.get(sessionId);
 		if (!row) throw new KitError("not_found", "会话不存在");
-		if (!(await this.memberUsage.isMemberSession(sessionId))) {
-			const deadline = Date.now() + this.timeoutMs;
-			await beforeDeadline(drain, deadline);
-			if (this.flushMessages) {
-				try {
-					await beforeDeadline(this.flushMessages(sessionId, deadline), deadline);
-				} catch {
-					/* 同步失败仍删除，已落库正文靠封印保留。 */
-				}
-			}
-			// 时限在发起前检查。Promise 一旦作为参数求值，DELETE 就已经发出。
-			if (Date.now() >= deadline) {
-				throw new KitError("conflict", "删除超时，远端会话未删除，请重试", { retryable: true });
-			}
-			const pending = this.gateway.deleteSession(sessionId, { ignoreNotFound: true });
-			void pending.catch(() => {});
-			try {
-				await beforeDeadline(pending, deadline);
-			} catch (error) {
-				if (error instanceof DeadlineError) {
-					throw new KitError("conflict", "删除结果尚未确认，请重试", { retryable: true });
-				}
-				throw error;
-			}
-			await this.messages?.deleteSession(sessionId);
-			await this.sessionIndex.remove(sessionId);
-			return;
-		}
+		const member = await this.memberUsage.isMemberSession(sessionId);
 		const previous = await this.deletionStage(sessionId);
 		const recovering = previous?.stage === "deleting" || previous?.stage === "uncertain";
 		const attempt: Attempt = {
 			sessionId,
 			subjectId: row.subject_id,
+			member,
 			deadline: Date.now() + this.timeoutMs,
-			stage: recovering ? "delete" : "stop",
+			stage: recovering || !member ? "delete" : "stop",
 			executionStopped: false,
 			remoteStarted: recovering,
 			confirmedDeleted: false,
@@ -141,8 +122,18 @@ export class SessionDeletionService {
 		};
 		try {
 			await this.execute(attempt, drain);
-		} catch {
-			await this.fail(attempt);
+		} catch (error) {
+			await this.fail(attempt, error);
+		}
+	}
+
+	private async syncBeforeDelete(sessionId: string, deadline: number) {
+		if (Date.now() >= deadline) throw new DeadlineError();
+		try {
+			await beforeDeadline(this.flushMessages(sessionId, deadline), deadline);
+		} catch (error) {
+			if (error instanceof DeadlineError) throw error;
+			throw new MessageSyncError();
 		}
 	}
 
@@ -200,13 +191,13 @@ export class SessionDeletionService {
 
 	private async removeRemote(attempt: Attempt) {
 		attempt.stage = "delete";
+		// 上一次 DELETE 已发出时，写保护会阻止补同步。重试仅在重新核对详情后继续删除。
+		if (!attempt.remoteStarted) await this.syncBeforeDelete(attempt.sessionId, attempt.deadline);
+		if (Date.now() >= attempt.deadline) throw new DeadlineError();
 		await this.setDeletionStage(attempt.sessionId, attempt.subjectId, "deleting");
 		if (Date.now() >= attempt.deadline) {
-			await this.setDeletionStage(
-				attempt.sessionId,
-				attempt.subjectId,
-				attempt.keepWriteProtection ? "captured" : "preparing",
-			);
+			const previous = attempt.member && !attempt.keepWriteProtection ? "captured" : "preparing";
+			await this.setDeletionStage(attempt.sessionId, attempt.subjectId, attempt.remoteStarted ? "uncertain" : previous);
 			throw new DeadlineError();
 		}
 		attempt.remoteStarted = true;
@@ -224,16 +215,16 @@ export class SessionDeletionService {
 		}
 	}
 
-	private async fail(attempt: Attempt): Promise<never> {
+	private async fail(attempt: Attempt, error: unknown): Promise<never> {
 		if (!attempt.confirmedDeleted && !attempt.remoteStarted && !attempt.keepWriteProtection) {
 			try {
-				await this.memberUsage.releaseFinal(attempt.sessionId);
+				if (attempt.member) await this.memberUsage.releaseFinal(attempt.sessionId);
 				await this.clearDeletionStage(attempt.sessionId);
 			} catch {
 				/* 数据库不可写时保留持久阶段，恢复后再次确认；不泄露底层错误。 */
 			}
 		}
-		throw new KitError("conflict", failureMessage(attempt), {
+		throw new KitError("conflict", failureMessage(attempt, error), {
 			retryable: true,
 			details: {
 				stage: attempt.stage,
@@ -252,22 +243,20 @@ export class SessionDeletionService {
 		await beforeDeadline(drain, attempt.deadline);
 		const info = await beforeDeadline(this.gateway.getSession(attempt.sessionId), attempt.deadline);
 		// 详情明确返回 404 时，保留已知用量并完成本地收尾。
-		const captured = info !== null && (await this.capture(attempt, info));
-		if (captured) {
-			if (this.flushMessages) {
-				try {
-					await beforeDeadline(this.flushMessages(attempt.sessionId, attempt.deadline), attempt.deadline);
-				} catch {
-					/* 同步失败仍删除远端，已落库正文靠封印保留。 */
-				}
-			}
-			await this.removeRemote(attempt);
-		}
+		const remotePresent = info !== null && (!attempt.member || (await this.capture(attempt, info)));
+		if (remotePresent) await this.removeRemote(attempt);
 		attempt.confirmedDeleted = true;
 		attempt.executionStopped = true;
 		attempt.stage = "finalize";
-		await this.messages?.deleteSession(attempt.sessionId);
-		await this.memberUsage.markDeleted(attempt.sessionId, { remoteMissing: !captured });
+		await this.messages.deleteSession(attempt.sessionId);
+		if (attempt.member) {
+			await this.memberUsage.markDeleted(attempt.sessionId, { remoteMissing: !remotePresent });
+		} else {
+			await this.db.transaction(async () => {
+				await this.sessionIndex.remove(attempt.sessionId);
+				await this.clearDeletionStage(attempt.sessionId);
+			});
+		}
 	}
 
 	blocksMutations(sessionId: string): Promise<boolean> {

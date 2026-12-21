@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
 	createDocumentSessionMessageStore,
-	MessageOrdinalConflictError,
 	type MessageDocument,
 	type MessageDocumentCollection,
+	MessageOrdinalConflictError,
 } from "./session-message-documents.ts";
-import { createMemorySessionMessageStore } from "./session-messages.ts";
 import type { SessionMessageRow } from "./session-messages.ts";
+import { createMemorySessionMessageStore } from "./session-messages.ts";
 
 function row(eventId: string, text: string): SessionMessageRow {
 	return {
@@ -36,13 +36,19 @@ function fakeCollection(): MessageDocumentCollection & { records: MessageDocumen
 	const watermarks = new Map<string, number>();
 	const fingerprints = new Map<string, string>();
 	const active = (item: MessageDocument) => !item.isDeleted;
+	const guarded = (row: MessageDocument) =>
+		sealed.has(row.sessionId) || (watermarks.get(row.sessionId) ?? 0) > row.generation
+			? { ...row, isDeleted: true }
+			: row;
 	return {
 		records,
 		sealed,
-		async put(record) {
+		async put(input) {
+			const record = guarded(input);
 			const sameEvent = records.find((item) => item.sessionId === record.sessionId && item.eventId === record.eventId);
 			if (sameEvent && sameEvent.ordinal !== record.ordinal) {
-				if (sameEvent.generation <= record.generation) Object.assign(sameEvent, { ...record, ordinal: sameEvent.ordinal });
+				if (sameEvent.generation <= record.generation)
+					Object.assign(sameEvent, { ...record, ordinal: sameEvent.ordinal });
 				return sameEvent.ordinal;
 			}
 			const index = records.findIndex((item) => item.sessionId === record.sessionId && item.ordinal === record.ordinal);
@@ -56,6 +62,16 @@ function fakeCollection(): MessageDocumentCollection & { records: MessageDocumen
 		async ordinalOf(sessionId, eventId) {
 			return records.find((item) => item.sessionId === sessionId && item.eventId === eventId)?.ordinal ?? null;
 		},
+		async currentGeneration(sessionId) {
+			return Math.max(
+				watermarks.get(sessionId) ?? 0,
+				...records.filter((row) => row.sessionId === sessionId).map((row) => row.generation),
+			);
+		},
+		async positionOf(sessionId, eventId) {
+			const row = records.find((item) => active(item) && item.sessionId === sessionId && item.eventId === eventId);
+			return row?.position ?? row?.ordinal ?? null;
+		},
 		async maxOrdinal(sessionId) {
 			const ordinals = records.filter((item) => item.sessionId === sessionId).map((item) => item.ordinal);
 			return ordinals.length ? Math.max(...ordinals) : null;
@@ -64,15 +80,23 @@ function fakeCollection(): MessageDocumentCollection & { records: MessageDocumen
 			return records
 				.filter(
 					(item) =>
-						active(item) && item.sessionId === sessionId && (afterOrdinal == null || item.ordinal > afterOrdinal),
+						active(item) &&
+						item.sessionId === sessionId &&
+						(afterOrdinal == null || (item.position ?? item.ordinal) > afterOrdinal),
 				)
-				.sort((left, right) => left.ordinal - right.ordinal)
+				.sort((left, right) => (left.position ?? left.ordinal) - (right.position ?? right.ordinal))
 				.slice(0, limit);
 		},
 		async keys(sessionId) {
 			return records
 				.filter((item) => active(item) && item.sessionId === sessionId)
-				.map((item) => ({ ordinal: item.ordinal, eventId: item.eventId }));
+				.sort((a, b) => (a.position ?? a.ordinal) - (b.position ?? b.ordinal))
+				.map(({ ordinal, eventId, position, generation }) => ({
+					ordinal,
+					eventId,
+					position: position ?? ordinal,
+					generation,
+				}));
 		},
 		async markDeleted(sessionId, ordinals, generation) {
 			const drop = new Set(ordinals);
@@ -132,8 +156,8 @@ describe("MongoDB 消息正文", () => {
 		expect(await store.matchesReplica("sess_1")).toBe(true);
 		await store.deleteMissing("sess_1", ["evt_a", "evt_c"]);
 		expect(await store.matchesReplica("sess_1")).toBe(false);
-		await store.rememberReplica("sess_1", ["evt_c", "evt_a"]);
-		expect(await store.matchesReplica("sess_1")).toBe(true);
+		await expect(store.rememberReplica("sess_1", ["evt_c", "evt_a"])).rejects.toThrow("消息副本未完整写入");
+		expect(await store.matchesReplica("sess_1")).toBe(false);
 	});
 
 	it("删缺与删会话只打 isDeleted，历史分页不再返回", async () => {
@@ -141,7 +165,8 @@ describe("MongoDB 消息正文", () => {
 		const store = createDocumentSessionMessageStore(collection);
 		await store.upsert([row("evt_1", "留下"), row("evt_old", "去掉")]);
 		await store.deleteMissing("sess_1", ["evt_1"]);
-		expect(await store.ordinalOf("sess_1", "evt_old")).toBe(1);
+		expect(await collection.ordinalOf("sess_1", "evt_old")).toBe(1);
+		expect(await store.ordinalOf("sess_1", "evt_old")).toBeNull();
 		expect(await store.ordinalOf("sess_1", "evt_1")).toBe(0);
 		expect((await store.page("sess_1", 10)).map((item) => item.event_id)).toEqual(["evt_1"]);
 		expect(collection.records.find((item) => item.eventId === "evt_old")?.isDeleted).toBe(true);

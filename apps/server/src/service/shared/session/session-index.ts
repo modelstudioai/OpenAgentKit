@@ -365,7 +365,7 @@ export class SessionIndexService {
 		);
 	}
 
-	/** 整段拉完且最后一条已定稿时，记下云上末尾事件编号。打开历史用它对照，不看 last_event_at。 */
+	/** 完整同步后发布跨库版本。末条未定稿时 eventId 仍为空，下一次打开首页会重新拉取。 */
 	async publishMessageEpoch(sessionId: string, epoch: string, eventId: string | null) {
 		const result = await this.db.write((manager) =>
 			manager.update(

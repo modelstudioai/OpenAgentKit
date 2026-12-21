@@ -12,7 +12,6 @@ import {
 	type SessionMessageRow,
 	type SessionMessageStore,
 } from "../store/session-messages.ts";
-import type { SessionReplica } from "../store/session-replicas.ts";
 
 const PAGE_LIMIT = 100;
 const MAX_ATTEMPTS = 4;
@@ -30,7 +29,6 @@ export interface SessionMessageSyncOptions {
 	messageMaxBytes?: number;
 	now?: () => Date;
 	epochs?: {
-		snapshot(sessionId: string): Promise<SessionReplica | null>;
 		publish(sessionId: string, epoch: string, eventId: string | null): Promise<boolean>;
 	};
 }
@@ -56,6 +54,7 @@ interface PageCursor {
 	pages: number;
 	written: number;
 	seen: string[];
+	positions: Map<string, number>;
 	visited: Set<string>;
 	/** 空列表视为定稿。有消息时由最后一条覆盖。 */
 	tailSettled: boolean;
@@ -106,23 +105,26 @@ function stateOf(job: SessionMessageJob) {
 async function retireMarker(ctx: SyncContext, job: SessionMessageJob) {
 	const state = stateOf(job);
 	if (!state.dirty || state.retired || !ctx.epochs) return;
-	if (!(await ctx.jobs.owns(job.job_id, job.generation))) return;
-	await ctx.epochs.publish(job.session_id, "", null);
-	state.retired = true;
+	await ctx.jobs.transaction(async () => {
+		if (!(await ctx.jobs.owns(job.job_id, job.generation))) return;
+		await ctx.epochs?.publish(job.session_id, "", null);
+		state.retired = true;
+	});
 }
 
-/** 在改副本之前撤掉末条标记。进度还没写入任务行时，后续失败也能靠这次撤标记挡住旧副本。 */
+/** 首次写入（包括空列表删缺）前撤销旧发布版本。备份恢复后先追上消息库的实际代次。 */
 async function prepareWrite(ctx: SyncContext, job: SessionMessageJob) {
-	if (!(await ctx.jobs.owns(job.job_id, job.generation))) return false;
 	const state = stateOf(job);
-	if (!state.retired && ctx.epochs) {
-		await ctx.epochs.publish(job.session_id, "", null);
-		state.retired = true;
+	if (state.retired) return ctx.jobs.owns(job.job_id, job.generation);
+	const floor = await ctx.messages.currentGeneration(job.session_id);
+	return ctx.jobs.transaction(async () => {
 		if (!(await ctx.jobs.owns(job.job_id, job.generation))) return false;
-	}
-	state.dirty = true;
-	state.retired = true;
-	return true;
+		if (floor >= job.generation && !(await ctx.jobs.advanceGeneration(job, floor))) return false;
+		if (ctx.epochs && !(await ctx.epochs.publish(job.session_id, "", null))) throw new Error("会话已不存在");
+		state.dirty = true;
+		state.retired = true;
+		return true;
+	});
 }
 
 /** 本轮已经写过正文，或接手时库里已是半轮。失败退出前撤掉末条标记，避免历史继续读这份副本。 */
@@ -166,12 +168,13 @@ function messageRow(
 	target: SessionMessageTarget,
 	size: number,
 	syncedAt: string,
-	ordinal: number,
+	position: number,
 ): SessionMessageRow {
 	return {
 		sessionId: job.session_id,
 		eventId: message.id,
-		ordinal,
+		ordinal: position,
+		position,
 		object: message.object,
 		status: message.status,
 		role: message.role,
@@ -197,7 +200,7 @@ async function collectPage(
 	cursor: PageCursor,
 ) {
 	const batch: SessionMessageRow[] = [];
-	const messages = distinguishSyntheticIds(page.messages, cursor.pages * PAGE_LIMIT);
+	const messages = distinguishSyntheticIds(page.messages, cursor.seen.length);
 	for (const message of messages) {
 		const size = bytesOf(message);
 		if (size > ctx.messageMaxBytes) {
@@ -208,7 +211,9 @@ async function collectPage(
 			await failTerminal(ctx, job, "oversized_message");
 			return null;
 		}
-		batch.push(messageRow(message, job, target, size, ctx.now().toISOString(), 0));
+		const position = cursor.positions.get(message.id) ?? cursor.positions.size;
+		cursor.positions.set(message.id, position);
+		batch.push(messageRow(message, job, target, size, ctx.now().toISOString(), position));
 		cursor.seen.push(message.id);
 	}
 	return batch;
@@ -262,7 +267,7 @@ function noteTail(cursor: PageCursor, page: MessagePage) {
 	if (last) cursor.tailSettled = listedMessageSettled(last);
 }
 
-/** ready：完整一轮已删缺，历史可以读。superseded：有更新任务，本轮没删缺。stale：租约丢了或只跑了半轮。 */
+/** ready：完整一轮已删缺，历史可以读。superseded：有更新任务，本轮不发布。stale：租约丢失。 */
 type FinishOutcome = "ready" | "superseded" | "stale";
 
 /** 已有更新任务时撤掉末条标记并跳过本轮。返回 null 表示仍由本轮继续。 */
@@ -283,27 +288,22 @@ async function finishJob(
 	const at = ctx.now().toISOString();
 	const early = await yieldToNewer(ctx, job, at);
 	if (early) return early;
-	const fullPass = job.page_token == null;
-	if (fullPass) {
-		if (!(await ctx.jobs.owns(job.job_id, job.generation))) return "stale";
-		await ctx.messages.deleteMissing(job.session_id, seen, job.generation);
-	}
-	// 删缺期间可能插入更新任务。这时不能发布本轮快照，否则历史会把即将被替换的副本当成对齐。
+	if (!(await prepareWrite(ctx, job))) return "stale";
+	await ctx.messages.deleteMissing(job.session_id, seen, job.generation);
 	const late = await yieldToNewer(ctx, job, at);
 	if (late) return late;
-	const shouldPublish = Boolean(fullPass && tailSettled && ctx.epochs);
-	const lastId = seen.at(-1) ?? "";
-	const epoch = shouldPublish ? ((await ctx.epochs?.snapshot(job.session_id))?.lastEventAt ?? "") : "";
-	// 半轮续传没有完整 seen，不能删缺。先撤掉已发布标记，避免历史把混有旧事件的副本当成对齐。
-	if (!fullPass) await retireMarker(ctx, job);
-	if (shouldPublish) {
-		if (!(await ctx.jobs.owns(job.job_id, job.generation))) return "stale";
-		await ctx.messages.rememberReplica(job.session_id, seen);
-	}
-	const ok = await ctx.jobs.finish(job.job_id, job.generation, "succeeded", null, at);
-	if (!ok || !fullPass) return "stale";
-	if (shouldPublish && ctx.epochs) await ctx.epochs.publish(job.session_id, epoch, lastId);
-	return "ready";
+	// 末条未定稿时仍给本次分页一个版本，下一次打开首页继续向云上核对。
+	const revision = await ctx.messages.rememberReplica(job.session_id, seen, job.generation);
+	return ctx.jobs.transaction(async (): Promise<FinishOutcome> => {
+		const changed = await yieldToNewer(ctx, job, at);
+		if (changed) return changed;
+		const ok = await ctx.jobs.finish(job.job_id, job.generation, "succeeded", null, at);
+		if (!ok) return "stale";
+		const lastId = tailSettled ? (seen.at(-1) ?? "") : null;
+		if (ctx.epochs && !(await ctx.epochs.publish(job.session_id, revision, lastId)))
+			throw new Error("会话副本发布失败");
+		return "ready";
+	});
 }
 
 async function release(ctx: SyncContext, job: SessionMessageJob, errorCode: string) {
@@ -316,12 +316,14 @@ async function release(ctx: SyncContext, job: SessionMessageJob, errorCode: stri
 	});
 }
 
-function openCursor(job: SessionMessageJob): PageCursor {
+function openCursor(): PageCursor {
 	return {
-		token: job.page_token,
-		pages: job.pages_written,
-		written: job.stored_bytes,
+		// 每轮必须从头收集有序编号。上次进度只用于识别已有半轮写入。
+		token: null,
+		pages: 0,
+		written: 0,
 		seen: [],
+		positions: new Map(),
 		visited: new Set(),
 		tailSettled: true,
 	};
@@ -335,7 +337,7 @@ async function runJob(ctx: SyncContext, job: SessionMessageJob) {
 			await finish(ctx, job, "skipped", skipCode(target));
 			return;
 		}
-		const cursor = openCursor(job);
+		const cursor = openCursor();
 		let step: "continue" | "done" | "failed" | "stale" = "continue";
 		while (step === "continue") step = await writeOnePage(ctx, job, target, cursor);
 		if (step === "done") await finishJob(ctx, job, cursor.seen, cursor.tailSettled);
@@ -444,16 +446,16 @@ async function pullInline(
 	target: SessionMessageTarget,
 	options: InlineSyncOptions,
 ) {
-	const cursor = openCursor(job);
+	const cursor = openCursor();
 	const failures = { count: 0 };
 	while (true) {
 		if (await inlineHalt(ctx, job, options)) return "timeout" as const;
 		const page = await readInlinePage(ctx, job, cursor, options, failures);
 		if (page === "retry") continue;
 		if (page === "failed" || page === "rejected") return page;
+		if (await inlineHalt(ctx, job, options)) return "timeout" as const;
 		const step = await storeInlinePage(ctx, job, target, cursor, page);
 		if (step === "stale") return "failed" as const;
-		if (step === "superseded") return "superseded" as const;
 		if (step !== "continue") return step;
 	}
 }

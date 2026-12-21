@@ -1,15 +1,18 @@
 import {
 	assignOrdinals,
-	replicaFingerprint,
+	type ReplicaKey,
+	replicaRevision,
 	type SessionMessageRow,
 	type SessionMessageStore,
 	toStoredMessage,
+	verifyReplica,
 } from "./session-messages.ts";
 
 /** 正文集合里的一条消息。同一会话内用 ordinal 排序，用 eventId 覆盖。删除只写 isDeleted。 */
 export interface MessageDocument {
 	sessionId: string;
 	ordinal: number;
+	position?: number;
 	eventId: string;
 	type: string;
 	role: string;
@@ -32,16 +35,18 @@ export class MessageOrdinalConflictError extends Error {
 }
 
 export interface MessageDocumentCollection {
-	/** 返回实际写入的序号。同 eventId 已在别的序号上时，沿用那个序号。 */
+	/** 先写不可见行，按代次和封印决定是否激活。必须在存储端保证这一点，写入方可能收不到回执。 */
 	put(row: MessageDocument): Promise<number>;
 	/** 含已逻辑删除的文档，便于同 eventId 覆盖复活并避开唯一索引冲突。 */
 	ordinalOf(sessionId: string, eventId: string): Promise<number | null>;
 	/** 含已逻辑删除的文档，避免新序号撞上旧文档的唯一键。 */
 	maxOrdinal(sessionId: string): Promise<number | null>;
+	positionOf(sessionId: string, eventId: string): Promise<number | null>;
+	currentGeneration(sessionId: string): Promise<number>;
 	/** 只返回未删除文档。 */
 	range(sessionId: string, afterOrdinal: number | undefined, limit: number): Promise<MessageDocument[]>;
 	/** 只返回未删除文档，供删缺对齐。 */
-	keys(sessionId: string): Promise<Array<{ ordinal: number; eventId: string }>>;
+	keys(sessionId: string): Promise<ReplicaKey[]>;
 	/** 逻辑删除指定序号；不物理删文档。传入代次时，不碰更高代次的行。 */
 	markDeleted(sessionId: string, ordinals: readonly number[], generation?: number): Promise<void>;
 	/** 会话删完后封印：迟到写入不得清掉 isDeleted。 */
@@ -49,9 +54,9 @@ export interface MessageDocumentCollection {
 	isSealed(sessionId: string): Promise<boolean>;
 	/** 本会话是否已有更高代次。已逻辑删除的行和空列表水位都算。 */
 	superseded(sessionId: string, generation: number): Promise<boolean>;
-	/** 记下本代次已完成删缺。空列表没有正文行，也必须挡住旧代次再写入。 */
+	/** 全量重写完毕，提升水位并使旧代正文（包括在途写入）不可见。 */
 	noteGeneration(sessionId: string, generation: number): Promise<void>;
-	writeFingerprint(sessionId: string, fingerprint: string): Promise<void>;
+	writeFingerprint(sessionId: string, fingerprint: string, generation?: number): Promise<void>;
 	readFingerprint(sessionId: string): Promise<string | null>;
 }
 
@@ -61,6 +66,7 @@ function documentOf(row: SessionMessageRow, generation: number): MessageDocument
 	return {
 		sessionId: row.sessionId,
 		ordinal: row.ordinal,
+		position: row.position ?? row.ordinal,
 		eventId: row.eventId,
 		type: row.type,
 		role: row.role,
@@ -77,7 +83,7 @@ function rowOf(record: MessageDocument, sample?: SessionMessageRow): SessionMess
 	return {
 		sessionId: record.sessionId,
 		eventId: record.eventId,
-		ordinal: record.ordinal,
+		ordinal: record.position ?? record.ordinal,
 		object: sample?.object ?? "message",
 		status: sample?.status ?? "completed",
 		role: record.role,
@@ -100,22 +106,13 @@ export function createDocumentSessionMessageStore(collection: MessageDocumentCol
 		let cursor = ordinal;
 		for (let attempt = 0; attempt < ORDINAL_ATTEMPTS; attempt++) {
 			if (await collection.superseded(source.sessionId, generation)) return;
-			const known = await collection.ordinalOf(source.sessionId, source.eventId);
-			if (known != null) cursor = known;
-			const sealed = await collection.isSealed(source.sessionId);
 			try {
-				const written = await collection.put({
-					...documentOf({ ...source, ordinal: cursor }, generation),
-					isDeleted: sealed,
-				});
-				if (await collection.isSealed(source.sessionId)) await collection.markDeleted(source.sessionId, [written]);
-				else if (await collection.superseded(source.sessionId, generation))
-					await collection.markDeleted(source.sessionId, [written], generation);
+				await collection.put(documentOf({ ...source, ordinal: cursor }, generation));
 				return;
 			} catch (error) {
 				if (!(error instanceof MessageOrdinalConflictError)) throw error;
-				const max = await collection.maxOrdinal(source.sessionId);
-				cursor = (max ?? -1) + 1;
+				const known = await collection.ordinalOf(source.sessionId, source.eventId);
+				cursor = known ?? ((await collection.maxOrdinal(source.sessionId)) ?? -1) + 1;
 			}
 		}
 		throw new MessageOrdinalConflictError();
@@ -155,22 +152,32 @@ export function createDocumentSessionMessageStore(collection: MessageDocumentCol
 			await collection.sealSession(sessionId);
 		},
 		ordinalOf(sessionId, eventId) {
-			return collection.ordinalOf(sessionId, eventId);
+			return collection.positionOf(sessionId, eventId);
 		},
 		async hasVisible(sessionId, eventId) {
 			if (await collection.isSealed(sessionId)) return false;
 			const keys = await collection.keys(sessionId);
 			return keys.some((key) => key.eventId === eventId);
 		},
-		async rememberReplica(sessionId, eventIds) {
-			await collection.writeFingerprint(sessionId, replicaFingerprint(eventIds));
+		currentGeneration: (sessionId) => collection.currentGeneration(sessionId),
+		async rememberReplica(sessionId, eventIds, generation) {
+			const revision = replicaRevision(eventIds, generation ?? 0);
+			if ((await collection.isSealed(sessionId)) || !verifyReplica(await collection.keys(sessionId), revision))
+				throw new Error("消息副本未完整写入");
+			await collection.writeFingerprint(sessionId, revision, generation);
+			return revision;
 		},
-		async matchesReplica(sessionId) {
+		async revision(sessionId) {
+			if (await collection.isSealed(sessionId)) return null;
+			const saved = await collection.readFingerprint(sessionId);
+			if (!saved || (await collection.superseded(sessionId, Number(saved.split(".")[0])))) return null;
+			return saved;
+		},
+		async matchesReplica(sessionId, expected) {
 			if (await collection.isSealed(sessionId)) return false;
 			const saved = await collection.readFingerprint(sessionId);
-			if (!saved) return false;
-			const keys = await collection.keys(sessionId);
-			return replicaFingerprint(keys.map((key) => key.eventId)) === saved;
+			if (!saved || (expected && saved !== expected)) return false;
+			return verifyReplica(await collection.keys(sessionId), saved);
 		},
 	};
 }

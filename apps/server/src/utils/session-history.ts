@@ -2,7 +2,12 @@ import { KitError, type SessionEvent } from "@openagentkit/sdk/protocol";
 import type { ProviderSessionEvent } from "@openagentpack/sdk";
 import { toContractEvent } from "../gateway/bailian/sdk.ts";
 import type { SessionMessageJobStore } from "../store/session-message-jobs.ts";
-import { decodeMessageCursor, encodeMessageCursor, type SessionMessageStore } from "../store/session-messages.ts";
+import {
+	cursorVersion,
+	decodeMessageCursor,
+	encodeMessageCursor,
+	type SessionMessageStore,
+} from "../store/session-messages.ts";
 import type { SessionReplica } from "../store/session-replicas.ts";
 import type { SessionMessageSync } from "./session-message-sync.ts";
 
@@ -20,6 +25,13 @@ interface StoredMessage {
 	raw_json: string | null;
 }
 
+interface HistoryQuery {
+	pageToken?: string;
+	afterId?: string;
+	limit?: number;
+	signal?: AbortSignal;
+}
+
 export interface SessionHistoryOptions {
 	attempts: number;
 	jobs: SessionMessageJobStore;
@@ -31,7 +43,7 @@ export interface SessionHistoryOptions {
 	/** 未配置 MongoDB 时直接返回云上这一页。不入队、不补同步、不写本地。 */
 	providerEvents(
 		sessionId: string,
-		query: { pageToken?: string; afterId?: string; limit?: number; signal?: AbortSignal },
+		query: HistoryQuery,
 	): Promise<{ events: SessionEvent[]; next_page_token: string | null }>;
 }
 
@@ -55,57 +67,70 @@ function restore(row: StoredMessage): SessionEvent {
  * 水合、对账和审批不经过这里。
  */
 export function createSessionHistory(options: SessionHistoryOptions) {
-	async function aligned(sessionId: string, signal?: AbortSignal) {
-		if (await options.jobs.inflight(sessionId)) return false;
-		const tail = await options.tail(sessionId, signal);
-		const saved = (await options.replica(sessionId))?.messagesSyncedEventId ?? null;
-		if (!tail) {
-			if (saved !== "") return false;
-			return (await options.messages.page(sessionId, 1)).length === 0;
-		}
-		// 合成编号无法可靠对应云上末条位置，避免仅凭相同内容指纹跳过同步。
-		if (tail.id.startsWith("kit.noid.") || (saved?.startsWith("kit.noid.") ?? false)) return false;
-		if (!(tail.settled && saved === tail.id)) return false;
-		if (!(await options.messages.hasVisible(sessionId, tail.id))) return false;
-		return options.messages.matchesReplica(sessionId);
+	function changed(): never {
+		throw new KitError("provider_error", "会话历史已更新，请从第一页重新读取", { retryable: true });
 	}
 
-	async function localPage(
-		sessionId: string,
-		pageToken: string | undefined,
-		afterId: string | undefined,
-		limit: number,
-	) {
-		let afterOrdinal: number | undefined;
-		if (pageToken) {
-			const cursor = decodeMessageCursor(pageToken);
-			if (!cursor) throw new KitError("invalid_request", "历史游标无效");
-			afterOrdinal = cursor.ordinal;
-		} else if (afterId) {
-			const ordinal = await options.messages.ordinalOf(sessionId, afterId);
-			if (ordinal == null) throw new KitError("invalid_request", "历史游标无效");
-			afterOrdinal = ordinal;
+	/** 补同步在首笔写入之前撤销 SQL 版本。前后两次核对，避免把并发重建的中间状态交给客户端。 */
+	async function published(sessionId: string) {
+		const saved = (await options.replica(sessionId))?.messagesSyncedEpoch;
+		if (!saved || saved !== (await options.messages.revision(sessionId)) || (await options.jobs.inflight(sessionId)))
+			return changed();
+		return saved;
+	}
+
+	async function aligned(sessionId: string, signal?: AbortSignal) {
+		if (await options.jobs.inflight(sessionId)) return null;
+		const tail = await options.tail(sessionId, signal);
+		const replica = await options.replica(sessionId);
+		const saved = replica?.messagesSyncedEventId;
+		if (!tail) {
+			if (saved !== "" || (await options.messages.page(sessionId, 1)).length !== 0) return null;
+			return { empty: true } as const;
 		}
+		if (!tail.settled || !tail.id || tail.id.startsWith("kit.noid.") || saved !== tail.id) return null;
+		const revision = replica?.messagesSyncedEpoch;
+		if (!revision || !(await options.messages.matchesReplica(sessionId, revision))) return null;
+		return { empty: false, revision } as const;
+	}
+
+	async function startPosition(sessionId: string, query: HistoryQuery, revision: string) {
+		if (query.pageToken) {
+			const cursor = decodeMessageCursor(query.pageToken);
+			if (!cursor || cursor.version !== cursorVersion(revision)) return changed();
+			return cursor.ordinal;
+		}
+		if (!query.afterId) return undefined;
+		const ordinal = await options.messages.ordinalOf(sessionId, query.afterId);
+		if (ordinal == null) throw new KitError("invalid_request", "历史游标无效");
+		return ordinal;
+	}
+
+	async function localPage(sessionId: string, query: HistoryQuery, limit: number, revision: string) {
+		const afterOrdinal = await startPosition(sessionId, query, revision);
 		const rows = await options.messages.page(sessionId, limit + 1, afterOrdinal);
+		if ((await published(sessionId)) !== revision) return changed();
 		const page = rows.slice(0, limit);
 		const last = page.at(-1);
 		return {
 			events: page.map(restore),
-			next_page_token: rows.length > limit && last ? encodeMessageCursor(last.ordinal) : null,
+			next_page_token: rows.length > limit && last ? encodeMessageCursor(last.ordinal, revision) : null,
 		};
 	}
 
-	async function freshPage(
-		sessionId: string,
-		query: { pageToken?: string; afterId?: string; limit?: number; signal?: AbortSignal },
-		limit: number,
-	) {
+	async function firstPage(sessionId: string, query: HistoryQuery, limit: number) {
+		const match = await aligned(sessionId, query.signal);
+		if (match?.empty) {
+			if (query.afterId) throw new KitError("invalid_request", "历史游标无效");
+			return { events: [], next_page_token: null };
+		}
+		if (match) return localPage(sessionId, query, limit, match.revision);
 		await options.sync.syncInline(sessionId, {
 			attempts: options.attempts,
 			deadline: Date.now() + HISTORY_BUDGET_MS,
 			...(query.signal ? { signal: query.signal } : {}),
 		});
-		return localPage(sessionId, undefined, query.afterId, limit);
+		return localPage(sessionId, query, limit, await published(sessionId));
 	}
 
 	return {
@@ -115,23 +140,12 @@ export function createSessionHistory(options: SessionHistoryOptions) {
 		 * 带 kitm1 游标的后续页不再问云上。
 		 * 未配置时关闭回写，整页改读 Provider，游标原样透传。
 		 */
-		async events(
-			sessionId: string,
-			query: { pageToken?: string; afterId?: string; limit?: number; signal?: AbortSignal } = {},
-		) {
+		async events(sessionId: string, query: HistoryQuery = {}) {
 			const limit = query.limit ?? 100;
-			if (!options.messages.configured) {
-				return options.providerEvents(sessionId, {
-					limit,
-					...(query.pageToken ? { pageToken: query.pageToken } : {}),
-					...(query.afterId ? { afterId: query.afterId } : {}),
-					...(query.signal ? { signal: query.signal } : {}),
-				});
-			}
-			const token = query.pageToken;
-			if (token && !token.startsWith("kitm1.")) throw new KitError("invalid_request", "历史游标无效");
-			if (token || (await aligned(sessionId, query.signal))) return localPage(sessionId, token, query.afterId, limit);
-			return freshPage(sessionId, query, limit);
+			if (!options.messages.configured) return options.providerEvents(sessionId, { ...query, limit });
+			if (!query.pageToken) return firstPage(sessionId, query, limit);
+			if (!query.pageToken.startsWith("kitm1.")) throw new KitError("invalid_request", "历史游标无效");
+			return localPage(sessionId, query, limit, await published(sessionId));
 		},
 	};
 }

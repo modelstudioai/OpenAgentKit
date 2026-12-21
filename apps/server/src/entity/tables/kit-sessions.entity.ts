@@ -53,7 +53,7 @@ export class KitSessionsEntity {
 	@Column("text", { nullable: true })
 	declare idle_epoch: string | null;
 
-	/** 上次完整副本对应的 idle_epoch。 */
+	/** 当前副本发布版本，含同步代次、随机标识和有序编号摘要。存量时间戳在下次完整同步时替换。 */
 	@Column("text", { nullable: true })
 	declare messages_synced_epoch: string | null;
 

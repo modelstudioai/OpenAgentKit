@@ -119,7 +119,9 @@ const settled = (id: string) => ({ id, settled: true });
 function historyOf(
 	stores: Awaited<ReturnType<typeof database>>,
 	gateway: {
-		listMessagePage: () => Promise<{ messages: ListedSessionMessage[]; next_page_token: string | null }>;
+		listMessagePage: (
+			pageToken?: string,
+		) => Promise<{ messages: ListedSessionMessage[]; next_page_token: string | null }>;
 	},
 	tail: { id: string; settled: boolean } | null = null,
 ) {
@@ -129,13 +131,12 @@ function historyOf(
 		jobs: stores.jobs,
 		messages: stores.messages,
 		gateway: {
-			async listMessagePage() {
+			async listMessagePage(_sessionId, query) {
 				listed += 1;
-				return gateway.listMessagePage();
+				return gateway.listMessagePage(query?.pageToken);
 			},
 		},
 		epochs: {
-			snapshot: (sessionId) => stores.sessionIndex.replica(sessionId),
 			publish: (sessionId, epoch, eventId) => stores.sessionIndex.publishMessageEpoch(sessionId, epoch, eventId),
 		},
 	});
@@ -153,15 +154,16 @@ function historyOf(
 			throw new Error("不应读云上整页");
 		},
 	});
-	return { history, calls: () => ({ listed, tails }) };
+	return { history, sync, calls: () => ({ listed, tails }) };
 }
 
 describe("会话历史读取", () => {
 	it("末尾已定稿且编号一致时只核对末尾，不再拉完整列表", async () => {
 		const stores = await database();
-		await seed(stores, { eventId: "evt_1" });
+		await seed(stores);
 		await stores.messages.upsert([stored("evt_1", JSON.stringify(source("evt_1", "你好")))]);
 		await stores.messages.rememberReplica("sess_1", ["evt_1"]);
+		await stores.sessionIndex.publishMessageEpoch("sess_1", (await stores.messages.revision("sess_1"))!, "evt_1");
 		const { history, calls } = historyOf(
 			stores,
 			{ listMessagePage: () => Promise.reject(new Error("不应拉取")) },
@@ -293,9 +295,10 @@ describe("会话历史读取", () => {
 
 	it("末条还在但中间缺一条时，不把残缺副本当成已对齐", async () => {
 		const stores = await database();
-		await seed(stores, { eventId: "idle" });
+		await seed(stores);
 		await stores.messages.upsert([stored("u1"), stored("old"), stored("idle")]);
 		await stores.messages.rememberReplica("sess_1", ["u1", "old", "idle"]);
+		await stores.sessionIndex.publishMessageEpoch("sess_1", (await stores.messages.revision("sess_1"))!, "idle");
 		await stores.messages.deleteMissing("sess_1", ["u1", "idle"]);
 		const { history, calls } = historyOf(
 			stores,
@@ -319,12 +322,158 @@ describe("会话历史读取", () => {
 	it("关系库末条还在但消息库没有这条时，不把空库当成空会话", async () => {
 		const stores = await database();
 		await seed(stores, { eventId: "evt_kept" });
-		const { history, calls } = historyOf(stores, {
-			listMessagePage: () => Promise.resolve({ messages: [message("evt_kept", "还在")], next_page_token: null }),
-		}, settled("evt_kept"));
+		const { history, calls } = historyOf(
+			stores,
+			{ listMessagePage: () => Promise.resolve({ messages: [message("evt_kept", "还在")], next_page_token: null }) },
+			settled("evt_kept"),
+		);
 		const page = await history.events("sess_1");
 		expect(page.events.map((item) => item.event_id)).toEqual(["evt_kept"]);
 		expect(calls().listed).toBe(1);
+	});
+
+	it("只恢复旧消息库时，末条和库内指纹都匹配也不能返回已经移除的事件", async () => {
+		const stores = await database();
+		await seed(stores);
+		let cloud = ["u1", "old", "u2", "idle"];
+		const gateway = {
+			listMessagePage: async () => ({ messages: cloud.map((id) => message(id, id)), next_page_token: null }),
+		};
+		const original = historyOf(stores, gateway, settled("idle"));
+		const first = await original.history.events("sess_1");
+		expect(first.events.map((item) => item.event_id)).toEqual(cloud);
+
+		cloud = ["u1", "u2", "idle"];
+		const current = historyOf({ ...stores, messages: createMemorySessionMessageStore() }, gateway, settled("idle"));
+		expect((await current.history.events("sess_1")).events.map((item) => item.event_id)).toEqual(cloud);
+		expect(await stores.messages.matchesReplica("sess_1")).toBe(true);
+
+		const restored = historyOf(stores, gateway, settled("idle"));
+		for (let i = 0; i < 2; i++) {
+			const page = await restored.history.events("sess_1");
+			expect(page.events.map((item) => item.event_id)).toEqual(cloud);
+		}
+		expect(restored.calls().listed).toBe(1);
+	});
+
+	it("只回滚关系库时，重新领取比消息库更高的代次，写入同一编号的最终正文", async () => {
+		const stores = await database();
+		const restored = { ...(await database()), messages: stores.messages };
+		await seed(stores);
+		await seed(restored);
+		const growing = historyOf(
+			stores,
+			{
+				listMessagePage: async () => ({
+					messages: [{ ...message("a", "仍在生成"), status: "in_progress" }],
+					next_page_token: null,
+				}),
+			},
+			{ id: "a", settled: false },
+		);
+		for (let i = 0; i < 3; i++) await growing.history.events("sess_1");
+		expect(growing.calls().listed).toBe(3);
+		const final = historyOf(
+			restored,
+			{ listMessagePage: async () => ({ messages: [message("a", "生成完成")], next_page_token: null }) },
+			settled("a"),
+		);
+		for (let i = 0; i < 2; i++) {
+			const page = await final.history.events("sess_1");
+			expect(page.events).toMatchObject([{ event_id: "a", content: [{ text: "生成完成" }] }]);
+		}
+		expect(await stores.messages.currentGeneration("sess_1")).toBeGreaterThan(3);
+		expect(final.calls().listed).toBe(1);
+	});
+
+	it("缺失的中间记录补回后，整页、后续页和 after_id 都按云端顺序读", async () => {
+		const stores = await database();
+		await seed(stores, { eventId: "c" });
+		await stores.messages.upsert([stored("a"), stored("c")]);
+		const cloud = ["a", "b", "c"];
+		const { history, calls } = historyOf(
+			stores,
+			{ listMessagePage: async () => ({ messages: cloud.map((id) => message(id, id)), next_page_token: null }) },
+			settled("c"),
+		);
+		const first = await history.events("sess_1", { limit: 2 });
+		expect(first.events.map((item) => item.event_id)).toEqual(["a", "b"]);
+		expect(first.next_page_token).toBeTruthy();
+		const next = await history.events("sess_1", { pageToken: first.next_page_token! });
+		expect(next.events.map((item) => item.event_id)).toEqual(["c"]);
+		const full = await history.events("sess_1");
+		expect(full.events.map((item) => item.event_id)).toEqual(cloud);
+		const after = await history.events("sess_1", { afterId: "b" });
+		expect(after.events.map((item) => item.event_id)).toEqual(["c"]);
+		expect(calls().listed).toBe(1);
+	});
+
+	it("后台只改写了一部分正文时，旧游标必须重读首页，重建成功后仍不能跨版本续页", async () => {
+		const stores = await database();
+		await seed(stores);
+		let cloud = ["a", "old", "idle"];
+		let failSecondPage = false;
+		const { history, sync, calls } = historyOf(
+			stores,
+			{
+				listMessagePage: async (token) => {
+					if (token === "p2") throw new Error("第二页临时失败");
+					const messages = cloud.map((id) => message(id, id));
+					if (failSecondPage) return { messages: messages.slice(0, 2), next_page_token: "p2" };
+					return { messages, next_page_token: null };
+				},
+			},
+			settled("idle"),
+		);
+		const first = await history.events("sess_1", { limit: 1 });
+		expect(first.events.map((item) => item.event_id)).toEqual(["a"]);
+		expect(first.next_page_token).toBeTruthy();
+		const pageToken = first.next_page_token!;
+		cloud = ["a", "new", "idle"];
+		failSecondPage = true;
+		await sync.accept({ webhookId: "wh_partial", sessionId: "sess_1", triggerType: "session.status_idled" });
+		expect(await sync.runOnce()).toBe(true);
+		expect(await stores.jobs.inflight("sess_1")).toBe("queued");
+		const stale = { code: "provider_error", retryable: true };
+		await expect(history.events("sess_1", { pageToken })).rejects.toMatchObject(stale);
+		expect(calls()).toEqual({ listed: 3, tails: 1 });
+		failSecondPage = false;
+		const rebuilt = await history.events("sess_1");
+		expect(rebuilt.events.map((item) => item.event_id)).toEqual(cloud);
+		await expect(history.events("sess_1", { pageToken })).rejects.toMatchObject(stale);
+		expect(calls().listed).toBe(4);
+	});
+
+	it("查询续页时恰好发布了同一组编号的新正文，也要拒绝旧游标", async () => {
+		const stores = await database();
+		await seed(stores);
+		let text = "初稿";
+		const { history, sync } = historyOf(
+			stores,
+			{
+				listMessagePage: async () => ({
+					messages: [message("a", "一"), message("b", text)],
+					next_page_token: null,
+				}),
+			},
+			settled("b"),
+		);
+		const first = await history.events("sess_1", { limit: 1 });
+		expect(first.next_page_token).toBeTruthy();
+		const read = stores.messages.page;
+		stores.messages.page = async (...args) => {
+			stores.messages.page = read;
+			text = "终稿";
+			await sync.accept({ webhookId: "wh_replaced", sessionId: "sess_1", triggerType: "session.status_idled" });
+			expect(await sync.runOnce()).toBe(true);
+			return read(...args);
+		};
+		await expect(history.events("sess_1", { pageToken: first.next_page_token! })).rejects.toMatchObject({
+			code: "provider_error",
+			retryable: true,
+		});
+		const updated = await history.events("sess_1");
+		expect(updated.events.at(-1)).toMatchObject({ event_id: "b", content: [{ text: "终稿" }] });
 	});
 
 	it("历史接手续传任务时从第一页重建，不再返回上游已移除的事件", async () => {
@@ -350,7 +499,6 @@ describe("会话历史读取", () => {
 				},
 			},
 			epochs: {
-				snapshot: (sessionId) => stores.sessionIndex.replica(sessionId),
 				publish: (sessionId, epoch, eventId) => stores.sessionIndex.publishMessageEpoch(sessionId, epoch, eventId),
 			},
 		});
@@ -417,9 +565,7 @@ describe("会话历史读取", () => {
 		let reads = 0;
 		const inner = stores.messages;
 		const messages = {
-			configured: true as const,
-			upsert: (rows: Parameters<typeof inner.upsert>[0], generation?: number) => inner.upsert(rows, generation),
-			page: (...args: Parameters<typeof inner.page>) => inner.page(...args),
+			...inner,
 			deleteMissing: async (sessionId: string, seenIds: readonly string[], generation?: number) => {
 				if (!held) {
 					held = true;
@@ -428,11 +574,6 @@ describe("会话历史读取", () => {
 				}
 				await inner.deleteMissing(sessionId, seenIds, generation);
 			},
-			deleteSession: (sessionId: string) => inner.deleteSession(sessionId),
-			ordinalOf: (sessionId: string, eventId: string) => inner.ordinalOf(sessionId, eventId),
-			hasVisible: (sessionId: string, eventId: string) => inner.hasVisible(sessionId, eventId),
-			rememberReplica: (sessionId: string, eventIds: readonly string[]) => inner.rememberReplica(sessionId, eventIds),
-			matchesReplica: (sessionId: string) => inner.matchesReplica(sessionId),
 		};
 		const sync = createSessionMessageSync({
 			jobs: stores.jobs,
@@ -445,7 +586,6 @@ describe("会话历史读取", () => {
 				},
 			},
 			epochs: {
-				snapshot: (sessionId) => stores.sessionIndex.replica(sessionId),
 				publish: (sessionId, epoch, eventId) => stores.sessionIndex.publishMessageEpoch(sessionId, epoch, eventId),
 			},
 		});
@@ -480,11 +620,15 @@ describe("会话历史读取", () => {
 		await seed(stores, { synced: null });
 		await stores.messages.upsert([stored("evt_old")]);
 		let reads = 0;
-		const { history, open, release } = gatedHistory(stores, () => {
-			reads += 1;
-			if (reads === 1) return { messages: [message("evt_kept", "留")], next_page_token: null };
-			throw new Error("第二遍拉取失败");
-		}, 1);
+		const { history, open, release } = gatedHistory(
+			stores,
+			() => {
+				reads += 1;
+				if (reads === 1) return { messages: [message("evt_kept", "留")], next_page_token: null };
+				throw new Error("第二遍拉取失败");
+			},
+			1,
+		);
 		const pending = history.events("sess_1");
 		await open;
 		await stores.jobs.accept({
@@ -514,7 +658,7 @@ function gatedHistory(
 	let held = false;
 	const inner = stores.messages;
 	const messages = {
-		configured: true as const,
+		...inner,
 		upsert: async (rows: Parameters<typeof inner.upsert>[0], generation?: number) => {
 			if (!held) {
 				held = true;
@@ -523,20 +667,12 @@ function gatedHistory(
 			}
 			await inner.upsert(rows, generation);
 		},
-		page: (...args: Parameters<typeof inner.page>) => inner.page(...args),
-		deleteMissing: (...args: Parameters<typeof inner.deleteMissing>) => inner.deleteMissing(...args),
-		deleteSession: (sessionId: string) => inner.deleteSession(sessionId),
-		ordinalOf: (sessionId: string, eventId: string) => inner.ordinalOf(sessionId, eventId),
-		hasVisible: (sessionId: string, eventId: string) => inner.hasVisible(sessionId, eventId),
-		rememberReplica: (sessionId: string, eventIds: readonly string[]) => inner.rememberReplica(sessionId, eventIds),
-		matchesReplica: (sessionId: string) => inner.matchesReplica(sessionId),
 	};
 	const sync = createSessionMessageSync({
 		jobs: stores.jobs,
 		messages,
 		gateway: { listMessagePage: async () => list() },
 		epochs: {
-			snapshot: (sessionId) => stores.sessionIndex.replica(sessionId),
 			publish: (sessionId, epoch, eventId) => stores.sessionIndex.publishMessageEpoch(sessionId, epoch, eventId),
 		},
 	});

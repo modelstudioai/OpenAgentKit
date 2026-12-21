@@ -370,21 +370,21 @@ export class SessionStreams {
 
 	private project(pump: SessionPump, force = false, live = false) {
 		const { sessionId } = pump;
-		const projected = this.runtime.project(this.buffers.ensure(sessionId), this.turns.get(sessionId));
-		if (projected.finished) this.turns.delete(sessionId);
+		const { status, finished } = this.runtime.project(this.buffers.ensure(sessionId), this.turns.get(sessionId));
+		if (finished) this.turns.delete(sessionId);
 		const previous = pump.lastStatus;
-		const changed = previous !== projected.status;
-		pump.lastStatus = projected.status;
-		const leftRunning = live && previous === "running" && projected.status !== "running";
-		if ((changed || force) && !pump.terminal) this.options.onStatus?.(sessionId, projected.status, leftRunning);
+		const changed = previous !== status;
+		pump.lastStatus = status;
+		const leftRunning = live && previous === "running" && status !== "running";
+		if ((changed || force) && !pump.terminal) this.options.onStatus?.(sessionId, status, leftRunning);
 		const terminalCopy =
 			live &&
 			!pump.terminal &&
-			(projected.status === "idle" || projected.status === "failed") &&
+			(status === "idle" || status === "failed") &&
 			(previous === "running" || previous === "requires_action");
-		if (terminalCopy) this.options.onLiveSettled?.(sessionId, projected.status);
+		if (terminalCopy) this.options.onLiveSettled?.(sessionId, status);
 		// 审批结束后会重新进入 running。挂起期间的拆线计时不能把这一段提前掐掉。
-		if (live && previous === "requires_action" && projected.status === "running" && pump.references === 0) {
+		if (live && previous === "requires_action" && status === "running" && pump.references === 0) {
 			if (pump.detachTimer) {
 				clearTimeout(pump.detachTimer);
 				pump.detachTimer = undefined;

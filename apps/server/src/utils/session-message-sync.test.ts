@@ -9,7 +9,6 @@ import type { ListedSessionMessage } from "../gateway/session-messages.ts";
 import { openDatabase } from "../store/db.ts";
 import { createSessionMessageJobStore } from "../store/session-message-jobs.ts";
 import { createMemorySessionMessageStore } from "../store/session-messages.ts";
-import type { SessionReplica } from "../store/session-replicas.ts";
 import { createSqliteDatabase } from "../store/sqlite.ts";
 import { createSessionMessageSync } from "./session-message-sync.ts";
 
@@ -19,19 +18,9 @@ afterEach(async () => {
 });
 
 function epochs(published: Array<string | null>) {
-	const replica: SessionReplica = {
-		status: "idle",
-		lastEventAt: "2026-11-20T00:00:00.000Z",
-		idleEpoch: "2026-11-20T00:00:00.000Z",
-		messagesSyncedEpoch: "2026-11-20T00:00:00.000Z",
-		messagesSyncedEventId: "evt_old",
-	};
 	return {
-		snapshot: async () => replica,
-		publish: async (_sessionId: string, epoch: string, eventId: string | null) => {
+		publish: async (_sessionId: string, _revision: string, eventId: string | null) => {
 			published.push(eventId);
-			replica.messagesSyncedEpoch = epoch;
-			replica.messagesSyncedEventId = eventId;
 			return true;
 		},
 	};
@@ -318,6 +307,51 @@ describe("终态消息写入", () => {
 		expect(ids[3]?.startsWith("kit.noid.")).toBe(true);
 	});
 
+	it("短页边界变化不改变无 ID 事件的位置或编号", async () => {
+		const db = await database();
+		await seedSession(db);
+		const messages = createMemorySessionMessageStore();
+		const idle = { ...message("kit.noid.same", "idle"), type: "session_status", role: "" };
+		const cloud = [message("a"), idle, message("b"), message("running")];
+		let split = false;
+		const sync = createSessionMessageSync({
+			jobs: createSessionMessageJobStore(db),
+			messages,
+			gateway: {
+				listMessagePage: async (_id, options) => {
+					if (!split) return { messages: cloud, next_page_token: null };
+					return options?.pageToken
+						? { messages: cloud.slice(1), next_page_token: null }
+						: { messages: cloud.slice(0, 1), next_page_token: "p2" };
+				},
+			},
+		});
+		const refresh = async () => {
+			await sync.syncInline("sess_1", { attempts: 1, deadline: Date.now() + 5_000 });
+			return (await messages.page("sess_1", 10)).map((row) => row.event_id);
+		};
+		const first = await refresh();
+		expect(first).toEqual(["a", expect.stringMatching(/^kit\.noid\./), "b", "running"]);
+		split = true;
+		expect(await refresh()).toEqual(first);
+	});
+
+	it("任务成功与 SQL 版本发布处于同一个事务，发布失败不会留下成功任务", async () => {
+		const db = await database();
+		await seedSession(db);
+		const messages = createMemorySessionMessageStore();
+		const sync = createSessionMessageSync({
+			jobs: createSessionMessageJobStore(db),
+			messages,
+			epochs: { publish: async (_id, revision) => revision === "" },
+			gateway: { listMessagePage: async () => ({ messages: [message("a")], next_page_token: null }) },
+		});
+		await sync.accept({ webhookId: "wh_tx", sessionId: "sess_1", triggerType: "session.status_idled" });
+		expect(await sync.runOnce()).toBe(true);
+		const job = await db.read((manager) => manager.findOneBy(KitSessionMessageJobsEntity, { webhook_id: "wh_tx" }));
+		expect(job).toMatchObject({ status: "queued", error_code: "store_error" });
+	});
+
 	it("租约过期后旧代次不能覆盖新正文", async () => {
 		const db = await database();
 		await seedSession(db);
@@ -381,7 +415,7 @@ describe("终态消息写入", () => {
 			entered = resolve;
 		});
 		const messages = {
-			configured: true,
+			...inner,
 			upsert: async (rows: Parameters<typeof inner.upsert>[0], generation?: number) => {
 				if (generation === 1) {
 					entered();
@@ -389,13 +423,6 @@ describe("终态消息写入", () => {
 				}
 				await inner.upsert(rows, generation);
 			},
-			page: (...args: Parameters<typeof inner.page>) => inner.page(...args),
-			deleteMissing: (...args: Parameters<typeof inner.deleteMissing>) => inner.deleteMissing(...args),
-			deleteSession: (sessionId: string) => inner.deleteSession(sessionId),
-			ordinalOf: (sessionId: string, eventId: string) => inner.ordinalOf(sessionId, eventId),
-			hasVisible: (sessionId: string, eventId: string) => inner.hasVisible(sessionId, eventId),
-			rememberReplica: (sessionId: string, eventIds: readonly string[]) => inner.rememberReplica(sessionId, eventIds),
-			matchesReplica: (sessionId: string) => inner.matchesReplica(sessionId),
 		};
 		let reads = 0;
 		const sync = createSessionMessageSync({
@@ -440,25 +467,14 @@ describe("终态消息写入", () => {
 			entered = resolve;
 		});
 		const messages = {
-			configured: true,
-			upsert: (rows: Parameters<typeof inner.upsert>[0], generation?: number) => inner.upsert(rows, generation),
-			page: (...args: Parameters<typeof inner.page>) => inner.page(...args),
-			deleteMissing: async (
-				sessionId: string,
-				seenIds: readonly string[],
-				generation?: number,
-			) => {
+			...inner,
+			deleteMissing: async (sessionId: string, seenIds: readonly string[], generation?: number) => {
 				if (generation === 1) {
 					entered();
 					await gate;
 				}
 				await inner.deleteMissing(sessionId, seenIds, generation);
 			},
-			deleteSession: (sessionId: string) => inner.deleteSession(sessionId),
-			ordinalOf: (sessionId: string, eventId: string) => inner.ordinalOf(sessionId, eventId),
-			hasVisible: (sessionId: string, eventId: string) => inner.hasVisible(sessionId, eventId),
-			rememberReplica: (sessionId: string, eventIds: readonly string[]) => inner.rememberReplica(sessionId, eventIds),
-			matchesReplica: (sessionId: string) => inner.matchesReplica(sessionId),
 		};
 		let reads = 0;
 		const sync = createSessionMessageSync({
@@ -500,7 +516,7 @@ describe("终态消息写入", () => {
 			entered = resolve;
 		});
 		const messages = {
-			configured: true,
+			...inner,
 			upsert: async (rows: Parameters<typeof inner.upsert>[0], generation?: number) => {
 				if (generation === 1) {
 					entered();
@@ -508,13 +524,6 @@ describe("终态消息写入", () => {
 				}
 				await inner.upsert(rows, generation);
 			},
-			page: (...args: Parameters<typeof inner.page>) => inner.page(...args),
-			deleteMissing: (...args: Parameters<typeof inner.deleteMissing>) => inner.deleteMissing(...args),
-			deleteSession: (sessionId: string) => inner.deleteSession(sessionId),
-			ordinalOf: (sessionId: string, eventId: string) => inner.ordinalOf(sessionId, eventId),
-			hasVisible: (sessionId: string, eventId: string) => inner.hasVisible(sessionId, eventId),
-			rememberReplica: (sessionId: string, eventIds: readonly string[]) => inner.rememberReplica(sessionId, eventIds),
-			matchesReplica: (sessionId: string) => inner.matchesReplica(sessionId),
 		};
 		let reads = 0;
 		const sync = createSessionMessageSync({
@@ -556,7 +565,7 @@ describe("终态消息写入", () => {
 			entered = resolve;
 		});
 		const messages = {
-			configured: true,
+			...inner,
 			upsert: async (rows: Parameters<typeof inner.upsert>[0], generation?: number) => {
 				if (generation === 1) {
 					entered();
@@ -564,13 +573,6 @@ describe("终态消息写入", () => {
 				}
 				await inner.upsert(rows, generation);
 			},
-			page: (...args: Parameters<typeof inner.page>) => inner.page(...args),
-			deleteMissing: (...args: Parameters<typeof inner.deleteMissing>) => inner.deleteMissing(...args),
-			deleteSession: (sessionId: string) => inner.deleteSession(sessionId),
-			ordinalOf: (sessionId: string, eventId: string) => inner.ordinalOf(sessionId, eventId),
-			hasVisible: (sessionId: string, eventId: string) => inner.hasVisible(sessionId, eventId),
-			rememberReplica: (sessionId: string, eventIds: readonly string[]) => inner.rememberReplica(sessionId, eventIds),
-			matchesReplica: (sessionId: string) => inner.matchesReplica(sessionId),
 		};
 		let reads = 0;
 		const sync = createSessionMessageSync({
@@ -714,7 +716,7 @@ describe("终态消息写入", () => {
 		});
 		let held = false;
 		const messages = {
-			configured: true,
+			...inner,
 			upsert: async (rows: Parameters<typeof inner.upsert>[0], generation?: number) => {
 				if (!held) {
 					held = true;
@@ -723,13 +725,6 @@ describe("终态消息写入", () => {
 				}
 				await inner.upsert(rows, generation);
 			},
-			page: (...args: Parameters<typeof inner.page>) => inner.page(...args),
-			deleteMissing: (...args: Parameters<typeof inner.deleteMissing>) => inner.deleteMissing(...args),
-			deleteSession: (sessionId: string) => inner.deleteSession(sessionId),
-			ordinalOf: (sessionId: string, eventId: string) => inner.ordinalOf(sessionId, eventId),
-			hasVisible: (sessionId: string, eventId: string) => inner.hasVisible(sessionId, eventId),
-			rememberReplica: (sessionId: string, eventIds: readonly string[]) => inner.rememberReplica(sessionId, eventIds),
-			matchesReplica: (sessionId: string) => inner.matchesReplica(sessionId),
 		};
 		let reads = 0;
 		const sync = createSessionMessageSync({
@@ -775,19 +770,12 @@ describe("终态消息写入", () => {
 		let written = false;
 		let clock = new Date("2026-11-20T00:00:00.000Z");
 		const messages = {
-			configured: true,
+			...inner,
 			upsert: async (rows: Parameters<typeof inner.upsert>[0], generation?: number) => {
 				await inner.upsert(rows, generation);
 				written = true;
 				throw new Error("mongo down");
 			},
-			page: (...args: Parameters<typeof inner.page>) => inner.page(...args),
-			deleteMissing: (...args: Parameters<typeof inner.deleteMissing>) => inner.deleteMissing(...args),
-			deleteSession: (sessionId: string) => inner.deleteSession(sessionId),
-			ordinalOf: (sessionId: string, eventId: string) => inner.ordinalOf(sessionId, eventId),
-			hasVisible: (sessionId: string, eventId: string) => inner.hasVisible(sessionId, eventId),
-			rememberReplica: (sessionId: string, eventIds: readonly string[]) => inner.rememberReplica(sessionId, eventIds),
-			matchesReplica: (sessionId: string) => inner.matchesReplica(sessionId),
 		};
 		const sync = createSessionMessageSync({
 			jobs: createSessionMessageJobStore(db),
