@@ -199,8 +199,17 @@ export class UsageMeterService {
 	}
 
 	/** 持久缺口按受影响日期隔离，重试同一缺口不将截止日无限推向今天。 */
-	async failure(row: UsageLimitSession, calendar: UsageCalendar, changed = false) {
+	async failure(
+		row: UsageLimitSession,
+		calendar: UsageCalendar,
+		{ changed, reviewDay }: { changed?: boolean; reviewDay?: string } = {},
+	) {
 		if (!row.admission_month) return;
+		// 已结清会话的例行复查失败只涉及被核对的日期，不能据此推断今天有新消耗。
+		if (reviewDay) {
+			await this.update(row, { sync_pending: 1, gap_from: reviewDay, gap_until: reviewDay });
+			return;
+		}
 		const first = row.synced_until ?? row.events_from ?? calendar.cutover;
 		const from = beijingDay(new Date(first));
 		const lower = row.admission_day && row.admission_day > from ? row.admission_day : from;
@@ -272,6 +281,7 @@ export class UsageMeterService {
 		options: {
 			preview?: boolean;
 			force?: boolean;
+			reviewDay?: string;
 			deleted?: boolean;
 			useLastKnown?: boolean;
 			running?: boolean;
@@ -301,6 +311,7 @@ export class UsageMeterService {
 		}
 		if (options.preview) return projection;
 		await this.db.transaction(async () => {
+			const reviewDay = options.running ? undefined : options.reviewDay;
 			const totals = await this.persist(row, window.charges, seconds, calendar);
 			const changed = countersChanged(row, values);
 			const baseline =
@@ -319,7 +330,7 @@ export class UsageMeterService {
 				),
 			};
 			if (Object.keys(fields).length) await this.update(row, fields);
-			if (!known) await this.failure(row, calendar, changed);
+			if (!known) await this.failure(row, calendar, { changed, reviewDay });
 		});
 		return projection;
 	}

@@ -54,15 +54,53 @@ export class UsageRolloutService {
 		});
 	}
 
-	/** 崩溃后按持久进度重试，不重新提交用户请求。 */
-	async pending(legacy: boolean) {
+	/** 给零点附近刚结束的调用留一次复核机会，避免累计值和历史同时滞后却看似相符。 */
+	reviewWindow(calendar: UsageCalendar) {
+		const yesterday = calendar.daysAgo(1);
+		if (!calendar.active || yesterday < calendar.cutoverDay) return;
+		const until = calendar.dayReset(yesterday);
+		const boundary = Date.parse(until);
+		return {
+			yesterday,
+			since: calendar.dayReset(calendar.daysAgo(2)),
+			until,
+			recent: new Date(boundary - 5 * 60_000).toISOString(),
+			verifyAt: new Date(boundary + 5 * 60_000).toISOString(),
+		};
+	}
+
+	/** 按主键翻页，采集成功后行会退出候选集，不能用 offset。 */
+	async pending(calendar: UsageCalendar, after: string, limit: number) {
 		return this.db.read((manager) => {
 			const query = manager
 				.createQueryBuilder(KitUsageLimitSessionsEntity, "s")
-				.select(["s.session_id", "s.member_id"]);
-			return query
-				.where(legacy ? "s.admission_month IS NOT NULL" : "s.sync_pending = 1")
+				.select(["s.session_id", "s.sync_pending", "s.synced_until"])
+				.where("s.admission_month IS NOT NULL AND s.session_id > :after", { after })
+				.andWhere(
+					"NOT EXISTS (SELECT 1 FROM kit_session_usage u WHERE u.session_id = s.session_id AND u.deleted_at IS NOT NULL)",
+				)
 				.orderBy("s.session_id")
+				.take(limit);
+			if (!calendar.active) return query.getMany();
+
+			const pending = "s.sync_pending = 1 OR s.gap_from IS NOT NULL";
+			const window = this.reviewWindow(calendar);
+			if (!window) return query.andWhere(`(${pending})`).getMany();
+
+			// 工具审批沿用原轮受理日，跨日调用也可能没有新受理记录。读取用量本身不算活动。
+			return query
+				.andWhere(
+					`(${pending} OR (
+						(s.captured_at IS NULL OR s.captured_at < :until
+							OR (s.synced_until >= :recent AND s.captured_at < :verifyAt)) AND (
+							s.admission_day = :yesterday
+							OR EXISTS (SELECT 1 FROM kit_usage_limit_requests r WHERE r.session_id = s.session_id
+								AND r.created_at >= :since AND r.created_at < :until)
+							OR EXISTS (SELECT 1 FROM kit_usage_charges c WHERE c.session_id = s.session_id AND c.day = :yesterday)
+						)
+					))`,
+					window,
+				)
 				.getMany();
 		});
 	}

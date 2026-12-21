@@ -126,7 +126,7 @@ test("每日 Token：不限量、零上限和用量待确认分别展示", async
 	);
 });
 
-test("切换月沿用旧日界，卡片和热力图在北京时间零点及恢复前台时共同刷新", async ({ page }) => {
+test("切换月保留历史日界，跨零点不请求用量，手动刷新和恢复前台时同步更新卡片与热力图", async ({ page }) => {
 	await page.clock.install({ time: new Date("2026-10-26T15:59:00Z") });
 	const view = limitView();
 	view.accounting_version = "event_v1";
@@ -161,8 +161,13 @@ test("切换月沿用旧日界，卡片和热力图在北京时间零点及恢�
 	view.daily.shift();
 	view.daily.push({ day: "2026-10-27", tokens: 0, tokens_status: "complete", active_seconds: 0 });
 	await page.clock.fastForward(61_000);
+	await expectMetric(daily, "今日已用", "20 Token");
+	await expect(cell("2026-10-27")).toHaveCount(0);
+	expect(requests).toEqual(["?days=371"]);
+	await page.getByRole("button", { name: "刷新用量", exact: true }).click();
 	await expectMetric(daily, "今日已用", "0 Token");
 	await expect(cell("2026-10-27")).toHaveAttribute("title", "0 Token");
+	expect(requests).toHaveLength(2);
 	view.day_state.tokens = { limit: 100, used: null, remaining: null, status: "unavailable" };
 	view.daily.at(-1)!.tokens_status = "incomplete";
 	await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));

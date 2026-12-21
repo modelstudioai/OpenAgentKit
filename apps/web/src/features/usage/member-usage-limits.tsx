@@ -1,10 +1,10 @@
 import type { MemberUsageLimitView, UsageLimitMetricState } from "@openagentkit/sdk/protocol";
 import { ErrorState, MeterBar } from "@openagentpack/kit-chat-ui";
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { formatBeijingTime, usageCalendar } from "../../lib/beijing-time.ts";
 import { formatExactTokenCount, formatTokenCount } from "../../lib/format-token-count.ts";
-import { subscribeUsageRefresh } from "../../lib/refresh-on-focus.ts";
+import { useRefreshOnFocus } from "../../lib/use-refresh-on-focus.ts";
 import { activityRange, CardShell, HeatLegend, YearHeatmap } from "./year-heatmap.tsx";
 
 const numberText = (value: number, unit: string) =>
@@ -124,7 +124,7 @@ export function MemberUsageView({
 }) {
 	const { t } = useTranslation("usage");
 	const calendar = useMemo(() => usageCalendar(view), [view]);
-	useEffect(() => subscribeUsageRefresh(view, onReload), [view, onReload]);
+	useRefreshOnFocus(onReload);
 	return (
 		<div className="h-full min-w-0 overflow-y-auto" data-testid="member-usage-limits">
 			<div className="mx-auto w-full min-w-0 max-w-6xl space-y-6 px-4 py-6 md:px-8 md:py-8">

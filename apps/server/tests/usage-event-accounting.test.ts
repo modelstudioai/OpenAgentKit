@@ -14,6 +14,155 @@ function charge(id: string, at: string, input: number, output = 0): SessionEvent
 }
 
 describe("模型调用事件计量", () => {
+	it("不打开用量页也在北京零点复核昨日已结会话，迟到事件只计入上月，连续两天准时执行", async () => {
+		const f = await setup(cutover);
+		f.time("2026-10-31T15:20:00Z");
+		await f.run("october");
+		f.complete("s", 0, 0, 0);
+		const stream = f.make();
+		stream.enqueueUsage("s");
+		await stream.onModuleDestroy();
+		expect((await f.store.session("s"))?.sync_pending).toBe(0);
+
+		// 终态先到，累计值和事件稍后才可见。全程只读本地账本，不能由 member() 触发补采。
+		f.events.get("s")!.push(charge("delayed", "2026-10-31T15:20:00Z", 13900000, 50000));
+		f.complete("s", 13900000, 50000, 30);
+		f.get.mockClear();
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			f.time("2026-10-31T15:59:59Z");
+			await f.service.onModuleInit();
+			await vi.advanceTimersByTimeAsync(0);
+			f.time("2026-10-31T15:59:59.999Z");
+			await vi.advanceTimersByTimeAsync(999);
+			expect(f.get).not.toHaveBeenCalled();
+			f.time("2026-10-31T16:00:00Z");
+			await vi.advanceTimersByTimeAsync(1);
+			expect(f.get.mock.calls).toEqual([["s"]]);
+			expect(await f.store.memberDayTotals("member_a", "2026-10-31")).toMatchObject({
+				tokens: 13950000,
+				active_seconds: 30,
+			});
+			expect((await f.store.totals("member_a", "2026-11")).tokens).toBe(0);
+
+			await f.session("next");
+			await f.run("november", "next");
+			f.events.get("next")!.push(charge("after", "2026-11-01T10:00:00Z", 120, 80));
+			f.complete("next");
+			f.get.mockClear();
+			f.time("2026-11-01T16:00:00Z");
+			await vi.advanceTimersByTimeAsync(86_400_000);
+			expect(f.get.mock.calls).toEqual([["next"]]);
+			expect((await f.store.memberDayTotals("member_a", "2026-11-01")).tokens).toBe(200);
+		} finally {
+			await f.service.onModuleDestroy();
+			vi.useRealTimers();
+		}
+	});
+
+	it("紧邻零点结束时累计值和事件均滞后，首次读数相符仍会在五分钟后复核一次", async () => {
+		const f = await setup(cutover);
+		f.time("2026-10-20T15:59:58Z");
+		await f.run("last");
+		f.time("2026-10-20T15:59:59Z");
+		f.complete("s", 0, 0, 0);
+		const stream = f.make();
+		stream.enqueueUsage("s");
+		await stream.onModuleDestroy();
+		f.get.mockClear();
+		vi.mocked(f.gateway.listEvents).mockClear();
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			await f.service.onModuleInit();
+			await vi.advanceTimersByTimeAsync(0);
+			f.time("2026-10-20T16:00:00Z");
+			await vi.advanceTimersByTimeAsync(1_000);
+			expect(f.get).toHaveBeenCalledTimes(1);
+			expect(f.gateway.listEvents).not.toHaveBeenCalled();
+			f.complete();
+			f.events.get("s")!.push(charge("delayed", "2026-10-20T15:59:58Z", 120, 80));
+			f.time("2026-10-20T16:05:00Z");
+			await vi.advanceTimersByTimeAsync(300_000);
+			expect((await f.store.memberDayTotals("member_a", "2026-10-20")).tokens).toBe(200);
+			f.time("2026-10-20T16:10:00Z");
+			await vi.advanceTimersByTimeAsync(300_000);
+			expect(f.get).toHaveBeenCalledTimes(2);
+		} finally {
+			await f.service.onModuleDestroy();
+			vi.useRealTimers();
+		}
+	});
+
+	it("服务错过零点后启动补查昨日，累计值缺失及超时不影响新月，恢复后重启跳过已结会话", async () => {
+		const f = await setup(cutover);
+		f.time("2026-10-31T15:00:00Z");
+		await f.run("oct");
+		f.events.get("s")!.push(charge("oct", "2026-10-31T15:01:00Z", 120, 80));
+		f.complete();
+		f.time("2026-10-31T15:02:00Z");
+		f.service.enqueueUsage("s");
+		await f.service.onModuleDestroy();
+		expect((await f.store.session("s"))?.sync_pending).toBe(0);
+		f.get.mockClear();
+		f.get.mockResolvedValueOnce({ ...f.details.get("s")!, usage: {} }).mockRejectedValueOnce(new Error("timeout"));
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		const restarted = f.make();
+		try {
+			f.time("2026-10-31T16:10:00Z");
+			await restarted.onModuleInit();
+			await vi.advanceTimersByTimeAsync(0);
+			f.time("2026-10-31T16:15:00Z");
+			await vi.advanceTimersByTimeAsync(300_000);
+			expect(f.get).toHaveBeenCalledTimes(2);
+			expect(await f.store.session("s")).toMatchObject({
+				sync_pending: 1,
+				gap_from: "2026-10-31",
+				gap_until: "2026-10-31",
+			});
+		} finally {
+			await restarted.onModuleDestroy();
+			vi.useRealTimers();
+		}
+		for (let i = 0; i < 2; i++) {
+			const service = f.make();
+			try {
+				await service.onModuleInit();
+				await vi.waitFor(async () => expect((await f.store.session("s"))?.sync_pending).toBe(0));
+			} finally {
+				await service.onModuleDestroy();
+			}
+		}
+		expect(f.get).toHaveBeenCalledTimes(3);
+		expect((await f.store.totals("member_a", "2026-10")).tokens).toBe(200);
+	});
+
+	it("跨零点历史暂缺时保留待补采，五分钟后只补原日，不重发消息或重复计量", async () => {
+		const f = await setup(cutover);
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			f.time("2026-10-20T15:59:00Z");
+			await f.service.onModuleInit();
+			await vi.advanceTimersByTimeAsync(0);
+			await f.run("pending");
+			f.complete();
+			f.time("2026-10-20T16:00:00Z");
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(await f.store.session("s")).toMatchObject({ sync_pending: 1, synced_until: null });
+			expect(f.gateway.listEvents).toHaveBeenCalled();
+			f.events.get("s")!.push(charge("late", "2026-10-20T15:59:59.999Z", 120, 80));
+			f.time("2026-10-20T16:05:00Z");
+			await vi.advanceTimersByTimeAsync(300_000);
+			expect(await f.store.session("s")).toMatchObject({ sync_pending: 0, gap_from: null });
+			expect((await f.store.memberDayTotals("member_a", "2026-10-20")).tokens).toBe(200);
+			expect((await f.store.memberDayTotals("member_a", "2026-10-21")).tokens).toBe(0);
+			expect(f.send).toHaveBeenCalledTimes(1);
+			expect(f.db.prepare("SELECT count(*) AS n FROM kit_usage_charges").get()).toEqual({ n: 1 });
+		} finally {
+			await f.service.onModuleDestroy();
+			vi.useRealTimers();
+		}
+	});
+
 	it("隔日首次查询：昨天的 13.95M 不拦截今日首轮，重复查询不再拉取事件", async () => {
 		const f = await setup(cutover);
 		f.time("2026-10-20T10:00:00Z");

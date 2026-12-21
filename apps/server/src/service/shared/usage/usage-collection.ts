@@ -7,7 +7,7 @@ import {
 } from "@openagentkit/sdk/protocol";
 import type { GatewaySessionInfo, ProviderGateway } from "../../../gateway/types.ts";
 import type { StoreDatabase } from "../../../store/database.ts";
-import type { UsageCalendar } from "../../../utils/usage-calendar.ts";
+import { nextBeijingMidnight, type UsageCalendar } from "../../../utils/usage-calendar.ts";
 import type { SessionUsageSnapshotService } from "./session-usage-snapshot.ts";
 import type { UsageAccountingService, UsageLimitSession } from "./usage-accounting.ts";
 import { UsageMeterService } from "./usage-meter.ts";
@@ -27,10 +27,10 @@ export class UsageCollectionService {
 	private readonly meter: UsageMeterService;
 	private readonly rollout: UsageRolloutService;
 	private readonly locks = new Map<string, Promise<unknown>>();
-	private readonly background = new Set<Promise<void>>();
+	private readonly background = new Set<Promise<unknown>>();
 	private stopping = false;
-	private timer?: ReturnType<typeof setTimeout>;
-	private activationTimer?: ReturnType<typeof setTimeout>;
+	private legacyTimer?: ReturnType<typeof setTimeout>;
+	private reconciliationTimer?: ReturnType<typeof setTimeout>;
 
 	constructor(
 		db: StoreDatabase,
@@ -51,22 +51,38 @@ export class UsageCollectionService {
 	async start() {
 		const calendar = await this.calendar();
 		if (calendar.active) {
-			this.schedule(this.recover(false));
+			// 启动时补查错过的零点和未完成的窗口。
+			this.schedule(this.reconcile(calendar.at));
 			return;
 		}
 		// 提前五分钟尝试收齐旧账。零点后执行中的旧任务自动使用新窗口。
-		const delay = Math.max(0, Date.parse(calendar.cutover) - calendar.at.getTime() - 300_000);
-		this.timer = setTimeout(() => this.schedule(this.recover(true)), delay);
-		this.timer.unref();
-		this.activationTimer = setTimeout(
-			() => this.schedule(this.activate()),
-			Date.parse(calendar.cutover) - calendar.at.getTime(),
-		);
-		this.activationTimer.unref();
+		const delay = Math.max(0, Date.parse(calendar.cutover) - this.now().getTime() - 300_000);
+		this.legacyTimer = setTimeout(() => this.schedule(this.recover(calendar)), delay);
+		this.legacyTimer.unref();
+		this.scheduleReconciliation(Date.parse(calendar.cutover));
 	}
 
-	private async activate() {
-		if ((await this.calendar()).active) await this.recover(false);
+	private scheduleReconciliation(at: number, retry = false) {
+		if (this.stopping) return;
+		this.reconciliationTimer = setTimeout(
+			() => this.schedule(this.reconcile(this.now(), retry)),
+			Math.max(0, at - this.now().getTime()),
+		);
+		this.reconciliationTimer.unref();
+	}
+
+	private async reconcile(at: Date, retry = false) {
+		const midnight = Date.parse(nextBeijingMidnight(at));
+		let incomplete = true;
+		try {
+			const calendar = await this.calendar(at);
+			incomplete = calendar.active && (await this.recover(calendar));
+		} finally {
+			// 迟到或读取失败时仅追加一轮复查。按绝对日界安排下一轮，避免任务耗时造成累积偏移。
+			const retryAt = this.now().getTime() + 5 * 60_000;
+			if (incomplete && !retry && retryAt < midnight) this.scheduleReconciliation(retryAt, true);
+			else this.scheduleReconciliation(midnight);
+		}
 	}
 
 	async drain() {
@@ -75,12 +91,12 @@ export class UsageCollectionService {
 
 	async stop() {
 		this.stopping = true;
-		clearTimeout(this.timer);
-		clearTimeout(this.activationTimer);
+		clearTimeout(this.legacyTimer);
+		clearTimeout(this.reconciliationTimer);
 		await this.drain();
 	}
 
-	private schedule(work: Promise<void>) {
+	private schedule(work: Promise<unknown>) {
 		const task = work.catch(() => {
 			console.warn("[kit-server] 会话用量待重新采集");
 		});
@@ -88,36 +104,61 @@ export class UsageCollectionService {
 		void task.finally(() => this.background.delete(task));
 	}
 
-	private async recover(legacy: boolean) {
-		const rows = await this.rollout.pending(legacy);
-		for (let start = 0; start < rows.length && !this.stopping; start += 4) {
-			if (legacy && (await this.calendar()).active) break;
-			await Promise.allSettled(rows.slice(start, start + 4).map((row) => this.backgroundRead(row.session_id!)));
+	private async recover(calendar: UsageCalendar) {
+		const pageSize = 100;
+		const window = this.rollout.reviewWindow(calendar);
+		let after = "";
+		let retry = false;
+		while (!this.stopping) {
+			const rows = await this.rollout.pending(calendar, after, pageSize);
+			if (window && calendar.at.toISOString() < window.verifyAt) {
+				retry ||= rows.some((r) => r.sync_pending || (r.synced_until && r.synced_until >= window.recent));
+			}
+			for (let start = 0; start < rows.length && !this.stopping; start += 4) {
+				if (!calendar.active && (await this.calendar()).active) return retry;
+				const batch = await Promise.allSettled(
+					rows.slice(start, start + 4).map((row) => this.backgroundRead(row.session_id!, { review: calendar })),
+				);
+				retry ||= batch.some(
+					(r) => r.status === "rejected" || r.value?.tokens === false || r.value?.active_seconds === false,
+				);
+			}
+			if (rows.length < pageSize) break;
+			after = rows[rows.length - 1]!.session_id!;
 		}
+		return retry;
 	}
 
 	enqueue(sessionId: string, event?: SessionEvent) {
-		if (!this.stopping) this.schedule(this.backgroundRead(sessionId, event));
+		if (!this.stopping) this.schedule(this.backgroundRead(sessionId, { event }));
 	}
 
-	private async backgroundRead(sessionId: string, event?: SessionEvent) {
+	private async recordEvent(row: UsageLimitSession, event: SessionEvent) {
+		const calendar = await this.calendar();
+		if (!calendar.active) return;
+		try {
+			await this.meter.live(row, event, calendar);
+		} catch {
+			await this.meter.failure(row, calendar, { changed: true });
+		}
+	}
+
+	private async backgroundRead(sessionId: string, { event, review }: { event?: SessionEvent; review?: UsageCalendar }) {
 		const initial = await this.accounting.session(sessionId);
 		if (!initial?.admission_month) return;
-		await this.locked(initial.member_id, async () => {
+		return this.locked(initial.member_id, async () => {
 			const row = await this.accounting.session(sessionId);
 			if (!row?.admission_month || (await this.snapshots.get(sessionId))?.deleted_at) return;
-			const calendar = await this.calendar();
 			if (event) {
-				if (calendar.active) {
-					try {
-						await this.meter.live(row, event, calendar);
-					} catch {
-						await this.meter.failure(row, calendar, true);
-					}
-				}
+				await this.recordEvent(row, event);
 				return;
 			}
-			await this.collectSession(row, this.empty(), true);
+			const result = this.empty();
+			const reviewDay =
+				review && !row.sync_pending && !row.gap_from ? this.rollout.reviewWindow(review)?.yesterday : undefined;
+			if (reviewDay && row.admission_day && row.admission_day > reviewDay) return;
+			await this.collectSession(row, result, { force: !review, reviewDay });
+			return result.observations.get(sessionId);
 		});
 	}
 
@@ -196,7 +237,11 @@ export class UsageCollectionService {
 		return { observations: new Map(), details: new Map(), deleted: new Set(), preview: new Map() };
 	}
 
-	private async collectSession(row: UsageLimitSession, result: Collection, force = false) {
+	private async collectSession(
+		row: UsageLimitSession,
+		result: Collection,
+		options: { force?: boolean; reviewDay?: string } = {},
+	) {
 		const sessionId = row.session_id;
 		try {
 			const { info, useLastKnown } = await this.readDetail(sessionId);
@@ -209,7 +254,7 @@ export class UsageCollectionService {
 				? (
 						await this.meter.observe(row, values, calendar, {
 							useLastKnown,
-							force,
+							...options,
 							deleted: info.status === "deleted",
 							running,
 						})
@@ -219,8 +264,9 @@ export class UsageCollectionService {
 			result.details.set(sessionId, info);
 		} catch {
 			const calendar = await this.calendar();
-			if (calendar.active && (row.sync_pending || row.admission_month === calendar.month))
-				await this.meter.failure(row, calendar);
+			if (calendar.active && (options.reviewDay || row.sync_pending || row.admission_month === calendar.month)) {
+				await this.meter.failure(row, calendar, { reviewDay: options.reviewDay });
+			}
 			result.observations.set(sessionId, { tokens: false, active_seconds: false });
 		}
 	}

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import type { MemberUsageLimitView } from "@openagentkit/sdk/protocol";
 import { ErrorState } from "@openagentpack/kit-chat-ui-vue";
-import { computed, watch } from "vue";
+import { computed, onScopeDispose } from "vue";
 import { useTranslation } from "../../i18n/index.ts";
 import { formatBeijingTime, usageCalendar } from "../../lib/beijing-time.ts";
-import { subscribeUsageRefresh } from "../../lib/refresh-on-focus.ts";
+import { subscribeRefreshOnFocus } from "../../lib/refresh-on-focus.ts";
 import UsageLimitCard from "./usage-limit-card.vue";
 import YearHeatmap from "./year-heatmap.vue";
 
@@ -17,11 +17,7 @@ const emit = defineEmits<{ reload: [] }>();
 const { t } = useTranslation("usage");
 
 const calendar = computed(() => usageCalendar(props.view));
-watch(
-	() => props.view,
-	(view, _, onCleanup) => onCleanup(subscribeUsageRefresh(view, () => emit("reload"))),
-	{ immediate: true },
-);
+onScopeDispose(subscribeRefreshOnFocus(() => emit("reload")));
 
 const range = computed(() => {
 	const days = calendar.value.days;
