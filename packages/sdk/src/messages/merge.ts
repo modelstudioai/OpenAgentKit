@@ -96,6 +96,23 @@ function toolIdentity(event: SessionEvent, eventId: string) {
 	const callId = metadata.call_id ?? data.call_id;
 	return { metadata, data, callId, toolId: typeof callId === "string" && callId ? callId : eventId };
 }
+function applyToolEvent(
+	part: ToolPart,
+	event: SessionEvent,
+	metadata: Record<string, unknown>,
+	data: Record<string, unknown>,
+) {
+	const outputEvent = event.type.endsWith("_output") || event.type === "tool_result";
+	const name = String(metadata.tool_name ?? data.name ?? event.type);
+	if (metadata.tool_name !== undefined || data.name !== undefined || !outputEvent) part.name = name;
+	const input = metadata.tool_input !== undefined ? metadata.tool_input : data.arguments;
+	if (input !== undefined) part.input = structuredClone(input);
+	if (outputEvent) {
+		part.output = structuredClone(toolOutput(event, data, metadata));
+		part.status = event.is_error || data.is_error === true ? "error" : "done";
+		part.endedAt = event.created_at;
+	}
+}
 function mergeTool(message: ChatMessage, event: SessionEvent, eventId: string) {
 	const { metadata, data, callId, toolId } = toolIdentity(event, eventId);
 	const outputEvent = event.type.endsWith("_output") || event.type === "tool_result";
@@ -112,14 +129,27 @@ function mergeTool(message: ChatMessage, event: SessionEvent, eventId: string) {
 		};
 		message.parts.push(part);
 	}
-	if (metadata.tool_name !== undefined || data.name !== undefined || !outputEvent) part.name = name;
-	const input = metadata.tool_input !== undefined ? metadata.tool_input : data.arguments;
-	if (input !== undefined) part.input = structuredClone(input);
-	if (outputEvent) {
-		part.output = structuredClone(toolOutput(event, data, metadata));
-		part.status = event.is_error || data.is_error === true ? "error" : "done";
-		part.endedAt = event.created_at;
+	applyToolEvent(part, event, metadata, data);
+}
+/** 终态之后补发同一 call_id 的工具事件：当前消息已不在流式态，ensureAssistant 会新建一条，
+ * 导致同一调用出现两张工具卡。这里先按同线程 call_id 找回原步骤并原地回填。 */
+function findSettledTool(
+	target: ChatMessage[],
+	event: SessionEvent,
+	eventId: string,
+): ChatMessage | undefined {
+	const { metadata, data, callId } = toolIdentity(event, eventId);
+	if (typeof callId !== "string" || callId === "") return undefined;
+	const threadId = threadIdOf(event);
+	for (const message of target) {
+		if (threadId && message.threadId && message.threadId !== threadId) continue;
+		for (const part of message.parts) {
+			if (part.type !== "tool" || part.toolId !== callId) continue;
+			applyToolEvent(part, event, metadata, data);
+			return message;
+		}
 	}
+	return undefined;
 }
 function threadCompletionStatus(event: SessionEvent): "done" | "failed" | undefined {
 	const data = eventDataOf(event) ?? {};
@@ -142,7 +172,16 @@ function completionStatus(event: SessionEvent): "done" | "failed" | "interrupted
 function completeMessages(target: ChatMessage[], event: SessionEvent): boolean {
 	const final = completionStatus(event);
 	if (!final) return false;
+	// 回合终态收敛仍在 running 的工具步骤：上游可能丢失 tool_call_output（执行已完成但事件缺口），
+	// 或断线重连只回放了部分事件；不收敛会让步骤永久停在「执行中」。迟到的输出事件仍会按
+	// toolId 找到同一步骤并覆盖 status/output。
+	const toolFinal = final === "done" ? "done" : "error";
 	for (const message of target) {
+		for (const part of message.parts) {
+			if (part.type !== "tool" || part.status !== "running") continue;
+			part.status = toolFinal;
+			part.endedAt ??= event.created_at;
+		}
 		if (message.status !== "streaming") continue;
 		message.status = final;
 		for (const part of message.parts) if (part.type === "reasoning" && part.status === "streaming") part.status = final;
@@ -237,6 +276,13 @@ export function mergeEvent(
 		return { turnEnded: false, matchedPending: null };
 	}
 	const isUser = bucket === "message" && event.role === "user";
+	if (!isUser && bucket === "tool") {
+		const reused = findSettledTool(target, event, identity);
+		if (reused) {
+			appendArtifacts(reused, event, hooks.onArtifact);
+			return { turnEnded: false, matchedPending: null };
+		}
+	}
 	const message = isUser
 		? userMessage(target, event, identity)
 		: ensureAssistant(target, threadIdOf(event), event.created_at, identity);

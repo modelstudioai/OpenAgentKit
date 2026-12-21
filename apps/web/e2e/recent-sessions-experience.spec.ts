@@ -51,7 +51,7 @@ test("最近：全局每页十条，触底追加去重，切换会话保留已�
 			});
 		},
 	);
-	await page.goto(`/?agent=${current}`);
+	await page.goto(`/chat/${current}`);
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 	await openSessionList(page);
 	const recent = page.getByRole("navigation", { name: "最近会话", exact: true });
@@ -74,7 +74,7 @@ test("最近：全局每页十条，触底追加去重，切换会话保留已�
 	);
 	await recent.getByRole("button", { name: "最近历史 20", exact: true }).click();
 	expect((await opened).ok()).toBe(true);
-	await expect(page).toHaveURL(new RegExp(`agent=${other}&session=${detail.session_id}`));
+	await expect(page).toHaveURL(new RegExp(`/chat/${other}/${detail.session_id}`));
 	await openSessionList(page);
 	await expect(history).toHaveCount(25);
 	await expect(page.getByTestId("recent-sessions-load-more")).toHaveCount(0);
@@ -107,7 +107,7 @@ test("最近：翻页失败保留十条，重试原游标恢复", async ({ page,
 			});
 		},
 	);
-	await page.goto(`/?agent=${slug}`);
+	await page.goto(`/chat/${slug}`);
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 	await openSessionList(page);
 	const history = page
@@ -131,13 +131,14 @@ test("最近：翻页失败保留十条，重试原游标恢复", async ({ page,
 // 同一会话会出现在两个分区；选中态必须跟随真实点击来源，跨页面和抽屉重挂载后仍只高亮一处。
 test("最近：从广场打开后保持来源高亮，分组与抽屉切换不串台", async ({ page, request, isMobile }) => {
 	const slug = `recent-selection-${Date.now()}`;
-	const title = `${slug} history`;
-	await seedListedAgent(request, slug, slug);
+	const title = "广场会话";
+	const displayName = `助手-${Date.now().toString(36)}`;
+	await seedListedAgent(request, slug, displayName);
 	const created = await request.post("/api/kit/sessions", { data: { agent_slug: slug, title } });
 	expect(created.ok()).toBe(true);
 	const { data: session } = await created.json();
-	await page.goto("/");
-	await expect(page.getByRole("heading", { name: "Agent 广场", exact: true })).toBeVisible();
+	await page.goto("/plaza");
+	await expect(page.getByRole("heading", { name: "智能体广场", exact: true })).toBeVisible();
 	await openSessionList(page);
 	const groupToggle = page.getByTestId(`sidebar-group-${slug}`);
 	const groupRow = page.getByTestId(`group-sessions-${slug}`).getByRole("button", { name: title, exact: true });
@@ -147,8 +148,10 @@ test("最近：从广场打开后保持来源高亮，分组与抽屉切换不�
 	await expect(groupToggle).toHaveAttribute("aria-expanded", "false");
 	await expect(recentRow).toBeVisible();
 	await recentRow.click();
-	await expect(page).toHaveURL(new RegExp(`agent=${slug}&session=${session.session_id}`));
-	await expect(page.getByRole("main")).toContainText(title);
+	await expect(page).toHaveURL(new RegExp(`/chat/${slug}/${session.session_id}`));
+	// 空会话主区显示智能体问候，标题和选中状态由侧栏对应的会话行展示。
+	const greeting = page.getByRole("main").getByText(`和 ${displayName} 聊聊`, { exact: true });
+	await expect(greeting).toBeVisible();
 	await openSessionList(page);
 	await expect(recentRow).toHaveAttribute("aria-current", "true");
 	await expect(groupToggle).toHaveAttribute("aria-expanded", "false");
@@ -173,7 +176,7 @@ test("最近：从广场打开后保持来源高亮，分组与抽屉切换不�
 	await expect(page.getByTestId("experience-sidebar").locator('[aria-current="true"]')).toHaveCount(1);
 	// 刷新不保留临时点击来源，深链仍按既有行为定位到智能体分组。
 	await page.reload();
-	await expect(page.getByRole("main")).toContainText(title);
+	await expect(greeting).toBeVisible();
 	await openSessionList(page);
 	await expect(groupRow).toHaveAttribute("aria-current", "true");
 	await expect(recentRow).not.toHaveAttribute("aria-current", "true");

@@ -1,0 +1,6 @@
+/* 预编译 utilities 产物输入（无 preflight）：theme 层提供 Tailwind 默认变量，
+utilities 层扫描 src 组件类；--kit-* token 由消费方另行导入 theme.css。 */
+@layer theme, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@source "./src";

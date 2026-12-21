@@ -31,7 +31,7 @@ export function repoRoot() {
 	return process.env.DESKTOP_RELEASE_ROOT ?? dirname(dirname(fileURLToPath(import.meta.url)));
 }
 
-export function assertPublicBaseUrl(value) {
+export function assertPublicBaseUrl(value, development = false) {
 	if (typeof value !== "string" || value.trim() === "") throw new Error("KIT_DESKTOP_SERVER_URL 不能为空");
 	if (/[\r\n]/.test(value)) throw new Error("KIT_DESKTOP_SERVER_URL 不能换行");
 	let url;
@@ -40,11 +40,14 @@ export function assertPublicBaseUrl(value) {
 	} catch {
 		throw new Error("KIT_DESKTOP_SERVER_URL 必须是绝对 URL");
 	}
-	if (url.protocol !== "http:" && url.protocol !== "https:") {
-		throw new Error("KIT_DESKTOP_SERVER_URL 必须是 http 或 https");
+	if (url.protocol !== "https:" && !(development && url.protocol === "http:")) {
+		throw new Error("KIT_DESKTOP_SERVER_URL 生产环境必须是 HTTPS 员工站点");
 	}
-	if (url.username || url.password) throw new Error("KIT_DESKTOP_SERVER_URL 不能包含账号或密码");
-	if (url.search || url.hash) throw new Error("KIT_DESKTOP_SERVER_URL 不能包含查询参数或片段");
+	if (!/^https?:\/\/[^/\\]/i.test(value.trim()) || /[\\\t ]/.test(value.trim()))
+		throw new Error("KIT_DESKTOP_SERVER_URL 必须是规范的绝对 URL");
+	if (url.username || url.password || /^https?:\/\/[^/]*@/i.test(value.trim()))
+		throw new Error("KIT_DESKTOP_SERVER_URL 不能包含账号或密码");
+	if (/[?#]/.test(value)) throw new Error("KIT_DESKTOP_SERVER_URL 不能包含查询参数或片段");
 	return url.toString().replace(/\/+$/, "");
 }
 
@@ -64,22 +67,21 @@ function invalidPublicBaseUrl(source, error) {
 	return new Error(`${source}的 KIT_DESKTOP_SERVER_URL 无效。${detail}`, { cause: error });
 }
 
-const DEFAULT_DESKTOP_SERVER_URL = "http://127.0.0.1:8787";
-
-function desktopServerUrl(value, source) {
-	if (typeof value !== "string" || value.trim() === "") return DEFAULT_DESKTOP_SERVER_URL;
+function desktopServerUrl(value, source, development = false) {
 	try {
-		return assertPublicBaseUrl(value);
+		return assertPublicBaseUrl(value, development);
 	} catch (error) {
 		throw invalidPublicBaseUrl(source, error);
 	}
 }
 
-/** 开发只读仓库根 .env.development；打安装包只读 .env.production。未设置时用本机 8787。生产文件不存在时才接受调用方传入的地址。 */
+/** 开发可经 Vite 代理访问本机 API。生产文件不存在时才接受 CI 注入的员工站点。 */
 export function resolveDesktopPublicBaseUrl(mode, env = process.env, root = repoRoot()) {
 	if (mode === "development") {
 		const parsed = readModeEnv(root, ".env.development") ?? {};
-		return desktopServerUrl(parsed.KIT_DESKTOP_SERVER_URL, "仓库根 .env.development");
+		return parsed.KIT_DESKTOP_SERVER_URL?.trim()
+			? desktopServerUrl(parsed.KIT_DESKTOP_SERVER_URL, "仓库根 .env.development", true)
+			: "";
 	}
 	if (mode !== "production") throw new Error(`桌面壳只读取 development 或 production，当前是 ${mode}`);
 	const parsed = readModeEnv(root, ".env.production");
@@ -122,8 +124,16 @@ export function installerNames(version) {
 
 export function releaseNotes({ mode, channel }) {
 	const unsigned = "安装包未签名。";
-	if (mode === "channel") return `Channel \`${channel}\`。${unsigned}`;
-	return unsigned;
+	const installationNote = mode === "channel" ? `Channel \`${channel}\`。${unsigned}` : unsigned;
+	return [
+		installationNote,
+		"本版桌面壳使用桌面桥 v2，请与支持主窗密码登录和企业模态认证的员工页面配套部署。",
+		"首次企业认证完成后，如需选择，子窗关闭并由主窗提供「直接进入」或「关联已有账号」。直接进入创建独立账号，后续无法合并。请同步升级桌面壳、员工站点及 Kit Server。",
+		"企业登录窗口右上角的「×」可在页面加载时取消登录。按 Esc 可直接取消，按 F6 可在关闭按钮和登录页之间切换。会话过期后若取消登录，工作区仍保持锁定。",
+		"### 关闭 SSO 前升级客户端",
+		"只接受 `auth.mode=oidc` 的旧版 React Web / H5 和 Vue 体验页，以及内置这类 React 产物的 Windows 与 macOS 桌面包，在服务端关闭 SSO 后会在登录页初始化时报错。",
+		"升级期间保持 SSO 开启。先升级体验页并安装新版桌面包，确认客户端支持 `auth.mode=member` 后，再设置 `KIT_SSO_ENABLED=false` 并重启 Kit Server。",
+	].join("\n\n");
 }
 
 export const CHECKSUM_FILE = "SHA256SUMS";

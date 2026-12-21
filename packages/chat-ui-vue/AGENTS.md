@@ -9,6 +9,10 @@
 - `src/components/<component>/index.vue`：与 React 版同名的组件，包含操作反馈 `toast`。文案与主题镜像自 chat-ui。
 - `src/index.ts`：公开导出；`registry.json`：copy-in 入口、文件与依赖闭包。
 - `src/theme.css`、各组件 `strings.ts`：由 `pnpm gen:chat-ui-vue` 从 chat-ui 生成，不手改。
+- `src/components/icons/`：图标组件，与 React 版同源（`pnpm gen:icons` 生成，
+  源 SVG 不入库，缺失源从生成物反提），不手改。
+- `src/components/file-icons/`：彩色文件类型图标，与 React 版同源（`pnpm gen:icons`
+  以 base64 内联生成，源 PNG 不入库），不手改；该目录豁免 biome formatter。
 
 ## 不变量
 
@@ -16,7 +20,7 @@
    DOM 层级与内部实现可不同。
 2. React 版是唯一事实来源。不允许 import `@openagentpack/kit-chat-ui`、React 或 Radix React。
 3. 组件不请求业务接口、不持有 Provider 凭据；数据与动作由 SDK hooks-vue 或回调注入。
-4. 主题与文案只消费生成镜像；不新增设计常量，不手改 `src/theme.css`、`strings.ts`。
+4. 主题与文案只消费生成镜像；不新增设计常量，不手改 `src/theme.css`、`strings.ts`、`src/components/icons/`。
 5. 公开注入点使用同名插槽：内容型为具名插槽，覆盖型为同名作用域插槽，命令式 API 用 `defineExpose`。
 
 ## 修改步骤

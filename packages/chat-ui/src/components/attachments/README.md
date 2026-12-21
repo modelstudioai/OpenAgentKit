@@ -16,7 +16,8 @@
 | `items` | `AttachmentItem[]` | 否 | `[]` | 附件列表，由调用方维护并写回 |
 | `onSelectFiles` | `((files: File[]) => void)` | 否 | — | 内置选择或拖放得到文件时触发；上传由调用方完成，再把结果写回 `items` |
 | `onPick` | `(() => void)` | 否 | — | 使用宿主文件选择器（如 Electron 对话框），提供后不再渲染内置 file input |
-| `onRemove` | `((item: AttachmentItem) => void)` | 否 | — | 移除已完成或失败的文件；上传中的文件不显示移除入口 |
+| `onRemove` | `((item: AttachmentItem) => void)` | 否 | — | 移除已完成或失败的文件；先走退场动画再回传，上传中的文件不显示移除入口 |
+| `onRetry` | `(() => void)` | 否 | — | 失败附件的重试动作；提供后失败卡片的图标位变重试按钮 |
 | `accept` | `string` | 否 | — | 传给内置 file input 的文件类型 |
 | `multiple` | `boolean` | 否 | `true` | 是否多选 |
 | `maxCount` | `number` | 否 | — | 数量上限；内置选择与拖放只接收剩余数量的文件 |
@@ -26,6 +27,7 @@
 | `getDropContainer` | `(() => HTMLElement \| null \| undefined)` | 否 | 组件根节点 | 扩大拖放区域；目标元素需 `position: relative`，拖放提示覆盖其上 |
 | `className` | `string` | 否 | — | 根节点的 Tailwind 工具类 |
 | `classNames` | `Partial<Record<AttachmentsSemantic, string>>` | 否 | `{}` | 语义槽位工具类：`root / list / item / placeholder / drop` |
+| `strings` | `Partial<AttachmentsStrings>` | 否 | — | 覆盖内置文案（键见 strings.ts）；语言由 KitLocaleProvider 提供，缺省 zh-CN |
 
 ### Attachments.FileCard / AttachmentFileCard
 
@@ -33,8 +35,11 @@
 | --- | --- | --- | --- | --- |
 | `item` | `AttachmentItem` | 是 | — | 文件数据：名称、大小、类型、缩略图、上传状态与说明 |
 | `onRemove` | `((item: AttachmentItem) => void)` | 否 | — | 提供后显示移除入口，点击回传当前文件；列表更新由调用方负责 |
+| `onRetry` | `(() => void)` | 否 | — | 失败态图标位变重试按钮；缺省仅展示失败文案 |
 | `disabled` | `boolean` | 否 | `false` | 禁用卡片操作并隐藏移除入口 |
+| `exiting` | `boolean` | 否 | `false` | 移除退场中：按 `--kit-animate-attachment-out` 收窄淡出 |
 | `className` | `string` | 否 | — | 卡片根节点的 Tailwind 工具类 |
+| `strings` | `Partial<AttachmentsStrings>` | 否 | — | 覆盖内置文案（键见 strings.ts） |
 
 ## 导出与使用
 

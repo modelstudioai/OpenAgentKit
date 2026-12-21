@@ -1,0 +1,1495 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>业务输入框工具栏组件 · 交互原型</title>
+<style>
+	:root {
+		color-scheme: light;
+		--page-bg: #f3f5f9;
+		--card-bg: #ffffff;
+		--card-border: #e3e6ef;
+		--ink: #1a2032;
+		--ink-2: #5b6478;
+		--ink-3: #5f656e;
+		--focus: #2563eb;
+	}
+	* { box-sizing: border-box; }
+	html, body { margin: 0; }
+	body {
+		font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+		background: var(--page-bg);
+		color: var(--ink);
+		font-size: 14px;
+		line-height: 1.6;
+	}
+	.wrap { max-width: 1060px; margin: 0 auto; padding: 40px 24px 72px; }
+	h1 { font-size: 22px; line-height: 1.4; margin: 0 0 6px; }
+	h2 { font-size: 17px; line-height: 1.5; margin: 40px 0 12px; }
+	.lead { color: var(--ink-2); margin: 0 0 20px; max-width: 62em; }
+	.tag {
+		display: inline-block; vertical-align: 2px; margin-left: 8px;
+		padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 500;
+		background: #eef4ff; color: #2456a6; border: 1px solid #d5e3fa;
+	}
+	.card {
+		background: var(--card-bg); border: 1px solid var(--card-border);
+		border-radius: 14px; padding: 20px;
+	}
+	code, pre { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace; }
+	p code, li code { background: #f1f3f8; border-radius: 4px; padding: 1px 5px; font-size: 12.5px; }
+	pre {
+		background: #14161f; color: #dfe4f2; border-radius: 10px;
+		padding: 18px 20px; overflow-x: auto; font-size: 12.5px; line-height: 1.7; margin: 12px 0 0;
+	}
+	pre .k { color: #7dd3fc; }
+	pre .s { color: #fbbf77; }
+	pre .c { color: #7c86a3; }
+	pre .f { color: #c4b5fd; }
+	button:focus-visible, [tabindex]:focus-visible, .m-item:focus-visible {
+		outline: 2px solid var(--focus); outline-offset: 1px;
+	}
+
+	/* ---------- 演示区 ---------- */
+	.demo-bar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+	.seg { display: inline-flex; border: 1px solid var(--card-border); border-radius: 999px; overflow: hidden; }
+	.seg button {
+		border: 0; background: transparent; padding: 5px 14px; font-size: 13px;
+		color: var(--ink-2); cursor: pointer; font-family: inherit;
+	}
+	.seg button[aria-pressed="true"] { background: #14161f; color: #ffffff; }
+	.demo-note { font-size: 12.5px; color: var(--ink-2); }
+	.stage {
+		position: relative; border: 1px solid var(--card-border); border-radius: 14px;
+		min-height: 430px; padding: 24px 20px 26px;
+		display: flex; flex-direction: column; justify-content: flex-end; gap: 14px;
+		background:
+			radial-gradient(120% 90% at 50% 0%, #eef1f8 0%, #f7f8fb 58%, #f2f4f9 100%);
+		overflow: hidden;
+	}
+	.bubble { max-width: 460px; background: #ffffff; border: 1px solid var(--card-border); border-radius: 12px; padding: 9px 14px; color: var(--ink-2); font-size: 13.5px; align-self: flex-start; }
+	.bubble.user { align-self: flex-end; background: #eef1fb; border-color: #dfe6f6; color: var(--ink); }
+	.composer {
+		position: relative;
+		width: 100%; max-width: 700px; margin: 0 auto; background: #ffffff;
+		border: 1px solid var(--card-border); border-radius: 14px;
+		box-shadow: 0 8px 28px rgb(16 19 34 / 8%);
+	}
+	/* ---------- 流光边框（Sender glow prop 示意）：履带式手法移植 agent-playground，
+	   镜像闭环渐变劈上下半环反向平移，不需要 @property；filter 只挂 halo 层不与光带同层 ---------- */
+	.composer[data-glow="true"] {
+		--glow-loop: 1400px; /* 周期 = 框宽 700 × 2（接缝对齐要求 loop = 2×宽）；落码由 JS 按 2×实测宽度写入 */
+		--glow-ring: linear-gradient(
+			90deg,
+			#ab8aff 0%, #cdb0f0 10%, #f1e3fb 20%, #ffffff 30%, #eafaf6 39%,
+			#9eebd8 46%, #4fdcb4 50%, #9eebd8 54%, #eafaf6 61%, #ffffff 70%,
+			#f1e3fb 80%, #cdb0f0 90%, #ab8aff 100%
+		);
+	}
+	.composer[data-glow="true"]::before,
+	.composer[data-glow="true"]::after {
+		content: ""; position: absolute; inset: -1px; border-radius: inherit;
+		padding: 1px; /* 挖掉的正好是框的边框带 */
+		background-image: var(--glow-ring); background-repeat: repeat;
+		background-size: var(--glow-loop) 100%;
+		-webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+		-webkit-mask-composite: xor;
+		mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+		mask-composite: exclude;
+		pointer-events: none;
+		animation: glow-roll 6s linear infinite;
+	}
+	.composer[data-glow="true"]::before {
+		clip-path: inset(0 0 calc(50% - 1px) 0);
+		background-position-x: calc(-0.5 * var(--glow-loop));
+	}
+	.composer[data-glow="true"]::after {
+		clip-path: inset(50% 0 0 0);
+		background-position-x: calc(0.5 * var(--glow-loop));
+		animation-direction: reverse;
+	}
+	/* 光晕层 = 光带的模糊复制品；落码由 Sender glow=true 渲染 <span aria-hidden>（此处 .glow-halo） */
+	.composer .glow-halo { display: none; }
+	.composer[data-glow="true"] .glow-halo {
+		display: block; position: absolute; inset: -21px;
+		border-radius: 34px; /* 14 + 20 */
+		padding: 20px; /* ≈5σ 给 blur(4px) 留溢出空间 */
+		filter: blur(4px);
+		-webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+		-webkit-mask-composite: xor;
+		mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+		mask-composite: exclude;
+		pointer-events: none;
+	}
+	.composer[data-glow="true"] .glow-halo::before,
+	.composer[data-glow="true"] .glow-halo::after {
+		content: ""; position: absolute; inset: 17.5px; /* 20 - 2.5：光带落在边框盒外沿 */
+		border-radius: 16.5px; /* 14 + 2.5 */
+		padding: 2.5px;
+		background-image: var(--glow-ring); background-repeat: repeat;
+		background-size: var(--glow-loop) 100%;
+		-webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+		-webkit-mask-composite: xor;
+		mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+		mask-composite: exclude;
+		pointer-events: none;
+		animation: glow-roll 6s linear infinite;
+	}
+	.composer[data-glow="true"] .glow-halo::before {
+		clip-path: inset(0 0 calc(50% - 1px) 0);
+		background-position-x: calc(-0.5 * var(--glow-loop));
+	}
+	.composer[data-glow="true"] .glow-halo::after {
+		clip-path: inset(50% 0 0 0);
+		background-position-x: calc(0.5 * var(--glow-loop));
+		animation-direction: reverse;
+	}
+	@keyframes glow-roll {
+		from { background-position-x: calc(-0.5 * var(--glow-loop)); }
+		to { background-position-x: calc(0.5 * var(--glow-loop)); }
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.composer[data-glow="true"]::before,
+		.composer[data-glow="true"]::after,
+		.composer[data-glow="true"] .glow-halo::before,
+		.composer[data-glow="true"] .glow-halo::after {
+			animation: none; /* 冻结为静态彩环 + 静态光晕 */
+		}
+	}
+	.composer-editor {
+		min-height: 58px; padding: 12px 16px 0; font-size: 14px; line-height: 22px;
+		color: var(--ink); outline: none; overflow-y: auto; max-height: 200px;
+		caret-color: var(--ink);
+	}
+	.composer-editor:empty::before { content: attr(data-placeholder); color: var(--ink-2); pointer-events: none; }
+	.chip {
+		display: inline-flex; align-items: center; gap: 4px; vertical-align: baseline;
+		background: #eef4ff; color: #2456a6; border-radius: 6px; padding: 0 7px;
+		font-size: 12.5px; font-weight: 500; line-height: 20px; user-select: none;
+	}
+	.composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px 12px; }
+	.tool-left, .tool-right { display: flex; align-items: center; gap: 8px; }
+	.icon-round {
+		width: 32px; height: 32px; border-radius: 999px; border: 1px solid var(--card-border);
+		background: #ffffff; display: grid; place-items: center; cursor: pointer; padding: 0;
+		color: var(--ink); transition: background-color 160ms ease-out;
+	}
+	.icon-round:hover { background: #f6f7fb; }
+	.pill {
+		display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px;
+		border: 1px solid var(--card-border); border-radius: 999px; background: #ffffff;
+		font-size: 13px; line-height: 20px; color: var(--ink); cursor: pointer; user-select: none;
+		padding: 0 12px; font-family: inherit; transition: background-color 160ms ease-out;
+	}
+	.pill:hover { background: #f6f7fb; }
+	.pill.static { cursor: not-allowed; color: var(--ink-2); }
+	.pill.static:hover { background: #ffffff; }
+	.pill .trail { display: grid; place-items: center; color: var(--ink-2); }
+	.pill .count { font-size: 13px; font-weight: 500; line-height: 20px; color: var(--ink); }
+	.model-btn {
+		display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px;
+		border-radius: 999px; background: transparent; border: 0;
+		font-size: 12px; font-weight: 500; color: var(--ink-2); cursor: pointer; user-select: none;
+		transition: background-color 160ms ease-out;
+	}
+	.model-btn:hover { background: var(--m-item-hover); }
+	.send {
+		width: 32px; height: 32px; border-radius: 999px; border: 0; background: #14151c;
+		display: grid; place-items: center; cursor: pointer; color: #fff; transition: background-color 160ms ease-out;
+	}
+	.send:hover { background: #000000; }
+	.log { font-size: 12.5px; color: var(--ink-2); margin-top: 10px; min-height: 1.6em; }
+	.log b { color: var(--ink); font-weight: 600; }
+
+	/* ---------- 菜单（双皮肤 CSS 变量） ---------- */
+	body[data-skin="default"] {
+		--m-panel-radius: 9px;
+		--m-panel-border: #e3e6ef;
+		--m-panel-shadow: 0 8px 28px rgb(16 19 34 / 8%);
+		--m-item-h: 36px;
+		--m-item-radius: 5px;
+		--m-item-pad: 6px 10px;
+		--m-item-gap: 8px;
+		--m-item-hover: #f6f7fb;
+		--m-fg: #101322;
+		--m-muted: #5b6478;
+		--m-sep-color: #e3e6ef;
+		--m-title-size: 13px;
+		--m-title-weight: 500;
+		--m-row-h: 36px;
+		--sw-on: #4f46e5;
+		--sw-off: #d5d9e4;
+		--m-accent: #4f46e5;
+		--m-active-fill: #f6f7fb;
+	}
+	body[data-skin="design"] {
+		--m-panel-radius: 16px;
+		--m-panel-border: #e9e9ed;
+		--m-panel-shadow: 0 6px 10px rgb(0 0 0 / 5%);
+		--m-item-h: 32px;
+		--m-item-radius: 12px;
+		--m-item-pad: 6px 12px;
+		--m-item-gap: 8px;
+		--m-item-hover: rgb(20 21 28 / 4%);
+		--m-fg: #14151c;
+		--m-muted: #5f656e;
+		--m-sep-color: #e9e9ed;
+		--m-title-size: 14px;
+		--m-title-weight: 600;
+		--m-row-h: 36px;
+		--sw-on: #2564f8;
+		--sw-off: rgb(20 21 28 / 24%);
+		--m-accent: #2564f8;
+		--m-active-fill: #f0f7ff;
+	}
+	.menu {
+		position: fixed; z-index: 60; background: #ffffff;
+		border: 1px solid var(--m-panel-border); border-radius: var(--m-panel-radius);
+		box-shadow: var(--m-panel-shadow); padding: 4px;
+		display: flex; flex-direction: column; gap: 2px;
+	}
+	.menu[hidden] { display: none; }
+	#menu-main { width: 240px; }
+	#menu-sub { width: 300px; }
+	#menu-connector, #menu-kb { width: 310px; }
+	.m-item {
+		display: flex; align-items: center; gap: var(--m-item-gap);
+		min-height: var(--m-item-h); padding: var(--m-item-pad);
+		border-radius: var(--m-item-radius); font-size: 13px; line-height: 20px;
+		color: var(--m-fg); cursor: default; user-select: none;
+		transition: background-color 160ms ease-out;
+	}
+	.m-item:hover, .m-item[data-highlighted] { background: var(--m-item-hover); }
+	.m-item .ic { flex: 0 0 auto; display: grid; place-items: center; width: 16px; height: 16px; color: var(--m-fg); }
+	.m-item .label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.m-item .desc {
+		flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+		color: var(--m-muted); font-size: 13px;
+	}
+	.m-item .trail { flex: 0 0 auto; margin-left: auto; display: grid; place-items: center; color: var(--m-muted); }
+	.m-item .check { flex: 0 0 auto; display: none; color: var(--m-accent); }
+	.m-item[data-active] .check { display: grid; place-items: center; }
+	.m-item .grow { flex: 1 1 auto; }
+	.m-item.more { font-size: 12px; color: var(--m-muted); }
+	.m-item.more .label { flex: 1 1 auto; }
+	.m-sep { height: 1px; background: var(--m-sep-color); margin: 4px 0; flex: 0 0 auto; }
+	.m-sep.dashed { height: 0; background: none; border-top: 1px dashed var(--m-sep-color); }
+	.m-scroll { max-height: 173px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 2px; }
+	[data-skin="design"] .m-scroll { scrollbar-width: thin; scrollbar-color: #e9e9ed transparent; }
+	[data-skin="design"] .m-scroll::-webkit-scrollbar { width: 4px; }
+	[data-skin="design"] .m-scroll::-webkit-scrollbar-thumb { background: #e9e9ed; border-radius: 2px; }
+	[data-skin="design"] .m-scroll::-webkit-scrollbar-track { background: transparent; }
+	[data-skin="default"] .m-scroll { scrollbar-width: thin; scrollbar-color: #d5d9e4 transparent; }
+	[data-skin="default"] .m-scroll::-webkit-scrollbar { width: 8px; }
+	[data-skin="default"] .m-scroll::-webkit-scrollbar-thumb { background: #d5d9e4; border-radius: 4px; }
+
+	/* ---------- 连接器 ---------- */
+	.m-scroll.conn-viewport { max-height: 216px; }
+	.m-title {
+		display: flex; align-items: center; gap: 8px;
+		padding: var(--m-item-pad); color: var(--m-muted);
+		font-size: var(--m-title-size); font-weight: var(--m-title-weight);
+		line-height: 22px; user-select: none;
+	}
+	.m-title .grow { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.m-title-meta { flex: 0 0 auto; font-size: 13px; font-weight: 400; line-height: 20px; color: var(--m-muted); }
+	[data-skin="design"] .m-sep.soft { background: #f2f2f4; }
+	.conn-row { min-height: var(--m-row-h); }
+	.conn-row .ic { width: 20px; height: 20px; }
+	.conn-row .label { flex: 1 1 auto; }
+	[data-skin="design"] .conn-row { gap: 10px; }
+	.logo {
+		width: 20px; height: 20px; border-radius: 999px; overflow: hidden;
+		display: grid; place-items: center; color: #ffffff;
+		font-size: 11px; font-weight: 600; line-height: 1;
+	}
+	.logo.plain { background: #f6f7fb; color: #5f656e; }
+	.icon-stack { display: flex; align-items: center; }
+	.icon-stack .logo { width: 24px; height: 24px; border: 1px solid #ffffff; }
+	.icon-stack .logo + .logo { margin-left: -8px; }
+	.stack-overflow {
+		margin-left: 4px; font-size: 13px; font-weight: 500;
+		line-height: 20px; color: var(--m-fg);
+	}
+	.icon-round.is-stack { width: auto; min-width: 32px; padding: 0 4px; gap: 6px; display: flex; }
+	.sw { position: relative; width: 28px; height: 16px; border-radius: 999px; background: var(--sw-off); flex: 0 0 auto; }
+	.sw::after {
+		content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px;
+		border-radius: 999px; background: #ffffff; box-shadow: 0 2px 4px rgb(0 35 11 / 20%);
+	}
+	.conn-row[aria-checked="true"] .sw { background: var(--sw-on); }
+	.conn-row[aria-checked="true"] .sw::after { transform: translateX(12px); }
+
+	/* ---------- 知识库 ---------- */
+	.m-scroll.kb-viewport { max-height: 280px; }
+	.kb-row { min-height: 56px; }
+	.kb-row .ic { width: 20px; height: 20px; }
+	.kb-row[data-active] { background: var(--m-active-fill); }
+	.kb-info { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+	.kb-name { font-size: 13px; font-weight: 600; line-height: 20px; color: var(--m-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.kb-meta { font-size: 12px; line-height: 18px; color: var(--m-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+	/* ---------- 模型选择器 ---------- */
+	#menu-model { width: 362px; }
+	.m-scroll.model-viewport { max-height: 320px; }
+	.m-item[data-disabled] { opacity: 0.5; cursor: not-allowed; }
+	.m-item[data-disabled]:hover, .m-item[data-disabled][data-highlighted] { background: none; }
+	.ms-mode[data-active], .ms-model[data-active] { background: var(--m-active-fill); }
+	.ms-mode { min-height: 68px; align-items: flex-start; padding-top: 12px; padding-bottom: 12px; }
+	.ms-mode .ic { width: 32px; height: 32px; border-radius: 4px; background: rgb(20 21 28 / 4%); }
+	.ms-model { min-height: 56px; }
+	.ms-model .logo { border-radius: 4px; }
+	.ms-info { display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; min-width: 0; }
+	.ms-name-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+	.ms-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; line-height: 20px; color: var(--m-fg); }
+	.ms-tags { flex: 1 0 auto; display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; }
+	.ms-tag {
+		flex: 0 0 auto; display: inline-flex; align-items: center; height: 19px; padding: 0 5px;
+		border: 1px solid #e9e9ed; border-radius: 4px;
+		font-size: 11px; line-height: 15px; color: #5f656e;
+	}
+	.ms-tag-hot {
+		flex: 0 0 auto; display: inline-flex; align-items: center; height: 14px; padding: 0 4px;
+		border-radius: 4px; background: var(--m-accent);
+		font-size: 11px; font-weight: 800; line-height: 14px; color: #ffffff;
+	}
+	.ms-sub { font-size: 12px; line-height: 20px; color: var(--m-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.ms-link {
+		flex: 0 0 auto; border: 0; background: none; padding: 0; cursor: pointer;
+		font-size: 12px; line-height: 20px; color: #1677ff;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.menu { animation: menu-in 140ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+		@keyframes menu-in { from { opacity: 0; transform: translateY(4px) scale(0.98); } to { opacity: 1; transform: none; } }
+		.m-item, .icon-round, .send { transition: background-color 160ms ease-out; }
+		.sw { transition: background-color 160ms ease-out; }
+		.sw::after { transition: transform 160ms ease-out; }
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.menu { animation: none; }
+	}
+
+	/* ---------- 协议区 ---------- */
+	table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 12px; }
+	th, td { text-align: left; border-bottom: 1px solid var(--card-border); padding: 9px 12px; vertical-align: top; }
+	th { color: var(--ink-2); font-weight: 600; background: #f8f9fc; }
+	td code { white-space: nowrap; }
+	.anatomy {
+		display: flex; align-items: stretch; gap: 8px; margin-top: 14px; font-size: 12.5px;
+	}
+	.anatomy .slot {
+		display: flex; flex-direction: column; justify-content: center; gap: 2px;
+		border: 1.5px dashed #b9c2d8; border-radius: 8px; padding: 10px 14px; min-height: 64px;
+	}
+	.anatomy .slot .name { font-weight: 600; }
+	.anatomy .slot .hint { color: var(--ink-2); }
+	.anatomy .arrow { align-self: center; color: var(--ink-2); }
+	ul.tight { margin: 10px 0 0; padding-left: 20px; }
+	ul.tight li { margin: 6px 0; }
+	.foot { margin-top: 44px; font-size: 12.5px; color: var(--ink-2); }
+	.foot ul { margin: 8px 0 0; padding-left: 20px; }
+	.foot li { margin: 4px 0; }
+</style>
+</head>
+<body data-skin="design">
+<div class="wrap">
+	<h1>业务输入框工具栏组件 · 交互原型<span class="tag">已拍板：添加菜单 + 连接器 + 知识库 + 模型选择器</span></h1>
+	<p class="lead">
+		演示 chat-ui 组件组合出业务输入框工具栏的效果。「添加」菜单 = Menu 包装层扩展
+		（<code>MenuSeparator</code> / <code>MenuSub</code> / <code>MenuSubTrigger</code> /
+		<code>MenuSubContent</code> + MenuItem 结构化插槽）；连接器 =
+		<code>MenuLabel</code> / <code>IconStack</code> / <code>Switch</code> 三个新导出的组合，
+		触发钮空态圆钮 ↔ 已选堆叠胶囊的形态派生全在业务侧；知识库 = 新导出
+		<code>PillButton</code> 触发钮（计数接管右侧）+ MenuLabel 计数标题行 + MenuItem 两行组合；
+		模型选择器 = 纯 Menu 组合（模式区/模型区单选 + MenuItem <code>disabled</code> 灰显），
+		零新增导出。
+	</p>
+
+	<h2>交互演示</h2>
+	<div class="card">
+		<div class="demo-bar">
+			<div class="seg" role="group" aria-label="皮肤切换">
+				<button type="button" id="skin-design" aria-pressed="true">设计还原态</button>
+				<button type="button" id="skin-default" aria-pressed="false">kit 默认态</button>
+			</div>
+			<div class="seg" role="group" aria-label="流光边框开关">
+				<button type="button" id="glow-toggle" aria-pressed="false">流光：关</button>
+			</div>
+			<span class="demo-note">
+				默认态 = 组件自带 token 皮肤（radius-sm 等）；还原态 = 业务侧 className 覆盖（演示原则 3）。
+				同一份业务组合代码，两种皮都成立。点「连接器」钮看形态切换与开关行，点「知识」钮看计数态与两行行；
+				「流光」开关 = Sender glow prop 示意（视觉参数确认中）。
+			</span>
+		</div>
+		<div class="stage">
+			<div class="bubble">你好，帮我把上季度的用量数据整理成周报。</div>
+			<div class="bubble user">好的，请先选择要统计的知识库范围。</div>
+			<div class="composer">
+				<span class="glow-halo" aria-hidden="true"></span>
+				<div class="composer-editor" id="editor" contenteditable="true" role="textbox" aria-multiline="true"
+					data-placeholder="和「小炼」一起工作吧（业务占位文案示意）" aria-label="消息输入框"></div>
+				<div class="composer-toolbar">
+					<div class="tool-left">
+						<button type="button" class="icon-round" id="add-btn" aria-label="添加" aria-haspopup="menu" aria-expanded="false">
+							<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
+						</button>
+						<button type="button" class="icon-round" id="conn-btn" aria-label="连接器" aria-haspopup="menu" aria-expanded="false">
+							<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 3v4m6-4v4M7 7h10v3a5 5 0 0 1-5 5 5 5 0 0 1-5-5V7Zm5 8v6"/></svg>
+						</button>
+						<button type="button" class="pill" id="kb-btn" aria-label="知识库" aria-haspopup="menu" aria-expanded="false">
+							<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path stroke-linecap="round" stroke-linejoin="round" d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>
+							知识
+							<span class="trail" id="kb-trail"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"/></svg></span>
+						</button>
+						<span class="pill static" aria-disabled="true">
+							<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 18h6m-5 3h4M12 3a6 6 0 0 0-3.7 10.7c.7.6.7 1.4.7 2.3h6c0-.9 0-1.7.7-2.3A6 6 0 0 0 12 3z"/></svg>
+							记忆
+							<span class="trail"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"/></svg></span>
+						</span>
+						<span class="pill static" aria-disabled="true">
+							<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M3 12h18M12 3c2.7 2.6 4 5.6 4 9s-1.3 6.4-4 9c-2.7-2.6-4-5.6-4-9s1.3-6.4 4-9z"/></svg>
+							联网搜
+							<span class="trail"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"/></svg></span>
+						</span>
+					</div>
+					<div class="tool-right">
+						<button type="button" class="model-btn" id="model-btn" aria-haspopup="menu" aria-expanded="false">
+							<span id="model-label">旗舰</span>
+							<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"/></svg>
+						</button>
+						<button type="button" class="send" id="send-btn" aria-label="发送">
+							<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 19V5m-6 6 6-6 6 6"/></svg>
+						</button>
+					</div>
+				</div>
+			</div>
+		</div>
+		<p class="log" id="log" aria-live="polite">最近动作：<b>尚未发生</b>（点击「添加」开始）</p>
+	</div>
+
+	<h2>业务方使用示例</h2>
+	<div class="card">
+		<p style="margin:0;color:var(--ink-2);font-size:13px">
+			菜单词条、点击行为、数据源全部在业务侧；组件层只提供形态。选中技能插入
+			<code>/name </code> 标记，与 <code>/</code> 触发的 Suggestion 共用同一份技能数据。
+		</p>
+<pre><code><span class="k">import</span> {
+  Menu, MenuTrigger, MenuContent, MenuItem, MenuSeparator,
+  MenuSub, MenuSubTrigger, MenuSubContent,
+  <span class="k">type</span> SenderRef,
+} <span class="k">from</span> <span class="s">"@openagentpack/kit-chat-ui"</span>;
+
+<span class="k">function</span> <span class="f">AddMenu</span>({ skills, senderRef, onPickFile }: {
+  skills: Array&lt;{ id: string; name: string; icon: ReactNode; description: string }&gt;;
+  senderRef: RefObject&lt;SenderRef | null&gt;;
+  onPickFile: () =&gt; void;
+}) {
+  <span class="k">const</span> { t } = useTranslation(<span class="s">"chat"</span>); <span class="c">// 菜单词条归业务 i18n，组件词典不含</span>
+  <span class="k">const</span> insertSkill = (name: string) =&gt;
+    senderRef.current?.replaceRange(caret, caret, <span class="s">`/${name} `</span>);
+
+  <span class="k">return</span> (
+    &lt;<span class="f">Menu</span>&gt;
+      &lt;<span class="f">MenuTrigger</span> asChild&gt;
+        &lt;button type=<span class="s">"button"</span> aria-label={t(<span class="s">"add.trigger"</span>)}&gt;&lt;PlusIcon /&gt;&lt;/button&gt;
+      &lt;/<span class="f">MenuTrigger</span>&gt;
+      &lt;<span class="f">MenuContent</span> side=<span class="s">"top"</span> className=<span class="s">"w-60"</span>&gt;
+        &lt;<span class="f">MenuItem</span> icon={&lt;PaperclipIcon /&gt;} onSelect={onPickFile}&gt;
+          {t(<span class="s">"add.file"</span>)}
+        &lt;/<span class="f">MenuItem</span>&gt;
+        &lt;<span class="f">MenuSeparator</span> /&gt;
+
+        &lt;<span class="f">MenuSub</span>&gt;
+          &lt;<span class="f">MenuSubTrigger</span> icon={&lt;PackageIcon /&gt;}&gt;{t(<span class="s">"add.skills"</span>)}&lt;/<span class="f">MenuSubTrigger</span>&gt;
+          &lt;<span class="f">MenuSubContent</span> className=<span class="s">"w-[300px]"</span>&gt;
+            <span class="c">{'/* active 由业务从 sender 草稿派生：草稿删除 /name 标记后自动回到 false */'}</span>
+            &lt;div className=<span class="s">"max-h-[173px] overflow-y-auto overscroll-contain"</span>&gt;
+              {skills.map((s) =&gt; (
+                &lt;<span class="f">MenuItem</span> key={s.id} icon={s.icon} description={s.description}
+                  active={draftSkills.includes(s.name)}
+                  onSelect={() =&gt; insertSkill(s.name)}&gt;
+                  {s.name}
+                &lt;/<span class="f">MenuItem</span>&gt;
+              ))}
+            &lt;/div&gt;
+            <span class="c">{'/* 固定操作区：不随列表滚动，与选项区用组合表达 */'}</span>
+            &lt;<span class="f">MenuItem</span> className=<span class="s">"text-[length:var(--kit-text-meta)] text-[var(--kit-fg-muted)]"</span>
+              onSelect={viewAllSkills}&gt;
+              {t(<span class="s">"add.viewMore"</span>, { count: 8 })}
+            &lt;/<span class="f">MenuItem</span>&gt;
+            &lt;<span class="f">MenuSeparator</span> dashed /&gt;
+            &lt;<span class="f">MenuItem</span> icon={&lt;SettingsIcon /&gt;} onSelect={manageSkills}&gt;
+              {t(<span class="s">"add.manageSkills"</span>)}
+            &lt;/<span class="f">MenuItem</span>&gt;
+          &lt;/<span class="f">MenuSubContent</span>&gt;
+        &lt;/<span class="f">MenuSub</span>&gt;
+
+        &lt;<span class="f">MenuSub</span>&gt;
+          &lt;<span class="f">MenuSubTrigger</span> icon={&lt;WrenchIcon /&gt;}&gt;{t(<span class="s">"add.mcp"</span>)}&lt;/<span class="f">MenuSubTrigger</span>&gt;
+          &lt;<span class="f">MenuSubContent</span>&gt;{<span class="c">/* MCP 面板：业务组合 */</span>}&lt;/<span class="f">MenuSubContent</span>&gt;
+        &lt;/<span class="f">MenuSub</span>&gt;
+        &lt;<span class="f">MenuSeparator</span> /&gt;
+        &lt;<span class="f">MenuSub</span>&gt;
+          <span class="c">{'/* 右侧指示想换图标：传 trailing 整体接管，内置 chevron 不再渲染 */'}</span>
+          &lt;<span class="f">MenuSubTrigger</span> icon={&lt;BotIcon /&gt;} trailing={&lt;MyCaretIcon /&gt;}&gt;
+            {t(<span class="s">"add.agent"</span>)}
+          &lt;/<span class="f">MenuSubTrigger</span>&gt;
+          &lt;<span class="f">MenuSubContent</span>&gt;{<span class="c">/* Agent 面板：业务组合 */</span>}&lt;/<span class="f">MenuSubContent</span>&gt;
+        &lt;/<span class="f">MenuSub</span>&gt;
+      &lt;/<span class="f">MenuContent</span>&gt;
+    &lt;/<span class="f">Menu</span>&gt;
+  );
+}</code></pre>
+	</div>
+
+	<div class="card" style="margin-top:16px">
+		<p style="margin:0;color:var(--ink-2);font-size:13px">
+			连接器：触发钮空态/已选形态由业务派生；行内 Switch 是纯视觉指示（不嵌套交互元素），
+			点整行切换、<code>preventDefault</code> 保持菜单打开。
+		</p>
+<pre><code><span class="k">import</span> {
+  Menu, MenuTrigger, MenuContent, MenuItem, MenuSeparator, MenuLabel,
+  IconStack, Switch,
+} <span class="k">from</span> <span class="s">"@openagentpack/kit-chat-ui"</span>;
+
+<span class="k">function</span> <span class="f">ConnectorMenu</span>({ connectors, picked, toggle, manage }: {
+  connectors: Array&lt;{ id: string; name: string; logo: ReactNode }&gt;;
+  picked: string[];
+  toggle: (id: string) =&gt; void;
+  manage: () =&gt; void;
+}) {
+  <span class="k">return</span> (
+    &lt;<span class="f">Menu</span>&gt;
+      &lt;<span class="f">MenuTrigger</span> asChild&gt;
+        <span class="c">{'/* 空态 = 圆形图标钮；已选态 = 同一钮内渲染 IconStack，形态派生全在业务 */'}</span>
+        &lt;button type=<span class="s">"button"</span> className={roundBtn} aria-haspopup=<span class="s">"menu"</span>&gt;
+          {picked.length === 0
+            ? &lt;PlugIcon className=<span class="s">"size-4"</span> /&gt;
+            : &lt;<span class="f">IconStack</span> items={picked.map((c) =&gt; c.logo)} max={3} /&gt;}
+        &lt;/button&gt;
+      &lt;/<span class="f">MenuTrigger</span>&gt;
+      &lt;<span class="f">MenuContent</span> side=<span class="s">"top"</span> className=<span class="s">"w-[310px]"</span>&gt;
+        &lt;<span class="f">MenuLabel</span>&gt;{t(<span class="s">"connector.title"</span>)}&lt;/<span class="f">MenuLabel</span>&gt;
+        &lt;<span class="f">MenuSeparator</span> /&gt;
+        &lt;div className=<span class="s">"max-h-[216px] overflow-y-auto overscroll-contain"</span>&gt;
+          {connectors.map((c) =&gt; {
+            <span class="k">const</span> on = picked.includes(c.id);
+            <span class="k">return</span> (
+              &lt;<span class="f">MenuItem</span> key={c.id} icon={c.logo}
+                role=<span class="s">"menuitemcheckbox"</span> aria-checked={on}
+                onSelect={(e) =&gt; { e.preventDefault(); toggle(c.id); }}
+                trailing={
+                  <span class="c">{'/* 行内开关纯视觉：不嵌套交互元素，点击整行切换 */'}</span>
+                  &lt;<span class="f">Switch</span> checked={on} aria-hidden tabIndex={-1} className=<span class="s">"pointer-events-none"</span> /&gt;
+                }&gt;
+                {c.name}
+              &lt;/<span class="f">MenuItem</span>&gt;
+            );
+          })}
+        &lt;/div&gt;
+        &lt;<span class="f">MenuSeparator</span> dashed /&gt;
+        &lt;<span class="f">MenuItem</span> icon={&lt;SettingsIcon /&gt;} onSelect={manage}&gt;
+          {t(<span class="s">"connector.manage"</span>)}
+        &lt;/<span class="f">MenuItem</span>&gt;
+      &lt;/<span class="f">MenuContent</span>&gt;
+    &lt;/<span class="f">Menu</span>&gt;
+  );
+}</code></pre>
+	</div>
+
+	<div class="card" style="margin-top:16px">
+		<p style="margin:0;color:var(--ink-2);font-size:13px">
+			知识库：触发钮计数态由业务选中列表派生；两行行复用 MenuItem，勾色统一 accent，切换不关菜单。
+		</p>
+<pre><code><span class="k">import</span> {
+  Menu, MenuTrigger, MenuContent, MenuItem, MenuSeparator, MenuLabel, PillButton,
+} <span class="k">from</span> <span class="s">"@openagentpack/kit-chat-ui"</span>;
+
+<span class="k">function</span> <span class="f">KnowledgeMenu</span>({ knowledgeBases, picked, toggle, createKb }: {
+  knowledgeBases: Array&lt;{ id: string; name: string; meta: string }&gt;;
+  picked: string[];
+  toggle: (id: string) =&gt; void;
+  createKb: () =&gt; void;
+}) {
+  <span class="k">const</span> on = (id: string) =&gt; picked.includes(id);
+  <span class="k">return</span> (
+    &lt;<span class="f">Menu</span>&gt;
+      &lt;<span class="f">MenuTrigger</span> asChild&gt;
+        <span class="c">{'/* 无选中时内置 chevron-down；有选中时计数接管右侧（右侧插槽唯一规则） */'}</span>
+        &lt;<span class="f">PillButton</span> icon={&lt;BookIcon /&gt;}
+          trailing={picked.length &gt; 0 ? &lt;span&gt;{picked.length}&lt;/span&gt; : undefined}&gt;
+          {t(<span class="s">"kb.title"</span>)}
+        &lt;/<span class="f">PillButton</span>&gt;
+      &lt;/<span class="f">MenuTrigger</span>&gt;
+      &lt;<span class="f">MenuContent</span> side=<span class="s">"top"</span> className=<span class="s">"w-[310px]"</span>&gt;
+        <span class="c">{'/* MenuLabel 是 flex 行：标题 + 计数都在 children 里组合 */'}</span>
+        &lt;<span class="f">MenuLabel</span>&gt;
+          &lt;span className=<span class="s">"grow"</span>&gt;{t(<span class="s">"kb.pick"</span>)}&lt;/span&gt;
+          &lt;span className=<span class="s">"text-[length:var(--kit-text-meta)] text-[var(--kit-fg-muted)]"</span>&gt;
+            {t(<span class="s">"kb.pickedCount"</span>, { count: picked.length })}
+          &lt;/span&gt;
+        &lt;/<span class="f">MenuLabel</span>&gt;
+        &lt;<span class="f">MenuSeparator</span> /&gt;
+        &lt;div className=<span class="s">"max-h-[280px] overflow-y-auto overscroll-contain"</span>&gt;
+          {knowledgeBases.map((kb) =&gt; (
+            &lt;<span class="f">MenuItem</span> key={kb.id} icon={&lt;BookIcon /&gt;} active={on(kb.id)}
+              className=<span class="s">"min-h-14 data-[active]:bg-[#F0F7FF]"</span>
+              onSelect={(e) =&gt; { e.preventDefault(); toggle(kb.id); }}&gt;
+              <span class="c">{'/* 两行块业务在 children 里 flex-col 组合，不新增 MenuRow */'}</span>
+              &lt;span className=<span class="s">"flex flex-col gap-0.5"</span>&gt;
+                &lt;span className=<span class="s">"font-semibold"</span>&gt;{kb.name}&lt;/span&gt;
+                &lt;span className=<span class="s">"text-[length:var(--kit-text-meta)] text-[var(--kit-fg-muted)]"</span>&gt;{kb.meta}&lt;/span&gt;
+              &lt;/span&gt;
+            &lt;/<span class="f">MenuItem</span>&gt;
+          ))}
+        &lt;/div&gt;
+        &lt;<span class="f">MenuSeparator</span> dashed /&gt;
+        &lt;<span class="f">MenuItem</span> icon={&lt;PlusIcon /&gt;} onSelect={createKb}&gt;{t(<span class="s">"kb.create"</span>)}&lt;/<span class="f">MenuItem</span>&gt;
+      &lt;/<span class="f">MenuContent</span>&gt;
+    &lt;/<span class="f">Menu</span>&gt;
+  );
+}</code></pre>
+	</div>
+
+	<h2>组件协议</h2>
+	<div class="card">
+		<p style="margin:0 0 4px;font-weight:600">新增导出（定型薄包装，Radix 能力原样透传）</p>
+		<table>
+			<thead><tr><th>导出</th><th>职责</th><th>关键 props</th></tr></thead>
+			<tbody>
+				<tr><td><code>MenuSeparator</code></td><td>分组线，1px token 分隔</td><td>Radix Separator 透传 + <code>dashed?=false</code>（虚线用于轻分组）</td></tr>
+				<tr><td><code>MenuSub</code></td><td>二级菜单根</td><td>Radix Sub 透传</td></tr>
+				<tr><td><code>MenuSubTrigger</code></td><td>二级触发行，右侧默认内置 chevron</td><td><code>icon?</code> <code>children</code> <code>description?</code> <code>trailing?</code> <code>chevron?=true</code>，<code>trailing</code> 存在时整体接管右侧</td></tr>
+				<tr><td><code>MenuSubContent</code></td><td>二级面板，自动避让翻面</td><td>Radix SubContent 透传</td></tr>
+				<tr><td><code>MenuItem</code>（扩展）</td><td>菜单行，结构化 anatomy；<code>disabled</code> 由 Radix 透传（灰显 + 点击无效）</td><td><code>icon?</code> <code>children</code> <code>description?</code> <code>trailing?</code> <code>active?</code> <code>disabled?</code></td></tr>
+			</tbody>
+		</table>
+
+		<p style="margin:20px 0 0;font-weight:600">连接器新增导出（已拍板）</p>
+		<table>
+			<thead><tr><th>导出</th><th>职责</th><th>关键 props</th></tr></thead>
+			<tbody>
+				<tr><td><code>IconStack</code></td><td>重叠堆叠展示：24px 圆形条目、负间距重叠、1px 白描边、溢出渲染 <code>+N</code>（13px/500）；纯展示，不感知业务</td><td><code>items: ReactNode[]</code> <code>max?=3</code> <code>className</code></td></tr>
+				<tr><td><code>Switch</code></td><td>自研受控开关（零新增依赖）：<code>role="switch"</code> + <code>aria-checked</code> 的 button；on 色 <code>--kit-accent</code>，过渡消费动效 token，RM 降级</td><td><code>checked</code> <code>onCheckedChange?</code> <code>disabled?</code></td></tr>
+				<tr><td><code>MenuLabel</code></td><td>面板标题区（连接器标题）；Beta 角标等附加物业务塞 children</td><td>Radix Label 透传，默认 <code>--kit-text-label</code></td></tr>
+			</tbody>
+		</table>
+
+		<p style="margin:20px 0 0;font-weight:600">工具栏触发钮（已拍板）</p>
+		<table>
+			<thead><tr><th>导出</th><th>职责</th><th>关键 props</th></tr></thead>
+			<tbody>
+				<tr><td><code>PillButton</code></td><td>工具栏胶囊触发钮（32px）：icon + 主文案 + 右侧指示；独立 button，作为 <code>MenuTrigger asChild</code> 的子元素使用</td><td><code>icon?</code> <code>children</code> <code>trailing?</code> <code>chevron?=true</code> <code>className</code></td></tr>
+			</tbody>
+		</table>
+
+		<p style="margin:20px 0 0;font-weight:600">MenuItem 行布局协议</p>
+		<div class="anatomy" aria-label="行布局协议图示">
+			<div class="slot"><span class="name">icon</span><span class="hint">16px，业务注入</span></div>
+			<span class="arrow">→</span>
+			<div class="slot"><span class="name">children</span><span class="hint">主文案，grow</span></div>
+			<span class="arrow">→</span>
+			<div class="slot"><span class="name">description</span><span class="hint">ellipsis 弱化</span></div>
+			<span class="arrow">→</span>
+			<div class="slot"><span class="name">trailing</span><span class="hint">缺省渲染内置图形（chevron / 选中勾）</span></div>
+		</div>
+		<p class="demo-note" style="margin-top:10px">
+			四段全部可缺席，缺省退化为纯文字行；一个语义一个 prop，不留平行通道。
+		</p>
+
+		<p style="margin:20px 0 0;font-weight:600">可插拔四通道</p>
+		<table>
+			<thead><tr><th>通道</th><th>机制</th></tr></thead>
+			<tbody>
+				<tr><td>icon</td><td><code>ReactNode</code> prop，业务注入任意图标（组件 / svg / img）</td></tr>
+				<tr><td>文案</td><td>菜单词条走 <code>children</code> / 业务 i18n；组件词典不含任何菜单文案</td></tr>
+				<tr><td>样式</td><td><code>className</code> + Radix <code>data-highlighted</code> / <code>data-disabled</code> 状态钩子</td></tr>
+				<tr><td>结构</td><td>菜单项全部业务组合；组件不设 <code>type: "option" | "action"</code> 这类业务语义 prop</td></tr>
+			</tbody>
+		</table>
+
+		<p style="margin:20px 0 0;font-weight:600">协议边界</p>
+		<ul class="tight">
+			<li>组件层无「技能 / 知识 / MCP」语义；词条、行为、数据全在业务侧。</li>
+			<li>「选项区滚动 + 操作区钉底」= 组合（滚动 div + <code>MenuSeparator</code>），不引入组件概念。</li>
+			<li>面板默认 kit token（<code>--kit-radius-sm</code> 9px 等）；设计稿 16px 圆角等由业务 className 覆盖。</li>
+			<li>键盘导航、typeahead、Escape、焦点圈由 Radix 提供；本原型演示鼠标路径 + Escape。</li>
+			<li>「查看更多 (N)」「管理技能」与普通条目同构（anatomy 相同），钉底是分区组合的结果。</li>
+			<li>SubTrigger 内置 chevron 只是 <code>trailing</code> 缺席时的默认值：业务传 <code>trailing</code> 即接管右侧（换图标、换形态都走这一个插槽）；<code>chevron={false}</code> 用于既不传 trailing 也不要指示。</li>
+			<li><code>MenuItem</code> 的 <code>active?</code> 是业务派生的选中态（如从 sender 草稿扫描 <code>/name </code> 标记），组件不感知 sender；选中勾同样是 trailing 缺席时的默认值，颜色统一 <code>--kit-accent</code>（连动添加菜单 active 勾），选中底色业务经 <code>data-[active]</code> 钩子覆盖；定义 active 后角色升级为 <code>menuitemcheckbox</code> + <code>aria-checked</code>。</li>
+			<li><code>Switch</code> 在菜单行内是纯视觉指示（业务传 <code>aria-hidden</code> + <code>pointer-events-none</code> + <code>tabIndex={-1}</code>，守「不得嵌套交互元素」），点击整行切换、状态业务持有；独立使用时自身可交互（Space/Enter）。</li>
+			<li>多选行切换不关菜单：Radix Item 选中默认关闭，业务在 <code>onSelect</code> 里 <code>preventDefault</code>（文档化模式，组件不加开关 prop）。</li>
+			<li>连接器触发钮空态（圆钮）/ 已选（IconStack 胶囊）形态由业务派生，组件不做形态枚举；堆叠条目 <code>aria-hidden</code>，名称靠按钮 <code>aria-label</code> 表达。</li>
+			<li><code>PillButton</code> 右侧同规则：内置 chevron-down 只是 trailing 缺席时的默认值，计数展示 = 业务 <code>trailing={&lt;span&gt;3&lt;/span&gt;}</code> 接管，不设 count prop；无 active 态（设计稿无选中视觉证据，真出现单开形态再加）。</li>
+			<li><code>MenuLabel</code> 为 flex 行：「标题 + 已选 N 个」等附加物业务在 children 里组合（grow 标题 + 计数 span），不加 trailing prop。</li>
+			<li>知识库两行行 = <code>MenuItem</code> 复用：名称/元信息堆叠块业务在 children 里 flex-col 组合，<code>active</code> 提供 aria-checked / 内置勾 / <code>data-active</code> 钩子；单一调用方不新增 MenuRow，第二形态出现再提（同 Dock 条目逻辑）。</li>
+			<li>多选面板宽度由业务固定（<code>w-[310px]</code>，设计值）：active 勾出现/消失会改变行的固有宽度，不固定宽度时整个面板会随勾选抖动；行内文本 ellipsis 吸收。</li>
+			<li>模型选择器 = 纯 Menu 组合（2026-11-24 拍板，零新增导出）：模式行 = MenuItem（icon 瓦片 + 名称 + 业务标签组合 + description + trailing info）；分组标题 = MenuLabel（grow 标题 + 「更多模型」链接业务 children 组合）；模型行 = MenuItem 两行行复用（logo 塞 icon）。模式区/模型区都是 <code>active</code> 单选，两层互斥语义业务自管，组件不感知；模式行 trailing 被 info 接管故选中只有底色无勾（右侧插槽唯一规则的直接推论），模型行 trailing 缺席出内置勾。唯一协议增量 = MenuItem <code>disabled</code>（Radix 透传 + data-disabled 灰显钩子）。</li>
+			<li>模型行标签（描边 Tag）与 Hot mini 标签不进组件库：唯一调用方是本面板，业务组合 span，第二场景出现再提 primitive（同 Dock 条目逻辑）；行内 info 的悬浮说明业务侧实现（tooltip 组合）。</li>
+		</ul>
+	</div>
+
+	<div class="foot">
+		示意值来源标注：
+		<ul>
+			<li>设计还原态：面板 240/300 宽、圆角 16px、行高 32px、hover <code>#14151C0A</code>、分组线 <code>#E9E9ED</code>，来自 Figma Solution 节点 60:2238 / 60:2465 的 DSL。</li>
+			<li>kit 默认态：<code>--kit-radius-sm</code> 9px、<code>--kit-shadow</code>、<code>--kit-bg-subtle</code> <code>#f6f7fb</code>、<code>--kit-fg</code> <code>#101322</code>、<code>--kit-fg-muted</code> <code>#5b6478</code>，来自 packages/chat-ui/src/theme.css。</li>
+			<li>可读性替换：设计稿弱化文字 <code>#14151C66</code> / <code>#14151C99</code> 对比度低于 4.5:1，原型统一取 <code>#5f656e</code>（白底达标），落码时同步标注。</li>
+			<li>Agent / MCP 图标设计稿为占位（brand-bilibili 等），原型用中性图标示意；技能名称与描述为示意数据，非真实词条。</li>
+			<li>滚动列表视口高 173px 取自设计稿滚动条区域，示意值。</li>
+			<li>连接器：面板 310px、列表视口 216px、行高 36px、Switch 28×16（on <code>#2564F8</code> / off <code>#14151C3D</code>，滑块 12×12）来自节点 35:12584；堆叠 24×24、重叠 -8px、白描边、溢出 <code>+N</code>（13px/500）来自节点 53:11828。</li>
+			<li>连接器字母 logo 用设计稿 DSL 的品牌填充色示意（钉 <code>#1677FF</code> / 语雀 <code>#25B864</code> / Gmail <code>#EA4335</code> / 飞书 <code>#3370FF</code>）；原型为满足文本对比取加深值（Gmail <code>#C5221F</code>、飞书 <code>#133C9A</code> 为 DSL 内既有色，钉/语雀相应加深），真实 logo 由业务以 img 注入、不受此限。generic 助手用 Tool 图标（设计稿「待替换专属 Logo」）。</li>
+			<li>连接器行 hover 与圆角设计稿未标注，取与 Dropdown 条目一致的值示意；标题色 <code>#14151CCC</code> 同按可读性替换为 <code>#5f656e</code>。</li>
+			<li>钉底分隔线演示 <code>MenuSeparator dashed</code>（虚线轻分组，协议新增；设计稿未见虚线用例）。</li>
+			<li>kit 默认皮 Switch on 色 = <code>--kit-accent</code> <code>#4f46e5</code>（theme.css）；关态轨道色 kit 无冻结 token，取 <code>#d5d9e4</code> 示意，落码时随 Switch 定稿补充。plug 图标为中性示意。</li>
+			<li>知识库：面板 310px、两行行高 56px（名称 13/600 + 元信息 12px/18px）、选中底 <code>#F0F7FF</code>、勾 18px <code>#2564F8</code> 来自节点 53:13944；触发钮胶囊 32px、计数替代 chevron 来自 53:11910 / 53:11909。元信息色 <code>#14151C99</code> 按可读性替换为 <code>#5f656e</code>；kit 皮选中底无冻结 token，取 <code>--kit-bg-subtle</code> <code>#f6f7fb</code> 示意。</li>
+			<li>知识库名称与文档数仅「产品文档库 / 客服问答库」两行取自设计稿文案，其余三行为示意数据。记忆/联网搜钮为静态示意（同 PillButton 形态，未接演示数据）。</li>
+			<li>流光边框：手法与色表移植 agent-playground（设计师动效稿按设计稿渲染逐段取色）——镜像闭环渐变 <code>#4fdcb4 50%</code> ↔ <code>#ab8aff</code> 劈上下半环反向平移（履带式，无需 <code>@property</code>），周期 6s、描边带宽 1px、光晕带 2.5px + blur(4px)、外撑 20px ≈ 5σ；周期 <code>loop = 2×框宽</code>（接缝对齐要求），原型 700px 框静态写 1400px，落码由 JS 按实测宽度写入。composer 设计稿 68:26065 渲染态即此薄荷绿↔蓝紫渐变环（DSL stroke <code>#2AFF98</code> 单色是渐变被拍平的假象，以渲染为准）——色表即设计稿色。RM 下 <code>animation: none</code> 冻结为静态彩环 + 静态光晕。</li>
+			<li>内置勾色统一 accent：kit 皮 = <code>--kit-accent</code> <code>#4f46e5</code>（theme.css，连动添加菜单 active 勾），设计皮 = <code>#2564F8</code>。</li>
+			<li>模型选择器：面板 362px、模式行 68px（32 瓦片底 <code>#14151C0A</code>）、模型行 56px（logo 瓦片 20×20 radius 4）、选中底 <code>#F0F7FF</code>、禁用整行 opacity 0.5 来自节点 108:44896；Hot mini 标签（蓝底 <code>#2564F8</code>）与描边 Tag（边 <code>#E9E9ED</code> radius 4）同源该节点。Tag 文字设计值 10px <code>#14151C66</code> 对比度不达标，按可读性替换取 11px <code>#5f656e</code>；Hot 文字设计值 10px 低于 11px 功能文字下限，同规则升 11px。模式名/模型名 12px <code>#14151CCC</code> 取 <code>--kit-text-caption</code> 档示意。「更多模型」链接色 <code>#1677FF</code> 为设计稿 antd link 色，kit 皮由业务 token 覆盖。模式行彩色图标（紫/青/蓝/绿）为设计稿 DSL 取色，业务注入不受组件约束。模型名称/描述/标签文案取自设计稿 DSL，logo 为字母瓦片示意（真实 logo 业务以 img 注入）。</li>
+		</ul>
+	</div>
+</div>
+
+<!-- 弹层（fixed，脱离 stage 裁剪） -->
+<div class="menu" id="menu-main" role="menu" aria-label="添加" hidden>
+	<div class="m-item" role="menuitem" tabindex="-1" data-action="pickFile">
+		<span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21.4 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.2-9.19a4 4 0 0 1 5.65 5.66L9.4 17.4a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></span>
+		<span class="label">添加文件</span>
+	</div>
+	<div class="m-sep" role="separator"></div>
+	<div class="m-item m-sub" role="menuitem" tabindex="-1" data-sub="skills" aria-haspopup="menu" aria-expanded="false">
+		<span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 9.4 7.55 4.24M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16zM3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/></svg></span>
+		<span class="label">技能</span>
+		<span class="trail"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m9 18 6-6-6-6"/></svg></span>
+	</div>
+	<div class="m-item m-sub" role="menuitem" tabindex="-1" data-sub="mcp" aria-haspopup="menu" aria-expanded="false">
+		<span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76-3.76z"/></svg></span>
+		<span class="label">MCP</span>
+		<span class="trail"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m9 18 6-6-6-6"/></svg></span>
+	</div>
+	<div class="m-sep" role="separator"></div>
+	<div class="m-item m-sub" role="menuitem" tabindex="-1" data-sub="agent" aria-haspopup="menu" aria-expanded="false">
+		<span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3"/><path stroke-linecap="round" d="M12 8V5m-6 9h.01M18 14h.01M9 17h6"/></svg></span>
+		<span class="label">Agent</span>
+		<span class="trail"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m9 18 6-6-6-6"/></svg></span>
+	</div>
+</div>
+
+<div class="menu" id="menu-sub" role="menu" aria-label="子菜单" hidden>
+	<div id="sub-skills" hidden>
+		<div class="m-scroll">
+			<div class="m-item" role="menuitem" tabindex="-1" data-skill="BPMS官方审审核">
+				<span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 9.4 7.55 4.24M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16zM3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/></svg></span>
+				<span class="label">BPMS官方审审核</span>
+				<span class="desc">每当用户请求查询或处理审批单据时…</span>
+			</div>
+			<div class="m-item" role="menuitem" tabindex="-1" data-skill="钉钉文档高级助手">
+				<span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 9.4 7.55 4.24M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16zM3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/></svg></span>
+				<span class="label">钉钉文档高级助手</span>
+				<span class="desc">每当用户请求查询或处理文档时…</span>
+			</div>
+			<div class="m-item" role="menuitem" tabindex="-1" data-skill="web-search">
+				<span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 9.4 7.55 4.24M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16zM3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/></svg></span>
+				<span class="label">web-search</span>
+				<span class="desc">Search the web for current information…</span>
+			</div>
+			<div class="m-item" role="menuitem" tabindex="-1" data-skill="报表生成助手">
+				<span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 9.4 7.55 4.24M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16zM3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/></svg></span>
+				<span class="label">报表生成助手</span>
+				<span class="desc">每当用户请求生成数据报表时…</span>
+			</div>
+			<div class="m-item" role="menuitem" tabindex="-1" data-skill="代码审查官">
+				<span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 9.4 7.55 4.24M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16zM3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/></svg></span>
+				<span class="label">代码审查官</span>
+				<span class="desc">每当用户请求审查代码变更时…</span>
+			</div>
+			<div class="m-item" role="menuitem" tabindex="-1" data-skill="会议纪要整理">
+				<span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 9.4 7.55 4.24M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16zM3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/></svg></span>
+				<span class="label">会议纪要整理</span>
+				<span class="desc">每当用户请求整理会议记录时…</span>
+			</div>
+			<div class="m-item" role="menuitem" tabindex="-1" data-skill="翻译润色">
+				<span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 9.4 7.55 4.24M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16zM3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/></svg></span>
+				<span class="label">翻译润色</span>
+				<span class="desc">每当用户请求翻译或润色文本时…</span>
+			</div>
+		</div>
+		<div class="m-item more" role="menuitem" tabindex="-1" data-action="viewMore">
+			<span class="label">查看更多 (8)</span>
+		</div>
+		<div class="m-sep dashed" role="separator"></div>
+		<div class="m-item" role="menuitem" tabindex="-1" data-action="manageSkills">
+			<span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
+			<span class="label">管理技能</span>
+		</div>
+	</div>
+	<div id="sub-mcp" hidden>
+		<div class="m-item" role="menuitem" tabindex="-1" data-action="mcpStub">
+			<span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76-3.76z"/></svg></span>
+			<span class="label">已连接的服务器（示意）</span>
+		</div>
+	</div>
+	<div id="sub-agent" hidden>
+		<div class="m-item" role="menuitem" tabindex="-1" data-action="agentStub">
+			<span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3"/><path stroke-linecap="round" d="M12 8V5m-6 9h.01M18 14h.01M9 17h6"/></svg></span>
+			<span class="label">可用的 Agent（示意）</span>
+		</div>
+	</div>
+</div>
+
+<div class="menu" id="menu-connector" role="menu" aria-label="连接器" hidden>
+	<div class="m-title">连接器</div>
+	<div class="m-sep soft" role="separator"></div>
+	<div class="m-scroll conn-viewport">
+		<div class="m-item conn-row" role="menuitemcheckbox" tabindex="-1" data-conn="钉钉文档" aria-checked="false">
+			<span class="ic"><span class="logo" style="background:#0958d9">钉</span></span>
+			<span class="label">钉钉文档</span>
+			<span class="trail"><span class="sw" aria-hidden="true"></span></span>
+		</div>
+		<div class="m-item conn-row" role="menuitemcheckbox" tabindex="-1" data-conn="语雀文档" aria-checked="false">
+			<span class="ic"><span class="logo" style="background:#188038">雀</span></span>
+			<span class="label">语雀文档</span>
+			<span class="trail"><span class="sw" aria-hidden="true"></span></span>
+		</div>
+		<div class="m-item conn-row" role="menuitemcheckbox" tabindex="-1" data-conn="Gmail邮箱" aria-checked="false">
+			<span class="ic"><span class="logo" style="background:#c5221f">G</span></span>
+			<span class="label">Gmail邮箱</span>
+			<span class="trail"><span class="sw" aria-hidden="true"></span></span>
+		</div>
+		<div class="m-item conn-row" role="menuitemcheckbox" tabindex="-1" data-conn="飞书文档" aria-checked="false">
+			<span class="ic"><span class="logo" style="background:#133c9a">飞</span></span>
+			<span class="label">飞书文档</span>
+			<span class="trail"><span class="sw" aria-hidden="true"></span></span>
+		</div>
+		<div class="m-item conn-row" role="menuitemcheckbox" tabindex="-1" data-conn="企业技能市场助手" aria-checked="false">
+			<span class="ic"><span class="logo plain"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76-3.76z"/></svg></span></span>
+			<span class="label">企业技能市场助手</span>
+			<span class="trail"><span class="sw" aria-hidden="true"></span></span>
+		</div>
+		<div class="m-item conn-row" role="menuitemcheckbox" tabindex="-1" data-conn="企业员工服务助手" aria-checked="false">
+			<span class="ic"><span class="logo plain"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76-3.76z"/></svg></span></span>
+			<span class="label">企业员工服务助手</span>
+			<span class="trail"><span class="sw" aria-hidden="true"></span></span>
+		</div>
+	</div>
+	<div class="m-sep dashed" role="separator"></div>
+	<div class="m-item" role="menuitem" tabindex="-1" data-action="manageConnectors">
+		<span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
+		<span class="label">管理连接器</span>
+	</div>
+</div>
+
+<div class="menu" id="menu-kb" role="menu" aria-label="知识库" hidden>
+	<div class="m-title"><span class="grow">选择知识库</span><span class="m-title-meta" id="kb-count">已选 3 个</span></div>
+	<div class="m-sep soft" role="separator"></div>
+	<div class="m-scroll kb-viewport">
+		<div class="m-item kb-row" role="menuitemcheckbox" tabindex="-1" data-kb="产品文档库" aria-checked="false">
+			<span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path stroke-linecap="round" stroke-linejoin="round" d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg></span>
+			<span class="kb-info"><span class="kb-name">产品文档库</span><span class="kb-meta">128 个文档 · 更新于 2 天前</span></span>
+			<span class="check"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M20 6 9 17l-5-5"/></svg></span>
+		</div>
+		<div class="m-item kb-row" role="menuitemcheckbox" tabindex="-1" data-kb="客服问答库" aria-checked="false">
+			<span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path stroke-linecap="round" stroke-linejoin="round" d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg></span>
+			<span class="kb-info"><span class="kb-name">客服问答库</span><span class="kb-meta">356 个文档 · 更新于 5 小时前</span></span>
+			<span class="check"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M20 6 9 17l-5-5"/></svg></span>
+		</div>
+		<div class="m-item kb-row" role="menuitemcheckbox" tabindex="-1" data-kb="帮助中心库" aria-checked="false">
+			<span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path stroke-linecap="round" stroke-linejoin="round" d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg></span>
+			<span class="kb-info"><span class="kb-name">帮助中心库</span><span class="kb-meta">96 个文档 · 更新于 1 周前</span></span>
+			<span class="check"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M20 6 9 17l-5-5"/></svg></span>
+		</div>
+		<div class="m-item kb-row" role="menuitemcheckbox" tabindex="-1" data-kb="API 参考库" aria-checked="false">
+			<span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path stroke-linecap="round" stroke-linejoin="round" d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg></span>
+			<span class="kb-info"><span class="kb-name">API 参考库</span><span class="kb-meta">210 个文档 · 更新于 3 天前</span></span>
+			<span class="check"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M20 6 9 17l-5-5"/></svg></span>
+		</div>
+		<div class="m-item kb-row" role="menuitemcheckbox" tabindex="-1" data-kb="内部培训库" aria-checked="false">
+			<span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path stroke-linecap="round" stroke-linejoin="round" d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg></span>
+			<span class="kb-info"><span class="kb-name">内部培训库</span><span class="kb-meta">54 个文档 · 更新于 1 个月前</span></span>
+			<span class="check"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M20 6 9 17l-5-5"/></svg></span>
+		</div>
+	</div>
+	<div class="m-sep dashed" role="separator"></div>
+	<div class="m-item" role="menuitem" tabindex="-1" data-action="createKb">
+		<span class="ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" d="M12 5v14M5 12h14"/></svg></span>
+		<span class="label">新建知识库</span>
+	</div>
+</div>
+<div class="menu" id="menu-model" role="menu" aria-label="模型选择" hidden>
+	<div class="m-item ms-mode" role="menuitemcheckbox" tabindex="-1" data-mode="AUTO" aria-checked="true">
+		<span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#531dab" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9.9 4.2c.7 2.6 1.9 3.8 4.5 4.5-2.6.7-3.8 1.9-4.5 4.5-.7-2.6-1.9-3.8-4.5-4.5 2.6-.7 3.8-1.9 4.5-4.5ZM17.5 12.5c.5 1.8 1.3 2.6 3.1 3.1-1.8.5-2.6 1.3-3.1 3.1-.5-1.8-1.3-2.6-3.1-3.1 1.8-.5 2.6-1.3 3.1-3.1Z"/></svg></span>
+		<span class="ms-info">
+			<span class="ms-name-row"><span class="ms-name">AUTO</span><span class="ms-tags"><span class="ms-tag">自动路由</span><span class="ms-tag">1M</span><span class="ms-tag-hot">Hot</span></span></span>
+			<span class="ms-sub">智能匹配最适合的思考深度与模型</span>
+		</span>
+		<span class="trail"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M12 8h.01M12 11v5"/></svg></span>
+	</div>
+	<div class="m-item ms-mode" role="menuitemcheckbox" tabindex="-1" data-mode="性能" aria-checked="false">
+		<span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#08979c" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" d="M5 19a9 9 0 1 1 14 0"/><path stroke-linecap="round" stroke-linejoin="round" d="m12 13 3.5-3.5"/><circle cx="12" cy="14" r="1.4"/></svg></span>
+		<span class="ms-info">
+			<span class="ms-name-row"><span class="ms-name">性能</span><span class="ms-tags"><span class="ms-tag">快速响应</span><span class="ms-tag">256k</span><span class="ms-tag">显式缓存</span></span></span>
+			<span class="ms-sub">高质量海外模型，速度质量兼顾</span>
+		</span>
+		<span class="trail"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M12 8h.01M12 11v5"/></svg></span>
+	</div>
+	<div class="m-item ms-mode" role="menuitemcheckbox" tabindex="-1" data-mode="均衡" aria-checked="false">
+		<span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2564f8" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" d="M4 7h9m4 0h3M4 12h3m4 0h9M4 17h13m4 0h-1"/><circle cx="15" cy="7" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="19" cy="17" r="1.6"/></svg></span>
+		<span class="ms-info">
+			<span class="ms-name-row"><span class="ms-name">均衡</span><span class="ms-tags"><span class="ms-tag">推理增强</span><span class="ms-tag">1M</span><span class="ms-tag">显式缓存</span></span></span>
+			<span class="ms-sub">高级推理能力，高质量输出</span>
+		</span>
+		<span class="trail"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M12 8h.01M12 11v5"/></svg></span>
+	</div>
+	<div class="m-item ms-mode" role="menuitemcheckbox" tabindex="-1" data-mode="经济" aria-checked="false">
+		<span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#7aa30a" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m4 18 5-6 4 3 7-8"/><path stroke-linecap="round" d="M16 7h4v4"/></svg></span>
+		<span class="ms-info">
+			<span class="ms-name-row"><span class="ms-name">经济</span><span class="ms-tags"><span class="ms-tag">标准推理</span><span class="ms-tag">1M</span></span></span>
+			<span class="ms-sub">标准推理能力，高性价比</span>
+		</span>
+		<span class="trail"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M12 8h.01M12 11v5"/></svg></span>
+	</div>
+	<div class="m-sep" role="separator"></div>
+	<div class="m-title"><span class="grow">推荐模型</span><button type="button" class="ms-link" data-action="moreModels">更多模型</button></div>
+	<div class="m-title"><span class="grow">官方推荐</span></div>
+	<div class="m-scroll model-viewport">
+		<div class="m-item ms-model" role="menuitemcheckbox" tabindex="-1" data-model="通义千问-QwQ-32B" aria-checked="false">
+			<span class="logo" style="background:#f3f0ff;color:#615ced">千</span>
+			<span class="ms-info">
+				<span class="ms-name-row"><span class="ms-name">通义千问-QwQ-32B</span><span class="ms-tags"><span class="ms-tag">全模态</span><span class="ms-tag">128K</span></span></span>
+				<span class="ms-sub">通义千问全模态理解生成大模型</span>
+			</span>
+			<span class="check"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M20 6 9 17l-5-5"/></svg></span>
+		</div>
+		<div class="m-item ms-model" role="menuitemcheckbox" tabindex="-1" data-model="Deepseek-R1" aria-checked="true">
+			<span class="logo" style="background:#f1f5ff;color:#2564f8">D</span>
+			<span class="ms-info">
+				<span class="ms-name-row"><span class="ms-name">Deepseek-R1</span><span class="ms-tags"><span class="ms-tag">推理模型</span><span class="ms-tag">128K</span></span></span>
+				<span class="ms-sub">通义千问系列效果最好的模型，中英文code能力、逻辑能力、多语言能力显著提升</span>
+			</span>
+			<span class="check"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M20 6 9 17l-5-5"/></svg></span>
+		</div>
+		<div class="m-item ms-model" role="menuitemcheckbox" tabindex="-1" data-model="通义千问-Omni-Turbo" data-disabled="true" aria-disabled="true">
+			<span class="logo" style="background:#f3f0ff;color:#615ced">千</span>
+			<span class="ms-info">
+				<span class="ms-name-row"><span class="ms-name">通义千问-Omni-Turbo</span><span class="ms-tags"><span class="ms-tag">文本模型</span><span class="ms-tag">128K</span></span></span>
+				<span class="ms-sub">通义千问全新多模态理解生成大模型，支持文本, 图像，语音，视频输入理解和混合输入</span>
+			</span>
+			<span class="check"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M20 6 9 17l-5-5"/></svg></span>
+		</div>
+		<div class="m-item ms-model" role="menuitemcheckbox" tabindex="-1" data-model="Phi-4-multimodal-instruct" aria-checked="false">
+			<span class="logo" style="background:#eff0f3;color:#5f656e">P</span>
+			<span class="ms-info">
+				<span class="ms-name-row"><span class="ms-name">Phi-4-multimodal-instruct</span><span class="ms-tags"><span class="ms-tag">文本模型</span><span class="ms-tag">128K</span></span></span>
+				<span class="ms-sub">Phi-4-multimodal-instruct 是一个轻量级的开放多模态基础</span>
+			</span>
+			<span class="check"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M20 6 9 17l-5-5"/></svg></span>
+		</div>
+	</div>
+</div>
+
+<script>
+	(function () {
+		"use strict";
+		var body = document.body;
+		var addBtn = document.getElementById("add-btn");
+		var editor = document.getElementById("editor");
+		var log = document.getElementById("log");
+		var main = document.getElementById("menu-main");
+		var sub = document.getElementById("menu-sub");
+		var subViews = { skills: document.getElementById("sub-skills"), mcp: document.getElementById("sub-mcp"), agent: document.getElementById("sub-agent") };
+		var subTrigger = null;
+		var lastFocus = null;
+		var CHECK_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M20 6 9 17l-5-5"/></svg>';
+
+		// 业务派生 active 的演示：草稿里的 chip ↔ 菜单项 data-active 双向同步
+		sub.querySelectorAll("[data-skill]").forEach(function (item) {
+			item.setAttribute("role", "menuitemcheckbox");
+			item.setAttribute("aria-checked", "false");
+			var check = document.createElement("span");
+			check.className = "check";
+			check.innerHTML = CHECK_SVG;
+			item.appendChild(check);
+		});
+
+		function syncActive() {
+			var names = [];
+			editor.querySelectorAll(".chip").forEach(function (c) { names.push(c.textContent.trim()); });
+			sub.querySelectorAll("[data-skill]").forEach(function (item) {
+				var on = names.indexOf(item.dataset.skill) !== -1;
+				if (on) { item.setAttribute("data-active", "true"); item.setAttribute("aria-checked", "true"); }
+				else { item.removeAttribute("data-active"); item.setAttribute("aria-checked", "false"); }
+			});
+		}
+		editor.addEventListener("input", syncActive);
+
+		function say(text) { log.innerHTML = "最近动作：<b></b>"; log.querySelector("b").textContent = text; }
+
+		function skinButtons() {
+			var design = document.getElementById("skin-design");
+			var dflt = document.getElementById("skin-default");
+			design.addEventListener("click", function () { body.dataset.skin = "design"; design.setAttribute("aria-pressed", "true"); dflt.setAttribute("aria-pressed", "false"); say("切换皮肤：设计还原态"); });
+			dflt.addEventListener("click", function () { body.dataset.skin = "default"; dflt.setAttribute("aria-pressed", "true"); design.setAttribute("aria-pressed", "false"); say("切换皮肤：kit 默认态"); });
+		}
+
+		function glowToggle() {
+			var btn = document.getElementById("glow-toggle");
+			var composerEl = document.querySelector(".composer");
+			btn.addEventListener("click", function () {
+				var on = btn.getAttribute("aria-pressed") !== "true";
+				btn.setAttribute("aria-pressed", String(on));
+				composerEl.setAttribute("data-glow", on ? "true" : "false");
+				btn.textContent = on ? "流光：开" : "流光：关";
+				say(on ? "Sender glow 开启：根 form 加 .kit-glow-border（data-glow 示意）" : "Sender glow 关闭");
+			});
+		}
+
+		function placeMain() {
+			var r = addBtn.getBoundingClientRect();
+			main.style.visibility = "hidden";
+			main.hidden = false;
+			var h = main.offsetHeight, w = main.offsetWidth;
+			var top = r.top - h - 8;
+			if (top < 8) top = 8;
+			var left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
+			main.style.top = top + "px";
+			main.style.left = left + "px";
+			main.style.visibility = "";
+		}
+
+		function placeSub(name, triggerEl) {
+			Object.keys(subViews).forEach(function (k) { subViews[k].hidden = k !== name; });
+			sub.hidden = false;
+			sub.style.visibility = "hidden";
+			var mr = main.getBoundingClientRect();
+			var tr = triggerEl.getBoundingClientRect();
+			var w = sub.offsetWidth, h = sub.offsetHeight;
+			var left = mr.right + 6;
+			if (left + w > window.innerWidth - 8) left = mr.left - w - 6;
+			var top = tr.top - 4;
+			if (top + h > window.innerHeight - 8) top = window.innerHeight - h - 8;
+			if (top < 8) top = 8;
+			sub.style.left = left + "px";
+			sub.style.top = top + "px";
+			sub.style.visibility = "";
+		}
+
+		function openSub(name, triggerEl) {
+			if (subTrigger) { subTrigger.removeAttribute("data-highlighted"); subTrigger.setAttribute("aria-expanded", "false"); }
+			subTrigger = triggerEl;
+			placeSub(name, triggerEl);
+			triggerEl.setAttribute("aria-expanded", "true");
+		}
+
+		function closeSub() {
+			sub.hidden = true;
+			if (subTrigger) { subTrigger.setAttribute("aria-expanded", "false"); subTrigger = null; }
+		}
+
+		function openMain() {
+			if (window.__composerCloseConnector) window.__composerCloseConnector();
+			if (window.__composerCloseKb) window.__composerCloseKb();
+			if (window.__composerCloseModel) window.__composerCloseModel();
+			placeMain();
+			addBtn.setAttribute("aria-expanded", "true");
+			lastFocus = document.activeElement;
+		}
+
+		function closeAll() {
+			main.hidden = true;
+			closeSub();
+			addBtn.setAttribute("aria-expanded", "false");
+		}
+		window.__composerCloseMain = closeAll;
+
+		function insertSkill(name) {
+			var chip = document.createElement("span");
+			chip.className = "chip";
+			chip.contentEditable = "false";
+			chip.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 9.4 7.55 4.24M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>';
+			var label = document.createElement("span");
+			label.textContent = name;
+			chip.appendChild(label);
+			editor.appendChild(chip);
+			editor.appendChild(document.createTextNode(" "));
+			editor.focus();
+			var sel = window.getSelection();
+			if (sel) {
+				var range = document.createRange();
+				range.selectNodeContents(editor);
+				range.collapse(false);
+				sel.removeAllRanges();
+				sel.addRange(range);
+			}
+			syncActive();
+			say("选中技能：" + name + " → replaceRange 插入 /" + name + " 标记，菜单项 active");
+		}
+
+		function removeSkill(name) {
+			editor.querySelectorAll(".chip").forEach(function (c) {
+				if (c.textContent.trim() === name) c.remove();
+			});
+			syncActive();
+			say("从草稿删除技能：" + name + " → 菜单 active 同步消失");
+		}
+
+		addBtn.addEventListener("click", function (e) {
+			e.stopPropagation();
+			if (main.hidden) { openMain(); } else { closeAll(); }
+		});
+
+		main.addEventListener("click", function (e) { e.stopPropagation(); });
+		sub.addEventListener("click", function (e) { e.stopPropagation(); });
+
+		main.querySelectorAll(".m-item").forEach(function (item) {
+			var subName = item.dataset.sub;
+			if (subName) {
+				item.addEventListener("mouseenter", function () { openSub(subName, item); });
+				item.addEventListener("click", function () { openSub(subName, item); });
+			} else {
+				item.addEventListener("mouseenter", function () { if (subTrigger) closeSub(); });
+			}
+			item.addEventListener("click", function () {
+				var action = item.dataset.action;
+				if (action === "pickFile") { say("onPickFile()（业务行为：打开文件选择）"); closeAll(); }
+				if (action === "viewMore") { say("查看更多 (8)（业务行为：跳转技能管理页）"); closeAll(); }
+				if (action === "manageSkills") { say("管理技能（业务行为：跳转技能管理页）"); closeAll(); }
+				if (action === "mcpStub") { say("MCP 面板条目（业务组合示意）"); closeAll(); }
+				if (action === "agentStub") { say("Agent 面板条目（业务组合示意）"); closeAll(); }
+			});
+		});
+
+		sub.querySelectorAll("[data-skill]").forEach(function (item) {
+			item.addEventListener("click", function () {
+				if (item.hasAttribute("data-active")) { removeSkill(item.dataset.skill); }
+				else { insertSkill(item.dataset.skill); }
+				closeAll();
+			});
+		});
+
+		document.addEventListener("mousedown", function (e) {
+			if (!main.hidden && !main.contains(e.target) && !sub.contains(e.target) && e.target !== addBtn && !addBtn.contains(e.target)) {
+				closeAll();
+			}
+		});
+
+		document.addEventListener("keydown", function (e) {
+			if (e.key === "Escape" && !main.hidden) {
+				closeAll();
+				addBtn.focus();
+			}
+		});
+
+		document.getElementById("send-btn").addEventListener("click", function () {
+			var text = editor.textContent.trim();
+			say(text ? "onSubmit(\"" + (text.length > 18 ? text.slice(0, 18) + "…" : text) + "\")（业务行为示意）" : "草稿为空，发送禁用（canSubmit 守卫）");
+		});
+
+		skinButtons();
+		glowToggle();
+	})();
+
+	// 连接器演示：触发钮形态派生 + 行内 Switch 纯视觉 + 切换不关菜单（preventDefault 模式）
+	(function () {
+		"use strict";
+		var btn = document.getElementById("conn-btn");
+		var panel = document.getElementById("menu-connector");
+		var log = document.getElementById("log");
+		var rows = Array.prototype.slice.call(panel.querySelectorAll("[data-conn]"));
+		var PLUG_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 3v4m6-4v4M7 7h10v3a5 5 0 0 1-5 5 5 5 0 0 1-5-5V7Zm5 8v6"/></svg>';
+		var picked = ["钉钉文档", "语雀文档", "企业技能市场助手", "企业员工服务助手"];
+
+		function say(text) { log.innerHTML = "最近动作：<b></b>"; log.querySelector("b").textContent = text; }
+
+		function render() {
+			rows.forEach(function (r) {
+				var on = picked.indexOf(r.dataset.conn) !== -1;
+				r.setAttribute("aria-checked", on ? "true" : "false");
+			});
+			if (picked.length === 0) {
+				btn.classList.remove("is-stack");
+				btn.innerHTML = PLUG_SVG;
+				return;
+			}
+			btn.classList.add("is-stack");
+			var shown = rows.filter(function (r) { return picked.indexOf(r.dataset.conn) !== -1; }).slice(0, 3);
+			var stack = '<span class="icon-stack" aria-hidden="true">';
+			shown.forEach(function (r) { stack += r.querySelector(".logo").outerHTML; });
+			if (picked.length > shown.length) {
+				stack += '<span class="stack-overflow">+' + (picked.length - shown.length) + "</span>";
+			}
+			btn.innerHTML = stack + "</span>";
+		}
+
+		function close() {
+			panel.hidden = true;
+			btn.setAttribute("aria-expanded", "false");
+		}
+		window.__composerCloseConnector = close;
+
+		function place() {
+			panel.style.visibility = "hidden";
+			panel.hidden = false;
+			var r = btn.getBoundingClientRect();
+			var h = panel.offsetHeight, w = panel.offsetWidth;
+			var top = r.top - h - 8;
+			if (top < 8) top = 8;
+			var left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
+			panel.style.top = top + "px";
+			panel.style.left = left + "px";
+			panel.style.visibility = "";
+		}
+
+		btn.addEventListener("click", function (e) {
+			e.stopPropagation();
+			if (panel.hidden) {
+				if (window.__composerCloseMain) window.__composerCloseMain();
+				if (window.__composerCloseKb) window.__composerCloseKb();
+				if (window.__composerCloseModel) window.__composerCloseModel();
+				place();
+				btn.setAttribute("aria-expanded", "true");
+			} else { close(); }
+		});
+
+		panel.addEventListener("click", function (e) { e.stopPropagation(); });
+
+		rows.forEach(function (r) {
+			r.addEventListener("click", function () {
+				var name = r.dataset.conn;
+				var i = picked.indexOf(name);
+				if (i === -1) {
+					picked.push(name);
+					say("onSelect preventDefault → 开启「" + name + "」，菜单保持打开");
+				} else {
+					picked.splice(i, 1);
+					say("onSelect preventDefault → 关闭「" + name + "」，菜单保持打开");
+				}
+				render();
+			});
+		});
+
+		panel.querySelector("[data-action='manageConnectors']").addEventListener("click", function () {
+			say("管理连接器（业务行为：跳转连接器管理页）");
+			close();
+		});
+
+		document.addEventListener("mousedown", function (e) {
+			if (!panel.hidden && !panel.contains(e.target) && e.target !== btn && !btn.contains(e.target)) {
+				close();
+			}
+		});
+
+		document.addEventListener("keydown", function (e) {
+			if (e.key === "Escape" && !panel.hidden) {
+				close();
+				btn.focus();
+			}
+		});
+
+		render();
+	})();
+
+	// 知识库演示：PillButton 触发钮计数态 + MenuLabel 计数标题行 + 两行行 active + 切换不关菜单
+	(function () {
+		"use strict";
+		var btn = document.getElementById("kb-btn");
+		var panel = document.getElementById("menu-kb");
+		var log = document.getElementById("log");
+		var trail = document.getElementById("kb-trail");
+		var countEl = document.getElementById("kb-count");
+		var rows = Array.prototype.slice.call(panel.querySelectorAll("[data-kb]"));
+		var CHEVRON_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"/></svg>';
+		var picked = ["客服问答库", "帮助中心库", "API 参考库"];
+
+		function say(text) { log.innerHTML = "最近动作：<b></b>"; log.querySelector("b").textContent = text; }
+
+		function render() {
+			rows.forEach(function (r) {
+				var on = picked.indexOf(r.dataset.kb) !== -1;
+				if (on) { r.setAttribute("data-active", "true"); r.setAttribute("aria-checked", "true"); }
+				else { r.removeAttribute("data-active"); r.setAttribute("aria-checked", "false"); }
+			});
+			countEl.textContent = "已选 " + picked.length + " 个";
+			trail.innerHTML = picked.length > 0
+				? '<span class="count">' + picked.length + "</span>"
+				: CHEVRON_SVG;
+		}
+
+		function close() {
+			panel.hidden = true;
+			btn.setAttribute("aria-expanded", "false");
+		}
+		window.__composerCloseKb = close;
+
+		function place() {
+			panel.style.visibility = "hidden";
+			panel.hidden = false;
+			var r = btn.getBoundingClientRect();
+			var h = panel.offsetHeight, w = panel.offsetWidth;
+			var top = r.top - h - 8;
+			if (top < 8) top = 8;
+			var left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
+			panel.style.top = top + "px";
+			panel.style.left = left + "px";
+			panel.style.visibility = "";
+		}
+
+		btn.addEventListener("click", function (e) {
+			e.stopPropagation();
+			if (panel.hidden) {
+				if (window.__composerCloseMain) window.__composerCloseMain();
+				if (window.__composerCloseConnector) window.__composerCloseConnector();
+				if (window.__composerCloseModel) window.__composerCloseModel();
+				place();
+				btn.setAttribute("aria-expanded", "true");
+			} else { close(); }
+		});
+
+		panel.addEventListener("click", function (e) { e.stopPropagation(); });
+
+		rows.forEach(function (r) {
+			r.addEventListener("click", function () {
+				var name = r.dataset.kb;
+				var i = picked.indexOf(name);
+				if (i === -1) {
+					picked.push(name);
+					say("onSelect preventDefault → 选中「" + name + "」，触发钮计数与标题行同步");
+				} else {
+					picked.splice(i, 1);
+					say("onSelect preventDefault → 取消「" + name + "」，触发钮计数与标题行同步");
+				}
+				render();
+			});
+		});
+
+		panel.querySelector("[data-action='createKb']").addEventListener("click", function () {
+			say("新建知识库（业务行为：跳转创建流程）");
+			close();
+		});
+
+		document.addEventListener("mousedown", function (e) {
+			if (!panel.hidden && !panel.contains(e.target) && e.target !== btn && !btn.contains(e.target)) {
+				close();
+			}
+		});
+
+		document.addEventListener("keydown", function (e) {
+			if (e.key === "Escape" && !panel.hidden) {
+				close();
+				btn.focus();
+			}
+		});
+
+		render();
+	})();
+
+	// 模型选择器演示：模式区/模型区单选（选中即关菜单）+ disabled 灰显 + 触发钮文案业务派生
+	(function () {
+		"use strict";
+		var btn = document.getElementById("model-btn");
+		var panel = document.getElementById("menu-model");
+		var log = document.getElementById("log");
+		var label = document.getElementById("model-label");
+		var modeRows = Array.prototype.slice.call(panel.querySelectorAll("[data-mode]"));
+		var modelRows = Array.prototype.slice.call(panel.querySelectorAll("[data-model]"));
+		var mode = "AUTO";
+		var model = "Deepseek-R1";
+
+		function say(text) { log.innerHTML = "最近动作：<b></b>"; log.querySelector("b").textContent = text; }
+
+		function render() {
+			modeRows.forEach(function (r) {
+				var on = r.dataset.mode === mode;
+				r.setAttribute("aria-checked", on ? "true" : "false");
+				if (on) { r.setAttribute("data-active", "true"); } else { r.removeAttribute("data-active"); }
+			});
+			modelRows.forEach(function (r) {
+				if (r.dataset.disabled) return;
+				var on = r.dataset.model === model;
+				r.setAttribute("aria-checked", on ? "true" : "false");
+				if (on) { r.setAttribute("data-active", "true"); } else { r.removeAttribute("data-active"); }
+			});
+			label.textContent = model || mode;
+		}
+
+		function close() {
+			panel.hidden = true;
+			btn.setAttribute("aria-expanded", "false");
+		}
+		window.__composerCloseModel = close;
+
+		function place() {
+			panel.style.visibility = "hidden";
+			panel.hidden = false;
+			var r = btn.getBoundingClientRect();
+			var h = panel.offsetHeight, w = panel.offsetWidth;
+			var top = r.top - h - 8;
+			if (top < 8) top = 8;
+			var left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
+			panel.style.top = top + "px";
+			panel.style.left = left + "px";
+			panel.style.visibility = "";
+		}
+
+		btn.addEventListener("click", function (e) {
+			e.stopPropagation();
+			if (panel.hidden) {
+				if (window.__composerCloseMain) window.__composerCloseMain();
+				if (window.__composerCloseConnector) window.__composerCloseConnector();
+				if (window.__composerCloseKb) window.__composerCloseKb();
+				place();
+				btn.setAttribute("aria-expanded", "true");
+			} else { close(); }
+		});
+
+		panel.addEventListener("click", function (e) { e.stopPropagation(); });
+
+		modeRows.forEach(function (r) {
+			r.addEventListener("click", function () {
+				mode = r.dataset.mode;
+				say("模式单选「" + mode + "」→ onSelect 关菜单，触发钮文案业务派生");
+				render();
+				close();
+				btn.focus();
+			});
+		});
+
+		modelRows.forEach(function (r) {
+			r.addEventListener("click", function () {
+				if (r.dataset.disabled) {
+					say("disabled 行（Radix 透传）：点击无效");
+					return;
+				}
+				model = r.dataset.model;
+				say("模型单选「" + model + "」→ onSelect 关菜单，触发钮文案业务派生");
+				render();
+				close();
+				btn.focus();
+			});
+		});
+
+		panel.querySelector("[data-action='moreModels']").addEventListener("click", function () {
+			say("更多模型（MenuLabel children 业务组合：跳转模型广场）");
+			close();
+			btn.focus();
+		});
+
+		document.addEventListener("mousedown", function (e) {
+			if (!panel.hidden && !panel.contains(e.target) && e.target !== btn && !btn.contains(e.target)) {
+				close();
+			}
+		});
+
+		document.addEventListener("keydown", function (e) {
+			if (e.key === "Escape" && !panel.hidden) {
+				close();
+				btn.focus();
+			}
+		});
+
+		render();
+	})();
+</script>
+</body>
+</html>

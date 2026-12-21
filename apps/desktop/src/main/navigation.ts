@@ -1,186 +1,201 @@
-/** 主窗口导航和预览窗口的纯策略。企业登录必须留在发起窗口，外链只放行网页协议。 */
+/** 仅在独立的登录窗口内建立授权跳转链。站点和企业身份源均来自已校验的入口。 */
+export interface EnterpriseLogin {
+	issuer: string;
+	id?: string;
+	authorizationEndpoint?: string;
+	clientId: string;
+	clientType?: "public" | "confidential";
+}
+export type NavigationDecision = "allow" | "external" | "deny";
 
-export type MainNavigationDecision = "allow" | "external" | "deny";
-export type WindowOpenDecision = "preview" | "external" | "deny";
+function webUrl(value: string) {
+	if (!URL.canParse(value)) return;
+	const url = new URL(value);
+	if (url.username || url.password || !["http:", "https:"].includes(url.protocol)) return;
+	return url;
+}
 
-const OIDC_AUTH_PATH = "/protocol/openid-connect/auth";
+function secure(url: URL, dev: boolean) {
+	return url.protocol === "https:" || (dev && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname));
+}
 
-function parseUrl(value: string): URL | null {
-	try {
-		return new URL(value);
-	} catch {
-		return null;
+function extension(input: object, issuer: URL, dev: boolean) {
+	const id = "id" in input ? input.id : undefined;
+	if (id !== undefined && (typeof id !== "string" || !/^[a-z][a-z0-9_-]{0,47}$/.test(id)))
+		throw new Error("登录标识无效");
+	const endpoint = "authorizationEndpoint" in input ? input.authorizationEndpoint : undefined;
+	if (endpoint === undefined) {
+		if (!/\/realms\/[\w.-]+$/.test(issuer.pathname)) throw new Error("无效的登录地址");
+		return { id };
 	}
+	const url = typeof endpoint === "string" ? webUrl(endpoint) : undefined;
+	if (!id || !url || url.origin !== issuer.origin || !secure(url, dev) || url.search || url.hash)
+		throw new Error("无效的扩展地址");
+	return { id, authorizationEndpoint: url.href };
 }
-
-/** http(s) 且不带账号密码，才能交给系统浏览器。 */
-export function isWebUrl(value: string): boolean {
-	const url = parseUrl(value);
-	return url !== null && (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password;
-}
-
-function isOidcAuthorization(target: URL, appOrigin: string): boolean {
-	if (!appOrigin || (target.protocol !== "http:" && target.protocol !== "https:")) return false;
-	if (!target.pathname.endsWith(OIDC_AUTH_PATH)) return false;
-	const redirect = target.searchParams.get("redirect_uri");
-	if (!redirect) return false;
-	return parseUrl(redirect)?.origin === appOrigin;
-}
-
-/**
- * 企业登录开始后，授权页及其上游身份源都留在原窗口，回跳到体验页后再恢复外链策略。
- * PKCE 和 state 只存在于发起登录的浏览上下文。
- */
-export function createNavigationPolicy(appOrigin: () => string) {
-	let oidcActive = false;
-	return {
-		/** 从授权页直接回到体验页时，结束这次企业登录，避免之后的网页继续留在窗口里。 */
-		reset() {
-			oidcActive = false;
-		},
-		/** HTTP 302 不经过 will-navigate。导航落到体验页后结束本轮授权。 */
-		landed(url: string) {
-			const origin = appOrigin();
-			const current = parseUrl(url);
-			if (origin && current?.origin === origin) oidcActive = false;
-		},
-		main(currentUrl: string, targetUrl: string): MainNavigationDecision {
-			const target = parseUrl(targetUrl);
-			if (!target) return "deny";
-			const currentOrigin = parseUrl(currentUrl)?.origin ?? "";
-			const origin = appOrigin();
-			if (!currentOrigin || target.origin === currentOrigin) return "allow";
-			if (origin && target.origin === origin) {
-				oidcActive = false;
-				return "allow";
-			}
-			if (isWebUrl(targetUrl) && (oidcActive || isOidcAuthorization(target, origin))) {
-				oidcActive = true;
-				return "allow";
-			}
-			if (isWebUrl(targetUrl)) return "external";
-			return "deny";
-		},
-	};
-}
-
-/** `window.open("about:blank")` 是文件预览占位；普通网页去系统浏览器；其余协议拒绝。 */
-export function decideWindowOpen(url: string): WindowOpenDecision {
-	const target = parseUrl(url);
-	if (target?.protocol === "about:" && target.pathname === "blank") return "preview";
-	if (isWebUrl(url)) return "external";
-	return "deny";
-}
-
-/** 员工端 workspace 的页面底色。授权页画布是深色图案，换页时空隙也用深色，避免露出窗口默认白底。 */
-const WORKSPACE_BG = { light: "#ffffff", dark: "#1a1a1a" } as const;
-
-export function windowSurface(appOrigin: string, url: string): "app" | "foreign" {
-	const current = parseUrl(url);
-	if (!current || (current.protocol !== "http:" && current.protocol !== "https:")) return "app";
-	if (appOrigin && current.origin === appOrigin) return "app";
-	return "foreign";
-}
-
-export function windowBackground(surface: "app" | "foreign", dark: boolean): string {
-	if (surface === "foreign" || dark) return WORKSPACE_BG.dark;
-	return WORKSPACE_BG.light;
-}
-
-/** 体验页以外的 http(s) 页面需要显式返回入口。授权页没有浏览器后退栏。 */
-export function shouldOfferAppReturn(appOrigin: string, currentUrl: string): boolean {
-	if (!appOrigin) return false;
-	const current = parseUrl(currentUrl);
-	if (!current || current.origin === appOrigin) return false;
-	return current.protocol === "http:" || current.protocol === "https:";
-}
-
-export function isReturnShortcut(input: { type: string; key: string; meta?: boolean; alt?: boolean }): boolean {
-	if (input.type !== "keyDown") return false;
-	if (input.key === "BrowserBack") return true;
-	return input.key === "ArrowLeft" && (input.meta === true || input.alt === true);
-}
-
-/**
- * 授权页没有体验页样式表，颜色和尺寸按员工端 workspace 外观写死。
- * 亮色对应 theme.css 的 surface / fg / border / radius-sm；暗色跟随系统，与体验页同一偏好。
- */
-const WORKSPACE_BACK_STYLE = `
-#kit-desktop-back {
-	position: fixed;
-	top: 16px;
-	left: 16px;
-	z-index: 2147483647;
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	min-height: 44px;
-	padding: 10px 16px;
-	border: 1px solid #e5e5e5;
-	border-radius: 10px;
-	background: #ffffff;
-	color: #171717;
-	box-shadow: 0 4px 20px rgb(23 23 23 / 6%), 0 1px 4px rgb(23 23 23 / 4%);
-	font: 500 14px/1.25 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
-	-webkit-font-smoothing: antialiased;
-	cursor: pointer;
-	transition: opacity 160ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-#kit-desktop-back:hover { opacity: 0.9; }
-#kit-desktop-back:focus-visible { outline: 2px solid #737373; outline-offset: 2px; }
-#kit-desktop-back svg { width: 16px; height: 16px; flex: none; }
-@media (prefers-color-scheme: dark) {
-	#kit-desktop-back {
-		border-color: #404040;
-		background: #2b2b2b;
-		color: #ededed;
-		box-shadow: 0 4px 20px rgb(0 0 0 / 16%), 0 1px 4px rgb(0 0 0 / 12%);
+export function parseEnterprise(input: unknown, dev: boolean): EnterpriseLogin | undefined {
+	if (input == null) return;
+	if (
+		typeof input === "object" &&
+		"issuer" in input &&
+		"clientId" in input &&
+		typeof input.issuer === "string" &&
+		typeof input.clientId === "string" &&
+		input.clientId &&
+		input.clientId.length <= 512
+	) {
+		const url = webUrl(input.issuer);
+		const clientType = "clientType" in input ? input.clientType : undefined;
+		if (clientType !== undefined && clientType !== "public" && clientType !== "confidential")
+			throw new Error("无效的客户端类型");
+		if (url && url.href === input.issuer && secure(url, dev) && !url.hash && !url.search)
+			return {
+				...extension(input, url, dev),
+				issuer: url.href,
+				clientId: input.clientId,
+				...(clientType ? { clientType } : {}),
+			};
 	}
-	#kit-desktop-back:focus-visible { outline-color: #c4c4c4; }
-}
-@media (prefers-reduced-motion: reduce) {
-	#kit-desktop-back { transition: none; }
-}
-`.trim();
-
-/** 注入到授权页的返回按钮。点击后整页回到体验页，而不是停在 Keycloak 的中间跳转。 */
-export function returnToAppScript(appUrl: string): string {
-	const target = JSON.stringify(appUrl);
-	const style = JSON.stringify(WORKSPACE_BACK_STYLE);
-	return `(() => {
-		const id = "kit-desktop-back";
-		if (document.getElementById(id)) return;
-		const sheet = document.createElement("style");
-		sheet.textContent = ${style};
-		(document.head ?? document.documentElement).appendChild(sheet);
-		const button = document.createElement("button");
-		button.id = id;
-		button.type = "button";
-		button.setAttribute("aria-label", "返回上一页");
-		const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-		icon.setAttribute("viewBox", "0 0 24 24");
-		icon.setAttribute("aria-hidden", "true");
-		icon.setAttribute("fill", "none");
-		icon.setAttribute("stroke", "currentColor");
-		icon.setAttribute("stroke-width", "1.5");
-		icon.setAttribute("stroke-linecap", "round");
-		icon.setAttribute("stroke-linejoin", "round");
-		const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-		path.setAttribute("d", "M19 12H5M11 6 5 12l6 6");
-		icon.appendChild(path);
-		const label = document.createElement("span");
-		label.textContent = "返回";
-		button.append(icon, label);
-		button.addEventListener("click", () => { location.assign(${target}); });
-		(document.body ?? document.documentElement).appendChild(button);
-	})()`;
+	throw new Error("企业登录配置无效");
 }
 
-/** 预览窗口只承接占位页和本次生成的 blob。 */
-export function decidePreviewNavigation(url: string): "allow" | "deny" {
-	const target = parseUrl(url);
-	if (!target) return "deny";
-	if (target.protocol === "blob:") return "allow";
-	if (target.protocol === "about:" && target.pathname === "blank") return "allow";
-	return "deny";
+function authLink(url: URL) {
+	return (
+		url.pathname.endsWith("/protocol/openid-connect/auth") ||
+		["request_uri", "redirect_uri", "code_challenge", "access_token", "id_token", "code", "state"].some(
+			(k) => url.searchParams.has(k) || new URLSearchParams(url.hash.slice(1)).has(k),
+		)
+	);
+}
+
+export function decideWindowOpen(url: string) {
+	if (url === "about:blank") return "preview";
+	const target = webUrl(url);
+	return target && !authLink(target) ? "external" : "deny";
+}
+
+export function decidePreviewNavigation(url: string, origin: string) {
+	return url === "about:blank" || (url.startsWith("blob:") && URL.canParse(url) && new URL(url).origin === origin)
+		? "allow"
+		: "deny";
+}
+
+export function mainNavigation(url: string, origin: string, redirect: boolean): NavigationDecision {
+	const target = webUrl(url);
+	if (!target || authLink(target)) return "deny";
+	if (target.origin === origin) return "allow";
+	return redirect ? "deny" : "external";
+}
+
+function authorization(url: URL, origin: string, { issuer, clientId }: EnterpriseLogin) {
+	const p = url.searchParams;
+	if (url.hash || p.getAll("client_id").length !== 1 || p.get("client_id") !== clientId) return;
+	// PAR 的授权参数已由服务端推送，URL 只有 client_id 与一次性引用。
+	if (p.has("request_uri")) return p.size === 2 && p.get("request_uri")?.trim() ? { state: null, issuer } : undefined;
+	if (p.getAll("redirect_uri").length !== 1 || p.get("redirect_uri") !== origin + "/") return;
+	if (p.getAll("state").length !== 1 || !p.get("state") || p.get("response_type") !== "code") return;
+	if (["response_type", "code_challenge_method", "code_challenge"].some((key) => p.getAll(key).length !== 1)) return;
+	if (p.get("code_challenge_method") !== "S256" || !p.get("code_challenge")) return;
+	return { state: p.get("state"), issuer };
+}
+
+function checkedAuthorization(url: URL, origin: string, oidc: EnterpriseLogin, bound?: string) {
+	const request = authorization(url, origin, oidc);
+	if (!request || (bound && request.state && request.state !== bound)) return;
+	if (!request.state && oidc.clientType === "public") return;
+	if (
+		bound &&
+		request.state &&
+		(!url.searchParams.get("nonce") ||
+			url.searchParams.getAll("nonce").length !== 1 ||
+			url.searchParams.getAll("response_mode").length !== 1 ||
+			url.searchParams.get("response_mode") !== "fragment")
+	)
+		return;
+
+	return request;
+}
+function validCallback(url: URL, state: string | null, issuer: string) {
+	if (url.pathname !== "/" || (url.hash && url.search)) return false;
+	const callback = url.hash ? new URLSearchParams(url.hash.slice(1)) : url.searchParams;
+	// 重定向事件的 fragment 可能只在最终文档可见。Web 和服务端仍须校验 state、PKCE 与 issuer。
+	if (!callback.size) return true;
+	if (callback.getAll("state").length !== 1 || !callback.get("state")) return false;
+	if (state && callback.get("state") !== state) return false;
+	if (
+		callback.has("access_token") ||
+		callback.has("id_token") ||
+		callback.getAll("iss").length > 1 ||
+		(callback.has("iss") && callback.get("iss") !== issuer)
+	)
+		return false;
+	const result = callback.has("error") ? "error" : "code";
+	return (
+		callback.has("code") !== callback.has("error") && callback.getAll(result).length === 1 && !!callback.get(result)
+	);
+}
+
+export function loginPolicy(site: string, oidc: EnterpriseLogin | undefined, dev: boolean) {
+	const origin = new URL(site).origin;
+	const endpoint = oidc
+		? new URL(oidc.authorizationEndpoint ?? oidc.issuer + "/protocol/openid-connect/auth")
+		: undefined;
+	let active: { state: string | null; issuer: string } | undefined;
+	let bound: string | undefined;
+	let completed = false;
+	let arrived = false;
+	let started = false;
+	function handshake(value: string) {
+		if (!oidc || completed) return false;
+		const url = webUrl(value);
+		if (!url || url.origin !== origin) return false;
+		if (!started) {
+			const initial = new URL(site);
+			initial.searchParams.set("desktop-sso", "1");
+			if (url.href !== initial.href) return false;
+			started = true;
+			return true;
+		}
+		if (!arrived || !active || !url.hash || !validCallback(url, active.state, active.issuer)) return false;
+		completed = new URLSearchParams(url.hash.slice(1)).has("code");
+		active = undefined;
+		return true;
+	}
+	function begin(url: URL) {
+		if (!oidc || url.origin !== endpoint?.origin || url.pathname !== endpoint.pathname) return false;
+		const request = checkedAuthorization(url, origin, oidc, bound);
+		if (!request || (oidc.id && !bound)) return false;
+		active = { issuer: request.issuer, state: bound ?? request.state };
+		return true;
+	}
+	function allow(value: string): boolean {
+		if (completed || arrived) return false;
+		const url = webUrl(value);
+		if (!url || !secure(url, dev)) return false;
+		if (active) {
+			// 首跳已锁定后允许原有 HTTPS MFA 链，外站始终没有桌面桥。
+			if (url.origin !== origin) return true;
+			if (!validCallback(url, active.state, active.issuer)) return false;
+			arrived = true;
+			return true;
+		}
+		return begin(url);
+	}
+	return Object.assign(allow, {
+		handshake,
+		completed: () => completed,
+		bind(state: unknown) {
+			if (
+				!started ||
+				bound ||
+				active ||
+				completed ||
+				typeof state !== "string" ||
+				!/^[a-zA-Z0-9._~-]{1,256}$/.test(state)
+			)
+				return false;
+			bound = state;
+			return true;
+		},
+	});
 }

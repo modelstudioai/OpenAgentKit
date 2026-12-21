@@ -34,8 +34,6 @@ import { createAdminClient } from "./admin/index.ts";
 import { adminBaseUrl } from "./auth.ts";
 import { adminRequest } from "./kit.ts";
 
-export { adminToken, setAdminToken } from "./auth.ts";
-
 export interface WebhookSettingsView {
 	publicUrl?: string;
 	callbackUrl?: string;

@@ -1,0 +1,44 @@
+---
+title: IconStack 图标堆叠
+description: 24px 重叠圆堆叠展示一组图标，溢出折叠为 +N 计数
+---
+
+`IconStack` 是纯展示 primitive：`24px` 圆形条目按 `-8px` 负间距重叠，条目间用 1px 底色描边分隔，
+溢出条目折叠为 `+N`（13px/500）。连接器已选 logo、参与 Agent 头像等场景用它压缩横占空间。
+
+```tsx
+import { IconStack } from "@openagentpack/kit-chat-ui";
+```
+
+copy-in 接入（复制后 import 改为项目内路径）：
+
+```bash
+pnpm kit:add icon-stack
+```
+
+交给 coding agent 接入时使用 [kit-components Skill](/docs/skill/kit-components)；主题与渲染依赖见
+[组件总览](/docs/components#主题)。
+
+## 何时使用
+
+- 菜单行的 `trailing` 插槽：展示已接入的连接器 logo（见 [Menu 命令菜单](/docs/components/basic/menu)）。
+- 卡片底部或行尾的多成员/多来源压缩展示；语义名称由调用方在容器上 `aria-label` 表达。
+
+## API
+
+| 属性 | 说明 | 类型 | 默认值 |
+| --- | --- | --- | --- |
+| `items` | 必填，参与堆叠的图标条目，保留输入顺序 | `React.ReactNode[]` | — |
+| `max` | 参与堆叠的最大条目数，其余折叠为 `+N` | `number` | `3` |
+| `className` | 追加到堆叠容器的 Tailwind 工具类 | `string` | — |
+
+条目默认 `aria-hidden`，组件不感知业务；排序、去重与图标来源校验由调用方负责。
+
+## 主题变量（Design Token）
+
+| Token | 用途 | 默认主题 | 工作区主题 |
+| --- | --- | --- | --- |
+| `--kit-bg` | 条目描边（与宿主底色同色制造分隔） | `#ffffff` | `#ffffff` |
+| `--kit-bg-subtle` | 条目底色 | `#f6f7fb` | `#f7f7f7` |
+| `--kit-fg` | `+N` 计数颜色 | `#101322` | `#171717` |
+| `--kit-text-label` | 计数文字档位 | `13px` | `13px` |

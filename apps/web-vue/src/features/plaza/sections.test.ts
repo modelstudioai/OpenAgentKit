@@ -1,6 +1,6 @@
-import type { PlazaEntry, PlazaView } from "@openagentkit/sdk/protocol";
+import type { PlazaEntry } from "@openagentkit/sdk/protocol";
 import { describe, expect, it } from "vitest";
-import { sectionsOf } from "./sections.ts";
+import { featureEntries, pick, plazaCategoryName } from "./sections.ts";
 
 const t = (key: string) => key;
 
@@ -17,41 +17,28 @@ function entry(slug: string, overrides: Partial<PlazaEntry> = {}): PlazaEntry {
 	};
 }
 
-function view(agents: PlazaEntry[], featured: string[], popular: string[]): PlazaView {
-	return {
-		agents,
-		featured,
-		popular,
-		categories: [{ id: "coding", name: "编程", count: agents.length }],
-	};
-}
-
 describe("广场分区派生", () => {
-	it("精选主网格优先，热门与我的分区按 slug 去重", () => {
-		const a = entry("a");
-		const b = entry("b", { featured: true, stats: { mine: true, turns_30d: 4 } });
-		const result = sectionsOf(view([a, b], ["b"], ["a", "b"]), "featured", false, t);
-		expect(result.main.map((item) => item.slug)).toEqual(["b"]);
-		expect(result.popular.map((item) => item.slug)).toEqual(["a"]);
-		expect(result.mine).toEqual([]);
-		expect(result.mainTitle).toBe("featured");
+	it("精选一行按 featured 序号取条目，最多 4 条", () => {
+		const agents = [1, 2, 3, 4, 5].map((index) => entry(`a${index}`));
+		expect(featureEntries(agents, ["a3", "a1", "a5", "a2", "a4"]).map((item) => item.slug)).toEqual([
+			"a3",
+			"a1",
+			"a5",
+			"a2",
+		]);
 	});
 
-	it("没有精选时回落全部已上架，并给出提示", () => {
-		const a = entry("a");
-		const result = sectionsOf(view([a], [], ["a"]), "featured", false, t);
-		expect(result.main.map((item) => item.slug)).toEqual(["a"]);
-		expect(result.popular).toEqual([]);
-		expect(result.mainTitle).toBe("allAgents");
-		expect(result.mainHint).toBe("featuredHint");
+	it("没有精选时回落全部已上架的前几条", () => {
+		const agents = [1, 2, 3, 4, 5].map((index) => entry(`a${index}`));
+		expect(featureEntries(agents, []).map((item) => item.slug)).toEqual(["a1", "a2", "a3", "a4"]);
 	});
 
-	it("分类或搜索命中时隐藏分区，主网格标题跟随状态", () => {
-		const a = entry("a");
-		const result = sectionsOf(view([a], ["a"], ["a"]), "coding", true, t);
-		expect(result.main.map((item) => item.slug)).toEqual(["a"]);
-		expect(result.popular).toEqual([]);
-		expect(result.mine).toEqual([]);
-		expect(result.mainTitle).toBe("searchResults");
+	// featured 序号指向的条目不在这份快照里时只挑得到的：过滤后的列表挑不到条目，调用方须传未过滤快照。
+	it("slug 映射不到条目时跳过", () => {
+		expect(pick([entry("a1")], ["a1", "a2"]).map((item) => item.slug)).toEqual(["a1"]);
+	});
+
+	it("分类名走 plaza 命名空间文案", () => {
+		expect(plazaCategoryName(t, "coding")).toBe("categories.coding");
 	});
 });

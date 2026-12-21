@@ -8,6 +8,7 @@ export interface AttachmentsStrings {
 	uploadingPercent: string;
 	progressAria: string;
 	uploadFailed: string;
+	retryAria: string;
 	removeAria: string;
 	addFile: string;
 }
@@ -20,7 +21,8 @@ const attachmentsStrings: KitStringTable<AttachmentsStrings> = {
 		uploading: "上传中…",
 		uploadingPercent: "上传中 {{percent}}%",
 		progressAria: "{{name}} 上传进度",
-		uploadFailed: "上传失败",
+		uploadFailed: "上传未成功",
+		retryAria: "重试上传 {{name}}",
 		removeAria: "移除 {{name}}",
 		addFile: "添加文件",
 	},
@@ -32,6 +34,7 @@ const attachmentsStrings: KitStringTable<AttachmentsStrings> = {
 		uploadingPercent: "Uploading {{percent}}%",
 		progressAria: "Upload progress for {{name}}",
 		uploadFailed: "Upload failed",
+		retryAria: "Retry uploading {{name}}",
 		removeAria: "Remove {{name}}",
 		addFile: "Add file",
 	},

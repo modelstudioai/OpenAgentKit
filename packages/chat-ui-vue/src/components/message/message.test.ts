@@ -18,6 +18,21 @@ describe("Message（Vue）", () => {
 		expect(wrapper.text()).toContain("排查一下");
 	});
 
+	it("用户消息把 @name 输入标记还原成 MCP chip（ADR-0016）", () => {
+		const message: ChatMessage = {
+			id: "u2",
+			role: "user",
+			status: "done",
+			parts: [{ type: "text", text: "@图像生成 生成耳机 logo" }],
+		};
+		const chip = mount(Message, { props: { message, mcpServers: ["图像生成"] } });
+		expect(chip.text()).toContain("图像生成");
+		expect(chip.text()).toContain("生成耳机 logo");
+		expect(chip.text()).not.toContain("@图像生成");
+		const plain = mount(Message, { props: { message } });
+		expect(plain.text()).toContain("@图像生成");
+	});
+
 	it("助手消息渲染 Markdown", () => {
 		const message: ChatMessage = {
 			id: "a1",
@@ -42,6 +57,6 @@ describe("Message（Vue）", () => {
 		};
 		const wrapper = mount(Message, { props: { message } });
 		expect(wrapper.find("[aria-label='执行过程']").exists()).toBe(true);
-		expect(wrapper.text()).toContain("2 步");
+		expect(wrapper.text()).not.toContain("步");
 	});
 });

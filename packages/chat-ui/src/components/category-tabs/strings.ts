@@ -1,13 +1,13 @@
 import type { KitStringTable } from "../kit-i18n/index.ts";
 
 export interface CategoryTabsStrings {
-	featured: string;
+	all: string;
 	aria: string;
 }
 
 const categoryTabsStrings: KitStringTable<CategoryTabsStrings> = {
-	"zh-CN": { featured: "精选", aria: "广场分类" },
-	en: { featured: "Featured", aria: "Plaza categories" },
+	"zh-CN": { all: "全部", aria: "广场分类" },
+	en: { all: "All", aria: "Plaza categories" },
 };
 
 export default categoryTabsStrings;

@@ -32,7 +32,7 @@ export default defineConfig({
 	],
 	webServer: [
 		{
-			command: "pnpm --filter @openagentpack/kit-server exec tsx src/bin.ts",
+			command: "node apps/web/e2e/init-console.mjs src && pnpm --filter @openagentpack/kit-server exec tsx src/bin.ts",
 			cwd: root,
 			url: "http://localhost:8797/healthz",
 			timeout: 30_000,
@@ -42,7 +42,7 @@ export default defineConfig({
 				KIT_GATEWAY: "mock",
 				KIT_AGENT_ACCESS_MODE: "prepare",
 				...oidcEnv,
-				ADMIN_TOKEN: "e2e-token",
+				KIT_MACHINE_TOKENS: "web-e2e:e2e-service-000000000000000000000000000001",
 				KIT_DATA_DIR: dataDirectory,
 				PORT: "8797",
 				KIT_CORS_ORIGINS: "http://localhost:5183,http://localhost:5184",

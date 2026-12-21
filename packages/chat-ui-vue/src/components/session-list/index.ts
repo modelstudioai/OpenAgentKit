@@ -1,22 +1,22 @@
 import type { SessionSummary } from "@openagentkit/sdk/protocol";
 import { computed, defineComponent, h, onMounted, type PropType, ref } from "vue";
 import { resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
-import { ProcessSpinner } from "../process/step/index.ts";
 import { Tooltip } from "../tooltip/index.ts";
 import sessionListStrings, { type SessionListStrings } from "./strings.ts";
 
 export { type SessionListStrings, sessionListStrings };
 
+/** 行内状态标记取值是中性展示词，形态按设计稿分三式：运行中是 loader 弧线（蓝取 `--kit-focus`，
+ * 百炼蓝只保留给聚焦/热力类高亮），审批与异常是实色文字徽标，已完成是白描边圆点。徽标底色用
+ * `--kit-warning`/`--kit-danger` 本体色，文字统一反白 `--kit-badge-fg`——`-fg` 语义色是给浅底
+ * 深字的对比色，实色胶囊上读不出。 */
 type StatusMark = "running" | "attention" | "failed" | "completed";
 
-const STATUS_MARKS: Record<StatusMark, { className?: string; spinner?: boolean; path?: string }> = {
-	running: { spinner: true },
-	attention: {
-		className: "text-[var(--kit-warning)]",
-		path: "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z M12 9v4 M12 17h.01",
-	},
-	failed: { className: "text-[var(--kit-danger)]", path: "M6 6l12 12M18 6 6 18" },
-	completed: { path: "M20 6 9 17l-5-5" },
+const STATUS_MARKS: Record<StatusMark, { kind: "loader" | "badge" | "dot"; className?: string }> = {
+	running: { kind: "loader", className: "text-[var(--kit-focus)]" },
+	attention: { kind: "badge", className: "bg-[var(--kit-warning)] text-[var(--kit-badge-fg)]" },
+	failed: { kind: "badge", className: "bg-[var(--kit-danger)] text-[var(--kit-danger-fg)]" },
+	completed: { kind: "dot", className: "bg-[var(--kit-success)]" },
 };
 
 const SESSION_STATUS_MARKS: Record<string, StatusMark> = {
@@ -45,24 +45,30 @@ function sessionItemClasses(workspace: boolean, active: boolean) {
 	if (!workspace) {
 		return {
 			row: `mb-0.5 flex w-full items-center gap-1 rounded-[var(--kit-radius-sm)] px-2.5 py-1.5 text-[length:var(--kit-text-label)] ${
-				active ? "bg-[var(--kit-nav-active)] font-medium" : "hover:bg-[var(--kit-surface)]"
+				active
+					? "bg-[var(--kit-nav-active)] font-medium"
+					: "hover:bg-[var(--kit-surface)] has-[[data-state=open]]:bg-[var(--kit-surface)]"
 			}`,
 			select: "min-w-0 flex-1 text-left",
 			edit: `min-w-0 flex-1 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-2 py-1 text-[length:var(--kit-text-label)] ${editFocusClass}`,
 			actions:
-				"flex size-7 shrink-0 items-center justify-center rounded opacity-60 transition-opacity duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:opacity-100",
+				"flex size-7 shrink-0 items-center justify-center rounded opacity-60 transition-opacity duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:opacity-100 has-[[data-state=open]]:opacity-100",
 		};
 	}
 	return {
+		// 菜单打开时 Radix 给 body 加 pointer-events:none，行 hover 与 group-hover 同时失效，
+		// 靠触发钮的 data-state=open 把行底色与操作槽钉在 hover 视觉上（对齐 React 版）。
 		row: `group/session mb-1 flex w-full items-stretch rounded-[var(--kit-radius-sm)] text-[length:var(--kit-text-label)] ${
-			active ? "bg-[var(--kit-nav-active)] font-medium" : "hover:bg-[var(--kit-nav-active)]/50"
+			active
+				? "bg-[var(--kit-nav-active)] font-medium"
+				: "hover:bg-[var(--kit-nav-active)]/50 has-[[data-state=open]]:bg-[var(--kit-nav-active)]/50"
 		}`,
 		select: `min-h-8 min-w-0 flex-1 cursor-pointer rounded-[var(--kit-radius-sm)] px-3 py-1.5 text-left ${focusClass}`,
 		edit: `min-h-8 min-w-0 flex-1 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-3 py-1.5 text-[length:var(--kit-text-label)] ${editFocusClass}`,
 		actions: `flex w-9 shrink-0 items-center justify-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] transition-opacity duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none ${
 			active
 				? ""
-				: "[@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:opacity-0 group-hover/session:opacity-100 group-focus-within/session:opacity-100"
+				: "[@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:opacity-0 group-hover/session:opacity-100 group-focus-within/session:opacity-100 has-[[data-state=open]]:opacity-100"
 		}`,
 	};
 }
@@ -160,11 +166,11 @@ export const SessionList = defineComponent({
 										role: "img",
 										"aria-label": markLabel,
 										title: markLabel,
-										class: "mr-1.5 flex shrink-0 self-center",
+										class: "mr-1 flex shrink-0 self-center",
 									},
-									mark.spinner
-										? [h(ProcessSpinner, { className: "size-3.5 text-[var(--kit-accent)]" })]
-										: [
+									mark.kind === "loader"
+										? [
+												// 设计稿 loader-2：14px 盒内 3/4 弧、约 1px 描边（viewBox 24 按 14px 渲染取 2）。
 												h(
 													"svg",
 													{
@@ -172,18 +178,33 @@ export const SessionList = defineComponent({
 														fill: "none",
 														stroke: "currentColor",
 														"aria-hidden": "true",
-														class: `size-3.5 ${mark.className ?? ""}`,
+														class: `size-3.5 motion-safe:animate-spin ${mark.className ?? ""}`,
 													},
 													[
 														h("path", {
-															d: mark.path,
-															"stroke-width": "2.5",
+															d: "M12 2a10 10 0 1 0 10 10",
+															"stroke-width": "2",
 															"stroke-linecap": "round",
-															"stroke-linejoin": "round",
 														}),
 													],
 												),
-											],
+											]
+										: mark.kind === "badge"
+											? [
+													h(
+														"span",
+														{
+															class: `flex h-4.5 items-center rounded-[var(--kit-radius-xs)] px-1.25 text-[length:var(--kit-text-meta)] font-medium ${mark.className ?? ""}`,
+														},
+														markLabel,
+													),
+												]
+											: [
+													h("span", {
+														"aria-hidden": "true",
+														class: `size-1.5 rounded-full ring-1 ring-[var(--kit-surface)] ${mark.className ?? ""}`,
+													}),
+												],
 								)
 							: session.status === "archived"
 								? h(

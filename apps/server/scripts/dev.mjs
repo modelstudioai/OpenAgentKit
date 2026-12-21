@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { resolveWebDevPort } from "../../../scripts/dev-web-port.ts";
-import { loadLocalEnv, requestedKitEnv, warnLegacyDataDir } from "../../../scripts/load-env.mjs";
+import { loadLocalEnv, readSsoSetting, requestedKitEnv, warnLegacyDataDir } from "../../../scripts/load-env.mjs";
 import { createKeycloakAdmin, provisionKeycloak, readKeycloakAdmin } from "./keycloak-dev.mjs";
 import { prepareKeycloakHome, prepareKeycloakJava } from "./keycloak-runtime.mjs";
 
@@ -44,10 +44,6 @@ function parseLocalIssuer(issuer) {
 }
 
 function managedKeycloak() {
-	const legacyMode = env.KIT_AUTH_MODE?.trim();
-	if (legacyMode && legacyMode !== "member" && legacyMode !== "oidc") {
-		throw new Error("KIT_AUTH_MODE 无效，员工端固定启用企业登录和密码登录");
-	}
 	// 机密客户端使用已登记的 Realm。
 	if (env.KIT_OIDC_CLIENT_TYPE?.trim() === "confidential") return undefined;
 	const home = env.KIT_KEYCLOAK_HOME?.trim();
@@ -209,7 +205,11 @@ async function ensureRealm(config, admin) {
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
 try {
-	const local = managedKeycloak();
+	const legacyMode = env.KIT_AUTH_MODE?.trim();
+	if (legacyMode && legacyMode !== "member" && legacyMode !== "oidc") {
+		throw new Error("KIT_AUTH_MODE 无效，支持的历史配置为 member 或 oidc");
+	}
+	const local = readSsoSetting(env) === "false" ? undefined : managedKeycloak();
 	if (local) await startKeycloak(local);
 	signal.throwIfAborted();
 	const tsx = fileURLToPath(import.meta.resolve("tsx/cli"));

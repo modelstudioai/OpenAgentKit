@@ -31,9 +31,9 @@ export default {
 	webhookEnvOnly: "Set the callback URL with KIT_WEBHOOK_PUBLIC_URL",
 	endpointRequired: "Enter the endpoint URL",
 	endpointProtocol: "Enter an http or https URL",
-	readOnlySettings: "This identity is read-only and cannot change these settings.",
 	settingsLoadFailed: "Failed to load settings",
 	settingsAria: "Settings",
 	settingsTitle: "Settings",
-	settingsDescription: "The employee-side product name and logo. The Bailian callback URL is set only by KIT_WEBHOOK_PUBLIC_URL.",
+	settingsDescription:
+		"The employee-side product name and logo. The Bailian callback URL is set only by KIT_WEBHOOK_PUBLIC_URL.",
 };

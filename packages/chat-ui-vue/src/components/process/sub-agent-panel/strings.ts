@@ -3,7 +3,6 @@ import type { KitStringTable } from "../../kit-i18n/index.ts";
 /** SubAgentPanel 文案键；与卡头状态同词汇，但弹窗独立成典便于 copy-in 单独覆盖。 */
 export interface SubAgentPanelStrings {
 	label: string;
-	dotCount: string;
 	timesCount: string;
 	statusRunning: string;
 	statusError: string;
@@ -20,7 +19,6 @@ export interface SubAgentPanelStrings {
 const subAgentPanelStrings: KitStringTable<SubAgentPanelStrings> = {
 	"zh-CN": {
 		label: "子 Agent",
-		dotCount: "· {{count}}",
 		timesCount: "{{count}} 次",
 		statusRunning: "执行中",
 		statusError: "出错",
@@ -35,7 +33,6 @@ const subAgentPanelStrings: KitStringTable<SubAgentPanelStrings> = {
 	},
 	en: {
 		label: "Sub-agents",
-		dotCount: "· {{count}}",
 		timesCount: "{{count}} times",
 		statusRunning: "Running",
 		statusError: "Error",

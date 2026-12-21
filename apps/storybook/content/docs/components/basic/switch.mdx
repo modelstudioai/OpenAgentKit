@@ -1,0 +1,50 @@
+---
+title: Switch 开关
+description: 受控 role="switch" 开关按钮，28×16 轨道 + 12px 滑块，颜色完全走 kit token
+---
+
+`Switch` 是自研受控开关：`role="switch"` + `aria-checked` 的 button，28×16 轨道 + 12px 白底滑块。
+开态用 `--kit-accent`，关态用 `--kit-switch-track`（前景色 24% 透明度公式，随主题连动）。
+状态业务持有：`checked` 必填，切换只回传 `onCheckedChange(newChecked)`，组件不自持状态。
+
+```tsx
+import { Switch } from "@openagentpack/kit-chat-ui";
+```
+
+copy-in 接入（复制后 import 改为项目内路径）：
+
+```bash
+pnpm kit:add switch
+```
+
+交给 coding agent 接入时使用 [kit-components Skill](/docs/skill/kit-components)；主题与渲染依赖见
+[组件总览](/docs/components#主题)。
+
+## 何时使用
+
+- 设置行的「是否启用」：与文字标签并列，`aria-label` 提供开关语义。
+- 菜单行内的纯视觉用法：由调用方包一层 `aria-hidden` + `pointer-events-none` + `tabIndex={-1}` 的元素
+  （守「不得嵌套交互元素」红线），切换不关菜单时 `onSelect` 的 `preventDefault` 由业务处理。
+
+## API
+
+| 属性 | 说明 | 类型 | 默认值 |
+| --- | --- | --- | --- |
+| `checked` | 必填，受控开态 | `boolean` | — |
+| `onCheckedChange` | 切换回调，回传新值 | `(checked: boolean) => void` | — |
+| `disabled` | 禁用开关 | `boolean` | `false` |
+| `aria-label` | 开关语义名称，建议必传 | `string` | — |
+| `className` | 追加到轨道的 Tailwind 工具类 | `string` | — |
+
+点击会 `stopPropagation`，避免触发外层可点击行；键盘 Space 同样触发切换（原生 button 行为）。
+
+## 主题变量（Design Token）
+
+| Token | 用途 | 默认主题 | 工作区主题 |
+| --- | --- | --- | --- |
+| `--kit-switch-track` | 轨道未选中底色 | `rgb(16 19 34 / 24%)` | `rgb(23 23 23 / 24%)` |
+| `--kit-switch-knob` | 滑块底色 | `#ffffff` | `#ffffff` |
+| `--kit-accent` | 轨道选中底色 | `#4f46e5` | `#171717` |
+| `--kit-focus` | 焦点轮廓 | `#4f46e5` | `#737373` |
+
+滑块位移与轨道变色消费 `--kit-duration-fast` + `--kit-ease-out`，`prefers-reduced-motion` 下自动降级。

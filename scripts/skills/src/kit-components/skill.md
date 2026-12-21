@@ -70,10 +70,11 @@
 ### 示例
 
 - [工作台布局](examples/layout.tsx)包含会话导航、中央 Chat 插槽、Agent 信息和资源、响应式面板及调用方控制的弹窗。
+- [桌面侧栏与资源面板](examples/aside-panels.tsx)展示侧栏折叠把手、资源面板开关和可点击的产物行。
 - [由 Hook 驱动的对话](examples/chat-runtime.tsx)展示多 Agent 历史、默认输入框和主 Agent 工具审批。
 - [推理区生命周期](examples/reasoning.tsx)展示默认折叠的预览，以及状态变化时保留用户手动展开或折叠的选择。
 - [附件输入](examples/attachment-sender.tsx)涵盖文件选择、粘贴与拖放、上传回调、失败和移除、保留草稿及自定义输入操作。
-- [通用组件](examples/general.tsx)包含布局组合、页头、导航、状态辅助组件、确认预览和旧版 `ThreadPanel` 展示。
+- [通用组件](examples/general.tsx)包含布局组合、页头、导航、状态辅助组件、轻提示、错误通知、确认预览和旧版 `ThreadPanel` 展示。
 - [内容与反馈](examples/content.tsx)包含独立消息分片、整条消息、Markdown、代码、图表、文件、复制和受控反馈。
 - [提示语与建议](examples/prompts-suggestion.tsx)演示插入草稿和支持键盘操作的斜杠菜单。
 - [工具审批](examples/approvals.tsx)演示由调用方管理的审批决定、刷新和停止回调。

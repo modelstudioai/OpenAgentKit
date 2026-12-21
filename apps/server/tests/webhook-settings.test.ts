@@ -1,31 +1,30 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../src/store/db.ts";
 import { testConfig } from "./helpers/config.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
+import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
 import { createKitServices } from "./helpers/services.ts";
 
 const cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
+	vi.restoreAllMocks();
 	for (const close of cleanup.splice(0).reverse()) await close();
 });
 
 const adminToken = "webhook-settings-admin";
-const auditorToken = "webhook-settings-auditor";
 const adminHeaders = { authorization: `Bearer ${adminToken}`, "content-type": "application/json" };
-const auditorHeaders = { authorization: `Bearer ${auditorToken}`, "content-type": "application/json" };
 
 async function setup(withBailian = false) {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-webhook-settings-"));
 	const db = await openDatabase(dataDir);
 	const services = createKitServices(
-		testConfig({
+		routeTestConfig({
 			KIT_GATEWAY: "mock",
 			KIT_DATA_DIR: dataDir,
-			ADMIN_TOKEN: adminToken,
-			KIT_ADMIN_TOKENS: `${auditorToken}:auditor`,
+			FIXTURE_MACHINE: adminToken,
 			KIT_RATE_LIMIT_RPS: "0",
 			KIT_MONGODB_URL: "off",
 			...(withBailian
@@ -61,7 +60,7 @@ describe("管理端回调地址", () => {
 			testConfig({
 				KIT_GATEWAY: "mock",
 				KIT_DATA_DIR: dataDir,
-				ADMIN_TOKEN: adminToken,
+				FIXTURE_MACHINE: adminToken,
 				KIT_WEBHOOK_PUBLIC_URL: "https://kit.example.com",
 				KIT_MONGODB_URL: "off",
 			}),
@@ -91,12 +90,14 @@ describe("管理端回调地址", () => {
 		});
 		expect(rejected.status).toBe(409);
 
-		const readOnly = await request(app, "/api/admin/webhook", {
+		const employee = { ...employeeHeaders("webhook-employee"), "content-type": "application/json" };
+		expect((await request(app, "/api/admin/webhook", { headers: employee })).status).toBe(403);
+		const forbidden = await request(app, "/api/admin/webhook", {
 			method: "PUT",
-			headers: auditorHeaders,
+			headers: employee,
 			body: { publicUrl: "https://kit.example.com" },
 		});
-		expect(readOnly.status).toBe(403);
+		expect(forbidden.status).toBe(403);
 	});
 
 	it("环境变量里的地址只读展示，PUT 不登记", async () => {
@@ -166,7 +167,7 @@ describe("管理端回调地址", () => {
 			testConfig({
 				KIT_GATEWAY: "mock",
 				KIT_DATA_DIR: dataDir,
-				ADMIN_TOKEN: adminToken,
+				FIXTURE_MACHINE: adminToken,
 				KIT_WEBHOOK_PUBLIC_URL: "https://kit.example.com",
 				BAILIAN_API_KEY: "sk-test-key",
 				BAILIAN_BASE_URL: "https://example.test/api/v1/agentstudio",

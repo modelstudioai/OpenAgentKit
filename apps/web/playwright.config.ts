@@ -1,7 +1,10 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 import { oidcEnv } from "./e2e/oidc-env.ts";
 
 const E2E_CHANNEL = (process.env.KIT_E2E_CHANNEL || "chrome") as "chrome" | "chromium";
+const backendPort = process.env.KIT_E2E_PORT ?? "17787";
+process.env.KIT_E2E_API_URL ??= `http://localhost:${backendPort}`;
 
 /**
  * E2E：mock gateway 全栈（server + web + console）。
@@ -53,31 +56,39 @@ export default defineConfig({
 	],
 	webServer: [
 		{
-			command: "node ../server/dist/bin.js",
-			url: "http://localhost:8787/healthz",
+			command: "node e2e/init-console.mjs && node ../server/dist/bin.js",
+			url: `http://localhost:${backendPort}/healthz`,
 			timeout: 30_000,
 			env: {
 				KIT_ENV_FILE: "off",
 				KIT_GATEWAY: "mock",
 				KIT_AGENT_ACCESS_MODE: "prepare",
 				...oidcEnv,
-				ADMIN_TOKEN: "e2e-token",
-				KIT_ADMIN_TOKENS: "e2e-auditor:auditor,e2e-secondary:admin",
+				KIT_MACHINE_TOKENS: "web-e2e:e2e-service-000000000000000000000000000001",
 				// 浏览器用例共用管理员身份并连续刷新表单；限流合同由 server 专项测试保护。
 				KIT_RATE_LIMIT_RPS: "100",
 				KIT_RATE_LIMIT_BURST: "200",
-				KIT_DATA_DIR: ".data-e2e",
-				PORT: "8787",
+				KIT_DATA_DIR: fileURLToPath(
+					new URL(`../../.scratch/full-e2e/data-${process.pid}-${Date.now()}`, import.meta.url),
+				),
+				PORT: backendPort,
 				KIT_CORS_ORIGINS: "http://localhost:5173,http://localhost:5174,http://127.0.0.1:*",
 			},
 		},
-		{ command: "pnpm dev", url: "http://localhost:5173", timeout: 60_000, reuseExistingServer: false },
+		{
+			command: "pnpm --filter web dev",
+			url: "http://localhost:5173",
+			timeout: 60_000,
+			reuseExistingServer: false,
+			env: { PORT: backendPort },
+		},
 		{
 			command: "pnpm --filter console dev",
 			url: "http://localhost:5174",
 			timeout: 60_000,
 			reuseExistingServer: false,
 			cwd: "../..",
+			env: { PORT: backendPort },
 		},
 	],
 });

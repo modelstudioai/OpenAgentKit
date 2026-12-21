@@ -26,6 +26,7 @@ interface MembersListProps {
 	canWrite: boolean;
 }
 
+type UnbindTarget = { member: AdminMemberView; source?: { id: string; label: string } };
 function MembersContent({
 	members,
 	onCreate,
@@ -33,7 +34,7 @@ function MembersContent({
 	onUnbind,
 	oidc,
 	canWrite,
-}: MembersListProps & { members: ReturnType<typeof useMembers>; onUnbind?: (member: AdminMemberView) => void }) {
+}: MembersListProps & { members: ReturnType<typeof useMembers>; onUnbind?: (target: UnbindTarget) => void }) {
 	const { t } = useTranslation("members");
 	const { t: tc } = useTranslation();
 	const narrow = useIsMobile();
@@ -60,15 +61,31 @@ function MembersContent({
 		{
 			title: t("columns.authMethod"),
 			width: 90,
-			render: (_, member) => t(member.auth_type === "oidc" ? "columns.authOidc" : "columns.authLocal"),
+			render: (_, member) => {
+				const password = member.has_password;
+				const enterprise = member.oidc_bound;
+				if (password && enterprise) return t("columns.authBoth");
+				if (password) return t("columns.authLocal");
+				return enterprise ? t("columns.authOidc") : "—";
+			},
 		},
-		{ title: t("columns.accountStatus"), width: 90, render: () => <Tag color="success">{t("columns.enabled")}</Tag> },
+		{
+			title: t("columns.accountStatus"),
+			width: 90,
+			render: (_, member) =>
+				member.status === "active" ? (
+					<Tag color="success">{t("columns.enabled")}</Tag>
+				) : (
+					<Tag>{t("columns.disabled")}</Tag>
+				),
+		},
 		{
 			title: t("binding.status"),
 			dataIndex: "oidc_bound",
 			hidden: !oidc,
 			width: 90,
-			render: (bound?: boolean) =>
+			render: (bound: boolean | undefined, member) =>
+				member.oidc_sources?.map((s) => s.label).join(", ") ||
 				t(bound === undefined ? "binding.unknown" : bound ? "binding.bound" : "binding.unbound"),
 		},
 		{
@@ -138,11 +155,19 @@ function MembersContent({
 							{t("columns.oidcBinding")} <ExportOutlined aria-hidden="true" />
 						</Button>
 					)}
-					{onUnbind && member.oidc_bound === true && (
-						<Button type="link" size="small" danger onClick={() => onUnbind(member)}>
-							{t("binding.unbind")}
-						</Button>
-					)}
+					{onUnbind &&
+						member.oidc_bound === true &&
+						(member.oidc_sources ?? [undefined]).map((source) => (
+							<Button
+								type="link"
+								size="small"
+								danger
+								key={source?.id ?? "legacy"}
+								onClick={() => onUnbind({ member, source })}
+							>
+								{t("binding.unbind")} {source?.label}
+							</Button>
+						))}
 				</Flex>
 			),
 		},
@@ -194,11 +219,14 @@ function MembersList({
 	unbind,
 	onPendingChange,
 	...props
-}: MembersListProps & { unbind?: (id: string) => Promise<void>; onPendingChange: (pending: boolean) => void }) {
+}: MembersListProps & {
+	unbind?: (id: string, sourceId?: string) => Promise<void>;
+	onPendingChange: (pending: boolean) => void;
+}) {
 	const { t } = useTranslation("members");
 	const members = useMembers();
 	const [search, setSearch] = useState("");
-	const [unbindTarget, setUnbindTarget] = useState<AdminMemberView | null>(null);
+	const [unbindTarget, setUnbindTarget] = useState<UnbindTarget | null>(null);
 	return (
 		<div className={styles.stack}>
 			<div className={styles.controlsRow}>
@@ -239,8 +267,9 @@ function MembersList({
 			)}
 			{unbindTarget && unbind && (
 				<MemberUnbindDialog
-					member={unbindTarget}
-					unbind={unbind}
+					member={unbindTarget.member}
+					sourceLabel={unbindTarget.source?.label}
+					unbind={(id) => unbind(id, unbindTarget.source?.id)}
 					onPendingChange={onPendingChange}
 					onCancel={() => setUnbindTarget(null)}
 					onUnbound={() => {

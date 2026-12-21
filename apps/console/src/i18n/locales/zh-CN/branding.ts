@@ -31,7 +31,6 @@ export default {
 	webhookEnvOnly: "回调地址由环境变量 KIT_WEBHOOK_PUBLIC_URL 配置",
 	endpointRequired: "请填写端点 URL",
 	endpointProtocol: "请填写 http 或 https 地址",
-	readOnlySettings: "当前身份只读，不能修改配置。",
 	settingsLoadFailed: "配置加载失败",
 	settingsAria: "配置",
 	settingsTitle: "配置",

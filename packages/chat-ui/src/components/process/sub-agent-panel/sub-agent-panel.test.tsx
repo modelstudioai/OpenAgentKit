@@ -56,7 +56,7 @@ describe("右栏子 Agent 分区", () => {
 			/>,
 		);
 		expect(html).toContain("子 Agent");
-		expect(html).toContain("· 2");
+		expect(html).toContain("子 Agent 2");
 		expect(html).toContain("research");
 		expect(html).toContain("slide-maker");
 		expect(html).toContain("2 次");

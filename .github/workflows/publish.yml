@@ -71,32 +71,9 @@ jobs:
           KIT_DESKTOP_SERVER_URL: ${{ vars.KIT_DESKTOP_SERVER_URL }}
         run: node scripts/desktop-release.mjs prepare
 
-  web:
+  build:
     needs: [prepare-stable, prepare-channel]
     if: always() && !cancelled() && (needs.prepare-stable.result == 'success' || needs.prepare-channel.result == 'success')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 9.15.9
-      - uses: actions/setup-node@v6
-        with:
-          node-version: "24"
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec turbo run build --filter=web
-      - name: Pack web dist
-        run: tar -C apps/web -czf web-dist.tgz dist
-      - uses: actions/upload-artifact@v4
-        with:
-          name: web-dist
-          path: web-dist.tgz
-          if-no-files-found: error
-
-  build:
-    needs: [prepare-stable, prepare-channel, web]
-    if: always() && needs.web.result == 'success' && (needs.prepare-stable.result == 'success' || needs.prepare-channel.result == 'success')
     strategy:
       fail-fast: false
       matrix:
@@ -144,15 +121,6 @@ jobs:
             ~/AppData/Local/electron-builder/Cache
           key: electron-windows-${{ hashFiles('apps/desktop/package.json') }}
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
-        with:
-          name: web-dist
-          path: .
-      - name: Unpack web dist
-        shell: bash
-        run: |
-          tar -xzf web-dist.tgz -C apps/web
-          test -f apps/web/dist/index.html
       - name: Build desktop shell
         env:
           KIT_DESKTOP_SERVER_URL: ${{ needs.prepare-stable.outputs.desktop_server_url || needs.prepare-channel.outputs.desktop_server_url }}
@@ -189,7 +157,6 @@ jobs:
           fi
           "$bin" version
           "$bin" detect --source apps/desktop/out --no-git --redact
-          "$bin" detect --source apps/web/dist --no-git --redact
       - name: Pack
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"

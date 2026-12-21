@@ -1,6 +1,6 @@
 # CategoryTabs 广场分类
 
-展示“精选”与已提供的分类，支持方向键及 Home/End 导航。
+展示“全部”与已提供的分类，支持方向键及 Home/End 导航。
 
 - `categories` 配置分类，`active` 为当前选中项，`onChange` 返回新的分类 ID。
 - 键盘切换只滚动分类条，筛选请求由调用方接入。
@@ -12,7 +12,7 @@
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `categories` | `{ id: PlazaCategory; name: string; count: number; }[]` | 是 | — | 必填，分类列表 |
-| `active` | `PlazaTabId` | 是 | — | 必填，分类枚举或 `featured` |
+| `active` | `PlazaTabId` | 是 | — | 必填，分类枚举或 `all` |
 | `onChange` | `(next: PlazaTabId) => void` | 是 | — | 必填，由调用方筛选数据或重新查询 |
 
 ## 导出与使用

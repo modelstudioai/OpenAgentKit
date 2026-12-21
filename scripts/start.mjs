@@ -9,6 +9,8 @@ import { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import {
 	encodeEnvValue as encodeEnv,
+	ensureKitConfig,
+	loadKitConfigEnv,
 	loadProductionEnv,
 	publishNewFile,
 	requestedKitEnv,
@@ -81,23 +83,30 @@ function isBaseUrl(value) {
 }
 
 /** 返回是否新建；测试使用隔离目录和输入，不读取开发者凭据。 */
-export async function initializeEnv(root, { createPrompt = createTerminalPrompt } = {}) {
+export async function initializeEnv(root, { createPrompt = createTerminalPrompt, env = process.env } = {}) {
+	ensureKitConfig(root);
 	const envFile = join(root, ".env.development");
 	// 旧 .env 留给启动加载时复制，引导本身不改写、不合并。
 	if (existsSync(envFile) || existsSync(join(root, ".env"))) return false;
+	const project = loadKitConfigEnv(root, "development");
+	const gateways = ["mock", "sdk"];
+	const preferredGateway = gateways.includes(project.KIT_GATEWAY)
+		? env.KIT_GATEWAY?.trim() || project.KIT_GATEWAY
+		: undefined;
+	const useConfiguredGateway = gateways.includes(preferredGateway);
 	const template = readFileSync(join(root, ".env.example"), "utf8");
-	const prompt = createPrompt();
-	const ask = prompt.ask.bind(prompt);
+	let prompt;
+	const ask = (question, options) => {
+		prompt ??= createPrompt();
+		return prompt.ask(question, options);
+	};
 	try {
-		const mode = await choose(ask, "运行模式：\n  1. Mock（无需百炼凭据）\n  2. 真实百炼\n请选择 [1]：", [
-			"mock",
-			"sdk",
-		]);
-		const values = {
-			KIT_GATEWAY: mode,
-			KIT_DATA_DIR: mode === "mock" ? ".scratch/local-demo/data" : ".data",
-			ADMIN_TOKEN: randomBytes(32).toString("hex"),
-		};
+		const mode = useConfiguredGateway
+			? preferredGateway
+			: await choose(ask, "运行模式：\n  1. Mock（无需百炼凭据）\n  2. 真实百炼\n请选择 [1]：", gateways);
+		const values = { KIT_MACHINE_TOKENS: `local-dev:${randomBytes(32).toString("hex")}` };
+		if (!useConfiguredGateway) values.KIT_GATEWAY = mode;
+		if (!project.KIT_DATA_DIR) values.KIT_DATA_DIR = mode === "mock" ? ".scratch/local-demo/data" : ".data";
 		if (mode === "sdk") {
 			values.BAILIAN_API_KEY = await required(ask, "百炼 API Key（输入不回显）：", { secret: true });
 			const address = await choose(ask, "百炼地址：\n  1. Workspace ID\n  2. Base URL\n请选择 [1]：", [
@@ -114,13 +123,14 @@ export async function initializeEnv(root, { createPrompt = createTerminalPrompt 
 				});
 			}
 		}
-		const content = template.replace(/^([A-Z0-9_]+)=.*$/gm, (line, key) =>
-			Object.hasOwn(values, key) ? `${key}=${encodeEnv(values[key])}` : line,
-		);
+		const content = template.replace(/^([A-Z0-9_]+)=.*$/gm, (line, key) => {
+			if (Object.hasOwn(values, key)) return `${key}=${encodeEnv(values[key])}`;
+			return Object.hasOwn(project, key) ? "" : line;
+		});
 		// 同目录临时文件再链接，避免写到一半留下残缺配置；已存在的文件不覆盖。
 		return publishNewFile(envFile, content);
 	} finally {
-		prompt.close();
+		prompt?.close();
 	}
 }
 
@@ -220,7 +230,7 @@ async function main() {
 		created ? "[start] 已生成 .env.development 和随机管理员令牌。" : "[start] 复用已有环境配置，未修改配置。",
 	);
 	console.log(
-		"[start] Console 按服务配置使用 Keycloak 或 ADMIN_TOKEN。员工首次企业登录可绑定已有 Kit 账号，或跳过并创建新成员。",
+		"[start] Console 使用独立管理账号或企业登录。首管初始化见 docs/auth-delivery.md。允许自助入驻时，员工首次企业登录可直接进入独立账号，开启密码登录后也可选择关联已有账号。",
 	);
 	// 同一进程接续现有依赖构建、日志与退出流程，不另起一套服务编排。
 	if (!process.argv.slice(2).length) process.argv.push("server", "web", "console");

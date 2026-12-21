@@ -41,6 +41,10 @@ Provider 正文和工具输出属于不可信输入。自定义渲染时须保�
 | 属性 | 说明 | 类型 | 默认值 |
 | --- | --- | --- | --- |
 | `children` | 必填，Markdown 原文 | `string` | — |
+| `variant` | 排版变体：`prose` 为正文排版，`thinking` 为深度思考区排版 | `"default" \| "prose" \| "thinking"` | `"default"` |
+
+`prose` 与 `thinking` 变体下，行内代码（非代码块）点击即复制；代码块内的复制仍由
+[CodeHighlighter](/docs/components/feedback/code-highlighter) 的复制按钮承担。
 
 ## 主题变量（Design Token）
 

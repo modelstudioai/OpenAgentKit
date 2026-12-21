@@ -28,6 +28,35 @@ const exampleAgents = [
 	{ slug: "table-analyst", display_name: "表格分析助手", category: "data", featured: true },
 ];
 
+/** 精选大卡演示：四张卡覆盖四张背景图，内容仍取本地条目。 */
+const featureAgents: PlazaEntry[] = [
+	exampleAgent,
+	{
+		...exampleAgent,
+		slug: "code-reviewer",
+		display_name: "代码审阅助手",
+		category: "coding",
+		description: "读懂仓库结构与依赖关系，给出可执行的改动建议。",
+	},
+	{
+		...exampleAgent,
+		slug: "table-analyst",
+		display_name: "表格分析助手",
+		category: "data",
+		description: "上传表格后自动清洗、对账并生成结论。",
+		stats: { turns_30d: 1200, mine: false },
+	},
+	{
+		...exampleAgent,
+		slug: "weekly-digest",
+		display_name: "周报汇总",
+		category: "general",
+		description: "把散落的进展整理成一份可以直接发送的周报。",
+		featured: false,
+		stats: { turns_30d: 0, mine: false },
+	},
+];
+
 const activity = [0, 1, 4, 0, 6, 2, 0, 3, 0, 8, 1, 4, 0, 2, 0, 6, 9, 4, 0, 1, 0, 3, 5, 0, 7, 3, 0, 1, 2, 0].map(
 	(turns, index) => ({ day: `2026-10-${String(index + 1).padStart(2, "0")}`, turns }),
 );
@@ -35,8 +64,15 @@ const activity = [0, 1, 4, 0, 6, 2, 0, 3, 0, 8, 1, 4, 0, 2, 0, 6, 9, 4, 0, 1, 0,
 export function PlazaCardDemo() {
 	const [selected, setSelected] = useState("");
 	return (
-		<div className="w-full max-w-md space-y-3 p-6">
-			<PlazaCard entry={exampleAgent} onOpen={setSelected} />
+		<div className="w-full max-w-5xl space-y-6 p-6">
+			<div className="grid gap-4 md:grid-cols-3 xl:grid-cols-4">
+				{featureAgents.map((entry, index) => (
+					<PlazaCard key={entry.slug} entry={entry} onOpen={setSelected} variant="feature" coverIndex={index} />
+				))}
+			</div>
+			<div className="w-full max-w-md">
+				<PlazaCard entry={exampleAgent} onOpen={setSelected} />
+			</div>
 			<p role="status" className="text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">
 				{selected && `已选中 ${selected}`}
 			</p>
@@ -45,10 +81,8 @@ export function PlazaCardDemo() {
 }
 
 export function CategoryTabsDemo() {
-	const [active, setActive] = useState<PlazaTabId>("featured");
-	const visibleAgents = exampleAgents.filter((agent) =>
-		active === "featured" ? agent.featured : agent.category === active,
-	);
+	const [active, setActive] = useState<PlazaTabId>("all");
+	const visibleAgents = exampleAgents.filter((agent) => (active === "all" ? true : agent.category === active));
 	return (
 		<div className="min-w-0 space-y-4 p-6">
 			<CategoryTabs categories={categories} active={active} onChange={setActive} />

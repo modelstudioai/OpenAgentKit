@@ -20,8 +20,8 @@ async function makeApp() {
 	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
-		ADMIN_TOKEN: "admin-token",
-		KIT_ADMIN_TOKENS: "audit-token:auditor",
+		FIXTURE_MACHINE: "admin-token",
+		FIXTURE_MACHINES: "audit-token:auditor",
 	});
 	const db = await openDatabase(dataDir);
 	cleanup.push(() => db.close());
@@ -31,7 +31,7 @@ async function makeApp() {
 
 const admin = { authorization: "Bearer admin-token", "content-type": "application/json" };
 const retired = { authorization: "Bearer audit-token", "content-type": "application/json" };
-const autoInput = { username: "alice", display_name: "Alice", auth_type: "local", password_mode: "auto" };
+const autoInput = { username: "alice", display_name: "Alice", password_mode: "auto" };
 
 function create(app: Awaited<ReturnType<typeof makeApp>>["app"], input: unknown = autoInput, headers = admin) {
 	return app.request("/api/admin/members", { method: "POST", headers, body: JSON.stringify(input) });
@@ -49,7 +49,7 @@ describe("成员创建与凭据隔离", () => {
 			username: "alice",
 			display_name: "艾丽丝",
 			email: "alice@example.com",
-			auth_type: "local",
+			has_password: true,
 			status: "active",
 		});
 		expect(data.initial_password).toHaveLength(20);
@@ -72,7 +72,8 @@ describe("成员创建与凭据隔离", () => {
 		const listed = await app.request("/api/admin/members", { headers: admin });
 		const listBody = await listed.text();
 		expect(listBody).not.toContain(data.initial_password);
-		expect(listBody).not.toContain("password");
+		expect(listBody.replaceAll('"has_password"', "")).not.toContain("password");
+		expect(data.member.has_password).toBe(true);
 		expect(JSON.parse(listBody).data).toEqual([expect.objectContaining(data.member)]);
 		expect(await services.audit.list()).toEqual([]);
 	});

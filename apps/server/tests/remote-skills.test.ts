@@ -51,8 +51,8 @@ it("管理员可读既有候选，未认证和非法来源不可访问，不增�
 	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
-		ADMIN_TOKEN: "skill-admin",
-		KIT_ADMIN_TOKENS: "skill-secondary:admin",
+		FIXTURE_MACHINE: "skill-admin",
+		FIXTURE_MACHINES: "skill-secondary:admin",
 		KIT_RATE_LIMIT_RPS: "0",
 	});
 	const db = await openDatabase(dataDir);

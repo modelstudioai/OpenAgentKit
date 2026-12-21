@@ -72,6 +72,17 @@ const uploadFile = async (file: File): Promise<{ file_id: string }> => {
 
 「源码」中的 `AttachmentSender` 组合组件把以上接线收拢为 `onSubmit(message, fileIds, skills?)`；附件 ID 是组合示例添加的参数，基础 `Sender.onSubmit` 只返回文本和技能名。移除附件仅更新本次列表，不调用远端删除；上传成功不代表附件已挂载到会话。
 
+## 失焦缩放态
+
+`workspace` 变体下，列表向上滚动后，未聚焦编辑区且草稿为空的输入区收成
+`--kit-sender-compact-width` × `--kit-sender-compact-height` 的居中胶囊；点击胶囊聚焦编辑区即恢复
+展开尺寸，草稿非空时也不会收缩。紧凑态点工具栏按钮（如添加菜单）只开菜单、不解除收缩，
+插入内容后由草稿非空自然展开。
+
+缩放状态分两层：滚动「请求」由 [Chat](/docs/components/chat) 经 `SenderScaleContext` 下发，也可用
+`scaleOnBlur` prop 显式传入；Sender 判定后的「生效」结果经 `SenderScaledChangeContext` 回传——
+外层布局（如对话列宽）跟生效态而非请求态，聚焦胶囊展开时列宽立即恢复，无需等滚动回底。
+
 ## API
 
 ### Sender
@@ -128,6 +139,16 @@ const uploadFile = async (file: File): Promise<{ file_id: string }> => {
 | `children` | 面板内容 | `ReactNode` | — |
 | `className` | 根节点 class | `string` | — |
 
+### 缩放态上下文
+
+| 名称 | 类型 | 说明 |
+| --- | --- | --- |
+| `SenderScaleContext` | `Context<boolean>` | 缩放请求下发；无 Provider 时为 `false`，React 19.2+ 起可直接 `<SenderScaleContext value={…}>` |
+| `useSenderScaleRequest` | `() => boolean` | 读取当前缩放请求；自建外层布局时使用 |
+| `SenderScaledChangeContext` | `Context<(scaled: boolean) => void>` | 生效结果回传；外层以回调接收，缺省为空函数 |
+
+`.Provider` / `.Consumer` 用法与 React Context 一致；`scaleOnBlur` prop 优先于上下文请求。
+
 ## 主题变量（Design Token）
 
 | Token | 用途 | 默认主题 | 工作区主题 |
@@ -139,6 +160,7 @@ const uploadFile = async (file: File): Promise<{ file_id: string }> => {
 | `--kit-skill-chip-bg` / `--kit-skill-chip-fg` | 技能 chip 拍板靛蓝色板，不随 accent 变灰（暗色为半透明靛蓝） | `#eef2ff` / `#3730a3` | `#eef2ff` / `#3730a3` |
 | `--kit-radius-chip` | 技能 chip 圆角 | `6px` | `6px` |
 | `--kit-surface` | 输入容器与候选弹层底色；禁用态换 `--kit-bg-subtle` | `#ffffff` | `#ffffff` |
+| `--kit-sender-compact-width` / `--kit-sender-compact-height` | 失焦缩放态胶囊尺寸（workspace） | `640px` / `56px` | `640px` / `56px` |
 
 技能 chip 消费 `--kit-skill-chip-bg` / `--kit-skill-chip-fg` 与 `--kit-radius-chip`；弹层入场动效由
 [Suggestion](/docs/components/express/suggestion) 消费 `--kit-animate-overlay-in`。`--kit-viewport-height`

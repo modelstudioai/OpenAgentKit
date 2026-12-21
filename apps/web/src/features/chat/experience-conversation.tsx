@@ -31,18 +31,20 @@ function ConversationEmpty({
 	const { t } = useTranslation("chat");
 	if (sessionLoading) return <MessageListSkeleton />;
 	if (!agent) return <EmptyState title={t("access.emptyHistory")} />;
+	/* 开场示例（去重）：没有示例时不展示「选择下面任一示例…」的引导文案。 */
+	const suggestedPrompts = [...new Set(agent.suggested_prompts)];
 	return (
 		<div className="flex min-w-0 flex-1 items-center justify-center py-6">
 			<div className="w-full min-w-0">
 				<EmptyState
 					title={agent.opening_remarks ?? t("emptyChat.chatWith", { name: agent.display_name })}
-					hint={readOnly ? undefined : t("emptyChat.hint")}
+					hint={readOnly || suggestedPrompts.length === 0 ? undefined : t("emptyChat.hint")}
 				/>
 				{!readOnly && (
 					<Prompts
 						className="w-full"
 						wrap
-						items={[...new Set(agent.suggested_prompts)].map((prompt) => ({
+						items={suggestedPrompts.map((prompt) => ({
 							key: prompt,
 							label: prompt,
 							disabled: sender.disabled || sender.processing,

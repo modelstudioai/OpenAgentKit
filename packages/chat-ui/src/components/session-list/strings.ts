@@ -16,7 +16,7 @@ export interface SessionListStrings {
 
 const sessionListStrings: KitStringTable<SessionListStrings> = {
 	"zh-CN": {
-		status: { running: "生成中", attention: "等待审批", failed: "执行失败", completed: "已完成" },
+		status: { running: "生成中", attention: "等待", failed: "错误", completed: "已完成" },
 		archived: "已归档",
 		renameAria: "重命名会话",
 		aria: "会话列表",
@@ -25,8 +25,8 @@ const sessionListStrings: KitStringTable<SessionListStrings> = {
 	en: {
 		status: {
 			running: "Generating",
-			attention: "Awaiting approval",
-			failed: "Execution failed",
+			attention: "Waiting",
+			failed: "Error",
 			completed: "Completed",
 		},
 		archived: "Archived",

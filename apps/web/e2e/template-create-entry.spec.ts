@@ -1,7 +1,7 @@
 import { PROTOCOL_VERSION, type PresetPackPreview } from "@openagentkit/sdk/protocol";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN } from "./helpers.ts";
+import { ADMIN_TOKEN, submitConsoleLogin } from "./helpers.ts";
 
 const api = "https://template-create-entry.example/kit";
 const preset: PresetPackPreview = {
@@ -66,8 +66,7 @@ async function openEntry(page: Page, search = "") {
 	const url = new URL(`/templates/new${search}`, process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174");
 	url.searchParams.set("api", api);
 	await page.goto(url.href);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, ADMIN_TOKEN);
 	await expect(page.getByRole("heading", { name: "创建智能体", exact: true })).toBeVisible();
 	return state;
 }

@@ -201,53 +201,76 @@
                           ]
                         },
                         "auth": {
-                          "type": "object",
-                          "properties": {
-                            "mode": {
-                              "type": "string",
-                              "enum": [
-                                "oidc"
-                              ]
-                            },
-                            "passwordLogin": {
-                              "type": "boolean",
-                              "enum": [
-                                true
-                              ]
-                            },
-                            "oidc": {
+                          "oneOf": [
+                            {
                               "type": "object",
                               "properties": {
-                                "issuer": {
-                                  "type": "string",
-                                  "format": "uri"
-                                },
-                                "clientId": {
-                                  "type": "string",
-                                  "minLength": 1
-                                },
-                                "clientType": {
+                                "mode": {
                                   "type": "string",
                                   "enum": [
-                                    "public",
-                                    "confidential"
+                                    "member"
                                   ]
                                 },
-                                "adminUsersUrl": {
-                                  "type": "string",
-                                  "format": "uri"
+                                "passwordLogin": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
-                                "issuer",
-                                "clientId"
+                                "mode",
+                                "passwordLogin"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "mode": {
+                                  "type": "string",
+                                  "enum": [
+                                    "oidc"
+                                  ]
+                                },
+                                "passwordLogin": {
+                                  "type": "boolean"
+                                },
+                                "oidc": {
+                                  "type": "object",
+                                  "properties": {
+                                    "issuer": {
+                                      "type": "string",
+                                      "format": "uri"
+                                    },
+                                    "authorizationEndpoint": {
+                                      "type": "string",
+                                      "format": "uri"
+                                    },
+                                    "clientId": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "clientType": {
+                                      "type": "string",
+                                      "enum": [
+                                        "public",
+                                        "confidential"
+                                      ]
+                                    },
+                                    "adminUsersUrl": {
+                                      "type": "string",
+                                      "format": "uri"
+                                    }
+                                  },
+                                  "required": [
+                                    "issuer",
+                                    "clientId"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "mode",
+                                "passwordLogin",
+                                "oidc"
                               ]
                             }
-                          },
-                          "required": [
-                            "mode",
-                            "passwordLogin",
-                            "oidc"
                           ]
                         },
                         "adminAuth": {
@@ -267,6 +290,158 @@
                           "required": [
                             "mode",
                             "redirectUri"
+                          ]
+                        },
+                        "login": {
+                          "type": "object",
+                          "properties": {
+                            "member": {
+                              "type": "object",
+                              "properties": {
+                                "passwordLogin": {
+                                  "type": "boolean"
+                                },
+                                "oidcLogin": {
+                                  "type": "boolean"
+                                },
+                                "sources": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "issuer": {
+                                        "type": "string",
+                                        "format": "uri"
+                                      },
+                                      "authorizationEndpoint": {
+                                        "type": "string",
+                                        "format": "uri"
+                                      },
+                                      "clientId": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "clientType": {
+                                        "type": "string",
+                                        "enum": [
+                                          "public",
+                                          "confidential"
+                                        ]
+                                      },
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 64
+                                      },
+                                      "redirectUri": {
+                                        "type": "string",
+                                        "format": "uri"
+                                      }
+                                    },
+                                    "required": [
+                                      "issuer",
+                                      "clientId",
+                                      "id",
+                                      "label"
+                                    ]
+                                  },
+                                  "maxItems": 16
+                                },
+                                "automatic": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+                                },
+                                "legacy": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+                                },
+                                "registration": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "passwordLogin",
+                                "oidcLogin"
+                              ]
+                            },
+                            "admin": {
+                              "type": "object",
+                              "properties": {
+                                "passwordLogin": {
+                                  "type": "boolean"
+                                },
+                                "oidcLogin": {
+                                  "type": "boolean"
+                                },
+                                "sources": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "issuer": {
+                                        "type": "string",
+                                        "format": "uri"
+                                      },
+                                      "authorizationEndpoint": {
+                                        "type": "string",
+                                        "format": "uri"
+                                      },
+                                      "clientId": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "clientType": {
+                                        "type": "string",
+                                        "enum": [
+                                          "public",
+                                          "confidential"
+                                        ]
+                                      },
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 64
+                                      },
+                                      "redirectUri": {
+                                        "type": "string",
+                                        "format": "uri"
+                                      }
+                                    },
+                                    "required": [
+                                      "issuer",
+                                      "clientId",
+                                      "id",
+                                      "label"
+                                    ]
+                                  },
+                                  "maxItems": 16
+                                },
+                                "automatic": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+                                },
+                                "legacy": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9_-]{0,47}$"
+                                }
+                              },
+                              "required": [
+                                "passwordLogin",
+                                "oidcLogin"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "member",
+                            "admin"
                           ]
                         },
                         "capabilities": {
@@ -9596,7 +9771,7 @@
                 "cookie"
               ]
             },
-            "required": false,
+            "required": true,
             "name": "x-kit-session",
             "in": "header"
           }
@@ -9622,634 +9797,15 @@
                 "required": [
                   "username",
                   "password"
-                ]
+                ],
+                "additionalProperties": false
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "签发 Kit 成员会话。浏览器 Cookie 模式返回成员身份，Bearer 模式返回访问令牌",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "access_token": {
-                              "type": "string"
-                            },
-                            "token_type": {
-                              "type": "string",
-                              "enum": [
-                                "Bearer"
-                              ]
-                            },
-                            "expires_at": {
-                              "type": "string"
-                            },
-                            "member": {
-                              "type": "object",
-                              "properties": {
-                                "usage_summary": {
-                                  "type": "object",
-                                  "properties": {
-                                    "session_count": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    },
-                                    "deleted_session_count": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    },
-                                    "metrics": {
-                                      "type": "object",
-                                      "properties": {
-                                        "input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "output_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "cache_read_input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "cache_creation_input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "active_seconds": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "duration_seconds": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        }
-                                      },
-                                      "required": [
-                                        "input_tokens",
-                                        "output_tokens",
-                                        "cache_read_input_tokens",
-                                        "cache_creation_input_tokens",
-                                        "active_seconds",
-                                        "duration_seconds"
-                                      ]
-                                    },
-                                    "agents": {
-                                      "type": "array",
-                                      "items": {
-                                        "type": "object",
-                                        "properties": {
-                                          "slug": {
-                                            "type": "string"
-                                          },
-                                          "catalog_entry_id": {
-                                            "type": "string",
-                                            "nullable": true
-                                          },
-                                          "display_name": {
-                                            "type": "string",
-                                            "nullable": true
-                                          },
-                                          "deleted": {
-                                            "type": "boolean"
-                                          }
-                                        },
-                                        "required": [
-                                          "slug",
-                                          "display_name"
-                                        ]
-                                      }
-                                    },
-                                    "refreshed_at": {
-                                      "type": "string"
-                                    },
-                                    "refresh_status": {
-                                      "type": "string",
-                                      "enum": [
-                                        "idle",
-                                        "refreshing",
-                                        "partial",
-                                        "failed"
-                                      ]
-                                    },
-                                    "completed_sessions": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    }
-                                  },
-                                  "required": [
-                                    "session_count",
-                                    "deleted_session_count",
-                                    "metrics",
-                                    "agents",
-                                    "refresh_status",
-                                    "completed_sessions"
-                                  ]
-                                },
-                                "member_id": {
-                                  "type": "string"
-                                },
-                                "username": {
-                                  "type": "string"
-                                },
-                                "display_name": {
-                                  "type": "string"
-                                },
-                                "email": {
-                                  "type": "string"
-                                },
-                                "auth_type": {
-                                  "type": "string",
-                                  "enum": [
-                                    "local",
-                                    "oidc"
-                                  ]
-                                },
-                                "status": {
-                                  "type": "string",
-                                  "enum": [
-                                    "active"
-                                  ]
-                                },
-                                "created_at": {
-                                  "type": "string"
-                                },
-                                "updated_at": {
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "member_id",
-                                "username",
-                                "display_name",
-                                "auth_type",
-                                "status",
-                                "created_at",
-                                "updated_at"
-                              ]
-                            }
-                          },
-                          "required": [
-                            "access_token",
-                            "token_type",
-                            "expires_at",
-                            "member"
-                          ]
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "identity": {
-                              "type": "object",
-                              "properties": {
-                                "subjectId": {
-                                  "type": "string"
-                                },
-                                "displayName": {
-                                  "type": "string"
-                                },
-                                "tier": {
-                                  "type": "string"
-                                },
-                                "metadata": {
-                                  "type": "object",
-                                  "additionalProperties": {
-                                    "nullable": true
-                                  }
-                                }
-                              },
-                              "required": [
-                                "subjectId"
-                              ]
-                            },
-                            "member": {
-                              "type": "object",
-                              "properties": {
-                                "usage_summary": {
-                                  "type": "object",
-                                  "properties": {
-                                    "session_count": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    },
-                                    "deleted_session_count": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    },
-                                    "metrics": {
-                                      "type": "object",
-                                      "properties": {
-                                        "input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "output_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "cache_read_input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "cache_creation_input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "active_seconds": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "duration_seconds": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        }
-                                      },
-                                      "required": [
-                                        "input_tokens",
-                                        "output_tokens",
-                                        "cache_read_input_tokens",
-                                        "cache_creation_input_tokens",
-                                        "active_seconds",
-                                        "duration_seconds"
-                                      ]
-                                    },
-                                    "agents": {
-                                      "type": "array",
-                                      "items": {
-                                        "type": "object",
-                                        "properties": {
-                                          "slug": {
-                                            "type": "string"
-                                          },
-                                          "catalog_entry_id": {
-                                            "type": "string",
-                                            "nullable": true
-                                          },
-                                          "display_name": {
-                                            "type": "string",
-                                            "nullable": true
-                                          },
-                                          "deleted": {
-                                            "type": "boolean"
-                                          }
-                                        },
-                                        "required": [
-                                          "slug",
-                                          "display_name"
-                                        ]
-                                      }
-                                    },
-                                    "refreshed_at": {
-                                      "type": "string"
-                                    },
-                                    "refresh_status": {
-                                      "type": "string",
-                                      "enum": [
-                                        "idle",
-                                        "refreshing",
-                                        "partial",
-                                        "failed"
-                                      ]
-                                    },
-                                    "completed_sessions": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    }
-                                  },
-                                  "required": [
-                                    "session_count",
-                                    "deleted_session_count",
-                                    "metrics",
-                                    "agents",
-                                    "refresh_status",
-                                    "completed_sessions"
-                                  ]
-                                },
-                                "member_id": {
-                                  "type": "string"
-                                },
-                                "username": {
-                                  "type": "string"
-                                },
-                                "display_name": {
-                                  "type": "string"
-                                },
-                                "email": {
-                                  "type": "string"
-                                },
-                                "auth_type": {
-                                  "type": "string",
-                                  "enum": [
-                                    "local",
-                                    "oidc"
-                                  ]
-                                },
-                                "status": {
-                                  "type": "string",
-                                  "enum": [
-                                    "active"
-                                  ]
-                                },
-                                "created_at": {
-                                  "type": "string"
-                                },
-                                "updated_at": {
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "member_id",
-                                "username",
-                                "display_name",
-                                "auth_type",
-                                "status",
-                                "created_at",
-                                "updated_at"
-                              ]
-                            },
-                            "expires_at": {
-                              "type": "string"
-                            },
-                            "session_id": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "identity",
-                            "member",
-                            "expires_at",
-                            "session_id"
-                          ]
-                        }
-                      ]
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "登录参数无效",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemberAuthError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "用户名或密码错误，或登录已失效",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemberAuthError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "企业账号需要完成首次登录或由管理员绑定",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemberAuthError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "登录尝试过于频繁",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemberAuthError"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "暂时无法验证企业登录",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemberAuthError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/kit/auth/me": {
-      "get": {
-        "tags": [
-          "kit"
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "cookie"
-              ]
-            },
-            "required": false,
-            "name": "x-kit-session",
-            "in": "header"
-          },
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": false,
-            "name": "x-kit-session-id",
-            "in": "header"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "当前有效身份；成员登录与 OIDC 登录返回已关联的本地成员资料",
+            "description": "通过 HttpOnly Cookie 签发 Kit 成员会话，响应体只返回公开会话信息",
             "content": {
               "application/json": {
                 "schema": {
@@ -10258,6 +9814,13 @@
                     "data": {
                       "type": "object",
                       "properties": {
+                        "login_method": {
+                          "type": "string",
+                          "enum": [
+                            "password",
+                            "oidc"
+                          ]
+                        },
                         "identity": {
                           "type": "object",
                           "properties": {
@@ -10480,17 +10043,35 @@
                             "email": {
                               "type": "string"
                             },
-                            "auth_type": {
-                              "type": "string",
-                              "enum": [
-                                "local",
-                                "oidc"
-                              ]
+                            "has_password": {
+                              "type": "boolean"
+                            },
+                            "oidc_bound": {
+                              "type": "boolean"
+                            },
+                            "oidc_sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label"
+                                ]
+                              }
                             },
                             "status": {
                               "type": "string",
                               "enum": [
-                                "active"
+                                "active",
+                                "disabled"
                               ]
                             },
                             "created_at": {
@@ -10504,7 +10085,394 @@
                             "member_id",
                             "username",
                             "display_name",
-                            "auth_type",
+                            "status",
+                            "created_at",
+                            "updated_at"
+                          ]
+                        },
+                        "expires_at": {
+                          "type": "string"
+                        },
+                        "session_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "identity",
+                        "member",
+                        "expires_at",
+                        "session_id"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "登录参数无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "用户名或密码错误，或登录已失效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "企业账号需要完成首次登录或由管理员绑定",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "登录尝试过于频繁",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "暂时无法验证企业登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/kit/auth/me": {
+      "get": {
+        "tags": [
+          "kit"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "cookie"
+              ]
+            },
+            "required": true,
+            "name": "x-kit-session",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-session-id",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "当前有效身份；成员登录与 OIDC 登录返回已关联的本地成员资料",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "login_method": {
+                          "type": "string",
+                          "enum": [
+                            "password",
+                            "oidc"
+                          ]
+                        },
+                        "identity": {
+                          "type": "object",
+                          "properties": {
+                            "subjectId": {
+                              "type": "string"
+                            },
+                            "displayName": {
+                              "type": "string"
+                            },
+                            "tier": {
+                              "type": "string"
+                            },
+                            "metadata": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "nullable": true
+                              }
+                            }
+                          },
+                          "required": [
+                            "subjectId"
+                          ]
+                        },
+                        "member": {
+                          "type": "object",
+                          "properties": {
+                            "usage_summary": {
+                              "type": "object",
+                              "properties": {
+                                "session_count": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "deleted_session_count": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "metrics": {
+                                  "type": "object",
+                                  "properties": {
+                                    "input_tokens": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "output_tokens": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "cache_read_input_tokens": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "cache_creation_input_tokens": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "active_seconds": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "duration_seconds": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "input_tokens",
+                                    "output_tokens",
+                                    "cache_read_input_tokens",
+                                    "cache_creation_input_tokens",
+                                    "active_seconds",
+                                    "duration_seconds"
+                                  ]
+                                },
+                                "agents": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "slug": {
+                                        "type": "string"
+                                      },
+                                      "catalog_entry_id": {
+                                        "type": "string",
+                                        "nullable": true
+                                      },
+                                      "display_name": {
+                                        "type": "string",
+                                        "nullable": true
+                                      },
+                                      "deleted": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "slug",
+                                      "display_name"
+                                    ]
+                                  }
+                                },
+                                "refreshed_at": {
+                                  "type": "string"
+                                },
+                                "refresh_status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "idle",
+                                    "refreshing",
+                                    "partial",
+                                    "failed"
+                                  ]
+                                },
+                                "completed_sessions": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "session_count",
+                                "deleted_session_count",
+                                "metrics",
+                                "agents",
+                                "refresh_status",
+                                "completed_sessions"
+                              ]
+                            },
+                            "member_id": {
+                              "type": "string"
+                            },
+                            "username": {
+                              "type": "string"
+                            },
+                            "display_name": {
+                              "type": "string"
+                            },
+                            "email": {
+                              "type": "string"
+                            },
+                            "has_password": {
+                              "type": "boolean"
+                            },
+                            "oidc_bound": {
+                              "type": "boolean"
+                            },
+                            "oidc_sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label"
+                                ]
+                              }
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "active",
+                                "disabled"
+                              ]
+                            },
+                            "created_at": {
+                              "type": "string"
+                            },
+                            "updated_at": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "member_id",
+                            "username",
+                            "display_name",
                             "status",
                             "created_at",
                             "updated_at"
@@ -10595,7 +10563,7 @@
                 "cookie"
               ]
             },
-            "required": false,
+            "required": true,
             "name": "x-kit-session",
             "in": "header"
           },
@@ -11671,6 +11639,14 @@
                             "error"
                           ]
                         },
+                        "probeStatus": {
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "failed",
+                            "untested"
+                          ]
+                        },
                         "detail": {
                           "type": "string"
                         },
@@ -11941,6 +11917,14 @@
                             "error"
                           ]
                         },
+                        "probeStatus": {
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "failed",
+                            "untested"
+                          ]
+                        },
                         "detail": {
                           "type": "string"
                         },
@@ -12171,7 +12155,7 @@
         ],
         "responses": {
           "200": {
-            "description": "向已登记地址发送一次测试。失败记在 status 与 detail，不返回密钥",
+            "description": "向已登记地址发送一次测试。失败记在 probeStatus 与 detail，不返回密钥",
             "content": {
               "application/json": {
                 "schema": {
@@ -12192,6 +12176,14 @@
                             "unconfigured",
                             "active",
                             "error"
+                          ]
+                        },
+                        "probeStatus": {
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "failed",
+                            "untested"
                           ]
                         },
                         "detail": {
@@ -22159,17 +22151,35 @@
                           "email": {
                             "type": "string"
                           },
-                          "auth_type": {
-                            "type": "string",
-                            "enum": [
-                              "local",
-                              "oidc"
-                            ]
+                          "has_password": {
+                            "type": "boolean"
+                          },
+                          "oidc_bound": {
+                            "type": "boolean"
+                          },
+                          "oidc_sources": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "label"
+                              ]
+                            }
                           },
                           "status": {
                             "type": "string",
                             "enum": [
-                              "active"
+                              "active",
+                              "disabled"
                             ]
                           },
                           "created_at": {
@@ -22195,17 +22205,12 @@
                                 "name"
                               ]
                             }
-                          },
-                          "oidc_bound": {
-                            "type": "boolean",
-                            "description": "是否已绑定当前 Keycloak Realm，未配置 Realm 时省略"
                           }
                         },
                         "required": [
                           "member_id",
                           "username",
                           "display_name",
-                          "auth_type",
                           "status",
                           "created_at",
                           "updated_at",
@@ -22428,12 +22433,6 @@
                         "maxLength": 254,
                         "format": "email"
                       },
-                      "auth_type": {
-                        "type": "string",
-                        "enum": [
-                          "local"
-                        ]
-                      },
                       "oidc_binding": {
                         "type": "object",
                         "properties": {
@@ -22460,7 +22459,6 @@
                     "required": [
                       "username",
                       "display_name",
-                      "auth_type",
                       "password_mode"
                     ]
                   },
@@ -22482,12 +22480,6 @@
                         "type": "string",
                         "maxLength": 254,
                         "format": "email"
-                      },
-                      "auth_type": {
-                        "type": "string",
-                        "enum": [
-                          "local"
-                        ]
                       },
                       "oidc_binding": {
                         "type": "object",
@@ -22518,7 +22510,6 @@
                     "required": [
                       "username",
                       "display_name",
-                      "auth_type",
                       "password_mode",
                       "password"
                     ]
@@ -22738,17 +22729,35 @@
                             "email": {
                               "type": "string"
                             },
-                            "auth_type": {
-                              "type": "string",
-                              "enum": [
-                                "local",
-                                "oidc"
-                              ]
+                            "has_password": {
+                              "type": "boolean"
+                            },
+                            "oidc_bound": {
+                              "type": "boolean"
+                            },
+                            "oidc_sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label"
+                                ]
+                              }
                             },
                             "status": {
                               "type": "string",
                               "enum": [
-                                "active"
+                                "active",
+                                "disabled"
                               ]
                             },
                             "created_at": {
@@ -22762,7 +22771,6 @@
                             "member_id",
                             "username",
                             "display_name",
-                            "auth_type",
                             "status",
                             "created_at",
                             "updated_at"
@@ -23208,17 +23216,35 @@
                         "email": {
                           "type": "string"
                         },
-                        "auth_type": {
-                          "type": "string",
-                          "enum": [
-                            "local",
-                            "oidc"
-                          ]
+                        "has_password": {
+                          "type": "boolean"
+                        },
+                        "oidc_bound": {
+                          "type": "boolean"
+                        },
+                        "oidc_sources": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "label"
+                            ]
+                          }
                         },
                         "status": {
                           "type": "string",
                           "enum": [
-                            "active"
+                            "active",
+                            "disabled"
                           ]
                         },
                         "created_at": {
@@ -23232,7 +23258,6 @@
                         "member_id",
                         "username",
                         "display_name",
-                        "auth_type",
                         "status",
                         "created_at",
                         "updated_at"
@@ -24195,6 +24220,14 @@
             "required": true,
             "name": "memberId",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-auth-source",
+            "in": "header"
           }
         ],
         "responses": {
@@ -24427,6 +24460,14 @@
             "required": true,
             "name": "memberId",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-auth-source",
+            "in": "header"
           }
         ],
         "requestBody": {
@@ -24678,6 +24719,14 @@
             "required": true,
             "name": "memberId",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-auth-source",
+            "in": "header"
           }
         ],
         "responses": {
@@ -26913,17 +26962,35 @@
                           "email": {
                             "type": "string"
                           },
-                          "auth_type": {
-                            "type": "string",
-                            "enum": [
-                              "local",
-                              "oidc"
-                            ]
+                          "has_password": {
+                            "type": "boolean"
+                          },
+                          "oidc_bound": {
+                            "type": "boolean"
+                          },
+                          "oidc_sources": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "label"
+                              ]
+                            }
                           },
                           "status": {
                             "type": "string",
                             "enum": [
-                              "active"
+                              "active",
+                              "disabled"
                             ]
                           },
                           "created_at": {
@@ -26940,7 +27007,6 @@
                           "member_id",
                           "username",
                           "display_name",
-                          "auth_type",
                           "status",
                           "created_at",
                           "updated_at",
@@ -44914,6 +44980,16 @@
                             "subject": {
                               "type": "string"
                             },
+                            "login_method": {
+                              "type": "string",
+                              "enum": [
+                                "password",
+                                "oidc"
+                              ]
+                            },
+                            "member_id": {
+                              "type": "string"
+                            },
                             "session_id": {
                               "type": "string",
                               "pattern": "^[0-9a-f]{64}$"
@@ -49412,8 +49488,16 @@
                 "cookie"
               ]
             },
-            "required": false,
+            "required": true,
             "name": "x-kit-session",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-auth-source",
             "in": "header"
           }
         ],
@@ -49462,7 +49546,48 @@
                       "action": {
                         "type": "string",
                         "enum": [
-                          "skip"
+                          "create"
+                        ]
+                      },
+                      "username": {
+                        "type": "string",
+                        "minLength": 3,
+                        "maxLength": 32,
+                        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+                      },
+                      "password": {
+                        "type": "string",
+                        "minLength": 8,
+                        "maxLength": 32,
+                        "pattern": "^[!-~]+$",
+                        "description": "8–32 位非空格 ASCII 字符，须包含大小写字母、数字和特殊字符；不能包含用户名（不区分大小写）"
+                      },
+                      "confirm_password": {
+                        "type": "string",
+                        "maxLength": 32
+                      },
+                      "state": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "username",
+                      "password",
+                      "confirm_password",
+                      "state"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "enter"
                         ]
                       },
                       "state": {
@@ -49510,7 +49635,42 @@
                       "action": {
                         "type": "string",
                         "enum": [
-                          "skip"
+                          "create"
+                        ]
+                      },
+                      "username": {
+                        "type": "string",
+                        "minLength": 3,
+                        "maxLength": 32,
+                        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+                      },
+                      "password": {
+                        "type": "string",
+                        "minLength": 8,
+                        "maxLength": 32,
+                        "pattern": "^[!-~]+$",
+                        "description": "8–32 位非空格 ASCII 字符，须包含大小写字母、数字和特殊字符；不能包含用户名（不区分大小写）"
+                      },
+                      "confirm_password": {
+                        "type": "string",
+                        "maxLength": 32
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "username",
+                      "password",
+                      "confirm_password"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "enter"
                         ]
                       }
                     },
@@ -49526,7 +49686,7 @@
         },
         "responses": {
           "200": {
-            "description": "企业账号已绑定；机密客户端同时签发 Kit 会话 Cookie 并返回公开会话标识",
+            "description": "企业账号已绑定；浏览器交易同时签发 Kit 会话 Cookie 并返回公开会话标识",
             "content": {
               "application/json": {
                 "schema": {
@@ -49537,6 +49697,13 @@
                         {
                           "type": "object",
                           "properties": {
+                            "login_method": {
+                              "type": "string",
+                              "enum": [
+                                "password",
+                                "oidc"
+                              ]
+                            },
                             "identity": {
                               "type": "object",
                               "properties": {
@@ -49759,17 +49926,35 @@
                                 "email": {
                                   "type": "string"
                                 },
-                                "auth_type": {
-                                  "type": "string",
-                                  "enum": [
-                                    "local",
-                                    "oidc"
-                                  ]
+                                "has_password": {
+                                  "type": "boolean"
+                                },
+                                "oidc_bound": {
+                                  "type": "boolean"
+                                },
+                                "oidc_sources": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label"
+                                    ]
+                                  }
                                 },
                                 "status": {
                                   "type": "string",
                                   "enum": [
-                                    "active"
+                                    "active",
+                                    "disabled"
                                   ]
                                 },
                                 "created_at": {
@@ -49783,7 +49968,6 @@
                                 "member_id",
                                 "username",
                                 "display_name",
-                                "auth_type",
                                 "status",
                                 "created_at",
                                 "updated_at"
@@ -49806,6 +49990,13 @@
                         {
                           "type": "object",
                           "properties": {
+                            "login_method": {
+                              "type": "string",
+                              "enum": [
+                                "password",
+                                "oidc"
+                              ]
+                            },
                             "identity": {
                               "type": "object",
                               "properties": {
@@ -50028,17 +50219,35 @@
                                 "email": {
                                   "type": "string"
                                 },
-                                "auth_type": {
-                                  "type": "string",
-                                  "enum": [
-                                    "local",
-                                    "oidc"
-                                  ]
+                                "has_password": {
+                                  "type": "boolean"
+                                },
+                                "oidc_bound": {
+                                  "type": "boolean"
+                                },
+                                "oidc_sources": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label"
+                                    ]
+                                  }
                                 },
                                 "status": {
                                   "type": "string",
                                   "enum": [
-                                    "active"
+                                    "active",
+                                    "disabled"
                                   ]
                                 },
                                 "created_at": {
@@ -50052,7 +50261,6 @@
                                 "member_id",
                                 "username",
                                 "display_name",
-                                "auth_type",
                                 "status",
                                 "created_at",
                                 "updated_at"
@@ -50110,7 +50318,7 @@
             }
           },
           "409": {
-            "description": "成员或企业账号已有其他绑定",
+            "description": "用户名或企业身份已被占用",
             "content": {
               "application/json": {
                 "schema": {
@@ -50156,619 +50364,7 @@
                 "cookie"
               ]
             },
-            "required": false,
-            "name": "x-kit-session",
-            "in": "header"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "签发 Kit 成员会话。浏览器 Cookie 模式返回成员身份，Bearer 模式返回访问令牌",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "access_token": {
-                              "type": "string"
-                            },
-                            "token_type": {
-                              "type": "string",
-                              "enum": [
-                                "Bearer"
-                              ]
-                            },
-                            "expires_at": {
-                              "type": "string"
-                            },
-                            "member": {
-                              "type": "object",
-                              "properties": {
-                                "usage_summary": {
-                                  "type": "object",
-                                  "properties": {
-                                    "session_count": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    },
-                                    "deleted_session_count": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    },
-                                    "metrics": {
-                                      "type": "object",
-                                      "properties": {
-                                        "input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "output_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "cache_read_input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "cache_creation_input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "active_seconds": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "duration_seconds": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        }
-                                      },
-                                      "required": [
-                                        "input_tokens",
-                                        "output_tokens",
-                                        "cache_read_input_tokens",
-                                        "cache_creation_input_tokens",
-                                        "active_seconds",
-                                        "duration_seconds"
-                                      ]
-                                    },
-                                    "agents": {
-                                      "type": "array",
-                                      "items": {
-                                        "type": "object",
-                                        "properties": {
-                                          "slug": {
-                                            "type": "string"
-                                          },
-                                          "catalog_entry_id": {
-                                            "type": "string",
-                                            "nullable": true
-                                          },
-                                          "display_name": {
-                                            "type": "string",
-                                            "nullable": true
-                                          },
-                                          "deleted": {
-                                            "type": "boolean"
-                                          }
-                                        },
-                                        "required": [
-                                          "slug",
-                                          "display_name"
-                                        ]
-                                      }
-                                    },
-                                    "refreshed_at": {
-                                      "type": "string"
-                                    },
-                                    "refresh_status": {
-                                      "type": "string",
-                                      "enum": [
-                                        "idle",
-                                        "refreshing",
-                                        "partial",
-                                        "failed"
-                                      ]
-                                    },
-                                    "completed_sessions": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    }
-                                  },
-                                  "required": [
-                                    "session_count",
-                                    "deleted_session_count",
-                                    "metrics",
-                                    "agents",
-                                    "refresh_status",
-                                    "completed_sessions"
-                                  ]
-                                },
-                                "member_id": {
-                                  "type": "string"
-                                },
-                                "username": {
-                                  "type": "string"
-                                },
-                                "display_name": {
-                                  "type": "string"
-                                },
-                                "email": {
-                                  "type": "string"
-                                },
-                                "auth_type": {
-                                  "type": "string",
-                                  "enum": [
-                                    "local",
-                                    "oidc"
-                                  ]
-                                },
-                                "status": {
-                                  "type": "string",
-                                  "enum": [
-                                    "active"
-                                  ]
-                                },
-                                "created_at": {
-                                  "type": "string"
-                                },
-                                "updated_at": {
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "member_id",
-                                "username",
-                                "display_name",
-                                "auth_type",
-                                "status",
-                                "created_at",
-                                "updated_at"
-                              ]
-                            }
-                          },
-                          "required": [
-                            "access_token",
-                            "token_type",
-                            "expires_at",
-                            "member"
-                          ]
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "identity": {
-                              "type": "object",
-                              "properties": {
-                                "subjectId": {
-                                  "type": "string"
-                                },
-                                "displayName": {
-                                  "type": "string"
-                                },
-                                "tier": {
-                                  "type": "string"
-                                },
-                                "metadata": {
-                                  "type": "object",
-                                  "additionalProperties": {
-                                    "nullable": true
-                                  }
-                                }
-                              },
-                              "required": [
-                                "subjectId"
-                              ]
-                            },
-                            "member": {
-                              "type": "object",
-                              "properties": {
-                                "usage_summary": {
-                                  "type": "object",
-                                  "properties": {
-                                    "session_count": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    },
-                                    "deleted_session_count": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    },
-                                    "metrics": {
-                                      "type": "object",
-                                      "properties": {
-                                        "input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "output_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "cache_read_input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "cache_creation_input_tokens": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "active_seconds": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        },
-                                        "duration_seconds": {
-                                          "type": "object",
-                                          "properties": {
-                                            "value": {
-                                              "type": "number",
-                                              "nullable": true,
-                                              "minimum": 0
-                                            },
-                                            "covered_sessions": {
-                                              "type": "integer",
-                                              "minimum": 0
-                                            }
-                                          },
-                                          "required": [
-                                            "value",
-                                            "covered_sessions"
-                                          ]
-                                        }
-                                      },
-                                      "required": [
-                                        "input_tokens",
-                                        "output_tokens",
-                                        "cache_read_input_tokens",
-                                        "cache_creation_input_tokens",
-                                        "active_seconds",
-                                        "duration_seconds"
-                                      ]
-                                    },
-                                    "agents": {
-                                      "type": "array",
-                                      "items": {
-                                        "type": "object",
-                                        "properties": {
-                                          "slug": {
-                                            "type": "string"
-                                          },
-                                          "catalog_entry_id": {
-                                            "type": "string",
-                                            "nullable": true
-                                          },
-                                          "display_name": {
-                                            "type": "string",
-                                            "nullable": true
-                                          },
-                                          "deleted": {
-                                            "type": "boolean"
-                                          }
-                                        },
-                                        "required": [
-                                          "slug",
-                                          "display_name"
-                                        ]
-                                      }
-                                    },
-                                    "refreshed_at": {
-                                      "type": "string"
-                                    },
-                                    "refresh_status": {
-                                      "type": "string",
-                                      "enum": [
-                                        "idle",
-                                        "refreshing",
-                                        "partial",
-                                        "failed"
-                                      ]
-                                    },
-                                    "completed_sessions": {
-                                      "type": "integer",
-                                      "minimum": 0
-                                    }
-                                  },
-                                  "required": [
-                                    "session_count",
-                                    "deleted_session_count",
-                                    "metrics",
-                                    "agents",
-                                    "refresh_status",
-                                    "completed_sessions"
-                                  ]
-                                },
-                                "member_id": {
-                                  "type": "string"
-                                },
-                                "username": {
-                                  "type": "string"
-                                },
-                                "display_name": {
-                                  "type": "string"
-                                },
-                                "email": {
-                                  "type": "string"
-                                },
-                                "auth_type": {
-                                  "type": "string",
-                                  "enum": [
-                                    "local",
-                                    "oidc"
-                                  ]
-                                },
-                                "status": {
-                                  "type": "string",
-                                  "enum": [
-                                    "active"
-                                  ]
-                                },
-                                "created_at": {
-                                  "type": "string"
-                                },
-                                "updated_at": {
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "member_id",
-                                "username",
-                                "display_name",
-                                "auth_type",
-                                "status",
-                                "created_at",
-                                "updated_at"
-                              ]
-                            },
-                            "expires_at": {
-                              "type": "string"
-                            },
-                            "session_id": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "identity",
-                            "member",
-                            "expires_at",
-                            "session_id"
-                          ]
-                        }
-                      ]
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "登录参数无效",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemberAuthError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "用户名或密码错误，或登录已失效",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemberAuthError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "企业账号需要完成首次登录或由管理员绑定",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemberAuthError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "登录尝试过于频繁",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemberAuthError"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "暂时无法验证企业登录",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemberAuthError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/kit/auth/activity": {
-      "post": {
-        "tags": [
-          "kit"
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "enum": [
-                "cookie"
-              ]
-            },
-            "required": false,
+            "required": true,
             "name": "x-kit-session",
             "in": "header"
           },
@@ -50777,13 +50373,31 @@
               "type": "string"
             },
             "required": false,
-            "name": "x-kit-session-id",
+            "name": "x-kit-auth-source",
             "in": "header"
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "link_session_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
-            "description": "报告当前成员的活动，返回服务端确认的会话到期时间",
+            "description": "通过 HttpOnly Cookie 签发 Kit 成员会话，响应体只返回公开会话信息",
             "content": {
               "application/json": {
                 "schema": {
@@ -50792,6 +50406,13 @@
                     "data": {
                       "type": "object",
                       "properties": {
+                        "login_method": {
+                          "type": "string",
+                          "enum": [
+                            "password",
+                            "oidc"
+                          ]
+                        },
                         "identity": {
                           "type": "object",
                           "properties": {
@@ -51014,17 +50635,35 @@
                             "email": {
                               "type": "string"
                             },
-                            "auth_type": {
-                              "type": "string",
-                              "enum": [
-                                "local",
-                                "oidc"
-                              ]
+                            "has_password": {
+                              "type": "boolean"
+                            },
+                            "oidc_bound": {
+                              "type": "boolean"
+                            },
+                            "oidc_sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label"
+                                ]
+                              }
                             },
                             "status": {
                               "type": "string",
                               "enum": [
-                                "active"
+                                "active",
+                                "disabled"
                               ]
                             },
                             "created_at": {
@@ -51038,7 +50677,404 @@
                             "member_id",
                             "username",
                             "display_name",
-                            "auth_type",
+                            "status",
+                            "created_at",
+                            "updated_at"
+                          ]
+                        },
+                        "expires_at": {
+                          "type": "string"
+                        },
+                        "session_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "identity",
+                        "member",
+                        "expires_at",
+                        "session_id"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "登录参数无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "用户名或密码错误，或登录已失效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "企业账号需要完成首次登录或由管理员绑定",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "用户名或企业身份已被占用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "登录尝试过于频繁",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "暂时无法验证企业登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/kit/auth/activity": {
+      "post": {
+        "tags": [
+          "kit"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "cookie"
+              ]
+            },
+            "required": true,
+            "name": "x-kit-session",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-session-id",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "报告当前成员的活动，返回服务端确认的会话到期时间",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "login_method": {
+                          "type": "string",
+                          "enum": [
+                            "password",
+                            "oidc"
+                          ]
+                        },
+                        "identity": {
+                          "type": "object",
+                          "properties": {
+                            "subjectId": {
+                              "type": "string"
+                            },
+                            "displayName": {
+                              "type": "string"
+                            },
+                            "tier": {
+                              "type": "string"
+                            },
+                            "metadata": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "nullable": true
+                              }
+                            }
+                          },
+                          "required": [
+                            "subjectId"
+                          ]
+                        },
+                        "member": {
+                          "type": "object",
+                          "properties": {
+                            "usage_summary": {
+                              "type": "object",
+                              "properties": {
+                                "session_count": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "deleted_session_count": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "metrics": {
+                                  "type": "object",
+                                  "properties": {
+                                    "input_tokens": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "output_tokens": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "cache_read_input_tokens": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "cache_creation_input_tokens": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "active_seconds": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "duration_seconds": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "input_tokens",
+                                    "output_tokens",
+                                    "cache_read_input_tokens",
+                                    "cache_creation_input_tokens",
+                                    "active_seconds",
+                                    "duration_seconds"
+                                  ]
+                                },
+                                "agents": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "slug": {
+                                        "type": "string"
+                                      },
+                                      "catalog_entry_id": {
+                                        "type": "string",
+                                        "nullable": true
+                                      },
+                                      "display_name": {
+                                        "type": "string",
+                                        "nullable": true
+                                      },
+                                      "deleted": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "slug",
+                                      "display_name"
+                                    ]
+                                  }
+                                },
+                                "refreshed_at": {
+                                  "type": "string"
+                                },
+                                "refresh_status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "idle",
+                                    "refreshing",
+                                    "partial",
+                                    "failed"
+                                  ]
+                                },
+                                "completed_sessions": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "session_count",
+                                "deleted_session_count",
+                                "metrics",
+                                "agents",
+                                "refresh_status",
+                                "completed_sessions"
+                              ]
+                            },
+                            "member_id": {
+                              "type": "string"
+                            },
+                            "username": {
+                              "type": "string"
+                            },
+                            "display_name": {
+                              "type": "string"
+                            },
+                            "email": {
+                              "type": "string"
+                            },
+                            "has_password": {
+                              "type": "boolean"
+                            },
+                            "oidc_bound": {
+                              "type": "boolean"
+                            },
+                            "oidc_sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label"
+                                ]
+                              }
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "active",
+                                "disabled"
+                              ]
+                            },
+                            "created_at": {
+                              "type": "string"
+                            },
+                            "updated_at": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "member_id",
+                            "username",
+                            "display_name",
                             "status",
                             "created_at",
                             "updated_at"
@@ -51131,6 +51167,14 @@
             },
             "required": true,
             "name": "x-kit-session",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-auth-source",
             "in": "header"
           }
         ],
@@ -51257,6 +51301,14 @@
             "required": true,
             "name": "x-kit-session",
             "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-auth-source",
+            "in": "header"
           }
         ],
         "requestBody": {
@@ -51270,6 +51322,11 @@
                     "type": "string",
                     "maxLength": 2048,
                     "format": "uri"
+                  },
+                  "link_session_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
                   },
                   "state": {
                     "type": "string",
@@ -51314,6 +51371,13 @@
                             "session": {
                               "type": "object",
                               "properties": {
+                                "login_method": {
+                                  "type": "string",
+                                  "enum": [
+                                    "password",
+                                    "oidc"
+                                  ]
+                                },
                                 "identity": {
                                   "type": "object",
                                   "properties": {
@@ -51536,17 +51600,35 @@
                                     "email": {
                                       "type": "string"
                                     },
-                                    "auth_type": {
-                                      "type": "string",
-                                      "enum": [
-                                        "local",
-                                        "oidc"
-                                      ]
+                                    "has_password": {
+                                      "type": "boolean"
+                                    },
+                                    "oidc_bound": {
+                                      "type": "boolean"
+                                    },
+                                    "oidc_sources": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "id": {
+                                            "type": "string"
+                                          },
+                                          "label": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "id",
+                                          "label"
+                                        ]
+                                      }
                                     },
                                     "status": {
                                       "type": "string",
                                       "enum": [
-                                        "active"
+                                        "active",
+                                        "disabled"
                                       ]
                                     },
                                     "created_at": {
@@ -51560,7 +51642,6 @@
                                     "member_id",
                                     "username",
                                     "display_name",
-                                    "auth_type",
                                     "status",
                                     "created_at",
                                     "updated_at"
@@ -51593,6 +51674,27 @@
                               "type": "string",
                               "enum": [
                                 "onboarding"
+                              ]
+                            },
+                            "profile": {
+                              "type": "object",
+                              "properties": {
+                                "subject": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "preferred_username": {
+                                  "type": "string"
+                                },
+                                "display_name": {
+                                  "type": "string"
+                                },
+                                "email": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "subject"
                               ]
                             },
                             "expires_at": {
@@ -51645,6 +51747,16 @@
               }
             }
           },
+          "409": {
+            "description": "用户名或企业身份已被占用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
           "429": {
             "description": "登录尝试过于频繁",
             "content": {
@@ -51683,6 +51795,14 @@
             },
             "required": true,
             "name": "x-kit-session",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-auth-source",
             "in": "header"
           }
         ],
@@ -53531,6 +53651,14 @@
             "required": true,
             "name": "x-kit-session",
             "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-auth-source",
+            "in": "header"
           }
         ],
         "requestBody": {
@@ -53783,6 +53911,14 @@
             "required": true,
             "name": "x-kit-session",
             "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-auth-source",
+            "in": "header"
           }
         ],
         "requestBody": {
@@ -53836,6 +53972,16 @@
                           ]
                         },
                         "subject": {
+                          "type": "string"
+                        },
+                        "login_method": {
+                          "type": "string",
+                          "enum": [
+                            "password",
+                            "oidc"
+                          ]
+                        },
+                        "member_id": {
                           "type": "string"
                         },
                         "session_id": {
@@ -54057,6 +54203,14 @@
             },
             "required": true,
             "name": "x-kit-session",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-auth-source",
             "in": "header"
           }
         ],
@@ -54346,6 +54500,10 @@
                   "keycloak_sub": {
                     "type": "string",
                     "pattern": "^[!-~]{1,255}$"
+                  },
+                  "admin_id": {
+                    "type": "string",
+                    "pattern": "^member_[a-f0-9-]{36}$"
                   }
                 },
                 "required": [
@@ -54701,6 +54859,10 @@
                     "type": "string",
                     "pattern": "^[!-~]{1,255}$"
                   },
+                  "admin_id": {
+                    "type": "string",
+                    "pattern": "^member_[a-f0-9-]{36}$"
+                  },
                   "plan_id": {
                     "type": "string",
                     "pattern": "^[0-9a-f]{64}-[0-9a-f]{32}$"
@@ -55018,6 +55180,16 @@
                           ]
                         },
                         "subject": {
+                          "type": "string"
+                        },
+                        "login_method": {
+                          "type": "string",
+                          "enum": [
+                            "password",
+                            "oidc"
+                          ]
+                        },
+                        "member_id": {
                           "type": "string"
                         },
                         "session_id": {
@@ -56142,6 +56314,1131 @@
           },
           "502": {
             "$ref": "#/components/responses/KeycloakAdminAuthorizationUnavailable"
+          }
+        }
+      }
+    },
+    "/api/admin/auth/login": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "cookie"
+              ]
+            },
+            "required": true,
+            "name": "x-kit-session",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "username": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  }
+                },
+                "required": [
+                  "username",
+                  "password"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "登录后写入管理端 Cookie",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "admin"
+                          ]
+                        },
+                        "subject": {
+                          "type": "string"
+                        },
+                        "login_method": {
+                          "type": "string",
+                          "enum": [
+                            "password",
+                            "oidc"
+                          ]
+                        },
+                        "member_id": {
+                          "type": "string"
+                        },
+                        "session_id": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "expires_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "role",
+                        "subject",
+                        "session_id",
+                        "expires_at"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "管理端未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "管理端企业登录未启用、来源不可信或账号缺少管理员 Group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        },
+                        "details": {
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "retryable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "登录请求过于频繁",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        },
+                        "details": {
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "retryable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "暂时无法完成 Keycloak 登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        },
+                        "details": {
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "retryable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/auth/oidc/exchange": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "cookie"
+              ]
+            },
+            "required": true,
+            "name": "x-kit-session",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-kit-auth-source",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "authorization",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "登录后写入管理端 Cookie",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "admin"
+                          ]
+                        },
+                        "subject": {
+                          "type": "string"
+                        },
+                        "login_method": {
+                          "type": "string",
+                          "enum": [
+                            "password",
+                            "oidc"
+                          ]
+                        },
+                        "member_id": {
+                          "type": "string"
+                        },
+                        "session_id": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "expires_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "role",
+                        "subject",
+                        "session_id",
+                        "expires_at"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "管理端未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "管理端企业登录未启用、来源不可信或账号缺少管理员 Group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        },
+                        "details": {
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "retryable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "登录请求过于频繁",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        },
+                        "details": {
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "retryable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "暂时无法完成 Keycloak 登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        },
+                        "details": {
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "retryable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/kit/auth/password": {
+      "post": {
+        "tags": [
+          "kit"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "cookie"
+              ]
+            },
+            "required": true,
+            "name": "x-kit-session",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "x-kit-session-id",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "set"
+                        ]
+                      },
+                      "username": {
+                        "type": "string",
+                        "minLength": 3,
+                        "maxLength": 32,
+                        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+                      },
+                      "password": {
+                        "type": "string",
+                        "minLength": 8,
+                        "maxLength": 32,
+                        "pattern": "^[!-~]+$",
+                        "description": "8–32 位非空格 ASCII 字符，须包含大小写字母、数字和特殊字符；不能包含用户名（不区分大小写）"
+                      },
+                      "confirm_password": {
+                        "type": "string",
+                        "maxLength": 32
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "username",
+                      "password",
+                      "confirm_password"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "change"
+                        ]
+                      },
+                      "current_password": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "password": {
+                        "type": "string",
+                        "minLength": 8,
+                        "maxLength": 32,
+                        "pattern": "^[!-~]+$",
+                        "description": "8–32 位非空格 ASCII 字符，须包含大小写字母、数字和特殊字符；不能包含用户名（不区分大小写）"
+                      },
+                      "confirm_password": {
+                        "type": "string",
+                        "maxLength": 32
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "current_password",
+                      "password",
+                      "confirm_password"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "更新密码并换发当前员工会话",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "login_method": {
+                          "type": "string",
+                          "enum": [
+                            "password",
+                            "oidc"
+                          ]
+                        },
+                        "identity": {
+                          "type": "object",
+                          "properties": {
+                            "subjectId": {
+                              "type": "string"
+                            },
+                            "displayName": {
+                              "type": "string"
+                            },
+                            "tier": {
+                              "type": "string"
+                            },
+                            "metadata": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "nullable": true
+                              }
+                            }
+                          },
+                          "required": [
+                            "subjectId"
+                          ]
+                        },
+                        "member": {
+                          "type": "object",
+                          "properties": {
+                            "usage_summary": {
+                              "type": "object",
+                              "properties": {
+                                "session_count": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "deleted_session_count": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "metrics": {
+                                  "type": "object",
+                                  "properties": {
+                                    "input_tokens": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "output_tokens": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "cache_read_input_tokens": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "cache_creation_input_tokens": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "active_seconds": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    },
+                                    "duration_seconds": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "type": "number",
+                                          "nullable": true,
+                                          "minimum": 0
+                                        },
+                                        "covered_sessions": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "covered_sessions"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "input_tokens",
+                                    "output_tokens",
+                                    "cache_read_input_tokens",
+                                    "cache_creation_input_tokens",
+                                    "active_seconds",
+                                    "duration_seconds"
+                                  ]
+                                },
+                                "agents": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "slug": {
+                                        "type": "string"
+                                      },
+                                      "catalog_entry_id": {
+                                        "type": "string",
+                                        "nullable": true
+                                      },
+                                      "display_name": {
+                                        "type": "string",
+                                        "nullable": true
+                                      },
+                                      "deleted": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "slug",
+                                      "display_name"
+                                    ]
+                                  }
+                                },
+                                "refreshed_at": {
+                                  "type": "string"
+                                },
+                                "refresh_status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "idle",
+                                    "refreshing",
+                                    "partial",
+                                    "failed"
+                                  ]
+                                },
+                                "completed_sessions": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "session_count",
+                                "deleted_session_count",
+                                "metrics",
+                                "agents",
+                                "refresh_status",
+                                "completed_sessions"
+                              ]
+                            },
+                            "member_id": {
+                              "type": "string"
+                            },
+                            "username": {
+                              "type": "string"
+                            },
+                            "display_name": {
+                              "type": "string"
+                            },
+                            "email": {
+                              "type": "string"
+                            },
+                            "has_password": {
+                              "type": "boolean"
+                            },
+                            "oidc_bound": {
+                              "type": "boolean"
+                            },
+                            "oidc_sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label"
+                                ]
+                              }
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "active",
+                                "disabled"
+                              ]
+                            },
+                            "created_at": {
+                              "type": "string"
+                            },
+                            "updated_at": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "member_id",
+                            "username",
+                            "display_name",
+                            "status",
+                            "created_at",
+                            "updated_at"
+                          ]
+                        },
+                        "expires_at": {
+                          "type": "string"
+                        },
+                        "session_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "identity",
+                        "member",
+                        "expires_at",
+                        "session_id"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "登录参数无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "用户名或密码错误，或登录已失效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "企业账号需要完成首次登录或由管理员绑定",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "用户名或企业身份已被占用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "登录尝试过于频繁",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "暂时无法验证企业登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/kit/auth/register": {
+      "post": {
+        "tags": [
+          "kit"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "cookie"
+              ]
+            },
+            "required": true,
+            "name": "x-kit-session",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "username": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 32,
+                    "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 32,
+                    "pattern": "^[!-~]+$",
+                    "description": "8–32 位非空格 ASCII 字符，须包含大小写字母、数字和特殊字符；不能包含用户名（不区分大小写）"
+                  },
+                  "confirm_password": {
+                    "type": "string",
+                    "maxLength": 32
+                  }
+                },
+                "required": [
+                  "username",
+                  "password",
+                  "confirm_password"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "已创建本地员工，须另行登录"
+          },
+          "400": {
+            "description": "注册参数无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "员工注册未开放或请求来源不可信",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "用户名已被占用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "登录尝试过于频繁",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberAuthError"
+                }
+              }
+            }
           }
         }
       }

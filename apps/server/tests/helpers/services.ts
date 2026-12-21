@@ -19,6 +19,7 @@ import { TemplateUsageService } from "../../src/service/admin/template-usage.ts"
 import { AdminSessionService } from "../../src/service/shared/admin-session.ts";
 import { AgentAccessService } from "../../src/service/shared/agent-access.ts";
 import { AuditService } from "../../src/service/shared/audit.ts";
+import { AuthSourceRegistry } from "../../src/service/shared/auth-sources.ts";
 import { BrandingService } from "../../src/service/shared/branding.ts";
 import { CatalogService } from "../../src/service/shared/catalog.ts";
 import { CatalogResourceService } from "../../src/service/shared/catalog-resources.ts";
@@ -91,8 +92,9 @@ export function createKitServices(
 	const access = new AgentAccessService(database, config);
 	const catalog = new CatalogService(database, access);
 	const memberDirectory = new MemberDirectoryService(database);
-	const memberAuth = new MemberAuthService(memberDirectory, database, audit);
-	const oidcAuthService = new OidcAuthService(config, database, memberDirectory, audit, memberAuth);
+	const sources = new AuthSourceRegistry(config, memberDirectory);
+	const memberAuth = new MemberAuthService(memberDirectory, database, audit, config, sources);
+	const oidcAuthService = new OidcAuthService(config, database, memberDirectory, audit, memberAuth, sources);
 	const sessionIndex = new SessionIndexService(database, access);
 	const operations = new OperationService(database);
 	const templateCatalog = new TemplateCatalogService(database);

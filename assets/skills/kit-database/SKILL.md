@@ -56,8 +56,7 @@ MySQL 和 PostgreSQL 示例的用户名、密码、地址、端口和库名均�
 
 1. 确认目标库。启动会在空库初始化表结构，在已有库按各自的 `_kit_migrations` 记录补齐待执行迁移。
    切换后端后，服务使用目标库自己的数据。需要搬迁已有记录时，单独确认源库、目标库和迁移方式。
-2. 从仓库根目录运行 `pnpm start:dev server`。首次运行先执行 `pnpm install`。已有配置的开发启动
-   也可用 `pnpm dev server`。生产服务端用 `pnpm start`，读取 `.env.production`。
+2. 从仓库根目录运行 `pnpm start:dev server`。首次运行先执行 `pnpm install`。生产服务端用 `pnpm start`，读取 `.env.production`。
    启动时沿用用户当前选择的 Provider 模式。
 3. 从启动日志确认 `db=sqlite`、`db=mysql` 或 `db=postgres`，并使用实际监听端口检查
    健康接口。默认端口的检查命令如下。

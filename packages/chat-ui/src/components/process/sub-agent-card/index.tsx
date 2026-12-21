@@ -202,7 +202,8 @@ function CardBody({
 	strings: SubAgentCardStrings;
 }) {
 	return (
-		<div className="mt-0.5 mb-1 ml-5 max-h-[var(--kit-sub-agent-body-height)] min-w-0 overflow-y-auto pl-3">
+		// 步骤与状态行间 8px，与执行组时间线同节奏（思考卡与工具行裸叠会贴死）。
+		<div className="mt-0.5 mb-1 ml-5 max-h-[var(--kit-sub-agent-body-height)] min-w-0 space-y-2 overflow-y-auto pl-3">
 			{thread.task ? (
 				<p className="px-2 py-1.5 text-[length:var(--kit-text-label)] leading-[var(--kit-leading-body)] whitespace-pre-wrap [overflow-wrap:anywhere]">
 					<span className="text-[var(--kit-fg-muted)]">{strings.mainTaskPrefix}</span>
@@ -265,7 +266,7 @@ export function SubAgentCard({
 				void multiAgent.loadThreadEvents(threadId);
 			}}
 			aria-label={format(strings.aria, { name: thread.name })}
-			className="kit-collapse group/sub my-1 min-w-0 text-[length:var(--kit-text-label)] animate-[var(--kit-animate-in)]"
+			className="kit-collapse group/sub min-w-0 text-[length:var(--kit-text-label)] animate-[var(--kit-animate-in)]"
 		>
 			<summary className="flex min-w-0 cursor-pointer list-none items-center gap-5 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-[var(--kit-fg-muted)] transition-colors select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
 				<svg

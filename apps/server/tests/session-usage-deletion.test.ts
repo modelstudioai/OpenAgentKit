@@ -14,6 +14,7 @@ import { openDatabase } from "../src/store/db.ts";
 import { createMemorySessionMessageStore } from "../src/store/session-messages.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
 import { testConfig } from "./helpers/config.ts";
+import { loginHeaders, readLogin, testHeaders } from "./helpers/cookie.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
 
@@ -46,7 +47,7 @@ async function setup(messages?: ReturnType<typeof createMemorySessionMessageStor
 	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: directory,
-		ADMIN_TOKEN: "test-admin",
+		FIXTURE_MACHINE: "test-admin",
 		KIT_MONGODB_URL: "off",
 	});
 	const services = createKitServices(config, db, { messages });
@@ -54,7 +55,6 @@ async function setup(messages?: ReturnType<typeof createMemorySessionMessageStor
 		{
 			username: "owner",
 			display_name: "Owner",
-			auth_type: "local",
 			password_mode: "custom",
 			password: "Usage!Delete2026",
 		},
@@ -638,11 +638,10 @@ describe("成员会话删除前用量快照", () => {
 		const app = createApp(t.services);
 		const login = await app.request("/api/kit/auth/login", {
 			method: "POST",
-			headers: { "content-type": "application/json" },
+			headers: { ...loginHeaders, "content-type": "application/json" },
 			body: JSON.stringify({ username: "owner", password: "Usage!Delete2026" }),
 		});
-		const token = ((await login.json()) as { data: { access_token: string } }).data.access_token;
-		const headers = { "content-type": "application/json", authorization: `Bearer ${token}` };
+		const headers = { "content-type": "application/json", ...testHeaders((await readLogin(login)).credential) };
 		const interrupt = vi.spyOn(t.services.gateway, "interrupt");
 		const remove = vi.spyOn(t.services.gateway, "deleteSession");
 		const archive = vi.spyOn(t.services.gateway, "archiveSession");

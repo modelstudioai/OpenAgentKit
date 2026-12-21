@@ -1,6 +1,6 @@
 import type { MessagePart } from "@openagentkit/sdk/messages";
 import { computed, defineComponent, h, onScopeDispose, ref, watch } from "vue";
-import { format, resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
+import { resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { ReasoningBlock } from "../reasoning-block/index.ts";
 import { ProcessDots } from "../step/index.ts";
 import { ToolCallCard } from "../tool-call-card/index.ts";
@@ -92,57 +92,46 @@ export const ExecutionGroup = defineComponent({
 						"summary",
 						{
 							class:
-								"flex min-w-0 cursor-pointer list-none items-center gap-2.5 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-[var(--kit-fg-muted)] transition-colors select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden",
+								"flex min-w-0 cursor-pointer list-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-[var(--kit-fg-muted)] transition-colors select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden",
 						},
 						[
 							h(
 								"span",
 								{
-									"aria-hidden": "true",
-									class: `grid size-6 shrink-0 place-items-center rounded-[var(--kit-radius-icon-sm)] transition-colors ${
-										running.value
-											? "bg-[var(--kit-accent)]/10 text-[var(--kit-accent)]"
-											: failed.value
-												? "bg-[var(--kit-danger)]/10 text-[var(--kit-danger)]"
-												: "bg-[var(--kit-bg-subtle)] text-[var(--kit-fg-muted)]"
-									}`,
+									class:
+										"inline-flex shrink-0 items-center gap-1 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] text-[var(--kit-fg-muted)]",
 								},
 								[
-									h(
-										"svg",
-										{
-											viewBox: "0 0 24 24",
-											fill: "none",
-											stroke: "currentColor",
-											"stroke-width": "1.5",
-											"aria-hidden": "true",
-											class: "size-4 transition-transform group-open/exec:rotate-90",
-										},
-										[h("path", { "stroke-linecap": "round", "stroke-linejoin": "round", d: "m9 6 6 6-6 6" })],
-									),
+									running.value ? h("span", { class: "kit-shimmer-text" }, label) : label,
+									running.value ? h(ProcessDots) : null,
 								],
 							),
-							h("span", { class: "inline-flex shrink-0 items-center gap-1 text-[var(--kit-fg)]" }, [
-								running.value ? h("span", { class: "kit-shimmer-text" }, label) : label,
-								running.value ? h(ProcessDots) : null,
-							]),
 							elapsed.value
 								? h(
 										"span",
 										{
-											class: `shrink-0 font-mono text-[length:var(--kit-text-caption)] tabular-nums ${running.value ? "kit-shimmer-text" : "text-[var(--kit-fg-muted)]"}`,
+											class: `shrink-0 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] tabular-nums ${running.value ? "kit-shimmer-text" : ""}`,
 										},
-										`· ${elapsed.value}`,
+										elapsed.value,
 									)
 								: null,
 							h(
-								"span",
-								{ class: "ml-auto shrink-0 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]" },
-								format(strings.value.steps, { count: props.parts.length }),
+								"svg",
+								{
+									viewBox: "0 0 24 24",
+									fill: "none",
+									stroke: "currentColor",
+									"stroke-width": "1.5",
+									"aria-hidden": "true",
+									class: "size-4 shrink-0 transition-transform group-open/exec:rotate-90",
+								},
+								[h("path", { "stroke-linecap": "round", "stroke-linejoin": "round", d: "m9 6 6 6-6 6" })],
 							),
 						],
 					),
-					h("div", { class: "my-1 ml-5 border-l border-[var(--kit-border)] pl-3" }, [
+					// 竖线占 32px 槽位贴槽右缘（设计稿 312:14842 rail），步骤行再缩进 8px 起排；
+					// 步骤间 8px，为消息块 16px 节奏的次级一档（思考卡与工具行裸叠会贴死）。
+					h("div", { class: "my-1 ml-8 space-y-2 border-l border-[var(--kit-border)] pl-2" }, [
 						...props.parts.map((part, index) =>
 							part.type === "reasoning"
 								? h(ReasoningBlock, {

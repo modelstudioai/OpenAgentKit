@@ -13,6 +13,7 @@ export type ConsolePage = (typeof PAGES)[number];
 /** 只保存可重读的定位信息；草稿、凭据与确认令牌不进入 URL/history.state。 */
 export interface ConsoleRoute {
 	page: ConsolePage;
+	root?: boolean;
 	id?: string;
 	tab?: "debug" | "information" | "usage";
 	version?: number;
@@ -99,7 +100,11 @@ function readRouteQuery(route: ConsoleRoute, params: URLSearchParams): ConsoleRo
 
 export function parseConsoleRoute(location: Pick<Location, "pathname" | "search">): ConsoleRoute {
 	try {
-		return readRouteQuery(matchPath(location.pathname.replace(/\/+$/, "")), new URLSearchParams(location.search));
+		const params = new URLSearchParams(location.search);
+		if (location.pathname === "/" && !ROUTE_KEYS.some((key) => params.has(key))) {
+			return { page: "template-list", root: true };
+		}
+		return readRouteQuery(matchPath(location.pathname.replace(/\/+$/, "")), params);
 	} catch {
 		return { page: "template-list" };
 	}
@@ -111,6 +116,8 @@ function detailPath(prefix: string, id: string | undefined, suffix = "") {
 
 function routePath(route: ConsoleRoute): string {
 	switch (route.page) {
+		case "template-list":
+			return route.root ? "/" : PATHS["template-list"];
 		case "template-detail":
 			return detailPath(
 				"/templates",

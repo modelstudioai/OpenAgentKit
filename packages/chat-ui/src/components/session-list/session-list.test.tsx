@@ -36,19 +36,22 @@ describe("会话列表", () => {
 		expect(filterSessions(sessions, "  ")).toBe(sessions);
 	});
 
-	it("行内状态：每行按索引状态出线形图标（running 旋转环/审批警示三角/失败叉），activeStatus 只覆盖打开行，归档显示小字", () => {
+	it("行内状态：每行按索引状态出设计稿三式标记（running loader 弧线/审批与异常实色徽标），activeStatus 只覆盖打开行，归档显示小字", () => {
 		const row = (status: string) =>
 			renderToStaticMarkup(
 				<SessionList sessions={[{ ...session("s1"), status }]} activeId={null} onSelect={() => {}} />,
 			);
 		expect(row("running")).toContain('aria-label="生成中"');
 		expect(row("running")).toContain("animate-spin");
-		expect(row("requires_action")).toContain('aria-label="等待审批"');
-		expect(row("requires_action")).toContain('stroke="currentColor"');
-		// 着色用语义 token 本体色（-fg 是深色底文字对比变体，形状标记读不出「黄」）。
+		expect(row("running")).toContain("M12 2a10 10 0 1 0 10 10");
+		// 运行中的蓝取 --kit-focus（百炼蓝只保留给聚焦/热力类高亮）。
+		expect(row("running")).toContain("--kit-focus");
+		expect(row("requires_action")).toContain('aria-label="等待"');
+		// 徽标用语义 token 本体色做实色底、统一反白字（badge-fg）。
 		expect(row("requires_action")).toContain("--kit-warning");
+		expect(row("requires_action")).toContain("--kit-badge-fg");
 		expect(row("requires_action")).not.toContain("rounded-full");
-		expect(row("failed")).toContain('aria-label="执行失败"');
+		expect(row("failed")).toContain('aria-label="错误"');
 		expect(row("failed")).toContain("--kit-danger");
 		expect(row("archived")).toContain("已归档");
 		// idle 与移除态不出点：不是回合中的瞬时状态。
@@ -71,7 +74,7 @@ describe("会话列表", () => {
 			/>,
 		);
 		expect(override).toContain("生成中");
-		expect(override).not.toContain("执行失败");
+		expect(override).not.toContain("错误");
 		// 非打开行不吃 activeStatus：同一数据换 activeId 后回退到索引状态。
 		const other = renderToStaticMarkup(
 			<SessionList
@@ -81,17 +84,18 @@ describe("会话列表", () => {
 				onSelect={() => {}}
 			/>,
 		);
-		expect(other).toContain("等待审批");
+		expect(other).toContain("等待");
 		expect(other).not.toContain("生成中");
 	});
 
-	it("activeStatus=completed 点亮「已完成」对勾（中性色）并盖住滞留的索引状态；只作用于打开行", () => {
+	it("activeStatus=completed 点亮「已完成」圆点（success + 白描边）并盖住滞留的索引状态；只作用于打开行", () => {
 		const done = renderToStaticMarkup(
 			<SessionList sessions={[session("s1", "报告")]} activeId="s1" activeStatus="completed" onSelect={() => {}} />,
 		);
 		expect(done).toContain('aria-label="已完成"');
-		expect(done).toContain("M20 6 9 17l-5-5");
-		// 完成是中性提示，不引语义色。
+		// 设计稿 BadgeDot：success 圆点外一圈白描边（ring 走 surface）。
+		expect(done).toContain("--kit-success");
+		expect(done).toContain("ring-[var(--kit-surface)]");
 		expect(done).not.toContain("--kit-warning");
 		expect(done).not.toContain("--kit-danger");
 		// 回合刚收敛、列表还没重取的瞬间，滞留 running 的索引状态被完成标记盖住。

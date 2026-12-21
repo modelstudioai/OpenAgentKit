@@ -2,7 +2,13 @@ import { PROTOCOL_VERSION, type TemplateView } from "@openagentkit/sdk/protocol"
 import type { APIRequestContext, Page } from "@playwright/test";
 import { selectConsoleOption, selectedConsoleOption } from "./console-select-helpers.ts";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation, openTemplateActions, templateMoreButton } from "./helpers.ts";
+import {
+	ADMIN_TOKEN,
+	openConsoleNavigation,
+	openTemplateActions,
+	submitConsoleLogin,
+	templateMoreButton,
+} from "./helpers.ts";
 
 const apiBase = process.env.KIT_E2E_API_URL ?? "http://localhost:8787";
 const templatesUrl = `${apiBase}/api/admin/templates`;
@@ -49,8 +55,7 @@ async function openList(page: Page, search: string) {
 	const url = new URL(process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174/");
 	url.searchParams.set("api", apiBase);
 	await page.goto(url.href);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, ADMIN_TOKEN);
 	await openConsoleNavigation(page);
 	await page.getByTestId("template-list-tab").click();
 	await searchTemplates(page, search);
@@ -181,8 +186,7 @@ test("模版自动搜索：停止输入后查询，中文组词不请求，清�
 	const url = new URL(process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174/");
 	url.searchParams.set("api", fixtureBase);
 	await page.goto(url.href);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, ADMIN_TOKEN);
 	await openConsoleNavigation(page);
 	await page.getByTestId("template-list-tab").click();
 	const search = list(page).getByRole("searchbox", { name: "搜索模版", exact: true });

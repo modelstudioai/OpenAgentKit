@@ -3,22 +3,35 @@ import { useMemberAuth } from "@openagentkit/sdk/auth/hooks";
 import type { MemberView } from "@openagentkit/sdk/protocol";
 import type { ChatProvider } from "@openagentkit/sdk/providers";
 import { KitProvider } from "@openagentkit/sdk/providers/kit/react";
-import { EmptyState, ErrorState } from "@openagentpack/kit-chat-ui";
-import { type ReactNode, useState } from "react";
+import { ErrorState } from "@openagentpack/kit-chat-ui";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { resolveServerErrorMessage } from "../../i18n/server-error.ts";
+import { InvalidMemberCredentials } from "../../lib/backend.ts";
+import { createLoginActions } from "./browser-session.ts";
+import { accountLinks, finishLogin, linkEnterpriseAccount } from "./desktop-session.ts";
+import { DesktopWorkspace, type Workspace } from "./desktop-workspace.tsx";
 import { MemberLoginForm } from "./member-login-form.tsx";
 import { OidcOnboardingDialog } from "./oidc-onboarding-dialog.tsx";
 
 export interface MemberAccountProps {
 	member: MemberView | null;
 	onLogout: () => Promise<void>;
-	/** 账号菜单底部附加控件（如语言切换），由宿主布局注入。 */
-	languageControl?: ReactNode;
+	onSecurity?: () => void;
 }
 
 export interface MemberExperienceProps extends MemberAccountProps {
 	chatProvider: ChatProvider;
+}
+
+function securityCapabilities(controller: MemberAuthController, member: MemberView | null) {
+	const { enabled: link, sources: linkSources } = accountLinks(controller);
+	const available =
+		member &&
+		controller.passwordLogin &&
+		(member.has_password || (member.has_password === false && member.oidc_bound)) &&
+		(controller.updatePassword || link);
+	return { available, link, linkSources };
 }
 
 /** 身份改变时整棵业务视图重新挂载；旧会话、草稿、附件与用量不进入新身份。 */
@@ -31,28 +44,88 @@ export function MemberAuthGate({
 }) {
 	const { t } = useTranslation("auth");
 	const auth = useMemberAuth(controller);
-	if (auth.status === "checking") {
+	const actions = useMemo(() => createLoginActions(controller), [controller]);
+	const host = typeof window !== "undefined" ? window.kitDesktop : undefined;
+	const error = resolveServerErrorMessage(auth.errorDetail) ?? auth.error;
+	const loginError = auth.errorDetail instanceof InvalidMemberCredentials ? auth.errorDetail : error;
+	const [security, setSecurity] = useState(false);
+	const [dismissed, setDismissed] = useState<string | null>(null);
+	useEffect(() => {
+		if (!error) setDismissed(null);
+		if (auth.status !== "signed-in") setSecurity(false);
+	}, [auth.status, error]);
+	function renderNotice(notice: string | null) {
+		if (auth.status !== "signed-in" || !notice) return null;
 		return (
-			<main className="flex min-h-full min-w-0 items-center justify-center">
-				<EmptyState title={t("restoring")} loading />
-			</main>
+			<div className="fixed inset-x-4 top-4 z-50 mx-auto flex max-w-md items-center gap-2 rounded-[var(--kit-radius)] bg-[var(--kit-surface)] p-3 shadow-[var(--kit-shadow)]">
+				<ErrorState message={notice} />
+				<button type="button" className="min-h-11 shrink-0 px-2" onClick={() => setDismissed(notice)}>
+					{t("onboarding.close")}
+				</button>
+			</div>
 		);
 	}
-	if (auth.client && (auth.status === "signed-in" || auth.status === "anonymous")) {
-		if (!auth.chatProvider) return <ErrorState message={t("missingProvider")} />;
+
+	function renderWorkspace(session: Workspace, onLogout: () => Promise<void>, key?: number) {
+		if (!session.client || !session.chatProvider) return <ErrorState message={t("missingProvider")} />;
+		const member = session.member;
+		const { available, link, linkSources } = securityCapabilities(controller, member);
+		const onSecurity = auth.status === "signed-in" && available ? () => setSecurity(true) : undefined;
+		const notice = error !== dismissed ? error : null;
 		return (
-			<KitProvider key={auth.generation} client={auth.client}>
-				{children({ member: auth.member, onLogout: auth.logout, chatProvider: auth.chatProvider })}
+			<KitProvider key={key} client={session.client}>
+				{children({ member, onLogout, onSecurity, chatProvider: session.chatProvider })}
+				{security && member && onSecurity ? (
+					<OidcOnboardingDialog
+						member={member}
+						pending={auth.pending}
+						error={notice}
+						onComplete={controller.completeOidcOnboarding}
+						onUpdate={controller.updatePassword}
+						linkSources={linkSources}
+						onLink={
+							link
+								? async (sourceId) => {
+										await linkEnterpriseAccount(controller, sourceId);
+									}
+								: undefined
+						}
+						onLogout={async () => {
+							const latest = controller.getSnapshot();
+							setDismissed(resolveServerErrorMessage(latest.errorDetail) ?? latest.error);
+							setSecurity(false);
+						}}
+					/>
+				) : (
+					renderNotice(notice)
+				)}
 			</KitProvider>
 		);
 	}
-	const error = auth.errorDetail ? (resolveServerErrorMessage(auth.errorDetail) ?? auth.error) : auth.error;
+	if (host?.role === "main")
+		return (
+			<DesktopWorkspace controller={controller} auth={auth} actions={actions} host={host} error={loginError}>
+				{renderWorkspace}
+			</DesktopWorkspace>
+		);
+	// 恢复登录期间不渲染任何 landing：刷新时整页留空，由恢复完成后的首个状态直接接管。
+	if (auth.status === "checking") return null;
+	if (host?.role === "login")
+		return (
+			<EnterpriseResult
+				controller={controller}
+				host={host}
+				readyToTransfer={auth.status === "signed-in" || auth.status === "onboarding"}
+				error={error}
+			/>
+		);
+	if (auth.status === "signed-in" || auth.status === "anonymous")
+		return renderWorkspace(auth, actions.logout, auth.generation);
 	if (auth.status === "onboarding") {
 		return (
 			<OidcOnboardingDialog
 				pending={auth.pending}
 				error={error}
-				onRetry={!auth.errorDetail || auth.errorDetail.retryable ? auth.retry : undefined}
 				onComplete={controller.completeOidcOnboarding}
 				onLogout={auth.logout}
 			/>
@@ -61,93 +134,50 @@ export function MemberAuthGate({
 	return (
 		<MemberLoginForm
 			pending={auth.pending}
-			error={error}
-			onLogin={controller.passwordLogin ? auth.login : undefined}
-			onOidcLogin={controller.mode === "oidc" ? controller.loginWithOidc : undefined}
-			onRetry={auth.retry}
+			error={loginError}
+			onRegister={controller.register}
+			onLogin={controller.passwordLogin ? actions.login : undefined}
+			sources={controller.loginSources}
+			onOidcLogin={
+				controller.mode === "oidc"
+					? (id) =>
+							actions.loginWithOidc(
+								id && controller.loginWithSource ? () => controller.loginWithSource!(id) : undefined,
+							)
+					: undefined
+			}
 		/>
 	);
 }
 
-/** 账号区：头像旁常驻展示用户名，hover（桌面）或点击头像（触屏/键盘）展开浮层展示用户名与退出登录。 */
-export function MemberAccount({ member, onLogout, languageControl }: MemberAccountProps) {
+function EnterpriseResult({
+	controller,
+	host,
+	readyToTransfer,
+	error,
+}: {
+	controller: MemberAuthController;
+	host: Extract<NonNullable<Window["kitDesktop"]>, { role: "login" }>;
+	readyToTransfer: boolean;
+	error: string | null;
+}) {
 	const { t } = useTranslation("auth");
-	const [open, setOpen] = useState(false);
+	const [failed, setFailed] = useState(false);
+	useEffect(() => {
+		if (readyToTransfer) void finishLogin(host, controller).catch(() => setFailed(true));
+	}, [readyToTransfer, host, controller]);
 	return (
-		<div className="group relative flex min-h-10 min-w-0 items-center justify-end">
-			<button
-				type="button"
-				aria-label={member ? t("accountAria", { name: member.display_name }) : t("accountInfo")}
-				aria-expanded={open}
-				className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full border border-[var(--kit-border)] bg-[var(--kit-surface)] text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
-				onClick={() => setOpen((value) => !value)}
-			>
-				<svg
-					aria-hidden="true"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					strokeWidth="1.5"
-					className="h-5 w-5"
+		<main className="flex min-h-screen flex-col items-center justify-center gap-4 p-6">
+			<p role="status">{error ?? t(failed || !readyToTransfer ? "desktopFailed" : "restoring")}</p>
+			{(failed || !readyToTransfer) && (
+				<button
+					type="button"
+					className="min-h-11 rounded-[var(--kit-radius-sm)] bg-[var(--kit-accent)] px-5 text-[var(--kit-accent-fg)]"
+					onClick={() => window.close()}
 				>
-					<circle cx="12" cy="8" r="3.5" />
-					<path d="M5 20v-1a7 7 0 0 1 14 0v1" strokeLinecap="round" />
-				</svg>
-			</button>
-			{member ? (
-				<span
-					className="ml-2 min-w-0 max-w-40 truncate whitespace-nowrap text-[length:var(--kit-text-label)] font-medium"
-					title={member.username}
-				>
-					{member.display_name}
-				</span>
-			) : null}
-			{/* 账号区在侧栏页脚左侧：浮层 left-0 从头像向右展开（right-0 会探出侧栏左边界）、
-			 * bottom-full 向上展开（向下开会被视口裁掉）；8px 透明桥接区让鼠标从头像滑入浮层
-			 * 全程保持 hover，不会中途收起。 */}
-			<div
-				className={`absolute left-0 bottom-full z-20 pb-2 transition-[opacity,transform,visibility] duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] ${
-					open
-						? "visible translate-y-0 opacity-100"
-						: "pointer-events-none invisible translate-y-1 opacity-0 group-hover:pointer-events-auto group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:visible group-focus-within:translate-y-0 group-focus-within:opacity-100"
-				}`}
-			>
-				<div className="flex min-w-40 flex-col items-stretch gap-2 rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] p-3 shadow-[var(--kit-shadow)]">
-					<span
-						className="min-w-0 truncate whitespace-nowrap text-[length:var(--kit-text-label)] font-medium"
-						title={member?.username}
-					>
-						{member?.display_name ?? t("defaultUser")}
-					</span>
-					{languageControl ? (
-						<div className="border-t border-[var(--kit-border-subtle)] pt-2">{languageControl}</div>
-					) : null}
-					{member ? (
-						<button
-							type="button"
-							onClick={() => {
-								setOpen(false);
-								void onLogout().catch(() => undefined);
-							}}
-							className="flex items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
-						>
-							<svg
-								aria-hidden="true"
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								strokeWidth="1.5"
-								strokeLinecap="round"
-								strokeLinejoin="round"
-								className="h-4 w-4"
-							>
-								<path d="M10 4H5v16h5M9 12h11m-4-4 4 4-4 4" />
-							</svg>
-							{t("logout")}
-						</button>
-					) : null}
-				</div>
-			</div>
-		</div>
+					{t("desktopReturn")}
+				</button>
+			)}
+		</main>
 	);
 }

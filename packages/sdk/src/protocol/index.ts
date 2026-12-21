@@ -78,11 +78,18 @@ export {
 	MemberLoginResultSchema,
 	type MemberOidcOnboardingRequest,
 	MemberOidcOnboardingRequestSchema,
+	type MemberOidcProfile,
+	MemberOidcProfileSchema,
 	MemberPasswordSchema,
+	type MemberPasswordUpdateRequest,
+	MemberPasswordUpdateRequestSchema,
+	type MemberRegistrationRequest,
+	MemberRegistrationRequestSchema,
 	type MembersPage,
 	MembersPageSchema,
 	type MembersQuery,
 	MembersQuerySchema,
+	MemberUsernameSchema,
 	type MemberView,
 	MemberViewSchema,
 	type MessageFileAssociation,
@@ -91,6 +98,8 @@ export {
 	OidcCompleteRequestSchema,
 	type OidcCompleteView,
 	OidcCompleteViewSchema,
+	type OidcExchangeRequest,
+	OidcExchangeRequestSchema,
 	type OidcStartRequest,
 	OidcStartRequestSchema,
 	type OidcStartView,
@@ -188,9 +197,13 @@ export {
 	type KitRuntimeConfig,
 	KitRuntimeConfigSchema,
 	KitServerAuthConfigSchema,
+	type LoginCapabilities,
+	LoginCapabilitiesSchema,
+	type LoginSource,
 	type OidcClientConfig,
 	PROTOCOL_VERSION,
 	PROTOCOL_VERSION_HEADER,
+	readLoginCapabilities,
 } from "./config.ts";
 export * from "./debug.ts";
 export {
@@ -249,6 +262,7 @@ export {
  */
 export type { paths as OpenApiPaths } from "./generated/openapi-types.ts";
 export * from "./groups.ts";
+export * from "./mcp-directive.ts";
 export {
 	type MemberOidcBinding,
 	MemberOidcBindingInputSchema,

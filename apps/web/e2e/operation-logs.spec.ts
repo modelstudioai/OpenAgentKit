@@ -1,6 +1,6 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN } from "./helpers.ts";
+import { ADMIN_TOKEN, submitConsoleLogin } from "./helpers.ts";
 
 const api = process.env.KIT_E2E_API_URL ?? "http://localhost:8787";
 const origin = process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174";
@@ -10,8 +10,7 @@ async function openLogs(page: Page, token = ADMIN_TOKEN) {
 	const url = new URL("/operations", origin);
 	url.searchParams.set("api", api);
 	await page.goto(url.href);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(token);
-	await page.getByRole("button", { name: /^进\s*入$/ }).click();
+	await submitConsoleLogin(page, token);
 	return page.getByRole("region", { name: "操作日志", exact: true });
 }
 
@@ -81,7 +80,7 @@ test("日志只展示当前管理员的智能体操作，隐藏操作人和刷�
 	).toBe(200);
 	const memberResponse = await request.post(`${api}/api/admin/members`, {
 		headers,
-		data: { username: `log-${Date.now()}`, display_name: `${name}-成员`, auth_type: "local", password_mode: "auto" },
+		data: { username: `log-${Date.now()}`, display_name: `${name}-成员`, password_mode: "auto" },
 	});
 	expect(memberResponse.status()).toBe(201);
 	const { data: memberResult } = await memberResponse.json();

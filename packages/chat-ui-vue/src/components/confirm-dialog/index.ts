@@ -8,6 +8,7 @@ import {
 	AlertDialogTitle,
 } from "reka-ui";
 import { computed, defineComponent, h, onMounted, type PropType, ref } from "vue";
+import { XIcon } from "../icons/index.ts";
 import { resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import confirmDialogStrings, { type ConfirmDialogStrings } from "./strings.ts";
 
@@ -58,7 +59,7 @@ export const ConfirmDialog = defineComponent({
 												AlertDialogContent,
 												{
 													class:
-														"flex max-h-[85vh] w-full max-w-md flex-col rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] p-5 text-[var(--kit-fg)] shadow-[var(--kit-shadow)]",
+														"flex max-h-[85vh] w-full max-w-[480px] flex-col overflow-hidden rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] text-[var(--kit-fg)] shadow-[var(--kit-shadow-modal)]",
 													onEscapeKeyDown: (event: Event) => event.preventDefault(),
 													onKeydown: (event: KeyboardEvent) => {
 														if (event.key !== "Escape") return;
@@ -76,20 +77,37 @@ export const ConfirmDialog = defineComponent({
 													},
 												},
 												() => [
-													h(
-														AlertDialogTitle,
-														{ class: "shrink-0 text-[length:var(--kit-text-heading)] font-semibold" },
-														() => props.title,
-													),
+													// 设计稿 622:28896「归档聊天/确认弹窗」：标题行 12/12/20/12 + 32 圆形关闭钮，
+													// 描述 14/22，footer 16/20/20，按钮 36 高 14 圆角、间距 12。
+													h("div", { class: "flex shrink-0 items-center justify-between gap-8 py-3 pr-3 pl-5" }, [
+														h(
+															AlertDialogTitle,
+															{ class: "text-[length:var(--kit-text-heading)] font-medium leading-6" },
+															() => props.title,
+														),
+														h(AlertDialogCancel, { asChild: true }, () =>
+															h(
+																"button",
+																{
+																	type: "button",
+																	disabled: props.busy,
+																	"aria-label": strings.value.close,
+																	class:
+																		"grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] disabled:pointer-events-none disabled:opacity-50",
+																},
+																() => h(XIcon, { size: 20 }),
+															),
+														),
+													]),
 													h(
 														AlertDialogDescription,
 														{
 															class:
-																"mt-2 min-h-0 overflow-y-auto whitespace-pre-wrap text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)] [overflow-wrap:anywhere]",
+																"min-h-0 overflow-y-auto whitespace-pre-wrap px-5 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] text-[var(--kit-fg-muted)] [overflow-wrap:anywhere]",
 														},
 														() => props.body,
 													),
-													h("div", { class: "mt-4 flex shrink-0 justify-end gap-2" }, [
+													h("div", { class: "flex shrink-0 justify-end gap-3 px-5 pt-4 pb-5" }, [
 														h(AlertDialogCancel, { asChild: true }, () =>
 															h(
 																"button",
@@ -97,7 +115,7 @@ export const ConfirmDialog = defineComponent({
 																	type: "button",
 																	disabled: props.busy,
 																	class:
-																		"rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] px-3 py-1.5 text-[length:var(--kit-text-label)]",
+																		"inline-flex h-9 shrink-0 items-center justify-center rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-5 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] disabled:cursor-not-allowed disabled:opacity-50",
 																},
 																props.cancelLabel ?? strings.value.cancel,
 															),
@@ -109,7 +127,7 @@ export const ConfirmDialog = defineComponent({
 																disabled: props.busy,
 																"aria-busy": props.busy,
 																onClick: () => props.onConfirm(),
-																class: `rounded-[var(--kit-radius-sm)] px-3 py-1.5 text-[length:var(--kit-text-label)] font-semibold ${
+																class: `inline-flex h-9 shrink-0 items-center justify-center rounded-[var(--kit-radius)] px-5 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
 																	props.danger
 																		? "bg-[var(--kit-danger)] text-[var(--kit-danger-fg)]"
 																		: "bg-[var(--kit-accent)] text-[var(--kit-accent-fg)]"

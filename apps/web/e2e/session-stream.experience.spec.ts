@@ -4,7 +4,7 @@ import { seedListedAgent } from "./helpers.ts";
 test("独立历史和实时订阅支持首条发送、停止和重开会话", async ({ page, request }, testInfo) => {
 	const slug = `split-stream-${testInfo.project.name}-${Date.now()}`;
 	await seedListedAgent(request, slug, slug);
-	await page.goto(`/?agent=${slug}`);
+	await page.goto(`/chat/${slug}`);
 	const input = page.getByLabel("消息输入", { exact: true });
 	const composer = page.locator("form").filter({ has: input });
 	const send = composer.getByRole("button", { name: "发送", exact: true });

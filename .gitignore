@@ -30,6 +30,10 @@ coverage/
 # 临时探针、个人计划（见 AGENTS.md「文档与工作记录」）
 .scratch/
 
+# 图标源不入库：生成物自包含数据，缺失源由 gen:icons 从生成物反提（scripts/kit/gen-icons.mjs）
+scripts/kit/icons/*.svg
+scripts/kit/file-icons/*.png
+
 .DS_Store
 .idea/
 *.log

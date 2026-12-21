@@ -1,14 +1,15 @@
 import type { ChatMultiAgent } from "@openagentkit/sdk/chat";
 import type { ChatMessage, MessagePart } from "@openagentkit/sdk/messages";
-import { parseSkillDirective } from "@openagentkit/sdk/protocol";
+import { mcpInputMarkerRanges, parseSkillDirective } from "@openagentkit/sdk/protocol";
 import { computed, defineComponent, h, type PropType, type VNode } from "vue";
 import { Actions, ActionsCopy } from "../actions/index.ts";
+import { ArtifactCard } from "../artifact-card/index.ts";
 import { resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import { Markdown } from "../markdown/index.ts";
 import { ExecutionGroup, isProcessPart, type ProcessPart } from "../process/execution-group/index.ts";
 import { SubAgentCard } from "../process/sub-agent-card/index.ts";
 import { ProcessingIndicator } from "../processing-indicator/index.ts";
-import { SkillGlyph } from "../sender/index.ts";
+import { McpGlyph, SkillGlyph } from "../sender/index.ts";
 import messageStrings, { type MessageStrings } from "./strings.ts";
 
 export { type MessageStrings, messageStrings };
@@ -29,30 +30,60 @@ function copyableText(message: ChatMessage): string {
 		.join("");
 }
 
-/** 用户气泡正文：按已知技能名解析协议 token，在原位穿插还原技能 chip。 */
-function renderUserText(text: string, skills: string[] | undefined): VNode {
-	const segments = skills?.length ? parseSkillDirective(text, skills) : null;
+/** 用户气泡正文分段：技能按协议 token、MCP 按 `@name` 输入标记（无协议 token 形态，ADR-0016），
+ * 依原文位置穿插交错。 */
+type UserTextSegment =
+	| { kind: "text"; value: string }
+	| { kind: "skill"; name: string }
+	| { kind: "mcp"; name: string };
+
+/** 先按位置切出 MCP 输入标记，各间隙文本再按已知技能名解析协议 token；未知名标记与手打的
+ * 未知 `/foo` 都按原文保留，两份名单都缺时返回 null（整段纯文本）。 */
+function parseUserTextSegments(
+	text: string,
+	skills: string[] | undefined,
+	mcpServers: string[] | undefined,
+): UserTextSegment[] | null {
+	const skillNames = skills ?? [];
+	const mcpNames = mcpServers ?? [];
+	if (skillNames.length === 0 && mcpNames.length === 0) return null;
+	const segments: UserTextSegment[] = [];
+	let cursor = 0;
+	for (const marker of mcpInputMarkerRanges(text, mcpNames)) {
+		if (marker.start > cursor) segments.push(...parseSkillDirective(text.slice(cursor, marker.start), skillNames));
+		segments.push({ kind: "mcp", name: marker.name });
+		cursor = marker.end;
+	}
+	if (cursor < text.length) segments.push(...parseSkillDirective(text.slice(cursor), skillNames));
+	return segments;
+}
+
+/** 用户气泡正文：按已知技能名解析协议 token、已知 MCP 名解析 `@name` 输入标记，在原位
+ *  穿插还原对应 chip（ADR-0016）；未知名 token 与手打的未知 `/foo`、`@bar` 按原文显示，
+ *  名单缺失时整段纯文本。键位按内容+出现序，不用数组序。 */
+function renderUserText(text: string, skills: string[] | undefined, mcpServers: string[] | undefined): VNode {
+	const segments = parseUserTextSegments(text, skills, mcpServers);
 	if (!segments || segments.every((segment) => segment.kind === "text")) {
 		return h("div", { class: "whitespace-pre-wrap" }, text);
 	}
 	const counters = new Map<string, number>();
 	const nodes: VNode[] = [];
 	for (const segment of segments) {
-		const base = segment.kind === "skill" ? `skill:${segment.name}` : `text:${segment.value}`;
+		const base = segment.kind === "text" ? `text:${segment.value}` : `${segment.kind}:${segment.name}`;
 		const occurrence = counters.get(base) ?? 0;
 		counters.set(base, occurrence + 1);
 		nodes.push(
-			segment.kind === "skill"
-				? h(
+			segment.kind === "text"
+				? h("span", { key: `${base}#${occurrence}` }, segment.value)
+				: h(
 						"span",
 						{
 							key: `${base}#${occurrence}`,
 							class:
 								"inline-flex items-center gap-1 rounded-[var(--kit-radius-chip)] bg-[var(--kit-skill-chip-bg)] px-2 py-0.5 align-baseline text-[length:var(--kit-text-label)] font-medium text-[var(--kit-skill-chip-fg)]",
 						},
-						[h(SkillGlyph, { className: "size-3.5" }), segment.name],
-					)
-				: h("span", { key: `${base}#${occurrence}` }, segment.value),
+						[h(segment.kind === "skill" ? SkillGlyph : McpGlyph, { className: "size-3.5" }), segment.name],
+					),
 		);
 	}
 	return h("div", { class: "whitespace-pre-wrap" }, nodes);
@@ -90,6 +121,7 @@ function renderPart(
 	part: MessagePart,
 	role: ChatMessage["role"],
 	skills: string[] | undefined,
+	mcpServers: string[] | undefined,
 	strings: MessageStrings,
 	slots: Record<string, ((props: Record<string, unknown>) => VNode[]) | undefined>,
 	multiAgent?: ChatMultiAgent,
@@ -97,7 +129,7 @@ function renderPart(
 	onArtifactDownload?: (fileId: string) => void,
 ): VNode[] {
 	if (part.type === "text")
-		return [role === "user" ? renderUserText(part.text, skills) : h(Markdown, null, () => part.text)];
+		return [role === "user" ? renderUserText(part.text, skills, mcpServers) : h(Markdown, null, () => part.text)];
 	if (part.type === "sub-agent") {
 		const slot = slots["sub-agent"];
 		if (slot) return slot({ part });
@@ -111,13 +143,22 @@ function renderPart(
 			}),
 		];
 	}
-	if (part.type === "attachment" || part.type === "artifact") {
-		const slot = slots[part.type];
+	if (part.type === "artifact") {
+		const slot = slots["artifact"];
 		if (slot) return slot({ part });
-		const label =
-			part.type === "artifact"
-				? (part.artifact.filename ?? part.artifact.file_id)
-				: (part.file.filename ?? part.file.file_id);
+		return [
+			h(ArtifactCard, {
+				filename: part.artifact.filename ?? part.artifact.file_id,
+				contentType: part.artifact.content_type,
+				onOpen: onArtifactOpen ? () => onArtifactOpen(part.artifact.file_id, part.artifact.content_type) : undefined,
+				onDownload: onArtifactDownload ? () => onArtifactDownload(part.artifact.file_id) : undefined,
+			}),
+		];
+	}
+	if (part.type === "attachment") {
+		const slot = slots["attachment"];
+		if (slot) return slot({ part });
+		const label = part.file.filename ?? part.file.file_id;
 		return [
 			h(
 				"div",
@@ -235,6 +276,8 @@ export const Message = defineComponent({
 		variant: { type: String as () => "default" | "workspace", default: "default" },
 		onCopy: { type: Function as PropType<(text: string) => void | Promise<void>>, default: undefined },
 		skills: { type: Array as () => string[], default: undefined },
+		/** 当前正文可识别的 MCP 服务名；用户气泡按 `@name` 输入标记原位穿插还原 MCP chip（ADR-0016）。 */
+		mcpServers: { type: Array as () => string[], default: undefined },
 		strings: { type: Object as () => Partial<MessageStrings>, default: undefined },
 		multiAgent: { type: Object, default: undefined },
 		onArtifactDownload: { type: Function as PropType<(fileId: string) => void>, default: undefined },
@@ -272,6 +315,7 @@ export const Message = defineComponent({
 							item.part,
 							message.role,
 							props.skills,
+							props.mcpServers,
 							strings.value,
 							slots as never,
 							props.multiAgent as ChatMultiAgent | undefined,

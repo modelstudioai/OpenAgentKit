@@ -23,39 +23,24 @@ export type DatabaseConfig =
 	| ({ driver: "mysql" } & DatabaseAddress)
 	| ({ driver: "postgres" } & DatabaseAddress);
 
-type OidcClient =
-	| { clientType: "public" }
-	| {
-			clientType: "confidential";
-			clientSecret: string;
-			redirectUris: string[];
-			parEnabled: boolean;
-			groups?: { admin: string; user: string; adminRedirectUri: string };
-	  };
-
-export type OidcConfig = OidcClient & {
-	issuer: string;
-	clientId: string;
-	audience: string;
-	adminUsersUrl: string;
-	adminApiUrl: string;
-	legacyUnbindsReviewed: boolean;
-};
+import type { OidcClient, OidcConfig, OidcGroups, RegisteredLogins } from "./login-types.ts";
 
 export interface MongoConfig {
 	url: string;
 }
 
+export type { OidcConfig } from "./login-types.ts";
 export interface ServerConfig {
 	port: number;
 	dataDir: string;
 	database: DatabaseConfig;
 	agentAccessMode?: "prepare" | "enforced";
-	adminToken: string;
-	/** 员工端固定同时提供企业登录和成员密码登录。 */
-	readonly authMode: "oidc";
-	readonly passwordLogin: true;
-	oidc: OidcConfig;
+	readonly authMode: "member" | "oidc";
+	readonly passwordLogin: boolean;
+	readonly memberRegistration: boolean;
+	readonly adminPasswordLogin: boolean;
+	oidc?: OidcConfig;
+	loginSources?: RegisteredLogins;
 	corsOrigins: string[];
 	sessionCookie: { sameSite: "Lax" | "None"; name?: string };
 	gatewayMode: "auto" | "mock" | "sdk";
@@ -77,6 +62,8 @@ export interface ServerConfig {
 	sessionMessageSync: boolean;
 	/** 消息正文所在的 MongoDB。缺省本机 `mongodb://127.0.0.1:27017/kit`；设为 `off` 时不回写，员工历史直接读云端。 */
 	mongodb?: MongoConfig;
+	/** 可选的只读员工 Web 构建目录，独立部署 API 时不启用。 */
+	webRoot?: string;
 	/** 单文件上传上限（字节）。超限直接 400，避免把大文件读进内存。 */
 	uploadMaxBytes: number;
 	/** 普通 JSON 请求体上限（字节）；上传路由单独用 uploadMaxBytes。 */
@@ -88,7 +75,7 @@ export interface ServerConfig {
 	fileScanTimeoutMs: number;
 	/** **仅 mock gateway**：模拟 provider 的文件扫描耗时，用来离线测「未就绪 → 409 可重试」。 */
 	mockFileScanDelayMs: number;
-	/** `ADMIN_TOKEN` 和 `KIT_ADMIN_TOKENS` 配置的有效管理员令牌。 */
+	/** 只允许带有独立服务 ID 的机器凭据。 */
 	adminPrincipals: AdminPrincipal[];
 	/** 默认月度 Credits（`KIT_QUOTA_DEFAULT_MONTHLY`）；仅在政策行未被人工改过时生效。 */
 	quotaDefaultMonthly?: number;
@@ -98,32 +85,28 @@ export interface ServerConfig {
 
 export interface AdminPrincipal {
 	token: string;
+	machineId: string;
 	role: "admin";
 }
 
-/**
- * 解析 `KIT_ADMIN_TOKENS`：`<token>:<role>` 逗号分隔，role 省略为 admin。
- * 旧的 :auditor 条目停用，但仍占用首次配置的位置。
- */
+/** 清理批次拒绝遗留环境，防止默默丢失旧脚本访问或继续以人员令牌启动。 */
 export function parseAdminPrincipals(env: NodeJS.ProcessEnv): AdminPrincipal[] {
+	if (env.ADMIN_TOKEN?.trim() || env.KIT_ADMIN_TOKENS?.trim())
+		throw new Error("静态管理员令牌已停用，请迁移至 KIT_MACHINE_TOKENS 或管理员 Cookie");
 	const out: AdminPrincipal[] = [];
-	const primary = env.ADMIN_TOKEN?.trim();
-	if (primary) out.push({ token: primary, role: "admin" });
-	const seen = new Set(out.map(({ token }) => token));
-	for (const entry of (env.KIT_ADMIN_TOKENS ?? "").split(",")) {
-		const item = entry.trim();
-		const sep = item.lastIndexOf(":");
-		const [token, role]: [string, string] =
-			sep > 0 ? [item.slice(0, sep).trim(), item.slice(sep + 1).trim()] : [item, "admin"];
-		if (!token) continue;
-		if (role !== "admin" && role !== "auditor") {
-			throw new Error("KIT_ADMIN_TOKENS 只支持管理员令牌");
-		}
-		if (seen.has(token)) continue;
-		seen.add(token);
-		if (role === "admin") out.push({ token, role });
-	}
+	addMachines(env.KIT_MACHINE_TOKENS, new Set(), out);
 	return out;
+}
+function addMachines(entries: string | undefined, seen: Set<string>, out: AdminPrincipal[]) {
+	// 同一机器 ID 可短期并存新旧密钥。禁止与其他机器共享密钥。
+	for (const entry of (entries ?? "").split(",")) {
+		if (!entry.trim()) continue;
+		const match = /^([a-z][a-z0-9._-]{1,62}):([A-Za-z0-9_-]{32,256})$/.exec(entry.trim());
+		if (!match?.[1] || !match[2] || seen.has(match[2]))
+			throw new Error("KIT_MACHINE_TOKENS 需要独立的机器 ID 及不重复的高强度密钥");
+		seen.add(match[2]);
+		out.push({ machineId: match[1], token: match[2], role: "admin" });
+	}
 }
 
 function parseGatewayMode(env: NodeJS.ProcessEnv): ServerConfig["gatewayMode"] {
@@ -161,7 +144,7 @@ function parseKeycloakAdminApiUrl(issuer: string, override?: string): string {
 		!isKeycloakBrowserUrl(url) ||
 		url.search ||
 		url.hash ||
-		!url.pathname.endsWith("/admin/realms/" + realm)
+		!url.pathname.endsWith(`/admin/realms/${realm}`)
 	) {
 		throw new Error("KIT_KEYCLOAK_ADMIN_API_URL 必须指向同一 Keycloak Realm 的 /admin/realms/<realm> URL");
 	}
@@ -173,27 +156,34 @@ function isOidcRedirectUri(value: string): boolean {
 	return Boolean(url && isKeycloakBrowserUrl(url) && url.href === value && !/[?#*]/.test(value));
 }
 
-function parseOidcGroups(env: NodeJS.ProcessEnv, redirectUris: string[]) {
-	const admin = env.KIT_OIDC_ADMIN_GROUP?.trim();
-	const user = env.KIT_OIDC_USER_GROUP?.trim();
-	const adminRedirectUri = env.KIT_OIDC_ADMIN_REDIRECT_URI?.trim();
+function parseOidcGroups(env: NodeJS.ProcessEnv, redirectUris: string[]): OidcGroups | undefined {
+	const admin = env.KIT_OIDC_ADMIN_GROUP?.trim() || undefined;
+	const user = env.KIT_OIDC_USER_GROUP?.trim() || undefined;
+	const adminRedirectUri = env.KIT_OIDC_ADMIN_REDIRECT_URI?.trim() || undefined;
 	if (!admin && !user && !adminRedirectUri) return undefined;
-	if (!admin || !user || !adminRedirectUri)
-		throw new Error("KIT_OIDC_ADMIN_GROUP、KIT_OIDC_USER_GROUP 和 KIT_OIDC_ADMIN_REDIRECT_URI 必须一起配置");
 	const groupPath = /^\/[^/\p{Cc}]+(?:\/[^/\p{Cc}]+)*$/u;
-	if (admin === user || !groupPath.test(admin) || !groupPath.test(user))
-		throw new Error("KIT_OIDC_ADMIN_GROUP 和 KIT_OIDC_USER_GROUP 必须是不同的 Keycloak 完整 Group 路径");
-	if (!isOidcRedirectUri(adminRedirectUri) || redirectUris.includes(adminRedirectUri))
+	if (admin && admin === user)
+		throw new Error("KIT_OIDC_ADMIN_GROUP 和 KIT_OIDC_USER_GROUP 必须是不同的完整 Group 路径");
+	if ((admin && !groupPath.test(admin)) || (user && !groupPath.test(user)))
+		throw new Error("KIT_OIDC_ADMIN_GROUP 和 KIT_OIDC_USER_GROUP 须为 Keycloak 完整 Group 路径");
+	if (adminRedirectUri && (!isOidcRedirectUri(adminRedirectUri) || redirectUris.includes(adminRedirectUri)))
 		throw new Error("KIT_OIDC_ADMIN_REDIRECT_URI 须登记独立且精确的 Console 回调地址");
 	return { admin, user, adminRedirectUri };
+}
+
+function loginSwitch(env: NodeJS.ProcessEnv, key: string, fallback = true) {
+	const value = env[key]?.trim();
+	if (value === undefined) return fallback;
+	if (value === "true") return true;
+	if (value === "false") return false;
+	throw new Error(`${key} 只能是 true|false`);
 }
 
 function parseOidcClient(env: NodeJS.ProcessEnv): OidcClient {
 	const clientType = env.KIT_OIDC_CLIENT_TYPE?.trim() || "public";
 	if (clientType === "public") {
-		if (env.KIT_OIDC_ADMIN_GROUP?.trim() || env.KIT_OIDC_USER_GROUP?.trim() || env.KIT_OIDC_ADMIN_REDIRECT_URI?.trim())
-			throw new Error("管理员 Keycloak 登录需要 KIT_OIDC_CLIENT_TYPE=confidential");
-		return { clientType };
+		const groups = parseOidcGroups(env, []);
+		return groups ? { clientType, groups } : { clientType };
 	}
 	if (clientType !== "confidential") throw new Error("KIT_OIDC_CLIENT_TYPE 只能是 public|confidential");
 	const clientSecret = env.KIT_OIDC_CLIENT_SECRET;
@@ -417,9 +407,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 	const corsOrigins = parseCorsOrigins(env);
 	const legacyMode = env.KIT_AUTH_MODE?.trim();
 	if (legacyMode && legacyMode !== "member" && legacyMode !== "oidc") {
-		throw new Error("KIT_AUTH_MODE 无效，员工端固定启用企业登录和密码登录");
+		throw new Error("KIT_AUTH_MODE 无效，支持的历史配置为 member 或 oidc");
 	}
-	const oidc = parseOidc(env);
+	const ssoEnabled = (env.KIT_SSO_ENABLED?.trim() || env.KIT_KEYCLOAK_ENABLED?.trim()) !== "false";
+	const oidc = ssoEnabled ? parseOidc(env) : undefined;
 	const dataDir = resolve(env.KIT_DATA_DIR?.trim() || ".data");
 	mkdirSync(dataDir, { recursive: true });
 	const publicBaseUrl = (env.KIT_PUBLIC_BASE_URL ?? "").trim().replace(/\/+$/, "");
@@ -435,9 +426,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 		dataDir,
 		database,
 		agentAccessMode,
-		adminToken: env.ADMIN_TOKEN?.trim() || "",
-		authMode: "oidc",
-		passwordLogin: true,
+		authMode: oidc ? "oidc" : "member",
+		passwordLogin: loginSwitch(env, "KIT_MEMBER_PASSWORD_LOGIN_ENABLED"),
+		memberRegistration: loginSwitch(env, "KIT_MEMBER_REGISTRATION_ENABLED", false),
+		adminPasswordLogin: loginSwitch(env, "KIT_ADMIN_PASSWORD_LOGIN_ENABLED"),
 		oidc,
 		corsOrigins,
 		sessionCookie: parseSessionCookie(env, corsOrigins),
@@ -451,6 +443,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 		sessionMessageSync:
 			messageSync.sessionMessageSyncMode === "webhook" && Boolean(webhookSigningSecret && messageSync.webhookPublicUrl),
 		...(mongodb ? { mongodb } : {}),
+		webRoot: env.KIT_WEB_ROOT?.trim() ? resolve(env.KIT_WEB_ROOT.trim()) : undefined,
 		adminPrincipals: parseAdminPrincipals(env),
 		evalWorkspaces: parseEvalWorkspaces(env),
 		...(() => {

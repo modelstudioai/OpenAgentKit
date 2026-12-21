@@ -1,75 +1,114 @@
 <script setup lang="ts">
-import { skillInputTokens } from "@openagentkit/sdk/protocol";
+import { mcpInputMarkerRanges, skillInputTokens } from "@openagentkit/sdk/protocol";
 import {
 	type AttachmentItem,
 	Attachments,
-	Menu,
-	MenuContent,
-	MenuItem,
-	MenuTrigger,
 	Sender,
 	SenderHeader,
+	type SenderMcpServer,
 	type SenderSelection,
 	SkillGlyph,
 	Suggestion,
 } from "@openagentpack/kit-chat-ui-vue";
 import { computed, h, ref, watch } from "vue";
 import { useTranslation } from "../../i18n/index.ts";
+import ExperienceAddMenu from "./experience-add-menu.vue";
 
 const props = defineProps<{
 	items: AttachmentItem[];
 	skills?: { name: string; description?: string }[];
+	/** 当前 Agent 可用的 MCP 服务；"/" 候选里选中插 `@name ` 意图标记，保留在正文提示模型（ADR-0016）。 */
+	mcpServers?: SenderMcpServer[];
 	turnRunning: boolean;
 	sending: boolean;
 	canSend: boolean;
 	disabled: boolean;
 	processing: boolean;
-	/** 会话/新会话作用域变化时清空草稿；不重挂组件，避免打断技能选择。 */
+	/** 会话切换时重置选区，草稿由页面管理。 */
 	resetKey: number;
 	onDrop: (files: File[]) => void | Promise<void>;
 	onPickFile?: (accept?: string) => void;
 	onRemove: (fileId: string) => void;
-	onSend: (text: string, skills?: string[]) => Promise<boolean>;
+	onSend: (text: string, skills?: string[]) => void;
 	onStop: () => void;
 }>();
 const { t } = useTranslation("chat");
 
-const value = ref("");
+const value = defineModel<string>("value", { required: true });
+const selection = ref<SenderSelection>({ start: 0, end: 0 });
 watch(
 	() => props.resetKey,
 	() => {
-		value.value = "";
 		selection.value = { start: 0, end: 0 };
 	},
 );
-const selection = ref<SenderSelection>({ start: 0, end: 0 });
 const senderRef = ref<{
 	replaceRange: (start: number, end: number, text: string) => void;
 } | null>(null);
 const skillNames = computed(() => props.skills?.map((skill) => skill.name) ?? []);
+const mcpNames = computed(() => props.mcpServers?.map((server) => server.name) ?? []);
+/** MCP 候选项图标：扳手（与 Sender chip / 添加菜单的 MCP icon 同形）。 */
+const WrenchIcon = () =>
+	h(
+		"svg",
+		{
+			"aria-hidden": "true",
+			viewBox: "0 0 24 24",
+			fill: "none",
+			stroke: "currentColor",
+			"stroke-width": "1.5",
+			class: "size-4 shrink-0 text-[var(--kit-accent)]",
+		},
+		[
+			h("path", {
+				"stroke-linecap": "round",
+				"stroke-linejoin": "round",
+				d: "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z",
+			}),
+		],
+	);
 const skillItems = computed(() =>
 	(props.skills ?? []).map((skill) => ({
 		label: skill.name,
 		value: skill.name,
 		...(skill.description ? { description: skill.description } : {}),
 		icon: h(SkillGlyph, { className: "size-4 shrink-0 text-[var(--kit-accent)]" }),
+		data: "skill",
 	})),
 );
+const mcpItems = computed(() =>
+	(props.mcpServers ?? []).map((server) => ({
+		label: server.name,
+		value: server.name,
+		...(server.description ? { description: server.description } : {}),
+		icon: h(WrenchIcon),
+		data: "mcp",
+	})),
+);
+const suggestionItems = computed(() => [...skillItems.value, ...mcpItems.value]);
+// 草稿里的 /name 标记清单：添加菜单技能行的选中态由它派生。
+const draftSkills = computed(() => skillInputTokens(value.value, skillNames.value));
+
+function toggleSkill(name: string) {
+	if (draftSkills.value.includes(name)) {
+		value.value = value.value.replace(`/${name} `, "");
+	} else {
+		const separator = /\S$/.test(value.value) ? " " : "";
+		senderRef.value?.replaceRange(value.value.length, value.value.length, `${separator}/${name} `);
+	}
+}
 
 function pickFile(accept?: string) {
 	if (props.disabled || props.items.some((item) => item.status === "uploading")) return;
 	props.onPickFile?.(accept);
 }
 
-function chooseSkill(item: { value: string }, context?: { start: number; end: number }) {
+function chooseMarker(item: { value: string; data?: unknown }, context?: { start: number; end: number }) {
 	if (!context) return;
 	const end = value.value[context.end] === " " ? context.end + 1 : context.end;
-	senderRef.value?.replaceRange(context.start, end, `/${item.value} `);
-}
-
-async function submit(text: string, derived?: string[]) {
-	const sent = await props.onSend(text.trim(), derived);
-	if (sent && value.value === text) value.value = "";
+	// 技能插 /name 标记、MCP 插 @name 意图标记（ADR-0016）。
+	const prefix = item.data === "skill" ? "/" : "@";
+	senderRef.value?.replaceRange(context.start, end, `${prefix}${item.value} `);
 }
 </script>
 
@@ -77,12 +116,17 @@ async function submit(text: string, derived?: string[]) {
 	<div>
 		<Suggestion
 			block
-			:items="skillItems"
+			:items="suggestionItems"
 			:value="value"
 			:caret="selection.end"
 			trigger="/"
-			:filter="(item, query) => item.value.toLowerCase().startsWith(query.toLowerCase()) && !skillInputTokens(value, skillNames).includes(item.value)"
-			:on-select="(_value, item, context) => chooseSkill(item, context)"
+			:filter="(item, query) => {
+				const inserted = item.data === 'skill'
+					? skillInputTokens(value, skillNames)
+					: mcpInputMarkerRanges(value, mcpNames).map((marker) => marker.name);
+				return item.value.toLowerCase().startsWith(query.toLowerCase()) && !inserted.includes(item.value);
+			}"
+			:on-select="(_value, item, context) => chooseMarker(item, context)"
 		>
 			<template #default="{ onKeyDown, inputProps }">
 				<Sender
@@ -91,6 +135,7 @@ async function submit(text: string, derived?: string[]) {
 					:auto-size="{ minRows: 2, maxRows: 6 }"
 					:value="value"
 					:skills="props.skills"
+					:mcp-servers="props.mcpServers"
 					:loading="turnRunning"
 					:submit-disabled="!canSend || sending || processing"
 					:disabled="disabled"
@@ -98,35 +143,19 @@ async function submit(text: string, derived?: string[]) {
 					:on-key-down="onKeyDown"
 					@update:value="(next) => (value = next)"
 					@selection-change="(next) => (selection = next)"
-					@submit="submit"
+					@submit="onSend"
 					@cancel="onStop"
 					@paste-file="onDrop"
 				>
 					<template #prefix>
-						<Menu>
-							<MenuTrigger as-child>
-								<button
-									type="button"
-									:aria-label="t('sender.addAttachment')"
-									:disabled="disabled || items.some((item) => item.status === 'uploading')"
-									class="inline-flex min-h-10 items-center gap-2 rounded-[var(--kit-radius-sm)] px-3 py-2 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)] transition-colors enabled:hover:bg-[var(--kit-bg-subtle)] enabled:hover:text-[var(--kit-fg)] disabled:cursor-not-allowed disabled:opacity-50"
-								>
-									<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="size-4">
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="m8 12 6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l8-8m-5 11 8-8"
-										/>
-									</svg>
-									{{ t("sender.attachments") }}
-								</button>
-							</MenuTrigger>
-							<MenuContent>
-								<MenuItem @select="pickFile('image/*')">{{ t("sender.uploadImage") }}</MenuItem>
-								<MenuItem @select="pickFile('video/*')">{{ t("sender.uploadVideo") }}</MenuItem>
-								<MenuItem @select="pickFile()">{{ t("sender.uploadFile") }}</MenuItem>
-							</MenuContent>
-						</Menu>
+						<ExperienceAddMenu
+							:skills="props.skills ?? []"
+							:mcp-servers="props.mcpServers ?? []"
+							:draft-skills="draftSkills"
+							:disabled="disabled || items.some((item) => item.status === 'uploading')"
+							:on-toggle-skill="toggleSkill"
+							:on-pick-file="() => pickFile()"
+						/>
 					</template>
 					<template #suffix="{ components }">
 						<span v-if="sending" class="relative grid size-10 place-items-center rounded-full bg-[var(--kit-accent)] text-[var(--kit-accent-fg)] opacity-80">

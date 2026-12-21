@@ -101,6 +101,12 @@
       }
     },
     {
+      "includes": ["docs/research/assets/**/*.html"],
+      "linter": {
+        "enabled": false
+      }
+    },
+    {
       "includes": ["docs/research/desktop-electron-publish-report/index.html"],
       "linter": {
         "rules": {
@@ -109,6 +115,20 @@
           }
         }
       }
+    },
+    {
+      "includes": ["scripts/kit/icons/**/*.svg"],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "noSvgWithoutTitle": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["**/src/components/file-icons/*"],
+      "formatter": { "enabled": false }
     },
     {
       "includes": ["apps/storybook/app/globals.css"],

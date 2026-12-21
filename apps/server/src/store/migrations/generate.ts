@@ -182,7 +182,9 @@ export function buildArtifacts(versions: Version[], source: string) {
 	}
 	const defined = readDefinition(source);
 	if (!sameSchema(previous, defined))
-		throw new Error("实体表结构有未生成的变更，请运行 pnpm dev server 自动登记，或运行 db:generate --name <变更名>");
+		throw new Error(
+			"实体表结构有未生成的变更，请运行 pnpm start:dev server 自动登记，或运行 db:generate --name <变更名>",
+		);
 	const outputs = new Map<string, string>();
 	for (const dialect of dialects) {
 		const current = forDialect(defined, dialect);

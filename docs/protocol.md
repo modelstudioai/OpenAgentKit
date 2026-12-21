@@ -4,6 +4,12 @@
 不重造，直接采用上游 `@openagentpack/sdk` 的 `SessionEvent` 契约（见
 [ADR-0001](./adr/0001-self-designed-protocol.md)）。
 
+## 企业登录的交易归属
+
+见[登录提供方注册](interfaces.md#登录提供方注册)。支持选源的客户端从本端能力读取公开描述，在授权前按标签页保存来源、客户端和 state，在回调时复核。跨窗入驻由受限桌面桥传递来源和一次性交易标识。服务端从请求指定的入口选择注册实例，不从令牌内容推断来源，也不把客户端回传的地址当成可信端点。会话恢复与退出继续使用原 Cookie 合同。
+
+客户端须在恢复应用深链之前核对实际回调地址。去除 fragment 后，员工端须为发起时的站点根地址，管理端须为交易保存且与配置一致的 redirectUri。授权响应允许省略 `iss`，显式提供时只能出现一次且须与交易选定来源的 issuer 完全一致。地址或来源异常时不提交授权码。
+
 ## 为什么不用 EventSource
 
 体验页需要携带 `Authorization`、需要在同一连接语义下做 POST 与中断、需要
@@ -12,8 +18,11 @@
 
 ## 帧与连接（协议 3.0）
 
+员工自助注册由 `login.member.registration` 显式开放，仅在员工密码登录开启时有效。注册经可信来源发送 `X-Kit-Session: cookie`，只创建本地员工，不签发或替换会话。成功返回 204 后再用密码登录。通信中断时不自动重试建号。
+
 默认数据面要求登录。网页使用 Kit 会话 Cookie 和当前会话标识，脚本使用 Kit 签发的 Bearer；
-两者均不在 URL 中传凭据。员工端由 Keycloak 验证企业身份，换取 Kit 会话后按该会话对业务 SSE 鉴权。
+两者均不在 URL 中传凭据。启用企业登录时，员工端经 Keycloak 验证企业身份后换取 Kit 会话。
+关闭企业登录后，员工端通过 Kit 密码登录建立会话。两种登录的业务 SSE 都由 Kit 会话鉴权。
 员工端与 Console 主动发起企业登录时均发送 `prompt=login`，要求 Keycloak 重新验证。
 机密客户端可在发起登录时由 Kit 向配置的 Realm 提交 PAR，网页使用 Keycloak 返回的授权请求引用跳转，
 并单独记录 Kit 返回的 `state`。网页读取授权码后清理回调参数，再向 Kit 提交授权码。
@@ -130,7 +139,7 @@ React 和 Vue 在撤权后暂停订阅。新的详情请求确认同一会话恢
 | 网络错误 / 意外 EOF / 静默超时 / 可重试流错误 | 带 after 退避重连；不重发用户消息或审批 |
 | 网页前台交互 | 限频调用 Kit 活动接口，以服务端给出的会话到期时间为准；后台轮询及 SSE 心跳不续期 |
 | 已签发的 Kit 会话失效或标签页切换身份 | 释放旧身份的客户端与 SSE，再读取当前成员；旧身份的草稿与流不得继续发送 |
-| 首次企业登录兑换收到 `403 oidc_onboarding_required` | 显示「绑定已有账号」。绑定或跳过后兑换 Kit 会话。结果未知时先检查已生效的状态，避免自动重做绑定或创建成员 |
+| 首次企业登录兑换收到 `403 oidc_onboarding_required` 或 `status=onboarding` | 展示无个人信息的欢迎弹窗，等待「直接进入」或「关联已有账号」。直接进入传 `action=enter`，一次创建无密码成员并绑定。Cookie 客户端携带一次性 state 完成操作并回读会话。取消调用 cancel，结果未知先核实会话，不自动重做写入 |
 | 企业登录收到 `403 member_not_bound` | 提示员工联系管理员绑定企业账号 |
 | `/events` 上游限流或临时故障 | Gateway 保留 `retryable: true`。Controller 退避后重新订阅并恢复历史 |
 | 401/403、协议版本冲突、不可重试 Provider 错误 | 停止自动重试，提示具体原因 |
@@ -334,7 +343,7 @@ HTTP 与流内共用一套 code。`message` 保留给日志和旧客户端兜底
 | `quota_exceeded` | 403 | 月度额度耗尽（`details` = `{month, limit, used, remaining, reset_at, metric?}`）；本地成员 metric 为 `tokens` 或 `active_seconds`，无 metric 为兼容 Credits；拒绝不写 Turn 账本，前端保留草稿并提供检查额度入口 |
 | `request_pending` | 409 | 已有一条待审批的提额申请，不能重复提交 |
 | `rate_limited` | 429 | 触发按 subject 的令牌桶限流；`retryable: true` 且带 `retry-after` 秒数 |
-| `provider_error` | 502 | Provider 返回错误（连接与审批使用安全摘要，不透传原始错误正文） |
+| `provider_error` | 502 | Provider 返回错误。连接和审批错误，以及下载遇到的上游 401，均使用安全摘要 |
 | `not_implemented` | 501 | 该 op 尚未实现（对照 `docs/interfaces.md` 状态列） |
 | `internal` | 500 | 未分类服务端错误 |
 
@@ -554,6 +563,13 @@ POST /api/kit/sessions/:id/messages       body { text, skills?: ["name", …], �
   调用（组件层 API 不动）。
 - live 验证待探针：含 token 的任务是否触发技能 function_call（P1）、无 token 对照（P2）、
   事件 metadata 回显保留（P3），见 ADR-0016 后果节。
+
+**MCP 意图标记（`@name`）**：MCP 服务还有一组输入侧标记 `@name `（冻结在 protocol
+`mcp-directive.ts`，边界规则与技能标记一致），由 Sender 的 `mcpServers` 投影成 chip。
+它是纯输入侧的意图提示：发送后保留在正文里、**不转换**协议 token、不派生载荷；模型自主
+决定是否调用。气泡回显由调用方提供名单（Chat / MessageList 的 `mcpServers`，2026-12-03
+起）：已知名的 `@name ` 按输入标记原位穿插还原同款 chip，未知名与名单缺失按原文显示；
+名单是展示信息不是授权转换，与技能的载荷授权名单不同。见 ADR-0016 的「扩展：MCP 意图标记」。
 
 ## 版本协商
 

@@ -30,7 +30,7 @@ async function setup(initialise?: (dataDir: string) => void) {
 	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
-		ADMIN_TOKEN: "template-admin",
+		FIXTURE_MACHINE: "template-admin",
 		KIT_RATE_LIMIT_RPS: "0",
 	});
 	async function reopen() {

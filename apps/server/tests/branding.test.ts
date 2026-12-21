@@ -28,8 +28,8 @@ async function setup() {
 		testConfig({
 			KIT_GATEWAY: "mock",
 			KIT_DATA_DIR: dataDir,
-			ADMIN_TOKEN: adminToken,
-			KIT_ADMIN_TOKENS: `${retiredToken}:auditor`,
+			FIXTURE_MACHINE: adminToken,
+			FIXTURE_MACHINES: `${retiredToken}:auditor`,
 			KIT_RATE_LIMIT_RPS: "0",
 		}),
 		db,

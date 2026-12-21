@@ -25,7 +25,7 @@ async function makeServices() {
 	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: directory,
-		ADMIN_TOKEN: "test-admin",
+		FIXTURE_MACHINE: "test-admin",
 		KIT_FILE_SCAN_TIMEOUT_MS: "200",
 	});
 	const db = await openDatabase(directory);
@@ -40,7 +40,7 @@ async function makeApp() {
 	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: directory,
-		ADMIN_TOKEN: "admin-token",
+		FIXTURE_MACHINE: "admin-token",
 	});
 	const db = await openDatabase(directory);
 	cleanup.push(() => db.close());

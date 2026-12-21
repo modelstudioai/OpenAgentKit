@@ -61,6 +61,8 @@ pnpm --filter storybook prebuild
 
 Mock 端到端首次选择 Mock。已有 `.env.development` 时先确认 `KIT_GATEWAY=mock`。
 涉及成员身份的回归使用已创建的 Kit 成员。验证企业登录时，先将测试成员与 Keycloak 用户绑定。
+验证登录开关时复用同一数据库，让企业账号先产生会话和用量，关闭 Keycloak 后用原成员账密核对成员 ID、历史会话与已记账用量，
+再开启企业登录复核原绑定。
 开发全栈使用 `pnpm start:dev`。
 
 ```bash

@@ -7,6 +7,11 @@
 
 - `src/components/<component>/`：独立组件、中文说明与同目录测试；
   执行过程组件位于 `components/process/`。
+- `src/components/icons/`：图标组件，由 `pnpm gen:icons` 生成（源 SVG 放
+  `scripts/kit/icons/`，源不入库，缺失源从生成物反提），不手改生成物。
+- `src/components/file-icons/`：彩色文件类型图标，由 `pnpm gen:icons` 从
+  `scripts/kit/file-icons/*.png` 以 base64 内联生成（源不入库），不手改生成物；
+  该目录豁免 biome formatter，以生成器输出为准。
 - `src/index.ts`：公开导出；`registry.json`：复制入口、文件及依赖闭包。
 - `src/theme.css`：冻结视觉 token、外观、动效与 reduced-motion。
 - `src/components/kit-i18n/`：语言 Context 与词典合并；组件文案放同目录 `strings.ts`
@@ -35,6 +40,16 @@
 10. 组件用户可见文案必须走同目录 `strings.ts` 词典（`useKitStrings` / `resolveStrings`），
     公共组件暴露 `strings` 覆盖 prop；JSX 内不新增硬编码中文。en 与 zh-CN 键对齐由
     `pnpm check:i18n` 守护；宿主未提供 Provider 时回落 zh-CN，copy-in 零配置行为不变。
+11. 组件不自带 preflight，假设宿主 base 层等价 Tailwind preflight（`box-sizing`、
+    button/input 字体继承、`img,svg,video` display:block、margin 清零）。Tailwind 宿主
+    由 `@import "tailwindcss"` 提供；无 Tailwind 宿主（npm dist 预编译路线）必须自备
+    等价 reset，且作用域必须罩住 Radix Portal 落点——Menu/Tooltip/Select 的
+    `[data-radix-popper-content-wrapper]`，Dialog/AlertDialog 的 `body > [role="dialog"]`、
+    `body > [role="alertdialog"]`，以及卡片嵌在 Overlay 内（body 直下 div 的直接子级）
+    时的 `body > div:has(> [role="dialog"])`、`body > div:has(> [role="alertdialog"])`，
+    只 reset 页面根或只选 body 直接子级 dialog 会漏掉 Overlay 嵌套弹窗（2026-11-27
+    bailian-agent-solutions 会话菜单事故、2026-11-28 会话搜索弹窗事故）。发布物自带
+    host base 层归 npm 包方案交付。
 
 ## 修改步骤
 

@@ -206,7 +206,21 @@
     "source": "version"
   },
   {
-    "id": "047_update_entities_2b7bfb94",
+    "id": "047_auth_account_expansion",
+    "source": "version"
+  },
+  {
+    "id": "048_auth_identity_backfill",
+    "source": "version",
+    "steps": true
+  },
+  {
+    "id": "049_auth_credential_cleanup",
+    "source": "version",
+    "steps": true
+  },
+  {
+    "id": "050_session_message_replicas",
     "source": "version"
   }
 ]

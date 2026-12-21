@@ -11,44 +11,51 @@
 | `apps/storybook` | Next.js 静态导出（`out/`） | 构建使用仓库 Node 版本，部署为静态托管 | Fumadocs 文档站与组件预览 |
 | `apps/desktop` | Electron 45 安装包 | Electron 自带的 Node 24 | 只套用户端。打 Release 时从仓库根 `.env.production` 编译服务器地址；GitHub 上改读仓库变量 |
 
-体验页采用 CSR，构建产物可独立静态部署。桌面安装包把这份静态产物放在 `http://127.0.0.1:47321/` 上打开，
-preload 写入构建时的 `KIT_DESKTOP_SERVER_URL`。开发窗口读取仓库根 `.env.development` 的同一键，
-打安装包只读取仓库根 `.env.production`。文件不存在时才接受环境变量。未设置时连接 `http://127.0.0.1:8787`，不回落到另一份文件。
-GitHub 发布没有这份被忽略的生产文件，读取仓库变量 `KIT_DESKTOP_SERVER_URL`。变量为空时安装包连接 `http://127.0.0.1:8787`，发布继续。
-服务端和管理端不进安装包。安装包为 Windows x64 exe、Mac Intel dmg 和 Mac M 系列 dmg。
-默认 `pnpm dev` 不启动桌面壳。服务端和体验页已在跑时，用 `pnpm dev:desktop` 只开窗口。
+体验页采用 CSR，构建产物可独立静态部署。Web 与桌面复用员工站点，可由网关或 `KIT_WEB_ROOT` 托管。
+桌面独立发布。`KIT_DESKTOP_SERVER_URL` 为固定 HTTPS 员工入口，同源 `/api/` 经网关或 Server 提供。
+桌面安装包仅包含窗口、受限 preload 和离线错误页。安装包为 Windows x64 exe、Mac Intel dmg 和 Mac M 系列 dmg。
+服务端和体验页已在跑时，用 `pnpm dev:desktop` 只开窗口。
 macOS 上这条命令会先补齐缺失的 Electron 二进制，再给没有签名的开发用 Electron 做临时 ad-hoc 签名，否则系统会立刻杀掉窗口。
-企业登录的授权和回跳留在发起登录的窗口，授权页可以返回体验页。HTTP 302 回到体验页后结束本轮授权。普通 http(s) 外链交给系统浏览器，其他协议拒绝。PDF 和图片在沙箱窗口里预览。安装包的企业登录回跳和 Web Origin 登记 `http://127.0.0.1:47321`。
-一起启动用 `pnpm dev server web desktop`。根目录 `pnpm build` 不编译桌面壳，编译桌面壳用
+密码登录和错误反馈在主窗口内完成。员工选择企业登录后，主窗打开共享站点分区的模态子窗，完成 Keycloak 或 PAR 认证。已签发会话时两窗分别回读身份，主进程核对公开标识后恢复工作区。需要选择账号时先销毁子窗，由主窗接续一次性交易，完成后回读身份。过期时中断旧请求并遮盖工作区，同一成员重新验证后继续，退出或更换成员时清空旧工作区和路由。
+认证页铺满登录子窗。右上角的「×」由桌面壳的独立视图提供，页面跳转期间也可操作。主进程校验认证视图的发送者、顶层来源和当前事务。关闭按钮与身份源页面均无桌面桥，身份源页面不注入脚本。取消只结束本次交接和子窗，过期的工作区继续锁定。仅普通外链可交给系统浏览器。预览使用受限沙箱。具体规则见[桌面部署](./desktop-deployment.md)。
+一起启动用 `pnpm start:dev server web desktop`。根目录 `pnpm build` 不编译桌面壳，编译桌面壳用
 `pnpm build:desktop`。决定见 ADR-0033。
 
 本地 `pnpm start:dev` 由 `scripts/start.mjs` 提供首次配置引导。`.env.development` 与旧 `.env` 都不存在时，
-选择 Mock 或真实百炼，生成 32 字节随机管理员令牌，并从 `.env.example` 创建权限为 `0600` 的
+选择 Mock 或真实百炼，或者采用项目配置指定的具体网关，生成 32 字节随机管理员令牌，并从 `.env.example` 创建权限为 `0600` 的
 `.env.development`。`.env.example` 只作模板，启动时不读取。API Key 输入隐藏回显，凭据和管理员令牌不写启动日志。
 已有 `.env.development`，或仅有旧 `.env` 时，不进入引导、不轮换令牌。若存在旧 `.env`，且
 `.env.development` 或 `.env.production` 缺失，启动前把 `.env` 的原始字节复制到缺失文件；已存在的模式文件不覆盖，
-也不删除 `.env`。复制完成后，开发命令只读 `.env.development`，生产启动只读 `.env.production`，不再打开 `.env`。
-引导取消不创建配置，独占创建防止并发覆盖。Mock 与真实百炼分别使用
+也不删除 `.env`。复制完成后，开发和生产分别从 `.env.development` 与 `.env.production` 取环境值。
+引导取消时不会创建 `.env.development`，独占创建防止并发覆盖。Mock 与真实百炼的默认数据目录分别是
 `.scratch/local-demo/data` 与 `.data`。配置完成后接续 `scripts/dev.mjs`。`pnpm start:dev` 默认启动
-server、web、console；`pnpm dev` 默认再包含 web-vue。也可传入指定目标；文档站用 `pnpm dev storybook`
-单独启动。两者都在启动应用前构建其工作区依赖。
+server、web、console。可显式指定目标，例如 `pnpm start:dev server web-vue` 或 `pnpm start:dev storybook`。
+开发编排在启动应用前构建其工作区依赖。
 `pnpm start` 进入同一个 `scripts/start.mjs`，由 `KIT_ENV=production` 走生产分支：不引导，要求
 `.env.production` 已经存在，不从旧 `.env` 复制。构建 `@openagentpack/kit-server` 后运行该包的生产入口。
 不启动 Vite、源码 watch 或本地 Keycloak。生产启动不接受开发目标参数。
-启动器用 `node:util.parseEnv` 解析当前模式文件。`pnpm dev` 与 `pnpm start:dev` 使用 development，`pnpm start`
+仓库根默认提供 `kit.config.ts`，根开发命令在文件缺失时独占创建默认版本，已有文件直接复用。
+Node 启动器读取其默认导出，按字段合并 `defaults` 和当前环境段，
+再用既有规则解析的环境变量覆盖。旧模式文件优先于项目配置，内置的网关、登录、数据库和端口默认值继续适用。
+配置加载在开发入口准备 Keycloak 之前完成，合并结果也用于 Server 配置和 Vite 开发代理。
+
+启动器用 `node:util.parseEnv` 解析当前模式文件。`pnpm start:dev` 使用 development，`pnpm start`
 使用 production。这两条 start 命令在根 `package.json` 用 cross-env 写入 `KIT_ENV`。直接运行
-`scripts/start.mjs` 且未设置 `KIT_ENV` 时退出。`pnpm dev` 以及服务端开发脚本在 `KIT_ENV` 不是
+`scripts/start.mjs` 且未设置 `KIT_ENV` 时退出。`pnpm dev:desktop` 和服务端包级开发脚本在显式设置的 `KIT_ENV` 不是
 development 时退出。其他值在启动前失败。文件选择不看 `NODE_ENV`。非空值覆盖 shell 同名变量。
 `BAILIAN_BASE_URL` 与 `BAILIAN_WORKSPACE_ID` 中一项已配置地址时，另一项的显式空值也覆盖 shell。
 相对 `KIT_DATA_DIR` 与 `KIT_EVAL_WORKSPACES` 只相对仓库根解析一次，绝对路径使用 `path.isAbsolute` 判断。
 未设置 `KIT_DATA_DIR` 时使用仓库根 `.data`。合并结果只传给子进程。旧 `.env` 的一次性复制只发生在开发命令，
 复制先写同目录临时文件再链接到目标名。直接运行 `node apps/server/dist/bin.js` 或包级 `start` 同样固定为
 production，不复制旧文件，也不跟随壳层 `KIT_ENV`。合并结果传给 `loadConfig`，不写回 `process.env`。
-只有入口位于该仓库 `apps/server/` 时才读取模式文件；放在 checkout 其他目录的发行包只使用平台环境。
-`KIT_ENV_FILE=off` 或父进程已装入环境时不再读取。除 `KIT_ENV=development` 外，`ADMIN_TOKEN=change-me` 会退出。
+只有入口位于该仓库 `apps/server/` 时才读取项目配置和模式文件；放在 checkout 其他目录的发行包只使用平台环境。
+`KIT_ENV_FILE=off` 或父进程已装入环境时不再读取。遗留静态令牌非空即拒绝启动。
 开发启动若发现升级前包目录中的 `kit.sqlite` 与本次打开的目录不同，打印两处路径，不搬动数据库。生产启动不提示。
 
-员工端固定同时提供 Kit 成员密码和企业登录。macOS 和 Linux 的开发入口可在未配置外部 issuer 时启动本地 Keycloak。
+员工登录页的本地注册由服务端 `KIT_MEMBER_REGISTRATION_ENABLED` 显式开放，默认关闭，依赖员工密码登录。登录卡片切换注册时不切换路由或启动企业认证。服务端在同一事务中写入本地员工与注册审计，注册成功后仍需验密登录。管理员和员工自助建号复用成员目录的唯一性检查，注册不允许指定角色或关联企业身份。
+
+员工端默认同时提供 Kit 成员密码和企业登录。`KIT_SSO_ENABLED=false` 时，开发入口直接启动 Kit Server，
+生产入口也可省略 Realm 配置。启用企业登录时，macOS 和 Linux 的开发入口可在未配置外部 issuer 时启动本地 Keycloak。
 发行包按需下载和校验，Realm 和客户端就绪后再启动 Kit Server。连接参数作为环境变量传给
 开发服务，详细默认值见[服务端 README](../apps/server/README.md#开发时联动启动)。
 
@@ -161,10 +168,10 @@ Vue 适配只管理订阅与生命周期，业务请求、SSE 与快照仍由同
 - 欢迎态复用 `EmptyState` 与 `Prompts` 整体居中，推荐问题按可用宽度排列；加载态使用
   `EmptyState loading`，错误态复用 `ErrorState`。广场、个人用量和成员登录共用主题卡片、
   控件与焦点样式，仍由原有 hooks 和页面编排持有数据、路由及认证状态。
-- 员工端在 `apps/web/index.html` 的根节点通过 `data-kit-appearance="workspace"` 选择独立
-  的暖灰视觉基础；亮暗色板、语义字号、实色表面、选中／焦点、状态色和圆角／阴影统一定义
-  在 `chat-ui/theme.css`。管理端与默认组件预览不启用该属性，保留原有色板；Portal 与
-  移动抽屉继承页面根节点主题。
+- 员工端在 `apps/web/index.html` 的根节点通过 `data-kit-appearance="bailian"` 选择百炼视觉
+  基础（颜色迁移自 console 的 antd-theme.ts 百炼 token，几何 token 沿用冻结默认）；亮暗色板、
+  语义字号、实色表面、选中／焦点、状态色和圆角／阴影统一定义在 `chat-ui/theme.css`。管理端与
+  默认组件预览不启用该属性，保留原有色板；Portal 与移动抽屉继承页面根节点主题。
 - `server`：使用 Kit SDK 的共享协议与允许的数据能力；上游 `@openagentpack/sdk` 的
   Provider 运行时访问集中在 gateway，不反向依赖 React 或应用 UI。
 - UI 组件栈边界：antd 仅限 `apps/console`（ADR-0015），其余 app 与全部 packages 禁止；
@@ -255,7 +262,8 @@ Console 模态确认保留焦点约束、显式动作与关闭后的焦点恢复
 
 管理端以 Browser History API（`pushState` / `replaceState` / `popstate`）实现路径路由；
 应用仍是静态 CSR，不需要服务端渲染。URL 决定页面与资源定位，认证只拦截内容，不丢弃原路径。
-根路径 `/`、旧权限页 `/agent-access`、旧上架目录 `/catalog`、旧导入预设包页 `/preset-packs/import`、旧评测页 `/eval`、
+根路径 `/` 无路由定位参数时显示模版列表并保留原路径、宿主参数和锚点，显式进入列表使用 `/templates`。
+带路由定位参数的根路径、旧权限页 `/agent-access`、旧上架目录 `/catalog`、旧导入预设包页 `/preset-packs/import`、旧评测页 `/eval`、
 旧工作台 `/project` 及其子页面和无法识别的路径规范化到 `/templates`。旧评测链接中的 `workspace` 和 `run` 参数会清除。
 旧 `agent` 定位参数会清除，旧工作台不再渲染或请求项目数据；智能体资产父菜单同样进入模版列表。
 管理端不提供独立上架目录页面；上下架与展示配置维护由模版管理承载，底层 Catalog 数据与接口保留。
@@ -347,7 +355,7 @@ Turbopack 编译进程的临时监听端口；文档站自身的开发及默认�
 
 发布产物不复制 `.env`、`.env.development`、`.env.production` 或本地数据库；凭据由部署环境仅向后端注入。
 服务端只在入口位于仓库 `apps/server/` 时读取模式文件。发行包，包括解压到 checkout 子目录的副本，只使用平台环境。
-平台注入的 `ADMIN_TOKEN=change-me` 在非 development 进程中拒绝启动。加载器位于 `apps/server` 但解析失败时，
+加载器位于 `apps/server` 但解析失败时，
 错误继续抛出，不当成发行包回退。
 数据目录与本地资源必须位于持久化磁盘，独立于可替换的代码产物，并避免并发启动多个写实例。
 
@@ -408,7 +416,7 @@ HTTP 边界接收退出信号后取消流式请求，HTTP 停止监听后释放�
    `docs/research/sdk-session-runtime.md`，改 gateway 前必读。
 2. **事件不落库**。Kit 数据库存 catalog、已保存模版配置目录与不可变配置版本、成员目录、session 本地索引、成员累计用量数值快照、
    删除阶段、月度限额数值增量与请求幂等索引、兼容 Credits 账本、operation 与审计。快照只含归属与运营字段，不含事件、消息正文或
-   附件字节。ADR-0036 允许将主会话事件单独写入 MongoDB，每条消息一个文档。默认由本地实时流在主会话进入 idle 或 failed 时入队，
+   附件字节。ADR-0038 允许将主会话事件单独写入 MongoDB，每条消息一个文档。默认由本地实时流在主会话进入 idle 或 failed 时入队，
    公网回调须显式选择 `webhook`。缺省连接本机 MongoDB。设为 `off` 时不回写正文，员工历史直接读 Provider，游标原样透传。
    启用副本时，调度器与历史请求共用同步流程。关系库只保存任务、发布版本与定稿末条编号。
    每轮同步先撤销旧发布版本，按代次写入不可见正文，检查封印和代次后激活。旧代正文、未完成的写入和已删除会话均受代次保护。
@@ -450,8 +458,10 @@ SQLite 的读写排队保护单连接事务。MySQL 和 PostgreSQL 使用连接�
 `(iss, sub)` 绑定。机密客户端还会验证 ID Token 的客户端受众、交易 `nonce` 和两枚令牌的用户标识，
 通过后才为已有成员签发 Kit 会话或进入首次绑定。公开客户端在成功后清除内存中的企业令牌。
 机密客户端的企业令牌只在后端使用。后续业务请求通过 Kit HttpOnly Cookie 鉴权，账密入口复用同一会话服务。
-会话、附件权限和用量沿用此稳定身份。首次登录的员工验证已有 Kit 密码即可绑定，点击「跳过」
-则创建仅 SSO 的独立成员。两端复用 SDK 的待绑定状态，确认成员后才开放业务页面。
+会话、附件权限和用量沿用此稳定身份。允许自助入驻时，员工密码开启则显示不包含个人信息的欢迎弹窗。
+员工可验证原 Kit 账号并关联，或直接进入无密码独立账号。选择前取消不建号，独立账号不可合并。关闭员工密码时自动创建无密码成员。
+密码开启时可在「账号与安全」为原成员设置账号密码，已设密码的成员可修改密码。已有密码的未绑定员工可主动关联未占用的企业身份。
+公共和机密网页客户端复用 SDK 待绑定状态，确认成员后才开放业务页面。
 Console 的成员列表可查看绑定状态，管理员可解除已有绑定。恢复已撤销的企业访问使用管理端绑定 API。
 
 Keycloak 独立部署，SDK 的宿主接口隔离浏览器认证库。其他企业身份源可在同一 Realm 上游
@@ -460,12 +470,11 @@ Keycloak 独立部署，SDK 的宿主接口隔离浏览器认证库。其他企�
 
 ### 管理员 OIDC 登录
 
-Console 与员工端可共用一个机密 Keycloak Client 和服务端换码服务。回调地址、登录交易和 Kit
-Cookie 分别绑定各自入口。服务端使用签名 access token 的 Group 路径判定准入，Console 管理
-主体由 issuer 与 sub 派生。管理员和员工的 Kit 会话均在空闲 12 小时或登录满 7 天时到期。
-管理会话的组资格由同一机密 Client 的只读服务账号在 Keycloak 复核，结果最多复用 60 秒。
-复核覆盖管理请求、活动续期和已打开的管理流。Keycloak 用户停用、删除或移出管理员组后，
-Kit 在复核时收回对应会话的管理权限。
+两端可共用 Public 或 Confidential 客户端。登录交易、回调、账号类型和 Cookie 按目标平台隔离。
+员工 Web 与 Electron 均走员工入口。管理员密码登录、员工密码登录只验证平台账号，独立控制开关。
+企业登录校验来源与签名后，先核对该端配置的完整组路径，再恢复绑定或创建账号。未配置组时允许所有
+通过企业认证的用户进入该端。会话闲置 12 小时或登录满 7 天到期。仅 A 记录的原机密双组部署
+保留原有无组员工准入和管理端 60 秒组复核，新部署在登录时判定企业准入。详见[升级手册](auth-delivery.md)。
 旧令牌主体通过带确认的管理接口迁移，持久化映射和审计读取范围。架构决策见
 [ADR-0035](./adr/0035-keycloak-admin-oidc.md)。
 
@@ -650,7 +659,7 @@ Kit Server → KitClient → createKitChatProvider ─────────�
   并取消迟到响应的正文，不额外增加请求超时或重试。
   恢复或撤销遇到网络错误时显示重试，不回落为匿名，不向另一后端转发旧令牌。
 - 体验页的 `src/lib/host.ts` 读取注入的宿主能力；能力缺失时回退浏览器实现。
-  主题偏好优先采用宿主注入值，为 null 时继续读取浏览器暗色偏好；文件下载优先调用宿主
+  体验页锁定亮色（bailian 外观不启用暗色），不读取系统或宿主的主题偏好；文件下载优先调用宿主
   `saveFile`，不支持时统一走 `saveBlobInBrowser`，不在业务组件重写对象 URL 下载逻辑。
 - 体验页在发送这一用户手势内按需申请浏览器通知权限。SDK 从 Provider 主会话状态事件投影
   `providerTurn`。体验页观察到当前会话的回合运行、累计运行超过 5 分钟且正常完成时，通过
@@ -670,8 +679,8 @@ ProviderGateway，不改变 SDK 或 ChatProvider 合同。成员列表只读取�
 | --- | --- |
 | 凭据 | 只在 Kit Server 或自建后端的 env / 密钥管理；不进库、不下发、不入日志（脱敏过滤器） |
 | 终端用户 | 成员密码和企业登录均使用稳定 `member_id`，会话与用量按 `subjectId` 过滤；未登录的业务请求返回 401 |
-| 管理端 | 管理员 Cookie 会话或 `ADMIN_TOKEN` / `KIT_ADMIN_TOKENS` 管理 Bearer。Guard 验证 `admin` 身份，审计记录稳定主体标识 |
-| 成员目录 | 管理员可查询及创建成员。用户名大小写不敏感且唯一，密码只存加盐派生值 |
+| 管理端 | 管理员 Cookie 会话或独立的机器服务身份。Guard 验证 `admin` 身份，审计记录稳定主体标识 |
+| 成员目录 | 管理员可查询及创建成员。同一账号类型的用户名大小写不敏感且唯一，密码只存加盐派生值 |
 | 流量与体积 | 按 subject 令牌桶限流（429 + `retry-after`）；JSON 与上传分别有请求体上限（413） |
 | 观测 | `GET /api/admin/metrics`（Prometheus 文本）；label 只用路由模板/方法/状态码 |
 | 跨域 | `KIT_CORS_ORIGINS` 白名单，支持 loopback 端口通配（`http://127.0.0.1:*`，默认已含）；通配对非 loopback 域名一律忽略 |

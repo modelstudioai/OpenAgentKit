@@ -1,8 +1,9 @@
-import { skillInputTokens } from "@openagentkit/sdk/protocol";
+import { mcpInputMarkerRanges, skillInputTokens } from "@openagentkit/sdk/protocol";
 import {
 	type AttachmentItem,
 	Attachments,
 	type AttachmentsRef,
+	McpGlyph,
 	Sender,
 	type SenderRef,
 	type SenderSelection,
@@ -21,6 +22,7 @@ export interface AttachmentSenderProps {
 	// 在应用回调中处理会话挂载，上传只得到文件引用。
 	onSubmit: (text: string, fileIds: string[], skills?: string[]) => Promise<void>;
 	skills?: SenderSkill[];
+	mcpServers?: { name: string; description?: string }[];
 	onStop: () => void;
 	canSend: boolean;
 	turnRunning: boolean;
@@ -35,6 +37,7 @@ export function AttachmentSender({
 	canSend,
 	turnRunning,
 	skills,
+	mcpServers,
 }: AttachmentSenderProps) {
 	const [draft, setDraft] = useState("");
 	const [selection, setSelection] = useState<SenderSelection>({ start: 0, end: 0 });
@@ -136,28 +139,43 @@ export function AttachmentSender({
 
 	const filesBlocked = files.some((file) => file.status !== "done" || !file.fileId);
 	const skillNames = skills?.map((skill) => skill.name) ?? [];
+	const mcpNames = mcpServers?.map((server) => server.name) ?? [];
 
 	return (
 		<div className="flex flex-col gap-2" data-kit-appearance="workspace">
 			<Suggestion
 				block
-				items={(skills ?? []).map((skill) => ({
-					value: skill.name,
-					label: skill.name,
-					description: skill.description,
-					icon: <SkillGlyph className="size-4" />,
-				}))}
+				items={[
+					...(skills ?? []).map((skill) => ({
+						value: skill.name,
+						label: skill.name,
+						description: skill.description,
+						icon: <SkillGlyph className="size-4" />,
+					})),
+					...(mcpServers ?? []).map((server) => ({
+						value: server.name,
+						label: server.name,
+						description: server.description,
+						icon: <McpGlyph className="size-4" />,
+					})),
+				]}
 				value={draft}
 				caret={selection.end}
 				trigger="/"
-				filter={(item, query) =>
-					item.value.toLowerCase().startsWith(query.toLowerCase()) &&
-					!skillInputTokens(draft, skillNames).includes(item.value)
-				}
+				filter={(item, query) => {
+					// MCP 是 @name 意图标记（ADR-0016），已插入的不重复候选。
+					const inserted = mcpInputMarkerRanges(draft, mcpNames).map((marker) => marker.name);
+					return (
+						item.value.toLowerCase().startsWith(query.toLowerCase()) &&
+						!skillInputTokens(draft, skillNames).includes(item.value) &&
+						!inserted.includes(item.value)
+					);
+				}}
 				onSelect={(_, item, context) => {
 					if (!context) return;
 					const end = draft[context.end] === " " ? context.end + 1 : context.end;
-					sender.current?.replaceRange(context.start, end, `/${item.value} `);
+					const prefix = mcpNames.includes(item.value) ? "@" : "/";
+					sender.current?.replaceRange(context.start, end, `${prefix}${item.value} `);
 				}}
 			>
 				{({ onKeyDown, inputProps }) => (
@@ -169,6 +187,7 @@ export function AttachmentSender({
 						variant="workspace"
 						value={draft}
 						skills={skills}
+						mcpServers={mcpServers}
 						onChange={setDraft}
 						placeholder="输入消息或粘贴文件"
 						loading={turnRunning}

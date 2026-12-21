@@ -1,10 +1,14 @@
-import type { ArtifactHost } from "@openagentkit/sdk/files";
+import type { ArtifactHost, ArtifactPreviewTarget } from "@openagentkit/sdk/files";
 /** 体验页使用的宿主能力：壳注入优先，缺失能力回退到浏览器实现。 */
 export interface HostCapabilities {
 	pickFiles?(options?: { multiple?: boolean; accept?: string }): Promise<File[] | null>;
 	saveFile?(input: { filename: string; blob: Blob }): Promise<boolean>;
 	copyText?(text: string): Promise<boolean>;
-	preferredColorScheme?(): "light" | "dark" | null;
+}
+
+/** HTML 沙箱预览的宿主 UI 控制器：应用以界面状态实现窗口开合，SDK 经 show 投递下载完成的 blob。 */
+export interface HtmlPreviewHost {
+	open(input: { filename: string }): ArtifactPreviewTarget | null;
 }
 
 declare global {
@@ -51,14 +55,10 @@ export function createBrowserHostCapabilities(): HostCapabilities {
 		},
 		saveFile: saveBlobInBrowser,
 		copyText: copyTextInBrowser,
-		preferredColorScheme() {
-			if (typeof window === "undefined" || typeof window.matchMedia !== "function") return null;
-			return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-		},
 	};
 }
 
-/** 注入能力逐项覆盖浏览器实现；主题偏好为 null 时继续使用浏览器偏好。 */
+/** 注入能力逐项覆盖浏览器实现。 */
 export function resolveHostCapabilities(): HostCapabilities {
 	const browser = createBrowserHostCapabilities();
 	if (typeof window === "undefined" || !window.__OPENAGENTPACK_KIT_BRIDGE__) return browser;
@@ -67,12 +67,11 @@ export function resolveHostCapabilities(): HostCapabilities {
 		pickFiles: injected.pickFiles ?? browser.pickFiles,
 		saveFile: injected.saveFile ?? browser.saveFile,
 		copyText: injected.copyText ?? browser.copyText,
-		preferredColorScheme: () => injected.preferredColorScheme?.() ?? browser.preferredColorScheme?.() ?? null,
 	};
 }
 
 /** Browser effects only; authentication, file types and download workflow belong to the public SDK. */
-export function createArtifactHost(host: HostCapabilities): ArtifactHost {
+export function createArtifactHost(host: HostCapabilities, htmlPreview?: HtmlPreviewHost): ArtifactHost {
 	return {
 		save: host.saveFile,
 		fallbackSave: saveBlobInBrowser,
@@ -90,5 +89,7 @@ export function createArtifactHost(host: HostCapabilities): ArtifactHost {
 				close: () => target.close(),
 			};
 		},
+		// HTML 文档不允许 blob URL 导航（顶层文档执行脚本）；沙箱预览窗口由应用界面实现。
+		reserveSandboxedPreview: htmlPreview ? (input) => htmlPreview.open(input) : undefined,
 	};
 }

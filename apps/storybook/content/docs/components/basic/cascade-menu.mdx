@@ -1,0 +1,113 @@
+---
+title: CascadeMenu 级联选择器
+description: 会话行菜单这类级联操作菜单：定型 224 弹层与条目基座，二级偏移可配
+---
+
+`CascadeMenu` 是行尾操作菜单的定型壳：`CascadeMenu`/`CascadeMenuTrigger`/`CascadeMenuSub`/
+`CascadeMenuSubTrigger` 与 [Menu](/docs/components/basic/menu) 同形透传 Radix 能力，
+`CascadeMenuContent` 与 `CascadeMenuSubContent` 定型级联弹层（16px 圆角、设计稿阴影、内边距 4、
+条目间 2），`CascadeMenuItem` 在条目基座上加危险色，`CascadeMenuSeparator` 定型危险区前的实线
+分组线。体验页侧栏会话行的「更多操作」菜单是它的消费方。
+
+```tsx
+import {
+	CascadeMenu,
+	CascadeMenuContent,
+	CascadeMenuItem,
+	CascadeMenuSeparator,
+	CascadeMenuSub,
+	CascadeMenuSubContent,
+	CascadeMenuSubTrigger,
+	CascadeMenuTrigger,
+} from "@openagentpack/kit-chat-ui";
+```
+
+copy-in 接入（复制后 import 改为项目内路径；组件基座来自 menu，会一并复制）：
+
+```bash
+pnpm kit:add cascade-menu
+pnpm add @radix-ui/react-dropdown-menu
+```
+
+交给 coding agent 接入时使用 [kit-components Skill](/docs/skill/kit-components)；主题与渲染依赖见
+[组件总览](/docs/components#主题)。可运行的组合示例见 kit-components Skill 的 `cascade-menu` 示例。
+
+## 何时使用
+
+- 列表行尾「更多操作」级联菜单：弹层向下打开并右悬挂在正文上，偏移由 `align`/`sideOffset`/
+  `alignOffset` 配置（一级与二级各自可配）。
+- 「移到项目」这类带二级的条目：`CascadeMenuSub` 包住 `CascadeMenuSubTrigger` 与
+  `CascadeMenuSubContent`，二级触发行缺省渲染右向箭头。
+- 需要 token 化的默认弹层（14px 圆角、`--kit-shadow`、可虚线分组）时用
+  [Menu](/docs/components/basic/menu)；本组件弹层规格取自设计稿。
+
+## API
+
+八个导出：Root/Trigger/Sub/SubTrigger 透传 Radix，Content/Item/Separator/SubContent 定型样式。
+
+### CascadeMenuContent
+
+| 属性 | 说明 | 类型 | 默认值 |
+| --- | --- | --- | --- |
+| `align` | 弹层与触发器的对齐方向 | `"start" \| "center" \| "end"` | `"start"` |
+| `sideOffset` | 弹层与触发器的间距 | `number` | `6` |
+| `alignOffset` | 沿对齐轴的偏移（如侧栏右悬挂） | `number` | Radix 默认 |
+| `className` | 追加到弹层的 Tailwind 工具类（224 宽在此固定，如 `w-56`） | `string` | — |
+| 其余属性 | 透传 Radix Content（`side`、`collisionPadding` 等） | Radix Content props | — |
+
+弹层经 Portal 渲染到 body，`z-index` 固定 9999；空间不足时由 Radix 自动避让与翻面。
+
+### CascadeMenuItem
+
+| 属性 | 说明 | 类型 | 默认值 |
+| --- | --- | --- | --- |
+| `icon` | 行首图标，调用方按 16px 传入（如 `size-4` 的 svg） | `ReactNode` | — |
+| `danger` | 危险动作（永久删除等）：文案与图标转 `--kit-danger` 色 | `boolean` | `false` |
+| `onSelect` | 选中回调，点击与键盘 Enter 都触发 | `(event: Event) => void` | — |
+| `disabled` | 禁用该项，键盘导航自动跳过 | `boolean` | `false` |
+| 其余属性 | 透传 Radix Item | Radix Item props | — |
+
+条目基座与 MenuItem 共享：32 高、13/20 文案、12px 圆角、8px 图文距；悬停与键盘高亮走 Radix 的
+`data-highlighted`。删除会话等不可逆操作仍须先走 AlertDialog 确认。
+
+### CascadeMenuSeparator
+
+| 属性 | 说明 | 类型 | 默认值 |
+| --- | --- | --- | --- |
+| `className` | 追加到分隔线的 Tailwind 工具类 | `string` | — |
+| 其余属性 | 透传 Radix Separator | Radix Separator props | — |
+
+固定实线 `--kit-border`，上下 4px、左右 12px 缩进由组件持有；与 MenuSeparator 的
+`--kit-border-subtle` 轻分组线不同档。
+
+### CascadeMenuSubContent
+
+| 属性 | 说明 | 类型 | 默认值 |
+| --- | --- | --- | --- |
+| `align` | 二级弹层与触发行的对齐方向 | `"start" \| "center" \| "end"` | `"start"` |
+| `sideOffset` | 二级弹层与触发行的间距 | `number` | `6` |
+| `alignOffset` | 沿对齐轴的偏移 | `number` | Radix 默认 |
+| `className` | 追加到弹层的 Tailwind 工具类（宽度在此固定） | `string` | — |
+| 其余属性 | 透传 Radix SubContent | Radix SubContent props | — |
+
+二级弹层与一级同规格；键盘右方向键进入，Escape 或左方向键返回一级。
+
+## 主题变量（Design Token）
+
+引入 `@openagentpack/kit-chat-ui/theme.css` 后使用以下冻结 token。下表列出亮色值，
+暗色由 `data-kit-theme="dark"` 使用对应色板。
+
+| Token | 用途 | 默认主题 | 工作区主题 |
+| --- | --- | --- | --- |
+| `--kit-surface` | 弹层底色 | `#ffffff` | `#ffffff` |
+| `--kit-border` | 弹层描边与分隔线线色 | `#e3e6ef` | `#e5e5e5` |
+| `--kit-bg-subtle` | 菜单项悬停与键盘高亮底色 | `#f6f7fb` | `#f7f7f7` |
+| `--kit-fg` | 菜单文字 | `#101322` | `#171717` |
+| `--kit-danger` | 危险项文字与图标 | `#dc2626` | `#ad372f` |
+| `--kit-radius-control` | 菜单条目圆角 | `12px` | `12px` |
+| `--kit-leading-caption` | 菜单条目文字行高 | `20px` | `20px` |
+| `--kit-text-label` | 菜单项文字档位 | `13px` | `13px` |
+
+弹层 16px 圆角与 `0 6px 10px` 5% 阴影取设计稿规格（kit token 无对应档位）；条目基座（13/20 文案、
+12px 圆角）与 Menu 共享。入场动效消费 `--kit-animate-overlay-in`，`prefers-reduced-motion` 下
+自动降级为无动画。更多主题配置见 [组件总览](/docs/components#主题)。

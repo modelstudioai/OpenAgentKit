@@ -11,6 +11,7 @@ export interface ActionsStrings {
 	feedbackAriaLabel: string;
 	like: string;
 	dislike: string;
+	regenerate: string;
 }
 
 const actionsStrings: KitStringTable<ActionsStrings> = {
@@ -24,6 +25,7 @@ const actionsStrings: KitStringTable<ActionsStrings> = {
 		feedbackAriaLabel: "回答反馈",
 		like: "点赞",
 		dislike: "点踩",
+		regenerate: "重新生成",
 	},
 	en: {
 		listAriaLabel: "Actions",
@@ -35,6 +37,7 @@ const actionsStrings: KitStringTable<ActionsStrings> = {
 		feedbackAriaLabel: "Answer feedback",
 		like: "Helpful",
 		dislike: "Not helpful",
+		regenerate: "Regenerate",
 	},
 };
 

@@ -27,6 +27,7 @@ function runDev(
 	mkdirSync(join(root, "bin"));
 	copyFileSync(new URL("./dev.mjs", import.meta.url), join(root, "scripts/dev.mjs"));
 	copyFileSync(new URL("./load-env.mjs", import.meta.url), join(root, "scripts/load-env.mjs"));
+	copyFileSync(new URL("./kit-config.ts", import.meta.url), join(root, "scripts/kit-config.ts"));
 	symlinkSync(new URL("../node_modules", import.meta.url), join(root, "node_modules"), "dir");
 	if (entry === "start") {
 		copyFileSync(new URL("./start.mjs", import.meta.url), join(root, "scripts/start.mjs"));
@@ -52,7 +53,7 @@ if (args[0] === "exec") {
   record("build-ready");
 } else {
   if (!existsSync("dependencies-ready")) process.exit(91);
-  record("dev", { target: args[1], command: args.at(-1) });
+  record("dev", { target: args[1], command: args.at(-1), noHash: process.env.KIT_WEB_NO_HASH });
   const timer = setInterval(() => {
     const started = readFileSync("trace.jsonl", "utf8").trim().split("\\n")
       .map((line) => JSON.parse(line)).filter((entry) => entry.stage === "dev");
@@ -103,6 +104,7 @@ Object.defineProperty(process, "version", { value: ${JSON.stringify(`v${nodeVers
 	return {
 		...result,
 		trace,
+		kitConfig: readOptional("kit.config.ts"),
 		envContent: readOptional(".env"),
 		development: readOptional(".env.development"),
 		production: readOptional(".env.production"),
@@ -110,8 +112,12 @@ Object.defineProperty(process, "version", { value: ${JSON.stringify(`v${nodeVers
 }
 
 test("Node 24.11.0 冷启动先完成依赖构建，再启动默认四个服务", (t) => {
-	const result = runDev(t, [], { nodeVersion: "24.11.0" });
+	const result = runDev(t, [], {
+		nodeVersion: "24.11.0",
+		inheritedEnv: { TEST_EXPECT_ENV: JSON.stringify({ KIT_GATEWAY: "auto", KIT_SSO_ENABLED: "true" }) },
+	});
 	assert.equal(result.status, 0, result.stderr);
+	assert.match(result.kitConfig, /satisfies KitConfig/);
 	assert.deepEqual(
 		result.trace.slice(0, 2).map((entry) => entry.stage),
 		["build-start", "build-ready"],
@@ -146,6 +152,30 @@ test("指定 server 和 web 时，只启动所选应用", (t) => {
 	);
 });
 
+test("KIT_WEB_PROXY_DEBUG=1 时 web 目标额外启动 watch 构建，其他目标不受影响", (t) => {
+	const result = runDev(t, ["web"], {
+		targetCount: 2,
+		inheritedEnv: { KIT_WEB_PROXY_DEBUG: "1" },
+	});
+	assert.equal(result.status, 0, result.stderr);
+	assert.deepEqual(
+		result.trace
+			.slice(2)
+			.map(({ target, command, noHash }) => [target, command, noHash])
+			.sort(),
+		[
+			["web", "--watch", "1"],
+			["web", "dev", undefined],
+		],
+	);
+	const serverOnly = runDev(t, ["server"], { inheritedEnv: { KIT_WEB_PROXY_DEBUG: "1" } });
+	assert.equal(serverOnly.status, 0, serverOnly.stderr);
+	assert.deepEqual(
+		serverOnly.trace.slice(2).map(({ target, command }) => [target, command]),
+		[["@openagentpack/kit-server", "dev"]],
+	);
+});
+
 test("低于 Node 24.11.0 的版本在创建配置或启动构建前提示升级", (t) => {
 	for (const entry of ["dev", "start"]) {
 		for (const nodeVersion of ["23.11.1", "24.10.0"]) {
@@ -153,24 +183,36 @@ test("低于 Node 24.11.0 的版本在创建配置或启动构建前提示升级
 			assert.equal(result.status, 1);
 			assert.ok(result.stderr.includes(`需要 Node.js >=24.11.0，当前为 v${nodeVersion}`), result.stderr);
 			assert.deepEqual(result.trace, []);
+			assert.equal(result.kitConfig, null);
 			assert.equal(result.envContent, null);
 		}
 	}
 });
 
-test("KIT_ENV=development 时复用已有配置，并通过 dev 入口启动三个应用", (t) => {
+test("开发入口复用旧 env，把开发项目配置传给构建与三个应用", (t) => {
 	const apiKey = "test-key#with spaces";
 	const envContent = `# 保留已有配置\nKIT_GATEWAY=mock\nADMIN_TOKEN=existing-token\nBAILIAN_API_KEY='${apiKey}'\n`;
+	const kitConfig = `export default { development: {
+  server: { port: 8797 }, provider: { gateway: "sdk" }, auth: { sso: { enabled: false } },
+} };`;
 	const result = runDev(t, [], {
 		entry: "start",
 		envContent,
+		files: { "kit.config.ts": kitConfig },
 		inheritedEnv: {
 			KIT_ENV: "development",
 			BAILIAN_API_KEY: "shell-key",
-			TEST_EXPECT_ENV: JSON.stringify({ BAILIAN_API_KEY: apiKey, ADMIN_TOKEN: "existing-token" }),
+			TEST_EXPECT_ENV: JSON.stringify({
+				BAILIAN_API_KEY: apiKey,
+				ADMIN_TOKEN: "existing-token",
+				KIT_GATEWAY: "mock",
+				KIT_SSO_ENABLED: "false",
+				PORT: "8797",
+			}),
 		},
 	});
 	assert.equal(result.status, 0, result.stderr);
+	assert.equal(result.kitConfig, kitConfig);
 	assert.equal(result.envContent, envContent);
 	assert.equal(result.development, envContent);
 	assert.equal(result.production, envContent);
@@ -241,6 +283,7 @@ test("首次在非交互环境启动时给出配置提示，不创建 .env 或�
 	const result = runDev(t, [], { entry: "start", inheritedEnv: { KIT_ENV: "development" } });
 	assert.equal(result.status, 1);
 	assert.match(result.stderr, /首次配置需要交互式终端/);
+	assert.match(result.kitConfig, /satisfies KitConfig/);
 	assert.equal(result.envContent, null);
 	assert.equal(result.development, null);
 	assert.equal(result.production, null);
@@ -265,24 +308,33 @@ test("模式文件已存在时，dev 读取 development，不复制也不采用 
 	assert.ok(!result.stdout.includes("from-dev"));
 });
 
-test("根脚本用 cross-env 写入 KIT_ENV", () => {
+test("根开发入口使用 start:dev，保留桌面开发脚本", () => {
 	const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 	assert.equal(pkg.scripts.start, "cross-env KIT_ENV=production node scripts/start.mjs");
 	assert.equal(pkg.scripts["start:dev"], "cross-env KIT_ENV=development node scripts/start.mjs");
+	assert.equal(pkg.scripts.dev, undefined);
+	assert.equal(pkg.scripts["dev:desktop"], "node scripts/dev.mjs desktop");
 });
 
-test("KIT_ENV=production 只构建并启动服务端，且读取 .env.production", (t) => {
+test("生产入口只构建和启动 Server，使用生产项目配置及 .env.production", (t) => {
 	const development = "ADMIN_TOKEN=from-dev\n";
 	const production = "ADMIN_TOKEN=from-prod\n";
 	const result = runDev(t, [], {
 		entry: "start",
 		targetCount: 1,
-		files: { ".env.development": development, ".env.production": production },
+		files: {
+			".env.development": development,
+			".env.production": production,
+			"kit.config.ts": `export default {
+  development: { server: { port: 8797 } }, production: { server: { port: 8798 } },
+};`,
+		},
 		inheritedEnv: {
 			KIT_ENV: "production",
 			ADMIN_TOKEN: "from-shell",
 			TEST_EXPECT_ENV: JSON.stringify({
 				ADMIN_TOKEN: "from-prod",
+				PORT: "8798",
 				KIT_ENV: "production",
 				KIT_ENV_LOADED: "1",
 			}),
@@ -352,6 +404,7 @@ test("KIT_ENV=production 不补写缺失的 .env.development", (t) => {
 	});
 	assert.equal(result.status, 0, result.stderr);
 	assert.equal(result.envContent, legacy);
+	assert.equal(result.kitConfig, null);
 	assert.equal(result.development, null);
 	assert.equal(result.production, production);
 	assert.ok(!result.stdout.includes("已从 .env 复制"));
@@ -369,7 +422,7 @@ test("未设置 KIT_ENV 时不引导也不构建", (t) => {
 	assert.deepEqual(result.trace, []);
 });
 
-test("pnpm dev 拒绝 production，不复制也不启动", (t) => {
+test("开发编排拒绝 production，不复制也不启动", (t) => {
 	const legacy = "ADMIN_TOKEN=from-legacy\n";
 	const result = runDev(t, [], { envContent: legacy, inheritedEnv: { KIT_ENV: "production" } });
 	assert.equal(result.status, 1);

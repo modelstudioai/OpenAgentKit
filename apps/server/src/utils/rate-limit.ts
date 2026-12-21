@@ -6,6 +6,7 @@
 export interface RateLimiter {
 	/** 返回 true=放行；false=超限（附建议等待秒数）。 */
 	take(key: string, now?: number): { ok: true } | { ok: false; retryAfterSeconds: number };
+	refund(key: string): void;
 	size(): number;
 	reset(): void;
 }
@@ -36,6 +37,10 @@ export function createRateLimiter(options: { rps: number; burst: number; idleTtl
 				for (const [k, b] of buckets) if (now - b.updatedAt > idleTtlMs) buckets.delete(k);
 			}
 			return { ok: true };
+		},
+		refund(key) {
+			const bucket = buckets.get(key);
+			if (bucket) bucket.tokens = Math.min(burst, bucket.tokens + 1);
 		},
 		size: () => buckets.size,
 		reset: () => buckets.clear(),

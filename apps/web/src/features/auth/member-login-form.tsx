@@ -1,134 +1,220 @@
-import { ErrorState } from "@openagentpack/kit-chat-ui";
-import { useState } from "react";
+import {
+	loginButtonClass as buttonClass,
+	ErrorState,
+	LoginFields,
+	LoginLayout,
+	loginCardClass,
+	loginPrimaryButtonClass as primaryButtonClass,
+} from "@openagentpack/kit-chat-ui";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { setLocale } from "../../i18n/index.ts";
+import { InvalidMemberCredentials } from "../../lib/backend.ts";
 
-const fieldClass =
-	"mt-2 block min-h-11 w-full min-w-0 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-bg-subtle)] px-3 py-2.5 text-[length:var(--kit-text-heading)] transition-colors focus-visible:border-[var(--kit-focus)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:opacity-50";
-const buttonClass =
-	"flex min-h-11 w-full items-center justify-center gap-2 rounded-[var(--kit-radius-sm)] px-4 py-2.5 text-[length:var(--kit-text-base)] font-medium transition-opacity enabled:hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-not-allowed disabled:opacity-50";
-const primaryButtonClass = `${buttonClass} bg-[var(--kit-accent)] text-[var(--kit-accent-fg)]`;
+import { type Register, type RegistrationIssue, registerMember } from "./registration.ts";
 
-export function MemberLoginForm({
-	pending,
-	error,
-	onLogin,
-	onOidcLogin,
-	onRetry,
-}: {
+export type LoginFailure = string | InvalidMemberCredentials | null;
+
+interface LoginProps {
 	pending: boolean;
-	error: string | null;
+	error: LoginFailure;
+	onRegister?: Register;
 	onLogin?: (input: { username: string; password: string }) => Promise<void>;
-	onOidcLogin?: () => Promise<void>;
-	onRetry: () => Promise<void>;
-}) {
+	sources?: readonly { id: string; label: string }[];
+	onOidcLogin?: (id?: string) => Promise<void>;
+	locked?: boolean;
+	onExit?: () => void;
+}
+
+export function MemberLoginForm(props: LoginProps) {
 	const { t, i18n } = useTranslation(["auth", "common"]);
 	const isEn = i18n.resolvedLanguage === "en";
 	const nextLocale = isEn ? "zh-CN" : "en";
 	const nextLabel = isEn ? t("common:languageSwitcher.zh") : t("common:languageSwitcher.en");
+	return (
+		<LoginLayout
+			t={(key) => t(key)}
+			locked={props.locked}
+			language={{
+				label: nextLabel,
+				ariaLabel: t("common:languageSwitcher.switchTo", { language: nextLabel }),
+				onClick: () => void setLocale(nextLocale),
+			}}
+		>
+			<LoginCard {...props} />
+		</LoginLayout>
+	);
+}
+function useCredentials({ pending, onLogin, onRegister, locked }: LoginProps) {
+	const [view, setView] = useState<"login" | "register" | "back" | "success">("login");
 	const [username, setUsername] = useState("");
 	const [password, setPassword] = useState("");
-	const description = t(onOidcLogin ? (onLogin ? "dualIntro" : "oidcIntro") : "intro");
+	const [confirmation, setConfirmation] = useState("");
+	const [issue, setIssue] = useState<RegistrationIssue>();
+	const [submitting, setSubmitting] = useState(false);
+	const inFlight = useRef(false);
+	const form = useRef<HTMLFormElement>(null);
+	const canRegister = !!(onRegister && onLogin && !locked);
+	const registering = canRegister && view === "register";
+	const busy = pending || submitting;
+	useEffect(() => {
+		if (view === "login") return;
+		form.current?.querySelector<HTMLInputElement>(view === "success" ? "#login-password" : "#login-username")?.focus();
+	}, [view]);
+	function switchTo(next: typeof view) {
+		setView(next);
+		setIssue(undefined);
+		setPassword("");
+		setConfirmation("");
+	}
+	async function submit(event: FormEvent<HTMLFormElement>) {
+		event.preventDefault();
+		if (busy || inFlight.current || !onLogin) return;
+		if (registering && onRegister) {
+			inFlight.current = true;
+			setSubmitting(true);
+			try {
+				const problem = await registerMember(onRegister, { username, password, confirm_password: confirmation });
+				if (problem) return setIssue(problem);
+				setUsername(username.trim().toLowerCase());
+				switchTo("success");
+			} finally {
+				inFlight.current = false;
+				setSubmitting(false);
+			}
+			return;
+		}
+		setView("login");
+		await onLogin({ username: username.trim(), password })
+			.catch(() => undefined)
+			.finally(() => setPassword(""));
+	}
+	return {
+		registering,
+		canRegister,
+		form,
+		busy,
+		switchTo,
+		submit,
+		issue,
+		view,
+		username,
+		password,
+		confirmation,
+		setUsername,
+		setPassword,
+		setConfirmation,
+	};
+}
+
+type Credentials = ReturnType<typeof useCredentials>;
+
+function LoginCard(props: LoginProps) {
+	const { error } = props;
+	const state = useCredentials(props);
+	const { form, submit, registering, view, issue, busy } = state;
+	const { t } = useTranslation(["auth", "common"]);
+	const failure = error instanceof InvalidMemberCredentials ? t("common:serverErrors.invalidCredentials") : error;
+	const message = issue ? t(issue) : view === "login" && failure;
 	return (
-		<main className="grid min-h-full min-w-0 place-items-center px-4 py-8 sm:px-6">
-			<form
-				aria-labelledby="member-login-heading"
-				className="relative w-full min-w-0 max-w-sm space-y-6 rounded-[var(--kit-radius)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] p-6 shadow-[var(--kit-shadow)] sm:p-8"
-				onSubmit={(event) => {
-					event.preventDefault();
-					if (pending || !onLogin) return;
-					void onLogin({ username: username.trim(), password })
-						.catch(() => undefined)
-						.finally(() => {
-							setPassword("");
-						});
-				}}
+		<form ref={form} aria-labelledby="member-login-heading" className={loginCardClass} onSubmit={submit}>
+			<LoginHeading {...props} registering={registering} success={view === "success"} />
+			{message && <ErrorState hideHeading message={message} />}
+			<fieldset
+				key={registering ? "register" : "login"}
+				disabled={busy}
+				className="mx-auto w-full min-w-0 max-w-sm space-y-5"
 			>
-				<button
-					type="button"
-					aria-label={t("common:languageSwitcher.switchTo", { language: nextLabel })}
-					onClick={() => void setLocale(nextLocale)}
-					className="absolute top-3 right-3 inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] motion-reduce:transition-none"
-				>
-					<svg
-						aria-hidden="true"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						strokeWidth="1.5"
-						className="size-3.5"
-					>
-						<circle cx="12" cy="12" r="9" />
-						<path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
-					</svg>
-					<span>{nextLabel}</span>
-				</button>
-				<header className="text-center">
-					<p className="mb-3 text-[length:var(--kit-text-caption)] font-medium text-[var(--kit-fg-muted)]">
-						Managed Agent
-					</p>
-					<h1 id="member-login-heading" className="text-[length:var(--kit-text-display)] font-medium leading-snug">
-						{t("heading")}
-					</h1>
-					<p className="mt-3 text-[length:var(--kit-text-label)] leading-6 text-[var(--kit-fg-muted)]">{description}</p>
-				</header>
-				{error && (
-					<ErrorState message={error} onRetry={pending ? undefined : () => void onRetry().catch(() => undefined)} />
+				<legend className="sr-only">{t(registering ? "registration.title" : "legend")}</legend>
+				{props.onLogin && (
+					<LoginFields
+						t={(key) => t(key)}
+						state={{ ...state, registrationText: (key) => t(key) }}
+						dual={!!props.onOidcLogin}
+					/>
 				)}
-				<fieldset disabled={pending} className="min-w-0 space-y-5">
-					<legend className="sr-only">{t("legend")}</legend>
-					{onLogin && (
-						<>
-							<div>
-								<label htmlFor="login-username" className="text-[length:var(--kit-text-label)] font-medium">
-									{t("username")}
-								</label>
-								<input
-									id="login-username"
-									name="username"
-									autoComplete="username"
-									required
-									maxLength={32}
-									value={username}
-									onChange={(event) => setUsername(event.target.value)}
-									className={fieldClass}
-								/>
-							</div>
-							<div>
-								<label htmlFor="login-password" className="text-[length:var(--kit-text-label)] font-medium">
-									{t("password")}
-								</label>
-								<input
-									id="login-password"
-									name="password"
-									type="password"
-									autoComplete="current-password"
-									required
-									maxLength={128}
-									value={password}
-									onChange={(event) => setPassword(event.target.value)}
-									className={fieldClass}
-								/>
-							</div>
-							<button type="submit" aria-busy={pending} className={primaryButtonClass}>
-								{t(pending ? "processing" : onOidcLogin ? "passwordSubmit" : "submit")}
-							</button>
-						</>
-					)}
-					{onOidcLogin && (
-						<button
-							type="button"
-							aria-busy={pending}
-							className={
-								onLogin ? `${buttonClass} border border-[var(--kit-border)] text-[var(--kit-fg)]` : primaryButtonClass
-							}
-							onClick={() => void onOidcLogin().catch(() => undefined)}
-						>
-							{t("oidcSubmit")}
-						</button>
-					)}
-				</fieldset>
-			</form>
-		</main>
+				<OtherActions {...props} state={state} />
+			</fieldset>
+		</form>
+	);
+}
+
+function LoginHeading({
+	onOidcLogin,
+	onLogin,
+	locked,
+	registering,
+	success,
+}: LoginProps & { registering: boolean; success: boolean }) {
+	const { t } = useTranslation("auth");
+	const description = registering
+		? "registration.description"
+		: success
+			? "registration.success"
+			: !onLogin && !onOidcLogin
+				? "noLogin"
+				: null;
+	return (
+		<header className="text-center">
+			<h1
+				id="member-login-heading"
+				className={
+					locked || registering
+						? "text-3xl font-medium leading-snug"
+						: "mx-auto w-fit whitespace-nowrap text-4xl font-medium leading-snug"
+				}
+			>
+				{t(registering ? "registration.title" : locked ? "desktopLocked" : "heading")}
+			</h1>
+			{description && (
+				<p role="status" className="mt-3 text-[length:var(--kit-text-label)] leading-6 text-[var(--kit-fg-muted)]">
+					{t(description)}
+				</p>
+			)}
+		</header>
+	);
+}
+
+function OtherActions({ sources, onOidcLogin, onExit, onLogin, pending, state }: LoginProps & { state: Credentials }) {
+	const { registering, canRegister, switchTo } = state;
+	const { t } = useTranslation("auth");
+	return (
+		<>
+			{!registering &&
+				onOidcLogin &&
+				(sources ?? [undefined]).map((source) => (
+					<button
+						key={source?.id ?? "legacy"}
+						type="button"
+						aria-busy={pending}
+						className={
+							onLogin ? `${buttonClass} border border-[var(--kit-border)] text-[var(--kit-fg)]` : primaryButtonClass
+						}
+						onClick={() => {
+							switchTo("login");
+							void onOidcLogin(source?.id).catch(() => undefined);
+						}}
+					>
+						{source?.label ?? t("oidcSubmit")}
+					</button>
+				))}
+			{canRegister && (
+				<p className="text-center text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
+					{!registering && t("registration.prompt")}
+					<button
+						type="button"
+						className="cursor-pointer px-1 py-1 font-medium text-[var(--kit-fg)] underline-offset-4 hover:underline disabled:cursor-not-allowed"
+						onClick={() => switchTo(registering ? "back" : "register")}
+					>
+						{t(registering ? "registration.back" : "registration.open")}
+					</button>
+				</p>
+			)}
+			{onExit && (
+				<button type="button" className={buttonClass} onClick={onExit}>
+					{t("logout")}
+				</button>
+			)}
+		</>
 	);
 }

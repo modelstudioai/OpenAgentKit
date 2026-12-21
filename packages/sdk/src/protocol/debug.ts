@@ -40,6 +40,8 @@ export const AdminIdentityViewSchema = z.object({ role: z.literal("admin"), subj
 export type AdminIdentityView = z.infer<typeof AdminIdentityViewSchema>;
 
 export const AdminCookieSessionViewSchema = AdminIdentityViewSchema.extend({
+	login_method: z.enum(["password", "oidc"]).optional(),
+	member_id: z.string().optional(),
 	session_id: z.string().regex(/^[0-9a-f]{64}$/),
 	expires_at: z.iso.datetime(),
 });

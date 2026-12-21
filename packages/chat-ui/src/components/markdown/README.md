@@ -4,6 +4,7 @@
 
 - `children` 是 Markdown 字符串。
 - 代码和图表展示分别复用 CodeHighlighter 与 Mermaid，不另建渲染器。
+- `variant="prose"` / `"thinking"` 提供模型体验稿排版；prose 与 thinking 的行内代码点击即复制，代码块内不响应。
 
 ## Props
 
@@ -12,6 +13,7 @@
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `children` | `string` | 是 | — | Markdown 原文 |
+| `variant` | `"default" \| "prose" \| "thinking"` | 否 | `"default"` | 排版变体：default 公开形态；prose 正文排版；thinking 深度思考区排版 |
 
 ## 导出与使用
 

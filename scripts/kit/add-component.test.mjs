@@ -13,6 +13,28 @@ for (const { name, directory, args, source, files } of [
 	{ name: "当前项目默认使用 React", directory: false, args: ["message"], source: "chat-ui", files: reactFiles },
 	{ name: "使用 --dir 指定项目", directory: true, args: ["message"], source: "chat-ui", files: reactFiles },
 	{
+		name: "兼容 toast 命令复制轻提示和通知卡",
+		directory: true,
+		args: ["toast"],
+		source: "chat-ui",
+		files: [
+			"toast/index.ts",
+			"message-tip/index.tsx",
+			"message-tip/store.ts",
+			"notification/index.tsx",
+			"notification/store.ts",
+			"notification/strings.ts",
+			"notification/use-notifications.ts",
+		],
+	},
+	{
+		name: "独立复制子 Agent 面板和资源面板依赖",
+		directory: true,
+		args: ["sub-agent-panel"],
+		source: "chat-ui",
+		files: ["process/sub-agent-panel/index.tsx", "aside-panel/index.tsx"],
+	},
+	{
 		name: "使用 --framework vue 复制 Chat 与传递依赖",
 		directory: true,
 		args: ["chat", "--framework", "vue"],

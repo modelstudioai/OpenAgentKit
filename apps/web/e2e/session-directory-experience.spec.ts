@@ -1,6 +1,11 @@
 import type { SessionSummary } from "@openagentkit/sdk/protocol";
 import { expect, test } from "./fixtures.ts";
-import { openSessionList, scrollSessionDirectoryDown as scrollDown, seedListedAgent } from "./helpers.ts";
+import {
+	openSessionList,
+	pageSessionId,
+	scrollSessionDirectoryDown as scrollDown,
+	seedListedAgent,
+} from "./helpers.ts";
 
 function sessionsFor(slug: string, count: number): SessionSummary[] {
 	return Array.from({ length: count }, (_, index) => ({
@@ -67,7 +72,7 @@ test("分组：展开才读取十条，触底分页且独立缓存，较早会�
 			});
 		},
 	);
-	await page.goto(`/?agent=${large}`);
+	await page.goto(`/chat/${large}`);
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 	await openSessionList(page);
 	const group = page.getByTestId(`group-sessions-${large}`);
@@ -76,8 +81,9 @@ test("分组：展开才读取十条，触底分页且独立缓存，较早会�
 	expect(tokens).toEqual([]);
 	expect(smallTokens).toEqual([]);
 	await page.getByTestId("sidebar-new-chat").click();
-	await expect(page.getByTestId(`new-recent-${small}`)).toBeVisible();
-	await page.getByTestId(`new-recent-${large}`).click();
+	await page.getByTestId("agent-selector-trigger").click();
+	await expect(page.getByTestId(`agent-option-${small}`)).toBeVisible();
+	await page.getByTestId(`agent-option-${large}`).click();
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 	await openSessionList(page);
 	expect(tokens).toEqual([]);
@@ -110,7 +116,7 @@ test("分组：展开才读取十条，触底分页且独立缓存，较早会�
 	);
 	await group.getByRole("button", { name: "分组历史 25", exact: true }).click();
 	expect((await opened).ok()).toBe(true);
-	await expect(page).toHaveURL(new RegExp(`agent=${large}&session=${detail.session_id}`));
+	await expect(page).toHaveURL(new RegExp(`/chat/${large}/${detail.session_id}`));
 	await openSessionList(page);
 	await expect(history).toHaveCount(25);
 	expect(tokens).toEqual([null, "10", "20"]);
@@ -173,7 +179,7 @@ test("搜索：后端检索未展开分组的全部会话，分页与清空恢�
 			});
 		},
 	);
-	await page.goto("/?agent=" + slug);
+	await page.goto("/chat/" + slug);
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 	await openSessionList(page);
 	// 分组未展开，普通目录没有发起任何会话查询；搜索结果仍能命中未加载的历史会话。
@@ -193,7 +199,7 @@ test("搜索：后端检索未展开分组的全部会话，分页与清空恢�
 	await expect(results.getByTestId("search-agent-" + other)).toContainText(other);
 	expect(searchTokens).toEqual([null, "10"]);
 	await results.getByRole("button", { name: "跨页目标会话", exact: true }).click();
-	await expect(page).toHaveURL(new RegExp("session=" + detail.session_id));
+	await expect(page).toHaveURL(new RegExp("/chat/" + slug + "/" + detail.session_id));
 	await openSessionList(page);
 	await page.getByTestId("sidebar-search").fill("");
 	await expect(page.getByTestId("session-search-results")).toHaveCount(0);
@@ -230,17 +236,17 @@ test("搜索：从首页点击未加载进目录的结果，直达所属智能�
 	const results = page.getByTestId("session-search-results");
 	await expect(results.getByTestId("search-agent-" + slug)).toContainText(slug);
 	await results.getByRole("button", { name: "导航目标会话", exact: true }).click();
-	await expect(page).toHaveURL(new RegExp("agent=" + slug + "&session=" + detail.session_id));
+	await expect(page).toHaveURL(new RegExp("/chat/" + slug + "/" + detail.session_id));
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 });
 
 test("状态：切到新会话后，后台回合完成会清除 loading 标记", async ({ page, request }) => {
 	const slug = `status-${Date.now()}`;
 	await seedListedAgent(request, slug, slug);
-	await page.goto("/?agent=" + slug);
+	await page.goto("/chat/" + slug);
 	await page.getByLabel("消息输入").fill("多智能体任务");
 	await page.getByRole("button", { name: "发送", exact: true }).click();
-	await expect(page).toHaveURL(/session=/);
+	await expect(page).toHaveURL(/\/chat\/.+\/.+/);
 	await openSessionList(page);
 	await page.getByTestId("sidebar-group-" + slug).click();
 	await expect(
@@ -255,13 +261,11 @@ test("状态：切到新会话后，后台回合完成会清除 loading 标记",
 		.locator("..");
 	await expect(startedRow.getByRole("img", { name: "生成中" })).toBeVisible();
 	await page.getByTestId("sidebar-new-chat").click();
-	await page
-		.getByTestId("plaza-card-" + slug)
-		.getByRole("button", { name: "开始体验", exact: true })
-		.click();
+	await page.getByTestId("agent-selector-trigger").click();
+	await page.getByTestId("agent-option-" + slug).click();
 	await page.getByLabel("消息输入").fill("hi");
 	await page.getByRole("button", { name: "发送", exact: true }).click();
-	await expect(page).toHaveURL(/session=/);
+	await expect(page).toHaveURL(/\/chat\/.+\/.+/);
 	await openSessionList(page);
 	const runningRow = page
 		.getByTestId("group-sessions-" + slug)
@@ -298,11 +302,11 @@ test("状态：当前会话完成但目录摘要滞后时，轮询会清除 load
 			return route.fulfill({ response: await route.fetch() });
 		},
 	);
-	await page.goto("/?agent=" + slug);
+	await page.goto("/chat/" + slug);
 	await page.getByLabel("消息输入").fill("hi");
 	await page.getByRole("button", { name: "发送", exact: true }).click();
-	await expect(page).toHaveURL(/session=/);
-	sessionId = new URL(page.url()).searchParams.get("session");
+	await expect(page).toHaveURL(/\/chat\/.+\/.+/);
+	sessionId = pageSessionId(page);
 	stale = true;
 	await expect(page.getByText("空闲", { exact: true })).toBeVisible({ timeout: 15_000 });
 	// 离开再回到该会话会清掉「刚完成」对勾；此时若目录摘要仍是 running，应显示 loading。
@@ -315,7 +319,7 @@ test("状态：当前会话完成但目录摘要滞后时，轮询会清除 load
 		.getByTestId("group-sessions-" + slug)
 		.getByRole("button", { name: "hi", exact: true })
 		.click();
-	await expect(page).toHaveURL(new RegExp("session=" + sessionId));
+	await expect(page).toHaveURL(new RegExp("/chat/" + slug + "/" + sessionId));
 	await expect(page.getByText("空闲", { exact: true })).toBeVisible({ timeout: 15_000 });
 	await openSessionList(page);
 	const row = page
@@ -335,7 +339,7 @@ test("状态：已加载会话开始运行后切走，行内 loading 仍保留",
 	});
 	expect(created.ok()).toBe(true);
 	const { data: detail } = await created.json();
-	await page.goto(`/?agent=${slug}&session=${detail.session_id}`);
+	await page.goto(`/chat/${slug}/${detail.session_id}`);
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 	await openSessionList(page);
 	const groupHead = page.getByTestId("sidebar-group-" + slug);
@@ -387,7 +391,7 @@ test("分组：翻页失败保留十条，其他组可用，原游标重试恢�
 			});
 		},
 	);
-	await page.goto(`/?agent=${failed}`);
+	await page.goto(`/chat/${failed}`);
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 	await openSessionList(page);
 	await page.getByTestId(`sidebar-group-${failed}`).click();
@@ -430,7 +434,7 @@ test("分区隔离：从「最近」打开会话，不在「智能体」分组�
 		(url) => url.pathname === "/api/kit/sessions",
 		(route) => route.fulfill({ json: { data: [row], next_page_token: null } }),
 	);
-	await page.goto(`/?agent=${slug}`);
+	await page.goto(`/chat/${slug}`);
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 	await openSessionList(page);
 	const groupHead = page.getByTestId(`sidebar-group-${slug}`);
@@ -442,7 +446,7 @@ test("分区隔离：从「最近」打开会话，不在「智能体」分组�
 	);
 	await recentRow.click();
 	expect((await opened).ok()).toBe(true);
-	await expect(page).toHaveURL(new RegExp(`session=${detail.session_id}`));
+	await expect(page).toHaveURL(new RegExp(`/chat/${slug}/${detail.session_id}`));
 	await openSessionList(page);
 	// 高亮留在点击来源「最近」；分组既不自动展开，也不会把同一会话行标成当前。
 	await expect(recent.getByRole("button", { name: "分区隔离会话", exact: true })).toHaveAttribute(
@@ -472,7 +476,7 @@ test("分组：智能体目录失败提示重试，恢复后展开加载", async
 				},
 			}),
 	);
-	await page.goto(`/?agent=${slug}`);
+	await page.goto(`/chat/${slug}`);
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 	await openSessionList(page);
 	const error = page.getByRole("alert").filter({ hasText: "历史会话加载失败，请重试。" });

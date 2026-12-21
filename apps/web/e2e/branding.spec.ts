@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, seedListedAgent } from "./helpers.ts";
+import { ADMIN_TOKEN, seedListedAgent, submitConsoleLogin } from "./helpers.ts";
 
 const headers = { authorization: `Bearer ${ADMIN_TOKEN}`, "content-type": "application/json" };
 const logoFile = fileURLToPath(new URL("../public/brand/kit-logo.svg", import.meta.url));
@@ -11,8 +11,7 @@ async function loginConsoleAtApi(page: import("@playwright/test").Page) {
 	const target = new URL(consoleOrigin);
 	target.searchParams.set("api", api);
 	await page.goto(target.href);
-	await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-	await page.getByRole("button", { name: "进入", exact: true }).click();
+	await submitConsoleLogin(page, ADMIN_TOKEN);
 	await expect(page.getByRole("region", { name: "模版列表", exact: true })).toBeVisible();
 }
 
@@ -38,7 +37,7 @@ test("后台品牌配置：默认上传 Logo，可切换为 URL，员工端从 /
 		).json()) as { data: { logoUrl?: string } };
 		expect(uploaded.data.logoUrl).toMatch(/^\/api\/branding\/logo\?v=/);
 
-		await page.goto("/?agent=e2e-agent");
+		await page.goto("/chat/e2e-agent");
 		await expect(page.getByTestId("brand-name")).toHaveText("E2E 员工端");
 		await expect(page.getByTestId("brand-logo")).toHaveAttribute("src", /\/api\/branding\/logo\?v=/);
 
@@ -53,7 +52,7 @@ test("后台品牌配置：默认上传 Logo，可切换为 URL，员工端从 /
 		await page.getByRole("button", { name: "保存", exact: true }).click();
 		await expect(page.getByText("已保存，员工端刷新后生效。", { exact: true })).toBeVisible();
 
-		await page.goto("/?agent=e2e-agent");
+		await page.goto("/chat/e2e-agent");
 		await expect(page.getByTestId("brand-name")).toHaveText("E2E 员工端");
 		await expect(page.getByTestId("brand-logo")).toHaveAttribute("src", /\/brand\/kit-logo\.svg$/);
 	} finally {

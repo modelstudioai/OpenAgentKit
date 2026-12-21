@@ -5,6 +5,11 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]
     },
+    "web#build": {
+      "dependsOn": ["^build"],
+      "env": ["KIT_WEB_NO_HASH"],
+      "outputs": ["dist/**"]
+    },
     "storybook#build": {
       "dependsOn": ["^build"],
       "cache": false

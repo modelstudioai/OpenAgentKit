@@ -2,17 +2,21 @@ import { PROTOCOL_VERSION } from "@openagentkit/sdk/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { bootstrapClient } from "./kit.ts";
 
-function location(options: { injected?: string; query?: string } = {}) {
+function location(options: { injected?: string; query?: string; hash?: string } = {}) {
 	const values = new Map<string, string>();
+	const url = new URL("https://web.example.test/");
+	url.search = options.query ? `?agent=demo&api=${encodeURIComponent(options.query)}` : "?agent=demo";
+	url.hash = options.hash ?? "";
 	vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "visible" }));
 	vi.stubGlobal(
 		"window",
 		Object.assign(new EventTarget(), {
-			location: {
-				origin: "https://web.example.test",
-				pathname: "/",
-				hash: "",
-				search: options.query ? `?agent=demo&api=${encodeURIComponent(options.query)}` : "?agent=demo",
+			location: url,
+			history: {
+				state: null,
+				replaceState: (_state: unknown, _title: string, next: URL) => {
+					url.href = next.href;
+				},
 			},
 			__OPENAGENTPACK_KIT__: options.injected ? { apiBaseUrl: options.injected } : undefined,
 			sessionStorage: {
@@ -74,17 +78,69 @@ describe("体验页配置与成员认证接线", () => {
 		}
 	});
 
+	it("关闭企业登录后放弃旧回调，恢复深链并显示成员密码登录", async () => {
+		location({ hash: "#code=abandoned&state=previous" });
+		window.location.search = ""; // 登记回调为根路径，深链参数来自会话存储。
+		window.sessionStorage.setItem("kit:oidc:return:/", "?agent=original");
+		const fetchImpl = vi
+			.fn<typeof fetch>()
+			.mockResolvedValueOnce(
+				Response.json({
+					data: {
+						apiBaseUrl: "",
+						protocolVersion: PROTOCOL_VERSION,
+						auth: { mode: "member", passwordLogin: true },
+					},
+				}),
+			)
+			.mockResolvedValueOnce(noCookie());
+		const { controller } = await bootstrapClient(fetchImpl);
+		try {
+			expect(controller).toMatchObject({ mode: "member", passwordLogin: true });
+			await controller.start();
+			expect(controller.getSnapshot().status).toBe("signed-out");
+			expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([
+				"https://web.example.test/api/config",
+				"https://web.example.test/api/kit/auth/me",
+			]);
+			expect(window.location.search).toBe("?agent=original");
+			expect(window.location.hash).toBe("");
+		} finally {
+			controller.dispose();
+		}
+	});
+
+	it("纯企业登录仍能启动会话恢复且不显示密码入口", async () => {
+		location();
+		const data = {
+			apiBaseUrl: "",
+			protocolVersion: PROTOCOL_VERSION,
+			auth: { ...dualAuth, passwordLogin: false },
+			login: { member: { passwordLogin: false, oidcLogin: true }, admin: { passwordLogin: true, oidcLogin: false } },
+		};
+		const fetchImpl = vi
+			.fn<typeof fetch>()
+			.mockResolvedValueOnce(Response.json({ data }))
+			.mockResolvedValueOnce(noCookie());
+		const { controller } = await bootstrapClient(fetchImpl);
+		try {
+			expect(controller).toMatchObject({ mode: "oidc", passwordLogin: false });
+			await controller.start();
+			expect(controller.getSnapshot().status).toBe("signed-out");
+		} finally {
+			controller.dispose();
+		}
+	});
+
 	it.each([
 		{ label: "缺少认证配置", auth: undefined },
-		{ label: "仅支持密码", auth: { mode: "member", passwordLogin: true } },
-		{ label: "仅支持企业登录", auth: { mode: "oidc", passwordLogin: false, oidc } },
 		{ label: "匿名模式", auth: { mode: "anonymous", passwordLogin: true } },
 	])("$label 时拒绝初始化", async ({ auth }) => {
 		location();
 		const fetchImpl = vi
 			.fn<typeof fetch>()
 			.mockResolvedValueOnce(Response.json({ data: { apiBaseUrl: "", protocolVersion: PROTOCOL_VERSION, auth } }));
-		await expect(bootstrapClient(fetchImpl)).rejects.toThrow("体验页需要同时支持密码登录和企业登录的 Kit Server");
+		await expect(bootstrapClient(fetchImpl)).rejects.toThrow("体验页需要有效的 Kit 成员认证配置");
 		expect(fetchImpl).toHaveBeenCalledTimes(1);
 	});
 

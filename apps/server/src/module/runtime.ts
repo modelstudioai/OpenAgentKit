@@ -19,6 +19,8 @@ import { TemplateUsageService } from "../service/admin/template-usage.ts";
 import { AdminSessionService } from "../service/shared/admin-session.ts";
 import { AgentAccessService } from "../service/shared/agent-access.ts";
 import { AuditService } from "../service/shared/audit.ts";
+import { loadAuthBaseline } from "../service/shared/auth-baseline.ts";
+import { AuthSourceRegistry, type LoginExtension, registerLogins } from "../service/shared/auth-sources.ts";
 import { BrandingService } from "../service/shared/branding.ts";
 import { CatalogService } from "../service/shared/catalog.ts";
 import { CatalogResourceService } from "../service/shared/catalog-resources.ts";
@@ -94,6 +96,7 @@ function infrastructureModule(core: Infrastructure): DynamicModule {
 @Module({
 	providers: [
 		MemberService,
+		AuthSourceRegistry,
 		MemberAuthService,
 		OidcAuthService,
 		ConfidentialOidcService,
@@ -282,15 +285,16 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 })
 class KitRuntimeModule {}
 
-export async function createManagedRuntime(config: ServerConfig) {
-	if (config.authMode !== "oidc" || config.passwordLogin !== true) {
-		throw new Error("员工端必须同时启用企业登录和密码登录");
+export async function createManagedRuntime(config: ServerConfig, extensions: readonly LoginExtension[] = []) {
+	const { authMode, passwordLogin, oidc } = config;
+	if (typeof passwordLogin !== "boolean" || authMode !== (oidc ? "oidc" : "member")) {
+		throw new Error("员工端登录模式与认证配置不一致");
 	}
-	if (!config.oidc?.issuer || !config.oidc.clientId || !config.oidc.audience)
-		throw new Error("缺少 Keycloak OIDC 配置");
+	if (oidc && (!oidc.issuer || !oidc.clientId || !oidc.audience)) throw new Error("缺少 Keycloak OIDC 配置");
 	const database = await connectDatabase(config);
 	try {
-		const core = createInfrastructure(config, database);
+		const effective = registerLogins(await loadAuthBaseline(database, config), extensions);
+		const core = createInfrastructure(effective, database);
 		const module: DynamicModule = {
 			module: KitRuntimeModule,
 			imports: [infrastructureModule(core)],

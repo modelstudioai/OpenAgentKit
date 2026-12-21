@@ -8,21 +8,29 @@ import {
 	EmptyState,
 	ErrorState,
 	Layout,
+	LoginFields,
+	LoginLayout,
 	Menu,
 	MenuContent,
 	MenuItem,
+	MenuSeparator,
 	MenuTrigger,
 	MessageAnchorRail,
 	MessageListSkeleton,
+	MessageViewport,
+	message,
+	NotificationViewport,
+	PromptDialog,
 	SessionList,
+	SessionSearchDialog,
 	SessionSidebar,
 	StatusIndicator,
 	SubAgentPanel,
 	ThreadPanel,
-	Toast,
 	Tooltip,
+	useNotifications,
 } from "@openagentpack/kit-chat-ui";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export interface GeneralComponentsProps {
 	agent: AgentSummary;
@@ -134,8 +142,15 @@ export function ConversationAnchors() {
 	);
 }
 
-export function SessionDeletionFeedback({ sessionId, onDismiss }: { sessionId: string | null; onDismiss: () => void }) {
-	return sessionId ? <Toast key={sessionId} message="会话已删除" onDismiss={onDismiss} /> : null;
+// 成功轻提示：动作成功后 message.success 顶部居中提示，5 秒自动到期。
+export function SessionDeletionFeedback({ sessionId }: { sessionId: string | null }) {
+	const lastSessionRef = useRef<string | null>(null);
+	useEffect(() => {
+		if (!sessionId || lastSessionRef.current === sessionId) return;
+		lastSessionRef.current = sessionId;
+		message.success({ title: "会话已删除" });
+	}, [sessionId]);
+	return null;
 }
 
 // 切换会话后，尚无消息且流未连接时，在 MessageList.empty 中渲染骨架屏。
@@ -174,8 +189,49 @@ export function SessionNavigation(props: Pick<GeneralComponentsProps, "sessions"
 	);
 }
 
+// 全量检索弹窗：侧栏搜索框传 onOpenSearch 变触发按钮，query 与 items 接防抖后的后端检索。
+export function SessionSearchEntry(props: Pick<GeneralComponentsProps, "sessions" | "onSelect">) {
+	const [open, setOpen] = useState(false);
+	const [query, setQuery] = useState("");
+	const keyword = query.trim().toLowerCase();
+	const items = props.sessions
+		.filter(
+			(session) => !keyword || session.title?.toLowerCase().includes(keyword) || session.agent_slug.includes(keyword),
+		)
+		.map((session) => ({
+			id: session.session_id,
+			title: session.title || session.agent_slug,
+			meta: session.agent_slug,
+			date: session.last_event_at?.slice(0, 10) ?? session.created_at.slice(0, 10),
+		}));
+	return (
+		<aside className="flex min-h-0 w-72 flex-col border-r border-[var(--kit-border-subtle)] bg-[var(--kit-bg-subtle)]">
+			<SessionSidebar
+				groups={[
+					{ id: props.sessions[0]?.agent_slug ?? "agent", name: "助手", sessions: props.sessions, initialized: true },
+				]}
+				recent={{ sessions: props.sessions, initialized: true }}
+				activeId={null}
+				onOpenSearch={() => setOpen(true)}
+				onSelect={(session) => props.onSelect(session.session_id)}
+			/>
+			<SessionSearchDialog
+				open={open}
+				onOpenChange={(next) => {
+					setOpen(next);
+					if (!next) setQuery("");
+				}}
+				query={query}
+				onQueryChange={setQuery}
+				items={items}
+				onSelect={(item) => props.onSelect(item.id)}
+			/>
+		</aside>
+	);
+}
+
 export function ConnectionFailure({ onRetry }: Pick<GeneralComponentsProps, "onRetry">) {
-	return <ErrorState message="连接失败，已保留草稿。" onRetry={onRetry} />;
+	return <ErrorState hideHeading message="连接失败，已保留草稿。" onRetry={onRetry} />;
 }
 
 // 用命令菜单选择附件类型，每项将自己的 accept 过滤条件交给调用方的选择器。
@@ -188,6 +244,7 @@ export function AttachmentMenu({ onPick }: { onPick: (accept?: string) => void }
 			<MenuContent>
 				<MenuItem onSelect={() => onPick("image/*")}>上传图片</MenuItem>
 				<MenuItem onSelect={() => onPick("video/*")}>上传视频</MenuItem>
+				<MenuSeparator />
 				<MenuItem onSelect={() => onPick()}>上传文件</MenuItem>
 			</MenuContent>
 		</Menu>
@@ -218,6 +275,52 @@ export function ConfirmationPreview() {
 					}}
 				/>
 			) : null}
+		</div>
+	);
+}
+
+// 重命名类改值弹窗：预填全选，同值或空值视为未变更（确认不可用），业务回调由调用方执行。
+export function PromptDialogPreview() {
+	const [open, setOpen] = useState(false);
+	const [name, setName] = useState("调研任务");
+	return (
+		<div>
+			<button type="button" onClick={() => setOpen(true)}>
+				重命名任务
+			</button>
+			<p role="status">当前名称：{name}</p>
+			{open ? (
+				<PromptDialog
+					title="重命名任务"
+					initialValue={name}
+					placeholder="输入任务名称"
+					onCancel={() => setOpen(false)}
+					onConfirm={(value) => {
+						setName(value);
+						setOpen(false);
+					}}
+				/>
+			) : null}
+		</div>
+	);
+}
+
+// 轻提示展示操作结果，错误通知卡由 useNotifications 持有和关闭。
+export function ToastPreview() {
+	const { notifications, push, dismiss } = useNotifications();
+	return (
+		<div>
+			<button
+				type="button"
+				onClick={() => push({ title: "下载失败，请稍后重试", description: "文件不存在或已过期，无法下载" })}
+			>
+				模拟下载失败
+			</button>
+			<button type="button" onClick={() => message.success({ title: "已保存" })}>
+				模拟保存成功
+			</button>
+			<MessageViewport />
+			<NotificationViewport notifications={notifications} onDismiss={dismiss} />
 		</div>
 	);
 }
@@ -279,4 +382,27 @@ export function SubAgentPanelPreview() {
 		loadThreadEvents: async () => undefined,
 	};
 	return <SubAgentPanel multiAgent={multiAgent} />;
+}
+
+export function LoginExample({
+	submit,
+	translate,
+}: {
+	submit: (user: string, password: string) => void;
+	translate: (key: string) => string;
+}) {
+	const [username, setUsername] = useState("");
+	const [password, setPassword] = useState("");
+	return (
+		<LoginLayout t={translate} language={null}>
+			<form
+				onSubmit={(event) => {
+					event.preventDefault();
+					submit(username, password);
+				}}
+			>
+				<LoginFields t={translate} dual={false} state={{ username, password, setUsername, setPassword, busy: false }} />
+			</form>
+		</LoginLayout>
+	);
 }

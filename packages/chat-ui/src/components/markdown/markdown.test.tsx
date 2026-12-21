@@ -1,8 +1,13 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CodeHighlighter } from "../code-highlighter/index.tsx";
 import { Mermaid } from "../mermaid/index.tsx";
 import { Markdown } from "./index.tsx";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("代码与图表反馈", () => {
 	// 保护模型代码内容的展示边界：高亮只能生成文本节点，不得执行模型生成的 HTML。
@@ -92,5 +97,49 @@ describe("代码与图表反馈", () => {
 		const html = renderToStaticMarkup(<CodeHighlighter lang="javascript">{source}</CodeHighlighter>);
 		expect(html.match(/完整输出/g)).toHaveLength(10_000);
 		expect(html.match(/<code\b[^>]*>([\s\S]*?)<\/code>/)?.[1]).not.toContain("<span");
+	});
+
+	// 正文排版按模型体验稿：14/22 行高、行内 code 6% 底 + 可点击、代码卡 12/20 折行、400px 上限、无行号。
+	it("prose 正文行高与行内 code、代码卡细节对齐模型体验稿", () => {
+		const html = renderToStaticMarkup(
+			<Markdown variant="prose">{"行内 `const x = 1`\n\n```js\nconst a = 1;\n```"}</Markdown>,
+		);
+		expect(html).toContain("leading-[var(--kit-leading-label)]");
+		const inline = html.match(/<code\b[^>]*>const x = 1<\/code>/)?.[0] ?? "";
+		expect(inline).toContain("cursor-pointer");
+		expect(inline).toContain("bg-[var(--kit-fill-subtle)]");
+		expect(html).toContain("text-[length:var(--kit-text-caption)]");
+		expect(html).toContain("whitespace-pre-wrap");
+		expect(html).toContain("max-h-100");
+		expect(html).not.toContain("select-none pr-2.5");
+	});
+
+	// 行内 code 点击复制是鼠标端增强（模型体验稿语义）；代码块内点击不响应，避免与卡片复制按钮混淆。
+	it("prose 行内 code 点击复制，代码块内不响应", async () => {
+		const writes: string[] = [];
+		Object.defineProperty(navigator, "clipboard", {
+			value: {
+				writeText: vi.fn((text: string) => {
+					writes.push(text);
+					return Promise.resolve();
+				}),
+			},
+			configurable: true,
+		});
+		const host = document.createElement("div");
+		document.body.appendChild(host);
+		const root = createRoot(host);
+		await act(async () => {
+			root.render(<Markdown variant="prose">{"行内 `const x = 1`\n\n```js\nconst a = 1;\n```"}</Markdown>);
+		});
+		const inline = Array.from(host.querySelectorAll("code")).find((el) => !el.closest("pre"));
+		inline?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		expect(writes).toEqual(["const x = 1"]);
+		host.querySelector("pre code")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		expect(writes).toEqual(["const x = 1"]);
+		await act(async () => {
+			root.unmount();
+		});
+		host.remove();
 	});
 });

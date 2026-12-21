@@ -9,14 +9,14 @@ import { seedListedAgent } from "./helpers.ts";
  */
 
 function openApp(page: Page, info: TestInfo, baseURL: string) {
-	return page.goto(`${String(info.project.metadata.webUrl)}/?api=${encodeURIComponent(baseURL)}&agent=e2e-agent`);
+	return page.goto(`${String(info.project.metadata.webUrl)}/chat/e2e-agent?api=${encodeURIComponent(baseURL)}`);
 }
 
 async function attach(page: Page, name: string) {
-	await page.getByRole("button", { name: "添加附件" }).click();
+	await page.getByRole("button", { name: "添加", exact: true }).click();
 	const [chooser] = await Promise.all([
 		page.waitForEvent("filechooser"),
-		page.getByRole("menuitem", { name: "上传文件", exact: true }).click(),
+		page.getByRole("menuitem", { name: "添加文件", exact: true }).click(),
 	]);
 	await chooser.setFiles({ name, mimeType: "text/plain", buffer: Buffer.from(`附件内容 ${name}`) });
 	await expect(page.getByText(name).first()).toBeVisible({ timeout: 10_000 });
@@ -24,6 +24,44 @@ async function attach(page: Page, name: string) {
 
 test.beforeEach(async ({ request }) => {
 	await seedListedAgent(request);
+});
+
+test("从带附件的聊天切到新任务后，新 Agent 的请求不携带旧附件", async ({ page, request, baseURL }, info) => {
+	const slug = "attachment-scope-agent";
+	await seedListedAgent(request, slug, "附件隔离测试助手");
+	await openApp(page, info, baseURL as string);
+	const oldFile = "previous-draft.txt";
+	await attach(page, oldFile);
+	await page.getByTestId("sidebar-new-chat").click();
+	await page.getByTestId("agent-selector-trigger").click();
+	await page.getByTestId(`agent-option-${slug}`).click();
+	await expect(page.getByText(oldFile, { exact: true })).toHaveCount(0);
+	await page.getByLabel("消息输入").fill("新任务只发送这段文字");
+	const [created] = await Promise.all([
+		page.waitForRequest((req) => req.method() === "POST" && new URL(req.url()).pathname === "/api/kit/sessions"),
+		page.getByRole("button", { name: "发送", exact: true }).click(),
+	]);
+	expect(created.postDataJSON()).toMatchObject({ agent_slug: slug, files: [] });
+});
+
+test("新任务自己的附件随首条消息进入所选 Agent 的会话", async ({ page, baseURL }, info) => {
+	test.skip(info.project.name === "vue", "Vue 新任务页尚无附件入口");
+	const origin = String(info.project.metadata.webUrl);
+	await page.goto(`${origin}/?api=${encodeURIComponent(baseURL as string)}`);
+	await page.getByTestId("agent-selector-trigger").click();
+	await page.getByTestId("agent-option-e2e-agent").click();
+	const file = "new-task-draft.txt";
+	await attach(page, file);
+	await page.getByLabel("消息输入").fill("带附件的新任务");
+	const [created, sent] = await Promise.all([
+		page.waitForRequest((req) => req.method() === "POST" && new URL(req.url()).pathname === "/api/kit/sessions"),
+		page.waitForRequest(
+			(req) => req.method() === "POST" && /\/api\/kit\/sessions\/[^/]+\/messages$/.test(new URL(req.url()).pathname),
+		),
+		page.getByRole("button", { name: "发送", exact: true }).click(),
+	]);
+	expect(created.postDataJSON()).toMatchObject({ agent_slug: "e2e-agent", files: [{ filename: file }] });
+	expect(sent.postDataJSON()).toMatchObject({ attachments: [{ filename: file }] });
 });
 
 test("扫描期间禁用发送，就绪后附件随消息真实挂载", async ({ page, baseURL }, info) => {
@@ -85,7 +123,7 @@ test("带附件建会话遇到可重试冲突时自动重试，且只创建一�
 	).toBeVisible();
 	// 一次被拒 + 一次成功：既证明重试发生，也证明没有重复建会话。
 	await expect.poll(() => attempts).toBe(2);
-	await expect(page).toHaveURL(/session=/);
+	await expect(page).toHaveURL(/\/chat\/.+\/.+/);
 });
 
 test("不可重试冲突不重试，服务端原因包进发送失败横幅且草稿保留", async ({ page, baseURL }, info) => {
@@ -111,7 +149,7 @@ test("不可重试冲突不重试，服务端原因包进发送失败横幅且�
 	// 不可重试必须立刻停手：静默反复建会话会放大故障并留下半个会话。
 	await expect(page.getByRole("alert")).toContainText(`消息发送失败：该 Agent 暂不可用`);
 	await expect.poll(() => attempts).toBe(1);
-	await expect(page).not.toHaveURL(/session=/);
+	await expect(page).not.toHaveURL(/\/chat\/.+\/.+/);
 	// 失败不许吞输入：草稿与附件都留在原地，用户可以直接重试。
 	await expect(page.getByLabel("消息输入")).toHaveText(draft, { useInnerText: true });
 });

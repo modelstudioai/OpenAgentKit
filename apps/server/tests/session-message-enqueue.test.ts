@@ -20,7 +20,6 @@ async function harness(env: Record<string, string> = {}) {
 		testConfig({
 			KIT_GATEWAY: "mock",
 			KIT_DATA_DIR: dataDir,
-			ADMIN_TOKEN: "enqueue-admin",
 			KIT_MONGODB_URL: "off",
 			...env,
 		}),

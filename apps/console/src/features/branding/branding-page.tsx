@@ -287,14 +287,12 @@ function SettingsForm({
 	brand,
 	webhook,
 	canWrite,
-	readOnly,
 	onBrandSaved,
 	onWebhookSaved,
 }: {
 	brand: BrandingView;
 	webhook: WebhookSettingsView;
 	canWrite: boolean;
-	readOnly: boolean;
 	onBrandSaved: () => void;
 	onWebhookSaved: () => void;
 }) {
@@ -395,7 +393,6 @@ function SettingsForm({
 					});
 				}}
 			/>
-			{readOnly ? <Alert type="info" showIcon title={t("readOnlySettings")} /> : null}
 			{notice ? <Alert type="success" showIcon title={notice} /> : null}
 			<Space className="pt-1">
 				<Button type="primary" htmlType="submit" loading={pending} disabled={!canWrite || !dirty || test.pending}>
@@ -450,7 +447,6 @@ export function BrandingPage() {
 				brand={brand.data}
 				webhook={webhook.data}
 				canWrite={identity.data?.role === "admin"}
-				readOnly={identity.data?.role === "auditor"}
 				onBrandSaved={() => void brand.refresh()}
 				onWebhookSaved={() => void webhook.refresh()}
 			/>

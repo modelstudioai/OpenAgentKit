@@ -1,0 +1,96 @@
+---
+title: SessionSearchDialog 会话检索弹窗
+description: 遮罩加居中弹卡的全量会话检索：检索框、键盘选择、结果行与分页状态
+---
+
+`SessionSearchDialog` 是全量会话检索的弹窗（设计稿 252:29829）：30% 黑遮罩 + 模糊，720px 白卡
+内放检索框、kbd 提示与 44px 结果行。组件只负责展示与键盘交互，检索节奏（防抖、取消、分页）
+由调用方接 [`useSessionSearch`](/docs/skill/use-kit-chat) 后注入；通常与
+[SessionSidebar](/docs/components/general/session-sidebar) 的 `onOpenSearch` 触发模式组合——
+点击侧栏搜索框打开弹窗。
+
+```tsx
+import { SessionSearchDialog } from "@openagentpack/kit-chat-ui";
+```
+
+copy-in 接入（复制后 import 改为项目内路径）：
+
+```bash
+pnpm kit:add session-search
+```
+
+交给 coding agent 接入时使用 [kit-components Skill](/docs/skill/kit-components)；主题与渲染依赖见
+[组件总览](/docs/components#主题)。
+
+## 何时使用
+
+- 会话数超出侧栏加载范围、需要检索全部历史会话时：`items` 由调用方把后端检索结果映射为行数据，
+  组件不 fetch、不感知协议词汇。
+- 键盘优先的检索场景：输入框是 combobox，结果列表是 listbox——↑↓ 移动、Enter 打开，
+  焦点常驻输入框经 `aria-activedescendant` 标注；悬停即选中（command palette 约定）。
+
+## 代码演示
+
+点击左侧搜索框打开弹窗；演示用本地过滤模拟检索，真实应用把 `query` 接防抖后的后端检索。
+
+<Showcase name="session-search" />
+
+## API
+
+### SessionSearchDialog
+
+| 属性 | 说明 | 类型 | 默认值 |
+| --- | --- | --- | --- |
+| `open` | 受控显隐 | `boolean` | — |
+| `onOpenChange` | 显隐回调：选择行后组件先自行请求关闭，再回传选中项 | `(open: boolean) => void` | — |
+| `query` | 受控查询词：输入框变更逐字符回传，防抖与取消归调用方 | `string` | — |
+| `onQueryChange` | 查询词变更回调 | `(value: string) => void` | — |
+| `items` | 结果行数据（已按调用方口径清洗） | [`SessionSearchItem[]`](#sessionsearchitem) | — |
+| `loading` | 首屏检索中：结果区展示「正在搜索…」 | `boolean` | `false` |
+| `loadingMore` | 翻页加载中 | `boolean` | `false` |
+| `hasMore` | 是否还有下一页；`items` 非空且非加载中时渲染「加载更多会话」按钮 | `boolean` | `false` |
+| `error` | 检索错误文案；渲染错误态与重试 | `string \| null` | — |
+| `onRetry` | 错误重试回调 | `() => void` | — |
+| `onLoadMore` | 加载更多回调 | `() => void` | — |
+| `onSelect` | 确认选择（Enter 或点击行）：回传选中项；组件已先请求关闭 | `(item: SessionSearchItem) => void` | — |
+| `strings` | 覆盖内置文案（键见 strings.ts）；语言由 KitLocaleProvider 提供，缺省 zh-CN | `Partial<SessionSearchStrings>` | — |
+
+状态互斥：`error` 优先展示错误态；其余按 loading → 空态 → 结果排列。空态只在查询非空且无结果时
+展示「没有匹配的会话」；查询为空不出提示，是否展示初始列表由调用方决定（可注入最近会话）。
+
+### SessionSearchItem
+
+| 属性 | 说明 | 类型 | 必填 |
+| --- | --- | --- | --- |
+| `id` | 会话稳定 id：既是选回调用方的定位键，也参与行内标记的 DOM id | `string` | 是 |
+| `title` | 展示标题；建议标题缺失时回退 agent 展示名 | `string` | 是 |
+| `meta` | 次要信息（如归属智能体展示名）；缺省不渲染该列 | `string` | 否 |
+| `date` | 右侧时间文案，由调用方按业务时区格式化 | `string` | 否 |
+
+## 语义结构
+
+| 区域 | 当前结构与交互 |
+| --- | --- |
+| 遮罩 | 全屏 `--kit-overlay` + 模糊，点击关闭；入场用 `--kit-animate-overlay-in` |
+| 弹卡 | 720×696 上限（85vh），24px 圆角、`--kit-shadow-modal` 三层阴影；标题只读屏幕（sr-only） |
+| 检索框 | `role="combobox"` 接 listbox：`aria-expanded` / `aria-controls` / `aria-activedescendant`，焦点常驻输入框 |
+| 结果行 | 44px 三列（标题弹性 + 次要信息约半宽 + 日期），`role="option"` + `aria-selected`；`tabIndex -1` 保持焦点在输入框，悬停即选中 |
+| kbd 提示 | ↑↓ 选择、Enter 打开与结果计数；键盘操作经输入框 keydown 处理，方向键不滚动页面 |
+| 加载与空态 | `role="status"` 文案行；空态区分「查询为空」与「无匹配」 |
+| 关闭 | Escape、遮罩点击与选择行都会请求关闭；关闭后调用方自行清空查询词 |
+
+## 主题变量（Design Token）
+
+引入 `@openagentpack/kit-chat-ui/theme.css` 后使用以下冻结 token。
+
+| Token | 用途 |
+| --- | --- |
+| `--kit-overlay` | 遮罩底色（组件另加 `backdrop-blur-sm`） |
+| `--kit-radius-composer` | 弹卡 24px 圆角 |
+| `--kit-shadow-modal` | 弹卡三层悬浮阴影 |
+| `--kit-radius-panel` | 结果行 12px 圆角 |
+| `--kit-radius-chip` | kbd 提示 6px 圆角 |
+| `--kit-nav-active` | 选中行与 kbd 底色 |
+| `--kit-border` / `--kit-surface` / `--kit-fg` / `--kit-fg-muted` | 边框、卡底、正文与弱化文字 |
+| `--kit-focus` | 键盘焦点环（加载更多按钮） |
+| `--kit-animate-overlay-in` / `--kit-animate-dialog-in` | 遮罩与弹卡入场动画；`prefers-reduced-motion` 下关闭 |

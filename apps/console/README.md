@@ -20,23 +20,22 @@
 
 ```bash
 pnpm install
-pnpm dev console          # http://localhost:5174
+pnpm start:dev console    # http://localhost:5174
 ```
 
 或启动完整环境：
 
 ```bash
-pnpm dev                  # server + web + console + storybook
+pnpm start:dev            # server + web + console
 ```
 
-管理端使用 `ADMIN_TOKEN` 登录。本地开发令牌在仓库根 `.env.development`；`pnpm start:dev` 首次引导会写入随机令牌。
-部署环境使用平台注入的 `ADMIN_TOKEN`。跨域或指定后端时使用：
+管理端使用管理员密码或 Keycloak 登录。首次使用请阅读[账号与交付手册](../../docs/auth-delivery.md)。跨域或指定后端时使用：
 
 ```text
 http://localhost:5174/?api=http://localhost:8787
 ```
 
-管理员令牌按完整 `apiBaseUrl` 隔离保存在浏览器 localStorage，不进入 URL 或日志。
+管理界面只使用 HttpOnly Cookie。请求按后端地址绑定当前会话标识，重新初始化后须向目标服务恢复身份。
 
 ## 页面路由
 

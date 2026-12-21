@@ -3,10 +3,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { openDatabase } from "../src/store/db.ts";
 import { testConfig } from "./helpers/config.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
-import { openDatabase } from "../src/store/db.ts";
 
 const rawKey = Buffer.from("session-message-secret");
 const secret = `whsec_${rawKey.toString("base64")}`;
@@ -36,7 +36,6 @@ async function setup(enabled: boolean) {
 	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
-		ADMIN_TOKEN: "webhook-admin",
 		KIT_MONGODB_URL: "off",
 		...(enabled
 			? {

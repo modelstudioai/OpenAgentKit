@@ -22,7 +22,7 @@ it("批次清理归属跨服务重启保留；另一浏览器和缺失凭证均�
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: root,
 		KIT_PROJECT_DIR: join(root, "main"),
-		ADMIN_TOKEN: "fixture-admin",
+		FIXTURE_MACHINE: "fixture-admin",
 	});
 	let db = await openDatabase(root);
 	let app = createApp(createKitServices(config, db));
@@ -89,7 +89,7 @@ it("两个浏览器同时首次创建时只有一个归属成功，失败方不�
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: root,
 		KIT_PROJECT_DIR: join(root, "main"),
-		ADMIN_TOKEN: "fixture-admin",
+		FIXTURE_MACHINE: "fixture-admin",
 	});
 	const db = await openDatabase(root);
 	const app = createApp(createKitServices(config, db));

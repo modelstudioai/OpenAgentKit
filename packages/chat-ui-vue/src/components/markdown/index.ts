@@ -121,7 +121,7 @@ function renderPre(element: Element, source: string, fallback: Array<VNode | str
 				?.slice(9)
 		: undefined;
 	const value = textOf(code).replace(/\n$/, "");
-	if (lang?.toLowerCase() !== "mermaid") return [h(CodeHighlighter, { lang }, () => value)];
+	if (lang?.toLowerCase() !== "mermaid") return [h(CodeHighlighter, { lang, showLineNumbers: true }, () => value)];
 	const start = element.position?.start.offset ?? 0;
 	const end = element.position?.end.offset ?? 0;
 	const block = source.slice(start, end);

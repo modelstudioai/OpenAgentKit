@@ -1,9 +1,11 @@
 import type { ConfidentialOidcBrowser, ConfidentialOidcPending, ConfidentialOidcReturn } from "@openagentkit/sdk/auth";
+import { validOidcFragment } from "@openagentkit/sdk/auth";
 import { KitError, type OidcClientConfig } from "@openagentkit/sdk/protocol";
 
 interface RedirectRecord {
 	scope: string;
 	state: string;
+	pathname?: string;
 	search: string;
 	hash: string;
 	previousSessionId?: string;
@@ -14,12 +16,12 @@ interface CapturedCallback {
 	response: URLSearchParams;
 }
 
-const redirectKey = () => `kit:oidc:redirect:${window.location.pathname}`;
+const redirectKey = "kit:oidc:redirect:/";
 const invalidCallback = () => new KitError("unauthorized", "企业登录回调与本标签页不匹配，请重新登录");
 
 /** 开始下一次公开客户端登录时，丢弃本标签已放弃的机密登录跳转。 */
 export function clearConfidentialRedirect() {
-	window.sessionStorage.removeItem(redirectKey());
+	window.sessionStorage.removeItem(redirectKey);
 }
 
 function readCallback() {
@@ -27,8 +29,9 @@ function readCallback() {
 	return params.has("code") || params.has("error") ? params : undefined;
 }
 
-function replaceLocation(search: string, hash: string) {
+function replaceLocation(search: string, hash: string, pathname = window.location.pathname) {
 	const url = new URL(window.location.href);
+	url.pathname = pathname;
 	url.search = search;
 	url.hash = hash;
 	window.history.replaceState(window.history.state, "", url);
@@ -38,10 +41,11 @@ function replaceLocation(search: string, hash: string) {
 export function captureConfidentialCallback(): CapturedCallback | undefined {
 	const response = readCallback();
 	if (!response) return;
-	const stored = window.sessionStorage.getItem(redirectKey());
+	const stored = window.sessionStorage.getItem(redirectKey);
 	if (!stored) return; // 已有公开客户端由 keycloak-js 自行校验及清理回调。
 	let source: RedirectRecord;
 	try {
+		if (window.location.href.split("#")[0] !== window.location.origin + "/") throw invalidCallback();
 		source = JSON.parse(stored) as RedirectRecord;
 	} catch {
 		clearConfidentialRedirect();
@@ -49,19 +53,14 @@ export function captureConfidentialCallback(): CapturedCallback | undefined {
 		throw invalidCallback();
 	}
 	clearConfidentialRedirect();
-	replaceLocation(source.search, source.hash);
+	replaceLocation(source.search, source.hash, source.pathname);
 	return { source, response };
 }
 
 function validateCallback(captured: CapturedCallback, scope: string, issuer: string): ConfidentialOidcReturn {
 	const { source, response } = captured;
 	const state = response.get("state");
-	if (
-		!state ||
-		source.scope !== scope ||
-		source.state !== state ||
-		(response.has("iss") && response.get("iss") !== issuer)
-	)
+	if (!state || source.scope !== scope || source.state !== state || !validOidcFragment(response, issuer))
 		throw invalidCallback();
 	if (response.has("error")) return { kind: "cancel", state, previousSessionId: source.previousSessionId };
 	const code = response.get("code");
@@ -73,8 +72,9 @@ export function createConfidentialKeycloakSession(
 	config: OidcClientConfig,
 	baseUrl: string,
 	captured: CapturedCallback | undefined,
+	saveIntent?: (state: string) => void,
 ): ConfidentialOidcBrowser {
-	const redirectUri = `${window.location.origin}${window.location.pathname}`;
+	const redirectUri = `${window.location.origin}/`;
 	const scope = JSON.stringify([baseUrl, config.issuer, config.clientId, redirectUri]);
 	const pendingKey = `kit:oidc:pending:${scope}`;
 	function restore(): ConfidentialOidcReturn | null {
@@ -103,7 +103,7 @@ export function createConfidentialKeycloakSession(
 		restore,
 		redirect(authorizationUrl, previousSessionId, startState) {
 			const url = new URL(authorizationUrl);
-			const endpoint = new URL(`${config.issuer}/protocol/openid-connect/auth`);
+			const endpoint = new URL(config.authorizationEndpoint ?? `${config.issuer}/protocol/openid-connect/auth`);
 			const urlState = url.searchParams.get("state");
 			const state = startState ?? urlState;
 			const parametersMatch = url.searchParams.has("request_uri")
@@ -123,15 +123,17 @@ export function createConfidentialKeycloakSession(
 			const record: RedirectRecord = {
 				scope,
 				state,
+				pathname: window.location.pathname,
 				search: window.location.search,
 				hash: window.location.hash,
 				previousSessionId,
 			};
-			window.sessionStorage.setItem(redirectKey(), JSON.stringify(record));
+			saveIntent?.(state);
+			window.sessionStorage.setItem(redirectKey, JSON.stringify(record));
 			window.location.assign(url.href);
 		},
-		savePending(pending) {
-			window.sessionStorage.setItem(pendingKey, JSON.stringify(pending));
+		savePending({ kind, state, expires_at, previousSessionId }) {
+			window.sessionStorage.setItem(pendingKey, JSON.stringify({ kind, state, expires_at, previousSessionId }));
 		},
 		clear() {
 			try {

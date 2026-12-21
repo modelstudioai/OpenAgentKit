@@ -20,7 +20,6 @@ async function makeApp() {
 	const config = routeTestConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
-		ADMIN_TOKEN: "admin-token",
 		KIT_MONGODB_URL: "off",
 	});
 	const services = createKitServices(config, await openDatabase(dataDir));

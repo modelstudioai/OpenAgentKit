@@ -4,6 +4,7 @@ import { skillInputTokens } from "@openagentkit/sdk/protocol";
 import {
 	type AttachmentItem,
 	Attachments,
+	ModelSelector,
 	Sender,
 	type SenderRef,
 	type SenderSelection,
@@ -556,6 +557,26 @@ export function SuggestionDemo() {
 					/>
 				)}
 			</Suggestion>
+		</div>
+	);
+}
+
+/** 模型选择器：受控 value 在智能模式与推荐模型里查同一个 id，触发器回显选中项品牌 mark。 */
+export function ModelSelectorDemo() {
+	const [model, setModel] = useState("auto");
+	return (
+		<div
+			data-kit-appearance="workspace"
+			className="flex min-w-0 flex-1 flex-col bg-[var(--kit-bg)] text-[var(--kit-fg)]"
+		>
+			<div className={TOOLBAR_CLASS}>
+				<span role="status" className="text-[var(--kit-fg-muted)]">
+					当前选择：{model}
+				</span>
+			</div>
+			<div className="min-h-56 flex min-w-0 flex-1 items-end p-4">
+				<ModelSelector value={model} onChange={setModel} />
+			</div>
 		</div>
 	);
 }

@@ -23,7 +23,7 @@ function member(name: string): CookieMemberAuthView {
 			display_name: name,
 			username: name,
 			status: "active",
-			auth_type: "local",
+			has_password: true,
 			created_at: time,
 			updated_at: time,
 		},
@@ -94,7 +94,7 @@ describe("机密客户端浏览器会话", () => {
 		expect(calls).toEqual(["me", "me", "start", "me", "complete", "me", "agents"]);
 	});
 
-	it("首次登录刷新仍待绑定，输错密码可以重试，跳过后只签发一次", async () => {
+	it("首次登录刷新仍待绑定，输错密码可以重试，创建后只签发一次", async () => {
 		const account = member("first");
 		const tabState = tab({ kind: "code", state: "state-a", code: "code-a" });
 		const calls: string[] = [];
@@ -108,7 +108,13 @@ describe("机密客户端浏览器会话", () => {
 			const body = JSON.parse(String(init?.body));
 			expect(body.state).toBe("state-a");
 			if (body.action === "bind") return denied("serverErrors.invalidCredentials");
-			expect(body).toEqual({ action: "skip", state: "state-a" });
+			expect(body).toEqual({
+				action: "create",
+				username: "tester",
+				password: "Valid123!",
+				confirm_password: "Valid123!",
+				state: "state-a",
+			});
 			cookie = true;
 			return json(account);
 		};
@@ -124,8 +130,18 @@ describe("机密客户端浏览器会话", () => {
 		).rejects.toThrow("denied");
 		expect(reloaded.getSnapshot().status).toBe("onboarding");
 		await Promise.all([
-			reloaded.completeOidcOnboarding({ action: "skip" }),
-			reloaded.completeOidcOnboarding({ action: "skip" }),
+			reloaded.completeOidcOnboarding({
+				action: "create",
+				username: "tester",
+				password: "Valid123!",
+				confirm_password: "Valid123!",
+			}),
+			reloaded.completeOidcOnboarding({
+				action: "create",
+				username: "tester",
+				password: "Valid123!",
+				confirm_password: "Valid123!",
+			}),
 		]);
 		expect(reloaded.getSnapshot().member?.member_id).toBe("first");
 		expect(calls.filter((op) => op === "complete")).toHaveLength(1);
@@ -149,7 +165,14 @@ describe("机密客户端浏览器会话", () => {
 		await controller.start();
 		expect(controller.getSnapshot().status).toBe("onboarding");
 		account = member("other");
-		await expect(controller.completeOidcOnboarding({ action: "skip" })).rejects.toThrow("账号已切换");
+		await expect(
+			controller.completeOidcOnboarding({
+				action: "create",
+				username: "tester",
+				password: "Valid123!",
+				confirm_password: "Valid123!",
+			}),
+		).rejects.toThrow("账号已切换");
 		expect(controller.getSnapshot()).toMatchObject({ status: "signed-out", client: null });
 		await controller.retry();
 		expect(controller.getSnapshot().member).toBeNull();
@@ -181,4 +204,38 @@ describe("机密客户端浏览器会话", () => {
 		await controller.retry();
 		expect(controller.getSnapshot()).toMatchObject({ status: "signed-out", client: null });
 	});
+});
+
+it("仅未登录时自动启动指定企业源，显式选择后仅向 OIDC 请求附加来源", async () => {
+	const ids: string[] = [];
+	const browser = tab(null);
+	const items = ["local", "team"].map((id) => ({
+		id,
+		label: id,
+		issuer: authUrl,
+		clientId: id,
+		clientType: "confidential" as const,
+	}));
+	const controller = createCookieMemberAuthController({
+		baseUrl: "https://api.example",
+		mode: "oidc",
+		passwordLogin: true,
+		sources: { items, current: "local", automatic: "team", create: () => ({ confidentialOidc: browser }) },
+		fetchImpl: async (url, init) => {
+			const header = new Headers(init?.headers).get("x-kit-auth-source");
+			if (String(url).endsWith("/oidc/start")) {
+				ids.push(header ?? "");
+				return json({ authorization_url: authUrl, state: "a".repeat(43) });
+			}
+			expect(header).toBeNull();
+			return denied();
+		},
+	});
+	controllers.push(controller);
+	await controller.start();
+	expect(ids).toEqual(["team"]);
+	await controller.loginWithSource!("local");
+	expect(ids).toEqual(["team", "local"]);
+	await expect(controller.loginWithSource!("missing")).rejects.toThrow();
+	expect(browser.redirect).toHaveBeenCalledTimes(2);
 });

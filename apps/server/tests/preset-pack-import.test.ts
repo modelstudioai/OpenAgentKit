@@ -108,8 +108,8 @@ async function setup() {
 	const config = testConfig({
 		KIT_GATEWAY: "mock",
 		KIT_DATA_DIR: dataDir,
-		ADMIN_TOKEN: "preset-admin",
-		KIT_ADMIN_TOKENS: "retired-preset-token:auditor",
+		FIXTURE_MACHINE: "preset-admin",
+		FIXTURE_MACHINES: "retired-preset-token:auditor",
 		KIT_RATE_LIMIT_RPS: "0",
 	});
 	const reopen = async () => {

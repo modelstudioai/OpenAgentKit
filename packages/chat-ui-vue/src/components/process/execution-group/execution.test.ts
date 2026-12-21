@@ -17,9 +17,9 @@ const parts: ProcessPart[] = [
 ];
 
 describe("ExecutionGroup（Vue）", () => {
-	it("汇总步骤数并渲染每一条过程", async () => {
+	it("渲染头部状态与每一条过程（步数计数随设计稿 312:14842 移除）", async () => {
 		const wrapper = mount(ExecutionGroup, { props: { parts } });
-		expect(wrapper.text()).toContain("2 步");
+		expect(wrapper.text()).not.toContain("步");
 		expect(wrapper.text()).toContain("已执行");
 		const steps = wrapper.findAll("details");
 		expect(steps.length).toBe(3);

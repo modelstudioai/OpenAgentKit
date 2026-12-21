@@ -140,3 +140,16 @@ it("模版会话通过管理端前缀创建，子线程事件转为ChatProvider�
 	);
 	expect(events).toEqual({ data: [{ event_id: "older" }, { event_id: "newer" }], next_page_token: "next" });
 });
+
+it("解除绑定只发送选中来源，旧调用不携带来源", async () => {
+	const fetchImpl = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 204 }));
+	const client = createAdminClient({ baseUrl: "https://backend.example", fetchImpl });
+	await client.members.unbindOidc("member", "example");
+	await client.members.unbindOidc("member");
+	expect(
+		fetchImpl.mock.calls.map(([, init]) => [init?.method, new Headers(init?.headers).get("x-kit-auth-source")]),
+	).toEqual([
+		["DELETE", "example"],
+		["DELETE", null],
+	]);
+});

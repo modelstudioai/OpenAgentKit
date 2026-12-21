@@ -12,19 +12,26 @@ import "./styles.css";
 import "antd/dist/antd.css";
 
 const root = createRoot(document.getElementById("root") as HTMLElement);
-await initI18n();
-try {
-	const callback = takeAdminOidcCallback();
-	const { config } = await bootstrapAdmin();
-	const loginError = config.adminAuth ? await restoreAdminOidc(config.adminAuth, callback) : undefined;
-	root.render(<App auth={config.auth} adminAuth={config.adminAuth} loginError={loginError} />);
-} catch (error) {
-	root.render(
-		<main className={styles.bootstrapMain}>
-			<ErrorState
-				message={error instanceof Error ? error.message : i18n.t("runtime.configReadFailed")}
-				onRetry={() => window.location.reload()}
-			/>
-		</main>,
-	);
+// Keycloak 动态包会引用入口的预加载函数，入口求值期间不能等待它完成。
+async function mountConsole() {
+	try {
+		await initI18n();
+		const callback = takeAdminOidcCallback();
+		const { config } = await bootstrapAdmin();
+		const loginError =
+			config.adminAuth || config.login
+				? await restoreAdminOidc(config.adminAuth, callback, config.auth?.oidc, config.login?.admin)
+				: undefined;
+		root.render(<App login={config.login} auth={config.auth} adminAuth={config.adminAuth} loginError={loginError} />);
+	} catch (error) {
+		root.render(
+			<main className={styles.bootstrapMain}>
+				<ErrorState
+					message={error instanceof Error ? error.message : i18n.t("runtime.configReadFailed")}
+					onRetry={() => window.location.reload()}
+				/>
+			</main>,
+		);
+	}
 }
+void mountConsole();

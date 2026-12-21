@@ -37,7 +37,6 @@ function installBridge() {
 			calls.push({ capability: "copyText", text });
 			return true;
 		},
-		preferredColorScheme: () => "dark",
 	};
 	// 浏览器兜底一旦被调用就说明注入没生效：只记录，交给断言判定。
 	Object.defineProperty(navigator, "clipboard", {
@@ -57,7 +56,7 @@ const callsOf = async (page: Page, capability: string) =>
 /** 体验页与 API 分域：管理接口走 baseURL，页面用 project 指定的 webUrl 打开。 */
 function webUrlOf(info: import("@playwright/test").TestInfo) {
 	const api = String(info.project.use.baseURL);
-	return `${String(info.project.metadata.webUrl)}/?api=${encodeURIComponent(api)}&agent=e2e-agent`;
+	return `${String(info.project.metadata.webUrl)}/chat/e2e-agent?api=${encodeURIComponent(api)}`;
 }
 
 test.beforeEach(async ({ request }) => {
@@ -65,7 +64,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 // 已有用例覆盖「宿主拒绝保存 → 浏览器实际下载」，这里补齐另一半：宿主接管后不得再触碰浏览器能力。
-test("桌面壳接管：附件走注入 pickFiles 并透传 accept，不弹系统文件选择器", async ({ page }, info) => {
+test("桌面壳接管：附件走注入 pickFiles 并支持多选，不弹系统文件选择器", async ({ page }, info) => {
 	await page.addInitScript(installBridge);
 	let chooserOpened = false;
 	page.on("filechooser", () => (chooserOpened = true));
@@ -73,43 +72,40 @@ test("桌面壳接管：附件走注入 pickFiles 并透传 accept，不弹系�
 	await page.goto(webUrlOf(info));
 	await expect(page.getByLabel("消息输入")).toBeVisible();
 
-	const attach = page.getByRole("button", { name: "添加附件" });
+	const attach = page.getByRole("button", { name: "添加", exact: true });
 	await attach.click();
-	await page.getByRole("menuitem", { name: "上传文件", exact: true }).click();
 	const uploaded = page.waitForResponse(
 		(response) => new URL(response.url()).pathname === "/api/kit/files" && response.request().method() === "POST",
 	);
+	await page.getByRole("menuitem", { name: "添加文件", exact: true }).click();
 	await expect(page.getByText("desktop-pick-1.txt").first()).toBeVisible({ timeout: 10_000 });
 	expect((await uploaded).ok()).toBe(true);
 
-	// 图片入口的 accept 必须原样交给壳：壳据此过滤文件对话框，丢了就会让用户选到不合法的类型。
+	// 合并后的文件入口支持连续选取文件。
 	await attach.click();
-	await page.getByRole("menuitem", { name: "上传图片", exact: true }).click();
+	await page.getByRole("menuitem", { name: "添加文件", exact: true }).click();
 	await expect(page.getByText("desktop-pick-2.txt").first()).toBeVisible({ timeout: 10_000 });
 
 	expect(await hostCalls(page)).toEqual([
 		{ capability: "pickFiles", multiple: true, accept: null },
-		{ capability: "pickFiles", multiple: true, accept: "image/*" },
+		{ capability: "pickFiles", multiple: true, accept: null },
 	]);
 	expect(chooserOpened).toBe(false);
 });
 
-test("桌面壳接管：主题、复制与产物保存均由宿主完成，不调用浏览器实现", async ({ page }, info) => {
+test("桌面壳接管：复制与产物保存均由宿主完成，不调用浏览器实现", async ({ page }, info) => {
 	await page.addInitScript(installBridge);
-	// 系统偏好与壳偏好相反，才能证明生效的是壳而不是 matchMedia。
-	await page.emulateMedia({ colorScheme: "light" });
 	let downloaded = 0;
 	page.on("download", () => (downloaded += 1));
 
 	await page.goto(webUrlOf(info));
-	await expect(page.locator("html")).toHaveAttribute("data-kit-theme", "dark");
 
 	// mock gateway 只在正文含 artifact 关键字时交付产物卡，这里要它才能验证宿主接管保存。
 	const input = "桌面壳里的复制与保存 artifact";
 	await page.getByLabel("消息输入").fill(input);
 	await page.getByRole("button", { name: "发送", exact: true }).click();
 	await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible({ timeout: 15_000 });
-	await expect(page.getByText("空闲", { exact: true })).toBeVisible({ timeout: 15_000 });
+	await expect(page.getByRole("button", { name: "发送", exact: true })).toBeVisible({ timeout: 15_000 });
 
 	const actions = page
 		.getByText(/mock gateway 的流式回答/)

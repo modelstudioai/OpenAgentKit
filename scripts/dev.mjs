@@ -3,18 +3,20 @@
  * 并行起本地开发进程，带前缀输出与统一退出。
  *
  * 用法：
- *   pnpm dev                        # server + web + web-vue + console（默认）
- *   pnpm dev server web console     # 只起指定目标
- *   pnpm dev server web-vue         # 只启动 Vue 版体验页及其依赖
- *   pnpm dev storybook              # 文档站按需单独启动
+ *   pnpm start:dev                  # server + web + console
+ *   pnpm start:dev server web-vue   # 启动 Server 和 Vue 体验页
+ *   pnpm start:dev storybook       # 单独启动文档站
+ *   pnpm dev:desktop               # 单独启动桌面窗口
  *
  * 目标：server(:8787) web(:5173) web-vue(:5175) console(:5174)；storybook(:3000) 与 desktop 需显式指定
  * 开发配置来自 .env.development。KIT_ENV 不是 development 时退出。合并结果只传给子进程。
+ * KIT_WEB_PROXY_DEBUG=1 且目标含 web 时，额外跑固定文件名（KIT_WEB_NO_HASH=1）的 watch 构建，
+ * 供把预发带哈希资源代理到本地 dist 的调试场景；改源码后刷新预发页面即可。
  */
 import { spawn, spawnSync } from "node:child_process";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadLocalEnv, requestedKitEnv, warnLegacyDataDir } from "./load-env.mjs";
+import { ensureKitConfig, loadLocalEnv, requestedKitEnv, warnLegacyDataDir } from "./load-env.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const [nodeMajor, nodeMinor] = process.versions.node.split(".").map(Number);
@@ -29,6 +31,7 @@ if (requestedMode && requestedMode !== "development") {
 	process.exit(1);
 }
 
+ensureKitConfig(root);
 const { env } = loadLocalEnv({ root, defaultMode: "development", env: process.env });
 warnLegacyDataDir(root, env);
 
@@ -64,15 +67,23 @@ if (dependencies.status !== 0) process.exit(dependencies.status ?? 1);
 const detached = process.platform !== "win32";
 let stopping = false;
 
-const children = names.map((name) => {
-	const target = ALL_TARGETS[name];
-	const child = spawn("pnpm", target.args, {
+const processes = names.map((name) => ({ label: name, args: ALL_TARGETS[name].args, env }));
+if (names.includes("web") && env.KIT_WEB_PROXY_DEBUG === "1") {
+	processes.push({
+		label: "web:watch",
+		args: ["--filter", "web", "build", "--watch"],
+		env: { ...env, KIT_WEB_NO_HASH: "1" },
+	});
+}
+
+const children = processes.map(({ label, args, env: childEnv }) => {
+	const child = spawn("pnpm", args, {
 		cwd: root,
-		env,
+		env: childEnv,
 		detached,
 		stdio: ["ignore", "pipe", "pipe"],
 	});
-	const prefix = `[${name}]`;
+	const prefix = `[${label}]`;
 	const pipe = (stream) => {
 		stream.setEncoding("utf8");
 		stream.on("data", (chunk) => {
@@ -92,7 +103,7 @@ const children = names.map((name) => {
 	return { child, group: detached };
 });
 
-console.log(`[dev] 已启动：${names.join(" ")}`);
+console.log(`[dev] 已启动：${processes.map(({ label }) => label).join(" ")}`);
 
 function terminate({ child, group }, signal) {
 	if (!group || !child.pid) {

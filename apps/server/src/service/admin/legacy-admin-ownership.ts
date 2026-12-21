@@ -1,15 +1,17 @@
 import { createHash, randomBytes } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import { KitError, type LegacyAdminOwnershipApply, type LegacyAdminOwnershipRequest } from "@openagentkit/sdk/protocol";
-import { In } from "typeorm";
+import { In, IsNull } from "typeorm";
 import type { ServerConfig } from "../../config.ts";
 import { KitAdminLegacySubjectsEntity } from "../../entity/tables/kit-admin-legacy-subjects.entity.ts";
+import { KitOidcMemberBindingsEntity } from "../../entity/tables/kit-oidc-member-bindings.entity.ts";
 import { KitOperationsEntity } from "../../entity/tables/kit-operations.entity.ts";
 import { KitResourceDraftDocumentsEntity } from "../../entity/tables/kit-resource-draft-documents.entity.ts";
 import { KitResourceDraftsEntity } from "../../entity/tables/kit-resource-drafts.entity.ts";
 import { StoreDatabase } from "../../store/database.ts";
 import { oidcAdminSubject, oidcSubjectKey } from "../../utils/identity-types.ts";
 import { KIT_CONFIG } from "../../utils/injection-tokens.ts";
+import { accountVersion, adminPrincipal } from "../shared/account-policy.ts";
 import { AuditService } from "../shared/audit.ts";
 import { ConfirmGate } from "../shared/confirm-gate.ts";
 import { OidcAdminAuthorizationService } from "../shared/oidc-admin-authorization.ts";
@@ -23,6 +25,7 @@ const mapped = () => new KitError("conflict", "旧管理主体已映射");
 interface MigrationActor {
 	subject: string;
 	keycloakSub?: string | null;
+	memberId?: string;
 }
 
 @Injectable()
@@ -36,16 +39,41 @@ export class LegacyAdminOwnershipService {
 		@Inject(AuditService) private readonly audit: AuditService,
 	) {}
 
-	private target(requestedSub: string | undefined, actor: MigrationActor) {
+	private async target(input: LegacyAdminOwnershipRequest, actor: MigrationActor, lock = false) {
+		const { keycloak_sub: requestedSub, admin_id } = input;
+		if (admin_id && requestedSub) throw new KitError("invalid_request", "管理员 ID 与企业标识只能选择一个");
 		const { oidc } = this.config;
-		if (oidc.clientType !== "confidential" || !oidc.groups)
+		const memberId = admin_id ?? (!requestedSub ? actor.memberId : undefined);
+		if (memberId) {
+			await accountVersion(this.db, memberId, "admin", undefined, lock);
+			const binding = oidc?.legacyDualGroup
+				? await this.db.read((manager) =>
+						manager.findOneBy(KitOidcMemberBindingsEntity, {
+							issuer_key: createHash("sha256").update(oidc.issuer).digest("hex"),
+							member_id: memberId,
+							type: "admin",
+							revoked_at: IsNull(),
+						}),
+					)
+				: null;
+			if (oidc?.legacyDualGroup && !admin_id && actor.keycloakSub && actor.keycloakSub !== binding?.subject)
+				throw changed();
+			return { sub: binding?.subject, subject: await adminPrincipal(this.db, memberId) };
+		}
+		if (
+			!oidc?.legacyDualGroup ||
+			oidc.clientType !== "confidential" ||
+			!oidc.groups?.admin ||
+			!oidc.groups.adminRedirectUri
+		)
 			throw new KitError("forbidden", "启用管理员企业登录后才可迁移旧主体");
 		const sub = requestedSub ?? actor.keycloakSub;
 		if (!sub) throw new KitError("forbidden", "迁移到当前账号需要企业管理员会话");
 		return { sub, subject: oidcAdminSubject(oidcSubjectKey(oidc.issuer, sub)) };
 	}
 
-	private async requireEligibleTarget(sub: string) {
+	private async requireEligibleTarget(sub: string | undefined) {
+		if (!sub) return;
 		if (!(await this.authorization.verify(sub)))
 			throw new KitError("forbidden", "接手账号须在当前 Keycloak Realm 启用且属于管理员组");
 	}
@@ -135,7 +163,7 @@ export class LegacyAdminOwnershipService {
 	}
 
 	async plan(input: LegacyAdminOwnershipRequest, actor: MigrationActor) {
-		const { sub, subject: admin } = this.target(input.keycloak_sub, actor);
+		const { sub, subject: admin } = await this.target(input, actor);
 		await this.requireEligibleTarget(sub);
 		const { fingerprint, view } = await this.db.transaction(() => this.snapshot(input.legacy_subject, admin));
 		const planId = `${fingerprint}-${randomBytes(16).toString("hex")}`;
@@ -200,13 +228,15 @@ export class LegacyAdminOwnershipService {
 
 	async apply(input: LegacyAdminOwnershipApply, actor: MigrationActor) {
 		const { legacy_subject: legacy, plan_id: planId, confirm_token: token } = input;
-		const { sub, subject: admin } = this.target(input.keycloak_sub, actor);
+		const { sub, subject: admin } = await this.target(input, actor);
 		if (!token) throw new KitError("confirmation_required", "缺少确认令牌");
 		const preview = await this.snapshot(legacy, admin);
 		return this.drafts.withOwnershipHandoff([legacy, admin], preview.view.draft_ids, async () => {
 			// 等待批次内的写入退出后再查权限，避免在数据库事务内访问 Keycloak。
 			await this.requireEligibleTarget(sub);
 			return this.db.transaction(async () => {
+				const locked = await this.target(input, actor, true);
+				if (locked.subject !== admin || locked.sub !== sub) throw changed();
 				const { fingerprint, auditThrough, view, editableIds } = await this.snapshot(legacy, admin, true);
 				if (fingerprint !== planId.slice(0, 64) || fingerprint !== preview.fingerprint) throw changed();
 				await this.gate.consume({ planId, action, subject: actor.subject, token });

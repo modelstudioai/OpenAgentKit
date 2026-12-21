@@ -1,4 +1,4 @@
-import { defineComponent, h, type PropType } from "vue";
+import { computed, defineComponent, h, type PropType } from "vue";
 
 const DOT = "size-2 shrink-0 rounded-full";
 
@@ -88,6 +88,7 @@ export const ProcessStep = defineComponent({
 		contentMaxHeight: { type: String, default: "max-h-80" },
 	},
 	setup(props, { slots }) {
+		const showStatus = computed(() => props.state === "running" || props.state === "failed");
 		return () =>
 			h(
 				"details",
@@ -100,29 +101,28 @@ export const ProcessStep = defineComponent({
 						"summary",
 						{
 							class:
-								"flex min-w-0 cursor-pointer list-none items-center gap-2.5 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-[var(--kit-fg-muted)] transition-colors select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden",
+								"flex min-w-0 cursor-pointer list-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-[var(--kit-fg-muted)] transition-colors select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden",
 						},
 						[
 							StepMarker(props.state),
-							h("span", { class: "min-w-0 text-[var(--kit-fg)] [overflow-wrap:anywhere]" }, props.verb),
+							h(
+								"span",
+								{
+									class:
+										"min-w-0 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] text-[var(--kit-fg)] [overflow-wrap:anywhere]",
+								},
+								props.verb,
+							),
 							props.preview
-								? h(
-										"span",
-										{
-											class:
-												"flex min-w-0 flex-1 items-baseline gap-1.5 font-mono text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]",
-										},
-										[
-											h("span", { "aria-hidden": "true" }, "·"),
-											h("span", { class: "min-w-0 flex-1 truncate" }, props.preview),
-										],
-									)
+								? h("span", { class: "flex min-w-0 flex-1 items-baseline text-[var(--kit-fg-muted)]" }, [
+										h("span", { class: "min-w-0 flex-1 truncate" }, props.preview),
+									])
 								: null,
-							props.status
+							showStatus.value && props.status
 								? h(
 										"span",
 										{
-											class: `inline-flex shrink-0 items-center gap-1 text-[length:var(--kit-text-caption)] ${props.state === "failed" ? "text-[var(--kit-danger)]" : ""} ${props.preview ? "" : "ml-auto"}`,
+											class: `inline-flex shrink-0 items-center gap-1 text-[length:var(--kit-text-caption)] ${props.state === "failed" ? "text-[var(--kit-danger)]" : ""} ml-auto`,
 										},
 										[props.status, props.state === "running" ? h(ProcessDots) : null],
 									)
@@ -135,16 +135,17 @@ export const ProcessStep = defineComponent({
 									stroke: "currentColor",
 									"stroke-width": "1.5",
 									"aria-hidden": "true",
-									class: `size-4 shrink-0 transition-transform group-open/step:rotate-90 ${props.preview ? "" : "ml-auto"}`,
+									class: "size-4 shrink-0 transition-transform group-open/step:rotate-90",
 								},
 								[h("path", { "stroke-linecap": "round", "stroke-linejoin": "round", d: "m9 6 6 6-6 6" })],
 							),
 						],
 					),
+					// 缩进 30px = 头部 8（px-2）+ 14（状态图标）+ 8（gap），展开正文与工具名文本左对齐。
 					h(
 						"div",
 						{
-							class: `group-open/step:animate-[var(--kit-animate-expand)] mt-1.5 mb-2 ${props.contentMaxHeight} min-w-0 overflow-y-auto border-l border-[var(--kit-border)] py-1 pr-2 pl-4 ml-8`,
+							class: `group-open/step:animate-[var(--kit-animate-expand)] mt-2 mb-3 ${props.contentMaxHeight} min-w-0 overflow-y-auto pr-2 ml-[30px]`,
 						},
 						[slots.default?.()],
 					),
@@ -153,13 +154,34 @@ export const ProcessStep = defineComponent({
 	},
 });
 
+/** 值展示的 tint 块：标签与可选语言行进块内顶部（设计稿 312:14842 行距 16px），内容按 13/20 弱化排版；语义由调用方决定。 */
 export const ProcessValue = defineComponent({
 	name: "ProcessValue",
-	props: { label: { type: String, required: true } },
+	props: {
+		label: { type: String, required: true },
+		lang: { type: String, default: undefined },
+	},
 	setup(props, { slots }) {
 		return () =>
-			h("section", { class: "min-w-0" }, [
-				h("p", { class: "mb-1.5 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]" }, props.label),
+			h("section", { class: "min-w-0 rounded-[var(--kit-radius-panel)] bg-[var(--kit-bg-subtle)] px-5 pt-2 pb-4" }, [
+				h(
+					"p",
+					{
+						class:
+							"mb-4 text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg-muted)]",
+					},
+					props.label,
+				),
+				props.lang
+					? h(
+							"p",
+							{
+								class:
+									"mb-4 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-medium text-[var(--kit-fg-muted)]",
+							},
+							props.lang,
+						)
+					: null,
 				slots.default?.(),
 			]);
 	},
@@ -174,7 +196,7 @@ export const ProcessValueCode = defineComponent({
 				"pre",
 				{
 					class:
-						"font-mono text-[length:var(--kit-text-caption)] leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap",
+						"font-mono text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg-muted)] [overflow-wrap:anywhere] whitespace-pre-wrap",
 				},
 				props.text,
 			);

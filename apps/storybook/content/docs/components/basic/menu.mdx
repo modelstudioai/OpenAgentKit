@@ -4,11 +4,11 @@ description: 点击触发的轻量命令菜单：Radix 键盘导航，弹层与�
 ---
 
 `Menu` 是 Radix DropdownMenu 的薄包装：`Menu`/`MenuTrigger` 原样透传 Radix 能力（方向键导航、Escape
-关闭、焦点圈、`asChild`），`MenuContent` 定型弹层，`MenuItem` 定型行高亮。体验页输入框「附件」与
-侧栏行尾「更多操作」都是它。
+关闭、焦点圈、`asChild`），`MenuContent` 定型弹层，`MenuItem` 定型行高亮，`MenuSeparator` 定型分组线。
+体验页输入框「附件」与侧栏行尾「更多操作」都是它。
 
 ```tsx
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@openagentpack/kit-chat-ui";
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@openagentpack/kit-chat-ui";
 ```
 
 copy-in 接入（复制后 import 改为项目内路径）：
@@ -45,9 +45,15 @@ pnpm add @radix-ui/react-dropdown-menu
 
 <Showcase name="menu-align" />
 
+### 业务输入框组合示例
+
+「业务输入框」组合命题的验收页：`Sender` 的 prefix/suffix 组合出添加菜单（技能二级、MCP、Agent）、连接器（空态圆钮 ↔ `IconStack` 触发钮 + 行内 `Switch`）、知识库（`PillButton` 计数胶囊 + 两行行）、模型选择器（单选两行行），并演示 `glow` 流光边框；页内可切换设计还原态与 kit 默认态（同一份组合代码，业务 className 覆盖 `--kit-*` token）。
+
+<Showcase name="composer" />
+
 ## API
 
-四个导出对应 Radix 的 Root/Trigger/Content/Item：`Menu` 与 `MenuTrigger` 原样透传 Radix props
+五个导出对应 Radix 的 Root/Trigger/Content/Item/Separator：`Menu` 与 `MenuTrigger` 原样透传 Radix props
 （受控 `open`/`onOpenChange`、`defaultOpen`、`modal`、`asChild`），弹层定位避让与翻面由 Radix 处理。
 
 ### MenuContent
@@ -72,6 +78,16 @@ pnpm add @radix-ui/react-dropdown-menu
 
 悬停与键盘高亮走 Radix 的 `data-highlighted`，样式已在 `MenuItem` 定型；图标与文本直接作 children。
 
+### MenuSeparator
+
+| 属性 | 说明 | 类型 | 默认值 |
+| --- | --- | --- | --- |
+| `dashed` | 换虚线用于轻分组 | `boolean` | `false` |
+| `className` | 追加到分隔线的 Tailwind 工具类 | `string` | — |
+| 其余属性 | 透传 Radix Separator | Radix Separator props | — |
+
+上下 4px 留白由组件持有；线通栏到弹层内缘（随弹层内边距留 4px），与条目间距组出条目 2px + 上下 4px + 1px 线的跨线节奏。
+
 ## 主题变量（Design Token）
 
 引入 `@openagentpack/kit-chat-ui/theme.css` 后使用以下冻结 token。下表列出亮色值，
@@ -84,7 +100,10 @@ pnpm add @radix-ui/react-dropdown-menu
 | `--kit-bg-subtle` | 菜单项悬停与键盘高亮底色 | `#f6f7fb` | `#f7f7f7` |
 | `--kit-fg` | 菜单文字 | `#101322` | `#171717` |
 | `--kit-danger` | 危险项文字（业务 className 置色） | `#dc2626` | `#ad372f` |
-| `--kit-radius-sm` | 弹层圆角 | `9px` | `10px` |
+| `--kit-radius` | 弹层圆角 | `14px` | `16px` |
+| `--kit-radius-control` | 菜单条目圆角 | `12px` | `12px` |
+| `--kit-leading-caption` | 菜单条目文字行高 | `20px` | `20px` |
+| `--kit-border-subtle` | 分隔线线色 | `#e3e6ef` | `#ececec` |
 | `--kit-shadow` | 弹层阴影 | `0 8px 28px rgb(16 19 34 / 8%)` | `0 4px 20px rgb(23 23 23 / 6%), 0 1px 4px rgb(23 23 23 / 4%)` |
 | `--kit-text-label` | 菜单项文字档位 | `13px` | `13px` |
 

@@ -1,6 +1,6 @@
 # apps/web — 体验页
 
-终端用户使用的纯静态 CSR 页面：成员登录后浏览 Agent 广场、创建会话、流式对话、处理工具
+终端用户使用的纯静态 CSR 页面：成员登录后浏览智能体广场、创建会话、流式对话、处理工具
 审批、查看文件产物与个人用量。
 
 本文件面向人类读者；页面职责、断点与宿主能力约定见 [AGENTS.md](./AGENTS.md)。
@@ -33,13 +33,13 @@ Web 启动时读取 `GET /api/config` 的 `branding` 字段，不再读取 `.env
 
 ```bash
 pnpm install
-pnpm dev web              # http://localhost:5173
+pnpm start:dev web        # http://localhost:5173
 ```
 
 完整本地环境：
 
 ```bash
-pnpm dev                  # server + web + console + storybook
+pnpm start:dev            # server + web + console
 ```
 
 首次使用需要在管理端（`http://localhost:5174`）创建成员，再用该账号登录体验页。
@@ -51,25 +51,38 @@ pnpm dev                  # server + web + console + storybook
 http://localhost:5173/?api=http://localhost:8787
 ```
 
+## 独立构建与代理调试
+
+在仓库根目录运行 `pnpm dev:web` 可单独启动 Web 开发服务，运行 `pnpm build:web` 可构建 Web
+及其工作区依赖。默认产物写入 `apps/web/dist`，文件名包含内容哈希。
+
+需要将远端页面的静态资源映射到本机时，在根目录的 `.env.development` 中设置
+`KIT_WEB_PROXY_DEBUG=1` 后运行 `pnpm dev:web`。开发服务会额外启动监听构建，使用固定文件名。
+将页面的入口资源映射到 `http://localhost:5173/dist/assets/index.js` 和
+`http://localhost:5173/dist/assets/index.css`，每次重建完成后刷新页面即可。
+跨域加载时，用 `KIT_WEB_DEV_CORS_ORIGIN` 指定可信的页面来源，多个来源用逗号分隔。
+只需一次性生成固定文件名时，可在命令行设置 `KIT_WEB_NO_HASH=1` 后执行 `pnpm build:web`。
+
 ## 页面路由
 
-路由使用查询参数，便于静态托管：
+路由使用路径段，由 `src/lib/use-route.ts` 解析；静态托管需对应用路径回退 index.html（SPA fallback）：
 
 | URL | 页面 |
 | --- | --- |
-| `/` | Agent 广场 |
-| `?view=new` | 新建聊天选择页 |
-| `?agent=<slug>` | 指定 Agent 的聊天页 |
-| `?agent=<slug>&session=<id>` | 直达具体会话 |
-| `?view=usage` | 我的用量 |
+| `/` | 新任务页（默认首页） |
+| `/plaza` | 智能体广场 |
+| `/usage` | 我的用量 |
+| `/chat/<slug>` | 指定 Agent 的聊天页 |
+| `/chat/<slug>/<session>` | 直达具体会话 |
 
-`?api=` 是宿主或联调用的后端地址参数，会在导航时保留。页面不假设与 server 同源。
+旧查询参数深链（`/?agent=<slug>&session=<id>`、`/?view=plaza|usage|new`）仅在根路径兼容解析，
+首次访问自动归一为路径形式；`?api=`、`?lang=` 等宿主参数在导航时原样保留。页面不假设与 server 同源。
 
 ## 代码结构
 
 ```text
 src/features/auth/       成员登录表单、Kit 会话恢复与企业登录回调
-src/features/plaza/      Agent 广场
+src/features/plaza/      智能体广场
 src/features/new-chat/   新建聊天选择
 src/features/chat/       输入绑定与资源面板
 src/features/layout/     体验页布局、会话侧栏与移动抽屉
@@ -78,7 +91,7 @@ src/lib/kit.ts           SDK client / controller 启动装配
 src/lib/backend.ts       公开 Client 的示例接口映射
 src/lib/chat-backend.ts  公开 ChatProvider 的示例后端配置
 src/lib/host.ts          宿主能力读取与浏览器降级
-src/lib/use-route.ts     查询参数路由
+src/lib/use-route.ts     路径路由
 e2e/                     Playwright 全栈与专项用例
 ```
 

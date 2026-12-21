@@ -5,6 +5,10 @@ import { OidcSubjectSchema } from "./oidc.ts";
 export const LegacyAdminOwnershipRequestSchema = z.strictObject({
 	legacy_subject: z.string().regex(/^admin:(admin|auditor):[0-9a-f]{8}$/),
 	keycloak_sub: OidcSubjectSchema.optional(),
+	admin_id: z
+		.string()
+		.regex(/^member_[a-f0-9-]{36}$/)
+		.optional(),
 });
 export type LegacyAdminOwnershipRequest = z.infer<typeof LegacyAdminOwnershipRequestSchema>;
 

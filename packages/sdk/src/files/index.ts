@@ -1,5 +1,10 @@
 export { previewableArtifactType, resolveArtifactType } from "./artifact-types.ts";
-export { type ArtifactActionInput, type ArtifactHost, createArtifactActions } from "./artifacts.ts";
+export {
+	type ArtifactActionInput,
+	type ArtifactHost,
+	type ArtifactPreviewTarget,
+	createArtifactActions,
+} from "./artifacts.ts";
 export {
 	type AttachmentsOptions,
 	createAttachments,

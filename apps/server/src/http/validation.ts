@@ -30,7 +30,8 @@ function mediaSchema(content: RouteBody["content"], mediaType: string) {
 	return entry && "schema" in entry ? entry.schema : undefined;
 }
 
-function parseJson(payload: Buffer): unknown {
+function parseJson(payload: Buffer, required?: boolean): unknown {
+	if (!required && !payload.length) return {};
 	try {
 		return JSON.parse(payload.toString("utf8"));
 	} catch {
@@ -53,7 +54,7 @@ async function validateBody(request: KitRequest, { content, required }: RouteBod
 	}
 	const json = mediaSchema(content, "application/json");
 	if (json) {
-		const input = mediaType === "application/json" ? parseJson(payload) : {};
+		const input = mediaType === "application/json" ? parseJson(payload, required) : {};
 		request.validated.input = mediaType || required ? await validate(json, input, invalid) : input;
 	}
 	const multipart = mediaSchema(content, "multipart/form-data");

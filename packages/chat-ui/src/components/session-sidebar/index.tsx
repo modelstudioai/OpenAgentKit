@@ -86,10 +86,12 @@ export interface SessionSidebarProps {
 	/** 目录动作（新建/重命名等）的就地错误提示；配合 onDismissError 渲染可关闭的错误行。 */
 	actionError?: string | null;
 	onDismissError?: () => void;
-	/** 搜索框受控值：非空时进入搜索视图。 */
-	searchInput: string;
+	/** 搜索框受控值：非空时进入搜索视图；触发模式下无行内输入，仅作初始值。 */
+	searchInput?: string;
 	/** 搜索框输入回调。 */
-	onSearchInput: (value: string) => void;
+	onSearchInput?: (value: string) => void;
+	/** 搜索框触发模式：传入后搜索框渲染为打开检索弹窗的按钮（不再行内输入）；缺省保留行内输入。 */
+	onOpenSearch?: () => void;
 	/** 后端会话检索结果页：注入后搜索覆盖全部历史会话（含未加载行），按 agent 分组展示；
 	 * 未注入时退化为过滤已加载行。分页状态与取数动作仍归调用方。 */
 	search?: SessionSidebarPage;
@@ -134,18 +136,32 @@ function SectionToggle({
 }) {
 	return (
 		<>
-			{/* 标题带 min-h-8 与分组行等高。上下间距不挂在标题上：上方由前一内容收尾、下方由折叠容器
-			 * mt-3 负责——用 margin（相邻可塌缩），分区收起时不会与下一分区叠加出双倍空隙。 */}
+			{/* 标题行 32 = 6px 上下 + 20px 行高（设计稿 36:3374）；色按稿 #14151C·40%，取 bailian
+			 * 灰阶三级 --kit-fg-tertiary（默认/管理端外观回落 fg-muted 同值），hover 升为 fg。上下间距不挂在标题上：上方由前一内容
+			 * 收尾（列表 pb-3），标题→内容 2px 由折叠容器 mt-0.5 负责——用 margin（相邻可塌缩），分区
+			 * 收起时不会与下一分区叠加出双倍空隙。chevron 14px 跟在标题后 gap 4，展开转朝下。 */}
 			<button
 				type="button"
 				aria-expanded={open}
 				onClick={onToggle}
-				className={`flex min-h-8 w-full cursor-pointer items-center rounded-[var(--kit-radius-sm)] px-2 py-1 text-left text-[length:var(--kit-text-caption)] font-medium text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] ${FOCUS_RING}`}
+				className={`flex min-h-8 w-full cursor-pointer items-center gap-1 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-left text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] font-medium text-[var(--kit-fg-tertiary)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] ${FOCUS_RING}`}
 			>
 				{label}
+				<svg
+					aria-hidden="true"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					strokeWidth="2"
+					strokeLinecap="round"
+					strokeLinejoin="round"
+					className={`size-3.5 shrink-0 transition-transform duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
+				>
+					<path d="m9 18 6-6-6-6" />
+				</svg>
 			</button>
 			<div
-				className={`mt-3 grid transition-[grid-template-rows] duration-[var(--kit-duration-base)] ease-[var(--kit-ease-out)] motion-reduce:transition-none ${
+				className={`mt-0.5 grid transition-[grid-template-rows] duration-[var(--kit-duration-base)] ease-[var(--kit-ease-out)] motion-reduce:transition-none ${
 					open ? "grid-rows-[repeat(1,minmax(0,1fr))]" : "grid-rows-[0px]"
 				}`}
 			>
@@ -328,7 +344,7 @@ function SearchResults({
 	const strings = useSessionStrings();
 	return (
 		<div data-testid="session-search-results">
-			<p className="px-2 pb-1 text-[length:var(--kit-text-caption)] font-medium text-[var(--kit-fg-muted)]">
+			<p className="px-2 pb-1 text-[length:var(--kit-text-caption)] font-medium text-[var(--kit-fg-tertiary)]">
 				{strings.allSessions}
 			</p>
 			{groups.map(([slug, sessions]) => (
@@ -461,11 +477,12 @@ function AgentGroup({
 				) : null}
 			</div>
 			<div
-				className={`mt-1 grid transition-[grid-template-rows] duration-[var(--kit-duration-base)] ease-[var(--kit-ease-out)] motion-reduce:transition-none ${
+				className={`mt-0.5 grid transition-[grid-template-rows] duration-[var(--kit-duration-base)] ease-[var(--kit-ease-out)] motion-reduce:transition-none ${
 					open ? "grid-rows-[repeat(1,minmax(0,1fr))]" : "grid-rows-[0px]"
 				}`}
 			>
-				<div inert={!open || undefined} className="ml-5 min-h-0 overflow-hidden">
+				{/* 组内会话与标题同列平铺（设计稿 36:3374），不再额外缩进。 */}
+				<div inert={!open || undefined} className="min-h-0 overflow-hidden">
 					<DirectoryPageList
 						page={group}
 						title={strings.sessionsTitle}
@@ -639,20 +656,86 @@ function DirectoryBody({
 					list={list}
 				/>
 			)}
-			<SectionToggle label={strings.recent} open={recentOpen} onToggle={onRecentToggle}>
-				<DirectoryPageList
-					page={recent}
-					title={strings.recentSessions}
-					ariaLabel={strings.recentSessions}
-					testId="recent-sessions"
-					sessions={filteredRecent}
-					enabled={recentOpen}
-					searching={filtering}
-					scrollRoot={scrollRoot}
-					list={recentList}
-				/>
-			</SectionToggle>
+			{/* 顶层分区（分组区 ↔ 最近）间距只靠前列表自带的 pb-3 收尾 12，不再额外叠加上边距；
+			 * 分区内组与组的 12 节奏不变（设计稿未给出二级间距）。 */}
+			<div>
+				<SectionToggle label={strings.recent} open={recentOpen} onToggle={onRecentToggle}>
+					<DirectoryPageList
+						page={recent}
+						title={strings.recentSessions}
+						ariaLabel={strings.recentSessions}
+						testId="recent-sessions"
+						sessions={filteredRecent}
+						enabled={recentOpen}
+						searching={filtering}
+						scrollRoot={scrollRoot}
+						list={recentList}
+					/>
+				</SectionToggle>
+			</div>
 		</>
+	);
+}
+
+const SEARCH_BOX_CLASS =
+	"flex items-center gap-2 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] px-2.5 py-1.5 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-within:border-[var(--kit-border)]";
+
+/** 搜索行：入口（触发弹窗或行内输入）至少一个才渲染；入口全在侧栏外壳（如导航 tab）时
+ * 目录内不再保留占位框，避免出现既无状态也无回调的死输入。 */
+function SearchRow({
+	onOpenSearch,
+	onSearchInput,
+	keyword,
+	placeholder,
+}: {
+	onOpenSearch?: () => void;
+	onSearchInput?: (value: string) => void;
+	keyword: string;
+	placeholder: string;
+}) {
+	if (!onOpenSearch && !onSearchInput) return null;
+	const searchGlyph = (
+		<svg
+			aria-hidden="true"
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="1.5"
+			className="size-3.5 shrink-0 text-[var(--kit-fg-muted)]"
+		>
+			<circle cx="10.5" cy="10.5" r="6.5" />
+			<path strokeLinecap="round" d="m16 16 4 4" />
+		</svg>
+	);
+	return (
+		<div className="shrink-0 px-3 pt-1.5 pb-3">
+			{onOpenSearch ? (
+				<button
+					type="button"
+					data-testid="sidebar-search-trigger"
+					onClick={onOpenSearch}
+					className={`flex w-full cursor-pointer items-center gap-2 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] px-2.5 py-1.5 text-left transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:border-[var(--kit-border)] ${FOCUS_RING}`}
+				>
+					{searchGlyph}
+					<span className="min-w-0 flex-1 truncate text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
+						{placeholder}
+					</span>
+				</button>
+			) : (
+				<div className={SEARCH_BOX_CLASS}>
+					{searchGlyph}
+					<input
+						type="search"
+						data-testid="sidebar-search"
+						value={keyword}
+						onChange={(event) => onSearchInput?.(event.target.value)}
+						placeholder={placeholder}
+						aria-label={placeholder}
+						className="min-w-0 flex-1 border-none bg-transparent text-[length:var(--kit-text-label)] outline-none placeholder:text-[var(--kit-fg-muted)]"
+					/>
+				</div>
+			)}
+		</div>
 	);
 }
 
@@ -678,8 +761,9 @@ export function SessionSidebar({
 	onEditEnd,
 	actionError,
 	onDismissError,
-	searchInput,
+	searchInput = "",
 	onSearchInput,
+	onOpenSearch,
 	search,
 	agentName,
 	className,
@@ -719,32 +803,15 @@ export function SessionSidebar({
 
 	return (
 		<SessionStringsContext.Provider value={strings}>
-			<div className={`flex min-h-0 flex-1 flex-col ${className ?? ""}`}>
-				{/* pb-3 是「搜索 → 智能体」的 12px 分区间距：分区间距统一由前一内容的收尾负责。 */}
-				<div className="shrink-0 px-3 pt-1.5 pb-3">
-					<div className="flex items-center gap-2 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border-subtle)] bg-[var(--kit-surface)] px-2.5 py-1.5 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-within:border-[var(--kit-border)]">
-						<svg
-							aria-hidden="true"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							strokeWidth="1.5"
-							className="size-3.5 shrink-0 text-[var(--kit-fg-muted)]"
-						>
-							<circle cx="10.5" cy="10.5" r="6.5" />
-							<path strokeLinecap="round" d="m16 16 4 4" />
-						</svg>
-						<input
-							type="search"
-							data-testid="sidebar-search"
-							value={keyword}
-							onChange={(event) => onSearchInput(event.target.value)}
-							placeholder={strings.searchPlaceholder}
-							aria-label={strings.searchPlaceholder}
-							className="min-w-0 flex-1 border-none bg-transparent text-[length:var(--kit-text-label)] outline-none placeholder:text-[var(--kit-fg-muted)]"
-						/>
-					</div>
-				</div>
+			{/* contain:inline-size：组件内在宽度归零，长标题/输入框固有宽度不再沿 min-content 链撑开宿主的定宽侧栏。
+			 * 文字基色取 --kit-nav-fg（bailian 按稿 68-21096 条目 #14151CCC），标题/空态/徽标等显式 token 自行覆盖。 */}
+			<div className={`flex min-h-0 flex-1 flex-col [contain:inline-size] text-[var(--kit-nav-fg)] ${className ?? ""}`}>
+				<SearchRow
+					onOpenSearch={onOpenSearch}
+					onSearchInput={onSearchInput}
+					keyword={keyword}
+					placeholder={strings.searchPlaceholder}
+				/>
 				<div
 					ref={scrollRoot}
 					data-testid="session-directory-scroll"

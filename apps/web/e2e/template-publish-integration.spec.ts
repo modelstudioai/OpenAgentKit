@@ -1,7 +1,7 @@
 import type { OperationView, ResourceDraftView, TemplateView } from "@openagentkit/sdk/protocol";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { ADMIN_TOKEN, openConsoleNavigation } from "./helpers.ts";
+import { ADMIN_TOKEN, openConsoleNavigation, submitConsoleLogin } from "./helpers.ts";
 import { confirmTemplateAgentSelection, openTemplateAgentPicker } from "./template-agent-selection-helpers.ts";
 
 const apiBase = process.env.KIT_E2E_API_URL ?? "http://localhost:8787";
@@ -39,9 +39,8 @@ test("模版保存发布：真实 Mock 服务在刷新页面后丢弃未发布�
 		const url = new URL(process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174/");
 		url.searchParams.set("api", apiBase);
 		await page.goto(url.href);
-		await expect(page.getByPlaceholder("ADMIN_TOKEN")).toBeVisible({ timeout: 10000 });
-		await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-		await page.getByRole("button", { name: "进入", exact: true }).click();
+
+		await submitConsoleLogin(page, ADMIN_TOKEN);
 		await openConsoleNavigation(page);
 		await page.getByTestId("template-create-tab").click();
 		await page.getByRole("button", { name: "从零开始创建", exact: true }).click();
@@ -144,8 +143,7 @@ test("基础配置下一步自动另存，取消发布后继续修改同一本�
 		const url = new URL(process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174/");
 		url.searchParams.set("api", apiBase);
 		await page.goto(url.href);
-		await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-		await page.getByRole("button", { name: "进入", exact: true }).click();
+		await submitConsoleLogin(page, ADMIN_TOKEN);
 		await openConsoleNavigation(page);
 		await page.getByTestId("template-create-tab").click();
 		await page.getByRole("button", { name: "从零开始创建", exact: true }).click();
@@ -229,8 +227,7 @@ test("基础配置未修改或修改后还原：下一步沿用原版本，不�
 		const url = new URL(process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174/");
 		url.searchParams.set("api", apiBase);
 		await page.goto(url.href);
-		await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-		await page.getByRole("button", { name: "进入", exact: true }).click();
+		await submitConsoleLogin(page, ADMIN_TOKEN);
 		await openConsoleNavigation(page);
 		await page.getByTestId("template-create-tab").click();
 		await page.getByRole("button", { name: "从零开始创建", exact: true }).click();
@@ -278,8 +275,7 @@ test("打开 Skill 选择后取消：空批次可直接预览调试，不发布�
 		const url = new URL(process.env.KIT_E2E_CONSOLE_URL ?? "http://localhost:5174/");
 		url.searchParams.set("api", apiBase);
 		await page.goto(url.href);
-		await page.getByPlaceholder("ADMIN_TOKEN").fill(ADMIN_TOKEN);
-		await page.getByRole("button", { name: "进入", exact: true }).click();
+		await submitConsoleLogin(page, ADMIN_TOKEN);
 		await openConsoleNavigation(page);
 		await page.getByTestId("template-create-tab").click();
 		await page.getByRole("button", { name: "从零开始创建", exact: true }).click();

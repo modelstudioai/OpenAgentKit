@@ -7,14 +7,14 @@ vi.mock("@openagentkit/sdk/hooks", () => ({ useIsMobile: vi.fn(() => false) }));
 const isMobileMock = vi.mocked(useIsMobile);
 
 describe("Layout aside 插槽", () => {
-	it("桌面端打开：右列渲染面板内容，宽度消费 --kit-aside-width，面板内不注入关闭按钮", () => {
+	it("桌面端打开：右列渲染面板内容，宽度消费 --kit-aside-width；开关常驻在内容区右上，面板控件不注入关闭按钮", () => {
 		const html = renderToStaticMarkup(
 			<Layout
 				sidebar={<nav />}
 				aside={({ closeButton }) => (
 					<>
+						{closeButton ? <span data-testid="panel-close">{closeButton}</span> : null}
 						面板内容
-						{closeButton}
 					</>
 				)}
 				asideOpen
@@ -25,8 +25,9 @@ describe("Layout aside 插槽", () => {
 		);
 		expect(html).toContain("面板内容");
 		expect(html).toContain("width:var(--kit-aside-width)");
-		// 桌面开合只经页头的面板开关；面板内关闭按钮仅移动覆盖层注入。
-		expect(html).not.toContain("关闭资源面板");
+		// 开合只经 Layout 常驻的面板开关（open 时为关闭语义）；面板内关闭按钮仅移动覆盖层注入。
+		expect(html).toContain('aria-label="关闭资源面板"');
+		expect(html).not.toContain('data-testid="panel-close"');
 	});
 
 	it("桌面端收起：内容保持挂载（不丢面板状态），列宽过渡到 0 且不可聚焦", () => {
@@ -40,7 +41,7 @@ describe("Layout aside 插槽", () => {
 		expect(html).toContain("inert");
 	});
 
-	it("未传 aside：不渲染右列与关闭按钮", () => {
+	it("未传 aside：不渲染右列与开关", () => {
 		const html = renderToStaticMarkup(
 			<Layout sidebar={<nav />}>
 				<main>正文</main>
@@ -50,14 +51,16 @@ describe("Layout aside 插槽", () => {
 		expect(html).not.toContain("关闭资源面板");
 	});
 
-	it("桌面端：页头通栏（main 的直接子元素），面板列与正文并列在其下", () => {
+	it("桌面端：页头在内容区白底圆角块内，其下为面板行（正文 + 右列）", () => {
 		const html = renderToStaticMarkup(
 			<Layout sidebar={<nav />} header={() => <div>页头</div>} aside={<>面板内容</>} asideOpen>
 				<main>正文</main>
 			</Layout>,
 		);
-		// 页头不再嵌进消息列：若被移回列内，页头会出现在 flex-col 包裹层里，此断言失败。
-		expect(html).toMatch(/<main[^>]*><div>页头<\/div><div[^>]*class="flex min-h-0 min-w-0 flex-1"/);
+		// 页头属于圆角区域：若被移出白底块或嵌回消息列，此断言失败。
+		expect(html).toMatch(
+			/<div[^>]*pb-2 pr-3 pt-3"><div[^>]*rounded-\[var\(--kit-radius-panel\)\][^>]*><div>页头<\/div><div[^>]*relative flex min-h-0 min-w-0 flex-1"/,
+		);
 	});
 
 	it("移动端：面板走全屏覆盖层（Portal），静态标记中不出现内联右列", () => {
