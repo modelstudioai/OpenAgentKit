@@ -54,6 +54,7 @@ import { createSdkMemoryStoreGateway } from "./sdk-memory-stores.ts";
 import { createSdkPresetPackGateway } from "./sdk-preset-pack-resources.ts";
 import { createSdkRemoteSkillGateway } from "./sdk-remote-skills.ts";
 import { createSdkVaultGateway } from "./sdk-vaults.ts";
+import { type ListedSessionMessage, listedMessageFromProvider } from "../session-messages.ts";
 import { sessionUsageFromAttributes } from "./session-usage.ts";
 
 interface LooseSessionInfo extends ProviderSessionInfo {
@@ -111,6 +112,15 @@ function providerDownloadError(error: ApiError): KitError {
 /** SDK 已完成累计快照转换；不得用触发帧 raw 覆盖它。正文完整传递，raw 不出网关。 */
 export function toContractEvent(provider: ProviderSessionEvent): SessionEvent {
 	return sanitizeSessionEvent(provider, { redact: false, truncate: false, includeRaw: false });
+}
+
+function redactListedMessage(message: ListedSessionMessage, secret: string): ListedSessionMessage {
+	return {
+		...message,
+		content: removeCredential(message.content, secret),
+		metadata: message.metadata == null ? null : removeCredential(message.metadata, secret),
+		...(message.source ? { source: removeCredential(message.source, secret) as ProviderSessionEvent } : {}),
+	};
 }
 
 function removeCredential(value: unknown, secret: string): unknown {
@@ -296,6 +306,52 @@ async function safeThreadQuery<T>(action: () => Promise<T>, signal?: AbortSignal
  * 真实 Provider gateway：资源与会话使用 SDK 公开面，建会话窄入口见 bailian-rest.ts。
  * 不碰 internal。形状差异用防御性读取吸收，并由 live 验证兜底（docs/validation.md）。
  */
+function messageListError(error: unknown): KitError {
+	if (error instanceof KitError) return error;
+	if (error instanceof ApiError && ApiError.isNotFound(error)) return new KitError("not_found", "会话不存在");
+	const refused = error instanceof ApiError && error.statusCode < 500 && error.statusCode !== 429;
+	return new KitError("provider_error", "列出会话消息失败，请稍后重试", { retryable: !refused });
+}
+
+async function readMessagePage(
+	context: Parameters<typeof listSessionEvents>[0],
+	sessionId: string,
+	options: { pageToken?: string; limit?: number },
+) {
+	const page = await listSessionEvents(context, sessionId, {
+		event_format: "snapshot",
+		order: "asc",
+		limit: options.limit ?? 100,
+		...(options.pageToken ? { page_token: options.pageToken } : {}),
+	});
+	if (page.has_more && !page.next_page) {
+		throw new KitError("provider_error", "事件历史缺少下一页游标", { retryable: true });
+	}
+	return {
+		messages: page.events.map((event, index) => ({
+			...listedMessageFromProvider(event, index),
+			source: event,
+		})),
+		next_page_token: page.next_page ?? null,
+	};
+}
+
+async function readMessageTail(
+	context: Parameters<typeof listSessionEvents>[0],
+	sessionId: string,
+	options: { signal?: AbortSignal },
+) {
+	const page = await listSessionEvents(context, sessionId, {
+		event_format: "snapshot",
+		order: "desc",
+		limit: 1,
+		...(options.signal ? { signal: options.signal } : {}),
+	});
+	const event = page.events[0];
+	if (!event) return null;
+	return { ...listedMessageFromProvider(event), source: event };
+}
+
 export function createSdkGateway(
 	credentials: BailianCredentials,
 	createAssets: CreateDraftAssetStore,
@@ -490,6 +546,24 @@ export function createSdkGateway(
 					transient: "查询会话历史暂时失败，请稍后重试",
 					permanent: "上游拒绝查询会话历史或协议不兼容",
 				});
+			}
+		},
+		async listMessagePage(sessionId, options = {}) {
+			try {
+				const page = await readMessagePage(await ctx(), sessionId, options);
+				return { ...page, messages: page.messages.map((message) => redactListedMessage(message, credentials.apiKey)) };
+			} catch (error) {
+				throw messageListError(error);
+			}
+		},
+		async listMessageTail(sessionId, options = {}) {
+			try {
+				const message = await readMessageTail(await ctx(), sessionId, options);
+				return message ? redactListedMessage(message, credentials.apiKey) : null;
+			} catch (error) {
+				options.signal?.throwIfAborted();
+				if (error instanceof Error && error.name === "AbortError") throw error;
+				throw messageListError(error);
 			}
 		},
 		async listThreads(sessionId, options = {}) {

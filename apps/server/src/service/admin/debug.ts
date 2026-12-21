@@ -15,6 +15,7 @@ import { AuditService } from "../shared/audit.ts";
 import { CatalogResourceService } from "../shared/catalog-resources.ts";
 import { ConfirmGate } from "../shared/confirm-gate.ts";
 import { SessionIndexService } from "../shared/session/session-index.ts";
+import { SessionMessageSyncService } from "../shared/session/session-message-sync.ts";
 import { SessionService } from "../shared/session/sessions.ts";
 
 /** 管理员调试只增加用途与目标归属；执行、事件、审批和文件仍走共享服务。 */
@@ -23,6 +24,7 @@ export class DebugService {
 	constructor(
 		@Inject(SessionService) private readonly sessions: SessionService,
 		@Inject(SessionIndexService) private readonly sessionIndex: SessionIndexService,
+		@Inject(SessionMessageSyncService) private readonly messageSync: SessionMessageSyncService,
 		@Inject(KIT_PROVIDER_GATEWAY) private readonly gateway: ProviderGateway,
 		@Inject(CatalogResourceService) private readonly resources: CatalogResourceService,
 		@Inject(ConfirmGate) private readonly gate: ConfirmGate,
@@ -105,7 +107,8 @@ export class DebugService {
 
 	async events(subject: string, sessionId: string, options: Parameters<SessionService["events"]>[1]) {
 		await this.requireSession(subject, sessionId);
-		const page = await this.sessions.events(sessionId, options);
+		// 调试历史仍读 Provider，不走员工端 MongoDB 副本（ADR-0038 / interfaces）。
+		const page = await this.gateway.listEvents(sessionId, options);
 		await this.audit.append({ subject, action: "debug.session.events", target: sessionId });
 		return page;
 	}
@@ -176,7 +179,10 @@ export class DebugService {
 			subject,
 			action: `debug.session.delete:${sessionId}`,
 		});
-		await this.gateway.deleteSession(sessionId);
+		// 远端已不在时只补本地封印和索引。重复 DELETE 的 404 不能挡住上次没收完的清理。
+		const remote = await this.gateway.getSession(sessionId);
+		if (remote) await this.gateway.deleteSession(sessionId);
+		await this.messageSync.messages.deleteSession(sessionId);
 		await this.sessionIndex.remove(sessionId);
 		await this.audit.append({ subject, action: "debug.session.delete", target: sessionId });
 		return { deleted: true };

@@ -23,6 +23,7 @@ import { MemberAuthService } from "../../src/service/shared/member-auth.ts";
 import { MemberUsageService } from "../../src/service/shared/member-usage.ts";
 import { OidcAuthService } from "../../src/service/shared/oidc-auth.ts";
 import { FileService } from "../../src/service/shared/session/files.ts";
+import { SessionMessageSyncService } from "../../src/service/shared/session/session-message-sync.ts";
 import { SessionService } from "../../src/service/shared/session/sessions.ts";
 import { QuotaService } from "../../src/service/shared/usage/quota.ts";
 import { UsageLimitService } from "../../src/service/shared/usage/usage-limits.ts";
@@ -65,6 +66,7 @@ async function listen(services: KitRuntimeServices) {
 		[QuotaService, services.quota],
 		[ResourceDraftService, services.resourceDrafts],
 		[SessionService, services.sessions],
+		[SessionMessageSyncService, services.sessionMessageSync],
 		[TemplateUsageService, services.templateUsage],
 		[TemplateService, services.templates],
 		[UsageLimitService, services.usageLimits],

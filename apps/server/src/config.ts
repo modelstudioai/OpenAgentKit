@@ -25,6 +25,10 @@ export type DatabaseConfig =
 
 import type { OidcClient, OidcConfig, OidcGroups, RegisteredLogins } from "./login-types.ts";
 
+export interface MongoConfig {
+	url: string;
+}
+
 export type { OidcConfig } from "./login-types.ts";
 export interface ServerConfig {
 	port: number;
@@ -48,6 +52,16 @@ export interface ServerConfig {
 	pingTimeoutMs: number;
 	/** 对外公开 base url；空串表示「与访问者同源」（反代/壳注入场景） */
 	publicBaseUrl: string;
+	/** 终态消息入队方式。`stream` 看本地实时流，`webhook` 看公网回调，二者互斥。 */
+	sessionMessageSyncMode: "stream" | "webhook";
+	/** 百炼回调公网地址。只在 webhook 模式认 `KIT_WEBHOOK_PUBLIC_URL`，管理端不能改写。 */
+	webhookPublicUrl?: string;
+	/** 终态消息副本的签名密钥。环境变量只作测试覆盖；正式值保存在数据目录。不写入日志。 */
+	webhookSigningSecret?: string;
+	/** 仅 webhook 模式，并且公网地址与签名密钥都在时为真。 */
+	sessionMessageSync: boolean;
+	/** 消息正文所在的 MongoDB。缺省本机 `mongodb://127.0.0.1:27017/kit`；设为 `off` 时不回写，员工历史直接读云端。 */
+	mongodb?: MongoConfig;
 	/** 可选的只读员工 Web 构建目录，独立部署 API 时不启用。 */
 	webRoot?: string;
 	/** 单文件上传上限（字节）。超限直接 400，避免把大文件读进内存。 */
@@ -286,6 +300,32 @@ function parseEvalWorkspaces(env: NodeJS.ProcessEnv): string[] {
 		.map((p) => resolve(p));
 }
 
+const DEFAULT_MONGODB_URL = "mongodb://127.0.0.1:27017/kit";
+
+/** 从连接串取出数据库名。支持多主机副本集，不依赖 WHATWG URL（其无法解析 host1,host2 形式）。 */
+function mongoDatabaseName(url: string): string | undefined {
+	const protocol = /^(mongodb(?:\+srv)?):\/\//i.exec(url);
+	if (!protocol) return undefined;
+	const rest = url.slice(protocol[0].length);
+	const slash = rest.indexOf("/");
+	if (slash < 0) return undefined;
+	const name = (rest.slice(slash + 1).split("?")[0] ?? "").split("#")[0] ?? "";
+	return name || undefined;
+}
+
+function parseMongo(env: NodeJS.ProcessEnv): MongoConfig | undefined {
+	const raw = env.KIT_MONGODB_URL?.trim();
+	if (raw === "off") return undefined;
+	const url = raw || DEFAULT_MONGODB_URL;
+	if (!/^(mongodb(?:\+srv)?):\/\//i.test(url)) {
+		throw new Error("KIT_MONGODB_URL 必须以 mongodb:// 或 mongodb+srv:// 开头");
+	}
+	if (!mongoDatabaseName(url)) {
+		throw new Error("KIT_MONGODB_URL 必须包含数据库名");
+	}
+	return { url };
+}
+
 function parseQuotaDefaultMonthly(env: NodeJS.ProcessEnv): number | undefined {
 	const raw = env.KIT_QUOTA_DEFAULT_MONTHLY?.trim();
 	if (!raw) return undefined;
@@ -326,6 +366,24 @@ function parseDatabaseAddress(value: string, driver: keyof typeof remoteDatabase
 	}
 }
 
+function parseSessionMessageSync(env: NodeJS.ProcessEnv): {
+	sessionMessageSyncMode: "stream" | "webhook";
+	webhookPublicUrl?: string;
+} {
+	const mode = env.KIT_SESSION_MESSAGE_SYNC_MODE?.trim() || "stream";
+	if (mode !== "stream" && mode !== "webhook") {
+		throw new Error("KIT_SESSION_MESSAGE_SYNC_MODE 只能是 stream 或 webhook");
+	}
+	const requested = env.KIT_WEBHOOK_PUBLIC_URL?.trim().replace(/\/+$/, "") || undefined;
+	if (mode === "webhook" && !requested) {
+		throw new Error("KIT_SESSION_MESSAGE_SYNC_MODE=webhook 必须配置 KIT_WEBHOOK_PUBLIC_URL");
+	}
+	return {
+		sessionMessageSyncMode: mode,
+		...(mode === "webhook" && requested ? { webhookPublicUrl: requested } : {}),
+	};
+}
+
 function parseDatabase(env: NodeJS.ProcessEnv): DatabaseConfig {
 	const configured = env.KIT_DB_DRIVER?.trim() || "sqlite";
 	const driver = configured === "pg" ? "postgres" : configured;
@@ -355,6 +413,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 	const oidc = ssoEnabled ? parseOidc(env) : undefined;
 	const dataDir = resolve(env.KIT_DATA_DIR?.trim() || ".data");
 	mkdirSync(dataDir, { recursive: true });
+	const publicBaseUrl = (env.KIT_PUBLIC_BASE_URL ?? "").trim().replace(/\/+$/, "");
+	const messageSync = parseSessionMessageSync(env);
+	const webhookSigningSecret = env.KIT_WEBHOOK_SIGNING_SECRET?.trim() || undefined;
+	if (webhookSigningSecret && !webhookSigningSecret.startsWith("whsec_")) {
+		throw new Error("KIT_WEBHOOK_SIGNING_SECRET 必须以 whsec_ 开头");
+	}
+	const mongodb = parseMongo(env);
 
 	return {
 		port: Number(env.PORT?.trim() || 8787),
@@ -372,7 +437,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 		resolvedGateway,
 		...(bailian ? { bailian } : {}),
 		confirmSecret: env.KIT_CONFIRM_SECRET?.trim() || randomBytes(24).toString("hex"),
-		publicBaseUrl: (env.KIT_PUBLIC_BASE_URL ?? "").trim().replace(/\/+$/, ""),
+		publicBaseUrl,
+		...messageSync,
+		...(webhookSigningSecret ? { webhookSigningSecret } : {}),
+		sessionMessageSync:
+			messageSync.sessionMessageSyncMode === "webhook" && Boolean(webhookSigningSecret && messageSync.webhookPublicUrl),
+		...(mongodb ? { mongodb } : {}),
 		webRoot: env.KIT_WEB_ROOT?.trim() ? resolve(env.KIT_WEB_ROOT.trim()) : undefined,
 		adminPrincipals: parseAdminPrincipals(env),
 		evalWorkspaces: parseEvalWorkspaces(env),
@@ -390,5 +460,8 @@ export function redactSecrets(input: string): string {
 		.replace(/(sk-[A-Za-z0-9_-]{6,})/g, "sk-***")
 		.replace(/(Bearer\s+)[A-Za-z0-9._-]{8,}/gi, "$1***")
 		.replace(/kit_member_[A-Za-z0-9_-]{43}/g, "kit_member_***")
-		.replace(/(api[_-]?key["']?\s*[:=]\s*["']?)[A-Za-z0-9._-]{8,}/gi, "$1***");
+		.replace(/(api[_-]?key["']?\s*[:=]\s*["']?)[A-Za-z0-9._-]{8,}/gi, "$1***")
+		.replace(/whsec_[A-Za-z0-9+/=_-]{8,}/g, "whsec_***")
+		.replace(/LTAI[A-Za-z0-9]{8,}/g, "LTAI***")
+		.replace(/(mongodb(?:\+srv)?:\/\/)([^:\s]+):([^\r\n]*)@/gi, "$1$2:***@");
 }

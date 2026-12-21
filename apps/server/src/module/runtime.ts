@@ -35,6 +35,7 @@ import { OperationService } from "../service/shared/operations.ts";
 import { FileService } from "../service/shared/session/files.ts";
 import { SessionHistoryService } from "../service/shared/session/session-history.ts";
 import { SessionIndexService } from "../service/shared/session/session-index.ts";
+import { SessionMessageSyncService } from "../service/shared/session/session-message-sync.ts";
 import { SessionRuntimeService } from "../service/shared/session/session-runtime.ts";
 import { SessionService } from "../service/shared/session/sessions.ts";
 import { TemplateCatalogService } from "../service/shared/templates.ts";
@@ -142,6 +143,7 @@ class CatalogModule {}
 	providers: [
 		SessionHistoryService,
 		SessionRuntimeService,
+		SessionMessageSyncService,
 		FileService,
 		UsageAccountingService,
 		UsageLimitService,
@@ -149,7 +151,7 @@ class CatalogModule {}
 		SessionService,
 		KitSessionService,
 	],
-	exports: [FileService, UsageLimitService, QuotaService, SessionService, KitSessionService],
+	exports: [FileService, UsageLimitService, QuotaService, SessionService, KitSessionService, SessionMessageSyncService],
 })
 class SessionModule {}
 
@@ -184,6 +186,7 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			UsageLimitService,
 			QuotaService,
 			SessionService,
+			SessionMessageSyncService,
 			TemplateService,
 			PresetPackService,
 			ResourceDraftService,
@@ -216,6 +219,7 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			usageLimits: UsageLimitService,
 			quota: QuotaService,
 			sessions: SessionService,
+			sessionMessageSync: SessionMessageSyncService,
 			templates: TemplateService,
 			presetPacks: PresetPackService,
 			resourceDrafts: ResourceDraftService,
@@ -255,6 +259,8 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			usageLimits,
 			quota,
 			sessions,
+			sessionMessageSync,
+			scheduler: sessionMessageSync.scheduler,
 			templates,
 			presetPacks,
 			resourceDrafts,

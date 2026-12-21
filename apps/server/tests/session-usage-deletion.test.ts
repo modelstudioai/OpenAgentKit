@@ -11,16 +11,17 @@ import { SessionHistoryService } from "../src/service/shared/session/session-his
 import { SessionRuntimeService } from "../src/service/shared/session/session-runtime.ts";
 import { SessionService } from "../src/service/shared/session/sessions.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { createMemorySessionMessageStore } from "../src/store/session-messages.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
 import { testConfig } from "./helpers/config.ts";
 import { loginHeaders, readLogin, testHeaders } from "./helpers/cookie.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
 import { createKitServices } from "./helpers/services.ts";
 
-const close: (() => void)[] = [];
-afterEach(() => {
+const close: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
 	vi.restoreAllMocks();
-	for (const fn of close.splice(0).reverse()) fn();
+	for (const fn of close.splice(0).reverse()) await fn();
 });
 const usage = { input_tokens: 120, output_tokens: 80, cache_read_input_tokens: 40, cache_creation_input_tokens: 0 };
 const stats = { active_seconds: 2, duration_seconds: 3 };
@@ -36,15 +37,20 @@ function savedDeletion(db: DatabaseSync, sessionId: string) {
 		manager.findOneBy(KitSessionDeletionsEntity, { session_id: sessionId }),
 	);
 }
-async function setup() {
+async function setup(messages?: ReturnType<typeof createMemorySessionMessageStore>) {
 	const directory = mkdtempSync(join(tmpdir(), "kit-usage-delete-"));
 	const db = await openDatabase(directory);
 	close.push(() => {
 		db.close();
 		rmSync(directory, { recursive: true, force: true });
 	});
-	const config = testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: directory, FIXTURE_MACHINE: "test-admin" });
-	const services = createKitServices(config, db);
+	const config = testConfig({
+		KIT_GATEWAY: "mock",
+		KIT_DATA_DIR: directory,
+		FIXTURE_MACHINE: "test-admin",
+		KIT_MONGODB_URL: "off",
+	});
+	const services = createKitServices(config, db, { messages });
 	const { member } = await services.members.create(
 		{
 			username: "owner",
@@ -70,6 +76,11 @@ async function setup() {
 		services.usageLimits,
 		database,
 		new SessionRuntimeService(),
+		services.sessionMessageSync,
+	);
+	close.push(
+		() => services.sessions.closeStreams(),
+		() => sessions.closeStreams(),
 	);
 	const snapshot = (status = "idle"): GatewaySessionInfo => ({
 		session_id: session.session_id,
@@ -97,6 +108,7 @@ async function setup() {
 				restored.usageLimits,
 				createSqliteDatabase(reopened),
 				new SessionRuntimeService(),
+				restored.sessionMessageSync,
 			),
 		};
 	};
@@ -307,7 +319,7 @@ describe("成员会话删除前用量快照", () => {
 	});
 
 	it("DELETE 返回 404 但会话仍在时保留索引和快照，重试成功后用量不叠加", async () => {
-		const t = await setup();
+		const t = await setup(createMemorySessionMessageStore());
 		vi.spyOn(t.services.gateway, "getSession").mockResolvedValue(t.snapshot());
 		const remove = vi
 			.spyOn(t.services.gateway, "deleteSession")
@@ -500,6 +512,7 @@ describe("成员会话删除前用量快照", () => {
 			t.services.usageLimits,
 			createSqliteDatabase(t.db),
 			new SessionRuntimeService(),
+			t.services.sessionMessageSync,
 		);
 		await restarted.delete(t.sessionId);
 		expect(remove).toHaveBeenCalledOnce();
@@ -674,5 +687,159 @@ describe("成员会话删除前用量快照", () => {
 			.prepare("SELECT status FROM kit_usage_limit_requests WHERE session_id = ?")
 			.get(t.sessionId);
 		expect(oldRequest).toEqual({ status: "settled" });
+	});
+
+	it.each([true, false])("补同步耗尽重试时保留会话，重新确认后才删除（成员 %s）", async (member) => {
+		const messages = createMemorySessionMessageStore();
+		const t = await setup(messages);
+		if (!member) vi.spyOn(t.services.memberUsage, "isMemberSession").mockResolvedValue(false);
+		await t.services.gateway.sendMessage(t.sessionId, { text: "待保存的正文" });
+		await vi.waitFor(async () => expect((await t.services.gateway.getSession(t.sessionId))?.status).toBe("idle"));
+		vi.spyOn(t.services.gateway, "getSession").mockResolvedValue(t.snapshot());
+		const list = vi.spyOn(t.services.gateway, "listMessagePage").mockRejectedValue(new Error("private provider error"));
+		const remove = vi.spyOn(t.services.gateway, "deleteSession");
+		const seal = vi.spyOn(messages, "deleteSession");
+		await expect(t.services.sessions.delete(t.sessionId)).rejects.toMatchObject({
+			code: "conflict",
+			message: "会话消息同步失败，远端会话未删除，请重试",
+			retryable: true,
+			...(member && { details: { stage: "delete", deletion_uncertain: false } }),
+		});
+		expect(list).toHaveBeenCalledTimes(3);
+		expect(remove).not.toHaveBeenCalled();
+		expect(seal).not.toHaveBeenCalled();
+		expect(await t.services.sessionIndex.get(t.sessionId)).not.toBeNull();
+		expect(await savedDeletion(t.db, t.sessionId)).toBeNull();
+		list.mockRestore();
+		await t.services.sessions.delete(t.sessionId);
+		expect(remove).toHaveBeenCalledOnce();
+		expect(seal).toHaveBeenCalledOnce();
+		expect(await t.services.sessionIndex.get(t.sessionId)).toBeNull();
+	});
+
+	it("首次 DELETE 结果不明，重新确认时用尽时限，重启后仍保留结果不明的状态", async () => {
+		const t = await setup();
+		const read = vi.spyOn(t.services.gateway, "getSession").mockResolvedValue(t.snapshot());
+		const remove = vi.spyOn(t.services.gateway, "deleteSession").mockRejectedValue(new TypeError("connection reset"));
+		await expect(t.sessions.delete(t.sessionId)).rejects.toMatchObject({ details: { deletion_uncertain: true } });
+		// 在落库 deleting 的过程中耗尽预算，覆盖发出 DELETE 前的最后一次超时检查。
+		const clock = vi.spyOn(Date, "now");
+		t.db.function("expire_request", () => {
+			clock.mockReturnValue(Date.now() + 200);
+			return null;
+		});
+		t.db.exec(`CREATE TEMP TRIGGER expire_deleting AFTER UPDATE OF stage ON kit_session_deletions
+			WHEN NEW.stage = 'deleting' BEGIN SELECT expire_request(); END`);
+		await expect(t.sessions.delete(t.sessionId)).rejects.toMatchObject({ details: { deletion_uncertain: true } });
+		clock.mockRestore();
+		expect(remove).toHaveBeenCalledOnce();
+		expect((await savedDeletion(t.db, t.sessionId))?.stage).toBe("uncertain");
+		const restarted = await t.restart();
+		read.mockRejectedValueOnce(new Error("unavailable"));
+		await expect(restarted.sessions.delete(t.sessionId)).rejects.toMatchObject({
+			details: { deletion_uncertain: true },
+		});
+		expect(await restarted.services.memberUsage.hasFinalSnapshot(t.sessionId)).toBe(true);
+		read.mockResolvedValue(null);
+		await restarted.sessions.delete(t.sessionId);
+		expect(remove).toHaveBeenCalledOnce();
+		expect(await restarted.services.sessionIndex.get(t.sessionId)).toBeNull();
+	});
+
+	it("补同步超过删除时限后不再发出远端 DELETE", async () => {
+		const t = await setup();
+		vi.spyOn(t.services.gateway, "getSession").mockResolvedValue(t.snapshot());
+		const remove = vi.spyOn(t.services.gateway, "deleteSession").mockResolvedValue();
+		vi.spyOn(t.services.sessionMessageSync, "flush").mockImplementation(
+			() => new Promise((resolve) => setTimeout(resolve, 200)),
+		);
+		await expect(t.sessions.delete(t.sessionId)).rejects.toMatchObject({ code: "conflict", retryable: true });
+		expect(remove).not.toHaveBeenCalled();
+		expect(await t.services.sessionIndex.get(t.sessionId)).not.toBeNull();
+	});
+
+	it("非成员会话 DELETE 超时后跨重启阻止发送，迟到删除完成后只清理本地", async () => {
+		const t = await setup();
+		const { session_id: id } = await t.sessions.create({
+			subjectId: "legacy-user",
+			agentSlug: "assistant",
+			remoteAgentId: "mock",
+		});
+		const late = deferred<void>();
+		const original = t.services.gateway.deleteSession.bind(t.services.gateway);
+		const remove = vi.spyOn(t.services.gateway, "deleteSession").mockReturnValueOnce(late.promise);
+		await expect(t.sessions.delete(id)).rejects.toMatchObject({
+			code: "conflict",
+			message: "删除结果尚未确认，请重试",
+			retryable: true,
+			details: { deletion_uncertain: true },
+		});
+		expect((await savedDeletion(t.db, id))?.stage).toBe("uncertain");
+		expect(await t.services.sessionIndex.get(id)).not.toBeNull();
+		await expect(t.sessions.send(id, { text: "删除中" })).rejects.toMatchObject({ code: "conflict" });
+		const restarted = await t.restart();
+		await expect(restarted.sessions.send(id, { text: "重启后" })).rejects.toMatchObject({ code: "conflict" });
+		await original(id);
+		late.resolve();
+		await restarted.sessions.delete(id);
+		expect(remove).toHaveBeenCalledOnce();
+		expect(await savedDeletion(restarted.db, id)).toBeNull();
+		expect(await restarted.services.sessionIndex.get(id)).toBeNull();
+	});
+
+	it("非成员会话丢失删除响应后先核实详情，重试不重复回写，清理阶段失败时回滚索引", async () => {
+		const t = await setup(createMemorySessionMessageStore());
+		const { session_id: id } = await t.sessions.create({
+			subjectId: "legacy-user",
+			agentSlug: "assistant",
+			remoteAgentId: "mock",
+		});
+		const flush = vi.spyOn(t.services.sessionMessageSync, "flush");
+		const remove = vi.spyOn(t.services.gateway, "deleteSession").mockRejectedValueOnce(new TypeError("reset"));
+		await expect(t.services.sessions.delete(id)).rejects.toMatchObject({ details: { deletion_uncertain: true } });
+		vi.spyOn(t.services.gateway, "getSession").mockRejectedValueOnce(new Error("unavailable"));
+		await expect(t.services.sessions.delete(id)).rejects.toMatchObject({ details: { deletion_uncertain: true } });
+		expect(remove).toHaveBeenCalledOnce();
+		t.db.exec(`CREATE TRIGGER fail_cleanup BEFORE DELETE ON kit_session_deletions
+			BEGIN SELECT RAISE(ABORT, 'disk failed'); END`);
+		await expect(t.services.sessions.delete(id)).rejects.toMatchObject({ details: { stage: "finalize" } });
+		expect(remove).toHaveBeenCalledTimes(2);
+		expect(await t.services.sessionIndex.get(id)).not.toBeNull();
+		expect((await savedDeletion(t.db, id))?.stage).toBe("deleting");
+		t.db.exec("DROP TRIGGER fail_cleanup");
+		await t.services.sessions.delete(id);
+		expect(flush).toHaveBeenCalledOnce();
+		expect(remove).toHaveBeenCalledTimes(2);
+		expect(await savedDeletion(t.db, id)).toBeNull();
+		expect(await t.services.sessionIndex.get(id)).toBeNull();
+	});
+
+	it("非成员会话远端已经删除时只补本地清理", async () => {
+		const messages = createMemorySessionMessageStore();
+		const t = await setup(messages);
+		vi.spyOn(t.services.memberUsage, "isMemberSession").mockResolvedValue(false);
+		await t.services.gateway.deleteSession(t.sessionId);
+		const remove = vi.spyOn(t.services.gateway, "deleteSession");
+		const seal = vi.spyOn(messages, "deleteSession");
+		await t.sessions.delete(t.sessionId);
+		expect(remove).not.toHaveBeenCalled();
+		expect(seal).toHaveBeenCalledOnce();
+		expect(await t.services.sessionIndex.get(t.sessionId)).toBeNull();
+	});
+
+	it("非成员会话补同步超时后保留本地索引", async () => {
+		const t = await setup();
+		vi.spyOn(t.services.memberUsage, "isMemberSession").mockResolvedValue(false);
+		const remove = vi.spyOn(t.services.gateway, "deleteSession").mockResolvedValue();
+		vi.spyOn(t.services.sessionMessageSync, "flush").mockImplementation(
+			() => new Promise((resolve) => setTimeout(resolve, 200)),
+		);
+		await expect(t.sessions.delete(t.sessionId)).rejects.toMatchObject({
+			code: "conflict",
+			message: "删除超时，远端会话未删除，请重试",
+			retryable: true,
+		});
+		expect(remove).not.toHaveBeenCalled();
+		expect(await t.services.sessionIndex.get(t.sessionId)).not.toBeNull();
 	});
 });
