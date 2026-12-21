@@ -135,20 +135,20 @@
 | `sessions.plan` | `POST /api/kit/sessions/:sessionId/plan` | `{ action: archive\|delete }` → `{ plan_id, confirm_token, destructive, expires_at, diff }`；会话级破坏性动作的第一段 | ✅ |
 | `sessions.archive` | `POST /api/kit/sessions/:sessionId/archive` | `{ plan_id, confirm_token }` → `{data:{archived:true}}`。Provider 归档成功时更新本地状态；归档请求和随后查询的会话详情均返回 404 时清理本地索引、保留成员用量记录并返回成功。空令牌 400，目标不匹配及伪造/重放令牌 428 | ✅ |
 | `sessions.delete` | `DELETE /api/kit/sessions/:sessionId` | `{ plan_id, confirm_token }` → 确认后删除 Provider 会话及本地索引。Provider 会话详情明确返回 404 时清理本地索引并保留成员用量记录。远端仍存在的本地成员会话须先确认执行结束并保存用量快照，失败 409 提示重试。已删除会话及其已知用量继续计入成员统计 | ✅ |
-| `sessions.messages.send` | `POST /api/kit/sessions/:sessionId/messages` | `{ text, skills?, client_message_id?, attachments? }` → 发送并触发流式。会话仅可读时返回 403，有效权限及历史兼容见本节约定。`skills` 为技能 token 授权名单（ADR-0016，从正文输入标记派生）：发送服务层在 mock/live 共用路径上把名单内技能名的 `/name` 输入标记转为协议 token `[使用 Skill:name]`（未授权名原样保留，无 skills 不改写），详见 `docs/protocol.md` 技能 token 节。`attachments` 非空时先经 SDK 公开 API 运行时挂载进 sandbox 再发送（发送失败自动卸载回滚；未就绪 409 `conflict` 可重试；非本人上传 404），详见 `docs/protocol.md`。订阅就绪及工具审批校验后，本地成员检查月度与日度 Token/执行时长，超限 403 `quota_exceeded`（月度 details 含 metric/month/limit/used/remaining/reset_at，日度含 period:"day"/day/reset_at，其余同），指标不可确认或上一轮未结束返回 409。随后记录 1 Turn；前置拒绝不写账本，成功受理的 `client_message_id` 重放不重复发送或计量 | ✅ |
+| `sessions.messages.send` | `POST /api/kit/sessions/:sessionId/messages` | `{ text, skills?, client_message_id?, attachments? }` → 发送并触发流式。会话仅可读时返回 403，有效权限及历史兼容见本节约定。`skills` 为技能 token 授权名单（ADR-0016，从正文输入标记派生）：发送服务层在 mock/live 共用路径上把名单内技能名的 `/name` 输入标记转为协议 token `[使用 Skill:name]`（未授权名原样保留，无 skills 不改写），详见 `docs/protocol.md` 技能 token 节。`attachments` 非空时先经 SDK 公开 API 运行时挂载进 sandbox 再发送（发送失败自动卸载回滚；未就绪 409 `conflict` 可重试；非本人上传 404），详见 `docs/protocol.md`。订阅就绪及工具审批校验后，本地成员检查月度与日度 Token/执行时长，超限 403 `quota_exceeded`（月度 details 含 metric/month/limit/used/remaining/reset_at，日度含 period:"day"/day/reset_at，其余同），启用的 Token 或旧口径时长指标不可确认，或有限额且上一轮未结束时返回 409。新口径时长有缺口时按已入账小计校验。随后记录 1 Turn；前置拒绝不写账本，成功受理的 `client_message_id` 重放不重复发送或计量 | ✅ |
 | `sessions.interrupt` | `POST /api/kit/sessions/:sessionId/interrupt` | 中断当前 Turn | ✅ |
 | `sessions.events.list` | `GET /api/kit/sessions/:sessionId/events` | 完整快照历史分页，`?after_id=&limit=&page_token=` | ✅ |
 | `sessions.threads.list` | `GET /api/kit/sessions/:sessionId/threads` | 子 Agent 线程摘要分页，`?limit=&page_token=`；校验本人 experience Session，SDK 查询并按绑定版本补充 Agent 名称 | ✅ |
 | `sessions.threads.events` | `GET /api/kit/sessions/:sessionId/threads/:threadId/events` | 子 Agent 完整快照事件分页，最新在前；`?limit=&page_token=`；仅接受 `sthr_*`，与 Session 一起交给 Provider 校验 | ✅ |
 | `sessions.stream` | `GET /api/kit/sessions/:sessionId/stream` | 协议 3.0 实时 SSE，`?after=` 续传实时变更，失效后通过 `sessions.events.list` 加载历史 | ✅ |
 | `sessions.tool-approvals.list` | `GET /api/kit/sessions/:sessionId/tool-approvals` | 当前 requires_action、批次、待办调用与请求详情；归属检查，历史请求不自动激活 | ✅ |
-| `sessions.tool-approvals.respond` | `POST /api/kit/sessions/:sessionId/tool-approvals` | `{ batch_id, call_id, result: allow/deny, deny_message? }`。单项决策，原因最多 200 字符。会话仅可读时返回 403，过期或重复返回 409。本地成员 allow 还须通过 Session 限额检查，切换后 Token 检查当前周期，时长沿用原轮受理周期。deny 不受额度阻止。执行结果由 Provider 事件确认 | ✅ |
+| `sessions.tool-approvals.respond` | `POST /api/kit/sessions/:sessionId/tool-approvals` | `{ batch_id, call_id, result: allow/deny, deny_message? }`。单项决策，原因最多 200 字符。会话仅可读时返回 403，过期或重复返回 409。本地成员 allow 还须通过 Session 限额检查，切换后 Token 检查当前周期，新口径时长也检查当前日、月，旧轮时长沿用原受理周期。deny 不受额度阻止。执行结果由 Provider 事件确认 | ✅ |
 | `files.upload` | `POST /api/kit/files` | multipart（字段名 `file`）上传附件 → `{ file_id, filename, size }`；记录当前 subjectId，只有本人可挂载；黑名单扩展名（`.mjs`，实测 provider 415 拒绝）返回 400 `invalid_request`；超过 `KIT_UPLOAD_MAX_BYTES`（默认 20 MiB）返回 413 | ✅ |
 | `files.status` | `GET /api/kit/files/:fileId` | 本人上传附件的安全扫描状态 → `{ file_id, status, available }`（`checking → available`，实测 15~20s）；越权 / 非本人上传 404。客户端在上传后轮询到 `available` 再发送，服务端发送前的扫描闸门保留为兜底 | ✅ |
 | `files.download` | `GET /api/kit/files/:fileId/download` | 鉴权代理下载：本人上传文件可直接下载；Artifact 须带 `?session_id=`，验证本人 Session 的 Provider 事件历史确有该文件，或它出现在该会话的 Files 产物清单（`scope_id=sessionId`）中；越权 / 无归属证据 404，屏蔽预签名 URL。Provider 下载返回 401 时映射为 502 `provider_error` | ✅ |
 | `plaza.get` | `GET /api/kit/plaza` | 广场视图：已上架条目 + 每条目 `stats{mine,turns_30d,last_used_at}` + 顶层 `featured[]`/`popular[]`/`categories[]`；`?category=&q=` 过滤；popular 无用量数据时回退 ordering | ✅ |
 | `quota.get` | `GET /api/kit/quota` | 旧身份的兼容月度 Credits 口径；当前成员返回 Turn 运营计数，Credits 限额为不限量，应使用 `usageLimits.get` 查询有效限额；`?days=`（1..400，缺省 30）指定 `daily` 逐日 Turns 窗口（年维度热力一次查询近 53 周） | ✅ |
-| `usageLimits.get` | `GET /api/kit/usage-limits` | 当前本地成员 `{data: MemberUsageLimitView}`，含计量口径、月度状态、`day_state` 今日状态与 `daily` 逐日用量。`?days=`（1..400，缺省 30）仅指定含今天的逐日窗口长度。要求有效成员身份，查询失败不得解释为非成员。禁止缓存 | ✅ |
+| `usageLimits.get` | `GET /api/kit/usage-limits` | 当前本地成员 `{data: MemberUsageLimitView}`，含计量口径、月度状态、`day_state` 今日状态与 `daily` 逐日用量。`days`（1..400，缺省 30）仅指定含今天的逐日窗口长度。可传本人体验会话的 `session_id` 重新检查共享模版额度，另返回 `template_available`。匿名和外部身份返回 `data: null`，查询失败不得解释为非成员。禁止缓存 | ✅ |
 | `quota.requests.create` | `POST /api/kit/quota/requests` | 提交提额申请 `{requested_credits, reason?}`；已有 pending 时 409 `request_pending` | ✅ |
 | `quota.requests.list` | `GET /api/kit/quota/requests` | 我的申请历史 | ✅ |
 
@@ -615,7 +615,8 @@ Console「系统 → 成员管理 → 用户组管理」提供用户组搜索和
   丢失此前的删除阶段。发出中断后的保护也不能因 idle 加后续采集失败而解除。
   远端会话仍存在时，输入和输出 token 必须有效并成功落库。上游未提供缓存或时长指标时
   可保存部分快照并明确标记。切换后还须在删除前补采已受理会话的模型调用，Token 无法确认时
-  返回 `stage=capture`。会话详情明确返回 404 时保留归属、已有数值及采集时间，缺失的用量保持未知。
+  返回 `stage=capture`。仅时长不完整时，先保存已入账小计、暂记信息及缺失标记，再允许删除。
+  会话详情明确返回 404 时保留归属、已有数值及采集时间，缺失的用量保持未知。
   完整时序见 `docs/protocol.md`。
 
 ### Session 限额（月度与日度）
@@ -633,8 +634,15 @@ Console「系统 → 成员管理 → 用户组管理」提供用户组搜索和
 - `MemberUsageLimitView` 含 `member_id/month/reset_at/limits/override`、`tokens/active_seconds`、
   `day_state`（今日限额状态 `{day,reset_at,tokens,active_seconds}`）、`accounting_started_at/refreshed_at?` 与 `daily`。
   成员和模版的日、月指标均为 `{limit,used,remaining,status}`，状态是
-  `ok | exceeded | unavailable`。未知用量及剩余均为 null。卡片与准入检查使用相应周期状态，
+  `ok | exceeded | unavailable`。`unavailable` 时已用与剩余均为 null。卡片与准入检查读取相应周期状态，
   不从所选 `daily` 窗口推算。成员范围为本人所有 experience 会话，不受 Agent 筛选或分页影响。
+- 仅在员工端 `usageLimits.get` 传 `session_id` 时，成员视图另含 `template_available` 布尔值。
+  会话不存在、非本人或不属于体验会话时返回 404。未配置适用的共享模版限额时返回 true。
+  该字段只表示当前模版额度能否通过校验，不返回其他成员的明细，不能替代成员限额、权限或会话检查。
+- 新口径的月度 `active_seconds` 与今日 `day_state.active_seconds` 增加可选 `provisional_seconds`
+  和 `incomplete`。前者是已包含在 `used` 中的暂记秒数，后者表示仍有缺口。两者独立，
+  `incomplete=true` 时 `used` 是已入账小计，零值不代表没有消耗。已设限时 `remaining` 按小计计算，
+  暂记或缺失期间可能变化。是否达限看 `status`，旧响应可省略两个字段。
 - 成员和模版限额视图、模版限额逐日趋势共享可选的 `accounting_version`、`time_zone`、
   `cutover_at`。旧服务缺少口径字段时按 `legacy`、`UTC` 解释。`cutover_at` 是切换的绝对时间，
   与成员首次计量时间 `accounting_started_at`、采集时间 `refreshed_at` 含义不同。切换后为
@@ -644,8 +652,9 @@ Console「系统 → 成员管理 → 用户组管理」提供用户组搜索和
   日键升序，补齐到今天。切换后 `tokens_status` 为 `legacy`（历史 UTC 日账）、`complete`
   （无已知缺口）或 `incomplete`（仅含已确认小计，即使为 0 也不能断言当天没有消耗）。
   缺口影响的日、月 Token 指标为 `unavailable`。省略逐日状态时按计量口径和切换时间解释日键。
-- 新口径按模型调用结束时间归集输入与输出 Token，按 Kit 受理轮次的时间归集
-  `active_seconds` 增量，均取北京时间日、月。缓存 Token 不另加，`duration_seconds` 不参与。
+- `event_v1` 按模型调用结束时间归集输入与输出 Token，缓存 Token 不另加。时长独立切换后，
+  新请求按正式运行区间分摊到北京时间日、月，可归属的累计差额按原受理日和所属月份暂记。
+  旧轮次保留原计量方式。`duration_seconds` 不参与限额。
   任一启用指标 `used >= limit` 时拒绝新消息和工具审批中的 `allow` 请求。已运行一轮可超过上限，
   拒绝审批、中断与确认删除仍可执行。缺口处理与错误详情见[协议](./protocol.md#session-日度与月度限额)。
   管理端 Provider 用量汇总和分桶趋势继续按上游接口的时间范围查询。

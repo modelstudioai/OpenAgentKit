@@ -315,9 +315,10 @@ console `src/lib/admin/use-member-usage.ts` 只订阅 Controller 并管理生命
 日度与月度限额 DTO 在 `packages/sdk/src/protocol/usage-limits.ts`。Server 的
 `controller/admin/admin-usage-limits.ts` 提供管理接口，`controller/staff/usage-limits.ts` 提供员工查询。
 `utils/usage-calendar.ts` 负责计量日历。`service/shared/usage/` 内由 `usage-limits.ts` 负责配置与准入，
-`usage-rollout.ts` 管理切换，`usage-collection.ts` 协调实时采集与恢复，`usage-events.ts` 经 Gateway
-分页读取并校验模型事件，`usage-meter.ts` 负责去重和核对，`usage-accounting.ts` 管理账本及请求幂等，
-`usage-report.ts` 生成成员与模版限额状态和逐日数据。
+`usage-rollout.ts` 管理切换，`usage-collection.ts` 协调实时采集与恢复，`usage-event-window.ts` 经 Gateway
+分页读取历史。`usage-events.ts` 校验模型事件，`usage-duration-events.ts` 校验运行段并按北京时间分日，
+`usage-duration.ts` 管理时长补采、暂记和更正。`usage-meter.ts` 负责 Token 去重核对与事务编排，
+`usage-accounting.ts` 管理账本及请求幂等，`usage-report.ts` 生成成员与模版限额状态和逐日数据。
 管理端入口位于 `apps/console/src/features/usage/`，体验端额度与恢复提示位于
 `apps/web/src/features/usage/` 和 `apps/web-vue/src/features/usage/`，经 SDK 对应的 hooks 访问同一合同。
 

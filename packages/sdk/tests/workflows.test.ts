@@ -2,11 +2,17 @@ import { afterEach, expect, it, vi } from "vitest";
 import { createMemberAuthController } from "../src/auth/index.ts";
 import { createComposer } from "../src/chat/index.ts";
 import { createArtifactActions, createAttachments } from "../src/files/index.ts";
-import { KitError, type MemberView, type SessionDetail, type SessionSummary } from "../src/protocol/index.ts";
+import {
+	KitError,
+	MemberUsageLimitViewSchema,
+	type MemberView,
+	type SessionDetail,
+	type SessionSummary,
+} from "../src/protocol/index.ts";
 import { type ClientOperations, createKitClient } from "../src/providers/kit/index.ts";
 import { createRequest } from "../src/request/index.ts";
 import { createSessionActions, createSessionDirectory, createSessionSearch } from "../src/sessions/index.ts";
-import { createQuotaRecovery } from "../src/usage/index.ts";
+import { createQuotaRecovery, readQuotaExceeded } from "../src/usage/index.ts";
 
 const row = (id: string): SessionSummary => ({
 	session_id: id,
@@ -444,4 +450,83 @@ it("quota recovery never unlocks on a failed or unknown fresh result", async () 
 	expect(await recovery.recheck()).toBe(false);
 	expect(recovery.getSnapshot().error).toBe("unavailable");
 	expect(await recovery.recheck()).toBe(false);
+});
+
+function limitedMember() {
+	const tokens = { limit: 100, used: 12, remaining: 88, status: "ok" };
+	return MemberUsageLimitViewSchema.parse({
+		member_id: "m",
+		month: "2026-11",
+		reset_at: "2026-11-30T16:00:00Z",
+		limits: { monthly_tokens: 100, monthly_active_seconds: null, daily_active_seconds: 3600 },
+		override: null,
+		tokens,
+		active_seconds: { limit: null, used: 3900, remaining: null, status: "ok", incomplete: true },
+		day_state: {
+			day: "2026-11-02",
+			reset_at: "2026-11-02T16:00:00Z",
+			tokens: { ...tokens, limit: null, remaining: null },
+			active_seconds: {
+				limit: 3600,
+				used: 3900,
+				remaining: -300,
+				status: "exceeded",
+				provisional_seconds: 600.125,
+				incomplete: true,
+			},
+		},
+		accounting_started_at: "2026-11-01T16:00:00Z",
+		daily: [],
+	});
+}
+
+it("时长更正且仍有缺口时，以服务端最新限额状态恢复发送，Token 未确认仍拦截", async () => {
+	const view = limitedMember();
+	const client = createKitClient({
+		request: request(async () => payload(view)),
+		operations: { usageLimits: { buildRequest: () => ({ path: "/limits" }), mapResponse: result } },
+	});
+	const recovery = own(createQuotaRecovery(client));
+	expect(await recovery.recheck()).toBe(false);
+	expect(view.day_state.active_seconds.provisional_seconds).toBe(600.125);
+	view.day_state.active_seconds = {
+		...view.day_state.active_seconds,
+		used: 3300,
+		remaining: 300,
+		provisional_seconds: 0.125,
+		status: "ok",
+	};
+	const tokens = view.tokens;
+	view.tokens = { limit: 100, used: null, remaining: null, status: "unavailable" };
+	expect(await recovery.recheck()).toBe(false);
+	view.tokens = tokens;
+	expect(await recovery.recheck()).toBe(true);
+	expect(recovery.getSnapshot().notice).toBeNull();
+});
+
+it("重新检查携带当前会话，模版超限必须由服务端明确解除，旧响应仍能恢复个人额度", async () => {
+	const view = limitedMember();
+	view.day_state.active_seconds = { limit: 3600, used: 120, remaining: 3480, status: "ok", incomplete: false };
+	const requests: URL[] = [];
+	const client = createKitClient({
+		baseUrl: "https://external.example",
+		fetchImpl: async (url) => {
+			requests.push(new URL(String(url)));
+			return Response.json({ data: view });
+		},
+	});
+	const recovery = own(createQuotaRecovery(client));
+	const error = new KitError("quota_exceeded", "共享模版已达限额", {
+		details: { scope: "template", metric: "active_seconds", limit: 120, used: 120, reset_at: view.reset_at },
+	});
+	const options = { sessionId: "s/a", scope: readQuotaExceeded(error)?.scope };
+	expect(await recovery.recheck(options)).toBe(false);
+	expect(requests[0]?.searchParams.get("session_id")).toBe("s/a");
+	expect(await recovery.recheck()).toBe(true);
+	expect(requests[1]?.search).toBe("");
+	view.template_available = false;
+	expect(await recovery.recheck({ sessionId: "s/b" })).toBe(false);
+	expect(requests[2]?.searchParams.get("session_id")).toBe("s/b");
+	view.template_available = true;
+	expect(await recovery.recheck(options)).toBe(true);
 });

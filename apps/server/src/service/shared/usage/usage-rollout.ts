@@ -10,6 +10,7 @@ const id = "event_v1";
 /** 切换点由整库共享，重启和按需初始化都不得延后它。 */
 export class UsageRolloutService {
 	private cutover?: string;
+	private durationCutover?: string;
 	private activated = false;
 
 	constructor(private readonly db: StoreDatabase) {}
@@ -18,10 +19,21 @@ export class UsageRolloutService {
 		if (!this.cutover) {
 			await this.db.insertEntityIfAbsent(KitUsageCalendarEntity, { id, cutover_at: nextBeijingMidnight(at) }, ["id"]);
 			const row = await this.db.read((manager) => manager.findOneByOrFail(KitUsageCalendarEntity, { id }));
+			// 已在用事件 Token 的库也从升级后的首个北京时间零点独立切换时长。
+			const durationId = "duration_v1";
+			await this.db.insertEntityIfAbsent(
+				KitUsageCalendarEntity,
+				{ id: durationId, cutover_at: nextBeijingMidnight(at) },
+				["id"],
+			);
+			const duration = await this.db.read((manager) =>
+				manager.findOneByOrFail(KitUsageCalendarEntity, { id: durationId }),
+			);
+			this.durationCutover = duration.cutover_at;
 			this.cutover = row.cutover_at;
 			this.activated = Boolean(row.activated_at);
 		}
-		const calendar = new UsageCalendar(this.cutover, at);
+		const calendar = new UsageCalendar(this.cutover, at, this.durationCutover);
 		if (calendar.active && !this.activated) {
 			await this.activate(calendar);
 			this.activated = true;
@@ -74,7 +86,7 @@ export class UsageRolloutService {
 		return this.db.read((manager) => {
 			const query = manager
 				.createQueryBuilder(KitUsageLimitSessionsEntity, "s")
-				.select(["s.session_id", "s.sync_pending", "s.synced_until"])
+				.select(["s.session_id", "s.sync_pending", "s.synced_until", "s.duration_pending"])
 				.where("s.admission_month IS NOT NULL AND s.session_id > :after", { after })
 				.andWhere(
 					"NOT EXISTS (SELECT 1 FROM kit_session_usage u WHERE u.session_id = s.session_id AND u.deleted_at IS NOT NULL)",
@@ -83,7 +95,7 @@ export class UsageRolloutService {
 				.take(limit);
 			if (!calendar.active) return query.getMany();
 
-			const pending = "s.sync_pending = 1 OR s.gap_from IS NOT NULL";
+			const pending = "s.sync_pending = 1 OR s.gap_from IS NOT NULL OR s.duration_pending = 1";
 			const window = this.reviewWindow(calendar);
 			if (!window) return query.andWhere(`(${pending})`).getMany();
 

@@ -17,8 +17,12 @@ function charge(id: string, at: string, input: number): SessionEvent {
 	};
 }
 
-async function missingDuration() {
+async function missingDuration(legacy = false) {
 	const f = await setup(cutover);
+	if (legacy)
+		f.db
+			.prepare("INSERT INTO kit_usage_calendar (id,cutover_at) VALUES ('duration_v1',?)")
+			.run("2026-12-01T16:00:00.000Z");
 	f.time(october);
 	await f.run("previous");
 	f.events.get("s")!.push(charge("previous-model", october, 35));
@@ -60,14 +64,16 @@ describe("用量准入的并发和周期边界", () => {
 		expect(f.send).toHaveBeenCalledTimes(2);
 	});
 
-	it("跨月前取不到时长时允许不限量发送，恢复的累计时长不能全部记到新一天", async () => {
-		const f = await missingDuration();
+	it.each([true, false])("跨月前取不到时长，恢复的累计不能全部记到新一天，保留旧时长口径=%s", async (legacy) => {
+		const f = await missingDuration(legacy);
 		await expect(f.run("next")).resolves.toHaveProperty("event_ids");
 		f.events.get("s")!.push(charge("new-model", november, 10));
 		f.complete("s", 45, 0, 93);
 		const period = {
 			tokens: { used: 10, status: "ok" },
-			active_seconds: { used: null, status: "unavailable" },
+			active_seconds: legacy
+				? { used: null, status: "unavailable" }
+				: { used: 0, status: "ok", incomplete: true, provisional_seconds: 0 },
 		};
 		expect(await f.service.member("member_a")).toMatchObject({ ...period, day_state: period });
 	});

@@ -126,6 +126,20 @@ async function createUsageSession({ app, services, member, memberHeaders }: Awai
 	return { sessionId, send, provider, limitPath };
 }
 
+it("重新检查额度仅允许本人的体验会话，普通用量查询不附带模板判断", async () => {
+	const fixture = await setup();
+	const { app, memberHeaders, services } = fixture;
+	const { sessionId } = await createUsageSession(fixture);
+	const read = (id?: string) =>
+		app.request(id ? `/api/kit/usage-limits?session_id=${encodeURIComponent(id)}` : "/api/kit/usage-limits", {
+			headers: memberHeaders,
+		});
+	expect(await (await read(sessionId)).json()).toMatchObject({ data: { template_available: true } });
+	expect(await (await read()).json()).not.toHaveProperty("data.template_available");
+	await services.sessionIndex.create({ sessionId: "other-owner", subjectId: "other", agentSlug: "limits-agent" });
+	for (const other of ["other-owner", "not-present"]) expect((await read(other)).status).toBe(404);
+});
+
 it("HTTP发送使用Token/时长限额；超限不请求Provider，提额后可用，旧Credits不再限制本地成员", async () => {
 	const fixture = await setup();
 	const { app, services, memberHeaders, db } = fixture;

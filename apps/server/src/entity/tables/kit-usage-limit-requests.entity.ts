@@ -33,4 +33,20 @@ export class KitUsageLimitRequestsEntity {
 
 	@Column("text", { nullable: true })
 	declare previous_seconds_gap_day: string | null;
+
+	/** 新口径每次受理分开核对，审批续执行沿用原消息的受理日。 */
+	@Column("text", { nullable: true })
+	declare duration_day: string | null;
+
+	@Column("real", { default: 0 })
+	declare duration_provisional: number;
+
+	@Column("text", { nullable: true })
+	declare duration_provisional_until: string | null;
+
+	@Column("integer", { default: 0 })
+	declare duration_measured: number;
+
+	@Column("integer", { default: 0 })
+	declare duration_incomplete: number;
 }

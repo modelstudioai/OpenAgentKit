@@ -61,6 +61,16 @@ export default {
 		remainingPending: "Unconfirmed",
 		dayTitle: "Daily Token usage",
 		monthTokenTitle: "Monthly Token usage",
+		dayDurationTitle: "Daily execution time",
+		provisionalTime:
+			"Includes {{amount}} s provisionally counted against the quota on the day the request was accepted.",
+		incompleteTime: "Some execution time is missing. Limits apply to the recorded time.",
+		unknownTime: "No confirmed time",
+		remainingEstimate: "Currently {{amount}} s",
+		noteDurationEvents:
+			"Days and months reset at midnight Beijing time. Tokens count when each model call ends. With event metering, execution time counts toward each day the agent ran. Late events correct provisional entries.",
+		noteDurationCollection:
+			"Usage is for reference only. Unconfirmed token usage blocks sending if a token limit applies. Contact your administrator to change limits.",
 		durationTitle: "Monthly execution time",
 		unitSeconds: "s",
 		dayHint: "Since {{start}} · resets at {{reset}}",
@@ -94,6 +104,7 @@ export default {
 		metricSeconds: "execution time (s)",
 		today: "Today's",
 		month: "This month's",
+		templateExceededPrefix: "{{period}} shared template {{metric}} limit reached (",
 		exceededPrefix: "{{period}} {{metric}} limit reached (",
 		exceededSuffix: ", resets at {{reset}}). New messages are paused.",
 		rechecking: "Checking…",

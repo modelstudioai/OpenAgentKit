@@ -8,7 +8,7 @@ import { useRefreshOnFocus } from "../../lib/use-refresh-on-focus.ts";
 import { activityRange, CardShell, HeatLegend, YearHeatmap } from "./year-heatmap.tsx";
 
 const numberText = (value: number, unit: string) =>
-	unit === "Token" ? formatTokenCount(value) : value.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+	unit === "Token" ? formatTokenCount(value) : value.toLocaleString("zh-CN", { maximumFractionDigits: 3 });
 const tokenTitle = (value: number | null, unit: string) =>
 	unit === "Token" && value !== null ? `${formatExactTokenCount(value)} Token` : undefined;
 
@@ -27,7 +27,15 @@ function LimitMetric({
 	hint?: string;
 }) {
 	const { t } = useTranslation("usage");
-	const remaining = metric.remaining === null ? null : Math.max(0, metric.remaining);
+	const provisional = metric.provisional_seconds ?? 0;
+	const unknownTime = metric.incomplete && metric.used === 0;
+	const remaining = metric.remaining === null || unknownTime ? null : Math.max(0, metric.remaining);
+	const remainingText = () => {
+		if (metric.limit === null) return t("unlimited");
+		if (remaining === null) return t("member.remainingPending");
+		const amount = numberText(remaining, unit);
+		return metric.incomplete || provisional > 0 ? t("member.remainingEstimate", { amount }) : `${amount} ${unit}`;
+	};
 	const status = {
 		ok: t("member.statusOk"),
 		exceeded: t("member.statusExceeded"),
@@ -55,7 +63,11 @@ function LimitMetric({
 						title={tokenTitle(metric.used, unit)}
 						className="text-[length:var(--kit-text-display)] font-semibold leading-snug tabular-nums"
 					>
-						{metric.used === null ? t("member.pendingFetch") : `${numberText(metric.used, unit)} ${unit}`}
+						{unknownTime
+							? t("member.unknownTime")
+							: metric.used === null
+								? t("member.pendingFetch")
+								: `${numberText(metric.used, unit)} ${unit}`}
 					</dd>
 				</div>
 				<div className="flex flex-wrap justify-between gap-2">
@@ -69,16 +81,22 @@ function LimitMetric({
 				<div className="flex flex-wrap justify-between gap-2">
 					<dt className="text-[var(--kit-fg-muted)]">{t("member.remaining")}</dt>
 					<dd title={tokenTitle(remaining, unit)} className="font-medium tabular-nums">
-						{metric.limit === null
-							? t("unlimited")
-							: remaining === null
-								? t("member.remainingPending")
-								: `${numberText(remaining, unit)} ${unit}`}
+						{remainingText()}
 					</dd>
 				</div>
 			</dl>
-			{metric.used !== null && (
+			{!unknownTime && metric.used !== null && (
 				<MeterBar value={metric.used} max={metric.limit ?? 0} unlimited={metric.limit === null} />
+			)}
+			{provisional > 0 && (
+				<p className="text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">
+					{t("member.provisionalTime", { amount: numberText(provisional, unit) })}
+				</p>
+			)}
+			{metric.incomplete && (
+				<p className="text-[length:var(--kit-text-caption)] text-[var(--kit-warning-fg)]">
+					{t("member.incompleteTime")}
+				</p>
 			)}
 			{hint ? <p className="text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">{hint}</p> : null}
 		</>
@@ -110,7 +128,7 @@ function LimitCard({
 	);
 }
 
-/** 我的用量页：每日/月度 Token、月度执行时长限额卡 + 年度每日热力与口径说明。 */
+/** 我的用量页：每日/月度 Token 与执行时长限额卡 + 年度每日热力与口径说明。 */
 export function MemberUsageView({
 	view,
 	loading,
@@ -124,6 +142,11 @@ export function MemberUsageView({
 }) {
 	const { t } = useTranslation("usage");
 	const calendar = useMemo(() => usageCalendar(view), [view]);
+	const eventDuration = view.active_seconds.incomplete !== undefined;
+	const dayHint = t("member.dayHint", {
+		start: calendar.start,
+		reset: formatBeijingTime(view.day_state.reset_at),
+	});
 	useRefreshOnFocus(onReload);
 	return (
 		<div className="h-full min-w-0 overflow-y-auto" data-testid="member-usage-limits">
@@ -147,17 +170,14 @@ export function MemberUsageView({
 					</button>
 				</header>
 				{error && <ErrorState message={error} onRetry={onReload} />}
-				<div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+				<div className={`grid gap-4 md:grid-cols-2 ${eventDuration ? "xl:grid-cols-4" : "xl:grid-cols-3"}`}>
 					<LimitCard
 						metric={view.day_state.tokens}
 						title={t("member.dayTitle")}
 						unit="Token"
 						testId="limit-daily-tokens"
 						period="day"
-						hint={t("member.dayHint", {
-							start: calendar.start,
-							reset: formatBeijingTime(view.day_state.reset_at),
-						})}
+						hint={dayHint}
 					/>
 					<LimitCard
 						metric={view.tokens}
@@ -166,6 +186,16 @@ export function MemberUsageView({
 						testId="limit-tokens"
 						hint={calendar.mixedMonth ? t("member.mixedMonth", { time: calendar.cutover }) : undefined}
 					/>
+					{eventDuration && (
+						<LimitCard
+							metric={view.day_state.active_seconds}
+							title={t("member.dayDurationTitle")}
+							unit={t("member.unitSeconds")}
+							testId="limit-daily-active_seconds"
+							period="day"
+							hint={dayHint}
+						/>
+					)}
 					<LimitCard
 						metric={view.active_seconds}
 						title={t("member.durationTitle")}
@@ -180,12 +210,12 @@ export function MemberUsageView({
 					<p>{t("member.noteCompute")}</p>
 					<p>
 						{calendar.beijing
-							? t("member.noteEvents")
+							? t(eventDuration ? "member.noteDurationEvents" : "member.noteEvents")
 							: t("member.noteSince", { start: formatBeijingTime(view.accounting_started_at) })}
 					</p>
 					{calendar.cutover && <p>{t("member.noteCutover", { time: calendar.cutover })}</p>}
 					<p>{t("member.noteLimits")}</p>
-					<p>{t("member.noteCollection")}</p>
+					<p>{t(eventDuration ? "member.noteDurationCollection" : "member.noteCollection")}</p>
 					{view.refreshed_at && <p>{t("member.lastCollected", { time: formatBeijingTime(view.refreshed_at) })}</p>}
 				</div>
 			</div>

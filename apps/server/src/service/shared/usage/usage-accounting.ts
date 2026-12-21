@@ -14,6 +14,7 @@ import { KitUsageLimitMonthsEntity } from "../../../entity/tables/kit-usage-limi
 import { KitUsageLimitRequestsEntity } from "../../../entity/tables/kit-usage-limit-requests.entity.ts";
 import { KitUsageLimitSessionsEntity } from "../../../entity/tables/kit-usage-limit-sessions.entity.ts";
 import { StoreDatabase } from "../../../store/database.ts";
+import { addUsageSeconds } from "../../../utils/usage-calendar.ts";
 
 export type UsageLimitSession = KitUsageLimitSessionsEntity & { session_id: string };
 
@@ -122,7 +123,7 @@ export class UsageAccountingService {
 	private async addAgentMonthly(entryId: string, month: string, tokenDelta: number, secondsDelta: number) {
 		const previous = await this.agentTotals(entryId, month);
 		const tokens = previous.tokens + tokenDelta;
-		const activeSeconds = previous.active_seconds + secondsDelta;
+		const activeSeconds = addUsageSeconds(previous.active_seconds, secondsDelta);
 		if (!Number.isSafeInteger(tokens) || !Number.isFinite(activeSeconds))
 			throw new KitError("conflict", "用量数值超出可统计范围", { retryable: true });
 		const values = { catalog_entry_id: entryId, month: month, tokens, active_seconds: activeSeconds };
@@ -146,7 +147,7 @@ export class UsageAccountingService {
 		if (tokenDelta === 0 && secondsDelta === 0) return;
 		const previous = await this.agentDayTotals(entryId, day);
 		const tokens = previous.tokens + tokenDelta;
-		const activeSeconds = previous.active_seconds + secondsDelta;
+		const activeSeconds = addUsageSeconds(previous.active_seconds, secondsDelta);
 		if (!Number.isSafeInteger(tokens) || !Number.isFinite(activeSeconds))
 			throw new KitError("conflict", "用量数值超出可统计范围", { retryable: true });
 		await this.db.write((manager) =>
@@ -188,7 +189,7 @@ export class UsageAccountingService {
 		if (!row.admission_month) return;
 		const previous = await this.totals(row.member_id, row.admission_month);
 		const tokens = previous.tokens + tokenDelta;
-		const activeSeconds = previous.active_seconds + secondsDelta;
+		const activeSeconds = addUsageSeconds(previous.active_seconds, secondsDelta);
 		if (!Number.isSafeInteger(tokens) || !Number.isFinite(activeSeconds))
 			throw new KitError("conflict", "用量数值超出可统计范围", { retryable: true });
 		const values = { member_id: row.member_id, month: row.admission_month, tokens, active_seconds: activeSeconds };
@@ -231,7 +232,7 @@ export class UsageAccountingService {
 		if (tokenDelta === 0 && secondsDelta === 0) return;
 		const previous = await this.memberDayTotals(memberId, day);
 		const tokens = previous.tokens + tokenDelta;
-		const activeSeconds = previous.active_seconds + secondsDelta;
+		const activeSeconds = addUsageSeconds(previous.active_seconds, secondsDelta);
 		if (!Number.isSafeInteger(tokens) || !Number.isFinite(activeSeconds))
 			throw new KitError("conflict", "用量数值超出可统计范围", { retryable: true });
 		await this.db.write((manager) =>
@@ -412,6 +413,11 @@ export class UsageAccountingService {
 					input_tokens: row.input_tokens,
 					output_tokens: row.output_tokens,
 					active_seconds: row.active_seconds,
+					duration_from: row.duration_from,
+					duration_expected: row.duration_expected,
+					duration_base_at: row.duration_base_at,
+					duration_pending: row.duration_pending,
+					duration_revision: row.duration_revision,
 				},
 			),
 		);
@@ -595,9 +601,16 @@ export class UsageAccountingService {
 		});
 	}
 
+	retryDuration(sessionId: string) {
+		return this.db.write((manager) =>
+			manager.update(KitUsageLimitSessionsEntity, { session_id: sessionId }, { duration_pending: 1 }),
+		);
+	}
+
 	/** 旧会话只有受理月，跨切换审批可从上一条消息回执恢复原 UTC 日。 */
 	async durationDay(sessionId: string) {
 		const row = await this.session(sessionId);
+		if (row?.duration_from) return undefined;
 		if (row?.admission_day || !row?.admission_month) return row?.admission_day ?? undefined;
 		const original = await this.db.read((manager) =>
 			manager.findOne(KitUsageLimitRequestsEntity, {
@@ -608,31 +621,27 @@ export class UsageAccountingService {
 		return original?.created_at.slice(0, 10);
 	}
 
-	/** 只保留明确失去分割依据的两天。请求被拒绝时随受理回执自动撤销。 */
-	async durationGaps(scope: { memberId: string } | { entryId: string }) {
-		const rows = await this.db.read((manager) => {
+	/** 只查询尚有缺口或暂记的请求；正式时长已进入日月账。 */
+	durationAdjustments(scope: { memberId: string } | { entryId: string }) {
+		return this.db.read((manager) => {
 			const query = manager
 				.createQueryBuilder(KitUsageLimitRequestsEntity, "r")
-				.select("r.seconds_gap_day", "day")
-				.addSelect("r.previous_seconds_gap_day", "previous_day")
-				.where("r.seconds_gap_day IS NOT NULL");
+				.select([
+					"r.seconds_gap_day",
+					"r.previous_seconds_gap_day",
+					"r.duration_day",
+					"r.duration_provisional",
+					"r.duration_incomplete",
+				])
+				.where("(r.seconds_gap_day IS NOT NULL OR r.duration_provisional > 0 OR r.duration_incomplete = 1)");
 			if ("memberId" in scope) query.andWhere("r.member_id = :memberId", scope);
 			else
 				query
 					.leftJoin(KitSessionUsageEntity, "u", "u.session_id = r.session_id")
 					.leftJoin(KitSessionsEntity, "i", "i.session_id = r.session_id AND i.purpose = 'experience'")
 					.andWhere("COALESCE(u.catalog_entry_id, i.catalog_entry_id) = :entryId", scope);
-			return query.getRawMany<{ day: string; previous_day: string | null }>();
+			return query.getMany();
 		});
-		const periods = new Set<string>();
-		for (const row of rows) {
-			for (const day of [row.day, row.previous_day]) {
-				if (!day) continue;
-				periods.add(day);
-				periods.add(day.slice(0, 7));
-			}
-		}
-		return periods;
 	}
 
 	async request(sessionId: string, key: string) {
@@ -651,14 +660,32 @@ export class UsageAccountingService {
 		) as Promise<UsageLimitRequest[]>;
 	}
 
+	private durationFields(row: UsageLimitSession, now: string, baselineAvailable: boolean): Partial<UsageLimitSession> {
+		const values: Partial<UsageLimitSession> = {
+			duration_from: row.duration_from ?? now,
+			duration_pending: 1,
+			duration_revision: row.duration_revision + 1,
+		};
+		// 每次受理（含审批恢复）都要隔离上段取整差异，同时保留已入账但累计尚未追平的运行段。
+		if (row.duration_expected === null) values.duration_base_at = now;
+		values.duration_expected =
+			baselineAvailable && row.active_seconds !== null
+				? Math.max(row.active_seconds, row.duration_expected ?? 0)
+				: null;
+		return values;
+	}
+
 	private beginEventPeriod(
 		row: UsageLimitSession,
 		day: string,
 		now: string,
 		continuation: boolean,
 		lostSeconds: boolean,
+		duration: boolean,
+		baselineAvailable: boolean,
 	) {
 		const values: Partial<UsageLimitSession> = { sync_pending: 1 };
+		if (duration) Object.assign(values, this.durationFields(row, now, baselineAvailable));
 		if (!continuation || !row.admission_month) {
 			values.admission_day = day;
 			values.admission_month = day.slice(0, 7);
@@ -681,6 +708,8 @@ export class UsageAccountingService {
 		hash: string;
 		month: string;
 		day?: string;
+		durationActive?: boolean;
+		running?: boolean;
 		previousStatus: string | null;
 		now: string;
 		continuation?: boolean;
@@ -689,10 +718,16 @@ export class UsageAccountingService {
 		return await this.db.transaction(async () => {
 			const row = await this.session(input.sessionId);
 			if (!row) throw new KitError("not_found", "会话用量基线不存在");
+			const duration = !!input.durationActive && (!input.continuation || !!row.duration_from);
 			const lostSeconds =
-				input.day && !input.continuation && row.admission_day !== input.day && !input.available.active_seconds;
+				!duration &&
+				input.day &&
+				!input.continuation &&
+				row.admission_day !== input.day &&
+				!input.available.active_seconds;
 			await this.db.write((manager) =>
 				manager.insert(KitUsageLimitRequestsEntity, {
+					duration_day: duration ? (input.continuation ? row.admission_day : input.day) : null,
 					seconds_gap_day: lostSeconds ? input.day : null,
 					previous_seconds_gap_day: lostSeconds ? row.admission_day : null,
 					session_id: input.sessionId,
@@ -715,7 +750,15 @@ export class UsageAccountingService {
 			// 条目月账是跨成员共享账本：begin 前后各固定一份快照，回滚只回退未知标记（restoreAgentUnknown）。
 			const entryId = await this.catalogEntryOf(input.sessionId);
 			if (input.day) {
-				await this.beginEventPeriod(row, input.day, input.now, !!input.continuation, !!lostSeconds);
+				await this.beginEventPeriod(
+					row,
+					input.day,
+					input.now,
+					!!input.continuation,
+					!!lostSeconds,
+					duration,
+					input.available.active_seconds && !input.running,
+				);
 				return this.revertBegin(input, row, [], entryId, []);
 			}
 			const previousAgentMonths = await this.beginAgentMonths(entryId, month, row, input.available);

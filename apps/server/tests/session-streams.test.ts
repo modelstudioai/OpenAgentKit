@@ -42,20 +42,39 @@ async function untilReady(iterator: AsyncGenerator<SseFrame>) {
 }
 
 describe("持久 Session 订阅", () => {
-	it("仅实时模型结束与主会话终态触发用量采集，水合、重复帧、线程结束和待审批不触发", async () => {
+	it("实时转交模型结束和主会话运行段，审批前只结算运行段，水合、重复帧及线程状态不触发", async () => {
 		const gateway = createMockGateway();
 		const { session_id: id } = await gateway.createSession({ agentId: "a" });
 		const usage: SessionEvent = { event_id: "usage", type: "model_request_end", created_at: "2026-10-28T12:00:00Z" };
 		const idle: SessionEvent = { event_id: "idle", type: "session_status", metadata: { status: "idle" } };
-		gateway.listEvents = async () => ({ events: [usage, idle], next_page_token: null });
+		const segment = (id: string, start: number, reason: string): SessionEvent => ({
+			event_id: id,
+			type: "session_status",
+			content: [
+				{
+					type: "data",
+					data: {
+						session_status: "idle",
+						stop_reason: { type: reason },
+						turn_usage: { runtime_start_ms: start, runtime_end_ms: start + 400, runtime_ms: 400 },
+					},
+				},
+			],
+		});
+		const pause = segment("approval", 1000, "requires_action");
+		const end = segment("end", 3000, "end_turn");
+		gateway.listEvents = async () => ({ events: [usage, end], next_page_token: null });
 		const emit = latch();
 		gateway.streamEvents = async function* (_id, options) {
 			options?.onReady?.();
 			await emit.promise;
 			yield usage;
 			yield usage;
-			yield { ...idle, type: "thread_status", event_id: "thread" };
+			yield { ...end, type: "thread_status", event_id: "thread" };
 			yield { ...idle, event_id: "pause", metadata: { status: "idle", stop_reason: { type: "requires_action" } } };
+			yield pause;
+			yield pause;
+			yield end;
 			yield idle;
 			await new Promise<void>((resolve) => options?.signal?.addEventListener("abort", () => resolve(), { once: true }));
 		};
@@ -72,7 +91,7 @@ describe("持久 Session 订阅", () => {
 				if (frame?.type !== "event") throw new Error("主会话终态未送达");
 				if (frame.data.event_id === "idle") break;
 			}
-			expect(onUsage.mock.calls).toEqual([[id, usage], [id]]);
+			expect(onUsage.mock.calls).toEqual([[id, usage], [id, pause], [id, end], [id], [id]]);
 		} finally {
 			emit.release();
 			await iterator.return(undefined);

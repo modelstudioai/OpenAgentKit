@@ -9,6 +9,7 @@ import { formatExactTokenCount, formatTokenCount } from "../../lib/format-token-
 const props = defineProps<{
 	client: KitClient;
 	details: QuotaExceededDetails;
+	sessionId: string | null;
 	onRecovered: () => void;
 	onOpenUsage: () => void;
 }>();
@@ -28,7 +29,7 @@ const metricLabel = () =>
 			: "Credits";
 
 async function recheck() {
-	if (await limits.recheck()) props.onRecovered();
+	if (await limits.recheck({ sessionId: props.sessionId, scope: props.details.scope })) props.onRecovered();
 }
 </script>
 
@@ -41,7 +42,7 @@ async function recheck() {
 		<div class="min-h-0 min-w-0 flex-1 overflow-y-auto">
 			<p class="text-[var(--kit-danger)]">
 				{{
-					t("quota.exceededPrefix", {
+					t(details.scope === "template" ? "quota.templateExceededPrefix" : "quota.exceededPrefix", {
 						period: details.period === "day" ? t("quota.today") : t("quota.month"),
 						metric: metricLabel(),
 					})

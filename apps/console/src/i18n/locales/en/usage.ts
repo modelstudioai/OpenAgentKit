@@ -1,6 +1,6 @@
 export default {
 	limitNotice:
-		"After the switch, days and months start at midnight Beijing time. Input and output tokens count when each model call ends. Cached tokens count only once. Execution time counts toward the period when the turn was accepted. Earlier usage follows UTC, by collection day and turn start month. Reaching any enabled limit blocks further sends. An active turn can exceed the limit. Daily limits cannot exceed monthly limits. Monthly limits still apply when daily limits are unset.",
+		"After the switch, days and months start at midnight Beijing time. Input and output tokens count when each model call ends. Cached tokens count only once. After event metering starts, execution time counts toward each day the agent ran. Earlier turns and provisional time count toward the day of acceptance. If records are missing, limits apply to recorded time. Earlier usage follows UTC, by collection day and turn start month. Reaching any enabled limit blocks further sends. An active turn can exceed the limit. Daily limits cannot exceed monthly limits. Monthly limits still apply when daily limits are unset.",
 	unlimited: "Unlimited",
 	unitSeconds: "s",
 	period: {
@@ -85,6 +85,10 @@ export default {
 		used: "Used",
 		limit: "Limit",
 		remaining: "Remaining",
+		unknownTime: "No confirmed time",
+		provisionalTime: "Includes {{amount}} provisionally counted against the quota on the day the request was accepted.",
+		incompleteTime: "Some execution time is missing. Limits apply to recorded time.",
+		remainingEstimate: "Currently {{amount}}",
 		pendingConfirm: "Unconfirmed",
 		followMonth: "Follows monthly ({{amount}})",
 		status: {

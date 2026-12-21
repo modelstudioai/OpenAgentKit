@@ -17,6 +17,13 @@ const emit = defineEmits<{ reload: [] }>();
 const { t } = useTranslation("usage");
 
 const calendar = computed(() => usageCalendar(props.view));
+const eventDuration = computed(() => props.view.active_seconds.incomplete !== undefined);
+const dayHint = computed(() =>
+	t("member.dayHint", {
+		start: calendar.value.start,
+		reset: formatBeijingTime(props.view.day_state.reset_at),
+	}),
+);
 onScopeDispose(subscribeRefreshOnFocus(() => emit("reload")));
 
 const range = computed(() => {
@@ -51,19 +58,14 @@ const range = computed(() => {
 
 			<ErrorState v-if="error" :message="error" :on-retry="() => emit('reload')" />
 
-			<div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+			<div class="grid gap-4 md:grid-cols-2" :class="eventDuration ? 'xl:grid-cols-4' : 'xl:grid-cols-3'">
 				<UsageLimitCard
 					:metric="view.day_state.tokens"
 					:title="t('member.dayTitle')"
 					unit="Token"
 					test-id="limit-daily-tokens"
 					period="day"
-					:hint="
-						t('member.dayHint', {
-							start: calendar.start,
-							reset: formatBeijingTime(view.day_state.reset_at),
-						})
-					"
+					:hint="dayHint"
 				/>
 				<UsageLimitCard
 					:metric="view.tokens"
@@ -71,6 +73,15 @@ const range = computed(() => {
 					unit="Token"
 					test-id="limit-tokens"
 					:hint="calendar.mixedMonth ? t('member.mixedMonth', { time: calendar.cutover }) : undefined"
+				/>
+				<UsageLimitCard
+					v-if="eventDuration"
+					:metric="view.day_state.active_seconds"
+					:title="t('member.dayDurationTitle')"
+					:unit="t('member.unitSeconds')"
+					test-id="limit-daily-active_seconds"
+					period="day"
+					:hint="dayHint"
 				/>
 				<UsageLimitCard
 					:metric="view.active_seconds"
@@ -104,11 +115,11 @@ const range = computed(() => {
 
 			<div class="space-y-2 rounded-[var(--kit-radius)] bg-[var(--kit-bg-subtle)] p-4 text-[length:var(--kit-text-caption)] leading-relaxed text-[var(--kit-fg-muted)] [overflow-wrap:anywhere] md:p-5">
 				<p>{{ t("member.noteCompute") }}</p>
-				<p v-if="calendar.beijing">{{ t("member.noteEvents") }}</p>
+				<p v-if="calendar.beijing">{{ t(eventDuration ? "member.noteDurationEvents" : "member.noteEvents") }}</p>
 				<p v-else>{{ t("member.noteSince", { start: formatBeijingTime(view.accounting_started_at) }) }}</p>
 				<p v-if="calendar.cutover">{{ t("member.noteCutover", { time: calendar.cutover }) }}</p>
 				<p>{{ t("member.noteLimits") }}</p>
-				<p>{{ t("member.noteCollection") }}</p>
+				<p>{{ t(eventDuration ? "member.noteDurationCollection" : "member.noteCollection") }}</p>
 				<p v-if="view.refreshed_at">{{ t("member.lastCollected", { time: formatBeijingTime(view.refreshed_at) }) }}</p>
 			</div>
 		</div>

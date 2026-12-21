@@ -16,11 +16,17 @@ export const UsageLimitPolicySchema = z.object({
 });
 export type UsageLimitPolicy = z.infer<typeof UsageLimitPolicySchema>;
 
-export const UsageLimitMetricStateSchema = z.object({
+const metricState = z.object({
 	limit: z.number().finite().nonnegative().nullable(),
 	used: z.number().finite().nonnegative().nullable(),
 	remaining: z.number().finite().nullable(),
 	status: z.enum(["ok", "exceeded", "unavailable"]),
+});
+export const UsageLimitMetricStateSchema = metricState.extend({
+	/** 已包含在 used 中、按原请求受理期暂记的秒数。 */
+	provisional_seconds: z.number().finite().nonnegative().optional(),
+	/** 仍有缺失的执行时长，used 仅为已入账小计。是否达到限额以 status 为准。 */
+	incomplete: z.boolean().optional(),
 });
 export type UsageLimitMetricState = z.infer<typeof UsageLimitMetricStateSchema>;
 
@@ -38,20 +44,22 @@ export const dailyTokensStatus = z.enum(["legacy", "complete", "incomplete"]).op
 export const UsageLimitDayStateSchema = z.object({
 	day: z.string(),
 	reset_at: z.string(),
-	tokens: UsageLimitMetricStateSchema,
+	tokens: metricState,
 	active_seconds: UsageLimitMetricStateSchema,
 });
 export type UsageLimitDayState = z.infer<typeof UsageLimitDayStateSchema>;
 
-/** 切换后按北京时间计量，Token 按模型调用结束时间，时长按受理时间。 */
+/** 切换后按北京时间计量，Token 按模型调用结束时间，新时长按实际运行区间，旧账与差值暂记按受理时间。 */
 export const MemberUsageLimitViewSchema = z.object({
 	...accountingFields,
 	member_id: z.string(),
+	/** 指定 session_id 时校验该会话对应的共享模版额度，不返回其他成员用量。 */
+	template_available: z.boolean().optional(),
 	month: z.string(),
 	reset_at: z.string(),
 	limits: UsageLimitConfigSchema,
 	override: UsageLimitConfigSchema.nullable(),
-	tokens: UsageLimitMetricStateSchema,
+	tokens: metricState,
 	active_seconds: UsageLimitMetricStateSchema,
 	day_state: UsageLimitDayStateSchema,
 	accounting_started_at: z.string(),
@@ -76,7 +84,7 @@ export const TemplateUsageLimitViewSchema = z.object({
 	reset_at: z.string(),
 	limits: UsageLimitConfigSchema,
 	override: UsageLimitConfigSchema.nullable(),
-	tokens: UsageLimitMetricStateSchema,
+	tokens: metricState,
 	active_seconds: UsageLimitMetricStateSchema,
 	day_state: UsageLimitDayStateSchema,
 	refreshed_at: z.string().optional(),

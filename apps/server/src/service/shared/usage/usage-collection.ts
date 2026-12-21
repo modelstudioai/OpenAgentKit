@@ -33,7 +33,7 @@ export class UsageCollectionService {
 	private reconciliationTimer?: ReturnType<typeof setTimeout>;
 
 	constructor(
-		db: StoreDatabase,
+		private readonly db: StoreDatabase,
 		private readonly accounting: UsageAccountingService,
 		private readonly snapshots: SessionUsageSnapshotService,
 		private readonly gateway: ProviderGateway,
@@ -112,7 +112,9 @@ export class UsageCollectionService {
 		while (!this.stopping) {
 			const rows = await this.rollout.pending(calendar, after, pageSize);
 			if (window && calendar.at.toISOString() < window.verifyAt) {
-				retry ||= rows.some((r) => r.sync_pending || (r.synced_until && r.synced_until >= window.recent));
+				retry ||= rows.some(
+					(r) => r.sync_pending || r.duration_pending || (r.synced_until && r.synced_until >= window.recent),
+				);
 			}
 			for (let start = 0; start < rows.length && !this.stopping; start += 4) {
 				if (!calendar.active && (await this.calendar()).active) return retry;
@@ -139,7 +141,8 @@ export class UsageCollectionService {
 		try {
 			await this.meter.live(row, event, calendar);
 		} catch {
-			await this.meter.failure(row, calendar, { changed: true });
+			if (event.type === "session_status") await this.accounting.retryDuration(row.session_id);
+			else await this.meter.failure(row, calendar, { changed: true });
 		}
 	}
 
@@ -155,9 +158,12 @@ export class UsageCollectionService {
 			}
 			const result = this.empty();
 			const reviewDay =
-				review && !row.sync_pending && !row.gap_from ? this.rollout.reviewWindow(review)?.yesterday : undefined;
+				review && !row.sync_pending && !row.duration_pending && !row.gap_from
+					? this.rollout.reviewWindow(review)?.yesterday
+					: undefined;
 			if (reviewDay && row.admission_day && row.admission_day > reviewDay) return;
-			await this.collectSession(row, result, { force: !review, reviewDay });
+			const durationRetry = !!review && !!row.duration_pending && !row.sync_pending && !row.gap_from;
+			await this.collectSession(row, result, { force: !review, reviewDay, durationRetry });
 			return result.observations.get(sessionId);
 		});
 	}
@@ -183,7 +189,9 @@ export class UsageCollectionService {
 		const stats = SessionStatsSchema.safeParse(info.stats ?? {});
 		return {
 			...(usage.success ? { input_tokens: usage.data.input_tokens, output_tokens: usage.data.output_tokens } : {}),
-			...(stats.success ? { active_seconds: stats.data.active_seconds } : {}),
+			...(stats.success && Number.isSafeInteger(Math.round((stats.data.active_seconds ?? NaN) * 1000))
+				? { active_seconds: stats.data.active_seconds }
+				: {}),
 		};
 	}
 
@@ -237,15 +245,25 @@ export class UsageCollectionService {
 		return { observations: new Map(), details: new Map(), deleted: new Set(), preview: new Map() };
 	}
 
+	private async collectDurationOnly(row: UsageLimitSession, calendar: UsageCalendar) {
+		try {
+			await this.meter.durationOnly(row, calendar);
+		} catch {
+			await this.accounting.retryDuration(row.session_id);
+		}
+	}
+
 	private async collectSession(
 		row: UsageLimitSession,
 		result: Collection,
-		options: { force?: boolean; reviewDay?: string } = {},
+		options: { force?: boolean; reviewDay?: string; durationRetry?: boolean } = {},
 	) {
 		const sessionId = row.session_id;
+		let detailRead = false;
 		try {
 			const { info, useLastKnown } = await this.readDetail(sessionId);
 			if (!info) throw new Error("unavailable");
+			detailRead = true;
 			if (info.status === "deleted") result.deleted.add(sessionId);
 			const calendar = await this.calendar();
 			const values = this.observationValues(info);
@@ -256,6 +274,7 @@ export class UsageCollectionService {
 							useLastKnown,
 							...options,
 							deleted: info.status === "deleted",
+							waiting: info.stop_reason?.type === "requires_action",
 							running,
 						})
 					).available
@@ -264,7 +283,14 @@ export class UsageCollectionService {
 			result.details.set(sessionId, info);
 		} catch {
 			const calendar = await this.calendar();
-			if (calendar.active && (options.reviewDay || row.sync_pending || row.admission_month === calendar.month)) {
+			if (row.duration_from && !detailRead) await this.collectDurationOnly(row, calendar);
+			// 仅为时长缺口追加的后台查询失败，不应为已核平的 Token 制造新缺口。
+			const checkTokens = detailRead || !options.durationRetry;
+			if (
+				calendar.active &&
+				checkTokens &&
+				(options.reviewDay || row.sync_pending || row.admission_month === calendar.month)
+			) {
 				await this.meter.failure(row, calendar, { reviewDay: options.reviewDay });
 			}
 			result.observations.set(sessionId, { tokens: false, active_seconds: false });
@@ -290,19 +316,97 @@ export class UsageCollectionService {
 		return result;
 	}
 
+	private templateRows(entryId: string, month: string, calendar: UsageCalendar, collected: Collection) {
+		return this.accounting
+			.templateSessions(entryId, calendar.active ? undefined : month)
+			.then((rows) =>
+				rows.filter(
+					(row) =>
+						row.admission_month === month ||
+						row.admission_month === collected.durationDay?.slice(0, 7) ||
+						row.sync_pending ||
+						row.duration_pending,
+				),
+			);
+	}
+
+	private sameProjection(before: UsageLimitSession[], after: UsageLimitSession[]) {
+		// 只比较影响增量的基线。其他成员在网络查询期间可能已将这批事件写入共享账本。
+		const keys: (keyof UsageLimitSession)[] = [
+			"session_id",
+			"input_tokens",
+			"output_tokens",
+			"active_seconds",
+			"admission_month",
+			"admission_day",
+			"duration_revision",
+			"expected_input",
+			"expected_output",
+			"events_from",
+			"sync_pending",
+			"gap_from",
+			"gap_until",
+		];
+		return (
+			before.length === after.length && before.every((row, i) => keys.every((key) => row[key] === after[i]?.[key]))
+		);
+	}
+
+	/** 分日更正可能不改变会话累计值。最多重做一次只读预览，从不重发写请求。 */
+	async templateProjection<T>(
+		entryId: string,
+		month: string,
+		calendar: UsageCalendar,
+		collected: Collection,
+		total: (rows: UsageLimitSession[], preview: Collection) => Promise<T>,
+	): Promise<T> {
+		for (let attempt = 0; attempt < 2; attempt++) {
+			const rows = await this.templateRows(entryId, month, calendar, collected);
+			const preview = {
+				...collected,
+				observations: new Map(collected.observations),
+				preview: new Map(collected.preview),
+			};
+			await this.previewTemplateSessions(rows, preview, calendar);
+			const result = await this.db.transaction(async () => {
+				const latest = await this.templateRows(entryId, month, calendar, collected);
+				if (this.sameProjection(rows, latest)) return { valid: true as const, value: await total(rows, preview) };
+				return {
+					valid: false as const,
+					retry:
+						calendar.durationActive &&
+						rows.some(
+							(row, i) =>
+								row.session_id === latest[i]?.session_id && row.duration_revision !== latest[i]?.duration_revision,
+						),
+				};
+			});
+			if (result.valid) return result.value;
+			if (!result.retry) break;
+		}
+		throw new KitError("conflict", "模版用量发生变化，请重试", {
+			retryable: true,
+			details: { usage_unavailable: true },
+		});
+	}
+
 	/** 跨成员只读补采：不入账、不写他人基线，未入账增量记入 preview 供共享模版限额合计。 */
 	async previewTemplateSessions(rows: UsageLimitSession[], collected: Collection, calendar: UsageCalendar) {
 		const pending = rows.filter((row) => !collected.observations.has(row.session_id));
 		for (let offset = 0; offset < pending.length; offset += 4) {
 			await Promise.all(
 				pending.slice(offset, offset + 4).map(async (row) => {
+					let detailRead = false;
 					try {
 						const { info, useLastKnown } = await this.readDetail(row.session_id);
 						if (!info) throw new Error("unavailable");
+						detailRead = true;
 						const values = this.observationValues(info);
 						const preview = calendar.active
 							? await this.meter.observe(row, values, calendar, {
 									preview: true,
+									running: info.status === "running" || info.status === "rescheduling",
+									waiting: info.stop_reason?.type === "requires_action",
 									useLastKnown,
 									deleted: info.status === "deleted",
 									durationDay: collected.durationDay,
@@ -311,6 +415,10 @@ export class UsageCollectionService {
 						collected.preview.set(row.session_id, preview);
 						collected.observations.set(row.session_id, preview.available);
 					} catch {
+						if (!detailRead && row.duration_from) {
+							const delta = await this.meter.previewDuration(row, calendar, collected.durationDay);
+							collected.preview.set(row.session_id, delta);
+						}
 						// 不回传 Provider 异常，也不把旧账本值伪装成本次读取成功。
 						collected.observations.set(row.session_id, { tokens: false, active_seconds: false });
 					}

@@ -10,26 +10,31 @@ export interface QuotaExceededDetails {
 	remaining: number;
 	reset_at: string;
 	metric?: "tokens" | "active_seconds";
+	scope?: "template";
 	/** 月度错误缺省；日度限额错误为 "day"（details 用 day 键携带日键）。 */
 	period?: "month" | "day";
 	day?: string;
+}
+
+function finiteNumber(value: unknown): value is number {
+	return typeof value === "number" && Number.isFinite(value);
 }
 
 /** 非配额错误或无效 details 回落到普通错误文案，不根据 message 猜测计量方式。 */
 export function readQuotaExceeded(error: unknown): QuotaExceededDetails | null {
 	if (!(error instanceof KitError) || error.code !== "quota_exceeded") return null;
 	const details = error.details as Partial<QuotaExceededDetails> | null | undefined;
-	if (!details || typeof details.used !== "number" || typeof details.limit !== "number") return null;
-	if (!Number.isFinite(details.used) || !Number.isFinite(details.limit)) return null;
+	if (!details || !finiteNumber(details.used) || !finiteNumber(details.limit)) return null;
 	if (typeof details.reset_at !== "string") return null;
 	if (details.metric !== undefined && details.metric !== "tokens" && details.metric !== "active_seconds") return null;
 	return {
 		month: typeof details.month === "string" ? details.month : "",
 		limit: details.limit,
 		used: details.used,
-		remaining: typeof details.remaining === "number" && Number.isFinite(details.remaining) ? details.remaining : 0,
+		remaining: finiteNumber(details.remaining) ? details.remaining : 0,
 		reset_at: details.reset_at,
 		...(details.metric ? { metric: details.metric } : {}),
+		...(details.scope === "template" ? { scope: details.scope } : {}),
 		...(details.period ? { period: details.period } : {}),
 		...(typeof details.day === "string" ? { day: details.day } : {}),
 	};
@@ -38,6 +43,7 @@ export function readQuotaExceeded(error: unknown): QuotaExceededDetails | null {
 /** 解除发送禁用前，所有启用的指标（月度与日度）都必须由服务端确认可用。 */
 export function usageLimitsAllowSending(view: MemberUsageLimitView): boolean {
 	return (
+		view.template_available !== false &&
 		(view.limits.monthly_tokens === null || view.tokens.status === "ok") &&
 		(view.limits.monthly_active_seconds === null || view.active_seconds.status === "ok") &&
 		(view.limits.daily_tokens === null || view.day_state.tokens.status === "ok") &&
@@ -47,7 +53,8 @@ export function usageLimitsAllowSending(view: MemberUsageLimitView): boolean {
 
 /** Recovery only trusts a fresh server result; failure/unknown state never unlocks sending. */
 export function createQuotaRecovery(client: KitClient) {
-	const query = createQuery((signal) => client.usageLimits({}, signal));
+	let sessionId: string | undefined;
+	const query = createQuery((signal) => client.usageLimits(sessionId ? { session_id: sessionId } : {}, signal));
 	const store = createObservable({ loading: false, error: null as string | null, notice: null as string | null });
 	const unsubscribe = query.subscribe(() => {
 		const state = query.getSnapshot();
@@ -55,10 +62,13 @@ export function createQuotaRecovery(client: KitClient) {
 	});
 	return {
 		...store,
-		async recheck() {
+		async recheck(options: { sessionId?: string | null; scope?: "template" } = {}) {
 			store.set({ ...store.getSnapshot(), notice: null });
+			sessionId = options.sessionId ?? undefined;
 			const view = await query.refresh();
-			if (view && usageLimitsAllowSending(view)) return true;
+			// 旧服务只返回个人额度，不足以解除已明确来自共享模版的限额。
+			if (view && usageLimitsAllowSending(view) && (options.scope !== "template" || view.template_available === true))
+				return true;
 			if (view !== undefined)
 				store.set({ ...store.getSnapshot(), notice: "额度仍不足，或用量尚未确认，请联系管理员或稍后重试。" });
 			return false;

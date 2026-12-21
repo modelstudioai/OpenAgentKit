@@ -5,7 +5,7 @@ import type {
 	UsageLimitConfig,
 	UsageLimitMetricState,
 } from "@openagentkit/sdk/protocol";
-import type { UsageCalendar } from "../../../utils/usage-calendar.ts";
+import { addUsageSeconds, type UsageCalendar } from "../../../utils/usage-calendar.ts";
 import type { UsageAccountingService, UsageLimitSession } from "./usage-accounting.ts";
 import type { Collection, UsageCollectionService } from "./usage-collection.ts";
 
@@ -23,6 +23,43 @@ export class UsageReportService {
 			used,
 			remaining: limit === null ? null : limit - used,
 			status: limit !== null && used >= limit ? "exceeded" : "ok",
+		};
+	}
+
+	private async adjustments(calendar: UsageCalendar, scope?: { memberId: string } | { entryId: string }) {
+		const gaps = new Set<string>();
+		const provisional = new Map<string, number>();
+		if (!calendar.active || !scope) return { gaps, provisional };
+		const markGap = (day: string | null) => {
+			if (!day) return;
+			gaps.add(day);
+			gaps.add(day.slice(0, 7));
+		};
+		for (const r of await this.accounting.durationAdjustments(scope)) {
+			markGap(r.seconds_gap_day);
+			markGap(r.previous_seconds_gap_day);
+			if (r.duration_incomplete) markGap(r.duration_day);
+			if (!r.duration_day || !r.duration_provisional) continue;
+			for (const key of [r.duration_day, r.duration_day.slice(0, 7)])
+				provisional.set(key, (provisional.get(key) ?? 0) + Math.round(1000 * r.duration_provisional));
+		}
+		return { gaps, provisional };
+	}
+
+	private durationMetric(
+		limit: number | null,
+		used: number,
+		available: boolean,
+		period: string,
+		adjustments: Awaited<ReturnType<UsageReportService["adjustments"]>>,
+		useEvents: boolean,
+	) {
+		const complete = available && !adjustments.gaps.has(period);
+		if (!useEvents) return this.metric(limit, used, complete);
+		return {
+			...this.metric(limit, used, true),
+			incomplete: !complete,
+			provisional_seconds: (adjustments.provisional.get(period) ?? 0) / 1000,
 		};
 	}
 
@@ -76,7 +113,8 @@ export class UsageReportService {
 		const rows = await this.accounting.sessions(memberId);
 		const durationDay = collected.durationDay ?? calendar.day;
 		const durationMonth = collected.durationDay?.slice(0, 7) ?? month;
-		const gaps = calendar.active ? await this.accounting.durationGaps({ memberId }) : new Set<string>();
+		const adjustments = await this.adjustments(calendar, { memberId });
+		const useEvents = calendar.durationActive && !collected.durationDay;
 		const timeTotals = durationMonth === month ? used : await this.accounting.totals(memberId, durationMonth);
 		const relevant = (row: UsageLimitSession) => row.admission_month === month || row.session_id === targetSession;
 		const available = (row: UsageLimitSession) => collected.observations.get(row.session_id);
@@ -88,13 +126,17 @@ export class UsageReportService {
 		const tokensAvailable = covered(month);
 		const secondsAvailable = rows.every(
 			(row) =>
-				(row.admission_month !== durationMonth && row.session_id !== targetSession) || available(row)?.active_seconds,
+				(useEvents && !!row.duration_from) ||
+				(row.admission_month !== durationMonth && row.session_id !== targetSession) ||
+				available(row)?.active_seconds,
 		);
 		const dayTokensAvailable = calendar.active ? covered(calendar.day) : tokensAvailable && !used.tokens_unknown;
 		const daySecondsAvailable = calendar.active
 			? rows.every(
 					(row) =>
-						(row.admission_day !== durationDay && row.session_id !== targetSession) || available(row)?.active_seconds,
+						(useEvents && !!row.duration_from) ||
+						(row.admission_day !== durationDay && row.session_id !== targetSession) ||
+						available(row)?.active_seconds,
 				)
 			: secondsAvailable && !used.active_seconds_unknown;
 		const dailyMap = new Map(
@@ -113,7 +155,7 @@ export class UsageReportService {
 					: {}),
 			};
 		});
-		// 续执行的时长按原轮次判断，Token 仍检查本日和本月。
+		// 旧轮次审批仍按原受理周期判断，新轮次使用当前自然日、月。
 		const day = calendar.day;
 		const dayUsed = await this.accounting.memberDayTotals(memberId, day);
 		const timeDay = durationDay === day ? dayUsed : await this.accounting.memberDayTotals(memberId, durationDay);
@@ -125,19 +167,25 @@ export class UsageReportService {
 			limits,
 			override,
 			tokens: this.metric(limits.monthly_tokens, used.tokens, tokensAvailable && !used.tokens_unknown),
-			active_seconds: this.metric(
+			active_seconds: this.durationMetric(
 				limits.monthly_active_seconds,
 				timeTotals.active_seconds,
-				secondsAvailable && !timeTotals.active_seconds_unknown && !gaps.has(durationMonth),
+				secondsAvailable && !timeTotals.active_seconds_unknown,
+				durationMonth,
+				adjustments,
+				useEvents,
 			),
 			day_state: {
 				day,
 				reset_at: calendar.dayReset(day),
 				tokens: this.metric(limits.daily_tokens, dayUsed.tokens, dayTokensAvailable),
-				active_seconds: this.metric(
+				active_seconds: this.durationMetric(
 					limits.daily_active_seconds,
 					timeDay.active_seconds,
-					daySecondsAvailable && !gaps.has(durationDay),
+					daySecondsAvailable,
+					durationDay,
+					adjustments,
+					useEvents,
 				),
 			},
 			accounting_started_at: started,
@@ -178,9 +226,9 @@ export class UsageReportService {
 			const preview = collected.preview.get(row.session_id);
 			if (preview) {
 				totals.tokens += preview.tokenDelta;
-				totals.seconds += preview.secondsDelta;
+				totals.seconds = addUsageSeconds(totals.seconds, preview.secondsDelta);
 				totals.dayTokens += preview.dayTokens ?? preview.tokenDelta;
-				totals.daySeconds += preview.daySeconds ?? preview.secondsDelta;
+				totals.daySeconds = addUsageSeconds(totals.daySeconds, preview.daySeconds ?? preview.secondsDelta);
 			}
 		}
 	}
@@ -197,7 +245,8 @@ export class UsageReportService {
 		const day = calendar.day;
 		const durationDay = collected.durationDay ?? day;
 		const durationMonth = collected.durationDay?.slice(0, 7) ?? month;
-		const gaps = calendar.active ? await this.accounting.durationGaps({ entryId }) : new Set<string>();
+		const useEvents = calendar.durationActive && !collected.durationDay;
+		const gaps = useEvents ? new Set<string>() : (await this.adjustments(calendar, { entryId })).gaps;
 		const monthSeconds =
 			durationMonth === month ? monthTotals : await this.accounting.agentTotals(entryId, durationMonth);
 		const dayTotals = await this.accounting.agentDayTotals(entryId, day);
@@ -220,9 +269,9 @@ export class UsageReportService {
 			...totals,
 			// 月账未知标记与会话读取失败都会让合计不可信；日账无标记，只受读取失败影响。
 			monthTokensUnknown: monthTotals.tokens_unknown !== 0 || !totals.tokensAvailable,
-			monthSecondsUnknown: monthSeconds.active_seconds_unknown !== 0 || !totals.secondsAvailable,
+			monthSecondsUnknown: !useEvents && (monthSeconds.active_seconds_unknown !== 0 || !totals.secondsAvailable),
 			dayTokensUnknown: !totals.dayTokensKnown,
-			daySecondsUnknown: !totals.daySecondsKnown,
+			daySecondsUnknown: !useEvents && !totals.daySecondsKnown,
 		};
 	}
 
@@ -241,8 +290,7 @@ export class UsageReportService {
 		const month = calendar.month;
 
 		const gaps = calendar.active && entryId ? await this.accounting.templateGaps(templateId) : [];
-		const durationGaps =
-			calendar.active && entryId ? await this.accounting.durationGaps({ entryId }) : new Set<string>();
+		const adjustments = await this.adjustments(calendar, entryId ? { entryId } : undefined);
 		const used = entryId
 			? await this.accounting.agentTotals(entryId, month)
 			: { tokens: 0, active_seconds: 0, tokens_unknown: 0, active_seconds_unknown: 0 };
@@ -260,10 +308,13 @@ export class UsageReportService {
 				used.tokens,
 				Boolean(entryId) && !used.tokens_unknown && !gaps.some((row) => calendar.hasGap(row, month)),
 			),
-			active_seconds: this.metric(
+			active_seconds: this.durationMetric(
 				limits.monthly_active_seconds,
 				used.active_seconds,
-				Boolean(entryId) && !used.active_seconds_unknown && !durationGaps.has(month),
+				Boolean(entryId) && !used.active_seconds_unknown,
+				month,
+				adjustments,
+				calendar.durationActive && !!entryId,
 			),
 			day_state: {
 				day,
@@ -273,10 +324,13 @@ export class UsageReportService {
 					dayUsed.tokens,
 					Boolean(entryId) && !gaps.some((row) => calendar.hasGap(row, day)),
 				),
-				active_seconds: this.metric(
+				active_seconds: this.durationMetric(
 					limits.daily_active_seconds,
 					dayUsed.active_seconds,
-					Boolean(entryId) && !durationGaps.has(day),
+					Boolean(entryId),
+					day,
+					adjustments,
+					calendar.durationActive && !!entryId,
 				),
 			},
 			...(entryId ? { refreshed_at: calendar.at.toISOString() } : {}),

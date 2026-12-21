@@ -2,6 +2,13 @@ import { dayKey, dayResetAtFor, daysAgoKey, monthKey, resetAtFor } from "./utc-d
 
 const shift = 8 * 60 * 60 * 1000;
 
+/** 毫秒精度的增减在整数域相加，避免 0.7 + 0.1 导致临界额度误放行。旧账若有更细精度则保留。 */
+export function addUsageSeconds(seconds: number, delta: number) {
+	const a = Math.round(seconds * 1000);
+	const b = Math.round(delta * 1000);
+	return a / 1000 === seconds && b / 1000 === delta && Number.isSafeInteger(a + b) ? (a + b) / 1000 : seconds + delta;
+}
+
 export function beijingDay(at: Date): string {
 	return dayKey(new Date(at.getTime() + shift));
 }
@@ -13,6 +20,7 @@ export function nextBeijingMidnight(at: Date) {
 /** 只用于成员和模版限额。Credits 继续沿用原来的 UTC 日历。 */
 export class UsageCalendar {
 	readonly active: boolean;
+	readonly durationActive: boolean;
 	readonly day: string;
 	readonly month: string;
 	readonly cutoverDay: string;
@@ -20,8 +28,10 @@ export class UsageCalendar {
 	constructor(
 		readonly cutover: string,
 		readonly at: Date,
+		durationCutover?: string,
 	) {
 		this.active = at.toISOString() >= cutover;
+		this.durationActive = this.active && !!durationCutover && at.toISOString() >= durationCutover;
 		this.cutoverDay = beijingDay(new Date(cutover));
 		this.day = this.active ? beijingDay(at) : dayKey(at);
 		this.month = this.active ? this.day.slice(0, 7) : monthKey(at);

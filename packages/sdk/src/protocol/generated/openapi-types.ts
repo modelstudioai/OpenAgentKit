@@ -14552,6 +14552,7 @@ export interface paths {
                                 /** @enum {string} */
                                 time_zone?: "UTC" | "Asia/Shanghai";
                                 member_id: string;
+                                template_available?: boolean;
                                 month: string;
                                 reset_at: string;
                                 limits: {
@@ -14583,6 +14584,8 @@ export interface paths {
                                     remaining: number | null;
                                     /** @enum {string} */
                                     status: "ok" | "exceeded" | "unavailable";
+                                    provisional_seconds?: number;
+                                    incomplete?: boolean;
                                 };
                                 day_state: {
                                     day: string;
@@ -14600,6 +14603,8 @@ export interface paths {
                                         remaining: number | null;
                                         /** @enum {string} */
                                         status: "ok" | "exceeded" | "unavailable";
+                                        provisional_seconds?: number;
+                                        incomplete?: boolean;
                                     };
                                 };
                                 accounting_started_at: string;
@@ -14714,6 +14719,7 @@ export interface paths {
                                 /** @enum {string} */
                                 time_zone?: "UTC" | "Asia/Shanghai";
                                 member_id: string;
+                                template_available?: boolean;
                                 month: string;
                                 reset_at: string;
                                 limits: {
@@ -14745,6 +14751,8 @@ export interface paths {
                                     remaining: number | null;
                                     /** @enum {string} */
                                     status: "ok" | "exceeded" | "unavailable";
+                                    provisional_seconds?: number;
+                                    incomplete?: boolean;
                                 };
                                 day_state: {
                                     day: string;
@@ -14762,6 +14770,8 @@ export interface paths {
                                         remaining: number | null;
                                         /** @enum {string} */
                                         status: "ok" | "exceeded" | "unavailable";
+                                        provisional_seconds?: number;
+                                        incomplete?: boolean;
                                     };
                                 };
                                 accounting_started_at: string;
@@ -14866,6 +14876,7 @@ export interface paths {
                                 /** @enum {string} */
                                 time_zone?: "UTC" | "Asia/Shanghai";
                                 member_id: string;
+                                template_available?: boolean;
                                 month: string;
                                 reset_at: string;
                                 limits: {
@@ -14897,6 +14908,8 @@ export interface paths {
                                     remaining: number | null;
                                     /** @enum {string} */
                                     status: "ok" | "exceeded" | "unavailable";
+                                    provisional_seconds?: number;
+                                    incomplete?: boolean;
                                 };
                                 day_state: {
                                     day: string;
@@ -14914,6 +14927,8 @@ export interface paths {
                                         remaining: number | null;
                                         /** @enum {string} */
                                         status: "ok" | "exceeded" | "unavailable";
+                                        provisional_seconds?: number;
+                                        incomplete?: boolean;
                                     };
                                 };
                                 accounting_started_at: string;
@@ -15008,6 +15023,7 @@ export interface paths {
             parameters: {
                 query?: {
                     days?: number;
+                    session_id?: string;
                 };
                 header?: never;
                 path?: never;
@@ -15015,7 +15031,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 当前本地成员日月限额。daily 为最近 days 天逐日增量，缺省 30、最多 400。旧账按 UTC 保留，切换后按北京时间统计。tokens_status 为 incomplete 时仅含已确认小计。匿名与外部身份为 null。 */
+                /** @description 当前本地成员日月限额。daily 为最近 days 天逐日增量，缺省 30、最多 400。旧账按 UTC 保留，切换后按北京时间统计。tokens_status 为 incomplete 时仅含已确认小计。时长含已暂记部分，incomplete 标明仍有缺口。传入本人的 session_id 时同时返回 template_available。匿名与外部身份为 null。 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -15029,6 +15045,7 @@ export interface paths {
                                 /** @enum {string} */
                                 time_zone?: "UTC" | "Asia/Shanghai";
                                 member_id: string;
+                                template_available?: boolean;
                                 month: string;
                                 reset_at: string;
                                 limits: {
@@ -15060,6 +15077,8 @@ export interface paths {
                                     remaining: number | null;
                                     /** @enum {string} */
                                     status: "ok" | "exceeded" | "unavailable";
+                                    provisional_seconds?: number;
+                                    incomplete?: boolean;
                                 };
                                 day_state: {
                                     day: string;
@@ -15077,6 +15096,8 @@ export interface paths {
                                         remaining: number | null;
                                         /** @enum {string} */
                                         status: "ok" | "exceeded" | "unavailable";
+                                        provisional_seconds?: number;
+                                        incomplete?: boolean;
                                     };
                                 };
                                 accounting_started_at: string;
@@ -15137,7 +15158,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description 成员不存在 */
+                /** @description 会话不存在或当前成员不可见 */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -15225,6 +15246,8 @@ export interface paths {
                                     remaining: number | null;
                                     /** @enum {string} */
                                     status: "ok" | "exceeded" | "unavailable";
+                                    provisional_seconds?: number;
+                                    incomplete?: boolean;
                                 };
                                 day_state: {
                                     day: string;
@@ -15242,6 +15265,8 @@ export interface paths {
                                         remaining: number | null;
                                         /** @enum {string} */
                                         status: "ok" | "exceeded" | "unavailable";
+                                        provisional_seconds?: number;
+                                        incomplete?: boolean;
                                     };
                                 };
                                 refreshed_at?: string;
@@ -15379,6 +15404,8 @@ export interface paths {
                                     remaining: number | null;
                                     /** @enum {string} */
                                     status: "ok" | "exceeded" | "unavailable";
+                                    provisional_seconds?: number;
+                                    incomplete?: boolean;
                                 };
                                 day_state: {
                                     day: string;
@@ -15396,6 +15423,8 @@ export interface paths {
                                         remaining: number | null;
                                         /** @enum {string} */
                                         status: "ok" | "exceeded" | "unavailable";
+                                        provisional_seconds?: number;
+                                        incomplete?: boolean;
                                     };
                                 };
                                 refreshed_at?: string;
@@ -15523,6 +15552,8 @@ export interface paths {
                                     remaining: number | null;
                                     /** @enum {string} */
                                     status: "ok" | "exceeded" | "unavailable";
+                                    provisional_seconds?: number;
+                                    incomplete?: boolean;
                                 };
                                 day_state: {
                                     day: string;
@@ -15540,6 +15571,8 @@ export interface paths {
                                         remaining: number | null;
                                         /** @enum {string} */
                                         status: "ok" | "exceeded" | "unavailable";
+                                        provisional_seconds?: number;
+                                        incomplete?: boolean;
                                     };
                                 };
                                 refreshed_at?: string;

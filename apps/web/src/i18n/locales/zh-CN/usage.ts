@@ -59,6 +59,15 @@ export default {
 		remainingPending: "待确认",
 		dayTitle: "每日 Token 用量",
 		monthTokenTitle: "每月 Token 用量",
+		dayDurationTitle: "每日执行时长",
+		provisionalTime: "已用时长中有 {{amount}} 秒暂记在请求受理日，已计入额度。",
+		incompleteTime: "部分时长缺少记录，按已记录时长校验限额。",
+		unknownTime: "暂无可确认时长",
+		remainingEstimate: "暂余 {{amount}} 秒",
+		noteDurationEvents:
+			"每天和每月按北京时间零点重置。Token 按模型调用的结束时间统计。启用时长事件计量后，跨日执行按实际运行时间分摊，明细补齐后修正暂记时长。",
+		noteDurationCollection:
+			"用量数据仅供参考。已启用 Token 限额且 Token 用量待确认时，暂不能发送新消息。调整额度请联系管理员。",
 		durationTitle: "每月执行时长",
 		unitSeconds: "秒",
 		dayHint: "自 {{start}} 起 · {{reset}} 重置",
@@ -89,6 +98,7 @@ export default {
 		metricSeconds: "执行时长（秒）",
 		today: "今日",
 		month: "本月",
+		templateExceededPrefix: "共享模版{{period}} {{metric}} 已达限额（",
 		exceededPrefix: "{{period}} {{metric}} 已达限额（",
 		exceededSuffix: "），{{reset}} 重置，暂不能发送新消息。",
 		rechecking: "检查中…",

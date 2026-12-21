@@ -1,4 +1,5 @@
 import {
+	eventDataOf,
 	isSessionRemovedStatus,
 	KitError,
 	reconcileSnapshotHistory,
@@ -173,7 +174,7 @@ class SessionSubscription {
 export interface SessionStreamsOptions {
 	/** 非线程 session_status 归一后的回调（running/requires_action/failed/idle）：live 事件逐条触发，水合后按历史终态触发一次。 */
 	onStatus?: (sessionId: string, status: string) => void;
-	/** 模型结束时实时入账，主会话结束或执行中断流时异步核对。 */
+	/** 模型结束和会话运行段实时入账，主会话结束或执行中断流时异步核对。 */
 	onUsage?: (sessionId: string, event?: SessionEvent) => void;
 }
 
@@ -285,8 +286,13 @@ export class SessionStreams {
 			if (!change) return;
 			const { event } = change;
 			if (event.type === "model_request_end") this.options.onUsage?.(pump.sessionId, event);
-			else if (event.type === "session_status" && this.runtime.eventEnded(event))
-				this.options.onUsage?.(pump.sessionId);
+			else if (event.type === "session_status") {
+				// 等待审批时运行段也会结算，但此时整轮请求仍未结束。
+				const status = sessionStatusOf(event);
+				if ((status === "idle" || status === "terminated") && eventDataOf(event)?.turn_usage !== undefined)
+					this.options.onUsage?.(pump.sessionId, event);
+				if (this.runtime.eventEnded(event)) this.options.onUsage?.(pump.sessionId);
+			}
 		});
 		try {
 			for await (const event of this.gateway.streamEvents(pump.sessionId, {

@@ -187,10 +187,13 @@ export function createLegacyKitClient(options: LegacyKitClientOptions) {
 			transport
 				.request<{ data: PlazaView }>(`/api/kit/plaza${qs({ category: query.category, q: query.q })}`, { signal })
 				.then((r) => r.data),
-		/** 本地成员的 UTC 月度 Token 与执行时长限额；匿名和外部身份返回 null。days 指定 daily 逐日窗口（1..400，缺省 30）。 */
-		usageLimits: (query: { days?: number } = {}, signal?: AbortSignal) =>
+		/** 本地成员的日月限额。days 指定逐日窗口（1..400，缺省 30），session_id 用于一并核对共享模版额度。 */
+		usageLimits: (query: { days?: number; session_id?: string } = {}, signal?: AbortSignal) =>
 			transport
-				.request<{ data: MemberUsageLimitView | null }>(`/api/kit/usage-limits${qs({ days: query.days })}`, { signal })
+				.request<{ data: MemberUsageLimitView | null }>(
+					`/api/kit/usage-limits${qs({ days: query.days, session_id: query.session_id })}`,
+					{ signal },
+				)
 				.then((r) => r.data),
 		/** 我的月度用量（Credits）：余额/加油包/按 agent 分解/逐日窗口/待审批申请；days 指定 daily 窗口（1..400，缺省 30）。 */
 		quota: (query: { days?: number } = {}, signal?: AbortSignal) =>

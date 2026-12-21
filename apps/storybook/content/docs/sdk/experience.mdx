@@ -323,8 +323,11 @@ export function Experience({
 回调更新不会重新请求详情，当前请求完成时使用最新回调；切换目标会取消旧请求并忽略迟到结果。
 
 `directory.actions.request` 只读取计划，`confirm` 才执行；失败后的再次确认先获取新计划，用户需再次确认。
-使用 `ConfirmDialog`（AlertDialog 语义）展示计划，不能跳过确认。`useQuotaRecovery.recheck()`
-仅在所有启用指标由新响应确认可用时返回 true；网络错误、未知状态或 null 均不能解除发送禁用。
+使用 `ConfirmDialog`（AlertDialog 语义）展示计划，不能跳过确认。
+
+超限后调用 `useQuotaRecovery` 返回的 `recheck({ sessionId, scope })`，传当前会话 ID 和超限错误中的
+`scope`。仅当新响应中所有启用指标均为 `ok` 且共享模版未阻止发送时返回 true。若原错误的
+`scope` 为 `"template"`，必须收到 `template_available=true`。网络错误、未知状态或 null 均不能解禁。
 
 ## 身份与宿主
 

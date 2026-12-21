@@ -18,7 +18,19 @@ const props = withDefaults(
 );
 const { t } = useTranslation("usage");
 
-const remaining = computed(() => (props.metric.remaining === null ? null : Math.max(0, props.metric.remaining)));
+const provisional = computed(() => props.metric.provisional_seconds ?? 0);
+const unknownTime = computed(() => props.metric.incomplete && props.metric.used === 0);
+const remaining = computed(() =>
+	props.metric.remaining === null || unknownTime.value ? null : Math.max(0, props.metric.remaining),
+);
+const remainingText = computed(() => {
+	if (props.metric.limit === null) return t("unlimited");
+	if (remaining.value === null) return t("member.remainingPending");
+	const amount = numberText(remaining.value);
+	return props.metric.incomplete || provisional.value > 0
+		? t("member.remainingEstimate", { amount })
+		: `${amount} ${props.unit}`;
+});
 const status = computed(
 	() =>
 		({
@@ -37,7 +49,7 @@ const statusClass = computed(
 );
 
 function numberText(value: number) {
-	return props.unit === "Token" ? formatTokenCount(value) : value.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+	return props.unit === "Token" ? formatTokenCount(value) : value.toLocaleString("zh-CN", { maximumFractionDigits: 3 });
 }
 
 function tokenTitle(value: number | null) {
@@ -65,7 +77,13 @@ function tokenTitle(value: number | null) {
 					:title="tokenTitle(metric.used)"
 					class="text-[length:var(--kit-text-display)] font-semibold leading-snug tabular-nums"
 				>
-					{{ metric.used === null ? t("member.pendingFetch") : `${numberText(metric.used)} ${unit}` }}
+					{{
+						unknownTime
+							? t("member.unknownTime")
+							: metric.used === null
+								? t("member.pendingFetch")
+								: `${numberText(metric.used)} ${unit}`
+					}}
 				</dd>
 			</div>
 			<div class="flex flex-wrap justify-between gap-2">
@@ -79,17 +97,17 @@ function tokenTitle(value: number | null) {
 			<div class="flex flex-wrap justify-between gap-2">
 				<dt class="text-[var(--kit-fg-muted)]">{{ t("member.remaining") }}</dt>
 				<dd :title="tokenTitle(remaining)" class="font-medium tabular-nums">
-					{{
-						metric.limit === null
-							? t("unlimited")
-							: remaining === null
-								? t("member.remainingPending")
-								: `${numberText(remaining)} ${unit}`
-					}}
+					{{ remainingText }}
 				</dd>
 			</div>
 		</dl>
-		<MeterBar v-if="metric.used !== null" :value="metric.used" :max="metric.limit ?? 0" :unlimited="metric.limit === null" />
+		<MeterBar v-if="!unknownTime && metric.used !== null" :value="metric.used" :max="metric.limit ?? 0" :unlimited="metric.limit === null" />
+		<p v-if="provisional > 0" class="text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">
+			{{ t("member.provisionalTime", { amount: numberText(provisional) }) }}
+		</p>
+		<p v-if="metric.incomplete" class="text-[length:var(--kit-text-caption)] text-[var(--kit-warning-fg)]">
+			{{ t("member.incompleteTime") }}
+		</p>
 		<p v-if="hint" class="text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">{{ hint }}</p>
 	</section>
 </template>

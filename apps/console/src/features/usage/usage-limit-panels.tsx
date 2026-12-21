@@ -114,6 +114,25 @@ function dayFallbackText(dayLimit: number | null, monthLimit: number | null, uni
 	return monthLimit === null ? t("unlimited") : t("balance.followMonth", { amount: formatLimit(monthLimit, unit, t) });
 }
 
+function hasUnknownDuration(metric: UsageLimitMetricState) {
+	return metric.incomplete && metric.used === 0;
+}
+
+function DurationNotes({ metric }: { metric: UsageLimitMetricState }) {
+	const { t } = useTranslation("usage");
+	const provisional = metric.provisional_seconds ?? 0;
+	return (
+		<>
+			{provisional > 0 && (
+				<p className={styles.metaText}>
+					{t("balance.provisionalTime", { amount: formatLimit(provisional, t("unitSeconds"), t) })}
+				</p>
+			)}
+			{metric.incomplete && <p className={styles.statusUnavailable}>{t("balance.incompleteTime")}</p>}
+		</>
+	);
+}
+
 function MetricBalance({
 	title,
 	metric,
@@ -134,27 +153,35 @@ function MetricBalance({
 		exceeded: t("balance.status.exceeded"),
 		unavailable: t("balance.status.unavailable"),
 	};
+	const unknownTime = hasUnknownDuration(metric);
+	const remaining = () => {
+		if (remainingText) return remainingText;
+		if (metric.limit === null) return t("unlimited");
+		if (unknownTime || metric.remaining === null) return t("balance.pendingConfirm");
+		if (!metric.incomplete && !metric.provisional_seconds) return formatLimit(metric.remaining, unit, t);
+		return t("balance.remainingEstimate", { amount: formatLimit(Math.max(0, metric.remaining), unit, t) });
+	};
 	return (
 		<div className={styles.balanceCard}>
 			<h4 className={styles.balanceTitle}>{title}</h4>
 			<dl className={styles.balanceGrid}>
 				<dt className={styles.balanceLabel}>{t("balance.used")}</dt>
-				<dd>{metric.used === null ? t("balance.pendingConfirm") : formatLimit(metric.used, unit, t)}</dd>
+				<dd>
+					{unknownTime
+						? t("balance.unknownTime")
+						: metric.used === null
+							? t("balance.pendingConfirm")
+							: formatLimit(metric.used, unit, t)}
+				</dd>
 				<dt className={styles.balanceLabel}>{t("balance.limit")}</dt>
 				<dd>{limitText ?? (metric.limit === null ? t("unlimited") : formatLimit(metric.limit, unit, t))}</dd>
 				<dt className={styles.balanceLabel}>{t("balance.remaining")}</dt>
-				<dd>
-					{remainingText ??
-						(metric.limit === null
-							? t("unlimited")
-							: metric.remaining === null
-								? t("balance.pendingConfirm")
-								: formatLimit(metric.remaining, unit, t))}
-				</dd>
+				<dd>{remaining()}</dd>
 			</dl>
 			<p role="status" className={`${styles.statusNote} ${statusClass[metric.status]}`}>
 				{statusLabels[metric.status]}
 			</p>
+			<DurationNotes metric={metric} />
 		</div>
 	);
 }
@@ -245,9 +272,10 @@ function LimitMetricRow({
 	limitText?: string;
 }) {
 	const { t } = useTranslation("usage");
-	const usedText = metric.used === null ? t("balance.pendingConfirm") : metric.used.toLocaleString("zh-CN");
+	const used = hasUnknownDuration(metric) ? null : metric.used;
+	const usedText = used === null ? t("balance.pendingConfirm") : used.toLocaleString("zh-CN");
 	const capText = limitText ?? (metric.limit === null ? t("unlimited") : metric.limit.toLocaleString("zh-CN"));
-	const ratio = metric.used !== null && metric.limit !== null && metric.limit > 0 ? metric.used / metric.limit : null;
+	const ratio = used !== null && metric.limit !== null && metric.limit > 0 ? used / metric.limit : null;
 	const percent = ratio === null ? null : Math.min(100, Math.round(ratio * 1000) / 10);
 	const strokeColor =
 		ratio !== null && ratio >= 1
@@ -275,7 +303,7 @@ function LimitMetricRow({
 			)}
 			<div className={styles.limitFig}>
 				{t("balance.used")} <b>{usedText}</b>
-				{unit === t("unitSeconds") ? ` ${t("unitSeconds")}` : ""} / {capText}
+				{used !== null && unit === t("unitSeconds") ? ` ${t("unitSeconds")}` : ""} / {capText}
 			</div>
 		</div>
 	);
@@ -376,6 +404,7 @@ function LimitOverview({ current, period }: { current: MemberUsageLimitView; per
 					)}
 				/>
 			</div>
+			<DurationNotes metric={active.seconds} />
 			<p className={styles.limitMeta}>
 				{t("limits.rowMeta", {
 					key: active.key,

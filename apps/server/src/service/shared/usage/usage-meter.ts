@@ -6,6 +6,7 @@ import type { ProviderGateway } from "../../../gateway/types.ts";
 import type { StoreDatabase } from "../../../store/database.ts";
 import { beijingDay, type UsageCalendar } from "../../../utils/usage-calendar.ts";
 import type { UsageAccountingService, UsageLimitSession, UsageObservation } from "./usage-accounting.ts";
+import { UsageDurationService } from "./usage-duration.ts";
 import { type UsageCharge, UsageEventsService } from "./usage-events.ts";
 
 const overlapMs = 5 * 60 * 1000;
@@ -117,6 +118,7 @@ function progressFields(
 /** 新口径唯一的 Token 写入路径。网络补采在事务外，同一成员的提交由上层串行化。 */
 export class UsageMeterService {
 	private readonly events: UsageEventsService;
+	private readonly duration: UsageDurationService;
 	constructor(
 		private readonly db: StoreDatabase,
 		private readonly accounting: UsageAccountingService,
@@ -124,6 +126,7 @@ export class UsageMeterService {
 		timeoutMs: number,
 	) {
 		this.events = new UsageEventsService(gateway, timeoutMs);
+		this.duration = new UsageDurationService(db, accounting, gateway, timeoutMs);
 	}
 
 	private async unseen(charges: UsageCharge[]) {
@@ -186,7 +189,15 @@ export class UsageMeterService {
 		);
 	}
 
+	/** 时长流和详情失败后的历史补采均不推进 Token 游标。 */
+	async durationOnly(row: UsageLimitSession, calendar: UsageCalendar, event?: SessionEvent) {
+		if (!row.duration_from) return;
+		const changes = await this.duration.prepare(row, calendar, { force: true, event });
+		await this.db.transaction(() => this.duration.persist(row, changes));
+	}
+
 	async live(row: UsageLimitSession, event: SessionEvent, calendar: UsageCalendar) {
+		if (event.type === "session_status") return this.durationOnly(row, calendar, event);
 		if (!calendar.active || !row.admission_month) return;
 		const charge = this.events.parse(row.session_id, event);
 		if (charge.occurredAt < (row.events_from ?? calendar.cutover)) return;
@@ -273,6 +284,42 @@ export class UsageMeterService {
 		}
 	}
 
+	private projection(
+		row: UsageLimitSession,
+		calendar: UsageCalendar,
+		day: string,
+		legacySeconds: number,
+		available: Projection["available"],
+		charges: UsageCharge[],
+		days?: Map<string, number>,
+	): Projection {
+		const month = day.slice(0, 7);
+		const result = {
+			available,
+			tokenDelta: 0,
+			secondsDelta: row.admission_month === month ? legacySeconds : 0,
+			dayTokens: 0,
+			daySeconds: row.admission_day === day ? legacySeconds : 0,
+		};
+		for (const item of charges) {
+			if (item.day.startsWith(calendar.month)) result.tokenDelta += item.input + item.output;
+			if (item.day === calendar.day) result.dayTokens += item.input + item.output;
+		}
+		if (days) {
+			let monthMs = 0;
+			for (const [key, amount] of days) if (key.startsWith(month)) monthMs += amount;
+			result.secondsDelta = monthMs / 1000;
+			result.daySeconds = (days.get(day) ?? 0) / 1000;
+		}
+		return result;
+	}
+
+	/** 共享模版中其他成员的详情暂不可用时，仍独立试算时长事件，不能代写对方账本。 */
+	async previewDuration(row: UsageLimitSession, calendar: UsageCalendar, day = calendar.day) {
+		const duration = await this.duration.prepare(row, calendar, { force: true });
+		return this.projection(row, calendar, day, 0, { tokens: false, active_seconds: false }, [], duration?.days);
+	}
+
 	/** 模版准入可只读预览同一组未入账事件，无需在条目锁内取得其他成员锁。 */
 	async observe(
 		row: UsageLimitSession,
@@ -285,6 +332,7 @@ export class UsageMeterService {
 			deleted?: boolean;
 			useLastKnown?: boolean;
 			running?: boolean;
+			waiting?: boolean;
 			durationDay?: string;
 		} = {},
 	): Promise<Projection> {
@@ -296,23 +344,29 @@ export class UsageMeterService {
 		const bootstrap = predicted.input === null && predicted.output === null && window.verifiedTotal;
 		const consistent = initial || bootstrap || matches(values, predicted);
 		const known = !window.failed && !!consistent && snapshot.available.tokens;
-		const seconds = row.admission_day && row.admission_day >= calendar.cutoverDay ? snapshot.secondsDelta : 0;
-		const durationDay = options.durationDay ?? calendar.day;
-		const projection = {
-			available: { tokens: known, active_seconds: snapshot.available.active_seconds },
-			tokenDelta: 0,
-			secondsDelta: row.admission_month === durationDay.slice(0, 7) ? seconds : 0,
-			dayTokens: 0,
-			daySeconds: row.admission_day === durationDay ? seconds : 0,
-		};
-		for (const item of window.charges) {
-			if (item.day.startsWith(calendar.month)) projection.tokenDelta += item.input + item.output;
-			if (item.day === calendar.day) projection.dayTokens += item.input + item.output;
-		}
+		const seconds =
+			!row.duration_from && row.admission_day && row.admission_day >= calendar.cutoverDay ? snapshot.secondsDelta : 0;
+		const duration = await this.duration.prepare(row, calendar, {
+			seconds: snapshot.available.active_seconds ? values.active_seconds : undefined,
+			running: options.running,
+			waiting: options.waiting,
+			deleted: options.deleted,
+			force: options.force || !!options.reviewDay,
+		});
+		const projection = this.projection(
+			row,
+			calendar,
+			options.durationDay ?? calendar.day,
+			seconds,
+			{ tokens: known, active_seconds: snapshot.available.active_seconds },
+			window.charges,
+			duration?.days,
+		);
 		if (options.preview) return projection;
 		await this.db.transaction(async () => {
 			const reviewDay = options.running ? undefined : options.reviewDay;
 			const totals = await this.persist(row, window.charges, seconds, calendar);
+			await this.duration.persist(row, duration);
 			const changed = countersChanged(row, values);
 			const baseline =
 				(initial || bootstrap) && known
