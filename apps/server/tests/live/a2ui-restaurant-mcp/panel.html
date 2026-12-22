@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>A2UI 找餐厅</title>
+	<style>
+		:root { color-scheme: light; }
+		:root[data-theme="dark"] { color-scheme: dark; }
+		body { margin: 0; font: 15px/1.45 system-ui, sans-serif; color: CanvasText; background: Canvas; }
+		main { max-width: 56rem; margin: auto; padding: clamp(14px, 4vw, 28px); }
+		#restaurant-status { margin: 0 0 0.75rem; }
+		#restaurant-status:empty { display: none; }
+	</style>
+</head>
+<body>
+	<main aria-label="A2UI 找餐厅">
+		<p id="restaurant-status" role="status">正在打开找餐厅面板…</p>
+		<div id="restaurant-surface"></div>
+	</main>
+	<!-- SCRIPT -->
+</body>
+</html>

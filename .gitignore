@@ -41,3 +41,8 @@ scripts/kit/file-icons/*.png
 playwright-report/
 test-results/
 .data-e2e/
+
+# agents
+agents.state.json
+.openagentpack/versions/
+.env

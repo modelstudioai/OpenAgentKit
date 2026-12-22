@@ -110,6 +110,10 @@ KIT_LIVE=1 KIT_ENV=production pnpm --filter @openagentpack/kit-server exec tsx t
 Kit 绑定该启动工具并仅向面板开放 `sales_refine`。按月份默认显示折线图，可切换至条形图，分类对比显示条形图。
 验收覆盖自然语言直接返回图表、图表切换、面板筛选后重新聚合、空结果和刷新恢复。
 
+[A2UI 找餐厅](../apps/server/tests/live/a2ui-restaurant-mcp/README.md) 通过 `find_restaurants` 打开面板，
+Kit 仅向面板开放 `restaurant_ui_action`。在员工端验收筛选、选餐厅、填写订位信息和确认回读。
+餐厅与预订使用 Mock，远程验收检查 MA 调用、面板资源读取及 Kit 回调链路。
+
 ## 文档与生成物
 
 - `pnpm check:docs` 校验文档中的 `pnpm <script>` 存在、每个包有 `AGENTS.md`、

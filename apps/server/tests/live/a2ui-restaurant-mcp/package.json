@@ -1,0 +1,21 @@
+{
+	"name": "openagentkit-a2ui-restaurant-demo",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"build": "node build.mjs",
+		"start": "node server.mjs"
+	},
+	"dependencies": {
+		"@a2ui/lit": "0.17.1",
+		"@a2ui/markdown-it": "0.2.6",
+		"@a2ui/web_core": "0.18.0",
+		"@modelcontextprotocol/ext-apps": "1.7.5",
+		"@modelcontextprotocol/sdk": "1.32.2",
+		"lit": "3.3.3",
+		"zod": "4.3.6"
+	},
+	"devDependencies": {
+		"esbuild": "0.25.12"
+	}
+}
