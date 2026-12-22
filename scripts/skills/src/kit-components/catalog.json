@@ -14,6 +14,16 @@
 		"example": "examples/general.tsx"
 	},
 	{
+		"name": "DeployPromoCard",
+		"export": "DeployPromoCard",
+		"description": "展示可关闭的部署推广条，插画、文案和主按钮行为由调用方提供。",
+		"doc": "packages/chat-ui/src/components/deploy-promo/index.tsx",
+		"example": "examples/general.tsx",
+		"notes": [
+			"省略 onGithub 时隐藏 GitHub 按钮。通过 dismissedKey 隔离不同场景的关闭状态。"
+		]
+	},
+	{
 		"name": "Actions",
 		"export": "Actions",
 		"description": "组合回复操作、嵌套菜单、复制和受控反馈。",

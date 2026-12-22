@@ -178,6 +178,8 @@ describe("工具审批协议与归属", () => {
 
 	it("未知工具审批合同只读，不能通过 API 绕过确认", async () => {
 		const { services, list, decide } = await setup();
+		// 从未知合同重新水合，避免与上一条 SSE 已收到的已知合同快照冲突。
+		await services.sessions.closeStreams();
 		const original = services.gateway.listEvents.bind(services.gateway);
 		services.gateway.listEvents = async (id, options) => {
 			const page = await original(id, options);

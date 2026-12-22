@@ -62,6 +62,7 @@ async function fixture(prepareDatabase?: (directory: string) => Promise<void>) {
 		app = await createApp(
 			loadConfig({
 				KIT_GATEWAY: "mock",
+				KIT_MONGODB_URL: "off",
 				KIT_SESSION_COOKIE_NAME: "oidc_session",
 				KIT_AGENT_ACCESS_MODE: "prepare",
 				KIT_DATA_DIR: dir,

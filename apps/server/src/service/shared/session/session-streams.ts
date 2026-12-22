@@ -213,6 +213,10 @@ export class SessionStreams {
 		if (pump) this.project(pump);
 	}
 
+	hasPendingTurn(sessionId: string) {
+		return this.turns.has(sessionId);
+	}
+
 	/** 当前 Session 是否有活跃订阅者；无订阅时索引 running 可能已落后于 Provider 终态。 */
 	hasSubscribers(sessionId: string) {
 		return (this.pumps.get(sessionId)?.references ?? 0) > 0;
@@ -222,6 +226,12 @@ export class SessionStreams {
 	isTracking(sessionId: string) {
 		const pump = this.pumps.get(sessionId);
 		return !!pump && !pump.error && (pump.hydrated || !!this.buffers.get(sessionId)?.latestStatus);
+	}
+
+	/** 重连的实时流可能只有历史末尾几帧。查询复用已有连接的水合过程，不为轮询新建连接。 */
+	readWithExistingStream<T>(sessionId: string, query: () => Promise<T>): Promise<T> {
+		const pump = this.pumps.get(sessionId);
+		return pump && !pump.hydrated ? this.use(sessionId, query) : query();
 	}
 
 	async use<T>(sessionId: string, action: () => Promise<T>): Promise<T> {
@@ -265,7 +275,7 @@ export class SessionStreams {
 			}
 		} finally {
 			subscription?.close();
-			lease.release();
+			lease.release(options.signal?.reason);
 		}
 	}
 
@@ -439,10 +449,17 @@ export class SessionStreams {
 		let released = false;
 		return {
 			pump,
-			release: () => {
+			release: (reason?: unknown) => {
 				if (released) return;
 				released = true;
-				if (--pump.references === 0) this.releaseWhenIdle(pump);
+				if (--pump.references > 0) return;
+				// 最后一个订阅者的权限已撤销时立即断开，不能按普通离页保留待审批或本地调用的上游订阅。
+				if (reason instanceof KitError && (reason.code === "unauthorized" || reason.code === "forbidden")) {
+					this.turns.delete(sessionId);
+					this.stop(pump);
+					return;
+				}
+				this.releaseWhenIdle(pump);
 			},
 		};
 	}

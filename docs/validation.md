@@ -3,6 +3,22 @@
 本文说明仓库的测试分层、常用命令和真实 Cloud 验证规则。具体功能的验收用例随测试代码维护；
 逐次验证证据放在 PR 描述或 CI artifact 中，不提交到仓库。
 
+## 本机工具
+
+运行 `pnpm --filter @openagentkit/local-tools test`、SDK 会话和服务端相关测试。用 `pnpm e2e`、`pnpm e2e:vue` 核验 CLI 连接、首发绑定、拒绝无写入、允许写入、全自动和断连。用 `pnpm build:desktop` 与桌面单测核验 IPC。打包后在仓库外安装 tgz，再从安装目录执行 `kit-local-tools --help` 和本机连接测试。
+
+发布链路应验证 YAML 资源批次的 Plan、取消和显式确认。未确认不发创建请求。
+在 SDK 执行创建 Agent 时，核对原有工具、指令及其他配置保持不变，`kit_local_catalog` 和 `kit_local_call` 各追加一次。
+引用已有 Agent、使用历史版本和打开旧会话时，不为其补录或修改配置。验证只有入口、未连接或未启用时不执行本机操作。
+
+真实验证沿用下文 Cloud 规则。通过 Kit 正常发布一个带唯一前缀的临时 Agent，无需手工声明两个 Function。
+回读新 Agent 的工具配置，用发布版本分别在浏览器和桌面创建新会话，按[本地工具说明](local-tools.md)授权。
+使用测试目录和无敏感数据的 MCP、Skill，核对 README 启动命令、搜索 TODO 后写入文件、失败测试分析、
+MCP 标记及 Skill 引用与脚本标记。逐项核对本机副作用、确认次数、原调用与回填一一对应、最终回答和终态。
+单独验证会话级动态注册时保留原快照，平台拒绝时检查原配置。清理临时会话并归档临时 Agent。
+
+在专用工作空间显式开启 `KIT_LIVE=1 pnpm --filter @openagentpack/kit-server exec tsx tests/live/local-tools.ts` 可验证 Kit 发布时自动注册、远端版本回读、函数调用、员工权限、待办筛选、原线程回填及终态。此用例使用合成工具结果，真实宿主执行仍需按上文分别验收。
+
 ## 分层与职责
 
 | 层 | 命令 | 覆盖 |

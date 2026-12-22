@@ -1,5 +1,7 @@
 # ADR-0022：仓库命令归入 scripts，不再维护独立 CLI 包
 
+> 2026-12-22 更新：[ADR-0039](./0039-session-local-tools.md) 增加供员工独立安装的本机工具执行器。项目创建、组件复制等仓库命令归属不变。
+
 > `pnpm mobile:pack` 已由 [ADR-0024](./0024-desktop-app-and-remove-mobile-ci-templates.md) 删除；
 > 桌面打包链路也已于 2026-11-13 移除；`templates/` 与 `pnpm kit:create` 已于 2026-11-16 移除。
 > 当前保留 `pnpm kit:add` 与 `pnpm catalog:list`；仓库脚本的归属决策仍然有效。

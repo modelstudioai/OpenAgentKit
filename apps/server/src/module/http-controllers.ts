@@ -38,6 +38,7 @@ import { AdminVaultsController } from "../controller/admin/admin-vaults.ts";
 import { AdminWebhookController } from "../controller/admin/admin-webhook.ts";
 import { MetaController } from "../controller/meta.ts";
 import { KitWebhooksController } from "../controller/staff/kit-webhooks.ts";
+import { LocalToolsController } from "../controller/staff/local-tools.ts";
 import { MemberAuthController } from "../controller/staff/member-auth.ts";
 import { SessionDirectoryController } from "../controller/staff/session-directory.ts";
 import { SessionThreadsController } from "../controller/staff/session-threads.ts";
@@ -52,6 +53,7 @@ const staffControllers = [
 	MemberAuthController,
 	SessionDirectoryController,
 	SessionThreadsController,
+	LocalToolsController,
 	ToolApprovalsController,
 	StaffSessionsController,
 	StaffFilesController,

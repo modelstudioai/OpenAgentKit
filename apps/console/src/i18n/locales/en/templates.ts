@@ -442,6 +442,8 @@ export default {
 			title: "Resources to publish ({{count}}):",
 			row: "• {{type}}: {{name}}\n  {{action}} · {{resource}}",
 			summary: "\n  {{summary}}",
+			agentLocalTools:
+				"{{reason}} · Kit automatically registers kit_local_catalog and kit_local_call. Users must still authorize local tools for each session.",
 			fallbackType: "Resource",
 		},
 	},
@@ -737,6 +739,8 @@ export default {
 			alwaysAllow: "Always allow",
 			askEveryTime: "Ask every time",
 			hint: "Tools without their own setting follow the default approval policy.",
+			localToolsHint:
+				"Kit adds local tool support when you publish a new agent. Users must connect and authorize their tools in each conversation.",
 			caption: "Built-in tool permission configuration",
 			colName: "Tool name",
 			colEnabled: "Enabled",

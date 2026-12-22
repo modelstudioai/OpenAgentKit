@@ -1,4 +1,8 @@
-import { ProjectAgentMultiagentSchema, RemoteAgentVersionDetailSchema } from "@openagentkit/sdk/protocol";
+import {
+	kitLocalFunctions,
+	ProjectAgentMultiagentSchema,
+	RemoteAgentVersionDetailSchema,
+} from "@openagentkit/sdk/protocol";
 import { setDefaultFetch } from "@openagentpack/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSdkGateway } from "../src/module/gateways.ts";
@@ -84,6 +88,22 @@ describe("远端 Agent 列表的 SDK HTTP 契约", () => {
 });
 
 describe("远端 Agent 历史版本的 SDK HTTP 契约", () => {
+	it("仅为完整的受管入口重建公开参数，普通工具与同名异构工具的 arguments 仍脱敏", async () => {
+		const tools = kitLocalFunctions();
+		setDefaultFetch(async () => Response.json({ id: "agent-1", version: 1, tools }));
+		const detail = await gateway().getRemoteAgentVersionDetail("agent-1", 1);
+		expect(detail?.configuration.tools).toEqual(tools);
+		expect(detail?.redacted_fields).toBeUndefined();
+		tools.push({ ...tools[1]!, name: "third_party", parameters: { arguments: "must-not-leak" } });
+		const other = await gateway().getRemoteAgentVersionDetail("agent-1", 1);
+		expect(other?.redacted_fields).toContain("tools");
+		expect(JSON.stringify(other)).not.toContain("must-not-leak");
+		tools.pop();
+		tools[1]!.parameters = { arguments: "must-not-leak" };
+		const incompatible = await gateway().getRemoteAgentVersionDetail("agent-1", 1);
+		expect(incompatible?.redacted_fields).toContain("tools");
+		expect(JSON.stringify(incompatible)).not.toContain("must-not-leak");
+	});
 	it("Self 的空身份与版本占位按未设置导入，不标记为有损配置", async () => {
 		setDefaultFetch(async () =>
 			Response.json({

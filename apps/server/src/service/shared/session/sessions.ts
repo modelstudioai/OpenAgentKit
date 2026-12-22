@@ -5,6 +5,8 @@ import {
 	composeSkillDirective,
 	deriveApprovalState,
 	KitError,
+	type LocalToolDefinition,
+	type LocalToolOutput,
 	type SessionSummary,
 	type SseFrame,
 	stableEventId,
@@ -20,6 +22,7 @@ import { KIT_CONFIG, KIT_EVENT_BUFFERS, KIT_METRICS, KIT_PROVIDER_GATEWAY } from
 import type { Metrics } from "../../../utils/metrics.ts";
 import { MemberUsageService } from "../member-usage.ts";
 import { type RecordSendTurn, UsageLimitService } from "../usage/usage-limits.ts";
+import { LocalToolService } from "./local-tools.ts";
 import { SessionDeletionService } from "./session-deletion.ts";
 import { SessionHistoryService } from "./session-history.ts";
 import type { SessionDirectoryQuery } from "./session-index.ts";
@@ -64,6 +67,7 @@ export class SessionService {
 	private readonly streams;
 	private readonly deleteSession;
 	private readonly approvals;
+	private readonly local;
 	private activeStreams;
 	private readonly pendingOps: Set<Promise<void>>;
 	private readonly fileScanTimeoutMs;
@@ -150,6 +154,7 @@ export class SessionService {
 			},
 		});
 		this.approvals = new ToolApprovalService(gateway, history, buffers, usageLimits.runApproval.bind(usageLimits));
+		this.local = new LocalToolService(gateway, history, buffers, usageLimits, this.streams);
 		this.deleteSession = new SessionDeletionService({
 			gateway,
 			history,
@@ -333,6 +338,27 @@ export class SessionService {
 		options: { pageToken?: string; limit?: number; signal?: AbortSignal } = {},
 	) {
 		return this.gateway.listThreadEvents(sessionId, threadId, options);
+	}
+
+	localTools(sessionId: string) {
+		return this.mutations.run(sessionId, () => this.local.list(sessionId));
+	}
+
+	updateLocalTools(sessionId: string, tools: LocalToolDefinition[], authorize: () => Promise<void>) {
+		return this.mutations.configure(sessionId, () =>
+			this.streams.use(sessionId, async () => {
+				const latest = this.buffers.get(sessionId)?.latestStatus;
+				if (this.streams.hasPendingTurn(sessionId) || (latest && !this.runtime.eventEnded(latest)))
+					throw new KitError("conflict", "请在会话空闲后再变更本地工具");
+				return this.local.update(sessionId, tools, authorize);
+			}),
+		);
+	}
+
+	submitLocalToolOutput(sessionId: string, output: LocalToolOutput, authorize: () => Promise<void>) {
+		return this.mutations.run(sessionId, () =>
+			this.streams.use(sessionId, () => this.local.submit(sessionId, output, authorize)),
+		);
 	}
 
 	toolApprovals(sessionId: string) {

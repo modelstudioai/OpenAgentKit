@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import {
 	KitError,
+	type LocalToolOutput,
 	type MemberUsageLimitView,
 	type SessionDetail,
 	SessionStatsSchema,
@@ -305,6 +306,35 @@ export class UsageLimitService {
 			`message:${input.clientMessageId ?? randomUUID()}`,
 			createHash("sha256").update(input.text).digest("hex"),
 			{ recordTurn, send, authorize },
+		);
+	}
+
+	private functionKey(input: Pick<LocalToolOutput, "call_id" | "session_thread_id" | "request_event_id">) {
+		const identity = [input.session_thread_id, input.request_event_id, input.call_id];
+		return `function:${createHash("sha256").update(JSON.stringify(identity)).digest("hex")}`;
+	}
+
+	async functionSubmission(
+		sessionId: string,
+		call: Pick<LocalToolOutput, "call_id" | "session_thread_id" | "request_event_id">,
+	) {
+		return (await this.accounting.request(sessionId, this.functionKey(call)))?.status;
+	}
+
+	/** Function 结果会恢复同一轮。账本只保存身份摘要和值摘要，不持久化工具输出。 */
+	runFunctionOutput(
+		sessionId: string,
+		output: LocalToolOutput,
+		send: () => Promise<Accepted>,
+		authorize: () => Promise<void>,
+	) {
+		return this.execute(
+			sessionId,
+			this.functionKey(output),
+			createHash("sha256")
+				.update(JSON.stringify([output.is_error, output.output]))
+				.digest("hex"),
+			{ send, authorize, continuation: true },
 		);
 	}
 
