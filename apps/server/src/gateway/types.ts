@@ -34,6 +34,7 @@ import type {
 	UsageTrendRequest,
 	UsageTrendResponse,
 } from "@openagentpack/sdk";
+import type { ListedSessionMessage } from "./session-messages.ts";
 
 export interface GatewaySessionInfo {
 	session_id: string;
@@ -195,6 +196,13 @@ export interface ProviderGateway {
 			createdAtLt?: string;
 		},
 	): Promise<{ events: SessionEvent[]; next_page_token: string | null }>;
+	/** 列出事件的原始消息页。不经过快照转换，供终态副本写入。 */
+	listMessagePage(
+		sessionId: string,
+		options?: { pageToken?: string; limit?: number },
+	): Promise<{ messages: ListedSessionMessage[]; next_page_token: string | null }>;
+	/** 云上当前最后一条。历史打开只拿它的编号和是否定稿，不拉整段列表。 */
+	listMessageTail(sessionId: string, options?: { signal?: AbortSignal }): Promise<ListedSessionMessage | null>;
 	listThreads(
 		sessionId: string,
 		options?: { pageToken?: string; limit?: number; signal?: AbortSignal },

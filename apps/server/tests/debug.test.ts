@@ -31,6 +31,7 @@ async function setup() {
 		FIXTURE_MACHINE: "debug-admin",
 		FIXTURE_MACHINES: "other-admin:admin,retired:auditor",
 		KIT_RATE_LIMIT_RPS: "0",
+		KIT_MONGODB_URL: "off",
 	});
 	const db = await openDatabase(dataDir);
 	cleanup.push(() => db.close());
@@ -307,5 +308,51 @@ describe("管理员调试合同", () => {
 		expect((await app.request(path, { headers })).status).toBe(404);
 		expect((await app.request(`/api/admin/debug/sessions/${two.session_id}`, { headers })).status).toBe(200);
 		expect(await services.audit.list()).toEqual([]);
+	});
+
+	it("远端删除成功但封印失败时，再次确认不再 DELETE，只补本地清理", async () => {
+		const { app, create, services } = await setup();
+		const session = await create();
+		const path = `/api/admin/debug/sessions/${session.session_id}`;
+		const planDelete = async () =>
+			(
+				(await (
+					await app.request(`${path}/plan`, { method: "POST", headers, body: JSON.stringify({ action: "delete" }) })
+				).json()) as { data: PlanResponse }
+			).data;
+		let seals = 0;
+		const original = services.sessionMessageSync.messages.deleteSession.bind(services.sessionMessageSync.messages);
+		vi.spyOn(services.sessionMessageSync.messages, "deleteSession").mockImplementation(async (sessionId: string) => {
+			seals += 1;
+			if (seals === 1) throw new Error("seal failed");
+			await original(sessionId);
+		});
+		const remove = vi.spyOn(services.gateway, "deleteSession");
+		const first = await planDelete();
+		expect(
+			(
+				await app.request(path, {
+					method: "DELETE",
+					headers,
+					body: JSON.stringify({ plan_id: first.plan_id, confirm_token: first.confirm_token }),
+				})
+			).status,
+		).toBeGreaterThanOrEqual(400);
+		expect(remove).toHaveBeenCalledTimes(1);
+		expect((await app.request(path, { headers })).status).toBe(200);
+		const second = await planDelete();
+		expect(
+			(
+				await app.request(path, {
+					method: "DELETE",
+					headers,
+					body: JSON.stringify({ plan_id: second.plan_id, confirm_token: second.confirm_token }),
+				})
+			).status,
+		).toBe(200);
+		expect(remove).toHaveBeenCalledTimes(1);
+		expect(seals).toBe(2);
+		expect(await services.gateway.getSession(session.session_id)).toBeNull();
+		expect((await app.request(path, { headers })).status).toBe(404);
 	});
 });

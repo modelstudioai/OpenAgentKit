@@ -69,6 +69,7 @@ export default {
 		hint: "Pick one prompt below, or type your own question",
 	},
 	aside: {
+		loading: "Loading resources…",
 		agentInfo: "Agent info",
 		artifacts: "Artifacts",
 		artifactsEmpty: "Files and charts generated after you send a message will appear here",

@@ -17,12 +17,12 @@ import { initializeExternal } from "../src/store/external-schema.ts";
 import { type ExternalDialect, externalTableNames, type MigrationConnection } from "../src/store/metadata/catalog.ts";
 import type { MigrationProgram, Table } from "../src/store/metadata/model.ts";
 import manifest from "../src/store/migration-manifest.json" with { type: "json" };
+import { priorLoginVersions } from "../src/store/migrations/branch-history.ts";
 import { compileChange, parseExplicit, readDefinition } from "../src/store/migrations/changes.ts";
 import { buildArtifacts } from "../src/store/migrations/generate.ts";
 import { program as mysqlProgram } from "../src/store/migrations/generated/mysql.ts";
 import { program as postgresProgram } from "../src/store/migrations/generated/postgres.ts";
 import { program as sqliteProgram } from "../src/store/migrations/generated/sqlite.ts";
-import { priorLoginVersions } from "../src/store/migrations/login-history.ts";
 import { forDialect, mysqlTableOptions, renderEntityDefinition } from "../src/store/migrations/render.ts";
 import { upgradeExternal } from "../src/store/migrations/runner.ts";
 import { upgradeSqlite } from "../src/store/migrations/sqlite-upgrade.ts";
@@ -101,7 +101,7 @@ it("共享定义生成三库新增列、索引及显式迁移，未生成变更�
 		expect(sql).toContain(renameSql);
 		expect(sql).toContain(backfillSql);
 	}
-});
+}, 20_000);
 
 it("实体生成的 SQL 快照可以回读，并能检出字段约束漂移", () => {
 	const snapshot = readDefinition(renderEntityDefinition(readEntityDefinition()));

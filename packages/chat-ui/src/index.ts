@@ -188,6 +188,7 @@ export { useNotifications } from "./components/notification/use-notifications.ts
 export { PillButton } from "./components/pill-button/index.tsx";
 export { ActivityHeatmap, CategoryTabs, MeterBar, PlazaCard, type PlazaTabId } from "./components/plaza/index.ts";
 export { type PlazaCardStrings, plazaCardStrings } from "./components/plaza-card/strings.ts";
+export { DeployPromoCard, type DeployPromoCardProps } from "./components/deploy-promo/index.tsx";
 export { type ExecutionGroupStrings, executionGroupStrings } from "./components/process/execution-group/strings.ts";
 export { ReasoningBlock } from "./components/process/reasoning-block/index.tsx";
 export { type ReasoningBlockStrings, reasoningBlockStrings } from "./components/process/reasoning-block/strings.ts";

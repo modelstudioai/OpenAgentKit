@@ -220,11 +220,15 @@
     "steps": true
   },
   {
-    "id": "050_usage_event_accounting",
+    "id": "050_session_message_replicas",
     "source": "version"
   },
   {
-    "id": "051_usage_duration_segments",
+    "id": "051_usage_event_accounting",
+    "source": "version"
+  },
+  {
+    "id": "052_usage_duration_segments",
     "source": "version"
   }
 ]

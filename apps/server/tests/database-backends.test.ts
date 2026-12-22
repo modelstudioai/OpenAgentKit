@@ -27,6 +27,7 @@ async function exerciseBackend(backend?: { driver: "mysql" | "postgres"; url?: s
 	const password = "Backend!Test2026";
 	const config = testConfig({
 		KIT_GATEWAY: "mock",
+		KIT_MONGODB_URL: "off",
 		KIT_SESSION_COOKIE_NAME: "backend_session",
 		KIT_AGENT_ACCESS_MODE: "enforced",
 		KIT_DATA_DIR: dataDir,

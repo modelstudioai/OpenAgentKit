@@ -6,13 +6,14 @@ import { DatabaseSync } from "node:sqlite";
 import type { CookieMemberAuthView, CreateMemberResponse, MemberUsageLimitView } from "@openagentkit/sdk/protocol";
 import { exportJWK, generateKeyPair, type JWTPayload, SignJWT } from "jose";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createApp, type KitServices } from "../src/app.ts";
+import { createApp, type KitServices, type LoginExtension } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
 import { MemberAuthService } from "../src/service/shared/member-auth.ts";
 import { openDatabaseConnection } from "../src/store/connect.ts";
 import { migrateSqliteSchema } from "../src/store/db.ts";
 import { KIT_SERVICES } from "../src/utils/injection-tokens.ts";
 import { signJwt } from "../src/utils/jwt.ts";
+import { ExampleProvider } from "./fixtures/example-provider.ts";
 import { loginHeaders, readLogin, testHeaders } from "./helpers/cookie.ts";
 import { restoreSqliteVersion } from "./helpers/historical-sqlite.ts";
 
@@ -56,7 +57,7 @@ async function fixture(prepareDatabase?: (directory: string) => Promise<void>) {
 	});
 	vi.stubGlobal("fetch", fetchJwks);
 
-	async function open(overrides: NodeJS.ProcessEnv = {}) {
+	async function open(overrides: NodeJS.ProcessEnv = {}, extensions: LoginExtension[] = []) {
 		await app?.close();
 		app = await createApp(
 			loadConfig({
@@ -71,6 +72,7 @@ async function fixture(prepareDatabase?: (directory: string) => Promise<void>) {
 				KIT_OIDC_AUDIENCE: "kit-api",
 				...overrides,
 			}),
+			extensions,
 		);
 		await app.listen(0, "127.0.0.1");
 		const origin = await app.getUrl();
@@ -93,6 +95,7 @@ async function fixture(prepareDatabase?: (directory: string) => Promise<void>) {
 			.sign(privateKey);
 	}
 	return {
+		directory: dir,
 		open,
 		accessToken,
 		fetchJwks,
@@ -168,6 +171,42 @@ async function readUntil(reader: ReadableStreamDefaultReader<Uint8Array>, expect
 }
 
 describe("Keycloak 员工 OIDC", () => {
+	it("自动建号持久化已验证邮箱后，切换客户端的同邮箱新主体仍须首次入驻", async () => {
+		const { directory, open, accessToken } = await fixture();
+		const claims = { email: "verified@example.test", email_verified: true };
+		const initial = await open({ KIT_MEMBER_PASSWORD_LOGIN_ENABLED: "false" });
+		const created = await exchange(initial, await accessToken("persisted", claims));
+		expect(created.status).toBe(200);
+		const { member } = await responseData<CookieMemberAuthView>(created);
+		using db = new DatabaseSync(join(directory, "kit.sqlite"), { readOnly: true });
+		const accounts = () => db.prepare("SELECT member_id,email FROM kit_members WHERE type = 'member'").all();
+		const bindings = () => db.prepare("SELECT * FROM kit_oidc_member_bindings WHERE type = 'member'").all();
+		expect(accounts()).toEqual([{ member_id: member.member_id, email: claims.email }]);
+		const before = bindings();
+		expect(before).toMatchObject([{ member_id: member.member_id, subject: "persisted", revoked_at: null }]);
+		const next = await open({ KIT_OIDC_CLIENT_ID: "another-client", KIT_MEMBER_PASSWORD_LOGIN_ENABLED: "true" });
+		const denied = await exchange(next, await accessToken("unrelated", { ...claims, azp: "another-client" }));
+		expect(denied.status).toBe(403);
+		expect(await denied.json()).toMatchObject({ error: { details: { reason: "oidc_onboarding_required" } } });
+		expect(bindings()).toEqual(before);
+		expect(accounts()).toEqual([{ member_id: member.member_id, email: claims.email }]);
+	});
+	it("同 issuer 更换客户端保留原绑定，拒绝旧客户端和相同邮箱的其他主体", async () => {
+		const { open, accessToken } = await fixture();
+		const first = await open();
+		const id = await createPasswordMember(first, "client-change");
+		expect((await bind(first, id, "original")).status).toBe(200);
+		const claims = { email: "same@example.test", email_verified: true };
+		vi.setSystemTime(Date.now() + 2000);
+		await kitToken(first, await accessToken("original", claims));
+		const next = await open({ KIT_OIDC_CLIENT_ID: "new-web" });
+		expect((await exchange(next, await accessToken("original", claims))).status).toBe(401);
+		const current = { ...claims, azp: "new-web" };
+		expect((await exchange(next, await accessToken("different", current))).status).toBe(403);
+		const response = await exchange(next, await accessToken("original", current));
+		expect(response.status).toBe(200);
+		expect(await responseData<CookieMemberAuthView>(response)).toMatchObject({ member: { member_id: id } });
+	});
 	const browser = { ...headers(), "x-kit-session": "cookie", origin: "http://localhost:5173" };
 	function post(app: TestApp, path: string, input: object, extra: Record<string, string> = {}) {
 		return app.request(`/api/kit/auth/${path}`, {
@@ -1078,4 +1117,110 @@ describe("Keycloak 员工 OIDC", () => {
 			["members.oidc.bind", alice],
 		]);
 	});
+});
+
+const exampleIssuer = "https://id.example.test/identity";
+function exampleSource(): LoginExtension {
+	return {
+		id: "example",
+		label: "Example",
+		roles: ["member", "admin"],
+		provider: new ExampleProvider(exampleIssuer, loginHeaders.origin, randomUUID()),
+	};
+}
+
+it("仅注册扩展时管理员建号使用默认员工来源，未启用的来源不能回退", async () => {
+	const env = await fixture();
+	const app = await env.open({ KIT_SSO_ENABLED: "false" }, [exampleSource()]);
+	const created = await requestCreateMember(app, "alice", "custom", "alice-id");
+	expect(created.status, await created.clone().text()).toBe(201);
+	const { member, oidc_binding } = await responseData<CreateMemberResponse["data"]>(created);
+	expect(oidc_binding).toMatchObject({ issuer: exampleIssuer, sub: "alice-id", member_id: member.member_id });
+	const path = bindingPath(member.member_id);
+	expect(await responseData(await app.request(path, { headers: headers(admin) }))).toEqual(oidc_binding);
+	expect((await app.request(path, { headers: { ...headers(admin), "x-kit-auth-source": "keycloak" } })).status).toBe(
+		403,
+	);
+});
+
+it("管理端专用扩展不能作为员工默认来源", async () => {
+	const env = await fixture();
+	const app = await env.open({ KIT_SSO_ENABLED: "false" }, [{ ...exampleSource(), roles: ["admin"] }]);
+	expect((await requestCreateMember(app, "alice", "custom", "alice-id")).status).toBe(400);
+	expect((await requestCreateMember(app, "alice", "custom")).status).toBe(201);
+});
+
+async function extensionSession(app: TestApp, role: "admin" | "kit") {
+	const redirect_uri = loginHeaders.origin + (role === "admin" ? "/admin/" : "/");
+	const post = (step: string, body: object, cookie = "") =>
+		app.request(`/api/${role}/auth/oidc/${step}`, {
+			method: "POST",
+			headers: { ...headers(), cookie, "x-kit-auth-source": "example" },
+			body: JSON.stringify(body),
+		});
+	const start = await post("start", { redirect_uri });
+	expect(start.status, await start.clone().text()).toBe(200);
+	const { state } = await responseData<{ state: string }>(start);
+	const result = await post(
+		"complete",
+		{ redirect_uri, state, code: randomUUID() },
+		start.headers.getSetCookie()[0]!.split(";")[0],
+	);
+	expect(result.status, await result.clone().text()).toBe(200);
+	const cookie = result.headers
+		.getSetCookie()
+		.map((value) => value.split(";")[0]!)
+		.find((value) => !value.endsWith("="))!;
+	return { ...headers(), cookie };
+}
+
+it("加装扩展后旧绑定与会话继续有效，解绑扩展只撤销该来源的员工会话", async () => {
+	const env = await fixture();
+	const opts = { KIT_CORS_ORIGINS: loginHeaders.origin };
+	const before = await env.open(opts);
+	const created = await requestCreateMember(before, "alice", "custom", "alice-id");
+	expect(created.status).toBe(201);
+	const { member, oidc_binding } = await responseData<CreateMemberResponse["data"]>(created);
+	const id = member.member_id;
+	expect(oidc_binding).toMatchObject({ issuer, member_id: id });
+	vi.setSystemTime(Date.now() + 2000);
+	const original = headers(await kitToken(before, await env.accessToken("alice-id")));
+	const login = await before.request("/api/kit/auth/login", {
+		method: "POST",
+		headers: headers(),
+		body: JSON.stringify({ username: "alice", password }),
+	});
+	const local = headers((await readLogin(login)).credential);
+	const source = exampleSource();
+	const app = await env.open(opts, [source]);
+	const path = bindingPath(id);
+	const adminHeaders = headers(admin);
+	expect(await responseData(await app.request(path, { headers: adminHeaders }))).toEqual(oidc_binding);
+	const selected = { ...adminHeaders, "x-kit-auth-source": "example" };
+	const link = await app.request(path, { method: "PUT", headers: selected, body: JSON.stringify({ sub: "alice-id" }) });
+	expect(await responseData(link)).toMatchObject({ issuer: exampleIssuer, member_id: id });
+	vi.setSystemTime(Date.now() + 2000);
+	vi.stubGlobal("fetch", async () => Response.json({ access_token: "mock", id_token: "mock" }));
+	vi.spyOn(source.provider, "verify").mockImplementation(async () => ({
+		subject: "alice-id",
+		subjectKey: source.provider.keyOf("alice-id"),
+		tokenKey: source.provider.keyOf(randomUUID()),
+		issuedAt: Date.now(),
+		expiresAt: new Date(Date.now() + 60000).toISOString(),
+		profile: {},
+		groups: ["/staff", "/owners"],
+	}));
+	vi.spyOn(source.provider, "verifyIdToken").mockResolvedValue({});
+	const employee = await extensionSession(app, "kit");
+	const owner = await extensionSession(app, "admin");
+	const me = (h: Record<string, string>) => app.request("/api/kit/auth/me", { headers: h });
+	const identity = () => app.request("/api/admin/identity", { headers: owner });
+	expect(await responseData(await me(employee))).toMatchObject({ identity: { subjectId: id } });
+	expect((await identity()).status).toBe(200);
+	expect((await app.request(path, { method: "DELETE", headers: selected })).status).toBe(204);
+	expect((await me(employee)).status).toBe(401);
+	expect((await identity()).status).toBe(200);
+	for (const h of [original, local])
+		expect(await responseData(await me(h))).toMatchObject({ identity: { subjectId: id } });
+	expect(await responseData(await app.request(path, { headers: adminHeaders }))).toEqual(oidc_binding);
 });

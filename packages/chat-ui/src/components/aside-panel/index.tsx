@@ -50,6 +50,8 @@ export interface AsidePanelSectionProps {
 	defaultOpen?: boolean;
 	/** 可折叠时是否显示展开箭头；需要「只点标题、不出图标」时传 false。 */
 	indicator?: boolean;
+	/** 正文独立滚动：分区占满面板剩余高度，内容在分区内滚动（如产物列表），面板整体不滚。 */
+	scrollable?: boolean;
 	children?: ReactNode;
 	className?: string;
 }
@@ -62,6 +64,7 @@ export function AsidePanelSection({
 	collapsible = false,
 	defaultOpen = true,
 	indicator = true,
+	scrollable = false,
 	children,
 	className = "",
 }: AsidePanelSectionProps) {
@@ -71,12 +74,29 @@ export function AsidePanelSection({
 			{count !== undefined ? ` ${count}` : null}
 		</span>
 	);
-	const content = <div className="mt-2 flex min-w-0 flex-col gap-0.5">{children}</div>;
+	const content = (
+		<div
+			className={
+				scrollable
+					? "mt-2 flex min-h-0 min-w-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain"
+					: "mt-2 flex min-w-0 flex-col gap-0.5"
+			}
+		>
+			{children}
+		</div>
+	);
 	return (
 		<>
 			{divider ? <AsidePanelDivider /> : null}
 			{collapsible ? (
-				<details open={defaultOpen} className={`kit-collapse group/aside-section min-w-0 pt-3 pb-2 ${className}`}>
+				<details
+					open={defaultOpen}
+					className={`kit-collapse group/aside-section min-w-0 pt-3 pb-2 ${
+						scrollable
+							? "flex min-h-0 flex-col [&:not([open])]:flex-none [&::details-content]:flex [&::details-content]:min-h-0 [&::details-content]:flex-auto [&::details-content]:flex-col"
+							: "shrink-0"
+					} ${className}`}
+				>
 					<summary className="flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-control)] px-2 py-0 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
 						{titleNode}
 						{indicator ? (
@@ -97,8 +117,10 @@ export function AsidePanelSection({
 					{content}
 				</details>
 			) : (
-				<section className={`min-w-0 pt-3 pb-2 ${className}`}>
-					<h3 className="m-0 flex min-w-0 items-center gap-2 px-2">{titleNode}</h3>
+				<section
+					className={`min-w-0 pt-3 pb-2 ${scrollable ? "flex min-h-0 flex-col" : "shrink-0"} ${className}`}
+				>
+					<h3 className="m-0 flex min-w-0 shrink-0 items-center gap-2 px-2">{titleNode}</h3>
 					{content}
 				</section>
 			)}

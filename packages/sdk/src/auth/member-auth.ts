@@ -3,6 +3,7 @@ import { abortableResponse } from "../internal/body.ts";
 import {
 	errorFromResponse,
 	KitError,
+	type LoginSource,
 	type MemberAuthView,
 	type MemberLoginRequest,
 	type MemberOidcOnboardingRequest,
@@ -57,6 +58,7 @@ export interface MemberAuthSnapshot {
 	onboarding?: { previousSessionId?: string; state?: string; expires_at: string; profile?: MemberOidcProfile };
 	status: "checking" | "signed-out" | "onboarding" | "signed-in" | "anonymous" | "error";
 	member: MemberView | null;
+	loginMethod?: "password" | "oidc";
 	client: KitClient | null;
 	chatProvider: ChatProvider | null;
 	generation: number;
@@ -703,6 +705,8 @@ export function createMemberAuthController(options: MemberAuthOptions) {
 }
 
 export type MemberAuthController = ReturnType<typeof createMemberAuthController> & {
+	loginSources?: readonly LoginSource[];
+	loginWithSource?(id: string): Promise<void>;
 	register?(input: MemberRegistrationRequest): Promise<void>;
 	updatePassword?(input: MemberPasswordUpdateRequest): Promise<void>;
 };

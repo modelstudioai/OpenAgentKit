@@ -4,8 +4,10 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
 import { UsageAccountingService } from "../src/service/shared/usage/usage-accounting.ts";
-import { openDatabase } from "../src/store/db.ts";
+import { migrateSqliteSchema, openDatabase } from "../src/store/db.ts";
+import { priorUsageVersions } from "../src/store/migrations/branch-history.ts";
 import { program } from "../src/store/migrations/generated/sqlite.ts";
+import { upgradeSqlite } from "../src/store/migrations/sqlite-upgrade.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
 import { sqliteHistory } from "../src/store/sqlite-history.ts";
 
@@ -22,6 +24,33 @@ function openAtVersion(dataDir: string, version: string) {
 		record.run(id, "2026-11-01");
 	return db;
 }
+
+it.each([1, 2])("旧用量分支已执行 %i 步时只补缺少的主线与用量迁移，重启保留原账", async (count) => {
+	const db = new DatabaseSync(":memory:");
+	try {
+		db.exec("CREATE TABLE _kit_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
+		const prior = priorUsageVersions(program.upgrades);
+		upgradeSqlite(db, new Set(), prior.slice(0, prior.length - 2 + count));
+		db.exec(`INSERT INTO kit_usage_charges (hash,session_id,member_id,day,input_tokens,output_tokens)
+			VALUES ('charge','s','m','2026-11-01',120,80)`);
+		await migrateSqliteSchema(db);
+		await migrateSqliteSchema(db);
+		expect(db.prepare("SELECT input_tokens, output_tokens FROM kit_usage_charges").get()).toEqual({
+			input_tokens: 120,
+			output_tokens: 80,
+		});
+		expect(db.prepare("SELECT COUNT(*) AS n FROM kit_session_message_jobs").get()).toEqual({ n: 0 });
+		expect(db.prepare("SELECT COUNT(*) AS n FROM kit_usage_segments").get()).toEqual({ n: 0 });
+		const ids = db.prepare("SELECT id FROM _kit_migrations WHERE id >= '050' ORDER BY id").all();
+		expect(ids.map(({ id }) => id)).toEqual([
+			"050_session_message_replicas",
+			"050_usage_event_accounting",
+			count === 1 ? "052_usage_duration_segments" : "051_usage_duration_segments",
+		]);
+	} finally {
+		db.close();
+	}
+});
 
 /** 037 重建模版两表及全部子表外键父级：存量限额配置、模版本与上架关联必须原样保留。 */
 it("037 重建模版表保留存量限额配置", async () => {

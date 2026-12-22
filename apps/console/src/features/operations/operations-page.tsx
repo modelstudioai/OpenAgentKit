@@ -15,6 +15,7 @@ const actionLabels: Record<
 	| "actions.listing"
 	| "actions.unlist"
 	| "actions.brandingUpdate"
+	| "actions.webhookUpdate"
 > = {
 	"templates.create": "actions.create",
 	"templates.update": "actions.update",
@@ -26,6 +27,7 @@ const actionLabels: Record<
 	"catalog.list": "actions.listing",
 	"catalog.unlist": "actions.unlist",
 	"branding.update": "actions.brandingUpdate",
+	"webhook.update": "actions.webhookUpdate",
 };
 
 function detailOf(row: AuditLogView): { name?: string; version?: number } {

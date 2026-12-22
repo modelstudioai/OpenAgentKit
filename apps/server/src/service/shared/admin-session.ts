@@ -15,12 +15,15 @@ import {
 	sessionActivityExpiresAt,
 } from "../../utils/identity-types.ts";
 import { KIT_CONFIG } from "../../utils/injection-tokens.ts";
-import { accountVersion, adminPrincipal, requireBinding } from "./account-policy.ts";
+import { defaultSource } from "../../utils/login-source.ts";
+import { accountVersion, adminPrincipal, requireBinding, sessionSource } from "./account-policy.ts";
 import { AuditService } from "./audit.ts";
+import { LoginPolicy } from "./login-policy.ts";
 import { OidcAdminAuthorizationService } from "./oidc-admin-authorization.ts";
 import type { VerifiedToken } from "./oidc-auth.ts";
 
 interface AdminLoginAuthorization {
+	sourceId?: string;
 	subject: string;
 	keycloakSub: string;
 	proofExpiresAt: string;
@@ -36,10 +39,6 @@ type AuthorizedSessionRecord = KitAdminSessionsEntity & {
 const tokenPrefix = "kit_admin_session_";
 const tokenPattern = /^kit_admin_session_[A-Za-z0-9_-]{43}$/;
 const unauthorized = () => new KitError("unauthorized", "管理员会话已失效，请重新登录");
-const groupRequired = () =>
-	new KitError("forbidden", "企业账号没有管理端访问权限", {
-		details: { reason: "oidc_admin_group_required" },
-	});
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
 @Injectable()
@@ -53,24 +52,27 @@ export class AdminSessionService {
 		@Inject(OidcAdminAuthorizationService) private readonly authorization: OidcAdminAuthorizationService,
 	) {}
 
-	private configured() {
-		const { oidc } = this.config;
+	private configured(oidc = defaultSource(this.config, "admin")) {
 		if (!oidc?.groups?.adminRedirectUri) throw new KitError("forbidden", "当前部署未启用管理员企业登录");
-		return { oidc, groups: oidc.groups };
+		return oidc;
 	}
 
 	private tokenHash(token: string) {
 		return hash(`kit-admin-session:${token}`);
 	}
 
-	async authorizeLogin(proof: VerifiedToken): Promise<AdminLoginAuthorization> {
-		const { oidc, groups } = this.configured();
-		if (groups.admin && !proof.groups?.includes(groups.admin)) throw groupRequired();
+	async authorizeLogin(
+		proof: VerifiedToken,
+		client = defaultSource(this.config, "admin"),
+	): Promise<AdminLoginAuthorization> {
+		const oidc = this.configured(client);
+		LoginPolicy.admin.requireGroup(oidc, proof);
 		if (!(Date.parse(proof.expiresAt) > Date.now())) throw unauthorized();
 		const authorizationExpiresAt = oidc.legacyDualGroup ? await this.authorization.verify(proof.subject) : null;
-		if (oidc.legacyDualGroup && !authorizationExpiresAt) throw groupRequired();
+		if (oidc.legacyDualGroup && !authorizationExpiresAt) throw LoginPolicy.groupRequired();
 		return {
 			subject: oidcAdminSubject(proof.subjectKey),
+			sourceId: this.config.loginSources?.providers.find((s) => s.client === oidc)?.id,
 			subjectKey: proof.subjectKey,
 			keycloakSub: proof.subject,
 			proofExpiresAt: proof.expiresAt,
@@ -93,7 +95,7 @@ export class AdminSessionService {
 	}
 
 	issuePassword(memberId: string, version: number) {
-		if (!this.config.adminPasswordLogin) throw new KitError("forbidden", "当前部署已关闭管理端密码登录");
+		LoginPolicy.admin.requirePassword(this.config);
 		return this.db.transaction(() => this.createSession(memberId, version));
 	}
 
@@ -130,7 +132,7 @@ export class AdminSessionService {
 			subject,
 			action: "accounts.login",
 			target: memberId,
-			detail: { login_method },
+			detail: { login_method, source: enterprise?.authorization.sourceId },
 		});
 		return {
 			token,
@@ -166,7 +168,7 @@ export class AdminSessionService {
 		await accountVersion(this.db, id, "admin", Number(record.authorization_version));
 		if ((await adminPrincipal(this.db, id)) !== record.subject) throw unauthorized();
 		if (record.login_method === "oidc") {
-			const oidc = this.config.oidc;
+			const oidc = await sessionSource(this.db, this.config, "admin", record.oidc_subject_key);
 			if (!oidc?.groups?.adminRedirectUri) throw unauthorized();
 			await requireBinding(this.db, "admin", id, record.oidc_subject_key, record.oidc_bound_at, hash(oidc.issuer));
 		} else if (record.login_method !== "password") throw unauthorized();
@@ -219,7 +221,7 @@ export class AdminSessionService {
 		token: string | undefined,
 		purpose: "access" | "logout" = "access",
 	): Promise<AuthenticatedAdminSession> {
-		const { oidc } = this.config;
+		const oidc = defaultSource(this.config, "admin");
 		if (!token || !tokenPattern.test(token)) throw unauthorized();
 		let tokenHash = this.tokenHash(token);
 		if (

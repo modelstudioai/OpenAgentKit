@@ -536,7 +536,7 @@ export function AsidePanel({ title, closeButton, children, className, ...props }
 | `closeButton` | 否 | `ReactNode` |
 | `children` | 是 | `ReactNode` |
 
-<!-- source-sha256: b8384585fad2fa7ccd70f6cd0788d71397f579302cfdfe56295fd0154c8763f4; doc-sha256: e92c8093b61905165a54b6a47b3bf286bb1a82c50fb6a940edea8e01d7cb44ef -->
+<!-- source-sha256: d32171e888c58db74295c748ae2d322032482cea72089a4feb04fc391092c1a4; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
 
 ## AsidePanelSection
 
@@ -550,7 +550,7 @@ export function AsidePanel({ title, closeButton, children, className, ...props }
 - collapsible 开启折叠，defaultOpen 默认 true。divider 控制标题上方的分隔线。
 
 ```ts
-export function AsidePanelSection({ title, count, divider, collapsible, defaultOpen, indicator, children, className, }: AsidePanelSectionProps): JSX.Element;
+export function AsidePanelSection({ title, count, divider, collapsible, defaultOpen, indicator, scrollable, children, className, }: AsidePanelSectionProps): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
@@ -561,10 +561,11 @@ export function AsidePanelSection({ title, count, divider, collapsible, defaultO
 | `collapsible` | 否 | `boolean \| undefined` |
 | `defaultOpen` | 否 | `boolean \| undefined` |
 | `indicator` | 否 | `boolean \| undefined` |
+| `scrollable` | 否 | `boolean \| undefined` |
 | `children` | 否 | `ReactNode` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: b8384585fad2fa7ccd70f6cd0788d71397f579302cfdfe56295fd0154c8763f4; doc-sha256: e92c8093b61905165a54b6a47b3bf286bb1a82c50fb6a940edea8e01d7cb44ef -->
+<!-- source-sha256: d32171e888c58db74295c748ae2d322032482cea72089a4feb04fc391092c1a4; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
 
 ## AsidePanelDivider
 
@@ -581,7 +582,7 @@ export function AsidePanelDivider(): JSX.Element;
 ```
 
 
-<!-- source-sha256: b8384585fad2fa7ccd70f6cd0788d71397f579302cfdfe56295fd0154c8763f4; doc-sha256: e92c8093b61905165a54b6a47b3bf286bb1a82c50fb6a940edea8e01d7cb44ef -->
+<!-- source-sha256: d32171e888c58db74295c748ae2d322032482cea72089a4feb04fc391092c1a4; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
 
 ## AsidePanelRow
 
@@ -601,7 +602,7 @@ export function AsidePanelRow({ className, interactive, children, ...props }: HT
 | --- | --- | --- |
 | `interactive` | 否 | `boolean \| undefined` |
 
-<!-- source-sha256: b8384585fad2fa7ccd70f6cd0788d71397f579302cfdfe56295fd0154c8763f4; doc-sha256: e92c8093b61905165a54b6a47b3bf286bb1a82c50fb6a940edea8e01d7cb44ef -->
+<!-- source-sha256: d32171e888c58db74295c748ae2d322032482cea72089a4feb04fc391092c1a4; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
 
 ## AsidePanelRowButton
 
@@ -619,7 +620,7 @@ export function AsidePanelRowButton({ className, type, children, ...props }: But
 ```
 
 
-<!-- source-sha256: b8384585fad2fa7ccd70f6cd0788d71397f579302cfdfe56295fd0154c8763f4; doc-sha256: e92c8093b61905165a54b6a47b3bf286bb1a82c50fb6a940edea8e01d7cb44ef -->
+<!-- source-sha256: d32171e888c58db74295c748ae2d322032482cea72089a4feb04fc391092c1a4; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
 
 ## DesktopAside
 
@@ -1504,7 +1505,7 @@ export function MessageList(props: MessageListProps & RefAttributes<MessageListR
 | `onAtBottomChange` | 否 | `((atBottom: boolean) => void) \| undefined` |
 | `onScaleOnBlurChange` | 否 | `((scaleOnBlur: boolean) => void) \| undefined` |
 
-<!-- source-sha256: d572cea1b88d27d306e1bbf5acd471add6d5d024cb283160cd68cc26d873e20c; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
+<!-- source-sha256: 1005328965403112b7271d88cb165d9c8cfea6c38899e19d694986f6cf4a72e7; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
 
 ## MessageHeader
 
@@ -1545,18 +1546,19 @@ export function MessageHeader({ avatar, avatarUrl, name, time, className }: Mess
 - MessageList.anchorRail 派生回合，随滚动更新当前锚点。跳转只滚动自身容器。
 
 ```ts
-export function MessageAnchorRail({ items, activeIndex, onSelect, className, strings: stringsOverride, }: { items: readonly MessageAnchorItem[]; activeIndex: number; onSelect?: (index: number) => void; className?: string; strings?: Partial<MessageAnchorRailStrings>; }): JSX.Element | null;
+export function MessageAnchorRail({ items, activeIndex, activeIndexes, onSelect, className, strings: stringsOverride, }: { items: readonly MessageAnchorItem[]; activeIndex?: number; activeIndexes?: readonly number[]; onSelect?: (index: number) => void; className?: string; strings?: Partial<MessageAnchorRailStrings>; }): JSX.Element | null;
 ```
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `items` | 是 | `readonly MessageAnchorItem[]` |
-| `activeIndex` | 是 | `number` |
+| `activeIndex` | 否 | `number \| undefined` |
+| `activeIndexes` | 否 | `readonly number[] \| undefined` |
 | `onSelect` | 否 | `((index: number) => void) \| undefined` |
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<MessageAnchorRailStrings> \| undefined` |
 
-<!-- source-sha256: f615deca6cb47b94bedbb3c7179c0428ccc878d4b8a417916f0088252caf9a48; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
+<!-- source-sha256: ecb0ba8b6ae6a8878ed8a56318e6b3d90bb42aa4d3b3a708d1fc6282d1299686; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
 
 ## MessageListSkeleton
 
@@ -2285,7 +2287,7 @@ export function ModelSelector({ value, onChange, modes, models, strings: strings
 | `strings` | 否 | `Partial<ModelSelectorStrings> \| undefined` |
 | `open` | 否 | `boolean \| undefined` |
 
-<!-- source-sha256: 8391eb5f6531cb2df993f63c7c7da109111f3766c426b32715d18e66c74caac3; doc-sha256: 6e5118a3ad3cb69f1fbdbb1454265159b07af5739ae90e7e95ff860bd926c798 -->
+<!-- source-sha256: 964b4765e71a983968314f7edaacee30fd102ffef2f1c18eb17bd5408d1bdfab; doc-sha256: 6e5118a3ad3cb69f1fbdbb1454265159b07af5739ae90e7e95ff860bd926c798 -->
 
 ## CascadeMenu
 
@@ -3653,6 +3655,7 @@ import type { AsidePanelSectionProps } from "@openagentpack/kit-chat-ui";
 | `collapsible` | 否 | `boolean \| undefined` |
 | `defaultOpen` | 否 | `boolean \| undefined` |
 | `indicator` | 否 | `boolean \| undefined` |
+| `scrollable` | 否 | `boolean \| undefined` |
 | `children` | 否 | `ReactNode` |
 | `className` | 否 | `string \| undefined` |
 

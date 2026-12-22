@@ -7,6 +7,7 @@ import { SessionHistoryService } from "../src/service/shared/session/session-his
 import { SessionUsageSnapshotService } from "../src/service/shared/usage/session-usage-snapshot.ts";
 import { UsageCollectionService } from "../src/service/shared/usage/usage-collection.ts";
 import { openDatabase } from "../src/store/db.ts";
+import { createMemorySessionMessageStore } from "../src/store/session-messages.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
 import { createEventBufferRegistry } from "../src/utils/event-buffer.ts";
 import { createSessionIndexFixture } from "./helpers/agent-access.ts";
@@ -599,6 +600,8 @@ function deletion(f: Scenario, database = f.db) {
 		deletions: new SessionDeletionService({
 			db,
 			sessionIndex,
+			messages: createMemorySessionMessageStore(),
+			flushMessages: async () => {},
 			gateway: f.gateway,
 			history: new SessionHistoryService(f.gateway),
 			buffers: createEventBufferRegistry(),

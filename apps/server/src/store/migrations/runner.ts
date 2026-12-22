@@ -5,6 +5,7 @@ import {
 	type ExternalRegistry,
 	MigrationError,
 	type MysqlTransaction,
+	mysqlMigrationFingerprint,
 	nativeBootstrapPrefix,
 	type PendingVersion,
 	type Progress,
@@ -13,14 +14,14 @@ import {
 import type { ExternalDialect, MigrationConnection } from "../metadata/catalog.ts";
 import type { Migration, MigrationProgram, Schema } from "../metadata/model.ts";
 import { initialRows, initialTableSteps } from "./bootstrap.ts";
-import { normalizeLoginHistory, priorLoginVersions } from "./login-history.ts";
+import { normalizeBranchHistory, priorLoginVersions, priorUsageVersions } from "./branch-history.ts";
 
 const bootstrapPrefix = "kit_entity_bootstrap_";
 const legacyIds = { mysql: "001_initial_mysql_schema", postgres: "001_initial_postgres_schema" };
 
 function nextVersions(versions: Migration[], raw: Set<string>, legacyId?: string) {
 	const known = new Set(versions.map((version) => version.id));
-	const { applied, inherited } = normalizeLoginHistory(raw, known);
+	const { applied, inherited } = normalizeBranchHistory(raw, known);
 	for (const id of applied) {
 		if (id !== legacyId && !known.has(id)) throw new MigrationError(`数据库迁移记录包含未知版本：${id}`);
 	}
@@ -36,7 +37,7 @@ function nextVersions(versions: Migration[], raw: Set<string>, legacyId?: string
 
 function knownSchema(versions: Migration[], applied: Set<string>, baseline: Schema = []): Schema {
 	const tables = new Map(baseline.map((table) => [table.name, table]));
-	const normalized = normalizeLoginHistory(applied, new Set(versions.map(({ id }) => id))).applied;
+	const normalized = normalizeBranchHistory(applied, new Set(versions.map(({ id }) => id))).applied;
 	const steps = versions.filter(({ id }) => normalized.has(id)).flatMap(({ steps }) => steps);
 	for (const { name, after } of steps.flatMap((step) => ("changes" in step ? step.changes : []))) {
 		if (after) tables.set(name, after);
@@ -45,7 +46,17 @@ function knownSchema(versions: Migration[], applied: Set<string>, baseline: Sche
 	return [...tables.values()];
 }
 
-function recoverPriorLoginProgress(
+/** 主线与分支的建库版本数可能相同，按实际建表指纹区分，再校验已落库的对象。 */
+function priorBootstrap(versions: Migration[], prior: Migration[], progress: Progress) {
+	const count = Number(progress.id.slice(nativeBootstrapPrefix.length));
+	const diverged = prior.findIndex(({ id }, i) => versions[i]?.id !== id);
+	if (diverged < 0 || count <= diverged || count > prior.length) return;
+	const covered = prior.slice(0, count);
+	const [candidate] = initialVersions("mysql", covered, [], progress);
+	if (candidate && mysqlMigrationFingerprint(candidate) === progress.fingerprint) return covered;
+}
+
+function recoverPriorProgress(
 	dialect: ExternalDialect,
 	versions: Migration[],
 	applied: Set<string>,
@@ -54,20 +65,21 @@ function recoverPriorLoginProgress(
 	legacyId?: string,
 ): PendingVersion[] | undefined {
 	if (dialect !== "mysql" || !progress) return undefined;
-	const prior = priorLoginVersions(versions);
-	const migration = prior.find(({ id }) => id === progress.id && !versions.some((version) => version.id === id));
-	if (migration) {
-		if (nextVersions(prior, applied, legacyId)[0]?.id !== migration.id)
-			throw new MigrationError(`数据库旧登录迁移进度与已登记历史不符：${progress.id}`);
-		return [migration, ...nextVersions(versions, new Set([...applied, migration.id]), legacyId)];
-	}
-	if (!applied.size && progress.id.startsWith(nativeBootstrapPrefix)) {
-		const count = Number(progress.id.slice(nativeBootstrapPrefix.length));
-		const diverged = prior.findIndex(({ id }) => id === "035_oidc_member_onboarding");
-		if (diverged >= 0 && count > diverged && count <= prior.length) {
-			const covered = prior.slice(0, count);
-			const resumed = initialVersions(dialect, covered, names, progress);
-			return [...resumed, ...nextVersions(versions, new Set(covered.map(({ id }) => id)))];
+	if (versions.some(({ id }) => id === progress.id)) return undefined;
+	for (const prior of [priorLoginVersions(versions), priorUsageVersions(versions)]) {
+		const migration = prior.find(({ id }) => id === progress.id);
+		if (migration) {
+			if (nextVersions(prior, applied, legacyId)[0]?.id !== migration.id)
+				throw new MigrationError(`数据库旧分支迁移进度与已登记历史不符：${progress.id}`);
+			return [migration, ...nextVersions(versions, new Set([...applied, migration.id]), legacyId)];
+		}
+		if (applied.size || !progress.id.startsWith(nativeBootstrapPrefix)) continue;
+		const covered = priorBootstrap(versions, prior, progress);
+		if (covered) {
+			return [
+				...initialVersions(dialect, covered, names, progress),
+				...nextVersions(versions, new Set(covered.map(({ id }) => id))),
+			];
 		}
 	}
 	return undefined;
@@ -84,7 +96,7 @@ async function legacyVersions(
 	const adoption = program.adoption;
 	if (!adoption || !program.legacy) throw new MigrationError("缺少外部库历史接入定义");
 	const versions = [adoption, ...program.upgrades];
-	const recovery = recoverPriorLoginProgress(dialect, versions, applied, progress, [], oldId);
+	const recovery = recoverPriorProgress(dialect, versions, applied, progress, [], oldId);
 	if (recovery) return recovery;
 	const pending = nextVersions(versions, applied, oldId);
 	if (!applied.has(adoption.id)) {
@@ -132,7 +144,7 @@ async function registry(
 		return legacyVersions(db, dialect, program, applied, progress);
 	}
 	const versions = [...program.history, ...program.upgrades];
-	const recovery = recoverPriorLoginProgress(dialect, versions, applied, progress, names);
+	const recovery = recoverPriorProgress(dialect, versions, applied, progress, names);
 	if (recovery) return recovery;
 	const pending = nextVersions(versions, applied);
 	if (progress && !progress.id.startsWith(bootstrapPrefix) && !progress.id.startsWith(nativeBootstrapPrefix))

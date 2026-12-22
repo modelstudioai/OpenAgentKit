@@ -231,6 +231,7 @@ export const MemberViewSchema = z.object({
 
 	has_password: z.boolean().optional(),
 	oidc_bound: z.boolean().optional(),
+	oidc_sources: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
 	status: z.enum(["active", "disabled"]),
 	created_at: z.string(),
 	updated_at: z.string(),

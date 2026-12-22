@@ -7,6 +7,7 @@ import {
 	isRepoServerEntry,
 	rejectPlaceholderAdminTokenUnlessDevelopment,
 } from "./monorepo-env.ts";
+import { prepareWebhookEndpoint } from "./startup/webhook-endpoint.ts";
 
 type EnvLoader = {
 	loadProductionEnv(options: { root: string; env: NodeJS.ProcessEnv }): { env: NodeJS.ProcessEnv };
@@ -50,6 +51,7 @@ if (process.argv[2] === "accounts") {
 	}
 } else {
 	if (env.KIT_ENV?.trim() !== "development") await requireManagementPath(config);
+	await prepareWebhookEndpoint(config, env);
 	const app = await createApp(config);
 	app.enableShutdownHooks(["SIGINT", "SIGTERM"]);
 	try {
@@ -58,6 +60,9 @@ if (process.argv[2] === "accounts") {
 		console.warn(
 			`[kit-server] http://localhost:${port} gateway=${config.resolvedGateway} db=${config.database.driver} data=${config.dataDir}`,
 		);
+		if (!env.KIT_MONGODB_URL?.trim()) {
+			console.warn("[kit-server] 未设置 KIT_MONGODB_URL，消息正文写入本机 MongoDB。不回写请设为 off");
+		}
 	} catch (error) {
 		await app.close();
 		throw error;

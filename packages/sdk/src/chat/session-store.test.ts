@@ -195,6 +195,92 @@ describe("session store", () => {
 		expect(reasoning).toMatchObject({ type: "reasoning", startedAt: "2026-10-30T03:00:00Z" });
 	});
 
+	it("回合结束收敛未收到输出的工具步骤，避免永久执行中", () => {
+		const store = createSessionStore("s1");
+		store.applyEvent(
+			ev({
+				event_id: "c1",
+				type: "tool_call",
+				created_at: "2026-10-30T03:00:01Z",
+				metadata: { tool_name: "bash", tool_input: "{}" },
+			}),
+		);
+		// 上游执行完成但 tool_call_output 丢失：只收到回合结束的 session_status
+		store.applyEvent(
+			ev({
+				event_id: "s2",
+				type: "session_status",
+				created_at: "2026-10-30T03:02:00Z",
+				metadata: { status: "idle", stop_reason: { type: "end_turn" } },
+			}),
+		);
+		const part = store.getSnapshot().messages[0]?.parts.find((p) => p.type === "tool");
+		expect(part).toMatchObject({
+			type: "tool",
+			status: "done",
+			startedAt: "2026-10-30T03:00:01Z",
+			endedAt: "2026-10-30T03:02:00Z",
+		});
+	});
+
+	it("回合中断时未返回的工具步骤按失败收敛", () => {
+		const store = createSessionStore("s1");
+		store.applyEvent(
+			ev({
+				event_id: "c1",
+				type: "tool_call",
+				created_at: "2026-10-30T03:00:01Z",
+				metadata: { tool_name: "bash", tool_input: "{}" },
+			}),
+		);
+		store.applyEvent(
+			ev({
+				event_id: "s2",
+				type: "session_status",
+				created_at: "2026-10-30T03:01:00Z",
+				metadata: { status: "idle", stop_reason: { type: "interrupted" } },
+			}),
+		);
+		const part = store.getSnapshot().messages[0]?.parts.find((p) => p.type === "tool");
+		expect(part).toMatchObject({ status: "error" });
+	});
+
+	it("回合结束后补发同一 call_id 的失败结果，只回填原工具卡不新增第二张", () => {
+		const store = createSessionStore("s1");
+		store.applyEvent(
+			ev({
+				event_id: "c1",
+				type: "tool_call",
+				created_at: "2026-10-30T03:00:01Z",
+				metadata: { tool_name: "bash", call_id: "call_1", tool_input: "{}" },
+			}),
+		);
+		store.applyEvent(
+			ev({
+				event_id: "s2",
+				type: "session_status",
+				created_at: "2026-10-30T03:02:00Z",
+				metadata: { status: "idle", stop_reason: { type: "end_turn" } },
+			}),
+		);
+		// 终态之后才到达的失败输出：同一 call_id，必须回到原工具卡
+		store.applyEvent(
+			ev({
+				event_id: "c2",
+				type: "tool_call_output",
+				created_at: "2026-10-30T03:02:30Z",
+				is_error: true,
+				metadata: { tool_name: "bash", call_id: "call_1" },
+				content: text("boom"),
+			}),
+		);
+		const messages = store.getSnapshot().messages;
+		const tools = messages.flatMap((message) => message.parts.filter((part) => part.type === "tool"));
+		expect(tools).toHaveLength(1);
+		expect(tools[0]).toMatchObject({ status: "error", output: "boom", endedAt: "2026-10-30T03:02:30Z" });
+		expect(messages).toHaveLength(1);
+	});
+
 	it("error 事件把当前 assistant 消息标失败", () => {
 		const store = createSessionStore("s1");
 		store.applyEvent(ev({ event_id: "e1", content: text("partial") }));

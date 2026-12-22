@@ -6,12 +6,14 @@ import { useAdminMutation } from "../../lib/admin/use-admin-mutation.ts";
 
 export function MemberUnbindDialog({
 	member,
+	sourceLabel,
 	unbind,
 	onPendingChange,
 	onCancel,
 	onUnbound,
 }: {
 	member: MemberView;
+	sourceLabel?: string;
 	unbind: (id: string) => Promise<void>;
 	onPendingChange: (pending: boolean) => void;
 	onCancel: () => void;
@@ -43,6 +45,7 @@ export function MemberUnbindDialog({
 			keyboard={!mutation.pending}
 			mask={{ closable: !mutation.pending }}
 		>
+			{sourceLabel && <p>{sourceLabel}</p>}
 			<p>{t("binding.unbindDescription", { name: member.display_name, username: member.username })}</p>
 			{mutation.error && <Alert type="error" showIcon message={mutation.error} />}
 		</Modal>

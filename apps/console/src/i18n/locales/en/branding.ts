@@ -24,4 +24,16 @@ export default {
 	nameRequired: "Product name is required",
 	save: "Save",
 	reset: "Reset",
+	brandHeading: "Branding",
+	brandSaveFailed: "Failed to save branding",
+	brandSaved: "Branding saved. The employee side picks it up after refreshing.",
+	webhookRegistered: "Callback URL registered.",
+	webhookEnvOnly: "Set the callback URL with KIT_WEBHOOK_PUBLIC_URL",
+	endpointRequired: "Enter the endpoint URL",
+	endpointProtocol: "Enter an http or https URL",
+	settingsLoadFailed: "Failed to load settings",
+	settingsAria: "Settings",
+	settingsTitle: "Settings",
+	settingsDescription:
+		"The employee-side product name and logo. The Bailian callback URL is set only by KIT_WEBHOOK_PUBLIC_URL.",
 };

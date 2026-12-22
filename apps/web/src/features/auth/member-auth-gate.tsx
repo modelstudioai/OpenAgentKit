@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { resolveServerErrorMessage } from "../../i18n/server-error.ts";
 import { InvalidMemberCredentials } from "../../lib/backend.ts";
 import { createLoginActions } from "./browser-session.ts";
-import { finishLogin, linkEnterpriseAccount } from "./desktop-session.ts";
+import { accountLinks, finishLogin, linkEnterpriseAccount } from "./desktop-session.ts";
 import { DesktopWorkspace, type Workspace } from "./desktop-workspace.tsx";
 import { MemberLoginForm } from "./member-login-form.tsx";
 import { OidcOnboardingDialog } from "./oidc-onboarding-dialog.tsx";
@@ -25,13 +25,13 @@ export interface MemberExperienceProps extends MemberAccountProps {
 }
 
 function securityCapabilities(controller: MemberAuthController, member: MemberView | null) {
-	const link = controller.mode === "oidc" && member?.has_password && member.oidc_bound === false;
+	const { enabled: link, sources: linkSources } = accountLinks(controller);
 	const available =
 		member &&
 		controller.passwordLogin &&
 		(member.has_password || (member.has_password === false && member.oidc_bound)) &&
 		(controller.updatePassword || link);
-	return { available, link };
+	return { available, link, linkSources };
 }
 
 /** 身份改变时整棵业务视图重新挂载；旧会话、草稿、附件与用量不进入新身份。 */
@@ -65,10 +65,11 @@ export function MemberAuthGate({
 			</div>
 		);
 	}
+
 	function renderWorkspace(session: Workspace, onLogout: () => Promise<void>, key?: number) {
 		if (!session.client || !session.chatProvider) return <ErrorState message={t("missingProvider")} />;
 		const member = session.member;
-		const { available, link } = securityCapabilities(controller, member);
+		const { available, link, linkSources } = securityCapabilities(controller, member);
 		const onSecurity = auth.status === "signed-in" && available ? () => setSecurity(true) : undefined;
 		const notice = error !== dismissed ? error : null;
 		return (
@@ -81,10 +82,11 @@ export function MemberAuthGate({
 						error={notice}
 						onComplete={controller.completeOidcOnboarding}
 						onUpdate={controller.updatePassword}
+						linkSources={linkSources}
 						onLink={
 							link
-								? async () => {
-										await linkEnterpriseAccount(controller);
+								? async (sourceId) => {
+										await linkEnterpriseAccount(controller, sourceId);
 									}
 								: undefined
 						}
@@ -135,7 +137,15 @@ export function MemberAuthGate({
 			error={loginError}
 			onRegister={controller.register}
 			onLogin={controller.passwordLogin ? actions.login : undefined}
-			onOidcLogin={controller.mode === "oidc" ? actions.loginWithOidc : undefined}
+			sources={controller.loginSources}
+			onOidcLogin={
+				controller.mode === "oidc"
+					? (id) =>
+							actions.loginWithOidc(
+								id && controller.loginWithSource ? () => controller.loginWithSource!(id) : undefined,
+							)
+					: undefined
+			}
 		/>
 	);
 }

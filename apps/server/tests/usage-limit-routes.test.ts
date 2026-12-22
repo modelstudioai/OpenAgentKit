@@ -26,6 +26,7 @@ async function setup(cutover?: string) {
 	const services = createKitServices(
 		testConfig({
 			KIT_GATEWAY: "mock",
+			KIT_MONGODB_URL: "off",
 			KIT_DATA_DIR: dataDir,
 			FIXTURE_MACHINE: "limits-admin",
 		}),

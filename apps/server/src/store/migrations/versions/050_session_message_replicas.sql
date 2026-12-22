@@ -299,6 +299,32 @@ CREATE TABLE "kit_session_deletions" (
   PRIMARY KEY ("session_id")
 );
 
+CREATE TABLE "kit_session_message_jobs" (
+  "job_id" TEXT,
+  "webhook_id" TEXT NOT NULL,
+  "session_id" TEXT NOT NULL,
+  "trigger_type" TEXT NOT NULL,
+  "status" TEXT NOT NULL,
+  "attempts" INTEGER NOT NULL DEFAULT 0,
+  "available_at" TEXT NOT NULL,
+  "lease_until" TEXT,
+  "generation" INTEGER NOT NULL DEFAULT 0,
+  "merged_into_job_id" TEXT,
+  "page_token" TEXT,
+  "pages_written" INTEGER NOT NULL DEFAULT 0,
+  "stored_bytes" INTEGER NOT NULL DEFAULT 0,
+  "error_code" TEXT,
+  "created_at" TEXT NOT NULL,
+  "updated_at" TEXT NOT NULL,
+  PRIMARY KEY ("job_id"),
+  UNIQUE ("webhook_id"),
+  CHECK (status IN ('queued', 'running', 'succeeded', 'failed', 'skipped', 'merged'))
+);
+
+CREATE INDEX "idx_session_message_jobs_due" ON "kit_session_message_jobs" ("status", "available_at", "created_at");
+
+CREATE INDEX "idx_session_message_jobs_session" ON "kit_session_message_jobs" ("session_id", "status");
+
 CREATE TABLE "kit_session_usage" (
   "session_id" TEXT,
   "member_id" TEXT NOT NULL,
@@ -340,6 +366,9 @@ CREATE TABLE "kit_sessions" (
   "status" TEXT,
   "created_at" TEXT NOT NULL,
   "last_event_at" TEXT,
+  "idle_epoch" TEXT,
+  "messages_synced_epoch" TEXT,
+  "messages_synced_event_id" TEXT,
   "files_json" TEXT,
   "debug_source" TEXT,
   "remote_environment_id" TEXT,
@@ -409,26 +438,6 @@ CREATE TABLE "kit_uploaded_files" (
 
 CREATE INDEX "idx_uploaded_files_subject" ON "kit_uploaded_files" ("subject_id");
 
-CREATE TABLE "kit_usage_calendar" (
-  "id" TEXT NOT NULL,
-  "cutover_at" TEXT NOT NULL,
-  "activated_at" TEXT,
-  PRIMARY KEY ("id")
-);
-
-CREATE TABLE "kit_usage_charges" (
-  "hash" TEXT NOT NULL,
-  "session_id" TEXT NOT NULL,
-  "member_id" TEXT NOT NULL,
-  "catalog_entry_id" TEXT,
-  "day" TEXT NOT NULL,
-  "input_tokens" INTEGER NOT NULL,
-  "output_tokens" INTEGER NOT NULL,
-  PRIMARY KEY ("hash")
-);
-
-CREATE INDEX "idx_usage_charges_session_day" ON "kit_usage_charges" ("session_id", "day");
-
 CREATE TABLE "kit_usage_limit_agent_days" (
   "catalog_entry_id" TEXT NOT NULL,
   "day" TEXT NOT NULL,
@@ -452,8 +461,6 @@ CREATE TABLE "kit_usage_limit_agent_months" (
   "active_seconds" REAL NOT NULL DEFAULT 0,
   "tokens_unknown" INTEGER NOT NULL DEFAULT 0,
   "active_seconds_unknown" INTEGER NOT NULL DEFAULT 0,
-  "opening_tokens" INTEGER,
-  "opening_seconds" REAL,
   PRIMARY KEY ("catalog_entry_id", "month")
 );
 
@@ -488,8 +495,6 @@ CREATE TABLE "kit_usage_limit_months" (
   "active_seconds" REAL NOT NULL DEFAULT 0,
   "tokens_unknown" INTEGER NOT NULL DEFAULT 0,
   "active_seconds_unknown" INTEGER NOT NULL DEFAULT 0,
-  "opening_tokens" INTEGER,
-  "opening_seconds" REAL,
   PRIMARY KEY ("member_id", "month")
 );
 
@@ -525,13 +530,6 @@ CREATE TABLE "kit_usage_limit_requests" (
   "event_ids" TEXT,
   "previous_status" TEXT,
   "created_at" TEXT NOT NULL,
-  "seconds_gap_day" TEXT,
-  "previous_seconds_gap_day" TEXT,
-  "duration_day" TEXT,
-  "duration_provisional" REAL NOT NULL DEFAULT 0,
-  "duration_provisional_until" TEXT,
-  "duration_measured" INTEGER NOT NULL DEFAULT 0,
-  "duration_incomplete" INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY ("session_id", "request_key")
 );
 
@@ -545,21 +543,6 @@ CREATE TABLE "kit_usage_limit_sessions" (
   "active_seconds" REAL,
   "admission_month" TEXT,
   "captured_at" TEXT,
-  "admission_day" TEXT,
-  "events_from" TEXT,
-  "synced_until" TEXT,
-  "sync_pending" INTEGER NOT NULL DEFAULT 0,
-  "expected_input" INTEGER,
-  "expected_output" INTEGER,
-  "gap_from" TEXT,
-  "gap_until" TEXT,
-  "legacy_gap" INTEGER NOT NULL DEFAULT 0,
-  "duration_from" TEXT,
-  "duration_synced_until" TEXT,
-  "duration_expected" REAL,
-  "duration_base_at" TEXT,
-  "duration_pending" INTEGER NOT NULL DEFAULT 0,
-  "duration_revision" INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY ("session_id")
 );
 
@@ -576,18 +559,6 @@ CREATE TABLE "kit_usage_limit_templates" (
   PRIMARY KEY ("template_id"),
   FOREIGN KEY ("template_id") REFERENCES "kit_templates" ("template_id") ON DELETE CASCADE
 );
-
-CREATE TABLE "kit_usage_segments" (
-  "hash" TEXT NOT NULL,
-  "session_id" TEXT NOT NULL,
-  "request_key" TEXT NOT NULL,
-  "start_at" TEXT NOT NULL,
-  "end_at" TEXT NOT NULL,
-  "runtime_ms" REAL NOT NULL,
-  PRIMARY KEY ("hash")
-);
-
-CREATE INDEX "idx_usage_segments_session" ON "kit_usage_segments" ("session_id", "start_at");
 
 CREATE TABLE "quota_override" (
   "subject_id" TEXT,

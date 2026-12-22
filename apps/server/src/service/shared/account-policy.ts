@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { KitError } from "@openagentkit/sdk/protocol";
 import { IsNull } from "typeorm";
 import { KitAdminPrincipalsEntity } from "../../entity/tables/kit-admin-principals.entity.ts";
@@ -61,4 +62,20 @@ export async function adminPrincipal(db: StoreDatabase, memberId: string, initia
 	});
 	if (!inserted) throw new KitError("conflict", "管理员主体已占用，需要核对资源归属");
 	return initial;
+}
+
+export async function sessionSource(
+	db: StoreDatabase,
+	config: import("../../config.ts").ServerConfig,
+	type: KitAccountType,
+	subject: string | null,
+) {
+	const entries = config.loginSources;
+	if (!entries || !subject) return config.oidc;
+	const binding = await db.read((m) => m.findOneBy(KitOidcMemberBindingsEntity, { type, subject_key: subject }));
+	return entries.providers.find(
+		(p) =>
+			entries[type].sources.includes(p.id) &&
+			createHash("sha256").update(p.client.issuer).digest("hex") === binding?.issuer_key,
+	)?.client;
 }

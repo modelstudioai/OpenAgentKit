@@ -173,7 +173,7 @@ async function advance(db: MigrationConnection, index: number, inflight = false)
 	await db.execute(`UPDATE ${progressTable} SET step_index = ?, inflight = ? WHERE slot = 1`, index, Number(inflight));
 }
 
-async function prepareMysqlProgress(db: MigrationConnection, version: PendingVersion, saved?: Progress) {
+export function mysqlMigrationFingerprint(version: PendingVersion) {
 	// 实体快照与历史迁移可能以不同顺序记录等价的约束。指纹核对相同的建表步骤、字段、种子和版本。
 	const payload = version.coveredVersions
 		? [
@@ -181,7 +181,11 @@ async function prepareMysqlProgress(db: MigrationConnection, version: PendingVer
 				version.steps.map((step) => ("sql" in step ? step.changes.map((c) => [c.name, comparable(c.after!)]) : step)),
 			]
 		: version.steps;
-	const fingerprint = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+	return createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+}
+
+async function prepareMysqlProgress(db: MigrationConnection, version: PendingVersion, saved?: Progress) {
+	const fingerprint = mysqlMigrationFingerprint(version);
 	if (saved) {
 		const first = version.steps[0];
 		// 旧版 034 的 TEXT 键无法建表。确认该步尚未落库后登记修正的指纹，再沿用 DDL 恢复。

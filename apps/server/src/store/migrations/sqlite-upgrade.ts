@@ -2,8 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Migration, Step, TableChange } from "../metadata/model.ts";
 import { sqliteTableDifference } from "../metadata/sqlite-model.ts";
 import { sqliteHistory } from "../sqlite-history.ts";
+import { normalizeBranchHistory } from "./branch-history.ts";
 import { program } from "./generated/sqlite.ts";
-import { normalizeLoginHistory } from "./login-history.ts";
 
 function applyVersion(db: DatabaseSync, id: string, apply: () => void, rebuild = false) {
 	const legacyAlterTable = rebuild && Boolean(db.prepare("PRAGMA legacy_alter_table").get()?.legacy_alter_table);
@@ -65,7 +65,7 @@ function applyStep(db: DatabaseSync, id: string, step: Step, rebuild = false) {
 
 function applyNewVersions(db: DatabaseSync, versions: Migration[], raw: Set<string>) {
 	const known = new Set(versions.map((version) => version.id));
-	const { applied, inherited } = normalizeLoginHistory(raw, known);
+	const { applied, inherited } = normalizeBranchHistory(raw, known);
 	for (const id of applied) {
 		if (Number.parseInt(id, 10) >= 33 && !known.has(id)) throw new Error(`SQLite 迁移记录包含未知版本：${id}`);
 	}
