@@ -9,6 +9,7 @@ Web 的 MCP Apps 宿主位于体验页的聊天功能。Kit Server 根据会话�
 | --- | --- | --- | --- |
 | `apps/server` | Node ESM | Node ≥ 24.11.0 | NestJS 与 Express，异步 `createApp(config)` 提供数据面和控制面 |
 | `apps/web` | 纯静态 CSR | 浏览器 | 体验页，支持 Web / H5 |
+| `apps/premiere` | 独立 UXP 目录及本地试用 CCX | Premiere Pro 25.6+ | HappyWan 创作面板与 MA 助手，直接使用个人百炼工作空间，无需 Kit Server |
 | `apps/web-vue` | 纯静态 CSR | 浏览器 | 体验页 Vue 3 平行实现；先做参考实现，暂不进发布产物 |
 | `apps/console` | 纯静态 CSR | 浏览器 | 管理端 |
 | `apps/storybook` | Next.js 静态导出（`out/`） | 构建使用仓库 Node 版本，部署为静态托管 | Fumadocs 文档站与组件预览 |
@@ -62,6 +63,11 @@ production，不复制旧文件，也不跟随壳层 `KIT_ENV`。合并结果传
 开发服务，详细默认值见[服务端 README](../apps/server/README.md#开发时联动启动)。
 
 ## 分层与依赖方向
+
+Premiere 插件的宿主入口 `apps/premiere/src/host.js` 加载 UXP 与 Premiere API，负责本机安全存储、文件与云端调用。
+面板入口 `panel.jsx` 在本地 WebView 复用 kit-chat-ui，只向本插件发出限定操作，禁止直接导入宿主、网络或项目文件模块。
+宿主用工程身份和当前序列核对取材与导入请求。付费生成使用一次性批次，MA Function 只能准备草稿或读取授权范围内的上下文，
+图片 MCP 通过当前会话的工具审批。插件不新增 Kit Server op，不接收服务端的 Provider 密钥。详见[插件验收说明](../apps/premiere/README.md)。
 
 ```text
 apps/server ──► @openagentpack/sdk（上游主入口，仅服务端 runtime import）

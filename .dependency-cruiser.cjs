@@ -16,6 +16,13 @@ const sdkPublicDist = `^packages/sdk/dist/(state|${sdkEntryModules})\\.(js|d\\.t
 module.exports = {
 	forbidden: [
 		{
+			name: "premiere-local-panel-only",
+			comment: "本地 WebView 不持有密钥，也不调用 UXP 或网络模块",
+			severity: "error",
+			from: { path: "^apps/premiere/src/panel\\." },
+			to: { path: "^apps/premiere/src/(host|cloud|assistant|studio|jobs|premiere)\\.|^(uxp|premierepro)$" },
+		},
+		{
 			name: "server-no-directory-sdk",
 			comment: "ADR-0018：Kit 资源发布只使用 SDK 对象入口，不依赖目录项目或源码版本",
 			severity: "error",
@@ -377,6 +384,7 @@ module.exports = {
 					sdkPublicSources, // 明确声明的功能子入口由构建直接消费，见 ADR-0026
 					"(^|/)apps/storybook/(source\\.config\\.ts|lib/|app/)",
 					"^apps/desktop/src/renderer/index\\.ts$", // electron-vite 从同目录 index.html 加载
+					"^apps/premiere/(build\\.mjs|src/(host\\.js|panel\\.jsx))$", // 由清单及两个 HTML 入口加载
 				],
 			},
 			to: {},

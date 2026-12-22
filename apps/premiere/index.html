@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><style>
+html,body{width:100%;height:100%}
+body{display:flex;flex-direction:column;margin:0;overflow:hidden}
+#panel{flex:1;width:100%;height:100%;display:flex}
+#settings,#notice{padding:16px} #notice{display:none} #settings{display:none;flex-direction:column;height:100%;overflow-y:auto}
+#settings>*{flex-shrink:0}
+input{width:100%;margin-bottom:12px} p{white-space:normal} h2{font-size:16px}
+</style></head>
+<body>
+<div id="notice">正在加载 HappyWan… 若长时间未出现面板，请检查 Premiere 的 UXP 是否支持本地 WebView。</div>
+<div id="settings">
+<h2>连接阿里云百炼</h2>
+<p>北京工作空间 · Base URL</p><input id="domain" type="text" value="" placeholder="ws-xxxx.cn-beijing.maas.aliyuncs.com"/>
+<p>个人 API Key</p><input id="token" type="password" placeholder="输入新密钥，留空沿用同一地址的密钥"/>
+<p>MA 模型 ID</p><input id="model" type="text" value="qwen3.7-max"/>
+<p>密钥仅保存在本机 UXP 安全存储中。切换工作空间需重新输入。保存后可在面板测试连接。</p>
+<p id="problem"></p>
+<div><button type="button" id="close">返回</button><button type="button" id="save" uxp-variant="cta">保存配置</button></div>
+<button type="button" id="clear">清除本机密钥</button>
+</div>
+<webview id="panel" width="100%" height="100%" src="plugin:/panel.html"></webview>
+<script src="host.js"></script></body></html>

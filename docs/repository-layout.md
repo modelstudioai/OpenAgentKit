@@ -3,7 +3,7 @@
 ## 顶层
 
 ```
-apps/            可运行应用（server / web / web-vue / console / storybook / desktop）
+apps/            可运行应用（server / web / web-vue / console / storybook / desktop / premiere）
 packages/        可复用包（sdk / chat-ui / chat-ui-vue / eval）
 assets/          生成产物（当前为 assets/skills；dist 不入库）
 docs/            权威文档（见 AGENTS.md 权威顺序）+ adr/ research/
@@ -273,6 +273,9 @@ assets/skills/
   按 TypeScript 符号身份去重，参考优先列出其主入口，不按同名猜测两个合同相同。
 
 ## app 内
+
+- `apps/premiere/` 只包含 Premiere Pro 插件。根目录为 UXP 清单、宿主页面、面板页面和独立构建入口；
+  `src/` 放宿主、创作流程、百炼接入与面板，`tests/` 放模拟宿主与回归，`dist/` 是忽略的本机加载目录和包。
 
 - `apps/server/scripts/dev.mjs` 管理开发环境的 Kit Server 入口和可选的本地 Keycloak 子进程。
   `keycloak-runtime.mjs` 下载并校验本地发行包，`keycloak-dev.mjs` 创建缺失的 Realm 和客户端。
