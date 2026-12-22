@@ -8,6 +8,8 @@ describe("SidebarCollapseHandle 侧栏折叠把手", () => {
 		expect(html).toContain('aria-expanded="true"');
 		expect(html).toContain("收起侧栏");
 		expect(html).toContain("M14.6667 14.6667L13.3334 16.0001L14.6667 17.3334");
+		// 32 盒图标在 12px 槽内不能被 flex 压缩，否则缩成一个点。
+		expect(html).toContain('class="shrink-0"');
 	});
 
 	it("收起态：aria-expanded=false、展开文案、切到右向图标", () => {

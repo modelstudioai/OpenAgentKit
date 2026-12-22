@@ -55,7 +55,12 @@ export function SidebarCollapseHandle({
 			].join(" ")}
 		>
 			<span className="flex h-3 w-3 shrink-0 items-center justify-center">
-				{collapsed ? <SidebarExpandIcon size={32} /> : <SidebarCollapseIcon size={32} />}
+				{/* 32 盒图标在 12px 槽内居中溢出显示：必须 shrink-0，否则会被 flex 压到 12px 缩成一点 */}
+				{collapsed ? (
+					<SidebarExpandIcon size={32} className="shrink-0" />
+				) : (
+					<SidebarCollapseIcon size={32} className="shrink-0" />
+				)}
 			</span>
 		</button>
 	);
