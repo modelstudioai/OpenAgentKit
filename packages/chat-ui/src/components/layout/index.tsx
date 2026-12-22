@@ -1,6 +1,7 @@
 import { useIsMobile } from "@openagentkit/sdk/hooks";
 import * as Dialog from "@radix-ui/react-dialog";
 import { type HTMLAttributes, type ReactNode, useEffect, useState } from "react";
+import { SidebarCollapseIcon, SidebarExpandIcon } from "../icons/index.tsx";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import layoutStrings, { type LayoutStrings } from "./strings.ts";
 
@@ -204,7 +205,7 @@ export interface AsideToggleProps {
 }
 
 /** 桌面内容区右上的面板开关（32 pill，设计稿 68:28064）：常驻同一坐标，不随面板开合
- * 移动——展开时覆盖在面板标题栏右端，收起后留在原位成为展开入口；不依赖 Dialog。
+ * 移动——展开时显示右向箭头（SidebarExpandIcon），收起后显示左向箭头（SidebarCollapseIcon）成为展开入口；不依赖 Dialog。
  * top-6 / right-10 对齐面板标题栏右缘（列上留白 8 + 面板卡顶距 16 + 标题行内边距 16，
  * 右缘为卡片右留白 24 + 标题行内边距 16），纵向中心恒为 40px。 */
 export function AsideToggle({ open, onToggle, openLabel, closeLabel, className = "" }: AsideToggleProps) {
@@ -217,21 +218,12 @@ export function AsideToggle({ open, onToggle, openLabel, closeLabel, className =
 			onClick={onToggle}
 			className={`absolute top-6 right-10 z-10 grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] ${className}`}
 		>
-			{/* 面板开关 16px 图标：lucide panel-right 等价形（稿内矢量未导出路径，语义一致）。 */}
-			<svg
-				aria-hidden="true"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				strokeWidth="1.5"
-				strokeLinecap="round"
-				strokeLinejoin="round"
-				className="size-4"
-			>
-				<rect width="18" height="18" x="3" y="3" rx="2" />
-				<path d="M15 3v18" />
-				<path d="m8 9 3 3-3 3" />
-			</svg>
+			{/* 面板开关：展开态（点击收起）用右向箭头，收起态（点击展开）用左向箭头。 */}
+			{open ? (
+				<SidebarExpandIcon size={32} color="#14151C" />
+			) : (
+				<SidebarCollapseIcon size={32} color="#14151C" />
+			)}
 		</button>
 	);
 }

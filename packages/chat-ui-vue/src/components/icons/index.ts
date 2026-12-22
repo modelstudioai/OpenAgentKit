@@ -905,6 +905,66 @@ export const SettingsIcon = defineComponent({
 	},
 });
 
+export const SidebarCollapseIcon = defineComponent({
+	name: "SidebarCollapseIcon",
+	props: iconProps,
+	setup(props) {
+		return () =>
+			h(
+				"svg",
+				{
+					viewBox: "0 0 32 32",
+					width: props.size,
+					height: props.size,
+					fill: "none",
+					"aria-hidden": "true",
+					focusable: "false",
+					style: props.color ? { color: props.color } : undefined,
+				},
+				[
+					h("path", {
+						d: "M18.0001 10.6667V21.3334M14.6667 14.6667L13.3334 16.0001L14.6667 17.3334M10.6667 12.0001C10.6667 11.6465 10.8072 11.3073 11.0573 11.0573C11.3073 10.8072 11.6465 10.6667 12.0001 10.6667H20.0001C20.3537 10.6667 20.6928 10.8072 20.9429 11.0573C21.1929 11.3073 21.3334 11.6465 21.3334 12.0001V20.0001C21.3334 20.3537 21.1929 20.6928 20.9429 20.9429C20.6928 21.1929 20.3537 21.3334 20.0001 21.3334H12.0001C11.6465 21.3334 11.3073 21.1929 11.0573 20.9429C10.8072 20.6928 10.6667 20.3537 10.6667 20.0001V12.0001Z",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						"stroke-linejoin": "round",
+						stroke: "currentColor",
+						"stroke-opacity": "0.6",
+					}),
+				],
+			);
+	},
+});
+
+export const SidebarExpandIcon = defineComponent({
+	name: "SidebarExpandIcon",
+	props: iconProps,
+	setup(props) {
+		return () =>
+			h(
+				"svg",
+				{
+					viewBox: "0 0 32 32",
+					width: props.size,
+					height: props.size,
+					fill: "none",
+					"aria-hidden": "true",
+					focusable: "false",
+					style: props.color ? { color: props.color } : undefined,
+				},
+				[
+					h("path", {
+						d: "M18.0001 10.6667V21.3334M13.3333 14.6667L14.6666 16.0001L13.3333 17.3334M10.6667 12.0001C10.6667 11.6465 10.8072 11.3073 11.0573 11.0573C11.3073 10.8072 11.6465 10.6667 12.0001 10.6667H20.0001C20.3537 10.6667 20.6928 10.8072 20.9429 11.0573C21.1929 11.3073 21.3334 11.6465 21.3334 12.0001V20.0001C21.3334 20.3537 21.1929 20.6928 20.9429 20.9429C20.6928 21.1929 20.3537 21.3334 20.0001 21.3334H12.0001C11.6465 21.3334 11.3073 21.1929 11.0573 20.9429C10.8072 20.6928 10.6667 20.3537 10.6667 20.0001V12.0001Z",
+						"stroke-width": "1.1",
+						"stroke-linecap": "round",
+						"stroke-linejoin": "round",
+						stroke: "currentColor",
+						"stroke-opacity": "0.6",
+					}),
+				],
+			);
+	},
+});
+
 export const TextRecognitionIcon = defineComponent({
 	name: "TextRecognitionIcon",
 	props: iconProps,

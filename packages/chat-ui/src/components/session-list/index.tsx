@@ -19,11 +19,14 @@ const STATUS_MARKS: Record<StatusMark, StatusMarkShape> = {
 	completed: { kind: "dot", className: "bg-[var(--kit-success)]" },
 };
 
-/** 服务端索引状态（协议词汇）→ 展示标记的映射：协议词汇收敛在此一处，prop 与标记只认中性词。 */
+/** 服务端索引状态（协议词汇）→ 展示标记的映射：协议词汇收敛在此一处，prop 与标记只认中性词。
+ * 索引终态只有 idle、没有「已完成」语义：调用方可在观察到回合收敛后把行状态回写成
+ * `completed`，点亮「已完成」圆点（非协议值，仅作前端提示）。 */
 const SESSION_STATUS_MARKS: Record<string, StatusMark> = {
 	running: "running",
 	requires_action: "attention",
 	failed: "failed",
+	completed: "completed",
 };
 
 /** 行内标记取值次序：打开行实时态 > 该行索引状态（列表重取前的滞留值最弱）。 */
