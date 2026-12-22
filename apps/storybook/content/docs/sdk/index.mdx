@@ -118,12 +118,12 @@ Provider 凭据始终留在后端；浏览器不导入 SDK 主入口或 `interna
 - `@openagentkit/sdk` 当前仍标记为 `private: true`。本栏目示例面向仓库 workspace
   与源码集成，不代表这些包已经正式发布到 npm。
 
-仓库当前精确依赖 npm 正式发布的 `@openagentpack/sdk@0.11.0`，包内容由
+仓库当前精确依赖 npm 发布的 beta 版 `@openagentpack/sdk@0.12.0-beta-1f9898c-05920099-20261222`，包内容由
 `pnpm-lock.yaml` integrity 锁定。
 其浏览器安全的 `session-events` 公开入口提供 `SessionEvent` 与
 `createBailianSessionEventNormalizer`，服务端公开接口提供 `listSessionThreads` 与
 `listSessionThreadEvents`。依赖升级后需核对这些公开导出，并运行仓库测试套件。
-正式版本可安装不代表已完成真实 Cloud 联调；实际验收结果以对应测试与联调证据为准。
+安装成功不代表已完成真实 Cloud 联调；实际验收结果以对应测试与联调证据为准。
 
 本栏目是公开 API 的使用指南；协议与后端操作的权威定义分别在仓库 `docs/protocol.md`、
 `docs/interfaces.md`，站内接口说明见[接口总览](/docs/server-api)。

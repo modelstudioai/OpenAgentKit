@@ -1,18 +1,18 @@
 import { transformSessionEvent } from "../messages/merge.ts";
 import type { ChatMessage, MessageStatus, MessageTransformer } from "../messages/types.ts";
-import { snapshotFingerprint } from "../protocol/event-snapshots.ts";
 import {
 	type ArtifactDescriptor,
 	type AttachmentRef,
 	deriveApprovalState,
 	type MessageFileAssociation,
+	mergeChatEvent,
 	type SessionEvent,
+	snapshotFingerprint,
 	stableEventId,
 	type ToolApproval,
 	type ToolApprovalsResponse,
 	threadIdOf,
 } from "../protocol/index.ts";
-import { mergeChatEvent } from "./event-merge.ts";
 import {
 	attachmentParts,
 	compareEventUpdates,

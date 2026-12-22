@@ -42,6 +42,9 @@
 - [BailianStreamResponse](#bailianstreamresponse)
 - [BailianEventsPage](#bailianeventspage)
 - [SessionEvent](#sessionevent)
+- [mergeChatEvent](#mergechatevent)
+- [reconcileChatPartial](#reconcilechatpartial)
+- [snapshotFingerprint](#snapshotfingerprint)
 - [SendMessageRequest](#sendmessagerequest)
 - [SendMessageResponse](#sendmessageresponse)
 - [ToolApprovalsResponse](#toolapprovalsresponse)
@@ -83,7 +86,7 @@ export function createSessionEventChatProvider(options: SessionEventChatProvider
 ```
 
 
-<!-- source-sha256: 4bb2596eaf0c93fa5f93da6b7dec03c6a7011567a2c2f838e01952161de78d5d; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 4bb2596eaf0c93fa5f93da6b7dec03c6a7011567a2c2f838e01952161de78d5d; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## SessionEventChatProviderOptions
 
@@ -114,7 +117,7 @@ import type { SessionEventChatProviderOptions } from "@openagentkit/sdk/provider
 | `connectTimeoutMs` | 否 | `number \| undefined` |
 | `idleTimeoutMs` | 否 | `number \| undefined` |
 
-<!-- source-sha256: 4bb2596eaf0c93fa5f93da6b7dec03c6a7011567a2c2f838e01952161de78d5d; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 4bb2596eaf0c93fa5f93da6b7dec03c6a7011567a2c2f838e01952161de78d5d; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## SessionEventStreamOperation
 
@@ -134,7 +137,7 @@ import type { SessionEventStreamOperation } from "@openagentkit/sdk/providers/se
 | --- | --- | --- |
 | `buildRequest` | 是 | `(input: { sessionId: string; after?: string \| null; }, context: BackendRequestContext) => BackendRequestSpec \| Promise<BackendRequestSpec>` |
 
-<!-- source-sha256: 4bb2596eaf0c93fa5f93da6b7dec03c6a7011567a2c2f838e01952161de78d5d; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 4bb2596eaf0c93fa5f93da6b7dec03c6a7011567a2c2f838e01952161de78d5d; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## BackendOperation
 
@@ -155,7 +158,7 @@ import type { BackendOperation } from "@openagentkit/sdk/providers";
 | `buildRequest` | 是 | `(input: Input, context: BackendRequestContext) => BackendRequestSpec \| Promise<BackendRequestSpec>` |
 | `mapResponse` | 是 | `(response: Response, context: BackendRequestContext & { input: Input; }) => Output \| Promise<Output>` |
 
-<!-- source-sha256: 95e4e1902f98e59c4d858a99fc748604ff240102a24e9ba4837041b4d7e51e7d; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 95e4e1902f98e59c4d858a99fc748604ff240102a24e9ba4837041b4d7e51e7d; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## BackendRequestContext
 
@@ -175,7 +178,7 @@ import type { BackendRequestContext } from "@openagentkit/sdk/providers";
 | --- | --- | --- |
 | `signal` | 否 | `AbortSignal \| undefined` |
 
-<!-- source-sha256: 95e4e1902f98e59c4d858a99fc748604ff240102a24e9ba4837041b4d7e51e7d; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 95e4e1902f98e59c4d858a99fc748604ff240102a24e9ba4837041b4d7e51e7d; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## BackendRequestSpec
 
@@ -196,7 +199,7 @@ import type { BackendRequestSpec } from "@openagentkit/sdk/providers";
 | `path` | 是 | `string` |
 | `init` | 否 | `Omit<RequestInit, "signal"> \| undefined` |
 
-<!-- source-sha256: 95e4e1902f98e59c4d858a99fc748604ff240102a24e9ba4837041b4d7e51e7d; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 95e4e1902f98e59c4d858a99fc748604ff240102a24e9ba4837041b4d7e51e7d; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## createSseStream
 
@@ -368,7 +371,7 @@ import type { ChatProvider } from "@openagentkit/sdk/providers";
 | `toolApprovals` | 是 | `(sessionId: string) => Promise<ToolApprovalsResponse>` |
 | `submitToolApproval` | 是 | `(sessionId: string, decision: ToolApprovalDecision) => Promise<SendMessageResponse>` |
 
-<!-- source-sha256: b10512f016f2dd1ed98ef890293d3a782593d2240000cca75c2621d118f9f29c; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: b10512f016f2dd1ed98ef890293d3a782593d2240000cca75c2621d118f9f29c; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## ChatProvider.stream
 
@@ -389,7 +392,7 @@ import type { ChatProvider } from "@openagentkit/sdk/providers";
 ```
 
 
-<!-- source-sha256: b10512f016f2dd1ed98ef890293d3a782593d2240000cca75c2621d118f9f29c; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: b10512f016f2dd1ed98ef890293d3a782593d2240000cca75c2621d118f9f29c; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## ChatProvider.listEvents
 
@@ -407,7 +410,7 @@ import type { ChatProvider } from "@openagentkit/sdk/providers";
 ```
 
 
-<!-- source-sha256: b10512f016f2dd1ed98ef890293d3a782593d2240000cca75c2621d118f9f29c; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: b10512f016f2dd1ed98ef890293d3a782593d2240000cca75c2621d118f9f29c; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## ChatProvider.readRemoteStatus
 
@@ -425,7 +428,7 @@ import type { ChatProvider } from "@openagentkit/sdk/providers";
 ```
 
 
-<!-- source-sha256: b10512f016f2dd1ed98ef890293d3a782593d2240000cca75c2621d118f9f29c; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: b10512f016f2dd1ed98ef890293d3a782593d2240000cca75c2621d118f9f29c; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## ChatProvider.sendMessage
 
@@ -444,7 +447,7 @@ import type { ChatProvider } from "@openagentkit/sdk/providers";
 ```
 
 
-<!-- source-sha256: b10512f016f2dd1ed98ef890293d3a782593d2240000cca75c2621d118f9f29c; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: b10512f016f2dd1ed98ef890293d3a782593d2240000cca75c2621d118f9f29c; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## ChatProvider.interrupt
 
@@ -462,7 +465,7 @@ import type { ChatProvider } from "@openagentkit/sdk/providers";
 ```
 
 
-<!-- source-sha256: b10512f016f2dd1ed98ef890293d3a782593d2240000cca75c2621d118f9f29c; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: b10512f016f2dd1ed98ef890293d3a782593d2240000cca75c2621d118f9f29c; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## ChatProvider.toolApprovals
 
@@ -520,7 +523,7 @@ MessageTransformer | undefined
 ```
 
 
-<!-- source-sha256: b10512f016f2dd1ed98ef890293d3a782593d2240000cca75c2621d118f9f29c; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: b10512f016f2dd1ed98ef890293d3a782593d2240000cca75c2621d118f9f29c; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## transformSessionEvent
 
@@ -540,7 +543,7 @@ export function transformSessionEvent({ messages, event, identity }: MessageTran
 ```
 
 
-<!-- source-sha256: a1536c6cbc7cefca873b80cc77d9be71e547418aacbcfa0c8c078ab04048922b; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: a1536c6cbc7cefca873b80cc77d9be71e547418aacbcfa0c8c078ab04048922b; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## MessageTransformer
 
@@ -557,7 +560,7 @@ export type MessageTransformer = (input: MessageTransformInput) => MessageTransf
 ```
 
 
-<!-- source-sha256: 2f667950b58a0e64a5f120121ffccbd5dbd59b0bcb45c6c653a8c0cc6b30cfb0; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 2f667950b58a0e64a5f120121ffccbd5dbd59b0bcb45c6c653a8c0cc6b30cfb0; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## MessageTransformInput
 
@@ -580,7 +583,7 @@ import type { MessageTransformInput } from "@openagentkit/sdk/messages";
 | `event` | 是 | `{ type: string; event_id?: string \| undefined; role?: string \| undefined; created_at?: string \| undefined; content?: { [x: string]: unknown; type: string; text?: string \| undefined; data?: unknown; }[] \| undefined; metadata?: Record<string, unknown> \| undefined; is_error?: boolean \| null \| undefined; code?: string \| null \| undefined; message?: string \| null \| undefined; }` |
 | `identity` | 是 | `string` |
 
-<!-- source-sha256: 2f667950b58a0e64a5f120121ffccbd5dbd59b0bcb45c6c653a8c0cc6b30cfb0; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 2f667950b58a0e64a5f120121ffccbd5dbd59b0bcb45c6c653a8c0cc6b30cfb0; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## MessageTransformResult
 
@@ -602,7 +605,7 @@ import type { MessageTransformResult } from "@openagentkit/sdk/messages";
 | `messages` | 是 | `ChatMessage[]` |
 | `artifacts` | 否 | `ArtifactDescriptor[] \| undefined` |
 
-<!-- source-sha256: 2f667950b58a0e64a5f120121ffccbd5dbd59b0bcb45c6c653a8c0cc6b30cfb0; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 2f667950b58a0e64a5f120121ffccbd5dbd59b0bcb45c6c653a8c0cc6b30cfb0; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## createKitChatProvider
 
@@ -619,7 +622,7 @@ export function createKitChatProvider(client: Pick<KitClient, "listEvents" | "st
 ```
 
 
-<!-- source-sha256: 6eb280beab119793ed33a2e14fe51de5c36c483f89f783e71ec3a21e8f17d81a; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 6eb280beab119793ed33a2e14fe51de5c36c483f89f783e71ec3a21e8f17d81a; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## StreamSessionOptions
 
@@ -669,7 +672,7 @@ export function createBailianChatProvider(options: BailianChatProviderOptions): 
 ```
 
 
-<!-- source-sha256: fa4a77bb4e97bdb8812a1f604b3d1f74e4ec5ae37c1d8b24135f66008aee9eb9; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: fa4a77bb4e97bdb8812a1f604b3d1f74e4ec5ae37c1d8b24135f66008aee9eb9; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## createBailianSessionEventNormalizer
 
@@ -688,7 +691,7 @@ export function createBailianSessionEventNormalizer(options?: BailianSessionEven
 ```
 
 
-<!-- source-sha256: 7308ff12cdd0986aa4eb72049420e0256540ae2f20bcf08b851d7cb39323a6b2; doc-sha256: d58ec8497bd9ab629ead56edb8198416d6e3bf3d82d930da54a3dea8bff73990 -->
+<!-- source-sha256: 8a52fae0ae623d3479c8aab09bfa80e4d3cc4980ec879575851904392a8a0186; doc-sha256: 494a49ad78c4105be75a0c986bbf19cfc20e3be89dbb273d53372b39f3a1175a -->
 
 ## BailianChatProviderOptions
 
@@ -724,7 +727,7 @@ import type { BailianChatProviderOptions } from "@openagentkit/sdk/providers/bai
 | `listThreads` | 否 | `BailianOperation<BailianThreadQuery, { data: { id: string; session_id: string; parent_thread_id: string; agent: { id: string; version?: number \| undefined; name?: string \| undefined; }; status: string; created_at: string; updated_at: string; agent_name?: string \| undefined; archived_at?: string \| null \| undefined; }[]; next_page_token: string \| null; }> \| undefined` |
 | `listThreadEvents` | 否 | `BailianOperation<BailianThreadQuery & { threadId: string; }, BailianEventsPage> \| undefined` |
 
-<!-- source-sha256: 76c47a6fd93c407487caf5dc8458d6d433396a83c244dd6525bc26e3685abf7c; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 76c47a6fd93c407487caf5dc8458d6d433396a83c244dd6525bc26e3685abf7c; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## openStream
 
@@ -750,7 +753,7 @@ BackendOperation<{ sessionId: string; }, BailianStreamResponse>
 | `buildRequest` | 是 | `(input: { sessionId: string; }, context: BackendRequestContext) => BackendRequestSpec \| Promise<BackendRequestSpec>` |
 | `mapResponse` | 是 | `(response: Response, context: BackendRequestContext & { input: { sessionId: string; }; }) => BailianStreamResponse \| Promise<BailianStreamResponse>` |
 
-<!-- source-sha256: 76c47a6fd93c407487caf5dc8458d6d433396a83c244dd6525bc26e3685abf7c; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 76c47a6fd93c407487caf5dc8458d6d433396a83c244dd6525bc26e3685abf7c; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## listEvents
 
@@ -775,7 +778,7 @@ BackendOperation<{ sessionId: string; pageToken?: string; }, BailianEventsPage>
 | `buildRequest` | 是 | `(input: { sessionId: string; pageToken?: string; }, context: BackendRequestContext) => BackendRequestSpec \| Promise<BackendRequestSpec>` |
 | `mapResponse` | 是 | `(response: Response, context: BackendRequestContext & { input: { sessionId: string; pageToken?: string; }; }) => BailianEventsPage \| Promise<BailianEventsPage>` |
 
-<!-- source-sha256: 76c47a6fd93c407487caf5dc8458d6d433396a83c244dd6525bc26e3685abf7c; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 76c47a6fd93c407487caf5dc8458d6d433396a83c244dd6525bc26e3685abf7c; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## BailianStreamResponse
 
@@ -796,7 +799,7 @@ import type { BailianStreamResponse } from "@openagentkit/sdk/providers/bailian"
 | `response` | 是 | `Response` |
 | `ready` | 是 | `Promise<void>` |
 
-<!-- source-sha256: 76c47a6fd93c407487caf5dc8458d6d433396a83c244dd6525bc26e3685abf7c; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 76c47a6fd93c407487caf5dc8458d6d433396a83c244dd6525bc26e3685abf7c; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## BailianEventsPage
 
@@ -818,7 +821,7 @@ import type { BailianEventsPage } from "@openagentkit/sdk/providers/bailian";
 | `events` | 是 | `Record<string, unknown>[]` |
 | `nextPageToken` | 否 | `string \| null \| undefined` |
 
-<!-- source-sha256: 76c47a6fd93c407487caf5dc8458d6d433396a83c244dd6525bc26e3685abf7c; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 76c47a6fd93c407487caf5dc8458d6d433396a83c244dd6525bc26e3685abf7c; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## SessionEvent
 
@@ -848,7 +851,59 @@ export type SessionEvent = { type: string; event_id?: string | undefined; role?:
 | `code` | 否 | `string \| null \| undefined` |
 | `message` | 否 | `string \| null \| undefined` |
 
-<!-- source-sha256: 19898cd813f32186233349faf10be579ce2e7ab95461563eb7b354c2abd7ad1f; doc-sha256: 28a2b134f45aa633a78c3ea7121a45f36a7d0f24b115f5c09016b6e855f4b254 -->
+<!-- source-sha256: c81480179da9f4b81a491e6f3beb3bccdbd50d10dc1daaa96c5f6bd129ced7b7; doc-sha256: 28a2b134f45aa633a78c3ea7121a45f36a7d0f24b115f5c09016b6e855f4b254 -->
+
+## mergeChatEvent
+
+按流内顺序合并同一事件的累计快照，保护消息与推理的非空正文。
+
+从 `@openagentkit/sdk/protocol` 导入 `mergeChatEvent`。
+公开入口为 `packages/sdk/src/protocol/index.ts`，声明位于 `packages/sdk/src/protocol/chat-events.ts`。
+说明来自 `docs/protocol.md`。
+[可编译示例](../examples/chat-snapshots.ts)
+
+
+```ts
+export function mergeChatEvent(previous: SessionEvent | undefined, incoming: SessionEvent): SessionEvent;
+```
+
+
+<!-- source-sha256: 5ed81f4f402608a250796789f9a23d7851cc039883a22deb0b50cd47326d776e; doc-sha256: 494a49ad78c4105be75a0c986bbf19cfc20e3be89dbb273d53372b39f3a1175a -->
+
+## reconcileChatPartial
+
+核对历史和实时流中生成中的助手文本。分叉时保留当前正文并返回 pending。
+
+从 `@openagentkit/sdk/protocol` 导入 `reconcileChatPartial`。
+公开入口为 `packages/sdk/src/protocol/index.ts`，声明位于 `packages/sdk/src/protocol/chat-events.ts`。
+说明来自 `docs/protocol.md`。
+[可编译示例](../examples/chat-snapshots.ts)
+
+- 只协调展示正文。会话状态、审批和发送仍须独立核验。
+
+```ts
+export function reconcileChatPartial(current: SessionEvent, candidate: SessionEvent): { event: SessionEvent; status: "resolved" | "pending" | "incompatible" | "unrelated"; };
+```
+
+
+<!-- source-sha256: 5ed81f4f402608a250796789f9a23d7851cc039883a22deb0b50cd47326d776e; doc-sha256: 494a49ad78c4105be75a0c986bbf19cfc20e3be89dbb273d53372b39f3a1175a -->
+
+## snapshotFingerprint
+
+按稳定键序生成快照字符串，用于内容比较。结果含正文和业务字段，不可写入日志。
+
+从 `@openagentkit/sdk/protocol` 导入 `snapshotFingerprint`。
+公开入口为 `packages/sdk/src/protocol/index.ts`，声明位于 `packages/sdk/src/protocol/event-snapshots.ts`。
+说明来自 `docs/protocol.md`。
+[可编译示例](../examples/chat-snapshots.ts)
+
+
+```ts
+export function snapshotFingerprint(event: SessionEvent): string;
+```
+
+
+<!-- source-sha256: f0e3840cd3b1c0fdfd853e764111eea4c9300d98013ffb4e01e900b9ed41409b; doc-sha256: 494a49ad78c4105be75a0c986bbf19cfc20e3be89dbb273d53372b39f3a1175a -->
 
 ## SendMessageRequest
 
@@ -893,7 +948,7 @@ export type SendMessageResponse = { session_id: string; accepted: boolean; event
 | `accepted` | 是 | `boolean` |
 | `event_ids` | 是 | `string[]` |
 
-<!-- source-sha256: 898cc1a985f83e9b1569eac6cd9e0ba87dc93cf7b160653d053b9ae351a9ca24; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 898cc1a985f83e9b1569eac6cd9e0ba87dc93cf7b160653d053b9ae351a9ca24; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## ToolApprovalsResponse
 
@@ -973,7 +1028,7 @@ declare class KitError {
 | `stack` | 否 | `string \| undefined` |
 | `cause` | 否 | `unknown` |
 
-<!-- source-sha256: 97c46811e0d3727b5648a249d5566c657ba7392501d96f017e545a7e18403bc1; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 97c46811e0d3727b5648a249d5566c657ba7392501d96f017e545a7e18403bc1; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## BailianOperation
 
@@ -994,7 +1049,7 @@ export type BailianOperation = BackendOperation<Input, Output>;
 | `buildRequest` | 是 | `(input: Input, context: BackendRequestContext) => BackendRequestSpec \| Promise<BackendRequestSpec>` |
 | `mapResponse` | 是 | `(response: Response, context: BackendRequestContext & { input: Input; }) => Output \| Promise<Output>` |
 
-<!-- source-sha256: 76c47a6fd93c407487caf5dc8458d6d433396a83c244dd6525bc26e3685abf7c; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 76c47a6fd93c407487caf5dc8458d6d433396a83c244dd6525bc26e3685abf7c; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## BailianRequestSpec
 
@@ -1015,7 +1070,7 @@ export type BailianRequestSpec = BackendRequestSpec;
 | `path` | 是 | `string` |
 | `init` | 否 | `Omit<RequestInit, "signal"> \| undefined` |
 
-<!-- source-sha256: 76c47a6fd93c407487caf5dc8458d6d433396a83c244dd6525bc26e3685abf7c; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 76c47a6fd93c407487caf5dc8458d6d433396a83c244dd6525bc26e3685abf7c; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## BailianRequestContext
 
@@ -1035,7 +1090,7 @@ export type BailianRequestContext = BackendRequestContext;
 | --- | --- | --- |
 | `signal` | 否 | `AbortSignal \| undefined` |
 
-<!-- source-sha256: 76c47a6fd93c407487caf5dc8458d6d433396a83c244dd6525bc26e3685abf7c; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 76c47a6fd93c407487caf5dc8458d6d433396a83c244dd6525bc26e3685abf7c; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## createBailianThreadOperations
 
@@ -1052,7 +1107,7 @@ export function createBailianThreadOperations(options?: { basePath?: string; }):
 ```
 
 
-<!-- source-sha256: 57c980cfbad8f9874f7fea82f85630a6987db09f32cdfd876f5e6abe97bdaaee; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 57c980cfbad8f9874f7fea82f85630a6987db09f32cdfd876f5e6abe97bdaaee; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## BailianThreadOperations
 
@@ -1073,7 +1128,7 @@ import type { BailianThreadOperations } from "@openagentkit/sdk/providers/bailia
 | `listThreads` | 是 | `BailianOperation<BailianThreadQuery, { data: { id: string; session_id: string; parent_thread_id: string; agent: { id: string; version?: number \| undefined; name?: string \| undefined; }; status: string; created_at: string; updated_at: string; agent_name?: string \| undefined; archived_at?: string \| null \| undefined; }[]; next_page_token: string \| null; }>` |
 | `listThreadEvents` | 是 | `BailianOperation<BailianThreadQuery & { threadId: string; }, BailianEventsPage>` |
 
-<!-- source-sha256: 76c47a6fd93c407487caf5dc8458d6d433396a83c244dd6525bc26e3685abf7c; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 76c47a6fd93c407487caf5dc8458d6d433396a83c244dd6525bc26e3685abf7c; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## BailianThreadQuery
 
@@ -1095,7 +1150,7 @@ import type { BailianThreadQuery } from "@openagentkit/sdk/providers/bailian";
 | `limit` | 否 | `number \| undefined` |
 | `pageToken` | 否 | `string \| undefined` |
 
-<!-- source-sha256: 76c47a6fd93c407487caf5dc8458d6d433396a83c244dd6525bc26e3685abf7c; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: 76c47a6fd93c407487caf5dc8458d6d433396a83c244dd6525bc26e3685abf7c; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## ThreadQueryOptions
 
@@ -1117,7 +1172,7 @@ import type { ThreadQueryOptions } from "@openagentkit/sdk/providers";
 | `pageToken` | 否 | `string \| undefined` |
 | `signal` | 否 | `AbortSignal \| undefined` |
 
-<!-- source-sha256: b10512f016f2dd1ed98ef890293d3a782593d2240000cca75c2621d118f9f29c; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: b10512f016f2dd1ed98ef890293d3a782593d2240000cca75c2621d118f9f29c; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## ChatProvider.listThreads
 
@@ -1135,7 +1190,7 @@ import type { ThreadQueryOptions } from "@openagentkit/sdk/providers";
 ```
 
 
-<!-- source-sha256: b10512f016f2dd1ed98ef890293d3a782593d2240000cca75c2621d118f9f29c; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: b10512f016f2dd1ed98ef890293d3a782593d2240000cca75c2621d118f9f29c; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## ChatProvider.listThreadEvents
 
@@ -1153,7 +1208,7 @@ import type { ThreadQueryOptions } from "@openagentkit/sdk/providers";
 ```
 
 
-<!-- source-sha256: b10512f016f2dd1ed98ef890293d3a782593d2240000cca75c2621d118f9f29c; doc-sha256: e39178ddffdc118896d721a0107fd0dac911428d34604ebd5bc96eb518bf1282 -->
+<!-- source-sha256: b10512f016f2dd1ed98ef890293d3a782593d2240000cca75c2621d118f9f29c; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## ClientOperations
 

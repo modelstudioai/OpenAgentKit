@@ -129,7 +129,7 @@ export function ApprovalList({ chat }: { chat: UseChatResult }) {
 				<ToolApprovalCard
 					key={JSON.stringify([approval.batch_id, approval.call_id])}
 					approval={approval}
-					onDecision={chat.submitApproval}
+					onDecision={(decision) => chat.submitApproval(decision, { requireConnected: true })}
 					onRefresh={chat.refreshApprovals}
 				/>
 			))}
@@ -358,7 +358,7 @@ function ChatPanel({ sessionId }: { sessionId: string | null }) {
 		sending.current = true;
 		setError(null);
 		try {
-			await chat.send(text.trim());
+			await chat.send(text.trim(), { requireConnected: true });
 			setDraft((current) => (current === text ? "" : current));
 		} catch (cause) {
 			report(cause);

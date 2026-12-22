@@ -121,6 +121,7 @@
 		"example": "examples/custom-chat.tsx",
 		"notes": [
 			"Promise 成功表示已受理，Agent 回应的完成由业务事件确定。",
+			"已选会话可传 requireConnected: true。未就绪时立即拒绝，保留草稿供用户重试。",
 			"失败时保留草稿，连接恢复时禁止自动重发。",
 			"创建后立即传 options.sessionId，避免引用上一次渲染选中的 ID。"
 		]
@@ -160,6 +161,7 @@
 		"example": "examples/approval-list.tsx",
 		"notes": [
 			"参数或有效性变化时，须重新审阅与确认。",
+			"第二个参数可传 { requireConnected: true }，避免为提交审批重新建连。",
 			"后端独立校验归属、当前批次和调用，以及是否已有回复。"
 		]
 	},

@@ -1,8 +1,17 @@
 import { KitError } from "./errors.ts";
 import type { SessionEvent } from "./events.ts";
 
+/** 序号为 null 表示未提供。仅移除事件元数据的这个字段，保留 0 和业务数据中的空值。 */
+function normalizeSequence(event: SessionEvent): SessionEvent {
+	if (event.metadata?.sequence_number !== null) return event;
+	const { metadata, ...rest } = event;
+	const { sequence_number: _, ...fields } = metadata;
+	return Object.keys(fields).length ? { ...rest, metadata: fields } : rest;
+}
+
 /** 合并 SDK 的累计快照，不再把正文作为 delta 追加。缺失字段保留，显式空值替换。 */
 export function mergeEventSnapshots(previous: SessionEvent | undefined, incoming: SessionEvent): SessionEvent {
+	incoming = normalizeSequence(incoming);
 	if (!previous) return incoming;
 	if (previous.metadata?.event_status === "completed" && incoming.metadata?.event_status === "in_progress")
 		return previous;
@@ -17,7 +26,7 @@ export function mergeEventSnapshots(previous: SessionEvent | undefined, incoming
 
 /** JSON 对象的字段顺序不代表快照版本。数组顺序仍有业务含义。 */
 export function snapshotFingerprint(event: SessionEvent): string {
-	return JSON.stringify(event, (_key, value: unknown) => {
+	return JSON.stringify(normalizeSequence(event), (_key, value: unknown) => {
 		if (value && typeof value === "object" && !Array.isArray(value))
 			return Object.fromEntries(
 				Object.entries(value).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),

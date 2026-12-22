@@ -389,6 +389,33 @@
 		]
 	},
 	{
+		"name": "mergeChatEvent",
+		"export": "mergeChatEvent",
+		"module": "protocol",
+		"description": "按流内顺序合并同一事件的累计快照，保护消息与推理的非空正文。",
+		"doc": "docs/protocol.md",
+		"example": "examples/chat-snapshots.ts"
+	},
+	{
+		"name": "reconcileChatPartial",
+		"export": "reconcileChatPartial",
+		"module": "protocol",
+		"description": "核对历史和实时流中生成中的助手文本。分叉时保留当前正文并返回 pending。",
+		"doc": "docs/protocol.md",
+		"example": "examples/chat-snapshots.ts",
+		"notes": [
+			"只协调展示正文。会话状态、审批和发送仍须独立核验。"
+		]
+	},
+	{
+		"name": "snapshotFingerprint",
+		"export": "snapshotFingerprint",
+		"module": "protocol",
+		"description": "按稳定键序生成快照字符串，用于内容比较。结果含正文和业务字段，不可写入日志。",
+		"doc": "docs/protocol.md",
+		"example": "examples/chat-snapshots.ts"
+	},
+	{
 		"name": "SendMessageRequest",
 		"export": "SendMessageRequest",
 		"module": "protocol",

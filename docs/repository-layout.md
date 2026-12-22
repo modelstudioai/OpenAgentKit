@@ -11,7 +11,7 @@ scripts/         仓库级脚本（start、dev、kit、skills、check-docs、che
 .githooks/       本地 hook（core.hooksPath）；完整本地验收使用 pnpm gate
 ```
 
-- 上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.11.0`，由精确版本与
+- 上游 SDK 使用 npm 发布的 beta 版 `@openagentpack/sdk@0.12.0-beta-1f9898c-05920099-20261222`，由精确版本与
   `pnpm-lock.yaml` integrity 锁定。
 - `scripts/start.mjs` 按 `KIT_ENV` 分流。`pnpm start:dev` 在 `.env.development` 和旧 `.env` 都不存在时
   交互配置 Mock / 真实百炼并生成管理员令牌，写入 `.env.development`；已有文件原样复用，然后接续

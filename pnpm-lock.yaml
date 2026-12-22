@@ -172,8 +172,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/eval
       '@openagentpack/sdk':
-        specifier: 0.11.0
-        version: 0.11.0
+        specifier: 0.12.0-beta-1f9898c-05920099-20261222
+        version: 0.12.0-beta-1f9898c-05920099-20261222
       jose:
         specifier: 6.2.18
         version: 6.2.18
@@ -524,8 +524,8 @@ importers:
         version: 4.6.5
     devDependencies:
       '@openagentpack/sdk':
-        specifier: 0.11.0
-        version: 0.11.0
+        specifier: 0.12.0-beta-1f9898c-05920099-20261222
+        version: 0.12.0-beta-1f9898c-05920099-20261222
       tsup:
         specifier: ^8.5.1
         version: 8.5.1(jiti@2.7.0)(postcss@8.5.33)(tsx@4.23.15)(typescript@5.9.3)(yaml@2.9.1)
@@ -539,8 +539,8 @@ importers:
   packages/sdk:
     dependencies:
       '@openagentpack/sdk':
-        specifier: 0.11.0
-        version: 0.11.0
+        specifier: 0.12.0-beta-1f9898c-05920099-20261222
+        version: 0.12.0-beta-1f9898c-05920099-20261222
       zod:
         specifier: 4.6.5
         version: 4.6.5
@@ -1980,8 +1980,8 @@ packages:
   '@one-ini/wasm@0.2.1':
     resolution: {integrity: sha512-TUqERXGNTifZ9y2g3wPxQrw3HpHv/02DsW3D90T9x0hhonrL1ZqpSmNrU2XkoIq0fP1N6gZfVQzy2Fw1ZvGBNg==}
 
-  '@openagentpack/sdk@0.11.0':
-    resolution: {integrity: sha512-1H2s5LPGPg9gC7AUs6EQ0R7HVkuV1sX/FGQXIpINJ5rrVSFtvHwOgt7rXZdfyiGoGt2WAmd9WZwzHzgYAi/14A==}
+  '@openagentpack/sdk@0.12.0-beta-1f9898c-05920099-20261222':
+    resolution: {integrity: sha512-y+LSJO74KUML4w1GEIsRKINqPHdVFiQg93wIzm2fMAt0ZBMUmBpPKSbcOMm8qzl26Ku3CUeIba4rE39fulo3Hw==, tarball: https://registry.npmjs.org/@openagentpack/sdk/-/sdk-0.12.0-beta-1f9898c-05920099-20261222.tgz}
     engines: {node: '>=18.17.0'}
 
   '@oxc-project/types@0.156.0':
@@ -8660,7 +8660,7 @@ snapshots:
 
   '@one-ini/wasm@0.2.1': {}
 
-  '@openagentpack/sdk@0.11.0':
+  '@openagentpack/sdk@0.12.0-beta-1f9898c-05920099-20261222':
     dependencies:
       jszip: 3.10.2
       yaml: 2.9.1

@@ -193,12 +193,48 @@ describe("历史与实时按事件 ID 合并", () => {
 		expect(f.controller.getSnapshot().messages[0]?.parts).toMatchObject([{ text: "终稿" }]);
 	});
 
-	it("历史领先时，短分片后只收到完成状态仍保留已展示正文", async () => {
-		await f.page([message("完整的原文", "in_progress")]);
-		f.event(message("完整", "in_progress"));
-		f.event({ type: "message", event_id: "answer", metadata: { event_status: "completed" } }, "epoch:2");
-		await f.page([]);
-		expect(f.controller.getSnapshot().messages[0]?.parts).toMatchObject([{ text: "完整的原文" }]);
+	describe.each(["message", "reasoning"])("%s 正文", (type) => {
+		const partial = (value: string) => ({ ...message(value, "in_progress"), type });
+		const complete = (value: string) => ({ ...message(value), type });
+
+		it.each([true, false])("短分片和完成状态在首屏历史之前到达 %s，显式终稿仍可缩短", async (first) => {
+			const history = [partial("完整的原文")];
+			if (!first) await f.page(history);
+			f.event(partial("完整"));
+			f.event({ type, event_id: "answer", metadata: { event_status: "completed" } }, "epoch:2");
+			if (first) await f.page(history);
+			await f.page([]);
+			await f.ready;
+			expect(f.controller.getSnapshot().messages[0]?.parts).toMatchObject([{ text: "完整的原文" }]);
+			expect(f.controller.store.getInProgressEvents?.()).toEqual([]);
+			f.event(complete("完整"), "epoch:3");
+			f.event(partial("旧分片"), "epoch:4");
+			expect(f.controller.getSnapshot().messages[0]?.parts).toMatchObject([{ text: "完整" }]);
+			expect(f.controller.store.getInProgressEvents?.()).toEqual([]);
+			expect(f.list).toHaveBeenCalledTimes(2);
+		});
+
+		it("流内空文本不抹除已知正文，非空改写可以缩短", async () => {
+			await f.page([]);
+			await f.page([]);
+			f.event(partial("今天好"));
+			f.event(partial(""), "epoch:2");
+			expect(f.controller.getSnapshot().messages[0]?.parts).toMatchObject([{ text: "今天好" }]);
+			f.event(partial("今天"), "epoch:3");
+			expect(f.controller.getSnapshot().messages[0]?.parts).toMatchObject([{ text: "今天" }]);
+		});
+
+		it("正文分叉时保留历史并等待明确终稿", async () => {
+			await f.page([partial("原文")]);
+			f.event(partial("另一份正文"));
+			await f.page([]);
+			expect(f.controller.connected).toBe(false);
+			expect(f.controller.getSnapshot().messages[0]?.parts).toMatchObject([{ text: "原文" }]);
+			f.event(complete("终稿"), "epoch:2");
+			await f.ready;
+			expect(f.controller.getSnapshot().messages[0]?.parts).toMatchObject([{ text: "终稿" }]);
+			expect(f.list).toHaveBeenCalledTimes(2);
+		});
 	});
 
 	it("主动同步只返回状态时保留已完成消息和线程", async () => {

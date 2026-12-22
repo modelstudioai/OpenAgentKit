@@ -88,6 +88,21 @@ describe("useChat（Vue）", () => {
 		wrapper.unmount();
 	});
 
+	it("要求已连接时不为过期会话 ID 切换订阅，原会话可继续发送", async () => {
+		const { provider, sent, streams } = createFakeProvider();
+		const wrapper = mountHarness(provider);
+		wrapper.vm.setSession("current");
+		await nextTick();
+		await flushPromises();
+		await expect(wrapper.vm.chat.send("草稿", { sessionId: "old", requireConnected: true })).rejects.toMatchObject({
+			code: "conflict",
+		});
+		expect(streams).toEqual([{ sessionId: "current", aborted: false }]);
+		await wrapper.vm.chat.send("继续", { requireConnected: true });
+		expect(sent).toEqual([{ sessionId: "current", text: "继续" }]);
+		wrapper.unmount();
+	});
+
 	it("没有会话时发送报错", async () => {
 		const { provider } = createFakeProvider();
 		const wrapper = mountHarness(provider);

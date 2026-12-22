@@ -188,7 +188,7 @@ OpenAgentKit/
 └── pnpm-workspace.yaml         # 工作区配置
 ```
 
-上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.11.0`，由精确版本与
+上游 SDK 使用 npm 发布的 beta 版 `@openagentpack/sdk@0.12.0-beta-1f9898c-05920099-20261222`，由精确版本与
 `pnpm-lock.yaml` integrity 锁定。
 
 ## 文档

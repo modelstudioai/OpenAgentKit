@@ -106,13 +106,33 @@ React 和 Vue 在撤权后暂停订阅。新的详情请求确认同一会话恢
   15 秒无业务事件、快照冲突或异常重连时才核对，每 15 秒最多一次。心跳不算进展，发送后
   8 秒内忽略旧状态。明确终态只触发重读历史，等待审批和未知状态不推断结束。401、403、404
   取消读取并清空不可访问的消息。切换会话取消历史、订阅、核对和计时器。
-- 用户消息及工具审批先等待订阅及历史加载完成，再 POST 一次。服务端按需校验本代上游
+- 用户消息及工具审批默认先等待订阅及历史加载完成，再 POST 一次。已选会话可调用
+  `send(text, { requireConnected: true })` 和 `submitApproval(decision, { requireConnected: true })`。
+  若连接尚未就绪，Controller 与 React、Vue 的 `useChat` 立即以 `conflict` 拒绝本次写入，
+  不为此次点击发起建连、重读历史或排队发送。应用保留草稿，待同步完成后让用户重新确认。
+  新建会话首次发送可沿用默认行为。服务端按需校验本代上游
   的运行状态及待审批历史。SDK 的 `sendRemoteSessionEvents` 是通用发送入口。
 - 服务端分别维护有界实时传输日志和业务状态证据，事件正文只在内存中。实时日志按已投递的
   实时快照去重。内部历史查询先读到的事件，随后仍可随实时流投递。浏览器 `after` 仅用于
   Kit 传输日志。日志被淘汰、epoch 变化或旧游标不可识别时发送 reset。
 
 ## 快照归并与 Turn
+
+浏览器和 Node.js 可从 `@openagentkit/sdk/protocol` 引用以下纯函数。各调用方按事件 ID
+选好槽位，再依据来源选择规则。传输游标、等待和补查由调用方维护。
+
+- 同一订阅内用 `mergeChatEvent(previous, incoming)` 合并已累计的消息和推理。
+  只通知完成时，Provider 应省略本帧未携带的正文。若历史显示 ABC，实时只到 AB，
+  仅完成帧仍显示 ABC，随后明确携带 AB 的完成帧可改为 AB。发送方去重时须区分这两帧。
+- 历史与实时重叠时，`reconcileChatPartial(current, candidate)` 返回 `{ event, status }`。
+  同线程、同结构的生成中助手文本互为前缀时返回 `resolved` 及较长正文。分叉时返回
+  `pending`，保留当前正文并等待核实。线程或结构冲突返回 `incompatible`。事件 ID 不同、
+  已完成、非纯文本等返回 `unrelated`。该函数不判断会话状态或审批有效性。
+- 严格协议用 `mergeEventSnapshots` 合并有序快照，用 `reconcileUnorderedSnapshot` 核对
+  独立来源。仅将 `metadata.sequence_number: null` 视为未提供，保留有效序号（包括 0）
+  与其余字段的空值。若合并确实改变了快照且没有明确的生命周期推进，抛出
+  `KitError`（`502 provider_error`）。`sameSnapshot` 比较合并前后的内容。
+  `snapshotFingerprint` 按对象键排序并保留数组顺序，结果含业务正文，不能写入日志。
 
 - 按 `event_id` 更新原事件槽位：相同快照幂等，不同快照替换；保留事件原顺序。
   已完成事件不被迟到的 `in_progress` 降级。没有 Provider ID 的事件以传输身份区分。
@@ -341,6 +361,11 @@ SDK 的 `providerTurn` 从主会话 `session_status` 投影。运行区间由 Pr
 自建后端由 `ChatProvider.toolApprovals/submitToolApproval` 提供相同语义，地址由调用方决定；
 上述 Kit HTTP 路径仅用于默认模式。Controller 提交前刷新与参数比对保护用户审查过程，
 不能替代自建后端的身份、归属、当前 batch/call 与重复响应校验。
+
+自建 Provider 可给待审批请求附加非空字符串 `review_token`。Controller 仅在提交前的
+最新查询中，从同一批次、同一调用且参数与已审阅内容一致的有效请求读取该值，随决定
+回传给 Provider。该值不进入 UI 状态，调用方传入的同名字段会被忽略。Provider 收到提交时
+须按最新请求再次核验，以发现查询和提交之间的参数变化。未提供该扩展时保持原有提交格式。
 
 ## 错误模型
 

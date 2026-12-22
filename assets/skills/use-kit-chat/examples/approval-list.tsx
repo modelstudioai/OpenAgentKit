@@ -8,7 +8,7 @@ export function ApprovalList({ chat }: { chat: UseChatResult }) {
 				<ToolApprovalCard
 					key={JSON.stringify([approval.batch_id, approval.call_id])}
 					approval={approval}
-					onDecision={chat.submitApproval}
+					onDecision={(decision) => chat.submitApproval(decision, { requireConnected: true })}
 					onRefresh={chat.refreshApprovals}
 				/>
 			))}

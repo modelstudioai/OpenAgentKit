@@ -189,6 +189,7 @@ export {
 	BrandLogoUrlSchema,
 	DEFAULT_BRAND_PRODUCT_NAME,
 } from "./branding.ts";
+export { mergeChatEvent, reconcileChatPartial } from "./chat-events.ts";
 export {
 	type AdminAuthConfig,
 	AdminAuthConfigSchema,
@@ -220,6 +221,7 @@ export {
 	reconcileUnorderedSnapshot,
 	sameSnapshot,
 	snapshotConflict,
+	snapshotFingerprint,
 } from "./event-snapshots.ts";
 export {
 	type ArtifactDescriptor,

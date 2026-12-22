@@ -35,7 +35,7 @@ function ChatPanel({ sessionId }: { sessionId: string | null }) {
 		sending.current = true;
 		setError(null);
 		try {
-			await chat.send(text.trim());
+			await chat.send(text.trim(), { requireConnected: true });
 			setDraft((current) => (current === text ? "" : current));
 		} catch (cause) {
 			report(cause);

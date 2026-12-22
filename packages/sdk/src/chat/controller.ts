@@ -4,8 +4,10 @@ import {
 	composeSkillDirective,
 	KitError,
 	type SessionEvent,
+	type ToolApproval,
 	type ToolApprovalDecision,
 	ToolApprovalDecisionSchema,
+	type ToolApprovalsResponse,
 } from "../protocol/index.ts";
 import type { ChatProvider } from "../providers/contract.ts";
 import { accessError } from "./access-error.ts";
@@ -19,10 +21,52 @@ export interface ChatSnapshot extends SessionSnapshot {
 	multiAgent: ChatMultiAgent;
 }
 
+/** 仅回传提交前的查询凭据，不从 SSE、组件输入或先前的审批列表获取。 */
+type ReviewRequest = ToolApproval & { review_token?: unknown };
+
+function withoutReviewToken({ review_token: _, ...request }: ReviewRequest): ToolApproval {
+	return request;
+}
+
+function approvalFingerprint(approval: Omit<ToolApproval, "status"> | undefined): string | undefined {
+	if (!approval) return;
+	return JSON.stringify([
+		approval.request_event_id,
+		approval.name,
+		approval.tool_type,
+		approval.server_label,
+		approval.session_thread_id,
+		approval.arguments,
+	]);
+}
+
+function reviewedDecision(decision: ToolApprovalDecision, response: ToolApprovalsResponse, reviewed?: string) {
+	const request: ReviewRequest | undefined = response.requests.find(
+		(item) => item.batch_id === decision.batch_id && item.call_id === decision.call_id,
+	);
+	const token = request?.review_token;
+	if (token === undefined) return decision;
+	if (
+		!reviewed ||
+		!request?.actionable ||
+		(request.status !== undefined && request.status !== "pending") ||
+		approvalFingerprint(request) !== reviewed ||
+		!response.requires_action ||
+		response.batch_id !== decision.batch_id ||
+		!response.pending_call_ids.includes(decision.call_id) ||
+		typeof token !== "string" ||
+		!token.trim()
+	)
+		throw new KitError("conflict", "审批状态已经变化，请刷新后重新查看并确认");
+	return { ...decision, review_token: token };
+}
+
 export interface ChatSendOptions {
 	clientMessageId?: string;
 	attachments?: AttachmentRef[];
 	skills?: string[];
+	/** 只允许已就绪的会话写入，断线期间由用户在同步后重新确认。 */
+	requireConnected?: boolean;
 }
 
 /** 乐观气泡与服务端发送层共用同一 compose（ADR-0016）：气泡投影按协议 token 显示，回显前后视觉一致。 */
@@ -51,7 +95,7 @@ export interface ChatController {
 	send(text: string, options?: ChatSendOptions): Promise<void>;
 	stop(): Promise<void>;
 	refreshApprovals(): Promise<void>;
-	submitApproval(decision: ToolApprovalDecision): Promise<void>;
+	submitApproval(decision: ToolApprovalDecision, options?: { requireConnected?: boolean }): Promise<void>;
 	dispose(): void;
 	readonly connected: boolean;
 }
@@ -268,6 +312,10 @@ export function createChatController(
 			});
 		return ready;
 	}
+	function connectForWrite(requireConnected?: boolean) {
+		if (requireConnected && !connected) throw new KitError("conflict", "会话尚未同步完成，请在连接恢复后重试");
+		return connect();
+	}
 	async function resync() {
 		assertCurrent();
 		if (refresh && (connected || conflict)) {
@@ -283,16 +331,16 @@ export function createChatController(
 		}
 		await connect();
 	}
-	async function refreshApprovalsChecked(): Promise<boolean> {
+	async function refreshApprovalsChecked(): Promise<ToolApprovalsResponse | undefined> {
 		assertLive();
 		const revision = streamRevision;
 		const response = await client.toolApprovals(sessionId);
 		assertCurrent();
-		if (revision !== streamRevision) return false;
+		if (revision !== streamRevision) return;
 		for (const approval of response.requests)
 			store.setApprovalStatus(approval.batch_id, approval.call_id, approval.status ?? "pending");
-		store.setApprovals(response);
-		return true;
+		store.setApprovals({ ...response, requests: response.requests.map(withoutReviewToken) });
+		return response;
 	}
 	async function refreshApprovals(): Promise<void> {
 		await refreshApprovalsChecked();
@@ -301,17 +349,6 @@ export function createChatController(
 		return store
 			.getSnapshot()
 			.approvals.find((item) => item.batch_id === decision.batch_id && item.call_id === decision.call_id);
-	}
-	function approvalFingerprint(approval: ReturnType<typeof approvalFor>): string | undefined {
-		if (!approval) return;
-		return JSON.stringify([
-			approval.request_event_id,
-			approval.name,
-			approval.tool_type,
-			approval.server_label,
-			approval.session_thread_id,
-			approval.arguments,
-		]);
 	}
 	function validateDecision(decision: ToolApprovalDecision, reviewed: string | undefined) {
 		const approval = approvalFor(decision);
@@ -343,7 +380,7 @@ export function createChatController(
 		},
 		async send(text, sendOptions = {}) {
 			assertLive();
-			await connect();
+			await connectForWrite(sendOptions.requireConnected);
 			assertCurrent();
 			if (!store.getSnapshot().canSend) throw new KitError("conflict", "当前会话尚未就绪或正在等待工具审批");
 			const clientMessageId = sendOptions.clientMessageId ?? `cm_${Math.random().toString(36).slice(2)}`;
@@ -376,7 +413,7 @@ export function createChatController(
 			}
 		},
 		refreshApprovals,
-		async submitApproval(input) {
+		async submitApproval(input, submitOptions) {
 			assertLive();
 			const decision = ToolApprovalDecisionSchema.parse(input);
 			const key = JSON.stringify([decision.batch_id, decision.call_id]);
@@ -385,16 +422,17 @@ export function createChatController(
 			let posted = false;
 			const reviewed = approvalFingerprint(approvalFor(decision));
 			try {
-				await connect();
+				await connectForWrite(submitOptions?.requireConnected);
 				const revision = streamRevision;
 				const refreshed = await refreshApprovalsChecked();
 				assertCurrent();
 				if (!connected || !refreshed || revision !== streamRevision)
 					throw new KitError("conflict", "审批状态已经变化，请刷新后重新查看并确认");
 				validateDecision(decision, reviewed);
+				const body = reviewedDecision(decision, refreshed, reviewed);
 				store.setApprovalStatus(decision.batch_id, decision.call_id, "submitting");
 				posted = true;
-				await client.submitToolApproval(sessionId, decision);
+				await client.submitToolApproval(sessionId, body);
 				assertCurrent();
 				store.setApprovalStatus(decision.batch_id, decision.call_id, "submitted");
 			} catch (error) {

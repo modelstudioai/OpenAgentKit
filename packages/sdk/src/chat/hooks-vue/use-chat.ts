@@ -1,9 +1,9 @@
 import { computed, type MaybeRefOrGetter, onMounted, onScopeDispose, shallowRef, toValue, watch } from "vue";
-import type { AttachmentRef, MessageFileAssociation, ToolApprovalDecision } from "../../protocol/index.ts";
+import { KitError, type MessageFileAssociation } from "../../protocol/index.ts";
 import type { ChatProvider } from "../../providers/contract.ts";
 import { createKitChatProvider } from "../../providers/kit/provider.ts";
 import { useOptionalKitContext } from "../../providers/kit/vue/context.ts";
-import { type ChatController, type ChatSnapshot, createChatController } from "../controller.ts";
+import { type ChatController, type ChatSendOptions, type ChatSnapshot, createChatController } from "../controller.ts";
 
 /** controller 按 sessionId 懒创建：允许「先建会话再发送」的同一闭包内调用。 */
 export interface UseChatOptions {
@@ -135,16 +135,14 @@ export function useChat(input: MaybeRefOrGetter<string | null | UseChatOptions>)
 		detach(null);
 	});
 
-	async function send(
-		text: string,
-		sendOptions?: { sessionId?: string; attachments?: AttachmentRef[]; skills?: string[] },
-	) {
+	async function send(text: string, sendOptions?: Omit<ChatSendOptions, "clientMessageId"> & { sessionId?: string }) {
 		assertActive();
 		const sid = sendOptions?.sessionId ?? sessionId.value;
 		if (!sid) throw new Error("kit-sdk/chat/hooks-vue: useChat 需要 sessionId");
 		const prov = provider.value;
 		const readHistory = sid === sessionId.value && historyOnly.value;
 		if (!entry || entry.sessionId !== sid || entry.provider !== prov || entry.historyOnly !== readHistory) {
+			if (sendOptions?.requireConnected) throw new KitError("conflict", "会话尚未就绪，请在连接恢复后重试");
 			const next: ControllerEntry = {
 				sessionId: sid,
 				provider: prov,
@@ -154,8 +152,9 @@ export function useChat(input: MaybeRefOrGetter<string | null | UseChatOptions>)
 			detach(next);
 		}
 		await entry!.controller.send(text, {
-			...(sendOptions?.attachments?.length ? { attachments: sendOptions.attachments } : {}),
-			...(sendOptions?.skills?.length ? { skills: sendOptions.skills } : {}),
+			requireConnected: sendOptions?.requireConnected,
+			attachments: sendOptions?.attachments,
+			skills: sendOptions?.skills,
 		});
 	}
 
@@ -173,10 +172,10 @@ export function useChat(input: MaybeRefOrGetter<string | null | UseChatOptions>)
 		await entry?.controller.refreshApprovals();
 	}
 
-	async function submitApproval(decision: ToolApprovalDecision) {
+	async function submitApproval(...args: Parameters<ChatController["submitApproval"]>) {
 		assertActive();
 		if (!entry) throw new Error("未选择会话");
-		await entry.controller.submitApproval(decision);
+		await entry.controller.submitApproval(...args);
 	}
 
 	return {

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import type { AttachmentRef, MessageFileAssociation, ToolApprovalDecision } from "../../protocol/index.ts";
+import { KitError, type MessageFileAssociation } from "../../protocol/index.ts";
 import type { ChatProvider } from "../../providers/contract.ts";
 import { createKitChatProvider } from "../../providers/kit/provider.ts";
 import { useOptionalKitContext } from "../../providers/kit/react/context.tsx";
-import { type ChatController, createChatController } from "../controller.ts";
+import { type ChatController, type ChatSendOptions, createChatController } from "../controller.ts";
 import type { ProviderTurn } from "../provider-turn.ts";
+
+type SendOptions = Omit<ChatSendOptions, "clientMessageId"> & { sessionId?: string };
 
 /** controller 按 sessionId 懒创建：允许「先建会话再发送」的同一闭包内调用。 */
 export interface UseChatResult {
@@ -22,11 +24,8 @@ export interface UseChatResult {
 	canSend: boolean;
 	approvals: ReturnType<ChatController["getSnapshot"]>["approvals"];
 	refreshApprovals: () => Promise<void>;
-	submitApproval: (decision: ToolApprovalDecision) => Promise<void>;
-	send: (
-		text: string,
-		options?: { sessionId?: string; attachments?: AttachmentRef[]; skills?: string[] },
-	) => Promise<void>;
+	submitApproval: ChatController["submitApproval"];
+	send: (text: string, options?: SendOptions) => Promise<void>;
 	/** 注入会话详情的 message_files 关联；刷新后历史用户气泡据此补附件分片。 */
 	setMessageFiles: (entries: MessageFileAssociation[] | null) => void;
 	stop: () => Promise<void>;
@@ -119,7 +118,7 @@ export function useChat(input: string | null | UseChatOptions): UseChatResult {
 	}, [entry, controller]);
 
 	const send = useCallback(
-		async (text: string, options?: { sessionId?: string; attachments?: AttachmentRef[]; skills?: string[] }) => {
+		async (text: string, options?: SendOptions) => {
 			assertActive();
 			const sid = options?.sessionId ?? sessionId;
 			if (!sid) throw new Error("kit-sdk/chat/hooks: useChat 需要 sessionId");
@@ -130,6 +129,7 @@ export function useChat(input: string | null | UseChatOptions): UseChatResult {
 				entryRef.current.provider !== provider ||
 				entryRef.current.historyOnly !== readHistory
 			) {
+				if (options?.requireConnected) throw new KitError("conflict", "会话尚未就绪，请在连接恢复后重试");
 				entryRef.current?.controller.dispose();
 				entryRef.current =
 					entry?.sessionId === sid
@@ -142,8 +142,9 @@ export function useChat(input: string | null | UseChatOptions): UseChatResult {
 							};
 			}
 			await entryRef.current.controller.send(text, {
-				...(options?.attachments?.length ? { attachments: options.attachments } : {}),
-				...(options?.skills?.length ? { skills: options.skills } : {}),
+				requireConnected: options?.requireConnected,
+				attachments: options?.attachments,
+				skills: options?.skills,
 			});
 		},
 		[sessionId, provider, entry, assertActive, historyOnly],
@@ -178,10 +179,10 @@ export function useChat(input: string | null | UseChatOptions): UseChatResult {
 				assertActive();
 				await controller?.refreshApprovals();
 			},
-			submitApproval: async (decision: ToolApprovalDecision) => {
+			submitApproval: async (...args: Parameters<ChatController["submitApproval"]>) => {
 				assertActive();
 				if (!controller) throw new Error("未选择会话");
-				await controller.submitApproval(decision);
+				await controller.submitApproval(...args);
 			},
 			send,
 			setMessageFiles,

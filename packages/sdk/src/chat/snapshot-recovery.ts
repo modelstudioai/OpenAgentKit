@@ -1,39 +1,20 @@
-import { type SnapshotUpdate, snapshotFingerprint } from "../protocol/event-snapshots.ts";
+import { partialText } from "../protocol/chat-events.ts";
+import type { SnapshotUpdate } from "../protocol/event-snapshots.ts";
 import {
 	isTerminalSessionStatus,
+	mergeChatEvent,
+	reconcileChatPartial,
 	type SessionEvent,
 	sessionStatusOf,
 	snapshotConflict,
 	threadIdOf,
 } from "../protocol/index.ts";
-import { mergeChatEvent } from "./event-merge.ts";
 import { SILENCE_MS } from "./remote-status.ts";
 
 const MAX_WAIT_MS = 60_000;
 
-function partialText(event: SessionEvent) {
-	if (
-		!event.event_id ||
-		(event.type !== "message" && event.type !== "reasoning") ||
-		(event.role !== undefined && event.role !== "assistant") ||
-		event.is_error ||
-		event.metadata?.event_status !== "in_progress" ||
-		!event.content?.every((block) => block.type === "text" && typeof block.text === "string")
-	)
-		return;
-	return event.content.at(-1)?.text;
-}
-
-function withoutLastText(event: SessionEvent) {
-	const content = event.content ?? [];
-	const masked = content.map((block, i) => (i === content.length - 1 ? { ...block, text: "" } : block));
-	return snapshotFingerprint({ type: event.type, content: masked, metadata: { thread_id: threadIdOf(event) } });
-}
-
 function trailsBaseline(baseline: SessionEvent, event: SessionEvent) {
-	const a = partialText(baseline);
-	const b = partialText(event);
-	return a && b && a !== b && a.startsWith(b) && withoutLastText(baseline) === withoutLastText(event);
+	return reconcileChatPartial(event, baseline).event !== event;
 }
 
 /** 历史可能领先于同一订阅的后续帧。实时流追平或改写后，恢复按流内顺序更新。 */
@@ -68,9 +49,12 @@ function historyAnchors(pages: HistoryPage[]) {
 }
 
 // 在收到空完成帧之前就保护较长正文。流内的后续改写只与另一来源的进度比较。
-function trackPartials() {
+function trackPartials(visible: SessionEvent[] = []) {
 	const history = new Map<string, SessionEvent>();
 	const live = new Map<string, SessionEvent>();
+	for (const event of visible) {
+		if (event.event_id && partialText(event)) history.set(event.event_id, event);
+	}
 	function observe(event: SessionEvent, stream: boolean) {
 		const id = event.event_id;
 		if (!id || !partialText(event)) return event;
@@ -84,13 +68,18 @@ function trackPartials() {
 
 export function mergeChatPages(pages: HistoryPage[], pending: SnapshotUpdate[], partials = trackPartials()) {
 	const { updates, anchors } = historyAnchors(pages);
+	// 实时短前缀与仅完成帧可能都先于第一页到达。先记下可比较的历史正文，
+	// 不改变实际应用各帧的顺序，明确给出的终稿仍可缩短。
+	for (const [id, slot] of anchors) {
+		if (!partials.history.has(id) && partialText(slot.event)) partials.history.set(id, slot.event);
+	}
 	const seen = new Set<string>();
 	function apply(update: SnapshotUpdate, stream: boolean) {
 		const incoming = partials.observe(update.event, stream);
 		const id = incoming.event_id;
 		const slot = id && anchors.get(id);
 		if (!slot || !id) {
-			if (stream) updates.push({ ...update });
+			if (stream) updates.push({ ...update, event: incoming });
 			return;
 		}
 		const previous = seen.has(id) ? slot.event : undefined;
@@ -121,20 +110,17 @@ export function mergeChatPages(pages: HistoryPage[], pending: SnapshotUpdate[], 
 
 /** 仅比较各来源最后一份生成中的累计正文，不让已被后续帧修正的中间结果触发等待。 */
 function selectPartial(current: SessionEvent, candidate: SessionEvent | undefined, waiting: Map<string, SessionEvent>) {
-	const a = partialText(current);
-	const b = candidate && partialText(candidate);
-	if (!current.event_id || !candidate || !a || !b) return current;
-	if (withoutLastText(current) !== withoutLastText(candidate)) throw snapshotConflict();
-	if (a.startsWith(b)) return current;
-	if (b.startsWith(a)) return { ...current, content: candidate.content };
-	waiting.set(current.event_id, candidate);
-	return current;
+	if (!current.event_id || !candidate) return current;
+	const result = reconcileChatPartial(current, candidate);
+	if (result.status === "incompatible") throw snapshotConflict();
+	if (result.status === "pending") waiting.set(current.event_id, candidate);
+	return result.event;
 }
 
 export function reconcileChatSnapshots(pages: HistoryPage[], pending: SnapshotUpdate[], visible: SessionEvent[]) {
 	const waiting = new Map<string, SessionEvent>();
 	const ahead = new Map<string, SessionEvent>();
-	const partials = trackPartials();
+	const partials = trackPartials(visible);
 	const updates = mergeChatPages(pages, pending, partials);
 	const latest = new Map(updates.map((update) => [update.event.event_id, update]));
 	const { history, live } = partials;
@@ -175,7 +161,7 @@ export function waitForSnapshotProgress() {
 			const previous = waiting.get(event.event_id);
 			if (!previous) return;
 			const text = partialText(event);
-			if (!text || withoutLastText(previous) !== withoutLastText(event)) return finish();
+			if (!text || reconcileChatPartial(previous, event).status === "incompatible") return finish();
 			if (text === partialText(previous)) return;
 			waiting.set(event.event_id, event);
 			clearTimeout(quiet);

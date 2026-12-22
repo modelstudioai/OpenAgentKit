@@ -360,7 +360,7 @@ Turbopack 编译进程的临时监听端口；文档站自身的开发及默认�
 
 ## Server 内部结构
 
-上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.11.0`，由精确版本与
+上游 SDK 使用 npm 发布的 beta 版 `@openagentpack/sdk@0.12.0-beta-1f9898c-05920099-20261222`，由精确版本与
 `pnpm-lock.yaml` integrity 锁定，不再依赖仓库内归档或修改 SDK 编译 chunk。
 server 仅使用 SDK 公开导出，浏览器仍只消费安全的 session-events 子入口。
 
