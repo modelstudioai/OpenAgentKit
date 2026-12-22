@@ -207,7 +207,7 @@ export function SessionSearchDialog({
 										{loadingMore ? strings.loadingMore : strings.loading}
 									</p>
 								) : null}
-								{!loading && !loadingMore && !error && items.length === 0 && query.trim().length > 0
+								{!loading && !loadingMore && !error && items.length === 0 && (query.trim().length > 0 || emptyContent)
 									? (emptyContent ?? <p className={STATUS_CLASS}>{strings.empty}</p>)
 									: null}
 								{hasMore && !error && !loading && !loadingMore && items.length > 0 ? (

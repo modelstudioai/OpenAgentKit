@@ -110,4 +110,14 @@ describe("SessionSearchDialog（React）", () => {
 		expect(document.querySelector('[data-testid="custom-empty"]')).not.toBeNull();
 		expect(document.body.textContent).not.toContain("没有匹配的会话");
 	});
+
+	// 没有任务可列（空查询、items 为空）时，空态同样由 emptyContent 接管。
+	it("空查询无结果时也展示 emptyContent", async () => {
+		await mount({
+			items: [],
+			query: "",
+			emptyContent: <div data-testid="custom-empty">自定义空态</div>,
+		});
+		expect(document.querySelector('[data-testid="custom-empty"]')).not.toBeNull();
+	});
 });
