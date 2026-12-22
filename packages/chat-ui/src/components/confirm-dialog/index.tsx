@@ -1,6 +1,7 @@
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import { useRef, useState } from "react";
 import { XIcon } from "../icons/index.tsx";
+import { ProcessSpinner } from "../process/step/index.tsx";
 import { resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import confirmDialogStrings, { type ConfirmDialogStrings } from "./strings.ts";
 
@@ -112,12 +113,13 @@ export function ConfirmDialog({
 											if (busy || !open) return;
 											onConfirm();
 										}}
-										className={`inline-flex h-9 shrink-0 items-center justify-center rounded-[var(--kit-radius)] px-5 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-semibold transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none ${
+										className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-[var(--kit-radius)] px-5 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-semibold transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none ${
 											danger
 												? "bg-[var(--kit-danger)] text-[var(--kit-danger-fg)] hover:bg-[color-mix(in_srgb,var(--kit-danger)_85%,black)]"
 												: "bg-[var(--kit-accent)] text-[var(--kit-accent-fg)] hover:bg-[color-mix(in_srgb,var(--kit-accent)_80%,white)]"
 										}`}
 									>
+										{busy ? <ProcessSpinner className="size-4 shrink-0" /> : null}
 										{confirmLabel ?? strings.confirm}
 									</button>
 								</div>

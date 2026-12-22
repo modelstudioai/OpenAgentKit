@@ -99,4 +99,15 @@ describe("SessionSearchDialog（React）", () => {
 		await mount({ items: [], query: "登录", loading: true });
 		expect(document.body.textContent).toContain("正在搜索…");
 	});
+
+	// 无结果时可由调用方接管空态（带插图的空态由业务侧提供），缺省仍落 strings.empty。
+	it("传入 emptyContent 时替换默认无匹配文案", async () => {
+		await mount({
+			items: [],
+			query: "登录",
+			emptyContent: <div data-testid="custom-empty">自定义空态</div>,
+		});
+		expect(document.querySelector('[data-testid="custom-empty"]')).not.toBeNull();
+		expect(document.body.textContent).not.toContain("没有匹配的会话");
+	});
 });
