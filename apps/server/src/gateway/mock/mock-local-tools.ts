@@ -1,11 +1,6 @@
 import { randomUUID } from "node:crypto";
-import {
-	KitError,
-	type LocalToolCall,
-	type LocalToolDefinition,
-	LocalToolUpdateSchema,
-	type SessionEvent,
-} from "@openagentkit/sdk/protocol";
+import { KitError, type LocalToolCall, LocalToolDefinitionSchema, type SessionEvent } from "@openagentkit/sdk/protocol";
+import { z } from "zod";
 import type { ProviderGateway } from "../types.ts";
 
 type Selection = Pick<LocalToolCall, "name" | "arguments">;
@@ -15,7 +10,6 @@ export interface MockFunctionState {
 	stopReason?: string;
 	localPreset?: boolean;
 	localSelection?: Selection;
-	localTools?: LocalToolDefinition[];
 	localCall?: LocalToolCall;
 }
 
@@ -32,10 +26,10 @@ function explicitRequest(text: string): Selection | undefined {
 	}
 }
 
-function request(text: string, preset = false): Selection | undefined {
+function request(text: string): Selection | undefined {
 	if (text.trimStart().startsWith("kit_local_")) return explicitRequest(text);
 	// 预置入口始终存在，但不应让普通云端回合因提到 README 或目录而等待本机连接。
-	if (preset && !/本机|本地|local tools?/i.test(text)) return;
+	if (!/本机|本地|local tools?/i.test(text)) return;
 	const write = /(写入|新建|创建).*(测试文件|kit-local-demo\.txt|summary\.md)/i.exec(text);
 	if (write)
 		return {
@@ -47,8 +41,7 @@ function request(text: string, preset = false): Selection | undefined {
 		};
 	if (/note\.md/i.test(text)) return { name: "kit_local_read", arguments: { path: "note.md" } };
 	if (/readme(?:\.md)?/i.test(text)) return { name: "kit_local_read", arguments: { path: "README.md" } };
-	if (/列出.*目录|查看.*本[机地]工具/.test(text) || (!preset && /本地工具/.test(text)))
-		return { name: "kit_local_list", arguments: {} };
+	if (/列出.*目录|查看.*本[机地]工具/.test(text)) return { name: "kit_local_list", arguments: {} };
 }
 
 function enqueue<T extends MockFunctionState>(session: T, selected: Selection, push: Push<T>) {
@@ -81,20 +74,18 @@ function enqueue<T extends MockFunctionState>(session: T, selected: Selection, p
 
 /** Mock 只模拟选用已授权的 Function，不在 server 读写任何本机内容。 */
 export function beginMockFunction<T extends MockFunctionState>(session: T, text: string, push: Push<T>) {
-	if (!session.localPreset && !session.localTools?.length) return false;
-	const selected = request(text, session.localPreset);
+	if (!session.localPreset) return false;
+	const selected = request(text);
 	if (!selected) return false;
-	if (session.localPreset) {
-		session.localSelection = selected;
-		return enqueue(session, { name: "kit_local_catalog", arguments: {} }, push);
-	}
-	if (!session.localTools?.some((tool) => tool.name === selected.name)) return false;
-	return enqueue(session, selected, push);
+	session.localSelection = selected;
+	return enqueue(session, { name: "kit_local_catalog", arguments: {} }, push);
 }
+
+const catalog = z.strictObject({ tools: z.array(LocalToolDefinitionSchema) });
 
 function authorized(output: string, selection: Selection) {
 	try {
-		const { tools } = LocalToolUpdateSchema.parse(JSON.parse(output));
+		const { tools } = catalog.parse(JSON.parse(output));
 		return tools.filter((tool) => tool.name === selection.name).length === 1;
 	} catch {
 		return false;
@@ -105,7 +96,7 @@ export function mockLocalToolGateway<T extends MockFunctionState>(
 	sessions: Map<string, T>,
 	push: Push<T>,
 	generate: (session: T, text: string, emitArtifact: boolean) => Promise<void>,
-): Pick<ProviderGateway, "getLocalTools" | "updateLocalTools" | "sendFunctionOutput"> {
+): Pick<ProviderGateway, "getLocalTools" | "sendFunctionOutput"> {
 	const lookup = (id: string) => {
 		const session = sessions.get(id);
 		if (!session) throw new KitError("not_found", "会话不存在");
@@ -117,18 +108,9 @@ export function mockLocalToolGateway<T extends MockFunctionState>(
 			return {
 				status: session.status,
 				requiresAction: session.stopReason === "requires_action",
-				...(session.localPreset ? { mode: "preset" as const } : {}),
-				tools: session.localTools ?? [],
+				mode: session.localPreset ? "preset" : "unsupported",
 				pendingIds: session.localCall ? [session.localCall.call_id] : [],
 			};
-		},
-		async updateLocalTools(id, tools, authorize) {
-			await authorize();
-			const session = lookup(id);
-			if (session.localPreset) throw new KitError("conflict", "预置本地工具入口不能变更");
-			if (session.status !== "idle" || session.stopReason === "requires_action")
-				throw new KitError("conflict", "会话未空闲");
-			session.localTools = structuredClone(tools);
 		},
 		async sendFunctionOutput(id, { call_id, session_thread_id, request_event_id, output, is_error }) {
 			const session = lookup(id);

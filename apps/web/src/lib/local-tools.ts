@@ -129,6 +129,9 @@ export function createLocalToolsHost() {
 	return { desktop: !!desktop, prepare, disconnect, request, ping };
 }
 
+/** 首发前才可确认 Agent 版本是否提供本机工具。保留原草稿，交由用户决定是否普通重发。 */
+export class LocalToolsSendError extends Error {}
+
 /** 聊天、首发页共享同一个连接，切换用户后销毁。不会把工作区或全自动授权写入浏览器存储。 */
 export function createLocalWorkspace(client: KitClient) {
 	const host = createLocalToolsHost();
@@ -151,10 +154,16 @@ export function createLocalWorkspace(client: KitClient) {
 		first = { id, ready: controller.beforeSend(id) };
 		void first.ready.catch(() => undefined);
 	}
-	function beforeSend(id: string) {
+	async function beforeSend(id: string) {
 		const pending = first;
 		first = undefined;
-		return pending?.id === id ? pending.ready : controller.beforeSend(id);
+		try {
+			await (pending?.id === id ? pending.ready : controller.beforeSend(id));
+		} catch (error) {
+			if (controller.getSnapshot().errorCode === "unsupported")
+				throw new LocalToolsSendError(t("localTools.unsupportedSend"));
+			throw error;
+		}
 	}
 	async function connect(port: string, code: string, picker?: DesktopPicker) {
 		const attempt = Symbol();
@@ -280,8 +289,6 @@ export function localToolError(state: LocalToolsState) {
 			return i18n.t("serverErrors.localToolsUnsupported");
 		case "stale":
 			return t("localTools.errors.stale");
-		case "changed":
-			return t("localTools.errors.changed");
 		case "remote":
 			return t("localTools.errors.remote");
 		case "receipt":
@@ -328,10 +335,11 @@ export function onAutomaticReset(controller: LocalWorkspace["controller"], reset
 }
 
 export function localToolStatus(state: LocalToolsState) {
+	if (state.errorCode === "unsupported") return "unsupported";
 	if (state.error) return "error";
 	if (state.running) return "running";
 	if (state.pending) return "approval";
 	if (state.enabled) return state.automatic ? "automatic" : "enabled";
 	if (state.connected) return "connected";
-	return state.registered ? "reconnect" : "title";
+	return state.awaitingConnection ? "reconnect" : "title";
 }

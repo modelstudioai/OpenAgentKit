@@ -94,7 +94,6 @@ export interface KitServices {
 		| "threadEvents"
 		| "toolApprovals"
 		| "localTools"
-		| "updateLocalTools"
 		| "submitLocalToolOutput"
 		| "respondToolApproval"
 		| "download"

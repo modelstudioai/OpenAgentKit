@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
 	KitError,
 	type LocalToolCall,
+	type LocalToolDefinition,
 	LocalToolDefinitionSchema,
 	type LocalToolOutput,
 	type LocalToolState,
@@ -45,8 +46,8 @@ const execution = z.object({ output: z.string(), is_error: z.boolean() });
 export interface LocalToolsState extends z.infer<typeof catalog> {
 	connected: boolean;
 	enabled: boolean;
-	registered: boolean;
-	preset: boolean;
+	/** 远端已有待处理的固定入口调用，但当前页面尚无本机授权。 */
+	awaitingConnection: boolean;
 	ids: string[];
 	automatic: boolean;
 	busy: boolean;
@@ -57,7 +58,7 @@ export interface LocalToolsState extends z.infer<typeof catalog> {
 	errorCode?: keyof typeof localErrors;
 }
 
-type Client = Pick<KitClient, "supports" | "localTools" | "updateLocalTools" | "submitLocalToolOutput">;
+type Client = Pick<KitClient, "supports" | "localTools" | "submitLocalToolOutput">;
 type Host = { request(input: unknown): Promise<unknown> };
 
 function empty(): LocalToolsState {
@@ -67,8 +68,7 @@ function empty(): LocalToolsState {
 		tools: [],
 		diagnostics: [],
 		enabled: false,
-		registered: false,
-		preset: false,
+		awaitingConnection: false,
 		ids: [],
 		automatic: false,
 		busy: false,
@@ -83,17 +83,13 @@ function canonical(value: unknown): string {
 			: v,
 	);
 }
-function sameTools(a: LocalToolState["tools"], b: LocalToolState["tools"]) {
-	return a.length === b.length && a.every((tool) => canonical(tool) === canonical(b.find((t) => t.name === tool.name)));
-}
 function key(c: LocalToolCall) {
 	return JSON.stringify([c.session_thread_id, c.request_event_id, c.call_id]);
 }
 const localErrors = {
 	failed: "本机操作失败，请检查连接与授权。",
-	unsupported: "当前会话不支持添加本地工具。请使用由新版 Kit 发布的智能体开启新会话。",
+	unsupported: "当前智能体没有本地工具入口。请使用由新版 Kit 新建并发布的智能体开启新会话。",
 	remote: "无法确认远程会话的本地工具状态，请重新检查。",
-	changed: "远程工具清单已变更，请重新连接。",
 	stale: "本次调用已失效，请重新核对。",
 	receipt: "回填状态待核对，请检查后重试。",
 	execution: "执行结果未知，请检查本机结果，避免重复执行。",
@@ -106,14 +102,7 @@ class LocalToolError extends Error {
 }
 
 function failure(error: unknown) {
-	const errorCode =
-		error instanceof LocalToolError
-			? error.code
-			: error instanceof KitError
-				? error.messageKey === "serverErrors.localToolsUnsupported"
-					? "unsupported"
-					: "remote"
-				: "failed";
+	const errorCode = error instanceof LocalToolError ? error.code : error instanceof KitError ? "remote" : "failed";
 	return { errorCode, error: localErrors[errorCode] } as const;
 }
 
@@ -121,22 +110,22 @@ const dispatch = z.strictObject({ name: z.string(), arguments: z.record(z.string
 type Result = z.infer<typeof execution>;
 
 // Kit 发布新 Agent 时自动注册两项入口。目录只含本次勾选的声明。
-function resolveCall(call: LocalToolCall, tools: LocalToolState["tools"], preset: boolean): LocalToolCall | Result {
-	if (preset && call.name === "kit_local_catalog") {
+function isEntry(call: LocalToolCall) {
+	return call.name === "kit_local_catalog" || call.name === "kit_local_call";
+}
+function resolveCall(call: LocalToolCall, tools: LocalToolDefinition[]): LocalToolCall | Result {
+	if (call.name === "kit_local_catalog") {
 		const output = JSON.stringify({ tools });
 		return output.length <= 131072
 			? { output, is_error: false }
 			: { output: "本机工具清单过大，请减少选择项。", is_error: true };
 	}
-	let target = call;
-	if (preset) {
-		const args = dispatch.safeParse(call.arguments);
-		if (call.name !== "kit_local_call" || !args.success)
-			return { output: "请按本机清单提供工具名和参数对象。", is_error: true };
-		target = { ...call, ...args.data };
-	}
-	if (!tools.some((tool) => tool.name === target.name)) return { output: "当前会话未授权该本机工具。", is_error: true };
-	return target;
+	const args = dispatch.safeParse(call.arguments);
+	if (call.name !== "kit_local_call" || !args.success)
+		return { output: "请按本机清单提供工具名和参数对象。", is_error: true };
+	if (!tools.some((tool) => tool.name === args.data.name))
+		return { output: "当前会话未授权该本机工具。", is_error: true };
+	return { ...call, ...args.data };
 }
 
 function withIdentity(call: LocalToolCall, value: Result) {
@@ -156,6 +145,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let reading = false;
 	let stopped = false;
+	let waitingForAction = false;
 	let waitingChecks = 0;
 	let retryResult: { call: LocalToolCall; result: LocalToolOutput } | undefined;
 	const sent = new Set<string>();
@@ -175,13 +165,14 @@ export function createLocalToolsController(client: Client, host: Host) {
 		active = undefined;
 		sent.clear();
 		retryResult = undefined;
-		store.set({ ...empty(), registered: !state().preset && state().registered, preset: state().preset });
+		store.set({ ...empty(), awaitingConnection: state().awaitingConnection || Boolean(state().pending) });
 	}
 	function select(id?: string) {
 		if (sessionId === id) return;
 		disconnect();
+		waitingForAction = false;
 		sessionId = id;
-		set({ registered: false, preset: false });
+		set({ awaitingConnection: false });
 		if (id && client.supports("localTools")) refresh();
 	}
 
@@ -212,26 +203,17 @@ export function createLocalToolsController(client: Client, host: Host) {
 			signal.throwIfAborted();
 			set({ ...list, connected: true });
 		});
+		// 选择目录或重连会取消旧查询。即使之前的补查已结束，也要重新核验当前轮。
+		if (waitingForAction) refresh(true);
 	}
 
 	async function bind(id: string, ids: string[], automatic: boolean, signal: AbortSignal) {
-		const next = binding.parse(await host.request({ op: "bind", sessionId: id, ids, automatic }));
-		signal.throwIfAborted();
 		const current = await client.localTools(id, signal);
 		signal.throwIfAborted();
-		if (current.mode === "preset") {
-			active = next;
-			set({ registered: true, preset: true });
-			return;
-		}
-		// 允许重新连接有待办的会话，但不得为了恢复覆盖正在运行的工具快照。
-		const remote = sameTools(next.tools, current.tools)
-			? current
-			: await client.updateLocalTools(id, { tools: next.tools }, signal);
+		if (current.mode !== "preset") throw new LocalToolError("unsupported");
+		const next = binding.parse(await host.request({ op: "bind", sessionId: id, ids, automatic }));
 		signal.throwIfAborted();
-		if (!sameTools(next.tools, remote.tools)) throw new LocalToolError("changed");
 		active = next;
-		set({ registered: true, preset: false });
 	}
 	async function enable(ids: string[], automatic: boolean) {
 		if (!state().connected || !ids.length) throw new Error("请连接本机并选择工具");
@@ -240,7 +222,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 			if (sessionId) await bind(sessionId, selected, automatic, signal);
 			signal.throwIfAborted();
 			stopped = false;
-			set({ enabled: true, ids: selected, automatic });
+			set({ enabled: true, ids: selected, automatic, awaitingConnection: false });
 		});
 		refresh();
 	}
@@ -252,20 +234,10 @@ export function createLocalToolsController(client: Client, host: Host) {
 		} else if (sessionId && id !== sessionId) {
 			throw new Error("会话已切换");
 		}
-		if (state().registered && !active) throw new Error("请重新连接本地工具或移除本会话的注册");
+		if (state().awaitingConnection) throw new Error("请连接本机或停止本轮");
 		stopped = false;
+		waitingForAction = false;
 		waitingChecks = 0;
-	}
-	async function disable() {
-		await configure(async (signal) => {
-			if (sessionId && !state().preset) {
-				const result = await client.updateLocalTools(sessionId, { tools: [] }, signal);
-				signal.throwIfAborted();
-				if (result.tools.length) throw new LocalToolError("remote");
-			}
-			set({ registered: false });
-		});
-		disconnect();
 	}
 
 	async function submit(id: string, call: LocalToolCall, result: LocalToolOutput, signal: AbortSignal) {
@@ -285,20 +257,28 @@ export function createLocalToolsController(client: Client, host: Host) {
 		await submit(id, call, withIdentity(call, value), signal);
 	}
 
-	function verifyRegistration(remote: LocalToolState) {
-		const preset = remote.mode === "preset";
-		const changed = preset !== state().preset;
-		set({ preset, registered: preset ? Boolean(active || remote.pending.length) : remote.tools.length > 0 });
-		if (!active || !state().enabled) return;
-		if (!changed && (preset || sameTools(active.tools, remote.tools))) return active;
-		disconnect();
-		set(failure(new LocalToolError("changed")));
+	function verifyBinding(remote: LocalToolState) {
+		if (remote.mode !== "preset") {
+			waitingForAction = false;
+			waitingChecks = 0;
+			if (active) {
+				disconnect();
+				set(failure(new LocalToolError("unsupported")));
+			}
+			set({ awaitingConnection: false });
+			return;
+		}
+		if (!active) {
+			set({ awaitingConnection: remote.pending.some(isEntry) });
+			return;
+		}
+		return active;
 	}
 
-	function nextCall(remote: LocalToolState, tools: LocalToolState["tools"]) {
-		const raw = remote.pending.find((item) => !sent.has(key(item)));
+	function nextCall(remote: LocalToolState, tools: LocalToolDefinition[]) {
+		const raw = remote.pending.find((item) => isEntry(item) && !sent.has(key(item)));
 		if (!raw) return;
-		const target = resolveCall(raw, tools, remote.mode === "preset");
+		const target = resolveCall(raw, tools);
 		if ("output" in target) return { call: raw, value: target };
 		return { call: target };
 	}
@@ -310,9 +290,9 @@ export function createLocalToolsController(client: Client, host: Host) {
 		decision?: boolean,
 		retry?: boolean,
 	) {
-		const registered = verifyRegistration(remote);
-		if (!registered) return;
-		const next = nextCall(remote, registered.tools);
+		const current = verifyBinding(remote);
+		if (!current) return;
+		const next = nextCall(remote, current.tools);
 		const call = next?.call;
 		if (retryResult) {
 			const saved = retryResult;
@@ -323,7 +303,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 			if (remote.pending.some((item) => key(item) === key(saved.call))) throw new LocalToolError("stale");
 			retryResult = undefined;
 		}
-		await routeCall(id, registered.confirm, next, signal, decision);
+		await routeCall(id, current.confirm, next, signal, decision);
 	}
 
 	async function routeCall(
@@ -351,12 +331,16 @@ export function createLocalToolsController(client: Client, host: Host) {
 		set({ busy: false, running: undefined });
 		if (state().pending || state().error) return;
 		// 清单回填也会立即触发下一次 Function 调用，SSE 可能早于回填响应到达。
-		if (active) timer = setTimeout(refresh, submitted ? 500 : 5000);
-		// 首次查询可能早于 requires_action 或分页历史。只在等候期间做有限的只读补查。
-		else if (waitingChecks && state().preset && !state().registered) {
+		if (active) {
+			timer = setTimeout(refresh, submitted ? 500 : 5000);
+			return;
+		}
+		// SSE 可能先于分页历史。未连接时只短暂补查，用户已连接时继续低频等待。
+		if (!waitingForAction || state().awaitingConnection) return;
+		if (waitingChecks > 0) {
 			timer = setTimeout(refresh, 500 * 2 ** (3 - waitingChecks));
 			waitingChecks--;
-		}
+		} else if (state().connected) timer = setTimeout(refresh, 10000);
 	}
 	function failedCheck(error: unknown) {
 		const reason = retryResult
@@ -385,12 +369,25 @@ export function createLocalToolsController(client: Client, host: Host) {
 			if (!signal.aborted) afterCheck(sent.size > sentBefore);
 		}
 	}
-	function refresh(requiresAction = false) {
-		if (requiresAction && !active && !stopped) waitingChecks = 3;
+	function finishWaiting() {
+		if (!waitingForAction) return;
+		waitingForAction = false;
+		// 其他页面结束了本轮。只取消待办查询，不能中断用户正在进行的本机配置。
+		if (!active && !state().busy) invalidate();
+		if (state().awaitingConnection) set({ awaitingConnection: false });
+	}
+	function refresh(requiresAction?: boolean) {
+		if (requiresAction === false) {
+			finishWaiting();
+			if (!active) return;
+		} else if (requiresAction && !stopped) {
+			waitingForAction = true;
+			waitingChecks = 3;
+		}
 		if (!state().pending) void check();
 	}
 	function reconcileStop(remote: LocalToolState) {
-		const current = verifyRegistration(remote);
+		const current = verifyBinding(remote);
 		if (!current) return;
 		const saved = retryResult;
 		if (saved && remote.pending.some((item) => key(item) === key(saved.call))) {
@@ -407,7 +404,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 	async function recoverStop(signal: AbortSignal) {
 		// 远端可能已收到中断但丢失响应。只查状态，不派发、不重交结果。
 		set({ automatic: false, running: undefined });
-		if (!sessionId || (!active && !state().registered)) return;
+		if (!sessionId || (!active && !state().awaitingConnection)) return;
 		try {
 			const remote = await client.localTools(sessionId, signal);
 			if (!signal.aborted) reconcileStop(remote);
@@ -417,11 +414,12 @@ export function createLocalToolsController(client: Client, host: Host) {
 	}
 	function completeStop() {
 		retryResult = undefined;
+		waitingForAction = false;
 		set({
 			busy: false,
 			running: undefined,
 			pending: undefined,
-			registered: state().preset ? Boolean(active) : state().registered,
+			awaitingConnection: false,
 			...(state().errorCode === "receipt" ? { error: undefined, errorCode: undefined } : {}),
 		});
 	}
@@ -429,7 +427,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 		disconnect();
 		set({
 			...failure(new LocalToolError("execution")),
-			registered: state().registered || !interrupted,
+			awaitingConnection: !interrupted,
 		});
 	}
 	async function interruptBoth(interrupt?: () => Promise<void>) {
@@ -474,7 +472,6 @@ export function createLocalToolsController(client: Client, host: Host) {
 		},
 		retry: () => check(undefined, true),
 		cancel,
-		disable,
 		disconnect,
 		dispose: disconnect,
 	};

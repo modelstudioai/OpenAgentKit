@@ -427,7 +427,7 @@
 		"doc": "scripts/skills/src/use-kit-chat/references/approvals.md",
 		"example": "examples/local-tools.ts",
 		"notes": [
-			"传入具备 localTools、updateLocalTools 和 submitLocalToolOutput 操作的 KitClient，以及提供 request(input) 的宿主。",
+			"传入具备 localTools 和 submitLocalToolOutput 操作的 KitClient，以及提供 request(input) 的宿主。",
 			"发送前等待 beforeSend(sessionId)，切换会话用 select，卸载时调用 dispose。"
 		]
 	},
@@ -451,7 +451,7 @@
 		"name": "LocalToolState",
 		"export": "LocalToolState",
 		"module": "protocol",
-		"description": "服务端核验的当前会话工具声明、待办和预置函数模式。",
+		"description": "服务端只读核验的固定入口支持状态及当前会话的本机待办。",
 		"doc": "scripts/skills/src/use-kit-chat/references/approvals.md",
 		"example": "examples/local-tools.ts"
 	},

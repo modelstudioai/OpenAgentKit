@@ -153,10 +153,6 @@ export function createExampleClient(request: RequestClient): KitClient {
 			buildRequest: ([id]) => ({ path: `${session(id)}/local-tools`, init: { headers } }),
 			mapResponse: async (response) => LocalToolStateSchema.parse(await data(response)),
 		},
-		updateLocalTools: {
-			buildRequest: ([id, input]) => ({ path: `${session(id)}/local-tools`, init: body("PUT", input) }),
-			mapResponse: async (response) => LocalToolStateSchema.parse(await data(response)),
-		},
 		submitLocalToolOutput: {
 			buildRequest: ([id, input]) => ({ path: `${session(id)}/local-tools/outputs`, init: body("POST", input) }),
 			mapResponse: data,

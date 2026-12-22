@@ -159,8 +159,7 @@ const app = await createApp(config, [
 | `sessions.stream` | `GET /api/kit/sessions/:sessionId/stream` | 协议 3.0 实时 SSE，`?after=` 续传实时变更，失效后通过 `sessions.events.list` 加载历史。`KIT_SESSION_MESSAGE_SYNC_MODE=stream`（缺省）时，主会话实时 idle/failed 后封存代号并入队写 MongoDB | ✅ |
 | `webhooks.bailian` | `POST /api/kit/webhooks/bailian` | 公开回调。验签后终态入队立刻 200；未启用会话消息同步或无签名密钥时 404。仅 `KIT_SESSION_MESSAGE_SYNC_MODE=webhook` 且已登记时可用 | ✅ |
 | `sessions.tool-approvals.list` | `GET /api/kit/sessions/:sessionId/tool-approvals` | 当前 requires_action、批次、待办调用与请求详情；归属检查，历史请求不自动激活 | ✅ |
-| `sessions.local-tools.list` | `GET /api/kit/sessions/:sessionId/local-tools` | 读取当前可用会话的本地 Function 和待办，返回 `{data:{tools,pending,mode?}}`。快照含发布时自动注册的两个入口时返回 `mode="preset"`，只在员工启用后由本机提供已选工具清单 | ✅ |
-| `sessions.local-tools.update` | `PUT /api/kit/sessions/:sessionId/local-tools` | 空闲会话动态注册 `{tools:LocalToolDefinition[]}`，传空数组撤销。保留其他工具并回读，返回同 GET。拒绝变更预置入口及名称冲突，平台不支持时不更改共享 Agent | ✅ |
+| `sessions.local-tools.list` | `GET /api/kit/sessions/:sessionId/local-tools` | 只读核验入口及待办，返回 `{data:{mode,pending}}`。会话快照具有完整的两项固定 Function 时为 `preset`，否则为 `unsupported` 且待办为空。仅在员工授权后由本机响应清单请求 | ✅ |
 | `sessions.local-tools.outputs` | `POST /api/kit/sessions/:sessionId/local-tools/outputs` | `{request_event_id,call_id,session_thread_id?,output,is_error}`。按待办的原线程回填，受理返回 202 和 `{data:{event_ids}}`。请求变化、结果未知或重复返回 409 | ✅ |
 | `sessions.tool-approvals.respond` | `POST /api/kit/sessions/:sessionId/tool-approvals` | `{ batch_id, call_id, result: allow/deny, deny_message? }`；单项决策，原因最多 200 字符；会话仅可读时返回 403，过期或重复返回 409。本地成员 allow 还检查该轮开始月的限额，deny 不受额度阻止；执行结果由 Provider 事件确认 | ✅ |
 | `files.upload` | `POST /api/kit/files` | multipart（字段名 `file`）上传附件 → `{ file_id, filename, size }`；记录当前 subjectId，只有本人可挂载；黑名单扩展名（`.mjs`，实测 provider 415 拒绝）返回 400 `invalid_request`；超过 `KIT_UPLOAD_MAX_BYTES`（默认 20 MiB）返回 413 | ✅ |

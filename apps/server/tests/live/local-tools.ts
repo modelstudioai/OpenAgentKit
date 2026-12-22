@@ -86,7 +86,7 @@ async function respond(
 async function converse(services: KitRuntimeServices, session: string) {
 	const { kitSessions, gateway } = services;
 	const initial = await kitSessions.localTools(owner, session);
-	assert.deepEqual(initial, { tools: [], pending: [], mode: "preset" });
+	assert.deepEqual(initial, { pending: [], mode: "preset" });
 	await kitSessions.send(owner, session, {
 		text: "请用本机工具取 sample 校验码，先调用 kit_local_catalog，再调用 kit_local_call。只输出校验码。",
 	});

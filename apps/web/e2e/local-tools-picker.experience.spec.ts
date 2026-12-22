@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures.ts";
-import { seedListedAgent } from "./helpers.ts";
+import { seedPresetAgent } from "./helpers.ts";
 
 // 两份配置可以有同名工具。模拟主窗口每次确认选择后，按新来源重新发现完整工具清单。
 function installDesktop(apiBaseUrl: string) {
@@ -60,7 +60,7 @@ test("本地工具审批：桌面更换 MCP 与 Skill 来源保留其他勾选�
 	baseURL,
 }, info) => {
 	const slug = `picker-${Date.now().toString(36)}-${info.project.name}`;
-	await seedListedAgent(request, slug, slug);
+	await seedPresetAgent(request, slug);
 	if (!baseURL) throw new Error("缺少测试环境地址");
 	await page.addInitScript(installDesktop, baseURL);
 	await page.goto(new URL(`/chat/${slug}`, String(info.project.metadata.webUrl ?? baseURL)).href);

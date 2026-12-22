@@ -1,11 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-	LocalToolCall,
-	LocalToolDefinition,
-	LocalToolOutput,
-	LocalToolState,
-	LocalToolUpdate,
-} from "../protocol/index.ts";
+import type { LocalToolCall, LocalToolDefinition, LocalToolOutput, LocalToolState } from "../protocol/index.ts";
 import { createLocalToolsController } from "./local-tools.ts";
 
 const write: LocalToolDefinition = {
@@ -22,15 +16,16 @@ const call: LocalToolCall = {
 	arguments: { path: "notes.txt", content: "test" },
 };
 
-function fixture(mode?: "preset") {
-	const remote: LocalToolState = { tools: [], pending: [], mode };
+function request(target: LocalToolCall = call): LocalToolCall {
+	return { ...target, name: "kit_local_call", arguments: { name: target.name, arguments: target.arguments } };
+}
+
+function fixture(mode: LocalToolState["mode"] = "preset") {
+	const remote: LocalToolState = { pending: [], mode };
+	const bind = vi.fn(() => ({ tools: [write], confirm: [write.name] }));
 	const client = {
 		supports: () => true,
 		localTools: vi.fn(async () => structuredClone(remote)),
-		updateLocalTools: vi.fn(async (_id: string, update: LocalToolUpdate) => {
-			remote.tools = update.tools;
-			return structuredClone(remote);
-		}),
 		submitLocalToolOutput: vi.fn(async (_id: string, _output: LocalToolOutput) => ({ event_ids: ["output"] })),
 	};
 	const run = vi.fn(async (_req: unknown) => ({ output: "done", is_error: false }));
@@ -43,7 +38,7 @@ function fixture(mode?: "preset") {
 						tools: [{ kind: "file", id: "write", label: "写", description: "写", confirmation: true }],
 					};
 				case "bind":
-					return { tools: [write], confirm: [write.name] };
+					return bind();
 				case "execute":
 					return run(input);
 				default:
@@ -55,12 +50,11 @@ function fixture(mode?: "preset") {
 	async function start(automatic = false) {
 		await controller.connect();
 		await controller.enable(["write"], automatic);
-		expect(client.updateLocalTools).not.toHaveBeenCalled();
 		await controller.beforeSend("one");
 		controller.select("one");
 		await vi.advanceTimersByTimeAsync(0);
 	}
-	return { controller, start, remote, client, run };
+	return { controller, start, remote, client, run, bind };
 }
 
 describe("会话本机授权", () => {
@@ -70,14 +64,14 @@ describe("会话本机授权", () => {
 	afterEach(() => {
 		vi.useRealTimers();
 	});
-	it("首条消息前完成合并，全自动和已执行标记都只属于当前会话", async () => {
-		const { controller, start, remote, client, run } = fixture();
-		remote.pending = [call];
+	it("首条消息前在本机完成授权，全自动和已执行标记都只属于当前会话", async () => {
+		const { controller, start, remote, bind, run } = fixture();
+		remote.pending = [request()];
 		await start(true);
-		expect(client.updateLocalTools).toHaveBeenCalledTimes(1);
+		expect(bind).toHaveBeenCalledTimes(1);
 		await vi.advanceTimersByTimeAsync(7000);
 		expect(run).toHaveBeenCalledTimes(1);
-		remote.pending = [{ ...call, request_event_id: "event-two" }];
+		remote.pending = [request({ ...call, request_event_id: "event-two" })];
 		controller.refresh();
 		await vi.advanceTimersByTimeAsync(0);
 		expect(run).toHaveBeenCalledTimes(2);
@@ -89,10 +83,10 @@ describe("会话本机授权", () => {
 	});
 	it("确认期间请求参数改变时不能复用原决定，重新核对后可拒绝", async () => {
 		const { controller, start, remote, client, run } = fixture();
-		remote.pending = [call];
+		remote.pending = [request()];
 		await start();
 		expect(controller.getSnapshot().pending).toEqual(call);
-		remote.pending = [{ ...call, arguments: { path: "changed" } }];
+		remote.pending = [request({ ...call, arguments: { path: "changed" } })];
 		await controller.decide(true);
 		expect(controller.getSnapshot()).toMatchObject({ errorCode: "stale", error: expect.stringContaining("失效") });
 		expect(client.submitLocalToolOutput).not.toHaveBeenCalled();
@@ -108,7 +102,7 @@ describe("会话本机授权", () => {
 	});
 	it("回填响应丢失只允许手动重交相同结果，绝不再次运行工具", async () => {
 		const { controller, start, remote, client, run } = fixture();
-		remote.pending = [call];
+		remote.pending = [request()];
 		client.submitLocalToolOutput.mockRejectedValueOnce(new Error("offline"));
 		await start();
 		await controller.decide(true);
@@ -125,7 +119,7 @@ describe("会话本机授权", () => {
 		controller.dispose();
 	});
 	it("预置清单只包含勾选项，未授权目标返回错误，转发已授权请求时保留原身份", async () => {
-		const { controller, start, remote, client, run } = fixture("preset");
+		const { controller, start, remote, client, run } = fixture();
 		const output = client.submitLocalToolOutput;
 		remote.pending = [{ ...call, name: "kit_local_catalog", arguments: {} }];
 		await start();
@@ -153,29 +147,96 @@ describe("会话本机授权", () => {
 			approved: true,
 			call: { ...call, request_event_id: "event-two" },
 		});
-		await controller.disable();
-		expect(client.updateLocalTools).not.toHaveBeenCalled();
+		controller.disconnect();
 		expect(controller.getSnapshot().enabled).toBe(false);
 	});
+	it("没有两个入口时启用失败，首条本机请求不会静默发送，随后可以普通聊天", async () => {
+		const { controller, bind, remote, run, client } = fixture("unsupported");
+		remote.pending = [request()];
+		await controller.connect();
+		await controller.enable(["write"], true);
+		await expect(controller.beforeSend("one")).rejects.toThrow();
+		expect(controller.getSnapshot()).toMatchObject({
+			enabled: false,
+			automatic: false,
+			awaitingConnection: false,
+			errorCode: "unsupported",
+		});
+		await controller.beforeSend("one");
+		expect(bind).not.toHaveBeenCalled();
+		expect(run).not.toHaveBeenCalled();
+		expect(client.submitLocalToolOutput).not.toHaveBeenCalled();
+		controller.dispose();
+	});
+	it("非固定入口的直接调用即使同名且已勾选也不派发，入口缺失后撤回授权", async () => {
+		const { controller, start, remote, run, client } = fixture();
+		remote.pending = [call];
+		await start(true);
+		expect(run).not.toHaveBeenCalled();
+		expect(client.submitLocalToolOutput).not.toHaveBeenCalled();
+		remote.mode = "unsupported";
+		remote.pending = [request()];
+		controller.refresh();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(controller.getSnapshot()).toMatchObject({
+			enabled: false,
+			connected: false,
+			automatic: false,
+			errorCode: "unsupported",
+		});
+		expect(run).not.toHaveBeenCalled();
+		controller.dispose();
+	});
 	it("未连接的预置会话补查并发现待办，停止后可直接发下一条普通消息", async () => {
-		const { controller, remote, client, run } = fixture("preset");
+		const { controller, remote, client, run } = fixture();
 		controller.select("one");
 		controller.refresh(true);
 		remote.pending = [{ ...call, name: "kit_local_catalog", arguments: {} }];
 		await vi.advanceTimersByTimeAsync(6000);
 		expect(client.localTools).toHaveBeenCalledTimes(2);
-		expect(controller.getSnapshot()).toMatchObject({ registered: true, enabled: false });
+		expect(controller.getSnapshot()).toMatchObject({ awaitingConnection: true, enabled: false });
 		await controller.cancel(async () => {});
 		controller.refresh(true);
 		await vi.advanceTimersByTimeAsync(5000);
-		expect(controller.getSnapshot().registered).toBe(false);
+		expect(controller.getSnapshot().awaitingConnection).toBe(false);
 		await controller.beforeSend("one");
 		expect(run).not.toHaveBeenCalled();
 		controller.dispose();
 	});
+	it("历史晚到时重连重新核验，其他页面结束本轮后解除等待且不执行", async () => {
+		const { controller, remote, client, run } = fixture();
+		controller.select("one");
+		controller.refresh(true);
+		await vi.advanceTimersByTimeAsync(5000);
+		await controller.connect();
+		await vi.advanceTimersByTimeAsync(5000);
+		remote.pending = [request()];
+		await vi.advanceTimersByTimeAsync(10000);
+		expect(controller.getSnapshot()).toMatchObject({ awaitingConnection: true, enabled: false });
+		remote.pending = [];
+		controller.refresh(false);
+		expect(controller.getSnapshot().awaitingConnection).toBe(false);
+		await controller.beforeSend("one");
+		const count = client.localTools.mock.calls.length;
+		await vi.advanceTimersByTimeAsync(30000);
+		expect(client.localTools).toHaveBeenCalledTimes(count);
+		expect(run).not.toHaveBeenCalled();
+		controller.dispose();
+	});
+	it("离开待处理阶段时丢弃仍在途的旧待办查询", async () => {
+		const { controller, remote } = fixture();
+		controller.select("one");
+		await vi.advanceTimersByTimeAsync(0);
+		remote.pending = [request()];
+		controller.refresh(true);
+		controller.refresh(false);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(controller.getSnapshot().awaitingConnection).toBe(false);
+		controller.dispose();
+	});
 	it("停止失败时保留经核对的审批卡，重复点击仅中断一次，用户仍可拒绝", async () => {
 		const { controller, start, remote, client, run } = fixture();
-		remote.pending = [call];
+		remote.pending = [request()];
 		await start();
 		const interrupt = vi.fn().mockRejectedValue(new Error("offline"));
 		const stop = controller.cancel(interrupt);
@@ -195,7 +256,7 @@ describe("会话本机授权", () => {
 	});
 	it("中断响应丢失且远端已结束时清除过期审批", async () => {
 		const { controller, start, remote, run } = fixture();
-		remote.pending = [call];
+		remote.pending = [request()];
 		await start();
 		await expect(
 			controller.cancel(async () => {
@@ -210,7 +271,7 @@ describe("会话本机授权", () => {
 	});
 	it("停止进行中切换会话，旧中断失败不能覆盖新会话", async () => {
 		const { controller, start, remote, client } = fixture();
-		remote.pending = [call];
+		remote.pending = [request()];
 		await start();
 		let fail!: (reason: Error) => void;
 		const stop = controller.cancel(
@@ -220,14 +281,13 @@ describe("会话本机授权", () => {
 				}),
 		);
 		remote.pending = [];
-		remote.tools = [];
 		controller.select("two");
 		await vi.advanceTimersByTimeAsync(0);
 		const checks = client.localTools.mock.calls.length;
 		fail(new Error("offline"));
 		await stop;
 		expect(client.localTools).toHaveBeenCalledTimes(checks);
-		expect(controller.getSnapshot()).toMatchObject({ registered: false, connected: false, busy: false });
+		expect(controller.getSnapshot()).toMatchObject({ awaitingConnection: false, connected: false, busy: false });
 		await controller.beforeSend("two");
 		controller.dispose();
 	});
@@ -239,7 +299,7 @@ describe("会话本机授权", () => {
 				finish = () => resolve({ output: "done", is_error: false });
 			}),
 		);
-		remote.pending = [call];
+		remote.pending = [request()];
 		await start(true);
 		await expect(
 			controller.cancel(async () => {
@@ -262,7 +322,7 @@ describe("会话本机授权", () => {
 				finish = () => resolve({ output: "ok", is_error: false });
 			}),
 		);
-		remote.pending = [call];
+		remote.pending = [request()];
 		await start(true);
 		expect(controller.getSnapshot().running).toBe(write.name);
 		await controller.cancel();

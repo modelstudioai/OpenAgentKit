@@ -128,7 +128,6 @@ export function createKitClient(options: KitClientOptions): KitClient {
 		"toolApprovals",
 		"submitToolApproval",
 		"localTools",
-		"updateLocalTools",
 		"submitLocalToolOutput",
 		"interrupt",
 		"events",

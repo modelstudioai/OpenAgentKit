@@ -25858,7 +25858,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description 会话中已注册的本地 Function 与当前待办 */
+                /** @description 会话是否支持预置的本地 Function 与当前待办 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -25866,15 +25866,6 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: {
-                                tools: {
-                                    /** @enum {string} */
-                                    type: "function";
-                                    name: string;
-                                    description: string;
-                                    parameters: {
-                                        [key: string]: unknown;
-                                    };
-                                }[];
                                 pending: {
                                     request_event_id: string;
                                     call_id: string;
@@ -25885,7 +25876,7 @@ export interface paths {
                                     };
                                 }[];
                                 /** @enum {string} */
-                                mode?: "preset";
+                                mode: "preset" | "unsupported";
                             };
                         };
                     };
@@ -25997,173 +25988,7 @@ export interface paths {
                 };
             };
         };
-        put: {
-            parameters: {
-                query?: never;
-                header: {
-                    /** @description 必填的 Kit 协议版本；当前要求 2.x，缺失或主版本不匹配返回 409。 */
-                    "x-kit-protocol-version": string;
-                };
-                path: {
-                    sessionId: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: {
-                content: {
-                    "application/json": {
-                        tools: {
-                            /** @enum {string} */
-                            type: "function";
-                            name: string;
-                            description: string;
-                            parameters: {
-                                [key: string]: unknown;
-                            };
-                        }[];
-                    };
-                };
-            };
-            responses: {
-                /** @description 会话中已注册的本地 Function 与当前待办 */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            data: {
-                                tools: {
-                                    /** @enum {string} */
-                                    type: "function";
-                                    name: string;
-                                    description: string;
-                                    parameters: {
-                                        [key: string]: unknown;
-                                    };
-                                }[];
-                                pending: {
-                                    request_event_id: string;
-                                    call_id: string;
-                                    session_thread_id?: string;
-                                    name: string;
-                                    arguments: {
-                                        [key: string]: unknown;
-                                    };
-                                }[];
-                                /** @enum {string} */
-                                mode?: "preset";
-                            };
-                        };
-                    };
-                };
-                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
-                429: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                            };
-                        };
-                    };
-                };
-                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
-                502: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            error: {
-                                code: string;
-                                message: string;
-                                retryable: boolean;
-                            };
-                        };
-                    };
-                };
-            };
-        };
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;

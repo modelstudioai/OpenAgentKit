@@ -44,8 +44,7 @@ const saving = ref(false);
 const error = ref("");
 const status = computed(() => localToolStatus(props.state));
 const busy = computed(() => saving.value || props.state.busy);
-const recovering = computed(() => props.state.registered && !props.state.enabled);
-const frozen = computed(() => busy.value || (props.locked && !recovering.value));
+const frozen = computed(() => busy.value || (props.locked && !props.state.awaitingConnection));
 const groups = computed(() =>
 	(["file", "shell", "mcp", "skill"] as const)
 		.map((kind) => ({ kind, tools: props.state.tools.filter((tool) => tool.kind === kind) }))
@@ -93,12 +92,6 @@ function save() {
 		open.value = false;
 	});
 }
-function disable() {
-	void run(async () => {
-		await props.workspace.controller.disable();
-		open.value = false;
-	});
-}
 </script>
 
 <template>
@@ -120,9 +113,8 @@ function disable() {
 						<DialogClose as-child><PillButton :chevron="false">{{ t("localTools.close") }}</PillButton></DialogClose>
 					</div>
 					<DialogDescription :class="NOTE">{{ t("localTools.intro") }}</DialogDescription>
-					<p v-if="state.preset" :class="NOTE">{{ t("localTools.preset") }}</p>
-					<template v-if="!state.connected">
-						<p v-if="state.registered" class="text-[var(--kit-warning-fg)]">{{ t(state.preset ? "localTools.waiting" : "localTools.offline") }}</p>
+					<p v-if="state.awaitingConnection" class="text-[var(--kit-warning-fg)]">{{ t("localTools.waiting") }}</p>
+					<template v-if="!state.connected && state.errorCode !== 'unsupported'">
 						<template v-if="!workspace.desktop">
 							<p>{{ t("localTools.cli") }}</p>
 							<pre class="select-all max-h-60 overflow-auto overscroll-contain rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] p-3 font-mono text-[length:var(--kit-text-caption)] whitespace-pre-wrap [overflow-wrap:anywhere]">{{ workspace.command(port) }}</pre>
@@ -143,7 +135,7 @@ function disable() {
 							{{ t(workspace.desktop ? "localTools.choose" : "localTools.connect") }}
 						</button>
 					</template>
-					<template v-else>
+					<template v-else-if="state.errorCode !== 'unsupported'">
 						<p class="font-medium">{{ t("localTools.workspace", { name: state.workspace }) }}</p>
 						<p v-if="state.running" role="status">{{ t("localTools.running") }} · {{ localCallLabel(state, state.running) }}</p>
 						<div v-if="workspace.desktop && !state.enabled" class="flex flex-wrap gap-2">
@@ -172,7 +164,7 @@ function disable() {
 						</div>
 						<p :class="NOTE">{{ t("localTools.autoNote") }}</p>
 						<p class="text-[var(--kit-warning-fg)]">{{ t("localTools.warning") }}</p>
-						<p v-if="locked && !recovering" :class="NOTE">{{ t("localTools.locked") }}</p>
+						<p v-if="locked && !state.awaitingConnection" :class="NOTE">{{ t("localTools.locked") }}</p>
 						<div class="flex items-center justify-between gap-2">
 							<span :class="NOTE">{{ t("localTools.selected", { total: selected.length }) }}</span>
 							<button type="button" :class="PRIMARY" data-testid="local-tools-enable" :disabled="frozen || !selected.length" @click="automatic ? (confirm = true) : save()">
@@ -182,9 +174,8 @@ function disable() {
 					</template>
 					<p v-if="error || state.error" role="alert" class="text-[var(--kit-danger)]">{{ error === 'localTools.connectFailed' ? t(error) : localToolError(state) }}</p>
 					<div class="flex flex-wrap justify-end gap-2">
-						<PillButton v-if="state.error" :chevron="false" :disabled="busy" @click="run(workspace.controller.retry)">{{ t("localTools.retry") }}</PillButton>
+						<PillButton v-if="state.error && state.errorCode !== 'unsupported'" :chevron="false" :disabled="busy" @click="run(workspace.controller.retry)">{{ t("localTools.retry") }}</PillButton>
 						<PillButton v-if="state.connected" :chevron="false" :disabled="saving" @click="workspace.disconnect(); open = false">{{ t("localTools.disconnect") }}</PillButton>
-						<PillButton v-if="state.enabled || state.registered" :chevron="false" :disabled="busy || locked" @click="disable">{{ t("localTools.disable") }}</PillButton>
 					</div>
 					<ConfirmDialog
 						v-if="confirm && state.connected"

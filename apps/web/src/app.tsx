@@ -60,7 +60,7 @@ import {
 } from "./lib/browser-notifications.ts";
 import { resolveHostCapabilities } from "./lib/host.ts";
 import { useListedAgent } from "./lib/listed-agent.ts";
-import { createLocalWorkspace, type LocalWorkspace } from "./lib/local-tools.ts";
+import { createLocalWorkspace, LocalToolsSendError, type LocalWorkspace } from "./lib/local-tools.ts";
 import { useRefreshOnFocus } from "./lib/use-refresh-on-focus.ts";
 import { type NavigateFn, useRoute } from "./lib/use-route.ts";
 import { type SessionDirectory, useSessionDirectory } from "./lib/use-session-directory.ts";
@@ -368,7 +368,7 @@ function chatApprovalGroup(
 	workspace: LocalWorkspace,
 	local: ReturnType<typeof useLocalChat>,
 ) {
-	const waiting = chat.phase === "requires_action" && local.state.registered && !local.state.enabled;
+	const waiting = local.state.awaitingConnection;
 	if (readOnly || (!chat.approvals.length && !local.state.pending && !waiting)) return null;
 	return (
 		<>
@@ -566,6 +566,10 @@ function ChatView({
 	/** 发送失败分流：配额耗尽 → QuotaBanner + 禁用输入；其余 → 通知卡。 */
 	const handleComposerError = useCallback(
 		(error: unknown) => {
+			if (error instanceof LocalToolsSendError) {
+				push({ title: error.message });
+				return;
+			}
 			const exceeded = readQuotaExceeded(error);
 			if (exceeded) {
 				setQuotaError(exceeded);
@@ -574,7 +578,7 @@ function ChatView({
 			if (isConversationAccessError(error)) refreshAccess();
 			pushSendError(t("errors.sendFailed"), error);
 		},
-		[pushSendError, refreshAccess, t],
+		[push, pushSendError, refreshAccess, t],
 	);
 
 	const composer = useComposer({

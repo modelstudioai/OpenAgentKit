@@ -1,5 +1,5 @@
 import { Controller, Inject } from "@nestjs/common";
-import { LocalToolOutputSchema, LocalToolStateSchema, LocalToolUpdateSchema } from "@openagentkit/sdk/protocol";
+import { LocalToolOutputSchema, LocalToolStateSchema } from "@openagentkit/sdk/protocol";
 import { ProtocolVersionHeadersSchema } from "../../http/protocol-header.ts";
 import type { KitRequest } from "../../http/request.ts";
 import { defineRoute, KitInput, KitRoute } from "../../http/routes.ts";
@@ -19,21 +19,13 @@ const path = "/api/kit/sessions/{sessionId}/local-tools";
 const request = { headers: ProtocolVersionHeadersSchema, params: z.object({ sessionId: z.string() }) };
 const responses = {
 	200: {
-		description: "会话中已注册的本地 Function 与当前待办",
+		description: "会话是否支持预置的本地 Function 与当前待办",
 		content: { "application/json": { schema: z.object({ data: LocalToolStateSchema }) } },
 	},
 	...errors,
 };
 
 const list = defineRoute({ access: { kind: "member" }, method: "get", path, tags: ["kit"], request, responses });
-const update = defineRoute({
-	access: { kind: "member" },
-	method: "put",
-	path,
-	tags: ["kit"],
-	request: { ...request, body: { content: { "application/json": { schema: LocalToolUpdateSchema } } } },
-	responses,
-});
 const output = defineRoute({
 	access: { kind: "member" },
 	method: "post",
@@ -57,13 +49,6 @@ export class LocalToolsController {
 	@KitRoute(list)
 	async listLocalTools(@KitInput() req: KitRequest<typeof list>) {
 		const data = await this.sessions.localTools(req.identity.subjectId, req.pathParam("sessionId"));
-		return req.json({ data }, 200);
-	}
-
-	/** 在会话空闲时替换本地工具声明，空数组表示撤销。 */
-	@KitRoute(update)
-	async updateLocalTools(@KitInput() req: KitRequest<typeof update>) {
-		const data = await this.sessions.updateLocalTools(req.identity.subjectId, req.pathParam("sessionId"), req.input);
 		return req.json({ data }, 200);
 	}
 

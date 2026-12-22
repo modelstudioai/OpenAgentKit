@@ -83,9 +83,29 @@ async function startCli(page: Page, info: TestInfo, args: string[] = []) {
 	};
 }
 
+// 只观察浏览器发给 Kit 的请求，不记录本机连接码、令牌或工具正文。
+function observeLocalTools(page: Page) {
+	const counts = { updates: 0, outputs: 0 };
+	page.on("request", (req) => {
+		const path = new URL(req.url()).pathname;
+		if (path.endsWith("/local-tools") && req.method() === "PUT") counts.updates++;
+		if (path.endsWith("/local-tools/outputs") && req.method() === "POST") counts.outputs++;
+	});
+	return counts;
+}
+
+async function expectToolMode(page: Page, mode: "preset" | "unsupported") {
+	const response = await page.waitForResponse(
+		(res) => res.request().method() === "GET" && new URL(res.url()).pathname.endsWith("/local-tools"),
+	);
+	expect(response.status()).toBe(200);
+	expect((await response.json()).data).toEqual({ mode, pending: expect.any(Array) });
+}
+
 test("本地工具审批：CLI 首发绑定、刷新恢复、允许和拒绝、全自动与断开", async ({ page, request }, info) => {
 	const slug = `tools-${Date.now().toString(36)}-${info.project.name}`;
-	await seedListedAgent(request, slug, slug);
+	await seedPresetAgent(request, slug);
+	const requests = observeLocalTools(page);
 	await page.goto(`/chat/${slug}`);
 	const cli = await startCli(page, info);
 	const { workspace } = cli;
@@ -95,12 +115,16 @@ test("本地工具审批：CLI 首发绑定、刷新恢复、允许和拒绝、�
 		const send = page.getByRole("button", { name: "发送", exact: true });
 		const approval = page.getByTestId("local-tools-approval");
 		const target = join(workspace, "kit-local-demo.txt");
-		async function connect(english = false) {
+		async function connect(mode: "initial" | "recover" | "english" = "initial") {
 			await cli.connect();
 			const write = page.locator('input[data-tool-id="write"]');
 			await expect(write).toBeVisible();
 			await expect(write).not.toBeChecked();
-			if (english) {
+			if (mode === "recover") {
+				// 重新授权时允许缩小清单，无需重建之前的文件读取权限。
+				await page.locator('input[data-tool-id="read"]').uncheck();
+			}
+			if (mode === "english") {
 				const dialog = page.getByRole("dialog", { name: "Local tools" });
 				await expect(dialog).toContainText("Write files");
 				await expect(dialog).toContainText("Run commands");
@@ -111,8 +135,8 @@ test("本地工具审批：CLI 首发绑定、刷新恢复、允许和拒绝、�
 		}
 		await connect();
 		await expect(trigger).toContainText("已启用");
-		await input.fill("写入测试文件");
-		await send.click();
+		await input.fill("用本机工具写入测试文件");
+		await Promise.all([expectToolMode(page, "preset"), send.click()]);
 		await expect(approval).toContainText("kit-local-demo.txt");
 		await expect(approval).toContainText("OpenAgentKit local tools demo");
 		await expect(approval).toContainText("写入文件");
@@ -122,13 +146,13 @@ test("本地工具审批：CLI 首发绑定、刷新恢复、允许和拒绝、�
 		await page.reload();
 		await expect(trigger).toContainText("待重连");
 		await expect(approval).toHaveCount(0);
-		await connect();
+		await connect("recover");
 		await expect(approval).toContainText("kit-local-demo.txt");
 		expect(existsSync(target)).toBe(false);
 		await page.getByTestId("local-tools-deny").click();
 		await expect(page.getByText(/本地工具未完成/).first()).toBeVisible();
 		expect(existsSync(target)).toBe(false);
-		await input.fill("再写入测试文件");
+		await input.fill("再用本机工具写入测试文件");
 		await send.click();
 		await page.getByTestId("local-tools-allow").click();
 		await expect(page.getByText(/本地工具已返回/).first()).toBeVisible();
@@ -146,13 +170,10 @@ test("本地工具审批：CLI 首发绑定、刷新恢复、允许和拒绝、�
 		await expect(send).toBeVisible();
 		await trigger.click();
 		await page.getByRole("button", { name: "断开本机" }).click();
-		await expect(trigger).toContainText("待重连");
-		await trigger.click();
-		await page.getByRole("button", { name: "关闭并移除工具" }).click();
 		await expect(trigger).toHaveText("本地工具");
 
 		await page.goto(`/chat/${slug}?lang=en`);
-		await connect(true);
+		await connect("english");
 		const englishInput = page.getByLabel("Message", { exact: true });
 		await englishInput.fill('kit_local_write {"path":"notes.txt","content":"First draft"}');
 		await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -164,6 +185,8 @@ test("本地工具审批：CLI 首发绑定、刷新恢复、允许和拒绝、�
 		await page.getByTestId("local-tools-deny").click();
 		await expect(approval).toHaveCount(0);
 		expect(existsSync(join(workspace, "notes.txt"))).toBe(false);
+		expect(requests.outputs).toBeGreaterThan(0);
+		expect(requests.updates).toBe(0);
 	} finally {
 		await cli.close();
 	}
@@ -174,12 +197,46 @@ async function sendMessage(page: Page, message: string) {
 	await page.getByRole("button", { name: "发送", exact: true }).click();
 }
 
+test("本地工具审批：旧智能体无法启用本机工具，不改会话且仍可普通聊天", async ({ page, request }, info) => {
+	const slug = `legacy-${Date.now().toString(36)}-${info.project.name}`;
+	await seedListedAgent(request, slug, slug);
+	const requests = observeLocalTools(page);
+	await page.goto(`/chat/${slug}`);
+	const send = page.getByRole("button", { name: "发送", exact: true });
+	const chat = async (text: string) => {
+		await sendMessage(page, text);
+		await expect(page.getByText(`收到：「${text}」。`, { exact: false }).first()).toBeVisible();
+		await expect(send).toBeVisible();
+	};
+	// 先创建真实会话，跳过首发前只保存本机勾选的草稿状态。
+	await chat("你好，请介绍一下自己");
+	const session = new URL(page.url()).pathname;
+	expect(session).toMatch(/^\/chat\/[^/]+\/[^/]+$/);
+	const cli = await startCli(page, info);
+	try {
+		await cli.connect();
+		await Promise.all([expectToolMode(page, "unsupported"), page.getByTestId("local-tools-enable").click()]);
+		const dialog = page.getByRole("dialog", { name: "本地工具" });
+		await expect(dialog.getByRole("alert")).toContainText("新版 Kit 发布的智能体");
+		await expect(dialog.getByRole("button", { name: "重新检查状态" })).toHaveCount(0);
+		await dialog.getByRole("button", { name: "关闭设置" }).click();
+		await expect(page.getByTestId("local-tools-trigger")).toContainText("暂不支持");
+		await chat("继续普通聊天，讲一个小故事");
+		expect(new URL(page.url()).pathname).toBe(session);
+		expect(requests.updates).toBe(0);
+		expect(requests.outputs).toBe(0);
+	} finally {
+		await cli.close();
+	}
+});
+
 test("本地工具审批：预置入口未连接时停止，下一轮可以直接聊天", async ({ page, request }, info) => {
 	const slug = `preset-${Date.now().toString(36)}-${info.project.name}`;
 	await seedPresetAgent(request, slug);
 	await page.goto(`/chat/${slug}`);
 	await sendMessage(page, "请用本机工具写入测试文件");
-	await expect(page.getByText(/连接本机，或停止本轮/)).toBeVisible();
+	const waiting = page.getByRole("status").filter({ hasText: "智能体正在等待本地工具授权" });
+	await expect(waiting).toBeVisible();
 	await page.getByRole("button", { name: "停止本轮", exact: true }).click();
 	await expect(page.getByTestId("local-tools-trigger")).toHaveText("本地工具");
 	const sent = page.waitForResponse(
@@ -188,7 +245,7 @@ test("本地工具审批：预置入口未连接时停止，下一轮可以直�
 	await sendMessage(page, "普通聊天，介绍下你自己");
 	expect((await sent).ok()).toBe(true);
 	await expect(page.getByRole("button", { name: "发送", exact: true })).toBeVisible();
-	await expect(page.getByText(/连接本机，或停止本轮/)).toHaveCount(0);
+	await expect(waiting).toHaveCount(0);
 });
 
 test("本地工具审批：停止请求失败后仍可拒绝，核验失败时同步撤销全自动", async ({ page, request }, info) => {
@@ -270,7 +327,7 @@ test("本地工具审批：同名 Skill 声明区分来源，MCP 普通开关不
 	for (const base of ["home", "workspace"]) {
 		const skill = info.outputPath(base, ".agents", "skills", "demo");
 		await mkdir(skill, { recursive: true });
-		await writeFile(join(skill, "SKILL.md"), "---\nname: demo\ndescription: Shared notes\n---\n" + base);
+		await writeFile(join(skill, "SKILL.md"), `---\nname: demo\ndescription: Shared notes\n---\n${base}`);
 	}
 	const fileName = "report1.md";
 	const contents = "Version 1, total 123.";

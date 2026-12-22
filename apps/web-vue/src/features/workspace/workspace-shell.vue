@@ -50,7 +50,7 @@ import {
 	showCompletionNotification,
 } from "../../lib/browser-notifications.ts";
 import { createArtifactHost, resolveHostCapabilities } from "../../lib/host.ts";
-import { createLocalWorkspace } from "../../lib/local-tools.ts";
+import { createLocalWorkspace, LocalToolsSendError } from "../../lib/local-tools.ts";
 import { createArtifactPoller, loadSessionArtifacts, mergeArtifacts } from "../../lib/session-artifacts.ts";
 import { useRoute } from "../../lib/use-route.ts";
 import LanguageSwitcher from "../auth/language-switcher.vue";
@@ -619,13 +619,10 @@ watch([readOnly, revoked, detailError], ([read, denied, error]) => {
 	if (read || denied || error) local.disconnect();
 });
 watch([chat.phase, () => tools.value.enabled], ([phase, enabled]) => {
-	if ((enabled && phase === "running") || phase === "requires_action") {
+	if (phase === "requires_action" || phase === "running" || (!enabled && phase !== "stopping")) {
 		local.controller.refresh(phase === "requires_action");
 	}
 });
-const awaitingLocal = computed(
-	() => chat.phase.value === "requires_action" && tools.value.registered && !tools.value.enabled,
-);
 
 /**
  * 发送编排复用 SDK composer：409 退避重试、并发闸门和「切换目标即中断在途建会话」只在
@@ -657,6 +654,10 @@ const composer = useComposer(() => ({
 const sending = computed(() => composer.snapshot.value.pending);
 
 function handleComposerError(error: unknown) {
+	if (error instanceof LocalToolsSendError) {
+		sendError.value = error.message;
+		return;
+	}
 	const exceeded = readQuotaExceeded(error);
 	if (exceeded) {
 		quotaError.value = exceeded;
@@ -1036,7 +1037,7 @@ function stopChat() {
 						:on-download="downloadArtifact"
 					/>
 				</template>
-				<template v-if="!readOnly && (chat.approvals.value.length > 0 || tools.pending || awaitingLocal)" #approvals>
+				<template v-if="!readOnly && (chat.approvals.value.length > 0 || tools.pending || tools.awaitingConnection)" #approvals>
 					<ToolApprovalGroup
 						v-if="chat.approvals.value.length"
 						:approvals="chat.approvals.value"
@@ -1045,7 +1046,7 @@ function stopChat() {
 						:on-stop="stopChat"
 					/>
 					<LocalApproval v-if="tools.pending" :workspace="local" :state="tools" :call="tools.pending" :stop="stopChat" />
-					<div v-else-if="awaitingLocal" class="flex flex-wrap items-center justify-between gap-2">
+					<div v-else-if="tools.awaitingConnection" class="flex flex-wrap items-center justify-between gap-2">
 						<p role="status">{{ t("chat:localTools.waiting") }}</p>
 						<PillButton :chevron="false" @click="stopChat">{{ t("chat:localTools.stop") }}</PillButton>
 					</div>

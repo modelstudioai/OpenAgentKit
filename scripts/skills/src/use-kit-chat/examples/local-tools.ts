@@ -1,4 +1,9 @@
-import type { LocalToolCall, LocalToolDefinition, LocalToolState } from "@openagentkit/sdk/protocol";
+import {
+	kitLocalFunctions,
+	type LocalToolCall,
+	type LocalToolDefinition,
+	type LocalToolState,
+} from "@openagentkit/sdk/protocol";
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
 import { createLocalToolsController, type LocalToolsState } from "@openagentkit/sdk/sessions";
 
@@ -32,7 +37,7 @@ export function attachLocalTools(
 	};
 }
 
-// 只读查看远端登记状态。预置模式由本机连接在运行时提供清单。
-export function sessionToolNames(state: LocalToolState) {
-	return state.mode === "preset" ? [] : state.tools.map((tool: LocalToolDefinition) => tool.name);
+// 仅展示当前会话具备的固定入口。实际授权清单由本机按需提供。
+export function sessionEntryNames(state: LocalToolState) {
+	return state.mode === "preset" ? kitLocalFunctions().map((tool: LocalToolDefinition) => tool.name) : [];
 }

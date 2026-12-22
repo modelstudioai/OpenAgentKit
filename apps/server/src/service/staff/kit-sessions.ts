@@ -6,7 +6,6 @@ import {
 	type CreateSessionRequest,
 	KitError,
 	type LocalToolOutput,
-	type LocalToolUpdate,
 	type SendMessageRequest,
 	type ToolApprovalDecision,
 } from "@openagentkit/sdk/protocol";
@@ -258,12 +257,6 @@ export class KitSessionService {
 		const state = await this.sessions.localTools(sessionId);
 		await this.localToolAccess(subject, sessionId);
 		return state;
-	}
-
-	async updateLocalTools(subject: string, sessionId: string, input: LocalToolUpdate) {
-		const authorize = () => this.localToolAccess(subject, sessionId);
-		await authorize();
-		return this.sessions.updateLocalTools(sessionId, input.tools, authorize);
 	}
 
 	async submitLocalToolOutput(subject: string, sessionId: string, output: LocalToolOutput) {

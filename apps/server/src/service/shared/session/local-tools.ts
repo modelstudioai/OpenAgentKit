@@ -2,9 +2,9 @@ import { isDeepStrictEqual } from "node:util";
 import {
 	eventDataOf,
 	KitError,
+	kitLocalFunctions,
 	type LocalToolCall,
 	LocalToolCallSchema,
-	type LocalToolDefinition,
 	type LocalToolOutput,
 	type LocalToolState,
 	type SessionEvent,
@@ -17,7 +17,7 @@ import type { UsageLimitService } from "../usage/usage-limits.ts";
 import type { SessionHistoryService } from "./session-history.ts";
 import type { SessionStreams } from "./session-streams.ts";
 
-const preset = ["kit_local_catalog", "kit_local_call"];
+const preset = new Set(kitLocalFunctions().map((tool) => tool.name));
 
 function parseCall(event: SessionEvent): LocalToolCall | undefined {
 	const data = eventDataOf(event);
@@ -65,13 +65,12 @@ function currentCalls(events: SessionEvent[], status: SessionEvent | undefined, 
 	if (reason?.type !== "requires_action" || !Array.isArray(reason.pending_function_call_ids)) return [];
 	const ids = new Set(reason.pending_function_call_ids);
 	const pending = new Set(current.pendingIds.filter((id) => ids.has(id)));
-	const names = new Set(current.mode ? preset : current.tools.map((t) => t.name));
 	const start = events.findLastIndex(boundary);
 	if (start < 0 || events[start]?.type === "interrupt") return [];
-	return selectCalls(events.slice(start + 1), pending, names);
+	return selectCalls(events.slice(start + 1), pending);
 }
 
-function selectCalls(events: SessionEvent[], pending: Set<string>, names: Set<string>) {
+function selectCalls(events: SessionEvent[], pending: Set<string>) {
 	const calls = new Map<string, LocalToolCall>();
 	const handled = new Set<string>();
 	for (const event of events) {
@@ -80,7 +79,7 @@ function selectCalls(events: SessionEvent[], pending: Set<string>, names: Set<st
 		if (event.type === "function_call_output") handled.add(callId);
 		if (event.type !== "function_call") continue;
 		const call = parseCall(event);
-		if (!call || !names.has(call.name) || (calls.has(callId) && !isDeepStrictEqual(calls.get(callId), call)))
+		if (!call || !preset.has(call.name) || (calls.has(callId) && !isDeepStrictEqual(calls.get(callId), call)))
 			handled.add(callId);
 		else calls.set(callId, call);
 	}
@@ -115,12 +114,8 @@ export class LocalToolService {
 
 	private async read(id: string): Promise<LocalToolState> {
 		const initial = await this.gateway.getLocalTools(id);
-		const state: LocalToolState = {
-			tools: initial.tools,
-			pending: [],
-			...(initial.mode ? { mode: initial.mode } : {}),
-		};
-		if (!initial.requiresAction || !initial.pendingIds.length || (!state.mode && !state.tools.length)) return state;
+		const state: LocalToolState = { mode: initial.mode, pending: [] };
+		if (initial.mode !== "preset" || !initial.requiresAction || !initial.pendingIds.length) return state;
 		return this.streams.readWithExistingStream(id, async () => {
 			// 水合只负责补全实时缓存，派发前仍独立核对分页历史、最新详情与缓存世代。
 			const buffer = this.buffers.get(id);
@@ -134,14 +129,6 @@ export class LocalToolService {
 			state.pending = currentCalls(events, latestStatus, detail);
 			return state;
 		});
-	}
-
-	async update(id: string, tools: LocalToolDefinition[], authorize: () => Promise<void>) {
-		if (new Set(tools.map((t) => t.name)).size !== tools.length || tools.some((t) => preset.includes(t.name)))
-			throw new KitError("invalid_request", "本地工具名称重复或使用了预置 Function 名称");
-		await this.gateway.updateLocalTools(id, tools, authorize);
-		await authorize();
-		return this.list(id);
 	}
 
 	async submit(id: string, output: LocalToolOutput, authorize: () => Promise<void>) {

@@ -44,7 +44,7 @@ export function useLocalChat(
 		if (!allowed) workspace.disconnect();
 	}, [workspace, allowed, chat.send, sessionId]);
 	useEffect(() => {
-		if ((state.enabled && chat.phase === "running") || chat.phase === "requires_action") {
+		if (chat.phase === "requires_action" || chat.phase === "running" || (!state.enabled && chat.phase !== "stopping")) {
 			workspace.controller.refresh(chat.phase === "requires_action");
 		}
 	}, [workspace, state.enabled, chat.phase]);
@@ -286,8 +286,7 @@ function ToolOptions({
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState<"localTools.connectFailed" | "localTools.failed" | "">("");
 	const busy = saving || state.busy;
-	const recovering = state.registered && !state.enabled;
-	const frozen = busy || (locked && !recovering);
+	const frozen = busy || (locked && !state.awaitingConnection);
 	useLayoutEffect(
 		() =>
 			onAutomaticReset(controller, () => {
@@ -327,11 +326,6 @@ function ToolOptions({
 	function renderConnection() {
 		return (
 			<>
-				{state.registered && (
-					<p className="text-[var(--kit-warning-fg)]">
-						{t(state.preset ? "localTools.waiting" : "localTools.offline")}
-					</p>
-				)}
 				{!desktop && (
 					<ConnectionFields
 						command={workspace.command(port)}
@@ -391,7 +385,7 @@ function ToolOptions({
 				</div>
 				<p className={NOTE}>{t("localTools.autoNote")}</p>
 				<p className="text-[var(--kit-warning-fg)]">{t("localTools.warning")}</p>
-				{locked && !recovering && <p className={NOTE}>{t("localTools.locked")}</p>}
+				{locked && !state.awaitingConnection && <p className={NOTE}>{t("localTools.locked")}</p>}
 				<div className="flex items-center justify-between gap-2">
 					<span className={NOTE}>{t("localTools.selected", { total: selected.length })}</span>
 					<button
@@ -416,7 +410,7 @@ function ToolOptions({
 					</p>
 				)}
 				<div className="flex flex-wrap justify-end gap-2">
-					{state.error && (
+					{state.error && state.errorCode !== "unsupported" && (
 						<PillButton chevron={false} disabled={busy} onClick={() => void run(controller.retry)}>
 							{t("localTools.retry")}
 						</PillButton>
@@ -433,20 +427,6 @@ function ToolOptions({
 							{t("localTools.disconnect")}
 						</PillButton>
 					)}
-					{(state.enabled || state.registered) && (
-						<PillButton
-							chevron={false}
-							disabled={busy || locked}
-							onClick={() =>
-								void run(async () => {
-									await controller.disable();
-									close();
-								})
-							}
-						>
-							{t("localTools.disable")}
-						</PillButton>
-					)}
 				</div>
 				{confirm && state.connected && (
 					<ConfirmDialog
@@ -460,9 +440,10 @@ function ToolOptions({
 			</>
 		);
 	}
+	if (state.errorCode === "unsupported") return renderActions();
 	return (
 		<>
-			{state.preset && <p className={NOTE}>{t("localTools.preset")}</p>}
+			{state.awaitingConnection && <p className="text-[var(--kit-warning-fg)]">{t("localTools.waiting")}</p>}
 			{state.connected ? renderPermissions() : renderConnection()}
 			{renderActions()}
 		</>
@@ -475,6 +456,7 @@ export function LocalToolsButton({ workspace, locked = false }: { workspace: Loc
 	const [open, setOpen] = useState(false);
 	const status = localToolStatus(state);
 	const labels = {
+		unsupported: t("localTools.unsupported"),
 		error: t("localTools.error"),
 		running: t("localTools.running"),
 		approval: t("localTools.approval"),

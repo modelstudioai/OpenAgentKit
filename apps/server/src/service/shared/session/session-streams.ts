@@ -213,10 +213,6 @@ export class SessionStreams {
 		if (pump) this.project(pump);
 	}
 
-	hasPendingTurn(sessionId: string) {
-		return this.turns.has(sessionId);
-	}
-
 	/** 当前 Session 是否有活跃订阅者；无订阅时索引 running 可能已落后于 Provider 终态。 */
 	hasSubscribers(sessionId: string) {
 		return (this.pumps.get(sessionId)?.references ?? 0) > 0;

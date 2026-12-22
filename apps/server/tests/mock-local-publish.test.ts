@@ -1,17 +1,6 @@
-import { kitLocalFunctions, type LocalToolCall, type ResourceDraftView } from "@openagentkit/sdk/protocol";
+import { kitLocalFunctions, type LocalToolCall } from "@openagentkit/sdk/protocol";
 import { expect, it, vi } from "vitest";
 import { fixture } from "./helpers/yaml-draft.ts";
-
-async function publish() {
-	const t = await fixture();
-	const draft = await t.create();
-	const created = await t.agent(draft);
-	const op = await t.publish(draft, await t.plan(draft));
-	expect((await t.wait(op.operation_id)).status).toBe("succeeded");
-	const saved = await t.value<ResourceDraftView>(`/api/admin/resource-drafts/${draft.draft_id}`);
-	const agent = saved.resources.find((item) => item.id === created.agent.id)!;
-	return { ...t.services, agentId: agent.remote_id, version: agent.version! };
-}
 
 const read = {
 	type: "function" as const,
@@ -20,26 +9,26 @@ const read = {
 	parameters: { type: "object" },
 };
 
-it("仅批次新建的 Agent 版本预置固定入口，原有演示 Agent 保持动态注册", async () => {
-	const { gateway, agentId, version } = await publish();
+it("仅批次新建的 Agent 版本预置固定入口，普通云端回合不触发本地调用", async () => {
+	const { services, publishAgent } = await fixture();
+	const { gateway } = services;
+	const { agentId, version } = await publishAgent();
 	const detail = await gateway.getRemoteAgentVersionDetail(agentId, version);
 	expect(detail?.configuration.tools).toEqual(expect.arrayContaining(kitLocalFunctions()));
 	const { session_id: pinned } = await gateway.createSession({ agentId, agentVersion: version });
-	expect(await gateway.getLocalTools(pinned)).toMatchObject({ mode: "preset", tools: [], pendingIds: [] });
-	await expect(gateway.updateLocalTools(pinned, [], async () => {})).rejects.toMatchObject({ code: "conflict" });
+	expect(await gateway.getLocalTools(pinned)).toMatchObject({ mode: "preset", pendingIds: [] });
 	await gateway.sendMessage(pinned, { text: "请概述云端项目的 README.md" });
 	expect(await gateway.getLocalTools(pinned)).toMatchObject({ requiresAction: false, pendingIds: [] });
 	await gateway.interrupt(pinned);
 
 	const { session_id: existing } = await gateway.createSession({ agentId: "agent_mock_assistant" });
-	await gateway.updateLocalTools(existing, [read], async () => {});
-	const dynamic = await gateway.getLocalTools(existing);
-	expect(dynamic.mode).toBeUndefined();
-	expect(dynamic.tools).toEqual([read]);
+	expect(await gateway.getLocalTools(existing)).toMatchObject({ mode: "unsupported", pendingIds: [] });
 });
 
 it("新发布的 Agent 按本轮授权清单调用本机，断连停止后可重试，未授权或拒绝不重发", async () => {
-	const { gateway, sessions, agentId } = await publish();
+	const { services, publishAgent } = await fixture();
+	const { gateway, sessions } = services;
+	const { agentId } = await publishAgent();
 	const { session_id: id } = await gateway.createSession({ agentId });
 	const state = () => sessions.localTools(id);
 	const start = async () => {

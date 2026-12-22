@@ -1,6 +1,3 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
 	kitLocalFunctions,
 	type LocalToolDefinition,
@@ -11,11 +8,9 @@ import {
 import { setDefaultFetch } from "@openagentpack/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSdkGateway } from "../src/module/gateways.ts";
-import { openDatabase } from "../src/store/db.ts";
-import { createTestApp } from "./helpers/http.ts";
 import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
-import { createKitServices } from "./helpers/services.ts";
 import { seedUsageMember } from "./helpers/usage-member.ts";
+import { fixture } from "./helpers/yaml-draft.ts";
 
 const read: LocalToolDefinition = {
 	type: "function",
@@ -29,17 +24,10 @@ afterEach(async () => {
 	for (const close of cleanup.splice(0)) await close();
 });
 
-async function setup() {
-	const dir = mkdtempSync(join(tmpdir(), "kit-local-tools-"));
-	const db = await openDatabase(dir);
-	const services = createKitServices(
-		routeTestConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dir, KIT_MONGODB_URL: "off" }),
-		db,
-	);
-	cleanup.push(async () => {
-		await services.close();
-		rmSync(dir, { recursive: true, force: true });
-	});
+async function setup(preset = true) {
+	const { app, db, services, publishAgent } = await fixture("mock", "main", routeTestConfig);
+	cleanup.push(() => services.close());
+	const agentId = preset ? (await publishAgent()).agentId : "agent_mock_assistant";
 	const now = new Date().toISOString();
 	await seedUsageMember(
 		db,
@@ -57,10 +45,9 @@ async function setup() {
 	const entry = await services.catalog.upsert({
 		slug: "assistant",
 		display_name: "Assistant",
-		remote_agent_id: "mock",
+		remote_agent_id: agentId,
 	});
 	await services.catalog.setStatus("assistant", "listed");
-	const app = createTestApp(services);
 	const headers = {
 		...employeeHeaders("owner"),
 		"content-type": "application/json",
@@ -75,34 +62,41 @@ async function setup() {
 		expect(response.status).toBe(200);
 		return ((await response.json()) as { data: LocalToolState }).data;
 	};
-	const put = (tools: LocalToolDefinition[]) =>
-		app.request(path, { method: "PUT", headers, body: JSON.stringify({ tools }) });
 	const message = (text: string) =>
 		app.request(`${base}/messages`, { method: "POST", headers, body: JSON.stringify({ text }) });
 	const submit = (output: LocalToolOutput) =>
 		app.request(`${path}/outputs`, { method: "POST", headers, body: JSON.stringify(output) });
 	const pending = async () => {
-		expect((await put([read])).status).toBe(200);
-		expect((await message("读取 README.md")).status).toBe(202);
+		expect((await message("请用本地工具读取 README.md")).status).toBe(202);
+		const { mode, pending } = await get();
+		expect(mode).toBe("preset");
+		expect(pending).toMatchObject([{ name: "kit_local_catalog", arguments: {} }]);
+		const { request_event_id: eventId, call_id: callId } = pending[0]!;
+		const catalog = await submit({
+			request_event_id: eventId,
+			call_id: callId,
+			output: JSON.stringify({ tools: [read] }),
+			is_error: false,
+		});
+		expect(catalog.status).toBe(202);
 		const [call] = (await get()).pending;
 		expect(call).toMatchObject({
-			name: read.name,
-			arguments: { path: "README.md" },
+			name: "kit_local_call",
+			arguments: { name: read.name, arguments: { path: "README.md" } },
 		});
 		// 主会话的本机请求不得指向不存在的子线程，否则界面会额外加载一条 404。
 		expect(call?.session_thread_id).toBeUndefined();
 		const { request_event_id, call_id, session_thread_id } = call!;
 		return { request_event_id, call_id, session_thread_id, output: "synthetic-result", is_error: false };
 	};
-	return { app, get, put, message, submit, pending, path, headers, entry, services, id };
+	return { app, get, message, submit, pending, path, headers, entry, services, id };
 }
 
 describe("员工会话本地 Function", () => {
-	it("仅允许本人操作，待办期间阻止新消息和配置覆盖，按请求与线程回填并恢复同一会话", async () => {
-		const { pending, app, headers, path, get, put, submit, message, services, id } = await setup();
+	it("仅允许本人操作，待办期间阻止新消息，按请求与线程回填并恢复同一会话", async () => {
+		const { pending, app, headers, path, get, submit, message, services, id } = await setup();
 		const result = await pending();
 		expect((await app.request(path, { headers: { ...headers, ...employeeHeaders("other") } })).status).toBe(404);
-		expect((await put([])).status).toBe(409);
 		expect((await message("新问题")).status).toBe(409);
 		expect((await submit({ ...result, request_event_id: "stale" })).status).toBe(409);
 		expect((await submit({ ...result, session_thread_id: "sthr_other" })).status).toBe(409);
@@ -112,31 +106,24 @@ describe("员工会话本地 Function", () => {
 		await vi.waitFor(async () => expect((await services.gateway.getSession(id))?.stop_reason?.type).toBe("end_turn"));
 		const { events } = await services.gateway.listEvents(id);
 		const outputs = events.filter((event) => event.type === "function_call_output");
-		expect(outputs).toHaveLength(1);
-		expect(outputs[0]).toMatchObject({ role: "tool", content: [{ type: "data", data: { output: result.output } }] });
-		expect((await put([])).status).toBe(200);
-		expect(await get()).toEqual({ tools: [], pending: [] });
+		expect(outputs).toHaveLength(2);
+		expect(outputs[1]).toMatchObject({ role: "tool", content: [{ type: "data", data: { output: result.output } }] });
+		expect(await get()).toEqual({ mode: "preset", pending: [] });
 	});
 
-	it("配置更新期间不允许新消息抢在会话工具回读之前发送", async () => {
-		const { services, put, message } = await setup();
-		let release!: () => void;
-		const gate = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-		const update = services.gateway.updateLocalTools;
-		const pending = vi.spyOn(services.gateway, "updateLocalTools").mockImplementation(async (...args) => {
-			await gate;
-			return update(...args);
-		});
-		const write = put([read]);
-		try {
-			await vi.waitFor(() => expect(pending).toHaveBeenCalledOnce());
-			expect((await message("读取 README.md")).status).toBe(409);
-		} finally {
-			release();
-		}
-		expect((await write).status).toBe(200);
+	it("无预置入口的 Agent 可以普通聊天，不提供 PUT 路由或受理本机回填", async () => {
+		const { app, headers, path, get, message, services, submit, id } = await setup(false);
+		const sent = vi.spyOn(services.gateway, "sendFunctionOutput");
+		expect(await get()).toEqual({ mode: "unsupported", pending: [] });
+		const put = await app.request(path, { method: "PUT", headers, body: JSON.stringify({ tools: [read] }) });
+		expect(put.status).toBe(404);
+		const output = await submit({ request_event_id: "event", call_id: "call", output: "test", is_error: false });
+		expect(output.status).toBe(409);
+		expect((await message("请用本地工具读取 README.md")).status).toBe(202);
+		await vi.waitFor(async () => expect((await services.gateway.getSession(id))?.stop_reason?.type).toBe("end_turn"));
+		expect(await get()).toEqual({ mode: "unsupported", pending: [] });
+		expect(sent).not.toHaveBeenCalled();
+		expect((await services.gateway.listEvents(id)).events.some((event) => event.type === "function_call")).toBe(false);
 	});
 
 	it("目录撤权与用户中断使原待办失效", async () => {
@@ -166,7 +153,7 @@ describe("员工会话本地 Function", () => {
 
 		const { events } = await gateway.listEvents(id);
 		const statuses = events.filter((event) => event.type === "session_status");
-		expect(statuses).toHaveLength(2);
+		expect(statuses).toHaveLength(4);
 		const history = gateway.listEvents;
 		gateway.listEvents = (sid, options) => history(sid, { ...options, limit: 2 });
 		const latest = structuredClone(statuses.at(-1)!);
@@ -196,7 +183,12 @@ describe("员工会话本地 Function", () => {
 				expect(send).not.toHaveBeenCalled();
 			} else {
 				expect((await get()).pending).toMatchObject([
-					{ call_id: result.call_id, request_event_id: result.request_event_id, arguments: { path: "README.md" } },
+					{
+						call_id: result.call_id,
+						request_event_id: result.request_event_id,
+						name: "kit_local_call",
+						arguments: { name: read.name, arguments: { path: "README.md" } },
+					},
 				]);
 				expect((await submit(result)).status).toBe(202);
 				expect(send).toHaveBeenCalledOnce();
@@ -209,26 +201,26 @@ describe("员工会话本地 Function", () => {
 		}
 	});
 
-	it("分页历史中的旧调用、已有输出和平台审批都不能激活本地工具", async () => {
+	it("分页历史中的旧调用、直接工具名、已有输出和平台审批都不能激活本地工具", async () => {
 		const { services, id, get } = await setup();
-		const pending = ["old", "done", "call"];
+		const pending = ["old", "done", "direct", "call"];
 		services.gateway.getLocalTools = async () => ({
 			mode: "preset",
 			status: "idle",
 			requiresAction: true,
 			pendingIds: pending,
-			tools: [],
 		});
-		const event = (call_id: string, type: string): SessionEvent => ({
+		const event = (call_id: string, type: string, name = "kit_local_catalog"): SessionEvent => ({
 			event_id: `${type}_${call_id}`,
 			type,
 			role: "assistant",
-			content: [{ type: "data", data: { call_id, name: "kit_local_catalog", arguments: "{}" } }],
+			content: [{ type: "data", data: { call_id, name, arguments: "{}" } }],
 		});
 		const first: SessionEvent[] = [
 			event("old", "function_call"),
 			{ event_id: "user", type: "message", role: "user" },
 			event("done", "function_call"),
+			event("direct", "function_call", read.name),
 			event("call", "function_call"),
 		];
 		const second: SessionEvent[] = [
@@ -270,7 +262,6 @@ describe("员工会话本地 Function", () => {
 		};
 		expect(await get()).toEqual({
 			mode: "preset",
-			tools: [],
 			pending: [{ name: "kit_local_catalog", call_id: "call", request_event_id: "function_call_call", arguments: {} }],
 		});
 		expect(await services.kitSessions.approvals("owner", id)).toMatchObject({
@@ -316,45 +307,51 @@ describe("员工会话本地 Function", () => {
 	});
 });
 
-describe("百炼会话级工具合同", () => {
+describe("百炼预置工具合同", () => {
 	const gateway = () =>
 		createSdkGateway({ apiKey: "fixture", baseUrl: "https://provider.example.test/api/v1/agentstudio" });
-	const authorize = async () => {};
 	const source = [{ type: "builtin_toolkit", configs: { search: true } }];
-	const session = (tools: unknown[]) => ({
+	const session = (tools?: unknown[]) => ({
 		id: "sesn_1",
 		status: "idle",
 		environment_id: "env_1",
 		agent: { id: "agent_1", version: 3, tools },
 	});
 
-	it("普通会话没有展开工具时允许查询，禁止使用空列表覆盖未知配置", async () => {
-		setDefaultFetch(async (_url, init) => {
-			expect(init?.method).not.toBe("POST");
-			return Response.json({ ...session([]), agent: { id: "agent_1", version: 3 } });
-		});
-		const sdk = gateway();
-		expect((await sdk.getLocalTools("sesn_1")).tools).toEqual([]);
-		await expect(sdk.updateLocalTools("sesn_1", [read], authorize)).rejects.toMatchObject({ code: "conflict" });
-	});
-
-	it("只替换本会话的工具，保留原声明并回读，回填仅发 function_call_output", async () => {
-		let tools: unknown[] = source;
-		const writes: unknown[] = [];
-		setDefaultFetch(async (input, init) => {
-			if (String(input).includes("/agents/")) return Response.json({ id: "agent_1", version: 3, tools: source });
-			if (init?.method === "POST") {
-				const body = JSON.parse(String(init.body));
-				writes.push(body);
-				if (String(input).endsWith("/events")) return Response.json({ data: [{ id: "accepted" }] });
-				tools = body.agent.tools;
-			}
+	it.each([
+		{ label: "未展开工具", tools: undefined },
+		{ label: "只有云端工具", tools: source },
+		{ label: "直接声明了单个工具", tools: [read] },
+		{ label: "缺少调用入口", tools: kitLocalFunctions().slice(0, 1) },
+		{ label: "入口重复", tools: [...kitLocalFunctions(), ...kitLocalFunctions()] },
+		{ label: "入口参数不匹配", tools: kitLocalFunctions().map((tool) => ({ ...tool, parameters: {} })) },
+	])("$label 时只读查询并返回不支持", async ({ tools }) => {
+		const methods: string[] = [];
+		setDefaultFetch(async (_input, init) => {
+			methods.push(init?.method ?? "GET");
 			return Response.json(session(tools));
 		});
+		expect(await gateway().getLocalTools("sesn_1")).toEqual({
+			mode: "unsupported",
+			status: "idle",
+			requiresAction: false,
+			pendingIds: [],
+		});
+		expect(methods).toEqual(["GET"]);
+	});
+
+	it("识别完整预置入口，只向原线程回填 function_call_output", async () => {
+		const writes: unknown[] = [];
+		setDefaultFetch(async (input, init) => {
+			if (init?.method === "POST") {
+				expect(String(input)).toContain("/sessions/sesn_1/events");
+				writes.push(JSON.parse(String(init.body)));
+				return Response.json({ data: [{ id: "accepted" }] });
+			}
+			return Response.json(session([...source, ...kitLocalFunctions()]));
+		});
 		const sdk = gateway();
-		await sdk.updateLocalTools("sesn_1", [read], authorize);
-		expect((await sdk.getLocalTools("sesn_1")).tools).toEqual([read]);
-		await sdk.updateLocalTools("sesn_1", [], authorize);
+		expect(await sdk.getLocalTools("sesn_1")).toMatchObject({ mode: "preset", pendingIds: [] });
 		await sdk.sendFunctionOutput("sesn_1", {
 			request_event_id: "request",
 			session_thread_id: "sthr_1",
@@ -363,8 +360,6 @@ describe("百炼会话级工具合同", () => {
 			is_error: true,
 		});
 		expect(writes).toEqual([
-			{ agent: { tools: [...source, read] } },
-			{ agent: { tools: source } },
 			{
 				input: [
 					{
@@ -377,48 +372,5 @@ describe("百炼会话级工具合同", () => {
 				],
 			},
 		]);
-	});
-
-	it("不支持动态配置时提示使用新发布的智能体，识别自动注册的入口后拒绝覆盖", async () => {
-		const preset = kitLocalFunctions();
-		let active = false;
-		let posts = 0;
-		setDefaultFetch(async (_input, init) => {
-			if (init?.method === "POST") {
-				posts++;
-				return Response.json(
-					{ error: { code: "invalid_parameter", message: "Field agent.tools[0].description is not supported." } },
-					{ status: 400 },
-				);
-			}
-			return Response.json(session(active ? preset : source));
-		});
-		const sdk = gateway();
-		await expect(sdk.updateLocalTools("sesn_1", [read], authorize)).rejects.toThrow("新版 Kit");
-		active = true;
-		expect(await sdk.getLocalTools("sesn_1")).toMatchObject({ mode: "preset", tools: [] });
-		await expect(sdk.updateLocalTools("sesn_1", [], authorize)).rejects.toMatchObject({ code: "conflict" });
-		preset[1]!.parameters = {};
-		await expect(sdk.getLocalTools("sesn_1")).rejects.toMatchObject({ code: "conflict" });
-		expect(posts).toBe(1);
-	});
-
-	it("拒绝覆盖 Agent 原有同名函数，更新结果不明只回读不重发", async () => {
-		let original = true;
-		let posts = 0;
-		setDefaultFetch(async (_url, init) => {
-			if (init?.method === "POST") {
-				posts++;
-				throw new Error("lost reply");
-			}
-			if (String(_url).includes("/agents/")) return Response.json({ id: "agent_1", version: 3, tools: [read] });
-			return Response.json(session(original ? [read] : source));
-		});
-		const sdk = gateway();
-		await expect(sdk.updateLocalTools("sesn_1", [], authorize)).rejects.toMatchObject({ code: "conflict" });
-		expect(posts).toBe(0);
-		original = false;
-		await expect(sdk.updateLocalTools("sesn_1", [read], authorize)).rejects.toThrow("结果未确认");
-		expect(posts).toBe(1);
 	});
 });

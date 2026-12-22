@@ -1,18 +1,22 @@
 import { createRequest } from "@openagentkit/sdk/request";
 import { createLocalToolsController } from "@openagentkit/sdk/sessions";
 import i18n from "i18next";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import en from "../i18n/locales/en/chat.ts";
+import enCommon from "../i18n/locales/en/common.ts";
 import zh from "../i18n/locales/zh-CN/chat.ts";
+import zhCommon from "../i18n/locales/zh-CN/common.ts";
 import { createExampleClient } from "./backend.ts";
 import {
 	createLocalToolsHost,
 	createLocalWorkspace,
+	LocalToolsSendError,
 	localCallLabel,
 	localCommand,
 	localDiagnostics,
 	localToolError,
 	localToolInfo,
+	localToolStatus,
 	onAutomaticReset,
 	selectionAfterConnect,
 	suggestedTools,
@@ -25,14 +29,18 @@ function browser(kitDesktop?: unknown) {
 }
 
 describe("本地工具连接与会话交接", () => {
+	beforeAll(async () => {
+		await i18n.init({
+			lng: "en",
+			defaultNS: "common",
+			resources: { en: { chat: en, common: enCommon }, "zh-CN": { chat: zh, common: zhCommon } },
+			interpolation: { escapeValue: false },
+		});
+	});
 	afterEach(() => vi.unstubAllGlobals());
 
 	it("切换语言只更新标签与诊断，保留扩展原文、工具身份和授权", async () => {
-		await i18n.init({
-			lng: "en",
-			resources: { en: { chat: en }, "zh-CN": { chat: zh } },
-			interpolation: { escapeValue: false },
-		});
+		await i18n.changeLanguage("en");
 		const controller = createLocalToolsController(
 			createExampleClient(createRequest({ baseUrl: "https://api.example.test" })),
 			{
@@ -139,7 +147,7 @@ describe("本地工具连接与会话交接", () => {
 		});
 		const localTools = vi.fn(async ({ op }: { op: string }) => (op === "configure" ? picker : null));
 		browser({ role: "main", localTools });
-		const fetchImpl = vi.fn<typeof fetch>(async () => Response.json({ data: { tools: [], pending: [] } }));
+		const fetchImpl = vi.fn<typeof fetch>(async () => Response.json({ data: { mode: "preset", pending: [] } }));
 		const local = createLocalWorkspace(
 			createExampleClient(createRequest({ baseUrl: "https://api.example.test", fetchImpl })),
 		);
@@ -216,7 +224,7 @@ describe("本地工具连接与会话交接", () => {
 		let failed = false;
 		const fetchImpl = async () => {
 			if (failed) throw new Error("offline");
-			return Response.json({ data: { mode: "preset", tools: [], pending: [] } });
+			return Response.json({ data: { mode: "preset", pending: [] } });
 		};
 		const local = createLocalWorkspace(
 			createExampleClient(createRequest({ baseUrl: "https://api.example.test", fetchImpl })),
@@ -247,7 +255,7 @@ describe("本地工具连接与会话交接", () => {
 		}
 	});
 
-	it("新会话首次绑定先于发送，注册只包含函数声明，离线清空自动授权", async () => {
+	it("首发只读取会话能力，离线清空本机授权且不阻止普通消息", async () => {
 		const definition = { type: "function", name: "kit_local_write", description: "replace a file", parameters: {} };
 		const tools = [
 			{ id: "read", label: "Read", kind: "file", description: "read a file", confirmation: false },
@@ -260,11 +268,7 @@ describe("本地工具连接与会话交接", () => {
 			return null;
 		});
 		const target = browser({ role: "main", localTools });
-		let updated = false;
-		const fetchImpl = vi.fn<typeof fetch>(async (_url, input) => {
-			if (input?.method === "PUT") updated = true;
-			return Response.json({ data: { tools: updated ? [definition] : [], pending: [] } });
-		});
+		const fetchImpl = vi.fn<typeof fetch>(async () => Response.json({ data: { mode: "preset", pending: [] } }));
 		const local = createLocalWorkspace(
 			createExampleClient(createRequest({ baseUrl: "https://api.example.test", fetchImpl })),
 		);
@@ -277,17 +281,72 @@ describe("本地工具连接与会话交接", () => {
 			local.prepareFirstSend("draft/id");
 			local.controller.select("draft/id");
 			await local.beforeSend("draft/id");
-			expect(local.controller.getSnapshot()).toMatchObject({ enabled: true, automatic: true, registered: true });
-			const updates = fetchImpl.mock.calls.filter(([, init]) => init?.method === "PUT");
-			expect(updates).toHaveLength(1);
-			expect(updates[0]?.[0]).toBe("https://api.example.test/api/kit/sessions/draft%2Fid/local-tools");
-			expect(JSON.parse(String(updates[0]?.[1]?.body))).toEqual({ tools: [definition] });
+			expect(local.controller.getSnapshot()).toMatchObject({
+				enabled: true,
+				automatic: true,
+				awaitingConnection: false,
+			});
+			expect(fetchImpl).toHaveBeenCalled();
+			for (const [url, init] of fetchImpl.mock.calls) {
+				expect(url).toBe("https://api.example.test/api/kit/sessions/draft%2Fid/local-tools");
+				expect(init?.method ?? "GET").toBe("GET");
+				expect(init?.body).toBeUndefined();
+			}
 			target.dispatchEvent(new Event("offline"));
 			expect(local.controller.getSnapshot()).toMatchObject({ enabled: false, automatic: false, connected: false });
-			await expect(local.beforeSend("draft/id")).rejects.toThrow();
+			await expect(local.beforeSend("draft/id")).resolves.toBeUndefined();
+			expect(localToolStatus(local.controller.getSnapshot())).toBe("title");
 			expect(localTools).toHaveBeenLastCalledWith({ op: "disconnect" });
 		} finally {
 			cleanup();
 		}
+	});
+
+	it.each([
+		["zh-CN", "消息未发送", "继续普通聊天"],
+		["en", "Message not sent", "Continue chatting without them"],
+	])("旧 Agent 首次授权失败明确提示，普通重发无需再连接（%s）", async (locale, sendHint, settingsHint) => {
+		await i18n.changeLanguage(locale);
+		const localTools = vi.fn(async ({ op }: { op: string }) =>
+			op === "list"
+				? {
+						workspace: "demo",
+						tools: [{ id: "read", kind: "file", label: "read", description: "read", confirmation: false }],
+					}
+				: true,
+		);
+		browser({ role: "main", localTools });
+		const fetchImpl = async () => Response.json({ data: { mode: "unsupported", pending: [] } });
+		const local = createLocalWorkspace(
+			createExampleClient(createRequest({ baseUrl: "https://api.example.test", fetchImpl })),
+		);
+		await local.connect("", "");
+		await local.controller.enable(["read"], false);
+		local.prepareFirstSend("legacy");
+		local.controller.select("legacy");
+		const first = local.beforeSend("legacy");
+		await expect(first).rejects.toBeInstanceOf(LocalToolsSendError);
+		await expect(first).rejects.toThrow(sendHint);
+		const state = local.controller.getSnapshot();
+		expect(localToolStatus(state)).toBe("unsupported");
+		expect(localToolError(state)).toContain(settingsHint);
+		await expect(local.beforeSend("legacy")).resolves.toBeUndefined();
+		expect(localTools.mock.calls.some(([input]) => input.op === "bind")).toBe(false);
+		local.disconnect();
+	});
+
+	it("只有真正待本机处理的会话需要重连，停止后恢复普通聊天", async () => {
+		browser();
+		const call = { name: "kit_local_catalog", arguments: {}, call_id: "call-1", request_event_id: "event-1" };
+		const fetchImpl = async () => Response.json({ data: { mode: "preset", pending: [call] } });
+		const local = createLocalWorkspace(
+			createExampleClient(createRequest({ baseUrl: "https://api.example.test", fetchImpl })),
+		);
+		local.controller.select("waiting");
+		await vi.waitFor(() => expect(localToolStatus(local.controller.getSnapshot())).toBe("reconnect"));
+		await local.controller.cancel(async () => {});
+		expect(localToolStatus(local.controller.getSnapshot())).toBe("title");
+		await expect(local.beforeSend("waiting")).resolves.toBeUndefined();
+		local.disconnect();
 	});
 });

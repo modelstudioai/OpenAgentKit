@@ -10,9 +10,12 @@ export default {
 	localTools: {
 		title: "Local tools",
 		intro:
-			"Choose tools for this conversation. The agent receives tool descriptions and outputs. Check for sensitive information.",
+			"The agent can only use tools you select and enable for this conversation. It receives tool descriptions and outputs. Check for sensitive information. Disconnect to revoke access.",
 		close: "Close settings",
 		error: "Connection error",
+		unsupported: "Unsupported",
+		unsupportedSend:
+			"Message not sent. This agent does not support local tools. Send again without them or switch to an agent published with the latest Kit.",
 		running: "Running",
 		approval: "Review required",
 		automatic: "Automatic",
@@ -70,7 +73,6 @@ export default {
 		},
 		errors: {
 			remote: "Could not verify the remote tool settings. Check the conversation status.",
-			changed: "The remote tool list changed. Reconnect to review it.",
 			stale: "This tool request has changed or expired. Review it again.",
 			receipt: "Delivery is unconfirmed. Check the status before retrying.",
 			execution: "The outcome is unknown. Check your computer before running the tool again.",
@@ -83,13 +85,9 @@ export default {
 		autoConfirm: "Enable automatic mode",
 		enable: "Enable local tools",
 		save: "Save changes",
-		disable: "Disable and remove tools",
 		disconnect: "Disconnect",
-		offline:
-			"This conversation has local tools registered. Reconnect and select the same tools, or remove them while the conversation is idle.",
-		waiting: "Connect using Local tools next to the message box, or stop this turn.",
-		preset:
-			"The agent can only use the local tools you select for this conversation. Disable local tools to stop sharing them.",
+		waiting:
+			"The agent is waiting for access to local tools. Connect and enable the tools you need, or stop this turn.",
 		locked: "You can change tools and permissions after the turn ends.",
 		retry: "Check status",
 		failed: "Action failed. Check the current status.",

@@ -33,9 +33,9 @@ apply、destroy 和发布等资源操作各自遵循计划和显式确认流程�
 `beforeSend(sessionId)`。订阅 `LocalToolsState`，展示 `pending` 的名称和参数，用户操作后调用
 `decide(allow)`。切换会话、身份或卸载页面时释放原连接。
 
-服务端的 `LocalToolState` 包含直接登记的 `LocalToolDefinition` 及当前待办 `LocalToolCall`。
+服务端的 `LocalToolState` 只返回入口支持状态及当前待办 `LocalToolCall`。
 Kit 在管理员显式确认发布后，为本批新建的 Agent 自动注册 `kit_local_catalog` 和 `kit_local_call`。
 调用入口不授予本机权限，成员连接、勾选并启用后才会提供工具清单。已有 Agent、历史版本和会话不会自动升级。
-支持会话级 Function 的工作空间仍可在空闲会话中动态登记工具。
+只有 `mode="preset"` 时才能启用本机工具。若返回 `unsupported`，保留普通聊天入口。授权清单由本机通过 `kit_local_catalog` 返回，切勿改写会话工具配置。
 控制器核对请求事件、线程和调用标识后回填 `function_call_output`。不要将其提交到云端工具审批接口，
 也不要从历史消息重放。回填结果不明时先核对待办，避免再次执行本机操作。

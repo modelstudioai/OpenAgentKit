@@ -8,7 +8,6 @@ import type {
 	KitRuntimeConfig,
 	LocalToolOutput,
 	LocalToolState,
-	LocalToolUpdate,
 	MemberAuthView,
 	MemberLoginRequest,
 	MemberLoginResult,
@@ -266,15 +265,6 @@ export function createLegacyKitClient(options: LegacyKitClientOptions) {
 		localTools: (sessionId: string, signal?: AbortSignal) =>
 			transport
 				.request<{ data: LocalToolState }>(`/api/kit/sessions/${encodeURIComponent(sessionId)}/local-tools`, { signal })
-				.then((response) => response.data),
-		updateLocalTools: (sessionId: string, body: LocalToolUpdate, signal?: AbortSignal) =>
-			transport
-				.request<{ data: LocalToolState }>(`/api/kit/sessions/${encodeURIComponent(sessionId)}/local-tools`, {
-					method: "PUT",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify(body),
-					signal,
-				})
 				.then((response) => response.data),
 		submitLocalToolOutput: (sessionId: string, body: LocalToolOutput, signal?: AbortSignal) =>
 			transport

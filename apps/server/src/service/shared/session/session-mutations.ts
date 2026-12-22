@@ -4,7 +4,6 @@ import { KitError } from "@openagentkit/sdk/protocol";
 export class SessionMutations {
 	private readonly deleting;
 	private readonly pending;
-	private readonly configuring = new Set<string>();
 	private readonly isBlocked: (sessionId: string) => Promise<boolean>;
 
 	constructor(isBlocked: (sessionId: string) => Promise<boolean>) {
@@ -14,7 +13,6 @@ export class SessionMutations {
 	}
 
 	async run<T>(sessionId: string, task: () => Promise<T>): Promise<T> {
-		if (this.configuring.has(sessionId)) throw new KitError("conflict", "会话工具正在更新，请稍后重试");
 		if (this.deleting.has(sessionId))
 			throw new KitError("conflict", "会话正在删除或删除结果待确认，请先重试删除", { retryable: true });
 		const tasks = this.pending.get(sessionId) ?? new Set<Promise<unknown>>();
@@ -31,19 +29,6 @@ export class SessionMutations {
 		} finally {
 			tasks.delete(promise);
 			if (!tasks.size) this.pending.delete(sessionId);
-		}
-	}
-
-	/** 工具快照是整体替换。更新与其他会话写操作互斥，仍须参加删除前的在途排空。 */
-	async configure<T>(sessionId: string, task: () => Promise<T>): Promise<T> {
-		if (this.pending.has(sessionId) || this.configuring.has(sessionId))
-			throw new KitError("conflict", "会话写入尚未完成，请稍后重试");
-		const request = this.run(sessionId, task);
-		this.configuring.add(sessionId);
-		try {
-			return await request;
-		} finally {
-			this.configuring.delete(sessionId);
 		}
 	}
 

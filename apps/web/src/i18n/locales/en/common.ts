@@ -2,7 +2,7 @@
 export default {
 	serverErrors: {
 		localToolsUnsupported:
-			"This conversation cannot add local tools. Start a new conversation with an agent published by the latest Kit.",
+			"This agent does not support local tools. Continue chatting without them or start a new conversation with an agent published with the latest Kit.",
 		invalidCredentials: "Incorrect username or password",
 		usernameTaken: "This username is taken. Choose another.",
 		enterpriseAlreadyLinked:

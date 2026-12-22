@@ -6,7 +6,7 @@ const name = z
 	.max(64);
 const record = z.record(z.string(), z.unknown());
 
-/** 只有 Function 声明可进入会话配置。宿主路径、进程参数和认证配置不属于声明。 */
+/** 发布入口和本机授权清单只包含 Function 声明，不包含宿主路径、启动参数或认证配置。 */
 export const LocalToolDefinitionSchema = z.strictObject({
 	type: z.literal("function"),
 	name,
@@ -68,11 +68,10 @@ const identity = {
 export const LocalToolCallSchema = z.strictObject({ ...identity, name, arguments: record });
 export type LocalToolCall = z.infer<typeof LocalToolCallSchema>;
 
-export const LocalToolUpdateSchema = z.strictObject({ tools: z.array(LocalToolDefinitionSchema) });
-export type LocalToolUpdate = z.infer<typeof LocalToolUpdateSchema>;
-export const LocalToolStateSchema = LocalToolUpdateSchema.extend({
+/** 会话只读核验两个固定入口及待办，授权清单由本机通过 kit_local_catalog 返回。 */
+export const LocalToolStateSchema = z.strictObject({
 	pending: z.array(LocalToolCallSchema),
-	mode: z.literal("preset").optional(),
+	mode: z.enum(["preset", "unsupported"]),
 });
 export type LocalToolState = z.infer<typeof LocalToolStateSchema>;
 

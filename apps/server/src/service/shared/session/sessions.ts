@@ -5,7 +5,6 @@ import {
 	composeSkillDirective,
 	deriveApprovalState,
 	KitError,
-	type LocalToolDefinition,
 	type LocalToolOutput,
 	type SessionSummary,
 	type SseFrame,
@@ -342,17 +341,6 @@ export class SessionService {
 
 	localTools(sessionId: string) {
 		return this.mutations.run(sessionId, () => this.local.list(sessionId));
-	}
-
-	updateLocalTools(sessionId: string, tools: LocalToolDefinition[], authorize: () => Promise<void>) {
-		return this.mutations.configure(sessionId, () =>
-			this.streams.use(sessionId, async () => {
-				const latest = this.buffers.get(sessionId)?.latestStatus;
-				if (this.streams.hasPendingTurn(sessionId) || (latest && !this.runtime.eventEnded(latest)))
-					throw new KitError("conflict", "请在会话空闲后再变更本地工具");
-				return this.local.update(sessionId, tools, authorize);
-			}),
-		);
 	}
 
 	submitLocalToolOutput(sessionId: string, output: LocalToolOutput, authorize: () => Promise<void>) {
