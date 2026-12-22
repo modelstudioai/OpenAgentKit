@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import { useKitPortalContainer } from "../kit-portal/index.tsx";
 import { ErrorState } from "../states/index.ts";
@@ -30,6 +30,8 @@ export interface SessionSearchDialogProps {
 	onLoadMore?: () => void;
 	/** 确认选择（Enter 或点击行）：本组件先自行关闭弹窗，再回传选中项。 */
 	onSelect: (item: SessionSearchItem) => void;
+	/** 无结果时的自定义内容（如带插图的空态）；缺省渲染 strings.empty 文案。 */
+	emptyContent?: ReactNode;
 	/** 覆盖内置文案（键见 strings.ts）；语言由 KitLocaleProvider 提供，缺省 zh-CN。 */
 	strings?: Partial<SessionSearchStrings>;
 }
@@ -55,6 +57,7 @@ export function SessionSearchDialog({
 	onRetry,
 	onLoadMore,
 	onSelect,
+	emptyContent,
 	strings: stringsOverride,
 }: SessionSearchDialogProps) {
 	const strings = resolveStrings(sessionSearchStrings, useKitLocale(), stringsOverride);
@@ -204,9 +207,9 @@ export function SessionSearchDialog({
 										{loadingMore ? strings.loadingMore : strings.loading}
 									</p>
 								) : null}
-								{!loading && !loadingMore && !error && items.length === 0 && query.trim().length > 0 ? (
-									<p className={STATUS_CLASS}>{strings.empty}</p>
-								) : null}
+								{!loading && !loadingMore && !error && items.length === 0 && query.trim().length > 0
+									? (emptyContent ?? <p className={STATUS_CLASS}>{strings.empty}</p>)
+									: null}
 								{hasMore && !error && !loading && !loadingMore && items.length > 0 ? (
 									<button
 										type="button"

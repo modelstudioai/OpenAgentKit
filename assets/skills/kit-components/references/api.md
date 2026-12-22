@@ -513,7 +513,7 @@ export function Layout({ sidebar, header, mobileTitle, sidebarLabel, dialogs, as
 | `children` | 是 | `ReactNode` |
 | `strings` | 否 | `Partial<LayoutStrings> \| undefined` |
 
-<!-- source-sha256: b5f38bed9aa124eb28c3f4e84b5dfda06ff0bcf983706d8b28a9f285138723db; doc-sha256: 1d40294aecf09d71714964e2d78ee626297ea742869ea0294f1630069f3c1086 -->
+<!-- source-sha256: a23a6f9ad5dec952eeac8e69d810a2d63edf5317ac8b9bb4fe3ddf777d7baec1; doc-sha256: 1d40294aecf09d71714964e2d78ee626297ea742869ea0294f1630069f3c1086 -->
 
 ## AsidePanel
 
@@ -642,7 +642,7 @@ export function DesktopAside({ open, children }: { open: boolean; children: Reac
 | `open` | 是 | `boolean` |
 | `children` | 是 | `ReactNode` |
 
-<!-- source-sha256: b5f38bed9aa124eb28c3f4e84b5dfda06ff0bcf983706d8b28a9f285138723db; doc-sha256: dc09b5055abff5b5735403278c167f9e8408443c8f9b31b15f30b966ac6d5c74 -->
+<!-- source-sha256: a23a6f9ad5dec952eeac8e69d810a2d63edf5317ac8b9bb4fe3ddf777d7baec1; doc-sha256: dc09b5055abff5b5735403278c167f9e8408443c8f9b31b15f30b966ac6d5c74 -->
 
 ## AsideToggle
 
@@ -667,7 +667,7 @@ export function AsideToggle({ open, onToggle, openLabel, closeLabel, className }
 | `closeLabel` | 是 | `string` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: b5f38bed9aa124eb28c3f4e84b5dfda06ff0bcf983706d8b28a9f285138723db; doc-sha256: dc09b5055abff5b5735403278c167f9e8408443c8f9b31b15f30b966ac6d5c74 -->
+<!-- source-sha256: a23a6f9ad5dec952eeac8e69d810a2d63edf5317ac8b9bb4fe3ddf777d7baec1; doc-sha256: dc09b5055abff5b5735403278c167f9e8408443c8f9b31b15f30b966ac6d5c74 -->
 
 ## SidebarCollapseHandle
 
@@ -1181,7 +1181,7 @@ export function SessionSidebar({ groups, recent, loading, error, onReload, activ
 - 关闭后由调用方清空查询词，下次打开回到初始状态。
 
 ```ts
-export function SessionSearchDialog({ open, onOpenChange, query, onQueryChange, items, loading, loadingMore, hasMore, error, onRetry, onLoadMore, onSelect, strings: stringsOverride, }: SessionSearchDialogProps): JSX.Element;
+export function SessionSearchDialog({ open, onOpenChange, query, onQueryChange, items, loading, loadingMore, hasMore, error, onRetry, onLoadMore, onSelect, emptyContent, strings: stringsOverride, }: SessionSearchDialogProps): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
@@ -1198,9 +1198,10 @@ export function SessionSearchDialog({ open, onOpenChange, query, onQueryChange, 
 | `onRetry` | 否 | `(() => void) \| undefined` |
 | `onLoadMore` | 否 | `(() => void) \| undefined` |
 | `onSelect` | 是 | `(item: SessionSearchItem) => void` |
+| `emptyContent` | 否 | `ReactNode` |
 | `strings` | 否 | `Partial<SessionSearchStrings> \| undefined` |
 
-<!-- source-sha256: 5f82aae874919a8924be7d73ad615d1f64360c15d1f92b5bdb6bec0e01839161; doc-sha256: 3a034a019c1c66222a63cbea73da12293f4858d2fc8b24ebde1a34e799aa58ca -->
+<!-- source-sha256: ddc8a0f488d399cece5dad8df55dbea7793dfbb9bc852d84a83fd1e57bdc4cc4; doc-sha256: 3a034a019c1c66222a63cbea73da12293f4858d2fc8b24ebde1a34e799aa58ca -->
 
 ## StatusIndicator
 
