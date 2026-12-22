@@ -1195,6 +1195,8 @@ import {
 	BrainIcon,
 	BrandBilibiliIcon,
 	BrandGithubIcon,
+	ChevronDownIcon,
+	ChevronRightIcon,
 	CircleCheckFilledIcon,
 	CircleCheckIcon,
 	CircleXIcon,
@@ -1217,6 +1219,8 @@ import {
 	RefreshIcon,
 	SearchIcon,
 	SettingsIcon,
+	SidebarCollapseIcon,
+	SidebarExpandIcon,
 	TextRecognitionIcon,
 	ToolIcon,
 	TrashIcon,
@@ -1277,12 +1281,28 @@ export function IconGallery() {
 				侧栏收起
 			</span>
 			<span className="flex items-center gap-2">
+				<SidebarCollapseIcon size={16} />
+				侧栏收起（分栏方块）
+			</span>
+			<span className="flex items-center gap-2">
+				<SidebarExpandIcon size={16} />
+				侧栏展开（分栏方块）
+			</span>
+			<span className="flex items-center gap-2">
 				<BrandBilibiliIcon size={16} />
 				电视
 			</span>
 			<span className="flex items-center gap-2">
 				<BrandGithubIcon size={16} />
 				GitHub
+			</span>
+			<span className="flex items-center gap-2">
+				<ChevronDownIcon size={16} />
+				展开收起（向下）
+			</span>
+			<span className="flex items-center gap-2">
+				<ChevronRightIcon size={16} />
+				折叠标记（朝右）
 			</span>
 			<span className="flex items-center gap-2">
 				<DownloadIcon size={16} />

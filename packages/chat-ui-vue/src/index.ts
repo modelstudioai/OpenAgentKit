@@ -51,6 +51,8 @@ export {
 	PreviewIcon,
 	SearchIcon,
 	SettingsIcon,
+	SidebarCollapseIcon,
+	SidebarExpandIcon,
 	TextRecognitionIcon,
 	ToolIcon,
 	TrashIcon,

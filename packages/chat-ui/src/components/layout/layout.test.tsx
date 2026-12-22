@@ -79,3 +79,18 @@ describe("Layout aside 插槽", () => {
 		}
 	});
 });
+
+describe("AsideToggle 面板开关", () => {
+	it("展开与收起展示不同图标：展开态右向箭头，收起态左向箭头", async () => {
+		const { AsideToggle } = await import("./index.tsx");
+		const open = renderToStaticMarkup(
+			<AsideToggle open onToggle={() => {}} openLabel="展开" closeLabel="收起" />,
+		);
+		const closed = renderToStaticMarkup(
+			<AsideToggle open={false} onToggle={() => {}} openLabel="展开" closeLabel="收起" />,
+		);
+		expect(open).toContain("M13.3333 14.6667L14.6666 16.0001L13.3333 17.3334");
+		expect(closed).toContain("M14.6667 14.6667L13.3334 16.0001L14.6667 17.3334");
+		expect(open).not.toEqual(closed);
+	});
+});

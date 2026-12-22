@@ -53,6 +53,9 @@ describe("会话列表", () => {
 		expect(row("requires_action")).not.toContain("rounded-full");
 		expect(row("failed")).toContain('aria-label="错误"');
 		expect(row("failed")).toContain("--kit-danger");
+		// 调用方观察到的回合收敛可把行状态回写成 completed：非打开行也出「已完成」圆点。
+		expect(row("completed")).toContain('aria-label="已完成"');
+		expect(row("completed")).toContain("--kit-success");
 		expect(row("archived")).toContain("已归档");
 		// idle 与移除态不出点：不是回合中的瞬时状态。
 		const plain = renderToStaticMarkup(

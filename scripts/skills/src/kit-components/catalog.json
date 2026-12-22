@@ -1186,6 +1186,28 @@
 		]
 	},
 	{
+		"name": "ChevronDownIcon",
+		"export": "ChevronDownIcon",
+		"description": "渲染展开收起用的向下箭头单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "ChevronRightIcon",
+		"export": "ChevronRightIcon",
+		"description": "渲染折叠标记用的朝右箭头单色图标（自带 40% 墨色，展开时旋转 90° 朝下）。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
 		"name": "CircleCheckFilledIcon",
 		"export": "CircleCheckFilledIcon",
 		"description": "渲染实心圆内对勾的单色图标。",
@@ -1375,6 +1397,28 @@
 		"name": "SettingsIcon",
 		"export": "SettingsIcon",
 		"description": "渲染齿轮形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "SidebarCollapseIcon",
+		"export": "SidebarCollapseIcon",
+		"description": "渲染侧栏收起（分栏方块 + 向左箭头）形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "SidebarExpandIcon",
+		"export": "SidebarExpandIcon",
+		"description": "渲染侧栏展开（分栏方块 + 向右箭头）形状的单色图标。",
 		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
 		"example": "examples/icons.tsx",
 		"notes": [
