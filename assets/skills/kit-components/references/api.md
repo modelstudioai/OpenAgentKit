@@ -698,7 +698,7 @@ export function SidebarCollapseHandle({ collapsed, onToggle, hideOnMobile, strin
 | `style` | 否 | `CSSProperties \| undefined` |
 | `data-testid` | 否 | `string \| undefined` |
 
-<!-- source-sha256: 556ae2a64d82d213f312eac8fabab07b9175a1a939431cf9014ad3e5491feb9e; doc-sha256: c989d5aafacd4130117238e005b7de2d84cf533c18ad193fc9f7b7ce756c1c5c -->
+<!-- source-sha256: dc56b7c94db2121addd4a18e808d8cc32c630eeb58431162b56fa158562da32d; doc-sha256: 63829b0085bb0cd7121dda16b4e5afef322e5c74a6e22141b66feaa49a131e90 -->
 
 ## Chat
 
