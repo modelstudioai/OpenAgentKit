@@ -14,7 +14,6 @@ import {
 	createManagedApiContext,
 	deleteSession,
 	downloadRemoteFile,
-	executePlannedProject,
 	getFileInfo,
 	getRemoteAgent,
 	getSession,
@@ -38,6 +37,7 @@ import {
 } from "@openagentpack/sdk";
 import { sanitizeSessionEvent } from "@openagentpack/sdk/session-events";
 import type { BailianCredentials } from "../../config.ts";
+import { type ListedSessionMessage, listedMessageFromProvider } from "../session-messages.ts";
 import { isRemoteCoordinator } from "../shared/agent-multiagent.ts";
 import type { CreateDraftAssetStore } from "../shared/resource-draft/asset-store.ts";
 import { createYamlDraftGateway } from "../shared/resource-draft/yaml-draft-gateway.ts";
@@ -45,16 +45,17 @@ import { withSendRejection } from "../shared/send-error.ts";
 import { sessionEventError } from "../shared/session-event-error.ts";
 import type { GatewaySendInput, GatewaySessionInfo, ProviderGateway } from "../types.ts";
 import { createBailianRest, filesFromResources, workspaceBaseUrl } from "./bailian-rest.ts";
+import { executeKitPublication } from "./sdk-agent-publication.ts";
 import { withAgentSkillDisplayMeta } from "./sdk-agent-skill-names.ts";
 import { createSdkAgentVersionGateway } from "./sdk-agent-versions.ts";
 import { buildSdkContext } from "./sdk-context.ts";
 import { createSdkEnvironmentGateway } from "./sdk-environments.ts";
 import { toUploadedRemoteFile } from "./sdk-files.ts";
+import { createSdkLocalToolGateway } from "./sdk-local-tools.ts";
 import { createSdkMemoryStoreGateway } from "./sdk-memory-stores.ts";
 import { createSdkPresetPackGateway } from "./sdk-preset-pack-resources.ts";
 import { createSdkRemoteSkillGateway } from "./sdk-remote-skills.ts";
 import { createSdkVaultGateway } from "./sdk-vaults.ts";
-import { type ListedSessionMessage, listedMessageFromProvider } from "../session-messages.ts";
 import { sessionUsageFromAttributes } from "./session-usage.ts";
 
 interface LooseSessionInfo extends ProviderSessionInfo {
@@ -377,6 +378,7 @@ export function createSdkGateway(
 
 	return {
 		mode: "sdk",
+		...createSdkLocalToolGateway(ctx, credentials.apiKey),
 		resourceDraftDocument(id, assetRoot, storage) {
 			return createYamlDraftGateway({
 				id,
@@ -386,12 +388,7 @@ export function createSdkGateway(
 				assets: createAssets(assetRoot),
 				publication: {
 					refresh: true,
-					execute: ({ planned, feedback }) =>
-						executePlannedProject(planned, {
-							policy: "force",
-							resultDetail: "structured",
-							onFeedback: feedback ? (event) => feedback.log(event.type) : undefined,
-						}),
+					execute: ({ planned, feedback }) => executeKitPublication(workspaceBaseUrl(credentials), planned, feedback),
 				},
 			});
 		},

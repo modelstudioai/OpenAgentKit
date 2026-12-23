@@ -779,6 +779,7 @@ import {
 	AgentHeader,
 	Chat,
 	ConfirmDialog,
+	DeployPromoCard,
 	EmptyState,
 	ErrorState,
 	Layout,
@@ -805,6 +806,21 @@ import {
 	useNotifications,
 } from "@openagentpack/kit-chat-ui";
 import { useEffect, useRef, useState } from "react";
+
+export function DesktopDownload({ mascotSrc, onDownload }: { mascotSrc: string; onDownload: () => void }) {
+	return (
+		<DeployPromoCard
+			mascotSrc={mascotSrc}
+			title="使用桌面客户端"
+			description="在桌面应用中打开你的会话。"
+			actionLabel="下载客户端"
+			onAction={onDownload}
+			ariaLabel="桌面客户端"
+			closeAriaLabel="关闭下载提示"
+			dismissedKey="demo.desktopDownload.dismissed"
+		/>
+	);
+}
 
 export interface GeneralComponentsProps {
 	agent: AgentSummary;

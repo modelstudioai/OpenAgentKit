@@ -159,6 +159,8 @@ const app = await createApp(config, [
 | `sessions.stream` | `GET /api/kit/sessions/:sessionId/stream` | 协议 3.0 实时 SSE，`?after=` 续传实时变更，失效后通过 `sessions.events.list` 加载历史。`KIT_SESSION_MESSAGE_SYNC_MODE=stream`（缺省）时，主会话实时 idle/failed 后封存代号并入队写 MongoDB | ✅ |
 | `webhooks.bailian` | `POST /api/kit/webhooks/bailian` | 公开回调。验签后终态入队立刻 200；未启用会话消息同步或无签名密钥时 404。仅 `KIT_SESSION_MESSAGE_SYNC_MODE=webhook` 且已登记时可用 | ✅ |
 | `sessions.tool-approvals.list` | `GET /api/kit/sessions/:sessionId/tool-approvals` | 当前 requires_action、批次、待办调用与请求详情；归属检查，历史请求不自动激活 | ✅ |
+| `sessions.local-tools.list` | `GET /api/kit/sessions/:sessionId/local-tools` | 只读核验入口及待办，返回 `{data:{mode,pending}}`。会话快照具有完整的两项固定 Function 时为 `preset`，否则为 `unsupported` 且待办为空。仅在员工授权后由本机响应清单请求 | ✅ |
+| `sessions.local-tools.outputs` | `POST /api/kit/sessions/:sessionId/local-tools/outputs` | `{request_event_id,call_id,session_thread_id?,output,is_error}`。按待办的原线程回填，受理返回 202 和 `{data:{event_ids}}`。请求变化、结果未知或重复返回 409 | ✅ |
 | `sessions.tool-approvals.respond` | `POST /api/kit/sessions/:sessionId/tool-approvals` | `{ batch_id, call_id, result: allow/deny, deny_message? }`；单项决策，原因最多 200 字符；会话仅可读时返回 403，过期或重复返回 409。本地成员 allow 还检查该轮开始月的限额，deny 不受额度阻止；执行结果由 Provider 事件确认 | ✅ |
 | `files.upload` | `POST /api/kit/files` | multipart（字段名 `file`）上传附件 → `{ file_id, filename, size }`；记录当前 subjectId，只有本人可挂载；黑名单扩展名（`.mjs`，实测 provider 415 拒绝）返回 400 `invalid_request`；超过 `KIT_UPLOAD_MAX_BYTES`（默认 20 MiB）返回 413 | ✅ |
 | `files.status` | `GET /api/kit/files/:fileId` | 本人上传附件的安全扫描状态 → `{ file_id, status, available }`（`checking → available`，实测 15~20s）；越权 / 非本人上传 404。客户端在上传后轮询到 `available` 再发送，服务端发送前的扫描闸门保留为兜底 | ✅ |
@@ -216,7 +218,7 @@ SDK/CLI 自身的目录能力不受影响；Kit 只提供下面的 YAML 批次�
 | `resourceDrafts.resources.skills.commit` | `POST /api/admin/resource-drafts/:name/resources/skill-uploads/commit` | 提交 Skill 暂存及 YAML 引用；未绑定 Agent 时阻断发布 | ✅ |
 | `resourceDrafts.resources.validate` | `POST /api/admin/resource-drafts/:name/resources/validate` | SDK 离线校验与引用检查，不调用远端写操作 | ✅ |
 | `resourceDrafts.resources.plan` | `POST /api/admin/resource-drafts/:name/resources/plan` | 只接受 publish；差异来自 SDK，绑定 revision/YAML/上传清单和 SDK 计划；声明与 state 都为空时返回 SDK 只读空计划，前端直接进入预览；声明为空但 state 非空则 409，不规划删除 | ✅ |
-| `resourceDrafts.resources.publish` | `POST /api/admin/resource-drafts/:name/resources/publish` | 必须带 plan_id/confirm_token；返回 Operation，执行前重新核对已确认计划 | ✅ |
+| `resourceDrafts.resources.publish` | `POST /api/admin/resource-drafts/:name/resources/publish` | 必须带 plan_id/confirm_token，返回 Operation。执行前重新核对已确认计划，新建 Agent 时自动注册两个本地 Function | ✅ |
 
 `ResourceDraftView` 包含 `draft_id/project_name/status/resources/cleanup_pending/operation_id?/created_at/updated_at`；
 `project_name` 等于 `draft_id`，`status` 为 `draft/publishing/published/failed`。`resources` 沿用五类运行时
@@ -231,6 +233,11 @@ SDK/CLI 自身的目录能力不受影响；Kit 只提供下面的 YAML 批次�
 存量未登记凭证的 YAML 批次仅允许无此头的 API 显式 create/discard，新向导不能自动清理这些批次。
 
 新批次通过 YAML gateway 调用 SDK 公开对象解析、资源 scope、Plan 与执行入口，不创建 SDK 目录项目。
+SDK 执行创建 Agent 请求时，Kit 自动在原有工具列表后追加 `kit_local_catalog` 和 `kit_local_call`，
+保留 Agent 指令与其他配置。发布接口无需额外参数，不对已有 Agent、历史版本或会话补录。
+新建 Agent 时，两项声明都计入计划指纹。执行成功后按回执指定的版本核验入口，无法确认时保留创建回执，
+报告 `outcome: "unknown"` 和 `publication.local_functions_unverified`，禁止自动重发创建请求。
+注册入口不授予本机权限，实际授权限于用户当前会话连接。
 Kit 只保留当前声明，修订号不等于模版历史或 Agent 版本。SDK state 检查点、YAML 和成功证明保存在
 Kit 数据库，SDK 管理 state 语义；独立上传暂存受路径边界、哈希和批次互斥保护。Provider 凭据显式传入，
 Vault 值只留在批次内存，声明仅保存随机引用；不写全局环境变量。

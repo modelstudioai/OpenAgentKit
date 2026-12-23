@@ -9,6 +9,7 @@
 
 - [LoginFields](#loginfields)
 - [LoginLayout](#loginlayout)
+- [DeployPromoCard](#deploypromocard)
 - [Actions](#actions)
 - [ActionsCopy](#actionscopy)
 - [ActionsFeedback](#actionsfeedback)
@@ -161,7 +162,7 @@ export function LoginFields({ state, dual, t }: { t: Labels; state: Credentials;
 | `state` | 是 | `Credentials` |
 | `dual` | 是 | `boolean` |
 
-<!-- source-sha256: 4aafd0ee98e89c78f1704a719f7a211839c540fef712c768fc8b40247fd5cf86; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
+<!-- source-sha256: 8c41a18fb72bb0eb3b3cf2f9d33faacca204b64a2427306b2b0536aac95f613d; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
 
 ## LoginLayout
 
@@ -184,7 +185,38 @@ export function LoginLayout({ locked, language, children, t, }: { locked?: boole
 | `children` | 是 | `ReactNode` |
 | `t` | 是 | `HeroText` |
 
-<!-- source-sha256: 4aafd0ee98e89c78f1704a719f7a211839c540fef712c768fc8b40247fd5cf86; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
+<!-- source-sha256: 8c41a18fb72bb0eb3b3cf2f9d33faacca204b64a2427306b2b0536aac95f613d; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
+
+## DeployPromoCard
+
+展示可关闭的部署推广条，插画、文案和主按钮行为由调用方提供。
+
+从 `@openagentpack/kit-chat-ui` 导入 `DeployPromoCard`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/deploy-promo/index.tsx`。
+说明来自 `packages/chat-ui/src/components/deploy-promo/index.tsx`。
+[可编译示例](../examples/general.tsx)
+
+- 省略 onGithub 时隐藏 GitHub 按钮。通过 dismissedKey 隔离不同场景的关闭状态。
+
+```ts
+export function DeployPromoCard({ mascotSrc, title, description, actionLabel, onAction, onGithub, dismissedKey, ariaLabel, githubAriaLabel, closeAriaLabel, className, }: DeployPromoCardProps): JSX.Element | null;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `mascotSrc` | 是 | `string` |
+| `title` | 是 | `string` |
+| `description` | 是 | `string` |
+| `actionLabel` | 是 | `string` |
+| `onAction` | 是 | `() => void` |
+| `onGithub` | 否 | `(() => void) \| undefined` |
+| `dismissedKey` | 否 | `string \| undefined` |
+| `ariaLabel` | 否 | `string \| undefined` |
+| `githubAriaLabel` | 否 | `string \| undefined` |
+| `closeAriaLabel` | 否 | `string \| undefined` |
+| `className` | 否 | `string \| undefined` |
+
+<!-- source-sha256: 706246ec4fab6430aaf1c0ab6bb85e014d53e30e576b874dc9e0bb47a12faa20; doc-sha256: 706246ec4fab6430aaf1c0ab6bb85e014d53e30e576b874dc9e0bb47a12faa20 -->
 
 ## Actions
 
@@ -2287,7 +2319,7 @@ export function ModelSelector({ value, onChange, modes, models, strings: strings
 | `strings` | 否 | `Partial<ModelSelectorStrings> \| undefined` |
 | `open` | 否 | `boolean \| undefined` |
 
-<!-- source-sha256: 964b4765e71a983968314f7edaacee30fd102ffef2f1c18eb17bd5408d1bdfab; doc-sha256: 6e5118a3ad3cb69f1fbdbb1454265159b07af5739ae90e7e95ff860bd926c798 -->
+<!-- source-sha256: f763c64fb07f43355f1520da112a569147d0c0986b2355e31e408884856a4d5a; doc-sha256: 6e5118a3ad3cb69f1fbdbb1454265159b07af5739ae90e7e95ff860bd926c798 -->
 
 ## CascadeMenu
 
@@ -2506,7 +2538,7 @@ export function ToolApprovalCard({ approval, onDecision, onRefresh, onStop, stri
 | `onStop` | 否 | `(() => void) \| undefined` |
 | `strings` | 否 | `Partial<ToolApprovalCardStrings> \| undefined` |
 
-<!-- source-sha256: 0937c22f467bbbf66ad2c9763790b7eaf391ba484d6001fbd18123cf853ebcdc; doc-sha256: 12a12808afa40adb18b50a49ebc352d51a9c057d3091221f55b4ac8096386d79 -->
+<!-- source-sha256: 915a83afd3380d8881cdcb702bf1da63b6548c37eb59c9b5376aad53559d19f0; doc-sha256: 12a12808afa40adb18b50a49ebc352d51a9c057d3091221f55b4ac8096386d79 -->
 
 ## ToolApprovalGroup
 
@@ -3991,6 +4023,29 @@ import type { ConfirmDialogStrings } from "@openagentpack/kit-chat-ui";
 export type ConnectionState = "disconnected" | "connecting" | "connected" | "reconnecting";
 ```
 
+
+
+### DeployPromoCardProps
+
+来自 `@openagentpack/kit-chat-ui`。
+
+```ts
+import type { DeployPromoCardProps } from "@openagentpack/kit-chat-ui";
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `mascotSrc` | 是 | `string` |
+| `title` | 是 | `string` |
+| `description` | 是 | `string` |
+| `actionLabel` | 是 | `string` |
+| `onAction` | 是 | `() => void` |
+| `onGithub` | 否 | `(() => void) \| undefined` |
+| `dismissedKey` | 否 | `string \| undefined` |
+| `ariaLabel` | 否 | `string \| undefined` |
+| `githubAriaLabel` | 否 | `string \| undefined` |
+| `closeAriaLabel` | 否 | `string \| undefined` |
+| `className` | 否 | `string \| undefined` |
 
 
 ### ErrorStateStrings

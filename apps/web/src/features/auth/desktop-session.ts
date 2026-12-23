@@ -16,6 +16,7 @@ interface DesktopBase {
 }
 type Main = DesktopBase & {
 	role: "main";
+	localTools?(request: unknown): Promise<unknown>;
 	supportsAccountLink?: boolean;
 	supportsLoginSources?: boolean;
 	openLogin(provider?: Provider, linkSessionId?: string): Promise<Receipt | null>;

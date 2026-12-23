@@ -55,6 +55,7 @@ export {
 	ToolIcon,
 	TrashIcon,
 	WorldIcon,
+	XIcon,
 } from "./components/icons/index.ts";
 export {
 	format as formatKitStrings,

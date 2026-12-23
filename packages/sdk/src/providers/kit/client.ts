@@ -127,6 +127,8 @@ export function createKitClient(options: KitClientOptions): KitClient {
 		"sendMessage",
 		"toolApprovals",
 		"submitToolApproval",
+		"localTools",
+		"submitLocalToolOutput",
 		"interrupt",
 		"events",
 		"listThreads",

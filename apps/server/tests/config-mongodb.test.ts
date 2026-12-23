@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 function config(env: NodeJS.ProcessEnv = {}) {
-	return testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dataDir, ...env });
+	return testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dataDir, KIT_MONGODB_URL: undefined, ...env });
 }
 
 describe("MongoDB 单连接串", () => {

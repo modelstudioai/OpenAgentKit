@@ -6,10 +6,6 @@ import toolApprovalCardStrings, { type ToolApprovalCardStrings } from "./strings
 
 export { type ToolApprovalCardStrings, toolApprovalCardStrings };
 
-const BUTTON =
-	"rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] px-3 py-1.5 text-[length:var(--kit-text-label)] disabled:cursor-not-allowed disabled:opacity-50";
-const ACCENT_BUTTON =
-	"rounded-[var(--kit-radius-sm)] bg-[var(--kit-accent)] px-3 py-1.5 font-semibold text-[length:var(--kit-text-label)] text-[var(--kit-accent-fg)] disabled:cursor-not-allowed disabled:opacity-70";
 const QUIET_BUTTON =
 	"rounded-[var(--kit-radius-sm)] px-2 py-1 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)] transition-colors hover:text-[var(--kit-fg)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
 
@@ -47,15 +43,15 @@ export const ToolApprovalCard = defineComponent({
 	setup(props) {
 		const strings = computed(() => resolveStrings(toolApprovalCardStrings, useKitLocale(), props.strings));
 		const busy = ref(false);
-		const error = ref<string | null>(null);
+		const error = ref<"submitFailed" | "refreshFailed" | null>(null);
 		const decide = async (result: "allow" | "deny") => {
 			if (busy.value) return;
 			busy.value = true;
 			error.value = null;
 			try {
 				await props.onDecision({ batch_id: props.approval.batch_id, call_id: props.approval.call_id, result });
-			} catch (cause) {
-				error.value = cause instanceof Error ? cause.message : strings.value.submitFailed;
+			} catch {
+				error.value = "submitFailed";
 			} finally {
 				busy.value = false;
 			}
@@ -65,8 +61,8 @@ export const ToolApprovalCard = defineComponent({
 			error.value = null;
 			try {
 				await props.onRefresh();
-			} catch (cause) {
-				error.value = cause instanceof Error ? cause.message : strings.value.refreshFailed;
+			} catch {
+				error.value = "refreshFailed";
 			} finally {
 				busy.value = false;
 			}
@@ -78,15 +74,20 @@ export const ToolApprovalCard = defineComponent({
 			const summary = paramSummary(approval.arguments);
 			const actionable = approval.actionable && approval.status === "pending";
 			const actions = actionable
-				? h("div", { class: "mt-3 flex items-center justify-end gap-2" }, [
+				? h("div", { class: "kit-approval-actions mt-3" }, [
 						h(
 							"button",
-							{ type: "button", class: BUTTON, disabled: busy.value, onClick: () => void decide("deny") },
+							{ type: "button", disabled: busy.value, onClick: () => void decide("deny") },
 							strings.value.deny,
 						),
 						h(
 							"button",
-							{ type: "button", class: ACCENT_BUTTON, disabled: busy.value, onClick: () => void decide("allow") },
+							{
+								type: "button",
+								class: "kit-approval-primary",
+								disabled: busy.value,
+								onClick: () => void decide("allow"),
+							},
 							busy.value ? strings.value.submitting : strings.value.allow,
 						),
 					])
@@ -220,7 +221,7 @@ export const ToolApprovalCard = defineComponent({
 						? h(
 								"p",
 								{ role: "alert", class: "mt-2 text-[length:var(--kit-text-label)] text-[var(--kit-danger)]" },
-								error.value,
+								strings.value[error.value],
 							)
 						: null,
 				],

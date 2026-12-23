@@ -5,6 +5,7 @@ import {
 	composeSkillDirective,
 	deriveApprovalState,
 	KitError,
+	type LocalToolOutput,
 	type SessionSummary,
 	type SseFrame,
 	stableEventId,
@@ -20,6 +21,7 @@ import { KIT_CONFIG, KIT_EVENT_BUFFERS, KIT_METRICS, KIT_PROVIDER_GATEWAY } from
 import type { Metrics } from "../../../utils/metrics.ts";
 import { MemberUsageService } from "../member-usage.ts";
 import { type RecordSendTurn, UsageLimitService } from "../usage/usage-limits.ts";
+import { LocalToolService } from "./local-tools.ts";
 import { SessionDeletionService } from "./session-deletion.ts";
 import { SessionHistoryService } from "./session-history.ts";
 import type { SessionDirectoryQuery } from "./session-index.ts";
@@ -64,6 +66,7 @@ export class SessionService {
 	private readonly streams;
 	private readonly deleteSession;
 	private readonly approvals;
+	private readonly local;
 	private activeStreams;
 	private readonly pendingOps: Set<Promise<void>>;
 	private readonly fileScanTimeoutMs;
@@ -150,6 +153,7 @@ export class SessionService {
 			},
 		});
 		this.approvals = new ToolApprovalService(gateway, history, buffers, usageLimits.runApproval.bind(usageLimits));
+		this.local = new LocalToolService(gateway, history, buffers, usageLimits, this.streams);
 		this.deleteSession = new SessionDeletionService({
 			gateway,
 			history,
@@ -333,6 +337,16 @@ export class SessionService {
 		options: { pageToken?: string; limit?: number; signal?: AbortSignal } = {},
 	) {
 		return this.gateway.listThreadEvents(sessionId, threadId, options);
+	}
+
+	localTools(sessionId: string) {
+		return this.mutations.run(sessionId, () => this.local.list(sessionId));
+	}
+
+	submitLocalToolOutput(sessionId: string, output: LocalToolOutput, authorize: () => Promise<void>) {
+		return this.mutations.run(sessionId, () =>
+			this.streams.use(sessionId, () => this.local.submit(sessionId, output, authorize)),
+		);
 	}
 
 	toolApprovals(sessionId: string) {

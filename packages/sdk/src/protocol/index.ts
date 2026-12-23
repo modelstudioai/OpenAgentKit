@@ -229,6 +229,7 @@ export {
 	bucketOf,
 	type EventBucket,
 	eventDataOf,
+	interruptThreadOf,
 	isSessionRemovedStatus,
 	isTerminalSessionStatus,
 	isTurnEndEvent,
@@ -262,6 +263,7 @@ export {
  */
 export type { paths as OpenApiPaths } from "./generated/openapi-types.ts";
 export * from "./groups.ts";
+export * from "./local-tools.ts";
 export * from "./mcp-directive.ts";
 export {
 	type MemberOidcBinding,

@@ -12,7 +12,8 @@ process.env.KIT_E2E_API_URL ??= `http://localhost:${backendPort}`;
 export default defineConfig({
 	testDir: "./e2e",
 	metadata: { signedInMember: true },
-	testMatch: /(^|\/)(experience|vue-anchor|(?:browser-notification|chat-lifecycle|locale)\.experience)\.spec\.ts$/,
+	testMatch:
+		/(^|\/)(experience|vue-anchor|(?:browser-notification|chat-lifecycle|locale|local-tools(?:-picker)?)\.experience)\.spec\.ts$/,
 	timeout: 60_000,
 	expect: { timeout: 15_000 },
 	fullyParallel: false,

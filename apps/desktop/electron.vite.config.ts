@@ -17,7 +17,16 @@ export default defineConfig(({ command }) => {
 		},
 	};
 	return {
-		main: { define, ...cjs },
+		main: {
+			define,
+			build: {
+				externalizeDeps: false,
+				rolldownOptions: {
+					...cjs.build.rolldownOptions,
+					input: { index: "src/main/index.ts", "local-worker": "src/main/local-worker.ts" },
+				},
+			},
+		},
 		preload: { define, ...cjs },
 		// 5173–5175 是体验页、管理端和 Vue 体验页。失败说明页避开它们。
 		renderer: { define, server: { port: 5176 } },

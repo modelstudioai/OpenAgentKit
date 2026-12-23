@@ -5,6 +5,7 @@ import {
 	type AttachmentRef,
 	type CreateSessionRequest,
 	KitError,
+	type LocalToolOutput,
 	type SendMessageRequest,
 	type ToolApprovalDecision,
 } from "@openagentkit/sdk/protocol";
@@ -243,6 +244,25 @@ export class KitSessionService {
 		});
 		await audit.append({ subject, action: name, target: sessionId });
 		return action === "archive" ? { archived: true } : { deleted: true };
+	}
+
+	private async localToolAccess(subject: string, sessionId: string) {
+		const row = await this.requireSession(subject, sessionId);
+		if (row.status === "archived") throw new KitError("conflict", "已归档的会话不能使用本地工具");
+		if (row.access.permission !== "use") throw new KitError("forbidden", "该会话仅可查看历史");
+	}
+
+	async localTools(subject: string, sessionId: string) {
+		await this.localToolAccess(subject, sessionId);
+		const state = await this.sessions.localTools(sessionId);
+		await this.localToolAccess(subject, sessionId);
+		return state;
+	}
+
+	async submitLocalToolOutput(subject: string, sessionId: string, output: LocalToolOutput) {
+		const authorize = () => this.localToolAccess(subject, sessionId);
+		await authorize();
+		return this.sessions.submitLocalToolOutput(sessionId, output, authorize);
 	}
 
 	async approvals(subject: string, sessionId: string) {

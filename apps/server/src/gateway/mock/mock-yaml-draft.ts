@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import type { DeclarationType } from "@openagentkit/sdk/protocol";
+import { type DeclarationType, kitLocalFunctions, type LocalToolDefinition } from "@openagentkit/sdk/protocol";
 import type { ProjectRuntimeContext, ResourceExecutionResult, ResourcePlanResult } from "@openagentpack/sdk";
 import { digest, sections, type YamlDraftDocument } from "../shared/resource-draft/yaml-draft-document.ts";
 
@@ -9,6 +9,7 @@ export interface DraftPublishedResource {
 	remote_id: string;
 	name: string;
 	version?: number;
+	localFunctions?: LocalToolDefinition[];
 	memory?: { description: string; entries: { key: string; content: string }[] };
 }
 export type MockDraftPublisher = (
@@ -92,6 +93,11 @@ export async function executeMockYamlDraft(
 		skill: "skill",
 	};
 	const { raw } = await doc.snapshot();
+	const creatingAgents = new Set(
+		planned.plan.actions
+			.filter(({ action, address }) => action === "create" && address.type === "agent")
+			.map(({ address }) => address.name),
+	);
 	const resources: DraftPublishedResource[] = [];
 	const rosters: Parameters<MockDraftPublisher>[1] = [];
 	for (const reference of references) {
@@ -105,6 +111,7 @@ export async function executeMockYamlDraft(
 		});
 		await context.state.save();
 		const resource = publishedResource(reference, remoteId, declaration);
+		if (resource?.type === "agent" && creatingAgents.has(reference.id)) resource.localFunctions = kitLocalFunctions();
 		if (resource) resources.push(resource);
 	}
 	for (const resource of resources.filter((item) => item.type === "agent")) {

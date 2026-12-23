@@ -15,6 +15,8 @@ import {
 	StatusIndicator,
 	Suggestion,
 	ToolApprovalCard,
+	toolApprovalCardStrings,
+	useKitStrings,
 } from "@openagentpack/kit-chat-ui";
 import { Button } from "antd";
 import { useEffect, useMemo, useState } from "react";
@@ -141,6 +143,7 @@ function DebugEmptyState({ model, presentation }: { model: DebugModel; presentat
 
 function DebugApprovals({ model }: { model: DebugModel }) {
 	const { t } = useTranslation("templates");
+	const { status } = useKitStrings(toolApprovalCardStrings);
 	const { sessionId, canWrite, chat, approve, stop } = model;
 	return (
 		<div className={styles.stack2}>
@@ -157,7 +160,7 @@ function DebugApprovals({ model }: { model: DebugModel }) {
 					/>
 				) : (
 					<p key={`${approval.batch_id}:${approval.call_id}`} className={styles.body13}>
-						{t("debug.approval", { name: approval.name, status: approval.status })}
+						{t("debug.approval", { name: approval.name, status: status[approval.status] })}
 					</p>
 				),
 			)}

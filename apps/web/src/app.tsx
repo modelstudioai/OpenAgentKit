@@ -30,6 +30,7 @@ import {
 	type SetStateAction,
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -40,6 +41,7 @@ import { AsidePanelSections, AsidePanelSkeleton } from "./features/chat/aside-pa
 import { stagedAttachmentItems } from "./features/chat/attachment-items.ts";
 import { ExperienceSender } from "./features/chat/experience-sender.tsx";
 import { HtmlPreviewSlot } from "./features/chat/html-preview-panel.tsx";
+import { LocalApproval, LocalToolsButton, useLocalChat } from "./features/chat/local-tools.tsx";
 import { PreviewSplit } from "./features/chat/preview-resize-handle.tsx";
 import { isConversationAccessError, useConversationAccess } from "./features/chat/use-conversation-access.ts";
 import { useConversationArtifacts } from "./features/chat/use-conversation-artifacts.ts";
@@ -58,6 +60,7 @@ import {
 } from "./lib/browser-notifications.ts";
 import { resolveHostCapabilities } from "./lib/host.ts";
 import { useListedAgent } from "./lib/listed-agent.ts";
+import { createLocalWorkspace, LocalToolsSendError, type LocalWorkspace } from "./lib/local-tools.ts";
 import { useRefreshOnFocus } from "./lib/use-refresh-on-focus.ts";
 import { type NavigateFn, useRoute } from "./lib/use-route.ts";
 import { type SessionDirectory, useSessionDirectory } from "./lib/use-session-directory.ts";
@@ -359,19 +362,34 @@ function ChatWelcome({
 	);
 }
 
-function chatApprovalGroup(chat: UseChatResult, readOnly: boolean) {
-	return !readOnly && chat.approvals.length > 0 ? (
-		<ToolApprovalGroup
-			approvals={chat.approvals}
-			onDecision={chat.submitApproval}
-			onRefresh={chat.refreshApprovals}
-			onStop={() => void chat.stop()}
-		/>
-	) : null;
+function chatApprovalGroup(
+	chat: UseChatResult,
+	readOnly: boolean,
+	workspace: LocalWorkspace,
+	local: ReturnType<typeof useLocalChat>,
+) {
+	const waiting = local.state.awaitingConnection;
+	if (readOnly || (!chat.approvals.length && !local.state.pending && !waiting)) return null;
+	return (
+		<>
+			{chat.approvals.length > 0 && (
+				<ToolApprovalGroup
+					approvals={chat.approvals}
+					onDecision={chat.submitApproval}
+					onRefresh={chat.refreshApprovals}
+					onStop={() => void local.stop()}
+				/>
+			)}
+			{(local.state.pending || waiting) && (
+				<LocalApproval workspace={workspace} state={local.state} stop={local.stop} />
+			)}
+		</>
+	);
 }
 
 /** 对话视图：组合会话、附件、审批与配额状态；路由态、全局目录与目录动作由 Shell 注入。 */
 function ChatView({
+	local,
 	chatProvider,
 	navigate,
 	agentSlug,
@@ -391,6 +409,7 @@ function ChatView({
 	branding,
 	...account
 }: {
+	local: LocalWorkspace;
 	navigate: NavigateFn;
 	/** 路由深链的 agent slug（/chat/<slug> 段）与会话 id（末段）；切换即重订阅。 */
 	agentSlug: string | null;
@@ -451,6 +470,9 @@ function ChatView({
 		agentPermission: listedAgent?.permission,
 		reloadAgents,
 		reloadSessions,
+	});
+	const tools = useLocalChat(local, sessionId, chat, canExecute, () => {
+		push({ title: t("chat:localTools.stopFailed") });
 	});
 	// 历史只读会话（Agent 已不可见）仍可回看消息：不绑定 Agent，只保留会话流。
 	const agent = historyOnly ? null : listedAgent;
@@ -544,6 +566,10 @@ function ChatView({
 	/** 发送失败分流：配额耗尽 → QuotaBanner + 禁用输入；其余 → 通知卡。 */
 	const handleComposerError = useCallback(
 		(error: unknown) => {
+			if (error instanceof LocalToolsSendError) {
+				push({ title: error.message });
+				return;
+			}
 			const exceeded = readQuotaExceeded(error);
 			if (exceeded) {
 				setQuotaError(exceeded);
@@ -552,7 +578,7 @@ function ChatView({
 			if (isConversationAccessError(error)) refreshAccess();
 			pushSendError(t("errors.sendFailed"), error);
 		},
-		[pushSendError, refreshAccess, t],
+		[push, pushSendError, refreshAccess, t],
 	);
 
 	const composer = useComposer({
@@ -561,8 +587,9 @@ function ChatView({
 		sessionId,
 		files: stagedFiles,
 		onAccepted: consumeStagedFiles,
-		send: chat.send,
+		send: tools.send,
 		onSessionCreated: (id) => {
+			local.prepareFirstSend(id);
 			// 新会话立刻写进地址（replace）并刷新目录，侧栏分组随之出现。
 			if (agent) attachments.continueInChat(agent.slug, id);
 			reloadSessions();
@@ -722,6 +749,7 @@ function ChatView({
 		) : (
 			<ExperienceSender
 				key={draftScope}
+				localTools={<LocalToolsButton workspace={local} locked={delivering || chat.turnRunning} />}
 				items={attachmentItems}
 				skills={senderSkills}
 				mcpServers={senderMcpServers}
@@ -736,7 +764,7 @@ function ChatView({
 				value={draft}
 				onValueChange={setDraft}
 				onSend={sendDraft}
-				onStop={() => void chat.stop()}
+				onStop={() => void tools.stop()}
 			/>
 		);
 	}
@@ -778,7 +806,7 @@ function ChatView({
 						skills={senderSkills}
 						mcpServers={senderMcpServers}
 						endorsement={t("endorsement")}
-						onStop={chat.stop}
+						onStop={tools.stop}
 						renderMessageHeader={(message) =>
 							message.role === "assistant" ? (
 								// 模型体验稿助手头部：智能体头像 + 名称 + HH:mm；反馈与重新生成无数据面，不出按钮。
@@ -789,7 +817,7 @@ function ChatView({
 								/>
 							) : null
 						}
-						approvals={chatApprovalGroup(chat, readOnly)}
+						approvals={chatApprovalGroup(chat, readOnly, local, tools)}
 						scrollKey={sessionId}
 						onArtifactOpen={(fileId, contentType) => void openArtifact(fileId, contentType)}
 						onArtifactDownload={(id) => void downloadArtifact(id)}
@@ -820,6 +848,9 @@ function ChatView({
 /** 查询参数路由与统一外壳：全局目录（含目录动作确认弹窗）在壳层持有，侧栏与聊天页共用同一次列表请求。 */
 function Shell({ branding, ...account }: MemberExperienceProps & { branding: Branding }) {
 	const { view, agentSlug, sessionId, navigate } = useRoute();
+	const client = useKitClient();
+	const local = useMemo(() => createLocalWorkspace(client), [client]);
+	useLayoutEffect(() => local.listen(), [local]);
 	const { t } = useTranslation("chat");
 	const { notifications, dismiss } = useNotifications();
 	const {
@@ -849,15 +880,18 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 	const [pendingFirstMessage, setPendingFirstMessage] = useState<PendingFirstMessage | null>(null);
 	const consumeFirstMessage = useCallback(() => setPendingFirstMessage(null), []);
 	const leaveDraft = useCallback(() => {
+		local.disconnect();
 		setDraft("");
 		consumeFirstMessage();
-	}, [consumeFirstMessage]);
+	}, [consumeFirstMessage, local]);
 	const draftAgentSlug = view === "chat" ? (agentSlug ?? agents[0]?.slug ?? null) : null;
 	const attachments = useDraftAttachments({ view, agentSlug: draftAgentSlug, sessionId }, navigate, leaveDraft);
+	useLayoutEffect(() => local.controller.select(sessionId ?? undefined), [local, sessionId]);
 	if (view === "chat")
 		return (
 			<>
 				<ChatView
+					local={local}
 					navigate={navigate}
 					branding={branding}
 					{...account}
@@ -896,6 +930,7 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 			) : view === "new" ? (
 				/* 新任务页的首条消息与附件一起交给对应的聊天草稿。 */
 				<NewChatView
+					local={local}
 					agents={agents}
 					agentsLoading={agentsLoading}
 					agentsLoaded={agentsLoaded}

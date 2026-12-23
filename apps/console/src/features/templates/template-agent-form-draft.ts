@@ -1,4 +1,6 @@
 import {
+	isKitLocalToolPair,
+	kitLocalFunctions,
 	type ProjectAgentCreateInput,
 	ProjectAgentCreateInputSchema,
 	ProjectAgentMultiagentSchema,
@@ -106,12 +108,25 @@ function builtinConfiguration(
 	};
 }
 
+const managedNames = new Set(kitLocalFunctions().map((tool) => tool.name));
+
+/** 发布时由 Kit 补齐受管入口。保留原始索引，以便准确指出同名冲突和无法复制的自定义工具。 */
+function managedFunctions(tools: unknown[]) {
+	const pair = tools.filter((tool) => {
+		const { type, name } = configObject(tool);
+		return type === "function" && typeof name === "string" && managedNames.has(name);
+	});
+	return isKitLocalToolPair(pair) ? pair : [];
+}
+
 function toolsFromConfiguration(value: unknown): ProjectAgentCreateInput["tools"] {
 	const t = i18n.getFixedT(null, "templates");
 	if (value == null) return undefined;
 	if (!Array.isArray(value)) return parseAgentCopy(ProjectAgentCreateInputSchema.shape.tools.safeParse(value), "tools");
+	const managed = managedFunctions(value);
 	const result: NonNullable<ProjectAgentCreateInput["tools"]> = { builtin: [], mcp: [] };
 	for (const [index, raw] of value.entries()) {
+		if (managed.includes(raw)) continue;
 		const path = `tools[${index}]`;
 		const group = configObject(raw);
 		const defaults = configObject(group.default_config ?? group.defaultConfig);

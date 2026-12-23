@@ -13,7 +13,7 @@ import {
 	Tooltip,
 	useSenderScaleRequest,
 } from "@openagentpack/kit-chat-ui";
-import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { forwardRef, type ReactNode, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ExperienceAddMenu } from "./experience-add-menu";
 
@@ -69,6 +69,7 @@ function AttachmentPanel({
 }
 
 interface ExperienceSenderProps {
+	localTools?: ReactNode;
 	items: AttachmentItem[];
 	/** 当前 Agent 已绑定技能；"/" 触发选择器，选中的标记随正文派生 skills 载荷上送。 */
 	skills?: SenderSkill[];
@@ -93,6 +94,7 @@ interface ExperienceSenderProps {
 
 export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(function ExperienceSender(
 	{
+		localTools,
 		items,
 		skills,
 		mcpServers,
@@ -183,6 +185,13 @@ export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(fun
 					ref={senderRef}
 					variant="workspace"
 					autoSize={{ minRows: 2, maxRows: 6 }}
+					classNames={{
+						prefix: "flex-nowrap!",
+						// 附件区与编辑区各占至多 1/5 可视高度，给工具栏和审批中的停止按钮留出空间。
+						input: items.length
+							? "max-h-[min(calc(6lh+var(--kit-space-4)),calc(var(--kit-viewport-height,100dvh)/5))]!"
+							: undefined,
+					}}
 					scaleOnBlur={items.length === 0 && scrollScaleRequest}
 					value={value}
 					skills={skills}
@@ -225,14 +234,17 @@ export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(fun
 						</>
 					)}
 					prefix={
-						<ExperienceAddMenu
-							skills={skills ?? []}
-							mcpServers={mcpServers ?? []}
-							draftSkills={draftSkills}
-							disabled={disabled || items.some((item) => item.status === "uploading")}
-							onToggleSkill={toggleSkill}
-							onPickFile={() => onPickFile()}
-						/>
+						<>
+							<ExperienceAddMenu
+								skills={skills ?? []}
+								mcpServers={mcpServers ?? []}
+								draftSkills={draftSkills}
+								disabled={disabled || items.some((item) => item.status === "uploading")}
+								onToggleSkill={toggleSkill}
+								onPickFile={() => onPickFile()}
+							/>
+							{localTools}
+						</>
 					}
 					header={
 						// BailianBox 附件区无标题行与分隔线：卡列表直接贴编辑区上方，注释文案保留扫描语义。

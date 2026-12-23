@@ -6,6 +6,8 @@ import type {
 	CookieMemberAuthView,
 	EventsPage,
 	KitRuntimeConfig,
+	LocalToolOutput,
+	LocalToolState,
 	MemberAuthView,
 	MemberLoginRequest,
 	MemberLoginResult,
@@ -260,6 +262,22 @@ export function createLegacyKitClient(options: LegacyKitClientOptions) {
 					body: JSON.stringify(body),
 				})
 				.then((r) => r.data),
+		localTools: (sessionId: string, signal?: AbortSignal) =>
+			transport
+				.request<{ data: LocalToolState }>(`/api/kit/sessions/${encodeURIComponent(sessionId)}/local-tools`, { signal })
+				.then((response) => response.data),
+		submitLocalToolOutput: (sessionId: string, body: LocalToolOutput, signal?: AbortSignal) =>
+			transport
+				.request<{ data: { event_ids: string[] } }>(
+					`/api/kit/sessions/${encodeURIComponent(sessionId)}/local-tools/outputs`,
+					{
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify(body),
+						signal,
+					},
+				)
+				.then((response) => response.data),
 		toolApprovals: (sessionId: string) =>
 			transport
 				.request<{ data: ToolApprovalsResponse }>(`/api/kit/sessions/${encodeURIComponent(sessionId)}/tool-approvals`)

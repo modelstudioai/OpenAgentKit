@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, type IpcMainInvokeEvent, ipcMain, session, shell } from "electron";
+import { app, BrowserWindow, dialog, type IpcMainInvokeEvent, ipcMain, session, shell, utilityProcess } from "electron";
 import { LoginHandoff, linkId } from "./handoff.ts";
+import { DesktopTools } from "./local-tools.ts";
 import { readSource } from "./login-source.ts";
 import { attachLoginView } from "./login-view.ts";
 import {
@@ -26,6 +27,31 @@ const offline = development
 	? new URL(process.env.ELECTRON_RENDERER_URL as string).href
 	: pathToFileURL(join(import.meta.dirname, "../renderer/index.html")).href;
 const preload = join(import.meta.dirname, "../preload/index.cjs");
+const tools = new DesktopTools(
+	api,
+	() => utilityProcess.fork(join(import.meta.dirname, "local-worker.cjs"), [], { serviceName: "OpenAgentKit Tools" }),
+	async (kind) => {
+		const file = kind === "mcpConfig";
+		const options = /^en(?:$|[-_])/i.test(app.getLocale())
+			? {
+					configure: "Choose a folder to share with this conversation",
+					mcpConfig: "Choose a trusted MCP configuration. Tool discovery starts the configured local services.",
+					skillsDir: "Choose a local Skill folder",
+				}
+			: {
+					configure: "授权当前会话访问的文件夹",
+					mcpConfig: "选择受信的 MCP 配置，发现工具时将启动其中的本地服务",
+					skillsDir: "选择本机 Skill 文件夹",
+				};
+		const result = await dialog.showOpenDialog(main, {
+			title: options[kind],
+			message: options[kind],
+			properties: [file ? "openFile" : "openDirectory"],
+			filters: file ? [{ name: "MCP", extensions: ["json", "toml"] }] : [],
+		});
+		return result.canceled ? undefined : result.filePaths[0];
+	},
+);
 
 type WindowRole = "main" | "login";
 let main: BrowserWindow;
@@ -102,6 +128,7 @@ function createWindow(role: WindowRole, handoff?: LoginHandoff, provider?: Enter
 	let failed = false;
 	function fail() {
 		if (win.isDestroyed() || failed) return;
+		if (!login) tools.close();
 		failed = true;
 		clearWatch(win);
 		if (!login) cancelLogin();
@@ -121,6 +148,7 @@ function createWindow(role: WindowRole, handoff?: LoginHandoff, provider?: Enter
 		void contents.loadURL(url.href).catch(fail);
 	}
 	win.on("closed", () => {
+		if (!login) tools.close();
 		clearWatch(win);
 		if (!login || current?.win === win) cancelLogin();
 	});
@@ -132,6 +160,7 @@ function createWindow(role: WindowRole, handoff?: LoginHandoff, provider?: Enter
 		if (!event.isMainFrame || event.isSameDocument) return;
 		clearWatch(win);
 		readyWindows.delete(win);
+		if (!login) tools.close();
 		if (!login) cancelLogin();
 		if (event.url !== offline && URL.canParse(event.url) && new URL(event.url).origin === origin)
 			watchdog.set(win, setTimeout(fail, 30000));
@@ -225,6 +254,14 @@ ipcMain.handle("kit:ready", (event, version) => {
 	win.show();
 	return 2;
 });
+ipcMain.handle("kit:local-tools", async (event, request: unknown) => {
+	const frame = event.senderFrame;
+	trusted(event, main);
+	const result = await tools.request(request);
+	trusted(event, main);
+	if (!frame || frame !== main.webContents.mainFrame) throw new Error("页面已切换");
+	return result;
+});
 ipcMain.handle("kit:login", async (event, config, sessionId) => {
 	trusted(event, main);
 	if (current) {
@@ -299,6 +336,7 @@ ipcMain.handle("kit:confirm", (event, id, actual) => {
 
 app.on("window-all-closed", () => app.quit());
 app.on("before-quit", cancelLogin);
+app.on("before-quit", () => tools.close());
 app.whenReady().then(() => {
 	const siteSession = session.fromPartition(partition);
 	siteSession.setPermissionRequestHandler((_contents, permission, callback, details) => {

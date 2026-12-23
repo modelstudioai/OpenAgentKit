@@ -1,4 +1,11 @@
 import type { ArtifactHost, ArtifactPreviewTarget } from "@openagentkit/sdk/files";
+
+/** 只有桌面主窗口可以请求本机工具。登录页和旧壳没有此能力。 */
+export function desktopLocalTools() {
+	const desktop = typeof window !== "undefined" ? window.kitDesktop : undefined;
+	if (desktop?.role === "main") return desktop.localTools;
+}
+
 /** 体验页使用的宿主能力：壳注入优先，缺失能力回退到浏览器实现。 */
 export interface HostCapabilities {
 	pickFiles?(options?: { multiple?: boolean; accept?: string }): Promise<File[] | null>;

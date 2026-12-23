@@ -27,6 +27,7 @@ import {
 	MenuItem,
 	MenuTrigger,
 	MessageListSkeleton,
+	PillButton,
 	Prompts,
 	SessionSearchDialog,
 	type SessionSearchItem,
@@ -38,7 +39,7 @@ import {
 	ToolApprovalGroup,
 	useToasts,
 } from "@openagentpack/kit-chat-ui-vue";
-import { computed, defineComponent, nextTick, onScopeDispose, ref, type VNode, watch } from "vue";
+import { computed, defineComponent, nextTick, onScopeDispose, ref, shallowRef, type VNode, watch } from "vue";
 import { AGENT_AVATARS } from "../../../../web/src/lib/agent-avatars.ts";
 import { useTranslation } from "../../i18n/index.ts";
 import { formatBeijingTime } from "../../lib/beijing-time.ts";
@@ -49,6 +50,7 @@ import {
 	showCompletionNotification,
 } from "../../lib/browser-notifications.ts";
 import { createArtifactHost, resolveHostCapabilities } from "../../lib/host.ts";
+import { createLocalWorkspace, LocalToolsSendError } from "../../lib/local-tools.ts";
 import { createArtifactPoller, loadSessionArtifacts, mergeArtifacts } from "../../lib/session-artifacts.ts";
 import { useRoute } from "../../lib/use-route.ts";
 import LanguageSwitcher from "../auth/language-switcher.vue";
@@ -56,6 +58,8 @@ import MemberAccount from "../auth/member-account.vue";
 import ArtifactCard from "../chat/artifact-card.vue";
 import AsidePanel from "../chat/aside-panel.vue";
 import ExperienceSender from "../chat/experience-sender.vue";
+import LocalApproval from "../chat/local-approval.vue";
+import LocalToolsButton from "../chat/local-tools-button.vue";
 import { useConversationAccess } from "../chat/use-conversation-access.ts";
 import NewChatView from "../new-chat/new-chat-view.vue";
 import PlazaView from "../plaza/plaza-view.vue";
@@ -82,6 +86,14 @@ const VNodeHost = defineComponent({
 	},
 });
 const { view, agentSlug, sessionId, navigate } = useRoute();
+const local = createLocalWorkspace(props.client);
+const tools = shallowRef(local.controller.getSnapshot());
+onScopeDispose(
+	local.controller.subscribe(() => {
+		tools.value = local.controller.getSnapshot();
+	}),
+);
+onScopeDispose(local.listen());
 const goToUsage = () => navigate({ view: "usage" });
 const { toasts, push, dismiss } = useToasts();
 
@@ -596,10 +608,18 @@ watch([view, draftAgentSlug, sessionId], ([currentView, slug, id]) => {
 	const destination = draftDestination;
 	draftDestination = null;
 	if (currentView === "chat" && destination?.agent === slug && destination.session === id) return;
+	local.disconnect();
 	draftScope.value += 1;
 	attachments.clear();
 	draft.value = "";
 	pendingFirstMessage.value = null;
+});
+watch(sessionId, (id) => local.controller.select(id ?? undefined), { immediate: true });
+watch([readOnly, revoked, detailError], ([read, denied, error]) => {
+	if (read || denied || error) local.disconnect();
+});
+watch([chat.phase, chat.interruptedLocalRequests], ([phase, interrupted]) => {
+	if (phase !== "stopping") local.controller.refresh(phase === "requires_action", interrupted);
 });
 
 /**
@@ -612,9 +632,16 @@ const composer = useComposer(() => ({
 	agentSlug: view.value === "chat" ? currentAgentSlug.value : null,
 	sessionId: sessionId.value,
 	files: stagedFiles.value,
-	send: chat.send,
+	send: async (text, options) => {
+		await local.beforeSend(options.sessionId);
+		if (readOnly.value || revoked.value || (sessionId.value && sessionId.value !== options.sessionId)) {
+			throw new DOMException("Conversation changed", "AbortError");
+		}
+		await chat.send(text, options);
+	},
 	onAccepted: (ids: string[]) => attachments.consume(ids),
 	onSessionCreated: (id: string) => {
+		local.prepareFirstSend(id);
 		// 新会话立刻写进地址（replace）并刷新目录，侧栏分组随之出现。
 		const agent = currentAgentSlug.value;
 		draftDestination = { agent, session: id };
@@ -625,6 +652,10 @@ const composer = useComposer(() => ({
 const sending = computed(() => composer.snapshot.value.pending);
 
 function handleComposerError(error: unknown) {
+	if (error instanceof LocalToolsSendError) {
+		sendError.value = error.message;
+		return;
+	}
 	const exceeded = readQuotaExceeded(error);
 	if (exceeded) {
 		quotaError.value = exceeded;
@@ -684,7 +715,12 @@ async function decideApproval(decision: ToolApprovalDecision) {
 }
 
 function stopChat() {
-	if (!readOnly.value) void chat.stop().catch(handleComposerError);
+	if (readOnly.value) return;
+	void local.controller
+		.cancel(() => chat.stop())
+		.catch(() => {
+			push({ title: t("chat:localTools.stopFailed") });
+		});
 }
 </script>
 
@@ -912,7 +948,12 @@ function stopChat() {
 			:error="agents.error.value"
 			:on-retry="agents.reload"
 			@send="startChatWith"
-		/>
+			@change-agent="local.disconnect"
+		>
+			<template #local-tools>
+				<LocalToolsButton :workspace="local" :state="tools" />
+			</template>
+		</NewChatView>
 		<PlazaView v-else-if="view === 'plaza'" :client="props.client" @open="openAgent" />
 		<div v-else class="flex min-h-0 flex-1 flex-col">
 			<div
@@ -981,7 +1022,11 @@ function stopChat() {
 						:on-remove="removeAttachment"
 						:on-send="sendDraft"
 						:on-stop="stopChat"
-					/>
+					>
+						<template #local-tools>
+							<LocalToolsButton :key="sessionId ?? currentAgentSlug ?? undefined" :workspace="local" :state="tools" :locked="sending || chat.turnRunning.value" />
+						</template>
+					</ExperienceSender>
 				</template>
 				<template #artifact="{ part }">
 					<ArtifactCard
@@ -990,13 +1035,19 @@ function stopChat() {
 						:on-download="downloadArtifact"
 					/>
 				</template>
-				<template v-if="!readOnly && chat.approvals.value.length > 0" #approvals>
+				<template v-if="!readOnly && (chat.approvals.value.length > 0 || tools.pending || tools.awaitingConnection)" #approvals>
 					<ToolApprovalGroup
+						v-if="chat.approvals.value.length"
 						:approvals="chat.approvals.value"
 						:on-decision="decideApproval"
 						:on-refresh="chat.refreshApprovals"
 						:on-stop="stopChat"
 					/>
+					<LocalApproval v-if="tools.pending" :workspace="local" :state="tools" :call="tools.pending" :stop="stopChat" />
+					<div v-else-if="tools.awaitingConnection" class="flex flex-wrap items-center justify-between gap-2">
+						<p role="status">{{ t("chat:localTools.waiting") }}</p>
+						<PillButton :chevron="false" @click="stopChat">{{ t("chat:localTools.stop") }}</PillButton>
+					</div>
 				</template>
 				<template #empty>
 					<MessageListSkeleton v-if="sessionId && (chat.connection.value === 'connecting' || chat.connection.value === 'reconnecting')" />

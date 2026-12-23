@@ -1,3 +1,4 @@
+import { kitLocalFunctions } from "@openagentkit/sdk/protocol";
 import { describe, expect, it } from "vitest";
 import {
 	agentFormDeclaration,
@@ -7,7 +8,46 @@ import {
 	createAgentFormDraft,
 } from "./template-agent-form-draft.ts";
 
+const [catalog, call] = kitLocalFunctions();
+
 describe("基础配置另存草稿", () => {
+	it("另存已发布的智能体时只略过 Kit 受管入口，保留原始提示词与云端审批策略", () => {
+		const instructions = "  用户提到 kit_local_catalog 时先确认意图。\n";
+		const builtin = {
+			type: "builtin_toolkit",
+			default_config: { enabled: false, permission_policy: { type: "always_ask" } },
+			configs: [{ name: "write", enabled: true }],
+		};
+		const configuration = { model: "auto", instructions, tools: [call, builtin, catalog] };
+		const result = createAgentFormDraft({ name: "原助手", configuration });
+		expect(result.issues).toEqual([]);
+		const input = agentFormInput({ ...result.draft, name: "副本" }, "revision");
+		expect(input.instructions).toBe(instructions);
+		expect(input.tools).toEqual({ builtin: ["write"], default_permission: "ask", mcp: [] });
+		expect(configuration.tools).toEqual([call, builtin, catalog]);
+	});
+	it("只有受管入口时不会给副本额外开启默认云端工具", () => {
+		const result = createAgentFormDraft({ name: "原助手", configuration: { model: "auto", tools: [catalog, call] } });
+		expect(result.issues).toEqual([]);
+		expect(agentFormInput(result.draft, "revision").tools).toEqual({ builtin: [], mcp: [] });
+	});
+	it.each([
+		{ reason: "缺少调用入口", tools: [catalog], field: "tools[0].type" },
+		{ reason: "调用入口重复", tools: [catalog, call, call], field: "tools[0].type" },
+		{ reason: "参数契约不同", tools: [catalog, { ...call, parameters: {} }], field: "tools[0].type" },
+		{ reason: "存在其他函数", tools: [catalog, call, { ...call, name: "custom_function" }], field: "tools[2].type" },
+	])("$reason 时阻止另存并标出原始工具位置", ({ tools, field }) => {
+		const result = createAgentFormDraft({ name: "原助手", configuration: { model: "auto", tools } });
+		expect(result.issues).toContainEqual({ field, reason: expect.stringContaining("不支持此工具类型") });
+	});
+	it("受管入口不能绕过展示投影的脱敏检查", () => {
+		const result = createAgentFormDraft({
+			name: "原助手",
+			configuration: { model: "auto", tools: [catalog, { ...call, description: "[redacted]" }] },
+			redacted_fields: ["tools"],
+		});
+		expect(result.issues.map((issue) => issue.field)).toEqual(["tools[1].description", "tools"]);
+	});
 	it("系统提示词普通链接与原有占位符按正文复制，不推断为脱敏", () => {
 		const instructions =
 			"  访问 https://example.com 和 https://example.com/search?q=hello#section\n[redacted] 是示例占位符。\n";
