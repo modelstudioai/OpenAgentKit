@@ -592,7 +592,8 @@ export class UsageAccountingService {
 						input_tokens: next.input,
 						output_tokens: next.output,
 						active_seconds: next.seconds,
-						captured_at: next.tokensKnown && next.secondsKnown ? now : row.captured_at,
+						// 切换时以最后一次有效 Token 采集为界，时长缺失不能让已计入的调用再次参与核对。
+						captured_at: next.tokensKnown ? now : row.captured_at,
 						sync_pending: Number(!!row.admission_month && (running || !next.tokensKnown)),
 					},
 				),

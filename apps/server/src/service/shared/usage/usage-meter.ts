@@ -33,8 +33,9 @@ function assertSame(previous: KitUsageChargesEntity, charge: UsageCharge) {
 }
 
 function expected(row: UsageLimitSession, added: UsageCharge[]) {
-	let input = row.expected_input;
-	let output = row.expected_output;
+	// 旧会话首次切换时，实时事件和历史补采都从最后的旧累计值起算。已入账的事件已包含在预期值中。
+	let input = row.expected_input ?? (row.events_from ? null : row.input_tokens);
+	let output = row.expected_output ?? (row.events_from ? null : row.output_tokens);
 	for (const charge of added) {
 		if (input !== null) input += charge.input;
 		if (output !== null) output += charge.output;
@@ -44,6 +45,18 @@ function expected(row: UsageLimitSession, added: UsageCharge[]) {
 
 function matches(values: UsageObservation, totals: ReturnType<typeof expected>) {
 	return values.input_tokens === totals.input && values.output_tokens === totals.output;
+}
+
+function hasUnexplainedIncrease(values: UsageObservation, totals: ReturnType<typeof expected>) {
+	return (
+		totals.input !== null &&
+		totals.output !== null &&
+		values.input_tokens !== undefined &&
+		values.output_tokens !== undefined &&
+		values.input_tokens >= totals.input &&
+		values.output_tokens >= totals.output &&
+		!matches(values, totals)
+	);
 }
 
 function lastKnown(row: UsageLimitSession, values: UsageObservation) {
@@ -76,7 +89,7 @@ function completeTotal(values: UsageObservation, charges: UsageCharge[]) {
 function snapshotFields(
 	values: UsageObservation,
 	available: Projection["available"],
-	at: Date,
+	at: Date | undefined,
 ): Partial<KitUsageLimitSessionsEntity> {
 	const fields: Partial<KitUsageLimitSessionsEntity> = {};
 	const measured = available.tokens && values.input_tokens !== undefined && values.output_tokens !== undefined;
@@ -86,7 +99,7 @@ function snapshotFields(
 	}
 	if (available.active_seconds && values.active_seconds !== undefined) {
 		fields.active_seconds = values.active_seconds;
-		if (measured) fields.captured_at = at.toISOString();
+		if (measured && at) fields.captured_at = at.toISOString();
 	}
 	return fields;
 }
@@ -239,8 +252,18 @@ export class UsageMeterService {
 		values: UsageObservation,
 		charges: UsageCharge[],
 		added: UsageCharge[],
+		cutover: string,
 	) {
-		if (row.expected_input !== null || !row.events_from || !completeTotal(values, charges)) return false;
+		if (row.events_from && row.expected_input !== null) return false;
+		const predicted = expected(row, added);
+		if (predicted.input !== null || predicted.output !== null) {
+			if (!row.captured_at || row.captured_at >= cutover || !hasUnexplainedIncrease(values, predicted)) return false;
+			// 旧快照后、切换前结束的调用只用于解释累计差额，不写入新账，未核平时也不推进基线。
+			const after = new Date(Date.parse(row.captured_at) + 1).toISOString();
+			const legacy = await this.events.read(row.session_id, after, cutover);
+			return matches(values, expected(row, [...added, ...legacy]));
+		}
+		if (!completeTotal(values, charges)) return false;
 		// 已入账的实时事件也必须出现在本次历史中，避免用滞后的空历史、零累计值提前结束核对。
 		const saved = await this.db.read((manager) =>
 			manager.countBy(KitUsageChargesEntity, { session_id: row.session_id }),
@@ -258,11 +281,9 @@ export class UsageMeterService {
 		const from = row.events_from ?? calendar.cutover;
 		const until = new Date(calendar.at.getTime() + 1).toISOString();
 		const result: SyncWindow = { from, until: row.synced_until, charges: [], failed: false, verifiedTotal: false };
-		const consistent =
-			matches(values, expected(row, [])) ||
-			(!row.events_from && values.input_tokens === row.input_tokens && values.output_tokens === row.output_tokens);
+		const consistent = matches(values, expected(row, []));
 		if (!row.admission_month || (!force && !row.sync_pending && consistent && !row.gap_from)) return result;
-		if (deleted) return { ...result, failed: !!row.events_from && (!consistent || !!row.gap_from) };
+		if (deleted) return { ...result, failed: !!row.gap_from || (!!row.events_from && !consistent) };
 		const overlap = new Date(Date.parse(row.synced_until ?? from) - overlapMs).toISOString();
 		const start = overlap > from && !row.gap_from ? overlap : from;
 		try {
@@ -277,7 +298,7 @@ export class UsageMeterService {
 				...result,
 				until,
 				charges: added,
-				verifiedTotal: await this.verifyFirstTotal(row, values, charges, added),
+				verifiedTotal: await this.verifyFirstTotal(row, values, charges, added, calendar.cutover),
 			};
 		} catch {
 			return { ...result, failed: true };
@@ -341,8 +362,8 @@ export class UsageMeterService {
 		const window = await this.window(row, values, calendar, !!options.force, !!options.deleted);
 		const predicted = expected(row, window.charges);
 		const initial = !row.events_from;
-		const bootstrap = predicted.input === null && predicted.output === null && window.verifiedTotal;
-		const consistent = initial || bootstrap || matches(values, predicted);
+		const consistent =
+			!row.admission_month || (initial && options.deleted) || window.verifiedTotal || matches(values, predicted);
 		const known = !window.failed && !!consistent && snapshot.available.tokens;
 		const seconds =
 			!row.duration_from && row.admission_day && row.admission_day >= calendar.cutoverDay ? snapshot.secondsDelta : 0;
@@ -363,24 +384,31 @@ export class UsageMeterService {
 			duration?.days,
 		);
 		if (options.preview) return projection;
+		// 核平前固定旧采集时间。有基线时仍记录最新读数以识别新的变化，避免同一缺口跨日扩大。
+		const pendingCutover = initial && !known;
+		const readings = snapshotFields(
+			values,
+			pendingCutover && predicted.input === null ? projection.available : snapshot.available,
+			pendingCutover ? undefined : calendar.at,
+		);
 		await this.db.transaction(async () => {
 			const reviewDay = options.running ? undefined : options.reviewDay;
 			const totals = await this.persist(row, window.charges, seconds, calendar);
 			await this.duration.persist(row, duration);
 			const changed = countersChanged(row, values);
 			const baseline =
-				(initial || bootstrap) && known
+				(initial || window.verifiedTotal) && known
 					? { input: values.input_tokens ?? row.input_tokens, output: values.output_tokens ?? row.output_tokens }
 					: totals;
 			const fields = {
-				...snapshotFields(values, snapshot.available, calendar.at),
+				...readings,
 				...progressFields(
 					row,
 					window,
 					baseline,
 					known,
 					!!options.running,
-					initial && (changed || snapshot.secondsDelta > 0),
+					initial && (window.verifiedTotal || snapshot.secondsDelta > 0),
 				),
 			};
 			if (Object.keys(fields).length) await this.update(row, fields);

@@ -258,6 +258,117 @@ describe("模型调用事件计量", () => {
 		expect((await f.service.member("member_a")).tokens.used).toBe(250);
 	});
 
+	it.each(["用量查询", "删除前补采"])("切换后累计值先从 100 变成 300，%s收到迟到的 200 只记一次", async (path) => {
+		const f = await setup(null);
+		const template = await listing(f.db);
+		f.time("2026-10-31T15:50:00Z");
+		await f.run("legacy");
+		f.complete("s", 100, 0, 1);
+		expect((await f.service.member("member_a")).tokens.used).toBe(100);
+		f.time("2026-10-31T15:59:00Z");
+		await f.run("across");
+		f.time("2026-10-31T16:01:00Z");
+		f.complete("s", 300, 0, 2);
+		const final = f.details.get("s")!;
+		await f.service.setPolicy({ ...unlimited, daily_tokens: 200 }, "admin");
+		const missing = await f.service.member("member_a");
+		expect(missing.day_state.tokens).toMatchObject({ used: null, status: "unavailable" });
+		expect(missing.daily.at(-1)).toMatchObject({ tokens: 0, tokens_status: "incomplete" });
+		await expect(f.run("blocked")).rejects.toMatchObject({ code: "conflict", details: { usage_unavailable: true } });
+		await expect(f.service.captureUsageBeforeDelete("s", final)).rejects.toMatchObject({ code: "conflict" });
+		expect(await f.store.session("s")).toMatchObject({ expected_input: 100, sync_pending: 1, synced_until: null });
+
+		const reopened = await openDatabase(f.dataDir);
+		cleanup.push(() => reopened.close());
+		const service = f.make(reopened);
+		f.events.get("s")!.push(charge("late", "2026-10-31T16:00:20Z", 200));
+		f.time("2026-10-31T16:10:00Z");
+		if (path === "删除前补采") await service.captureUsageBeforeDelete("s", final);
+		const period = { tokens: { used: 200, status: "ok" } };
+		expect(await service.member("member_a")).toMatchObject({
+			...period,
+			day_state: { tokens: { used: 200, status: "exceeded" } },
+		});
+		await service.captureUsageBeforeDelete("s", final);
+		await expect(f.run("blocked")).rejects.toMatchObject({ code: "quota_exceeded", details: { used: 200 } });
+		expect(f.send).toHaveBeenCalledTimes(2);
+		expect(await service.template(template)).toMatchObject({ ...period, day_state: period });
+		expect(await f.store.session("s")).toMatchObject({ expected_input: 300, sync_pending: 0, gap_from: null });
+		expect((await f.store.totals("member_a", "2026-10")).tokens).toBe(100);
+		expect(f.db.prepare("SELECT count(*) AS n FROM kit_usage_charges").get()).toEqual({ n: 1 });
+	});
+
+	it("跨切换点的旧调用只参与核对，实时与历史交错且部分明细迟到仍按输入输出分别核平", async () => {
+		const f = await setup(null);
+		f.time("2026-10-20T15:50:00Z");
+		await f.run("legacy");
+		f.complete("s", 80, 20, 1);
+		await f.service.member("member_a");
+		f.time("2026-10-20T15:59:00Z");
+		await f.run("across");
+		const old = charge("old", "2026-10-20T15:59:59Z", 30);
+		const first = charge("first", "2026-10-20T16:00:00Z", 12, 8);
+		const late = charge("late", "2026-10-20T16:00:30Z", 25, 25);
+		f.time("2026-10-20T16:01:00Z");
+		f.complete("s", 147, 53, 2);
+		const stream = f.make();
+		stream.enqueueUsage("s", first);
+		await stream.onModuleDestroy();
+		f.events.get("s")!.push(old, first);
+		for (let i = 0; i < 2; i++) {
+			const pending = await f.service.member("member_a");
+			expect(pending.daily.at(-1)).toMatchObject({ tokens: 20, tokens_status: "incomplete" });
+		}
+		f.events.get("s")!.push(late);
+		const view = await f.make().member("member_a");
+		expect(view.tokens.used).toBe(170);
+		expect(view.day_state.tokens.used).toBe(70);
+		await f.service.captureUsageBeforeDelete("s", f.details.get("s")!);
+		expect(await f.store.session("s")).toMatchObject({ expected_input: 147, expected_output: 53, gap_from: null });
+		expect(f.db.prepare("SELECT count(*) AS n FROM kit_usage_charges").get()).toEqual({ n: 2 });
+	});
+
+	it("旧读数缺少时长时仍更新 Token 采集时间，不能用已记账的同额旧调用解释新差额", async () => {
+		const f = await setup(null);
+		f.time("2026-10-31T15:45:00Z");
+		await f.run("old");
+		f.events.get("s")!.push(charge("old", "2026-10-31T15:49:00Z", 100));
+		f.time("2026-10-31T15:50:00Z");
+		f.complete("s", 100, 0);
+		f.details.set("s", { ...f.details.get("s")!, stats: undefined });
+		expect((await f.service.member("member_a")).tokens.used).toBe(100);
+		f.time("2026-10-31T15:59:00Z");
+		await f.run("across");
+		f.time("2026-10-31T16:01:00Z");
+		f.complete("s", 200, 0);
+		expect((await f.service.member("member_a")).tokens.status).toBe("unavailable");
+		f.time("2026-11-01T16:01:00Z");
+		expect((await f.service.member("member_a")).day_state.tokens.used).toBe(0);
+		f.events.get("s")!.push(charge("late", "2026-10-31T16:00:05Z", 100));
+		await f.service.captureUsageBeforeDelete("s", f.details.get("s")!);
+		expect((await f.store.memberDayTotals("member_a", "2026-11-01")).tokens).toBe(100);
+		expect((await f.store.session("s"))?.expected_input).toBe(200);
+	});
+
+	it("没有旧累计基线时，输入输出总和相同仍须分别核平，不能用首次快照补零", async () => {
+		const f = await setup(null);
+		f.time("2026-10-31T15:59:00Z");
+		f.details.set("s", { ...f.details.get("s")!, usage: {} });
+		await f.run("across");
+		f.time("2026-10-31T16:01:00Z");
+		f.complete("s", 120, 80);
+		expect((await f.service.member("member_a")).tokens.status).toBe("unavailable");
+		f.events.get("s")!.push(charge("late", "2026-10-31T16:00:01Z", 120, 80));
+		f.complete("s", 130, 70);
+		await expect(f.service.captureUsageBeforeDelete("s", f.details.get("s")!)).rejects.toMatchObject({
+			code: "conflict",
+		});
+		f.complete("s", 120, 80);
+		await f.service.captureUsageBeforeDelete("s", f.details.get("s")!);
+		expect((await f.service.member("member_a")).tokens.used).toBe(200);
+		expect(await f.store.session("s")).toMatchObject({ expected_input: 120, expected_output: 80, gap_from: null });
+	});
+
 	it("累计值已增但历史事件暂缺时不能显示为零，恢复后迟到事件只补回原日", async () => {
 		const f = await setup(cutover);
 		const template = await listing(f.db);
