@@ -97,7 +97,8 @@ describe("SessionSearchDialog（React）", () => {
 		await mount({ items: [], query: "登录" });
 		expect(document.body.textContent).toContain("没有匹配的会话");
 		await mount({ items: [], query: "登录", loading: true });
-		expect(document.body.textContent).toContain("正在搜索…");
+		expect(document.querySelector('[data-testid="session-search-loading"]')).not.toBeNull();
+		expect(document.body.textContent).not.toContain("正在搜索…");
 	});
 
 	// 无结果时可由调用方接管空态（带插图的空态由业务侧提供），缺省仍落 strings.empty。
@@ -119,5 +120,26 @@ describe("SessionSearchDialog（React）", () => {
 			emptyContent: <div data-testid="custom-empty">自定义空态</div>,
 		});
 		expect(document.querySelector('[data-testid="custom-empty"]')).not.toBeNull();
+	});
+
+	// 检索中用覆层 loading 盖在列表上，不再出「正在搜索…」文案行；自定义空态占位照常展示。
+	it("有 emptyContent 时检索中展示 loading 覆层，空态占位保持", async () => {
+		await mount({
+			items: [],
+			query: "登录",
+			loading: true,
+			emptyContent: <div data-testid="custom-empty">自定义空态</div>,
+		});
+		expect(document.querySelector('[data-testid="custom-empty"]')).not.toBeNull();
+		expect(document.querySelector('[data-testid="session-search-loading"]')).not.toBeNull();
+		expect(document.body.textContent).not.toContain("正在搜索…");
+	});
+
+	// 检索中不清空列表：原来的行仍在，只是被覆层 loading 盖住。
+	it("检索中保留原列表并在其上覆盖 loading 遮罩", async () => {
+		await mount({ items: ITEMS, query: "登录", loading: true });
+		expect(document.querySelectorAll('[data-testid="session-search-item"]').length).toBe(ITEMS.length);
+		expect(document.querySelector('[data-testid="session-search-loading"]')).not.toBeNull();
+		expect(document.body.textContent).not.toContain("正在搜索…");
 	});
 });

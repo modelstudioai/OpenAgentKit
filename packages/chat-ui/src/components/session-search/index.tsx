@@ -2,6 +2,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import { useKitPortalContainer } from "../kit-portal/index.tsx";
+import { ProcessSpinner } from "../process/step/index.tsx";
 import { ErrorState } from "../states/index.ts";
 import sessionSearchStrings, { type SessionSearchStrings } from "./strings.ts";
 
@@ -75,6 +76,10 @@ export function SessionSearchDialog({
 	useEffect(() => {
 		if (activeId) document.getElementById(activeId)?.scrollIntoView({ block: "nearest" });
 	}, [activeId]);
+	// 检索中用覆层 loading 盖在列表上，不再渲染「正在搜索…」文案行，也不清空列表；
+	// 自定义空态接管后，空占位期间保持空态展示，结果回来再替换成列表。
+	const showEmptyState =
+		!error && !loadingMore && items.length === 0 && (emptyContent ? true : !loading && query.trim().length > 0);
 	const choose = (item: SessionSearchItem) => {
 		onSelect(item);
 		onOpenChange(false);
@@ -166,59 +171,69 @@ export function SessionSearchDialog({
 									<span className={HINT_CLASS}>{format(strings.count, { count: items.length })}</span>
 								</span>
 							</div>
-							<div
-								id={listId}
-								role="listbox"
-								aria-label={strings.listAria}
-								data-testid="session-search-list"
-								className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
-							>
-								{items.map((item, i) => (
-									<button
-										key={item.id}
-										type="button"
-										tabIndex={-1}
-										id={`${listId}-opt-${item.id}`}
-										role="option"
-										aria-selected={i === index}
-										data-testid="session-search-item"
-										onClick={() => choose(item)}
-										// 悬停即选中（command palette 约定）：高亮跟随指针，行退出焦点链（tabIndex -1）。
-										onMouseMove={() => setActive(i)}
-										className={`flex h-11 w-full cursor-pointer items-center gap-4 rounded-[var(--kit-radius-panel)] px-3 text-left ${
-											i === index ? "bg-[var(--kit-nav-active)] shadow-[inset_0_0_0_1px_var(--kit-border)]" : ""
-										}`}
+							<div className="relative flex min-h-0 flex-1 flex-col">
+								<div
+									id={listId}
+									role="listbox"
+									aria-label={strings.listAria}
+									data-testid="session-search-list"
+									className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+								>
+									{items.map((item, i) => (
+										<button
+											key={item.id}
+											type="button"
+											tabIndex={-1}
+											id={`${listId}-opt-${item.id}`}
+											role="option"
+											aria-selected={i === index}
+											data-testid="session-search-item"
+											onClick={() => choose(item)}
+											// 悬停即选中（command palette 约定）：高亮跟随指针，行退出焦点链（tabIndex -1）。
+											onMouseMove={() => setActive(i)}
+											className={`flex h-11 w-full cursor-pointer items-center gap-4 rounded-[var(--kit-radius-panel)] px-3 text-left ${
+												i === index ? "bg-[var(--kit-nav-active)] shadow-[inset_0_0_0_1px_var(--kit-border)]" : ""
+											}`}
+										>
+											<span className="min-w-0 flex-1 truncate text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)]">
+												{item.title}
+											</span>
+											{/* 工作目录列约占行宽一半（设计稿 656px 行内约 330px），超出截断。 */}
+											{item.meta ? <span className={`max-w-[50%] truncate ${HINT_CLASS}`}>{item.meta}</span> : null}
+											{item.date ? <span className={`shrink-0 tabular-nums ${HINT_CLASS}`}>{item.date}</span> : null}
+										</button>
+									))}
+									{error ? (
+										<div className="pt-2">
+											<ErrorState message={error} onRetry={onRetry} />
+										</div>
+									) : null}
+									{!error && loadingMore ? (
+										<p role="status" className={STATUS_CLASS}>
+											{strings.loadingMore}
+										</p>
+									) : null}
+									{showEmptyState ? (emptyContent ?? <p className={STATUS_CLASS}>{strings.empty}</p>) : null}
+									{hasMore && !error && !loading && !loadingMore && items.length > 0 ? (
+										<button
+											type="button"
+											data-testid="session-search-load-more"
+											onClick={() => onLoadMore?.()}
+											className="flex w-full cursor-pointer items-center justify-center rounded-[var(--kit-radius-sm)] px-2 py-2 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-wait disabled:opacity-50"
+										>
+											{strings.loadMore}
+										</button>
+									) : null}
+								</div>
+								{loading ? (
+									<div
+										role="status"
+										aria-label={strings.loading}
+										data-testid="session-search-loading"
+										className="absolute inset-0 z-10 grid place-items-center rounded-[var(--kit-radius-sm)] bg-[color-mix(in_srgb,var(--kit-surface)_70%,transparent)] backdrop-blur-[1px]"
 									>
-										<span className="min-w-0 flex-1 truncate text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)]">
-											{item.title}
-										</span>
-										{/* 工作目录列约占行宽一半（设计稿 656px 行内约 330px），超出截断。 */}
-										{item.meta ? <span className={`max-w-[50%] truncate ${HINT_CLASS}`}>{item.meta}</span> : null}
-										{item.date ? <span className={`shrink-0 tabular-nums ${HINT_CLASS}`}>{item.date}</span> : null}
-									</button>
-								))}
-								{error ? (
-									<div className="pt-2">
-										<ErrorState message={error} onRetry={onRetry} />
+										<ProcessSpinner className="size-5 text-[var(--kit-fg-muted)]" />
 									</div>
-								) : null}
-								{!error && (loading || loadingMore) ? (
-									<p role="status" className={STATUS_CLASS}>
-										{loadingMore ? strings.loadingMore : strings.loading}
-									</p>
-								) : null}
-								{!loading && !loadingMore && !error && items.length === 0 && (query.trim().length > 0 || emptyContent)
-									? (emptyContent ?? <p className={STATUS_CLASS}>{strings.empty}</p>)
-									: null}
-								{hasMore && !error && !loading && !loadingMore && items.length > 0 ? (
-									<button
-										type="button"
-										data-testid="session-search-load-more"
-										onClick={() => onLoadMore?.()}
-										className="flex w-full cursor-pointer items-center justify-center rounded-[var(--kit-radius-sm)] px-2 py-2 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-wait disabled:opacity-50"
-									>
-										{strings.loadMore}
-									</button>
 								) : null}
 							</div>
 						</div>
