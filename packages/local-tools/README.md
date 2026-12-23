@@ -1,6 +1,84 @@
 # OpenAgentKit 本机工具
 
-WebUI 通过本机 CLI 连接当前电脑。Electron 使用同一运行时，由桌面端选择目录即可。两种方式都由已登录的 Kit 页面处理 MA 会话，CLI 不需要百炼密钥。
+`@openagentkit/local-tools` 是运行在用户电脑上的 Node.js 工具包。它发现文件、终端、MCP 和 Skill 能力，按当前会话绑定用户勾选的工具，执行前检查权限与确认状态，并返回经过清理的结果。Electron 执行进程与本机 CLI 共用这套实现。
+
+## 模块边界
+
+```mermaid
+flowchart TD
+    MA[百炼 MA] <-->|Function 调用与回填| Server[Kit Server]
+    Server <-->|已核验待办与执行结果| Web[Kit 员工页与 SDK]
+    Web -->|Electron 受限 IPC| Desktop[Electron 执行进程]
+    Web -->|同机 HTTP| CLI[本机 CLI]
+    Desktop --> Runtime[createLocalTools]
+    CLI --> Runtime
+    Runtime --> Catalog[目录发现与展示摘要]
+    Runtime --> Binding[会话白名单与执行前检查]
+    Runtime --> Run[执行、取消、去重与输出清理]
+```
+
+| 代码 | 职责 |
+| --- | --- |
+| [`catalog.ts`](src/catalog.ts) | 汇总本机能力，生成面板可勾选的目录与发现诊断，管理 MCP 连接。 |
+| [`binding.ts`](src/binding.ts) | 把已选目录项转换成会话白名单、Function 声明和需确认的调用名。执行前检查会话、工具及确认状态。 |
+| [`index.ts`](src/index.ts)、[`ledger.ts`](src/ledger.ts) | 校验宿主请求，串行调度发现与执行，管理超时、取消和去重，返回经过清理的结果。 |
+
+Kit 发布 Agent 时注册 `kit_local_catalog` 和 `kit_local_call`。Kit Server 核验远端待办并按原 `call_id` 回填，SDK 处理聊天里的审批和宿主调用。浏览器通过宿主连接访问本机，`createLocalTools()` 在 Node 执行进程内调用。[会话授权及回填流程](../../docs/protocol.md#本机-function-调用)
+
+## 对外接口
+
+| 接入方式 | 入口 | 调用方 |
+| --- | --- | --- |
+| Node.js ESM | 从 `@openagentkit/local-tools` 导入 `createLocalTools`，可同时导入类型 `LocalToolsOptions` 和 `LocalTools` | Electron 的独立执行进程等可信本机代码 |
+| 命令行 | `kit-local-tools start --origin <WebUI Origin> --workspace <目录>`，其余参数见[使用 CLI](#使用-cli) | 普通浏览器场景下的本机用户 |
+| CLI 回环 HTTP | `POST /connect` 接收 `{ code }` 并返回 `{ token }`。随后用 `Authorization: Bearer <token>` 向 `POST /rpc` 发送宿主操作，成功时返回 `{ data }` | 已授权来源的同机 Kit WebUI |
+
+### Node.js 运行时
+
+`createLocalTools(options: LocalToolsOptions): Promise<LocalTools>` 创建一个运行时。`LocalTools` 提供 `request(input: unknown): Promise<unknown>` 和 `close(): Promise<void>`。`workspace` 必填，须为已存在的目录。可用 `mcpConfig` 传入 MCP 配置文件，用 `skillsDir` 添加 Skill 目录。`stateDir` 指定去重记录位置，默认 `~/.openagentkit/local-tools`。`serverOrigin` 用于区分不同服务来源的去重记录。
+
+`request()` 按 `op` 分派并校验入参。Electron 和 CLI 使用同一组运行时操作。
+
+| `op` | 参数 | 返回及状态变化 |
+| --- | --- | --- |
+| `list` | 无 | `{ workspace, tools, diagnostics, issues }`。`workspace` 是目录名，`tools` 用于面板展示和勾选。刷新发现会撤销旧绑定。 |
+| `bind` | `sessionId`、`ids`、`automatic` | 用 `list` 返回的目录项 ID 建立绑定，返回 `{ tools, confirm }`。`tools` 是本次获准的 Function 声明，`confirm` 是默认需要逐次确认的调用名。绑定失败时旧授权失效。 |
+| `execute` | `sessionId`、`approved`、`call` | `call` 包含 `name`、`arguments`、`request_event_id`、`call_id` 和可选的 `session_thread_id`。按已授权的调用名执行并返回 `{ output, is_error }`。 |
+| `cancel` | 无 | 取消当前操作，返回 `null`。 |
+| `disconnect` | 无 | 关闭当前运行时、撤销绑定并释放 MCP 连接，返回 `null`。Node 调用方也可直接 `await close()`。 |
+
+CLI 的 `/rpc` 另外接收 `ping` 用于探活。`bind.ids` 使用面板里的目录项 ID，`execute.call.name` 使用绑定后返回的 Function 名。比如面板的 `read` 绑定后得到 `kit_local_read`。`approved` 由宿主在核验当前调用和用户决定后传入。
+
+下面是一个完整的只读示例。先在 `./demo` 中准备 `README.md`。
+
+```js
+import { createLocalTools } from "@openagentkit/local-tools";
+
+const localTools = await createLocalTools({ workspace: "./demo" });
+try {
+  await localTools.request({ op: "list" });
+  const { tools } = await localTools.request({
+    op: "bind",
+    sessionId: "demo-session",
+    ids: ["read"],
+    automatic: false,
+  });
+  const result = await localTools.request({
+    op: "execute",
+    sessionId: "demo-session",
+    approved: false,
+    call: {
+      request_event_id: "demo-event",
+      call_id: "demo-read",
+      name: tools[0].name,
+      arguments: { path: "README.md" },
+    },
+  });
+  console.log(result.output);
+} finally {
+  await localTools.close();
+}
+```
 
 ## 使用 CLI
 
