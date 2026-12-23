@@ -125,3 +125,46 @@ export function clarificationResult(call: ClarificationCall, response: Clarifica
 	if (answersById.size) return;
 	return { status, answers: result, ...(note ? { note } : {}) };
 }
+
+const submittedResult = z.strictObject({
+	status: z.literal("submitted"),
+	answers: z
+		.array(
+			z.discriminatedUnion("status", [
+				answer.extend({ status: z.literal("answered") }),
+				z.strictObject({ questionId: id, status: z.literal("skipped") }),
+			]),
+		)
+		.max(6),
+	note: text.optional(),
+});
+
+function readJson(value: unknown): unknown {
+	if (typeof value !== "string") return value;
+	try {
+		return JSON.parse(value);
+	} catch {
+		return undefined;
+	}
+}
+
+/** 用原题目将已回填的选项 ID 还原成标签，供聊天正文展示。 */
+export function readClarificationReply(input: unknown, output: unknown) {
+	const result = submittedResult.safeParse(readJson(output)).data;
+	if (!result) return;
+
+	const request = ClarificationArgumentsSchema.safeParse(readJson(input)).data;
+	const answers = new Map(result.answers.map((item) => [item.questionId, item]));
+	const rows = [];
+	for (const question of request?.questions ?? []) {
+		const item = answers.get(question.id);
+		if (item?.status !== "answered" || !matchesQuestion(question, item)) continue;
+		const labels = question.options?.filter(({ id }) => item.optionIds?.includes(id)).map(({ label }) => label) ?? [];
+		rows.push({
+			id: question.id,
+			prompt: question.prompt,
+			values: item.text ? [item.text] : [...labels, ...(item.other ? [item.other] : [])],
+		});
+	}
+	if (rows.length || result.note) return { rows, note: result.note };
+}

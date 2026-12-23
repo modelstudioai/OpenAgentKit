@@ -6,6 +6,9 @@ export interface MessageStrings {
 	sendFailed: string;
 	generationFailed: string;
 	awaitingClarification: string;
+	clarificationAnswered: string;
+	clarificationNote: string;
+	clarificationChoiceSeparator: string;
 	interrupted: string;
 	unrecognizedPrefix: string;
 	serializeFallback: string;
@@ -23,6 +26,9 @@ const messageStrings: KitStringTable<MessageStrings> = {
 		sendFailed: "发送失败",
 		generationFailed: "生成失败",
 		awaitingClarification: "等待你的回答",
+		clarificationAnswered: "已回答",
+		clarificationNote: "补充说明",
+		clarificationChoiceSeparator: "、",
 		interrupted: "已中断",
 		unrecognizedPrefix: "未识别内容：",
 		serializeFallback: "内容无法序列化",
@@ -36,6 +42,9 @@ const messageStrings: KitStringTable<MessageStrings> = {
 		sendFailed: "Send failed",
 		generationFailed: "Generation failed",
 		awaitingClarification: "Waiting for your answers",
+		clarificationAnswered: "Answered",
+		clarificationNote: "Additional context",
+		clarificationChoiceSeparator: ", ",
 		interrupted: "Interrupted",
 		unrecognizedPrefix: "Unrecognized content: ",
 		serializeFallback: "Content could not be serialized",

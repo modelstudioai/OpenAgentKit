@@ -1,7 +1,12 @@
 import type { ChatMultiAgent } from "@openagentkit/sdk/chat";
 import type { ChatMessage, MessagePart } from "@openagentkit/sdk/messages";
-import { mcpInputMarkerRanges, parseSkillDirective } from "@openagentkit/sdk/protocol";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+	clarificationFunctionName,
+	mcpInputMarkerRanges,
+	parseSkillDirective,
+	readClarificationReply,
+} from "@openagentkit/sdk/protocol";
+import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Actions, type ActionsFeedbackValue } from "../actions/index.tsx";
 import { ArtifactCard } from "../artifact-card/index.tsx";
 import { FileCard } from "../file-card/index.tsx";
@@ -387,6 +392,42 @@ function AssistantActionBar({
 	);
 }
 
+function ClarificationReply({
+	part,
+	strings,
+}: {
+	part: Extract<ProcessPart, { type: "tool" }>;
+	strings: MessageStrings;
+}) {
+	if (part.status !== "done") return null;
+	const reply = readClarificationReply(part.input, part.output);
+	if (!reply) return null;
+	return (
+		<section
+			aria-label={strings.clarificationAnswered}
+			className="my-2 min-w-0 border-s-2 border-[var(--kit-border)] ps-3 text-[length:var(--kit-text-label)]"
+		>
+			<p className="font-medium text-[var(--kit-fg-muted)]">{strings.clarificationAnswered}</p>
+			<dl className="mt-1 space-y-1">
+				{reply.rows.map((row) => (
+					<div key={row.id}>
+						<dt className="text-[var(--kit-fg-muted)]">{row.prompt}</dt>
+						<dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+							{row.values.join(strings.clarificationChoiceSeparator)}
+						</dd>
+					</div>
+				))}
+				{reply.note && (
+					<div>
+						<dt className="text-[var(--kit-fg-muted)]">{strings.clarificationNote}</dt>
+						<dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{reply.note}</dd>
+					</div>
+				)}
+			</dl>
+		</section>
+	);
+}
+
 function MessageContent({
 	message,
 	onArtifactDownload,
@@ -422,13 +463,20 @@ function MessageContent({
 		<>
 			{groupProcessRuns(parts).map((item, index) =>
 				item.kind === "run" ? (
-					<ExecutionGroup
-						key={item.parts[0]?.id ?? `run:${index}`}
-						parts={item.parts}
-						createdAt={message.createdAt}
-						messageStreaming={streaming}
-						ended={item.ended}
-					/>
+					<Fragment key={item.parts[0]?.id ?? `run:${index}`}>
+						<ExecutionGroup
+							parts={item.parts}
+							createdAt={message.createdAt}
+							messageStreaming={streaming}
+							ended={item.ended}
+						/>
+						{message.role === "assistant" &&
+							item.parts.map((part) =>
+								part.type === "tool" && part.name === clarificationFunctionName ? (
+									<ClarificationReply key={part.id ?? part.toolId} part={part} strings={strings} />
+								) : null,
+							)}
+					</Fragment>
 				) : (
 					// 分片新增挂载时一次性淡入；分片 id 稳定，快照替换复用同一 DOM，不会重放动画。
 					<div key={item.part.id ?? `${message.id}:${index}`} className="animate-[var(--kit-animate-overlay-in)]">
@@ -449,7 +497,9 @@ function MessageContent({
 			{message.role === "assistant" && streaming ? (
 				<ProcessingIndicator
 					label={
-						parts.some((part) => part.type === "tool" && part.name === "kit_ask_user" && part.status === "running")
+						parts.some(
+							(part) => part.type === "tool" && part.name === clarificationFunctionName && part.status === "running",
+						)
 							? strings.awaitingClarification
 							: undefined
 					}

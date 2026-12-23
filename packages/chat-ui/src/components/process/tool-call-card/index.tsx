@@ -56,17 +56,28 @@ export function ToolCallCard({
 }) {
 	const strings = resolveStrings(toolCallCardStrings, useKitLocale(), stringsOverride);
 	const clarification = part.name === "kit_ask_user";
-	const { verb, badge } = clarification
-		? { verb: strings.clarification, badge: undefined }
-		: toolSummary({ name: part.name, input: part.input });
+	const state = part.status === "running" ? "running" : part.status === "error" ? "failed" : "done";
+	const ariaLabel = format(strings.aria, { name: part.name });
+	if (clarification) {
+		return (
+			<ProcessStep
+				ariaLabel={ariaLabel}
+				verb={strings.clarification}
+				status={part.status === "running" ? strings.waitingForAnswer : strings.status[part.status]}
+				state={state}
+				className={className}
+			/>
+		);
+	}
+	const { verb, badge } = toolSummary({ name: part.name, input: part.input });
 	const inputText = part.input !== undefined ? displayValue(part.input, strings.serializeFallback) : "";
 	return (
 		<ProcessStep
-			ariaLabel={format(strings.aria, { name: part.name })}
+			ariaLabel={ariaLabel}
 			verb={verb}
 			preview={badge}
-			status={clarification && part.status === "running" ? strings.waitingForAnswer : strings.status[part.status]}
-			state={part.status === "running" ? "running" : part.status === "error" ? "failed" : "done"}
+			status={strings.status[part.status]}
+			state={state}
 			className={className}
 			contentMaxHeight={contentMaxHeight}
 		>

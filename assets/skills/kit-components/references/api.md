@@ -1488,7 +1488,7 @@ export function Message({ message, variant, onArtifactDownload, onArtifactOpen, 
 | `onFeedbackChange` | 否 | `((value: ActionsFeedbackValue) => void) \| undefined` |
 | `strings` | 否 | `Partial<MessageStrings> \| undefined` |
 
-<!-- source-sha256: 2cde62840a2642352858ddb9c36e8a8c5ea5b7e103e040f6b258687f6c186a42; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
+<!-- source-sha256: 2aef88a070db933113541016095f4d83fb25b8b0581919bf6f7b364fb4ce44a3; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
 
 ## MessageList
 
@@ -1666,7 +1666,7 @@ export function ToolCallCard({ part, className, contentMaxHeight, strings: strin
 | `contentMaxHeight` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ToolCallCardStrings> \| undefined` |
 
-<!-- source-sha256: 3c06cbd79194920449c04b3a0b9e48a686bba8f718c282e325d974ec2f860230; doc-sha256: f32b30a2cf0add6cd26f3ea0ad125937beac9126063c0991b1cd89404a3b06fa -->
+<!-- source-sha256: d4d823bf87173ac11c1e0d3b5d812dd1e7f248709e7260a614103b41b0604653; doc-sha256: f32b30a2cf0add6cd26f3ea0ad125937beac9126063c0991b1cd89404a3b06fa -->
 
 ## Prompts
 
@@ -4566,6 +4566,9 @@ import type { MessageStrings } from "@openagentpack/kit-chat-ui";
 | `sendFailed` | 是 | `string` |
 | `generationFailed` | 是 | `string` |
 | `awaitingClarification` | 是 | `string` |
+| `clarificationAnswered` | 是 | `string` |
+| `clarificationNote` | 是 | `string` |
+| `clarificationChoiceSeparator` | 是 | `string` |
 | `interrupted` | 是 | `string` |
 | `unrecognizedPrefix` | 是 | `string` |
 | `serializeFallback` | 是 | `string` |
