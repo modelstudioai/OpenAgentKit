@@ -1025,7 +1025,7 @@ export function createLocalToolsController(client: Client, host: Host): { getSna
 ```
 
 
-<!-- source-sha256: fc54b560dc8ef7898b72656d6302a8f136972330120755aa1c050e3d0482c1c9; doc-sha256: a56c736db752af9c791432810c90a99ef12c67caf9aa19104e622b11bb2fd760 -->
+<!-- source-sha256: f52681bf4aea5ac07e0eecece746b2de79354d55c66f7afe9c37383fddc00194; doc-sha256: a56c736db752af9c791432810c90a99ef12c67caf9aa19104e622b11bb2fd760 -->
 
 ## LocalToolsState
 
@@ -1058,7 +1058,7 @@ import type { LocalToolsState } from "@openagentkit/sdk/sessions";
 | `diagnostics` | 是 | `string[]` |
 | `issues` | 否 | `{ code: "mcpConfig" \| "mcpUnavailable" \| "skillDirectory" \| "skillUnreadable"; name?: string \| undefined; }[] \| undefined` |
 
-<!-- source-sha256: fc54b560dc8ef7898b72656d6302a8f136972330120755aa1c050e3d0482c1c9; doc-sha256: a56c736db752af9c791432810c90a99ef12c67caf9aa19104e622b11bb2fd760 -->
+<!-- source-sha256: f52681bf4aea5ac07e0eecece746b2de79354d55c66f7afe9c37383fddc00194; doc-sha256: a56c736db752af9c791432810c90a99ef12c67caf9aa19104e622b11bb2fd760 -->
 
 ## LocalToolCall
 

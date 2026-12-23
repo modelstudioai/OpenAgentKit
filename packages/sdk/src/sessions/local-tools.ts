@@ -147,6 +147,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 	let stopped = false;
 	let waitingForAction = false;
 	let waitingChecks = 0;
+	let approvalEpoch = 0;
 	let retryResult: { call: LocalToolCall; result: LocalToolOutput } | undefined;
 	const sent = new Set<string>();
 
@@ -351,10 +352,15 @@ export function createLocalToolsController(client: Client, host: Host) {
 		if (state().running && !retryResult) disconnect();
 		set({ ...failure(reason), pending: undefined, automatic: false });
 	}
+	function checkSession(retry: boolean) {
+		if (stopped || reading || state().busy || (state().error && !retry)) return;
+		return sessionId;
+	}
 	async function check(decision?: boolean, retry = false) {
-		const id = sessionId;
-		if (!id || stopped || reading || state().busy || (state().error && !retry)) return;
+		const id = checkSession(retry);
+		if (!id) return;
 		const { signal } = generation;
+		const epoch = approvalEpoch;
 		reading = true;
 		const sentBefore = sent.size;
 		clearTimeout(timer);
@@ -362,6 +368,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 		try {
 			const remote = await client.localTools(id, signal);
 			signal.throwIfAborted();
+			if (epoch !== approvalEpoch) return;
 			await processNext(id, remote, signal, decision, retry);
 		} catch (error) {
 			if (!signal.aborted) failedCheck(error);
@@ -378,7 +385,12 @@ export function createLocalToolsController(client: Client, host: Host) {
 	}
 	function refresh(requiresAction?: boolean) {
 		if (requiresAction === false) {
+			approvalEpoch++;
 			finishWaiting();
+			if (state().pending) {
+				set({ pending: undefined });
+				return;
+			}
 			if (!active) return;
 		} else if (requiresAction && !stopped) {
 			waitingForAction = true;

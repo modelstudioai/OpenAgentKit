@@ -234,6 +234,47 @@ describe("会话本机授权", () => {
 		expect(controller.getSnapshot().awaitingConnection).toBe(false);
 		controller.dispose();
 	});
+	it("其他页面结束本轮时移除审批卡，下一轮仍可收到新的独立审批", async () => {
+		const { controller, start, remote, client, run } = fixture();
+		remote.pending = [request()];
+		await start();
+		controller.refresh(true);
+		expect(controller.getSnapshot().pending).toEqual(call);
+
+		// SSE 先到时，待办接口仍可能短暂返回旧快照。
+		controller.refresh(false);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(controller.getSnapshot().pending).toBeUndefined();
+		await controller.decide(true);
+		await controller.beforeSend("one");
+		const next = { ...call, request_event_id: "event-two", call_id: "call-two" };
+		remote.pending = [request(next)];
+		controller.refresh(true);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(controller.getSnapshot().pending).toEqual(next);
+		expect(run).not.toHaveBeenCalled();
+		expect(client.submitLocalToolOutput).not.toHaveBeenCalled();
+		controller.dispose();
+	});
+	it("结束本轮期间迟到的审批查询不能恢复旧卡", async () => {
+		const { controller, start, remote, client, run } = fixture();
+		await start();
+		let reply: (value: LocalToolState) => void = () => {};
+		client.localTools.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					reply = resolve;
+				}),
+		);
+		controller.refresh(true);
+		controller.refresh(false);
+		reply({ mode: "preset", pending: [request()] });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(controller.getSnapshot().pending).toBeUndefined();
+		remote.pending = [];
+		expect(run).not.toHaveBeenCalled();
+		controller.dispose();
+	});
 	it("停止失败时保留经核对的审批卡，重复点击仅中断一次，用户仍可拒绝", async () => {
 		const { controller, start, remote, client, run } = fixture();
 		remote.pending = [request()];

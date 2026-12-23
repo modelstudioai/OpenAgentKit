@@ -248,6 +248,36 @@ test("本地工具审批：预置入口未连接时停止，下一轮可以直�
 	await expect(waiting).toHaveCount(0);
 });
 
+test("本地工具审批：会话在另一端被停止后移除旧卡，下一轮重新确认", async ({ page, request }, info) => {
+	const slug = `stale-approval-${Date.now().toString(36)}-${info.project.name}`;
+	await seedPresetAgent(request, slug);
+	await page.goto(`/chat/${slug}`);
+	const cli = await startCli(page, info);
+	const card = page.getByTestId("local-tools-approval");
+	try {
+		await cli.connect();
+		await page.locator('input[data-tool-id="write"]').check();
+		await page.getByTestId("local-tools-enable").click();
+		await sendMessage(page, 'kit_local_write {"path":"old.txt","content":"old"}');
+		await expect(card).toContainText("old.txt");
+		const sessionId = new URL(page.url()).pathname.split("/").at(-1);
+		expect(sessionId).toMatch(/^sess_mock_/);
+		// 使用同一成员身份从独立请求中断会话，当前页面只通过 SSE 看到状态变化。
+		expect((await request.post(`/api/kit/sessions/${sessionId}/interrupt`)).ok()).toBe(true);
+		await expect(card).toHaveCount(0);
+		expect(existsSync(join(cli.workspace, "old.txt"))).toBe(false);
+
+		await sendMessage(page, 'kit_local_write {"path":"new.txt","content":"new"}');
+		await expect(card).toContainText("new.txt");
+		expect(existsSync(join(cli.workspace, "new.txt"))).toBe(false);
+		await page.getByTestId("local-tools-allow").click();
+		await expect.poll(() => readFile(join(cli.workspace, "new.txt"), "utf8").catch(() => "")).toBe("new");
+		expect(existsSync(join(cli.workspace, "old.txt"))).toBe(false);
+	} finally {
+		await cli.close();
+	}
+});
+
 test("本地工具审批：停止请求失败后仍可拒绝，核验失败时同步撤销全自动", async ({ page, request }, info) => {
 	const slug = `recover-${Date.now().toString(36)}-${info.project.name}`;
 	await seedPresetAgent(request, slug);

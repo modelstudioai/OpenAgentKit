@@ -44,10 +44,10 @@ export function useLocalChat(
 		if (!allowed) workspace.disconnect();
 	}, [workspace, allowed, chat.send, sessionId]);
 	useEffect(() => {
-		if (chat.phase === "requires_action" || chat.phase === "running" || (!state.enabled && chat.phase !== "stopping")) {
+		if (chat.phase !== "stopping") {
 			workspace.controller.refresh(chat.phase === "requires_action");
 		}
-	}, [workspace, state.enabled, chat.phase]);
+	}, [workspace, chat.phase]);
 	return {
 		state,
 		async send(text: string, options: NonNullable<Parameters<UseChatResult["send"]>[1]> & { sessionId: string }) {
