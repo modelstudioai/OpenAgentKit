@@ -372,15 +372,11 @@ function CreditsUsageView({ navigate }: { navigate: NavigateFn }) {
 /** 本地成员使用 Token/执行时长限额；仅服务端明确返回 null 时显示兼容 Credits 页面。 */
 export function UsageView({ navigate }: { navigate: NavigateFn }) {
 	const { t } = useTranslation("usage");
-	const limits = useUsageLimits();
+	// 近 53 周的热力图与限额卡共享同一次采集、同一份快照。
+	const limits = useUsageLimits({ days: 371 });
 	if (limits.data) {
 		return (
-			<MemberUsageView
-				view={limits.data}
-				loading={limits.loading}
-				error={limits.error}
-				onReload={() => void limits.reload()}
-			/>
+			<MemberUsageView view={limits.data} loading={limits.loading} error={limits.error} onReload={limits.reload} />
 		);
 	}
 	if (limits.error || limits.data === undefined)

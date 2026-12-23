@@ -16,14 +16,17 @@ afterEach(() => {
 const json = { "content-type": "application/json", "x-kit-protocol-version": PROTOCOL_VERSION };
 const admin = { ...json, authorization: "Bearer limits-admin" };
 
-async function setup() {
+async function setup(cutover?: string) {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-usage-limit-routes-"));
 	cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
 	const db = await openDatabase(dataDir);
 	cleanup.push(() => db.close());
+	// 登录请求会初始化应用并缓存切换点，需要在启动前准备已切换的数据库。
+	if (cutover) db.prepare("INSERT INTO kit_usage_calendar (id,cutover_at) VALUES ('event_v1',?)").run(cutover);
 	const services = createKitServices(
 		testConfig({
 			KIT_GATEWAY: "mock",
+			KIT_MONGODB_URL: "off",
 			KIT_DATA_DIR: dataDir,
 			FIXTURE_MACHINE: "limits-admin",
 		}),
@@ -97,15 +100,13 @@ it("月度限额设置、成员覆盖与恢复默认可回读；成员只可读�
 	expect(await reset.json()).toMatchObject({ data: { limits, override: null } });
 });
 
-it("HTTP发送使用Token/时长限额；超限不请求Provider，提额后可用，旧Credits不再限制本地成员", async () => {
-	const { app, services, member, memberHeaders, db } = await setup();
+async function createUsageSession({ app, services, member, memberHeaders }: Awaited<ReturnType<typeof setup>>) {
 	await services.catalog.upsert({
 		slug: "limits-agent",
 		display_name: "额度测试",
 		remote_agent_id: "agent_mock_assistant",
 	});
 	await services.catalog.setStatus("limits-agent", "listed");
-	await services.quota.putPolicy(0, "test-admin");
 	const created = await app.request("/api/kit/sessions", {
 		method: "POST",
 		headers: memberHeaders,
@@ -116,12 +117,6 @@ it("HTTP发送使用Token/时长限额；超限不请求Provider，提额后可�
 	const sessionId = createdSession.session_id;
 	const path = `/api/kit/sessions/${sessionId}/messages`;
 	const limitPath = `/api/admin/members/${member.member_id}/usage-limit`;
-	const setLimit = (monthly_tokens: number | null, monthly_active_seconds: number | null) =>
-		app.request(limitPath, {
-			method: "PUT",
-			headers: admin,
-			body: JSON.stringify({ monthly_tokens, monthly_active_seconds }),
-		});
 	const send = (id: string) =>
 		app.request(path, {
 			method: "POST",
@@ -129,6 +124,34 @@ it("HTTP发送使用Token/时长限额；超限不请求Provider，提额后可�
 			body: JSON.stringify({ text: "用量测试", client_message_id: id }),
 		});
 	const provider = vi.spyOn(services.gateway, "sendMessage");
+	return { sessionId, send, provider, limitPath };
+}
+
+it("重新检查额度仅允许本人的体验会话，普通用量查询不附带模板判断", async () => {
+	const fixture = await setup();
+	const { app, memberHeaders, services } = fixture;
+	const { sessionId } = await createUsageSession(fixture);
+	const read = (id?: string) =>
+		app.request(id ? `/api/kit/usage-limits?session_id=${encodeURIComponent(id)}` : "/api/kit/usage-limits", {
+			headers: memberHeaders,
+		});
+	expect(await (await read(sessionId)).json()).toMatchObject({ data: { template_available: true } });
+	expect(await (await read()).json()).not.toHaveProperty("data.template_available");
+	await services.sessionIndex.create({ sessionId: "other-owner", subjectId: "other", agentSlug: "limits-agent" });
+	for (const other of ["other-owner", "not-present"]) expect((await read(other)).status).toBe(404);
+});
+
+it("HTTP发送使用Token/时长限额；超限不请求Provider，提额后可用，旧Credits不再限制本地成员", async () => {
+	const fixture = await setup();
+	const { app, services, memberHeaders, db } = fixture;
+	await services.quota.putPolicy(0, "test-admin");
+	const { sessionId, send, provider, limitPath } = await createUsageSession(fixture);
+	const setLimit = (monthly_tokens: number | null, monthly_active_seconds: number | null) =>
+		app.request(limitPath, {
+			method: "PUT",
+			headers: admin,
+			body: JSON.stringify({ monthly_tokens, monthly_active_seconds }),
+		});
 	await setLimit(0, null);
 	const blocked = await send("blocked");
 	expect(blocked.status).toBe(403);
@@ -162,6 +185,57 @@ it("HTTP发送使用Token/时长限额；超限不请求Provider，提额后可�
 	expect(await (await app.request("/api/kit/quota", { headers: memberHeaders })).json()).toMatchObject({
 		data: { unlimited: true, limit: -1, used: 2 },
 	});
+});
+
+it.each([true, false])("北京零点后模型用量只记一次，日限额拦截下一轮，实时模型结束事件送达=%s", async (live) => {
+	vi.useFakeTimers({ toFake: ["Date"] });
+	try {
+		vi.setSystemTime(new Date("2026-12-15T16:30:00.000Z"));
+		const fixture = await setup("2026-12-14T16:00:00.000Z");
+		const { app, db, services, memberHeaders } = fixture;
+		if (!live) {
+			// 模拟断流丢失单个模型事件，历史接口与主状态仍正常。
+			const stream = services.gateway.streamEvents.bind(services.gateway);
+			services.gateway.streamEvents = async function* (...args) {
+				for await (const event of stream(...args)) if (event.type !== "model_request_end") yield event;
+			};
+		}
+		const { sessionId, send, provider, limitPath } = await createUsageSession(fixture);
+		expect((await send("first")).status).toBe(202);
+		vi.setSystemTime(new Date("2026-12-15T16:30:01.000Z"));
+		await vi.waitFor(async () => expect((await services.gateway.getSession(sessionId))?.status).toBe("idle"));
+		// 在用户打开用量页前，实时事件或主会话终态补采已经完成计量。
+		const charges = db.prepare("SELECT day,input_tokens,output_tokens FROM kit_usage_charges WHERE session_id=?");
+		const expected = [{ day: "2026-12-16", input_tokens: 120, output_tokens: 80 }];
+		await vi.waitFor(() => expect(charges.all(sessionId)).toEqual(expected));
+		for (const days of [1, 371]) {
+			const usage = await app.request(`/api/kit/usage-limits?days=${days}`, { headers: memberHeaders });
+			expect(usage.status).toBe(200);
+			expect(await usage.json()).toMatchObject({
+				data: {
+					accounting_version: "event_v1",
+					time_zone: "Asia/Shanghai",
+					tokens: { used: 200 },
+					day_state: { day: "2026-12-16", reset_at: "2026-12-16T16:00:00.000Z", tokens: { used: 200 } },
+				},
+			});
+		}
+		const updated = await app.request(limitPath, {
+			method: "PUT",
+			headers: admin,
+			body: JSON.stringify({ monthly_tokens: null, monthly_active_seconds: null, daily_tokens: 200 }),
+		});
+		expect(updated.status).toBe(200);
+		const blocked = await send("second");
+		expect(blocked.status).toBe(403);
+		expect(await blocked.json()).toMatchObject({
+			error: { code: "quota_exceeded", details: { metric: "tokens", period: "day", day: "2026-12-16", used: 200 } },
+		});
+		expect(charges.all(sessionId)).toEqual(expected);
+		expect(provider).toHaveBeenCalledTimes(1);
+	} finally {
+		vi.useRealTimers();
+	}
 });
 
 it("每日用量窗口参数：days 决定逐日序列长度与起点，非法值 400，两个 kit 读接口同口径", async () => {

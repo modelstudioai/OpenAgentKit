@@ -20,7 +20,7 @@ const body = { required: true, content: { "application/json": { schema: UsageLim
 
 const policyResponse = {
 	200: {
-		description: "默认成员月度限额",
+		description: "默认成员日度与月度限额",
 		content: { "application/json": { schema: z.object({ data: UsageLimitPolicySchema }) } },
 	},
 	...usageLimitErrors,
@@ -28,7 +28,7 @@ const policyResponse = {
 
 const memberResponse = {
 	200: {
-		description: "成员生效月度限额与增量计量状态",
+		description: "成员生效日月限额与计量状态。旧账按 UTC 保留，切换后按北京时间统计。",
 		content: { "application/json": { schema: z.object({ data: MemberUsageLimitViewSchema }) } },
 	},
 	...usageLimitErrors,
@@ -44,7 +44,7 @@ const templateParams = z.object({ templateId: z.string().min(1).max(128) });
 
 const templateResponse = {
 	200: {
-		description: "模版生效月度限额与条目累计状态（未设置覆盖时不限量）",
+		description: "模版生效日月限额与条目计量状态。未设置覆盖时不限量，旧账按 UTC 保留，切换后按北京时间统计。",
 		content: { "application/json": { schema: z.object({ data: TemplateUsageLimitViewSchema }) } },
 	},
 	...usageLimitErrors,

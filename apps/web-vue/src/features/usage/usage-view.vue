@@ -10,13 +10,12 @@ const props = defineProps<{ client: KitClient }>();
 const emit = defineEmits<{ openAgent: [slug: string] }>();
 const { t } = useTranslation("usage");
 
-const limits = useUsageLimits({ client: props.client });
+const limits = useUsageLimits({ client: props.client, days: 371 });
 </script>
 
 <template>
 	<MemberUsageView
 		v-if="limits.data.value"
-		:client="props.client"
 		:view="limits.data.value"
 		:loading="limits.loading.value"
 		:error="limits.error.value"

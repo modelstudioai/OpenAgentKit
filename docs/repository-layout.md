@@ -72,7 +72,7 @@ packages/<name>/
   `src/entity/tables/` 存放手写的 TypeORM 装饰器实体，每张业务表一个类。`src/entity/` 从装饰器派生当前结构，并将实体映射到所选数据库。
   数据库适配和空库建表放在 `src/store/`，`metadata/` 提供方言映射和物理结构校验，`migrations/` 维护旧库升级和版本生成工具，`src/gateway/bailian/` 和 `src/gateway/mock/` 分别实现真实与离线 Provider，共用的协议转换放在 `src/gateway/shared/`。
   Nest 应用、Controller 注册和依赖装配放在 `src/module/`。
-  注入令牌、签名、UTC 日期和事件缓存等内部技术组件放在 `src/utils/`。
+  注入令牌、签名、UTC 日期、限额计量日历和事件缓存等内部技术组件放在 `src/utils/`。
 - Chat UI 的独立组件放 `packages/chat-ui/src/components/<component>/`，执行过程组件放
   `components/process/<component>/`；每个目录包含 `index.tsx`（纯逻辑或聚合入口用 `index.ts`）、
   中文 `README.md` 和已有单测。复合组件的静态子组件与私有辅助逻辑随主组件维护；
@@ -312,11 +312,15 @@ Provider HTTP 合同测试放 server/tests，跨 Service 的归属、分页、�
 成员管理客户端与无框架用量 Controller 位于 `apps/console/src/lib/admin/`；
 console `src/lib/admin/use-member-usage.ts` 只订阅 Controller 并管理生命周期。
 
-月度限额 DTO 在 `packages/sdk/src/protocol/usage-limits.ts`。Server 的
+日度与月度限额 DTO 在 `packages/sdk/src/protocol/usage-limits.ts`。Server 的
 `controller/admin/admin-usage-limits.ts` 提供管理接口，`controller/staff/usage-limits.ts` 提供员工查询。
-`service/shared/usage/usage-limits.ts` 负责发送检查，`service/shared/usage/usage-accounting.ts` 负责数值增量持久化。
+`utils/usage-calendar.ts` 负责计量日历。`service/shared/usage/` 内由 `usage-limits.ts` 负责配置与准入，
+`usage-rollout.ts` 管理切换，`usage-collection.ts` 协调实时采集与恢复，`usage-event-window.ts` 经 Gateway
+分页读取历史。`usage-events.ts` 校验模型事件，`usage-duration-events.ts` 校验运行段并按北京时间分日，
+`usage-duration.ts` 管理时长补采、暂记和更正。`usage-meter.ts` 负责 Token 去重核对与事务编排，
+`usage-accounting.ts` 管理账本及请求幂等，`usage-report.ts` 生成成员与模版限额状态和逐日数据。
 管理端入口位于 `apps/console/src/features/usage/`，体验端额度与恢复提示位于
-`apps/web/src/features/usage/`；双方经 SDK client / React adapters 访问同一合同。
+`apps/web/src/features/usage/` 和 `apps/web-vue/src/features/usage/`，经 SDK 对应的 hooks 访问同一合同。
 
 成员认证在 server 的 `controller/staff/member-auth.ts` 和 `service/shared/member-auth.ts`。登录会话由 Service 读写；`utils/passwords.ts` 负责密码派生与验证，
 `http/auth-stream.ts` 负责已建立 SSE 的撤销 / 到期。文件归属在

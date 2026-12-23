@@ -1,4 +1,5 @@
 import {
+	eventDataOf,
 	isSessionRemovedStatus,
 	KitError,
 	reconcileSnapshotHistory,
@@ -185,6 +186,8 @@ export interface SessionStreamsOptions {
 	onLiveSettled?: (sessionId: string, status: "idle" | "failed") => void;
 	/** 仅实时帧把主会话标成删除或终止。打开时 getSession 已经是删除态不调用。 */
 	onSessionRemoved?: (sessionId: string) => void;
+	/** 模型结束和会话运行段实时入账，主会话结束或执行中断流时异步核对。 */
+	onUsage?: (sessionId: string, event?: SessionEvent) => void;
 }
 
 /** 一个 Session 一条持久上游连接；消费者退出时释放，断流不伪造业务完成。 */
@@ -291,6 +294,19 @@ export class SessionStreams {
 	}
 
 	private async consumeSource(pump: SessionPump) {
+		// 每条上游连接只监听一次去重后的实时变更，历史水合与客户端续传不会触发补采。
+		const unsubscribe = pump.journal.subscribe((change) => {
+			if (!change) return;
+			const { event } = change;
+			if (event.type === "model_request_end") this.options.onUsage?.(pump.sessionId, event);
+			else if (event.type === "session_status") {
+				// 等待审批时运行段也会结算，但此时整轮请求仍未结束。
+				const status = sessionStatusOf(event);
+				if ((status === "idle" || status === "terminated") && eventDataOf(event)?.turn_usage !== undefined)
+					this.options.onUsage?.(pump.sessionId, event);
+				if (this.runtime.eventEnded(event)) this.options.onUsage?.(pump.sessionId);
+			}
+		});
 		try {
 			for await (const event of this.gateway.streamEvents(pump.sessionId, {
 				signal: pump.controller.signal,
@@ -310,7 +326,11 @@ export class SessionStreams {
 			if (!pump.controller.signal.aborted)
 				throw new KitError("provider_error", "上游事件流意外结束", { retryable: true });
 		} catch (error) {
-			if (!pump.controller.signal.aborted) this.fail(pump, error);
+			if (pump.controller.signal.aborted) return;
+			if (pump.lastStatus === "running" || this.turns.has(pump.sessionId)) this.options.onUsage?.(pump.sessionId);
+			this.fail(pump, error);
+		} finally {
+			unsubscribe();
 		}
 	}
 

@@ -42,6 +42,62 @@ async function untilReady(iterator: AsyncGenerator<SseFrame>) {
 }
 
 describe("持久 Session 订阅", () => {
+	it("实时转交模型结束和主会话运行段，审批前只结算运行段，水合、重复帧及线程状态不触发", async () => {
+		const gateway = createMockGateway();
+		const { session_id: id } = await gateway.createSession({ agentId: "a" });
+		const usage: SessionEvent = { event_id: "usage", type: "model_request_end", created_at: "2026-10-28T12:00:00Z" };
+		const idle: SessionEvent = { event_id: "idle", type: "session_status", metadata: { status: "idle" } };
+		const segment = (id: string, start: number, reason: string): SessionEvent => ({
+			event_id: id,
+			type: "session_status",
+			content: [
+				{
+					type: "data",
+					data: {
+						session_status: "idle",
+						stop_reason: { type: reason },
+						turn_usage: { runtime_start_ms: start, runtime_end_ms: start + 400, runtime_ms: 400 },
+					},
+				},
+			],
+		});
+		const pause = segment("approval", 1000, "requires_action");
+		const end = segment("end", 3000, "end_turn");
+		gateway.listEvents = async () => ({ events: [usage, end], next_page_token: null });
+		const emit = latch();
+		gateway.streamEvents = async function* (_id, options) {
+			options?.onReady?.();
+			await emit.promise;
+			yield usage;
+			yield usage;
+			yield { ...end, type: "thread_status", event_id: "thread" };
+			yield { ...idle, event_id: "pause", metadata: { status: "idle", stop_reason: { type: "requires_action" } } };
+			yield pause;
+			yield pause;
+			yield end;
+			yield idle;
+			await new Promise<void>((resolve) => options?.signal?.addEventListener("abort", () => resolve(), { once: true }));
+		};
+		const onUsage = vi.fn();
+		const streams = createStreams(gateway, createEventBufferRegistry(), 1000, { onUsage });
+		const iterator = streams.frames(id, {});
+		try {
+			await untilReady(iterator);
+			await streams.use(id, async () => undefined);
+			expect(onUsage).not.toHaveBeenCalled();
+			emit.release();
+			for (;;) {
+				const frame = (await iterator.next()).value;
+				if (frame?.type !== "event") throw new Error("主会话终态未送达");
+				if (frame.data.event_id === "idle") break;
+			}
+			expect(onUsage.mock.calls).toEqual([[id, usage], [id, pause], [id, end], [id], [id]]);
+		} finally {
+			emit.release();
+			await iterator.return(undefined);
+		}
+	});
+
 	it("连接就绪边界收到的实时事件在 ready 后交付", async () => {
 		const gateway = createMockGateway();
 		const session = await gateway.createSession({ agentId: "a" });
@@ -265,6 +321,21 @@ describe("持久 Session 订阅", () => {
 		await vi.waitFor(() => expect(onStatus).toHaveBeenLastCalledWith(session.session_id, "idle", true));
 		expect(streams.isTracking(session.session_id)).toBe(false);
 		expect(buffers.size()).toBe(0);
+	});
+
+	it("执行中断流时触发一次核对，保留原断流错误", async () => {
+		const gateway = createMockGateway();
+		const session = await gateway.createSession({ agentId: "a" });
+		gateway.streamEvents = async function* (_id, options) {
+			options?.onReady?.();
+			yield { type: "session_status", event_id: "running", metadata: { status: "running" } };
+		};
+		const onUsage = vi.fn();
+		const streams = createStreams(gateway, createEventBufferRegistry(), 10, { onUsage });
+		const frames: SseFrame[] = [];
+		for await (const frame of streams.frames(session.session_id, {})) frames.push(frame);
+		expect(onUsage.mock.calls).toEqual([[session.session_id]]);
+		expect(frames.at(-1)?.type).toBe("error");
 	});
 
 	it("意外 EOF 是 error，不能伪造 done；初始化失败不执行 POST", async () => {

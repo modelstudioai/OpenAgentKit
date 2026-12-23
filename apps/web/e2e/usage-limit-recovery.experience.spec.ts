@@ -120,6 +120,60 @@ test("每日 Token：不限量、零上限和用量待确认分别展示", async
 	await expectMetric(daily, "今日已用", "待获取");
 	await expectMetric(daily, "剩余额度", "待确认");
 	await expect(daily.getByRole("progressbar")).toHaveCount(0);
+	await expect(page.getByTestId("usage-activity").locator('[data-day="2026-10-26"]')).toHaveAttribute(
+		"title",
+		"用量待确认",
+	);
+});
+
+test("切换月保留历史日界，跨零点不请求用量，手动刷新和恢复前台时同步更新卡片与热力图", async ({ page }) => {
+	await page.clock.install({ time: new Date("2026-10-26T15:59:00Z") });
+	const view = limitView();
+	view.accounting_version = "event_v1";
+	view.time_zone = "Asia/Shanghai";
+	view.cutover_at = "2026-10-24T16:00:00Z";
+	view.reset_at = "2026-10-31T16:00:00Z";
+	view.day_state.reset_at = "2026-10-26T16:00:00Z";
+	view.daily.at(-3)!.tokens_status = "legacy";
+	view.daily.at(-2)!.tokens_status = "incomplete";
+	view.daily.at(-1)!.tokens_status = "complete";
+	const requests: string[] = [];
+	await page.route(
+		(url) => url.pathname === "/api/kit/usage-limits",
+		(route) => {
+			requests.push(new URL(route.request().url()).search);
+			return route.fulfill({ json: { data: view } });
+		},
+	);
+	await page.goto("/usage");
+	const daily = page.getByTestId("limit-daily-tokens");
+	const cell = (day: string) => page.getByTestId("usage-activity").locator(`[data-day="${day}"]`);
+	const tooltip = (day: string) => cell(day).getByRole("tooltip", { includeHidden: true });
+	await expect(daily).toContainText("2026-10-26 00:00:00 起 · 2026-10-27 00:00:00 重置");
+	await expect(page.getByTestId("limit-tokens")).toContainText("2026-10-25 00:00:00 切换前");
+	await expect(tooltip("2026-10-24")).toHaveText("2026-10-24 08:00:00 起 · 0 Token");
+	await expect(tooltip("2026-10-25")).toHaveText("2026-10-25 00:00:00 起 · 用量待确认");
+	await expect(tooltip("2026-10-26")).toHaveText("2026-10-26 00:00:00 起 · 20 Token");
+	expect(requests).toEqual(["?days=371"]);
+	view.day_state.day = "2026-10-27";
+	view.day_state.reset_at = "2026-10-27T16:00:00Z";
+	view.day_state.tokens = { limit: 100, used: 0, remaining: 100, status: "ok" };
+	view.daily.shift();
+	view.daily.push({ day: "2026-10-27", tokens: 0, tokens_status: "complete", active_seconds: 0 });
+	await page.clock.fastForward(61_000);
+	await expectMetric(daily, "今日已用", "20 Token");
+	await expect(cell("2026-10-27")).toHaveCount(0);
+	expect(requests).toEqual(["?days=371"]);
+	await page.getByRole("button", { name: "刷新用量", exact: true }).click();
+	await expectMetric(daily, "今日已用", "0 Token");
+	await expect(cell("2026-10-27")).toHaveAttribute("title", "0 Token");
+	expect(requests).toHaveLength(2);
+	view.day_state.tokens = { limit: 100, used: null, remaining: null, status: "unavailable" };
+	view.daily.at(-1)!.tokens_status = "incomplete";
+	await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+	await expectMetric(daily, "今日已用", "待获取");
+	await expect(cell("2026-10-27")).toHaveAttribute("title", "用量待确认");
+	expect(requests).toHaveLength(3);
 });
 
 test("Token 数量：卡片及热力图统一 K/M/B，悬停保留完整值，秒数不缩写", async ({ page, isMobile }, info) => {

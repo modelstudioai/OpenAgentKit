@@ -115,6 +115,7 @@ export class SessionService {
 			return tracked;
 		};
 		this.streams = new SessionStreams(gateway, history, buffers, runtime, config.pingIntervalMs, {
+			onUsage: (...args) => usageLimits.enqueueUsage(...args),
 			// 状态回落（含订阅水合的历史终态）只同步 status：last_event_at 是侧栏「最近」排序依据，
 			// 点开回看不得推进它；归档是显式操作，事件回放/水合也不得把已归档行改回 idle。
 			onStatus: (sessionId, status, settled) => {
@@ -156,6 +157,7 @@ export class SessionService {
 			buffers,
 			sessionIndex,
 			memberUsage,
+			usageLimits,
 			db,
 			messages: messageSync.messages,
 			flushMessages: (sessionId, deadline) => messageSync.flush(sessionId, deadline),

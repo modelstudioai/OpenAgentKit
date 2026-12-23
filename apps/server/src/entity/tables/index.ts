@@ -28,6 +28,8 @@ import { KitTemplateListingsEntity } from "./kit-template-listings.entity.ts";
 import { KitTemplateVersionsEntity } from "./kit-template-versions.entity.ts";
 import { KitTemplatesEntity } from "./kit-templates.entity.ts";
 import { KitUploadedFilesEntity } from "./kit-uploaded-files.entity.ts";
+import { KitUsageCalendarEntity } from "./kit-usage-calendar.entity.ts";
+import { KitUsageChargesEntity } from "./kit-usage-charges.entity.ts";
 import { KitUsageLimitAgentDaysEntity } from "./kit-usage-limit-agent-days.entity.ts";
 import { KitUsageLimitAgentDaysLegacyEntity } from "./kit-usage-limit-agent-days-legacy.entity.ts";
 import { KitUsageLimitAgentMonthsEntity } from "./kit-usage-limit-agent-months.entity.ts";
@@ -40,6 +42,7 @@ import { KitUsageLimitPolicyEntity } from "./kit-usage-limit-policy.entity.ts";
 import { KitUsageLimitRequestsEntity } from "./kit-usage-limit-requests.entity.ts";
 import { KitUsageLimitSessionsEntity } from "./kit-usage-limit-sessions.entity.ts";
 import { KitUsageLimitTemplatesEntity } from "./kit-usage-limit-templates.entity.ts";
+import { KitUsageSegmentsEntity } from "./kit-usage-segments.entity.ts";
 import { QuotaOverrideEntity } from "./quota-override.entity.ts";
 import { QuotaPackEntity } from "./quota-pack.entity.ts";
 import { QuotaPolicyEntity } from "./quota-policy.entity.ts";
@@ -77,6 +80,8 @@ export const entityClasses = {
 	kit_template_versions: KitTemplateVersionsEntity,
 	kit_templates: KitTemplatesEntity,
 	kit_uploaded_files: KitUploadedFilesEntity,
+	kit_usage_calendar: KitUsageCalendarEntity,
+	kit_usage_charges: KitUsageChargesEntity,
 	kit_usage_limit_agent_days: KitUsageLimitAgentDaysEntity,
 	kit_usage_limit_agent_days_legacy: KitUsageLimitAgentDaysLegacyEntity,
 	kit_usage_limit_agent_months: KitUsageLimitAgentMonthsEntity,
@@ -93,5 +98,6 @@ export const entityClasses = {
 	quota_pack: QuotaPackEntity,
 	quota_policy: QuotaPolicyEntity,
 	quota_request: QuotaRequestEntity,
+	kit_usage_segments: KitUsageSegmentsEntity,
 	usage_turns: UsageTurnsEntity,
 } as const;

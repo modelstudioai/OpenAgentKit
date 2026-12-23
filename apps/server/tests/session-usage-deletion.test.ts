@@ -78,10 +78,11 @@ async function setup(messages?: ReturnType<typeof createMemorySessionMessageStor
 		new SessionRuntimeService(),
 		services.sessionMessageSync,
 	);
-	close.push(
-		() => services.sessions.closeStreams(),
-		() => sessions.closeStreams(),
-	);
+	close.push(async () => {
+		await sessions.closeStreams();
+		await services.sessions.closeStreams();
+		await services.usageLimits.onModuleDestroy();
+	});
 	const snapshot = (status = "idle"): GatewaySessionInfo => ({
 		session_id: session.session_id,
 		status,
@@ -125,8 +126,95 @@ async function setup(messages?: ReturnType<typeof createMemorySessionMessageStor
 	};
 }
 
+async function setupMeteredDeletion() {
+	const messages = createMemorySessionMessageStore();
+	const t = await setup(messages);
+	t.db.exec("INSERT INTO kit_usage_calendar (id, cutover_at) VALUES ('event_v1', '2020-01-01T16:00:00.000Z')");
+	const { gateway, usageLimits } = t.services;
+	await usageLimits.setPolicy(
+		{ daily_tokens: 500, monthly_tokens: 2000, daily_active_seconds: null, monthly_active_seconds: null },
+		"admin:test",
+	);
+	const input = { text: "approval", clientMessageId: "before-delete" };
+	await usageLimits.runSend(t.sessionId, input, undefined, () => gateway.sendMessage(t.sessionId, input));
+	return { ...t, messages };
+}
+
 // 保护真实的删除边界：Provider DELETE 之前已持久化数值；所有失败路径保留可恢复索引。
 describe("成员会话删除前用量快照", () => {
+	it("远端已删除、本地副本清理失败时查询用量，重试后仍保留日月账并能在新会话发送", async () => {
+		const t = await setupMeteredDeletion();
+		const { gateway, sessions, usageLimits } = t.services;
+		const remove = vi.spyOn(gateway, "deleteSession");
+		vi.spyOn(t.messages, "deleteSession").mockRejectedValueOnce(new Error("副本暂不可用"));
+		await expect(sessions.delete(t.sessionId)).rejects.toMatchObject({
+			details: { stage: "finalize", deletion_uncertain: false },
+		});
+		const read = vi.spyOn(gateway, "getSession");
+		const during = await usageLimits.member(t.member.member_id);
+		const other = await t.create();
+		const next = { text: "新请求", clientMessageId: "next" };
+		const send = vi.spyOn(gateway, "sendMessage").mockResolvedValue({ event_ids: ["next-event"] });
+		// 最终快照可读，但删除尚未确认完成，不能提前结清旧请求。
+		await expect(sessions.send(other.session_id, next)).rejects.toMatchObject({ code: "conflict" });
+		expect(send).not.toHaveBeenCalled();
+		expect(read).not.toHaveBeenCalledWith(t.sessionId);
+		read.mockClear();
+		await sessions.delete(t.sessionId);
+		expect(remove).toHaveBeenCalledOnce();
+		expect(read).toHaveBeenCalledExactlyOnceWith(t.sessionId);
+		const after = await usageLimits.member(t.member.member_id);
+		for (const view of [during, after]) {
+			expect(view.day_state.tokens).toMatchObject({ used: 200, remaining: 300, status: "ok" });
+			expect(view.tokens).toMatchObject({ used: 200, remaining: 1800, status: "ok" });
+		}
+		await expect(sessions.send(other.session_id, next)).resolves.toEqual({ event_ids: ["next-event"] });
+		expect(send).toHaveBeenCalledOnce();
+	});
+
+	it("中断后已有最终快照但 Token 未核平，查询不能清除缺口或放行新消费", async () => {
+		const t = await setupMeteredDeletion();
+		const { gateway, sessions, usageLimits } = t.services;
+		const remove = vi.spyOn(gateway, "deleteSession");
+		vi.spyOn(gateway, "listEvents").mockRejectedValueOnce(new Error("补采失败"));
+		await expect(sessions.delete(t.sessionId)).rejects.toMatchObject({ details: { stage: "capture" } });
+		expect(remove).not.toHaveBeenCalled();
+		expect(await t.services.memberUsage.hasFinalSnapshot(t.sessionId)).toBe(true);
+		expect((await usageLimits.member(t.member.member_id)).tokens.status).toBe("unavailable");
+		const other = await t.create();
+		const send = vi.spyOn(gateway, "sendMessage");
+		await expect(sessions.send(other.session_id, { text: "新请求", clientMessageId: "next" })).rejects.toMatchObject({
+			code: "conflict",
+			details: { usage_unavailable: true, metric: "tokens" },
+		});
+		expect(send).not.toHaveBeenCalled();
+		await sessions.delete(t.sessionId);
+		expect((await usageLimits.member(t.member.member_id)).tokens).toMatchObject({ used: 200, status: "ok" });
+	});
+
+	it("逐日用量封存失败保留会话，重试成功后才允许远端删除", async () => {
+		const t = await setup();
+		t.db.exec("INSERT INTO kit_usage_calendar (id, cutover_at) VALUES ('event_v1', '2020-01-01T16:00:00.000Z')");
+		const { gateway, usageLimits } = t.services;
+		const input = { text: "approval", clientMessageId: "before-delete" };
+		await usageLimits.runSend(t.sessionId, input, undefined, () => gateway.sendMessage(t.sessionId, input));
+		await gateway.interrupt(t.sessionId);
+		vi.spyOn(gateway, "listEvents").mockRejectedValueOnce(new Error("private-provider-error"));
+		const remove = vi.spyOn(gateway, "deleteSession");
+		await expect(t.sessions.delete(t.sessionId)).rejects.toMatchObject({
+			code: "conflict",
+			retryable: true,
+			details: { stage: "capture" },
+		});
+		expect(remove).not.toHaveBeenCalled();
+		expect(await t.services.sessionIndex.get(t.sessionId)).not.toBeNull();
+		await t.sessions.delete(t.sessionId);
+		expect(remove).toHaveBeenCalledOnce();
+		expect(
+			t.db.prepare("SELECT input_tokens, output_tokens FROM kit_usage_charges WHERE session_id = ?").all(t.sessionId),
+		).toEqual([{ input_tokens: 120, output_tokens: 80 }]);
+	});
+
 	it("运行会话中断受理后仍等待，停止且快照提交后才删除；保存的统计可重开数据库读取", async () => {
 		const t = await setup();
 		let stopped = false;

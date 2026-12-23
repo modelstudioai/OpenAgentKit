@@ -108,6 +108,9 @@ const actionError = ref<string | null>(null);
 const actionTrigger = ref<HTMLElement | null>(null);
 const sendError = ref<string | null>(null);
 const quotaError = ref<QuotaExceededDetails | null>(null);
+watch(sessionId, (_id, previous) => {
+	if (previous && quotaError.value?.scope === "template") quotaError.value = null;
+});
 const completedSessionId = ref<string | null>(null);
 const brandLogoFailed = ref(false);
 // 防抖、游标分页和取消由 SDK 处理，检索覆盖尚未加载的历史会话。
@@ -934,6 +937,8 @@ function stopChat() {
 			</div>
 			<QuotaBanner
 				v-if="quotaError"
+				:key="sessionId ?? undefined"
+				:session-id="sessionId"
 				:client="props.client"
 				:details="quotaError"
 				:on-recovered="() => (quotaError = null)"

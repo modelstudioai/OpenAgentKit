@@ -19,10 +19,16 @@ description: usePlaza、useQuota、useQuotaRequests 与 KitClient 提额申请�
 | --- | --- | --- |
 | `useAgentResources(slug)` | Agent 目录 slug，null 时不查询 | 工具、MCP、Skill 元数据及可选 `memory_stores` 名称/描述或 null；查询失败也返回 null，用于可选资源展示，不能据此作权限判断 |
 | `useUsageLimits({ enabled?, days? })` | 默认 enabled=true，days 指定逐日窗口 | data、loading、error、reload；使用当前 KitClient，不随显式 ChatProvider 切换 |
-| `client.usageLimits({ days? }, signal?)` | 窗口与可选取消信号 | 本地成员限额视图；成功的 null 表示非本地成员，失败不能解释为不限量 |
+| `client.usageLimits({ days?, session_id? }, signal?)` | 逐日窗口、本人体验会话 ID 与可选取消信号 | 本地成员限额视图。传会话 ID 时另返回 `template_available`。成功的 null 表示非本地成员，失败不能解释为不限量 |
 
 本地成员使用服务端返回的日/月 Token 和执行时长限额；Credits 保留历史匿名及外部身份的计量口径。
-超限阻止后续消费，已经运行的一轮可能继续消耗。用量采集不是最终账单。
+超限阻止后续消费，已经运行的一轮可能继续消耗。用量采集不代表最终账单。
+
+服务端启用运行段计量后，执行时长按北京时间拆分到实际运行的日、月。
+`day_state.active_seconds` 和月度 `active_seconds` 的 `used` 已含 `provisional_seconds`
+标明的暂记部分。若 `incomplete=true`，仍有部分时长待补采，剩余额度可能变化。
+判断能否发送时读取各指标的 `status`。旧服务端可省略这两个时长字段。
+
 资源、限额及历史附件元数据的可编译示例如下：
 
 {/* skill-example: use-kit-chat/examples/experience-data.tsx */}

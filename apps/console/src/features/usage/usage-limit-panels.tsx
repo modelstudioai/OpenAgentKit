@@ -1,5 +1,5 @@
 import { ReloadOutlined } from "@ant-design/icons";
-import type { UsageLimitDayState, UsageLimitMetricState } from "@openagentkit/sdk/protocol";
+import type { TemplateUsageLimitView, UsageLimitMetricState } from "@openagentkit/sdk/protocol";
 import { Button, Popover, Progress, Result, Tag, Tooltip } from "antd";
 import type { TFunction } from "i18next";
 import { useMemo, useState } from "react";
@@ -22,8 +22,15 @@ export function useUsageLimitAccess() {
 	return { client, identity, canWrite: Boolean(identity.data) };
 }
 
-function timeText(value: string | undefined, t: TFunction<"usage">) {
-	return value ? new Date(value).toLocaleString("zh-CN", { timeZone: "UTC", hour12: false }) : t("panels.notUpdated");
+function timeText(value: string | undefined, t: TFunction<"usage">, timeZone: string = "UTC") {
+	return value ? new Date(value).toLocaleString("zh-CN", { timeZone, hourCycle: "h23" }) : t("panels.notUpdated");
+}
+
+function usagePeriod(view: MemberUsageLimitView | TemplateUsageLimitView, t: TFunction<"usage">) {
+	const zone = view.time_zone ?? (view.accounting_version === "event_v1" ? "Asia/Shanghai" : "UTC");
+	const label = zone === "UTC" ? "UTC" : t("limits.beijing");
+	const cutover = view.cutover_at && timeText(view.cutover_at, t, "Asia/Shanghai");
+	return { zone, label, note: cutover ? t("limits.cutover", { time: cutover }) : "" };
 }
 
 function LoadError({ error, onRetry }: { error: string; onRetry: () => void }) {
@@ -107,6 +114,25 @@ function dayFallbackText(dayLimit: number | null, monthLimit: number | null, uni
 	return monthLimit === null ? t("unlimited") : t("balance.followMonth", { amount: formatLimit(monthLimit, unit, t) });
 }
 
+function hasUnknownDuration(metric: UsageLimitMetricState) {
+	return metric.incomplete && metric.used === 0;
+}
+
+function DurationNotes({ metric }: { metric: UsageLimitMetricState }) {
+	const { t } = useTranslation("usage");
+	const provisional = metric.provisional_seconds ?? 0;
+	return (
+		<>
+			{provisional > 0 && (
+				<p className={styles.metaText}>
+					{t("balance.provisionalTime", { amount: formatLimit(provisional, t("unitSeconds"), t) })}
+				</p>
+			)}
+			{metric.incomplete && <p className={styles.statusUnavailable}>{t("balance.incompleteTime")}</p>}
+		</>
+	);
+}
+
 function MetricBalance({
 	title,
 	metric,
@@ -127,27 +153,35 @@ function MetricBalance({
 		exceeded: t("balance.status.exceeded"),
 		unavailable: t("balance.status.unavailable"),
 	};
+	const unknownTime = hasUnknownDuration(metric);
+	const remaining = () => {
+		if (remainingText) return remainingText;
+		if (metric.limit === null) return t("unlimited");
+		if (unknownTime || metric.remaining === null) return t("balance.pendingConfirm");
+		if (!metric.incomplete && !metric.provisional_seconds) return formatLimit(metric.remaining, unit, t);
+		return t("balance.remainingEstimate", { amount: formatLimit(Math.max(0, metric.remaining), unit, t) });
+	};
 	return (
 		<div className={styles.balanceCard}>
 			<h4 className={styles.balanceTitle}>{title}</h4>
 			<dl className={styles.balanceGrid}>
 				<dt className={styles.balanceLabel}>{t("balance.used")}</dt>
-				<dd>{metric.used === null ? t("balance.pendingConfirm") : formatLimit(metric.used, unit, t)}</dd>
+				<dd>
+					{unknownTime
+						? t("balance.unknownTime")
+						: metric.used === null
+							? t("balance.pendingConfirm")
+							: formatLimit(metric.used, unit, t)}
+				</dd>
 				<dt className={styles.balanceLabel}>{t("balance.limit")}</dt>
 				<dd>{limitText ?? (metric.limit === null ? t("unlimited") : formatLimit(metric.limit, unit, t))}</dd>
 				<dt className={styles.balanceLabel}>{t("balance.remaining")}</dt>
-				<dd>
-					{remainingText ??
-						(metric.limit === null
-							? t("unlimited")
-							: metric.remaining === null
-								? t("balance.pendingConfirm")
-								: formatLimit(metric.remaining, unit, t))}
-				</dd>
+				<dd>{remaining()}</dd>
 			</dl>
 			<p role="status" className={`${styles.statusNote} ${statusClass[metric.status]}`}>
 				{statusLabels[metric.status]}
 			</p>
+			<DurationNotes metric={metric} />
 		</div>
 	);
 }
@@ -161,16 +195,11 @@ function PeriodUsageStatus({
 }: {
 	period: LimitPeriod;
 	onChange: (period: LimitPeriod) => void;
-	view: {
-		month: string;
-		reset_at: string;
-		tokens: UsageLimitMetricState;
-		active_seconds: UsageLimitMetricState;
-		day_state: UsageLimitDayState;
-	};
+	view: TemplateUsageLimitView;
 	scopeLabel: string;
 }) {
 	const { t } = useTranslation("usage");
+	const { zone, label, note } = usagePeriod(view, t);
 	const active =
 		period === "month"
 			? { key: view.month, resetAt: view.reset_at, tokens: view.tokens, seconds: view.active_seconds }
@@ -188,11 +217,13 @@ function PeriodUsageStatus({
 						key: active.key,
 						period: period === "month" ? t("period.monthShort") : t("period.dayShort"),
 						scope: scopeLabel,
-						reset: timeText(active.resetAt, t),
+						zone: label,
+						reset: timeText(active.resetAt, t, zone),
 					})}
 				</p>
 				<LimitPeriodTabs period={period} onChange={onChange} />
 			</div>
+			{note && <p className={styles.metaText}>{note}</p>}
 			<div className={styles.balanceColumns}>
 				<MetricBalance
 					title={period === "month" ? t("periodStatus.tokensMonth") : t("periodStatus.tokensDay")}
@@ -241,9 +272,10 @@ function LimitMetricRow({
 	limitText?: string;
 }) {
 	const { t } = useTranslation("usage");
-	const usedText = metric.used === null ? t("balance.pendingConfirm") : metric.used.toLocaleString("zh-CN");
+	const used = hasUnknownDuration(metric) ? null : metric.used;
+	const usedText = used === null ? t("balance.pendingConfirm") : used.toLocaleString("zh-CN");
 	const capText = limitText ?? (metric.limit === null ? t("unlimited") : metric.limit.toLocaleString("zh-CN"));
-	const ratio = metric.used !== null && metric.limit !== null && metric.limit > 0 ? metric.used / metric.limit : null;
+	const ratio = used !== null && metric.limit !== null && metric.limit > 0 ? used / metric.limit : null;
 	const percent = ratio === null ? null : Math.min(100, Math.round(ratio * 1000) / 10);
 	const strokeColor =
 		ratio !== null && ratio >= 1
@@ -271,7 +303,7 @@ function LimitMetricRow({
 			)}
 			<div className={styles.limitFig}>
 				{t("balance.used")} <b>{usedText}</b>
-				{unit === t("unitSeconds") ? ` ${t("unitSeconds")}` : ""} / {capText}
+				{used !== null && unit === t("unitSeconds") ? ` ${t("unitSeconds")}` : ""} / {capText}
 			</div>
 		</div>
 	);
@@ -333,6 +365,7 @@ function LimitCardHead({
 /** 当前周期的限额进度区：两行进度 + 元信息（周期/重置/计量/更新 + 规则说明弹层）+ 超限警示。 */
 function LimitOverview({ current, period }: { current: MemberUsageLimitView; period: LimitPeriod }) {
 	const { t } = useTranslation("usage");
+	const { zone, label, note } = usagePeriod(current, t);
 	const active =
 		period === "month"
 			? { key: current.month, resetAt: current.reset_at, tokens: current.tokens, seconds: current.active_seconds }
@@ -371,13 +404,15 @@ function LimitOverview({ current, period }: { current: MemberUsageLimitView; per
 					)}
 				/>
 			</div>
+			<DurationNotes metric={active.seconds} />
 			<p className={styles.limitMeta}>
 				{t("limits.rowMeta", {
 					key: active.key,
 					period: period === "month" ? t("period.monthShort") : t("period.dayShort"),
-					reset: timeText(active.resetAt, t),
-					started: timeText(current.accounting_started_at, t),
-					updated: timeText(current.refreshed_at, t),
+					zone: label,
+					reset: timeText(active.resetAt, t, zone),
+					started: timeText(current.accounting_started_at, t, zone),
+					updated: timeText(current.refreshed_at, t, zone),
 				})}
 				<Popover
 					content={<span className={styles.preLine}>{t("limitNotice")}</span>}
@@ -389,6 +424,7 @@ function LimitOverview({ current, period }: { current: MemberUsageLimitView; per
 					</button>
 				</Popover>
 			</p>
+			{note && <p className={styles.metaText}>{note}</p>}
 			{(active.tokens.status !== "ok" || active.seconds.status !== "ok") && (
 				<div role="status" className={styles.limitStatuses}>
 					{active.tokens.status !== "ok" && (

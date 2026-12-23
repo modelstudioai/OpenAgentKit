@@ -12,9 +12,11 @@ import { KitMembersEntity } from "../src/entity/tables/kit-members.entity.ts";
 import { connectDatabase } from "../src/module/infrastructure.ts";
 import { QuotaService } from "../src/service/shared/usage/quota.ts";
 import { UsageAccountingService } from "../src/service/shared/usage/usage-accounting.ts";
+import { UsageMeterService } from "../src/service/shared/usage/usage-meter.ts";
 import type { DatabaseConnection } from "../src/store/connect.ts";
 import { StoreDatabase } from "../src/store/database.ts";
 import { KIT_SERVICES } from "../src/utils/injection-tokens.ts";
+import { UsageCalendar } from "../src/utils/usage-calendar.ts";
 import { testConfig } from "./helpers/config.ts";
 import { readLogin, testHeaders } from "./helpers/cookie.ts";
 
@@ -25,6 +27,7 @@ async function exerciseBackend(backend?: { driver: "mysql" | "postgres"; url?: s
 	const password = "Backend!Test2026";
 	const config = testConfig({
 		KIT_GATEWAY: "mock",
+		KIT_MONGODB_URL: "off",
 		KIT_SESSION_COOKIE_NAME: "backend_session",
 		KIT_AGENT_ACCESS_MODE: "enforced",
 		KIT_DATA_DIR: dataDir,
@@ -395,6 +398,39 @@ async function exerciseBackend(backend?: { driver: "mysql" | "postgres"; url?: s
 		expect(await limits.dailyUsage(memberId, days[0]!.day)).toMatchObject(days);
 		expect(await limits.templateDailyUsage(template.template_id, days[0]!.day)).toEqual(days);
 		await expect(undo()).rejects.toMatchObject({ code: "conflict" });
+
+		// 旧会话跨月迟到的模型调用按北京时间归账。幂等凭据和四张聚合账必须一起回滚。
+		const meter = new UsageMeterService(db, limits, services.gateway, 1000);
+		const calendar = new UsageCalendar("2040-02-29T16:00:00.000Z", new Date("2040-04-02T06:00:00.000Z"));
+		const row = (await limits.session(sessionId))!;
+		const post = () =>
+			meter.live(
+				row,
+				{
+					type: "model_request_end",
+					event_id: "late-call",
+					created_at: "2040-03-31T16:00:00.000Z",
+					content: [{ type: "data", data: { input_tokens: 4, output_tokens: 3 } }],
+				},
+				calendar,
+			);
+		async function expectAprilBalance(tokens: number) {
+			expect((await limits.memberDayTotals(memberId, "2040-04-01")).tokens).toBe(tokens);
+			expect((await limits.agentDayTotals(agent.id, "2040-04-01")).tokens).toBe(tokens);
+			expect((await limits.totals(memberId, "2040-04")).tokens).toBe(tokens);
+			expect((await limits.agentTotals(agent.id, "2040-04")).tokens).toBe(tokens);
+		}
+		await expect(
+			db.transaction(async () => {
+				await post();
+				await expectAprilBalance(7);
+				throw rollback;
+			}),
+		).rejects.toBe(rollback);
+		await expectAprilBalance(0);
+		await Promise.all([post(), post()]);
+		await expectAprilBalance(7);
+		expect((await limits.totals(memberId, "2040-02")).tokens).toBe(5);
 	} finally {
 		await stop();
 		await connection?.close();

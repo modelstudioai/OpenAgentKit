@@ -61,16 +61,30 @@ export default {
 		remainingPending: "Unconfirmed",
 		dayTitle: "Daily Token usage",
 		monthTokenTitle: "Monthly Token usage",
+		dayDurationTitle: "Daily execution time",
+		provisionalTime:
+			"Includes {{amount}} s provisionally counted against the quota on the day the request was accepted.",
+		incompleteTime: "Some execution time is missing. Limits apply to the recorded time.",
+		unknownTime: "No confirmed time",
+		remainingEstimate: "Currently {{amount}} s",
+		noteDurationEvents:
+			"Days and months reset at midnight Beijing time. Tokens count when each model call ends. With event metering, execution time counts toward each day the agent ran. Late events correct provisional entries.",
+		noteDurationCollection:
+			"Usage is for reference only. Unconfirmed token usage blocks sending if a token limit applies. Contact your administrator to change limits.",
 		durationTitle: "Monthly execution time",
 		unitSeconds: "s",
 		dayHint: "Since {{start}} · resets at {{reset}}",
 		activityTitle: "Daily usage",
-		activityLoading: "Loading daily usage…",
 		refreshing: "Refreshing…",
 		refresh: "Refresh usage",
 		noteCompute: "Tokens count input plus output; execution time excludes idle session time.",
 		noteSince:
-			"Usage deltas are recorded for executions accepted since {{start}}, attributed to the metering month of the turn's start, without backfilling history; late reports may land in later months.",
+			"Usage is recorded from {{start}} without backfilling history. Days start at 08:00. Usage counts toward the day it was collected and the month the turn started.",
+		noteEvents:
+			"Days and months reset at midnight Beijing time. Tokens count when each model call ends. Execution time counts toward the period when the turn was accepted.",
+		noteCutover:
+			"Days start at midnight from {{time}} onward. Earlier days still start at 08:00. Previous usage is unchanged.",
+		mixedMonth: "This month includes usage recorded under the previous rules before {{time}}.",
 		noteLimits:
 			"Daily and monthly quotas are computed independently; once any enabled metric hits its limit, further sends are rejected. A running turn is not force-stopped and may exceed the limit.",
 		noteCollection:
@@ -78,8 +92,9 @@ export default {
 		lastCollected: "Last collected: {{time}}",
 	},
 	heatmap: {
-		range: "Usage {{from}} ~ {{to}} (days start at 08:00)",
-		aria: "Daily usage heatmap for the last 12 months ({{from}} ~ {{to}}, days start at 08:00)",
+		range: "Usage {{from}} ~ {{to}}",
+		aria: "Daily usage heatmap for the last 12 months ({{from}} ~ {{to}})",
+		incomplete: "Since {{since}} · Usage unconfirmed",
 		tooltip: "Since {{since}} · {{amount}} {{unit}}",
 		monthSuffix: "",
 		less: "Less",
@@ -89,6 +104,7 @@ export default {
 		metricSeconds: "execution time (s)",
 		today: "Today's",
 		month: "This month's",
+		templateExceededPrefix: "{{period}} shared template {{metric}} limit reached (",
 		exceededPrefix: "{{period}} {{metric}} limit reached (",
 		exceededSuffix: ", resets at {{reset}}). New messages are paused.",
 		rechecking: "Checking…",

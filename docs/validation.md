@@ -139,6 +139,46 @@ pnpm --filter @openagentpack/kit-server db:render
 pnpm --filter @openagentpack/kit-server exec vitest run tests/database-backends.test.ts tests/database-migrations.test.ts
 ```
 
+### Session 日度与月度限额
+
+- 固定时钟，验证昨日结束、今日补采的 13.95M Token 只计入昨天。迁移和重启保留两次切换点、
+  历史 UTC 日账与切换月期初值。跨时长切换点审批沿用旧轮账期，同一会话新请求才使用运行段。
+  新轮跨日审批检查当前日、月，续执行的累计差额仍暂记到原消息受理日，收到正式明细后再更正。
+- 旧累计为 100 Token，切换后累计先到 300、调用明细迟到 200 时，缺口未补齐前拒绝限额发送和删除。
+  重启后分别由普通查询和删除前补采恢复，验证预期累计为 300、新日账仅计 200，旧账保持不变。
+  同时覆盖切换前后调用混合、实时与历史重叠、旧时长缺失和无旧基线时输入输出分别核对。
+- 验证 `turn_usage` 的跨日及跨月拆分、毫秒精度、零时长、审批暂停与恢复。用 Mock Gateway
+  覆盖 SSE 漏帧、重放和历史分页，包括空页、游标异常、重叠区间与超时。重复查询
+  `days=1` 和 `days=371`，实时与补采、成员和共享模版各自只计一次，等待时间不计入。
+- 不打开用量页，连续跨过两个北京时间零点。检查启动补查、错过零点、上月复查失败的影响范围，
+  以及 Token 已核平、时长仍缺失和 `getSession` 失败时的独立补采。已删除会话不再远端补采。
+- 700 毫秒的完整事件与取整后的 1 秒累计相遇，不能补 300 毫秒或留到下轮补。
+  基线 100 秒、事件已记 30 秒，下一轮累计追至 130 秒不能补差。累计先到时，验证可归属的
+  20 秒暂记参与受理日、月限额，跨月迟到事件替换暂记后总量不变。无法归属的差额保留缺失标记。
+  同一请求暂记 50 秒后，历史只返回第一段 30 秒时，剩余 20 秒仍占用额度并拦截发送。
+  重启后补采已超出 5 分钟重叠窗口的第二段，确认成员和共享模版的日、月用量均为 50 秒且暂记清零。
+  验证事务失败回滚、删除前 Token 未核平时拒绝删除，以及仅时长有缺口时保留小计和标记后删除。
+- 模版预览并发更正时，今日已记 30 秒，昨天暂记的 20 秒改记到今天，确认今日共 50 秒。
+  限额重查传本人体验会话，校验共享模版可用性、其他成员不可见和无权访问返回 404。
+  时长由 65 分钟更正到 55 分钟且仍有缺口时，日限 60 分钟、其他条件允许应恢复发送。
+  已达限时返回 403，启用的 Token 不可用仍返回 409。
+- React 与 Vue 体验页验证旧响应三张卡和新响应四张卡、暂记与缺口提示、卡片与热力图共用一次查询。
+  持续停留在前台跨零点不发起用量请求，手动刷新或回到前台时同步更新。验证刷新失败保留原值、
+  草稿恢复和共享模版仍超限时保持禁用。管理端限额读写与 Provider 用量趋势分开验证。
+
+完成上面的数据库准备后可按改动范围选择以下离线回归。真实 Cloud 的实时及历史事件覆盖率、
+`turn_usage` 时间字段和 `active_seconds` 累计值精度仍须在显式启用 Live 后单独验证。
+
+```bash
+pnpm --filter @openagentpack/kit-server exec vitest run tests/usage-duration-events.test.ts tests/usage-duration-accounting.test.ts
+pnpm --filter @openagentpack/kit-server exec vitest run tests/usage-events.test.ts tests/usage-event-accounting.test.ts tests/usage-limit-routes.test.ts tests/usage-limits.test.ts tests/usage-limit-migration.test.ts
+pnpm --filter @openagentpack/kit-server exec vitest run tests/sdk-session-events.test.ts tests/session-streams.test.ts tests/session-usage-deletion.test.ts
+pnpm --filter web e2e usage-limit-recovery.experience.spec.ts
+pnpm --filter web exec playwright test --config playwright.usage-limits.config.ts
+```
+
+### 验收记录
+
 生成物、lockfile 与构建缓存不计入手写文件规模；生产源码超过 800 行、测试或脚本超过 1000 行时，
 按变化原因评估职责拆分，不机械切文件。规范维护不能通过删去有效合同来缩短入口文件。
 记录真实执行的步骤和环境；取消、跳过或环境失败不计为通过，Mock / 离线结果不能替代 Cloud。

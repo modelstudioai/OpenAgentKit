@@ -15810,7 +15810,7 @@
         ],
         "responses": {
           "200": {
-            "description": "模版用量逐日趋势（限额账本条目逐日账：tokens=输入+输出增量、active_seconds=执行时长增量，按采集确认日归属，自模版限额账本启用起记录、不含更早历史）；template_id 缺省为全部模版条目求和；零值补全到今天（UTC 日键）；模版不存在 404",
+            "description": "模版限额账本逐日趋势。旧账保留 UTC 日键。切换后按北京时间统计，Token 归模型调用结束日，执行时长归受理日。tokens_status 为 incomplete 时仅含已确认小计。template_id 缺省为全部模版条目求和，模版不存在返回 404。",
             "content": {
               "application/json": {
                 "schema": {
@@ -15819,6 +15819,23 @@
                     "data": {
                       "type": "object",
                       "properties": {
+                        "accounting_version": {
+                          "type": "string",
+                          "enum": [
+                            "legacy",
+                            "event_v1"
+                          ]
+                        },
+                        "cutover_at": {
+                          "type": "string"
+                        },
+                        "time_zone": {
+                          "type": "string",
+                          "enum": [
+                            "UTC",
+                            "Asia/Shanghai"
+                          ]
+                        },
                         "days": {
                           "type": "integer"
                         },
@@ -15844,6 +15861,14 @@
                                 "type": "integer",
                                 "minimum": 0,
                                 "maximum": 9007199254740991
+                              },
+                              "tokens_status": {
+                                "type": "string",
+                                "enum": [
+                                  "legacy",
+                                  "complete",
+                                  "incomplete"
+                                ]
                               },
                               "active_seconds": {
                                 "type": "number",
@@ -32213,7 +32238,7 @@
         ],
         "responses": {
           "200": {
-            "description": "默认成员月度限额",
+            "description": "默认成员日度与月度限额",
             "content": {
               "application/json": {
                 "schema": {
@@ -32461,7 +32486,7 @@
         },
         "responses": {
           "200": {
-            "description": "默认成员月度限额",
+            "description": "默认成员日度与月度限额",
             "content": {
               "application/json": {
                 "schema": {
@@ -32683,7 +32708,7 @@
         ],
         "responses": {
           "200": {
-            "description": "成员生效月度限额与增量计量状态",
+            "description": "成员生效日月限额与计量状态。旧账按 UTC 保留，切换后按北京时间统计。",
             "content": {
               "application/json": {
                 "schema": {
@@ -32692,8 +32717,28 @@
                     "data": {
                       "type": "object",
                       "properties": {
+                        "accounting_version": {
+                          "type": "string",
+                          "enum": [
+                            "legacy",
+                            "event_v1"
+                          ]
+                        },
+                        "cutover_at": {
+                          "type": "string"
+                        },
+                        "time_zone": {
+                          "type": "string",
+                          "enum": [
+                            "UTC",
+                            "Asia/Shanghai"
+                          ]
+                        },
                         "member_id": {
                           "type": "string"
+                        },
+                        "template_available": {
+                          "type": "boolean"
                         },
                         "month": {
                           "type": "string"
@@ -32825,6 +32870,13 @@
                                 "exceeded",
                                 "unavailable"
                               ]
+                            },
+                            "provisional_seconds": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "incomplete": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -32900,6 +32952,13 @@
                                     "exceeded",
                                     "unavailable"
                                   ]
+                                },
+                                "provisional_seconds": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "incomplete": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -32934,6 +32993,14 @@
                               "tokens": {
                                 "type": "integer",
                                 "minimum": 0
+                              },
+                              "tokens_status": {
+                                "type": "string",
+                                "enum": [
+                                  "legacy",
+                                  "complete",
+                                  "incomplete"
+                                ]
                               },
                               "active_seconds": {
                                 "type": "number",
@@ -33168,7 +33235,7 @@
         },
         "responses": {
           "200": {
-            "description": "成员生效月度限额与增量计量状态",
+            "description": "成员生效日月限额与计量状态。旧账按 UTC 保留，切换后按北京时间统计。",
             "content": {
               "application/json": {
                 "schema": {
@@ -33177,8 +33244,28 @@
                     "data": {
                       "type": "object",
                       "properties": {
+                        "accounting_version": {
+                          "type": "string",
+                          "enum": [
+                            "legacy",
+                            "event_v1"
+                          ]
+                        },
+                        "cutover_at": {
+                          "type": "string"
+                        },
+                        "time_zone": {
+                          "type": "string",
+                          "enum": [
+                            "UTC",
+                            "Asia/Shanghai"
+                          ]
+                        },
                         "member_id": {
                           "type": "string"
+                        },
+                        "template_available": {
+                          "type": "boolean"
                         },
                         "month": {
                           "type": "string"
@@ -33310,6 +33397,13 @@
                                 "exceeded",
                                 "unavailable"
                               ]
+                            },
+                            "provisional_seconds": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "incomplete": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -33385,6 +33479,13 @@
                                     "exceeded",
                                     "unavailable"
                                   ]
+                                },
+                                "provisional_seconds": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "incomplete": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -33419,6 +33520,14 @@
                               "tokens": {
                                 "type": "integer",
                                 "minimum": 0
+                              },
+                              "tokens_status": {
+                                "type": "string",
+                                "enum": [
+                                  "legacy",
+                                  "complete",
+                                  "incomplete"
+                                ]
                               },
                               "active_seconds": {
                                 "type": "number",
@@ -33613,7 +33722,7 @@
         ],
         "responses": {
           "200": {
-            "description": "成员生效月度限额与增量计量状态",
+            "description": "成员生效日月限额与计量状态。旧账按 UTC 保留，切换后按北京时间统计。",
             "content": {
               "application/json": {
                 "schema": {
@@ -33622,8 +33731,28 @@
                     "data": {
                       "type": "object",
                       "properties": {
+                        "accounting_version": {
+                          "type": "string",
+                          "enum": [
+                            "legacy",
+                            "event_v1"
+                          ]
+                        },
+                        "cutover_at": {
+                          "type": "string"
+                        },
+                        "time_zone": {
+                          "type": "string",
+                          "enum": [
+                            "UTC",
+                            "Asia/Shanghai"
+                          ]
+                        },
                         "member_id": {
                           "type": "string"
+                        },
+                        "template_available": {
+                          "type": "boolean"
                         },
                         "month": {
                           "type": "string"
@@ -33755,6 +33884,13 @@
                                 "exceeded",
                                 "unavailable"
                               ]
+                            },
+                            "provisional_seconds": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "incomplete": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -33830,6 +33966,13 @@
                                     "exceeded",
                                     "unavailable"
                                   ]
+                                },
+                                "provisional_seconds": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "incomplete": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -33864,6 +34007,14 @@
                               "tokens": {
                                 "type": "integer",
                                 "minimum": 0
+                              },
+                              "tokens_status": {
+                                "type": "string",
+                                "enum": [
+                                  "legacy",
+                                  "complete",
+                                  "incomplete"
+                                ]
                               },
                               "active_seconds": {
                                 "type": "number",
@@ -34057,11 +34208,20 @@
             "required": false,
             "name": "days",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "session_id",
+            "in": "query"
           }
         ],
         "responses": {
           "200": {
-            "description": "当前本地成员月度额度（daily 为最近 days 天逐日增量，缺省 30、最多 400）；匿名与外部身份为 null",
+            "description": "当前本地成员日月限额。daily 为最近 days 天逐日增量，缺省 30、最多 400。旧账按 UTC 保留，切换后按北京时间统计。tokens_status 为 incomplete 时仅含已确认小计。时长含已暂记部分，incomplete 标明仍有缺口。传入本人的 session_id 时同时返回 template_available。匿名与外部身份为 null。",
             "content": {
               "application/json": {
                 "schema": {
@@ -34071,8 +34231,28 @@
                       "type": "object",
                       "nullable": true,
                       "properties": {
+                        "accounting_version": {
+                          "type": "string",
+                          "enum": [
+                            "legacy",
+                            "event_v1"
+                          ]
+                        },
+                        "cutover_at": {
+                          "type": "string"
+                        },
+                        "time_zone": {
+                          "type": "string",
+                          "enum": [
+                            "UTC",
+                            "Asia/Shanghai"
+                          ]
+                        },
                         "member_id": {
                           "type": "string"
+                        },
+                        "template_available": {
+                          "type": "boolean"
                         },
                         "month": {
                           "type": "string"
@@ -34204,6 +34384,13 @@
                                 "exceeded",
                                 "unavailable"
                               ]
+                            },
+                            "provisional_seconds": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "incomplete": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -34279,6 +34466,13 @@
                                     "exceeded",
                                     "unavailable"
                                   ]
+                                },
+                                "provisional_seconds": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "incomplete": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -34313,6 +34507,14 @@
                               "tokens": {
                                 "type": "integer",
                                 "minimum": 0
+                              },
+                              "tokens_status": {
+                                "type": "string",
+                                "enum": [
+                                  "legacy",
+                                  "complete",
+                                  "incomplete"
+                                ]
                               },
                               "active_seconds": {
                                 "type": "number",
@@ -34451,7 +34653,7 @@
             }
           },
           "404": {
-            "description": "成员不存在",
+            "description": "会话不存在或当前成员不可见",
             "content": {
               "application/json": {
                 "schema": {
@@ -34506,7 +34708,7 @@
         ],
         "responses": {
           "200": {
-            "description": "模版生效月度限额与条目累计状态（未设置覆盖时不限量）",
+            "description": "模版生效日月限额与条目计量状态。未设置覆盖时不限量，旧账按 UTC 保留，切换后按北京时间统计。",
             "content": {
               "application/json": {
                 "schema": {
@@ -34515,6 +34717,23 @@
                     "data": {
                       "type": "object",
                       "properties": {
+                        "accounting_version": {
+                          "type": "string",
+                          "enum": [
+                            "legacy",
+                            "event_v1"
+                          ]
+                        },
+                        "cutover_at": {
+                          "type": "string"
+                        },
+                        "time_zone": {
+                          "type": "string",
+                          "enum": [
+                            "UTC",
+                            "Asia/Shanghai"
+                          ]
+                        },
                         "template_id": {
                           "type": "string"
                         },
@@ -34648,6 +34867,13 @@
                                 "exceeded",
                                 "unavailable"
                               ]
+                            },
+                            "provisional_seconds": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "incomplete": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -34723,6 +34949,13 @@
                                     "exceeded",
                                     "unavailable"
                                   ]
+                                },
+                                "provisional_seconds": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "incomplete": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -34962,7 +35195,7 @@
         },
         "responses": {
           "200": {
-            "description": "模版生效月度限额与条目累计状态（未设置覆盖时不限量）",
+            "description": "模版生效日月限额与条目计量状态。未设置覆盖时不限量，旧账按 UTC 保留，切换后按北京时间统计。",
             "content": {
               "application/json": {
                 "schema": {
@@ -34971,6 +35204,23 @@
                     "data": {
                       "type": "object",
                       "properties": {
+                        "accounting_version": {
+                          "type": "string",
+                          "enum": [
+                            "legacy",
+                            "event_v1"
+                          ]
+                        },
+                        "cutover_at": {
+                          "type": "string"
+                        },
+                        "time_zone": {
+                          "type": "string",
+                          "enum": [
+                            "UTC",
+                            "Asia/Shanghai"
+                          ]
+                        },
                         "template_id": {
                           "type": "string"
                         },
@@ -35104,6 +35354,13 @@
                                 "exceeded",
                                 "unavailable"
                               ]
+                            },
+                            "provisional_seconds": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "incomplete": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -35179,6 +35436,13 @@
                                     "exceeded",
                                     "unavailable"
                                   ]
+                                },
+                                "provisional_seconds": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "incomplete": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -35378,7 +35642,7 @@
         ],
         "responses": {
           "200": {
-            "description": "模版生效月度限额与条目累计状态（未设置覆盖时不限量）",
+            "description": "模版生效日月限额与条目计量状态。未设置覆盖时不限量，旧账按 UTC 保留，切换后按北京时间统计。",
             "content": {
               "application/json": {
                 "schema": {
@@ -35387,6 +35651,23 @@
                     "data": {
                       "type": "object",
                       "properties": {
+                        "accounting_version": {
+                          "type": "string",
+                          "enum": [
+                            "legacy",
+                            "event_v1"
+                          ]
+                        },
+                        "cutover_at": {
+                          "type": "string"
+                        },
+                        "time_zone": {
+                          "type": "string",
+                          "enum": [
+                            "UTC",
+                            "Asia/Shanghai"
+                          ]
+                        },
                         "template_id": {
                           "type": "string"
                         },
@@ -35520,6 +35801,13 @@
                                 "exceeded",
                                 "unavailable"
                               ]
+                            },
+                            "provisional_seconds": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "incomplete": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -35595,6 +35883,13 @@
                                     "exceeded",
                                     "unavailable"
                                   ]
+                                },
+                                "provisional_seconds": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "incomplete": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [

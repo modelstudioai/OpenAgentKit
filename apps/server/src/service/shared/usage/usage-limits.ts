@@ -3,9 +3,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import {
 	KitError,
 	type MemberUsageLimitView,
-	type SessionDetail,
-	SessionStatsSchema,
-	SessionUsageSchema,
+	type SessionEvent,
 	type TemplateUsageLimitView,
 	type TemplateUsageTrend,
 	type ToolApprovalDecision,
@@ -25,34 +23,29 @@ import type { GatewaySendInput, GatewaySessionInfo, ProviderGateway } from "../.
 import { StoreDatabase } from "../../../store/database.ts";
 import { createEventBufferRegistry, type EventBufferRegistry } from "../../../utils/event-buffer.ts";
 import { KIT_CONFIG, KIT_EVENT_BUFFERS, KIT_PROVIDER_GATEWAY } from "../../../utils/injection-tokens.ts";
-import { dayKey, dayResetAtFor, daysAgoKey, monthKey, resetAtFor } from "../../../utils/utc-dates.ts";
+import { UsageCalendar } from "../../../utils/usage-calendar.ts";
 import { AuditService } from "../audit.ts";
 import { MemberDirectoryService } from "../member-directory.ts";
 import { SessionHistoryService } from "../session/session-history.ts";
 import { SessionIndexService } from "../session/session-index.ts";
 import { SessionRuntimeService } from "../session/session-runtime.ts";
 import { SessionUsageSnapshotService } from "./session-usage-snapshot.ts";
-import { UsageAccountingService, type UsageLimitRequest, type UsageLimitSession } from "./usage-accounting.ts";
+import { UsageAccountingService, type UsageLimitRequest } from "./usage-accounting.ts";
+import { type Collection, UsageCollectionService } from "./usage-collection.ts";
+import { UsageReportService } from "./usage-report.ts";
 
-interface Collection {
-	observations: Map<string, { tokens: boolean; active_seconds: boolean }>;
-	details: Map<string, GatewaySessionInfo>;
-	deleted: Set<string>;
-	/** 跨成员只读补采的未入账增量：不入账，仅参与共享模版限额的准入合计。 */
-	preview: Map<string, { tokenDelta: number; secondsDelta: number }>;
-}
 type Accepted = { event_ids: string[] };
 export type RecordSendTurn = () => void | Promise<void | (() => Promise<void>)>;
 type UsageLimitTimingConfig = Partial<ServerConfig> & {
 	usageLimitTiming?: { now?: () => Date; timeoutMs?: number };
 };
 
-/** 按受理月记录累计增量。首次成功采集只建立基线，不追溯历史，也不声称是 Provider 账单月份。 */
+/** 成员及条目准入。在全库切换点前后分别采用旧账和事件计量。 */
 @Injectable()
 export class UsageLimitService {
 	private readonly now;
-	private readonly timeoutMs;
-	private readonly locks = new Map<string, Promise<unknown>>();
+	private readonly collector: UsageCollectionService;
+	private readonly reports: UsageReportService;
 	/** 准入锁序恒为成员锁 → 条目锁，补采与合计判断按条目串行。 */
 	private readonly templateLocks = new Map<string, Promise<unknown>>();
 
@@ -61,7 +54,7 @@ export class UsageLimitService {
 		@Inject(MemberDirectoryService) private readonly members: MemberDirectoryService,
 		@Inject(SessionIndexService) private readonly sessionIndex: SessionIndexService,
 		@Inject(SessionUsageSnapshotService) private readonly snapshots: SessionUsageSnapshotService,
-		@Inject(KIT_PROVIDER_GATEWAY) private readonly gateway: ProviderGateway,
+		@Inject(KIT_PROVIDER_GATEWAY) gateway: ProviderGateway,
 		@Inject(SessionHistoryService) private readonly sessionHistory: SessionHistoryService,
 		@Inject(AuditService) private readonly audit: AuditService,
 		@Inject(KIT_EVENT_BUFFERS) private readonly buffers: EventBufferRegistry,
@@ -70,7 +63,28 @@ export class UsageLimitService {
 		@Inject(SessionRuntimeService) private readonly runtime: SessionRuntimeService,
 	) {
 		this.now = config.usageLimitTiming?.now ?? (() => new Date());
-		this.timeoutMs = config.usageLimitTiming?.timeoutMs ?? 15_000;
+		this.collector = new UsageCollectionService(
+			db,
+			accounting,
+			snapshots,
+			gateway,
+			this.now,
+			config.usageLimitTiming?.timeoutMs ?? 15_000,
+		);
+		this.reports = new UsageReportService(accounting, this.collector);
+	}
+
+	onModuleInit() {
+		return this.collector.start();
+	}
+	onModuleDestroy() {
+		return this.collector.stop();
+	}
+	enqueueUsage(sessionId: string, event?: SessionEvent) {
+		this.collector.enqueue(sessionId, event);
+	}
+	captureUsageBeforeDelete(sessionId: string, final: GatewaySessionInfo) {
+		return this.collector.capture(sessionId, final);
 	}
 
 	// 四个限额均为 NULL 是显式不限量，和没有覆盖行是两种状态。查询完整实体以保留该行。
@@ -101,25 +115,6 @@ export class UsageLimitService {
 		)
 			throw new KitError("invalid_request", "日执行时长上限不能高于月度执行时长上限");
 	}
-	private observationValues(info: Pick<SessionDetail, "usage" | "stats">) {
-		const usage = SessionUsageSchema.safeParse(info.usage ?? {});
-		const stats = SessionStatsSchema.safeParse(info.stats ?? {});
-		return {
-			...(usage.success ? { input_tokens: usage.data.input_tokens, output_tokens: usage.data.output_tokens } : {}),
-			...(stats.success ? { active_seconds: stats.data.active_seconds } : {}),
-		};
-	}
-
-	private metric(limit: number | null, used: number, available: boolean): UsageLimitMetricState {
-		if (!available) return { limit, used: null, remaining: null, status: "unavailable" };
-		return {
-			limit,
-			used,
-			remaining: limit === null ? null : limit - used,
-			status: limit !== null && used >= limit ? "exceeded" : "ok",
-		};
-	}
-
 	/** 单指标限额断言（成员维度）：unavailable 一律拒发；exceeded 拒绝后续发送，本轮已受理的不强制停止。 */
 	private assertMemberMetric(
 		name: "tokens" | "active_seconds",
@@ -150,9 +145,17 @@ export class UsageLimitService {
 		}
 	}
 
-	private assertAvailable(current: MemberUsageLimitView) {
+	private assertAvailable(current: MemberUsageLimitView, durationDay?: string) {
 		this.assertMemberMetric("tokens", "month", current.month, current.tokens, current.reset_at);
-		this.assertMemberMetric("active_seconds", "month", current.month, current.active_seconds, current.reset_at);
+		const calendar = durationDay && current.cutover_at ? new UsageCalendar(current.cutover_at, this.now()) : undefined;
+		const month = durationDay?.slice(0, 7) ?? current.month;
+		this.assertMemberMetric(
+			"active_seconds",
+			"month",
+			month,
+			current.active_seconds,
+			calendar?.monthReset(month) ?? current.reset_at,
+		);
 		this.assertMemberMetric(
 			"tokens",
 			"day",
@@ -163,14 +166,15 @@ export class UsageLimitService {
 		this.assertMemberMetric(
 			"active_seconds",
 			"day",
-			current.day_state.day,
+			durationDay ?? current.day_state.day,
 			current.day_state.active_seconds,
-			current.day_state.reset_at,
+			calendar?.dayReset(durationDay) ?? current.day_state.reset_at,
 		);
 	}
 
 	/** 模版限额超限错误：月与日的明细键名、重置时间不同。 */
 	private templateQuotaError(
+		calendar: UsageCalendar,
 		name: string,
 		period: "month" | "day",
 		periodKey: string,
@@ -186,13 +190,14 @@ export class UsageLimitService {
 			limit,
 			used,
 			remaining: limit - used,
-			reset_at: period === "month" ? resetAtFor(periodKey) : dayResetAtFor(periodKey),
+			reset_at: period === "month" ? calendar.monthReset(periodKey) : calendar.dayReset(periodKey),
 		};
 		return new KitError("quota_exceeded", `${periodKey}${period === "month" ? " 月" : ""}该模版${unit}`, { details });
 	}
 
 	/** 模版限额仅在管理员设置覆盖时生效；用量不可确认时与成员限额同样拒发。 */
 	private assertTemplateMetric(
+		calendar: UsageCalendar,
 		name: string,
 		period: "month" | "day",
 		periodKey: string,
@@ -206,7 +211,7 @@ export class UsageLimitService {
 				retryable: true,
 				details: { metric: name, usage_unavailable: true, scope: "template" },
 			});
-		if (used >= limit) throw this.templateQuotaError(name, period, periodKey, limit, used);
+		if (used >= limit) throw this.templateQuotaError(calendar, name, period, periodKey, limit, used);
 	}
 
 	private uncertainSendError() {
@@ -227,12 +232,12 @@ export class UsageLimitService {
 		return await this.policy();
 	}
 
-	member(memberId: string, options: { dailyDays?: number } = {}) {
-		return this.locked(memberId, () => this.load(memberId, options.dailyDays));
+	member(memberId: string, options: { dailyDays?: number; sessionId?: string } = {}) {
+		return this.collector.locked(memberId, () => this.load(memberId, options.dailyDays, options.sessionId));
 	}
 
 	setMember(memberId: string, config: UsageLimitConfig, by: string) {
-		return this.locked(memberId, async () => {
+		return this.collector.locked(memberId, async () => {
 			await this.requireMember(memberId);
 			const parsed = UsageLimitConfigSchema.parse(config);
 			this.assertPeriodOrder(parsed);
@@ -243,7 +248,7 @@ export class UsageLimitService {
 	}
 
 	resetMember(memberId: string, by: string) {
-		return this.locked(memberId, async () => {
+		return this.collector.locked(memberId, async () => {
 			await this.requireMember(memberId);
 			await this.resetOverride(memberId);
 			await this.audit.append({ subject: by, action: "usage_limits.member.reset", target: memberId });
@@ -255,24 +260,8 @@ export class UsageLimitService {
 		return await this.templateView(templateId);
 	}
 
-	/** 模版用量逐日趋势：条目逐日账（模版限额账本启用后开始记录），零值补全到今天（UTC 日键）；
-	 * templateId 为 null 时聚合全部模版条目。 */
-	async templateDailyTrend(templateId: string | null, days: number): Promise<TemplateUsageTrend> {
-		const at = this.now();
-		const from = daysAgoKey(at, days - 1);
-		const rows = new Map((await this.accounting.templateDailyUsage(templateId, from)).map((row) => [row.day, row]));
-		const data = Array.from({ length: days }, (_, index) => {
-			const day = daysAgoKey(at, days - 1 - index);
-			const row = rows.get(day);
-			return { day, tokens: row?.tokens ?? 0, active_seconds: row?.active_seconds ?? 0 };
-		});
-		return {
-			days,
-			from_day: from,
-			to_day: dayKey(at),
-			since_day: await this.accounting.templateDailySince(templateId),
-			data,
-		};
+	templateDailyTrend(templateId: string | null, days: number): Promise<TemplateUsageTrend> {
+		return this.reports.templateDailyTrend(templateId, days);
 	}
 
 	async setTemplate(templateId: string, config: UsageLimitConfig, by: string) {
@@ -323,17 +312,6 @@ export class UsageLimitService {
 		);
 	}
 
-	private async locked<T>(memberId: string, work: () => Promise<T>): Promise<T> {
-		const previous = this.locks.get(memberId) ?? Promise.resolve();
-		const task = previous.catch(() => {}).then(work);
-		this.locks.set(memberId, task);
-		try {
-			return await task;
-		} finally {
-			if (this.locks.get(memberId) === task) this.locks.delete(memberId);
-		}
-	}
-
 	private async templateLocked<T>(entryId: string, work: () => Promise<T>): Promise<T> {
 		const previous = this.templateLocks.get(entryId) ?? Promise.resolve();
 		const task = previous.catch(() => {}).then(work);
@@ -345,94 +323,27 @@ export class UsageLimitService {
 		}
 	}
 
-	private async bounded<T>(promise: Promise<T>): Promise<T> {
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		try {
-			return await Promise.race([
-				promise,
-				new Promise<never>((_, reject) => {
-					timer = setTimeout(
-						() => reject(new KitError("provider_error", "用量查询超时，请稍后重试", { retryable: true })),
-						this.timeoutMs,
-					);
-				}),
-			]);
-		} finally {
-			clearTimeout(timer);
-		}
-	}
-
 	private async requireMember(memberId: string) {
 		if (!(await this.members.findById(memberId))) throw new KitError("not_found", "成员不存在");
 		return await this.accounting.prepare(memberId, this.now().toISOString());
 	}
 
-	private async readDetail(sessionId: string): Promise<{ info: GatewaySessionInfo | null; useLastKnown: boolean }> {
-		const saved = await this.snapshots.get(sessionId);
-		if (!saved?.deleted_at)
-			return { info: await this.bounded(this.gateway.getSession(sessionId)), useLastKnown: false };
-		return {
-			info: {
-				session_id: sessionId,
-				status: "deleted",
-				usage: {
-					...(saved.input_tokens !== null ? { input_tokens: saved.input_tokens } : {}),
-					...(saved.output_tokens !== null ? { output_tokens: saved.output_tokens } : {}),
-				},
-				stats: { ...(saved.active_seconds !== null ? { active_seconds: saved.active_seconds } : {}) },
-			},
-			useLastKnown: saved.finalized_at === null,
-		};
-	}
-
-	private async collectSession(sessionId: string, result: Collection) {
-		try {
-			const { info, useLastKnown } = await this.readDetail(sessionId);
-			if (!info) throw new Error("unavailable");
-			if (info.status === "deleted") result.deleted.add(sessionId);
-			const observed = await this.accounting.observe(
-				sessionId,
-				this.observationValues(info),
-				this.now().toISOString(),
-				useLastKnown,
-			);
-			result.observations.set(sessionId, observed);
-			result.details.set(sessionId, info);
-		} catch {
-			// 不回传 Provider 异常或将旧快照伪装成本次成功；迟到结果不会写入基线。
-			result.observations.set(sessionId, { tokens: false, active_seconds: false });
-		}
-	}
-
-	private async collect(
-		memberId: string,
-		include: (sessionId: string, month: string | null) => boolean | Promise<boolean> = () => true,
-		result: Collection = { observations: new Map(), details: new Map(), deleted: new Set(), preview: new Map() },
-	): Promise<Collection> {
-		const rows = [];
-		for (const row of await this.accounting.sessions(memberId)) {
-			if (!result.observations.has(row.session_id) && (await include(row.session_id, row.admission_month))) {
-				rows.push(row);
-			}
-		}
-		// 自有基线只在成员锁内写入；普通用量列表的后台刷新不会覆盖它。
-		for (let offset = 0; offset < rows.length; offset += 4) {
-			await Promise.all(rows.slice(offset, offset + 4).map((row) => this.collectSession(row.session_id, result)));
-		}
-		return result;
-	}
-
-	private async collectAdmission(memberId: string, sessionId: string, month: string, result?: Collection) {
+	private async collectAdmission(memberId: string, sessionId: string, month: string, result: Collection) {
+		const calendar = await this.collector.calendar();
 		const limited = this.hasUsageLimits(await this.limitsFor(memberId));
 		const requests = await this.accounting.pending(memberId);
 		const pending = new Set(requests.map((request) => request.session_id));
 		// 不限量也采集目标基线，但不等待无关历史。启用限额时核对本月用量及尚未结束的旧轮。
 		// 已删除会话使用本地用量，终态可解除旧请求对其他会话的保护。
-		const collected = await this.collect(
+		const collected = await this.collector.collect(
 			memberId,
-			async (id, admittedMonth) =>
+			async (id, admittedMonth, row) =>
 				id === sessionId ||
-				(limited && (admittedMonth === month || pending.has(id))) ||
+				(limited &&
+					(admittedMonth === month ||
+						admittedMonth === result.durationDay?.slice(0, 7) ||
+						pending.has(id) ||
+						(calendar.active && (!!row.sync_pending || !!row.duration_pending)))) ||
 				(pending.has(id) && Boolean((await this.snapshots.get(id))?.deleted_at)),
 			result,
 		);
@@ -443,135 +354,27 @@ export class UsageLimitService {
 		return collected;
 	}
 
-	/** 跨成员只读补采：不入账、不写他人基线，未入账增量记入 preview 供共享模版限额合计。 */
-	private async previewTemplateSessions(rows: UsageLimitSession[], collected: Collection) {
-		const pending = rows.filter((row) => !collected.observations.has(row.session_id));
-		for (let offset = 0; offset < pending.length; offset += 4) {
-			await Promise.all(
-				pending.slice(offset, offset + 4).map(async (row) => {
-					try {
-						const { info, useLastKnown } = await this.readDetail(row.session_id);
-						if (!info) throw new Error("unavailable");
-						const preview = this.accounting.previewDelta(row, this.observationValues(info), useLastKnown);
-						collected.preview.set(row.session_id, preview);
-						collected.observations.set(row.session_id, preview.available);
-					} catch {
-						// 不回传 Provider 异常，也不把旧账本值伪装成本次读取成功。
-						collected.observations.set(row.session_id, { tokens: false, active_seconds: false });
-					}
-				}),
-			);
-		}
-	}
-
 	private async view(
 		memberId: string,
 		started: string,
 		collected: Collection,
-		month = monthKey(this.now()),
-		targetSession?: string,
-		dailyDays = 30,
-	): Promise<MemberUsageLimitView> {
-		const limits = await this.limitsFor(memberId);
-		const used = await this.accounting.totals(memberId, month);
-		// 历史月份的不可读会话不会污染本月；复用它发送时仍须确认本次基线。
-		const relevant = (await this.accounting.sessions(memberId)).filter(
-			(row) => row.admission_month === month || row.session_id === targetSession,
-		);
-		const tokensAvailable = relevant.every((row) => collected.observations.get(row.session_id)?.tokens);
-		const secondsAvailable = relevant.every((row) => collected.observations.get(row.session_id)?.active_seconds);
-		// 每日用量窗口（默认近 30 天，含今天 UTC 日键升序、零值补全）；增量已由 observe 归因到采集确认日。
-		const at = this.now();
-		const dailyMap = new Map(
-			(await this.accounting.dailyUsage(memberId, daysAgoKey(at, dailyDays - 1))).map((row) => [row.day, row]),
-		);
-		const daily = Array.from({ length: dailyDays }, (_, index) => {
-			const day = daysAgoKey(at, dailyDays - 1 - index);
-			const row = dailyMap.get(day);
-			return {
-				day,
-				tokens: row?.tokens ?? 0,
-				active_seconds: row?.active_seconds ?? 0,
-			};
-		});
-		// 日维度状态：今日已用取自逐日账（当日增量由 observe 实时写入），可用性与月维度同源。
-		const day = dayKey(at);
-		const dayUsed = await this.accounting.memberDayTotals(memberId, day);
-		return {
-			member_id: memberId,
-			month,
-			reset_at: resetAtFor(month),
-			limits,
-			override: await this.override(memberId),
-			tokens: this.metric(limits.monthly_tokens, used.tokens, tokensAvailable && !used.tokens_unknown),
-			active_seconds: this.metric(
-				limits.monthly_active_seconds,
-				used.active_seconds,
-				secondsAvailable && !used.active_seconds_unknown,
-			),
-			day_state: {
-				day,
-				reset_at: dayResetAtFor(day),
-				tokens: this.metric(limits.daily_tokens, dayUsed.tokens, tokensAvailable && !used.tokens_unknown),
-				active_seconds: this.metric(
-					limits.daily_active_seconds,
-					dayUsed.active_seconds,
-					secondsAvailable && !used.active_seconds_unknown,
-				),
-			},
-			accounting_started_at: started,
-			daily,
-			...(tokensAvailable || secondsAvailable ? { refreshed_at: this.now().toISOString() } : {}),
-		};
-	}
-
-	/** 共享模版准入合计：条目月账 + 条目日账 + 全部未入账预览增量（增量按采集确认日归入当日）。 */
-	private async templateAdmissionTotals(
-		entryId: string,
 		month: string,
-		rows: UsageLimitSession[],
-		collected: Collection,
+		targetSession?: string,
+		dailyDays?: number,
 	) {
-		const monthTotals = await this.accounting.agentTotals(entryId, month);
-		const day = dayKey(this.now());
-		const dayTotals = await this.accounting.agentDayTotals(entryId, day);
-		const totals = {
-			dayKey: day,
-			tokens: monthTotals.tokens,
-			seconds: monthTotals.active_seconds,
-			dayTokens: dayTotals.tokens,
-			daySeconds: dayTotals.active_seconds,
-			tokensAvailable: true,
-			secondsAvailable: true,
-		};
-		for (const row of rows) {
-			const available = collected.observations.get(row.session_id);
-			totals.tokensAvailable = totals.tokensAvailable && (available?.tokens ?? false);
-			totals.secondsAvailable = totals.secondsAvailable && (available?.active_seconds ?? false);
-			const preview = collected.preview.get(row.session_id);
-			if (preview) {
-				totals.tokens += preview.tokenDelta;
-				totals.seconds += preview.secondsDelta;
-				totals.dayTokens += preview.tokenDelta;
-				totals.daySeconds += preview.secondsDelta;
-			}
-		}
-		return {
-			...totals,
-			// 月账未知标记与会话读取失败都会让合计不可信；日账无标记，只受读取失败影响。
-			monthTokensUnknown: monthTotals.tokens_unknown !== 0 || !totals.tokensAvailable,
-			monthSecondsUnknown: monthTotals.active_seconds_unknown !== 0 || !totals.secondsAvailable,
-			dayTokensUnknown: !totals.tokensAvailable,
-			daySecondsUnknown: !totals.secondsAvailable,
-		};
+		const override = await this.override(memberId);
+		const limits = override ?? (await this.policy()).limits;
+		return this.reports.member(limits, override, memberId, started, collected, month, targetSession, dailyDays);
 	}
 
 	/** 条目锁内的准入判断：先只读补采清单里尚未读取的会话，再按账本 + 未入账增量做共享限额检查。 */
 	private async admitTemplate(entryId: string, month: string, collected: Collection, override: UsageLimitConfig) {
-		const rows = await this.accounting.templateSessions(entryId, month);
-		await this.previewTemplateSessions(rows, collected);
-		const totals = await this.templateAdmissionTotals(entryId, month, rows, collected);
+		const calendar = await this.collector.calendar();
+		const totals = await this.collector.templateProjection(entryId, month, calendar, collected, (rows, preview) =>
+			this.reports.templateAdmissionTotals(calendar, entryId, month, rows, preview),
+		);
 		this.assertTemplateMetric(
+			calendar,
 			"tokens",
 			"month",
 			month,
@@ -580,15 +383,17 @@ export class UsageLimitService {
 			totals.monthTokensUnknown,
 		);
 		this.assertTemplateMetric(
+			calendar,
 			"active_seconds",
 			"month",
-			month,
+			totals.durationMonth,
 			override.monthly_active_seconds,
 			totals.seconds,
 			totals.monthSecondsUnknown,
 		);
-		// 日账无未知标记；本月相关会话读取失败时今日合计可能缺增量，按不可确认拒发。
+		// Token 和旧口径时长仍受完整性约束。新口径时长按正式与暂记合计判断。
 		this.assertTemplateMetric(
+			calendar,
 			"tokens",
 			"day",
 			totals.dayKey,
@@ -597,9 +402,10 @@ export class UsageLimitService {
 			totals.dayTokensUnknown,
 		);
 		this.assertTemplateMetric(
+			calendar,
 			"active_seconds",
 			"day",
-			totals.dayKey,
+			totals.durationDay,
 			override.daily_active_seconds,
 			totals.daySeconds,
 			totals.daySecondsUnknown,
@@ -607,7 +413,7 @@ export class UsageLimitService {
 	}
 
 	/** 模版限额准入：其他成员已发生、尚未采集的消耗以只读补采计入合计（不入账，自有基线
-	 * 仍只在成员锁内写入）；本次读取失败、字段缺失或计数倒退的会话不得凭旧账本放行。 */
+	 * 仍只在成员锁内写入）。 */
 	private async assertTemplateAdmission(entryId: string | null | undefined, month: string, collected: Collection) {
 		if (!entryId) return;
 		const override = await this.templateOverrideByEntry(entryId);
@@ -616,40 +422,11 @@ export class UsageLimitService {
 	}
 
 	private async templateView(templateId: string): Promise<TemplateUsageLimitView> {
-		const override = await this.templateOverride(templateId);
-		const limits = override ?? {
-			monthly_tokens: null,
-			monthly_active_seconds: null,
-			daily_tokens: null,
-			daily_active_seconds: null,
-		};
-		const month = monthKey(this.now());
-		const entryId = await this.templateEntryId(templateId);
-		const used = entryId
-			? await this.accounting.agentTotals(entryId, month)
-			: { tokens: 0, active_seconds: 0, tokens_unknown: 0, active_seconds_unknown: 0 };
-		const day = dayKey(this.now());
-		const dayUsed = entryId ? await this.accounting.agentDayTotals(entryId, day) : { tokens: 0, active_seconds: 0 };
-		return {
-			template_id: templateId,
-			month,
-			reset_at: resetAtFor(month),
-			limits,
-			override,
-			tokens: this.metric(limits.monthly_tokens, used.tokens, Boolean(entryId) && !used.tokens_unknown),
-			active_seconds: this.metric(
-				limits.monthly_active_seconds,
-				used.active_seconds,
-				Boolean(entryId) && !used.active_seconds_unknown,
-			),
-			day_state: {
-				day,
-				reset_at: dayResetAtFor(day),
-				tokens: this.metric(limits.daily_tokens, dayUsed.tokens, Boolean(entryId)),
-				active_seconds: this.metric(limits.daily_active_seconds, dayUsed.active_seconds, Boolean(entryId)),
-			},
-			...(entryId ? { refreshed_at: this.now().toISOString() } : {}),
-		};
+		return this.reports.template(
+			templateId,
+			await this.templateEntryId(templateId),
+			await this.templateOverride(templateId),
+		);
 	}
 
 	private async history(sessionId: string) {
@@ -657,7 +434,9 @@ export class UsageLimitService {
 		// 其他会话可能没有活跃 pump；一次性读取不得向共享注册表遗留空缓冲。
 		const registry = this.buffers.get(sessionId) ? this.buffers : createEventBufferRegistry();
 		try {
-			return await this.bounded(this.sessionHistory.readApprovalSnapshot(sessionId, registry, controller.signal));
+			return await this.collector.bounded(
+				this.sessionHistory.readApprovalSnapshot(sessionId, registry, controller.signal),
+			);
 		} finally {
 			controller.abort();
 		}
@@ -696,9 +475,23 @@ export class UsageLimitService {
 		}
 	}
 
-	private async load(memberId: string, dailyDays = 30) {
+	private async load(memberId: string, dailyDays = 30, sessionId?: string): Promise<MemberUsageLimitView> {
+		const local = sessionId ? await this.sessionIndex.getForSubject(sessionId, memberId) : null;
+		if (sessionId && !local) throw new KitError("not_found", "会话不存在");
 		const started = await this.requireMember(memberId);
-		return await this.view(memberId, started, await this.collect(memberId), monthKey(this.now()), undefined, dailyDays);
+		const collected = await this.collector.collect(memberId);
+		const month = (await this.collector.calendar()).month;
+		const view = await this.view(memberId, started, collected, month, undefined, dailyDays);
+		if (!local) return view;
+		// 恢复发送复用共享模板准入规则，不向当前用户暴露其他成员的消费明细。
+		try {
+			await this.assertTemplateAdmission(local.catalog_entry_id, month, collected);
+			return { ...view, template_available: true };
+		} catch (error) {
+			if (error instanceof KitError && (error.code === "quota_exceeded" || error.code === "conflict"))
+				return { ...view, template_available: false };
+			throw error;
+		}
 	}
 
 	private async submitAuthorized(
@@ -718,7 +511,7 @@ export class UsageLimitService {
 
 	private async finishSend(sessionId: string, key: string, send: () => Promise<Accepted>, reject: () => Promise<void>) {
 		try {
-			const result = await this.bounded(send());
+			const result = await this.collector.bounded(send());
 			await this.accounting.accepted(sessionId, key, result.event_ids);
 			return result;
 		} catch (error) {
@@ -751,7 +544,11 @@ export class UsageLimitService {
 	}
 
 	private async admissionMonth(sessionId: string, continuation: boolean, at = this.now()) {
-		return (continuation && (await this.accounting.session(sessionId))?.admission_month) || monthKey(at);
+		const calendar = await this.collector.calendar(at);
+		return (
+			(!calendar.active && continuation && (await this.accounting.session(sessionId))?.admission_month) ||
+			calendar.month
+		);
 	}
 
 	private async assertNoUncertain(memberId: string) {
@@ -781,14 +578,19 @@ export class UsageLimitService {
 			const rollbackTurn = await recordTurn?.();
 			return this.submitAuthorized(send, authorize, rollbackTurn);
 		}
-		return this.locked(local.subject_id, async () => {
+		return this.collector.locked(local.subject_id, async () => {
 			const existing = this.replay(await this.accounting.request(sessionId, key), hash);
 			if (existing) return existing;
 			const started = await this.requireMember(local.subject_id);
+			const collection = this.collector.empty();
+			if (continuation && (await this.collector.calendar()).active) {
+				collection.durationDay = await this.accounting.durationDay(sessionId);
+			}
 			const collected = await this.collectAdmission(
 				local.subject_id,
 				sessionId,
 				await this.admissionMonth(sessionId, continuation),
+				collection,
 			);
 			const current = await this.view(
 				local.subject_id,
@@ -815,6 +617,7 @@ export class UsageLimitService {
 						await this.admissionMonth(sessionId, continuation),
 						sessionId,
 					),
+					collected.durationDay,
 				);
 				await this.checkPending(local.subject_id, collected, continuation ? sessionId : undefined);
 				const info = collected.details.get(sessionId);
@@ -835,10 +638,17 @@ export class UsageLimitService {
 			if (this.hasUsageLimits(await this.limitsFor(local.subject_id)) && !executionChecked) await checkExecution();
 			// 此同步检查是准入点；之后才记受理账本，不在记账后因政策变更追溯拒绝。
 			const admittedAt = this.now();
+			const calendar = await this.collector.calendar(admittedAt);
 			const admittedMonth = await this.admissionMonth(sessionId, continuation, admittedAt);
-			this.assertAvailable(await this.view(local.subject_id, started, collected, admittedMonth, sessionId));
+			this.assertAvailable(
+				await this.view(local.subject_id, started, collected, admittedMonth, sessionId),
+				collected.durationDay,
+			);
 			await this.assertTemplateAdmission(local.catalog_entry_id, admittedMonth, collected);
 			await authorize?.();
+			const checked = await this.collector.calendar();
+			if (checked.day !== calendar.day || checked.active !== calendar.active)
+				throw new KitError("conflict", "用量周期已重置，请重试", { retryable: true });
 			const { reject, rollbackTurn } = await this.db.transaction(async () => {
 				const rollbackTurn = await recordTurn?.();
 				const reject = await this.accounting.begin({
@@ -846,7 +656,10 @@ export class UsageLimitService {
 					memberId: local.subject_id,
 					key,
 					hash,
-					month: monthKey(admittedAt),
+					month: calendar.month,
+					day: calendar.active ? calendar.day : undefined,
+					durationActive: calendar.durationActive,
+					running: ["running", "rescheduling"].includes(collected.details.get(sessionId)?.status ?? ""),
 					previousStatus,
 					now: admittedAt.toISOString(),
 					continuation,

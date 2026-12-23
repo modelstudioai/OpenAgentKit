@@ -106,7 +106,10 @@ test("兼容无成员限额的后端：展示 Credits 用量，申请提交后�
 	if (isMobile) await page.setViewportSize({ width: 320, height: 844 });
 	const slug = `quota-agent-${Date.now()}`;
 	await seedListedAgent(request, slug, slug);
-	await page.route("**/api/kit/usage-limits", (route) => route.fulfill({ json: { data: null } }));
+	await page.route(
+		(url) => url.pathname === "/api/kit/usage-limits",
+		(route) => route.fulfill({ json: { data: null } }),
+	);
 	// Credits 后端会把待审申请同时放在 quota 和请求列表中。申请仍走真实写入和读取。
 	await page.route(
 		(url) => url.pathname === "/api/kit/quota",
@@ -158,7 +161,7 @@ test("成员达到 Token 限额后保留草稿，提高限额并刷新后可继�
 	await composer.fill("turn one");
 	await send.click();
 	await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible({ timeout: 15_000 });
-	await expect(page.getByText("空闲", { exact: true })).toBeVisible();
+	await expect(send).toBeVisible();
 
 	const limit = await request.get("/api/kit/usage-limits");
 	expect(limit.ok()).toBe(true);
@@ -186,5 +189,6 @@ test("成员达到 Token 限额后保留草稿，提高限额并刷新后可继�
 	const accepted = page.waitForResponse((res) => res.request().method() === "POST" && res.url().endsWith("/messages"));
 	await send.click();
 	expect((await accepted).ok()).toBe(true);
-	await expect(page.getByText("空闲", { exact: true })).toBeVisible();
+	await expect(page.getByText(/mock gateway 的流式回答/)).toHaveCount(2);
+	await expect(send).toBeVisible();
 });

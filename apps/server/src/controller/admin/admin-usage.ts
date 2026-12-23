@@ -59,7 +59,7 @@ const getUsageTemplatesDailyTrendRoute = defineRoute({
 	responses: {
 		200: {
 			description:
-				"模版用量逐日趋势（限额账本条目逐日账：tokens=输入+输出增量、active_seconds=执行时长增量，按采集确认日归属，自模版限额账本启用起记录、不含更早历史）；template_id 缺省为全部模版条目求和；零值补全到今天（UTC 日键）；模版不存在 404",
+				"模版限额账本逐日趋势。旧账保留 UTC 日键。切换后按北京时间统计，Token 归模型调用结束日，执行时长归受理日。tokens_status 为 incomplete 时仅含已确认小计。template_id 缺省为全部模版条目求和，模版不存在返回 404。",
 			content: { "application/json": { schema: z.object({ data: TemplateUsageTrendSchema }) } },
 		},
 		...errors,

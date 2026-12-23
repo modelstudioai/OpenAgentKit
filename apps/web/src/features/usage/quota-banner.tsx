@@ -7,10 +7,12 @@ import type { QuotaExceededDetails } from "../../lib/quota-error.ts";
 /** 按服务端新结果解除发送禁用；失败、缺失和仍超限均保留草稿与禁用状态。 */
 export function QuotaBanner({
 	details,
+	sessionId,
 	onRecovered,
 	onOpenUsage,
 }: {
 	details: QuotaExceededDetails;
+	sessionId: string | null;
 	onRecovered: () => void;
 	onOpenUsage: () => void;
 }) {
@@ -24,7 +26,7 @@ export function QuotaBanner({
 	const label =
 		details.metric === "tokens" ? "Token" : details.metric === "active_seconds" ? t("quota.metricSeconds") : "Credits";
 	async function recheck() {
-		if (await limits.recheck()) onRecovered();
+		if (await limits.recheck({ sessionId, scope: details.scope })) onRecovered();
 	}
 	return (
 		<div
@@ -34,7 +36,7 @@ export function QuotaBanner({
 		>
 			<div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
 				<p className="text-[var(--kit-danger)]">
-					{t("quota.exceededPrefix", {
+					{t(details.scope === "template" ? "quota.templateExceededPrefix" : "quota.exceededPrefix", {
 						period: details.period === "day" ? t("quota.today") : t("quota.month"),
 						metric: label,
 					})}

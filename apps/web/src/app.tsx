@@ -482,7 +482,11 @@ function ChatView({
 	// 切换已有会话时重置 Sender 的局部选区与候选面板，草稿由 Shell 按目标清理。
 	const lastSessionRef = useRef<string | null>(null);
 	useEffect(() => {
-		if (lastSessionRef.current !== null) setDraftScope((value) => value + 1);
+		if (lastSessionRef.current !== null) {
+			setDraftScope((value) => value + 1);
+			// 新会话可能绑定不同模版，个人额度仍需重新核对。
+			setQuotaError((error) => (error?.scope === "template" ? null : error));
+		}
 		lastSessionRef.current = sessionId;
 	}, [sessionId]);
 	const {
@@ -753,6 +757,8 @@ function ChatView({
 		>
 			{quotaError && (
 				<QuotaBanner
+					key={sessionId}
+					sessionId={sessionId}
 					details={quotaError}
 					onRecovered={() => setQuotaError(null)}
 					onOpenUsage={() => navigate({ view: "usage" })}

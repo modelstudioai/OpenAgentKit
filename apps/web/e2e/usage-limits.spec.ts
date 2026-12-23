@@ -2,7 +2,6 @@ import {
 	type MemberUsageLimitView,
 	type MemberUsageSummary,
 	type MemberView,
-	PROTOCOL_VERSION,
 	SESSION_USAGE_METRICS,
 	type UsageLimitConfig,
 	UsageLimitConfigSchema,
@@ -20,9 +19,9 @@ const unlimited: UsageLimitConfig = {
 };
 const headers = { authorization: `Bearer ${ADMIN_TOKEN}` };
 
-async function openConsole(page: Page, url: string, apiBase: string, token = ADMIN_TOKEN) {
+async function openConsole(page: Page, url: string, apiBase: string) {
 	await page.goto(`${url}/?api=${encodeURIComponent(apiBase)}`);
-	await submitConsoleLogin(page, token);
+	await submitConsoleLogin(page);
 	await openConsoleNavigation(page);
 	await page.getByTestId("usage-tab").click();
 	await expect(page.getByRole("heading", { name: "Session 用量", exact: true })).toBeVisible();
@@ -116,7 +115,7 @@ test("月度限额保存与回读：默认、个人与恢复默认；发送达�
 		await experience.getByLabel("消息输入").fill("第一轮消耗恰好达到 Token 月度限额");
 		await experience.getByRole("button", { name: "发送", exact: true }).click();
 		await expect(experience.getByText(/mock gateway 的流式回答/).first()).toBeVisible();
-		await expect(experience.getByText("空闲", { exact: true })).toBeVisible();
+		await expect(experience.getByRole("button", { name: "发送", exact: true })).toBeVisible();
 		const denied = experience.waitForResponse(
 			(response) => /\/messages$/.test(new URL(response.url()).pathname) && response.status() === 403,
 		);
@@ -142,14 +141,14 @@ test("月度限额保存与回读：默认、个人与恢复默认；发送达�
 		);
 		await experience.getByRole("button", { name: "发送", exact: true }).click();
 		expect((await accepted).ok()).toBe(true);
-		await expect(experience.getByText("空闲", { exact: true })).toBeVisible();
+		await expect(experience.getByText(/mock gateway 的流式回答/)).toHaveCount(2);
+		await expect(experience.getByRole("button", { name: "发送", exact: true })).toBeVisible();
 	} finally {
 		await experience.close();
 		await request.put("/api/admin/usage-limits/policy", { headers, data: unlimited });
 	}
 });
 
-const fixtureBase = "https://usage-limits.example/kit";
 const fixtureLimits: UsageLimitConfig = { ...unlimited, monthly_tokens: 100, monthly_active_seconds: 3600 };
 
 function fixtureSummary(): MemberUsageSummary {
@@ -165,7 +164,7 @@ function fixtureSummary(): MemberUsageSummary {
 	};
 }
 
-async function fixtureConsole(page: Page, consoleUrl: string) {
+async function fixtureConsole(page: Page, consoleUrl: string, apiBase: string) {
 	const summary = fixtureSummary();
 	const member: MemberView = {
 		member_id: "member-limits",
@@ -179,15 +178,18 @@ async function fixtureConsole(page: Page, consoleUrl: string) {
 	};
 	let current: MemberUsageLimitView = {
 		member_id: member.member_id,
+		accounting_version: "event_v1",
+		cutover_at: "2026-10-24T16:00:00Z",
+		time_zone: "Asia/Shanghai",
 		month: "2026-10",
-		reset_at: "2026-11-01T00:00:00Z",
+		reset_at: "2026-10-31T16:00:00Z",
 		limits: fixtureLimits,
 		override: fixtureLimits,
 		tokens: { limit: 100, used: 120, remaining: -20, status: "exceeded" },
 		active_seconds: { limit: 3600, used: null, remaining: null, status: "unavailable" },
 		day_state: {
 			day: "2026-10-26",
-			reset_at: "2026-10-27T00:00:00Z",
+			reset_at: "2026-10-26T16:00:00Z",
 			tokens: { limit: null, used: 120, remaining: null, status: "ok" },
 			active_seconds: { limit: null, used: null, remaining: null, status: "unavailable" },
 		},
@@ -217,7 +219,6 @@ async function fixtureConsole(page: Page, consoleUrl: string) {
 		return route.fulfill({ json: { data: current } });
 	}
 	const responses: Record<string, unknown> = {
-		identity: { role: "admin", subject: "admin:admin:fixture" },
 		members: [member],
 		[`members/${member.member_id}`]: member,
 		[`members/${member.member_id}/usage`]: summary,
@@ -225,22 +226,27 @@ async function fixtureConsole(page: Page, consoleUrl: string) {
 		"usage/trend": emptyUsageTrend(),
 		"usage-limits/policy": { limits: unlimited },
 	};
-	await page.route(`${fixtureBase}/api/**`, async (route) => {
+	// 由 Mock Server 完成管理员登录与身份确认，仅替换用量页面的业务数据。
+	await page.route(`${apiBase}/api/admin/**`, async (route) => {
 		const path = new URL(route.request().url()).pathname;
-		if (path.endsWith("/config"))
-			return route.fulfill({ json: { data: { apiBaseUrl: fixtureBase, protocolVersion: PROTOCOL_VERSION } } });
-		expect(route.request().headers().authorization).toBe("Bearer limit-ui");
+		if (!/^\/api\/admin\/(members|usage|usage-limits)(\/|$)/.test(path)) return route.continue();
+		expect(route.request().headers()["x-kit-session"]).toBe("cookie");
+		expect(route.request().headers()["x-kit-session-id"]).toBeTruthy();
 		if (path.endsWith("/usage-limit")) return respondMemberLimit(route);
 		const resource = path.split("/api/admin/")[1] ?? "";
 		return route.fulfill({ json: { data: responses[resource] ?? [] } });
 	});
-	await openConsole(page, consoleUrl, fixtureBase, "limit-ui");
+	await openConsole(page, consoleUrl, apiBase);
 	return { writes };
 }
 
 test("限额设置：采集不可确认仍可编辑，0 有效，保存失败保留差异并显式重试", async ({ page }, info) => {
 	await page.setViewportSize({ width: 390, height: 844 });
-	const { writes } = await fixtureConsole(page, String(info.config.metadata.consoleUrl));
+	const { writes } = await fixtureConsole(
+		page,
+		String(info.config.metadata.consoleUrl),
+		String(info.config.metadata.apiBaseUrl),
+	);
 	await page
 		.getByRole("row", { name: /限额样例成员/ })
 		.getByRole("button", { name: "设置限额", exact: true })
@@ -272,7 +278,11 @@ test("限额设置：采集不可确认仍可编辑，0 有效，保存失败保
 });
 
 test("管理员可查看成员限额和采集状态，打开明细不提交设置", async ({ page }, info) => {
-	const { writes } = await fixtureConsole(page, String(info.config.metadata.consoleUrl));
+	const { writes } = await fixtureConsole(
+		page,
+		String(info.config.metadata.consoleUrl),
+		String(info.config.metadata.apiBaseUrl),
+	);
 	const row = page.getByRole("row", { name: /限额样例成员/ });
 	await expect(row).toBeVisible();
 	await page.getByRole("button", { name: "限额设置", exact: true }).click();
@@ -284,6 +294,9 @@ test("管理员可查看成员限额和采集状态，打开明细不提交设�
 	await expect(panel).toContainText("已用 120 / 100");
 	await expect(panel).toContainText("已达限额，后续发送受限");
 	await expect(panel).toContainText("用量暂不可确认");
+	await expect(panel).toContainText("按月统计，北京时间");
+	await expect(panel).toContainText("2026/11/1 00:00:00");
+	await expect(panel).toContainText("自北京时间 2026/10/25 00:00:00 起切换");
 	await expect(panel.getByRole("button", { name: /^(保存限额|恢复默认)$/ })).toHaveCount(0);
 	expect(writes).toEqual([]);
 });

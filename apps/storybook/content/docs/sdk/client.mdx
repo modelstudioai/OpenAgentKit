@@ -366,7 +366,7 @@ Provider 的预签名 URL 不下发给浏览器。
 | `archiveSession(id, confirmation)` / `deleteSession(id, confirmation)` | 显式确认后携带 `plan_id`、`confirm_token` 执行 |
 | `uploadFile(file)` / `downloadFile(fileId, { sessionId?, signal? })` | 带当前身份上传 / 下载文件；下载返回 Response |
 | `fileStatus(fileId)` | 读取 `{ file_id, status, available }`，available=true 后才提交附件 |
-| `usageLimits({ days? }, signal?)` | 本地成员日/月 Token 和执行时长限额；非本地成员明确返回 null |
+| `usageLimits({ days?, session_id? }, signal?)` | 本地成员日/月 Token 和执行时长限额。传本人体验会话 ID 时返回共享模版额度是否可用。非本地成员返回 null |
 | `fileDownloadUrl(fileId)` | 仅生成代理 URL，不执行鉴权请求 |
 
 直接调用 `sendMessage` 不会替你建立前端订阅或管理乐观消息。对话页面优先使用 `useChat`，

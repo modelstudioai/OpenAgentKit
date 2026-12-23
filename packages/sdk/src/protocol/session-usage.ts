@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { accountingFields, dailyTokensStatus } from "./usage-limits.ts";
 
 const counter = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const seconds = z.number().nonnegative().finite();
@@ -124,11 +125,13 @@ export type TemplateSessionsPage = z.infer<typeof TemplateSessionsPageSchema>;
 export const TemplateUsageTrendPointSchema = z.object({
 	day: z.string(),
 	tokens: counter,
+	tokens_status: dailyTokensStatus,
 	active_seconds: seconds,
 });
 export type TemplateUsageTrendPoint = z.infer<typeof TemplateUsageTrendPointSchema>;
-/** 模版用量逐日趋势：条目逐日账自模版限额账本启用后开始记录（增量归因采集确认日），不含更早历史；零值补全到今天（UTC 日键）。 */
+/** 模版用量逐日趋势，旧日账按 UTC 保留，切换后使用北京时间。 */
 export const TemplateUsageTrendSchema = z.object({
+	...accountingFields,
 	days: z.number().int(),
 	from_day: z.string(),
 	to_day: z.string(),

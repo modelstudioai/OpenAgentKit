@@ -1,7 +1,7 @@
 /** usage 命名空间：用量标签页与限额编辑链路（月/日周期、面板、确认弹窗）。 */
 export default {
 	limitNotice:
-		"按 UTC 统计：月度每轮归开始月，日度增量归采集确认日，均不回填启用前的历史。Token 为输入 + 输出，不额外累加缓存 Token；运行时长只统计执行时间。月度与日度独立生效，任一周期、任一指标达到限额即拦截后续发送；正在执行的一轮可能超限，不会强制停止。日度上限未设置时跟随月度上限约束，两者都未设置才不限量；日度上限不能高于月度上限。",
+		"切换到北京时间后，每天和每月均从零点起算。Token 按模型调用结束时间统计，输入和输出相加，缓存不重复计入。启用执行时长事件计量后，按实际运行区间分日。旧轮次和暂记时长归原受理日，缺失时长按已入账小计校验限额。切换前沿用 UTC 规则，日增量归采集确认日，月增量归该轮开始月。任一启用的指标达限后拦截后续发送，正在执行的一轮可超限。日上限不得高于月上限，未设日上限时仍受月上限约束。",
 	unlimited: "不限量",
 	unitSeconds: "秒",
 	period: {
@@ -23,7 +23,9 @@ export default {
 		tokenSub: "输入 + 输出",
 		runtimeLabel: "运行时长",
 		runtimeSub: "只统计执行时间",
-		rowMeta: "{{key}}（UTC {{period}}） · 下次重置 {{reset}} UTC · 计量启用 {{started}} · 最近更新 {{updated}} UTC",
+		beijing: "北京时间",
+		cutover: "自北京时间 {{time}} 起切换，切换月保留此前按 UTC 统计的用量。",
+		rowMeta: "{{key}}（按{{period}}统计，{{zone}}） · 下次重置 {{reset}} · 计量启用 {{started}} · 最近更新 {{updated}}",
 		progressAria: "{{label}}用量进度",
 		rulesTitle: "限额规则",
 		rulesButton: "规则说明",
@@ -82,6 +84,10 @@ export default {
 		used: "已用",
 		limit: "上限",
 		remaining: "剩余",
+		unknownTime: "暂无可确认时长",
+		provisionalTime: "已用时长中有 {{amount}} 暂记在请求受理日，已计入额度。",
+		incompleteTime: "部分运行时长缺少记录，按已记录时长校验限额。",
+		remainingEstimate: "暂余 {{amount}}",
 		pendingConfirm: "待确认",
 		followMonth: "跟随月度（{{amount}}）",
 		status: {
@@ -91,7 +97,7 @@ export default {
 		},
 	},
 	periodStatus: {
-		meta: "{{key}}（UTC {{period}}） · {{scope}} · 下次重置：{{reset}} UTC",
+		meta: "{{key}}（按{{period}}统计，{{zone}}） · {{scope}} · 下次重置 {{reset}}",
 		tokensMonth: "当月 Token（输入 + 输出）",
 		tokensDay: "今日 Token（输入 + 输出）",
 		secondsMonth: "当月运行时长",
