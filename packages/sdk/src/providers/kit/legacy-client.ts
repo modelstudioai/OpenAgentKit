@@ -2,6 +2,8 @@ import type {
 	AgentDetail,
 	AgentSummary,
 	AttachmentRef,
+	ClarificationCall,
+	ClarificationResponse,
 	ConfidentialOidcOnboardingRequest,
 	CookieMemberAuthView,
 	EventsPage,
@@ -262,6 +264,20 @@ export function createLegacyKitClient(options: LegacyKitClientOptions) {
 					body: JSON.stringify(body),
 				})
 				.then((r) => r.data),
+		clarifications: (sessionId: string, signal?: AbortSignal) =>
+			transport
+				.request<{ data: { pending: ClarificationCall[] } }>(
+					`/api/kit/sessions/${encodeURIComponent(sessionId)}/clarifications`,
+					{ signal },
+				)
+				.then((response) => response.data),
+		submitClarification: (sessionId: string, body: ClarificationResponse, signal?: AbortSignal) =>
+			transport
+				.request<{ data: { event_ids: string[] } }>(
+					`/api/kit/sessions/${encodeURIComponent(sessionId)}/clarifications/responses`,
+					{ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal },
+				)
+				.then((response) => response.data),
 		localTools: (sessionId: string, signal?: AbortSignal) =>
 			transport
 				.request<{ data: LocalToolState }>(`/api/kit/sessions/${encodeURIComponent(sessionId)}/local-tools`, { signal })

@@ -3,6 +3,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import {
 	type ApplyRequest,
 	type AttachmentRef,
+	type ClarificationResponse,
 	type CreateSessionRequest,
 	KitError,
 	type LocalToolOutput,
@@ -246,23 +247,36 @@ export class KitSessionService {
 		return action === "archive" ? { archived: true } : { deleted: true };
 	}
 
-	private async localToolAccess(subject: string, sessionId: string) {
+	private async functionAccess(subject: string, sessionId: string) {
 		const row = await this.requireSession(subject, sessionId);
-		if (row.status === "archived") throw new KitError("conflict", "已归档的会话不能使用本地工具");
+		if (row.status === "archived") throw new KitError("conflict", "已归档的会话不能回填 Function");
 		if (row.access.permission !== "use") throw new KitError("forbidden", "该会话仅可查看历史");
 	}
 
 	async localTools(subject: string, sessionId: string) {
-		await this.localToolAccess(subject, sessionId);
+		await this.functionAccess(subject, sessionId);
 		const state = await this.sessions.localTools(sessionId);
-		await this.localToolAccess(subject, sessionId);
+		await this.functionAccess(subject, sessionId);
 		return state;
 	}
 
 	async submitLocalToolOutput(subject: string, sessionId: string, output: LocalToolOutput) {
-		const authorize = () => this.localToolAccess(subject, sessionId);
+		const authorize = () => this.functionAccess(subject, sessionId);
 		await authorize();
 		return this.sessions.submitLocalToolOutput(sessionId, output, authorize);
+	}
+
+	async clarifications(subject: string, sessionId: string) {
+		await this.functionAccess(subject, sessionId);
+		const state = await this.sessions.clarifications(sessionId);
+		await this.functionAccess(subject, sessionId);
+		return state;
+	}
+
+	async submitClarification(subject: string, sessionId: string, response: ClarificationResponse) {
+		const authorize = () => this.functionAccess(subject, sessionId);
+		await authorize();
+		return this.sessions.submitClarification(sessionId, response, authorize);
 	}
 
 	async approvals(subject: string, sessionId: string) {

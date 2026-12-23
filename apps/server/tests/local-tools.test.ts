@@ -1,4 +1,6 @@
 import {
+	ClarificationStateSchema,
+	eventDataOf,
 	kitLocalFunctions,
 	type LocalToolDefinition,
 	type LocalToolOutput,
@@ -91,6 +93,50 @@ async function setup(preset = true) {
 	};
 	return { app, get, message, submit, pending, path, headers, entry, services, id };
 }
+
+it("员工澄清只接受当前调用的结构化答案，并与本机回填隔离", async () => {
+	const { app, headers, message, get, submit, services, id } = await setup();
+	const path = `/api/kit/sessions/${id}/clarifications`;
+	const read = async () => {
+		const response = await app.request(path, { headers });
+		expect(response.status).toBe(200);
+		const body = (await response.json()) as { data: unknown };
+		return ClarificationStateSchema.parse(body.data);
+	};
+	const respond = (body: unknown) =>
+		app.request(`${path}/responses`, { method: "POST", headers, body: JSON.stringify(body) });
+	const questions = [
+		{
+			id: "topic",
+			prompt: "选择一个主题",
+			type: "single",
+			options: [
+				{ id: "A", label: "主题 A" },
+				{ id: "B", label: "主题 B" },
+			],
+		},
+	];
+	expect((await message(`kit_ask_user ${JSON.stringify({ questions })}`)).status).toBe(202);
+	const [call] = (await read()).pending;
+	expect(call?.questions).toEqual(questions);
+	expect((await get()).pending).toEqual([]);
+	const { request_event_id, call_id } = call!;
+	const identity = { request_event_id, call_id };
+	expect((await submit({ ...identity, output: "forbidden", is_error: false })).status).toBe(409);
+	expect((await app.request(path, { headers: { ...headers, ...employeeHeaders("other") } })).status).toBe(404);
+	const reply = { ...identity, status: "submitted", answers: [{ questionId: "topic", optionIds: ["A"] }] };
+	expect((await respond({ ...reply, answers: [{ questionId: "topic", optionIds: ["C"] }] })).status).toBe(400);
+	expect((await respond(reply)).status).toBe(202);
+	expect((await respond(reply)).status).toBe(409);
+	await vi.waitFor(async () => expect((await services.gateway.getSession(id))?.stop_reason?.type).toBe("end_turn"));
+	const { events } = await services.gateway.listEvents(id);
+	const outputs = events.filter((event) => event.type === "function_call_output");
+	expect(outputs).toHaveLength(1);
+	expect(JSON.parse(String(eventDataOf(outputs[0]!)?.output))).toEqual({
+		status: "submitted",
+		answers: [{ questionId: "topic", status: "answered", optionIds: ["A"] }],
+	});
+});
 
 describe("员工会话本地 Function", () => {
 	it("仅允许本人操作，待办期间阻止新消息，按请求与线程回填并恢复同一会话", async () => {

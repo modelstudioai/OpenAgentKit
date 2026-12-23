@@ -326,7 +326,15 @@ export const Message = defineComponent({
 				}
 			}
 			if (streaming && message.role === "assistant") {
-				nodes.push(h(ProcessingIndicator, { className: "mt-1" }));
+				const awaitingClarification = message.parts.some(
+					(part) => part.type === "tool" && part.name === "kit_ask_user" && part.status === "running",
+				);
+				nodes.push(
+					h(ProcessingIndicator, {
+						className: "mt-1",
+						label: awaitingClarification ? strings.value.awaitingClarification : undefined,
+					}),
+				);
 			}
 			const surface = surfaceClass(props.variant, message.role);
 			const actions = renderActions(message, text, strings.value, props.onCopy);

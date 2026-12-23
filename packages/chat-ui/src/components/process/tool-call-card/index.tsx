@@ -55,14 +55,17 @@ export function ToolCallCard({
 	strings?: Partial<ToolCallCardStrings>;
 }) {
 	const strings = resolveStrings(toolCallCardStrings, useKitLocale(), stringsOverride);
-	const { verb, badge } = toolSummary({ name: part.name, input: part.input });
+	const clarification = part.name === "kit_ask_user";
+	const { verb, badge } = clarification
+		? { verb: strings.clarification, badge: undefined }
+		: toolSummary({ name: part.name, input: part.input });
 	const inputText = part.input !== undefined ? displayValue(part.input, strings.serializeFallback) : "";
 	return (
 		<ProcessStep
 			ariaLabel={format(strings.aria, { name: part.name })}
 			verb={verb}
 			preview={badge}
-			status={strings.status[part.status]}
+			status={clarification && part.status === "running" ? strings.waitingForAnswer : strings.status[part.status]}
 			state={part.status === "running" ? "running" : part.status === "error" ? "failed" : "done"}
 			className={className}
 			contentMaxHeight={contentMaxHeight}

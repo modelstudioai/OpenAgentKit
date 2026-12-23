@@ -12,7 +12,7 @@ import {
 } from "@openagentkit/sdk/protocol";
 import type { ChatProvider } from "@openagentkit/sdk/providers";
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
-import type { SessionAction } from "@openagentkit/sdk/sessions";
+import { hasClarificationRequest, type SessionAction } from "@openagentkit/sdk/sessions";
 import { useSessionDirectory, useSessionSearch } from "@openagentkit/sdk/sessions/hooks-vue";
 import { type QuotaExceededDetails, readQuotaExceeded } from "@openagentkit/sdk/usage";
 import {
@@ -57,6 +57,7 @@ import LanguageSwitcher from "../auth/language-switcher.vue";
 import MemberAccount from "../auth/member-account.vue";
 import ArtifactCard from "../chat/artifact-card.vue";
 import AsidePanel from "../chat/aside-panel.vue";
+import Clarifications from "../chat/clarifications.vue";
 import ExperienceSender from "../chat/experience-sender.vue";
 import LocalApproval from "../chat/local-approval.vue";
 import LocalToolsButton from "../chat/local-tools-button.vue";
@@ -1002,6 +1003,12 @@ function stopChat() {
 				@stop="stopChat"
 			>
 				<template #sender>
+					<Clarifications
+						v-if="!readOnly && !revoked && !detailError && sessionId && chat.connection.value === 'connected' && chat.phase.value === 'requires_action' && hasClarificationRequest(chat.messages.value, chat.threads.value)"
+						:key="sessionId"
+						:client="client"
+						:session-id="sessionId"
+					/>
 					<p v-if="readOnly" role="status" class="px-4 py-3 text-center text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
 						{{ t(historyOnly ? 'chat:access.historyOnly' : 'chat:access.readOnly') }}
 					</p>

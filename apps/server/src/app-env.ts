@@ -95,6 +95,8 @@ export interface KitServices {
 		| "toolApprovals"
 		| "localTools"
 		| "submitLocalToolOutput"
+		| "clarifications"
+		| "submitClarification"
 		| "respondToolApproval"
 		| "download"
 		| "upload"

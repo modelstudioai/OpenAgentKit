@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { KitError, type LocalToolCall, LocalToolDefinitionSchema, type SessionEvent } from "@openagentkit/sdk/protocol";
+import {
+	ClarificationArgumentsSchema,
+	clarificationFunctionName,
+	KitError,
+	type LocalToolCall,
+	LocalToolDefinitionSchema,
+	type SessionEvent,
+} from "@openagentkit/sdk/protocol";
 import { z } from "zod";
 import type { ProviderGateway } from "../types.ts";
 
@@ -9,6 +16,7 @@ export interface MockFunctionState {
 	status: string;
 	stopReason?: string;
 	localPreset?: boolean;
+	clarification?: boolean;
 	localSelection?: Selection;
 	localCall?: LocalToolCall;
 }
@@ -74,6 +82,16 @@ function enqueue<T extends MockFunctionState>(session: T, selected: Selection, p
 
 /** Mock 只模拟选用已授权的 Function，不在 server 读写任何本机内容。 */
 export function beginMockFunction<T extends MockFunctionState>(session: T, text: string, push: Push<T>) {
+	if (session.clarification && text.startsWith(`${clarificationFunctionName} `)) {
+		try {
+			const argumentsValue = ClarificationArgumentsSchema.parse(
+				JSON.parse(text.slice(clarificationFunctionName.length)),
+			);
+			return enqueue(session, { name: clarificationFunctionName, arguments: argumentsValue }, push);
+		} catch {
+			return false;
+		}
+	}
 	if (!session.localPreset) return false;
 	const selected = request(text);
 	if (!selected) return false;
@@ -109,6 +127,7 @@ export function mockLocalToolGateway<T extends MockFunctionState>(
 				status: session.status,
 				requiresAction: session.stopReason === "requires_action",
 				mode: session.localPreset ? "preset" : "unsupported",
+				...(session.clarification ? { clarification: true } : {}),
 				pendingIds: session.localCall ? [session.localCall.call_id] : [],
 			};
 		},
@@ -140,6 +159,8 @@ export function mockLocalToolGateway<T extends MockFunctionState>(
 				enqueue(session, { name: "kit_local_call", arguments: selected }, push);
 			} else if (selected) {
 				void generate(session, "本地工具未完成：请重新连接本机并勾选所需工具。", false);
+			} else if (call.name === clarificationFunctionName) {
+				void generate(session, `澄清结果：${output.slice(0, 512)}`, false);
 			} else {
 				void generate(session, `本地工具${is_error ? "未完成" : "已返回"}：${output.slice(0, 512)}`, false);
 			}

@@ -2,6 +2,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import {
 	type AttachmentRef,
 	type CatalogMemoryStore,
+	type ClarificationResponse,
 	composeSkillDirective,
 	deriveApprovalState,
 	KitError,
@@ -346,6 +347,16 @@ export class SessionService {
 	submitLocalToolOutput(sessionId: string, output: LocalToolOutput, authorize: () => Promise<void>) {
 		return this.mutations.run(sessionId, () =>
 			this.streams.use(sessionId, () => this.local.submit(sessionId, output, authorize)),
+		);
+	}
+
+	clarifications(sessionId: string) {
+		return this.mutations.run(sessionId, () => this.local.listClarifications(sessionId));
+	}
+
+	submitClarification(sessionId: string, response: ClarificationResponse, authorize: () => Promise<void>) {
+		return this.mutations.run(sessionId, () =>
+			this.streams.use(sessionId, () => this.local.submitClarification(sessionId, response, authorize)),
 		);
 	}
 

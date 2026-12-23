@@ -1,0 +1,127 @@
+import { z } from "zod";
+
+export const clarificationFunctionName = "kit_ask_user";
+
+const id = z
+	.string()
+	.max(64)
+	.regex(/^[A-Za-z0-9_-]+$/);
+const text = z.string().trim().min(1).max(2000);
+const option = z.strictObject({ id, label: z.string().trim().min(1).max(200) });
+const question = z.strictObject({
+	id,
+	prompt: z.string().trim().min(1).max(500),
+	type: z.enum(["text", "single", "multiple"]),
+	options: z.array(option).min(2).max(8).optional(),
+	allowOther: z.boolean().optional(),
+});
+const argumentsSchema = z.strictObject({ questions: z.array(question).min(1).max(6) });
+
+export function clarificationFunction() {
+	const { $schema: _, ...parameters } = z.toJSONSchema(argumentsSchema, { target: "draft-7" });
+	return {
+		type: "function" as const,
+		name: clarificationFunctionName,
+		description:
+			"用户的目标或关键约束不明确、直接猜测会影响结果时调用。用用户的语言一次提出相关问题。type 为 text（自由输入）、single（单选）或 multiple（多选）。选择题提供 options，可按题设置 allowOther；问答题不带 options 或 allowOther。每题和同题内选项使用唯一 ID。等待结果再继续，尊重跳过，不重复追问同一问题。",
+		parameters,
+	};
+}
+
+export function isClarificationFunction(value: unknown): boolean {
+	const expected = clarificationFunction();
+	const actual = z
+		.object({
+			type: z.literal("function"),
+			name: z.literal(clarificationFunctionName),
+			parameters: z.record(z.string(), z.unknown()),
+		})
+		.safeParse(value);
+	return actual.success && sameSchema(actual.data.parameters, expected.parameters);
+}
+
+function sameSchema(actual: unknown, expected: unknown): boolean {
+	if (!expected || typeof expected !== "object") return actual === expected;
+	if (!actual || typeof actual !== "object" || Array.isArray(actual) !== Array.isArray(expected)) return false;
+	return (
+		Object.keys(actual).length === Object.keys(expected).length &&
+		Object.entries(expected).every(
+			([key, value]) => Object.hasOwn(actual, key) && sameSchema((actual as Record<string, unknown>)[key], value),
+		)
+	);
+}
+
+export const ClarificationArgumentsSchema = argumentsSchema.refine(
+	({ questions }) =>
+		new Set(questions.map((item) => item.id)).size === questions.length &&
+		questions.every((item) =>
+			item.type === "text"
+				? item.options === undefined && item.allowOther === undefined
+				: item.options && new Set(item.options.map((choice) => choice.id)).size === item.options.length,
+		),
+);
+export type ClarificationArguments = z.infer<typeof ClarificationArgumentsSchema>;
+
+export const ClarificationCallSchema = z.strictObject({
+	request_event_id: z.string().min(1),
+	call_id: z.string().min(1),
+	session_thread_id: z.string().min(1).optional(),
+	// 无法解析的请求仍可整组跳过，从而释放 Provider 待办。
+	questions: ClarificationArgumentsSchema.shape.questions.nullable(),
+});
+export type ClarificationCall = z.infer<typeof ClarificationCallSchema>;
+
+const answer = z.strictObject({
+	questionId: id,
+	optionIds: z.array(id).min(1).max(8).optional(),
+	text: text.optional(),
+	other: text.optional(),
+});
+export type ClarificationAnswer = z.infer<typeof answer>;
+
+export const ClarificationResponseSchema = z.strictObject({
+	request_event_id: z.string().min(1),
+	call_id: z.string().min(1),
+	status: z.enum(["submitted", "skipped"]),
+	answers: z.array(answer).max(6),
+	note: text.optional(),
+});
+export type ClarificationResponse = z.infer<typeof ClarificationResponseSchema>;
+
+export const ClarificationStateSchema = z.strictObject({ pending: z.array(ClarificationCallSchema) });
+
+function matchesQuestion(item: z.infer<typeof question>, input: ClarificationAnswer) {
+	const { text, optionIds, other } = input;
+	if (item.type === "text") return Boolean(text) && !optionIds && !other;
+	const ids = optionIds ?? [];
+	if (text || (other && !item.allowOther)) return false;
+	const count = ids.length + Number(Boolean(other));
+	if (!count || (item.type === "single" && count !== 1)) return false;
+	return new Set(ids).size === ids.length && ids.every((id) => item.options?.some((choice) => choice.id === id));
+}
+
+export function clarificationResult(call: ClarificationCall, response: ClarificationResponse) {
+	const { status, answers, note } = response;
+	const questions = call.questions ?? [];
+	const hasContent = answers.length > 0 || Boolean(note);
+	if (status === "skipped") {
+		if (hasContent) return;
+		return { status, answers: questions.map(({ id }) => ({ questionId: id, status: "skipped" as const })) };
+	}
+	if (!call.questions || !hasContent) return;
+	const answersById = new Map(answers.map((item) => [item.questionId, item]));
+	if (answersById.size !== answers.length) return;
+	const result = [];
+	for (const question of questions) {
+		const input = answersById.get(question.id);
+		if (!input) {
+			result.push({ questionId: question.id, status: "skipped" as const });
+			continue;
+		}
+		if (!matchesQuestion(question, input)) return;
+		answersById.delete(question.id);
+		result.push({ ...input, status: "answered" as const });
+	}
+	if (answersById.size) return;
+	return { status, answers: result, ...(note ? { note } : {}) };
+}

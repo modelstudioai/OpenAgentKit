@@ -1,5 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
 import {
+	ClarificationArgumentsSchema,
+	type ClarificationCall,
+	type ClarificationResponse,
+	clarificationFunctionName,
+	clarificationResult,
 	eventDataOf,
 	interruptThreadOf,
 	KitError,
@@ -21,29 +26,45 @@ import type { SessionStreams } from "./session-streams.ts";
 
 const preset = new Set(kitLocalFunctions().map((tool) => tool.name));
 
-function parseCall(event: SessionEvent): LocalToolCall | undefined {
-	const data = eventDataOf(event);
-	if (!event.event_id || event.type !== "function_call" || event.role !== "assistant" || !data) return;
-	if (event.metadata?.event_status === "in_progress") return;
-	let args = data.arguments;
-	if (typeof args === "string") {
-		try {
-			args = JSON.parse(args);
-		} catch {
-			return;
-		}
+type FunctionCall =
+	| LocalToolCall
+	| (Omit<LocalToolCall, "name" | "arguments"> & {
+			name: typeof clarificationFunctionName;
+			questions: ClarificationCall["questions"];
+	  });
+
+function parseArguments(value: unknown): unknown {
+	if (typeof value !== "string") return value;
+	try {
+		return JSON.parse(value);
+	} catch {
+		return undefined;
 	}
+}
+
+function parseCall(event: SessionEvent): FunctionCall | undefined {
+	if (!event.event_id || event.type !== "function_call" || event.role !== "assistant") return;
+	if (event.metadata?.event_status === "in_progress") return;
+	const data = eventDataOf(event);
+	if (!data || typeof data.call_id !== "string" || !data.call_id) return;
 	const { session_thread_id, thread_id } = event.metadata ?? {};
 	if (thread_id != null && session_thread_id != null && thread_id !== session_thread_id) return;
 	const thread = thread_id ?? session_thread_id;
-	const result = LocalToolCallSchema.safeParse({
+	if (thread != null && (typeof thread !== "string" || !thread)) return;
+	const identity = {
 		request_event_id: event.event_id,
 		call_id: data.call_id,
-		name: data.name,
-		arguments: args,
-		...(thread != null ? { session_thread_id: thread } : {}),
-	});
-	return result.success ? result.data : undefined;
+		...(typeof thread === "string" ? { session_thread_id: thread } : {}),
+	};
+	const args = parseArguments(data.arguments);
+	if (data.name === clarificationFunctionName) {
+		return {
+			...identity,
+			name: clarificationFunctionName,
+			questions: ClarificationArgumentsSchema.safeParse(args).data?.questions ?? null,
+		};
+	}
+	return LocalToolCallSchema.safeParse({ ...identity, name: data.name, arguments: args }).data;
 }
 
 const boundary = (event: SessionEvent) =>
@@ -75,7 +96,7 @@ function currentCalls(events: SessionEvent[], status: SessionEvent | undefined, 
 }
 
 function selectCalls(events: SessionEvent[], pending: Set<string>) {
-	const calls = new Map<string, LocalToolCall>();
+	const calls = new Map<string, FunctionCall>();
 	const handled = new Set<string>();
 	for (const event of events) {
 		const stoppedThread = interruptThreadOf(event);
@@ -99,8 +120,8 @@ function selectCalls(events: SessionEvent[], pending: Set<string>) {
 	});
 }
 
-function validRequest(call: LocalToolCall | undefined, previous: LocalToolCall | undefined): call is LocalToolCall {
-	return !!call && preset.has(call.name) && (!previous || isDeepStrictEqual(previous, call));
+function validRequest(call: FunctionCall | undefined, previous: FunctionCall | undefined): call is FunctionCall {
+	return !!call && (preset.has(call.name) || "questions" in call) && (!previous || isDeepStrictEqual(previous, call));
 }
 
 /** 仅从 Provider 当前待办与同轮的完整请求派生可执行调用。浏览器不能指定 Function 或线程目标。 */
@@ -116,9 +137,10 @@ export class LocalToolService {
 	) {}
 
 	async list(id: string): Promise<LocalToolState> {
-		const state = await this.read(id);
+		const state = await this.read(id, "local");
 		const pending = [];
 		for (const call of state.pending) {
+			if ("questions" in call) continue;
 			const status = await this.limits.functionSubmission(id, call);
 			if (status === "uncertain") throw new KitError("conflict", "本地工具回填结果尚不确定，请核对会话历史");
 			if (!status) pending.push(call);
@@ -126,10 +148,26 @@ export class LocalToolService {
 		return { ...state, pending };
 	}
 
-	private async read(id: string): Promise<LocalToolState> {
+	async listClarifications(id: string) {
+		const { pending } = await this.read(id, "clarification");
+		const calls: ClarificationCall[] = [];
+		for (const call of pending) {
+			if (!("questions" in call)) continue;
+			const status = await this.limits.functionSubmission(id, call);
+			if (status === "uncertain") throw new KitError("conflict", "澄清答案是否送达尚未确认，请核对会话历史");
+			if (!status) {
+				const { name: _name, ...item } = call;
+				calls.push(item);
+			}
+		}
+		return { pending: calls };
+	}
+
+	private async read(id: string, kind: "local" | "clarification") {
 		const initial = await this.gateway.getLocalTools(id);
-		const state: LocalToolState = { mode: initial.mode, pending: [] };
-		if (initial.mode !== "preset" || !initial.requiresAction || !initial.pendingIds.length) return state;
+		const state = { mode: initial.mode, pending: [] as FunctionCall[] };
+		const supported = kind === "local" ? initial.mode === "preset" : initial.clarification;
+		if (!supported || !initial.requiresAction || !initial.pendingIds.length) return state;
 		return this.streams.readWithExistingStream(id, async () => {
 			// 水合只负责补全实时缓存，派发前仍独立核对分页历史、最新详情与缓存世代。
 			const buffer = this.buffers.get(id);
@@ -140,29 +178,63 @@ export class LocalToolService {
 			const detail = await this.gateway.getLocalTools(id);
 			if (buffer !== this.buffers.get(id) || epoch !== buffer?.epoch || before !== buffer?.sequence) return state;
 			if (!isDeepStrictEqual(initial, detail) || !consistent(events, buffer?.events ?? [])) return state;
-			state.pending = currentCalls(events, latestStatus, detail);
+			state.pending = currentCalls(events, latestStatus, detail).filter(
+				(call) => "questions" in call === (kind === "clarification"),
+			);
 			return state;
 		});
 	}
 
 	async submit(id: string, output: LocalToolOutput, authorize: () => Promise<void>) {
-		const key = JSON.stringify([id, output.request_event_id, output.call_id]);
+		return this.submitCall(id, output, "local", () => output, authorize);
+	}
+
+	submitClarification(id: string, response: ClarificationResponse, authorize: () => Promise<void>) {
+		return this.submitCall(
+			id,
+			response,
+			"clarification",
+			(call) => {
+				if (!("questions" in call)) throw new KitError("conflict", "澄清请求已失效");
+				const result = clarificationResult(call, response);
+				if (!result) throw new KitError("invalid_request", "答案与澄清问题不匹配");
+				return {
+					request_event_id: call.request_event_id,
+					call_id: call.call_id,
+					...(call.session_thread_id ? { session_thread_id: call.session_thread_id } : {}),
+					is_error: false,
+					output: JSON.stringify(result),
+				};
+			},
+			authorize,
+		);
+	}
+
+	private async submitCall(
+		id: string,
+		identity: Pick<LocalToolOutput, "request_event_id" | "call_id" | "session_thread_id">,
+		kind: "local" | "clarification",
+		build: (call: FunctionCall) => LocalToolOutput,
+		authorize: () => Promise<void>,
+	) {
+		const key = JSON.stringify([id, identity.request_event_id, identity.call_id]);
 		if (this.sending.has(key)) throw new KitError("conflict", "该调用正在回填");
 		this.sending.add(key);
 		try {
 			const match = async () => {
-				const state = await this.read(id);
+				const state = await this.read(id, kind);
 				return state.pending.find(
 					(call) =>
-						call.call_id === output.call_id &&
-						call.request_event_id === output.request_event_id &&
-						call.session_thread_id === output.session_thread_id,
+						call.call_id === identity.call_id &&
+						call.request_event_id === identity.request_event_id &&
+						(kind === "clarification" || call.session_thread_id === identity.session_thread_id),
 				);
 			};
 			const call = await match();
-			if (!call) throw new KitError("conflict", "本地调用已处理或待办已变化");
+			if (!call) throw new KitError("conflict", "调用已处理或待办已变化");
+			const output = build(call);
 			const recheck = async () => {
-				if (!isDeepStrictEqual(await match(), call)) throw new KitError("conflict", "本地调用已失效，请重新核对");
+				if (!isDeepStrictEqual(await match(), call)) throw new KitError("conflict", "调用已失效，请重新核对");
 				await authorize();
 			};
 			return await this.limits.runFunctionOutput(

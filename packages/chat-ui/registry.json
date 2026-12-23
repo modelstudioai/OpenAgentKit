@@ -4,6 +4,12 @@
   "version": 1,
   "usage": "pnpm kit:add <component> 会把组件源码复制进你的项目（copy-in），可自由修改；升级时按 docs 的 diff 指引合并。",
   "components": {
+    "clarification-card": {
+      "file": "src/components/clarification-card/index.tsx",
+      "deps": ["kit-i18n", "confirm-dialog", "pill-button"],
+      "extraFiles": ["src/components/clarification-card/strings.ts", "src/components/clarification-card/form.ts"],
+      "npmDependencies": ["@openagentkit/sdk"]
+    },
     "login": { "file": "src/components/login/index.tsx", "deps": ["icons"] },
     "deploy-promo": { "file": "src/components/deploy-promo/index.tsx", "deps": ["icons"] },
     "layout": {

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { kitLocalFunctions, type ResourceDraftView } from "@openagentkit/sdk/protocol";
+import { clarificationFunction, kitLocalFunctions, type ResourceDraftView } from "@openagentkit/sdk/protocol";
 import { expect, it, vi } from "vitest";
 
 import { installPublicationTransport } from "../src/gateway/bailian/sdk-agent-publication.ts";
@@ -187,7 +187,7 @@ it("真实 SDK 对象发布保留原文和 state；回执写入失败后重启�
 	expect(confirmation).toMatchObject({
 		diff: [
 			{
-				summary: expect.stringContaining("kit_local_catalog 和 kit_local_call"),
+				summary: expect.stringContaining("kit_ask_user、kit_local_catalog 和 kit_local_call"),
 				summary_key: "publish.resources.agentLocalTools",
 				summary_params: { reason: expect.stringMatching(/\S/) },
 			},
@@ -204,7 +204,11 @@ it("真实 SDK 对象发布保留原文和 state；回执写入失败后重启�
 	expect(await t.value(`/api/admin/resource-drafts/${draft.draft_id}`)).toMatchObject({ recovery_action: "finalize" });
 	expect(calls.find((call) => call.method === "POST")?.body?.system).toBe(text);
 	expect(calls.filter((call) => call.method === "POST").map((call) => call.body?.tools)).toEqual([
-		[expect.objectContaining({ type: "builtin_toolkit", default_config: { enabled: true } }), ...kitLocalFunctions()],
+		[
+			expect.objectContaining({ type: "builtin_toolkit", default_config: { enabled: true } }),
+			...kitLocalFunctions(),
+			clarificationFunction(),
+		],
 	]);
 	expect(savedStates.some((state) => state.includes("agent_fixture"))).toBe(true);
 	expect(savedStates.join("")).not.toContain("fixture-provider-secret");
@@ -331,7 +335,7 @@ it("两个批次并发创建同名 Agent 时，分别保留指令并且各自只
 			});
 			expect(requests.get(id)).toMatchObject({
 				system,
-				tools: [expect.objectContaining({ type: "builtin_toolkit" }), ...kitLocalFunctions()],
+				tools: [expect.objectContaining({ type: "builtin_toolkit" }), ...kitLocalFunctions(), clarificationFunction()],
 			});
 		}),
 	);
@@ -339,8 +343,9 @@ it("两个批次并发创建同名 Agent 时，分别保留指令并且各自只
 });
 
 it.each([
-	["缺一个 Function", { tools: kitLocalFunctions().slice(0, 1) }],
-	["已归档", { tools: kitLocalFunctions(), status: "archived" }],
+	["缺澄清 Function", { tools: kitLocalFunctions() }],
+	["缺一个本机 Function", { tools: [kitLocalFunctions()[0], clarificationFunction()] }],
+	["已归档", { tools: [...kitLocalFunctions(), clarificationFunction()], status: "archived" }],
 ] as const)("创建成功但远端版本%s时保留版本回执，不补发创建或更新", async (_, details) => {
 	let posts = 0;
 	installPublicationTransport(async (input, init) => {

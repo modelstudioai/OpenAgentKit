@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
 	type AttachmentRef,
+	clarificationFunctionName,
 	KitError,
 	mergeEventSnapshots,
 	type RemoteFile,
@@ -840,6 +841,9 @@ export function createMockGateway(
 				threads: [],
 				agent_id: agentId,
 				localPreset: !!publishedFunctions(agentId, agentVersion ?? agent?.version),
+				clarification: publishedFunctions(agentId, agentVersion ?? agent?.version)?.some(
+					(tool) => tool.name === clarificationFunctionName,
+				),
 				bindings: structuredClone(input),
 				createdAt: Date.now(),
 			});

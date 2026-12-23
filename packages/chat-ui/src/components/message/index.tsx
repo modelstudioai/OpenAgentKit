@@ -446,7 +446,15 @@ function MessageContent({
 					</div>
 				),
 			)}
-			{message.role === "assistant" && streaming ? <ProcessingIndicator /> : null}
+			{message.role === "assistant" && streaming ? (
+				<ProcessingIndicator
+					label={
+						parts.some((part) => part.type === "tool" && part.name === "kit_ask_user" && part.status === "running")
+							? strings.awaitingClarification
+							: undefined
+					}
+				/>
+			) : null}
 			{message.role === "assistant" && message.status === "done" && text.trim() ? (
 				<AssistantActionBar
 					text={text}

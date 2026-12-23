@@ -40,3 +40,12 @@ Kit 在管理员显式确认发布后，为本批新建的 Agent 自动注册 `k
 控制器核对请求事件、线程和调用标识后回填 `function_call_output`。不要将其提交到云端工具审批接口，
 也不要从历史消息重放。回填结果不明时先核对待办，避免再次执行本机操作。
 远端确认回合中断后调用 `refresh(false, true)`，取消在途本机操作并丢弃旧结果。
+
+
+## 智能体澄清
+
+新建并发布的 Agent 可调用 `kit_ask_user`。收到等待信号后通过
+`client.clarifications(sessionId)` 查询已核验的当前待办。React 与 Vue 的
+`ClarificationCard` 由调用方传入待办及 `onResponse`，使用
+`client.submitClarification(sessionId, response)` 提交，继续读取同一会话的事件流。
+接自建后端时在 `ClientOperations` 注入两个同名操作。

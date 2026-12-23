@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 import { setTimeout as wait } from "node:timers/promises";
+import { clarificationFunctionName } from "@openagentkit/sdk/protocol";
 import {
 	ApiError,
 	archiveCloudAgent,
@@ -35,7 +36,13 @@ function tagFixture(db: DatabaseSync, tag: Identity, revision: string) {
 	assert.equal(result.changes, 1);
 }
 
-export async function prepareAgent(services: KitRuntimeServices, db: DatabaseSync, metadata: Tag, model: string) {
+export async function prepareAgent(
+	services: KitRuntimeServices,
+	db: DatabaseSync,
+	metadata: Tag,
+	model: string,
+	instructions?: string,
+) {
 	const drafts = services.resourceDrafts;
 	const { draft_id: project } = await drafts.create(admin);
 	const actions = await drafts.resourcesFor(project, admin, "POST", "/agents");
@@ -47,6 +54,7 @@ export async function prepareAgent(services: KitRuntimeServices, db: DatabaseSyn
 			name: metadata.prefix,
 			model,
 			instructions:
+				instructions ??
 				"这是受控测试。用户查询本机校验码时，先获取本机工具清单，再按清单调用相应工具。只回复返回的校验码。",
 			tools: { builtin: ["read"] },
 		},
@@ -102,7 +110,7 @@ function owned(agent: { name?: string; metadata?: Record<string, string> }, tag:
 function verifyTools(tools: unknown) {
 	assert.ok(Array.isArray(tools));
 	const functions = tools.filter((tool) => tool.type === "function");
-	assert.deepEqual(functions.map((tool) => tool.name).sort(), [...presetNames].sort());
+	assert.deepEqual(functions.map((tool) => tool.name).sort(), [...presetNames, clarificationFunctionName].sort());
 	const builtins = tools.find((tool) => tool.type === "builtin_toolkit");
 	assert.ok(
 		builtins?.configs?.some((tool: { name: string; enabled: boolean }) => tool.name === "read" && tool.enabled),
@@ -146,7 +154,7 @@ export async function withPublishedAgent(
 		assert.ok(agent.id === id && owned(agent, tag) && agent.version === binding.version);
 		assert.ok(agent.metadata?.kit === tag.kit && agent.metadata.prefix === tag.prefix);
 		verifyTools(agent.tools);
-		console.log("[live] 发布回执与远端版本一致，两个 Function 已自动注册，原有云端 read 工具已保留");
+		console.log("[live] 发布回执与远端版本一致，三个 Kit Function 已自动注册，原有云端 read 工具已保留");
 		await visit(binding.id, binding.version);
 	} finally {
 		id ??= await findCreated(ctx, tag);

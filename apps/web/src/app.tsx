@@ -6,7 +6,7 @@ import { useIsMobile } from "@openagentkit/sdk/hooks";
 import type { AgentSummary, SessionDetail, SessionSummary } from "@openagentkit/sdk/protocol";
 import { KitError } from "@openagentkit/sdk/protocol";
 import { useKitClient } from "@openagentkit/sdk/providers/kit/react";
-import type { PendingSessionAction } from "@openagentkit/sdk/sessions";
+import { hasClarificationRequest, type PendingSessionAction } from "@openagentkit/sdk/sessions";
 import { type QuotaExceededDetails, readQuotaExceeded } from "@openagentkit/sdk/usage";
 import {
 	AsidePanel,
@@ -39,6 +39,7 @@ import { useTranslation } from "react-i18next";
 import { MemberAuthGate, type MemberExperienceProps } from "./features/auth/member-auth-gate.tsx";
 import { AsidePanelSections, AsidePanelSkeleton } from "./features/chat/aside-panel.tsx";
 import { stagedAttachmentItems } from "./features/chat/attachment-items.ts";
+import { Clarifications } from "./features/chat/clarifications.tsx";
 import { ExperienceSender } from "./features/chat/experience-sender.tsx";
 import { HtmlPreviewSlot } from "./features/chat/html-preview-panel.tsx";
 import { LocalApproval, LocalToolsButton, useLocalChat } from "./features/chat/local-tools.tsx";
@@ -747,25 +748,34 @@ function ChatView({
 				{t(historyOnly ? "access.historyOnly" : "access.readOnly")}
 			</p>
 		) : (
-			<ExperienceSender
-				key={draftScope}
-				localTools={<LocalToolsButton workspace={local} locked={delivering || chat.turnRunning} />}
-				items={attachmentItems}
-				skills={senderSkills}
-				mcpServers={senderMcpServers}
-				turnRunning={chat.turnRunning}
-				sending={delivering}
-				canSend={sessionId === null || chat.canSend}
-				disabled={!canExecute || (!agent && !sessionDetail) || pendingFiles.length > 0 || quotaError !== null}
-				processing={scanningFiles}
-				onPickFile={(accept) => void pickFiles(accept)}
-				onDrop={(files) => void upload(files)}
-				onRemove={removeStagedFile}
-				value={draft}
-				onValueChange={setDraft}
-				onSend={sendDraft}
-				onStop={() => void tools.stop()}
-			/>
+			<>
+				{canExecute &&
+					sessionId &&
+					chat.connection === "connected" &&
+					chat.phase === "requires_action" &&
+					hasClarificationRequest(chat.messages, chat.threads) && (
+						<Clarifications key={sessionId} client={client} sessionId={sessionId} />
+					)}
+				<ExperienceSender
+					key={draftScope}
+					localTools={<LocalToolsButton workspace={local} locked={delivering || chat.turnRunning} />}
+					items={attachmentItems}
+					skills={senderSkills}
+					mcpServers={senderMcpServers}
+					turnRunning={chat.turnRunning}
+					sending={delivering}
+					canSend={sessionId === null || chat.canSend}
+					disabled={!canExecute || (!agent && !sessionDetail) || pendingFiles.length > 0 || quotaError !== null}
+					processing={scanningFiles}
+					onPickFile={(accept) => void pickFiles(accept)}
+					onDrop={(files) => void upload(files)}
+					onRemove={removeStagedFile}
+					value={draft}
+					onValueChange={setDraft}
+					onSend={sendDraft}
+					onStop={() => void tools.stop()}
+				/>
+			</>
 		);
 	}
 

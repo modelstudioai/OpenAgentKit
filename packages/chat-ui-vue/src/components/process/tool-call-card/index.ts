@@ -48,7 +48,12 @@ export const ToolCallCard = defineComponent({
 	},
 	setup(props) {
 		const strings = computed(() => resolveStrings(toolCallCardStrings, useKitLocale(), props.strings));
-		const summary = computed(() => toolSummary({ name: props.part.name, input: props.part.input }));
+		const clarification = computed(() => props.part.name === "kit_ask_user");
+		const summary = computed(() =>
+			clarification.value
+				? { verb: strings.value.clarification, badge: undefined }
+				: toolSummary({ name: props.part.name, input: props.part.input }),
+		);
 		const state = computed(() =>
 			props.part.status === "running" ? "running" : props.part.status === "error" ? "failed" : "done",
 		);
@@ -80,7 +85,10 @@ export const ToolCallCard = defineComponent({
 					ariaLabel: format(strings.value.aria, { name: props.part.name }),
 					verb: summary.value.verb,
 					preview: summary.value.badge,
-					status: strings.value.status[props.part.status],
+					status:
+						clarification.value && props.part.status === "running"
+							? strings.value.waitingForAnswer
+							: strings.value.status[props.part.status],
 					state: state.value,
 					className: props.className,
 					contentMaxHeight: props.contentMaxHeight,
