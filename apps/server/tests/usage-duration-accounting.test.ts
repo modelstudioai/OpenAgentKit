@@ -670,6 +670,22 @@ it("时长仍缺失但 Token 已核平，删除结果未知时重启确认远端
 	const reopened = await openDatabase(f.dataDir);
 	cleanup.push(() => reopened.close());
 	const { deletions, usageLimits } = deletion(f, reopened);
+	f.get.mockClear();
+	f.history.mockClear();
+	// 重启后仍处于 uncertain，迟到的实时帧、后台补采和共享模板预览都不能改写封存账。
+	const stream = f.make(reopened);
+	stream.enqueueUsage("s", status({ id: "late", start: 12, end: 20 }));
+	stream.enqueueUsage("s");
+	await stream.onModuleDestroy();
+	await f.member("member_b");
+	await f.session("probe", "member_b");
+	await usageLimits.setTemplate(f.template, { ...unlimited, daily_tokens: 500 }, "admin");
+	expect((await usageLimits.member("member_b", { sessionId: "probe" })).template_available).toBe(true);
+	const during = await usageLimits.member(member);
+	expect(during.tokens).toMatchObject({ used: 0, status: "ok" });
+	expect(during.day_state.active_seconds).toMatchObject({ used: 10, incomplete: true });
+	expect(f.get).not.toHaveBeenCalledWith("s");
+	expect(f.history.mock.calls.some(([session]) => session === "s")).toBe(false);
 	await deletions.remove("s", Promise.resolve());
 	expect(remove).toHaveBeenCalledOnce();
 	f.get.mockClear();
@@ -688,8 +704,6 @@ it("时长仍缺失但 Token 已核平，删除结果未知时重启确认远端
 	await expectLedgers(f, 0, 10);
 	expect(f.get).not.toHaveBeenCalledWith("s");
 	// 保留另一个待采会话作对照，证明后台任务实际运行且跳过了已删除会话。
-	await f.member("member_b");
-	await f.session("probe", "member_b");
 	await f.run("probe", "probe");
 	f.get.mockClear();
 	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

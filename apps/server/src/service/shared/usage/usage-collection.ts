@@ -151,7 +151,9 @@ export class UsageCollectionService {
 		if (!initial?.admission_month) return;
 		return this.locked(initial.member_id, async () => {
 			const row = await this.accounting.session(sessionId);
-			if (!row?.admission_month || (await this.snapshots.get(sessionId))?.deleted_at) return;
+			if (!row?.admission_month) return;
+			const saved = await this.snapshots.get(sessionId);
+			if (saved?.deleted_at || saved?.finalized_at) return;
 			if (event) {
 				await this.recordEvent(row, event);
 				return;
@@ -223,10 +225,28 @@ export class UsageCollectionService {
 		}
 	}
 
-	private async readDetail(sessionId: string): Promise<{ info: GatewaySessionInfo | null; useLastKnown: boolean }> {
+	private async collectDetail(row: UsageLimitSession, result: Collection) {
+		const sessionId = row.session_id;
 		const saved = await this.snapshots.get(sessionId);
-		if (!saved?.deleted_at)
-			return { info: await this.bounded(this.gateway.getSession(sessionId)), useLastKnown: false };
+		if (saved?.finalized_at && !saved.deleted_at) {
+			// 封存先于逐日核对。收尾前只读已核平的账，不能把远端 404 记为缺口或提前结清请求。
+			result.observations.set(sessionId, {
+				tokens:
+					!row.sync_pending &&
+					!row.gap_from &&
+					row.input_tokens !== null &&
+					row.output_tokens !== null &&
+					row.input_tokens === saved.input_tokens &&
+					row.output_tokens === saved.output_tokens,
+				active_seconds: row.active_seconds !== null && row.active_seconds === saved.active_seconds,
+			});
+			return;
+		}
+		if (!saved?.deleted_at) {
+			const info = await this.bounded(this.gateway.getSession(sessionId));
+			if (!info) throw new Error("unavailable");
+			return { info, useLastKnown: false };
+		}
 		return {
 			info: {
 				session_id: sessionId,
@@ -261,8 +281,9 @@ export class UsageCollectionService {
 		const sessionId = row.session_id;
 		let detailRead = false;
 		try {
-			const { info, useLastKnown } = await this.readDetail(sessionId);
-			if (!info) throw new Error("unavailable");
+			const detail = await this.collectDetail(row, result);
+			if (!detail) return;
+			const { info, useLastKnown } = detail;
 			detailRead = true;
 			if (info.status === "deleted") result.deleted.add(sessionId);
 			const calendar = await this.calendar();
@@ -398,8 +419,9 @@ export class UsageCollectionService {
 				pending.slice(offset, offset + 4).map(async (row) => {
 					let detailRead = false;
 					try {
-						const { info, useLastKnown } = await this.readDetail(row.session_id);
-						if (!info) throw new Error("unavailable");
+						const detail = await this.collectDetail(row, collected);
+						if (!detail) return;
+						const { info, useLastKnown } = detail;
 						detailRead = true;
 						const values = this.observationValues(info);
 						const preview = calendar.active
