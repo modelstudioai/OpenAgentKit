@@ -563,8 +563,8 @@ POST /api/kit/sessions/:id/messages       body { text, attachments?: [{ file_id,
 - 上传前置拦截（protocol `uploadTypeRejectionReason` / `uploadSizeRejectionReason`，
   服务端与前端同一份文案与常量）：黑名单扩展名（实测 `.mjs` 被 provider 415 拒绝）在
   服务端返回 400 `invalid_request`，前端不发请求直接按失败卡展示；上传文件大小上限
-  `KIT_UPLOAD_MAX_BYTES`（默认 20 MiB，protocol `UPLOAD_MAX_BYTES`，provider 合同上限
-  50MB），业务校验超限返回 400；multipart 请求体总大小超过该上限加 4096 字节时，由入口
+  `KIT_UPLOAD_MAX_BYTES`（默认 50 MiB，protocol `UPLOAD_MAX_BYTES`，与 provider 合同上限
+  一致），业务校验超限返回 400；multipart 请求体总大小超过该上限加 4096 字节时，由入口
   中间件返回 413。下载统一走 `GET /api/kit/files/:fileId/download` 服务端代理，屏蔽
   预签名 URL 过期问题。
 
