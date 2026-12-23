@@ -196,7 +196,7 @@ function ToolSelection({
 							</span>
 							{picker && (
 								<PillButton chevron={false} disabled={busy} onClick={() => onPick?.(picker)}>
-									{t(`localTools.${picker}`)}
+									{picker === "mcpConfig" ? t("localTools.mcpConfig") : t("localTools.skillsDir")}
 								</PillButton>
 							)}
 						</div>

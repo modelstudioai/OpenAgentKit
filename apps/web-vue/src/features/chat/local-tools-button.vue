@@ -156,7 +156,7 @@ function save() {
 								<legend class="sr-only">{{ t(`localTools.${group.kind}`) }}</legend>
 								<div class="mb-1 flex items-center justify-between gap-2">
 									<span aria-hidden="true" class="font-medium">{{ t(`localTools.${group.kind}`) }}</span>
-									<PillButton v-if="group.picker" :chevron="false" :disabled="busy" @click="connect(group.picker)">{{ t(`localTools.${group.picker}`) }}</PillButton>
+									<PillButton v-if="group.picker" :chevron="false" :disabled="busy" @click="connect(group.picker)">{{ group.picker === "mcpConfig" ? t("localTools.mcpConfig") : t("localTools.skillsDir") }}</PillButton>
 								</div>
 								<p v-if="group.picker === 'mcpConfig'" :class="NOTE">{{ t("localTools.mcpSafety") }}</p>
 								<label v-for="item in group.tools" :key="item.id" class="flex cursor-pointer items-center gap-3 rounded-[var(--kit-radius-sm)] py-2">
