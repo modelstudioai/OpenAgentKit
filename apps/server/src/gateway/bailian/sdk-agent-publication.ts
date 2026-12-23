@@ -1,5 +1,11 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { isKitLocalToolPair, kitLocalFunctions } from "@openagentkit/sdk/protocol";
+import {
+	clarificationFunction,
+	clarificationFunctionName,
+	isClarificationFunction,
+	isKitLocalToolPair,
+	kitLocalFunctions,
+} from "@openagentkit/sdk/protocol";
 import {
 	executePlannedProject,
 	getRemoteAgent,
@@ -19,13 +25,17 @@ const publication = new AsyncLocalStorage<Publication>();
 const record = (value: unknown): value is Record<string, unknown> =>
 	!!value && typeof value === "object" && !Array.isArray(value);
 
-function reserved(tool: unknown) {
+function localName(tool: unknown) {
 	return record(tool) && typeof tool.name === "string" && tool.name.startsWith("kit_local_");
+}
+
+function clarificationName(tool: unknown) {
+	return record(tool) && tool.name === clarificationFunctionName;
 }
 
 /**
  * SDK 0.11 的 AgentDecl 只编码内置工具与 MCP。使用公开传输入口，在 SDK 完成所有引用、
- * 版本和审批配置转换后补充两项固定 Function。进程只在装配时安装一次，无逐请求切换。
+ * 版本和审批配置转换后补充固定 Function。进程只在装配时安装一次，无逐请求切换。
  * 只有已确认的创建计划、精确工作空间和 SDK 批次标记同时匹配时才允许合并。
  */
 export function installPublicationTransport(send: typeof fetch = (input, init) => fetch(input, init)) {
@@ -38,14 +48,24 @@ export function installPublicationTransport(send: typeof fetch = (input, init) =
 		const resource = body.metadata["agents.resource"];
 		if (typeof resource !== "string" || resource !== body.name || !current.remaining.delete(resource))
 			throw new Error("Agent 未在本次创建计划中或已执行");
-		if (!Array.isArray(body.tools) || !body.tools.every(record) || body.tools.some(reserved))
+		if (
+			!Array.isArray(body.tools) ||
+			!body.tools.every(record) ||
+			body.tools.some((tool) => localName(tool) || clarificationName(tool))
+		)
 			throw new Error("Agent 工具声明无效或使用了 Kit 保留名称");
 		return send(input, {
 			...init,
 			redirect: "error",
-			body: JSON.stringify({ ...body, tools: [...body.tools, ...kitLocalFunctions()] }),
+			body: JSON.stringify({ ...body, tools: [...body.tools, ...kitLocalFunctions(), clarificationFunction()] }),
 		});
 	});
+}
+
+function hasPublishedFunctions(tools: unknown) {
+	if (!Array.isArray(tools) || !isKitLocalToolPair(tools.filter(localName))) return false;
+	const entries = tools.filter(clarificationName);
+	return entries.length === 1 && isClarificationFunction(entries[0]);
 }
 
 async function verifyAgent(planned: ResourcePlanResult, result: ResourceActionResult): Promise<ResourceActionResult> {
@@ -60,7 +80,7 @@ async function verifyAgent(planned: ResourcePlanResult, result: ResourceActionRe
 		) {
 			const config = agent.attributes?.config;
 			const tools = agent.tools ?? (record(config) ? config.tools : undefined);
-			if (Array.isArray(tools) && isKitLocalToolPair(tools.filter(reserved))) return result;
+			if (hasPublishedFunctions(tools)) return result;
 		}
 	}
 	// 保留实际创建回执，禁止把校验失败误判为未写入或自动重发。
@@ -70,7 +90,7 @@ async function verifyAgent(planned: ResourcePlanResult, result: ResourceActionRe
 		errorInfo: {
 			code: "publication.local_functions_unverified",
 			phase: "execute",
-			message: "新建 Agent 的本地工具入口未能核实，请核对发布版本",
+			message: "新建 Agent 的 Kit Function 入口未能核实，请核对发布版本",
 			mutationStarted: true,
 			retryable: false,
 		},

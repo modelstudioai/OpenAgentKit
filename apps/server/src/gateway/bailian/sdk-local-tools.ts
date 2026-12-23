@@ -1,4 +1,9 @@
-import { isKitLocalToolPair, KitError } from "@openagentkit/sdk/protocol";
+import {
+	clarificationFunctionName,
+	isClarificationFunction,
+	isKitLocalToolPair,
+	KitError,
+} from "@openagentkit/sdk/protocol";
 import { ApiError, getSession, type ProjectRuntimeContext, sendRemoteSessionEvents } from "@openagentpack/sdk";
 import { withSendRejection } from "../shared/send-error.ts";
 import type { GatewayLocalTools, ProviderGateway } from "../types.ts";
@@ -14,6 +19,9 @@ function snapshot(raw: unknown): GatewayLocalTools {
 		Array.isArray(tools) &&
 		tools.every(record) &&
 		isKitLocalToolPair(tools.filter((tool) => typeof tool.name === "string" && tool.name.startsWith("kit_local_")));
+	const clarification = Array.isArray(tools)
+		? tools.filter((tool: unknown) => record(tool) && tool.name === clarificationFunctionName)
+		: [];
 	const reason = record(raw.stop_reason) ? raw.stop_reason : undefined;
 	const pending = reason?.pending_function_call_ids;
 	return {
@@ -21,6 +29,7 @@ function snapshot(raw: unknown): GatewayLocalTools {
 		requiresAction: reason?.type === "requires_action",
 		pendingIds: Array.isArray(pending) ? pending.filter((id): id is string => typeof id === "string" && !!id) : [],
 		mode: preset ? "preset" : "unsupported",
+		...(clarification.length === 1 && isClarificationFunction(clarification[0]) ? { clarification: true } : {}),
 	};
 }
 

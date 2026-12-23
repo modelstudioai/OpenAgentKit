@@ -423,7 +423,8 @@ export default {
 			title: "待发布资源（{{count}} 项）：",
 			row: "• {{type}}：{{name}}\n  {{action}} · {{resource}}",
 			summary: "\n  {{summary}}",
-			agentLocalTools: "{{reason}} · 自动注册 kit_local_catalog 和 kit_local_call，使用本机工具仍需会话授权",
+			agentLocalTools:
+				"{{reason}} · 自动注册 kit_ask_user、kit_local_catalog 和 kit_local_call，使用本机工具仍需会话授权",
 			fallbackType: "资源",
 		},
 	},

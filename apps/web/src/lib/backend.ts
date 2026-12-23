@@ -1,4 +1,10 @@
-import { KitError, LocalToolStateSchema, PROTOCOL_VERSION, PROTOCOL_VERSION_HEADER } from "@openagentkit/sdk/protocol";
+import {
+	ClarificationStateSchema,
+	KitError,
+	LocalToolStateSchema,
+	PROTOCOL_VERSION,
+	PROTOCOL_VERSION_HEADER,
+} from "@openagentkit/sdk/protocol";
 import { type ClientOperations, createKitClient, type KitClient } from "@openagentkit/sdk/providers/kit";
 import type { RequestClient } from "@openagentkit/sdk/request";
 
@@ -149,6 +155,14 @@ export function createExampleClient(request: RequestClient): KitClient {
 			},
 		},
 		session: { buildRequest: ([id]) => ({ path: session(id), init: { headers } }), mapResponse: data },
+		clarifications: {
+			buildRequest: ([id]) => ({ path: `${session(id)}/clarifications`, init: { headers } }),
+			mapResponse: async (response) => ClarificationStateSchema.parse(await data(response)),
+		},
+		submitClarification: {
+			buildRequest: ([id, input]) => ({ path: `${session(id)}/clarifications/responses`, init: body("POST", input) }),
+			mapResponse: data,
+		},
 		localTools: {
 			buildRequest: ([id]) => ({ path: `${session(id)}/local-tools`, init: { headers } }),
 			mapResponse: async (response) => LocalToolStateSchema.parse(await data(response)),

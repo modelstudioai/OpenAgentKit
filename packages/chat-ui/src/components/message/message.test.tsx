@@ -360,3 +360,57 @@ describe("用户气泡技能 chip 还原（ADR-0016）", () => {
 		expect(plain).toContain("@图像生成");
 	});
 });
+
+it("在执行过程和后续回复之间显示已回答内容，并用原题目的标签替换选项 ID", () => {
+	const tool = {
+		id: "tool:ask",
+		type: "tool" as const,
+		toolId: "ask",
+		name: "kit_ask_user",
+		status: "done" as const,
+		input: JSON.stringify({
+			questions: [
+				{
+					id: "duration",
+					type: "single",
+					prompt: "时长是多少？",
+					options: [
+						{ id: "short", label: "30 秒" },
+						{ id: "long", label: "60 秒" },
+					],
+				},
+				{ id: "topic", type: "text", prompt: "主题是什么？" },
+			],
+		}),
+		output: JSON.stringify({
+			status: "submitted",
+			answers: [
+				{ questionId: "duration", status: "answered", optionIds: ["short"] },
+				{ questionId: "topic", status: "skipped" },
+			],
+			note: "片头不放 Logo",
+		}),
+	};
+	const message: ChatMessage = {
+		id: "assistant",
+		role: "assistant",
+		status: "done",
+		parts: [tool, { type: "text", text: "我会继续准备脚本。" }],
+	};
+	const html = renderToStaticMarkup(<MessageList messages={[message]} />);
+	const reply = html.match(/<section aria-label="已回答"[^>]*>(.*?)<\/section>/)?.[0];
+	expect(reply).toContain("时长是多少？");
+	expect(reply).toContain("30 秒");
+	expect(reply).toContain("片头不放 Logo");
+	expect(reply).not.toContain("主题是什么？");
+	expect(html).toContain("澄清问题");
+	expect(html).not.toContain("输入参数");
+	expect(html).not.toContain("执行结果");
+	expect(html.indexOf(reply!)).toBeGreaterThan(html.indexOf("</details>"));
+	expect(html.indexOf(reply!)).toBeLessThan(html.indexOf("我会继续准备脚本。"));
+
+	const skipped = { ...tool, output: JSON.stringify({ status: "skipped", answers: [] }) };
+	expect(renderToStaticMarkup(<MessageList messages={[{ ...message, parts: [skipped] }]} />)).not.toContain(
+		'aria-label="已回答"',
+	);
+});

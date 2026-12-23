@@ -443,7 +443,7 @@ export default {
 			row: "• {{type}}: {{name}}\n  {{action}} · {{resource}}",
 			summary: "\n  {{summary}}",
 			agentLocalTools:
-				"{{reason}} · Kit automatically registers kit_local_catalog and kit_local_call. Users must still authorize local tools for each session.",
+				"{{reason}} · Kit automatically registers kit_ask_user, kit_local_catalog, and kit_local_call. Users must still authorize local tools for each session.",
 			fallbackType: "Resource",
 		},
 	},

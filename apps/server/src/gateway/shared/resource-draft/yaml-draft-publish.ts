@@ -1,4 +1,4 @@
-import { type DeclarationType, KitError, kitLocalFunctions } from "@openagentkit/sdk/protocol";
+import { clarificationFunction, type DeclarationType, KitError, kitLocalFunctions } from "@openagentkit/sdk/protocol";
 import {
 	type ProjectRuntimeContext,
 	planProjectContext,
@@ -23,7 +23,7 @@ function createsAgent(entry: ResourcePlanResult["plan"]["actions"][number]) {
 function publicationSummary(entry: ResourcePlanResult["plan"]["actions"][number]) {
 	if (!createsAgent(entry)) return { summary: entry.reason };
 	return {
-		summary: `${entry.reason} · 自动注册 kit_local_catalog 和 kit_local_call，使用本机工具仍需会话授权`,
+		summary: `${entry.reason} · 自动注册 kit_ask_user、kit_local_catalog 和 kit_local_call，使用本机工具仍需会话授权`,
 		summary_key: "publish.resources.agentLocalTools",
 		summary_params: { reason: entry.reason },
 	};
@@ -94,7 +94,7 @@ export function createYamlDraftPublisher(
 				digest(current.yaml),
 				assetHash,
 				planned.fingerprint,
-				...(planned.plan.actions.some(createsAgent) ? [kitLocalFunctions()] : []),
+				...(planned.plan.actions.some(createsAgent) ? [[...kitLocalFunctions(), clarificationFunction()]] : []),
 			]),
 			diff: planned.plan.actions.map((entry) => ({
 				resource: `${entry.address.type}:${entry.address.name}`,

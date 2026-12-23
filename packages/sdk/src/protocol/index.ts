@@ -189,6 +189,7 @@ export {
 	BrandLogoUrlSchema,
 	DEFAULT_BRAND_PRODUCT_NAME,
 } from "./branding.ts";
+export * from "./clarifications.ts";
 export {
 	type AdminAuthConfig,
 	AdminAuthConfigSchema,
@@ -314,6 +315,7 @@ export {
 	SessionPageSchema,
 } from "./session-directory.ts";
 export * from "./session-usage.ts";
+
 export * from "./skill-directive.ts";
 export * from "./templates.ts";
 export {

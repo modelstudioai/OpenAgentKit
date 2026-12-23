@@ -38,6 +38,25 @@ function ToolOutput(value: unknown, strings: ToolCallCardStrings) {
 	return h(ProcessValueCode, { text });
 }
 
+function renderToolDetails(part: ToolPart, strings: ToolCallCardStrings) {
+	const inputText = part.input !== undefined ? displayValue(part.input, strings.serializeFallback) : "";
+	return h("dl", { class: "space-y-3" }, [
+		part.input !== undefined
+			? h(ProcessValue, { label: strings.inputParams, lang: isJsonPayload(inputText) ? "json" : undefined }, () =>
+					h(ProcessValueCode, { text: inputText }),
+				)
+			: null,
+		part.output !== undefined
+			? h(ProcessValue, { label: strings.result }, () =>
+					h("div", { class: "animate-[var(--kit-animate-expand)]" }, [ToolOutput(part.output, strings)]),
+				)
+			: null,
+		part.input === undefined && part.output === undefined
+			? h("p", { class: "text-[var(--kit-fg-muted)]" }, strings.noDetail)
+			: null,
+	]);
+}
+
 export const ToolCallCard = defineComponent({
 	name: "ToolCallCard",
 	props: {
@@ -48,36 +67,27 @@ export const ToolCallCard = defineComponent({
 	},
 	setup(props) {
 		const strings = computed(() => resolveStrings(toolCallCardStrings, useKitLocale(), props.strings));
+		const clarification = computed(() => props.part.name === "kit_ask_user");
 		const summary = computed(() => toolSummary({ name: props.part.name, input: props.part.input }));
 		const state = computed(() =>
 			props.part.status === "running" ? "running" : props.part.status === "error" ? "failed" : "done",
 		);
 		return () => {
-			const inputText =
-				props.part.input !== undefined ? displayValue(props.part.input, strings.value.serializeFallback) : "";
-			const detail = [
-				props.part.input !== undefined
-					? h(
-							ProcessValue,
-							{ label: strings.value.inputParams, lang: isJsonPayload(inputText) ? "json" : undefined },
-							() => h(ProcessValueCode, { text: inputText }),
-						)
-					: null,
-				props.part.output !== undefined
-					? h(ProcessValue, { label: strings.value.result }, () =>
-							h("div", { class: "animate-[var(--kit-animate-expand)]" }, [
-								ToolOutput(props.part.output, strings.value),
-							]),
-						)
-					: null,
-				props.part.input === undefined && props.part.output === undefined
-					? h("p", { class: "text-[var(--kit-fg-muted)]" }, strings.value.noDetail)
-					: null,
-			];
+			const ariaLabel = format(strings.value.aria, { name: props.part.name });
+			if (clarification.value) {
+				return h(ProcessStep, {
+					ariaLabel,
+					verb: strings.value.clarification,
+					status:
+						props.part.status === "running" ? strings.value.waitingForAnswer : strings.value.status[props.part.status],
+					state: state.value,
+					className: props.className,
+				});
+			}
 			return h(
 				ProcessStep,
 				{
-					ariaLabel: format(strings.value.aria, { name: props.part.name }),
+					ariaLabel,
 					verb: summary.value.verb,
 					preview: summary.value.badge,
 					status: strings.value.status[props.part.status],
@@ -85,7 +95,7 @@ export const ToolCallCard = defineComponent({
 					className: props.className,
 					contentMaxHeight: props.contentMaxHeight,
 				},
-				{ default: () => h("dl", { class: "space-y-3" }, detail) },
+				{ default: () => renderToolDetails(props.part, strings.value) },
 			);
 		};
 	},

@@ -80,6 +80,7 @@ export interface GatewayLocalTools {
 	status: string;
 	requiresAction: boolean;
 	pendingIds: string[];
+	clarification?: boolean;
 	mode: LocalToolState["mode"];
 }
 
