@@ -102,8 +102,8 @@ export const AttachmentRefSchema = z.object({
 });
 export type AttachmentRef = z.infer<typeof AttachmentRefSchema>;
 
-/** kit 上传体积上限默认值（服务端 KIT_UPLOAD_MAX_BYTES 缺省同源）；provider 合同上限 50MB（官方文档 /zh/api/managed-agents/file/upload），kit 收得更紧。 */
-export const UPLOAD_MAX_BYTES = 20 * 1024 * 1024;
+/** kit 上传体积上限默认值（服务端 KIT_UPLOAD_MAX_BYTES 缺省同源）；与 provider 合同上限一致（官方文档 /zh/api/managed-agents/file/upload）。 */
+export const UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
 /** 实测被 provider 拒绝的扩展名（.mjs 415「文件类型不被允许」，同内容 .txt/.mjs.txt 可过，2026-11-03）。 */
 export const UPLOAD_BLOCKED_EXTENSIONS = ["mjs"] as const;
 
