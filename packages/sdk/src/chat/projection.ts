@@ -101,22 +101,26 @@ function splitOverlays(entries: EventEntry[], overlays: OptimisticOverlay[]) {
 	}
 	return { pending, matchedFiles };
 }
-function eventPhase(event: SessionEvent, previous: TurnPhase): TurnPhase {
+function eventPhase(event: SessionEvent, previous: TurnPhase, interruptRequested: boolean): TurnPhase {
 	if (event.type === "message" || event.type === "reasoning") {
 		if (event.role !== "user" && event.metadata?.event_status === "completed") return previous;
 		return "running";
 	}
 	if (event.type === "error") return "failed";
 	if (event.type !== "session_status") return previous;
-	return statusPhase(event, previous);
+	return statusPhase(event, previous, interruptRequested);
 }
-function statusPhase(event: SessionEvent, previous: TurnPhase): TurnPhase {
+function statusPhase(event: SessionEvent, previous: TurnPhase, interruptRequested: boolean): TurnPhase {
 	const status = sessionStatusOf(event);
 	const reason = stopReasonOf(event)?.type;
 	if (isProviderRunning(status)) return "running";
 	if (status === "failed") return "failed";
 	if (status === "idle" && reason === "requires_action") return "requires_action";
-	if (status === "idle" && (reason === "interrupted" || reason === "cancelled")) return "interrupted";
+	if (
+		status === "idle" &&
+		(reason === "interrupted" || reason === "cancelled" || (reason === "end_turn" && interruptRequested))
+	)
+		return "interrupted";
 	return ["idle", "completed", "terminated", "deleted", "archived"].includes(status ?? "") ? "idle" : previous;
 }
 function finalizeMessages(messages: ChatMessage[], phase: TurnPhase) {
@@ -143,13 +147,19 @@ function orderedObservations(entries: EventEntry[], overlays: OptimisticOverlay[
 function phaseFromObservations(observations: ReturnType<typeof orderedObservations>) {
 	let phase: TurnPhase = "idle";
 	let providerStatus: string | null = null;
+	let interruptRequested = false;
 	for (const observation of observations) {
 		if (observation.overlay) {
+			interruptRequested = false;
 			phase = observation.overlay.message.status === "failed" ? "failed" : "running";
 			continue;
 		}
-		providerStatus = sessionStatusOf(observation.event) ?? providerStatus;
-		phase = eventPhase(observation.event, phase);
+		const { event } = observation;
+		if (event.type === "message" && event.role === "user") interruptRequested = false;
+		// 百炼等待 Function 时可能用 end_turn 确认停止。仅将本轮的中断事件与主会话终态合读。
+		if (event.type === "interrupt" && (phase === "running" || phase === "requires_action")) interruptRequested = true;
+		providerStatus = sessionStatusOf(event) ?? providerStatus;
+		phase = eventPhase(event, phase, interruptRequested);
 	}
 	return { phase, providerStatus };
 }
@@ -175,7 +185,7 @@ export function projectEvents(
 	const { pending, matchedFiles } = splitOverlays(entries, overlays);
 	const observations = orderedObservations(entries, overlays);
 	const execution = phaseFromObservations(observations);
-	const providerTurn = projectProviderTurn(observations);
+	const providerTurn = execution.phase === "interrupted" ? null : projectProviderTurn(observations);
 	let lastEventId: string | null = null;
 	function addPending(position: number) {
 		for (const message of pending.get(position) ?? []) {

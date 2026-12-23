@@ -492,6 +492,33 @@ describe("latest lifecycle authority", () => {
 		);
 		expect(store.getSnapshot()).toMatchObject({ phase: "interrupted", messages: [{ status: "interrupted" }] });
 	});
+	it("百炼中断待执行 Function 后返回 end_turn，只结束被中断的一轮", () => {
+		const store = createSessionStore();
+		const status = (event_id: string, session_status: string, reason?: string) =>
+			ev({
+				event_id,
+				type: "session_status",
+				content: [{ type: "data", data: { session_status, stop_reason: { type: reason } } }],
+			});
+		store.applyEvent(ev({ event_id: "user-1", role: "user", content: text("run") }));
+		store.applyEvent(status("start-1", "running"));
+		store.applyEvent(status("waiting", "idle", "requires_action"));
+		const interrupt = ev({ event_id: "stop-1", type: "interrupt" });
+		store.applyEvent(interrupt);
+		expect(store.getSnapshot().phase).toBe("requires_action");
+		store.applyEvent(ev({ event_id: "closed-call", type: "function_call_output", role: "tool", is_error: true }));
+		store.applyEvent(status("done-1", "idle", "end_turn"));
+		expect(store.getSnapshot()).toMatchObject({ phase: "interrupted", turnRunning: false, providerTurn: null });
+
+		store.applyEvent(ev({ event_id: "user-2", role: "user", content: text("continue") }));
+		store.applyEvent(status("start-2", "running"));
+		expect(store.applyEvent(interrupt)).toBe("duplicate");
+		store.applyEvent(status("done-2", "idle", "end_turn"));
+		expect(store.getSnapshot()).toMatchObject({
+			phase: "idle",
+			providerTurn: { status: "completed", startEventId: "start-2" },
+		});
+	});
 	it("Provider 审批响应覆盖先前的本地 pending 状态", () => {
 		const store = createSessionStore();
 		store.applyEvent(
