@@ -22,7 +22,7 @@ export default {
 		enabled: "已启用",
 		connected: "已连接",
 		reconnect: "待重连",
-		cli: "先在本机安装可信的 @openagentkit/local-tools 安装包，再在安装目录运行以下命令。将示例路径换成工作目录，保持终端开启。",
+		cli: "在包含本机工具的 OpenAgentKit 源码仓库根目录，用 Node.js 24.11 或更高版本及 pnpm 执行下列命令。可将 --workspace 后的 . 换成项目目录。保持终端开启，并将连接码填到下面。",
 		extras: "启动时可追加 --mcp-config <配置文件> 和 --skills-dir <技能目录>。",
 		port: "本机端口",
 		code: "8 位连接码",

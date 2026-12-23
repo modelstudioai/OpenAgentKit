@@ -22,7 +22,7 @@ export default {
 		enabled: "Enabled",
 		connected: "Connected",
 		reconnect: "Reconnect",
-		cli: "Install @openagentkit/local-tools from a trusted source. Run this command in the installation directory, replacing the sample path with your workspace. Keep the terminal open.",
+		cli: "Run these commands from the root of an OpenAgentKit checkout that includes local tools. Use Node.js 24.11 or later and pnpm. To use a different folder, replace the dot after --workspace. Keep the terminal open and enter the connection code below.",
 		extras: "Optional flags include --mcp-config <file> and --skills-dir <folder>.",
 		port: "Local port",
 		code: "8-digit code",

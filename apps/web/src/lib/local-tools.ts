@@ -20,7 +20,11 @@ export function localCommand(server: string, port: string) {
 	const api = new URL(server, origin).origin;
 	// 示例可直接复制到终端，不能把 ?api= 中的 shell 元字符拼入命令。
 	if (![origin, api].every((value) => /^https?:\/\/[a-z0-9._:[\]-]+$/i.test(value))) return "";
-	return `npx @openagentkit/local-tools start --origin ${origin} --server-origin ${api} --workspace ~/Projects/demo${override}`;
+	return [
+		"pnpm install --frozen-lockfile",
+		"pnpm --filter @openagentkit/local-tools build",
+		`node packages/local-tools/dist/bin.js start --origin "${origin}" --server-origin "${api}" --workspace .${override}`,
+	].join("\n");
 }
 
 interface Connection {

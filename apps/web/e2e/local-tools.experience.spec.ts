@@ -72,6 +72,13 @@ async function startCli(page: Page, info: TestInfo, args: string[] = []) {
 			await page.getByTestId("local-tools-trigger").click();
 			await expect.poll(() => code.length).toBe(8);
 			await page.getByTestId("local-tools-port").fill(port);
+			const command = page.getByTestId("local-tools-cli-command");
+			await expect(command).toContainText("pnpm install --frozen-lockfile");
+			await expect(command).toContainText("pnpm --filter @openagentkit/local-tools build");
+			await expect(command).toContainText(
+				`node packages/local-tools/dist/bin.js start --origin "${new URL(page.url()).origin}"`,
+			);
+			await expect(command).toContainText(`--workspace . --port ${port}`);
 			await page.getByTestId("local-tools-code").fill(code);
 			code = "";
 			await page.getByTestId("local-tools-connect").click();
@@ -274,6 +281,69 @@ test("本地工具审批：会话在另一端被停止后移除旧卡，下一�
 		await expect.poll(() => readFile(join(cli.workspace, "new.txt"), "utf8").catch(() => "")).toBe("new");
 		expect(existsSync(join(cli.workspace, "old.txt"))).toBe(false);
 	} finally {
+		await cli.close();
+	}
+});
+
+test("本地工具审批：另一页停止后取消正在运行的命令且不回填旧结果", async ({ page, request }, info) => {
+	const slug = `remote-stop-${Date.now().toString(36)}-${info.project.name}`;
+	await seedPresetAgent(request, slug);
+	await page.goto(`/chat/${slug}`);
+	const cli = await startCli(page, info);
+	const requests = observeLocalTools(page);
+	let other: Page | undefined;
+	try {
+		const started = join(cli.workspace, "started.txt");
+		const late = join(cli.workspace, "late.txt");
+		await writeFile(
+			join(cli.workspace, "wait.cjs"),
+			'const fs = require("node:fs");\nfs.writeFileSync("started.txt", String(process.pid));\nsetTimeout(() => fs.writeFileSync("late.txt", "finished"), 30000);\n',
+		);
+		await cli.connect();
+		await page.locator('input[data-tool-id="shell"]').check();
+		await page.locator('input[data-tool-id="write"]').check();
+		await page.getByTestId("local-tools-enable").click();
+		await sendMessage(page, 'kit_local_shell {"command":"node wait.cjs"}');
+		await page.getByTestId("local-tools-allow").click();
+		await expect.poll(() => readFile(started, "utf8").catch(() => "")).toMatch(/^[1-9]\d*$/);
+		const pid = Number(await readFile(started, "utf8"));
+		const popup = page.waitForEvent("popup");
+		await page.evaluate(() => {
+			window.open(location.href);
+		});
+		other = await popup;
+		const canceled = page.waitForResponse(
+			(response) =>
+				new URL(response.url()).hostname === "127.0.0.1" &&
+				response.url().endsWith("/rpc") &&
+				response.request().method() === "POST" &&
+				response.request().postDataJSON()?.op === "cancel",
+		);
+		const sentBeforeStop = requests.outputs;
+		await other.getByRole("button", { name: "停止本轮", exact: true }).click();
+		expect((await canceled).ok()).toBe(true);
+		await expect
+			.poll(() => {
+				try {
+					process.kill(pid, 0);
+					return true;
+				} catch (error) {
+					if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+					throw error;
+				}
+			})
+			.toBe(false);
+		expect(existsSync(late)).toBe(false);
+		await expect(page.getByTestId("local-tools-trigger")).toContainText("已启用");
+		expect(requests.outputs).toBe(sentBeforeStop);
+
+		await sendMessage(page, 'kit_local_write {"path":"next.txt","content":"next"}');
+		await expect(page.getByTestId("local-tools-approval")).toContainText("next.txt");
+		await page.getByTestId("local-tools-allow").click();
+		await expect.poll(() => readFile(join(cli.workspace, "next.txt"), "utf8").catch(() => "")).toBe("next");
+		await expect.poll(() => requests.outputs).toBe(sentBeforeStop + 2);
+	} finally {
+		await other?.close();
 		await cli.close();
 	}
 });

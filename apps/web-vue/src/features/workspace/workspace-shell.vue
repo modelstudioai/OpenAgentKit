@@ -620,7 +620,7 @@ watch([readOnly, revoked, detailError], ([read, denied, error]) => {
 });
 watch(chat.phase, (phase) => {
 	if (phase !== "stopping") {
-		local.controller.refresh(phase === "requires_action");
+		local.controller.refresh(phase === "requires_action", phase === "interrupted");
 	}
 });
 

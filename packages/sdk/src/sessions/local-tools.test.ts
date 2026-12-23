@@ -29,6 +29,7 @@ function fixture(mode: LocalToolState["mode"] = "preset") {
 		submitLocalToolOutput: vi.fn(async (_id: string, _output: LocalToolOutput) => ({ event_ids: ["output"] })),
 	};
 	const run = vi.fn(async (_req: unknown) => ({ output: "done", is_error: false }));
+	const cancel = vi.fn(async () => null);
 	const host = {
 		async request(input: unknown) {
 			switch ((input as { op: string }).op) {
@@ -41,6 +42,8 @@ function fixture(mode: LocalToolState["mode"] = "preset") {
 					return bind();
 				case "execute":
 					return run(input);
+				case "cancel":
+					return cancel();
 				default:
 					return null;
 			}
@@ -54,7 +57,7 @@ function fixture(mode: LocalToolState["mode"] = "preset") {
 		controller.select("one");
 		await vi.advanceTimersByTimeAsync(0);
 	}
-	return { controller, start, remote, client, run, bind };
+	return { controller, start, remote, client, run, bind, cancel };
 }
 
 describe("会话本机授权", () => {
@@ -254,6 +257,40 @@ describe("会话本机授权", () => {
 		expect(controller.getSnapshot().pending).toEqual(next);
 		expect(run).not.toHaveBeenCalled();
 		expect(client.submitLocalToolOutput).not.toHaveBeenCalled();
+		controller.dispose();
+	});
+	it("其他页面中断时取消已开始的本机调用，丢弃旧回填并接受下一轮", async () => {
+		const { controller, start, remote, client, run, cancel } = fixture();
+		let finish!: () => void;
+		run.mockReturnValueOnce(
+			new Promise((resolve) => {
+				finish = () => resolve({ output: "old", is_error: false });
+			}),
+		);
+		remote.pending = [request()];
+		await start(true);
+		expect(controller.getSnapshot().running).toBe(write.name);
+
+		controller.refresh(false, true);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(cancel).toHaveBeenCalledTimes(1);
+		// 宿主返回晚到结果时，旧请求仍可能出现在分页待办里。
+		finish();
+		await vi.advanceTimersByTimeAsync(10000);
+		expect(run).toHaveBeenCalledTimes(1);
+		expect(client.submitLocalToolOutput).not.toHaveBeenCalled();
+		expect(controller.getSnapshot()).toMatchObject({ connected: true, enabled: true, busy: false, error: undefined });
+
+		const next = { ...call, request_event_id: "event-two", call_id: "call-two" };
+		remote.pending = [request(next)];
+		controller.refresh(true);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(run).toHaveBeenCalledTimes(2);
+		expect(client.submitLocalToolOutput).toHaveBeenCalledExactlyOnceWith(
+			"one",
+			expect.objectContaining({ call_id: next.call_id, output: "done" }),
+			expect.any(AbortSignal),
+		);
 		controller.dispose();
 	});
 	it("结束本轮期间迟到的审批查询不能恢复旧卡", async () => {

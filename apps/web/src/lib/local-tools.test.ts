@@ -90,9 +90,11 @@ describe("本地工具连接与会话交接", () => {
 	it("启动指引区分 Web 与服务端来源，凭证不会通过命令或其他网络目标泄露", async () => {
 		browser();
 		const command = localCommand("https://api.example.test/prefix?api=private", "47330");
-		expect(command).toContain("--origin https://web.example.test --server-origin https://api.example.test ");
-		expect(command).toContain("--port 47330");
-		expect(command).not.toContain("private");
+		expect(command.split("\n")).toEqual([
+			"pnpm install --frozen-lockfile",
+			"pnpm --filter @openagentkit/local-tools build",
+			'node packages/local-tools/dist/bin.js start --origin "https://web.example.test" --server-origin "https://api.example.test" --workspace . --port 47330',
+		]);
 		const request = vi
 			.fn<typeof fetch>()
 			.mockResolvedValueOnce(Response.json({ token: "ephemeral" }))

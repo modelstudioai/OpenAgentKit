@@ -45,7 +45,7 @@ export function useLocalChat(
 	}, [workspace, allowed, chat.send, sessionId]);
 	useEffect(() => {
 		if (chat.phase !== "stopping") {
-			workspace.controller.refresh(chat.phase === "requires_action");
+			workspace.controller.refresh(chat.phase === "requires_action", chat.phase === "interrupted");
 		}
 	}, [workspace, chat.phase]);
 	return {
@@ -255,7 +255,9 @@ function ConnectionFields({
 	return (
 		<>
 			<p>{t("localTools.cli")}</p>
-			<pre className={`${CODE} select-all`}>{command}</pre>
+			<pre className={`${CODE} select-all`} data-testid="local-tools-cli-command">
+				{command}
+			</pre>
 			<p className={NOTE}>{t("localTools.extras")}</p>
 			<p className={NOTE}>{t("localTools.mcpSafety")}</p>
 			<div className="grid grid-cols-2 gap-3">

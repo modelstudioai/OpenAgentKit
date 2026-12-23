@@ -1021,11 +1021,11 @@ export function useCreateQuotaRequest(options?: { client?: KitClient; }): { subm
 - 发送前等待 beforeSend(sessionId)，切换会话用 select，卸载时调用 dispose。
 
 ```ts
-export function createLocalToolsController(client: Client, host: Host): { getSnapshot: () => LocalToolsState; subscribe: (listener: () => void) => () => boolean; connect: () => Promise<void>; enable: (ids: string[], automatic: boolean) => Promise<void>; beforeSend: (id: string) => Promise<void>; select: (id?: string) => void; refresh: (requiresAction?: boolean) => void; decide: (allow: boolean) => Promise<void>; retry: () => Promise<void>; cancel: (interrupt?: () => Promise<void>) => Promise<void>; disconnect: () => void; dispose: () => void; };
+export function createLocalToolsController(client: Client, host: Host): { getSnapshot: () => LocalToolsState; subscribe: (listener: () => void) => () => boolean; connect: () => Promise<void>; enable: (ids: string[], automatic: boolean) => Promise<void>; beforeSend: (id: string) => Promise<void>; select: (id?: string) => void; refresh: (requiresAction?: boolean, interrupted?: boolean) => void; decide: (allow: boolean) => Promise<void>; retry: () => Promise<void>; cancel: (interrupt?: () => Promise<void>) => Promise<void>; disconnect: () => void; dispose: () => void; };
 ```
 
 
-<!-- source-sha256: f52681bf4aea5ac07e0eecece746b2de79354d55c66f7afe9c37383fddc00194; doc-sha256: a56c736db752af9c791432810c90a99ef12c67caf9aa19104e622b11bb2fd760 -->
+<!-- source-sha256: bff0e4194cab151ed4a5108690e6224124b06608fac01ba9844b18898d0930be; doc-sha256: 76bb402d9b7aa4f8f297dcf8f87159cc49293454b836832137fb6960c5b8585d -->
 
 ## LocalToolsState
 
@@ -1058,7 +1058,7 @@ import type { LocalToolsState } from "@openagentkit/sdk/sessions";
 | `diagnostics` | 是 | `string[]` |
 | `issues` | 否 | `{ code: "mcpConfig" \| "mcpUnavailable" \| "skillDirectory" \| "skillUnreadable"; name?: string \| undefined; }[] \| undefined` |
 
-<!-- source-sha256: f52681bf4aea5ac07e0eecece746b2de79354d55c66f7afe9c37383fddc00194; doc-sha256: a56c736db752af9c791432810c90a99ef12c67caf9aa19104e622b11bb2fd760 -->
+<!-- source-sha256: bff0e4194cab151ed4a5108690e6224124b06608fac01ba9844b18898d0930be; doc-sha256: 76bb402d9b7aa4f8f297dcf8f87159cc49293454b836832137fb6960c5b8585d -->
 
 ## LocalToolCall
 
@@ -1082,7 +1082,7 @@ export type LocalToolCall = { name: string; arguments: Record<string, unknown>; 
 | `call_id` | 是 | `string` |
 | `session_thread_id` | 否 | `string \| undefined` |
 
-<!-- source-sha256: efd6c3930a5ad6769feaf8dc8653b33325882e854d893649c5edf8947b6f0add; doc-sha256: a56c736db752af9c791432810c90a99ef12c67caf9aa19104e622b11bb2fd760 -->
+<!-- source-sha256: efd6c3930a5ad6769feaf8dc8653b33325882e854d893649c5edf8947b6f0add; doc-sha256: 76bb402d9b7aa4f8f297dcf8f87159cc49293454b836832137fb6960c5b8585d -->
 
 ## LocalToolState
 
@@ -1103,7 +1103,7 @@ export type LocalToolState = { pending: { name: string; arguments: Record<string
 | `pending` | 是 | `{ name: string; arguments: Record<string, unknown>; request_event_id: string; call_id: string; session_thread_id?: string \| undefined; }[]` |
 | `mode` | 是 | `"preset" \| "unsupported"` |
 
-<!-- source-sha256: efd6c3930a5ad6769feaf8dc8653b33325882e854d893649c5edf8947b6f0add; doc-sha256: a56c736db752af9c791432810c90a99ef12c67caf9aa19104e622b11bb2fd760 -->
+<!-- source-sha256: efd6c3930a5ad6769feaf8dc8653b33325882e854d893649c5edf8947b6f0add; doc-sha256: 76bb402d9b7aa4f8f297dcf8f87159cc49293454b836832137fb6960c5b8585d -->
 
 ## LocalToolDefinition
 
@@ -1126,7 +1126,7 @@ export type LocalToolDefinition = { type: "function"; name: string; description:
 | `description` | 是 | `string` |
 | `parameters` | 是 | `Record<string, unknown>` |
 
-<!-- source-sha256: efd6c3930a5ad6769feaf8dc8653b33325882e854d893649c5edf8947b6f0add; doc-sha256: a56c736db752af9c791432810c90a99ef12c67caf9aa19104e622b11bb2fd760 -->
+<!-- source-sha256: efd6c3930a5ad6769feaf8dc8653b33325882e854d893649c5edf8947b6f0add; doc-sha256: 76bb402d9b7aa4f8f297dcf8f87159cc49293454b836832137fb6960c5b8585d -->
 
 ## createSessionDirectory
 

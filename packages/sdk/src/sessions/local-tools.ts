@@ -148,8 +148,9 @@ export function createLocalToolsController(client: Client, host: Host) {
 	let waitingForAction = false;
 	let waitingChecks = 0;
 	let approvalEpoch = 0;
+	let runningCall: LocalToolCall | undefined;
 	let retryResult: { call: LocalToolCall; result: LocalToolOutput } | undefined;
-	const sent = new Set<string>();
+	const handled = new Set<string>();
 
 	function invalidate() {
 		generation.abort();
@@ -164,7 +165,8 @@ export function createLocalToolsController(client: Client, host: Host) {
 		if (hostOpen) void host.request({ op: "disconnect" }).catch(() => {});
 		hostOpen = false;
 		active = undefined;
-		sent.clear();
+		handled.clear();
+		runningCall = undefined;
 		retryResult = undefined;
 		store.set({ ...empty(), awaitingConnection: state().awaitingConnection || Boolean(state().pending) });
 	}
@@ -245,17 +247,22 @@ export function createLocalToolsController(client: Client, host: Host) {
 		retryResult = { call, result };
 		await client.submitLocalToolOutput(id, result, signal);
 		signal.throwIfAborted();
-		sent.add(key(call));
+		handled.add(key(call));
 		retryResult = undefined;
 	}
 	async function execute(id: string, call: LocalToolCall, signal: AbortSignal, decision?: boolean) {
+		runningCall = call;
 		set({ busy: true, running: call.name, pending: undefined });
-		const value =
-			decision === false
-				? { output: "用户拒绝了本机工具调用", is_error: true }
-				: execution.parse(await host.request({ op: "execute", sessionId: id, call, approved: decision === true }));
-		signal.throwIfAborted();
-		await submit(id, call, withIdentity(call, value), signal);
+		try {
+			const value =
+				decision === false
+					? { output: "用户拒绝了本机工具调用", is_error: true }
+					: execution.parse(await host.request({ op: "execute", sessionId: id, call, approved: decision === true }));
+			signal.throwIfAborted();
+			await submit(id, call, withIdentity(call, value), signal);
+		} finally {
+			if (runningCall === call) runningCall = undefined;
+		}
 	}
 
 	function verifyBinding(remote: LocalToolState) {
@@ -277,7 +284,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 	}
 
 	function nextCall(remote: LocalToolState, tools: LocalToolDefinition[]) {
-		const raw = remote.pending.find((item) => isEntry(item) && !sent.has(key(item)));
+		const raw = remote.pending.find((item) => isEntry(item) && !handled.has(key(item)));
 		if (!raw) return;
 		const target = resolveCall(raw, tools);
 		if ("output" in target) return { call: raw, value: target };
@@ -362,7 +369,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 		const { signal } = generation;
 		const epoch = approvalEpoch;
 		reading = true;
-		const sentBefore = sent.size;
+		const handledBefore = handled.size;
 		clearTimeout(timer);
 		if (decision !== undefined || retry) set({ busy: true, error: undefined, errorCode: undefined });
 		try {
@@ -373,7 +380,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 		} catch (error) {
 			if (!signal.aborted) failedCheck(error);
 		} finally {
-			if (!signal.aborted) afterCheck(sent.size > sentBefore);
+			if (!signal.aborted) afterCheck(handled.size > handledBefore);
 		}
 	}
 	function finishWaiting() {
@@ -383,16 +390,27 @@ export function createLocalToolsController(client: Client, host: Host) {
 		if (!active && !state().busy) invalidate();
 		if (state().awaitingConnection) set({ awaitingConnection: false });
 	}
-	function refresh(requiresAction?: boolean) {
-		if (requiresAction === false) {
-			approvalEpoch++;
-			finishWaiting();
-			if (state().pending) {
-				set({ pending: undefined });
-				return;
+	function finishRemoteTurn(interrupted: boolean) {
+		approvalEpoch++;
+		finishWaiting();
+		const pending = state().pending;
+		if (interrupted && !stopped) {
+			const call = runningCall ?? retryResult?.call;
+			if (call) {
+				void cancelRemotelyInterruptedCall(call);
+				return true;
 			}
-			if (!active) return;
-		} else if (requiresAction && !stopped) {
+			if (pending) handled.add(key(pending));
+		}
+		if (pending) {
+			set({ pending: undefined });
+			return true;
+		}
+		return !active;
+	}
+	function refresh(requiresAction?: boolean, interrupted = false) {
+		if (requiresAction === false && finishRemoteTurn(interrupted)) return;
+		if (requiresAction && !stopped) {
 			waitingForAction = true;
 			waitingChecks = 3;
 		}
@@ -425,6 +443,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 		}
 	}
 	function completeStop() {
+		runningCall = undefined;
 		retryResult = undefined;
 		waitingForAction = false;
 		set({
@@ -469,6 +488,20 @@ export function createLocalToolsController(client: Client, host: Host) {
 			set({ busy: false });
 		}
 		throw new Error("无法确认停止结果");
+	}
+	async function cancelRemotelyInterruptedCall(call: LocalToolCall) {
+		// 远端已中断，只取消本机操作，并忽略分页历史可能短暂返还的旧调用。
+		handled.add(key(call));
+		const stopping = cancel();
+		const { signal } = generation;
+		try {
+			await stopping;
+		} catch {
+			return;
+		}
+		if (signal.aborted) return;
+		stopped = false;
+		refresh();
 	}
 
 	return {

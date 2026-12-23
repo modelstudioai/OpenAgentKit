@@ -128,7 +128,7 @@ function save() {
 					<template v-if="!state.connected && state.errorCode !== 'unsupported'">
 						<template v-if="!workspace.desktop">
 							<p>{{ t("localTools.cli") }}</p>
-							<pre class="select-all max-h-60 overflow-auto overscroll-contain rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] p-3 font-mono text-[length:var(--kit-text-caption)] whitespace-pre-wrap [overflow-wrap:anywhere]">{{ workspace.command(port) }}</pre>
+							<pre data-testid="local-tools-cli-command" class="select-all max-h-60 overflow-auto overscroll-contain rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] p-3 font-mono text-[length:var(--kit-text-caption)] whitespace-pre-wrap [overflow-wrap:anywhere]">{{ workspace.command(port) }}</pre>
 							<p :class="NOTE">{{ t("localTools.extras") }}</p>
 							<p :class="NOTE">{{ t("localTools.mcpSafety") }}</p>
 							<div class="grid grid-cols-2 gap-3">

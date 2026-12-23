@@ -33,9 +33,10 @@ npm install ./openagentkit-local-tools-1.0.0.tgz
 npx kit-local-tools start --origin http://localhost:5173 --server-origin http://localhost:8787 --workspace ./demo
 ```
 
-从源码运行时，先在仓库根目录安装依赖，再执行以下命令。无需等待 npm 发布。
+浏览器面板提供从源码安装依赖、构建和启动的命令。在包含本机工具的 OpenAgentKit 源码仓库根目录执行。面板默认授权范围参数为 `--workspace .`，可换成任意已存在的项目目录。
 
 ```bash
+pnpm install --frozen-lockfile
 pnpm --filter @openagentkit/local-tools build
 node packages/local-tools/dist/bin.js start --origin http://localhost:5173 --server-origin http://localhost:8787 --workspace ./demo
 ```
