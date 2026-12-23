@@ -124,6 +124,29 @@ it("逐次确认、全自动切换、唯一替换及重启后的持久去重", a
 	expect(await readFile(join(workspace, path), "utf8")).toBe("second second");
 });
 
+it("刷新目录或绑定失败会撤销此前的全自动授权", async () => {
+	const path = "result.txt";
+	const args = { path, content: "authorized" };
+	await host.request({ op: "list" });
+	await bind(["write"], true);
+	expect((await call("kit_local_write", args)).is_error).toBe(false);
+
+	await host.request({ op: "list" });
+	const changed = { path, content: "unauthorized" };
+	expect(await call("kit_local_write", changed, true)).toMatchObject({
+		is_error: true,
+		output: "该会话未授权此工具。",
+	});
+
+	await bind(["write"], true);
+	await expect(bind(["write", "removed-tool"], true)).rejects.toThrow("本机工具已变化");
+	expect(await call("kit_local_write", changed, true)).toMatchObject({
+		is_error: true,
+		output: "该会话未授权此工具。",
+	});
+	expect(await readFile(join(workspace, path), "utf8")).toBe("authorized");
+});
+
 it("取消执行中的命令，断连后禁止沿用权限，状态未知时不重新执行", async () => {
 	await host.request({ op: "list" });
 	await bind(["shell"], true);

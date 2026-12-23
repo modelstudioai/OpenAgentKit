@@ -1,23 +1,11 @@
 import { realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { z } from "zod";
-import { Folder, fileTools } from "./files.js";
+import { authorizeAction, type Binding, bindTools } from "./binding.js";
+import { createCatalog } from "./catalog.js";
 import { Ledger } from "./ledger.js";
-import { McpInventory } from "./mcp.js";
-import { shellTool } from "./process.js";
-import { discoverSkills } from "./skills.js";
-import {
-	type Action,
-	type DiscoveryIssue,
-	failure,
-	LocalError,
-	type LocalToolsOptions,
-	message,
-	Privacy,
-	type ReportIssue,
-	type Tool,
-} from "./tools.js";
+import { failure, LocalError, type LocalToolsOptions, message, Privacy } from "./tools.js";
 
 export type { LocalToolsOptions } from "./tools.js";
 
@@ -50,7 +38,6 @@ const requestSchema = z.discriminatedUnion("op", [
 ]);
 
 type Input = z.infer<typeof requestSchema>;
-type Binding = { sessionId: string; automatic: boolean; actions: Map<string, Action> };
 
 export interface LocalTools {
 	request(input: unknown): Promise<unknown>;
@@ -78,67 +65,14 @@ export async function createLocalTools(options: LocalToolsOptions): Promise<Loca
 	const denied = config ? [stateDir, config] : [stateDir];
 	const privacy = new Privacy([...denied, ...(manual ? [manual] : []), workspace, home]);
 	const ledger = new Ledger(stateDir, origin);
-	const mcp = new McpInventory();
-	const catalog = new Map<string, Tool>();
+	const catalog = createCatalog({ workspace, mcpConfig: config, skillsDir: manual, denied, privacy });
 	let binding: Binding | undefined;
 	let current: AbortController | undefined;
 	let closed = false;
 
-	async function list(signal: AbortSignal) {
-		binding = undefined;
-		catalog.clear();
-		await mcp.close();
-		const diagnostics: string[] = [];
-		const issues: DiscoveryIssue[] = [];
-		// 两份清单由同一处同步写入，兼容旧客户端的诊断文案和并发发现顺序。
-		const report: ReportIssue = (code, diagnostic, name) => {
-			const safeName = name && basename(privacy.clean(name, 180).replaceAll("\\", "/"));
-			diagnostics.push(diagnostic);
-			issues.push(safeName ? { code, name: safeName } : { code });
-		};
-		const tools = [...fileTools(new Folder(workspace, denied)), shellTool(workspace)];
-		if (config) {
-			try {
-				tools.push(...(await mcp.list(config, workspace, privacy, report, signal)));
-			} catch {
-				report("mcpConfig", "无法导入 MCP 配置，请检查 JSON 或 TOML 文件。");
-			}
-		}
-		tools.push(...(await discoverSkills(workspace, manual, denied, privacy, report)));
-		signal.throwIfAborted();
-		for (const tool of tools) catalog.set(tool.id, tool);
-		return {
-			workspace: basename(workspace),
-			diagnostics,
-			issues,
-			tools: [...catalog.values()].map(({ actions, ...summary }) => ({
-				...summary,
-				functionNames: actions.map((a) => a.spec.name),
-				confirmation: actions.some((a) => a.confirmation),
-			})),
-		};
-	}
-
-	function bind({ sessionId, ids, automatic }: Extract<Input, { op: "bind" }>) {
-		binding = undefined;
-		const actions = new Map<string, Action>();
-		for (const id of ids) {
-			const tool = catalog.get(id);
-			if (!tool) throw new LocalError("本机工具已变化，请重新连接。");
-			for (const a of tool.actions) actions.set(a.spec.name, a);
-		}
-		binding = { sessionId, actions, automatic };
-		const selected = [...actions.values()];
-		return {
-			tools: selected.map((a) => a.spec),
-			confirm: selected.filter((a) => a.confirmation).map((a) => a.spec.name),
-		};
-	}
-
 	async function execute({ sessionId, call, approved }: Extract<Input, { op: "execute" }>, signal: AbortSignal) {
-		const action = binding?.actions.get(call.name);
-		if (!binding || sessionId !== binding.sessionId || !action) return failure("该会话未授权此工具。");
-		if (action.confirmation && !binding.automatic && !approved) return failure("本次操作需要用户确认。");
+		const action = authorizeAction(binding, sessionId, call.name, approved);
+		if ("is_error" in action) return action;
 		return ledger.once(
 			sessionId,
 			call,
@@ -159,8 +93,7 @@ export async function createLocalTools(options: LocalToolsOptions): Promise<Loca
 		closed = true;
 		current?.abort();
 		binding = undefined;
-		catalog.clear();
-		await mcp.close();
+		await catalog.close();
 	}
 
 	async function request(raw: unknown) {
@@ -175,11 +108,19 @@ export async function createLocalTools(options: LocalToolsOptions): Promise<Loca
 			return null;
 		}
 		if (current) throw new LocalError("本机操作进行中，请稍后重试。");
-		if (input.op === "bind") return bind(input);
+		if (input.op === "bind") {
+			binding = undefined;
+			const next = bindTools(catalog, input);
+			binding = next.binding;
+			return next.summary;
+		}
 		current = new AbortController();
 		const signal = AbortSignal.any([current.signal, AbortSignal.timeout(60000)]);
 		try {
-			if (input.op === "list") return await list(signal);
+			if (input.op === "list") {
+				binding = undefined;
+				return await catalog.list(signal);
+			}
 			return await execute(input, signal);
 		} catch (error) {
 			throw new LocalError(message(error));
