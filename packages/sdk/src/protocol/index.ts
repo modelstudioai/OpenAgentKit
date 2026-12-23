@@ -229,6 +229,7 @@ export {
 	bucketOf,
 	type EventBucket,
 	eventDataOf,
+	interruptThreadOf,
 	isSessionRemovedStatus,
 	isTerminalSessionStatus,
 	isTurnEndEvent,

@@ -137,6 +137,27 @@ describe("员工会话本地 Function", () => {
 		expect((await submit(result)).status).toBe(403);
 	});
 
+	it("定向停止子线程后仍派发并接收主线程的 Function 待办", async () => {
+		const { pending, services, get, submit } = await setup();
+		const result = await pending();
+		const list = services.gateway.listEvents.bind(services.gateway);
+		services.gateway.listEvents = async (...args) => {
+			const page = await list(...args);
+			if (!page.next_page_token)
+				page.events.push({
+					type: "interrupt",
+					role: "user",
+					event_id: "child-interrupt",
+					metadata: { thread_id: "thrd_main", session_thread_id: "sthr_child" },
+				});
+			return page;
+		};
+		expect((await get()).pending).toMatchObject([
+			{ request_event_id: result.request_event_id, call_id: result.call_id },
+		]);
+		expect((await submit(result)).status).toBe(202);
+	});
+
 	it.each([
 		{ conflict: false, outcome: "能从分页历史找回请求并完成回填" },
 		{ conflict: true, outcome: "同一状态的待办与历史冲突时拒绝派发和回填" },

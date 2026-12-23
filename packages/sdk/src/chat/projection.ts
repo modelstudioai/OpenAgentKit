@@ -2,11 +2,13 @@ import type { ChatMessage, MessagePart, MessageTransformer } from "../messages/t
 import {
 	type ArtifactDescriptor,
 	type AttachmentRef,
+	interruptThreadOf,
 	type SessionEvent,
 	sessionStatusOf,
 	stopReasonOf,
 	threadIdOf,
 } from "../protocol/index.ts";
+import { interruptedLocalRequests } from "./function-interrupts.ts";
 import { isProviderRunning, projectProviderTurn } from "./provider-turn.ts";
 
 export type TurnPhase = "idle" | "running" | "requires_action" | "stopping" | "failed" | "interrupted";
@@ -157,7 +159,8 @@ function phaseFromObservations(observations: ReturnType<typeof orderedObservatio
 		const { event } = observation;
 		if (event.type === "message" && event.role === "user") interruptRequested = false;
 		// 百炼等待 Function 时可能用 end_turn 确认停止。仅将本轮的中断事件与主会话终态合读。
-		if (event.type === "interrupt" && (phase === "running" || phase === "requires_action")) interruptRequested = true;
+		if (event.type === "interrupt" && !interruptThreadOf(event) && (phase === "running" || phase === "requires_action"))
+			interruptRequested = true;
 		providerStatus = sessionStatusOf(event) ?? providerStatus;
 		phase = eventPhase(event, phase, interruptRequested);
 	}
@@ -209,5 +212,13 @@ export function projectEvents(
 	}
 	addPending(entries.length);
 	finalizeMessages(messages, execution.phase);
-	return { messages, threads, artifacts: [...artifacts.values()], ...execution, providerTurn, lastEventId };
+	return {
+		messages,
+		threads,
+		artifacts: [...artifacts.values()],
+		...execution,
+		providerTurn,
+		interruptedLocalRequests: interruptedLocalRequests(entries),
+		lastEventId,
+	};
 }

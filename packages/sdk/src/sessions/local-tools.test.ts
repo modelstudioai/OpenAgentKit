@@ -259,7 +259,7 @@ describe("会话本机授权", () => {
 		expect(client.submitLocalToolOutput).not.toHaveBeenCalled();
 		controller.dispose();
 	});
-	it("其他页面中断时取消已开始的本机调用，丢弃旧回填并接受下一轮", async () => {
+	it.each([false, true])("跨页中断时取消旧调用并接受下一轮（回放已跨轮：%s）", async (replayed) => {
 		const { controller, start, remote, client, run, cancel } = fixture();
 		let finish!: () => void;
 		run.mockReturnValueOnce(
@@ -271,7 +271,8 @@ describe("会话本机授权", () => {
 		await start(true);
 		expect(controller.getSnapshot().running).toBe(write.name);
 
-		controller.refresh(false, true);
+		if (replayed) controller.refresh(true, [call.request_event_id]);
+		else controller.refresh(false, true);
 		await vi.advanceTimersByTimeAsync(0);
 		expect(cancel).toHaveBeenCalledTimes(1);
 		// 宿主返回晚到结果时，旧请求仍可能出现在分页待办里。

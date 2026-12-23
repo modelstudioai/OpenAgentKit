@@ -151,6 +151,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 	let runningCall: LocalToolCall | undefined;
 	let retryResult: { call: LocalToolCall; result: LocalToolOutput } | undefined;
 	const handled = new Set<string>();
+	let interruptedRequests = new Set<string>();
 
 	function invalidate() {
 		generation.abort();
@@ -166,6 +167,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 		hostOpen = false;
 		active = undefined;
 		handled.clear();
+		interruptedRequests.clear();
 		runningCall = undefined;
 		retryResult = undefined;
 		store.set({ ...empty(), awaitingConnection: state().awaitingConnection || Boolean(state().pending) });
@@ -284,7 +286,9 @@ export function createLocalToolsController(client: Client, host: Host) {
 	}
 
 	function nextCall(remote: LocalToolState, tools: LocalToolDefinition[]) {
-		const raw = remote.pending.find((item) => isEntry(item) && !handled.has(key(item)));
+		const raw = remote.pending.find(
+			(item) => isEntry(item) && !interruptedRequests.has(item.request_event_id) && !handled.has(key(item)),
+		);
 		if (!raw) return;
 		const target = resolveCall(raw, tools);
 		if ("output" in target) return { call: raw, value: target };
@@ -408,8 +412,23 @@ export function createLocalToolsController(client: Client, host: Host) {
 		}
 		return !active;
 	}
-	function refresh(requiresAction?: boolean, interrupted = false) {
-		if (requiresAction === false && finishRemoteTurn(interrupted)) return;
+	function applyInterruptedRequests(ids: readonly string[]) {
+		interruptedRequests = new Set(ids);
+		const call = runningCall ?? retryResult?.call;
+		if (!stopped && call && interruptedRequests.has(call.request_event_id)) {
+			void cancelRemotelyInterruptedCall(call);
+			return true;
+		}
+		const pending = state().pending;
+		if (pending && interruptedRequests.has(pending.request_event_id)) {
+			approvalEpoch++;
+			set({ pending: undefined });
+		}
+		return false;
+	}
+	function refresh(requiresAction?: boolean, interrupted: boolean | readonly string[] = false) {
+		if (typeof interrupted !== "boolean" && applyInterruptedRequests(interrupted)) return;
+		if (requiresAction === false && finishRemoteTurn(interrupted === true)) return;
 		if (requiresAction && !stopped) {
 			waitingForAction = true;
 			waitingChecks = 3;

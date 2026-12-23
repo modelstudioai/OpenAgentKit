@@ -618,10 +618,8 @@ watch(sessionId, (id) => local.controller.select(id ?? undefined), { immediate: 
 watch([readOnly, revoked, detailError], ([read, denied, error]) => {
 	if (read || denied || error) local.disconnect();
 });
-watch(chat.phase, (phase) => {
-	if (phase !== "stopping") {
-		local.controller.refresh(phase === "requires_action", phase === "interrupted");
-	}
+watch([chat.phase, chat.interruptedLocalRequests], ([phase, interrupted]) => {
+	if (phase !== "stopping") local.controller.refresh(phase === "requires_action", interrupted);
 });
 
 /**

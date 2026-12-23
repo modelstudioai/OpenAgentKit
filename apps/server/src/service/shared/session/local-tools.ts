@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import {
 	eventDataOf,
+	interruptThreadOf,
 	KitError,
 	kitLocalFunctions,
 	type LocalToolCall,
@@ -10,6 +11,7 @@ import {
 	type SessionEvent,
 	sessionStatusOf,
 	stopReasonOf,
+	threadIdOf,
 } from "@openagentkit/sdk/protocol";
 import type { GatewayLocalTools, ProviderGateway } from "../../../gateway/types.ts";
 import { createEventBufferRegistry, type EventBufferRegistry } from "../../../utils/event-buffer.ts";
@@ -45,15 +47,17 @@ function parseCall(event: SessionEvent): LocalToolCall | undefined {
 }
 
 const boundary = (event: SessionEvent) =>
-	event.type === "interrupt" || (event.type === "message" && event.role === "user");
+	(event.type === "interrupt" && !interruptThreadOf(event)) ||
+	(event.type === "message" && event.role === "user" && !threadIdOf(event));
 
 /** 实时已收到新用户轮、停止或回填，历史还未追上时不投递旧请求。 */
 function consistent(history: SessionEvent[], live: SessionEvent[]) {
 	const byId = new Map(history.map((event) => [event.event_id, event]));
 	for (const event of live) {
-		if (!boundary(event) && event.type !== "function_call" && event.type !== "function_call_output") continue;
+		if (!boundary(event) && !["interrupt", "function_call", "function_call_output"].includes(event.type)) continue;
 		const found = event.event_id && byId.get(event.event_id);
 		if (!found || event.type !== found.type) return false;
+		if (event.type === "interrupt" && interruptThreadOf(event) !== interruptThreadOf(found)) return false;
 		if (event.type === "function_call" && !isDeepStrictEqual(parseCall(event), parseCall(found))) return false;
 	}
 	return true;
@@ -74,19 +78,29 @@ function selectCalls(events: SessionEvent[], pending: Set<string>) {
 	const calls = new Map<string, LocalToolCall>();
 	const handled = new Set<string>();
 	for (const event of events) {
+		const stoppedThread = interruptThreadOf(event);
+		if (stoppedThread) {
+			calls.forEach((call, id) => {
+				if (call.session_thread_id === stoppedThread) handled.add(id);
+			});
+			continue;
+		}
 		const callId = eventDataOf(event)?.call_id;
 		if (typeof callId !== "string" || !pending.has(callId)) continue;
 		if (event.type === "function_call_output") handled.add(callId);
 		if (event.type !== "function_call") continue;
 		const call = parseCall(event);
-		if (!call || !preset.has(call.name) || (calls.has(callId) && !isDeepStrictEqual(calls.get(callId), call)))
-			handled.add(callId);
+		if (!validRequest(call, calls.get(callId))) handled.add(callId);
 		else calls.set(callId, call);
 	}
 	return [...pending].flatMap((id) => {
 		const call = calls.get(id);
 		return call && !handled.has(id) ? [call] : [];
 	});
+}
+
+function validRequest(call: LocalToolCall | undefined, previous: LocalToolCall | undefined): call is LocalToolCall {
+	return !!call && preset.has(call.name) && (!previous || isDeepStrictEqual(previous, call));
 }
 
 /** 仅从 Provider 当前待办与同轮的完整请求派生可执行调用。浏览器不能指定 Function 或线程目标。 */
