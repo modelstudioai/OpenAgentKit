@@ -181,19 +181,26 @@ export class UsageDurationService {
 		return conflict;
 	}
 
-	// 完整回放已覆盖同次受理且没有其他缺段，撤销累计值取整产生的暂记尾差。
-	// 核对基线仍保留已读到的累计值，避免把尾差挪给下一轮。
-	private releaseRemainder(
+	// 读完当前历史页时，仍可能有整条事件尚未到达。只撤销同次请求可由秒级取整解释的尾差。
+	private releaseRoundingRemainder(
 		requests: Receipt[],
 		changes: Changes,
 		segments: DurationSegment[],
 		unresolved: Set<Receipt | undefined>,
 	) {
+		const coveredMs = new Map<Receipt, number>();
 		for (const segment of segments) {
 			const r = owner(requests, segment.startMs);
 			if (!r?.duration_provisional_until || unresolved.has(r)) continue;
 			if (segment.endMs > Date.parse(r.duration_provisional_until)) continue;
-			add(changes.days, r.duration_day!, -ms(r.duration_provisional));
+			coveredMs.set(r, (coveredMs.get(r) ?? 0) + segment.runtimeMs);
+		}
+		for (const [r, measured] of coveredMs) {
+			const remainder = ms(r.duration_provisional);
+			// 有效的零时长段也能更正暂记的 1 秒。其余差额保留暂记，继续从原请求补采。
+			const rounded = measured === 0 ? 1000 : Math.ceil(measured / 1000) * 1000;
+			if (measured + remainder !== rounded) continue;
+			add(changes.days, r.duration_day!, -remainder);
 			r.duration_provisional = 0;
 			r.duration_provisional_until = null;
 		}
@@ -210,7 +217,7 @@ export class UsageDurationService {
 		for (const r of unresolved) {
 			if (r && !r.duration_provisional) r.duration_incomplete = 1;
 		}
-		if (history.complete) this.releaseRemainder(requests, changes, history.segments, unresolved);
+		if (history.complete) this.releaseRoundingRemainder(requests, changes, history.segments, unresolved);
 		// 同一批次仍在等待其他审批，已经批准的这一项并未启动新运行段。
 		const batch = history.waiting;
 		if (reading.waiting && batch && reading.seconds === changes.expected) {

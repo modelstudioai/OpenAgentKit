@@ -144,6 +144,42 @@ describe("按运行段计量执行时长", () => {
 		await expectLedgers(f, 0, 1.7);
 	});
 
+	it.each([20, 1, 0.5])("同一请求先到 30 秒明细，迟到的 %s 秒仍占用日限额，补齐后只计一次", async (late) => {
+		const f = await scenario();
+		const total = 30 + late;
+		f.at(0);
+		await f.service.setPolicy({ ...unlimited, daily_active_seconds: total }, "admin");
+		await f.run("first");
+		f.at(60);
+		f.details.set("s", detail("s", 0, 0, total));
+		expect((await f.service.member(member)).active_seconds).toMatchObject({
+			used: total,
+			provisional_seconds: total,
+		});
+
+		// 历史页已读完，但第二条状态事件整条尚未出现，不能把剩余暂记当成取整误差。
+		f.events.get("s")!.push(status({ id: "first", start: 0, end: 30 }));
+		f.at(600);
+		const partial = { used: total, provisional_seconds: late };
+		expect((await f.service.member(member)).day_state.active_seconds).toMatchObject({ ...partial, status: "exceeded" });
+		expect((await f.service.template(f.template)).active_seconds).toMatchObject(partial);
+		expect(await f.store.session("s")).toMatchObject({ duration_pending: 1, duration_expected: total });
+		const blocked = { code: "quota_exceeded", details: { metric: "active_seconds", period: "day", used: total } };
+		await expect(f.run("blocked")).rejects.toMatchObject(blocked);
+
+		// 第二段已经在 5 分钟重叠窗口外。重启后应从原请求补采，正式明细抵扣余量。
+		const reopened = await openDatabase(f.dataDir);
+		cleanup.push(() => reopened.close());
+		f.events.get("s")!.push(status({ id: "second", start: 35, end: 35 + late }));
+		f.at(1200);
+		const final = await f.make(reopened).member(member);
+		expect(final.active_seconds).toMatchObject({ used: total, provisional_seconds: 0, incomplete: false });
+		expect(await f.store.session("s")).toMatchObject({ duration_pending: 0, duration_expected: total });
+		await expect(f.run("still-blocked")).rejects.toMatchObject(blocked);
+		expect(f.send).toHaveBeenCalledOnce();
+		await expectLedgers(f, 0, total);
+	});
+
 	it("累计先到暂记 1 秒，迟到的完整明细只有 700 毫秒，取整尾差也应撤销", async () => {
 		const f = await scenario();
 		f.at(0);
@@ -156,6 +192,25 @@ describe("按运行段计量执行时长", () => {
 		expect((await f.service.member(member)).active_seconds).toMatchObject(corrected);
 		expect((await f.make().member(member)).day_state.active_seconds).toMatchObject(corrected);
 		await expectLedgers(f, 0, 0.7);
+	});
+
+	it("实时和历史重放同一段时，按同次请求的运行段合计撤销取整尾差", async () => {
+		const f = await scenario();
+		f.at(0);
+		await f.run("rounded");
+		f.at(5);
+		f.details.set("s", detail("s", 0, 0, 2));
+		expect((await f.service.member(member)).active_seconds.provisional_seconds).toBe(2);
+
+		const first = status({ id: "first", start: 0, end: 0.6 });
+		const stream = f.make();
+		stream.enqueueUsage("s", first);
+		await stream.onModuleDestroy();
+		f.events.get("s")!.push(first);
+		expect((await f.service.member(member)).active_seconds).toMatchObject({ used: 2, provisional_seconds: 1.4 });
+		f.events.get("s")!.push(status({ id: "second", start: 1, end: 2.1 }));
+		expect((await f.service.member(member)).active_seconds).toMatchObject({ used: 1.7, provisional_seconds: 0 });
+		await expectLedgers(f, 0, 1.7);
 	});
 
 	it("审批前的事件已记 700 毫秒，审批后累计从 1 秒升至 2 秒，只暂记新增的 1 秒", async () => {
