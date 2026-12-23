@@ -68,8 +68,10 @@ test("本地工具审批：桌面更换 MCP 与 Skill 来源保留其他勾选�
 	await trigger.click();
 	const dialog = page.getByRole("dialog", { name: "本地工具" });
 	const tool = (id: string) => dialog.locator(`input[data-tool-id="${id}"]`);
-	const chooseMcp = dialog.getByRole("button", { name: "选择 MCP 配置" });
-	const chooseSkills = dialog.getByRole("button", { name: "选择 Skill 目录" });
+	const mcpGroup = dialog.getByRole("group", { name: "本地 MCP", exact: true });
+	const skillGroup = dialog.getByRole("group", { name: "本地 Skill", exact: true });
+	const chooseMcp = mcpGroup.getByRole("button", { name: "选择 MCP 配置" });
+	const chooseSkills = skillGroup.getByRole("button", { name: "选择 Skill 目录" });
 	const checked = (ids: string[]) =>
 		expect
 			.poll(() =>
@@ -80,6 +82,9 @@ test("本地工具审批：桌面更换 MCP 与 Skill 来源保留其他勾选�
 			.toEqual([...ids].sort());
 
 	await dialog.getByRole("button", { name: "选择工作目录" }).click();
+	await expect(mcpGroup.getByRole("checkbox")).toHaveCount(0);
+	await expect(chooseMcp).toBeVisible();
+	await expect(chooseSkills).toBeVisible();
 	await checked(["read", "list"]);
 	await tool("read").uncheck();
 	const retained = ["list", "write", "shell", "skill:project:notes"];

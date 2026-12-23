@@ -291,6 +291,27 @@ test("本地工具审批：停止请求失败后仍可拒绝，核验失败时�
 	const send = page.getByRole("button", { name: "发送", exact: true });
 	try {
 		await cli.connect();
+		const settings = page.getByRole("dialog", { name: "本地工具" });
+		const close = settings.getByRole("button", { name: "关闭设置" });
+		await expect(close).toHaveText("");
+		await expect(close.locator("svg")).toBeVisible();
+		const inlineLayout = await settings.evaluate((dialog) => {
+			const row = dialog.querySelector('[data-tool-id="read"]')?.closest("label");
+			const label = row?.querySelector<HTMLElement>('[title="读取文件"]');
+			const hint = row?.querySelector<HTMLElement>('[title^="按工作区相对路径读取文本"]');
+			const enable = dialog.querySelector('[data-testid="local-tools-enable"]');
+			const disconnect = [...dialog.querySelectorAll("button")].find((button) => button.textContent === "断开本机");
+			if (!label || !hint || !enable || !disconnect) return false;
+			const sameRow = (a: Element, b: Element) =>
+				Math.abs(a.getBoundingClientRect().top - b.getBoundingClientRect().top) < 5;
+			return (
+				sameRow(label, hint) &&
+				getComputedStyle(hint).whiteSpace === "nowrap" &&
+				sameRow(enable, disconnect) &&
+				disconnect.getBoundingClientRect().right <= dialog.getBoundingClientRect().right
+			);
+		});
+		expect(inlineLayout).toBe(true);
 		await page.locator('input[data-tool-id="write"]').check();
 		await page.getByTestId("local-tools-enable").click();
 		await sendMessage(page, "用本机工具写入测试文件");

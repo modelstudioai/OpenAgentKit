@@ -1,6 +1,6 @@
 import type { UseChatResult } from "@openagentkit/sdk/chat/hooks";
 import type { LocalToolsState } from "@openagentkit/sdk/sessions";
-import { ConfirmDialog, PillButton, Switch, ToolIcon } from "@openagentpack/kit-chat-ui";
+import { ConfirmDialog, PillButton, Switch, ToolIcon, XIcon } from "@openagentpack/kit-chat-ui";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
@@ -22,7 +22,7 @@ import {
 const FIELD = "h-10 w-full rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-bg)] px-3";
 const NOTE = "text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]";
 const PRIMARY =
-	"cursor-pointer rounded-full bg-[var(--kit-accent)] px-4 py-2 font-medium text-[var(--kit-accent-fg)] disabled:cursor-not-allowed disabled:opacity-50";
+	"inline-flex h-8 cursor-pointer items-center justify-center rounded-full bg-[var(--kit-accent)] px-3 text-[length:var(--kit-text-label)] font-medium whitespace-nowrap text-[var(--kit-accent-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-not-allowed disabled:opacity-50";
 const CODE =
 	"max-h-60 overflow-auto overscroll-contain rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] p-3 font-mono text-[length:var(--kit-text-caption)] whitespace-pre-wrap [overflow-wrap:anywhere]";
 
@@ -158,13 +158,17 @@ function ToolSelection({
 	selected,
 	automatic,
 	locked,
+	busy,
 	onChange,
+	onPick,
 }: {
 	state: LocalToolsState;
 	selected: string[];
 	automatic: boolean;
 	locked: boolean;
+	busy: boolean;
 	onChange: (ids: string[]) => void;
+	onPick?: (picker: Exclude<DesktopPicker, "configure">) => void;
 }) {
 	const { t } = useTranslation("chat");
 	const kinds = {
@@ -173,37 +177,55 @@ function ToolSelection({
 		mcp: t("localTools.mcp"),
 		skill: t("localTools.skill"),
 	};
-	if (!state.tools.length) return <p className={NOTE}>{t("localTools.empty")}</p>;
+	const pickers = { file: undefined, shell: undefined, mcp: "mcpConfig", skill: "skillsDir" } as const;
+	if (!state.tools.length && !onPick) return <p className={NOTE}>{t("localTools.empty")}</p>;
 	return (
 		<div className="grid gap-3">
 			{(["file", "shell", "mcp", "skill"] as const).map((kind) => {
 				const items = state.tools
 					.filter((item) => item.kind === kind)
 					.map((item) => ({ ...item, ...localToolInfo(item) }));
-				if (!items.length) return null;
+				const picker = onPick && pickers[kind];
+				if (!items.length && !picker) return null;
 				return (
-					<fieldset key={kind} disabled={locked} className="min-w-0">
-						<legend className="mb-1 font-medium">{kinds[kind]}</legend>
+					<fieldset key={kind} className="min-w-0">
+						<legend className="sr-only">{kinds[kind]}</legend>
+						<div className="mb-1 flex items-center justify-between gap-2">
+							<span aria-hidden="true" className="font-medium">
+								{kinds[kind]}
+							</span>
+							{picker && (
+								<PillButton chevron={false} disabled={busy} onClick={() => onPick?.(picker)}>
+									{t(`localTools.${picker}`)}
+								</PillButton>
+							)}
+						</div>
+						{picker === "mcpConfig" && <p className={NOTE}>{t("localTools.mcpSafety")}</p>}
 						{items.map((item) => (
 							<label
 								key={item.id}
-								className="flex cursor-pointer items-start gap-3 rounded-[var(--kit-radius-sm)] py-2"
+								className="flex cursor-pointer items-center gap-3 rounded-[var(--kit-radius-sm)] py-2"
 							>
 								<input
 									type="checkbox"
 									data-tool-id={item.id}
-									className="mt-1 size-4 shrink-0 accent-[var(--kit-accent)]"
+									className="size-4 shrink-0 accent-[var(--kit-accent)]"
 									checked={selected.includes(item.id)}
+									disabled={locked}
 									onChange={(event) =>
 										onChange(event.target.checked ? [...selected, item.id] : selected.filter((id) => id !== item.id))
 									}
 								/>
-								<span className="grid min-w-0">
-									<span>{item.label}</span>
-									<span className={NOTE}>{item.description}</span>
+								<span className="flex min-w-0 flex-1 items-baseline gap-2">
+									<span className="max-w-1/2 shrink-0 truncate font-medium" title={item.label}>
+										{item.label}
+									</span>
+									<span className={`${NOTE} min-w-0 truncate`} title={item.description}>
+										{item.description}
+									</span>
 								</span>
 								{item.confirmation && selected.includes(item.id) && (
-									<span className={`ml-auto shrink-0 ${NOTE}`}>
+									<span className={`shrink-0 whitespace-nowrap ${NOTE}`}>
 										{t(automatic ? "localTools.automatic" : "localTools.confirm")}
 									</span>
 								)}
@@ -356,21 +378,18 @@ function ToolOptions({
 						{t("localTools.running")} · {localCallLabel(state, state.running)}
 					</p>
 				)}
-				{desktop && !state.enabled && (
-					<div className="flex flex-wrap gap-2">
-						<p className={NOTE}>{t("localTools.mcpSafety")}</p>
-						<PillButton chevron={false} disabled={busy} onClick={() => connect("mcpConfig")}>
-							{t("localTools.mcpConfig")}
-						</PillButton>
-						<PillButton chevron={false} disabled={busy} onClick={() => connect("skillsDir")}>
-							{t("localTools.skillsDir")}
-						</PillButton>
-					</div>
-				)}
 				{state.diagnostics.length > 0 && (
 					<p className="whitespace-pre-wrap text-[var(--kit-warning-fg)]">{localDiagnostics(state)}</p>
 				)}
-				<ToolSelection state={state} selected={selected} automatic={automatic} locked={frozen} onChange={setSelected} />
+				<ToolSelection
+					state={state}
+					selected={selected}
+					automatic={automatic}
+					locked={frozen}
+					busy={busy}
+					onChange={setSelected}
+					onPick={desktop && !state.enabled ? connect : undefined}
+				/>
 				<div
 					className="flex items-center justify-between gap-3 border-t border-[var(--kit-border)] pt-3"
 					data-testid="local-tools-automatic"
@@ -386,18 +405,6 @@ function ToolOptions({
 				<p className={NOTE}>{t("localTools.autoNote")}</p>
 				<p className="text-[var(--kit-warning-fg)]">{t("localTools.warning")}</p>
 				{locked && !state.awaitingConnection && <p className={NOTE}>{t("localTools.locked")}</p>}
-				<div className="flex items-center justify-between gap-2">
-					<span className={NOTE}>{t("localTools.selected", { total: selected.length })}</span>
-					<button
-						type="button"
-						className={PRIMARY}
-						data-testid="local-tools-enable"
-						disabled={frozen || !selected.length}
-						onClick={() => (automatic ? setConfirm(true) : save())}
-					>
-						{t(state.enabled ? "localTools.save" : "localTools.enable")}
-					</button>
-				</div>
 			</>
 		);
 	}
@@ -409,25 +416,44 @@ function ToolOptions({
 						{error === "localTools.connectFailed" ? t(error) : localToolError(state)}
 					</p>
 				)}
-				<div className="flex flex-wrap justify-end gap-2">
-					{state.error && state.errorCode !== "unsupported" && (
+				{state.error && state.errorCode !== "unsupported" && (
+					<div className="flex justify-end">
 						<PillButton chevron={false} disabled={busy} onClick={() => void run(controller.retry)}>
 							{t("localTools.retry")}
 						</PillButton>
-					)}
-					{state.connected && (
-						<PillButton
-							chevron={false}
-							disabled={saving}
-							onClick={() => {
-								workspace.disconnect();
-								close();
-							}}
-						>
-							{t("localTools.disconnect")}
-						</PillButton>
-					)}
-				</div>
+					</div>
+				)}
+				{state.connected && (
+					<div className="flex flex-wrap items-center justify-between gap-2">
+						{state.errorCode !== "unsupported" && (
+							<span className={NOTE}>{t("localTools.selected", { total: selected.length })}</span>
+						)}
+						<div className="ml-auto flex shrink-0 items-center gap-2">
+							{state.errorCode !== "unsupported" && (
+								<button
+									type="button"
+									className={PRIMARY}
+									data-testid="local-tools-enable"
+									disabled={frozen || !selected.length}
+									onClick={() => (automatic ? setConfirm(true) : save())}
+								>
+									{t(state.enabled ? "localTools.save" : "localTools.enable")}
+								</button>
+							)}
+							<PillButton
+								className="whitespace-nowrap"
+								chevron={false}
+								disabled={saving}
+								onClick={() => {
+									workspace.disconnect();
+									close();
+								}}
+							>
+								{t("localTools.disconnect")}
+							</PillButton>
+						</div>
+					</div>
+				)}
 				{confirm && state.connected && (
 					<ConfirmDialog
 						title={t("localTools.autoTitle")}
@@ -485,13 +511,19 @@ export function LocalToolsButton({ workspace, locked = false }: { workspace: Loc
 			</Dialog.Trigger>
 			<Dialog.Portal>
 				<Dialog.Overlay className="fixed inset-0 z-50 grid place-items-center bg-[var(--kit-overlay)] p-4 data-[state=open]:[animation:var(--kit-animate-overlay-in)]">
-					<Dialog.Content className="grid max-h-[85dvh] w-full min-w-0 max-w-lg gap-3 overflow-y-auto overscroll-contain rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] p-5 text-[var(--kit-fg)] shadow-[var(--kit-shadow-modal)] [overflow-wrap:anywhere] data-[state=open]:[animation:var(--kit-animate-dialog-in)]">
+					<Dialog.Content className="grid max-h-[85dvh] w-full min-w-0 max-w-2xl gap-3 overflow-y-auto overscroll-contain rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] p-5 text-[var(--kit-fg)] shadow-[var(--kit-shadow-modal)] [overflow-wrap:anywhere] data-[state=open]:[animation:var(--kit-animate-dialog-in)]">
 						<div className="flex items-center justify-between gap-2">
 							<Dialog.Title className="text-[length:var(--kit-text-heading)] font-medium">
 								{t("localTools.title")}
 							</Dialog.Title>
 							<Dialog.Close asChild>
-								<PillButton chevron={false}>{t("localTools.close")}</PillButton>
+								<button
+									type="button"
+									aria-label={t("localTools.close")}
+									className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
+								>
+									<XIcon size={20} />
+								</button>
 							</Dialog.Close>
 						</div>
 						<Dialog.Description className={NOTE}>{t("localTools.intro")}</Dialog.Description>

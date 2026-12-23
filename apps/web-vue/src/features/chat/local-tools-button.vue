@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { LocalToolsState } from "@openagentkit/sdk/sessions";
-import { ConfirmDialog, PillButton, Switch, ToolIcon } from "@openagentpack/kit-chat-ui-vue";
+import { ConfirmDialog, PillButton, Switch, ToolIcon, XIcon } from "@openagentpack/kit-chat-ui-vue";
 import {
 	DialogClose,
 	DialogContent,
@@ -33,7 +33,7 @@ const { t } = useTranslation("chat");
 const FIELD = "h-10 w-full rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-bg)] px-3";
 const NOTE = "text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]";
 const PRIMARY =
-	"cursor-pointer rounded-full bg-[var(--kit-accent)] px-4 py-2 font-medium text-[var(--kit-accent-fg)] disabled:cursor-not-allowed disabled:opacity-50";
+	"inline-flex h-8 cursor-pointer items-center justify-center rounded-full bg-[var(--kit-accent)] px-3 text-[length:var(--kit-text-label)] font-medium whitespace-nowrap text-[var(--kit-accent-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-not-allowed disabled:opacity-50";
 const open = ref(false);
 const port = ref(DEFAULT_TOOLS_PORT);
 const code = ref("");
@@ -45,10 +45,17 @@ const error = ref("");
 const status = computed(() => localToolStatus(props.state));
 const busy = computed(() => saving.value || props.state.busy);
 const frozen = computed(() => busy.value || (props.locked && !props.state.awaitingConnection));
+const pickers = { file: undefined, shell: undefined, mcp: "mcpConfig", skill: "skillsDir" } as const;
 const groups = computed(() =>
 	(["file", "shell", "mcp", "skill"] as const)
-		.map((kind) => ({ kind, tools: props.state.tools.filter((tool) => tool.kind === kind) }))
-		.filter((entry) => entry.tools.length),
+		.map((kind) => ({
+			kind,
+			picker: props.workspace.desktop && !props.state.enabled ? pickers[kind] : undefined,
+			tools: props.state.tools
+				.filter((tool) => tool.kind === kind)
+				.map((tool) => ({ ...tool, ...localToolInfo(tool) })),
+		}))
+		.filter((entry) => entry.tools.length || entry.picker),
 );
 onScopeDispose(
 	onAutomaticReset(props.workspace.controller, () => {
@@ -107,10 +114,14 @@ function save() {
 		</DialogTrigger>
 		<DialogPortal to="body">
 			<DialogOverlay class="fixed inset-0 z-50 grid place-items-center bg-[var(--kit-overlay)] p-4 data-[state=open]:[animation:var(--kit-animate-overlay-in)]">
-				<DialogContent class="grid max-h-[85dvh] w-full min-w-0 max-w-lg gap-3 overflow-y-auto overscroll-contain rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] p-5 text-[var(--kit-fg)] shadow-[var(--kit-shadow-modal)] [overflow-wrap:anywhere] data-[state=open]:[animation:var(--kit-animate-dialog-in)]">
+				<DialogContent class="grid max-h-[85dvh] w-full min-w-0 max-w-2xl gap-3 overflow-y-auto overscroll-contain rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] p-5 text-[var(--kit-fg)] shadow-[var(--kit-shadow-modal)] [overflow-wrap:anywhere] data-[state=open]:[animation:var(--kit-animate-dialog-in)]">
 					<div class="flex items-center justify-between gap-2">
 						<DialogTitle class="text-[length:var(--kit-text-heading)] font-medium">{{ t("localTools.title") }}</DialogTitle>
-						<DialogClose as-child><PillButton :chevron="false">{{ t("localTools.close") }}</PillButton></DialogClose>
+						<DialogClose as-child>
+							<button type="button" :aria-label="t('localTools.close')" class="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]">
+								<XIcon :size="20" />
+							</button>
+						</DialogClose>
 					</div>
 					<DialogDescription :class="NOTE">{{ t("localTools.intro") }}</DialogDescription>
 					<p v-if="state.awaitingConnection" class="text-[var(--kit-warning-fg)]">{{ t("localTools.waiting") }}</p>
@@ -138,23 +149,23 @@ function save() {
 					<template v-else-if="state.errorCode !== 'unsupported'">
 						<p class="font-medium">{{ t("localTools.workspace", { name: state.workspace }) }}</p>
 						<p v-if="state.running" role="status">{{ t("localTools.running") }} · {{ localCallLabel(state, state.running) }}</p>
-						<div v-if="workspace.desktop && !state.enabled" class="flex flex-wrap gap-2">
-							<p :class="NOTE">{{ t("localTools.mcpSafety") }}</p>
-							<PillButton :chevron="false" :disabled="busy" @click="connect('mcpConfig')">{{ t("localTools.mcpConfig") }}</PillButton>
-							<PillButton :chevron="false" :disabled="busy" @click="connect('skillsDir')">{{ t("localTools.skillsDir") }}</PillButton>
-						</div>
 						<p v-if="state.diagnostics.length" class="whitespace-pre-wrap text-[var(--kit-warning-fg)]">{{ localDiagnostics(state) }}</p>
-						<p v-if="!state.tools.length" :class="NOTE">{{ t("localTools.empty") }}</p>
+						<p v-if="!groups.length" :class="NOTE">{{ t("localTools.empty") }}</p>
 						<div v-else class="grid gap-3">
-							<fieldset v-for="group in groups" :key="group.kind" :disabled="frozen" class="min-w-0">
-								<legend class="mb-1 font-medium">{{ t(`localTools.${group.kind}`) }}</legend>
-								<label v-for="item in group.tools" :key="item.id" class="flex cursor-pointer items-start gap-3 rounded-[var(--kit-radius-sm)] py-2">
-									<input v-model="selected" type="checkbox" :data-tool-id="item.id" :value="item.id" class="mt-1 size-4 shrink-0 accent-[var(--kit-accent)]" />
-									<span class="grid min-w-0">
-										<span>{{ localToolInfo(item).label }}</span>
-										<span :class="NOTE">{{ localToolInfo(item).description }}</span>
+							<fieldset v-for="group in groups" :key="group.kind" class="min-w-0">
+								<legend class="sr-only">{{ t(`localTools.${group.kind}`) }}</legend>
+								<div class="mb-1 flex items-center justify-between gap-2">
+									<span aria-hidden="true" class="font-medium">{{ t(`localTools.${group.kind}`) }}</span>
+									<PillButton v-if="group.picker" :chevron="false" :disabled="busy" @click="connect(group.picker)">{{ t(`localTools.${group.picker}`) }}</PillButton>
+								</div>
+								<p v-if="group.picker === 'mcpConfig'" :class="NOTE">{{ t("localTools.mcpSafety") }}</p>
+								<label v-for="item in group.tools" :key="item.id" class="flex cursor-pointer items-center gap-3 rounded-[var(--kit-radius-sm)] py-2">
+									<input v-model="selected" type="checkbox" :data-tool-id="item.id" :value="item.id" :disabled="frozen" class="size-4 shrink-0 accent-[var(--kit-accent)]" />
+									<span class="flex min-w-0 flex-1 items-baseline gap-2">
+										<span class="max-w-1/2 shrink-0 truncate font-medium" :title="item.label">{{ item.label }}</span>
+										<span class="min-w-0 truncate" :class="NOTE" :title="item.description">{{ item.description }}</span>
 									</span>
-									<span v-if="item.confirmation && selected.includes(item.id)" class="ml-auto shrink-0" :class="NOTE">{{ t(automatic ? "localTools.automatic" : "localTools.confirm") }}</span>
+									<span v-if="item.confirmation && selected.includes(item.id)" class="shrink-0 whitespace-nowrap" :class="NOTE">{{ t(automatic ? "localTools.automatic" : "localTools.confirm") }}</span>
 								</label>
 							</fieldset>
 						</div>
@@ -165,17 +176,19 @@ function save() {
 						<p :class="NOTE">{{ t("localTools.autoNote") }}</p>
 						<p class="text-[var(--kit-warning-fg)]">{{ t("localTools.warning") }}</p>
 						<p v-if="locked && !state.awaitingConnection" :class="NOTE">{{ t("localTools.locked") }}</p>
-						<div class="flex items-center justify-between gap-2">
-							<span :class="NOTE">{{ t("localTools.selected", { total: selected.length }) }}</span>
-							<button type="button" :class="PRIMARY" data-testid="local-tools-enable" :disabled="frozen || !selected.length" @click="automatic ? (confirm = true) : save()">
-								{{ t(state.enabled ? "localTools.save" : "localTools.enable") }}
-							</button>
-						</div>
 					</template>
 					<p v-if="error || state.error" role="alert" class="text-[var(--kit-danger)]">{{ error === 'localTools.connectFailed' ? t(error) : localToolError(state) }}</p>
-					<div class="flex flex-wrap justify-end gap-2">
-						<PillButton v-if="state.error && state.errorCode !== 'unsupported'" :chevron="false" :disabled="busy" @click="run(workspace.controller.retry)">{{ t("localTools.retry") }}</PillButton>
-						<PillButton v-if="state.connected" :chevron="false" :disabled="saving" @click="workspace.disconnect(); open = false">{{ t("localTools.disconnect") }}</PillButton>
+					<div v-if="state.error && state.errorCode !== 'unsupported'" class="flex justify-end">
+						<PillButton :chevron="false" :disabled="busy" @click="run(workspace.controller.retry)">{{ t("localTools.retry") }}</PillButton>
+					</div>
+					<div v-if="state.connected" class="flex flex-wrap items-center justify-between gap-2">
+						<span v-if="state.errorCode !== 'unsupported'" :class="NOTE">{{ t("localTools.selected", { total: selected.length }) }}</span>
+						<div class="ml-auto flex shrink-0 items-center gap-2">
+							<button v-if="state.errorCode !== 'unsupported'" type="button" :class="PRIMARY" data-testid="local-tools-enable" :disabled="frozen || !selected.length" @click="automatic ? (confirm = true) : save()">
+								{{ t(state.enabled ? "localTools.save" : "localTools.enable") }}
+							</button>
+							<PillButton class="whitespace-nowrap" :chevron="false" :disabled="saving" @click="workspace.disconnect(); open = false">{{ t("localTools.disconnect") }}</PillButton>
+						</div>
 					</div>
 					<ConfirmDialog
 						v-if="confirm && state.connected"
