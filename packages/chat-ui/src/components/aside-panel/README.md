@@ -11,5 +11,5 @@
 | `AsidePanelRow` | 静态行：高 36、内边距 6/12、间距 8、圆角 12、文案 13/20；`interactive` 开启悬停底色 |
 | `AsidePanelRowButton` | 可点击行：整行按钮，悬停底色与键盘聚焦环 |
 
-与 `Layout` 的 `DesktopAside`（右侧 24 列留白、卡片 12 圆角）和 `AsideToggle`（内容区右上常驻开关，
-top 24 / right 40，中心与标题行对齐）配合使用。
+与 `Layout` 的 `DesktopAside`（上、右、下各留白 8，卡片圆角 12）和 `AsideToggle`（内容区右上常驻开关，
+top 24 / right 24，中心与标题行对齐）配合使用。
