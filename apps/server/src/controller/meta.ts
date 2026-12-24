@@ -12,6 +12,7 @@ import { defineRoute, KitInput, KitRoute } from "../http/routes.ts";
 import { z } from "../http/schemas.ts";
 import { BrandingService } from "../service/shared/branding.ts";
 import { KIT_CONFIG, KIT_GATEWAY_MODE } from "../utils/injection-tokens.ts";
+import { defaultSource } from "../utils/login-source.ts";
 
 const getHealthzRoute = defineRoute({
 	access: { kind: "public" },
@@ -122,13 +123,37 @@ export class MetaController {
 				oidc: {
 					issuer: oidc.issuer,
 					clientId: oidc.clientId,
-					adminUsersUrl: oidc.adminUsersUrl,
+					...(oidc.endpoints
+						? { authorizationEndpoint: oidc.endpoints.authorization }
+						: { adminUsersUrl: oidc.adminUsersUrl }),
 					...(oidc.clientType === "confidential" ? { clientType: oidc.clientType } : {}),
 				},
 			}),
 		});
 		const branding = await this.brandingService.publicView();
-		const redirectUri = oidc?.groups?.adminRedirectUri;
+		const redirectUri = defaultSource(this.config, "admin")?.groups?.adminRedirectUri;
+		const capabilities = (role: "member" | "admin") => {
+			const file = this.config.loginSources;
+			if (!file) return {};
+			const { automatic, legacy, sources } = file[role];
+			return {
+				automatic,
+				legacy,
+				sources: sources.map((id) => {
+					const source = file.providers.find((s) => s.id === id)!;
+					const { issuer, clientId, clientType, groups, endpoints } = source.client;
+					return {
+						id,
+						label: source.label,
+						...(endpoints ? { authorizationEndpoint: endpoints.authorization } : {}),
+						issuer,
+						clientId,
+						clientType,
+						...(role === "admin" ? { redirectUri: groups?.adminRedirectUri } : {}),
+					};
+				}),
+			};
+		};
 		return request.json(
 			{
 				data: {
@@ -141,9 +166,14 @@ export class MetaController {
 						member: {
 							passwordLogin,
 							oidcLogin: !!oidc,
+							...capabilities("member"),
 							...(passwordLogin && this.config.memberRegistration && { registration: true }),
 						},
-						admin: { passwordLogin: this.config.adminPasswordLogin, oidcLogin: !!redirectUri },
+						admin: {
+							passwordLogin: this.config.adminPasswordLogin,
+							oidcLogin: !!redirectUri,
+							...capabilities("admin"),
+						},
 					},
 					capabilities: { streaming: true, fileUpload: true, artifacts: true, threads: true },
 					branding,

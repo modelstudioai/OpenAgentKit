@@ -19,6 +19,8 @@ export {
 	type PlazaTabId,
 } from "./components/category-tabs/index.ts";
 export { Chat, type ChatStrings, chatStrings } from "./components/chat/index.ts";
+export { default as ClarificationCard } from "./components/clarification-card/index.vue";
+export type { ClarificationCardStrings } from "./components/clarification-card/strings.ts";
 export {
 	CodeHighlighter,
 	type CodeHighlighterStrings,
@@ -57,6 +59,7 @@ export {
 	ToolIcon,
 	TrashIcon,
 	WorldIcon,
+	XIcon,
 } from "./components/icons/index.ts";
 export {
 	format as formatKitStrings,

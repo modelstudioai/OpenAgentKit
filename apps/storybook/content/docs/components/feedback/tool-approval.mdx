@@ -125,3 +125,17 @@ copy-in 只复制组件源码，本组件没有额外 npm 依赖。交给 coding
 `--kit-animate-in` / `--kit-animate-expand`；键盘焦点环用 `--kit-focus`，
 文字档位为 `--kit-text-label` / `--kit-text-caption`。更多主题配置见
 [组件总览](/docs/components#主题)。
+
+
+## 智能体澄清卡片
+
+`ClarificationCard` 展示 `kit_ask_user` 提出的问答、单选或多选题。将
+`client.clarifications(sessionId)` 返回的当前待办放在聊天输入框上方，用稳定的
+`request_event_id` 作为组件 key。传入 `onResponse` 后，组件会把已填题、
+可选补充说明或整组跳过交给调用方。调用方用 `client.submitClarification` 提交。
+已有的工具审批可以与澄清卡片同时展示。
+
+```bash
+pnpm kit:add clarification-card
+pnpm kit:add clarification-card --framework vue
+```

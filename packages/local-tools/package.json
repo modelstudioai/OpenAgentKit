@@ -1,0 +1,38 @@
+{
+  "name": "@openagentkit/local-tools",
+  "version": "1.0.0",
+  "description": "OpenAgentKit 本机工具与 WebUI 连接器",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": { "node": ">=24.11.0" },
+  "bin": { "kit-local-tools": "./dist/bin.js" },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "smol-toml": "^1.4.2",
+    "yaml": "^2.9.1",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

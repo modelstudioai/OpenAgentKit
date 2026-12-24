@@ -7,14 +7,15 @@
 	"type": "module",
 	"main": "./out/main/index.cjs",
 	"scripts": {
-		"dev": "node ../../scripts/ensure-electron-dev-signature.mjs && electron-vite dev --watch",
-		"build": "electron-vite build",
+		"dev": "pnpm --filter @openagentkit/local-tools build && node ../../scripts/ensure-electron-dev-signature.mjs && electron-vite dev --watch",
+		"build": "pnpm --filter @openagentkit/local-tools build && electron-vite build",
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run",
-		"dist": "electron-vite build && electron-builder --publish never",
+		"dist": "pnpm run build && electron-builder --publish never",
 		"clean": "rm -rf out release"
 	},
 	"devDependencies": {
+		"@openagentkit/local-tools": "workspace:*",
 		"electron": "45.4.1",
 		"electron-builder": "26.18.0",
 		"electron-vite": "6.0.0",

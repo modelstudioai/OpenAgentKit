@@ -61,9 +61,9 @@ export class MemberService {
 	async listWithUsage(input: MembersQuery) {
 		const page = await this.list(input);
 		const memberIds = page.data.map((member) => member.member_id);
-		const [groups, boundMemberIds] = await Promise.all([
+		const [groups, bindingStatus] = await Promise.all([
 			this.groups.summaries(memberIds),
-			this.oidcAuth.boundMemberIds(memberIds),
+			this.oidcAuth.bindingStatus(memberIds),
 		]);
 		return {
 			...page,
@@ -71,7 +71,7 @@ export class MemberService {
 				page.data.map(async (member) => ({
 					...member,
 					groups: groups.get(member.member_id) ?? [],
-					...(boundMemberIds && { oidc_bound: boundMemberIds.has(member.member_id) }),
+					...bindingStatus?.(member.member_id),
 					usage_summary: await this.memberUsage.summary(member.member_id),
 				})),
 			),

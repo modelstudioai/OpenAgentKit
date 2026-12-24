@@ -120,7 +120,7 @@ export function LoginLayout({
 }
 
 export const loginCardClass =
-	"m-auto w-full min-w-0 max-w-md shrink-0 space-y-6 rounded-[var(--kit-radius)] bg-[var(--kit-surface)] py-6 sm:py-8";
+	"m-auto w-full min-w-0 max-w-md shrink-0 space-y-6 rounded-[var(--kit-radius)] bg-[var(--kit-surface)] py-6 sm:py-8 [&>[role=alert]]:mx-auto [&>[role=alert]]:max-w-sm [&>[role=alert]]:rounded-[var(--kit-radius-sm)] [&>[role=alert]]:px-3 [&>[role=alert]]:py-2.5";
 type Labels = (
 	key:
 		| "username"

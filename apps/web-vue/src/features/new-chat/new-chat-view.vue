@@ -12,7 +12,7 @@ const props = defineProps<{
 	error: string | null;
 	onRetry: () => void;
 }>();
-const emit = defineEmits<{ send: [agent: string, text: string] }>();
+const emit = defineEmits<{ send: [agent: string, text: string]; changeAgent: [] }>();
 const { t } = useTranslation("chat");
 
 /* 触发按钮（拍板稿 v4）：虚线下划线名字，悬停/展开转聚焦蓝；字号随外层欢迎文案。 */
@@ -76,6 +76,7 @@ function closePanel() {
 
 /** 选中即反馈：切「我是 xx」并关面板、聚焦下方输入；会话留待真正发送时创建。 */
 function pick(agent: AgentSummary) {
+	if (selected.value && selected.value.slug !== agent.slug) emit("changeAgent");
 	selectedSlug.value = agent.slug;
 	closePanel();
 	senderEl.value?.focus();
@@ -236,6 +237,9 @@ onScopeDispose(() => {
 				:submit-disabled="!selected"
 				@submit="onComposerSubmit"
 			>
+				<template v-if="selected && selected.permission !== 'read'" #prefix>
+					<slot name="local-tools" />
+				</template>
 				<template #suffix="{ components }">
 					<Tooltip
 						v-if="!hasAgents && !resolvingAgents"

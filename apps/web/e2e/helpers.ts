@@ -1,3 +1,12 @@
+import type {
+	ApplyRequest,
+	OperationView,
+	PlanResponse,
+	RemoteAgentVersionDetail,
+	ResourceDraftAgentCreateResult,
+	ResourceDraftOverview,
+	ResourceDraftView,
+} from "@openagentkit/sdk/protocol";
 import type { APIRequestContext, Locator, Page, Request } from "@playwright/test";
 import { expect } from "@playwright/test";
 
@@ -151,6 +160,70 @@ export async function seedListedAgent(
 		data: { status: "listed", plan_id: plan.plan_id, confirm_token: plan.confirm_token },
 	});
 	if (!listed.ok()) throw new Error(`seed list failed: ${listed.status()}`);
+}
+
+/** 只在隔离 Mock 网关发布一个新 Agent，回读自动注册的 Function 后按具体版本上架。 */
+export async function seedPresetAgent(request: APIRequestContext, slug: string): Promise<void> {
+	const config = await request.get("/api/config");
+	expect((await config.json()).data.gateway).toBe("mock");
+	const headers = {
+		authorization: `Bearer ${ADMIN_TOKEN}`,
+		"content-type": "application/json",
+		"x-kit-draft-key": crypto.randomUUID(),
+	};
+	async function admin<T>(path: string, method = "GET", data?: object): Promise<T> {
+		const response = await request.fetch(`/api/admin/${path}`, { method, headers, data });
+		expect(response.ok(), `${method} ${path} (${response.status()})`).toBe(true);
+		return (await response.json()).data as T;
+	}
+	const draft = await admin<ResourceDraftView>("resource-drafts", "POST");
+	const receipt = `resource-drafts/${draft.draft_id}`;
+	const base = `${receipt}/resources`;
+	const overview = await admin<ResourceDraftOverview>(base);
+	const { agent } = await admin<ResourceDraftAgentCreateResult>(`${base}/agents`, "POST", {
+		base_revision: overview.project_revision,
+		name: slug,
+		model: "auto",
+	});
+	const plan = await admin<PlanResponse>(`${base}/plan`, "POST", { action: "publish" });
+	expect(plan.diff).toMatchObject([
+		{
+			resource: `agent:${agent.id}`,
+			action: "create",
+			destructive: false,
+			summary_key: "publish.resources.agentLocalTools",
+		},
+	]);
+	const { operation_id } = await admin<{ operation_id: string }>(`${base}/publish`, "POST", {
+		plan_id: plan.plan_id,
+		confirm_token: plan.confirm_token,
+	});
+	await expect.poll(async () => (await admin<OperationView>(`operations/${operation_id}`)).status).toBe("succeeded");
+	const published = await admin<ResourceDraftView>(receipt);
+	expect(published.status).toBe("published");
+	const binding = published.resources.find((item) => item.type === "agent" && item.id === agent.id);
+	if (!binding?.version) throw new Error("Mock 发布回执缺少 Agent 版本");
+	const detail = await admin<RemoteAgentVersionDetail>(
+		`remote/agents/${binding.remote_id}/versions/${binding.version}`,
+	);
+	expect(detail.configuration.tools).toEqual(
+		expect.arrayContaining([
+			expect.objectContaining({ type: "function", name: "kit_local_catalog" }),
+			expect.objectContaining({ type: "function", name: "kit_local_call" }),
+		]),
+	);
+	await admin("agents", "POST", {
+		slug,
+		display_name: slug,
+		remote_agent_id: binding.remote_id,
+		agent_version: binding.version,
+	});
+	const listing = await admin<ApplyRequest>(`agents/${slug}/plan`, "POST", { action: "listing", status: "listed" });
+	await admin(`agents/${slug}`, "PATCH", {
+		status: "listed",
+		plan_id: listing.plan_id,
+		confirm_token: listing.confirm_token,
+	});
 }
 
 /**

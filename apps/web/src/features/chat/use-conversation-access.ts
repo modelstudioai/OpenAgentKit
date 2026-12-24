@@ -35,7 +35,7 @@ export function useConversationAccess({
 	const chat = useChat({ sessionId: blocked ? null : (detail?.session_id ?? null), provider, historyOnly });
 	const streamRevoked = chat.streamError?.code === "forbidden" || chat.streamError?.code === "not_found";
 	const revoked = streamRevoked || blocked !== null;
-	const canExecute = !readOnly && !revoked;
+	const canExecute = !readOnly && !revoked && !details.error;
 	const readableSessionId = revoked ? null : (detail?.session_id ?? null);
 	const reloadDetails = details.reload;
 	const attemptedSession = useRef<string | null>(null);

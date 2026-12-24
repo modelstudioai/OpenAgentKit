@@ -189,6 +189,7 @@ export {
 	BrandLogoUrlSchema,
 	DEFAULT_BRAND_PRODUCT_NAME,
 } from "./branding.ts";
+export * from "./clarifications.ts";
 export {
 	type AdminAuthConfig,
 	AdminAuthConfigSchema,
@@ -199,6 +200,7 @@ export {
 	KitServerAuthConfigSchema,
 	type LoginCapabilities,
 	LoginCapabilitiesSchema,
+	type LoginSource,
 	type OidcClientConfig,
 	PROTOCOL_VERSION,
 	PROTOCOL_VERSION_HEADER,
@@ -228,6 +230,7 @@ export {
 	bucketOf,
 	type EventBucket,
 	eventDataOf,
+	interruptThreadOf,
 	isSessionRemovedStatus,
 	isTerminalSessionStatus,
 	isTurnEndEvent,
@@ -261,6 +264,7 @@ export {
  */
 export type { paths as OpenApiPaths } from "./generated/openapi-types.ts";
 export * from "./groups.ts";
+export * from "./local-tools.ts";
 export * from "./mcp-directive.ts";
 export {
 	type MemberOidcBinding,
@@ -311,6 +315,7 @@ export {
 	SessionPageSchema,
 } from "./session-directory.ts";
 export * from "./session-usage.ts";
+
 export * from "./skill-directive.ts";
 export * from "./templates.ts";
 export {

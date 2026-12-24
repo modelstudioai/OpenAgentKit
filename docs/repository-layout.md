@@ -4,13 +4,16 @@
 
 ```
 apps/            可运行应用（server / web / web-vue / console / storybook / desktop）
-packages/        可复用包（sdk / chat-ui / chat-ui-vue / eval）
+packages/        可复用包（sdk / chat-ui / chat-ui-vue / eval / local-tools）
 assets/          生成产物（当前为 assets/skills；dist 不入库）
 docs/            权威文档（见 AGENTS.md 权威顺序）+ adr/ research/
 scripts/         仓库级脚本（start、dev、kit、skills、check-docs、check-no-inner-deps、lint-changed、build-release、desktop-release）
 .githooks/       本地 hook（core.hooksPath）；完整本地验收使用 pnpm gate
 ```
 
+- `packages/local-tools` 只放 Node 本机执行能力和回环 CLI。跨端 DTO 归 SDK 的 `protocol`，
+  授权与待办编排归 `sessions`，两个体验页通过 `src/lib/local-tools.ts` 适配各自宿主。
+  桌面主进程管理选择器与生命周期，`src/main/local-worker.ts` 是唯一桌面运行时入口。
 - 上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.11.0`，由精确版本与
   `pnpm-lock.yaml` integrity 锁定。
 - `scripts/start.mjs` 按 `KIT_ENV` 分流。`pnpm start:dev` 在 `.env.development` 和旧 `.env` 都不存在时
@@ -321,7 +324,15 @@ console `src/lib/admin/use-member-usage.ts` 只订阅 Controller 并管理生命
 成员认证在 server 的 `controller/staff/member-auth.ts` 和 `service/shared/member-auth.ts`。登录会话由 Service 读写；`utils/passwords.ts` 负责密码派生与验证，
 `http/auth-stream.ts` 负责已建立 SSE 的撤销 / 到期。文件归属在
 `service/shared/session/files.ts` 通过实体记录和校验，文件字节保存在 Provider。
-Keycloak 验签、成员绑定及企业登录兑换由 `service/shared/oidc-auth.ts` 管理；
+Server 在 `service/shared/auth-sources.ts` 按部署配置固定注册密码源和可选的 Keycloak 源。
+每个 Server 实例持有自己的 `AuthSourceRegistry`。独立实现可在服务装配时调用
+`registry.register(ProviderClass, instance)`，用 `registry.get(ProviderClass)` 取得同一实例。
+构造器不可重复注册，注册本身不新增登录入口、角色权限或存储值。员工与管理端均沿用原有授权检查。
+`password-provider.ts` 管理密码校验、派生和共享限流，`keycloak-provider.ts` 管理验签和资料读取，
+`login-policy.ts` 按账号类型检查密码开关和组准入。企业自有和 Kit 自带 Keycloak 使用相同入口。
+`service/shared/oidc-auth.ts` 管理绑定及企业登录兑换。客户端 ID 限制令牌来源，
+绑定按 issuer、sub 和账号类型识别，同一 issuer 下每个账号最多一个绑定，切换客户端不重建绑定。
+
 `service/shared/confidential-oidc.ts` 处理机密客户端的服务端 PKCE 和短期登录记录。SDK 的
 `auth/` 管理成员会话与固定身份 Client，`auth/hooks/` 绑定生命周期。Web 的
 `features/auth/` 负责表单、前台活动及标签页同步；Keycloak 适配器负责授权跳转与回调。

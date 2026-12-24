@@ -104,6 +104,7 @@ export function TemplateAgentToolsFields({ value, onChange }: { value?: Tools; o
 						</tbody>
 					</table>
 				</div>
+				<p className={styles.toolsHint}>{t("agent.tools.localToolsHint")}</p>
 			</div>
 		</section>
 	);

@@ -52,6 +52,22 @@
 | `auth.login` | `POST /api/kit/auth/login` | 提交 `{username,password}` 和 `X-Kit-Session: cookie`，服务端设置 HttpOnly Cookie 并返回成员身份、有效期和公开的 `session_id`。仅本地密码成员可登录，错误凭据返回 401，登录限流返回 429。禁止缓存 | ✅ |
 | `auth.logout` | `POST /api/kit/auth/logout` | 撤销请求携带的令牌在 Kit 的访问权并关闭对应 SSE，幂等 204。已过期令牌也可退出。Keycloak 会话继续有效 | ✅ |
 
+## 登录提供方注册
+
+原有 `createApp(config)` 仍只装配密码和按原环境启用的单个 Keycloak。扩展由可信宿主在装配时显式传入，默认启动命令不扫描插件目录。示例中 `provider` 是宿主实现的独立实例。
+
+```ts
+const app = await createApp(config, [
+  { id: "partner", label: "合作方登录", roles: ["member", "admin"], provider },
+]);
+```
+
+实现 `EnterpriseProvider` 或继承 `OidcProvider`，每个模块使用自己的构造器和唯一 issuer。协议为机密 OIDC 授权码、PKCE S256、fragment、客户端 Basic 换码，授权、换码和 JWKS 端点与 issuer 同源。扩展的用户资料端点可省略。内置验签器要求 RS256、访问令牌的 typ=Bearer、azp、aud、sub、iat、exp、jti，以及 ID Token 的 nonce、sub 和客户端受众。自定义验签器承担相同校验责任。密钥只在服务端提供。扩展不支持 PAR，内置 Keycloak 的 Public、Confidential 和 PAR 保持原行为。管理员须独立登记回调和组，历史双组部署禁止加挂管理扩展。无动态停用或多 Keycloak 配置。
+
+仅注册扩展时，公开配置 `login.member` 和 `login.admin` 可带 `sources`、`legacy` 和 `automatic`。每项包括标识、显示名、issuer、clientId 和客户端类型，管理项另有 redirectUri，扩展另有 authorizationEndpoint。原入口优先作为兼容项，无原入口时使用本端首个注册项。可选 `automatic: ["member"]` 或 `["admin"]` 指定恢复失败后一次自动发起，默认手动。请先更新服务端，再更新 SDK、网页与桌面壳，确认旧客户端继续使用原入口后才注册扩展。旧 Console 仍取员工客户端，只在旧入口共用客户端时兼容。
+
+登录、回调、取消、首次入驻和管理员维护员工绑定的请求用 `X-Kit-Auth-Source` 指定入口，省略沿用兼容项。事务绑定入口、签发方、客户端、回调、来源、state 与临时 Cookie。错误来源不得换码。049 中仍用 password 或 oidc，恢复时按角色和原绑定的 issuer 摘要匹配注册项并校验绑定时间、账号状态及权限版本。退出使用原会话标识与 Cookie，不凭来源头改变身份。不得按邮箱合并。
+
 ## 成员认证
 
 | op | 方法与路径 | 说明 | 状态 |
@@ -134,14 +150,19 @@
 | `sessions.update` | `PATCH /api/kit/sessions/:sessionId` | 改标题（本地索引 + Provider 同步） | ✅ |
 | `sessions.plan` | `POST /api/kit/sessions/:sessionId/plan` | `{ action: archive\|delete }` → `{ plan_id, confirm_token, destructive, expires_at, diff }`；会话级破坏性动作的第一段 | ✅ |
 | `sessions.archive` | `POST /api/kit/sessions/:sessionId/archive` | `{ plan_id, confirm_token }` → `{data:{archived:true}}`。Provider 归档成功时更新本地状态；归档请求和随后查询的会话详情均返回 404 时清理本地索引、保留成员用量记录并返回成功。空令牌 400，目标不匹配及伪造/重放令牌 428 | ✅ |
-| `sessions.delete` | `DELETE /api/kit/sessions/:sessionId` | `{ plan_id, confirm_token }` → 确认后删除 Provider 会话及本地索引。Provider 会话详情明确返回 404 时清理本地索引并保留成员用量记录。远端仍存在的本地成员会话须先确认执行结束并保存用量快照，失败 409 提示重试。已删除会话及其已知用量继续计入成员统计 | ✅ |
+| `sessions.delete` | `DELETE /api/kit/sessions/:sessionId` | `{ plan_id, confirm_token }` → 确认后删除 Provider 会话及本地索引。Provider 会话详情明确返回 404 时清理本地索引并保留成员用量记录。远端仍存在的本地成员会话须先确认执行结束并保存用量快照，失败 409 提示重试。启用回写时，首次远端删除前须完成正文补同步，失败或超时返回可重试的 409。结果不明的删除在重新确认后先查详情，明确不存在时只补本地清理。已删除会话及其已知用量继续计入成员统计 | ✅ |
 | `sessions.messages.send` | `POST /api/kit/sessions/:sessionId/messages` | `{ text, skills?, client_message_id?, attachments? }` → 发送并触发流式。会话仅可读时返回 403，有效权限及历史兼容见本节约定。`skills` 为技能 token 授权名单（ADR-0016，从正文输入标记派生）：发送服务层在 mock/live 共用路径上把名单内技能名的 `/name` 输入标记转为协议 token `[使用 Skill:name]`（未授权名原样保留，无 skills 不改写），详见 `docs/protocol.md` 技能 token 节。`attachments` 非空时先经 SDK 公开 API 运行时挂载进 sandbox 再发送（发送失败自动卸载回滚；未就绪 409 `conflict` 可重试；非本人上传 404），详见 `docs/protocol.md`。订阅就绪及工具审批校验后，本地成员检查月度与日度 Token/执行时长，超限 403 `quota_exceeded`（月度 details 含 metric/month/limit/used/remaining/reset_at，日度含 period:"day"/day/reset_at，其余同），指标不可确认或上一轮未结束返回 409。随后记录 1 Turn；前置拒绝不写账本，成功受理的 `client_message_id` 重放不重复发送或计量 | ✅ |
 | `sessions.interrupt` | `POST /api/kit/sessions/:sessionId/interrupt` | 中断当前 Turn | ✅ |
-| `sessions.events.list` | `GET /api/kit/sessions/:sessionId/events` | 完整快照历史分页，`?after_id=&limit=&page_token=` | ✅ |
+| `sessions.events.list` | `GET /api/kit/sessions/:sessionId/events` | 完整快照历史分页，`?after_id=&limit=&page_token=`。已配置 MongoDB 时，第一页核对云上末条、跨库发布版本及副本事件顺序，未对齐则同请求内补同步。`kitm1.` 游标绑定副本版本，后续页只读本地。版本失效返回可重试的 `provider_error`，客户端从首页重读。`KIT_MONGODB_URL=off` 时不回写，直接读 Provider 事件分页，游标原样透传 | ✅ |
 | `sessions.threads.list` | `GET /api/kit/sessions/:sessionId/threads` | 子 Agent 线程摘要分页，`?limit=&page_token=`；校验本人 experience Session，SDK 查询并按绑定版本补充 Agent 名称 | ✅ |
 | `sessions.threads.events` | `GET /api/kit/sessions/:sessionId/threads/:threadId/events` | 子 Agent 完整快照事件分页，最新在前；`?limit=&page_token=`；仅接受 `sthr_*`，与 Session 一起交给 Provider 校验 | ✅ |
-| `sessions.stream` | `GET /api/kit/sessions/:sessionId/stream` | 协议 3.0 实时 SSE，`?after=` 续传实时变更，失效后通过 `sessions.events.list` 加载历史 | ✅ |
+| `sessions.stream` | `GET /api/kit/sessions/:sessionId/stream` | 协议 3.0 实时 SSE，`?after=` 续传实时变更，失效后通过 `sessions.events.list` 加载历史。`KIT_SESSION_MESSAGE_SYNC_MODE=stream`（缺省）时，主会话实时 idle/failed 后封存代号并入队写 MongoDB | ✅ |
+| `webhooks.bailian` | `POST /api/kit/webhooks/bailian` | 公开回调。验签后终态入队立刻 200；未启用会话消息同步或无签名密钥时 404。仅 `KIT_SESSION_MESSAGE_SYNC_MODE=webhook` 且已登记时可用 | ✅ |
 | `sessions.tool-approvals.list` | `GET /api/kit/sessions/:sessionId/tool-approvals` | 当前 requires_action、批次、待办调用与请求详情；归属检查，历史请求不自动激活 | ✅ |
+| `sessions.local-tools.list` | `GET /api/kit/sessions/:sessionId/local-tools` | 只读核验入口及待办，返回 `{data:{mode,pending}}`。会话快照具有完整的两项固定 Function 时为 `preset`，否则为 `unsupported` 且待办为空。仅在员工授权后由本机响应清单请求 | ✅ |
+| `sessions.local-tools.outputs` | `POST /api/kit/sessions/:sessionId/local-tools/outputs` | `{request_event_id,call_id,session_thread_id?,output,is_error}`。按待办的原线程回填，受理返回 202 和 `{data:{event_ids}}`。请求变化、结果未知或重复返回 409 | ✅ |
+| `sessions.clarifications.list` | `GET /api/kit/sessions/:sessionId/clarifications` | 当前等待本人回答的 `kit_ask_user` 调用，返回 `{data:{pending:[{request_event_id,call_id,session_thread_id?,questions}]}}`。声明缺失或没有待办时返回空列表，问题格式无效时 `questions=null` | ✅ |
+| `sessions.clarifications.respond` | `POST /api/kit/sessions/:sessionId/clarifications/responses` | `{request_event_id,call_id,status,answers,note?}`；`status` 为 `submitted` 或 `skipped`，答案包含 `questionId` 和适用的 `text`、`optionIds` 或 `other`。整组跳过发送空答案且省略补充。服务端核对当前待办并按原调用、原线程回填，返回 202 和 `{data:{event_ids}}`。无效答案 400，调用过期、重复或结果未知 409 | ✅ |
 | `sessions.tool-approvals.respond` | `POST /api/kit/sessions/:sessionId/tool-approvals` | `{ batch_id, call_id, result: allow/deny, deny_message? }`；单项决策，原因最多 200 字符；会话仅可读时返回 403，过期或重复返回 409。本地成员 allow 还检查该轮开始月的限额，deny 不受额度阻止；执行结果由 Provider 事件确认 | ✅ |
 | `files.upload` | `POST /api/kit/files` | multipart（字段名 `file`）上传附件 → `{ file_id, filename, size }`；记录当前 subjectId，只有本人可挂载；黑名单扩展名（`.mjs`，实测 provider 415 拒绝）返回 400 `invalid_request`；超过 `KIT_UPLOAD_MAX_BYTES`（默认 50 MiB）返回 413 | ✅ |
 | `files.status` | `GET /api/kit/files/:fileId` | 本人上传附件的安全扫描状态 → `{ file_id, status, available }`（`checking → available`，实测 15~20s）；越权 / 非本人上传 404。客户端在上传后轮询到 `available` 再发送，服务端发送前的扫描闸门保留为兜底 | ✅ |
@@ -199,7 +220,7 @@ SDK/CLI 自身的目录能力不受影响；Kit 只提供下面的 YAML 批次�
 | `resourceDrafts.resources.skills.commit` | `POST /api/admin/resource-drafts/:name/resources/skill-uploads/commit` | 提交 Skill 暂存及 YAML 引用；未绑定 Agent 时阻断发布 | ✅ |
 | `resourceDrafts.resources.validate` | `POST /api/admin/resource-drafts/:name/resources/validate` | SDK 离线校验与引用检查，不调用远端写操作 | ✅ |
 | `resourceDrafts.resources.plan` | `POST /api/admin/resource-drafts/:name/resources/plan` | 只接受 publish；差异来自 SDK，绑定 revision/YAML/上传清单和 SDK 计划；声明与 state 都为空时返回 SDK 只读空计划，前端直接进入预览；声明为空但 state 非空则 409，不规划删除 | ✅ |
-| `resourceDrafts.resources.publish` | `POST /api/admin/resource-drafts/:name/resources/publish` | 必须带 plan_id/confirm_token；返回 Operation，执行前重新核对已确认计划 | ✅ |
+| `resourceDrafts.resources.publish` | `POST /api/admin/resource-drafts/:name/resources/publish` | 必须带 plan_id/confirm_token，返回 Operation。执行前重新核对已确认计划，新建 Agent 时自动注册两个本地 Function | ✅ |
 
 `ResourceDraftView` 包含 `draft_id/project_name/status/resources/cleanup_pending/operation_id?/created_at/updated_at`；
 `project_name` 等于 `draft_id`，`status` 为 `draft/publishing/published/failed`。`resources` 沿用五类运行时
@@ -214,6 +235,11 @@ SDK/CLI 自身的目录能力不受影响；Kit 只提供下面的 YAML 批次�
 存量未登记凭证的 YAML 批次仅允许无此头的 API 显式 create/discard，新向导不能自动清理这些批次。
 
 新批次通过 YAML gateway 调用 SDK 公开对象解析、资源 scope、Plan 与执行入口，不创建 SDK 目录项目。
+SDK 执行创建 Agent 请求时，Kit 自动在原有工具列表后追加 `kit_local_catalog` 和 `kit_local_call`，
+保留 Agent 指令与其他配置。发布接口无需额外参数，不对已有 Agent、历史版本或会话补录。
+新建 Agent 时，两项声明都计入计划指纹。执行成功后按回执指定的版本核验入口，无法确认时保留创建回执，
+报告 `outcome: "unknown"` 和 `publication.local_functions_unverified`，禁止自动重发创建请求。
+注册入口不授予本机权限，实际授权限于用户当前会话连接。
 Kit 只保留当前声明，修订号不等于模版历史或 Agent 版本。SDK state 检查点、YAML 和成功证明保存在
 Kit 数据库，SDK 管理 state 语义；独立上传暂存受路径边界、哈希和批次互斥保护。Provider 凭据显式传入，
 Vault 值只留在批次内存，声明仅保存随机引用；不写全局环境变量。
@@ -241,6 +267,9 @@ Plan/确认令牌绑定批次、主体、当前修订号与声明及上传内容
 | `admin.branding.get` | `GET /api/admin/branding` | 返回员工端品牌 `{productName, logoUrl?, updatedAt, updatedBy?}`；管理员 可读 | ✅ |
 | `admin.branding.update` | `PUT /api/admin/branding` | 保存 `{productName, logoUrl?}`；名称 trim 后 1–60 字。`logoUrl` 为字符串时切换到本站路径/http(s) URL 并清除上传文件；为 `null` 时清除 Logo；省略时保持现有 Logo。保存后写入审计并立即反映到 `GET /api/config` | ✅ |
 | `admin.branding.logo` | `POST /api/admin/branding/logo` | multipart `file`；仅接受 PNG/JPEG/WebP/SVG，最大 512KB；存储二进制并清除外部 URL，返回 `BrandingView`，`logoUrl` 指向 `/api/branding/logo?v=<hash>`；成功后写入审计 | ✅ |
+| `admin.webhook.get` | `GET /api/admin/webhook` | 返回环境变量 `KIT_WEBHOOK_PUBLIC_URL` 生效后的入口 `{publicUrl?, callbackUrl?, status, probeStatus?, detail?, checkedAt?}`。未配置或尚未登记时 `status` 为 `unconfigured`。不返回签名密钥。仅管理员可读 | ✅ |
+| `admin.webhook.update` | `PUT /api/admin/webhook` | 拒绝写入，409，说明地址只由 `KIT_WEBHOOK_PUBLIC_URL` 配置 | ✅ |
+| `admin.webhook.test` | `POST /api/admin/webhook/test` | 对已登记地址再测一次连通，结果写入 `probeStatus` 与 `detail`，不改变登记状态 `status`。尚未登记或没有百炼凭据时 409。不返回签名密钥 | ✅ |
 
 ### 管理员认证与旧主体迁移
 
@@ -506,7 +535,7 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
 
 | op | 方法与路径 | 说明 | 状态 |
 | --- | --- | --- | --- |
-| `admin.members.list` | `GET /api/admin/members` | 本地成员公开资料、`groups` 摘要、`usage_summary` 和当前 Realm 的可选绑定状态 `oidc_bound`；`?search=&limit=&page_token=` 搜索并以不透明游标分页；用量先返回缓存，按需后台刷新当前页成员的全部会话；不返回密码或派生值 | ✅ |
+| `admin.members.list` | `GET /api/admin/members` | 本地成员公开资料、`groups` 摘要、`usage_summary` 和员工端可选绑定状态 `oidc_bound`、`oidc_sources`；`?search=&limit=&page_token=` 搜索并以不透明游标分页；用量先返回缓存，按需后台刷新当前页成员的全部会话；不返回密码或派生值 | ✅ |
 | `admin.members.get` | `GET /api/admin/members/:memberId` | 按稳定 ID 返回 `{data: MemberView}` 公开资料，供成员用量深链恢复；管理员可读，不存在返回 404，不返回密码或派生值 | ✅ |
 | `admin.members.create` | `POST /api/admin/members` | 创建成员，字段含 `username`、`display_name`、可选 `email`、`password_mode: auto\|custom` 和可选 `oidc_binding: {sub}`。custom 须带 `password`。成功返回 `{data:{member,initial_password?,oidc_binding?}}`，初始密码仅在选择 auto 时返回。重名或企业账号已有绑定返回 `409 conflict` | ✅ |
 | `admin.members.oidcBinding.get` | `GET /api/admin/members/:memberId/oidc-binding` | 查询当前配置的 Realm 绑定，返回 `{data:{issuer,sub,member_id,bound_at}}` 或 `{data:null}`；管理员可读 | ✅ |
@@ -531,9 +560,10 @@ Kit 不查询或复制库内 Credential，不提供创建库、生成密钥或�
   以 `has_password` 和 `oidc_bound` 判断可用凭据。同一员工可同时拥有两种凭据。
 - GET / POST 均要求管理员身份。`member_id` 是 Kit 成员 ID，
   登录后作为 `subjectId`，不自动迁移既有匿名会话或 Credits。
-- Console 创建本地成员时提交账号资料与密码设置。配置 Keycloak Realm 后，成员列表每行返回
-  `oidc_bound`，表示该成员在当前 Realm 是否有有效绑定。未配置 Realm 时省略此字段。
-  Console 在「绑定状态」列展示结果，管理员可在已绑定成员的操作栏点击「解除绑定」并确认。
+- Console 创建本地成员时提交账号资料与密码设置。配置企业登录后，成员列表的 `oidc_bound` 表示该成员在任一可用员工来源有未撤销的员工绑定。未配置时列表省略此字段。
+  注册扩展后，列表和员工会话的 `member` 都以 `oidc_sources` 返回这些绑定的公开 `id` 和 `label`，无绑定返回空数组。管理员角色的绑定不计入。
+  Console 展示来源名称并按来源确认解绑，DELETE 显式发送 `X-Kit-Auth-Source`。省略该头仍只操作默认来源。解绑只撤销该绑定的员工会话，保留密码、其他来源与管理会话。
+  员工使用密码会话时可关联尚未绑定的来源。旧服务未返回来源列表时，仍按单源绑定标志判断。
   配置了 Realm 但旧版服务未返回该字段时，状态显示为未知。
   管理端 API 继续接受创建请求中的 `oidc_binding`，成员和绑定在同一事务中写入，冲突时整笔回滚。
   恢复已撤销的企业访问时，管理员核实目标成员及当前 Realm 内大小写敏感的 `sub`，调用

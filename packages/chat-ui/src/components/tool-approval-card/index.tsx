@@ -14,10 +14,6 @@ export interface ToolApprovalCardProps {
 	strings?: Partial<ToolApprovalCardStrings>;
 }
 
-const BUTTON =
-	"rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] px-3 py-1.5 text-[length:var(--kit-text-label)] disabled:cursor-not-allowed disabled:opacity-50";
-const ACCENT_BUTTON =
-	"rounded-[var(--kit-radius-sm)] bg-[var(--kit-accent)] px-3 py-1.5 font-semibold text-[length:var(--kit-text-label)] text-[var(--kit-accent-fg)] disabled:cursor-not-allowed disabled:opacity-70";
 const QUIET_BUTTON =
 	"rounded-[var(--kit-radius-sm)] px-2 py-1 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)] transition-colors hover:text-[var(--kit-fg)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
 
@@ -65,11 +61,11 @@ function CardActions({
 }) {
 	if (actionable) {
 		return (
-			<div className="mt-3 flex items-center justify-end gap-2">
-				<button type="button" className={BUTTON} onClick={onDeny} disabled={busy}>
+			<div className="kit-approval-actions mt-3">
+				<button type="button" onClick={onDeny} disabled={busy}>
 					{strings.deny}
 				</button>
-				<button type="button" className={ACCENT_BUTTON} onClick={onAllow} disabled={busy}>
+				<button type="button" className="kit-approval-primary" onClick={onAllow} disabled={busy}>
 					{busy ? strings.submitting : strings.allow}
 				</button>
 			</div>
@@ -134,7 +130,7 @@ export function ToolApprovalCard({
 }: ToolApprovalCardProps) {
 	const strings = resolveStrings(toolApprovalCardStrings, useKitLocale(), stringsOverride);
 	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string | null>(null);
+	const [error, setError] = useState<"submitFailed" | "refreshFailed" | null>(null);
 	const parameters = serialize(approval.arguments, strings);
 	const actionable = approval.actionable && approval.status === "pending";
 	const summary = paramSummary(approval.arguments);
@@ -144,8 +140,8 @@ export function ToolApprovalCard({
 		setError(null);
 		try {
 			await onDecision({ batch_id: approval.batch_id, call_id: approval.call_id, result });
-		} catch (cause) {
-			setError(cause instanceof Error ? cause.message : strings.submitFailed);
+		} catch {
+			setError("submitFailed");
 		} finally {
 			setBusy(false);
 		}
@@ -155,8 +151,8 @@ export function ToolApprovalCard({
 		setError(null);
 		try {
 			await onRefresh();
-		} catch (cause) {
-			setError(cause instanceof Error ? cause.message : strings.refreshFailed);
+		} catch {
+			setError("refreshFailed");
 		} finally {
 			setBusy(false);
 		}
@@ -210,7 +206,7 @@ export function ToolApprovalCard({
 			/>
 			{error ? (
 				<p role="alert" className="mt-2 text-[length:var(--kit-text-label)] text-[var(--kit-danger)]">
-					{error}
+					{strings[error]}
 				</p>
 			) : null}
 		</section>

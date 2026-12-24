@@ -1,5 +1,7 @@
 # ADR-0019：取消独立 Host Bridge 包，宿主能力留在应用侧
 
+> 2026-12-22 更新：[ADR-0039](./0039-session-local-tools.md) 允许 Node 执行器共享。桌面 IPC 和浏览器回环适配继续由应用持有。
+
 > 原生桌面与移动壳已移除，见 [ADR-0024 的状态更新](./0024-desktop-app-and-remove-mobile-ci-templates.md)。
 > 应用本地适配与注入约定继续服务浏览器和自定义宿主；下文的原生壳描述保留为历史背景。
 

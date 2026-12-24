@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { LoginHandoff } from "./handoff.ts";
+import { approvedSource } from "./login-source.ts";
 import {
 	decidePreviewNavigation,
 	decideWindowOpen,
@@ -29,6 +30,7 @@ test.each([direct, par])("普通授权和 PAR 都只允许独立内置登录窗 
 	expect(allow("https://upstream.example.test/login")).toBe(false);
 	expect(allow(url)).toBe(true);
 	expect(allow("https://upstream.example.test/mfa")).toBe(true);
+	expect(allow(`${provider.issuer}/login-actions/authenticate`)).toBe(true);
 	expect(allow("http://insecure.example.test/")).toBe(false);
 	expect(allow(`${origin}/chat`)).toBe(false);
 	expect(allow(`${origin}/?code=code&state=nonce`)).toBe(true);
@@ -102,4 +104,51 @@ test("首次登录移交不包含企业资料，禁止过期、重放或混入�
 	expect(() => handoff.transfer(pending)).toThrow();
 	expect(() => handoff.offer({ memberId: "member", sessionId: "session" })).toThrow();
 	expect(() => new LoginHandoff("link", "session").transfer(pending)).toThrow();
+});
+test("站点配置独立核对客户端并绑定一次性 PAR 状态", () => {
+	const data = { auth: { mode: "oidc", oidc: { ...provider, clientType: "confidential" } } };
+	expect(() => approvedSource(data, { ...provider, clientId: "other" }, origin, false)).toThrow();
+	const policy = loginPolicy(origin, approvedSource(data, provider, origin, false), false);
+	expect(policy.handshake(`${origin}/?desktop-sso=1`)).toBe(true);
+	expect(policy.bind("once")).toBe(true);
+	expect(policy.bind("again")).toBe(false);
+	expect(policy(par)).toBe(true);
+	expect(policy(`${origin}/#state=wrong&code=a`)).toBe(false);
+	expect(policy(`${origin}/`)).toBe(true);
+	expect(policy.handshake(`${origin}/#state=once&state=once&code=a`)).toBe(false);
+	expect(policy.handshake(`${origin}/#state=once&code=a`)).toBe(true);
+	expect(policy.handshake(`${origin}/#state=once&code=a`)).toBe(false);
+});
+
+test("注册扩展只接受站点允许的客户端和授权路径，不能省略状态握手", () => {
+	const source = {
+		id: "example",
+		issuer: "https://id.example.test/identity",
+		clientId: "extension",
+		clientType: "confidential",
+		authorizationEndpoint: "https://id.example.test/authorize",
+	};
+	const data = {
+		auth: { mode: "oidc", oidc: provider },
+		login: { member: { oidcLogin: true, legacy: "keycloak", sources: [source] } },
+	};
+	for (const input of [
+		{ ...source, id: "missing" },
+		{ ...source, clientId: "other" },
+		{ ...source, authorizationEndpoint: source.issuer + "/other" },
+		{ ...source, authorizationEndpoint: "https://outside.example.test/authorize" },
+	])
+		expect(() => approvedSource(data, input, origin, false)).toThrow();
+	const policy = loginPolicy(origin, approvedSource(data, source, origin, false), false);
+	const url =
+		direct.replace(endpoint, source.authorizationEndpoint + "?client_id=extension") +
+		"&nonce=once&response_mode=fragment";
+	expect(policy.handshake(origin + "/?desktop-sso=1")).toBe(true);
+	expect(policy(url)).toBe(false);
+	expect(policy.bind("nonce")).toBe(true);
+	expect(policy(url.replace("authorize", "other"))).toBe(false);
+	expect(policy(url)).toBe(true);
+	expect(policy(origin + "/#state=nonce&code=a&iss=wrong")).toBe(false);
+	expect(policy(origin + "/wrong#state=nonce&code=a")).toBe(false);
+	expect(policy(`${origin}/#state=nonce&code=a&iss=${source.issuer}&iss=${source.issuer}`)).toBe(false);
 });

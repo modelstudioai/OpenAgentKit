@@ -12,8 +12,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "clean": "rm -rf dist",
-    "e2e": "pnpm --filter @openagentpack/kit-server build && playwright test",
-    "e2e:vue": "pnpm --filter @openagentpack/kit-server build && pnpm --filter @openagentpack/kit-chat-ui-vue... build && playwright test -c playwright.vue.config.ts"
+    "e2e": "pnpm --filter @openagentpack/kit-server --filter @openagentkit/local-tools build && playwright test",
+    "e2e:vue": "pnpm --filter @openagentpack/kit-server --filter @openagentkit/local-tools build && pnpm --filter @openagentpack/kit-chat-ui-vue... build && playwright test -c playwright.vue.config.ts"
   },
   "dependencies": {
     "@openagentpack/kit-chat-ui": "workspace:*",

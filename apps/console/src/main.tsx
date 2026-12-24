@@ -20,7 +20,7 @@ async function mountConsole() {
 		const { config } = await bootstrapAdmin();
 		const loginError =
 			config.adminAuth || config.login
-				? await restoreAdminOidc(config.adminAuth, callback, config.auth?.oidc)
+				? await restoreAdminOidc(config.adminAuth, callback, config.auth?.oidc, config.login?.admin)
 				: undefined;
 		root.render(<App login={config.login} auth={config.auth} adminAuth={config.adminAuth} loginError={loginError} />);
 	} catch (error) {

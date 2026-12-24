@@ -22,7 +22,8 @@ import { useTranslation } from "../../i18n/index.ts";
 const props = defineProps<{
 	member?: MemberView;
 	onUpdate?: (input: MemberPasswordUpdateRequest) => Promise<void>;
-	onLink?: () => Promise<void>;
+	linkSources?: readonly { id: string; label: string }[];
+	onLink?: (sourceId?: string) => Promise<void>;
 	pending: boolean;
 	error: string | null;
 	onComplete: MemberAuthController["completeOidcOnboarding"];
@@ -240,8 +241,8 @@ function close(open: boolean) {
 								>
 									{{ t(member.has_password ? "onboarding.change" : "onboarding.set") }}
 								</button>
-								<button v-if="onLink" type="button" :disabled="busy" :class="secondary" @click="run(onLink)">
-									{{ t("onboarding.link") }}
+								<button v-for="source in onLink ? (linkSources ?? [undefined]) : []" :key="source?.id ?? 'legacy'" type="button" :disabled="busy" :class="secondary" @click="run(() => onLink!(source?.id))">
+									{{ t("onboarding.link") }} {{ source?.label }}
 								</button>
 							</template>
 							<template v-else>

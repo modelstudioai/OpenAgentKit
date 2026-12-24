@@ -2,9 +2,11 @@ import { Inject, Injectable } from "@nestjs/common";
 import {
 	type AttachmentRef,
 	type CatalogMemoryStore,
+	type ClarificationResponse,
 	composeSkillDirective,
 	deriveApprovalState,
 	KitError,
+	type LocalToolOutput,
 	type SessionSummary,
 	type SseFrame,
 	stableEventId,
@@ -20,10 +22,12 @@ import { KIT_CONFIG, KIT_EVENT_BUFFERS, KIT_METRICS, KIT_PROVIDER_GATEWAY } from
 import type { Metrics } from "../../../utils/metrics.ts";
 import { MemberUsageService } from "../member-usage.ts";
 import { type RecordSendTurn, UsageLimitService } from "../usage/usage-limits.ts";
+import { LocalToolService } from "./local-tools.ts";
 import { SessionDeletionService } from "./session-deletion.ts";
 import { SessionHistoryService } from "./session-history.ts";
 import type { SessionDirectoryQuery } from "./session-index.ts";
 import { type DebugSessionTarget, SessionIndexService } from "./session-index.ts";
+import { SessionMessageSyncService } from "./session-message-sync.ts";
 import { SessionMutations } from "./session-mutations.ts";
 import { SessionRuntimeService } from "./session-runtime.ts";
 import { SessionStreams } from "./session-streams.ts";
@@ -63,8 +67,9 @@ export class SessionService {
 	private readonly streams;
 	private readonly deleteSession;
 	private readonly approvals;
+	private readonly local;
 	private activeStreams;
-	private readonly pendingStatusUpdates;
+	private readonly pendingOps: Set<Promise<void>>;
 	private readonly fileScanTimeoutMs;
 	private readonly reconcileInflight;
 	private readonly reconcileCheckedAt;
@@ -83,23 +88,73 @@ export class SessionService {
 		@Inject(UsageLimitService) private readonly usageLimits: UsageLimitService,
 		@Inject(StoreDatabase) db: StoreDatabase,
 		@Inject(SessionRuntimeService) private readonly runtime: SessionRuntimeService,
+		@Inject(SessionMessageSyncService) private readonly messageSync: SessionMessageSyncService,
 	) {
 		this.fileScanTimeoutMs = config.fileScanTimeoutMs;
 		this.activeStreams = 0;
-		const pendingStatusUpdates = new Set<Promise<void>>();
-		this.pendingStatusUpdates = pendingStatusUpdates;
+		const pendingOps = new Set<Promise<void>>();
+		const latestBySession = new Map<string, Promise<void>>();
+		this.pendingOps = pendingOps;
+		const enqueueStream = messageSync.enqueueStream();
+		const enqueue = async (sessionId: string, triggerType: string) => {
+			if (!enqueueStream) return;
+			try {
+				const replica = await sessionIndex.replica(sessionId);
+				await enqueueStream({
+					webhookId: `sse_${sessionId}_${replica?.lastEventAt || "_open"}`,
+					sessionId,
+					triggerType,
+				});
+			} catch (error) {
+				console.error("[kit-server] 会话消息入队失败", error);
+			}
+		};
+		const trackPending = (sessionId: string, work: Promise<void>) => {
+			const tracked = work.finally(() => {
+				pendingOps.delete(tracked);
+				if (latestBySession.get(sessionId) === tracked) latestBySession.delete(sessionId);
+			});
+			pendingOps.add(tracked);
+			latestBySession.set(sessionId, tracked);
+			return tracked;
+		};
 		this.streams = new SessionStreams(gateway, history, buffers, runtime, config.pingIntervalMs, {
 			// 状态回落（含订阅水合的历史终态）只同步 status：last_event_at 是侧栏「最近」排序依据，
 			// 点开回看不得推进它；归档是显式操作，事件回放/水合也不得把已归档行改回 idle。
-			onStatus: (sessionId, status) => {
-				const update = sessionIndex.setStatusUnlessArchived(sessionId, status).catch(() => {
-					console.error("[kit-server] 同步会话索引状态失败");
+			onStatus: (sessionId, status, settled) => {
+				const update = trackPending(
+					sessionId,
+					(async () => {
+						await sessionIndex.setStatusUnlessArchived(sessionId, status);
+						if (settled) await sessionIndex.sealEpoch(sessionId);
+					})(),
+				);
+				void update.catch((error: unknown) => {
+					console.error("[kit-server] 同步会话索引状态失败", error);
 				});
-				pendingStatusUpdates.add(update);
-				void update.then(() => pendingStatusUpdates.delete(update));
+			},
+			onLiveSettled: (sessionId, status) => {
+				const write = latestBySession.get(sessionId) ?? Promise.resolve();
+				const pending = trackPending(
+					sessionId,
+					write.then(
+						() => enqueue(sessionId, `sse.${status}`),
+						() => undefined,
+					),
+				);
+				void pending.catch((error: unknown) => {
+					console.error("[kit-server] 会话消息入队失败", error);
+				});
+			},
+			onSessionRemoved: (sessionId) => {
+				const pending = trackPending(sessionId, enqueue(sessionId, "sse.removed"));
+				void pending.catch((error: unknown) => {
+					console.error("[kit-server] 会话消息入队失败", error);
+				});
 			},
 		});
 		this.approvals = new ToolApprovalService(gateway, history, buffers, usageLimits.runApproval.bind(usageLimits));
+		this.local = new LocalToolService(gateway, history, buffers, usageLimits, this.streams);
 		this.deleteSession = new SessionDeletionService({
 			gateway,
 			history,
@@ -107,6 +162,8 @@ export class SessionService {
 			sessionIndex,
 			memberUsage,
 			db,
+			messages: messageSync.messages,
+			flushMessages: (sessionId, deadline) => messageSync.flush(sessionId, deadline),
 			...config.sessionDeletionTiming,
 		});
 		this.mutations = new SessionMutations((id) => this.deleteSession.blocksMutations(id));
@@ -239,6 +296,7 @@ export class SessionService {
 		return this.mutations.run(sessionId, async () => {
 			await authorize?.();
 			if ((await this.gateway.archiveSession(sessionId)) === "not_found") {
+				await this.messageSync.messages.deleteSession(sessionId);
 				await this.memberUsage.markDeleted(sessionId, { remoteMissing: true });
 				return;
 			}
@@ -267,7 +325,7 @@ export class SessionService {
 		sessionId: string,
 		options: { afterId?: string; pageToken?: string; limit?: number; signal?: AbortSignal } = {},
 	) {
-		return this.gateway.listEvents(sessionId, options);
+		return this.messageSync.events(sessionId, options);
 	}
 
 	threads(sessionId: string, options: { pageToken?: string; limit?: number; signal?: AbortSignal } = {}) {
@@ -280,6 +338,26 @@ export class SessionService {
 		options: { pageToken?: string; limit?: number; signal?: AbortSignal } = {},
 	) {
 		return this.gateway.listThreadEvents(sessionId, threadId, options);
+	}
+
+	localTools(sessionId: string) {
+		return this.mutations.run(sessionId, () => this.local.list(sessionId));
+	}
+
+	submitLocalToolOutput(sessionId: string, output: LocalToolOutput, authorize: () => Promise<void>) {
+		return this.mutations.run(sessionId, () =>
+			this.streams.use(sessionId, () => this.local.submit(sessionId, output, authorize)),
+		);
+	}
+
+	clarifications(sessionId: string) {
+		return this.mutations.run(sessionId, () => this.local.listClarifications(sessionId));
+	}
+
+	submitClarification(sessionId: string, response: ClarificationResponse, authorize: () => Promise<void>) {
+		return this.mutations.run(sessionId, () =>
+			this.streams.use(sessionId, () => this.local.submitClarification(sessionId, response, authorize)),
+		);
 	}
 
 	toolApprovals(sessionId: string) {
@@ -318,7 +396,7 @@ export class SessionService {
 
 	async closeStreams() {
 		this.streams.close();
-		await Promise.all(this.pendingStatusUpdates);
+		await Promise.all([...this.pendingOps]);
 	}
 
 	/**

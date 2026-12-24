@@ -34,6 +34,16 @@ import { createAdminClient } from "./admin/index.ts";
 import { adminBaseUrl } from "./auth.ts";
 import { adminRequest } from "./kit.ts";
 
+export interface WebhookSettingsView {
+	publicUrl?: string;
+	callbackUrl?: string;
+	status: "unconfigured" | "active" | "error";
+	/** 最近一次连通探测，与登记状态分开。 */
+	probeStatus?: "ok" | "failed" | "untested";
+	detail?: string;
+	checkedAt?: string;
+}
+
 /** 与管理请求共用已解析的后端地址及动态管理员身份。 */
 export function getAdminClient() {
 	return createAdminClient({ request: adminRequest() });
@@ -91,6 +101,14 @@ export const adminApi = {
 	audit: {
 		list: (query: AuditLogsQuery, signal?: AbortSignal) =>
 			request<AuditLogsPage>(`/api/admin/audit?limit=${query.limit}&offset=${query.offset}`, { signal }),
+	},
+	webhook: {
+		get: (signal?: AbortSignal) =>
+			request<{ data: WebhookSettingsView }>("/api/admin/webhook", { signal }).then((result) => result.data),
+		test: () =>
+			request<{ data: WebhookSettingsView }>("/api/admin/webhook/test", { method: "POST" }).then(
+				(result) => result.data,
+			),
 	},
 	branding: {
 		get: (signal?: AbortSignal) =>

@@ -1,4 +1,4 @@
-import type { RemoteAgentVersionDetail } from "@openagentkit/sdk/protocol";
+import { isKitLocalToolPair, kitLocalFunctions, type RemoteAgentVersionDetail } from "@openagentkit/sdk/protocol";
 import type { CloudAgent } from "@openagentpack/sdk";
 import { projectMultiagentConfiguration, remoteAgentMultiagent } from "../shared/agent-multiagent.ts";
 import { redactRemoteDetailText as safeText } from "../shared/remote-detail-redaction.ts";
@@ -50,6 +50,19 @@ export function agentVersionDetail(agent: CloudAgent, agentId: string, version: 
 	};
 	const configuration = (field: RedactedField, value: unknown, model = false) =>
 		sanitize(value, () => redactedFields.add(field), model);
+	// arguments 在普通配置中可能是命令参数。只对契约完整的一对入口重建公开 Schema，
+	// 不从 Provider 透传此字段，也不放宽自定义工具的脱敏。
+	function projectTools(value: unknown) {
+		if (!Array.isArray(value)) return configuration("tools", value);
+		const known = kitLocalFunctions();
+		const pair = value.filter((tool) => tool?.type === "function" && known.some((item) => item.name === tool.name));
+		if (!isKitLocalToolPair(pair)) return configuration("tools", value);
+		return value.map((tool) =>
+			pair.includes(tool)
+				? { ...known.find((item) => item.name === tool.name), description: text("tools", tool.description) }
+				: configuration("tools", tool),
+		);
+	}
 	const detail: RemoteAgentVersionDetail = {
 		agent_id: agentId,
 		name: typeof name === "string" && name ? text("name", name) : agentId,
@@ -60,7 +73,7 @@ export function agentVersionDetail(agent: CloudAgent, agentId: string, version: 
 			model: configuration("model", agent.model ?? config.model, true),
 			// instructions 按用户要求作为正文原样返回，不参与展示脱敏或 URL 裁剪。
 			...(typeof instructions === "string" ? { instructions } : {}),
-			tools: configuration("tools", agent.tools ?? config.tools),
+			tools: projectTools(agent.tools ?? config.tools),
 			skills: configuration("skills", agent.skills ?? config.skills),
 			mcp_servers: configuration("mcp_servers", agent.mcp_servers ?? config.mcp_servers),
 			...(multiagent !== undefined

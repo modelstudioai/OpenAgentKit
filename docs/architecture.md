@@ -10,16 +10,24 @@
 | `apps/console` | 纯静态 CSR | 浏览器 | 管理端 |
 | `apps/storybook` | Next.js 静态导出（`out/`） | 构建使用仓库 Node 版本，部署为静态托管 | Fumadocs 文档站与组件预览 |
 | `apps/desktop` | Electron 45 安装包 | Electron 自带的 Node 24 | 只套用户端。打 Release 时从仓库根 `.env.production` 编译服务器地址；GitHub 上改读仓库变量 |
+| `packages/local-tools` | Node ESM 和独立 CLI | Node ≥ 24.11.0 | 同机 CLI 及桌面执行子进程共享文件、终端、MCP 和 Skill 实现 |
 
 体验页采用 CSR，构建产物可独立静态部署。Web 与桌面复用员工站点，可由网关或 `KIT_WEB_ROOT` 托管。
 桌面独立发布。`KIT_DESKTOP_SERVER_URL` 为固定 HTTPS 员工入口，同源 `/api/` 经网关或 Server 提供。
-桌面安装包仅包含窗口、受限 preload 和离线错误页。安装包为 Windows x64 exe、Mac Intel dmg 和 Mac M 系列 dmg。
+桌面安装包包含窗口、受限 preload、工具执行子进程和离线错误页。安装包为 Windows x64 exe、Mac Intel dmg 和 Mac M 系列 dmg。
 服务端和体验页已在跑时，用 `pnpm dev:desktop` 只开窗口。
 macOS 上这条命令会先补齐缺失的 Electron 二进制，再给没有签名的开发用 Electron 做临时 ad-hoc 签名，否则系统会立刻杀掉窗口。
 密码登录和错误反馈在主窗口内完成。员工选择企业登录后，主窗打开共享站点分区的模态子窗，完成 Keycloak 或 PAR 认证。已签发会话时两窗分别回读身份，主进程核对公开标识后恢复工作区。需要选择账号时先销毁子窗，由主窗接续一次性交易，完成后回读身份。过期时中断旧请求并遮盖工作区，同一成员重新验证后继续，退出或更换成员时清空旧工作区和路由。
 认证页铺满登录子窗。右上角的「×」由桌面壳的独立视图提供，页面跳转期间也可操作。主进程校验认证视图的发送者、顶层来源和当前事务。关闭按钮与身份源页面均无桌面桥，身份源页面不注入脚本。取消只结束本次交接和子窗，过期的工作区继续锁定。仅普通外链可交给系统浏览器。预览使用受限沙箱。具体规则见[桌面部署](./desktop-deployment.md)。
 一起启动用 `pnpm start:dev server web desktop`。根目录 `pnpm build` 不编译桌面壳，编译桌面壳用
 `pnpm build:desktop`。决定见 ADR-0033。
+
+员工启用[本地工具](./local-tools.md)后，React 和 Vue 的宿主适配器为 SDK 的会话控制器提供同一组操作。
+桌面主进程校验站点和窗口身份，用原生选择器获取授权目录，只有 `local-worker.ts` 在子进程加载 Node 运行时。
+浏览器以一次性连接码直连同机 CLI。CLI 不持有 Kit 登录或云凭据。两条路径都由当前页面使用员工 API
+获取待办和回填结果。Kit Server 不直接请求执行器。MA 中已有的两个 Function 只提供调用入口，
+只有成员在当前连接中勾选并启用的工具才可供调用。启用、调整和断开只改变本机授权，均不写入远端工具配置。
+详见 [ADR-0039](./adr/0039-session-local-tools.md)。
 
 本地 `pnpm start:dev` 由 `scripts/start.mjs` 提供首次配置引导。`.env.development` 与旧 `.env` 都不存在时，
 选择 Mock 或真实百炼，或者采用项目配置指定的具体网关，生成 32 字节随机管理员令牌，并从 `.env.example` 创建权限为 `0600` 的
@@ -262,7 +270,8 @@ Console 模态确认保留焦点约束、显式动作与关闭后的焦点恢复
 
 管理端以 Browser History API（`pushState` / `replaceState` / `popstate`）实现路径路由；
 应用仍是静态 CSR，不需要服务端渲染。URL 决定页面与资源定位，认证只拦截内容，不丢弃原路径。
-根路径 `/`、旧权限页 `/agent-access`、旧上架目录 `/catalog`、旧导入预设包页 `/preset-packs/import`、旧评测页 `/eval`、
+根路径 `/` 无路由定位参数时显示模版列表并保留原路径、宿主参数和锚点，显式进入列表使用 `/templates`。
+带路由定位参数的根路径、旧权限页 `/agent-access`、旧上架目录 `/catalog`、旧导入预设包页 `/preset-packs/import`、旧评测页 `/eval`、
 旧工作台 `/project` 及其子页面和无法识别的路径规范化到 `/templates`。旧评测链接中的 `workspace` 和 `run` 参数会清除。
 旧 `agent` 定位参数会清除，旧工作台不再渲染或请求项目数据；智能体资产父菜单同样进入模版列表。
 管理端不提供独立上架目录页面；上下架与展示配置维护由模版管理承载，底层 Catalog 数据与接口保留。
@@ -415,7 +424,14 @@ HTTP 边界接收退出信号后取消流式请求，HTTP 停止监听后释放�
    `docs/research/sdk-session-runtime.md`，改 gateway 前必读。
 2. **事件不落库**。Kit 数据库存 catalog、已保存模版配置目录与不可变配置版本、成员目录、session 本地索引、成员累计用量数值快照、
    删除阶段、月度限额数值增量与请求幂等索引、兼容 Credits 账本、operation 与审计。快照只含归属与运营字段，不含事件、消息正文或
-   附件字节。成员密码仅存随机盐与 scrypt 派生值，不保存明文；Provider 凭据不落库。
+   附件字节。ADR-0038 允许将主会话事件单独写入 MongoDB，每条消息一个文档。默认由本地实时流在主会话进入 idle 或 failed 时入队，
+   公网回调须显式选择 `webhook`。缺省连接本机 MongoDB。设为 `off` 时不回写正文，员工历史直接读 Provider，游标原样透传。
+   启用副本时，调度器与历史请求共用同步流程。关系库只保存任务、发布版本与定稿末条编号。
+   每轮同步先撤销旧发布版本，按代次写入不可见正文，检查封印和代次后激活。旧代正文、未完成的写入和已删除会话均受代次保护。
+   完整校验后才发布跨库版本，物理序号和本轮回放位置分开。首页核对云上末条和两库版本、可见事件顺序。未对齐时在请求内补同步，
+   最多尝试 3 次。续页只读取同一版副本，版本失效要求从首页重读。`last_event_at` 只排序会话列表，实时流仍直接订阅 Provider。
+   首次发出远端体验会话删除请求前必须完成补同步。删除成功后先封印并逻辑删除 MongoDB 正文，再清理关系库索引。恢复流程见协议。
+   成员密码仅存随机盐与 scrypt 派生值，不保存明文；Provider 凭据不落库。
 3. **凭据不出服务端**。`config.ts` 解析的 Provider 凭据经模块显式传入 Gateway，错误与日志脱敏。
 4. **破坏性动作两段式**：`plan` 发一次性 `confirmationToken`，执行请求必须回传
    （字段名是 snake_case：`plan_id` / `confirm_token`）；上下架同样走这条闸门。
@@ -570,6 +586,13 @@ Kit 在配置副本的 Vault 密钥字段中解析随机引用；SDK 关闭全�
 已完整成功后的收尾只读取 state 与成功证明，不重新解析已发布密钥。
 
 Plan 绑定主体、批次、修订号、YAML/上传内容哈希与 SDK 计划；显式确认后再次规划核对，执行同一计划。
+SDK 执行本批新建 Agent 的请求时，Kit 在原有工具列表上追加 `kit_local_catalog` 和 `kit_local_call`。
+这两项由发布链路统一注册，保留管理员配置和 Agent 指令。既有 Agent、历史版本及会话不补录，
+导入后直接引用的远端资源不触发创建。此步骤不读取个人电脑的配置或本机工具清单。
+SDK 0.11 的 Agent 声明只支持内置工具和 MCP。Kit Server 在装配时通过 SDK 的公开入口 `setDefaultFetch`
+安装一次传输适配器，用 `AsyncLocalStorage` 隔离并发的已确认批次，保持 Node 全局 `fetch` 不变。
+适配器只处理当前发布上下文中发往目标工作空间的 `POST /agents`，写入前校验项目标记与计划中的资源名，
+其余请求原样转交。发布成功后按回执中的 ID 和版本回读两项声明。
 SDK 仅在 Kit 显式选择 `resultDetail: "structured"` 时返回语义指纹、逐资源身份与安全错误合同。
 SDK 默认模式保持原返回结构与异常语义，Bailian CLI 不接入此新模式。
 Gateway 以白名单将结果投影成 Kit PublicationReport，Operation 在成功证明/回执/清理之前保存终态报告；

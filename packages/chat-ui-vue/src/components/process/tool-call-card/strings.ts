@@ -9,6 +9,8 @@ export interface ToolCallCardStrings {
 	};
 	aria: string;
 	inputParams: string;
+	clarification: string;
+	waitingForAnswer: string;
 	result: string;
 	noDetail: string;
 }
@@ -19,6 +21,8 @@ const toolCallCardStrings: KitStringTable<ToolCallCardStrings> = {
 		status: { running: "执行中", done: "已完成", error: "执行失败" },
 		aria: "工具调用 {{name}}",
 		inputParams: "输入参数",
+		clarification: "澄清问题",
+		waitingForAnswer: "待回答",
 		result: "执行结果",
 		noDetail: "暂无调用详情",
 	},
@@ -27,6 +31,8 @@ const toolCallCardStrings: KitStringTable<ToolCallCardStrings> = {
 		status: { running: "Running", done: "Completed", error: "Execution failed" },
 		aria: "Tool call {{name}}",
 		inputParams: "Input parameters",
+		clarification: "Clarifying questions",
+		waitingForAnswer: "Awaiting answers",
 		result: "Result",
 		noDetail: "No call details",
 	},

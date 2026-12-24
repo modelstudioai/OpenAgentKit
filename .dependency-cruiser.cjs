@@ -346,6 +346,13 @@ module.exports = {
 			to: { path: "node_modules/@ali(fe)?/" },
 		},
 		{
+			name: "local-tools-only-in-node-host",
+			comment: "本机工具运行时只由 CLI 和独立桌面执行进程加载",
+			severity: "error",
+			from: { path: "^(apps|packages)/", pathNot: "^(packages/local-tools/|apps/desktop/src/main/local-worker\\.ts$)" },
+			to: { path: "(^packages/local-tools/|node_modules/@openagentkit/local-tools/)" },
+		},
+		{
 			name: "desktop-user-shell-only",
 			comment: "ADR-0033：桌面壳只套用户端，不依赖服务端或管理端",
 			severity: "error",
@@ -377,6 +384,8 @@ module.exports = {
 					sdkPublicSources, // 明确声明的功能子入口由构建直接消费，见 ADR-0026
 					"(^|/)apps/storybook/(source\\.config\\.ts|lib/|app/)",
 					"^apps/desktop/src/renderer/index\\.ts$", // electron-vite 从同目录 index.html 加载
+					"^apps/desktop/src/main/(index|local-worker)\\.ts$", // electron-vite 主进程与 utilityProcess
+					"^packages/local-tools/src/bin\\.ts$", // 可安装的命令入口
 				],
 			},
 			to: {},
