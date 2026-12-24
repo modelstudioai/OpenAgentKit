@@ -11,6 +11,21 @@ const base = "https://console.example.test/?api=https%3A%2F%2Fapi.example.test%2
 const parse = (path: string) => parseConsoleRoute(new URL(path, base));
 
 describe("管理端页面深链", () => {
+	it("首页保留宿主参数和锚点，显式列表与其他页面仍有独立路径", () => {
+		const home = parse(base);
+		expect(home).toEqual({ page: "template-list", root: true });
+		expect(new URL(consoleRouteHref(home, base), base).href).toBe(base);
+		expect(parse("/templates")).toEqual({ page: "template-list" });
+		expect(consoleRouteHref({ ...home, page: "members" }, base)).toMatch(/^\/members\?/);
+	});
+	it.each(["page", "id", "tab", "version", "agent", "step", "preset", "from", "workspace", "run", "limits"])(
+		"根路径带空定位参数 %s 时清理并回到列表",
+		(key) => {
+			const legacy = new URL(base);
+			legacy.searchParams.set(key, "");
+			expect(consoleRouteHref(parseConsoleRoute(legacy), legacy.href)).toBe(`/templates${new URL(base).search}#anchor`);
+		},
+	);
 	it("预设包定位可刷新，切换包需要独立草稿，离开创建页清除定位", () => {
 		const route: ConsoleRoute = { page: "template-create", preset: "preset_one" };
 		expect(sameTemplateForm(route, { ...route, step: "preview" })).toBe(true);

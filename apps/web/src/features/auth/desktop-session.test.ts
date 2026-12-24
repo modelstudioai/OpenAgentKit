@@ -1,7 +1,7 @@
 import { createCookieMemberAuthController } from "@openagentkit/sdk/auth";
 import { afterEach, expect, it, vi } from "vitest";
 import { watchDesktopSession } from "./desktop-foreground.ts";
-import { rememberProvider, requestDesktopLogin } from "./desktop-session.ts";
+import { accountLinks, rememberProvider, requestDesktopLogin } from "./desktop-session.ts";
 
 const provider = { issuer: "https://login.example", clientId: "desktop" };
 const receipt = { transaction: "transaction", sessionId: "session", memberId: "alice" };
@@ -91,6 +91,44 @@ it.each(["focus", "visibilitychange"])("主窗 %s 复核 Cookie，过期后焦�
 		window.dispatchEvent(new Event("focus"));
 		expect(fetchImpl).toHaveBeenCalledTimes(2);
 		stop();
+	} finally {
+		controller.dispose();
+	}
+});
+
+it.each([
+	{ bound: ["keycloak"], method: "password", remaining: ["example"] },
+	{ bound: ["example"], method: "password", remaining: ["keycloak"] },
+	{ bound: ["keycloak", "example"], method: "password", remaining: [] },
+	{ bound: ["example"], method: "oidc", remaining: [] },
+])("仅允许密码会话关联剩余来源 $method $bound", async ({ bound, method, remaining }) => {
+	const items = ["keycloak", "example"].map((id) => ({ ...provider, id, label: id }));
+	const controller = createCookieMemberAuthController({
+		mode: "oidc",
+		passwordLogin: true,
+		baseUrl: "https://kit.example",
+		sources: { items, current: "keycloak", create: () => ({}) },
+		fetchImpl: async () => {
+			const { data } = await (await session()).json();
+			return Response.json({
+				data: {
+					...data,
+					login_method: method,
+					member: {
+						...data.member,
+						has_password: true,
+						oidc_bound: true,
+						oidc_sources: items.filter((i) => bound.includes(i.id)),
+					},
+				},
+			});
+		},
+	});
+	try {
+		await controller.start();
+		expect(controller.getSnapshot().status).toBe("signed-in");
+		const { enabled, sources } = accountLinks(controller);
+		expect(enabled ? sources?.map((s) => s.id) : []).toEqual(remaining);
 	} finally {
 		controller.dispose();
 	}

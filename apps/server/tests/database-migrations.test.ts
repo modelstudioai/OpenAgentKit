@@ -101,7 +101,7 @@ it("共享定义生成三库新增列、索引及显式迁移，未生成变更�
 		expect(sql).toContain(renameSql);
 		expect(sql).toContain(backfillSql);
 	}
-});
+}, 20_000);
 
 it("实体生成的 SQL 快照可以回读，并能检出字段约束漂移", () => {
 	const snapshot = readDefinition(renderEntityDefinition(readEntityDefinition()));

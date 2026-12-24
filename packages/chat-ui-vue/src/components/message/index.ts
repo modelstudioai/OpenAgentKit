@@ -1,6 +1,11 @@
 import type { ChatMultiAgent } from "@openagentkit/sdk/chat";
 import type { ChatMessage, MessagePart } from "@openagentkit/sdk/messages";
-import { mcpInputMarkerRanges, parseSkillDirective } from "@openagentkit/sdk/protocol";
+import {
+	clarificationFunctionName,
+	mcpInputMarkerRanges,
+	parseSkillDirective,
+	readClarificationReply,
+} from "@openagentkit/sdk/protocol";
 import { computed, defineComponent, h, type PropType, type VNode } from "vue";
 import { Actions, ActionsCopy } from "../actions/index.ts";
 import { ArtifactCard } from "../artifact-card/index.ts";
@@ -219,6 +224,42 @@ function groupProcessRuns(parts: MessagePart[]): RenderItem[] {
 	return items;
 }
 
+function clarificationReply(part: ProcessPart, strings: MessageStrings): VNode | null {
+	if (part.type !== "tool" || part.name !== clarificationFunctionName || part.status !== "done") return null;
+	const reply = readClarificationReply(part.input, part.output);
+	if (!reply) return null;
+
+	return h(
+		"section",
+		{
+			key: `reply:${part.id ?? part.toolId}`,
+			"aria-label": strings.clarificationAnswered,
+			class: "my-2 min-w-0 border-s-2 border-[var(--kit-border)] ps-3 text-[length:var(--kit-text-label)]",
+		},
+		[
+			h("p", { class: "font-medium text-[var(--kit-fg-muted)]" }, strings.clarificationAnswered),
+			h("dl", { class: "mt-1 space-y-1" }, [
+				...reply.rows.map((row) =>
+					h("div", { key: row.id }, [
+						h("dt", { class: "text-[var(--kit-fg-muted)]" }, row.prompt),
+						h(
+							"dd",
+							{ class: "whitespace-pre-wrap [overflow-wrap:anywhere]" },
+							row.values.join(strings.clarificationChoiceSeparator),
+						),
+					]),
+				),
+				reply.note
+					? h("div", [
+							h("dt", { class: "text-[var(--kit-fg-muted)]" }, strings.clarificationNote),
+							h("dd", { class: "whitespace-pre-wrap [overflow-wrap:anywhere]" }, reply.note),
+						])
+					: null,
+			]),
+		],
+	);
+}
+
 function renderActions(
 	message: ChatMessage,
 	text: string,
@@ -309,6 +350,12 @@ export const Message = defineComponent({
 								ended: item.ended,
 							}),
 						);
+					if (message.role === "assistant") {
+						for (const part of item.parts) {
+							const reply = clarificationReply(part, strings.value);
+							if (reply) nodes.push(reply);
+						}
+					}
 				} else {
 					nodes.push(
 						...renderPart(
@@ -326,7 +373,15 @@ export const Message = defineComponent({
 				}
 			}
 			if (streaming && message.role === "assistant") {
-				nodes.push(h(ProcessingIndicator, { className: "mt-1" }));
+				const awaitingClarification = message.parts.some(
+					(part) => part.type === "tool" && part.name === clarificationFunctionName && part.status === "running",
+				);
+				nodes.push(
+					h(ProcessingIndicator, {
+						className: "mt-1",
+						label: awaitingClarification ? strings.value.awaitingClarification : undefined,
+					}),
+				);
 			}
 			const surface = surfaceClass(props.variant, message.role);
 			const actions = renderActions(message, text, strings.value, props.onCopy);

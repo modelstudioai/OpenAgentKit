@@ -42,3 +42,5 @@
 | [0035](./0035-keycloak-admin-oidc.md) | Keycloak 双组准入、管理员 Cookie 会话及旧管理主体迁移 |
 | [0036](./0036-session-directory-and-bailian-theme.md) | 会话目录通过 `groups` 和 `recent` 接入，百炼主题提供独立样式入口 |
 | [0037](./0037-account-cookie.md) | 员工与管理员按端准入、分离 Cookie 与凭据迁移 |
+| [0038](./0038-session-message-store.md) | 终态会话消息写入本地 MongoDB；已配置时员工历史读副本，off 时直接读 Provider |
+| [0039](./0039-session-local-tools.md) | 当前会话使用本机工具，Electron 执行进程和同机 CLI 共用运行时 |

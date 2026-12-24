@@ -21,6 +21,7 @@ const files = [
 	"src/lib/branding.ts",
 	"src/lib/browser-notifications.ts",
 	"src/lib/host.ts",
+	"src/lib/local-tools.ts",
 	"src/lib/beijing-time.ts",
 	"src/lib/format-token-count.ts",
 	"src/lib/refresh-on-focus.ts",

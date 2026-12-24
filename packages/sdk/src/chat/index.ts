@@ -1,5 +1,5 @@
 export { type ComposerBinding, createComposer, deriveTitle } from "./composer.ts";
-export { type ChatController, type ChatSnapshot, createChatController } from "./controller.ts";
+export { type ChatController, type ChatSendOptions, type ChatSnapshot, createChatController } from "./controller.ts";
 export type { ChatAgentThread, ChatMultiAgent } from "./multi-agent.ts";
 export type { EventEntry, OptimisticOverlay } from "./projection.ts";
 export { projectPhase, transportPosition } from "./projection.ts";

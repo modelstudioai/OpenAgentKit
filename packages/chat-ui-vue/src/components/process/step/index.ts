@@ -1,4 +1,4 @@
-import { computed, defineComponent, h, type PropType } from "vue";
+import { defineComponent, h, type PropType } from "vue";
 
 const DOT = "size-2 shrink-0 rounded-full";
 
@@ -75,7 +75,7 @@ function StepMarker(state: "idle" | "running" | "done" | "failed", className = "
 	return h("span", { "aria-hidden": "true", class: `${DOT} ${dotTone(state)} ${className}` });
 }
 
-/** 执行过程的时间线步骤行：状态图标 + 动词 + 预览 + 状态，默认收起。 */
+/** 执行过程中的状态行。有详情时默认收起，无详情时只展示状态。 */
 export const ProcessStep = defineComponent({
 	name: "ProcessStep",
 	props: {
@@ -88,69 +88,70 @@ export const ProcessStep = defineComponent({
 		contentMaxHeight: { type: String, default: "max-h-80" },
 	},
 	setup(props, { slots }) {
-		const showStatus = computed(() => props.state === "running" || props.state === "failed");
-		return () =>
-			h(
-				"details",
-				{
-					"aria-label": props.ariaLabel,
-					class: `kit-collapse group/step min-w-0 text-[length:var(--kit-text-label)] animate-[var(--kit-animate-in)] ${props.className}`,
-				},
-				[
-					h(
-						"summary",
-						{
-							class:
-								"flex min-w-0 cursor-pointer list-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-[var(--kit-fg-muted)] transition-colors select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden",
-						},
-						[
-							StepMarker(props.state),
-							h(
-								"span",
-								{
-									class:
-										"min-w-0 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] text-[var(--kit-fg)] [overflow-wrap:anywhere]",
-								},
-								props.verb,
-							),
-							props.preview
-								? h("span", { class: "flex min-w-0 flex-1 items-baseline text-[var(--kit-fg-muted)]" }, [
-										h("span", { class: "min-w-0 flex-1 truncate" }, props.preview),
-									])
-								: null,
-							showStatus.value && props.status
-								? h(
-										"span",
-										{
-											class: `inline-flex shrink-0 items-center gap-1 text-[length:var(--kit-text-caption)] ${props.state === "failed" ? "text-[var(--kit-danger)]" : ""} ml-auto`,
-										},
-										[props.status, props.state === "running" ? h(ProcessDots) : null],
-									)
-								: null,
-							h(
-								"svg",
-								{
-									viewBox: "0 0 24 24",
-									fill: "none",
-									stroke: "currentColor",
-									"stroke-width": "1.5",
-									"aria-hidden": "true",
-									class: "size-4 shrink-0 transition-transform group-open/step:rotate-90",
-								},
-								[h("path", { "stroke-linecap": "round", "stroke-linejoin": "round", d: "m9 6 6 6-6 6" })],
-							),
-						],
-					),
-					// 缩进 30px = 头部 8（px-2）+ 14（状态图标）+ 8（gap），展开正文与工具名文本左对齐。
-					h(
-						"div",
-						{
-							class: `group-open/step:animate-[var(--kit-animate-expand)] mt-2 mb-3 ${props.contentMaxHeight} min-w-0 overflow-y-auto pr-2 ml-[30px]`,
-						},
-						[slots.default?.()],
-					),
-				],
-			);
+		return () => {
+			const detail = slots.default;
+			const showStatus = !detail || props.state === "running" || props.state === "failed";
+			const rootClass = `min-w-0 text-[length:var(--kit-text-label)] animate-[var(--kit-animate-in)] ${props.className}`;
+			const rowClass =
+				"flex min-w-0 items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-[var(--kit-fg-muted)]";
+			const row = [
+				StepMarker(props.state),
+				h(
+					"span",
+					{
+						class:
+							"min-w-0 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] text-[var(--kit-fg)] [overflow-wrap:anywhere]",
+					},
+					props.verb,
+				),
+				props.preview
+					? h("span", { class: "flex min-w-0 flex-1 items-baseline text-[var(--kit-fg-muted)]" }, [
+							h("span", { class: "min-w-0 flex-1 truncate" }, props.preview),
+						])
+					: null,
+				showStatus && props.status
+					? h(
+							"span",
+							{
+								class: `ml-auto inline-flex shrink-0 items-center gap-1 text-[length:var(--kit-text-caption)] ${props.state === "failed" ? "text-[var(--kit-danger)]" : ""}`,
+							},
+							[props.status, props.state === "running" ? h(ProcessDots) : null],
+						)
+					: null,
+			];
+			if (!detail) return h("div", { class: `${rootClass} ${rowClass}` }, row);
+			return h("details", { "aria-label": props.ariaLabel, class: `kit-collapse group/step ${rootClass}` }, [
+				h(
+					"summary",
+					{
+						class: `${rowClass} cursor-pointer list-none transition-colors select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden`,
+					},
+					[
+						...row,
+						h(
+							"svg",
+							{
+								viewBox: "0 0 24 24",
+								fill: "none",
+								stroke: "currentColor",
+								"stroke-width": "1.5",
+								"aria-hidden": "true",
+								class: "size-4 shrink-0 transition-transform group-open/step:rotate-90",
+							},
+							[h("path", { "stroke-linecap": "round", "stroke-linejoin": "round", d: "m9 6 6 6-6 6" })],
+						),
+					],
+				),
+				// 缩进 30px = 头部 8（px-2）+ 14（状态图标）+ 8（gap），展开正文与工具名文本左对齐。
+				h(
+					"div",
+					{
+						class: `group-open/step:animate-[var(--kit-animate-expand)] mt-2 mb-3 ${props.contentMaxHeight} min-w-0 overflow-y-auto pr-2 ml-[30px]`,
+					},
+					detail(),
+				),
+			]);
+		};
 	},
 });
 

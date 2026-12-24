@@ -100,6 +100,7 @@
 - [CascadeMenuSubContent](#cascademenusubcontent)
 - [Suggestion](#suggestion)
 - [ToolApprovalCard](#toolapprovalcard)
+- [ClarificationCard](#clarificationcard)
 - [ToolApprovalGroup](#toolapprovalgroup)
 - [DeployPromoCard](#deploypromocard)
 - [PlazaCard](#plazacard)
@@ -166,7 +167,7 @@ export function LoginFields({ state, dual, t }: { t: Labels; state: Credentials;
 | `state` | 是 | `Credentials` |
 | `dual` | 是 | `boolean` |
 
-<!-- source-sha256: 4aafd0ee98e89c78f1704a719f7a211839c540fef712c768fc8b40247fd5cf86; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
+<!-- source-sha256: 8c41a18fb72bb0eb3b3cf2f9d33faacca204b64a2427306b2b0536aac95f613d; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
 
 ## LoginLayout
 
@@ -189,7 +190,7 @@ export function LoginLayout({ locked, language, children, t, }: { locked?: boole
 | `children` | 是 | `ReactNode` |
 | `t` | 是 | `HeroText` |
 
-<!-- source-sha256: 4aafd0ee98e89c78f1704a719f7a211839c540fef712c768fc8b40247fd5cf86; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
+<!-- source-sha256: 8c41a18fb72bb0eb3b3cf2f9d33faacca204b64a2427306b2b0536aac95f613d; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
 
 ## Actions
 
@@ -980,7 +981,7 @@ export function ConfirmDialog({ title, body, confirmLabel, cancelLabel, danger, 
 | `onCancel` | 是 | `() => void` |
 | `strings` | 否 | `Partial<ConfirmDialogStrings> \| undefined` |
 
-<!-- source-sha256: 46d800665bd33ea91d015623492d815a6a9b075e809f3efda8796090c89cdee9; doc-sha256: 6ffeceeff3e5fe1159ba5bad8261c2ee7530183ee5eb57c69ba1bcc699ecb8c6 -->
+<!-- source-sha256: 3451954957f5192a153332ba8389e985948ab6232de4113158c2bff8378f44de; doc-sha256: 6ffeceeff3e5fe1159ba5bad8261c2ee7530183ee5eb57c69ba1bcc699ecb8c6 -->
 
 ## PromptDialog
 
@@ -1206,7 +1207,7 @@ export function SessionSearchDialog({ open, onOpenChange, query, onQueryChange, 
 | `emptyContent` | 否 | `ReactNode` |
 | `strings` | 否 | `Partial<SessionSearchStrings> \| undefined` |
 
-<!-- source-sha256: ddc8a0f488d399cece5dad8df55dbea7793dfbb9bc852d84a83fd1e57bdc4cc4; doc-sha256: 3a034a019c1c66222a63cbea73da12293f4858d2fc8b24ebde1a34e799aa58ca -->
+<!-- source-sha256: 1b016cc3f67e1a7d231ffe601b6ac46f8e61e9442ea2563976d39af58bc85c99; doc-sha256: 3a034a019c1c66222a63cbea73da12293f4858d2fc8b24ebde1a34e799aa58ca -->
 
 ## StatusIndicator
 
@@ -1461,7 +1462,7 @@ export function Message({ message, variant, onArtifactDownload, onArtifactOpen, 
 | `onFeedbackChange` | 否 | `((value: ActionsFeedbackValue) => void) \| undefined` |
 | `strings` | 否 | `Partial<MessageStrings> \| undefined` |
 
-<!-- source-sha256: 130507004cea6aa0edaa1f80ab1d0dd84d3f5245fd5b8367e40d03d5a4ecab5b; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
+<!-- source-sha256: 2aef88a070db933113541016095f4d83fb25b8b0581919bf6f7b364fb4ce44a3; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
 
 ## MessageList
 
@@ -1639,7 +1640,7 @@ export function ToolCallCard({ part, className, contentMaxHeight, strings: strin
 | `contentMaxHeight` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ToolCallCardStrings> \| undefined` |
 
-<!-- source-sha256: 36dc3f1d9362be52eb1ee0961122d1b91b2f4bca2ec167e92665ecfd704d3c75; doc-sha256: f32b30a2cf0add6cd26f3ea0ad125937beac9126063c0991b1cd89404a3b06fa -->
+<!-- source-sha256: d4d823bf87173ac11c1e0d3b5d812dd1e7f248709e7260a614103b41b0604653; doc-sha256: f32b30a2cf0add6cd26f3ea0ad125937beac9126063c0991b1cd89404a3b06fa -->
 
 ## Prompts
 
@@ -2512,7 +2513,32 @@ export function ToolApprovalCard({ approval, onDecision, onRefresh, onStop, stri
 | `onStop` | 否 | `(() => void) \| undefined` |
 | `strings` | 否 | `Partial<ToolApprovalCardStrings> \| undefined` |
 
-<!-- source-sha256: 0937c22f467bbbf66ad2c9763790b7eaf391ba484d6001fbd18123cf853ebcdc; doc-sha256: 12a12808afa40adb18b50a49ebc352d51a9c057d3091221f55b4ac8096386d79 -->
+<!-- source-sha256: 915a83afd3380d8881cdcb702bf1da63b6548c37eb59c9b5376aad53559d19f0; doc-sha256: e68548a18efeb7b43c6b5cd2d9142aa7f3dcd69066f30ed9bcf5d52137f166d1 -->
+
+## ClarificationCard
+
+在聊天输入区上方回答智能体提出的问答、单选或多选问题。
+
+从 `@openagentpack/kit-chat-ui` 导入 `ClarificationCard`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/clarification-card/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/feedback/tool-approval.mdx`。
+[可编译示例](../examples/clarification-card.tsx)
+
+- 调用方传入已经核对的待答请求，按 request_event_id 保持组件身份。
+- 可部分提交并确认未答题数，或跳过整组。
+- 提交由 onResponse 回调执行，调用方法以 SDK 会话待办与回填接口为准。
+
+```ts
+export function ClarificationCard({ call, onResponse, strings: override, }: { call: ClarificationCall; onResponse: (response: ClarificationResponse) => Promise<void>; strings?: Partial<ClarificationCardStrings>; }): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `call` | 是 | `{ request_event_id: string; call_id: string; questions: { id: string; prompt: string; type: "text" \| "single" \| "multiple"; options?: { id: string; label: string; }[] \| undefined; allowOther?: boolean \| undefined; }[] \| null; session_thread_id?: string \| undefined; }` |
+| `onResponse` | 是 | `(response: ClarificationResponse) => Promise<void>` |
+| `strings` | 否 | `Partial<{ title: string; single: string; multiple: string; answer: string; other: string; otherAnswer: string; clear: string; note: string; skip: string; submit: string; sending: string; partialTitle: string; partialBody: string; back: string; invalid: string; error: string; empty: string; }> \| undefined` |
+
+<!-- source-sha256: aec6836928e28627fae9ab1f7180de25c3c063fc107b74ca3825969fde3a62d4; doc-sha256: e68548a18efeb7b43c6b5cd2d9142aa7f3dcd69066f30ed9bcf5d52137f166d1 -->
 
 ## ToolApprovalGroup
 
@@ -2539,7 +2565,7 @@ export function ToolApprovalGroup({ approvals, onDecision, onRefresh, onStop, st
 | `onStop` | 否 | `(() => void) \| undefined` |
 | `strings` | 否 | `Partial<ToolApprovalGroupStrings> \| undefined` |
 
-<!-- source-sha256: bae0c5e03c214df3078c3e2ea780b0dc3a8cd49dd929657468ac287b6f8dd88c; doc-sha256: 12a12808afa40adb18b50a49ebc352d51a9c057d3091221f55b4ac8096386d79 -->
+<!-- source-sha256: bae0c5e03c214df3078c3e2ea780b0dc3a8cd49dd929657468ac287b6f8dd88c; doc-sha256: e68548a18efeb7b43c6b5cd2d9142aa7f3dcd69066f30ed9bcf5d52137f166d1 -->
 
 ## DeployPromoCard
 
@@ -4063,6 +4089,68 @@ export type ChatToolApproval = Omit<{ batch_id: string; call_id: string; request
 | `status` | 是 | `"pending" \| "submitted" \| "uncertain" \| "submitting" \| "stale"` |
 
 
+### ClarificationCall
+
+来自 `@openagentkit/sdk/protocol`。
+
+```ts
+export type ClarificationCall = { request_event_id: string; call_id: string; questions: { id: string; prompt: string; type: "text" | "single" | "multiple"; options?: { id: string; label: string; }[] | undefined; allowOther?: boolean | undefined; }[] | null; session_thread_id?: string | undefined; };
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `request_event_id` | 是 | `string` |
+| `call_id` | 是 | `string` |
+| `questions` | 是 | `{ id: string; prompt: string; type: "text" \| "single" \| "multiple"; options?: { id: string; label: string; }[] \| undefined; allowOther?: boolean \| undefined; }[] \| null` |
+| `session_thread_id` | 否 | `string \| undefined` |
+
+
+### ClarificationCardStrings
+
+来自 `@openagentpack/kit-chat-ui`。
+
+```ts
+export type ClarificationCardStrings = { title: string; single: string; multiple: string; answer: string; other: string; otherAnswer: string; clear: string; note: string; skip: string; submit: string; sending: string; partialTitle: string; partialBody: string; back: string; invalid: string; error: string; empty: string; };
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `title` | 是 | `string` |
+| `single` | 是 | `string` |
+| `multiple` | 是 | `string` |
+| `answer` | 是 | `string` |
+| `other` | 是 | `string` |
+| `otherAnswer` | 是 | `string` |
+| `clear` | 是 | `string` |
+| `note` | 是 | `string` |
+| `skip` | 是 | `string` |
+| `submit` | 是 | `string` |
+| `sending` | 是 | `string` |
+| `partialTitle` | 是 | `string` |
+| `partialBody` | 是 | `string` |
+| `back` | 是 | `string` |
+| `invalid` | 是 | `string` |
+| `error` | 是 | `string` |
+| `empty` | 是 | `string` |
+
+
+### ClarificationResponse
+
+来自 `@openagentkit/sdk/protocol`。
+
+```ts
+export type ClarificationResponse = { request_event_id: string; call_id: string; status: "submitted" | "skipped"; answers: { questionId: string; optionIds?: string[] | undefined; text?: string | undefined; other?: string | undefined; }[]; note?: string | undefined; };
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `request_event_id` | 是 | `string` |
+| `call_id` | 是 | `string` |
+| `status` | 是 | `"submitted" \| "skipped"` |
+| `answers` | 是 | `{ questionId: string; optionIds?: string[] \| undefined; text?: string \| undefined; other?: string \| undefined; }[]` |
+| `note` | 否 | `string \| undefined` |
+
+
 ### CodeHighlighterProps
 
 来自 `@openagentpack/kit-chat-ui`。
@@ -4574,6 +4662,10 @@ import type { MessageStrings } from "@openagentpack/kit-chat-ui";
 | `sending` | 是 | `string` |
 | `sendFailed` | 是 | `string` |
 | `generationFailed` | 是 | `string` |
+| `awaitingClarification` | 是 | `string` |
+| `clarificationAnswered` | 是 | `string` |
+| `clarificationNote` | 是 | `string` |
+| `clarificationChoiceSeparator` | 是 | `string` |
 | `interrupted` | 是 | `string` |
 | `unrecognizedPrefix` | 是 | `string` |
 | `serializeFallback` | 是 | `string` |
@@ -5652,6 +5744,8 @@ import type { ToolCallCardStrings } from "@openagentpack/kit-chat-ui";
 | `status` | 是 | `{ running: string; done: string; error: string; }` |
 | `aria` | 是 | `string` |
 | `inputParams` | 是 | `string` |
+| `clarification` | 是 | `string` |
+| `waitingForAnswer` | 是 | `string` |
 | `result` | 是 | `string` |
 | `noDetail` | 是 | `string` |
 

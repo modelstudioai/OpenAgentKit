@@ -10,7 +10,8 @@ const props = defineProps<{
 	invalidCredentials: boolean;
 	onRegister?: Register;
 	onLogin?: (input: { username: string; password: string }) => Promise<void>;
-	onOidcLogin?: () => Promise<void>;
+	sources?: readonly { id: string; label: string }[];
+	onOidcLogin?: (id?: string) => Promise<void>;
 }>();
 
 const fieldClass =
@@ -76,11 +77,11 @@ async function submit(event: Event) {
 		.finally(resetSecrets);
 }
 
-function beginSso() {
+function beginSso(id?: string) {
 	if (busy.value) return;
 	view.value = "login";
 	resetSecrets();
-	void props.onOidcLogin?.().catch(() => undefined);
+	void props.onOidcLogin?.(id).catch(() => undefined);
 }
 </script>
 
@@ -111,7 +112,7 @@ function beginSso() {
 		<div class="flex min-h-0 min-w-0 flex-col overflow-y-auto px-4 after:h-16 sm:px-6">
 			<form ref="form"
 				aria-labelledby="member-login-heading"
-				class="m-auto w-full min-w-0 max-w-md shrink-0 space-y-6 rounded-[var(--kit-radius)] bg-[var(--kit-surface)] py-6 sm:py-8"
+				class="m-auto w-full min-w-0 max-w-md shrink-0 space-y-6 rounded-[var(--kit-radius)] bg-[var(--kit-surface)] py-6 sm:py-8 [&>[role=alert]]:mx-auto [&>[role=alert]]:max-w-sm [&>[role=alert]]:rounded-[var(--kit-radius-sm)] [&>[role=alert]]:px-3 [&>[role=alert]]:py-2.5"
 				@submit="submit"
 			>
 				<header class="text-center">
@@ -194,12 +195,14 @@ function beginSso() {
 					</button>
 					<button
 						v-if="!registering && onOidcLogin"
+						v-for="source in sources ?? [undefined]"
+						:key="source?.id ?? 'legacy'"
 						type="button"
 						:aria-busy="busy"
 						:class="onLogin ? [buttonClass, 'border border-[var(--kit-border)] text-[var(--kit-fg)]'] : primaryButtonClass"
-						@click="beginSso"
+						@click="beginSso(source?.id)"
 					>
-						{{ t("oidcSubmit") }}
+						{{ source?.label ?? t("oidcSubmit") }}
 					</button>
 					<p v-if="canRegister" class="text-center text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
 						<span v-if="!registering">{{ t("registration.prompt") }}</span>

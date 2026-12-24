@@ -39,6 +39,8 @@ export interface SessionSnapshot {
 	providerTurn?: ProviderTurn | null;
 	turnRunning: boolean;
 	phase: TurnPhase;
+	/** 本会话已中断的本机 Function 请求事件 ID。 */
+	interruptedLocalRequests: readonly string[];
 	connection: ConnectionState;
 	/** 已收到完整首份历史（含空历史），不代表订阅就绪或允许发送。 */
 	historyLoaded: boolean;
@@ -59,6 +61,7 @@ function empty(sessionId: string | null): SessionSnapshot {
 		providerTurn: null,
 		turnRunning: false,
 		phase: "idle",
+		interruptedLocalRequests: [],
 		connection: "disconnected",
 		historyLoaded: false,
 		canSend: false,
@@ -160,7 +163,11 @@ export function createControllerStore(initialSessionId: string | null, options: 
 		}));
 		let phase = approvalState.requires_action ? ("requires_action" as const) : projected.phase;
 		if (state.phase === "stopping" && running(phase)) phase = "stopping";
-		patch({ ...projected, approvals, phase });
+		const ids = projected.interruptedLocalRequests;
+		const previous = state.interruptedLocalRequests;
+		const interruptedLocalRequests =
+			ids.length === previous.length && ids.every((id, i) => id === previous[i]) ? previous : ids;
+		patch({ ...projected, approvals, phase, interruptedLocalRequests });
 	}
 	function observeEntry(
 		identity: string,

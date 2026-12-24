@@ -4,6 +4,12 @@
 	"version": 1,
 	"usage": "pnpm kit:add <component> --framework vue --dir <project> 会把 Vue 组件源码复制进指定项目（copy-in），可自由修改；升级时按 docs 的 diff 指引合并。",
 	"components": {
+		"clarification-card": {
+			"file": "src/components/clarification-card/index.vue",
+			"deps": ["kit-i18n", "confirm-dialog", "pill-button"],
+			"extraFiles": ["src/components/clarification-card/strings.ts", "src/components/clarification-card/form.ts"],
+			"npmDependencies": ["@openagentkit/sdk"]
+		},
 		"kit-i18n": {
 			"file": "src/components/kit-i18n/index.ts",
 			"deps": []

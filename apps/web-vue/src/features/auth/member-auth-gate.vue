@@ -7,7 +7,7 @@ import { useLocale, useTranslation } from "../../i18n/index.ts";
 import { resolveServerErrorMessage } from "../../i18n/server-error.ts";
 import { InvalidMemberCredentials } from "../../lib/backend.ts";
 import { createLoginActions } from "./browser-session.ts";
-import { linkEnterpriseAccount } from "./desktop-session.ts";
+import { accountLinks, linkEnterpriseAccount } from "./desktop-session.ts";
 import MemberLoginForm from "./member-login-form.vue";
 import OidcOnboardingDialog from "./oidc-onboarding-dialog.vue";
 
@@ -23,12 +23,11 @@ const loginError = computed(() => {
 });
 const security = ref(false);
 const dismissed = ref<string | null>(null);
-const canLink = computed(
-	() =>
-		props.controller.mode === "oidc" &&
-		snapshot.value.member?.has_password &&
-		snapshot.value.member.oidc_bound === false,
-);
+const links = computed(() => {
+	void snapshot.value;
+	return accountLinks(props.controller);
+});
+const canLink = computed(() => links.value.enabled);
 const available = computed(() => {
 	const { member, status } = snapshot.value;
 	return (
@@ -52,8 +51,12 @@ async function closeSecurity() {
 	dismissed.value = loginError.value;
 	security.value = false;
 }
-async function link() {
-	await linkEnterpriseAccount(props.controller);
+async function link(sourceId?: string) {
+	await linkEnterpriseAccount(props.controller, sourceId);
+}
+function beginLogin(id?: string) {
+	const login = props.controller.loginWithSource;
+	return actions.value.loginWithOidc(id && login ? () => login(id) : undefined);
 }
 </script>
 
@@ -78,6 +81,7 @@ async function link() {
 					:error="loginError !== dismissed ? loginError : null"
 					:on-complete="controller.completeOidcOnboarding"
 					:on-update="controller.updatePassword"
+					:link-sources="links.sources"
 					:on-link="canLink ? link : undefined"
 					:on-logout="closeSecurity"
 				/>
@@ -106,7 +110,8 @@ async function link() {
 			:invalid-credentials="snapshot.errorDetail instanceof InvalidMemberCredentials"
 			:on-register="controller.register"
 			:on-login="controller.passwordLogin ? actions.login : undefined"
-			:on-oidc-login="controller.mode === 'oidc' ? actions.loginWithOidc : undefined"
+			:sources="controller.loginSources"
+			:on-oidc-login="controller.mode === 'oidc' ? beginLogin : undefined"
 		/>
 	</template>
 </template>

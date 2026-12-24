@@ -1,5 +1,6 @@
 import type { ServerConfig } from "./config.ts";
 import type { ProviderGateway } from "./gateway/types.ts";
+import type { SessionMessageScheduler } from "./schedulers/session-message-scheduler/index.ts";
 import type { AdminAgentAccessService } from "./service/admin/catalog/agent-access.ts";
 import type { AdminCatalogService } from "./service/admin/catalog/catalog.ts";
 import type { PresetPackService } from "./service/admin/catalog/preset-packs.ts";
@@ -24,6 +25,7 @@ import type { OidcAuthService } from "./service/shared/oidc-auth.ts";
 import type { OperationService } from "./service/shared/operations.ts";
 import type { FileService } from "./service/shared/session/files.ts";
 import type { SessionIndexService } from "./service/shared/session/session-index.ts";
+import type { SessionMessageSyncService } from "./service/shared/session/session-message-sync.ts";
 import type { SessionService } from "./service/shared/session/sessions.ts";
 import type { QuotaService } from "./service/shared/usage/quota.ts";
 import type { UsageLimitService } from "./service/shared/usage/usage-limits.ts";
@@ -91,11 +93,17 @@ export interface KitServices {
 		| "threads"
 		| "threadEvents"
 		| "toolApprovals"
+		| "localTools"
+		| "submitLocalToolOutput"
+		| "clarifications"
+		| "submitClarification"
 		| "respondToolApproval"
 		| "download"
 		| "upload"
 		| "openStream"
 	>;
+	sessionMessageSync: Pick<SessionMessageSyncService, "accept" | "wake">;
+	scheduler?: Pick<SessionMessageScheduler, "wake">;
 	quota: Pick<
 		QuotaService,
 		| "stateFor"
@@ -129,6 +137,7 @@ export interface KitServices {
 		| "isMember"
 		| "runSend"
 		| "runApproval"
+		| "runFunctionOutput"
 	>;
 	members: Pick<MemberService, "get" | "list" | "create">;
 	groups: Pick<
@@ -195,6 +204,7 @@ export type KitRuntimeServices = KitServices & {
 	sessionIndex: SessionIndexService;
 	audit: AuditService;
 	sessions: SessionService;
+	sessionMessageSync: SessionMessageSyncService;
 	quota: QuotaService;
 	usageLimits: UsageLimitService;
 	members: MemberService;

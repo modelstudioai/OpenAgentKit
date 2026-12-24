@@ -205,3 +205,37 @@ describe("机密客户端浏览器会话", () => {
 		expect(controller.getSnapshot()).toMatchObject({ status: "signed-out", client: null });
 	});
 });
+
+it("仅未登录时自动启动指定企业源，显式选择后仅向 OIDC 请求附加来源", async () => {
+	const ids: string[] = [];
+	const browser = tab(null);
+	const items = ["local", "team"].map((id) => ({
+		id,
+		label: id,
+		issuer: authUrl,
+		clientId: id,
+		clientType: "confidential" as const,
+	}));
+	const controller = createCookieMemberAuthController({
+		baseUrl: "https://api.example",
+		mode: "oidc",
+		passwordLogin: true,
+		sources: { items, current: "local", automatic: "team", create: () => ({ confidentialOidc: browser }) },
+		fetchImpl: async (url, init) => {
+			const header = new Headers(init?.headers).get("x-kit-auth-source");
+			if (String(url).endsWith("/oidc/start")) {
+				ids.push(header ?? "");
+				return json({ authorization_url: authUrl, state: "a".repeat(43) });
+			}
+			expect(header).toBeNull();
+			return denied();
+		},
+	});
+	controllers.push(controller);
+	await controller.start();
+	expect(ids).toEqual(["team"]);
+	await controller.loginWithSource!("local");
+	expect(ids).toEqual(["team", "local"]);
+	await expect(controller.loginWithSource!("missing")).rejects.toThrow();
+	expect(browser.redirect).toHaveBeenCalledTimes(2);
+});

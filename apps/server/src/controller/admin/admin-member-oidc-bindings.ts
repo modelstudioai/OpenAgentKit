@@ -27,7 +27,7 @@ const getBinding = defineRoute({
 	method: "get",
 	path,
 	tags: ["admin"],
-	request: { params },
+	request: { params, headers: z.object({ "x-kit-auth-source": z.string().optional() }) },
 	responses: { 200: bindingResponse, ...errors },
 });
 const putBinding = defineRoute({
@@ -36,6 +36,7 @@ const putBinding = defineRoute({
 	path,
 	tags: ["admin"],
 	request: {
+		headers: z.object({ "x-kit-auth-source": z.string().optional() }),
 		params,
 		body: { required: true, content: { "application/json": { schema: MemberOidcBindingInputSchema } } },
 	},
@@ -46,7 +47,7 @@ const deleteBinding = defineRoute({
 	method: "delete",
 	path,
 	tags: ["admin"],
-	request: { params },
+	request: { params, headers: z.object({ "x-kit-auth-source": z.string().optional() }) },
 	responses: { 204: { description: "已解除当前成员的 Keycloak 绑定" }, ...errors },
 });
 
@@ -61,7 +62,9 @@ export class AdminMemberOidcBindingsController {
 	 */
 	@KitRoute(getBinding)
 	async get(@KitInput() request: KitRequest<typeof getBinding>) {
-		return request.json({ data: await this.oidcAuth.getBinding(request.params.memberId) }, 200);
+		return this.oidcAuth.withSource("member", request.header("x-kit-auth-source"), async () => {
+			return request.json({ data: await this.oidcAuth.getBinding(request.params.memberId) }, 200);
+		});
 	}
 
 	/**
@@ -73,9 +76,11 @@ export class AdminMemberOidcBindingsController {
 		throw new KitError("invalid_request", "请填写有效的 Keycloak subject");
 	})
 	async bind(@KitInput() request: KitRequest<typeof putBinding>) {
-		const admin = requireAdmin(request);
-		const binding = await this.oidcAuth.bind(request.params.memberId, request.input.sub, admin.subject);
-		return request.json({ data: binding }, 200);
+		return this.oidcAuth.withSource("member", request.header("x-kit-auth-source"), async () => {
+			const admin = requireAdmin(request);
+			const binding = await this.oidcAuth.bind(request.params.memberId, request.input.sub, admin.subject);
+			return request.json({ data: binding }, 200);
+		});
 	}
 
 	/**
@@ -85,10 +90,12 @@ export class AdminMemberOidcBindingsController {
 	 */
 	@KitRoute(deleteBinding)
 	async unbind(@KitInput() request: KitRequest<typeof deleteBinding>) {
-		const admin = requireAdmin(request);
-		if (request.adminSession && !(Date.now() - Date.parse(request.adminSession.authenticatedAt) < 5 * 60_000))
-			throw new KitError("forbidden", "解除企业绑定前请重新登录管理端");
-		await this.oidcAuth.unbind(request.params.memberId, admin.subject);
-		return request.empty(204);
+		return this.oidcAuth.withSource("member", request.header("x-kit-auth-source"), async () => {
+			const admin = requireAdmin(request);
+			if (request.adminSession && !(Date.now() - Date.parse(request.adminSession.authenticatedAt) < 5 * 60_000))
+				throw new KitError("forbidden", "解除企业绑定前请重新登录管理端");
+			await this.oidcAuth.unbind(request.params.memberId, admin.subject);
+			return request.empty(204);
+		});
 	}
 }

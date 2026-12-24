@@ -81,6 +81,8 @@ export interface paths {
                                     oidc: {
                                         /** Format: uri */
                                         issuer: string;
+                                        /** Format: uri */
+                                        authorizationEndpoint?: string;
                                         clientId: string;
                                         /** @enum {string} */
                                         clientType?: "public" | "confidential";
@@ -98,11 +100,41 @@ export interface paths {
                                     member: {
                                         passwordLogin: boolean;
                                         oidcLogin: boolean;
+                                        sources?: {
+                                            /** Format: uri */
+                                            issuer: string;
+                                            /** Format: uri */
+                                            authorizationEndpoint?: string;
+                                            clientId: string;
+                                            /** @enum {string} */
+                                            clientType?: "public" | "confidential";
+                                            id: string;
+                                            label: string;
+                                            /** Format: uri */
+                                            redirectUri?: string;
+                                        }[];
+                                        automatic?: string;
+                                        legacy?: string;
                                         registration?: boolean;
                                     };
                                     admin: {
                                         passwordLogin: boolean;
                                         oidcLogin: boolean;
+                                        sources?: {
+                                            /** Format: uri */
+                                            issuer: string;
+                                            /** Format: uri */
+                                            authorizationEndpoint?: string;
+                                            clientId: string;
+                                            /** @enum {string} */
+                                            clientType?: "public" | "confidential";
+                                            id: string;
+                                            label: string;
+                                            /** Format: uri */
+                                            redirectUri?: string;
+                                        }[];
+                                        automatic?: string;
+                                        legacy?: string;
                                     };
                                 };
                                 capabilities: {
@@ -4346,6 +4378,129 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/kit/webhooks/bailian": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 已接收。终态通知入队，其余类型只确认 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {boolean} */
+                            ok: true;
+                        };
+                    };
+                };
+                /** @description 信封无法解析，或终态通知缺少会话编号 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 签名无效或时间超出 5 分钟 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description forbidden / quota_exceeded */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+                /** @description 未配置可访问的回调地址，或尚未取得签名密钥 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description conflict / request_pending */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+                /** @description confirmation_required */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+                /** @description provider_error */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                                details?: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/kit/auth/login": {
         parameters: {
             query?: never;
@@ -4438,6 +4593,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;
@@ -4586,6 +4745,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;
@@ -5302,6 +5465,407 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 当前生效的回调地址，来自 KIT_WEBHOOK_PUBLIC_URL。未配置时 status 为 unconfigured */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                publicUrl?: string;
+                                callbackUrl?: string;
+                                /** @enum {string} */
+                                status: "unconfigured" | "active" | "error";
+                                /** @enum {string} */
+                                probeStatus?: "ok" | "failed" | "untested";
+                                detail?: string;
+                                checkedAt?: string;
+                            };
+                        };
+                    };
+                };
+                /** @description invalid_request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端未认证 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description forbidden（管理端访问被拒绝） */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description not_found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description confirmation_required（上下架等破坏性动作缺确认令牌） */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
+            };
+        };
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        publicUrl: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 已拒绝。回调地址只来自环境变量 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                publicUrl?: string;
+                                callbackUrl?: string;
+                                /** @enum {string} */
+                                status: "unconfigured" | "active" | "error";
+                                /** @enum {string} */
+                                probeStatus?: "ok" | "failed" | "untested";
+                                detail?: string;
+                                checkedAt?: string;
+                            };
+                        };
+                    };
+                };
+                /** @description invalid_request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端未认证 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description forbidden（管理端访问被拒绝） */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description not_found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description confirmation_required（上下架等破坏性动作缺确认令牌） */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/webhook/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 向已登记地址发送一次测试。失败记在 probeStatus 与 detail，不返回密钥 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                publicUrl?: string;
+                                callbackUrl?: string;
+                                /** @enum {string} */
+                                status: "unconfigured" | "active" | "error";
+                                /** @enum {string} */
+                                probeStatus?: "ok" | "failed" | "untested";
+                                detail?: string;
+                                checkedAt?: string;
+                            };
+                        };
+                    };
+                };
+                /** @description invalid_request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 管理端未认证 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description forbidden（管理端访问被拒绝） */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description not_found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description confirmation_required（上下架等破坏性动作缺确认令牌） */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable?: boolean;
+                            };
+                        };
+                    };
+                };
+                502: components["responses"]["KeycloakAdminAuthorizationUnavailable"];
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -10161,8 +10725,11 @@ export interface paths {
                                 display_name: string;
                                 email?: string;
                                 has_password?: boolean;
-                                /** @description 是否已绑定当前 Keycloak Realm，未配置 Realm 时省略 */
                                 oidc_bound?: boolean;
+                                oidc_sources?: {
+                                    id: string;
+                                    label: string;
+                                }[];
                                 /** @enum {string} */
                                 status: "active" | "disabled";
                                 created_at: string;
@@ -10347,6 +10914,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;
@@ -10520,6 +11091,10 @@ export interface paths {
                                 email?: string;
                                 has_password?: boolean;
                                 oidc_bound?: boolean;
+                                oidc_sources?: {
+                                    id: string;
+                                    label: string;
+                                }[];
                                 /** @enum {string} */
                                 status: "active" | "disabled";
                                 created_at: string;
@@ -10924,7 +11499,9 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "x-kit-auth-source"?: string;
+                };
                 path: {
                     memberId: string;
                 };
@@ -11030,7 +11607,9 @@ export interface paths {
         put: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "x-kit-auth-source"?: string;
+                };
                 path: {
                     memberId: string;
                 };
@@ -11143,7 +11722,9 @@ export interface paths {
         delete: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "x-kit-auth-source"?: string;
+                };
                 path: {
                     memberId: string;
                 };
@@ -12131,6 +12712,10 @@ export interface paths {
                                 email?: string;
                                 has_password?: boolean;
                                 oidc_bound?: boolean;
+                                oidc_sources?: {
+                                    id: string;
+                                    label: string;
+                                }[];
                                 /** @enum {string} */
                                 status: "active" | "disabled";
                                 created_at: string;
@@ -21976,6 +22561,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -22084,6 +22670,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;
@@ -22149,6 +22739,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;
@@ -22237,6 +22831,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -22314,6 +22909,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;
@@ -22473,6 +23072,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;
@@ -22551,6 +23154,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -22646,6 +23250,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -22730,6 +23335,10 @@ export interface paths {
                                         email?: string;
                                         has_password?: boolean;
                                         oidc_bound?: boolean;
+                                        oidc_sources?: {
+                                            id: string;
+                                            label: string;
+                                        }[];
                                         /** @enum {string} */
                                         status: "active" | "disabled";
                                         created_at: string;
@@ -22829,6 +23438,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -23469,6 +24079,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -23597,6 +24208,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -23733,6 +24345,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                 };
                 path?: never;
                 cookie?: never;
@@ -24849,6 +25462,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "x-kit-session": "cookie";
+                    "x-kit-auth-source"?: string;
                     authorization: string;
                 };
                 path?: never;
@@ -25067,6 +25681,10 @@ export interface paths {
                                     email?: string;
                                     has_password?: boolean;
                                     oidc_bound?: boolean;
+                                    oidc_sources?: {
+                                        id: string;
+                                        label: string;
+                                    }[];
                                     /** @enum {string} */
                                     status: "active" | "disabled";
                                     created_at: string;
@@ -25210,6 +25828,653 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["MemberAuthError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kit/sessions/{sessionId}/local-tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description 必填的 Kit 协议版本；当前要求 2.x，缺失或主版本不匹配返回 409。 */
+                    "x-kit-protocol-version": string;
+                };
+                path: {
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 会话是否支持预置的本地 Function 与当前待办 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                pending: {
+                                    request_event_id: string;
+                                    call_id: string;
+                                    session_thread_id?: string;
+                                    name: string;
+                                    arguments: {
+                                        [key: string]: unknown;
+                                    };
+                                }[];
+                                /** @enum {string} */
+                                mode: "preset" | "unsupported";
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kit/sessions/{sessionId}/local-tools/outputs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description 必填的 Kit 协议版本；当前要求 2.x，缺失或主版本不匹配返回 409。 */
+                    "x-kit-protocol-version": string;
+                };
+                path: {
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        request_event_id: string;
+                        call_id: string;
+                        session_thread_id?: string;
+                        output: string;
+                        is_error: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description 回填已受理，后续执行以 Provider 事件为准 */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                event_ids: string[];
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kit/sessions/{sessionId}/clarifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description 必填的 Kit 协议版本；当前要求 2.x，缺失或主版本不匹配返回 409。 */
+                    "x-kit-protocol-version": string;
+                };
+                path: {
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 当前等待用户回复的澄清请求 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                pending: {
+                                    request_event_id: string;
+                                    call_id: string;
+                                    session_thread_id?: string;
+                                    questions: {
+                                        id: string;
+                                        prompt: string;
+                                        /** @enum {string} */
+                                        type: "text" | "single" | "multiple";
+                                        options?: {
+                                            id: string;
+                                            label: string;
+                                        }[];
+                                        allowOther?: boolean;
+                                    }[] | null;
+                                }[];
+                            };
+                        };
+                    };
+                };
+                /** @description 澄清操作未通过会话授权、状态或 Provider 校验 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 澄清操作未通过会话授权、状态或 Provider 校验 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 澄清操作未通过会话授权、状态或 Provider 校验 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 澄清操作未通过会话授权、状态或 Provider 校验 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 澄清操作未通过会话授权、状态或 Provider 校验 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 澄清操作未通过会话授权、状态或 Provider 校验 */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 澄清操作未通过会话授权、状态或 Provider 校验 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kit/sessions/{sessionId}/clarifications/responses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description 必填的 Kit 协议版本；当前要求 2.x，缺失或主版本不匹配返回 409。 */
+                    "x-kit-protocol-version": string;
+                };
+                path: {
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        request_event_id: string;
+                        call_id: string;
+                        /** @enum {string} */
+                        status: "submitted" | "skipped";
+                        answers: {
+                            questionId: string;
+                            optionIds?: string[];
+                            text?: string;
+                            other?: string;
+                        }[];
+                        note?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 答案已受理，后续执行以 Provider 事件为准 */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                event_ids: string[];
+                            };
+                        };
+                    };
+                };
+                /** @description 澄清操作未通过会话授权、状态或 Provider 校验 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 澄清操作未通过会话授权、状态或 Provider 校验 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 澄清操作未通过会话授权、状态或 Provider 校验 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 澄清操作未通过会话授权、状态或 Provider 校验 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 澄清操作未通过会话授权、状态或 Provider 校验 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 澄清操作未通过会话授权、状态或 Provider 校验 */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 澄清操作未通过会话授权、状态或 Provider 校验 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
                     };
                 };
             };

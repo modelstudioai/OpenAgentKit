@@ -18,6 +18,7 @@ export interface UseChatResult {
 	streamError: ReturnType<ChatController["getSnapshot"]>["streamError"];
 	connected: boolean;
 	phase: ReturnType<ChatController["getSnapshot"]>["phase"];
+	interruptedLocalRequests: readonly string[];
 	providerTurn: ProviderTurn | null;
 	connection: ReturnType<ChatController["getSnapshot"]>["connection"];
 	historyLoaded: boolean;
@@ -170,6 +171,7 @@ export function useChat(input: string | null | UseChatOptions): UseChatResult {
 			streamError: snapshot.streamError,
 			connected: snapshot.connection === "connected",
 			phase: snapshot.phase,
+			interruptedLocalRequests: snapshot.interruptedLocalRequests,
 			providerTurn: snapshot.providerTurn ?? null,
 			connection: snapshot.connection,
 			historyLoaded: snapshot.historyLoaded,
@@ -201,6 +203,7 @@ const EMPTY_SNAPSHOT = {
 	providerStatus: null,
 	providerTurn: null,
 	phase: "idle",
+	interruptedLocalRequests: [],
 	connection: "disconnected",
 	historyLoaded: false,
 	canSend: false,

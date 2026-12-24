@@ -20,6 +20,8 @@ if (process.isMainFrame && ["https:", "http:"].includes(location.protocol) && lo
 						role,
 						ready,
 						supportsAccountLink: true,
+						supportsLoginSources: true,
+						localTools: (request: unknown) => ipcRenderer.invoke("kit:local-tools", request),
 						openLogin: (provider: unknown, sessionId?: string) => ipcRenderer.invoke("kit:login", provider, sessionId),
 						confirm: (ticket: string, identity: unknown) => ipcRenderer.invoke("kit:confirm", ticket, identity),
 					}
@@ -27,6 +29,8 @@ if (process.isMainFrame && ["https:", "http:"].includes(location.protocol) && lo
 						version: 2,
 						role,
 						ready,
+						provider: JSON.parse(decodeURIComponent(argument("provider") || "null")),
+						authorize: (state: string) => ipcRenderer.sendSync("kit:authorize", transaction, state),
 						linkSessionId: argument("link-session") || undefined,
 						onboarding: (pending: unknown) => ipcRenderer.invoke("kit:onboarding", transaction, pending),
 						complete: (identity: unknown) => ipcRenderer.invoke("kit:complete", transaction, identity),

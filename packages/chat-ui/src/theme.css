@@ -547,6 +547,41 @@
 	}
 }
 
+/* 本机与云端审批共用同一行等宽操作。窄屏下允许长译文换行，同行按钮随最高项等高。 */
+.kit-approval-actions {
+	display: grid;
+	grid-auto-flow: column;
+	grid-auto-columns: minmax(0, 1fr);
+	gap: var(--kit-space-2);
+	width: fit-content;
+	max-width: 100%;
+	margin-inline-start: auto;
+}
+
+.kit-approval-actions > button {
+	min-width: 0;
+	padding: var(--kit-space-1) var(--kit-space-3);
+	border: 1px solid var(--kit-border);
+	border-radius: var(--kit-radius-sm);
+	font-size: var(--kit-text-label);
+	font-weight: 500;
+	line-height: var(--kit-leading-label);
+	text-align: center;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.kit-approval-actions > button.kit-approval-primary {
+	border-color: transparent;
+	background-color: var(--kit-accent);
+	color: var(--kit-accent-fg);
+}
+
+.kit-approval-actions > button:disabled {
+	cursor: not-allowed;
+	opacity: 0.5;
+}
+
 /* 原生 <details> 高度过渡基类：给 details 加 .kit-collapse；不支持 ::details-content 的
    浏览器忽略本规则，保持瞬时开合。 */
 .kit-collapse::details-content {

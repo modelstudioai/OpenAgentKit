@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-import { toUSVString } from "node:util";
 import { Inject, Injectable } from "@nestjs/common";
 import {
 	KitError,
@@ -8,44 +6,27 @@ import {
 	type MemberOidcOnboardingRequest,
 	MemberOidcOnboardingRequestSchema,
 	type MemberView,
-	OidcSubjectSchema,
 } from "@openagentkit/sdk/protocol";
-import { createRemoteJWKSet, errors, jwtVerify } from "jose";
-import { In, IsNull, LessThanOrEqual } from "typeorm";
-import { z } from "zod";
-import type { OidcConfig, ServerConfig } from "../../config.ts";
+import { IsNull, LessThanOrEqual } from "typeorm";
+import type { ServerConfig } from "../../config.ts";
 import { KitMemberSessionsEntity } from "../../entity/tables/kit-member-sessions.entity.ts";
 import type { KitAccountType } from "../../entity/tables/kit-members.entity.ts";
 import { KitOidcMemberBindingsEntity } from "../../entity/tables/kit-oidc-member-bindings.entity.ts";
 import { KitOidcTokenRevocationsEntity } from "../../entity/tables/kit-oidc-token-revocations.entity.ts";
 import { StoreDatabase } from "../../store/database.ts";
-import { identityForMember, oidcAdminSubject, oidcSubjectKey } from "../../utils/identity-types.ts";
+import { identityForMember, oidcAdminSubject } from "../../utils/identity-types.ts";
 import { KIT_CONFIG } from "../../utils/injection-tokens.ts";
 import { accountVersion, adminPrincipal } from "./account-policy.ts";
 import { AuditService } from "./audit.ts";
+import { AuthSourceRegistry } from "./auth-sources.ts";
+import type { VerifiedToken } from "./keycloak-provider.ts";
+import { LoginPolicy } from "./login-policy.ts";
 import { type AuthenticatedMemberSession, MemberAuthService, type SessionTransport } from "./member-auth.ts";
 import { MemberDirectoryService } from "./member-directory.ts";
 
-export interface VerifiedToken {
-	sessionId?: string;
-	subject: string;
-	subjectKey: string;
-	tokenKey: string;
-	issuedAt: number;
-	expiresAt: string;
-	profile: { preferredUsername?: string; displayName?: string; email?: string };
-	groups?: string[];
-	ungrouped?: true;
-}
+export type { VerifiedToken } from "./keycloak-provider.ts";
 
-const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 const unauthorized = () => new KitError("unauthorized", "企业登录已失效，请重新登录");
-const invalidIdToken = () =>
-	new KitError("unauthorized", "Keycloak 身份令牌校验失败，请重新登录", {
-		details: { reason: "oidc_id_token_invalid" },
-	});
-const verificationUnavailable = () =>
-	new KitError("provider_error", "暂时无法验证企业登录，请稍后重试", { retryable: true });
 const bindingConflict = () =>
 	new KitError("conflict", "Kit 账号或企业身份已有绑定，无法关联。请使用原账号登录或联系管理员。", {
 		messageKey: "serverErrors.enterpriseAlreadyLinked",
@@ -54,118 +35,40 @@ const onboardingRequired = () =>
 	new KitError("forbidden", "请先完成企业账号首次登录", {
 		details: { reason: "oidc_onboarding_required" },
 	});
-const emailClaim = z.email().max(254);
-const userInfoClaims = z.record(z.string(), z.unknown());
 const unbound = () =>
 	new KitError("forbidden", "企业账号尚未绑定 Kit 成员，请联系管理员", {
 		details: { reason: "member_not_bound" },
 		messageKey: "serverErrors.memberNotBound",
 	});
 
-function profileFromClaims(claims: Record<string, unknown>): VerifiedToken["profile"] {
-	const preferredUsername =
-		typeof claims.preferred_username === "string" ? claims.preferred_username.trim() || undefined : undefined;
-	const name = typeof claims.name === "string" ? claims.name.trim() : undefined;
-	const email = claims.email_verified === true ? emailClaim.safeParse(claims.email) : undefined;
-	const displayName = toUSVString((name || "").replaceAll("\u0000", "").slice(0, 32));
-	return { preferredUsername, displayName: displayName || undefined, ...(email?.success ? { email: email.data } : {}) };
-}
-
-function isInvalidToken(error: unknown): boolean {
-	return (
-		error instanceof errors.JWTExpired ||
-		error instanceof errors.JWTClaimValidationFailed ||
-		error instanceof errors.JWTInvalid ||
-		error instanceof errors.JWSInvalid ||
-		error instanceof errors.JWSSignatureVerificationFailed ||
-		error instanceof errors.JOSEAlgNotAllowed ||
-		error instanceof errors.JWKSNoMatchingKey ||
-		error instanceof errors.JWKSMultipleMatchingKeys
-	);
-}
-
 @Injectable()
 export class OidcAuthService {
-	private readonly provider?: { config: OidcConfig; issuerKey: string; jwks: ReturnType<typeof createRemoteJWKSet> };
-
 	constructor(
 		@Inject(KIT_CONFIG) private readonly config: ServerConfig,
 		@Inject(StoreDatabase) private readonly db: StoreDatabase,
 		@Inject(MemberDirectoryService) private readonly members: MemberDirectoryService,
 		@Inject(AuditService) private readonly audit: AuditService,
 		@Inject(MemberAuthService) private readonly memberAuth: MemberAuthService,
-	) {
-		if (config.oidc) {
-			this.provider = {
-				config: config.oidc,
-				issuerKey: digest(config.oidc.issuer),
-				jwks: createRemoteJWKSet(new URL(`${config.oidc.issuer}/protocol/openid-connect/certs`), {
-					timeoutDuration: 3000,
-				}),
-			};
-		}
+		@Inject(AuthSourceRegistry) private readonly sources: AuthSourceRegistry,
+	) {}
+
+	withSource<T>(role: KitAccountType, id: string | undefined, work: () => T) {
+		return this.sources.run(role, id, work);
+	}
+	get client() {
+		return this.provider?.config;
+	}
+	private sourceDetail() {
+		const id = this.config.loginSources?.providers.find((s) => s.client === this.client)?.id;
+		return id ? { source: id } : undefined;
+	}
+	private get provider() {
+		return this.sources.enterprise;
 	}
 
 	private configured() {
 		if (!this.provider) throw new KitError("not_found", "当前部署未配置 Keycloak");
 		return this.provider;
-	}
-
-	private keyOf(value: string) {
-		return oidcSubjectKey(this.configured().config.issuer, value);
-	}
-
-	private async verify(token?: string): Promise<VerifiedToken | null> {
-		if (!token) return null;
-		const { jwks, config } = this.configured();
-		try {
-			const { payload } = await jwtVerify(token, jwks, {
-				algorithms: ["RS256"],
-				issuer: config.issuer,
-				audience: config.audience,
-				requiredClaims: ["sub", "jti", "iat", "exp", "azp", "typ"],
-			});
-			const { sub, jti, iat, exp } = payload;
-			if (
-				payload.typ !== "Bearer" ||
-				payload.azp !== config.clientId ||
-				!OidcSubjectSchema.safeParse(sub).success ||
-				typeof sub !== "string" ||
-				typeof jti !== "string" ||
-				!jti ||
-				typeof iat !== "number" ||
-				!Number.isSafeInteger(iat) ||
-				iat <= 0 ||
-				iat * 1000 > Date.now() ||
-				typeof exp !== "number" ||
-				!Number.isSafeInteger(exp) ||
-				exp <= iat ||
-				exp >= 8_640_000_000_000
-			) {
-				return null;
-			}
-			const groups = config.groups;
-			const claims = payload.groups;
-			const ungrouped = claims === undefined || (Array.isArray(claims) && claims.length === 0);
-			const allowedGroups =
-				groups && Array.isArray(claims) && claims.every((group) => typeof group === "string")
-					? [groups.admin, groups.user].filter((group): group is string => !!group && claims.includes(group))
-					: undefined;
-			return {
-				subject: sub,
-				sessionId: typeof payload.sid === "string" ? payload.sid : undefined,
-				subjectKey: this.keyOf(sub),
-				tokenKey: this.keyOf(jti),
-				issuedAt: iat * 1000,
-				expiresAt: new Date(exp * 1000).toISOString(),
-				profile: profileFromClaims(payload),
-				...(allowedGroups ? { groups: allowedGroups } : {}),
-				...(groups && ungrouped ? { ungrouped: true } : {}),
-			};
-		} catch (error) {
-			if (isInvalidToken(error)) return null;
-			throw verificationUnavailable();
-		}
 	}
 
 	private async requireMember(memberId: string): Promise<MemberView> {
@@ -203,18 +106,9 @@ export class OidcAuthService {
 		);
 	}
 
-	async boundMemberIds(memberIds: string[]): Promise<Set<string> | undefined> {
-		if (!this.provider) return undefined;
-		if (!memberIds.length) return new Set();
-		const { issuerKey } = this.provider;
-		const rows = await this.db.read((manager) =>
-			manager
-				.createQueryBuilder(KitOidcMemberBindingsEntity, "binding")
-				.select("binding.member_id", "member_id")
-				.where({ issuer_key: issuerKey, type: "member", member_id: In(memberIds) })
-				.getRawMany<{ member_id: string }>(),
-		);
-		return new Set(rows.map((row) => row.member_id));
+	async bindingStatus(memberIds: string[]) {
+		if (!this.config.loginSources?.member.sources.length && !this.provider) return;
+		return this.memberAuth.bindingStatus(memberIds);
 	}
 
 	private isRevoked(tokenKey: string) {
@@ -226,29 +120,11 @@ export class OidcAuthService {
 	}
 
 	async requireToken(token: string) {
-		const proof = await this.verify(token);
+		if (!token) throw unauthorized();
+		const proof = await this.configured().verify(token);
 		if (!proof) throw unauthorized();
 		await this.assertCurrentProof(proof);
 		return proof;
-	}
-
-	private async readUserInfo(accessToken: string, subject: string): Promise<VerifiedToken["profile"] | undefined> {
-		const { config } = this.configured();
-		try {
-			const response = await fetch(`${config.issuer}/protocol/openid-connect/userinfo`, {
-				headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" },
-				redirect: "error",
-				signal: AbortSignal.timeout(3000),
-			});
-			if (!response.ok) {
-				await response.body?.cancel();
-				return;
-			}
-			const claims = userInfoClaims.safeParse(await response.json());
-			if (claims.success && claims.data.sub === subject) return profileFromClaims(claims.data);
-		} catch {
-			// 用户资料为可选项，查询失败时使用已验证令牌中可用的字段。
-		}
 	}
 
 	async verifyConfidentialLogin({
@@ -264,29 +140,7 @@ export class OidcAuthService {
 		accessToken: string;
 		purpose: KitAccountType;
 	}): Promise<VerifiedToken> {
-		if (typeof idToken !== "string" || !idToken) throw invalidIdToken();
-		const { jwks, config } = this.configured();
-		const { payload } = await jwtVerify(idToken, jwks, {
-			algorithms: ["RS256"],
-			issuer: config.issuer,
-			audience: config.clientId,
-			requiredClaims: ["sub", "iat", "exp", "nonce"],
-		}).catch((error: unknown) => {
-			if (isInvalidToken(error)) throw invalidIdToken();
-			throw verificationUnavailable();
-		});
-		if (
-			payload.nonce !== nonce ||
-			payload.sub !== proof.subject ||
-			(payload.azp !== undefined && payload.azp !== config.clientId) ||
-			(Array.isArray(payload.aud) && payload.aud.some((audience) => audience !== config.clientId)) ||
-			typeof payload.iat !== "number" ||
-			!Number.isSafeInteger(payload.iat) ||
-			payload.iat <= 0 ||
-			payload.iat * 1000 > Date.now()
-		)
-			throw invalidIdToken();
-		const profile = profileFromClaims(payload);
+		const profile = await this.configured().verifyIdToken(idToken, nonce, proof);
 		let userInfo: VerifiedToken["profile"] | undefined;
 		if (purpose === "member") {
 			this.requireEmployeeAccess(proof);
@@ -295,7 +149,7 @@ export class OidcAuthService {
 				!(await this.bySubject(proof.subjectKey, "member"))
 			) {
 				// 换码时仅保留建号需要的资料，待绑定交易仍只保存已验证身份。
-				userInfo = await this.readUserInfo(accessToken, proof.subject);
+				userInfo = await this.configured().readUserInfo(accessToken, proof.subject);
 			}
 		}
 		return {
@@ -385,12 +239,7 @@ export class OidcAuthService {
 	}
 
 	private requireEmployeeAccess(proof: VerifiedToken) {
-		const { config } = this.configured();
-		const group = config.groups?.user;
-		if (group && !(config.legacyDualGroup && proof.ungrouped) && !proof.groups?.includes(group))
-			throw new KitError("forbidden", "企业账号没有员工端访问权限", {
-				details: { reason: "oidc_user_group_required" },
-			});
+		LoginPolicy.member.requireGroup(this.configured().config, proof);
 	}
 
 	async exchange(token: string, transport: SessionTransport = "bearer") {
@@ -444,6 +293,7 @@ export class OidcAuthService {
 			subject: member.member_id,
 			action: created ? "members.oidc.provision" : "members.oidc.bind",
 			target: member.member_id,
+			detail: this.sourceDetail(),
 		});
 		const binding = await this.bySubject(proof.subjectKey, "member", true);
 		if (binding?.member_id !== member.member_id) throw bindingConflict();
@@ -511,7 +361,7 @@ export class OidcAuthService {
 	async bind(memberId: string, sub: string, actor: string): Promise<MemberOidcBinding> {
 		const { issuerKey } = this.configured();
 		await this.requireMember(memberId);
-		const subjectKey = this.keyOf(sub);
+		const subjectKey = this.configured().keyOf(sub);
 		return await this.db.transaction(async () => {
 			const current = await this.byMember(memberId);
 			if (current?.subject_key === subjectKey) return this.bindingView(current);
@@ -531,7 +381,12 @@ export class OidcAuthService {
 				revoked_at: null,
 			};
 			if (!(await this.db.insertEntityIfAbsent(KitOidcMemberBindingsEntity, binding))) throw bindingConflict();
-			await this.audit.append({ subject: actor, action: "members.oidc.bind", target: memberId });
+			await this.audit.append({
+				subject: actor,
+				action: "members.oidc.bind",
+				target: memberId,
+				detail: this.sourceDetail(),
+			});
 			return this.bindingView(binding);
 		});
 	}
@@ -558,7 +413,7 @@ export class OidcAuthService {
 				subject: actor,
 				action: "members.oidc.unbind",
 				target: memberId,
-				detail: { revocation_retained: true },
+				detail: { revocation_retained: true, ...this.sourceDetail() },
 			});
 			return this.memberAuth.revokeBinding(memberId, { subjectKey: current.subject_key, boundAt: current.bound_at });
 		});

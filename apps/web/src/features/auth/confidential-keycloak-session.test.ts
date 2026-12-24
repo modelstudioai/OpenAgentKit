@@ -147,3 +147,11 @@ it("PAR 跳转使用独立 state，并沿用原网页回调校验", () => {
 	});
 	expect(location.href).toBe(page);
 });
+
+it.each(["wrong", "?api=other"])("恢复深链之前拒绝错误落点 %s", (suffix) => {
+	const { location } = browser();
+	createConfidentialKeycloakSession(config, api, undefined).redirect(authorize().href);
+	location.href = `${callbackPage}${suffix}#state=test-state&code=invalid`;
+	expect(() => captureConfidentialCallback()).toThrow();
+	expect(location.hash).toBe("");
+});

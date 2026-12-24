@@ -133,6 +133,10 @@ function chooseMarker(item: { value: string; data?: unknown }, context?: { start
 					ref="senderRef"
 					variant="workspace"
 					:auto-size="{ minRows: 2, maxRows: 6 }"
+					:class-names="{
+						prefix: 'flex-nowrap!',
+						input: items.length ? 'max-h-[min(calc(6lh+var(--kit-space-4)),calc(var(--kit-viewport-height,100dvh)/5))]!' : undefined,
+					}"
 					:value="value"
 					:skills="props.skills"
 					:mcp-servers="props.mcpServers"
@@ -156,6 +160,7 @@ function chooseMarker(item: { value: string; data?: unknown }, context?: { start
 							:on-toggle-skill="toggleSkill"
 							:on-pick-file="() => pickFile()"
 						/>
+						<slot name="local-tools" />
 					</template>
 					<template #suffix="{ components }">
 						<span v-if="sending" class="relative grid size-10 place-items-center rounded-full bg-[var(--kit-accent)] text-[var(--kit-accent-fg)] opacity-80">
