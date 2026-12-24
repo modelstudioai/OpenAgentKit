@@ -1,0 +1,45 @@
+<svg width="320" height="200" viewBox="0 0 320 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g clip-path="url(#clip0_1830_9954)">
+<mask id="mask0_1830_9954" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="0" y="-60" width="320" height="320">
+<rect y="-60" width="320" height="320" fill="url(#paint0_linear_1830_9954)"/>
+</mask>
+<g mask="url(#mask0_1830_9954)">
+<mask id="mask1_1830_9954" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="24" y="-36" width="272" height="272">
+<circle cx="160" cy="100" r="136" fill="#D9D9D9"/>
+</mask>
+<g mask="url(#mask1_1830_9954)">
+<path d="M-26.2178 -180.12L496.645 121.755" stroke-width="0.503125" stroke="#E9E9ED"/>
+<path d="M-41.2178 -154.139L481.645 147.736" stroke-width="0.503125" stroke="#E9E9ED"/>
+<path d="M-56.2178 -128.158L466.645 173.717" stroke-width="0.503125" stroke="#E9E9ED"/>
+<path d="M-71.2178 -102.177L451.645 199.698" stroke-width="0.503125" stroke="#E9E9ED"/>
+<path d="M-86.2178 -76.1967L436.645 225.678" stroke-width="0.503125" stroke="#E9E9ED"/>
+<path d="M-101.218 -50.2158L421.645 251.659" stroke-width="0.503125" stroke="#E9E9ED"/>
+<path d="M-116.218 -24.2351L406.645 277.64" stroke-width="0.503125" stroke="#E9E9ED"/>
+<path d="M-131.218 1.74573L391.645 303.621" stroke-width="0.503125" stroke="#E9E9ED"/>
+<path d="M-146.218 27.7264L376.645 329.601" stroke-width="0.503125" stroke="#E9E9ED"/>
+<path d="M-161.218 53.7072L361.645 355.582" stroke-width="0.503125" stroke="#E9E9ED"/>
+<path d="M-176.218 79.688L346.645 381.563" stroke-width="0.503125" stroke="#E9E9ED"/>
+<path d="M-176.47 121.755L346.393 -180.12" stroke-width="0.503125" stroke="#E9E9ED"/>
+<path d="M-161.47 147.736L361.393 -154.139" stroke-width="0.503125" stroke="#E9E9ED"/>
+<path d="M-146.47 173.717L376.393 -128.158" stroke-width="0.503125" stroke="#E9E9ED"/>
+<path d="M-131.47 199.698L391.393 -102.177" stroke-width="0.503125" stroke="#E9E9ED"/>
+<path d="M-116.47 225.678L406.393 -76.1967" stroke-width="0.503125" stroke="#E9E9ED"/>
+<path d="M-101.47 251.659L421.393 -50.2159" stroke-width="0.503125" stroke="#E9E9ED"/>
+<path d="M-86.4697 277.64L436.393 -24.2352" stroke-width="0.503125" stroke="#E9E9ED"/>
+<path d="M-71.4697 303.621L451.393 1.74566" stroke-width="0.503125" stroke="#E9E9ED"/>
+<path d="M-56.4697 329.601L466.393 27.7264" stroke-width="0.503125" stroke="#E9E9ED"/>
+<path d="M-41.4697 355.582L481.393 53.7071" stroke-width="0.503125" stroke="#E9E9ED"/>
+<path d="M-26.4697 381.563L496.393 79.6879" stroke-width="0.503125" stroke="#E9E9ED"/>
+</g>
+</g>
+</g>
+<defs>
+<linearGradient id="paint0_linear_1830_9954" x1="160" y1="-60" x2="160" y2="260" gradientUnits="userSpaceOnUse">
+<stop stop-color="#D9D9D9" stop-opacity="0.6"/>
+<stop offset="0.97" stop-color="#D9D9D9" stop-opacity="0"/>
+</linearGradient>
+<clipPath id="clip0_1830_9954">
+<rect width="320" height="320" fill="white" transform="translate(0 -60)"/>
+</clipPath>
+</defs>
+</svg>

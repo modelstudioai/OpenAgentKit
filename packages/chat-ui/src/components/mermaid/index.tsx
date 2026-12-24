@@ -71,7 +71,8 @@ async function renderDiagram(source: string, element: HTMLElement, active: () =>
 		flowchart: { htmlLabels: false },
 	});
 	const container = document.createElement("div");
-	container.className = "pointer-events-none fixed left-0 top-0 -z-10 opacity-0";
+	// 内联隐藏样式：临时节点挂在 body 下，宿主把工具类限定在自己的作用域内时匹配不到。
+	container.style.cssText = "pointer-events: none; position: fixed; left: 0; top: 0; z-index: -10; opacity: 0";
 	container.setAttribute("aria-hidden", "true");
 	document.body.append(container);
 	try {

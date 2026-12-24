@@ -19,7 +19,7 @@
 
 ## 导出与使用
 
-本目录维护：SubAgentCard；共享 StepRows、ThreadEventStates、formatDuration、isThreadRunning。
+本目录维护：SubAgentCard；共享 StepRows、ThreadEventStates、isThreadRunning。执行耗时文案统一取自上级的 `duration.ts`（`formatDuration`），本目录重导出以保持既有导入路径。
 
 这是组件组合使用的内部模块；通过下方 copy-in 条目取得源码，包主入口不单独导出。
 

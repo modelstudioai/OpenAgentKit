@@ -9,6 +9,7 @@
 
 - [LoginFields](#loginfields)
 - [LoginLayout](#loginlayout)
+- [DeployPromoCard](#deploypromocard)
 - [Actions](#actions)
 - [ActionsCopy](#actionscopy)
 - [ActionsFeedback](#actionsfeedback)
@@ -102,7 +103,6 @@
 - [ToolApprovalCard](#toolapprovalcard)
 - [ClarificationCard](#clarificationcard)
 - [ToolApprovalGroup](#toolapprovalgroup)
-- [DeployPromoCard](#deploypromocard)
 - [PlazaCard](#plazacard)
 - [CategoryTabs](#categorytabs)
 - [MeterBar](#meterbar)
@@ -191,6 +191,37 @@ export function LoginLayout({ locked, language, children, t, }: { locked?: boole
 | `t` | 是 | `HeroText` |
 
 <!-- source-sha256: 8c41a18fb72bb0eb3b3cf2f9d33faacca204b64a2427306b2b0536aac95f613d; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
+
+## DeployPromoCard
+
+在新建任务页底部展示部署推广条，提供下载部署与 GitHub 入口。
+
+从 `@openagentpack/kit-chat-ui` 导入 `DeployPromoCard`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/deploy-promo/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/feedback/deploy-promo-card.mdx`。
+[可编译示例](../examples/deploy-promo.tsx)
+
+- 文案、插画地址与跳转由调用方提供，关闭态写入 dismissedKey 指定的 localStorage 键。
+
+```ts
+export function DeployPromoCard({ mascotSrc, title, description, actionLabel, onAction, onGithub, dismissedKey, ariaLabel, githubAriaLabel, closeAriaLabel, className, }: DeployPromoCardProps): JSX.Element | null;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `mascotSrc` | 是 | `string` |
+| `title` | 是 | `string` |
+| `description` | 是 | `string` |
+| `actionLabel` | 是 | `string` |
+| `onAction` | 是 | `() => void` |
+| `onGithub` | 否 | `(() => void) \| undefined` |
+| `dismissedKey` | 否 | `string \| undefined` |
+| `ariaLabel` | 否 | `string \| undefined` |
+| `githubAriaLabel` | 否 | `string \| undefined` |
+| `closeAriaLabel` | 否 | `string \| undefined` |
+| `className` | 否 | `string \| undefined` |
+
+<!-- source-sha256: 706246ec4fab6430aaf1c0ab6bb85e014d53e30e576b874dc9e0bb47a12faa20; doc-sha256: 07b39cf6d941b8915f5b2783fef0c65c54e53f686fe5ce6b6b14214c4672c822 -->
 
 ## Actions
 
@@ -542,7 +573,7 @@ export function AsidePanel({ title, closeButton, children, className, ...props }
 | `closeButton` | 否 | `ReactNode` |
 | `children` | 是 | `ReactNode` |
 
-<!-- source-sha256: d32171e888c58db74295c748ae2d322032482cea72089a4feb04fc391092c1a4; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
+<!-- source-sha256: c6064eedddabe59627975e6ef13af72bac68885b31380d2a790ccbec1b6484a8; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
 
 ## AsidePanelSection
 
@@ -571,7 +602,7 @@ export function AsidePanelSection({ title, count, divider, collapsible, defaultO
 | `children` | 否 | `ReactNode` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: d32171e888c58db74295c748ae2d322032482cea72089a4feb04fc391092c1a4; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
+<!-- source-sha256: c6064eedddabe59627975e6ef13af72bac68885b31380d2a790ccbec1b6484a8; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
 
 ## AsidePanelDivider
 
@@ -588,7 +619,7 @@ export function AsidePanelDivider(): JSX.Element;
 ```
 
 
-<!-- source-sha256: d32171e888c58db74295c748ae2d322032482cea72089a4feb04fc391092c1a4; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
+<!-- source-sha256: c6064eedddabe59627975e6ef13af72bac68885b31380d2a790ccbec1b6484a8; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
 
 ## AsidePanelRow
 
@@ -608,7 +639,7 @@ export function AsidePanelRow({ className, interactive, children, ...props }: HT
 | --- | --- | --- |
 | `interactive` | 否 | `boolean \| undefined` |
 
-<!-- source-sha256: d32171e888c58db74295c748ae2d322032482cea72089a4feb04fc391092c1a4; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
+<!-- source-sha256: c6064eedddabe59627975e6ef13af72bac68885b31380d2a790ccbec1b6484a8; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
 
 ## AsidePanelRowButton
 
@@ -626,7 +657,7 @@ export function AsidePanelRowButton({ className, type, children, ...props }: But
 ```
 
 
-<!-- source-sha256: d32171e888c58db74295c748ae2d322032482cea72089a4feb04fc391092c1a4; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
+<!-- source-sha256: c6064eedddabe59627975e6ef13af72bac68885b31380d2a790ccbec1b6484a8; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
 
 ## DesktopAside
 
@@ -1207,7 +1238,7 @@ export function SessionSearchDialog({ open, onOpenChange, query, onQueryChange, 
 | `emptyContent` | 否 | `ReactNode` |
 | `strings` | 否 | `Partial<SessionSearchStrings> \| undefined` |
 
-<!-- source-sha256: 1b016cc3f67e1a7d231ffe601b6ac46f8e61e9442ea2563976d39af58bc85c99; doc-sha256: 3a034a019c1c66222a63cbea73da12293f4858d2fc8b24ebde1a34e799aa58ca -->
+<!-- source-sha256: ca4c5c0d4fe5a056378f3efe2a38503a5707871bb61ff965efdb0bd31218dcf7; doc-sha256: 3a034a019c1c66222a63cbea73da12293f4858d2fc8b24ebde1a34e799aa58ca -->
 
 ## StatusIndicator
 
@@ -1400,7 +1431,7 @@ export function Mermaid({ children, header, className, defaultRenderType, copyab
 | `onRenderTypeChange` | 否 | `((value: "image" \| "code") => void) \| undefined` |
 | `strings` | 否 | `Partial<MermaidStrings> \| undefined` |
 
-<!-- source-sha256: 59b154ef6f0910a312bf0fbda14309996079abd1f82e9f2b5a15f74c028e19aa; doc-sha256: 8afd210d59db931e0e97d9f5cca6a4df1bdce57851c63bc9b99e4471be22bde3 -->
+<!-- source-sha256: b0f603d3c0d9c12182b9004c2a1f0745a9ae1685c679425615e60608010f954c; doc-sha256: 8afd210d59db931e0e97d9f5cca6a4df1bdce57851c63bc9b99e4471be22bde3 -->
 
 ## ArtifactCard
 
@@ -1412,22 +1443,23 @@ export function Mermaid({ children, header, className, defaultRenderType, copyab
 [可编译示例](../examples/content.tsx)
 
 - 用于输出产物，输入文件使用附件组件。
-- 调用方提供 filename，以及可选的 contentType、onOpen 和 onDownload。
+- 调用方提供 filename，以及可选的 contentType、size、onOpen 和 onDownload。
 
 ```ts
-export function ArtifactCard({ filename, contentType, onOpen, onDownload, className, strings: stringsOverride, }: { filename: string; contentType?: string; onOpen?: () => void; onDownload?: () => void; className?: string; strings?: Partial<ArtifactCardStrings>; }): JSX.Element;
+export function ArtifactCard({ filename, contentType, size, onOpen, onDownload, className, strings: stringsOverride, }: { filename: string; contentType?: string; size?: number; onOpen?: () => void; onDownload?: () => void; className?: string; strings?: Partial<ArtifactCardStrings>; }): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `filename` | 是 | `string` |
 | `contentType` | 否 | `string \| undefined` |
+| `size` | 否 | `number \| undefined` |
 | `onOpen` | 否 | `(() => void) \| undefined` |
 | `onDownload` | 否 | `(() => void) \| undefined` |
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ArtifactCardStrings> \| undefined` |
 
-<!-- source-sha256: 6a7ad39a1e7580da2919750a2b931ad1930c8d8af9a2c029fc4874752f7997c0; doc-sha256: 61b0db374d8e5680f9270a1ef2776b2787351db904429d5b933fc737c607670b -->
+<!-- source-sha256: 6125f8afa2abedcb46d756aee4547a05a2038a22d4f374d3684cc6577be94d3a; doc-sha256: 0e97b39573a986142ed076960504008b69d57274244de10ff11bbfe41be4b97a -->
 
 ## Message
 
@@ -1462,7 +1494,7 @@ export function Message({ message, variant, onArtifactDownload, onArtifactOpen, 
 | `onFeedbackChange` | 否 | `((value: ActionsFeedbackValue) => void) \| undefined` |
 | `strings` | 否 | `Partial<MessageStrings> \| undefined` |
 
-<!-- source-sha256: 2aef88a070db933113541016095f4d83fb25b8b0581919bf6f7b364fb4ce44a3; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
+<!-- source-sha256: f2e51a490d5b58368aaf6afcb95e1aae223883061b7fc240e626858d30ba87be; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
 
 ## MessageList
 
@@ -1615,7 +1647,7 @@ export function ReasoningBlock({ text, status, className, contentMaxHeight, stri
 | `contentMaxHeight` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ReasoningBlockStrings> \| undefined` |
 
-<!-- source-sha256: a972ab3f361cce1c4d220ffccc27c2584484d63cf7a54efe97252b18a45b7dba; doc-sha256: a714309f1cecee87a5df402f8880edd0100d4b6add06d8fd44f3b615f362915c -->
+<!-- source-sha256: 23f2c975d3971f61b61a91d43e16ee44f8c72e92465b89f7e41d1a6732630aca; doc-sha256: a714309f1cecee87a5df402f8880edd0100d4b6add06d8fd44f3b615f362915c -->
 
 ## ToolCallCard
 
@@ -2566,37 +2598,6 @@ export function ToolApprovalGroup({ approvals, onDecision, onRefresh, onStop, st
 | `strings` | 否 | `Partial<ToolApprovalGroupStrings> \| undefined` |
 
 <!-- source-sha256: bae0c5e03c214df3078c3e2ea780b0dc3a8cd49dd929657468ac287b6f8dd88c; doc-sha256: e68548a18efeb7b43c6b5cd2d9142aa7f3dcd69066f30ed9bcf5d52137f166d1 -->
-
-## DeployPromoCard
-
-在新建任务页底部展示部署推广条，提供下载部署与 GitHub 入口。
-
-从 `@openagentpack/kit-chat-ui` 导入 `DeployPromoCard`。
-公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/deploy-promo/index.tsx`。
-说明来自 `apps/storybook/content/docs/components/feedback/deploy-promo-card.mdx`。
-[可编译示例](../examples/deploy-promo.tsx)
-
-- 文案、插画地址与跳转由调用方提供，关闭态写入 dismissedKey 指定的 localStorage 键。
-
-```ts
-export function DeployPromoCard({ mascotSrc, title, description, actionLabel, onAction, onGithub, dismissedKey, ariaLabel, githubAriaLabel, closeAriaLabel, className, }: DeployPromoCardProps): JSX.Element | null;
-```
-
-| 字段 | 必填 | 类型 |
-| --- | --- | --- |
-| `mascotSrc` | 是 | `string` |
-| `title` | 是 | `string` |
-| `description` | 是 | `string` |
-| `actionLabel` | 是 | `string` |
-| `onAction` | 是 | `() => void` |
-| `onGithub` | 否 | `(() => void) \| undefined` |
-| `dismissedKey` | 否 | `string \| undefined` |
-| `ariaLabel` | 否 | `string \| undefined` |
-| `githubAriaLabel` | 否 | `string \| undefined` |
-| `closeAriaLabel` | 否 | `string \| undefined` |
-| `className` | 否 | `string \| undefined` |
-
-<!-- source-sha256: 706246ec4fab6430aaf1c0ab6bb85e014d53e30e576b874dc9e0bb47a12faa20; doc-sha256: 07b39cf6d941b8915f5b2783fef0c65c54e53f686fe5ce6b6b14214c4672c822 -->
 
 ## PlazaCard
 

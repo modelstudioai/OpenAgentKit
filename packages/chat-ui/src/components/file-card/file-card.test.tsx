@@ -102,12 +102,31 @@ describe("文件卡片", () => {
 		expect(downloadOnly).not.toContain('aria-label="打开');
 	});
 
+	// 体积随消息分片进入 ArtifactCard；0 字节仍展示，非法/缺失值不污染类型 meta。
+	it("消息产物卡展示文件体积，并与类型组合为 meta", () => {
+		const message: ChatMessage = {
+			id: "artifact-size",
+			role: "assistant",
+			status: "done",
+			parts: [
+				{
+					type: "artifact",
+					artifact: { file_id: "report", filename: "报告.pdf", content_type: "application/pdf", size: 1536 },
+				},
+			],
+		};
+		const html = renderToStaticMarkup(<Message message={message} />);
+		expect(html).toContain("PDF · 1.5 KB");
+		expect(renderToStaticMarkup(<ArtifactCard filename="空文件.txt" contentType="text/plain" size={0} />)).toContain(
+			"文本 · 0 B",
+		);
+		expect(renderToStaticMarkup(<ArtifactCard filename="报告.pdf" contentType="application/pdf" />)).toContain("PDF");
+	});
+
 	// 预览入口按类型门控：不可预览的产物不能只留下点下去变下载的「眼睛」。
 	it("不可预览类型隐藏预览入口，PDF/图片/HTML 保留", () => {
 		const render = (filename: string) =>
-			renderToStaticMarkup(
-				<ArtifactCard filename={filename} onOpen={() => undefined} onDownload={() => undefined} />,
-			);
+			renderToStaticMarkup(<ArtifactCard filename={filename} onOpen={() => undefined} onDownload={() => undefined} />);
 
 		const pptx = render("简单示例.pptx");
 		expect(pptx).toContain('aria-label="下载 简单示例.pptx"');

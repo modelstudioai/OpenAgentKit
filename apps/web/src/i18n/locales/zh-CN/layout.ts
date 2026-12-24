@@ -9,6 +9,7 @@ export default {
 	navAria: "页面导航",
 	plaza: "广场",
 	newChat: "新任务",
+	searchEmpty: "暂无数据",
 	search: "搜索",
 	settings: "设置",
 	language: "语言",

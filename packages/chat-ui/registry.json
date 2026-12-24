@@ -75,12 +75,12 @@
     "execution-group": {
       "file": "src/components/process/execution-group/index.tsx",
       "deps": ["kit-i18n", "icons", "reasoning-block", "tool-call-card"],
-      "extraFiles": ["src/components/process/execution-group/strings.ts"]
+      "extraFiles": ["src/components/process/execution-group/strings.ts", "src/components/process/duration.ts"]
     },
     "sub-agent-card": {
       "file": "src/components/process/sub-agent-card/index.tsx",
       "deps": ["kit-i18n", "reasoning-block", "tool-call-card", "file-card"],
-      "extraFiles": ["src/components/process/sub-agent-card/strings.ts"]
+      "extraFiles": ["src/components/process/sub-agent-card/strings.ts", "src/components/process/duration.ts"]
     },
     "sub-agent-panel": {
       "file": "src/components/process/sub-agent-panel/index.tsx",
@@ -168,7 +168,7 @@
     "chrome": { "file": "src/components/chrome/index.ts", "deps": ["agent-header", "confirm-dialog", "status-indicator", "thread-panel", "states"], "npmDependencies": ["@radix-ui/react-alert-dialog"] },
     "artifact-card": {
       "file": "src/components/artifact-card/index.tsx",
-      "deps": ["file-card", "file-icons", "icons"],
+      "deps": ["file-card", "file-icons", "icons", "tooltip"],
       "extraFiles": ["src/components/artifact-card/strings.ts"]
     },
     "message-list": {

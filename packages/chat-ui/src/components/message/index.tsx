@@ -309,6 +309,7 @@ function RenderPart({
 			<ArtifactCard
 				filename={part.artifact.filename ?? part.artifact.file_id}
 				contentType={part.artifact.content_type}
+				size={part.artifact.size}
 				onOpen={onArtifactOpen ? () => onArtifactOpen(part.artifact.file_id, part.artifact.content_type) : undefined}
 				onDownload={onArtifactDownload ? () => onArtifactDownload(part.artifact.file_id) : undefined}
 			/>

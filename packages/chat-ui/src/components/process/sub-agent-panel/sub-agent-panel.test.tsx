@@ -62,7 +62,7 @@ describe("右栏子 Agent 分区", () => {
 		expect(html).toContain("2 次");
 		expect(html).toContain("1 次");
 		expect(html.indexOf("补充价格对比")).toBeLessThan(html.indexOf("调研基准变化"));
-		expect(html).toContain("48s");
+		expect(html).toContain("48.0s");
 	});
 
 	it("运行中、失败与缺任务行有对应标记", () => {

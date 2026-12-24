@@ -1,1507 +1,1507 @@
 [
-  {
-    "name": "LoginFields",
-    "export": "LoginFields",
-    "description": "展示受控用户名、密码、显隐按钮和提交操作。",
-    "doc": "packages/chat-ui/src/components/login/README.md",
-    "example": "examples/general.tsx"
-  },
-  {
-    "name": "LoginLayout",
-    "export": "LoginLayout",
-    "description": "组合登录页的品牌区、语言切换和表单。",
-    "doc": "packages/chat-ui/src/components/login/README.md",
-    "example": "examples/general.tsx"
-  },
-  {
-    "name": "Actions",
-    "export": "Actions",
-    "description": "组合回复操作、嵌套菜单、复制和受控反馈。",
-    "doc": "apps/storybook/content/docs/components/feedback/actions.mdx",
-    "example": "examples/content.tsx",
-    "notes": [
-      "默认 items=[]、variant=\"borderless\"。",
-      "先执行单项回调，再执行组的 onClick。"
-    ]
-  },
-  {
-    "name": "ActionsCopy",
-    "export": "ActionsCopy",
-    "description": "异步复制操作的独立导出。",
-    "doc": "apps/storybook/content/docs/components/feedback/actions.mdx",
-    "example": "examples/content.tsx",
-    "notes": [
-      "与 Actions.Copy 是同一组件。",
-      "省略 onCopy 时使用浏览器剪贴板，复制失败会显示失败状态。",
-      "文本为空或正在复制时禁用按钮。"
-    ]
-  },
-  {
-    "name": "ActionsFeedback",
-    "export": "ActionsFeedback",
-    "description": "受控的点赞和点踩操作的独立导出。",
-    "doc": "apps/storybook/content/docs/components/feedback/actions.mdx",
-    "example": "examples/content.tsx",
-    "notes": [
-      "与 Actions.Feedback 是同一组件。",
-      "必需的 value 为 default、like 或 dislike。再次选择当前项恢复 default。",
-      "反馈由调用方持久化。"
-    ]
-  },
-  {
-    "name": "Actions.Copy",
-    "export": "Actions",
-    "member": "Copy",
-    "description": "使用调用方提供的回调或浏览器剪贴板复制文本。",
-    "doc": "apps/storybook/content/docs/components/feedback/actions.mdx",
-    "example": "examples/content.tsx",
-    "notes": [
-      "默认 disabled=false、variant=\"borderless\"。",
-      "onCopy 失败时须返回拒绝的 Promise。"
-    ]
-  },
-  {
-    "name": "Actions.Feedback",
-    "export": "Actions",
-    "member": "Feedback",
-    "description": "渲染互斥的受控正向和负向反馈。",
-    "doc": "apps/storybook/content/docs/components/feedback/actions.mdx",
-    "example": "examples/content.tsx",
-    "notes": [
-      "默认 disabled=false、variant=\"borderless\"。",
-      "后端写入由调用方负责。"
-    ]
-  },
-  {
-    "name": "ActionsRegenerate",
-    "export": "ActionsRegenerate",
-    "description": "重新生成操作的独立导出。",
-    "doc": "apps/storybook/content/docs/components/feedback/actions.mdx",
-    "example": "examples/content.tsx",
-    "notes": [
-      "与 Actions.Regenerate 是同一组件。",
-      "32×32 圆形图标按钮，并发控制与确认由调用方回调负责。"
-    ]
-  },
-  {
-    "name": "Actions.Regenerate",
-    "export": "Actions",
-    "member": "Regenerate",
-    "description": "渲染重新生成的圆形图标按钮。",
-    "doc": "apps/storybook/content/docs/components/feedback/actions.mdx",
-    "example": "examples/content.tsx",
-    "notes": [
-      "默认 disabled=false、variant=\"borderless\"。",
-      "aria 文案来自词典键 regenerate。"
-    ]
-  },
-  {
-    "name": "AttachmentFileCard",
-    "export": "AttachmentFileCard",
-    "description": "单个附件状态和移除卡片的独立导出。",
-    "doc": "apps/storybook/content/docs/components/express/attachments.mdx",
-    "example": "examples/content.tsx",
-    "notes": [
-      "与 Attachments.FileCard 是同一组件。",
-      "上传中或禁用时隐藏移除，缺少 percent 时显示不确定进度。"
-    ]
-  },
-  {
-    "name": "Attachments",
-    "export": "Attachments",
-    "description": "选择、拖放及展示输入文件，上传状态由调用方管理。",
-    "doc": "apps/storybook/content/docs/components/express/attachments.mdx",
-    "example": "examples/attachment-sender.tsx",
-    "notes": [
-      "默认 items=[]、multiple=true、disabled=false、overflow=\"wrap\"。",
-      "onPick 替换原生选择器，拖放仍需提供 onSelectFiles。",
-      "maxCount 限制原生选择及拖放，粘贴文件时应用同样限制。",
-      "上传后还需显式将文件挂载到会话。"
-    ]
-  },
-  {
-    "name": "Attachments.FileCard",
-    "export": "Attachments",
-    "member": "FileCard",
-    "description": "展示单个 AttachmentItem，文件选择使用外部组件。",
-    "doc": "apps/storybook/content/docs/components/express/attachments.mdx",
-    "example": "examples/content.tsx",
-    "notes": [
-      "disabled 默认 false。",
-      "onRemove 通知调用方更新本地列表，删除远端文件是独立操作。"
-    ]
-  },
-  {
-    "name": "Layout",
-    "export": "Layout",
-    "description": "组合会话导航、页头、限高聊天区和响应式 Agent 资源面板。",
-    "doc": "apps/storybook/content/docs/components/layout/index.mdx",
-    "example": "examples/layout.tsx",
-    "notes": [
-      "sidebar 接受内容或获得 closeSidebar、closeButton 的渲染回调。侧栏尺寸、边框和移动端显示由调用方配置。",
-      "header 可接收移动端菜单开关。省略 header 时，mobileTitle 为移动端备用页头提供标题。",
-      "aside 在桌面端展示右侧停靠面板，在移动端展示全屏弹窗。将 asideOpen 和 onAsideOpenChange 接到页头的资源开关。",
-      "sidebarLabel 使用内置导航标签，fitViewport 默认 true。宿主自行管理视口尺寸时可关闭 fitViewport。",
-      "路由、身份、会话及待确认状态由调用方持有，通过 dialogs 插槽传入受控弹窗。",
-      "显式启用 workspace 主题，并提供高度有界的父容器。"
-    ]
-  },
-  {
-    "name": "AsidePanel",
-    "export": "AsidePanel",
-    "description": "渲染资源面板的固定标题栏和可滚动内容区。",
-    "doc": "packages/chat-ui/src/components/aside-panel/README.md",
-    "example": "examples/aside-panels.tsx",
-    "notes": [
-      "传入 title 和分区内容。通过 Layout 的 aside 插槽在移动端接入 closeButton。"
-    ]
-  },
-  {
-    "name": "AsidePanelSection",
-    "export": "AsidePanelSection",
-    "description": "组合资源分区标题、数量和内容行，支持折叠。",
-    "doc": "packages/chat-ui/src/components/aside-panel/README.md",
-    "example": "examples/aside-panels.tsx",
-    "notes": [
-      "collapsible 开启折叠，defaultOpen 默认 true。divider 控制标题上方的分隔线。"
-    ]
-  },
-  {
-    "name": "AsidePanelDivider",
-    "export": "AsidePanelDivider",
-    "description": "在资源区内容之间渲染装饰性的虚线分隔线。",
-    "doc": "packages/chat-ui/src/components/aside-panel/README.md",
-    "example": "examples/aside-panels.tsx"
-  },
-  {
-    "name": "AsidePanelRow",
-    "export": "AsidePanelRow",
-    "description": "渲染静态资源行，可用 interactive 增加悬停底色。",
-    "doc": "packages/chat-ui/src/components/aside-panel/README.md",
-    "example": "examples/aside-panels.tsx"
-  },
-  {
-    "name": "AsidePanelRowButton",
-    "export": "AsidePanelRowButton",
-    "description": "渲染可通过鼠标或键盘触发的整行资源按钮。",
-    "doc": "packages/chat-ui/src/components/aside-panel/README.md",
-    "example": "examples/aside-panels.tsx",
-    "notes": [
-      "type 默认 button。打开资源等动作通过按钮回调交给调用方。"
-    ]
-  },
-  {
-    "name": "DesktopAside",
-    "export": "DesktopAside",
-    "description": "为桌面资源面板提供停靠列和卡片容器。",
-    "doc": "packages/chat-ui/src/components/layout/README.md",
-    "example": "examples/aside-panels.tsx",
-    "notes": [
-      "open 控制列宽。收起后内容保持挂载并隔离键盘焦点。"
-    ]
-  },
-  {
-    "name": "AsideToggle",
-    "export": "AsideToggle",
-    "description": "渲染桌面资源面板的开合按钮。",
-    "doc": "packages/chat-ui/src/components/layout/README.md",
-    "example": "examples/aside-panels.tsx",
-    "notes": [
-      "由调用方管理 open，并提供 onToggle、openLabel 和 closeLabel。"
-    ]
-  },
-  {
-    "name": "SidebarCollapseHandle",
-    "export": "SidebarCollapseHandle",
-    "description": "渲染侧栏右缘用于折叠和展开的把手。",
-    "doc": "packages/chat-ui/src/components/sidebar-collapse-handle/README.md",
-    "example": "examples/aside-panels.tsx",
-    "notes": [
-      "在与侧栏等宽的相对定位容器内挂载。collapsed 和侧栏宽度由调用方控制，hideOnMobile 默认 true。"
-    ]
-  },
-  {
-    "name": "Chat",
-    "export": "Chat",
-    "description": "组合消息列表、内联子 Agent 卡片、默认 Sender 和主 Agent 审批。",
-    "doc": "apps/storybook/content/docs/components/chat/index.mdx",
-    "example": "examples/chat-runtime.tsx",
-    "notes": [
-      "默认 variant=default、turnRunning=false、canSend=true。员工端布局需显式使用 workspace。",
-      "传入 useChat().multiAgent，以查找子 Agent、浏览只读历史、分页和重试，并保留主会话草稿。",
-      "子卡片在主消息流中原位展开。",
-      "传入 skills 启用行内技能标签，将 onSend(text, skills) 适配为 chat.send(text, { skills })。",
-      "主回合是否结束以主会话为准，审批也只属于主 Agent。无待审批项时传 null。",
-      "默认输入仅在发送成功且草稿仍未改变时清理。",
-      "自定义 sender 插槽自行接入发送、停止、生成中和提交禁用状态。",
-      "更改 scrollKey 重置列表跟随状态，输入框保持挂载。",
-      "composerDisabled 禁用默认输入框但仍允许停止，canSend 只限制提交。"
-    ]
-  },
-  {
-    "name": "AgentHeader",
-    "export": "AgentHeader",
-    "description": "显示所选 Agent 和由应用控制的操作区。",
-    "doc": "apps/storybook/content/docs/components/general/agent-header.mdx",
-    "example": "examples/general.tsx",
-    "notes": [
-      "actions 替换默认的新建会话按钮，actions=null 隐藏操作区。",
-      "创建会话由调用方负责。",
-      "非空 agents 列表和 onPickAgent 启用受控标题选择器。",
-      "图标支持图片 URL、相对路径和 Emoji 等文本。"
-    ]
-  },
-  {
-    "name": "isIconImageSource",
-    "export": "isIconImageSource",
-    "kind": "helper",
-    "description": "自定义 Agent 图标布局可复用统一的图标判断规则。",
-    "doc": "apps/storybook/content/docs/components/general/agent-header.mdx",
-    "example": "examples/agent-icon.tsx",
-    "notes": [
-      "仅当值以 http:、https:、data:、/ 或 ./ 开头时返回 true。",
-      "值缺失或为 Emoji 等文本时返回 false，由调用方展示文本或备用内容。",
-      "这是纯判断函数，仅检查字符串前缀，图片是否可用由调用方处理。"
-    ]
-  },
-  {
-    "name": "KitLocaleProvider",
-    "export": "KitLocaleProvider",
-    "description": "为整棵 chat-ui 子树设定界面语言，未包裹时回落 zh-CN。",
-    "doc": "apps/storybook/content/docs/components/general/i18n.mdx",
-    "example": "examples/locale-provider.tsx",
-    "notes": [
-      "locale 仅支持内置词典的 zh-CN 与 en；第三种语言通过组件 strings 覆盖传入自研词典。",
-      "只影响组件内置文案，不翻译会话内容或调用方数据。"
-    ]
-  },
-  {
-    "name": "useKitLocale",
-    "export": "useKitLocale",
-    "kind": "helper",
-    "description": "读取当前 chat-ui 子树的语言。",
-    "doc": "apps/storybook/content/docs/components/general/i18n.mdx",
-    "example": "examples/custom-strings.tsx",
-    "notes": [
-      "返回最近 KitLocaleProvider 的值；缺省 zh-CN。"
-    ]
-  },
-  {
-    "name": "resolveStrings",
-    "export": "resolveStrings",
-    "kind": "helper",
-    "description": "纯合并：按 locale 取词典并叠加调用方 strings 覆盖。",
-    "doc": "apps/storybook/content/docs/components/general/i18n.mdx",
-    "example": "examples/custom-strings.tsx",
-    "notes": [
-      "无 DOM 依赖，可直接单测；组件内部取词优先用 useKitStrings。"
-    ]
-  },
-  {
-    "name": "useKitStrings",
-    "export": "useKitStrings",
-    "kind": "helper",
-    "description": "组件内取当前语言的基础词典。",
-    "doc": "apps/storybook/content/docs/components/general/i18n.mdx",
-    "example": "examples/custom-strings.tsx",
-    "notes": [
-      "词典须以 zh-CN 为唯一事实来源，en 键对齐由 pnpm check:i18n 守护。"
-    ]
-  },
-  {
-    "name": "formatKitStrings",
-    "export": "formatKitStrings",
-    "kind": "helper",
-    "description": "把词典字符串里的 {{name}} 占位替换为实际值。",
-    "doc": "apps/storybook/content/docs/components/general/i18n.mdx",
-    "example": "examples/custom-strings.tsx",
-    "notes": [
-      "词典叶子保持纯字符串，简单插值在渲染时完成；复杂复数形态留给调用方词条。"
-    ]
-  },
-  {
-    "name": "KitPortalProvider",
-    "export": "KitPortalProvider",
-    "description": "把组件弹层挂到指定容器，让无 preflight 的宿主 reset 覆盖弹层落点。",
-    "doc": "apps/storybook/content/docs/components/general/portal-provider.mdx",
-    "example": "examples/portal-provider.tsx",
-    "notes": [
-      "包在作用域根外层，Menu、Tooltip、SessionSearchDialog 等弹层挂到该容器；未包裹时回落 body。",
-      "container 传 null（容器未就绪）时弹层回落 body，不静默丢失。",
-      "Provider 只改变弹层落点；reset 的内容与作用域仍由宿主自备，组件库不携带 preflight。"
-    ]
-  },
-  {
-    "name": "useKitPortalContainer",
-    "export": "useKitPortalContainer",
-    "kind": "helper",
-    "description": "读取最近 KitPortalProvider 的容器，供自建弹层对齐同一落点。",
-    "doc": "apps/storybook/content/docs/components/general/portal-provider.mdx",
-    "example": "examples/portal-container.tsx",
-    "notes": [
-      "未包裹时返回 null，等价于挂 body 的默认行为。"
-    ]
-  },
-  {
-    "name": "ConfirmDialog",
-    "export": "ConfirmDialog",
-    "description": "展示显式确认和取消选项。",
-    "doc": "packages/chat-ui/src/components/confirm-dialog/README.md",
-    "example": "examples/general.tsx",
-    "notes": [
-      "danger 默认 true，由调用方按条件挂载。",
-      "Radix AlertDialog 管理焦点限制和恢复。busy 禁用确认、取消以及 Escape。",
-      "调用方负责计划、本次确认令牌、请求状态及成功后的关闭。"
-    ]
-  },
-  {
-    "name": "PromptDialog",
-    "export": "PromptDialog",
-    "description": "展示单输入确认弹窗，用于重命名等改值操作。",
-    "doc": "packages/chat-ui/src/components/prompt-dialog/README.md",
-    "example": "examples/general.tsx",
-    "notes": [
-      "挂载即聚焦并全选预填值；空值或同值视为未变更，确认不可用。",
-      "Radix Dialog 管理焦点限制和恢复。busy 禁用确认、取消以及 Escape。",
-      "破坏性确认走 ConfirmDialog，本组件只承载文本输入。"
-    ]
-  },
-  {
-    "name": "MessageViewport",
-    "export": "MessageViewport",
-    "description": "渲染 message.success 和 message.error 产生的轻提示。",
-    "doc": "packages/chat-ui/src/components/message-tip/README.md",
-    "example": "examples/general.tsx",
-    "notes": [
-      "应用可显式挂载一次视口，也可由首次调用 message.success 或 message.error 自动挂载。",
-      "轻提示的 duration 默认 3000 毫秒，传 0 会保持显示，直到手动关闭。"
-    ]
-  },
-  {
-    "name": "NotificationViewport",
-    "export": "NotificationViewport",
-    "description": "在右上角堆叠展示受控的错误通知卡。",
-    "doc": "packages/chat-ui/src/components/notification/README.md",
-    "example": "examples/general.tsx",
-    "notes": [
-      "传入 notifications 和 onDismiss，通知文案及展示时机由调用方决定。",
-      "Portal 落点跟随 KitPortalProvider，缺省挂到 body。"
-    ]
-  },
-  {
-    "name": "useNotifications",
-    "export": "useNotifications",
-    "kind": "helper",
-    "description": "管理通知追加、自动到期和手动移除，为 NotificationViewport 提供状态。",
-    "doc": "packages/chat-ui/src/components/notification/README.md",
-    "example": "examples/general.tsx",
-    "notes": [
-      "push 返回通知 id，duration 默认 5000 毫秒，传 0 会保持显示。",
-      "每个 Hook 实例独立持有通知状态，dismiss 按 id 移除通知。"
-    ]
-  },
-  {
-    "name": "EmptyState",
-    "export": "EmptyState",
-    "description": "显示带标题和可选提示的空态。",
-    "doc": "packages/chat-ui/src/components/empty-state/README.md",
-    "example": "examples/general.tsx"
-  },
-  {
-    "name": "ErrorState",
-    "export": "ErrorState",
-    "description": "展示可访问的错误消息及可选重试操作。",
-    "doc": "packages/chat-ui/src/components/error-state/README.md",
-    "example": "examples/general.tsx",
-    "notes": [
-      "hideHeading 可隐藏默认标题，保留图标和正文。",
-      "提供 onRetry 时才显示重试按钮，由调用方定义重试行为。"
-    ]
-  },
-  {
-    "name": "SessionSidebar",
-    "export": "SessionSidebar",
-    "description": "展示会话目录，包含 Agent 分组按需分页、最近会话、搜索及调用方提供的选择与行操作。",
-    "doc": "apps/storybook/content/docs/components/general/session-sidebar.mdx",
-    "example": "examples/general.tsx",
-    "notes": [
-      "侧栏外框、品牌页头、新建会话、导航及账号区域由调用方组合。",
-      "分组与最近会话各有分页状态。展开分组触发 onLoad，onRetry 和 onLoadMore 分别处理重试与加载更多。",
-      "onSelect 返回被点击的会话摘要及区域，导航可直接读取 agent_slug。activeSection 指定高亮区域，activeGroupId 自动展开当前会话分组，其他分组保留原状。",
-      "行内重命名通过 editing {id, section} 按区域控制。menu 渲染回调接收 (session, section)，编辑只作用于对应区域。",
-      "传入 sessions 前清理过期索引状态，组件按收到的数据渲染。",
-      "归档和删除回调须经过应用确认。"
-    ]
-  },
-  {
-    "name": "SessionSearchDialog",
-    "export": "SessionSearchDialog",
-    "description": "展示全量会话检索弹窗：遮罩弹卡、检索框、键盘选择与结果行，检索节奏由调用方注入。",
-    "doc": "apps/storybook/content/docs/components/general/session-search.mdx",
-    "example": "examples/general.tsx",
-    "notes": [
-      "侧栏搜索框传 onOpenSearch 后变触发按钮，点击打开本弹窗；行内检索视图仍保留。",
-      "query 与 items 由调用方接防抖后的后端检索，组件不 fetch；确认选择后组件自行请求关闭，再回传选中项。",
-      "键盘走 combobox/listbox 约定：↑↓ 移动、Enter 打开，焦点常驻输入框经 aria-activedescendant 标注，悬停即选中。",
-      "关闭后由调用方清空查询词，下次打开回到初始状态。"
-    ]
-  },
-  {
-    "name": "StatusIndicator",
-    "export": "StatusIndicator",
-    "description": "分别显示传输连接与执行阶段。",
-    "doc": "packages/chat-ui/src/components/status-indicator/README.md",
-    "example": "examples/general.tsx",
-    "notes": [
-      "兼容用的必填 Props 为 connected 和 turnRunning。",
-      "新接入同时传入 phase、connection，并将 streamError 传给 error。"
-    ]
-  },
-  {
-    "name": "SubAgentPanel",
-    "export": "SubAgentPanel",
-    "description": "在资源侧栏中按显示名对会话子 Agent 去重。展开对应名称后展示派发记录，点击任务行在弹窗中打开事件时间线。",
-    "doc": "apps/storybook/content/docs/components/general/sub-agent-panel.mdx",
-    "example": "examples/general.tsx",
-    "notes": [
-      "传入 useChat 的 multiAgent 快照。存在子 Agent 线程时才渲染。",
-      "弹窗加载子线程自己的事件历史，独立于主消息流的分页。"
-    ]
-  },
-  {
-    "name": "ThreadPanel",
-    "export": "ThreadPanel",
-    "description": "展示投影后的子线程消息，共用复制和下载回调。",
-    "doc": "packages/chat-ui/src/components/thread-panel/README.md",
-    "example": "examples/general.tsx",
-    "notes": [
-      "threads 为空时不渲染。",
-      "该组件兼容已有消息投影，新会话页可将 multiAgent 传给 Chat。",
-      "线程发现、历史加载和分页由调用方承担。主回合是否结束以主会话为准。"
-    ]
-  },
-  {
-    "name": "CodeHighlighter",
-    "export": "CodeHighlighter",
-    "description": "展示高亮代码，可选行号与复制。",
-    "doc": "apps/storybook/content/docs/components/feedback/code-highlighter.mdx",
-    "example": "examples/content.tsx",
-    "notes": [
-      "默认 copyable=true、showLineNumbers=false，语言缺失时按文本展示。",
-      "语言不受支持或输入超过 50,000 字符时展示完整纯文本。",
-      "header=false 隐藏头部和其中的复制操作。"
-    ]
-  },
-  {
-    "name": "FileCard",
-    "export": "FileCard",
-    "description": "展示文件标识、缩略图和元数据，打开与下载通过注入的操作处理。",
-    "doc": "apps/storybook/content/docs/components/feedback/file-card.mdx",
-    "example": "examples/content.tsx",
-    "notes": [
-      "默认 loading=false、disabled=false。",
-      "有 onClick 时以它为主操作，否则使用 onDownload。",
-      "调用方提供 src 并执行下载。"
-    ]
-  },
-  {
-    "name": "Markdown",
-    "export": "Markdown",
-    "description": "渲染经净化的 GFM 文本、代码块和完整 Mermaid 围栏。",
-    "doc": "apps/storybook/content/docs/components/feedback/markdown.mdx",
-    "example": "examples/content.tsx",
-    "notes": [
-      "children 须为字符串。",
-      "自定义渲染不可信的消息正文时，保留 rehype-sanitize。",
-      "流式期间未闭合的 Mermaid 围栏按源码展示。"
-    ]
-  },
-  {
-    "name": "Mermaid",
-    "export": "Mermaid",
-    "description": "展示 Mermaid 图表或源码，支持流式过程中的安全回退。",
-    "doc": "apps/storybook/content/docs/components/feedback/mermaid.mdx",
-    "example": "examples/content.tsx",
-    "notes": [
-      "默认 defaultRenderType=\"image\"、copyable=true、streaming=false。",
-      "流式生成、无效语法或加载外部资源的语法均回退为源码。",
-      "在 Mermaid 严格安全模式下将 SVG 作为图片渲染。"
-    ]
-  },
-  {
-    "name": "ArtifactCard",
-    "export": "ArtifactCard",
-    "description": "将输出产物元数据适配到 FileCard，并注入预览与下载操作。",
-    "doc": "apps/storybook/content/docs/components/feedback/artifact-card.mdx",
-    "example": "examples/content.tsx",
-    "notes": [
-      "用于输出产物，输入文件使用附件组件。",
-      "调用方提供 filename，以及可选的 contentType、onOpen 和 onDownload。"
-    ]
-  },
-  {
-    "name": "Message",
-    "export": "Message",
-    "description": "展示一条已投影的 ChatMessage，保持富文本分片顺序和执行状态。",
-    "doc": "apps/storybook/content/docs/components/general/message.mdx",
-    "example": "examples/content.tsx",
-    "notes": [
-      "直接消费由核心层提供的 ChatMessage。Provider SSE 在上层解析。",
-      "仅组合相邻的文本或推理分片，保留工具及产物的顺序。",
-      "包含文本的已完成助手消息支持复制。"
-    ]
-  },
-  {
-    "name": "MessageList",
-    "export": "MessageList",
-    "description": "展示可滚动的消息列表、空态和滚动跟随。",
-    "doc": "apps/storybook/content/docs/components/general/message-list.mdx",
-    "example": "examples/content.tsx",
-    "notes": [
-      "autoScroll 默认 true，父容器需设置有界高度。",
-      "浏览较早消息时暂停跟随，回到底部时恢复。",
-      "切换 scrollKey 或清空消息会重置跟随状态，autoScroll=false 时始终禁止自动滚动。"
-    ]
-  },
-  {
-    "name": "MessageHeader",
-    "export": "MessageHeader",
-    "description": "展示助手消息头部的头像、名称和时间。",
-    "doc": "apps/storybook/content/docs/components/general/message.mdx",
-    "example": "examples/content.tsx",
-    "notes": [
-      "纯展示组件；跳转等业务行为由调用方通过 name 或 avatar 节点自带。",
-      "Message.renderMessageHeader 提供时助手消息正文前渲染，省略时操作行回落显示时间。"
-    ]
-  },
-  {
-    "name": "MessageAnchorRail",
-    "export": "MessageAnchorRail",
-    "description": "显示会话右侧锚点轨道。每轮用户消息有一个等距锚点，悬停显示回合标题和回复摘要，并高亮当前回合。",
-    "doc": "apps/storybook/content/docs/components/general/message-list.mdx",
-    "example": "examples/general.tsx",
-    "notes": [
-      "至少两个回合时才渲染，小于 md 断点时隐藏。",
-      "MessageList.anchorRail 派生回合，随滚动更新当前锚点。跳转只滚动自身容器。"
-    ]
-  },
-  {
-    "name": "MessageListSkeleton",
-    "export": "MessageListSkeleton",
-    "description": "展示会话加载骨架屏。占位块对应消息布局，用户气泡在右、助手卡片在左，带扫过的微光。",
-    "doc": "apps/storybook/content/docs/components/general/message-list.mdx",
-    "example": "examples/general.tsx",
-    "notes": [
-      "通过 role=status 和 aria-label 让辅助技术读取加载状态，界面只显示占位块。",
-      "颜色及扫光时序来自 theme.css 的 --kit-skeleton-* token 和 --kit-animate-skeleton。减少动效偏好下显示静态块。"
-    ]
-  },
-  {
-    "name": "ReasoningBlock",
-    "export": "ReasoningBlock",
-    "description": "显示可折叠的推理文本和生命周期状态。",
-    "doc": "apps/storybook/content/docs/components/feedback/reasoning-block.mdx",
-    "example": "examples/reasoning.tsx",
-    "notes": [
-      "初始折叠，流式期间也如此。内容或状态更新时保留用户的手动展开选择。",
-      "使用推理分片自己的状态。缺少状态时无法判定完成。",
-      "contentMaxHeight 可覆盖展开内容区默认的 max-h-80。"
-    ]
-  },
-  {
-    "name": "ToolCallCard",
-    "export": "ToolCallCard",
-    "description": "展示已投影的工具调用、结构化参数、输出和状态。",
-    "doc": "apps/storybook/content/docs/components/feedback/tool-call-card.mdx",
-    "example": "examples/content.tsx",
-    "notes": [
-      "part 必须是 MessagePart 的 tool 分支。",
-      "工具执行与审批由相应的业务操作负责。"
-    ]
-  },
-  {
-    "name": "Prompts",
-    "export": "Prompts",
-    "description": "提供开场问题或分组快捷入口，发送由调用方触发。",
-    "doc": "apps/storybook/content/docs/components/wake/prompts.mdx",
-    "example": "examples/prompts-suggestion.tsx",
-    "notes": [
-      "默认 items=[]、vertical=false、wrap=false、fadeIn=false、fadeInLeft=false。",
-      "items 为空时不渲染，分组父卡片不可选。",
-      "由调用方决定填入草稿还是发送。"
-    ]
-  },
-  {
-    "name": "Sender",
-    "export": "Sender",
-    "description": "编辑、提交或停止消息，并接入调用方管理的附件与建议。",
-    "doc": "apps/storybook/content/docs/components/chat/sender.mdx",
-    "example": "examples/attachment-sender.tsx",
-    "notes": [
-      "默认 defaultValue=\"\"、submitType=\"enter\"、loading=false、submitDisabled=false、disabled=false、readOnly=false。",
-      "autoSize 默认在一到六行间自适应。",
-      "variant=workspace 把编辑区放在工具栏上方，前缀在左，发送或停止在右。默认 variant 使用行内布局。",
-      "onSubmit 后由调用方清理文本，submitDisabled 禁止提交但保留编辑。",
-      "skills 将已知 /name 标记显示为原子标签，斜杠选择器通过 Suggestion 组合。",
-      "文件上传和会话挂载由调用方负责。",
-      "strings 覆盖内置文案；界面语言由 KitLocaleProvider 提供，未提供时回落 zh-CN，词典键对齐由 check:i18n 守护。"
-    ]
-  },
-  {
-    "name": "SenderHeader",
-    "export": "SenderHeader",
-    "description": "可选 Sender 顶部面板的独立导出。",
-    "doc": "apps/storybook/content/docs/components/chat/sender.mdx",
-    "example": "examples/content.tsx",
-    "notes": [
-      "与 Sender.Header 是同一组件，默认 open=false、closable=true。"
-    ]
-  },
-  {
-    "name": "Sender.Header",
-    "export": "Sender",
-    "member": "Header",
-    "description": "在文本输入框上方显示受控的可展开面板。",
-    "doc": "apps/storybook/content/docs/components/chat/sender.mdx",
-    "example": "examples/attachment-sender.tsx",
-    "notes": [
-      "默认 open=false、closable=true。",
-      "关闭面板后保留附件和输入。"
-    ]
-  },
-  {
-    "name": "SenderScaleContext",
-    "export": "SenderScaleContext",
-    "description": "workspace 输入 dock 的缩放态请求上下文：Chat 依滚动离底距离写入，Sender 在未聚焦且草稿为空时收缩成紧凑胶囊。",
-    "doc": "apps/storybook/content/docs/components/chat/sender.mdx",
-    "example": "examples/workspace-scale.tsx",
-    "notes": [
-      "无 Provider 时为 false；Sender 也可用 scaleOnBlur prop 显式传入覆盖上下文。",
-      "宿主自定义 dock 布局时提供该上下文，配合 useSenderScaleRequest 读取后做附加门控。"
-    ]
-  },
-  {
-    "name": "SenderScaledChangeContext",
-    "export": "SenderScaledChangeContext",
-    "description": "缩放态生效结果回传上下文：Sender 把聚焦与草稿闸门后的最终收缩状态上报，外层布局据此与胶囊同步收放。",
-    "doc": "apps/storybook/content/docs/components/chat/sender.mdx",
-    "example": "examples/workspace-scale.tsx",
-    "notes": [
-      "Chat 的 dock 列宽与回底按钮行消费该状态，点击紧凑胶囊展开时列宽回到正常列宽。",
-      "默认实现为空函数，独立使用 Sender 无需 Provider。"
-    ]
-  },
-  {
-    "name": "useSenderScaleRequest",
-    "export": "useSenderScaleRequest",
-    "kind": "helper",
-    "description": "读取当前缩放态请求，宿主需要附加门控（如附件面板展开时不缩放）时取值再传给 Sender。",
-    "doc": "apps/storybook/content/docs/components/chat/sender.mdx",
-    "example": "examples/workspace-scale.tsx",
-    "notes": [
-      "返回最近 SenderScaleContext 的值；缺省 false。"
-    ]
-  },
-  {
-    "name": "SenderScaleContext.Provider",
-    "export": "SenderScaleContext",
-    "member": "Provider",
-    "description": "提供输入 dock 缩放态请求的值，Chat 在 workspace 形态内部接线。",
-    "doc": "apps/storybook/content/docs/components/chat/sender.mdx",
-    "example": "examples/workspace-scale.tsx",
-    "notes": [
-      "消费方用 useSenderScaleRequest 读取；Sender 也可用 scaleOnBlur prop 覆盖。"
-    ]
-  },
-  {
-    "name": "SenderScaleContext.Consumer",
-    "export": "SenderScaleContext",
-    "member": "Consumer",
-    "description": "缩放态请求的 render-prop 消费端，等价于 useContext(SenderScaleContext)。",
-    "doc": "apps/storybook/content/docs/components/chat/sender.mdx",
-    "example": "examples/workspace-scale.tsx",
-    "notes": [
-      "新代码建议直接 useSenderScaleRequest。"
-    ]
-  },
-  {
-    "name": "SenderScaledChangeContext.Provider",
-    "export": "SenderScaledChangeContext",
-    "member": "Provider",
-    "description": "接收 Sender 上报的缩放态生效结果，Chat 以 setDockScaled 接线。",
-    "doc": "apps/storybook/content/docs/components/chat/sender.mdx",
-    "example": "examples/workspace-scale.tsx",
-    "notes": [
-      "回调以 useEffect 跟随最终 scaled 变化触发；Sender 卸载时上报 false。"
-    ]
-  },
-  {
-    "name": "SenderScaledChangeContext.Consumer",
-    "export": "SenderScaledChangeContext",
-    "member": "Consumer",
-    "description": "缩放态回传的 render-prop 消费端，等价于 useContext(SenderScaledChangeContext)。",
-    "doc": "apps/storybook/content/docs/components/chat/sender.mdx",
-    "example": "examples/workspace-scale.tsx",
-    "notes": [
-      "缺省实现为空函数，独立使用 Sender 无需 Provider。"
-    ]
-  },
-  {
-    "name": "SessionList",
-    "export": "SessionList",
-    "description": "展示受控的会话选择、状态标记和由应用管理的行菜单插槽。",
-    "doc": "apps/storybook/content/docs/components/general/session-list.mdx",
-    "example": "examples/general.tsx",
-    "notes": [
-      "sessions、activeId、onSelect 为必填。",
-      "menu 是逐行调用的渲染参数 menu(session)。返回的元素绑定对应会话，由调用方渲染触发器、菜单和选项，onClick 直接读取该会话。",
-      "行内重命名受控。设置 editingId 进入编辑，onEdited 返回去首尾空格并截断为 120 字符的标题，空值或未变更时跳过。提交或 Escape 触发 onEditEnd，由调用方清理 editingId。",
-      "组件控制操作槽何时出现，悬停时显示、编辑时隐藏。容器、破坏性操作确认和请求由调用方负责。"
-    ]
-  },
-  {
-    "name": "Tooltip",
-    "export": "Tooltip",
-    "description": "在触发器的上方、下方或侧面显示由悬停或聚焦触发的提示。",
-    "doc": "apps/storybook/content/docs/components/basic/tooltip.mdx",
-    "example": "examples/general.tsx",
-    "notes": [
-      "触发器行内渲染，截断和布局类通过调用方的 className 传入。",
-      "overflowOnly 只在触发器内容确实被截断时显示浮层。",
-      "浮层可悬停，外部滚动或调整窗口时隐藏，超过最大高度可在内部滚动，仅在客户端渲染。"
-    ]
-  },
-  {
-    "name": "Menu",
-    "export": "Menu",
-    "description": "在触发器旁打开可用键盘操作的命令菜单。",
-    "doc": "apps/storybook/content/docs/components/basic/menu.mdx",
-    "example": "examples/general.tsx",
-    "notes": [
-      "基于 Radix DropdownMenu 根组件，受控用法传入 open 和 onOpenChange。"
-    ]
-  },
-  {
-    "name": "MenuTrigger",
-    "export": "MenuTrigger",
-    "description": "标记用于切换菜单的元素。",
-    "doc": "apps/storybook/content/docs/components/basic/menu.mdx",
-    "example": "examples/general.tsx",
-    "notes": [
-      "使用 asChild 保留自己的按钮样式，Radix 补齐 aria-haspopup 和 aria-expanded。"
-    ]
-  },
-  {
-    "name": "MenuContent",
-    "export": "MenuContent",
-    "description": "通过 Portal 渲染带主题的悬浮菜单，包含边框、阴影和入场动效。",
-    "doc": "apps/storybook/content/docs/components/basic/menu.mdx",
-    "example": "examples/general.tsx",
-    "notes": [
-      "默认 align=start、sideOffset=6，视口不够时 Radix 会翻转显示方向。"
-    ]
-  },
-  {
-    "name": "MenuItem",
-    "export": "MenuItem",
-    "description": "渲染一个可选菜单行，鼠标悬停和键盘焦点共用高亮。",
-    "doc": "apps/storybook/content/docs/components/basic/menu.mdx",
-    "example": "examples/general.tsx",
-    "notes": [
-      "图标和标签直接放进 children，点击或按 Enter 触发 onSelect。"
-    ]
-  },
-  {
-    "name": "MenuSeparator",
-    "export": "MenuSeparator",
-    "description": "在菜单条目之间渲染分组分隔线，默认实线。",
-    "doc": "apps/storybook/content/docs/components/basic/menu.mdx",
-    "example": "examples/general.tsx",
-    "notes": [
-      "dashed 传 true 换虚线用于轻分组；上下 4px、左右 12px 留白由组件持有。"
-    ]
-  },
-  {
-    "name": "Switch",
-    "export": "Switch",
-    "description": "渲染开关控件，状态由调用方受控。",
-    "doc": "apps/storybook/content/docs/components/basic/switch.mdx",
-    "example": "examples/composer-menu.tsx",
-    "notes": [
-      "checked 与 onCheckedChange 受控；行内使用时把 aria-label 交给调用方。"
-    ]
-  },
-  {
-    "name": "IconStack",
-    "export": "IconStack",
-    "description": "把多个图标叠成带描边的图标堆栈。",
-    "doc": "apps/storybook/content/docs/components/basic/icon-stack.mdx",
-    "example": "examples/composer-menu.tsx",
-    "notes": [
-      "items 为图标节点数组；常作为已选连接器的触发形态。"
-    ]
-  },
-  {
-    "name": "FileTypeIcon",
-    "export": "FileTypeIcon",
-    "description": "渲染带品牌色的产物文件类型图标，覆盖文档、表格、代码与媒体等常见类型。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "源 PNG 放 scripts/kit/file-icons/（源不入库），由 pnpm gen:icons 以 base64 内联生成，不产生独立资产文件。",
-      "图标固定彩色，无 color 属性；size 默认 16，产物卡常用 24。",
-      "copy-in 与 npm dist 均零 bundler 配置。",
-      "file 键为灰色空白文件兜底图标：未收录扩展名由调用方以 fileIconType 返回 undefined 时回落到它。"
-    ]
-  },
-  {
-    "name": "fileIconType",
-    "export": "fileIconType",
-    "kind": "helper",
-    "description": "按 MIME 与扩展名判定 FileTypeIcon 类型键，未收录扩展返回 undefined。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "MIME 优先（image/audio/video、application/pdf），其次扩展名别名表（如 csv 归入 xls、tsx 归入 ts）。",
-      "返回 undefined 时调用方回落 FileTypeIcon type=\"file\" 兜底图标（产物卡与文件卡已内置）。"
-    ]
-  },
-  {
-    "name": "PillButton",
-    "export": "PillButton",
-    "description": "渲染胶囊形触发按钮，常配计数徽标与图标。",
-    "doc": "apps/storybook/content/docs/components/basic/pill-button.mdx",
-    "example": "examples/composer-menu.tsx",
-    "notes": [
-      "disabled 时整颗变暗；asChild 语义与 MenuTrigger 相同。"
-    ]
-  },
-  {
-    "name": "MenuSubContent",
-    "export": "MenuSubContent",
-    "description": "渲染二级菜单弹层，宽度由调用方固定避免勾选抖动。",
-    "doc": "apps/storybook/content/docs/components/basic/menu.mdx",
-    "example": "examples/composer-menu.tsx",
-    "notes": [
-      "键盘右方向键进入，Escape 或左方向键返回一级。"
-    ]
-  },
-  {
-    "name": "MenuSubTrigger",
-    "export": "MenuSubTrigger",
-    "description": "渲染打开二级菜单的触发行。",
-    "doc": "apps/storybook/content/docs/components/basic/menu.mdx",
-    "example": "examples/composer-menu.tsx",
-    "notes": [
-      "缺省渲染右向箭头，trailing 插槽可接管右侧区；icon 与 description 组成四段 anatomy。"
-    ]
-  },
-  {
-    "name": "MenuSub",
-    "export": "MenuSub",
-    "description": "包裹二级菜单的触发器与内容。",
-    "doc": "apps/storybook/content/docs/components/basic/menu.mdx",
-    "example": "examples/composer-menu.tsx",
-    "notes": [
-      "MenuSubTrigger 与 MenuSubContent 必须成对出现在 MenuSub 内。"
-    ]
-  },
-  {
-    "name": "MenuLabel",
-    "export": "MenuLabel",
-    "description": "在菜单内渲染分组标题行。",
-    "doc": "apps/storybook/content/docs/components/basic/menu.mdx",
-    "example": "examples/composer-menu.tsx",
-    "notes": [
-      "左右 12px、上下 8px 留白由组件持有；行内容可以是文案或带计数的组合。"
-    ]
-  },
-  {
-    "name": "ModelSelector",
-    "export": "ModelSelector",
-    "description": "Sender 底栏的受控模型选择器：智能模式与推荐模型两个分区，内置 MA 目录。",
-    "doc": "apps/storybook/content/docs/components/express/model-selector.mdx",
-    "example": "examples/model-selector.tsx",
-    "notes": [
-      "value 在模式与模型两份清单里查同一个 id；modes/models 传入即整组替换内置目录。",
-      "icon 用 ReactNode 注入自带颜色的品牌 mark（不走单色 icon 管线），选中项回显在触发器上。"
-    ]
-  },
-  {
-    "name": "CascadeMenu",
-    "export": "CascadeMenu",
-    "description": "级联选择器根：透传 Radix DropdownMenu Root，受控 open 与 modal 原样可用。",
-    "doc": "apps/storybook/content/docs/components/basic/cascade-menu.mdx",
-    "example": "examples/cascade-menu.tsx",
-    "notes": [
-      "与 Menu 同形；需要更软的默认弹层（14px 圆角、token 阴影）时改用 Menu。"
-    ]
-  },
-  {
-    "name": "CascadeMenuTrigger",
-    "export": "CascadeMenuTrigger",
-    "description": "级联选择器触发器，asChild 挂到自己的按钮。",
-    "doc": "apps/storybook/content/docs/components/basic/cascade-menu.mdx",
-    "example": "examples/cascade-menu.tsx",
-    "notes": [
-      "透传 Radix Trigger；键盘与 Escape 行为由 Radix 处理。"
-    ]
-  },
-  {
-    "name": "CascadeMenuContent",
-    "export": "CascadeMenuContent",
-    "description": "定型级联一级弹层：16px 圆角、设计稿阴影、内边距 4 与条目间 2，宽度由调用方固定。",
-    "doc": "apps/storybook/content/docs/components/basic/cascade-menu.mdx",
-    "example": "examples/cascade-menu.tsx",
-    "notes": [
-      "224 宽等设计宽度用 className 固定（如 w-56）。",
-      "align、sideOffset、alignOffset 可配；弹层挂侧栏右侧这类偏移由调用方配置。"
-    ]
-  },
-  {
-    "name": "CascadeMenuItem",
-    "export": "CascadeMenuItem",
-    "description": "定型级联条目：32 高、13/20 文案、12px 圆角，danger 置危险色。",
-    "doc": "apps/storybook/content/docs/components/basic/cascade-menu.mdx",
-    "example": "examples/cascade-menu.tsx",
-    "notes": [
-      "图标由调用方按 16px 传入（如 size-4 的 svg），色随行内 currentColor。",
-      "基座与 MenuItem 共享；不可逆操作仍须先走确认弹窗。"
-    ]
-  },
-  {
-    "name": "CascadeMenuSeparator",
-    "export": "CascadeMenuSeparator",
-    "description": "定型危险区前的实线分组线（--kit-border，上下 4、左右 12 缩进）。",
-    "doc": "apps/storybook/content/docs/components/basic/cascade-menu.mdx",
-    "example": "examples/cascade-menu.tsx",
-    "notes": [
-      "与 MenuSeparator 的 border-subtle 轻分组线不同档；本组件固定实线。"
-    ]
-  },
-  {
-    "name": "CascadeMenuSub",
-    "export": "CascadeMenuSub",
-    "description": "包裹级联二级的触发器与内容，透传 Radix Sub。",
-    "doc": "apps/storybook/content/docs/components/basic/cascade-menu.mdx",
-    "example": "examples/cascade-menu.tsx",
-    "notes": [
-      "CascadeMenuSubTrigger 与 CascadeMenuSubContent 必须成对出现在 CascadeMenuSub 内。"
-    ]
-  },
-  {
-    "name": "CascadeMenuSubTrigger",
-    "export": "CascadeMenuSubTrigger",
-    "description": "级联二级触发行，缺省渲染右向箭头，与 MenuSubTrigger 同形。",
-    "doc": "apps/storybook/content/docs/components/basic/cascade-menu.mdx",
-    "example": "examples/cascade-menu.tsx",
-    "notes": [
-      "trailing 插槽可接管右侧区；icon 与 description 组成四段 anatomy。"
-    ]
-  },
-  {
-    "name": "CascadeMenuSubContent",
-    "export": "CascadeMenuSubContent",
-    "description": "定型级联二级弹层，与一级弹层同规格，offset 可配。",
-    "doc": "apps/storybook/content/docs/components/basic/cascade-menu.mdx",
-    "example": "examples/cascade-menu.tsx",
-    "notes": [
-      "宽度由调用方固定避免抖动；align、sideOffset、alignOffset 可配。"
-    ]
-  },
-  {
-    "name": "Suggestion",
-    "export": "Suggestion",
-    "description": "将可用键盘操作的命令菜单与受控文本输入框组合。",
-    "doc": "apps/storybook/content/docs/components/express/suggestion.mdx",
-    "example": "examples/prompts-suggestion.tsx",
-    "notes": [
-      "默认 items=[]、block=false。未提供 trigger 时，调用 onTrigger 才打开。",
-      "自动模式接收受控 value、caret 和 trigger。Escape 关闭本次查询，直至查询值变化。",
-      "将 onKeyDown 和 inputProps 同时传给 Sender，确保 Enter 或 Tab 选择选项时不发送消息。",
-      "调用方通过 onSelect(value, item, context) 定义筛选后的插入行为。"
-    ]
-  },
-  {
-    "name": "ToolApprovalCard",
-    "export": "ToolApprovalCard",
-    "description": "审阅真实工具参数并明确允许或拒绝一个待处理调用。",
-    "doc": "apps/storybook/content/docs/components/feedback/tool-approval.mdx",
-    "example": "examples/approval-card.tsx",
-    "notes": [
-      "只有可操作的待审批请求允许做决定。",
-      "允许和拒绝直接提交，服务端按 Provider 状态再次校验。",
-      "结果不确定时须刷新。submitted 只表示审批决定已提交。",
-      "调用方提供 submitApproval、refreshApprovals，以及可选的 stop。"
-    ]
-  },
-  {
-    "name": "ClarificationCard",
-    "export": "ClarificationCard",
-    "description": "在聊天输入区上方回答智能体提出的问答、单选或多选问题。",
-    "doc": "apps/storybook/content/docs/components/feedback/tool-approval.mdx",
-    "example": "examples/clarification-card.tsx",
-    "notes": [
-      "调用方传入已经核对的待答请求，按 request_event_id 保持组件身份。",
-      "可部分提交并确认未答题数，或跳过整组。",
-      "提交由 onResponse 回调执行，调用方法以 SDK 会话待办与回填接口为准。"
-    ]
-  },
-  {
-    "name": "ToolApprovalGroup",
-    "export": "ToolApprovalGroup",
-    "description": "横向分页展示多个待审批工具，每次显示一张卡片。",
-    "doc": "apps/storybook/content/docs/components/feedback/tool-approval.mdx",
-    "example": "examples/approvals.tsx",
-    "notes": [
-      "仅渲染当前项和 1/N 分页指示，决定当前项后自动前往下一个待审批项。",
-      "只要所选项仍在列表中，手动分页选择就会保留。",
-      "approvals 为空时不渲染，回调与 ToolApprovalCard 相同。"
-    ]
-  },
-  {
-    "name": "DeployPromoCard",
-    "export": "DeployPromoCard",
-    "description": "在新建任务页底部展示部署推广条，提供下载部署与 GitHub 入口。",
-    "doc": "apps/storybook/content/docs/components/feedback/deploy-promo-card.mdx",
-    "example": "examples/deploy-promo.tsx",
-    "notes": [
-      "文案、插画地址与跳转由调用方提供，关闭态写入 dismissedKey 指定的 localStorage 键。"
-    ]
-  },
-  {
-    "name": "PlazaCard",
-    "export": "PlazaCard",
-    "description": "展示一个广场条目，在打开 Agent 时通知调用方。",
-    "doc": "apps/storybook/content/docs/components/plaza/plaza-card.mdx",
-    "example": "examples/discovery-usage.tsx",
-    "notes": [
-      "onOpen 接收条目 slug，导航及会话选择由调用方负责。"
-    ]
-  },
-  {
-    "name": "CategoryTabs",
-    "export": "CategoryTabs",
-    "description": "受控选择广场分类或精选标签页。",
-    "doc": "apps/storybook/content/docs/components/plaza/category-tabs.mdx",
-    "example": "examples/discovery-usage.tsx",
-    "notes": [
-      "在传入分类的开头插入 featured。",
-      "分类数据可包含数量，当前界面只展示分类。"
-    ]
-  },
-  {
-    "name": "MeterBar",
-    "export": "MeterBar",
-    "description": "将额度用量展示为有界进度或不限量轨道。",
-    "doc": "apps/storybook/content/docs/components/plaza/meter-bar.mdx",
-    "example": "examples/discovery-usage.tsx",
-    "notes": [
-      "默认 unlimited=false、className=\"\"。",
-      "填充限制在 0–100%，max 为非正数时不填充。"
-    ]
-  },
-  {
-    "name": "ActivityHeatmap",
-    "export": "ActivityHeatmap",
-    "description": "展示调用方提供的每日活动及相对强度。",
-    "doc": "apps/storybook/content/docs/components/plaza/activity-heatmap.mdx",
-    "example": "examples/discovery-usage.tsx",
-    "notes": [
-      "保留输入顺序，日期字符串须唯一。",
-      "查询、排序和补齐缺失日期由调用方负责。"
-    ]
-  },
-  {
-    "name": "SkillGlyph",
-    "export": "SkillGlyph",
-    "description": "渲染技能标签和建议条目共用的书本图标。",
-    "doc": "apps/storybook/content/docs/components/express/suggestion.mdx",
-    "example": "examples/prompts-suggestion.tsx",
-    "notes": [
-      "装饰性 SVG 带 aria-hidden=true，尺寸和颜色由 className 指定。",
-      "可用作 Suggestion 条目图标，使自定义技能选择器与 Sender 的技能标签一致。"
-    ]
-  },
-  {
-    "name": "McpGlyph",
-    "export": "McpGlyph",
-    "description": "渲染 MCP 标签和建议条目共用的扳手图标。",
-    "doc": "apps/storybook/content/docs/components/express/suggestion.mdx",
-    "example": "examples/attachment-sender.tsx",
-    "notes": [
-      "装饰性 SVG 带 aria-hidden=true，尺寸和颜色由 className 指定。",
-      "可用作 Suggestion 的 MCP 候选条目图标，与 Sender 的 @name 标记投影 chip 同形（ADR-0016）。"
-    ]
-  },
-  {
-    "name": "ArchiveIcon",
-    "export": "ArchiveIcon",
-    "description": "渲染用于归档操作的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx"
-  },
-  {
-    "name": "ArrowsDiagonalIcon",
-    "export": "ArrowsDiagonalIcon",
-    "description": "渲染对角向外双箭头形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "ArrowsDiagonalMinimize2Icon",
-    "export": "ArrowsDiagonalMinimize2Icon",
-    "description": "渲染对角向内双箭头形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "BookIcon",
-    "export": "BookIcon",
-    "description": "渲染打开书本形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "BrainIcon",
-    "export": "BrainIcon",
-    "description": "渲染大脑形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "BrandBilibiliIcon",
-    "export": "BrandBilibiliIcon",
-    "description": "渲染 Bilibili 电视形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "BrandGithubIcon",
-    "export": "BrandGithubIcon",
-    "description": "渲染 GitHub 品牌标志形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "ChevronDownIcon",
-    "export": "ChevronDownIcon",
-    "description": "渲染展开收起用的向下箭头单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "ChevronRightIcon",
-    "export": "ChevronRightIcon",
-    "description": "渲染折叠标记用的朝右箭头单色图标（自带 40% 墨色，展开时旋转 90° 朝下）。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "CircleCheckFilledIcon",
-    "export": "CircleCheckFilledIcon",
-    "description": "渲染实心圆内对勾的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。",
-      "实心图标：执行过程完成态由调用方显式传主文字色，非成功语义色。"
-    ]
-  },
-  {
-    "name": "CircleCheckIcon",
-    "export": "CircleCheckIcon",
-    "description": "渲染圆圈内的描边对勾图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx"
-  },
-  {
-    "name": "CircleXIcon",
-    "export": "CircleXIcon",
-    "description": "渲染圆圈内的描边叉号图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx"
-  },
-  {
-    "name": "ClipboardIcon",
-    "export": "ClipboardIcon",
-    "description": "渲染剪贴板形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx"
-  },
-  {
-    "name": "CodeIcon",
-    "export": "CodeIcon",
-    "description": "渲染尖括号代码形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "CopyIcon",
-    "export": "CopyIcon",
-    "description": "渲染双层卡片复制形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "DownloadIcon",
-    "export": "DownloadIcon",
-    "description": "渲染向下箭头与托盘形状的单色下载图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "EditIcon",
-    "export": "EditIcon",
-    "description": "渲染编辑笔与底框形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "ExitFullscreenIcon",
-    "export": "ExitFullscreenIcon",
-    "description": "渲染用于退出全屏的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx"
-  },
-  {
-    "name": "FileDescriptionIcon",
-    "export": "FileDescriptionIcon",
-    "description": "渲染带文字行的文档形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "InfoIcon",
-    "export": "InfoIcon",
-    "description": "渲染用于提示说明的单色信息图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx"
-  },
-  {
-    "name": "LayoutSidebarRightCollapseIcon",
-    "export": "LayoutSidebarRightCollapseIcon",
-    "description": "渲染右侧栏收起形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "PackageIcon",
-    "export": "PackageIcon",
-    "description": "渲染立体包裹形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "PaperclipIcon",
-    "export": "PaperclipIcon",
-    "description": "渲染回形针形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "PinnedIcon",
-    "export": "PinnedIcon",
-    "description": "渲染用于标记置顶状态的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx"
-  },
-  {
-    "name": "PlayerPlayIcon",
-    "export": "PlayerPlayIcon",
-    "description": "渲染播放三角形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "PreviewIcon",
-    "export": "PreviewIcon",
-    "description": "渲染眼睛形状的单色预览图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "RefreshIcon",
-    "export": "RefreshIcon",
-    "description": "渲染循环箭头形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "SearchIcon",
-    "export": "SearchIcon",
-    "description": "渲染放大镜形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "SettingsIcon",
-    "export": "SettingsIcon",
-    "description": "渲染齿轮形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "SidebarCollapseIcon",
-    "export": "SidebarCollapseIcon",
-    "description": "渲染侧栏收起（分栏方块 + 向左箭头）形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "SidebarExpandIcon",
-    "export": "SidebarExpandIcon",
-    "description": "渲染侧栏展开（分栏方块 + 向右箭头）形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "TextRecognitionIcon",
-    "export": "TextRecognitionIcon",
-    "description": "渲染取景框与文字行形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "ToolIcon",
-    "export": "ToolIcon",
-    "description": "渲染扳手形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "TrashIcon",
-    "export": "TrashIcon",
-    "description": "渲染垃圾桶形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。",
-      "源文件的语义色（红）已归一，删除等危险操作请显式传 color=\"var(--kit-danger)\"。"
-    ]
-  },
-  {
-    "name": "WorldIcon",
-    "export": "WorldIcon",
-    "description": "渲染地球经纬线形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  },
-  {
-    "name": "XIcon",
-    "export": "XIcon",
-    "description": "渲染交叉关闭形状的单色图标。",
-    "doc": "apps/storybook/content/docs/components/basic/icons.mdx",
-    "example": "examples/icons.tsx",
-    "notes": [
-      "size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
-      "源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
-    ]
-  }
+	{
+		"name": "LoginFields",
+		"export": "LoginFields",
+		"description": "展示受控用户名、密码、显隐按钮和提交操作。",
+		"doc": "packages/chat-ui/src/components/login/README.md",
+		"example": "examples/general.tsx"
+	},
+	{
+		"name": "LoginLayout",
+		"export": "LoginLayout",
+		"description": "组合登录页的品牌区、语言切换和表单。",
+		"doc": "packages/chat-ui/src/components/login/README.md",
+		"example": "examples/general.tsx"
+	},
+	{
+		"name": "DeployPromoCard",
+		"export": "DeployPromoCard",
+		"description": "在新建任务页底部展示部署推广条，提供下载部署与 GitHub 入口。",
+		"doc": "apps/storybook/content/docs/components/feedback/deploy-promo-card.mdx",
+		"example": "examples/deploy-promo.tsx",
+		"notes": [
+			"文案、插画地址与跳转由调用方提供，关闭态写入 dismissedKey 指定的 localStorage 键。"
+		]
+	},
+	{
+		"name": "Actions",
+		"export": "Actions",
+		"description": "组合回复操作、嵌套菜单、复制和受控反馈。",
+		"doc": "apps/storybook/content/docs/components/feedback/actions.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"默认 items=[]、variant=\"borderless\"。",
+			"先执行单项回调，再执行组的 onClick。"
+		]
+	},
+	{
+		"name": "ActionsCopy",
+		"export": "ActionsCopy",
+		"description": "异步复制操作的独立导出。",
+		"doc": "apps/storybook/content/docs/components/feedback/actions.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"与 Actions.Copy 是同一组件。",
+			"省略 onCopy 时使用浏览器剪贴板，复制失败会显示失败状态。",
+			"文本为空或正在复制时禁用按钮。"
+		]
+	},
+	{
+		"name": "ActionsFeedback",
+		"export": "ActionsFeedback",
+		"description": "受控的点赞和点踩操作的独立导出。",
+		"doc": "apps/storybook/content/docs/components/feedback/actions.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"与 Actions.Feedback 是同一组件。",
+			"必需的 value 为 default、like 或 dislike。再次选择当前项恢复 default。",
+			"反馈由调用方持久化。"
+		]
+	},
+	{
+		"name": "Actions.Copy",
+		"export": "Actions",
+		"member": "Copy",
+		"description": "使用调用方提供的回调或浏览器剪贴板复制文本。",
+		"doc": "apps/storybook/content/docs/components/feedback/actions.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"默认 disabled=false、variant=\"borderless\"。",
+			"onCopy 失败时须返回拒绝的 Promise。"
+		]
+	},
+	{
+		"name": "Actions.Feedback",
+		"export": "Actions",
+		"member": "Feedback",
+		"description": "渲染互斥的受控正向和负向反馈。",
+		"doc": "apps/storybook/content/docs/components/feedback/actions.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"默认 disabled=false、variant=\"borderless\"。",
+			"后端写入由调用方负责。"
+		]
+	},
+	{
+		"name": "ActionsRegenerate",
+		"export": "ActionsRegenerate",
+		"description": "重新生成操作的独立导出。",
+		"doc": "apps/storybook/content/docs/components/feedback/actions.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"与 Actions.Regenerate 是同一组件。",
+			"32×32 圆形图标按钮，并发控制与确认由调用方回调负责。"
+		]
+	},
+	{
+		"name": "Actions.Regenerate",
+		"export": "Actions",
+		"member": "Regenerate",
+		"description": "渲染重新生成的圆形图标按钮。",
+		"doc": "apps/storybook/content/docs/components/feedback/actions.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"默认 disabled=false、variant=\"borderless\"。",
+			"aria 文案来自词典键 regenerate。"
+		]
+	},
+	{
+		"name": "AttachmentFileCard",
+		"export": "AttachmentFileCard",
+		"description": "单个附件状态和移除卡片的独立导出。",
+		"doc": "apps/storybook/content/docs/components/express/attachments.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"与 Attachments.FileCard 是同一组件。",
+			"上传中或禁用时隐藏移除，缺少 percent 时显示不确定进度。"
+		]
+	},
+	{
+		"name": "Attachments",
+		"export": "Attachments",
+		"description": "选择、拖放及展示输入文件，上传状态由调用方管理。",
+		"doc": "apps/storybook/content/docs/components/express/attachments.mdx",
+		"example": "examples/attachment-sender.tsx",
+		"notes": [
+			"默认 items=[]、multiple=true、disabled=false、overflow=\"wrap\"。",
+			"onPick 替换原生选择器，拖放仍需提供 onSelectFiles。",
+			"maxCount 限制原生选择及拖放，粘贴文件时应用同样限制。",
+			"上传后还需显式将文件挂载到会话。"
+		]
+	},
+	{
+		"name": "Attachments.FileCard",
+		"export": "Attachments",
+		"member": "FileCard",
+		"description": "展示单个 AttachmentItem，文件选择使用外部组件。",
+		"doc": "apps/storybook/content/docs/components/express/attachments.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"disabled 默认 false。",
+			"onRemove 通知调用方更新本地列表，删除远端文件是独立操作。"
+		]
+	},
+	{
+		"name": "Layout",
+		"export": "Layout",
+		"description": "组合会话导航、页头、限高聊天区和响应式 Agent 资源面板。",
+		"doc": "apps/storybook/content/docs/components/layout/index.mdx",
+		"example": "examples/layout.tsx",
+		"notes": [
+			"sidebar 接受内容或获得 closeSidebar、closeButton 的渲染回调。侧栏尺寸、边框和移动端显示由调用方配置。",
+			"header 可接收移动端菜单开关。省略 header 时，mobileTitle 为移动端备用页头提供标题。",
+			"aside 在桌面端展示右侧停靠面板，在移动端展示全屏弹窗。将 asideOpen 和 onAsideOpenChange 接到页头的资源开关。",
+			"sidebarLabel 使用内置导航标签，fitViewport 默认 true。宿主自行管理视口尺寸时可关闭 fitViewport。",
+			"路由、身份、会话及待确认状态由调用方持有，通过 dialogs 插槽传入受控弹窗。",
+			"显式启用 workspace 主题，并提供高度有界的父容器。"
+		]
+	},
+	{
+		"name": "AsidePanel",
+		"export": "AsidePanel",
+		"description": "渲染资源面板的固定标题栏和可滚动内容区。",
+		"doc": "packages/chat-ui/src/components/aside-panel/README.md",
+		"example": "examples/aside-panels.tsx",
+		"notes": [
+			"传入 title 和分区内容。通过 Layout 的 aside 插槽在移动端接入 closeButton。"
+		]
+	},
+	{
+		"name": "AsidePanelSection",
+		"export": "AsidePanelSection",
+		"description": "组合资源分区标题、数量和内容行，支持折叠。",
+		"doc": "packages/chat-ui/src/components/aside-panel/README.md",
+		"example": "examples/aside-panels.tsx",
+		"notes": [
+			"collapsible 开启折叠，defaultOpen 默认 true。divider 控制标题上方的分隔线。"
+		]
+	},
+	{
+		"name": "AsidePanelDivider",
+		"export": "AsidePanelDivider",
+		"description": "在资源区内容之间渲染装饰性的虚线分隔线。",
+		"doc": "packages/chat-ui/src/components/aside-panel/README.md",
+		"example": "examples/aside-panels.tsx"
+	},
+	{
+		"name": "AsidePanelRow",
+		"export": "AsidePanelRow",
+		"description": "渲染静态资源行，可用 interactive 增加悬停底色。",
+		"doc": "packages/chat-ui/src/components/aside-panel/README.md",
+		"example": "examples/aside-panels.tsx"
+	},
+	{
+		"name": "AsidePanelRowButton",
+		"export": "AsidePanelRowButton",
+		"description": "渲染可通过鼠标或键盘触发的整行资源按钮。",
+		"doc": "packages/chat-ui/src/components/aside-panel/README.md",
+		"example": "examples/aside-panels.tsx",
+		"notes": [
+			"type 默认 button。打开资源等动作通过按钮回调交给调用方。"
+		]
+	},
+	{
+		"name": "DesktopAside",
+		"export": "DesktopAside",
+		"description": "为桌面资源面板提供停靠列和卡片容器。",
+		"doc": "packages/chat-ui/src/components/layout/README.md",
+		"example": "examples/aside-panels.tsx",
+		"notes": [
+			"open 控制列宽。收起后内容保持挂载并隔离键盘焦点。"
+		]
+	},
+	{
+		"name": "AsideToggle",
+		"export": "AsideToggle",
+		"description": "渲染桌面资源面板的开合按钮。",
+		"doc": "packages/chat-ui/src/components/layout/README.md",
+		"example": "examples/aside-panels.tsx",
+		"notes": [
+			"由调用方管理 open，并提供 onToggle、openLabel 和 closeLabel。"
+		]
+	},
+	{
+		"name": "SidebarCollapseHandle",
+		"export": "SidebarCollapseHandle",
+		"description": "渲染侧栏右缘用于折叠和展开的把手。",
+		"doc": "packages/chat-ui/src/components/sidebar-collapse-handle/README.md",
+		"example": "examples/aside-panels.tsx",
+		"notes": [
+			"在与侧栏等宽的相对定位容器内挂载。collapsed 和侧栏宽度由调用方控制，hideOnMobile 默认 true。"
+		]
+	},
+	{
+		"name": "Chat",
+		"export": "Chat",
+		"description": "组合消息列表、内联子 Agent 卡片、默认 Sender 和主 Agent 审批。",
+		"doc": "apps/storybook/content/docs/components/chat/index.mdx",
+		"example": "examples/chat-runtime.tsx",
+		"notes": [
+			"默认 variant=default、turnRunning=false、canSend=true。员工端布局需显式使用 workspace。",
+			"传入 useChat().multiAgent，以查找子 Agent、浏览只读历史、分页和重试，并保留主会话草稿。",
+			"子卡片在主消息流中原位展开。",
+			"传入 skills 启用行内技能标签，将 onSend(text, skills) 适配为 chat.send(text, { skills })。",
+			"主回合是否结束以主会话为准，审批也只属于主 Agent。无待审批项时传 null。",
+			"默认输入仅在发送成功且草稿仍未改变时清理。",
+			"自定义 sender 插槽自行接入发送、停止、生成中和提交禁用状态。",
+			"更改 scrollKey 重置列表跟随状态，输入框保持挂载。",
+			"composerDisabled 禁用默认输入框但仍允许停止，canSend 只限制提交。"
+		]
+	},
+	{
+		"name": "AgentHeader",
+		"export": "AgentHeader",
+		"description": "显示所选 Agent 和由应用控制的操作区。",
+		"doc": "apps/storybook/content/docs/components/general/agent-header.mdx",
+		"example": "examples/general.tsx",
+		"notes": [
+			"actions 替换默认的新建会话按钮，actions=null 隐藏操作区。",
+			"创建会话由调用方负责。",
+			"非空 agents 列表和 onPickAgent 启用受控标题选择器。",
+			"图标支持图片 URL、相对路径和 Emoji 等文本。"
+		]
+	},
+	{
+		"name": "isIconImageSource",
+		"export": "isIconImageSource",
+		"kind": "helper",
+		"description": "自定义 Agent 图标布局可复用统一的图标判断规则。",
+		"doc": "apps/storybook/content/docs/components/general/agent-header.mdx",
+		"example": "examples/agent-icon.tsx",
+		"notes": [
+			"仅当值以 http:、https:、data:、/ 或 ./ 开头时返回 true。",
+			"值缺失或为 Emoji 等文本时返回 false，由调用方展示文本或备用内容。",
+			"这是纯判断函数，仅检查字符串前缀，图片是否可用由调用方处理。"
+		]
+	},
+	{
+		"name": "KitLocaleProvider",
+		"export": "KitLocaleProvider",
+		"description": "为整棵 chat-ui 子树设定界面语言，未包裹时回落 zh-CN。",
+		"doc": "apps/storybook/content/docs/components/general/i18n.mdx",
+		"example": "examples/locale-provider.tsx",
+		"notes": [
+			"locale 仅支持内置词典的 zh-CN 与 en；第三种语言通过组件 strings 覆盖传入自研词典。",
+			"只影响组件内置文案，不翻译会话内容或调用方数据。"
+		]
+	},
+	{
+		"name": "useKitLocale",
+		"export": "useKitLocale",
+		"kind": "helper",
+		"description": "读取当前 chat-ui 子树的语言。",
+		"doc": "apps/storybook/content/docs/components/general/i18n.mdx",
+		"example": "examples/custom-strings.tsx",
+		"notes": [
+			"返回最近 KitLocaleProvider 的值；缺省 zh-CN。"
+		]
+	},
+	{
+		"name": "resolveStrings",
+		"export": "resolveStrings",
+		"kind": "helper",
+		"description": "纯合并：按 locale 取词典并叠加调用方 strings 覆盖。",
+		"doc": "apps/storybook/content/docs/components/general/i18n.mdx",
+		"example": "examples/custom-strings.tsx",
+		"notes": [
+			"无 DOM 依赖，可直接单测；组件内部取词优先用 useKitStrings。"
+		]
+	},
+	{
+		"name": "useKitStrings",
+		"export": "useKitStrings",
+		"kind": "helper",
+		"description": "组件内取当前语言的基础词典。",
+		"doc": "apps/storybook/content/docs/components/general/i18n.mdx",
+		"example": "examples/custom-strings.tsx",
+		"notes": [
+			"词典须以 zh-CN 为唯一事实来源，en 键对齐由 pnpm check:i18n 守护。"
+		]
+	},
+	{
+		"name": "formatKitStrings",
+		"export": "formatKitStrings",
+		"kind": "helper",
+		"description": "把词典字符串里的 {{name}} 占位替换为实际值。",
+		"doc": "apps/storybook/content/docs/components/general/i18n.mdx",
+		"example": "examples/custom-strings.tsx",
+		"notes": [
+			"词典叶子保持纯字符串，简单插值在渲染时完成；复杂复数形态留给调用方词条。"
+		]
+	},
+	{
+		"name": "KitPortalProvider",
+		"export": "KitPortalProvider",
+		"description": "把组件弹层挂到指定容器，让无 preflight 的宿主 reset 覆盖弹层落点。",
+		"doc": "apps/storybook/content/docs/components/general/portal-provider.mdx",
+		"example": "examples/portal-provider.tsx",
+		"notes": [
+			"包在作用域根外层，Menu、Tooltip、SessionSearchDialog 等弹层挂到该容器；未包裹时回落 body。",
+			"container 传 null（容器未就绪）时弹层回落 body，不静默丢失。",
+			"Provider 只改变弹层落点；reset 的内容与作用域仍由宿主自备，组件库不携带 preflight。"
+		]
+	},
+	{
+		"name": "useKitPortalContainer",
+		"export": "useKitPortalContainer",
+		"kind": "helper",
+		"description": "读取最近 KitPortalProvider 的容器，供自建弹层对齐同一落点。",
+		"doc": "apps/storybook/content/docs/components/general/portal-provider.mdx",
+		"example": "examples/portal-container.tsx",
+		"notes": [
+			"未包裹时返回 null，等价于挂 body 的默认行为。"
+		]
+	},
+	{
+		"name": "ConfirmDialog",
+		"export": "ConfirmDialog",
+		"description": "展示显式确认和取消选项。",
+		"doc": "packages/chat-ui/src/components/confirm-dialog/README.md",
+		"example": "examples/general.tsx",
+		"notes": [
+			"danger 默认 true，由调用方按条件挂载。",
+			"Radix AlertDialog 管理焦点限制和恢复。busy 禁用确认、取消以及 Escape。",
+			"调用方负责计划、本次确认令牌、请求状态及成功后的关闭。"
+		]
+	},
+	{
+		"name": "PromptDialog",
+		"export": "PromptDialog",
+		"description": "展示单输入确认弹窗，用于重命名等改值操作。",
+		"doc": "packages/chat-ui/src/components/prompt-dialog/README.md",
+		"example": "examples/general.tsx",
+		"notes": [
+			"挂载即聚焦并全选预填值；空值或同值视为未变更，确认不可用。",
+			"Radix Dialog 管理焦点限制和恢复。busy 禁用确认、取消以及 Escape。",
+			"破坏性确认走 ConfirmDialog，本组件只承载文本输入。"
+		]
+	},
+	{
+		"name": "MessageViewport",
+		"export": "MessageViewport",
+		"description": "渲染 message.success 和 message.error 产生的轻提示。",
+		"doc": "packages/chat-ui/src/components/message-tip/README.md",
+		"example": "examples/general.tsx",
+		"notes": [
+			"应用可显式挂载一次视口，也可由首次调用 message.success 或 message.error 自动挂载。",
+			"轻提示的 duration 默认 3000 毫秒，传 0 会保持显示，直到手动关闭。"
+		]
+	},
+	{
+		"name": "NotificationViewport",
+		"export": "NotificationViewport",
+		"description": "在右上角堆叠展示受控的错误通知卡。",
+		"doc": "packages/chat-ui/src/components/notification/README.md",
+		"example": "examples/general.tsx",
+		"notes": [
+			"传入 notifications 和 onDismiss，通知文案及展示时机由调用方决定。",
+			"Portal 落点跟随 KitPortalProvider，缺省挂到 body。"
+		]
+	},
+	{
+		"name": "useNotifications",
+		"export": "useNotifications",
+		"kind": "helper",
+		"description": "管理通知追加、自动到期和手动移除，为 NotificationViewport 提供状态。",
+		"doc": "packages/chat-ui/src/components/notification/README.md",
+		"example": "examples/general.tsx",
+		"notes": [
+			"push 返回通知 id，duration 默认 5000 毫秒，传 0 会保持显示。",
+			"每个 Hook 实例独立持有通知状态，dismiss 按 id 移除通知。"
+		]
+	},
+	{
+		"name": "EmptyState",
+		"export": "EmptyState",
+		"description": "显示带标题和可选提示的空态。",
+		"doc": "packages/chat-ui/src/components/empty-state/README.md",
+		"example": "examples/general.tsx"
+	},
+	{
+		"name": "ErrorState",
+		"export": "ErrorState",
+		"description": "展示可访问的错误消息及可选重试操作。",
+		"doc": "packages/chat-ui/src/components/error-state/README.md",
+		"example": "examples/general.tsx",
+		"notes": [
+			"hideHeading 可隐藏默认标题，保留图标和正文。",
+			"提供 onRetry 时才显示重试按钮，由调用方定义重试行为。"
+		]
+	},
+	{
+		"name": "SessionSidebar",
+		"export": "SessionSidebar",
+		"description": "展示会话目录，包含 Agent 分组按需分页、最近会话、搜索及调用方提供的选择与行操作。",
+		"doc": "apps/storybook/content/docs/components/general/session-sidebar.mdx",
+		"example": "examples/general.tsx",
+		"notes": [
+			"侧栏外框、品牌页头、新建会话、导航及账号区域由调用方组合。",
+			"分组与最近会话各有分页状态。展开分组触发 onLoad，onRetry 和 onLoadMore 分别处理重试与加载更多。",
+			"onSelect 返回被点击的会话摘要及区域，导航可直接读取 agent_slug。activeSection 指定高亮区域，activeGroupId 自动展开当前会话分组，其他分组保留原状。",
+			"行内重命名通过 editing {id, section} 按区域控制。menu 渲染回调接收 (session, section)，编辑只作用于对应区域。",
+			"传入 sessions 前清理过期索引状态，组件按收到的数据渲染。",
+			"归档和删除回调须经过应用确认。"
+		]
+	},
+	{
+		"name": "SessionSearchDialog",
+		"export": "SessionSearchDialog",
+		"description": "展示全量会话检索弹窗：遮罩弹卡、检索框、键盘选择与结果行，检索节奏由调用方注入。",
+		"doc": "apps/storybook/content/docs/components/general/session-search.mdx",
+		"example": "examples/general.tsx",
+		"notes": [
+			"侧栏搜索框传 onOpenSearch 后变触发按钮，点击打开本弹窗；行内检索视图仍保留。",
+			"query 与 items 由调用方接防抖后的后端检索，组件不 fetch；确认选择后组件自行请求关闭，再回传选中项。",
+			"键盘走 combobox/listbox 约定：↑↓ 移动、Enter 打开，焦点常驻输入框经 aria-activedescendant 标注，悬停即选中。",
+			"关闭后由调用方清空查询词，下次打开回到初始状态。"
+		]
+	},
+	{
+		"name": "StatusIndicator",
+		"export": "StatusIndicator",
+		"description": "分别显示传输连接与执行阶段。",
+		"doc": "packages/chat-ui/src/components/status-indicator/README.md",
+		"example": "examples/general.tsx",
+		"notes": [
+			"兼容用的必填 Props 为 connected 和 turnRunning。",
+			"新接入同时传入 phase、connection，并将 streamError 传给 error。"
+		]
+	},
+	{
+		"name": "SubAgentPanel",
+		"export": "SubAgentPanel",
+		"description": "在资源侧栏中按显示名对会话子 Agent 去重。展开对应名称后展示派发记录，点击任务行在弹窗中打开事件时间线。",
+		"doc": "apps/storybook/content/docs/components/general/sub-agent-panel.mdx",
+		"example": "examples/general.tsx",
+		"notes": [
+			"传入 useChat 的 multiAgent 快照。存在子 Agent 线程时才渲染。",
+			"弹窗加载子线程自己的事件历史，独立于主消息流的分页。"
+		]
+	},
+	{
+		"name": "ThreadPanel",
+		"export": "ThreadPanel",
+		"description": "展示投影后的子线程消息，共用复制和下载回调。",
+		"doc": "packages/chat-ui/src/components/thread-panel/README.md",
+		"example": "examples/general.tsx",
+		"notes": [
+			"threads 为空时不渲染。",
+			"该组件兼容已有消息投影，新会话页可将 multiAgent 传给 Chat。",
+			"线程发现、历史加载和分页由调用方承担。主回合是否结束以主会话为准。"
+		]
+	},
+	{
+		"name": "CodeHighlighter",
+		"export": "CodeHighlighter",
+		"description": "展示高亮代码，可选行号与复制。",
+		"doc": "apps/storybook/content/docs/components/feedback/code-highlighter.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"默认 copyable=true、showLineNumbers=false，语言缺失时按文本展示。",
+			"语言不受支持或输入超过 50,000 字符时展示完整纯文本。",
+			"header=false 隐藏头部和其中的复制操作。"
+		]
+	},
+	{
+		"name": "FileCard",
+		"export": "FileCard",
+		"description": "展示文件标识、缩略图和元数据，打开与下载通过注入的操作处理。",
+		"doc": "apps/storybook/content/docs/components/feedback/file-card.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"默认 loading=false、disabled=false。",
+			"有 onClick 时以它为主操作，否则使用 onDownload。",
+			"调用方提供 src 并执行下载。"
+		]
+	},
+	{
+		"name": "Markdown",
+		"export": "Markdown",
+		"description": "渲染经净化的 GFM 文本、代码块和完整 Mermaid 围栏。",
+		"doc": "apps/storybook/content/docs/components/feedback/markdown.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"children 须为字符串。",
+			"自定义渲染不可信的消息正文时，保留 rehype-sanitize。",
+			"流式期间未闭合的 Mermaid 围栏按源码展示。"
+		]
+	},
+	{
+		"name": "Mermaid",
+		"export": "Mermaid",
+		"description": "展示 Mermaid 图表或源码，支持流式过程中的安全回退。",
+		"doc": "apps/storybook/content/docs/components/feedback/mermaid.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"默认 defaultRenderType=\"image\"、copyable=true、streaming=false。",
+			"流式生成、无效语法或加载外部资源的语法均回退为源码。",
+			"在 Mermaid 严格安全模式下将 SVG 作为图片渲染。"
+		]
+	},
+	{
+		"name": "ArtifactCard",
+		"export": "ArtifactCard",
+		"description": "将输出产物元数据适配到 FileCard，并注入预览与下载操作。",
+		"doc": "apps/storybook/content/docs/components/feedback/artifact-card.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"用于输出产物，输入文件使用附件组件。",
+			"调用方提供 filename，以及可选的 contentType、size、onOpen 和 onDownload。"
+		]
+	},
+	{
+		"name": "Message",
+		"export": "Message",
+		"description": "展示一条已投影的 ChatMessage，保持富文本分片顺序和执行状态。",
+		"doc": "apps/storybook/content/docs/components/general/message.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"直接消费由核心层提供的 ChatMessage。Provider SSE 在上层解析。",
+			"仅组合相邻的文本或推理分片，保留工具及产物的顺序。",
+			"包含文本的已完成助手消息支持复制。"
+		]
+	},
+	{
+		"name": "MessageList",
+		"export": "MessageList",
+		"description": "展示可滚动的消息列表、空态和滚动跟随。",
+		"doc": "apps/storybook/content/docs/components/general/message-list.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"autoScroll 默认 true，父容器需设置有界高度。",
+			"浏览较早消息时暂停跟随，回到底部时恢复。",
+			"切换 scrollKey 或清空消息会重置跟随状态，autoScroll=false 时始终禁止自动滚动。"
+		]
+	},
+	{
+		"name": "MessageHeader",
+		"export": "MessageHeader",
+		"description": "展示助手消息头部的头像、名称和时间。",
+		"doc": "apps/storybook/content/docs/components/general/message.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"纯展示组件；跳转等业务行为由调用方通过 name 或 avatar 节点自带。",
+			"Message.renderMessageHeader 提供时助手消息正文前渲染，省略时操作行回落显示时间。"
+		]
+	},
+	{
+		"name": "MessageAnchorRail",
+		"export": "MessageAnchorRail",
+		"description": "显示会话右侧锚点轨道。每轮用户消息有一个等距锚点，悬停显示回合标题和回复摘要，并高亮当前回合。",
+		"doc": "apps/storybook/content/docs/components/general/message-list.mdx",
+		"example": "examples/general.tsx",
+		"notes": [
+			"至少两个回合时才渲染，小于 md 断点时隐藏。",
+			"MessageList.anchorRail 派生回合，随滚动更新当前锚点。跳转只滚动自身容器。"
+		]
+	},
+	{
+		"name": "MessageListSkeleton",
+		"export": "MessageListSkeleton",
+		"description": "展示会话加载骨架屏。占位块对应消息布局，用户气泡在右、助手卡片在左，带扫过的微光。",
+		"doc": "apps/storybook/content/docs/components/general/message-list.mdx",
+		"example": "examples/general.tsx",
+		"notes": [
+			"通过 role=status 和 aria-label 让辅助技术读取加载状态，界面只显示占位块。",
+			"颜色及扫光时序来自 theme.css 的 --kit-skeleton-* token 和 --kit-animate-skeleton。减少动效偏好下显示静态块。"
+		]
+	},
+	{
+		"name": "ReasoningBlock",
+		"export": "ReasoningBlock",
+		"description": "显示可折叠的推理文本和生命周期状态。",
+		"doc": "apps/storybook/content/docs/components/feedback/reasoning-block.mdx",
+		"example": "examples/reasoning.tsx",
+		"notes": [
+			"初始折叠，流式期间也如此。内容或状态更新时保留用户的手动展开选择。",
+			"使用推理分片自己的状态。缺少状态时无法判定完成。",
+			"contentMaxHeight 可覆盖展开内容区默认的 max-h-80。"
+		]
+	},
+	{
+		"name": "ToolCallCard",
+		"export": "ToolCallCard",
+		"description": "展示已投影的工具调用、结构化参数、输出和状态。",
+		"doc": "apps/storybook/content/docs/components/feedback/tool-call-card.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"part 必须是 MessagePart 的 tool 分支。",
+			"工具执行与审批由相应的业务操作负责。"
+		]
+	},
+	{
+		"name": "Prompts",
+		"export": "Prompts",
+		"description": "提供开场问题或分组快捷入口，发送由调用方触发。",
+		"doc": "apps/storybook/content/docs/components/wake/prompts.mdx",
+		"example": "examples/prompts-suggestion.tsx",
+		"notes": [
+			"默认 items=[]、vertical=false、wrap=false、fadeIn=false、fadeInLeft=false。",
+			"items 为空时不渲染，分组父卡片不可选。",
+			"由调用方决定填入草稿还是发送。"
+		]
+	},
+	{
+		"name": "Sender",
+		"export": "Sender",
+		"description": "编辑、提交或停止消息，并接入调用方管理的附件与建议。",
+		"doc": "apps/storybook/content/docs/components/chat/sender.mdx",
+		"example": "examples/attachment-sender.tsx",
+		"notes": [
+			"默认 defaultValue=\"\"、submitType=\"enter\"、loading=false、submitDisabled=false、disabled=false、readOnly=false。",
+			"autoSize 默认在一到六行间自适应。",
+			"variant=workspace 把编辑区放在工具栏上方，前缀在左，发送或停止在右。默认 variant 使用行内布局。",
+			"onSubmit 后由调用方清理文本，submitDisabled 禁止提交但保留编辑。",
+			"skills 将已知 /name 标记显示为原子标签，斜杠选择器通过 Suggestion 组合。",
+			"文件上传和会话挂载由调用方负责。",
+			"strings 覆盖内置文案；界面语言由 KitLocaleProvider 提供，未提供时回落 zh-CN，词典键对齐由 check:i18n 守护。"
+		]
+	},
+	{
+		"name": "SenderHeader",
+		"export": "SenderHeader",
+		"description": "可选 Sender 顶部面板的独立导出。",
+		"doc": "apps/storybook/content/docs/components/chat/sender.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"与 Sender.Header 是同一组件，默认 open=false、closable=true。"
+		]
+	},
+	{
+		"name": "Sender.Header",
+		"export": "Sender",
+		"member": "Header",
+		"description": "在文本输入框上方显示受控的可展开面板。",
+		"doc": "apps/storybook/content/docs/components/chat/sender.mdx",
+		"example": "examples/attachment-sender.tsx",
+		"notes": [
+			"默认 open=false、closable=true。",
+			"关闭面板后保留附件和输入。"
+		]
+	},
+	{
+		"name": "SenderScaleContext",
+		"export": "SenderScaleContext",
+		"description": "workspace 输入 dock 的缩放态请求上下文：Chat 依滚动离底距离写入，Sender 在未聚焦且草稿为空时收缩成紧凑胶囊。",
+		"doc": "apps/storybook/content/docs/components/chat/sender.mdx",
+		"example": "examples/workspace-scale.tsx",
+		"notes": [
+			"无 Provider 时为 false；Sender 也可用 scaleOnBlur prop 显式传入覆盖上下文。",
+			"宿主自定义 dock 布局时提供该上下文，配合 useSenderScaleRequest 读取后做附加门控。"
+		]
+	},
+	{
+		"name": "SenderScaledChangeContext",
+		"export": "SenderScaledChangeContext",
+		"description": "缩放态生效结果回传上下文：Sender 把聚焦与草稿闸门后的最终收缩状态上报，外层布局据此与胶囊同步收放。",
+		"doc": "apps/storybook/content/docs/components/chat/sender.mdx",
+		"example": "examples/workspace-scale.tsx",
+		"notes": [
+			"Chat 的 dock 列宽与回底按钮行消费该状态，点击紧凑胶囊展开时列宽回到正常列宽。",
+			"默认实现为空函数，独立使用 Sender 无需 Provider。"
+		]
+	},
+	{
+		"name": "useSenderScaleRequest",
+		"export": "useSenderScaleRequest",
+		"kind": "helper",
+		"description": "读取当前缩放态请求，宿主需要附加门控（如附件面板展开时不缩放）时取值再传给 Sender。",
+		"doc": "apps/storybook/content/docs/components/chat/sender.mdx",
+		"example": "examples/workspace-scale.tsx",
+		"notes": [
+			"返回最近 SenderScaleContext 的值；缺省 false。"
+		]
+	},
+	{
+		"name": "SenderScaleContext.Provider",
+		"export": "SenderScaleContext",
+		"member": "Provider",
+		"description": "提供输入 dock 缩放态请求的值，Chat 在 workspace 形态内部接线。",
+		"doc": "apps/storybook/content/docs/components/chat/sender.mdx",
+		"example": "examples/workspace-scale.tsx",
+		"notes": [
+			"消费方用 useSenderScaleRequest 读取；Sender 也可用 scaleOnBlur prop 覆盖。"
+		]
+	},
+	{
+		"name": "SenderScaleContext.Consumer",
+		"export": "SenderScaleContext",
+		"member": "Consumer",
+		"description": "缩放态请求的 render-prop 消费端，等价于 useContext(SenderScaleContext)。",
+		"doc": "apps/storybook/content/docs/components/chat/sender.mdx",
+		"example": "examples/workspace-scale.tsx",
+		"notes": [
+			"新代码建议直接 useSenderScaleRequest。"
+		]
+	},
+	{
+		"name": "SenderScaledChangeContext.Provider",
+		"export": "SenderScaledChangeContext",
+		"member": "Provider",
+		"description": "接收 Sender 上报的缩放态生效结果，Chat 以 setDockScaled 接线。",
+		"doc": "apps/storybook/content/docs/components/chat/sender.mdx",
+		"example": "examples/workspace-scale.tsx",
+		"notes": [
+			"回调以 useEffect 跟随最终 scaled 变化触发；Sender 卸载时上报 false。"
+		]
+	},
+	{
+		"name": "SenderScaledChangeContext.Consumer",
+		"export": "SenderScaledChangeContext",
+		"member": "Consumer",
+		"description": "缩放态回传的 render-prop 消费端，等价于 useContext(SenderScaledChangeContext)。",
+		"doc": "apps/storybook/content/docs/components/chat/sender.mdx",
+		"example": "examples/workspace-scale.tsx",
+		"notes": [
+			"缺省实现为空函数，独立使用 Sender 无需 Provider。"
+		]
+	},
+	{
+		"name": "SessionList",
+		"export": "SessionList",
+		"description": "展示受控的会话选择、状态标记和由应用管理的行菜单插槽。",
+		"doc": "apps/storybook/content/docs/components/general/session-list.mdx",
+		"example": "examples/general.tsx",
+		"notes": [
+			"sessions、activeId、onSelect 为必填。",
+			"menu 是逐行调用的渲染参数 menu(session)。返回的元素绑定对应会话，由调用方渲染触发器、菜单和选项，onClick 直接读取该会话。",
+			"行内重命名受控。设置 editingId 进入编辑，onEdited 返回去首尾空格并截断为 120 字符的标题，空值或未变更时跳过。提交或 Escape 触发 onEditEnd，由调用方清理 editingId。",
+			"组件控制操作槽何时出现，悬停时显示、编辑时隐藏。容器、破坏性操作确认和请求由调用方负责。"
+		]
+	},
+	{
+		"name": "Tooltip",
+		"export": "Tooltip",
+		"description": "在触发器的上方、下方或侧面显示由悬停或聚焦触发的提示。",
+		"doc": "apps/storybook/content/docs/components/basic/tooltip.mdx",
+		"example": "examples/general.tsx",
+		"notes": [
+			"触发器行内渲染，截断和布局类通过调用方的 className 传入。",
+			"overflowOnly 只在触发器内容确实被截断时显示浮层。",
+			"浮层可悬停，外部滚动或调整窗口时隐藏，超过最大高度可在内部滚动，仅在客户端渲染。"
+		]
+	},
+	{
+		"name": "Menu",
+		"export": "Menu",
+		"description": "在触发器旁打开可用键盘操作的命令菜单。",
+		"doc": "apps/storybook/content/docs/components/basic/menu.mdx",
+		"example": "examples/general.tsx",
+		"notes": [
+			"基于 Radix DropdownMenu 根组件，受控用法传入 open 和 onOpenChange。"
+		]
+	},
+	{
+		"name": "MenuTrigger",
+		"export": "MenuTrigger",
+		"description": "标记用于切换菜单的元素。",
+		"doc": "apps/storybook/content/docs/components/basic/menu.mdx",
+		"example": "examples/general.tsx",
+		"notes": [
+			"使用 asChild 保留自己的按钮样式，Radix 补齐 aria-haspopup 和 aria-expanded。"
+		]
+	},
+	{
+		"name": "MenuContent",
+		"export": "MenuContent",
+		"description": "通过 Portal 渲染带主题的悬浮菜单，包含边框、阴影和入场动效。",
+		"doc": "apps/storybook/content/docs/components/basic/menu.mdx",
+		"example": "examples/general.tsx",
+		"notes": [
+			"默认 align=start、sideOffset=6，视口不够时 Radix 会翻转显示方向。"
+		]
+	},
+	{
+		"name": "MenuItem",
+		"export": "MenuItem",
+		"description": "渲染一个可选菜单行，鼠标悬停和键盘焦点共用高亮。",
+		"doc": "apps/storybook/content/docs/components/basic/menu.mdx",
+		"example": "examples/general.tsx",
+		"notes": [
+			"图标和标签直接放进 children，点击或按 Enter 触发 onSelect。"
+		]
+	},
+	{
+		"name": "MenuSeparator",
+		"export": "MenuSeparator",
+		"description": "在菜单条目之间渲染分组分隔线，默认实线。",
+		"doc": "apps/storybook/content/docs/components/basic/menu.mdx",
+		"example": "examples/general.tsx",
+		"notes": [
+			"dashed 传 true 换虚线用于轻分组；上下 4px、左右 12px 留白由组件持有。"
+		]
+	},
+	{
+		"name": "Switch",
+		"export": "Switch",
+		"description": "渲染开关控件，状态由调用方受控。",
+		"doc": "apps/storybook/content/docs/components/basic/switch.mdx",
+		"example": "examples/composer-menu.tsx",
+		"notes": [
+			"checked 与 onCheckedChange 受控；行内使用时把 aria-label 交给调用方。"
+		]
+	},
+	{
+		"name": "IconStack",
+		"export": "IconStack",
+		"description": "把多个图标叠成带描边的图标堆栈。",
+		"doc": "apps/storybook/content/docs/components/basic/icon-stack.mdx",
+		"example": "examples/composer-menu.tsx",
+		"notes": [
+			"items 为图标节点数组；常作为已选连接器的触发形态。"
+		]
+	},
+	{
+		"name": "FileTypeIcon",
+		"export": "FileTypeIcon",
+		"description": "渲染带品牌色的产物文件类型图标，覆盖文档、表格、代码与媒体等常见类型。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"源 PNG 放 scripts/kit/file-icons/（源不入库），由 pnpm gen:icons 以 base64 内联生成，不产生独立资产文件。",
+			"图标固定彩色，无 color 属性；size 默认 16，产物卡常用 24。",
+			"copy-in 与 npm dist 均零 bundler 配置。",
+			"file 键为灰色空白文件兜底图标：未收录扩展名由调用方以 fileIconType 返回 undefined 时回落到它。"
+		]
+	},
+	{
+		"name": "fileIconType",
+		"export": "fileIconType",
+		"kind": "helper",
+		"description": "按 MIME 与扩展名判定 FileTypeIcon 类型键，未收录扩展返回 undefined。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"MIME 优先（image/audio/video、application/pdf），其次扩展名别名表（如 csv 归入 xls、tsx 归入 ts）。",
+			"返回 undefined 时调用方回落 FileTypeIcon type=\"file\" 兜底图标（产物卡与文件卡已内置）。"
+		]
+	},
+	{
+		"name": "PillButton",
+		"export": "PillButton",
+		"description": "渲染胶囊形触发按钮，常配计数徽标与图标。",
+		"doc": "apps/storybook/content/docs/components/basic/pill-button.mdx",
+		"example": "examples/composer-menu.tsx",
+		"notes": [
+			"disabled 时整颗变暗；asChild 语义与 MenuTrigger 相同。"
+		]
+	},
+	{
+		"name": "MenuSubContent",
+		"export": "MenuSubContent",
+		"description": "渲染二级菜单弹层，宽度由调用方固定避免勾选抖动。",
+		"doc": "apps/storybook/content/docs/components/basic/menu.mdx",
+		"example": "examples/composer-menu.tsx",
+		"notes": [
+			"键盘右方向键进入，Escape 或左方向键返回一级。"
+		]
+	},
+	{
+		"name": "MenuSubTrigger",
+		"export": "MenuSubTrigger",
+		"description": "渲染打开二级菜单的触发行。",
+		"doc": "apps/storybook/content/docs/components/basic/menu.mdx",
+		"example": "examples/composer-menu.tsx",
+		"notes": [
+			"缺省渲染右向箭头，trailing 插槽可接管右侧区；icon 与 description 组成四段 anatomy。"
+		]
+	},
+	{
+		"name": "MenuSub",
+		"export": "MenuSub",
+		"description": "包裹二级菜单的触发器与内容。",
+		"doc": "apps/storybook/content/docs/components/basic/menu.mdx",
+		"example": "examples/composer-menu.tsx",
+		"notes": [
+			"MenuSubTrigger 与 MenuSubContent 必须成对出现在 MenuSub 内。"
+		]
+	},
+	{
+		"name": "MenuLabel",
+		"export": "MenuLabel",
+		"description": "在菜单内渲染分组标题行。",
+		"doc": "apps/storybook/content/docs/components/basic/menu.mdx",
+		"example": "examples/composer-menu.tsx",
+		"notes": [
+			"左右 12px、上下 8px 留白由组件持有；行内容可以是文案或带计数的组合。"
+		]
+	},
+	{
+		"name": "ModelSelector",
+		"export": "ModelSelector",
+		"description": "Sender 底栏的受控模型选择器：智能模式与推荐模型两个分区，内置 MA 目录。",
+		"doc": "apps/storybook/content/docs/components/express/model-selector.mdx",
+		"example": "examples/model-selector.tsx",
+		"notes": [
+			"value 在模式与模型两份清单里查同一个 id；modes/models 传入即整组替换内置目录。",
+			"icon 用 ReactNode 注入自带颜色的品牌 mark（不走单色 icon 管线），选中项回显在触发器上。"
+		]
+	},
+	{
+		"name": "CascadeMenu",
+		"export": "CascadeMenu",
+		"description": "级联选择器根：透传 Radix DropdownMenu Root，受控 open 与 modal 原样可用。",
+		"doc": "apps/storybook/content/docs/components/basic/cascade-menu.mdx",
+		"example": "examples/cascade-menu.tsx",
+		"notes": [
+			"与 Menu 同形；需要更软的默认弹层（14px 圆角、token 阴影）时改用 Menu。"
+		]
+	},
+	{
+		"name": "CascadeMenuTrigger",
+		"export": "CascadeMenuTrigger",
+		"description": "级联选择器触发器，asChild 挂到自己的按钮。",
+		"doc": "apps/storybook/content/docs/components/basic/cascade-menu.mdx",
+		"example": "examples/cascade-menu.tsx",
+		"notes": [
+			"透传 Radix Trigger；键盘与 Escape 行为由 Radix 处理。"
+		]
+	},
+	{
+		"name": "CascadeMenuContent",
+		"export": "CascadeMenuContent",
+		"description": "定型级联一级弹层：16px 圆角、设计稿阴影、内边距 4 与条目间 2，宽度由调用方固定。",
+		"doc": "apps/storybook/content/docs/components/basic/cascade-menu.mdx",
+		"example": "examples/cascade-menu.tsx",
+		"notes": [
+			"224 宽等设计宽度用 className 固定（如 w-56）。",
+			"align、sideOffset、alignOffset 可配；弹层挂侧栏右侧这类偏移由调用方配置。"
+		]
+	},
+	{
+		"name": "CascadeMenuItem",
+		"export": "CascadeMenuItem",
+		"description": "定型级联条目：32 高、13/20 文案、12px 圆角，danger 置危险色。",
+		"doc": "apps/storybook/content/docs/components/basic/cascade-menu.mdx",
+		"example": "examples/cascade-menu.tsx",
+		"notes": [
+			"图标由调用方按 16px 传入（如 size-4 的 svg），色随行内 currentColor。",
+			"基座与 MenuItem 共享；不可逆操作仍须先走确认弹窗。"
+		]
+	},
+	{
+		"name": "CascadeMenuSeparator",
+		"export": "CascadeMenuSeparator",
+		"description": "定型危险区前的实线分组线（--kit-border，上下 4、左右 12 缩进）。",
+		"doc": "apps/storybook/content/docs/components/basic/cascade-menu.mdx",
+		"example": "examples/cascade-menu.tsx",
+		"notes": [
+			"与 MenuSeparator 的 border-subtle 轻分组线不同档；本组件固定实线。"
+		]
+	},
+	{
+		"name": "CascadeMenuSub",
+		"export": "CascadeMenuSub",
+		"description": "包裹级联二级的触发器与内容，透传 Radix Sub。",
+		"doc": "apps/storybook/content/docs/components/basic/cascade-menu.mdx",
+		"example": "examples/cascade-menu.tsx",
+		"notes": [
+			"CascadeMenuSubTrigger 与 CascadeMenuSubContent 必须成对出现在 CascadeMenuSub 内。"
+		]
+	},
+	{
+		"name": "CascadeMenuSubTrigger",
+		"export": "CascadeMenuSubTrigger",
+		"description": "级联二级触发行，缺省渲染右向箭头，与 MenuSubTrigger 同形。",
+		"doc": "apps/storybook/content/docs/components/basic/cascade-menu.mdx",
+		"example": "examples/cascade-menu.tsx",
+		"notes": [
+			"trailing 插槽可接管右侧区；icon 与 description 组成四段 anatomy。"
+		]
+	},
+	{
+		"name": "CascadeMenuSubContent",
+		"export": "CascadeMenuSubContent",
+		"description": "定型级联二级弹层，与一级弹层同规格，offset 可配。",
+		"doc": "apps/storybook/content/docs/components/basic/cascade-menu.mdx",
+		"example": "examples/cascade-menu.tsx",
+		"notes": [
+			"宽度由调用方固定避免抖动；align、sideOffset、alignOffset 可配。"
+		]
+	},
+	{
+		"name": "Suggestion",
+		"export": "Suggestion",
+		"description": "将可用键盘操作的命令菜单与受控文本输入框组合。",
+		"doc": "apps/storybook/content/docs/components/express/suggestion.mdx",
+		"example": "examples/prompts-suggestion.tsx",
+		"notes": [
+			"默认 items=[]、block=false。未提供 trigger 时，调用 onTrigger 才打开。",
+			"自动模式接收受控 value、caret 和 trigger。Escape 关闭本次查询，直至查询值变化。",
+			"将 onKeyDown 和 inputProps 同时传给 Sender，确保 Enter 或 Tab 选择选项时不发送消息。",
+			"调用方通过 onSelect(value, item, context) 定义筛选后的插入行为。"
+		]
+	},
+	{
+		"name": "ToolApprovalCard",
+		"export": "ToolApprovalCard",
+		"description": "审阅真实工具参数并明确允许或拒绝一个待处理调用。",
+		"doc": "apps/storybook/content/docs/components/feedback/tool-approval.mdx",
+		"example": "examples/approval-card.tsx",
+		"notes": [
+			"只有可操作的待审批请求允许做决定。",
+			"允许和拒绝直接提交，服务端按 Provider 状态再次校验。",
+			"结果不确定时须刷新。submitted 只表示审批决定已提交。",
+			"调用方提供 submitApproval、refreshApprovals，以及可选的 stop。"
+		]
+	},
+	{
+		"name": "ClarificationCard",
+		"export": "ClarificationCard",
+		"description": "在聊天输入区上方回答智能体提出的问答、单选或多选问题。",
+		"doc": "apps/storybook/content/docs/components/feedback/tool-approval.mdx",
+		"example": "examples/clarification-card.tsx",
+		"notes": [
+			"调用方传入已经核对的待答请求，按 request_event_id 保持组件身份。",
+			"可部分提交并确认未答题数，或跳过整组。",
+			"提交由 onResponse 回调执行，调用方法以 SDK 会话待办与回填接口为准。"
+		]
+	},
+	{
+		"name": "ToolApprovalGroup",
+		"export": "ToolApprovalGroup",
+		"description": "横向分页展示多个待审批工具，每次显示一张卡片。",
+		"doc": "apps/storybook/content/docs/components/feedback/tool-approval.mdx",
+		"example": "examples/approvals.tsx",
+		"notes": [
+			"仅渲染当前项和 1/N 分页指示，决定当前项后自动前往下一个待审批项。",
+			"只要所选项仍在列表中，手动分页选择就会保留。",
+			"approvals 为空时不渲染，回调与 ToolApprovalCard 相同。"
+		]
+	},
+	{
+		"name": "PlazaCard",
+		"export": "PlazaCard",
+		"description": "展示一个广场条目，在打开 Agent 时通知调用方。",
+		"doc": "apps/storybook/content/docs/components/plaza/plaza-card.mdx",
+		"example": "examples/discovery-usage.tsx",
+		"notes": [
+			"onOpen 接收条目 slug，导航及会话选择由调用方负责。"
+		]
+	},
+	{
+		"name": "CategoryTabs",
+		"export": "CategoryTabs",
+		"description": "受控选择广场分类或精选标签页。",
+		"doc": "apps/storybook/content/docs/components/plaza/category-tabs.mdx",
+		"example": "examples/discovery-usage.tsx",
+		"notes": [
+			"在传入分类的开头插入 featured。",
+			"分类数据可包含数量，当前界面只展示分类。"
+		]
+	},
+	{
+		"name": "MeterBar",
+		"export": "MeterBar",
+		"description": "将额度用量展示为有界进度或不限量轨道。",
+		"doc": "apps/storybook/content/docs/components/plaza/meter-bar.mdx",
+		"example": "examples/discovery-usage.tsx",
+		"notes": [
+			"默认 unlimited=false、className=\"\"。",
+			"填充限制在 0–100%，max 为非正数时不填充。"
+		]
+	},
+	{
+		"name": "ActivityHeatmap",
+		"export": "ActivityHeatmap",
+		"description": "展示调用方提供的每日活动及相对强度。",
+		"doc": "apps/storybook/content/docs/components/plaza/activity-heatmap.mdx",
+		"example": "examples/discovery-usage.tsx",
+		"notes": [
+			"保留输入顺序，日期字符串须唯一。",
+			"查询、排序和补齐缺失日期由调用方负责。"
+		]
+	},
+	{
+		"name": "SkillGlyph",
+		"export": "SkillGlyph",
+		"description": "渲染技能标签和建议条目共用的书本图标。",
+		"doc": "apps/storybook/content/docs/components/express/suggestion.mdx",
+		"example": "examples/prompts-suggestion.tsx",
+		"notes": [
+			"装饰性 SVG 带 aria-hidden=true，尺寸和颜色由 className 指定。",
+			"可用作 Suggestion 条目图标，使自定义技能选择器与 Sender 的技能标签一致。"
+		]
+	},
+	{
+		"name": "McpGlyph",
+		"export": "McpGlyph",
+		"description": "渲染 MCP 标签和建议条目共用的扳手图标。",
+		"doc": "apps/storybook/content/docs/components/express/suggestion.mdx",
+		"example": "examples/attachment-sender.tsx",
+		"notes": [
+			"装饰性 SVG 带 aria-hidden=true，尺寸和颜色由 className 指定。",
+			"可用作 Suggestion 的 MCP 候选条目图标，与 Sender 的 @name 标记投影 chip 同形（ADR-0016）。"
+		]
+	},
+	{
+		"name": "ArchiveIcon",
+		"export": "ArchiveIcon",
+		"description": "渲染用于归档操作的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx"
+	},
+	{
+		"name": "ArrowsDiagonalIcon",
+		"export": "ArrowsDiagonalIcon",
+		"description": "渲染对角向外双箭头形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "ArrowsDiagonalMinimize2Icon",
+		"export": "ArrowsDiagonalMinimize2Icon",
+		"description": "渲染对角向内双箭头形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "BookIcon",
+		"export": "BookIcon",
+		"description": "渲染打开书本形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "BrainIcon",
+		"export": "BrainIcon",
+		"description": "渲染大脑形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "BrandBilibiliIcon",
+		"export": "BrandBilibiliIcon",
+		"description": "渲染 Bilibili 电视形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "BrandGithubIcon",
+		"export": "BrandGithubIcon",
+		"description": "渲染 GitHub 品牌标志形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "ChevronDownIcon",
+		"export": "ChevronDownIcon",
+		"description": "渲染展开收起用的向下箭头单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "ChevronRightIcon",
+		"export": "ChevronRightIcon",
+		"description": "渲染折叠标记用的朝右箭头单色图标（自带 40% 墨色，展开时旋转 90° 朝下）。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "CircleCheckFilledIcon",
+		"export": "CircleCheckFilledIcon",
+		"description": "渲染实心圆内对勾的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。",
+			"实心图标：执行过程完成态由调用方显式传主文字色，非成功语义色。"
+		]
+	},
+	{
+		"name": "CircleCheckIcon",
+		"export": "CircleCheckIcon",
+		"description": "渲染圆圈内的描边对勾图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx"
+	},
+	{
+		"name": "CircleXIcon",
+		"export": "CircleXIcon",
+		"description": "渲染圆圈内的描边叉号图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx"
+	},
+	{
+		"name": "ClipboardIcon",
+		"export": "ClipboardIcon",
+		"description": "渲染剪贴板形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx"
+	},
+	{
+		"name": "CodeIcon",
+		"export": "CodeIcon",
+		"description": "渲染尖括号代码形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "CopyIcon",
+		"export": "CopyIcon",
+		"description": "渲染双层卡片复制形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "DownloadIcon",
+		"export": "DownloadIcon",
+		"description": "渲染向下箭头与托盘形状的单色下载图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "EditIcon",
+		"export": "EditIcon",
+		"description": "渲染编辑笔与底框形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "ExitFullscreenIcon",
+		"export": "ExitFullscreenIcon",
+		"description": "渲染用于退出全屏的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx"
+	},
+	{
+		"name": "FileDescriptionIcon",
+		"export": "FileDescriptionIcon",
+		"description": "渲染带文字行的文档形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "InfoIcon",
+		"export": "InfoIcon",
+		"description": "渲染用于提示说明的单色信息图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx"
+	},
+	{
+		"name": "LayoutSidebarRightCollapseIcon",
+		"export": "LayoutSidebarRightCollapseIcon",
+		"description": "渲染右侧栏收起形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "PackageIcon",
+		"export": "PackageIcon",
+		"description": "渲染立体包裹形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "PaperclipIcon",
+		"export": "PaperclipIcon",
+		"description": "渲染回形针形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "PinnedIcon",
+		"export": "PinnedIcon",
+		"description": "渲染用于标记置顶状态的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx"
+	},
+	{
+		"name": "PlayerPlayIcon",
+		"export": "PlayerPlayIcon",
+		"description": "渲染播放三角形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "PreviewIcon",
+		"export": "PreviewIcon",
+		"description": "渲染眼睛形状的单色预览图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "RefreshIcon",
+		"export": "RefreshIcon",
+		"description": "渲染循环箭头形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "SearchIcon",
+		"export": "SearchIcon",
+		"description": "渲染放大镜形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "SettingsIcon",
+		"export": "SettingsIcon",
+		"description": "渲染齿轮形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "SidebarCollapseIcon",
+		"export": "SidebarCollapseIcon",
+		"description": "渲染侧栏收起（分栏方块 + 向左箭头）形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "SidebarExpandIcon",
+		"export": "SidebarExpandIcon",
+		"description": "渲染侧栏展开（分栏方块 + 向右箭头）形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "TextRecognitionIcon",
+		"export": "TextRecognitionIcon",
+		"description": "渲染取景框与文字行形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "ToolIcon",
+		"export": "ToolIcon",
+		"description": "渲染扳手形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "TrashIcon",
+		"export": "TrashIcon",
+		"description": "渲染垃圾桶形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。",
+			"源文件的语义色（红）已归一，删除等危险操作请显式传 color=\"var(--kit-danger)\"。"
+		]
+	},
+	{
+		"name": "WorldIcon",
+		"export": "WorldIcon",
+		"description": "渲染地球经纬线形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	},
+	{
+		"name": "XIcon",
+		"export": "XIcon",
+		"description": "渲染交叉关闭形状的单色图标。",
+		"doc": "apps/storybook/content/docs/components/basic/icons.mdx",
+		"example": "examples/icons.tsx",
+		"notes": [
+			"size 设置宽高，默认 16；color 落 style.color，经 currentColor 染色，默认继承父级文字色。",
+			"源 SVG 放 scripts/kit/icons/（源不入库），经 pnpm gen:icons 生成 React 与 Vue 组件；生成器把色值统一归一为 currentColor。"
+		]
+	}
 ]
