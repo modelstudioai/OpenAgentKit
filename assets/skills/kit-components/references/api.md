@@ -573,7 +573,7 @@ export function AsidePanel({ title, closeButton, children, className, ...props }
 | `closeButton` | 否 | `ReactNode` |
 | `children` | 是 | `ReactNode` |
 
-<!-- source-sha256: d32171e888c58db74295c748ae2d322032482cea72089a4feb04fc391092c1a4; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
+<!-- source-sha256: c6064eedddabe59627975e6ef13af72bac68885b31380d2a790ccbec1b6484a8; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
 
 ## AsidePanelSection
 
@@ -602,7 +602,7 @@ export function AsidePanelSection({ title, count, divider, collapsible, defaultO
 | `children` | 否 | `ReactNode` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: d32171e888c58db74295c748ae2d322032482cea72089a4feb04fc391092c1a4; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
+<!-- source-sha256: c6064eedddabe59627975e6ef13af72bac68885b31380d2a790ccbec1b6484a8; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
 
 ## AsidePanelDivider
 
@@ -619,7 +619,7 @@ export function AsidePanelDivider(): JSX.Element;
 ```
 
 
-<!-- source-sha256: d32171e888c58db74295c748ae2d322032482cea72089a4feb04fc391092c1a4; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
+<!-- source-sha256: c6064eedddabe59627975e6ef13af72bac68885b31380d2a790ccbec1b6484a8; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
 
 ## AsidePanelRow
 
@@ -639,7 +639,7 @@ export function AsidePanelRow({ className, interactive, children, ...props }: HT
 | --- | --- | --- |
 | `interactive` | 否 | `boolean \| undefined` |
 
-<!-- source-sha256: d32171e888c58db74295c748ae2d322032482cea72089a4feb04fc391092c1a4; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
+<!-- source-sha256: c6064eedddabe59627975e6ef13af72bac68885b31380d2a790ccbec1b6484a8; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
 
 ## AsidePanelRowButton
 
@@ -657,7 +657,7 @@ export function AsidePanelRowButton({ className, type, children, ...props }: But
 ```
 
 
-<!-- source-sha256: d32171e888c58db74295c748ae2d322032482cea72089a4feb04fc391092c1a4; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
+<!-- source-sha256: c6064eedddabe59627975e6ef13af72bac68885b31380d2a790ccbec1b6484a8; doc-sha256: 539ba440cb59609d1a94e5ceb3de83b01ffb426b94fd39e9349dfa5bbe472d9a -->
 
 ## DesktopAside
 
@@ -1012,7 +1012,7 @@ export function ConfirmDialog({ title, body, confirmLabel, cancelLabel, danger, 
 | `onCancel` | 是 | `() => void` |
 | `strings` | 否 | `Partial<ConfirmDialogStrings> \| undefined` |
 
-<!-- source-sha256: 46d800665bd33ea91d015623492d815a6a9b075e809f3efda8796090c89cdee9; doc-sha256: 6ffeceeff3e5fe1159ba5bad8261c2ee7530183ee5eb57c69ba1bcc699ecb8c6 -->
+<!-- source-sha256: 3451954957f5192a153332ba8389e985948ab6232de4113158c2bff8378f44de; doc-sha256: 6ffeceeff3e5fe1159ba5bad8261c2ee7530183ee5eb57c69ba1bcc699ecb8c6 -->
 
 ## PromptDialog
 
@@ -1238,7 +1238,7 @@ export function SessionSearchDialog({ open, onOpenChange, query, onQueryChange, 
 | `emptyContent` | 否 | `ReactNode` |
 | `strings` | 否 | `Partial<SessionSearchStrings> \| undefined` |
 
-<!-- source-sha256: ddc8a0f488d399cece5dad8df55dbea7793dfbb9bc852d84a83fd1e57bdc4cc4; doc-sha256: 3a034a019c1c66222a63cbea73da12293f4858d2fc8b24ebde1a34e799aa58ca -->
+<!-- source-sha256: ca4c5c0d4fe5a056378f3efe2a38503a5707871bb61ff965efdb0bd31218dcf7; doc-sha256: 3a034a019c1c66222a63cbea73da12293f4858d2fc8b24ebde1a34e799aa58ca -->
 
 ## StatusIndicator
 
@@ -1431,7 +1431,7 @@ export function Mermaid({ children, header, className, defaultRenderType, copyab
 | `onRenderTypeChange` | 否 | `((value: "image" \| "code") => void) \| undefined` |
 | `strings` | 否 | `Partial<MermaidStrings> \| undefined` |
 
-<!-- source-sha256: 59b154ef6f0910a312bf0fbda14309996079abd1f82e9f2b5a15f74c028e19aa; doc-sha256: 8afd210d59db931e0e97d9f5cca6a4df1bdce57851c63bc9b99e4471be22bde3 -->
+<!-- source-sha256: b0f603d3c0d9c12182b9004c2a1f0745a9ae1685c679425615e60608010f954c; doc-sha256: 8afd210d59db931e0e97d9f5cca6a4df1bdce57851c63bc9b99e4471be22bde3 -->
 
 ## ArtifactCard
 
@@ -1443,22 +1443,23 @@ export function Mermaid({ children, header, className, defaultRenderType, copyab
 [可编译示例](../examples/content.tsx)
 
 - 用于输出产物，输入文件使用附件组件。
-- 调用方提供 filename，以及可选的 contentType、onOpen 和 onDownload。
+- 调用方提供 filename，以及可选的 contentType、size、onOpen 和 onDownload。
 
 ```ts
-export function ArtifactCard({ filename, contentType, onOpen, onDownload, className, strings: stringsOverride, }: { filename: string; contentType?: string; onOpen?: () => void; onDownload?: () => void; className?: string; strings?: Partial<ArtifactCardStrings>; }): JSX.Element;
+export function ArtifactCard({ filename, contentType, size, onOpen, onDownload, className, strings: stringsOverride, }: { filename: string; contentType?: string; size?: number; onOpen?: () => void; onDownload?: () => void; className?: string; strings?: Partial<ArtifactCardStrings>; }): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `filename` | 是 | `string` |
 | `contentType` | 否 | `string \| undefined` |
+| `size` | 否 | `number \| undefined` |
 | `onOpen` | 否 | `(() => void) \| undefined` |
 | `onDownload` | 否 | `(() => void) \| undefined` |
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ArtifactCardStrings> \| undefined` |
 
-<!-- source-sha256: 6a7ad39a1e7580da2919750a2b931ad1930c8d8af9a2c029fc4874752f7997c0; doc-sha256: 61b0db374d8e5680f9270a1ef2776b2787351db904429d5b933fc737c607670b -->
+<!-- source-sha256: 6125f8afa2abedcb46d756aee4547a05a2038a22d4f374d3684cc6577be94d3a; doc-sha256: 0e97b39573a986142ed076960504008b69d57274244de10ff11bbfe41be4b97a -->
 
 ## Message
 
@@ -1493,7 +1494,7 @@ export function Message({ message, variant, onArtifactDownload, onArtifactOpen, 
 | `onFeedbackChange` | 否 | `((value: ActionsFeedbackValue) => void) \| undefined` |
 | `strings` | 否 | `Partial<MessageStrings> \| undefined` |
 
-<!-- source-sha256: 2aef88a070db933113541016095f4d83fb25b8b0581919bf6f7b364fb4ce44a3; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
+<!-- source-sha256: f2e51a490d5b58368aaf6afcb95e1aae223883061b7fc240e626858d30ba87be; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
 
 ## MessageList
 
@@ -1646,7 +1647,7 @@ export function ReasoningBlock({ text, status, className, contentMaxHeight, stri
 | `contentMaxHeight` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ReasoningBlockStrings> \| undefined` |
 
-<!-- source-sha256: a972ab3f361cce1c4d220ffccc27c2584484d63cf7a54efe97252b18a45b7dba; doc-sha256: a714309f1cecee87a5df402f8880edd0100d4b6add06d8fd44f3b615f362915c -->
+<!-- source-sha256: 23f2c975d3971f61b61a91d43e16ee44f8c72e92465b89f7e41d1a6732630aca; doc-sha256: a714309f1cecee87a5df402f8880edd0100d4b6add06d8fd44f3b615f362915c -->
 
 ## ToolCallCard
 

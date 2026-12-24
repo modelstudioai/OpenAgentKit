@@ -546,7 +546,7 @@
 		"example": "examples/content.tsx",
 		"notes": [
 			"用于输出产物，输入文件使用附件组件。",
-			"调用方提供 filename，以及可选的 contentType、onOpen 和 onDownload。"
+			"调用方提供 filename，以及可选的 contentType、size、onOpen 和 onDownload。"
 		]
 	},
 	{

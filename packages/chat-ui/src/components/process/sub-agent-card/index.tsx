@@ -5,17 +5,12 @@ import { canPreviewArtifact } from "../../artifact-card/index.tsx";
 import { FileCard } from "../../file-card/index.tsx";
 import { format, resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { Markdown } from "../../markdown/index.tsx";
+import { formatDuration } from "../duration.ts";
 import { ReasoningBlock } from "../reasoning-block/index.tsx";
 import { ToolCallCard } from "../tool-call-card/index.tsx";
 import subAgentCardStrings, { type SubAgentCardStrings } from "./strings.ts";
 
-export function formatDuration(ms: number): string {
-	const total = Math.max(0, Math.floor(ms / 1000));
-	if (total < 60) return `${total}s`;
-	const minutes = Math.floor(total / 60);
-	if (minutes < 60) return `${minutes}m${total % 60}s`;
-	return `${Math.floor(minutes / 60)}h${minutes % 60}m`;
-}
+export { formatDuration };
 
 type ArtifactPart = Extract<MessagePart, { type: "artifact" }>;
 

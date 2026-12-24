@@ -1,10 +1,23 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronRightIcon, CircleCheckFilledIcon } from "../../icons/index.tsx";
 import { resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { Markdown } from "../../markdown/index.tsx";
 import { ProcessDots, ProcessSpinner } from "../step/index.tsx";
 import reasoningBlockStrings, { type ReasoningBlockStrings } from "./strings.ts";
 import { thinkingActiveUrl } from "./thinking-active-src.ts";
+
+/** 展开内容上下渐隐高度：设计稿「顶部渐隐 / 40px」实际为 48px 的渐隐层。 */
+const SCROLL_FADE_PX = 48;
+
+/** 只在还有未展示内容的方向渐隐：到顶不出顶部，到底不出底部。 */
+function scrollFadeMask(top: boolean, bottom: boolean): string | undefined {
+	if (top && bottom) {
+		return `linear-gradient(to bottom, transparent 0, #000 ${SCROLL_FADE_PX}px, #000 calc(100% - ${SCROLL_FADE_PX}px), transparent 100%)`;
+	}
+	if (top) return `linear-gradient(to bottom, transparent 0, #000 ${SCROLL_FADE_PX}px)`;
+	if (bottom) return `linear-gradient(to bottom, #000 calc(100% - ${SCROLL_FADE_PX}px), transparent 100%)`;
+	return undefined;
+}
 
 /** 思考中动效图标（bfal 稿同款 APNG 动图）：加载失败或 prefers-reduced-motion 时回落静态旋转环。 */
 function ThinkingActiveIcon() {
@@ -51,6 +64,32 @@ export function ReasoningBlock({
 	const streaming = status === "streaming";
 	const label = status === "failed" ? strings.failed : status === "interrupted" ? strings.interrupted : strings.label;
 	const open = streaming || Boolean(text);
+	// 展开区滚动渐隐：只在对应方向还有被遮住的内容时出现（到顶不显示顶部、到底不显示底部）。
+	const scrollRef = useRef<HTMLDivElement | null>(null);
+	const [scrollFade, setScrollFade] = useState({ top: false, bottom: false });
+	useEffect(() => {
+		const node = scrollRef.current;
+		if (!node) return;
+		const sync = () => {
+			const overflow = node.scrollHeight - node.clientHeight > 1;
+			const top = overflow && node.scrollTop > 1;
+			const bottom = overflow && node.scrollTop + node.clientHeight < node.scrollHeight - 1;
+			setScrollFade((prev) => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }));
+		};
+		sync();
+		node.addEventListener("scroll", sync, { passive: true });
+		// 折叠/展开改可视高度、流式追加文本改内容高度，两种都要重算，不能只靠 scroll 事件。
+		const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(sync);
+		resize?.observe(node);
+		const mutation = typeof MutationObserver === "undefined" ? null : new MutationObserver(sync);
+		mutation?.observe(node, { childList: true, subtree: true, characterData: true });
+		return () => {
+			node.removeEventListener("scroll", sync);
+			resize?.disconnect();
+			mutation?.disconnect();
+		};
+	}, []);
+	const fadeMask = scrollFadeMask(scrollFade.top, scrollFade.bottom);
 	return (
 		<details
 			open={open}
@@ -90,6 +129,8 @@ export function ReasoningBlock({
 			</summary>
 			{/* bfal 稿 detail：0 24 16 内边距 + 6px 细滚动条（thumb 取 --kit-scrollbar-thumb）。 */}
 			<div
+				ref={scrollRef}
+				style={fadeMask ? { maskImage: fadeMask, WebkitMaskImage: fadeMask } : undefined}
 				className={`min-w-0 overflow-y-auto pr-6 pb-4 pl-6 [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[var(--kit-scrollbar-thumb)] ${contentMaxHeight}`}
 			>
 				<Markdown variant="thinking">{text}</Markdown>

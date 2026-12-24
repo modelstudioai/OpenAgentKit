@@ -808,7 +808,7 @@ export type SessionEvent = { type: string; event_id?: string | undefined; role?:
 | `code` | 否 | `string \| null \| undefined` |
 | `message` | 否 | `string \| null \| undefined` |
 
-<!-- source-sha256: 19898cd813f32186233349faf10be579ce2e7ab95461563eb7b354c2abd7ad1f; doc-sha256: 28a2b134f45aa633a78c3ea7121a45f36a7d0f24b115f5c09016b6e855f4b254 -->
+<!-- source-sha256: c81480179da9f4b81a491e6f3beb3bccdbd50d10dc1daaa96c5f6bd129ced7b7; doc-sha256: 28a2b134f45aa633a78c3ea7121a45f36a7d0f24b115f5c09016b6e855f4b254 -->
 
 ## SendMessageRequest
 
@@ -831,7 +831,7 @@ export type SendMessageRequest = { text: string; skills?: string[] | undefined; 
 | `attachments` | 否 | `{ file_id: string; filename?: string \| undefined; mount_path?: string \| undefined; size?: number \| undefined; }[] \| undefined` |
 | `client_message_id` | 否 | `string \| undefined` |
 
-<!-- source-sha256: 405fb418f87e57885b50c7e8fe8c7b1ff4f2f88b749d346e2929de204480e6b4; doc-sha256: 6f11439da4971cc309855b37352b1e3badc508474272e75357c087a89868f7f3 -->
+<!-- source-sha256: fba1e30b0dd2a2da23555899cf445b853499916623a70ca5ac70b80151197c48; doc-sha256: 6f11439da4971cc309855b37352b1e3badc508474272e75357c087a89868f7f3 -->
 
 ## SendMessageResponse
 
@@ -853,7 +853,7 @@ export type SendMessageResponse = { session_id: string; accepted: boolean; event
 | `accepted` | 是 | `boolean` |
 | `event_ids` | 是 | `string[]` |
 
-<!-- source-sha256: 405fb418f87e57885b50c7e8fe8c7b1ff4f2f88b749d346e2929de204480e6b4; doc-sha256: 2880ad06449f8ee03d21516df73b495847ca615bef06d20c50da0bdc296bace0 -->
+<!-- source-sha256: fba1e30b0dd2a2da23555899cf445b853499916623a70ca5ac70b80151197c48; doc-sha256: 2880ad06449f8ee03d21516df73b495847ca615bef06d20c50da0bdc296bace0 -->
 
 ## ToolApprovalsResponse
 
