@@ -8,6 +8,20 @@ export default {
 	untitledSession: "Untitled session",
 	newSession: "New session",
 	localTools: {
+		computerUse: "Computer Use",
+		computerUseStarting: "Checking the runtime and permissions",
+		computerUseFailed:
+			"Computer Use is not ready. Check macOS permissions, the selected display, and the Freefall runtime.",
+		computerUseTask:
+			"After you confirm, Freefall will read the selected display. Kit can send a message to your own chat when the task specifies the recipient and exact text. Kit Server forwards screen images to the planning model. You can stop the task at any time.",
+		computerUseRun: "Review authorization",
+		computerUseActive:
+			"Computer Use is active for this conversation. Turn it off to configure the workspace, terminal, MCP, or local skills.",
+		computerUseRequiresDisconnect: "Disconnect the current workspace to turn on Computer Use.",
+		computerUseDescription:
+			"Choose a display to enable desktop tools for this conversation. Each task requires confirmation.",
+		openSettings: "Configure local tools",
+		waitingTitle: "Waiting for a local connection",
 		title: "Local tools",
 		intro:
 			"The agent can only use tools you select and enable for this conversation. It receives tool descriptions and outputs. Check for sensitive information. Disconnect to revoke access.",
@@ -86,8 +100,7 @@ export default {
 		enable: "Enable local tools",
 		save: "Save changes",
 		disconnect: "Disconnect",
-		waiting:
-			"The agent is waiting for access to local tools. Connect and enable the tools you need, or stop this turn.",
+		waiting: "Enable the local tools you need to resume this task.",
 		locked: "You can change tools and permissions after the turn ends.",
 		retry: "Check status",
 		failed: "Action failed. Check the current status.",

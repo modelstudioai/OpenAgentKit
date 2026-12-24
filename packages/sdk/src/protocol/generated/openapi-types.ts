@@ -25957,6 +25957,21 @@ export interface paths {
                     };
                 };
                 /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
                 429: {
                     headers: {
                         [name: string]: unknown;
@@ -26104,6 +26119,21 @@ export interface paths {
                 };
                 /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
                 409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                428: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -26462,6 +26492,431 @@ export interface paths {
                     };
                 };
                 /** @description 澄清操作未通过会话授权、状态或 Provider 校验 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kit/sessions/{sessionId}/local-tools/computer-use/chat/completions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description 必填的 Kit 协议版本；当前要求 2.x，缺失或主版本不匹配返回 409。 */
+                    "x-kit-protocol-version": string;
+                };
+                path: {
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        call: {
+                            request_event_id: string;
+                            call_id: string;
+                            session_thread_id?: string;
+                        };
+                        authorization: string;
+                        completion: {
+                            /** @enum {string} */
+                            model: "qwen3.8-flash";
+                            /** @enum {boolean} */
+                            stream: true;
+                            messages: {
+                                /** @enum {string} */
+                                role: "system" | "user" | "assistant";
+                                content: string | ({
+                                    /** @enum {string} */
+                                    type: "text";
+                                    text: string;
+                                } | {
+                                    /** @enum {string} */
+                                    type: "image_url";
+                                    image_url: {
+                                        url: string;
+                                    };
+                                })[];
+                            }[];
+                            max_tokens: number;
+                            temperature?: number;
+                            stream_options?: {
+                                include_usage: boolean;
+                            };
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description 本次桌面操作的规划模型事件流 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/event-stream": string;
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kit/sessions/{sessionId}/local-tools/computer-use/authorization": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description 必填的 Kit 协议版本；当前要求 2.x，缺失或主版本不匹配返回 409。 */
+                    "x-kit-protocol-version": string;
+                };
+                path: {
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        call: {
+                            request_event_id: string;
+                            call_id: string;
+                            session_thread_id?: string;
+                        };
+                        task: {
+                            text: string;
+                            action?: {
+                                /** @enum {string} */
+                                action: "send_dingtalk_self";
+                                recipient: string;
+                                message: string;
+                            } | {
+                                /** @enum {string} */
+                                action: "send_hangzhou_weather_dingtalk_self";
+                                recipient: string;
+                                /** @enum {boolean} */
+                                verify_only?: true;
+                            };
+                        };
+                        confirm_token?: string;
+                        recipient_proof?: string;
+                    } | {
+                        call: {
+                            request_event_id: string;
+                            call_id: string;
+                            session_thread_id?: string;
+                        };
+                        task: {
+                            text: string;
+                            action?: {
+                                /** @enum {string} */
+                                action: "send_dingtalk_self";
+                                recipient: string;
+                                message: string;
+                            } | {
+                                /** @enum {string} */
+                                action: "send_hangzhou_weather_dingtalk_self";
+                                recipient: string;
+                                /** @enum {boolean} */
+                                verify_only?: true;
+                            };
+                        };
+                        commit_token: string;
+                        recipient_proof: string;
+                    } | {
+                        call: {
+                            request_event_id: string;
+                            call_id: string;
+                            session_thread_id?: string;
+                        };
+                        revoke_token: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 任务确认计划或获准调用的短时规划授权 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                confirm_token: string;
+                                expires_at: string;
+                            } | {
+                                token: string;
+                                expires_at: string;
+                            } | {
+                                /** @enum {boolean} */
+                                accepted: true;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                                retryable: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 本地工具操作未通过会话授权、状态或 Provider 校验 */
                 502: {
                     headers: {
                         [name: string]: unknown;

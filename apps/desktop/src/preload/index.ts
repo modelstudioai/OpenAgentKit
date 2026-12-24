@@ -21,6 +21,7 @@ if (process.isMainFrame && ["https:", "http:"].includes(location.protocol) && lo
 						ready,
 						supportsAccountLink: true,
 						supportsLoginSources: true,
+						supportsComputerUse: argument("computer-use") === "1",
 						localTools: (request: unknown) => ipcRenderer.invoke("kit:local-tools", request),
 						openLogin: (provider: unknown, sessionId?: string) => ipcRenderer.invoke("kit:login", provider, sessionId),
 						confirm: (ticket: string, identity: unknown) => ipcRenderer.invoke("kit:confirm", ticket, identity),

@@ -4,6 +4,11 @@ type Picker = "configure" | "mcpConfig" | "skillsDir";
 type Settings = { workspace: string; mcpConfig?: string; skillsDir?: string; serverOrigin: string };
 type Pending = { resolve: (data: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout };
 type Child = Pick<UtilityProcess, "on" | "postMessage" | "kill">;
+type ComputerHost = {
+	enable(): Promise<boolean>;
+	request(input: unknown): Promise<unknown> | undefined;
+	close(): void;
+};
 
 function operation(input: unknown) {
 	if (input && typeof input === "object" && "op" in input && typeof input.op === "string") return input.op;
@@ -22,9 +27,11 @@ export class DesktopTools {
 		private readonly api: string,
 		private readonly fork: () => Child,
 		private readonly choose: (kind: Picker) => Promise<string | undefined>,
+		private readonly computer?: ComputerHost,
 	) {}
 
 	close() {
+		this.computer?.close();
 		this.generation++;
 		this.settings = undefined;
 		const previous = this.child;
@@ -35,8 +42,8 @@ export class DesktopTools {
 		}
 		this.calls.clear();
 		if (previous) {
-			// 让运行时先取消 Shell 的进程组以及 MCP 子进程。
-			const fallback = setTimeout(() => previous.kill(), 2500);
+			// 留出 Freefall 启动回执、状态核验和停止请求的时间，再强制结束执行进程。
+			const fallback = setTimeout(() => previous.kill(), 15_000);
 			fallback.unref();
 			previous.on("exit", () => clearTimeout(fallback));
 			try {
@@ -86,11 +93,17 @@ export class DesktopTools {
 
 	async request(input: unknown) {
 		const op = operation(input);
+		if (op === "computerUse" && this.computer) {
+			this.close();
+			return this.computer.enable();
+		}
 		if (op === "configure" || op === "mcpConfig" || op === "skillsDir") return this.select(op);
 		if (op === "disconnect") {
 			this.close();
 			return null;
 		}
+		const computer = this.computer?.request(input);
+		if (computer) return computer;
 		if (!this.settings || !["list", "bind", "execute", "cancel"].includes(op)) throw new Error("本机操作不可用");
 		const id = ++this.sequence;
 		return new Promise<unknown>((resolve, reject) => {

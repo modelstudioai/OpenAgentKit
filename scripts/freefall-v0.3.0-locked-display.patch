@@ -1,0 +1,409 @@
+diff --git a/app/Sources/FreefallClient/Capture.swift b/app/Sources/FreefallClient/Capture.swift
+index 341dc02..7da45e6 100644
+--- a/app/Sources/FreefallClient/Capture.swift
++++ b/app/Sources/FreefallClient/Capture.swift
+@@ -57,6 +57,7 @@ public struct CaptureOptions: Sendable {
+     /// targets for the model to point at. The window mask still applies.
+     public var cropToTarget = true
+     public var displayID: CGDirectDisplayID = CGMainDisplayID()
++    public var lockedDisplayID: CGDirectDisplayID?
+     public init() {}
+ }
+ 
+@@ -142,7 +143,9 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
+         }), let d = content.displays.first(where: { $0.frame.contains(CGPoint(x: w.frame.midX, y: w.frame.midY)) }) {
+             displayID = d.displayID
+         }
+-        guard let scDisplay = content.displays.first(where: { $0.displayID == displayID }) ?? content.displays.first else {
++        let requested = options.lockedDisplayID ?? displayID
++        guard let scDisplay = content.displays.first(where: { $0.displayID == requested })
++                ?? (options.lockedDisplayID == nil ? content.displays.first : nil) else {
+             throw NSError(domain: "Freefall", code: 1, userInfo: [NSLocalizedDescriptionKey: "no display to capture"])
+         }
+         fullDisplay = Displays.geometry(for: scDisplay.displayID)
+diff --git a/app/Sources/FreefallClient/ClientSession.swift b/app/Sources/FreefallClient/ClientSession.swift
+index 0a77dad..d53c6c5 100644
+--- a/app/Sources/FreefallClient/ClientSession.swift
++++ b/app/Sources/FreefallClient/ClientSession.swift
+@@ -156,7 +156,7 @@ public final class ClientSession {
+ 
+     func backend(for command: WireCommand) -> Executor? {
+         guard !stopped else { return nil }
+-        if command.mode == InputMode.dryRun.rawValue { return simulation }
++        if command.mode == InputMode.dryRun.rawValue, config.capture.lockedDisplayID == nil { return simulation }
+         guard command.mode == config.mode.rawValue,
+               config.mode != .drive || config.driveConsent else { return nil }
+         return executor
+@@ -212,6 +212,7 @@ public final class ClientSession {
+         speakLive = config.speakLive
+         self.overlay = overlay
+         executor = Executor(mode: config.mode, targetApp: config.targetApp, clock: clock)
++        executor.lockedDisplayID = config.capture.lockedDisplayID
+         executor.restrictClicksToTarget = config.captureMode.restrictsClicks(targetApp: config.targetApp)
+         simulation.targetApp = config.targetApp  // element commands check the target even in dry-run
+         connection = BrainConnection(url: config.brainURL)
+@@ -338,7 +339,8 @@ public final class ClientSession {
+     }
+ 
+     func opened() {
+-        let displays = Displays.all().map(Displays.info)
++        let locked = config.capture.lockedDisplayID
++        let displays = Displays.all().filter { locked == nil || $0.id == locked }.map(Displays.info)
+         let create = SessionCreate(displays: displays, mode: config.mode, inputBackend: executor.inputBackend, targetApp: config.targetApp,
+                                    capture: config.captureMode, confirmations: config.confirmations, capabilities: capabilities)
+         var data = (try? JSONValue.from(create)) ?? [:]
+@@ -490,7 +492,7 @@ public final class ClientSession {
+         if o.targetApp == nil { o.targetApp = config.targetApp }
+         o.mode = config.captureMode
+         // Screen mode: the display the user is working on (the pointer's).
+-        if o.mode == .screen, let d = Displays.containing(Displays.pointer) { o.displayID = d.id }
++        if o.lockedDisplayID == nil, o.mode == .screen, let d = Displays.containing(Displays.pointer) { o.displayID = d.id }
+         return o
+     }
+ 
+@@ -646,6 +648,10 @@ public final class ClientSession {
+     }
+ 
+     func answerAX(_ q: AXQuery) {
++        if config.capture.lockedDisplayID != nil {
++            send(EventType.axResult, AXResult(queryID: q.query_id, app: nil, elements: [], windows: [], frame: nil))
++            return
++        }
+         // A session with a target app answers about that target only (in
+         // Private mode, the process the capture is bound to); the query's own
+         // `app` is ignored.
+@@ -672,6 +678,7 @@ public final class ClientSession {
+     /// With no active display (screen locked and asleep, or a headless
+     /// machine) they take a fixed 1440 x 900 point shape instead.
+     func startBlankFrames() {
++        if config.capture.lockedDisplayID != nil { return }
+         let display = Displays.all().first
+             ?? DisplayGeometry(id: CGMainDisplayID(), x: 0, y: 0, widthPt: 1440, heightPt: 900, scale: 2)
+         let map = Displays.mapping(for: display)
+@@ -852,8 +859,13 @@ public final class ClientSession {
+             readingFocus = true
+             let app = AXSearch.app(target: config.targetApp, bound: capturer?.bound)
+             let after = lastRanCmd
++            let locked = config.capture.lockedDisplayID
+             DispatchQueue.global(qos: .utility).async { [weak self] in
+-                let f = AXSearch.focus(of: app)
++                let canRead = locked.map { id in
++                    guard let pid = app?.processIdentifier, CGDisplayIsActive(id) != 0 else { return false }
++                    return self?.executor.isOnLockedDisplay(pid, bounds: CGDisplayBounds(id)) == true
++                } ?? true
++                let f = canRead ? AXSearch.focus(of: app) : nil
+                 DispatchQueue.main.async {
+                     self?.lastFocus = f
+                     self?.lastFocusAfter = after
+@@ -1230,6 +1242,10 @@ public final class ClientSession {
+             finish(cmd, ExecOutcome(ok: false, error: "bad_command: \(reason)", via: "none"))
+             return
+         }
++        if config.ownerToken != nil, config.capture.lockedDisplayID != nil, !command.isGuideSafe {
++            finish(cmd, ExecOutcome(ok: false, error: "kit_action_outside_approval", via: "none"))
++            return
++        }
+         if command.element != nil {
+             runElement(cmd, command, backend: backend, ticket: ticket)
+             return
+diff --git a/app/Sources/FreefallClient/Executor.swift b/app/Sources/FreefallClient/Executor.swift
+index 1b7f116..c06ad1a 100644
+--- a/app/Sources/FreefallClient/Executor.swift
++++ b/app/Sources/FreefallClient/Executor.swift
+@@ -190,7 +190,9 @@ public final class Executor {
+     }
+     static func isSessionChord(_ keys: [String]) -> Bool { sessionChords.contains(chordKeys(keys)) }
+     /// Keys go only to the shared app: Private Drive and Background.
+-    var keysStayInApp: Bool { mode == .background || (mode == .drive && targetApp != nil && restrictClicksToTarget) }
++    var keysStayInApp: Bool {
++        mode == .background || lockedDisplayID != nil || (mode == .drive && targetApp != nil && restrictClicksToTarget)
++    }
+     /// cmd or control is down, so typed text would run shortcuts.
+     var shortcutModifierHeld: Bool { !Self.chordKeys(held.keys).isDisjoint(with: ["cmd", "control"]) }
+     static let shortcutFlags = (Keys.modifierFlags["cmd"] ?? 0) | (Keys.modifierFlags["control"] ?? 0)
+@@ -244,6 +246,17 @@ public final class Executor {
+     /// the confirmation pill.
+     var injected = InjectedInput.shared
+ 
++    // Kit's screen-scoped Drive uses visible coordinates and the focused
++    // window on the same display. It never opens an app outside that scope.
++    var lockedDisplayID: CGDirectDisplayID?
++
++    func isOnLockedDisplay(_ pid: pid_t, bounds: CGRect) -> Bool {
++        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return false }
++        guard let window = AXNode.application(pid: pid).node(kAXFocusedWindowAttribute) else { return false }
++        guard let frame = window.frame, !frame.isEmpty else { return false }
++        return bounds.contains(frame)
++    }
++
+     public func execute(_ cmd: Command, mapping: Mapping?) -> ExecOutcome {
+         injected.begin()
+         defer { injected.end() }
+@@ -268,7 +281,10 @@ public final class Executor {
+         if cmd.element != nil {  // only executeElement acts on table ids
+             return ExecOutcome(ok: false, error: "bad_command: element commands need an element table", via: "none")
+         }
+-        if case .open(let name) = cmd { return open(name) }
++        if case .open(let name) = cmd {
++            if lockedDisplayID != nil { return ExecOutcome(ok: false, error: "use_visible_app_controls", via: "none") }
++            return open(name)
++        }
+         // The picture travels with the wire command; the session calls copyPicture.
+         if case .copyRegion = cmd { return copyPicture(nil) }
+         var planHeld = held
+@@ -320,6 +336,30 @@ public final class Executor {
+             // (screenshots) never get them. Clicks stay HID events.
+             var keyGuard: (() -> Bool)?
+             var keysTo: PostTarget?
++            if let id = lockedDisplayID {
++                guard CGDisplayIsActive(id) != 0, mapping?.display.id == id else {
++                    return ExecOutcome(ok: false, error: "selected_display_unavailable", via: "none")
++                }
++                let bounds = CGDisplayBounds(id)
++                guard planned.allSatisfy({ event in
++                    if let x = event.x, let y = event.y { return bounds.contains(CGPoint(x: x, y: y)) }
++                    if event.kind == .mouseDown || event.kind == .scroll {
++                        let point = pointerLocation()
++                        return bounds.contains(CGPoint(x: point.x, y: point.y))
++                    }
++                    return true
++                }) else { return ExecOutcome(ok: false, error: "outside_selected_display", via: "none") }
++                if planned.contains(where: { $0.kind == .keyDown || $0.kind == .unicode }) {
++                    guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
++                          isOnLockedDisplay(pid, bounds: bounds) else {
++                        releaseAll()
++                        return ExecOutcome(ok: false, error: "focus_a_window_on_selected_display", via: "none")
++                    }
++                    keyGuard = { [unowned self] in self.isOnLockedDisplay(pid, bounds: bounds) }
++                    keyPID = pid
++                }
++                keysTo = keyPID.map { .process($0) }
++            }
+             if targetApp != nil, restrictClicksToTarget {
+                 if planned.contains(where: { $0.kind == .keyDown || $0.kind == .unicode }) {
+                     guard let target = keyTarget() else {
+diff --git a/app/Sources/freefall-client/Connect.swift b/app/Sources/freefall-client/Connect.swift
+index 764bcb0..df1062c 100644
+--- a/app/Sources/freefall-client/Connect.swift
++++ b/app/Sources/freefall-client/Connect.swift
+@@ -26,7 +26,22 @@ enum Connect {
+         }
+         if capture == .app && args.app == nil { fail("--capture app needs --target-app NAME") }
+         cfg.captureMode = capture
++        if args.options["display-id"] != nil || args.flags.contains("display-id") {
++            guard capture == .screen, args.app == nil,
++                  let raw = args.options["display-id"], let id = UInt32(raw),
++                  Displays.all().contains(where: { $0.id == id }) else {
++                fail("--display-id needs an active display and screen capture without a target app")
++            }
++            cfg.capture.lockedDisplayID = id
++        }
+         if let c = args.options["confirmations"] { cfg.confirmations = (c != "off") }
++        if cfg.capture.lockedDisplayID != nil, ProcessInfo.processInfo.environment["FREEFALL_OWNER_TOKEN"] != nil {
++            guard cfg.mode == .dryRun, cfg.confirmations, cfg.brainURL.host == "127.0.0.1",
++                  let token = ProcessInfo.processInfo.environment["FREEFALL_OWNER_TOKEN"], token.count >= 32 else {
++                fail("locked task needs its owning local read-only brain")
++            }
++            cfg.ownerToken = token
++        }
+         cfg.capture.maxFPS = Double(args.options["fps"] ?? "4") ?? 4
+         cfg.capture.cropToTarget = !args.flags.contains("full-display")
+         cfg.captureEnabled = !args.flags.contains("no-capture")
+@@ -129,6 +144,8 @@ enum Connect {
+ /// `freefall-client doctor`: permissions, displays, keyboard layout. Prompts for nothing.
+ enum Doctor {
+     static func run() {
++        print("     capability: kit-scoped-actions-v1")
++        print("     capability: kit-weather-dedup-v1")
+         func line(_ k: String, _ ok: Bool, _ note: String = "") { print("\(ok ? "ok  " : "MISS") \(k)\(note.isEmpty ? "" : "  (\(note))")") }
+         line("Screen Recording", CGPreflightScreenCaptureAccess())
+         line("Accessibility", AXPermission.trusted)
+diff --git a/app/Sources/freefall-client/main.swift b/app/Sources/freefall-client/main.swift
+index c11f22a..9452047 100644
+--- a/app/Sources/freefall-client/main.swift
++++ b/app/Sources/freefall-client/main.swift
+@@ -121,6 +121,12 @@ case "elements":
+     Probe.elements(app: app, lines: args.positional, mode: mode)
+ case "doctor":
+     Doctor.run()
++case "kit-probe-self":
++    KitScopedSend.run(args, probe: true)
++case "kit-send-self":
++    KitScopedSend.run(args, probe: false)
++case "kit-verify-weather-self":
++    KitScopedSend.run(args, probe: false, verifyOnly: true)
+ case "connect":
+     Connect.run(args)
+ case "overlay-demo":
+diff --git a/app/Sources/freefall-client/KitScopedSend.swift b/app/Sources/freefall-client/KitScopedSend.swift
+new file mode 100644
+index 0000000..d8c0387
+--- /dev/null
++++ b/app/Sources/freefall-client/KitScopedSend.swift
+@@ -0,0 +1,166 @@
++import AppKit
++import ApplicationServices
++import FreefallClient
++
++/// Only the caller's frozen task parameters are accepted here. This subcommand
++/// is not available through the planner protocol or the Freefall Brain.
++enum KitScopedSend {
++    struct Input: Decodable {
++        let action: String
++        let recipient: String
++        let message: String
++        let recipient_proof: String?
++        let weather_date_label: String?
++        let verify_only: Bool?
++    }
++
++    struct Chat {
++        let window: AXNode
++        let title: AXNode
++        let pane: AXNode
++        let editor: AXNode
++        let send: AXNode
++        let recipientID: String
++    }
++
++    static func nodes(_ root: AXNode, limit: Int = 1600) -> [AXNode] {
++        var queue = [root]
++        var index = 0
++        while index < queue.count && index < limit {
++            let room = limit - queue.count
++            if room > 0 { queue.append(contentsOf: queue[index].children.prefix(room)) }
++            index += 1
++        }
++        return queue
++    }
++
++    static func one(_ nodes: [AXNode], _ matches: (AXNode) -> Bool) -> AXNode? {
++        let candidates = nodes.filter(matches)
++        return candidates.count == 1 ? candidates[0] : nil
++    }
++
++    static func chat(in window: AXNode, display: CGRect, recipient: String) -> Chat? {
++        guard let rect = window.frame, !rect.isEmpty, display.contains(rect) else { return nil }
++        let tree = nodes(window)
++        guard let split = one(tree, { $0.role == "AXSplitGroup" && $0.identifier == "ChatSplitView" }),
++              let splitFrame = split.frame else { return nil }
++        let splitTree = nodes(split)
++        guard let selected = one(splitTree, {
++                  $0.role == "AXRow" && $0.identifier.range(of: "^filter/conv/[A-Za-z0-9_+=/:-]{1,256}$", options: .regularExpression) != nil &&
++                      ($0.attr(kAXSelectedAttribute) as? Bool) == true
++              }),
++              let send = one(splitTree, { $0.role == "AXButton" && $0.title == "发送" }),
++              let pane = send.parent, pane.role == "AXSplitGroup", let paneFrame = pane.frame,
++              let editor = one(nodes(pane), { $0.role == "AXTextArea" && $0.identifier == "_NS:8" }),
++              let sendFrame = send.frame, let editorFrame = editor.frame,
++              paneFrame.contains(sendFrame), paneFrame.contains(editorFrame), rect.contains(paneFrame),
++              let title = one(splitTree, { node in
++                  guard node.role == "AXStaticText", (node.title == "我（\(recipient)）" || node.value == "我（\(recipient)）"), let frame = node.frame else { return false }
++                  return frame.minX >= paneFrame.minX && frame.minY >= splitFrame.minY && frame.maxY <= paneFrame.minY
++              }) else { return nil }
++        return Chat(window: window, title: title, pane: pane, editor: editor, send: send, recipientID: selected.identifier)
++    }
++
++    static func same(_ first: Chat, _ second: Chat) -> Bool {
++        CFEqual(first.window.element, second.window.element) &&
++            first.recipientID == second.recipientID &&
++            CFEqual(first.title.element, second.title.element) &&
++            CFEqual(first.editor.element, second.editor.element) &&
++            CFEqual(first.send.element, second.send.element)
++    }
++
++    static func messageCount(_ chat: Chat, _ message: String) -> Int {
++        nodes(chat.pane).filter { node in
++            !CFEqual(node.element, chat.editor.element) && node.frame != nil &&
++                (node.role == "AXStaticText" || node.role == "AXTextArea") &&
++                (node.value == message || node.title == message)
++        }.count
++    }
++
++    static func run(_ args: Args, probe: Bool, verifyOnly: Bool = false) {
++        let data = FileHandle.standardInput.readData(ofLength: 8193)
++        guard data.count <= 8192, let input = try? JSONDecoder().decode(Input.self, from: data),
++              input.action == "send_dingtalk_self", !input.recipient.isEmpty, input.recipient.count <= 120,
++              !input.message.isEmpty, input.message.count <= 1000,
++              !input.message.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
++              let id = args.options["display-id"].flatMap(UInt32.init), CGDisplayIsActive(id) != 0,
++              let app = NSWorkspace.shared.runningApplications.first(where: {
++                  $0.bundleIdentifier == "dd.work.exclusive4aliding"
++              }) else { fail("scoped send parameters or supported app unavailable") }
++        let root = AXNode.application(pid: app.processIdentifier)
++        let display = CGDisplayBounds(id)
++        func current() -> Chat? {
++            guard CGDisplayIsActive(id) != 0, CGDisplayBounds(id) == display,
++                  NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
++                  let focused = root.attr(kAXFocusedWindowAttribute),
++                  CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
++            return chat(in: AXNode(focused as! AXUIElement), display: display, recipient: input.recipient)
++        }
++        let candidates = root.allWindows.compactMap { chat(in: $0, display: display, recipient: input.recipient) }
++        guard candidates.count == 1, let approved = candidates.first else { fail("approved self-chat not found on selected display") }
++        if probe {
++            print(approved.recipientID)
++            return
++        }
++        guard input.recipient_proof == approved.recipientID else { fail("self-chat differs from approved recipient") }
++        if !app.isActive {
++            _ = approved.window.perform(kAXRaiseAction)
++            if let bundle = app.bundleURL {
++                let launch = NSWorkspace.OpenConfiguration()
++                launch.activates = true
++                launch.createsNewApplicationInstance = false
++                NSWorkspace.shared.openApplication(at: bundle, configuration: launch)
++            }
++            for _ in 0..<30 {
++                if current() != nil { break }
++                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
++            }
++        }
++        guard let ready = current(), CFEqual(approved.window.element, ready.window.element),
++              approved.recipientID == ready.recipientID else {
++            fail("approved self-chat is not focused on the selected display")
++        }
++        let readOnly = verifyOnly || input.verify_only == true
++        if readOnly && input.weather_date_label == nil { fail("weather date missing") }
++        if !readOnly {
++            guard same(approved, ready), let draft = ready.editor.value,
++                  draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
++                fail("approved editor changed or has an existing draft")
++            }
++        }
++        let before = messageCount(ready, input.message)
++        if let date = input.weather_date_label {
++            guard date.range(of: #"^\d{1,2}月\d{1,2}日$"#, options: .regularExpression) != nil else {
++                fail("weather date unchecked")
++            }
++            // The current conversation pane can expose text through a value or a title.
++            // An older format still counts when it clearly refers to this day's Hangzhou forecast.
++            let prior = nodes(ready.pane).contains { node in
++                guard !CFEqual(node.element, ready.editor.element), node.frame != nil,
++                      node.role == "AXStaticText" || node.role == "AXTextArea" else { return false }
++                return [node.value, node.title].compactMap { $0 }.contains { text in
++                    text.contains("杭州") && text.contains(date) &&
++                    (text.contains("℃") || text.contains("°C"))
++                }
++            }
++            if before > 0 || prior {
++                print("already-delivered")
++                return
++            }
++        }
++        if readOnly { fail("no matching forecast; verification-only task cannot send") }
++        guard ready.editor.set(kAXValueAttribute, input.message as CFString),
++              let committed = current(), same(ready, committed), committed.editor.value == input.message,
++              committed.send.enabled, committed.send.perform(kAXPressAction) else { fail("scoped send not verified") }
++        for _ in 0..<25 {
++            if let after = current(), same(committed, after),
++               after.editor.value?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true,
++               messageCount(after, input.message) > before {
++                print("delivered")
++                return
++            }
++            Thread.sleep(forTimeInterval: 0.1)
++        }
++        fail("delivery unknown; do not retry")
++    }
++}

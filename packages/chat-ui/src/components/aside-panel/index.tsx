@@ -3,7 +3,7 @@ import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react";
 /**
  * 右侧资源面板（设计稿 68:28061）：卡片内容与分区节奏的统一定义。
  *
- * 卡壳（灰底、描边、圆角、右侧 24 列留白）由 Layout 的 DesktopAside 提供；本组件负责卡内
+ * 卡壳（灰底、描边、圆角及列留白）由 Layout 的 DesktopAside 提供；本组件负责卡内
  * 标题栏与滚动区：标题行 32、标题 16/500/24，滚动区左右 16、上 12、下 16，分区之间 gap 12。
  * 业务侧只组装分区与行，不再自行声明间距。
  */

@@ -36,6 +36,23 @@ async function bind(ids: string[], automatic = false, sessionId = "s") {
 	};
 }
 
+it("Computer Use 保留任务级确认，并且只授权此次调用", async () => {
+	await host.close();
+	const execute = vi.fn(async () => ({ output: "ok", is_error: false }));
+	host = await createLocalTools({ workspace, stateDir, computerUse: { parameters: {}, run: execute } });
+	await host.request({ op: "list" });
+	const { tools, confirm } = await bind(["computer-use"], true);
+	expect(tools.map(({ name }) => name)).toEqual(["kit_local_computer_use"]);
+	expect(confirm).toEqual(["kit_local_computer_use"]);
+	const args = { text: "在所选屏幕读取天气并发送一条消息" };
+	expect((await call("kit_local_computer_use", args)).is_error).toBe(true);
+	expect(execute).not.toHaveBeenCalled();
+	expect((await call("kit_local_computer_use", args, true, "approved")).is_error).toBe(false);
+	expect((await call("kit_local_computer_use", args, true, "approved")).is_error).toBe(false);
+	expect((await call("kit_local_computer_use", args)).is_error).toBe(true);
+	expect(execute).toHaveBeenCalledOnce();
+});
+
 function call(
 	name: string,
 	args: Record<string, unknown>,

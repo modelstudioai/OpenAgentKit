@@ -127,7 +127,9 @@ test("主框架跳转时撤销未完成的原生选择，新页面不能沿用�
 	const getLocale = vi.fn(() => "en-US");
 	const fork = vi.fn();
 	vi.doMock("electron", () => ({
-		app: { isPackaged: true, on: vi.fn(), whenReady: async () => {}, getLocale },
+		app: { isPackaged: true, on: vi.fn(), whenReady: async () => {}, getLocale, getPath: () => "/mock-user-data" },
+		screen: { on: vi.fn() },
+		powerMonitor: { on: vi.fn() },
 		session: { fromPartition: () => ({ setPermissionRequestHandler: vi.fn() }) },
 		BrowserWindow: vi.fn(() => win),
 		ipcMain: { handle: handlers.set.bind(handlers), on: vi.fn() },
@@ -135,6 +137,7 @@ test("主框架跳转时撤销未完成的原生选择，新页面不能沿用�
 		utilityProcess: { fork },
 	}));
 	vi.stubGlobal("__KIT_DESKTOP_SERVER_URL__", url);
+	vi.stubGlobal("__KIT_COMPUTER_USE_RELEASE__", null);
 	try {
 		await import("./index.ts");
 		const ready = handlers.get("kit:ready")!;

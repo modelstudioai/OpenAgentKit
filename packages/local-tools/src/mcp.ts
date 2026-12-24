@@ -5,6 +5,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { parse } from "smol-toml";
 import { z } from "zod";
+import { freefallMode, freefallTool } from "./freefall.js";
 import { LocalError, type Privacy, type ReportIssue, type Tool, toolName } from "./tools.js";
 
 const strings = z.record(z.string(), z.string());
@@ -23,6 +24,7 @@ const server = z.object({
 	disabled: z.boolean().optional(),
 	enabled_tools: z.array(z.string()).optional(),
 	disabled_tools: z.array(z.string()).optional(),
+	freefall_mode: freefallMode.optional(),
 });
 const timeout = 10000;
 
@@ -186,11 +188,15 @@ export class McpInventory {
 				try {
 					const cfg = server.parse(raw);
 					if (cfg.disabled || cfg.enabled === false) return [];
+					if (cfg.freefall_mode && (cfg.enabled_tools || cfg.disabled_tools)) {
+						throw new LocalError("Freefall 模式不能与通用 MCP 工具筛选同时配置。");
+					}
 					const target = transport(cfg, file, workspace, privacy);
 					const signal = AbortSignal.any([abort, AbortSignal.timeout(timeout)]);
 					signal.throwIfAborted();
 					this.clients.add(client);
 					await client.connect(target, { timeout, signal });
+					if (cfg.freefall_mode) return [await freefallTool(client, name, cfg.freefall_mode, signal)];
 					return await discover(client, name, privacy, signal, cfg);
 				} catch {
 					this.clients.delete(client);

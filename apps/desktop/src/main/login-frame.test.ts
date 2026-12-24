@@ -22,12 +22,15 @@ test("核对来源时更换同源主框架或销毁窗口，旧请求均不能�
 	});
 	const create = vi.fn(() => win);
 	vi.doMock("electron", () => ({
-		app: { isPackaged: true, on: vi.fn(), whenReady: async () => {} },
+		app: { isPackaged: true, on: vi.fn(), whenReady: async () => {}, getPath: () => "/mock-user-data" },
+		screen: { on: vi.fn() },
+		powerMonitor: { on: vi.fn() },
 		session: { fromPartition: () => ({ setPermissionRequestHandler: vi.fn() }) },
 		BrowserWindow: create,
 		ipcMain: { handle: handlers.set.bind(handlers), on: vi.fn() },
 	}));
 	vi.stubGlobal("__KIT_DESKTOP_SERVER_URL__", url);
+	vi.stubGlobal("__KIT_COMPUTER_USE_RELEASE__", null);
 	const config = { issuer: "https://id.example.test/realms/test", clientId: "desktop" };
 	const read = vi.fn(async () => Response.json({ data: { auth: { mode: "oidc", oidc: config } } }));
 	vi.stubGlobal("fetch", read);

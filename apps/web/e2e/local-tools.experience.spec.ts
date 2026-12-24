@@ -242,8 +242,12 @@ test("本地工具审批：预置入口未连接时停止，下一轮可以直�
 	await seedPresetAgent(request, slug);
 	await page.goto(`/chat/${slug}`);
 	await sendMessage(page, "请用本机工具写入测试文件");
-	const waiting = page.getByRole("status").filter({ hasText: "智能体正在等待本地工具授权" });
+	const waiting = page.getByRole("status").filter({ hasText: "等待连接本机" });
 	await expect(waiting).toBeVisible();
+	await page.getByRole("button", { name: "配置本地工具" }).click();
+	const settings = page.getByRole("dialog", { name: "本地工具" });
+	await expect(settings).toBeVisible();
+	await settings.getByRole("button", { name: "关闭设置" }).click();
 	await page.getByRole("button", { name: "停止本轮", exact: true }).click();
 	await expect(page.getByTestId("local-tools-trigger")).toHaveText("本地工具");
 	const sent = page.waitForResponse(

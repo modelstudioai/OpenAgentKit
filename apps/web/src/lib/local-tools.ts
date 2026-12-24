@@ -4,7 +4,7 @@ import i18n from "i18next";
 import { desktopLocalTools } from "./host.ts";
 
 export const DEFAULT_TOOLS_PORT = "47329";
-export type DesktopPicker = "configure" | "mcpConfig" | "skillsDir";
+export type DesktopPicker = "configure" | "mcpConfig" | "skillsDir" | "computerUse";
 
 function validPort(port: string) {
 	return /^\d{1,5}$/.test(port) && Number(port) > 0 && Number(port) <= 65535;

@@ -1,11 +1,18 @@
 import { defineConfig } from "electron-vite";
 import { resolveDesktopPublicBaseUrl } from "../../scripts/desktop-release.mjs";
+import { validComputerUseRelease } from "./src/main/computer-use-install.ts";
 
 export default defineConfig(({ command }) => {
 	const apiBaseUrl = resolveDesktopPublicBaseUrl(command === "serve" ? "development" : "production");
+	const url = process.env.KIT_FREEFALL_RUNTIME_URL?.trim();
+	const sha256 = process.env.KIT_FREEFALL_RUNTIME_SHA256?.trim();
+	const release = url || sha256 ? { url: url ?? "", sha256: sha256 ?? "" } : undefined;
+	if (release && !validComputerUseRelease(release))
+		throw new Error("Freefall 发布配置必须同时提供 HTTPS 下载地址和小写 SHA-256 校验值");
 	const define = {
 		__KIT_DESKTOP_SERVER_URL__: JSON.stringify(apiBaseUrl),
 		__KIT_DESKTOP_DEV_API__: JSON.stringify(command === "serve" ? apiBaseUrl : ""),
+		__KIT_COMPUTER_USE_RELEASE__: JSON.stringify(release ?? null),
 	};
 	// 沙箱 preload 只能稳定加载 CJS。包本身是 type:module，所以产物用 .cjs，
 	// 避免 Electron 把 .js 当成 ESM。

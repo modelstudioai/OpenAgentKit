@@ -368,6 +368,7 @@ function chatApprovalGroup(
 	readOnly: boolean,
 	workspace: LocalWorkspace,
 	local: ReturnType<typeof useLocalChat>,
+	openLocalSettings: () => void,
 ) {
 	const waiting = local.state.awaitingConnection;
 	if (readOnly || (!chat.approvals.length && !local.state.pending && !waiting)) return null;
@@ -382,7 +383,7 @@ function chatApprovalGroup(
 				/>
 			)}
 			{(local.state.pending || waiting) && (
-				<LocalApproval workspace={workspace} state={local.state} stop={local.stop} />
+				<LocalApproval workspace={workspace} state={local.state} stop={local.stop} openSettings={openLocalSettings} />
 			)}
 		</>
 	);
@@ -437,6 +438,7 @@ function ChatView({
 	const host = useMemo(resolveHostCapabilities, []);
 	const { sessions, reload: reloadSessions } = directory;
 	const [draftScope, setDraftScope] = useState(0);
+	const [localSettingsOpen, setLocalSettingsOpen] = useState(false);
 	// 接口报错统一走右上角通知卡（对齐 bailian-web），不再用页面横幅；配额耗尽（403 quota_exceeded）
 	// 例外：它是可恢复的持续状态，保留 QuotaBanner + 禁用输入。
 	const { notifications, push, dismiss } = useNotifications();
@@ -758,7 +760,14 @@ function ChatView({
 					)}
 				<ExperienceSender
 					key={draftScope}
-					localTools={<LocalToolsButton workspace={local} locked={delivering || chat.turnRunning} />}
+					localTools={
+						<LocalToolsButton
+							workspace={local}
+							locked={delivering || chat.turnRunning}
+							stop={tools.stop}
+							dialog={{ open: localSettingsOpen, onOpenChange: setLocalSettingsOpen }}
+						/>
+					}
 					items={attachmentItems}
 					skills={senderSkills}
 					mcpServers={senderMcpServers}
@@ -827,7 +836,8 @@ function ChatView({
 								/>
 							) : null
 						}
-						approvals={chatApprovalGroup(chat, readOnly, local, tools)}
+						approvals={chatApprovalGroup(chat, readOnly, local, tools, () => setLocalSettingsOpen(true))}
+						showApprovalStatus={!!(chat.approvals.length || tools.state.pending)}
 						scrollKey={sessionId}
 						onArtifactOpen={(fileId, contentType) => void openArtifact(fileId, contentType)}
 						onArtifactDownload={(id) => void downloadArtifact(id)}

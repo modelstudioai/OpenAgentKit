@@ -19,6 +19,7 @@ type Main = DesktopBase & {
 	localTools?(request: unknown): Promise<unknown>;
 	supportsAccountLink?: boolean;
 	supportsLoginSources?: boolean;
+	supportsComputerUse?: boolean;
 	openLogin(provider?: Provider, linkSessionId?: string): Promise<Receipt | null>;
 	confirm(transaction: string, identity: Identity | null): Promise<boolean>;
 };

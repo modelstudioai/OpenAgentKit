@@ -1,9 +1,12 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import {
 	type ApplyRequest,
 	type AttachmentRef,
 	type ClarificationResponse,
+	type ComputerUseCallIdentity,
+	type ComputerUseTask,
+	ComputerUseTaskSchema,
 	type CreateSessionRequest,
 	KitError,
 	type LocalToolOutput,
@@ -23,6 +26,7 @@ import { SessionService } from "../shared/session/sessions.ts";
 import { QuotaService } from "../shared/usage/quota.ts";
 import { UsageLimitService } from "../shared/usage/usage-limits.ts";
 import { StaffCatalogService } from "./catalog.ts";
+import { ComputerUseGrants } from "./computer-use-grants.ts";
 
 type SessionAction = "archive" | "delete";
 
@@ -30,9 +34,20 @@ function sessionPlanPrefix(sessionId: string, action: SessionAction) {
 	return `sessplan_${sessionId}_${action}_`;
 }
 
+function computerUseKey(subject: string, sessionId: string, call: ComputerUseCallIdentity) {
+	return JSON.stringify([subject, sessionId, call.request_event_id, call.call_id, call.session_thread_id ?? null]);
+}
+
+function computerUsePlan(key: string, task: ComputerUseTask) {
+	return createHash("sha256")
+		.update(JSON.stringify([key, task]))
+		.digest("hex");
+}
+
 /** 员工端会话用例，复用共享运行时并约束体验会话归属。 */
 @Injectable()
 export class KitSessionService {
+	private readonly computerUseGrants = new ComputerUseGrants();
 	constructor(
 		@Inject(AuditService) private readonly audit: AuditService,
 		@Inject(AgentAccessService) private readonly access: AgentAccessService,
@@ -212,6 +227,7 @@ export class KitSessionService {
 		const row = await this.requireSession(subject, sessionId);
 		const authorize = () => this.requireUse(subject, row.catalog_entry_id);
 		await authorize();
+		this.computerUseGrants.revokeSession(subject, sessionId);
 		await this.sessions.interrupt(row.session_id, authorize);
 		return { interrupted: true };
 	}
@@ -260,10 +276,120 @@ export class KitSessionService {
 		return state;
 	}
 
+	private async computerUseTask(subject: string, sessionId: string, call: ComputerUseCallIdentity) {
+		const state = await this.localTools(subject, sessionId);
+		const pending = state.pending.find(
+			(item) =>
+				item.request_event_id === call.request_event_id &&
+				item.call_id === call.call_id &&
+				item.session_thread_id === call.session_thread_id &&
+				item.name === "kit_local_call" &&
+				item.arguments.name === "kit_local_computer_use",
+		);
+		const task = ComputerUseTaskSchema.safeParse(pending?.arguments.arguments);
+		if (state.mode !== "preset" || !task.success) {
+			this.computerUseGrants.close(computerUseKey(subject, sessionId, call));
+			throw new KitError("conflict", "Computer Use 调用已失效或任务参数无效");
+		}
+		return task.data;
+	}
+
+	async authorizeComputerUse(
+		subject: string,
+		sessionId: string,
+		call: ComputerUseCallIdentity,
+		task: ComputerUseTask,
+		options: { confirm_token?: string; commit_token?: string; recipient_proof?: string },
+	) {
+		if (!this.gateway.streamComputerUse) throw new KitError("not_found", "此部署不支持 Computer Use");
+		const current = await this.computerUseTask(subject, sessionId, call);
+		if (JSON.stringify(current) !== JSON.stringify(task))
+			throw new KitError("conflict", "Computer Use 确认内容与远端待办不一致");
+		const key = computerUseKey(subject, sessionId, call);
+		const scope = computerUsePlan(key, current);
+		const recipient = options.recipient_proof;
+		if (Boolean(current.action) !== Boolean(recipient))
+			throw new KitError("conflict", "桌面写操作缺少经过核验的私聊标识");
+		const planId = createHash("sha256")
+			.update(JSON.stringify([scope, recipient ?? null]))
+			.digest("hex");
+		const plan = { action: "session.computer_use", planId, subject };
+		if (options.commit_token) {
+			if (!current.action) throw new KitError("conflict", "本次任务没有批准写操作");
+			this.computerUseGrants.commit(key, scope, options.commit_token, recipient);
+			return { accepted: true as const };
+		}
+		if (options.confirm_token === undefined) {
+			const receipt = await this.gate.issue(plan);
+			return { confirm_token: receipt.confirmToken, expires_at: receipt.expiresAt };
+		}
+		await this.gate.consume({ ...plan, token: options.confirm_token });
+		return this.computerUseGrants.issue(key, scope, recipient);
+	}
+
+	revokeComputerUse(subject: string, sessionId: string, call: ComputerUseCallIdentity, token: string) {
+		this.computerUseGrants.revoke(computerUseKey(subject, sessionId, call), token);
+		return { accepted: true as const };
+	}
+
+	async computerUse(
+		subject: string,
+		sessionId: string,
+		call: ComputerUseCallIdentity,
+		token: string,
+		request: Record<string, unknown>,
+		signal: AbortSignal,
+	): Promise<Response> {
+		const stream = this.gateway.streamComputerUse;
+		if (!stream) throw new KitError("not_found", "此部署不支持 Computer Use");
+		const task = await this.computerUseTask(subject, sessionId, call);
+		const key = computerUseKey(subject, sessionId, call);
+		const { release, signal: grantSignal } = this.computerUseGrants.acquire(
+			key,
+			computerUsePlan(key, task),
+			token,
+			request,
+		);
+		const lifetime = AbortSignal.any([signal, grantSignal, AbortSignal.timeout(35_000)]);
+		try {
+			lifetime.throwIfAborted();
+			const response = await stream(request, lifetime);
+			const reader = response.body?.getReader();
+			if (!reader) throw new KitError("provider_error", "规划模型事件流为空");
+			const finish = () => release();
+			const body = new ReadableStream<Uint8Array>({
+				async pull(controller) {
+					try {
+						const chunk = await reader.read();
+						if (chunk.done) {
+							finish();
+							controller.close();
+						} else {
+							controller.enqueue(chunk.value);
+						}
+					} catch (error) {
+						finish();
+						controller.error(error);
+					}
+				},
+				cancel(reason) {
+					finish();
+					return reader.cancel(reason);
+				},
+			});
+			return new Response(body, { status: response.status, headers: response.headers });
+		} catch (error) {
+			release();
+			throw error;
+		}
+	}
+
 	async submitLocalToolOutput(subject: string, sessionId: string, output: LocalToolOutput) {
 		const authorize = () => this.functionAccess(subject, sessionId);
 		await authorize();
-		return this.sessions.submitLocalToolOutput(sessionId, output, authorize);
+		const receipt = await this.sessions.submitLocalToolOutput(sessionId, output, authorize);
+		this.computerUseGrants.close(computerUseKey(subject, sessionId, output));
+		return receipt;
 	}
 
 	async clarifications(subject: string, sessionId: string) {

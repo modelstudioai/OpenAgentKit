@@ -205,8 +205,7 @@ export interface AsideToggleProps {
 
 /** 桌面内容区右上的面板开关（32 pill，设计稿 68:28064）：常驻同一坐标，不随面板开合
  * 移动——展开时覆盖在面板标题栏右端，收起后留在原位成为展开入口；不依赖 Dialog。
- * top-6 / right-10 对齐面板标题栏右缘（列上留白 8 + 面板卡顶距 16 + 标题行内边距 16，
- * 右缘为卡片右留白 24 + 标题行内边距 16），纵向中心恒为 40px。 */
+ * top-6 / right-6 对齐面板标题栏（卡片外留白 8 + 标题栏内缩 16），纵向中心恒为 40px。 */
 export function AsideToggle({ open, onToggle, openLabel, closeLabel, className = "" }: AsideToggleProps) {
 	const aria = open ? closeLabel : openLabel;
 	return (
@@ -215,7 +214,7 @@ export function AsideToggle({ open, onToggle, openLabel, closeLabel, className =
 			aria-label={aria}
 			title={aria}
 			onClick={onToggle}
-			className={`absolute top-6 right-10 z-10 grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] ${className}`}
+			className={`absolute top-6 right-6 z-10 grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] ${className}`}
 		>
 			{/* 面板开关 16px 图标：lucide panel-right 等价形（稿内矢量未导出路径，语义一致）。 */}
 			<svg
@@ -236,7 +235,7 @@ export function AsideToggle({ open, onToggle, openLabel, closeLabel, className =
 	);
 }
 
-/** 桌面停靠右列：页头之下、与正文同处内容区容器（白底圆角块）内——列内上 8 右 24 下 8 留白，
+/** 桌面停靠右列：页头之下、与正文同处内容区容器（白底圆角块）内——列内上、右、下均留白 8，
  * 面板本体是与容器同圆角的内嵌灰卡（--kit-aside-card，设计稿 301:40733），开合走宽度过渡，内容保持挂载；
  * 收起后列宽 0 且不可聚焦。 */
 export function DesktopAside({ open, children }: { open: boolean; children: ReactNode }) {
@@ -247,7 +246,7 @@ export function DesktopAside({ open, children }: { open: boolean; children: Reac
 		>
 			<div
 				inert={!open || undefined}
-				className="flex h-full w-[var(--kit-aside-width)] min-h-0 flex-col pb-2 pr-6 pt-2 transition-[opacity,transform] duration-[var(--kit-duration-base)] ease-[var(--kit-ease-out)] motion-reduce:transition-none"
+				className="flex h-full w-[var(--kit-aside-width)] min-h-0 flex-col py-2 pr-2 transition-[opacity,transform] duration-[var(--kit-duration-base)] ease-[var(--kit-ease-out)] motion-reduce:transition-none"
 				style={open ? undefined : { opacity: 0, transform: "translateX(12px)" }}
 			>
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--kit-radius-panel)] border border-[var(--kit-border)] bg-[var(--kit-aside-card)]">

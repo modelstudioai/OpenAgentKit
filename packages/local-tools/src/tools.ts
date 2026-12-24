@@ -7,6 +7,15 @@ export interface LocalToolsOptions {
 	skillsDir?: string;
 	stateDir?: string;
 	serverOrigin?: string;
+	computerUse?: {
+		parameters: Record<string, unknown>;
+		run(args: Record<string, unknown>, context: ActionContext, signal: AbortSignal): Promise<Result>;
+	};
+}
+
+export interface ActionContext {
+	sessionId: string;
+	call: { request_event_id: string; call_id: string; session_thread_id?: string };
 }
 
 export interface FunctionDefinition {
@@ -24,7 +33,7 @@ export interface Result {
 export interface Action {
 	spec: FunctionDefinition;
 	confirmation: boolean;
-	run(args: Record<string, unknown>, signal: AbortSignal): Promise<Result>;
+	run(args: Record<string, unknown>, signal: AbortSignal, context: ActionContext): Promise<Result>;
 }
 
 export interface Tool {

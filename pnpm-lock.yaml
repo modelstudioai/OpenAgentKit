@@ -129,6 +129,9 @@ importers:
       '@openagentkit/local-tools':
         specifier: workspace:*
         version: link:../../packages/local-tools
+      '@openagentkit/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
       '@types/node':
         specifier: ^24.10.0
         version: 24.19.2

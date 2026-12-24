@@ -37,6 +37,7 @@ export function Chat({
 	canSend = true,
 	composerDisabled = false,
 	approvals,
+	showApprovalStatus = true,
 	onSend,
 	onStop,
 	onArtifactDownload,
@@ -68,6 +69,8 @@ export function Chat({
 	composerDisabled?: boolean;
 	/** 主 Agent 当前待办审批卡；内嵌到消息流末尾，输入区上方只留精简等待提示。 */
 	approvals?: ReactNode;
+	/** 授权卡属于待连接等其它等待状态时，隐藏输入区的通用审批提示。 */
+	showApprovalStatus?: boolean;
 	/** useChat 返回的多 Agent 视图；子 Agent 以消息流内嵌卡呈现，卡片状态来自该快照。 */
 	multiAgent?: ChatMultiAgent;
 	onSend?: (text: string, skills?: string[]) => void | Promise<void>;
@@ -248,7 +251,7 @@ export function Chat({
 										dockScaled ? "max-w-[var(--kit-sender-compact-width)]" : "max-w-[var(--kit-chat-width)]"
 									} flex-col items-center gap-2 pb-[max(var(--kit-space-2),env(safe-area-inset-bottom))] transition-[max-width] duration-[var(--kit-duration-scale)] ease-[var(--kit-ease-out)]`}
 								>
-									{approvals ? (
+									{approvals && showApprovalStatus ? (
 										<p className="flex w-full items-center gap-1.5 pb-1 text-[length:var(--kit-text-label)] text-[var(--kit-warning-fg)]">
 											{/* 呼吸点与 StatusIndicator badge 的活跃形态一致。 */}
 											<span
@@ -285,7 +288,7 @@ export function Chat({
 					</SenderScaleContext.Provider>
 				) : (
 					<>
-						{approvals ? (
+						{approvals && showApprovalStatus ? (
 							<div className="shrink-0 px-3">
 								<div className={contentWidth}>
 									<p className="flex items-center gap-1.5 pb-2 text-[length:var(--kit-text-label)] text-[var(--kit-warning-fg)]">

@@ -124,6 +124,8 @@ jobs:
       - name: Build desktop shell
         env:
           KIT_DESKTOP_SERVER_URL: ${{ needs.prepare-stable.outputs.desktop_server_url || needs.prepare-channel.outputs.desktop_server_url }}
+          KIT_FREEFALL_RUNTIME_URL: ${{ vars.KIT_FREEFALL_RUNTIME_URL }}
+          KIT_FREEFALL_RUNTIME_SHA256: ${{ vars.KIT_FREEFALL_RUNTIME_SHA256 }}
         run: pnpm --filter desktop build
       - name: Scan packaged files with gitleaks
         shell: bash

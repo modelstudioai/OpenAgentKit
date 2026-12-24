@@ -45,6 +45,7 @@ import { withSendRejection } from "../shared/send-error.ts";
 import { sessionEventError } from "../shared/session-event-error.ts";
 import type { GatewaySendInput, GatewaySessionInfo, ProviderGateway } from "../types.ts";
 import { createBailianRest, filesFromResources, workspaceBaseUrl } from "./bailian-rest.ts";
+import { streamComputerUse } from "./computer-use.ts";
 import { executeKitPublication } from "./sdk-agent-publication.ts";
 import { withAgentSkillDisplayMeta } from "./sdk-agent-skill-names.ts";
 import { createSdkAgentVersionGateway } from "./sdk-agent-versions.ts";
@@ -378,6 +379,7 @@ export function createSdkGateway(
 
 	return {
 		mode: "sdk",
+		streamComputerUse: (input, signal) => streamComputerUse(credentials, input, signal),
 		...createSdkLocalToolGateway(ctx, credentials.apiKey),
 		resourceDraftDocument(id, assetRoot, storage) {
 			return createYamlDraftGateway({

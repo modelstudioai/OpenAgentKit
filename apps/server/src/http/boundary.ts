@@ -76,7 +76,9 @@ async function enforcePolicy(request: KitRequest, services: HttpBoundaryDependen
 	if (!request.path.startsWith("/api/")) return;
 	if (
 		(request.path.startsWith("/api/kit/sessions/") || request.path.startsWith("/api/admin/debug/sessions/")) &&
-		/\/(stream|messages|tool-approvals|local-tools(?:\/outputs)?)$/.test(request.path) &&
+		/\/(stream|messages|tool-approvals|local-tools(?:\/outputs|\/computer-use\/(?:authorization|chat\/completions))?)$/.test(
+			request.path,
+		) &&
 		!isProtocolCompatible(request.header(PROTOCOL_VERSION_HEADER) ?? "")
 	) {
 		throw new KitError("conflict", "Kit 协议版本不兼容，请刷新或升级客户端");

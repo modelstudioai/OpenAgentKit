@@ -45,8 +45,17 @@ export function useLocalChat(
 	}, [workspace, allowed, chat.send, sessionId]);
 	useEffect(() => {
 		if (chat.phase !== "stopping")
-			workspace.controller.refresh(chat.phase === "requires_action", chat.interruptedLocalRequests);
+			workspace.controller.refresh(
+				chat.phase === "running" ? undefined : chat.phase === "requires_action",
+				chat.interruptedLocalRequests,
+			);
 	}, [workspace, chat.phase, chat.interruptedLocalRequests]);
+	useEffect(() => {
+		// 待办可能已能通过服务端读到，而流里的 requires_action 尚未到达。
+		if (chat.phase !== "running" || state.enabled || state.awaitingConnection || state.error) return;
+		const timer = window.setInterval(() => workspace.controller.refresh(), 2500);
+		return () => window.clearInterval(timer);
+	}, [workspace, chat.phase, state.enabled, state.awaitingConnection, state.error]);
 	return {
 		state,
 		async send(text: string, options: NonNullable<Parameters<UseChatResult["send"]>[1]> & { sessionId: string }) {
@@ -68,23 +77,34 @@ export function LocalApproval({
 	workspace,
 	state,
 	stop,
+	openSettings,
 }: {
 	workspace: LocalWorkspace;
 	state: LocalToolsState;
 	stop: () => Promise<void>;
+	openSettings: () => void;
 }) {
 	const { t } = useTranslation("chat");
 	const call = state.pending;
 	if (!call)
 		return (
-			<div className="flex flex-wrap items-center justify-between gap-2">
-				<p role="status">{t("localTools.waiting")}</p>
-				<PillButton chevron={false} onClick={() => void stop()}>
-					{t("localTools.stop")}
-				</PillButton>
-			</div>
+			<section className="my-2 grid min-w-0 gap-3 rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] p-4">
+				<div role="status">
+					<p className="font-medium">{t("localTools.waitingTitle")}</p>
+					<p className={NOTE}>{t("localTools.waiting")}</p>
+				</div>
+				<div className="flex flex-wrap items-center justify-end gap-2">
+					<PillButton chevron={false} onClick={() => void stop()}>
+						{t("localTools.stop")}
+					</PillButton>
+					<PillButton chevron={false} onClick={openSettings}>
+						{t("localTools.openSettings")}
+					</PillButton>
+				</div>
+			</section>
 		);
 	const args = call.arguments;
+	const computerUse = call.name === "kit_local_computer_use";
 	return (
 		<section
 			aria-label={t("localTools.approval")}
@@ -92,7 +112,9 @@ export function LocalApproval({
 			className="my-2 grid min-w-0 gap-3 rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] p-4 [overflow-wrap:anywhere]"
 		>
 			<p className="font-medium">{t("localTools.request", { name: localCallLabel(state, call.name) })}</p>
-			<p className={NOTE}>{t("localTools.workspace", { name: state.workspace })}</p>
+			<p className={NOTE}>
+				{computerUse ? t("localTools.computerUseTask") : t("localTools.workspace", { name: state.workspace })}
+			</p>
 			{call.name === "kit_local_write" && (
 				<>
 					<p>
@@ -118,14 +140,18 @@ export function LocalApproval({
 					<pre className={CODE}>{String(args.command)}</pre>
 				</>
 			)}
-			<details
-				className="kit-collapse"
-				open={!["kit_local_write", "kit_local_edit", "kit_local_shell"].includes(call.name)}
-			>
-				<summary className="cursor-pointer">{t("localTools.parameters")}</summary>
-				<code>{call.name}</code>
+			{computerUse ? (
 				<pre className={CODE}>{JSON.stringify(args, null, 2)}</pre>
-			</details>
+			) : (
+				<details
+					className="kit-collapse"
+					open={!["kit_local_write", "kit_local_edit", "kit_local_shell"].includes(call.name)}
+				>
+					<summary className="cursor-pointer">{t("localTools.parameters")}</summary>
+					<code>{call.name}</code>
+					<pre className={CODE}>{JSON.stringify(args, null, 2)}</pre>
+				</details>
+			)}
 			<div className="kit-approval-actions">
 				<button type="button" onClick={() => void stop()}>
 					{t("localTools.stop")}
@@ -145,7 +171,7 @@ export function LocalApproval({
 					data-testid="local-tools-allow"
 					onClick={() => void workspace.controller.decide(true)}
 				>
-					{t("localTools.allow")}
+					{t(computerUse ? "localTools.computerUseRun" : "localTools.allow")}
 				</button>
 			</div>
 		</section>
@@ -477,10 +503,26 @@ function ToolOptions({
 	);
 }
 
-export function LocalToolsButton({ workspace, locked = false }: { workspace: LocalWorkspace; locked?: boolean }) {
+export function LocalToolsButton({
+	workspace,
+	locked = false,
+	stop,
+	dialog,
+}: {
+	workspace: LocalWorkspace;
+	locked?: boolean;
+	stop?: () => Promise<void>;
+	dialog?: { open: boolean; onOpenChange: (open: boolean) => void };
+}) {
 	const { t } = useTranslation("chat");
 	const state = useLocalState(workspace);
-	const [open, setOpen] = useState(false);
+	const [ownOpen, setOwnOpen] = useState(false);
+	const [starting, setStarting] = useState(false);
+	const [failed, setFailed] = useState(false);
+	const { open, onOpenChange } = dialog ?? { open: ownOpen, onOpenChange: setOwnOpen };
+	const computerUse = state.ids.includes("computer-use");
+	const supportsComputerUse =
+		workspace.desktop && window.kitDesktop?.role === "main" && window.kitDesktop.supportsComputerUse;
 	const status = localToolStatus(state);
 	const labels = {
 		unsupported: t("localTools.unsupported"),
@@ -492,8 +534,31 @@ export function LocalToolsButton({ workspace, locked = false }: { workspace: Loc
 		connected: t("localTools.connected"),
 		reconnect: t("localTools.reconnect"),
 	};
+	async function toggleComputerUse(enabled: boolean) {
+		setFailed(false);
+		if (!enabled) {
+			// 撤销本机执行先于远端中断，旧结果不会通过同一会话连接回填。
+			const interrupt = state.busy || state.running || state.pending ? stop?.() : undefined;
+			workspace.disconnect();
+			await interrupt;
+			return;
+		}
+		setStarting(true);
+		try {
+			if (await workspace.connect(DEFAULT_TOOLS_PORT, "", "computerUse")) {
+				await workspace.controller.enable(["computer-use"], false);
+				if (state.awaitingConnection) onOpenChange(false);
+			}
+		} catch {
+			workspace.disconnect();
+			setFailed(true);
+		} finally {
+			setStarting(false);
+		}
+	}
+
 	return (
-		<Dialog.Root open={open} onOpenChange={setOpen}>
+		<Dialog.Root open={open} onOpenChange={onOpenChange}>
 			<Dialog.Trigger asChild>
 				<PillButton
 					data-testid="local-tools-trigger"
@@ -512,8 +577,8 @@ export function LocalToolsButton({ workspace, locked = false }: { workspace: Loc
 			</Dialog.Trigger>
 			<Dialog.Portal>
 				<Dialog.Overlay className="fixed inset-0 z-50 grid place-items-center bg-[var(--kit-overlay)] p-4 data-[state=open]:[animation:var(--kit-animate-overlay-in)]">
-					<Dialog.Content className="grid max-h-[85dvh] w-full min-w-0 max-w-2xl gap-3 overflow-y-auto overscroll-contain rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] p-5 text-[var(--kit-fg)] shadow-[var(--kit-shadow-modal)] [overflow-wrap:anywhere] data-[state=open]:[animation:var(--kit-animate-dialog-in)]">
-						<div className="flex items-center justify-between gap-2">
+					<Dialog.Content className="flex max-h-[85dvh] w-full min-w-0 max-w-2xl flex-col overflow-hidden rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] text-[var(--kit-fg)] shadow-[var(--kit-shadow-modal)] [overflow-wrap:anywhere] data-[state=open]:[animation:var(--kit-animate-dialog-in)]">
+						<div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--kit-border)] px-5 py-3">
 							<Dialog.Title className="text-[length:var(--kit-text-heading)] font-medium">
 								{t("localTools.title")}
 							</Dialog.Title>
@@ -527,8 +592,49 @@ export function LocalToolsButton({ workspace, locked = false }: { workspace: Loc
 								</button>
 							</Dialog.Close>
 						</div>
-						<Dialog.Description className={NOTE}>{t("localTools.intro")}</Dialog.Description>
-						<ToolOptions workspace={workspace} state={state} locked={locked} close={() => setOpen(false)} />
+						<div className="min-h-0 overflow-y-auto overscroll-contain">
+							<div className="grid min-w-0 gap-3 px-5 py-4">
+								<Dialog.Description className={NOTE}>{t("localTools.intro")}</Dialog.Description>
+								{supportsComputerUse && (
+									<div className="grid gap-2 border-b border-[var(--kit-border)] pb-3">
+										<label className="flex items-center justify-between gap-2">
+											<span className="font-medium">{t("localTools.computerUse")}</span>
+											<Switch
+												aria-label={t("localTools.computerUse")}
+												checked={computerUse && state.enabled}
+												disabled={
+													starting ||
+													(!computerUse && (state.busy || state.connected || (locked && !state.awaitingConnection)))
+												}
+												onCheckedChange={(enabled) => void toggleComputerUse(enabled)}
+											/>
+										</label>
+										<p className={NOTE}>
+											{t(
+												computerUse
+													? "localTools.computerUseActive"
+													: state.connected
+														? "localTools.computerUseRequiresDisconnect"
+														: "localTools.computerUseDescription",
+											)}
+										</p>
+										{starting && (
+											<p role="status" className={NOTE}>
+												{t("localTools.computerUseStarting")}
+											</p>
+										)}
+										{failed && (
+											<p role="alert" className={NOTE}>
+												{t("localTools.computerUseFailed")}
+											</p>
+										)}
+									</div>
+								)}
+								{!computerUse && !starting && (
+									<ToolOptions workspace={workspace} state={state} locked={locked} close={() => onOpenChange(false)} />
+								)}
+							</div>
+						</div>
 					</Dialog.Content>
 				</Dialog.Overlay>
 			</Dialog.Portal>

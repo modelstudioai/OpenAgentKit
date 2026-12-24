@@ -167,6 +167,7 @@ export interface ProviderGateway {
 	getSession(sessionId: string): Promise<GatewaySessionInfo | null>;
 	sendMessage(sessionId: string, input: GatewaySendInput): Promise<{ event_ids: string[] }>;
 	getLocalTools(sessionId: string): Promise<GatewayLocalTools>;
+	streamComputerUse?(input: Record<string, unknown>, signal: AbortSignal): Promise<Response>;
 	sendFunctionOutput(sessionId: string, output: LocalToolOutput): Promise<{ event_ids: string[] }>;
 	respondToolApproval(sessionId: string, input: GatewayApprovalInput): Promise<{ event_ids: string[] }>;
 	/** 删除协调可在中断请求返回 404 时核对详情，并在确认会话不存在后报告 not_found。 */

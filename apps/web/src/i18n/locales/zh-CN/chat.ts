@@ -9,6 +9,17 @@ export default {
 	untitledSession: "未命名会话",
 	newSession: "新会话",
 	localTools: {
+		computerUse: "Computer Use",
+		computerUseStarting: "正在检查组件和权限",
+		computerUseFailed: "Computer Use 未就绪。请核对 macOS 权限、所选显示器和 Freefall 组件。",
+		computerUseTask:
+			"确认后，Freefall 会读取所选显示器上的画面。若任务写明本人私聊收件人和完整正文，Kit 会按本次授权发送。画面经 Kit Server 转发给规划模型，执行中可随时停止。",
+		computerUseRun: "查看授权",
+		computerUseActive: "当前会话使用 Computer Use。关闭后可配置工作区、终端、MCP 和本地 Skill。",
+		computerUseRequiresDisconnect: "断开当前工作区后即可启用 Computer Use。",
+		computerUseDescription: "选择一块显示器，开启当前会话的桌面工具。每次任务开始前需确认。",
+		openSettings: "配置本地工具",
+		waitingTitle: "等待连接本机",
 		title: "本地工具",
 		intro:
 			"智能体只能使用你为当前会话勾选并启用的工具。工具说明和执行结果会发送给智能体，请留意敏感信息。断开本机后授权失效。",
@@ -84,7 +95,7 @@ export default {
 		enable: "启用本地工具",
 		save: "保存更改",
 		disconnect: "断开本机",
-		waiting: "智能体正在等待本地工具授权。请连接本机并启用所需工具，或停止本轮。",
+		waiting: "启用所需的本地工具后，当前任务会继续。",
 		locked: "回合结束后可更改工具和确认方式。",
 		retry: "重新检查状态",
 		failed: "操作失败，请重新检查状态。",

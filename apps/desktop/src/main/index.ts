@@ -1,7 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, dialog, type IpcMainInvokeEvent, ipcMain, session, shell, utilityProcess } from "electron";
+import {
+	app,
+	BrowserWindow,
+	dialog,
+	type IpcMainInvokeEvent,
+	ipcMain,
+	powerMonitor,
+	screen,
+	session,
+	shell,
+	utilityProcess,
+} from "electron";
+import { ComputerUse } from "./computer-use.ts";
+import { readHangzhouWeather } from "./hangzhou-weather.ts";
+import type { ComputerUseRelease } from "./computer-use-install.ts";
 import { LoginHandoff, linkId } from "./handoff.ts";
 import { DesktopTools } from "./local-tools.ts";
 import { readSource } from "./login-source.ts";
@@ -17,6 +31,7 @@ import { devWebUrl, sitePartition } from "./paths.ts";
 
 declare const __KIT_DESKTOP_SERVER_URL__: string;
 declare const __KIT_DESKTOP_DEV_API__: string;
+declare const __KIT_COMPUTER_USE_RELEASE__: ComputerUseRelease | null;
 const development = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL;
 const site = development ? devWebUrl(process.env.KIT_WEB_DEV_PORT) : __KIT_DESKTOP_SERVER_URL__;
 const origin = new URL(site).origin;
@@ -27,6 +42,87 @@ const offline = development
 	? new URL(process.env.ELECTRON_RENDERER_URL as string).href
 	: pathToFileURL(join(import.meta.dirname, "../renderer/index.html")).href;
 const preload = join(import.meta.dirname, "../preload/index.cjs");
+const computer = new ComputerUse({
+	cache: join(app.getPath("userData"), "computer-use"),
+	serverOrigin: new URL(api).origin,
+	release: __KIT_COMPUTER_USE_RELEASE__ ?? undefined,
+	developmentRoot: app.isPackaged ? undefined : process.env.KIT_FREEFALL_DEV_RUNTIME,
+	readHangzhouWeather,
+	hasDisplay(display) {
+		return screen.getAllDisplays().some(({ id }) => String(id >>> 0) === display);
+	},
+	async chooseDisplay() {
+		const en = /^en(?:$|[-_])/i.test(app.getLocale());
+		const primary = screen.getPrimaryDisplay().id;
+		const displays = screen.getAllDisplays().filter(({ id }) => id !== -1 && id !== -10);
+		if (!displays.length) throw new Error("没有可授权的显示器");
+		const labels = displays.map(({ label, size, id }, index) => {
+			const mainScreen = id === primary ? (en ? " · Main" : " · 主屏幕") : "";
+			return en
+				? `Display ${index + 1} · ${label || "Screen"} · ${size.width}×${size.height}${mainScreen}`
+				: `显示器 ${index + 1} · ${label || "屏幕"} · ${size.width}×${size.height}${mainScreen}`;
+		});
+		const answer = await dialog.showMessageBox(main, {
+			type: "warning",
+			title: "Computer Use",
+			message: en ? "Choose a display to share in this conversation" : "选择要授权给当前会话的显示器",
+			detail: en
+				? "After you approve a task, Freefall can see and operate windows on the display you select. Kit Server forwards its images to the planning model. Turn off Computer Use or stop the task to revoke access."
+				: "每项任务经你确认后，Freefall 可查看并操作所选显示器上的窗口。画面会经 Kit Server 发给规划模型。关闭 Computer Use 或停止任务即可撤销执行权限。",
+			buttons: [en ? "Cancel" : "取消", ...labels],
+			defaultId: 0,
+			cancelId: 0,
+		});
+		const chosen = displays[answer.response - 1];
+		return chosen && String(chosen.id >>> 0);
+	},
+	async fetchForMember(path, init) {
+		const transport = main.webContents.session;
+		const base = new URL(api).origin;
+		const cookieHeaders = { Origin: origin, "X-Kit-Session": "cookie" };
+		const identity = await transport.fetch(new URL("/api/kit/auth/me", base).href, {
+			credentials: "include",
+			redirect: "error",
+			signal: init.signal,
+			headers: cookieHeaders,
+		});
+		if (!identity.ok) return identity;
+		const { data } = (await identity.json()) as { data?: { session_id?: string } };
+		if (!data?.session_id) throw new Error("无法确认当前 Kit 登录会话");
+		return transport.fetch(new URL(path, base).href, {
+			...init,
+			credentials: "include",
+			redirect: "error",
+			headers: { ...init.headers, ...cookieHeaders, "X-Kit-Session-Id": data.session_id },
+		});
+	},
+	async confirmTask(task, display, signal) {
+		const en = /^en(?:$|[-_])/i.test(app.getLocale());
+		const selected = screen.getAllDisplays().find(({ id }) => String(id >>> 0) === display);
+		if (!selected) return false;
+		const displayName = `${selected.label || display} · ${selected.size.width}×${selected.size.height}`;
+		const action = task.action;
+		const detail =
+			action?.action === "send_hangzhou_weather_dingtalk_self"
+				? en
+					? `Display: ${displayName}\n\nFind today's Hangzhou forecast on China Weather, then switch to the already open DingTalk self-chat “${action.recipient}” on this display. ${action.verify_only ? "Read back today’s existing forecast only. Sending is disabled." : "Check for an existing forecast for today, send the verified conditions and temperatures once if needed, and read back the chat."}\n\nRequest: ${task.text}`
+					: `显示器：${displayName}\n\n在浏览器查找中国天气网的杭州今日预报，切换到此屏已打开的钉钉本人私聊「${action.recipient}」。${action.verify_only ? "仅查重并回读今天的杭州预报，本次禁止发送。" : "先检查今天的杭州预报是否已发过，按页面核实的天气和气温最多发送一次，并回读私聊。"}\n\n任务：${task.text}`
+				: en
+					? `Display: ${displayName}\n\nRead the screen:\n${task.text}${action ? `\n\nSend one DingTalk self-chat message to ${action.recipient}:\n${action.message}` : ""}`
+					: `显示器：${displayName}\n\n读取屏幕：\n${task.text}${action ? `\n\n向钉钉本人私聊「${action.recipient}」发送一条消息：\n${action.message}` : ""}`;
+		const { response } = await dialog.showMessageBox(main, {
+			type: "warning",
+			title: "Computer Use",
+			message: en ? "Approve this task?" : "批准本次 Computer Use 任务？",
+			detail,
+			buttons: en ? ["Cancel", "Confirm and start"] : ["取消", "确认并开始"],
+			defaultId: 0,
+			cancelId: 0,
+			signal,
+		});
+		return response === 1;
+	},
+});
 const tools = new DesktopTools(
 	api,
 	() => utilityProcess.fork(join(import.meta.dirname, "local-worker.cjs"), [], { serviceName: "OpenAgentKit Tools" }),
@@ -51,10 +147,19 @@ const tools = new DesktopTools(
 		});
 		return result.canceled ? undefined : result.filePaths[0];
 	},
+	computer,
 );
 
 type WindowRole = "main" | "login";
 let main: BrowserWindow;
+void app.whenReady().then(() => {
+	const stop = () => computer.close();
+	screen.on("display-added", stop);
+	screen.on("display-removed", stop);
+	screen.on("display-metrics-changed", stop);
+	powerMonitor.on("suspend", stop);
+	powerMonitor.on("lock-screen", stop);
+});
 let current:
 	| {
 			win: BrowserWindow;
@@ -96,6 +201,7 @@ function createWindow(role: WindowRole, handoff?: LoginHandoff, provider?: Enter
 			`--kit-origin=${origin}`,
 			`--kit-role=${role}`,
 			`--kit-api=${api}`,
+			`--kit-computer-use=${!login && computer.supported() ? "1" : "0"}`,
 			`--kit-provider=${provider ? encodeURIComponent(JSON.stringify(provider)) : ""}`,
 			`--kit-transaction=${handoff?.transaction ?? ""}`,
 			`--kit-link-session=${handoff?.linkSessionId ?? ""}`,

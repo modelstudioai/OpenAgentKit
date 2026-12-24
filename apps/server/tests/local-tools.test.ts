@@ -10,6 +10,7 @@ import {
 import { setDefaultFetch } from "@openagentpack/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSdkGateway } from "../src/module/gateways.ts";
+import { ComputerUseGrants } from "../src/service/staff/computer-use-grants.ts";
 import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
 import { seedUsageMember } from "./helpers/usage-member.ts";
 import { fixture } from "./helpers/yaml-draft.ts";
@@ -93,6 +94,127 @@ async function setup(preset = true) {
 	};
 	return { app, get, message, submit, pending, path, headers, entry, services, id };
 }
+
+it.each([
+	{ action: "send_dingtalk_self", recipient: "测试本人", message: "固定测试正文" },
+	{ action: "send_hangzhou_weather_dingtalk_self", recipient: "测试本人", verify_only: true },
+] as const)("桌面动作 $action 核对原调用和收件人且仅提交一次", async (action) => {
+	const { app, headers, services, path } = await setup();
+	const call = { request_event_id: "desktop-event", call_id: "desktop-call" };
+	const task = {
+		text: "读取测试窗口",
+		action,
+	} as const;
+	const stream = vi.fn(
+		async () =>
+			new Response("data: [DONE]\n\n", {
+				headers: { "Content-Type": "text/event-stream" },
+			}),
+	);
+	services.gateway.streamComputerUse = stream;
+	const pending = { ...call, name: "kit_local_call", arguments: { name: "kit_local_computer_use", arguments: task } };
+	const lookup = vi.spyOn(services.kitSessions, "localTools").mockResolvedValue({ mode: "preset", pending: [pending] });
+	const post = (route: string, payload: object) =>
+		app.request(`${path}/computer-use/${route}`, {
+			method: "POST",
+			headers,
+			body: JSON.stringify(payload),
+		});
+	const plan = { call, task, recipient_proof: "filter/conv/12345678:12345678" };
+	const completion = {
+		model: "qwen3.8-flash",
+		stream: true,
+		max_tokens: 3,
+		messages: [{ role: "user", content: "isolated test" }],
+	};
+	const request = (authorization: string) => post("chat/completions", { call, authorization, completion });
+	expect((await request("0".repeat(64))).status).toBe(428);
+	expect(stream).not.toHaveBeenCalled();
+
+	const prepared = await post("authorization", plan);
+	expect(prepared.status).toBe(200);
+	const {
+		data: { confirm_token },
+	} = (await prepared.json()) as { data: { confirm_token: string } };
+	const changed = { ...task, action: { ...task.action, recipient: "其他人" } };
+	expect((await post("authorization", { ...plan, task: changed, confirm_token })).status).toBe(409);
+	if (action.action === "send_hangzhou_weather_dingtalk_self") {
+		const escalated = { ...task, action: { action: action.action, recipient: action.recipient } };
+		expect((await post("authorization", { ...plan, task: escalated, confirm_token })).status).toBe(409);
+	}
+	expect(
+		(await post("authorization", { ...plan, recipient_proof: "filter/conv/fixture-b", confirm_token })).status,
+	).toBe(428);
+	expect((await request("0".repeat(64))).status).toBe(428);
+
+	const approved = await post("authorization", { ...plan, confirm_token });
+	expect(approved.status).toBe(200);
+	const {
+		data: { token },
+	} = (await approved.json()) as { data: { token: string } };
+	expect((await post("authorization", { ...plan, confirm_token })).status).toBe(428);
+	const planned = await request(token);
+	expect(planned.status).toBe(200);
+	expect(await planned.text()).toContain("[DONE]");
+	expect(
+		(
+			await post("chat/completions", {
+				call: { ...call, session_thread_id: "different-thread" },
+				authorization: token,
+				completion,
+			})
+		).status,
+	).toBe(409);
+
+	lookup.mockResolvedValue({
+		mode: "preset",
+		pending: [{ ...pending, arguments: { ...pending.arguments, arguments: changed } }],
+	});
+	expect((await request(token)).status).toBe(428);
+	lookup.mockResolvedValue({ mode: "preset", pending: [pending] });
+	expect((await post("authorization", { ...plan, task: changed, commit_token: token })).status).toBe(409);
+	expect(
+		(await post("authorization", { ...plan, recipient_proof: "filter/conv/fixture-b", commit_token: token })).status,
+	).toBe(409);
+	expect((await post("authorization", { ...plan, commit_token: token })).status).toBe(200);
+	expect((await post("authorization", { ...plan, commit_token: token })).status).toBe(409);
+	expect((await request(token)).status).toBe(409);
+	expect(stream).toHaveBeenCalledOnce();
+});
+
+it("桌面规划限制并发、累计预算和有效期，撤销后不能再次签发同一待办", () => {
+	const grants = new ComputerUseGrants();
+	const clock = vi.spyOn(Date, "now");
+	try {
+		clock.mockReturnValue(1000);
+		const { token } = grants.issue("call", "scope");
+		const first = grants.acquire("call", "scope", token, { max_tokens: 8000 });
+		expect(() => grants.acquire("call", "scope", token, { max_tokens: 1 })).toThrow("正在规划");
+		first.release();
+		for (let index = 0; index < 3; index++) grants.acquire("call", "scope", token, { max_tokens: 8000 }).release();
+		expect(() => grants.acquire("call", "scope", token, { max_tokens: 8000 })).toThrow("预算");
+		expect(() => grants.commit("call", "scope", token)).toThrow("过期");
+		expect(() => grants.issue("call", "scope")).toThrow("已有授权");
+
+		const fresh = grants.issue("fresh", "scope");
+		const active = grants.acquire("fresh", "scope", fresh.token, { max_tokens: 1 });
+		grants.revoke("fresh", fresh.token);
+		expect(active.signal.aborted).toBe(true);
+		expect(() => grants.issue("fresh", "scope")).toThrow("已有授权");
+
+		const forSession = '["tester","session","event","call",null]';
+		const inSession = grants.issue(forSession, "scope");
+		const stream = grants.acquire(forSession, "scope", inSession.token, { max_tokens: 1 });
+		grants.revokeSession("tester", "session");
+		expect(stream.signal.aborted).toBe(true);
+
+		const expiring = grants.issue("expiring", "scope");
+		clock.mockReturnValue(151_001);
+		expect(() => grants.acquire("expiring", "scope", expiring.token, { max_tokens: 1 })).toThrow("过期");
+	} finally {
+		clock.mockRestore();
+	}
+});
 
 it("员工澄清只接受当前调用的结构化答案，并与本机回填隔离", async () => {
 	const { app, headers, message, get, submit, services, id } = await setup();

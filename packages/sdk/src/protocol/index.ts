@@ -190,6 +190,7 @@ export {
 	DEFAULT_BRAND_PRODUCT_NAME,
 } from "./branding.ts";
 export * from "./clarifications.ts";
+export * from "./computer-use.ts";
 export {
 	type AdminAuthConfig,
 	AdminAuthConfigSchema,

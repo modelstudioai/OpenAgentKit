@@ -8,6 +8,7 @@ import { Ledger } from "./ledger.js";
 import { failure, LocalError, type LocalToolsOptions, message, Privacy } from "./tools.js";
 
 export type { LocalToolsOptions } from "./tools.js";
+export { runFreefallDesktopTask } from "./freefall.js";
 
 const identifier = z.string().min(1).max(512);
 const requestSchema = z.discriminatedUnion("op", [
@@ -65,9 +66,16 @@ export async function createLocalTools(options: LocalToolsOptions): Promise<Loca
 	const denied = config ? [stateDir, config] : [stateDir];
 	const privacy = new Privacy([...denied, ...(manual ? [manual] : []), workspace, home]);
 	const ledger = new Ledger(stateDir, origin);
-	const catalog = createCatalog({ workspace, mcpConfig: config, skillsDir: manual, denied, privacy });
+	const catalog = createCatalog({
+		workspace,
+		mcpConfig: config,
+		skillsDir: manual,
+		denied,
+		privacy,
+		computerUse: options.computerUse,
+	});
 	let binding: Binding | undefined;
-	let current: AbortController | undefined;
+	let current: { controller: AbortController; finished: Promise<unknown> } | undefined;
 	let closed = false;
 
 	async function execute({ sessionId, call, approved }: Extract<Input, { op: "execute" }>, signal: AbortSignal) {
@@ -78,7 +86,7 @@ export async function createLocalTools(options: LocalToolsOptions): Promise<Loca
 			call,
 			async () => {
 				try {
-					const result = await action.run(call.arguments, signal);
+					const result = await action.run(call.arguments, signal, { sessionId, call });
 					signal.throwIfAborted();
 					return { ...result, output: privacy.clean(result.output) };
 				} catch (error) {
@@ -91,9 +99,17 @@ export async function createLocalTools(options: LocalToolsOptions): Promise<Loca
 
 	async function close() {
 		closed = true;
-		current?.abort();
+		const active = current;
+		active?.controller.abort();
 		binding = undefined;
+		// 先让执行中的工具完成取消握手，再关闭其 MCP 连接。
+		await active?.finished.catch(() => {});
 		await catalog.close();
+	}
+
+	async function discover(signal: AbortSignal) {
+		binding = undefined;
+		return catalog.list(signal);
 	}
 
 	async function request(raw: unknown) {
@@ -104,24 +120,22 @@ export async function createLocalTools(options: LocalToolsOptions): Promise<Loca
 		}
 		if (closed) throw new LocalError("本机连接已关闭。");
 		if (input.op === "cancel") {
-			current?.abort();
+			current?.controller.abort();
 			return null;
 		}
 		if (current) throw new LocalError("本机操作进行中，请稍后重试。");
 		if (input.op === "bind") {
 			binding = undefined;
-			const next = bindTools(catalog, input);
+			const next = bindTools(catalog, { ...input, automatic: !options.computerUse && input.automatic });
 			binding = next.binding;
 			return next.summary;
 		}
-		current = new AbortController();
-		const signal = AbortSignal.any([current.signal, AbortSignal.timeout(60000)]);
+		const controller = new AbortController();
+		const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(options.computerUse ? 160_000 : 60_000)]);
+		const finished = input.op === "list" ? discover(signal) : execute(input, signal);
+		current = { controller, finished };
 		try {
-			if (input.op === "list") {
-				binding = undefined;
-				return await catalog.list(signal);
-			}
-			return await execute(input, signal);
+			return await finished;
 		} catch (error) {
 			throw new LocalError(message(error));
 		} finally {

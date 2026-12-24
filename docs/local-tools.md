@@ -64,6 +64,122 @@ CLI 启动时带上 `--mcp-config`，网页连接成功后才会发现工具。�
 在桌面端更换 MCP 配置或手动 Skill 目录后，请重新勾选该来源的工具。其他仍可用的勾选项保持不变。
 完整配置示例和文件限制见[本地工具包说明](../packages/local-tools/README.md)。
 
+### 接入 Freefall 桌面任务
+
+macOS Apple silicon 上可在 OpenAgentKit 桌面端打开「本地工具」，为当前 MA 会话启用「Computer Use」。工作区工具与 Computer Use 使用各自的连接，同一会话一次启用一种。原生弹窗列出显示器的名称、分辨率和主屏幕标识，选一块后授权。任务到达后点击「查看授权」，在原生确认框核对任务全文、显示器及写入目标，再确认一次。浏览器和钉钉等应用窗口须位于所选屏幕。拔插显示器、改变显示配置或锁屏时，Kit 会结束当前授权与执行，继续使用时须重新选择。
+
+桌面端首次启用时从桌面构建配置 `KIT_FREEFALL_RUNTIME_URL` 下载固定 ZIP，并按 `KIT_FREEFALL_RUNTIME_SHA256` 校验。发布工作流从同名的两个 GitHub Actions 仓库变量读取配置。两个变量均为空时安装包隐藏 Computer Use 开关，只填一个或格式无效会导致构建失败。ZIP 根目录包含 Freefall v0.3.0 的 `Freefall.app` 和签名的 `freefall-client`。客户端由 v0.3.0 源码应用 [显示器与动作限制补丁](../scripts/freefall-v0.3.0-locked-display.patch) 后构建。构建命令是 `swift build --package-path app -c release --product freefall-client`，在 Freefall 源码根目录执行。开发版可用 `KIT_FREEFALL_DEV_RUNTIME` 指向同样结构的本地目录。
+
+启用前 Kit 核对 Freefall 支持锁定显示器与受限动作，并检查 macOS 权限。获准任务通过专用 Freefall Brain 的受限观察模式读取所选屏幕上已打开的内容。规划模型尝试点击、输入或发起其他系统动作时，执行链路会拒绝该操作。可选的 `send_dingtalk_self` 写操作须在确认前写明钉钉本人私聊名称和固定正文，桌面在确认前锁定已打开的本人私聊 ID。执行器在提交前再次核对私聊 ID、原生标题、显示器范围、空白输入框和发送按钮，按原内容提交一次，并回读消息。当前支持已打开且可取得稳定 ID 的阿里钉本人私聊。任意点击、其他会话、动态生成的发送正文和无法核实的控件均不可执行。停止或送达无法确认时不重发。
+
+杭州天气使用 `send_hangzhou_weather_dingtalk_self`。任务预先绑定接收人、显示器与步骤，正文由 Kit 从中国天气网杭州城市查询页和当日预报生成，只包含日期、天气、气温和来源。Freefall 在同一显示器上切换到已绑定的本人私聊，检查已加载消息中是否有同日杭州预报。发现重复时回填 `already-delivered`，新消息通过私聊回读后回填 `delivered`。指定 `verify_only: true` 时，确认框和 Freefall 执行器都会将本次任务限制为查重，找不到同日消息也禁止发送。旧运行时缺少查重能力时停止。
+
+Freefall v0.3.0 可作为本机 MCP 执行器。Freefall 进程负责抓取所选应用的画面和执行操作，Kit 将任务终态和文本摘要回填到原 MA 调用。
+先用独立的测试应用或浏览器窗口，确认其中只有允许发给模型的内容。Freefall 的规划模型会收到所选应用画面，MA 会收到文本摘要。
+
+1. 从 [Freefall v0.3.0](https://github.com/walidboulanouar/freefall/releases/tag/v0.3.0) 安装 Freefall。创建专用本机 Brain，
+   让一个 Freefall App 连接它。按 Freefall 指引手动授予 macOS 屏幕录制、辅助功能和输入监控权限。
+   在 App 中启用 Private 模式并选定测试应用，保留 Freefall 本身的敏感操作确认。
+2. 若使用百炼作为 Freefall 的规划模型，将以下内容保存为单独的本机 Freefall 配置。将 URL 换成 API Key 所在地域的
+   [OpenAI 兼容 Base URL](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope)，
+   从密钥管理环境将获准的模型 API Key 注入 Freefall Brain 的 `DASHSCOPE_API_KEY`。
+
+   ```toml
+   provider = "openai-compatible:qwen3.8-flash"
+   decider = "local"
+   log_sessions = false
+
+   [base_urls]
+   openai-compatible = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+
+   [keys]
+   openai-compatible = "DASHSCOPE_API_KEY"
+   ```
+
+   ```bash
+   freefall serve --host 127.0.0.1 --port 8875 --config /path/to/freefall.toml --only-named-hosted
+   ```
+
+3. 在 Freefall App 的 Brain 设置中连接 `ws://127.0.0.1:8875/v1/session`。另存一份 Kit 本机 MCP 配置，选用以下内容。用已安装的 CLI 绝对路径替换 `command`。
+
+   ```toml
+   [mcp_servers.freefall]
+   command = "/path/to/freefall"
+   args = ["mcp"]
+   freefall_mode = "background"
+
+   [mcp_servers.freefall.env]
+   FREEFALL_PORT = "8875"
+   ```
+
+4. 在 Kit 导入这份 MCP 配置，勾选「Freefall」，只为当前 MA 会话启用本地工具。使用逐次确认模式。
+   发一条范围明确的指令，例如「在已共享的测试应用，搜索测试词 OAK-42，返回结果标题」。允许这次调用后观察 Freefall，
+   并直接检查目标窗口的结果标题。Freefall 返回的 `completed` 是执行器报告。
+
+`freefall_mode` 只暴露一个任务工具，接受任务文本，模式由本机配置决定。可选 `dry-run`（模拟）、
+`guide`（讲解）或 `background`（在目标应用内发送输入）。Freefall Brain 和 MCP 工作区各用独立配置，
+配置文件中不保存模型密钥。`background` 和 `guide` 需要一个已连接的 Freefall App 或无头客户端。
+Kit 停止或断开时会尝试停止 Freefall，并禁止重发同一调用。停止命令作用于整个 Freefall 会话，联调时须专用一个 Brain，
+期间仅从当前 Kit 会话发起任务。若连接断开且无法回读，请直接在 Freefall 停止，并核对已发生的动作。
+中断成功后百炼会记录中断回执，Kit 丢弃该次调用尚未回填的桌面结果。
+`needs_input` 表示 Freefall 等待补充信息，应先从任务摘要取回问题，在下一轮继续。
+
+#### 使用无头客户端
+
+Freefall 源码支持构建 macOS 的 `freefall-client`。先用其 `doctor` 命令核验当前运行环境的录屏、
+辅助功能、输入注入和输入监听。然后用这个客户端代替上述 Freefall App，同一个 Brain 只连接一个客户端。
+以下命令只共享 Freefall 源码自带的独立 `FixtureApp` 测试窗口。
+
+```bash
+app/build/freefall-client connect --brain ws://127.0.0.1:8875/v1/session --mode background --capture app --target-app FixtureApp --confirmations on
+```
+
+保持无头客户端和 Brain 运行，Kit 继续使用同一份 MCP 配置。独立验收时用
+`app/build/freefall-client read --app FixtureApp --id result-label` 回读窗口结果，再核对 MA 回填和会话终态。
+
+### 百炼模型广场只读助手
+
+模型广场演示提供本机 MCP 工具 `inspect_bailian_model`，沿用上述会话授权与回填。演示在 macOS 创建独立的 WebKit
+窗口，使用不持久化的浏览数据，只允许导航到百炼北京的模型广场和模型详情。它使用真实搜索结果进入详情，并从页面确认
+API 代码示例标签已选中后返回模型 ID、标题和 API 协议。模型广场的通用视觉操作可单独通过 Freefall 演示。
+
+在有 Swift 工具链的开发机上安装仓库依赖，然后在本机 MCP 配置中加入以下条目。
+
+```toml
+[mcp_servers.bailian-market]
+command = "/path/to/node"
+args = ["/path/to/OpenAgentKit/scripts/freefall-model-market-mcp.mjs"]
+```
+
+导入后按会话启用 `bailian-market / inspect_bailian_model`。可发送「在北京模型广场搜索 qwen3.8-flash，
+打开详情并把 API 代码示例切到 DashScope，告诉我模型 ID 和所选协议」。核对结果路径
+`/cn-beijing/model/market/detail/qwen3.8-flash` 和所选协议 `DashScope`。
+也可在仓库根目录直接运行 `sh scripts/freefall-model-market.sh qwen3.8-flash DashScope` 检查浏览窗口及回读。
+
+### 中文软件陪练
+
+使用独立的 `FixtureApp`，将 Kit 配置里的 `freefall_mode` 设为 `guide`。启动无头客户端时启用
+`--mode guide --capture app --target-app FixtureApp`。需要本机语音时加 `--tts system`，Brain 可设置
+`FREEFALL_STT_LANGUAGE=zh` 以明确讲解语言。通过 Kit 发送文字请求，让 Freefall 讲解当前搜索结果、搜索框和
+Search 按钮的位置，再把下一步交给用户。独立检查结果标签和搜索框仍保留原值。
+
+需要演示一个操作时，在结束讲解回合后重新用 `background` 配置连接，并逐次授权。用一个新的测试词演示搜索，
+直接回读结果标签。验证接管时在运行中停止，并回读 Freefall 终态与窗口状态。
+
+### 从演示生成模型广场 Skill
+
+以下示例把获准演示的实际页面轨迹与口述转写转换为一个本机 Skill。转换检查搜索、打开详情和选中标签三个观测，
+提取模型 ID、API 协议以及回放时的完成条件。原口述转写仅用于确认步骤顺序。
+
+```bash
+sh scripts/freefall-model-market.sh qwen3.8-flash DashScope > market-trace.json
+node scripts/freefall-model-market-skill.mjs market-trace.json narration.txt ./market-skills
+```
+
+在 Kit 的本地工具面板选择生成 Skill 的父目录 `market-skills`，同时启用 `inspect-bailian-model-market` 和
+`bailian-market / inspect_bailian_model`。请 MA 先读取 Skill，再使用 `qwen4-max` 和 `Anthropic` 回放，
+核对模型详情路径、协议和同一 MA 调用的回填。Skill 依赖当前会话明确授权的模型广场工具。
+
 ## 发布时自动注册的两个 Function
 
 管理员在 Kit 管理端创建 Agent，查看 YAML 资源批次的发布计划，再显式确认发布。
