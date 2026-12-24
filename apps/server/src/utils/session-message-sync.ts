@@ -31,6 +31,7 @@ export interface SessionMessageSyncOptions {
 	epochs?: {
 		publish(sessionId: string, epoch: string, eventId: string | null): Promise<boolean>;
 	};
+	onSynced?(sessionId: string): Promise<void>;
 }
 
 export interface InlineSyncOptions {
@@ -47,6 +48,7 @@ interface SyncContext {
 	messageMaxBytes: number;
 	now: () => Date;
 	epochs?: SessionMessageSyncOptions["epochs"];
+	onSynced?: SessionMessageSyncOptions["onSynced"];
 }
 
 interface PageCursor {
@@ -302,6 +304,7 @@ async function finishJob(
 		const lastId = tailSettled ? (seen.at(-1) ?? "") : null;
 		if (ctx.epochs && !(await ctx.epochs.publish(job.session_id, revision, lastId)))
 			throw new Error("会话副本发布失败");
+		await ctx.onSynced?.(job.session_id);
 		return "ready";
 	});
 }
@@ -515,6 +518,7 @@ export function createSessionMessageSync(options: SessionMessageSyncOptions) {
 		messageMaxBytes: options.messageMaxBytes ?? MESSAGE_MAX_BYTES,
 		now: () => options.now?.() ?? new Date(),
 		...(options.epochs ? { epochs: options.epochs } : {}),
+		...(options.onSynced ? { onSynced: options.onSynced } : {}),
 	};
 
 	return {

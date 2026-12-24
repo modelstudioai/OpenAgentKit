@@ -93,6 +93,50 @@ describe("终态消息写入", () => {
 		]);
 	});
 
+	it("核对任务并进尚未领取的白天任务时，仍保持白天 trigger_type", async () => {
+		const db = await database();
+		const jobs = createSessionMessageJobStore(db);
+		const now = "2026-11-20T00:00:00.000Z";
+		await jobs.accept({ webhookId: "wh_day", sessionId: "sess_1", triggerType: "session.status_idled", now });
+		expect(await jobs.accept({ webhookId: "recon_1", sessionId: "sess_1", triggerType: "reconcile", now })).toBe(
+			"merged",
+		);
+		const queued = await db.read((manager) => manager.findOneBy(KitSessionMessageJobsEntity, { webhook_id: "wh_day" }));
+		expect(queued?.trigger_type).toBe("session.status_idled");
+	});
+
+	it("白天任务并进尚未领取的核对任务时，改成白天 trigger_type", async () => {
+		const db = await database();
+		const jobs = createSessionMessageJobStore(db);
+		const now = "2026-11-20T00:00:00.000Z";
+		await jobs.accept({ webhookId: "recon_1", sessionId: "sess_1", triggerType: "reconcile", now });
+		await jobs.accept({ webhookId: "wh_day", sessionId: "sess_1", triggerType: "history.read", now });
+		const queued = await db.read((manager) =>
+			manager.findOneBy(KitSessionMessageJobsEntity, { webhook_id: "recon_1" }),
+		);
+		expect(queued?.trigger_type).toBe("history.read");
+	});
+
+	it("领取时白天任务先于 reconcile", async () => {
+		const db = await database();
+		const jobs = createSessionMessageJobStore(db);
+		await jobs.accept({
+			webhookId: "recon_1",
+			sessionId: "sess_1",
+			triggerType: "reconcile",
+			now: "2026-11-20T00:00:00.000Z",
+		});
+		await jobs.accept({
+			webhookId: "wh_day",
+			sessionId: "sess_2",
+			triggerType: "session.status_idled",
+			now: "2026-11-20T00:00:01.000Z",
+		});
+		const claimed = await jobs.claim("2026-11-20T00:00:02.000Z", "2026-11-20T00:02:02.000Z");
+		expect(claimed?.session_id).toBe("sess_2");
+		expect(claimed?.trigger_type).toBe("session.status_idled");
+	});
+
 	it("从第一页写到最后，并删掉云上已经没有的消息", async () => {
 		const db = await database();
 		await seedSession(db);

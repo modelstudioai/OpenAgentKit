@@ -10,6 +10,7 @@ import {
 } from "../store/session-messages.ts";
 import type { SessionReplica } from "../store/session-replicas.ts";
 import type { SessionMessageSync } from "./session-message-sync.ts";
+import { inspectReplicaAlignment } from "./session-replica-align.ts";
 
 /** 留给客户端 30 秒历史超时一点余量。到点就停止本次补同步。 */
 const HISTORY_BUDGET_MS = 25_000;
@@ -83,15 +84,15 @@ export function createSessionHistory(options: SessionHistoryOptions) {
 		if (await options.jobs.inflight(sessionId)) return null;
 		const tail = await options.tail(sessionId, signal);
 		const replica = await options.replica(sessionId);
-		const saved = replica?.messagesSyncedEventId;
-		if (!tail) {
-			if (saved !== "" || (await options.messages.page(sessionId, 1)).length !== 0) return null;
-			return { empty: true } as const;
-		}
-		if (!tail.settled || !tail.id || tail.id.startsWith("kit.noid.") || saved !== tail.id) return null;
-		const revision = replica?.messagesSyncedEpoch;
-		if (!revision || !(await options.messages.matchesReplica(sessionId, revision))) return null;
-		return { empty: false, revision } as const;
+		const match = await inspectReplicaAlignment({
+			sessionId,
+			tail,
+			savedEventId: replica?.messagesSyncedEventId,
+			savedEpoch: replica?.messagesSyncedEpoch,
+			messages: options.messages,
+		});
+		if (match.kind !== "aligned") return null;
+		return match.empty ? ({ empty: true } as const) : ({ empty: false, revision: match.revision } as const);
 	}
 
 	async function startPosition(sessionId: string, query: HistoryQuery, revision: string) {

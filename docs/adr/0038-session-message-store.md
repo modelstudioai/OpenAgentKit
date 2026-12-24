@@ -1,5 +1,7 @@
 # ADR-0038：终态会话消息写入本地 MongoDB 副本
 
+状态更新（2026-12-24）：已配置 MongoDB 且会话消息正文补同步定时任务开关打开时，Kit Server 在配置窗口内核对员工主会话的云上末条和副本校验值。窗口由 `KIT_SESSION_RECONCILE_START_AT` 和 `KIT_SESSION_RECONCILE_UNTIL` 决定，默认北京时间 `00:00` 到 `06:00`。不一致写入现有 `kit_session_message_jobs`，`trigger_type=reconcile`。这项定时任务只判断并入队，正文仍只由同步任务写入 MongoDB。打开历史仍在本次请求内立刻同步。调试会话不处理。`KIT_SESSION_RECONCILE_ENABLED` 默认 `true`；写成 `false` 可关闭。未配置 MongoDB 时不启动。本条不改变打开历史、子线程和管理端调试的读路径。
+
 状态更新（2026-12-18，副本发布与删除恢复）
 
 - 每次同步从第一页重建。物理唯一键 `ordinal` 保持不变，`position` 保存本轮回放次序。合成编号按实际累计条数计算。任务写入前撤销 SQL 的发布版本，若 SQL 备份落后于消息库，先把持有的代次提高到消息库现有最大代次之上。

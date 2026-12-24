@@ -309,6 +309,9 @@ async function safeThreadQuery<T>(action: () => Promise<T>, signal?: AbortSignal
 function messageListError(error: unknown): KitError {
 	if (error instanceof KitError) return error;
 	if (error instanceof ApiError && ApiError.isNotFound(error)) return new KitError("not_found", "会话不存在");
+	if (error instanceof ApiError && error.statusCode === 429) {
+		return new KitError("rate_limited", "列出会话消息过于频繁，请稍后重试", { retryable: true });
+	}
 	const refused = error instanceof ApiError && error.statusCode < 500 && error.statusCode !== 429;
 	return new KitError("provider_error", "列出会话消息失败，请稍后重试", { retryable: !refused });
 }

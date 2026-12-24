@@ -29,6 +29,17 @@ export interface MongoConfig {
 	url: string;
 }
 
+export interface SessionReconcileConfig {
+	enabled: boolean;
+	timeZone: string;
+	startAt: string;
+	restAt: string;
+	until: string;
+	concurrency: number;
+	startHour: number;
+	startMinute: number;
+}
+
 export type { OidcConfig } from "./login-types.ts";
 export interface ServerConfig {
 	port: number;
@@ -62,6 +73,8 @@ export interface ServerConfig {
 	sessionMessageSync: boolean;
 	/** 消息正文所在的 MongoDB。缺省本机 `mongodb://127.0.0.1:27017/kit`；设为 `off` 时不回写，员工历史直接读云端。 */
 	mongodb?: MongoConfig;
+	/** 会话消息正文补同步定时任务。开关默认打开；未配置 MongoDB 时不启动。 */
+	sessionReconcile: SessionReconcileConfig;
 	/** 可选的只读员工 Web 构建目录，独立部署 API 时不启用。 */
 	webRoot?: string;
 	/** 单文件上传上限（字节）。超限直接 400，避免把大文件读进内存。 */
@@ -366,6 +379,66 @@ function parseDatabaseAddress(value: string, driver: keyof typeof remoteDatabase
 	}
 }
 
+function parsePositiveInt(env: NodeJS.ProcessEnv, key: string, fallback: number) {
+	const raw = env[key]?.trim();
+	const value = raw ? Number(raw) : fallback;
+	if (!Number.isInteger(value) || value <= 0) throw new Error(`${key} 必须是正整数`);
+	return value;
+}
+
+function parseClock(value: string, key: string) {
+	const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value);
+	if (!match) throw new Error(`${key} 必须是 HH:mm`);
+	return Number(match[1]) * 60 + Number(match[2]);
+}
+
+function clockText(totalMinutes: number) {
+	const hour = Math.floor(totalMinutes / 60);
+	const minute = totalMinutes % 60;
+	return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+/** 窗口前三分之二优先核前三类，后三分之一留给其余主会话。默认 00:00–06:00 时切段点是 04:00。 */
+function restMinutesOf(startMinutes: number, untilMinutes: number) {
+	const span = untilMinutes - startMinutes;
+	const rest = startMinutes + Math.floor((span * 2) / 3);
+	if (rest <= startMinutes) return Math.min(startMinutes + 1, untilMinutes);
+	if (rest >= untilMinutes) return untilMinutes;
+	return rest;
+}
+
+function parseTimeZone(value: string) {
+	try {
+		Intl.DateTimeFormat("en-US", { timeZone: value }).format(new Date());
+	} catch {
+		throw new Error("KIT_SESSION_RECONCILE_TZ 必须是有效时区");
+	}
+	return value;
+}
+
+function parseSessionReconcile(env: NodeJS.ProcessEnv): SessionReconcileConfig {
+	const enabled = loginSwitch(env, "KIT_SESSION_RECONCILE_ENABLED");
+	const timeZone = parseTimeZone(env.KIT_SESSION_RECONCILE_TZ?.trim() || "Asia/Shanghai");
+	const startAt = env.KIT_SESSION_RECONCILE_START_AT?.trim() || "00:00";
+	const until = env.KIT_SESSION_RECONCILE_UNTIL?.trim() || "06:00";
+	const startMinutes = parseClock(startAt, "KIT_SESSION_RECONCILE_START_AT");
+	const untilMinutes = parseClock(until, "KIT_SESSION_RECONCILE_UNTIL");
+	if (untilMinutes <= startMinutes)
+		throw new Error("KIT_SESSION_RECONCILE_UNTIL 必须晚于窗口开始时刻，且窗口不能跨过当天午夜");
+	const restAt = clockText(restMinutesOf(startMinutes, untilMinutes));
+	const concurrency = parsePositiveInt(env, "KIT_SESSION_RECONCILE_CONCURRENCY", 50);
+	return {
+		enabled,
+		timeZone,
+		startAt,
+		restAt,
+		until,
+		concurrency,
+		startHour: Math.floor(startMinutes / 60),
+		startMinute: startMinutes % 60,
+	};
+}
+
 function parseSessionMessageSync(env: NodeJS.ProcessEnv): {
 	sessionMessageSyncMode: "stream" | "webhook";
 	webhookPublicUrl?: string;
@@ -420,6 +493,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 		throw new Error("KIT_WEBHOOK_SIGNING_SECRET 必须以 whsec_ 开头");
 	}
 	const mongodb = parseMongo(env);
+	const sessionReconcile = parseSessionReconcile(env);
 
 	return {
 		port: Number(env.PORT?.trim() || 8787),
@@ -443,6 +517,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 		sessionMessageSync:
 			messageSync.sessionMessageSyncMode === "webhook" && Boolean(webhookSigningSecret && messageSync.webhookPublicUrl),
 		...(mongodb ? { mongodb } : {}),
+		sessionReconcile,
 		webRoot: env.KIT_WEB_ROOT?.trim() ? resolve(env.KIT_WEB_ROOT.trim()) : undefined,
 		adminPrincipals: parseAdminPrincipals(env),
 		evalWorkspaces: parseEvalWorkspaces(env),
