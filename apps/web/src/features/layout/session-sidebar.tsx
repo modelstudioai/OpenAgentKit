@@ -12,11 +12,11 @@ import {
 	CascadeMenuTrigger,
 	DownloadIcon,
 	EditIcon,
+	SessionSidebar as KitSessionDirectory,
 	MenuItem,
 	message,
 	PromptDialog,
 	SearchIcon,
-	SessionSidebar as SessionDirectory,
 	SessionSearchDialog,
 	type SessionSearchItem,
 	type SessionSidebarGroup,
@@ -25,9 +25,10 @@ import {
 	Tooltip,
 	WorldIcon,
 } from "@openagentpack/kit-chat-ui";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SUPPORTED_LOCALES, setLocale } from "../../i18n/index.ts";
+import { resolveSessionLoadError } from "../../i18n/server-error.ts";
 import { AGENT_AVATARS } from "../../lib/agent-avatars.ts";
 import { formatBeijingTime } from "../../lib/beijing-time.ts";
 import { type Branding, DEFAULT_BRAND_PRODUCT_NAME } from "../../lib/branding.ts";
@@ -40,6 +41,8 @@ import type {
 import type { MemberAccountProps } from "../auth/member-auth-gate.tsx";
 import { SessionSearchEmpty } from "./session-search-empty.tsx";
 
+// 正文流式更新时，目录数据和回调未变化就复用此前的列表和菜单。
+const SessionDirectory = memo(KitSessionDirectory);
 const FOCUS_RING = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
 /** SessionList 操作槽内的触发按钮：槽已带悬停显隐与占位，按钮只补满槽位；
  * outline-none 压掉 button 的 UA outline——聚焦后常驻的描边比焦点提示更抢眼，
@@ -240,15 +243,8 @@ function BrandLogo({ logoUrl, productName }: { logoUrl?: string; productName: st
 	);
 }
 
-/** 行尾「更多操作」级联菜单：菜单项维持基线三项（重命名/归档/永久删除）——设计稿 88-11567 虽
- * 另画了置顶、移到项目、导出对话记录、复制 ID，但业务域与既有功能都没有，按「没有就不要加」
- * 不渲染。承载壳用新封装的 CascadeMenu（224 宽弹层、内边距 4、条目间 2、16px 圆角、
- * 0 6px 10px 5% 阴影、危险区前实线分隔线、32 高条目）。弹层悬浮在触发行上方：顶在行顶上约
- * 46、盖过触发行与其上一行，左缘与侧栏右界留 4 间距；触发钮左缘 x = 12 缩进 + 176 行宽 −
- * 36 槽宽 = 152，alignOffset 52 / sideOffset −80 把面板钉到该位。avoidCollisions 关掉 Radix
- * 的避让翻面，列表首行的弹层越出视口顶部时按设计稿裁切，不翻面。重命名打开 kit PromptDialog
- * 「重命名任务」弹窗（统一 Solution 设计稿 240:23473 形态），
- * 归档/永久删除走目录确认弹窗。 */
+/** 菜单右缘跟随触发键，空间不足时由 Radix 翻转、避让，兼容窄屏抽屉和列表底部。
+ * 重命名打开 PromptDialog，归档与永久删除由目录确认弹窗处理。 */
 function SessionRowMenu({
 	onClick,
 	onCopyId,
@@ -257,6 +253,13 @@ function SessionRowMenu({
 	onCopyId: () => void;
 }) {
 	const { t } = useTranslation("layout");
+	// 菜单收尾前挂载弹窗，Radix 会把弹窗内的焦点抢回触发按钮。
+	const nextDialog = useRef<Parameters<typeof onClick>[0] | null>(null);
+	const openAfterMenu = () => {
+		const action = nextDialog.current;
+		nextDialog.current = null;
+		if (action) onClick(action);
+	};
 	return (
 		<CascadeMenu>
 			<CascadeMenuTrigger asChild>
@@ -264,18 +267,34 @@ function SessionRowMenu({
 					{ELLIPSIS_ICON}
 				</button>
 			</CascadeMenuTrigger>
-			<CascadeMenuContent className="w-56" alignOffset={52} sideOffset={-80} avoidCollisions={false}>
-				<CascadeMenuItem icon={MENU_ICONS.rename} onSelect={() => onClick("rename")}>
+			<CascadeMenuContent className="w-56" align="end" collisionPadding={8} onCloseAutoFocus={openAfterMenu}>
+				<CascadeMenuItem
+					icon={MENU_ICONS.rename}
+					onSelect={() => {
+						nextDialog.current = "rename";
+					}}
+				>
 					{t("rename")}
 				</CascadeMenuItem>
 				<CascadeMenuItem icon={MENU_ICONS.copyId} onSelect={onCopyId}>
 					{t("copyId")}
 				</CascadeMenuItem>
-				<CascadeMenuItem icon={MENU_ICONS.archive} onSelect={() => onClick("archive")}>
+				<CascadeMenuItem
+					icon={MENU_ICONS.archive}
+					onSelect={() => {
+						nextDialog.current = "archive";
+					}}
+				>
 					{t("archive")}
 				</CascadeMenuItem>
 				<CascadeMenuSeparator />
-				<CascadeMenuItem danger icon={MENU_ICONS.delete} onSelect={() => onClick("delete")}>
+				<CascadeMenuItem
+					danger
+					icon={MENU_ICONS.delete}
+					onSelect={() => {
+						nextDialog.current = "delete";
+					}}
+				>
 					{t("delete")}
 				</CascadeMenuItem>
 			</CascadeMenuContent>
@@ -549,7 +568,7 @@ function useDirectoryProps({
 	const dismissError = useCallback(() => setActionError(null), []);
 	const requestSessionAction = useCallback(
 		(id: string, action: "archive" | "delete") => directory.actions.request(id, action),
-		[directory.actions],
+		[directory.actions.request],
 	);
 	const agentName = useCallback(
 		(slug: string) => agents.find((agent) => agent.slug === slug)?.display_name ?? slug,
@@ -579,12 +598,12 @@ function useDirectoryProps({
 				loading: group.loading,
 				loadingMore: group.loadingMore,
 				hasMore: group.hasMore,
-				error: group.error,
+				error: resolveSessionLoadError(group.error, t),
 				onLoad: group.load,
 				onRetry: group.retry,
 				onLoadMore: group.loadMore,
 			})),
-		[directory.groups, agentName, agents, distrust],
+		[directory.groups, agentName, agents, distrust, t],
 	);
 	const recent = useMemo<SessionSidebarPage>(
 		() => ({
@@ -593,11 +612,11 @@ function useDirectoryProps({
 			loading: directory.recent.loading,
 			loadingMore: directory.recent.loadingMore,
 			hasMore: directory.recent.hasMore,
-			error: directory.recent.error,
+			error: resolveSessionLoadError(directory.recent.error, t),
 			onRetry: directory.recent.retry,
 			onLoadMore: directory.recent.loadMore,
 		}),
-		[directory.recent, distrust],
+		[directory.recent, distrust, t],
 	);
 	const onSelect = useCallback(
 		(session: SessionSummary, section: SessionDirectorySection) => {
@@ -605,7 +624,7 @@ function useDirectoryProps({
 			directory.selectFrom(session.session_id, section);
 			go({ view: "chat", agent: session.agent_slug, session: session.session_id });
 		},
-		[checkScope, directory, go],
+		[checkScope, directory.selectFrom, go],
 	);
 	// render prop：每行渲染时构造菜单元素，session 与来源分区都在这一处闭包里；
 	// 「重命名」打开 kit PromptDialog「重命名任务」弹窗，归档/永久删除走目录确认弹窗。
@@ -843,15 +862,15 @@ export function SessionSidebar({
 		return settled ? search.sessions : (lastSearchSessionsRef.current ?? directory.recent.sessions);
 	}, [hasQuery, search.pending, search.loading, search.sessions, directory.recent.sessions]);
 	const searchItems = useMemo<SessionSearchItem[]>(
-		() => distrust(searchSource).map(toSearchItem),
-		[searchSource, distrust, toSearchItem],
+		() => (!searchOpen ? [] : distrust(searchSource).map(toSearchItem)),
+		[searchOpen, searchSource, distrust, toSearchItem],
 	);
 	const searchView = hasQuery
 		? {
 				loading: search.pending || search.loading,
 				loadingMore: search.pending ? false : search.loadingMore,
 				hasMore: search.pending ? false : search.hasMore,
-				error: search.error,
+				error: resolveSessionLoadError(search.error, t),
 				retry: search.retry,
 				loadMore: search.loadMore,
 			}
@@ -859,7 +878,7 @@ export function SessionSidebar({
 				loading: directory.recent.loading,
 				loadingMore: directory.recent.loadingMore,
 				hasMore: directory.recent.hasMore,
-				error: directory.recent.error,
+				error: recent.error,
 				retry: directory.recent.retry,
 				loadMore: directory.recent.loadMore,
 			};
@@ -966,21 +985,20 @@ export function SessionSidebar({
 					{t("search")}
 				</button>
 			</nav>
-			{/* 分隔线（用户拍板覆盖设计稿 DSL 的实线标注）：虚线 #E9E9ED = --kit-border，宽 168
-			 * （左右缩进 16），上下留白各 16。 */}
+			{/* 分隔线随侧栏宽度变化，左右与品牌行对齐。 */}
 			<div className="mx-4 my-4 shrink-0 border-t border-dashed border-[var(--kit-border)]" />
 			<SessionDirectory
 				groups={groups}
 				recent={recent}
 				loading={directory.loading}
-				error={directory.error}
+				error={resolveSessionLoadError(directory.error, t)}
 				onReload={directory.reload}
 				activeId={sessionId}
 				activeSection={activeSection}
 				activeStatus={activeStatus}
 				activeGroupId={activeGroupId}
 				onSelect={onSelect}
-				onNewChat={(slug) => void onNewChat(slug)}
+				onNewChat={onNewChat}
 				menu={menu}
 				actionError={actionError}
 				onDismissError={dismissError}
@@ -990,7 +1008,7 @@ export function SessionSidebar({
 			<RenameDialog target={renameTarget} onConfirm={onRenameConfirm} onCancel={dismissRename} />
 			{searchDialog}
 			{/* 页脚对齐设计稿 68-14845 footer：虚线分隔线（--kit-border），线上 16；线下 8、行高 32、
-			 * 内容宽 172（200 侧栏左右缩进 14）、用户名 14/22 常规字重纯黑（--kit-nav-fg-strong，
+			 * 侧栏左右缩进 14、用户名 14/22 常规字重纯黑（--kit-nav-fg-strong，
 			 * 68-21096）、行到底 8。结构：首字圆形头像 + 用户名组成触发区（头像 24 圆形、实底反白首字，
 			 * 色同品牌标回退标记），hover/点击展开设置菜单，齿轮按钮暂隐藏（2026-12-03），用量/退出/
 			 * 中英切换收进同一菜单（2026-11-30 拍板）。 */}

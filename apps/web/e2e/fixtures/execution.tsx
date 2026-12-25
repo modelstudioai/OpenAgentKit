@@ -50,7 +50,7 @@ function ExecutionFixture() {
 					id: "approval-lookup",
 					type: "tool",
 					toolId: "lookup-approval",
-					name: "读取审批记录",
+					name: "read_cross_department_expense_approval_records",
 					status: "error",
 					input: null,
 					output: failedOutput,

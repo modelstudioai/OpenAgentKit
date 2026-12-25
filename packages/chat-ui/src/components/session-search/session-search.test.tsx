@@ -93,6 +93,7 @@ describe("SessionSearchDialog（React）", () => {
 	// 状态文案：检索中与无匹配互斥，空查询不出「没有匹配」。
 	it("空查询不提示无匹配，有查询无结果与检索中各自展示", async () => {
 		await mount({ items: [], query: "" });
+		expect(document.body.textContent).toContain("暂无最近会话");
 		expect(document.body.textContent).not.toContain("没有匹配的会话");
 		await mount({ items: [], query: "登录" });
 		expect(document.body.textContent).toContain("没有匹配的会话");
@@ -141,5 +142,18 @@ describe("SessionSearchDialog（React）", () => {
 		expect(document.querySelectorAll('[data-testid="session-search-item"]').length).toBe(ITEMS.length);
 		expect(document.querySelector('[data-testid="session-search-loading"]')).not.toBeNull();
 		expect(document.body.textContent).not.toContain("正在搜索…");
+	});
+
+	it("空查询支持定制空态，加载中保留可见行并阻止选中旧结果", async () => {
+		await mount({ items: [], emptyContent: <p>从左侧新建会话</p> });
+		expect(document.body.textContent).toContain("从左侧新建会话");
+		const props = await mount({ query: "更新查询", loading: true });
+		const dialog = Array.from(document.querySelectorAll('[data-testid="session-search-dialog"]')).at(-1);
+		expect(dialog?.querySelector('[data-testid="session-search-loading"] svg')).not.toBeNull();
+		expect(dialog?.querySelector('[role="option"]')?.textContent).toContain(ITEMS[0]?.title);
+		await act(async () => {
+			dialog?.querySelector("input")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+		});
+		expect(props.onSelect).not.toHaveBeenCalled();
 	});
 });

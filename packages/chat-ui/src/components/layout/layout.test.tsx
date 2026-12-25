@@ -83,9 +83,7 @@ describe("Layout aside 插槽", () => {
 describe("AsideToggle 面板开关", () => {
 	it("展开与收起展示不同图标：展开态右向箭头，收起态左向箭头", async () => {
 		const { AsideToggle } = await import("./index.tsx");
-		const open = renderToStaticMarkup(
-			<AsideToggle open onToggle={() => {}} openLabel="展开" closeLabel="收起" />,
-		);
+		const open = renderToStaticMarkup(<AsideToggle open onToggle={() => {}} openLabel="展开" closeLabel="收起" />);
 		const closed = renderToStaticMarkup(
 			<AsideToggle open={false} onToggle={() => {}} openLabel="展开" closeLabel="收起" />,
 		);

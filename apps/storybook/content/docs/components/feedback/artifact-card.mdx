@@ -3,8 +3,7 @@ title: ArtifactCard 产物卡片
 description: 展示 Agent 交付的文件，提供独立的预览与下载入口
 ---
 
-`ArtifactCard` 用 [FileCard](/docs/components/feedback/file-card) 展示 Agent 交付的文件。
-调用方提供文件名和类型，并通过回调接入预览与下载。
+`ArtifactCard` 展示 Agent 交付的文件。调用方提供文件名和类型，并通过回调接入预览与下载。
 
 ```tsx
 import { ArtifactCard } from "@openagentpack/kit-chat-ui";
@@ -24,8 +23,12 @@ pnpm kit:add artifact-card
 
 ## 代码演示
 
-点击交付文件名称触发预览，独立按钮触发下载。仅提供下载回调时，点击名称触发下载。
+点击文件名或预览图标触发预览，独立按钮触发下载。仅提供下载回调时，文件名作为文本显示。
 通过演示中的回调提示可区分两种操作。
+
+按文件类型限制预览时，可以用 `ArtifactPreviewProvider` 包住会话界面。其 `canPreview(filename, contentType)` 返回
+`false` 时，正文和子任务产物只保留下载入口。宿主可以用同一个判断控制资源面板。OpenAgentKit Web 在沙箱面板
+中预览 HTML，未接入沙箱的宿主只提供下载。
 
 <Showcase name="message-files" />
 

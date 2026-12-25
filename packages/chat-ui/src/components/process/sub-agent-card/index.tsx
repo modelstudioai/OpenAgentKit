@@ -1,7 +1,7 @@
 import type { ChatAgentThread, ChatMultiAgent } from "@openagentkit/sdk/chat";
 import type { ChatMessage, MessagePart } from "@openagentkit/sdk/messages";
 import { useEffect, useState } from "react";
-import { canPreviewArtifact } from "../../artifact-card/index.tsx";
+import { canPreviewArtifact, useArtifactPreview } from "../../artifact-card/index.tsx";
 import { FileCard } from "../../file-card/index.tsx";
 import { format, resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { Markdown } from "../../markdown/index.tsx";
@@ -26,11 +26,15 @@ function ArtifactRow({
 	onArtifactDownload?: (fileId: string) => void;
 	onArtifactOpen?: (fileId: string, contentType?: string) => void;
 }) {
-	const filename = artifact.filename ?? artifact.file_id;
-	const openable = Boolean(onArtifactOpen) && canPreviewArtifact(filename, artifact.content_type);
+	const canPreview = useArtifactPreview();
+	const name = artifact.filename ?? artifact.file_id;
+	const openable =
+		Boolean(onArtifactOpen) &&
+		canPreview(name, artifact.content_type) &&
+		canPreviewArtifact(name, artifact.content_type);
 	return (
 		<FileCard
-			name={filename}
+			name={name}
 			type={artifact.content_type}
 			onClick={openable ? () => onArtifactOpen?.(artifact.file_id, artifact.content_type) : undefined}
 			onDownload={onArtifactDownload ? () => onArtifactDownload(artifact.file_id) : undefined}
@@ -201,7 +205,7 @@ function CardBody({
 }) {
 	return (
 		// 步骤与状态行间 8px，与执行组时间线同节奏（思考卡与工具行裸叠会贴死）。
-		<div className="mt-0.5 mb-1 ml-5 max-h-[var(--kit-sub-agent-body-height)] min-w-0 space-y-2 overflow-y-auto pl-3">
+		<div className="my-1 ml-3 max-h-[var(--kit-sub-agent-body-height)] min-w-0 space-y-1 overflow-y-auto border-l border-[var(--kit-border)] pl-1">
 			{thread.task ? (
 				<p className="px-2 py-1.5 text-[length:var(--kit-text-label)] leading-[var(--kit-leading-body)] whitespace-pre-wrap [overflow-wrap:anywhere]">
 					<span className="text-[var(--kit-fg-muted)]">{strings.mainTaskPrefix}</span>
@@ -266,7 +270,7 @@ export function SubAgentCard({
 			aria-label={format(strings.aria, { name: thread.name })}
 			className="kit-collapse group/sub min-w-0 text-[length:var(--kit-text-label)] animate-[var(--kit-animate-in)]"
 		>
-			<summary className="flex min-w-0 cursor-pointer list-none items-center gap-5 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-[var(--kit-fg-muted)] transition-colors select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
+			<summary className="grid min-w-0 cursor-pointer list-none grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-[var(--kit-fg-muted)] transition-colors select-none [overflow-wrap:anywhere] hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] sm:flex [&::-webkit-details-marker]:hidden">
 				<svg
 					viewBox="0 0 24 24"
 					fill="none"
@@ -282,7 +286,7 @@ export function SubAgentCard({
 				<span className="shrink-0 rounded-[var(--kit-radius-xs)] border border-[var(--kit-border)] px-1.5 py-px text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">
 					{strings.label}
 				</span>
-				<span className="min-w-0 truncate text-[var(--kit-fg)]">
+				<span title={thread.name} className="col-start-2 col-end-5 row-start-2 min-w-0 truncate text-[var(--kit-fg)]">
 					{thread.name}
 					{thread.task ? (
 						<span className="text-[var(--kit-fg-muted)]">{format(strings.taskSuffix, { task: thread.task })}</span>
@@ -295,7 +299,7 @@ export function SubAgentCard({
 					stroke="currentColor"
 					strokeWidth="1.5"
 					aria-hidden="true"
-					className="size-4 shrink-0 text-[var(--kit-fg-muted)] transition-transform group-open/sub:rotate-180"
+					className="size-4 shrink-0 text-[var(--kit-fg-muted)] transition-transform duration-[var(--kit-duration-fast)] group-open/sub:rotate-180 motion-reduce:transition-none"
 				>
 					<path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" />
 				</svg>

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { ChatToolApproval } from "@openagentkit/sdk/chat";
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { ToolApprovalCard } from "./index.ts";
 
@@ -31,5 +31,68 @@ describe("ToolApprovalCard（Vue）", () => {
 		});
 		expect(wrapper.text()).toContain("write_file");
 		expect(wrapper.text()).toContain("path: src/app.ts");
+	});
+
+	it("按审批状态区分待补全、待刷新和已提交，不重复给出决策入口", async () => {
+		const onRefresh = vi.fn(async () => undefined);
+		const incomplete = { ...approval, actionable: false, session_thread_id: "thrd_main" };
+		const wrapper = mount(ToolApprovalCard, {
+			props: { approval: incomplete, onDecision: vi.fn(), onRefresh, onStop: vi.fn() },
+		});
+		expect(wrapper.text()).not.toContain("thrd_main");
+		expect(wrapper.text()).toContain("信息不完整");
+		expect(wrapper.findAll("button").map((button) => button.text())).toEqual(["停止执行", "刷新审批状态"]);
+		await wrapper.get("button:last-of-type").trigger("click");
+		expect(onRefresh).toHaveBeenCalledOnce();
+		for (const status of ["uncertain", "stale", "submitting", "submitted"] as const) {
+			await wrapper.setProps({ approval: { ...incomplete, status } });
+			expect(wrapper.text()).not.toContain("信息不完整");
+			const buttons = wrapper.findAll("button").map((button) => button.text());
+			expect(buttons).toEqual(status === "uncertain" || status === "stale" ? ["刷新审批状态"] : []);
+		}
+	});
+
+	it("直接替换请求后，旧请求的迟到错误不影响新工具的来源和操作", async () => {
+		let rejectDecision!: () => void;
+		const pending = new Promise<void>((_, reject) => {
+			rejectDecision = reject;
+		});
+		const wrapper = mount(ToolApprovalCard, {
+			props: {
+				approval,
+				onDecision: () => pending,
+				onRefresh: vi.fn(),
+			},
+		});
+		await wrapper.get("button").trigger("click");
+		expect(wrapper.get("button").text()).toBe("正在提交…");
+		expect(wrapper.get("button:last-of-type").text()).toBe("允许");
+		await wrapper.setProps({
+			approval: { ...approval, request_event_id: "new", server_label: "docs", session_thread_id: "sthr_child" },
+		});
+		expect(wrapper.text()).toContain("docs");
+		expect(wrapper.text()).toContain("sthr_child");
+		expect(wrapper.find("button:disabled").exists()).toBe(false);
+		rejectDecision();
+		await flushPromises();
+		expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+	});
+
+	it("决策出错后必须成功刷新状态，不能自动重试或提前恢复提交", async () => {
+		const onDecision = vi.fn().mockRejectedValue(new Error());
+		const onRefresh = vi.fn().mockRejectedValueOnce(new Error()).mockResolvedValue(undefined);
+		const wrapper = mount(ToolApprovalCard, { props: { approval, onDecision, onRefresh } });
+		await wrapper.get("button").trigger("click");
+		await flushPromises();
+		expect(wrapper.get('[role="alert"]').text()).toContain("审批提交失败");
+		await wrapper.get("button").trigger("click");
+		await flushPromises();
+		expect(wrapper.get('[role="alert"]').text()).toContain("刷新失败");
+		expect(wrapper.findAll("button").map((button) => button.text())).toEqual(["刷新审批状态"]);
+		await wrapper.get("button").trigger("click");
+		await flushPromises();
+		expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+		expect(wrapper.findAll("button").map((button) => button.text())).toEqual(["拒绝", "允许"]);
+		expect(onDecision).toHaveBeenCalledOnce();
 	});
 });

@@ -98,6 +98,21 @@ describe("Sender（Vue）", () => {
 		expect(serializeEditable(root)).toBe('第一行\n\n```javascript\nconst answer = "x";\n```\n\n最后');
 	});
 
+	it("等待澄清时保留多行草稿，回车不发送且仍可停止", async () => {
+		const draft = "第一行\n第二行";
+		const wrapper = mount(Sender, {
+			props: { variant: "workspace", defaultValue: draft, loading: true, submitDisabled: true },
+		});
+		const editor = wrapper.get<HTMLElement>('[role="textbox"]');
+		expect(wrapper.get("button").text()).toContain("停止");
+		await editor.trigger("keydown", { key: "Enter" });
+		await wrapper.get("button").trigger("click");
+		expect(wrapper.emitted("submit")).toBeUndefined();
+		expect(wrapper.emitted("cancel")).toHaveLength(1);
+		expect(serializeEditable(editor.element)).toBe(draft);
+		wrapper.unmount();
+	});
+
 	it("Enter 提交、空草稿不提交", async () => {
 		const wrapper = mount(Sender, { props: { defaultValue: "hello" } });
 		await nextTick();

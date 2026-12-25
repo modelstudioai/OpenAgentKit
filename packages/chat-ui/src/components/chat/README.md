@@ -17,7 +17,7 @@
 | `sending` | `boolean` | 否 | `false` | 发送请求在途（含新建会话）：乐观气泡出现前列表尾显示「发送中…」指示，回合开始后归「生成中…」 |
 | `canSend` | `boolean` | 否 | `true` | 是否允许提交；设 false 仍可编辑草稿 |
 | `composerDisabled` | `boolean` | 否 | `false` | 禁用默认输入区，例如配额耗尽；已有生成仍可停止。自定义 sender 需自行传入 disabled |
-| `approvals` | `ReactNode` | 否 | — | 主 Agent 当前待办审批卡，内嵌到消息流末尾；输入区上方只留精简等待提示 |
+| `approvals` | `ReactNode` | 否 | — | 主 Agent 当前待办审批卡，内嵌到消息流末尾，卡片自行显示处理进度 |
 | `multiAgent` | `ChatMultiAgent` | 否 | — | 直接传入 `useChat().multiAgent`，在消息流中展示子 Agent 卡片、只读历史、分页与重试 |
 | `onSend` | `((text: string, skills?: string[]) => void \| Promise<void>)` | 否 | — | 默认 Sender 提交文本和派生技能名；成功后清理未被改写的草稿 |
 | `onStop` | `(() => void \| Promise<void>)` | 否 | — | 默认 Sender 的停止回调 |

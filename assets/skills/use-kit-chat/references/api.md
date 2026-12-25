@@ -1145,7 +1145,7 @@ export function createSessionDirectory(client: KitClient, options?: { onExecuted
 ```
 
 
-<!-- source-sha256: 76547dab627e684eda31f7b2e6aa358476af2e2505056795456b28ea36e5069e; doc-sha256: 7a008161631b4846c76e84f078ab0da7e02a9774088ac1fb4c4165b1daea417b -->
+<!-- source-sha256: b66e8c8e56773002b03cee10ff233ed4c61d209cc80f3d37071c232b68a5ec4a; doc-sha256: 7a008161631b4846c76e84f078ab0da7e02a9774088ac1fb4c4165b1daea417b -->
 
 ## createSessionSearch
 
@@ -1162,7 +1162,7 @@ export function createSessionSearch(client: KitClient, delayMs?: number): { setQ
 ```
 
 
-<!-- source-sha256: 76547dab627e684eda31f7b2e6aa358476af2e2505056795456b28ea36e5069e; doc-sha256: 7a008161631b4846c76e84f078ab0da7e02a9774088ac1fb4c4165b1daea417b -->
+<!-- source-sha256: b66e8c8e56773002b03cee10ff233ed4c61d209cc80f3d37071c232b68a5ec4a; doc-sha256: 7a008161631b4846c76e84f078ab0da7e02a9774088ac1fb4c4165b1daea417b -->
 
 ## createSessionDetails
 

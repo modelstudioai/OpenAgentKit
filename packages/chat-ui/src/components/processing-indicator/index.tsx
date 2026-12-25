@@ -16,9 +16,11 @@ export function ProcessingIndicator({
 	const strings = resolveStrings(processingIndicatorStrings, useKitLocale(), stringsOverride);
 	return (
 		<p
-			className={`flex items-center gap-1.5 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)] ${className}`}
+			className={`flex items-center gap-2 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)] ${className}`}
 		>
-			<ProcessSpinner className="size-3.5 text-[var(--kit-accent)]" />
+			<span className="flex w-6 shrink-0 justify-center">
+				<ProcessSpinner className="size-3.5 text-[var(--kit-accent)]" />
+			</span>
 			{label ?? strings.processing}
 		</p>
 	);

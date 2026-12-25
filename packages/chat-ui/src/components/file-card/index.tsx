@@ -141,6 +141,15 @@ export function FileCard({
 	const activate = onClick ?? onDownload;
 	const secondLine = loading ? strings.loading : description;
 	const typeText = secondLine ? undefined : typeLabel(type, strings);
+	const extension = name.match(/.(\.[a-z0-9]{1,10})$/i)?.[1];
+	const filename = extension ? (
+		<span className="flex min-w-0">
+			<span className="truncate">{name.slice(0, -extension.length)}</span>
+			<span className="max-w-full shrink-0 truncate">{extension}</span>
+		</span>
+	) : (
+		name
+	);
 	const actionClass =
 		"shrink-0 rounded-[var(--kit-radius-sm)] p-1.5 text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-not-allowed";
 	return (
@@ -164,11 +173,11 @@ export function FileCard({
 							onClick={activate}
 							className="min-w-0 truncate rounded-[var(--kit-radius-sm)] text-left text-[length:var(--kit-text-label)] text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] enabled:hover:underline disabled:cursor-not-allowed"
 						>
-							{name}
+							{filename}
 						</button>
 					) : (
 						<span className="min-w-0 truncate text-[length:var(--kit-text-label)] text-[var(--kit-fg)]" title={name}>
-							{name}
+							{filename}
 						</span>
 					)}
 					{typeText ? (

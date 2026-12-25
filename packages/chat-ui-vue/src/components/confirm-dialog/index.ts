@@ -10,6 +10,7 @@ import {
 import { computed, defineComponent, h, onMounted, type PropType, ref } from "vue";
 import { XIcon } from "../icons/index.ts";
 import { resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
+import { ProcessSpinner } from "../process/step/index.ts";
 import confirmDialogStrings, { type ConfirmDialogStrings } from "./strings.ts";
 
 export { type ConfirmDialogStrings, confirmDialogStrings };
@@ -53,13 +54,13 @@ export const ConfirmDialog = defineComponent({
 							? h(AlertDialogPortal, { to: scope }, () =>
 									h(
 										AlertDialogOverlay,
-										{ class: "fixed inset-0 z-50 grid place-items-center bg-[var(--kit-overlay)] p-4" },
+										{ class: "fixed inset-0 z-50 grid grid-cols-1 place-items-center bg-[var(--kit-overlay)] p-4" },
 										() =>
 											h(
 												AlertDialogContent,
 												{
 													class:
-														"flex max-h-[85vh] w-full max-w-[480px] flex-col overflow-hidden rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] text-[var(--kit-fg)] shadow-[var(--kit-shadow-modal)]",
+														"flex max-h-[85dvh] min-w-0 w-full max-w-[480px] flex-col overflow-hidden rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] text-[var(--kit-fg)] shadow-[var(--kit-shadow-modal)]",
 													onEscapeKeyDown: (event: Event) => event.preventDefault(),
 													onKeydown: (event: KeyboardEvent) => {
 														if (event.key !== "Escape") return;
@@ -107,7 +108,7 @@ export const ConfirmDialog = defineComponent({
 														},
 														() => props.body,
 													),
-													h("div", { class: "flex shrink-0 justify-end gap-3 px-5 pt-4 pb-5" }, [
+													h("div", { class: "flex shrink-0 justify-end gap-2 px-5 pt-4 pb-5 sm:gap-3" }, [
 														h(AlertDialogCancel, { asChild: true }, () =>
 															h(
 																"button",
@@ -115,7 +116,7 @@ export const ConfirmDialog = defineComponent({
 																	type: "button",
 																	disabled: props.busy,
 																	class:
-																		"inline-flex h-9 shrink-0 items-center justify-center rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-5 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] disabled:cursor-not-allowed disabled:opacity-50",
+																		"inline-flex min-h-9 max-w-[45%] shrink-0 items-center justify-center rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-3 py-1 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] [overflow-wrap:anywhere] sm:px-5 disabled:cursor-not-allowed disabled:opacity-50",
 																},
 																props.cancelLabel ?? strings.value.cancel,
 															),
@@ -127,13 +128,16 @@ export const ConfirmDialog = defineComponent({
 																disabled: props.busy,
 																"aria-busy": props.busy,
 																onClick: () => props.onConfirm(),
-																class: `inline-flex h-9 shrink-0 items-center justify-center rounded-[var(--kit-radius)] px-5 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
+																class: `inline-flex min-h-9 min-w-0 items-center justify-center gap-1.5 rounded-[var(--kit-radius)] px-3 text-balance py-1 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] [overflow-wrap:anywhere] sm:px-5 font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
 																	props.danger
 																		? "bg-[var(--kit-danger)] text-[var(--kit-danger-fg)]"
 																		: "bg-[var(--kit-accent)] text-[var(--kit-accent-fg)]"
 																}`,
 															},
-															props.confirmLabel ?? strings.value.confirm,
+															[
+																props.busy ? h(ProcessSpinner, { className: "size-4 shrink-0" }) : null,
+																h("span", { class: "min-w-0" }, props.confirmLabel ?? strings.value.confirm),
+															],
 														),
 													]),
 												],

@@ -24,6 +24,10 @@ export default {
 	archive: "Archive",
 	delete: "Delete permanently",
 	errors: {
+		sessionHistory: "Couldn’t load session history. Try again.",
+		sessionRecent: "Couldn’t load recent sessions. Try again.",
+		sessionSearch: "Couldn’t search sessions. Try again.",
+		sessionMore: "Couldn’t load more sessions. Try again.",
 		agentDelisted: "This agent has been unpublished; new sessions are temporarily unavailable.",
 		agentUpdated: "Agent details changed. Refresh the page and try again.",
 		agentCheckFailed: "Unable to verify the agent's publication status. Try again later.",

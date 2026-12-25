@@ -1,11 +1,28 @@
 import { previewableArtifactType, resolveArtifactType } from "@openagentkit/sdk/files";
-import { useEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { fileIconType, typeLabel } from "../file-card/index.tsx";
 import { FileTypeIcon } from "../file-icons/index.tsx";
 import { PreviewIcon } from "../icons/index.tsx";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import { Tooltip } from "../tooltip/index.tsx";
 import artifactCardStrings, { type ArtifactCardStrings } from "./strings.ts";
+
+const ArtifactPreviewContext = createContext<(filename: string, contentType?: string) => boolean>(() => true);
+
+/** 由宿主决定哪些产物可预览。未配置时由 onOpen 决定入口是否显示。 */
+export function ArtifactPreviewProvider({
+	canPreview,
+	children,
+}: {
+	canPreview: (filename: string, contentType?: string) => boolean;
+	children: ReactNode;
+}) {
+	return <ArtifactPreviewContext.Provider value={canPreview}>{children}</ArtifactPreviewContext.Provider>;
+}
+
+export function useArtifactPreview() {
+	return useContext(ArtifactPreviewContext);
+}
 
 /** 宿主预览通道能否承接该产物：图片/音视频/PDF/纯文本走新窗口，HTML 走业务侧沙箱面板；
  * PPTX 等其余类型只能下载，不提供预览入口（否则「预览」会退化成隐式下载）。 */
@@ -54,6 +71,7 @@ export function ArtifactCard({
 	strings?: Partial<ArtifactCardStrings>;
 }) {
 	const strings = resolveStrings(artifactCardStrings, useKitLocale(), stringsOverride);
+	const canPreview = useArtifactPreview();
 	// 文件名是否被省略号截断：决定 hover 时要不要弹 tooltip（没截断就不弹）。
 	const nameRef = useRef<HTMLElement | null>(null);
 	const [nameOverflow, setNameOverflow] = useState(false);
@@ -71,8 +89,8 @@ export function ArtifactCard({
 	const contentTypeLabel = typeLabel(resolveArtifactType(contentType, filename, ""), strings);
 	const metaText = [contentTypeLabel, formatFileSize(size)].filter(Boolean).join(" · ");
 	const fileType = fileIconType(filename, contentType);
-	// 预览入口只在宿主预览通道能承接该类型时出现，避免点「眼睛」却触发下载。
-	const openable = Boolean(onOpen) && canPreviewArtifact(filename, contentType);
+	// 预览入口同时受宿主预览通道（ArtifactPreviewProvider）与内置类型门控约束，避免点「眼睛」却触发下载。
+	const openable = Boolean(onOpen) && canPreview(filename, contentType) && canPreviewArtifact(filename, contentType);
 	const actionClass =
 		"cursor-pointer rounded-[var(--kit-radius-xs)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
 	const iconActionClass = `grid size-6 shrink-0 cursor-pointer place-items-center rounded-[var(--kit-radius-xs)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none enabled:hover:bg-[var(--kit-nav-active)] enabled:hover:text-[var(--kit-fg)] ${actionClass}`;

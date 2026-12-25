@@ -12,7 +12,7 @@
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `approval` | `ChatToolApproval` | 是 | — | 当前请求、实际参数、可操作性与状态，来自 hooks |
-| `onDecision` | `(decision: ToolApprovalDecision) => Promise<void>` | 是 | — | 提交允许或拒绝；失败显示错误行并保持可重试 |
+| `onDecision` | `(decision: ToolApprovalDecision) => Promise<void>` | 是 | — | 提交允许或拒绝，失败后提示刷新状态 |
 | `onRefresh` | `() => Promise<void>` | 是 | — | 重新查询审批结果与有效待办 |
 | `onStop` | `(() => void)` | 否 | — | 中断整个执行，独立于拒绝单个工具；仅在卡片不可操作时显示「停止执行」 |
 
