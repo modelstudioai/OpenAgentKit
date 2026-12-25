@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronRightIcon, CircleCheckFilledIcon } from "../../icons/index.tsx";
+import { ChevronRightIcon, CircleCheckFilledIcon, InfoIcon } from "../../icons/index.tsx";
 import { resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { Markdown } from "../../markdown/index.tsx";
 import { ProcessDots, ProcessSpinner } from "../step/index.tsx";
@@ -57,9 +57,9 @@ export function ReasoningBlock({
 			aria-label={strings.aria}
 			className={`kit-collapse group/reasoning min-w-0 overflow-hidden rounded-[var(--kit-radius-panel)] bg-[var(--kit-thinking-bg)] text-[length:var(--kit-text-base)] animate-[var(--kit-animate-in)] ${className}`}
 		>
-			<summary className="flex min-w-0 cursor-pointer list-none items-center justify-between gap-2 p-3 select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
+			<summary className="flex min-w-0 cursor-pointer list-none items-center justify-between gap-2 px-2 py-1 select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
 				<span className="inline-flex min-h-8 min-w-0 items-center">
-					<span className="flex size-8 shrink-0 items-center justify-center">
+					<span className="flex size-6 shrink-0 items-center justify-center">
 						{streaming ? (
 							<ThinkingActiveIcon />
 						) : status === "failed" ? (
@@ -73,24 +73,26 @@ export function ReasoningBlock({
 							>
 								<path strokeLinecap="round" d="M6 6l12 12M18 6 6 18" />
 							</svg>
-						) : status === "interrupted" ? null : (
+						) : status === "interrupted" ? (
+							<InfoIcon size={16} className="shrink-0 text-[var(--kit-fg-muted)]" />
+						) : (
 							// bfal 稿完成态为实心黑圆（workspace 主文字色），非成功绿。
-							<CircleCheckFilledIcon size={20} className="shrink-0 text-[var(--kit-fg)]" />
+							<CircleCheckFilledIcon size={16} className="shrink-0 text-[var(--kit-fg)]" />
 						)}
 					</span>
-					<span className="ml-0.5 min-w-0 leading-[var(--kit-leading-label)] text-[var(--kit-fg-muted)] [overflow-wrap:anywhere]">
+					<span className="ml-1 min-w-0 leading-[var(--kit-leading-label)] text-[var(--kit-fg-muted)] [overflow-wrap:anywhere]">
 						{label}
 						{streaming ? <ProcessDots /> : null}
 					</span>
 				</span>
-				<span className="flex size-8 shrink-0 items-center justify-center rounded-full text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-bg-subtle)]">
+				<span className="flex size-6 shrink-0 items-center justify-center rounded-full text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-bg-subtle)]">
 					{/* 折叠标记与执行区语言一致（组头/步骤行同款）：收起朝右、展开旋转 90° 朝下。 */}
-					<ChevronRightIcon className="size-4 shrink-0 text-[var(--kit-fg)] transition-transform group-open/reasoning:rotate-90" />
+					<ChevronRightIcon className="size-4 shrink-0 text-[var(--kit-fg)] transition-transform duration-[var(--kit-duration-fast)] group-open/reasoning:rotate-90 motion-reduce:transition-none" />
 				</span>
 			</summary>
-			{/* bfal 稿 detail：0 24 16 内边距 + 6px 细滚动条（thumb 取 --kit-scrollbar-thumb）。 */}
+			{/* 与工具参数、结果的内容边线对齐。 */}
 			<div
-				className={`min-w-0 overflow-y-auto pr-6 pb-4 pl-6 [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[var(--kit-scrollbar-thumb)] ${contentMaxHeight}`}
+				className={`min-w-0 overflow-y-auto px-3 pb-3 [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[var(--kit-scrollbar-thumb)] ${contentMaxHeight}`}
 			>
 				<Markdown variant="thinking">{text}</Markdown>
 			</div>

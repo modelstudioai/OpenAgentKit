@@ -123,6 +123,8 @@ describe("MessageList 贴底状态机（模型体验稿交互）", () => {
 		vi.useFakeTimers({ toFake: ["requestAnimationFrame"] });
 		const { root, viewport } = await mountPinned([message("a"), message("b"), message("c")]);
 		await update(root, [message("a"), message("b"), message("c"), message("d")]);
+		// 模拟构建产物缩短后的时间单位。
+		viewport.style.setProperty("--kit-duration-scroll", ".4s");
 		// 先上滑断跟随，按钮显示
 		await scroll(viewport, 1000);
 		expect(buttonHidden()).toBe(false);
@@ -217,4 +219,25 @@ describe("MessageList 缩放态与 dock 补偿（模型体验稿 scaleOnBlur）"
 		await scroll(viewport, 800);
 		expect(scaleEvents).toEqual([false, true]);
 	});
+});
+
+it("折叠的工具保留 JSON 原文，首次展开才创建高亮节点，追加结果不重置展开状态", async () => {
+	const snapshot = (output: string): ChatMessage => ({
+		...message("answer"),
+		status: "streaming",
+		parts: [{ type: "tool", id: "step", toolId: "read", name: "read_file", status: "done", output }],
+	});
+	const root = await mount([snapshot('{"rows":1}')]);
+	const step = document.querySelector<HTMLDetailsElement>("details details");
+	if (!step) throw new Error("missing tool step");
+	expect(step.querySelector("code")?.textContent).toBe('{"rows":1}');
+	expect(step.querySelector("code span")).toBeNull();
+	await act(async () => {
+		step.open = true;
+		step.dispatchEvent(new Event("toggle"));
+	});
+	expect(step.querySelector("code span")).not.toBeNull();
+	await update(root, [snapshot('{"rows":2}')]);
+	expect(step.open).toBe(true);
+	expect(step.querySelector("code")?.textContent).toBe('{"rows":2}');
 });

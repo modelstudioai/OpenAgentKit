@@ -109,7 +109,7 @@ export function SessionChat({ sessionId, skills }: { sessionId: string | null; s
 - `onSend(text, selectedSkills)` 接 `chat.send(text, { skills: selectedSkills })`，不要直接赋
   `chat.send`（hook 第二参数是选项对象）；技能候选来自当前 Agent 的 `resources.skills`，
   未知技能按原文还原。
-- `approvals` 无审批时传 `null`；传空数组或始终存在的空 JSX 仍会显示「等待审批」提示。
+- `approvals` 无审批时传 `null`；卡片负责显示当前状态，传入空数组或空 JSX 也会抑制首帧等待指示。
 
 ## 多 Agent 对话
 
@@ -138,7 +138,7 @@ export function SessionChat({ sessionId, skills }: { sessionId: string | null; s
 | `sending` | `boolean` | `false` | 发送请求在途（含新建会话）：乐观气泡出现前列表尾显示「发送中…」指示，回合开始后归「生成中…」 |
 | `canSend` | `boolean` | `true` | 是否允许提交；设 false 仍可编辑草稿 |
 | `composerDisabled` | `boolean` | `false` | 禁用默认输入区，例如配额耗尽；已有生成仍可停止。自定义 sender 需自行传入 disabled |
-| `approvals` | `ReactNode` | — | 当前会话的待办审批卡，内嵌到主消息流末尾。输入区上方显示等待提示 |
+| `approvals` | `ReactNode` | — | 当前会话的待办审批卡，内嵌到主消息流末尾，卡片自行显示处理进度 |
 | `onSend` | `(text: string, skills?: string[]) => void \| Promise<void>` | — | 默认 Sender 提交文本和派生技能名；成功后清理未被改写的草稿 |
 | `onStop` | `() => void \| Promise<void>` | — | 默认 Sender 的停止回调 |
 | `onArtifactDownload` | `(fileId: string) => void` | — | 文件下载回调 |
@@ -165,7 +165,7 @@ export function SessionChat({ sessionId, skills }: { sessionId: string | null; s
 
 | Token | 用途 | 默认主题 | 工作区主题 |
 | --- | --- | --- | --- |
-| `--kit-chat-width` | workspace 阅读宽度：消息、审批提示与输入区共用同一居中宽度 | `52.5rem` | `52.5rem` |
+| `--kit-chat-width` | workspace 阅读宽度：消息、审批卡与输入区共用同一居中宽度 | `52.5rem` | `52.5rem` |
 | `--kit-warning-fg` | 「等待审批」精简提示文字与呼吸点 | `#b45309` | `#805917` |
 | `--kit-border-subtle` | 默认布局中输入区的上边界线（workspace 布局无边框） | `var(--kit-border)` | `#ececec` |
 | `--kit-sender-compact-width` / `--kit-sender-compact-height` | 缩放态胶囊的宽与高（见 [Sender 失焦缩放态](/docs/components/chat/sender#失焦缩放态)） | `640px` / `56px` | `640px` / `56px` |

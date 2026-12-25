@@ -8,7 +8,7 @@ import toolApprovalGroupStrings, { type ToolApprovalGroupStrings } from "./strin
 export { type ToolApprovalGroupStrings, toolApprovalGroupStrings };
 
 const PAGER_BUTTON =
-	"grid size-6 place-items-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
+	"grid size-8 cursor-pointer place-items-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
 
 /** 多个待审批横向切换：一次只显示一张卡，用 ‹ 1/2 › 翻页。 */
 export const ToolApprovalGroup = defineComponent({
@@ -22,15 +22,22 @@ export const ToolApprovalGroup = defineComponent({
 	},
 	setup(props) {
 		const strings = computed(() => resolveStrings(toolApprovalGroupStrings, useKitLocale(), props.strings));
-		const selected = ref<string | null>(null);
-		const keyOf = (approval: ChatToolApproval) => `${approval.batch_id}:${approval.call_id}`;
+		const selected = ref<{ key: string; submitted: boolean } | null>(null);
+		const keyOf = ({ batch_id, call_id, request_event_id }: ChatToolApproval) =>
+			JSON.stringify([batch_id, call_id, request_event_id]);
 		const keys = computed(() => props.approvals.map(keyOf));
-		const current = computed(
-			() =>
-				props.approvals.find((approval) => keyOf(approval) === selected.value) ??
+		const select = (approval: ChatToolApproval) => {
+			selected.value = { key: keyOf(approval), submitted: approval.status === "submitted" };
+		};
+		const current = computed(() => {
+			const chosen = props.approvals.find((approval) => keyOf(approval) === selected.value?.key);
+			return (
+				(chosen?.status === "submitted" && !selected.value?.submitted ? undefined : chosen) ??
+				props.approvals.find((approval) => approval.status === "submitting") ??
 				props.approvals.find((approval) => approval.status === "pending") ??
-				props.approvals[0],
-		);
+				props.approvals[0]
+			);
+		});
 		const index = computed(() => (current.value ? keys.value.indexOf(keyOf(current.value)) : -1));
 		return () => {
 			const approval = current.value;
@@ -53,7 +60,7 @@ export const ToolApprovalGroup = defineComponent({
 										disabled: index.value <= 0,
 										onClick: () => {
 											const previous = props.approvals[index.value - 1];
-											if (previous) selected.value = keyOf(previous);
+											if (previous) select(previous);
 										},
 									},
 									[
@@ -85,7 +92,7 @@ export const ToolApprovalGroup = defineComponent({
 										disabled: index.value >= props.approvals.length - 1,
 										onClick: () => {
 											const next = props.approvals[index.value + 1];
-											if (next) selected.value = keyOf(next);
+											if (next) select(next);
 										},
 									},
 									[
@@ -106,11 +113,15 @@ export const ToolApprovalGroup = defineComponent({
 							],
 						)
 					: null;
-			return h("div", { class: "min-w-0" }, [
+			return h("div", { class: "grid min-w-0 gap-1" }, [
 				pager,
 				h(ToolApprovalCard, {
+					key: keyOf(approval),
 					approval,
-					onDecision: props.onDecision,
+					onDecision: (decision: ToolApprovalDecision) => {
+						select(approval);
+						return props.onDecision(decision);
+					},
 					onRefresh: props.onRefresh,
 					onStop: props.onStop,
 				}),

@@ -28,7 +28,7 @@ const mermaidStrings: KitStringTable<MermaidStrings> = {
 		header: "Mermaid diagram",
 		chart: "Diagram",
 		source: "Source",
-		copySource: "Copy diagram source",
+		copySource: "Copy source",
 		resourceNotice: "Image nodes, embedded resources, and extended node syntax are shown as source only.",
 		streamingNotice: "The diagram is being generated; the source is shown first.",
 		renderError: "The diagram cannot be rendered right now; check the source.",

@@ -7,7 +7,7 @@ description: KitLocaleProvider 设定组件文案语言，strings prop 覆盖单
 键对齐由仓库门禁 `pnpm check:i18n` 守护，复制（copy-in）后依然零配置可跑。
 
 ```tsx
-import { KitLocaleProvider, Sender } from "@openagentpack/kit-chat-ui";
+import { KitLocaleProvider, Sender, withIdentifierBreaks } from "@openagentpack/kit-chat-ui";
 ```
 
 - `<KitLocaleProvider locale="en">` 切换整棵子树的组件文案语言；未包裹时回落 zh-CN。
@@ -16,3 +16,15 @@ import { KitLocaleProvider, Sender } from "@openagentpack/kit-chat-ui";
 - 组件内部取词用 `useKitStrings(dict)`；宿主侧纯合并用 `resolveStrings(dict, locale, overrides)`。
 - 词条含 `{{name}}` 占位时用 `formatKitStrings(template, values)` 做轻量插值。
 - 词典只覆盖界面标签，不翻译会话内容、文件名或 Provider 返回的数据。
+
+## 长标识符换行
+
+将 `withIdentifierBreaks(text)` 的返回值作为子节点渲染。它在长工具名和路径的分隔符后插入
+`<wbr>`，让浏览器按可用宽度换行。复制和检索时仍可得到完整原文。对没有分隔符的长串，
+可用 `overflow-wrap: anywhere` 避免撑宽容器。
+
+```tsx
+<span className="min-w-0 [overflow-wrap:anywhere]">
+	{withIdentifierBreaks("search_customer_feedback_by_channel")}
+</span>
+```

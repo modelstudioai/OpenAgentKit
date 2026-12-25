@@ -13,13 +13,8 @@ function findLastTextNode(root: HTMLElement): Text | null {
 	const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
 		acceptNode: (node) => ((node.nodeValue || "").trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
 	});
-	let last: Text | null = null;
-	let current = walker.nextNode();
-	while (current) {
-		last = current as Text;
-		current = walker.nextNode();
-	}
-	return last;
+	// 过滤器会跳过所有非文字节点，lastChild 直接从文档末尾反向查找。
+	return walker.lastChild() as Text | null;
 }
 
 /** 量取末尾字符矩形：末尾跨行会得到多个矩形，逐字收缩起点直到只落在最后一行，
@@ -68,18 +63,12 @@ function findClipBox(
  * 把渐变与光标叠层定位到正文末尾字上；不满足条件时隐藏叠层。
  * 每次 chunk 重渲染后调用一次（effect 无依赖数组）。
  */
-function positionOverlay(
-	root: HTMLElement,
-	content: HTMLElement,
-	hot: HTMLSpanElement,
-	caret: HTMLSpanElement,
-	active: boolean,
-): void {
+function positionOverlay(root: HTMLElement, content: HTMLElement, hot: HTMLSpanElement, caret: HTMLSpanElement): void {
 	const hide = () => {
 		hot.style.display = "none";
 		caret.style.display = "none";
 	};
-	if (!active || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+	if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
 		hide();
 		return;
 	}
@@ -162,7 +151,7 @@ export function StreamingText({ children, active = false }: { children: ReactNod
 		const content = contentRef.current;
 		const hot = hotRef.current;
 		const caret = caretRef.current;
-		if (root && content && hot && caret) positionOverlay(root, content, hot, caret, active);
+		if (root && content && hot && caret) positionOverlay(root, content, hot, caret);
 	});
 
 	return (
@@ -170,16 +159,20 @@ export function StreamingText({ children, active = false }: { children: ReactNod
 			{/* 测量只限于这层，不包含下方叠层，否则会量到叠层自己的文本。 */}
 			<div ref={contentRef}>{children}</div>
 			{/* 叠层由本组件自绘，不属于 Markdown 的 DOM，重渲染时不会与 React 打架。 */}
-			<span
-				ref={hotRef}
-				aria-hidden="true"
-				className="pointer-events-none absolute hidden whitespace-pre opacity-85 bg-clip-text text-transparent [background-image:var(--kit-stream-hot)] [background-size:200%_100%] [-webkit-background-clip:text] [-webkit-text-fill-color:transparent] [filter:drop-shadow(0_0_4px_var(--kit-stream-glow))] [mask-image:linear-gradient(90deg,rgba(0,0,0,0)_0%,rgba(0,0,0,0.18)_30%,rgba(0,0,0,0.65)_54%,#000_80%)] [animation:kit-stream-flow_var(--kit-stream-period)_linear_infinite]"
-			/>
-			<span
-				ref={caretRef}
-				aria-hidden="true"
-				className="pointer-events-none absolute hidden w-0.5 rounded-[1px] bg-[var(--kit-fg)] opacity-90 [animation:kit-caret-blink_1s_cubic-bezier(0.4,0,0.2,1)_infinite]"
-			/>
+			{active && (
+				<>
+					<span
+						ref={hotRef}
+						aria-hidden="true"
+						className="pointer-events-none absolute hidden whitespace-pre opacity-85 bg-clip-text text-transparent [background-image:var(--kit-stream-hot)] [background-size:200%_100%] [-webkit-background-clip:text] [-webkit-text-fill-color:transparent] [filter:drop-shadow(0_0_4px_var(--kit-stream-glow))] [mask-image:linear-gradient(90deg,rgba(0,0,0,0)_0%,rgba(0,0,0,0.18)_30%,rgba(0,0,0,0.65)_54%,#000_80%)] [animation:kit-stream-flow_var(--kit-stream-period)_linear_infinite]"
+					/>
+					<span
+						ref={caretRef}
+						aria-hidden="true"
+						className="pointer-events-none absolute hidden w-0.5 rounded-[1px] bg-[var(--kit-fg)] opacity-90 [animation:kit-caret-blink_1s_cubic-bezier(0.4,0,0.2,1)_infinite]"
+					/>
+				</>
+			)}
 		</div>
 	);
 }

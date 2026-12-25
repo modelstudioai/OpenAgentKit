@@ -163,7 +163,8 @@
 		"doc": "packages/chat-ui/src/components/aside-panel/README.md",
 		"example": "examples/aside-panels.tsx",
 		"notes": [
-			"传入 title 和分区内容。通过 Layout 的 aside 插槽在移动端接入 closeButton。"
+			"传入 title 和分区内容。通过 Layout 的 aside 插槽在移动端接入 closeButton。",
+			"需要跨面板开合保留折叠偏好时，由宿主提供 collapsedSections 和 onSectionToggle，各分区使用稳定的 sectionId。"
 		]
 	},
 	{
@@ -179,7 +180,7 @@
 	{
 		"name": "AsidePanelDivider",
 		"export": "AsidePanelDivider",
-		"description": "在资源区内容之间渲染装饰性的虚线分隔线。",
+		"description": "在资源分区之间渲染细实线分隔线。",
 		"doc": "packages/chat-ui/src/components/aside-panel/README.md",
 		"example": "examples/aside-panels.tsx"
 	},
@@ -330,6 +331,18 @@
 		]
 	},
 	{
+		"name": "withIdentifierBreaks",
+		"export": "withIdentifierBreaks",
+		"kind": "helper",
+		"description": "为长标识符和路径添加可选换行点，保留可复制和检索的原文。",
+		"doc": "apps/storybook/content/docs/components/general/i18n.mdx",
+		"example": "examples/custom-strings.tsx",
+		"notes": [
+			"将返回值作为子节点渲染，浏览器可在分隔符后的 wbr 处换行。传给接口和无障碍标签的值仍使用原字符串。",
+			"外层配合 overflow-wrap: anywhere，单段过长时也能在窄屏内换行。"
+		]
+	},
+	{
 		"name": "KitPortalProvider",
 		"export": "KitPortalProvider",
 		"description": "把组件弹层挂到指定容器，让无 preflight 的宿主 reset 覆盖弹层落点。",
@@ -425,6 +438,7 @@
 		"example": "examples/general.tsx",
 		"notes": [
 			"hideHeading 可隐藏默认标题，保留图标和正文。",
+			"空间有限的列表可传入 summary，用一行提示和独立重试入口代替错误卡片，点击摘要可查看完整原因。",
 			"提供 onRetry 时才显示重试按钮，由调用方定义重试行为。"
 		]
 	},
@@ -439,7 +453,7 @@
 			"分组与最近会话各有分页状态。展开分组触发 onLoad，onRetry 和 onLoadMore 分别处理重试与加载更多。",
 			"onSelect 返回被点击的会话摘要及区域，导航可直接读取 agent_slug。activeSection 指定高亮区域，activeGroupId 自动展开当前会话分组，其他分组保留原状。",
 			"行内重命名通过 editing {id, section} 按区域控制。menu 渲染回调接收 (session, section)，编辑只作用于对应区域。",
-			"传入 sessions 前清理过期索引状态，组件按收到的数据渲染。",
+			"折叠后卸载列表，调用方保留分页缓存。最近会话隐藏已在展开分组中显示的重复项，保留本区选中或编辑的行。",
 			"归档和删除回调须经过应用确认。"
 		]
 	},
@@ -451,9 +465,9 @@
 		"example": "examples/general.tsx",
 		"notes": [
 			"侧栏搜索框传 onOpenSearch 后变触发按钮，点击打开本弹窗；行内检索视图仍保留。",
-			"query 与 items 由调用方接防抖后的后端检索，组件不 fetch；确认选择后组件自行请求关闭，再回传选中项。",
+			"query 与 items 由调用方接防抖后的后端检索。确认选择时回传选中项并请求关闭弹窗。",
 			"键盘走 combobox/listbox 约定：↑↓ 移动、Enter 打开，焦点常驻输入框经 aria-activedescendant 标注，悬停即选中。",
-			"关闭后由调用方清空查询词，下次打开回到初始状态。"
+			"关闭后由调用方清空查询词，下次打开回到初始状态。无结果可传 emptyContent，Vue 对应 empty 插槽。"
 		]
 	},
 	{
@@ -539,6 +553,17 @@
 		]
 	},
 	{
+		"name": "ArtifactPreviewProvider",
+		"export": "ArtifactPreviewProvider",
+		"description": "由宿主决定哪些输出产物可预览，保留独立的下载入口。",
+		"doc": "apps/storybook/content/docs/components/feedback/artifact-card.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"在会话界面外提供 canPreview(filename, contentType)，正文和子任务产物复用该判断。",
+			"HTML 仅在宿主有沙箱预览通道时开放。缺省按调用方是否提供 onOpen 显示预览入口。"
+		]
+	},
+	{
 		"name": "ArtifactCard",
 		"export": "ArtifactCard",
 		"description": "将输出产物元数据适配到 FileCard，并注入预览与下载操作。",
@@ -546,7 +571,7 @@
 		"example": "examples/content.tsx",
 		"notes": [
 			"用于输出产物，输入文件使用附件组件。",
-			"调用方提供 filename，以及可选的 contentType、onOpen 和 onDownload。"
+			"调用方提供 filename，以及可选的 contentType、onOpen 和 onDownload。ArtifactPreviewProvider 接收 canPreview，供同一宿主统一限制产物预览。"
 		]
 	},
 	{
@@ -613,7 +638,7 @@
 		"doc": "apps/storybook/content/docs/components/feedback/reasoning-block.mdx",
 		"example": "examples/reasoning.tsx",
 		"notes": [
-			"初始折叠，流式期间也如此。内容或状态更新时保留用户的手动展开选择。",
+			"流式思考或已有正文时默认展开，所属执行组可以独立收起。默认开合条件相同时保留用户的手动选择。",
 			"使用推理分片自己的状态。缺少状态时无法判定完成。",
 			"contentMaxHeight 可覆盖展开内容区默认的 max-h-80。"
 		]
@@ -763,7 +788,7 @@
 		"doc": "apps/storybook/content/docs/components/general/session-list.mdx",
 		"example": "examples/general.tsx",
 		"notes": [
-			"sessions、activeId、onSelect 为必填。",
+			"sessions、activeId、onSelect 为必填。工作区列表超过 40 条时按可视范围渲染，保留选中、编辑与最近交互的行。",
 			"menu 是逐行调用的渲染参数 menu(session)。返回的元素绑定对应会话，由调用方渲染触发器、菜单和选项，onClick 直接读取该会话。",
 			"行内重命名受控。设置 editingId 进入编辑，onEdited 返回去首尾空格并截断为 120 字符的标题，空值或未变更时跳过。提交或 Escape 触发 onEditEnd，由调用方清理 editingId。",
 			"组件控制操作槽何时出现，悬停时显示、编辑时隐藏。容器、破坏性操作确认和请求由调用方负责。"
@@ -1041,7 +1066,7 @@
 		"notes": [
 			"只有可操作的待审批请求允许做决定。",
 			"允许和拒绝直接提交，服务端按 Provider 状态再次校验。",
-			"结果不确定时须刷新。submitted 只表示审批决定已提交。",
+			"提交失败或结果不确定时须刷新。submitted 只表示审批决定已提交。",
 			"调用方提供 submitApproval、refreshApprovals，以及可选的 stop。"
 		]
 	},
@@ -1065,7 +1090,7 @@
 		"example": "examples/approvals.tsx",
 		"notes": [
 			"仅渲染当前项和 1/N 分页指示，决定当前项后自动前往下一个待审批项。",
-			"只要所选项仍在列表中，手动分页选择就会保留。",
+			"提交期间保留所选请求，提交成功后切换到剩余待审批项。",
 			"approvals 为空时不渲染，回调与 ToolApprovalCard 相同。"
 		]
 	},

@@ -115,14 +115,16 @@ describe("会话目录区（SSR 结构）", () => {
 		expect(render({ groups: [], recent: { sessions: [] } })).toContain("还没有会话记录");
 	});
 
-	it("目录级错误渲染错误卡与重试", () => {
+	it("目录级错误折叠为摘要，保留原始原因和重试入口", () => {
 		const html = render({
 			groups: [],
 			recent: { sessions: [] },
 			error: "历史会话加载失败，请重试。",
 			onReload: () => {},
 		});
-		expect(html).toContain("出错了");
+		expect(html).not.toContain("出错了");
+		expect(html).toContain(">加载失败<");
+		expect(html).toContain("历史会话加载失败，请重试。");
 		expect(html).toContain("重试");
 	});
 
@@ -141,6 +143,8 @@ describe("会话目录区（SSR 结构）", () => {
 
 	it("menu render prop 收到行所在分区", () => {
 		const html = render({
+			activeGroupId: "writer-agent",
+			recent: recent({ sessions: [session("s1"), session("s2")] }),
 			menu: (item, section) => (
 				<button type="button" aria-label={`${section}-${item.session_id}`}>
 					操作
@@ -148,7 +152,8 @@ describe("会话目录区（SSR 结构）", () => {
 			),
 		});
 		expect(html).toContain('aria-label="groups-s1"');
-		expect(html).toContain('aria-label="recent-s1"');
+		expect(html).toContain('aria-label="recent-s2"');
+		expect(html).not.toContain('aria-label="recent-s1"');
 	});
 
 	it("有更多页时渲染加载更多按钮", () => {

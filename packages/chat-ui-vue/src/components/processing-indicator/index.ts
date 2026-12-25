@@ -19,10 +19,12 @@ export const ProcessingIndicator = defineComponent({
 			h(
 				"p",
 				{
-					class: `flex items-center gap-1.5 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)] ${props.className}`,
+					class: `flex items-center gap-2 text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)] ${props.className}`,
 				},
 				[
-					h(ProcessSpinner, { className: "size-3.5 text-[var(--kit-accent)]" }),
+					h("span", { class: "flex w-6 shrink-0 justify-center" }, [
+						h(ProcessSpinner, { className: "size-3.5 text-[var(--kit-accent)]" }),
+					]),
 					props.label ?? strings.value.processing,
 				],
 			);

@@ -13,6 +13,7 @@ import {
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import { SessionList } from "../session-list/index.tsx";
 import { ErrorState } from "../states/index.ts";
+import { CollapsibleRows, DisclosureIcon, useDirectoryGroups } from "./sections.tsx";
 import sessionSidebarStrings, { type SessionSidebarStrings } from "./strings.ts";
 
 /** 选中高亮与分组自动展开的归属分区：同一会话会同时出现在「智能体」与「最近」两个分区。 */
@@ -136,10 +137,6 @@ function SectionToggle({
 }) {
 	return (
 		<>
-			{/* 标题行 32 = 6px 上下 + 20px 行高（设计稿 36:3374）；色按稿 #14151C·40%，取 bailian
-			 * 灰阶三级 --kit-fg-tertiary（默认/管理端外观回落 fg-muted 同值），hover 升为 fg。上下间距不挂在标题上：上方由前一内容
-			 * 收尾（列表 pb-3），标题→内容 2px 由折叠容器 mt-0.5 负责——用 margin（相邻可塌缩），分区
-			 * 收起时不会与下一分区叠加出双倍空隙。chevron 14px 跟在标题后 gap 4，展开转朝下。 */}
 			<button
 				type="button"
 				aria-expanded={open}
@@ -147,28 +144,9 @@ function SectionToggle({
 				className={`flex min-h-8 w-full cursor-pointer items-center gap-1 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-left text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] font-medium text-[var(--kit-fg-tertiary)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] ${FOCUS_RING}`}
 			>
 				{label}
-				<svg
-					aria-hidden="true"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					strokeWidth="2"
-					strokeLinecap="round"
-					strokeLinejoin="round"
-					className={`size-3.5 shrink-0 transition-transform duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
-				>
-					<path d="m9 18 6-6-6-6" />
-				</svg>
+				<DisclosureIcon open={open} />
 			</button>
-			<div
-				className={`mt-0.5 grid transition-[grid-template-rows] duration-[var(--kit-duration-base)] ease-[var(--kit-ease-out)] motion-reduce:transition-none ${
-					open ? "grid-rows-[repeat(1,minmax(0,1fr))]" : "grid-rows-[0px]"
-				}`}
-			>
-				<div inert={!open || undefined} className="min-h-0 overflow-hidden">
-					{children}
-				</div>
-			</div>
+			<CollapsibleRows open={open}>{children}</CollapsibleRows>
 		</>
 	);
 }
@@ -243,7 +221,7 @@ function PageStatus({
 }) {
 	const strings = useSessionStrings();
 	const className = "px-2 py-2 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]";
-	if (page.loading || page.loadingMore)
+	if ((page.loading && page.sessions.length === 0) || page.loadingMore)
 		return (
 			<p role="status" className={className}>
 				{page.loadingMore ? strings.loadingMore : format(strings.loadingTitle, { title })}
@@ -289,14 +267,25 @@ function DirectoryPageList({
 			{sessions.length > 0 ? (
 				<SessionList variant="workspace" ariaLabel={ariaLabel} sessions={sessions} {...list} />
 			) : null}
-			{page.error ? <ErrorState message={page.error} onRetry={page.onRetry} /> : null}
-			<PageStatus page={page} title={title} empty={sessions.length === 0} searching={searching} />
+			{page.error ? <ErrorState summary={strings.loadFailed} message={page.error} onRetry={page.onRetry} /> : null}
+			{sessions.length === 0 &&
+			page.sessions.length > 0 &&
+			!searching &&
+			!page.error &&
+			!page.loading &&
+			!page.loadingMore ? (
+				<p className="px-2 py-2 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">
+					{strings.alreadyShown}
+				</p>
+			) : (
+				<PageStatus page={page} title={title} empty={sessions.length === 0} searching={searching} />
+			)}
 			<div ref={endRef}>
-				{!searching && page.hasMore && !page.error ? (
+				{!searching && page.hasMore && !page.error && !page.loadingMore ? (
 					<button
 						type="button"
 						data-testid={`${testId}-load-more`}
-						disabled={page.loading || page.loadingMore}
+						disabled={page.loading}
 						onClick={() => page.onLoadMore?.()}
 						className="flex w-full cursor-pointer items-center justify-center rounded-[var(--kit-radius-sm)] px-2 py-2 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-wait disabled:opacity-50"
 					>
@@ -381,7 +370,9 @@ function SearchResults({
 					/>
 				</SectionToggle>
 			))}
-			{search.error ? <ErrorState message={search.error} onRetry={search.onRetry} /> : null}
+			{search.error ? (
+				<ErrorState summary={strings.loadFailed} message={search.error} onRetry={search.onRetry} />
+			) : null}
 			{search.loading || search.loadingMore ? (
 				<p role="status" className="px-2 py-2 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">
 					{search.loadingMore ? strings.loadingMore : strings.loadingSessions}
@@ -391,11 +382,11 @@ function SearchResults({
 				<p className="px-2 py-2 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">{strings.noMatch}</p>
 			) : null}
 			<div ref={endRef}>
-				{search.hasMore && !search.error ? (
+				{search.hasMore && !search.error && !search.loadingMore ? (
 					<button
 						type="button"
 						data-testid="session-search-results-load-more"
-						disabled={search.loading || search.loadingMore}
+						disabled={search.loading}
 						onClick={() => search.onLoadMore?.()}
 						className="flex w-full cursor-pointer items-center justify-center rounded-[var(--kit-radius-sm)] px-2 py-2 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-wait disabled:opacity-50"
 					>
@@ -428,40 +419,49 @@ function AgentGroup({
 	list: DirectoryListProps;
 }) {
 	const strings = useSessionStrings();
+	const canCreate = onNewChat && group.canCreate !== false;
 	useEffect(() => {
 		if (open) group.onLoad?.();
 	}, [open, group.onLoad]);
 	return (
 		<div>
 			{/* hover 高亮画在整行容器上：悬停新建的「+」也在同一块底色里，不在高亮外留缝。 */}
-			<div className={`group/head flex min-w-0 items-center rounded-[var(--kit-radius-sm)] ${HOVER_ROW}`}>
+			<div className={`group/head relative flex min-w-0 items-center rounded-[var(--kit-radius-sm)] pr-1 ${HOVER_ROW}`}>
 				<button
 					type="button"
 					data-testid={`sidebar-group-${group.id}`}
 					aria-expanded={open}
 					onClick={onToggle}
-					className={`flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-left ${FOCUS_RING}`}
+					className={`flex min-w-0 flex-1 cursor-pointer items-center rounded-[var(--kit-radius-sm)] py-1.5 pl-2 text-left ${FOCUS_RING}`}
 				>
 					<GroupAvatar name={group.name} />
-					<span className="min-w-0 flex-1 truncate text-[length:var(--kit-text-label)] font-medium">{group.name}</span>
-					{group.initialized ? (
+					<span
+						className="mr-1 ml-2 min-w-0 flex-1 truncate text-[length:var(--kit-text-label)] leading-[var(--kit-leading-label)] font-medium text-[var(--kit-fg)]"
+						title={group.name}
+					>
+						{group.name}
+					</span>
+					{/* 桌面新建按钮复用计数位，触屏二者并排。最右列与子行菜单共享中线。 */}
+					{group.initialized || canCreate ? (
 						<span
-							title={format(strings.loadedCount, { count: group.sessions.length })}
-							className="shrink-0 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)] tabular-nums"
+							className={`min-w-8 shrink-0 text-center text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)] tabular-nums ${canCreate ? "mr-8 [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:mr-0 [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:group-hover/head:opacity-0 [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:group-focus-within/head:opacity-0" : ""}`}
+							title={group.initialized ? format(strings.loadedCount, { count: group.sessions.length }) : undefined}
 						>
-							{group.sessions.length}
-							{group.hasMore ? "+" : ""}
+							{group.initialized ? `${group.sessions.length}${group.hasMore ? "+" : ""}` : null}
 						</span>
 					) : null}
+					<span className="flex w-8 shrink-0 justify-center">
+						<DisclosureIcon open={open} />
+					</span>
 				</button>
-				{onNewChat && group.canCreate !== false ? (
+				{canCreate ? (
 					<button
 						type="button"
 						data-testid={`sidebar-group-new-${group.id}`}
 						aria-label={format(strings.newInGroup, { name: group.name })}
 						title={format(strings.newInGroup, { name: group.name })}
 						onClick={() => onNewChat(group.id)}
-						className={`mr-0.5 grid size-6 shrink-0 cursor-pointer place-items-center rounded-[var(--kit-radius-xs)] text-[var(--kit-fg-muted)] transition-[opacity,color] duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:text-[var(--kit-fg)] ${FOCUS_RING} [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:opacity-0 group-hover/head:opacity-100 group-focus-within/head:opacity-100`}
+						className={`absolute right-9 grid size-8 shrink-0 cursor-pointer place-items-center rounded-[var(--kit-radius-xs)] text-[var(--kit-fg-muted)] transition-[opacity,color] duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:text-[var(--kit-fg)] ${FOCUS_RING} [@media(hover:hover)_and_(pointer:fine)_and_(not_(any-pointer:coarse))]:opacity-0 group-hover/head:opacity-100 group-focus-within/head:opacity-100`}
 					>
 						<svg
 							aria-hidden="true"
@@ -476,13 +476,8 @@ function AgentGroup({
 					</button>
 				) : null}
 			</div>
-			<div
-				className={`mt-0.5 grid transition-[grid-template-rows] duration-[var(--kit-duration-base)] ease-[var(--kit-ease-out)] motion-reduce:transition-none ${
-					open ? "grid-rows-[repeat(1,minmax(0,1fr))]" : "grid-rows-[0px]"
-				}`}
-			>
-				{/* 组内会话与标题同列平铺（设计稿 36:3374），不再额外缩进。 */}
-				<div inert={!open || undefined} className="min-h-0 overflow-hidden">
+			<CollapsibleRows open={open}>
+				<div className="relative ml-4.5 pl-2.5 before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:border-l before:border-[var(--kit-border)]">
 					<DirectoryPageList
 						page={group}
 						title={strings.sessionsTitle}
@@ -495,7 +490,7 @@ function AgentGroup({
 						list={list}
 					/>
 				</div>
-			</div>
+			</CollapsibleRows>
 		</div>
 	);
 }
@@ -529,58 +524,6 @@ function DirectoryEmptyState({
 			</p>
 		);
 	return null;
-}
-
-/** 智能体分组区：分区标题与组头都可折叠展开；activeGroupId 命中的组自动展开（只开不关：
- * 手动收起后不因状态变化再弹开——分区标题同理，只手动控制）。 */
-function GroupsSection({
-	groups,
-	activeGroupId,
-	filter,
-	searching,
-	scrollRoot,
-	onNewChat,
-	list,
-}: {
-	groups: SessionSidebarGroup[];
-	activeGroupId: string | null;
-	filter: (sessions: SessionSummary[]) => SessionSummary[];
-	searching: boolean;
-	scrollRoot: RefObject<HTMLDivElement | null>;
-	onNewChat?: (groupId: string) => void;
-	list: DirectoryListProps;
-}) {
-	const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set());
-	const [open, setOpen] = useState(true);
-	useEffect(() => {
-		if (!activeGroupId) return;
-		setOpenGroups((prev) => (prev.has(activeGroupId) ? prev : new Set(prev).add(activeGroupId)));
-	}, [activeGroupId]);
-	const strings = useSessionStrings();
-	return (
-		<SectionToggle label={strings.agents} open={open} onToggle={() => setOpen((value) => !value)}>
-			{groups.map((group) => (
-				<AgentGroup
-					key={group.id}
-					group={group}
-					filter={filter}
-					searching={searching}
-					scrollRoot={scrollRoot}
-					open={open && openGroups.has(group.id)}
-					onToggle={() =>
-						setOpenGroups((prev) => {
-							const next = new Set(prev);
-							if (next.has(group.id)) next.delete(group.id);
-							else next.add(group.id);
-							return next;
-						})
-					}
-					onNewChat={onNewChat}
-					list={list}
-				/>
-			))}
-		</SectionToggle>
-	);
 }
 
 /** 目录正文（未命中检索视图时）：目录级错误、空态占位与「智能体分组 + 最近」两分区；
@@ -627,7 +570,6 @@ function DirectoryBody({
 		},
 		[keyword],
 	);
-	const filteredRecent = useMemo(() => filter(recent.sessions), [filter, recent.sessions]);
 	const visibleGroups = useMemo(() => {
 		const q = keyword.trim().toLowerCase();
 		if (!q) return groups;
@@ -636,29 +578,46 @@ function DirectoryBody({
 				group.id.toLowerCase().includes(q) || group.name.toLowerCase().includes(q) || filter(group.sessions).length > 0,
 		);
 	}, [groups, keyword, filter]);
+	const selectedId = list.editingId ?? list.activeId;
+	const selectedGroup =
+		activeGroupId ??
+		(selectedId ? groups.find((group) => group.sessions.some((row) => row.session_id === selectedId))?.id : null);
+	const state = useDirectoryGroups(visibleGroups, selectedGroup ?? null, selectedId);
+	// 最近只隐藏已在上方展示的重复项；从本区进入或正在编辑的会话保留原来的操作位置。
+	const filteredRecent = useMemo(() => {
+		const rows = filter(recent.sessions);
+		if (!state.shown.size || filtering) return rows;
+		return rows.filter(
+			({ session_id: id }) => id === recentList.activeId || id === recentList.editingId || !state.shown.has(id),
+		);
+	}, [filter, filtering, recent.sessions, state.shown, recentList.activeId, recentList.editingId]);
 	const isEmpty = groups.length === 0;
 	const noMatch = visibleGroups.length === 0;
 	return (
 		<>
-			{error ? <ErrorState message={error} onRetry={onReload} /> : null}
+			{error ? <ErrorState summary={strings.loadFailed} message={error} onRetry={onReload} /> : null}
 			{isEmpty || noMatch ? (
 				error && isEmpty ? null : (
 					<DirectoryEmptyState loading={loading} sessionsEmpty={isEmpty} noMatch={noMatch} />
 				)
 			) : (
-				<GroupsSection
-					groups={visibleGroups}
-					activeGroupId={activeGroupId}
-					filter={filter}
-					searching={filtering}
-					scrollRoot={scrollRoot}
-					onNewChat={onNewChat}
-					list={list}
-				/>
+				<SectionToggle label={strings.agents} open={state.expanded} onToggle={state.toggleSection}>
+					{visibleGroups.map((group) => (
+						<AgentGroup
+							key={group.id}
+							group={group}
+							filter={filter}
+							searching={filtering}
+							scrollRoot={scrollRoot}
+							open={state.expanded && state.opened.has(group.id)}
+							onToggle={() => state.toggle(group.id)}
+							onNewChat={onNewChat}
+							list={list}
+						/>
+					))}
+				</SectionToggle>
 			)}
-			{/* 顶层分区（分组区 ↔ 最近）间距只靠前列表自带的 pb-3 收尾 12，不再额外叠加上边距；
-			 * 分区内组与组的 12 节奏不变（设计稿未给出二级间距）。 */}
-			<div>
+			<div className="mt-3">
 				<SectionToggle label={strings.recent} open={recentOpen} onToggle={onRecentToggle}>
 					<DirectoryPageList
 						page={recent}
@@ -772,6 +731,9 @@ export function SessionSidebar({
 	const strings = resolveStrings(sessionSidebarStrings, useKitLocale(), stringsOverride);
 	const scrollRoot = useRef<HTMLDivElement | null>(null);
 	const [recentOpen, setRecentOpen] = useState(true);
+	useEffect(() => {
+		if (activeSection === "recent" && activeId) setRecentOpen(true);
+	}, [activeId, activeSection]);
 	const keyword = searchInput;
 	const searching = keyword.trim().length > 0;
 	const filtering = searching && !search;
@@ -815,6 +777,7 @@ export function SessionSidebar({
 				<div
 					ref={scrollRoot}
 					data-testid="session-directory-scroll"
+					data-session-scroll=""
 					className="min-h-0 flex-1 overflow-y-auto px-3 pb-3"
 				>
 					{searching && search ? (

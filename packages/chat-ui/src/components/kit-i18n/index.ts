@@ -39,3 +39,23 @@ export function useKitStrings<T extends object>(table: KitStringTable<T>): T {
 export function format(template: string, values: Record<string, string | number>): string {
 	return template.replace(/\{\{(\w+)\}\}/g, (_match, key: string) => String(values[key] ?? ""));
 }
+
+/** 长标识符和路径优先在分隔符后断行。wbr 不改变原文、复制结果和检索，超长输入仍由 CSS 兜底。 */
+export function withIdentifierBreaks(text: string) {
+	if (!/[_/\\]/.test(text)) return text;
+	const parts: ReactNode[] = [];
+	let start = 0;
+	for (const match of text.matchAll(/[a-zA-Z0-9_/\\.-]{12,}/g)) {
+		for (const separator of match[0].matchAll(/[_/\\](?=[a-zA-Z0-9])/g)) {
+			if (separator.index === 0) continue;
+			if (parts.length >= 128) break;
+			const end = match.index + separator.index + 1;
+			parts.push(text.slice(start, end), createElement("wbr", { key: end }));
+			start = end;
+		}
+		if (parts.length >= 128) break;
+	}
+	if (!start) return text;
+	parts.push(text.slice(start));
+	return parts;
+}

@@ -3,7 +3,13 @@ export {
 	type ActivityHeatmapStrings,
 	activityHeatmapStrings,
 } from "./components/activity-heatmap/index.ts";
-export { ArtifactCard, type ArtifactCardStrings, artifactCardStrings } from "./components/artifact-card/index.ts";
+export {
+	ArtifactCard,
+	type ArtifactCardStrings,
+	ArtifactPreviewProvider,
+	artifactCardStrings,
+	fileIconType,
+} from "./components/artifact-card/index.ts";
 export {
 	AttachmentFileCard,
 	type AttachmentItem,
@@ -67,6 +73,7 @@ export {
 	resolveStrings,
 	useKitLocale,
 	useKitStrings,
+	withIdentifierBreaks,
 } from "./components/kit-i18n/index.ts";
 export { KitPortalProvider, useKitPortalContainer } from "./components/kit-portal/index.ts";
 export { Layout, type LayoutStrings, layoutStrings } from "./components/layout/index.ts";
