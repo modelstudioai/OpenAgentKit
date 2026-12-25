@@ -9,8 +9,8 @@ test("?lang=en 直达渲染英文界面", async ({ page }) => {
 	await page.goto("/plaza?lang=en");
 	await expect(page.locator("html")).toHaveAttribute("lang", "en");
 	await expect(page.getByRole("searchbox", { name: "Search agents" })).toBeVisible();
-	await expect(page.getByRole("button", { name: "New task", exact: true })).toBeVisible();
 	await openSessionList(page);
+	await expect(page.getByRole("button", { name: "New task", exact: true })).toBeVisible();
 	await page.getByTestId("sidebar-user-trigger").click();
 	await page.getByRole("menuitem", { name: "Language", exact: true }).click();
 	await expect(page.getByRole("menuitemcheckbox", { name: "中文", exact: true })).toBeVisible();
