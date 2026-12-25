@@ -750,7 +750,7 @@ export const Sender = defineComponent({
 				class: cx(
 					"w-full overflow-y-auto whitespace-pre-wrap break-words p-2 text-[length:var(--kit-text-heading)] leading-[var(--kit-leading-body)] text-[var(--kit-fg)] caret-[var(--kit-fg)] outline-none disabled:cursor-not-allowed md:text-[length:var(--kit-text-body)]",
 					// 占位单行：::before 内联且继承编辑器的 pre-wrap，窄宽度（缩放态胶囊）会折成两行；块级 + nowrap + 裁切隐藏超宽部分。
-					"data-[empty=true]:before:block data-[empty=true]:before:overflow-hidden data-[empty=true]:before:whitespace-nowrap data-[empty=true]:before:pointer-events-none data-[empty=true]:before:content-[attr(data-placeholder)] data-[empty=true]:before:text-[var(--kit-fg-tertiary)]",
+					"data-[empty=true]:before:block data-[empty=true]:before:truncate data-[empty=true]:before:pointer-events-none data-[empty=true]:before:content-[attr(data-placeholder)] data-[empty=true]:before:text-[var(--kit-fg-tertiary)]",
 					props.classNames.input,
 				),
 			});
@@ -792,8 +792,8 @@ export const Sender = defineComponent({
 		const renderLayout = (editor: VNode) =>
 			props.variant === "workspace"
 				? [
-						h("div", { class: "flex min-w-0 flex-1 px-3 pt-3" }, [editor]),
-						h("div", { class: "flex min-w-0 items-center justify-between gap-3 px-3 pb-3 pt-2" }, [
+						h("div", { class: "kit-sender-main flex min-w-0 flex-1 px-3 pt-3" }, [editor]),
+						h("div", { class: "kit-sender-toolbar flex min-w-0 items-center justify-between gap-3 px-3 pb-3 pt-2" }, [
 							h("div", { class: cx("flex min-w-0 flex-1 flex-wrap items-center gap-2", props.classNames.prefix) }, [
 								slots.prefix?.(),
 							]),

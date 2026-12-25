@@ -3,7 +3,7 @@ import type { ChatMessage } from "@openagentkit/sdk/messages";
 import { skillInputTokens } from "@openagentkit/sdk/protocol";
 import { computed, defineComponent, h, type PropType, ref } from "vue";
 import { resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
-import { MessageList } from "../message-list/index.ts";
+import { MessageList, workspacePadding } from "../message-list/index.ts";
 import { Sender, type SenderSelection } from "../sender/index.ts";
 import { Suggestion, type SuggestionItem } from "../suggestion/index.ts";
 import chatStrings, { type ChatStrings } from "./strings.ts";
@@ -26,6 +26,8 @@ export const Chat = defineComponent({
 		},
 		onStop: { type: Function as PropType<() => void | Promise<void>>, default: undefined },
 		onCopy: { type: Function as PropType<(text: string) => void | Promise<void>>, default: undefined },
+		onArtifactOpen: { type: Function as PropType<(fileId: string, contentType?: string) => void>, default: undefined },
+		onArtifactDownload: { type: Function as PropType<(fileId: string) => void>, default: undefined },
 		scrollKey: { type: [String, null] as unknown as () => string | null, default: null },
 		anchorRail: { type: Boolean, default: false },
 		virtualize: { type: Boolean, default: true },
@@ -45,17 +47,20 @@ export const Chat = defineComponent({
 		const skillItems = computed<SuggestionItem[]>(() =>
 			(props.skills ?? []).map((skill) => ({ label: skill.name, value: skill.name, description: skill.description })),
 		);
-		const awaitingFirstFrame = computed(() => {
-			const last = props.messages.at(-1);
-			return Boolean(props.turnRunning && last && (last.role === "user" || last.status === "streaming"));
-		});
+		// 助手消息已自带进度提示，列表仅在收到首帧之前占位。
+		const awaitingFirstFrame = computed(
+			() =>
+				(props.turnRunning || props.sending) &&
+				!props.messages.some((m) => m.role === "assistant" && (m.status === "streaming" || m.status === "pending")),
+		);
 		const contentWidth = computed(() =>
 			props.variant === "workspace" ? "mx-auto w-full max-w-[var(--kit-chat-width)]" : "",
 		);
-		const pad = computed(() =>
+		const horizontalPad = computed(() => (props.variant === "workspace" ? workspacePadding(props.anchorRail) : "px-3"));
+		const senderPad = computed(() =>
 			props.variant === "workspace"
-				? `pt-2 px-4 md:px-6${props.anchorRail ? " md:pr-12" : ""} md:pb-[max(var(--kit-space-6),env(safe-area-inset-bottom))]`
-				: "border-t border-[var(--kit-border-subtle)] px-3 pt-3",
+				? `pt-2 ${horizontalPad.value} md:pb-[max(var(--kit-space-6),env(safe-area-inset-bottom))]`
+				: `${horizontalPad.value} border-t border-[var(--kit-border-subtle)] pt-3`,
 		);
 		const submit = (text: string, derived?: string[]) => {
 			void Promise.resolve(props.onSend?.(text.trim(), derived)).then(
@@ -66,16 +71,19 @@ export const Chat = defineComponent({
 			);
 		};
 
+		// 只在会话外沿裁掉输入框光晕，保留向上展开的建议菜单，避免页面多出纵向滚动条。
 		return () =>
-			h("div", { class: "flex h-full min-h-0 min-w-0 flex-1 flex-col" }, [
+			h("div", { class: "flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-clip" }, [
 				h(
 					MessageList,
 					{
 						messages: props.messages,
 						variant: props.variant,
 						onCopy: props.onCopy,
+						onArtifactOpen: props.onArtifactOpen,
+						onArtifactDownload: props.onArtifactDownload,
 						scrollKey: props.scrollKey,
-						pending: (awaitingFirstFrame.value || props.sending) && !slots.approvals,
+						pending: awaitingFirstFrame.value && !slots.approvals,
 						pendingLabel: props.sending && !props.turnRunning ? strings.value.sending : undefined,
 						anchorRail: props.anchorRail,
 						virtualize: props.virtualize,
@@ -92,84 +100,72 @@ export const Chat = defineComponent({
 						process: slots.process,
 					},
 				),
-				slots.approvals
-					? h("div", { class: `shrink-0 ${props.variant === "workspace" ? "px-4 md:px-6" : "px-3"}` }, [
-							h("div", { class: contentWidth.value }, [
-								h(
-									"p",
-									{
-										class:
-											"flex items-center gap-1.5 pb-2 text-[length:var(--kit-text-label)] text-[var(--kit-warning-fg)]",
-									},
-									[
-										h("span", {
-											"aria-hidden": "true",
-											class: "h-1.5 w-1.5 shrink-0 rounded-full bg-current motion-safe:animate-pulse",
-										}),
-										strings.value.awaitingApproval,
-									],
-								),
-							]),
-						])
-					: null,
-				h("div", { class: `shrink-0 pb-[max(var(--kit-space-3),env(safe-area-inset-bottom))] ${pad.value}` }, [
-					h("div", { class: contentWidth.value }, [
-						slots.sender
-							? slots.sender()
-							: h(
-									Suggestion,
-									{
-										block: true,
-										items: skillItems.value,
-										value: draft.value,
-										caret: selection.value.end,
-										trigger: props.skills?.length ? "/" : undefined,
-										filter: (item: SuggestionItem, query: string) => {
-											const inserted = skillInputTokens(draft.value, skillNames.value);
-											return item.value.toLowerCase().startsWith(query.toLowerCase()) && !inserted.includes(item.value);
+				h(
+					"div",
+					{
+						class: `shrink-0 overflow-x-clip pb-[max(var(--kit-space-3),env(safe-area-inset-bottom))] ${senderPad.value}`,
+					},
+					[
+						h("div", { class: contentWidth.value }, [
+							slots.sender
+								? slots.sender()
+								: h(
+										Suggestion,
+										{
+											block: true,
+											items: skillItems.value,
+											value: draft.value,
+											caret: selection.value.end,
+											trigger: props.skills?.length ? "/" : undefined,
+											filter: (item: SuggestionItem, query: string) => {
+												const inserted = skillInputTokens(draft.value, skillNames.value);
+												return (
+													item.value.toLowerCase().startsWith(query.toLowerCase()) && !inserted.includes(item.value)
+												);
+											},
+											onSelect: (
+												_value: string,
+												item: SuggestionItem,
+												context: { start: number; end: number } | undefined,
+											) => {
+												if (!context) return;
+												const end = draft.value[context.end] === " " ? context.end + 1 : context.end;
+												senderRef.value?.replaceRange(context.start, end, `/${item.value} `);
+											},
 										},
-										onSelect: (
-											_value: string,
-											item: SuggestionItem,
-											context: { start: number; end: number } | undefined,
-										) => {
-											if (!context) return;
-											const end = draft.value[context.end] === " " ? context.end + 1 : context.end;
-											senderRef.value?.replaceRange(context.start, end, `/${item.value} `);
-										},
-									},
-									{
-										default: ({
-											onKeyDown,
-											inputProps,
-										}: {
-											onKeyDown: (event: KeyboardEvent) => void;
-											inputProps: Record<string, unknown>;
-										}) =>
-											h(Sender, {
-												ref: senderRef,
-												variant: props.variant,
-												value: draft.value,
-												"onUpdate:value": (next: string) => {
-													draft.value = next;
-												},
-												onSelectionChange: (next: SenderSelection) => {
-													selection.value = next;
-												},
-												loading: props.turnRunning,
-												disabled: props.composerDisabled,
-												submitDisabled: !props.canSend,
-												skills: props.skills,
-												mcpServers: props.mcpServers,
-												inputProps,
+										{
+											default: ({
 												onKeyDown,
-												onSubmit: submit,
-												onCancel: () => void props.onStop?.(),
-											}),
-									},
-								),
-					]),
-				]),
+												inputProps,
+											}: {
+												onKeyDown: (event: KeyboardEvent) => void;
+												inputProps: Record<string, unknown>;
+											}) =>
+												h(Sender, {
+													ref: senderRef,
+													variant: props.variant,
+													value: draft.value,
+													"onUpdate:value": (next: string) => {
+														draft.value = next;
+													},
+													onSelectionChange: (next: SenderSelection) => {
+														selection.value = next;
+													},
+													loading: props.turnRunning,
+													disabled: props.composerDisabled,
+													submitDisabled: !props.canSend,
+													skills: props.skills,
+													mcpServers: props.mcpServers,
+													inputProps,
+													onKeyDown,
+													onSubmit: submit,
+													onCancel: () => void props.onStop?.(),
+												}),
+										},
+									),
+						]),
+					],
+				),
 			]);
 	},
 });

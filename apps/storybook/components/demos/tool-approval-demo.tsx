@@ -91,7 +91,7 @@ export function ToolApprovalRecoveryDemo() {
 		setApprovalCase(next);
 		setNote(
 			next === "error"
-				? "允许或拒绝会提交失败，卡片显示错误行并保持可重试。"
+				? "允许或拒绝会模拟提交失败，请先刷新状态再核对请求。"
 				: next === "readonly"
 					? "信息不完整或类型不受支持：仅供查看，保留停止执行。"
 					: "刷新重新查询审批结果与有效待办。",
@@ -124,12 +124,13 @@ export function ToolApprovalRecoveryDemo() {
 				</label>
 			</div>
 			<ToolApprovalCard
+				key={approvalCase}
 				approval={approval}
 				onDecision={
 					approvalCase === "error"
 						? async () => {
 								await new Promise((resolve) => setTimeout(resolve, 400));
-								throw new Error("审批请求超时，请重试");
+								throw new Error("审批请求超时，请刷新状态");
 							}
 						: async ({ result }) => setApproval((current) => ({ ...current, status: "submitted", result }))
 				}

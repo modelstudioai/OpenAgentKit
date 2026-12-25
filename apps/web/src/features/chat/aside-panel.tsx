@@ -15,8 +15,79 @@ import {
 	Tooltip,
 } from "@openagentpack/kit-chat-ui";
 
-/* 卡内间距统一由 kit 的 AsidePanel / AsidePanelSection / AsidePanelRow 提供（设计稿 68:28061），
- * 这里只组装分区内容，不再本地声明标题行、分区与行的间距。 */
+import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { canPreviewSessionArtifact } from "../../lib/session-artifacts.ts";
+import { ArtifactWindow } from "./artifact-window.tsx";
+
+/** 只记住分区标识，不跨越工作区生命周期保存会话内容。 */
+export function useAsideSections() {
+	const [collapsedSections, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+	const onSectionToggle = useCallback((id: string, open: boolean) => {
+		setCollapsed((previous) => {
+			if (previous.has(id) === !open) return previous;
+			const next = new Set(previous);
+			if (open) next.delete(id);
+			else next.add(id);
+			return next;
+		});
+	}, []);
+	return { collapsedSections, onSectionToggle };
+}
+
+/** 让浏览器按可用宽度截断前段，保留文件扩展名或工具名末段。 */
+function ResourceName({ name, file = false }: { name: string; file?: boolean }) {
+	const letters = Array.from(name);
+	const suffix = file ? 8 : 7;
+	if (letters.length <= suffix) return <span className="min-w-0 flex-1 truncate">{name}</span>;
+	return (
+		<Tooltip tone="light" side="left" className="block min-w-0 flex-1" content={name}>
+			<span className="flex min-w-0">
+				<span className="truncate whitespace-pre!">{letters.slice(0, -suffix).join("")}</span>
+				<span className="max-w-full shrink-0 truncate whitespace-pre!">{letters.slice(-suffix).join("")}</span>
+			</span>
+		</Tooltip>
+	);
+}
+
+const TEXT_ACTION =
+	"cursor-pointer rounded-[var(--kit-radius-sm)] text-[length:var(--kit-text-caption)] font-medium text-[var(--kit-fg)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
+
+function AgentDescription({ description }: { description: string }) {
+	const { t } = useTranslation("chat");
+	const [expanded, setExpanded] = useState(false);
+	const [clipped, setClipped] = useState(false);
+	const ref = useRef<HTMLParagraphElement>(null);
+	useLayoutEffect(() => {
+		const node = ref.current;
+		if (!node || expanded) return;
+		const measure = () => {
+			if (node.clientHeight) setClipped(node.scrollHeight > node.clientHeight + 1);
+		};
+		measure();
+		if (typeof ResizeObserver === "undefined") return;
+		const observer = new ResizeObserver(measure);
+		observer.observe(node);
+		return () => observer.disconnect();
+	}, [expanded]);
+	return (
+		<div className="mt-0.5 text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg-muted)]">
+			<p ref={ref} className={`m-0 [overflow-wrap:anywhere] ${expanded ? "" : "line-clamp-2"}`}>
+				{description}
+			</p>
+			{clipped ? (
+				<button
+					type="button"
+					className={TEXT_ACTION}
+					aria-expanded={expanded}
+					onClick={() => setExpanded((value) => !value)}
+				>
+					{t(expanded ? "aside.showLess" : "aside.showMore")}
+				</button>
+			) : null}
+		</div>
+	);
+}
 
 /** Agent 分区行首图标：lucide bot 等价形（24 viewBox、1.5 描边、currentColor，与资源行图标同族）。 */
 const BotIcon = ({ className }: { className: string }) => (
@@ -31,103 +102,113 @@ const BotIcon = ({ className }: { className: string }) => (
 );
 
 /** 资源面板「Agent 信息」分区：标题行点击折叠，内容为 Agent 行（图标 + 名称）与描述（.kit-collapse 高度过渡）。 */
-import { useTranslation } from "react-i18next";
-
-function AsideAgentSection({ name, description }: { name: string; description: string | undefined }) {
+const AsideAgentSection = memo(function AsideAgentSection({
+	name,
+	description,
+}: {
+	name: string;
+	description: string | undefined;
+}) {
 	const { t } = useTranslation("chat");
 	return (
-		<AsidePanelSection title={t("aside.agentInfo")} divider={false} collapsible>
+		<AsidePanelSection sectionId="agent" title={t("aside.agentInfo")} divider={false} collapsible>
 			<AsidePanelRow>
 				<BotIcon className="size-4 shrink-0 text-[var(--kit-fg-muted)]" />
-				<div className="min-w-0 flex-1 truncate">{name}</div>
+				<ResourceName name={name} />
 			</AsidePanelRow>
-			{description ? (
-				<p className="m-0 px-3 text-[length:var(--kit-text-label)] leading-6 text-[var(--kit-fg-muted)] [overflow-wrap:anywhere]">
-					{description}
-				</p>
-			) : null}
+			{description ? <AgentDescription key={description} description={description} /> : null}
 		</AsidePanelSection>
 	);
-}
+});
 
-/** 资源面板「会话产物」分区：行点击新窗口预览（不可预览类型由调用方回退下载）、
- * 行尾下载按钮直接下载；两个交互并列不嵌套；无产物时保留空态占位，切会话拉取期间走骨架。 */
-function AsideArtifactsSection({
+/** 资源面板「会话产物」分区：仅为宿主支持的文件显示预览，
+ * 行尾下载按钮直接下载；两个交互并列不嵌套；无产物时隐藏分区，加载失败保留独立重试入口。 */
+const AsideArtifactsSection = memo(function AsideArtifactsSection({
 	artifacts,
 	loading = false,
+	error = false,
+	retry,
 	onArtifactOpen,
 	onArtifactDownload,
 }: {
 	artifacts: ArtifactDescriptor[];
 	loading?: boolean;
+	error?: boolean;
+	retry?: () => void;
 	onArtifactOpen: (fileId: string, contentType?: string) => void;
 	onArtifactDownload: (fileId: string) => void;
 }) {
 	const { t } = useTranslation("chat");
-	return (
-		<AsidePanelSection
-			title={t("aside.artifacts")}
-			count={!loading && artifacts.length > 0 ? artifacts.length : undefined}
-			collapsible
-			scrollable
+	const failure = error && (
+		<div
+			role="status"
+			className="flex min-w-0 flex-wrap items-center justify-between gap-1 py-1 text-[length:var(--kit-text-caption)] text-[var(--kit-danger)]"
 		>
-			{loading ? (
-				<>
-					<AsideSkeletonRow width="w-3/5" />
-					<AsideSkeletonRow width="w-2/5" />
-				</>
-			) : artifacts.length > 0 ? (
-				artifacts.map((artifact) => {
-					const name = artifact.filename ?? artifact.file_id;
-					const fileType = fileIconType(name, artifact.content_type);
-					return (
-						<AsidePanelRow key={artifact.file_id} interactive className="gap-1">
-							<button
-								type="button"
-								title={name}
-								aria-label={t("aside.openFile", { name })}
-								onClick={() => onArtifactOpen(artifact.file_id, artifact.content_type)}
-								className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-[var(--kit-radius-control)] text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
-							>
-								<span
-									aria-hidden
-									className="grid size-6 shrink-0 place-items-center rounded-[var(--kit-radius-xs)] bg-[var(--kit-bg-subtle)]"
-								>
-									<FileTypeIcon type={fileType ?? "file"} size={16} />
-								</span>
-								<span className="min-w-0 flex-1 truncate">{name}</span>
-							</button>
-							<button
-								type="button"
-								aria-label={t("aside.downloadFile", { name })}
-								title={t("aside.download")}
-								onClick={() => onArtifactDownload(artifact.file_id)}
-								className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-[var(--kit-radius-control)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
-							>
-								<svg
-									aria-hidden="true"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									strokeWidth="1.5"
-									strokeLinecap="round"
-									strokeLinejoin="round"
-									className="size-3.5"
-								>
-									<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
-								</svg>
-							</button>
-						</AsidePanelRow>
-					);
-				})
-			) : (
-				<div className="rounded-[var(--kit-radius-sm)] border border-dashed border-[var(--kit-border)] px-3 py-3 text-[length:var(--kit-text-caption)] leading-relaxed text-[var(--kit-fg-muted)]">
-					{t("aside.artifactsEmpty")}
-				</div>
+			{t("aside.artifactsFailed")}
+			{retry && (
+				<button type="button" disabled={loading} onClick={retry} className={TEXT_ACTION}>
+					{t("aside.retry")}
+				</button>
 			)}
-		</AsidePanelSection>
+		</div>
 	);
-}
+	if (!artifacts.length) return failure || null;
+	return (
+		<>
+			{failure}
+			<AsidePanelSection title={t("aside.artifacts")} count={artifacts.length} collapsible sectionId="artifacts">
+				<ArtifactWindow artifacts={artifacts}>
+					{(artifact) => {
+						const name = artifact.filename ?? artifact.file_id;
+						const fileType = fileIconType(name, artifact.content_type);
+						const previewable = canPreviewSessionArtifact(name, artifact.content_type, true);
+						const FileLabel = previewable ? "button" : "span";
+						return (
+							<AsidePanelRow interactive className="gap-x-1">
+								<FileLabel
+									{...(previewable && {
+										type: "button" as const,
+										"aria-label": t("aside.openFile", { name }),
+										onClick: () => onArtifactOpen(artifact.file_id, artifact.content_type),
+									})}
+									className={`flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-[var(--kit-radius-control)] text-left ${previewable ? "cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]" : ""}`}
+								>
+									<span
+										aria-hidden
+										className="grid size-5 shrink-0 place-items-center rounded-[var(--kit-radius-xs)] bg-[var(--kit-bg-subtle)]"
+									>
+										<FileTypeIcon type={fileType ?? "file"} size={16} />
+									</span>
+									<ResourceName name={name} file />
+								</FileLabel>
+								<button
+									type="button"
+									aria-label={t("aside.downloadFile", { name })}
+									title={t("aside.download")}
+									onClick={() => onArtifactDownload(artifact.file_id)}
+									className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-[var(--kit-radius-control)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
+								>
+									<svg
+										aria-hidden="true"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										strokeWidth="1.5"
+										strokeLinecap="round"
+										strokeLinejoin="round"
+										className="size-3.5"
+									>
+										<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
+									</svg>
+								</button>
+							</AsidePanelRow>
+						);
+					}}
+				</ArtifactWindow>
+			</AsidePanelSection>
+		</>
+	);
+});
 
 /** 骨架条：扫光与底色沿用 kit 骨架 token（与 MessageListSkeleton 同源），不引入新视觉。 */
 const SKELETON_BLOCK =
@@ -151,7 +232,11 @@ function AsideSkeletonRow({ width }: { width: string }) {
 export function AsidePanelSkeleton() {
 	const { t } = useTranslation("chat");
 	return (
-		<div role="status" aria-label={t("aside.loading")} className="animate-(--kit-animate-overlay-in)">
+		<div
+			role="status"
+			aria-label={t("aside.loading")}
+			className="flex flex-col gap-2 animate-(--kit-animate-overlay-in)"
+		>
 			<AsidePanelSection title={<AsideSkeletonTitle />} divider={false} collapsible>
 				<AsideSkeletonRow width="w-1/2" />
 			</AsidePanelSection>
@@ -168,7 +253,7 @@ export function AsidePanelSkeleton() {
 	);
 }
 
-/** 资源面板主体：Agent 信息 + 子 Agent 分区 + MCP/工具/Skills 分区 + 会话产物。资源由 ChatView
+/** 资源面板主体：Agent 信息、产物、子 Agent 和静态资源。资源由 ChatView
  * 拉取后传入（输入框技能选择与这里共用一份数据），不再随面板开合懒加载。 */
 export function AsidePanelSections({
 	agent,
@@ -177,6 +262,8 @@ export function AsidePanelSections({
 	multiAgent,
 	artifacts,
 	artifactsLoading = false,
+	artifactsError = false,
+	onArtifactsRetry,
 	onArtifactOpen,
 	onArtifactDownload,
 }: {
@@ -187,21 +274,25 @@ export function AsidePanelSections({
 	artifacts: ArtifactDescriptor[];
 	/** 切会话拉产物期间只让「产物」分区走骨架，其余已完成分区不闪 */
 	artifactsLoading?: boolean;
+	artifactsError?: boolean;
+	onArtifactsRetry?: () => void;
 	onArtifactOpen: (fileId: string, contentType?: string) => void;
 	onArtifactDownload: (fileId: string) => void;
 }) {
 	return (
 		<>
 			{agent && <AsideAgentSection name={agent.display_name} description={agent.description} />}
-			<SubAgentPanel multiAgent={multiAgent} />
-			<AsideAgentResourceSections resources={resources} />
-			<AsideMemoryStoresSection stores={memories} />
 			<AsideArtifactsSection
 				artifacts={artifacts}
 				loading={artifactsLoading}
+				error={artifactsError}
+				retry={onArtifactsRetry}
 				onArtifactOpen={onArtifactOpen}
 				onArtifactDownload={onArtifactDownload}
 			/>
+			<SubAgentPanel multiAgent={multiAgent} />
+			<AsideAgentResourceSections resources={resources} />
+			<AsideMemoryStoresSection stores={memories} />
 		</>
 	);
 }
@@ -243,33 +334,37 @@ const PERMISSION_KEYS = { allow: "aside.permissions.allow", ask: "aside.permissi
 
 /** 三个配置分区共用一份资源投影；Skills 与 MCP 同属外部能力清单故合并展示（skills 在前），
  * 工具单列；收在这里避免 ChatView 复杂度继续膨胀。 */
-function AsideAgentResourceSections({ resources }: { resources: RemoteAgentResources | null }) {
+const AsideAgentResourceSections = memo(function AsideAgentResourceSections({
+	resources,
+}: {
+	resources: RemoteAgentResources | null;
+}) {
 	const { t } = useTranslation("chat");
 	const skillRows: AgentResourceRow[] = (resources?.skills ?? []).map((item) => ({ ...item, kind: "skill" }));
 	const mcpRows: AgentResourceRow[] = (resources?.mcp_servers ?? []).map((item) => ({ ...item, kind: "mcp" }));
 	const toolRows: AgentResourceRow[] = (resources?.tools ?? []).map((item) => ({ ...item, kind: "tool" }));
 	return (
 		<>
-			<AsideResourceSection title={t("aside.resources.skillsMcp")} items={[...skillRows, ...mcpRows]} />
-			<AsideResourceSection title={t("aside.resources.tools")} items={toolRows} />
+			<AsideResourceSection id="skills" title={t("aside.resources.skillsMcp")} items={[...skillRows, ...mcpRows]} />
+			<AsideResourceSection id="tools" title={t("aside.resources.tools")} items={toolRows} />
 		</>
 	);
-}
+});
 
 /** 资源面板「技能与 MCP / 工具」分区：类型图标 + 名称（+ 权限标记）的紧凑列表；空分区不渲染。 */
-function AsideResourceSection({ title, items }: { title: string; items: AgentResourceRow[] }) {
+function AsideResourceSection({ id, title, items }: { id: string; title: string; items: AgentResourceRow[] }) {
 	const { t } = useTranslation("chat");
 	if (items.length === 0) return null;
 	return (
-		<AsidePanelSection title={title} count={items.length} collapsible>
+		<AsidePanelSection sectionId={id} title={title} count={items.length} collapsible>
 			{items.map((item) => {
 				const Icon = RESOURCE_ICONS[item.kind];
 				return (
 					<AsidePanelRow key={`${item.kind}:${item.name}`}>
 						<Icon className="size-4 shrink-0 text-[var(--kit-fg-muted)]" />
-						<div className="min-w-0 flex-1 truncate">{item.name}</div>
+						<ResourceName name={item.name} />
 						{item.permission ? (
-							<span className="ml-auto shrink-0 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">
+							<span className="ml-auto max-w-1/2 shrink-0 text-right text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">
 								{t(PERMISSION_KEYS[item.permission])}
 							</span>
 						) : null}
@@ -282,14 +377,18 @@ function AsideResourceSection({ title, items }: { title: string; items: AgentRes
 
 /** 资源面板「记忆库」分区：目录配置的成员侧最小投影（库名称 + 单行描述，溢出 tooltip 展开），
  * 不透出库 ID、权限或条目；未配置或解析降级时整体隐藏。 */
-function AsideMemoryStoresSection({ stores }: { stores: AgentMemoryStore[] | null }) {
+const AsideMemoryStoresSection = memo(function AsideMemoryStoresSection({
+	stores,
+}: {
+	stores: AgentMemoryStore[] | null;
+}) {
 	const { t } = useTranslation("chat");
 	if (!stores?.length) return null;
 	return (
-		<AsidePanelSection title={t("aside.resources.memory")} count={stores.length} collapsible>
+		<AsidePanelSection sectionId="memory" title={t("aside.resources.memory")} count={stores.length} collapsible>
 			<div className="flex flex-col gap-3">
 				{stores.map((store) => (
-					<div key={store.name} className="min-w-0 px-3">
+					<div key={store.name} className="min-w-0 [overflow-wrap:anywhere]">
 						<div className="text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg)]">
 							{store.name}
 						</div>
@@ -307,4 +406,4 @@ function AsideMemoryStoresSection({ stores }: { stores: AgentMemoryStore[] | nul
 			</div>
 		</AsidePanelSection>
 	);
-}
+});

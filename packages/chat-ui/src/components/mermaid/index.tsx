@@ -144,7 +144,7 @@ export function Mermaid({
 				{header !== false && (
 					<div className="min-w-0 truncate text-[var(--kit-fg-muted)]">{header ?? strings.header}</div>
 				)}
-				<div className="flex items-center gap-1">
+				<div className="flex min-w-0 flex-wrap items-center gap-1">
 					{(["image", "code"] as const).map((type) => (
 						<button
 							key={type}

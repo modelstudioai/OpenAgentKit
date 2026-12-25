@@ -11,8 +11,7 @@ export function createKitChatProvider(
 		Partial<Pick<KitClient, "listThreads" | "listThreadEvents" | "supports">> & {
 			/** 只读取 remote_status：结构化放宽后，管理端调试会话这类窄客户端也能直接接入。 */
 			session?: (id: string, signal?: AbortSignal) => Promise<{ remote_status?: string | undefined }>;
-		} &
-		Pick<ChatProvider, "readRemoteStatus">,
+		} & Pick<ChatProvider, "readRemoteStatus">,
 ): ChatProvider {
 	const readRemoteStatus =
 		client.readRemoteStatus?.bind(client) ??

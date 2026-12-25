@@ -788,13 +788,10 @@ export function ThumbDownFilledIcon({ size = 16, color, style, ...rest }: IconPr
 			{...rest}
 		>
 			<path
-				d="M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z"
-				strokeWidth="1.1"
-				strokeLinecap="round"
-				strokeLinejoin="round"
-				stroke="currentColor"
+				transform="rotate(180 8 8)"
+				fill="currentColor"
+				d="M5 6.25 7.3 2.1C7.8 1.2 9.2 1.35 9.66 2.35C10.1 3.24 9.9 4.2 9.53 5.5H13A1.8 1.8 0 0 1 14.76 7.7L13.55 13A2 2 0 0 1 11.6 14.5H6.65A3 3 0 0 1 5 14Z M1.2 7.2Q1.2 6.2 2.2 6.2H3.9V14.5H2.2Q1.2 14.5 1.2 13.5Z"
 			/>
-			<path d="M8 8H8.01" strokeWidth="1.1" strokeLinecap="round" stroke="currentColor" />
 		</svg>
 	);
 }
@@ -812,13 +809,13 @@ export function ThumbDownIcon({ size = 16, color, style, ...rest }: IconProps) {
 			{...rest}
 		>
 			<path
-				d="M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z"
-				strokeWidth="1.1"
+				transform="rotate(180 8 8)"
+				stroke="currentColor"
+				strokeWidth="1.15"
 				strokeLinecap="round"
 				strokeLinejoin="round"
-				stroke="currentColor"
+				d="M4.5 7 7.4 2.4C7.86 1.6 8.8 1.81 9.1 2.5C9.47 3.4 9.05 4.85 8.7 6H13A1.35 1.35 0 0 1 14.3 7.67L13.05 13A1.5 1.5 0 0 1 11.6 14.1H6.5L4.5 13.45Z M4.5 7H2.45Q1.65 7 1.65 7.8V13Q1.65 13.8 2.45 13.8H4.5Z"
 			/>
-			<path d="M8 8H8.01" strokeWidth="1.1" strokeLinecap="round" stroke="currentColor" />
 		</svg>
 	);
 }
@@ -836,13 +833,9 @@ export function ThumbUpFilledIcon({ size = 16, color, style, ...rest }: IconProp
 			{...rest}
 		>
 			<path
-				d="M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z"
-				strokeWidth="1.1"
-				strokeLinecap="round"
-				strokeLinejoin="round"
-				stroke="currentColor"
+				fill="currentColor"
+				d="M5 6.25 7.3 2.1C7.8 1.2 9.2 1.35 9.66 2.35C10.1 3.24 9.9 4.2 9.53 5.5H13A1.8 1.8 0 0 1 14.76 7.7L13.55 13A2 2 0 0 1 11.6 14.5H6.65A3 3 0 0 1 5 14Z M1.2 7.2Q1.2 6.2 2.2 6.2H3.9V14.5H2.2Q1.2 14.5 1.2 13.5Z"
 			/>
-			<path d="M8 8H8.01" strokeWidth="1.1" strokeLinecap="round" stroke="currentColor" />
 		</svg>
 	);
 }
@@ -860,13 +853,12 @@ export function ThumbUpIcon({ size = 16, color, style, ...rest }: IconProps) {
 			{...rest}
 		>
 			<path
-				d="M8 2.75A5.25 5.25 0 1 0 8 13.25A5.25 5.25 0 0 0 8 2.75Z"
-				strokeWidth="1.1"
+				stroke="currentColor"
+				strokeWidth="1.15"
 				strokeLinecap="round"
 				strokeLinejoin="round"
-				stroke="currentColor"
+				d="M4.5 7 7.4 2.4C7.86 1.6 8.8 1.81 9.1 2.5C9.47 3.4 9.05 4.85 8.7 6H13A1.35 1.35 0 0 1 14.3 7.67L13.05 13A1.5 1.5 0 0 1 11.6 14.1H6.5L4.5 13.45Z M4.5 7H2.45Q1.65 7 1.65 7.8V13Q1.65 13.8 2.45 13.8H4.5Z"
 			/>
-			<path d="M8 8H8.01" strokeWidth="1.1" strokeLinecap="round" stroke="currentColor" />
 		</svg>
 	);
 }

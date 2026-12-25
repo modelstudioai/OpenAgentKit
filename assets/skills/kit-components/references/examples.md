@@ -637,6 +637,7 @@ import {
 	type ActionsFeedbackValue,
 	ActionsRegenerate,
 	ArtifactCard,
+	ArtifactPreviewProvider,
 	AttachmentFileCard,
 	type AttachmentItem,
 	Attachments,
@@ -689,11 +690,13 @@ export function ContentExamples({ messages, tool, attachment, onDownload, onCopy
 			</div>
 			<ReasoningBlock text="先比较已获得的证据，再给出回答。" status="done" />
 			<ToolCallCard part={tool} />
-			<ArtifactCard
-				filename="report.pdf"
-				contentType="application/pdf"
-				onDownload={() => onDownload("output-report")}
-			/>
+			<ArtifactPreviewProvider canPreview={(_, contentType) => contentType === "application/pdf"}>
+				<ArtifactCard
+					filename="report.pdf"
+					contentType="application/pdf"
+					onDownload={() => onDownload("output-report")}
+				/>
+			</ArtifactPreviewProvider>
 			<FileCard name="notes.txt" onDownload={() => onDownload("notes")} />
 			<Markdown>
 				{"## 结果\n\n下面是经过**净化**的 Markdown 表格。\n\n| 项目 | 状态 |\n| --- | --- |\n| 报告 | 已就绪 |"}
@@ -737,6 +740,7 @@ import {
 	senderStrings,
 	useKitLocale,
 	useKitStrings,
+	withIdentifierBreaks,
 } from "@openagentpack/kit-chat-ui";
 
 // 自定义文案：读取当前语言与词典，再叠加调用方的局部覆盖。
@@ -745,6 +749,15 @@ export function SendLabel() {
 	const strings = useKitStrings(senderStrings);
 	const merged = resolveStrings(senderStrings, locale, { send: `${strings.send} →` });
 	return <span title={formatKitStrings("{{count}} 个草稿", { count: 2 })}>{merged.send}</span>;
+}
+
+// 工具名较长时允许在下划线后换行，悬停提示仍然使用完整原文。
+export function ToolName({ name }: { name: string }) {
+	return (
+		<span className="min-w-0 [overflow-wrap:anywhere]" title={name}>
+			{withIdentifierBreaks(name)}
+		</span>
+	);
 }
 ```
 

@@ -1,11 +1,29 @@
 import { previewableArtifactType, resolveArtifactType } from "@openagentkit/sdk/files";
-import { computed, defineComponent, h } from "vue";
+import { computed, defineComponent, h, type InjectionKey, inject, type PropType, provide } from "vue";
 import { FileTypeIcon, type FileTypeIconName } from "../file-icons/index.ts";
 import { PreviewIcon } from "../icons/index.ts";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import artifactCardStrings, { type ArtifactCardStrings } from "./strings.ts";
 
 export { type ArtifactCardStrings, artifactCardStrings };
+
+type ArtifactPreviewCheck = (filename: string, contentType?: string) => boolean;
+const artifactPreviewKey: InjectionKey<ArtifactPreviewCheck> = Symbol("artifact-preview");
+const defaultPreview: ArtifactPreviewCheck = () => true;
+
+/** 由宿主决定哪些产物可预览。未配置时由 onOpen 决定入口是否显示。 */
+export const ArtifactPreviewProvider = defineComponent({
+	name: "ArtifactPreviewProvider",
+	props: { canPreview: { type: Function as PropType<ArtifactPreviewCheck>, required: true } },
+	setup(props, { slots }) {
+		provide(artifactPreviewKey, (filename, contentType) => props.canPreview(filename, contentType));
+		return () => slots.default?.();
+	},
+});
+
+export function useArtifactPreview() {
+	return inject(artifactPreviewKey, defaultPreview);
+}
 
 // 扩展名 → 彩色图标别名表：与 React 版 file-card 的 EXT_FILE_ICONS 逐字对齐。
 const EXT_FILE_ICONS: Record<string, FileTypeIconName> = {
@@ -59,7 +77,7 @@ const EXT_FILE_ICONS: Record<string, FileTypeIconName> = {
 };
 
 /** 彩色文件类型判定：MIME 优先，其次扩展名（含常见别名）；无匹配回落 file 兜底图标。 */
-function fileIconType(name: string, type = ""): FileTypeIconName | undefined {
+export function fileIconType(name: string, type = ""): FileTypeIconName | undefined {
 	if (type.startsWith("image/")) return "img";
 	if (type.startsWith("audio/")) return "audio";
 	if (type.startsWith("video/")) return "video";
@@ -91,9 +109,7 @@ function typeLabel(type: string | undefined, strings: ArtifactCardStrings): stri
 export function canPreviewArtifact(filename: string, contentType?: string): boolean {
 	const resolvedType = resolveArtifactType(contentType, filename, "");
 	return (
-		resolvedType === "text/html" ||
-		resolvedType === "application/xhtml+xml" ||
-		previewableArtifactType(resolvedType)
+		resolvedType === "text/html" || resolvedType === "application/xhtml+xml" || previewableArtifactType(resolvedType)
 	);
 }
 
@@ -109,10 +125,16 @@ export const ArtifactCard = defineComponent({
 		strings: { type: Object as () => Partial<ArtifactCardStrings>, default: undefined },
 	},
 	setup(props) {
+		const canPreview = useArtifactPreview();
 		const strings = computed(() => resolveStrings(artifactCardStrings, useKitLocale(), props.strings));
 		const typeText = computed(() => typeLabel(props.contentType, strings.value));
 		const fileType = computed(() => fileIconType(props.filename, props.contentType));
-		const openable = computed(() => Boolean(props.onOpen) && canPreviewArtifact(props.filename, props.contentType));
+		const openable = computed(
+			() =>
+				Boolean(props.onOpen) &&
+				canPreview(props.filename, props.contentType) &&
+				canPreviewArtifact(props.filename, props.contentType),
+		);
 		const iconActionClass =
 			"grid size-7 shrink-0 cursor-pointer place-items-center rounded-[var(--kit-radius-xs)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none enabled:hover:bg-[var(--kit-nav-active)] enabled:hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
 		return () =>

@@ -104,6 +104,8 @@ describe("文件卡片", () => {
 		);
 		expect(both).toContain('aria-label="打开 报告.pdf"');
 		expect(both).toContain('aria-label="下载 报告.pdf"');
+		// 产物卡：文件名为按钮 + 独立预览图标 + 独立下载图标，三枚按钮平级不嵌套。
+		expect(both.match(/<button/g)).toHaveLength(3);
 		expect(both).not.toMatch(/<button[^>]*>(?:(?!<\/button>).)*<button/s);
 		const downloadOnly = renderToStaticMarkup(<Message message={message} onArtifactDownload={() => undefined} />);
 		expect(downloadOnly).toContain('aria-label="下载 报告.pdf"');

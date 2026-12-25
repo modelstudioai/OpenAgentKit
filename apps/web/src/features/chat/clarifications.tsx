@@ -9,7 +9,7 @@ export function Clarifications({ client, sessionId }: { client: KitClient; sessi
 	useEffect(() => watchClarifications(client, sessionId, setPending), [client, sessionId]);
 	if (!pending.length) return null;
 	return (
-		<div className="grid max-h-[55dvh] w-full min-w-0 gap-2 overflow-y-auto overscroll-contain">
+		<div className="peer/clarification grid max-h-[calc(var(--kit-viewport-height,100dvh)*0.55)] w-full min-w-0 auto-rows-max gap-2 overflow-y-auto overscroll-contain">
 			{pending.map((call) => (
 				<ClarificationCard
 					key={call.request_event_id}

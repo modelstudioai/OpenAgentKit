@@ -1,8 +1,8 @@
 # ReasoningBlock 思考过程
 
-以 ProcessStep 展示思考摘要与完整文本，默认收起并允许手动展开。
+显示状态标题和可展开的 Markdown 正文。流式思考或已有正文时默认展开，所属执行组可以独立收起。默认开合条件相同时，保留用户的手动选择。
 
-- `text` 是累计文本，首个非空行作为摘要。
+- `text` 是累计文本，展开后渲染为 Markdown。
 - `status` 支持 streaming / done / failed / interrupted，`contentMaxHeight` 控制正文高度。
 - 思考中图标为 bfal 稿同款 APNG 动图（`thinking-active-src.ts` 内联 data URI 随包分发），加载失败或 `prefers-reduced-motion` 时回落静态旋转环。
 - 展开内容超出限高时上下各留 48px 渐隐（mask，取卡片自底色，暗色主题自适应）：只在对应方向还有未展示内容时出现，滚到顶不显示顶部、滚到底不显示底部；不溢出时不出现。

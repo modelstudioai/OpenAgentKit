@@ -29,8 +29,8 @@ const senderStrings: KitStringTable<SenderStrings> = {
 		clear: "Clear",
 		inputLabel: "Message",
 		collapseLabel: "Collapse",
-		placeholderEnter: "Send a message. Enter sends, Shift+Enter adds a new line",
-		placeholderShiftEnter: "Send a message. Shift+Enter sends, Enter adds a new line",
+		placeholderEnter: "Enter to send, Shift+Enter for a new line",
+		placeholderShiftEnter: "Shift+Enter to send, Enter for a new line",
 		placeholderPlain: "Send a message",
 	},
 };

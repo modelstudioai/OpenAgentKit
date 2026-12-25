@@ -70,15 +70,6 @@ function arrowStyle(side: TooltipSide, offset: number): CSSProperties {
 	}
 }
 
-/** 气泡内层内边距（设计稿 53-6699「12px 16px 12px 20px」按方位旋转）：箭头所在边 20px 给
- * 凸入气泡的菱形让位，同轴对侧 16px，垂直轴上下 12px。 */
-const CONTENT_PADDING_CLASSES: Record<TooltipSide, string> = {
-	top: "px-4 pt-3 pb-5",
-	bottom: "px-4 pt-5 pb-3",
-	left: "py-3 pl-4 pr-5",
-	right: "py-3 pl-5 pr-4",
-};
-
 /** 气泡配色：dark 深色气泡固定不随主题翻转；light 用于融入浅色面板的浮层（如会话锚点摘要），
  * 走 surface/border/fg 语义 token，跟随主题。 */
 const TONE_CLASSES: Record<TooltipTone, { bubble: string; arrow: string; content: string }> = {
@@ -157,10 +148,8 @@ export type TooltipPlacement = TooltipPose & { side: TooltipSide };
 
 const OPPOSITE_SIDE: Record<TooltipSide, TooltipSide> = { top: "bottom", bottom: "top", left: "right", right: "left" };
 
-/** 带翻转的摆位解算：触发器贴近视口边缘时，夹回安全区会把气泡压回触发器上（预览面板头部
- * 按钮、贴底 dock 的 top 方位气泡）——气泡矩形与触发器相交即改用对侧方位重新落位；对侧
- * 同样放不下（视口比气泡还矮）时维持请求方位。transform 始终相对请求方位的锚点表达，
- * 组件的 coords 原点不随翻转改变。 */
+/** 贴边时为箭头预留完整间隙。对侧也放不下时保留请求方位，交给视口边界裁定。
+ * transform 始终相对请求方位的锚点表达。 */
 export function resolvePlacement(
 	side: TooltipSide,
 	trigger: TooltipAnchorRect,
@@ -170,29 +159,20 @@ export function resolvePlacement(
 	viewportHeight: number,
 ): TooltipPlacement {
 	const origin = anchorPoint(side, trigger);
-	const overlapsTrigger = (box: { left: number; top: number }) =>
-		box.left < trigger.right &&
-		box.left + width > trigger.left &&
-		box.top < trigger.bottom &&
-		box.top + height > trigger.top;
-	const primary = placeBubble(side, origin, width, height, viewportWidth, viewportHeight);
-	let chosen: { side: TooltipSide; left: number; top: number; arrowOffset: number } = { side, ...primary };
-	if (overlapsTrigger(primary)) {
-		const opposite = OPPOSITE_SIDE[side];
-		const alternative = placeBubble(
-			opposite,
-			anchorPoint(opposite, trigger),
-			width,
-			height,
-			viewportWidth,
-			viewportHeight,
-		);
-		if (!overlapsTrigger(alternative)) chosen = { side: opposite, ...alternative };
-	}
+	const space = {
+		top: trigger.top - height,
+		bottom: viewportHeight - trigger.bottom - height,
+		left: trigger.left - width,
+		right: viewportWidth - trigger.right - width,
+	};
+	const required = VIEWPORT_MARGIN_PX + GAP_PX;
+	const opposite = OPPOSITE_SIDE[side];
+	const chosen = space[side] < required && space[opposite] >= required ? opposite : side;
+	const bubble = placeBubble(chosen, anchorPoint(chosen, trigger), width, height, viewportWidth, viewportHeight);
 	return {
-		side: chosen.side,
-		transform: `translate(${chosen.left - origin.left}px, ${chosen.top - origin.top}px)`,
-		arrowOffset: chosen.arrowOffset,
+		side: chosen,
+		transform: `translate(${bubble.left - origin.left}px, ${bubble.top - origin.top}px)`,
+		arrowOffset: bubble.arrowOffset,
 	};
 }
 
@@ -236,7 +216,7 @@ export function Tooltip({
 	const portalContainer = useKitPortalContainer();
 	const [coords, setCoords] = useState<{ left: number; top: number } | null>(null);
 	// 初始 transform/箭头是未修正的方位值；气泡挂载后按实测尺寸改写（layout effect 在绘制前完成，不闪动）。
-	// side 是解算后的有效方位：碰撞翻转后箭头与内边距随对侧方位渲染。
+	// side 是解算后的有效方位：箭头随方位翻转。正文内距始终对称，绝对定位的箭头不占行高。
 	const [placement, setPlacement] = useState<TooltipPlacement>({
 		side,
 		transform: SIDE_TRANSFORMS.top,
@@ -322,7 +302,7 @@ export function Tooltip({
 								style={arrowStyle(placement.side, placement.arrowOffset)}
 							/>
 							<span
-								className={`block max-h-80 overflow-y-auto rounded-[inherit] ${CONTENT_PADDING_CLASSES[placement.side]} text-start text-[length:var(--kit-text-label)] leading-[var(--kit-leading-label)] whitespace-pre-wrap break-words ${TONE_CLASSES[tone].content}`}
+								className={`block max-h-80 overflow-y-auto rounded-[inherit] px-3 py-2 text-start text-[length:var(--kit-text-label)] leading-[var(--kit-leading-label)] whitespace-pre-wrap break-words ${TONE_CLASSES[tone].content}`}
 							>
 								{content}
 							</span>

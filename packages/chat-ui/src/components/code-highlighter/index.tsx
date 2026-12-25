@@ -46,6 +46,18 @@ function renderTokens(nodes: HighlightNode[]): ReactNode {
 	});
 }
 
+/** 代码卡与工具结果共享语法高亮，外层各自管理排版与滚动。 */
+export function HighlightTokens({ text, language }: { text: string; language: string }) {
+	return useMemo(() => {
+		if (text.length > maxHighlightLength || !highlighter.registered(language)) return text;
+		try {
+			return renderTokens(highlighter.highlight(language, text).children);
+		} catch {
+			return text;
+		}
+	}, [text, language]);
+}
+
 /** 只渲染语法树与原文；未知语言保留为纯文本，不执行代码或插入 HTML。 */
 export function CodeHighlighter({
 	children,
@@ -58,14 +70,6 @@ export function CodeHighlighter({
 }: CodeHighlighterProps) {
 	const strings = resolveStrings(codeHighlighterStrings, useKitLocale(), stringsOverride);
 	const language = lang?.trim().toLowerCase() || "text";
-	const highlighted = useMemo(() => {
-		if (children.length > maxHighlightLength || !highlighter.registered(language)) return children;
-		try {
-			return renderTokens(highlighter.highlight(language, children).children);
-		} catch {
-			return children;
-		}
-	}, [children, language]);
 	const title = typeof header === "function" ? header() : header;
 	const label = title ?? language;
 	const lineCount = children.split("\n").length;
@@ -154,7 +158,7 @@ export function CodeHighlighter({
 					}`}
 					data-language={language}
 				>
-					{highlighted}
+					<HighlightTokens language={language} text={children} />
 				</code>
 			</pre>
 		</section>

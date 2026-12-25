@@ -38,7 +38,7 @@ copy-in 只复制组件源码，本组件没有额外 npm 依赖。交给 coding
 
 ### 方位与显隐
 
-`side` 决定气泡相对触发器的方位；气泡贴边时按实测尺寸夹回视口安全区，保持所选方位不翻转。
+`side` 指定首选方位。气泡碰到视口边缘时会向内移动。若首选方位放不下气泡和箭头所需的间隙，且对侧空间足够，气泡会翻到对侧。
 
 <Showcase name="tooltip" />
 
@@ -71,12 +71,13 @@ MCP 菜单同款：触发行贴近视口底缘时，气泡整体上移贴底不�
 | --- | --- | --- | --- |
 | `content` | 气泡内容，支持任意 ReactNode（标题 + 摘要、多行文本）；空值不显示气泡 | `ReactNode` | — |
 | `side` | 气泡相对触发器的方位；贴边触发器（如锚点栏）用 `left` / `right` | `"top" \| "bottom" \| "left" \| "right"` | `"top"` |
+| `tone` | 使用深色或跟随主题的浅色提示层 | `"dark" \| "light"` | `"dark"` |
 | `overflowOnly` | 仅当触发内容真的被截断（`scrollWidth` / `scrollHeight` 超出 client 区）才显示 | `boolean` | `false` |
 | `className` | 添加到触发器元素；`truncate` 等截断类放在这里 | `string` | — |
 | `anchorRef` | 定位锚点元素（RefObject）：提供时按它解算摆位与箭头，悬停与溢出检测仍在触发器上 | `RefObject<HTMLElement \| null>` | — |
 | `children` | 触发器内容 | `ReactNode` | 必填 |
 
-悬停与键盘聚焦都会显示（聚焦经事件冒泡，触发器包在按钮里也能触发）；离开触发器后有
+悬停与键盘聚焦都会显示（键盘焦点需落在触发器内的可聚焦元素上）；离开触发器后有
 短暂宽限期，指针移入气泡不收起，便于阅读与选中内容。气泡带指向触发器的箭头，随 `side`
 贴附在对应边缘；摆位在气泡挂载后按实测尺寸解算并夹回视口安全区，贴边触发器不会把气泡
 裁出屏幕——碰撞时气泡整体平移，箭头中心保持对准触发器中线（只夹进气泡两端直边范围），
@@ -89,7 +90,7 @@ MessageAnchorRail 的回合气泡（`side="left"`）、Sender 技能菜单项描
 
 ## 主题变量（Design Token）
 
-引入 `@openagentpack/kit-chat-ui/theme.css` 后使用以下冻结 token。气泡为深色样式
+引入 `@openagentpack/kit-chat-ui/theme.css` 后使用以下冻结 token。默认气泡为深色样式
 （设计稿 53-6699），不随主题与外观翻转，亮暗主题取值相同。
 
 | Token | 用途 | 值 |
@@ -99,6 +100,6 @@ MessageAnchorRail 的回合气泡（`side="left"`）、Sender 技能菜单项描
 | `--kit-tooltip-shadow` | 气泡阴影 | `0 8px 24px rgb(0 0 0 / 25%)` |
 
 圆角走 `--kit-radius-sm`，文字档位为 `--kit-text-label` / `--kit-leading-label`（13px/22px）；
-箭头所在边的内边距为 20px（给菱形让位），气泡与触发器间隙 12px。入场动效消费
+上下内边距各 8px，左右各 12px。箭头绝对定位，切换方向时正文保持居中。气泡与触发器间隙 12px。入场动效消费
 `--kit-animate-overlay-in`，`prefers-reduced-motion` 下自动关闭。更多主题配置见
 [组件总览](/docs/components#主题)。

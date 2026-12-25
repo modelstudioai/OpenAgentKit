@@ -3,6 +3,23 @@ import i18n from "i18next";
 
 const HAN = /\p{Script=Han}/u;
 
+const sessionLoadErrors = [
+	"errors.sessionHistory",
+	"errors.sessionRecent",
+	"errors.sessionSearch",
+	"errors.sessionMore",
+] as const;
+
+/** SDK 目录与搜索只提供字符串。仅翻译固定提示，保留更具体的错误详情。 */
+export function resolveSessionLoadError(
+	message: string | null,
+	translate: (key: (typeof sessionLoadErrors)[number]) => string,
+) {
+	if (!message) return message;
+	const key = sessionLoadErrors.find((key) => message === i18n.t(key, { ns: "layout", lng: "zh-CN" }));
+	return key ? translate(key) : message;
+}
+
 function serverErrorText(code: ErrorCode): string {
 	switch (code) {
 		case "invalid_request":

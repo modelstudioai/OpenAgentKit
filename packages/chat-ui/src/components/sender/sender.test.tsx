@@ -1,8 +1,9 @@
 /** @vitest-environment jsdom */
 import { act } from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { atomicBackspace, renderValueInto, Sender, SenderScaleContext, serializeEditable } from "./index.tsx";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -216,6 +217,92 @@ describe("Sender 缩放态（workspace 失焦紧凑，模型体验稿 scaleOnBlu
 		expect(plain).not.toContain("kit-sender-compact-height");
 	});
 
+	it("等待澄清时保留多行草稿，回车不发送且仍可停止", async () => {
+		const host = document.createElement("div");
+		const root = createRoot(host);
+		const stop = vi.fn();
+		const send = vi.fn();
+		const draft = "第一行\n第二行";
+		try {
+			await act(() =>
+				root.render(
+					<Sender variant="workspace" defaultValue={draft} loading submitDisabled onCancel={stop} onSubmit={send} />,
+				),
+			);
+			const editor = host.querySelector<HTMLElement>('[role="textbox"]')!;
+			const button = host.querySelector("button")!;
+			expect(button.textContent).toContain("停止");
+			await act(() => {
+				editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+				button.click();
+			});
+			expect(send).not.toHaveBeenCalled();
+			expect(stop).toHaveBeenCalledOnce();
+			expect(serializeEditable(editor)).toBe(draft);
+		} finally {
+			await act(() => root.unmount());
+		}
+	});
+
+	it("焦点进入工具栏 Portal 时保持展开，点击弹层输入框不抢焦，切出后仍能回缩", async () => {
+		const host = document.createElement("div");
+		const portal = document.createElement("div");
+		const outside = document.createElement("button");
+		document.body.append(host, portal, outside);
+		const root = createRoot(host);
+		try {
+			const prefix = (
+				<>
+					<button type="button">添加</button>
+					{createPortal(<input aria-label="连接码" />, portal)}
+				</>
+			);
+			await act(() => root.render(<Sender variant="workspace" scaleOnBlur prefix={prefix} />));
+			await act(() => host.querySelector("button")?.focus());
+			expect(portal.children).toHaveLength(0);
+			await act(() => host.querySelector<HTMLElement>('[role="textbox"]')?.focus());
+			const field = portal.querySelector("input")!;
+			await act(async () => {
+				field.focus();
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			});
+			expect(field.isConnected).toBe(true);
+			await act(() => field.click());
+			expect(document.activeElement).toBe(field);
+			await act(async () => {
+				outside.focus();
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			});
+			expect(host.querySelector("form")?.className).toContain("kit-sender-compact-height");
+			expect(portal.children).toHaveLength(0);
+		} finally {
+			await act(() => root.unmount());
+			host.remove();
+			portal.remove();
+			outside.remove();
+		}
+	});
+
+	it("工具栏 Portal 的表单提交不会连带发送聊天草稿", async () => {
+		const host = document.createElement("div");
+		const portal = document.createElement("div");
+		document.body.append(host, portal);
+		const root = createRoot(host);
+		const send = vi.fn();
+		try {
+			const prefix = createPortal(<form onSubmit={(event) => event.preventDefault()} />, portal);
+			await act(() => root.render(<Sender defaultValue="草稿" prefix={prefix} onSubmit={send} />));
+			await act(() => portal.querySelector("form")?.requestSubmit());
+			expect(send).not.toHaveBeenCalled();
+			await act(() => host.querySelector("form")?.requestSubmit());
+			expect(send).toHaveBeenCalledOnce();
+		} finally {
+			await act(() => root.unmount());
+			host.remove();
+			portal.remove();
+		}
+	});
+
 	it("聚焦立即展开，失焦经宏任务延迟回缩（焦点落回表单内部不回缩）", async () => {
 		const host = document.createElement("div");
 		document.body.appendChild(host);
@@ -234,7 +321,8 @@ describe("Sender 缩放态（workspace 失焦紧凑，模型体验稿 scaleOnBlu
 				editor?.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
 			});
 			expect(form?.className).not.toContain("kit-sender-compact-height");
-			await act(async () => {
+			// 同步检查当前任务，避免异步 act 自身让出事件循环后计时器已经执行。
+			act(() => {
 				editor?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
 			});
 			// 宏任务延迟窗口内仍展开（防闪烁）
@@ -253,7 +341,7 @@ describe("Sender 缩放态（workspace 失焦紧凑，模型体验稿 scaleOnBlu
 			});
 			expect(form?.className).toContain("kit-sender-compact-height");
 		} finally {
-			Object.defineProperty(document, "activeElement", { value: null, configurable: true });
+			Reflect.deleteProperty(document, "activeElement");
 			await act(async () => {
 				root.unmount();
 			});

@@ -134,16 +134,18 @@ export const Markdown = defineComponent({
 	name: "Markdown",
 	setup(_props, { slots }) {
 		const strings = useKitStrings(markdownStrings);
+		// 插槽在渲染时读取。每个实例只保留当前原文的安全语法树，不跨消息或会话共享。
+		let parsed: { source: string; tree: Root } | undefined;
 		return () => {
 			const source = slotText(slots.default?.());
-			const tree = parseMarkdown(source);
+			if (parsed?.source !== source) parsed = { source, tree: parseMarkdown(source) };
 			return h(
 				"div",
 				{
 					class:
 						"min-w-0 text-[length:var(--kit-text-body)] leading-[var(--kit-leading-body)] [overflow-wrap:anywhere] [&>:first-child]:mt-0 [&>:last-child]:mb-0",
 				},
-				renderChildren(tree.children, source, strings.value.table),
+				renderChildren(parsed.tree.children, source, strings.value.table),
 			);
 		};
 	},

@@ -15,7 +15,7 @@ export {
 export { type ActionsStrings, actionsStrings } from "./components/actions/strings.ts";
 export { type ActivityHeatmapStrings, activityHeatmapStrings } from "./components/activity-heatmap/strings.ts";
 export { type AgentHeaderStrings, agentHeaderStrings } from "./components/agent-header/strings.ts";
-export { ArtifactCard } from "./components/artifact-card/index.tsx";
+export { ArtifactCard, ArtifactPreviewProvider } from "./components/artifact-card/index.tsx";
 export {
 	AsidePanel,
 	AsidePanelDivider,
@@ -119,6 +119,7 @@ export {
 	resolveStrings,
 	useKitLocale,
 	useKitStrings,
+	withIdentifierBreaks,
 } from "./components/kit-i18n/index.ts";
 export {
 	KitPortalProvider,
