@@ -11,6 +11,8 @@
 	--kit-border: #e3e6ef;
 	--kit-accent: #4f46e5;
 	--kit-accent-fg: #ffffff;
+	--kit-switch-track: color-mix(in srgb, var(--kit-fg) 30%, transparent);
+	--kit-switch-knob: var(--kit-accent-fg);
 	--kit-user-bubble: #eef0ff;
 	/* 选项类菜单（模型选择等）选中行底色：浅色主题沿用设计稿浅蓝，深色/黑白灰随主题切换。 */
 	--kit-option-active-bg: #f0f7ff;
@@ -356,6 +358,14 @@
 	--kit-composer-backdrop-filter: blur(30px);
 }
 
+/* 宽屏为分组缩进和会话标题留出空间，窄桌面保留原宽，移动端仍由抽屉控制。 */
+@media (min-width: 64rem) {
+	[data-kit-appearance="workspace"],
+	[data-kit-appearance="bailian"] {
+		--kit-sidebar-width: 248px;
+	}
+}
+
 /* 动效 token：组件状态变化必须有过渡（AGENTS.md UI 规范），时长/缓动/keyframes 冻结在此，
    并在 prefers-reduced-motion 下整体降级为无动画。 */
 :root {
@@ -547,7 +557,7 @@
 	}
 }
 
-/* 本机与云端审批共用同一行等宽操作。窄屏下允许长译文换行，同行按钮随最高项等高。 */
+/* 本机、云端审批及澄清卡共用同一行等宽操作。窄屏下允许长译文换行，同行按钮随最高项等高。 */
 .kit-approval-actions {
 	display: grid;
 	grid-auto-flow: column;
@@ -558,8 +568,17 @@
 	margin-inline-start: auto;
 }
 
+/* 成对决策使用与本机「允许一次」相同的四字宽度，空间不足时随容器收窄。 */
+.kit-approval-actions:has(> button:nth-child(2):last-child) {
+	font-size: var(--kit-text-label);
+	min-inline-size: min(100%, calc(2 * (4em + 2 * var(--kit-space-3) + 2px) + var(--kit-space-2)));
+}
+
 .kit-approval-actions > button {
 	min-width: 0;
+	min-height: calc(2 * var(--kit-space-4));
+	cursor: pointer;
+	transition: background-color var(--kit-duration-fast) var(--kit-ease-out);
 	padding: var(--kit-space-1) var(--kit-space-3);
 	border: 1px solid var(--kit-border);
 	border-radius: var(--kit-radius-sm);
@@ -571,10 +590,59 @@
 	overflow-wrap: anywhere;
 }
 
+.kit-approval-actions > button:focus-visible {
+	box-shadow: inset 0 0 0 2px var(--kit-focus);
+}
+
+@media (hover: hover) {
+	.kit-approval-actions > button:not(.kit-approval-primary):enabled:hover {
+		background-color: var(--kit-bg-subtle);
+	}
+}
+
+@media (any-pointer: coarse) {
+	.kit-approval-actions > button {
+		min-height: calc(var(--kit-space-6) + var(--kit-space-4));
+	}
+}
+
+/* 在手机和窄桌面的三栏布局中给英文操作留出宽度，保留等宽列和触摸高度。 */
+@media (width < 64rem) {
+	.kit-approval-actions:lang(en) > button {
+		padding-inline: var(--kit-space-1);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.kit-approval-actions > button {
+		transition: none;
+	}
+}
+
 .kit-approval-actions > button.kit-approval-primary {
 	border-color: transparent;
 	background-color: var(--kit-accent);
 	color: var(--kit-accent-fg);
+}
+
+@media (hover: hover) {
+	.kit-approval-actions > button.kit-approval-primary:enabled:hover {
+		background-color: color-mix(in srgb, var(--kit-accent) 88%, var(--kit-accent-fg));
+	}
+}
+
+.kit-approval-actions > button.kit-approval-primary:focus-visible {
+	box-shadow:
+		inset 0 0 0 1px var(--kit-accent),
+		inset 0 0 0 3px var(--kit-accent-fg);
+}
+
+.kit-approval-actions > button:enabled:active {
+	background-color: var(--kit-nav-active);
+}
+
+.kit-approval-actions > button.kit-approval-primary:enabled:active {
+	background-color: color-mix(in srgb, var(--kit-accent) 80%, var(--kit-accent-fg));
 }
 
 .kit-approval-actions > button:disabled {

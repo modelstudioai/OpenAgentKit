@@ -16,11 +16,24 @@ const request: ChatToolApproval = {
 const callbacks = { onDecision: async () => undefined, onRefresh: async () => undefined, onStop: () => undefined };
 
 describe("工具审批展示", () => {
+	it("同名 MCP 工具展示服务来源和所属线程", () => {
+		const html = renderToStaticMarkup(
+			<ToolApprovalCard
+				approval={{ ...request, tool_type: "mcp", server_label: "docs", session_thread_id: "sthr_2" }}
+				{...callbacks}
+			/>,
+		);
+		expect(html).toContain("docs · sthr_2");
+	});
 	// 保护不能审批的状态：未知合同、提交中、已提交不能提供决定入口或恢复操作。
 	it.each(["submitting", "submitted"] as const)("%s 只显示状态，不提供任何操作", (status) => {
-		const html = renderToStaticMarkup(<ToolApprovalCard approval={{ ...request, status }} {...callbacks} />);
+		const html = renderToStaticMarkup(
+			<ToolApprovalCard approval={{ ...request, status, actionable: false }} {...callbacks} />,
+		);
 		expect(html).not.toMatch(/>允许<|>拒绝</);
 		expect(html).not.toContain("刷新审批状态");
+		expect(html).not.toContain("停止执行");
+		expect(html).not.toContain("审批请求信息不完整");
 	});
 	// 结果不明与过期必须保留刷新恢复；连接恢复不自动重发，刷新是唯一入口。
 	it.each(["uncertain", "stale"] as const)("%s 保留刷新恢复，不提供批准", (status) => {
@@ -47,6 +60,7 @@ describe("工具审批展示", () => {
 		);
 		expect(readonly).not.toMatch(/>允许<|>拒绝</);
 		expect(readonly).toContain("停止执行");
+		expect(readonly).toContain("刷新审批状态");
 	});
 });
 

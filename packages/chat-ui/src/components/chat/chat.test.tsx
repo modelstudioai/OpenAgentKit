@@ -94,8 +94,8 @@ it("turnRunning 且无流式助手消息时显示生成中指示，流式中只�
 	expect(streaming.match(/生成中…/g)).toHaveLength(1);
 });
 
-// 审批卡内嵌消息流末尾；输入区只留等待提示，避免与列表首帧等待指示叠加。
-it("有待审批时卡片进消息流，输入区只留等待提示且不叠加生成中指示", () => {
+// 审批卡内嵌消息流末尾；卡片自身展示进度，输入区不推断待办状态。
+it("审批卡进消息流，输入区不重复显示等待或生成中指示", () => {
 	const user: ChatMessage = {
 		id: "u",
 		role: "user",
@@ -104,6 +104,6 @@ it("有待审批时卡片进消息流，输入区只留等待提示且不叠加�
 	};
 	const html = renderToStaticMarkup(<Chat messages={[user]} turnRunning approvals={<div>工具审批 write_file</div>} />);
 	expect(html).toContain("工具审批 write_file");
-	expect(html).toContain("等待审批");
+	expect(html).not.toContain("等待审批");
 	expect(html).not.toContain("生成中…");
 });

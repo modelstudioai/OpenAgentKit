@@ -263,7 +263,7 @@ export const SubAgentCard = defineComponent({
 						"summary",
 						{
 							class:
-								"flex min-w-0 cursor-pointer list-none items-center gap-5 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-[var(--kit-fg-muted)] transition-colors select-none hover:bg-[var(--kit-bg-subtle)] [&::-webkit-details-marker]:hidden",
+								"grid min-w-0 cursor-pointer list-none grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-[var(--kit-fg-muted)] transition-colors select-none [overflow-wrap:anywhere] hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] sm:flex [&::-webkit-details-marker]:hidden",
 						},
 						[
 							h(
@@ -296,8 +296,20 @@ export const SubAgentCard = defineComponent({
 							),
 							h(
 								"span",
-								{ class: "min-w-0 truncate text-[var(--kit-fg)]" },
-								`${current.name}${current.task ? format(strings.value.taskSuffix, { task: current.task }) : ""}`,
+								{
+									title: current.name,
+									class: "col-start-2 col-end-5 row-start-2 min-w-0 truncate text-[var(--kit-fg)]",
+								},
+								[
+									current.name,
+									current.task
+										? h(
+												"span",
+												{ class: "text-[var(--kit-fg-muted)]" },
+												format(strings.value.taskSuffix, { task: current.task }),
+											)
+										: null,
+								],
 							),
 							h(HeadStatus, { status: current.status, elapsed, duration, strings: strings.value }),
 							h(
@@ -308,7 +320,8 @@ export const SubAgentCard = defineComponent({
 									stroke: "currentColor",
 									"stroke-width": "1.5",
 									"aria-hidden": "true",
-									class: "size-4 shrink-0 text-[var(--kit-fg-muted)] transition-transform group-open/sub:rotate-180",
+									class:
+										"size-4 shrink-0 text-[var(--kit-fg-muted)] transition-transform duration-[var(--kit-duration-fast)] group-open/sub:rotate-180 motion-reduce:transition-none",
 								},
 								[h("path", { "stroke-linecap": "round", "stroke-linejoin": "round", d: "m6 9 6 6 6-6" })],
 							),
@@ -318,7 +331,8 @@ export const SubAgentCard = defineComponent({
 						"div",
 						{
 							// 步骤与状态行间 8px，与执行组时间线同节奏（思考卡与工具行裸叠会贴死）。
-							class: "mt-0.5 mb-1 ml-5 max-h-[var(--kit-sub-agent-body-height)] min-w-0 space-y-2 overflow-y-auto pl-3",
+							class:
+								"my-1 ml-3 max-h-[var(--kit-sub-agent-body-height)] min-w-0 space-y-1 overflow-y-auto border-l border-[var(--kit-border)] pl-1",
 						},
 						[
 							current.task

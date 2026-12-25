@@ -181,8 +181,8 @@ test("首屏 → 发送 → 流式回答 + 工具卡 + artifact", async ({ page 
 		};
 	});
 	await page.goto("/chat/e2e-agent");
-	// 页头标题显示当前 Agent（无会话时取 display_name）
-	await expect(page.locator("main header")).toContainText("E2E 助手");
+	// 欢迎区显示当前 Agent（无会话时取 display_name）
+	await expect(page.getByRole("region", { name: "消息列表", exact: true })).toContainText("E2E 助手");
 
 	await page.getByLabel("消息输入").fill("给我一份报告 artifact");
 	await page.getByRole("button", { name: "发送" }).click();
@@ -198,7 +198,7 @@ test("首屏 → 发送 → 流式回答 + 工具卡 + artifact", async ({ page 
 	await expect(page.getByRole("button", { name: /mock-report\.md/ }).first()).toBeVisible();
 	// turn 收敛：停止按钮消失、状态回到空闲
 	await expect(page.getByRole("button", { name: "停止" })).toHaveCount(0, { timeout: 15_000 });
-	await expect(page.getByText("空闲", { exact: true })).toBeVisible({ timeout: 15_000 });
+	await expect(page.getByRole("button", { name: "发送", exact: true })).toBeVisible({ timeout: 15_000 });
 	// 文件卡片迁移后，仍需实际下载 Provider 返回的文件，而不是只有可点击外观。
 	const [download] = await Promise.all([
 		page.waitForEvent("download"),
@@ -461,16 +461,21 @@ test("断网一次后自动重连续传", async ({ page }) => {
 	await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible();
 });
 
-// 长内容必须完整保留；宽表和代码只在自身横滚，不挤宽阅读列、审批或输入框。
+// 宽表在表格内滚动，正文代码长行自动折行。两者都不挤宽阅读列、审批或输入框。
 test("消息阅读布局：长文本与宽表在窄屏和桌面保持可读", async ({ page, isMobile }, testInfo) => {
 	if (isMobile) await page.setViewportSize({ width: 320, height: 844 });
 	await page.goto("/e2e/fixtures/message-layout.html");
 	const messages = page.getByRole("region", { name: "消息列表", exact: true });
-	const table = messages.getByRole("region", { name: "表格", exact: true });
+	const table = messages
+		.getByRole("region", { name: "表格", exact: true })
+		.locator('[tabindex="0"]')
+		.filter({ has: page.locator("table") });
 	const code = messages.getByRole("region", { name: "代码块", exact: true });
 	const approval = page.getByRole("region", { name: "工具审批 导出核对报告", exact: true });
 	const sender = page.locator("form").filter({ has: page.getByLabel("消息输入", { exact: true }) });
 	await expect(messages.getByText(/^请帮我核对十月份跨部门协作项目的报销情况/)).toBeVisible();
+	// 离底时空草稿会主动缩成胶囊。保留真实草稿以核对完整输入框与阅读列的两侧边线。
+	await sender.getByLabel("消息输入", { exact: true }).fill("核对后再导出");
 	// 已执行的容器默认收起；先展开执行过程，再展开工具卡详情
 	await messages.getByRole("group", { name: "执行过程", exact: true }).locator("> summary").click();
 	await expect(messages.getByText(/^finance_reporting_service__/)).toBeVisible();
@@ -503,7 +508,15 @@ test("消息阅读布局：长文本与宽表在窄屏和桌面保持可读", as
 	await assertReadingFits();
 	await expect.poll(() => table.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
 	await expect
-		.poll(() => code.locator("pre").evaluate((element) => element.scrollWidth > element.clientWidth))
+		.poll(() =>
+			code
+				.locator("pre")
+				.evaluate(
+					(element) =>
+						element.scrollWidth <= element.clientWidth &&
+						getComputedStyle(element.querySelector("code")!).whiteSpace === "pre-wrap",
+				),
+		)
 		.toBe(true);
 	await table.scrollIntoViewIfNeeded();
 	await table.focus();
@@ -722,15 +735,15 @@ test("附件：上传暂存 → 同一会话随消息挂载 → 刷新恢复", a
 	await page.getByLabel("消息输入").fill("plain message");
 	await page.getByRole("button", { name: "发送" }).click();
 	await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible({ timeout: 15_000 });
-	await expect(page.getByText("空闲", { exact: true })).toBeVisible();
+	await expect(page.getByRole("button", { name: "发送", exact: true })).toBeVisible({ timeout: 15_000 });
 	const sessionId = pageSessionId(page);
 	expect(sessionId).not.toBeNull();
 
 	// 浏览器降级桥 = <input type=file>，Playwright 用 filechooser 事件驱动
-	await page.getByRole("button", { name: "添加附件" }).click();
+	await page.getByRole("button", { name: "添加", exact: true }).click();
 	const [chooser] = await Promise.all([
 		page.waitForEvent("filechooser"),
-		page.getByRole("menuitem", { name: "上传文件", exact: true }).click(),
+		page.getByRole("menuitem", { name: /^(上传文件|添加文件)$/ }).click(),
 	]);
 	const uploaded = page.waitForResponse(
 		(response) => new URL(response.url()).pathname === "/api/kit/files" && response.request().method() === "POST",
@@ -777,14 +790,12 @@ test("工具审批：审查参数 → 允许直提 → 拒绝直提 → 恢复�
 	const read = messages.getByRole("region", { name: "工具审批 read_file", exact: true });
 	const write = messages.getByRole("region", { name: "工具审批 write_file", exact: true });
 	await expect(read.getByRole("status")).toHaveText("等待审批");
-	// 页头状态与审批卡同步，避免「等待审批」时页头仍显示空闲/生成中。
-	await expect(page.locator("main header").getByRole("status")).toHaveText("等待审批");
 	// 多个待审批横向切换：一次只显示一张卡，翻页而不是纵向铺平。
 	await expect(messages.getByText("1 / 2", { exact: true })).toBeVisible();
 	await expect(write).toHaveCount(0);
-	// 审批卡内嵌消息流；输入区上方只保留一条精简等待提示。
+	// 卡片向辅助技术提供状态，不在输入区重复显示等待文案。
 	await expect(messages.getByText("Agent 请求执行工具", { exact: false }).first()).toBeVisible();
-	await expect(page.getByText("等待审批", { exact: true }).last()).toBeVisible();
+	await expect(page.locator("main p").filter({ hasText: /^等待审批$/ })).toHaveCount(0);
 	await input.fill("审批期间的草稿");
 	await input.press("Enter");
 	await expect(input).toHaveText("审批期间的草稿");
@@ -805,7 +816,8 @@ test("工具审批：审查参数 → 允许直提 → 拒绝直提 → 恢复�
 	// 拒绝同样一步直提，不弹确认窗。
 	await write.getByRole("button", { name: "拒绝", exact: true }).click();
 	await expect(page.getByRole("alertdialog")).toHaveCount(0);
-	await expect(page.getByText("空闲", { exact: true })).toBeVisible();
+	await expect(page.getByRole("region", { name: /^工具审批 / })).toHaveCount(0);
+	await expect(page.getByText("等待审批", { exact: true })).toHaveCount(0);
 	await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible();
 	await expect(input).toHaveText("审批期间的草稿");
 	await expect(page.getByRole("button", { name: "发送", exact: true })).toBeEnabled();
@@ -824,7 +836,7 @@ test("完整快照：正文不重复、未知内容安全展开、切会话后�
 	await page.goto("/chat/e2e-agent");
 	await page.getByLabel("消息输入").fill("snapshot artifact");
 	await page.getByRole("button", { name: "发送", exact: true }).click();
-	await expect(page.getByText("空闲", { exact: true })).toBeVisible();
+	await expect(page.getByRole("button", { name: "发送", exact: true })).toBeVisible({ timeout: 15_000 });
 	const messages = page.getByRole("region", { name: "消息列表", exact: true });
 	const answer = messages.getByText("收到：「snapshot artifact」。", { exact: false }).first();
 	await expect(answer).toHaveText(
@@ -871,7 +883,9 @@ test("审批响应丢失：刷新结果且不重发，剩余调用仍可拒绝",
 	await expect(write.getByRole("status")).toHaveText("等待审批");
 	// 拒绝一步直提，不弹确认窗。
 	await write.getByRole("button", { name: "拒绝", exact: true }).click();
-	await expect(page.getByText("空闲", { exact: true })).toBeVisible();
+	await expect(page.getByRole("region", { name: /^工具审批 / })).toHaveCount(0);
+	await expect(page.getByText("等待审批", { exact: true })).toHaveCount(0);
+	await expect(page.getByText(/审批已处理：approval thread/).first()).toBeVisible();
 	expect(posted).toEqual(["call_read", "call_write"]);
 });
 

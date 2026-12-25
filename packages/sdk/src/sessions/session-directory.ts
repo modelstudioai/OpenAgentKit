@@ -1,71 +1,138 @@
+import type { SessionSummary } from "../protocol/index.ts";
 import type { KitClient } from "../providers/kit/client.ts";
 import { createObservable, createQuery } from "../state.ts";
 import { createSessionActions, type SessionAction } from "./session-actions.ts";
-import { createSessionPages, EMPTY_SESSION_PAGE } from "./session-pages.ts";
+import { createSessionPages, EMPTY_SESSION_PAGE, type SessionPageState } from "./session-pages.ts";
+
+const executing = (phase: string) => ["running", "stopping", "requires_action"].includes(phase);
 
 export function createSessionDirectory(
 	client: KitClient,
 	options: { onExecuted?: (id: string, action: SessionAction) => void } = {},
 ) {
 	const groups = createQuery((signal) => client.sessionAgents(signal));
-	const pages = createSessionPages(client, { label: "历史会话" });
-	const recentPages = createSessionPages(client, { label: "最近会话" });
+	// 空 slug 是全局最近，和各分组独立翻页，但同一轮状态变化只发布一份快照。
+	const pages = createSessionPages(client, { label: "历史会话", recentLabel: "最近会话" });
+	const makeGroup = (slug: string) => ({ slug, ...pages.page(slug) });
+	const cache = new Map<string, { source: SessionPageState; group: ReturnType<typeof makeGroup> }>();
+	const grouped = (rows: ReturnType<typeof makeGroup>[]) => ({
+		groups: rows,
+		sessions: rows.flatMap((row) => row.sessions),
+	});
+	let loaded = grouped([]);
+	const applyRecent = (summaries: SessionSummary[]) => pages.applySummaries(summaries);
+	let recentSource: SessionPageState | undefined;
+	let recent = { ...pages.page(""), applySummaries: applyRecent };
 	let statusRefresh: AbortController | undefined;
 	let agentCheck: AbortController | undefined;
 	let previousChat: { sessionId: string | null; phase: string; failed: boolean } | undefined;
+	let reloading = false;
 	const store = createObservable(read());
 	function read() {
 		const groupState = groups.getSnapshot();
-		const rows = (groupState.data ?? []).map((slug) => ({ slug, ...pages.page(slug) }));
+		const snapshot = pages.getSnapshot();
+		const rows = (groupState.data ?? []).map((slug) => {
+			const source = snapshot.get(slug) ?? EMPTY_SESSION_PAGE;
+			const cached = cache.get(slug);
+			if (cached?.source === source) return cached.group;
+			const group = makeGroup(slug);
+			cache.set(slug, { source, group });
+			return group;
+		});
+		if (rows.length !== loaded.groups.length || rows.some((row, index) => row !== loaded.groups[index]))
+			loaded = grouped(rows);
+		if (recentSource !== snapshot.get("")) {
+			recentSource = snapshot.get("");
+			recent = { ...pages.page(""), applySummaries: applyRecent };
+		}
 		return {
-			groups: rows,
-			sessions: rows.flatMap((row) => row.sessions),
+			groups: loaded.groups,
+			sessions: loaded.sessions,
 			loading: groupState.loading,
 			error: groupState.error ? "历史会话加载失败，请重试。" : null,
-			recent: { ...recentPages.page(""), applySummaries: recentPages.applySummaries },
+			recent,
 		};
 	}
-	const update = () => store.set(read());
-	const subscriptions = [groups.subscribe(update), pages.subscribe(update), recentPages.subscribe(update)];
+	const update = () => {
+		if (!reloading) store.set(read());
+	};
+	const subscriptions = new Set<() => void>([groups.subscribe(update), pages.subscribe(update)]);
 	const reloadGroups = () => {
-		if (client.supports("sessionAgents")) void groups.refresh();
+		if (!client.supports("sessionAgents")) return;
+		void groups.refresh().then((slugs) => {
+			if (!slugs || slugs !== groups.getSnapshot().data) return;
+			const visible = new Set(slugs);
+			for (const slug of cache.keys()) if (!visible.has(slug)) cache.delete(slug);
+			pages.keepGroups(visible);
+		});
 	};
-	const reload = () => {
-		reloadGroups();
-		pages.reloadLoaded();
-		recentPages.reload("");
+	const reloadDirectory = (removedId?: string) => {
+		statusRefresh?.abort();
+		statusRefresh = undefined;
+		reloading = true;
+		try {
+			// 成功执行的归档/删除立即失效，后续索引读取失败也不能复活旧行。
+			if (removedId) pages.remove(removedId);
+			reloadGroups();
+			pages.reloadLoaded();
+			pages.load("");
+		} finally {
+			reloading = false;
+			update();
+		}
 	};
+	const reload = () => reloadDirectory();
 	const actions = createSessionActions(client, (id, action) => {
-		reload();
+		reloadDirectory(id);
 		options.onExecuted?.(id, action);
 	});
-	async function refreshStatuses() {
+	async function refreshStatuses(targets?: Set<string>, executingId?: string | null) {
 		if (statusRefresh || !client.supports("sessions")) return;
+		const state = store.getSnapshot();
+		const before = pages.getSnapshot();
+		// 轮询只查仍在运行或索引待回正的会话。相同 ID 可能在两个分区，只取一次，
+		// 优先用最近覆盖多个分组。发送受理后的显式刷新还需覆盖原来处于 idle 的行。
+		const requests = new Map<string, { depth: number; ids: Set<string>; previous: SessionSummary[] }>();
+		const covered = new Set<string>();
+		const collect = (slug: string, rows: SessionSummary[]) => {
+			for (const [index, row] of rows.entries()) {
+				if ((targets && !targets.has(row.session_id)) || covered.has(row.session_id)) continue;
+				covered.add(row.session_id);
+				const range = requests.get(slug) ?? { depth: 0, ids: new Set<string>(), previous: rows };
+				range.ids.add(row.session_id);
+				range.depth = index + 1;
+				requests.set(slug, range);
+			}
+		};
+		collect("", state.recent.sessions);
+		for (const group of state.groups) collect(group.slug, group.sessions);
+		if (!requests.size) return;
 		const owner = new AbortController();
 		statusRefresh = owner;
 		try {
-			await Promise.all([
-				...store
-					.getSnapshot()
-					.groups.filter((group) => group.initialized)
-					.map(async (group) => {
-						const result = await client.sessions(
-							{
-								agentSlug: group.slug,
-								activeEntryOnly: true,
-								limit: Math.min(200, Math.max(10, group.sessions.length)),
-								includeArchived: false,
-							},
-							owner.signal,
-						);
-						if (!owner.signal.aborted) pages.applySummaries(result.sessions);
-					}),
-				client.sessions({ limit: 200, includeArchived: false }, owner.signal).then((result) => {
-					if (!owner.signal.aborted) recentPages.applySummaries(result.sessions);
+			const results = await Promise.allSettled(
+				[...requests].map(async ([slug, range]) => {
+					const result = await pages.readRange(slug, owner.signal, range.depth, {
+						targets: range.ids,
+						previous: range.previous,
+					});
+					return { slug, sessions: result.sessions, absent: result.cursor === null ? range.ids : [] };
 				}),
-			]);
-		} catch {
-			/* A refresh failure retains the current page and its cursors. */
+			);
+			if (owner.signal.aborted) return;
+			// 仅完整遍历后仍然缺席的轮询目标可清理。执行中的当前会话优先信任实时相位。
+			const canRemove = (id: string) =>
+				targets?.has(id) && id !== executingId && !(id === previousChat?.sessionId && executing(previousChat.phase));
+			const missing = new Set<string>();
+			const rows = results.flatMap((result) => {
+				if (result.status !== "fulfilled") return [];
+				const { slug, sessions, absent } = result.value;
+				if (!pages.unchanged(slug, before)) return [];
+				for (const id of absent) if (canRemove(id)) missing.add(id);
+				return sessions;
+			});
+			for (const row of rows) missing.delete(row.session_id);
+			pages.applySummaries(rows, { before, missing });
 		} finally {
 			if (statusRefresh === owner) statusRefresh = undefined;
 		}
@@ -75,7 +142,7 @@ export function createSessionDirectory(
 		actions,
 		reload,
 		reloadGroups,
-		refreshStatuses,
+		refreshStatuses: () => refreshStatuses(),
 		async checkAgent(slug: string) {
 			agentCheck?.abort();
 			const owner = new AbortController();
@@ -87,48 +154,50 @@ export function createSessionDirectory(
 		observeChat(state: { sessionId: string | null; phase: string; failed: boolean }) {
 			const previous = previousChat;
 			previousChat = state;
-			if (state.failed && (!previous?.failed || previous.sessionId !== state.sessionId)) reload();
 			if (
-				previous?.sessionId === state.sessionId &&
-				["running", "stopping", "requires_action"].includes(previous.phase) &&
-				!["running", "stopping", "requires_action"].includes(state.phase)
+				(state.failed && (!previous?.failed || previous.sessionId !== state.sessionId)) ||
+				(previous?.sessionId === state.sessionId && executing(previous.phase) && !executing(state.phase))
 			)
 				reload();
 		},
 		watchStatuses(sessionId: string | null, currentExecuting: boolean) {
 			let timer: ReturnType<typeof setInterval> | undefined;
+			const targets = new Set<string>();
+			const track = (row: SessionSummary) => {
+				// 审批恢复不触发目录重载，仍需等待索引从 requires_action 回正到 running。
+				const live = row.status === "running" || row.status === "requires_action";
+				if (row.session_id === sessionId && currentExecuting ? row.status !== "running" : live)
+					targets.add(row.session_id);
+			};
+			const poll = () => void refreshStatuses(targets, currentExecuting ? sessionId : null);
 			const reconcile = () => {
 				const state = store.getSnapshot();
-				const rows = [...state.sessions, ...state.recent.sessions];
-				// 活跃相位含 requires_action：审批恢复（requires_action→running）不触发 observeChat reload，
-				// 轮询是索引回正的唯一途径；只盯 running 会在审批暂停后停摆，行标记滞留「等待」。
-				const live = rows.filter((row) => row.status === "running" || row.status === "requires_action");
-				const openRow = rows.find((row) => row.session_id === sessionId);
-				const needed =
-					live.some((row) => row.session_id !== sessionId) ||
-					(!currentExecuting && live.length > 0) ||
-					// 打开行在执行中但索引 disagrees（残留 requires_action/failed 或仍是 idle）：轮询到索引
-					// 写回 running 即停；行不在索引里时无重复展示行，不为它空转。
-					(currentExecuting && openRow !== undefined && openRow.status !== "running");
-				if (needed && !timer) {
-					timer = setInterval(() => void refreshStatuses(), 4000);
-					void refreshStatuses();
+				targets.clear();
+				state.sessions.forEach(track);
+				state.recent.sessions.forEach(track);
+				if (targets.size && !timer) {
+					timer = setInterval(poll, 4000);
+					poll();
 				}
-				if (!needed && timer) {
+				if (!targets.size && timer) {
 					clearInterval(timer);
 					timer = undefined;
 				}
 			};
 			const stop = store.subscribe(reconcile);
 			reconcile();
-			return () => {
+			const unwatch = () => {
 				stop();
+				targets.clear();
 				clearInterval(timer);
+				subscriptions.delete(unwatch);
 			};
+			subscriptions.add(unwatch);
+			return unwatch;
 		},
 		start() {
 			reloadGroups();
-			recentPages.load("");
+			pages.load("");
 		},
 		rename: async (id: string, title: string) => {
 			const detail = await client.renameSession(id, title);
@@ -140,7 +209,7 @@ export function createSessionDirectory(
 			statusRefresh?.abort();
 			groups.dispose();
 			pages.dispose();
-			recentPages.dispose();
+			cache.clear();
 			actions.dispose();
 			for (const unsubscribe of subscriptions) unsubscribe();
 		},

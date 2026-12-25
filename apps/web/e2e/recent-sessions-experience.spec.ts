@@ -12,6 +12,70 @@ function rows(slug: string, count: number): SessionSummary[] {
 	}));
 }
 
+test("侧栏分区：英文状态和搜索结果不溢出，检索失败后可重试", async ({ page, isMobile }) => {
+	if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
+	const sessions = rows("customer-research", 2);
+	const title = "Last quarter sales";
+	sessions[0] = { ...sessions[0]!, title, status: "requires_action" };
+	sessions[1] = { ...sessions[1]!, title: "Weekend sales" };
+	let fail = true;
+	await page.route(
+		(url) => url.pathname === "/api/kit/sessions",
+		(route) => {
+			if (fail && new URL(route.request().url()).searchParams.has("q")) {
+				fail = false;
+				return route.fulfill({ status: 503, json: { error: { code: "internal", message: "检索失败" } } });
+			}
+			return route.fulfill({ json: { data: sessions, next_page_token: null } });
+		},
+	);
+	await page.goto("/plaza?lang=en");
+	await openSessionList(page);
+	const waiting = page.getByRole("img", { name: "Waiting" });
+	await expect(waiting).toBeVisible();
+	expect(await waiting.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+	await page.getByTestId("sidebar-search-trigger").click();
+	const dialog = page.getByTestId("session-search-dialog");
+	await dialog.getByRole("combobox").fill("sales");
+	await dialog.locator("summary").click();
+	await expect(dialog.getByText("Couldn’t search sessions. Try again.")).toBeVisible();
+	await dialog.getByRole("button", { name: "Retry" }).click();
+	const count = dialog.getByText("2 results", { exact: true });
+	await expect(count).toBeInViewport({ ratio: 1 });
+	await expect(dialog.locator("kbd").first()).toBeVisible({ visible: !isMobile });
+	const label = dialog.getByText(title, { exact: true });
+	await expect(label).toBeVisible();
+	expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test("最近：重命名预选标题，取消时焦点回到原菜单按钮", async ({ page, request, isMobile }) => {
+	const slug = `rename-${Date.now()}`;
+	await seedListedAgent(request, slug, slug);
+	const title = "渠道对比";
+	const response = await request.post("/api/kit/sessions", { data: { agent_slug: slug, title } });
+	expect(response.ok()).toBe(true);
+	await page.goto("/plaza");
+	await openSessionList(page);
+	const recent = page.getByRole("navigation", { name: "最近会话", exact: true });
+	const row = recent
+		.locator("[data-session-row]")
+		.filter({ has: page.getByRole("button", { name: title, exact: true }) });
+	const trigger = row.getByRole("button", { name: "更多操作", exact: true });
+	if (!isMobile) await row.hover();
+	await trigger.click();
+	await page.getByRole("menuitem", { name: "重命名", exact: true }).click();
+	const field = page.getByRole("dialog", { name: "重命名任务" }).getByRole("textbox");
+	await expect(field).toBeFocused();
+	await expect(field).toHaveValue(title);
+	expect(await field.evaluate((input: HTMLInputElement) => [input.selectionStart, input.selectionEnd])).toEqual([
+		0,
+		title.length,
+	]);
+	await page.keyboard.press("Escape");
+	await expect(field).toBeHidden();
+	await expect(trigger).toBeFocused();
+});
+
 test("最近：全局每页十条，触底追加去重，切换会话保留已加载页", async ({ page, request, isMobile }) => {
 	const prefix = `recent-${Date.now()}`;
 	const current = `${prefix}-current`;
@@ -57,10 +121,15 @@ test("最近：全局每页十条，触底追加去重，切换会话保留已�
 	const recent = page.getByRole("navigation", { name: "最近会话", exact: true });
 	const history = recent.getByRole("button", { name: /^最近历史 \d+$/ });
 	await expect(history).toHaveCount(10);
+	const summary = page.getByRole("alert").locator("summary");
+	await expect(summary).toHaveText("加载失败");
+	await summary.click();
 	await expect(page.getByText("历史会话加载失败，请重试。", { exact: true })).toBeVisible();
+	await summary.click();
 	expect(tokens).toEqual([null]);
 	await scrollDown(page, isMobile);
 	await expect(page.getByText("正在加载更多会话…", { exact: true })).toBeVisible();
+	await expect(page.getByTestId("recent-sessions-load-more")).toHaveCount(0);
 	await scrollDown(page, isMobile);
 	await scrollDown(page, isMobile);
 	expect(tokens).toEqual([null, "10"]);
@@ -117,6 +186,10 @@ test("最近：翻页失败保留十条，重试原游标恢复", async ({ page,
 	await scrollDown(page, isMobile);
 	const error = page.getByRole("alert").filter({ hasText: "更多会话加载失败，请重试。" });
 	await expect(error).toBeVisible();
+	await expect(error.locator("summary")).toHaveText("加载失败");
+	await expect(error.getByText("更多会话加载失败，请重试。", { exact: true })).toBeHidden();
+	const rowHeight = await history.first().evaluate((element) => element.parentElement!.getBoundingClientRect().height);
+	expect(await error.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThanOrEqual(rowHeight + 2);
 	await expect(history).toHaveCount(10);
 	await scrollDown(page, isMobile);
 	await page.waitForTimeout(200);

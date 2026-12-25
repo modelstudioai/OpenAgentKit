@@ -99,12 +99,12 @@ describe("代码与图表反馈", () => {
 		expect(html.match(/<code\b[^>]*>([\s\S]*?)<\/code>/)?.[1]).not.toContain("<span");
 	});
 
-	// 正文排版按模型体验稿：14/22 行高、行内 code 6% 底 + 可点击、代码卡 12/20 折行、400px 上限、无行号。
+	// 正文排版按模型体验稿：正文语义字号、行高、行内 code 6% 底 + 可点击、代码卡 12/20 折行、400px 上限、无行号。
 	it("prose 正文行高与行内 code、代码卡细节对齐模型体验稿", () => {
 		const html = renderToStaticMarkup(
 			<Markdown variant="prose">{"行内 `const x = 1`\n\n```js\nconst a = 1;\n```"}</Markdown>,
 		);
-		expect(html).toContain("leading-[var(--kit-leading-label)]");
+		expect(html).toContain("leading-[var(--kit-leading-body)]");
 		const inline = html.match(/<code\b[^>]*>const x = 1<\/code>/)?.[0] ?? "";
 		expect(inline).toContain("cursor-pointer");
 		expect(inline).toContain("bg-[var(--kit-fill-subtle)]");

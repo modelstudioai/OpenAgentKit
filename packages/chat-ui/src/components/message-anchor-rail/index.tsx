@@ -1,10 +1,12 @@
 import type { ChatMessage, MessagePart } from "@openagentkit/sdk/messages";
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import { Tooltip } from "../tooltip/index.tsx";
 import messageAnchorRailStrings, { type MessageAnchorRailStrings } from "./strings.ts";
 
 export interface MessageAnchorItem {
+	/** 对话中取起始用户消息的稳定 ID，独立使用时可省略。 */
+	id?: string;
 	/** 回合标题：用户消息首句（折叠空白、截断）；纯附件回合回退为「附件消息」。 */
 	label: string;
 	/** 内容摘要：回合内助手回复的开头（无正文时为工具执行次数）；缺省时 tooltip 只显示标题。 */
@@ -66,13 +68,80 @@ export function deriveAnchorTurns(
 		if (message.role !== "user") continue;
 		const text = collapseText(message.parts);
 		const label = text ? truncate(text, 60) : message.parts.length > 0 ? strings.attachmentMessage : strings.newTurn;
-		turns.push({ messageIndex, label });
+		turns.push({ id: message.id, messageIndex, label });
 	}
 	turns.forEach((turn, index) => {
 		const end = turns[index + 1]?.messageIndex ?? messages.length;
 		turn.summary = turnSummary(messages, turn.messageIndex + 1, end, strings);
 	});
 	return turns;
+}
+
+const RAIL_OVERSCAN = 6;
+const FIRST_PAINT_COUNT = 60;
+
+/** 固定间距取自实际按钮高度，避免字号、缩放改变后按错误的高度定位回合。 */
+function useRailWindow(count: number, active: number | undefined) {
+	const ref = useRef<HTMLDivElement>(null);
+	const [size, setSize] = useState({ step: 0, height: 0 });
+	const [scrollTop, setScrollTop] = useState(0);
+	const [focused, setFocused] = useState<number | null>(null);
+	const requested = useRef<number | null>(null);
+	const { step, height } = size;
+	useLayoutEffect(() => {
+		const rail = ref.current;
+		if (count < 2 || !rail) return;
+		const measure = () => {
+			const nextStep = rail.querySelector("button")?.getBoundingClientRect().height;
+			const nextHeight = rail.clientHeight;
+			if (nextStep && nextHeight) {
+				setSize((prev) =>
+					prev.step === nextStep && prev.height === nextHeight ? prev : { step: nextStep, height: nextHeight },
+				);
+			}
+		};
+		measure();
+		if (typeof ResizeObserver === "undefined") return;
+		const observer = new ResizeObserver(measure);
+		observer.observe(rail);
+		if (rail.firstElementChild) observer.observe(rail.firstElementChild);
+		return () => observer.disconnect();
+	}, [count]);
+	useLayoutEffect(() => {
+		const rail = ref.current;
+		if (!rail || !step || count < 2) return;
+		// 仅在正文移出当前刻度范围时调整，保留用户直接在锚点栏上的滚动位置。
+		if (active !== undefined && (active * step < rail.scrollTop || (active + 1) * step > rail.scrollTop + height)) {
+			rail.scrollTop = (active + 0.5) * step - height / 2;
+		}
+		setScrollTop(rail.scrollTop);
+	}, [step, height, active, count]);
+
+	useLayoutEffect(() => {
+		if (focused === null || requested.current !== focused) return;
+		ref.current?.querySelector<HTMLButtonElement>(`[data-turn="${requested.current}"]`)?.focus();
+		requested.current = null;
+	}, [focused]);
+	const move = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+		const targets: Record<string, number> = { Home: 0, End: count - 1, ArrowDown: index + 1, ArrowUp: index - 1 };
+		const next = targets[event.key];
+		if (next === undefined) return;
+		event.preventDefault();
+		if (next === index || next < 0 || next >= count) return;
+		requested.current = next;
+		setFocused(next);
+	};
+
+	const top = Math.min(scrollTop, Math.max(0, count * step - height));
+	const start = step ? Math.max(0, Math.floor(top / step) - RAIL_OVERSCAN) : 0;
+	const end = Math.min(count, step ? Math.ceil((top + height) / step) + RAIL_OVERSCAN : FIRST_PAINT_COUNT);
+	const indexes = Array.from({ length: end - start }, (_, i) => start + i);
+	// 保留键盘焦点所在的单个刻度。跨窗定位时，原按钮和目标按钮之间仍按实际距离占位。
+	if (focused !== null && focused < count) {
+		if (focused < start) indexes.unshift(focused);
+		if (focused >= end) indexes.push(focused);
+	}
+	return { ref, step, indexes, setScrollTop, setFocused, move };
 }
 
 const BAR_TRANSITION =
@@ -101,46 +170,67 @@ export function MessageAnchorRail({
 }) {
 	const strings = resolveStrings(messageAnchorRailStrings, useKitLocale(), stringsOverride);
 	const activeSet = new Set(activeIndexes ?? (activeIndex === undefined ? [] : [activeIndex]));
+	const rail = useRailWindow(items.length, activeIndexes ? activeIndexes.at(-1) : activeIndex);
 	if (items.length < 2) return null;
 	return (
 		<nav
 			aria-label={strings.railAria}
-			className={`pointer-events-none absolute inset-y-0 right-2 z-10 flex w-5 flex-col justify-center max-md:hidden ${className}`}
+			className={`pointer-events-none absolute inset-y-0 right-1 lg:right-2 z-10 flex w-5 flex-col justify-center max-md:hidden ${className}`}
 		>
-			{items.map((item, index) => {
-				const active = activeSet.has(index);
-				return (
-					<Tooltip
-						key={`${index}:${item.label}`}
-						side="left"
-						tone="light"
-						className="group pointer-events-auto relative block w-full shrink cursor-pointer"
-						content={
-							<span className="block">
-								<span className="block font-medium">{item.label}</span>
-								{item.summary ? <span className="mt-1 block text-[var(--kit-fg-muted)]">{item.summary}</span> : null}
-							</span>
-						}
-					>
-						<button
-							type="button"
-							aria-label={format(strings.turnAria, { index: index + 1, label: item.label })}
-							aria-current={active || undefined}
-							className="relative block h-3 w-full cursor-pointer border-0 bg-transparent p-0"
-							onClick={() => onSelect?.(index)}
-						>
-							<span
-								aria-hidden
-								className={`absolute top-1/2 right-1.5 h-0.5 -translate-y-1/2 rounded-full ${BAR_TRANSITION} ${
-									active
-										? "w-3.5 bg-[var(--kit-fg)]"
-										: "w-2.5 bg-[var(--kit-border)] group-hover:w-3 group-hover:bg-[var(--kit-fg-muted)] group-focus-visible:w-3 group-focus-visible:bg-[var(--kit-fg-muted)]"
-								}`}
-							/>
-						</button>
-					</Tooltip>
-				);
-			})}
+			<div
+				ref={rail.ref}
+				className="pointer-events-auto min-h-0 max-h-[50%] overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+				onScroll={(event) => rail.setScrollTop(event.currentTarget.scrollTop)}
+			>
+				<div className="relative" style={rail.step ? { height: items.length * rail.step } : undefined}>
+					{rail.indexes.map((index) => {
+						const item = items[index]!;
+						const active = activeSet.has(index);
+						return (
+							<div
+								key={item.id ?? `${index}:${item.label}`}
+								className={rail.step ? "absolute inset-x-0" : undefined}
+								style={rail.step ? { top: index * rail.step } : undefined}
+							>
+								<Tooltip
+									side="left"
+									tone="light"
+									className="group pointer-events-auto relative block w-full shrink cursor-pointer"
+									content={
+										<span className="block">
+											<span className="block font-medium">{item.label}</span>
+											{item.summary ? (
+												<span className="mt-1 block text-[var(--kit-fg-muted)]">{item.summary}</span>
+											) : null}
+										</span>
+									}
+								>
+									<button
+										type="button"
+										aria-label={format(strings.turnAria, { index: index + 1, label: item.label })}
+										aria-current={active || undefined}
+										data-turn={index}
+										onFocus={() => rail.setFocused(index)}
+										onBlur={() => rail.setFocused(null)}
+										onKeyDown={(event) => rail.move(event, index)}
+										className="relative block h-3 w-full cursor-pointer border-0 bg-transparent p-0"
+										onClick={() => onSelect?.(index)}
+									>
+										<span
+											aria-hidden
+											className={`absolute top-1/2 right-1.5 h-0.5 -translate-y-1/2 rounded-full ${BAR_TRANSITION} ${
+												active
+													? "w-3.5 bg-[var(--kit-fg)]"
+													: "w-2.5 bg-[var(--kit-border)] group-hover:w-3 group-hover:bg-[var(--kit-fg-muted)] group-focus-visible:w-3 group-focus-visible:bg-[var(--kit-fg-muted)]"
+											}`}
+										/>
+									</button>
+								</Tooltip>
+							</div>
+						);
+					})}
+				</div>
+			</div>
 		</nav>
 	);
 }
@@ -167,6 +257,18 @@ function activeTurnIndex(
 	return current;
 }
 
+/** 有序消息偏移中，找到判定线所在或之前的最后一条用户消息。 */
+function turnAtOffset(turns: readonly MessageAnchorTurn[], offsets: readonly number[], line: number) {
+	let low = 0;
+	let high = turns.length;
+	while (low < high) {
+		const mid = Math.floor((low + high) / 2);
+		if ((offsets[turns[mid]!.messageIndex] ?? Infinity) <= line) low = mid + 1;
+		else high = mid;
+	}
+	return Math.max(0, low - 1);
+}
+
 /** 虚拟窗口模式的当前回合：未渲染的行没有 DOM 可查，改按行顶偏移前缀和与 scrollTop 判定。 */
 function activeTurnIndexFromOffsets(
 	viewport: HTMLElement,
@@ -174,14 +276,7 @@ function activeTurnIndexFromOffsets(
 	offsets: readonly number[],
 ): number {
 	if (Math.ceil(viewport.scrollTop + viewport.clientHeight) >= viewport.scrollHeight) return turns.length - 1;
-	const line = viewport.scrollTop + viewport.clientHeight * 0.35;
-	let current = 0;
-	for (const [index, turn] of turns.entries()) {
-		const top = offsets[turn.messageIndex];
-		if (top === undefined || top > line) break;
-		current = index;
-	}
-	return current;
+	return turnAtOffset(turns, offsets, viewport.scrollTop + viewport.clientHeight * 0.35);
 }
 
 /** 视口内可见的回合集合：当前回合（35% 判定线/贴底兜底）必选，再加上所有起点消息
@@ -213,11 +308,12 @@ function visibleTurnIndexesFromOffsets(
 	const top = viewport.scrollTop;
 	const bottom = top + viewport.clientHeight;
 	const active = new Set<number>([current]);
-	for (const [index, turn] of turns.entries()) {
+	for (let index = turnAtOffset(turns, offsets, top); index < turns.length; index++) {
+		const turn = turns[index]!;
 		const start = offsets[turn.messageIndex];
-		if (start === undefined) continue;
+		if (start === undefined || start >= bottom) break;
 		const end = offsets[turn.messageIndex + 1] ?? viewport.scrollHeight;
-		if (start < bottom && end > top) active.add(index);
+		if (end > top) active.add(index);
 	}
 	return [...active].sort((a, b) => a - b);
 }

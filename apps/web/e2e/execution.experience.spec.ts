@@ -10,7 +10,7 @@ test("执行过程：思考生命周期、键盘切换与安全结果", async ({
 	const lookupName =
 		"finance_workflow__verify_monthly_expense_settlement_references_and_cross_department_approval_records";
 	const lookup = messages.locator(`details[aria-label="工具调用 ${lookupName}"]`);
-	const failure = messages.locator('details[aria-label="工具调用 读取审批记录"]');
+	const failure = messages.locator('details[aria-label="工具调用 read_cross_department_expense_approval_records"]');
 	const originalNodes = await Promise.all([reasoning.elementHandle(), lookup.elementHandle()]);
 	const reasoningText = reasoning.locator("summary ~ div").getByText(/^先核对结算单号，再检查审批结果。/);
 	const failedOutput = [
@@ -129,4 +129,34 @@ test("执行过程：思考生命周期、键盘切换与安全结果", async ({
 	await expect(reasoningText).toBeHidden();
 	await expect(lookup.locator("pre").last()).toBeHidden();
 	await assertOrderAndWidth();
+});
+
+// 长工具名换行后，两侧状态仍应跟随首行，不跟随多行标题的整体高度。
+test("执行失败的图标、状态和箭头对齐工具名首行", async ({ page, isMobile }) => {
+	if (isMobile) await page.setViewportSize({ width: 360, height: 800 });
+	await page.goto("/e2e/fixtures/execution.html");
+	const run = page.getByRole("group", { name: "执行过程", exact: true }).last();
+	await run.locator("> summary").click();
+	const step = run.getByRole("group", { name: /工具调用 read_cross_department/ });
+	const row = step.locator("> summary");
+	await row.click();
+	await expect(step).toHaveJSProperty("open", true);
+	const offset = await row.evaluate((node) => {
+		const title = node.querySelector("span[title]")!;
+		const lineHeight = Number.parseFloat(getComputedStyle(title).lineHeight);
+		const box = title.getBoundingClientRect();
+		const mid = box.top + lineHeight / 2;
+		const status = Array.from(node.children).find((element) => element.textContent === "执行失败")!;
+		const elements = [...node.querySelectorAll("svg"), status];
+		return {
+			lines: Math.round(box.height / lineHeight),
+			dev: elements.map((element) => {
+				const r = element.getBoundingClientRect();
+				return Math.abs(r.top + r.height / 2 - mid);
+			}),
+		};
+	});
+	expect(offset.dev).toHaveLength(3);
+	expect(Math.max(...offset.dev)).toBeLessThanOrEqual(1);
+	if (isMobile) expect(offset.lines).toBeGreaterThan(1);
 });

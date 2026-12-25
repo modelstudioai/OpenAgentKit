@@ -6,7 +6,7 @@
 	"components": {
 		"clarification-card": {
 			"file": "src/components/clarification-card/index.vue",
-			"deps": ["kit-i18n", "confirm-dialog", "pill-button"],
+			"deps": ["kit-i18n", "confirm-dialog"],
 			"extraFiles": ["src/components/clarification-card/strings.ts", "src/components/clarification-card/form.ts"],
 			"npmDependencies": ["@openagentkit/sdk"]
 		},
@@ -132,6 +132,8 @@
 				"sender",
 				"actions",
 				"artifact-card",
+				"attachments",
+				"icons",
 				"process-execution-group",
 				"process-sub-agent-card",
 				"processing-indicator"
@@ -146,7 +148,7 @@
 		},
 		"message-list": {
 			"file": "src/components/message-list/index.ts",
-			"deps": ["kit-i18n", "message", "message-anchor-rail"],
+			"deps": ["kit-i18n", "message", "message-anchor-rail", "processing-indicator"],
 			"extraFiles": ["src/components/message-list/strings.ts"]
 		},
 		"suggestion": {
@@ -162,7 +164,7 @@
 		},
 		"process-step": {
 			"file": "src/components/process/step/index.ts",
-			"deps": []
+			"deps": ["kit-i18n"]
 		},
 		"process-tool-summary": {
 			"file": "src/components/process/tool-summary/index.ts",
@@ -171,7 +173,7 @@
 		},
 		"process-reasoning-block": {
 			"file": "src/components/process/reasoning-block/index.ts",
-			"deps": ["kit-i18n", "process-step"],
+			"deps": ["kit-i18n", "process-step", "icons", "markdown"],
 			"extraFiles": ["src/components/process/reasoning-block/strings.ts"]
 		},
 		"process-tool-call-card": {
@@ -198,7 +200,7 @@
 		},
 		"tool-approval-card": {
 			"file": "src/components/tool-approval-card/index.ts",
-			"deps": ["kit-i18n"],
+			"deps": ["icons", "kit-i18n"],
 			"extraFiles": ["src/components/tool-approval-card/strings.ts"],
 			"npmDependencies": ["@openagentkit/sdk"]
 		},

@@ -41,36 +41,80 @@ function fallbackBadge(input: unknown): string | undefined {
 	return firstStringField(input);
 }
 
-function bashSummary({ input }: SummaryInput, strings: ToolSummaryStrings): ToolSummary | undefined {
-	const command = field(input, "command") ?? field(input, "cmd");
-	return command ? { verb: strings.verbs.runCommand, badge: truncate(command) } : undefined;
+/** MA 的 arguments 可能是 JSON 文本。只读参数对象，流式未闭合时不把半截 JSON 当成摘要。 */
+function parameters(input: unknown): Record<string, unknown> | undefined {
+	if (typeof input === "string" && input.trimStart().startsWith("{")) {
+		try {
+			input = JSON.parse(input);
+		} catch {
+			return;
+		}
+	}
+	return input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : undefined;
 }
 
-function templates(strings: ToolSummaryStrings): Record<string, (input: SummaryInput) => ToolSummary | undefined> {
-	return {
-		read_file: ({ input }) => {
-			const target = field(input, "filename") ?? field(input, "path");
-			return target ? { verb: strings.verbs.readFile, badge: basename(target) } : undefined;
-		},
-		write_file: ({ input }) => {
-			const target = field(input, "path") ?? field(input, "filename");
-			return target ? { verb: strings.verbs.writeFile, badge: basename(target) } : undefined;
-		},
-		web_search: ({ input }) => {
-			const query = field(input, "query") ?? field(input, "q") ?? field(input, "keyword");
-			return query ? { verb: strings.verbs.search, badge: truncate(query, 24) } : undefined;
-		},
-		bash: (input) => bashSummary(input, strings),
-		shell: (input) => bashSummary(input, strings),
-		execute_command: (input) => bashSummary(input, strings),
-	};
+/** 本机调用只摘取目标，不让文件内容、替换文本或命令参数进入折叠行。 */
+function localSummary(name: string, input: unknown, verbs: ToolSummaryStrings["verbs"]): ToolSummary {
+	switch (name) {
+		case "kit_local_read":
+		case "kit_local_write":
+		case "kit_local_edit": {
+			const verb = name === "kit_local_read" ? verbs.readFile : verbs.writeFile;
+			const path = field(input, "path");
+			return path ? { verb, badge: basename(path) } : { verb };
+		}
+		case "kit_local_shell": {
+			const program = field(input, "command")
+				?.trimStart()
+				.match(/^([\w.-]+)(?:\s|$)/)?.[1];
+			return program ? { verb: verbs.runCommand, badge: truncate(program) } : { verb: verbs.runCommand };
+		}
+		case "kit_local_glob":
+		case "kit_local_grep": {
+			const pattern = field(input, "pattern") ?? field(input, "path");
+			return pattern ? { verb: verbs.search, badge: basename(pattern) } : { verb: verbs.search };
+		}
+		default:
+			return { verb: name };
+	}
+}
+
+function fileSummary(name: string, input: unknown, verbs: ToolSummaryStrings["verbs"]): ToolSummary {
+	const args = parameters(input);
+	const read = name === "read_file";
+	const target = field(args, read ? "filename" : "path") ?? field(args, read ? "path" : "filename");
+	return target ? { verb: read ? verbs.readFile : verbs.writeFile, badge: basename(target) } : { verb: name };
 }
 
 export function toolSummary(
 	{ name, input }: SummaryInput,
 	strings: ToolSummaryStrings = toolSummaryStrings["zh-CN"],
 ): ToolSummary {
-	const summary = templates(strings)[name]?.({ name, input });
-	if (summary) return summary;
-	return { verb: name, badge: fallbackBadge(input) };
+	const { verbs } = strings;
+	if (name === "kit_local_call") {
+		const call = parameters(input);
+		const tool = field(call, "name");
+		if (!tool || !/^[\w-]{1,64}$/.test(tool)) return { verb: name };
+		return localSummary(tool, call?.arguments, verbs);
+	}
+	if (name.startsWith("kit_local_")) return localSummary(name, parameters(input), verbs);
+	switch (name) {
+		case "read_file":
+		case "write_file":
+			return fileSummary(name, input, verbs);
+		case "web_search": {
+			const args = parameters(input);
+			const query = field(args, "query") ?? field(args, "q") ?? field(args, "keyword");
+			return query ? { verb: verbs.search, badge: truncate(query, 24) } : { verb: name };
+		}
+		case "bash":
+		case "shell":
+		case "execute_command": {
+			const args = parameters(input);
+			const command = field(args, "command") ?? field(args, "cmd");
+			return command ? { verb: verbs.runCommand, badge: truncate(command) } : { verb: name };
+		}
+		default:
+			return { verb: name, badge: fallbackBadge(input) };
+	}
 }

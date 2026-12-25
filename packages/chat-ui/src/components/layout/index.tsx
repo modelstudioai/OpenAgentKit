@@ -1,6 +1,6 @@
 import { useIsMobile } from "@openagentkit/sdk/hooks";
 import * as Dialog from "@radix-ui/react-dialog";
-import { type HTMLAttributes, type ReactNode, useEffect, useState } from "react";
+import { type HTMLAttributes, type ReactNode, useCallback, useEffect, useState } from "react";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import layoutStrings, { type LayoutStrings } from "./strings.ts";
 
@@ -33,7 +33,7 @@ export interface LayoutProps extends HTMLAttributes<HTMLDivElement> {
 	asideOpen?: boolean;
 	/** 面板的无障碍名称，同时用于移动覆盖层标题与关闭按钮。 */
 	asideLabel?: string;
-	/** 面板关闭（Esc / 移动端关闭按钮 / 跨到移动断点）时回传；打开由调用方自行置位。 */
+	/** 面板开合回调。移动端默认标题栏提供打开按钮，自定义页头自行提供打开入口。 */
 	onAsideOpenChange?: (open: boolean) => void;
 	/** 默认适配移动可视视口；嵌入或原生宿主管理高度时可关闭。 */
 	fitViewport?: boolean;
@@ -80,6 +80,8 @@ function MenuIcon({ close = false }: { close?: boolean }) {
 
 const ASIDE_CLOSE_CLASSES =
 	"grid size-8 shrink-0 place-items-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
+const HEADER_BUTTON =
+	"grid size-9 shrink-0 cursor-pointer place-items-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
 
 /** 断点感知的抽屉关闭按钮；桌面端不渲染。必须挂在 Dialog.Root 内。 */
 function SidebarCloseToggle({
@@ -135,21 +137,11 @@ function SidebarMenuToggle({
 				type="button"
 				aria-label={format(strings.openAria, { label })}
 				title={format(strings.openAria, { label })}
-				className="grid h-9 w-9 shrink-0 place-items-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
+				className={HEADER_BUTTON}
 			>
 				<MenuIcon />
 			</button>
 		</Dialog.Trigger>
-	);
-}
-
-/** 未提供 header 时移动端的默认标题栏。 */
-function MobileFallbackHeader({ title, menuToggle }: { title: ReactNode; menuToggle: ReactNode }) {
-	return (
-		<header className="flex min-h-16 shrink-0 items-center gap-2 border-b border-[var(--kit-border)] px-3">
-			{menuToggle}
-			<span className="text-[length:var(--kit-text-base)] font-medium">{title}</span>
-		</header>
 	);
 }
 
@@ -159,15 +151,29 @@ function LayoutHeader({
 	menuToggle,
 	isMobile,
 	mobileTitle,
+	mobileAside,
 }: {
 	header?: (menuToggle: ReactNode) => ReactNode;
 	menuToggle: ReactNode;
 	isMobile: boolean;
 	mobileTitle: ReactNode;
+	mobileAside?: ReactNode;
 }) {
-	if (header) return header(menuToggle);
-	if (!isMobile) return null;
-	return <MobileFallbackHeader title={mobileTitle} menuToggle={menuToggle} />;
+	if (!isMobile) return header?.(menuToggle) ?? null;
+	if (header)
+		return (
+			<>
+				{header(menuToggle)}
+				{mobileAside}
+			</>
+		);
+	return (
+		<header className="flex min-h-16 shrink-0 items-center gap-2 border-b border-[var(--kit-border)] px-3">
+			{menuToggle}
+			<span className="min-w-0 flex-1 truncate text-[length:var(--kit-text-base)] font-medium">{mobileTitle}</span>
+			{mobileAside}
+		</header>
+	);
 }
 
 /** 移动抽屉浮层；左侧滑出，内容由调用方组装。 */
@@ -216,22 +222,27 @@ export function AsideToggle({ open, onToggle, openLabel, closeLabel, className =
 			onClick={onToggle}
 			className={`absolute top-6 right-6 z-10 grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] ${className}`}
 		>
-			{/* 面板开关 16px 图标：lucide panel-right 等价形（稿内矢量未导出路径，语义一致）。 */}
-			<svg
-				aria-hidden="true"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				strokeWidth="1.5"
-				strokeLinecap="round"
-				strokeLinejoin="round"
-				className="size-4"
-			>
-				<rect width="18" height="18" x="3" y="3" rx="2" />
-				<path d="M15 3v18" />
-				<path d="m8 9 3 3-3 3" />
-			</svg>
+			<AsideIcon />
 		</button>
+	);
+}
+
+function AsideIcon() {
+	return (
+		<svg
+			aria-hidden="true"
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="1.5"
+			strokeLinecap="round"
+			strokeLinejoin="round"
+			className="size-4"
+		>
+			<rect width="18" height="18" x="3" y="3" rx="2" />
+			<path d="M15 3v18" />
+			<path d="m8 9 3 3-3 3" />
+		</svg>
 	);
 }
 
@@ -263,27 +274,39 @@ function MobileAsideOverlay({
 	container,
 	open,
 	label,
+	triggerLabel,
+	defaultHeader,
 	onOpenChange,
 	children,
 }: {
 	container: HTMLDivElement | null;
 	open: boolean;
 	label: string;
+	triggerLabel: string;
+	defaultHeader: boolean;
 	onOpenChange?: (open: boolean) => void;
 	children: ReactNode;
 }) {
-	if (!container) return null;
 	return (
 		<Dialog.Root open={open} onOpenChange={onOpenChange}>
-			<Dialog.Portal container={container}>
-				<Dialog.Content
-					aria-describedby={undefined}
-					className="fixed inset-0 z-40 flex flex-col bg-[var(--kit-bg)] pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] shadow-[var(--kit-shadow)] [animation:var(--kit-animate-panel-in)]"
-				>
-					<Dialog.Title className="sr-only">{label}</Dialog.Title>
-					{children}
-				</Dialog.Content>
-			</Dialog.Portal>
+			{defaultHeader && onOpenChange && (
+				<Dialog.Trigger asChild>
+					<button type="button" aria-label={triggerLabel} title={triggerLabel} className={HEADER_BUTTON}>
+						<AsideIcon />
+					</button>
+				</Dialog.Trigger>
+			)}
+			{container && (
+				<Dialog.Portal container={container}>
+					<Dialog.Content
+						aria-describedby={undefined}
+						className="fixed inset-0 z-40 flex flex-col bg-[var(--kit-bg)] pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] shadow-[var(--kit-shadow)] [animation:var(--kit-animate-panel-in)]"
+					>
+						<Dialog.Title className="sr-only">{label}</Dialog.Title>
+						{children}
+					</Dialog.Content>
+				</Dialog.Portal>
+			)}
 		</Dialog.Root>
 	);
 }
@@ -352,6 +375,7 @@ export function Layout({
 	const hasSidebar = sidebar !== null && sidebar !== undefined;
 	const hasAside = aside !== null && aside !== undefined;
 	const [open, setOpen] = useState(false);
+	const closeSidebar = useCallback(() => setOpen(false), []);
 	const [container, setContainer] = useState<HTMLDivElement | null>(null);
 	useVisualViewport(container, isMobile && fitViewport);
 	useEffect(() => {
@@ -365,7 +389,7 @@ export function Layout({
 	);
 	const sidebarContent = (
 		<>
-			{typeof sidebar === "function" ? sidebar({ closeSidebar: () => setOpen(false), closeButton }) : sidebar}
+			{typeof sidebar === "function" ? sidebar({ closeSidebar, closeButton }) : sidebar}
 			{dialogs}
 		</>
 	);
@@ -385,42 +409,52 @@ export function Layout({
 					dialogs={dialogs}
 				/>
 				<main className="flex min-h-0 min-w-0 flex-1 flex-col">
-					{isMobile ? (
-						<>
-							<LayoutHeader header={header} menuToggle={menuToggle} isMobile={isMobile} mobileTitle={mobileTitle} />
-							<div className="flex min-h-0 min-w-0 flex-1">
-								<div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
-								<MobileAsideOverlay
-									container={container}
-									open={hasAside && asideOpen}
-									label={asideText}
-									onOpenChange={onAsideOpenChange}
-								>
-									{asideContent}
-								</MobileAsideOverlay>
-							</div>
-						</>
-					) : (
-						/* 内容区容器（设计稿 301:40733）：上 12 右 12 下 8 左 0，左缘贴侧导航；
-						 * 灰面由 main 提供，内部白底圆角块包住页头、正文与资源面板（页头属于圆角区域）。 */
-						<div className="flex min-h-0 min-w-0 flex-1 flex-col pb-2 pr-3 pt-3">
-							<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--kit-radius-panel)] bg-[var(--kit-bg)]">
-								<LayoutHeader header={header} menuToggle={menuToggle} isMobile={isMobile} mobileTitle={mobileTitle} />
-								<div className="relative flex min-h-0 min-w-0 flex-1">
-									{hasAside ? (
-										<AsideToggle
+					{/* 断点切换只改变外壳样式和侧栏，保持聊天内容与输入焦点。桌面内容区容器（设计稿 301:40733）：上 12 右 12 下 8 左 0，左缘贴侧导航；
+					 * 灰面由 main 提供，内部白底圆角块包住页头、正文与资源面板（页头属于圆角区域）。 */}
+					<div className={isMobile ? "contents" : "flex min-h-0 min-w-0 flex-1 flex-col pb-2 pr-3 pt-3"}>
+						<div
+							className={
+								isMobile
+									? "contents"
+									: "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--kit-radius-panel)] bg-[var(--kit-bg)]"
+							}
+						>
+							<LayoutHeader
+								header={header}
+								menuToggle={menuToggle}
+								isMobile={isMobile}
+								mobileTitle={mobileTitle}
+								mobileAside={
+									isMobile &&
+									hasAside && (
+										<MobileAsideOverlay
+											container={container}
 											open={asideOpen}
-											onToggle={() => onAsideOpenChange?.(!asideOpen)}
-											openLabel={format(strings.openAria, { label: asideText })}
-											closeLabel={format(strings.closeAria, { label: asideText })}
-										/>
-									) : null}
-									<div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
-									{hasAside ? <DesktopAside open={asideOpen}>{asideContent}</DesktopAside> : null}
-								</div>
+											label={asideText}
+											defaultHeader={!header}
+											triggerLabel={format(strings.openAria, { label: asideText })}
+											onOpenChange={onAsideOpenChange}
+										>
+											{asideContent}
+										</MobileAsideOverlay>
+									)
+								}
+							/>
+
+							<div className="relative flex min-h-0 min-w-0 flex-1">
+								{!isMobile && hasAside ? (
+									<AsideToggle
+										open={asideOpen}
+										onToggle={() => onAsideOpenChange?.(!asideOpen)}
+										openLabel={format(strings.openAria, { label: asideText })}
+										closeLabel={format(strings.closeAria, { label: asideText })}
+									/>
+								) : null}
+								<div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+								{!isMobile && hasAside ? <DesktopAside open={asideOpen}>{asideContent}</DesktopAside> : null}
 							</div>
 						</div>
-					)}
+					</div>
 				</main>
 			</div>
 		</Dialog.Root>

@@ -8,7 +8,7 @@ import {
 	DialogTitle,
 	DialogTrigger,
 } from "reka-ui";
-import { computed, defineComponent, h, onMounted, onScopeDispose, type PropType, ref, watch } from "vue";
+import { Comment, computed, defineComponent, h, onMounted, onScopeDispose, type PropType, ref, watch } from "vue";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import layoutStrings, { type LayoutStrings } from "./strings.ts";
 
@@ -16,6 +16,25 @@ export { type LayoutStrings, layoutStrings };
 
 const ASIDE_CLOSE_CLASSES =
 	"grid size-8 shrink-0 place-items-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
+const HEADER_BUTTON =
+	"grid size-9 shrink-0 cursor-pointer place-items-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
+
+function AsideIcon() {
+	return h(
+		"svg",
+		{
+			"aria-hidden": "true",
+			viewBox: "0 0 24 24",
+			fill: "none",
+			stroke: "currentColor",
+			"stroke-width": "1.5",
+			"stroke-linecap": "round",
+			"stroke-linejoin": "round",
+			class: "size-4",
+		},
+		[h("rect", { width: "18", height: "18", x: "3", y: "3", rx: "2" }), h("path", { d: "M15 3v18m-7-12 3 3-3 3" })],
+	);
+}
 
 function MenuIcon(close = false) {
 	return h(
@@ -85,13 +104,21 @@ export const Layout = defineComponent({
 			slots.dialogs?.(),
 		];
 
-		const renderHeader = (menuToggle: ReturnType<typeof h> | null) => {
-			if (slots.header) return slots.header({ menuToggle });
-			if (!isMobile.value) return null;
+		const renderHeader = (menuToggle: ReturnType<typeof h> | null, mobileAside: ReturnType<typeof h> | null) => {
+			if (!isMobile.value) return slots.header?.({ menuToggle });
+			if (slots.header) return [slots.header({ menuToggle }), mobileAside];
 			return h(
 				"header",
 				{ class: "flex min-h-16 shrink-0 items-center gap-2 border-b border-[var(--kit-border)] px-3" },
-				[menuToggle, h("span", { class: "text-[length:var(--kit-text-base)] font-medium" }, props.mobileTitle)],
+				[
+					menuToggle,
+					h(
+						"span",
+						{ class: "min-w-0 flex-1 truncate text-[length:var(--kit-text-base)] font-medium" },
+						props.mobileTitle,
+					),
+					mobileAside,
+				],
 			);
 		};
 
@@ -123,8 +150,7 @@ export const Layout = defineComponent({
 									type: "button",
 									"aria-label": format(strings.value.openAria, { label: sidebarText.value }),
 									title: format(strings.value.openAria, { label: sidebarText.value }),
-									class:
-										"grid h-9 w-9 shrink-0 place-items-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]",
+									class: HEADER_BUTTON,
 								},
 								[MenuIcon()],
 							),
@@ -146,46 +172,86 @@ export const Layout = defineComponent({
 						)
 					: null,
 			);
-			const desktopAside = asideContent
-				? h(
-						"div",
-						{
-							class:
-								"h-full min-h-0 shrink-0 overflow-hidden transition-[width] duration-[var(--kit-duration-base)] ease-[var(--kit-ease-out)] motion-reduce:transition-none",
-							style: { width: props.asideOpen ? "var(--kit-aside-width)" : "0px" },
-						},
-						[
-							h(
-								"div",
-								{
-									inert: !props.asideOpen || undefined,
-									class:
-										"flex h-full w-[var(--kit-aside-width)] min-h-0 flex-col bg-[var(--kit-bg)] transition-[opacity,transform] duration-[var(--kit-duration-base)] ease-[var(--kit-ease-out)] motion-reduce:transition-none",
-									style: props.asideOpen ? undefined : { opacity: 0, transform: "translateX(12px)" },
-								},
-								[asideContent],
-							),
-						],
-					)
-				: null;
+			const hasAside = asideContent?.some((child) => child.type !== Comment);
+			const desktopAside =
+				!mobile && hasAside
+					? h(
+							"div",
+							{
+								class:
+									"h-full min-h-0 shrink-0 overflow-hidden transition-[width] duration-[var(--kit-duration-base)] ease-[var(--kit-ease-out)] motion-reduce:transition-none",
+								style: { width: props.asideOpen ? "var(--kit-aside-width)" : "0px" },
+							},
+							[
+								h(
+									"div",
+									{
+										inert: !props.asideOpen || undefined,
+										class:
+											"flex h-full w-[var(--kit-aside-width)] min-h-0 flex-col py-2 pr-2 transition-[opacity,transform] duration-[var(--kit-duration-base)] ease-[var(--kit-ease-out)] motion-reduce:transition-none",
+										style: props.asideOpen ? undefined : { opacity: 0, transform: "translateX(12px)" },
+									},
+									[
+										h(
+											"div",
+											{
+												class:
+													"flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--kit-radius-panel)] border border-[var(--kit-border)] bg-[var(--kit-aside-card)]",
+											},
+											asideContent,
+										),
+									],
+								),
+							],
+						)
+					: null;
 			const target = container.value;
+			const triggerLabel = format(strings.value.openAria, { label: asideText.value });
+			const toggleLabel = props.asideOpen ? format(strings.value.closeAria, { label: asideText.value }) : triggerLabel;
+			const desktopToggle =
+				desktopAside && props.onAsideOpenChange && !slots.header
+					? h(
+							"button",
+							{
+								type: "button",
+								"aria-label": toggleLabel,
+								"aria-expanded": props.asideOpen,
+								title: toggleLabel,
+								class: `absolute top-6 right-6 z-10 cursor-pointer ${ASIDE_CLOSE_CLASSES}`,
+								onClick: () => emit("aside-open-change", !props.asideOpen),
+							},
+							[AsideIcon()],
+						)
+					: null;
 			const mobileAside =
-				asideContent && target
+				mobile && hasAside
 					? h(
 							DialogRoot,
 							{ open: props.asideOpen, "onUpdate:open": (next: boolean) => emit("aside-open-change", next) },
-							() =>
-								h(DialogPortal, { to: target }, () =>
-									h(
-										DialogContent,
-										{
-											"aria-describedby": undefined,
-											class:
-												"fixed inset-0 z-40 flex flex-col bg-[var(--kit-bg)] pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] shadow-[var(--kit-shadow)] [animation:var(--kit-animate-panel-in)]",
-										},
-										() => [h(DialogTitle, { class: "sr-only" }, () => asideText.value), asideContent],
-									),
-								),
+							() => [
+								!slots.header && props.onAsideOpenChange
+									? h(DialogTrigger, { asChild: true }, () =>
+											h(
+												"button",
+												{ type: "button", "aria-label": triggerLabel, title: triggerLabel, class: HEADER_BUTTON },
+												[AsideIcon()],
+											),
+										)
+									: null,
+								target
+									? h(DialogPortal, { to: target }, () =>
+											h(
+												DialogContent,
+												{
+													"aria-describedby": undefined,
+													class:
+														"fixed inset-0 z-40 flex flex-col bg-[var(--kit-bg)] pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] shadow-[var(--kit-shadow)] [animation:var(--kit-animate-panel-in)]",
+												},
+												() => [h(DialogTitle, { class: "sr-only" }, () => asideText.value), asideContent],
+											),
+										)
+									: null,
+							],
 						)
 					: null;
 			const shellClass = `flex h-full min-h-0 overflow-hidden bg-[var(--kit-shell-bg)] ${props.fitViewport ? " max-md:max-h-[var(--kit-viewport-height,100dvh)]" : ""}${props.className ? ` ${props.className}` : ""}`;
@@ -211,10 +277,11 @@ export const Layout = defineComponent({
 								])
 							: null,
 						h("main", { class: "flex min-h-0 min-w-0 flex-1 flex-col" }, [
-							renderHeader(menuToggle),
-							h("div", { class: "flex min-h-0 min-w-0 flex-1" }, [
+							renderHeader(menuToggle, mobileAside),
+							h("div", { class: "relative flex min-h-0 min-w-0 flex-1" }, [
+								desktopToggle,
 								h("div", { class: "flex min-h-0 min-w-0 flex-1 flex-col" }, [slots.default?.()]),
-								mobile ? mobileAside : desktopAside,
+								mobile ? null : desktopAside,
 							]),
 						]),
 					]),

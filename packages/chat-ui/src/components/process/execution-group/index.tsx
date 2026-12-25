@@ -15,6 +15,16 @@ export function isProcessPart(part: MessagePart): part is ProcessPart {
 	return part.type === "reasoning" || part.type === "tool";
 }
 
+function executionState(parts: ProcessPart[]) {
+	let state: "done" | "failed" | "interrupted" = "done";
+	for (const part of parts) {
+		if (part.status === "running" || part.status === "streaming") return "running";
+		if (part.status === "error" || part.status === "failed") state = "failed";
+		if (part.status === "interrupted" && state === "done") state = "interrupted";
+	}
+	return state;
+}
+
 function formatDuration(ms: number): string {
 	const total = Math.max(0, Math.floor(ms / 1000));
 	if (total < 60) return `${total}s`;
@@ -63,14 +73,8 @@ export function ExecutionGroup({
 	strings?: Partial<ExecutionGroupStrings>;
 }) {
 	const strings = resolveStrings(executionGroupStrings, useKitLocale(), stringsOverride);
-	const running = parts.some(
-		(part) =>
-			(part.type === "tool" && part.status === "running") || (part.type === "reasoning" && part.status === "streaming"),
-	);
-	const failed = parts.some(
-		(part) =>
-			(part.type === "tool" && part.status === "error") || (part.type === "reasoning" && part.status === "failed"),
-	);
+	const state = executionState(parts);
+	const running = state === "running";
 	const start = parts.find((part) => part.startedAt)?.startedAt ?? createdAt;
 	const end = parts.reduce<number>((latest, part) => {
 		if (part.type !== "tool" || !part.endedAt) return latest;
@@ -78,7 +82,7 @@ export function ExecutionGroup({
 		return Number.isNaN(time) ? latest : Math.max(latest, time);
 	}, 0);
 	const elapsed = useElapsed(start, running, end > 0 ? new Date(end).toISOString() : undefined);
-	const label = running ? strings.running : failed ? strings.failed : strings.done;
+	const label = strings[state];
 	// 运行中展开；消息流式期间仅最后一组保持展开（等待后续步骤，步骤间隙不抖动），
 	// 被正文终结的组与消息完成后的所有组收起。属性值不变时保留用户手动展开/收起。
 	const open = running || (messageStreaming && !ended);
@@ -88,24 +92,24 @@ export function ExecutionGroup({
 			aria-label={strings.aria}
 			className={`kit-collapse group/exec min-w-0 text-[length:var(--kit-text-label)] animate-[var(--kit-animate-in)] ${className}`}
 		>
-			<summary className="flex min-w-0 cursor-pointer list-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-[var(--kit-fg-muted)] transition-colors select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
-				<span className="inline-flex shrink-0 items-center gap-1 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] text-[var(--kit-fg-muted)]">
+			<summary className="flex w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-[var(--kit-radius-sm)] py-1 pr-2 text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] motion-reduce:transition-none select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
+				<ChevronRightIcon className="mx-1 size-4 shrink-0 text-[var(--kit-fg)] transition-transform duration-[var(--kit-duration-fast)] group-open/exec:rotate-90 motion-reduce:transition-none" />
+				<span
+					className={`inline-flex shrink-0 items-center gap-1 leading-[var(--kit-leading-label)] ${state === "failed" ? "text-[var(--kit-danger)]" : ""}`}
+				>
 					{running ? <span className="kit-shimmer-text">{label}</span> : label}
 					{running ? <ProcessDots /> : null}
 				</span>
 				{elapsed ? (
 					<span
-						className={`shrink-0 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] tabular-nums ${running ? "kit-shimmer-text" : ""}`}
+						className={`shrink-0 text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] tabular-nums ${running ? "kit-shimmer-text" : ""}`}
 					>
 						{elapsed}
 					</span>
 				) : null}
-				{/* 折叠标记统一用 chevron-right 设计资产（自带 40% 墨色）：收起朝右、展开旋转 90° 朝下。 */}
-				<ChevronRightIcon className="size-4 shrink-0 text-[var(--kit-fg)] transition-transform group-open/exec:rotate-90" />
 			</summary>
-			{/* 竖线占 32px 槽位贴槽右缘（设计稿 312:14842 rail），步骤行再缩进 8px 起排；
-			    步骤间 8px，为消息块 16px 节奏的次级一档（思考卡与工具行裸叠会贴死）。 */}
-			<div className="my-1 ml-8 space-y-2 border-l border-[var(--kit-border)] pl-2">
+			{/* 竖线对齐头像和展开箭头的中线，详情与摘要共享同一列。 */}
+			<div className="my-1 ml-3 space-y-1 border-l border-[var(--kit-border)] pl-3">
 				{parts.map((part, index) =>
 					part.type === "reasoning" ? (
 						<ReasoningBlock key={part.id ?? `reasoning:${index}`} text={part.text} status={part.status} />

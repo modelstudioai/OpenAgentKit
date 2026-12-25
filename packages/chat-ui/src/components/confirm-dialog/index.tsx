@@ -49,9 +49,9 @@ export function ConfirmDialog({
 				{/* 保留调用方的主题作用域，也让嵌套确认层属于外层表单弹窗。 */}
 				{container ? (
 					<AlertDialog.Portal container={container}>
-						<AlertDialog.Overlay className="fixed inset-0 z-50 grid place-items-center bg-[var(--kit-overlay)] p-4 data-[state=closed]:[animation:var(--kit-animate-overlay-out)] data-[state=open]:[animation:var(--kit-animate-overlay-in)]">
+						<AlertDialog.Overlay className="fixed inset-0 z-50 grid grid-cols-1 place-items-center bg-[var(--kit-overlay)] p-4 data-[state=closed]:[animation:var(--kit-animate-overlay-out)] data-[state=open]:[animation:var(--kit-animate-overlay-in)]">
 							<AlertDialog.Content
-								className="flex max-h-[85vh] w-full max-w-[480px] flex-col overflow-hidden rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] text-[var(--kit-fg)] shadow-[var(--kit-shadow-modal)] data-[state=closed]:[animation:var(--kit-animate-dialog-out)] data-[state=open]:[animation:var(--kit-animate-dialog-in)]"
+								className="flex max-h-[85dvh] min-w-0 w-full max-w-[480px] flex-col overflow-hidden rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] text-[var(--kit-fg)] shadow-[var(--kit-shadow-modal)] data-[state=closed]:[animation:var(--kit-animate-dialog-out)] data-[state=open]:[animation:var(--kit-animate-dialog-in)]"
 								onEscapeKeyDown={(event) => event.preventDefault()}
 								onKeyDown={(event) => {
 									if (event.key !== "Escape") return;
@@ -94,12 +94,12 @@ export function ConfirmDialog({
 								<AlertDialog.Description className="min-h-0 overflow-y-auto whitespace-pre-wrap px-5 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] text-[var(--kit-fg-muted)] [overflow-wrap:anywhere]">
 									{body}
 								</AlertDialog.Description>
-								<div className="flex shrink-0 justify-end gap-3 px-5 pt-4 pb-5">
+								<div className="flex shrink-0 justify-end gap-2 px-5 pt-4 pb-5 sm:gap-3">
 									<AlertDialog.Cancel asChild>
 										<button
 											type="button"
 											disabled={busy}
-											className="inline-flex h-9 shrink-0 items-center justify-center rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-5 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none"
+											className="inline-flex min-h-9 max-w-[45%] shrink-0 items-center justify-center rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-3 py-1 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] [overflow-wrap:anywhere] sm:px-5 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none"
 										>
 											{cancelLabel ?? strings.cancel}
 										</button>
@@ -112,7 +112,7 @@ export function ConfirmDialog({
 											if (busy || !open) return;
 											onConfirm();
 										}}
-										className={`inline-flex h-9 shrink-0 items-center justify-center rounded-[var(--kit-radius)] px-5 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-semibold transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none ${
+										className={`inline-flex min-h-9 min-w-0 items-center justify-center rounded-[var(--kit-radius)] px-3 text-balance py-1 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] [overflow-wrap:anywhere] sm:px-5 font-semibold transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none ${
 											danger
 												? "bg-[var(--kit-danger)] text-[var(--kit-danger-fg)] hover:bg-[color-mix(in_srgb,var(--kit-danger)_85%,black)]"
 												: "bg-[var(--kit-accent)] text-[var(--kit-accent-fg)] hover:bg-[color-mix(in_srgb,var(--kit-accent)_80%,white)]"

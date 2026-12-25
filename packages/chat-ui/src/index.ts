@@ -115,6 +115,7 @@ export {
 	resolveStrings,
 	useKitLocale,
 	useKitStrings,
+	withIdentifierBreaks,
 } from "./components/kit-i18n/index.ts";
 export {
 	KitPortalProvider,

@@ -6,7 +6,7 @@
   "components": {
     "clarification-card": {
       "file": "src/components/clarification-card/index.tsx",
-      "deps": ["kit-i18n", "confirm-dialog", "pill-button"],
+      "deps": ["kit-i18n", "confirm-dialog"],
       "extraFiles": ["src/components/clarification-card/strings.ts", "src/components/clarification-card/form.ts"],
       "npmDependencies": ["@openagentkit/sdk"]
     },
@@ -88,7 +88,7 @@
       "extraFiles": ["src/components/process/sub-agent-panel/strings.ts"],
       "npmDependencies": ["@radix-ui/react-dialog"]
     },
-    "process-step": { "file": "src/components/process/step/index.tsx", "deps": ["icons"] },
+    "process-step": { "file": "src/components/process/step/index.tsx", "deps": ["icons", "kit-i18n"] },
     "tool-call-card": {
       "file": "src/components/process/tool-call-card/index.tsx",
       "deps": ["kit-i18n", "process-step", "tool-summary", "markdown", "code-highlighter"],
@@ -144,7 +144,7 @@
     "session-list": {
       "file": "src/components/session-list/index.tsx",
       "deps": ["kit-i18n", "tooltip", "process-step"],
-      "extraFiles": ["src/components/session-list/strings.ts"]
+      "extraFiles": ["src/components/session-list/strings.ts", "src/components/session-list/window.tsx"]
     },
     "session-search": {
       "file": "src/components/session-search/index.tsx",
@@ -155,7 +155,7 @@
     "session-sidebar": {
       "file": "src/components/session-sidebar/index.tsx",
       "deps": ["kit-i18n", "session-list", "states"],
-      "extraFiles": ["src/components/session-sidebar/strings.ts"]
+      "extraFiles": ["src/components/session-sidebar/strings.ts", "src/components/session-sidebar/sections.tsx"]
     },
     "states": { "file": "src/components/states/index.ts", "deps": ["empty-state", "error-state"] },
     "prompts": {
@@ -174,7 +174,7 @@
     "message-list": {
       "file": "src/components/message-list/index.tsx",
       "deps": ["kit-i18n", "icons", "message", "message-anchor-rail", "processing-indicator", "sub-agent-card"],
-      "extraFiles": ["src/components/message-list/strings.ts"]
+      "extraFiles": ["src/components/message-list/strings.ts", "src/components/message-list/virtual.tsx"]
     },
     "processing-indicator": {
       "file": "src/components/processing-indicator/index.tsx",

@@ -392,7 +392,7 @@ function firstPrefixItem(node: ReactNode): ReactNode {
 /** workspace 主行内边距：缩放态收成单行居中，展开态只留顶部 12px 给工具栏行。 */
 function workspaceRowClass(scaled: boolean): string {
 	return `px-3 transition-[padding] duration-[var(--kit-duration-scale)] ease-[var(--kit-ease-out)] ${
-		scaled ? "items-center gap-2 py-2" : "pt-3"
+		scaled ? "items-center gap-2 py-2" : "kit-sender-main pt-3"
 	}`;
 }
 
@@ -441,7 +441,7 @@ function SenderInputLayout({
 				<div className={cx(toolbarRowsClass(scaled))}>
 					<div className="overflow-hidden">
 						{scaled ? null : (
-							<div className="flex min-w-0 items-center justify-between gap-3 px-3 pb-3 pt-2">
+							<div className="kit-sender-toolbar flex min-w-0 items-center justify-between gap-3 px-3 pb-3 pt-2">
 								<div className={cx("flex min-w-0 flex-1 flex-wrap items-center gap-2", classNames.prefix)}>
 									{prefix}
 								</div>
@@ -857,14 +857,13 @@ const InternalSender = forwardRef<SenderRef, SenderProps>(function Sender(
 	const [editorFocused, setEditorFocused] = useState(false);
 	const blurTimerRef = useRef(0);
 	const handleFocusCapture = useCallback((event: FocusEvent<HTMLElement>) => {
-		// 仅编辑区取焦算「进入输入」：紧凑态点工具栏按钮（如添加菜单）只开菜单不解除收缩，
-		// 插入内容后由草稿非空自然展开（模型体验稿同款）。
-		if (event.target !== inputRef.current) return;
+		// 工具栏弹层通过 Portal 挂在表单外，React 仍会捕获其焦点。保留当前展开态，
+		// 避免失焦计时器收起工具栏并卸载弹层；紧凑态只有进入编辑区才主动展开。
 		if (blurTimerRef.current) {
 			clearTimeout(blurTimerRef.current);
 			blurTimerRef.current = 0;
 		}
-		setEditorFocused(true);
+		if (event.target === inputRef.current) setEditorFocused(true);
 	}, []);
 	const handleBlurCapture = useCallback(() => {
 		// 延迟到下一个宏任务：失焦后焦点常立即落回表单内部（工具栏按钮、候选弹层），避免闪烁。
@@ -977,12 +976,13 @@ const InternalSender = forwardRef<SenderRef, SenderProps>(function Sender(
 				onClick={(event) => {
 					// 点按栏体非按钮区聚焦编辑区：紧凑态顺带经焦点闸门展开；展开态补齐
 					// 编辑区 flex 拉伸外的空白死区（150px 卡内编辑器下方与工具栏间隙）。
-					// 点在按钮上不抢焦，保持发送/停止等原生行为。
+					// Portal 的点击也会冒泡到这里，只处理栏体内的非按钮区域。
 					const target = event.target;
-					if (target instanceof Element && target.closest("button")) return;
+					if (!(target instanceof Element) || !event.currentTarget.contains(target) || target.closest("button")) return;
 					inputRef.current?.focus();
 				}}
 				onSubmit={(event) => {
+					if (event.target !== event.currentTarget) return;
 					event.preventDefault();
 					submit();
 				}}
@@ -1023,7 +1023,7 @@ const InternalSender = forwardRef<SenderRef, SenderProps>(function Sender(
 							className={cx(
 								"h-full w-full overflow-y-auto whitespace-pre-wrap break-words p-2 text-[length:var(--kit-text-heading)] leading-[var(--kit-leading-body)] text-[var(--kit-fg)] caret-[var(--kit-fg)] outline-none transition-[min-height] duration-[var(--kit-duration-scale)] ease-[var(--kit-ease-out)] disabled:cursor-not-allowed md:text-[length:var(--kit-text-body)]",
 								// 占位单行：::before 内联且继承编辑器的 pre-wrap，窄宽度（缩放态胶囊）会折成两行；块级 + nowrap + 裁切隐藏超宽部分。
-								"data-[empty=true]:before:block data-[empty=true]:before:overflow-hidden data-[empty=true]:before:whitespace-nowrap data-[empty=true]:before:pointer-events-none data-[empty=true]:before:content-[attr(data-placeholder)] data-[empty=true]:before:text-[var(--kit-fg-tertiary)]",
+								"data-[empty=true]:before:block data-[empty=true]:before:truncate data-[empty=true]:before:pointer-events-none data-[empty=true]:before:content-[attr(data-placeholder)] data-[empty=true]:before:text-[var(--kit-fg-tertiary)]",
 								classNames.input,
 							)}
 						/>

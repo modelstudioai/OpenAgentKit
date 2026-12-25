@@ -18,7 +18,7 @@ export interface SessionSearchItem {
 }
 
 const KBD_CLASS =
-	"flex h-6 items-center rounded-[var(--kit-radius-chip)] bg-[var(--kit-nav-active)] px-2 text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg)]";
+	"hidden h-6 items-center rounded-[var(--kit-radius-chip)] sm:flex bg-[var(--kit-nav-active)] px-2 text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg)]";
 const HINT_CLASS =
 	"text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg-muted)]";
 const STATUS_CLASS = "px-3 py-2 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]";
@@ -53,7 +53,7 @@ function chevronGlyph(d: string) {
 	);
 }
 
-/** 搜索弹窗（设计稿 252:29829）：遮罩 + 24px 圆角白卡，检索框、kbd 提示与 44px 结果行；
+/** 搜索弹窗（设计稿 252:29829）：遮罩 + 24px 圆角白卡，检索框、桌面提示与结果行，窄屏改用两行显示标题和元信息；
  * 键盘走 combobox/listbox 约定（↑↓ 移动、Enter 打开），焦点常驻输入框经 activedescendant 标注。 */
 export const SessionSearchDialog = defineComponent({
 	name: "SessionSearchDialog",
@@ -121,7 +121,7 @@ export const SessionSearchDialog = defineComponent({
 							onMousemove: () => {
 								active.value = i;
 							},
-							class: `flex h-11 w-full cursor-pointer items-center gap-4 rounded-[var(--kit-radius-panel)] px-3 text-left ${
+							class: `grid min-h-11 w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 rounded-[var(--kit-radius-panel)] px-3 py-1.5 text-left sm:flex sm:gap-4 sm:py-0 ${
 								i === index.value ? "bg-[var(--kit-nav-active)] shadow-[inset_0_0_0_1px_var(--kit-border)]" : ""
 							}`,
 						},
@@ -130,20 +130,24 @@ export const SessionSearchDialog = defineComponent({
 								"span",
 								{
 									class:
-										"min-w-0 flex-1 truncate text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)]",
+										"col-span-full min-w-0 flex-1 truncate text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)]",
 								},
 								item.title,
 							),
-							// 工作目录列约占行宽一半（设计稿 656px 行内约 330px），超出截断。
-							item.meta ? h("span", { class: `max-w-[50%] truncate ${HINT_CLASS}` }, item.meta) : null,
-							item.date ? h("span", { class: `shrink-0 tabular-nums ${HINT_CLASS}` }, item.date) : null,
+							// 桌面行内限制智能体名称宽度，窄屏与日期同列在标题下方。
+							item.meta ? h("span", { class: `truncate sm:max-w-[50%] ${HINT_CLASS}` }, item.meta) : null,
+							item.date
+								? h("span", { class: `col-start-2 row-start-2 shrink-0 tabular-nums ${HINT_CLASS}` }, item.date)
+								: null,
 						],
 					),
 				);
 			const notices: VNodeChild[] = [];
 			if (props.error) {
 				notices.push(
-					h("div", { class: "pt-2" }, [h(ErrorState, { message: props.error, onRetry: () => emit("retry") })]),
+					h("div", { class: "pt-2" }, [
+						h(ErrorState, { summary: strings.value.loadFailed, message: props.error, onRetry: () => emit("retry") }),
+					]),
 				);
 			} else if (props.loading || props.loadingMore) {
 				notices.push(
@@ -187,7 +191,7 @@ export const SessionSearchDialog = defineComponent({
 								{
 									"aria-describedby": undefined,
 									"data-testid": "session-search-dialog",
-									class: `flex max-h-[min(696px,85vh)] w-full max-w-[720px] flex-col gap-4 overflow-hidden rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-5 py-4 text-[var(--kit-fg)] shadow-[var(--kit-shadow-modal)] [animation:var(--kit-animate-dialog-in)] ${props.className ?? ""}`,
+									class: `flex max-h-[min(696px,85vh)] w-full min-w-0 max-w-[720px] flex-col gap-4 overflow-hidden rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-5 py-4 text-[var(--kit-fg)] shadow-[var(--kit-shadow-modal)] [animation:var(--kit-animate-dialog-in)] ${props.className ?? ""}`,
 								},
 								() => [
 									h(DialogTitle, { class: "sr-only" }, () => strings.value.title),
@@ -218,7 +222,7 @@ export const SessionSearchDialog = defineComponent({
 										],
 									),
 									h("div", { class: "flex min-h-0 flex-1 flex-col gap-2" }, [
-										h("div", { class: "flex h-7 shrink-0 items-center justify-between px-3" }, [
+										h("div", { class: "flex h-7 shrink-0 items-center justify-between gap-2 px-3" }, [
 											h(
 												"span",
 												{ class: "text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-medium" },
@@ -227,9 +231,9 @@ export const SessionSearchDialog = defineComponent({
 											h("span", { class: "flex items-center gap-2" }, [
 												h("kbd", { class: KBD_CLASS }, [chevronGlyph("m18 15-6-6-6 6")]),
 												h("kbd", { class: KBD_CLASS }, [chevronGlyph("m6 9 6 6 6-6")]),
-												h("span", { class: HINT_CLASS }, strings.value.selectHint),
+												h("span", { class: `hidden sm:inline ${HINT_CLASS}` }, strings.value.selectHint),
 												h("kbd", { class: KBD_CLASS }, "Enter"),
-												h("span", { class: HINT_CLASS }, strings.value.openHint),
+												h("span", { class: `hidden sm:inline ${HINT_CLASS}` }, strings.value.openHint),
 												h("span", { class: HINT_CLASS }, format(strings.value.count, { count: props.items.length })),
 											]),
 										]),

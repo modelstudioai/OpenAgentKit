@@ -4,10 +4,10 @@ import { useComposer } from "@openagentkit/sdk/chat/hooks-vue";
 import { useArtifactActions, useAttachments } from "@openagentkit/sdk/files/hooks-vue";
 import { useIsMobile } from "@openagentkit/sdk/hooks-vue";
 import {
-	type ArtifactDescriptor,
 	KitError,
 	type MemberView,
 	type SessionSummary,
+	SessionSummarySchema,
 	type ToolApprovalDecision,
 } from "@openagentkit/sdk/protocol";
 import type { ChatProvider } from "@openagentkit/sdk/providers";
@@ -27,7 +27,6 @@ import {
 	MenuItem,
 	MenuTrigger,
 	MessageListSkeleton,
-	PillButton,
 	Prompts,
 	SessionSearchDialog,
 	type SessionSearchItem,
@@ -37,11 +36,13 @@ import {
 	type SessionSidebarSection,
 	ToastViewport,
 	ToolApprovalGroup,
+	ToolIcon,
 	useToasts,
 } from "@openagentpack/kit-chat-ui-vue";
 import { computed, defineComponent, nextTick, onScopeDispose, ref, shallowRef, type VNode, watch } from "vue";
 import { AGENT_AVATARS } from "../../../../web/src/lib/agent-avatars.ts";
 import { useTranslation } from "../../i18n/index.ts";
+import { resolveSessionLoadError } from "../../i18n/server-error.ts";
 import { formatBeijingTime } from "../../lib/beijing-time.ts";
 import { type Branding, DEFAULT_BRAND_PRODUCT_NAME } from "../../lib/branding.ts";
 import {
@@ -51,11 +52,10 @@ import {
 } from "../../lib/browser-notifications.ts";
 import { createArtifactHost, resolveHostCapabilities } from "../../lib/host.ts";
 import { createLocalWorkspace, LocalToolsSendError } from "../../lib/local-tools.ts";
-import { createArtifactPoller, loadSessionArtifacts, mergeArtifacts } from "../../lib/session-artifacts.ts";
+import { createSessionArtifacts } from "../../lib/session-artifacts.ts";
 import { useRoute } from "../../lib/use-route.ts";
 import LanguageSwitcher from "../auth/language-switcher.vue";
 import MemberAccount from "../auth/member-account.vue";
-import ArtifactCard from "../chat/artifact-card.vue";
 import AsidePanel from "../chat/aside-panel.vue";
 import Clarifications from "../chat/clarifications.vue";
 import ExperienceSender from "../chat/experience-sender.vue";
@@ -77,6 +77,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ logout: [] }>();
 const { t } = useTranslation(["workspace", "auth", "layout", "chat"]);
+const { t: tLayout } = useTranslation("layout");
 
 /** 把 Layout 通过 header 插槽交给业务页头的 VNode 挂载到模板内。 */
 const VNodeHost = defineComponent({
@@ -220,6 +221,7 @@ function toSearchItem(session: SessionSummary) {
 }
 /** 防抖未落地时折叠成 loading 且不展示上一轮结果；行映射沿用目录口径清洗，时间列按展示时区格式化。 */
 const searchItems = computed<SessionSearchItem[]>(() => {
+	if (!searchOpen.value) return [];
 	if (!hasQuery.value) return distrustSessions(directory.snapshot.value.recent.sessions).map(toSearchItem);
 	const state = searchResults.snapshot.value;
 	if (state.pending) return [];
@@ -232,7 +234,7 @@ const searchView = computed(() => {
 			loading: recent.loading,
 			loadingMore: recent.loadingMore,
 			hasMore: recent.hasMore,
-			error: recent.error,
+			error: resolveSessionLoadError(recent.error, tLayout),
 			retry: () => recent.retry(),
 			loadMore: () => recent.loadMore(),
 		};
@@ -241,7 +243,7 @@ const searchView = computed(() => {
 		loading: state.pending || state.loading,
 		loadingMore: state.pending ? false : state.loadingMore,
 		hasMore: state.pending ? false : state.hasMore,
-		error: state.error,
+		error: resolveSessionLoadError(state.error, tLayout),
 		retry: () => searchResults.retry(),
 		loadMore: () => searchResults.loadMore(),
 	};
@@ -279,6 +281,7 @@ watch(
 );
 const isMobile = useIsMobile();
 const asideOpen = ref(!isMobile.value);
+const collapsedAsideSections = ref<string[]>([]);
 watch(isMobile, (mobile) => {
 	asideOpen.value = !mobile;
 });
@@ -338,49 +341,31 @@ const senderMcpServers = computed(() =>
 const memories = computed(() => resources.value?.memory_stores ?? null);
 const host = resolveHostCapabilities();
 const artifactHost = createArtifactHost(host);
-const remoteArtifacts = ref<ArtifactDescriptor[]>([]);
-const artifactVersion = ref(0);
-const artifactsSession = ref<string | null>(null);
-const artifactPoller = createArtifactPoller(() => (artifactVersion.value += 1));
-// 沙箱产物不进事件流：执行期间按间隔补取，回合收尾再补一次；时机口径与 React 端一致。
+const artifactFeed = computed(() => createSessionArtifacts(props.client, readableSessionId.value));
+const remoteArtifacts = shallowRef(artifactFeed.value.getSnapshot());
 watch(
-	[() => chat.turnRunning.value, sessionId],
-	([running, sid], previous) => {
-		if (running && sid) {
-			artifactPoller.start();
-			return;
-		}
-		const wasRunning = artifactPoller.running;
-		artifactPoller.stop();
-		if (wasRunning && sid && previous) artifactVersion.value += 1;
+	artifactFeed,
+	(feed, _previous, onCleanup) => {
+		remoteArtifacts.value = feed.getSnapshot();
+		const unsubscribe = feed.subscribe(() => {
+			remoteArtifacts.value = feed.getSnapshot();
+		});
+		const stop = feed.start();
+		onCleanup(() => {
+			unsubscribe();
+			stop?.();
+		});
 	},
+	{ immediate: true, flush: "sync" },
+);
+watch(
+	[artifactFeed, () => chat.turnRunning.value, asideOpen],
+	([feed, running, open]) => feed.setActivity(running, open),
 	{ immediate: true },
 );
-onScopeDispose(() => artifactPoller.stop());
-watch(
-	[readableSessionId, artifactVersion],
-	async ([sid], _previous, onCleanup) => {
-		if (!sid) {
-			artifactsSession.value = null;
-			remoteArtifacts.value = [];
-			return;
-		}
-		if (artifactsSession.value !== sid) {
-			artifactsSession.value = sid;
-			remoteArtifacts.value = [];
-		}
-		const controller = new AbortController();
-		onCleanup(() => controller.abort());
-		try {
-			const files = await loadSessionArtifacts(props.client, sid, controller.signal);
-			if (!controller.signal.aborted && readableSessionId.value === sid) remoteArtifacts.value = files;
-		} catch {
-			// 产物查询失败不回退消息流；详情面板保持已有/事件产物。
-		}
-	},
-	{ immediate: true },
+const artifacts = computed(() =>
+	artifactFeed.value.project(remoteArtifacts.value.files, readableSessionId.value ? chat.artifacts.value : []),
 );
-const artifacts = computed(() => mergeArtifacts(remoteArtifacts.value, chat.artifacts.value));
 const artifactActions = useArtifactActions(() => ({
 	client: props.client,
 	host: artifactHost,
@@ -388,36 +373,69 @@ const artifactActions = useArtifactActions(() => ({
 	artifacts: artifacts.value,
 }));
 const agentName = (slug: string) => agents.agents.value.find((agent) => agent.slug === slug)?.display_name ?? slug;
+const activeSection = computed<SessionSidebarSection>(() => {
+	const current = openedSummary.value;
+	const state = directory.snapshot.value;
+	if (
+		current &&
+		(current.history_only || (!state.loading && !state.groups.some((group) => group.slug === current.agent_slug)))
+	)
+		return "recent";
+	return selectedFrom.value?.sessionId === sessionId.value ? selectedFrom.value.section : "groups";
+});
+const activeGroupId = computed(() => (sessionId.value && activeSection.value === "groups" ? agentSlug.value : null));
+// 深链可能落在未分页加载的会话。仅从当前可读详情投影摘要，保留目录已有顺序和游标。
+const openedSummary = computed(() => {
+	const detail = sessionDetail.value;
+	if (
+		!detail ||
+		detail.session_id !== readableSessionId.value ||
+		detail.agent_slug !== agentSlug.value ||
+		detail.status === "archived"
+	)
+		return null;
+	return detail.history_only
+		? SessionSummarySchema.parse(detail)
+		: (activeSession.value ?? SessionSummarySchema.parse(detail));
+});
+function sidebarRows(rows: SessionSummary[], section: SessionSidebarSection, slug?: string) {
+	const current = openedSummary.value;
+	if (
+		current &&
+		activeSection.value === section &&
+		(section === "recent" || (current.agent_slug === slug && slug === activeGroupId.value)) &&
+		!rows.some((row) => row.session_id === current.session_id)
+	) {
+		return distrustSessions([current, ...rows]);
+	}
+	return distrustSessions(rows);
+}
 const groups = computed<SessionSidebarGroup[]>(() => {
 	return directory.snapshot.value.groups.map((group) => ({
 		id: group.slug,
 		name: agentName(group.slug),
 		canCreate: agents.agents.value.find((agent) => agent.slug === group.slug)?.permission !== "read",
-		sessions: distrustSessions(group.sessions),
+		sessions: sidebarRows(group.sessions, "groups", group.slug),
 		initialized: group.initialized,
 		loading: group.loading,
 		loadingMore: group.loadingMore,
 		hasMore: group.hasMore,
+		error: resolveSessionLoadError(group.error, tLayout),
 		onLoad: group.load,
 		onRetry: group.retry,
 		onLoadMore: group.loadMore,
 	}));
 });
 const recent = computed<SessionSidebarPage>(() => ({
-	sessions: distrustSessions(directory.snapshot.value.recent.sessions),
+	sessions: sidebarRows(directory.snapshot.value.recent.sessions, "recent"),
 	initialized: directory.snapshot.value.recent.initialized,
 	loading: directory.snapshot.value.recent.loading,
 	loadingMore: directory.snapshot.value.recent.loadingMore,
 	hasMore: directory.snapshot.value.recent.hasMore,
-	error: directory.snapshot.value.recent.error,
+	error: resolveSessionLoadError(directory.snapshot.value.recent.error, tLayout),
 	onRetry: directory.snapshot.value.recent.retry,
 	onLoadMore: directory.snapshot.value.recent.loadMore,
 }));
-
-const activeSection = computed<SessionSidebarSection>(() =>
-	selectedFrom.value?.sessionId === sessionId.value ? selectedFrom.value.section : "groups",
-);
-const activeGroupId = computed(() => (sessionId.value && activeSection.value === "groups" ? agentSlug.value : null));
 
 const pendingAction = computed(() => directory.actions.value.pending);
 const actionBusy = computed(() => directory.actions.value.busy);
@@ -732,18 +750,26 @@ function stopChat() {
 		:aside-label="t('chat:header.asideLabel')"
 		@aside-open-change="(open) => (asideOpen = open)"
 	>
-		<template #aside>
+		<template #aside="{ closeButton }">
 			<AsidePanel
 				v-if="!revoked && (currentAgent || sessionDetail)"
+				v-model:collapsed-sections="collapsedAsideSections"
+				:active="asideOpen"
 				:agent="currentAgent"
 				:resources="resources"
 				:memories="memories"
 				:artifacts="artifacts"
+				:artifacts-loading="remoteArtifacts.loading && !artifacts.length"
+				:artifacts-error="remoteArtifacts.error"
+				@artifacts-retry="artifactFeed.retry"
 				:multi-agent="chat.multiAgent.value"
-				:on-close="() => (asideOpen = false)"
 				:on-artifact-open="openArtifact"
 				:on-artifact-download="downloadArtifact"
-			/>
+			>
+				<template #closeButton>
+					<VNodeHost v-if="closeButton" :node="closeButton" />
+				</template>
+			</AsidePanel>
 		</template>
 		<template #sidebar="{ closeSidebar, closeButton }">
 			<SessionSidebar
@@ -757,7 +783,7 @@ function stopChat() {
 				:action-error="actionError"
 				:on-open-search="() => (searchOpen = true)"
 				:loading="directory.snapshot.value.loading"
-				:error="directory.snapshot.value.error"
+				:error="resolveSessionLoadError(directory.snapshot.value.error, tLayout)"
 				:agent-name="agentName"
 				@select="
 					(session, section) => {
@@ -997,7 +1023,10 @@ function stopChat() {
 				:sending="sending"
 				:can-send="!readOnly && (sessionId ? chat.canSend.value : true)"
 				:skills="senderSkills"
+				:mcp-servers="senderMcpServers"
 				:on-copy="copyMessageText"
+				:on-artifact-open="openArtifact"
+				:on-artifact-download="downloadArtifact"
 				:scroll-key="sessionId"
 				:multi-agent="chat.multiAgent.value"
 				@stop="stopChat"
@@ -1035,13 +1064,6 @@ function stopChat() {
 						</template>
 					</ExperienceSender>
 				</template>
-				<template #artifact="{ part }">
-					<ArtifactCard
-						:artifact="part.artifact"
-						:on-open="openArtifact"
-						:on-download="downloadArtifact"
-					/>
-				</template>
 				<template v-if="!readOnly && (chat.approvals.value.length > 0 || tools.pending || tools.awaitingConnection)" #approvals>
 					<ToolApprovalGroup
 						v-if="chat.approvals.value.length"
@@ -1051,9 +1073,14 @@ function stopChat() {
 						:on-stop="stopChat"
 					/>
 					<LocalApproval v-if="tools.pending" :workspace="local" :state="tools" :call="tools.pending" :stop="stopChat" />
-					<div v-else-if="tools.awaitingConnection" class="flex flex-wrap items-center justify-between gap-2">
-						<p role="status">{{ t("chat:localTools.waiting") }}</p>
-						<PillButton :chevron="false" @click="stopChat">{{ t("chat:localTools.stop") }}</PillButton>
+					<div v-else-if="tools.awaitingConnection" class="grid min-w-0 gap-3 rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] p-3 text-[length:var(--kit-text-label)] [overflow-wrap:anywhere] sm:p-4">
+						<p role="status" class="flex items-start gap-2">
+							<ToolIcon :size="16" class="mt-1 shrink-0 text-[var(--kit-warning-fg)]" />
+							{{ t("chat:localTools.waiting") }}
+						</p>
+						<div class="kit-approval-actions">
+							<button type="button" @click="stopChat">{{ t("chat:localTools.stop") }}</button>
+						</div>
 					</div>
 				</template>
 				<template #empty>

@@ -37,6 +37,22 @@ const input = () => document.querySelector<HTMLInputElement>('[data-testid="sess
 const row = (id: string) => document.querySelector<HTMLElement>(`[id$="-opt-${id}"]`);
 
 describe("SessionSearchDialog（Vue）", () => {
+	it("分页失败仍能选中已有结果，单行摘要可展开，重试不关闭搜索弹窗", async () => {
+		const wrapper = await mountDialog({ query: "登录", error: "搜索会话失败，请重试。", hasMore: true });
+		const alert = document.querySelector<HTMLElement>('[role="alert"]');
+		const details = alert?.querySelector("details");
+		expect(row("s1")?.getAttribute("aria-selected")).toBe("true");
+		expect(document.querySelector('[data-testid="session-search-load-more"]')).toBeNull();
+		expect(alert?.querySelector("summary")?.textContent).toBe("加载失败");
+		expect(details?.open).toBe(false);
+		alert?.querySelector("summary")?.click();
+		expect(details?.open).toBe(true);
+		expect(details?.querySelector("p")?.textContent).toBe("搜索会话失败，请重试。");
+		alert?.querySelector("button")?.click();
+		expect(wrapper.emitted("retry")).toHaveLength(1);
+		expect(wrapper.emitted("update:open")).toBeUndefined();
+	});
+
 	// 弹窗语义与结构：标题只读屏幕、检索框 combobox 接 listbox、行 44px 三列随业务映射注入。
 	it("打开时渲染检索框、kbd 提示与结果行，首行选中", async () => {
 		const wrapper = await mountDialog();

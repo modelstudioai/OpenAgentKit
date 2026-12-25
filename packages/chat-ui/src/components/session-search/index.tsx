@@ -35,12 +35,12 @@ export interface SessionSearchDialogProps {
 }
 
 const KBD_CLASS =
-	"flex h-6 items-center rounded-[var(--kit-radius-chip)] bg-[var(--kit-nav-active)] px-2 text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg)]";
+	"hidden h-6 items-center rounded-[var(--kit-radius-chip)] sm:flex bg-[var(--kit-nav-active)] px-2 text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg)]";
 const HINT_CLASS =
 	"text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg-muted)]";
 const STATUS_CLASS = "px-3 py-2 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]";
 
-/** 搜索弹窗（设计稿 252:29829）：遮罩 + 24px 圆角白卡，检索框、kbd 提示与 44px 结果行；
+/** 搜索弹窗（设计稿 252:29829）：遮罩 + 24px 圆角白卡，检索框、桌面提示与结果行，窄屏改用两行显示标题和元信息；
  * 键盘走 combobox/listbox 约定（↑↓ 移动、Enter 打开），焦点常驻输入框经 activedescendant 标注。 */
 export function SessionSearchDialog({
 	open,
@@ -96,7 +96,7 @@ export function SessionSearchDialog({
 					<Dialog.Content
 						aria-describedby={undefined}
 						data-testid="session-search-dialog"
-						className="flex max-h-[min(696px,85vh)] w-full max-w-[720px] flex-col gap-4 overflow-hidden rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-5 py-4 text-[var(--kit-fg)] shadow-[var(--kit-shadow-modal)] [animation:var(--kit-animate-dialog-in)]"
+						className="flex max-h-[min(696px,85vh)] w-full min-w-0 max-w-[720px] flex-col gap-4 overflow-hidden rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-5 py-4 text-[var(--kit-fg)] shadow-[var(--kit-shadow-modal)] [animation:var(--kit-animate-dialog-in)]"
 					>
 						<Dialog.Title className="sr-only">{strings.title}</Dialog.Title>
 						<div className="flex h-10 shrink-0 items-center gap-2 rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-3 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none">
@@ -128,7 +128,7 @@ export function SessionSearchDialog({
 							/>
 						</div>
 						<div className="flex min-h-0 flex-1 flex-col gap-2">
-							<div className="flex h-7 shrink-0 items-center justify-between px-3">
+							<div className="flex h-7 shrink-0 items-center justify-between gap-2 px-3">
 								<span className="text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-medium">
 									{strings.allTasks}
 								</span>
@@ -157,9 +157,9 @@ export function SessionSearchDialog({
 											<path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
 										</svg>
 									</kbd>
-									<span className={HINT_CLASS}>{strings.selectHint}</span>
+									<span className={`hidden sm:inline ${HINT_CLASS}`}>{strings.selectHint}</span>
 									<kbd className={KBD_CLASS}>Enter</kbd>
-									<span className={HINT_CLASS}>{strings.openHint}</span>
+									<span className={`hidden sm:inline ${HINT_CLASS}`}>{strings.openHint}</span>
 									<span className={HINT_CLASS}>{format(strings.count, { count: items.length })}</span>
 								</span>
 							</div>
@@ -182,21 +182,23 @@ export function SessionSearchDialog({
 										onClick={() => choose(item)}
 										// 悬停即选中（command palette 约定）：高亮跟随指针，行退出焦点链（tabIndex -1）。
 										onMouseMove={() => setActive(i)}
-										className={`flex h-11 w-full cursor-pointer items-center gap-4 rounded-[var(--kit-radius-panel)] px-3 text-left ${
+										className={`grid min-h-11 w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 rounded-[var(--kit-radius-panel)] px-3 py-1.5 text-left sm:flex sm:gap-4 sm:py-0 ${
 											i === index ? "bg-[var(--kit-nav-active)] shadow-[inset_0_0_0_1px_var(--kit-border)]" : ""
 										}`}
 									>
-										<span className="min-w-0 flex-1 truncate text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)]">
+										<span className="col-span-full min-w-0 flex-1 truncate text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)]">
 											{item.title}
 										</span>
-										{/* 工作目录列约占行宽一半（设计稿 656px 行内约 330px），超出截断。 */}
-										{item.meta ? <span className={`max-w-[50%] truncate ${HINT_CLASS}`}>{item.meta}</span> : null}
-										{item.date ? <span className={`shrink-0 tabular-nums ${HINT_CLASS}`}>{item.date}</span> : null}
+										{/* 桌面行内限制智能体名称宽度，窄屏与日期同列在标题下方。 */}
+										{item.meta ? <span className={`truncate sm:max-w-[50%] ${HINT_CLASS}`}>{item.meta}</span> : null}
+										{item.date ? (
+											<span className={`col-start-2 row-start-2 shrink-0 tabular-nums ${HINT_CLASS}`}>{item.date}</span>
+										) : null}
 									</button>
 								))}
 								{error ? (
 									<div className="pt-2">
-										<ErrorState message={error} onRetry={onRetry} />
+										<ErrorState summary={strings.loadFailed} message={error} onRetry={onRetry} />
 									</div>
 								) : null}
 								{!error && (loading || loadingMore) ? (

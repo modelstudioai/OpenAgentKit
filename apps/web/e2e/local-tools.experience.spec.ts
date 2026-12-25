@@ -109,7 +109,7 @@ async function expectToolMode(page: Page, mode: "preset" | "unsupported") {
 	expect((await response.json()).data).toEqual({ mode, pending: expect.any(Array) });
 }
 
-test("本地工具审批：CLI 首发绑定、刷新恢复、允许和拒绝、全自动与断开", async ({ page, request }, info) => {
+test("本地工具审批：CLI 首发绑定、刷新恢复、允许和拒绝、全自动与断开", async ({ page, request, isMobile }, info) => {
 	const slug = `tools-${Date.now().toString(36)}-${info.project.name}`;
 	await seedPresetAgent(request, slug);
 	const requests = observeLocalTools(page);
@@ -179,6 +179,7 @@ test("本地工具审批：CLI 首发绑定、刷新恢复、允许和拒绝、�
 		await page.getByRole("button", { name: "断开本机" }).click();
 		await expect(trigger).toHaveText("本地工具");
 
+		if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
 		await page.goto(`/chat/${slug}?lang=en`);
 		await connect("english");
 		const englishInput = page.getByLabel("Message", { exact: true });
@@ -187,6 +188,8 @@ test("本地工具审批：CLI 首发绑定、刷新恢复、允许和拒绝、�
 		await expect(approval).toContainText("Write files");
 		await expect(approval).not.toContainText(/\p{Script=Han}/u);
 		await checkApprovalButtons(approval, ["Stop turn", "Deny", "Allow once"]);
+		await expect(trigger).toContainText("Needs review");
+		expect(await trigger.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 		await approval.getByText("All arguments").click();
 		await expect(approval.getByText("kit_local_write", { exact: true })).toBeVisible();
 		await page.getByTestId("local-tools-deny").click();
@@ -365,7 +368,7 @@ test("本地工具审批：停止请求失败后仍可拒绝，核验失败时�
 		const close = settings.getByRole("button", { name: "关闭设置" });
 		await expect(close).toHaveText("");
 		await expect(close.locator("svg")).toBeVisible();
-		const inlineLayout = await settings.evaluate((dialog) => {
+		const toolLayout = await settings.evaluate((dialog) => {
 			const row = dialog.querySelector('[data-tool-id="read"]')?.closest("label");
 			const label = row?.querySelector<HTMLElement>('[title="读取文件"]');
 			const hint = row?.querySelector<HTMLElement>('[title^="按工作区相对路径读取文本"]');
@@ -375,13 +378,21 @@ test("本地工具审批：停止请求失败后仍可拒绝，核验失败时�
 			const sameRow = (a: Element, b: Element) =>
 				Math.abs(a.getBoundingClientRect().top - b.getBoundingClientRect().top) < 5;
 			return (
-				sameRow(label, hint) &&
-				getComputedStyle(hint).whiteSpace === "nowrap" &&
+				(matchMedia("(min-width: 40rem)").matches
+					? sameRow(label, hint)
+					: hint.getBoundingClientRect().top >= label.getBoundingClientRect().bottom - 1) &&
+				hint.scrollWidth <= hint.clientWidth + 1 &&
+				hint.scrollHeight <= hint.clientHeight + 1 &&
+				enable.getBoundingClientRect().bottom <= dialog.getBoundingClientRect().bottom &&
+				dialog.scrollWidth <= dialog.clientWidth + 1 &&
 				sameRow(enable, disconnect) &&
 				disconnect.getBoundingClientRect().right <= dialog.getBoundingClientRect().right
 			);
 		});
-		expect(inlineLayout).toBe(true);
+		expect(toolLayout).toBe(true);
+		await settings.getByRole("switch").scrollIntoViewIfNeeded();
+		await expect(close).toBeInViewport();
+		await expect(settings.getByTestId("local-tools-enable")).toBeInViewport();
 		await page.locator('input[data-tool-id="write"]').check();
 		await page.getByTestId("local-tools-enable").click();
 		await sendMessage(page, "用本机工具写入测试文件");
@@ -499,7 +510,8 @@ for await (const line of createInterface({input: process.stdin})) {
 	}
 });
 
-test("英文云端审批卡片的两个决策按钮等宽等高", async ({ page, request }, info) => {
+test("英文云端工具审批卡片的两个决策按钮等宽等高", async ({ page, request, isMobile }, info) => {
+	if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
 	const slug = `cloud-${Date.now().toString(36)}-${info.project.name}`;
 	await seedListedAgent(request, slug, slug);
 	await page.goto(`/chat/${slug}?lang=en`);
@@ -514,4 +526,8 @@ test("英文云端审批卡片的两个决策按钮等宽等高", async ({ page,
 	);
 	await card.getByRole("button", { name: "Deny" }).click();
 	await expect(card.getByRole("alert")).toContainText("Approval submission failed");
+	await expect(card.getByRole("button", { name: "Allow" })).toHaveCount(0);
+	await card.getByRole("button", { name: "Refresh status" }).click();
+	await expect(card.getByRole("alert")).toHaveCount(0);
+	await checkApprovalButtons(card, ["Deny", "Allow"]);
 });
