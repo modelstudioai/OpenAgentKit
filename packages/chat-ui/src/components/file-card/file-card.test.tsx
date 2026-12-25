@@ -25,7 +25,7 @@ describe("文件卡片", () => {
 		).not.toContain("<button");
 	});
 
-	// 已知类型走彩色图标，未知扩展回落 file 灰色空白文件兜底图标；字符徽标只服务已知类型。
+	// 已知类型走彩色图标，未知扩展回落 file 灰色空白文件兜底图标。
 	it("产物卡按扩展名渲染彩色图标，未知扩展回落 file 兜底图标", () => {
 		const html = renderToStaticMarkup(<ArtifactCard filename="报告.pdf" />);
 		expect(html).toContain("<img");
@@ -34,6 +34,14 @@ describe("文件卡片", () => {
 		expect(fallback).toContain("<img");
 		expect(fallback).toContain("data:image/png;base64,");
 		expect(fallback).not.toContain("XYZ");
+	});
+
+	// 同一文件在消息气泡与输入框附件必须同款：FileCard 已知类型同样走彩色类型图标。
+	it("文件卡按扩展名渲染彩色类型图标，与输入框附件同款", () => {
+		const html = renderToStaticMarkup(<FileCard name="报告.pdf" />);
+		expect(html).toContain("<img");
+		expect(html).toContain("data:image/png;base64,");
+		expect(html).not.toContain(">PDF<");
 	});
 
 	// MIME 优先于扩展名；别名归并到家族图标，未收录扩展回落 undefined 交给调用方。
