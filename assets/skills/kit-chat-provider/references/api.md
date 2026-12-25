@@ -622,7 +622,7 @@ export function createKitChatProvider(client: Pick<KitClient, "listEvents" | "st
 ```
 
 
-<!-- source-sha256: 6eb280beab119793ed33a2e14fe51de5c36c483f89f783e71ec3a21e8f17d81a; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
+<!-- source-sha256: baa4d594ae5ae767259dacefe117867428b19274529d22d1b25b3dec9001dcf7; doc-sha256: 57284fe303577139955dfc36657e9100ed82f5c283c7423cb541b84f536e54e7 -->
 
 ## StreamSessionOptions
 

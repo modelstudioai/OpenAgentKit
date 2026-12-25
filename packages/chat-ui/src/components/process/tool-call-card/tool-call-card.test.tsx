@@ -70,6 +70,19 @@ describe("工具调用卡", () => {
 		expect(text).toMatch(/<pre[^>]*>[\s\S]*# 标题[\s\S]*正文段落。/);
 	});
 
+	it("压缩成一行的 JSON 文本按两空格缩进展示，字符串内的转义保持原样", () => {
+		const html = renderToStaticMarkup(
+			<ToolCallCard
+				part={toolPart({
+					input: '{"name":"visual-creative"}',
+					output: '{"name":"visual-creative","content":"第一行\\n第二行"}',
+				})}
+			/>,
+		);
+		expect(html).toContain("{\n  &quot;name&quot;: &quot;visual-creative&quot;\n}");
+		expect(html).toContain("\n  &quot;content&quot;: &quot;第一行\\n第二行&quot;\n}");
+	});
+
 	it("残缺 JSON（截断的流式输出）回退为正文渲染，不报错", () => {
 		const html = renderToStaticMarkup(<ToolCallCard part={toolPart({ output: '{"partial": ' })} />);
 		expect(html).toContain("&quot;partial&quot;");
