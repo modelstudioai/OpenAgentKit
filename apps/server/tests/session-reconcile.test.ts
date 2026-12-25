@@ -10,11 +10,15 @@ import { KitSessionReconcilePendingEntity } from "../src/entity/tables/kit-sessi
 import { KitSessionReconcileProgressEntity } from "../src/entity/tables/kit-session-reconcile-progress.entity.ts";
 import { KitSessionsEntity } from "../src/entity/tables/kit-sessions.entity.ts";
 import type { ListedSessionMessage } from "../src/gateway/session-messages.ts";
+import { AgentAccessService } from "../src/service/shared/agent-access.ts";
+import { SessionIndexService } from "../src/service/shared/session/session-index.ts";
 import { SessionReconcileService } from "../src/service/shared/session/session-reconcile.ts";
+import { SessionUsageSnapshotService } from "../src/service/shared/usage/session-usage-snapshot.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { createSessionMessageJobStore } from "../src/store/session-message-jobs.ts";
 import { createMemorySessionMessageStore, type SessionMessageRow } from "../src/store/session-messages.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
+import { createSessionHistory } from "../src/utils/session-history.ts";
 
 const cleanup: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
@@ -606,5 +610,236 @@ describe("会话消息正文补同步定时任务", () => {
 		} finally {
 			process.off("unhandledRejection", onUnhandled);
 		}
+	});
+
+	it("打开历史完成同步后，夜间核对不再入队，原游标仍可续页", async () => {
+		const stores = await fixture();
+		await seedSession(stores, { sessionId: "sess_hist", aligned: false, eventId: null, epoch: null });
+		let releaseTail: () => void = () => undefined;
+		const held = new Promise<void>((resolve) => {
+			releaseTail = resolve;
+		});
+		let tailWaiting = false;
+		const run = stores
+			.service({
+				gateway: {
+					listMessageTail: async () => {
+						tailWaiting = true;
+						await held;
+						return listed("evt_2");
+					},
+				},
+			})
+			.runWindow();
+		for (let i = 0; i < 50 && !tailWaiting; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+		await stores.messages.upsert([
+			{ ...stored("sess_hist", "evt_1"), ordinal: 0 },
+			{ ...stored("sess_hist", "evt_2"), ordinal: 1 },
+		]);
+		const epoch = await stores.messages.rememberReplica("sess_hist", ["evt_1", "evt_2"]);
+		await stores.db.write((manager) =>
+			manager.update(
+				KitSessionsEntity,
+				{ session_id: "sess_hist" },
+				{ messages_synced_event_id: "evt_2", messages_synced_epoch: epoch },
+			),
+		);
+		const history = createSessionHistory({
+			attempts: 1,
+			jobs: stores.jobs,
+			messages: stores.messages,
+			sync: { syncInline: async () => undefined },
+			replica: async (sessionId) => {
+				const row = await stores.db.read((manager) => manager.findOneBy(KitSessionsEntity, { session_id: sessionId }));
+				return row
+					? {
+							status: row.status,
+							lastEventAt: row.last_event_at,
+							idleEpoch: null,
+							messagesSyncedEpoch: row.messages_synced_epoch,
+							messagesSyncedEventId: row.messages_synced_event_id,
+						}
+					: null;
+			},
+			tail: async () => ({ id: "evt_2", settled: true }),
+			providerEvents: async () => {
+				throw new Error("不应读云上整页");
+			},
+		});
+		const first = await history.events("sess_hist", { limit: 1 });
+		expect(first.events.map((item) => item.event_id)).toEqual(["evt_1"]);
+		expect(first.next_page_token).toBeTruthy();
+		releaseTail();
+		await run;
+		expect((await jobsOf(stores)).filter((row) => row.trigger_type === "reconcile")).toEqual([]);
+		const second = await history.events("sess_hist", { limit: 1, pageToken: first.next_page_token! });
+		expect(second.events.map((item) => item.event_id)).toEqual(["evt_2"]);
+	});
+
+	it("批内失败会等其余核对结束再重试，完成后计数和队列不再变化", async () => {
+		const stores = await fixture();
+		await seedSession(stores, { sessionId: "sess_a", aligned: false, eventId: "evt_old" });
+		await seedSession(stores, { sessionId: "sess_b", aligned: false, eventId: "evt_old" });
+		stores.tails.set("sess_a", listed("evt_new"));
+		stores.tails.set("sess_b", listed("evt_new"));
+		let releaseA: () => void = () => undefined;
+		const heldA = new Promise<void>((resolve) => {
+			releaseA = resolve;
+		});
+		let aWaiting = false;
+		let inflightB = 0;
+		const run = stores
+			.service({
+				jobs: {
+					...stores.jobs,
+					inflight: async (sessionId) => {
+						if (sessionId === "sess_b") {
+							inflightB += 1;
+							if (inflightB === 1) throw new Error("inflight probe failed");
+						}
+						return stores.jobs.inflight(sessionId);
+					},
+				},
+				gateway: {
+					listMessageTail: async (sessionId) => {
+						if (sessionId === "sess_a") {
+							aWaiting = true;
+							await heldA;
+						}
+						return listed("evt_new");
+					},
+				},
+			})
+			.runWindow();
+		for (let i = 0; i < 50 && (!aWaiting || inflightB < 1); i += 1)
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		expect((await progressOf(stores))?.status).not.toBe("done");
+		releaseA();
+		await run;
+		const progress = await progressOf(stores);
+		expect(progress?.status).toBe("done");
+		const checked = progress?.checked_count;
+		const queued = progress?.queued_count;
+		const claimed = await stores.jobs.claimSession("sess_a", "2026-12-23T16:30:00.000Z", "2026-12-23T18:00:00.000Z");
+		expect(claimed?.session_id).toBe("sess_a");
+		await new Promise((resolve) => setTimeout(resolve, 30));
+		expect((await progressOf(stores))?.checked_count).toBe(checked);
+		expect((await progressOf(stores))?.queued_count).toBe(queued);
+		const jobs = (await jobsOf(stores)).filter((row) => row.session_id === "sess_a");
+		expect(jobs).toHaveLength(1);
+	});
+
+	it("空会话副本读取超时后记待再核，并继续处理后续会话", async () => {
+		const stores = await fixture();
+		await seedSession(stores, { sessionId: "sess_empty", eventId: "", epoch: "rev", aligned: false });
+		await seedSession(stores, { sessionId: "sess_next", aligned: false, eventId: "evt_old" });
+		stores.tails.set("sess_next", listed("evt_new"));
+		await stores
+			.service({
+				replicaTimeoutMs: 20,
+				config: { ...config, concurrency: 1 },
+				messages: {
+					...stores.messages,
+					page: async (sessionId, limit) => {
+						if (sessionId === "sess_empty") await new Promise(() => undefined);
+						return stores.messages.page(sessionId, limit);
+					},
+				},
+			})
+			.runWindow();
+		expect((await pendingOf(stores, "sess_empty"))?.reason).toBe("check_failed");
+		expect((await jobsOf(stores)).map((row) => row.session_id)).toEqual(["sess_next"]);
+		expect((await progressOf(stores))?.status).toBe("done");
+	});
+
+	it("切段后未同步会话和旧副本会话都有进展", async () => {
+		const stores = await fixture(new Date("2026-12-23T19:59:59.000Z"));
+		for (const sessionId of ["sess_d1", "sess_d2", "sess_d3", "sess_d4"]) {
+			await seedSession(stores, { sessionId, eventId: null, epoch: null, aligned: false });
+			stores.tails.set(sessionId, listed("evt_new"));
+		}
+		await seedSession(stores, { sessionId: "sess_old", lastEventAt: oldAt });
+		const seen = new Set<string>();
+		await stores
+			.service({
+				config: { ...config, concurrency: 1 },
+				gateway: {
+					listMessageTail: async (sessionId) => {
+						seen.add(sessionId);
+						if (seen.size === 1) stores.setNow(new Date("2026-12-23T20:00:00.000Z"));
+						if (seen.size >= 4) stores.setNow(new Date("2026-12-23T22:00:00.000Z"));
+						return sessionId === "sess_old" ? listed("evt_1") : listed("evt_new");
+					},
+				},
+			})
+			.runWindow();
+		expect(seen.has("sess_old")).toBe(true);
+		expect([...seen].some((sessionId) => sessionId.startsWith("sess_d"))).toBe(true);
+	});
+
+	it("窗口结束后补录可被停止，且不收窗口后新建的会话", async () => {
+		const stores = await fixture(new Date("2026-12-23T21:59:00.000Z"));
+		for (const sessionId of ["sess_u1", "sess_u2", "sess_u3"]) {
+			await seedSession(stores, { sessionId, eventId: null, epoch: null, aligned: false });
+			stores.tails.set(sessionId, listed("evt_new"));
+		}
+		const service = stores.service({
+			config: { ...config, concurrency: 1 },
+			gateway: {
+				listMessageTail: async (sessionId) => {
+					stores.setNow(new Date("2026-12-23T22:00:00.000Z"));
+					return listed(`evt_${sessionId}`);
+				},
+			},
+		});
+		const run = service.runWindow();
+		for (let i = 0; i < 80; i += 1) {
+			const pending = await pendingOf(stores, "sess_u2");
+			if (pending?.reason === "unscanned" || (await progressOf(stores))?.status === "paused") break;
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		}
+		service.stop();
+		await seedSession(stores, {
+			sessionId: "sess_new",
+			eventId: null,
+			epoch: null,
+			aligned: false,
+			createdAt: "2026-12-23T22:01:00.000Z",
+			lastEventAt: "2026-12-23T22:01:00.000Z",
+		});
+		await run;
+		expect(await pendingOf(stores, "sess_new")).toBeNull();
+		expect((await progressOf(stores))?.status).toBe("paused");
+	});
+
+	it("删除会话索引时一并清掉待核名单", async () => {
+		const stores = await fixture();
+		await seedSession(stores, { sessionId: "sess_del" });
+		await stores.db.write((manager) =>
+			manager.insert(KitSessionReconcilePendingEntity, {
+				session_id: "sess_del",
+				reason: "check_failed",
+				noted_at: recentAt,
+				checked_at: recentAt,
+				stay_nights: 1,
+			}),
+		);
+		const index = new SessionIndexService(stores.db, new AgentAccessService(stores.db, { agentAccessMode: "prepare" }));
+		await index.remove("sess_del");
+		expect(await pendingOf(stores, "sess_del")).toBeNull();
+
+		await seedSession(stores, { sessionId: "sess_gone" });
+		await stores.db.write((manager) =>
+			manager.insert(KitSessionReconcilePendingEntity, {
+				session_id: "sess_gone",
+				reason: "check_failed",
+				noted_at: recentAt,
+				checked_at: recentAt,
+				stay_nights: 1,
+			}),
+		);
+		await new SessionUsageSnapshotService(stores.db).markDeleted("sess_gone", { remoteMissing: true });
+		expect(await pendingOf(stores, "sess_gone")).toBeNull();
 	});
 });

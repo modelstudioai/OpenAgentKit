@@ -89,6 +89,7 @@ export class SessionReconcileService {
 	private stopped = false;
 	private queuePaused = false;
 	private rescanned = false;
+	private preferRest = true;
 	private readonly query: SessionReconcileQuery;
 	private readonly now: () => Date;
 	private readonly sleep: (ms: number) => Promise<void>;
@@ -125,6 +126,7 @@ export class SessionReconcileService {
 	async runWindow() {
 		this.stopped = false;
 		this.queuePaused = false;
+		this.preferRest = true;
 		if (!reconcileWindow(this.now(), this.options.config).inWindow) return;
 		while (!this.stopped) {
 			if (!(await this.runWindowOnce())) return;
@@ -176,11 +178,15 @@ export class SessionReconcileService {
 		const current = await this.waitForTurn();
 		progress = (await this.query.readProgress()) ?? progress;
 		if (!current.inWindow) {
-			await this.finishUntil(progress, current.recentSince);
+			await this.finishUntil(progress, current);
 			return null;
 		}
 		if (this.stopped) return null;
 		if (!progress.phase) progress = await this.setPhase(progress, "pending");
+		if (this.inRestSlice(current) && progress.phase !== "rest") {
+			const mixed = await this.stepRestSlice(progress, current);
+			return mixed ?? this.advanceEmpty(progress);
+		}
 		const batch = await this.nextBatch(progress, current);
 		if (batch.ids.length === 0) {
 			if (progress.phase === "rest" && batch.done) {
@@ -258,7 +264,9 @@ export class SessionReconcileService {
 				if (result === "rate_limited") limited.push(sessionId);
 			}
 		});
-		await Promise.all(workers);
+		const settled = await Promise.allSettled(workers);
+		const failed = settled.find((result) => result.status === "rejected");
+		if (failed && failed.status === "rejected") throw failed.reason;
 		return retried ? [] : limited;
 	}
 
@@ -287,7 +295,7 @@ export class SessionReconcileService {
 			return "done";
 		}
 		try {
-			await this.applyMatch(sessionId, session!, progress, window, fromPending);
+			await this.applyMatch(sessionId, progress, window, fromPending);
 			return "done";
 		} catch (error) {
 			return this.handleCheckError(error, sessionId, progress, window, fromPending, retried);
@@ -308,55 +316,100 @@ export class SessionReconcileService {
 		return null;
 	}
 
-	private async applyMatch(
-		sessionId: string,
-		session: NonNullable<Awaited<ReturnType<SessionReconcileQuery["readSession"]>>>,
-		progress: ReconcileProgress,
-		window: Window,
-		fromPending: boolean,
-	) {
+	private async applyMatch(sessionId: string, progress: ReconcileProgress, window: Window, fromPending: boolean) {
 		const tail = await withTimeout(this.tailTimeoutMs, () =>
 			this.options.gateway.listMessageTail(sessionId, { signal: AbortSignal.timeout(this.tailTimeoutMs) }),
 		);
 		const mapped = tail ? { id: tail.id, settled: listedMessageSettled(tail) } : null;
-		let replicaTimedOut = false;
-		const match = await inspectReplicaAlignment({
-			sessionId,
-			tail: mapped,
-			savedEventId: session.messages_synced_event_id,
-			savedEpoch: session.messages_synced_epoch,
-			messages: {
-				page: (id, limit) => this.options.messages.page(id, limit),
-				matchesReplica: async (id, expected) => {
-					try {
-						return await withTimeout(this.replicaTimeoutMs, () => this.options.messages.matchesReplica(id, expected));
-					} catch {
-						replicaTimedOut = true;
-						return false;
-					}
-				},
-			},
-		});
-		if (replicaTimedOut) {
+		const latest = await this.query.readSession(sessionId);
+		if (await this.shouldSkip(sessionId, latest)) {
+			await this.skip(sessionId, progress, window, fromPending);
+			return;
+		}
+		if (await this.options.jobs.inflight(sessionId)) {
+			await this.keepPending(sessionId, "syncing", progress, window, fromPending, false);
+			await this.query.markChecked(sessionId, window.windowStartedAt);
+			return;
+		}
+		let match: Awaited<ReturnType<SessionReconcileService["inspectLatest"]>>;
+		try {
+			match = await this.inspectLatest(sessionId, mapped, latest!);
+		} catch {
 			await this.keepPending(sessionId, "check_failed", progress, window, fromPending, true);
-		} else if (match.kind === "unsettled") {
+			await this.query.markChecked(sessionId, window.windowStartedAt);
+			return;
+		}
+		if (match.kind === "unsettled") {
 			await this.keepPending(sessionId, "unsettled", progress, window, fromPending, true);
 		} else if (match.kind === "aligned") {
 			await this.leavePending(sessionId, progress, window.recentSince);
 			await this.query.bump("checked_count");
 			if (fromPending) await this.query.bump("pending_checked_count");
-		} else {
-			await this.options.jobs.accept({
-				webhookId: `recon_${randomUUID()}`,
-				sessionId,
-				triggerType: "reconcile",
-				now: this.now().toISOString(),
-			});
-			this.options.wake();
+		} else if (await this.enqueueIfStillMismatched(sessionId, mapped, latest!, progress, window, fromPending)) {
 			await this.keepPending(sessionId, "syncing", progress, window, fromPending, true);
 			await this.query.bump("queued_count");
 		}
 		await this.query.markChecked(sessionId, window.windowStartedAt);
+	}
+
+	private inspectLatest(
+		sessionId: string,
+		tail: { id: string; settled: boolean } | null,
+		session: NonNullable<Awaited<ReturnType<SessionReconcileQuery["readSession"]>>>,
+	) {
+		return withTimeout(this.replicaTimeoutMs, () =>
+			inspectReplicaAlignment({
+				sessionId,
+				tail,
+				savedEventId: session.messages_synced_event_id,
+				savedEpoch: session.messages_synced_epoch,
+				messages: this.options.messages,
+			}),
+		);
+	}
+
+	/** 云端末条返回后副本可能已被打开历史写完。入队前按最新版本、在途任务和删除状态再判一次。 */
+	private async enqueueIfStillMismatched(
+		sessionId: string,
+		tail: { id: string; settled: boolean } | null,
+		session: NonNullable<Awaited<ReturnType<SessionReconcileQuery["readSession"]>>>,
+		progress: ReconcileProgress,
+		window: Window,
+		fromPending: boolean,
+	) {
+		const latest = await this.query.readSession(sessionId);
+		if (await this.shouldSkip(sessionId, latest)) {
+			await this.skip(sessionId, progress, window, fromPending);
+			return false;
+		}
+		if (await this.options.jobs.inflight(sessionId)) {
+			await this.keepPending(sessionId, "syncing", progress, window, fromPending, false);
+			return false;
+		}
+		const current = latest!;
+		const match =
+			current.messages_synced_event_id !== session.messages_synced_event_id ||
+			current.messages_synced_epoch !== session.messages_synced_epoch
+				? await this.inspectLatest(sessionId, tail, current)
+				: ({ kind: "mismatch" } as const);
+		if (match.kind === "aligned") {
+			await this.leavePending(sessionId, progress, window.recentSince);
+			await this.query.bump("checked_count");
+			if (fromPending) await this.query.bump("pending_checked_count");
+			return false;
+		}
+		if (match.kind === "unsettled") {
+			await this.keepPending(sessionId, "unsettled", progress, window, fromPending, true);
+			return false;
+		}
+		await this.options.jobs.accept({
+			webhookId: `recon_${randomUUID()}`,
+			sessionId,
+			triggerType: "reconcile",
+			now: this.now().toISOString(),
+		});
+		this.options.wake();
+		return true;
 	}
 
 	private async handleCheckError(
@@ -450,8 +503,15 @@ export class SessionReconcileService {
 		return activeAt < recentSince;
 	}
 
-	private async nextBatch(progress: ReconcileProgress, window: Window): Promise<Batch> {
-		const limit = this.options.config.concurrency;
+	private inRestSlice(window: Window) {
+		return this.now().getTime() >= window.restAt.getTime();
+	}
+
+	private async nextBatch(
+		progress: ReconcileProgress,
+		window: Window,
+		limit = this.options.config.concurrency,
+	): Promise<Batch> {
 		if (progress.phase === "pending" || !progress.phase) {
 			if (progress.pending_checked_count >= this.pendingNightLimit) {
 				return { ids: [], done: true, lastId: null, fromPending: true };
@@ -470,10 +530,53 @@ export class SessionReconcileService {
 			const ids = await this.query.listRecent(progress, window.windowStartedAt, window.recentSince, limit);
 			return { ids, done: ids.length === 0, lastId: ids.at(-1) ?? null, fromPending: false };
 		}
+		return this.nextRestBatch(progress, window, limit);
+	}
+
+	private async nextRestBatch(progress: ReconcileProgress, window: Window, limit: number): Promise<Batch> {
 		const gaps = await this.query.listGaps(window.windowStartedAt, limit);
 		if (gaps.length > 0) return { ids: gaps, done: false, lastId: null, fromPending: false };
 		const ids = await this.query.listRest(progress, window.windowStartedAt, window.recentSince, limit);
 		return { ids, done: ids.length === 0, lastId: ids.at(-1) ?? null, fromPending: false };
+	}
+
+	private sliceLimits() {
+		const concurrency = this.options.config.concurrency;
+		if (concurrency === 1) return { concurrency, restLimit: 1, frontLimit: 1 };
+		const restLimit = Math.max(1, Math.floor(concurrency / 2));
+		return { concurrency, restLimit, frontLimit: Math.max(1, concurrency - restLimit) };
+	}
+
+	private takeSliceTurn(restBatch: Batch, frontBatch: Batch) {
+		if (this.options.config.concurrency !== 1) return { restBatch, frontBatch };
+		if (this.preferRest && restBatch.ids.length > 0) {
+			frontBatch = { ids: [], done: frontBatch.done, lastId: null, fromPending: frontBatch.fromPending };
+		} else if (frontBatch.ids.length > 0) {
+			restBatch = { ids: [], done: restBatch.done, lastId: null, fromPending: false };
+		}
+		this.preferRest = !this.preferRest;
+		return { restBatch, frontBatch };
+	}
+
+	/** 切段后前三类继续推进，同时给其余主会话保留批次配额。两边都空时返回 null。 */
+	private async stepRestSlice(progress: ReconcileProgress, window: Window, rescan = false) {
+		const { restLimit, frontLimit } = this.sliceLimits();
+		const loadedRest = await this.nextRestBatch(progress, window, restLimit);
+		const loadedFront = await this.nextBatch(progress, window, frontLimit);
+		const frontEmpty = loadedFront.ids.length === 0;
+		const { restBatch, frontBatch } = this.takeSliceTurn(loadedRest, loadedFront);
+		if (frontBatch.ids.length === 0 && restBatch.ids.length === 0) return null;
+		if (restBatch.ids.length > 0) await this.processBatch(restBatch, progress, window);
+		if (frontBatch.ids.length > 0) await this.processBatch(frontBatch, progress, window);
+		else if (frontEmpty) progress = rescan ? await this.advanceRescan(progress) : await this.advanceEmpty(progress);
+		const now = this.now().toISOString();
+		const frontCursor =
+			progress.phase === "pending" || frontBatch.lastId == null ? progress.cursor_session_id : frontBatch.lastId;
+		return this.query.updateProgress({
+			cursor_session_id: frontCursor,
+			rest_cursor_session_id: restBatch.lastId ?? progress.rest_cursor_session_id,
+			heartbeat_at: now,
+		});
 	}
 
 	private async advanceEmpty(progress: ReconcileProgress) {
@@ -511,19 +614,26 @@ export class SessionReconcileService {
 		});
 	}
 
+	private async rescanStep(current: ReconcileProgress, live: Window) {
+		if (this.inRestSlice(live)) {
+			const mixed = await this.stepRestSlice(current, live, true);
+			if (mixed) return mixed;
+			return this.recentScanDone(current) ? null : this.advanceRescan(current);
+		}
+		const batch = await this.nextBatch(current, live);
+		if (batch.ids.length === 0) return this.recentScanDone(current) ? null : this.advanceRescan(current);
+		await this.processBatch(batch, current, live);
+		return this.afterBatch(current, batch);
+	}
+
 	private async rescanFront(progress: ReconcileProgress) {
 		let current = await this.setPhase(progress, "dirty", { dirty: "event_id_null", cursor: null });
 		while (!this.stopped) {
 			const live = await this.waitForQueue();
 			if (!live.inWindow) return current;
-			const batch = await this.nextBatch(current, live);
-			if (batch.ids.length === 0) {
-				if (this.recentScanDone(current)) return current;
-				current = await this.advanceRescan(current);
-				continue;
-			}
-			await this.processBatch(batch, current, live);
-			current = await this.afterBatch(current, batch);
+			const next = await this.rescanStep(current, live);
+			if (!next) return current;
+			current = next;
 		}
 		return current;
 	}
@@ -551,36 +661,62 @@ export class SessionReconcileService {
 		return progress;
 	}
 
-	private async enqueueUnscanned(window: Window) {
-		const started = window.windowStartedAt;
+	private dirtySegmentOpen(progress: ReconcileProgress, segment: DirtySegment) {
+		if (progress.phase === "recent" || progress.phase === "rest") return false;
+		if (progress.phase !== "dirty") return true;
+		const current = (progress.cursor_dirty_segment as DirtySegment) || "event_id_null";
+		return DIRTY_SEGMENTS.indexOf(segment) >= DIRTY_SEGMENTS.indexOf(current);
+	}
+
+	private recentSegmentOpen(progress: ReconcileProgress, segment: RecentSegment) {
+		if (progress.phase === "rest") return false;
+		if (progress.phase !== "recent") return true;
+		const current = (progress.cursor_recent_segment as RecentSegment) || "last_event_at";
+		return RECENT_SEGMENTS.indexOf(segment) >= RECENT_SEGMENTS.indexOf(current);
+	}
+
+	private async enqueueUnscanned(window: Window, progress: ReconcileProgress) {
+		const started = progress.window_started_at ?? window.windowStartedAt;
+		const createdBefore = window.until.toISOString();
+		const limit = this.options.config.concurrency;
 		for (const segment of DIRTY_SEGMENTS) {
-			await this.writeUnscanned(async () =>
+			if (!this.dirtySegmentOpen(progress, segment) || this.stopped) continue;
+			const cursor =
+				progress.phase === "dirty" && progress.cursor_dirty_segment === segment ? progress.cursor_session_id : null;
+			await this.writeUnscanned(cursor, (next) =>
 				this.query.listDirty(
-					{ cursor_dirty_segment: segment, cursor_session_id: null } as ReconcileProgress,
+					{ cursor_dirty_segment: segment, cursor_session_id: next } as ReconcileProgress,
 					started,
-					this.options.config.concurrency,
+					limit,
+					createdBefore,
 				),
 			);
 		}
 		for (const segment of RECENT_SEGMENTS) {
-			await this.writeUnscanned(async () =>
+			if (!this.recentSegmentOpen(progress, segment) || this.stopped) continue;
+			const cursor =
+				progress.phase === "recent" && progress.cursor_recent_segment === segment ? progress.cursor_session_id : null;
+			await this.writeUnscanned(cursor, (next) =>
 				this.query.listRecent(
-					{ cursor_recent_segment: segment, cursor_session_id: null } as ReconcileProgress,
+					{ cursor_recent_segment: segment, cursor_session_id: next } as ReconcileProgress,
 					started,
 					window.recentSince,
-					this.options.config.concurrency,
+					limit,
+					createdBefore,
 				),
 			);
 		}
 	}
 
-	private async writeUnscanned(load: () => Promise<string[]>) {
+	private async writeUnscanned(startCursor: string | null, load: (cursor: string | null) => Promise<string[]>) {
 		const now = this.now().toISOString();
+		let cursor = startCursor;
 		for (;;) {
-			const ids = await load();
+			if (this.stopped) return;
+			const ids = await load(cursor);
 			if (ids.length === 0) return;
-			let wrote = false;
 			for (const sessionId of ids) {
+				if (this.stopped) return;
 				if (await this.query.readPending(sessionId)) continue;
 				await this.query.savePending({
 					session_id: sessionId,
@@ -589,20 +725,13 @@ export class SessionReconcileService {
 					checked_at: null,
 					stay_nights: 1,
 				});
-				wrote = true;
 			}
-			if (!wrote) return;
+			cursor = ids.at(-1) ?? cursor;
 		}
 	}
 
-	private async finishUntil(progress: ReconcileProgress, recentSince: string) {
-		if (progress.phase !== "rest") {
-			await this.enqueueUnscanned({
-				...reconcileWindow(this.now(), this.options.config),
-				windowStartedAt: progress.window_started_at ?? "",
-				recentSince,
-			});
-		}
+	private async finishUntil(progress: ReconcileProgress, window: Window) {
+		if (!this.stopped && progress.phase !== "rest") await this.enqueueUnscanned(window, progress);
 		await this.query.updateProgress({
 			status: "paused",
 			finished_at: null,

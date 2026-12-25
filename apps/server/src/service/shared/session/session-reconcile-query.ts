@@ -171,30 +171,48 @@ export class SessionReconcileQuery {
 		return rows.map((row) => row.session_id);
 	}
 
-	listDirty(progress: ReconcileProgress, windowStartedAt: string, limit: number) {
+	listDirty(progress: ReconcileProgress, windowStartedAt: string, limit: number, createdBefore?: string) {
 		const segment = (progress.cursor_dirty_segment as DirtySegment) || "event_id_null";
-		return this.listSessions(windowStartedAt, limit, progress.cursor_session_id, (query) => {
-			if (segment === "event_id_null") query.andWhere("session.messages_synced_event_id IS NULL");
-			if (segment === "epoch_null") {
-				query
-					.andWhere("session.messages_synced_event_id IS NOT NULL")
-					.andWhere("session.messages_synced_epoch IS NULL");
-			}
-			if (segment === "epoch_empty") {
-				query.andWhere("session.messages_synced_event_id IS NOT NULL").andWhere("session.messages_synced_epoch = ''");
-			}
-		});
+		return this.listSessions(
+			windowStartedAt,
+			limit,
+			progress.cursor_session_id,
+			(query) => {
+				if (segment === "event_id_null") query.andWhere("session.messages_synced_event_id IS NULL");
+				if (segment === "epoch_null") {
+					query
+						.andWhere("session.messages_synced_event_id IS NOT NULL")
+						.andWhere("session.messages_synced_epoch IS NULL");
+				}
+				if (segment === "epoch_empty") {
+					query.andWhere("session.messages_synced_event_id IS NOT NULL").andWhere("session.messages_synced_epoch = ''");
+				}
+			},
+			createdBefore,
+		);
 	}
 
-	listRecent(progress: ReconcileProgress, windowStartedAt: string, recentSince: string, limit: number) {
+	listRecent(
+		progress: ReconcileProgress,
+		windowStartedAt: string,
+		recentSince: string,
+		limit: number,
+		createdBefore?: string,
+	) {
 		const segment = (progress.cursor_recent_segment as RecentSegment) || "last_event_at";
-		return this.listSessions(windowStartedAt, limit, progress.cursor_session_id, (query) => {
-			if (segment === "last_event_at") query.andWhere("session.last_event_at >= :since", { since: recentSince });
-			else
-				query
-					.andWhere("session.last_event_at IS NULL")
-					.andWhere("session.created_at >= :since", { since: recentSince });
-		});
+		return this.listSessions(
+			windowStartedAt,
+			limit,
+			progress.cursor_session_id,
+			(query) => {
+				if (segment === "last_event_at") query.andWhere("session.last_event_at >= :since", { since: recentSince });
+				else
+					query
+						.andWhere("session.last_event_at IS NULL")
+						.andWhere("session.created_at >= :since", { since: recentSince });
+			},
+			createdBefore,
+		);
 	}
 
 	listRest(progress: ReconcileProgress, windowStartedAt: string, recentSince: string, limit: number) {
@@ -216,6 +234,7 @@ export class SessionReconcileQuery {
 		limit: number,
 		cursor: string | null,
 		filter: (query: SelectQueryBuilder<KitSessionsEntity>) => void,
+		createdBefore?: string,
 	) {
 		const rows = await this.db.read(async (manager) => {
 			const query = manager
@@ -243,6 +262,7 @@ export class SessionReconcileQuery {
 				)
 				.setParameter("window", windowStartedAt);
 			filter(query);
+			if (createdBefore) query.andWhere("session.created_at < :createdBefore", { createdBefore });
 			if (cursor) query.andWhere("session.session_id > :cursor", { cursor });
 			return query.orderBy("session.session_id", "ASC").limit(limit).getRawMany<{ session_id: string }>();
 		});
@@ -259,4 +279,9 @@ export class SessionReconcileQuery {
 				.execute(),
 		);
 	}
+}
+
+export async function clearReconcileSessionRows(write: StoreDatabase["write"], sessionId: string) {
+	await write((manager) => manager.delete(KitSessionReconcilePendingEntity, { session_id: sessionId }));
+	await write((manager) => manager.delete(KitSessionReconcileCheckedEntity, { session_id: sessionId }));
 }
