@@ -17,6 +17,7 @@ import {
 const TAIL_TIMEOUT_MS = 10_000;
 const REPLICA_TIMEOUT_MS = 30_000;
 const RATE_LIMIT_WAIT_MS = 30_000;
+const WINDOW_RETRY_MS = 1_000;
 const QUEUE_PAUSE_AT = 100;
 const QUEUE_RESUME_BELOW = 50;
 const PENDING_NIGHT_LIMIT = 2_000;
@@ -124,37 +125,61 @@ export class SessionReconcileService {
 	async runWindow() {
 		this.stopped = false;
 		this.queuePaused = false;
-		const window = reconcileWindow(this.now(), this.options.config);
-		if (!window.inWindow) return;
-		try {
-			let progress = await this.query.ensureProgress();
-			if (progress.window_started_at === window.windowStartedAt && progress.status === "done") return;
-			progress = await this.beginOrResume(progress, window.windowStartedAt);
-			this.rescanned = progress.phase === "rest";
-			while (!this.stopped) {
-				const next = await this.stepWindow(progress);
-				if (!next) return;
-				progress = next;
-			}
-		} catch (error) {
-			await this.query
-				.updateProgress({
-					last_error: (error instanceof Error ? error.message : "核对失败").slice(0, 200),
-					status: "paused",
-				})
-				.catch(() => undefined);
+		if (!reconcileWindow(this.now(), this.options.config).inWindow) return;
+		while (!this.stopped) {
+			if (!(await this.runWindowOnce())) return;
 		}
 	}
 
+	/** 跑完本夜或窗口结束时返回 false；整轮失败且仍在窗口内时返回 true，由外层续跑。 */
+	private async runWindowOnce() {
+		const window = reconcileWindow(this.now(), this.options.config);
+		if (!window.inWindow) return false;
+		try {
+			await this.scanWindow(window.windowStartedAt);
+			return false;
+		} catch (error) {
+			await this.pauseAfterError(error);
+			return this.shouldRetryWindow();
+		}
+	}
+
+	private async scanWindow(windowStartedAt: string) {
+		let progress = await this.query.ensureProgress();
+		if (progress.window_started_at === windowStartedAt && progress.status === "done") return;
+		progress = await this.beginOrResume(progress, windowStartedAt);
+		this.rescanned = progress.phase === "rest";
+		while (!this.stopped) {
+			const next = await this.stepWindow(progress);
+			if (!next) return;
+			progress = next;
+		}
+	}
+
+	private async pauseAfterError(error: unknown) {
+		await this.query
+			.updateProgress({
+				last_error: (error instanceof Error ? error.message : "核对失败").slice(0, 200),
+				status: "paused",
+			})
+			.catch(() => undefined);
+	}
+
+	private async shouldRetryWindow() {
+		if (this.stopped) return false;
+		if (!reconcileWindow(this.now(), this.options.config).inWindow) return false;
+		await this.sleep(WINDOW_RETRY_MS);
+		return true;
+	}
+
 	private async stepWindow(progress: ReconcileProgress) {
-		const current = await this.waitForTurn(progress);
+		const current = await this.waitForTurn();
 		progress = (await this.query.readProgress()) ?? progress;
 		if (!current.inWindow) {
 			await this.finishUntil(progress, current.recentSince);
 			return null;
 		}
 		if (this.stopped) return null;
-		if (progress.phase !== "rest" && this.now() >= current.restAt) return this.enterRest(progress, current);
 		if (!progress.phase) progress = await this.setPhase(progress, "pending");
 		const batch = await this.nextBatch(progress, current);
 		if (batch.ids.length === 0) {
@@ -168,11 +193,10 @@ export class SessionReconcileService {
 		return this.afterBatch(progress, batch);
 	}
 
-	private async waitForTurn(progress: ReconcileProgress) {
+	private async waitForTurn() {
 		while (!this.stopped) {
 			const current = reconcileWindow(this.now(), this.options.config);
 			if (!current.inWindow) return current;
-			if (progress.phase !== "rest" && this.now() >= current.restAt) return current;
 			if (await this.queueBusy()) {
 				await this.sleep(1_000);
 				continue;
@@ -485,13 +509,6 @@ export class SessionReconcileService {
 			...(progress.phase === "rest" ? { rest_cursor_session_id: cursor } : {}),
 			heartbeat_at: now,
 		});
-	}
-
-	private async enterRest(progress: ReconcileProgress, window: Window) {
-		await this.enqueueUnscanned(window);
-		const rescanned = await this.rescanFront(progress);
-		this.rescanned = true;
-		return this.setPhase(rescanned, "rest", { cursor: rescanned.rest_cursor_session_id });
 	}
 
 	private async rescanFront(progress: ReconcileProgress) {

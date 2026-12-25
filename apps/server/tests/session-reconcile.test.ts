@@ -436,7 +436,7 @@ describe("会话消息正文补同步定时任务", () => {
 		expect((await jobsOf(stores)).map((row) => row.session_id).sort()).toEqual(["sess_1", "sess_2"]);
 	});
 
-	it("到结束时刻暂停；错过整窗不补跑；到 REST_AT 先做完当前批再切段", async () => {
+	it("到结束时刻暂停；错过整窗不补跑；到 REST_AT 先做完当前批再继续核未同步会话", async () => {
 		const stores = await fixture(new Date("2026-12-23T21:59:00.000Z"));
 		await seedSession(stores, { sessionId: "sess_late", aligned: false, eventId: "evt_old" });
 		stores.tails.set("sess_late", listed("evt_new"));
@@ -475,8 +475,32 @@ describe("会话消息正文补同步定时任务", () => {
 				},
 			})
 			.runWindow();
-		expect(seen).toBeGreaterThanOrEqual(1);
-		expect((await progressOf(rest))?.phase === "rest" || (await progressOf(rest))?.status === "done").toBe(true);
+		expect(seen).toBe(2);
+		expect((await jobsOf(rest)).map((row) => row.session_id).sort()).toEqual(["sess_r1", "sess_r2"]);
+		expect(await pendingOf(rest, "sess_r2")).toMatchObject({ reason: "syncing" });
+		expect((await progressOf(rest))?.status).toBe("done");
+	});
+
+	it("窗口内整轮失败后继续核对本夜剩余会话", async () => {
+		const stores = await fixture();
+		await seedSession(stores, { sessionId: "sess_retry_window", aligned: false, eventId: "evt_old" });
+		stores.tails.set("sess_retry_window", listed("evt_new"));
+		let calls = 0;
+		await stores
+			.service({
+				jobs: {
+					...stores.jobs,
+					activeCount: async () => {
+						calls += 1;
+						if (calls === 1) throw new Error("queue probe failed");
+						return stores.jobs.activeCount();
+					},
+				},
+			})
+			.runWindow();
+		expect(calls).toBeGreaterThan(1);
+		expect((await jobsOf(stores)).map((row) => row.session_id)).toEqual(["sess_retry_window"]);
+		expect((await progressOf(stores))?.status).toBe("done");
 	});
 
 	it("同步成功后清掉名单行", async () => {
