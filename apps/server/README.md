@@ -105,6 +105,11 @@ C 批次启动前移除旧静态管理员令牌，按[升级手册](../../docs/a
 | `KIT_AGENT_ACCESS_MODE` | `enforced` | 员工智能体鉴权。已有部署可用 `prepare` 保留准备期访问并配置授权，切到 `enforced` 后按名单生效 |
 | `KIT_DATABASE_URL` | 空 | 使用 MySQL 或 PostgreSQL 时填写所选数据库的连接地址 |
 | `KIT_MONGODB_URL` | `mongodb://127.0.0.1:27017/kit` | 消息正文存储的单连接串，须包含数据库名；设为 `off` 则不回写，员工历史直接读云端。可明确识别的未编码凭据由连接层处理，整条连接串加引号 |
+| `KIT_SESSION_RECONCILE_ENABLED` | `true` | 会话消息正文补同步定时任务。未配置 MongoDB 时不启动 |
+| `KIT_SESSION_RECONCILE_TZ` | `Asia/Shanghai` | 会话消息正文补同步定时任务使用的时区，默认北京时间。开始和结束时刻按它计算 |
+| `KIT_SESSION_RECONCILE_START_AT` | `00:00` | 每天开始执行的时刻，格式 `HH:mm` |
+| `KIT_SESSION_RECONCILE_UNTIL` | `06:00` | 窗口结束时刻，不能跨过当天午夜。前三分之二优先核对待再核、未同步和近一天会话，后三分之一核对其余主会话 |
+| `KIT_SESSION_RECONCILE_CONCURRENCY` | `50` | 定时任务并发数量限制。必须是正整数 |
 | `KIT_CORS_ORIGINS` | 本地开发来源 | 跨域白名单，支持 `http://127.0.0.1:*` loopback 通配 |
 | `KIT_PUBLIC_BASE_URL` | 空 | 跨域部署时覆盖前端 `apiBaseUrl`，不是百炼回调地址 |
 | `KIT_EVAL_WORKSPACES` | 空 | 管理端评测浏览的 workspace 根目录，逗号分隔 |
