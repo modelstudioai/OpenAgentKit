@@ -44,7 +44,7 @@ import { AGENT_AVATARS } from "../../../../web/src/lib/agent-avatars.ts";
 import { useTranslation } from "../../i18n/index.ts";
 import { resolveSessionLoadError } from "../../i18n/server-error.ts";
 import { formatBeijingTime } from "../../lib/beijing-time.ts";
-import { type Branding, DEFAULT_BRAND_PRODUCT_NAME } from "../../lib/branding.ts";
+import type { Branding } from "../../lib/branding.ts";
 import {
 	createTurnCompletionTracker,
 	requestCompletionNotificationPermission,
@@ -112,7 +112,6 @@ const directory = useSessionDirectory({
 });
 const agents = useAgentCatalog({ client: props.client });
 /** 新聊天页欢迎语的产品名（拍板稿 v4：欢迎使用 {{name}}）。 */
-const productName = computed(() => props.branding.productName.trim() || DEFAULT_BRAND_PRODUCT_NAME);
 const search = ref("");
 const selectedAgent = ref("");
 const selectedFrom = ref<{ sessionId: string; section: SessionSidebarSection } | null>(null);
@@ -968,7 +967,6 @@ function stopChat() {
 		<NewChatView
 			v-else-if="view === 'new'"
 			v-model:value="draft"
-			:product-name="productName"
 			:agents="agents.agents.value"
 			:loading="agents.loading.value"
 			:loaded="agents.loaded.value"

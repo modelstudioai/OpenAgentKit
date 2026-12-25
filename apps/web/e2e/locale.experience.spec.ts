@@ -15,7 +15,10 @@ test("?lang=en 直达渲染英文界面", async ({ page, request }) => {
 	const resourcePanel = page.getByRole("button", { name: /^(Open|Close) Resource panel$/i });
 	await expect(resourcePanel).toHaveCount(0);
 	await openSessionList(page);
-	await expect(page.getByRole("button", { name: "New task", exact: true })).toBeVisible();
+	const newTask = page.getByRole("button", { name: "New task", exact: true });
+	await newTask.click();
+	await expect(page.getByText(/^Good (morning|afternoon|evening)!$/)).toBeVisible();
+	await expect(page.getByText("Tell me what you need ...", { exact: true })).toBeVisible();
 });
 
 test("语言切换写回本地存储并跨刷新保持", async ({ page }) => {

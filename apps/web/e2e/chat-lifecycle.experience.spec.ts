@@ -136,11 +136,11 @@ test("会话归档与删除：两段式确认闸门 + 列表刷新", async ({ pa
 		await expect(actionSlot).toHaveCSS("opacity", "1");
 		await page.keyboard.press("Enter");
 		await expect(archiveItem).toBeVisible();
-		await archiveItem.focus();
-		await page.keyboard.press("Enter");
+		await archiveItem.press("Enter");
 		await expect(page.getByRole("alertdialog", { name: "归档会话" })).toBeVisible();
 		await page.getByRole("alertdialog", { name: "归档会话" }).getByRole("button", { name: "取消" }).click();
 		await expect(page.getByRole("alertdialog", { name: "归档会话" })).toHaveCount(0);
+		await expect(sidebar.getByRole("textbox", { name: "重命名会话", exact: true })).toHaveCount(0);
 		await title.hover();
 	}
 	await actions.click();
