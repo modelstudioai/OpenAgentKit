@@ -14,6 +14,16 @@
 		"example": "examples/general.tsx"
 	},
 	{
+		"name": "DeployPromoCard",
+		"export": "DeployPromoCard",
+		"description": "展示可关闭的部署推广条，插画、文案和主按钮行为由调用方提供。",
+		"doc": "packages/chat-ui/src/components/deploy-promo/index.tsx",
+		"example": "examples/general.tsx",
+		"notes": [
+			"省略 onGithub 时隐藏 GitHub 按钮。通过 dismissedKey 隔离不同场景的关闭状态。"
+		]
+	},
+	{
 		"name": "Actions",
 		"export": "Actions",
 		"description": "组合回复操作、嵌套菜单、复制和受控反馈。",
@@ -1033,6 +1043,18 @@
 			"允许和拒绝直接提交，服务端按 Provider 状态再次校验。",
 			"结果不确定时须刷新。submitted 只表示审批决定已提交。",
 			"调用方提供 submitApproval、refreshApprovals，以及可选的 stop。"
+		]
+	},
+	{
+		"name": "ClarificationCard",
+		"export": "ClarificationCard",
+		"description": "在聊天输入区上方回答智能体提出的问答、单选或多选问题。",
+		"doc": "apps/storybook/content/docs/components/feedback/tool-approval.mdx",
+		"example": "examples/clarification-card.tsx",
+		"notes": [
+			"调用方传入已经核对的待答请求，按 request_event_id 保持组件身份。",
+			"可部分提交并确认未答题数，或跳过整组。",
+			"提交由 onResponse 回调执行，调用方法以 SDK 会话待办与回填接口为准。"
 		]
 	},
 	{

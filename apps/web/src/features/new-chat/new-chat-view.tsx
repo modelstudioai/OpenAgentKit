@@ -4,8 +4,10 @@ import { ErrorState, type SenderRef } from "@openagentpack/kit-chat-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AGENT_AVATARS } from "../../lib/agent-avatars.ts";
+import type { LocalWorkspace } from "../../lib/local-tools.ts";
 import { stagedAttachmentItems } from "../chat/attachment-items";
 import { ExperienceSender } from "../chat/experience-sender";
+import { LocalToolsButton } from "../chat/local-tools.tsx";
 import type { useDraftAttachments } from "../chat/use-draft-attachments.ts";
 import { DeployPromoCard } from "./deploy-promo-card.tsx";
 
@@ -131,6 +133,7 @@ const PROMPTS: { key: PromptKey; icon: keyof typeof PROMPT_ICONS }[] = [
  * 暂存附件由 Shell 持有的共享控制器保管，进会话页后随首条消息一起建会话发送。 */
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: 视图组装按设计稿自上而下平铺（问候、Sender、功能行、选择面板），拆分反而割裂稿面顺序
 export function NewChatView({
+	local,
 	agents,
 	agentsLoading,
 	agentsLoaded,
@@ -141,6 +144,7 @@ export function NewChatView({
 	onDraftChange,
 	onSend,
 }: {
+	local?: LocalWorkspace;
 	agents: AgentSummary[];
 	agentsLoading: boolean;
 	/** 目录是否已完成首轮加载（Shell 侧持久 query 快照，跨视图重挂载不重置）。 */
@@ -251,7 +255,10 @@ export function NewChatView({
 
 	/** 选中即反馈：切「我是 xx」并关面板、聚焦下方输入；会话留待真正发送时创建。 */
 	function pick(agent: AgentSummary) {
-		if (selected && selected.slug !== agent.slug) attachments.clearDraft();
+		if (selected && selected.slug !== agent.slug) {
+			attachments.clearDraft();
+			local?.disconnect();
+		}
 		setSelected(agent);
 		closePanel();
 		senderRef.current?.focus();
@@ -437,6 +444,9 @@ export function NewChatView({
 					{/* 无可用 Agent 时页面结构与新建任务一致：问候 + 输入框都在，空态只体现在发送键置灰与悬停提示。 */}
 					<ExperienceSender
 						ref={senderRef}
+						localTools={
+							local && selected && selected.permission !== "read" ? <LocalToolsButton workspace={local} /> : null
+						}
 						items={attachmentItems}
 						skills={senderSkills}
 						mcpServers={senderMcpServers}

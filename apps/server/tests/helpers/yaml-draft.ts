@@ -20,12 +20,12 @@ afterEach(async () => {
 	await Promise.all(cleanups.splice(0).map((fn) => fn()));
 });
 
-export async function fixture(mode: "sdk" | "mock" = "mock", mainName = "main") {
+export async function fixture(mode: "sdk" | "mock" = "mock", mainName = "main", createConfig = testConfig) {
 	const root = await mkdtemp(join(tmpdir(), "kit-yaml-draft-"));
 	const main = join(root, mainName);
 	await mkdir(main);
 	await writeFile(join(main, "keep.txt"), "main must remain");
-	const config = testConfig({
+	const config = createConfig({
 		KIT_GATEWAY: mode,
 		KIT_DATA_DIR: root,
 		KIT_PROJECT_DIR: main,
@@ -110,6 +110,15 @@ export async function fixture(mode: "sdk" | "mock" = "mock", mainName = "main") 
 		);
 		return (await services.operations.get(id))!;
 	}
+	async function publishAgent() {
+		const draft = await create();
+		const created = await agent(draft);
+		const op = await publish(draft, await plan(draft));
+		expect((await wait(op.operation_id)).status).toBe("succeeded");
+		const saved = await value<ResourceDraftView>(`/api/admin/resource-drafts/${draft.draft_id}`);
+		const published = saved.resources.find((item) => item.id === created.agent.id)!;
+		return { agentId: published.remote_id, version: published.version! };
+	}
 	return {
 		root,
 		main,
@@ -121,6 +130,7 @@ export async function fixture(mode: "sdk" | "mock" = "mock", mainName = "main") 
 		agent,
 		plan,
 		publish,
+		publishAgent,
 		wait,
 		get app() {
 			return app;

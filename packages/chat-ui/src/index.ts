@@ -57,9 +57,12 @@ export {
 	StatusIndicator,
 	ThreadPanel,
 } from "./components/chrome/index.ts";
+export { ClarificationCard } from "./components/clarification-card/index.tsx";
+export type { ClarificationCardStrings } from "./components/clarification-card/strings.ts";
 export { CodeHighlighter, type CodeHighlighterProps } from "./components/code-highlighter/index.tsx";
 export { type CodeHighlighterStrings, codeHighlighterStrings } from "./components/code-highlighter/strings.ts";
 export { type ConfirmDialogStrings, confirmDialogStrings } from "./components/confirm-dialog/strings.ts";
+export { DeployPromoCard, type DeployPromoCardProps } from "./components/deploy-promo/index.tsx";
 export { type ErrorStateStrings, errorStateStrings } from "./components/error-state/strings.ts";
 export { FileCard, type FileCardProps, fileIconType } from "./components/file-card/index.tsx";
 export { type FileCardStrings, fileCardStrings } from "./components/file-card/strings.ts";
@@ -188,7 +191,6 @@ export { useNotifications } from "./components/notification/use-notifications.ts
 export { PillButton } from "./components/pill-button/index.tsx";
 export { ActivityHeatmap, CategoryTabs, MeterBar, PlazaCard, type PlazaTabId } from "./components/plaza/index.ts";
 export { type PlazaCardStrings, plazaCardStrings } from "./components/plaza-card/strings.ts";
-export { DeployPromoCard, type DeployPromoCardProps } from "./components/deploy-promo/index.tsx";
 export { type ExecutionGroupStrings, executionGroupStrings } from "./components/process/execution-group/strings.ts";
 export { ReasoningBlock } from "./components/process/reasoning-block/index.tsx";
 export { type ReasoningBlockStrings, reasoningBlockStrings } from "./components/process/reasoning-block/strings.ts";

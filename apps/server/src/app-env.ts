@@ -93,6 +93,10 @@ export interface KitServices {
 		| "threads"
 		| "threadEvents"
 		| "toolApprovals"
+		| "localTools"
+		| "submitLocalToolOutput"
+		| "clarifications"
+		| "submitClarification"
 		| "respondToolApproval"
 		| "download"
 		| "upload"
@@ -133,6 +137,7 @@ export interface KitServices {
 		| "isMember"
 		| "runSend"
 		| "runApproval"
+		| "runFunctionOutput"
 	>;
 	members: Pick<MemberService, "get" | "list" | "create">;
 	groups: Pick<

@@ -4,13 +4,16 @@
 
 ```
 apps/            可运行应用（server / web / web-vue / console / storybook / desktop）
-packages/        可复用包（sdk / chat-ui / chat-ui-vue / eval）
+packages/        可复用包（sdk / chat-ui / chat-ui-vue / eval / local-tools）
 assets/          生成产物（当前为 assets/skills；dist 不入库）
 docs/            权威文档（见 AGENTS.md 权威顺序）+ adr/ research/
 scripts/         仓库级脚本（start、dev、kit、skills、check-docs、check-no-inner-deps、lint-changed、build-release、desktop-release）
 .githooks/       本地 hook（core.hooksPath）；完整本地验收使用 pnpm gate
 ```
 
+- `packages/local-tools` 只放 Node 本机执行能力和回环 CLI。跨端 DTO 归 SDK 的 `protocol`，
+  授权与待办编排归 `sessions`，两个体验页通过 `src/lib/local-tools.ts` 适配各自宿主。
+  桌面主进程管理选择器与生命周期，`src/main/local-worker.ts` 是唯一桌面运行时入口。
 - 上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.11.0`，由精确版本与
   `pnpm-lock.yaml` integrity 锁定。
 - `scripts/start.mjs` 按 `KIT_ENV` 分流。`pnpm start:dev` 在 `.env.development` 和旧 `.env` 都不存在时
