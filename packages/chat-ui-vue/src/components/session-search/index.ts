@@ -1,7 +1,8 @@
 import { DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from "reka-ui";
-import { computed, defineComponent, h, type PropType, ref, useId, type VNodeChild, watch } from "vue";
+import { computed, defineComponent, h, type PropType, ref, useId, watch } from "vue";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import { useKitPortalContainer } from "../kit-portal/index.ts";
+import { ProcessSpinner } from "../process/step/index.ts";
 import { ErrorState } from "../states/index.ts";
 import sessionSearchStrings, { type SessionSearchStrings } from "./strings.ts";
 
@@ -70,13 +71,15 @@ export const SessionSearchDialog = defineComponent({
 		strings: { type: Object as () => Partial<SessionSearchStrings>, default: undefined },
 	},
 	emits: ["update:open", "query-change", "select", "retry", "load-more"],
-	setup(props, { emit }) {
+	setup(props, { emit, slots }) {
 		const strings = computed(() => resolveStrings(sessionSearchStrings, useKitLocale(), props.strings));
 		const listId = useId();
 		const active = ref(0);
 		const index = computed(() => (props.items.length === 0 ? -1 : Math.min(active.value, props.items.length - 1)));
 		const activeItem = computed(() => (index.value >= 0 ? props.items[index.value] : undefined));
 		const activeId = computed(() => (activeItem.value ? `${listId}-opt-${activeItem.value.id}` : undefined));
+		const searching = computed(() => props.loading && !props.loadingMore && !props.error);
+		const showEmpty = computed(() => props.items.length === 0 && (!searching.value || slots.empty));
 		watch(
 			() => [props.open, props.query] as const,
 			() => {
@@ -87,6 +90,7 @@ export const SessionSearchDialog = defineComponent({
 			if (id) document.getElementById(id)?.scrollIntoView({ block: "nearest" });
 		});
 		const choose = (item: SessionSearchItem) => {
+			if (searching.value) return;
 			emit("select", item);
 			emit("update:open", false);
 		};
@@ -94,14 +98,53 @@ export const SessionSearchDialog = defineComponent({
 			if (props.items.length > 0) active.value = (index.value + step) % props.items.length;
 		};
 		const handleKeyDown = (event: KeyboardEvent) => {
+			if (event.isComposing) return;
 			if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Enter") return;
 			event.preventDefault();
+			if (searching.value) return;
 			if (event.key === "Enter") {
 				if (activeItem.value) choose(activeItem.value);
 				return;
 			}
 			moveActive(event.key === "ArrowDown" ? 1 : props.items.length - 1);
 		};
+
+		function renderNotices() {
+			if (props.error) {
+				return [
+					h("div", { class: "pt-2" }, [
+						h(ErrorState, { summary: strings.value.loadFailed, message: props.error, onRetry: () => emit("retry") }),
+					]),
+				];
+			}
+			if (props.loadingMore) return [h("p", { role: "status", class: STATUS_CLASS }, strings.value.loadingMore)];
+			if (showEmpty.value) {
+				return [
+					slots.empty?.() ??
+						h(
+							"p",
+							{ class: STATUS_CLASS },
+							props.query.trim() ? strings.value.empty : (strings.value.emptyRecent ?? strings.value.empty),
+						),
+				];
+			}
+			if (props.hasMore && !props.loading && props.items.length > 0) {
+				return [
+					h(
+						"button",
+						{
+							type: "button",
+							"data-testid": "session-search-load-more",
+							onClick: () => emit("load-more"),
+							class:
+								"flex w-full cursor-pointer items-center justify-center rounded-[var(--kit-radius-sm)] px-2 py-2 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-wait disabled:opacity-50",
+						},
+						strings.value.loadMore,
+					),
+				];
+			}
+			return [];
+		}
 
 		return () => {
 			const rows = () =>
@@ -111,6 +154,7 @@ export const SessionSearchDialog = defineComponent({
 						{
 							key: item.id,
 							type: "button",
+							disabled: searching.value,
 							tabindex: -1,
 							id: `${listId}-opt-${item.id}`,
 							role: "option",
@@ -142,40 +186,6 @@ export const SessionSearchDialog = defineComponent({
 						],
 					),
 				);
-			const notices: VNodeChild[] = [];
-			if (props.error) {
-				notices.push(
-					h("div", { class: "pt-2" }, [
-						h(ErrorState, { summary: strings.value.loadFailed, message: props.error, onRetry: () => emit("retry") }),
-					]),
-				);
-			} else if (props.loading || props.loadingMore) {
-				notices.push(
-					h(
-						"p",
-						{ role: "status", class: STATUS_CLASS },
-						props.loadingMore ? strings.value.loadingMore : strings.value.loading,
-					),
-				);
-			}
-			if (!props.loading && !props.loadingMore && !props.error && props.items.length === 0 && props.query.trim()) {
-				notices.push(h("p", { class: STATUS_CLASS }, strings.value.empty));
-			}
-			if (props.hasMore && !props.error && !props.loading && !props.loadingMore && props.items.length > 0) {
-				notices.push(
-					h(
-						"button",
-						{
-							type: "button",
-							"data-testid": "session-search-load-more",
-							onClick: () => emit("load-more"),
-							class:
-								"flex w-full cursor-pointer items-center justify-center rounded-[var(--kit-radius-sm)] px-2 py-2 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-wait disabled:opacity-50",
-						},
-						strings.value.loadMore,
-					),
-				);
-			}
 
 			return h(DialogRoot, { open: props.open, "onUpdate:open": (open: boolean) => emit("update:open", open) }, () => [
 				h(DialogPortal, { to: useKitPortalContainer() ?? undefined }, () => [
@@ -237,17 +247,35 @@ export const SessionSearchDialog = defineComponent({
 												h("span", { class: HINT_CLASS }, format(strings.value.count, { count: props.items.length })),
 											]),
 										]),
-										h(
-											"div",
-											{
-												id: listId,
-												role: "listbox",
-												"aria-label": strings.value.listAria,
-												"data-testid": "session-search-list",
-												class: "min-h-0 flex-1 overflow-y-auto overscroll-contain",
-											},
-											[...rows(), ...notices],
-										),
+										h("div", { class: `relative flex flex-1 flex-col ${searching.value ? "min-h-12" : "min-h-0"}` }, [
+											h(
+												"div",
+												{
+													id: listId,
+													role: "listbox",
+													"aria-busy": searching.value || props.loadingMore,
+													"aria-label": strings.value.listAria,
+													"data-testid": "session-search-list",
+													class: "min-h-0 flex-1 overflow-y-auto overscroll-contain",
+												},
+												[...rows(), ...renderNotices()],
+											),
+											searching.value
+												? h(
+														"div",
+														{
+															role: "status",
+															"data-testid": "session-search-loading",
+															class:
+																"pointer-events-none absolute inset-0 grid place-items-center rounded-[var(--kit-radius-sm)] bg-[color-mix(in_srgb,var(--kit-surface)_70%,transparent)]",
+														},
+														[
+															h(ProcessSpinner, { className: "size-5 text-[var(--kit-fg-muted)]" }),
+															h("span", { class: "sr-only" }, strings.value.loading),
+														],
+													)
+												: null,
+										]),
 									]),
 								],
 							),

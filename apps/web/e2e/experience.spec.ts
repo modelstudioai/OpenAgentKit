@@ -662,12 +662,12 @@ test("会话归档与删除：两段式确认闸门 + 列表刷新", async ({ pa
 	await openSessionList(page);
 	const viewport = page.viewportSize();
 	const desktop = (viewport?.width ?? 1280) >= 768;
-	const sidebar = page.getByRole("navigation", { name: "最近会话", exact: true });
-	// 首句标题：行展示「lifecycle case」；三个操作收敛进单一「更多操作」菜单（弹层 Portal 到 body）。
+	// 已展开分组会去重最近会话。无论会话在哪个分区，都通过稳定行标识定位。
+	const sidebar = page.getByTestId("session-directory-scroll");
 	const title = sidebar.getByRole("button", { name: "lifecycle case", exact: true }).first();
 	// 操作按钮必须锚定在标题所在的行：库里还有其它会话时，“第一个更多操作”不属于本行，Tab 焦点断言会假失败。
 	const actions = title
-		.locator("xpath=ancestor::div[contains(@class,'group/session')]")
+		.locator("xpath=ancestor::div[@data-session-row]")
 		.getByRole("button", { name: "更多操作", exact: true });
 	// 显隐在操作槽上，触发按钮保持 opacity:1；断言槽位而不是按钮，避免把父级透明度误判为按钮样式。
 	const actionSlot = actions.locator("xpath=..");
@@ -706,7 +706,24 @@ test("会话归档与删除：两段式确认闸门 + 列表刷新", async ({ pa
 		await expect(page.getByRole("button", { name: "打开导航菜单", includeHidden: true })).toBeAttached();
 		await expect(page.getByRole("alertdialog", { name: "归档会话" })).toBeVisible();
 	}
-	await page.getByRole("alertdialog", { name: "归档会话" }).getByRole("button", { name: "确认" }).click();
+	const archiveDialog = page.getByRole("alertdialog", { name: "归档会话" });
+	const archiveRequest = Promise.withResolvers<void>();
+	await page.route(
+		"**/api/kit/sessions/*/archive",
+		async (route) => {
+			await archiveRequest.promise;
+			await route.continue();
+		},
+		{ times: 1 },
+	);
+	try {
+		await archiveDialog.getByRole("button", { name: "确认", exact: true }).click();
+		const busy = archiveDialog.locator('button[aria-busy="true"]');
+		await expect(busy).toBeDisabled();
+		await expect(busy.locator("svg")).toBeVisible();
+	} finally {
+		archiveRequest.resolve();
+	}
 	await expect(page.getByRole("alertdialog", { name: "归档会话" })).toHaveCount(0, { timeout: 10_000 });
 	if (viewport) await page.setViewportSize(viewport);
 	// 目录只承载可见会话：归档已执行，侧栏不再有该行。
@@ -721,13 +738,13 @@ test("会话归档与删除：两段式确认闸门 + 列表刷新", async ({ pa
 	await expect(sidebar.getByRole("button", { name: "lifecycle second", exact: true })).toBeVisible();
 	await sidebar
 		.getByRole("button", { name: "lifecycle second", exact: true })
-		.locator("xpath=ancestor::div[contains(@class,'group/session')]")
+		.locator("xpath=ancestor::div[@data-session-row]")
 		.getByRole("button", { name: "更多操作", exact: true })
 		.click();
 	await page.getByRole("menuitem", { name: "永久删除", exact: true }).click();
 	await expect(page.getByRole("alertdialog", { name: "删除会话" })).toBeVisible();
 	await page.getByRole("alertdialog", { name: "删除会话" }).getByRole("button", { name: "确认" }).click();
-	await expect(sidebar.getByRole("button", { name: "更多操作" })).toHaveCount(0, { timeout: 10_000 });
+	await expect(sidebar.getByRole("button", { name: "lifecycle second", exact: true })).toHaveCount(0, { timeout: 10_000 });
 });
 
 test("附件：上传暂存 → 同一会话随消息挂载 → 刷新恢复", async ({ page }) => {

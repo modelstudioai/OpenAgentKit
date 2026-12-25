@@ -637,6 +637,7 @@ import {
 	type ActionsFeedbackValue,
 	ActionsRegenerate,
 	ArtifactCard,
+	ArtifactPreviewProvider,
 	AttachmentFileCard,
 	type AttachmentItem,
 	Attachments,
@@ -689,11 +690,13 @@ export function ContentExamples({ messages, tool, attachment, onDownload, onCopy
 			</div>
 			<ReasoningBlock text="先比较已获得的证据，再给出回答。" status="done" />
 			<ToolCallCard part={tool} />
-			<ArtifactCard
-				filename="report.pdf"
-				contentType="application/pdf"
-				onDownload={() => onDownload("output-report")}
-			/>
+			<ArtifactPreviewProvider canPreview={(_, contentType) => contentType === "application/pdf"}>
+				<ArtifactCard
+					filename="report.pdf"
+					contentType="application/pdf"
+					onDownload={() => onDownload("output-report")}
+				/>
+			</ArtifactPreviewProvider>
 			<FileCard name="notes.txt" onDownload={() => onDownload("notes")} />
 			<Markdown>
 				{"## 结果\n\n下面是经过**净化**的 Markdown 表格。\n\n| 项目 | 状态 |\n| --- | --- |\n| 报告 | 已就绪 |"}

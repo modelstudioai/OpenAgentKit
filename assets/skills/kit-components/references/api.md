@@ -56,6 +56,7 @@
 - [FileCard](#filecard)
 - [Markdown](#markdown)
 - [Mermaid](#mermaid)
+- [ArtifactPreviewProvider](#artifactpreviewprovider)
 - [ArtifactCard](#artifactcard)
 - [Message](#message)
 - [MessageList](#messagelist)
@@ -547,7 +548,7 @@ export function Layout({ sidebar, header, mobileTitle, sidebarLabel, dialogs, as
 | `children` | 是 | `ReactNode` |
 | `strings` | 否 | `Partial<LayoutStrings> \| undefined` |
 
-<!-- source-sha256: 357b225736a3e516ca424b21d7eadd3e391516babb4a6c0d7f1c9628b414a75c; doc-sha256: 1d40294aecf09d71714964e2d78ee626297ea742869ea0294f1630069f3c1086 -->
+<!-- source-sha256: 47a5cdadc68f8affe99c23c93fa9ec3c99f0d4f4199147bc9e269ca7c3f969d9; doc-sha256: 1d40294aecf09d71714964e2d78ee626297ea742869ea0294f1630069f3c1086 -->
 
 ## AsidePanel
 
@@ -680,7 +681,7 @@ export function DesktopAside({ open, children }: { open: boolean; children: Reac
 | `open` | 是 | `boolean` |
 | `children` | 是 | `ReactNode` |
 
-<!-- source-sha256: 357b225736a3e516ca424b21d7eadd3e391516babb4a6c0d7f1c9628b414a75c; doc-sha256: 1816d8f944b8271debb8f5ea90a40a68d3fbf5b6cb3431035fdea86c658ace9d -->
+<!-- source-sha256: 47a5cdadc68f8affe99c23c93fa9ec3c99f0d4f4199147bc9e269ca7c3f969d9; doc-sha256: 1816d8f944b8271debb8f5ea90a40a68d3fbf5b6cb3431035fdea86c658ace9d -->
 
 ## AsideToggle
 
@@ -705,7 +706,7 @@ export function AsideToggle({ open, onToggle, openLabel, closeLabel, className }
 | `closeLabel` | 是 | `string` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: 357b225736a3e516ca424b21d7eadd3e391516babb4a6c0d7f1c9628b414a75c; doc-sha256: 1816d8f944b8271debb8f5ea90a40a68d3fbf5b6cb3431035fdea86c658ace9d -->
+<!-- source-sha256: 47a5cdadc68f8affe99c23c93fa9ec3c99f0d4f4199147bc9e269ca7c3f969d9; doc-sha256: 1816d8f944b8271debb8f5ea90a40a68d3fbf5b6cb3431035fdea86c658ace9d -->
 
 ## SidebarCollapseHandle
 
@@ -1032,7 +1033,7 @@ export function ConfirmDialog({ title, body, confirmLabel, cancelLabel, danger, 
 | `onCancel` | 是 | `() => void` |
 | `strings` | 否 | `Partial<ConfirmDialogStrings> \| undefined` |
 
-<!-- source-sha256: ae01976443cb955e8f0060df55aa106f8ec36b63c3100cd715446a306629bb0c; doc-sha256: 6ffeceeff3e5fe1159ba5bad8261c2ee7530183ee5eb57c69ba1bcc699ecb8c6 -->
+<!-- source-sha256: 81418139800d48ee01b1b3bfa694f411c7f459c9a1102d3c60edb74e46f5e2ec; doc-sha256: 6ffeceeff3e5fe1159ba5bad8261c2ee7530183ee5eb57c69ba1bcc699ecb8c6 -->
 
 ## PromptDialog
 
@@ -1235,12 +1236,12 @@ export function SessionSidebar({ groups, recent, loading, error, onReload, activ
 [可编译示例](../examples/general.tsx)
 
 - 侧栏搜索框传 onOpenSearch 后变触发按钮，点击打开本弹窗；行内检索视图仍保留。
-- query 与 items 由调用方接防抖后的后端检索，组件不 fetch；确认选择后组件自行请求关闭，再回传选中项。
+- query 与 items 由调用方接防抖后的后端检索。确认选择时回传选中项并请求关闭弹窗。
 - 键盘走 combobox/listbox 约定：↑↓ 移动、Enter 打开，焦点常驻输入框经 aria-activedescendant 标注，悬停即选中。
-- 关闭后由调用方清空查询词，下次打开回到初始状态。
+- 关闭后由调用方清空查询词，下次打开回到初始状态。无结果可传 emptyContent，Vue 对应 empty 插槽。
 
 ```ts
-export function SessionSearchDialog({ open, onOpenChange, query, onQueryChange, items, loading, loadingMore, hasMore, error, onRetry, onLoadMore, onSelect, strings: stringsOverride, }: SessionSearchDialogProps): JSX.Element;
+export function SessionSearchDialog({ open, onOpenChange, query, onQueryChange, items, loading, loadingMore, hasMore, error, onRetry, onLoadMore, onSelect, emptyContent, strings: stringsOverride, }: SessionSearchDialogProps): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
@@ -1257,9 +1258,10 @@ export function SessionSearchDialog({ open, onOpenChange, query, onQueryChange, 
 | `onRetry` | 否 | `(() => void) \| undefined` |
 | `onLoadMore` | 否 | `(() => void) \| undefined` |
 | `onSelect` | 是 | `(item: SessionSearchItem) => void` |
+| `emptyContent` | 否 | `ReactNode` |
 | `strings` | 否 | `Partial<SessionSearchStrings> \| undefined` |
 
-<!-- source-sha256: 8bc9491725560ab3add5439742ec5e8bbaa1a86381ea9e826dd0bc81e4a3cac6; doc-sha256: 3a034a019c1c66222a63cbea73da12293f4858d2fc8b24ebde1a34e799aa58ca -->
+<!-- source-sha256: cd9420e1a62adda24ed1a9235bd837a2de4a257590a41cbfe8ce68fc6ef67411; doc-sha256: afaf8b991bfed484950927e8128b12c854ccd9a1df0883978fd5a7d7e77f140a -->
 
 ## StatusIndicator
 
@@ -1454,6 +1456,29 @@ export function Mermaid({ children, header, className, defaultRenderType, copyab
 
 <!-- source-sha256: 0e12a2d915ba071037c388c5de1ef994a26afb146db48e1e848b2b551e72db7e; doc-sha256: 8afd210d59db931e0e97d9f5cca6a4df1bdce57851c63bc9b99e4471be22bde3 -->
 
+## ArtifactPreviewProvider
+
+由宿主决定哪些输出产物可预览，保留独立的下载入口。
+
+从 `@openagentpack/kit-chat-ui` 导入 `ArtifactPreviewProvider`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/artifact-card/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/feedback/artifact-card.mdx`。
+[可编译示例](../examples/content.tsx)
+
+- 在会话界面外提供 canPreview(filename, contentType)，正文和子任务产物复用该判断。
+- HTML 仅在宿主有沙箱预览通道时开放。缺省按调用方是否提供 onOpen 显示预览入口。
+
+```ts
+export function ArtifactPreviewProvider({ canPreview, children, }: { canPreview: (filename: string, contentType?: string) => boolean; children: ReactNode; }): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `canPreview` | 是 | `(filename: string, contentType?: string) => boolean` |
+| `children` | 是 | `ReactNode` |
+
+<!-- source-sha256: 59304599cd1d6429053dbc75ccbc39015888ec12ee054c7e2e025ced0f22f8ce; doc-sha256: b5afe79ebd66589a391c190535dbb9828f3702b07bef0418f85cc4bcf97c2a6a -->
+
 ## ArtifactCard
 
 将输出产物元数据适配到 FileCard，并注入预览与下载操作。
@@ -1464,7 +1489,7 @@ export function Mermaid({ children, header, className, defaultRenderType, copyab
 [可编译示例](../examples/content.tsx)
 
 - 用于输出产物，输入文件使用附件组件。
-- 调用方提供 filename，以及可选的 contentType、onOpen 和 onDownload。
+- 调用方提供 filename，以及可选的 contentType、onOpen 和 onDownload。ArtifactPreviewProvider 接收 canPreview，供同一宿主统一限制产物预览。
 
 ```ts
 export function ArtifactCard({ filename, contentType, onOpen, onDownload, className, strings: stringsOverride, }: { filename: string; contentType?: string; onOpen?: () => void; onDownload?: () => void; className?: string; strings?: Partial<ArtifactCardStrings>; }): JSX.Element;
@@ -1479,7 +1504,7 @@ export function ArtifactCard({ filename, contentType, onOpen, onDownload, classN
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ArtifactCardStrings> \| undefined` |
 
-<!-- source-sha256: e44baae08765bd66e8698de0a2b4995b4175b2c232b33a2e60f2369643a36d26; doc-sha256: 61b0db374d8e5680f9270a1ef2776b2787351db904429d5b933fc737c607670b -->
+<!-- source-sha256: 59304599cd1d6429053dbc75ccbc39015888ec12ee054c7e2e025ced0f22f8ce; doc-sha256: b5afe79ebd66589a391c190535dbb9828f3702b07bef0418f85cc4bcf97c2a6a -->
 
 ## Message
 
@@ -5213,6 +5238,7 @@ import type { SessionSearchStrings } from "@openagentpack/kit-chat-ui";
 | `count` | 是 | `string` |
 | `listAria` | 是 | `string` |
 | `empty` | 是 | `string` |
+| `emptyRecent` | 否 | `string \| undefined` |
 | `loading` | 是 | `string` |
 | `loadingMore` | 是 | `string` |
 | `loadFailed` | 否 | `string \| undefined` |

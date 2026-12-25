@@ -465,9 +465,9 @@
 		"example": "examples/general.tsx",
 		"notes": [
 			"侧栏搜索框传 onOpenSearch 后变触发按钮，点击打开本弹窗；行内检索视图仍保留。",
-			"query 与 items 由调用方接防抖后的后端检索，组件不 fetch；确认选择后组件自行请求关闭，再回传选中项。",
+			"query 与 items 由调用方接防抖后的后端检索。确认选择时回传选中项并请求关闭弹窗。",
 			"键盘走 combobox/listbox 约定：↑↓ 移动、Enter 打开，焦点常驻输入框经 aria-activedescendant 标注，悬停即选中。",
-			"关闭后由调用方清空查询词，下次打开回到初始状态。"
+			"关闭后由调用方清空查询词，下次打开回到初始状态。无结果可传 emptyContent，Vue 对应 empty 插槽。"
 		]
 	},
 	{
@@ -553,6 +553,17 @@
 		]
 	},
 	{
+		"name": "ArtifactPreviewProvider",
+		"export": "ArtifactPreviewProvider",
+		"description": "由宿主决定哪些输出产物可预览，保留独立的下载入口。",
+		"doc": "apps/storybook/content/docs/components/feedback/artifact-card.mdx",
+		"example": "examples/content.tsx",
+		"notes": [
+			"在会话界面外提供 canPreview(filename, contentType)，正文和子任务产物复用该判断。",
+			"HTML 仅在宿主有沙箱预览通道时开放。缺省按调用方是否提供 onOpen 显示预览入口。"
+		]
+	},
+	{
 		"name": "ArtifactCard",
 		"export": "ArtifactCard",
 		"description": "将输出产物元数据适配到 FileCard，并注入预览与下载操作。",
@@ -560,7 +571,7 @@
 		"example": "examples/content.tsx",
 		"notes": [
 			"用于输出产物，输入文件使用附件组件。",
-			"调用方提供 filename，以及可选的 contentType、onOpen 和 onDownload。"
+			"调用方提供 filename，以及可选的 contentType、onOpen 和 onDownload。ArtifactPreviewProvider 接收 canPreview，供同一宿主统一限制产物预览。"
 		]
 	},
 	{

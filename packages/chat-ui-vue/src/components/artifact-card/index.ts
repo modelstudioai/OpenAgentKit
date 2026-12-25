@@ -1,10 +1,28 @@
-import { computed, defineComponent, h } from "vue";
+import { computed, defineComponent, h, type InjectionKey, inject, type PropType, provide } from "vue";
 import { FileTypeIcon, type FileTypeIconName } from "../file-icons/index.ts";
 import { DownloadIcon, PreviewIcon } from "../icons/index.ts";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import artifactCardStrings, { type ArtifactCardStrings } from "./strings.ts";
 
 export { type ArtifactCardStrings, artifactCardStrings };
+
+type ArtifactPreviewCheck = (filename: string, contentType?: string) => boolean;
+const artifactPreviewKey: InjectionKey<ArtifactPreviewCheck> = Symbol("artifact-preview");
+const defaultPreview: ArtifactPreviewCheck = () => true;
+
+/** 由宿主决定哪些产物可预览。未配置时由 onOpen 决定入口是否显示。 */
+export const ArtifactPreviewProvider = defineComponent({
+	name: "ArtifactPreviewProvider",
+	props: { canPreview: { type: Function as PropType<ArtifactPreviewCheck>, required: true } },
+	setup(props, { slots }) {
+		provide(artifactPreviewKey, (filename, contentType) => props.canPreview(filename, contentType));
+		return () => slots.default?.();
+	},
+});
+
+export function useArtifactPreview() {
+	return inject(artifactPreviewKey, defaultPreview);
+}
 
 // 扩展名 → 彩色图标别名表：与 React 版 file-card 的 EXT_FILE_ICONS 逐字对齐。
 const EXT_FILE_ICONS: Record<string, FileTypeIconName> = {
@@ -97,6 +115,7 @@ export const ArtifactCard = defineComponent({
 		strings: { type: Object as () => Partial<ArtifactCardStrings>, default: undefined },
 	},
 	setup(props) {
+		const canPreview = useArtifactPreview();
 		const strings = computed(() => resolveStrings(artifactCardStrings, useKitLocale(), props.strings));
 		const typeText = computed(() => typeLabel(props.contentType, strings.value));
 		const fileType = computed(() => fileIconType(props.filename, props.contentType));
@@ -104,7 +123,8 @@ export const ArtifactCard = defineComponent({
 			"cursor-pointer rounded-[var(--kit-radius-xs)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
 		const bodyClass = "flex min-w-0 grow items-center gap-2.5 text-left";
 		return () => {
-			const { filename, onOpen, onDownload } = props;
+			const { filename, onOpen, onDownload, contentType } = props;
+			const openable = onOpen && canPreview(filename, contentType);
 			const extension = filename.match(/.(\.[a-z0-9]{1,10})$/i)?.[1];
 			const content = [
 				h(
@@ -147,14 +167,14 @@ export const ArtifactCard = defineComponent({
 					class: `my-2 flex w-fit max-w-full min-w-0 items-center gap-1 rounded-[var(--kit-radius)] border border-[var(--kit-border)] [background:var(--kit-artifact-bg)] p-2.5 ${props.className ?? ""}`,
 				},
 				[
-					onOpen
+					openable
 						? h(
 								"button",
 								{
 									type: "button",
 									"aria-label": format(strings.value.open, { name: filename }),
 									title: format(strings.value.open, { name: filename }),
-									onClick: () => onOpen(),
+									onClick: () => onOpen?.(),
 									class: `group/preview text-[var(--kit-fg-muted)] hover:text-[var(--kit-fg)] ${bodyClass} ${actionClass}`,
 								},
 								[

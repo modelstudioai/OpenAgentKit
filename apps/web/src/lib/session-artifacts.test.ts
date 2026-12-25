@@ -1,7 +1,20 @@
 import type { ArtifactDescriptor } from "@openagentkit/sdk/protocol";
 import { createKitClient } from "@openagentkit/sdk/providers/kit";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { ARTIFACT_POLL_INTERVAL_MS, createArtifactPoller, createSessionArtifacts } from "./session-artifacts.ts";
+import {
+	ARTIFACT_POLL_INTERVAL_MS,
+	canPreviewSessionArtifact,
+	createArtifactPoller,
+	createSessionArtifacts,
+} from "./session-artifacts.ts";
+
+it("预览入口匹配宿主能力，HTML 仅在配置沙箱后开放", () => {
+	expect(canPreviewSessionArtifact("REPORT.PDF", "application/octet-stream")).toBe(true);
+	expect(canPreviewSessionArtifact("report.html")).toBe(false);
+	expect(canPreviewSessionArtifact("report.html", undefined, true)).toBe(true);
+	expect(canPreviewSessionArtifact("report.pdf", "image/svg+xml", true)).toBe(false);
+	expect(canPreviewSessionArtifact("report.pptx", undefined, true)).toBe(false);
+});
 
 describe("会话产物补取器", () => {
 	beforeEach(() => vi.useFakeTimers());

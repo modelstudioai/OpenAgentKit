@@ -1,6 +1,7 @@
 import type { ChatAgentThread, ChatMultiAgent } from "@openagentkit/sdk/chat";
 import type { ChatMessage, MessagePart } from "@openagentkit/sdk/messages";
 import { useEffect, useState } from "react";
+import { useArtifactPreview } from "../../artifact-card/index.tsx";
 import { FileCard } from "../../file-card/index.tsx";
 import { format, resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { Markdown } from "../../markdown/index.tsx";
@@ -30,11 +31,17 @@ function ArtifactRow({
 	onArtifactDownload?: (fileId: string) => void;
 	onArtifactOpen?: (fileId: string, contentType?: string) => void;
 }) {
+	const canPreview = useArtifactPreview();
+	const name = artifact.filename ?? artifact.file_id;
 	return (
 		<FileCard
-			name={artifact.filename ?? artifact.file_id}
+			name={name}
 			type={artifact.content_type}
-			onClick={onArtifactOpen ? () => onArtifactOpen(artifact.file_id, artifact.content_type) : undefined}
+			onClick={
+				onArtifactOpen && canPreview(name, artifact.content_type)
+					? () => onArtifactOpen(artifact.file_id, artifact.content_type)
+					: undefined
+			}
 			onDownload={onArtifactDownload ? () => onArtifactDownload(artifact.file_id) : undefined}
 			className={className}
 		/>

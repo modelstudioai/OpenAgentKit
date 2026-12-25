@@ -11,10 +11,11 @@ const ITEMS: SessionSearchItem[] = [
 
 // reka 弹层经 Teleport 异步挂到 body：受控 open + attachTo，轮询到弹窗出现后再以 document 为准断言。
 const mounted: VueWrapper[] = [];
-async function mountDialog(overrides: Record<string, unknown> = {}) {
+async function mountDialog(overrides: Record<string, unknown> = {}, empty?: string) {
 	const wrapper = mount(SessionSearchDialog, {
 		props: { open: true, query: "", items: ITEMS, ...overrides },
 		attachTo: document.body,
+		slots: empty ? { empty: () => empty } : undefined,
 	});
 	mounted.push(wrapper);
 	for (let i = 0; i < 40; i++) {
@@ -102,6 +103,7 @@ describe("SessionSearchDialog（Vue）", () => {
 	// 状态文案：检索中与无匹配互斥，空查询不出「没有匹配」。
 	it("空查询不提示无匹配，有查询无结果与检索中各自展示", async () => {
 		await mountDialog({ items: [], query: "" });
+		expect(document.body.textContent).toContain("暂无最近会话");
 		expect(document.body.textContent).not.toContain("没有匹配的会话");
 		mounted.pop()?.unmount();
 		document.body.innerHTML = "";
@@ -111,5 +113,15 @@ describe("SessionSearchDialog（Vue）", () => {
 		document.body.innerHTML = "";
 		await mountDialog({ items: [], query: "登录", loading: true });
 		expect(document.body.textContent).toContain("正在搜索…");
+	});
+
+	it("空查询支持空态插槽，加载中保留可见行并阻止选中旧结果", async () => {
+		const wrapper = await mountDialog({ items: [] }, "从左侧新建会话");
+		expect(document.body.textContent).toContain("从左侧新建会话");
+		await wrapper.setProps({ items: ITEMS, loading: true });
+		expect(document.querySelector('[data-testid="session-search-loading"] svg')).not.toBeNull();
+		expect(row("s1")?.textContent).toContain(ITEMS[0]?.title);
+		input()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+		expect(wrapper.emitted("select")).toBeUndefined();
 	});
 });

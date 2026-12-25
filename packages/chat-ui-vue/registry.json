@@ -62,7 +62,7 @@
 		},
 		"confirm-dialog": {
 			"file": "src/components/confirm-dialog/index.ts",
-			"deps": ["kit-i18n", "icons"],
+			"deps": ["kit-i18n", "icons", "process-step"],
 			"extraFiles": ["src/components/confirm-dialog/strings.ts"],
 			"npmDependencies": ["reka-ui"]
 		},
@@ -189,7 +189,7 @@
 		},
 		"process-sub-agent-card": {
 			"file": "src/components/process/sub-agent-card/index.ts",
-			"deps": ["kit-i18n", "markdown", "process-reasoning-block", "process-tool-call-card"],
+			"deps": ["kit-i18n", "markdown", "process-reasoning-block", "process-tool-call-card", "artifact-card"],
 			"extraFiles": ["src/components/process/sub-agent-card/strings.ts"],
 			"npmDependencies": ["@openagentkit/sdk"]
 		},
@@ -223,7 +223,7 @@
 		},
 		"session-search": {
 			"file": "src/components/session-search/index.ts",
-			"deps": ["kit-i18n", "states", "kit-portal"],
+			"deps": ["kit-i18n", "states", "kit-portal", "process-step"],
 			"extraFiles": ["src/components/session-search/strings.ts"],
 			"npmDependencies": ["reka-ui"]
 		},

@@ -1,8 +1,26 @@
+import { createContext, type ReactNode, useContext } from "react";
 import { fileIconType, typeLabel } from "../file-card/index.tsx";
 import { FileTypeIcon } from "../file-icons/index.tsx";
 import { DownloadIcon, PreviewIcon } from "../icons/index.tsx";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import artifactCardStrings, { type ArtifactCardStrings } from "./strings.ts";
+
+const ArtifactPreviewContext = createContext<(filename: string, contentType?: string) => boolean>(() => true);
+
+/** 由宿主决定哪些产物可预览。未配置时由 onOpen 决定入口是否显示。 */
+export function ArtifactPreviewProvider({
+	canPreview,
+	children,
+}: {
+	canPreview: (filename: string, contentType?: string) => boolean;
+	children: ReactNode;
+}) {
+	return <ArtifactPreviewContext.Provider value={canPreview}>{children}</ArtifactPreviewContext.Provider>;
+}
+
+export function useArtifactPreview() {
+	return useContext(ArtifactPreviewContext);
+}
 
 /** 会话产物卡（设计稿 322:22094）：图标块 + 文件名 + 预览/下载图标 + 类型 meta，宽度随内容自适应。 */
 export function ArtifactCard({
@@ -22,6 +40,7 @@ export function ArtifactCard({
 	strings?: Partial<ArtifactCardStrings>;
 }) {
 	const strings = resolveStrings(artifactCardStrings, useKitLocale(), stringsOverride);
+	const canPreview = useArtifactPreview();
 	const typeText = typeLabel(contentType, strings);
 	const fileType = fileIconType(filename, contentType);
 	const actionClass =
@@ -57,7 +76,7 @@ export function ArtifactCard({
 		<div
 			className={`my-2 flex w-fit max-w-full min-w-0 items-center gap-1 rounded-[var(--kit-radius)] border border-[var(--kit-border)] [background:var(--kit-artifact-bg)] p-2.5 ${className ?? ""}`}
 		>
-			{onOpen ? (
+			{onOpen && canPreview(filename, contentType) ? (
 				<button
 					type="button"
 					aria-label={format(strings.open, { name: filename })}

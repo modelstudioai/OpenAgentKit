@@ -19,7 +19,7 @@ const ASIDE_CLOSE_CLASSES =
 const HEADER_BUTTON =
 	"grid size-9 shrink-0 cursor-pointer place-items-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
 
-function AsideIcon() {
+function AsideIcon(open = false) {
 	return h(
 		"svg",
 		{
@@ -32,7 +32,11 @@ function AsideIcon() {
 			"stroke-linejoin": "round",
 			class: "size-4",
 		},
-		[h("rect", { width: "18", height: "18", x: "3", y: "3", rx: "2" }), h("path", { d: "M15 3v18m-7-12 3 3-3 3" })],
+		[
+			h("rect", { width: "18", height: "18", x: "3", y: "3", rx: "2" }),
+			h("path", { d: "M15 3v18" }),
+			h("path", { d: open ? "m9 9 3 3-3 3" : "m12 9-3 3 3 3" }),
+		],
 	);
 }
 
@@ -220,7 +224,7 @@ export const Layout = defineComponent({
 								class: `absolute top-6 right-6 z-10 cursor-pointer ${ASIDE_CLOSE_CLASSES}`,
 								onClick: () => emit("aside-open-change", !props.asideOpen),
 							},
-							[AsideIcon()],
+							[AsideIcon(props.asideOpen)],
 						)
 					: null;
 			const mobileAside =

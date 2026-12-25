@@ -1,6 +1,7 @@
 import type { ChatAgentThread, ChatMultiAgent } from "@openagentkit/sdk/chat";
 import type { ChatMessage, MessagePart } from "@openagentkit/sdk/messages";
 import { computed, defineComponent, h, onScopeDispose, type PropType, ref, watch } from "vue";
+import { useArtifactPreview } from "../../artifact-card/index.ts";
 import { format, resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { Markdown } from "../../markdown/index.ts";
 import { ReasoningBlock } from "../reasoning-block/index.ts";
@@ -83,6 +84,7 @@ export const StepRows = defineComponent({
 		onArtifactDownload: { type: Function as PropType<(fileId: string) => void>, default: undefined },
 	},
 	setup(props) {
+		const canPreview = useArtifactPreview();
 		return () => {
 			const rows = props.messages.flatMap((message) =>
 				message.parts.map((part, index) => ({ part, key: part.id ?? `${message.id}:${index}` })),
@@ -91,13 +93,15 @@ export const StepRows = defineComponent({
 			return rows.map(({ part, key }) => {
 				if (part.type === "reasoning") return h(ReasoningBlock, { key, text: part.text, status: part.status });
 				if (part.type === "tool") return h(ToolCallCard, { key, part });
-				if (part.type === "artifact")
+				if (part.type === "artifact") {
+					const name = part.artifact.filename ?? part.artifact.file_id;
 					return h(ArtifactRow, {
 						key,
 						artifact: part.artifact,
-						onArtifactOpen: props.onArtifactOpen,
+						onArtifactOpen: canPreview(name, part.artifact.content_type) ? props.onArtifactOpen : undefined,
 						onArtifactDownload: props.onArtifactDownload,
 					});
+				}
 				if (part.type === "status")
 					return h(
 						"p",

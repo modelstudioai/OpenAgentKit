@@ -81,6 +81,18 @@ it("长列表按面板可见区和真实行高挂载，滚动时保留键盘焦�
 	expect(wrapper.findAll("li")).toHaveLength(40);
 });
 
+it("Vue 资源面板将压缩包和无沙箱的 HTML 仅作为下载提供", async () => {
+	const props = fixture();
+	const artifacts = [
+		{ file_id: "zip", filename: "素材.zip" },
+		{ file_id: "html", filename: "报告.html" },
+	];
+	const wrapper = mount(AsidePanel, { props: { ...props, artifacts } });
+	for (const file of artifacts) expect(wrapper.find(`[aria-label="打开 ${file.filename}"]`).exists()).toBe(false);
+	await wrapper.get('[aria-label="下载 报告.html"]').trigger("click");
+	expect(props.onArtifactDownload).toHaveBeenCalledWith("html");
+});
+
 it("仅溢出的 Agent 描述允许展开，切换会话后保留分区折叠状态并重置正文展开", async () => {
 	vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(40);
 	const height = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(80);

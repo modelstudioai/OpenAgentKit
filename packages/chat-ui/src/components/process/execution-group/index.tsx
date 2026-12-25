@@ -92,7 +92,7 @@ export function ExecutionGroup({
 			aria-label={strings.aria}
 			className={`kit-collapse group/exec min-w-0 text-[length:var(--kit-text-label)] animate-[var(--kit-animate-in)] ${className}`}
 		>
-			<summary className="flex w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-[var(--kit-radius-sm)] py-1 pr-2 text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] motion-reduce:transition-none select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
+			<summary className="flex w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-[var(--kit-radius-sm)] bg-[var(--kit-thinking-bg)] -ml-1 py-1 pl-1 pr-2 text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] motion-reduce:transition-none select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
 				<ChevronRightIcon className="mx-1 size-4 shrink-0 text-[var(--kit-fg)] transition-transform duration-[var(--kit-duration-fast)] group-open/exec:rotate-90 motion-reduce:transition-none" />
 				<span
 					className={`inline-flex shrink-0 items-center gap-1 leading-[var(--kit-leading-label)] ${state === "failed" ? "text-[var(--kit-danger)]" : ""}`}

@@ -3,6 +3,7 @@ import type { ArtifactDescriptor } from "@openagentkit/sdk/protocol";
 import { DownloadIcon, FileTypeIcon, fileIconType } from "@openagentpack/kit-chat-ui-vue";
 import { computed, ref, watch } from "vue";
 import { useTranslation } from "../../i18n/index.ts";
+import { canPreviewSessionArtifact } from "../../lib/session-artifacts.ts";
 import AsideName from "./aside-name.vue";
 
 const props = defineProps<{
@@ -70,7 +71,13 @@ const rows = computed(() => {
 	return indexes.map((index) => {
 		const file = props.artifacts[index]!;
 		const name = file.filename || file.file_id;
-		return { file, name, index, icon: fileIconType(name, file.content_type) ?? ("file" as const) };
+		return {
+			file,
+			name,
+			index,
+			icon: fileIconType(name, file.content_type) ?? ("file" as const),
+			previewable: canPreviewSessionArtifact(name, file.content_type),
+		};
 	});
 });
 const step = computed(() => (virtual.value ? pitch.value : 0));
@@ -79,7 +86,7 @@ const step = computed(() => (virtual.value ? pitch.value : 0));
 <template>
 	<ul ref="list" class="relative min-w-0" :style="step ? { height: `${total * step}px` } : undefined">
 		<li
-			v-for="{ file, name, index, icon } in rows"
+			v-for="{ file, name, index, icon, previewable } in rows"
 			:key="file.file_id"
 			:aria-setsize="total"
 			:aria-posinset="index + 1"
@@ -89,17 +96,17 @@ const step = computed(() => (virtual.value ? pitch.value : 0));
 			@focusin="focused = file.file_id"
 			@focusout="focused = undefined"
 		>
-			<button
-				type="button"
-				:aria-label="t('aside.openFile', { name })"
-				class="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[var(--kit-radius-control)] text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
-				@click="onArtifactOpen(file.file_id, file.content_type)"
+			<component
+				:is="previewable ? 'button' : 'span'"
+				v-bind="previewable ? { type: 'button', 'aria-label': t('aside.openFile', { name }), onClick: () => onArtifactOpen(file.file_id, file.content_type) } : {}"
+				class="flex h-full min-w-0 flex-1 items-center gap-2 rounded-[var(--kit-radius-control)] text-left"
+				:class="previewable && 'cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]'"
 			>
 				<span aria-hidden="true" class="grid size-5 shrink-0 place-items-center rounded-[var(--kit-radius-xs)] bg-[var(--kit-bg-subtle)]">
 					<FileTypeIcon :type="icon" :size="16" />
 				</span>
 				<AsideName :name="name" file />
-			</button>
+			</component>
 			<button
 				type="button"
 				:aria-label="t('aside.downloadFile', { name })"

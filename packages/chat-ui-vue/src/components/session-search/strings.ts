@@ -10,6 +10,7 @@ export interface SessionSearchStrings {
 	count: string;
 	listAria: string;
 	empty: string;
+	emptyRecent?: string;
 	loading: string;
 	loadingMore: string;
 	loadFailed?: string;
@@ -26,6 +27,7 @@ const sessionSearchStrings: KitStringTable<SessionSearchStrings> = {
 		count: "{{count}} 个",
 		listAria: "搜索结果列表",
 		empty: "没有匹配的会话",
+		emptyRecent: "暂无最近会话",
 		loading: "正在搜索…",
 		loadFailed: "加载失败",
 		loadingMore: "正在加载更多会话…",
@@ -40,6 +42,7 @@ const sessionSearchStrings: KitStringTable<SessionSearchStrings> = {
 		count: "{{count}} results",
 		listAria: "Search results",
 		empty: "No matching sessions",
+		emptyRecent: "No recent sessions",
 		loading: "Searching…",
 		loadFailed: "Load failed",
 		loadingMore: "Loading more sessions…",

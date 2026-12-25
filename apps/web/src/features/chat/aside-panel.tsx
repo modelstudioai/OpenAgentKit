@@ -17,6 +17,7 @@ import {
 
 import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { canPreviewSessionArtifact } from "../../lib/session-artifacts.ts";
 import { ArtifactWindow } from "./artifact-window.tsx";
 
 /** 只记住分区标识，不跨越工作区生命周期保存会话内容。 */
@@ -120,7 +121,7 @@ const AsideAgentSection = memo(function AsideAgentSection({
 	);
 });
 
-/** 资源面板「会话产物」分区：行点击新窗口预览（不可预览类型由调用方回退下载）、
+/** 资源面板「会话产物」分区：仅为宿主支持的文件显示预览，
  * 行尾下载按钮直接下载；两个交互并列不嵌套；无产物时隐藏分区，加载失败保留独立重试入口。 */
 const AsideArtifactsSection = memo(function AsideArtifactsSection({
 	artifacts,
@@ -160,13 +161,17 @@ const AsideArtifactsSection = memo(function AsideArtifactsSection({
 					{(artifact) => {
 						const name = artifact.filename ?? artifact.file_id;
 						const fileType = fileIconType(name, artifact.content_type);
+						const previewable = canPreviewSessionArtifact(name, artifact.content_type, true);
+						const FileLabel = previewable ? "button" : "span";
 						return (
 							<AsidePanelRow interactive className="gap-x-1">
-								<button
-									type="button"
-									aria-label={t("aside.openFile", { name })}
-									onClick={() => onArtifactOpen(artifact.file_id, artifact.content_type)}
-									className="flex min-h-8 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[var(--kit-radius-control)] text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
+								<FileLabel
+									{...(previewable && {
+										type: "button" as const,
+										"aria-label": t("aside.openFile", { name }),
+										onClick: () => onArtifactOpen(artifact.file_id, artifact.content_type),
+									})}
+									className={`flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-[var(--kit-radius-control)] text-left ${previewable ? "cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]" : ""}`}
 								>
 									<span
 										aria-hidden
@@ -175,7 +180,7 @@ const AsideArtifactsSection = memo(function AsideArtifactsSection({
 										<FileTypeIcon type={fileType ?? "file"} size={16} />
 									</span>
 									<ResourceName name={name} file />
-								</button>
+								</FileLabel>
 								<button
 									type="button"
 									aria-label={t("aside.downloadFile", { name })}

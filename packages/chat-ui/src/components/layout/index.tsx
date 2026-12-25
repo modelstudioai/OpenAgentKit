@@ -218,16 +218,17 @@ export function AsideToggle({ open, onToggle, openLabel, closeLabel, className =
 		<button
 			type="button"
 			aria-label={aria}
+			aria-expanded={open}
 			title={aria}
 			onClick={onToggle}
 			className={`absolute top-6 right-6 z-10 grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] ${className}`}
 		>
-			<AsideIcon />
+			<AsideIcon open={open} />
 		</button>
 	);
 }
 
-function AsideIcon() {
+function AsideIcon({ open = false }: { open?: boolean }) {
 	return (
 		<svg
 			aria-hidden="true"
@@ -241,7 +242,7 @@ function AsideIcon() {
 		>
 			<rect width="18" height="18" x="3" y="3" rx="2" />
 			<path d="M15 3v18" />
-			<path d="m8 9 3 3-3 3" />
+			<path d={open ? "m9 9 3 3-3 3" : "m12 9-3 3 3 3"} />
 		</svg>
 	);
 }

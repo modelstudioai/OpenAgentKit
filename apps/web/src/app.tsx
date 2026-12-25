@@ -9,6 +9,7 @@ import { useKitClient } from "@openagentkit/sdk/providers/kit/react";
 import { hasClarificationRequest, type PendingSessionAction } from "@openagentkit/sdk/sessions";
 import { type QuotaExceededDetails, readQuotaExceeded } from "@openagentkit/sdk/usage";
 import {
+	ArtifactPreviewProvider,
 	AsidePanel,
 	Chat,
 	ConfirmDialog,
@@ -64,6 +65,7 @@ import { directoryView } from "./lib/directory-view.ts";
 import { resolveHostCapabilities } from "./lib/host.ts";
 import { useListedAgent } from "./lib/listed-agent.ts";
 import { createLocalWorkspace, LocalToolsSendError, type LocalWorkspace } from "./lib/local-tools.ts";
+import { canPreviewSessionArtifact } from "./lib/session-artifacts.ts";
 import { useRefreshOnFocus } from "./lib/use-refresh-on-focus.ts";
 import { type NavigateFn, useRoute } from "./lib/use-route.ts";
 import { type SessionDirectory, useSessionDirectory } from "./lib/use-session-directory.ts";
@@ -968,6 +970,8 @@ export function App({ controller, branding }: { controller: MemberAuthController
 		document.title = branding.productName.trim() || DEFAULT_BRAND_PRODUCT_NAME;
 	}, [branding.productName]);
 	return (
-		<MemberAuthGate controller={controller}>{(account) => <Shell branding={branding} {...account} />}</MemberAuthGate>
+		<ArtifactPreviewProvider canPreview={(filename, type) => canPreviewSessionArtifact(filename, type, true)}>
+			<MemberAuthGate controller={controller}>{(account) => <Shell branding={branding} {...account} />}</MemberAuthGate>
+		</ArtifactPreviewProvider>
 	);
 }

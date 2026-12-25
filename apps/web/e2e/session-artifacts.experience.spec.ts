@@ -144,7 +144,7 @@ test("下载产物遇到 Provider 鉴权失败时保留当前会话和草稿", a
 	expect(authChecks).toBe(0);
 });
 
-test("资源面板产物：首拉失败可重试，长列表末行可见，收起后保留分区偏好", async ({ page, request, isMobile }) => {
+test("资源面板产物：首拉失败可重试，长列表末行可见，收起后保留分区偏好", async ({ page, request, isMobile }, info) => {
 	await seedListedAgent(request);
 	const created = await request.post("/api/kit/sessions", { data: { agent_slug: "e2e-agent", title: "资源面板验证" } });
 	expect(created.ok()).toBe(true);
@@ -154,6 +154,8 @@ test("资源面板产物：首拉失败可重试，长列表末行可见，收�
 		filename: `渠道用户反馈汇总-${i + 1}.pdf`,
 		content_type: "application/pdf",
 	}));
+	files[1] = { file_id: "file_1", filename: "资料包.zip", content_type: "application/zip" };
+	files[2] = { file_id: "file_2", filename: "报告.html", content_type: "text/html" };
 	let failed = true;
 	await page.route(
 		(url) => url.pathname === `/api/kit/sessions/${data.session_id}/artifacts`,
@@ -176,6 +178,11 @@ test("资源面板产物：首拉失败可重试，长列表末行可见，收�
 	await page.getByRole("button", { name: "重试", exact: true }).click();
 	const first = page.getByRole("button", { name: "打开 渠道用户反馈汇总-1.pdf", exact: true });
 	await expect(first).toBeInViewport();
+	await expect(page.getByRole("button", { name: "打开 资料包.zip", exact: true })).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "下载 资料包.zip", exact: true })).toBeVisible();
+	await expect(page.getByRole("button", { name: "打开 报告.html", exact: true })).toHaveCount(
+		info.project.name.startsWith("vue-") ? 0 : 1,
+	);
 	const section = page
 		.locator("details")
 		.filter({ has: page.locator("summary").filter({ hasText: "产物" }) })

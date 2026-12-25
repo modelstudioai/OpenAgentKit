@@ -1,5 +1,12 @@
+import { previewableArtifactType, resolveArtifactType } from "@openagentkit/sdk/files";
 import type { ArtifactDescriptor } from "@openagentkit/sdk/protocol";
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
+
+/** 与 SDK 预览判定保持一致。HTML 只在已接入沙箱面板的宿主显示预览。 */
+export function canPreviewSessionArtifact(filename: string, contentType?: string, sandboxedHtml = false) {
+	const type = resolveArtifactType(contentType, filename, "");
+	return previewableArtifactType(type) || (sandboxedHtml && (type === "text/html" || type === "application/xhtml+xml"));
+}
 
 /** 会话产物来自 Provider Files API 的 session scope；SSE 事件里的 artifact 仍由 Chat 投影提供。 */
 export async function loadSessionArtifacts(

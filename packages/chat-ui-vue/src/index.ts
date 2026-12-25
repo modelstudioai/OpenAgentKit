@@ -6,6 +6,7 @@ export {
 export {
 	ArtifactCard,
 	type ArtifactCardStrings,
+	ArtifactPreviewProvider,
 	artifactCardStrings,
 	fileIconType,
 } from "./components/artifact-card/index.ts";
