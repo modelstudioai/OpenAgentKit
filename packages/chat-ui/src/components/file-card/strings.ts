@@ -1,6 +1,6 @@
 import type { KitStringTable } from "../kit-i18n/index.ts";
 
-/** FileCard 文案键；PDF 等缩写徽标由 fileIcon 输出，不入词典。 */
+/** FileCard 文案键；PDF 等文件类型图标不入词典。 */
 export interface FileCardStrings {
 	types: {
 		spreadsheet: string;

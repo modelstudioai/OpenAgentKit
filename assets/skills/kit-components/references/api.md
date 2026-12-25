@@ -1377,7 +1377,7 @@ export function FileCard({ name, type, src, description, loading, disabled, onCl
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<FileCardStrings> \| undefined` |
 
-<!-- source-sha256: 9557886861a2eb7157d3d948bd72b51f1f45f9fc187c8d50995e4e132ddb72d2; doc-sha256: 57e042b47663a0d1bb06eaaa2d71ef2555ae9655628992670d66fefaeca81144 -->
+<!-- source-sha256: e517eeb5aea03982e3a8a0f67cbc095d10b70f9c309bb81d93272f8612ea858d; doc-sha256: 37ca67104421e4b9bc35a6a03147cad85bd4ea4adf1d745f452b6fdfbd0a0392 -->
 
 ## Markdown
 
@@ -2199,7 +2199,7 @@ export function fileIconType(name: string, type?: string): FileTypeIconName | un
 ```
 
 
-<!-- source-sha256: 9557886861a2eb7157d3d948bd72b51f1f45f9fc187c8d50995e4e132ddb72d2; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
+<!-- source-sha256: e517eeb5aea03982e3a8a0f67cbc095d10b70f9c309bb81d93272f8612ea858d; doc-sha256: 92288650a0e02118d234fb62869fb3bd66e35f7c5f75de21c194961d48161194 -->
 
 ## PillButton
 

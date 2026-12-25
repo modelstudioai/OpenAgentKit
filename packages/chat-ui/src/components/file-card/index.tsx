@@ -24,7 +24,7 @@ function cx(...values: Array<string | false | undefined>): string {
 	return values.filter(Boolean).join(" ");
 }
 
-/** 徽标字符判定：按 MIME 与扩展名给缩写（IMG/AUD/PDF…），用于已知类型的字符徽标。 */
+/** 徽标字符判定：按 MIME 与扩展名给缩写（IMG/AUD/PDF…），保留导出供宿主自定义徽标使用。 */
 export function fileIcon(name: string, type = ""): string {
 	const extension = name.includes(".") ? (name.split(".").pop()?.toUpperCase() ?? "") : "";
 	if (type.startsWith("image/") || ["PNG", "JPG", "JPEG", "GIF", "WEBP", "SVG"].includes(extension)) return "IMG";
@@ -116,18 +116,11 @@ export function typeLabel(type: string | undefined, strings: Pick<FileCardString
 	return undefined;
 }
 
-/** 徽标：有缩略图展示图片；已知类型保留字符徽标（IMG/AUD/PDF…），未知类型回落 file 灰色空白文件图标。 */
+/** 徽标：有缩略图展示图片；其余走 file-icons 彩色类型图标，未知扩展回落 file 灰色空白文件图标
+ * （与产物卡、输入框附件同款，避免同一文件在消息气泡与输入框出现两套图标）。 */
 function FileBadge({ name, type, src }: { name: string; type?: string; src?: string }) {
 	if (src) return <img src={src} alt="" className="h-9 w-9 shrink-0 rounded object-cover" />;
-	if (!fileIconType(name, type)) return <FileTypeIcon type="file" size={36} className="shrink-0" />;
-	return (
-		<span
-			aria-hidden
-			className="grid h-9 w-9 shrink-0 place-items-center rounded bg-[var(--kit-surface)] text-[9px] font-semibold text-[var(--kit-fg-muted)]"
-		>
-			{fileIcon(name, type)}
-		</span>
-	);
+	return <FileTypeIcon type={fileIconType(name, type) ?? "file"} size={36} className="shrink-0" />;
 }
 
 /** 通用文件展示；预览、下载及宿主桥由调用方注入，组件不请求文件。 */

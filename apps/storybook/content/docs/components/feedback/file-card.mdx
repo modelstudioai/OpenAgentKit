@@ -38,7 +38,7 @@ pnpm kit:add file-card
 
 ### 入口组合与缩略图
 
-仅 `onDownload` 时文件名即下载入口；无回调纯展示；传 `src` 时缩略图替代字符徽标。
+仅 `onDownload` 时文件名即下载入口；无回调纯展示；传 `src` 时缩略图替代类型图标。
 
 <Showcase name="file-card-entries" />
 
@@ -56,7 +56,7 @@ pnpm kit:add file-card
 | --- | --- | --- | --- |
 | `name` | 文件名，溢出截断、悬停看全名 | `string` | — |
 | `type` | MIME 类型，参与徽标与类型词判定 | `string` | — |
-| `src` | 调用方提供的缩略图地址，提供时替代字符徽标；组件不读取文件内容 | `string` | — |
+| `src` | 调用方提供的缩略图地址，提供时替代类型图标；组件不读取文件内容 | `string` | — |
 | `description` | 第二行说明；加载态被「加载中…」占据 | `ReactNode` | — |
 | `loading` | 加载态：阻止操作，第二行固定「加载中…」 | `boolean` | `false` |
 | `disabled` | 禁用操作，整卡变暗 | `boolean` | `false` |
@@ -66,8 +66,8 @@ pnpm kit:add file-card
 
 入口规则：主入口为 `onClick ?? onDownload`，绑定在文件名上；两个回调都不传时为静态展示。
 `type` 的已知取值（表格 / 图片 / 音频 / 视频 / PDF / 文本 / 压缩包）在文件名旁展示类型词，
-未知类型不展示占位词；有第二行时类型词让位。字符徽标先按 MIME 前缀、再按扩展名取词
-（IMG / AUD / VID / PDF / ZIP / XLS，否则扩展名前 4 位或 FILE）。
+未知类型不展示占位词；有第二行时类型词让位。徽标位按 MIME 优先、其次扩展名映射到
+file-icons 彩色类型图标（与产物卡、输入框附件同款），未收录类型回落 file 兜底图标。
 
 下载由调用方接 `@openagentkit/sdk` client 经 server 代理执行：组件不请求 Provider，也不把预签名 URL
 当作持久下载地址。
@@ -90,7 +90,7 @@ pnpm kit:add file-card
 | --- | --- | --- | --- |
 | `--kit-bg-subtle` | 卡片底色 | `#f6f7fb` | `#f7f7f7` |
 | `--kit-border` | 卡片描边 | `#e3e6ef` | `#e5e5e5` |
-| `--kit-surface` | 字符徽标底色；下载图标悬停底色 | `#ffffff` | `#ffffff` |
+| `--kit-surface` | 下载图标悬停底色 | `#ffffff` | `#ffffff` |
 | `--kit-fg` | 文件名文字 | `#101322` | `#171717` |
 | `--kit-fg-muted` | 徽标字符、类型词、说明文字与下载图标 | `#5b6478` | `#737373` |
 
