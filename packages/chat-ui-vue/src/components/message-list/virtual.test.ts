@@ -24,6 +24,20 @@ it("发送中只提示一次，等待首帧和空助手占位均使用生成指�
 });
 
 describe("MessageList 自动跟随", () => {
+	it("暂停跟随时增量内容显示回底按钮并留在阅读位置", async () => {
+		const wrapper = mount(MessageList, { props: { autoScroll: false, messages: [message("first")] } });
+		const viewport = wrapper.get("section").element;
+		let height = 300;
+		Object.defineProperties(viewport, { scrollHeight: { get: () => height }, clientHeight: { value: 300 } });
+		const backToBottom = () => wrapper.find('button[aria-label="回到底部"]');
+
+		expect(backToBottom().exists()).toBe(false);
+		height = 600;
+		await wrapper.setProps({ messages: [message("first"), message("second")] });
+		expect(viewport.scrollTop).toBe(0);
+		expect(backToBottom().exists()).toBe(true);
+		wrapper.unmount();
+	});
 	it("同会话上翻后仍能收到流式正文，切换会话才恢复贴底", async () => {
 		const answer = (text: string): ChatMessage => ({
 			id: "reply",

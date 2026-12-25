@@ -21,12 +21,13 @@ export default defineConfig({
 	retries: 0,
 	reporter: [["list"]],
 	use: { baseURL: "http://localhost:5175", locale: "zh-CN", trace: "on-first-retry" },
-	grep: /体验外壳|插值文本按纯文本渲染|品牌 Logo|浏览器通知|Shift\+Enter |首屏 → 发送|回答复制|反馈富内容|点击示例问题|斜杠技能|切换 Agent|侧栏分区|断网一次|会话归档与删除|工具审批|消息锚点|附件：上传暂存|会话生命周期|资源面板|记忆库分区|产物无需刷新|回合未结束|下载产物遇到|最近：全局每页|最近：翻页失败/,
+	grep: /体验外壳|直达渲染英文|插值文本按纯文本渲染|品牌 Logo|浏览器通知|Shift\+Enter |首屏 → 发送|回答复制|反馈富内容|点击示例问题|斜杠技能|切换 Agent|侧栏分区|断网一次|会话归档与删除|工具审批|消息锚点|附件：上传暂存|会话生命周期|资源面板|记忆库分区|产物无需刷新|回合未结束|下载产物遇到|最近：全局每页|最近：翻页失败/,
 	projects: [
 		{ name: "vue-desktop", use: { ...devices["Desktop Chrome"], channel } },
 		{
 			name: "vue-mobile",
-			testMatch: /(?:recent-sessions-experience|(?:memory|session-artifacts)\.experience)\.spec\.ts$/,
+			testMatch:
+				/(?:recent-sessions-experience|(?:chat-lifecycle|locale|memory|session-artifacts)\.experience)\.spec\.ts$/,
 			use: { browserName: "chromium", channel, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
 		},
 	],

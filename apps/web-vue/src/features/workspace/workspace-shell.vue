@@ -750,7 +750,7 @@ function stopChat() {
 		:aside-label="t('chat:header.asideLabel')"
 		@aside-open-change="(open) => (asideOpen = open)"
 	>
-		<template #aside="{ closeButton }">
+		<template v-if="view === 'chat'" #aside="{ closeButton }">
 			<AsidePanel
 				v-if="!revoked && (currentAgent || sessionDetail)"
 				v-model:collapsed-sections="collapsedAsideSections"

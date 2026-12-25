@@ -1589,7 +1589,7 @@ export function MessageList(props: MessageListProps & RefAttributes<MessageListR
 | `onAtBottomChange` | 否 | `((atBottom: boolean) => void) \| undefined` |
 | `onScaleOnBlurChange` | 否 | `((scaleOnBlur: boolean) => void) \| undefined` |
 
-<!-- source-sha256: 7e417e22d7f161dae38d4eb0ce86b724210368e5b702948a545727550818fbdc; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
+<!-- source-sha256: c3dd4dbc35310ab2b1e2918f31ca1f312751b3e59272a3df5af7f72767f4d51a; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
 
 ## MessageHeader
 
@@ -1676,7 +1676,7 @@ export function MessageListSkeleton({ className, strings: stringsOverride, }: { 
 说明来自 `apps/storybook/content/docs/components/feedback/reasoning-block.mdx`。
 [可编译示例](../examples/reasoning.tsx)
 
-- 初始折叠，流式期间也如此。内容或状态更新时保留用户的手动展开选择。
+- 流式思考或已有正文时默认展开，所属执行组可以独立收起。默认开合条件相同时保留用户的手动选择。
 - 使用推理分片自己的状态。缺少状态时无法判定完成。
 - contentMaxHeight 可覆盖展开内容区默认的 max-h-80。
 
@@ -1692,7 +1692,7 @@ export function ReasoningBlock({ text, status, className, contentMaxHeight, stri
 | `contentMaxHeight` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ReasoningBlockStrings> \| undefined` |
 
-<!-- source-sha256: 84f4b6b79024afea0e76f406e7002f1e0a361fab0286f697266620b6106c6508; doc-sha256: a714309f1cecee87a5df402f8880edd0100d4b6add06d8fd44f3b615f362915c -->
+<!-- source-sha256: 84f4b6b79024afea0e76f406e7002f1e0a361fab0286f697266620b6106c6508; doc-sha256: bb2d6d3186f1f97d859ec1cdb6c0cd1013eb73348a8447e6d3d12e510ec1528d -->
 
 ## ToolCallCard
 

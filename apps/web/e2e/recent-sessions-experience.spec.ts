@@ -201,7 +201,7 @@ test("最近：翻页失败保留十条，重试原游标恢复", async ({ page,
 	expect(tokens).toEqual([null, "10", "10"]);
 });
 
-// 同一会话会出现在两个分区；选中态必须跟随真实点击来源，跨页面和抽屉重挂载后仍只高亮一处。
+// 从最近进入时保留来源。改从已展开分组选中后去掉最近的重复行，折起分组仍能切回最近。
 test("最近：从广场打开后保持来源高亮，分组与抽屉切换不串台", async ({ page, request, isMobile }) => {
 	const slug = `recent-selection-${Date.now()}`;
 	const title = "广场会话";
@@ -237,7 +237,9 @@ test("最近：从广场打开后保持来源高亮，分组与抽屉切换不�
 	await groupRow.click();
 	await openSessionList(page);
 	await expect(groupRow).toHaveAttribute("aria-current", "true");
-	await expect(recentRow).not.toHaveAttribute("aria-current", "true");
+	await expect(recentRow).toHaveCount(0);
+	await groupToggle.click();
+	await expect(recentRow).toBeVisible();
 	await recentRow.click();
 	await openSessionList(page);
 	await expect(recentRow).toHaveAttribute("aria-current", "true");
@@ -252,5 +254,5 @@ test("最近：从广场打开后保持来源高亮，分组与抽屉切换不�
 	await expect(greeting).toBeVisible();
 	await openSessionList(page);
 	await expect(groupRow).toHaveAttribute("aria-current", "true");
-	await expect(recentRow).not.toHaveAttribute("aria-current", "true");
+	await expect(recentRow).toHaveCount(0);
 });

@@ -316,6 +316,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 	const scrollAnimRef = useRef(0);
 	// 回到底部按钮的显示条件：距底超过 20px（模型体验稿阈值），与跟随判定（贴死 2px）分离。
 	const [atBottom, setAtBottom] = useState(true);
+	const atBottomRef = useRef(true);
 	// dock 高度补偿（缩放态切换/附件面板开合）正在改写 scrollTop：同步 scroll 事件不当作用户滚动。
 	const compensatingRef = useRef(false);
 	// 输入 dock 缩放态请求：距底 ≥200px 置真、贴底恢复置假（模型体验稿 scaleOnBlur 状态机）。
@@ -327,9 +328,18 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 	const scaleChangeRef = useRef(onScaleOnBlurChange);
 	scaleChangeRef.current = onScaleOnBlurChange;
 	const updateAtBottom = useCallback((next: boolean) => {
+		if (next === atBottomRef.current) return;
+		atBottomRef.current = next;
 		setAtBottom(next);
 		atBottomChangeRef.current?.(next);
 	}, []);
+	const syncAtBottom = useCallback(
+		(viewport: HTMLElement) => {
+			if (scrollAnimRef.current) return;
+			updateAtBottom(viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= BACK_BUTTON_THRESHOLD_PX);
+		},
+		[updateAtBottom],
+	);
 	// 缩放态只随用户滚动与显式回底切换；置值即盖锁时间戳，阈值附近 500ms 内不反向切换。
 	const applyScale = useCallback((next: boolean) => {
 		setScaleOnBlur((previous) => {
@@ -472,12 +482,17 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 		const historyPrepended =
 			historyCursor !== previous?.historyCursor ||
 			messages.findIndex((message) => message.id === previous?.firstId) > 0;
-		if (autoScroll && followingRef.current) followBottom();
-		else if (!isEmpty && previous && historyPrepended) {
+		previousLayoutRef.current = { firstId: messages[0]?.id, height: viewport.scrollHeight, historyCursor };
+		if (autoScroll && followingRef.current) {
+			followBottom();
+			return;
+		}
+		if (!isEmpty && previous && historyPrepended) {
 			// 向前分页只增加列表上方的内容，补偿新增高度，保留用户当前看到的消息。
 			viewport.scrollTop += viewport.scrollHeight - previous.height;
 		}
-		previousLayoutRef.current = { firstId: messages[0]?.id, height: viewport.scrollHeight, historyCursor };
+		// 暂停时内容仍可能增长，按钮显隐要跟随实际距底，阅读位置保持原样。
+		syncAtBottom(viewport);
 	});
 
 	// 卸载时停掉缓动帧，避免回调摸到已卸载的节点。
@@ -486,15 +501,16 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 	useEffect(() => {
 		const viewport = viewportRef.current;
 		const content = contentRef.current;
-		if (!active || !viewport || !content || !autoScroll || typeof ResizeObserver === "undefined") return;
+		if (!active || !viewport || !content || typeof ResizeObserver === "undefined") return;
 		// 图片加载、内容换行与窗口缩放也可能改变高度，不一定触发 React 渲染。
 		const observer = new ResizeObserver(() => {
-			if (followingRef.current) followBottom();
+			if (autoScroll && followingRef.current) followBottom();
+			else syncAtBottom(viewport);
 		});
 		observer.observe(content);
 		observer.observe(viewport);
 		return () => observer.disconnect();
-	}, [active, autoScroll, followBottom]);
+	}, [active, autoScroll, followBottom, syncAtBottom]);
 
 	// 缓动自绘而不用 scrollTo({ behavior: "smooth" })：原生平滑滚动的目标位置在起点就定死，
 	// 而这期间代码块/图片可能继续撑高底部，目标算不准会停在半路；自绘每帧重算底部，

@@ -550,10 +550,11 @@ test("消息阅读布局：长文本与宽表在窄屏和桌面保持可读", as
 test("消息列表：跟随生成 → 阅读历史暂停 → 回到底部恢复", async ({ page }) => {
 	await page.goto("/e2e/fixtures/message-list.html");
 	const messages = page.getByRole("region", { name: "消息列表", exact: true });
+	const paragraphs = messages.getByRole("paragraph");
 	const distanceToBottom = () =>
 		messages.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
 
-	await expect(messages.getByText("开始回答", { exact: true })).toHaveCount(1);
+	await expect(paragraphs.filter({ hasText: /^开始回答$/ })).toHaveCount(1);
 	await expect.poll(() => messages.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
 	await expect.poll(distanceToBottom).toBeLessThanOrEqual(2);
 	await expect(page.getByRole("button", { name: "回到底部", exact: true })).toBeHidden();
@@ -574,7 +575,7 @@ test("消息列表：跟随生成 → 阅读历史暂停 → 回到底部恢复"
 	await page.getByLabel("自动跟随", { exact: true }).check();
 	await expect.poll(() => messages.evaluate((element) => element.scrollTop)).toBe(emptyReadingPosition);
 	await page.getByRole("button", { name: "加载历史", exact: true }).click();
-	await expect(messages.getByText("开始回答", { exact: true })).toHaveCount(1);
+	await expect(paragraphs.filter({ hasText: /^开始回答$/ })).toHaveCount(1);
 	await expect.poll(distanceToBottom).toBeLessThanOrEqual(2);
 	await page.setViewportSize(viewport);
 
@@ -582,9 +583,9 @@ test("消息列表：跟随生成 → 阅读历史暂停 → 回到底部恢复"
 	await page.mouse.wheel(0, -100_000);
 	await expect.poll(() => messages.evaluate((element) => element.scrollTop)).toBeLessThanOrEqual(2);
 	await page.getByRole("button", { name: "追加消息", exact: true }).click();
-	await expect(messages.getByText("新增消息 1", { exact: true })).toHaveCount(1);
+	await expect(paragraphs.filter({ hasText: /^新增消息 1$/ })).toHaveCount(1);
 	await page.getByRole("button", { name: "追加分片", exact: true }).click();
-	await expect(messages.getByText("流式分片 1", { exact: true })).toHaveCount(1);
+	await expect(paragraphs.filter({ hasText: /^流式分片 1$/ })).toHaveCount(1);
 	await expect.poll(() => messages.evaluate((element) => element.scrollTop)).toBeLessThanOrEqual(2);
 	await expect.poll(distanceToBottom).toBeGreaterThan(0);
 
@@ -593,14 +594,14 @@ test("消息列表：跟随生成 → 阅读历史暂停 → 回到底部恢复"
 	await expect.poll(distanceToBottom).toBeLessThanOrEqual(2);
 	const previousBottom = await messages.evaluate((element) => element.scrollTop);
 	await page.getByRole("button", { name: "追加分片", exact: true }).click();
-	await expect(messages.getByText("流式分片 2", { exact: true })).toHaveCount(1);
+	await expect(paragraphs.filter({ hasText: /^流式分片 2$/ })).toHaveCount(1);
 	await expect.poll(distanceToBottom).toBeLessThanOrEqual(2);
 	await expect.poll(() => messages.evaluate((element) => element.scrollTop)).toBeGreaterThan(previousBottom);
 
 	await page.getByLabel("自动跟随", { exact: true }).uncheck();
 	const stoppedAt = await messages.evaluate((element) => element.scrollTop);
 	await page.getByRole("button", { name: "追加分片", exact: true }).click();
-	await expect(messages.getByText("流式分片 3", { exact: true })).toHaveCount(1);
+	await expect(paragraphs.filter({ hasText: /^流式分片 3$/ })).toHaveCount(1);
 	await expect.poll(() => messages.evaluate((element) => element.scrollTop)).toBe(stoppedAt);
 	await expect.poll(distanceToBottom).toBeGreaterThan(0);
 
@@ -651,100 +652,6 @@ test("新会话与会话切换：恢复消息跟随", async ({ page }) => {
 	await expect(messages.getByText(`first session\n${history}`, { exact: true })).toHaveCount(1);
 	await expect.poll(() => messages.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
 	await expect.poll(distanceToBottom).toBeLessThanOrEqual(2);
-});
-
-test("会话归档与删除：两段式确认闸门 + 列表刷新", async ({ page }, testInfo) => {
-	await page.goto("/chat/e2e-agent");
-	await page.getByLabel("消息输入").fill("lifecycle case");
-	await page.getByRole("button", { name: "发送" }).click();
-	await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible({ timeout: 15_000 });
-	await newSession(page);
-	await openSessionList(page);
-	const viewport = page.viewportSize();
-	const desktop = (viewport?.width ?? 1280) >= 768;
-	// 已展开分组会去重最近会话。无论会话在哪个分区，都通过稳定行标识定位。
-	const sidebar = page.getByTestId("session-directory-scroll");
-	const title = sidebar.getByRole("button", { name: "lifecycle case", exact: true }).first();
-	// 操作按钮必须锚定在标题所在的行：库里还有其它会话时，“第一个更多操作”不属于本行，Tab 焦点断言会假失败。
-	const actions = title
-		.locator("xpath=ancestor::div[@data-session-row]")
-		.getByRole("button", { name: "更多操作", exact: true });
-	// 显隐在操作槽上，触发按钮保持 opacity:1；断言槽位而不是按钮，避免把父级透明度误判为按钮样式。
-	const actionSlot = actions.locator("xpath=..");
-	const archiveItem = page.getByRole("menuitem", { name: "归档", exact: true });
-	if (desktop) {
-		// 未选中行只在悬停或键盘聚焦时展示操作，真实透明度不能用 toBeVisible 代替。
-		await page.getByLabel("消息输入").focus();
-		await page.getByLabel("消息输入").hover();
-		await expect(actionSlot).toHaveCSS("opacity", "0");
-		await title.hover();
-	}
-	// 触屏不做 hover，操作也必须直接可见。
-	await expect(actionSlot).toHaveCSS("opacity", "1");
-	await page.screenshot({ path: testInfo.outputPath("session-sidebar.png") });
-
-	// 归档：菜单选择 + AlertDialog 两段式确认（AGENTS.md UI 规范 3）
-	await actions.click();
-	await archiveItem.click();
-	await expect(page.getByRole("alertdialog", { name: "归档会话" })).toBeVisible();
-	if (desktop) {
-		await page.getByRole("alertdialog", { name: "归档会话" }).getByRole("button", { name: "取消" }).click();
-		await expect(page.getByRole("alertdialog", { name: "归档会话" })).toHaveCount(0);
-		await expect(actions).toBeVisible();
-		await title.focus();
-		await page.keyboard.press("Tab");
-		await expect(actions).toBeFocused();
-		await expect(actionSlot).toHaveCSS("opacity", "1");
-		await page.keyboard.press("Enter");
-		await expect(archiveItem).toBeVisible();
-		// 菜单首项是「重命名」，直接 Enter 会执行首项；显式聚焦归档项，验证键盘激活而不是依赖自动焦点顺序。
-		await archiveItem.focus();
-		await page.keyboard.press("Enter");
-		await expect(page.getByRole("alertdialog", { name: "归档会话" })).toBeVisible();
-		// 切换布局不能把尚待用户确认的 plan 藏进关闭的移动抽屉。
-		await page.setViewportSize({ width: 390, height: 844 });
-		await expect(page.getByRole("button", { name: "打开导航菜单", includeHidden: true })).toBeAttached();
-		await expect(page.getByRole("alertdialog", { name: "归档会话" })).toBeVisible();
-	}
-	const archiveDialog = page.getByRole("alertdialog", { name: "归档会话" });
-	const archiveRequest = Promise.withResolvers<void>();
-	await page.route(
-		"**/api/kit/sessions/*/archive",
-		async (route) => {
-			await archiveRequest.promise;
-			await route.continue();
-		},
-		{ times: 1 },
-	);
-	try {
-		await archiveDialog.getByRole("button", { name: "确认", exact: true }).click();
-		const busy = archiveDialog.locator('button[aria-busy="true"]');
-		await expect(busy).toBeDisabled();
-		await expect(busy.locator("svg")).toBeVisible();
-	} finally {
-		archiveRequest.resolve();
-	}
-	await expect(page.getByRole("alertdialog", { name: "归档会话" })).toHaveCount(0, { timeout: 10_000 });
-	if (viewport) await page.setViewportSize(viewport);
-	// 目录只承载可见会话：归档已执行，侧栏不再有该行。
-	await expect(title).toHaveCount(0, { timeout: 10_000 });
-
-	// 删除：第二个会话行走同一套菜单，确认后本地索引移除，侧栏不再有该会话
-	await page.getByLabel("消息输入").fill("lifecycle second");
-	await page.getByRole("button", { name: "发送" }).click();
-	await expect(page.getByText(/mock gateway 的流式回答/).first()).toBeVisible({ timeout: 15_000 });
-	await newSession(page);
-	await openSessionList(page);
-	await expect(sidebar.getByRole("button", { name: "lifecycle second", exact: true })).toBeVisible();
-	await sidebar
-		.getByRole("button", { name: "lifecycle second", exact: true })
-		.locator("xpath=ancestor::div[@data-session-row]")
-		.getByRole("button", { name: "更多操作", exact: true })
-		.click();
-	await page.getByRole("menuitem", { name: "永久删除", exact: true }).click();
-	await expect(page.getByRole("alertdialog", { name: "删除会话" })).toBeVisible();
-	await page.getByRole("alertdialog", { name: "删除会话" }).getByRole("button", { name: "确认" }).click();
-	await expect(sidebar.getByRole("button", { name: "lifecycle second", exact: true })).toHaveCount(0, { timeout: 10_000 });
 });
 
 test("附件：上传暂存 → 同一会话随消息挂载 → 刷新恢复", async ({ page }) => {

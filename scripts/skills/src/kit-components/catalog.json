@@ -638,7 +638,7 @@
 		"doc": "apps/storybook/content/docs/components/feedback/reasoning-block.mdx",
 		"example": "examples/reasoning.tsx",
 		"notes": [
-			"初始折叠，流式期间也如此。内容或状态更新时保留用户的手动展开选择。",
+			"流式思考或已有正文时默认展开，所属执行组可以独立收起。默认开合条件相同时保留用户的手动选择。",
 			"使用推理分片自己的状态。缺少状态时无法判定完成。",
 			"contentMaxHeight 可覆盖展开内容区默认的 max-h-80。"
 		]

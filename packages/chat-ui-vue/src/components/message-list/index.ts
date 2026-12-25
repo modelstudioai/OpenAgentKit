@@ -150,15 +150,17 @@ export const MessageList = defineComponent({
 			});
 		};
 
+		const readAtBottom = (element: HTMLElement) =>
+			props.messages.length === 0
+				? element.scrollTop <= 0
+				: element.scrollHeight - element.scrollTop - element.clientHeight <= BOTTOM_TOLERANCE_PX;
+
 		const onScroll = () => {
 			if (!props.active) return;
 			scheduleLayout();
 			const element = viewport.value;
 			if (!element) return;
-			const empty = props.messages.length === 0;
-			const next = empty
-				? element.scrollTop <= 0
-				: element.scrollHeight - element.scrollTop - element.clientHeight <= BOTTOM_TOLERANCE_PX;
+			const next = readAtBottom(element);
 			following.value = next;
 			atBottom.value = next;
 		};
@@ -172,8 +174,11 @@ export const MessageList = defineComponent({
 		const follow = () => {
 			if (!props.active) return;
 			const element = viewport.value;
-			if (element && props.autoScroll && following.value) {
-				element.scrollTop = props.messages.length === 0 ? 0 : element.scrollHeight;
+			if (element && !anchorAnim) {
+				if (props.autoScroll && following.value) {
+					element.scrollTop = props.messages.length === 0 ? 0 : element.scrollHeight;
+				}
+				atBottom.value = readAtBottom(element);
 			}
 			scheduleLayout();
 		};
