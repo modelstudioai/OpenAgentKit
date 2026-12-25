@@ -79,6 +79,10 @@ function skipCode(target: "missing" | "deleting") {
 	return target === "missing" ? "not_kit_session" : "deletion_in_progress";
 }
 
+function providerTerminalCode(retryable: boolean) {
+	return retryable ? "provider_error" : "provider_rejected";
+}
+
 async function finish(
 	ctx: SyncContext,
 	job: SessionMessageJob,
@@ -159,7 +163,7 @@ async function readPage(ctx: SyncContext, job: SessionMessageJob, token: string 
 		});
 	} catch (error) {
 		const retryable = error instanceof KitError ? error.retryable : true;
-		await (retryable ? retry(ctx, job, "provider_error") : failTerminal(ctx, job, "provider_error"));
+		await (retryable ? retry(ctx, job, "provider_error") : failTerminal(ctx, job, providerTerminalCode(retryable)));
 		return null;
 	}
 }
@@ -296,7 +300,7 @@ async function finishJob(
 	if (late) return late;
 	// 末条未定稿时仍给本次分页一个版本，下一次打开首页继续向云上核对。
 	const revision = await ctx.messages.rememberReplica(job.session_id, seen, job.generation);
-	return ctx.jobs.transaction(async (): Promise<FinishOutcome> => {
+	const outcome = await ctx.jobs.transaction(async (): Promise<FinishOutcome> => {
 		const changed = await yieldToNewer(ctx, job, at);
 		if (changed) return changed;
 		const ok = await ctx.jobs.finish(job.job_id, job.generation, "succeeded", null, at);
@@ -304,9 +308,16 @@ async function finishJob(
 		const lastId = tailSettled ? (seen.at(-1) ?? "") : null;
 		if (ctx.epochs && !(await ctx.epochs.publish(job.session_id, revision, lastId)))
 			throw new Error("会话副本发布失败");
-		await ctx.onSynced?.(job.session_id);
 		return "ready";
 	});
+	if (outcome === "ready") {
+		try {
+			await ctx.onSynced?.(job.session_id);
+		} catch {
+			// 副本已经发布。名单清理失败留给下一夜再核，不回滚这次同步。
+		}
+	}
+	return outcome;
 }
 
 async function release(ctx: SyncContext, job: SessionMessageJob, errorCode: string) {
@@ -401,7 +412,7 @@ async function readInlinePage(
 		const retryable = !(error instanceof KitError) || error.retryable !== false;
 		failures.count += retryable ? 1 : 0;
 		if (!retryable || failures.count >= options.attempts) {
-			await failTerminal(ctx, job, "provider_error");
+			await failTerminal(ctx, job, providerTerminalCode(retryable));
 			return retryable ? "failed" : "rejected";
 		}
 		return "retry";

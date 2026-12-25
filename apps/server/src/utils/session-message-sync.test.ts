@@ -691,7 +691,7 @@ describe("终态消息写入", () => {
 					select: { status: true, error_code: true },
 				}),
 			),
-		).toEqual({ status: "failed", error_code: "provider_error" });
+		).toEqual({ status: "failed", error_code: "provider_rejected" });
 	});
 
 	it("历史接手半轮任务后还没写就失败，也会撤掉末条标记", async () => {
@@ -802,7 +802,7 @@ describe("终态消息写入", () => {
 			),
 		).toEqual([
 			{ webhook_id: "wh_old", status: "skipped", error_code: "superseded" },
-			{ webhook_id: "wh_new", status: "failed", error_code: "provider_error" },
+			{ webhook_id: "wh_new", status: "failed", error_code: "provider_rejected" },
 		]);
 	});
 
@@ -847,6 +847,37 @@ describe("终态消息写入", () => {
 					select: { status: true, error_code: true },
 				}),
 			),
-		).toEqual({ status: "failed", error_code: "provider_error" });
+		).toEqual({ status: "failed", error_code: "provider_rejected" });
+	});
+
+	it("同步成功后的名单清理失败不回滚已发布副本", async () => {
+		const db = await database();
+		await seedSession(db);
+		const published: Array<string | null> = [];
+		const messages = createMemorySessionMessageStore();
+		const sync = createSessionMessageSync({
+			jobs: createSessionMessageJobStore(db),
+			messages,
+			epochs: epochs(published),
+			gateway: {
+				listMessagePage: async () => ({ messages: [message("evt_1")], next_page_token: null }),
+			},
+			now: () => new Date("2026-11-20T00:00:00.000Z"),
+			onSynced: async () => {
+				throw new Error("清理名单失败");
+			},
+		});
+		await sync.accept({ webhookId: "wh_ok", sessionId: "sess_1", triggerType: "session.status_idled" });
+		expect(await sync.runOnce()).toBe(true);
+		expect(published).toEqual([null, "evt_1"]);
+		expect((await messages.page("sess_1", 10)).map((row) => row.event_id)).toEqual(["evt_1"]);
+		expect(
+			await db.read((manager) =>
+				manager.findOne(KitSessionMessageJobsEntity, {
+					where: { webhook_id: "wh_ok" },
+					select: { status: true, error_code: true },
+				}),
+			),
+		).toEqual({ status: "succeeded", error_code: null });
 	});
 });

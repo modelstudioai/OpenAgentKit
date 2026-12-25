@@ -108,7 +108,7 @@ C 批次启动前移除旧静态管理员令牌，按[升级手册](../../docs/a
 | `KIT_SESSION_RECONCILE_ENABLED` | `true` | 会话消息正文补同步定时任务。未配置 MongoDB 时不启动 |
 | `KIT_SESSION_RECONCILE_TZ` | `Asia/Shanghai` | 会话消息正文补同步定时任务使用的时区，默认北京时间。开始和结束时刻按它计算 |
 | `KIT_SESSION_RECONCILE_START_AT` | `00:00` | 每天开始执行的时刻，格式 `HH:mm` |
-| `KIT_SESSION_RECONCILE_UNTIL` | `06:00` | 窗口结束时刻，不能跨过当天午夜 |
+| `KIT_SESSION_RECONCILE_UNTIL` | `06:00` | 窗口结束时刻，不能跨过当天午夜。前三分之二优先核对待再核、未同步和近一天会话，后三分之一核对其余主会话 |
 | `KIT_SESSION_RECONCILE_CONCURRENCY` | `50` | 定时任务并发数量限制。必须是正整数 |
 | `KIT_CORS_ORIGINS` | 本地开发来源 | 跨域白名单，支持 `http://127.0.0.1:*` loopback 通配 |
 | `KIT_PUBLIC_BASE_URL` | 空 | 跨域部署时覆盖前端 `apiBaseUrl`，不是百炼回调地址 |

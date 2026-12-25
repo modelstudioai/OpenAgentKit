@@ -47,6 +47,8 @@ export class SessionReconcileScheduler {
 	private async execute(): Promise<void> {
 		try {
 			await this.options.reconcile.runWindow();
+		} catch {
+			// 单轮失败由核对进度记下。这里吞掉异常，避免未处理拒绝结束进程。
 		} finally {
 			this.running = false;
 		}

@@ -22,7 +22,7 @@ const QUEUE_RESUME_BELOW = 50;
 const PENDING_NIGHT_LIMIT = 2_000;
 const STAY_NIGHT_LIMIT = 7;
 const ACTIVE_MS = 30 * 60 * 1000;
-const SKIP_CODES = new Set(["oversized_message", "page_limit", "cursor_repeat"]);
+const SKIP_CODES = new Set(["oversized_message", "page_limit", "cursor_repeat", "provider_rejected"]);
 const STAY_REASONS = new Set(["running", "requires_action", "unsettled", "check_failed"]);
 const DIRTY_SEGMENTS: DirtySegment[] = ["event_id_null", "epoch_null", "epoch_empty"];
 const RECENT_SEGMENTS: RecentSegment[] = ["last_event_at", "created_at"];
@@ -64,9 +64,12 @@ function sleep(ms: number) {
 
 async function withTimeout<T>(ms: number, work: () => Promise<T>) {
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	const pending = work();
+	// 超时先返回后，原任务稍后失败也不能变成未处理拒绝。
+	void pending.catch(() => undefined);
 	try {
 		return await Promise.race([
-			work(),
+			pending,
 			new Promise<T>((_, reject) => {
 				timer = setTimeout(() => reject(new Error("timeout")), ms);
 			}),
@@ -123,14 +126,23 @@ export class SessionReconcileService {
 		this.queuePaused = false;
 		const window = reconcileWindow(this.now(), this.options.config);
 		if (!window.inWindow) return;
-		let progress = await this.query.ensureProgress();
-		if (progress.window_started_at === window.windowStartedAt && progress.status === "done") return;
-		progress = await this.beginOrResume(progress, window.windowStartedAt);
-		this.rescanned = progress.phase === "rest";
-		while (!this.stopped) {
-			const next = await this.stepWindow(progress);
-			if (!next) return;
-			progress = next;
+		try {
+			let progress = await this.query.ensureProgress();
+			if (progress.window_started_at === window.windowStartedAt && progress.status === "done") return;
+			progress = await this.beginOrResume(progress, window.windowStartedAt);
+			this.rescanned = progress.phase === "rest";
+			while (!this.stopped) {
+				const next = await this.stepWindow(progress);
+				if (!next) return;
+				progress = next;
+			}
+		} catch (error) {
+			await this.query
+				.updateProgress({
+					last_error: (error instanceof Error ? error.message : "核对失败").slice(0, 200),
+					status: "paused",
+				})
+				.catch(() => undefined);
 		}
 	}
 

@@ -234,6 +234,44 @@ describe("会话消息正文补同步定时任务", () => {
 		expect(skipped?.window_started_at).toBe(windowStart);
 	});
 
+	it("page_limit 和上游明确拒绝夜里跳过；可重试失败隔夜再核", async () => {
+		const stores = await fixture();
+		await seedSession(stores, { sessionId: "sess_page", aligned: false, eventId: "evt_old" });
+		await stores.jobs.accept({
+			webhookId: "wh_page",
+			sessionId: "sess_page",
+			triggerType: "history.read",
+			now: recentAt,
+		});
+		const pageJob = await stores.jobs.claim(recentAt, "2026-12-23T13:00:00.000Z");
+		await stores.jobs.finish(pageJob!.job_id, pageJob!.generation, "failed", "page_limit", recentAt);
+		await seedSession(stores, { sessionId: "sess_reject", aligned: false, eventId: "evt_old" });
+		await stores.jobs.accept({
+			webhookId: "wh_reject",
+			sessionId: "sess_reject",
+			triggerType: "history.read",
+			now: recentAt,
+		});
+		const rejectJob = await stores.jobs.claim(recentAt, "2026-12-23T13:00:00.000Z");
+		await stores.jobs.finish(rejectJob!.job_id, rejectJob!.generation, "failed", "provider_rejected", recentAt);
+		await seedSession(stores, { sessionId: "sess_retry", aligned: false, eventId: "evt_old" });
+		stores.tails.set("sess_retry", listed("evt_new"));
+		await stores.jobs.accept({
+			webhookId: "wh_retry",
+			sessionId: "sess_retry",
+			triggerType: "history.read",
+			now: recentAt,
+		});
+		const retryJob = await stores.jobs.claim(recentAt, "2026-12-23T13:00:00.000Z");
+		await stores.jobs.finish(retryJob!.job_id, retryJob!.generation, "failed", "provider_error", recentAt);
+		await stores.service().runWindow();
+		expect(await pendingOf(stores, "sess_page")).toBeNull();
+		expect(await pendingOf(stores, "sess_reject")).toBeNull();
+		expect(
+			(await jobsOf(stores)).filter((row) => row.trigger_type === "reconcile").map((row) => row.session_id),
+		).toEqual(["sess_retry"]);
+	});
+
 	it("末条超时和副本超时写入名单", async () => {
 		const stores = await fixture();
 		await seedSession(stores, { sessionId: "sess_tail" });
@@ -455,5 +493,94 @@ describe("会话消息正文补同步定时任务", () => {
 		);
 		await stores.service().releasePending("sess_ok");
 		expect(await pendingOf(stores, "sess_ok")).toBeNull();
+	});
+
+	it("限流后重试成功仍入队", async () => {
+		const stores = await fixture();
+		await seedSession(stores, { sessionId: "sess_limit", aligned: false, eventId: "evt_old" });
+		let calls = 0;
+		await stores
+			.service({
+				gateway: {
+					listMessageTail: async () => {
+						calls += 1;
+						if (calls === 1)
+							throw new KitError("rate_limited", "列出会话消息过于频繁，请稍后重试", { retryable: true });
+						return listed("evt_new");
+					},
+				},
+			})
+			.runWindow();
+		expect(calls).toBe(2);
+		expect((await jobsOf(stores)).map((row) => row.session_id)).toEqual(["sess_limit"]);
+	});
+
+	it("同步队列达到水位时暂停取新会话，回落后继续", async () => {
+		const stores = await fixture();
+		await seedSession(stores, { sessionId: "sess_queue", aligned: false, eventId: "evt_old" });
+		stores.tails.set("sess_queue", listed("evt_new"));
+		let busy = true;
+		await stores
+			.service({
+				queuePauseAt: 1,
+				queueResumeBelow: 1,
+				sleep: async () => {
+					busy = false;
+				},
+				jobs: {
+					...stores.jobs,
+					activeCount: async () => (busy ? 1 : 0),
+				},
+			})
+			.runWindow();
+		expect((await jobsOf(stores)).map((row) => row.session_id)).toEqual(["sess_queue"]);
+	});
+
+	it("同一原因连续停留满 7 夜后离开名单", async () => {
+		const stores = await fixture();
+		await seedSession(stores, {
+			sessionId: "sess_stay",
+			status: "running",
+			lastEventAt: "2026-12-23T16:20:00.000Z",
+		});
+		await stores.db.write((manager) =>
+			manager.insert(KitSessionReconcilePendingEntity, {
+				session_id: "sess_stay",
+				reason: "running",
+				noted_at: oldAt,
+				checked_at: "2026-12-22T16:30:00.000Z",
+				stay_nights: 6,
+			}),
+		);
+		await stores.service().runWindow();
+		expect(await pendingOf(stores, "sess_stay")).toBeNull();
+	});
+
+	it("末条超时后迟到失败不会变成未处理拒绝", async () => {
+		const stores = await fixture();
+		await seedSession(stores, { sessionId: "sess_late" });
+		const seen: unknown[] = [];
+		const onUnhandled = (reason: unknown) => {
+			seen.push(reason);
+		};
+		process.on("unhandledRejection", onUnhandled);
+		try {
+			await stores
+				.service({
+					tailTimeoutMs: 20,
+					gateway: {
+						listMessageTail: async () => {
+							await new Promise((resolve) => setTimeout(resolve, 50));
+							throw new Error("late tail");
+						},
+					},
+				})
+				.runWindow();
+			await new Promise((resolve) => setTimeout(resolve, 80));
+			expect((await pendingOf(stores, "sess_late"))?.reason).toBe("check_failed");
+			expect(seen).toEqual([]);
+		} finally {
+			process.off("unhandledRejection", onUnhandled);
+		}
 	});
 });
