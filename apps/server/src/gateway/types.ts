@@ -2,6 +2,8 @@ import type {
 	AgentMemoryStore,
 	AttachmentRef,
 	CatalogMemoryStore,
+	LocalToolOutput,
+	LocalToolState,
 	MemoryStoreConfiguration,
 	PresetPackAgentResources,
 	PublicationReport,
@@ -34,6 +36,7 @@ import type {
 	UsageTrendRequest,
 	UsageTrendResponse,
 } from "@openagentpack/sdk";
+import type { ListedSessionMessage } from "./session-messages.ts";
 
 export interface GatewaySessionInfo {
 	session_id: string;
@@ -70,6 +73,15 @@ export interface GatewayCreateSessionInput {
 export interface GatewaySendInput {
 	text: string;
 	clientMessageId?: string;
+}
+
+/** 当前会话的本地工具投影，不能包含完整的云端工具配置及凭据。 */
+export interface GatewayLocalTools {
+	status: string;
+	requiresAction: boolean;
+	pendingIds: string[];
+	clarification?: boolean;
+	mode: LocalToolState["mode"];
 }
 
 export interface GatewayApprovalInput {
@@ -154,6 +166,8 @@ export interface ProviderGateway {
 	/** 明确 404 时返回 null，其他读取错误抛出。 */
 	getSession(sessionId: string): Promise<GatewaySessionInfo | null>;
 	sendMessage(sessionId: string, input: GatewaySendInput): Promise<{ event_ids: string[] }>;
+	getLocalTools(sessionId: string): Promise<GatewayLocalTools>;
+	sendFunctionOutput(sessionId: string, output: LocalToolOutput): Promise<{ event_ids: string[] }>;
 	respondToolApproval(sessionId: string, input: GatewayApprovalInput): Promise<{ event_ids: string[] }>;
 	/** 删除协调可在中断请求返回 404 时核对详情，并在确认会话不存在后报告 not_found。 */
 	interrupt(sessionId: string, options?: { checkNotFound?: boolean }): Promise<"not_found" | undefined>;
@@ -186,6 +200,13 @@ export interface ProviderGateway {
 		sessionId: string,
 		options?: { afterId?: string; pageToken?: string; limit?: number; signal?: AbortSignal },
 	): Promise<{ events: SessionEvent[]; next_page_token: string | null }>;
+	/** 列出事件的原始消息页。不经过快照转换，供终态副本写入。 */
+	listMessagePage(
+		sessionId: string,
+		options?: { pageToken?: string; limit?: number },
+	): Promise<{ messages: ListedSessionMessage[]; next_page_token: string | null }>;
+	/** 云上当前最后一条。历史打开只拿它的编号和是否定稿，不拉整段列表。 */
+	listMessageTail(sessionId: string, options?: { signal?: AbortSignal }): Promise<ListedSessionMessage | null>;
 	listThreads(
 		sessionId: string,
 		options?: { pageToken?: string; limit?: number; signal?: AbortSignal },

@@ -15,7 +15,7 @@ export {
 export { type ActionsStrings, actionsStrings } from "./components/actions/strings.ts";
 export { type ActivityHeatmapStrings, activityHeatmapStrings } from "./components/activity-heatmap/strings.ts";
 export { type AgentHeaderStrings, agentHeaderStrings } from "./components/agent-header/strings.ts";
-export { ArtifactCard } from "./components/artifact-card/index.tsx";
+export { ArtifactCard, ArtifactPreviewProvider } from "./components/artifact-card/index.tsx";
 export {
 	AsidePanel,
 	AsidePanelDivider,
@@ -57,9 +57,12 @@ export {
 	StatusIndicator,
 	ThreadPanel,
 } from "./components/chrome/index.ts";
+export { ClarificationCard } from "./components/clarification-card/index.tsx";
+export type { ClarificationCardStrings } from "./components/clarification-card/strings.ts";
 export { CodeHighlighter, type CodeHighlighterProps } from "./components/code-highlighter/index.tsx";
 export { type CodeHighlighterStrings, codeHighlighterStrings } from "./components/code-highlighter/strings.ts";
 export { type ConfirmDialogStrings, confirmDialogStrings } from "./components/confirm-dialog/strings.ts";
+export { DeployPromoCard, type DeployPromoCardProps } from "./components/deploy-promo/index.tsx";
 export { type ErrorStateStrings, errorStateStrings } from "./components/error-state/strings.ts";
 export { FileCard, type FileCardProps, fileIconType } from "./components/file-card/index.tsx";
 export { type FileCardStrings, fileCardStrings } from "./components/file-card/strings.ts";
@@ -112,6 +115,7 @@ export {
 	resolveStrings,
 	useKitLocale,
 	useKitStrings,
+	withIdentifierBreaks,
 } from "./components/kit-i18n/index.ts";
 export {
 	KitPortalProvider,

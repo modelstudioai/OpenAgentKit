@@ -4,6 +4,8 @@ import { loadConfig } from "../../src/config.ts";
 export function testConfig(env: NodeJS.ProcessEnv) {
 	const { FIXTURE_MACHINE, FIXTURE_MACHINES, ...settings } = env;
 	const config = loadConfig({
+		// 离线会话用例不访问开发机上的消息副本。专项测试可显式传入连接串或 undefined 来测试生产默认值。
+		KIT_MONGODB_URL: "off",
 		KIT_OIDC_ISSUER: "https://sso.example.test/realms/kit",
 		KIT_OIDC_CLIENT_ID: "kit-web",
 		KIT_OIDC_AUDIENCE: "kit-api",

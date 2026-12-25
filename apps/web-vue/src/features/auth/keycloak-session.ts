@@ -1,4 +1,5 @@
 import type { MemberOidcSession, StoredMemberSession } from "@openagentkit/sdk/auth";
+import { validOidcFragment } from "@openagentkit/sdk/auth";
 import { KitError, type OidcClientConfig } from "@openagentkit/sdk/protocol";
 import Keycloak, { type KeycloakTokenParsed } from "keycloak-js";
 import { clearConfidentialRedirect } from "./confidential-keycloak-session.ts";
@@ -58,6 +59,10 @@ export function restoreOidcReturnLocation() {
 	if (!isCallback()) return;
 	const returnTo = window.sessionStorage.getItem(returnKey);
 	window.sessionStorage.removeItem(returnKey);
+	if (window.location.href.split("#")[0] !== window.location.origin + "/") {
+		discardKeycloakCallback();
+		throw new KitError("unauthorized", "企业登录回调地址不匹配");
+	}
 	if (!returnTo) return;
 	try {
 		const url = new URL(returnTo, window.location.origin);
@@ -99,6 +104,10 @@ export function createKeycloakSession(
 
 	function initialize() {
 		if (initialized) return initialized;
+		if (isCallback() && !validOidcFragment(new URLSearchParams(window.location.hash.slice(1)), config.issuer)) {
+			discardKeycloakCallback();
+			throw new KitError("unauthorized", "企业登录回调无效");
+		}
 		const instance = new Keycloak({ url: `${issuer.origin}${prefix}`, realm, clientId: config.clientId });
 		client = instance;
 		initialized = instance

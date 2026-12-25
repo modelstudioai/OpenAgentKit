@@ -23,7 +23,7 @@ copy-in 只复制组件源码，本组件没有额外 npm 依赖。交给 coding
 ## 何时使用
 
 - Agent 请求执行工具且需要人确认时（HITL）：卡片经 `Chat` 的 `approvals` 插槽内嵌到消息流
-  末尾，完整参数展开可查后一步允许或拒绝；输入区上方只保留一条「等待审批」的精简提示。
+  末尾。展开核对参数后选择允许或拒绝。卡片自行显示提交与恢复状态，输入区不重复提示。
 - 同批出现多个待审批时用 `ToolApprovalGroup`：一次只显示一张卡，处理完自动切到剩余待审批，
   各 call 分别确认，不提供隐式「全部批准」。
 
@@ -39,15 +39,15 @@ copy-in 只复制组件源码，本组件没有额外 npm 依赖。交给 coding
 
 ### 提交失败与恢复
 
-`onDecision` 抛错时卡片显示错误行并保持可重试；结果不明或已失效时提供安静的刷新入口，
-连接恢复不会自动重发允许或拒绝。信息不完整或类型不受支持的卡仅供查看，保留「停止执行」。
+提交失败、结果不明或已失效时，先刷新审批状态并核对最新参数。只有仍待审批且可操作的请求才能再次手动提交。
+连接恢复不会自动重发允许或拒绝。信息不完整或类型不受支持的待审批卡保留刷新入口，调用方还可以提供「停止执行」。
 
 <Showcase name="tool-approval-recovery" />
 
 ### 多项审批翻页
 
 `ToolApprovalGroup` 一次只渲染一张卡，用 ‹ 1/2 › 翻页；当前项处理完成后自动切到剩余的
-待审批，手动翻页的选择始终保留。
+待审批。提交期间保留当前选择，切换请求后独立展示参数和错误提示。
 
 <Showcase name="tool-approval-group" />
 
@@ -58,7 +58,7 @@ copy-in 只复制组件源码，本组件没有额外 npm 依赖。交给 coding
 | 属性 | 说明 | 类型 | 默认值 |
 | --- | --- | --- | --- |
 | `approval` | 当前请求、实际参数、可操作性与状态，来自 hooks | [`ChatToolApproval`](#chattoolapproval) | 必填 |
-| `onDecision` | 提交允许或拒绝；失败显示错误行并保持可重试 | `(decision: ToolApprovalDecision) => Promise<void>` | 必填 |
+| `onDecision` | 提交允许或拒绝，失败后提示刷新状态 | `(decision: ToolApprovalDecision) => Promise<void>` | 必填 |
 | `onRefresh` | 重新查询审批结果与有效待办 | `() => Promise<void>` | 必填 |
 | `onStop` | 中断整个执行，独立于拒绝单个工具；仅在卡片不可操作时显示「停止执行」 | `() => void` | — |
 
@@ -125,3 +125,17 @@ copy-in 只复制组件源码，本组件没有额外 npm 依赖。交给 coding
 `--kit-animate-in` / `--kit-animate-expand`；键盘焦点环用 `--kit-focus`，
 文字档位为 `--kit-text-label` / `--kit-text-caption`。更多主题配置见
 [组件总览](/docs/components#主题)。
+
+
+## 智能体澄清卡片
+
+`ClarificationCard` 展示 `kit_ask_user` 提出的问答、单选或多选题。将
+`client.clarifications(sessionId)` 返回的当前待办放在聊天输入框上方，用稳定的
+`request_event_id` 作为组件 key。传入 `onResponse` 后，组件会把已填题、
+可选补充说明或整组跳过交给调用方。调用方用 `client.submitClarification` 提交。
+已有的工具审批可以与澄清卡片同时展示。
+
+```bash
+pnpm kit:add clarification-card
+pnpm kit:add clarification-card --framework vue
+```

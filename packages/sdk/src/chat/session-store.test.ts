@@ -195,6 +195,92 @@ describe("session store", () => {
 		expect(reasoning).toMatchObject({ type: "reasoning", startedAt: "2026-10-30T03:00:00Z" });
 	});
 
+	it("回合结束收敛未收到输出的工具步骤，避免永久执行中", () => {
+		const store = createSessionStore("s1");
+		store.applyEvent(
+			ev({
+				event_id: "c1",
+				type: "tool_call",
+				created_at: "2026-10-30T03:00:01Z",
+				metadata: { tool_name: "bash", tool_input: "{}" },
+			}),
+		);
+		// 上游执行完成但 tool_call_output 丢失：只收到回合结束的 session_status
+		store.applyEvent(
+			ev({
+				event_id: "s2",
+				type: "session_status",
+				created_at: "2026-10-30T03:02:00Z",
+				metadata: { status: "idle", stop_reason: { type: "end_turn" } },
+			}),
+		);
+		const part = store.getSnapshot().messages[0]?.parts.find((p) => p.type === "tool");
+		expect(part).toMatchObject({
+			type: "tool",
+			status: "done",
+			startedAt: "2026-10-30T03:00:01Z",
+			endedAt: "2026-10-30T03:02:00Z",
+		});
+	});
+
+	it("回合中断时未返回的工具步骤按失败收敛", () => {
+		const store = createSessionStore("s1");
+		store.applyEvent(
+			ev({
+				event_id: "c1",
+				type: "tool_call",
+				created_at: "2026-10-30T03:00:01Z",
+				metadata: { tool_name: "bash", tool_input: "{}" },
+			}),
+		);
+		store.applyEvent(
+			ev({
+				event_id: "s2",
+				type: "session_status",
+				created_at: "2026-10-30T03:01:00Z",
+				metadata: { status: "idle", stop_reason: { type: "interrupted" } },
+			}),
+		);
+		const part = store.getSnapshot().messages[0]?.parts.find((p) => p.type === "tool");
+		expect(part).toMatchObject({ status: "error" });
+	});
+
+	it("回合结束后补发同一 call_id 的失败结果，只回填原工具卡不新增第二张", () => {
+		const store = createSessionStore("s1");
+		store.applyEvent(
+			ev({
+				event_id: "c1",
+				type: "tool_call",
+				created_at: "2026-10-30T03:00:01Z",
+				metadata: { tool_name: "bash", call_id: "call_1", tool_input: "{}" },
+			}),
+		);
+		store.applyEvent(
+			ev({
+				event_id: "s2",
+				type: "session_status",
+				created_at: "2026-10-30T03:02:00Z",
+				metadata: { status: "idle", stop_reason: { type: "end_turn" } },
+			}),
+		);
+		// 终态之后才到达的失败输出：同一 call_id，必须回到原工具卡
+		store.applyEvent(
+			ev({
+				event_id: "c2",
+				type: "tool_call_output",
+				created_at: "2026-10-30T03:02:30Z",
+				is_error: true,
+				metadata: { tool_name: "bash", call_id: "call_1" },
+				content: text("boom"),
+			}),
+		);
+		const messages = store.getSnapshot().messages;
+		const tools = messages.flatMap((message) => message.parts.filter((part) => part.type === "tool"));
+		expect(tools).toHaveLength(1);
+		expect(tools[0]).toMatchObject({ status: "error", output: "boom", endedAt: "2026-10-30T03:02:30Z" });
+		expect(messages).toHaveLength(1);
+	});
+
 	it("error 事件把当前 assistant 消息标失败", () => {
 		const store = createSessionStore("s1");
 		store.applyEvent(ev({ event_id: "e1", content: text("partial") }));
@@ -405,6 +491,86 @@ describe("latest lifecycle authority", () => {
 			ev({ event_id: "s", type: "session_status", metadata: { status: "idle", stop_reason: { type: "interrupted" } } }),
 		);
 		expect(store.getSnapshot()).toMatchObject({ phase: "interrupted", messages: [{ status: "interrupted" }] });
+	});
+	it("百炼中断待执行 Function 后返回 end_turn，只结束被中断的一轮", () => {
+		const store = createSessionStore();
+		const status = (event_id: string, session_status: string, reason?: string) =>
+			ev({
+				event_id,
+				type: "session_status",
+				content: [{ type: "data", data: { session_status, stop_reason: { type: reason } } }],
+			});
+		store.applyEvent(ev({ event_id: "user-1", role: "user", content: text("run") }));
+		store.applyEvent(status("start-1", "running"));
+		store.applyEvent(status("waiting", "idle", "requires_action"));
+		const interrupt = ev({ event_id: "stop-1", type: "interrupt" });
+		store.applyEvent(interrupt);
+		expect(store.getSnapshot().phase).toBe("requires_action");
+		store.applyEvent(ev({ event_id: "closed-call", type: "function_call_output", role: "tool", is_error: true }));
+		store.applyEvent(status("done-1", "idle", "end_turn"));
+		expect(store.getSnapshot()).toMatchObject({ phase: "interrupted", turnRunning: false, providerTurn: null });
+
+		store.applyEvent(ev({ event_id: "user-2", role: "user", content: text("continue") }));
+		store.applyEvent(status("start-2", "running"));
+		expect(store.applyEvent(interrupt)).toBe("duplicate");
+		store.applyEvent(status("done-2", "idle", "end_turn"));
+		expect(store.getSnapshot()).toMatchObject({
+			phase: "idle",
+			providerTurn: { status: "completed", startEventId: "start-2" },
+		});
+	});
+	it("历史回放跨过停止和下一轮时仍保留旧 Function 请求身份", () => {
+		const store = createSessionStore();
+		const call = (id: string) =>
+			ev({
+				type: "function_call",
+				event_id: id,
+				content: [{ type: "data", data: { name: "kit_local_call", call_id: id } }],
+			});
+		const waitForTool = (id: string) =>
+			ev({
+				event_id: id,
+				type: "session_status",
+				metadata: { status: "idle", stop_reason: "requires_action" },
+			});
+		const first = [ev({ event_id: "u1", role: "user" }), call("old"), waitForTool("wait-1")];
+		for (const event of first) store.applyEvent(event);
+		store.beginReplay();
+		for (const event of [
+			...first,
+			ev({ type: "interrupt", event_id: "stop-1" }),
+			ev({ type: "session_status", event_id: "end-1", metadata: { status: "idle", stop_reason: "end_turn" } }),
+			ev({ event_id: "u2", role: "user" }),
+			call("new"),
+			waitForTool("wait-2"),
+		])
+			store.applyEvent(event);
+		store.finishReplay();
+		expect(store.getSnapshot()).toMatchObject({ phase: "requires_action", interruptedLocalRequests: ["old"] });
+	});
+	it("定向停止只记录子线程的 Function，主线程仍可正常完成", () => {
+		const store = createSessionStore();
+		store.applyEvent(ev({ event_id: "u", role: "user" }));
+		for (const thread of ["thrd_main", "sthr_child"])
+			store.applyEvent(
+				ev({
+					type: "function_call",
+					event_id: thread,
+					metadata: { thread_id: thread },
+					content: [{ type: "data", data: { name: "kit_local_call", call_id: thread } }],
+				}),
+			);
+		store.applyEvent(
+			ev({
+				type: "interrupt",
+				event_id: "stop",
+				metadata: { thread_id: "thrd_main", session_thread_id: "sthr_child" },
+			}),
+		);
+		store.applyEvent(
+			ev({ type: "session_status", event_id: "end", metadata: { status: "idle", stop_reason: "end_turn" } }),
+		);
+		expect(store.getSnapshot()).toMatchObject({ phase: "idle", interruptedLocalRequests: ["sthr_child"] });
 	});
 	it("Provider 审批响应覆盖先前的本地 pending 状态", () => {
 		const store = createSessionStore();

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useIsMobile } from "@openagentkit/sdk/hooks-vue";
 import { mcpInputMarkerRanges, skillInputTokens } from "@openagentkit/sdk/protocol";
 import {
 	type AttachmentItem,
@@ -33,6 +34,7 @@ const props = defineProps<{
 	onStop: () => void;
 }>();
 const { t } = useTranslation("chat");
+const compactPlaceholder = useIsMobile(1024);
 
 const value = defineModel<string>("value", { required: true });
 const selection = ref<SenderSelection>({ start: 0, end: 0 });
@@ -113,7 +115,13 @@ function chooseMarker(item: { value: string; data?: unknown }, context?: { start
 </script>
 
 <template>
-	<div>
+	<!-- 与 React 同步，保留原编辑区、工具栏和停止入口，澄清时只收紧手机布局。 -->
+	<div class="@container/composer max-md:peer-has-[form]/clarification:[&_form]:min-h-[var(--kit-sender-compact-height)]
+		max-md:peer-has-[form]/clarification:[&_.kit-sender-main]:pt-1
+		max-md:peer-has-[form]/clarification:[&_.kit-sender-toolbar]:pt-1
+		max-md:peer-has-[form]/clarification:[&_.kit-sender-toolbar]:pb-2
+		max-md:peer-has-[form]/clarification:[&_[aria-multiline]]:min-h-0!
+		max-md:peer-has-[form]/clarification:[&_[aria-multiline]]:max-h-[calc(1lh+var(--kit-space-4))]!">
 		<Suggestion
 			block
 			:items="suggestionItems"
@@ -133,7 +141,12 @@ function chooseMarker(item: { value: string; data?: unknown }, context?: { start
 					ref="senderRef"
 					variant="workspace"
 					:auto-size="{ minRows: 2, maxRows: 6 }"
+					:class-names="{
+						prefix: 'flex-nowrap! [&>button:first-child]:shrink-0',
+						input: items.length ? 'max-h-[min(calc(6lh+var(--kit-space-4)),calc(var(--kit-viewport-height,100dvh)/5))]!' : undefined,
+					}"
 					:value="value"
+					:placeholder="compactPlaceholder ? t('sender.placeholderMobile') : undefined"
 					:skills="props.skills"
 					:mcp-servers="props.mcpServers"
 					:loading="turnRunning"
@@ -156,6 +169,7 @@ function chooseMarker(item: { value: string; data?: unknown }, context?: { start
 							:on-toggle-skill="toggleSkill"
 							:on-pick-file="() => pickFile()"
 						/>
+						<slot name="local-tools" />
 					</template>
 					<template #suffix="{ components }">
 						<span v-if="sending" class="relative grid size-10 place-items-center rounded-full bg-[var(--kit-accent)] text-[var(--kit-accent-fg)] opacity-80">

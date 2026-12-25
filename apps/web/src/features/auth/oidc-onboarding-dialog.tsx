@@ -28,6 +28,7 @@ export function OidcOnboardingDialog({
 	member,
 	onUpdate,
 	onLink,
+	linkSources,
 	pending,
 	error,
 	onComplete,
@@ -35,7 +36,8 @@ export function OidcOnboardingDialog({
 }: {
 	member?: MemberView;
 	onUpdate?: MemberAuthController["updatePassword"];
-	onLink?: () => Promise<void>;
+	linkSources?: readonly { id: string; label: string }[];
+	onLink?: (sourceId?: string) => Promise<void>;
 	pending: boolean;
 	error: string | null;
 	onComplete: MemberAuthController["completeOidcOnboarding"];
@@ -190,11 +192,19 @@ export function OidcOnboardingDialog({
 								{t(member.has_password ? "onboarding.change" : "onboarding.set")}
 							</button>
 						)}
-						{onLink && (
-							<button type="button" disabled={busy} className={secondary} onClick={() => void run(onLink)}>
-								{t("onboarding.link")}
-							</button>
-						)}
+						{onLink &&
+							(linkSources ?? [undefined]).map((source) => (
+								<button
+									key={source?.id ?? "legacy"}
+									type="button"
+									disabled={busy}
+									className={secondary}
+									onClick={() => void run(() => onLink(source?.id))}
+								>
+									{t("onboarding.link")}
+									{source && ` · ${source.label}`}
+								</button>
+							))}
 					</>
 				) : (
 					<>

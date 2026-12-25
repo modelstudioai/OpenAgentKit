@@ -5,15 +5,17 @@ import { computed, nextTick, onScopeDispose, ref, watch } from "vue";
 import { useTranslation } from "../../i18n/index.ts";
 
 const props = defineProps<{
-	productName: string;
 	agents: AgentSummary[];
 	loading: boolean;
 	loaded: boolean;
 	error: string | null;
 	onRetry: () => void;
 }>();
-const emit = defineEmits<{ send: [agent: string, text: string] }>();
+const emit = defineEmits<{ send: [agent: string, text: string]; changeAgent: [] }>();
 const { t } = useTranslation("chat");
+const hour = new Date().getHours();
+const greetingKey =
+	hour < 12 ? "newChat.greetingMorning" : hour < 18 ? "newChat.greetingAfternoon" : "newChat.greetingEvening";
 
 /* 触发按钮（拍板稿 v4）：虚线下划线名字，悬停/展开转聚焦蓝；字号随外层欢迎文案。 */
 const TRIGGER =
@@ -76,6 +78,7 @@ function closePanel() {
 
 /** 选中即反馈：切「我是 xx」并关面板、聚焦下方输入；会话留待真正发送时创建。 */
 function pick(agent: AgentSummary) {
+	if (selected.value && selected.value.slug !== agent.slug) emit("changeAgent");
 	selectedSlug.value = agent.slug;
 	closePanel();
 	senderEl.value?.focus();
@@ -101,7 +104,7 @@ onScopeDispose(() => {
 		<div class="relative flex min-h-0 flex-1 items-center justify-center px-4">
 			<div class="w-full max-w-[40rem]">
 				<h1 class="text-center text-[length:var(--kit-text-display)] font-semibold leading-[1.5]">
-					{{ t("newChat.welcome", { name: props.productName }) }}
+					{{ t(greetingKey) }}
 				</h1>
 				<div class="mt-2 text-center text-[length:var(--kit-text-display)] font-semibold leading-[1.5]" aria-live="polite">
 					<template v-if="resolvingAgents">
@@ -111,10 +114,9 @@ onScopeDispose(() => {
 							<span aria-hidden="true" class="size-11.5 shrink-0 rounded-lg bg-[var(--kit-bg-subtle)] motion-safe:animate-pulse" />
 							<span aria-hidden="true" class="h-7 w-28 rounded-md bg-[var(--kit-bg-subtle)] motion-safe:animate-pulse" />
 						</span>
-						{{ t("newChat.pickSuffix") }}
 					</template>
 					<template v-else
-						>{{ selected ? t("newChat.chosenPrefix") : t("newChat.pickPrefix")
+						>{{ selected ? t("newChat.mePrefix") : t("newChat.pickPrefix")
 						}}<span class="relative inline-flex"
 							><button
 								ref="triggerEl"
@@ -221,10 +223,11 @@ onScopeDispose(() => {
 								</p>
 							</div>
 						</span>
-						<template v-if="!selected">{{ t("newChat.pickSuffix") }}</template>
-						<template v-else>{{ t("newChat.chosenSuffix") }}</template>
 					</template>
 				</div>
+				<p class="mt-2 text-center text-[length:var(--kit-text-display)] font-semibold leading-[1.5]">
+					{{ t("newChat.invite") }}
+				</p>
 			</div>
 		</div>
 		<div class="flex shrink-0 justify-center px-4 pb-6">
@@ -236,6 +239,9 @@ onScopeDispose(() => {
 				:submit-disabled="!selected"
 				@submit="onComposerSubmit"
 			>
+				<template v-if="selected && selected.permission !== 'read'" #prefix>
+					<slot name="local-tools" />
+				</template>
 				<template #suffix="{ components }">
 					<Tooltip
 						v-if="!hasAgents && !resolvingAgents"

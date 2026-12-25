@@ -1,7 +1,9 @@
-import { CodeHighlighter } from "../../code-highlighter/index.tsx";
-import { format, resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
-import { ProcessStep, ProcessValue, ProcessValueCode } from "../step/index.tsx";
+import { memo, useContext } from "react";
+import { HighlightTokens } from "../../code-highlighter/index.tsx";
+import { format, resolveStrings, useKitLocale, useKitStrings } from "../../kit-i18n/index.ts";
+import { ProcessStep, ProcessValue, ProcessValueCode, StepVisited } from "../step/index.tsx";
 import { toolSummary } from "../tool-summary/index.ts";
+import toolSummaryStrings from "../tool-summary/strings.ts";
 import toolCallCardStrings, { type ToolCallCardStrings } from "./strings.ts";
 
 export type ToolPart = Extract<import("@openagentkit/sdk/messages").MessagePart, { type: "tool" }>;
@@ -27,17 +29,22 @@ function isJsonPayload(text: string): boolean {
 	}
 }
 
-/** 工具输出的内容感知渲染：结构化 JSON 用语法高亮代码块（不带语言头部栏），其余保留原文文本；块底色由 ProcessValue 提供。 */
-function ToolOutput({ value, strings }: { value: unknown; strings: ToolCallCardStrings }) {
-	const text = displayValue(value, strings.serializeFallback);
-	if (isJsonPayload(text))
-		return (
-			<CodeHighlighter lang="json" header={false}>
-				{text}
-			</CodeHighlighter>
-		);
-	return <ProcessValueCode text={text} />;
-}
+// 快照重建会替换 part 与 JSON 对象。按实际展示文本复用，允许同一次调用继续补齐输出。
+const ToolValue = memo(function ToolValue({ label, text }: { label: string; text: string }) {
+	const visited = useContext(StepVisited);
+	const json = isJsonPayload(text);
+	return (
+		<ProcessValue label={label} lang={json ? "json" : undefined}>
+			{json ? (
+				<pre className="font-mono text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg)] [overflow-wrap:anywhere] whitespace-pre-wrap">
+					<code data-language="json">{visited ? <HighlightTokens language="json" text={text} /> : text}</code>
+				</pre>
+			) : (
+				<ProcessValueCode text={text} />
+			)}
+		</ProcessValue>
+	);
+});
 
 /** 工具调用时间线步骤：动词 + 操作对象预览；输入按设计稿带语言行（仅结构化 JSON 时显示）；输出按内容类型渲染。 */
 export function ToolCallCard({
@@ -55,32 +62,40 @@ export function ToolCallCard({
 	strings?: Partial<ToolCallCardStrings>;
 }) {
 	const strings = resolveStrings(toolCallCardStrings, useKitLocale(), stringsOverride);
-	const { verb, badge } = toolSummary({ name: part.name, input: part.input });
-	const inputText = part.input !== undefined ? displayValue(part.input, strings.serializeFallback) : "";
+	const summaryStrings = useKitStrings(toolSummaryStrings);
+	const clarification = part.name === "kit_ask_user";
+	const state = part.status === "running" ? "running" : part.status === "error" ? "failed" : "done";
+	const ariaLabel = format(strings.aria, { name: part.name });
+	if (clarification) {
+		return (
+			<ProcessStep
+				ariaLabel={ariaLabel}
+				verb={strings.clarification}
+				status={part.status === "running" ? strings.waitingForAnswer : strings.status[part.status]}
+				state={state}
+				className={className}
+			/>
+		);
+	}
+	const { verb, badge } = toolSummary(part, summaryStrings);
 	return (
 		<ProcessStep
-			ariaLabel={format(strings.aria, { name: part.name })}
+			ariaLabel={ariaLabel}
 			verb={verb}
 			preview={badge}
 			status={strings.status[part.status]}
-			state={part.status === "running" ? "running" : part.status === "error" ? "failed" : "done"}
+			state={state}
 			className={className}
 			contentMaxHeight={contentMaxHeight}
 		>
-			<dl className="space-y-3">
+			<div className="space-y-2">
 				{part.input !== undefined ? (
-					<ProcessValue label={strings.inputParams} lang={isJsonPayload(inputText) ? "json" : undefined}>
-						<ProcessValueCode text={inputText} />
-					</ProcessValue>
+					<ToolValue label={strings.inputParams} text={displayValue(part.input, strings.serializeFallback)} />
 				) : null}
 				{part.output !== undefined ? (
-					<ProcessValue label={strings.result}>
-						<div className="animate-[var(--kit-animate-expand)]">
-							<ToolOutput value={part.output} strings={strings} />
-						</div>
-					</ProcessValue>
+					<ToolValue label={strings.result} text={displayValue(part.output, strings.serializeFallback)} />
 				) : null}
-			</dl>
+			</div>
 			{part.input === undefined && part.output === undefined ? (
 				<p className="text-[var(--kit-fg-muted)]">{strings.noDetail}</p>
 			) : null}

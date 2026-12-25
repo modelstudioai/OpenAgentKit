@@ -26,6 +26,7 @@ const EMPTY_SNAPSHOT = {
 	providerStatus: null,
 	providerTurn: null,
 	phase: "idle",
+	interruptedLocalRequests: [],
 	connection: "disconnected",
 	canSend: false,
 	approvals: [],
@@ -189,6 +190,7 @@ export function useChat(input: MaybeRefOrGetter<string | null | UseChatOptions>)
 		streamError: computed(() => snapshot.value.streamError),
 		connected: computed(() => snapshot.value.connection === "connected"),
 		phase: computed(() => snapshot.value.phase),
+		interruptedLocalRequests: computed(() => snapshot.value.interruptedLocalRequests),
 		providerTurn: computed(() =>
 			snapshot.value.sessionId === sessionId.value ? (snapshot.value.providerTurn ?? null) : null,
 		),

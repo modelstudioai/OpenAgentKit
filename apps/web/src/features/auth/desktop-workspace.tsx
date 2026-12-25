@@ -6,7 +6,7 @@ import { resolveServerErrorMessage } from "../../i18n/server-error.ts";
 import { routeUrl } from "../../lib/use-route.ts";
 import type { createLoginActions } from "./browser-session.ts";
 import { watchDesktopSession } from "./desktop-foreground.ts";
-import { markDesktopLoginPending, requestDesktopLogin } from "./desktop-session.ts";
+import { markDesktopLoginPending, requestDesktopLogin, takeAutomaticSource } from "./desktop-session.ts";
 import { type LoginFailure, MemberLoginForm } from "./member-login-form.tsx";
 import { OidcOnboardingDialog } from "./oidc-onboarding-dialog.tsx";
 
@@ -90,21 +90,29 @@ export function DesktopWorkspace({
 		if (switched && !auth.pending && !handoff) void logout().catch(() => undefined);
 	}, [switched, auth.pending, handoff, logout]);
 
-	async function enterpriseLogin() {
-		if (inFlight.current || controller.getSnapshot().pending) return;
-		inFlight.current = true;
-		setHandoff(true);
-		setNotice(null);
-		try {
-			if (!markDesktopLoginPending(true)) throw new Error("无法记录桌面登录状态");
-			if (!(await requestDesktopLogin(host, controller))) setNotice("desktopCancelled");
-		} catch {
-			setNotice("desktopFailed");
-		} finally {
-			inFlight.current = false;
-			setHandoff(false);
-		}
-	}
+	const enterpriseLogin = useCallback(
+		async (sourceId?: string) => {
+			if (inFlight.current || controller.getSnapshot().pending) return;
+			inFlight.current = true;
+			setHandoff(true);
+			setNotice(null);
+			try {
+				if (!markDesktopLoginPending(true)) throw new Error("无法记录桌面登录状态");
+				if (!(await requestDesktopLogin(host, controller, undefined, sourceId))) setNotice("desktopCancelled");
+			} catch {
+				setNotice("desktopFailed");
+			} finally {
+				inFlight.current = false;
+				setHandoff(false);
+			}
+		},
+		[host, controller],
+	);
+	useEffect(() => {
+		if (auth.status === "checking" || auth.pending) return;
+		const automatic = takeAutomaticSource(controller);
+		if (automatic && !ending && !workspace) void enterpriseLogin(automatic);
+	}, [auth.status, auth.pending, controller, enterpriseLogin, ending, workspace]);
 	if (!workspace && auth.status === "checking") return null;
 	const shown = visible ? auth : workspace;
 	const form = (
@@ -121,7 +129,10 @@ export function DesktopWorkspace({
 						}
 					: undefined
 			}
-			onOidcLogin={controller.mode === "oidc" ? () => actions.loginWithOidc(enterpriseLogin) : undefined}
+			sources={controller.loginSources}
+			onOidcLogin={
+				controller.mode === "oidc" ? (sourceId) => actions.loginWithOidc(() => enterpriseLogin(sourceId)) : undefined
+			}
 			onExit={workspace ? () => void logout().catch(() => undefined) : undefined}
 		/>
 	);

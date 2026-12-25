@@ -5,11 +5,18 @@
 
 | 导出 | 用途 |
 | --- | --- |
-| `AsidePanel` | 卡内容：标题行 32（16/500/24）+ 分区滚动区（左右 16、上 12、下 16、分区间 12） |
-| `AsidePanelSection` | 分区：标题 14/500/22（左右 8），正文上间距 8、行间距 2、分区上下 12/8；可选 `divider` / `collapsible` / `indicator`（折叠箭头，传 false 只点标题无图标） |
-| `AsidePanelDivider` | 分区间虚线：9px 行内留白（上下 4）+ 1px dashed，左右内缩 4 |
-| `AsidePanelRow` | 静态行：高 36、内边距 6/12、间距 8、圆角 12、文案 13/20；`interactive` 开启悬停底色 |
-| `AsidePanelRowButton` | 可点击行：整行按钮，悬停底色与键盘聚焦环 |
+| `AsidePanel` | 固定标题，分区共用滚动容器。桌面水平内距 16px，分区与分隔线间距 8px |
+| `AsidePanelSection` | 标题、数量与正文。正文上间距 4px，`divider` 控制顶部分隔线，`collapsible` 开启原生折叠，`indicator` 控制箭头 |
+| `AsidePanelDivider` | 细实线，沿用面板内边线 |
+| `AsidePanelRow` | 静态行最小高度 32px，图文间距 8px。`interactive` 开启悬停反馈并将最小高度调到 36px |
+| `AsidePanelRowButton` | 最小高度 36px 的整行按钮，支持悬停与键盘聚焦环。同行有多个操作时用 `AsidePanelRow` 包裹并列按钮 |
 
-与 `Layout` 的 `DesktopAside`（右侧 24 列留白、卡片 12 圆角）和 `AsideToggle`（内容区右上常驻开关，
-top 24 / right 40，中心与标题行对齐）配合使用。
+多分区面板默认由外层滚动。仅在宿主明确分配了高度时使用 `scrollable` 让单个分区独立滚动，
+避免在短窗口内把文件列表挤到不可见。
+
+默认展开由 `defaultOpen` 控制。若需要在卸载面板后保留折叠偏好，在宿主中保存折叠 ID 集合，
+向 `AsidePanel` 传入 `collapsedSections` 和 `onSectionToggle(sectionId, open)`，
+并给分区传入稳定的 `sectionId`。受控分区以集合为准，标题翻译和数量变化不影响折叠状态。
+
+与 `Layout` 的 `DesktopAside`（上、右、下各留白 8px，卡片圆角 12px）和 `AsideToggle`（内容区右上常驻开关，
+top 24 / right 24，中心与标题行对齐）配合使用。

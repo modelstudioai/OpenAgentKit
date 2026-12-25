@@ -24,6 +24,10 @@ export default {
 	archive: "归档",
 	delete: "永久删除",
 	errors: {
+		sessionHistory: "历史会话加载失败，请重试。",
+		sessionRecent: "最近会话加载失败，请重试。",
+		sessionSearch: "搜索会话加载失败，请重试。",
+		sessionMore: "更多会话加载失败，请重试。",
 		agentDelisted: "该智能体已下架，暂时无法新建会话。",
 		agentUpdated: "智能体信息已更新，请刷新页面后重试。",
 		agentCheckFailed: "无法确认智能体上架状态，请稍后重试。",

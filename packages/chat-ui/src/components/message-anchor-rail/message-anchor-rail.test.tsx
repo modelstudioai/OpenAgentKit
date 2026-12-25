@@ -1,6 +1,7 @@
 import type { ChatMessage } from "@openagentkit/sdk/messages";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { KitLocaleProvider } from "../kit-i18n/index.ts";
 import { MessageList } from "../message-list/index.tsx";
 import { deriveAnchorTurns, MessageAnchorRail } from "./index.tsx";
 
@@ -62,6 +63,17 @@ describe("回合推导", () => {
 });
 
 describe("会话锚点栏", () => {
+	it("英文消息列表用当前语言生成无正文回合的锚点", () => {
+		const messages = [userMessage("u1", [{ type: "artifact", artifact: { file_id: "f1" } }]), userMessage("u2", [])];
+		const html = renderToStaticMarkup(
+			<KitLocaleProvider locale="en">
+				<MessageList messages={messages} anchorRail />
+			</KitLocaleProvider>,
+		);
+		expect(html).toContain('aria-label="Turn 1: Attachment message"');
+		expect(html).toContain('aria-label="Turn 2: New turn"');
+	});
+
 	// 保护 Qoder 形态合同：等距刻度、当前回合常亮、点击经 onSelect 交还调用方。
 	it("按回合渲染刻度并标记当前回合，不足两个回合不渲染", () => {
 		const items = [{ label: "总结要点" }, { label: "翻译结论" }, { label: "生成摘要" }];
@@ -72,6 +84,14 @@ describe("会话锚点栏", () => {
 		expect(html).toContain('aria-current="true"');
 		expect(html).not.toContain('aria-current="false"');
 		expect(renderToStaticMarkup(<MessageAnchorRail items={items.slice(0, 1)} activeIndex={0} />)).toBe("");
+	});
+
+	it("一屏多条消息可见时多个锚点同时高亮（activeIndexes 集合）", () => {
+		const items = [{ label: "第一问" }, { label: "第二问" }, { label: "第三问" }];
+		const html = renderToStaticMarkup(<MessageAnchorRail items={items} activeIndexes={[0, 1]} />);
+		expect((html.match(/aria-current="true"/g) ?? []).length).toBe(2);
+		const single = renderToStaticMarkup(<MessageAnchorRail items={items} activeIndex={2} />);
+		expect((single.match(/aria-current="true"/g) ?? []).length).toBe(1);
 	});
 
 	it("MessageList 开启 anchorRail 时渲染锚点栏并按消息下标定位回合，默认关闭", () => {

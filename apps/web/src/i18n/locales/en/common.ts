@@ -1,6 +1,8 @@
 /** 键必须与 zh-CN 双向对齐（pnpm check:i18n 强制）；语言名按惯例用该语言自称，两种词表中保持一致。 */
 export default {
 	serverErrors: {
+		localToolsUnsupported:
+			"This agent does not support local tools. Continue chatting without them or start a new conversation with an agent published with the latest Kit.",
 		invalidCredentials: "Incorrect username or password",
 		usernameTaken: "This username is taken. Choose another.",
 		enterpriseAlreadyLinked:

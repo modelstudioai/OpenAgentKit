@@ -1,15 +1,20 @@
 import type { ChatMultiAgent } from "@openagentkit/sdk/chat";
 import type { ChatMessage, MessagePart } from "@openagentkit/sdk/messages";
-import { mcpInputMarkerRanges, parseSkillDirective } from "@openagentkit/sdk/protocol";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+	clarificationFunctionName,
+	mcpInputMarkerRanges,
+	parseSkillDirective,
+	readClarificationReply,
+} from "@openagentkit/sdk/protocol";
+import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Actions, type ActionsFeedbackValue } from "../actions/index.tsx";
 import { ArtifactCard } from "../artifact-card/index.tsx";
 import { FileCard } from "../file-card/index.tsx";
-import { ChevronDownIcon } from "../icons/index.tsx";
-import { resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
+import { ChevronDownIcon, CircleXIcon, InfoIcon } from "../icons/index.tsx";
+import { resolveStrings, useKitLocale, withIdentifierBreaks } from "../kit-i18n/index.ts";
 import { Markdown } from "../markdown/index.tsx";
 import { ExecutionGroup, isProcessPart, type ProcessPart } from "../process/execution-group/index.tsx";
-import { SubAgentCard } from "../process/sub-agent-card/index.tsx";
+import { isThreadRunning, SubAgentCard } from "../process/sub-agent-card/index.tsx";
 import { ProcessingIndicator } from "../processing-indicator/index.tsx";
 import { McpGlyph, SkillGlyph } from "../sender/index.tsx";
 import { StreamingText } from "../streaming-text/index.tsx";
@@ -127,7 +132,7 @@ function UserText({
 	const segments = parseUserTextSegments(text, skills, mcpServers);
 	const body =
 		!segments || segments.every((segment) => segment.kind === "text")
-			? text
+			? withIdentifierBreaks(text)
 			: (() => {
 					const counters = new Map<string, number>();
 					return segments.map((segment) => {
@@ -135,14 +140,14 @@ function UserText({
 						const occurrence = counters.get(base) ?? 0;
 						counters.set(base, occurrence + 1);
 						return segment.kind === "text" ? (
-							<span key={`${base}#${occurrence}`}>{segment.value}</span>
+							<span key={`${base}#${occurrence}`}>{withIdentifierBreaks(segment.value)}</span>
 						) : segment.kind === "skill" ? (
 							<span
 								key={`${base}#${occurrence}`}
 								className="inline-flex min-h-6 items-center gap-2 rounded-[var(--kit-radius-chip)] bg-[var(--kit-skill-chip-bg)] px-2 align-baseline text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] text-[var(--kit-skill-chip-fg)]"
 							>
 								<SkillGlyph className="size-3 shrink-0" />
-								{segment.name}
+								<span className="min-w-0">{withIdentifierBreaks(segment.name)}</span>
 							</span>
 						) : (
 							<span
@@ -150,7 +155,7 @@ function UserText({
 								className="inline-flex min-h-6 items-center gap-2 rounded-[var(--kit-radius-chip)] bg-[var(--kit-skill-chip-bg)] px-2 align-baseline text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] text-[var(--kit-skill-chip-fg)]"
 							>
 								<McpGlyph className="size-3 shrink-0" />
-								{segment.name}
+								<span className="min-w-0">{withIdentifierBreaks(segment.name)}</span>
 							</span>
 						);
 					});
@@ -188,12 +193,11 @@ function MessageShell({
 	/** 绝对定位在气泡下方的悬停操作行；不占布局高度，悬停面是整行（group 挂在外层）。 */
 	footer?: ReactNode;
 }) {
-	// bfal 稿形态：用户气泡浅蓝实底、右上角 8 圆角其余 24、上限 456 宽；助手正文无气泡自由排版，
-	// 块间 16 间距对齐稿 assistant-container（header/正文块/思考卡/操作条同为直接子项）。
+	const workspace = variant === "workspace";
 	const surface =
 		role === "user"
-			? "max-w-[min(456px,100%)] rounded-[var(--kit-radius-composer)_8px_var(--kit-radius-composer)_var(--kit-radius-composer)] bg-[var(--kit-user-bubble)] px-4 py-2.5 text-[var(--kit-user-bubble-fg)]"
-			: "flex w-full min-w-0 flex-col gap-4";
+			? `${workspace ? "max-w-[min(456px,90%)]" : "max-w-[min(456px,100%)]"} rounded-[var(--kit-radius-composer)_var(--kit-radius-chip)_var(--kit-radius-composer)_var(--kit-radius-composer)] bg-[var(--kit-user-bubble)] px-4 py-2.5 text-[var(--kit-user-bubble-fg)]`
+			: `flex w-full min-w-0 flex-col ${workspace ? "gap-2" : "gap-4"}`;
 	return (
 		<div
 			className={`group/message relative flex min-w-0 ${variant === "workspace" ? "" : "my-2"} ${role === "user" ? "justify-end" : "justify-start"}`}
@@ -212,33 +216,47 @@ function MessageStatus({
 	status,
 	role,
 	strings,
+	workspace,
 }: {
-	status: ChatMessage["status"];
+	status: "failed" | "interrupted";
 	role: ChatMessage["role"];
 	strings: MessageStrings;
+	workspace: boolean;
 }) {
-	// 发送中的乐观气泡只展示正文，不再在气泡内加「发送中…」；发送失败/中断仍保留状态提示。
-	if (status === "pending") return null;
+	const label = role === "user" ? strings.sendFailed : strings.generationFailed;
+	if (workspace) {
+		const failed = status === "failed";
+		const Icon = failed ? CircleXIcon : InfoIcon;
+		return (
+			<div
+				role="status"
+				className={`flex min-w-0 items-center text-[length:var(--kit-text-label)] leading-[var(--kit-leading-label)] ${role === "user" ? "justify-end gap-1" : "gap-2"} ${failed ? "text-[var(--kit-danger)]" : "text-[var(--kit-fg-muted)]"}`}
+			>
+				<span className={role === "user" ? "shrink-0" : "flex w-6 shrink-0 justify-center"}>
+					<Icon size={16} />
+				</span>
+				{failed ? label : strings.interrupted}
+			</div>
+		);
+	}
 	if (status === "failed")
 		return (
 			// bfal 稿错误卡：浅红底 + 描边、圆角 8。
 			<div className="w-full rounded-[var(--kit-radius-chip)] border border-[var(--kit-danger-border)] bg-[var(--kit-danger-bg)] px-4 py-3 leading-[var(--kit-leading-label)] text-[length:var(--kit-text-base)] text-[var(--kit-danger)]">
-				{role === "user" ? strings.sendFailed : strings.generationFailed}
+				{label}
 			</div>
 		);
-	if (status === "interrupted")
-		return (
-			<span className="text-[length:var(--kit-text-label)] leading-[var(--kit-leading-label)] text-[var(--kit-fg-tertiary)]">
-				{strings.interrupted}
-			</span>
-		);
-	return null;
+	return (
+		<span className="text-[length:var(--kit-text-label)] leading-[var(--kit-leading-label)] text-[var(--kit-fg-tertiary)]">
+			{strings.interrupted}
+		</span>
+	);
 }
 
 /** 悬停显隐参数：token 过渡（稿 0.2s）+ 键盘聚焦到行内时同显 + reduced-motion 降级；
  * 消息时间、用户消息操作行与助手操作条共用。 */
 const HOVER_REVEAL =
-	"opacity-0 transition-opacity duration-[var(--kit-duration-md)] ease-[var(--kit-ease-out)] group-hover/message:opacity-100 group-focus-within/message:opacity-100 motion-reduce:transition-none";
+	"opacity-0 [@media(hover:none)]:opacity-100 transition-opacity duration-[var(--kit-duration-md)] ease-[var(--kit-ease-out)] group-hover/message:opacity-100 group-focus-within/message:opacity-100 motion-reduce:transition-none";
 
 /** 消息时间文本：本地时区 yyyy-mm-dd HH:mm（拍板格式），显式拼接不随宿主 locale 漂移。 */
 function formatMessageTime(date: Date): string {
@@ -253,7 +271,7 @@ function MessageTime({ createdAt }: { createdAt: string }) {
 	return (
 		<time
 			dateTime={createdAt}
-			className={`text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)] ${HOVER_REVEAL}`}
+			className={`truncate text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)] ${HOVER_REVEAL}`}
 		>
 			{formatMessageTime(date)}
 		</time>
@@ -302,6 +320,7 @@ function RenderPart({
 	if (part.type === "artifact")
 		return (
 			<ArtifactCard
+				className="my-0! w-80!"
 				filename={part.artifact.filename ?? part.artifact.file_id}
 				contentType={part.artifact.content_type}
 				onOpen={onArtifactOpen ? () => onArtifactOpen(part.artifact.file_id, part.artifact.content_type) : undefined}
@@ -378,13 +397,88 @@ function AssistantActionBar({
 	strings: MessageStrings;
 }) {
 	return (
-		<Actions aria-label={strings.actionsAriaLabel} className={HOVER_REVEAL}>
-			<Actions.Copy text={text} onCopy={onCopy} />
+		<Actions aria-label={strings.actionsAriaLabel} className={`leading-[var(--kit-leading-caption)] ${HOVER_REVEAL}`}>
+			<Actions.Copy text={text} onCopy={onCopy} className="py-1!" />
 			{onFeedbackChange ? <Actions.Feedback value={feedback ?? "default"} onChange={onFeedbackChange} /> : null}
 			{onRegenerate ? <Actions.Regenerate onRegenerate={onRegenerate} /> : null}
 			{header == null && createdAt ? <MessageTime createdAt={createdAt} /> : null}
 		</Actions>
 	);
+}
+
+function ClarificationReply({
+	part,
+	strings,
+}: {
+	part: Extract<ProcessPart, { type: "tool" }>;
+	strings: MessageStrings;
+}) {
+	if (part.status !== "done") return null;
+	const reply = readClarificationReply(part.input, part.output);
+	if (!reply) return null;
+	return (
+		<section
+			aria-label={strings.clarificationAnswered}
+			className="min-w-0 border-s-2 border-[var(--kit-border)] ps-3 text-[length:var(--kit-text-label)]"
+		>
+			<p className="font-medium text-[var(--kit-fg-muted)]">{strings.clarificationAnswered}</p>
+			<dl className="mt-1 space-y-1">
+				{reply.rows.map((row) => (
+					<div key={row.id}>
+						<dt className="text-[var(--kit-fg-muted)]">{row.prompt}</dt>
+						<dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+							{row.values.join(strings.clarificationChoiceSeparator)}
+						</dd>
+					</div>
+				))}
+				{reply.note && (
+					<div>
+						<dt className="text-[var(--kit-fg-muted)]">{strings.clarificationNote}</dt>
+						<dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{reply.note}</dd>
+					</div>
+				)}
+			</dl>
+		</section>
+	);
+}
+
+/** 连续增量仅在相邻且同类时合并，不跨工具或附件拼接。 */
+function mergeAdjacentParts(source: MessagePart[]) {
+	const parts: MessagePart[] = [];
+	for (const part of source) {
+		const previous = parts.at(-1);
+		if (part.type === "text" && previous?.type === "text") previous.text += part.text;
+		else if (part.type === "reasoning" && previous?.type === "reasoning") {
+			previous.text += part.text;
+			previous.status = part.status;
+		} else parts.push({ ...part });
+	}
+	return parts;
+}
+
+function StreamingStatus({
+	parts,
+	strings,
+	multiAgent,
+}: {
+	parts: MessagePart[];
+	strings: MessageStrings;
+	multiAgent?: ChatMultiAgent;
+}) {
+	if (
+		parts.some((part) => part.type === "tool" && part.name === clarificationFunctionName && part.status === "running")
+	)
+		return <ProcessingIndicator label={strings.awaitingClarification} />;
+	// 进行中的思考和工具已有自己的状态，避免在下一行重复显示「生成中」。
+	const tail = parts.at(-1);
+	if (tail?.type === "tool" && tail.status === "running") return null;
+	if (tail?.type === "reasoning" && tail.status === "streaming") return null;
+	if (
+		tail?.type === "sub-agent" &&
+		multiAgent?.threads.some((thread) => thread.id === tail.threadId && isThreadRunning(thread.status))
+	)
+		return null;
+	return <ProcessingIndicator />;
 }
 
 function MessageContent({
@@ -401,41 +495,36 @@ function MessageContent({
 	onFeedbackChange,
 	strings,
 }: MessageProps & { strings: MessageStrings }) {
-	const text = copyableText(message);
-	// 只拼接相邻同类文本，既保留 Markdown 分片，也不跨工具/文件重排内容。
-	const parts: MessagePart[] = [];
-	for (const part of message.parts) {
-		const previous = parts.at(-1);
-		if (part.type === "text" && previous?.type === "text") previous.text += part.text;
-		else if (part.type === "reasoning" && previous?.type === "reasoning") {
-			previous.text += part.text;
-			previous.status = part.status;
-		} else parts.push({ ...part });
-	}
+	const text = message.role === "assistant" && message.status === "done" ? copyableText(message) : "";
+	const parts = mergeAdjacentParts(message.parts);
 	const streaming = message.status === "streaming";
-	// 流式时只有最后一个正文块在输出，特效只套它一个。
-	let lastTextIndex = -1;
-	parts.forEach((part, index) => {
-		if (part.type === "text") lastTextIndex = index;
-	});
+	// 执行组折叠后下标会改变。只在当前末尾确实在输出文字时显示光标。
+	const tail = parts.at(-1);
 	return (
 		<>
 			{groupProcessRuns(parts).map((item, index) =>
 				item.kind === "run" ? (
-					<ExecutionGroup
-						key={item.parts[0]?.id ?? `run:${index}`}
-						parts={item.parts}
-						createdAt={message.createdAt}
-						messageStreaming={streaming}
-						ended={item.ended}
-					/>
+					<Fragment key={item.parts[0]?.id ?? `run:${index}`}>
+						<ExecutionGroup
+							parts={item.parts}
+							createdAt={message.createdAt}
+							messageStreaming={streaming}
+							ended={item.ended}
+						/>
+						{message.role === "assistant" &&
+							item.parts.map((part) =>
+								part.type === "tool" && part.name === clarificationFunctionName ? (
+									<ClarificationReply key={part.id ?? part.toolId} part={part} strings={strings} />
+								) : null,
+							)}
+					</Fragment>
 				) : (
 					// 分片新增挂载时一次性淡入；分片 id 稳定，快照替换复用同一 DOM，不会重放动画。
 					<div key={item.part.id ?? `${message.id}:${index}`} className="animate-[var(--kit-animate-overlay-in)]">
 						<RenderPart
 							part={item.part}
 							role={message.role}
-							streamingTail={streaming && index === lastTextIndex}
+							streamingTail={streaming && item.part === tail}
 							onArtifactDownload={onArtifactDownload}
 							onArtifactOpen={onArtifactOpen}
 							multiAgent={multiAgent}
@@ -446,8 +535,10 @@ function MessageContent({
 					</div>
 				),
 			)}
-			{message.role === "assistant" && streaming ? <ProcessingIndicator /> : null}
-			{message.role === "assistant" && message.status === "done" && text.trim() ? (
+			{message.role === "assistant" && (streaming || message.status === "pending") ? (
+				<StreamingStatus parts={parts} strings={strings} multiAgent={multiAgent} />
+			) : null}
+			{text.trim() ? (
 				<AssistantActionBar
 					text={text}
 					header={header}
@@ -463,89 +554,68 @@ function MessageContent({
 	);
 }
 
-export function Message({
-	message,
-	variant = "default",
-	onArtifactDownload,
-	onArtifactOpen,
-	onCopy,
-	multiAgent,
-	skills,
-	mcpServers,
-	header,
-	onRegenerate,
-	feedback,
-	onFeedbackChange,
-	strings: stringsOverride,
-}: MessageProps) {
-	const strings = resolveStrings(messageStrings, useKitLocale(), stringsOverride);
-	// streaming 的指示由 MessageContent 末尾的「生成中…」行承担，顶部不再重复。
-	// pending 不再渲染状态行，也不保留 workspace 布局里的 mb-2 占位。
-	const showsStatus = message.status !== "done" && message.status !== "streaming" && message.status !== "pending";
-	const status = <MessageStatus status={message.status} role={message.role} strings={strings} />;
-	// 模型体验稿：助手消息正文前渲染头部（头像 + 名称 + 时间）。
-	const headerNode = message.role === "assistant" && header ? header : null;
-	// 用户消息的悬停操作行挂在气泡下方（绝对定位不占气泡高度）；复制原文与时间整体淡入。
+function UserActions({ message, variant, onCopy, strings }: MessageProps & { strings: MessageStrings }) {
+	if (message.status !== "done") return null;
 	const text = copyableText(message);
-	const userFooter =
-		message.role === "user" && message.status === "done" && text.trim() ? (
-			<Actions aria-label={strings.actionsAriaLabel} className={`absolute top-full right-0 z-10 pt-1 ${HOVER_REVEAL}`}>
-				<Actions.Copy text={text} onCopy={onCopy} iconOnly />
-				{message.createdAt ? <MessageTime createdAt={message.createdAt} /> : null}
-			</Actions>
+	if (!text.trim()) return null;
+	const workspace = variant === "workspace";
+	return (
+		<Actions
+			aria-label={strings.actionsAriaLabel}
+			className={`absolute top-full right-0 z-10 max-w-full flex-nowrap! ${workspace ? "leading-[var(--kit-leading-caption)]" : "pt-1"} ${HOVER_REVEAL}`}
+		>
+			<Actions.Copy text={text} onCopy={onCopy} iconOnly className={workspace ? "h-6 py-0!" : undefined} />
+			{message.createdAt ? <MessageTime createdAt={message.createdAt} /> : null}
+		</Actions>
+	);
+}
+
+// 只有一张思考卡时，收起的执行组已标出同一终态。空消息或部分正文仍需要独立提示。
+function statusInSummary(message: ChatMessage) {
+	const onlyPart = message.parts.length === 1 ? message.parts[0] : undefined;
+	return message.role === "assistant" && onlyPart?.type === "reasoning" && onlyPart.status === message.status;
+}
+
+export function Message(props: MessageProps) {
+	const { message, variant = "default", header } = props;
+	const strings = resolveStrings(messageStrings, useKitLocale(), props.strings);
+	const user = message.role === "user";
+	const workspaceUser = user && variant === "workspace";
+	// 工作区中附件独立右对齐。仅附件时不画空气泡，失败/中断时仍保留状态。
+	const attachments = workspaceUser ? message.parts.filter((part) => part.type === "attachment") : [];
+	const body = attachments.length
+		? { ...message, parts: message.parts.filter((part) => part.type !== "attachment") }
+		: message;
+	const { status: state } = message;
+	const showsStatus = state === "failed" || state === "interrupted";
+	const status =
+		showsStatus && !statusInSummary(message) ? (
+			<MessageStatus status={state} role={message.role} strings={strings} workspace={variant === "workspace"} />
 		) : null;
-	// workspace 用户消息分两块展示：附件卡独立右对齐、正文独占气泡；default 变体保持附件在气泡内。
-	if (variant === "workspace" && message.role === "user" && message.parts.some((part) => part.type === "attachment")) {
-		const attachments = message.parts.filter(
-			(part): part is Extract<MessagePart, { type: "attachment" }> => part.type === "attachment",
-		);
-		const body: ChatMessage = { ...message, parts: message.parts.filter((part) => part.type !== "attachment") };
-		return (
-			<div className="flex min-w-0 flex-col gap-1.5">
+	const shell = (
+		<MessageShell
+			role={message.role}
+			variant={variant}
+			footer={user ? <UserActions {...props} strings={strings} /> : null}
+		>
+			{!user && header}
+			{!workspaceUser && status}
+			<MessageContent {...props} message={body} strings={strings} />
+		</MessageShell>
+	);
+	if (!workspaceUser || (!attachments.length && !showsStatus)) return shell;
+	const hasBody = body.parts.some((part) => part.type !== "text" || part.text.trim());
+	return (
+		<div className="flex min-w-0 flex-col gap-1.5">
+			{attachments.length > 0 && (
 				<div className="ml-auto flex max-w-[85%] flex-wrap animate-[var(--kit-animate-overlay-in)] justify-end gap-1.5 sm:max-w-[75%]">
 					{attachments.map((part) => (
 						<FileCard key={part.id ?? part.file.file_id} name={part.file.filename ?? part.file.file_id} />
 					))}
 				</div>
-				<MessageShell role={message.role} variant="workspace" footer={userFooter}>
-					{headerNode}
-					{showsStatus ? <div className="mb-2">{status}</div> : null}
-					<MessageContent
-						message={body}
-						onArtifactDownload={onArtifactDownload}
-						onArtifactOpen={onArtifactOpen}
-						onCopy={onCopy}
-						multiAgent={multiAgent}
-						skills={skills}
-						mcpServers={mcpServers}
-						header={header}
-						onRegenerate={onRegenerate}
-						feedback={feedback}
-						onFeedbackChange={onFeedbackChange}
-						strings={strings}
-					/>
-				</MessageShell>
-			</div>
-		);
-	}
-	return (
-		<MessageShell role={message.role} variant={variant} footer={userFooter}>
-			{headerNode}
-			{variant === "workspace" && showsStatus ? <div className="mb-2">{status}</div> : status}
-			<MessageContent
-				message={message}
-				onArtifactDownload={onArtifactDownload}
-				onArtifactOpen={onArtifactOpen}
-				onCopy={onCopy}
-				multiAgent={multiAgent}
-				skills={skills}
-				mcpServers={mcpServers}
-				header={header}
-				onRegenerate={onRegenerate}
-				feedback={feedback}
-				onFeedbackChange={onFeedbackChange}
-				strings={strings}
-			/>
-		</MessageShell>
+			)}
+			{hasBody ? shell : null}
+			{status}
+		</div>
 	);
 }

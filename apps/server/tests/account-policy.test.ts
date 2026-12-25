@@ -151,6 +151,8 @@ it("双组仅按历史配置指纹恢复，未核实的升级不能打开管理�
 		),
 	);
 	expect((await loadAuthBaseline(db, config)).oidc?.legacyDualGroup).toBe(true);
+	const changed = { ...config.oidc!, clientId: "another-client" };
+	await expect(loadAuthBaseline(db, { ...config, oidc: changed })).rejects.toThrow("不符");
 	await expect(
 		loadAuthBaseline(db, { ...config, oidc: { ...config.oidc!, groups: { adminRedirectUri: `${origin}/` } } }),
 	).rejects.toThrow("不符");

@@ -3,7 +3,13 @@ export {
 	type ActivityHeatmapStrings,
 	activityHeatmapStrings,
 } from "./components/activity-heatmap/index.ts";
-export { ArtifactCard, type ArtifactCardStrings, artifactCardStrings } from "./components/artifact-card/index.ts";
+export {
+	ArtifactCard,
+	type ArtifactCardStrings,
+	ArtifactPreviewProvider,
+	artifactCardStrings,
+	fileIconType,
+} from "./components/artifact-card/index.ts";
 export {
 	AttachmentFileCard,
 	type AttachmentItem,
@@ -19,6 +25,8 @@ export {
 	type PlazaTabId,
 } from "./components/category-tabs/index.ts";
 export { Chat, type ChatStrings, chatStrings } from "./components/chat/index.ts";
+export { default as ClarificationCard } from "./components/clarification-card/index.vue";
+export type { ClarificationCardStrings } from "./components/clarification-card/strings.ts";
 export {
 	CodeHighlighter,
 	type CodeHighlighterStrings,
@@ -55,6 +63,7 @@ export {
 	ToolIcon,
 	TrashIcon,
 	WorldIcon,
+	XIcon,
 } from "./components/icons/index.ts";
 export {
 	format as formatKitStrings,
@@ -64,6 +73,7 @@ export {
 	resolveStrings,
 	useKitLocale,
 	useKitStrings,
+	withIdentifierBreaks,
 } from "./components/kit-i18n/index.ts";
 export { KitPortalProvider, useKitPortalContainer } from "./components/kit-portal/index.ts";
 export { Layout, type LayoutStrings, layoutStrings } from "./components/layout/index.ts";

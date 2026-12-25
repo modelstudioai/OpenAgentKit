@@ -7,9 +7,11 @@ import "../../src/styles.css";
 const history: ChatMessage[] = [
 	{
 		id: "history",
-		role: "user",
+		role: "assistant",
 		status: "done",
-		parts: [{ type: "text", text: Array.from({ length: 80 }, (_, index) => `历史记录第 ${index + 1} 行`).join("\n") }],
+		parts: [
+			{ type: "text", text: Array.from({ length: 80 }, (_, index) => `历史记录第 ${index + 1} 行`).join("\n\n") },
+		],
 	},
 	{ id: "reply", role: "assistant", status: "streaming", parts: [{ type: "text", text: "开始回答" }] },
 ];

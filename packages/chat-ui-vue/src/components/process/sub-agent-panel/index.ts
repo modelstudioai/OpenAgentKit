@@ -64,7 +64,7 @@ const FlowIcon = (className: string) =>
 		],
 	);
 
-/** 右栏子 Agent 分区与执行记录弹窗；分区自带分区间虚线分隔线（与 React 版同规格）。 */
+/** 右栏子 Agent 分区与执行记录弹窗；分隔线两侧的间距由资源面板统一提供。 */
 export const SubAgentPanel = defineComponent({
 	name: "SubAgentPanel",
 	props: {
@@ -132,21 +132,26 @@ export const SubAgentPanel = defineComponent({
 			if (groups.value.length === 0) return null;
 			const thread = active.value;
 			return [
-				h("div", { "aria-hidden": "true", class: "mx-1 my-1 border-t border-dashed border-[var(--kit-border)]" }),
-				h("details", { open: true, class: `kit-collapse group/subpanel min-w-0 pt-3 pb-2 ${props.className}` }, [
+				h("div", { "aria-hidden": "true", class: "shrink-0 border-t border-[var(--kit-border-subtle)]" }),
+				h("details", { open: true, class: `kit-collapse group/subpanel min-w-0 shrink-0 ${props.className}` }, [
 					h(
 						"summary",
 						{
-							class: `flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-control)] px-2 py-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden ${rowTransition}`,
+							class: `flex min-h-7 min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-control)] pr-2 py-0 pointer-coarse:min-h-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden ${rowTransition}`,
 						},
 						[
 							h(
 								"span",
 								{
 									class:
-										"text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-medium text-[var(--kit-fg)]",
+										"min-w-0 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-semibold text-[var(--kit-fg)] [overflow-wrap:anywhere]",
 								},
-								`${strings.value.label} ${groups.value.length}`,
+								`${strings.value.label} `,
+							),
+							h(
+								"span",
+								{ class: "text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)] tabular-nums" },
+								groups.value.length,
 							),
 							h(
 								"svg",
@@ -164,14 +169,14 @@ export const SubAgentPanel = defineComponent({
 					),
 					h(
 						"ul",
-						{ class: "mt-2 flex flex-col" },
+						{ class: "mt-1 flex flex-col" },
 						groups.value.map((group) =>
 							h("li", { key: group.name }, [
 								h("details", { class: "kit-collapse group/sa" }, [
 									h(
 										"summary",
 										{
-											class: `flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1.5 hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden ${rowTransition}`,
+											class: `-mx-1 flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-1 py-1.5 hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden ${rowTransition}`,
 										},
 										[
 											FlowIcon("size-4 shrink-0 text-[var(--kit-fg-muted)]"),
@@ -263,33 +268,42 @@ export const SubAgentPanel = defineComponent({
 								h(DialogPortal, { to: "body" }, () =>
 									h(
 										DialogOverlay,
-										{ class: "fixed inset-0 z-50 grid place-items-center bg-[var(--kit-overlay)] p-4" },
+										{ class: "fixed inset-0 z-50 grid grid-cols-1 place-items-center bg-[var(--kit-overlay)] p-4" },
 										() =>
 											h(
 												DialogContent,
 												{
 													class:
-														"flex max-h-[min(72vh,640px)] w-full max-w-[680px] flex-col rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] text-[var(--kit-fg)] shadow-[var(--kit-shadow)] outline-none",
+														"flex max-h-[min(72dvh,640px)] w-full min-w-0 max-w-[680px] flex-col rounded-[var(--kit-radius)] border border-[var(--kit-border)] bg-[var(--kit-surface)] text-[var(--kit-fg)] shadow-[var(--kit-shadow)] outline-none [overflow-wrap:anywhere]",
 												},
 												() => [
 													h(
 														"header",
 														{
 															class:
-																"flex shrink-0 items-center gap-2 border-b border-[var(--kit-border-subtle)] px-5 pb-3 pt-4",
+																"flex shrink-0 items-center gap-2 border-b border-[var(--kit-border-subtle)] px-4 py-3 sm:px-5",
 														},
 														[
 															h(
-																DialogTitle,
-																{ class: "min-w-0 truncate text-[length:var(--kit-text-heading)] font-semibold" },
-																() => thread.name,
-															),
-															h(
-																"span",
-																{
-																	class: `ml-auto shrink-0 text-[length:var(--kit-text-caption)] ${thread.status === "failed" ? "text-[var(--kit-danger)]" : "text-[var(--kit-fg-muted)]"}`,
-																},
-																dialogStatus.value,
+																"div",
+																{ class: "flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2" },
+																[
+																	h(
+																		DialogTitle,
+																		{
+																			title: thread.name,
+																			class: "min-w-0 truncate text-[length:var(--kit-text-heading)] font-semibold",
+																		},
+																		() => thread.name,
+																	),
+																	h(
+																		"span",
+																		{
+																			class: `min-w-0 text-[length:var(--kit-text-caption)] tabular-nums ${thread.status === "failed" ? "text-[var(--kit-danger)]" : "text-[var(--kit-fg-muted)]"}`,
+																		},
+																		dialogStatus.value,
+																	),
+																],
 															),
 															h(DialogClose, { asChild: true }, () =>
 																h(
@@ -298,7 +312,7 @@ export const SubAgentPanel = defineComponent({
 																		type: "button",
 																		"aria-label": strings.value.close,
 																		class:
-																			"grid size-6 shrink-0 place-items-center rounded-[var(--kit-radius-xs)] text-[var(--kit-fg-muted)] hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)]",
+																			"grid size-8 shrink-0 place-items-center rounded-[var(--kit-radius-xs)] text-[var(--kit-fg-muted)] hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]",
 																	},
 																	"✕",
 																),
@@ -306,25 +320,29 @@ export const SubAgentPanel = defineComponent({
 														],
 													),
 													// 时间线行间 8px，与执行组时间线同节奏。
-													h("div", { class: "min-h-0 flex-1 space-y-2 overflow-y-auto px-5 pb-4 pt-3" }, [
-														h(
-															DialogDescription,
-															{
-																class:
-																	"max-h-40 overflow-y-auto pb-3 text-[length:var(--kit-text-label)] leading-[var(--kit-leading-body)] whitespace-pre-wrap",
-															},
-															() => [
-																h("span", { class: "text-[var(--kit-fg-muted)]" }, strings.value.mainTaskPrefix),
-																thread.task ?? strings.value.noTask,
-															],
-														),
-														h(StepRows, { messages: thread.messages }),
-														h(ThreadEventStates, {
-															thread,
-															threadId: thread.id,
-															multiAgent: props.multiAgent as ChatMultiAgent,
-														}),
-													]),
+													h(
+														"div",
+														{ class: "min-h-0 min-w-0 flex-1 space-y-2 overflow-y-auto px-4 pb-4 pt-3 sm:px-5" },
+														[
+															h(
+																DialogDescription,
+																{
+																	class:
+																		"max-h-40 overflow-y-auto pb-3 text-[length:var(--kit-text-label)] leading-[var(--kit-leading-body)] whitespace-pre-wrap",
+																},
+																() => [
+																	h("span", { class: "text-[var(--kit-fg-muted)]" }, strings.value.mainTaskPrefix),
+																	thread.task ?? strings.value.noTask,
+																],
+															),
+															h(StepRows, { messages: thread.messages }),
+															h(ThreadEventStates, {
+																thread,
+																threadId: thread.id,
+																multiAgent: props.multiAgent as ChatMultiAgent,
+															}),
+														],
+													),
 												],
 											),
 									),

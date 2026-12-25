@@ -24,9 +24,18 @@ import {
 	prefersReducedMotion,
 	useAnchorRailSync,
 } from "../message-anchor-rail/index.tsx";
+import messageAnchorRailStrings from "../message-anchor-rail/strings.ts";
 import { SubAgentCard } from "../process/sub-agent-card/index.tsx";
 import { ProcessingIndicator } from "../processing-indicator/index.tsx";
 import messageListStrings, { type MessageListStrings } from "./strings.ts";
+import { MeasuredRow, useVirtualMessages, type VirtualRowsState } from "./virtual.tsx";
+
+export { rowOffsets, windowSlice } from "./virtual.tsx";
+
+/** 锚点启用时从第一轮起对称留白，消息列和输入列不会因回合数变化横移。 */
+export function workspacePadding(anchorRail: boolean): string {
+	return anchorRail ? "px-4 md:px-6 lg:px-8" : "px-4 lg:px-6";
+}
 
 function followMessageContent(viewport: HTMLElement, isEmpty: boolean) {
 	viewport.scrollTop = isEmpty ? 0 : viewport.scrollHeight;
@@ -34,14 +43,19 @@ function followMessageContent(viewport: HTMLElement, isEmpty: boolean) {
 
 /** 回到底部缓动时长：动效 token 冻结在 theme.css（模型体验稿 400ms），读不到时回落同值。 */
 function scrollDurationMs(viewport: HTMLElement): number {
-	const raw = Number.parseFloat(window.getComputedStyle(viewport).getPropertyValue("--kit-duration-scroll"));
-	return Number.isFinite(raw) && raw > 0 ? raw : 400;
+	// 生产构建会将 400ms 压缩成 .4s，rAF 使用毫秒时间戳。
+	const token = window.getComputedStyle(viewport).getPropertyValue("--kit-duration-scroll").trim();
+	const duration = Number.parseFloat(token) * (token.endsWith("ms") ? 1 : 1000);
+	return Number.isFinite(duration) && duration > 0 ? duration : 400;
+}
+
+function cancelScrollAnimation(frame: RefObject<number>) {
+	if (frame.current) cancelAnimationFrame(frame.current);
+	frame.current = 0;
 }
 
 const EMPTY_ANCHOR_TURNS: MessageAnchorTurn[] = [];
 
-/** 分窗渲染参数：行高未实测前按估算占位；窗口在视口上下各多渲染若干行吸收快速滚动。 */
-const VIRTUALIZE_THRESHOLD = 24;
 /** 贴死判定的像素容差：跟随恢复与几何缝共用同一公式。 */
 const BOTTOM_TOLERANCE_PX = 2;
 /** 回底按钮显隐阈值（模型体验稿 SCALE_OFF_THRESHOLD）：距底超过即显示，20px 容差内视为贴底。 */
@@ -50,217 +64,6 @@ const BACK_BUTTON_THRESHOLD_PX = 20;
 const SCALE_ON_THRESHOLD_PX = 200;
 /** 缩放态切换锁（模型体验稿 SCALE_TOGGLE_LOCK_MS）：刚切过态的 500ms 内不再反向切换，阈值附近防抖。 */
 const SCALE_TOGGLE_LOCK_MS = 500;
-const VIRTUAL_OVERSCAN = 6;
-const INITIAL_WINDOW = 60;
-const ROW_HEIGHT_ESTIMATE = 160;
-
-interface VirtualSlice {
-	start: number;
-	end: number;
-}
-
-interface VirtualRowsState {
-	enabled: boolean;
-	slice: VirtualSlice | null;
-	topPad: number;
-	bottomPad: number;
-	offsetsRef: RefObject<number[] | null>;
-	measureRow: (id: string, element: HTMLElement | null) => void;
-	handleScroll: () => void;
-}
-
-/** 行顶偏移前缀：offsets[i] = 行 i 距内容顶的距离（行高含其后的行间 gap），offsets[len] 供尾部 spacer 收尾。 */
-export function rowOffsets(messages: ChatMessage[], heights: Map<string, number>, gap: number): number[] {
-	const offsets = new Array<number>(messages.length + 1);
-	let top = 0;
-	for (const [index, message] of messages.entries()) {
-		offsets[index] = top;
-		top += (heights.get(message.id) ?? ROW_HEIGHT_ESTIMATE) + gap;
-	}
-	offsets[messages.length] = top;
-	return offsets;
-}
-
-/** 视口覆盖的行窗口（上下各扩 overscan）：start=首个底边越过视口顶的行，end=首个顶边越出视口底的行。 */
-export function windowSlice(offsets: readonly number[], top: number, viewportHeight: number): VirtualSlice {
-	const len = offsets.length - 1;
-	let low = 0;
-	let high = len;
-	while (low < high) {
-		const mid = (low + high) >> 1;
-		if ((offsets[mid + 1] ?? 0) <= top) low = mid + 1;
-		else high = mid;
-	}
-	const start = Math.max(0, low - VIRTUAL_OVERSCAN);
-	const bottom = top + viewportHeight;
-	low = 0;
-	high = len;
-	while (low < high) {
-		const mid = (low + high) >> 1;
-		if ((offsets[mid] ?? 0) < bottom) low = mid + 1;
-		else high = mid;
-	}
-	return { start, end: Math.min(len, low + VIRTUAL_OVERSCAN) };
-}
-
-/** 行高实测观察器：高度回写缓存；视口上方的行修正会推移下方内容，同步补偿 scrollTop。 */
-function createRowHeightObserver(
-	viewportRef: RefObject<HTMLElement | null>,
-	heightsRef: RefObject<Map<string, number>>,
-	onHeightsChanged: () => void,
-): ResizeObserver | null {
-	if (typeof ResizeObserver === "undefined") return null;
-	return new ResizeObserver((entries) => {
-		const viewport = viewportRef.current;
-		if (!viewport) return;
-		const heights = heightsRef.current;
-		const viewportTop = viewport.getBoundingClientRect().top;
-		let changed = false;
-		for (const entry of entries) {
-			changed = applyMeasuredHeight(entry.target as HTMLElement, heights, viewport, viewportTop) || changed;
-		}
-		if (changed) onHeightsChanged();
-	});
-}
-
-/** 单行实测回写：返回高度是否变化；视口上方的行修正会把下方内容整体推移，补偿 scrollTop 保住阅读位置。 */
-function applyMeasuredHeight(
-	row: HTMLElement,
-	heights: Map<string, number>,
-	viewport: HTMLElement,
-	viewportTop: number,
-): boolean {
-	const id = row.dataset.kitVirtualId;
-	if (!id) return false;
-	const height = row.offsetHeight;
-	const previous = heights.get(id) ?? ROW_HEIGHT_ESTIMATE;
-	if (height === previous) return false;
-	if (row.getBoundingClientRect().bottom <= viewportTop) viewport.scrollTop += height - previous;
-	heights.set(id, height);
-	return true;
-}
-
-/** 窗口推导：由消息、行高缓存与布局几何算出行顶前缀、渲染切片与两侧 spacer 高度。 */
-function deriveVirtualWindow(
-	messages: ChatMessage[],
-	heights: Map<string, number>,
-	layout: { top: number; viewport: number; gap: number } | null,
-): { offsets: number[]; slice: VirtualSlice; topPad: number; bottomPad: number } {
-	const gap = layout?.gap ?? 0;
-	const offsets = rowOffsets(messages, heights, gap);
-	const slice = layout
-		? windowSlice(offsets, layout.top, layout.viewport)
-		: { start: Math.max(0, messages.length - INITIAL_WINDOW), end: messages.length };
-	const topPad = slice.start > 0 ? Math.max(0, (offsets[slice.start] ?? 0) - gap) : 0;
-	const bottomPad =
-		slice.end < messages.length ? Math.max(0, (offsets[messages.length] ?? 0) - (offsets[slice.end] ?? 0) - gap) : 0;
-	return { offsets, slice, topPad, bottomPad };
-}
-
-/** 分窗渲染状态：超过阈值条消息才启用（以下与整体渲染完全一致）。
- * 实测行高缓存 + 视口位置推导渲染窗口；视口上方行的高度修正会推移下方内容，
- * 实测回写时同步补偿 scrollTop 保住阅读位置。会话切换（scrollKey 变化）清缓存回底部初始窗。 */
-function useVirtualMessages({
-	messages,
-	viewportRef,
-	contentRef,
-	scrollKey,
-	virtualize,
-}: {
-	messages: ChatMessage[];
-	viewportRef: RefObject<HTMLElement | null>;
-	contentRef: RefObject<HTMLDivElement | null>;
-	scrollKey: string | null | undefined;
-	virtualize: boolean;
-}): VirtualRowsState {
-	const enabled = virtualize && messages.length > VIRTUALIZE_THRESHOLD;
-	const heightsRef = useRef(new Map<string, number>());
-	const elementByIdRef = useRef(new Map<string, HTMLElement>());
-	const observerRef = useRef<ResizeObserver | null>(null);
-	const offsetsRef = useRef<number[] | null>(null);
-	const [layout, setLayout] = useState<{ top: number; viewport: number; gap: number } | null>(null);
-	const frameRef = useRef(0);
-
-	const scheduleLayout = useCallback(() => {
-		if (frameRef.current) return;
-		frameRef.current = requestAnimationFrame(() => {
-			frameRef.current = 0;
-			const viewport = viewportRef.current;
-			// 隐藏容器（clientHeight 0）不产出布局，保留上一次窗口等重新显示。
-			if (!viewport || viewport.clientHeight === 0) return;
-			const gap = contentRef.current ? Number.parseFloat(getComputedStyle(contentRef.current).rowGap) || 0 : 0;
-			setLayout((previous) =>
-				previous &&
-				previous.top === viewport.scrollTop &&
-				previous.viewport === viewport.clientHeight &&
-				previous.gap === gap
-					? previous
-					: { top: viewport.scrollTop, viewport: viewport.clientHeight, gap },
-			);
-		});
-	}, [contentRef, viewportRef]);
-
-	// 会话切换（render 期派生重置）：行高与别的会话无关，整体作废。
-	const previousScrollKeyRef = useRef(scrollKey);
-	if (scrollKey !== previousScrollKeyRef.current) {
-		previousScrollKeyRef.current = scrollKey;
-		heightsRef.current.clear();
-	}
-
-	const measureRow = useCallback(
-		(id: string, element: HTMLElement | null) => {
-			if (!enabled) return;
-			if (!observerRef.current && element)
-				observerRef.current = createRowHeightObserver(viewportRef, heightsRef, scheduleLayout);
-			const previousElement = elementByIdRef.current.get(id);
-			if (previousElement && previousElement !== element) {
-				observerRef.current?.unobserve(previousElement);
-				elementByIdRef.current.delete(id);
-			}
-			if (!element) return;
-			element.dataset.kitVirtualId = id;
-			elementByIdRef.current.set(id, element);
-			observerRef.current?.observe(element);
-			scheduleLayout();
-		},
-		[enabled, scheduleLayout, viewportRef],
-	);
-
-	useEffect(() => {
-		if (!enabled) return;
-		scheduleLayout();
-		const viewport = viewportRef.current;
-		if (!viewport || typeof ResizeObserver === "undefined") return;
-		const observer = new ResizeObserver(scheduleLayout);
-		observer.observe(viewport);
-		return () => observer.disconnect();
-	}, [enabled, scheduleLayout, viewportRef]);
-
-	useEffect(
-		() => () => {
-			if (frameRef.current) cancelAnimationFrame(frameRef.current);
-			frameRef.current = 0;
-			observerRef.current?.disconnect();
-			observerRef.current = null;
-			heightsRef.current.clear();
-			elementByIdRef.current.clear();
-		},
-		[],
-	);
-
-	// 未启用时 slice 为 null：MessageRows 走整体渲染路径；启用但布局未就绪时按末窗推导。
-	const derived = enabled ? deriveVirtualWindow(messages, heightsRef.current, layout) : null;
-	offsetsRef.current = derived?.offsets ?? null;
-	return {
-		enabled,
-		slice: derived?.slice ?? null,
-		topPad: derived?.topPad ?? 0,
-		bottomPad: derived?.bottomPad ?? 0,
-		offsetsRef,
-		measureRow,
-		handleScroll: scheduleLayout,
-	};
-}
 
 /** 分窗模式的行渲染：行外包测量容器（行高实测回写缓存），窗口外以 spacer 占位撑起滚动几何。
  * 非分窗路径与整体渲染逐字节一致（Fragment 不产生额外 DOM），既有结构断言不受影响。 */
@@ -317,9 +120,9 @@ function MessageRows({
 				);
 				if (!slice) return <Fragment key={message.id}>{row}</Fragment>;
 				return (
-					<div key={message.id} ref={(element) => measureRow(message.id, element)}>
+					<MeasuredRow key={message.id} id={message.id} measureRow={measureRow}>
 						{row}
-					</div>
+					</MeasuredRow>
 				);
 			})}
 			{enabled && slice && slice.end < messages.length ? (
@@ -354,7 +157,7 @@ function MultiAgentTail({
 	onArtifactOpen?: (fileId: string, contentType?: string) => void;
 	strings: MessageListStrings;
 }) {
-	if (!multiAgent) return null;
+	if (!multiAgent?.threads.length) return null;
 	const shardThreadIds = collectShardThreadIds(messages);
 	const threads = multiAgent.threads.filter((thread) => !shardThreadIds.has(thread.id));
 	if (threads.length === 0) return null;
@@ -468,7 +271,6 @@ interface MessageListProps {
 }
 
 /** 独立消息列表：滚动只作用于自身，用户上翻历史后暂停跟随，回到底部恢复。 */
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: 贴底/缩放状态机刻意聚合，分支共享锁与跟随语义
 export const MessageList = forwardRef<MessageListRef, MessageListProps>(function MessageList(
 	{
 		messages,
@@ -502,7 +304,8 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 	}: MessageListProps,
 	ref,
 ) {
-	const strings = resolveStrings(messageListStrings, useKitLocale(), stringsOverride);
+	const locale = useKitLocale();
+	const strings = resolveStrings(messageListStrings, locale, stringsOverride);
 	const isEmpty = messages.length === 0;
 	const viewportRef = useRef<HTMLElement>(null);
 	const contentRef = useRef<HTMLDivElement>(null);
@@ -513,6 +316,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 	const scrollAnimRef = useRef(0);
 	// 回到底部按钮的显示条件：距底超过 20px（模型体验稿阈值），与跟随判定（贴死 2px）分离。
 	const [atBottom, setAtBottom] = useState(true);
+	const atBottomRef = useRef(true);
 	// dock 高度补偿（缩放态切换/附件面板开合）正在改写 scrollTop：同步 scroll 事件不当作用户滚动。
 	const compensatingRef = useRef(false);
 	// 输入 dock 缩放态请求：距底 ≥200px 置真、贴底恢复置假（模型体验稿 scaleOnBlur 状态机）。
@@ -524,9 +328,18 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 	const scaleChangeRef = useRef(onScaleOnBlurChange);
 	scaleChangeRef.current = onScaleOnBlurChange;
 	const updateAtBottom = useCallback((next: boolean) => {
+		if (next === atBottomRef.current) return;
+		atBottomRef.current = next;
 		setAtBottom(next);
 		atBottomChangeRef.current?.(next);
 	}, []);
+	const syncAtBottom = useCallback(
+		(viewport: HTMLElement) => {
+			if (scrollAnimRef.current) return;
+			updateAtBottom(viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= BACK_BUTTON_THRESHOLD_PX);
+		},
+		[updateAtBottom],
+	);
 	// 缩放态只随用户滚动与显式回底切换；置值即盖锁时间戳，阈值附近 500ms 内不反向切换。
 	const applyScale = useCallback((next: boolean) => {
 		setScaleOnBlur((previous) => {
@@ -539,17 +352,16 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 		scaleChangeRef.current?.(scaleOnBlur);
 	}, [scaleOnBlur]);
 	const anchorTurns = useMemo(
-		() => (anchorRail ? deriveAnchorTurns(messages) : EMPTY_ANCHOR_TURNS),
-		[anchorRail, messages],
+		() => (anchorRail ? deriveAnchorTurns(messages, messageAnchorRailStrings[locale]) : EMPTY_ANCHOR_TURNS),
+		[anchorRail, messages, locale],
 	);
-	// 锚点刻度不足两个时栏体不渲染（栏内自守），右缘刻度位 pr-12 同步撤掉，避免留下多余空白列。
 	const hasAnchors = anchorTurns.length >= 2;
-	const virtual = useVirtualMessages({ messages, viewportRef, contentRef, scrollKey, virtualize });
-	const { activeIndex: activeAnchor } = useAnchorRailSync(
+	const virtual = useVirtualMessages({ messages, viewportRef, contentRef, scrollAnimRef, scrollKey, virtualize });
+	const { activeIndexes: activeAnchors } = useAnchorRailSync(
 		viewportRef,
 		contentRef,
 		anchorTurns,
-		anchorRail,
+		hasAnchors,
 		virtual.offsetsRef,
 	);
 	// 锚点跳转用自绘缓动而不用 scrollTo({ behavior: "smooth" })：原生平滑滚动一遇直接写入即被
@@ -562,10 +374,11 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 			const viewport = viewportRef.current;
 			const turn = anchorTurns[turnIndex];
 			if (!viewport || !turn) return;
-			cancelAnimationFrame(scrollAnimRef.current);
-			scrollAnimRef.current = 0;
+			cancelScrollAnimation(scrollAnimRef);
 			followingRef.current = false;
 			updateAtBottom(false);
+			// 虚拟行偏移从首行开始，滚动坐标还需计入阅读列的上边距。
+			const paddingTop = Number.parseFloat(getComputedStyle(contentRef.current ?? viewport).paddingTop) || 0;
 			const targetTop = (): number | null => {
 				const offsets = virtual.offsetsRef.current;
 				const offsetTop = offsets?.[turn.messageIndex];
@@ -575,7 +388,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 					const row = id ? viewport.querySelector<HTMLElement>(`[data-kit-virtual-id="${CSS.escape(id)}"]`) : null;
 					const top = row
 						? row.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop
-						: offsetTop;
+						: offsetTop + paddingTop;
 					return Math.max(0, top - 16);
 				}
 				const element = contentRef.current?.children[turn.messageIndex];
@@ -593,6 +406,10 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 				}
 				return;
 			}
+			// 跳向历史时同步收起输入框，让缓动的实测终点吸收高度变化，避免落地后再偏移一截。
+			const initial = targetTop();
+			if (initial === null) return;
+			applyScale(viewport.scrollHeight - viewport.clientHeight - initial >= SCALE_ON_THRESHOLD_PX);
 			const from = viewport.scrollTop;
 			const duration = scrollDurationMs(viewport);
 			let start = 0;
@@ -657,34 +474,43 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 		const viewport = viewportRef.current;
 		if (!viewport) return;
 		const previous = previousLayoutRef.current;
-		if (scrollKeyChanged || (previous?.firstId === undefined) !== isEmpty) followingRef.current = true;
+		if (scrollKeyChanged || (previous?.firstId === undefined) !== isEmpty) {
+			cancelScrollAnimation(scrollAnimRef);
+			followingRef.current = true;
+		}
 		// 开场内容从顶部阅读；首条消息出现后恢复跟随到底部。
 		const historyPrepended =
 			historyCursor !== previous?.historyCursor ||
 			messages.findIndex((message) => message.id === previous?.firstId) > 0;
-		if (autoScroll && followingRef.current) followBottom();
-		else if (!isEmpty && previous && historyPrepended) {
+		previousLayoutRef.current = { firstId: messages[0]?.id, height: viewport.scrollHeight, historyCursor };
+		if (autoScroll && followingRef.current) {
+			followBottom();
+			return;
+		}
+		if (!isEmpty && previous && historyPrepended) {
 			// 向前分页只增加列表上方的内容，补偿新增高度，保留用户当前看到的消息。
 			viewport.scrollTop += viewport.scrollHeight - previous.height;
 		}
-		previousLayoutRef.current = { firstId: messages[0]?.id, height: viewport.scrollHeight, historyCursor };
+		// 暂停时内容仍可能增长，按钮显隐要跟随实际距底，阅读位置保持原样。
+		syncAtBottom(viewport);
 	});
 
 	// 卸载时停掉缓动帧，避免回调摸到已卸载的节点。
-	useEffect(() => () => cancelAnimationFrame(scrollAnimRef.current), []);
+	useEffect(() => () => cancelScrollAnimation(scrollAnimRef), []);
 
 	useEffect(() => {
 		const viewport = viewportRef.current;
 		const content = contentRef.current;
-		if (!active || !viewport || !content || !autoScroll || typeof ResizeObserver === "undefined") return;
+		if (!active || !viewport || !content || typeof ResizeObserver === "undefined") return;
 		// 图片加载、内容换行与窗口缩放也可能改变高度，不一定触发 React 渲染。
 		const observer = new ResizeObserver(() => {
-			if (followingRef.current) followBottom();
+			if (autoScroll && followingRef.current) followBottom();
+			else syncAtBottom(viewport);
 		});
 		observer.observe(content);
 		observer.observe(viewport);
 		return () => observer.disconnect();
-	}, [active, autoScroll, followBottom]);
+	}, [active, autoScroll, followBottom, syncAtBottom]);
 
 	// 缓动自绘而不用 scrollTo({ behavior: "smooth" })：原生平滑滚动的目标位置在起点就定死，
 	// 而这期间代码块/图片可能继续撑高底部，目标算不准会停在半路；自绘每帧重算底部，
@@ -694,12 +520,13 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 	const scrollToBottom = useCallback(() => {
 		const viewport = viewportRef.current;
 		if (!viewport) return;
-		cancelAnimationFrame(scrollAnimRef.current);
-		scrollAnimRef.current = 0;
+		cancelScrollAnimation(scrollAnimRef);
+		followingRef.current = true;
 		setScaleOnBlur(false);
 		if (prefersReducedMotion() || isEmpty || typeof requestAnimationFrame === "undefined") {
 			followMessageContent(viewport, isEmpty);
 			autoScrollTopRef.current = viewport.scrollTop;
+			updateAtBottom(true);
 			return;
 		}
 		const from = viewport.scrollTop;
@@ -734,7 +561,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 	const dockResized = useCallback(
 		(delta: number) => {
 			const viewport = viewportRef.current;
-			if (!viewport || delta === 0) return;
+			if (!viewport || delta === 0 || scrollAnimRef.current) return;
 			if (followingRef.current) {
 				followBottom();
 				return;
@@ -761,7 +588,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 			<section
 				ref={viewportRef}
 				aria-label={strings.listAriaLabel}
-				className={`min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${variant === "workspace" ? `px-4 md:px-2.5${hasAnchors ? " md:pr-12" : ""}` : "p-4 pb-2"}${className ? ` ${className}` : ""}`}
+				className={`min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${variant === "workspace" ? workspacePadding(anchorRail) : "p-4 pb-2"}${className ? ` ${className}` : ""}`}
 				// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: 滚动状态机单事件内完成判定，拆散会丢锁序
 				onScroll={(event) => {
 					if (!active) return;
@@ -773,7 +600,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 						updateAtBottom(distanceFromBottom <= BACK_BUTTON_THRESHOLD_PX);
 					}
 					// 缓动中间帧不参与「用户上滑」判定，否则缓动会把自己判成上滑而中断（稿同款 20px 门槛）。
-					if (scrollAnimRef.current && distanceFromBottom > BACK_BUTTON_THRESHOLD_PX) return;
+					if (scrollAnimRef.current) return;
 					// dock 高度补偿与自动跟随写入的 scrollTop 都算程序滚动：距底会瞬时穿越阈值，
 					// 这类事件要先于缩放态判定排除，否则会在阈值附近来回抖动。
 					const isProgrammatic =
@@ -796,12 +623,13 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 			>
 				<div
 					ref={contentRef}
-					className={`flex min-h-full min-w-0 flex-col ${variant === "workspace" ? `mx-auto w-full max-w-[var(--kit-chat-width)] gap-8 pt-6 pb-[var(--kit-dock-clearance)] md:pt-8` : "gap-1"}`}
+					className={`flex min-h-full min-w-0 flex-col ${variant === "workspace" ? `mx-auto w-full max-w-[var(--kit-chat-width)] gap-6 pt-6 pb-[var(--kit-dock-clearance)]` : "gap-1"}`}
 				>
 					{messages.length === 0 ? (
 						empty
 					) : (
 						<MessageRows
+							key={scrollKey}
 							messages={messages}
 							virtual={virtual}
 							variant={variant}
@@ -840,8 +668,8 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 					className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-linear-to-t from-[var(--kit-bg)] via-[var(--kit-bg)]/60 to-transparent backdrop-blur-[var(--kit-blur-overlay)] [mask-image:linear-gradient(to_top,black,transparent)]"
 				/>
 			) : null}
-			{anchorRail ? (
-				<MessageAnchorRail items={anchorTurns} activeIndex={activeAnchor} onSelect={jumpToAnchorTurn} />
+			{hasAnchors ? (
+				<MessageAnchorRail items={anchorTurns} activeIndexes={activeAnchors} onSelect={jumpToAnchorTurn} />
 			) : null}
 			{scrollBottomButton ? (
 				<BackToBottomButton hidden={isEmpty || atBottom} onClick={scrollToBottom} strings={strings} />

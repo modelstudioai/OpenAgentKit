@@ -11,7 +11,11 @@
 	--kit-border: #e3e6ef;
 	--kit-accent: #4f46e5;
 	--kit-accent-fg: #ffffff;
+	--kit-switch-track: color-mix(in srgb, var(--kit-fg) 30%, transparent);
+	--kit-switch-knob: var(--kit-accent-fg);
 	--kit-user-bubble: #eef0ff;
+	/* 选项类菜单（模型选择等）选中行底色：浅色主题沿用设计稿浅蓝，深色/黑白灰随主题切换。 */
+	--kit-option-active-bg: #f0f7ff;
 	--kit-assistant-bubble: #f6f7fb;
 	/* 管理端用量统计卡底色（产品指定）；console 不启用暗色主题，仅提供亮色值。 */
 	--kit-stat-tint: #e3f1ff;
@@ -160,11 +164,13 @@
 	/* 子 Agent 卡展开体的最大高度，超出内部滚动。 */
 	--kit-sub-agent-body-height: 26rem;
 	/* 输入 dock（模型体验稿 inputDock）：上移压尾高度、压尾渐变长度（透明段从输入框顶边
-	   往上算）、回底按钮行高、消息列底部避让（压尾后内容仍需的净空，稿 120px）。 */
+	   往上算）、回底按钮行高、消息列底部避让（压尾后内容仍需的净空；稿 120px）。
+	   实际观感收紧要同时看渐变带：渐变必须收在内容下缘之下，否则末条消息会被白底吃掉，
+	   因此避让收到 40px 时渐变同步从 48px 收到 24px。 */
 	--kit-dock-overlap: 48px;
-	--kit-dock-fade: 48px;
+	--kit-dock-fade: 24px;
 	--kit-dock-slot: 40px;
-	--kit-dock-clearance: 120px;
+	--kit-dock-clearance: 40px;
 	/* Sender 失焦缩放态的紧凑尺寸（模型体验稿）：56px 高、约 640px 宽的居中胶囊单行
 	 （宽度按体验站截图实测，发送按钮 36px 实宽作比例基准）；展开态沿用 min-h-150 设计值。 */
 	--kit-sender-compact-height: 56px;
@@ -198,6 +204,7 @@
 	--kit-accent-fg: #0b0e1a;
 	--kit-heat: #60a5fa;
 	--kit-user-bubble: #1d2440;
+	--kit-option-active-bg: var(--kit-user-bubble);
 	--kit-assistant-bubble: #141a2e;
 	--kit-aside-card: #141a2e;
 	--kit-artifact-bg: linear-gradient(180deg, rgb(129 140 248 / 16%) 0%, rgb(129 140 248 / 5%) 100%);
@@ -230,6 +237,7 @@
 	--kit-accent-fg: #ffffff;
 	--kit-focus: #737373;
 	--kit-nav-active: #ececec;
+	--kit-option-active-bg: var(--kit-nav-active);
 	--kit-user-bubble: #efefef;
 	--kit-assistant-bubble: #f7f7f7;
 	/* 黑白灰定稿：内容区与右侧面板纯白，灰面只留给左侧栏。 */
@@ -336,7 +344,7 @@
 	--kit-radius-xs: 4px;
 	--kit-user-bubble-fg: #0d0d0d;
 	--kit-link-hover: #78a9ff;
-	--kit-thinking-bg: rgb(20 21 28 / 4%);
+	--kit-thinking-bg: #14151c0a;
 	--kit-fill-faint: rgb(20 21 28 / 4%);
 	--kit-fill-subtle: rgb(20 21 28 / 6%);
 	--kit-fill-muted: rgb(20 21 28 / 12%);
@@ -348,6 +356,14 @@
 	--kit-composer-border: #e5e7eb;
 	--kit-composer-shadow: 0 2px 20px -4px rgb(0 0 0 / 10%);
 	--kit-composer-backdrop-filter: blur(30px);
+}
+
+/* 宽屏为分组缩进和会话标题留出空间，窄桌面保留原宽，移动端仍由抽屉控制。 */
+@media (min-width: 64rem) {
+	[data-kit-appearance="workspace"],
+	[data-kit-appearance="bailian"] {
+		--kit-sidebar-width: 248px;
+	}
 }
 
 /* 动效 token：组件状态变化必须有过渡（AGENTS.md UI 规范），时长/缓动/keyframes 冻结在此，
@@ -539,6 +555,99 @@
 	to {
 		background-position-x: calc(var(--kit-glow-loop) * 0.5);
 	}
+}
+
+/* 本机、云端审批及澄清卡共用同一行等宽操作。窄屏下允许长译文换行，同行按钮随最高项等高。 */
+.kit-approval-actions {
+	display: grid;
+	grid-auto-flow: column;
+	grid-auto-columns: minmax(0, 1fr);
+	gap: var(--kit-space-2);
+	width: fit-content;
+	max-width: 100%;
+	margin-inline-start: auto;
+}
+
+/* 成对决策使用与本机「允许一次」相同的四字宽度，空间不足时随容器收窄。 */
+.kit-approval-actions:has(> button:nth-child(2):last-child) {
+	font-size: var(--kit-text-label);
+	min-inline-size: min(100%, calc(2 * (4em + 2 * var(--kit-space-3) + 2px) + var(--kit-space-2)));
+}
+
+.kit-approval-actions > button {
+	min-width: 0;
+	min-height: calc(2 * var(--kit-space-4));
+	cursor: pointer;
+	transition: background-color var(--kit-duration-fast) var(--kit-ease-out);
+	padding: var(--kit-space-1) var(--kit-space-3);
+	border: 1px solid var(--kit-border);
+	border-radius: var(--kit-radius-sm);
+	font-size: var(--kit-text-label);
+	font-weight: 500;
+	line-height: var(--kit-leading-label);
+	text-align: center;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.kit-approval-actions > button:focus-visible {
+	box-shadow: inset 0 0 0 2px var(--kit-focus);
+}
+
+@media (hover: hover) {
+	.kit-approval-actions > button:not(.kit-approval-primary):enabled:hover {
+		background-color: var(--kit-bg-subtle);
+	}
+}
+
+@media (any-pointer: coarse) {
+	.kit-approval-actions > button {
+		min-height: calc(var(--kit-space-6) + var(--kit-space-4));
+	}
+}
+
+/* 在手机和窄桌面的三栏布局中给英文操作留出宽度，保留等宽列和触摸高度。 */
+@media (width < 64rem) {
+	.kit-approval-actions:lang(en) > button {
+		padding-inline: var(--kit-space-1);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.kit-approval-actions > button {
+		transition: none;
+	}
+}
+
+.kit-approval-actions > button.kit-approval-primary {
+	border-color: transparent;
+	background-color: var(--kit-accent);
+	color: var(--kit-accent-fg);
+}
+
+@media (hover: hover) {
+	.kit-approval-actions > button.kit-approval-primary:enabled:hover {
+		background-color: color-mix(in srgb, var(--kit-accent) 88%, var(--kit-accent-fg));
+	}
+}
+
+.kit-approval-actions > button.kit-approval-primary:focus-visible {
+	box-shadow:
+		inset 0 0 0 1px var(--kit-accent),
+		inset 0 0 0 3px var(--kit-accent-fg);
+}
+
+.kit-approval-actions > button:enabled:active {
+	background-color: var(--kit-nav-active);
+}
+
+.kit-approval-actions > button.kit-approval-primary:enabled:active {
+	background-color: color-mix(in srgb, var(--kit-accent) 80%, var(--kit-accent-fg));
+}
+
+.kit-approval-actions > button:disabled {
+	cursor: not-allowed;
+	opacity: 0.5;
 }
 
 /* 原生 <details> 高度过渡基类：给 details 加 .kit-collapse；不支持 ::details-content 的

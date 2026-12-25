@@ -93,6 +93,7 @@ BAILIAN_BASE_URL=
 | UI 组件 | 组合消息、输入框、附件和工具审批卡片 | [React](./packages/chat-ui) · [Vue 3](./packages/chat-ui-vue) |
 | 会话运行时 | 不依赖 UI 框架，管理消息状态、流式回复和断线重连 | [`@openagentkit/sdk/chat`](./packages/sdk/src/chat/index.ts) |
 | 框架适配 | 用 `useChat` 发送消息、停止生成、审批工具调用 | [React Hooks](./packages/sdk/src/chat/hooks/index.ts) · [Vue Composables](./packages/sdk/src/chat/hooks-vue/index.ts) |
+| 本地工具 | 按会话授权 Agent 使用本机文件、终端、MCP 和 Skill | [桌面端内置，浏览器需连接同机 CLI](./docs/local-tools.md) |
 | 后端接入 | 连接 Kit Server 或已接入百炼的自建后端 | [ChatProvider 接入指南](./apps/storybook/content/docs/sdk/custom-backend.mdx) |
 | 开发 Skill | 让编码助手集成组件和会话、适配后端、配置数据库和企业登录 | [使用指南](./apps/storybook/content/docs/skill/index.mdx) · [Skill 目录](./assets/skills) |
 
@@ -120,13 +121,14 @@ OpenAgentKit/
 │   ├── web-vue/                # Vue 3 体验页（参考实现，暂不随版本发布）
 │   ├── console/                # 智能体与成员管理端
 │   ├── server/                 # Kit Server（NestJS）
-│   ├── desktop/                # Electron 桌面端，加载员工站点
+│   ├── desktop/                # Electron 桌面端，加载员工站点并运行本地工具
 │   └── storybook/              # 文档站与组件预览
 │       └── content/docs/       # 使用指南、SDK 与 API 文档
 ├── packages/                   # 功能包
 │   ├── sdk/                    # 会话协议与运行时、后端适配、React / Vue 接口
 │   ├── chat-ui/                # React 对话组件
 │   ├── chat-ui-vue/            # Vue 3 对话组件
+│   ├── local-tools/            # 本地工具运行时与独立 CLI
 │   └── eval/                   # Skill 评测与结果对比
 ├── assets/skills/              # 生成的开发 Skill
 ├── scripts/                    # 开发与构建脚本
@@ -175,6 +177,10 @@ OpenAgentKit 通过 Keycloak 接入企业账号。macOS 和 Linux 下，按默�
    配置时直接进入预览。调试后点击「保存智能体」，保存为模版。
 3. 在「智能体管理」列表点击「上架」，审阅计划并确认。使用本地密码登录时，在「成员管理」创建账号。
 4. 用成员账号或企业账号登录[体验页](http://localhost:5173)，在广场选择已获授权的智能体开始对话。
+
+通过 Kit 新建并发布 Agent 时，系统自动注册两个[本地工具入口](./docs/local-tools.md)，保留原有工具和指令。
+已有 Agent、版本和会话不会自动升级。成员在当前会话中连接电脑、选择并启用工具后，Agent 才能调用这些工具。
+百炼负责推理和云端工具调用，用户电脑执行已授权的本地工具，并将结果返回当前会话。
 
 `KIT_GATEWAY=mock` 使用本地模拟数据；连接真实 Provider 时，确认发布会创建远端资源。
 测试与验收命令见 [`docs/validation.md`](./docs/validation.md)。

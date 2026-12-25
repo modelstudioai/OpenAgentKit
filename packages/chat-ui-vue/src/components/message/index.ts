@@ -1,13 +1,20 @@
 import type { ChatMultiAgent } from "@openagentkit/sdk/chat";
 import type { ChatMessage, MessagePart } from "@openagentkit/sdk/messages";
-import { mcpInputMarkerRanges, parseSkillDirective } from "@openagentkit/sdk/protocol";
-import { computed, defineComponent, h, type PropType, type VNode } from "vue";
+import {
+	clarificationFunctionName,
+	mcpInputMarkerRanges,
+	parseSkillDirective,
+	readClarificationReply,
+} from "@openagentkit/sdk/protocol";
+import { computed, defineComponent, Fragment, h, type PropType, type Slot, type VNode } from "vue";
 import { Actions, ActionsCopy } from "../actions/index.ts";
 import { ArtifactCard } from "../artifact-card/index.ts";
-import { resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
+import { AttachmentFileCard } from "../attachments/index.ts";
+import { CircleXIcon, InfoIcon } from "../icons/index.ts";
+import { resolveStrings, useKitLocale, withIdentifierBreaks } from "../kit-i18n/index.ts";
 import { Markdown } from "../markdown/index.ts";
 import { ExecutionGroup, isProcessPart, type ProcessPart } from "../process/execution-group/index.ts";
-import { SubAgentCard } from "../process/sub-agent-card/index.ts";
+import { isThreadRunning, SubAgentCard } from "../process/sub-agent-card/index.ts";
 import { ProcessingIndicator } from "../processing-indicator/index.ts";
 import { McpGlyph, SkillGlyph } from "../sender/index.ts";
 import messageStrings, { type MessageStrings } from "./strings.ts";
@@ -64,7 +71,7 @@ function parseUserTextSegments(
 function renderUserText(text: string, skills: string[] | undefined, mcpServers: string[] | undefined): VNode {
 	const segments = parseUserTextSegments(text, skills, mcpServers);
 	if (!segments || segments.every((segment) => segment.kind === "text")) {
-		return h("div", { class: "whitespace-pre-wrap" }, text);
+		return h("div", { class: "whitespace-pre-wrap" }, withIdentifierBreaks(text));
 	}
 	const counters = new Map<string, number>();
 	const nodes: VNode[] = [];
@@ -74,7 +81,7 @@ function renderUserText(text: string, skills: string[] | undefined, mcpServers: 
 		counters.set(base, occurrence + 1);
 		nodes.push(
 			segment.kind === "text"
-				? h("span", { key: `${base}#${occurrence}` }, segment.value)
+				? h("span", { key: `${base}#${occurrence}` }, withIdentifierBreaks(segment.value))
 				: h(
 						"span",
 						{
@@ -82,7 +89,10 @@ function renderUserText(text: string, skills: string[] | undefined, mcpServers: 
 							class:
 								"inline-flex items-center gap-1 rounded-[var(--kit-radius-chip)] bg-[var(--kit-skill-chip-bg)] px-2 py-0.5 align-baseline text-[length:var(--kit-text-label)] font-medium text-[var(--kit-skill-chip-fg)]",
 						},
-						[h(segment.kind === "skill" ? SkillGlyph : McpGlyph, { className: "size-3.5" }), segment.name],
+						[
+							h(segment.kind === "skill" ? SkillGlyph : McpGlyph, { className: "size-3.5 shrink-0" }),
+							h("span", { class: "min-w-0" }, withIdentifierBreaks(segment.name)),
+						],
 					),
 		);
 	}
@@ -94,26 +104,59 @@ function formatMessageTime(date: Date): string {
 	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-/** 悬停显隐：复制行与时间共享同一动效 token，键盘聚焦到消息内也显示。 */
+/** 触屏上常显，鼠标悬停与键盘聚焦时显示。 */
 const HOVER_REVEAL =
-	"opacity-0 transition-opacity duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] group-hover/message:opacity-100 group-focus-within/message:opacity-100 motion-reduce:transition-none";
+	"opacity-0 transition-opacity duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] group-hover/message:opacity-100 group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100 motion-reduce:transition-none";
 
-function renderStatus(status: ChatMessage["status"], role: ChatMessage["role"], strings: MessageStrings): VNode | null {
-	if (status === "pending")
-		return h("span", { class: "text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]" }, strings.sending);
+/** 工作区上传件独立成行，只展示文件，不提供产物下载或输入框移除操作。 */
+function renderUserAttachments(parts: Extract<MessagePart, { type: "attachment" }>[], slot?: Slot) {
+	if (!parts.length) return null;
+	return h(
+		"div",
+		{
+			class:
+				"ml-auto flex min-w-0 max-w-[85%] flex-wrap animate-[var(--kit-animate-overlay-in)] justify-end gap-1.5 sm:max-w-[75%]",
+		},
+		parts.map((part) => {
+			const key = part.id ?? part.file.file_id;
+			if (slot) return h(Fragment, { key }, slot({ part }));
+			return h(AttachmentFileCard, {
+				key,
+				item: { uid: part.file.file_id, name: part.file.filename ?? part.file.file_id },
+				className: "w-56 min-w-0! max-w-full!",
+			});
+		}),
+	);
+}
+
+function renderStatus(
+	status: ChatMessage["status"],
+	role: ChatMessage["role"],
+	strings: MessageStrings,
+	workspace: boolean,
+): VNode | null {
+	// 用户的乐观消息只显示正文，发送进度由列表尾部统一提示。
+	if (status !== "failed" && status !== "interrupted") return null;
+	const label = role === "user" ? strings.sendFailed : strings.generationFailed;
+	if (workspace) {
+		const failed = status === "failed";
+		return h(
+			"div",
+			{
+				role: "status",
+				class: `flex min-w-0 items-center ${role === "user" ? "justify-end gap-1" : "gap-2"} text-[length:var(--kit-text-label)] leading-[var(--kit-leading-label)] [overflow-wrap:anywhere] ${failed ? "text-[var(--kit-danger)]" : "text-[var(--kit-fg-muted)]"}`,
+			},
+			[
+				h("span", { class: role === "user" ? "shrink-0" : "flex w-6 shrink-0 justify-center" }, [
+					h(failed ? CircleXIcon : InfoIcon, { size: 16 }),
+				]),
+				failed ? label : strings.interrupted,
+			],
+		);
+	}
 	if (status === "failed")
-		return h(
-			"span",
-			{ class: "text-[length:var(--kit-text-caption)] text-[var(--kit-danger)]" },
-			role === "user" ? strings.sendFailed : strings.generationFailed,
-		);
-	if (status === "interrupted")
-		return h(
-			"span",
-			{ class: "text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]" },
-			strings.interrupted,
-		);
-	return null;
+		return h("span", { class: "text-[length:var(--kit-text-caption)] text-[var(--kit-danger)]" }, label);
+	return h("span", { class: "text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]" }, strings.interrupted);
 }
 
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: 分片渲染按协议类型平铺，与 React 版保持同一顺序
@@ -129,7 +172,9 @@ function renderPart(
 	onArtifactDownload?: (fileId: string) => void,
 ): VNode[] {
 	if (part.type === "text")
-		return [role === "user" ? renderUserText(part.text, skills, mcpServers) : h(Markdown, null, () => part.text)];
+		return [
+			role === "user" ? renderUserText(part.text, skills, mcpServers) : h(Markdown, { key: part.id }, () => part.text),
+		];
 	if (part.type === "sub-agent") {
 		const slot = slots["sub-agent"];
 		if (slot) return slot({ part });
@@ -144,10 +189,11 @@ function renderPart(
 		];
 	}
 	if (part.type === "artifact") {
-		const slot = slots["artifact"];
+		const slot = slots.artifact;
 		if (slot) return slot({ part });
 		return [
 			h(ArtifactCard, {
+				className: "w-80!",
 				filename: part.artifact.filename ?? part.artifact.file_id,
 				contentType: part.artifact.content_type,
 				onOpen: onArtifactOpen ? () => onArtifactOpen(part.artifact.file_id, part.artifact.content_type) : undefined,
@@ -156,7 +202,7 @@ function renderPart(
 		];
 	}
 	if (part.type === "attachment") {
-		const slot = slots["attachment"];
+		const slot = slots.attachment;
 		if (slot) return slot({ part });
 		const label = part.file.filename ?? part.file.file_id;
 		return [
@@ -189,7 +235,7 @@ function renderPart(
 function surfaceClass(variant: "default" | "workspace", role: ChatMessage["role"]): string {
 	if (variant === "workspace") {
 		return role === "user"
-			? "max-w-[85%] rounded-[var(--kit-radius)] bg-[var(--kit-user-bubble)] px-4 py-3 sm:max-w-[75%]"
+			? "max-w-[min(456px,90%)] rounded-[var(--kit-radius-composer)_var(--kit-radius-chip)_var(--kit-radius-composer)_var(--kit-radius-composer)] bg-[var(--kit-user-bubble)] px-4 py-2.5 text-[var(--kit-user-bubble-fg)]"
 			: "w-full";
 	}
 	return `max-w-[78ch] rounded-[var(--kit-radius)] border border-[var(--kit-border)] px-4 py-3 ${
@@ -198,6 +244,20 @@ function surfaceClass(variant: "default" | "workspace", role: ChatMessage["role"
 }
 
 type RenderItem = { kind: "part"; part: MessagePart } | { kind: "run"; parts: ProcessPart[]; ended: boolean };
+
+/** 只拼接相邻的同类增量。保留首片身份和思考末片状态，不改写 SDK 快照。 */
+function mergeAdjacentParts(source: MessagePart[]) {
+	const parts: MessagePart[] = [];
+	for (const part of source) {
+		const previous = parts.at(-1);
+		if (part.type === "text" && previous?.type === "text") previous.text += part.text;
+		else if (part.type === "reasoning" && previous?.type === "reasoning") {
+			previous.text += part.text;
+			previous.status = part.status;
+		} else parts.push({ ...part });
+	}
+	return parts;
+}
 
 /** 连续的思考/工具分片折成一个执行容器；正文与其他分片打断分组。 */
 function groupProcessRuns(parts: MessagePart[]): RenderItem[] {
@@ -219,6 +279,42 @@ function groupProcessRuns(parts: MessagePart[]): RenderItem[] {
 	return items;
 }
 
+function clarificationReply(part: ProcessPart, strings: MessageStrings): VNode | null {
+	if (part.type !== "tool" || part.name !== clarificationFunctionName || part.status !== "done") return null;
+	const reply = readClarificationReply(part.input, part.output);
+	if (!reply) return null;
+
+	return h(
+		"section",
+		{
+			key: `reply:${part.id ?? part.toolId}`,
+			"aria-label": strings.clarificationAnswered,
+			class: "my-2 min-w-0 border-s-2 border-[var(--kit-border)] ps-3 text-[length:var(--kit-text-label)]",
+		},
+		[
+			h("p", { class: "font-medium text-[var(--kit-fg-muted)]" }, strings.clarificationAnswered),
+			h("dl", { class: "mt-1 space-y-1" }, [
+				...reply.rows.map((row) =>
+					h("div", { key: row.id }, [
+						h("dt", { class: "text-[var(--kit-fg-muted)]" }, row.prompt),
+						h(
+							"dd",
+							{ class: "whitespace-pre-wrap [overflow-wrap:anywhere]" },
+							row.values.join(strings.clarificationChoiceSeparator),
+						),
+					]),
+				),
+				reply.note
+					? h("div", [
+							h("dt", { class: "text-[var(--kit-fg-muted)]" }, strings.clarificationNote),
+							h("dd", { class: "whitespace-pre-wrap [overflow-wrap:anywhere]" }, reply.note),
+						])
+					: null,
+			]),
+		],
+	);
+}
+
 function renderActions(
 	message: ChatMessage,
 	text: string,
@@ -226,7 +322,7 @@ function renderActions(
 	onCopy: ((text: string) => void | Promise<void>) | undefined,
 ): VNode | null {
 	if (message.role !== "assistant" || message.status !== "done" || !text.trim()) return null;
-	return h(Actions, { ariaLabel: strings.actionsAriaLabel, className: "mt-2" }, [
+	return h(Actions, { ariaLabel: strings.actionsAriaLabel, className: "mt-1" }, () => [
 		h(ActionsCopy, { text, onCopy }),
 		message.createdAt
 			? h(
@@ -251,8 +347,11 @@ function renderUserFooter(
 	if (message.role !== "user" || message.status !== "done" || !text.trim()) return null;
 	return h(
 		Actions,
-		{ ariaLabel: strings.actionsAriaLabel, className: `absolute top-full right-0 z-10 pt-1 ${HOVER_REVEAL}` },
-		[
+		{
+			ariaLabel: strings.actionsAriaLabel,
+			className: `absolute top-full right-0 z-10 h-6 max-w-full flex-nowrap! [&_button]:h-6 [&_button]:py-0 [&>time]:truncate ${HOVER_REVEAL}`,
+		},
+		() => [
 			h(ActionsCopy, { text, onCopy, iconOnly: true }),
 			message.createdAt
 				? h(
@@ -291,24 +390,42 @@ export const Message = defineComponent({
 		// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: 消息组合按 DOM 结构平铺，拆分反而割裂阅读顺序
 		return () => {
 			const message = props.message;
+			const workspace = props.variant === "workspace";
+			const workspaceUser = workspace && message.role === "user";
+			const attachments = workspaceUser ? message.parts.filter((part) => part.type === "attachment") : [];
+			const parts = mergeAdjacentParts(
+				attachments.length ? message.parts.filter((part) => part.type !== "attachment") : message.parts,
+			);
 			const text = copyableText(message);
 			const streaming = message.status === "streaming";
-			const showsStatus = message.status !== "done" && !streaming;
-			const status = renderStatus(message.status, message.role, strings.value);
+			const onlyPart = parts.length === 1 ? parts[0] : undefined;
+			const inSummary =
+				!slots.process &&
+				message.role === "assistant" &&
+				onlyPart?.type === "reasoning" &&
+				onlyPart.status === message.status;
+			const status = inSummary ? null : renderStatus(message.status, message.role, strings.value, workspace);
 			const nodes: VNode[] = [];
-			if (showsStatus && status) nodes.push(h("div", { class: "mb-2" }, [status]));
-			for (const item of groupProcessRuns(message.parts)) {
+			if (!workspaceUser && status) nodes.push(h("div", { class: "mb-2" }, [status]));
+			for (const item of groupProcessRuns(parts)) {
 				if (item.kind === "run") {
 					if (slots.process) nodes.push(...slots.process({ parts: item.parts, ended: item.ended, streaming }));
 					else
 						nodes.push(
 							h(ExecutionGroup, {
+								key: item.parts[0]?.id,
 								parts: item.parts,
 								createdAt: message.createdAt,
 								messageStreaming: streaming,
 								ended: item.ended,
 							}),
 						);
+					if (message.role === "assistant") {
+						for (const part of item.parts) {
+							const reply = clarificationReply(part, strings.value);
+							if (reply) nodes.push(reply);
+						}
+					}
 				} else {
 					nodes.push(
 						...renderPart(
@@ -325,28 +442,53 @@ export const Message = defineComponent({
 					);
 				}
 			}
-			if (streaming && message.role === "assistant") {
-				nodes.push(h(ProcessingIndicator, { className: "mt-1" }));
+			// Chat 收到助手占位后会撤下列表尾部指示，正文首片到来前仍需显示进度。
+			if ((streaming || message.status === "pending") && message.role === "assistant") {
+				const awaitingClarification = parts.some(
+					(part) => part.type === "tool" && part.name === clarificationFunctionName && part.status === "running",
+				);
+				const tail = parts.at(-1);
+				const multiAgent = props.multiAgent as ChatMultiAgent | undefined;
+				const executing =
+					(!slots["sub-agent"] &&
+						tail?.type === "sub-agent" &&
+						multiAgent?.threads.some((thread) => thread.id === tail.threadId && isThreadRunning(thread.status))) ||
+					(tail?.type === "tool" && tail.status === "running") ||
+					(tail?.type === "reasoning" && tail.status === "streaming");
+				if (!executing || awaitingClarification)
+					nodes.push(
+						h(ProcessingIndicator, {
+							className: "mt-1",
+							label: awaitingClarification ? strings.value.awaitingClarification : undefined,
+						}),
+					);
 			}
 			const surface = surfaceClass(props.variant, message.role);
+			const typography = workspaceUser
+				? "text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)]"
+				: "text-[length:var(--kit-text-body)] leading-[var(--kit-leading-body)]";
 			const actions = renderActions(message, text, strings.value, props.onCopy);
 			const footer = renderUserFooter(message, text, strings.value, props.onCopy);
-			return h(
+			// 分片间距由正文容器统一控制，避免执行卡和澄清摘要的上下外边距叠加。
+			const body =
+				workspace && message.role === "assistant"
+					? [h("div", { class: "flex min-w-0 flex-col gap-2 [&>*]:my-0" }, nodes), actions]
+					: [...nodes, actions];
+			const shell = h(
 				"div",
 				{
-					class: `group/message relative flex min-w-0 ${props.variant === "workspace" ? "" : "my-2"} ${message.role === "user" ? "justify-end" : "justify-start"}`,
+					class: `group/message relative flex min-w-0 ${workspace ? "" : "my-2"} ${message.role === "user" ? "justify-end" : "justify-start"}`,
 				},
-				[
-					h(
-						"div",
-						{
-							class: `min-w-0 text-[length:var(--kit-text-body)] leading-[var(--kit-leading-body)] [overflow-wrap:anywhere] ${surface}`,
-						},
-						[...nodes, actions],
-					),
-					footer,
-				],
+				[h("div", { class: `min-w-0 [overflow-wrap:anywhere] ${typography} ${surface}` }, body), footer],
 			);
+			if (!workspaceUser) return shell;
+			const hasBody = parts.some((part) => part.type !== "text" || part.text.trim());
+			if (!attachments.length && !status) return hasBody ? shell : null;
+			return h("div", { class: "flex min-w-0 flex-col gap-1.5" }, [
+				renderUserAttachments(attachments, slots.attachment),
+				hasBody ? shell : null,
+				status,
+			]);
 		};
 	},
 });

@@ -5,7 +5,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { ActionsFeedbackValue } from "../actions/index.tsx";
 import { ArrowDownIcon } from "../icons/index.tsx";
 import { resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
-import { MessageList, type MessageListRef } from "../message-list/index.tsx";
+import { MessageList, type MessageListRef, workspacePadding } from "../message-list/index.tsx";
 import {
 	Sender,
 	type SenderMcpServer,
@@ -18,13 +18,6 @@ import {
 } from "../sender/index.tsx";
 import { Suggestion } from "../suggestion/index.tsx";
 import chatStrings, { type ChatStrings } from "./strings.ts";
-
-/** workspace 变体的水平内缩（桌面 10px，设计稿 68:22854 聊天列）；锚点栏足两个回合时右侧与消息区
- * 同留 md:pr-12 刻度位，让审批提示、输入区与消息列共用同一居中基准（否则列中心差 12px，
- * 输入框和消息不对齐）。 */
-function workspacePad(variant: "default" | "workspace", hasAnchors: boolean): string {
-	return variant === "workspace" ? `px-4 md:px-2.5${hasAnchors ? " md:pr-12" : ""}` : "";
-}
 
 /** 对话组合（模型体验稿形态）：MessageList 负责列表与滚动；workspace 下输入 dock 上移压尾
  * （topFade 白渐隐 + dock 顶行回底按钮），Sender 缩放态随滚动离底切换。 */
@@ -66,7 +59,7 @@ export function Chat({
 	canSend?: boolean;
 	/** 禁止编辑和发送（如配额耗尽），生成中的停止按钮仍可用。 */
 	composerDisabled?: boolean;
-	/** 主 Agent 当前待办审批卡；内嵌到消息流末尾，输入区上方只留精简等待提示。 */
+	/** 主 Agent 当前待办审批卡；内嵌到消息流末尾，处理进度由卡片自身展示。 */
 	approvals?: ReactNode;
 	/** useChat 返回的多 Agent 视图；子 Agent 以消息流内嵌卡呈现，卡片状态来自该快照。 */
 	multiAgent?: ChatMultiAgent;
@@ -116,7 +109,7 @@ export function Chat({
 	// 缩放态生效结果（Sender 回传）：列宽跟最终态而非滚动请求——点击紧凑胶囊聚焦展开时，
 	// 滚动仍离底（请求仍 true），但列宽必须随展开恢复正常列宽（模型体验稿同款）。
 	const [dockScaled, setDockScaled] = useState(false);
-	// dock 高度变化（缩放态切换/审批提示/免责声明出现）反馈给 MessageList 补偿 scrollTop：
+	// dock 高度变化（缩放态切换/澄清表单/免责声明出现）反馈给 MessageList 补偿 scrollTop：
 	// 贴底跟底、离底保持阅读位置，缩放过渡期间逐帧补偿不产生可见跳动。
 	useEffect(() => {
 		const dock = dockRef.current;
@@ -133,15 +126,8 @@ export function Chat({
 	}, []);
 	// 助手尚未返回首帧（没有流式中的助手消息）时在列表尾部显示等待指示。
 	const awaitingFirstFrame =
-		turnRunning &&
+		(turnRunning || sending) &&
 		!messages.some((m) => m.role === "assistant" && (m.status === "streaming" || m.status === "pending"));
-	// 锚点栏不足两个回合不渲染（回合数 = 用户消息数，与 MessageList 的 deriveAnchorTurns 同口径）；
-	// dock 与消息列共用同一居中基准，右侧刻度位 pr-12 必须同开同撤，否则列中心错位 12px。
-	const anchorTurnCount = useMemo(
-		() => messages.reduce((count, message) => (message.role === "user" ? count + 1 : count), 0),
-		[messages],
-	);
-	const hasAnchors = anchorRail && anchorTurnCount >= 2;
 	const contentWidth = variant === "workspace" ? "mx-auto w-full min-w-0 max-w-[var(--kit-chat-width)]" : "contents";
 	const skillNames = useMemo(() => skills?.map((skill) => skill.name) ?? [], [skills]);
 	const mcpNames = useMemo(() => mcpServers?.map((server) => server.name) ?? [], [mcpServers]);
@@ -208,7 +194,7 @@ export function Chat({
 					onCopy={onCopy}
 					empty={empty}
 					scrollKey={scrollKey}
-					pending={(awaitingFirstFrame || sending) && !approvals}
+					pending={awaitingFirstFrame && !approvals}
 					pendingLabel={sending && !turnRunning ? strings.sending : undefined}
 					approvals={approvals}
 					anchorRail={anchorRail}
@@ -235,7 +221,7 @@ export function Chat({
 						<SenderScaledChangeContext.Provider value={setDockScaled}>
 							<div
 								ref={dockRef}
-								className={`pointer-events-none relative z-20 mt-[calc(-1*var(--kit-dock-overlap))] shrink-0 ${workspacePad(variant, hasAnchors)}`}
+								className={`pointer-events-none relative z-20 mt-[calc(-1*var(--kit-dock-overlap))] shrink-0 overflow-x-clip ${workspacePadding(anchorRail)}`}
 							>
 								<div
 									aria-hidden="true"
@@ -246,18 +232,8 @@ export function Chat({
 								<div
 									className={`pointer-events-auto relative mx-auto flex w-full min-w-0 ${
 										dockScaled ? "max-w-[var(--kit-sender-compact-width)]" : "max-w-[var(--kit-chat-width)]"
-									} flex-col items-center gap-2 pb-[max(var(--kit-space-2),env(safe-area-inset-bottom))] transition-[max-width] duration-[var(--kit-duration-scale)] ease-[var(--kit-ease-out)]`}
+									} flex-col items-center gap-2 pb-[max(var(--kit-space-2),env(safe-area-inset-bottom))] transition-[max-width] duration-[var(--kit-duration-scale)] ease-[var(--kit-ease-out)] motion-reduce:transition-none`}
 								>
-									{approvals ? (
-										<p className="flex w-full items-center gap-1.5 pb-1 text-[length:var(--kit-text-label)] text-[var(--kit-warning-fg)]">
-											{/* 呼吸点与 StatusIndicator badge 的活跃形态一致。 */}
-											<span
-												aria-hidden="true"
-												className="h-1.5 w-1.5 shrink-0 rounded-full bg-current motion-safe:animate-pulse"
-											/>
-											{strings.awaitingApproval}
-										</p>
-									) : null}
 									<div className="flex h-[var(--kit-dock-slot)] w-full items-center justify-center">
 										{!dockAtBottom && messages.length > 0 ? (
 											<button
@@ -285,19 +261,6 @@ export function Chat({
 					</SenderScaleContext.Provider>
 				) : (
 					<>
-						{approvals ? (
-							<div className="shrink-0 px-3">
-								<div className={contentWidth}>
-									<p className="flex items-center gap-1.5 pb-2 text-[length:var(--kit-text-label)] text-[var(--kit-warning-fg)]">
-										<span
-											aria-hidden="true"
-											className="h-1.5 w-1.5 shrink-0 rounded-full bg-current motion-safe:animate-pulse"
-										/>
-										{strings.awaitingApproval}
-									</p>
-								</div>
-							</div>
-						) : null}
 						<div className="shrink-0 border-t border-[var(--kit-border-subtle)] px-3 pb-[max(var(--kit-space-3),env(safe-area-inset-bottom))] pt-3">
 							<div className={contentWidth}>{sender ?? defaultSender}</div>
 						</div>

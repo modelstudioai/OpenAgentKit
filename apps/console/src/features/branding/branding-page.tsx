@@ -12,8 +12,9 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAdminMutation } from "../../lib/admin/use-admin-mutation.ts";
 import { useAdminQuery } from "../../lib/admin/use-admin-query.ts";
-import { adminApi, getAdminClient } from "../../lib/api.ts";
+import { adminApi, getAdminClient, type WebhookSettingsView } from "../../lib/api.ts";
 import { InnerLayout } from "../navigation/inner-layout.tsx";
+import { WebhookFields } from "./webhook-settings.tsx";
 
 type LogoMode = "upload" | "url";
 
@@ -110,9 +111,10 @@ function UploadLogoControl({
 	);
 }
 
-function useLogoEditor(initialUrl: string | undefined, onDirty: () => void) {
+function useLogoEditor(initialUrl: string | undefined) {
 	const { t } = useTranslation("branding");
 	const [logoUrl, setLogoUrl] = useState(initialUrl ?? "");
+	const [baseline, setBaseline] = useState(initialUrl ?? "");
 	const [mode, setMode] = useState<LogoMode>("upload");
 	const [file, setFile] = useState<File | null>(null);
 	const [filePreviewUrl, setFilePreviewUrl] = useState<string>();
@@ -129,12 +131,17 @@ function useLogoEditor(initialUrl: string | undefined, onDirty: () => void) {
 		return () => URL.revokeObjectURL(url);
 	}, [file]);
 
+	const clearDraft = () => {
+		setMode("upload");
+		setFile(null);
+		setUploadError(undefined);
+		setRemoveLogo(false);
+	};
 	const changeMode = (next: LogoMode) => {
 		setMode(next);
 		setFile(null);
 		setUploadError(undefined);
 		setRemoveLogo(false);
-		onDirty();
 	};
 	const chooseFile = (next: File) => {
 		const error = fileError(next, t);
@@ -142,28 +149,24 @@ function useLogoEditor(initialUrl: string | undefined, onDirty: () => void) {
 		if (error) return;
 		setFile(next);
 		setRemoveLogo(false);
-		onDirty();
 	};
 	const changeUrl = (next: string) => {
 		setLogoUrl(next);
 		setRemoveLogo(false);
-		onDirty();
 	};
 	const remove = () => {
 		setFile(null);
 		setUploadError(undefined);
 		setRemoveLogo(true);
-		onDirty();
 	};
-	const reset = () => {
-		setLogoUrl(initialUrl ?? "");
-		setMode("upload");
-		setFile(null);
-		setUploadError(undefined);
-		setRemoveLogo(false);
-		onDirty();
+	const restore = (nextUrl?: string) => {
+		const value = nextUrl === undefined ? baseline : nextUrl;
+		setBaseline(value);
+		setLogoUrl(value);
+		clearDraft();
 	};
 	const previewUrl = removeLogo ? undefined : (filePreviewUrl ?? (logoUrl.trim() || undefined));
+	const urlDirty = mode === "url" && logoUrl.trim() !== baseline;
 	return {
 		mode,
 		logoUrl,
@@ -171,13 +174,14 @@ function useLogoEditor(initialUrl: string | undefined, onDirty: () => void) {
 		uploadError,
 		removeLogo,
 		previewUrl,
+		dirty: Boolean(file || removeLogo || urlDirty),
 		hasLogo: Boolean((logoUrl || file) && !removeLogo),
 		urlError: mode === "url" ? logoError(logoUrl, t) : undefined,
 		changeMode,
 		changeUrl,
 		chooseFile,
 		remove,
-		reset,
+		restore,
 	};
 }
 
@@ -229,81 +233,180 @@ function LogoFields({ editor, disabled }: { editor: ReturnType<typeof useLogoEdi
 	);
 }
 
-function BrandingForm({
-	initial,
+function errorText(error: unknown, t: TFunction<"branding">) {
+	return error instanceof Error ? error.message : t("saveFailed");
+}
+
+async function saveBrand(name: string, editor: ReturnType<typeof useLogoEditor>) {
+	if (editor.mode === "upload") {
+		if (editor.file) {
+			await adminApi.branding.uploadLogo(editor.file);
+			return adminApi.branding.update({ productName: name });
+		}
+		return adminApi.branding.update({ productName: name, ...(editor.removeLogo ? { logoUrl: null } : {}) });
+	}
+	return adminApi.branding.update({ productName: name, logoUrl: editor.logoUrl.trim() || null });
+}
+
+interface PersistResult<T> {
+	saved?: T;
+	note?: string;
+	error?: string;
+}
+
+async function persistBrand(
+	name: string,
+	editor: ReturnType<typeof useLogoEditor>,
+	t: TFunction<"branding">,
+): Promise<PersistResult<BrandingView>> {
+	if (!name.trim()) return { error: t("nameRequired") };
+	if (editor.urlError || editor.uploadError) return { error: editor.urlError ?? editor.uploadError };
+	try {
+		const saved = await saveBrand(name.trim(), editor);
+		return { saved, note: t("brandSaved") };
+	} catch (error) {
+		return { error: errorText(error, t) };
+	}
+}
+
+async function saveBrandSection(
+	name: string,
+	editor: ReturnType<typeof useLogoEditor>,
+	apply: (saved: BrandingView) => void,
+	fail: (message: string) => void,
+	t: TFunction<"branding">,
+) {
+	const result = await persistBrand(name, editor, t);
+	if (result.error) fail(result.error);
+	if (!result.saved) return;
+	apply(result.saved);
+	return result.note;
+}
+
+function SettingsForm({
+	brand,
+	webhook,
 	canWrite,
-	onSaved,
-	onDirty,
+	onBrandSaved,
+	onWebhookSaved,
 }: {
-	initial: BrandingView;
+	brand: BrandingView;
+	webhook: WebhookSettingsView;
 	canWrite: boolean;
-	onSaved: () => void;
-	onDirty: () => void;
+	onBrandSaved: () => void;
+	onWebhookSaved: () => void;
 }) {
 	const { t } = useTranslation("branding");
-	const [productName, setProductName] = useState(initial.productName);
-	const editor = useLogoEditor(initial.logoUrl, onDirty);
-	const save = useAdminMutation(async () => {
-		const name = productName.trim();
-		if (editor.mode === "upload") {
-			if (editor.file) {
-				await adminApi.branding.uploadLogo(editor.file);
-				return adminApi.branding.update({ productName: name });
-			}
-			return adminApi.branding.update({ productName: name, ...(editor.removeLogo ? { logoUrl: null } : {}) });
-		}
-		return adminApi.branding.update({ productName: name, logoUrl: editor.logoUrl.trim() || null });
-	});
-	const nameError = productName.trim() ? undefined : t("nameRequired");
-	const invalid = Boolean(nameError || editor.urlError || editor.uploadError);
-	const disabled = !canWrite || save.pending;
-	const submit = () => {
-		if (!canWrite || save.pending || invalid) return;
-		void save.run().then(() => onSaved());
+	const [productName, setProductName] = useState(brand.productName);
+	const [nameBaseline, setNameBaseline] = useState(brand.productName);
+	const [publicUrl, setPublicUrl] = useState(webhook.publicUrl ?? "");
+	const [webhookBase, setWebhookBase] = useState(webhook);
+	const [brandError, setBrandError] = useState<string>();
+	const [webhookError, setWebhookError] = useState<string>();
+	const [notice, setNotice] = useState<string>();
+	const [pending, setPending] = useState(false);
+	const editor = useLogoEditor(brand.logoUrl);
+	const test = useAdminMutation(() => adminApi.webhook.test());
+	const nameDirty = productName.trim() !== nameBaseline;
+	const dirty = nameDirty || editor.dirty;
+	const testing = test.pending;
+	const disabled = !canWrite || pending || testing;
+	const submit = async () => {
+		if (disabled || !dirty) return;
+		setPending(true);
+		setBrandError(undefined);
+		setWebhookError(undefined);
+		setNotice(undefined);
+		const brandNote =
+			nameDirty || editor.dirty
+				? await saveBrandSection(
+						productName,
+						editor,
+						(saved) => {
+							setProductName(saved.productName);
+							setNameBaseline(saved.productName);
+							editor.restore(saved.logoUrl ?? "");
+							onBrandSaved();
+						},
+						setBrandError,
+						t,
+					)
+				: undefined;
+		const notes = [brandNote].filter((note) => note);
+		if (notes.length > 0) setNotice(notes.join(""));
+		setPending(false);
 	};
 	return (
 		<form
-			className="max-w-2xl space-y-6"
+			className="max-w-2xl space-y-8"
 			onSubmit={(event) => {
 				event.preventDefault();
-				submit();
+				void submit();
 			}}
 		>
-			<div className="space-y-2">
-				<label htmlFor="branding-product-name" className="text-sm font-medium">
-					{t("productName")}
-				</label>
-				<Input
-					id="branding-product-name"
-					aria-label={t("productName")}
-					value={productName}
-					maxLength={60}
-					showCount
-					status={nameError ? "error" : undefined}
-					disabled={disabled}
-					onChange={(event) => {
-						setProductName(event.target.value);
-						onDirty();
-					}}
+			<div className="space-y-6">
+				<h2 className="text-base font-semibold">{t("brandHeading")}</h2>
+				<div className="space-y-2">
+					<label htmlFor="branding-product-name" className="text-sm font-medium">
+						{t("productName")}
+					</label>
+					<Input
+						id="branding-product-name"
+						aria-label={t("productName")}
+						value={productName}
+						maxLength={60}
+						showCount
+						status={productName.trim() ? undefined : "error"}
+						disabled={disabled}
+						onChange={(event) => {
+							setProductName(event.target.value);
+							setNotice(undefined);
+						}}
+					/>
+					{productName.trim() ? null : <span className="block text-xs text-red-600">{t("nameRequired")}</span>}
+				</div>
+				<LogoFields editor={editor} disabled={disabled} />
+				<BrandPreview
+					key={`${productName}:${editor.previewUrl ?? ""}`}
+					productName={productName}
+					logoUrl={editor.previewUrl}
 				/>
-				{nameError ? <span className="block text-xs text-red-600">{nameError}</span> : null}
+				{brandError ? <Alert type="error" showIcon title={t("brandSaveFailed")} description={brandError} /> : null}
 			</div>
-			<LogoFields editor={editor} disabled={disabled} />
-			<BrandPreview
-				key={`${productName}:${editor.previewUrl ?? ""}`}
-				productName={productName}
-				logoUrl={editor.previewUrl}
+			<WebhookFields
+				value={publicUrl}
+				saved={webhookBase}
+				dirty={false}
+				disabled={disabled}
+				testing={testing}
+				error={webhookError || test.error || undefined}
+				onTest={() => {
+					if (webhookBase.status === "unconfigured") {
+						setWebhookError(t("webhookEnvOnly"));
+						return;
+					}
+					void test.run().then((saved) => {
+						setWebhookBase(saved);
+						setPublicUrl(saved.publicUrl ?? "");
+						setWebhookError(saved.probeStatus === "failed" ? saved.detail : undefined);
+						onWebhookSaved();
+					});
+				}}
 			/>
-			{save.error ? <Alert type="error" showIcon title={t("saveFailed")} description={save.error} /> : null}
+			{notice ? <Alert type="success" showIcon title={notice} /> : null}
 			<Space className="pt-1">
-				<Button type="primary" htmlType="submit" loading={save.pending} disabled={!canWrite || invalid}>
+				<Button type="primary" htmlType="submit" loading={pending} disabled={!canWrite || !dirty || test.pending}>
 					{t("save")}
 				</Button>
 				<Button
 					disabled={disabled}
 					onClick={() => {
-						setProductName(initial.productName);
-						editor.reset();
+						setProductName(nameBaseline);
+						setPublicUrl(webhookBase.publicUrl ?? "");
+						editor.restore();
+						setBrandError(undefined);
+						setWebhookError(undefined);
+						setNotice(undefined);
 					}}
 				>
 					{t("reset")}
@@ -313,39 +416,39 @@ function BrandingForm({
 	);
 }
 
-/** 管理端维护员工端名称与 Logo；默认上传，也可切换为 URL。保存后员工端刷新 /api/config 生效。 */
+/** 管理端配置：品牌与回调端点分块展示，页底统一保存。 */
 export function BrandingPage() {
 	const { t } = useTranslation("branding");
-	const query = useAdminQuery("branding:config", (signal) => adminApi.branding.get(signal));
+	const brand = useAdminQuery("branding:config", (signal) => adminApi.branding.get(signal));
+	const webhook = useAdminQuery("webhook:settings", (signal) => adminApi.webhook.get(signal));
 	const identity = useAdminQuery("branding:identity", (signal) => getAdminClient().identity(signal));
-	const [saved, setSaved] = useState(false);
-	if (query.error)
+	const reload = () => {
+		void brand.refresh();
+		void webhook.refresh();
+	};
+	if (brand.error || webhook.error)
 		return (
 			<Result
 				status="error"
-				title={t("loadFailed")}
-				subTitle={query.error}
+				title={t("settingsLoadFailed")}
+				subTitle={brand.error || webhook.error}
 				extra={
-					<Button aria-label={t("retry")} onClick={() => void query.refresh()}>
+					<Button aria-label={t("retry")} onClick={reload}>
 						{t("retry")}
 					</Button>
 				}
 			/>
 		);
-	if (!query.data) return <Skeleton active paragraph={{ rows: 5 }} />;
+	if (!brand.data || !webhook.data) return <Skeleton active paragraph={{ rows: 8 }} />;
 	return (
-		<section aria-label={t("sectionAria")} className="space-y-6">
-			<InnerLayout title={t("title")} description={t("description")} />
-			{saved ? <Alert type="success" showIcon title={t("saved")} /> : null}
-			<BrandingForm
-				key={`${query.data.updatedAt}:${query.data.productName}:${query.data.logoUrl ?? ""}`}
-				initial={query.data}
-				canWrite={Boolean(identity.data)}
-				onDirty={() => setSaved(false)}
-				onSaved={() => {
-					setSaved(true);
-					void query.refresh();
-				}}
+		<section aria-label={t("settingsAria")} className="space-y-6">
+			<InnerLayout title={t("settingsTitle")} description={t("settingsDescription")} />
+			<SettingsForm
+				brand={brand.data}
+				webhook={webhook.data}
+				canWrite={identity.data?.role === "admin"}
+				onBrandSaved={() => void brand.refresh()}
+				onWebhookSaved={() => void webhook.refresh()}
 			/>
 		</section>
 	);

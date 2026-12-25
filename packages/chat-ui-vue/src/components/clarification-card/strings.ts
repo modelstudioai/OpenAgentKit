@@ -1,0 +1,43 @@
+const clarificationCardStrings = {
+	"zh-CN": {
+		title: "智能体想确认",
+		single: "（单选）",
+		multiple: "（多选）",
+		answer: "填写回答",
+		other: "其他",
+		otherAnswer: "填写其他选项",
+		clear: "清除选择",
+		note: "补充说明（可选）",
+		skip: "跳过整组",
+		submit: "提交回答",
+		sending: "正在提交…",
+		partialTitle: "提交已填写的回答？",
+		partialBody: "还有 {{count}} 道题未回答，提交后将跳过这些题目。",
+		back: "继续填写",
+		invalid: "这组问题无法显示。你可以跳过整组，让智能体继续。",
+		error: "未能确认提交结果。请检查当前待办后再试。",
+		empty: "请填写至少一个回答或补充说明，也可以跳过整组。",
+	},
+	en: {
+		title: "Clarifying questions",
+		single: "(Select one)",
+		multiple: "(Select any)",
+		answer: "Your answer",
+		other: "Other",
+		otherAnswer: "Enter another option",
+		clear: "Clear selection",
+		note: "Additional context (optional)",
+		skip: "Skip all",
+		submit: "Submit answers",
+		sending: "Submitting…",
+		partialTitle: "Submit partial answers?",
+		partialBody: "You’ll skip {{count}} of these questions.",
+		back: "Go back",
+		invalid: "These questions could not be displayed. You can skip them and let the agent continue.",
+		error: "Submission could not be confirmed. Check the current questions before trying again.",
+		empty: "Answer a question, add context, or skip all.",
+	},
+};
+
+export type ClarificationCardStrings = (typeof clarificationCardStrings)["en"];
+export default clarificationCardStrings;

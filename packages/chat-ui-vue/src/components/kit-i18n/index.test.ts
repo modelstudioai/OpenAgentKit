@@ -1,0 +1,18 @@
+import { mount } from "@vue/test-utils";
+import { expect, it } from "vitest";
+import { h } from "vue";
+import { withIdentifierBreaks } from "./index.ts";
+
+it("窄栏工具名按词分行，手输的斜杠命令仍是完整文本", () => {
+	const wrapper = mount({ render: () => h("span", withIdentifierBreaks("kit_local_call")) });
+	expect(wrapper.findAll("wbr").at(-1)?.element.previousSibling?.textContent).toBe("local_");
+	expect(withIdentifierBreaks("/frontend-design 审查")).toBe("/frontend-design 审查");
+});
+
+it("长工具名和路径可在分隔符后换行，渲染后仍保留完整原文", () => {
+	const text = "调用 search_customer_feedback_by_channel 读取 reports/weekly/feedback.csv & 备注";
+	const wrapper = mount({ render: () => h("span", withIdentifierBreaks(text)) });
+	expect(wrapper.element.textContent).toBe(text);
+	const breaks = wrapper.findAll("wbr").map((node) => node.element.previousSibling?.textContent?.at(-1));
+	expect(breaks).toEqual(expect.arrayContaining(["_", "/"]));
+});

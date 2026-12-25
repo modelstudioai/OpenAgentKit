@@ -6,11 +6,11 @@ import { ToolApprovalCard } from "../tool-approval-card/index.tsx";
 import toolApprovalGroupStrings, { type ToolApprovalGroupStrings } from "./strings.ts";
 
 const PAGER_BUTTON =
-	"grid size-6 place-items-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
+	"grid size-8 cursor-pointer place-items-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
 
 /**
  * 多个待审批横向切换：一次只显示一张卡（不纵向铺平），用 ‹ 1/2 › 翻页。
- * 当前项被处理后自动跳到剩余的待审批；用户手动切换的选择始终保留。
+ * 当前项被处理后自动跳到剩余的待审批；请求处理期间保留用户的选择。
  */
 export function ToolApprovalGroup({
 	approvals,
@@ -27,17 +27,22 @@ export function ToolApprovalGroup({
 	strings?: Partial<ToolApprovalGroupStrings>;
 }) {
 	const strings = resolveStrings(toolApprovalGroupStrings, useKitLocale(), stringsOverride);
-	const [selected, setSelected] = useState<string | null>(null);
-	const keyOf = (approval: ChatToolApproval) => `${approval.batch_id}:${approval.call_id}`;
+	const [selected, setSelected] = useState<{ key: string; submitted: boolean } | null>(null);
+	const keyOf = (approval: ChatToolApproval) =>
+		JSON.stringify([approval.batch_id, approval.call_id, approval.request_event_id]);
 	const keys = approvals.map(keyOf);
+	const select = (approval: ChatToolApproval) =>
+		setSelected({ key: keyOf(approval), submitted: approval.status === "submitted" });
+	const chosen = approvals.find((approval) => keyOf(approval) === selected?.key);
 	const current =
-		approvals.find((approval) => keyOf(approval) === selected) ??
+		(chosen?.status === "submitted" && !selected?.submitted ? undefined : chosen) ??
+		approvals.find((approval) => approval.status === "submitting") ??
 		approvals.find((approval) => approval.status === "pending") ??
 		approvals[0];
 	if (!current) return null;
 	const index = keys.indexOf(keyOf(current));
 	return (
-		<div className="min-w-0">
+		<div className="grid min-w-0 gap-1">
 			{approvals.length > 1 ? (
 				<div className="flex items-center justify-end gap-1 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">
 					<button
@@ -45,7 +50,7 @@ export function ToolApprovalGroup({
 						aria-label={strings.previous}
 						className={PAGER_BUTTON}
 						disabled={index <= 0}
-						onClick={() => setSelected(keyOf(approvals[index - 1]!))}
+						onClick={() => select(approvals[index - 1]!)}
 					>
 						<svg
 							viewBox="0 0 24 24"
@@ -66,7 +71,7 @@ export function ToolApprovalGroup({
 						aria-label={strings.next}
 						className={PAGER_BUTTON}
 						disabled={index >= approvals.length - 1}
-						onClick={() => setSelected(keyOf(approvals[index + 1]!))}
+						onClick={() => select(approvals[index + 1]!)}
 					>
 						<svg
 							viewBox="0 0 24 24"
@@ -81,7 +86,16 @@ export function ToolApprovalGroup({
 					</button>
 				</div>
 			) : null}
-			<ToolApprovalCard approval={current} onDecision={onDecision} onRefresh={onRefresh} onStop={onStop} />
+			<ToolApprovalCard
+				approval={current}
+				onDecision={(decision) => {
+					// 提交冲突时 SDK 会先标记为 stale 再刷新。保留当前卡，避免临时切页丢失错误提示。
+					select(current);
+					return onDecision(decision);
+				}}
+				onRefresh={onRefresh}
+				onStop={onStop}
+			/>
 		</div>
 	);
 }

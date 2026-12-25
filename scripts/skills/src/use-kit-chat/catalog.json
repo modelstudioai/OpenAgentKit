@@ -420,6 +420,50 @@
 		"example": "examples/experience.tsx"
 	},
 	{
+		"name": "createLocalToolsController",
+		"export": "createLocalToolsController",
+		"module": "sessions",
+		"description": "为当前会话连接已授权的本机宿主，按已选工具处理 MA Function 调用、确认和回填。",
+		"doc": "scripts/skills/src/use-kit-chat/references/approvals.md",
+		"example": "examples/local-tools.ts",
+		"notes": [
+			"传入具备 localTools 和 submitLocalToolOutput 操作的 KitClient，以及提供 request(input) 的宿主。",
+			"发送前等待 beforeSend(sessionId)，切换会话用 select，卸载时调用 dispose。"
+		]
+	},
+	{
+		"name": "LocalToolsState",
+		"export": "LocalToolsState",
+		"module": "sessions",
+		"description": "本机连接、勾选项、确认方式、当前待确认调用和错误的界面状态。",
+		"doc": "scripts/skills/src/use-kit-chat/references/approvals.md",
+		"example": "examples/local-tools.ts"
+	},
+	{
+		"name": "LocalToolCall",
+		"export": "LocalToolCall",
+		"module": "protocol",
+		"description": "待处理的 Function 调用，保留请求事件、线程、调用标识以及本次参数。",
+		"doc": "scripts/skills/src/use-kit-chat/references/approvals.md",
+		"example": "examples/local-tools.ts"
+	},
+	{
+		"name": "LocalToolState",
+		"export": "LocalToolState",
+		"module": "protocol",
+		"description": "服务端只读核验的固定入口支持状态及当前会话的本机待办。",
+		"doc": "scripts/skills/src/use-kit-chat/references/approvals.md",
+		"example": "examples/local-tools.ts"
+	},
+	{
+		"name": "LocalToolDefinition",
+		"export": "LocalToolDefinition",
+		"module": "protocol",
+		"description": "可发送给远端 MA 的 Function 名称、用途及参数 Schema，省略本机配置和认证信息。",
+		"doc": "scripts/skills/src/use-kit-chat/references/approvals.md",
+		"example": "examples/local-tools.ts"
+	},
+	{
 		"name": "createSessionDirectory",
 		"export": "createSessionDirectory",
 		"module": "sessions",

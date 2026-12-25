@@ -20,6 +20,7 @@ import { AdminSessionService } from "../service/shared/admin-session.ts";
 import { AgentAccessService } from "../service/shared/agent-access.ts";
 import { AuditService } from "../service/shared/audit.ts";
 import { loadAuthBaseline } from "../service/shared/auth-baseline.ts";
+import { AuthSourceRegistry, type LoginExtension, registerLogins } from "../service/shared/auth-sources.ts";
 import { BrandingService } from "../service/shared/branding.ts";
 import { CatalogService } from "../service/shared/catalog.ts";
 import { CatalogResourceService } from "../service/shared/catalog-resources.ts";
@@ -34,6 +35,7 @@ import { OperationService } from "../service/shared/operations.ts";
 import { FileService } from "../service/shared/session/files.ts";
 import { SessionHistoryService } from "../service/shared/session/session-history.ts";
 import { SessionIndexService } from "../service/shared/session/session-index.ts";
+import { SessionMessageSyncService } from "../service/shared/session/session-message-sync.ts";
 import { SessionRuntimeService } from "../service/shared/session/session-runtime.ts";
 import { SessionService } from "../service/shared/session/sessions.ts";
 import { TemplateCatalogService } from "../service/shared/templates.ts";
@@ -94,6 +96,7 @@ function infrastructureModule(core: Infrastructure): DynamicModule {
 @Module({
 	providers: [
 		MemberService,
+		AuthSourceRegistry,
 		MemberAuthService,
 		OidcAuthService,
 		ConfidentialOidcService,
@@ -140,6 +143,7 @@ class CatalogModule {}
 	providers: [
 		SessionHistoryService,
 		SessionRuntimeService,
+		SessionMessageSyncService,
 		FileService,
 		UsageAccountingService,
 		UsageLimitService,
@@ -147,7 +151,7 @@ class CatalogModule {}
 		SessionService,
 		KitSessionService,
 	],
-	exports: [FileService, UsageLimitService, QuotaService, SessionService, KitSessionService],
+	exports: [FileService, UsageLimitService, QuotaService, SessionService, KitSessionService, SessionMessageSyncService],
 })
 class SessionModule {}
 
@@ -182,6 +186,7 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			UsageLimitService,
 			QuotaService,
 			SessionService,
+			SessionMessageSyncService,
 			TemplateService,
 			PresetPackService,
 			ResourceDraftService,
@@ -214,6 +219,7 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			usageLimits: UsageLimitService,
 			quota: QuotaService,
 			sessions: SessionService,
+			sessionMessageSync: SessionMessageSyncService,
 			templates: TemplateService,
 			presetPacks: PresetPackService,
 			resourceDrafts: ResourceDraftService,
@@ -253,6 +259,8 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			usageLimits,
 			quota,
 			sessions,
+			sessionMessageSync,
+			scheduler: sessionMessageSync.scheduler,
 			templates,
 			presetPacks,
 			resourceDrafts,
@@ -277,7 +285,7 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 })
 class KitRuntimeModule {}
 
-export async function createManagedRuntime(config: ServerConfig) {
+export async function createManagedRuntime(config: ServerConfig, extensions: readonly LoginExtension[] = []) {
 	const { authMode, passwordLogin, oidc } = config;
 	if (typeof passwordLogin !== "boolean" || authMode !== (oidc ? "oidc" : "member")) {
 		throw new Error("员工端登录模式与认证配置不一致");
@@ -285,7 +293,7 @@ export async function createManagedRuntime(config: ServerConfig) {
 	if (oidc && (!oidc.issuer || !oidc.clientId || !oidc.audience)) throw new Error("缺少 Keycloak OIDC 配置");
 	const database = await connectDatabase(config);
 	try {
-		const effective = await loadAuthBaseline(database, config);
+		const effective = registerLogins(await loadAuthBaseline(database, config), extensions);
 		const core = createInfrastructure(effective, database);
 		const module: DynamicModule = {
 			module: KitRuntimeModule,

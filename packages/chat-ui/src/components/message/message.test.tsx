@@ -95,6 +95,80 @@ describe("消息展示", () => {
 		expect(html).not.toContain('class="mb-2"');
 	});
 
+	it("仅发送附件时保留文件卡和失败状态，不产生空白气泡", () => {
+		const message: ChatMessage = {
+			id: "attachment",
+			role: "user",
+			status: "done",
+			parts: [
+				{ id: "file", type: "attachment", file: { file_id: "file-1", filename: "清单.csv", size: 24 } },
+				{ id: "body", type: "text", text: "" },
+			],
+		};
+		const html = renderToStaticMarkup(<MessageList variant="workspace" messages={[message]} />);
+		expect(html).toContain("清单.csv");
+		expect(html).not.toContain("bg-[var(--kit-user-bubble)]");
+		const failed = renderToStaticMarkup(
+			<MessageList variant="workspace" messages={[{ ...message, status: "failed" }]} />,
+		);
+		expect(failed).toContain("发送失败");
+		expect(failed).not.toContain("bg-[var(--kit-user-bubble)]");
+	});
+
+	it("助手占位与首帧交接期间只显示一次进度提示", () => {
+		const message: ChatMessage = { id: "waiting", role: "assistant", parts: [], status: "pending" };
+		for (const sending of [false, true]) {
+			const html = renderToStaticMarkup(
+				<Chat variant="workspace" messages={[message]} turnRunning sending={sending} />,
+			);
+			expect(html.match(/生成中…/g)).toHaveLength(1);
+			expect(html).not.toContain("发送中…");
+		}
+	});
+
+	it("中断的思考收起后也不会标成已执行", () => {
+		const message: ChatMessage = {
+			id: "stop",
+			role: "assistant",
+			status: "interrupted",
+			parts: [{ id: "reason", type: "reasoning", status: "interrupted", text: "正在汇总" }],
+		};
+		const html = renderToStaticMarkup(<MessageList variant="workspace" messages={[message]} />);
+		expect(html).toContain("执行中断");
+		expect(html.match(/已中断/g)).toHaveLength(1);
+		expect(html).not.toContain("已执行");
+	});
+
+	it("工具执行时不在旧正文保留光标，连续执行结束后只在新正文恢复出字效果", () => {
+		const tool = { id: "tool", type: "tool", name: "read_file", toolId: "call", status: "running" } as const;
+		const message: ChatMessage = {
+			id: "stream",
+			role: "assistant",
+			status: "streaming",
+			parts: [
+				{ id: "intro", type: "text", text: "先读文件" },
+				{ id: "reasoning", type: "reasoning", status: "done", text: "分析" },
+				tool,
+			],
+		};
+		const running = renderToStaticMarkup(<MessageList messages={[message]} />);
+		expect(running).toContain("执行中");
+		expect(running).not.toContain("生成中…");
+		expect(running).not.toContain("kit-caret-blink");
+		const next: ChatMessage = {
+			...message,
+			parts: [
+				...message.parts.slice(0, -1),
+				{ ...tool, status: "done" },
+				{ id: "reply", type: "text", text: "文件摘要" },
+			],
+		};
+		const html = renderToStaticMarkup(<MessageList messages={[next]} />);
+		expect(html).toContain("文件摘要");
+		expect(html.match(/kit-caret-blink/g)).toHaveLength(1);
+		expect(html.indexOf("kit-caret-blink")).toBeGreaterThan(html.indexOf("文件摘要"));
+	});
+
 	// 保护 Provider 内容块的顺序，不能把正文收集到所有工具/文件之后；未知值仅作为文本。
 	it("保持交错分片顺序、结构化工具值和安全兜底，子线程复用相同富内容", () => {
 		const message: ChatMessage = {
@@ -239,6 +313,10 @@ describe("消息展示", () => {
 		);
 		expect(allSharded).not.toContain("以下子 Agent 来自线程列表");
 		expect(allSharded.match(/<details\b/g)?.length).toBe(1);
+		const active: ChatMessage = { ...messages[0]!, status: "streaming" };
+		const running = { ...multiAgent, threads: [{ ...multiAgent.threads[0]!, status: "running" }] };
+		expect(renderToStaticMarkup(<MessageList messages={[active]} multiAgent={running} />)).not.toContain("生成中…");
+		expect(renderToStaticMarkup(<MessageList messages={[active]} multiAgent={multiAgent} />)).toContain("生成中…");
 		// 主历史为空但线程存在时不吞掉补卡，避免「完全不可见」在极端场景复现。
 		const emptyHistory = renderToStaticMarkup(
 			<MessageList messages={[]} multiAgent={multiAgent} empty={<p>开始对话</p>} />,
@@ -359,4 +437,58 @@ describe("用户气泡技能 chip 还原（ADR-0016）", () => {
 		const plain = renderToStaticMarkup(<MessageList messages={[mcpMessage]} skills={["animate"]} />);
 		expect(plain).toContain("@图像生成");
 	});
+});
+
+it("在执行过程和后续回复之间显示已回答内容，并用原题目的标签替换选项 ID", () => {
+	const tool = {
+		id: "tool:ask",
+		type: "tool" as const,
+		toolId: "ask",
+		name: "kit_ask_user",
+		status: "done" as const,
+		input: JSON.stringify({
+			questions: [
+				{
+					id: "duration",
+					type: "single",
+					prompt: "时长是多少？",
+					options: [
+						{ id: "short", label: "30 秒" },
+						{ id: "long", label: "60 秒" },
+					],
+				},
+				{ id: "topic", type: "text", prompt: "主题是什么？" },
+			],
+		}),
+		output: JSON.stringify({
+			status: "submitted",
+			answers: [
+				{ questionId: "duration", status: "answered", optionIds: ["short"] },
+				{ questionId: "topic", status: "skipped" },
+			],
+			note: "片头不放 Logo",
+		}),
+	};
+	const message: ChatMessage = {
+		id: "assistant",
+		role: "assistant",
+		status: "done",
+		parts: [tool, { type: "text", text: "我会继续准备脚本。" }],
+	};
+	const html = renderToStaticMarkup(<MessageList messages={[message]} />);
+	const reply = html.match(/<section aria-label="已回答"[^>]*>(.*?)<\/section>/)?.[0];
+	expect(reply).toContain("时长是多少？");
+	expect(reply).toContain("30 秒");
+	expect(reply).toContain("片头不放 Logo");
+	expect(reply).not.toContain("主题是什么？");
+	expect(html).toContain("澄清问题");
+	expect(html).not.toContain("输入参数");
+	expect(html).not.toContain("执行结果");
+	expect(html.indexOf(reply!)).toBeGreaterThan(html.indexOf("</details>"));
+	expect(html.indexOf(reply!)).toBeLessThan(html.indexOf("我会继续准备脚本。"));
+
+	const skipped = { ...tool, output: JSON.stringify({ status: "skipped", answers: [] }) };
+	expect(renderToStaticMarkup(<MessageList messages={[{ ...message, parts: [skipped] }]} />)).not.toContain(
+		'aria-label="已回答"',
+	);
 });

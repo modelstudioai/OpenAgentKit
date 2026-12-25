@@ -9,6 +9,7 @@
 
 - [LoginFields](#loginfields)
 - [LoginLayout](#loginlayout)
+- [DeployPromoCard](#deploypromocard)
 - [Actions](#actions)
 - [ActionsCopy](#actionscopy)
 - [ActionsFeedback](#actionsfeedback)
@@ -36,6 +37,7 @@
 - [resolveStrings](#resolvestrings)
 - [useKitStrings](#usekitstrings)
 - [formatKitStrings](#formatkitstrings)
+- [withIdentifierBreaks](#withidentifierbreaks)
 - [KitPortalProvider](#kitportalprovider)
 - [useKitPortalContainer](#usekitportalcontainer)
 - [ConfirmDialog](#confirmdialog)
@@ -54,6 +56,7 @@
 - [FileCard](#filecard)
 - [Markdown](#markdown)
 - [Mermaid](#mermaid)
+- [ArtifactPreviewProvider](#artifactpreviewprovider)
 - [ArtifactCard](#artifactcard)
 - [Message](#message)
 - [MessageList](#messagelist)
@@ -100,6 +103,7 @@
 - [CascadeMenuSubContent](#cascademenusubcontent)
 - [Suggestion](#suggestion)
 - [ToolApprovalCard](#toolapprovalcard)
+- [ClarificationCard](#clarificationcard)
 - [ToolApprovalGroup](#toolapprovalgroup)
 - [PlazaCard](#plazacard)
 - [CategoryTabs](#categorytabs)
@@ -161,7 +165,7 @@ export function LoginFields({ state, dual, t }: { t: Labels; state: Credentials;
 | `state` | 是 | `Credentials` |
 | `dual` | 是 | `boolean` |
 
-<!-- source-sha256: 4aafd0ee98e89c78f1704a719f7a211839c540fef712c768fc8b40247fd5cf86; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
+<!-- source-sha256: 8c41a18fb72bb0eb3b3cf2f9d33faacca204b64a2427306b2b0536aac95f613d; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
 
 ## LoginLayout
 
@@ -184,7 +188,38 @@ export function LoginLayout({ locked, language, children, t, }: { locked?: boole
 | `children` | 是 | `ReactNode` |
 | `t` | 是 | `HeroText` |
 
-<!-- source-sha256: 4aafd0ee98e89c78f1704a719f7a211839c540fef712c768fc8b40247fd5cf86; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
+<!-- source-sha256: 8c41a18fb72bb0eb3b3cf2f9d33faacca204b64a2427306b2b0536aac95f613d; doc-sha256: 9d88056d427a3f7e12f39d22af376ab85e07d3bfbc8d722351a1bd85c6945b30 -->
+
+## DeployPromoCard
+
+展示可关闭的部署推广条，插画、文案和主按钮行为由调用方提供。
+
+从 `@openagentpack/kit-chat-ui` 导入 `DeployPromoCard`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/deploy-promo/index.tsx`。
+说明来自 `packages/chat-ui/src/components/deploy-promo/index.tsx`。
+[可编译示例](../examples/general.tsx)
+
+- 省略 onGithub 时隐藏 GitHub 按钮。通过 dismissedKey 隔离不同场景的关闭状态。
+
+```ts
+export function DeployPromoCard({ mascotSrc, title, description, actionLabel, onAction, onGithub, dismissedKey, ariaLabel, githubAriaLabel, closeAriaLabel, className, }: DeployPromoCardProps): JSX.Element | null;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `mascotSrc` | 是 | `string` |
+| `title` | 是 | `string` |
+| `description` | 是 | `string` |
+| `actionLabel` | 是 | `string` |
+| `onAction` | 是 | `() => void` |
+| `onGithub` | 否 | `(() => void) \| undefined` |
+| `dismissedKey` | 否 | `string \| undefined` |
+| `ariaLabel` | 否 | `string \| undefined` |
+| `githubAriaLabel` | 否 | `string \| undefined` |
+| `closeAriaLabel` | 否 | `string \| undefined` |
+| `className` | 否 | `string \| undefined` |
+
+<!-- source-sha256: 706246ec4fab6430aaf1c0ab6bb85e014d53e30e576b874dc9e0bb47a12faa20; doc-sha256: 706246ec4fab6430aaf1c0ab6bb85e014d53e30e576b874dc9e0bb47a12faa20 -->
 
 ## Actions
 
@@ -212,7 +247,7 @@ export function Actions({ items, onClick, children, variant, className, "aria-la
 | `aria-label` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ActionsStrings> \| undefined` |
 
-<!-- source-sha256: 24eb23d2a2df7830b823d95816b2646b7e84f660fc377cd8331d7373d68aae00; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
+<!-- source-sha256: 2772ba0fdc3c053d0609e93b9f81710c334c232f2df4731de18b8ac97c9befd7; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
 
 ## ActionsCopy
 
@@ -242,7 +277,7 @@ export function ActionsCopy({ text, onCopy, disabled, label, iconOnly, variant, 
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ActionsStrings> \| undefined` |
 
-<!-- source-sha256: 24eb23d2a2df7830b823d95816b2646b7e84f660fc377cd8331d7373d68aae00; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
+<!-- source-sha256: 2772ba0fdc3c053d0609e93b9f81710c334c232f2df4731de18b8ac97c9befd7; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
 
 ## ActionsFeedback
 
@@ -270,7 +305,7 @@ export function ActionsFeedback({ value, onChange, disabled, variant, className,
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ActionsStrings> \| undefined` |
 
-<!-- source-sha256: 24eb23d2a2df7830b823d95816b2646b7e84f660fc377cd8331d7373d68aae00; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
+<!-- source-sha256: 2772ba0fdc3c053d0609e93b9f81710c334c232f2df4731de18b8ac97c9befd7; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
 
 ## Actions.Copy
 
@@ -300,7 +335,7 @@ export function ActionsFeedback({ value, onChange, disabled, variant, className,
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ActionsStrings> \| undefined` |
 
-<!-- source-sha256: 24eb23d2a2df7830b823d95816b2646b7e84f660fc377cd8331d7373d68aae00; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
+<!-- source-sha256: 2772ba0fdc3c053d0609e93b9f81710c334c232f2df4731de18b8ac97c9befd7; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
 
 ## Actions.Feedback
 
@@ -328,7 +363,7 @@ export function ActionsFeedback({ value, onChange, disabled, variant, className,
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ActionsStrings> \| undefined` |
 
-<!-- source-sha256: 24eb23d2a2df7830b823d95816b2646b7e84f660fc377cd8331d7373d68aae00; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
+<!-- source-sha256: 2772ba0fdc3c053d0609e93b9f81710c334c232f2df4731de18b8ac97c9befd7; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
 
 ## ActionsRegenerate
 
@@ -354,7 +389,7 @@ export function ActionsRegenerate({ onRegenerate, disabled, variant, className, 
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ActionsStrings> \| undefined` |
 
-<!-- source-sha256: 24eb23d2a2df7830b823d95816b2646b7e84f660fc377cd8331d7373d68aae00; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
+<!-- source-sha256: 2772ba0fdc3c053d0609e93b9f81710c334c232f2df4731de18b8ac97c9befd7; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
 
 ## Actions.Regenerate
 
@@ -381,7 +416,7 @@ export function ActionsRegenerate({ onRegenerate, disabled, variant, className, 
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ActionsStrings> \| undefined` |
 
-<!-- source-sha256: 24eb23d2a2df7830b823d95816b2646b7e84f660fc377cd8331d7373d68aae00; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
+<!-- source-sha256: 2772ba0fdc3c053d0609e93b9f81710c334c232f2df4731de18b8ac97c9befd7; doc-sha256: 09fa3779efe27530a71efd6822ee60a4979ae5f94cb6d9e94fb10968b278b058 -->
 
 ## AttachmentFileCard
 
@@ -513,7 +548,7 @@ export function Layout({ sidebar, header, mobileTitle, sidebarLabel, dialogs, as
 | `children` | 是 | `ReactNode` |
 | `strings` | 否 | `Partial<LayoutStrings> \| undefined` |
 
-<!-- source-sha256: b5f38bed9aa124eb28c3f4e84b5dfda06ff0bcf983706d8b28a9f285138723db; doc-sha256: 1d40294aecf09d71714964e2d78ee626297ea742869ea0294f1630069f3c1086 -->
+<!-- source-sha256: 47a5cdadc68f8affe99c23c93fa9ec3c99f0d4f4199147bc9e269ca7c3f969d9; doc-sha256: 1d40294aecf09d71714964e2d78ee626297ea742869ea0294f1630069f3c1086 -->
 
 ## AsidePanel
 
@@ -525,18 +560,21 @@ export function Layout({ sidebar, header, mobileTitle, sidebarLabel, dialogs, as
 [可编译示例](../examples/aside-panels.tsx)
 
 - 传入 title 和分区内容。通过 Layout 的 aside 插槽在移动端接入 closeButton。
+- 需要跨面板开合保留折叠偏好时，由宿主提供 collapsedSections 和 onSectionToggle，各分区使用稳定的 sectionId。
 
 ```ts
-export function AsidePanel({ title, closeButton, children, className, ...props }: AsidePanelProps): JSX.Element;
+export function AsidePanel({ title, closeButton, collapsedSections, onSectionToggle, children, className, ...props }: AsidePanelProps): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `title` | 是 | `ReactNode` |
 | `closeButton` | 否 | `ReactNode` |
+| `collapsedSections` | 否 | `ReadonlySet<string> \| undefined` |
+| `onSectionToggle` | 否 | `((sectionId: string, open: boolean) => void) \| undefined` |
 | `children` | 是 | `ReactNode` |
 
-<!-- source-sha256: b8384585fad2fa7ccd70f6cd0788d71397f579302cfdfe56295fd0154c8763f4; doc-sha256: e92c8093b61905165a54b6a47b3bf286bb1a82c50fb6a940edea8e01d7cb44ef -->
+<!-- source-sha256: 73f2f2bb29fe72154f67880c8cd8dba088fe97abdef26cfb31901c8e494711c9; doc-sha256: afdca98306b334eb8265e119addbb960c2c19e37d9d83a76c853a64ed4b14123 -->
 
 ## AsidePanelSection
 
@@ -550,7 +588,7 @@ export function AsidePanel({ title, closeButton, children, className, ...props }
 - collapsible 开启折叠，defaultOpen 默认 true。divider 控制标题上方的分隔线。
 
 ```ts
-export function AsidePanelSection({ title, count, divider, collapsible, defaultOpen, indicator, children, className, }: AsidePanelSectionProps): JSX.Element;
+export function AsidePanelSection({ title, count, divider, collapsible, defaultOpen, sectionId, indicator, scrollable, children, className, }: AsidePanelSectionProps): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
@@ -560,15 +598,17 @@ export function AsidePanelSection({ title, count, divider, collapsible, defaultO
 | `divider` | 否 | `boolean \| undefined` |
 | `collapsible` | 否 | `boolean \| undefined` |
 | `defaultOpen` | 否 | `boolean \| undefined` |
+| `sectionId` | 否 | `string \| undefined` |
 | `indicator` | 否 | `boolean \| undefined` |
+| `scrollable` | 否 | `boolean \| undefined` |
 | `children` | 否 | `ReactNode` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: b8384585fad2fa7ccd70f6cd0788d71397f579302cfdfe56295fd0154c8763f4; doc-sha256: e92c8093b61905165a54b6a47b3bf286bb1a82c50fb6a940edea8e01d7cb44ef -->
+<!-- source-sha256: 73f2f2bb29fe72154f67880c8cd8dba088fe97abdef26cfb31901c8e494711c9; doc-sha256: afdca98306b334eb8265e119addbb960c2c19e37d9d83a76c853a64ed4b14123 -->
 
 ## AsidePanelDivider
 
-在资源区内容之间渲染装饰性的虚线分隔线。
+在资源分区之间渲染细实线分隔线。
 
 从 `@openagentpack/kit-chat-ui` 导入 `AsidePanelDivider`。
 公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/aside-panel/index.tsx`。
@@ -581,7 +621,7 @@ export function AsidePanelDivider(): JSX.Element;
 ```
 
 
-<!-- source-sha256: b8384585fad2fa7ccd70f6cd0788d71397f579302cfdfe56295fd0154c8763f4; doc-sha256: e92c8093b61905165a54b6a47b3bf286bb1a82c50fb6a940edea8e01d7cb44ef -->
+<!-- source-sha256: 73f2f2bb29fe72154f67880c8cd8dba088fe97abdef26cfb31901c8e494711c9; doc-sha256: afdca98306b334eb8265e119addbb960c2c19e37d9d83a76c853a64ed4b14123 -->
 
 ## AsidePanelRow
 
@@ -601,7 +641,7 @@ export function AsidePanelRow({ className, interactive, children, ...props }: HT
 | --- | --- | --- |
 | `interactive` | 否 | `boolean \| undefined` |
 
-<!-- source-sha256: b8384585fad2fa7ccd70f6cd0788d71397f579302cfdfe56295fd0154c8763f4; doc-sha256: e92c8093b61905165a54b6a47b3bf286bb1a82c50fb6a940edea8e01d7cb44ef -->
+<!-- source-sha256: 73f2f2bb29fe72154f67880c8cd8dba088fe97abdef26cfb31901c8e494711c9; doc-sha256: afdca98306b334eb8265e119addbb960c2c19e37d9d83a76c853a64ed4b14123 -->
 
 ## AsidePanelRowButton
 
@@ -619,7 +659,7 @@ export function AsidePanelRowButton({ className, type, children, ...props }: But
 ```
 
 
-<!-- source-sha256: b8384585fad2fa7ccd70f6cd0788d71397f579302cfdfe56295fd0154c8763f4; doc-sha256: e92c8093b61905165a54b6a47b3bf286bb1a82c50fb6a940edea8e01d7cb44ef -->
+<!-- source-sha256: 73f2f2bb29fe72154f67880c8cd8dba088fe97abdef26cfb31901c8e494711c9; doc-sha256: afdca98306b334eb8265e119addbb960c2c19e37d9d83a76c853a64ed4b14123 -->
 
 ## DesktopAside
 
@@ -641,7 +681,7 @@ export function DesktopAside({ open, children }: { open: boolean; children: Reac
 | `open` | 是 | `boolean` |
 | `children` | 是 | `ReactNode` |
 
-<!-- source-sha256: b5f38bed9aa124eb28c3f4e84b5dfda06ff0bcf983706d8b28a9f285138723db; doc-sha256: dc09b5055abff5b5735403278c167f9e8408443c8f9b31b15f30b966ac6d5c74 -->
+<!-- source-sha256: 47a5cdadc68f8affe99c23c93fa9ec3c99f0d4f4199147bc9e269ca7c3f969d9; doc-sha256: 1816d8f944b8271debb8f5ea90a40a68d3fbf5b6cb3431035fdea86c658ace9d -->
 
 ## AsideToggle
 
@@ -666,7 +706,7 @@ export function AsideToggle({ open, onToggle, openLabel, closeLabel, className }
 | `closeLabel` | 是 | `string` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: b5f38bed9aa124eb28c3f4e84b5dfda06ff0bcf983706d8b28a9f285138723db; doc-sha256: dc09b5055abff5b5735403278c167f9e8408443c8f9b31b15f30b966ac6d5c74 -->
+<!-- source-sha256: 47a5cdadc68f8affe99c23c93fa9ec3c99f0d4f4199147bc9e269ca7c3f969d9; doc-sha256: 1816d8f944b8271debb8f5ea90a40a68d3fbf5b6cb3431035fdea86c658ace9d -->
 
 ## SidebarCollapseHandle
 
@@ -747,7 +787,7 @@ export function Chat({ messages, variant, turnRunning, sending, canSend, compose
 | `anchorRail` | 否 | `boolean \| undefined` |
 | `virtualize` | 否 | `boolean \| undefined` |
 
-<!-- source-sha256: f2fb6b3b910e9d2e30d5236c3d0f44fe7a1321e285d35cd2e5cb4ea2138a750f; doc-sha256: 49b64c0bb2f5e0c421dacc2186c93090fd8ee13766e0ae818f7731e2094e7260 -->
+<!-- source-sha256: 3ba5b17bc5e8eb01bbde023b7386de329dfe4dcd0be2f24e9f0f33a81dd2f1c1; doc-sha256: 749adf483cf79702ff73b6d03192dda17eef2b77ecb328d470d6b4b62fa3c3bd -->
 
 ## AgentHeader
 
@@ -821,7 +861,7 @@ export function KitLocaleProvider({ locale, children }: { locale: KitLocale; chi
 | `locale` | 是 | `KitLocale` |
 | `children` | 是 | `ReactNode` |
 
-<!-- source-sha256: b84369dd979aed302b24d42e530276c21b8832bfd3e7a98f66cf73f8298f68e5; doc-sha256: 2f9259f59a7faca169f5b8dc7f6cc7d0a609dc802a7d0a8778b1df8de4004c60 -->
+<!-- source-sha256: 393bf2f5472e3109364ad9c9b117b7a48fc355878e68924cbc5936fd764abf41; doc-sha256: 709ef9f4fae7b56c7a94cf4d75c9c71a1f6c3f4c7839e1dd75d73ceea5783189 -->
 
 ## useKitLocale
 
@@ -839,7 +879,7 @@ export function useKitLocale(): KitLocale;
 ```
 
 
-<!-- source-sha256: b84369dd979aed302b24d42e530276c21b8832bfd3e7a98f66cf73f8298f68e5; doc-sha256: 2f9259f59a7faca169f5b8dc7f6cc7d0a609dc802a7d0a8778b1df8de4004c60 -->
+<!-- source-sha256: 393bf2f5472e3109364ad9c9b117b7a48fc355878e68924cbc5936fd764abf41; doc-sha256: 709ef9f4fae7b56c7a94cf4d75c9c71a1f6c3f4c7839e1dd75d73ceea5783189 -->
 
 ## resolveStrings
 
@@ -861,7 +901,7 @@ export function resolveStrings<T extends object>(table: KitStringTable<T>, local
 | `zh-CN` | 是 | `T` |
 | `en` | 是 | `T` |
 
-<!-- source-sha256: b84369dd979aed302b24d42e530276c21b8832bfd3e7a98f66cf73f8298f68e5; doc-sha256: 2f9259f59a7faca169f5b8dc7f6cc7d0a609dc802a7d0a8778b1df8de4004c60 -->
+<!-- source-sha256: 393bf2f5472e3109364ad9c9b117b7a48fc355878e68924cbc5936fd764abf41; doc-sha256: 709ef9f4fae7b56c7a94cf4d75c9c71a1f6c3f4c7839e1dd75d73ceea5783189 -->
 
 ## useKitStrings
 
@@ -883,7 +923,7 @@ export function useKitStrings<T extends object>(table: KitStringTable<T>): T;
 | `zh-CN` | 是 | `T` |
 | `en` | 是 | `T` |
 
-<!-- source-sha256: b84369dd979aed302b24d42e530276c21b8832bfd3e7a98f66cf73f8298f68e5; doc-sha256: 2f9259f59a7faca169f5b8dc7f6cc7d0a609dc802a7d0a8778b1df8de4004c60 -->
+<!-- source-sha256: 393bf2f5472e3109364ad9c9b117b7a48fc355878e68924cbc5936fd764abf41; doc-sha256: 709ef9f4fae7b56c7a94cf4d75c9c71a1f6c3f4c7839e1dd75d73ceea5783189 -->
 
 ## formatKitStrings
 
@@ -901,7 +941,26 @@ export function formatKitStrings(template: string, values: Record<string, string
 ```
 
 
-<!-- source-sha256: b84369dd979aed302b24d42e530276c21b8832bfd3e7a98f66cf73f8298f68e5; doc-sha256: 2f9259f59a7faca169f5b8dc7f6cc7d0a609dc802a7d0a8778b1df8de4004c60 -->
+<!-- source-sha256: 393bf2f5472e3109364ad9c9b117b7a48fc355878e68924cbc5936fd764abf41; doc-sha256: 709ef9f4fae7b56c7a94cf4d75c9c71a1f6c3f4c7839e1dd75d73ceea5783189 -->
+
+## withIdentifierBreaks
+
+为长标识符和路径添加可选换行点，保留可复制和检索的原文。
+
+从 `@openagentpack/kit-chat-ui` 导入 `withIdentifierBreaks`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/kit-i18n/index.ts`。
+说明来自 `apps/storybook/content/docs/components/general/i18n.mdx`。
+[可编译示例](../examples/custom-strings.tsx)
+
+- 将返回值作为子节点渲染，浏览器可在分隔符后的 wbr 处换行。传给接口和无障碍标签的值仍使用原字符串。
+- 外层配合 overflow-wrap: anywhere，单段过长时也能在窄屏内换行。
+
+```ts
+export function withIdentifierBreaks(text: string): string | ReactNode[];
+```
+
+
+<!-- source-sha256: 393bf2f5472e3109364ad9c9b117b7a48fc355878e68924cbc5936fd764abf41; doc-sha256: 709ef9f4fae7b56c7a94cf4d75c9c71a1f6c3f4c7839e1dd75d73ceea5783189 -->
 
 ## KitPortalProvider
 
@@ -974,7 +1033,7 @@ export function ConfirmDialog({ title, body, confirmLabel, cancelLabel, danger, 
 | `onCancel` | 是 | `() => void` |
 | `strings` | 否 | `Partial<ConfirmDialogStrings> \| undefined` |
 
-<!-- source-sha256: 46d800665bd33ea91d015623492d815a6a9b075e809f3efda8796090c89cdee9; doc-sha256: 6ffeceeff3e5fe1159ba5bad8261c2ee7530183ee5eb57c69ba1bcc699ecb8c6 -->
+<!-- source-sha256: 81418139800d48ee01b1b3bfa694f411c7f459c9a1102d3c60edb74e46f5e2ec; doc-sha256: 6ffeceeff3e5fe1159ba5bad8261c2ee7530183ee5eb57c69ba1bcc699ecb8c6 -->
 
 ## PromptDialog
 
@@ -1003,7 +1062,7 @@ export function PromptDialog({ title, initialValue, placeholder, busy, onConfirm
 | `onCancel` | 是 | `() => void` |
 | `strings` | 否 | `Partial<PromptDialogStrings> \| undefined` |
 
-<!-- source-sha256: 4e23549a3f0ca56dd4360006d2b2c166bd9f83b469292a0197538c11d8765a60; doc-sha256: 7fb190403c6bc25432cd483f97a3a96e947e477d9798f3f83a66bcb48f4582c7 -->
+<!-- source-sha256: fbc4f8f29fa922e971800e864aa1e8cde72efeaec6404af9f421f778ebaac998; doc-sha256: 7fb190403c6bc25432cd483f97a3a96e947e477d9798f3f83a66bcb48f4582c7 -->
 
 ## MessageViewport
 
@@ -1101,20 +1160,22 @@ export function EmptyState({ icon, title, hint, loading, classNames, }: { icon?:
 [可编译示例](../examples/general.tsx)
 
 - hideHeading 可隐藏默认标题，保留图标和正文。
+- 空间有限的列表可传入 summary，用一行提示和独立重试入口代替错误卡片，点击摘要可查看完整原因。
 - 提供 onRetry 时才显示重试按钮，由调用方定义重试行为。
 
 ```ts
-export function ErrorState({ message, hideHeading, onRetry, strings: stringsOverride, }: { message: string; hideHeading?: boolean; onRetry?: () => void; strings?: Partial<ErrorStateStrings>; }): JSX.Element;
+export function ErrorState({ message, summary, hideHeading, onRetry, strings: stringsOverride, }: { message: string; summary?: string; hideHeading?: boolean; onRetry?: () => void; strings?: Partial<ErrorStateStrings>; }): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `message` | 是 | `string` |
+| `summary` | 否 | `string \| undefined` |
 | `hideHeading` | 否 | `boolean \| undefined` |
 | `onRetry` | 否 | `(() => void) \| undefined` |
 | `strings` | 否 | `Partial<ErrorStateStrings> \| undefined` |
 
-<!-- source-sha256: 0f651a88c07ab0561784b07760180900f1aa16f030249e288610b77467f22386; doc-sha256: 71888c4e1ad8cee7a59e1fce5a470c451a535478943cd1e505b75b09eb1738b4 -->
+<!-- source-sha256: fe3fd0849d089c25aa0fea4a7aa861295a60dadc0c0467bb147e8664a3bb2230; doc-sha256: 319a9b3237c4a8d06e8fe1c3ababdb96d1f1622a0c4d1dc88fc1d453d29f3710 -->
 
 ## SessionSidebar
 
@@ -1129,7 +1190,7 @@ export function ErrorState({ message, hideHeading, onRetry, strings: stringsOver
 - 分组与最近会话各有分页状态。展开分组触发 onLoad，onRetry 和 onLoadMore 分别处理重试与加载更多。
 - onSelect 返回被点击的会话摘要及区域，导航可直接读取 agent_slug。activeSection 指定高亮区域，activeGroupId 自动展开当前会话分组，其他分组保留原状。
 - 行内重命名通过 editing {id, section} 按区域控制。menu 渲染回调接收 (session, section)，编辑只作用于对应区域。
-- 传入 sessions 前清理过期索引状态，组件按收到的数据渲染。
+- 折叠后卸载列表，调用方保留分页缓存。最近会话隐藏已在展开分组中显示的重复项，保留本区选中或编辑的行。
 - 归档和删除回调须经过应用确认。
 
 ```ts
@@ -1163,7 +1224,7 @@ export function SessionSidebar({ groups, recent, loading, error, onReload, activ
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<SessionSidebarStrings> \| undefined` |
 
-<!-- source-sha256: 24ebc70c69a904cacb5a23a78641d75cf03addcece2a697868a68406033defc6; doc-sha256: afb6fc27898dc12179af6a905e02032c4282f884fccab0bb4b77957547d1c6d2 -->
+<!-- source-sha256: d828d912194c67e6ae3ba5408c600d18ce8cf3cf2336f0190c2fca968d510327; doc-sha256: afb6fc27898dc12179af6a905e02032c4282f884fccab0bb4b77957547d1c6d2 -->
 
 ## SessionSearchDialog
 
@@ -1175,12 +1236,12 @@ export function SessionSidebar({ groups, recent, loading, error, onReload, activ
 [可编译示例](../examples/general.tsx)
 
 - 侧栏搜索框传 onOpenSearch 后变触发按钮，点击打开本弹窗；行内检索视图仍保留。
-- query 与 items 由调用方接防抖后的后端检索，组件不 fetch；确认选择后组件自行请求关闭，再回传选中项。
+- query 与 items 由调用方接防抖后的后端检索。确认选择时回传选中项并请求关闭弹窗。
 - 键盘走 combobox/listbox 约定：↑↓ 移动、Enter 打开，焦点常驻输入框经 aria-activedescendant 标注，悬停即选中。
-- 关闭后由调用方清空查询词，下次打开回到初始状态。
+- 关闭后由调用方清空查询词，下次打开回到初始状态。无结果可传 emptyContent，Vue 对应 empty 插槽。
 
 ```ts
-export function SessionSearchDialog({ open, onOpenChange, query, onQueryChange, items, loading, loadingMore, hasMore, error, onRetry, onLoadMore, onSelect, strings: stringsOverride, }: SessionSearchDialogProps): JSX.Element;
+export function SessionSearchDialog({ open, onOpenChange, query, onQueryChange, items, loading, loadingMore, hasMore, error, onRetry, onLoadMore, onSelect, emptyContent, strings: stringsOverride, }: SessionSearchDialogProps): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
@@ -1197,9 +1258,10 @@ export function SessionSearchDialog({ open, onOpenChange, query, onQueryChange, 
 | `onRetry` | 否 | `(() => void) \| undefined` |
 | `onLoadMore` | 否 | `(() => void) \| undefined` |
 | `onSelect` | 是 | `(item: SessionSearchItem) => void` |
+| `emptyContent` | 否 | `ReactNode` |
 | `strings` | 否 | `Partial<SessionSearchStrings> \| undefined` |
 
-<!-- source-sha256: 5f82aae874919a8924be7d73ad615d1f64360c15d1f92b5bdb6bec0e01839161; doc-sha256: 3a034a019c1c66222a63cbea73da12293f4858d2fc8b24ebde1a34e799aa58ca -->
+<!-- source-sha256: cd9420e1a62adda24ed1a9235bd837a2de4a257590a41cbfe8ce68fc6ef67411; doc-sha256: afaf8b991bfed484950927e8128b12c854ccd9a1df0883978fd5a7d7e77f140a -->
 
 ## StatusIndicator
 
@@ -1251,7 +1313,7 @@ export function SubAgentPanel({ multiAgent, className, strings: stringsOverride,
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<SubAgentPanelStrings> \| undefined` |
 
-<!-- source-sha256: 22779447f2811f34e96faaaafc1cd18ce881e848edbe31d4aab9e58b76c4a57a; doc-sha256: 1ee2c85f106f79e267a52deb4dc23487216894d08e0c99ae63132dbf6762ae1c -->
+<!-- source-sha256: a2274df7fa53cf8e640002109f95474d8f8e11e78f957affd85463ce61a4afa6; doc-sha256: 1ee2c85f106f79e267a52deb4dc23487216894d08e0c99ae63132dbf6762ae1c -->
 
 ## ThreadPanel
 
@@ -1306,7 +1368,7 @@ export function CodeHighlighter({ children, lang, header, copyable, showLineNumb
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<CodeHighlighterStrings> \| undefined` |
 
-<!-- source-sha256: d21b56ddc70b810c581f70ea7bc6c54e37399d2948713fca183e6d36775ea36c; doc-sha256: 5e893c1449ab5b8639063e05c653b1d764952c40713b6214e59972fdcc20c47a -->
+<!-- source-sha256: c72f5f9d669e1f0c45a9c62ed36f4c1ff2731f4aae66718495da3a9949f6a6d6; doc-sha256: 5e893c1449ab5b8639063e05c653b1d764952c40713b6214e59972fdcc20c47a -->
 
 ## FileCard
 
@@ -1338,7 +1400,7 @@ export function FileCard({ name, type, src, description, loading, disabled, onCl
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<FileCardStrings> \| undefined` |
 
-<!-- source-sha256: 9557886861a2eb7157d3d948bd72b51f1f45f9fc187c8d50995e4e132ddb72d2; doc-sha256: 57e042b47663a0d1bb06eaaa2d71ef2555ae9655628992670d66fefaeca81144 -->
+<!-- source-sha256: 2a9de5ad9ba1fbabf40641bdb59159714379a7ddb5f6813d79364b85f8a44fea; doc-sha256: 57e042b47663a0d1bb06eaaa2d71ef2555ae9655628992670d66fefaeca81144 -->
 
 ## Markdown
 
@@ -1362,7 +1424,7 @@ export function Markdown({ children, variant }: { children: string; variant?: Ma
 | `children` | 是 | `string` |
 | `variant` | 否 | `MarkdownVariant \| undefined` |
 
-<!-- source-sha256: 2cb07967733be67a4b3142635b7a539ffaafbee6937cac346e9203e8a02ec703; doc-sha256: db01a0f9e4d10ea6df8197e3f3599d838893a3950e3304d2c89086530776673b -->
+<!-- source-sha256: 179ece04fa08adf1249e566e5a7048a2d944221addaf134b57507b9b3bb0c868; doc-sha256: db01a0f9e4d10ea6df8197e3f3599d838893a3950e3304d2c89086530776673b -->
 
 ## Mermaid
 
@@ -1392,7 +1454,30 @@ export function Mermaid({ children, header, className, defaultRenderType, copyab
 | `onRenderTypeChange` | 否 | `((value: "image" \| "code") => void) \| undefined` |
 | `strings` | 否 | `Partial<MermaidStrings> \| undefined` |
 
-<!-- source-sha256: 59b154ef6f0910a312bf0fbda14309996079abd1f82e9f2b5a15f74c028e19aa; doc-sha256: 8afd210d59db931e0e97d9f5cca6a4df1bdce57851c63bc9b99e4471be22bde3 -->
+<!-- source-sha256: 0e12a2d915ba071037c388c5de1ef994a26afb146db48e1e848b2b551e72db7e; doc-sha256: 8afd210d59db931e0e97d9f5cca6a4df1bdce57851c63bc9b99e4471be22bde3 -->
+
+## ArtifactPreviewProvider
+
+由宿主决定哪些输出产物可预览，保留独立的下载入口。
+
+从 `@openagentpack/kit-chat-ui` 导入 `ArtifactPreviewProvider`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/artifact-card/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/feedback/artifact-card.mdx`。
+[可编译示例](../examples/content.tsx)
+
+- 在会话界面外提供 canPreview(filename, contentType)，正文和子任务产物复用该判断。
+- HTML 仅在宿主有沙箱预览通道时开放。缺省按调用方是否提供 onOpen 显示预览入口。
+
+```ts
+export function ArtifactPreviewProvider({ canPreview, children, }: { canPreview: (filename: string, contentType?: string) => boolean; children: ReactNode; }): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `canPreview` | 是 | `(filename: string, contentType?: string) => boolean` |
+| `children` | 是 | `ReactNode` |
+
+<!-- source-sha256: 59304599cd1d6429053dbc75ccbc39015888ec12ee054c7e2e025ced0f22f8ce; doc-sha256: b5afe79ebd66589a391c190535dbb9828f3702b07bef0418f85cc4bcf97c2a6a -->
 
 ## ArtifactCard
 
@@ -1404,7 +1489,7 @@ export function Mermaid({ children, header, className, defaultRenderType, copyab
 [可编译示例](../examples/content.tsx)
 
 - 用于输出产物，输入文件使用附件组件。
-- 调用方提供 filename，以及可选的 contentType、onOpen 和 onDownload。
+- 调用方提供 filename，以及可选的 contentType、onOpen 和 onDownload。ArtifactPreviewProvider 接收 canPreview，供同一宿主统一限制产物预览。
 
 ```ts
 export function ArtifactCard({ filename, contentType, onOpen, onDownload, className, strings: stringsOverride, }: { filename: string; contentType?: string; onOpen?: () => void; onDownload?: () => void; className?: string; strings?: Partial<ArtifactCardStrings>; }): JSX.Element;
@@ -1419,7 +1504,7 @@ export function ArtifactCard({ filename, contentType, onOpen, onDownload, classN
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ArtifactCardStrings> \| undefined` |
 
-<!-- source-sha256: 9652d8277629289569d51a1ec0ebcf62dc4d0e26bc61aa4276c4147e6cecdf20; doc-sha256: 61b0db374d8e5680f9270a1ef2776b2787351db904429d5b933fc737c607670b -->
+<!-- source-sha256: 59304599cd1d6429053dbc75ccbc39015888ec12ee054c7e2e025ced0f22f8ce; doc-sha256: b5afe79ebd66589a391c190535dbb9828f3702b07bef0418f85cc4bcf97c2a6a -->
 
 ## Message
 
@@ -1435,7 +1520,7 @@ export function ArtifactCard({ filename, contentType, onOpen, onDownload, classN
 - 包含文本的已完成助手消息支持复制。
 
 ```ts
-export function Message({ message, variant, onArtifactDownload, onArtifactOpen, onCopy, multiAgent, skills, mcpServers, header, onRegenerate, feedback, onFeedbackChange, strings: stringsOverride, }: MessageProps): JSX.Element;
+export function Message(props: MessageProps): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
@@ -1454,7 +1539,7 @@ export function Message({ message, variant, onArtifactDownload, onArtifactOpen, 
 | `onFeedbackChange` | 否 | `((value: ActionsFeedbackValue) => void) \| undefined` |
 | `strings` | 否 | `Partial<MessageStrings> \| undefined` |
 
-<!-- source-sha256: 130507004cea6aa0edaa1f80ab1d0dd84d3f5245fd5b8367e40d03d5a4ecab5b; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
+<!-- source-sha256: 82bac85f7c28a2b4ea0f2558d9515a4a94fa1ab0817e1a4e1202e289f49f2879; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
 
 ## MessageList
 
@@ -1504,7 +1589,7 @@ export function MessageList(props: MessageListProps & RefAttributes<MessageListR
 | `onAtBottomChange` | 否 | `((atBottom: boolean) => void) \| undefined` |
 | `onScaleOnBlurChange` | 否 | `((scaleOnBlur: boolean) => void) \| undefined` |
 
-<!-- source-sha256: d572cea1b88d27d306e1bbf5acd471add6d5d024cb283160cd68cc26d873e20c; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
+<!-- source-sha256: c3dd4dbc35310ab2b1e2918f31ca1f312751b3e59272a3df5af7f72767f4d51a; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
 
 ## MessageHeader
 
@@ -1530,7 +1615,7 @@ export function MessageHeader({ avatar, avatarUrl, name, time, className }: Mess
 | `time` | 否 | `ReactNode` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: ddfc64f1db521e95974feb0a3cf0b7d618313ae6f1dbf4fb951356e7383684f3; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
+<!-- source-sha256: 44d32cc94038e177aaafb00f10b5bb6e3af5d1ab4e198cfb2872e8e5bf7b5a50; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
 
 ## MessageAnchorRail
 
@@ -1545,18 +1630,19 @@ export function MessageHeader({ avatar, avatarUrl, name, time, className }: Mess
 - MessageList.anchorRail 派生回合，随滚动更新当前锚点。跳转只滚动自身容器。
 
 ```ts
-export function MessageAnchorRail({ items, activeIndex, onSelect, className, strings: stringsOverride, }: { items: readonly MessageAnchorItem[]; activeIndex: number; onSelect?: (index: number) => void; className?: string; strings?: Partial<MessageAnchorRailStrings>; }): JSX.Element | null;
+export function MessageAnchorRail({ items, activeIndex, activeIndexes, onSelect, className, strings: stringsOverride, }: { items: readonly MessageAnchorItem[]; activeIndex?: number; activeIndexes?: readonly number[]; onSelect?: (index: number) => void; className?: string; strings?: Partial<MessageAnchorRailStrings>; }): JSX.Element | null;
 ```
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `items` | 是 | `readonly MessageAnchorItem[]` |
-| `activeIndex` | 是 | `number` |
+| `activeIndex` | 否 | `number \| undefined` |
+| `activeIndexes` | 否 | `readonly number[] \| undefined` |
 | `onSelect` | 否 | `((index: number) => void) \| undefined` |
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<MessageAnchorRailStrings> \| undefined` |
 
-<!-- source-sha256: f615deca6cb47b94bedbb3c7179c0428ccc878d4b8a417916f0088252caf9a48; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
+<!-- source-sha256: 17f6c575f7cf8c70f792481a0a51e665b5d0b90d5c76252fd7b95c4f60f82e53; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
 
 ## MessageListSkeleton
 
@@ -1590,7 +1676,7 @@ export function MessageListSkeleton({ className, strings: stringsOverride, }: { 
 说明来自 `apps/storybook/content/docs/components/feedback/reasoning-block.mdx`。
 [可编译示例](../examples/reasoning.tsx)
 
-- 初始折叠，流式期间也如此。内容或状态更新时保留用户的手动展开选择。
+- 流式思考或已有正文时默认展开，所属执行组可以独立收起。默认开合条件相同时保留用户的手动选择。
 - 使用推理分片自己的状态。缺少状态时无法判定完成。
 - contentMaxHeight 可覆盖展开内容区默认的 max-h-80。
 
@@ -1606,7 +1692,7 @@ export function ReasoningBlock({ text, status, className, contentMaxHeight, stri
 | `contentMaxHeight` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ReasoningBlockStrings> \| undefined` |
 
-<!-- source-sha256: a972ab3f361cce1c4d220ffccc27c2584484d63cf7a54efe97252b18a45b7dba; doc-sha256: a714309f1cecee87a5df402f8880edd0100d4b6add06d8fd44f3b615f362915c -->
+<!-- source-sha256: 84f4b6b79024afea0e76f406e7002f1e0a361fab0286f697266620b6106c6508; doc-sha256: bb2d6d3186f1f97d859ec1cdb6c0cd1013eb73348a8447e6d3d12e510ec1528d -->
 
 ## ToolCallCard
 
@@ -1631,7 +1717,7 @@ export function ToolCallCard({ part, className, contentMaxHeight, strings: strin
 | `contentMaxHeight` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ToolCallCardStrings> \| undefined` |
 
-<!-- source-sha256: 36dc3f1d9362be52eb1ee0961122d1b91b2f4bca2ec167e92665ecfd704d3c75; doc-sha256: f32b30a2cf0add6cd26f3ea0ad125937beac9126063c0991b1cd89404a3b06fa -->
+<!-- source-sha256: 4ddf6c2d04efb5da34968fac663471d55371ea6ec8093627681acaa299c3a99a; doc-sha256: f32b30a2cf0add6cd26f3ea0ad125937beac9126063c0991b1cd89404a3b06fa -->
 
 ## Prompts
 
@@ -1715,7 +1801,7 @@ export function Sender(props: SenderProps & RefAttributes<SenderRef>): ReactNode
 | `className` | 否 | `string \| undefined` |
 | `classNames` | 否 | `Partial<Record<SenderSemantic, string>> \| undefined` |
 
-<!-- source-sha256: 49f7d34ac5cd76351ccae72c1c00808bb99cb5bc2470971098942b8e2a09c040; doc-sha256: 8cac5d4d3dbe61e1d0e8ba51d1f9606c22060ec5b92631cf346555bc616b1684 -->
+<!-- source-sha256: 007b39fecac09d93121e4cabffc5501ff9de74bf31a5895df3209e0b6bf0da5e; doc-sha256: 8cac5d4d3dbe61e1d0e8ba51d1f9606c22060ec5b92631cf346555bc616b1684 -->
 
 ## SenderHeader
 
@@ -1741,7 +1827,7 @@ export function SenderHeader({ title, open, onOpenChange, closable, children, cl
 | `children` | 否 | `ReactNode` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: 49f7d34ac5cd76351ccae72c1c00808bb99cb5bc2470971098942b8e2a09c040; doc-sha256: 8cac5d4d3dbe61e1d0e8ba51d1f9606c22060ec5b92631cf346555bc616b1684 -->
+<!-- source-sha256: 007b39fecac09d93121e4cabffc5501ff9de74bf31a5895df3209e0b6bf0da5e; doc-sha256: 8cac5d4d3dbe61e1d0e8ba51d1f9606c22060ec5b92631cf346555bc616b1684 -->
 
 ## Sender.Header
 
@@ -1769,7 +1855,7 @@ export function SenderHeader({ title, open, onOpenChange, closable, children, cl
 | `children` | 否 | `ReactNode` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: 49f7d34ac5cd76351ccae72c1c00808bb99cb5bc2470971098942b8e2a09c040; doc-sha256: 8cac5d4d3dbe61e1d0e8ba51d1f9606c22060ec5b92631cf346555bc616b1684 -->
+<!-- source-sha256: 007b39fecac09d93121e4cabffc5501ff9de74bf31a5895df3209e0b6bf0da5e; doc-sha256: 8cac5d4d3dbe61e1d0e8ba51d1f9606c22060ec5b92631cf346555bc616b1684 -->
 
 ## SenderScaleContext
 
@@ -1788,7 +1874,7 @@ export function SenderScaleContext(props: ProviderProps<boolean>): ReactNode;
 ```
 
 
-<!-- source-sha256: 49f7d34ac5cd76351ccae72c1c00808bb99cb5bc2470971098942b8e2a09c040; doc-sha256: 8cac5d4d3dbe61e1d0e8ba51d1f9606c22060ec5b92631cf346555bc616b1684 -->
+<!-- source-sha256: 007b39fecac09d93121e4cabffc5501ff9de74bf31a5895df3209e0b6bf0da5e; doc-sha256: 8cac5d4d3dbe61e1d0e8ba51d1f9606c22060ec5b92631cf346555bc616b1684 -->
 
 ## SenderScaledChangeContext
 
@@ -1807,7 +1893,7 @@ export function SenderScaledChangeContext(props: ProviderProps<(scaled: boolean)
 ```
 
 
-<!-- source-sha256: 49f7d34ac5cd76351ccae72c1c00808bb99cb5bc2470971098942b8e2a09c040; doc-sha256: 8cac5d4d3dbe61e1d0e8ba51d1f9606c22060ec5b92631cf346555bc616b1684 -->
+<!-- source-sha256: 007b39fecac09d93121e4cabffc5501ff9de74bf31a5895df3209e0b6bf0da5e; doc-sha256: 8cac5d4d3dbe61e1d0e8ba51d1f9606c22060ec5b92631cf346555bc616b1684 -->
 
 ## useSenderScaleRequest
 
@@ -1825,7 +1911,7 @@ export function useSenderScaleRequest(): boolean;
 ```
 
 
-<!-- source-sha256: 49f7d34ac5cd76351ccae72c1c00808bb99cb5bc2470971098942b8e2a09c040; doc-sha256: 8cac5d4d3dbe61e1d0e8ba51d1f9606c22060ec5b92631cf346555bc616b1684 -->
+<!-- source-sha256: 007b39fecac09d93121e4cabffc5501ff9de74bf31a5895df3209e0b6bf0da5e; doc-sha256: 8cac5d4d3dbe61e1d0e8ba51d1f9606c22060ec5b92631cf346555bc616b1684 -->
 
 ## SenderScaleContext.Provider
 
@@ -1912,7 +1998,7 @@ ExoticComponent<ConsumerProps<(scaled: boolean) => void>>
 说明来自 `apps/storybook/content/docs/components/general/session-list.mdx`。
 [可编译示例](../examples/general.tsx)
 
-- sessions、activeId、onSelect 为必填。
+- sessions、activeId、onSelect 为必填。工作区列表超过 40 条时按可视范围渲染，保留选中、编辑与最近交互的行。
 - menu 是逐行调用的渲染参数 menu(session)。返回的元素绑定对应会话，由调用方渲染触发器、菜单和选项，onClick 直接读取该会话。
 - 行内重命名受控。设置 editingId 进入编辑，onEdited 返回去首尾空格并截断为 120 字符的标题，空值或未变更时跳过。提交或 Escape 触发 onEditEnd，由调用方清理 editingId。
 - 组件控制操作槽何时出现，悬停时显示、编辑时隐藏。容器、破坏性操作确认和请求由调用方负责。
@@ -1936,7 +2022,7 @@ export function SessionList({ sessions, activeId, activeStatus, onSelect, menu, 
 | `strings` | 否 | `Partial<SessionListStrings> \| undefined` |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: 642ca4809dfb9aa71d57c3074b466148f3866f31a10680aaeffd2d5c84a70712; doc-sha256: 7e98a42f3fe62a96e0086427acbec0a8aedf44cbd53b5b86a98eecb383965f64 -->
+<!-- source-sha256: 4052bd9887a58c099430d03b5edfa314161fe5bf65292c886c58663f57030b0a; doc-sha256: 7e98a42f3fe62a96e0086427acbec0a8aedf44cbd53b5b86a98eecb383965f64 -->
 
 ## Tooltip
 
@@ -1965,7 +2051,7 @@ export function Tooltip({ content, side, tone, overflowOnly, className, anchorRe
 | `anchorRef` | 否 | `RefObject<HTMLElement \| null> \| undefined` |
 | `children` | 是 | `ReactNode` |
 
-<!-- source-sha256: b45fb2521f8299eac7524fa3373d75f49b67c0b6238ac46c935af1974e09f3e0; doc-sha256: 0af05d15a3076ffd6565ecb8948971112ae71eb59490bc085b82b55248fb6be1 -->
+<!-- source-sha256: f79cfe4a7045c07436fa21de5aa0ee37273191f222e486895fc8bca14429b987; doc-sha256: e18a6d432bcd23717dad206fb503418b48bd27fbf8429e3f37cae83734d51966 -->
 
 ## Menu
 
@@ -2158,7 +2244,7 @@ export function fileIconType(name: string, type?: string): FileTypeIconName | un
 ```
 
 
-<!-- source-sha256: 9557886861a2eb7157d3d948bd72b51f1f45f9fc187c8d50995e4e132ddb72d2; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: 2a9de5ad9ba1fbabf40641bdb59159714379a7ddb5f6813d79364b85f8a44fea; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## PillButton
 
@@ -2285,7 +2371,7 @@ export function ModelSelector({ value, onChange, modes, models, strings: strings
 | `strings` | 否 | `Partial<ModelSelectorStrings> \| undefined` |
 | `open` | 否 | `boolean \| undefined` |
 
-<!-- source-sha256: 8391eb5f6531cb2df993f63c7c7da109111f3766c426b32715d18e66c74caac3; doc-sha256: 6e5118a3ad3cb69f1fbdbb1454265159b07af5739ae90e7e95ff860bd926c798 -->
+<!-- source-sha256: f763c64fb07f43355f1520da112a569147d0c0986b2355e31e408884856a4d5a; doc-sha256: 6e5118a3ad3cb69f1fbdbb1454265159b07af5739ae90e7e95ff860bd926c798 -->
 
 ## CascadeMenu
 
@@ -2489,11 +2575,11 @@ export function Suggestion<T = unknown>({ items, value, caret, trigger, filter, 
 
 - 只有可操作的待审批请求允许做决定。
 - 允许和拒绝直接提交，服务端按 Provider 状态再次校验。
-- 结果不确定时须刷新。submitted 只表示审批决定已提交。
+- 提交失败或结果不确定时须刷新。submitted 只表示审批决定已提交。
 - 调用方提供 submitApproval、refreshApprovals，以及可选的 stop。
 
 ```ts
-export function ToolApprovalCard({ approval, onDecision, onRefresh, onStop, strings: stringsOverride, }: ToolApprovalCardProps): JSX.Element;
+export function ToolApprovalCard(props: ToolApprovalCardProps): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
@@ -2504,7 +2590,32 @@ export function ToolApprovalCard({ approval, onDecision, onRefresh, onStop, stri
 | `onStop` | 否 | `(() => void) \| undefined` |
 | `strings` | 否 | `Partial<ToolApprovalCardStrings> \| undefined` |
 
-<!-- source-sha256: 0937c22f467bbbf66ad2c9763790b7eaf391ba484d6001fbd18123cf853ebcdc; doc-sha256: 12a12808afa40adb18b50a49ebc352d51a9c057d3091221f55b4ac8096386d79 -->
+<!-- source-sha256: ab7c16e3e2dc220350c630594f262dfdc7bef5aa7b3666f84324dca1d304b3aa; doc-sha256: 0ed0ea8507c3b049c5558fe45100f43d538921f59b59003e61972c174ca78237 -->
+
+## ClarificationCard
+
+在聊天输入区上方回答智能体提出的问答、单选或多选问题。
+
+从 `@openagentpack/kit-chat-ui` 导入 `ClarificationCard`。
+公开入口为 `packages/chat-ui/src/index.ts`，声明位于 `packages/chat-ui/src/components/clarification-card/index.tsx`。
+说明来自 `apps/storybook/content/docs/components/feedback/tool-approval.mdx`。
+[可编译示例](../examples/clarification-card.tsx)
+
+- 调用方传入已经核对的待答请求，按 request_event_id 保持组件身份。
+- 可部分提交并确认未答题数，或跳过整组。
+- 提交由 onResponse 回调执行，调用方法以 SDK 会话待办与回填接口为准。
+
+```ts
+export function ClarificationCard({ call, onResponse, strings: override, }: { call: ClarificationCall; onResponse: (response: ClarificationResponse) => Promise<void>; strings?: Partial<ClarificationCardStrings>; }): JSX.Element;
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `call` | 是 | `{ request_event_id: string; call_id: string; questions: { id: string; prompt: string; type: "text" \| "single" \| "multiple"; options?: { id: string; label: string; }[] \| undefined; allowOther?: boolean \| undefined; }[] \| null; session_thread_id?: string \| undefined; }` |
+| `onResponse` | 是 | `(response: ClarificationResponse) => Promise<void>` |
+| `strings` | 否 | `Partial<{ title: string; single: string; multiple: string; answer: string; other: string; otherAnswer: string; clear: string; note: string; skip: string; submit: string; sending: string; partialTitle: string; partialBody: string; back: string; invalid: string; error: string; empty: string; }> \| undefined` |
+
+<!-- source-sha256: ec9a189a052d661731e110cf54c51fc963d89c7ca034c058387856a532e4a430; doc-sha256: 0ed0ea8507c3b049c5558fe45100f43d538921f59b59003e61972c174ca78237 -->
 
 ## ToolApprovalGroup
 
@@ -2516,7 +2627,7 @@ export function ToolApprovalCard({ approval, onDecision, onRefresh, onStop, stri
 [可编译示例](../examples/approvals.tsx)
 
 - 仅渲染当前项和 1/N 分页指示，决定当前项后自动前往下一个待审批项。
-- 只要所选项仍在列表中，手动分页选择就会保留。
+- 提交期间保留所选请求，提交成功后切换到剩余待审批项。
 - approvals 为空时不渲染，回调与 ToolApprovalCard 相同。
 
 ```ts
@@ -2531,7 +2642,7 @@ export function ToolApprovalGroup({ approvals, onDecision, onRefresh, onStop, st
 | `onStop` | 否 | `(() => void) \| undefined` |
 | `strings` | 否 | `Partial<ToolApprovalGroupStrings> \| undefined` |
 
-<!-- source-sha256: bae0c5e03c214df3078c3e2ea780b0dc3a8cd49dd929657468ac287b6f8dd88c; doc-sha256: 12a12808afa40adb18b50a49ebc352d51a9c057d3091221f55b4ac8096386d79 -->
+<!-- source-sha256: 5ee2695567a5d978bee5cf4bc08247499bb7b92a6293597b7e993a0409c80b19; doc-sha256: 0ed0ea8507c3b049c5558fe45100f43d538921f59b59003e61972c174ca78237 -->
 
 ## PlazaCard
 
@@ -2652,7 +2763,7 @@ export function SkillGlyph({ className }: { className?: string; }): JSX.Element;
 | --- | --- | --- |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: 49f7d34ac5cd76351ccae72c1c00808bb99cb5bc2470971098942b8e2a09c040; doc-sha256: f320870970c84a798596399d8c6fc4e526493f31c70f26c3b25195fbaa3d8201 -->
+<!-- source-sha256: 007b39fecac09d93121e4cabffc5501ff9de74bf31a5895df3209e0b6bf0da5e; doc-sha256: f320870970c84a798596399d8c6fc4e526493f31c70f26c3b25195fbaa3d8201 -->
 
 ## McpGlyph
 
@@ -2674,7 +2785,7 @@ export function McpGlyph({ className }: { className?: string; }): JSX.Element;
 | --- | --- | --- |
 | `className` | 否 | `string \| undefined` |
 
-<!-- source-sha256: 49f7d34ac5cd76351ccae72c1c00808bb99cb5bc2470971098942b8e2a09c040; doc-sha256: f320870970c84a798596399d8c6fc4e526493f31c70f26c3b25195fbaa3d8201 -->
+<!-- source-sha256: 007b39fecac09d93121e4cabffc5501ff9de74bf31a5895df3209e0b6bf0da5e; doc-sha256: f320870970c84a798596399d8c6fc4e526493f31c70f26c3b25195fbaa3d8201 -->
 
 ## ArchiveIcon
 
@@ -2695,7 +2806,7 @@ export function ArchiveIcon({ size, color, style, ...rest }: IconProps): JSX.Ele
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## ArrowsDiagonalIcon
 
@@ -2718,7 +2829,7 @@ export function ArrowsDiagonalIcon({ size, color, style, ...rest }: IconProps): 
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## ArrowsDiagonalMinimize2Icon
 
@@ -2741,7 +2852,7 @@ export function ArrowsDiagonalMinimize2Icon({ size, color, style, ...rest }: Ico
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## BookIcon
 
@@ -2764,7 +2875,7 @@ export function BookIcon({ size, color, style, ...rest }: IconProps): JSX.Elemen
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## BrainIcon
 
@@ -2787,7 +2898,7 @@ export function BrainIcon({ size, color, style, ...rest }: IconProps): JSX.Eleme
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## BrandBilibiliIcon
 
@@ -2810,7 +2921,7 @@ export function BrandBilibiliIcon({ size, color, style, ...rest }: IconProps): J
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## BrandGithubIcon
 
@@ -2833,7 +2944,7 @@ export function BrandGithubIcon({ size, color, style, ...rest }: IconProps): JSX
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## CircleCheckFilledIcon
 
@@ -2857,7 +2968,7 @@ export function CircleCheckFilledIcon({ size, color, style, ...rest }: IconProps
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## CircleCheckIcon
 
@@ -2878,7 +2989,7 @@ export function CircleCheckIcon({ size, color, style, ...rest }: IconProps): JSX
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## CircleXIcon
 
@@ -2899,7 +3010,7 @@ export function CircleXIcon({ size, color, style, ...rest }: IconProps): JSX.Ele
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## ClipboardIcon
 
@@ -2920,7 +3031,7 @@ export function ClipboardIcon({ size, color, style, ...rest }: IconProps): JSX.E
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## CodeIcon
 
@@ -2943,7 +3054,7 @@ export function CodeIcon({ size, color, style, ...rest }: IconProps): JSX.Elemen
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## CopyIcon
 
@@ -2966,7 +3077,7 @@ export function CopyIcon({ size, color, style, ...rest }: IconProps): JSX.Elemen
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## DownloadIcon
 
@@ -2989,7 +3100,7 @@ export function DownloadIcon({ size, color, style, ...rest }: IconProps): JSX.El
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## EditIcon
 
@@ -3012,7 +3123,7 @@ export function EditIcon({ size, color, style, ...rest }: IconProps): JSX.Elemen
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## ExitFullscreenIcon
 
@@ -3033,7 +3144,7 @@ export function ExitFullscreenIcon({ size, color, style, ...rest }: IconProps): 
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## FileDescriptionIcon
 
@@ -3056,7 +3167,7 @@ export function FileDescriptionIcon({ size, color, style, ...rest }: IconProps):
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## InfoIcon
 
@@ -3077,7 +3188,7 @@ export function InfoIcon({ size, color, style, ...rest }: IconProps): JSX.Elemen
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## LayoutSidebarRightCollapseIcon
 
@@ -3100,7 +3211,7 @@ export function LayoutSidebarRightCollapseIcon({ size, color, style, ...rest }: 
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## PackageIcon
 
@@ -3123,7 +3234,7 @@ export function PackageIcon({ size, color, style, ...rest }: IconProps): JSX.Ele
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## PaperclipIcon
 
@@ -3146,7 +3257,7 @@ export function PaperclipIcon({ size, color, style, ...rest }: IconProps): JSX.E
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## PinnedIcon
 
@@ -3167,7 +3278,7 @@ export function PinnedIcon({ size, color, style, ...rest }: IconProps): JSX.Elem
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## PlayerPlayIcon
 
@@ -3190,7 +3301,7 @@ export function PlayerPlayIcon({ size, color, style, ...rest }: IconProps): JSX.
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## PreviewIcon
 
@@ -3213,7 +3324,7 @@ export function PreviewIcon({ size, color, style, ...rest }: IconProps): JSX.Ele
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## RefreshIcon
 
@@ -3236,7 +3347,7 @@ export function RefreshIcon({ size, color, style, ...rest }: IconProps): JSX.Ele
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## SearchIcon
 
@@ -3259,7 +3370,7 @@ export function SearchIcon({ size, color, style, ...rest }: IconProps): JSX.Elem
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## SettingsIcon
 
@@ -3282,7 +3393,7 @@ export function SettingsIcon({ size, color, style, ...rest }: IconProps): JSX.El
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## TextRecognitionIcon
 
@@ -3305,7 +3416,7 @@ export function TextRecognitionIcon({ size, color, style, ...rest }: IconProps):
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## ToolIcon
 
@@ -3328,7 +3439,7 @@ export function ToolIcon({ size, color, style, ...rest }: IconProps): JSX.Elemen
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## TrashIcon
 
@@ -3352,7 +3463,7 @@ export function TrashIcon({ size, color, style, ...rest }: IconProps): JSX.Eleme
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## WorldIcon
 
@@ -3375,7 +3486,7 @@ export function WorldIcon({ size, color, style, ...rest }: IconProps): JSX.Eleme
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## XIcon
 
@@ -3398,7 +3509,7 @@ export function XIcon({ size, color, style, ...rest }: IconProps): JSX.Element;
 | `color` | 否 | `string \| undefined` |
 | `size` | 否 | `string \| number \| undefined` |
 
-<!-- source-sha256: fae38bc82586bf926db24cdd694ca6b28f15021e621ca5b6fe36188d33dc116f; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
+<!-- source-sha256: d3d8e0390296d3a45c09973171921966401daba2bc4af3560aa297698c6d1785; doc-sha256: 5d27c45c2dc0e5f029dfce1bdffd05295933cf8aeefb077e6dbec5d7e921be1e -->
 
 ## 相关类型
 
@@ -3634,6 +3745,8 @@ import type { AsidePanelProps } from "@openagentpack/kit-chat-ui";
 | --- | --- | --- |
 | `title` | 是 | `ReactNode` |
 | `closeButton` | 否 | `ReactNode` |
+| `collapsedSections` | 否 | `ReadonlySet<string> \| undefined` |
+| `onSectionToggle` | 否 | `((sectionId: string, open: boolean) => void) \| undefined` |
 | `children` | 是 | `ReactNode` |
 
 
@@ -3652,7 +3765,9 @@ import type { AsidePanelSectionProps } from "@openagentpack/kit-chat-ui";
 | `divider` | 否 | `boolean \| undefined` |
 | `collapsible` | 否 | `boolean \| undefined` |
 | `defaultOpen` | 否 | `boolean \| undefined` |
+| `sectionId` | 否 | `string \| undefined` |
 | `indicator` | 否 | `boolean \| undefined` |
+| `scrollable` | 否 | `boolean \| undefined` |
 | `children` | 否 | `ReactNode` |
 | `className` | 否 | `string \| undefined` |
 
@@ -3931,6 +4046,68 @@ export type ChatToolApproval = Omit<{ batch_id: string; call_id: string; request
 | `status` | 是 | `"pending" \| "submitted" \| "uncertain" \| "submitting" \| "stale"` |
 
 
+### ClarificationCall
+
+来自 `@openagentkit/sdk/protocol`。
+
+```ts
+export type ClarificationCall = { request_event_id: string; call_id: string; questions: { id: string; prompt: string; type: "text" | "single" | "multiple"; options?: { id: string; label: string; }[] | undefined; allowOther?: boolean | undefined; }[] | null; session_thread_id?: string | undefined; };
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `request_event_id` | 是 | `string` |
+| `call_id` | 是 | `string` |
+| `questions` | 是 | `{ id: string; prompt: string; type: "text" \| "single" \| "multiple"; options?: { id: string; label: string; }[] \| undefined; allowOther?: boolean \| undefined; }[] \| null` |
+| `session_thread_id` | 否 | `string \| undefined` |
+
+
+### ClarificationCardStrings
+
+来自 `@openagentpack/kit-chat-ui`。
+
+```ts
+export type ClarificationCardStrings = { title: string; single: string; multiple: string; answer: string; other: string; otherAnswer: string; clear: string; note: string; skip: string; submit: string; sending: string; partialTitle: string; partialBody: string; back: string; invalid: string; error: string; empty: string; };
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `title` | 是 | `string` |
+| `single` | 是 | `string` |
+| `multiple` | 是 | `string` |
+| `answer` | 是 | `string` |
+| `other` | 是 | `string` |
+| `otherAnswer` | 是 | `string` |
+| `clear` | 是 | `string` |
+| `note` | 是 | `string` |
+| `skip` | 是 | `string` |
+| `submit` | 是 | `string` |
+| `sending` | 是 | `string` |
+| `partialTitle` | 是 | `string` |
+| `partialBody` | 是 | `string` |
+| `back` | 是 | `string` |
+| `invalid` | 是 | `string` |
+| `error` | 是 | `string` |
+| `empty` | 是 | `string` |
+
+
+### ClarificationResponse
+
+来自 `@openagentkit/sdk/protocol`。
+
+```ts
+export type ClarificationResponse = { request_event_id: string; call_id: string; status: "submitted" | "skipped"; answers: { questionId: string; optionIds?: string[] | undefined; text?: string | undefined; other?: string | undefined; }[]; note?: string | undefined; };
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `request_event_id` | 是 | `string` |
+| `call_id` | 是 | `string` |
+| `status` | 是 | `"submitted" \| "skipped"` |
+| `answers` | 是 | `{ questionId: string; optionIds?: string[] \| undefined; text?: string \| undefined; other?: string \| undefined; }[]` |
+| `note` | 否 | `string \| undefined` |
+
+
 ### CodeHighlighterProps
 
 来自 `@openagentpack/kit-chat-ui`。
@@ -3990,6 +4167,29 @@ export type ConnectionState = "disconnected" | "connecting" | "connected" | "rec
 
 
 
+### DeployPromoCardProps
+
+来自 `@openagentpack/kit-chat-ui`。
+
+```ts
+import type { DeployPromoCardProps } from "@openagentpack/kit-chat-ui";
+```
+
+| 字段 | 必填 | 类型 |
+| --- | --- | --- |
+| `mascotSrc` | 是 | `string` |
+| `title` | 是 | `string` |
+| `description` | 是 | `string` |
+| `actionLabel` | 是 | `string` |
+| `onAction` | 是 | `() => void` |
+| `onGithub` | 否 | `(() => void) \| undefined` |
+| `dismissedKey` | 否 | `string \| undefined` |
+| `ariaLabel` | 否 | `string \| undefined` |
+| `githubAriaLabel` | 否 | `string \| undefined` |
+| `closeAriaLabel` | 否 | `string \| undefined` |
+| `className` | 否 | `string \| undefined` |
+
+
 ### ErrorStateStrings
 
 来自 `@openagentpack/kit-chat-ui`。
@@ -4016,6 +4216,7 @@ import type { ExecutionGroupStrings } from "@openagentpack/kit-chat-ui";
 | --- | --- | --- |
 | `running` | 是 | `string` |
 | `failed` | 是 | `string` |
+| `interrupted` | 是 | `string` |
 | `done` | 是 | `string` |
 | `aria` | 是 | `string` |
 
@@ -4248,6 +4449,7 @@ import type { MessageAnchorItem } from "@openagentpack/kit-chat-ui";
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
+| `id` | 否 | `string \| undefined` |
 | `label` | 是 | `string` |
 | `summary` | 否 | `string \| undefined` |
 
@@ -4419,6 +4621,10 @@ import type { MessageStrings } from "@openagentpack/kit-chat-ui";
 | `sending` | 是 | `string` |
 | `sendFailed` | 是 | `string` |
 | `generationFailed` | 是 | `string` |
+| `awaitingClarification` | 是 | `string` |
+| `clarificationAnswered` | 是 | `string` |
+| `clarificationNote` | 是 | `string` |
+| `clarificationChoiceSeparator` | 是 | `string` |
 | `interrupted` | 是 | `string` |
 | `unrecognizedPrefix` | 是 | `string` |
 | `serializeFallback` | 是 | `string` |
@@ -5032,8 +5238,10 @@ import type { SessionSearchStrings } from "@openagentpack/kit-chat-ui";
 | `count` | 是 | `string` |
 | `listAria` | 是 | `string` |
 | `empty` | 是 | `string` |
+| `emptyRecent` | 否 | `string \| undefined` |
 | `loading` | 是 | `string` |
 | `loadingMore` | 是 | `string` |
+| `loadFailed` | 否 | `string \| undefined` |
 | `loadMore` | 是 | `string` |
 
 
@@ -5167,12 +5375,14 @@ import type { SessionSidebarStrings } from "@openagentpack/kit-chat-ui";
 | `agents` | 是 | `string` |
 | `recent` | 是 | `string` |
 | `recentSessions` | 是 | `string` |
+| `alreadyShown` | 否 | `string \| undefined` |
 | `allSessions` | 是 | `string` |
 | `sessionsTitle` | 是 | `string` |
 | `listAria` | 是 | `string` |
 | `searchResultsAria` | 是 | `string` |
 | `loadMore` | 是 | `string` |
 | `loadingMore` | 是 | `string` |
+| `loadFailed` | 否 | `string \| undefined` |
 | `loadingSessions` | 是 | `string` |
 | `loadingTitle` | 是 | `string` |
 | `emptyTitle` | 是 | `string` |
@@ -5497,6 +5707,8 @@ import type { ToolCallCardStrings } from "@openagentpack/kit-chat-ui";
 | `status` | 是 | `{ running: string; done: string; error: string; }` |
 | `aria` | 是 | `string` |
 | `inputParams` | 是 | `string` |
+| `clarification` | 是 | `string` |
+| `waitingForAnswer` | 是 | `string` |
 | `result` | 是 | `string` |
 | `noDetail` | 是 | `string` |
 

@@ -76,6 +76,13 @@ export function threadIdOf(event: SessionEvent): string | undefined {
 	return typeof v === "string" && v.startsWith("sthr_") ? v : undefined;
 }
 
+/** 中断的目标与事件归属独立。旧快照只有归属时，沿用子线程归属。 */
+export function interruptThreadOf(event: SessionEvent): string | undefined {
+	if (event.type !== "interrupt") return;
+	const target = metadataOf(event).session_thread_id;
+	return typeof target === "string" && target.startsWith("sthr_") ? target : threadIdOf(event);
+}
+
 /** 事件携带的交付文件（Artifact），无则 undefined。 */
 export function artifactOf(event: SessionEvent): ArtifactDescriptor | undefined {
 	return artifactsOf(event)[0];

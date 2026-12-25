@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useState } from "react";
 import { ChevronRightIcon } from "../../icons/index.tsx";
+import { withIdentifierBreaks } from "../../kit-i18n/index.ts";
 
 /** 空闲状态点（无生命周期的静态步骤）。 */
 const DOT = "size-2 shrink-0 rounded-full";
@@ -62,10 +63,10 @@ function StepMarker({ state, className = "" }: { state: "idle" | "running" | "do
 	return <span aria-hidden="true" className={`${DOT} ${dotTone(state)} ${className}`} />;
 }
 
-/**
- * 执行过程的时间线步骤行：状态图标 + 动词 + 行内内容预览 + 状态，默认收起。
- * 图标随行内排布（缩进在时间线竖线内侧），展开详情沿子级缩进。
- */
+/** 保留可检索的原文，首次打开步骤才为结构化结果创建高亮节点。 */
+export const StepVisited = createContext(false);
+
+/** 执行过程中的状态行。有详情时默认收起，无详情时只展示状态。 */
 export function ProcessStep({
 	verb,
 	preview,
@@ -82,63 +83,76 @@ export function ProcessStep({
 	status?: string;
 	state: "idle" | "running" | "done" | "failed";
 	ariaLabel: string;
-	/** 追加到卡片根节点（details）的工具类。 */
+	/** 追加到步骤根节点的工具类。 */
 	className?: string;
-	/** 展开内容区的限高工具类（默认 max-h-80：超长内容卡片内滚动，不撑开页面）。
-	 * 传入即整体替换默认值——同类工具类叠加会由 CSS 顺序决定胜负，所以不做拼接；
-	 * 传 "max-h-none" 取消限高。 */
+	/** 展开内容区的限高工具类，默认 max-h-80；传 "max-h-none" 取消限高。 */
 	contentMaxHeight?: string;
-	children: ReactNode;
+	children?: ReactNode;
 }) {
-	const showStatus = state === "running" || state === "failed";
+	const [visited, setVisited] = useState(false);
+	const expandable = children != null;
+	const showStatus = !expandable || state === "running" || state === "failed";
+	const rootClass = `min-w-0 text-[length:var(--kit-text-label)] animate-[var(--kit-animate-in)] ${className}`;
+	// 长工具名可能换行，状态图标、状态文案与展开箭头始终以第一行的行高为准。
+	const rowClass =
+		"flex min-w-0 items-start gap-1.5 leading-[var(--kit-leading-label)] sm:gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-[var(--kit-fg-muted)]";
+	const row = (
+		<>
+			<span className="grid h-[var(--kit-leading-label)] shrink-0 place-items-center">
+				<StepMarker state={state} />
+			</span>
+			<span
+				title={typeof verb === "string" ? verb : undefined}
+				className="min-w-0 truncate text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] text-[var(--kit-fg)] [overflow-wrap:anywhere] group-open/step:whitespace-normal group-open/step:text-pretty"
+			>
+				{typeof verb === "string" ? withIdentifierBreaks(verb) : verb}
+			</span>
+			{preview ? <span className="min-w-0 flex-1 truncate text-[var(--kit-fg-muted)]">{preview}</span> : null}
+			{showStatus && status ? (
+				<span
+					className={`ml-auto inline-flex shrink-0 items-center gap-1 text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-label)] ${state === "failed" ? "text-[var(--kit-danger)]" : ""}`}
+				>
+					{status}
+					{state === "running" ? <ProcessDots /> : null}
+				</span>
+			) : null}
+		</>
+	);
+	if (!expandable) return <div className={`${rootClass} ${rowClass}`}>{row}</div>;
 	return (
 		<details
 			aria-label={ariaLabel}
-			className={`kit-collapse group/step min-w-0 text-[length:var(--kit-text-label)] animate-[var(--kit-animate-in)] ${className}`}
+			className={`kit-collapse group/step ${rootClass}`}
+			onToggle={(event) => {
+				if (event.currentTarget.open) setVisited(true);
+			}}
 		>
-			<summary className="flex min-w-0 cursor-pointer list-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1.5 text-[var(--kit-fg-muted)] transition-colors select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
-				<StepMarker state={state} />
-				<span className="min-w-0 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] text-[var(--kit-fg)] [overflow-wrap:anywhere]">
-					{verb}
-				</span>
-				{preview ? (
-					<span className="flex min-w-0 flex-1 items-baseline text-[var(--kit-fg-muted)]">
-						<span className="min-w-0 flex-1 truncate">{preview}</span>
-					</span>
-				) : null}
-				{showStatus && status ? (
-					<span
-						className={`inline-flex shrink-0 items-center gap-1 text-[length:var(--kit-text-caption)] ${state === "failed" ? "text-[var(--kit-danger)]" : ""} ml-auto`}
-					>
-						{status}
-						{state === "running" ? <ProcessDots /> : null}
-					</span>
-				) : null}
-				{/* 折叠标记统一用 chevron-right 设计资产（自带 40% 墨色）：收起朝右、展开旋转 90° 朝下。 */}
-				<ChevronRightIcon className="size-4 shrink-0 text-[var(--kit-fg)] transition-transform group-open/step:rotate-90" />
-			</summary>
-			{/* 缩进 30px = 头部 8（px-2）+ 14（状态图标）+ 8（gap），展开正文与工具名文本左对齐。 */}
-			<div
-				className={`group-open/step:animate-[var(--kit-animate-expand)] mt-2 mb-3 ${contentMaxHeight} min-w-0 overflow-y-auto pr-2 ml-[30px]`}
+			<summary
+				className={`${rowClass} cursor-pointer list-none transition-colors select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden`}
 			>
-				{children}
+				{row}
+				<span className="ml-auto grid h-[var(--kit-leading-label)] shrink-0 place-items-center">
+					<ChevronRightIcon className="size-4 shrink-0 text-[var(--kit-fg)] transition-transform duration-[var(--kit-duration-fast)] group-open/step:rotate-90 motion-reduce:transition-none" />
+				</span>
+			</summary>
+			{/* 详情与思考卡同宽，避免在时间线内再缩进一层。 */}
+			<div
+				className={`group-open/step:animate-[var(--kit-animate-expand)] my-1 ${contentMaxHeight} min-w-0 overflow-y-auto [scrollbar-width:thin]`}
+			>
+				<StepVisited.Provider value={visited}>{children}</StepVisited.Provider>
 			</div>
 		</details>
 	);
 }
 
-/** 值展示的 tint 块：标签与可选语言行进块内顶部（设计稿 312:14842 行距 16px），内容按 13/20 弱化排版；语义由调用方决定。 */
+/** 参数与结果各自成块，语言标识与标题同行，给实际内容保留高度。 */
 export function ProcessValue({ label, lang, children }: { label: string; lang?: string; children: ReactNode }) {
 	return (
-		<section className="min-w-0 rounded-[var(--kit-radius-panel)] bg-[var(--kit-bg-subtle)] px-5 pt-2 pb-4">
-			<p className="mb-4 text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg-muted)]">
-				{label}
-			</p>
-			{lang ? (
-				<p className="mb-4 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-medium text-[var(--kit-fg-muted)]">
-					{lang}
-				</p>
-			) : null}
+		<section className="min-w-0 rounded-[var(--kit-radius-panel)] bg-[var(--kit-bg-subtle)] px-3 py-2.5">
+			<div className="mb-1.5 flex items-center justify-between gap-2 text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg-muted)]">
+				<span className="font-medium">{label}</span>
+				{lang ? <span className="font-mono uppercase">{lang}</span> : null}
+			</div>
 			{children}
 		</section>
 	);
@@ -146,7 +160,7 @@ export function ProcessValue({ label, lang, children }: { label: string; lang?: 
 
 export function ProcessValueCode({ text }: { text: string }) {
 	return (
-		<pre className="font-mono text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg-muted)] [overflow-wrap:anywhere] whitespace-pre-wrap">
+		<pre className="font-mono text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg)] [overflow-wrap:anywhere] whitespace-pre-wrap">
 			{text}
 		</pre>
 	);

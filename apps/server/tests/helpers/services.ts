@@ -19,6 +19,7 @@ import { TemplateUsageService } from "../../src/service/admin/template-usage.ts"
 import { AdminSessionService } from "../../src/service/shared/admin-session.ts";
 import { AgentAccessService } from "../../src/service/shared/agent-access.ts";
 import { AuditService } from "../../src/service/shared/audit.ts";
+import { AuthSourceRegistry } from "../../src/service/shared/auth-sources.ts";
 import { BrandingService } from "../../src/service/shared/branding.ts";
 import { CatalogService } from "../../src/service/shared/catalog.ts";
 import { CatalogResourceService } from "../../src/service/shared/catalog-resources.ts";
@@ -33,6 +34,7 @@ import { OperationService } from "../../src/service/shared/operations.ts";
 import { FileService } from "../../src/service/shared/session/files.ts";
 import { SessionHistoryService } from "../../src/service/shared/session/session-history.ts";
 import { SessionIndexService } from "../../src/service/shared/session/session-index.ts";
+import { SessionMessageSyncService } from "../../src/service/shared/session/session-message-sync.ts";
 import { SessionRuntimeService } from "../../src/service/shared/session/session-runtime.ts";
 import { SessionService } from "../../src/service/shared/session/sessions.ts";
 import { StartupService } from "../../src/service/shared/startup.ts";
@@ -45,6 +47,7 @@ import { StaffCatalogService } from "../../src/service/staff/catalog.ts";
 import { KitSessionService } from "../../src/service/staff/kit-sessions.ts";
 import type { DatabaseConnection } from "../../src/store/connect.ts";
 import type { StoreDatabase } from "../../src/store/database.ts";
+import type { SessionMessageStore } from "../../src/store/session-messages.ts";
 import { createSqliteDatabase } from "../../src/store/sqlite.ts";
 
 /** 同步构造测试夹具，首次业务操作前执行与生产相同的启动事务。 */
@@ -77,6 +80,7 @@ function fixtureDatabase(connection: DatabaseConnection, defaultMonthly: number 
 export function createKitServices(
 	config: ServerConfig,
 	connection: DatabaseConnection,
+	options: { messages?: SessionMessageStore } = {},
 ): KitRuntimeServices & { close(): Promise<void> } {
 	const database = fixtureDatabase(connection, config.quotaDefaultMonthly);
 	const core = createInfrastructure(config, database);
@@ -88,8 +92,9 @@ export function createKitServices(
 	const access = new AgentAccessService(database, config);
 	const catalog = new CatalogService(database, access);
 	const memberDirectory = new MemberDirectoryService(database);
-	const memberAuth = new MemberAuthService(memberDirectory, database, audit, config);
-	const oidcAuthService = new OidcAuthService(config, database, memberDirectory, audit, memberAuth);
+	const sources = new AuthSourceRegistry(config, memberDirectory);
+	const memberAuth = new MemberAuthService(memberDirectory, database, audit, config, sources);
+	const oidcAuthService = new OidcAuthService(config, database, memberDirectory, audit, memberAuth, sources);
 	const sessionIndex = new SessionIndexService(database, access);
 	const operations = new OperationService(database);
 	const templateCatalog = new TemplateCatalogService(database);
@@ -114,6 +119,13 @@ export function createKitServices(
 		database,
 		runtime,
 	);
+	const sessionMessageSync = new SessionMessageSyncService(
+		database,
+		config,
+		gateway,
+		sessionIndex,
+		options.messages,
+	);
 	const sessions = new SessionService(
 		gateway,
 		history,
@@ -125,6 +137,7 @@ export function createKitServices(
 		usageLimits,
 		database,
 		runtime,
+		sessionMessageSync,
 	);
 	const files = new FileService(gateway, history, sessionIndex, access, database, audit, metrics);
 	const adminCatalog = new AdminCatalogService(catalog, resources, audit, gate);
@@ -157,6 +170,7 @@ export function createKitServices(
 		async close() {
 			try {
 				await sessions.closeStreams();
+				await sessionMessageSync.onModuleDestroy();
 			} finally {
 				await core.close();
 			}
@@ -166,6 +180,8 @@ export function createKitServices(
 		memberUsage,
 		usageLimits,
 		sessions,
+		sessionMessageSync,
+		scheduler: sessionMessageSync.scheduler,
 		files,
 		auditService: audit,
 		brandingService: branding,
@@ -207,6 +223,6 @@ export function createKitServices(
 		eval: new EvalService(config),
 		quota,
 		resourceDrafts,
-		debug: new DebugService(sessions, sessionIndex, gateway, resources, gate, audit),
+		debug: new DebugService(sessions, sessionIndex, sessionMessageSync, gateway, resources, gate, audit),
 	};
 }

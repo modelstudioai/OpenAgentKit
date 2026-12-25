@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { ResourceDraftView } from "@openagentkit/sdk/protocol";
-import { setDefaultFetch } from "@openagentpack/sdk";
-import { expect, it } from "vitest";
+import { clarificationFunction, kitLocalFunctions, type ResourceDraftView } from "@openagentkit/sdk/protocol";
+import { expect, it, vi } from "vitest";
 
+import { installPublicationTransport } from "../src/gateway/bailian/sdk-agent-publication.ts";
 import { fixture } from "./helpers/yaml-draft.ts";
 
 it("批次接口不能访问正式 Project，即使正式目录名称符合批次 ID 格式", async () => {
@@ -158,7 +158,7 @@ it("临时 Vault 值仅在批次内存中，配置变化使旧计划失效且丢
 it("真实 SDK 对象发布保留原文和 state；回执写入失败后重启收尾不重复远端创建", async () => {
 	const calls: { path: string; method: string; body?: Record<string, unknown> }[] = [];
 	const text = `/literal prompt \${NOT_AN_ENV_REFERENCE}\n`;
-	setDefaultFetch(async (input, init) => {
+	installPublicationTransport(async (input, init) => {
 		const path = new URL(String(input)).pathname.replace("/api/v1/agentstudio", "");
 		const method = init?.method ?? "GET";
 		const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : undefined;
@@ -172,6 +172,7 @@ it("真实 SDK 对象发布保留原文和 state；回执写入失败后重启�
 				name: "batch agent",
 				model: { name: "auto" },
 				system: text,
+				tools: calls.find((call) => call.path === "/agents" && call.method === "POST")?.body?.tools,
 			});
 		throw new Error(`Unexpected SDK fixture request: ${method} ${path}`);
 	});
@@ -183,6 +184,15 @@ it("真实 SDK 对象发布保留原文和 state；回执写入失败后重启�
 	t.db.exec(`CREATE TEMP TRIGGER reject_receipt BEFORE UPDATE OF status ON kit_resource_drafts
 		WHEN NEW.status = 'published' BEGIN SELECT RAISE(ABORT, 'receipt write failed'); END`);
 	const confirmation = await t.plan(draft);
+	expect(confirmation).toMatchObject({
+		diff: [
+			{
+				summary: expect.stringContaining("kit_ask_user、kit_local_catalog 和 kit_local_call"),
+				summary_key: "publish.resources.agentLocalTools",
+				summary_params: { reason: expect.stringMatching(/\S/) },
+			},
+		],
+	});
 	expect(calls.filter((call) => call.method === "POST")).toEqual([]);
 	const op = await t.publish(draft, confirmation);
 	const failedReceipt = await t.wait(op.operation_id);
@@ -193,6 +203,13 @@ it("真实 SDK 对象发布保留原文和 state；回执写入失败后重启�
 	});
 	expect(await t.value(`/api/admin/resource-drafts/${draft.draft_id}`)).toMatchObject({ recovery_action: "finalize" });
 	expect(calls.find((call) => call.method === "POST")?.body?.system).toBe(text);
+	expect(calls.filter((call) => call.method === "POST").map((call) => call.body?.tools)).toEqual([
+		[
+			expect.objectContaining({ type: "builtin_toolkit", default_config: { enabled: true } }),
+			...kitLocalFunctions(),
+			clarificationFunction(),
+		],
+	]);
 	expect(savedStates.some((state) => state.includes("agent_fixture"))).toBe(true);
 	expect(savedStates.join("")).not.toContain("fixture-provider-secret");
 	expect(existsSync(join(t.root, "resource-draft-projects"))).toBe(false);
@@ -283,9 +300,80 @@ it("上传 Skill 必须绑定后才能发布；暂存文件变化阻断已确认
 	expect(JSON.parse((await t.document(draft.draft_id))!.sdk_state_json).resources).toEqual([]);
 });
 
+it("两个批次并发创建同名 Agent 时，分别保留指令并且各自只追加一次本机入口", async () => {
+	const requests = new Map<string, { system: string; tools: unknown[] }>();
+	const sent: string[] = [];
+	installPublicationTransport(async (input, init) => {
+		if (init?.method === "POST") {
+			const body = JSON.parse(String(init.body));
+			const id = `agent_${body.metadata["agents.project"]}`;
+			sent.push(id);
+			requests.set(id, body);
+			// 让两个发布上下文同时存活，再分别回读各自创建的版本。
+			await vi.waitFor(() => expect(sent).toHaveLength(2));
+			return Response.json({ id, version: 1, name: body.name });
+		}
+		const id = new URL(String(input)).pathname.split("/").at(-1)!;
+		return Response.json({ id, version: 1, name: "batch agent", tools: requests.get(id)?.tools });
+	});
+	const batches = await Promise.all(
+		["first", "second"].map(async (system) => {
+			const t = await fixture("sdk");
+			const draft = await t.create();
+			await t.agent(draft, system);
+			return { t, draft, system, plan: await t.plan(draft) };
+		}),
+	);
+	await Promise.all(
+		batches.map(async ({ t, draft, system, plan }) => {
+			const op = await t.publish(draft, plan);
+			const id = `agent_${draft.draft_id}`;
+			const result = await t.wait(op.operation_id);
+			expect(result).toMatchObject({
+				status: "succeeded",
+				publication: { resources: [{ remote_id: id, version: 1 }] },
+			});
+			expect(requests.get(id)).toMatchObject({
+				system,
+				tools: [expect.objectContaining({ type: "builtin_toolkit" }), ...kitLocalFunctions(), clarificationFunction()],
+			});
+		}),
+	);
+	expect(sent.toSorted()).toEqual(batches.map(({ draft }) => `agent_${draft.draft_id}`).sort());
+});
+
+it.each([
+	["缺澄清 Function", { tools: kitLocalFunctions() }],
+	["缺一个本机 Function", { tools: [kitLocalFunctions()[0], clarificationFunction()] }],
+	["已归档", { tools: [...kitLocalFunctions(), clarificationFunction()], status: "archived" }],
+] as const)("创建成功但远端版本%s时保留版本回执，不补发创建或更新", async (_, details) => {
+	let posts = 0;
+	installPublicationTransport(async (input, init) => {
+		const url = new URL(String(input));
+		const remote = { id: "agent_unverified", version: 1, name: "batch agent" };
+		if (init?.method === "POST") {
+			posts++;
+			expect(url.pathname).toBe("/api/v1/agentstudio/agents");
+			return Response.json(remote);
+		}
+		return Response.json({ ...remote, ...details });
+	});
+	const t = await fixture("sdk");
+	const draft = await t.create();
+	await t.agent(draft);
+	const op = await t.publish(draft, await t.plan(draft));
+	expect(await t.wait(op.operation_id)).toMatchObject({
+		status: "failed",
+		publication: { outcome: "unknown", resources: [{ remote_id: "agent_unverified", version: 1, status: "unknown" }] },
+		error_details: { code: "publication.local_functions_unverified", mutation_started: true, retryable: false },
+	});
+	expect((await t.request(`${t.base(draft)}/plan`, "POST", { action: "publish" })).status).toBe(409);
+	expect(posts).toBe(1);
+});
+
 it("部分 SDK 成功保留 state，重启后只允许读取核对，不能重新发布或伪造成功", async () => {
 	let posts = 0;
-	setDefaultFetch(async (input, init) => {
+	installPublicationTransport(async (input, init) => {
 		const path = new URL(String(input)).pathname.replace("/api/v1/agentstudio", "");
 		if (init?.method === "POST") {
 			posts++;

@@ -1,5 +1,6 @@
 import { setDefaultFetch } from "@openagentpack/sdk";
 import { expect, it, vi } from "vitest";
+import { installPublicationTransport } from "../src/gateway/bailian/sdk-agent-publication.ts";
 import { fixture } from "./helpers/yaml-draft.ts";
 
 it("远端写入全失败后保留原批次，同一管理员可以用空批次显式发布新配置", async () => {
@@ -9,10 +10,15 @@ it("远端写入全失败后保留原批次，同一管理员可以用空批次�
 	const writing = new Promise<void>((resolve) => {
 		finishWrite = resolve;
 	});
-	setDefaultFetch(async (input, init) => {
+	let tools: unknown;
+	installPublicationTransport(async (input, init) => {
+		if (init?.method === "GET" && new URL(String(input)).pathname.endsWith("/agents/agent_new_batch"))
+			return Response.json({ id: "agent_new_batch", version: 1, name: "batch agent", tools });
 		expect(new URL(String(input)).pathname).toMatch(/\/agents$/);
 		expect(init?.method).toBe("POST");
-		writes.push(JSON.parse(String(init?.body)).system);
+		const request = JSON.parse(String(init?.body));
+		writes.push(request.system);
+		tools = request.tools;
 		if (failWrite) {
 			await writing;
 			return Response.json({ code: "InvalidAgent" }, { status: 400 });
@@ -134,10 +140,14 @@ it("Vault 已创建但凭据失败时持久保留已知 ID，不将未完成资�
 
 it("SDK 成功后 StateBackend 最终保存失败仍保留逐资源结果；报告不能替代成功证明", async () => {
 	let posts = 0;
-	setDefaultFetch(async (input, init) => {
+	let tools: unknown;
+	installPublicationTransport(async (input, init) => {
 		const path = new URL(String(input)).pathname;
+		if (init?.method === "GET" && path.endsWith("/agents/agent_known"))
+			return Response.json({ id: "agent_known", version: 3, name: "batch agent", tools });
 		if (init?.method === "POST" && path.endsWith("/agents")) {
 			posts++;
+			tools = JSON.parse(String(init.body)).tools;
 			return Response.json({ id: "agent_known", version: 3, name: "batch agent" });
 		}
 		throw new Error("unexpected fixture request");

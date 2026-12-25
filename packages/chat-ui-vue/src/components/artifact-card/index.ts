@@ -1,10 +1,28 @@
-import { computed, defineComponent, h } from "vue";
+import { computed, defineComponent, h, type InjectionKey, inject, type PropType, provide } from "vue";
 import { FileTypeIcon, type FileTypeIconName } from "../file-icons/index.ts";
-import { PreviewIcon } from "../icons/index.ts";
+import { DownloadIcon, PreviewIcon } from "../icons/index.ts";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import artifactCardStrings, { type ArtifactCardStrings } from "./strings.ts";
 
 export { type ArtifactCardStrings, artifactCardStrings };
+
+type ArtifactPreviewCheck = (filename: string, contentType?: string) => boolean;
+const artifactPreviewKey: InjectionKey<ArtifactPreviewCheck> = Symbol("artifact-preview");
+const defaultPreview: ArtifactPreviewCheck = () => true;
+
+/** 由宿主决定哪些产物可预览。未配置时由 onOpen 决定入口是否显示。 */
+export const ArtifactPreviewProvider = defineComponent({
+	name: "ArtifactPreviewProvider",
+	props: { canPreview: { type: Function as PropType<ArtifactPreviewCheck>, required: true } },
+	setup(props, { slots }) {
+		provide(artifactPreviewKey, (filename, contentType) => props.canPreview(filename, contentType));
+		return () => slots.default?.();
+	},
+});
+
+export function useArtifactPreview() {
+	return inject(artifactPreviewKey, defaultPreview);
+}
 
 // 扩展名 → 彩色图标别名表：与 React 版 file-card 的 EXT_FILE_ICONS 逐字对齐。
 const EXT_FILE_ICONS: Record<string, FileTypeIconName> = {
@@ -58,7 +76,7 @@ const EXT_FILE_ICONS: Record<string, FileTypeIconName> = {
 };
 
 /** 彩色文件类型判定：MIME 优先，其次扩展名（含常见别名）；无匹配回落 file 兜底图标。 */
-function fileIconType(name: string, type = ""): FileTypeIconName | undefined {
+export function fileIconType(name: string, type = ""): FileTypeIconName | undefined {
 	if (type.startsWith("image/")) return "img";
 	if (type.startsWith("audio/")) return "audio";
 	if (type.startsWith("video/")) return "video";
@@ -97,103 +115,89 @@ export const ArtifactCard = defineComponent({
 		strings: { type: Object as () => Partial<ArtifactCardStrings>, default: undefined },
 	},
 	setup(props) {
+		const canPreview = useArtifactPreview();
 		const strings = computed(() => resolveStrings(artifactCardStrings, useKitLocale(), props.strings));
 		const typeText = computed(() => typeLabel(props.contentType, strings.value));
 		const fileType = computed(() => fileIconType(props.filename, props.contentType));
-		const iconActionClass =
-			"grid size-7 shrink-0 cursor-pointer place-items-center rounded-[var(--kit-radius-xs)] text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none enabled:hover:bg-[var(--kit-nav-active)] enabled:hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
-		return () =>
-			h(
-				"div",
-				{
-					class: `my-2 flex w-fit max-w-full min-w-0 items-center gap-4 rounded-[var(--kit-radius)] border border-[var(--kit-border)] [background:var(--kit-artifact-bg)] px-5 py-4 ${props.className ?? ""}`,
-				},
-				[
+		const actionClass =
+			"cursor-pointer rounded-[var(--kit-radius-xs)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
+		const bodyClass = "flex min-w-0 grow items-center gap-2.5 text-left";
+		return () => {
+			const { filename, onOpen, onDownload, contentType } = props;
+			const openable = onOpen && canPreview(filename, contentType);
+			const extension = filename.match(/.(\.[a-z0-9]{1,10})$/i)?.[1];
+			const content = [
+				h(
+					"span",
+					{
+						"aria-hidden": "true",
+						class:
+							"grid size-10 shrink-0 place-items-center rounded-[var(--kit-radius-sm)] bg-[var(--kit-artifact-icon-bg)]",
+					},
+					h(FileTypeIcon, { type: fileType.value ?? "file", size: 24 }),
+				),
+				h("span", { class: "flex min-w-0 grow flex-col" }, [
 					h(
 						"span",
 						{
-							"aria-hidden": "true",
 							class:
-								"grid size-12 shrink-0 place-items-center rounded-[var(--kit-radius-sm)] bg-[var(--kit-artifact-icon-bg)]",
+								"flex min-w-0 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-medium text-[var(--kit-fg)] group-hover/preview:underline",
+							title: filename,
 						},
-						h(FileTypeIcon, { type: fileType.value ?? "file", size: 24 }),
+						[
+							h("span", { class: "truncate" }, extension ? filename.slice(0, -extension.length) : filename),
+							extension ? h("span", { class: "max-w-full shrink-0 truncate" }, extension) : null,
+						],
 					),
-					h("div", { class: "flex min-w-0 flex-col gap-1" }, [
-						h("div", { class: "flex min-w-0 items-center gap-2" }, [
-							props.onOpen
-								? h(
-										"button",
-										{
-											type: "button",
-											"aria-label": format(strings.value.open, { name: props.filename }),
-											title: props.filename,
-											onClick: () => props.onOpen?.(),
-											class:
-												"min-w-0 cursor-pointer truncate rounded-[var(--kit-radius-xs)] text-left text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-medium text-[var(--kit-fg)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none enabled:hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]",
-										},
-										props.filename,
-									)
-								: h(
-										"span",
-										{
-											class:
-												"min-w-0 truncate text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-medium text-[var(--kit-fg)]",
-											title: props.filename,
-										},
-										props.filename,
-									),
-							props.onOpen
-								? h(
-										"button",
-										{
-											type: "button",
-											"aria-label": format(strings.value.open, { name: props.filename }),
-											title: format(strings.value.open, { name: props.filename }),
-											onClick: () => props.onOpen?.(),
-											class: iconActionClass,
-										},
-										h(PreviewIcon, { size: 14 }),
-									)
-								: null,
-							props.onDownload
-								? h(
-										"button",
-										{
-											type: "button",
-											"aria-label": format(strings.value.downloadAria, { name: props.filename }),
-											title: strings.value.download,
-											onClick: () => props.onDownload?.(),
-											class: iconActionClass,
-										},
-										h(
-											"svg",
-											{
-												"aria-hidden": "true",
-												viewBox: "0 0 24 24",
-												fill: "none",
-												stroke: "currentColor",
-												"stroke-width": "1.5",
-												"stroke-linecap": "round",
-												"stroke-linejoin": "round",
-												class: "size-3.5",
-											},
-											[h("path", { d: "M12 4v12m0 0 5-5m-5 5-5-5M5 20h14" })],
-										),
-									)
-								: null,
-						]),
-						typeText.value
-							? h(
-									"div",
-									{
-										class:
-											"text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] text-[var(--kit-fg-muted)]",
-									},
-									typeText.value,
-								)
-							: null,
-					]),
+					typeText.value
+						? h(
+								"span",
+								{
+									class:
+										"truncate text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg-muted)]",
+								},
+								typeText.value,
+							)
+						: null,
+				]),
+			];
+			return h(
+				"div",
+				{
+					class: `my-2 flex w-fit max-w-full min-w-0 items-center gap-1 rounded-[var(--kit-radius)] border border-[var(--kit-border)] [background:var(--kit-artifact-bg)] p-2.5 ${props.className ?? ""}`,
+				},
+				[
+					openable
+						? h(
+								"button",
+								{
+									type: "button",
+									"aria-label": format(strings.value.open, { name: filename }),
+									title: format(strings.value.open, { name: filename }),
+									onClick: () => onOpen?.(),
+									class: `group/preview text-[var(--kit-fg-muted)] hover:text-[var(--kit-fg)] ${bodyClass} ${actionClass}`,
+								},
+								[
+									...content,
+									h("span", { class: "grid size-8 shrink-0 place-items-center" }, h(PreviewIcon, { size: 18 })),
+								],
+							)
+						: h("span", { class: bodyClass }, content),
+					onDownload
+						? h(
+								"button",
+								{
+									type: "button",
+									"aria-label": format(strings.value.downloadAria, { name: filename }),
+									title: strings.value.download,
+									onClick: () => onDownload(),
+									class: `grid size-8 shrink-0 place-items-center text-[var(--kit-fg-muted)] hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] ${actionClass}`,
+								},
+								h(DownloadIcon),
+							)
+						: null,
 				],
 			);
+		};
 	},
 });

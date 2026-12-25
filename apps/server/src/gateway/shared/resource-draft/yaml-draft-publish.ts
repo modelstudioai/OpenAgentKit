@@ -1,4 +1,4 @@
-import { type DeclarationType, KitError } from "@openagentkit/sdk/protocol";
+import { clarificationFunction, type DeclarationType, KitError, kitLocalFunctions } from "@openagentkit/sdk/protocol";
 import {
 	type ProjectRuntimeContext,
 	planProjectContext,
@@ -15,6 +15,19 @@ import type { DraftAssetStore } from "./asset-store.ts";
 import { sdkPublicationFailure } from "./sdk-publication.ts";
 import { digest, sections, type YamlDraftDocument } from "./yaml-draft-document.ts";
 import { type PublicationAttempt, withPublicationResult } from "./yaml-draft-execution.ts";
+
+function createsAgent(entry: ResourcePlanResult["plan"]["actions"][number]) {
+	return entry.address.type === "agent" && entry.action === "create";
+}
+
+function publicationSummary(entry: ResourcePlanResult["plan"]["actions"][number]) {
+	if (!createsAgent(entry)) return { summary: entry.reason };
+	return {
+		summary: `${entry.reason} · 自动注册 kit_ask_user、kit_local_catalog 和 kit_local_call，使用本机工具仍需会话授权`,
+		summary_key: "publish.resources.agentLocalTools",
+		summary_params: { reason: entry.reason },
+	};
+}
 
 export async function draftReferences(doc: YamlDraftDocument) {
 	const { raw } = await doc.snapshot();
@@ -76,7 +89,13 @@ export function createYamlDraftPublisher(
 		return {
 			project_revision: current.revision,
 			yaml_hash: digest(current.yaml),
-			fingerprint: digest([current.revision, digest(current.yaml), assetHash, planned.fingerprint]),
+			fingerprint: digest([
+				current.revision,
+				digest(current.yaml),
+				assetHash,
+				planned.fingerprint,
+				...(planned.plan.actions.some(createsAgent) ? [[...kitLocalFunctions(), clarificationFunction()]] : []),
+			]),
 			diff: planned.plan.actions.map((entry) => ({
 				resource: `${entry.address.type}:${entry.address.name}`,
 				action:
@@ -88,7 +107,7 @@ export function createYamlDraftPublisher(
 								? "delete"
 								: "update",
 				destructive: destructive.has(`${entry.address.type}:${entry.address.name}`),
-				summary: entry.reason,
+				...publicationSummary(entry),
 			})),
 		};
 	}

@@ -13,7 +13,7 @@ import {
 	Tooltip,
 	useSenderScaleRequest,
 } from "@openagentpack/kit-chat-ui";
-import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { forwardRef, type ReactNode, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ExperienceAddMenu } from "./experience-add-menu";
 
@@ -69,6 +69,7 @@ function AttachmentPanel({
 }
 
 interface ExperienceSenderProps {
+	localTools?: ReactNode;
 	items: AttachmentItem[];
 	/** 当前 Agent 已绑定技能；"/" 触发选择器，选中的标记随正文派生 skills 载荷上送。 */
 	skills?: SenderSkill[];
@@ -93,6 +94,7 @@ interface ExperienceSenderProps {
 
 export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(function ExperienceSender(
 	{
+		localTools,
 		items,
 		skills,
 		mcpServers,
@@ -112,7 +114,7 @@ export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(fun
 	},
 	ref,
 ) {
-	const isMobile = useIsMobile();
+	const compactPlaceholder = useIsMobile(1024);
 	const { t } = useTranslation("chat");
 	// dock 缩放态请求（滚动离底）：附件面板展开时不缩放，避免紧凑态裁切附件区。
 	const scrollScaleRequest = useSenderScaleRequest();
@@ -158,6 +160,13 @@ export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(fun
 	return (
 		<Suggestion
 			block
+			// 仅手机上实际显示澄清表单时压缩草稿区。保留编辑器与工具栏，输入和停止均可直接操作。
+			className="@container/composer max-md:peer-has-[form]/clarification:[&_form]:min-h-[var(--kit-sender-compact-height)]
+				max-md:peer-has-[form]/clarification:[&_.kit-sender-main]:pt-1
+				max-md:peer-has-[form]/clarification:[&_.kit-sender-toolbar]:pt-1
+				max-md:peer-has-[form]/clarification:[&_.kit-sender-toolbar]:pb-2
+				max-md:peer-has-[form]/clarification:[&_[aria-multiline]]:min-h-0!
+				max-md:peer-has-[form]/clarification:[&_[aria-multiline]]:max-h-[calc(1lh+var(--kit-space-4))]!"
 			items={suggestionItems}
 			value={value}
 			caret={selection.end}
@@ -183,11 +192,18 @@ export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(fun
 					ref={senderRef}
 					variant="workspace"
 					autoSize={{ minRows: 2, maxRows: 6 }}
+					classNames={{
+						prefix: "flex-nowrap! [&>button:first-child]:shrink-0",
+						// 附件区与编辑区各占至多 1/5 可视高度，给工具栏和审批中的停止按钮留出空间。
+						input: items.length
+							? "max-h-[min(calc(6lh+var(--kit-space-4)),calc(var(--kit-viewport-height,100dvh)/5))]!"
+							: undefined,
+					}}
 					scaleOnBlur={items.length === 0 && scrollScaleRequest}
 					value={value}
 					skills={skills}
 					mcpServers={mcpServers}
-					placeholder={isMobile ? t("sender.placeholderMobile") : undefined}
+					placeholder={compactPlaceholder ? t("sender.placeholderMobile") : undefined}
 					onChange={onValueChange}
 					onSelectionChange={setSelection}
 					onKeyDown={onKeyDown}
@@ -225,14 +241,17 @@ export const ExperienceSender = forwardRef<SenderRef, ExperienceSenderProps>(fun
 						</>
 					)}
 					prefix={
-						<ExperienceAddMenu
-							skills={skills ?? []}
-							mcpServers={mcpServers ?? []}
-							draftSkills={draftSkills}
-							disabled={disabled || items.some((item) => item.status === "uploading")}
-							onToggleSkill={toggleSkill}
-							onPickFile={() => onPickFile()}
-						/>
+						<>
+							<ExperienceAddMenu
+								skills={skills ?? []}
+								mcpServers={mcpServers ?? []}
+								draftSkills={draftSkills}
+								disabled={disabled || items.some((item) => item.status === "uploading")}
+								onToggleSkill={toggleSkill}
+								onPickFile={() => onPickFile()}
+							/>
+							{localTools}
+						</>
 					}
 					header={
 						// BailianBox 附件区无标题行与分隔线：卡列表直接贴编辑区上方，注释文案保留扫描语义。

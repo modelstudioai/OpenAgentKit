@@ -7,12 +7,14 @@ export interface SessionSidebarStrings {
 	agents: string;
 	recent: string;
 	recentSessions: string;
+	alreadyShown?: string;
 	allSessions: string;
 	sessionsTitle: string;
 	listAria: string;
 	searchResultsAria: string;
 	loadMore: string;
 	loadingMore: string;
+	loadFailed?: string;
 	loadingSessions: string;
 	loadingTitle: string;
 	emptyTitle: string;
@@ -32,11 +34,13 @@ const sessionSidebarStrings: KitStringTable<SessionSidebarStrings> = {
 		agents: "智能体",
 		recent: "最近",
 		recentSessions: "最近会话",
+		alreadyShown: "已在上方分组显示",
 		allSessions: "全部会话",
 		sessionsTitle: "会话",
 		listAria: "会话列表：{{name}}",
 		searchResultsAria: "搜索结果：{{name}}",
 		loadMore: "加载更多会话",
+		loadFailed: "加载失败",
 		loadingMore: "正在加载更多会话…",
 		loadingSessions: "正在加载会话…",
 		loadingTitle: "正在加载{{title}}…",
@@ -55,11 +59,13 @@ const sessionSidebarStrings: KitStringTable<SessionSidebarStrings> = {
 		agents: "Agents",
 		recent: "Recent",
 		recentSessions: "Recent sessions",
+		alreadyShown: "Shown in the groups above",
 		allSessions: "All sessions",
 		sessionsTitle: "Sessions",
 		listAria: "Session list: {{name}}",
 		searchResultsAria: "Search results: {{name}}",
 		loadMore: "Load more sessions",
+		loadFailed: "Load failed",
 		loadingMore: "Loading more sessions…",
 		loadingSessions: "Loading sessions…",
 		loadingTitle: "Loading {{title}}…",

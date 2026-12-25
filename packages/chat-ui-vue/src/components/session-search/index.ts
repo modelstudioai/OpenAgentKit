@@ -1,7 +1,8 @@
 import { DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from "reka-ui";
-import { computed, defineComponent, h, type PropType, ref, useId, type VNodeChild, watch } from "vue";
+import { computed, defineComponent, h, type PropType, ref, useId, watch } from "vue";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import { useKitPortalContainer } from "../kit-portal/index.ts";
+import { ProcessSpinner } from "../process/step/index.ts";
 import { ErrorState } from "../states/index.ts";
 import sessionSearchStrings, { type SessionSearchStrings } from "./strings.ts";
 
@@ -18,7 +19,7 @@ export interface SessionSearchItem {
 }
 
 const KBD_CLASS =
-	"flex h-6 items-center rounded-[var(--kit-radius-chip)] bg-[var(--kit-nav-active)] px-2 text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg)]";
+	"hidden h-6 items-center rounded-[var(--kit-radius-chip)] sm:flex bg-[var(--kit-nav-active)] px-2 text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg)]";
 const HINT_CLASS =
 	"text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg-muted)]";
 const STATUS_CLASS = "px-3 py-2 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]";
@@ -53,7 +54,7 @@ function chevronGlyph(d: string) {
 	);
 }
 
-/** 搜索弹窗（设计稿 252:29829）：遮罩 + 24px 圆角白卡，检索框、kbd 提示与 44px 结果行；
+/** 搜索弹窗（设计稿 252:29829）：遮罩 + 24px 圆角白卡，检索框、桌面提示与结果行，窄屏改用两行显示标题和元信息；
  * 键盘走 combobox/listbox 约定（↑↓ 移动、Enter 打开），焦点常驻输入框经 activedescendant 标注。 */
 export const SessionSearchDialog = defineComponent({
 	name: "SessionSearchDialog",
@@ -70,13 +71,15 @@ export const SessionSearchDialog = defineComponent({
 		strings: { type: Object as () => Partial<SessionSearchStrings>, default: undefined },
 	},
 	emits: ["update:open", "query-change", "select", "retry", "load-more"],
-	setup(props, { emit }) {
+	setup(props, { emit, slots }) {
 		const strings = computed(() => resolveStrings(sessionSearchStrings, useKitLocale(), props.strings));
 		const listId = useId();
 		const active = ref(0);
 		const index = computed(() => (props.items.length === 0 ? -1 : Math.min(active.value, props.items.length - 1)));
 		const activeItem = computed(() => (index.value >= 0 ? props.items[index.value] : undefined));
 		const activeId = computed(() => (activeItem.value ? `${listId}-opt-${activeItem.value.id}` : undefined));
+		const searching = computed(() => props.loading && !props.loadingMore && !props.error);
+		const showEmpty = computed(() => props.items.length === 0 && (!searching.value || slots.empty));
 		watch(
 			() => [props.open, props.query] as const,
 			() => {
@@ -87,6 +90,7 @@ export const SessionSearchDialog = defineComponent({
 			if (id) document.getElementById(id)?.scrollIntoView({ block: "nearest" });
 		});
 		const choose = (item: SessionSearchItem) => {
+			if (searching.value) return;
 			emit("select", item);
 			emit("update:open", false);
 		};
@@ -94,8 +98,10 @@ export const SessionSearchDialog = defineComponent({
 			if (props.items.length > 0) active.value = (index.value + step) % props.items.length;
 		};
 		const handleKeyDown = (event: KeyboardEvent) => {
+			if (event.isComposing) return;
 			if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Enter") return;
 			event.preventDefault();
+			if (searching.value) return;
 			if (event.key === "Enter") {
 				if (activeItem.value) choose(activeItem.value);
 				return;
@@ -103,62 +109,27 @@ export const SessionSearchDialog = defineComponent({
 			moveActive(event.key === "ArrowDown" ? 1 : props.items.length - 1);
 		};
 
-		return () => {
-			const rows = () =>
-				props.items.map((item, i) =>
-					h(
-						"button",
-						{
-							key: item.id,
-							type: "button",
-							tabindex: -1,
-							id: `${listId}-opt-${item.id}`,
-							role: "option",
-							"aria-selected": i === index.value,
-							"data-testid": "session-search-item",
-							onClick: () => choose(item),
-							// 悬停即选中（command palette 约定）：高亮跟随指针，行退出焦点链（tabindex -1）。
-							onMousemove: () => {
-								active.value = i;
-							},
-							class: `flex h-11 w-full cursor-pointer items-center gap-4 rounded-[var(--kit-radius-panel)] px-3 text-left ${
-								i === index.value ? "bg-[var(--kit-nav-active)] shadow-[inset_0_0_0_1px_var(--kit-border)]" : ""
-							}`,
-						},
-						[
-							h(
-								"span",
-								{
-									class:
-										"min-w-0 flex-1 truncate text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)]",
-								},
-								item.title,
-							),
-							// 工作目录列约占行宽一半（设计稿 656px 行内约 330px），超出截断。
-							item.meta ? h("span", { class: `max-w-[50%] truncate ${HINT_CLASS}` }, item.meta) : null,
-							item.date ? h("span", { class: `shrink-0 tabular-nums ${HINT_CLASS}` }, item.date) : null,
-						],
-					),
-				);
-			const notices: VNodeChild[] = [];
+		function renderNotices() {
 			if (props.error) {
-				notices.push(
-					h("div", { class: "pt-2" }, [h(ErrorState, { message: props.error, onRetry: () => emit("retry") })]),
-				);
-			} else if (props.loading || props.loadingMore) {
-				notices.push(
-					h(
-						"p",
-						{ role: "status", class: STATUS_CLASS },
-						props.loadingMore ? strings.value.loadingMore : strings.value.loading,
-					),
-				);
+				return [
+					h("div", { class: "pt-2" }, [
+						h(ErrorState, { summary: strings.value.loadFailed, message: props.error, onRetry: () => emit("retry") }),
+					]),
+				];
 			}
-			if (!props.loading && !props.loadingMore && !props.error && props.items.length === 0 && props.query.trim()) {
-				notices.push(h("p", { class: STATUS_CLASS }, strings.value.empty));
+			if (props.loadingMore) return [h("p", { role: "status", class: STATUS_CLASS }, strings.value.loadingMore)];
+			if (showEmpty.value) {
+				return [
+					slots.empty?.() ??
+						h(
+							"p",
+							{ class: STATUS_CLASS },
+							props.query.trim() ? strings.value.empty : (strings.value.emptyRecent ?? strings.value.empty),
+						),
+				];
 			}
-			if (props.hasMore && !props.error && !props.loading && !props.loadingMore && props.items.length > 0) {
-				notices.push(
+			if (props.hasMore && !props.loading && props.items.length > 0) {
+				return [
 					h(
 						"button",
 						{
@@ -170,8 +141,51 @@ export const SessionSearchDialog = defineComponent({
 						},
 						strings.value.loadMore,
 					),
-				);
+				];
 			}
+			return [];
+		}
+
+		return () => {
+			const rows = () =>
+				props.items.map((item, i) =>
+					h(
+						"button",
+						{
+							key: item.id,
+							type: "button",
+							disabled: searching.value,
+							tabindex: -1,
+							id: `${listId}-opt-${item.id}`,
+							role: "option",
+							"aria-selected": i === index.value,
+							"data-testid": "session-search-item",
+							onClick: () => choose(item),
+							// 悬停即选中（command palette 约定）：高亮跟随指针，行退出焦点链（tabindex -1）。
+							onMousemove: () => {
+								active.value = i;
+							},
+							class: `grid min-h-11 w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 rounded-[var(--kit-radius-panel)] px-3 py-1.5 text-left sm:flex sm:gap-4 sm:py-0 ${
+								i === index.value ? "bg-[var(--kit-nav-active)] shadow-[inset_0_0_0_1px_var(--kit-border)]" : ""
+							}`,
+						},
+						[
+							h(
+								"span",
+								{
+									class:
+										"col-span-full min-w-0 flex-1 truncate text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)]",
+								},
+								item.title,
+							),
+							// 桌面行内限制智能体名称宽度，窄屏与日期同列在标题下方。
+							item.meta ? h("span", { class: `truncate sm:max-w-[50%] ${HINT_CLASS}` }, item.meta) : null,
+							item.date
+								? h("span", { class: `col-start-2 row-start-2 shrink-0 tabular-nums ${HINT_CLASS}` }, item.date)
+								: null,
+						],
+					),
+				);
 
 			return h(DialogRoot, { open: props.open, "onUpdate:open": (open: boolean) => emit("update:open", open) }, () => [
 				h(DialogPortal, { to: useKitPortalContainer() ?? undefined }, () => [
@@ -187,7 +201,7 @@ export const SessionSearchDialog = defineComponent({
 								{
 									"aria-describedby": undefined,
 									"data-testid": "session-search-dialog",
-									class: `flex max-h-[min(696px,85vh)] w-full max-w-[720px] flex-col gap-4 overflow-hidden rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-5 py-4 text-[var(--kit-fg)] shadow-[var(--kit-shadow-modal)] [animation:var(--kit-animate-dialog-in)] ${props.className ?? ""}`,
+									class: `flex max-h-[min(696px,85vh)] w-full min-w-0 max-w-[720px] flex-col gap-4 overflow-hidden rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] px-5 py-4 text-[var(--kit-fg)] shadow-[var(--kit-shadow-modal)] [animation:var(--kit-animate-dialog-in)] ${props.className ?? ""}`,
 								},
 								() => [
 									h(DialogTitle, { class: "sr-only" }, () => strings.value.title),
@@ -218,7 +232,7 @@ export const SessionSearchDialog = defineComponent({
 										],
 									),
 									h("div", { class: "flex min-h-0 flex-1 flex-col gap-2" }, [
-										h("div", { class: "flex h-7 shrink-0 items-center justify-between px-3" }, [
+										h("div", { class: "flex h-7 shrink-0 items-center justify-between gap-2 px-3" }, [
 											h(
 												"span",
 												{ class: "text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] font-medium" },
@@ -227,23 +241,41 @@ export const SessionSearchDialog = defineComponent({
 											h("span", { class: "flex items-center gap-2" }, [
 												h("kbd", { class: KBD_CLASS }, [chevronGlyph("m18 15-6-6-6 6")]),
 												h("kbd", { class: KBD_CLASS }, [chevronGlyph("m6 9 6 6 6-6")]),
-												h("span", { class: HINT_CLASS }, strings.value.selectHint),
+												h("span", { class: `hidden sm:inline ${HINT_CLASS}` }, strings.value.selectHint),
 												h("kbd", { class: KBD_CLASS }, "Enter"),
-												h("span", { class: HINT_CLASS }, strings.value.openHint),
+												h("span", { class: `hidden sm:inline ${HINT_CLASS}` }, strings.value.openHint),
 												h("span", { class: HINT_CLASS }, format(strings.value.count, { count: props.items.length })),
 											]),
 										]),
-										h(
-											"div",
-											{
-												id: listId,
-												role: "listbox",
-												"aria-label": strings.value.listAria,
-												"data-testid": "session-search-list",
-												class: "min-h-0 flex-1 overflow-y-auto overscroll-contain",
-											},
-											[...rows(), ...notices],
-										),
+										h("div", { class: `relative flex flex-1 flex-col ${searching.value ? "min-h-12" : "min-h-0"}` }, [
+											h(
+												"div",
+												{
+													id: listId,
+													role: "listbox",
+													"aria-busy": searching.value || props.loadingMore,
+													"aria-label": strings.value.listAria,
+													"data-testid": "session-search-list",
+													class: "min-h-0 flex-1 overflow-y-auto overscroll-contain",
+												},
+												[...rows(), ...renderNotices()],
+											),
+											searching.value
+												? h(
+														"div",
+														{
+															role: "status",
+															"data-testid": "session-search-loading",
+															class:
+																"pointer-events-none absolute inset-0 grid place-items-center rounded-[var(--kit-radius-sm)] bg-[color-mix(in_srgb,var(--kit-surface)_70%,transparent)]",
+														},
+														[
+															h(ProcessSpinner, { className: "size-5 text-[var(--kit-fg-muted)]" }),
+															h("span", { class: "sr-only" }, strings.value.loading),
+														],
+													)
+												: null,
+										]),
 									]),
 								],
 							),

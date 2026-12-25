@@ -6,212 +6,170 @@ import type {
 	ArtifactDescriptor,
 	RemoteAgentResources,
 } from "@openagentkit/sdk/protocol";
-import { SubAgentPanel, Tooltip } from "@openagentpack/kit-chat-ui-vue";
-import { computed } from "vue";
+import { BookIcon, SubAgentPanel, ToolIcon, Tooltip } from "@openagentpack/kit-chat-ui-vue";
+import { computed, ref, watch } from "vue";
 import { useTranslation } from "../../i18n/index.ts";
+import AsideArtifacts from "./aside-artifacts.vue";
+import AsideName from "./aside-name.vue";
+import AsideSection from "./aside-section.vue";
 
-const props = defineProps<{
-	agent: AgentSummary | null;
-	resources: RemoteAgentResources | null;
-	memories: AgentMemoryStore[] | null;
-	artifacts: ArtifactDescriptor[];
-	multiAgent?: ChatMultiAgent;
-	onClose: () => void;
-	onArtifactOpen: (fileId: string, contentType?: string) => void;
-	onArtifactDownload: (fileId: string) => void;
-}>();
+const props = withDefaults(
+	defineProps<{
+		agent: AgentSummary | null;
+		resources: RemoteAgentResources | null;
+		memories: AgentMemoryStore[] | null;
+		artifacts: ArtifactDescriptor[];
+		artifactsLoading?: boolean;
+		artifactsError?: boolean;
+		active?: boolean;
+		multiAgent?: ChatMultiAgent;
+		onArtifactOpen: (fileId: string, contentType?: string) => void;
+		onArtifactDownload: (fileId: string) => void;
+	}>(),
+	{ active: true },
+);
+const emit = defineEmits<{ "artifacts-retry": [] }>();
 const { t } = useTranslation("chat");
-
-const resourceRows = computed(() => [
-	...(props.resources?.skills ?? []).map((item) => ({ ...item, kind: "skill" as const })),
-	...(props.resources?.mcp_servers ?? []).map((item) => ({ ...item, kind: "mcp" as const })),
-]);
-const toolRows = computed(() => props.resources?.tools ?? []);
-
-function artifactBadge(name: string | undefined, type: string | undefined): string {
-	const extension = name?.includes(".") ? (name.split(".").pop()?.toUpperCase() ?? "") : "";
-	if (type?.startsWith("image/") || ["PNG", "JPG", "JPEG", "GIF", "WEBP", "SVG"].includes(extension)) return "IMG";
-	if (type?.startsWith("audio/")) return "AUD";
-	if (type?.startsWith("video/")) return "VID";
-	if (type === "application/pdf" || extension === "PDF") return "PDF";
-	if (["ZIP", "GZ", "TAR", "RAR", "7Z"].includes(extension)) return "ZIP";
-	if (["XLS", "XLSX", "CSV"].includes(extension)) return "XLS";
-	return extension.slice(0, 4) || "FILE";
+const viewport = ref<HTMLElement | null>(null);
+const collapsed = defineModel<string[]>("collapsedSections", { default: () => [] });
+const isOpen = (section: string) => !collapsed.value.includes(section);
+function setOpen(section: string, open: boolean) {
+	if (isOpen(section) === open) return;
+	collapsed.value = open ? collapsed.value.filter((id) => id !== section) : [...collapsed.value, section];
 }
+
+// 子 Agent 自带分组和原生 details，仅记录整个分区的开合，不跨会话保留子任务选择。
+const subAgents = ref<HTMLElement | null>(null);
+watch(
+	[subAgents, () => isOpen("sub-agents")],
+	([node, open]) => {
+		const section = node?.querySelector("details");
+		if (section) section.open = open;
+	},
+	{ flush: "post" },
+);
+function toggleSubAgents(event: Event) {
+	const target = event.target;
+	if (target instanceof HTMLDetailsElement && target.parentElement === subAgents.value)
+		setOpen("sub-agents", target.open);
+}
+
+const groups = computed(() =>
+	[
+		{
+			id: "skills",
+			title: t("aside.resources.skillsMcp"),
+			items: [
+				...(props.resources?.skills ?? []).map((item) => ({ ...item, kind: "skill" as const })),
+				...(props.resources?.mcp_servers ?? []).map((item) => ({ ...item, kind: "mcp" as const })),
+			],
+		},
+		{
+			id: "tools",
+			title: t("aside.resources.tools"),
+			items: (props.resources?.tools ?? []).map((item) => ({ ...item, kind: "tool" as const })),
+		},
+	].filter((group) => group.items.length),
+);
+
+const description = ref<HTMLElement | null>(null);
+const expanded = ref(false);
+const canExpand = ref(false);
+watch([() => props.agent?.slug, () => props.agent?.description], () => {
+	expanded.value = false;
+	canExpand.value = false;
+});
+watch(
+	[description, () => props.agent?.description, () => isOpen("agent"), expanded, () => props.agent?.slug],
+	([element, , open, full], _, cleanup) => {
+		if (!element || !open || full) return;
+		const measure = () => {
+			if (element.clientHeight) canExpand.value = element.scrollHeight > element.clientHeight + 1;
+		};
+		const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+		resize?.observe(element);
+		measure();
+		cleanup(() => resize?.disconnect());
+	},
+	{ flush: "post" },
+);
+const TEXT_BUTTON =
+	"cursor-pointer rounded-[var(--kit-radius-sm)] text-[length:var(--kit-text-caption)] font-medium text-[var(--kit-fg)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]";
 </script>
 
 <template>
-	<div class="flex min-h-0 flex-1 flex-col">
-		<div class="flex min-h-14 shrink-0 items-center gap-2 border-b border-[var(--kit-border-subtle)] px-4 md:hidden">
-			<span class="min-w-0 flex-1 truncate text-[length:var(--kit-text-label)] font-medium">
+	<aside class="flex min-h-0 min-w-0 flex-1 flex-col">
+		<div class="flex min-h-14 shrink-0 items-center gap-2 border-b border-[var(--kit-border-subtle)] px-4 md:mt-4 md:min-h-8 md:border-b-0">
+			<span class="min-w-0 flex-1 truncate text-[length:var(--kit-text-heading)] font-medium leading-6">
 				{{ t("header.asideTrigger") }}
 			</span>
-			<button
-				type="button"
-				:aria-label="t('header.asideCollapse')"
-				class="grid size-8 place-items-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)]"
-				@click="onClose"
-			>
-				<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="size-4">
-					<path d="m6 6 12 12M6 18 18 6" />
-				</svg>
-			</button>
+			<slot name="closeButton" />
 		</div>
-		<div class="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:py-5">
-			<details v-if="agent" open class="kit-collapse group/agent min-w-0">
-				<summary class="-mx-2 flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
-					<span class="text-[length:var(--kit-text-label)] font-medium text-[var(--kit-fg-muted)]">{{ t("aside.agentInfo") }}</span>
-					<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="ml-auto size-3.5 transition-transform group-open/agent:rotate-90">
-						<path d="m9 6 6 6-6 6" />
-					</svg>
-				</summary>
-				<div class="mt-1.5 min-w-0">
-					<div class="text-[length:var(--kit-text-label)] font-medium">{{ agent.display_name }}</div>
-					<p v-if="agent.description" class="mt-1 text-[length:var(--kit-text-label)] leading-6 text-[var(--kit-fg-muted)] [overflow-wrap:anywhere]">
+		<div ref="viewport" data-kit-aside-scroll="" class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-4 md:pt-3">
+			<div v-if="active" class="flex min-w-0 flex-col gap-2 text-[length:var(--kit-text-label)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg)]">
+				<AsideSection v-if="agent" :title="t('aside.agentInfo')" :open="isOpen('agent')" @toggle="setOpen('agent', $event)">
+					<div class="flex h-8 min-w-0 items-center gap-2">
+						<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="size-4 shrink-0 text-[var(--kit-fg-muted)]">
+							<path d="M12 8V4H8" />
+							<rect x="4" y="8" width="16" height="12" rx="2" />
+							<path d="M2 14h2M20 14h2M15 13v2M9 13v2" />
+						</svg>
+						<AsideName :name="agent.display_name" />
+					</div>
+					<p v-if="agent.description" ref="description" class="mt-0.5 text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg-muted)] [overflow-wrap:anywhere]" :class="{ 'line-clamp-2': !expanded }">
 						{{ agent.description }}
 					</p>
+					<button v-if="canExpand" type="button" :class="TEXT_BUTTON" :aria-expanded="expanded" @click="expanded = !expanded">
+						{{ t(expanded ? "aside.showLess" : "aside.showMore") }}
+					</button>
+				</AsideSection>
+
+				<div v-if="artifactsError" role="status" class="flex min-w-0 flex-wrap items-center justify-between gap-1 py-1 text-[length:var(--kit-text-caption)] text-[var(--kit-danger)]">
+					{{ t("aside.artifactsFailed") }}
+					<button type="button" :class="TEXT_BUTTON" :disabled="artifactsLoading" @click="emit('artifacts-retry')">{{ t("aside.retry") }}</button>
 				</div>
-			</details>
+				<AsideSection v-if="artifacts.length" :title="t('aside.artifacts')" divider :count="artifacts.length" :open="isOpen('artifacts')" @toggle="setOpen('artifacts', $event)">
+					<AsideArtifacts
+						v-if="isOpen('artifacts')"
+						:artifacts="artifacts"
+						:viewport="viewport"
+						:on-artifact-open="onArtifactOpen"
+						:on-artifact-download="onArtifactDownload"
+					/>
+				</AsideSection>
 
-			<SubAgentPanel :multi-agent="multiAgent" />
+				<div v-if="multiAgent?.threads.length" ref="subAgents" class="flex min-w-0 flex-col gap-2 first:[&>div:first-child]:hidden" @toggle.capture="toggleSubAgents">
+					<SubAgentPanel :multi-agent="multiAgent" />
+				</div>
 
-			<details v-if="resourceRows.length > 0" open class="kit-collapse group/res mt-6 min-w-0">
-				<summary class="-mx-2 flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
-					<span class="text-[length:var(--kit-text-label)] font-medium text-[var(--kit-fg-muted)]">{{ t("aside.resources.skillsMcp") }}</span>
-					<span class="text-[length:var(--kit-text-meta)] text-[var(--kit-fg-muted)] tabular-nums">· {{ resourceRows.length }}</span>
-					<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="ml-auto size-3.5 transition-transform group-open/res:rotate-90">
-						<path d="m9 6 6 6-6 6" />
-					</svg>
-				</summary>
-				<ul class="mt-1.5 flex flex-col">
-					<li v-for="item in resourceRows" :key="`${item.kind}:${item.name}`" class="rounded-[var(--kit-radius-sm)] px-1.5 py-1.5">
-						<div class="flex items-center gap-1.5">
-							<svg
-								v-if="item.kind === 'skill'"
-								aria-hidden="true"
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="1.5"
-								class="size-3.5 shrink-0 text-[var(--kit-fg-muted)]"
-							>
-								<path stroke-linecap="round" stroke-linejoin="round" d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
-								<path stroke-linecap="round" stroke-linejoin="round" d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+				<AsideSection v-for="group in groups" :key="group.id" divider :title="group.title" :count="group.items.length" :open="isOpen(group.id)" @toggle="setOpen(group.id, $event)">
+					<ul>
+						<li v-for="item in group.items" :key="`${item.kind}:${item.name}`" class="flex min-h-8 min-w-0 items-center gap-2 py-0.5">
+							<BookIcon v-if="item.kind === 'skill'" :size="16" class="shrink-0 text-[var(--kit-fg-muted)]" />
+							<ToolIcon v-else-if="item.kind === 'tool'" :size="16" class="shrink-0 text-[var(--kit-fg-muted)]" />
+							<svg v-else aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="size-4 shrink-0 text-[var(--kit-fg-muted)]">
+								<path stroke-linecap="round" stroke-linejoin="round" d="M9 7V2.5M15 7V2.5M7 7h10v5.5a5 5 0 0 1-5 5 5 5 0 0 1-5-5zM12 17.5v4" />
 							</svg>
-							<svg
-								v-else
-								aria-hidden="true"
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="1.5"
-								class="size-3.5 shrink-0 text-[var(--kit-fg-muted)]"
-							>
-								<path
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									d="M9 7V2.5M15 7V2.5M7 7h10v5.5a5 5 0 0 1-5 5 5 5 0 0 1-5-5zM12 17.5v4"
-								/>
-							</svg>
-							<div class="truncate text-[length:var(--kit-text-label)] font-medium">{{ item.name }}</div>
-							<span v-if="item.permission" class="ml-auto shrink-0 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">
+							<AsideName :name="item.name" />
+							<span v-if="item.permission" class="ml-auto max-w-1/2 shrink-0 text-right text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">
 								{{ item.permission === "allow" ? t("aside.permissions.allow") : t("aside.permissions.ask") }}
 							</span>
-						</div>
-					</li>
-				</ul>
-			</details>
+						</li>
+					</ul>
+				</AsideSection>
 
-			<details v-if="toolRows.length > 0" open class="kit-collapse group/tools mt-6 min-w-0">
-				<summary class="-mx-2 flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
-					<span class="text-[length:var(--kit-text-label)] font-medium text-[var(--kit-fg-muted)]">{{ t("aside.resources.tools") }}</span>
-					<span class="text-[length:var(--kit-text-meta)] text-[var(--kit-fg-muted)] tabular-nums">· {{ toolRows.length }}</span>
-					<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="ml-auto size-3.5 transition-transform group-open/tools:rotate-90">
-						<path d="m9 6 6 6-6 6" />
-					</svg>
-				</summary>
-				<ul class="mt-1.5 flex flex-col">
-					<li v-for="item in toolRows" :key="item.name" class="rounded-[var(--kit-radius-sm)] px-1.5 py-1.5">
-						<div class="flex items-center gap-1.5">
-							<svg
-								aria-hidden="true"
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="1.5"
-								class="size-3.5 shrink-0 text-[var(--kit-fg-muted)]"
-							>
-								<path
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"
-								/>
-							</svg>
-							<div class="truncate text-[length:var(--kit-text-label)] font-medium">{{ item.name }}</div>
-							<span v-if="item.permission" class="ml-auto shrink-0 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">
-								{{ item.permission === "allow" ? t("aside.permissions.allow") : t("aside.permissions.ask") }}
-							</span>
-						</div>
-					</li>
-				</ul>
-			</details>
-
-			<details v-if="memories?.length" open class="kit-collapse group/memory mt-6 min-w-0">
-				<summary class="-mx-2 flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
-					<span class="text-[length:var(--kit-text-label)] font-medium text-[var(--kit-fg-muted)]">{{ t("aside.resources.memory") }}</span>
-					<span class="text-[length:var(--kit-text-meta)] text-[var(--kit-fg-muted)] tabular-nums">· {{ memories.length }}</span>
-					<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="ml-auto size-3.5 transition-transform group-open/memory:rotate-90">
-						<path d="m9 6 6 6-6 6" />
-					</svg>
-				</summary>
-				<ul class="mt-1.5 flex flex-col gap-3">
-					<li v-for="store in memories" :key="store.name" class="min-w-0 px-1.5">
-						<div class="text-[length:var(--kit-text-label)] font-medium">{{ store.name }}</div>
-						<Tooltip v-if="store.description" class="mt-0.5 block truncate text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]" :content="store.description" overflow-only>
-							{{ store.description }}
-						</Tooltip>
-					</li>
-				</ul>
-			</details>
-
-			<details open class="kit-collapse group/artifacts mt-6 min-w-0">
-				<summary class="-mx-2 flex min-w-0 cursor-pointer list-none select-none items-center gap-2 rounded-[var(--kit-radius-sm)] px-2 py-1 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden">
-					<span class="text-[length:var(--kit-text-label)] font-medium text-[var(--kit-fg-muted)]">{{ t("aside.artifacts") }}</span>
-					<span v-if="artifacts.length" class="text-[length:var(--kit-text-meta)] text-[var(--kit-fg-muted)] tabular-nums">· {{ artifacts.length }}</span>
-					<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="ml-auto size-3.5 transition-transform group-open/artifacts:rotate-90">
-						<path d="m9 6 6 6-6 6" />
-					</svg>
-				</summary>
-				<ul v-if="artifacts.length" class="mt-1.5 flex flex-col">
-					<li v-for="artifact in artifacts" :key="artifact.file_id" class="flex items-center gap-1 rounded-[var(--kit-radius-sm)] hover:bg-[var(--kit-bg-subtle)]">
-						<button
-							type="button"
-							class="flex min-w-0 flex-1 items-center gap-2 px-1.5 py-2 text-left"
-							:aria-label="t('aside.openFile', { name: artifact.filename ?? artifact.file_id })"
-							@click="onArtifactOpen(artifact.file_id, artifact.content_type)"
-						>
-							<span class="grid size-7 shrink-0 place-items-center rounded bg-[var(--kit-surface)] text-[8px] font-semibold text-[var(--kit-fg-muted)]">
-								{{ artifactBadge(artifact.filename, artifact.content_type) }}
-							</span>
-							<span class="min-w-0 truncate text-[length:var(--kit-text-label)]">{{ artifact.filename ?? artifact.file_id }}</span>
-						</button>
-						<button
-							type="button"
-							:aria-label="t('aside.downloadFile', { name: artifact.filename ?? artifact.file_id })"
-							:title="t('aside.download')"
-							class="grid size-7 shrink-0 place-items-center rounded-[var(--kit-radius-sm)] text-[var(--kit-fg-muted)] hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)]"
-							@click="onArtifactDownload(artifact.file_id)"
-						>
-							<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="size-4">
-								<path d="M12 4v11m-4-4 4 4 4-4M5 20h14" stroke-linecap="round" stroke-linejoin="round" />
-							</svg>
-						</button>
-					</li>
-				</ul>
-				<div v-else class="mt-2 rounded-[var(--kit-radius-sm)] border border-dashed border-[var(--kit-border)] px-3 py-3 text-[length:var(--kit-text-caption)] leading-relaxed text-[var(--kit-fg-muted)]">
-					{{ t("aside.artifactsEmpty") }}
-				</div>
-			</details>
+				<AsideSection v-if="memories?.length" divider :title="t('aside.resources.memory')" :count="memories.length" :open="isOpen('memory')" @toggle="setOpen('memory', $event)">
+					<ul class="flex min-w-0 flex-col gap-3">
+						<li v-for="store in memories" :key="store.name" class="min-w-0 [overflow-wrap:anywhere]">
+							<div>{{ store.name }}</div>
+							<Tooltip v-if="store.description" side="left" class-name="mt-0.5 block truncate text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]" overflow-only>
+								{{ store.description }}
+								<template #content>{{ store.description }}</template>
+							</Tooltip>
+						</li>
+					</ul>
+				</AsideSection>
+			</div>
 		</div>
-	</div>
+	</aside>
 </template>
