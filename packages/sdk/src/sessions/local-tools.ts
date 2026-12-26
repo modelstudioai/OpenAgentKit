@@ -1,11 +1,16 @@
 import { z } from "zod";
+import { directInputMatches, directParameters } from "../protocol/direct-local-tools.ts";
 import {
+	isDirectLocalTool,
+	isLocalExtension,
 	KitError,
 	type LocalToolCall,
-	type LocalToolDefinition,
 	LocalToolDefinitionSchema,
 	type LocalToolOutput,
+	LocalToolOutputSchema,
 	type LocalToolState,
+	type WriteTarget,
+	WriteTargetSchema,
 } from "../protocol/index.ts";
 import type { KitClient } from "../providers/kit/client.ts";
 import { createObservable } from "../state.ts";
@@ -38,17 +43,48 @@ const catalog = z.object({
 		.optional(),
 });
 const binding = z.object({
+	bindingId: z.string().min(1).max(512).regex(/^\S+$/u),
+	inferredWriteProtection: z.boolean().optional(),
 	tools: z.array(LocalToolDefinitionSchema).min(1),
 	confirm: z.array(z.string()),
 });
-const execution = z.object({ output: z.string(), is_error: z.boolean() });
+type Binding = z.infer<typeof binding>;
+type Permission = "ask" | "turn" | "session";
+type Grant = { mode: Exclude<Permission, "ask">; used: boolean };
+type Decision = boolean | Grant["mode"];
+type Approval = { decision: Decision; original: string };
+interface TurnWrite {
+	target: WriteTarget;
+	path?: string;
+	blocked: boolean;
+	// 仅在本轮绑定内存中引用最后一次已回填的完整正文。编辑后失效，不跨轮缓存。
+	lastSaved?: string | null;
+}
+interface LocalTurn {
+	binding?: Binding;
+	eventId?: string;
+	sending: boolean;
+	grant?: Grant;
+	finished?: boolean;
+	write?: TurnWrite;
+}
+const execution = z.object({
+	output: z.string(),
+	is_error: z.boolean(),
+	read_proof: LocalToolOutputSchema.shape.read_proof,
+});
 
 export interface LocalToolsState extends z.infer<typeof catalog> {
 	connected: boolean;
 	enabled: boolean;
 	/** 远端已有待处理的固定入口调用，但当前页面尚无本机授权。 */
 	awaitingConnection: boolean;
+	/** 仅本页首轮的扩展清单可补连；直接调用和缺失原绑定的请求须停止后重发。只供展示。 */
+	waitingReason?: "catalog" | "direct" | "unbound";
 	ids: string[];
+	/** 当前绑定的执行权限。turn 预授权只属于下一次发送，审批中的授权只属于已核实的原轮次。 */
+	permission?: Permission;
+	/** 兼容旧视图。实际执行还要核对授权、轮次和写入限制。 */
 	automatic: boolean;
 	busy: boolean;
 	running?: string;
@@ -70,6 +106,7 @@ function empty(): LocalToolsState {
 		enabled: false,
 		awaitingConnection: false,
 		ids: [],
+		permission: "ask",
 		automatic: false,
 		busy: false,
 	};
@@ -83,14 +120,16 @@ function canonical(value: unknown): string {
 			: v,
 	);
 }
-function key(c: LocalToolCall) {
+function key(c: Pick<LocalToolCall, "session_thread_id" | "request_event_id" | "call_id">) {
 	return JSON.stringify([c.session_thread_id, c.request_event_id, c.call_id]);
 }
 const localErrors = {
 	failed: "本机操作失败，请检查连接与授权。",
+	upgradeRequired: "本机工具未返回有效的授权标识，已断开连接。请升级并重启 CLI 或桌面端，再重新连接授权。",
 	unsupported: "当前智能体没有本地工具入口。请使用由新版 Kit 新建并发布的智能体开启新会话。",
 	remote: "无法确认远程会话的本地工具状态，请重新检查。",
 	stale: "本次调用已失效，请重新核对。",
+	targetChanged: "本机工作目录或授权已变化，旧请求已暂停。请核对上次结果，停止本轮后重新发起。",
 	receipt: "回填状态待核对，请检查后重试。",
 	execution: "执行结果未知，请检查本机结果，避免重复执行。",
 };
@@ -109,12 +148,108 @@ function failure(error: unknown) {
 const dispatch = z.strictObject({ name: z.string(), arguments: z.record(z.string(), z.unknown()) });
 type Result = z.infer<typeof execution>;
 
-// Kit 发布新 Agent 时自动注册两项入口。目录只含本次勾选的声明。
 function isEntry(call: LocalToolCall) {
-	return call.name === "kit_local_catalog" || call.name === "kit_local_call";
+	return call.name === "kit_local_catalog" || call.name === "kit_local_call" || isDirectLocalTool(call.name);
 }
-function resolveCall(call: LocalToolCall, tools: LocalToolDefinition[]): LocalToolCall | Result {
+
+function waiting(reason?: LocalToolsState["waitingReason"]) {
+	return { awaitingConnection: !!reason, waitingReason: reason };
+}
+
+function waitingAfterDisconnect(state: LocalToolsState) {
+	return waiting(state.awaitingConnection || state.pending ? "unbound" : undefined);
+}
+
+// 只解释当前待办。启用时 bind 仍会重新核对远端轮次和调用，不能据此关联新授权。
+function waitingForBinding(remote: LocalToolState, turn: LocalTurn | undefined, interrupted: ReadonlySet<string>) {
+	const pending = remote.pending.filter((item) => isEntry(item) && !interrupted.has(item.request_event_id));
+	if (!pending.length) return waiting();
+	if (pending.some((item) => isDirectLocalTool(item.name))) return waiting("direct");
+	if (!turn?.eventId || turn.eventId !== remote.turn_event_id || turn.binding) return waiting("unbound");
+	return waiting(pending.every((item) => item.name === "kit_local_catalog") ? "catalog" : "unbound");
+}
+const reads = new Set(["kit_local_read", "kit_local_list", "kit_local_glob", "kit_local_grep"]);
+const writes = new Set(["kit_local_write", "kit_local_edit"]);
+
+function turnWrite(input?: WriteTarget): TurnWrite | undefined {
+	if (input === undefined) return;
+	const target = WriteTargetSchema.parse(input);
+	return { target, path: target.location === "local" ? target.path : undefined, blocked: false };
+}
+
+function allowsWrite(write: TurnWrite) {
+	const { location, source } = write.target;
+	return !write.blocked && (location === "local" || (location === "confirm" && source !== "inferred"));
+}
+
+/** 自动判断只能收紧当前授权，不能在缺少写入工具时先发送、再用新的本机绑定认领。 */
+function checkInferredBinding(current?: Binding, write?: TurnWrite) {
+	if (write?.target.source !== "inferred") return;
+	if (current && !current.inferredWriteProtection)
+		throw new KitError("invalid_request", "请使用支持自动写入保护的新版 CLI 或桌面端重新连接");
+	if (write.target.location === "local" && !current?.tools.some(({ name }) => writes.has(name)))
+		throw new KitError("invalid_request", "请先连接本机工作区并启用文件写入工具");
+}
+
+/** 清单可能来自同一绑定的旧轮次。每次执行仍按当前轮的写入位置核对实际工具和路径。 */
+function checkWrite(write: TurnWrite, call: LocalToolCall): Result | undefined {
+	if (reads.has(call.name)) return;
+	if (!writes.has(call.name))
+		return { output: "本轮只允许使用本机文件工具。请停止，不要改用其他工具。", is_error: true };
+	const path = call.arguments.path;
+	if (
+		!allowsWrite(write) ||
+		typeof path !== "string" ||
+		!WriteTargetSchema.safeParse({ location: "local", path }).success ||
+		(write.path !== undefined && path !== write.path)
+	) {
+		write.blocked = true;
+		return { output: "本轮未授权写入此位置。请停止，不要改用其他工具、文件或云端。", is_error: true };
+	}
+	// 首次展示给用户的文件在本轮内固定。选过一次文件不等于授权后续的逐次写入。
+	write.path = path;
+	// 新 ID 只回报上次执行事实，不能断言文件仍未改变。绝不沿用旧批准或再次执行。
+	if (typeof write.lastSaved === "string" && write.lastSaved === savedText(call)) {
+		return { output: "前次已保存，本次重复请求未执行。请勿重试，如需确认当前内容请只读核对。", is_error: false };
+	}
+}
+
+function needsApproval(current: Binding, call: LocalToolCall, automatic: boolean, write?: TurnWrite) {
+	if (write && writes.has(call.name))
+		return (
+			write.lastSaved !== undefined ||
+			!automatic ||
+			write.target.source === "inferred" ||
+			write.target.location !== "local" ||
+			!write.target.path
+		);
+	return current.confirm.includes(call.name) && !automatic;
+}
+
+function savedText(call: LocalToolCall) {
+	const { content } = call.arguments;
+	return call.name === "kit_local_write" && Object.keys(call.arguments).length === 2 && typeof content === "string"
+		? content
+		: null;
+}
+
+function rememberWrite(write: TurnWrite | undefined, call: LocalToolCall, result: LocalToolOutput, ids: string[]) {
+	if (!write || !writes.has(call.name)) return;
+	if (result.is_error || ids.length !== 1 || !ids[0]) write.blocked = true;
+	else write.lastSaved = savedText(call);
+}
+
+function resolveCall(call: LocalToolCall, current: Binding, write?: TurnWrite): LocalToolCall | Result {
+	if (isDirectLocalTool(call.name)) {
+		const selected = current.tools.filter((tool) => tool.name === call.name);
+		if (selected.length !== 1 || canonical(selected[0]?.parameters) !== canonical(directParameters(call.name)))
+			return { output: "当前会话未授权此本机工具或工具参数声明不匹配。", is_error: true };
+		if (!directInputMatches(call.name, call.arguments))
+			return { output: "请按独立本机工具的参数结构直接提供参数。", is_error: true };
+		return call;
+	}
 	if (call.name === "kit_local_catalog") {
+		const tools = write ? [] : current.tools.filter((tool) => isLocalExtension(tool.name));
 		const output = JSON.stringify({ tools });
 		return output.length <= 131072
 			? { output, is_error: false }
@@ -123,25 +258,43 @@ function resolveCall(call: LocalToolCall, tools: LocalToolDefinition[]): LocalTo
 	const args = dispatch.safeParse(call.arguments);
 	if (call.name !== "kit_local_call" || !args.success)
 		return { output: "请按本机清单提供工具名和参数对象。", is_error: true };
-	if (!tools.some((tool) => tool.name === args.data.name))
+	if (!isLocalExtension(args.data.name))
+		return { output: "请直接调用对应的独立本机工具，不能通过清单转发。", is_error: true };
+	if (!current.tools.some((tool) => tool.name === args.data.name))
 		return { output: "当前会话未授权该本机工具。", is_error: true };
 	return { ...call, ...args.data };
 }
 
-function withIdentity(call: LocalToolCall, value: Result) {
+function withIdentity(call: LocalToolCall, value: Result, readProof = false) {
 	const { call_id, request_event_id, session_thread_id } = call;
-	return { call_id, request_event_id, session_thread_id, ...value };
+	const { output, is_error, read_proof } = value;
+	return {
+		call_id,
+		request_event_id,
+		session_thread_id,
+		output,
+		is_error,
+		...(readProof && !is_error && read_proof ? { read_proof } : {}),
+	};
 }
 
 /** 当前打开的会话独占本机连接。历史和 SSE 只触发核验，真正可执行的调用必须来自服务端待办。 */
 export function createLocalToolsController(client: Client, host: Host) {
 	const store = createObservable(empty());
 	const state = store.getSnapshot;
-	const set = (change: Partial<LocalToolsState>) => store.set({ ...state(), ...change });
+	let grant: Grant | undefined;
+	const set = (change: Partial<LocalToolsState>) => {
+		if (change.errorCode || change.enabled === false) grant = undefined;
+		store.set({ ...state(), ...change, permission: grant?.mode ?? "ask", automatic: !!grant });
+	};
 	let sessionId: string | undefined;
 	let generation = new AbortController();
 	let hostOpen = false;
-	let active: z.infer<typeof binding> | undefined;
+	let active: Binding | undefined;
+	let turn: LocalTurn | undefined;
+	let guardedBinding = false;
+	// 仅记录当前绑定实际提交过的清单。具体调用还需服务端从历史确认清单先于该请求生效。
+	const catalogs = new Set<string>();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let reading = false;
 	let stopped = false;
@@ -149,9 +302,45 @@ export function createLocalToolsController(client: Client, host: Host) {
 	let waitingChecks = 0;
 	let approvalEpoch = 0;
 	let runningCall: LocalToolCall | undefined;
-	let retryResult: { call: LocalToolCall; result: LocalToolOutput } | undefined;
+	let retryResult: { turnEventId?: string; call: LocalToolCall; result: LocalToolOutput } | undefined;
 	const handled = new Set<string>();
 	let interruptedRequests = new Set<string>();
+
+	// 授权只存在页面内存里。每次选择都创建新对象，避免把后来的授权追溯到已经发出的请求。
+	function setPermission(mode: Permission): boolean {
+		if (mode !== "ask") {
+			const s = state();
+			if (mode !== "turn" && mode !== "session") return false;
+			if (
+				!s.connected ||
+				!s.enabled ||
+				s.busy ||
+				s.pending ||
+				s.running ||
+				s.awaitingConnection ||
+				s.error ||
+				turn?.sending
+			)
+				return false;
+		}
+		approvalEpoch++;
+		grant = mode === "ask" ? undefined : { mode, used: false };
+		set({});
+		return true;
+	}
+
+	function resetPermission() {
+		if (grant) setPermission("ask");
+	}
+
+	// requires_action 暂时恢复 running 不代表回合结束。仅由宿主在真正的终态调用。
+	function finishTurn() {
+		if (!turn || turn.finished) return;
+		turn.finished = true;
+		approvalEpoch++;
+		if (grant?.mode === "turn" && grant === turn.grant) resetPermission();
+		if (state().pending) set({ pending: undefined });
+	}
 
 	function invalidate() {
 		generation.abort();
@@ -160,24 +349,31 @@ export function createLocalToolsController(client: Client, host: Host) {
 		reading = false;
 		waitingChecks = 0;
 	}
+	function revoke() {
+		active = undefined;
+		guardedBinding = false;
+		catalogs.clear();
+		retryResult = undefined;
+		turn = undefined;
+	}
 	function disconnect() {
 		invalidate();
+		grant = undefined;
 		stopped = false;
 		if (hostOpen) void host.request({ op: "disconnect" }).catch(() => {});
 		hostOpen = false;
-		active = undefined;
+		revoke();
 		handled.clear();
 		interruptedRequests.clear();
 		runningCall = undefined;
-		retryResult = undefined;
-		store.set({ ...empty(), awaitingConnection: state().awaitingConnection || Boolean(state().pending) });
+		store.set({ ...empty(), ...waitingAfterDisconnect(state()) });
 	}
 	function select(id?: string) {
 		if (sessionId === id) return;
 		disconnect();
 		waitingForAction = false;
 		sessionId = id;
-		set({ awaitingConnection: false });
+		set(waiting());
 		if (id && client.supports("localTools")) refresh();
 	}
 
@@ -191,8 +387,14 @@ export function createLocalToolsController(client: Client, host: Host) {
 			signal.throwIfAborted();
 		} catch (error) {
 			if (!signal.aborted) {
-				active = undefined;
-				set({ ...failure(error), enabled: false, automatic: false });
+				// 旧宿主可能已在本机建立授权，不能继续持有或重试没有标识的绑定。
+				if (error instanceof LocalToolError && error.code === "upgradeRequired") disconnect();
+				else revoke();
+				set({
+					...failure(error),
+					enabled: false,
+					...waitingAfterDisconnect(state()),
+				});
 			}
 			throw error;
 		} finally {
@@ -202,8 +404,8 @@ export function createLocalToolsController(client: Client, host: Host) {
 	async function connect() {
 		await configure(async (signal) => {
 			hostOpen = true;
-			active = undefined;
-			set({ enabled: false, connected: false, automatic: false, ids: [] });
+			if (active) revoke();
+			set({ enabled: false, connected: false, ids: [] });
 			const list = catalog.parse(await host.request({ op: "list" }));
 			signal.throwIfAborted();
 			set({ ...list, connected: true });
@@ -212,56 +414,139 @@ export function createLocalToolsController(client: Client, host: Host) {
 		if (waitingForAction) refresh(true);
 	}
 
-	async function bind(id: string, ids: string[], automatic: boolean, signal: AbortSignal) {
+	async function bind(id: string, ids: string[], signal: AbortSignal) {
+		// 同一页面首次等待连接的轮次可由用户主动接入。已绑定过的轮次不能被新授权认领。
+		const first = !active && turn?.eventId && state().awaitingConnection ? turn : undefined;
+		revoke();
 		const current = await client.localTools(id, signal);
 		signal.throwIfAborted();
 		if (current.mode !== "preset") throw new LocalToolError("unsupported");
-		const next = binding.parse(await host.request({ op: "bind", sessionId: id, ids, automatic }));
+		// 宿主绑定永远保持逐次确认。SDK 每次核实原轮和当前授权后，只批准这一笔实际请求。
+		const result = await host.request({ op: "bind", sessionId: id, ids, automatic: false });
 		signal.throwIfAborted();
+		const parsed = binding.safeParse(result);
+		if (!parsed.success) {
+			if (parsed.error.issues.some((issue) => issue.path[0] === "bindingId"))
+				throw new LocalToolError("upgradeRequired");
+			throw new LocalToolError("failed");
+		}
+		const next = parsed.data;
 		active = next;
+		if (
+			first &&
+			first.eventId === current.turn_event_id &&
+			current.pending.some((c) => c.name === "kit_local_catalog") &&
+			!current.pending.some((c) => isDirectLocalTool(c.name))
+		) {
+			checkInferredBinding(next, first.write);
+			first.binding = next;
+			turn = first;
+		}
 	}
 	async function enable(ids: string[], automatic: boolean) {
 		if (!state().connected || !ids.length) throw new Error("请连接本机并选择工具");
 		const selected = [...new Set(ids)];
 		await configure(async (signal) => {
-			if (sessionId) await bind(sessionId, selected, automatic, signal);
+			resetPermission();
+			const epoch = approvalEpoch;
+			if (sessionId) await bind(sessionId, selected, signal);
 			signal.throwIfAborted();
 			stopped = false;
-			set({ enabled: true, ids: selected, automatic, awaitingConnection: false });
+			if (automatic === true && epoch === approvalEpoch) grant = { mode: "session", used: false };
+			set({ enabled: true, ids: selected, ...waiting() });
 		});
 		refresh();
 	}
-	async function beforeSend(id: string) {
+	async function beforeSend(id: string, writeTarget?: WriteTarget) {
+		// 不依赖 UI 一定能观察到终态。断流、发送失败或再次发题均不得沿用旧轮授权。
+		if ((grant?.mode === "turn" && grant.used) || turn?.sending) resetPermission();
+		const selected = grant;
+		try {
+			return await prepareSend(id, writeTarget);
+		} catch (error) {
+			if (selected === grant) resetPermission();
+			throw error;
+		}
+	}
+	async function prepareSend(id: string, writeTarget?: WriteTarget) {
 		if (state().busy) throw new Error("请等待本地工具就绪");
-		if (!sessionId && state().enabled) {
+		const write = turnWrite(writeTarget);
+		if (!sessionId) {
 			sessionId = id;
-			await enable(state().ids, state().automatic);
+			if (state().enabled) await configure((signal) => bind(id, state().ids, signal));
 		} else if (sessionId && id !== sessionId) {
 			throw new Error("会话已切换");
 		}
 		if (state().awaitingConnection) throw new Error("请连接本机或停止本轮");
+		checkInferredBinding(active, write);
 		stopped = false;
 		waitingForAction = false;
 		waitingChecks = 0;
+		const sending: LocalTurn = { binding: active, sending: true, write, grant };
+		if (grant) grant.used = true;
+		turn = sending;
+		return (eventIds: readonly string[]) => {
+			if (turn !== sending || !sending.sending || id !== sessionId) return;
+			sending.sending = false;
+			// 只认本次发送返回的唯一 ID，不能把下一条看到的用户事件当作自己的消息。
+			if (eventIds.length === 1 && eventIds[0]) sending.eventId = eventIds[0];
+			else resetPermission();
+			// 同轮其他 Function 也会触发 running。只有新轮受理后才放下旧回执，
+			// 并隔离仍在途的旧清单回填或手动核对。
+			if (!stopped && sending.eventId && retryResult && sending.eventId !== retryResult.turnEventId) {
+				invalidate();
+				handled.add(key(retryResult.call));
+				retryResult = undefined;
+				set({ busy: false, error: undefined, errorCode: undefined });
+			}
+			refresh();
+		};
 	}
 
 	async function submit(id: string, call: LocalToolCall, result: LocalToolOutput, signal: AbortSignal) {
-		retryResult = { call, result };
-		await client.submitLocalToolOutput(id, result, signal);
+		if (result.is_error) resetPermission();
+		const write = turn?.write;
+		retryResult = { turnEventId: turn?.eventId, call, result };
+		const accepted = await client.submitLocalToolOutput(id, result, signal);
 		signal.throwIfAborted();
+		rememberWrite(write, call, result, accepted.event_ids);
+		if (accepted.event_ids.length !== 1 || !accepted.event_ids[0]) resetPermission();
+		if (call.name === "kit_local_catalog" && !result.is_error) catalogs.add(key(call));
 		handled.add(key(call));
 		retryResult = undefined;
 	}
-	async function execute(id: string, call: LocalToolCall, signal: AbortSignal, decision?: boolean) {
+	async function execute(
+		id: string,
+		current: Binding,
+		call: LocalToolCall,
+		signal: AbortSignal,
+		decision?: Decision,
+		readProof = false,
+	) {
+		const write = turn?.write;
+		if (write) guardedBinding = true;
+		const scope = guardedBinding ? { turnEventId: turn?.eventId, writeTarget: write?.target } : {};
 		runningCall = call;
 		set({ busy: true, running: call.name, pending: undefined });
 		try {
+			signal.throwIfAborted();
+			const approved = !!decision || (authorized() && current.confirm.includes(call.name));
 			const value =
 				decision === false
 					? { output: "用户拒绝了本机工具调用", is_error: true }
-					: execution.parse(await host.request({ op: "execute", sessionId: id, call, approved: decision === true }));
+					: execution.parse(
+							await host.request({
+								op: "execute",
+								bindingId: current.bindingId,
+								sessionId: id,
+								...scope,
+								call,
+								approved,
+							}),
+						);
 			signal.throwIfAborted();
-			await submit(id, call, withIdentity(call, value), signal);
+			if (write && writes.has(call.name) && value.is_error) write.blocked = true;
+			await submit(id, call, withIdentity(call, value, readProof), signal);
 		} finally {
 			if (runningCall === call) runningCall = undefined;
 		}
@@ -275,73 +560,138 @@ export function createLocalToolsController(client: Client, host: Host) {
 				disconnect();
 				set(failure(new LocalToolError("unsupported")));
 			}
-			set({ awaitingConnection: false });
+			set(waiting());
 			return;
 		}
 		if (!active) {
-			set({ awaitingConnection: remote.pending.some(isEntry) });
+			set(waitingForBinding(remote, turn, interruptedRequests));
 			return;
 		}
+
 		return active;
 	}
 
-	function nextCall(remote: LocalToolState, tools: LocalToolDefinition[]) {
+	function fromCurrentCatalog(remote: LocalToolState, call: LocalToolCall) {
+		const matches = remote.catalogs?.filter((c) => c.request_event_id === call.request_event_id);
+		const source = matches?.length === 1 ? matches[0] : undefined;
+		const thread = (id?: string) => id ?? "thrd_main";
+		if (!source || thread(call.session_thread_id) !== thread(source.session_thread_id)) return false;
+		return catalogs.has(
+			key({
+				session_thread_id: source.session_thread_id,
+				request_event_id: source.catalog_request_event_id,
+				call_id: source.catalog_call_id,
+			}),
+		);
+	}
+
+	function verifyTurn(remote: LocalToolState, current: Binding) {
+		if (!turn?.eventId || turn.binding !== current || turn.eventId !== remote.turn_event_id)
+			throw new LocalToolError("targetChanged");
+		if (canonical(turn.write?.target) !== canonical(remote.write_target)) {
+			if (turn.write) turn.write.blocked = true;
+			throw new LocalToolError("targetChanged");
+		}
+		if (turn.write && remote.write_blocked) turn.write.blocked = true;
+		return turn.write;
+	}
+
+	function nextCall(remote: LocalToolState, current: Binding) {
+		if (turn?.finished && !retryResult) return;
 		const raw = remote.pending.find(
 			(item) => isEntry(item) && !interruptedRequests.has(item.request_event_id) && !handled.has(key(item)),
 		);
-		if (!raw) return;
-		const target = resolveCall(raw, tools);
+		if (!raw || turn?.sending) return;
+		const write = verifyTurn(remote, current);
+		if (raw.name === "kit_local_call" && !fromCurrentCatalog(remote, raw)) {
+			// 新一轮可能沿用旧目录清单。只允许先重新查清单，不能用新清单追认这个请求。
+			return {
+				call: raw,
+				value: {
+					output: "本次授权的清单尚未核实。请先调用 kit_local_catalog 获取当前清单，再发起新请求。",
+					is_error: true,
+				},
+			};
+		}
+		const target = resolveCall(raw, current, write);
 		if ("output" in target) return { call: raw, value: target };
-		return { call: target };
+		return { call: target, readProof: target.name === "kit_local_read" && remote.read_proof_supported === true };
 	}
 
 	async function processNext(
 		id: string,
 		remote: LocalToolState,
 		signal: AbortSignal,
-		decision?: boolean,
+		approval?: Approval,
 		retry?: boolean,
 	) {
 		const current = verifyBinding(remote);
 		if (!current) return;
-		const next = nextCall(remote, current.tools);
-		const call = next?.call;
 		if (retryResult) {
 			const saved = retryResult;
-			if (canonical(call) === canonical(saved.call)) {
-				if (retry) await submit(id, saved.call, saved.result, signal);
-				return;
-			}
-			if (remote.pending.some((item) => key(item) === key(saved.call))) throw new LocalToolError("stale");
-			retryResult = undefined;
+			// 空待办也可能仅表示历史尚未追上。只重交原结果，不根据其他待办重跑。
+			const pending = remote.pending.find((item) => key(item) === key(saved.call));
+			if (!pending) throw new LocalToolError("receipt");
+			const next = nextCall({ ...remote, pending: [pending] }, current);
+			if (canonical(next?.call) !== canonical(saved.call)) throw new LocalToolError("stale");
+			if (retry) await submit(id, saved.call, saved.result, signal);
+			return;
 		}
-		await routeCall(id, current.confirm, next, signal, decision);
+		await routeCall(id, current, nextCall(remote, current), signal, approval);
+	}
+
+	function verifyDecision(approval: Approval, call?: LocalToolCall) {
+		if (call && canonical(state().pending) === approval.original && canonical(call) === approval.original) return;
+		if (turn?.write) turn.write.blocked = true;
+		throw new LocalToolError("stale");
+	}
+
+	function authorized() {
+		return !!grant && turn?.grant === grant && !turn.finished;
+	}
+
+	function authorizeDecision(current: Binding, decision?: Decision) {
+		if (active !== current || turn?.binding !== current || turn.finished) throw new LocalToolError("targetChanged");
+		if (decision === "turn" || decision === "session") {
+			// 只在远端仍是原审批卡、原绑定与原目标且写入校验通过后升级，后续写入仍需逐笔通过保护。
+			grant = { mode: decision, used: true };
+			turn.grant = grant;
+		}
 	}
 
 	async function routeCall(
 		id: string,
-		confirm: string[],
+		current: Binding,
 		next: ReturnType<typeof nextCall>,
 		signal: AbortSignal,
-		decision?: boolean,
+		approval?: Approval,
 	) {
 		const call = next?.call;
-		if (decision !== undefined && canonical(state().pending) !== canonical(call)) {
-			throw new LocalToolError("stale");
-		}
+		const write = turn?.write;
+		if (approval) verifyDecision(approval, call);
 		if (!call) return set({ pending: undefined });
 		if (next.value) return submit(id, call, withIdentity(call, next.value), signal);
-		if (confirm.includes(call.name) && !state().automatic && decision === undefined) {
+		const skipped = write && checkWrite(write, call);
+		if (skipped) {
+			set({ pending: undefined });
+			return submit(id, call, withIdentity(call, skipped), signal);
+		}
+		if (!approval && needsApproval(current, call, authorized(), write)) {
 			set({ pending: call });
 			return;
 		}
-		await execute(id, call, signal, decision);
+		authorizeDecision(current, approval?.decision);
+		await execute(id, current, call, signal, approval?.decision, next.readProof);
 	}
 
 	function afterCheck(submitted: boolean) {
 		reading = false;
-		set({ busy: false, running: undefined });
+		// 手动核对也可能被阶段变化打断。只要原结果还在，就保持暂停。
+		set({ busy: false, running: undefined, ...(retryResult ? failure(new LocalToolError("receipt")) : {}) });
 		if (state().pending || state().error) return;
+		scheduleCheck(submitted);
+	}
+	function scheduleCheck(submitted: boolean) {
 		// 清单回填也会立即触发下一次 Function 调用，SSE 可能早于回填响应到达。
 		if (active) {
 			timer = setTimeout(refresh, submitted ? 500 : 5000);
@@ -361,13 +711,14 @@ export function createLocalToolsController(client: Client, host: Host) {
 				? new LocalToolError("execution")
 				: error;
 		if (state().running && !retryResult) disconnect();
-		set({ ...failure(reason), pending: undefined, automatic: false });
+		set({ ...failure(reason), pending: undefined });
 	}
 	function checkSession(retry: boolean) {
+		if (state().errorCode === "targetChanged" || state().errorCode === "upgradeRequired") return;
 		if (stopped || reading || state().busy || (state().error && !retry)) return;
 		return sessionId;
 	}
-	async function check(decision?: boolean, retry = false) {
+	async function check(approval?: Approval, retry = false) {
 		const id = checkSession(retry);
 		if (!id) return;
 		const { signal } = generation;
@@ -375,12 +726,12 @@ export function createLocalToolsController(client: Client, host: Host) {
 		reading = true;
 		const handledBefore = handled.size;
 		clearTimeout(timer);
-		if (decision !== undefined || retry) set({ busy: true, error: undefined, errorCode: undefined });
+		if (approval || retry) set({ busy: true, error: undefined, errorCode: undefined });
 		try {
 			const remote = await client.localTools(id, signal);
 			signal.throwIfAborted();
 			if (epoch !== approvalEpoch) return;
-			await processNext(id, remote, signal, decision, retry);
+			await processNext(id, remote, signal, approval, retry);
 		} catch (error) {
 			if (!signal.aborted) failedCheck(error);
 		} finally {
@@ -392,11 +743,12 @@ export function createLocalToolsController(client: Client, host: Host) {
 		waitingForAction = false;
 		// 其他页面结束了本轮。只取消待办查询，不能中断用户正在进行的本机配置。
 		if (!active && !state().busy) invalidate();
-		if (state().awaitingConnection) set({ awaitingConnection: false });
+		if (state().awaitingConnection) set(waiting());
 	}
 	function finishRemoteTurn(interrupted: boolean) {
 		approvalEpoch++;
 		finishWaiting();
+		if (state().errorCode === "targetChanged") set({ error: undefined, errorCode: undefined });
 		const pending = state().pending;
 		if (interrupted && !stopped) {
 			const call = runningCall ?? retryResult?.call;
@@ -413,6 +765,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 		return !active;
 	}
 	function applyInterruptedRequests(ids: readonly string[]) {
+		if (turn?.eventId && !turn.finished && ids.some((id) => !interruptedRequests.has(id))) resetPermission();
 		interruptedRequests = new Set(ids);
 		const call = runningCall ?? retryResult?.call;
 		if (!stopped && call && interruptedRequests.has(call.request_event_id)) {
@@ -427,6 +780,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 		return false;
 	}
 	function refresh(requiresAction?: boolean, interrupted: boolean | readonly string[] = false) {
+		if (interrupted === true) resetPermission();
 		if (typeof interrupted !== "boolean" && applyInterruptedRequests(interrupted)) return;
 		if (requiresAction === false && finishRemoteTurn(interrupted === true)) return;
 		if (requiresAction && !stopped) {
@@ -438,13 +792,12 @@ export function createLocalToolsController(client: Client, host: Host) {
 	function reconcileStop(remote: LocalToolState) {
 		const current = verifyBinding(remote);
 		if (!current) return;
-		const saved = retryResult;
-		if (saved && remote.pending.some((item) => key(item) === key(saved.call))) {
+		// 中断响应丢失时，空待办也不能证明回填已送达或调用已关闭。
+		if (retryResult) {
 			set(failure(new LocalToolError("receipt")));
 			return;
 		}
-		retryResult = undefined;
-		const next = nextCall(remote, current.tools);
+		const next = nextCall(remote, current);
 		if (!next) set({ pending: undefined });
 		else if (canonical(next.call) !== canonical(state().pending)) {
 			set({ pending: undefined, ...failure(new LocalToolError("stale")) });
@@ -452,7 +805,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 	}
 	async function recoverStop(signal: AbortSignal) {
 		// 远端可能已收到中断但丢失响应。只查状态，不派发、不重交结果。
-		set({ automatic: false, running: undefined });
+		set({ running: undefined });
 		if (!sessionId || (!active && !state().awaitingConnection)) return;
 		try {
 			const remote = await client.localTools(sessionId, signal);
@@ -469,15 +822,17 @@ export function createLocalToolsController(client: Client, host: Host) {
 			busy: false,
 			running: undefined,
 			pending: undefined,
-			awaitingConnection: false,
-			...(state().errorCode === "receipt" ? { error: undefined, errorCode: undefined } : {}),
+			...waiting(),
+			...(["receipt", "targetChanged"].includes(state().errorCode ?? "")
+				? { error: undefined, errorCode: undefined }
+				: {}),
 		});
 	}
 	function executionUnknown(interrupted: boolean) {
 		disconnect();
 		set({
 			...failure(new LocalToolError("execution")),
-			awaitingConnection: !interrupted,
+			...waiting(interrupted ? undefined : "unbound"),
 		});
 	}
 	async function interruptBoth(interrupt?: () => Promise<void>) {
@@ -491,6 +846,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 		if (stopped) return;
 		stopped = true;
 		invalidate();
+		resetPermission();
 		const { signal } = generation;
 		const running = state().running;
 		set({ busy: true });
@@ -511,6 +867,8 @@ export function createLocalToolsController(client: Client, host: Host) {
 	async function cancelRemotelyInterruptedCall(call: LocalToolCall) {
 		// 远端已中断，只取消本机操作，并忽略分页历史可能短暂返还的旧调用。
 		handled.add(key(call));
+		// 定向中断可能放下尚未收到确认的回执。即使本轮其他线程仍在运行，也不能换 ID 再写。
+		if (turn?.write && writes.has(call.name)) turn.write.blocked = true;
 		const stopping = cancel();
 		const { signal } = generation;
 		try {
@@ -528,11 +886,18 @@ export function createLocalToolsController(client: Client, host: Host) {
 		subscribe: store.subscribe,
 		connect,
 		enable,
+		setPermission,
 		beforeSend,
+		finishTurn,
 		select,
 		refresh,
-		decide: async (allow: boolean) => {
-			if (state().pending) await check(allow);
+		decide: async (allow: Decision, expectedCall?: LocalToolCall) => {
+			if (typeof allow !== "boolean" && allow !== "turn" && allow !== "session") return;
+			const pending = state().pending;
+			if (!pending) return;
+			const original = canonical(pending);
+			if (expectedCall !== undefined && canonical(expectedCall) !== original) return;
+			await check({ decision: allow, original });
 		},
 		retry: () => check(undefined, true),
 		cancel,

@@ -1,3 +1,4 @@
+import { isDirectLocalTool } from "../protocol/direct-local-tools.ts";
 import { eventDataOf, interruptThreadOf, type SessionEvent, threadIdOf } from "../protocol/events.ts";
 
 type Pending = Map<string, { id: string; thread?: string }>;
@@ -10,7 +11,10 @@ function updatePending(pending: Pending, event: SessionEvent) {
 	if (typeof data?.call_id !== "string") return;
 	const key = JSON.stringify([thread, data.call_id]);
 	if (event.type === "function_call_output") pending.delete(key);
-	else if (event.event_id && (data.name === "kit_local_call" || data.name === "kit_local_catalog"))
+	else if (
+		event.event_id &&
+		(data.name === "kit_local_call" || data.name === "kit_local_catalog" || isDirectLocalTool(data.name))
+	)
 		pending.set(key, { id: event.event_id, thread });
 }
 

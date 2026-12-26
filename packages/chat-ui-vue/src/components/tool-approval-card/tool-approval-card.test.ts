@@ -16,6 +16,49 @@ const approval: ChatToolApproval = {
 };
 
 describe("ToolApprovalCard（Vue）", () => {
+	it("缺少完整原文时说明原因，只保留拒绝决定", () => {
+		const request: ChatToolApproval = {
+			...approval,
+			name: "write",
+			tool_type: "builtin",
+			write_blocked: true,
+			write_block_reason: "copy_unverified",
+		};
+		const wrapper = mount(ToolApprovalCard, {
+			props: { approval: request, onDecision: vi.fn(), onDenyAndDraft: vi.fn(), onRefresh: vi.fn() },
+		});
+		expect(wrapper.get('[role="alert"]').text()).toContain("无法核实完整的本机原文");
+		expect(wrapper.text()).not.toContain("改为本机任务");
+		expect(wrapper.findAll("button").find((b) => b.text() === "允许")?.element.disabled).toBe(true);
+	});
+	it("冲突的云写不可允许，拒绝并改为本机任务只触发宿主核实", async () => {
+		const request: ChatToolApproval = {
+			...approval,
+			name: "write",
+			tool_type: "builtin",
+			request_event_id: "req",
+			arguments: JSON.stringify({ file_path: "/mnt/session/outputs/TODO.md", content: "<script>text</script>" }),
+			write_target: { location: "local", path: "docs/TODO.md" },
+			write_blocked: true,
+		};
+		const onDecision = vi.fn();
+		const onDenyAndDraft = vi.fn(async () => undefined);
+		const wrapper = mount(ToolApprovalCard, {
+			props: { approval: request, onDecision, onDenyAndDraft, onRefresh: vi.fn() },
+		});
+		expect(wrapper.get("code").text()).toBe("/mnt/session/outputs/TODO.md");
+		expect(wrapper.get("pre").text()).toBe("<script>text</script>");
+		expect(wrapper.find("script").exists()).toBe(false);
+		expect(wrapper.text()).toContain("docs/TODO.md");
+		expect(wrapper.get('[role="alert"]').text()).toContain("无法批准");
+		const buttons = wrapper.findAll("button");
+		const allow = buttons.find((button) => button.text() === "允许")!;
+		expect(allow.element.disabled).toBe(true);
+		await allow.trigger("click");
+		await buttons.find((button) => button.text() === "拒绝并改为本机任务")!.trigger("click");
+		expect(onDenyAndDraft).toHaveBeenCalledExactlyOnceWith(request);
+		expect(onDecision).not.toHaveBeenCalled();
+	});
 	it("点击允许提交 allow 决策", async () => {
 		const onDecision = vi.fn(async () => undefined);
 		const wrapper = mount(ToolApprovalCard, {

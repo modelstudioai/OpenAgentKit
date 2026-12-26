@@ -7,6 +7,7 @@ import { stringify } from "smol-toml";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createLocalTools } from "../src/index.js";
 import { startLoopback } from "../src/loopback.js";
+import type { FunctionDefinition } from "../src/tools.js";
 
 let temp: string;
 const home = vi.hoisted(() => ({ path: "" }));
@@ -97,7 +98,14 @@ const mcpReply = (
 				{
 					name: "echo",
 					description: ["Echo", secret].join(" "),
-					inputSchema: { type: "object", properties: { text: { type: "string", default: secret } } },
+					inputSchema: {
+						type: "object",
+						properties: {
+							text: { type: "string", default: secret },
+							default: { type: "integer", minimum: 1, default: 42 },
+							examples: { type: "string", examples: [secret] },
+						},
+					},
 				},
 				{ name: "plain", inputSchema: { type: "object" } },
 				{ name: "other", description: "Other", inputSchema: { type: "object" } },
@@ -133,13 +141,22 @@ async function verifyMcp(file: string, secrets: string[]) {
 			ids: ["mcp:valid:echo"],
 			sessionId: "s",
 			automatic: false,
-		})) as { tools: { name: string }[]; confirm: string[] };
+		})) as { bindingId: string; tools: FunctionDefinition[]; confirm: string[] };
 		expect(binding.tools).toHaveLength(1);
 		expect(JSON.stringify([binding, catalog])).not.toContain(marker);
+		expect(binding.tools[0]).toMatchObject({
+			name: expect.stringMatching(/^kit_local_mcp_[0-9a-f]{12}$/),
+			description: "本机 MCP valid / echo：Echo [已隐藏]",
+		});
+		expect(binding.tools[0]?.parameters).toEqual({
+			type: "object",
+			properties: { text: { type: "string" }, default: { type: "integer", minimum: 1 }, examples: { type: "string" } },
+		});
 		const name = binding.tools[0]?.name;
 		expect(binding.confirm).toEqual([name]);
 		const action = {
 			op: "execute",
+			bindingId: binding.bindingId,
 			sessionId: "s",
 			call: { name, call_id: "call", request_event_id: "event", arguments: { text: "echo-body-1" } },
 		};
@@ -153,10 +170,13 @@ async function verifyMcp(file: string, secrets: string[]) {
 		const path = "report1.md";
 		const text = "1 of 10, false, production";
 		await writeFile(join(temp, path), [text, marker, ...secrets].join("\n"));
-		await local.request({ op: "bind", ids: ["glob", "read"], sessionId: "s", automatic: false });
+		const files = (await local.request({ op: "bind", ids: ["glob", "read"], sessionId: "s", automatic: false })) as {
+			bindingId: string;
+		};
 		const runFile = (name: string, args: Record<string, string>) =>
 			local.request({
 				op: "execute",
+				bindingId: files.bindingId,
 				sessionId: "s",
 				approved: false,
 				call: { name, call_id: name, request_event_id: "file-event", arguments: args },
@@ -194,6 +214,71 @@ it("用户导入 JSON 后通过真实 stdio 做发现与调用，拒绝非回环
 		}),
 	);
 	await verifyMcp(file, ["k9", "argument-marker"]);
+});
+
+it("同名前缀的 MCP 按短名精确调用，重名操作停用且不影响同服务其他工具", async () => {
+	const script = `const reply=${mcpReply.toString()};
+	require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
+		const input=JSON.parse(line);
+		if(input.id===undefined) return;
+		const response=reply(input,"");
+		if(input.method==="tools/list"){
+			const inputSchema={type:"object",properties:{sku:{type:"string"}},required:["sku"]};
+			response.result.tools=[
+				{name:"lookup_stock",title:"查询库存",inputSchema},
+				{name:"duplicate",inputSchema},{name:"duplicate",inputSchema}
+			];
+		}
+		if(input.method==="tools/call") response.result={content:[{type:"text",text:[process.argv[1],input.params.name,input.params.arguments.sku].join(" ")}]};
+		process.stdout.write(JSON.stringify(response)+"\\n");
+	});`;
+	const services = ["warehouse_inventory_lookup_stock_a", "warehouse_inventory_lookup_stock_b"];
+	const mcpConfig = join(temp, "config.json");
+	const mcpServers = Object.fromEntries(
+		services.map((name, i) => [name, { command: process.execPath, args: ["-e", script, String(i)] }]),
+	);
+	await writeFile(mcpConfig, JSON.stringify({ mcpServers }));
+	const local = await createLocalTools({ workspace: temp, stateDir: join(temp, "state"), mcpConfig });
+	try {
+		const ids = services.map((name) => `mcp:${name}:lookup_stock`);
+		async function bind(ids: string[]) {
+			return (await local.request({ op: "bind", ids, sessionId: "s", automatic: false })) as {
+				bindingId: string;
+				tools: FunctionDefinition[];
+			};
+		}
+		function run(bindingId: string, name: string) {
+			return local.request({
+				op: "execute",
+				bindingId,
+				sessionId: "s",
+				approved: true,
+				call: { name, call_id: name, request_event_id: "lookup", arguments: { sku: "DEMO-42" } },
+			});
+		}
+		const list = (await local.request({ op: "list" })) as { tools: { id: string; kind: string }[] };
+		expect(list.tools.filter((tool) => tool.kind === "mcp").map((tool) => tool.id)).toEqual(ids);
+		await expect(bind([`mcp:${services[0]}:duplicate`])).rejects.toThrow("本机工具已变化");
+		const { tools, bindingId } = await bind(ids);
+		expect(tools[0]!.name).not.toBe(tools[1]!.name);
+		for (const [i, tool] of tools.entries()) {
+			expect(tool.name).toMatch(/^kit_local_mcp_[0-9a-f]{12}$/);
+			expect(tool.description).toBe(`本机 MCP ${services[i]} / lookup_stock：查询库存`);
+			expect(tool.parameters).toMatchObject({ required: ["sku"] });
+			expect(await run(bindingId, tool.name)).toEqual({
+				is_error: false,
+				output: JSON.stringify([{ type: "text", text: `${i} lookup_stock DEMO-42` }]),
+			});
+		}
+		await local.request({ op: "list" });
+		const next = await bind(ids.slice(1));
+		expect(next.tools).toEqual(tools.slice(1));
+		await expect(run(bindingId, tools[1]!.name)).rejects.toThrow("绑定已失效");
+		expect(await run(next.bindingId, tools[0]!.name)).toMatchObject({ is_error: true });
+		expect(await run(next.bindingId, `${tools[1]!.name}_copy`)).toMatchObject({ is_error: true });
+	} finally {
+		await local.close();
+	}
 });
 
 it("结构化诊断中的 MCP 名称只保留清洗后的末段", async () => {

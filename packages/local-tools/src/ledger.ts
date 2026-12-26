@@ -18,6 +18,11 @@ export class Ledger {
 		private readonly origin: string,
 	) {}
 
+	// 回执正文仅供原绑定复用。磁盘上的执行记录继续阻止其他绑定重跑同一调用。
+	discardResults() {
+		this.results.clear();
+	}
+
 	async once(session: string, call: Call, run: () => Promise<Result>, signal: AbortSignal) {
 		const key = sha(
 			JSON.stringify([this.origin, session, call.session_thread_id, call.request_event_id, call.call_id]),

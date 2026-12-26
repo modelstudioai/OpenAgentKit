@@ -23,7 +23,7 @@ function createsAgent(entry: ResourcePlanResult["plan"]["actions"][number]) {
 function publicationSummary(entry: ResourcePlanResult["plan"]["actions"][number]) {
 	if (!createsAgent(entry)) return { summary: entry.reason };
 	return {
-		summary: `${entry.reason} · 自动注册 kit_ask_user、kit_local_catalog 和 kit_local_call，使用本机工具仍需会话授权`,
+		summary: `${entry.reason} · 自动注册七项本机工具、Skill 与 MCP 的清单和调用入口及澄清工具，使用本机工具仍需会话授权`,
 		summary_key: "publish.resources.agentLocalTools",
 		summary_params: { reason: entry.reason },
 	};

@@ -33,16 +33,41 @@ test("只从原生选择器取路径，取消扩展选择保留绑定，取消�
 	const tools = new DesktopTools(api, () => child, choose);
 	await expect(tools.request({ op: "mcpConfig" })).rejects.toThrow("请先选择工作区");
 	await tools.request({ op: "configure", workspace: "/other", mcpConfig: "/other.json" });
-	const call = tools.request({ op: "execute" });
+	const bind = { op: "bind", sessionId: "s", ids: ["write"], automatic: false };
+	const binding = tools.request(bind);
+	const summary = {
+		bindingId: "local-grant",
+		inferredWriteProtection: true,
+		tools: [{ type: "function", name: "kit_local_write", description: "write", parameters: {} }],
+		confirm: ["kit_local_write"],
+	};
+	child.emit("message", { id: 1, data: summary });
+	await expect(binding).resolves.toEqual(summary);
+	const execute = {
+		op: "execute",
+		sessionId: "s",
+		bindingId: summary.bindingId,
+		turnEventId: "turn-1",
+		writeTarget: { location: "local", path: "notes.md", source: "inferred" },
+		call: {
+			request_event_id: "e",
+			call_id: "c",
+			name: "kit_local_write",
+			arguments: { path: "notes.md", content: "ok" },
+		},
+		approved: true,
+	};
+	const call = tools.request(execute);
 	await expect(tools.request({ op: "mcpConfig" })).resolves.toBe(false);
 	const cancel = tools.request({ op: "cancel" });
 	expect(child.postMessage.mock.calls).toEqual([
 		[{ settings: { workspace: "/workspace", serverOrigin: "https://kit.example.test" } }],
-		[{ id: 1, input: { op: "execute" } }],
-		[{ id: 2, input: { op: "cancel" } }],
+		[{ id: 1, input: bind }],
+		[{ id: 2, input: execute }],
+		[{ id: 3, input: { op: "cancel" } }],
 	]);
-	child.emit("message", { id: 2, data: null });
-	child.emit("message", { id: 1, data: { is_error: true, output: "已取消" } });
+	child.emit("message", { id: 3, data: null });
+	child.emit("message", { id: 2, data: { is_error: true, output: "已取消" } });
 	await expect(cancel).resolves.toBeNull();
 	await expect(call).resolves.toMatchObject({ is_error: true });
 	child.emit("exit", 0);

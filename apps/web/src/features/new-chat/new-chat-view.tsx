@@ -1,7 +1,7 @@
 import { useAgentResources } from "@openagentkit/sdk/agents/hooks";
 import type { AgentSummary } from "@openagentkit/sdk/protocol";
 import { ErrorState, type SenderRef } from "@openagentpack/kit-chat-ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AGENT_AVATARS } from "../../lib/agent-avatars.ts";
 import type { LocalWorkspace } from "../../lib/local-tools.ts";
@@ -134,6 +134,7 @@ const PROMPTS: { key: PromptKey; icon: keyof typeof PROMPT_ICONS }[] = [
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: 视图组装按设计稿自上而下平铺（问候、Sender、功能行、选择面板），拆分反而割裂稿面顺序
 export function NewChatView({
 	local,
+	writeProtection,
 	agents,
 	agentsLoading,
 	agentsLoaded,
@@ -145,6 +146,7 @@ export function NewChatView({
 	onSend,
 }: {
 	local?: LocalWorkspace;
+	writeProtection?: ReactNode;
 	agents: AgentSummary[];
 	agentsLoading: boolean;
 	/** 目录是否已完成首轮加载（Shell 侧持久 query 快照，跨视图重挂载不重置）。 */
@@ -445,7 +447,9 @@ export function NewChatView({
 					<ExperienceSender
 						ref={senderRef}
 						localTools={
-							local && selected && selected.permission !== "read" ? <LocalToolsButton workspace={local} /> : null
+							local && selected && selected.permission !== "read" ? (
+								<LocalToolsButton workspace={local} writeProtection={writeProtection} />
+							) : null
 						}
 						items={attachmentItems}
 						skills={senderSkills}

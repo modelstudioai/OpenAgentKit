@@ -81,6 +81,8 @@ export interface GatewayLocalTools {
 	requiresAction: boolean;
 	pendingIds: string[];
 	clarification?: boolean;
+	/** 仅限已核实的当前会话工具集合。缺省表示无法保证云端写入受限。 */
+	writeProtection?: "approval" | "read_only";
 	mode: LocalToolState["mode"];
 }
 

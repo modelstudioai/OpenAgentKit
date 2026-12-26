@@ -1,11 +1,13 @@
-import type {
-	ApplyRequest,
-	OperationView,
-	PlanResponse,
-	RemoteAgentVersionDetail,
-	ResourceDraftAgentCreateResult,
-	ResourceDraftOverview,
-	ResourceDraftView,
+import {
+	type ApplyRequest,
+	clarificationFunction,
+	kitLocalFunctions,
+	type OperationView,
+	type PlanResponse,
+	type RemoteAgentVersionDetail,
+	type ResourceDraftAgentCreateResult,
+	type ResourceDraftOverview,
+	type ResourceDraftView,
 } from "@openagentkit/sdk/protocol";
 import type { APIRequestContext, Locator, Page, Request } from "@playwright/test";
 import { expect } from "@playwright/test";
@@ -184,6 +186,8 @@ export async function seedPresetAgent(request: APIRequestContext, slug: string):
 		base_revision: overview.project_revision,
 		name: slug,
 		model: "auto",
+		// 本机写入审批用例需要可核验的云端限制，不能用未声明工具的 Agent 代替。
+		tools: { builtin: ["read", "write"], permissions: { write: "ask" } },
 	});
 	const plan = await admin<PlanResponse>(`${base}/plan`, "POST", { action: "publish" });
 	expect(plan.diff).toMatchObject([
@@ -206,12 +210,11 @@ export async function seedPresetAgent(request: APIRequestContext, slug: string):
 	const detail = await admin<RemoteAgentVersionDetail>(
 		`remote/agents/${binding.remote_id}/versions/${binding.version}`,
 	);
-	expect(detail.configuration.tools).toEqual(
-		expect.arrayContaining([
-			expect.objectContaining({ type: "function", name: "kit_local_catalog" }),
-			expect.objectContaining({ type: "function", name: "kit_local_call" }),
-		]),
-	);
+	const tools = detail.configuration.tools;
+	if (!Array.isArray(tools)) throw new Error("Mock 发布版本缺少工具声明");
+	const functions = tools.filter((tool) => tool.type === "function");
+	expect(functions).toHaveLength(10);
+	expect(functions).toEqual(expect.arrayContaining([...kitLocalFunctions(), clarificationFunction()]));
 	await admin("agents", "POST", {
 		slug,
 		display_name: slug,

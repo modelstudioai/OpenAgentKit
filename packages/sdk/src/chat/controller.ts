@@ -1,9 +1,11 @@
 import {
 	type AttachmentRef,
 	composeSkillDirective,
+	composeWriteTarget,
 	KitError,
 	type ToolApprovalDecision,
 	ToolApprovalDecisionSchema,
+	type WriteTarget,
 } from "../protocol/index.ts";
 import type { ChatProvider } from "../providers/contract.ts";
 import { streamWithSessionHistory } from "./history-stream.ts";
@@ -16,14 +18,18 @@ export interface ChatSnapshot extends SessionSnapshot {
 }
 
 export interface ChatSendOptions {
+	writeTarget?: WriteTarget;
 	clientMessageId?: string;
 	attachments?: AttachmentRef[];
 	skills?: string[];
+	/** 仅回传本次发送受理的 Provider 事件 ID，不从 SSE、历史或乐观消息推断。 */
+	onAcknowledged?: (eventIds: readonly string[]) => void;
 }
 
 /** 乐观气泡与服务端发送层共用同一 compose（ADR-0016）：气泡投影按协议 token 显示，回显前后视觉一致。 */
 function optimisticSkillText(text: string, options: ChatSendOptions): string {
-	return options.skills?.length ? composeSkillDirective(text, options.skills) : text;
+	const value = options.skills?.length ? composeSkillDirective(text, options.skills) : text;
+	return options.writeTarget ? composeWriteTarget(value, options.writeTarget) : value;
 }
 
 /** 正文保持输入原文（含 /name 标记），skills 授权名单并列上送，服务端负责 token 转换。 */
@@ -31,6 +37,7 @@ function sendRequestBody(text: string, clientMessageId: string, options: ChatSen
 	return {
 		text,
 		client_message_id: clientMessageId,
+		...(options.writeTarget ? { write_target: options.writeTarget } : {}),
 		...(options.skills?.length ? { skills: options.skills } : {}),
 		...(options.attachments?.length ? { attachments: options.attachments } : {}),
 	};
@@ -200,11 +207,16 @@ export function createChatController(
 			approval.server_label,
 			approval.session_thread_id,
 			approval.arguments,
+			approval.write_target,
+			approval.write_blocked,
+			approval.write_block_reason,
 		]);
 	}
 	function validateDecision(decision: ToolApprovalDecision, reviewed: string | undefined) {
 		const approval = approvalFor(decision);
 		if (!approval?.actionable || approval.status !== "pending") throw new KitError("conflict", "审批已过期或已经处理");
+		if (decision.result === "allow" && approval.write_blocked)
+			throw new KitError("forbidden", "云端请求与本轮写入限制冲突");
 		if (reviewed !== undefined && approvalFingerprint(approval) !== reviewed)
 			throw new KitError("conflict", "工具参数已经变化，请重新查看并确认");
 	}
@@ -240,14 +252,17 @@ export function createChatController(
 				clientMessageId,
 				...(sendOptions.attachments?.length ? { attachments: sendOptions.attachments } : {}),
 			});
+			let eventIds: readonly string[] = [];
 			try {
 				const result = await client.sendMessage(sessionId, sendRequestBody(text, clientMessageId, sendOptions));
 				assertCurrent();
 				store.acknowledgePending(pending.messageId, result.event_ids, pending.generation);
+				if (result.accepted && result.session_id === sessionId) eventIds = result.event_ids;
 			} catch (error) {
 				if (!disposed) store.setPendingStatus(pending.messageId, "failed", pending.generation);
 				throw error;
 			}
+			sendOptions.onAcknowledged?.(eventIds);
 		},
 		async stop() {
 			assertLive();

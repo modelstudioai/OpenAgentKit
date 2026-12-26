@@ -1,5 +1,5 @@
 import { computed, type MaybeRefOrGetter, onMounted, onScopeDispose, shallowRef, toValue, watch } from "vue";
-import type { AttachmentRef, MessageFileAssociation, ToolApprovalDecision } from "../../protocol/index.ts";
+import type { AttachmentRef, MessageFileAssociation, ToolApprovalDecision, WriteTarget } from "../../protocol/index.ts";
 import type { ChatProvider } from "../../providers/contract.ts";
 import { createKitChatProvider } from "../../providers/kit/provider.ts";
 import { useOptionalKitContext } from "../../providers/kit/vue/context.ts";
@@ -137,7 +137,13 @@ export function useChat(input: MaybeRefOrGetter<string | null | UseChatOptions>)
 
 	async function send(
 		text: string,
-		sendOptions?: { sessionId?: string; attachments?: AttachmentRef[]; skills?: string[] },
+		sendOptions?: {
+			sessionId?: string;
+			attachments?: AttachmentRef[];
+			skills?: string[];
+			writeTarget?: WriteTarget;
+			onAcknowledged?: (eventIds: readonly string[]) => void;
+		},
 	) {
 		assertActive();
 		const sid = sendOptions?.sessionId ?? sessionId.value;
@@ -154,6 +160,8 @@ export function useChat(input: MaybeRefOrGetter<string | null | UseChatOptions>)
 			detach(next);
 		}
 		await entry!.controller.send(text, {
+			onAcknowledged: sendOptions?.onAcknowledged,
+			writeTarget: sendOptions?.writeTarget,
 			...(sendOptions?.attachments?.length ? { attachments: sendOptions.attachments } : {}),
 			...(sendOptions?.skills?.length ? { skills: sendOptions.skills } : {}),
 		});

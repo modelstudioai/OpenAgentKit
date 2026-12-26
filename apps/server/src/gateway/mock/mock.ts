@@ -461,9 +461,8 @@ export function createMockGateway(
 ): ProviderGateway {
 	const remoteAgents = initialRemoteAgents.map((agent) => ({ ...agent }));
 	const publishedResources: MockPublishedResource[] = [];
-	const publishedFunctions = (id: string, version: number | undefined) =>
-		publishedResources.find((entry) => entry.type === "agent" && entry.remote_id === id && entry.version === version)
-			?.localFunctions;
+	const publishedAgent = (id: string, version: number | undefined) =>
+		publishedResources.find((entry) => entry.type === "agent" && entry.remote_id === id && entry.version === version);
 	const publishedRosters = new Map<string, unknown>();
 	const recordPublished = (resources: MockPublishedResource[], rosters: MockPublishedAgentRoster[] = []) => {
 		for (const roster of rosters) publishedRosters.set(`${roster.agent_id}:${roster.version}`, roster.multiagent);
@@ -579,6 +578,11 @@ export function createMockGateway(
 		emitArtifact: boolean,
 	) => {
 		const id = () => `evt_${randomUUID().slice(0, 8)}`;
+		// 为本机与沙箱同名文件提供可重放的云端读取事件；不访问真实磁盘。
+		const cloudRead = /^请?读取云端 README\.md[。！]?$/i.test(text.trim());
+		const tool_name = cloudRead ? "read" : "echo";
+		const call_id = `${messageId}_${tool_name}`;
+		const tool_input = cloudRead ? { file_path: "/mnt/session/uploads/README.md" } : { text };
 		await delay(20);
 		if (generation !== session.generation) return;
 		push(session, {
@@ -586,7 +590,7 @@ export function createMockGateway(
 			type: "tool_call",
 			role: "assistant",
 			created_at: new Date().toISOString(),
-			metadata: { tool_name: "echo", call_id: `${messageId}_echo`, tool_input: { text } },
+			metadata: { tool_name, call_id, tool_input },
 		});
 		await delay(30);
 		if (generation !== session.generation) return;
@@ -595,8 +599,8 @@ export function createMockGateway(
 			type: "tool_call_output",
 			role: "assistant",
 			created_at: new Date().toISOString(),
-			metadata: { tool_name: "echo", call_id: `${messageId}_echo` },
-			content: [{ type: "text", text: `echo:${text.slice(0, 20)}` }],
+			metadata: { tool_name, call_id },
+			content: [{ type: "text", text: cloudRead ? "CLOUD-README" : `echo:${text.slice(0, 20)}` }],
 		});
 		if (emitArtifact) {
 			await delay(20);
@@ -779,7 +783,7 @@ export function createMockGateway(
 		});
 	};
 
-	const generate = async (session: MockSession, text: string, emitArtifact: boolean) => {
+	const generate = async (session: MockSession, text: string, emitArtifact: boolean, simulateTools = true) => {
 		const generation = session.generation;
 		const multiAgent = /multi.?agent|多\s*Agent|多智能体/i.test(text);
 		await delay(30);
@@ -795,13 +799,15 @@ export function createMockGateway(
 		if (!messageId) return;
 		// 触发词「失败/报错」让回合以 failed 收敛：给侧栏失败状态一个可演示路径。
 		const failed = /失败|报错/.test(text);
-		await runTail(session, text, messageId, generation, emitArtifact, multiAgent);
+		if (simulateTools) await runTail(session, text, messageId, generation, emitArtifact, multiAgent);
 		finishTurn(session, failed, generation);
 	};
 
 	return {
 		mode: "mock",
-		...mockLocalToolGateway(sessions, push, generate),
+		...mockLocalToolGateway(sessions, push, (session, text, emitArtifact) =>
+			generate(session, text, emitArtifact, false),
+		),
 		resourceDraftDocument(id, assetRoot, storage) {
 			return createYamlDraftGateway({
 				id,
@@ -829,6 +835,7 @@ export function createMockGateway(
 					throw new KitError("not_found", "智能体版本不存在");
 			}
 			const id = `sess_mock_${randomUUID().slice(0, 8)}`;
+			const published = publishedAgent(agentId, agentVersion ?? agent?.version);
 			sessions.set(id, {
 				id,
 				status: "idle",
@@ -840,10 +847,9 @@ export function createMockGateway(
 				turns: 0,
 				threads: [],
 				agent_id: agentId,
-				localPreset: !!publishedFunctions(agentId, agentVersion ?? agent?.version),
-				clarification: publishedFunctions(agentId, agentVersion ?? agent?.version)?.some(
-					(tool) => tool.name === clarificationFunctionName,
-				),
+				localPreset: !!published?.localFunctions,
+				clarification: published?.localFunctions?.some((tool) => tool.name === clarificationFunctionName),
+				writeProtection: published?.protectedTools?.writeProtection,
 				bindings: structuredClone(input),
 				createdAt: Date.now(),
 			});
@@ -895,9 +901,11 @@ export function createMockGateway(
 				created_at: new Date().toISOString(),
 				metadata: { status: "running" },
 			});
-			if (beginMockFunction(session, input.text, push)) return { event_ids: [userEvent.event_id as string] };
-			if (/approval|审批/.test(input.text)) beginApproval(session, input.text);
-			else void generate(session, input.text, /artifact|文件|报告/.test(input.text));
+			// 保护提示仍保留在用户事件中，不让它触发 Mock 的审批、附件或本机演示关键词。
+			const text = session.writeProtection ? input.text.replace(/^【本轮文件写入限制】[^\n]*\n/, "") : input.text;
+			if (beginMockFunction(session, text, push)) return { event_ids: [userEvent.event_id as string] };
+			if (/approval|审批/.test(text)) beginApproval(session, text);
+			else void generate(session, text, /artifact|文件|报告/.test(text));
 			return { event_ids: [userEvent.event_id as string] };
 		},
 		async respondToolApproval(sessionId, input) {
@@ -1103,7 +1111,9 @@ export function createMockGateway(
 		async getRemoteAgentVersionDetail(agentId, version) {
 			const agent = remoteAgents.find((item) => item.agent_id === agentId);
 			if (!agent || !Number.isSafeInteger(version) || version < 1 || version > agent.version) return null;
-			const local = publishedFunctions(agentId, version);
+			const published = publishedAgent(agentId, version);
+			const local = published?.localFunctions;
+			const permissions = published?.protectedTools?.permissions;
 			return {
 				agent_id: agentId,
 				name: agent.name,
@@ -1117,7 +1127,14 @@ export function createMockGateway(
 						? [
 								{
 									type: "builtin_toolkit",
-									configs: [{ name: "read-file", enabled: true, permission_policy: { type: "always_allow" } }],
+									...(permissions ? { default_config: { enabled: false } } : {}),
+									configs: permissions
+										? Array.from(permissions, ([name, value]) => ({
+												name,
+												enabled: true,
+												permission_policy: { type: `always_${value}` },
+											}))
+										: [{ name: "read-file", enabled: true, permission_policy: { type: "always_allow" } }],
 								},
 								...structuredClone(local),
 							]

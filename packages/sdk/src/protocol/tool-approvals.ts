@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { eventDataOf, type SessionEvent, sessionStatusOf, stopReasonOf, threadIdOf } from "./events.ts";
+import { isCloudRead, parseToolArguments, WriteTargetSchema, writeScope } from "./write-target.ts";
 
 export const ToolApprovalDecisionSchema = z.object({
 	batch_id: z.string().min(1),
@@ -10,6 +11,9 @@ export const ToolApprovalDecisionSchema = z.object({
 export type ToolApprovalDecision = z.infer<typeof ToolApprovalDecisionSchema>;
 
 export const ToolApprovalSchema = z.object({
+	write_target: WriteTargetSchema.optional(),
+	write_blocked: z.boolean().optional(),
+	write_block_reason: z.enum(["copy_mismatch", "copy_unverified"]).optional(),
 	batch_id: z.string(),
 	call_id: z.string(),
 	request_event_id: z.string().nullable(),
@@ -25,6 +29,7 @@ export const ToolApprovalSchema = z.object({
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>;
 
 export const ToolApprovalsResponseSchema = z.object({
+	write_target: WriteTargetSchema.optional(),
 	requires_action: z.boolean(),
 	batch_id: z.string().nullable(),
 	pending_call_ids: z.array(z.string()),
@@ -93,13 +98,49 @@ export function deriveApprovalState(
 		const response = readApprovalResponse(event);
 		if (response) responses.set(response.key, response.result);
 	}
+	return restrictApprovals(
+		{
+			requires_action: requiresAction,
+			batch_id: batchId,
+			pending_call_ids: pending,
+			requests: [...requests.entries()].map(([key, request]) => {
+				const result = responses.get(key);
+				return result ? { ...request, actionable: false, status: "submitted", result } : request;
+			}),
+		},
+		events,
+	);
+}
+
+/** 使用完整历史判断本轮范围。禁止批准时仍保留拒绝和停止入口。 */
+export function restrictApprovals(
+	state: ToolApprovalsResponse,
+	events: readonly SessionEvent[],
+): ToolApprovalsResponse {
+	const scope = writeScope(events);
+	if (!scope) return state;
+	const { target, local, writes } = scope;
 	return {
-		requires_action: requiresAction,
-		batch_id: batchId,
-		pending_call_ids: pending,
-		requests: [...requests.entries()].map(([key, request]) => {
-			const result = responses.get(key);
-			return result ? { ...request, actionable: false, status: "submitted", result } : request;
+		...state,
+		write_target: target,
+		requests: state.requests.map((request) => {
+			if (isCloudRead(request.tool_type, request.name)) return request;
+			const args = parseToolArguments(request.arguments);
+			const path = args?.file_path;
+			const validPath = typeof path === "string" && WriteTargetSchema.safeParse({ location: "cloud", path }).success;
+			const allowed =
+				(target.location === "cloud" || (target.location === "confirm" && !target.source)) &&
+				!local &&
+				!scope.unanswered &&
+				request.tool_type === "builtin" &&
+				(request.name === "write" || request.name === "edit") &&
+				!!request.request_event_id &&
+				writes.size === 1 &&
+				writes.has(request.request_event_id) &&
+				validPath &&
+				(args?.path === undefined || args.path === path) &&
+				(!target.path || target.path === path);
+			return { ...request, write_target: target, write_blocked: !allowed };
 		}),
 	};
 }

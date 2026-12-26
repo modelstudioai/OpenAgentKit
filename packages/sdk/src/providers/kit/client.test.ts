@@ -25,3 +25,16 @@ describe("KitClient v2 contract", () => {
 		await expect(client.config()).rejects.toMatchObject({ code: "conflict" });
 	});
 });
+
+it("旧 Server 未声明保护能力时不发送，用户指定本机绝对路径在预检前拒绝", async () => {
+	const fetchImpl = vi.fn(async (_url: RequestInfo | URL) => Response.json({ data: { mode: "preset", pending: [] } }));
+	const client = createKitClient({ baseUrl: "https://kit.example", fetchImpl });
+	const send = (path: string) =>
+		client.sendMessage("test", { text: "生成", write_target: { location: "local", path } });
+	for (const path of ["/etc/log", "C:\\log", "../log", "foo//bar", "file\nname"])
+		await expect(send(path)).rejects.toMatchObject({ code: "invalid_request" });
+	expect(fetchImpl).not.toHaveBeenCalled();
+	await expect(send("TODO.md")).rejects.toMatchObject({ code: "invalid_request" });
+	expect(fetchImpl).toHaveBeenCalledOnce();
+	expect(fetchImpl.mock.calls[0]?.[0]).toMatch(/local-tools$/);
+});

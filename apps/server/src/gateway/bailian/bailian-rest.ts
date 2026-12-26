@@ -1,9 +1,11 @@
 import { KitError } from "@openagentkit/sdk/protocol";
 import type { SessionMemoryStoreResource } from "@openagentpack/sdk";
 import { type BailianCredentials, redactSecrets } from "../../config.ts";
+import { buildSdkContext } from "./sdk-context.ts";
+import { localSessionOverride } from "./sdk-write-protection.ts";
 
 /**
- * bailian REST 直连：gateway 内部的**窄口子**，只覆盖「建会话时绑定资源」这一条路径。
+ * bailian REST 直连：gateway 内部的**窄口子**，只覆盖建会话时的版本引用、来源指令与资源绑定。
  *
  * 存在理由（实测证据见 docs/research/bailian-session-file-mount.md）：
  * - 指定 Agent 历史版本须传 `agent:{id,version}`；安装版 SDK 建会话不能传版本。
@@ -34,7 +36,7 @@ export function workspaceBaseUrl(credentials: BailianCredentials): string {
 	throw new KitError("internal", "bailian 需要 BAILIAN_BASE_URL 或 BAILIAN_WORKSPACE_ID");
 }
 
-export function createBailianRest(credentials: BailianCredentials) {
+export function createBailianRest(credentials: BailianCredentials, context = () => buildSdkContext(credentials)) {
 	const baseUrl = workspaceBaseUrl(credentials);
 
 	async function post(path: string, body: Record<string, unknown>): Promise<RawBailianSession> {
@@ -47,7 +49,9 @@ export function createBailianRest(credentials: BailianCredentials) {
 		if (!res.ok)
 			throw new KitError(
 				"provider_error",
-				`bailian ${path} → HTTP ${res.status}: ${redactSecrets(text.slice(0, 300))}`,
+				typeof body.agent === "object" && body.agent !== null && "system" in body.agent
+					? `bailian ${path} → HTTP ${res.status}，会话创建未确认，请核对原会话`
+					: `bailian ${path} → HTTP ${res.status}: ${redactSecrets(text.slice(0, 300))}`,
 				{ retryable: res.status >= 500 },
 			);
 		return JSON.parse(text) as RawBailianSession;
@@ -55,7 +59,7 @@ export function createBailianRest(credentials: BailianCredentials) {
 
 	return {
 		/** 建会话并挂载文件与记忆资源；`environmentId` 省略时由 provider 用 agent 默认环境（实测可行）。 */
-		createSessionWithResources(input: {
+		async createSessionWithResources(input: {
 			agentId: string;
 			agentVersion?: number;
 			title?: string;
@@ -64,8 +68,11 @@ export function createBailianRest(credentials: BailianCredentials) {
 			vaultIds?: string[];
 			resources?: BailianSessionResource[];
 		}): Promise<RawBailianSession> {
+			const override = await localSessionOverride(await context(), input.agentId, input.agentVersion);
 			return post("/sessions", {
-				agent: input.agentVersion !== undefined ? { id: input.agentId, version: input.agentVersion } : input.agentId,
+				agent:
+					override ??
+					(input.agentVersion !== undefined ? { id: input.agentId, version: input.agentVersion } : input.agentId),
 				...(input.vaultIds?.length ? { vault_ids: input.vaultIds } : {}),
 				...(input.environmentId ? { environment_id: input.environmentId } : {}),
 				...(input.title ? { title: input.title } : {}),

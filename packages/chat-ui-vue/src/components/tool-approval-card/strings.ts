@@ -13,6 +13,13 @@ export interface ToolApprovalCardStrings {
 	};
 	deny: string;
 	allow: string;
+	cloudWrite: string;
+	pathUnknown: string;
+	blocked: string;
+	copy_mismatch: string;
+	copy_unverified: string;
+	denyAndDraft: string;
+	guard: { local: string; cloud: string; none: string; confirm: string };
 	submitting: string;
 	stop: string;
 	refreshing: string;
@@ -40,6 +47,13 @@ const toolApprovalCardStrings: KitStringTable<ToolApprovalCardStrings> = {
 		},
 		deny: "拒绝",
 		allow: "允许",
+		cloudWrite: "实际写入位置 · 云端沙箱",
+		pathUnknown: "路径未明确，请核对参数",
+		blocked: "请求与本轮写入限制冲突，无法批准。",
+		copy_mismatch: "待写内容与本机原文不同，无法批准。请拒绝本次写入并核对内容。",
+		copy_unverified: "无法核实完整的本机原文，已阻止写入。请检查读取范围和连接状态。",
+		denyAndDraft: "拒绝并改为本机任务",
+		guard: { local: "本轮仅本机", cloud: "本轮仅云端", none: "本轮只读", confirm: "本轮写入前确认" },
 		submitting: "正在提交…",
 		stop: "停止执行",
 		refreshing: "正在刷新…",
@@ -65,6 +79,14 @@ const toolApprovalCardStrings: KitStringTable<ToolApprovalCardStrings> = {
 		},
 		deny: "Deny",
 		allow: "Allow",
+		cloudWrite: "Write destination · Cloud sandbox",
+		pathUnknown: "Unknown path. Review the parameters.",
+		blocked: "This request conflicts with the write restriction for this turn and cannot be allowed.",
+		copy_mismatch: "The proposed content differs from the local source. Deny this write and review the content.",
+		copy_unverified:
+			"The full local source could not be verified. Writing is blocked. Check the read range and connection.",
+		denyAndDraft: "Deny and draft a local task",
+		guard: { local: "Local only", cloud: "Cloud only", none: "Read only", confirm: "Confirm before writing" },
 		submitting: "Submitting…",
 		stop: "Stop execution",
 		refreshing: "Refreshing…",

@@ -100,12 +100,14 @@ export const ToolCallCard = defineComponent({
 				});
 			}
 			const { verb, badge } = toolSummary(props.part, toolSummaryStrings[locale]);
+			const kind = props.part.toolSource;
 			return h(
 				ProcessStep,
 				{
 					ariaLabel,
 					verb,
 					preview: badge,
+					source: kind ? { kind, label: toolSummaryStrings[locale].source[kind] } : undefined,
 					status: strings.status[status],
 					state,
 					className: props.className,

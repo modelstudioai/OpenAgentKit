@@ -1,8 +1,14 @@
+import { clarificationFunction, kitLocalFunctions } from "@openagentkit/sdk/protocol";
+import { setDefaultFetch } from "@openagentpack/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { filesFromResources, workspaceBaseUrl } from "../src/gateway/bailian/bailian-rest.ts";
+import { localSourceRule } from "../src/gateway/bailian/sdk-write-protection.ts";
 import { createSdkGateway } from "../src/module/gateways.ts";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+	vi.unstubAllGlobals();
+	setDefaultFetch(undefined);
+});
 
 /**
  * 保护的是「挂载回显 → kit 契约」的映射与 base url 推导：
@@ -15,6 +21,7 @@ describe("bailian REST 窄口子", () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (input: string, init: RequestInit) => {
+				if (init.method !== "POST") return Response.json({ id: "agent-1", version: 1, tools: [] });
 				calls.push({ url: input, body: JSON.parse(String(init.body)) });
 				return Response.json({ id: "session-version", status: "idle" });
 			}),
@@ -66,3 +73,65 @@ describe("bailian REST 窄口子", () => {
 		expect(filesFromResources(undefined)).toEqual([]);
 	});
 });
+
+it.each([undefined, 3])("仅新建完整声明的会话合成来源规则并绑定实际版本 %s", async (version) => {
+	const seen: unknown[] = [];
+	const original = "保留整个原指令，脱敏示例 [redacted]。\n不要自行修改。  ";
+	const tools = [...kitLocalFunctions(), clarificationFunction()];
+	let system = original;
+	setDefaultFetch(async () => Response.json({ id: "agent_1", version: 3, tools, system }));
+	vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+		seen.push(JSON.parse(String(init.body)).agent);
+		return Response.json({ id: "sesn_one", status: "idle" });
+	});
+	const sdk = createSdkGateway({ apiKey: "test-key", baseUrl: "https://provider.example.test/api/v1/agentstudio" });
+	const create = () => sdk.createSession({ agentId: "agent_1", agentVersion: version });
+	await create();
+	system = `${original}\n${localSourceRule}`;
+	await create();
+	const expected = { type: "agent_with_overrides", id: "agent_1", version: 3, system };
+	expect(seen).toEqual([expected, expected]);
+	tools[0]!.description = "旧版本";
+	await create();
+	expect(seen[2]).toEqual(version ? { id: "agent_1", version } : "agent_1");
+});
+
+it("没有指令原文时沿用原始引用，失败响应不能回显原文或重发", async () => {
+	const tools = [...kitLocalFunctions(), clarificationFunction()];
+	const data = { id: "agent_1", version: 1, tools };
+	let attach = false;
+	setDefaultFetch(async () => Response.json({ ...data, ...(attach && { system: "private-instructions" }) }));
+	const posts: unknown[] = [];
+	vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+		const { agent } = JSON.parse(String(init.body));
+		posts.push(agent);
+		if (attach) return Response.json({ message: agent.system }, { status: 400 });
+		return Response.json({ id: "sesn_a" });
+	});
+	const sdk = createSdkGateway({ apiKey: "test-key", baseUrl: "https://provider.example.test/api/v1/agentstudio" });
+	const run = () => sdk.createSession({ agentId: data.id, agentVersion: 1 });
+	await run();
+	expect(posts).toEqual([{ id: data.id, version: 1 }]);
+	attach = true;
+	await expect(run()).rejects.toMatchObject({
+		code: "provider_error",
+		message: expect.not.stringContaining("private-instructions"),
+	});
+	expect(posts).toHaveLength(2);
+});
+
+it.each([{ status: "archived" }, { config: { tools: kitLocalFunctions().slice(0, 2) } }])(
+	"不向归档或内外冲突的 Agent 合成会话指令 %j",
+	async (extras) => {
+		const tools = [...kitLocalFunctions(), clarificationFunction()];
+		setDefaultFetch(async () => Response.json({ id: "agent_1", version: 3, system: "原始指令", tools, ...extras }));
+		const requests: unknown[] = [];
+		vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+			requests.push(JSON.parse(String(init.body)).agent);
+			return Response.json({ id: "sesn_a" });
+		});
+		const sdk = createSdkGateway({ apiKey: "test-key", baseUrl: "https://provider.example.test/api/v1/agentstudio" });
+		await sdk.createSession({ agentId: "agent_1", agentVersion: 3 });
+		expect(requests).toEqual([{ id: "agent_1", version: 3 }]);
+	},
+);

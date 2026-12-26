@@ -19,6 +19,8 @@ export interface FunctionDefinition {
 export interface Result {
 	output: string;
 	is_error: boolean;
+	/** 仅完整、未经改写的本机文本读取结果可携带。 */
+	read_proof?: { complete: true; bytes: number };
 }
 
 export interface Action {
@@ -52,9 +54,9 @@ export function sha(value: string) {
 	return createHash("sha256").update(value).digest("hex");
 }
 
-export function toolName(prefix: string, value: string) {
-	const suffix = value.replace(/[^a-zA-Z0-9_]/g, "_").slice(0, 25);
-	return `kit_local_${prefix}_${suffix}_${sha(value).slice(0, 12)}`;
+// 来源和用途写入已清洗的说明。调用名只用完整身份的摘要，避免截断服务名或泄露目录名。
+export function toolName(prefix: "mcp" | "skill_read" | "skill_run", id: string) {
+	return `kit_local_${prefix}_${sha(id).slice(0, 12)}`;
 }
 
 // 只有固定的本地说明可以直接返回，系统错误、stderr 与 MCP 异常原文不跨边界。

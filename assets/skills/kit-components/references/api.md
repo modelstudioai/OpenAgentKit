@@ -1712,12 +1712,12 @@ export function ToolCallCard({ part, className, contentMaxHeight, strings: strin
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
-| `part` | 是 | `{ type: "tool"; toolId: string; name: string; status: "running" \| "done" \| "error"; input?: unknown; output?: unknown; startedAt?: string; endedAt?: string; } & { id?: string; }` |
+| `part` | 是 | `{ type: "tool"; toolId: string; toolSource?: "local" \| "cloud"; extensionLabel?: string; catalogThread?: string; name: string; status: "running" \| "done" \| "error"; input?: unknown; output?: unknown; startedAt?: string; endedAt?: string; } & { id?: string; }` |
 | `className` | 否 | `string \| undefined` |
 | `contentMaxHeight` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<ToolCallCardStrings> \| undefined` |
 
-<!-- source-sha256: 4ddf6c2d04efb5da34968fac663471d55371ea6ec8093627681acaa299c3a99a; doc-sha256: f32b30a2cf0add6cd26f3ea0ad125937beac9126063c0991b1cd89404a3b06fa -->
+<!-- source-sha256: 01d9b4602c22d415d9ab101170242d025e58bd7edce626348a570359b4ef208d; doc-sha256: f32b30a2cf0add6cd26f3ea0ad125937beac9126063c0991b1cd89404a3b06fa -->
 
 ## Prompts
 
@@ -2588,9 +2588,10 @@ export function ToolApprovalCard(props: ToolApprovalCardProps): JSX.Element;
 | `onDecision` | 是 | `(decision: ToolApprovalDecision) => Promise<void>` |
 | `onRefresh` | 是 | `() => Promise<void>` |
 | `onStop` | 否 | `(() => void) \| undefined` |
+| `onDenyAndDraft` | 否 | `((approval: ChatToolApproval) => Promise<void>) \| undefined` |
 | `strings` | 否 | `Partial<ToolApprovalCardStrings> \| undefined` |
 
-<!-- source-sha256: ab7c16e3e2dc220350c630594f262dfdc7bef5aa7b3666f84324dca1d304b3aa; doc-sha256: 0ed0ea8507c3b049c5558fe45100f43d538921f59b59003e61972c174ca78237 -->
+<!-- source-sha256: edde9a7aefe0032f1a075dc009c09dab00165b420b60c29e40503fdd04ff5fe3; doc-sha256: 0ed0ea8507c3b049c5558fe45100f43d538921f59b59003e61972c174ca78237 -->
 
 ## ClarificationCard
 
@@ -2631,18 +2632,19 @@ export function ClarificationCard({ call, onResponse, strings: override, }: { ca
 - approvals 为空时不渲染，回调与 ToolApprovalCard 相同。
 
 ```ts
-export function ToolApprovalGroup({ approvals, onDecision, onRefresh, onStop, strings: stringsOverride, }: { approvals: ChatToolApproval[]; onDecision: (decision: ToolApprovalDecision) => Promise<void>; onRefresh: () => Promise<void>; onStop?: () => void; strings?: Partial<ToolApprovalGroupStrings>; }): JSX.Element | null;
+export function ToolApprovalGroup({ approvals, onDecision, onDenyAndDraft, onRefresh, onStop, strings: stringsOverride, }: { approvals: ChatToolApproval[]; onDecision: (decision: ToolApprovalDecision) => Promise<void>; onDenyAndDraft?: (approval: ChatToolApproval) => Promise<void>; onRefresh: () => Promise<void>; onStop?: () => void; strings?: Partial<ToolApprovalGroupStrings>; }): JSX.Element | null;
 ```
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `approvals` | 是 | `ChatToolApproval[]` |
 | `onDecision` | 是 | `(decision: ToolApprovalDecision) => Promise<void>` |
+| `onDenyAndDraft` | 否 | `((approval: ChatToolApproval) => Promise<void>) \| undefined` |
 | `onRefresh` | 是 | `() => Promise<void>` |
 | `onStop` | 否 | `(() => void) \| undefined` |
 | `strings` | 否 | `Partial<ToolApprovalGroupStrings> \| undefined` |
 
-<!-- source-sha256: 5ee2695567a5d978bee5cf4bc08247499bb7b92a6293597b7e993a0409c80b19; doc-sha256: 0ed0ea8507c3b049c5558fe45100f43d538921f59b59003e61972c174ca78237 -->
+<!-- source-sha256: b5261961eb532aa18c10717b090cbb28bacb015993154c4ae5675aa190c5c71e; doc-sha256: 0ed0ea8507c3b049c5558fe45100f43d538921f59b59003e61972c174ca78237 -->
 
 ## PlazaCard
 
@@ -4028,12 +4030,15 @@ import type { ChatStrings } from "@openagentpack/kit-chat-ui";
 来自 `@openagentkit/sdk/chat`。
 
 ```ts
-export type ChatToolApproval = Omit<{ batch_id: string; call_id: string; request_event_id: string | null; name: string; arguments: unknown; tool_type: string; actionable: boolean; server_label?: string | undefined; session_thread_id?: string | undefined; status?: "pending" | "submitted" | "uncertain" | undefined; result?: "allow" | "deny" | undefined; }, "status"> & { status: "pending" | "submitting" | "submitted" | "uncertain" | "stale"; };
+export type ChatToolApproval = Omit<{ batch_id: string; call_id: string; request_event_id: string | null; name: string; arguments: unknown; tool_type: string; actionable: boolean; write_target?: { location: "local" | "cloud" | "none" | "confirm"; path?: string | undefined; source?: "inferred" | undefined; } | undefined; write_blocked?: boolean | undefined; write_block_reason?: "copy_mismatch" | "copy_unverified" | undefined; server_label?: string | undefined; session_thread_id?: string | undefined; status?: "pending" | "submitted" | "uncertain" | undefined; result?: "allow" | "deny" | undefined; }, "status"> & { status: "pending" | "submitting" | "submitted" | "uncertain" | "stale"; };
 ```
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
+| `write_target` | 否 | `{ location: "local" \| "cloud" \| "none" \| "confirm"; path?: string \| undefined; source?: "inferred" \| undefined; } \| undefined` |
 | `batch_id` | 是 | `string` |
+| `write_blocked` | 否 | `boolean \| undefined` |
+| `write_block_reason` | 否 | `"copy_mismatch" \| "copy_unverified" \| undefined` |
 | `call_id` | 是 | `string` |
 | `request_event_id` | 是 | `string \| null` |
 | `name` | 是 | `string` |
@@ -4573,7 +4578,7 @@ import type { MessageListStrings } from "@openagentpack/kit-chat-ui";
 来自 `@openagentkit/sdk/messages`。
 
 ```ts
-export type MessagePart = ({ type: "text"; text: string; } | { type: "reasoning"; text: string; status?: "streaming" | "done" | "failed" | "interrupted"; startedAt?: string; } | { type: "tool"; toolId: string; name: string; status: "running" | "done" | "error"; input?: unknown; output?: unknown; startedAt?: string; endedAt?: string; } | { type: "artifact"; artifact: ArtifactDescriptor; } | { type: "attachment"; file: AttachmentRef; } | { type: "status"; text: string; } | { type: "sub-agent"; threadId: string; } | { type: "unknown"; label: string; value: unknown; }) & { id?: string; };
+export type MessagePart = ({ type: "text"; text: string; } | { type: "reasoning"; text: string; status?: "streaming" | "done" | "failed" | "interrupted"; startedAt?: string; } | { type: "tool"; toolId: string; toolSource?: "local" | "cloud"; extensionLabel?: string; catalogThread?: string; name: string; status: "running" | "done" | "error"; input?: unknown; output?: unknown; startedAt?: string; endedAt?: string; } | { type: "artifact"; artifact: ArtifactDescriptor; } | { type: "attachment"; file: AttachmentRef; } | { type: "status"; text: string; } | { type: "sub-agent"; threadId: string; } | { type: "unknown"; label: string; value: unknown; }) & { id?: string; };
 ```
 
 | 字段 | 必填 | 类型 |
@@ -5631,6 +5636,7 @@ import type { ToolApprovalCardProps } from "@openagentpack/kit-chat-ui";
 | `onDecision` | 是 | `(decision: ToolApprovalDecision) => Promise<void>` |
 | `onRefresh` | 是 | `() => Promise<void>` |
 | `onStop` | 否 | `(() => void) \| undefined` |
+| `onDenyAndDraft` | 否 | `((approval: ChatToolApproval) => Promise<void>) \| undefined` |
 | `strings` | 否 | `Partial<ToolApprovalCardStrings> \| undefined` |
 
 
@@ -5649,6 +5655,13 @@ import type { ToolApprovalCardStrings } from "@openagentpack/kit-chat-ui";
 | `status` | 是 | `{ pending: string; submitting: string; submitted: string; uncertain: string; stale: string; }` |
 | `deny` | 是 | `string` |
 | `allow` | 是 | `string` |
+| `cloudWrite` | 是 | `string` |
+| `pathUnknown` | 是 | `string` |
+| `blocked` | 是 | `string` |
+| `copy_mismatch` | 是 | `string` |
+| `copy_unverified` | 是 | `string` |
+| `denyAndDraft` | 是 | `string` |
+| `guard` | 是 | `{ local: string; cloud: string; none: string; confirm: string; }` |
 | `submitting` | 是 | `string` |
 | `stop` | 是 | `string` |
 | `refreshing` | 是 | `string` |
@@ -5723,7 +5736,8 @@ import type { ToolSummaryStrings } from "@openagentpack/kit-chat-ui";
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
-| `verbs` | 是 | `{ readFile: string; writeFile: string; search: string; runCommand: string; }` |
+| `source` | 是 | `{ local: string; cloud: string; }` |
+| `verbs` | 是 | `{ readFile: string; writeFile: string; editFile: string; list: string; glob: string; grep: string; search: string; runCommand: string; catalog: string; extension: string; mcp: string; skill: string; script: string; }` |
 
 
 ### TooltipSide

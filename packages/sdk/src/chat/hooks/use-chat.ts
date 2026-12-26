@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import type { AttachmentRef, MessageFileAssociation, ToolApprovalDecision } from "../../protocol/index.ts";
+import type { MessageFileAssociation, ToolApprovalDecision } from "../../protocol/index.ts";
 import type { ChatProvider } from "../../providers/contract.ts";
 import { createKitChatProvider } from "../../providers/kit/provider.ts";
 import { useOptionalKitContext } from "../../providers/kit/react/context.tsx";
-import { type ChatController, createChatController } from "../controller.ts";
+import { type ChatController, type ChatSendOptions, createChatController } from "../controller.ts";
 import type { ProviderTurn } from "../provider-turn.ts";
 
 /** controller 按 sessionId 懒创建：允许「先建会话再发送」的同一闭包内调用。 */
@@ -23,10 +23,7 @@ export interface UseChatResult {
 	approvals: ReturnType<ChatController["getSnapshot"]>["approvals"];
 	refreshApprovals: () => Promise<void>;
 	submitApproval: (decision: ToolApprovalDecision) => Promise<void>;
-	send: (
-		text: string,
-		options?: { sessionId?: string; attachments?: AttachmentRef[]; skills?: string[] },
-	) => Promise<void>;
+	send: (text: string, options?: Omit<ChatSendOptions, "clientMessageId"> & { sessionId?: string }) => Promise<void>;
 	/** 注入会话详情的 message_files 关联；刷新后历史用户气泡据此补附件分片。 */
 	setMessageFiles: (entries: MessageFileAssociation[] | null) => void;
 	stop: () => Promise<void>;
@@ -116,8 +113,8 @@ export function useChat(input: string | null | UseChatOptions): UseChatResult {
 		if (controller) void controller.connect().catch(() => undefined);
 	}, [entry, controller]);
 
-	const send = useCallback(
-		async (text: string, options?: { sessionId?: string; attachments?: AttachmentRef[]; skills?: string[] }) => {
+	const send = useCallback<UseChatResult["send"]>(
+		async (text, options) => {
 			assertActive();
 			const sid = options?.sessionId ?? sessionId;
 			if (!sid) throw new Error("kit-sdk/chat/hooks: useChat 需要 sessionId");
@@ -140,6 +137,8 @@ export function useChat(input: string | null | UseChatOptions): UseChatResult {
 							};
 			}
 			await entryRef.current.controller.send(text, {
+				onAcknowledged: options?.onAcknowledged,
+				writeTarget: options?.writeTarget,
 				...(options?.attachments?.length ? { attachments: options.attachments } : {}),
 				...(options?.skills?.length ? { skills: options.skills } : {}),
 			});

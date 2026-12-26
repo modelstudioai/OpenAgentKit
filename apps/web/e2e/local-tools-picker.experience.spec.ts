@@ -29,7 +29,10 @@ function installDesktop(apiBaseUrl: string) {
 				const tools = [
 					{ id: "read", kind: "file", confirmation: false },
 					{ id: "list", kind: "file", confirmation: false },
+					{ id: "glob", kind: "file", confirmation: false },
+					{ id: "grep", kind: "file", confirmation: false },
 					{ id: "write", kind: "file" },
+					{ id: "edit", kind: "file" },
 					{ id: "shell", kind: "shell" },
 					{ id: "skill:project:notes", kind: "skill", source: "project" },
 					...(mcp
@@ -85,10 +88,11 @@ test("本地工具审批：桌面更换 MCP 与 Skill 来源保留其他勾选�
 	await expect(mcpGroup.getByRole("checkbox")).toHaveCount(0);
 	await expect(chooseMcp).toBeVisible();
 	await expect(chooseSkills).toBeVisible();
-	await checked(["read", "list"]);
-	await tool("read").uncheck();
-	const retained = ["list", "write", "shell", "skill:project:notes"];
-	for (const id of retained.slice(1)) await tool(id).check();
+	await expect(dialog.getByTestId("local-tools-included")).toContainText("终端命令");
+	await expect(dialog.getByRole("checkbox")).toHaveCount(1);
+	await checked([]);
+	const retained = ["skill:project:notes"];
+	await tool("skill:project:notes").check();
 	await chooseMcp.click();
 	await expect(tool("mcp:demo:source-1")).toBeVisible();
 	await checked(retained);
@@ -115,12 +119,17 @@ test("本地工具审批：桌面更换 MCP 与 Skill 来源保留其他勾选�
 	await checked(final);
 	await dialog.getByTestId("local-tools-enable").click();
 	await expect(trigger).toContainText("已启用");
+	await page.getByTestId("local-permission-trigger").click();
+	await page.getByTestId("local-permission-session").click();
+	await page.getByRole("alertdialog").getByRole("button", { name: "会话允许" }).click();
+	await expect(page.getByTestId("local-permission-trigger")).toHaveAccessibleName("本地工具执行权限 · 当前会话自动");
 	await trigger.click();
 	await checked(final);
-	await dialog.getByRole("switch", { name: "全自动" }).click();
-	const policies = dialog.getByText("全自动", { exact: true }).and(dialog.locator("label span"));
-	await expect(policies).toHaveCount(final.length - 1);
+	const policies = dialog.getByText("当前会话自动", { exact: true }).and(dialog.locator("label span"));
+	await expect(policies).toHaveCount(final.length);
 	const edges = await policies.evaluateAll((labels) => labels.map((label) => label.getBoundingClientRect().right));
 	expect(Math.max(...edges) - Math.min(...edges)).toBeLessThan(1);
 	await expect(dialog).toHaveJSProperty("scrollWidth", await dialog.evaluate((node) => node.clientWidth));
+	await dialog.getByTestId("local-tools-enable").click();
+	await expect(page.getByTestId("local-permission-trigger")).toHaveAccessibleName("本地工具执行权限 · 每次确认");
 });

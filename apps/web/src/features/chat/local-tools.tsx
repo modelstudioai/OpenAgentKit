@@ -1,23 +1,30 @@
 import type { UseChatResult } from "@openagentkit/sdk/chat/hooks";
 import type { LocalToolsState } from "@openagentkit/sdk/sessions";
-import { ConfirmDialog, PillButton, Switch, ToolIcon, withIdentifierBreaks, XIcon } from "@openagentpack/kit-chat-ui";
+import { PillButton, ToolIcon, withIdentifierBreaks, XIcon } from "@openagentpack/kit-chat-ui";
 import * as Dialog from "@radix-ui/react-dialog";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import {
+	canConfigureLocalTools,
 	connectionValid,
 	DEFAULT_TOOLS_PORT,
 	type DesktopPicker,
+	enabledLocalWorkspace,
 	type LocalWorkspace,
 	localCallLabel,
 	localDiagnostics,
+	localSelectionSummary,
 	localToolError,
 	localToolInfo,
 	localToolStatus,
-	onAutomaticReset,
+	localToolWaiting,
+	localWorkspaceName,
+	permissionMode,
 	selectionAfterConnect,
 	suggestedTools,
 } from "../../lib/local-tools.ts";
+
+import { ApprovalActions, LocalPermission } from "./local-permission.tsx";
 
 const FIELD =
 	"mt-1 h-10 min-w-0 w-full focus-visible:outline-2 focus-visible:outline-[var(--kit-focus)] rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-bg)] px-3";
@@ -41,6 +48,19 @@ export function useLocalChat(
 	onStopFailed: () => void,
 ) {
 	const state = useLocalState(workspace);
+	const lastTurn = useRef({ sessionId, running: chat.turnRunning });
+	useLayoutEffect(() => {
+		const previous = lastTurn.current;
+		lastTurn.current = { sessionId, running: chat.turnRunning };
+		if (
+			previous.sessionId === sessionId &&
+			previous.running &&
+			!chat.turnRunning &&
+			["idle", "failed", "interrupted"].includes(chat.phase)
+		) {
+			workspace.controller.finishTurn();
+		}
+	}, [chat.phase, chat.turnRunning, sessionId, workspace]);
 	const send = useRef({ sessionId, handler: chat.send, allowed });
 	useLayoutEffect(() => {
 		send.current = { sessionId, handler: chat.send, allowed };
@@ -53,13 +73,18 @@ export function useLocalChat(
 	return {
 		state,
 		async send(text: string, options: NonNullable<Parameters<UseChatResult["send"]>[1]> & { sessionId: string }) {
-			await workspace.beforeSend(options.sessionId);
-			// 绑定时可能已从草稿跳转到新会话。用提交后的 hook，不能误用旧会话闭包。
-			const latest = send.current;
-			if (!latest.allowed || (latest.sessionId && latest.sessionId !== options.sessionId)) {
-				throw new DOMException("Conversation changed", "AbortError");
-			}
-			await latest.handler(text, options);
+			await workspace.send(
+				options.sessionId,
+				async (onAcknowledged) => {
+					// 绑定时可能已从草稿跳转到新会话。用提交后的 hook，不能误用旧会话闭包。
+					const latest = send.current;
+					if (!latest.allowed || (latest.sessionId && latest.sessionId !== options.sessionId)) {
+						throw new DOMException("Conversation changed", "AbortError");
+					}
+					await latest.handler(text, { ...options, onAcknowledged });
+				},
+				options.writeTarget,
+			);
 		},
 		async stop() {
 			await workspace.controller.cancel(chat.stop).catch(onStopFailed);
@@ -78,12 +103,13 @@ export function LocalApproval({
 }) {
 	const { t } = useTranslation("chat");
 	const call = state.pending;
-	if (!call)
+	const paused = state.errorCode === "targetChanged";
+	if (paused || !call)
 		return (
-			<div className={APPROVAL}>
+			<div className={APPROVAL} data-testid={paused ? "local-tools-paused" : undefined}>
 				<p className="flex items-start gap-2" role="status">
 					<ToolIcon size={16} className="mt-1 shrink-0 text-[var(--kit-warning-fg)]" />
-					{t("localTools.waiting")}
+					{localToolWaiting(state)}
 				</p>
 				<div className="kit-approval-actions">
 					<button type="button" onClick={() => void stop()}>
@@ -104,15 +130,27 @@ export function LocalApproval({
 		>
 			<div className="flex items-start gap-2">
 				<ToolIcon size={16} className="mt-1 shrink-0 text-[var(--kit-warning-fg)]" />
-				<div className="min-w-0">
+				<div className="min-w-0 flex-1">
 					<p className="font-semibold leading-[var(--kit-leading-label)]">
 						{t("localTools.request", { name: localCallLabel(state, call.name) })}
 					</p>
-					<p className={NOTE}>{withIdentifierBreaks(t("localTools.workspace", { name: state.workspace }))}</p>
+					<p className={NOTE}>{withIdentifierBreaks(t("localTools.workspace", { name: localWorkspaceName(state) }))}</p>
 				</div>
+				<button
+					type="button"
+					className="min-h-8 shrink-0 cursor-pointer rounded-[var(--kit-radius-sm)] px-2 text-[var(--kit-fg-muted)] hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-[var(--kit-focus)]"
+					data-testid="local-tools-stop"
+					onClick={() => void stop()}
+				>
+					{t("localTools.stop")}
+				</button>
 			</div>
 			{(write || edit) && (
 				<div className="grid min-w-0 gap-1">
+					<p className="font-medium">{t("writeTarget.localWrite")}</p>
+					{permissionMode(state) !== "ask" && (
+						<p className="text-[var(--kit-warning-fg)]">{t("localTools.protectedApproval")}</p>
+					)}
 					<p>{t(write ? "localTools.replace" : "localTools.edit")}</p>
 					<code className="text-[length:var(--kit-text-caption)]">{String(args.path)}</code>
 				</div>
@@ -157,28 +195,7 @@ export function LocalApproval({
 					<pre className={CODE}>{JSON.stringify(args, null, 2)}</pre>
 				</div>
 			</details>
-			<div className="kit-approval-actions">
-				<button type="button" onClick={() => void stop()}>
-					{t("localTools.stop")}
-				</button>
-				<button
-					type="button"
-					disabled={state.busy}
-					data-testid="local-tools-deny"
-					onClick={() => void workspace.controller.decide(false)}
-				>
-					{t("localTools.deny")}
-				</button>
-				<button
-					type="button"
-					className="kit-approval-primary"
-					disabled={state.busy}
-					data-testid="local-tools-allow"
-					onClick={() => void workspace.controller.decide(true)}
-				>
-					{t("localTools.allow")}
-				</button>
-			</div>
+			<ApprovalActions workspace={workspace} state={state} />
 		</section>
 	);
 }
@@ -186,7 +203,6 @@ export function LocalApproval({
 function ToolSelection({
 	state,
 	selected,
-	automatic,
 	locked,
 	busy,
 	onChange,
@@ -194,24 +210,18 @@ function ToolSelection({
 }: {
 	state: LocalToolsState;
 	selected: string[];
-	automatic: boolean;
 	locked: boolean;
 	busy: boolean;
 	onChange: (ids: string[]) => void;
 	onPick?: (picker: Exclude<DesktopPicker, "configure">) => void;
 }) {
 	const { t } = useTranslation("chat");
-	const kinds = {
-		file: t("localTools.file"),
-		shell: t("localTools.shell"),
-		mcp: t("localTools.mcp"),
-		skill: t("localTools.skill"),
-	};
-	const pickers = { file: undefined, shell: undefined, mcp: "mcpConfig", skill: "skillsDir" } as const;
+	const pickers = { mcp: "mcpConfig", skill: "skillsDir" } as const;
 	if (!state.tools.length && !onPick) return <p className={NOTE}>{t("localTools.empty")}</p>;
+	if (!onPick && !state.tools.some((tool) => tool.kind === "mcp" || tool.kind === "skill")) return null;
 	return (
 		<div className="grid min-w-0 gap-4">
-			{(["file", "shell", "mcp", "skill"] as const).map((kind) => {
+			{(["mcp", "skill"] as const).map((kind) => {
 				const items = state.tools
 					.filter((item) => item.kind === kind)
 					.map((item) => ({ ...item, ...localToolInfo(item) }));
@@ -219,10 +229,10 @@ function ToolSelection({
 				if (!items.length && !picker) return null;
 				return (
 					<fieldset key={kind} className="min-w-0">
-						<legend className="sr-only">{kinds[kind]}</legend>
+						<legend className="sr-only">{t(`localTools.${kind}`)}</legend>
 						<div className="mb-1 flex flex-wrap items-center justify-between gap-2">
 							<span aria-hidden="true" className="font-medium">
-								{kinds[kind]}
+								{t(`localTools.${kind}`)}
 							</span>
 							{picker && (
 								<PillButton chevron={false} disabled={busy} onClick={() => onPick?.(picker)}>
@@ -252,7 +262,7 @@ function ToolSelection({
 									</span>
 									{item.confirmation && selected.includes(item.id) && (
 										<span className="ml-auto max-w-full shrink-0 self-start rounded-[var(--kit-radius-xs)] bg-[var(--kit-surface)] px-1.5 text-center text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-label)] text-[var(--kit-fg-muted)] sm:order-last sm:max-w-1/3">
-											{t(automatic ? "localTools.automatic" : "localTools.confirm")}
+											{t(`localTools.${permissionMode(state)}`)}
 										</span>
 									)}
 									<span className={`${NOTE} min-w-0 basis-full sm:flex-1`} title={item.description}>
@@ -309,7 +319,20 @@ function ConnectionFields({
 	);
 }
 
+function ExtensionCount({ extensions, overLimit }: ReturnType<typeof localSelectionSummary>) {
+	const { t } = useTranslation("chat");
+	if (overLimit)
+		return (
+			<span role="alert" className="text-[var(--kit-danger)]">
+				{t("localTools.overLimit")}
+			</span>
+		);
+	if (!extensions) return null;
+	return <span className={`${NOTE} mr-auto`}>{t("localTools.selected", { total: extensions })}</span>;
+}
+
 function ToolOptions({
+	writeProtection,
 	workspace,
 	state,
 	locked,
@@ -319,39 +342,27 @@ function ToolOptions({
 	state: LocalToolsState;
 	locked: boolean;
 	close: () => void;
+	writeProtection?: ReactNode;
 }) {
 	const { t } = useTranslation("chat");
 	const { desktop, controller } = workspace;
 	const [port, setPort] = useState(DEFAULT_TOOLS_PORT);
 	const [code, setCode] = useState("");
 	const [selected, setSelected] = useState(() => suggestedTools(state));
-	const [automatic, setAutomatic] = useState(state.automatic);
-	const [confirm, setConfirm] = useState(false);
+
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState<"localTools.connectFailed" | "localTools.failed" | "">("");
 	const busy = saving || state.busy;
 	const frozen = busy || (locked && !state.awaitingConnection);
 	const mounted = useRef(false);
-	const saveDisabled = frozen || !selected.length || (automatic && (locked || !!state.error));
+	const summary = localSelectionSummary(state, selected);
+	const saveDisabled = frozen || !selected.length || summary.overLimit;
 	useLayoutEffect(() => {
 		mounted.current = true;
 		return () => {
 			mounted.current = false;
 		};
 	}, []);
-	useLayoutEffect(() => {
-		if (!locked) return;
-		setConfirm(false);
-		setAutomatic(state.automatic && !state.awaitingConnection);
-	}, [locked, state.automatic, state.awaitingConnection]);
-	useLayoutEffect(
-		() =>
-			onAutomaticReset(controller, () => {
-				setAutomatic(false);
-				setConfirm(false);
-			}),
-		[controller],
-	);
 	async function run(action: () => Promise<void>, cli = false) {
 		if (saving || !mounted.current) return;
 		setSaving(true);
@@ -369,15 +380,12 @@ function ToolOptions({
 		void run(async () => {
 			if (!(await workspace.connect(port, code, picker))) return;
 			setSelected(selectionAfterConnect(controller.getSnapshot(), picker, selected));
-			setAutomatic(false);
-			setConfirm(false);
 		}, !desktop);
 	}
 	function save() {
-		setConfirm(false);
-		if (saveDisabled || !state.connected || state.errorCode === "unsupported") return;
+		if (saveDisabled || !canSave) return;
 		void run(async () => {
-			await controller.enable(selected, automatic);
+			await controller.enable(selected, false);
 			if (mounted.current) close();
 		});
 	}
@@ -385,9 +393,17 @@ function ToolOptions({
 	function renderPermissions() {
 		return (
 			<>
-				<p className="min-w-0 rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] px-3 py-2 font-medium">
-					{withIdentifierBreaks(t("localTools.workspace", { name: state.workspace }))}
-				</p>
+				<div className="grid min-w-0 gap-1 rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] px-3 py-2">
+					<p className="font-medium">
+						{withIdentifierBreaks(t("localTools.workspace", { name: localWorkspaceName(state) }))}
+					</p>
+					{summary.builtins && (
+						<p className={NOTE} data-testid="local-tools-included">
+							{summary.builtins}
+						</p>
+					)}
+				</div>
+				<p className="text-[var(--kit-warning-fg)]">{t("localTools.warning")}</p>
 				{state.running && (
 					<p role="status">
 						{t("localTools.running")} · {localCallLabel(state, state.running)}
@@ -399,35 +415,27 @@ function ToolOptions({
 				<ToolSelection
 					state={state}
 					selected={selected}
-					automatic={automatic}
 					locked={frozen}
 					busy={busy}
 					onChange={setSelected}
 					onPick={desktop && !state.enabled ? connect : undefined}
 				/>
 				<div className="grid min-w-0 gap-1.5 border-t border-[var(--kit-border)] pt-3">
-					<div className="flex items-center justify-between gap-3" data-testid="local-tools-automatic">
-						<span className="font-medium">{t("localTools.automatic")}</span>
-						<Switch
-							checked={automatic}
-							disabled={busy || locked || !!state.error}
-							aria-label={t("localTools.automatic")}
-							onCheckedChange={setAutomatic}
-						/>
-					</div>
-					<p className={NOTE}>{t("localTools.autoNote")}</p>
-					<p className="text-[var(--kit-warning-fg)]">{t("localTools.warning")}</p>
+					<p className={NOTE} data-testid="local-tools-policy">
+						{t(`localTools.${permissionMode(state)}Hint`)}
+					</p>
+					{permissionMode(state) !== "ask" && <p className={NOTE}>{t("localTools.changeReset")}</p>}
 					{locked && !state.awaitingConnection && <p className={NOTE}>{t("localTools.locked")}</p>}
 				</div>
 			</>
 		);
 	}
-	const supported = state.errorCode !== "unsupported";
+	const supported = canConfigureLocalTools(state);
 	const canSave = state.connected && supported;
 	const canConnect = !state.connected && supported;
 	const warning = state.error || error;
 	const hasFooter = state.connected || canConnect;
-	const showConfirm = confirm && canSave && !locked && automatic && !state.error;
+
 	function renderBody() {
 		return (
 			<div
@@ -435,8 +443,14 @@ function ToolOptions({
 				className="grid min-h-0 min-w-0 gap-3 overflow-y-auto overscroll-contain px-4 pt-1 pb-4 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] sm:px-5"
 			>
 				<Dialog.Description className={NOTE}>{t("localTools.intro")}</Dialog.Description>
-				{supported && state.awaitingConnection && (
-					<p className="text-[var(--kit-warning-fg)]">{t("localTools.waiting")}</p>
+				{writeProtection && (
+					<div className="flex min-w-0 items-center justify-between gap-3 border-b border-[var(--kit-border)] pb-3">
+						<span className="shrink-0 font-medium">{t("writeTarget.title")}</span>
+						{writeProtection}
+					</div>
+				)}
+				{supported && !warning && state.awaitingConnection && (
+					<p className="text-[var(--kit-warning-fg)]">{localToolWaiting(state)}</p>
 				)}
 				{canSave && renderPermissions()}
 				{canConnect && !desktop && (
@@ -465,7 +479,7 @@ function ToolOptions({
 						<p role="alert" className="min-w-0 flex-1 text-[var(--kit-danger)]">
 							{error === "localTools.connectFailed" ? t(error) : localToolError(state)}
 						</p>
-						{state.error && (
+						{state.error && state.errorCode !== "upgradeRequired" && (
 							<PillButton
 								className="max-w-1/2 shrink-0"
 								chevron={false}
@@ -498,9 +512,7 @@ function ToolOptions({
 					</form>
 				) : (
 					<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-						{canSave && (
-							<span className={`${NOTE} mr-auto`}>{t("localTools.selected", { total: selected.length })}</span>
-						)}
+						{canSave && <ExtensionCount {...summary} />}
 						<div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
 							<PillButton
 								className="whitespace-nowrap"
@@ -519,7 +531,7 @@ function ToolOptions({
 									className={PRIMARY}
 									data-testid="local-tools-enable"
 									disabled={saveDisabled}
-									onClick={() => (automatic ? setConfirm(true) : save())}
+									onClick={save}
 								>
 									{t(state.enabled ? "localTools.save" : "localTools.enable")}
 								</button>
@@ -534,75 +546,99 @@ function ToolOptions({
 		<>
 			{renderBody()}
 			{hasFooter && renderFooter()}
-			{showConfirm && (
-				<ConfirmDialog
-					title={t("localTools.autoTitle")}
-					body={[t("localTools.warning"), t("localTools.autoNote")].join("\n\n")}
-					confirmLabel={t("localTools.autoConfirm")}
-					busy={busy}
-					onConfirm={save}
-					onCancel={() => setConfirm(false)}
-				/>
-			)}
 		</>
 	);
 }
 
-export function LocalToolsButton({ workspace, locked = false }: { workspace: LocalWorkspace; locked?: boolean }) {
+export function LocalToolsButton({
+	workspace,
+	locked = false,
+	writeProtection,
+}: {
+	workspace: LocalWorkspace;
+	locked?: boolean;
+	writeProtection?: ReactNode;
+}) {
 	const { t } = useTranslation("chat");
 	const state = useLocalState(workspace);
 	const [open, setOpen] = useState(false);
 	const status = localToolStatus(state);
+	const directory = enabledLocalWorkspace(state);
 	const labels = {
 		unsupported: t("localTools.unsupported"),
+		paused: t("localTools.paused"),
 		error: t("localTools.error"),
 		running: t("localTools.running"),
 		approval: t("localTools.approval"),
-		automatic: t("localTools.automatic"),
+
 		enabled: t("localTools.enabled"),
 		connected: t("localTools.connected"),
 		reconnect: t("localTools.reconnect"),
+		authorize: t("localTools.authorize"),
+		resend: t("localTools.resend"),
 	};
+	const label = [t("localTools.title"), directory, status !== "title" && labels[status]].filter(Boolean).join(" · ");
 	return (
-		<Dialog.Root open={open} onOpenChange={setOpen}>
-			<Dialog.Trigger asChild>
-				<PillButton
-					data-testid="local-tools-trigger"
-					className="@max-xs/composer:gap-1! @max-xs/composer:px-1.5! @max-xs/composer:text-[length:var(--kit-text-caption)]!"
-					aria-label={t("localTools.title")}
-					icon={<ToolIcon size={16} />}
-					trailing={
-						status === "title" ? undefined : (
-							<span role="status" className={state.error ? "text-[var(--kit-danger)]" : "text-[var(--kit-accent)]"}>
-								{labels[status]}
-							</span>
-						)
-					}
-				>
-					<span className={status !== "title" ? "@max-sm/composer:sr-only" : undefined}>{t("localTools.title")}</span>
-				</PillButton>
-			</Dialog.Trigger>
-			<Dialog.Portal>
-				<Dialog.Overlay className="fixed inset-0 z-50 grid grid-cols-[minmax(0,1fr)] place-items-center bg-[var(--kit-overlay)] p-3 sm:p-4 data-[state=open]:[animation:var(--kit-animate-overlay-in)]">
-					<Dialog.Content className="flex max-h-[90dvh] w-full min-w-0 max-w-2xl flex-col rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] text-[var(--kit-fg)] shadow-[var(--kit-shadow-modal)] [overflow-wrap:anywhere]">
-						<div className="flex shrink-0 items-center justify-between gap-2 pt-3 pr-3 pb-2 pl-4 sm:pl-5">
-							<Dialog.Title className="text-[length:var(--kit-text-heading)] font-medium">
-								{t("localTools.title")}
-							</Dialog.Title>
-							<Dialog.Close asChild>
-								<button
-									type="button"
-									aria-label={t("localTools.close")}
-									className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
-								>
-									<XIcon size={20} />
-								</button>
-							</Dialog.Close>
-						</div>
-						<ToolOptions workspace={workspace} state={state} locked={locked} close={() => setOpen(false)} />
-					</Dialog.Content>
-				</Dialog.Overlay>
-			</Dialog.Portal>
-		</Dialog.Root>
+		<>
+			<Dialog.Root open={open} onOpenChange={setOpen}>
+				<Dialog.Trigger asChild>
+					<PillButton
+						data-testid="local-tools-trigger"
+						className="@max-xs/composer:gap-1! @max-xs/composer:px-1.5! @max-xs/composer:text-[length:var(--kit-text-caption)]!"
+						aria-label={label}
+						title={directory ? label : undefined}
+						icon={<ToolIcon size={16} />}
+						trailing={
+							status === "title" ? undefined : (
+								<span role="status" className={state.error ? "text-[var(--kit-danger)]" : "text-[var(--kit-accent)]"}>
+									{labels[status]}
+								</span>
+							)
+						}
+					>
+						<span className={status !== "title" ? "@max-sm/composer:sr-only" : undefined}>
+							{t("localTools.title")}
+							{directory && (
+								<>
+									{" "}
+									·{" "}
+									<bdi data-testid="local-tools-folder" className="inline-block max-w-24 truncate align-bottom">
+										{directory}
+									</bdi>
+								</>
+							)}
+						</span>
+					</PillButton>
+				</Dialog.Trigger>
+				<Dialog.Portal>
+					<Dialog.Overlay className="fixed inset-0 z-50 grid grid-cols-[minmax(0,1fr)] place-items-center bg-[var(--kit-overlay)] p-3 sm:p-4 data-[state=open]:[animation:var(--kit-animate-overlay-in)]">
+						<Dialog.Content className="flex max-h-[90dvh] w-full min-w-0 max-w-2xl flex-col rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] text-[var(--kit-fg)] shadow-[var(--kit-shadow-modal)] [overflow-wrap:anywhere]">
+							<div className="flex shrink-0 items-center justify-between gap-2 pt-3 pr-3 pb-2 pl-4 sm:pl-5">
+								<Dialog.Title className="text-[length:var(--kit-text-heading)] font-medium">
+									{t("localTools.title")}
+								</Dialog.Title>
+								<Dialog.Close asChild>
+									<button
+										type="button"
+										aria-label={t("localTools.close")}
+										className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-bg-subtle)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
+									>
+										<XIcon size={20} />
+									</button>
+								</Dialog.Close>
+							</div>
+							<ToolOptions
+								writeProtection={writeProtection}
+								workspace={workspace}
+								state={state}
+								locked={locked}
+								close={() => setOpen(false)}
+							/>
+						</Dialog.Content>
+					</Dialog.Overlay>
+				</Dialog.Portal>
+			</Dialog.Root>
+			<LocalPermission workspace={workspace} locked={locked} />
+		</>
 	);
 }

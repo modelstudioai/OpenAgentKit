@@ -3,7 +3,10 @@ import {
 	artifactsOf,
 	bucketOf,
 	eventDataOf,
+	isDirectLocalTool,
+	isLocalExtension,
 	isTurnEndEvent,
+	parseToolArguments,
 	type SessionEvent,
 	sessionStatusOf,
 	stableEventId,
@@ -96,27 +99,121 @@ function toolIdentity(event: SessionEvent, eventId: string) {
 	const callId = metadata.call_id ?? data.call_id;
 	return { metadata, data, callId, toolId: typeof callId === "string" && callId ? callId : eventId };
 }
+// 从该线程本次调用前的最近一份清单取宿主写入的固定名称前缀。清单正文、命令和参数均不进入摘要。
+function extensionLabel(messages: ChatMessage[], thread: string, name: unknown) {
+	if (!isLocalExtension(name)) return;
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const catalog = messages[i]?.parts.findLast(
+			(part): part is ToolPart => part.type === "tool" && part.catalogThread === thread,
+		);
+		if (!catalog) continue;
+		if (catalog.status !== "done") return;
+		return labelFromCatalog(catalog.output, name);
+	}
+}
+
+function labelFromCatalog(output: unknown, name: string) {
+	const tools = parseToolArguments(output)?.tools;
+	if (!Array.isArray(tools)) return;
+	const matches = tools.filter((item) => item?.type === "function" && item.name === name);
+	const description = matches.length === 1 ? matches[0]?.description : undefined;
+	if (typeof description !== "string") return;
+	const label = name.startsWith("kit_local_mcp_")
+		? /^本机 MCP ([^/：\\]+ \/ [^/：\\]+)(?:：|$)/u.exec(description)?.[1]
+		: /^本机 Skill ([^/。\\]+（(?:项目|用户|手动)[^/。\\]*）)。/u.exec(description)?.[1];
+	if (label && label.length <= 180 && !/[\p{Cc}\p{Cf}]/u.test(label)) return label;
+	return;
+}
+
+function functionThread(event: SessionEvent) {
+	const meta = record(event.metadata),
+		data = eventDataOf(event);
+	const a = meta.thread_id,
+		b = meta.session_thread_id;
+	if (a != null && b != null && a !== b) return;
+	const thread = a ?? b ?? "thrd_main";
+	if (typeof thread !== "string" || !thread) return;
+	if (typeof data?.call_id !== "string" || !data.call_id || (meta.call_id != null && meta.call_id !== data.call_id))
+		return;
+	return thread;
+}
+
+function mcpLabel(part: ToolPart, event: SessionEvent) {
+	const server = eventDataOf(event)?.mcp_server_name ?? record(event.metadata).mcp_server_name;
+	return typeof server === "string" && server ? `${server} / ${part.name}` : part.name;
+}
+
+function catalogResponse(part: ToolPart, event: SessionEvent) {
+	const status = record(event.metadata).event_status;
+	if (event.type !== "function_call_output" || functionThread(event) !== part.catalogThread) return false;
+	if (status !== undefined && status !== null && status !== "completed") {
+		if (status !== "in_progress") part.status = "error";
+		return false;
+	}
+	return true;
+}
+
+/** 迟到的清单请求不能追认已经到达的回执，复用的调用 ID 也不能带入另一线程的清单。 */
+function beginCatalog(part: ToolPart, event: SessionEvent, thread: string) {
+	delete part.output;
+	delete part.endedAt;
+	const meta = record(event.metadata);
+	const failed =
+		event.is_error || meta.is_error === true || eventDataOf(event)?.is_error === true || meta.event_status === "failed";
+	part.status = failed ? "error" : "running";
+	if (!failed) part.catalogThread = thread;
+}
+
+function attachToolSource(messages: ChatMessage[], part: ToolPart, event: SessionEvent) {
+	if (event.type === "tool_call" || event.type === "mcp_call") {
+		part.toolSource = "cloud";
+		if (event.type === "mcp_call") {
+			part.extensionLabel = mcpLabel(part, event);
+		}
+		return;
+	}
+	if (event.type !== "function_call") return;
+	if (!isDirectLocalTool(part.name) && part.name !== "kit_local_call" && part.name !== "kit_local_catalog") return;
+	part.toolSource = "local";
+	const thread = functionThread(event);
+	if (!thread) return;
+	if (part.name === "kit_local_catalog") beginCatalog(part, event, thread);
+	if (part.name === "kit_local_call") {
+		const label = extensionLabel(messages, thread, parseToolArguments(part.input)?.name);
+		if (label) part.extensionLabel = label;
+	}
+}
+
 function applyToolEvent(
+	messages: ChatMessage[],
 	part: ToolPart,
 	event: SessionEvent,
 	metadata: Record<string, unknown>,
 	data: Record<string, unknown>,
 ) {
 	const outputEvent = event.type.endsWith("_output") || event.type === "tool_result";
-	const name = String(metadata.tool_name ?? data.name ?? event.type);
-	if (metadata.tool_name !== undefined || data.name !== undefined || !outputEvent) part.name = name;
-	const input = metadata.tool_input !== undefined ? metadata.tool_input : data.arguments;
-	if (input !== undefined) part.input = structuredClone(input);
+	const name = String(metadata.tool_name ?? data.name ?? data.tool_name ?? event.type);
+	if (!outputEvent) {
+		part.name = name;
+		delete part.catalogThread;
+		delete part.extensionLabel;
+		delete part.toolSource;
+	}
+	const input = metadata.tool_input ?? data.arguments ?? data.input ?? data.tool_input;
+	if (input !== undefined && (!outputEvent || part.input === undefined)) part.input = structuredClone(input);
+	if (!outputEvent) attachToolSource(messages, part, event);
 	if (outputEvent) {
+		// 不用其他线程、其他类型或不完整的回执给扩展取名。
+		if (part.catalogThread && !catalogResponse(part, event)) return;
 		part.output = structuredClone(toolOutput(event, data, metadata));
-		part.status = event.is_error || data.is_error === true ? "error" : "done";
+		part.status = event.is_error || metadata.is_error === true || data.is_error === true ? "error" : "done";
 		part.endedAt = event.created_at;
 	}
 }
-function mergeTool(message: ChatMessage, event: SessionEvent, eventId: string) {
+function mergeTool(messages: ChatMessage[], message: ChatMessage, event: SessionEvent, eventId: string) {
 	const { metadata, data, callId, toolId } = toolIdentity(event, eventId);
 	const outputEvent = event.type.endsWith("_output") || event.type === "tool_result";
-	const name = String(metadata.tool_name ?? data.name ?? event.type);
+	const name = String(metadata.tool_name ?? data.name ?? data.tool_name ?? event.type);
 	let part = findTool(message, toolId, name, outputEvent && !callId);
 	if (!part) {
 		part = {
@@ -129,15 +226,11 @@ function mergeTool(message: ChatMessage, event: SessionEvent, eventId: string) {
 		};
 		message.parts.push(part);
 	}
-	applyToolEvent(part, event, metadata, data);
+	applyToolEvent(messages, part, event, metadata, data);
 }
 /** 终态之后补发同一 call_id 的工具事件：当前消息已不在流式态，ensureAssistant 会新建一条，
  * 导致同一调用出现两张工具卡。这里先按同线程 call_id 找回原步骤并原地回填。 */
-function findSettledTool(
-	target: ChatMessage[],
-	event: SessionEvent,
-	eventId: string,
-): ChatMessage | undefined {
+function findSettledTool(target: ChatMessage[], event: SessionEvent, eventId: string): ChatMessage | undefined {
 	const { metadata, data, callId } = toolIdentity(event, eventId);
 	if (typeof callId !== "string" || callId === "") return undefined;
 	const threadId = threadIdOf(event);
@@ -145,7 +238,7 @@ function findSettledTool(
 		if (threadId && message.threadId && message.threadId !== threadId) continue;
 		for (const part of message.parts) {
 			if (part.type !== "tool" || part.toolId !== callId) continue;
-			applyToolEvent(part, event, metadata, data);
+			applyToolEvent(target, part, event, metadata, data);
 			return message;
 		}
 	}
@@ -203,7 +296,7 @@ function userMessage(target: ChatMessage[], event: SessionEvent, identity: strin
 	appendContent(message, event, "text", identity);
 	return message;
 }
-function assistantContent(message: ChatMessage, event: SessionEvent, identity: string) {
+function assistantContent(messages: ChatMessage[], message: ChatMessage, event: SessionEvent, identity: string) {
 	switch (bucketOf(event.type)) {
 		case "message":
 			appendContent(message, event, "text", identity);
@@ -213,7 +306,7 @@ function assistantContent(message: ChatMessage, event: SessionEvent, identity: s
 			appendContent(message, event, "reasoning", identity);
 			break;
 		case "tool":
-			mergeTool(message, event, identity);
+			mergeTool(messages, message, event, identity);
 			break;
 		case "error":
 			message.status = "failed";
@@ -286,7 +379,7 @@ export function mergeEvent(
 	const message = isUser
 		? userMessage(target, event, identity)
 		: ensureAssistant(target, threadIdOf(event), event.created_at, identity);
-	if (!isUser) assistantContent(message, event, identity);
+	if (!isUser) assistantContent(target, message, event, identity);
 	appendArtifacts(message, event, hooks.onArtifact);
 	return { turnEnded: false, matchedPending: isUser ? identity : null };
 }

@@ -264,6 +264,7 @@ export {
  */
 export type { paths as OpenApiPaths } from "./generated/openapi-types.ts";
 export * from "./groups.ts";
+export { inferExactCopy, inferWriteTarget } from "./infer-write-target.ts";
 export * from "./local-tools.ts";
 export * from "./mcp-directive.ts";
 export {
@@ -315,12 +316,12 @@ export {
 	SessionPageSchema,
 } from "./session-directory.ts";
 export * from "./session-usage.ts";
-
 export * from "./skill-directive.ts";
 export * from "./templates.ts";
 export {
 	deriveApprovalState,
 	readToolApprovalRequest,
+	restrictApprovals,
 	type ToolApproval,
 	type ToolApprovalDecision,
 	ToolApprovalDecisionSchema,
@@ -343,3 +344,4 @@ export {
 	type UsageLimitPolicy,
 	UsageLimitPolicySchema,
 } from "./usage-limits.ts";
+export * from "./write-target.ts";

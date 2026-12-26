@@ -1,35 +1,23 @@
-import {
-	clarificationFunctionName,
-	isClarificationFunction,
-	isKitLocalToolPair,
-	KitError,
-} from "@openagentkit/sdk/protocol";
+import { KitError } from "@openagentkit/sdk/protocol";
 import { ApiError, getSession, type ProjectRuntimeContext, sendRemoteSessionEvents } from "@openagentpack/sdk";
 import { withSendRejection } from "../shared/send-error.ts";
 import type { GatewayLocalTools, ProviderGateway } from "../types.ts";
+import { verifiedKitSession } from "./sdk-write-protection.ts";
 
 const record = (value: unknown): value is Record<string, unknown> =>
 	!!value && typeof value === "object" && !Array.isArray(value);
 
-function snapshot(raw: unknown): GatewayLocalTools {
+async function snapshot(context: ProjectRuntimeContext, raw: unknown): Promise<GatewayLocalTools> {
 	if (!record(raw) || typeof raw.status !== "string") throw new KitError("provider_error", "会话状态无效");
 	// 会话只认发布时的完整入口。快照未展开、旧版本或自定义同名工具都不影响普通聊天。
-	const tools = record(raw.agent) ? raw.agent.tools : undefined;
-	const preset =
-		Array.isArray(tools) &&
-		tools.every(record) &&
-		isKitLocalToolPair(tools.filter((tool) => typeof tool.name === "string" && tool.name.startsWith("kit_local_")));
-	const clarification = Array.isArray(tools)
-		? tools.filter((tool: unknown) => record(tool) && tool.name === clarificationFunctionName)
-		: [];
+	const current = await verifiedKitSession(context, raw);
 	const reason = record(raw.stop_reason) ? raw.stop_reason : undefined;
 	const pending = reason?.pending_function_call_ids;
 	return {
 		status: raw.status,
 		requiresAction: reason?.type === "requires_action",
 		pendingIds: Array.isArray(pending) ? pending.filter((id): id is string => typeof id === "string" && !!id) : [],
-		mode: preset ? "preset" : "unsupported",
-		...(clarification.length === 1 && isClarificationFunction(clarification[0]) ? { clarification: true } : {}),
+		...current,
 	};
 }
 
@@ -40,9 +28,10 @@ export function createSdkLocalToolGateway(
 	return {
 		async getLocalTools(id) {
 			try {
-				const detail = await getSession(await context(), id);
+				const ctx = await context();
+				const detail = await getSession(ctx, id);
 				if (detail.id !== id) throw new KitError("provider_error", "工具快照与会话不匹配");
-				const state = snapshot(detail.attributes);
+				const state = await snapshot(ctx, detail.attributes);
 				if (secret && JSON.stringify(state).includes(secret))
 					throw new KitError("provider_error", "会话工具快照包含敏感内容");
 				return state;

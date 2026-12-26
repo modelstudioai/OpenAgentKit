@@ -23,7 +23,11 @@ function collectStrings(dir, out = []) {
 	return out;
 }
 
-const pairs = ["src/theme.css", "src/components/clarification-card/form.ts"].map((file) => ({ from: file, to: file }));
+const pairs = [
+	"src/theme.css",
+	"src/components/clarification-card/form.ts",
+	"src/components/process/tool-summary/index.ts",
+].map((file) => ({ from: file, to: file }));
 for (const file of collectStrings(join(sourceRoot, "src/components"))) {
 	if (existsSync(join(targetRoot, dirname(file)))) pairs.push({ from: file, to: file });
 }

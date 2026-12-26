@@ -15,12 +15,14 @@ const PAGER_BUTTON =
 export function ToolApprovalGroup({
 	approvals,
 	onDecision,
+	onDenyAndDraft,
 	onRefresh,
 	onStop,
 	strings: stringsOverride,
 }: {
 	approvals: ChatToolApproval[];
 	onDecision: (decision: ToolApprovalDecision) => Promise<void>;
+	onDenyAndDraft?: (approval: ChatToolApproval) => Promise<void>;
 	onRefresh: () => Promise<void>;
 	onStop?: () => void;
 	/** 覆盖内置文案（键见 strings.ts）；语言由 KitLocaleProvider 提供，缺省 zh-CN。 */
@@ -88,6 +90,7 @@ export function ToolApprovalGroup({
 			) : null}
 			<ToolApprovalCard
 				approval={current}
+				onDenyAndDraft={onDenyAndDraft}
 				onDecision={(decision) => {
 					// 提交冲突时 SDK 会先标记为 stale 再刷新。保留当前卡，避免临时切页丢失错误提示。
 					select(current);

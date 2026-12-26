@@ -51,7 +51,7 @@ describe("工具参数摘要", () => {
 	it("未知或尚未传完的本机调用不回显原始参数", () => {
 		const name = "kit_local_call";
 		const input = { name: "kit_local_mcp_other", arguments: { text: "内部内容" } };
-		expect(toolSummary({ name, input })).toEqual({ verb: input.name });
-		expect(toolSummary({ name, input: '{"arguments":{"text":"未完成' })).toEqual({ verb: name });
+		expect(toolSummary({ name, input })).toEqual({ verb: "调用 MCP" });
+		expect(toolSummary({ name, input: '{"arguments":{"text":"未完成' })).toEqual({ verb: "调用扩展" });
 	});
 });

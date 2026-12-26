@@ -94,11 +94,27 @@ export function stepChevron(className: string) {
 /** 首次展开才为工具参数和结果创建高亮节点，折叠仍由原生 details 处理。 */
 export const StepVisited: InjectionKey<Readonly<Ref<boolean>>> = Symbol("step-visited");
 
+type Source = { kind: "local" | "cloud"; label: string };
+function sourceTag(source?: Source) {
+	return source
+		? h(
+				"span",
+				{
+					"data-tool-source": source.kind,
+					class:
+						"shrink-0 self-center rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] px-1.5 text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] font-medium text-[var(--kit-fg-muted)] data-[tool-source=local]:bg-[var(--kit-user-bubble)] data-[tool-source=local]:text-[var(--kit-accent)]",
+				},
+				source.label,
+			)
+		: null;
+}
+
 /** 执行过程中的状态行。有详情时默认收起，无详情时只展示状态。 */
 export const ProcessStep = defineComponent({
 	name: "ProcessStep",
 	props: {
 		verb: { type: String, default: "" },
+		source: { type: Object as PropType<Source>, default: undefined },
 		preview: { type: String, default: undefined },
 		status: { type: String, default: undefined },
 		state: { type: String as PropType<"idle" | "running" | "done" | "failed">, default: "idle" },
@@ -123,6 +139,7 @@ export const ProcessStep = defineComponent({
 				h("span", { class: "grid h-[var(--kit-leading-label)] shrink-0 place-items-center" }, [
 					StepMarker(props.state),
 				]),
+				sourceTag(props.source),
 				h(
 					"span",
 					{
@@ -133,7 +150,11 @@ export const ProcessStep = defineComponent({
 					withIdentifierBreaks(props.verb),
 				),
 				props.preview
-					? h("span", { class: "min-w-0 flex-1 truncate text-[var(--kit-fg-muted)]" }, props.preview)
+					? h(
+							"span",
+							{ title: props.preview, class: "min-w-0 flex-1 truncate text-[var(--kit-fg-muted)]" },
+							props.preview,
+						)
 					: null,
 				showStatus && props.status
 					? h(

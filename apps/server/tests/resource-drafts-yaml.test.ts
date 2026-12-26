@@ -187,7 +187,7 @@ it("真实 SDK 对象发布保留原文和 state；回执写入失败后重启�
 	expect(confirmation).toMatchObject({
 		diff: [
 			{
-				summary: expect.stringContaining("kit_ask_user、kit_local_catalog 和 kit_local_call"),
+				summary: expect.stringContaining("七项本机工具、Skill 与 MCP 的清单和调用入口及澄清工具"),
 				summary_key: "publish.resources.agentLocalTools",
 				summary_params: { reason: expect.stringMatching(/\S/) },
 			},
@@ -344,7 +344,19 @@ it("两个批次并发创建同名 Agent 时，分别保留指令并且各自只
 
 it.each([
 	["缺澄清 Function", { tools: kitLocalFunctions() }],
-	["缺一个本机 Function", { tools: [kitLocalFunctions()[0], clarificationFunction()] }],
+	["缺一个本机 Function", { tools: [...kitLocalFunctions().slice(1), clarificationFunction()] }],
+	["澄清说明不匹配", { tools: [...kitLocalFunctions(), { ...clarificationFunction(), description: "旧说明" }] }],
+	[
+		"本机读取说明不匹配",
+		{
+			tools: [
+				...kitLocalFunctions().map((tool) =>
+					tool.name === "kit_local_read" ? { ...tool, description: "旧说明" } : tool,
+				),
+				clarificationFunction(),
+			],
+		},
+	],
 	["已归档", { tools: [...kitLocalFunctions(), clarificationFunction()], status: "archived" }],
 ] as const)("创建成功但远端版本%s时保留版本回执，不补发创建或更新", async (_, details) => {
 	let posts = 0;

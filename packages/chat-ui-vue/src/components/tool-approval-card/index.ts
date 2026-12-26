@@ -1,5 +1,5 @@
 import type { ChatToolApproval } from "@openagentkit/sdk/chat";
-import type { ToolApprovalDecision } from "@openagentkit/sdk/protocol";
+import { parseToolArguments, type ToolApprovalDecision } from "@openagentkit/sdk/protocol";
 import { computed, defineComponent, h, type PropType, ref, watch } from "vue";
 import { ToolIcon } from "../icons/index.ts";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
@@ -28,12 +28,35 @@ function paramSummary(args: unknown): string | undefined {
 	return undefined;
 }
 
+function writePreview(approval: ChatToolApproval, strings: ToolApprovalCardStrings) {
+	const args = parseToolArguments(approval.arguments);
+	const path = typeof args?.file_path === "string" && args.file_path.trim() ? args.file_path : strings.pathUnknown;
+	const target = approval.write_target;
+	return h("div", { class: "grid min-w-0 gap-1" }, [
+		h("p", { class: "font-medium" }, strings.cloudWrite),
+		h("code", { dir: "ltr", class: "whitespace-pre-wrap" }, path),
+		target ? h("p", { class: "text-[var(--kit-fg-muted)]" }, [strings.guard[target.location], " ", target.path]) : null,
+		h(
+			"pre",
+			{
+				tabindex: 0,
+				class:
+					"max-h-[min(25dvh,12lh)] min-w-0 overflow-auto overscroll-contain rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] p-3 font-mono text-[length:var(--kit-text-caption)] whitespace-pre-wrap [overflow-wrap:anywhere]",
+			},
+			approval.name === "write" && typeof args?.content === "string"
+				? args.content
+				: serialize(args ?? approval.arguments, strings),
+		),
+	]);
+}
+
 /** HITL 审批卡：允许与拒绝都一步直提；结果不明或过期时提供刷新入口。 */
 export const ToolApprovalCard = defineComponent({
 	name: "ToolApprovalCard",
 	props: {
 		approval: { type: Object as () => ChatToolApproval, required: true },
 		onDecision: { type: Function as PropType<(decision: ToolApprovalDecision) => Promise<void>>, required: true },
+		onDenyAndDraft: { type: Function as PropType<(approval: ChatToolApproval) => Promise<void>>, default: undefined },
 		onRefresh: { type: Function as PropType<() => Promise<void>>, required: true },
 		onStop: { type: Function as PropType<() => void>, default: undefined },
 		strings: { type: Object as () => Partial<ToolApprovalCardStrings>, default: undefined },
@@ -46,20 +69,26 @@ export const ToolApprovalCard = defineComponent({
 			const { batch_id, call_id, request_event_id } = props.approval;
 			return JSON.stringify([batch_id, call_id, request_event_id]);
 		});
-		type Action = "allow" | "deny" | "refresh";
+		type Action = "allow" | "deny" | "refresh" | "draft";
 		const progress = ref<{ busy?: Action; error?: "submitFailed" | "refreshFailed" }>({});
 		// 单卡也可独立复用；旧请求的异步结果只写入它自己的状态。
 		watch(requestKey, () => {
 			progress.value = {};
 		});
+		const perform = (action: Action) => {
+			if (action === "refresh") return props.onRefresh();
+			if (action === "draft") return props.onDenyAndDraft?.(props.approval);
+			const { batch_id, call_id } = props.approval;
+			return props.onDecision({ batch_id, call_id, result: action });
+		};
 		const run = async (action: Action) => {
 			const state = progress.value;
-			const { batch_id, call_id, status, actionable } = props.approval;
+			const { status, actionable } = props.approval;
+			if (action === "allow" && props.approval.write_blocked) return;
 			if (state.busy || (action !== "refresh" && (status !== "pending" || !actionable || state.error))) return;
 			state.busy = action;
 			try {
-				if (action === "refresh") await props.onRefresh();
-				else await props.onDecision({ batch_id, call_id, result: action });
+				await perform(action);
 				state.error = undefined;
 			} catch {
 				state.error = action === "refresh" ? "refreshFailed" : "submitFailed";
@@ -72,6 +101,7 @@ export const ToolApprovalCard = defineComponent({
 			const approval = props.approval;
 			const { busy, error } = progress.value;
 			const name = approval.name || strings.value.unknownTool;
+			const cloudWrite = approval.tool_type === "builtin" && (approval.name === "write" || approval.name === "edit");
 			const origin = [
 				approval.server_label?.trim(),
 				approval.session_thread_id !== "thrd_main" && approval.session_thread_id,
@@ -89,12 +119,19 @@ export const ToolApprovalCard = defineComponent({
 							{ type: "button", disabled: !!busy, onClick: () => void run("deny") },
 							busy === "deny" ? strings.value.submitting : strings.value.deny,
 						),
+						cloudWrite && !approval.write_block_reason && props.onDenyAndDraft
+							? h(
+									"button",
+									{ type: "button", disabled: !!busy, onClick: () => void run("draft") },
+									busy === "draft" ? strings.value.submitting : strings.value.denyAndDraft,
+								)
+							: null,
 						h(
 							"button",
 							{
 								type: "button",
 								class: "kit-approval-primary",
-								disabled: !!busy,
+								disabled: !!busy || approval.write_blocked,
 								onClick: () => void run("allow"),
 							},
 							busy === "allow" ? strings.value.submitting : strings.value.allow,
@@ -131,7 +168,7 @@ export const ToolApprovalCard = defineComponent({
 									class:
 										"text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] text-[var(--kit-fg-muted)]",
 								},
-								[h("span", approval.tool_type || strings.value.unknownType), origin ? " · " + origin : null],
+								[h("span", approval.tool_type || strings.value.unknownType), origin ? ` · ${origin}` : null],
 							),
 							!pending || (actionable && !busy)
 								? h(
@@ -142,6 +179,14 @@ export const ToolApprovalCard = defineComponent({
 								: null,
 						]),
 					]),
+					approval.write_blocked
+						? h(
+								"p",
+								{ role: "alert", class: "text-[var(--kit-danger)]" },
+								strings.value[approval.write_block_reason ?? "blocked"],
+							)
+						: null,
+					cloudWrite ? writePreview(approval, strings.value) : null,
 					h(
 						"details",
 						{ class: "kit-collapse group min-w-0 rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)]" },
@@ -153,7 +198,7 @@ export const ToolApprovalCard = defineComponent({
 										"flex cursor-pointer list-none items-center gap-2 px-3 py-2 select-none [&::-webkit-details-marker]:hidden",
 								},
 								[
-									summary.value
+									!cloudWrite && summary.value
 										? h(
 												"span",
 												{

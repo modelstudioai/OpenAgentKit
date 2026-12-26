@@ -15,6 +15,7 @@
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `verb` | `ReactNode` | 是 | — | 步骤的主要动作或标题。 |
+| `source` | `{kind: "local" \| "cloud", label: string}` | 否 | — | 工具调用的来源和本地化标签。 |
 | `preview` | `ReactNode` | 否 | — | 同一行露出的内容预览（如思考正文首行、工具操作对象）；超出截断。 |
 | `status` | `string` | 否 | — | 显示在摘要行尾的状态文案。 |
 | `state` | `"done" \| "running" \| "failed" \| "idle"` | 是 | — | 步骤状态，控制状态标记与失败展示。 |

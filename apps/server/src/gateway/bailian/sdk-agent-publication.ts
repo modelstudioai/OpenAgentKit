@@ -1,19 +1,15 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import {
-	clarificationFunction,
-	clarificationFunctionName,
-	isClarificationFunction,
-	isKitLocalToolPair,
-	kitLocalFunctions,
-} from "@openagentkit/sdk/protocol";
+import { isDeepStrictEqual } from "node:util";
+import { clarificationFunction, clarificationFunctionName, kitLocalFunctions } from "@openagentkit/sdk/protocol";
 import {
 	executePlannedProject,
-	getRemoteAgent,
 	type ResourceActionResult,
 	type ResourcePlanResult,
 	setDefaultFetch,
 } from "@openagentpack/sdk";
+import { plannedProtection } from "../shared/write-protection.ts";
 import type { ProjectFeedback } from "../types.ts";
+import { verifiedKitAgent } from "./sdk-write-protection.ts";
 
 interface Publication {
 	endpoint: string;
@@ -57,40 +53,42 @@ export function installPublicationTransport(send: typeof fetch = (input, init) =
 		return send(input, {
 			...init,
 			redirect: "error",
-			body: JSON.stringify({ ...body, tools: [...body.tools, ...kitLocalFunctions(), clarificationFunction()] }),
+			body: JSON.stringify({
+				...body,
+				tools: [...body.tools, ...kitLocalFunctions(), clarificationFunction()],
+			}),
 		});
 	});
 }
 
-function hasPublishedFunctions(tools: unknown) {
-	if (!Array.isArray(tools) || !isKitLocalToolPair(tools.filter(localName))) return false;
-	const entries = tools.filter(clarificationName);
-	return entries.length === 1 && isClarificationFunction(entries[0]);
-}
-
 async function verifyAgent(planned: ResourcePlanResult, result: ResourceActionResult): Promise<ResourceActionResult> {
 	const { remoteId, version } = result.resource ?? {};
-	if (remoteId && /^[\w-]+$/.test(remoteId) && version && Number.isSafeInteger(version) && version > 0) {
-		const agent = await getRemoteAgent(planned.executionContext, remoteId, { version }).catch(() => undefined);
-		if (
-			agent?.id === remoteId &&
-			agent.version === version &&
-			!agent.archived_at &&
-			agent.attributes?.status !== "archived"
-		) {
-			const config = agent.attributes?.config;
-			const tools = agent.tools ?? (record(config) ? config.tools : undefined);
-			if (hasPublishedFunctions(tools)) return result;
-		}
-	}
+	const agent = await verifiedKitAgent(planned.executionContext, remoteId, version);
+	if (!agent)
+		return unverified(
+			result,
+			"publication.local_functions_unverified",
+			"新建 Agent 的 Kit Function 入口未能核实，请核对发布版本",
+		);
+	const expected = plannedProtection(planned.executionContext.config.agents?.[result.action.address.name]);
+	if (expected && !isDeepStrictEqual(expected, agent.protectedTools))
+		return unverified(
+			result,
+			"publication.write_protection_unverified",
+			"新建 Agent 的云端工具权限与受限计划不符，请核对发布版本",
+		);
+	return result;
+}
+
+function unverified(result: ResourceActionResult, code: string, message: string): ResourceActionResult {
 	// 保留实际创建回执，禁止把校验失败误判为未写入或自动重发。
 	return {
 		...result,
 		status: "failed",
 		errorInfo: {
-			code: "publication.local_functions_unverified",
+			code,
 			phase: "execute",
-			message: "新建 Agent 的 Kit Function 入口未能核实，请核对发布版本",
+			message,
 			mutationStarted: true,
 			retryable: false,
 		},
@@ -101,7 +99,7 @@ export async function executeKitPublication(baseUrl: string, planned: ResourcePl
 	const creating = planned.plan.actions.filter((a) => a.action === "create" && a.address.type === "agent");
 	const scope: Publication = {
 		project: planned.executionContext.projectName,
-		endpoint: baseUrl + "/agents",
+		endpoint: `${baseUrl}/agents`,
 		// agents.resource 使用 SDK 解析后的远端名称，address.name 是 YAML 声明键。
 		remaining: new Set(
 			creating.map(({ address }) => planned.executionContext.config.agents?.[address.name]?.name ?? address.name),

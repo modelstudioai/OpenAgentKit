@@ -1,4 +1,4 @@
-import { type AttachmentRef, KitError } from "../protocol/index.ts";
+import { type AttachmentRef, KitError, type WriteTarget, WriteTargetSchema } from "../protocol/index.ts";
 import type { KitClient } from "../providers/kit/client.ts";
 import { createObservable } from "../state.ts";
 import { sleep } from "./reconnect.ts";
@@ -12,9 +12,9 @@ export interface ComposerBinding {
 	files: AttachmentRef[];
 	send: (
 		text: string,
-		options: { sessionId: string; attachments: AttachmentRef[]; skills?: string[] },
+		options: { sessionId: string; attachments: AttachmentRef[]; skills?: string[]; writeTarget?: WriteTarget },
 	) => Promise<void>;
-	onSessionCreated?: (id: string) => void;
+	onSessionCreated?: (id: string, writeTarget?: WriteTarget) => void;
 	onAccepted?: (fileIds: string[]) => void;
 }
 
@@ -61,17 +61,26 @@ export function createComposer(client: KitClient, options: { retryDelayMs?: numb
 			}
 			target = { slug, id };
 		},
-		async send(text: string, binding: ComposerBinding, skills?: string[]) {
+		async send(text: string, binding: ComposerBinding, skills?: string[], writeTarget?: WriteTarget) {
 			if (store.getSnapshot().pending) throw new KitError("conflict", "消息正在发送，请等待结果");
 			if (!binding.sessionId && !binding.agentSlug) throw new KitError("conflict", "请先选择智能体");
+			// 建会话期间路由和草稿会变化，首次授权与发送必须使用同一份已核验的目标。
+			const target = writeTarget && Object.freeze(WriteTargetSchema.parse(writeTarget));
 			const owner = new AbortController();
 			active = owner;
 			const files = [...binding.files];
 			store.set({ pending: true, error: null });
 			try {
-				const id = await resolveSession(text, { ...binding, files }, owner.signal);
+				const first = { ...binding, files };
+				if (target) first.onSessionCreated = (id) => binding.onSessionCreated?.(id, target);
+				const id = await resolveSession(text, first, owner.signal);
 				owner.signal.throwIfAborted();
-				await binding.send(text, { sessionId: id, attachments: files, skills });
+				await binding.send(text, {
+					sessionId: id,
+					attachments: files,
+					skills,
+					...(target ? { writeTarget: target } : {}),
+				});
 				owner.signal.throwIfAborted();
 				binding.onAccepted?.(files.map((file) => file.file_id));
 				store.set({ pending: false, error: null });

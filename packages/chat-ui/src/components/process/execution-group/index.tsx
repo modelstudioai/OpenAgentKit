@@ -5,6 +5,7 @@ import { resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { ReasoningBlock } from "../reasoning-block/index.tsx";
 import { ProcessDots } from "../step/index.tsx";
 import { ToolCallCard } from "../tool-call-card/index.tsx";
+import { sourceSummary, toolSummaryStrings } from "../tool-summary/index.ts";
 import executionGroupStrings, { type ExecutionGroupStrings } from "./strings.ts";
 
 type ProcessPart = Extract<MessagePart, { type: "reasoning" }> | Extract<MessagePart, { type: "tool" }>;
@@ -72,7 +73,9 @@ export function ExecutionGroup({
 	/** 覆盖内置文案（键见 strings.ts）；语言由 KitLocaleProvider 提供，缺省 zh-CN。 */
 	strings?: Partial<ExecutionGroupStrings>;
 }) {
-	const strings = resolveStrings(executionGroupStrings, useKitLocale(), stringsOverride);
+	const locale = useKitLocale();
+	const strings = resolveStrings(executionGroupStrings, locale, stringsOverride);
+	const sources = sourceSummary(parts, toolSummaryStrings[locale]);
 	const state = executionState(parts);
 	const running = state === "running";
 	const start = parts.find((part) => part.startedAt)?.startedAt ?? createdAt;
@@ -100,6 +103,14 @@ export function ExecutionGroup({
 					{running ? <span className="kit-shimmer-text">{label}</span> : label}
 					{running ? <ProcessDots /> : null}
 				</span>
+				{sources && (
+					<span
+						data-source-summary=""
+						className="min-w-0 truncate text-[length:var(--kit-text-caption)] font-medium text-[var(--kit-fg)] group-open/exec:hidden"
+					>
+						{sources}
+					</span>
+				)}
 				{elapsed ? (
 					<span
 						className={`shrink-0 text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] tabular-nums ${running ? "kit-shimmer-text" : ""}`}

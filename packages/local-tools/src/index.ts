@@ -6,6 +6,7 @@ import { authorizeAction, type Binding, bindTools } from "./binding.js";
 import { createCatalog } from "./catalog.js";
 import { Ledger } from "./ledger.js";
 import { failure, LocalError, type LocalToolsOptions, message, Privacy } from "./tools.js";
+import { TurnWrites, writeTargetSchema } from "./write-target.js";
 
 export type { LocalToolsOptions } from "./tools.js";
 
@@ -21,6 +22,9 @@ const requestSchema = z.discriminatedUnion("op", [
 	z.strictObject({
 		op: z.literal("execute"),
 		sessionId: identifier,
+		bindingId: identifier,
+		turnEventId: identifier.optional(),
+		writeTarget: writeTargetSchema.optional(),
 		approved: z.boolean(),
 		call: z.strictObject({
 			request_event_id: identifier,
@@ -46,7 +50,11 @@ export interface LocalTools {
 
 function parseRequest(raw: unknown) {
 	const parsed = requestSchema.safeParse(raw);
-	if (!parsed.success) throw new LocalError("本地工具请求无效。");
+	if (!parsed.success) {
+		if (parsed.error.issues.some((issue) => issue.path[0] === "bindingId"))
+			throw new LocalError("本地工具请求无效，缺少有效的授权标识。请升级 Kit 网页或桌面端并重新授权。");
+		throw new LocalError("本地工具请求无效。");
+	}
 	return parsed.data;
 }
 
@@ -67,32 +75,46 @@ export async function createLocalTools(options: LocalToolsOptions): Promise<Loca
 	const ledger = new Ledger(stateDir, origin);
 	const catalog = createCatalog({ workspace, mcpConfig: config, skillsDir: manual, denied, privacy });
 	let binding: Binding | undefined;
+	let writes = new TurnWrites();
 	let current: AbortController | undefined;
 	let closed = false;
 
-	async function execute({ sessionId, call, approved }: Extract<Input, { op: "execute" }>, signal: AbortSignal) {
+	async function execute(input: Extract<Input, { op: "execute" }>, signal: AbortSignal) {
+		const { sessionId, bindingId, call, approved } = input;
+		// 迟到的请求不能借用新绑定，也不能读取旧回执。换绑不改变同一次调用的去重身份。
+		if (bindingId !== binding?.bindingId) throw new LocalError("本机工具绑定已失效，请重新核对。");
 		const action = authorizeAction(binding, sessionId, call.name, approved);
 		if ("is_error" in action) return action;
-		return ledger.once(
-			sessionId,
+		const denied = writes.check(input);
+		if (denied) return denied;
+		return writes.run(
+			input.turnEventId,
 			call,
+			(run) => ledger.once(sessionId, call, run, signal),
 			async () => {
 				try {
 					const result = await action.run(call.arguments, signal);
 					signal.throwIfAborted();
-					return { ...result, output: privacy.clean(result.output) };
+					const output = privacy.clean(result.output);
+					// 脱敏或截断后既不证明完整，也不暴露处理前的字节数。
+					return output === result.output ? result : { output, is_error: result.is_error };
 				} catch (error) {
 					return failure(signal.aborted ? "操作取消或超时，请核对本机结果。" : message(error));
 				}
 			},
-			signal,
 		);
+	}
+
+	function revoke() {
+		binding = undefined;
+		writes = new TurnWrites();
+		ledger.discardResults();
 	}
 
 	async function close() {
 		closed = true;
 		current?.abort();
-		binding = undefined;
+		revoke();
 		await catalog.close();
 	}
 
@@ -109,7 +131,7 @@ export async function createLocalTools(options: LocalToolsOptions): Promise<Loca
 		}
 		if (current) throw new LocalError("本机操作进行中，请稍后重试。");
 		if (input.op === "bind") {
-			binding = undefined;
+			revoke();
 			const next = bindTools(catalog, input);
 			binding = next.binding;
 			return next.summary;
@@ -118,7 +140,7 @@ export async function createLocalTools(options: LocalToolsOptions): Promise<Loca
 		const signal = AbortSignal.any([current.signal, AbortSignal.timeout(60000)]);
 		try {
 			if (input.op === "list") {
-				binding = undefined;
+				revoke();
 				return await catalog.list(signal);
 			}
 			return await execute(input, signal);

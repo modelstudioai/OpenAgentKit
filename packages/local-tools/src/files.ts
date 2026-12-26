@@ -28,6 +28,16 @@ function pathSegments(input: string) {
 	return parts;
 }
 
+/** 受保护轮次必须逐字匹配用户选定的工作区相对文件名，禁止先规整再匹配。 */
+export function isFilePath(value: unknown): value is string {
+	if (typeof value !== "string" || value.length > 512 || /\p{Cc}/u.test(value)) return false;
+	try {
+		return pathSegments(value).every((part) => part === part.trim());
+	} catch {
+		return false;
+	}
+}
+
 function protectText(text: string) {
 	if (
 		text.includes("\0") ||
@@ -87,7 +97,7 @@ export class Folder {
 		return path;
 	}
 
-	async text(input: string, signal: AbortSignal) {
+	private async snapshot(input: string, signal: AbortSignal) {
 		signal.throwIfAborted();
 		const path = await this.resolve(input);
 		const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
@@ -99,11 +109,38 @@ export class Folder {
 			if (current.dev !== info.dev || current.ino !== info.ino) throw blocked();
 			const bytes = Buffer.alloc(info.size + 1);
 			const { bytesRead } = await file.read(bytes);
-			if (bytesRead !== info.size) throw new LocalError("读取期间文件已变更，请稍后重新读取。");
-			return protectText(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, bytesRead)));
+			const after = await lstat(path);
+			if (
+				bytesRead !== info.size ||
+				after.dev !== info.dev ||
+				after.ino !== info.ino ||
+				after.size !== info.size ||
+				after.ctimeMs !== info.ctimeMs
+			)
+				throw new LocalError("读取期间文件已变更，请稍后重新读取。");
+			const raw = bytes.subarray(0, bytesRead);
+			return { raw, text: protectText(new TextDecoder("utf-8", { fatal: true }).decode(raw)) };
 		} finally {
 			await file.close();
 		}
+	}
+
+	async text(input: string, signal: AbortSignal) {
+		return (await this.snapshot(input, signal)).text;
+	}
+
+	async readLines(input: string, start: number, lines: number, signal: AbortSignal) {
+		const { raw, text } = await this.snapshot(input, signal);
+		const result = success(
+			text
+				.split("\n")
+				.slice(start - 1, start - 1 + lines)
+				.join("\n"),
+		);
+		// 对照读取时的原始字节，排除行切片、丢失尾换行和解码器去掉 BOM 等情况。
+		if (start === 1 && Buffer.from(result.output).equals(raw))
+			result.read_proof = { complete: true, bytes: raw.length };
+		return result;
 	}
 
 	async replace(input: string, content: string, signal: AbortSignal) {
@@ -175,25 +212,17 @@ export function fileTools(folder: Folder): Tool[] {
 	const actions = [
 		action(
 			"kit_local_read",
-			"按工作区相对路径读取文本，起始行从 1 开始。",
+			"按工作区相对路径读取文本，起始行从 1 开始，仅表示选取范围。返回文本不附加行号。原样复制保留原有数字、制表符和换行，不添加行号、缩进或代码围栏。读取不全或已脱敏时不要声称全文一致。",
 			z.strictObject({
 				path: pathArg,
 				start_line: z.number().int().positive().optional(),
 				lines: z.number().int().positive().max(1000).optional(),
 			}),
-			async ({ path, start_line = 1, lines = 300 }, signal) => {
-				const text = await folder.text(path, signal);
-				return success(
-					text
-						.split("\n")
-						.slice(start_line - 1, start_line - 1 + lines)
-						.join("\n"),
-				);
-			},
+			({ path, start_line = 1, lines = 300 }, signal) => folder.readLines(path, start_line, lines, signal),
 		),
 		action(
 			"kit_local_list",
-			"列出工作区相对目录的直接子项，默认为根目录。",
+			"列出工作区相对目录的直接子项。根目录请省略 path 或传点号（.），不能传空字符串。",
 			z.strictObject({ path }),
 			({ path }, signal) => folder.search(path ?? ".", signal),
 		),
@@ -205,13 +234,13 @@ export function fileTools(folder: Folder): Tool[] {
 		),
 		action(
 			"kit_local_grep",
-			"在工作区按字面文本搜索，可用 glob 筛选文件。",
+			"在工作区按字面文本搜索，可用 glob 筛选文件。结果中的文件名和行号用于定位，原样复制请读取源文件，汇总保留原有任务编号。",
 			z.strictObject({ path, query: z.string().min(1).max(512), pattern: z.string().min(1).max(256).optional() }),
 			({ path, pattern, query }, signal) => folder.search(path ?? ".", signal, pattern, query),
 		),
 		action(
 			"kit_local_write",
-			"在工作区已有目录中新建文件或替换完整文件内容。",
+			"在工作区已有目录中新建文件或替换完整文件内容。保存成功后不要再次提交相同路径和正文。拒绝或结果不明时停止，不换调用重试。",
 			z.strictObject({ path: pathArg, content: z.string() }),
 			({ path, content }, signal) => folder.replace(path, content, signal),
 			true,

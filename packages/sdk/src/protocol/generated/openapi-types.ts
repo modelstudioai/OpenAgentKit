@@ -191,10 +191,27 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: {
+                                write_target?: {
+                                    /** @enum {string} */
+                                    location: "local" | "cloud" | "none" | "confirm";
+                                    path?: string;
+                                    /** @enum {string} */
+                                    source?: "inferred";
+                                };
                                 requires_action: boolean;
                                 batch_id: string | null;
                                 pending_call_ids: string[];
                                 requests: {
+                                    write_target?: {
+                                        /** @enum {string} */
+                                        location: "local" | "cloud" | "none" | "confirm";
+                                        path?: string;
+                                        /** @enum {string} */
+                                        source?: "inferred";
+                                    };
+                                    write_blocked?: boolean;
+                                    /** @enum {string} */
+                                    write_block_reason?: "copy_mismatch" | "copy_unverified";
                                     batch_id: string;
                                     call_id: string;
                                     request_event_id: string | null;
@@ -2273,6 +2290,13 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        write_target?: {
+                            /** @enum {string} */
+                            location: "local" | "cloud" | "none" | "confirm";
+                            path?: string;
+                            /** @enum {string} */
+                            source?: "inferred";
+                        };
                         text: string;
                         skills?: string[];
                         attachments?: {
@@ -21050,6 +21074,13 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        write_target?: {
+                            /** @enum {string} */
+                            location: "local" | "cloud" | "none" | "confirm";
+                            path?: string;
+                            /** @enum {string} */
+                            source?: "inferred";
+                        };
                         text: string;
                         skills?: string[];
                         attachments?: {
@@ -21723,10 +21754,27 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: {
+                                write_target?: {
+                                    /** @enum {string} */
+                                    location: "local" | "cloud" | "none" | "confirm";
+                                    path?: string;
+                                    /** @enum {string} */
+                                    source?: "inferred";
+                                };
                                 requires_action: boolean;
                                 batch_id: string | null;
                                 pending_call_ids: string[];
                                 requests: {
+                                    write_target?: {
+                                        /** @enum {string} */
+                                        location: "local" | "cloud" | "none" | "confirm";
+                                        path?: string;
+                                        /** @enum {string} */
+                                        source?: "inferred";
+                                    };
+                                    write_blocked?: boolean;
+                                    /** @enum {string} */
+                                    write_block_reason?: "copy_mismatch" | "copy_unverified";
                                     batch_id: string;
                                     call_id: string;
                                     request_event_id: string | null;
@@ -25866,6 +25914,18 @@ export interface paths {
                     content: {
                         "application/json": {
                             data: {
+                                /** @enum {boolean} */
+                                read_proof_supported?: true;
+                                write_target?: {
+                                    /** @enum {string} */
+                                    location: "local" | "cloud" | "none" | "confirm";
+                                    path?: string;
+                                    /** @enum {string} */
+                                    source?: "inferred";
+                                };
+                                write_blocked?: boolean;
+                                /** @enum {string} */
+                                write_protection?: "approval" | "read_only";
                                 pending: {
                                     request_event_id: string;
                                     call_id: string;
@@ -25877,6 +25937,13 @@ export interface paths {
                                 }[];
                                 /** @enum {string} */
                                 mode: "preset" | "unsupported";
+                                turn_event_id?: string;
+                                catalogs?: {
+                                    request_event_id: string;
+                                    catalog_request_event_id: string;
+                                    catalog_call_id: string;
+                                    session_thread_id?: string;
+                                }[];
                             };
                         };
                     };
@@ -26025,6 +26092,11 @@ export interface paths {
                         session_thread_id?: string;
                         output: string;
                         is_error: boolean;
+                        read_proof?: {
+                            /** @enum {boolean} */
+                            complete: true;
+                            bytes: number;
+                        };
                     };
                 };
             };

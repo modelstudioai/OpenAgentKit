@@ -4,13 +4,16 @@ import {
 	type CatalogMemoryStore,
 	type ClarificationResponse,
 	composeSkillDirective,
+	composeWriteTarget,
 	deriveApprovalState,
+	inferWriteTarget,
 	KitError,
 	type LocalToolOutput,
 	type SessionSummary,
 	type SseFrame,
 	stableEventId,
 	type ToolApprovalDecision,
+	type WriteTarget,
 } from "@openagentkit/sdk/protocol";
 import type { ServerConfig } from "../../../config.ts";
 import type { GatewaySendInput, GatewaySessionInfo, ProviderGateway } from "../../../gateway/types.ts";
@@ -32,6 +35,7 @@ import { SessionMutations } from "./session-mutations.ts";
 import { SessionRuntimeService } from "./session-runtime.ts";
 import { SessionStreams } from "./session-streams.ts";
 import { ToolApprovalService } from "./tool-approvals.ts";
+import { WriteApprovalProof } from "./write-approval-proof.ts";
 
 function sessionResources(memoryStores: CatalogMemoryStore[] = [], vaultIds: string[] = [], environmentId?: string) {
 	return {
@@ -67,6 +71,7 @@ export class SessionService {
 	private readonly streams;
 	private readonly deleteSession;
 	private readonly approvals;
+	private readonly writeProof;
 	private readonly local;
 	private activeStreams;
 	private readonly pendingOps: Set<Promise<void>>;
@@ -153,8 +158,15 @@ export class SessionService {
 				});
 			},
 		});
-		this.approvals = new ToolApprovalService(gateway, history, buffers, usageLimits.runApproval.bind(usageLimits));
-		this.local = new LocalToolService(gateway, history, buffers, usageLimits, this.streams);
+		this.writeProof = new WriteApprovalProof(db);
+		this.approvals = new ToolApprovalService(
+			gateway,
+			history,
+			buffers,
+			usageLimits.runApproval.bind(usageLimits),
+			this.writeProof,
+		);
+		this.local = new LocalToolService(gateway, history, buffers, usageLimits, this.streams, this.writeProof, metrics);
 		this.deleteSession = new SessionDeletionService({
 			gateway,
 			history,
@@ -222,10 +234,40 @@ export class SessionService {
 		return { ...info, ...(files.length ? { files } : {}) };
 	}
 
+	private async prepareMessage(
+		sessionId: string,
+		rest: GatewaySendInput,
+		skills?: string[],
+		writeTarget?: WriteTarget,
+	) {
+		// 仅复核客户端明确启用的自动判断。手选和未启用本机的旧客户端沿用原语义。
+		if (writeTarget?.source === "inferred") {
+			const expected = inferWriteTarget(rest.text);
+			if (expected?.location !== writeTarget.location || expected.path !== writeTarget.path)
+				throw new KitError("invalid_request", "自动判断的写入位置与原消息不符，请重新核对");
+			if (writeTarget.location === "confirm")
+				throw new KitError("invalid_request", "请先明确选择本机或云端写入位置，再发送消息");
+		}
+		// 技能指令头在 mock/live 共用的发送路径合成（ADR-0016）：只转换 skills 授权名单内的标记。
+		const sendInput = skills?.length ? { ...rest, text: composeSkillDirective(rest.text, skills) } : rest;
+		if (writeTarget) {
+			const policy = await this.gateway.getLocalTools(sessionId);
+			if (
+				policy.mode !== "preset" ||
+				!policy.writeProtection ||
+				(writeTarget.location === "cloud" && policy.writeProtection !== "approval")
+			)
+				throw new KitError("invalid_request", "当前会话无法保证写入位置，请使用已核实云写审批或只读的智能体新建会话");
+			sendInput.text = composeWriteTarget(sendInput.text, writeTarget);
+			if (sendInput.text.length > 32000) throw new KitError("invalid_request", "添加本轮写入限制后消息过长");
+		}
+		return sendInput;
+	}
+
 	/** 准入在订阅就绪与审批校验之后等待完成，发送前不得放过异步用量检查。 */
 	async send(
 		sessionId: string,
-		input: GatewaySendInput & { attachments?: AttachmentRef[]; skills?: string[] },
+		input: GatewaySendInput & { attachments?: AttachmentRef[]; skills?: string[]; writeTarget?: WriteTarget },
 		recordTurn?: RecordSendTurn,
 		authorize?: () => Promise<void>,
 	) {
@@ -237,7 +279,8 @@ export class SessionService {
 						.requires_action
 				)
 					throw new KitError("conflict", "请先处理工具审批");
-				const { attachments, skills, ...rest } = input;
+				const { attachments, skills, writeTarget, ...rest } = input;
+				const sendInput = await this.prepareMessage(sessionId, rest, skills, writeTarget);
 				const buffer = this.buffers.ensure(sessionId);
 				const previousStatus = this.runtime.statusMarker(buffer.latestStatus, buffer);
 				const knownUserIds = new Set(
@@ -245,18 +288,19 @@ export class SessionService {
 				);
 				const after = buffer.events.length;
 				const sequence = buffer.sequence + 1;
-				// 技能指令头在 mock/live 共用的发送路径合成（ADR-0016）：只转换 skills 授权名单内的标记。
-				const sendInput = skills?.length ? { ...rest, text: composeSkillDirective(rest.text, skills) } : rest;
 				// 客户端对首条消息会同时传建会话 files 与消息 attachments：已绑定的只落关联，不重复挂载。
 				const requested = attachments ?? [];
-				const stored = (await this.sessionIndex.get(sessionId))?.files ?? [];
+				const session = await this.sessionIndex.get(sessionId);
+				const stored = session?.files ?? [];
 				const bound = stored.filter((f) => requested.some((r) => r.file_id === f.file_id));
 				const boundIds = new Set(bound.map((f) => f.file_id));
 				const mounts = await this.prepareMounts(
 					sessionId,
 					requested.filter((f) => !boundIds.has(f.file_id)),
 				);
-				const send = () => this.gateway.sendMessage(sessionId, sendInput);
+				const track = !!writeTarget && (!session || !(await this.usageLimits.isMember(session.subject_id)));
+				const send = () =>
+					this.writeProof.send(sessionId, sendInput.text, track, () => this.gateway.sendMessage(sessionId, sendInput));
 				const result = await this.sendWithMounts(
 					sessionId,
 					mounts,
@@ -281,14 +325,16 @@ export class SessionService {
 	async interrupt(sessionId: string, authorize?: () => Promise<void>) {
 		await this.mutations.run(sessionId, async () => {
 			await authorize?.();
-			await this.gateway.interrupt(sessionId);
+			await this.local.interrupt(sessionId, () => this.gateway.interrupt(sessionId));
 		});
 	}
 
 	async delete(sessionId: string, authorize?: () => Promise<void>) {
 		return this.mutations.exclusive(sessionId, async (drain) => {
 			await authorize?.();
-			return this.deleteSession.remove(sessionId, drain);
+			const result = await this.deleteSession.remove(sessionId, drain);
+			this.writeProof.forget(sessionId);
+			return result;
 		});
 	}
 
@@ -345,9 +391,7 @@ export class SessionService {
 	}
 
 	submitLocalToolOutput(sessionId: string, output: LocalToolOutput, authorize: () => Promise<void>) {
-		return this.mutations.run(sessionId, () =>
-			this.streams.use(sessionId, () => this.local.submit(sessionId, output, authorize)),
-		);
+		return this.mutations.run(sessionId, () => this.local.submit(sessionId, output, authorize));
 	}
 
 	clarifications(sessionId: string) {
@@ -355,9 +399,7 @@ export class SessionService {
 	}
 
 	submitClarification(sessionId: string, response: ClarificationResponse, authorize: () => Promise<void>) {
-		return this.mutations.run(sessionId, () =>
-			this.streams.use(sessionId, () => this.local.submitClarification(sessionId, response, authorize)),
-		);
+		return this.mutations.run(sessionId, () => this.local.submitClarification(sessionId, response, authorize));
 	}
 
 	toolApprovals(sessionId: string) {

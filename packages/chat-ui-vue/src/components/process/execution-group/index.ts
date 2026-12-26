@@ -4,6 +4,7 @@ import { resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { ReasoningBlock } from "../reasoning-block/index.ts";
 import { ProcessDots, stepChevron } from "../step/index.ts";
 import { ToolCallCard } from "../tool-call-card/index.ts";
+import { sourceSummary, toolSummaryStrings } from "../tool-summary/index.ts";
 import executionGroupStrings, { type ExecutionGroupStrings } from "./strings.ts";
 
 export { type ExecutionGroupStrings, executionGroupStrings };
@@ -77,7 +78,9 @@ export const ExecutionGroup = defineComponent({
 		});
 		// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: 执行容器按头部与时间线结构平铺，与 React 版保持同一阅读顺序
 		return () => {
-			const strings = resolveStrings(executionGroupStrings, useKitLocale(), props.strings);
+			const locale = useKitLocale();
+			const strings = resolveStrings(executionGroupStrings, locale, props.strings);
+			const sources = sourceSummary(props.parts, toolSummaryStrings[locale]);
 			const interrupted = props.parts.some((part) => part.type === "reasoning" && part.status === "interrupted");
 			const label = running.value
 				? strings.running
@@ -113,6 +116,17 @@ export const ExecutionGroup = defineComponent({
 									running.value ? h(ProcessDots) : null,
 								],
 							),
+							sources
+								? h(
+										"span",
+										{
+											"data-source-summary": "",
+											class:
+												"min-w-0 truncate text-[length:var(--kit-text-caption)] font-medium text-[var(--kit-fg)] group-open/exec:hidden",
+										},
+										sources,
+									)
+								: null,
 							elapsed.value
 								? h(
 										"span",

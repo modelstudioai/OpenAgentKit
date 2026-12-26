@@ -10,7 +10,7 @@
 | `apps/console` | 纯静态 CSR | 浏览器 | 管理端 |
 | `apps/storybook` | Next.js 静态导出（`out/`） | 构建使用仓库 Node 版本，部署为静态托管 | Fumadocs 文档站与组件预览 |
 | `apps/desktop` | Electron 45 安装包 | Electron 自带的 Node 24 | 只套用户端。打 Release 时从仓库根 `.env.production` 编译服务器地址；GitHub 上改读仓库变量 |
-| `packages/local-tools` | Node ESM 和独立 CLI | Node ≥ 24.11.0 | 同机 CLI 及桌面执行子进程共享文件、终端、MCP 和 Skill 实现 |
+| `packages/local-tools` | Node ESM 和同机 CLI | Node ≥ 24.11.0 | 同机 CLI 和桌面子进程共用当前会话授权的文件、终端、MCP 和 Skill 运行时 |
 
 体验页采用 CSR，构建产物可独立静态部署。Web 与桌面复用员工站点，可由网关或 `KIT_WEB_ROOT` 托管。
 桌面独立发布。`KIT_DESKTOP_SERVER_URL` 为固定 HTTPS 员工入口，同源 `/api/` 经网关或 Server 提供。
@@ -25,8 +25,9 @@ macOS 上这条命令会先补齐缺失的 Electron 二进制，再给没有签�
 员工启用[本地工具](./local-tools.md)后，React 和 Vue 的宿主适配器为 SDK 的会话控制器提供同一组操作。
 桌面主进程校验站点和窗口身份，用原生选择器获取授权目录，只有 `local-worker.ts` 在子进程加载 Node 运行时。
 浏览器以一次性连接码直连同机 CLI。CLI 不持有 Kit 登录或云凭据。两条路径都由当前页面使用员工 API
-获取待办和回填结果。Kit Server 不直接请求执行器。MA 中已有的两个 Function 只提供调用入口，
-只有成员在当前连接中勾选并启用的工具才可供调用。启用、调整和断开只改变本机授权，均不写入远端工具配置。
+获取待办和回填结果。Kit Server 不直接请求执行器。基础工具由独立 Function 直接调用，扩展仍按清单发现。
+开启本地工具并选择目录后，七项文件与终端能力一起启用，MCP、Skill 另选。绑定、执行审批和本轮写入保护仍各自生效。
+启用、调整和断开只改变本机授权，均不写入远端工具配置。
 详见 [ADR-0039](./adr/0039-session-local-tools.md)。
 
 本地 `pnpm start:dev` 由 `scripts/start.mjs` 提供首次配置引导。`.env.development` 与旧 `.env` 都不存在时，
@@ -599,13 +600,14 @@ Kit 在配置副本的 Vault 密钥字段中解析随机引用；SDK 关闭全�
 已完整成功后的收尾只读取 state 与成功证明，不重新解析已发布密钥。
 
 Plan 绑定主体、批次、修订号、YAML/上传内容哈希与 SDK 计划；显式确认后再次规划核对，执行同一计划。
-SDK 执行本批新建 Agent 的请求时，Kit 在原有工具列表上追加 `kit_local_catalog` 和 `kit_local_call`。
-这两项由发布链路统一注册，保留管理员配置和 Agent 指令。既有 Agent、历史版本及会话不补录，
+SDK 执行本批新建 Agent 的请求时，Kit 在原有工具列表上统一注册七项直调工具、清单、扩展调用和澄清入口，
+保留管理员配置和 Agent 指令。既有 Agent、历史版本及会话不补录，
 导入后直接引用的远端资源不触发创建。此步骤不读取个人电脑的配置或本机工具清单。
 SDK 0.11 的 Agent 声明只支持内置工具和 MCP。Kit Server 在装配时通过 SDK 的公开入口 `setDefaultFetch`
 安装一次传输适配器，用 `AsyncLocalStorage` 隔离并发的已确认批次，保持 Node 全局 `fetch` 不变。
 适配器只处理当前发布上下文中发往目标工作空间的 `POST /agents`，写入前校验项目标记与计划中的资源名，
-其余请求原样转交。发布成功后按回执中的 ID 和版本回读两项声明。
+其余请求原样转交。发布成功后按回执中的 ID 和版本回读十项声明并核对名称、说明及参数。
+建会话时读取目标版本，完整匹配时固定版本并在原 system 后追加文件来源规则，不提交 tools。未核实的版本沿用普通会话引用，本机授权必须再次核验。
 SDK 仅在 Kit 显式选择 `resultDetail: "structured"` 时返回语义指纹、逐资源身份与安全错误合同。
 SDK 默认模式保持原返回结构与异常语义，Bailian CLI 不接入此新模式。
 Gateway 以白名单将结果投影成 Kit PublicationReport，Operation 在成功证明/回执/清理之前保存终态报告；
