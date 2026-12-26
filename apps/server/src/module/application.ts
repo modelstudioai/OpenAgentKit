@@ -1,5 +1,5 @@
 import "reflect-metadata";
-import { type DynamicModule, type INestApplication, Module } from "@nestjs/common";
+import { type DynamicModule, type INestApplication, Module, type Type } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { ExpressAdapter } from "@nestjs/platform-express";
 import { SwaggerModule } from "@nestjs/swagger";
@@ -14,12 +14,14 @@ import { SessionService } from "../service/shared/session/sessions.ts";
 import { KIT_CONFIG, KIT_METRICS, KIT_RATE_LIMITER } from "../utils/injection-tokens.ts";
 import type { Metrics } from "../utils/metrics.ts";
 import type { RateLimiter } from "../utils/rate-limit.ts";
-import { httpModules, publicControllers, routeControllers } from "./http-controllers.ts";
+import { httpControllers, publicControllers } from "./http-controllers.ts";
 
 export async function createHttpApplication(
 	runtime: DynamicModule,
 	close?: () => Promise<void>,
+	extra?: readonly Type[],
 ): Promise<INestApplication> {
+	const { httpModules, routeControllers } = httpControllers(extra);
 	const shutdown = new AbortController();
 	let sessions: SessionService | undefined;
 	@Module({
@@ -75,8 +77,12 @@ export async function createHttpApplication(
 		await app.init();
 		return app;
 	} catch (error) {
-		if (app) await app.close();
-		else await close?.();
+		// init 失败时 Nest 可能还没有执行关停钩子。即使 close 本身失败，也要回收已取得的目录锁。
+		try {
+			await app?.close();
+		} finally {
+			await close?.();
+		}
 		throw error;
 	}
 }

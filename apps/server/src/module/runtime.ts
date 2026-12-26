@@ -1,4 +1,7 @@
 import { type DynamicModule, type FactoryProvider, Global, Module } from "@nestjs/common";
+import type { DeviceApplication } from "@openagentkit/device-sdk/channel";
+import type { DeviceRoutingPolicy } from "@openagentkit/device-sdk/routing";
+import type { DeviceDispatchService } from "@openagentkit/device-server";
 import type { KitRuntimeServices } from "../app-env.ts";
 import type { ServerConfig } from "../config.ts";
 import type { ProviderGateway } from "../gateway/types.ts";
@@ -48,6 +51,10 @@ import { KitSessionService } from "../service/staff/kit-sessions.ts";
 import { StoreDatabase } from "../store/database.ts";
 import {
 	KIT_CONFIG,
+	KIT_DEVICE_APP,
+	KIT_DEVICE_DISPATCH,
+	KIT_DEVICE_HOST,
+	KIT_DEVICE_QUEUE,
 	KIT_EVENT_BUFFERS,
 	KIT_GATEWAY_MODE,
 	KIT_METRICS,
@@ -55,6 +62,8 @@ import {
 	KIT_RATE_LIMITER,
 	KIT_SERVICES,
 } from "../utils/injection-tokens.ts";
+import { loadDeviceModule } from "./device-host.ts";
+import type { openDevices } from "./device-runtime.ts";
 import { createGateway } from "./gateways.ts";
 import { connectDatabase, createInfrastructure, type Infrastructure } from "./infrastructure.ts";
 
@@ -151,7 +160,16 @@ class CatalogModule {}
 		SessionService,
 		KitSessionService,
 	],
-	exports: [FileService, UsageLimitService, QuotaService, SessionService, KitSessionService, SessionMessageSyncService],
+	exports: [
+		FileService,
+		UsageLimitService,
+		QuotaService,
+		SessionService,
+		KitSessionService,
+		SessionMessageSyncService,
+		SessionHistoryService,
+		UsageAccountingService,
+	],
 })
 class SessionModule {}
 
@@ -198,6 +216,7 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			AdminAgentAccessService,
 			StaffCatalogService,
 			KitSessionService,
+			{ token: KIT_DEVICE_DISPATCH, optional: true },
 			ProviderAdminService,
 			TemplateUsageService,
 		],
@@ -231,6 +250,7 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			adminAgentAccess: AdminAgentAccessService,
 			staffCatalog: StaffCatalogService,
 			kitSessions: KitSessionService,
+			deviceDispatch: DeviceDispatchService | undefined,
 			providerAdmin: ProviderAdminService,
 			templateUsage: TemplateUsageService,
 		) => ({
@@ -272,6 +292,7 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 			adminAgentAccess,
 			staffCatalog,
 			kitSessions,
+			...(deviceDispatch && { deviceDispatch }),
 			providerAdmin,
 			templateUsage,
 		}),
@@ -285,24 +306,56 @@ function runtimeServicesProvider(core: Infrastructure): FactoryProvider<KitRunti
 })
 class KitRuntimeModule {}
 
-export async function createManagedRuntime(config: ServerConfig, extensions: readonly LoginExtension[] = []) {
+type Devices = ReturnType<typeof openDevices>;
+
+function deviceProviders(devices: Devices) {
+	return [
+		{ provide: KIT_DEVICE_QUEUE, useValue: devices.queue },
+		{ provide: KIT_DEVICE_HOST, useValue: devices.createHost },
+		{
+			provide: KIT_DEVICE_DISPATCH,
+			inject: [KitSessionService, KIT_PROVIDER_GATEWAY, SessionHistoryService, UsageAccountingService],
+			useFactory: devices.createDispatch,
+		},
+	];
+}
+
+export async function createManagedRuntime(
+	config: ServerConfig,
+	extensions: readonly LoginExtension[] = [],
+	deviceRouting?: DeviceRoutingPolicy,
+	application?: DeviceApplication,
+) {
 	const { authMode, passwordLogin, oidc } = config;
 	if (typeof passwordLogin !== "boolean" || authMode !== (oidc ? "oidc" : "member")) {
 		throw new Error("员工端登录模式与认证配置不一致");
 	}
 	if (oidc && (!oidc.issuer || !oidc.clientId || !oidc.audience)) throw new Error("缺少 Keycloak OIDC 配置");
+	const optional = config.deviceWorker ? await loadDeviceModule() : undefined;
 	const database = await connectDatabase(config);
+	let devices: Devices | undefined;
 	try {
 		const effective = registerLogins(await loadAuthBaseline(database, config), extensions);
 		const core = createInfrastructure(effective, database);
+		if (optional && config.deviceWorker)
+			devices = optional.openDevices(config.deviceWorker, deviceRouting, application);
+		const extra = [
+			...(devices ? deviceProviders(devices) : []),
+			...(devices && application ? [{ provide: KIT_DEVICE_APP, useValue: application }] : []),
+		];
 		const module: DynamicModule = {
 			module: KitRuntimeModule,
 			imports: [infrastructureModule(core)],
-			providers: [runtimeServicesProvider(core)],
-			exports: [KIT_SERVICES],
+			providers: [...extra, runtimeServicesProvider(core)],
+			exports: [KIT_SERVICES, ...extra.map(({ provide }) => provide)],
 		};
-		return { module, close: core.close };
+		return {
+			module,
+			controllers: devices?.controllers,
+			close: () => (devices ? devices.close().finally(core.close) : core.close()),
+		};
 	} catch (error) {
+		await devices?.close().catch(() => undefined);
 		await database.close().catch(() => undefined);
 		throw error;
 	}

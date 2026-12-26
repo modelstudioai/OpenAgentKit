@@ -31,7 +31,8 @@ const uploadPaths = new Set(["/api/kit/files", "/api/admin/debug/files", "/api/a
 const draftUpload = /^\/api\/admin\/resource-drafts\/[^/]+\/resources\/(?:file|skill)-uploads$/;
 const noStore =
 	/^\/api\/(?:kit\/(?:auth\/|usage-limits$)|admin\/(?:auth\/|identity$|groups(?:\/|$)|members(?:\/|$)|templates(?:\/|$)|preset-packs(?:\/|$)|usage-limits\/))/;
-const accessResponses = /^\/api\/(?:kit\/(?:agents|plaza|session-agents|sessions|files)|admin\/agent-access)(?:\/|$)/;
+const accessResponses =
+	/^\/api\/(?:kit\/(?:agents|plaza|session-agents|sessions|files|devices|device-jobs|device-app|device-worker)|admin\/agent-access)(?:\/|$)/;
 
 interface HttpBoundaryDependencies extends KitAuthorizationDependencies {
 	resourceDrafts: ResourceDraftService;
@@ -84,7 +85,9 @@ async function enforcePolicy(request: KitRequest, services: HttpBoundaryDependen
 	const { config, limiter, metrics } = services;
 	const upload = uploadPaths.has(request.path) || draftUpload.test(request.path);
 	await request.readBody(upload ? config.uploadMaxBytes + 4096 : config.bodyLimitBytes);
-	const subject = request.subjectId;
+	const subject = request.path.startsWith("/api/kit/device-worker/")
+		? `worker:${request.raw.socket.remoteAddress ?? "unknown"}`
+		: request.subjectId;
 	if (!subject) return;
 	const verdict = limiter.take(subject);
 	if (verdict.ok) return;
@@ -128,7 +131,12 @@ function sendError(error: unknown, response: ServerResponse) {
 
 @Catch()
 class KitExceptionFilter implements ExceptionFilter {
-	catch(error: unknown, host: ArgumentsHost) {
+	constructor(private readonly devicesEnabled: boolean) {}
+	async catch(error: unknown, host: ArgumentsHost) {
+		if (this.devicesEnabled && error instanceof Error && error.name === "DeviceError") {
+			const { DeviceError } = await import("@openagentkit/device-server");
+			if (error instanceof DeviceError) error = new KitError(error.code, error.message, { retryable: error.retryable });
+		}
 		sendError(error, host.switchToHttp().getResponse());
 	}
 }
@@ -154,7 +162,7 @@ export function installHttpBoundary(app: INestApplication, services: HttpBoundar
 	const matchOrigin = createOriginMatcher(
 		services.config.corsOrigins.length ? services.config.corsOrigins : DEFAULT_CORS_ORIGINS,
 	);
-	app.useGlobalFilters(new KitExceptionFilter());
+	app.useGlobalFilters(new KitExceptionFilter(!!services.config.deviceWorker));
 	app.useGlobalGuards(new KitAuthorizationGuard(services));
 	app.useGlobalInterceptors(new KitContractInterceptor(services));
 	app.use((raw: HttpRequest, response: ServerResponse, next: () => void) => {

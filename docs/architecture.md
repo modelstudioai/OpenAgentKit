@@ -9,6 +9,8 @@
 | `apps/web-vue` | 纯静态 CSR | 浏览器 | 体验页 Vue 3 平行实现；先做参考实现，暂不进发布产物 |
 | `apps/console` | 纯静态 CSR | 浏览器 | 管理端 |
 | `apps/storybook` | Next.js 静态导出（`out/`） | 构建使用仓库 Node 版本，部署为静态托管 | Fumadocs 文档站与组件预览 |
+| `packages/device-server` | 按需装配的任务调度包 | Node ≥ 24.11.0 | 单目录调度、设备授权、配对、队列、开工和回执。通过受信宿主接口复核会话 |
+| `packages/device-sdk` | 独立宿主的版本化 ESM 包 | Node ≥ 24.11.0 | 委派声明、候选投影、路由与渠道合同、成员客户端和无内置驱动的出站 Worker。受限 Codex 示例独立构建 |
 | `apps/desktop` | Electron 45 安装包 | Electron 自带的 Node 24 | 只套用户端。打 Release 时从仓库根 `.env.production` 编译服务器地址；GitHub 上改读仓库变量 |
 | `packages/local-tools` | Node ESM 和独立 CLI | Node ≥ 24.11.0 | 同机 CLI 及桌面执行子进程共享文件、终端、MCP 和 Skill 实现 |
 
@@ -28,6 +30,26 @@ macOS 上这条命令会先补齐缺失的 Electron 二进制，再给没有签�
 获取待办和回填结果。Kit Server 不直接请求执行器。MA 中已有的两个 Function 只提供调用入口，
 只有成员在当前连接中勾选并启用的工具才可供调用。启用、调整和断开只改变本机授权，均不写入远端工具配置。
 详见 [ADR-0039](./adr/0039-session-local-tools.md)。
+
+可选的[后台设备领单](./device-workers.md)独立于页内工具。员工管理配对和任务，设备用配对令牌主动发起
+HTTPS 请求。百炼 MA 在独立执行会话中提出 `run_local_agent`。Kit Server 的 `service/staff/` 复核
+员工、配对范围与 Provider 原始待办，`packages/device-server` 的独立 SQLite 侧库负责定向领单、租约、开工许可和回执。
+Worker 只在设备私有目录持久化配对凭据、执行记录和待交结果。状态归属见 [ADR-0040](./adr/0040-device-worker.md)。
+
+| 边界 | 职责 |
+| --- | --- |
+| [设备 SDK](../packages/device-sdk/README.md) | 根入口生成 Function 和候选，`/routing` 与 `/channel` 定义宿主合同。受信 Node 宿主用 `/client` 管理成员会话及设备，设备进程用 `/worker` 领单并显式注入 `drivers` |
+| [设备调度包](../packages/device-server/README.md) | `openDeviceServer` 管调度生命周期和侧库。Kit 注入 `KitDispatchHost` 核验成员、额度、原待办和回填。配对、审批与设备令牌的服务端校验独立于路由策略 |
+| Kit Server | 通过 `createDeviceHost(app, { owner, workspace })` 暴露已绑定成员与工作空间的授权、提交、受理回查、预览和取消。无路由策略时首次任务须能确定本人唯一设备，采用该设备默认执行器。续接锁定同会话已回填的原目标 |
+| 接力等业务宿主 | 通过 `createApp` 注入路由策略，解析设备别名和续接约束。接力侧 `connectDeviceChannel(host, binding, adapter, policy, { file })` 负责渠道身份、触发词、接手、外发审批及独立送达账本。策略只能缩小授权范围 |
+
+渠道任务由宿主的渠道策略一次性提取正文和专属执行器。服务端用 `channel: true` 标记已经核验的输入，
+后续路由不能再次剥离前缀或自行补指定执行器。员工 HTTP 提交接口不接受这个内部标记。
+普通页面、渲染进程和通用数据 SDK 不加载设备成员客户端或 Worker。设备管理入口由宿主提供，
+Kit 前端公开配置不暴露设备开关。Kit 的设备队列不保存渠道正文、联系人白名单或发送凭据。
+
+Kit 管设备队列和 MA 调用回填，业务宿主管渠道送达。线上 MA 是否提供原生自托管队列、动态会话工具及长时间离线等待，
+需分别核实。不能从 Kit 的 Worker 运行结果推断这些平台能力已经开放。
 
 本地 `pnpm start:dev` 由 `scripts/start.mjs` 提供首次配置引导。`.env.development` 与旧 `.env` 都不存在时，
 选择 Mock 或真实百炼，或者采用项目配置指定的具体网关，生成 32 字节随机管理员令牌，并从 `.env.example` 创建权限为 `0600` 的
@@ -438,7 +460,8 @@ HTTP 边界接收退出信号后取消流式请求，HTTP 停止监听后释放�
 2. **事件不落库**。Kit 数据库存 catalog、已保存模版配置目录与不可变配置版本、成员目录、session 本地索引、成员累计用量数值快照、
    删除阶段、月度限额数值增量与请求幂等索引、兼容 Credits 账本、operation 与审计。快照只含归属与运营字段，不含事件、消息正文或
    附件字节。ADR-0038 允许将主会话事件单独写入 MongoDB，每条消息一个文档。默认由本地实时流在主会话进入 idle 或 failed 时入队，
-   公网回调须显式选择 `webhook`。缺省连接本机 MongoDB。设为 `off` 时不回写正文，员工历史直接读 Provider，游标原样透传。
+   消息副本通过公网回调入队时须显式选择 `webhook`。缺省连接本机 MongoDB。设为 `off` 时不回写正文，员工历史直接读 Provider，游标原样透传。
+   设备服务可独立接收已验签的终态通知，侧库只记录通知身份、会话与消费状态。通知只唤醒已有轮次的核对，不能直接派单。
    启用副本时，调度器与历史请求共用同步流程。关系库只保存任务、发布版本与定稿末条编号。
    每轮同步先撤销旧发布版本，按代次写入不可见正文，检查封印和代次后激活。旧代正文、未完成的写入和已删除会话均受代次保护。
    完整校验后才发布跨库版本，物理序号和本轮回放位置分开。首页核对云上末条和两库版本、可见事件顺序。未对齐时在请求内补同步，

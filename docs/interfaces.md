@@ -124,6 +124,101 @@ const app = await createApp(config, [
   归属：仅采纳在所有历史挂载中指向唯一 subject 的文件，保留已有上传记录。原身份可继续
   下载与挂载；跨身份歧义、无挂载记录的旧文件仍拒绝访问，须重新上传。这不合并匿名与成员身份。
 
+## 后台设备接口
+
+### 独立设备与任务
+
+服务端默认关闭设备通道。设置 `KIT_DEVICE_WORKER_DIR` 后在该目录使用独立队列 `device-queue.sqlite`。
+未配置、空值或 `off` 时下列设备接口均返回 404。`GET /api/config` 不提供设备能力开关。
+`KIT_DEVICE_JOB_TTL_MS` 可设为 30000 至 86400000 毫秒，默认 86400000。启用员工页本地工具不会创建邀请、配对或开启后台执行。
+
+成员使用受信宿主提供的管理入口创建配对码，指定项目别名、允许的执行器、默认执行器和写入范围。
+派单时选择已发布的独立执行智能体及其会话，服务端核验该会话的 `run_local_agent` 声明。
+普通聊天和原有本地工具不会自动发起设备任务。
+
+前八项使用员工 Cookie、会话头及原有成员权限。配对仅接受一次性码。其余 Worker 请求使用配对签发的独立
+`Authorization: Bearer <token>`，不得携带浏览器来源、Cookie 或员工会话头。设备主动请求服务端，服务端不回连设备。
+成功响应均为 `{data: ...}`。设备和任务响应禁止缓存。时间戳以毫秒计，`ref` 为 `{jobId,lease}`，`lease` 是该次领取的租约凭据。
+
+| op | 方法与路径 | 请求与返回 | 状态 |
+| --- | --- | --- | --- |
+| `devices.invite` | `POST /api/kit/devices/invite` | 员工指定 `{name,project,agents,defaultAgent,write}`，返回 `{code,expiresAt}`。执行器为 1–32 个不重复的 ID，匹配 `^[a-z][a-z0-9_-]{0,63}$`，默认项须在授权范围内 | ✅ |
+| `devices.list` | `GET /api/kit/devices` | 本人的配对范围及 `deviceId,ready,lastSeen,revoked`，不返回凭据 | ✅ |
+| `devices.revoke` | `POST /api/kit/devices/:deviceId/revoke` | 撤销本人设备，返回 `{ok:true}`，原令牌不得继续领单或开工 | ✅ |
+| `deviceJobs.submit` | `POST /api/kit/device-jobs` | `{sessionId,text,clientMessageId,previousJobId?,deviceId?}`，正文上限 12000 字符，202 返回 `{round,turnEventId}`。受理不代表派单或完成 | ✅ |
+| `deviceJobs.list` | `GET /api/kit/device-jobs` | 可按 `?sessionId=` 过滤，只返回本人任务状态和回执标识，不含任务正文、租约密钥或摘要 | ✅ |
+| `deviceJobs.preview` | `GET /api/kit/device-jobs/:jobId/preview` | 仅任务所属成员能核对当前任务 `{agent,project,objective,path?,write}` | ✅ |
+| `deviceJobs.approve` | `POST /api/kit/device-jobs/:jobId/approve` | 批准本人当前任务，返回任务状态，不能另传设备或执行内容 | ✅ |
+| `deviceJobs.cancel` | `POST /api/kit/device-jobs/:jobId/cancel` | 取消本人任务，返回任务状态。已发生的操作不能靠取消撤销 | ✅ |
+| `deviceWorker.pair` | `POST /api/kit/device-worker/pair` | `{code}` 换取 `{deviceId,token,scope}`。配对码限用一次 | ✅ |
+| `deviceWorker.heartbeat` | `POST /api/kit/device-worker/heartbeat` | `{ready,ref?,lookup?,match?}`，就绪执行器须为配对范围的子集。携带当前租约时续租并核对 `{cancelled}` | ✅ |
+| `deviceWorker.claim` | `POST /api/kit/device-worker/claim` | `{waitMs?,supportsResume?}`，允许 0 至 15000。返回 `{jobId,deviceId,lease,agent,project,objective,path?,write,expiresAt,previousJobId?}` 或 `null` | ✅ |
+| `deviceWorker.ack` | `POST /api/kit/device-worker/ack` | 用 `{jobId,lease}` 确认接收，返回 `{ok:true}`。仍需申请启动许可 | ✅ |
+| `deviceWorker.reject` | `POST /api/kit/device-worker/reject` | 仅原设备在 ACK 前用当前 `{jobId,lease,reason}` 拒单。原因限 `read_only`、`invalid_target`，不执行作业，按原调用回填失败 | ✅ |
+| `deviceWorker.start` | `POST /api/kit/device-worker/start` | 用 `{jobId,lease}` 复核当前任务及授权，取得 `{ok:true}` 后才能开工 | ✅ |
+| `deviceWorker.result` | `POST /api/kit/device-worker/result` | `{jobId,lease,status,text}` 交付终态，返回 `{receipt,state,settled}`。按原任务核对迟到或重复回执 | ✅ |
+
+额外安装受信应用后才有以下三个操作。两个成员操作从 Kit 成员会话取身份。设备应用交换使用 Worker 身份及独立应用授权，不能调用成员操作。
+
+| 操作 | HTTP | 输入与约束 | 实现 |
+| --- | --- | --- | --- |
+| `deviceApplication.invoke` | `POST /api/kit/device-app/invoke` | `{action,input?}`，仅本人绑定的业务应用可处理。未知结果先查原业务记录 | ✅ |
+| `deviceApplication.preference` | `POST /api/kit/devices/:deviceId/default` | `{agent}`，限本人当前配对内的执行器，不改变已冻结轮次 | ✅ |
+| `deviceApplication.exchange` | `POST /api/kit/device-worker/exchange` | `{input}`，仅对当前配对、有效成员和另行授权的应用开放；通道未配置时返回 404，越权为 403 | ✅ |
+
+`/client` 提供 `invoke(action,input?)` 与 `setDeviceDefault(deviceId,agent)`。
+可选路径定位使用心跳 `lookup:true` 领取短期 `{id,path}`，仅原设备以 `match:{id,found}` 报告是否匹配。定位不授权执行。
+声明支持续接的 Worker 才会收到由原作业生成的 `previousJobId`，不能从模型参数接受原生会话 ID。
+
+受信 Node 宿主从 [`@openagentkit/device-sdk` 0.5.0](../packages/device-sdk/README.md) 的 `/client` 导入
+`createDeviceClient({ baseUrl })`，`login({ username, password })` 后可使用下列成员方法。
+客户端在内存中维护当前成员会话，结束后调用 `logout()`。设备令牌和领取作业的接口不进入成员客户端。
+
+| 用途 | 方法 |
+| --- | --- |
+| 选择执行 Agent、会话和查看答复 | `listAgents()`、`listSessions(slug)`、`createSession(slug)`、`sessionMessages(sessionId)` |
+| 管理本人设备 | `inviteDevice(input)`、`listDevices()`、`revokeDevice(deviceId)` |
+| 派单和核验 | `submitDeviceJob(input)`、`listDeviceJobs(sessionId?)`、`previewDeviceJob(jobId)`、`approveDeviceJob(jobId)`、`cancelDeviceJob(jobId)` |
+
+### 设备宿主与策略
+
+- `createApp(config, extensions, { deviceRouting })` 接受 `/routing` 的 `DeviceRoutingPolicy`。默认按配对时的
+  默认执行器派单，多设备时需指定 `deviceId` 或用同会话已回填的 `previousJobId` 续接。宿主可实现设备别名、
+  排除设备和执行器专属词。HTTP 请求不接受 `agent` 或 `channel`。策略不能扩大授权或更换已锁定的目标。
+- `@openagentpack/kit-server` 的 `createDeviceHost(app, { owner, workspace })` 返回
+  `@openagentkit/device-sdk/channel` 的 `DeviceChannelHost`。身份绑定取自可信服务端，设备服务未开启时拒绝创建。
+  应用扩展的 `cancelUnstarted` 在原子事务中复查未开工，`verifyResult` 仅据原作业、设备及已核验回执确认标记，不回传原始工具正文。
+  接力宿主另行实现 `connectDeviceChannel(host, binding, adapter, policy, { file })`，负责渠道身份、
+  去重、接手、审批、发送、回查及其持久账本。详见[渠道接入](device-workers.md#渠道接入)。
+- 设备宿主从 `@openagentkit/device-sdk/worker` 调用 `createDeviceWorker` 并注入只读驱动。
+  [Codex 示例](device-workers.md#用-codex-示例验证配对)单独构建，不随 SDK 交付。
+
+`DeviceTurnRef` 为 `{ sessionId, round, turnEventId }`。以下接口只在服务端调用，不公开为 HTTP 操作。
+
+| `DeviceChannelHost` 方法 | 核验与结果 |
+| --- | --- |
+| `authorize(sessionId)` | 核对绑定成员、会话归属、归档状态和使用权限，返回 `{ owner, workspace }` |
+| `submit(input, onRejectedBeforeSend)` | 由宿主提交已核验的渠道任务，返回 `{ round, turnEventId }`。仅在本次请求确定未进入 Provider 时通知释放占位。同轮重复提交不能释放首份发送意图 |
+| `recover(input)` | 通过原 `clientMessageId`、成员受理记录及 Provider 历史核验原请求。无法确认时不给出成功回执，不重发 |
+| `preview(turn)` | 复核原会话、轮次与回填，返回 `{ text, outcome, jobId? }`，不发送渠道消息 |
+| `cancel(turn)` | 仅处理原轮次。取消成立或已无可执行作业时返回 `undefined`，原结果已确认回填时返回 `completed`。回填中未确认时抛 `request_pending`，宿主保留 `cancelling`，不提前报告已取消 |
+
+### 独立宿主的本机 Agent 委派
+
+独立宿主从 `@openagentkit/device-sdk` 根入口导入下表前两个函数。`@openagentkit/sdk/protocol`
+提供待办核验和结果编码，无需安装设备包。宿主负责发布独立执行 Agent、发送任务和回填事件。
+员工页的普通聊天不自动注册或处理 `run_local_agent`，本机工具接口不接收其结果。
+
+| 调用顺序 | 输入和返回 |
+| --- | --- |
+| `localAgentFunction()` | 生成 `run_local_agent` 声明，加入独立 Agent 的发布计划。参数为 `{round,target,objective,path?,write?}` |
+| `localAgentTargets(allowed, relayDeviceId?)` | 对本轮已授权候选生成 `{target,device,project,agent,online,ready,local?}[]`。输入的 `device` 为内部 ID，输出的 `device` 取 `deviceName`。传入中继设备 ID 时才附带 `local`，标记哪一台是中继本机。无效或重复的 `target` 会抛错 |
+| `pendingLocalAgentRequest(turn, events, pendingCallIds)` | 输入冻结的 `{round,turnEventId,targets:[{target,writable}]}`、同一会话按时间升序的完整事件及当前待办 ID。返回 `{requestEventId,callId,threadId?,task}`，无法核实时返回 `undefined`，不得派单 |
+| `localAgentToolResult(request, {status,text})` | 把已核实的终态编码为原调用的 `function_call_output`。仅 `done` 为成功，`failed`、`cancelled`、`unknown` 均带 `is_error: true`。此函数不发送事件 |
+
+宿主先为每个设备、项目和执行器组合分配不包含私有信息的唯一 `target`，再将投影后的候选、`round` 和任务交给 MA。
+`turnEventId` 取自本轮用户消息受理回执，`writable` 由宿主按当前授权冻结。派单前仍须遵循[委派核验协议](protocol.md#独立宿主的设备委派)。
+
 ## 数据面 `/api/kit/*`（终端用户）
 
 强制鉴权时，员工按登录身份的 `member_id` 访问当前目录条目和本人会话。个人与所有所属组授权
@@ -157,7 +252,7 @@ const app = await createApp(config, [
 | `sessions.threads.list` | `GET /api/kit/sessions/:sessionId/threads` | 子 Agent 线程摘要分页，`?limit=&page_token=`；校验本人 experience Session，SDK 查询并按绑定版本补充 Agent 名称 | ✅ |
 | `sessions.threads.events` | `GET /api/kit/sessions/:sessionId/threads/:threadId/events` | 子 Agent 完整快照事件分页，最新在前；`?limit=&page_token=`；仅接受 `sthr_*`，与 Session 一起交给 Provider 校验 | ✅ |
 | `sessions.stream` | `GET /api/kit/sessions/:sessionId/stream` | 协议 3.0 实时 SSE，`?after=` 续传实时变更，失效后通过 `sessions.events.list` 加载历史。`KIT_SESSION_MESSAGE_SYNC_MODE=stream`（缺省）时，主会话实时 idle/failed 后封存代号并入队写 MongoDB | ✅ |
-| `webhooks.bailian` | `POST /api/kit/webhooks/bailian` | 公开回调。验签后终态入队立刻 200；未启用会话消息同步或无签名密钥时 404。仅 `KIT_SESSION_MESSAGE_SYNC_MODE=webhook` 且已登记时可用 | ✅ |
+| `webhooks.bailian` | `POST /api/kit/webhooks/bailian` | 公开回调。须配置签名密钥并开启消息 Webhook 或后台设备服务，否则 404。验签后终态按已启用的用途分别入队，返回 200。设备通知只唤醒原轮核对 | ✅ |
 | `sessions.tool-approvals.list` | `GET /api/kit/sessions/:sessionId/tool-approvals` | 当前 requires_action、批次、待办调用与请求详情；归属检查，历史请求不自动激活 | ✅ |
 | `sessions.local-tools.list` | `GET /api/kit/sessions/:sessionId/local-tools` | 只读核验入口及待办，返回 `{data:{mode,pending}}`。会话快照具有完整的两项固定 Function 时为 `preset`，否则为 `unsupported` 且待办为空。仅在员工授权后由本机响应清单请求 | ✅ |
 | `sessions.local-tools.outputs` | `POST /api/kit/sessions/:sessionId/local-tools/outputs` | `{request_event_id,call_id,session_thread_id?,output,is_error}`。按待办的原线程回填，受理返回 202 和 `{data:{event_ids}}`。请求变化、结果未知或重复返回 409 | ✅ |

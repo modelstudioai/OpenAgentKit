@@ -77,6 +77,8 @@ export interface GatewaySendInput {
 
 /** 当前会话的本地工具投影，不能包含完整的云端工具配置及凭据。 */
 export interface GatewayLocalTools {
+	/** 独立设备执行 Agent，不能从页面清单或用户消息推断。 */
+	deviceAgent?: boolean;
 	status: string;
 	requiresAction: boolean;
 	pendingIds: string[];

@@ -1,0 +1,49 @@
+# @openagentkit/device-sdk
+
+供独立服务端宿主和主动领单的设备进程使用。根入口不加载文件系统或 UI。Node 24.11 及以上可用。
+本包仅作版本化离线交接，未对外发布。
+
+| 公开入口 | 用途 |
+| --- | --- |
+| `@openagentkit/device-sdk` | 生成 `run_local_agent` 声明和安全的设备候选投影 |
+| `@openagentkit/device-sdk/protocol` | 设备、租约、任务和结果的纯类型，无 Worker 运行时 |
+| `@openagentkit/device-sdk/routing` | `DeviceRoutingPolicy` 类型，宿主只能缩小候选与提出执行建议 |
+| `@openagentkit/device-sdk/channel` | 渠道身份、消息、传输和业务策略接口 |
+| `@openagentkit/device-sdk/client` | `createDeviceClient`，供受信宿主以成员身份使用设备、会话和作业接口 |
+| `@openagentkit/device-sdk/worker` | `createDeviceWorker`、`Driver` 等。必须由宿主注入具备独立权限边界的驱动 |
+
+```ts
+import { localAgentFunction, localAgentTargets } from "@openagentkit/device-sdk";
+import { createDeviceWorker, type Driver } from "@openagentkit/device-sdk/worker";
+```
+
+只在受信发布流程使用 `localAgentFunction()`。使用 `localAgentTargets(allowed, hostId)`
+时先由宿主验证身份及允许范围。不要把凭据、真实设备 ID 或工作路径当作目标标识。
+## 设备 Worker
+
+宿主向 `createDeviceWorker({ url, state, workspace, code, drivers })` 显式传入已就绪的本机驱动。
+执行器 ID 格式为 `^[a-z][a-z0-9_-]{0,63}$`。SDK 只报告已注册且配对允许的执行器，
+不会自动安装、登录或切换执行器。缺少驱动时在配对前失败。由业务宿主处理别名、专属词和默认执行器。
+
+驱动接收只读作业与 `{ workspace, signal }`，负责隔离自身权限并响应取消，只返回 `{ status, text }`。
+可选的同步 `acceptTarget(job, { workspace })` 只能收紧范围，开工前不得读取正文或执行命令。
+通过 `await worker.run(signal)` 长轮询，退出时调用 `worker.close()`。仅本机回环可使用 HTTP。
+首次通过安全输入传递单次配对码，重启时省略 `code`，保持服务来源和工作目录身份一致。
+
+状态目录与工作目录不能互相包含，前者权限为 `0700`。凭据、执行账本与待交结果存放在本机
+`0600` 数据库。Worker 收到 Kit Server 的开工许可才执行。已申请但许可不明、已启动且结果未知的作业不重跑。
+回执丢失时只重交原结果，确认结算后清除暂存正文。配对令牌、租约及本机登录信息不能传入模型。
+
+## 独立构建与交接
+
+在仓库根目录执行以下命令。设备 SDK 自行构建 Worker，不依赖本机工具包。
+生产包只收录公开模块、声明文件和使用说明。受限驱动示例单独构建，不随生产包交付。
+消费者把 tgz 作为项目内的版本化依赖，提交相对文件引用及包管理器生成的 integrity。
+升级后重新构建并验证声明、授权、执行及回执。不得直接引用另一个仓库的源文件。
+
+```bash
+pnpm --filter @openagentkit/device-sdk build
+pnpm --filter @openagentkit/device-sdk typecheck
+pnpm --filter @openagentkit/device-sdk test
+pnpm --dir packages/device-sdk pack --pack-destination "$PWD/.scratch/device-sdk"
+```

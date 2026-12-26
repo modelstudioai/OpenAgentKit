@@ -46,6 +46,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
+    "@openagentkit/device-sdk": "workspace:*",
     "@asteasolutions/zod-to-openapi": "9.1.0",
     "@nestjs/common": "12.6.0",
     "@nestjs/core": "12.6.0",
@@ -64,6 +65,9 @@
     "typeorm": "1.1.3",
     "yaml": "^2.9.1",
     "zod": "^4.1.12"
+  },
+  "optionalDependencies": {
+    "@openagentkit/device-server": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",

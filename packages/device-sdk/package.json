@@ -1,0 +1,30 @@
+{
+  "name": "@openagentkit/device-sdk",
+  "version": "0.5.0",
+  "description": "面向独立宿主的设备委派声明、服务端策略合同与出站 Worker",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": { "node": ">=24.11.0" },
+  "exports": {
+    ".": { "types": "./dist/registration.d.ts", "import": "./dist/registration.js" },
+    "./protocol": { "types": "./dist/protocol.d.ts", "import": "./dist/protocol.js" },
+    "./routing": { "types": "./dist/routing.d.ts", "import": "./dist/routing.js" },
+    "./channel": { "types": "./dist/channel.d.ts", "import": "./dist/channel.js" },
+    "./client": { "types": "./dist/client.d.ts", "import": "./dist/client.js" },
+    "./worker": { "types": "./dist/worker.d.ts", "import": "./dist/worker.mjs" }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsup && tsc -p tsconfig.dist.json",
+    "build:example": "tsup --config examples/tsup.config.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs && vitest run tests/device-worker.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

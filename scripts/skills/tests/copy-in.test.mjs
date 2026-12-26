@@ -44,6 +44,8 @@ test("a standalone Skill copies local SDK entries and the selected UI closure in
 	assert.ok(!manifest().dependencies[sdkName]);
 	assert.ok(manifest().dependencies["@openagentpack/sdk"]);
 	assert.ok(manifest().dependencies.zod);
+	assert.ok(!Object.values(manifest().dependencies).some((v) => v.startsWith("workspace:")));
+	assert.ok(!Object.hasOwn(manifest().dependencies, "@openagentkit/device-sdk"));
 	assert.ok(!existsSync(resolve(sdkPath, "lib")), "source copy-in must be usable without a prebuilt SDK");
 	assert.ok(!existsSync(resolve(project, "vendor")), "SDK sources must be copied into the application's src directory");
 	assert.ok(!existsSync(uiPath), "SDK-only use should leave the app's UI untouched");

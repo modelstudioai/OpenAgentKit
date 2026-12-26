@@ -37,12 +37,32 @@
 | `KIT_CORS_ORIGINS` | `http://localhost:5173,http://localhost:5174,http://localhost:5175,http://127.0.0.1:5173,http://127.0.0.1:*` | 否 | 跨域来源，逗号分隔 |
 | `KIT_PUBLIC_BASE_URL` | 空 | 否 | 服务端公开地址。留空表示与页面同源。桌面壳不读 |
 | `KIT_SESSION_MESSAGE_SYNC_MODE` | `stream` | 否 | `stream` 或 `webhook`。缺省 `stream`：本地实时流看见主会话结束就入队，由调度器写入 MongoDB。未知值拒绝启动 |
-| `KIT_WEBHOOK_PUBLIC_URL` | 空 | `webhook` 模式必填 | 百炼终态回调的公网地址。只在 `KIT_SESSION_MESSAGE_SYNC_MODE=webhook` 时登记，管理端不能改写。`stream` 模式忽略这一项。签名密钥在首次登记时写入数据目录 |
+| `KIT_WEBHOOK_PUBLIC_URL` | 空 | `webhook` 模式必填 | 百炼终态回调的公网地址。自动登记要求 `webhook` 模式和真实百炼网关。管理端不能改写，`stream` 模式忽略这一项 |
+| `KIT_WEBHOOK_SIGNING_SECRET` | 空 | 可选 | 已登记回调的 `whsec_` 签名密钥，仅服务端持有。显式设置后跳过自动登记。启用后台设备时，也可独立用于验签唤醒设备核对 |
+| `KIT_DEVICE_WORKER_DIR` | 空 | 否 | 后台设备服务的私有侧库目录。空或 `off` 关闭，其他值按服务进程工作目录解析。与设备本机状态目录分开 |
+| `KIT_DEVICE_JOB_TTL_MS` | `86400000` | 否 | 仅后台设备服务开启时生效。Kit 设备任务时限，取 30000 至 86400000 之间的整数毫秒 |
 | `KIT_MONGODB_URL` | `mongodb://127.0.0.1:27017/kit` | 否 | 唯一的 MongoDB 连接配置，必须包含数据库名。可明确识别的未编码凭据由连接层处理，完整连接串加引号；限制见下文。缺省连本机。设为 `off` 则不回写正文，员工历史直接读云端。集合固定 `kit_session_messages`，启动后创建 `sessionId` + `ordinal` 和 `sessionId` + `eventId` 两个唯一索引 |
 | `KIT_WEB_ROOT` | 空 | 否 | 可选员工静态站点目录。发行包使用 `sites/web` 的绝对路径，默认仅 API。见[部署说明](./desktop-deployment.md) |
 | `KIT_DESKTOP_SERVER_URL` | 空 | 生产桌面必填 | 客户员工站点 HTTPS 入口，禁止账号、密码、查询参数和片段。生产文件不存在时才读取环境变量。开发时留空使用 Vite 同源代理，可另设开发 API 地址 |
 | `KIT_GATEWAY` | `auto` | 否 | `auto`、`mock` 或 `sdk`。`auto` 在有凭据时走 SDK，否则走 mock |
 | `KIT_EVAL_WORKSPACES` | 空 | 否 | 评测页可浏览的 workspace 根目录，逗号分隔 |
+
+## 后台设备与宿主策略
+
+配置 `KIT_DEVICE_WORKER_DIR` 后，服务端启用[后台设备接口](./interfaces.md#独立设备与任务)，
+并在该目录使用独立的 `device-queue.sqlite` 和所有者锁 `device-scheduler.sqlite`。此设置不增加前端公开配置字段或设备页面。
+设备侧库独立于主数据库与 MongoDB，使用单一实例的持久目录。渠道送达账本由接力宿主另行指定文件并管理。
+设备侧的配对令牌和待交结果放在设备自己的私有目录，详见[安装和授权](./device-workers.md)。
+
+设备回调与消息副本分开启用。设备服务已开启且有签名密钥时，`POST /api/kit/webhooks/bailian`
+可接收已验签的终态通知，不要求启用 MongoDB。使用 `stream` 模式时需另行登记对应回调并配置密钥。
+没有签名通知时，设备服务仍可通过补查核对 MA 的原始待办。Kit 任务时限不代表云端保证保留待办的时长。
+
+设备别名、专属触发词、联系人白名单和消息回传策略由可信宿主提供，不从 Kit 环境变量推断。
+接入方通过 `createApp(config, extensions, { deviceRouting })` 绑定路由策略。无路由策略时，多台设备首次派单
+须指定一台。服务端核实身份后以 `createDeviceHost(app, { owner, workspace })` 绑定 Kit 成员和工作空间，
+接力侧再用 `connectDeviceChannel(host, binding, adapter, policy, { file })` 接入渠道和本方账本。
+配置后台设备不改变已有页面本机工具的授权。用途和权限见[宿主接入](./device-workers.md#渠道接入)。
 
 ## MongoDB 单连接串
 
