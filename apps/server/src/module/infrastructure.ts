@@ -25,7 +25,7 @@ export function createInfrastructure(config: ServerConfig, database: StoreDataba
 		buffers: createEventBufferRegistry(),
 		limiter: createRateLimiter({ rps: config.rateLimitRps, burst: config.rateLimitBurst }),
 		metrics: createMetrics(),
-		close: () => (closing ??= Promise.resolve().then(() => database.close())),
+		close: () => (closing ??= database.close()),
 	};
 }
 

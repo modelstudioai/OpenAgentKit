@@ -25,6 +25,8 @@ flowchart TD
 
 Kit 发布 Agent 时注册 `kit_local_catalog` 和 `kit_local_call`。Kit Server 核验远端待办并按原 `call_id` 回填，SDK 处理聊天里的审批和宿主调用。浏览器通过宿主连接访问本机，`createLocalTools()` 在 Node 执行进程内调用。[会话授权及回填流程](../../docs/protocol.md#本机-function-调用)
 
+跨设备的 [`run_local_agent` 委派](../../docs/interfaces.md#独立宿主的本机-agent-委派)由独立宿主通过[设备 SDK](../device-sdk/README.md)处理，启用本包不会注册设备或自动接单。
+
 ## 对外接口
 
 | 接入方式 | 入口 | 调用方 |

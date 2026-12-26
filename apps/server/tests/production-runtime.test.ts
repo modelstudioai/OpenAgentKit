@@ -10,7 +10,7 @@ import type { KitServices } from "../src/app-env.ts";
 import { loadConfig } from "../src/config.ts";
 import { KitRequest } from "../src/http/request.ts";
 import { controllerContracts } from "../src/http/routes.ts";
-import { routeControllers } from "../src/module/http-controllers.ts";
+import { httpControllers } from "../src/module/http-controllers.ts";
 import { BrandingService } from "../src/service/shared/branding.ts";
 import { OperationService } from "../src/service/shared/operations.ts";
 import { SessionIndexService } from "../src/service/shared/session/session-index.ts";
@@ -124,12 +124,18 @@ it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块�
 				healthReply.mockRestore();
 			}
 
-			const baseline = JSON.parse(await readFile("openapi.json", "utf8")) as {
+			const published = JSON.parse(await readFile("openapi.json", "utf8")) as {
 				paths: Record<string, Record<string, unknown>>;
 			};
 			const document = await fetch(`${origin}/openapi.json`);
 			expect(document.status).toBe(200);
-			expect(await document.json()).toEqual(baseline);
+			const current = (await document.json()) as typeof published;
+			const devicePath = (path: string) => path.startsWith("/api/kit/device");
+			const core = Object.entries(published.paths).filter(([path]) => !devicePath(path));
+			const baseline = { paths: Object.fromEntries(core) };
+			expect(current.paths).toEqual(baseline.paths);
+			expect(current).not.toHaveProperty("components.securitySchemes.DeviceBearer");
+			expect(current).not.toHaveProperty("components.schemas.DeviceJob");
 			const router = app.getHttpAdapter().getInstance().router as {
 				stack: Array<{ route?: { path: string; methods: Record<string, boolean> } }>;
 			};
@@ -138,17 +144,18 @@ it("生产装配在真实端口提供所有接口，支持 SSE 续传和分块�
 					route ? Object.keys(route.methods).map((method) => `${method} ${route.path}`) : [],
 				),
 			);
+			expect([...active].some((operation) => operation.includes("/api/kit/device"))).toBe(false);
 			const expected = Object.entries(baseline.paths).flatMap(([path, methods]) =>
 				Object.keys(methods).map((method) => `${method} ${path.replaceAll(/\{([^}]+)\}/g, ":$1")}`),
 			);
-			expect(Object.keys(baseline.paths)).toHaveLength(154);
-			expect(expected).toHaveLength(188);
+			expect(Object.keys(baseline.paths)).toHaveLength(156);
+			expect(expected).toHaveLength(190);
 			expect(expected).toContain("get /api/kit/sessions/:sessionId/local-tools");
 			expect(expected).not.toContain("put /api/kit/sessions/:sessionId/local-tools");
 			expect(expected).toContain("post /api/kit/sessions/:sessionId/local-tools/outputs");
 			expect(expected).toContain("post /api/kit/auth/register");
 			expect(expected.filter((operation) => !active.has(operation))).toEqual([]);
-			const contracts = controllerContracts(routeControllers);
+			const contracts = controllerContracts(httpControllers().routeControllers);
 			expect(contracts).toHaveLength(expected.length);
 			for (const { method, path, access } of contracts) {
 				expect(["public", "member", "admin"], `${method} ${path}`).toContain(access?.kind);

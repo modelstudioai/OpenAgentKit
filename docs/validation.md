@@ -29,6 +29,7 @@ MCP 标记及 Skill 引用与脚本标记。逐项核对本机副作用、确认
 | --- | --- | --- |
 | 仓库脚本 | `pnpm test:scripts` | 首次配置、既有 `.env` 不变、取消 / 并发保护、依赖构建与服务启动顺序、组件复制 |
 | SDK 数据层 | `pnpm --filter @openagentkit/sdk test` | SSE 帧编解码、快照归并、`event_id` 去重、重连与 `after` 续传、工具审批、确认令牌 |
+| 设备 SDK | `pnpm --filter @openagentkit/device-sdk test` | 公开入口、独立宿主委派声明、候选投影、成员客户端、Worker 隔离。构建顺序见[设备 SDK 与宿主接入](#设备-sdk-与宿主接入) |
 | chat-ui | `pnpm --filter @openagentpack/kit-chat-ui test` | 消息渲染、执行过程、附件与快捷指令、审批交互、空态与禁用态 |
 | chat-ui-vue | `pnpm --filter @openagentpack/kit-chat-ui-vue test` | 与 React 版对称的组件行为；L2 合同（testid / role / aria） |
 | server | `pnpm --filter @openagentpack/kit-server test` | 实际 HTTP 监听、权限与身份、确认闸门、事件不落库、OpenAPI 一致性 |
@@ -42,6 +43,42 @@ MCP 标记及 Skill 引用与脚本标记。逐项核对本机副作用、确认
 | 成员与管理员身份 E2E | `pnpm --filter web exec playwright test -c playwright.members.config.ts` | 员工登录、Console 绑定与解绑、管理员权限和旧管理主体迁移确认 |
 
 > Provider HTTP/SSE 合同由 gateway 层 fixture 保护；上层 hooks 测试不重复断言同一份映射。
+
+## 设备 SDK 与宿主接入
+
+设备 SDK 与数据 SDK 独立构建，服务端依赖两者。普通数据 SDK 和 Skill 安装不需要设备包。
+设备 SDK 独立生成客户端和 Worker，与页内本机工具包没有构建依赖。下面的测试使用本机隔离数据和模拟 Provider。
+
+```bash
+pnpm --filter @openagentkit/device-sdk build
+pnpm --filter @openagentkit/device-sdk typecheck
+pnpm --filter @openagentkit/device-sdk test
+pnpm --filter @openagentkit/device-server build
+pnpm --filter @openagentkit/device-server typecheck
+pnpm --filter @openagentkit/device-server test
+pnpm --filter @openagentkit/sdk build
+pnpm --filter @openagentkit/sdk exec vitest run src/protocol/local-agent.test.ts
+pnpm --filter @openagentpack/kit-server test
+pnpm --filter @openagentkit/device-sdk build:example
+node packages/device-sdk/examples/dist/device-worker-example.mjs --help
+```
+
+
+- [独立宿主委派](interfaces.md#独立宿主的本机-agent-委派)核对投影后的候选、原轮次、唯一待办及终态。只在 MA 实际看到多台可用设备且能判定唯一目标时统计多机首选率。把宿主预筛、默认执行器、专属词、歧义追问和未授权单列。无工具规划直派、原生 Function 回填和仅观察首选的实验分开记录。
+- **独立安装**。按[设备 SDK 交接说明](../packages/device-sdk/README.md)打包。消费仓用项目内相对路径锁定版本化 tgz，
+  核对锁文件完整性和六个入口（根、`/protocol`、`/routing`、`/channel`、`/client`、`/worker`）。
+  Worker 不携带 Codex 启动逻辑或私有分片。缺少驱动须在配对前失败。验证自定义执行器 ID、配对交集和非法 ID。
+  最后两条命令只检查[独立示例](../packages/device-sdk/examples/README.md)，示例文件不得出现在生产 tgz 中。
+- **可选装配**。禁用时检查无可选包仍能启动、无设备路由和侧库。开启时缺包或重复占用目录必须失败。验证 15 个基本操作和另行注入应用的三个操作。应用未启用设备交换时该路径须拒绝调用。验证成员身份与设备身份不能串用，设备撤权后不得交出在途响应。两个开关状态分别验证基本文件、Shell、Skill/MCP、审批、关闭撤销与凭据隔离。
+- **授权与恢复**。核对新建、续接、拒绝、撤权、开工前重领、开工后未知和原结果重交。
+  同一作业不能重复开工。只读 Worker 在 ACK 前拒绝写入和无效目标，后续合法任务仍能领取。
+  验签失败、回调重放或通知里的伪造状态不得导致开工。设备完成、MA 接收、会话终态和渠道送达分别回读。
+- **宿主边界**。未注入路由策略时，多设备首次提交须指定目标。注入策略后检查越权候选、续接漂移、
+  执行器替换和写权限扩大均被拒绝。Kit 侧用 `createDeviceHost` 核对成员、原会话、提交回执、恢复和预览。
+  接力侧另验渠道策略、授权接手、发送审批和账本恢复。正文恰好以另一条触发词开头时，不能二次剥离前缀或改变执行器。
+- **实测口径**。真实验证遵循下文 Cloud 规则，另核对配对范围、真实设备开工和原服务回执。
+  [平台合同测试](../apps/server/tests/device-platform-contract.test.ts)只验证提案与现有队列、SDK 的衔接，
+  不能当作百炼原生自托管队列或动态声明已上线的证据。
 
 ## 本地门禁
 

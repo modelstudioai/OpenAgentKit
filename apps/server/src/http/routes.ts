@@ -7,7 +7,8 @@ const contractKey = Symbol("kit-http-contract");
 
 export type RouteAccess =
 	| { kind: "public" }
-	| { kind: "member"; session?: "restore" | "activity" }
+	| { kind: "worker"; credential: "pair" | "device" }
+	| { kind: "member"; session?: "restore" | "activity"; requiresDeviceWorker?: true }
 	| { kind: "admin"; session?: "restore" | "logout" };
 
 export type RouteContract = Omit<RouteConfig, "method"> & {

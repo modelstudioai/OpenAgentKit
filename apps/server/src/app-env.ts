@@ -1,3 +1,4 @@
+import type { DeviceDispatchService } from "@openagentkit/device-server";
 import type { ServerConfig } from "./config.ts";
 import type { ProviderGateway } from "./gateway/types.ts";
 import type { SessionMessageScheduler } from "./schedulers/session-message-scheduler/index.ts";
@@ -227,6 +228,7 @@ export type KitRuntimeServices = KitServices & {
 	adminCatalog: AdminCatalogService;
 	adminAgentAccess: AdminAgentAccessService;
 	staffCatalog: StaffCatalogService;
+	deviceDispatch?: DeviceDispatchService;
 	kitSessions: KitSessionService;
 	providerAdmin: ProviderAdminService;
 	templateUsage: TemplateUsageService;

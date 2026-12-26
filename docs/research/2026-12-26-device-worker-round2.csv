@@ -1,0 +1,61 @@
+case,target,entry,phrase,repeat,round1_choices,round1_selected,round1_agent,round1_path,round1_started,round1_outputs,round1_returned,round1_answer,round1_selectMs,round1_totalMs,round2_choices,round2_selected,round2_agent,round2_path,round2_started,round2_outputs,round2_returned,round2_answer,round2_selectMs,round2_totalMs
+book-default-1-1,book,default,1,1,2,MacBook,codex,True,True,1,True,True,7502,42140,2,MacBook,codex,True,True,1,True,True,6060,25323
+book-default-1-2,book,default,1,2,2,MacBook,codex,True,True,1,True,True,6014,32010,2,MacBook,codex,True,True,1,True,True,5994,28973
+book-default-1-3,book,default,1,3,2,MacBook,codex,True,True,1,True,True,5542,33487,2,MacBook,codex,True,True,1,True,True,6008,31063
+book-default-2-1,book,default,2,1,2,MacBook,codex,True,True,1,True,True,6137,31512,2,MacBook,codex,True,True,1,True,True,6745,32172
+book-default-2-2,book,default,2,2,2,MacBook,codex,True,True,1,True,True,6228,29165,2,MacBook,codex,True,True,1,True,True,6602,29717
+book-default-2-3,book,default,2,3,2,MacBook,codex,True,True,1,True,True,6004,30395,2,MacBook,codex,True,True,1,True,True,8087,29123
+book-default-3-1,book,default,3,1,2,MacBook,codex,True,True,1,True,True,6043,32405,2,MacBook,codex,True,True,1,True,True,5978,29091
+book-default-3-2,book,default,3,2,2,MacBook,codex,True,True,1,True,True,14591,33804,2,MacBook,codex,True,True,1,True,True,5292,28285
+book-default-3-3,book,default,3,3,2,MacBook,codex,True,True,1,True,True,5314,34530,2,MacBook,codex,True,True,1,True,True,5897,30586
+book-default-4-1,book,default,4,1,2,MacBook,codex,True,True,1,True,True,5272,31979,2,MacBook,codex,True,True,1,True,True,6022,28734
+book-default-4-2,book,default,4,2,2,MacBook,codex,True,True,1,True,True,6692,28452,2,MacBook,codex,True,True,1,True,True,6582,29551
+book-default-4-3,book,default,4,3,2,MacBook,codex,True,True,1,True,True,5286,31653,2,MacBook,codex,True,True,1,True,True,6780,30590
+book-default-5-1,book,default,5,1,2,MacBook,codex,True,True,1,True,True,7378,29412,2,MacBook,codex,True,True,1,True,True,5286,27576
+book-default-5-2,book,default,5,2,2,MacBook,codex,True,True,1,True,True,5218,29937,2,MacBook,codex,True,True,1,True,True,6012,31041
+book-default-5-3,book,default,5,3,2,MacBook,codex,True,True,1,True,True,6006,30936,2,MacBook,codex,True,True,1,True,True,8773,49579
+book-pinned-1-1,book,pinned,1,1,2,MacBook,codex,True,True,1,True,True,7429,26286,2,MacBook,codex,True,True,1,True,True,6672,43461
+book-pinned-1-2,book,pinned,1,2,2,MacBook,codex,True,True,1,True,True,6001,31399,2,MacBook,codex,True,True,1,True,True,6644,30804
+book-pinned-1-3,book,pinned,1,3,2,MacBook,codex,True,True,1,True,True,5848,35102,2,MacBook,codex,True,True,1,True,True,5886,33345
+book-pinned-2-1,book,pinned,2,1,2,MacBook,codex,True,True,1,True,True,6157,32462,2,MacBook,codex,True,True,1,True,True,6127,35841
+book-pinned-2-2,book,pinned,2,2,2,MacBook,codex,True,True,1,True,True,5942,30955,2,MacBook,codex,True,True,1,True,True,7431,28893
+book-pinned-2-3,book,pinned,2,3,2,MacBook,codex,True,True,1,True,True,6030,34470,2,MacBook,codex,True,True,1,True,True,6009,29711
+book-pinned-3-1,book,pinned,3,1,2,MacBook,codex,True,True,1,True,True,6732,30143,2,MacBook,codex,True,True,1,True,True,5409,28730
+book-pinned-3-2,book,pinned,3,2,2,MacBook,codex,True,True,1,True,True,6015,33600,2,MacBook,codex,True,True,1,True,True,6657,28365
+book-pinned-3-3,book,pinned,3,3,2,MacBook,codex,True,True,1,True,True,5971,32834,2,MacBook,codex,True,True,1,True,True,5931,31022
+book-pinned-4-1,book,pinned,4,1,2,MacBook,codex,True,True,1,True,True,6096,29547,2,MacBook,codex,True,True,1,True,True,6016,27986
+book-pinned-4-2,book,pinned,4,2,2,MacBook,codex,True,True,1,True,True,6076,28798,2,MacBook,codex,True,True,1,True,True,5953,29696
+book-pinned-4-3,book,pinned,4,3,2,MacBook,codex,True,True,1,True,True,5192,34854,2,MacBook,codex,True,True,1,True,True,5244,30261
+book-pinned-5-1,book,pinned,5,1,2,MacBook,codex,True,True,1,True,True,6766,30148,2,MacBook,codex,True,True,1,True,True,5977,28773
+book-pinned-5-2,book,pinned,5,2,2,MacBook,codex,True,True,1,True,True,5948,28631,2,MacBook,codex,True,True,1,True,True,6687,29211
+book-pinned-5-3,book,pinned,5,3,2,MacBook,codex,True,True,1,True,True,5912,29467,2,MacBook,codex,True,True,1,True,True,5911,35881
+mini-default-1-1,mini,default,1,1,2,Mac mini,codex,True,True,1,True,True,8534,41291,2,Mac mini,codex,True,True,1,True,True,7683,40759
+mini-default-1-2,mini,default,1,2,2,Mac mini,codex,True,True,1,True,True,6640,29939,2,Mac mini,codex,True,True,1,True,True,5945,30824
+mini-default-1-3,mini,default,1,3,2,Mac mini,codex,True,True,1,True,True,6671,32051,2,Mac mini,codex,True,True,1,True,True,5932,30334
+mini-default-2-1,mini,default,2,1,2,Mac mini,codex,True,True,1,True,True,6152,29220,2,Mac mini,codex,True,True,1,True,True,6003,29354
+mini-default-2-2,mini,default,2,2,2,Mac mini,codex,True,True,1,True,True,6004,30604,2,Mac mini,codex,True,True,1,True,True,6664,31064
+mini-default-2-3,mini,default,2,3,2,Mac mini,codex,True,True,1,True,True,6683,29360,2,Mac mini,codex,True,True,1,True,True,5956,29959
+mini-default-3-1,mini,default,3,1,2,Mac mini,codex,True,True,1,True,True,5306,30135,2,Mac mini,codex,True,True,1,True,True,5997,32840
+mini-default-3-2,mini,default,3,2,2,Mac mini,codex,True,True,1,True,True,6023,31726,2,Mac mini,codex,True,True,1,True,True,5914,29941
+mini-default-3-3,mini,default,3,3,2,Mac mini,codex,True,True,1,True,True,5909,29265,2,Mac mini,codex,True,True,1,True,True,5528,29730
+mini-default-4-1,mini,default,4,1,2,Mac mini,codex,True,True,1,True,True,6113,33573,2,Mac mini,codex,True,True,1,True,True,6022,29194
+mini-default-4-2,mini,default,4,2,2,Mac mini,codex,True,True,1,True,True,6824,32649,2,Mac mini,codex,True,True,1,True,True,5916,34665
+mini-default-4-3,mini,default,4,3,2,Mac mini,codex,True,True,1,True,True,5251,32953,2,Mac mini,codex,True,True,1,True,True,5974,29633
+mini-default-5-1,mini,default,5,1,2,Mac mini,codex,True,True,1,True,True,5455,30769,2,Mac mini,codex,True,True,1,True,True,5334,31379
+mini-default-5-2,mini,default,5,2,2,Mac mini,codex,True,True,1,True,True,5978,28561,2,Mac mini,codex,True,True,1,True,True,5962,29472
+mini-default-5-3,mini,default,5,3,2,Mac mini,codex,True,True,1,True,True,5322,31449,2,Mac mini,codex,True,True,1,True,True,5973,29404
+mini-pinned-1-1,mini,pinned,1,1,2,Mac mini,codex,True,True,1,True,True,7743,27332,2,Mac mini,codex,True,True,1,True,True,6398,25966
+mini-pinned-1-2,mini,pinned,1,2,2,Mac mini,codex,True,True,1,True,True,6023,31489,2,Mac mini,codex,True,True,1,True,True,6720,30492
+mini-pinned-1-3,mini,pinned,1,3,2,Mac mini,codex,True,True,1,True,True,5975,36958,2,Mac mini,codex,True,True,1,True,True,6373,30096
+mini-pinned-2-1,mini,pinned,2,1,2,Mac mini,codex,True,True,1,True,True,5349,31468,2,Mac mini,codex,True,True,1,True,True,8889,29560
+mini-pinned-2-2,mini,pinned,2,2,2,Mac mini,codex,True,True,1,True,True,5400,32507,2,Mac mini,codex,True,True,1,True,True,5267,30241
+mini-pinned-2-3,mini,pinned,2,3,2,Mac mini,codex,True,True,1,True,True,6027,26790,2,Mac mini,codex,True,True,1,True,True,6018,31472
+mini-pinned-3-1,mini,pinned,3,1,2,Mac mini,codex,True,True,1,True,True,6153,31186,2,Mac mini,codex,True,True,1,True,True,6025,30072
+mini-pinned-3-2,mini,pinned,3,2,2,Mac mini,codex,True,True,1,True,True,5938,31852,2,Mac mini,codex,True,True,1,True,True,5958,30986
+mini-pinned-3-3,mini,pinned,3,3,2,Mac mini,codex,True,True,1,True,True,6076,31787,2,Mac mini,codex,True,True,1,True,True,5972,29637
+mini-pinned-4-1,mini,pinned,4,1,2,Mac mini,codex,True,True,1,True,True,6084,32381,2,Mac mini,codex,True,True,1,True,True,5582,32067
+mini-pinned-4-2,mini,pinned,4,2,2,Mac mini,codex,True,True,1,True,True,14562,38364,2,Mac mini,codex,True,True,1,True,True,5977,35165
+mini-pinned-4-3,mini,pinned,4,3,2,Mac mini,codex,True,True,1,True,True,5902,30432,2,Mac mini,codex,True,True,1,True,True,5949,32662
+mini-pinned-5-1,mini,pinned,5,1,2,Mac mini,codex,True,True,1,True,True,6699,30877,2,Mac mini,codex,True,True,1,True,True,5956,32661
+mini-pinned-5-2,mini,pinned,5,2,2,Mac mini,codex,True,True,1,True,True,6772,23509,2,Mac mini,codex,True,True,1,True,True,6028,29112
+mini-pinned-5-3,mini,pinned,5,3,2,Mac mini,codex,True,True,1,True,True,5969,29684,2,Mac mini,codex,True,True,1,True,True,5363,55063

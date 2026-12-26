@@ -2,6 +2,9 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { generateOpenApi } from "../src/http/openapi.ts";
+import { loadDeviceModule } from "../src/module/device-host.ts";
+import { httpControllers } from "../src/module/http-controllers.ts";
 import { openDatabase } from "../src/store/db.ts";
 import { testConfig } from "./helpers/config.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
@@ -92,7 +95,8 @@ describe("openapi 文档", () => {
 
 	it("仓库内 openapi.json 与路由定义不漂移（改路由后需 pnpm gen:openapi）", async () => {
 		const committed = JSON.parse(readFileSync(join(process.cwd(), "openapi.json"), "utf8")) as unknown;
-		const fresh = await (await (await makeDocApp()).request("/openapi.json")).json();
+		const { routeControllers } = httpControllers((await loadDeviceModule()).applicationControllers);
+		const fresh = JSON.parse(JSON.stringify(generateOpenApi(routeControllers)));
 		expect(committed).toEqual(fresh);
 	});
 });

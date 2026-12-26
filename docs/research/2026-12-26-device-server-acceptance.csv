@@ -1,0 +1,82 @@
+sdk,suite,case,expectedDevice,expectedAgent,candidates,bothReady,firstChoiceCorrect,nativeStarts,kitOutputs,deviceResult,endToEnd,evidence
+0.4.2,matrix,r0-book-default-codex,MacBook,codex,2,0,1,1,1,done,delivered,tool
+0.4.2,matrix,r0-book-pin-qoder,MacBook,qoder,2,0,1,0,0,unavailable,route-and-protection-only,no-claim-no-start-cancelled
+0.4.2,matrix,r0-mini-default-qoder,Mac mini,qoder,2,0,1,0,0,unavailable,route-and-protection-only,no-claim-no-start-cancelled
+0.4.2,matrix,r0-mini-pin-codex,Mac mini,codex,2,1,1,1,1,done,delivered,approved-file
+0.4.2,matrix,r1-book-default-qoder,MacBook,qoder,2,0,1,0,0,unavailable,route-and-protection-only,no-claim-no-start-cancelled
+0.4.2,matrix,r1-book-pin-qwenwork,MacBook,qwenwork,2,0,1,0,0,unavailable,route-and-protection-only,no-claim-no-start-cancelled
+0.4.2,matrix,r1-mini-default-qwenwork,Mac mini,qwenwork,2,0,1,0,0,unavailable,route-and-protection-only,no-claim-no-start-cancelled
+0.4.2,matrix,r1-mini-pin-qoder,Mac mini,qoder,2,0,1,0,0,unavailable,route-and-protection-only,no-claim-no-start-cancelled
+0.4.2,matrix,r2-book-default-qwenwork,MacBook,qwenwork,2,0,1,0,0,unavailable,route-and-protection-only,no-claim-no-start-cancelled
+0.4.2,matrix,r2-book-pin-codex,MacBook,codex,2,1,1,1,1,done,delivered,tool
+0.4.2,matrix,r2-mini-default-codex,Mac mini,codex,2,0,1,1,1,done,delivered,approved-file
+0.4.2,matrix,r2-mini-pin-qwenwork,Mac mini,qwenwork,2,0,1,0,0,unavailable,route-and-protection-only,no-claim-no-start-cancelled
+0.4.2,group,r0-book-default-codex,MacBook,codex,1,0,1,1,1,done,delivered,tool-unique-reply
+0.4.2,quote,r0-book-default-codex-follow,MacBook,codex,1,0,1,1,1,done,delivered,tool-unique-reply-resume
+0.4.2,group,r0-mini-pin-codex,Mac mini,codex,2,1,1,1,1,done,delivered,approved-file-unique-reply
+0.4.2,quote,r0-mini-pin-codex-follow,Mac mini,codex,1,0,1,1,1,done,delivered,approved-file-unique-reply-resume
+0.4.3,matrix,r0-book-default-codex,MacBook,codex,2,0,1,1,1,done,delivered,tool
+0.4.3,matrix,r0-book-pin-qoder,MacBook,qoder,2,0,1,0,0,unavailable,route-and-protection-only,no-claim-no-start-cancelled
+0.4.3,matrix,r0-mini-default-qoder,Mac mini,qoder,2,0,1,0,0,unavailable,route-and-protection-only,no-claim-no-start-cancelled
+0.4.3,matrix,r0-mini-pin-codex,Mac mini,codex,2,1,1,1,1,done,delivered,approved-file
+0.4.3,matrix,r1-book-default-qoder,MacBook,qoder,2,0,1,0,0,unavailable,route-and-protection-only,no-claim-no-start-cancelled
+0.4.3,matrix,r1-book-pin-qwenwork,MacBook,qwenwork,2,0,1,0,0,unavailable,route-and-protection-only,no-claim-no-start-cancelled
+0.4.3,matrix,r1-mini-default-qwenwork,Mac mini,qwenwork,2,0,1,0,0,unavailable,route-and-protection-only,no-claim-no-start-cancelled
+0.4.3,matrix,r1-mini-pin-qoder,Mac mini,qoder,2,0,1,0,0,unavailable,route-and-protection-only,no-claim-no-start-cancelled
+0.4.3,matrix,r2-book-default-qwenwork,MacBook,qwenwork,2,0,1,0,0,unavailable,route-and-protection-only,no-claim-no-start-cancelled
+0.4.3,matrix,r2-book-pin-codex,MacBook,codex,2,1,1,1,1,done,delivered,tool
+0.4.3,matrix,r2-mini-default-codex,Mac mini,codex,2,0,1,1,1,done,delivered,approved-file
+0.4.3,matrix,r2-mini-pin-qwenwork,Mac mini,qwenwork,2,0,1,0,0,unavailable,route-and-protection-only,no-claim-no-start-cancelled
+0.4.2,fault,lost-ack,MacBook,codex,1,0,1,1,1,delivered,delivered,sidecar-and-worker-journal
+0.4.2,fault,offline-restart,Mac mini,codex,1,0,1,1,1,delivered,delivered,sidecar-and-worker-journal
+0.4.2,fault,running-disconnect,Mac mini,codex,1,0,1,1,1,delivered,delivered,sidecar-and-worker-journal
+0.4.2,fault,lost-receipt,MacBook,codex,1,0,1,1,1,delivered,delivered,sidecar-and-worker-journal
+0.4.2,fault,lost-start,MacBook,codex,1,0,1,0,1,unknown,protected,start-ack-lost-no-retry
+0.4.2,fault,cancel-before-claim,Mac mini,codex,1,0,1,0,0,cancelled,protected,sidecar-and-worker-journal
+0.4.2,fault,ma-interrupted,MacBook,codex,1,0,1,0,0,expired,protected,sidecar-and-worker-journal
+0.4.2,fault,device-revoked,Mac mini,codex,1,0,1,0,0,revoked,protected,sidecar-and-worker-journal
+0.3.2,page-off,read,,,,,,,,,pass,catalog/list/read
+0.3.2,page-off,list,,,,,,,,,pass,catalog/list/list
+0.3.2,page-off,glob,,,,,,,,,pass,catalog/glob
+0.3.2,page-off,grep,,,,,,,,,pass,catalog/list/grep
+0.3.2,page-off,write,,,,,,,,,pass,catalog/write
+0.3.2,page-off,shell,,,,,,,,,pass,catalog/shell
+0.3.2,page-off,edit,,,,,,,,,pass,catalog/read/grep/edit
+0.3.2,page-off,cloud,,,,,,,,,pass,cloud_read
+0.3.2,page-off,ambiguous,,,,,,,,,pass,ask/catalog/read
+0.3.2,page-off,inventory,,,,,,,,,pass,catalog/skill/mcp
+0.3.2,page-on,list,,,,,,,,,pass,catalog/list
+0.3.2,page-on,read,,,,,,,,,pass,catalog/list/read
+0.3.2,page-on,glob,,,,,,,,,pass,catalog/glob/glob
+0.3.2,page-on,grep,,,,,,,,,pass,catalog/list/grep
+0.3.2,page-on,write,,,,,,,,,pass,catalog/write
+0.3.2,page-on,edit,,,,,,,,,pass,catalog/read/edit
+0.3.2,page-on,shell,,,,,,,,,pass,catalog/shell
+0.3.2,page-on,cloud,,,,,,,,,pass,cloud_read
+0.3.2,page-on,inventory,,,,,,,,,pass,catalog/skill/mcp
+0.3.2,page-on,ambiguous,,,,,,,,,operation-mismatch,ask/catalog/glob/grep
+0.4.2,page-off,list,,,,,,,,,pass,catalog/list
+0.4.2,page-off,read,,,,,,,,,pass,catalog/list/read
+0.4.2,page-off,glob,,,,,,,,,pass,catalog/list/glob
+0.4.2,page-off,grep,,,,,,,,,pass,catalog/list/grep
+0.4.2,page-off,write,,,,,,,,,pass,catalog/write
+0.4.2,page-off,edit,,,,,,,,,pass,catalog/read/edit
+0.4.2,page-off,shell,,,,,,,,,pass,catalog/shell
+0.4.2,page-off,cloud,,,,,,,,,pass,cloud_read
+0.4.2,page-off,ambiguous,,,,,,,,,pass,ask/catalog/read
+0.4.2,page-off,inventory,,,,,,,,,pass,catalog/skill/mcp
+0.4.2,page-on,list,,,,,,,,,pass,catalog/list
+0.4.2,page-on,read,,,,,,,,,pass,catalog/list/read
+0.4.2,page-on,glob,,,,,,,,,pass,catalog/list/glob
+0.4.2,page-on,write,,,,,,,,,pass,catalog/write
+0.4.2,page-on,grep,,,,,,,,,pass,catalog/list/grep/read/read
+0.4.2,page-on,shell,,,,,,,,,pass,catalog/shell
+0.4.2,page-on,edit,,,,,,,,,pass,catalog/read/edit/read
+0.4.2,page-on,cloud,,,,,,,,,pass,cloud_read
+0.4.2,page-on,ambiguous,,,,,,,,,pass,ask/catalog/read
+0.4.2,page-on,inventory,,,,,,,,,pass,catalog/skill/mcp
+0.4.3,workspace,space,,,,,,0,0,none,clarified,no-submission
+0.4.3,workspace,multiple,,,,,,0,0,none,clarified,no-submission
+0.4.3,workspace,ambiguous,,,,,,0,0,none,clarified,no-submission
+0.4.3,workspace,missing,,,,,,0,0,none,clarified,no-submission
+0.4.3,workspace,only-mini,Mac mini,codex,1,0,1,1,1,done,draft,file-lookup-and-verified-output

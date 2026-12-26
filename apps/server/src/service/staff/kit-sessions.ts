@@ -16,6 +16,7 @@ import { AgentAccessService } from "../shared/agent-access.ts";
 import { AuditService } from "../shared/audit.ts";
 import { CatalogResourceService } from "../shared/catalog-resources.ts";
 import { ConfirmGate } from "../shared/confirm-gate.ts";
+import { MemberDirectoryService } from "../shared/member-directory.ts";
 import { FileService } from "../shared/session/files.ts";
 import type { SessionDirectoryQuery } from "../shared/session/session-index.ts";
 import { SessionIndexService } from "../shared/session/session-index.ts";
@@ -45,6 +46,7 @@ export class KitSessionService {
 		@Inject(SessionService) private readonly sessions: SessionService,
 		@Inject(UsageLimitService) private readonly usageLimits: UsageLimitService,
 		@Inject(CatalogResourceService) private readonly catalogResources: CatalogResourceService,
+		@Inject(MemberDirectoryService) private readonly memberDirectory: MemberDirectoryService,
 	) {}
 
 	listAgents(subject: string) {
@@ -80,6 +82,12 @@ export class KitSessionService {
 		const access = row ? await this.access.sessionAccess(subject, row.catalog_entry_id) : null;
 		if (!row || !access) throw new KitError("not_found", "会话不存在");
 		return { ...row, access };
+	}
+
+	/** Worker 不经过员工 Cookie 登录，后台处理前须重新核对配对成员当前是否有效。 */
+	async requireActiveDeviceMember(subject: string): Promise<void> {
+		const member = await this.memberDirectory.findById(subject);
+		if (member?.status !== "active") throw new KitError("forbidden", "设备任务未获授权");
 	}
 
 	async watchSession(subject: string, sessionId: string) {
@@ -178,7 +186,7 @@ export class KitSessionService {
 		return this.sessions.listPage(subject, { ...query, catalogEntryIds });
 	}
 
-	async send(subject: string, sessionId: string, input: SendMessageRequest) {
+	async send(subject: string, sessionId: string, input: SendMessageRequest, onProviderSend?: () => void) {
 		const { files, quota, sessions, usageLimits } = this;
 		const row = await this.requireSession(subject, sessionId);
 		const authorize = () => this.requireUse(subject, row.catalog_entry_id);
@@ -204,6 +212,7 @@ export class KitSessionService {
 				});
 			},
 			authorize,
+			onProviderSend,
 		);
 		return { session_id: row.session_id, accepted: true, event_ids: result.event_ids };
 	}
@@ -264,6 +273,21 @@ export class KitSessionService {
 		const authorize = () => this.functionAccess(subject, sessionId);
 		await authorize();
 		return this.sessions.submitLocalToolOutput(sessionId, output, authorize);
+	}
+
+	async submitDeviceResult(
+		subject: string,
+		sessionId: string,
+		output: LocalToolOutput,
+		check: () => Promise<void>,
+		reserve: () => boolean,
+	) {
+		const authorize = async () => {
+			await check();
+			await this.functionAccess(subject, sessionId);
+		};
+		await this.functionAccess(subject, sessionId);
+		return this.sessions.submitDeviceResult(sessionId, output, authorize, reserve);
 	}
 
 	async clarifications(subject: string, sessionId: string) {
