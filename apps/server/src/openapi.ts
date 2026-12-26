@@ -2,7 +2,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { generateOpenApi } from "./http/openapi.ts";
-import { routeControllers } from "./module/http-controllers.ts";
+import { loadDeviceModule } from "./module/device-host.ts";
+import { httpControllers } from "./module/http-controllers.ts";
 
 function readDocument(path: string): unknown {
 	try {
@@ -14,6 +15,8 @@ function readDocument(path: string): unknown {
 }
 
 const path = join(process.cwd(), "openapi.json");
+// 仓库发布完整协议，包含所有可选路由。普通运行时文档只列出当前实例启用的控制器。
+const { routeControllers } = httpControllers((await loadDeviceModule()).applicationControllers);
 const document = generateOpenApi(routeControllers);
 const previous = readDocument(path);
 if (!isDeepStrictEqual(previous, document)) {

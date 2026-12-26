@@ -3,6 +3,7 @@ import { ApiError, getSession, type ProjectRuntimeContext, sendRemoteSessionEven
 import { withSendRejection } from "../shared/send-error.ts";
 import type { GatewayLocalTools, ProviderGateway } from "../types.ts";
 import { verifiedKitSession } from "./sdk-write-protection.ts";
+import { verifiedDeviceSession } from "./sdk-device-session.ts";
 
 const record = (value: unknown): value is Record<string, unknown> =>
 	!!value && typeof value === "object" && !Array.isArray(value);
@@ -32,6 +33,7 @@ export function createSdkLocalToolGateway(
 				const detail = await getSession(ctx, id);
 				if (detail.id !== id) throw new KitError("provider_error", "工具快照与会话不匹配");
 				const state = await snapshot(ctx, detail.attributes);
+				if (await verifiedDeviceSession(ctx, detail.attributes)) state.deviceAgent = true;
 				if (secret && JSON.stringify(state).includes(secret))
 					throw new KitError("provider_error", "会话工具快照包含敏感内容");
 				return state;

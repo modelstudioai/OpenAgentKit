@@ -18,6 +18,12 @@
 用于按 L2 等价标准把 React 组件或页面移植到 Vue 3（贡献者工具，不是
 `scripts/skills` 生成的产品 Skill）。
 
+## 后台设备与 MA 接力
+
+[后台设备领单](./device-workers.md)介绍独立成员客户端、Worker 和服务端宿主接入。[设备 SDK](../packages/device-sdk/README.md)说明六个公开入口与锁版本交接。[构建与验收](./validation.md#设备-sdk-与宿主接入)区分生产 SDK 和[只读示例](../packages/device-sdk/examples/README.md)。
+
+另见[远程 MA 委派实验](./research/2026-12-25-device-routing.md)及[Claude 和 OpenAI 接力参考](./research/2026-12-26-managed-agent-relay-references.md)。
+
 ## 维护约定
 
 - 新增后端操作同步 `interfaces.md` 的 op 对照表；改协议同步 `protocol.md`；改分层同步

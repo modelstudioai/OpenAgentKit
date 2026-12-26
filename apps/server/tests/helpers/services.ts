@@ -1,5 +1,6 @@
 import type { KitRuntimeServices } from "../../src/app-env.ts";
 import type { ServerConfig } from "../../src/config.ts";
+import type { openDevices } from "../../src/module/device-runtime.ts";
 import { createGateway } from "../../src/module/gateways.ts";
 import { createInfrastructure } from "../../src/module/infrastructure.ts";
 import { AdminAgentAccessService } from "../../src/service/admin/catalog/agent-access.ts";
@@ -80,7 +81,7 @@ function fixtureDatabase(connection: DatabaseConnection, defaultMonthly: number 
 export function createKitServices(
 	config: ServerConfig,
 	connection: DatabaseConnection,
-	options: { messages?: SessionMessageStore } = {},
+	options: { messages?: SessionMessageStore; devices?: ReturnType<typeof openDevices> } = {},
 ): KitRuntimeServices & { close(): Promise<void> } {
 	const database = fixtureDatabase(connection, config.quotaDefaultMonthly);
 	const core = createInfrastructure(config, database);
@@ -106,8 +107,9 @@ export function createKitServices(
 	const history = new SessionHistoryService(gateway);
 	const runtime = new SessionRuntimeService();
 	const memberUsage = new MemberUsageService(usageSnapshots, memberDirectory, gateway, sessionIndex, database);
+	const accounting = new UsageAccountingService(database);
 	const usageLimits = new UsageLimitService(
-		new UsageAccountingService(database),
+		accounting,
 		memberDirectory,
 		sessionIndex,
 		usageSnapshots,
@@ -119,13 +121,7 @@ export function createKitServices(
 		database,
 		runtime,
 	);
-	const sessionMessageSync = new SessionMessageSyncService(
-		database,
-		config,
-		gateway,
-		sessionIndex,
-		options.messages,
-	);
+	const sessionMessageSync = new SessionMessageSyncService(database, config, gateway, sessionIndex, options.messages);
 	const sessions = new SessionService(
 		gateway,
 		history,
@@ -156,6 +152,22 @@ export function createKitServices(
 		deletion,
 		database,
 	);
+	const kitSessions = new KitSessionService(
+		audit,
+		access,
+		staffCatalog,
+		files,
+		gate,
+		gateway,
+		quota,
+		sessionIndex,
+		sessions,
+		usageLimits,
+		resources,
+		memberDirectory,
+	);
+	if (Boolean(config.deviceWorker) !== Boolean(options.devices)) throw new Error("设备测试装配与配置不一致");
+	const deviceDispatch = options.devices?.createDispatch(kitSessions, gateway, history, accounting);
 	return {
 		config,
 		buffers,
@@ -169,6 +181,7 @@ export function createKitServices(
 		operations,
 		async close() {
 			try {
+				await options.devices?.close();
 				await sessions.closeStreams();
 				await sessionMessageSync.onModuleDestroy();
 			} finally {
@@ -188,19 +201,8 @@ export function createKitServices(
 		adminCatalog,
 		adminAgentAccess: new AdminAgentAccessService(database, access, audit),
 		staffCatalog,
-		kitSessions: new KitSessionService(
-			audit,
-			access,
-			staffCatalog,
-			files,
-			gate,
-			gateway,
-			quota,
-			sessionIndex,
-			sessions,
-			usageLimits,
-			resources,
-		),
+		kitSessions,
+		...(deviceDispatch && { deviceDispatch }),
 		providerAdmin: new ProviderAdminService(gateway, templateCatalog, memberUsage),
 		memberAuth,
 		oidcAuthService,

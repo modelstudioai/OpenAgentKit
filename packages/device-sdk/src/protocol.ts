@@ -1,0 +1,29 @@
+import type { DeviceAgent } from "./agent.js";
+
+export type { DeviceAgent } from "./agent.js";
+export interface DeviceScope {
+	name: string;
+	project: string;
+	agents: DeviceAgent[];
+	defaultAgent: DeviceAgent;
+	write: boolean;
+}
+export interface DeviceRef {
+	jobId: string;
+	lease: string;
+}
+export interface DeviceAssignment extends DeviceRef {
+	/** Kit 复核通过的原作业引用。原生线程身份只能由设备从私有记录中恢复。 */
+	previousJobId?: string;
+	deviceId: string;
+	project: string;
+	agent: DeviceAgent;
+	objective: string;
+	path?: string;
+	write: boolean;
+	expiresAt: number;
+}
+export interface DeviceResult {
+	status: "done" | "failed" | "unknown" | "cancelled";
+	text: string;
+}

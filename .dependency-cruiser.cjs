@@ -346,6 +346,43 @@ module.exports = {
 			to: { path: "node_modules/@ali(fe)?/" },
 		},
 		{
+			name: "device-server-isolated",
+			comment: "独立调度器只通过 Host 合同使用宿主能力，不加载 Kit 应用、主 SDK 或接力运行时",
+			severity: "error",
+			from: { path: "^packages/device-server/src/" },
+			to: {
+				path: "(^apps/|^packages/(?!device-server/|device-sdk/)|node_modules/(@ma-relay-next/|@openagentpack/|@openagentkit/(?!device-sdk/)))",
+			},
+		},
+		{
+			name: "device-server-host-only",
+			comment: "可选调度包只供 Kit Server 的后台设备装配使用",
+			severity: "error",
+			from: { path: "^(apps|packages)/", pathNot: "^(apps/server/|packages/device-server/)" },
+			to: { path: "(^packages/device-server/|node_modules/@openagentkit/device-server/)" },
+		},
+		{
+			name: "device-worker-only-in-node-host",
+			comment: "ADR-0040：服务端消费设备声明和策略，独立进程才加载出站 Worker",
+			severity: "error",
+			from: { path: "^(apps|packages)/", pathNot: "^(packages/device-sdk/|.*?/tests/)" },
+			to: {
+				path: "(^packages/device-sdk/(src/(worker\\.|device/)|dist/worker\\.|examples/)|node_modules/@openagentkit/device-sdk/(dist/)?worker(\\.|$))",
+			},
+		},
+		{
+			name: "device-client-only-in-node-host",
+			comment: "成员设备客户端持有服务端会话凭据，不能进入产品页面、渲染进程或通用数据 SDK",
+			severity: "error",
+			from: {
+				path: "^(apps/(web|web-vue|console|storybook)/|apps/desktop/src/renderer/|packages/(sdk|chat-ui|chat-ui-vue)/)",
+				pathNot: "/tests/",
+			},
+			to: {
+				path: "(^packages/device-sdk/(src|dist)/client\\.|node_modules/@openagentkit/device-sdk/(dist/)?client(\\.|$))",
+			},
+		},
+		{
 			name: "local-tools-only-in-node-host",
 			comment: "本机工具运行时只由 CLI 和独立桌面执行进程加载",
 			severity: "error",
@@ -382,6 +419,8 @@ module.exports = {
 					"\\.(config|rc)\\.(c|m)?js$",
 					"(^|/)(tsup|vite|vitest).config.ts$",
 					sdkPublicSources, // 明确声明的功能子入口由构建直接消费，见 ADR-0026
+					"^packages/device-server/src/index\\.ts$", // 按需装配的服务端调度入口
+					"^packages/device-sdk/src/(registration|client)\\.ts$", // 设备 SDK 的声明与成员端公开入口，见 ADR-0040
 					"(^|/)apps/storybook/(source\\.config\\.ts|lib/|app/)",
 					"^apps/desktop/src/renderer/index\\.ts$", // electron-vite 从同目录 index.html 加载
 					"^apps/desktop/src/main/(index|local-worker)\\.ts$", // electron-vite 主进程与 utilityProcess

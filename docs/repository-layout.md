@@ -4,16 +4,24 @@
 
 ```
 apps/            可运行应用（server / web / web-vue / console / storybook / desktop）
-packages/        可复用包（sdk / chat-ui / chat-ui-vue / eval / local-tools）
+packages/        可复用包（sdk / device-sdk / device-server / chat-ui / chat-ui-vue / eval / local-tools）
 assets/          生成产物（当前为 assets/skills；dist 不入库）
 docs/            权威文档（见 AGENTS.md 权威顺序）+ adr/ research/
 scripts/         仓库级脚本（start、dev、kit、skills、check-docs、check-no-inner-deps、lint-changed、build-release、desktop-release）
 .githooks/       本地 hook（core.hooksPath）；完整本地验收使用 pnpm gate
 ```
 
-- `packages/local-tools` 只放 Node 本机执行能力和回环 CLI。跨端 DTO 归 SDK 的 `protocol`，
+- `packages/local-tools` 放 Node 本机执行能力和回环 CLI。页内工具的跨端 DTO 归 SDK 的 `protocol`，
   授权与待办编排归 `sessions`，两个体验页通过 `src/lib/local-tools.ts` 适配各自宿主。
   桌面主进程管理选择器与生命周期，`src/main/local-worker.ts` 是唯一桌面运行时入口。
+- `packages/device-sdk` 是独立宿主共用的版本化包。委派声明与候选投影归 `src/registration.ts`，
+  路由与渠道合同归 `src/routing.ts` 和 `src/channel.ts`，受信 Node 成员客户端归 `src/client.ts`。
+  `src/device/` 实现出站协议、设备私有账本与领单循环，通过 `src/worker.ts` 独立构建。
+  受限 Codex 驱动与 CLI 留在 `examples/`，由 `examples/tsup.config.ts` 单独打包，不进入 SDK 生产包。
+- `packages/device-server/src/` 负责定向派单、租约、开工许可和 SQLite 设备侧库，协议复用设备 SDK 的 `/protocol`。
+  `apps/server/src/service/staff/` 负责成员身份、额度和 MA 原轮核对，`module/device-runtime.ts` 在 Nest 初始化前有条件装配，
+  受信宿主接口由 `apps/server/src/module/device-host.ts` 装配。具体触发规则、消息传输和渠道送达账本由接入方维护。
+  跨仓交接使用锁版本的包，不引用另一仓的源码或私有分片。设备状态、数据库及配对信息均不得提交到 Git。
 - 上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.11.0`，由精确版本与
   `pnpm-lock.yaml` integrity 锁定。
 - `scripts/start.mjs` 按 `KIT_ENV` 分流。`pnpm start:dev` 在 `.env.development` 和旧 `.env` 都不存在时
