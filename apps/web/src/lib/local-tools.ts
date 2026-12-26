@@ -472,6 +472,22 @@ export function localToolInfo(item: CatalogTool) {
 	}
 }
 
+/** 只筛选展示列表，保存时始终使用完整勾选集合。来源信息与工具标签保持一致。 */
+export function localExtensionGroups(tools: CatalogTool[], queries: Record<"mcp" | "skill", string>) {
+	return (["mcp", "skill"] as const).map((kind) => {
+		const query = queries[kind].trim().toLowerCase();
+		const group = tools.filter((tool) => tool.kind === kind);
+		const matches = group.flatMap((tool) => {
+			const info = localToolInfo(tool);
+			// 旧宿主可能只提供 label 和 description。来源同时支持界面译名和目录标记。
+			const fields = [info.label, info.description, tool.label, tool.description, tool.source, tool.directory];
+			if (query && !fields.some((value) => value?.toLowerCase().includes(query))) return [];
+			return [{ ...tool, ...info }];
+		});
+		return { kind, total: group.length, tools: matches };
+	});
+}
+
 export function localCallLabel(state: LocalToolsState, name: string) {
 	const item = state.tools.find((tool) => tool.functionNames?.includes(name) || `kit_local_${tool.id}` === name);
 	return item ? localToolInfo(item).label : name;
@@ -577,9 +593,12 @@ export function localWorkspaceName(state: Pick<LocalToolsState, "workspace">) {
 	return name && !/^(?:\.{1,2}|[a-z]:)$/iu.test(name) ? name : "";
 }
 
+export function localToolsActive(state: LocalToolsState) {
+	return state.connected && state.enabled && !state.awaitingConnection && canConfigureLocalTools(state);
+}
+
 export function enabledLocalWorkspace(state: LocalToolsState) {
-	if (!state.connected || !state.enabled || state.awaitingConnection || !canConfigureLocalTools(state)) return "";
-	return localWorkspaceName(state);
+	return localToolsActive(state) ? localWorkspaceName(state) : "";
 }
 
 export function localToolWaiting(state: LocalToolsState) {

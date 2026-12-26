@@ -1,6 +1,6 @@
 import type { UseChatResult } from "@openagentkit/sdk/chat/hooks";
 import type { LocalToolsState } from "@openagentkit/sdk/sessions";
-import { PillButton, ToolIcon, withIdentifierBreaks, XIcon } from "@openagentpack/kit-chat-ui";
+import { PillButton, SearchIcon, ToolIcon, withIdentifierBreaks, XIcon } from "@openagentpack/kit-chat-ui";
 import * as Dialog from "@radix-ui/react-dialog";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
@@ -13,10 +13,11 @@ import {
 	type LocalWorkspace,
 	localCallLabel,
 	localDiagnostics,
+	localExtensionGroups,
 	localSelectionSummary,
 	localToolError,
-	localToolInfo,
 	localToolStatus,
+	localToolsActive,
 	localToolWaiting,
 	localWorkspaceName,
 	permissionMode,
@@ -216,17 +217,17 @@ function ToolSelection({
 	onPick?: (picker: Exclude<DesktopPicker, "configure">) => void;
 }) {
 	const { t } = useTranslation("chat");
+	const [queries, setQueries] = useState({ mcp: "", skill: "" });
 	const pickers = { mcp: "mcpConfig", skill: "skillsDir" } as const;
 	if (!state.tools.length && !onPick) return <p className={NOTE}>{t("localTools.empty")}</p>;
 	if (!onPick && !state.tools.some((tool) => tool.kind === "mcp" || tool.kind === "skill")) return null;
 	return (
 		<div className="grid min-w-0 gap-4">
-			{(["mcp", "skill"] as const).map((kind) => {
-				const items = state.tools
-					.filter((item) => item.kind === kind)
-					.map((item) => ({ ...item, ...localToolInfo(item) }));
+			{localExtensionGroups(state.tools, queries).map(({ kind, total, tools: items }) => {
 				const picker = onPick && pickers[kind];
-				if (!items.length && !picker) return null;
+				if (!total && !picker) return null;
+				const search = t(kind === "mcp" ? "localTools.searchMcp" : "localTools.searchSkill");
+				const update = (value: string) => setQueries((prev) => ({ ...prev, [kind]: value }));
 				return (
 					<fieldset key={kind} className="min-w-0">
 						<legend className="sr-only">{t(`localTools.${kind}`)}</legend>
@@ -241,36 +242,70 @@ function ToolSelection({
 							)}
 						</div>
 						{picker === "mcpConfig" && <p className={NOTE}>{t("localTools.mcpSafety")}</p>}
-						{items.map((item) => (
-							<label
-								key={item.id}
-								className="mt-1 flex min-w-0 cursor-pointer items-start gap-2.5 rounded-[var(--kit-radius-sm)] px-2 py-2 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] hover:bg-[var(--kit-bg-subtle)] has-[:checked]:bg-[var(--kit-nav-active)] has-[:disabled]:cursor-not-allowed motion-reduce:transition-none"
-							>
+						{total > 0 && (
+							<div className="relative mt-2 flex min-w-0 items-center">
+								<SearchIcon size={16} className="pointer-events-none absolute left-3 text-[var(--kit-fg-muted)]" />
 								<input
-									type="checkbox"
-									data-tool-id={item.id}
-									className="mt-1 size-4 shrink-0 accent-[var(--kit-accent)]"
-									checked={selected.includes(item.id)}
-									disabled={locked}
-									onChange={(event) =>
-										onChange(event.target.checked ? [...selected, item.id] : selected.filter((id) => id !== item.id))
-									}
+									type="search"
+									data-testid={`local-tools-search-${kind}`}
+									aria-label={search}
+									placeholder={search}
+									className="h-9 w-full min-w-0 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-bg)] px-9 text-[length:var(--kit-text-label)] placeholder:text-[var(--kit-fg-muted)] focus-visible:outline-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-search-cancel-button]:hidden"
+									value={queries[kind]}
+									onChange={(e) => update(e.target.value)}
 								/>
-								<span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5 sm:flex-nowrap sm:gap-x-3">
-									<span className="min-w-0 font-medium sm:w-1/3 sm:shrink-0" title={item.label}>
-										{withIdentifierBreaks(item.label)}
-									</span>
-									{item.confirmation && selected.includes(item.id) && (
-										<span className="ml-auto max-w-full shrink-0 self-start rounded-[var(--kit-radius-xs)] bg-[var(--kit-surface)] px-1.5 text-center text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-label)] text-[var(--kit-fg-muted)] sm:order-last sm:max-w-1/3">
-											{t(`localTools.${permissionMode(state)}`)}
+								{queries[kind] && (
+									<button
+										type="button"
+										aria-label={t("localTools.clearSearch")}
+										className="absolute right-1 grid size-7 cursor-pointer place-items-center rounded-full text-[var(--kit-fg-muted)] hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-[var(--kit-focus)]"
+										onClick={(event) => {
+											event.currentTarget.parentElement?.querySelector("input")?.focus();
+											update("");
+										}}
+									>
+										<XIcon size={16} />
+									</button>
+								)}
+							</div>
+						)}
+						{total > 0 && !items.length && (
+							<p role="status" className={`${NOTE} py-3 text-center`}>
+								{t(kind === "mcp" ? "localTools.noMcp" : "localTools.noSkill")}
+							</p>
+						)}
+						<div className="max-h-52 overflow-y-auto">
+							{items.map((item) => (
+								<label
+									key={item.id}
+									className="mt-1 flex min-w-0 cursor-pointer items-start gap-2.5 rounded-[var(--kit-radius-sm)] px-2 py-2 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] hover:bg-[var(--kit-bg-subtle)] has-[:checked]:bg-[var(--kit-nav-active)] has-[:disabled]:cursor-not-allowed motion-reduce:transition-none"
+								>
+									<input
+										type="checkbox"
+										data-tool-id={item.id}
+										className="mt-1 size-4 shrink-0 accent-[var(--kit-accent)]"
+										checked={selected.includes(item.id)}
+										disabled={locked}
+										onChange={(event) =>
+											onChange(event.target.checked ? [...selected, item.id] : selected.filter((id) => id !== item.id))
+										}
+									/>
+									<span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5 sm:flex-nowrap sm:gap-x-3">
+										<span className="min-w-0 font-medium sm:w-1/3 sm:shrink-0" title={item.label}>
+											{withIdentifierBreaks(item.label)}
 										</span>
-									)}
-									<span className={`${NOTE} min-w-0 basis-full sm:flex-1`} title={item.description}>
-										{item.description}
+										{item.confirmation && selected.includes(item.id) && (
+											<span className="ml-auto max-w-full shrink-0 self-start rounded-[var(--kit-radius-xs)] bg-[var(--kit-surface)] px-1.5 text-center text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-label)] text-[var(--kit-fg-muted)] sm:order-last sm:max-w-1/3">
+												{t(`localTools.${permissionMode(state)}`)}
+											</span>
+										)}
+										<span className={`${NOTE} min-w-0 basis-full sm:flex-1`} title={item.description}>
+											{item.description}
+										</span>
 									</span>
-								</span>
-							</label>
-						))}
+								</label>
+							))}
+						</div>
 					</fieldset>
 				);
 			})}
@@ -420,12 +455,18 @@ function ToolOptions({
 					onChange={setSelected}
 					onPick={desktop && !state.enabled ? connect : undefined}
 				/>
-				<div className="grid min-w-0 gap-1.5 border-t border-[var(--kit-border)] pt-3">
+				<div className="grid min-w-0 gap-1.5">
 					<p className={NOTE} data-testid="local-tools-policy">
 						{t(`localTools.${permissionMode(state)}Hint`)}
 					</p>
 					{permissionMode(state) !== "ask" && <p className={NOTE}>{t("localTools.changeReset")}</p>}
 					{locked && !state.awaitingConnection && <p className={NOTE}>{t("localTools.locked")}</p>}
+					{localToolsActive(state) && writeProtection && (
+						<div className="mt-1 flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--kit-border)] pt-3">
+							<span className="font-medium">{t("writeTarget.title")}</span>
+							{writeProtection}
+						</div>
+					)}
 				</div>
 			</>
 		);
@@ -443,12 +484,6 @@ function ToolOptions({
 				className="grid min-h-0 min-w-0 gap-3 overflow-y-auto overscroll-contain px-4 pt-1 pb-4 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] sm:px-5"
 			>
 				<Dialog.Description className={NOTE}>{t("localTools.intro")}</Dialog.Description>
-				{writeProtection && (
-					<div className="flex min-w-0 items-center justify-between gap-3 border-b border-[var(--kit-border)] pb-3">
-						<span className="shrink-0 font-medium">{t("writeTarget.title")}</span>
-						{writeProtection}
-					</div>
-				)}
 				{supported && !warning && state.awaitingConnection && (
 					<p className="text-[var(--kit-warning-fg)]">{localToolWaiting(state)}</p>
 				)}
@@ -584,7 +619,7 @@ export function LocalToolsButton({
 				<Dialog.Trigger asChild>
 					<PillButton
 						data-testid="local-tools-trigger"
-						className="@max-xs/composer:gap-1! @max-xs/composer:px-1.5! @max-xs/composer:text-[length:var(--kit-text-caption)]!"
+						className="@max-xs/composer:shrink-0! @max-xs/composer:gap-1! @max-xs/composer:px-1.5! @max-xs/composer:text-[length:var(--kit-text-caption)]!"
 						aria-label={label}
 						title={directory ? label : undefined}
 						icon={<ToolIcon size={16} />}
@@ -638,7 +673,7 @@ export function LocalToolsButton({
 					</Dialog.Overlay>
 				</Dialog.Portal>
 			</Dialog.Root>
-			<LocalPermission workspace={workspace} locked={locked} />
+			{localToolsActive(state) && <LocalPermission workspace={workspace} locked={locked} />}
 		</>
 	);
 }

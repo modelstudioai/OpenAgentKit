@@ -97,7 +97,10 @@ it("启用后显示目录名和状态，等待时区分本轮可补连、需重�
 	}
 	try {
 		expect((await render({})).textContent).not.toContain(folder);
+		const permission = () => host.querySelector('[data-testid="local-permission-trigger"]');
+		expect(permission()).toBeNull();
 		const trigger = await render({ enabled: true });
+		expect(permission()?.textContent).toContain("每次确认");
 		expect(trigger.querySelector('[data-testid="local-tools-folder"]')?.textContent).toBe(folder);
 		expect(trigger.getAttribute("aria-label")).toBe(`本地工具 · ${folder} · 已启用`);
 		expect((await render({ automatic: true })).getAttribute("aria-label")).toBe(`本地工具 · ${folder} · 已启用`);
@@ -109,6 +112,7 @@ it("启用后显示目录名和状态，等待时区分本轮可补连、需重�
 			awaitingConnection: true,
 			waitingReason: "direct",
 		});
+		expect(permission()).toBeNull();
 		expect(direct.getAttribute("aria-label")).toBe("本地工具 · 需重发");
 		expect(host.textContent).toContain("文件和终端请求须在发送前授权");
 		expect((await render({ waitingReason: "catalog" })).textContent).toContain("待授权");

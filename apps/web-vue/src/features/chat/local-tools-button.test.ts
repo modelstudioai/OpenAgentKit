@@ -140,25 +140,26 @@ it("设置无自动开关，运行时不能改写入保护，等待重连只按�
 	expect(enable.mock.calls).toEqual([[builtins, false]]);
 });
 
-it("未连接也能从设置查看草稿的写入保护并单独保存，不启用工具", async () => {
+it("未选目录、未启用和断开后隐藏本轮写入位置，不改动草稿", async () => {
 	const { workspace, state, enable } = fixture();
+	const disconnected = { ...state, connected: false };
 	const wrapper = mount(LocalToolsButton, {
-		props: { workspace, state: { ...state, connected: false }, preview: { location: "confirm", source: "inferred" } },
+		props: { workspace, state: disconnected, modelValue: { location: "none" } },
 		attachTo: document.body,
 	});
 	await wrapper.get('[data-testid="local-tools-trigger"]').trigger("click");
 	await flushPromises();
-	const target = button('[data-testid="write-target-trigger"]');
-	expect(target.textContent).toContain("自动 · 待确认");
-	target.click();
-	await flushPromises();
-	document.querySelector<HTMLInputElement>('input[value="cloud"]')!.click();
-	await flushPromises();
-	button(".kit-approval-primary").click();
-	await flushPromises();
-	expect(wrapper.emitted("update:modelValue")).toEqual([[{ location: "cloud" }]]);
+	const target = () => document.querySelector('[data-testid="write-target-trigger"]');
+	expect(target()).toBeNull();
+	await wrapper.setProps({ state });
+	expect(target()).toBeNull();
+	await wrapper.setProps({ state: { ...state, enabled: true } });
+	expect(target()?.textContent).toContain("只读");
+	expect(document.body.textContent).toContain("本轮写入位置");
+	await wrapper.setProps({ state: disconnected });
+	expect(target()).toBeNull();
+	expect(wrapper.emitted("update:modelValue")).toBeUndefined();
 	expect(enable).not.toHaveBeenCalled();
-	expect(document.querySelector('[data-testid="local-tools-connect"]')).not.toBeNull();
 });
 
 async function openPermission() {
@@ -168,20 +169,14 @@ async function openPermission() {
 	await flushPromises();
 }
 
-it("未启用时提示先授权，运行期间不能升级但能退回每次确认", async () => {
+it("仅启用后显示权限按钮，运行期间不能升级但能退回每次确认", async () => {
 	const { workspace, state } = fixture();
 	const wrapper = mount(LocalPermission, { props: { workspace, state }, attachTo: document.body });
+	expect(wrapper.find("button").exists()).toBe(false);
+	await wrapper.setProps({ state: { ...state, enabled: true } });
 	expect(wrapper.get("button").attributes("aria-label")).toBe("本地工具执行权限 · 每次确认");
-	await openPermission();
-	expect(document.querySelector('[role="menu"]')?.textContent).toContain("请先");
-	for (const mode of ["turn", "session"]) {
-		const item = button(`[data-testid="local-permission-${mode}"]`);
-		expect(item.hasAttribute("data-disabled")).toBe(true);
-		item.click();
-	}
-	await flushPromises();
-	expect(document.querySelector('[role="alertdialog"]')).toBeNull();
 	await wrapper.setProps({ locked: true, state: { ...state, enabled: true, permission: "session" } });
+	await openPermission();
 	expect(button('[data-testid="local-permission-turn"]').hasAttribute("data-disabled")).toBe(true);
 	button('[data-testid="local-permission-ask"]').click();
 	await flushPromises();
@@ -209,6 +204,54 @@ it.each(["turn", "session"] as const)("权限菜单 %s 提权须二次确认，�
 	confirm();
 	confirm();
 	expect(vi.mocked(workspace.controller.setPermission).mock.calls).toEqual([[mode]]);
+});
+
+it("两组独立搜索。无匹配时保留其他组与隐藏勾选，清空后恢复", async () => {
+	const { workspace, state, enable } = fixture();
+	state.tools.push(
+		{ id: "mcp:a", kind: "mcp", label: "Store / stock", summary: "库存查询", description: "", confirmation: true },
+		{ id: "mcp:b", kind: "mcp", label: "Docs / search", description: "", confirmation: true },
+		{
+			id: "skill:a",
+			kind: "skill",
+			label: "Release",
+			source: "project",
+			directory: ".agents",
+			description: "",
+			confirmation: false,
+		},
+		{ id: "skill:b", kind: "skill", label: "Notes", source: "user", description: "", confirmation: false },
+	);
+	const wrapper = mount(LocalToolsButton, { props: { workspace, state }, attachTo: document.body });
+	await wrapper.get('[data-testid="local-tools-trigger"]').trigger("click");
+	await flushPromises();
+	const search = async (kind: string, value: string) => {
+		const input = document.querySelector<HTMLInputElement>(`[data-testid="local-tools-search-${kind}"]`)!;
+		input.value = value;
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		await flushPromises();
+	};
+	const shown = () =>
+		Array.from(document.querySelectorAll<HTMLInputElement>("[data-tool-id]"), (x) => x.dataset.toolId);
+	document.querySelector<HTMLInputElement>('[data-tool-id="mcp:a"]')!.click();
+	await search("mcp", " 库存 ");
+	await search("skill", "项目");
+	expect(shown()).toEqual(["mcp:a", "skill:a"]);
+	await search("mcp", "STORE");
+	expect(shown()).toEqual(["mcp:a", "skill:a"]);
+	await search("mcp", "unmatched");
+	expect(shown()).toEqual(["skill:a"]);
+	expect(document.body.textContent).toContain("没有匹配的 MCP 工具");
+	button('fieldset button[aria-label="清空搜索"]').click();
+	await flushPromises();
+	expect(shown()).toEqual(["mcp:a", "mcp:b", "skill:a"]);
+	expect(document.querySelector<HTMLInputElement>('[data-tool-id="mcp:a"]')?.checked).toBe(true);
+	await search("mcp", "docs");
+	document.querySelector<HTMLInputElement>('[data-tool-id="skill:a"]')!.click();
+	await flushPromises();
+	button('[data-testid="local-tools-enable"]').click();
+	await flushPromises();
+	expect(enable.mock.calls).toEqual([[[...builtins, "mcp:a", "skill:a"], false]]);
 });
 
 it("工作目录整体启用文件和终端，只添加勾选的扩展", async () => {

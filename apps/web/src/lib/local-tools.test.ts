@@ -16,6 +16,7 @@ import {
 	localCallLabel,
 	localCommand,
 	localDiagnostics,
+	localExtensionGroups,
 	localSelectionSummary,
 	localToolError,
 	localToolInfo,
@@ -118,6 +119,33 @@ describe("本地工具连接与会话交接", () => {
 		} finally {
 			local.disconnect();
 		}
+	});
+
+	it("扩展搜索支持旧宿主描述、服务名和来源，不改变原清单", () => {
+		const tools = [
+			{
+				id: "mcp:store:stock",
+				label: "Store / stock",
+				kind: "mcp" as const,
+				description: "库存查询",
+				confirmation: true,
+			},
+			{
+				id: "skill:release",
+				label: "Release",
+				kind: "skill" as const,
+				description: "发布检查",
+				source: "project" as const,
+				directory: ".agents" as const,
+				confirmation: false,
+			},
+		];
+		const counts = (mcp: string, skill: string) =>
+			localExtensionGroups(tools, { mcp, skill }).map((group) => group.tools.length);
+		expect(counts("sToRe", " .AGENTS ")).toEqual([1, 1]);
+		expect(counts("库存", "Project")).toEqual([1, 1]);
+		expect(counts("发布", "RELEASE")).toEqual([0, 1]);
+		expect(counts("   ", "")).toEqual([1, 1]);
 	});
 
 	it("切换语言只更新标签与诊断，保留扩展原文、工具身份和授权", async () => {

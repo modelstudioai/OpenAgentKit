@@ -18,7 +18,7 @@ it("自动判断显示文件名，未手选时不覆盖草稿，手选后不再�
 	expect(trigger.text()).toContain("自动 · 仅云端 · report.md");
 	expect(trigger.attributes("aria-label")).toContain("/mnt/session/outputs/report.md");
 	await wrapper.setProps({ preview: { location: "confirm", source: "inferred" } });
-	expect(trigger.text()).toContain("自动 · 待确认");
+	expect(trigger.text()).toContain("自动 · 写入前确认");
 	await trigger.trigger("click");
 	await flushPromises();
 	expect(document.querySelector<HTMLInputElement>('input[value="normal"]')?.checked).toBe(true);

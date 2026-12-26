@@ -11,7 +11,7 @@ import {
 } from "@openagentpack/kit-chat-ui-vue";
 import { computed } from "vue";
 import { useTranslation } from "../../i18n/index.ts";
-import { type LocalWorkspace, permissionMode } from "../../lib/local-tools.ts";
+import { type LocalWorkspace, localToolsActive, permissionMode } from "../../lib/local-tools.ts";
 import { useLocalPermission } from "./use-local-permission.ts";
 
 const props = defineProps<{ workspace: LocalWorkspace; state: LocalToolsState; locked?: boolean }>();
@@ -27,7 +27,7 @@ function select(mode: (typeof modes)[number]) {
 </script>
 
 <template>
-	<Menu>
+	<Menu v-if="localToolsActive(state)">
 		<MenuTrigger as-child>
 			<PillButton
 				data-testid="local-permission-trigger"
@@ -56,7 +56,7 @@ function select(mode: (typeof modes)[number]) {
 				<template #description>{{ t(`localTools.${mode}Hint`) }}</template>
 			</MenuItem>
 			<MenuLabel class="whitespace-normal!">
-				{{ t(!state.connected || !state.enabled ? "localTools.enableFirst" : locked ? "localTools.locked" : "localTools.protectedNote") }}
+				{{ t(locked ? "localTools.locked" : "localTools.protectedNote") }}
 			</MenuLabel>
 		</MenuContent>
 	</Menu>

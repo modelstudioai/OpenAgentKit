@@ -267,49 +267,63 @@ async function sendMessage(page: Page, message: string) {
 	await page.getByRole("button", { name: "发送", exact: true }).click();
 }
 
-test("本地工具审批：未启用时不可提权，设置中仍可选择五种本轮写入保护", async ({ page, request }, info) => {
+test("本地工具审批：未启用时隐藏权限与位置，启用后可选五种本轮写入位置", async ({ page, request }, info) => {
 	const slug = `targets-${Date.now().toString(36)}-${info.project.name}`;
 	await seedPresetAgent(request, slug);
 	await page.goto(`/chat/${slug}`);
 	const permission = page.getByTestId("local-permission-trigger");
-	await permission.click();
-	await expect(page.getByRole("menu")).toContainText("请先");
-	for (const mode of ["turn", "session"]) await expect(page.getByTestId(`local-permission-${mode}`)).toBeDisabled();
-	await page.keyboard.press("Escape");
-	await page.getByTestId("local-tools-trigger").click();
-	const settings = page.getByRole("dialog", { name: "本地工具", exact: true });
-	await expect(settings.getByRole("switch")).toHaveCount(0);
-	const target = settings.getByTestId("write-target-trigger");
-	await target.click();
-	const protection = page.getByRole("dialog", { name: "本轮写入保护", exact: true });
-	await expect(protection.getByRole("radio")).toHaveCount(5);
-	const save = protection.getByRole("button", { name: "应用到本轮" });
-	const choices = { normal: "自动判断", cloud: "仅云端", local: "仅本机", confirm: "待确认", none: "只读" };
-	await expect(protection.locator('input[value="normal"]')).toBeChecked();
-	for (const [mode, label] of Object.entries(choices)) {
-		const option = protection.locator(`input[type="radio"][value="${mode}"]`);
-		await expect(option).toHaveAccessibleName(new RegExp(`^${label}`));
-		await option.check();
-		await expect(option).toBeChecked();
-		if (mode === "cloud" || mode === "local") {
-			const path = protection.getByRole("textbox");
-			await expect(path).toHaveValue("");
-			await path.fill("../other.md");
-			await expect(save).toBeDisabled();
-			await path.fill(mode === "cloud" ? "/mnt/session/outputs/example.md" : "example.md");
-		} else await expect(protection.getByRole("textbox")).toHaveCount(0);
-		await expect(save).toBeEnabled();
+	const cli = await startCli(page, info);
+	try {
+		const settings = page.getByRole("dialog", { name: "本地工具", exact: true });
+		const target = settings.getByTestId("write-target-trigger");
+		const trigger = page.getByTestId("local-tools-trigger");
+		await expect(trigger).toBeVisible();
+		await expect(permission).toHaveCount(0);
+		await trigger.click();
+		await expect(settings).toBeVisible();
+		await expect(target).toHaveCount(0);
+		await settings.getByRole("button", { name: "关闭设置" }).click();
+		await cli.connect();
+		await expect(permission).toHaveCount(0);
+		await expect(target).toHaveCount(0);
+		await settings.getByTestId("local-tools-enable").click();
+		await expect(permission).toBeVisible();
+		await trigger.click();
+		await expect(settings.getByRole("switch")).toHaveCount(0);
+		await expect(target).toHaveText("自动判断");
+		await target.click();
+		const protection = page.getByRole("dialog", { name: "本轮写入位置", exact: true });
+		await expect(protection.getByRole("radio")).toHaveCount(5);
+		const save = protection.getByRole("button", { name: "应用到本轮" });
+		const choices = { normal: "自动判断", cloud: "仅云端", local: "仅本机", confirm: "写入前确认", none: "只读" };
+		await expect(protection.locator('input[value="normal"]')).toBeChecked();
+		for (const [mode, label] of Object.entries(choices)) {
+			const option = protection.locator(`input[type="radio"][value="${mode}"]`);
+			await expect(option).toHaveAccessibleName(new RegExp(`^${label}`));
+			await option.check();
+			await expect(option).toBeChecked();
+			if (mode === "cloud" || mode === "local") {
+				const path = protection.getByRole("textbox");
+				await expect(path).toHaveValue("");
+				await path.fill("../other.md");
+				await expect(save).toBeDisabled();
+				await path.fill(mode === "cloud" ? "/mnt/session/outputs/example.md" : "example.md");
+			} else await expect(protection.getByRole("textbox")).toHaveCount(0);
+			await expect(save).toBeEnabled();
+		}
+		await save.click();
+		await expect(target).toHaveText("只读");
+		await target.click();
+		await expect(protection.locator('input[value="none"]')).toBeChecked();
+		await protection.locator('input[value="normal"]').check();
+		await protection.getByRole("button", { name: "取消", exact: true }).click();
+		await expect(target).toHaveText("只读");
+		await settings.getByRole("button", { name: "断开本机" }).click();
+		await expect(trigger).toHaveText("本地工具");
+		await expect(permission).toHaveCount(0);
+	} finally {
+		await cli.close();
 	}
-	await save.click();
-	await expect(target).toHaveText("只读");
-	await target.click();
-	await expect(protection.locator('input[value="none"]')).toBeChecked();
-	await protection.locator('input[value="normal"]').check();
-	await protection.getByRole("button", { name: "取消", exact: true }).click();
-	await expect(target).toHaveText("只读");
-	await settings.getByRole("button", { name: "关闭设置" }).click();
-	await expect(page.getByTestId("local-tools-trigger")).toHaveText("本地工具");
-	await expect(permission).toHaveAccessibleName("本地工具执行权限 · 每次确认");
 });
 
 test("本地工具审批：取消提权不执行，本轮允许到期，会话允许跨轮但保留推断写入保护", async ({ page, request }, info) => {

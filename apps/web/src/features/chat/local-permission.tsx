@@ -118,7 +118,7 @@ export function LocalPermission({ workspace, locked = false }: Props) {
 						</MenuItem>
 					))}
 					<MenuLabel className="whitespace-normal!">
-						{t(!state.enabled ? "localTools.enableFirst" : locked ? "localTools.locked" : "localTools.protectedNote")}
+						{t(locked ? "localTools.locked" : "localTools.protectedNote")}
 					</MenuLabel>
 				</MenuContent>
 			</Menu>

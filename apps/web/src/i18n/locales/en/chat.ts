@@ -8,20 +8,20 @@ export default {
 	untitledSession: "Untitled session",
 	newSession: "New session",
 	writeTarget: {
-		title: "Write protection for this turn",
-		trigger: "Write protection",
+		title: "Write destination for this turn",
+		trigger: "Auto-detect",
 		description: "Applies to this message only. The agent sees this setting. It grants no tool permissions.",
 		normal: "Detect automatically (default)",
 		inferred: "Auto",
 		choose:
-			"The destination is unclear. Specify it in your message or select it under Local tools → Write protection before sending.",
+			"The destination is unclear. Specify it in your message or select it under Local tools → Write destination for this turn after enabling local tools.",
 		enableWrite: "This task writes to a local file. Check the workspace and enable local tools before sending.",
 		checkHost:
 			"Reconnect using a CLI or desktop version that supports automatic write protection and enable local tools.",
 		local: "Local only",
 		cloud: "Cloud only",
 		none: "Read only",
-		confirm: "Ask first",
+		confirm: "Ask before writing",
 		normalHint:
 			"With local tools enabled, use this message to detect the file destination. You can change it. Writes to detected destinations still require approval.",
 		localHint: "Write only in the authorized local workspace. Do not create a cloud copy.",
@@ -69,7 +69,6 @@ export default {
 		askHint: "Ask before writes, edits, commands, MCP calls and Skill scripts.",
 		turnHint: "Allow enabled local tools for one turn. Ask again when the turn ends.",
 		sessionHint: "Allow enabled local tools in this chat until you switch chats, reload or disconnect.",
-		enableFirst: "Connect and enable a workspace in Local tools first.",
 		protectedNote:
 			"Write protection still applies. Some writes need separate approval. Cloud approvals stay independent.",
 		confirmTurn: "Allow local tools automatically for this turn?",
@@ -90,6 +89,11 @@ export default {
 		connectFailed:
 			"Connection failed. Check the port, code and allowed site in your terminal. If your browser blocked local network access, allow it in site settings and try again.",
 		choose: "Choose workspace",
+		searchMcp: "Search MCP tools",
+		searchSkill: "Search skills",
+		noMcp: "No matching MCP tools",
+		noSkill: "No matching skills",
+		clearSearch: "Clear search",
 		mcpConfig: "Choose MCP config",
 		mcpSafety: "Discovering MCP tools starts the configured local commands. Only use trusted configurations.",
 		skillsDir: "Choose Skill folder",

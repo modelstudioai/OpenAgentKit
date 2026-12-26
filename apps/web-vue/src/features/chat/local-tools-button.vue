@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { WriteTarget } from "@openagentkit/sdk/protocol";
 import type { LocalToolsState } from "@openagentkit/sdk/sessions";
-import { PillButton, ToolIcon, withIdentifierBreaks, XIcon } from "@openagentpack/kit-chat-ui-vue";
+import { PillButton, SearchIcon, ToolIcon, withIdentifierBreaks, XIcon } from "@openagentpack/kit-chat-ui-vue";
 import {
 	DialogClose,
 	DialogContent,
@@ -23,10 +23,11 @@ import {
 	type LocalWorkspace,
 	localCallLabel,
 	localDiagnostics,
+	localExtensionGroups,
 	localSelectionSummary,
 	localToolError,
-	localToolInfo,
 	localToolStatus,
+	localToolsActive,
 	localToolWaiting,
 	localWorkspaceName,
 	permissionMode,
@@ -76,18 +77,18 @@ const canSave = computed(
 		supported.value && props.state.connected && !frozen.value && selected.value.length > 0 && !summary.value.overLimit,
 );
 const pickers = { mcp: "mcpConfig", skill: "skillsDir" } as const;
+const queries = ref({ mcp: "", skill: "" });
 const groups = computed(() =>
-	(["mcp", "skill"] as const)
-		.map((kind) => ({
-			kind,
-			picker: props.workspace.desktop && !props.state.enabled ? pickers[kind] : undefined,
-			tools: props.state.tools
-				.filter((tool) => tool.kind === kind)
-				.map((tool) => ({ ...tool, ...localToolInfo(tool) })),
+	localExtensionGroups(props.state.tools, queries.value)
+		.map((group) => ({
+			...group,
+			search: t(group.kind === "mcp" ? "localTools.searchMcp" : "localTools.searchSkill"),
+			picker: props.workspace.desktop && !props.state.enabled ? pickers[group.kind] : undefined,
 		}))
-		.filter((entry) => entry.tools.length || entry.picker),
+		.filter((group) => group.total || group.picker),
 );
 watch(open, () => {
+	queries.value = { mcp: "", skill: "" };
 	error.value = "";
 	code.value = "";
 	selected.value = [...suggestedTools(props.state)];
@@ -95,6 +96,7 @@ watch(open, () => {
 watch(
 	() => props.state.connected,
 	() => {
+		queries.value = { mcp: "", skill: "" };
 		if (body.value) body.value.scrollTop = 0;
 	},
 );
@@ -131,7 +133,7 @@ function save() {
 <template>
 	<DialogRoot v-model:open="open">
 		<DialogTrigger as-child>
-			<PillButton data-testid="local-tools-trigger" class="@max-xs/composer:gap-1! @max-xs/composer:px-1.5! @max-xs/composer:text-[length:var(--kit-text-caption)]!" :aria-label="label" :title="directory ? label : undefined">
+			<PillButton data-testid="local-tools-trigger" class="@max-xs/composer:shrink-0! @max-xs/composer:gap-1! @max-xs/composer:px-1.5! @max-xs/composer:text-[length:var(--kit-text-caption)]!" :aria-label="label" :title="directory ? label : undefined">
 				<template #icon><ToolIcon :size="16" /></template>
 				<span :class="status !== 'title' && '@max-sm/composer:sr-only'">{{ t("localTools.title") }}<template v-if="directory"> · <bdi data-testid="local-tools-folder" class="inline-block max-w-24 truncate align-bottom">{{ directory }}</bdi></template></span>
 				<template v-if="status !== 'title'" #trailing>
@@ -152,10 +154,6 @@ function save() {
 					</div>
 					<div ref="body" class="grid min-h-0 min-w-0 gap-3 overflow-y-auto overscroll-contain px-4 pt-1 pb-4 text-[length:var(--kit-text-base)] leading-[var(--kit-leading-label)] sm:px-5">
 						<DialogDescription :class="NOTE">{{ t("localTools.intro") }}</DialogDescription>
-						<div class="flex min-w-0 items-center justify-between gap-3 border-b border-[var(--kit-border)] pb-3">
-							<span class="shrink-0 font-medium">{{ t("writeTarget.title") }}</span>
-							<WriteTargetButton v-model="writeTarget" :preview="preview" :locked="locked || saving" />
-						</div>
 						<p v-if="supported && !error && !state.error && state.awaitingConnection" class="text-[var(--kit-warning-fg)]">{{ localToolWaiting(state) }}</p>
 						<template v-if="!state.connected && supported && !workspace.desktop">
 							<div class="grid min-w-0 gap-2">
@@ -181,19 +179,33 @@ function save() {
 									<PillButton v-if="group.picker" :chevron="false" :disabled="busy" @click="connect(group.picker)">{{ group.picker === "mcpConfig" ? t("localTools.mcpConfig") : t("localTools.skillsDir") }}</PillButton>
 								</div>
 								<p v-if="group.picker === 'mcpConfig'" :class="NOTE">{{ t("localTools.mcpSafety") }}</p>
-								<label v-for="item in group.tools" :key="item.id" class="flex min-w-0 cursor-pointer items-start gap-2.5 rounded-[var(--kit-radius-sm)] px-2 py-2 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] hover:bg-[var(--kit-bg-subtle)] has-[:checked]:bg-[var(--kit-nav-active)] has-[:disabled]:cursor-not-allowed motion-reduce:transition-none">
-									<input v-model="selected" type="checkbox" :data-tool-id="item.id" :value="item.id" :disabled="frozen" class="mt-1 size-4 shrink-0 accent-[var(--kit-accent)]" />
-									<span class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5 sm:flex-nowrap sm:gap-x-3">
-										<span class="min-w-0 font-medium sm:w-1/3 sm:shrink-0" :title="item.label"><ToolLabel :text="item.label" /></span>
-										<span v-if="item.confirmation && selected.includes(item.id)" class="ml-auto max-w-full shrink-0 self-start rounded-[var(--kit-radius-xs)] bg-[var(--kit-surface)] px-1.5 text-center text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-label)] text-[var(--kit-fg-muted)] sm:order-last sm:max-w-1/3">{{ t(`localTools.${permission}`) }}</span>
-										<span class="min-w-0 basis-full sm:flex-1" :class="NOTE" :title="item.description">{{ item.description }}</span>
-									</span>
-								</label>
+								<div v-if="group.total" class="relative mt-1 flex min-w-0 items-center">
+									<SearchIcon :size="16" class="pointer-events-none absolute left-3 text-[var(--kit-fg-muted)]" />
+									<input v-model="queries[group.kind]" type="search" :data-testid="`local-tools-search-${group.kind}`" :aria-label="group.search" :placeholder="group.search" class="h-9 w-full min-w-0 rounded-[var(--kit-radius-sm)] border border-[var(--kit-border)] bg-[var(--kit-bg)] px-9 text-[length:var(--kit-text-label)] placeholder:text-[var(--kit-fg-muted)] focus-visible:outline-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-search-cancel-button]:hidden" />
+									<button v-if="queries[group.kind]" type="button" :aria-label="t('localTools.clearSearch')" class="absolute right-1 grid size-7 cursor-pointer place-items-center rounded-full text-[var(--kit-fg-muted)] hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-[var(--kit-focus)]" @click="($event.currentTarget as HTMLElement).parentElement?.querySelector('input')?.focus(); queries[group.kind] = ''">
+										<XIcon :size="16" />
+									</button>
+								</div>
+								<p v-if="group.total && !group.tools.length" role="status" class="py-3 text-center" :class="NOTE">{{ t(group.kind === 'mcp' ? 'localTools.noMcp' : 'localTools.noSkill') }}</p>
+								<div class="max-h-52 overflow-y-auto">
+									<label v-for="item in group.tools" :key="item.id" class="flex min-w-0 cursor-pointer items-start gap-2.5 rounded-[var(--kit-radius-sm)] px-2 py-2 transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] hover:bg-[var(--kit-bg-subtle)] has-[:checked]:bg-[var(--kit-nav-active)] has-[:disabled]:cursor-not-allowed motion-reduce:transition-none">
+										<input v-model="selected" type="checkbox" :data-tool-id="item.id" :value="item.id" :disabled="frozen" class="mt-1 size-4 shrink-0 accent-[var(--kit-accent)]" />
+										<span class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5 sm:flex-nowrap sm:gap-x-3">
+											<span class="min-w-0 font-medium sm:w-1/3 sm:shrink-0" :title="item.label"><ToolLabel :text="item.label" /></span>
+											<span v-if="item.confirmation && selected.includes(item.id)" class="ml-auto max-w-full shrink-0 self-start rounded-[var(--kit-radius-xs)] bg-[var(--kit-surface)] px-1.5 text-center text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-label)] text-[var(--kit-fg-muted)] sm:order-last sm:max-w-1/3">{{ t(`localTools.${permission}`) }}</span>
+											<span class="min-w-0 basis-full sm:flex-1" :class="NOTE" :title="item.description">{{ item.description }}</span>
+										</span>
+									</label>
+								</div>
 							</fieldset>
-							<div class="grid min-w-0 gap-1.5 border-t border-[var(--kit-border)] pt-3">
+							<div class="grid min-w-0 gap-1.5">
 								<p :class="NOTE" data-testid="local-tools-policy">{{ t(`localTools.${permission}Hint`) }}</p>
 								<p v-if="permission !== 'ask'" :class="NOTE">{{ t("localTools.changeReset") }}</p>
 								<p v-if="locked && !state.awaitingConnection" :class="NOTE">{{ t("localTools.locked") }}</p>
+								<div v-if="localToolsActive(state)" class="mt-1 flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--kit-border)] pt-3">
+									<span class="font-medium">{{ t("writeTarget.title") }}</span>
+									<WriteTargetButton v-model="writeTarget" :preview="preview" :locked="locked || saving" />
+								</div>
 							</div>
 						</template>
 						<p v-if="!supported" role="alert" class="text-[var(--kit-danger)]">{{ localToolError(state) }}</p>

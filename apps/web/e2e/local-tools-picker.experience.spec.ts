@@ -84,7 +84,11 @@ test("本地工具审批：桌面更换 MCP 与 Skill 来源保留其他勾选�
 			)
 			.toEqual([...ids].sort());
 
+	await expect(page.getByTestId("local-permission-trigger")).toHaveCount(0);
+	await expect(dialog.getByTestId("write-target-trigger")).toHaveCount(0);
 	await dialog.getByRole("button", { name: "选择工作目录" }).click();
+	await expect(page.getByTestId("local-permission-trigger")).toHaveCount(0);
+	await expect(dialog.getByTestId("write-target-trigger")).toHaveCount(0);
 	await expect(mcpGroup.getByRole("checkbox")).toHaveCount(0);
 	await expect(chooseMcp).toBeVisible();
 	await expect(chooseSkills).toBeVisible();
@@ -117,6 +121,19 @@ test("本地工具审批：桌面更换 MCP 与 Skill 来源保留其他勾选�
 	await expect(tool("skill:manual:report")).not.toBeChecked();
 	const final = [...retained, "mcp:demo:search"];
 	await checked(final);
+	const mcpSearch = dialog.getByRole("searchbox", { name: "搜索 MCP 工具" });
+	const skillSearch = dialog.getByRole("searchbox", { name: "搜索 Skill" });
+	await mcpSearch.fill("SOURCE-2");
+	await skillSearch.fill("手动");
+	await expect(tool("mcp:demo:search")).toHaveCount(0);
+	await expect(tool("skill:project:notes")).toHaveCount(0);
+	await expect(tool("mcp:demo:source-2")).toBeVisible();
+	await expect(tool("skill:manual:report")).toBeVisible();
+	await mcpSearch.fill("不存在");
+	await expect(dialog.getByText("没有匹配的 MCP 工具")).toBeVisible();
+	await expect(tool("skill:manual:report")).toBeVisible();
+	await expect(chooseMcp).toBeVisible();
+
 	await dialog.getByTestId("local-tools-enable").click();
 	await expect(trigger).toContainText("已启用");
 	await page.getByTestId("local-permission-trigger").click();
@@ -124,6 +141,8 @@ test("本地工具审批：桌面更换 MCP 与 Skill 来源保留其他勾选�
 	await page.getByRole("alertdialog").getByRole("button", { name: "会话允许" }).click();
 	await expect(page.getByTestId("local-permission-trigger")).toHaveAccessibleName("本地工具执行权限 · 当前会话自动");
 	await trigger.click();
+	await expect(mcpSearch).toHaveValue("");
+	await expect(skillSearch).toHaveValue("");
 	await checked(final);
 	const policies = dialog.getByText("当前会话自动", { exact: true }).and(dialog.locator("label span"));
 	await expect(policies).toHaveCount(final.length);
