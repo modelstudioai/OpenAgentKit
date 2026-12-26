@@ -16,6 +16,7 @@ export const ToolApprovalGroup = defineComponent({
 	props: {
 		approvals: { type: Array as () => ChatToolApproval[], required: true },
 		onDecision: { type: Function as PropType<(decision: ToolApprovalDecision) => Promise<void>>, required: true },
+		onDenyAndDraft: { type: Function as PropType<(approval: ChatToolApproval) => Promise<void>>, default: undefined },
 		onRefresh: { type: Function as PropType<() => Promise<void>>, required: true },
 		onStop: { type: Function as PropType<() => void>, default: undefined },
 		strings: { type: Object as () => Partial<ToolApprovalGroupStrings>, default: undefined },
@@ -118,6 +119,7 @@ export const ToolApprovalGroup = defineComponent({
 				h(ToolApprovalCard, {
 					key: keyOf(approval),
 					approval,
+					onDenyAndDraft: props.onDenyAndDraft,
 					onDecision: (decision: ToolApprovalDecision) => {
 						select(approval);
 						return props.onDecision(decision);

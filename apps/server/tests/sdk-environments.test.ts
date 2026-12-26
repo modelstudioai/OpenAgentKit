@@ -246,6 +246,7 @@ describe("上架环境的 SDK HTTP 合同", () => {
 	});
 
 	it("建会话传递指定环境，未指定时保留 Provider 默认环境语义", async () => {
+		setDefaultFetch(async () => Response.json({ id: "agent-1", version: 1, tools: [] }));
 		const requests: { url: string; body: unknown }[] = [];
 		vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
 			requests.push({ url, body: JSON.parse(String(init.body)) });

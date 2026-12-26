@@ -151,19 +151,19 @@ const app = await createApp(config, [
 | `sessions.plan` | `POST /api/kit/sessions/:sessionId/plan` | `{ action: archive\|delete }` → `{ plan_id, confirm_token, destructive, expires_at, diff }`；会话级破坏性动作的第一段 | ✅ |
 | `sessions.archive` | `POST /api/kit/sessions/:sessionId/archive` | `{ plan_id, confirm_token }` → `{data:{archived:true}}`。Provider 归档成功时更新本地状态；归档请求和随后查询的会话详情均返回 404 时清理本地索引、保留成员用量记录并返回成功。空令牌 400，目标不匹配及伪造/重放令牌 428 | ✅ |
 | `sessions.delete` | `DELETE /api/kit/sessions/:sessionId` | `{ plan_id, confirm_token }` → 确认后删除 Provider 会话及本地索引。Provider 会话详情明确返回 404 时清理本地索引并保留成员用量记录。远端仍存在的本地成员会话须先确认执行结束并保存用量快照，失败 409 提示重试。启用回写时，首次远端删除前须完成正文补同步，失败或超时返回可重试的 409。结果不明的删除在重新确认后先查详情，明确不存在时只补本地清理。已删除会话及其已知用量继续计入成员统计 | ✅ |
-| `sessions.messages.send` | `POST /api/kit/sessions/:sessionId/messages` | `{ text, skills?, client_message_id?, attachments? }` → 发送并触发流式。会话仅可读时返回 403，有效权限及历史兼容见本节约定。`skills` 为技能 token 授权名单（ADR-0016，从正文输入标记派生）：发送服务层在 mock/live 共用路径上把名单内技能名的 `/name` 输入标记转为协议 token `[使用 Skill:name]`（未授权名原样保留，无 skills 不改写），详见 `docs/protocol.md` 技能 token 节。`attachments` 非空时先经 SDK 公开 API 运行时挂载进 sandbox 再发送（发送失败自动卸载回滚；未就绪 409 `conflict` 可重试；非本人上传 404），详见 `docs/protocol.md`。订阅就绪及工具审批校验后，本地成员检查月度与日度 Token/执行时长，超限 403 `quota_exceeded`（月度 details 含 metric/month/limit/used/remaining/reset_at，日度含 period:"day"/day/reset_at，其余同），指标不可确认或上一轮未结束返回 409。随后记录 1 Turn；前置拒绝不写账本，成功受理的 `client_message_id` 重放不重复发送或计量 | ✅ |
+| `sessions.messages.send` | `POST /api/kit/sessions/:sessionId/messages` | `{ text, skills?, client_message_id?, attachments?, write_target? }` → 发送并触发流式。会话仅可读时返回 403，有效权限及历史兼容见本节约定。`skills` 为技能 token 授权名单（ADR-0016，从正文输入标记派生）：发送服务层在 mock/live 共用路径上把名单内技能名的 `/name` 输入标记转为协议 token `[使用 Skill:name]`（未授权名原样保留，无 skills 不改写），详见 `docs/protocol.md` 技能 token 节。`attachments` 非空时先经 SDK 公开 API 运行时挂载进 sandbox 再发送（发送失败自动卸载回滚；未就绪 409 `conflict` 可重试；非本人上传 404），详见 `docs/protocol.md`。订阅就绪及工具审批校验后，本地成员检查月度与日度 Token/执行时长，超限 403 `quota_exceeded`（月度 details 含 metric/month/limit/used/remaining/reset_at，日度含 period:"day"/day/reset_at，其余同），指标不可确认或上一轮未结束返回 409。随后记录 1 Turn；前置拒绝不写账本，成功受理的 `client_message_id` 重放不重复发送或计量 | ✅ |
 | `sessions.interrupt` | `POST /api/kit/sessions/:sessionId/interrupt` | 中断当前 Turn | ✅ |
 | `sessions.events.list` | `GET /api/kit/sessions/:sessionId/events` | 完整快照历史分页，`?after_id=&limit=&page_token=`。已配置 MongoDB 时，第一页核对云上末条、跨库发布版本及副本事件顺序，未对齐则同请求内补同步。`kitm1.` 游标绑定副本版本，后续页只读本地。版本失效返回可重试的 `provider_error`，客户端从首页重读。`KIT_MONGODB_URL=off` 时不回写，直接读 Provider 事件分页，游标原样透传 | ✅ |
 | `sessions.threads.list` | `GET /api/kit/sessions/:sessionId/threads` | 子 Agent 线程摘要分页，`?limit=&page_token=`；校验本人 experience Session，SDK 查询并按绑定版本补充 Agent 名称 | ✅ |
 | `sessions.threads.events` | `GET /api/kit/sessions/:sessionId/threads/:threadId/events` | 子 Agent 完整快照事件分页，最新在前；`?limit=&page_token=`；仅接受 `sthr_*`，与 Session 一起交给 Provider 校验 | ✅ |
 | `sessions.stream` | `GET /api/kit/sessions/:sessionId/stream` | 协议 3.0 实时 SSE，`?after=` 续传实时变更，失效后通过 `sessions.events.list` 加载历史。`KIT_SESSION_MESSAGE_SYNC_MODE=stream`（缺省）时，主会话实时 idle/failed 后封存代号并入队写 MongoDB | ✅ |
 | `webhooks.bailian` | `POST /api/kit/webhooks/bailian` | 公开回调。验签后终态入队立刻 200；未启用会话消息同步或无签名密钥时 404。仅 `KIT_SESSION_MESSAGE_SYNC_MODE=webhook` 且已登记时可用 | ✅ |
-| `sessions.tool-approvals.list` | `GET /api/kit/sessions/:sessionId/tool-approvals` | 当前 requires_action、批次、待办调用与请求详情；归属检查，历史请求不自动激活 | ✅ |
-| `sessions.local-tools.list` | `GET /api/kit/sessions/:sessionId/local-tools` | 只读核验入口及待办，返回 `{data:{mode,pending}}`。会话快照具有完整的两项固定 Function 时为 `preset`，否则为 `unsupported` 且待办为空。仅在员工授权后由本机响应清单请求 | ✅ |
-| `sessions.local-tools.outputs` | `POST /api/kit/sessions/:sessionId/local-tools/outputs` | `{request_event_id,call_id,session_thread_id?,output,is_error}`。按待办的原线程回填，受理返回 202 和 `{data:{event_ids}}`。请求变化、结果未知或重复返回 409 | ✅ |
+| `sessions.tool-approvals.list` | `GET /api/kit/sessions/:sessionId/tool-approvals` | 当前 requires_action、批次、待办调用、请求详情及可选写入限制；归属检查，历史请求不自动激活 | ✅ |
+| `sessions.local-tools.list` | `GET /api/kit/sessions/:sessionId/local-tools` | 只读核验入口及待办，返回 `{data:{mode,pending,turn_event_id?,catalogs?,write_protection?,write_target?,write_blocked?}}`。核验通过时为 `preset`，否则为 `unsupported` 且本机待办为空 | ✅ |
+| `sessions.local-tools.outputs` | `POST /api/kit/sessions/:sessionId/local-tools/outputs` | `{request_event_id,call_id,session_thread_id?,output,is_error}`。按待办的原线程回填，受理返回 202 和 `{data:{event_ids}}`。请求变化、结果未知或重复返回 409，成功回填与直调声明或受核验的写入限制冲突时返回 403 | ✅ |
 | `sessions.clarifications.list` | `GET /api/kit/sessions/:sessionId/clarifications` | 当前等待本人回答的 `kit_ask_user` 调用，返回 `{data:{pending:[{request_event_id,call_id,session_thread_id?,questions}]}}`。声明缺失或没有待办时返回空列表，问题格式无效时 `questions=null` | ✅ |
 | `sessions.clarifications.respond` | `POST /api/kit/sessions/:sessionId/clarifications/responses` | `{request_event_id,call_id,status,answers,note?}`；`status` 为 `submitted` 或 `skipped`，答案包含 `questionId` 和适用的 `text`、`optionIds` 或 `other`。整组跳过发送空答案且省略补充。服务端核对当前待办并按原调用、原线程回填，返回 202 和 `{data:{event_ids}}`。无效答案 400，调用过期、重复或结果未知 409 | ✅ |
-| `sessions.tool-approvals.respond` | `POST /api/kit/sessions/:sessionId/tool-approvals` | `{ batch_id, call_id, result: allow/deny, deny_message? }`；单项决策，原因最多 200 字符；会话仅可读时返回 403，过期或重复返回 409。本地成员 allow 还检查该轮开始月的限额，deny 不受额度阻止；执行结果由 Provider 事件确认 | ✅ |
+| `sessions.tool-approvals.respond` | `POST /api/kit/sessions/:sessionId/tool-approvals` | `{ batch_id, call_id, result: allow/deny, deny_message? }`；单项决策，原因最多 200 字符；会话仅可读或尝试批准被写入限制阻止的请求时返回 403，过期或重复返回 409。本地成员 allow 还检查该轮开始月的限额，deny 不受额度阻止；执行结果由 Provider 事件确认 | ✅ |
 | `files.upload` | `POST /api/kit/files` | multipart（字段名 `file`）上传附件 → `{ file_id, filename, size }`；记录当前 subjectId，只有本人可挂载；黑名单扩展名（`.mjs`，实测 provider 415 拒绝）返回 400 `invalid_request`；超过 `KIT_UPLOAD_MAX_BYTES`（默认 20 MiB）返回 413 | ✅ |
 | `files.status` | `GET /api/kit/files/:fileId` | 本人上传附件的安全扫描状态 → `{ file_id, status, available }`（`checking → available`，实测 15~20s）；越权 / 非本人上传 404。客户端在上传后轮询到 `available` 再发送，服务端发送前的扫描闸门保留为兜底 | ✅ |
 | `files.download` | `GET /api/kit/files/:fileId/download` | 鉴权代理下载：本人上传文件可直接下载；Artifact 须带 `?session_id=`，验证本人 Session 的 Provider 事件历史确有该文件，或它出现在该会话的 Files 产物清单（`scope_id=sessionId`）中；越权 / 无归属证据 404，屏蔽预签名 URL。Provider 下载返回 401 时映射为 502 `provider_error` | ✅ |
@@ -172,6 +172,60 @@ const app = await createApp(config, [
 | `usageLimits.get` | `GET /api/kit/usage-limits` | 当前本地成员 `{data: MemberUsageLimitView}`（含 `daily` 逐日增量供每日用量热力及 `day_state` 今日限额状态；`?days=`（1..400，缺省 30）指定 daily 窗口长度，含今天 UTC 零值补全）；受保护接口要求有效成员身份，失败不得解释为非成员；禁止缓存 | ✅ |
 | `quota.requests.create` | `POST /api/kit/quota/requests` | 提交提额申请 `{requested_credits, reason?}`；已有 pending 时 409 `request_pending` | ✅ |
 | `quota.requests.list` | `GET /api/kit/quota/requests` | 我的申请历史 | ✅ |
+
+### 本机工具待办与回填
+
+本机工具待办的 `turn_event_id` 是当前轮主会话用户消息的事件 ID。`catalogs` 是清单来源数组，
+每项 `{request_event_id,catalog_request_event_id,catalog_call_id,session_thread_id?}` 将 `kit_local_call` 的请求事件
+关联到该请求出现前同线程已成功回填的清单请求。无待办时省略两个字段，无可关联清单时省略 `catalogs`。
+SDK 按[本机 Function 调用协议](protocol.md#本机-function-调用)核对轮次、绑定和清单，证据不足时不执行。
+本机 `bindingId` 不进入员工 API 请求或响应。
+
+待办保留原始 `{request_event_id,call_id,session_thread_id?,name,arguments}`。读取文件时直接返回
+`name: "kit_local_read"` 和 `arguments: {path:"note.md"}`。仅已授权扩展需要 `catalogs` 清单来源。
+所有请求均须通过[绑定、轮次与审批核验](protocol.md#固定工具直调)。回填不接收新工具名或参数。
+
+### 写入位置
+
+员工发送消息时可传 `write_target: {location,path?,source?}`。省略整个字段走普通模式。SDK Chat 对应选项为 `writeTarget`，
+本机控制器的 `beforeSend` 接收同一选择。仅对本次发送有效，具体条件见[本轮写入保护](protocol.md#本轮写入保护)。
+
+手动选择省略 `source`。启用本机工具后，体验页可用 SDK 的 `inferWriteTarget(text)` 判断普通输入。
+自动结果带 `source: "inferred"`，不能作为免确认授权。服务端按原文复核，结果不同、未命中或自动结果为
+`confirm` 时拒绝发送并返回 `400 invalid_request`。用户可补充原文或手选目标。服务端不会对未传
+`write_target` 的旧请求擅自加限制。已绑定宿主需在 `bind` 回执提供 `inferredWriteProtection: true`。
+
+| `location` | 约束 |
+| --- | --- |
+| `local` | 仅本机，可选授权工作区内的相对文件路径 |
+| `cloud` | 仅云端，可选 `/mnt/session/outputs/` 或 `/mnt/session/workspace/` 下的绝对文件路径 |
+| `none` | 只读，不带路径 |
+| `confirm` | 待确认，不带路径 |
+
+`@openagentkit/sdk/protocol` 的 `matchesWriteTarget(target, location, path)` 只判断请求的端和文件路径是否符合本轮范围。
+`matchFileWrite(target, channel, request)` 按实际通道核对 MA 提议的工具、操作及路径，返回匹配的 `{ location, operation, path }`，不匹配时返回 `undefined`。
+手选 `confirm` 可将任一端的合法路径交给用户确认，自动推断的 `confirm` 须先澄清。匹配成功仍须核验绑定、路径锁及审批。
+
+路径长度 1 至 512 个字符，用 `/` 分隔。拒绝空段、`.`、`..`、段首尾空白、反斜杠、冒号和控制字符。
+目标无效、会话不支持或加入限制后消息超过 32000 字符时拒绝发送，服务端返回 `400 invalid_request`。
+
+- `sessions.local-tools.list` 可在无待办时返回 `write_protection`。值为 `approval` 时云写须审批，`read_only` 时不支持 `cloud`。仅 `preset` 且有已核实的保护能力才可启用。受保护轮的本机待办带 `write_target`，`write_blocked=true` 时禁止本机写入。待办存在但保护能力无法核实时返回 409。
+- `sessions.tool-approvals.list` 在受保护轮返回 `write_target`，非读取请求还带 `write_target` 和 `write_blocked`。受阻请求禁止 `allow`，原 `deny` 和停止接口保留。允许决定提交前，目标或审批内容变化返回 409。
+
+### Function 回填诊断
+
+`sessions.local-tools.outputs` 和 `sessions.clarifications.respond` 共用[按会话串行的回填规则](protocol.md#function-回填协调)。
+请求和 202 响应格式不变。失败时沿用 `error.details`，按可用性提供下列诊断字段。
+
+| 字段 | 含义 |
+| --- | --- |
+| `phase`、`reason`、`submission_state` | 失败阶段、原因与提交状态，用于区分发送前冲突、明确拒绝和送达未知 |
+| `recheck_count` | 发送前因快照不稳定额外重读的次数 |
+| `pending_count_before`、`pending_count_after` | 核验前后的待办数量 |
+| `buffer_sequence_before`、`buffer_sequence_after` | 核验前后的 SSE 缓存序号 |
+| `provider_status` | 已知的 Provider HTTP 状态码，不能用 Kit 的响应状态代填 |
+
+诊断不含消息、问题和答案正文、工具参数或输出、Provider 原始响应及凭据。缺失字段不能作为安全重发的依据。
 
 ## 控制面 `/api/admin/*`（管理端）
 
@@ -235,9 +289,9 @@ SDK/CLI 自身的目录能力不受影响；Kit 只提供下面的 YAML 批次�
 存量未登记凭证的 YAML 批次仅允许无此头的 API 显式 create/discard，新向导不能自动清理这些批次。
 
 新批次通过 YAML gateway 调用 SDK 公开对象解析、资源 scope、Plan 与执行入口，不创建 SDK 目录项目。
-SDK 执行创建 Agent 请求时，Kit 自动在原有工具列表后追加 `kit_local_catalog` 和 `kit_local_call`，
+SDK 执行创建 Agent 请求时，Kit 在原有工具列表后追加七项基础工具、 `kit_local_catalog`、`kit_local_call` 和 `kit_ask_user`，
 保留 Agent 指令与其他配置。发布接口无需额外参数，不对已有 Agent、历史版本或会话补录。
-新建 Agent 时，两项声明都计入计划指纹。执行成功后按回执指定的版本核验入口，无法确认时保留创建回执，
+新建 Agent 时，追加的整组声明计入计划指纹。执行成功后按回执指定的版本核验入口，无法确认时保留创建回执，
 报告 `outcome: "unknown"` 和 `publication.local_functions_unverified`，禁止自动重发创建请求。
 注册入口不授予本机权限，实际授权限于用户当前会话连接。
 Kit 只保留当前声明，修订号不等于模版历史或 Agent 版本。SDK state 检查点、YAML 和成功证明保存在

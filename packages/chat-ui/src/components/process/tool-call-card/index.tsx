@@ -78,10 +78,12 @@ export function ToolCallCard({
 		);
 	}
 	const { verb, badge } = toolSummary(part, summaryStrings);
+	const source = part.toolSource ? { kind: part.toolSource, label: summaryStrings.source[part.toolSource] } : undefined;
 	return (
 		<ProcessStep
 			ariaLabel={ariaLabel}
 			verb={verb}
+			source={source}
 			preview={badge}
 			status={strings.status[part.status]}
 			state={state}

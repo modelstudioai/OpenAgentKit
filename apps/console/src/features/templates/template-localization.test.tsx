@@ -1,10 +1,11 @@
-import type { ProjectPlan } from "@openagentkit/sdk/protocol";
+import { clarificationFunction, kitLocalFunctions, type ProjectPlan } from "@openagentkit/sdk/protocol";
 import { KitLocaleProvider } from "@openagentpack/kit-chat-ui";
 import i18n from "i18next";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import enTemplates from "../../i18n/locales/en/templates.ts";
+import { AgentVersionConfigurationView } from "./agent-version-configuration-view.tsx";
 import { TemplateDebugPreview } from "./template-debug-preview.tsx";
 import { pendingPublishDescription } from "./template-publish-resources.ts";
 
@@ -24,11 +25,35 @@ afterEach(async () => {
 	await i18n.changeLanguage("zh-CN");
 });
 
+it.each(["zh-CN", "en"] as const)(
+	"智能体详情标记旧版、说明变更或最新工具，显示原始声明的说明（%s）",
+	async (locale) => {
+		await i18n.changeLanguage(locale);
+		const render = (tools: unknown[]) =>
+			renderToStaticMarkup(
+				<I18nextProvider i18n={i18n}>
+					<AgentVersionConfigurationView detail={{ name: "Agent", configuration: { tools } }} />
+				</I18nextProvider>,
+			);
+		const local = kitLocalFunctions();
+		const ask = clarificationFunction();
+		const legacy = render([ask, ...local.slice(0, 2)]);
+		expect(legacy).toContain(i18n.t("agent.managedTools.legacy", { ns: "templates" }));
+		expect(legacy).not.toContain("kit_local_read");
+		const stale = render([...local, { ...ask, description: "old explanation" }]);
+		expect(stale).toContain(i18n.t("agent.managedTools.descriptions", { ns: "templates" }));
+		expect(stale).toContain("old explanation");
+		const current = render([ask, ...local]);
+		expect(current).toContain(i18n.t("agent.managedTools.current", { ns: "templates" }));
+		expect(current).toContain("kit_local_read");
+		expect(current).toContain("kit_local_shell");
+	},
+);
 it.each([
-	["zh-CN", "自动注册 kit_local_catalog 和 kit_local_call，使用本机工具仍需会话授权"],
+	["zh-CN", "自动注册七项本机工具、Skill 与 MCP 的清单和调用入口及澄清工具，使用本机工具仍需会话授权"],
 	[
 		"en",
-		"Kit automatically registers kit_local_catalog and kit_local_call. Users must still authorize local tools for each session.",
+		"Kit registers seven local tools, two functions for discovering and calling Skills and MCP tools, and a clarification tool. Local tools require authorization in each session.",
 	],
 ] as const)("发布确认保留 SDK 原因并翻译本机工具授权提示（%s）", async (locale, notice) => {
 	await i18n.changeLanguage(locale);

@@ -189,6 +189,7 @@ export class KitSessionService {
 			row.session_id,
 			{
 				text: input.text,
+				...(input.write_target ? { writeTarget: input.write_target } : {}),
 				...(input.client_message_id ? { clientMessageId: input.client_message_id } : {}),
 				...(input.skills?.length ? { skills: input.skills } : {}),
 				...(input.attachments?.length ? { attachments: input.attachments } : {}),

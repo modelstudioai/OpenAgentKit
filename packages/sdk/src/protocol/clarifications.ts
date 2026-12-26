@@ -23,9 +23,14 @@ export function clarificationFunction() {
 		type: "function" as const,
 		name: clarificationFunctionName,
 		description:
-			"用户的目标或关键约束不明确、直接猜测会影响结果时调用。用用户的语言一次提出相关问题。type 为 text（自由输入）、single（单选）或 multiple（多选）。选择题提供 options，可按题设置 allowOther；问答题不带 options 或 allowOther。每题和同题内选项使用唯一 ID。等待结果再继续，尊重跳过，不重复追问同一问题。",
+			"用户目标或关键约束不明时，用用户的语言一次问清。本机与云端都有可能时，先问读哪份、改哪份，再问改法。选择题用 single 或 multiple，提供带唯一 ID 的 options，可设 allowOther。自由输入用 text，不带 options 或 allowOther。每题 ID 唯一。等待结果。关键位置未回答或被跳过，停止依赖该位置的操作，不猜测、不改用另一端或创建副本，不重复追问。同一任务中“这里”“项目根目录”“同目录”等相对位置沿用已明确的项目。确实有多个合理保存目标时才先问写入位置。",
 		parameters,
 	};
+}
+
+/** 发布和启用本机工具时同时核验说明；旧会话仍可按结构完成待回答的问题。 */
+export function isCurrentClarificationFunction(value: unknown) {
+	return sameSchema(value, clarificationFunction());
 }
 
 export function isClarificationFunction(value: unknown): boolean {
@@ -146,6 +151,18 @@ function readJson(value: unknown): unknown {
 	} catch {
 		return undefined;
 	}
+}
+
+/** 校验所有原题与回填一一匹配。回答完整也不代表用户批准写入。 */
+export function hasCompleteClarification(input: unknown, output: unknown) {
+	const request = ClarificationArgumentsSchema.safeParse(readJson(input)).data;
+	const result = submittedResult.safeParse(readJson(output)).data;
+	if (!request || !result || request.questions.length !== result.answers.length) return false;
+	const answers = new Map(result.answers.map((item) => [item.questionId, item]));
+	return request.questions.every((question) => {
+		const item = answers.get(question.id);
+		return item?.status === "answered" && matchesQuestion(question, item);
+	});
 }
 
 /** 用原题目将已回填的选项 ID 还原成标签，供聊天正文展示。 */

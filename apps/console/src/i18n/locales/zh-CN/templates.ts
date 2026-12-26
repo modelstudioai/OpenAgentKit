@@ -424,7 +424,7 @@ export default {
 			row: "• {{type}}：{{name}}\n  {{action}} · {{resource}}",
 			summary: "\n  {{summary}}",
 			agentLocalTools:
-				"{{reason}} · 自动注册 kit_ask_user、kit_local_catalog 和 kit_local_call，使用本机工具仍需会话授权",
+				"{{reason}} · 自动注册七项本机工具、Skill 与 MCP 的清单和调用入口及澄清工具，使用本机工具仍需会话授权",
 			fallbackType: "资源",
 		},
 	},
@@ -598,6 +598,14 @@ export default {
 		mismatch: "所选本地资源与已发布项目不一致，请重新选择资源。",
 	},
 	agent: {
+		managedTools: {
+			current: "已注册七项本机工具、Skill 与 MCP 的清单和调用入口及澄清工具。",
+			legacy: "此版本使用旧版的本机工具声明。可在基础配置中复制为新版智能体。",
+			descriptions: "此版本的工具说明需要更新。可在基础配置中复制为新版智能体。",
+			copyHint: "保存时会新建副本，发布时由 Kit 注册最新工具。原智能体及已有会话保持不变。",
+			upgrade: "复制为新版",
+			cancelUpgrade: "取消复制",
+		},
 		models: {
 			balanced: "均衡",
 			economy: "经济",
@@ -711,7 +719,8 @@ export default {
 			alwaysAllow: "总是允许",
 			askEveryTime: "每次询问",
 			hint: "未单独设置的工具跟随默认审批策略。",
-			localToolsHint: "发布新智能体时，Kit 会自动添加本地工具入口。用户仍需在每个会话中连接本机并授权。",
+			localToolsHint:
+				"发布新智能体时，Kit 会注册七项本机文件与终端工具、Skill 和 MCP 的清单与调用入口，以及澄清工具。用户仍需在每个会话中连接本机并授权。",
 			caption: "内置工具权限配置",
 			colName: "工具名称",
 			colEnabled: "启用",

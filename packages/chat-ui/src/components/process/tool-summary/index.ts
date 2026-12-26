@@ -5,14 +5,28 @@ import toolSummaryStrings, { type ToolSummaryStrings } from "./strings.ts";
  * 未知工具回退「工具名 + 参数预览徽标」。徽标缺失字段时自动省略。
  */
 
+export { type ToolSummaryStrings, toolSummaryStrings };
+
 export interface ToolSummary {
 	verb: string;
 	badge?: string;
 }
 
+/** 执行过程收起时按首次出现顺序保留来源，纯思考、澄清和未知调用不推测位置。 */
+export function sourceSummary(
+	parts: readonly { type: string; toolSource?: "local" | "cloud" }[],
+	strings: ToolSummaryStrings,
+) {
+	const labels = new Set<string>();
+	for (const part of parts) if (part.type === "tool" && part.toolSource) labels.add(strings.source[part.toolSource]);
+	return Array.from(labels).join(" · ");
+}
+
 interface SummaryInput {
 	name: string;
 	input?: unknown;
+	toolSource?: "local" | "cloud";
+	extensionLabel?: string;
 }
 
 function field(input: unknown, key: string): string | undefined {
@@ -56,30 +70,43 @@ function parameters(input: unknown): Record<string, unknown> | undefined {
 	return input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : undefined;
 }
 
-/** 本机调用只摘取目标，不让文件内容、替换文本或命令参数进入折叠行。 */
-function localSummary(name: string, input: unknown, verbs: ToolSummaryStrings["verbs"]): ToolSummary {
-	switch (name) {
-		case "kit_local_read":
-		case "kit_local_write":
-		case "kit_local_edit": {
-			const verb = name === "kit_local_read" ? verbs.readFile : verbs.writeFile;
-			const path = field(input, "path");
-			return path ? { verb, badge: basename(path) } : { verb };
-		}
-		case "kit_local_shell": {
-			const program = field(input, "command")
-				?.trimStart()
-				.match(/^([\w.-]+)(?:\s|$)/)?.[1];
-			return program ? { verb: verbs.runCommand, badge: truncate(program) } : { verb: verbs.runCommand };
-		}
-		case "kit_local_glob":
-		case "kit_local_grep": {
-			const pattern = field(input, "pattern") ?? field(input, "path");
-			return pattern ? { verb: verbs.search, badge: basename(pattern) } : { verb: verbs.search };
-		}
-		default:
-			return { verb: name };
+/** 两端同类操作用相同动词，位置由事件独立标识。摘要不回显写入内容、搜索词或本机命令参数。 */
+function actionSummary(name: string, input: unknown, verbs: ToolSummaryStrings["verbs"]): ToolSummary | undefined {
+	const path = field(input, "file_path") ?? field(input, "path") ?? field(input, "filename");
+	function summary(verb: string, value?: string) {
+		return value ? { verb, badge: basename(value) } : { verb };
 	}
+	switch (name) {
+		case "read":
+			return summary(verbs.readFile, path);
+		case "edit":
+			return summary(verbs.editFile, path);
+		case "write":
+			return summary(verbs.writeFile, path);
+		case "list":
+			return summary(verbs.list, path ?? ".");
+		case "glob":
+			return summary(verbs.glob, field(input, "pattern") ?? path);
+		case "grep":
+			return summary(verbs.grep, field(input, "glob") ?? field(input, "pattern") ?? path);
+	}
+}
+
+function localSummary(name: string, input: unknown, verbs: ToolSummaryStrings["verbs"], label?: string): ToolSummary {
+	if (name === "kit_local_catalog") return { verb: verbs.catalog };
+	if (name === "kit_local_shell") {
+		const program = field(input, "command")
+			?.trimStart()
+			.match(/^([\w.-]+)(?:\s|$)/)?.[1];
+		return program ? { verb: verbs.runCommand, badge: truncate(program) } : { verb: verbs.runCommand };
+	}
+	const direct = name.startsWith("kit_local_") ? actionSummary(name.slice(10), input, verbs) : undefined;
+	if (direct) return direct;
+	let verb = verbs.extension;
+	if (name.startsWith("kit_local_mcp_")) verb = verbs.mcp;
+	if (name.startsWith("kit_local_skill_read_")) verb = verbs.skill;
+	if (name.startsWith("kit_local_skill_run_")) verb = verbs.script;
+	return label ? { verb, badge: label } : { verb };
 }
 
 function fileSummary(name: string, input: unknown, verbs: ToolSummaryStrings["verbs"]): ToolSummary {
@@ -90,17 +117,25 @@ function fileSummary(name: string, input: unknown, verbs: ToolSummaryStrings["ve
 }
 
 export function toolSummary(
-	{ name, input }: SummaryInput,
+	{ name, input, toolSource, extensionLabel }: SummaryInput,
 	strings: ToolSummaryStrings = toolSummaryStrings["zh-CN"],
 ): ToolSummary {
 	const { verbs } = strings;
-	if (name === "kit_local_call") {
+	if (toolSource === "cloud" && extensionLabel) return { verb: verbs.mcp, badge: extensionLabel };
+	if (toolSource !== "cloud" && name === "kit_local_call") {
 		const call = parameters(input);
 		const tool = field(call, "name");
-		if (!tool || !/^[\w-]{1,64}$/.test(tool)) return { verb: name };
-		return localSummary(tool, call?.arguments, verbs);
+		if (!tool || !/^[\w-]{1,64}$/.test(tool)) return { verb: verbs.extension };
+		return localSummary(tool, parameters(call?.arguments), verbs, extensionLabel);
 	}
-	if (name.startsWith("kit_local_")) return localSummary(name, parameters(input), verbs);
+	if (name.startsWith("kit_local_"))
+		return toolSource === "cloud" ? { verb: name } : localSummary(name, parameters(input), verbs, extensionLabel);
+	return remoteSummary(name, input, verbs);
+}
+
+function remoteSummary(name: string, input: unknown, verbs: ToolSummaryStrings["verbs"]) {
+	const action = actionSummary(name, parameters(input), verbs);
+	if (action) return action;
 	switch (name) {
 		case "read_file":
 		case "write_file":

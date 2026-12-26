@@ -362,7 +362,7 @@ export function createSdkGateway(
 	let contextPromise: Promise<ProjectRuntimeContext> | null = null;
 	const ctx = () => (contextPromise ??= buildSdkContext(credentials));
 	let restPromise: ReturnType<typeof createBailianRest> | null = null;
-	const rest = () => (restPromise ??= createBailianRest(credentials));
+	const rest = () => (restPromise ??= createBailianRest(credentials, ctx));
 	/** 用量遥测走 provider-only 轻量上下文，无 project 依赖；凭据形状与 sdk-context.ts 一致。 */
 	let managedContext: ManagedApiContext | null = null;
 	const managedCtx = () =>

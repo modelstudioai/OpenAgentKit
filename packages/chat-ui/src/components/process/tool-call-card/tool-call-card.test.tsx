@@ -197,3 +197,32 @@ describe("消息列表集成", () => {
 		expect(html).not.toContain("步");
 	});
 });
+
+it("两端同名目标展开和折叠都有来源，标签不影响状态和原始工具身份", () => {
+	const html = renderToStaticMarkup(
+		<ExecutionGroup
+			parts={[
+				toolPart({
+					toolSource: "local",
+					toolId: "local",
+					name: "kit_local_read",
+					input: { path: "README.md" },
+					status: "done",
+				}),
+				toolPart({
+					toolSource: "cloud",
+					toolId: "cloud",
+					name: "read",
+					input: { file_path: "/mnt/session/uploads/README.md" },
+					status: "error",
+				}),
+			]}
+		/>,
+	);
+	expect(html).toContain("本机 · 云端");
+	expect(html).toMatch(/data-tool-source="local"[^>]*>本机/);
+	expect(html).toMatch(/data-tool-source="cloud"[^>]*>云端/);
+	expect(html.match(/>读取文件</g)).toHaveLength(2);
+	expect(html.match(/title="README.md"/g)).toHaveLength(2);
+	expect(html).toContain("执行失败");
+});

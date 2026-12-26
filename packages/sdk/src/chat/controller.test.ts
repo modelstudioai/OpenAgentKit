@@ -557,14 +557,32 @@ describe("approval review identity", () => {
 describe("send response acknowledgement", () => {
 	it("POST event_ids 回填不携带 client_message_id 的用户事件", async () => {
 		const f = fixture();
+		const onAcknowledged = vi.fn();
 		f.sendMessage.mockImplementationOnce(async () => {
 			f.event({ event_id: "u", type: "message", role: "user", content: [{ type: "text", text: "same" }] }, "e:1");
+			expect(onAcknowledged).not.toHaveBeenCalled();
 			return { session_id: "s1", accepted: true, event_ids: ["u"] };
 		});
-		const sent = f.controller.send("same");
+		const sent = f.controller.send("same", { onAcknowledged });
+		f.ready();
+		await expect(sent).resolves.toBeUndefined();
+		expect(onAcknowledged.mock.calls).toEqual([[["u"]]]);
+		expect(f.sendMessage).toHaveBeenCalledWith("s1", { text: "same", client_message_id: expect.any(String) });
+		expect(f.controller.getSnapshot().messages).toMatchObject([{ id: "u", status: "done" }]);
+		f.controller.dispose();
+	});
+	it.each([
+		{ session_id: "s1", accepted: false, event_ids: ["old"] },
+		{ session_id: "other", accepted: true, event_ids: ["old"] },
+		{ session_id: "s1", accepted: true, event_ids: [] },
+	])("未受理、其他会话或空回执不能认领本轮事件 %o", async (response) => {
+		const f = fixture();
+		f.sendMessage.mockResolvedValueOnce(response);
+		const onAcknowledged = vi.fn();
+		const sent = f.controller.send("draft", { onAcknowledged });
 		f.ready();
 		await sent;
-		expect(f.controller.getSnapshot().messages).toMatchObject([{ id: "u", status: "done" }]);
+		expect(onAcknowledged.mock.calls).toEqual([[[]]]);
 		f.controller.dispose();
 	});
 });

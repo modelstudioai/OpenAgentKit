@@ -184,7 +184,7 @@
 		},
 		"process-execution-group": {
 			"file": "src/components/process/execution-group/index.ts",
-			"deps": ["kit-i18n", "process-step", "process-reasoning-block", "process-tool-call-card"],
+			"deps": ["kit-i18n", "process-step", "process-reasoning-block", "process-tool-call-card", "process-tool-summary"],
 			"extraFiles": ["src/components/process/execution-group/strings.ts"]
 		},
 		"process-sub-agent-card": {
@@ -201,7 +201,7 @@
 		"tool-approval-card": {
 			"file": "src/components/tool-approval-card/index.ts",
 			"deps": ["icons", "kit-i18n"],
-			"extraFiles": ["src/components/tool-approval-card/strings.ts"],
+			"extraFiles": ["src/components/tool-approval-card/strings.ts", "src/components/tool-approval-card/presentation.ts"],
 			"npmDependencies": ["@openagentkit/sdk"]
 		},
 		"tool-approval-group": {

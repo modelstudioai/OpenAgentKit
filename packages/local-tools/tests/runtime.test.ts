@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ let temp: string;
 let workspace: string;
 let stateDir: string;
 let host: LocalTools;
+let bindingId: string;
 const home = vi.hoisted(() => ({ path: "" }));
 vi.mock("node:os", async (importOriginal) => ({
 	...(await importOriginal<typeof import("node:os")>()),
@@ -21,6 +22,7 @@ beforeEach(async () => {
 	home.path = join(temp, "home");
 	workspace = join(temp, "work");
 	stateDir = join(temp, "receipts");
+	bindingId = "";
 	await mkdir(workspace);
 	host = await createLocalTools({ workspace, stateDir });
 });
@@ -30,10 +32,13 @@ afterEach(async () => {
 });
 
 async function bind(ids: string[], automatic = false, sessionId = "s") {
-	return (await host.request({ op: "bind", sessionId, ids, automatic })) as {
+	const result = (await host.request({ op: "bind", sessionId, ids, automatic })) as {
+		bindingId: string;
 		tools: FunctionDefinition[];
 		confirm: string[];
 	};
+	bindingId = result.bindingId;
+	return result;
 }
 
 function call(
@@ -46,6 +51,7 @@ function call(
 	return host.request({
 		op: "execute",
 		sessionId,
+		bindingId,
 		approved,
 		call: {
 			name,
@@ -56,6 +62,222 @@ function call(
 		},
 	}) as Promise<Result>;
 }
+
+function scoped(
+	turnEventId: string,
+	writeTarget: { location: string; path?: string; source?: string } | undefined,
+	path = "notes.txt",
+	approved = false,
+	name = "kit_local_write",
+) {
+	const id = randomUUID();
+	const args = name === "kit_local_read" ? { path } : { path, content: "scoped" };
+	return {
+		op: "execute",
+		sessionId: "s",
+		bindingId,
+		turnEventId,
+		writeTarget,
+		approved,
+		call: { name, arguments: args, call_id: id, request_event_id: id },
+	};
+}
+
+it.each([undefined, "thrd_main"])("主线程缺省和显式别名共用执行占位，保留动态线程区分（起始 %s）", async (thread) => {
+	await host.request({ op: "list" });
+	await bind(["write"]);
+	const input = scoped("t", undefined, "log.txt", true);
+	const execute = (session_thread_id?: string) =>
+		host.request({ ...input, bindingId, call: { ...input.call, session_thread_id } });
+	await expect(execute(thread)).resolves.toMatchObject({ is_error: false });
+	const file = join(workspace, "log.txt");
+	await writeFile(file, "later");
+	await expect(execute(thread ? undefined : "thrd_main")).resolves.toMatchObject({ is_error: false });
+	expect(await readFile(file, "utf8")).toBe("later");
+	await bind(["write"]);
+	await expect(execute(thread ? undefined : "thrd_main")).resolves.toMatchObject({ is_error: true });
+	expect(await readFile(file, "utf8")).toBe("later");
+	await expect(execute("thrd_other")).resolves.toMatchObject({ is_error: false });
+	expect(await readFile(file, "utf8")).toBe("scoped");
+});
+
+it.each([undefined, "thrd_main"])("重启后兼容旧账本中的主线程键 %s", async (thread) => {
+	await host.request({ op: "list" });
+	await bind(["write"]);
+	const input = scoped("t", undefined, "never.txt", true);
+	const key = createHash("sha256")
+		.update(JSON.stringify(["local", "s", thread, input.call.request_event_id, input.call.call_id]))
+		.digest("hex");
+	await mkdir(stateDir, { recursive: true });
+	await writeFile(join(stateDir, `${key}.json`), JSON.stringify({ state: "executing" }), { mode: 0o600 });
+	await expect(
+		host.request({ ...input, call: { ...input.call, session_thread_id: thread ? undefined : "thrd_main" } }),
+	).resolves.toMatchObject({ is_error: true });
+	expect(await readdir(workspace)).not.toContain("never.txt");
+});
+
+it("同轮新 ID 和其他线程都不能重复替换文件，原调用仍复用回执，外部修改不被覆盖", async () => {
+	await host.request({ op: "list" });
+	await bind(["write"], true);
+	const target = { location: "local", path: "notes.txt" };
+	const first = scoped("turn", target);
+	const same = scoped("turn", target);
+	const request = host.request(first);
+	await expect(host.request(same)).rejects.toThrow("本机操作进行中");
+	await expect(request).resolves.toMatchObject({ is_error: false, output: "文件已保存。" });
+	const path = join(workspace, target.path);
+	await writeFile(path, "外部修改");
+	await expect(host.request({ ...same, call: { ...same.call, session_thread_id: "other" } })).resolves.toMatchObject({
+		is_error: false,
+		output: expect.stringContaining("本次重复请求未执行"),
+	});
+	await expect(host.request(first)).resolves.toMatchObject({ is_error: false, output: "文件已保存。" });
+	expect(await readFile(path, "utf8")).toBe("外部修改");
+	const next = scoped("next", target);
+	await expect(host.request(next)).resolves.toMatchObject({ is_error: false, output: "文件已保存。" });
+	expect(await readFile(path, "utf8")).toBe("scoped");
+});
+
+it("原调用账本已有记录但失去内存回执，不能换 ID 接着写", async () => {
+	await host.request({ op: "list" });
+	await bind(["write"], true);
+	const target = { location: "local", path: "notes.txt" };
+	const first = scoped("turn", target);
+	await expect(host.request(first)).resolves.toMatchObject({ is_error: false });
+	await writeFile(join(workspace, target.path), "外部修改");
+	await bind(["write"], true);
+	await expect(host.request({ ...first, bindingId })).resolves.toMatchObject({ is_error: true });
+	await expect(host.request(scoped("turn", target))).resolves.toMatchObject({ is_error: true });
+	expect(await readFile(join(workspace, target.path), "utf8")).toBe("外部修改");
+});
+
+it("二次修改要重新确认，编辑会使上次保存摘要失效，失败后不能换 ID 重试", async () => {
+	await host.request({ op: "list" });
+	await bind(["write", "edit"], true);
+	const target = { location: "local", path: "notes.txt" };
+	const first = scoped("turn", target);
+	await expect(host.request(first)).resolves.toMatchObject({ is_error: false });
+	const edit = scoped("turn", target, target.path, false, "kit_local_edit");
+	const update = {
+		...edit,
+		call: { ...edit.call, arguments: { path: target.path, old_text: "scoped", new_text: "changed" } },
+	};
+	await expect(host.request(update)).resolves.toMatchObject({ is_error: true });
+	await expect(host.request({ ...update, approved: true })).resolves.toMatchObject({ is_error: false });
+	const restore = scoped("turn", target, target.path, true);
+	await expect(host.request(restore)).resolves.toMatchObject({ is_error: false, output: "文件已保存。" });
+	expect(await readFile(join(workspace, target.path), "utf8")).toBe("scoped");
+	const bad = scoped("turn", target, target.path, true, "kit_local_edit");
+	await expect(host.request(bad)).resolves.toMatchObject({ is_error: true });
+	await expect(host.request(scoped("turn", target, target.path, true))).resolves.toMatchObject({ is_error: true });
+});
+
+it("保护轮内仅预先指定的同一个文件可自动写入，变更或移除限制不能绕过锁定", async () => {
+	await host.request({ op: "list" });
+	await bind(["read", "write", "edit", "shell"], true);
+	const local = { location: "local", path: "notes.txt" };
+	const first = scoped("turn", local);
+	await expect(host.request(first)).resolves.toMatchObject({ is_error: false });
+	await expect(host.request(first)).resolves.toMatchObject({ is_error: false });
+	await expect(host.request(scoped("turn", local, "other.txt", true))).resolves.toMatchObject({ is_error: true });
+	await expect(
+		host.request(scoped("turn", { location: "local", path: "other.txt" }, "other.txt", true)),
+	).resolves.toMatchObject({ is_error: true });
+	await expect(host.request(scoped("turn", undefined, "other.txt", true))).resolves.toMatchObject({ is_error: true });
+	await expect(call("kit_local_write", { path: "other.txt", content: "x" }, true)).resolves.toMatchObject({
+		is_error: true,
+	});
+	await expect(host.request(scoped("turn", local, "notes.txt", false, "kit_local_read"))).resolves.toMatchObject({
+		is_error: false,
+	});
+	expect(await readdir(workspace)).toEqual(["notes.txt"]);
+	const next = scoped("next-turn", undefined, "other.txt");
+	await expect(host.request(next)).resolves.toMatchObject({ is_error: false });
+	expect(await readFile(join(workspace, "other.txt"), "utf8")).toBe("scoped");
+});
+
+it.each([{ location: "confirm" }, { location: "local" }, { location: "local", path: "notes.txt", source: "inferred" }])(
+	"仅推断出文件或未指定路径时全自动仍要求逐次确认，同轮其他线程也不能换文件 (%j)",
+	async (target) => {
+		await host.request({ op: "list" });
+		await bind(["write", "edit"], true);
+		const request = scoped("one", target);
+		await expect(host.request(request)).resolves.toMatchObject({ is_error: true });
+		expect(await readdir(workspace)).toEqual([]);
+		await expect(host.request({ ...request, approved: true })).resolves.toMatchObject({ is_error: false });
+		const edit = scoped("one", target, "notes.txt", false, "kit_local_edit");
+		const update = {
+			...edit,
+			call: { ...edit.call, arguments: { path: "notes.txt", old_text: "scoped", new_text: "updated" } },
+		};
+		await expect(host.request(update)).resolves.toMatchObject({ is_error: true });
+		await expect(host.request({ ...update, approved: true })).resolves.toMatchObject({ is_error: false });
+		expect(await readFile(join(workspace, "notes.txt"), "utf8")).toBe("updated");
+		const alternative = scoped("one", target, "else.txt", true);
+		await expect(
+			host.request({ ...alternative, call: { ...alternative.call, session_thread_id: "other" } }),
+		).resolves.toMatchObject({ is_error: true });
+		expect(await readdir(workspace)).toEqual(["notes.txt"]);
+	},
+);
+
+it("推断位置不明确时批准无效，移除来源或路径、换文件后不得恢复原轮写入", async () => {
+	await host.request({ op: "list" });
+	await expect(bind(["write", "read"], true)).resolves.toMatchObject({ inferredWriteProtection: true });
+	const target = { location: "local", source: "inferred", path: "notes.txt" };
+	const uncertain = scoped("uncertain", { location: "confirm", source: "inferred" }, target.path, true);
+	await expect(host.request(uncertain)).resolves.toMatchObject({ is_error: true });
+	for (const [id, changed] of [
+		["missing-source", { location: "local", path: target.path }],
+		["missing-path", { location: "local", source: "inferred" }],
+		["missing-target", undefined],
+		["wrong-file", target],
+	] as const) {
+		const request = scoped(id, target);
+		await expect(host.request(request)).resolves.toMatchObject({ is_error: true });
+		const path = id === "wrong-file" ? "another.txt" : target.path;
+		await expect(host.request(scoped(id, changed, path, true))).resolves.toMatchObject({ is_error: true });
+		await expect(host.request({ ...request, approved: true })).resolves.toMatchObject({ is_error: true });
+	}
+	expect(await readdir(workspace)).toEqual([]);
+	expect(await readdir(temp)).not.toContain("receipts");
+});
+
+it("保护轮禁止终端，云端和只读目标拒绝本机写入，均在账本前拒绝", async () => {
+	await host.request({ op: "list" });
+	await bind(["write", "shell"], true);
+	for (const location of ["none", "cloud", "local", "confirm"]) {
+		const request = scoped(location, { location }, "notes.txt", true);
+		if (location === "none" || location === "cloud")
+			await expect(host.request(request)).resolves.toMatchObject({ is_error: true });
+		await expect(
+			host.request({
+				...request,
+				call: { ...request.call, name: "kit_local_shell", arguments: { command: "echo blocked" } },
+			}),
+		).resolves.toMatchObject({ is_error: true });
+	}
+	expect(await readdir(workspace)).toEqual([]);
+	expect(await readdir(temp)).not.toContain("receipts");
+});
+
+it("宿主拒绝不规范目标、越界路径、缺失轮次和未确认的手动写入", async () => {
+	await host.request({ op: "list" });
+	await bind(["write"]);
+	const fixed = scoped("turn", { location: "local", path: "notes.txt" });
+	await expect(host.request(fixed)).resolves.toMatchObject({ is_error: true });
+	await expect(host.request({ ...fixed, approved: true, turnEventId: undefined })).resolves.toMatchObject({
+		is_error: true,
+	});
+	for (const path of ["../bad", "/tmp/bad", "a//b", "a/./b", "a\\b", "root:bad", " bad", "bad\nfile"]) {
+		await expect(host.request(scoped("turn", { location: "local", path }, path, true))).rejects.toThrow();
+		await expect(host.request(scoped(randomUUID(), { location: "confirm" }, path, true))).resolves.toMatchObject({
+			is_error: true,
+		});
+	}
+	expect(await readdir(workspace)).toEqual([]);
+	expect(await readdir(temp)).not.toContain("receipts");
+});
 
 it("文件工具限制工作区、敏感路径、系统链接和输出大小，grep 按字面匹配", async () => {
 	await writeFile(join(temp, "outside.txt"), "PRIVATE");
@@ -124,6 +346,45 @@ it("逐次确认、全自动切换、唯一替换及重启后的持久去重", a
 	expect(await readFile(join(workspace, path), "utf8")).toBe("second second");
 });
 
+it("同一会话按原权限重新绑定，迟到的执行请求不会借用新授权，已执行的写入不能重跑", async () => {
+	await host.request({ op: "list" });
+	const original = await bind(["write"], true);
+	const pending = {
+		op: "execute",
+		sessionId: "s",
+		approved: true,
+		call: {
+			name: "kit_local_write",
+			arguments: { path: "report.md", content: "一次写入" },
+			call_id: "write",
+			request_event_id: "event",
+		},
+	};
+	const delayed = { ...pending, bindingId: original.bindingId };
+	const next = await bind(["write"], true);
+	expect(next.bindingId).not.toBe(original.bindingId);
+	await expect(host.request(pending)).rejects.toThrow("请升级 Kit 网页或桌面端并重新授权");
+	await expect(host.request(delayed)).rejects.toThrow("绑定已失效");
+	expect(await readdir(workspace)).toEqual([]);
+	expect(await readdir(temp)).not.toContain("receipts");
+
+	const request = { ...pending, bindingId: next.bindingId };
+	expect(await host.request(request)).toMatchObject({ is_error: false });
+	const path = join(workspace, "report.md");
+	expect(await readFile(path, "utf8")).toBe("一次写入");
+	await writeFile(path, "已更新");
+	const rebound = await bind(["write"], true);
+	await expect(host.request(request)).rejects.toThrow("绑定已失效");
+	expect(await host.request({ ...pending, bindingId: rebound.bindingId })).toMatchObject({
+		is_error: true,
+		output: expect.stringContaining("禁止重复执行"),
+	});
+	expect(await readFile(path, "utf8")).toBe("已更新");
+	const files = await readdir(stateDir);
+	expect(files).toHaveLength(1);
+	expect(await readFile(join(stateDir, files[0]!), "utf8")).not.toContain(next.bindingId);
+});
+
 it("刷新目录或绑定失败会撤销此前的全自动授权", async () => {
 	const path = "result.txt";
 	const args = { path, content: "authorized" };
@@ -133,17 +394,11 @@ it("刷新目录或绑定失败会撤销此前的全自动授权", async () => {
 
 	await host.request({ op: "list" });
 	const changed = { path, content: "unauthorized" };
-	expect(await call("kit_local_write", changed, true)).toMatchObject({
-		is_error: true,
-		output: "该会话未授权此工具。",
-	});
+	await expect(call("kit_local_write", changed, true)).rejects.toThrow("绑定已失效");
 
 	await bind(["write"], true);
 	await expect(bind(["write", "removed-tool"], true)).rejects.toThrow("本机工具已变化");
-	expect(await call("kit_local_write", changed, true)).toMatchObject({
-		is_error: true,
-		output: "该会话未授权此工具。",
-	});
+	await expect(call("kit_local_write", changed, true)).rejects.toThrow("绑定已失效");
 	expect(await readFile(join(workspace, path), "utf8")).toBe("authorized");
 });
 
@@ -194,16 +449,23 @@ it("同名用户和项目 Skill 独立授权，按需读说明、相对引用，
 	const all = await bind(skills.map((skill) => skill.id));
 	expect(JSON.stringify([catalog, all])).not.toContain("PRIVATE_BODY");
 	expect(JSON.stringify(all)).not.toContain(temp);
+	expect(new Set(all.tools.map(({ name }) => name)).size).toBe(2 * skills.length);
 	for (const source of Object.keys(origins)) {
 		const group = all.tools.filter((tool) => tool.description.includes(`demo（${source}）`));
 		expect(group).toHaveLength(2);
 		const read = group.find((tool) => tool.name.startsWith("kit_local_skill_read_"));
 		const run = group.find((tool) => tool.name.startsWith("kit_local_skill_run_"));
+		expect(read?.name).toMatch(/^kit_local_skill_read_[0-9a-f]{12}$/);
+		expect(run?.name).toBe(read?.name.replace("_read_", "_run_"));
 		expect(all.confirm).toContain(run?.name);
 		expect((await call(read?.name ?? "", {})).output).toContain(`PRIVATE_BODY ${source}`);
 	}
+	await host.request({ op: "list" });
 	const { tools, confirm } = await bind(["skill:手动:manual"]);
-	expect(tools[0]?.description).toBe("demo（手动）：Small tool。先读取 SKILL.md，再按需读取相对路径引用。");
+	expect(tools).toEqual(all.tools.filter((tool) => tool.description.includes("demo（手动）")));
+	expect(tools[0]?.description).toContain("本机 Skill demo（手动）。Small tool");
+	expect(tools[0]?.description).toContain("{} 读取 SKILL.md");
+	expect((await call(all.tools[0]!.name, {})).is_error).toBe(true);
 	const read = tools[0]?.name ?? "";
 	const run = tools[1]?.name ?? "";
 	expect(confirm).toEqual([run]);
@@ -242,4 +504,7 @@ it("发现问题和旧诊断逐项对应，Skill 展示字段清洗敏感内容�
 	});
 	expect(JSON.stringify(list)).not.toContain(temp);
 	expect(JSON.stringify(list)).not.toContain("PRIVATE");
+	const { tools } = await bind(["skill:项目.codex:sensitive"]);
+	expect(JSON.stringify(tools)).not.toContain("PRIVATE");
+	expect(tools[0]?.description).toContain("password=[已隐藏]");
 });

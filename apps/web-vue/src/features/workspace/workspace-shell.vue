@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useAgentCatalog, useAgentResources } from "@openagentkit/sdk/agents/hooks-vue";
+import type { ChatToolApproval } from "@openagentkit/sdk/chat";
 import { useComposer } from "@openagentkit/sdk/chat/hooks-vue";
 import { useArtifactActions, useAttachments } from "@openagentkit/sdk/files/hooks-vue";
 import { useIsMobile } from "@openagentkit/sdk/hooks-vue";
@@ -9,6 +10,7 @@ import {
 	type SessionSummary,
 	SessionSummarySchema,
 	type ToolApprovalDecision,
+	type WriteTarget,
 } from "@openagentkit/sdk/protocol";
 import type { ChatProvider } from "@openagentkit/sdk/providers";
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
@@ -51,7 +53,14 @@ import {
 	showCompletionNotification,
 } from "../../lib/browser-notifications.ts";
 import { createArtifactHost, resolveHostCapabilities } from "../../lib/host.ts";
-import { createLocalWorkspace, LocalToolsSendError } from "../../lib/local-tools.ts";
+import {
+	checkWriteTarget,
+	createLocalWorkspace,
+	denyAndDraft,
+	draftWriteTarget,
+	LocalToolsSendError,
+	localToolWaiting,
+} from "../../lib/local-tools.ts";
 import { createSessionArtifacts } from "../../lib/session-artifacts.ts";
 import { useRoute } from "../../lib/use-route.ts";
 import LanguageSwitcher from "../auth/language-switcher.vue";
@@ -60,6 +69,7 @@ import AsidePanel from "../chat/aside-panel.vue";
 import Clarifications from "../chat/clarifications.vue";
 import ExperienceSender from "../chat/experience-sender.vue";
 import LocalApproval from "../chat/local-approval.vue";
+import LocalPermission from "../chat/local-permission.vue";
 import LocalToolsButton from "../chat/local-tools-button.vue";
 import { useConversationAccess } from "../chat/use-conversation-access.ts";
 import NewChatView from "../new-chat/new-chat-view.vue";
@@ -90,6 +100,7 @@ const VNodeHost = defineComponent({
 const { view, agentSlug, sessionId, navigate } = useRoute();
 const local = createLocalWorkspace(props.client);
 const tools = shallowRef(local.controller.getSnapshot());
+const localPaused = computed(() => tools.value.errorCode === "targetChanged");
 onScopeDispose(
 	local.controller.subscribe(() => {
 		tools.value = local.controller.getSnapshot();
@@ -287,8 +298,17 @@ watch(isMobile, (mobile) => {
 
 const attachments = useAttachments({ client: props.client });
 const draft = ref("");
+const writeTarget = shallowRef<WriteTarget>();
+const retainProtection = ref(false);
+watch([() => !!draft.value.trim(), () => tools.value.enabled], ([hasDraft, enabled]) => {
+	if (!hasDraft || enabled) retainProtection.value = hasDraft && enabled;
+});
+const preview = computed(() =>
+	draftWriteTarget(draft.value, tools.value.enabled, writeTarget.value, retainProtection.value),
+);
 const draftScope = ref(0);
-const pendingFirstMessage = ref<{ agent: string; text: string } | null>(null);
+type PendingFirstMessage = { agent: string; text: string; target?: WriteTarget };
+const pendingFirstMessage = shallowRef<PendingFirstMessage | null>(null);
 const stagedFiles = computed(() => attachments.snapshot.value.files);
 const failedFiles = computed(() => attachments.snapshot.value.failures);
 const pendingFiles = computed(() => attachments.snapshot.value.pending);
@@ -630,6 +650,7 @@ watch([view, draftAgentSlug, sessionId], ([currentView, slug, id]) => {
 	draftScope.value += 1;
 	attachments.clear();
 	draft.value = "";
+	writeTarget.value = undefined;
 	pendingFirstMessage.value = null;
 });
 watch(sessionId, (id) => local.controller.select(id ?? undefined), { immediate: true });
@@ -638,6 +659,10 @@ watch([readOnly, revoked, detailError], ([read, denied, error]) => {
 });
 watch([chat.phase, chat.interruptedLocalRequests], ([phase, interrupted]) => {
 	if (phase !== "stopping") local.controller.refresh(phase === "requires_action", interrupted);
+});
+// 等待工具审批、澄清或停止确认仍在同一轮内。只在当前会话真正结束一轮时收回本轮权限。
+watch([sessionId, chat.turnRunning], ([id, running], [before, wasRunning]) => {
+	if (id && id === before && wasRunning && !running) local.controller.finishTurn();
 });
 
 /**
@@ -650,16 +675,24 @@ const composer = useComposer(() => ({
 	agentSlug: view.value === "chat" ? currentAgentSlug.value : null,
 	sessionId: sessionId.value,
 	files: stagedFiles.value,
-	send: async (text, options) => {
-		await local.beforeSend(options.sessionId);
-		if (readOnly.value || revoked.value || (sessionId.value && sessionId.value !== options.sessionId)) {
-			throw new DOMException("Conversation changed", "AbortError");
-		}
-		await chat.send(text, options);
+	send: (text, options) => {
+		return local.send(
+			options.sessionId,
+			async (onAcknowledged) => {
+				if (readOnly.value || revoked.value || (sessionId.value && sessionId.value !== options.sessionId)) {
+					throw new DOMException("Conversation changed", "AbortError");
+				}
+				await chat.send(text, { ...options, onAcknowledged });
+			},
+			options.writeTarget,
+		);
 	},
-	onAccepted: (ids: string[]) => attachments.consume(ids),
-	onSessionCreated: (id: string) => {
-		local.prepareFirstSend(id);
+	onAccepted: (ids: string[]) => {
+		attachments.consume(ids);
+		writeTarget.value = undefined;
+	},
+	onSessionCreated: (id, target) => {
+		local.prepareFirstSend(id, target);
 		// 新会话立刻写进地址（replace）并刷新目录，侧栏分组随之出现。
 		const agent = currentAgentSlug.value;
 		draftDestination = { agent, session: id };
@@ -686,30 +719,44 @@ function handleComposerError(error: unknown) {
 	});
 }
 
-async function send(text: string, skills?: string[]): Promise<boolean> {
+async function send(text: string, skills?: string[], first?: PendingFirstMessage): Promise<boolean> {
 	if (readOnly.value || revoked.value) return false;
-	// 在发送这一用户手势内申请通知权限；浏览器不支持或拒绝时静默跳过。
-	void requestCompletionNotificationPermission();
+	const state = local.controller.getSnapshot();
+	const target = first
+		? first.target
+		: draftWriteTarget(text, state.enabled, writeTarget.value, retainProtection.value);
 	// 有意与 React 保持的差别：重发前先清掉上一次失败横幅，成功发送不会留下过期提示。
 	sendError.value = null;
 	try {
-		await composer.send(text.trim(), skills);
+		checkWriteTarget(target, state);
+		void requestCompletionNotificationPermission();
+		await composer.send(text.trim(), skills, target);
 		directory.refreshStatuses();
 		return true;
 	} catch (error) {
+		if (target && error instanceof KitError && error.code === "invalid_request") {
+			sendError.value = t("chat:writeTarget.unsupported");
+			return false;
+		}
 		if (!(error instanceof DOMException && error.name === "AbortError")) handleComposerError(error);
 		return false;
 	}
 }
 
-async function sendDraft(text: string, skills?: string[]) {
-	if ((await send(text, skills)) && draft.value === text) draft.value = "";
+async function sendDraft(text: string, skills?: string[], first?: PendingFirstMessage) {
+	if ((await send(text, skills, first)) && draft.value === text) draft.value = "";
 }
 
 /** 新任务的草稿沿用到聊天页，首条消息只自动发送一次。 */
 function startChatWith(agent: string, text: string) {
 	draftDestination = { agent, session: null };
-	pendingFirstMessage.value = { agent, text };
+	const target = draftWriteTarget(
+		text,
+		local.controller.getSnapshot().enabled,
+		writeTarget.value,
+		retainProtection.value,
+	);
+	pendingFirstMessage.value = { agent, text, target };
 	navigate({ view: "chat", agent, session: null });
 }
 
@@ -719,7 +766,7 @@ watch(
 		if (!pending || currentView !== "chat" || currentSessionId !== null || loading || error || !agent) return;
 		if (pending.agent !== agent.slug) return;
 		pendingFirstMessage.value = null;
-		void sendDraft(pending.text);
+		void sendDraft(pending.text, undefined, pending);
 	},
 );
 
@@ -730,6 +777,35 @@ async function decideApproval(decision: ToolApprovalDecision) {
 		handleComposerError(error);
 		throw error;
 	}
+}
+
+let disposed = false;
+onScopeDispose(() => {
+	disposed = true;
+});
+function rejectCloudWrite(approval: ChatToolApproval) {
+	const scope = draftScope.value;
+	return denyAndDraft(approval, {
+		provider: props.chatProvider,
+		current: () => ({
+			sessionId:
+				disposed || draftScope.value !== scope || readOnly.value || revoked.value || detailError.value
+					? null
+					: sessionId.value,
+			phase: chat.phase.value,
+			providerTurn: chat.providerTurn.value,
+			canSend: chat.canSend.value,
+			occupied: Boolean(
+				draft.value || writeTarget.value || processingFiles.value || attachmentItems.value.length || sending.value,
+			),
+		}),
+		submit: chat.submitApproval,
+		notify: (title, variant) => push({ title, variant }),
+		fill: (text, target) => {
+			writeTarget.value = target;
+			draft.value = text;
+		},
+	});
 }
 
 function stopChat() {
@@ -976,7 +1052,8 @@ function stopChat() {
 			@change-agent="local.disconnect"
 		>
 			<template #local-tools>
-				<LocalToolsButton :workspace="local" :state="tools" />
+				<LocalToolsButton v-model="writeTarget" :workspace="local" :state="tools" :preview="preview" />
+				<LocalPermission :workspace="local" :state="tools" />
 			</template>
 		</NewChatView>
 		<PlazaView v-else-if="view === 'plaza'" :client="props.client" @open="openAgent" />
@@ -1058,23 +1135,25 @@ function stopChat() {
 						:on-stop="stopChat"
 					>
 						<template #local-tools>
-							<LocalToolsButton :key="sessionId ?? currentAgentSlug ?? undefined" :workspace="local" :state="tools" :locked="sending || chat.turnRunning.value" />
+							<LocalToolsButton :key="sessionId ?? currentAgentSlug ?? undefined" v-model="writeTarget" :workspace="local" :state="tools" :preview="preview" :locked="sending || chat.turnRunning.value" />
+							<LocalPermission :key="draftScope" :workspace="local" :state="tools" :locked="sending || chat.turnRunning.value" />
 						</template>
 					</ExperienceSender>
 				</template>
-				<template v-if="!readOnly && (chat.approvals.value.length > 0 || tools.pending || tools.awaitingConnection)" #approvals>
+				<template v-if="!readOnly && (chat.approvals.value.length > 0 || tools.pending || tools.awaitingConnection || localPaused)" #approvals>
 					<ToolApprovalGroup
 						v-if="chat.approvals.value.length"
 						:approvals="chat.approvals.value"
 						:on-decision="decideApproval"
+						:on-deny-and-draft="rejectCloudWrite"
 						:on-refresh="chat.refreshApprovals"
 						:on-stop="stopChat"
 					/>
-					<LocalApproval v-if="tools.pending" :workspace="local" :state="tools" :call="tools.pending" :stop="stopChat" />
-					<div v-else-if="tools.awaitingConnection" class="grid min-w-0 gap-3 rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] p-3 text-[length:var(--kit-text-label)] [overflow-wrap:anywhere] sm:p-4">
+					<LocalApproval v-if="tools.pending && !localPaused" :workspace="local" :state="tools" :call="tools.pending" :stop="stopChat" />
+					<div v-else-if="tools.awaitingConnection || localPaused" :data-testid="localPaused ? 'local-tools-paused' : undefined" class="grid min-w-0 gap-3 rounded-[var(--kit-radius-composer)] border border-[var(--kit-border)] bg-[var(--kit-surface)] p-3 text-[length:var(--kit-text-label)] [overflow-wrap:anywhere] sm:p-4">
 						<p role="status" class="flex items-start gap-2">
 							<ToolIcon :size="16" class="mt-1 shrink-0 text-[var(--kit-warning-fg)]" />
-							{{ t("chat:localTools.waiting") }}
+							{{ localToolWaiting(tools) }}
 						</p>
 						<div class="kit-approval-actions">
 							<button type="button" @click="stopChat">{{ t("chat:localTools.stop") }}</button>

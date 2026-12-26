@@ -7,6 +7,7 @@ import {
 	configList,
 	configObject,
 	configText,
+	managedAgentTools,
 	type VersionMcpServer,
 	type VersionToolkit,
 	versionMcpServers,
@@ -79,6 +80,17 @@ function Toolkit({ value, title = value.title }: { value: VersionToolkit; title?
 	const { t } = useTranslation("templates");
 	const [expanded, setExpanded] = useState(true);
 	const contentId = useId();
+	// 单个 Function 不是工具集。不要显示「0 项」或推断它已经获得本机执行权限。
+	if (value.kind === "function") {
+		return (
+			<section className={styles.toolkitCard} aria-label={title}>
+				<div className={styles.toolkitHeader}>
+					<h5 className={styles.nameAny}>{title}</h5>
+					{value.description ? <p className={styles.blockMuted}>{value.description}</p> : null}
+				</div>
+			</section>
+		);
+	}
 	return (
 		<section aria-label={t("agent.view.configAria", { title })} className={styles.toolkitCard}>
 			<div className={styles.toolkitHeader}>
@@ -259,6 +271,7 @@ export function AgentVersionConfigurationView({
 function ConfigurationFields({ detail }: { detail: Pick<RemoteAgentVersionDetail, "description" | "configuration"> }) {
 	const { t } = useTranslation("templates");
 	const config = detail.configuration;
+	const { status } = managedAgentTools(config.tools);
 	const tools = versionToolkits(config.tools).filter((toolkit) => toolkit.kind !== "mcp");
 	const servers = versionMcpServers(config.mcp_servers, config.tools);
 	const multiagent = configObject(config.multiagent);
@@ -305,6 +318,7 @@ function ConfigurationFields({ detail }: { detail: Pick<RemoteAgentVersionDetail
 				</div>
 			</Section>
 			<Section title={t("agent.view.sectionTools")}>
+				{status && <p className={styles.mutedOnly}>{t(`agent.managedTools.${status}`)}</p>}
 				{tools.length ? (
 					<div className={styles.blockStack}>
 						{tools.map((toolkit) => (

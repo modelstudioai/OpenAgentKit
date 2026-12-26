@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { type Action, failure, LocalError, type Result, type Tool } from "./tools.js";
 
 export interface Binding {
+	bindingId: string;
 	sessionId: string;
 	automatic: boolean;
 	actions: ReadonlyMap<string, Action>;
@@ -16,11 +18,13 @@ export function bindTools(
 		if (!tool) throw new LocalError("本机工具已变化，请重新连接。");
 		for (const action of tool.actions) actions.set(action.spec.name, action);
 	}
-	const binding: Binding = { sessionId, actions, automatic };
+	const binding: Binding = { bindingId: randomUUID(), sessionId, actions, automatic };
 	const selected = [...actions.values()];
 	return {
 		binding,
 		summary: {
+			bindingId: binding.bindingId,
+			inferredWriteProtection: true,
 			tools: selected.map((action) => action.spec),
 			confirm: selected.filter((action) => action.confirmation).map((action) => action.spec.name),
 		},

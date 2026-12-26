@@ -2,7 +2,7 @@
 
 展示工具调用的运行、完成或错误状态及输入输出；完整 JSON 输出复用 CodeHighlighter。
 
-- `part` 使用 SDK 的 tool 消息分片，摘要由 toolSummary 派生。
+- `part` 使用 SDK 的 tool 消息分片，摘要由 toolSummary 派生。来源取自 SDK 的 toolSource，扩展优先显示当时的 extensionLabel。
 - `className` / `contentMaxHeight` 控制布局；仅展示已有调用，不执行工具。
 
 ## Props
@@ -11,7 +11,7 @@
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- | --- |
-| `part` | `{ type: "tool"; toolId: string; name: string; status: "running" \| "done" \| "error"; input?: unknown; output?: unknown; startedAt?: string; endedAt?: string; } & { id?: string; }` | 是 | — | 必填，工具分片；字段见 MessagePart |
+| `part` | `{ type: "tool"; toolId: string; name: string; toolSource?: "local" \| "cloud"; extensionLabel?: string; catalogThread?: string; status: "running" \| "done" \| "error"; input?: unknown; output?: unknown; startedAt?: string; endedAt?: string; } & { id?: string; }` | 是 | — | 必填，工具分片；字段见 MessagePart |
 | `className` | `string` | 否 | — | 同 ReasoningBlock |
 | `contentMaxHeight` | `string` | 否 | `"max-h-80"` | 同 ReasoningBlock |
 

@@ -6,6 +6,12 @@ export type MessagePart = (
 	| {
 			type: "tool";
 			toolId: string;
+			/** 调用目标由原始事件种类决定。缺失证据的自定义调用不猜测执行端。 */
+			toolSource?: "local" | "cloud";
+			/** 对应本次调用的扩展名称，只用于展示。 */
+			extensionLabel?: string;
+			/** 区分同一展示时间线上的不同主线程清单。 */
+			catalogThread?: string;
 			name: string;
 			status: "running" | "done" | "error";
 			input?: unknown;

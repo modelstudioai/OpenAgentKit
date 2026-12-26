@@ -542,6 +542,35 @@
                     "data": {
                       "type": "object",
                       "properties": {
+                        "write_target": {
+                          "type": "object",
+                          "properties": {
+                            "location": {
+                              "type": "string",
+                              "enum": [
+                                "local",
+                                "cloud",
+                                "none",
+                                "confirm"
+                              ]
+                            },
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 512
+                            },
+                            "source": {
+                              "type": "string",
+                              "enum": [
+                                "inferred"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "location"
+                          ],
+                          "additionalProperties": false
+                        },
                         "requires_action": {
                           "type": "boolean"
                         },
@@ -560,6 +589,38 @@
                           "items": {
                             "type": "object",
                             "properties": {
+                              "write_target": {
+                                "type": "object",
+                                "properties": {
+                                  "location": {
+                                    "type": "string",
+                                    "enum": [
+                                      "local",
+                                      "cloud",
+                                      "none",
+                                      "confirm"
+                                    ]
+                                  },
+                                  "path": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 512
+                                  },
+                                  "source": {
+                                    "type": "string",
+                                    "enum": [
+                                      "inferred"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "location"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "write_blocked": {
+                                "type": "boolean"
+                              },
                               "batch_id": {
                                 "type": "string"
                               },
@@ -5137,6 +5198,35 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "write_target": {
+                    "type": "object",
+                    "properties": {
+                      "location": {
+                        "type": "string",
+                        "enum": [
+                          "local",
+                          "cloud",
+                          "none",
+                          "confirm"
+                        ]
+                      },
+                      "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 512
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "inferred"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "location"
+                    ],
+                    "additionalProperties": false
+                  },
                   "text": {
                     "type": "string",
                     "minLength": 1,
@@ -46381,6 +46471,35 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "write_target": {
+                    "type": "object",
+                    "properties": {
+                      "location": {
+                        "type": "string",
+                        "enum": [
+                          "local",
+                          "cloud",
+                          "none",
+                          "confirm"
+                        ]
+                      },
+                      "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 512
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "inferred"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "location"
+                    ],
+                    "additionalProperties": false
+                  },
                   "text": {
                     "type": "string",
                     "minLength": 1,
@@ -47734,6 +47853,35 @@
                     "data": {
                       "type": "object",
                       "properties": {
+                        "write_target": {
+                          "type": "object",
+                          "properties": {
+                            "location": {
+                              "type": "string",
+                              "enum": [
+                                "local",
+                                "cloud",
+                                "none",
+                                "confirm"
+                              ]
+                            },
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 512
+                            },
+                            "source": {
+                              "type": "string",
+                              "enum": [
+                                "inferred"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "location"
+                          ],
+                          "additionalProperties": false
+                        },
                         "requires_action": {
                           "type": "boolean"
                         },
@@ -47752,6 +47900,38 @@
                           "items": {
                             "type": "object",
                             "properties": {
+                              "write_target": {
+                                "type": "object",
+                                "properties": {
+                                  "location": {
+                                    "type": "string",
+                                    "enum": [
+                                      "local",
+                                      "cloud",
+                                      "none",
+                                      "confirm"
+                                    ]
+                                  },
+                                  "path": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 512
+                                  },
+                                  "source": {
+                                    "type": "string",
+                                    "enum": [
+                                      "inferred"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "location"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "write_blocked": {
+                                "type": "boolean"
+                              },
                               "batch_id": {
                                 "type": "string"
                               },
@@ -57480,6 +57660,45 @@
                     "data": {
                       "type": "object",
                       "properties": {
+                        "write_target": {
+                          "type": "object",
+                          "properties": {
+                            "location": {
+                              "type": "string",
+                              "enum": [
+                                "local",
+                                "cloud",
+                                "none",
+                                "confirm"
+                              ]
+                            },
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 512
+                            },
+                            "source": {
+                              "type": "string",
+                              "enum": [
+                                "inferred"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "location"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "write_blocked": {
+                          "type": "boolean"
+                        },
+                        "write_protection": {
+                          "type": "string",
+                          "enum": [
+                            "approval",
+                            "read_only"
+                          ]
+                        },
                         "pending": {
                           "type": "array",
                           "items": {
@@ -57524,6 +57743,40 @@
                             "preset",
                             "unsupported"
                           ]
+                        },
+                        "turn_event_id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "catalogs": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "request_event_id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "catalog_request_event_id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "catalog_call_id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "session_thread_id": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "request_event_id",
+                              "catalog_request_event_id",
+                              "catalog_call_id"
+                            ],
+                            "additionalProperties": false
+                          }
                         }
                       },
                       "required": [

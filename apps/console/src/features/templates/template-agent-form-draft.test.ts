@@ -1,5 +1,6 @@
-import { kitLocalFunctions } from "@openagentkit/sdk/protocol";
+import { clarificationFunction, kitLocalFunctions } from "@openagentkit/sdk/protocol";
 import { describe, expect, it } from "vitest";
+import { managedAgentTools } from "./agent-version-configuration.ts";
 import {
 	agentFormDeclaration,
 	agentFormDraftChanged,
@@ -9,8 +10,61 @@ import {
 } from "./template-agent-form-draft.ts";
 
 const [catalog, call] = kitLocalFunctions();
+const ask = clarificationFunction();
+const localTools = kitLocalFunctions();
 
 describe("基础配置另存草稿", () => {
+	it.each([
+		{ status: "legacy", tools: [catalog, call, { ...ask, description: "旧版澄清说明" }] },
+		{ status: "legacy", tools: [catalog, call] },
+		{ status: "legacy", tools: [ask] },
+		{ status: "legacy", tools: localTools },
+		{ status: "descriptions", tools: [...localTools, { ...ask, description: "旧版澄清说明" }] },
+		{
+			status: "descriptions",
+			tools: [ask, ...localTools.map((tool, index) => (index === 2 ? { ...tool, description: "旧版读取说明" } : tool))],
+		},
+		{ status: "current", tools: [ask, ...localTools.toReversed()] },
+	])("$status 的受管声明在新建草稿中移除，保留原始工具、权限和提示词", ({ tools, status }) => {
+		const builtin = {
+			type: "builtin_toolkit",
+			default_config: { enabled: false },
+			configs: [{ name: "read", enabled: true, permission_policy: { type: "always_ask" } }],
+		};
+		const detail = {
+			name: "原版本",
+			configuration: {
+				model: "auto",
+				instructions: "保留 kit_local_call 与 kit_ask_user 文本",
+				tools: [tools[0], builtin, ...tools.slice(1)],
+			},
+		};
+		const original = structuredClone(detail);
+		expect(managedAgentTools(detail.configuration.tools).status).toBe(status);
+		const { draft, issues } = createAgentFormDraft(detail);
+		expect(issues).toEqual([]);
+		const copy = agentFormInput(draft, "r1");
+		expect(copy.tools).toEqual({ builtin: ["read"], permissions: { read: "ask" }, mcp: [] });
+		expect(copy.instructions).toBe(detail.configuration.instructions);
+		expect(detail).toEqual(original);
+	});
+	it.each([
+		{ tools: [ask, ...localTools, ask], index: 0 },
+		{ tools: [...localTools, { ...ask, parameters: {} }], index: 9 },
+		{ tools: [...localTools, { ...ask, permission_policy: { type: "always_ask" } }], index: 9 },
+		{ tools: [...localTools, { ...ask, description: "" }], index: 9 },
+		{ tools: [...localTools, ask, { ...ask, name: "third_party" }], index: 10 },
+		{ tools: [ask, ...localTools.slice(0, -1)], index: 1 },
+		{ tools: [ask, ...localTools, localTools[4]], index: 1 },
+		{ tools: [ask, ...localTools.map((tool, index) => (index === 3 ? { ...tool, parameters: {} } : tool))], index: 1 },
+		{ tools: [ask, { type: "builtin_toolkit", name: "kit_local_catalog" }, call], index: 1 },
+	])("缺项、扩展或同名异构声明阻止另存并定位原 tools[$index]", ({ tools, index }) => {
+		const { issues } = createAgentFormDraft({ name: "原助手", configuration: { tools } });
+		expect(issues).toContainEqual({
+			field: `tools[${index}].type`,
+			reason: expect.stringContaining("不支持此工具类型"),
+		});
+	});
 	it("另存已发布的智能体时只略过 Kit 受管入口，保留原始提示词与云端审批策略", () => {
 		const instructions = "  用户提到 kit_local_catalog 时先确认意图。\n";
 		const builtin = {

@@ -1,6 +1,6 @@
 import { AbortScope } from "../../internal/abort-scope.ts";
 import { abortableResponse } from "../../internal/body.ts";
-import { KitError } from "../../protocol/index.ts";
+import { KitError, WriteTargetSchema } from "../../protocol/index.ts";
 import type { RequestClient } from "../../request/index.ts";
 import { loadSessionDirectory } from "../../sessions/load-directory.ts";
 import type { ChatProvider } from "../contract.ts";
@@ -65,6 +65,28 @@ function unsupported(operation: string): never {
 export function createKitClient(options: LegacyKitClientOptions): KitClient & { auth: LegacyKitClient["auth"] };
 export function createKitClient(options: KitClientOptions): KitClient;
 export function createKitClient(options: KitClientOptions): KitClient {
+	const client = makeClient(options);
+	const send = client.sendMessage;
+	client.sendMessage = async (id, body) => {
+		if (!body.write_target) return send(id, body);
+		const target = WriteTargetSchema.safeParse(body.write_target);
+		if (!target.success) throw new KitError("invalid_request", "写入位置无效");
+		const input = { ...body, write_target: target.data };
+		const state = await client.localTools(id);
+		if (
+			state.mode !== "preset" ||
+			!(
+				state.write_protection === "approval" ||
+				(state.write_protection === "read_only" && target.data.location !== "cloud")
+			)
+		)
+			throw new KitError("invalid_request", "当前会话无法保证写入位置，请使用已核实云写审批或只读的智能体新建会话");
+		return send(id, input);
+	};
+	return client;
+}
+
+function makeClient(options: KitClientOptions): KitClient {
 	if (!("request" in options)) return { ...createLegacyKitClient(options), supports: () => true };
 	const { request, operations, chatProvider } = options;
 	const invoke = <K extends ClientOperation>(

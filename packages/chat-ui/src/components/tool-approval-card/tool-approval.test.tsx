@@ -16,6 +16,29 @@ const request: ChatToolApproval = {
 const callbacks = { onDecision: async () => undefined, onRefresh: async () => undefined, onStop: () => undefined };
 
 describe("工具审批展示", () => {
+	it.each([true, false])("云写直接展示真实完整路径和纯文本内容，冲突时禁止批准（%s）", (blocked) => {
+		const args = { file_path: "/mnt/session/outputs/TODO.md", content: "<script>check()</script>\nline 2" };
+		const approval = {
+			...request,
+			name: "write",
+			arguments: blocked ? JSON.stringify(args) : args,
+			...(blocked ? { write_blocked: true, write_target: { location: "local" as const, path: "docs/TODO.md" } } : {}),
+		};
+		const html = renderToStaticMarkup(
+			<ToolApprovalGroup approvals={[approval]} onDenyAndDraft={async () => undefined} {...callbacks} />,
+		);
+		const preview = html.split("<details")[0]!;
+		expect(preview).toContain("实际写入位置 · 云端沙箱");
+		expect(preview).toContain(args.file_path);
+		expect(preview).toContain("&lt;script&gt;check()&lt;/script&gt;\nline 2");
+		expect(html).not.toContain("<script>");
+		expect(html).toContain(">拒绝并改为本机任务<");
+		expect(/<button[^>]*disabled[^>]*>允许<\/button>/.test(html)).toBe(blocked);
+		if (blocked) {
+			expect(preview).toContain("docs/TODO.md");
+			expect(preview).toContain("无法批准");
+		}
+	});
 	it("同名 MCP 工具展示服务来源和所属线程", () => {
 		const html = renderToStaticMarkup(
 			<ToolApprovalCard

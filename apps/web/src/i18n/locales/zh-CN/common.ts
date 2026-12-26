@@ -1,7 +1,8 @@
 /** 公共命名空间：跨视图通用词与外壳标题。 */
 export default {
 	serverErrors: {
-		localToolsUnsupported: "当前智能体不支持本地工具。你可以继续普通聊天，或使用新版 Kit 发布的智能体开启新会话。",
+		localToolsUnsupported:
+			"当前会话不支持本地工具。你可以继续普通聊天。若要使用本地工具，请使用新版 Kit 发布的智能体开启新会话。",
 		invalidCredentials: "用户名或密码错误",
 		usernameTaken: "用户名已被使用，请更换用户名。",
 		enterpriseAlreadyLinked: "Kit 账号或企业身份已有绑定，无法关联。请使用原账号登录或联系管理员。",

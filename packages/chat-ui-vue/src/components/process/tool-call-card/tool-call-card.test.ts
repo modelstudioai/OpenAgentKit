@@ -58,3 +58,34 @@ describe("工具详情（Vue）", () => {
 		wrapper.unmount();
 	});
 });
+
+it("同名文件的两端标识和中文动词一致", () => {
+	const wrapper = mount(ExecutionGroup, {
+		props: {
+			parts: [
+				{
+					...part,
+					id: "l",
+					toolId: "l",
+					name: "kit_local_read",
+					toolSource: "local" as const,
+					input: { path: "README.md" },
+				},
+				{
+					...part,
+					id: "c",
+					toolId: "c",
+					name: "read",
+					toolSource: "cloud" as const,
+					input: { file_path: "/mnt/session/uploads/README.md" },
+				},
+			],
+		},
+	});
+	expect(wrapper.get("[data-source-summary]").text()).toBe("本机 · 云端");
+	expect(wrapper.findAll("details details summary").map((row) => row.text())).toEqual([
+		"本机读取文件README.md",
+		"云端读取文件README.md",
+	]);
+	wrapper.unmount();
+});

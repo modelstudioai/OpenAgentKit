@@ -101,6 +101,7 @@ describe("上架记忆库的 SDK HTTP 合同", () => {
 	});
 
 	it("建会话同时保留环境与两种记忆权限和说明，空配置不覆盖 Provider 默认资源；文件不进创建载荷", async () => {
+		setDefaultFetch(async () => Response.json({ id: "agent-1", version: 1, tools: [] }));
 		const requests: { url: string; method: string | undefined; body: unknown }[] = [];
 		// Session 创建走既有 REST 窄口子；替换 global fetch 才能验证实际发往 Provider 的载荷。
 		vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {

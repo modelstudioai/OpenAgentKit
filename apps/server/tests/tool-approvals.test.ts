@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ToolApprovalsResponse } from "@openagentkit/sdk/protocol";
+import type { ToolApprovalsResponse, WriteTarget } from "@openagentkit/sdk/protocol";
 import { describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../src/store/db.ts";
 import { createTestApp as createApp } from "./helpers/http.ts";
@@ -9,7 +9,7 @@ import { employeeHeaders, routeTestConfig } from "./helpers/route-subject.ts";
 import { createKitServices } from "./helpers/services.ts";
 
 const headers = { "content-type": "application/json", "x-kit-protocol-version": "3.0.0", ...employeeHeaders("owner") };
-async function setup(text = "approval") {
+async function setup(text = "approval", target?: WriteTarget) {
 	const dataDir = mkdtempSync(join(tmpdir(), "kit-approval-"));
 	const services = createKitServices(
 		routeTestConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: dataDir, FIXTURE_MACHINE: "test" }),
@@ -29,8 +29,22 @@ async function setup(text = "approval") {
 	});
 	const { data: session } = (await created.json()) as { data: { session_id: string } };
 	const path = `/api/kit/sessions/${session.session_id}`;
+	if (target) {
+		const read = services.gateway.getLocalTools.bind(services.gateway);
+		services.gateway.getLocalTools = async (id) => ({
+			...(await read(id)),
+			mode: "preset",
+			writeProtection: "approval",
+		});
+	}
 	expect(
-		(await app.request(`${path}/messages`, { method: "POST", headers, body: JSON.stringify({ text }) })).status,
+		(
+			await app.request(`${path}/messages`, {
+				method: "POST",
+				headers,
+				body: JSON.stringify({ text, write_target: target }),
+			})
+		).status,
 	).toBe(202);
 	const list = async () => {
 		const result = await app.request(`${path}/tool-approvals`, { headers });
@@ -43,6 +57,48 @@ async function setup(text = "approval") {
 }
 
 describe("工具审批协议与归属", () => {
+	it("未核实云写保护或只有云读时，在发送目标消息前拒绝不兼容请求", async () => {
+		const { app, services, path } = await setup("普通问候");
+		const send = vi.spyOn(services.gateway, "sendMessage");
+		const post = (location: string) =>
+			app.request(`${path}/messages`, {
+				method: "POST",
+				headers,
+				body: JSON.stringify({ text: "保存", write_target: { location } }),
+			});
+		expect((await post("local")).status).toBe(400);
+		const read = services.gateway.getLocalTools.bind(services.gateway);
+		services.gateway.getLocalTools = async (id) => ({
+			...(await read(id)),
+			mode: "preset",
+			writeProtection: "read_only",
+		});
+		expect((await post("cloud")).status).toBe(400);
+		expect(send).not.toHaveBeenCalled();
+	});
+	it("受保护本机轮拒绝直接提交的云写批准，保留原线程拒绝入口", async () => {
+		const target = { location: "local", path: "TODO.md" } as const;
+		const { services, list, decide } = await setup("approval thread", target);
+		const spy = vi.spyOn(services.gateway, "respondToolApproval");
+		const state = await list();
+		expect(state.write_target).toEqual(target);
+		expect(state.requests.find((r) => r.call_id === "call_write")).toMatchObject({
+			write_blocked: true,
+			actionable: true,
+		});
+		const decision = { batch_id: state.batch_id, call_id: "call_write" };
+		const allow = await decide({
+			...decision,
+			result: "allow",
+			write_blocked: false,
+			write_target: { location: "cloud" },
+		});
+		expect(allow.status).toBe(403);
+		expect(spy).not.toHaveBeenCalled();
+		expect((await decide({ ...decision, result: "deny" })).status).toBe(202);
+		expect(spy).toHaveBeenCalledOnce();
+		expect(spy.mock.calls[0]?.[1]).toMatchObject({ session_thread_id: "sthr_mock_approval", result: "deny" });
+	});
 	it("同批逐项批准/无原因拒绝，保留子线程；完成前普通发送被拒且不扣 Credits", async () => {
 		const { app, path, services, list, decide } = await setup("approval thread");
 		const usedCredits = async () => {

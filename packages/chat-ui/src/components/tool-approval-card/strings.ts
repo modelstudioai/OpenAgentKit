@@ -13,6 +13,11 @@ export interface ToolApprovalCardStrings {
 	};
 	deny: string;
 	allow: string;
+	cloudWrite: string;
+	pathUnknown: string;
+	blocked: string;
+	denyAndDraft: string;
+	guard: { local: string; cloud: string; none: string; confirm: string };
 	submitting: string;
 	stop: string;
 	refreshing: string;
@@ -40,6 +45,11 @@ const toolApprovalCardStrings: KitStringTable<ToolApprovalCardStrings> = {
 		},
 		deny: "拒绝",
 		allow: "允许",
+		cloudWrite: "实际写入位置 · 云端沙箱",
+		pathUnknown: "路径未明确，请核对参数",
+		blocked: "请求与本轮写入限制冲突，无法批准。",
+		denyAndDraft: "拒绝并改为本机任务",
+		guard: { local: "本轮仅本机", cloud: "本轮仅云端", none: "本轮只读", confirm: "本轮写入前确认" },
 		submitting: "正在提交…",
 		stop: "停止执行",
 		refreshing: "正在刷新…",
@@ -65,6 +75,11 @@ const toolApprovalCardStrings: KitStringTable<ToolApprovalCardStrings> = {
 		},
 		deny: "Deny",
 		allow: "Allow",
+		cloudWrite: "Write destination · Cloud sandbox",
+		pathUnknown: "Unknown path. Review the parameters.",
+		blocked: "This request conflicts with the write restriction for this turn and cannot be allowed.",
+		denyAndDraft: "Deny and draft a local task",
+		guard: { local: "Local only", cloud: "Cloud only", none: "Read only", confirm: "Confirm before writing" },
 		submitting: "Submitting…",
 		stop: "Stop execution",
 		refreshing: "Refreshing…",

@@ -74,7 +74,7 @@
     },
     "execution-group": {
       "file": "src/components/process/execution-group/index.tsx",
-      "deps": ["kit-i18n", "icons", "reasoning-block", "tool-call-card"],
+      "deps": ["kit-i18n", "icons", "reasoning-block", "tool-call-card", "tool-summary"],
       "extraFiles": ["src/components/process/execution-group/strings.ts"]
     },
     "sub-agent-card": {
@@ -261,7 +261,7 @@
     "tool-approval-card": {
       "file": "src/components/tool-approval-card/index.tsx",
       "deps": ["kit-i18n", "icons"],
-      "extraFiles": ["src/components/tool-approval-card/strings.ts"]
+      "extraFiles": ["src/components/tool-approval-card/strings.ts", "src/components/tool-approval-card/presentation.ts"]
     },
     "tool-approval-group": {
       "file": "src/components/tool-approval-group/index.tsx",

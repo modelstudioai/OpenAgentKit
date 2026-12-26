@@ -175,3 +175,32 @@ export function simpleHash(input: string): string {
 	}
 	return (h >>> 0).toString(36);
 }
+
+/** 两个来源均给出身份时必须一致。缺省的字段仍可由另一个来源补全。 */
+export function toolIdentityConflict(event: SessionEvent) {
+	const { call_id, session_thread_id, thread_id } = event.metadata ?? {};
+	const dataId = eventDataOf(event)?.call_id;
+	return (
+		(call_id != null && dataId != null && call_id !== dataId) ||
+		(session_thread_id != null && thread_id != null && session_thread_id !== thread_id)
+	);
+}
+
+/** 比较调用归属时仅合并缺省主线程。不改写发送给 Provider 的字段。 */
+export function normalizeFunctionThread(id?: string) {
+	return id ?? "thrd_main";
+}
+
+export function functionThreadOf(event: SessionEvent) {
+	if (toolIdentityConflict(event)) return null;
+	const { thread_id, session_thread_id } = event.metadata ?? {};
+	const id = thread_id ?? session_thread_id;
+	if (id == null) return normalizeFunctionThread();
+	return typeof id === "string" && /^(?:thrd|sthr)_[\w-]+$/.test(id) ? id : null;
+}
+
+/** 完成状态和工具执行是否成功独立判断，旧快照可缺省状态。 */
+export function functionEventCompleted(event: SessionEvent) {
+	const status = event.metadata?.event_status;
+	return status == null || status === "completed";
+}
