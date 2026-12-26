@@ -428,23 +428,12 @@ export async function denyAndDraft(approval: ChatToolApproval, review: LocalDraf
 // 只翻译产品文案。不能因语言变化而重写用于授权、重连和远程核验的 ID 或 Function 定义。
 export function localToolInfo(item: CatalogTool) {
 	switch (item.kind) {
-		case "file":
-			switch (item.id) {
-				case "read":
-					return { label: t("localTools.builtins.read"), description: t("localTools.builtins.readHint") };
-				case "list":
-					return { label: t("localTools.builtins.list"), description: t("localTools.builtins.listHint") };
-				case "glob":
-					return { label: t("localTools.builtins.glob"), description: t("localTools.builtins.globHint") };
-				case "grep":
-					return { label: t("localTools.builtins.grep"), description: t("localTools.builtins.grepHint") };
-				case "write":
-					return { label: t("localTools.builtins.write"), description: t("localTools.builtins.writeHint") };
-				case "edit":
-					return { label: t("localTools.builtins.edit"), description: t("localTools.builtins.editHint") };
-				default:
-					return { label: item.label, description: item.description };
-			}
+		case "file": {
+			const id = fileTools.find((name) => name === item.id);
+			return id
+				? { label: t(`localTools.builtins.${id}`), description: t(`localTools.builtins.${id}Hint`) }
+				: { label: item.label, description: item.description };
+		}
 		case "shell":
 			return {
 				label: t("localTools.builtins.shell"),
@@ -513,31 +502,17 @@ export function localDiagnostics(state: LocalToolsState) {
 		.join("\n");
 }
 
-export function localToolError(state: LocalToolsState) {
-	switch (state.errorCode) {
-		case "unsupported":
-			return i18n.t("serverErrors.localToolsUnsupported");
-		case "upgradeRequired":
-			return t("localTools.errors.upgradeRequired");
-		case "targetChanged":
-			return t("localTools.errors.targetChanged");
-		case "stale":
-			return t("localTools.errors.stale");
-		case "remote":
-			return t("localTools.errors.remote");
-		case "receipt":
-			return t("localTools.errors.receipt");
-		case "execution":
-			return t("localTools.errors.execution");
-		default:
-			return t("localTools.failed");
-	}
+export function localToolError({ errorCode }: LocalToolsState) {
+	if (errorCode === "unsupported") return i18n.t("serverErrors.localToolsUnsupported");
+	return !errorCode || errorCode === "failed" ? t("localTools.failed") : t(`localTools.errors.${errorCode}`);
 }
 
 // 只合并已知的基础能力，避免宿主新增工具时自动扩大权限。
-const fileTools = new Set(["read", "list", "glob", "grep", "write", "edit"]);
+const fileTools = ["read", "list", "glob", "grep", "write", "edit"] as const;
 function isBuiltin(tool: CatalogTool) {
-	return (tool.kind === "file" && fileTools.has(tool.id)) || (tool.kind === "shell" && tool.id === "shell");
+	return (
+		(tool.kind === "file" && fileTools.some((id) => id === tool.id)) || (tool.kind === "shell" && tool.id === "shell")
+	);
 }
 
 /** 新连接整体启用文件和终端。打开旧会话的设置只回显原授权，不能静默补开写入或终端。 */
@@ -565,12 +540,35 @@ export function localSelectionSummary(state: LocalToolsState, selected: string[]
 	const included = state.tools.filter((tool) => isBuiltin(tool) && ids.has(tool.id));
 	return {
 		builtins:
-			included.length === fileTools.size + 1
+			included.length === fileTools.length + 1
 				? t("localTools.included")
 				: included.map((tool) => localToolInfo(tool).label).join(" · "),
 		extensions: ids.size - included.length,
 		// 宿主 bind 的 256 项上限也包括基础工具，避免保存时才触发通用连接错误。
 		overLimit: ids.size > 256,
+	};
+}
+
+export function canGrantLocal(state: LocalToolsState, locked?: boolean) {
+	return localToolsActive(state) && !locked && !state.busy && !state.running && !state.error && !state.errorCode;
+}
+
+export function grantDialog(
+	mode: "turn" | "session",
+	translate: (
+		key: `localTools.${"confirmTurn" | "confirmSession" | "turnHint" | "sessionHint" | "grantScope" | "warning" | "protectedNote" | "allowTurn" | "allowSession"}`,
+	) => string,
+) {
+	return {
+		title: translate(mode === "turn" ? "localTools.confirmTurn" : "localTools.confirmSession"),
+		body: [
+			translate(`localTools.${mode}Hint`),
+			translate("localTools.grantScope"),
+			translate("localTools.warning"),
+			translate("localTools.protectedNote"),
+		].join("\n\n"),
+		confirmLabel: translate(mode === "turn" ? "localTools.allowTurn" : "localTools.allowSession"),
+		danger: false,
 	};
 }
 

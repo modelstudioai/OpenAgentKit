@@ -1,7 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 
 import { KitError } from "@openagentkit/sdk/protocol";
-import { type EntityManager, MoreThanOrEqual, Not } from "typeorm";
+import { type EntityManager, In, MoreThanOrEqual, Not } from "typeorm";
 import { CatalogAgentsEntity } from "../../../entity/tables/catalog-agents.entity.ts";
 import { KitSessionUsageEntity } from "../../../entity/tables/kit-session-usage.entity.ts";
 import { KitSessionsEntity } from "../../../entity/tables/kit-sessions.entity.ts";
@@ -569,11 +569,15 @@ export class UsageAccountingService {
 		});
 	}
 
-	async request(sessionId: string, key: string) {
-		const row = await this.db.read((manager) =>
-			manager.findOneBy(KitUsageLimitRequestsEntity, { session_id: sessionId, request_key: key }),
+	async request(sessionId: string, key: string, legacyKey?: string) {
+		const rows = await this.db.read((manager) =>
+			manager.findBy(KitUsageLimitRequestsEntity, {
+				session_id: sessionId,
+				request_key: legacyKey ? In([key, legacyKey]) : key,
+			}),
 		);
-		return (row ?? undefined) as UsageLimitRequest | undefined;
+		if (rows.length > 1) throw new KitError("conflict", "同一主线程调用存在多份受理记录，请核对会话历史");
+		return rows[0] as UsageLimitRequest | undefined;
 	}
 
 	pending(memberId: string) {

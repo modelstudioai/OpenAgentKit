@@ -2591,7 +2591,7 @@ export function ToolApprovalCard(props: ToolApprovalCardProps): JSX.Element;
 | `onDenyAndDraft` | 否 | `((approval: ChatToolApproval) => Promise<void>) \| undefined` |
 | `strings` | 否 | `Partial<ToolApprovalCardStrings> \| undefined` |
 
-<!-- source-sha256: 38cc65e526914470b9cc6931e37eea5e5fedda3374165e7b5b3b02b84f1663a1; doc-sha256: 0ed0ea8507c3b049c5558fe45100f43d538921f59b59003e61972c174ca78237 -->
+<!-- source-sha256: a8f1417b9efad5f0eee3c280e9ad2f02bab0cf73275f07e90db466c790b967b5; doc-sha256: 0ed0ea8507c3b049c5558fe45100f43d538921f59b59003e61972c174ca78237 -->
 
 ## ClarificationCard
 

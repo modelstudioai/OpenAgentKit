@@ -6,6 +6,8 @@ import {
 	clarificationFunctionName,
 	clarificationResult,
 	eventDataOf,
+	functionEventCompleted,
+	functionThreadOf,
 	interruptThreadOf,
 	isLocalExtension,
 	isLocalReadTool,
@@ -17,11 +19,13 @@ import {
 	type LocalToolOutput,
 	type LocalToolState,
 	matchFileWrite,
+	normalizeFunctionThread,
 	parseToolArguments,
 	type SessionEvent,
 	sessionStatusOf,
 	stopReasonOf,
 	threadIdOf,
+	toolIdentityConflict,
 	type WriteTarget,
 	writeScope,
 } from "@openagentkit/sdk/protocol";
@@ -93,31 +97,12 @@ function validProtectedOutput(scope: NonNullable<FunctionSnapshot["scope"]>, cal
 	return !writeBlocked(scope) && !!matchFileWrite(scope.target, "local", call);
 }
 
-function parseArguments(value: unknown): unknown {
-	if (typeof value !== "string") return value;
-	try {
-		return JSON.parse(value);
-	} catch {
-		return undefined;
-	}
-}
-
-function functionThread(event: SessionEvent) {
-	const { session_thread_id, thread_id } = event.metadata ?? {};
-	if (thread_id != null && session_thread_id != null && thread_id !== session_thread_id) return null;
-	const thread = thread_id ?? session_thread_id;
-	return thread == null ? undefined : typeof thread === "string" && thread ? thread : null;
-}
-
-// threadIdOf 用于区分主会话与子线程。清单归属必须保留原始动态主线程，仅缺省与 thrd_main 等价。
-function catalogThread(event: SessionEvent) {
-	const thread = functionThread(event);
-	return thread === "thrd_main" ? undefined : thread;
+function comparable(call: FunctionCall | undefined) {
+	return call && { ...call, session_thread_id: normalizeFunctionThread(call.session_thread_id) };
 }
 
 function completed(event: SessionEvent) {
-	const status = event.metadata?.event_status;
-	return (status == null || status === "completed") && !event.is_error && !event.metadata?.is_error;
+	return functionEventCompleted(event) && !event.is_error && !event.metadata?.is_error;
 }
 
 function functionData(event: SessionEvent) {
@@ -130,14 +115,17 @@ function parseCall(event: SessionEvent): FunctionCall | undefined {
 	if (!event.event_id || event.type !== "function_call" || event.role !== "assistant") return;
 	const data = functionData(event);
 	if (!data || typeof data.call_id !== "string" || !data.call_id) return;
-	const thread = functionThread(event);
+	const thread = functionThreadOf(event);
 	if (thread === null) return;
 	const identity = {
 		request_event_id: event.event_id,
 		call_id: data.call_id,
-		...(typeof thread === "string" ? { session_thread_id: thread } : {}),
+		// 主线程缺省只在配对、去重时等价于 thrd_main，回填保留原字段。
+		...(event.metadata?.thread_id != null || event.metadata?.session_thread_id != null
+			? { session_thread_id: thread }
+			: {}),
 	};
-	const args = parseArguments(data.arguments);
+	const args = parseToolArguments(data.arguments);
 	if (data.name === clarificationFunctionName) {
 		return {
 			...identity,
@@ -160,7 +148,11 @@ function consistent(history: SessionEvent[], live: SessionEvent[]) {
 		const found = event.event_id && byId.get(event.event_id);
 		if (!found || event.type !== found.type) return false;
 		if (event.type === "interrupt" && interruptThreadOf(event) !== interruptThreadOf(found)) return false;
-		if (event.type === "function_call" && !isDeepStrictEqual(parseCall(event), parseCall(found))) return false;
+		if (
+			event.type === "function_call" &&
+			!isDeepStrictEqual(comparable(parseCall(event)), comparable(parseCall(found)))
+		)
+			return false;
 	}
 	return true;
 }
@@ -185,14 +177,29 @@ function currentCalls(events: SessionEvent[], status: SessionEvent | undefined, 
 	const pending = new Set(current.pendingIds.filter((id) => ids.has(id)));
 	const start = events.findLastIndex(boundary);
 	const turn = events[start];
-	if (!turn?.event_id || turn.type !== "message" || !completed(turn) || functionThread(turn) === null) return;
+	if (!turn?.event_id || turn.type !== "message" || !completed(turn)) return;
+	const owner = functionThreadOf(turn);
+	if (!owner) return;
 	return {
 		turn_event_id: turn.event_id,
-		pending: selectCalls(events.slice(start + 1), pending, functionThread(turn)),
+		pending: selectCalls(events.slice(start + 1), pending, owner),
 	};
 }
 
-function selectCalls(events: SessionEvent[], pending: Set<string>, owner?: string | null) {
+function requestId(event: SessionEvent, handled: Set<string>) {
+	if (event.type !== "function_call" && event.type !== "function_call_output") return;
+	const id = eventDataOf(event)?.call_id;
+	if (toolIdentityConflict(event)) {
+		// 冲突快照不能在两笔并发调用之间猜测归属，两个可能的目标本次均不派发。
+		for (const candidate of [event.metadata?.call_id, id]) if (typeof candidate === "string") handled.add(candidate);
+		return;
+	}
+	if (typeof id !== "string") return;
+	if (event.type === "function_call") return id;
+	handled.add(id);
+}
+
+function selectCalls(events: SessionEvent[], pending: Set<string>, owner: string) {
 	const calls = new Map<string, FunctionCall>();
 	const handled = new Set<string>();
 	for (const event of events) {
@@ -203,10 +210,8 @@ function selectCalls(events: SessionEvent[], pending: Set<string>, owner?: strin
 			});
 			continue;
 		}
-		const callId = eventDataOf(event)?.call_id;
-		if (typeof callId !== "string" || !pending.has(callId)) continue;
-		if (event.type === "function_call_output") handled.add(callId);
-		if (event.type !== "function_call") continue;
+		const callId = requestId(event, handled);
+		if (!callId || !pending.has(callId)) continue;
 		const call = parseCall(event);
 		if (!validRequest(call, calls.get(callId), owner)) handled.add(callId);
 		else calls.set(callId, call);
@@ -220,14 +225,14 @@ function selectCalls(events: SessionEvent[], pending: Set<string>, owner?: strin
 function validRequest(
 	call: FunctionCall | undefined,
 	previous: FunctionCall | undefined,
-	owner?: string | null,
+	owner: string,
 ): call is FunctionCall {
-	if (!call || (previous && !isDeepStrictEqual(previous, call))) return false;
+	if (!call || (previous && !isDeepStrictEqual(comparable(previous), comparable(call)))) return false;
 	if ("questions" in call) return true;
-	const thread = call.session_thread_id ?? "thrd_main";
+	const thread = normalizeFunctionThread(call.session_thread_id);
 	// 子 Agent 只能走包装入口及自己的清单。主线程的清单、业务调用和本轮用户须属于同一主线程。
 	if (thread.startsWith("sthr_")) return call.name === "kit_local_catalog" || call.name === "kit_local_call";
-	return preset.has(call.name) && owner !== null && /^thrd_[\w-]+$/.test(thread) && thread === (owner ?? "thrd_main");
+	return preset.has(call.name) && thread === owner;
 }
 
 type FunctionPair = { request?: SessionEvent; output?: SessionEvent; ambiguous?: boolean };
@@ -278,7 +283,7 @@ function catalogSources(events: SessionEvent[], pending: LocalToolCall[]) {
 	const latest = new Map<string | undefined, FunctionPair>();
 	const sources = new Map<string, { target: FunctionPair; catalog: FunctionPair }>();
 	for (const event of events) {
-		const thread = catalogThread(event);
+		const thread = functionThreadOf(event);
 		if (thread === null) continue;
 		const pair = recordFunction(pairs, byEvent, event, thread);
 		if (!pair) continue;
@@ -525,9 +530,18 @@ export class LocalToolService {
 	}
 
 	private checkTarget(target: Target, current: Match, attempt: FunctionSubmission) {
-		if (target.kind === "local" && current.call.session_thread_id !== target.identity.session_thread_id)
+		if (
+			target.kind === "local" &&
+			normalizeFunctionThread(current.call.session_thread_id) !==
+				normalizeFunctionThread(target.identity.session_thread_id)
+		)
 			attempt.stop("target_changed");
-		if (target.original && !isDeepStrictEqual(current, target.original)) attempt.stop("target_changed");
+		if (
+			target.original &&
+			(current.turn !== target.original.turn ||
+				!isDeepStrictEqual(comparable(current.call), comparable(target.original.call)))
+		)
+			attempt.stop("target_changed");
 		target.original ??= current;
 	}
 

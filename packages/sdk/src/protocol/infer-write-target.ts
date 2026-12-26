@@ -1,61 +1,79 @@
 import { type FileIntent, fileIntent } from "./file-intent.ts";
 import { type WriteTarget, WriteTargetSchema } from "./write-target.ts";
 
+const confirm = { location: "confirm", source: "inferred" } as const;
 const local = /本机|本地|我(?:的)?电脑|电脑上|当前授权(?:项目|目录)|本台电脑/u;
 const cloud = /云端|沙箱|云上|上传(?:的)?附件|\/mnt\/session\//u;
-const relative = /这里|这儿|该项目|当前项目|项目(?:的)?根目录|工作区根目录/u;
-const multiple = /同目录|旁边|原目录|各自|分别|两份|两边|两端/u;
-const file = /(?<![\w./\\:~-])[\w./\\:~-]+\.[a-zA-Z][\w-]{0,15}(?![\w.-])/g;
-const unsafe = /(?:\.\.[/\\]|[\\:*?~$%]|(?:^|\s)\/(?!mnt\/session\/)|\p{Cc})/u;
-const confirm = { location: "confirm", source: "inferred" } as const;
-const readOnly = { location: "none", source: "inferred" } as const;
 
 function side(text: string) {
-	const here = local.test(text);
-	const remote = cloud.test(text);
-	if (here && remote) return "confirm";
-	if (here) return "local";
-	if (remote) return "cloud";
+	if (local.test(text)) return cloud.test(text) ? "confirm" : "local";
+	if (cloud.test(text)) return "cloud";
+}
+
+function location({ object, lead, origin }: FileIntent) {
+	// “在云端生成本机环境报告”中的本机是主题。紧邻动作的明确位置优先于正文。
+	const prefix = /(?:在|往|向)(本机|本地|我(?:的)?电脑|电脑上|云端|沙箱|云上)(?:项目|根目录|目录|上|里|中)*$/u.exec(
+		lead,
+	);
+	const where = prefix && side(prefix[0]);
+	const explicit = side(object);
+	if (explicit === "confirm" || /同目录|旁边|原目录|各自|分别|两份|两边|两端/u.test(object)) return "confirm";
+	if (where) {
+		if (
+			explicit &&
+			explicit !== where &&
+			/\/mnt\/session\/|^(?:到|至|在|往|向)|^(?:本机|云端|本地|沙箱)\s/u.test(object)
+		)
+			return "confirm";
+		return where;
+	}
+	if (explicit) return explicit;
+	// 仅明确引用当前项目时沿用本机。来源文件本身不决定另存位置。
+	if (
+		side(origin) === "local" &&
+		!/附件|上传/u.test(origin) &&
+		/这里|这儿|该项目|当前项目|项目(?:的)?根目录|工作区根目录|本机工具/u.test(lead + object)
+	)
+		return "local";
 }
 
 function targetPath(text: string) {
-	// 不从中文、带空格的文件名或 URL 截取一个貌似正常的后缀。
-	const matches = [...text.matchAll(file)];
-	const [match] = matches;
-	if (matches.length > 1 || unsafe.test(text)) return false;
-	if (!match) return /\.[a-z][\w-]*\b/iu.test(text) ? false : undefined;
-	const before = text.slice(0, match.index);
-	const after = text.slice(match.index + match[0].length);
-	if (before && !/(?:\s|[的为到入成写在至：“「"'\x60]|目录|文件|这里|这儿|本机|本地|云端|沙箱|项目)$/u.test(before))
-		return false;
-	if (after && !/^(?:\s|[。，“”」"'\x60,；;]|的|中|里|内|上|并|按|即可|仅|原样|逐字|内容)/u.test(after)) return false;
-	if (/[\w./-]\s+$/.test(before) || /[/\\]\s*[^/]*\s+$/.test(before)) return false;
-	return match[0].replace(/^\.\//, "");
-}
-
-function location({ object, lead, kind, origin }: FileIntent) {
-	const explicit = side(object);
-	if (explicit) return explicit;
-	// “在本机创建 A”中的介词短语指定目的地；“用本机 A 更新 B”中的 A 只提供来源。
-	const prefix = lead.match(/(?:在|往|向|至)([^，。；]{1,48})$/u)?.[1];
-	if (prefix && !prefix.match(file)) {
-		const where = side(prefix);
-		if (where) return where;
+	// 文件名带空格时只接受完整引号。不能从“本周 TODO.md”截出另一个文件 TODO.md。
+	const names = [...text.matchAll(/(?<![\p{L}\p{N}_./-])[\p{L}\p{N}_./-]+\.[a-z][\w-]{0,15}(?![\w.-])/giu)];
+	const [name] = names;
+	if (names.length > 1 || /[\\:*?~$%]|\p{Cc}/u.test(text)) return false;
+	if (!name) return /\.[a-z][\w-]*\b/iu.test(text) ? false : undefined;
+	const quoted = /(?:“([^”]+)”|‘([^’]+)’|「([^」]+)」|"([^"]+)"|'([^']+)'|`([^`]+)`)/gu;
+	for (const match of text.matchAll(quoted)) {
+		const path = match.slice(1).find(Boolean);
+		if (path?.endsWith(name[0])) return path.replace(/^\.\//u, "");
 	}
-	if (side(origin) !== "local" || /附件|上传/u.test(origin)) return;
-	if (relative.test(object)) return "local";
-	if (kind !== "output") return;
-	if (/本机|本地项目|电脑|授权目录/u.test(origin)) return "local";
+	const before = text.slice(0, name.index).trim();
+	const after = text.slice(name.index + name[0].length);
+	if (
+		before &&
+		!/(?:的|到|至|在|为|目录|文件|这里|这儿|本机|本地|云端|沙箱|项目|电脑|说明|报告|清单|：)$/u.test(before)
+	)
+		return false;
+	if (after && !/^(?:\s|的|中|里|内|上|并|按|即可|仅|内容)/u.test(after)) return false;
+	// 文件名中的“本机”“云端”“文件”等都是名称的一部分。边界不明时不猜前缀。
+	return name[0].replace(/^\.\//u, "");
 }
 
-function destination(intent: FileIntent): WriteTarget {
-	const { object, statement } = intent;
-	if (multiple.test(statement)) return confirm;
-	const end = location(intent);
-	if (!end || end === "confirm") return confirm;
-	const path = targetPath(object);
+/** 只根据本条用户消息收紧范围。MA 仍须提交实际工具和文件路径，由审批、派发和回填独立核对。 */
+export function inferWriteTarget(text: string): WriteTarget | undefined {
+	const intent = fileIntent(text);
+	if (!intent) return;
+	if (typeof intent === "string") return { location: intent, source: "inferred" };
+	const path = targetPath(intent.object);
 	if (path === false) return confirm;
-	// 云端相对文件名不足以锁定交付路径，保留原有审批。
+	// 方位只取文件名以外的文字。保留云端绝对路径的目录作为位置依据。
+	const object = path
+		? intent.object.replace(path, path.startsWith("/mnt/session/") ? "/mnt/session/" : "")
+		: intent.object;
+	const end = location({ ...intent, object });
+	if (!end || end === "confirm") return confirm;
+	// 云端相对名称不能决定交付目录，留待实际审批路径核对。
 	const selected = end === "cloud" && !path?.startsWith("/") ? undefined : path;
 	const result = WriteTargetSchema.safeParse({
 		location: end,
@@ -63,13 +81,4 @@ function destination(intent: FileIntent): WriteTarget {
 		source: "inferred",
 	});
 	return result.success ? result.data : confirm;
-}
-
-/** 只根据本条用户消息收紧单文件写入范围。解析出的目标不授予执行权限。 */
-export function inferWriteTarget(text: string): WriteTarget | undefined {
-	const intent = fileIntent(text);
-	if (!intent) return;
-	if (intent === "none") return readOnly;
-	if (intent === "confirm") return confirm;
-	return destination(intent);
 }

@@ -230,10 +230,13 @@ export {
 	bucketOf,
 	type EventBucket,
 	eventDataOf,
+	functionEventCompleted,
+	functionThreadOf,
 	interruptThreadOf,
 	isSessionRemovedStatus,
 	isTerminalSessionStatus,
 	isTurnEndEvent,
+	normalizeFunctionThread,
 	type SessionEvent,
 	sessionStatusOf,
 	simpleHash,
@@ -241,6 +244,7 @@ export {
 	stopReasonOf,
 	TURN_END_STATUS,
 	threadIdOf,
+	toolIdentityConflict,
 } from "./events.ts";
 export {
 	createSseParser,

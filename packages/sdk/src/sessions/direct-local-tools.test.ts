@@ -475,6 +475,37 @@ describe("短暂查询和提交故障的恢复边界", () => {
 	afterEach(() => {
 		vi.useRealTimers();
 	});
+	it.each([undefined, "thrd_main"])("同一终端请求的主线程别名交替出现时只执行一次（起始 %s）", async (thread) => {
+		const f = setup();
+		await f.start(true);
+		const command = { ...action("kit_local_shell", { command: "pwd" }), session_thread_id: thread };
+		await f.dispatch(command);
+		await f.dispatch({ ...command, session_thread_id: thread ? undefined : "thrd_main" });
+		expect(f.execute).toHaveBeenCalledOnce();
+		expect(f.submit).toHaveBeenCalledOnce();
+		expect(f.submit.mock.calls[0]![1].session_thread_id).toBe(thread);
+		await f.dispatch({ ...command, session_thread_id: "thrd_other" });
+		expect(f.execute).toHaveBeenCalledTimes(2);
+		f.controller.dispose();
+	});
+
+	it("审批复核与回填重试可识别主线程别名，保留第一次提交的原始身份", async () => {
+		const f = setup();
+		await f.start();
+		const old = { ...write(), session_thread_id: undefined };
+		const current = { ...write(), session_thread_id: "thrd_main" };
+		await f.dispatch(old);
+		f.state.pending = [current];
+		f.submit.mockRejectedValueOnce(new Error("offline"));
+		await f.controller.decide(true, old);
+		expect(f.controller.getSnapshot().errorCode).toBe("receipt");
+		f.state.pending = [old];
+		await f.controller.retry();
+		expect(f.controller.getSnapshot().errorCode).toBeUndefined();
+		expect(f.execute).toHaveBeenCalledOnce();
+		expect(f.submit.mock.calls.map(([, output]) => output.session_thread_id)).toEqual(["thrd_main", "thrd_main"]);
+		f.controller.dispose();
+	});
 	it("版本暂不可读只补查快照，保留绑定并撤销自动权限和原批准", async () => {
 		const f = setup();
 		await f.start();
@@ -545,6 +576,30 @@ describe("短暂查询和提交故障的恢复边界", () => {
 		metadata: { thread_id: a.session_thread_id },
 		content: [{ type: "data", data: { call_id: a.call_id, output: "已执行" } }],
 	} as const;
+	it.each([[], [" "], ["turn"], [a.request_event_id], ["first", "second"]].map((event_ids) => ({ event_ids })))(
+		"缺少唯一输出身份 $event_ids 时只核对历史，不能重交或越过缺失回执",
+		async ({ event_ids }) => {
+			const f = setup();
+			await f.start(true);
+			f.submit.mockResolvedValueOnce({ event_ids });
+			await f.dispatch(a);
+			expect(f.controller.getSnapshot()).toMatchObject({ errorCode: "receipt", permission: "ask" });
+			await f.controller.retry();
+			expect(f.controller.getSnapshot().errorCode).toBe("receipt");
+			expect(f.submit).toHaveBeenCalledOnce();
+			f.state.pending = [b];
+			f.client.listEvents.mockResolvedValue({
+				data: [user, { ...request, content: [...request.content] }, { ...reply, content: [...reply.content] }],
+				next_page_token: null,
+			});
+			await f.controller.retry();
+			expect(f.controller.getSnapshot().errorCode).toBeUndefined();
+			await vi.advanceTimersByTimeAsync(510);
+			expect(f.submit.mock.calls.map(([, o]) => o.call_id)).toEqual([a.call_id, b.call_id]);
+			expect(f.execute).toHaveBeenCalledTimes(2);
+			f.controller.dispose();
+		},
+	);
 	async function lost() {
 		const f = setup();
 		await f.start();
@@ -575,6 +630,7 @@ describe("短暂查询和提交故障的恢复边界", () => {
 	});
 	it.each([
 		"身份冲突",
+		"与用户事件重号",
 		"无效游标",
 		"缺原轮",
 		"缺失",
@@ -598,6 +654,9 @@ describe("短暂查询和提交故障的恢复边界", () => {
 				break;
 			case "身份冲突":
 				page.data[1]!.metadata = { thread_id: a.session_thread_id, call_id: b.call_id };
+				break;
+			case "与用户事件重号":
+				page.data[1]!.event_id = "turn";
 				break;
 			case "无效游标":
 				page.next_page_token = "";

@@ -89,13 +89,15 @@ it.each([undefined, 3])("仅新建完整声明的会话合成来源规则并绑�
 	await create();
 	system = `${original}\n${localSourceRule.split("\n")[0]}`;
 	await create();
+	system = `${original}\n${localSourceRule.split("\n").slice(0, 2).join("\n")}`;
+	await create();
 	system = `${original}\n${localSourceRule}`;
 	await create();
 	const expected = { type: "agent_with_overrides", id: "agent_1", version: 3, system };
-	expect(seen).toEqual([expected, expected, expected]);
+	expect(seen).toEqual([expected, expected, expected, expected]);
 	tools[0]!.description = "旧版本";
 	await create();
-	expect(seen[3]).toEqual(version ? { id: "agent_1", version } : "agent_1");
+	expect(seen[4]).toEqual(version ? { id: "agent_1", version } : "agent_1");
 });
 
 it("没有指令原文时沿用原始引用，失败响应不能回显原文或重发", async () => {

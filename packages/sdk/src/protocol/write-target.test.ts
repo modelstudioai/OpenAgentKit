@@ -116,6 +116,19 @@ it("只有与原题逐项匹配、同线程且无错误的完整回答才能解�
 		expect(blocked([t, ask, output])).toBe(true);
 	}
 	expect(blocked([t, ask, complete, complete])).toBe(true);
+	const dynamic = { ...ask, metadata: { thread_id: "thrd_a" } };
+	expect(blocked([t, ask, { ...complete, metadata: { thread_id: "thrd_main" } }])).toBe(false);
+	expect(blocked([t, dynamic, { ...complete, metadata: { thread_id: "thrd_a" } }])).toBe(false);
+	for (const metadata of [
+		{ thread_id: "thrd_b" },
+		{ thread_id: "thrd_a", session_thread_id: "thrd_b" },
+		{ thread_id: "thrd_a", call_id: "other" },
+		...["failed", "cancelled", "interrupted", "unknown"].map((event_status) => ({ thread_id: "thrd_a", event_status })),
+	]) {
+		const events = [t, dynamic, { ...complete, metadata }];
+		expect(writeScope(events)?.unanswered).toBe(true);
+		expect(blocked(events)).toBe(true);
+	}
 });
 
 it("从 MA 实际待办提取操作和文件，通道、参数和本轮位置必须一致", () => {

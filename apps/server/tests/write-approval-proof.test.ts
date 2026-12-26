@@ -193,6 +193,8 @@ it.each([
 	["读取请求和回执不匹配", "read", onThread(foreignThread)],
 	["读取回执线程字段冲突", "read-result", { thread_id: dynamicThread, session_thread_id: foreignThread }],
 	["读取回执线程格式未知", "read-result", { thread_id: "not_a_thread" }],
+	["读取回执调用身份冲突", "read-result", { ...onThread(dynamicThread), call_id: "other" }],
+	["审批请求调用身份冲突", "write", { ...onThread(dynamicThread), call_id: "other" }],
 ] as const)("审批不得沿用错误的动态主线程（%s）", async (_, id, metadata) => {
 	const f = await writeAfterRead();
 	f.history.find((e) => e.event_id === id)!.metadata = metadata;

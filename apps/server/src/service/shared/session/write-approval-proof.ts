@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
+	functionEventCompleted as completed,
 	eventDataOf,
+	functionThreadOf as evidenceThread,
 	interruptThreadOf,
 	isLocalReadTool,
 	type SessionEvent,
@@ -22,12 +24,6 @@ const protectedFunctions = new Set<unknown>(["kit_local_catalog", "kit_ask_user"
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 const mainUser = (e: SessionEvent) => e.type === "message" && e.role === "user" && !threadIdOf(e);
 const textOf = (e: SessionEvent) => e.content?.map((b) => (b.type === "text" ? b.text : "")).join("") ?? "";
-
-// 旧快照可省略 event_status。声明了生命周期时，失败、取消及未知状态均不能佐证成功。
-function completed(event: SessionEvent) {
-	const status = event.metadata?.event_status;
-	return status == null || status === "completed";
-}
 
 function failed(event: SessionEvent) {
 	return event.is_error === true || event.metadata?.is_error === true || eventDataOf(event)?.is_error === true;
@@ -52,15 +48,6 @@ function ordinaryTurn(state: ToolApprovalsResponse, user: SessionEvent | undefin
 	// 旧审批及无账本身份保留现有行为。受限集合内的写工具至少要能确认本轮主消息。
 	const write = state.requests.some((r) => r.tool_type === "builtin" && (r.name === "write" || r.name === "edit"));
 	return !write || (!!user?.event_id && !!textOf(user) && completed(user) && !failed(user));
-}
-
-// threadIdOf 为展示合并动态主线程。审批证据必须保留原 ID，仅缺省和 thrd_main 等价。
-function evidenceThread(event: SessionEvent) {
-	const { thread_id, session_thread_id } = event.metadata ?? {};
-	if (thread_id != null && session_thread_id != null && thread_id !== session_thread_id) return null;
-	const thread = thread_id ?? session_thread_id;
-	if (thread == null || thread === "thrd_main") return;
-	return typeof thread === "string" && /^(?:thrd|sthr)_[\w-]+$/.test(thread) ? thread : null;
 }
 
 /** 只核对当前轮的安全相关输入。忽略时间戳、无关传输元数据和模型正文。 */

@@ -1,6 +1,9 @@
 import {
 	eventDataOf,
+	functionEventCompleted,
+	functionThreadOf,
 	interruptThreadOf,
+	normalizeFunctionThread,
 	type SessionEvent,
 	threadIdOf,
 	toolIdentityConflict,
@@ -18,13 +21,7 @@ export function canonical(value: unknown): string {
 	);
 }
 
-export type SavedResult = { turnEventId?: string; call: LocalToolCall; result: LocalToolOutput };
-
-function thread(event: SessionEvent) {
-	const { thread_id, session_thread_id } = event.metadata ?? {};
-	if (thread_id != null && session_thread_id != null && thread_id !== session_thread_id) return null;
-	return thread_id ?? session_thread_id ?? "thrd_main";
-}
+export type SavedResult = { turnEventId?: string; call: LocalToolCall; result: LocalToolOutput; historyOnly?: boolean };
 
 function matchesRequest(event: SessionEvent, call: LocalToolCall) {
 	const data = eventDataOf(event);
@@ -54,6 +51,11 @@ function interrupted(event: SessionEvent, owner: string) {
 	return !target || target === owner;
 }
 
+/** 输出必须是独立事件，不能复用本轮消息或原请求的 ID。 */
+export function validOutputId(id: unknown, saved: SavedResult): id is string {
+	return typeof id === "string" && !!id.trim() && id !== saved.turnEventId && id !== saved.call.request_event_id;
+}
+
 function matchesOutput(event: SessionEvent, saved: SavedResult) {
 	const data = eventDataOf(event);
 	const failed = !!(event.is_error || event.metadata?.is_error || data?.is_error);
@@ -61,7 +63,7 @@ function matchesOutput(event: SessionEvent, saved: SavedResult) {
 		event.role === "tool" &&
 		failed === saved.result.is_error &&
 		data?.output === saved.result.output &&
-		event.event_id !== saved.call.request_event_id
+		validOutputId(event.event_id, saved)
 	);
 }
 
@@ -69,27 +71,25 @@ function related(event: SessionEvent, call: LocalToolCall, owner: string) {
 	return (
 		(event.type === "function_call" || event.type === "function_call_output") &&
 		eventDataOf(event)?.call_id === call.call_id &&
-		thread(event) === owner
+		functionThreadOf(event) === owner
 	);
 }
 function complete(event: SessionEvent) {
-	const status = event.metadata?.event_status;
 	return (
-		!!event.event_id &&
-		(status == null || status === "completed") &&
+		!!event.event_id?.trim() &&
+		functionEventCompleted(event) &&
 		event.content?.length === 1 &&
 		event.content[0]?.type === "data"
 	);
 }
 function isTurnStart(event: SessionEvent) {
-	const status = event.metadata?.event_status;
 	return (
 		event.type === "message" &&
 		event.role === "user" &&
 		!threadIdOf(event) &&
 		!event.is_error &&
 		!event.metadata?.is_error &&
-		(status == null || status === "completed")
+		functionEventCompleted(event)
 	);
 }
 
@@ -101,7 +101,7 @@ function conflictingCall(event: SessionEvent, call: LocalToolCall) {
 }
 function receiptCheck(saved: SavedResult) {
 	const { call } = saved;
-	const owner = call.session_thread_id ?? "thrd_main";
+	const owner = normalizeFunctionThread(call.session_thread_id);
 	let anchored = false;
 	let requested = false;
 	let received: string | undefined;

@@ -1,37 +1,15 @@
 import type { ChatToolApproval } from "@openagentkit/sdk/chat";
-import { parseToolArguments, type ToolApprovalDecision } from "@openagentkit/sdk/protocol";
+import type { ToolApprovalDecision } from "@openagentkit/sdk/protocol";
 import { computed, defineComponent, h, type PropType, ref, watch } from "vue";
 import { ToolIcon } from "../icons/index.ts";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
+import { paramSummary, serialize, writeDetails } from "./presentation.ts";
 import toolApprovalCardStrings, { type ToolApprovalCardStrings } from "./strings.ts";
 
 export { type ToolApprovalCardStrings, toolApprovalCardStrings };
 
-function serialize(value: unknown, strings: ToolApprovalCardStrings): string {
-	try {
-		return JSON.stringify(value, null, 2) ?? strings.noParams;
-	} catch {
-		return strings.paramError;
-	}
-}
-
-function paramSummary(args: unknown): string | undefined {
-	const truncate = (text: string) => {
-		const compact = text.replace(/\s+/g, " ").trim();
-		return compact.length > 40 ? `${compact.slice(0, 40)}…` : compact;
-	};
-	if (!args || typeof args !== "object" || Array.isArray(args))
-		return typeof args === "string" && args.trim() ? truncate(args) : undefined;
-	for (const [key, value] of Object.entries(args)) {
-		if (typeof value === "string" && value.trim()) return `${key}: ${truncate(value)}`;
-	}
-	return undefined;
-}
-
 function writePreview(approval: ChatToolApproval, strings: ToolApprovalCardStrings) {
-	const args = parseToolArguments(approval.arguments);
-	const path = typeof args?.file_path === "string" && args.file_path.trim() ? args.file_path : strings.pathUnknown;
-	const target = approval.write_target;
+	const { path, content, target } = writeDetails(approval, strings);
 	return h("div", { class: "grid min-w-0 gap-1" }, [
 		h("p", { class: "font-medium" }, strings.cloudWrite),
 		h("code", { dir: "ltr", class: "whitespace-pre-wrap" }, path),
@@ -43,9 +21,7 @@ function writePreview(approval: ChatToolApproval, strings: ToolApprovalCardStrin
 				class:
 					"max-h-[min(25dvh,12lh)] min-w-0 overflow-auto overscroll-contain rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] p-3 font-mono text-[length:var(--kit-text-caption)] whitespace-pre-wrap [overflow-wrap:anywhere]",
 			},
-			approval.name === "write" && typeof args?.content === "string"
-				? args.content
-				: serialize(args ?? approval.arguments, strings),
+			content,
 		),
 	]);
 }

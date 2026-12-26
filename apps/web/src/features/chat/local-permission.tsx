@@ -11,7 +11,7 @@ import {
 import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { type LocalWorkspace, permissionMode } from "../../lib/local-tools.ts";
+import { canGrantLocal, grantDialog, type LocalWorkspace, permissionMode } from "../../lib/local-tools.ts";
 
 type Grant = "turn" | "session";
 type Props = { workspace: LocalWorkspace; locked?: boolean };
@@ -21,15 +21,7 @@ const modes = ["ask", "turn", "session"] as const;
 function useGrant(workspace: LocalWorkspace, state: LocalToolsState, locked = false) {
 	const { t } = useTranslation("chat");
 	const [choice, choose] = useState<{ mode: Grant; ids: string[]; call: LocalToolsState["pending"] }>();
-	const canGrant =
-		state.enabled &&
-		state.connected &&
-		!locked &&
-		!state.busy &&
-		!state.error &&
-		!state.errorCode &&
-		!state.awaitingConnection &&
-		!state.running;
+	const canGrant = canGrantLocal(state, locked);
 	const valid = choice && canGrant && choice.ids === state.ids && choice.call === state.pending;
 	useLayoutEffect(() => {
 		if (choice && !valid) choose(undefined);
@@ -40,24 +32,19 @@ function useGrant(workspace: LocalWorkspace, state: LocalToolsState, locked = fa
 	function confirm() {
 		choose(undefined);
 		const current = workspace.controller.getSnapshot();
-		if (!valid || !choice || current.ids !== choice.ids || current.pending !== choice.call) return;
+		if (
+			!valid ||
+			!choice ||
+			!canGrantLocal(current, locked) ||
+			current.ids !== choice.ids ||
+			current.pending !== choice.call
+		)
+			return;
 		if (choice.call) void workspace.controller.decide(choice.mode, choice.call);
 		else workspace.controller.setPermission(choice.mode);
 	}
 	const dialog = valid && choice && (
-		<ConfirmDialog
-			title={t(choice.mode === "turn" ? "localTools.confirmTurn" : "localTools.confirmSession")}
-			body={[
-				t(choice.mode === "turn" ? "localTools.turnHint" : "localTools.sessionHint"),
-				t("localTools.grantScope"),
-				t("localTools.warning"),
-				t("localTools.protectedNote"),
-			].join("\n\n")}
-			confirmLabel={t(choice.mode === "turn" ? "localTools.allowTurn" : "localTools.allowSession")}
-			danger={false}
-			onConfirm={confirm}
-			onCancel={() => choose(undefined)}
-		/>
+		<ConfirmDialog {...grantDialog(choice.mode, t)} onConfirm={confirm} onCancel={() => choose(undefined)} />
 	);
 	// 输入框会在滚动时缩放，确认层必须脱离该容器，以免底部按钮被裁切。
 	return { request, dialog: dialog ? createPortal(dialog, document.body) : null, canGrant };

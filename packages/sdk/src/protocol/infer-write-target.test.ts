@@ -8,9 +8,25 @@ it.each([
 	["请把本机项目 src 里的 TODO 按文件汇总到这里的 TODO.md。", "TODO.md"],
 	["我电脑上这个项目 src 里的变更按模块归类，在这里生成 docs/summary.txt。", "docs/summary.txt"],
 	["把本地项目的待办存成项目根目录的 NEXT.md。", "NEXT.md"],
+	["帮我查下这台电脑上这个项目 src 里的 TODO，按来源文件归类，写到这里的 TASKS.md。", "TASKS.md"],
+	["把本机项目 src 里还没做的 TODO 按源文件列清楚，在项目根目录生成 BACKLOG.md。", "BACKLOG.md"],
+	["扫描我电脑上这个项目的 src，把搜到的 TODO 逐个按文件汇总到这里的 work-list.md。", "work-list.md"],
+	["把本地项目 src 中的 TODO 按文件分别列在一个清单里，保存在项目根目录的 next-steps.md。", "next-steps.md"],
+	["我电脑上这个项目 src 下的 TODO，按所在的文件分组，帮我整理成这里的 todo-index.md。", "todo-index.md"],
 	["把本地 notes.md 里唯一的草稿标题改成已审阅。", "notes.md"],
 	["把沙箱里这轮测试的失败项汇总到我电脑的 report.md。", "report.md"],
 	["从云端附件读变更，把结果写入本机项目根目录的 report.md。不要写入云端。", "report.md"],
+	["请把这段话保存到本机 notes.md，不要修改云端。", "notes.md"],
+	["请在本机创建 待办.md。", "待办.md"],
+	["请在本机创建 文件1.md", "文件1.md"],
+	["将报告保存到本机 文件1.md", "文件1.md"],
+	["在本机创建 云端.md", "云端.md"],
+	["在本机创建 本机README.md", "本机README.md"],
+	["保存到本机 云端.md", "云端.md"],
+	["保存到本机 docs/待办.md。", "docs/待办.md"],
+	["保存到本机“本周 TODO.md”。", "本周 TODO.md"],
+	["不要写入云端，只在本机新建一份云端部署说明 README.md", "README.md"],
+	["在本机创建一个介绍云端功能的 README.md", "README.md"],
 ])("按用户的保存对象约束本机文件，保留来源与目标 %s", (text, path) => {
 	const target = inferWriteTarget(text);
 	expect(target).toEqual({ location: "local", path, source: "inferred" });
@@ -25,6 +41,8 @@ it.each([
 	["读取本机 notes.md，导出到云端 /mnt/session/outputs/report.md。", "/mnt/session/outputs/report.md"],
 	["把本机项目汇总保存为云端交付文件 /mnt/session/outputs/result.txt。不修改本机。", "/mnt/session/outputs/result.txt"],
 	["请读取上传的文件，把原文保存到沙箱 /mnt/session/workspace/file.md。", "/mnt/session/workspace/file.md"],
+	["翻译本机 README.md 并保存到云端 /mnt/session/outputs/en.md", "/mnt/session/outputs/en.md"],
+	["翻译本机 README.md，保存到云端“/mnt/session/outputs/本周 进展.md”", "/mnt/session/outputs/本周 进展.md"],
 ])("明确云端输出优先于本机读取 %s", (text, path) => {
 	expect(inferWriteTarget(text)).toEqual({ location: "cloud", path, source: "inferred" });
 });
@@ -37,6 +55,9 @@ it.each([
 	"本机项目生成 a.md，再保存到云端 b.md。",
 	"把本机项目的文件写到这里的 /etc/test.md。",
 	"请在本机创建 my notes.md。",
+	"请在本机创建 本周 TODO.md。",
+	"请把本机项目待办保存到这里的 本周 TODO.md。",
+	"请在本机创建上周.md 和本周.md。",
 ])("不能从歧义和不安全路径获得确定目标 %s", (text) => {
 	expect(inferWriteTarget(text)).toEqual({ location: "confirm", source: "inferred" });
 });
@@ -68,6 +89,8 @@ it.each([
 	["对照云端 /mnt/session/outputs/report.md 修改本机文档", "local", undefined],
 	["用云端附件更新本机 README.md", "local", "README.md"],
 	["用本机 note.md 更新云端 report.md", "cloud", undefined],
+	["不要写入本机，只在云端生成本机环境报告 report.md", "cloud", undefined],
+	["在云端生成本机软件清单 inventory.md", "cloud", undefined],
 	["根据沙箱 /mnt/session/uploads/base.md 修改本机 docs/index.md 的标题", "local", "docs/index.md"],
 	["修改本机 README.md 的标题", "local", "README.md"],
 	["修改本机 README.md 的标题为“云端读写”", "local", "README.md"],
@@ -89,6 +112,10 @@ it.each([
 	"本机的 README.md 最后修改时间是什么时候？",
 	"本机 README.md 不在目录里吗？",
 	"查询本机 README.md 最近的修改",
+	"阅读本机 README.md，总结最近的修改",
+	"读取本机 README.md，总结本次修改",
+	"请看本机 README.md 并解释最近的更新",
+	"使用项目 Skill 生成本机报告 report.md。",
 	"本机的 README.md 上次更新是几点",
 	"读取本机 README.md，告诉我怎么修改配置",
 	"本机项目执行 git status，把结果写入 status.txt",

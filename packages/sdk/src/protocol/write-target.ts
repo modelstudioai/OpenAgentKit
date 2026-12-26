@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { clarificationFunctionName, hasCompleteClarification } from "./clarifications.ts";
 import { isDirectLocalTool, isLocalReadTool } from "./direct-local-tools.ts";
-import { eventDataOf, type SessionEvent, threadIdOf } from "./events.ts";
+import { eventDataOf, functionEventCompleted, functionThreadOf, type SessionEvent, threadIdOf } from "./events.ts";
 
 /** 单轮单文件限制。未提供路径时仍须在实际写入时确认，不传本机绝对路径。 */
 export const WriteTargetSchema = z
@@ -115,10 +115,11 @@ function clarificationEvent(event: SessionEvent, questions: Map<string, unknown>
 	const ask = event.type === "function_call" && data?.name === clarificationFunctionName;
 	if (!ask && event.type !== "function_call_output") return;
 	if (typeof data?.call_id !== "string" || !data.call_id) return { invalid: true } as const;
-	const key = JSON.stringify([threadIdOf(event), data.call_id]);
+	const thread = functionThreadOf(event);
+	if (!thread) return { invalid: true } as const;
+	const key = JSON.stringify([thread, data.call_id]);
 	if (!ask && !questions.has(key)) return;
-	const failed =
-		event.is_error || event.metadata?.is_error || data.is_error || event.metadata?.event_status === "in_progress";
+	const failed = event.is_error || event.metadata?.is_error || data.is_error || !functionEventCompleted(event);
 	if (failed) return { invalid: true } as const;
 	return { ask, key, data };
 }

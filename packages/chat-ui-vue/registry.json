@@ -201,7 +201,7 @@
 		"tool-approval-card": {
 			"file": "src/components/tool-approval-card/index.ts",
 			"deps": ["icons", "kit-i18n"],
-			"extraFiles": ["src/components/tool-approval-card/strings.ts"],
+			"extraFiles": ["src/components/tool-approval-card/strings.ts", "src/components/tool-approval-card/presentation.ts"],
 			"npmDependencies": ["@openagentkit/sdk"]
 		},
 		"tool-approval-group": {

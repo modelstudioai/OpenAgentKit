@@ -1,8 +1,9 @@
 import type { ChatToolApproval } from "@openagentkit/sdk/chat";
-import { parseToolArguments, type ToolApprovalDecision } from "@openagentkit/sdk/protocol";
+import type { ToolApprovalDecision } from "@openagentkit/sdk/protocol";
 import { useMemo, useState } from "react";
 import { ChevronRightIcon, ToolIcon } from "../icons/index.tsx";
 import { format, resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
+import { paramSummary, serialize, writeDetails } from "./presentation.ts";
 import toolApprovalCardStrings, { type ToolApprovalCardStrings } from "./strings.ts";
 
 export interface ToolApprovalCardProps {
@@ -16,28 +17,6 @@ export interface ToolApprovalCardProps {
 }
 
 type Operation = "allow" | "deny" | "refresh" | "draft";
-
-function serialize(value: unknown, strings: ToolApprovalCardStrings): string {
-	try {
-		return JSON.stringify(value, null, 2) ?? strings.noParams;
-	} catch {
-		return strings.paramError;
-	}
-}
-
-/** 参数摘要：首个字符串参数的 key: value；多数场景无需展开即可判断。 */
-function paramSummary(args: unknown): string | undefined {
-	const truncate = (text: string) => {
-		const compact = text.replace(/\s+/g, " ").trim();
-		return compact.length > 40 ? `${compact.slice(0, 40)}…` : compact;
-	};
-	if (!args || typeof args !== "object" || Array.isArray(args))
-		return typeof args === "string" && args.trim() ? truncate(args) : undefined;
-	for (const [key, value] of Object.entries(args)) {
-		if (typeof value === "string" && value.length > 0) return `${key}: ${truncate(value)}`;
-	}
-	return undefined;
-}
 
 /** 主操作只保留允许和拒绝，均为一步直提；不可恢复状态（submitting/submitted）不出任何按钮。 */
 function CardActions({
@@ -100,9 +79,7 @@ function CardActions({
 }
 
 function WritePreview({ approval, strings }: { approval: ChatToolApproval; strings: ToolApprovalCardStrings }) {
-	const args = parseToolArguments(approval.arguments);
-	const path = typeof args?.file_path === "string" && args.file_path.trim() ? args.file_path : strings.pathUnknown;
-	const target = approval.write_target;
+	const { path, content, target } = writeDetails(approval, strings);
 	return (
 		<div className="grid min-w-0 gap-1">
 			<p className="font-medium">{strings.cloudWrite}</p>
@@ -115,9 +92,7 @@ function WritePreview({ approval, strings }: { approval: ChatToolApproval; strin
 				</p>
 			)}
 			<pre className="max-h-[min(25dvh,12lh)] min-w-0 overflow-auto overscroll-contain rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] p-3 font-mono text-[length:var(--kit-text-caption)] whitespace-pre-wrap [overflow-wrap:anywhere]">
-				{approval.name === "write" && typeof args?.content === "string"
-					? args.content
-					: serialize(args ?? approval.arguments, strings)}
+				{content}
 			</pre>
 		</div>
 	);

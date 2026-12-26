@@ -599,20 +599,8 @@ export function LocalToolsButton({
 	const [open, setOpen] = useState(false);
 	const status = localToolStatus(state);
 	const directory = enabledLocalWorkspace(state);
-	const labels = {
-		unsupported: t("localTools.unsupported"),
-		paused: t("localTools.paused"),
-		error: t("localTools.error"),
-		running: t("localTools.running"),
-		approval: t("localTools.approval"),
-
-		enabled: t("localTools.enabled"),
-		connected: t("localTools.connected"),
-		reconnect: t("localTools.reconnect"),
-		authorize: t("localTools.authorize"),
-		resend: t("localTools.resend"),
-	};
-	const label = [t("localTools.title"), directory, status !== "title" && labels[status]].filter(Boolean).join(" · ");
+	const statusLabel = status === "title" ? "" : t(`localTools.${status}`);
+	const label = [t("localTools.title"), directory, statusLabel].filter(Boolean).join(" · ");
 	return (
 		<>
 			<Dialog.Root open={open} onOpenChange={setOpen}>
@@ -626,7 +614,7 @@ export function LocalToolsButton({
 						trailing={
 							status === "title" ? undefined : (
 								<span role="status" className={state.error ? "text-[var(--kit-danger)]" : "text-[var(--kit-accent)]"}>
-									{labels[status]}
+									{statusLabel}
 								</span>
 							)
 						}

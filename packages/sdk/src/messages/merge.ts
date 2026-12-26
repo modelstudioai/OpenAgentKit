@@ -1,4 +1,4 @@
-import { toolIdentityConflict } from "../protocol/events.ts";
+import { functionThreadOf, toolIdentityConflict } from "../protocol/events.ts";
 import {
 	type ArtifactDescriptor,
 	artifactsOf,
@@ -120,16 +120,8 @@ function labelFromCatalog(output: unknown, name: string) {
 }
 
 function functionThread(event: SessionEvent) {
-	const meta = record(event.metadata),
-		data = eventDataOf(event);
-	const a = meta.thread_id,
-		b = meta.session_thread_id;
-	if (a != null && b != null && a !== b) return;
-	const thread = a ?? b ?? "thrd_main";
-	if (typeof thread !== "string" || !thread) return;
-	if (typeof data?.call_id !== "string" || !data.call_id || (meta.call_id != null && meta.call_id !== data.call_id))
-		return;
-	return thread;
+	const id = eventDataOf(event)?.call_id;
+	return typeof id === "string" && id ? (functionThreadOf(event) ?? undefined) : undefined;
 }
 
 function mcpLabel(part: ToolPart, event: SessionEvent) {

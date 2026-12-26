@@ -10,12 +10,13 @@ import {
 	type LocalToolOutput,
 	type LocalToolState,
 	matchFileWrite,
+	normalizeFunctionThread,
 	type WriteTarget,
 	WriteTargetSchema,
 } from "../protocol/index.ts";
 import type { KitClient } from "../providers/kit/client.ts";
 import { createObservable } from "../state.ts";
-import { canonical, confirmedLocalReceipt, type SavedResult } from "./local-receipt.ts";
+import { canonical, confirmedLocalReceipt, type SavedResult, validOutputId } from "./local-receipt.ts";
 
 const catalog = z.object({
 	workspace: z.string(),
@@ -115,7 +116,12 @@ function empty(): LocalToolsState {
 }
 
 function key(c: Pick<LocalToolCall, "session_thread_id" | "request_event_id" | "call_id">) {
-	return JSON.stringify([c.session_thread_id, c.request_event_id, c.call_id]);
+	return JSON.stringify([normalizeFunctionThread(c.session_thread_id), c.request_event_id, c.call_id]);
+}
+
+// 仅比较时归一主线程，传给宿主和 Provider 的调用仍带各自收到的原始身份。
+function canonicalCall(call?: LocalToolCall) {
+	return call && canonical({ ...call, session_thread_id: normalizeFunctionThread(call.session_thread_id) });
 }
 const localErrors = {
 	failed: "本机操作失败，请检查连接与授权。",
@@ -215,9 +221,9 @@ function savedText(call: LocalToolCall) {
 		: null;
 }
 
-function rememberWrite(write: TurnWrite | undefined, call: LocalToolCall, result: LocalToolOutput, ids: string[]) {
+function rememberWrite(write: TurnWrite | undefined, call: LocalToolCall, result: LocalToolOutput) {
 	if (!write || !writes.has(call.name)) return;
-	if (result.is_error || ids.length !== 1 || !ids[0]) write.blocked = true;
+	if (result.is_error) write.blocked = true;
 	else write.lastSaved = savedText(call);
 }
 
@@ -489,15 +495,22 @@ export function createLocalToolsController(client: Client, host: Host) {
 	async function submit(id: string, call: LocalToolCall, result: LocalToolOutput, signal: AbortSignal) {
 		if (result.is_error) resetPermission();
 		const write = turn?.write;
-		retryResult = { turnEventId: turn?.eventId, call, result };
+		const saved: SavedResult = { turnEventId: turn?.eventId, call, result };
+		retryResult = saved;
 		const accepted = await client.submitLocalToolOutput(id, result, signal);
 		signal.throwIfAborted();
-		acceptResult(call, result, accepted.event_ids, write);
+		const ids = accepted?.event_ids;
+		if (saved !== retryResult) return;
+		if (!Array.isArray(ids) || ids.length !== 1 || !validOutputId(ids[0], saved)) {
+			// 已收到受理响应但无法确定输出事件。即使旧待办仍可见，也只能按原回执查历史。
+			retryResult.historyOnly = true;
+			throw new LocalToolError("receipt");
+		}
+		acceptResult(call, result, write);
 	}
 
-	function acceptResult(call: LocalToolCall, result: LocalToolOutput, ids: string[], write?: TurnWrite) {
-		rememberWrite(write, call, result, ids);
-		if (ids.length !== 1 || !ids[0]) resetPermission();
+	function acceptResult(call: LocalToolCall, result: LocalToolOutput, write?: TurnWrite) {
+		rememberWrite(write, call, result);
 		if (call.name === "kit_local_catalog" && !result.is_error) catalogs.add(key(call));
 		handled.add(key(call));
 		retryResult = undefined;
@@ -554,8 +567,11 @@ export function createLocalToolsController(client: Client, host: Host) {
 	function fromCurrentCatalog(remote: LocalToolState, call: LocalToolCall) {
 		const matches = remote.catalogs?.filter((c) => c.request_event_id === call.request_event_id);
 		const source = matches?.length === 1 ? matches[0] : undefined;
-		const thread = (id?: string) => id ?? "thrd_main";
-		if (!source || thread(call.session_thread_id) !== thread(source.session_thread_id)) return false;
+		if (
+			!source ||
+			normalizeFunctionThread(call.session_thread_id) !== normalizeFunctionThread(source.session_thread_id)
+		)
+			return false;
 		return catalogs.has(
 			key({
 				session_thread_id: source.session_thread_id,
@@ -612,7 +628,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 		const receipt = await confirmedLocalReceipt(client, id, saved, signal);
 		signal.throwIfAborted();
 		if (!receipt || owner !== turn || active !== current || saved !== retryResult) throw new LocalToolError("receipt");
-		acceptResult(saved.call, saved.result, [receipt], owner.write);
+		acceptResult(saved.call, saved.result, owner.write);
 		// 后续调用由下一次刷新重新取待办，不消费对账前的快照。
 	}
 	async function processNext(
@@ -629,14 +645,15 @@ export function createLocalToolsController(client: Client, host: Host) {
 		const saved = retryResult;
 		// 原调用已不在待办时先核对历史，不能据此重跑或假定成功。
 		const pending = remote.pending.find((item) => key(item) === key(saved.call));
-		if (!pending) return reconcileResult(id, current, saved, remote, signal);
+		if (!pending || saved.historyOnly) return reconcileResult(id, current, saved, remote, signal);
 		const next = nextCall({ ...remote, pending: [pending] }, current);
-		if (canonical(next?.call) !== canonical(saved.call)) throw new LocalToolError("stale");
+		if (canonicalCall(next?.call) !== canonicalCall(saved.call)) throw new LocalToolError("stale");
 		await submit(id, saved.call, saved.result, signal);
 	}
 
 	function verifyDecision(approval: Approval, call?: LocalToolCall) {
-		if (call && canonical(state().pending) === approval.original && canonical(call) === approval.original) return;
+		if (call && canonicalCall(state().pending) === approval.original && canonicalCall(call) === approval.original)
+			return;
 		if (turn?.write) turn.write.blocked = true;
 		throw new LocalToolError("stale");
 	}
@@ -815,7 +832,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 		}
 		const next = nextCall(remote, current);
 		if (!next) set({ pending: undefined });
-		else if (canonical(next.call) !== canonical(state().pending)) {
+		else if (canonicalCall(next.call) !== canonicalCall(state().pending)) {
 			set({ pending: undefined, ...failure(new LocalToolError("stale")) });
 		}
 	}
@@ -911,8 +928,8 @@ export function createLocalToolsController(client: Client, host: Host) {
 			if (typeof allow !== "boolean" && allow !== "turn" && allow !== "session") return;
 			const pending = state().pending;
 			if (!pending) return;
-			const original = canonical(pending);
-			if (expectedCall !== undefined && canonical(expectedCall) !== original) return;
+			const original = canonicalCall(pending);
+			if (!original || (expectedCall !== undefined && canonicalCall(expectedCall) !== original)) return;
 			await check({ decision: allow, original });
 		},
 		retry: () => check(undefined, true),

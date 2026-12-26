@@ -26,6 +26,7 @@ function collectStrings(dir, out = []) {
 const pairs = [
 	"src/theme.css",
 	"src/components/clarification-card/form.ts",
+	"src/components/tool-approval-card/presentation.ts",
 	"src/components/process/tool-summary/index.ts",
 ].map((file) => ({ from: file, to: file }));
 for (const file of collectStrings(join(sourceRoot, "src/components"))) {

@@ -186,8 +186,8 @@ describe("单轮写入位置", () => {
 		client.submitLocalToolOutput.mockResolvedValueOnce({ event_ids: [] });
 		await dispatch(call);
 		await dispatch({ ...another("repeated"), arguments: call.arguments });
-		expect(controller.getSnapshot().pending).toBeUndefined();
-		expect(client.submitLocalToolOutput.mock.calls.at(-1)?.[1]).toMatchObject({ call_id: "repeated", is_error: true });
+		expect(controller.getSnapshot()).toMatchObject({ errorCode: "receipt", permission: "ask" });
+		expect(client.submitLocalToolOutput).toHaveBeenCalledOnce();
 		expect(run).toHaveBeenCalledOnce();
 	});
 

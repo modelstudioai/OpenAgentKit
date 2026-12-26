@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -82,6 +82,39 @@ function scoped(
 		call: { name, arguments: args, call_id: id, request_event_id: id },
 	};
 }
+
+it.each([undefined, "thrd_main"])("主线程缺省和显式别名共用执行占位，保留动态线程区分（起始 %s）", async (thread) => {
+	await host.request({ op: "list" });
+	await bind(["write"]);
+	const input = scoped("t", undefined, "log.txt", true);
+	const execute = (session_thread_id?: string) =>
+		host.request({ ...input, bindingId, call: { ...input.call, session_thread_id } });
+	await expect(execute(thread)).resolves.toMatchObject({ is_error: false });
+	const file = join(workspace, "log.txt");
+	await writeFile(file, "later");
+	await expect(execute(thread ? undefined : "thrd_main")).resolves.toMatchObject({ is_error: false });
+	expect(await readFile(file, "utf8")).toBe("later");
+	await bind(["write"]);
+	await expect(execute(thread ? undefined : "thrd_main")).resolves.toMatchObject({ is_error: true });
+	expect(await readFile(file, "utf8")).toBe("later");
+	await expect(execute("thrd_other")).resolves.toMatchObject({ is_error: false });
+	expect(await readFile(file, "utf8")).toBe("scoped");
+});
+
+it.each([undefined, "thrd_main"])("重启后兼容旧账本中的主线程键 %s", async (thread) => {
+	await host.request({ op: "list" });
+	await bind(["write"]);
+	const input = scoped("t", undefined, "never.txt", true);
+	const key = createHash("sha256")
+		.update(JSON.stringify(["local", "s", thread, input.call.request_event_id, input.call.call_id]))
+		.digest("hex");
+	await mkdir(stateDir, { recursive: true });
+	await writeFile(join(stateDir, `${key}.json`), JSON.stringify({ state: "executing" }), { mode: 0o600 });
+	await expect(
+		host.request({ ...input, call: { ...input.call, session_thread_id: thread ? undefined : "thrd_main" } }),
+	).resolves.toMatchObject({ is_error: true });
+	expect(await readdir(workspace)).not.toContain("never.txt");
+});
 
 it("同轮新 ID 和其他线程都不能重复替换文件，原调用仍复用回执，外部修改不被覆盖", async () => {
 	await host.request({ op: "list" });

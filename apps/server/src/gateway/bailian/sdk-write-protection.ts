@@ -22,7 +22,11 @@ const fileActionRule =
 	"先区分来源和目标。被否定的位置不能写入。用 A 更新 B、向 B 写入 A 都只写 B。" +
 	"本机用 kit_local_read(path) 读取，kit_local_write 或 kit_local_edit 的 path 指向本机目标；云端 write 或 edit 的 file_path 指向云端目标。" +
 	"遵守本轮限制，不用命令代替写入。方向冲突或多个交付目标先用 kit_ask_user 确认。";
-export const localSourceRule = sourceRule + "\n" + fileActionRule;
+const priorRule = `${sourceRule}\n${fileActionRule}`;
+const targetRule =
+	"按用户要求的交付位置选择工具，标题、正文和文件名里提到的本机或云端不代表交付位置。保留完整文件名和空格。" +
+	"读本机项目后保存到这里或项目根目录，沿用该项目。查询修改记录只读。写前检查文件是否存在用 list 或 glob，成功后不要重复写。";
+export const localSourceRule = `${priorRule}\n${targetRule}`;
 
 // 当前九项本机入口、澄清工具，外加唯一的一组受限云端内置工具。
 const protectedToolCount = kitLocalFunctions().length + 2;
@@ -172,8 +176,8 @@ export async function localSessionOverride(context: ProjectRuntimeContext, id: s
 	// SDK 返回原文，可以包含字面量 [redacted]。缺少原文时保留普通引用，不覆盖指令。
 	if (!pinned || typeof pinned.original !== "string") return;
 	const original = pinned.original;
-	const addition = original.endsWith(sourceRule) ? fileActionRule : localSourceRule;
-	const system = original.endsWith(localSourceRule) ? original : `${original}\n${addition}`;
+	const suffix = [localSourceRule, priorRule, sourceRule].find((rule) => original.endsWith(rule));
+	const system = suffix ? original + localSourceRule.slice(suffix.length) : `${original}\n${localSourceRule}`;
 	return { type: "agent_with_overrides" as const, id, version: pinned.version, system };
 }
 
@@ -216,7 +220,9 @@ export async function verifiedKitSession(
 	if (
 		!preset ||
 		typeof agent.system !== "string" ||
-		(!agent.system.endsWith(localSourceRule) && !agent.system.endsWith(sourceRule)) ||
+		(!agent.system.endsWith(localSourceRule) &&
+			!agent.system.endsWith(priorRule) &&
+			!agent.system.endsWith(sourceRule)) ||
 		!consistentSnapshot(agent, agent.tools) ||
 		!consistentSnapshot(raw, agent.tools)
 	)

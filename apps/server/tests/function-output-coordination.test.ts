@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { channel } from "node:diagnostics_channel";
 import { setImmediate } from "node:timers/promises";
 import type { ClarificationResponse, LocalToolOutput, SessionEvent } from "@openagentkit/sdk/protocol";
@@ -96,8 +97,82 @@ async function setup(localKind: "catalog" | "call" = "call") {
 	const submit = () => sessions.submitLocalToolOutput(id, output, authorize);
 	const reply = () => sessions.submitClarification(id, answer, authorize);
 	const ledger = () => usageLimits.functionSubmission(id, output);
-	return { id, sessions, buffers, gateway, submit, reply, send, accept, detail, history, authorize, ledger };
+	return { id, sessions, buffers, gateway, submit, reply, send, accept, detail, history, authorize, ledger, output };
 }
+
+it.each([undefined, "thrd_main"])("同一轮主线程表示变化可核对待办，回填保留原请求字段（起始 %s）", async (thread) => {
+	const f = await setup("catalog");
+	const request = f.history.find((e) => e.event_id === "req_local")!;
+	request.metadata = { thread_id: thread };
+	const before = await f.sessions.localTools(f.id);
+	expect(before.pending).toHaveLength(1);
+	expect(before.pending[0]?.session_thread_id).toBe(thread);
+	request.metadata = { thread_id: thread ? undefined : "thrd_main" };
+	f.send.mockResolvedValueOnce({ event_ids: ["out_local"] });
+	const submit = () => f.sessions.submitLocalToolOutput(f.id, { ...f.output, session_thread_id: thread }, f.authorize);
+	await expect(submit()).resolves.toEqual({ event_ids: ["out_local"] });
+	expect(f.send.mock.calls[0]?.[1].session_thread_id).toBe(thread);
+	expect((await f.sessions.localTools(f.id)).pending).toEqual([]);
+	await expect(submit()).rejects.toMatchObject({ code: "conflict" });
+	expect(f.send).toHaveBeenCalledOnce();
+});
+
+it.each(["catalog", "ask"] as const)("冲突的 %s 调用身份不能出现在任一相关待办中", async (which) => {
+	const f = await setup("catalog");
+	const id = which === "catalog" ? "local" : "ask";
+	f.history.find((e) => e.event_id === `req_${id}`)!.metadata = { call_id: id === "local" ? "ask" : "local" };
+	expect((await f.sessions.localTools(f.id)).pending).toEqual([]);
+	expect((await f.sessions.clarifications(f.id)).pending).toEqual([]);
+	await expect(f.submit()).rejects.toMatchObject({ code: "conflict" });
+	await expect(f.reply()).rejects.toMatchObject({ code: "conflict" });
+	expect(f.send).not.toHaveBeenCalled();
+});
+
+const storedKey = (thread?: string) =>
+	`function:${createHash("sha256")
+		.update(JSON.stringify([thread, "req", "call"]))
+		.digest("hex")}`;
+const acceptedOutput = { request_event_id: "req", call_id: "call", output: "ok", is_error: false };
+it.each([undefined, "thrd_main"])("用量账本识别旧主线程键 %s，锁内拒绝重新发送与未知回执", async (thread) => {
+	const {
+		id,
+		services: { usageLimits },
+		db,
+	} = await localToolSession();
+	const payload = { ...acceptedOutput, session_thread_id: thread ? undefined : "thrd_main" };
+	const hash = createHash("sha256")
+		.update(JSON.stringify([false, "ok"]))
+		.digest("hex");
+	const seed = db.prepare(
+		"INSERT INTO kit_usage_limit_requests(session_id,request_key,member_id,request_hash,status,event_ids,created_at) VALUES (?,?,?,?,?,?,?)",
+	);
+	seed.run(id, storedKey(thread), "owner", hash, "accepted", '["ack"]', new Date().toISOString());
+	const send = vi.fn(async () => ({ event_ids: ["second"] }));
+	const submit = () => usageLimits.runFunctionOutput(id, payload, send, async () => {});
+	expect(await usageLimits.functionSubmission(id, payload)).toBe("accepted");
+	await expect(submit()).resolves.toEqual({ event_ids: ["ack"] });
+	expect(await usageLimits.functionSubmission(id, { ...payload, session_thread_id: "thrd_other" })).toBeUndefined();
+	db.prepare("UPDATE kit_usage_limit_requests SET status='uncertain' WHERE session_id=?").run(id);
+	await expect(submit()).rejects.toMatchObject({ code: "conflict" });
+	seed.run(id, storedKey(payload.session_thread_id), "owner", hash, "settled", '["other"]', new Date().toISOString());
+	await expect(submit()).rejects.toMatchObject({ code: "conflict" });
+	expect(send).not.toHaveBeenCalled();
+});
+
+it("主线程别名并发通过同一成员锁，只有一笔实际提交", async () => {
+	const {
+		id,
+		services: { usageLimits },
+	} = await localToolSession();
+	const post = vi.fn(async () => ({ event_ids: ["ack"] }));
+	const results = await Promise.all(
+		[undefined, "thrd_main"].map((session_thread_id) =>
+			usageLimits.runFunctionOutput(id, { ...acceptedOutput, session_thread_id }, post, async () => {}),
+		),
+	);
+	expect(results).toEqual([{ event_ids: ["ack"] }, { event_ids: ["ack"] }]);
+	expect(post).toHaveBeenCalledOnce();
+});
 
 it.each(["catalog", "call"] as const)(
 	"同批 %s 与澄清按会话串行回填，重复请求被拦截，下一项使用缩减后的待办",
