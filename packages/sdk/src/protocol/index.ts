@@ -264,7 +264,7 @@ export {
  */
 export type { paths as OpenApiPaths } from "./generated/openapi-types.ts";
 export * from "./groups.ts";
-export { inferExactCopy, inferWriteTarget } from "./infer-write-target.ts";
+export { inferWriteTarget } from "./infer-write-target.ts";
 export * from "./local-tools.ts";
 export * from "./mcp-directive.ts";
 export {

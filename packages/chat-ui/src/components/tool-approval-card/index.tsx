@@ -257,7 +257,7 @@ function ApprovalRequest({
 			/>
 			{approval.write_blocked && (
 				<p role="alert" className="text-[var(--kit-danger)]">
-					{strings[approval.write_block_reason ?? "blocked"]}
+					{strings.blocked}
 				</p>
 			)}
 			{cloudWrite && <WritePreview approval={approval} strings={strings} />}
@@ -271,7 +271,7 @@ function ApprovalRequest({
 				operation={operation}
 				onAllow={() => void decide("allow")}
 				onDeny={() => void decide("deny")}
-				onDraft={cloudWrite && !approval.write_block_reason && onDenyAndDraft ? () => void decide("draft") : undefined}
+				onDraft={cloudWrite && onDenyAndDraft ? () => void decide("draft") : undefined}
 				onRefresh={refresh}
 				onStop={onStop}
 				strings={strings}

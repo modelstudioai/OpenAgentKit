@@ -210,27 +210,6 @@ describe("单轮写入位置", () => {
 		expect(run).toHaveBeenCalledOnce();
 	});
 
-	it.each([true, undefined] as const)("仅在服务端支持时回填原文读取证明 (%s)", async (supported) => {
-		const { start, remote, bind, dispatch, run, client } = fixture();
-		const target = { location: "cloud", path: "/mnt/session/outputs/note.md", source: "inferred" } as const;
-		bind.mockReturnValue(modern);
-		remote.write_target = target;
-		remote.read_proof_supported = supported;
-		await start(false, target);
-		const proof = { complete: true, bytes: 8 };
-		const result = { output: "原文\r\n", is_error: false, read_proof: proof };
-		run.mockResolvedValue(result);
-		await dispatch({ ...call, name: read.name, arguments: { path: "notes.txt" } });
-		const submitted = client.submitLocalToolOutput.mock.calls.at(-1)?.[1];
-		expect(submitted).toMatchObject({
-			output: result.output,
-			call_id: call.call_id,
-			session_thread_id: call.session_thread_id,
-		});
-		if (supported) expect(submitted?.read_proof).toEqual(proof);
-		else expect(submitted).not.toHaveProperty("read_proof");
-	});
-
 	it("绑定标识无效时撤销旧授权，不能靠重试接回待办，升级重连后可接收新一轮", async () => {
 		const { controller, remote, run, client, bind, start, dispatch } = fixture();
 		await start(true);

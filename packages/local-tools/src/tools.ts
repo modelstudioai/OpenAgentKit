@@ -19,8 +19,6 @@ export interface FunctionDefinition {
 export interface Result {
 	output: string;
 	is_error: boolean;
-	/** 仅完整、未经改写的本机文本读取结果可携带。 */
-	read_proof?: { complete: true; bytes: number };
 }
 
 export interface Action {

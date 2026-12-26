@@ -246,30 +246,6 @@ it("宿主拒绝不规范目标、越界路径、缺失轮次和未确认的手�
 	expect(await readdir(temp)).not.toContain("receipts");
 });
 
-it("完整读取证明保留首尾字节、空文件和原生行号，截段或隐私替换后不提供", async () => {
-	await host.request({ op: "list" });
-	await bind(["read"]);
-	const path = "notes.txt";
-	async function read(text: string, range: Record<string, number> = {}) {
-		await writeFile(join(workspace, path), text);
-		return call("kit_local_read", { path, ...range });
-	}
-	for (const text of ["", "1\t草稿\r\n  第二行\n", "a".repeat(24 * 1024)]) {
-		expect(await read(text)).toEqual({
-			output: text,
-			is_error: false,
-			read_proof: { complete: true, bytes: Buffer.byteLength(text) },
-		});
-	}
-	for (const text of ["\uFEFF草稿", "password=PRIVATE", "a".repeat(24 * 1024 + 1), "a\n".repeat(300)]) {
-		const result = await read(text);
-		expect(result.output).not.toEqual(text);
-		expect(result).not.toHaveProperty("read_proof");
-	}
-	expect(await read("a\n", { lines: 1 })).toEqual({ output: "a", is_error: false });
-	expect(await read("", { start_line: 2 })).not.toHaveProperty("read_proof");
-});
-
 it("文件工具限制工作区、敏感路径、系统链接和输出大小，grep 按字面匹配", async () => {
 	await writeFile(join(temp, "outside.txt"), "PRIVATE");
 	await writeFile(join(workspace, ".env.local"), "PRIVATE");

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { eventDataOf, type SessionEvent, sessionStatusOf, stopReasonOf, threadIdOf } from "./events.ts";
-import { isCloudRead, parseToolArguments, WriteTargetSchema, writeScope } from "./write-target.ts";
+import { isCloudRead, matchFileWrite, WriteTargetSchema, writeScope } from "./write-target.ts";
 
 export const ToolApprovalDecisionSchema = z.object({
 	batch_id: z.string().min(1),
@@ -13,7 +13,6 @@ export type ToolApprovalDecision = z.infer<typeof ToolApprovalDecisionSchema>;
 export const ToolApprovalSchema = z.object({
 	write_target: WriteTargetSchema.optional(),
 	write_blocked: z.boolean().optional(),
-	write_block_reason: z.enum(["copy_mismatch", "copy_unverified"]).optional(),
 	batch_id: z.string(),
 	call_id: z.string(),
 	request_event_id: z.string().nullable(),
@@ -125,21 +124,13 @@ export function restrictApprovals(
 		write_target: target,
 		requests: state.requests.map((request) => {
 			if (isCloudRead(request.tool_type, request.name)) return request;
-			const args = parseToolArguments(request.arguments);
-			const path = args?.file_path;
-			const validPath = typeof path === "string" && WriteTargetSchema.safeParse({ location: "cloud", path }).success;
 			const allowed =
-				(target.location === "cloud" || (target.location === "confirm" && !target.source)) &&
 				!local &&
 				!scope.unanswered &&
-				request.tool_type === "builtin" &&
-				(request.name === "write" || request.name === "edit") &&
 				!!request.request_event_id &&
 				writes.size === 1 &&
 				writes.has(request.request_event_id) &&
-				validPath &&
-				(args?.path === undefined || args.path === path) &&
-				(!target.path || target.path === path);
+				!!matchFileWrite(target, "cloud", request);
 			return { ...request, write_target: target, write_blocked: !allowed };
 		}),
 	};

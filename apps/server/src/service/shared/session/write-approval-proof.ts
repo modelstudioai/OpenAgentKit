@@ -2,13 +2,8 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
 	eventDataOf,
-	inferExactCopy,
 	interruptThreadOf,
-	isDirectLocalTool,
 	isLocalReadTool,
-	type LocalToolCall,
-	type LocalToolOutput,
-	parseToolArguments,
 	type SessionEvent,
 	stopReasonOf,
 	type ToolApprovalsResponse,
@@ -27,8 +22,16 @@ const protectedFunctions = new Set<unknown>(["kit_local_catalog", "kit_ask_user"
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 const mainUser = (e: SessionEvent) => e.type === "message" && e.role === "user" && !threadIdOf(e);
 const textOf = (e: SessionEvent) => e.content?.map((b) => (b.type === "text" ? b.text : "")).join("") ?? "";
-const incomplete = (e: SessionEvent) =>
-	e.metadata?.event_status === "in_progress" || e.is_error === true || e.metadata?.is_error === true;
+
+// 旧快照可省略 event_status。声明了生命周期时，失败、取消及未知状态均不能佐证成功。
+function completed(event: SessionEvent) {
+	const status = event.metadata?.event_status;
+	return status == null || status === "completed";
+}
+
+function failed(event: SessionEvent) {
+	return event.is_error === true || event.metadata?.is_error === true || eventDataOf(event)?.is_error === true;
+}
 
 function matchesReceipt(
 	receipt: Receipt | undefined,
@@ -37,7 +40,9 @@ function matchesReceipt(
 	protectedTurn: boolean,
 ) {
 	if (!receipt?.ids || !user.event_id || user.event_id !== original.event_id) return false;
-	if (incomplete(user) || incomplete(original)) return false;
+	if (!completed(user) || !completed(original) || failed(user) || failed(original)) return false;
+	const owner = evidenceThread(user);
+	if (owner === null || owner !== evidenceThread(original)) return false;
 	const text = textOf(user);
 	if (!text || text !== textOf(original) || receipt.hash !== digest(text)) return false;
 	return receipt.ids.includes(user.event_id) || (!protectedTurn && !receipt.ids.length);
@@ -46,11 +51,11 @@ function matchesReceipt(
 function ordinaryTurn(state: ToolApprovalsResponse, user: SessionEvent | undefined) {
 	// 旧审批及无账本身份保留现有行为。受限集合内的写工具至少要能确认本轮主消息。
 	const write = state.requests.some((r) => r.tool_type === "builtin" && (r.name === "write" || r.name === "edit"));
-	return !write || (!!user?.event_id && !!textOf(user) && !incomplete(user));
+	return !write || (!!user?.event_id && !!textOf(user) && completed(user) && !failed(user));
 }
 
-// 只有 thrd_main 与缺省等价。动态主线程在 SDK 的通用投影中会省略，复制校验须保留其原值。
-function copyThread(event: SessionEvent) {
+// threadIdOf 为展示合并动态主线程。审批证据必须保留原 ID，仅缺省和 thrd_main 等价。
+function evidenceThread(event: SessionEvent) {
 	const { thread_id, session_thread_id } = event.metadata ?? {};
 	if (thread_id != null && session_thread_id != null && thread_id !== session_thread_id) return null;
 	const thread = thread_id ?? session_thread_id;
@@ -58,189 +63,118 @@ function copyThread(event: SessionEvent) {
 	return typeof thread === "string" && /^(?:thrd|sthr)_[\w-]+$/.test(thread) ? thread : null;
 }
 
-/** 只核对当前轮的安全相关输入。忽略时间戳、生成进度以外的传输元数据和模型正文。 */
-function facts(events: SessionEvent[], user: SessionEvent, exact = false) {
+/** 只核对当前轮的安全相关输入。忽略时间戳、无关传输元数据和模型正文。 */
+function facts(events: SessionEvent[], user: SessionEvent) {
 	return events
 		.slice(events.lastIndexOf(user) + 1)
 		.filter((e) => ["interrupt", "function_call", "function_call_output", "tool_approval_request"].includes(e.type))
 		.map((e) => ({
 			id: e.event_id,
 			type: e.type,
-			thread: e.type === "interrupt" ? interruptThreadOf(e) : threadIdOf(e),
-			copyThread: exact ? copyThread(e) : undefined,
-			completed: exact && e.metadata?.event_status === "completed",
-			running: e.metadata?.event_status === "in_progress",
-			failed: e.is_error === true || e.metadata?.is_error === true || eventDataOf(e)?.is_error === true,
+			thread: e.type === "interrupt" ? interruptThreadOf(e) : evidenceThread(e),
+			completed: completed(e),
+			failed: failed(e),
 			role: e.role,
 			data: eventDataOf(e),
 		}));
 }
 
 type Action = ReturnType<typeof facts>[number];
-type CopyRead = { turn: string; proofs: Set<string>; probes: Set<string> };
-
-// 只关联已受理的完整本机读取。保留摘要，不保留参数、路径或正文。
-function readKey(
-	thread: string | undefined,
-	request: string,
-	call: unknown,
-	output: string | undefined,
-	input: Record<string, unknown>,
-	content: string,
-) {
-	const owner = thread === "thrd_main" ? undefined : thread;
-	return digest(JSON.stringify([owner, request, call, output, input.path, input.start_line, input.lines, content]));
-}
-
-function copyIntent(user: SessionEvent) {
-	const text = textOf(user);
-	// 受保护主消息的第一行是 Kit 写入限制，只有后面的用户需求能声明原样复制。
-	const target = writeScope([user])?.target;
-	return inferExactCopy(
-		text.slice(text.indexOf("\n") + 1),
-		target?.location === "cloud" && !target.source ? target.path : undefined,
-	);
-}
-
-function pastFirstLine(input: Record<string, unknown>) {
-	return typeof input.start_line === "number" && Number.isInteger(input.start_line) && input.start_line > 1;
-}
-
-function readKind(input: Record<string, unknown>, output: LocalToolOutput) {
-	if (!output.read_proof && output.output === "" && pastFirstLine(input)) return "probe";
-	if (input.start_line !== undefined && input.start_line !== 1) return;
-	if (output.read_proof?.complete && output.read_proof.bytes === Buffer.byteLength(output.output)) return "full";
-}
-
-function sourceRequest(event: Action, path: string, previous?: string) {
-	if (event.type !== "function_call" || localFileTool(event.data) !== "kit_local_read" || !event.id) return;
-	const input = parseToolArguments(event.data?.arguments);
-	if (!input || (input.path !== path && !pastFirstLine(input))) return;
-	const prior = input.path === path ? previous : undefined;
-	return { id: event.id, input, prior };
-}
-
-// 只允许先前已证实的同源快照探测紧邻文件末尾的下一行。空读绝不成为新原文。
-function atEnd(input: Record<string, unknown>, prior: string) {
-	const next = prior.split("\n").length + (prior.endsWith("\n") ? 0 : 1);
-	return !!prior && pastFirstLine(input) && input.start_line === next;
-}
-
-function sourceOutput(event: Action, request: NonNullable<ReturnType<typeof sourceRequest>>, reads: CopyRead) {
-	const output = event.data?.output;
-	if (event.type !== "function_call_output" || event.failed || event.role !== "tool" || typeof output !== "string")
-		return;
-	if (event.copyThread === null) return;
-	const key = readKey(event.copyThread, request.id, event.data?.call_id, event.id, request.input, output);
-	if (reads.proofs.has(key)) return output;
-	if (event.completed && output === "" && request.prior && reads.probes.has(key) && atEnd(request.input, request.prior))
-		return request.prior;
-}
-
-function confirmedSource(
-	history: Action[],
-	reads: CopyRead,
-	approval: ToolApprovalsResponse["requests"][number],
-	path: string,
-) {
-	const pending = new Map<unknown, NonNullable<ReturnType<typeof sourceRequest>>>();
-	let content: string | undefined;
-	for (const event of history.filter((e) => e.thread === approval.session_thread_id)) {
-		if (event.id === approval.request_event_id) return pending.size ? undefined : content;
-		const call = event.data?.call_id;
-		const source = sourceRequest(event, path, content);
-		if (source) pending.set(call, source);
-		const request = pending.get(call);
-		if (!request || source) continue;
-		const output = sourceOutput(event, request, reads);
-		if (output === undefined || (content !== undefined && content !== output)) return;
-		content = output;
-		pending.delete(call);
-	}
-}
-
-function localFileTool(data: Action["data"]) {
-	return isLocalReadTool(data?.name) ? data.name : undefined;
-}
-
 const searches = new Set<unknown>(["kit_local_list", "kit_local_glob", "kit_local_grep"]);
 
-function finishAction(action: Action, tool: unknown, readThreads: Set<Action["thread"]>, state: ToolApprovalsResponse) {
+function finishAction(
+	action: Action,
+	tool: unknown,
+	readThreads: Set<Action["thread"]>,
+	writeThreads: Set<Action["thread"]>,
+) {
 	const output = action.data?.output;
-	const hasResult = action.role === "tool" && typeof output === "string" && output.length > 0;
+	if (action.role !== "tool" || typeof output !== "string") return false;
 	if (!action.failed) {
-		if (tool === "kit_local_read" && hasResult) readThreads.add(action.thread);
+		if (tool === "kit_local_read" && output) readThreads.add(action.thread);
 		return true;
 	}
-	// 仅在同线程已拿到原文且云端文件已锁定时，允许用户继续审核。辅助检索失败不授予写权限。
-	const target = state.write_target;
-	return (
-		!!target?.path &&
-		target.location === "cloud" &&
-		hasResult &&
-		searches.has(tool) &&
-		readThreads.has(action.thread) &&
-		state.requests.some((r) => r.session_thread_id === action.thread)
-	);
+	// 只接受已完成的显式检索错误。原读取、检索和当前云写请求须处于同一原始线程。
+	return !!output && searches.has(tool) && readThreads.has(action.thread) && writeThreads.has(action.thread);
 }
 
-function validAction({ id, running, failed, type }: Action) {
-	return !!id && !running && (!failed || type === "function_call_output");
+function validAction(action: Action, owner: string | undefined) {
+	if (!action.id || !action.completed || action.thread === null) return false;
+	if (action.thread !== owner && !action.thread?.startsWith("sthr_")) return false;
+	return !action.failed || action.type === "function_call_output";
 }
 
-function hasDirectCall(history: Action[]) {
-	return history.some((e) => e.type === "function_call" && isDirectLocalTool(e.data?.name));
+function approvalThreads(history: Action[], state: ToolApprovalsResponse) {
+	const threads = new Set<Action["thread"]>();
+	if (state.write_target?.location !== "cloud" || !state.write_target.path) return threads;
+	// 审批 DTO 不保留动态主线程身份，按审批事件和本批调用回查原始线程。
+	for (const action of history) {
+		if (action.type !== "tool_approval_request") continue;
+		if (
+			state.requests.some(
+				(r) =>
+					r.request_event_id === action.id &&
+					r.call_id === action.data?.call_id &&
+					r.batch_id === action.data?.batch_id,
+			)
+		)
+			threads.add(action.thread);
+	}
+	return threads;
 }
 
-function unresolvedFunctions(status: SessionEvent) {
+function completeBatch(state: ToolApprovalsResponse, status?: SessionEvent) {
+	if (!status || !completed(status) || failed(status) || state.requests.length !== state.pending_call_ids.length)
+		return false;
 	const pending = stopReasonOf(status)?.pending_function_call_ids;
-	return pending != null && (!Array.isArray(pending) || pending.length > 0);
+	return pending == null || (Array.isArray(pending) && !pending.length);
 }
 
 function interruptedOtherThread(thread: Action["thread"], state: ToolApprovalsResponse) {
 	return !!thread && !state.requests.some((r) => r.session_thread_id === thread);
 }
 
-function completeActions(history: Action[], state: ToolApprovalsResponse) {
+function checkActions(history: Action[], state: ToolApprovalsResponse, owner: string | undefined) {
+	const writeThreads = approvalThreads(history, state);
+	let direct = false;
 	const pending = new Map<string, unknown>();
 	const readThreads = new Set<Action["thread"]>();
 	const calls = new Set<string>();
 	const valid = history.every((action) => {
 		const { type, thread, data } = action;
-		if (!validAction(action)) return false;
+		if (!validAction(action, owner)) return false;
 		if (type === "interrupt") return interruptedOtherThread(thread, state);
 		if (!data || typeof data.call_id !== "string" || !data.call_id) return false;
 		if (type === "tool_approval_request") return true;
 		const key = JSON.stringify([thread, data.call_id]);
 		if (type === "function_call_output") {
 			const tool = pending.get(key);
-			return pending.delete(key) && finishAction(action, tool, readThreads, state);
+			return pending.delete(key) && finishAction(action, tool, readThreads, writeThreads);
 		}
 		if (calls.has(key)) return false;
 		calls.add(key);
-		const tool = localFileTool(data);
-		pending.set(key, tool);
-		return protectedFunctions.has(data.name) || !!tool;
+		pending.set(key, data.name);
+		const read = isLocalReadTool(data.name);
+		direct ||= read;
+		return read || protectedFunctions.has(data.name);
 	});
-	return valid && !pending.size;
+	if (valid && !pending.size) return { direct };
 }
 
 /** 成员复用用量账本。无用量账本的受保护轮仅在本进程保留发送摘要和回执 ID。 */
 export class WriteApprovalProof {
 	private readonly receipts = new Map<string, Receipt>();
-	private readonly reads = new Map<string, CopyRead>();
 
 	constructor(private readonly db?: StoreDatabase) {}
 
 	async send(id: string, text: string, track: boolean, send: () => Promise<{ event_ids: string[] }>) {
 		const previous = this.receipts.get(id);
-		if (!track && !previous && !this.reads.has(id)) return send();
+		if (!track && !previous) return send();
 		const current: Receipt = { hash: digest(text) };
 		// 先登记再调用 Provider。未完成、结果未知或缺失 ACK 时均不能沿用前一轮批准依据。
 		this.receipts.set(id, current);
 		try {
 			const result = await send();
-			this.reads.delete(id);
 			current.ids = [...result.event_ids];
 			if (!track && current.ids.length && this.receipts.get(id) === current) this.forget(id);
 			return result;
@@ -255,49 +189,6 @@ export class WriteApprovalProof {
 
 	forget(id: string) {
 		this.receipts.delete(id);
-		this.reads.delete(id);
-	}
-
-	needsReadProof(events: SessionEvent[]) {
-		const user = events.findLast(mainUser);
-		return !!user && !!copyIntent(user);
-	}
-
-	acceptedRead(id: string, turn: string, call: LocalToolCall, output: LocalToolOutput, ids: string[]) {
-		if (output.is_error || ids.length !== 1 || !ids[0]) return;
-		const input = call.name === "kit_local_read" ? call.arguments : undefined;
-		if (!input) return;
-		const kind = readKind(input, output);
-		if (!kind) return;
-		const key = readKey(call.session_thread_id, call.request_event_id, call.call_id, ids[0], input, output.output);
-		const current = this.reads.get(id);
-		if (current?.turn === turn) {
-			const records = kind === "full" ? current.proofs : current.probes;
-			if (records.size < 1024) records.add(key);
-			return;
-		}
-		if (kind === "probe") return;
-		if (this.reads.size >= 1024) this.reads.delete(this.reads.keys().next().value ?? "");
-		this.reads.set(id, { turn, proofs: new Set([key]), probes: new Set() });
-	}
-
-	/** 仅在主消息、实时和历史动作以及当前审批都已通过原校验后比较内容。 */
-	copyBlock(id: string, state: ToolApprovalsResponse, events: SessionEvent[]) {
-		const user = events.findLast(mainUser);
-		if (!user?.event_id || state.write_target?.location !== "cloud") return;
-		const intent = copyIntent(user);
-		if (!intent) return;
-		const reads = this.reads.get(id);
-		const [request] = state.requests;
-		if (request?.name !== "write" || reads?.turn !== user.event_id) return "copy_unverified";
-		const args = parseToolArguments(request.arguments);
-		if (args?.file_path !== intent.targetPath || typeof args.content !== "string") return "copy_unverified";
-		const history = facts(events, user, true);
-		const owner = copyThread(user);
-		if (owner === null || history.some((e) => e.copyThread !== (e.thread ?? owner))) return "copy_unverified";
-		const source = confirmedSource(history, reads, request, intent.sourcePath);
-		if (source === undefined) return "copy_unverified";
-		if (source !== args.content) return "copy_mismatch";
 	}
 
 	private async latest(id: string): Promise<Receipt | undefined> {
@@ -343,14 +234,15 @@ export class WriteApprovalProof {
 		return !!user && matchesReceipt(await this.latest(id), user, original ?? user, true);
 	}
 
-	async verified(
+	/** 仅依据本轮消息、同一批次和一致的实时/历史事实决定能否继续人工审批。 */
+	async verifiedApproval(
 		id: string,
 		state: ToolApprovalsResponse,
 		events: SessionEvent[],
 		live: SessionEvent[],
-		status?: SessionEvent,
-		verifyDirectTools?: () => Promise<boolean>,
-	) {
+		status: SessionEvent | undefined,
+		verifyDirectTools: () => Promise<boolean>,
+	): Promise<boolean> {
 		const receipt = await this.latest(id);
 		const user = events.findLast(mainUser);
 		const original = live.findLast(mainUser);
@@ -358,13 +250,12 @@ export class WriteApprovalProof {
 		if (!protectedTurn && !receipt) return ordinaryTurn(state, user);
 		if (!user || !original || !matchesReceipt(receipt, user, original, protectedTurn)) return false;
 		if (!protectedTurn) return true;
-		if (!state.write_target || !status || state.requests.length !== state.pending_call_ids.length) return false;
-		if (unresolvedFunctions(status)) return false;
-		const exact = state.write_target.location === "cloud" && !!copyIntent(user);
-		if (exact && copyThread(user) !== copyThread(original)) return false;
-		const history = facts(events, user, exact);
-		if (!isDeepStrictEqual(history, facts(live, original, exact))) return false;
-		if (hasDirectCall(history) && !(await verifyDirectTools?.())) return false;
-		return completeActions(history, state);
+		if (!state.write_target || !completeBatch(state, status)) return false;
+		const owner = evidenceThread(user);
+		if (owner === null) return false;
+		const history = facts(events, user);
+		if (!isDeepStrictEqual(history, facts(live, original))) return false;
+		const actions = checkActions(history, state, owner);
+		return !!actions && (!actions.direct || (await verifyDirectTools()));
 	}
 }

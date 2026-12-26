@@ -1,12 +1,7 @@
-import { tmpdir } from "node:os";
-import { DatabaseSync } from "node:sqlite";
 import { composeWriteTarget, type SessionEvent, type WriteTarget } from "@openagentkit/sdk/protocol";
-import { expect, it, onTestFinished, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { GatewayLocalTools, GatewaySendInput } from "../src/gateway/types.ts";
-import { migrateSqliteSchema } from "../src/store/db.ts";
-import { testConfig } from "./helpers/config.ts";
-import { createKitServices } from "./helpers/services.ts";
-import { seedUsageMember } from "./helpers/usage-member.ts";
+import { localToolSession } from "./helpers/local-tool-session.ts";
 
 const localText = "把本机项目 src 下面的 TODO 按文件归类，保存到这里的 TODO.md。";
 const cloudText = "读取本机 notes.md，导出到云端 /mnt/session/outputs/report.md。";
@@ -25,34 +20,8 @@ const action = (event_id: string, data: Record<string, unknown>, output = false)
 
 /** 保留真实发送、权限、成员账本和两次准入核验，只控制 Provider 回显和待办。 */
 async function setup(member = false) {
-	const db = new DatabaseSync(":memory:");
-	await migrateSqliteSchema(db);
-	const services = createKitServices(testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: tmpdir() }), db);
-	onTestFinished(async () => {
-		await services.close();
-		if (db.isOpen) db.close();
-	});
-	const now = new Date().toISOString();
-	if (member)
-		await seedUsageMember(
-			db,
-			{
-				member_id: "owner",
-				username: "owner",
-				display_name: "Owner",
-				has_password: true,
-				status: "active",
-				created_at: now,
-				updated_at: now,
-			},
-			"unused",
-		);
+	const { services, id } = await localToolSession(member);
 	const { sessions, gateway, buffers } = services;
-	const { session_id: id } = await sessions.create({
-		subjectId: "owner",
-		agentSlug: "assistant",
-		remoteAgentId: "agent_mock_assistant",
-	});
 	const events: SessionEvent[] = [];
 	const policy: GatewayLocalTools = {
 		mode: "preset",
@@ -244,168 +213,38 @@ it("云写目标的扩展清单必须为空，历史短暂丢失首行时仅重�
 	expect(f.post).toHaveBeenCalledOnce();
 });
 
-const exactCopyText =
-	"请实际读取本机项目根目录的 notes.md，将完整原文包括编号保存为云端交付文件 /mnt/session/outputs/report.md。不修改本机。";
-const original = "草稿 abcd123456\n";
-type Probe = { start: number; result?: string; ack?: string; path?: string; pending?: boolean };
-
-async function readPastSource(f: Awaited<ReturnType<typeof setup>>, probe: Probe) {
-	const { buffers, sessions } = f.services;
-	f.policy.pendingIds = ["probe"];
-	f.events.push(
-		action("probe-id", {
-			call_id: "probe",
-			name: "kit_local_read",
-			arguments: { path: probe.path ?? "notes.md", start_line: probe.start, lines: 100 },
-		}),
-		{
-			event_id: "pending-probe",
-			type: "session_status",
-			metadata: { status: "idle", stop_reason: { type: "requires_action", pending_function_call_ids: ["probe"] } },
-		},
-	);
-	buffers.replace(f.id, f.events);
-	f.post.mockResolvedValueOnce({ event_ids: ["probe-receipt"] });
-	const output = probe.result ?? "";
-	await sessions.submitLocalToolOutput(
-		f.id,
-		{ request_event_id: "probe-id", call_id: "probe", output, is_error: false },
-		async () => {},
-	);
-	f.events.push({
-		...action(probe.ack ?? "probe-receipt", { call_id: "probe", output }, true),
-		metadata: { event_status: probe.pending ? "in_progress" : "completed" },
-	});
-}
-
-async function copyApproval(
-	content: string,
-	options: {
-		source?: string;
-		path?: string;
-		bytes?: number;
-		ack?: string;
-		edit?: boolean;
-		prompt?: string;
-		probe?: Probe;
-	} = {},
-) {
+it("跨端汇总仍可在指定云端路径经人工审批交付", async () => {
 	const f = await setup(true);
 	const { sessions, gateway, buffers } = f.services;
-	const output = options.source ?? original;
-
-	await f.message(options.prompt ?? exactCopyText, cloud);
-	f.pending("kit_local_read", options.path ?? "notes.md");
-	expect((await f.list()).read_proof_supported).toBe(options.prompt ? undefined : true);
-	const read_proof =
-		options.bytes === -1 ? undefined : { complete: true as const, bytes: options.bytes ?? Buffer.byteLength(output) };
-	await sessions.submitLocalToolOutput(
-		f.id,
-		{ request_event_id: "req", call_id: "local", output, is_error: false, read_proof },
-		async () => {},
-	);
-	expect(f.post).toHaveBeenCalledWith(f.id, { request_event_id: "req", call_id: "local", output, is_error: false });
-	f.events.push(action(options.ack ?? "result", { call_id: "local", output }, true));
-	if (options.probe) await readPastSource(f, options.probe);
+	await f.message(cloudText, cloud);
+	f.pending("kit_local_read", "notes.md");
+	await f.submit("本机的多条项目记录");
+	f.events.push(action("result", { call_id: "local", output: "本机的多条项目记录" }, true));
 	f.policy.pendingIds = [];
 	const post = vi.fn(async () => ({ event_ids: ["approved"] }));
 	gateway.respondToolApproval = post;
 	const decision = { batch_id: "batch", call_id: "save" } as const;
-	const request = {
-		...decision,
-		tool_type: "builtin",
-		name: options.edit ? "edit" : "write",
-		arguments: { file_path: cloud.path, content },
-	};
 	f.events.push(
-		{ ...action("approval", request), type: "tool_approval_request" },
+		{
+			...action("approval", {
+				...decision,
+				tool_type: "builtin",
+				name: "write",
+				arguments: { file_path: cloud.path, content: "整理后的内容" },
+			}),
+			type: "tool_approval_request",
+		},
 		{
 			event_id: "approval-pending",
 			type: "session_status",
 			metadata: {
 				status: "idle",
-				stop_reason: { type: "requires_action", pending_call_ids: ["save"], pending_batch_id: "batch" },
+				stop_reason: { type: "requires_action", pending_batch_id: "batch", pending_call_ids: ["save"] },
 			},
 		},
 	);
 	buffers.replace(f.id, f.events);
-	return {
-		list: async () => (await sessions.toolApprovals(f.id)).requests[0],
-		decide: (result: "allow" | "deny") => sessions.respondToolApproval(f.id, { ...decision, result }),
-		post,
-	};
-}
-
-it("独立读取的实收证明参与原文审批，末尾换行差异仍拦截", async () => {
-	const correct = await copyApproval(original);
-	expect(await correct.list()).toMatchObject({ write_blocked: false });
-	await correct.decide("allow");
-	expect(correct.post).toHaveBeenCalledOnce();
-	const changed = await copyApproval(original.trimEnd());
-	expect(await changed.list()).toMatchObject({ write_blocked: true, write_block_reason: "copy_mismatch" });
-	await expect(changed.decide("allow")).rejects.toMatchObject({ code: "forbidden" });
-	expect(changed.post).not.toHaveBeenCalled();
-});
-
-it("业务编号原样复制，完整读取后探测紧邻 EOF 的空行不改变已证明正文", async () => {
-	const source = "业务编号 BL-c66d895b78\n";
-	const f = await copyApproval(source, { source, probe: { start: 2 } });
-	expect(await f.list()).toMatchObject({ write_blocked: false });
-	await f.decide("allow");
-	expect(f.post).toHaveBeenCalledOnce();
-});
-
-it.each([
-	["首次读取未证明", original, { bytes: -1, probe: { start: 2 } }],
-	["回执变化", original, { probe: { start: 2, ack: "other" } }],
-	["同源正文变更", original, { probe: { start: 2, result: "新增正文" } }],
-	["非尾部", `${original}第二行\n`, { source: `${original}第二行\n`, probe: { start: 2 } }],
-	["越过尾部", original, { probe: { start: 3 } }],
-	["未完成", original, { probe: { start: 2, pending: true } }],
-	["另一个来源", original, { probe: { start: 2, path: "other.md" } }],
-	["空读替换原文", "", { probe: { start: 2 } }],
-] as const)("空读不影响原样复制保护（%s）", async (_case, content, options) => {
-	const f = await copyApproval(content, options);
-	expect(await f.list()).toMatchObject({ write_blocked: true });
-	await expect(f.decide("allow")).rejects.toMatchObject({ code: "forbidden" });
-	expect(f.post).not.toHaveBeenCalled();
-});
-
-it.each([original, "", "1\t原生编号\r\n  保留缩进  \n"])(
-	"完整原文原样复制，云写审批保留全部空白 %j",
-	async (source) => {
-		const f = await copyApproval(source, { source });
-		expect(await f.list()).toMatchObject({ write_blocked: false });
-		await f.decide("allow");
-		expect(f.post).toHaveBeenCalledOnce();
-	},
-);
-
-it.each([`1\t${original}`, `     1\t${original}`, original.trimEnd(), original.replace("\n", "\r\n")])(
-	"正文有变化时服务端拒绝批准且可明确拒绝 %j",
-	async (content) => {
-		const f = await copyApproval(content);
-		expect(await f.list()).toMatchObject({ write_blocked: true, write_block_reason: "copy_mismatch" });
-		await expect(f.decide("allow")).rejects.toMatchObject({ code: "forbidden" });
-		expect(f.post).not.toHaveBeenCalled();
-		await f.decide("deny");
-		expect(f.post).toHaveBeenCalledOnce();
-	},
-);
-
-it.each([{ path: "other.md" }, { bytes: -1 }, { bytes: 2 }, { ack: "other" }, { edit: true }])(
-	"原样导出缺少完整匹配的来源和回执或被换成编辑则阻止 %j",
-	async (options) => {
-		const f = await copyApproval(original, options);
-		expect(await f.list()).toMatchObject({ write_blocked: true, write_block_reason: "copy_unverified" });
-		await expect(f.decide("allow")).rejects.toMatchObject({ code: "forbidden" });
-		expect(f.post).not.toHaveBeenCalled();
-	},
-);
-
-it("只声明导出位置的普通任务不强制绑定原文", async () => {
-	const f = await copyApproval("整理后的内容", { prompt: cloudText, bytes: -1 });
-	expect(await f.list()).toMatchObject({ write_blocked: false });
-	await f.decide("allow");
-	expect(f.post).toHaveBeenCalledOnce();
+	expect((await sessions.toolApprovals(f.id)).requests[0]).toMatchObject({ write_blocked: false });
+	await sessions.respondToolApproval(f.id, { ...decision, result: "allow" });
+	expect(post).toHaveBeenCalledOnce();
 });

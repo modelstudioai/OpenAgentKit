@@ -209,7 +209,6 @@ export function createChatController(
 			approval.arguments,
 			approval.write_target,
 			approval.write_blocked,
-			approval.write_block_reason,
 		]);
 	}
 	function validateDecision(decision: ToolApprovalDecision, reviewed: string | undefined) {

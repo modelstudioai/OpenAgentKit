@@ -621,13 +621,6 @@
                               "write_blocked": {
                                 "type": "boolean"
                               },
-                              "write_block_reason": {
-                                "type": "string",
-                                "enum": [
-                                  "copy_mismatch",
-                                  "copy_unverified"
-                                ]
-                              },
                               "batch_id": {
                                 "type": "string"
                               },
@@ -47939,13 +47932,6 @@
                               "write_blocked": {
                                 "type": "boolean"
                               },
-                              "write_block_reason": {
-                                "type": "string",
-                                "enum": [
-                                  "copy_mismatch",
-                                  "copy_unverified"
-                                ]
-                              },
                               "batch_id": {
                                 "type": "string"
                               },
@@ -57674,12 +57660,6 @@
                     "data": {
                       "type": "object",
                       "properties": {
-                        "read_proof_supported": {
-                          "type": "boolean",
-                          "enum": [
-                            true
-                          ]
-                        },
                         "write_target": {
                           "type": "object",
                           "properties": {
@@ -58104,27 +58084,6 @@
                   },
                   "is_error": {
                     "type": "boolean"
-                  },
-                  "read_proof": {
-                    "type": "object",
-                    "properties": {
-                      "complete": {
-                        "type": "boolean",
-                        "enum": [
-                          true
-                        ]
-                      },
-                      "bytes": {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 24576
-                      }
-                    },
-                    "required": [
-                      "complete",
-                      "bytes"
-                    ],
-                    "additionalProperties": false
                   }
                 },
                 "required": [

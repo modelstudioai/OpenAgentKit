@@ -16,21 +16,6 @@ const approval: ChatToolApproval = {
 };
 
 describe("ToolApprovalCard（Vue）", () => {
-	it("缺少完整原文时说明原因，只保留拒绝决定", () => {
-		const request: ChatToolApproval = {
-			...approval,
-			name: "write",
-			tool_type: "builtin",
-			write_blocked: true,
-			write_block_reason: "copy_unverified",
-		};
-		const wrapper = mount(ToolApprovalCard, {
-			props: { approval: request, onDecision: vi.fn(), onDenyAndDraft: vi.fn(), onRefresh: vi.fn() },
-		});
-		expect(wrapper.get('[role="alert"]').text()).toContain("无法核实完整的本机原文");
-		expect(wrapper.text()).not.toContain("改为本机任务");
-		expect(wrapper.findAll("button").find((b) => b.text() === "允许")?.element.disabled).toBe(true);
-	});
 	it("冲突的云写不可允许，拒绝并改为本机任务只触发宿主核实", async () => {
 		const request: ChatToolApproval = {
 			...approval,

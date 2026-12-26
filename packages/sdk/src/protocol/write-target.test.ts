@@ -1,9 +1,28 @@
 import { expect, it } from "vitest";
 import type { SessionEvent } from "./events.ts";
 import { deriveApprovalState } from "./tool-approvals.ts";
-import { composeWriteTarget, type WriteTarget, writeScope } from "./write-target.ts";
+import {
+	composeWriteTarget,
+	matchesWriteTarget,
+	matchFileWrite,
+	type WriteTarget,
+	writeScope,
+} from "./write-target.ts";
 
 const output = "/mnt/session/outputs/TODO.md";
+it.each([
+	[{ location: "local" }, true, false],
+	[{ location: "cloud" }, false, true],
+	[{ location: "none" }, false, false],
+	[{ location: "confirm" }, true, true],
+	[{ location: "confirm", source: "inferred" }, false, false],
+	[{ location: "local", path: "other.md" }, false, false],
+	[{ location: "cloud", path: "/mnt/session/outputs/other.md" }, false, false],
+] as const)("本机执行与云端审批共用写入范围 %j", (target, local, cloud) => {
+	expect(matchesWriteTarget(target, "local", "TODO.md")).toBe(local);
+	expect(matchesWriteTarget(target, "cloud", output)).toBe(cloud);
+});
+
 function turn(target: WriteTarget): SessionEvent {
 	return {
 		event_id: "turn",
@@ -97,4 +116,21 @@ it("只有与原题逐项匹配、同线程且无错误的完整回答才能解�
 		expect(blocked([t, ask, output])).toBe(true);
 	}
 	expect(blocked([t, ask, complete, complete])).toBe(true);
+});
+
+it("从 MA 实际待办提取操作和文件，通道、参数和本轮位置必须一致", () => {
+	const ask = { location: "confirm" } as const;
+	const local = { name: "kit_local_edit", arguments: { path: "notes.md" } };
+	const cloud = { tool_type: "builtin", name: "write", arguments: JSON.stringify({ file_path: output }) };
+	expect(matchFileWrite(ask, "local", local)).toEqual({ location: "local", operation: "edit", path: "notes.md" });
+	expect(matchFileWrite(ask, "cloud", cloud)).toEqual({ location: "cloud", operation: "write", path: output });
+	expect(matchFileWrite(ask, "cloud", local)).toBeUndefined();
+	expect(matchFileWrite(ask, "local", cloud)).toBeUndefined();
+	expect(matchFileWrite(ask, "cloud", { ...cloud, tool_type: "mcp" })).toBeUndefined();
+	expect(
+		matchFileWrite(ask, "local", { ...local, arguments: { path: "notes.md", file_path: output } }),
+	).toBeUndefined();
+	expect(matchFileWrite({ location: "none" }, "cloud", cloud)).toBeUndefined();
+	expect(matchFileWrite({ location: "local" }, "cloud", cloud)).toBeUndefined();
+	expect(matchFileWrite({ location: "cloud" }, "local", local)).toBeUndefined();
 });

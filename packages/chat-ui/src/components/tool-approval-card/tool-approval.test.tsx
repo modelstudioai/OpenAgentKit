@@ -16,16 +16,6 @@ const request: ChatToolApproval = {
 const callbacks = { onDecision: async () => undefined, onRefresh: async () => undefined, onStop: () => undefined };
 
 describe("工具审批展示", () => {
-	it("原文不一致时说明原因，保留拒绝入口，不建议改写到本机", () => {
-		const approval = { ...request, name: "write", write_blocked: true, write_block_reason: "copy_mismatch" as const };
-		const html = renderToStaticMarkup(
-			<ToolApprovalCard approval={approval} onDenyAndDraft={async () => undefined} {...callbacks} />,
-		);
-		expect(html).toContain("待写内容与本机原文不同");
-		expect(html).toContain(">拒绝<");
-		expect(html).not.toContain("改为本机任务");
-		expect(html).toMatch(/<button[^>]*disabled[^>]*>允许<\/button>/);
-	});
 	it.each([true, false])("云写直接展示真实完整路径和纯文本内容，冲突时禁止批准（%s）", (blocked) => {
 		const args = { file_path: "/mnt/session/outputs/TODO.md", content: "<script>check()</script>\nline 2" };
 		const approval = {

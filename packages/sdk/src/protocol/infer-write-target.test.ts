@@ -1,27 +1,6 @@
 import { expect, it } from "vitest";
-import { inferExactCopy, inferWriteTarget } from "./infer-write-target.ts";
+import { inferWriteTarget } from "./infer-write-target.ts";
 import { composeWriteTarget, writeScope } from "./write-target.ts";
-
-it.each([
-	"请实际读取本机项目根目录的 notes.md，将完整原文包括编号保存为云端交付文件 /mnt/session/outputs/report.md。不修改本机。",
-	"读取本机 notes.md，原样复制到云端 /mnt/session/outputs/report.md。",
-	"读取本机 notes.md，将完整原文保存到云端 /mnt/session/outputs/report.md。不要额外添加行号。",
-	"先读本机 notes.md。查一次目录。最后将先前原文含编号原样保存到云端 /mnt/session/outputs/report.md。",
-])("从原文同时确定本机源与云端逐字复制目标 %s", (text) => {
-	expect(inferExactCopy(text)).toEqual({ sourcePath: "notes.md", targetPath: "/mnt/session/outputs/report.md" });
-});
-
-it.each([
-	"读取本机 notes.md，给完整原文添加行号，保存到云端 /mnt/session/outputs/report.md。",
-	"读取本机 notes.md，不要原样复制，保存到云端 /mnt/session/outputs/report.md。",
-	"读取本机 notes.md，将完整原文翻译成英语，保存到云端 /mnt/session/outputs/report.md。",
-	"读取本机 notes.md 和 b.md，原样复制到云端 /mnt/session/outputs/report.md。",
-	"读取本机 notes.md，按文件归类汇总到云端 /mnt/session/outputs/report.md。",
-	"读取本机 ../a.md，原样复制到云端 /mnt/session/outputs/report.md。",
-	"请读取云端 /mnt/session/uploads/test.md，原样写入本机项目 notes.md。",
-])("转换、多源或其他方向不套用本机到云端的逐字比较 %s", (text) => {
-	expect(inferExactCopy(text)).toBeUndefined();
-});
 
 it.each([
 	["把本机项目中的待办按模块分别列出来，保存到这里的 items.md。", "items.md"],
@@ -81,7 +60,6 @@ it.each([
 
 const report = "/mnt/session/outputs/report.md";
 const inferred = { source: "inferred" } as const;
-const copy = { sourcePath: "notes.md", targetPath: report };
 
 it.each([
 	["用本机 README.md 的内容更新云端 /mnt/session/outputs/report.md", "cloud", report],
@@ -109,6 +87,7 @@ it.each([
 
 it.each([
 	"本机的 README.md 最后修改时间是什么时候？",
+	"本机 README.md 不在目录里吗？",
 	"查询本机 README.md 最近的修改",
 	"本机的 README.md 上次更新是几点",
 	"读取本机 README.md，告诉我怎么修改配置",
@@ -138,45 +117,6 @@ it.each([
 });
 
 it.each([
-	"原样复制本机 notes.md 到云端 /mnt/session/outputs/report.md",
-	"用本机 notes.md 的完整原文更新云端 /mnt/session/outputs/report.md",
-	"复制本机 notes.md 到云端 /mnt/session/outputs/report.md，要求内容完全一致",
-	"复制本机 notes.md 到云端 /mnt/session/outputs/report.md，保留完整原文",
-	"将本机 notes.md 逐字拷贝至沙箱 /mnt/session/outputs/report.md，不要添加行号。",
-	"读取本机 notes.md，将完整原文保存到云端 /mnt/session/outputs/report.md，不要总结或改写。",
-])("复制语序和否定转换不丢失原文意图 %s", (text) => {
-	expect(inferExactCopy(text)).toEqual(copy);
-});
-
-it.each([
-	"复制本机 notes.md 到云端 /mnt/session/outputs/report.md",
-	"复制本机 notes.md 到云端 /mnt/session/outputs/report.md，不需要保留完整原文。",
-	"把本机 notes.md 导出到云端 /mnt/session/outputs/report.md，不用逐字一致。",
-	"无需原样复制本机 notes.md 到云端 /mnt/session/outputs/report.md。",
-	"将本机 notes.md 原样复制到云端 /mnt/session/outputs/report.md，另外加上行号。",
-	"不要读取本机 notes.md，原样复制云端附件到 /mnt/session/outputs/report.md。",
-	"复制本机 a.md 和 notes.md 到云端 /mnt/session/outputs/report.md，保留完整原文。",
-])("普通复制、否定原样、转换和不明确源不声明逐字意图 %s", (text) => {
-	expect(inferExactCopy(text)).toBeUndefined();
-	expect(inferExactCopy(text, report)).toBeUndefined();
-});
-
-it("手选完整云路径只能补足目标，不能独自推断复制或读取授权", () => {
-	for (const text of [
-		"将本机 notes.md 原样复制到云端。",
-		"读取本机 notes.md，原样导出。",
-		"把本机 notes.md 逐字保存到云端 report.md。",
-	]) {
-		expect(inferExactCopy(text)).toBeUndefined();
-		expect(inferExactCopy(text, report)).toEqual(copy);
-		expect(inferExactCopy(text, "/mnt/session/uploads/report.md")).toBeUndefined();
-	}
-	expect(inferExactCopy("读取本机 notes.md，汇总保存到云端。", report)).toBeUndefined();
-	expect(inferExactCopy("把本机 notes.md 原样复制到本地 backup.md。", report)).toBeUndefined();
-	expect(inferExactCopy("把 notes.md 原样复制到云端。", report)).toBeUndefined();
-});
-
-it.each([
 	["向云端 /mnt/session/outputs/report.md 写入本机 notes.md 的完整原文", "cloud", report],
 	["在云端 /mnt/session/outputs/report.md 中写入本机 notes.md 的内容", "cloud", report],
 	["请往本机 README.md 写入云端文件内容", "local", "README.md"],
@@ -185,11 +125,6 @@ it.each([
 ])("写入目标可以由介词前置，读取范围不占用写入目标 %s", (text, location, path) => {
 	expect(inferWriteTarget(text)).toEqual({ ...inferred, location, path });
 });
-it.each([
-	"向云端 /mnt/session/outputs/report.md 写入本机 notes.md 的完整原文",
-	"用本机 notes.md 的内容更新云端 /mnt/session/outputs/report.md，完整保留原文。",
-])("目标前置和补充要求均保留逐字比较 %s", (text) => expect(inferExactCopy(text)).toEqual(copy));
-
 it.each(["如何部署", "提示词管理"])("新标题中的 %s 不改变编辑意图", (title) => {
 	expect(inferWriteTarget(`把本机 README.md 的标题改成“${title}”`)).toEqual({
 		...inferred,
@@ -197,10 +132,9 @@ it.each(["如何部署", "提示词管理"])("新标题中的 %s 不改变编辑
 		path: "README.md",
 	});
 });
-it("写入后的核验问题不抹掉已声明的原样要求", () => {
-	const text = "请把本机 notes.md 原样复制到云端 /mnt/session/outputs/report.md 并检查是否成功";
+it("保存后的核验步骤不改变写入目标", () => {
+	const text = "请把本机 notes.md 汇总到云端 /mnt/session/outputs/report.md 并检查是否成功";
 	expect(inferWriteTarget(text)).toEqual({ ...inferred, location: "cloud", path: report });
-	expect(inferExactCopy(text)).toEqual(copy);
 });
 
 it("新建文件的引号正文不改变动作或目标", () => {
@@ -208,5 +142,59 @@ it("新建文件的引号正文不改变动作或目标", () => {
 		...inferred,
 		location: "local",
 		path: "FAQ.md",
+	});
+});
+
+it.each([
+	"禁止读取并修改本机 README.md",
+	"不要先读取本机 notes.md 再写入云端 /mnt/session/outputs/report.md",
+	"不要修改本机 notes.md 然后导出到云端",
+	"仅读取本机 notes.md，不在云端创建 report.md。",
+	"不在本机创建 notes.md，只读云端附件。",
+	"本机 notes.md 仅读取，不向云端写入 report.md。",
+	"不要再把本机 notes.md 复制到云端 /mnt/session/outputs/report.md。",
+	"不生成本机项目的 notes.md，也不保存到云端。",
+	"从本机读取 notes.md 但不要写入云端。",
+])("否定的写入动作不能产生正向目标 %s", (text) => {
+	expect(inferWriteTarget(text)).toEqual({ ...inferred, location: "none" });
+});
+
+it.each([
+	"在本机创建 notes.md 再把结果保存到云端",
+	"请先在本机新建 notes.md，然后把结果保存到云端",
+	"更新本机 notes.md 并且导出到云端",
+	"先在云端生成一份报告再写回本机 notes.md",
+	"在本机项目写入 notes.md 同时另存到云端",
+	"先在本机创建 notes.md 之后另存到云端",
+	"在本机创建 notes.md 并备份到云端",
+	"请把结果保存到本机并且云端也要一份 report.md",
+])("不带标点的多个写入动作也要澄清 %s", (text) => {
+	expect(inferWriteTarget(text)).toEqual({ ...inferred, location: "confirm" });
+});
+
+it.each(["，", "、", "；", " 并且", "且", " 但", " ", ""])(
+	"后置禁止改动来源不否认前面的汇总，连接符 %j",
+	(separator) => {
+		const text = `从本机读取 notes.md，汇总到云端 ${report}${separator}不要修改来源`;
+		expect(inferWriteTarget(text)).toEqual({ ...inferred, location: "cloud", path: report });
+	},
+);
+
+it.each([
+	"不在云端创建 report.md，而在本机创建 notes.md",
+	"不在云端创建 report.md 而是写入本机 notes.md",
+	"不在云端创建 report.md 只在本机创建 notes.md",
+	"在本机创建 notes.md 并且不要另存到云端",
+	"在本机创建 notes.md 但别导出到云端",
+	"在本机创建 notes.md，内容是“先在云端新建 A 再保存到本机 B”",
+])("正负动作分别处理，保留唯一肯定目标 %s", (text) => {
+	expect(inferWriteTarget(text)).toEqual({ ...inferred, location: "local", path: "notes.md" });
+});
+
+it("只读来源与独立保存动作不相互覆盖", () => {
+	expect(inferWriteTarget(`仅读取本机 notes.md 并保存到云端 ${report}`)).toEqual({
+		...inferred,
+		location: "cloud",
+		path: report,
 	});
 });

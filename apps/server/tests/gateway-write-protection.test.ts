@@ -357,3 +357,12 @@ it.each([429, 503, "network"] as const)("版本查询 %s 不误判为无授权�
 	transient = false;
 	await expect(gateway.getLocalTools("sesn_1")).resolves.toMatchObject({ mode: "preset", writeProtection: "approval" });
 });
+
+it("追加工具指引前已建的会话仍核对原规则、声明和固定版本", async () => {
+	const priorRule = localSourceRule.split("\n")[0]!;
+	expect(priorRule).not.toEqual(localSourceRule);
+	const previous = { ...agent, system: priorRule };
+	expect(await session(previous, agent).readState()).toMatchObject({ mode: "preset", writeProtection: "approval" });
+	expect((await session({ ...previous, system: "自定义文件说明" }, agent).readState()).mode).toBe("unsupported");
+	expect((await session(previous, { ...agent, tools: [] }).readState()).mode).toBe("unsupported");
+});

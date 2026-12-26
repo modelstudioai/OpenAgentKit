@@ -46,7 +46,7 @@ Kit 对七项文件和终端工具分别注册独立 Function。已选 MCP、Ski
 | --- | --- | --- |
 | `list` | 无 | `{ workspace, tools, diagnostics, issues }`。`workspace` 是目录名，`tools` 用于面板展示和选择扩展。刷新发现会撤销旧绑定。 |
 | `bind` | `sessionId`、`ids`、`automatic` | 用 `list` 返回的目录项 ID 建立绑定，返回 `{ bindingId, tools, confirm, inferredWriteProtection: true }`。`tools` 是本次获准的 Function 声明，`confirm` 是默认需要逐次确认的调用名。重新绑定时旧授权失效。 |
-| `execute` | `sessionId`、`bindingId`、`approved`、`call`、`turnEventId?`、`writeTarget?` | 在请求顶层传入本次绑定的 `bindingId`。`call` 包含 `name`、`arguments`、`request_event_id`、`call_id` 和可选的 `session_thread_id`。按已授权的调用名执行并返回 `{ output, is_error, read_proof? }`。 |
+| `execute` | `sessionId`、`bindingId`、`approved`、`call`、`turnEventId?`、`writeTarget?` | 在请求顶层传入本次绑定的 `bindingId`。`call` 包含 `name`、`arguments`、`request_event_id`、`call_id` 和可选的 `session_thread_id`。按已授权的调用名执行并返回 `{ output, is_error }`。 |
 | `cancel` | 无 | 取消当前操作，返回 `null`。 |
 | `disconnect` | 无 | 关闭当前运行时、撤销绑定并释放 MCP 连接，返回 `null`。Node 调用方也可直接 `await close()`。 |
 
@@ -67,7 +67,7 @@ Node 调用方仍须显式传入 `ids`，只传 `["read"]` 就只授权读取。
 受保护轮仅允许已授权的固定文件工具。`cloud` 和 `none` 禁止本机写入。仅手动选择 `local` 且指明相对文件路径时首笔才可沿用自动执行，
 未指定路径或手动选择 `confirm` 时每次写入都须 `approved: true`。受保护轮不能调用终端、MCP 或 Skill。
 
-同一绑定、轮次和已锁定路径下，最近一次成功保存的相同全文不会再次写入。新内容或中间有编辑时须再次批准，原调用的去重身份保持不变。宿主不会为防重读取额外文件。成功的 `kit_local_read` 仅在最终输出与完整文件字节一致时附带 `read_proof`，由 SDK 在服务端明确支持时提交给 Kit，证明不进入 MA 工具正文。
+同一绑定、轮次和已锁定路径下，最近一次成功保存的相同全文不会再次写入。新内容或中间有编辑时须再次批准，原调用的去重身份保持不变。宿主不会为防重读取额外文件。
 本机运行时不控制云端写入，须配合已核实工具权限的独立 Agent 使用。
 
 每次成功绑定都会生成新的随机 `bindingId`，即使会话、目录和工具相同。该标识只在本机连接的内存中保存，不写入日志、远端清单、回填或去重记录。执行请求缺少标识或标识已失效时，运行时拒绝请求。SDK 需核实远端待办属于本次绑定，不能给旧请求换上新标识重试。刷新目录、重新绑定或断开会清除内存中的回执正文，已有的磁盘去重记录仍生效。请配套更新员工页和 CLI 或桌面端。

@@ -1,4 +1,4 @@
-import { type FileIntent, fileIntent, requestsExactCopy } from "./file-intent.ts";
+import { type FileIntent, fileIntent } from "./file-intent.ts";
 import { type WriteTarget, WriteTargetSchema } from "./write-target.ts";
 
 const local = /本机|本地|我(?:的)?电脑|电脑上|当前授权(?:项目|目录)|本台电脑/u;
@@ -72,32 +72,4 @@ export function inferWriteTarget(text: string): WriteTarget | undefined {
 	if (intent === "none") return readOnly;
 	if (intent === "confirm") return confirm;
 	return destination(intent);
-}
-
-function cloudCopyPath(intent: FileIntent, selectedCloudPath?: string) {
-	const target = destination(intent);
-	if (target.location !== "cloud") {
-		if (
-			!selectedCloudPath ||
-			side(intent.object) ||
-			relative.test(intent.object) ||
-			targetPath(intent.object) === false
-		)
-			return;
-		if (multiple.test(intent.statement)) return;
-	}
-	const path = selectedCloudPath ?? target.path;
-	if (path && WriteTargetSchema.safeParse({ location: "cloud", path }).success) return path;
-}
-
-/** 可由用户已确认的云端路径补全交付位置。逐字要求和本机源始终取自原消息。 */
-export function inferExactCopy(text: string, selectedCloudPath?: string) {
-	const intent = fileIntent(text);
-	if (!intent || typeof intent === "string") return;
-	if (intent.kind === "edit" && !/更新/u.test(intent.statement)) return;
-	if (!requestsExactCopy(intent.clauses) || side(intent.origin) !== "local") return;
-	const sourcePath = targetPath(intent.origin);
-	if (!sourcePath || !WriteTargetSchema.safeParse({ location: "local", path: sourcePath }).success) return;
-	const path = cloudCopyPath(intent, selectedCloudPath);
-	if (path) return { sourcePath, targetPath: path };
 }

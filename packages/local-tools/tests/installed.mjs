@@ -73,7 +73,6 @@ try {
 	assert.deepEqual(result, {
 		is_error: false,
 		output: marker,
-		read_proof: { complete: true, bytes: Buffer.byteLength(marker) },
 	});
 	const write = await rpc({
 		op: "execute",

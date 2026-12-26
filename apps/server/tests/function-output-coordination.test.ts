@@ -1,14 +1,9 @@
 import { channel } from "node:diagnostics_channel";
-import { tmpdir } from "node:os";
-import { DatabaseSync } from "node:sqlite";
 import { setImmediate } from "node:timers/promises";
 import type { ClarificationResponse, LocalToolOutput, SessionEvent } from "@openagentkit/sdk/protocol";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { GatewaySendRejectedError } from "../src/gateway/shared/send-error.ts";
-import { migrateSqliteSchema } from "../src/store/db.ts";
-import { testConfig } from "./helpers/config.ts";
-import { createKitServices } from "./helpers/services.ts";
-import { seedUsageMember } from "./helpers/usage-member.ts";
+import { localToolSession } from "./helpers/local-tool-session.ts";
 
 const catalog = JSON.stringify({
 	tools: [{ type: "function", name: "kit_local_mcp_lookup", description: "读取", parameters: { type: "object" } }],
@@ -42,33 +37,8 @@ function barrier() {
 
 // 保留真实会话订阅、历史核对和用量账本，控制 Provider 的两项待办和受理时序。
 async function setup(localKind: "catalog" | "call" = "call") {
-	const db = new DatabaseSync(":memory:");
-	await migrateSqliteSchema(db);
-	const services = createKitServices(testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: tmpdir() }), db);
-	onTestFinished(async () => {
-		await services.close();
-		if (db.isOpen) db.close();
-	});
-	const now = new Date().toISOString();
-	await seedUsageMember(
-		db,
-		{
-			member_id: "owner",
-			username: "owner",
-			display_name: "Owner",
-			has_password: true,
-			status: "active",
-			created_at: now,
-			updated_at: now,
-		},
-		"unused",
-	);
+	const { services, id } = await localToolSession();
 	const { sessions, gateway, buffers, usageLimits } = services;
-	const { session_id: id } = await sessions.create({
-		subjectId: "owner",
-		agentSlug: "assistant",
-		remoteAgentId: "agent_mock_assistant",
-	});
 	const pending = new Set(["local", "ask"]);
 	const status = (): SessionEvent => ({
 		event_id: `status_${pending.size}`,

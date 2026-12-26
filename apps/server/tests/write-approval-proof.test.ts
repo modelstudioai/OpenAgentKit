@@ -1,17 +1,12 @@
-import { tmpdir } from "node:os";
-import { DatabaseSync } from "node:sqlite";
 import { composeWriteTarget, type SessionEvent } from "@openagentkit/sdk/protocol";
-import { expect, it, onTestFinished, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createMockGateway } from "../src/module/gateways.ts";
 import { SessionHistoryService } from "../src/service/shared/session/session-history.ts";
 import { ToolApprovalService } from "../src/service/shared/session/tool-approvals.ts";
 import { WriteApprovalProof } from "../src/service/shared/session/write-approval-proof.ts";
-import { migrateSqliteSchema } from "../src/store/db.ts";
 import { createSqliteDatabase } from "../src/store/sqlite.ts";
 import { createEventBufferRegistry } from "../src/utils/event-buffer.ts";
-import { testConfig } from "./helpers/config.ts";
-import { createKitServices } from "./helpers/services.ts";
-import { seedUsageMember } from "./helpers/usage-member.ts";
+import { localToolSession } from "./helpers/local-tool-session.ts";
 
 const target = { location: "cloud", path: "/mnt/session/outputs/note.md" } as const;
 const text = composeWriteTarget("保存", target);
@@ -131,52 +126,50 @@ const dynamicThread = "thrd_01abcdef012345678901234567";
 const foreignThread = "thrd_02abcdef012345678901234567";
 const onThread = (thread_id: string) => ({ thread_id, session_thread_id: thread_id });
 
-it.each([
-	["动态主线程", dynamicThread, onThread(dynamicThread), true, dynamicThread, dynamicThread],
-	["其他主线程", foreignThread, onThread(foreignThread), false, dynamicThread, dynamicThread],
-	["回执丢失动态线程", dynamicThread, {}, false, dynamicThread, dynamicThread],
-	["用户丢失动态线程", dynamicThread, onThread(dynamicThread), false, undefined, dynamicThread],
-	["审批主线程变化", dynamicThread, onThread(dynamicThread), false, dynamicThread, foreignThread],
-	[
-		"动态主线程回执冲突",
-		dynamicThread,
-		{ thread_id: dynamicThread, session_thread_id: foreignThread },
-		false,
-		dynamicThread,
-		dynamicThread,
-	],
-	["主线程请求和回执均显式", "thrd_main", { thread_id: "thrd_main" }, true],
-	["主线程回执省略", "thrd_main", {}, true],
-	["主线程请求省略", undefined, { session_thread_id: "thrd_main" }, true],
-	["陌生线程回执", undefined, { thread_id: "not_a_thread" }, false],
-	["冲突线程回执", "thrd_main", { thread_id: "thrd_main", session_thread_id: "sthr_other" }, false],
-	["子线程回执", "thrd_main", { thread_id: "sthr_other" }, false],
-] as const)("原样导出仅合并已知主线程别名（%s）", async (_scenario, thread, outputMeta, allowed, owner?, approval?) => {
+async function writeAfterRead(owner = dynamicThread) {
 	const f = setup();
-	const prompt = composeWriteTarget("读取本机 notes.md，原样复制到云端 /mnt/session/outputs/note.md。", target);
-	f.history[0] = { ...user(prompt), metadata: owner ? onThread(owner) : {} };
-	f.history[1] = { ...request, metadata: approval ? onThread(approval) : {} };
-	await f.proof.send("s", prompt, true, async () => ({ event_ids: ["turn"] }));
-	for (const call_id of ["read", "read-again"]) {
-		const pair = localPair("kit_local_read", call_id, false);
-		f.history.splice(
-			-2,
-			0,
-			...pair.map((event) => ({
-				...event,
-				metadata: event.type === "function_call_output" ? outputMeta : thread ? onThread(thread) : {},
-			})),
-		);
-		const identity = { request_event_id: call_id, call_id, session_thread_id: thread };
-		const output = "保存内容";
-		f.proof.acceptedRead(
-			"s",
-			"turn",
-			{ ...identity, name: "kit_local_read", arguments: { path: "notes.md" } },
-			{ ...identity, is_error: false, output, read_proof: { complete: true, bytes: Buffer.byteLength(output) } },
-			[`${call_id}-result`],
-		);
-	}
+	await f.acknowledge();
+	const pair = localPair("kit_local_read", "read", false);
+	const lookup = localPair("kit_local_list", "list", true);
+	for (const event of [...pair, ...lookup]) event.metadata = onThread(owner);
+	f.history.splice(
+		0,
+		3,
+		{ ...user(), metadata: onThread(owner) },
+		...pair,
+		...lookup,
+		{ ...request, metadata: onThread(owner) },
+		{ ...status },
+	);
+	return { ...f, pair, lookup };
+}
+
+it.each(["failed", "cancelled", "canceled", "interrupted"])(
+	"无 is_error 的 %s 读取回执不能作为成功证据",
+	async (event_status) => {
+		const f = await writeAfterRead();
+		const output = f.pair[1]!;
+		delete output.is_error;
+		output.metadata = { ...onThread(dynamicThread), event_status };
+		f.buffers.replace("s", f.history);
+		expect((await f.list()).requests[0]?.write_blocked).toBe(true);
+		await expect(f.allow()).rejects.toMatchObject({ code: "forbidden" });
+		expect(f.post).not.toHaveBeenCalled();
+		await f.deny();
+		expect(f.post).toHaveBeenCalledOnce();
+	},
+);
+
+it.each([
+	["同一动态主线程", dynamicThread, dynamicThread, dynamicThread, true],
+	["失败检索在另一主线程", dynamicThread, foreignThread, foreignThread, false],
+	["失败检索回执跨线程", dynamicThread, dynamicThread, foreignThread, false],
+	["失败检索缺少动态主线程", dynamicThread, undefined, undefined, false],
+	["仅缺省和 thrd_main 等价", "thrd_main", undefined, "thrd_main", true],
+] as const)("辅助检索失败只复用原线程的读取证据（%s）", async (_, owner, inputThread, outputThread, allowed) => {
+	const f = await writeAfterRead(owner);
+	f.lookup[0]!.metadata = inputThread ? onThread(inputThread) : {};
+	f.lookup[1]!.metadata = outputThread ? onThread(outputThread) : {};
 	f.buffers.replace("s", f.history);
 	expect((await f.list()).requests[0]?.write_blocked).toBe(!allowed);
 	if (allowed) await f.allow();
@@ -184,46 +177,42 @@ it.each([
 	expect(f.post).toHaveBeenCalledTimes(Number(allowed));
 });
 
-it.each(["相同原文", "源文件改变", "旧轮次证明", "其他线程", "审批后回执变化"])(
-	"严格复制在重复读取和辅助检索失败后仍须复核原文（%s）",
-	async (scenario) => {
-		const f = setup();
-		const prompt = composeWriteTarget("读取本机 notes.md，原样复制到云端 /mnt/session/outputs/note.md。", target);
-		f.history[0] = user(prompt);
-		await f.proof.send("s", prompt, true, async () => ({ event_ids: ["turn"] }));
-		for (const call_id of ["first", "second"]) {
-			const output = scenario === "源文件改变" && call_id === "first" ? "之前版本" : "保存内容";
-			const pair = localPair("kit_local_read", call_id, false, output);
-			const session_thread_id = scenario === "其他线程" ? "sthr_other" : undefined;
-			for (const event of pair) event.metadata = { session_thread_id };
-			const identity = { call_id, request_event_id: call_id, session_thread_id };
-			f.history.splice(-2, 0, ...pair);
-			f.proof.acceptedRead(
-				"s",
-				scenario === "旧轮次证明" ? "old" : "turn",
-				{ ...identity, name: "kit_local_read", arguments: { path: "notes.md" } },
-				{ ...identity, is_error: false, output, read_proof: { complete: true, bytes: Buffer.byteLength(output) } },
-				[`${call_id}-result`],
-			);
-		}
-		if (scenario !== "其他线程") f.history.splice(-2, 0, ...localPair("kit_local_list", "list", true));
-		f.buffers.replace("s", f.history);
-		if (scenario === "相同原文") {
-			await f.allow();
-			expect(f.post).toHaveBeenCalledOnce();
-			return;
-		}
-		if (scenario === "审批后回执变化") {
-			expect((await f.list()).requests[0]?.write_blocked).toBe(false);
-			f.history.splice(1, 2, ...localPair("kit_local_read", "first", false, "变更后的内容"));
-			f.buffers.replace("s", f.history);
-		}
-		await expect(f.allow()).rejects.toMatchObject({ code: "forbidden" });
-		expect(f.post).not.toHaveBeenCalled();
-	},
-);
+it.each(["turn", "read", "write", "pending"])("失败的 %s 事件不能成为写入凭据", async (id) => {
+	const f = await writeAfterRead();
+	const event = f.history.find((e) => e.event_id === id)!;
+	event.metadata = { ...event.metadata, event_status: "failed" };
+	f.buffers.replace("s", f.history);
+	await expect(f.allow()).rejects.toMatchObject({ code: "forbidden" });
+	expect(f.post).not.toHaveBeenCalled();
+});
 
-it("已有本机原文时，辅助目录查询明确失败仍可人工批准原定云端文件", async () => {
+it.each([
+	["主消息换线程", "turn", onThread(foreignThread)],
+	["审批请求换线程", "write", onThread(foreignThread)],
+	["读取回执丢失线程", "read-result", {}],
+	["读取请求和回执不匹配", "read", onThread(foreignThread)],
+	["读取回执线程字段冲突", "read-result", { thread_id: dynamicThread, session_thread_id: foreignThread }],
+	["读取回执线程格式未知", "read-result", { thread_id: "not_a_thread" }],
+] as const)("审批不得沿用错误的动态主线程（%s）", async (_, id, metadata) => {
+	const f = await writeAfterRead();
+	f.history.find((e) => e.event_id === id)!.metadata = metadata;
+	f.buffers.replace("s", f.history);
+	expect((await f.list()).requests[0]?.write_blocked).toBe(true);
+	await expect(f.allow()).rejects.toMatchObject({ code: "forbidden" });
+	expect(f.post).not.toHaveBeenCalled();
+});
+
+it("只有实时读取与检索落在另一主线程，不能沿用历史配对结果", async () => {
+	const f = await writeAfterRead();
+	f.buffers.replace(
+		"s",
+		f.history.map((e) => (e.type.startsWith("function_call") ? { ...e, metadata: onThread(foreignThread) } : e)),
+	);
+	await expect(f.allow()).rejects.toMatchObject({ code: "forbidden" });
+	expect(f.post).not.toHaveBeenCalled();
+});
+
+it("本机读取成功后，辅助目录查询明确失败仍可人工批准原定云端文件", async () => {
 	const f = setup();
 	await f.acknowledge();
 	f.history.splice(1, 0, ...localPair("kit_local_read", "read", false), ...localPair("kit_local_list", "list", true));
@@ -235,7 +224,7 @@ it("已有本机原文时，辅助目录查询明确失败仍可人工批准原�
 });
 
 const failedTool: Record<string, string> = { 非读取: "kit_local_write", 缺工具名: "", 读取失败: "kit_local_read" };
-it.each(["无原文", "未完成", "读取失败", "缺回执", "线程不符", "其他线程原文", "非读取", "缺工具名", "输出不一致"])(
+it.each(["未读取", "未完成", "读取失败", "缺回执", "线程不符", "其他线程读取", "非读取", "缺工具名", "输出不一致"])(
 	"辅助查询异常不能绕过审批证据校验（%s）",
 	async (scenario) => {
 		const f = setup();
@@ -247,8 +236,8 @@ it.each(["无原文", "未完成", "读取失败", "缺回执", "线程不符", 
 			if (output)
 				output.metadata = scenario === "未完成" ? { event_status: "in_progress" } : { session_thread_id: "sthr_other" };
 		}
-		const source = scenario === "无原文" ? [] : localPair("kit_local_read", "read", false);
-		if (scenario === "其他线程原文") {
+		const source = scenario === "未读取" ? [] : localPair("kit_local_read", "read", false);
+		if (scenario === "其他线程读取") {
 			for (const e of [...source, ...extra]) e.metadata = { session_thread_id: "sthr_other" };
 		}
 		f.history.splice(1, 0, ...source, ...extra);
@@ -384,35 +373,8 @@ it("旧卡不能把自动待确认轮改成手选确认，也不能靠丢失来�
 });
 
 it("新服务实例从成员消息账本核对真实受理 ID 和摘要，不使用另一个会话或后续审批的回执", async () => {
-	const db = new DatabaseSync(":memory:");
-	await migrateSqliteSchema(db);
-	const services = createKitServices(testConfig({ KIT_GATEWAY: "mock", KIT_DATA_DIR: tmpdir() }), db);
-	onTestFinished(async () => {
-		await services.close();
-		if (db.isOpen) db.close();
-	});
-	const now = new Date().toISOString();
-	await seedUsageMember(
-		db,
-		{
-			member_id: "owner",
-			username: "owner",
-			display_name: "Owner",
-			has_password: true,
-			status: "active",
-			created_at: now,
-			updated_at: now,
-		},
-		"unused",
-	);
-	const create = () =>
-		services.sessions.create({
-			subjectId: "owner",
-			agentSlug: "assistant",
-			remoteAgentId: "agent_mock_assistant",
-		});
-	const { session_id: id } = await create();
-	const { session_id: other } = await create();
+	const { services, db, id, create } = await localToolSession();
+	const other = await create();
 	services.gateway.getLocalTools = setup().policy;
 	services.gateway.sendMessage = async (sessionId) => ({ event_ids: [sessionId === id ? "turn" : "other"] });
 	await services.sessions.send(id, { text: "保存", writeTarget: target });
@@ -426,20 +388,4 @@ it("新服务实例从成员消息账本核对真实受理 ID 和摘要，不使
 	f.buffers.replace(id, f.history);
 	await f.allow();
 	expect(f.post).toHaveBeenCalledOnce();
-});
-
-it.each([
-	"原样复制本机 notes.md 到云端 /mnt/session/outputs/note.md",
-	"复制本机 notes.md 到云端 /mnt/session/outputs/note.md，保留完整原文",
-	"把本机 notes.md 原样保存到我选择的云端文件",
-])("手选云端文件时仍核对单文件原文，无法证明完整性不允许写入 %s", async (text) => {
-	const f = setup();
-	const prompt = composeWriteTarget(text, target);
-	f.history[0] = user(prompt);
-	await f.proof.send("s", prompt, true, async () => ({ event_ids: ["turn"] }));
-	f.buffers.replace("s", f.history);
-	expect(f.proof.needsReadProof(f.history)).toBe(true);
-	expect((await f.list()).requests[0]).toMatchObject({ write_blocked: true, write_block_reason: "copy_unverified" });
-	await expect(f.allow()).rejects.toMatchObject({ code: "forbidden" });
-	expect(f.post).not.toHaveBeenCalled();
 });

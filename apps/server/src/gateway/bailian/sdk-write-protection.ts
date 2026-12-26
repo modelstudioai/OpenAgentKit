@@ -14,8 +14,15 @@ import type { GatewayLocalTools } from "../types.ts";
 const record = (value: unknown): value is Record<string, unknown> =>
 	!!value && typeof value === "object" && !Array.isArray(value);
 
-export const localSourceRule =
+const sourceRule =
 	"先判断文件来源。本机项目和云端上传目录各自独立。只给文件名、位置没有确定时，第一步用 kit_ask_user 询问要哪份，答复前不要列目录、搜索或读任何一端。明确指定时只操作该端，明确对比两端时分别读取。只处理用户提供的文字时不调用文件工具。";
+
+// 会话级工具说明不改已发布的 Function。保留原来源规则，已有会话仍按原版本和实际声明核验。
+const fileActionRule =
+	"先区分来源和目标。被否定的位置不能写入。用 A 更新 B、向 B 写入 A 都只写 B。" +
+	"本机用 kit_local_read(path) 读取，kit_local_write 或 kit_local_edit 的 path 指向本机目标；云端 write 或 edit 的 file_path 指向云端目标。" +
+	"遵守本轮限制，不用命令代替写入。方向冲突或多个交付目标先用 kit_ask_user 确认。";
+export const localSourceRule = sourceRule + "\n" + fileActionRule;
 
 // 当前九项本机入口、澄清工具，外加唯一的一组受限云端内置工具。
 const protectedToolCount = kitLocalFunctions().length + 2;
@@ -165,7 +172,8 @@ export async function localSessionOverride(context: ProjectRuntimeContext, id: s
 	// SDK 返回原文，可以包含字面量 [redacted]。缺少原文时保留普通引用，不覆盖指令。
 	if (!pinned || typeof pinned.original !== "string") return;
 	const original = pinned.original;
-	const system = original.endsWith(localSourceRule) ? original : `${original}\n${localSourceRule}`;
+	const addition = original.endsWith(sourceRule) ? fileActionRule : localSourceRule;
+	const system = original.endsWith(localSourceRule) ? original : `${original}\n${addition}`;
 	return { type: "agent_with_overrides" as const, id, version: pinned.version, system };
 }
 
@@ -208,7 +216,7 @@ export async function verifiedKitSession(
 	if (
 		!preset ||
 		typeof agent.system !== "string" ||
-		!agent.system.endsWith(localSourceRule) ||
+		(!agent.system.endsWith(localSourceRule) && !agent.system.endsWith(sourceRule)) ||
 		!consistentSnapshot(agent, agent.tools) ||
 		!consistentSnapshot(raw, agent.tools)
 	)

@@ -23,6 +23,17 @@ export const WriteTargetSchema = z
 	}, "请指定本机工作区相对路径或云端交付目录下的完整路径");
 export type WriteTarget = z.infer<typeof WriteTargetSchema>;
 
+/** 仅判断文件是否在本轮目标范围内。调用方仍须核验绑定、审批和同轮已锁定的路径。 */
+export function matchesWriteTarget(target: WriteTarget, location: "local" | "cloud", path: unknown): path is string {
+	const ask = target.location === "confirm" && target.source === undefined;
+	return (
+		(target.location === location || ask) &&
+		typeof path === "string" &&
+		(target.path === undefined || target.path === path) &&
+		WriteTargetSchema.safeParse({ location, path }).success
+	);
+}
+
 const label = {
 	local: "仅本机授权项目，使用 kit_local_write 或 kit_local_edit，不生成云端副本",
 	cloud: "仅云端沙箱，不修改本机",
@@ -75,6 +86,29 @@ export function parseToolArguments(value: unknown): Record<string, unknown> | un
 		/* 未知参数不作为授权依据。 */
 	}
 }
+
+/** 从已知通道的实际待办提取写入提议。模型不能另传位置或授权来改变工具语义。 */
+export function matchFileWrite(
+	target: WriteTarget,
+	channel: "local" | "cloud",
+	request: { name: string; arguments: unknown; tool_type?: string },
+) {
+	const args = parseToolArguments(request.arguments);
+	if (!args) return;
+	const local = channel === "local";
+	if (local ? request.tool_type !== undefined : request.tool_type !== "builtin") return;
+	const operation = local ? localWrites.get(request.name) : request.name;
+	if (operation !== "write" && operation !== "edit") return;
+	const path = local ? args.path : args.file_path;
+	const alias = local ? args.file_path : args.path;
+	if (alias !== undefined && alias !== path) return;
+	if (matchesWriteTarget(target, channel, path)) return { location: channel, operation, path } as const;
+}
+
+const localWrites = new Map<string, "write" | "edit">([
+	["kit_local_write", "write"],
+	["kit_local_edit", "edit"],
+]);
 
 function clarificationEvent(event: SessionEvent, questions: Map<string, unknown>) {
 	const data = eventDataOf(event);

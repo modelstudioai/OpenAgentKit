@@ -95,9 +95,7 @@ export async function createLocalTools(options: LocalToolsOptions): Promise<Loca
 				try {
 					const result = await action.run(call.arguments, signal);
 					signal.throwIfAborted();
-					const output = privacy.clean(result.output);
-					// 脱敏或截断后既不证明完整，也不暴露处理前的字节数。
-					return output === result.output ? result : { output, is_error: result.is_error };
+					return { output: privacy.clean(result.output), is_error: result.is_error };
 				} catch (error) {
 					return failure(signal.aborted ? "操作取消或超时，请核对本机结果。" : message(error));
 				}

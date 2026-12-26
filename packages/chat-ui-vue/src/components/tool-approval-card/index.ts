@@ -119,7 +119,7 @@ export const ToolApprovalCard = defineComponent({
 							{ type: "button", disabled: !!busy, onClick: () => void run("deny") },
 							busy === "deny" ? strings.value.submitting : strings.value.deny,
 						),
-						cloudWrite && !approval.write_block_reason && props.onDenyAndDraft
+						cloudWrite && props.onDenyAndDraft
 							? h(
 									"button",
 									{ type: "button", disabled: !!busy, onClick: () => void run("draft") },
@@ -180,11 +180,7 @@ export const ToolApprovalCard = defineComponent({
 						]),
 					]),
 					approval.write_blocked
-						? h(
-								"p",
-								{ role: "alert", class: "text-[var(--kit-danger)]" },
-								strings.value[approval.write_block_reason ?? "blocked"],
-							)
+						? h("p", { role: "alert", class: "text-[var(--kit-danger)]" }, strings.value.blocked)
 						: null,
 					cloudWrite ? writePreview(approval, strings.value) : null,
 					h(

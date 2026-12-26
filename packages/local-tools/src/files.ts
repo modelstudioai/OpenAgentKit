@@ -97,7 +97,7 @@ export class Folder {
 		return path;
 	}
 
-	private async snapshot(input: string, signal: AbortSignal) {
+	async text(input: string, signal: AbortSignal) {
 		signal.throwIfAborted();
 		const path = await this.resolve(input);
 		const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
@@ -119,28 +119,20 @@ export class Folder {
 			)
 				throw new LocalError("读取期间文件已变更，请稍后重新读取。");
 			const raw = bytes.subarray(0, bytesRead);
-			return { raw, text: protectText(new TextDecoder("utf-8", { fatal: true }).decode(raw)) };
+			return protectText(new TextDecoder("utf-8", { fatal: true }).decode(raw));
 		} finally {
 			await file.close();
 		}
 	}
 
-	async text(input: string, signal: AbortSignal) {
-		return (await this.snapshot(input, signal)).text;
-	}
-
 	async readLines(input: string, start: number, lines: number, signal: AbortSignal) {
-		const { raw, text } = await this.snapshot(input, signal);
-		const result = success(
+		const text = await this.text(input, signal);
+		return success(
 			text
 				.split("\n")
 				.slice(start - 1, start - 1 + lines)
 				.join("\n"),
 		);
-		// 对照读取时的原始字节，排除行切片、丢失尾换行和解码器去掉 BOM 等情况。
-		if (start === 1 && Buffer.from(result.output).equals(raw))
-			result.read_proof = { complete: true, bytes: raw.length };
-		return result;
 	}
 
 	async replace(input: string, content: string, signal: AbortSignal) {
@@ -212,7 +204,7 @@ export function fileTools(folder: Folder): Tool[] {
 	const actions = [
 		action(
 			"kit_local_read",
-			"按工作区相对路径读取文本，起始行从 1 开始，仅表示选取范围。返回文本不附加行号。原样复制保留原有数字、制表符和换行，不添加行号、缩进或代码围栏。读取不全或已脱敏时不要声称全文一致。",
+			"按工作区相对路径读取文本，起始行从 1 开始，仅表示选取范围。返回文本不附加行号。",
 			z.strictObject({
 				path: pathArg,
 				start_line: z.number().int().positive().optional(),
@@ -234,7 +226,7 @@ export function fileTools(folder: Folder): Tool[] {
 		),
 		action(
 			"kit_local_grep",
-			"在工作区按字面文本搜索，可用 glob 筛选文件。结果中的文件名和行号用于定位，原样复制请读取源文件，汇总保留原有任务编号。",
+			"在工作区按字面文本搜索，可用 glob 筛选文件。结果中的文件名和行号用于定位，汇总保留原有任务编号。",
 			z.strictObject({ path, query: z.string().min(1).max(512), pattern: z.string().min(1).max(256).optional() }),
 			({ path, pattern, query }, signal) => folder.search(path ?? ".", signal, pattern, query),
 		),

@@ -16,13 +16,13 @@ import {
 	LocalToolDefinitionSchema,
 	type LocalToolOutput,
 	type LocalToolState,
+	matchFileWrite,
 	parseToolArguments,
 	type SessionEvent,
 	sessionStatusOf,
 	stopReasonOf,
 	threadIdOf,
 	type WriteTarget,
-	WriteTargetSchema,
 	writeScope,
 } from "@openagentkit/sdk/protocol";
 import type { GatewayLocalTools, ProviderGateway } from "../../../gateway/types.ts";
@@ -50,7 +50,6 @@ type Target = {
 	kind: "local" | "clarification";
 	original?: Match;
 	inferred?: WriteTarget | null;
-	verifyCopy?: boolean;
 };
 
 type FunctionSnapshot = {
@@ -84,26 +83,14 @@ function targetForPending(state: FunctionSnapshot) {
 	return { write_target: scope.target, ...(writeBlocked(scope) ? { write_blocked: true } : {}) };
 }
 
-const writes = new Set<unknown>(["kit_local_write", "kit_local_edit"]);
-
 /** 仅核对成功回填。拒绝、执行失败等原始回执仍须交还同一调用。 */
 function validProtectedOutput(scope: NonNullable<FunctionSnapshot["scope"]>, call: LocalToolCall, output: string) {
-	const writable =
-		(scope.target.location === "local" || (scope.target.location === "confirm" && !scope.target.source)) &&
-		!writeBlocked(scope);
 	if (call.name === "kit_local_catalog") {
 		const tools = parseToolArguments(output)?.tools;
 		return Array.isArray(tools) && tools.length === 0;
 	}
-	const name = call.name;
-	if (isLocalReadTool(name)) return true;
-	if (!writable || !writes.has(name)) return false;
-	const path = call.arguments.path;
-	return (
-		typeof path === "string" &&
-		WriteTargetSchema.safeParse({ location: "local", path }).success &&
-		(!scope.target.path || scope.target.path === path)
-	);
+	if (isLocalReadTool(call.name)) return true;
+	return !writeBlocked(scope) && !!matchFileWrite(scope.target, "local", call);
 }
 
 function parseArguments(value: unknown): unknown {
@@ -362,9 +349,6 @@ export class LocalToolService {
 			mode: state.mode,
 			...protection,
 			...targetForPending(state),
-			...(state.scope?.target.location === "cloud" && this.proof.needsReadProof(state.events)
-				? { read_proof_supported: true }
-				: {}),
 			pending,
 			turn_event_id: state.turn_event_id,
 			...(catalogs.length ? { catalogs } : {}),
@@ -506,11 +490,6 @@ export class LocalToolService {
 	) {
 		if (!("output" in target.identity) || target.identity.is_error || "questions" in call) return;
 		this.checkDirectResult(call, target.identity.output);
-		target.verifyCopy =
-			(!!target.identity.read_proof || target.identity.output === "") &&
-			state.scope?.target.location === "cloud" &&
-			state.protection === "approval" &&
-			this.proof.needsReadProof(state.events);
 		const scope = state.scope;
 		const inferred = scope?.target ?? null;
 		if (target.inferred !== undefined && !isDeepStrictEqual(target.inferred, inferred)) attempt.stop("target_changed");
@@ -567,9 +546,7 @@ export class LocalToolService {
 				const call = await this.match(id, target, attempt);
 				const previous = await this.limits.functionSubmission(id, call);
 				if (previous) attempt.stop(previous === "accepted" || previous === "settled" ? "already_completed" : "unknown");
-				// 完整读取证明只在 Kit 内部参与审批验证，不是 MA Function 的输出字段。
-				const original = build(call);
-				const { read_proof: _proof, ...output } = original;
+				const output = build(call);
 				attempt.phase = "admission";
 				const recheck = async () => {
 					await this.match(id, target, attempt);
@@ -577,15 +554,12 @@ export class LocalToolService {
 					attempt.checkActive();
 					attempt.phase = "before_send";
 				};
-				const accepted = await this.limits.runFunctionOutput(
+				return this.limits.runFunctionOutput(
 					id,
 					output,
 					() => attempt.send(() => this.gateway.sendFunctionOutput(id, output)),
 					recheck,
 				);
-				if (target.verifyCopy && target.original?.turn && !("questions" in call))
-					this.proof.acceptedRead(id, target.original.turn, call, original, accepted.event_ids);
-				return accepted;
 			}),
 		);
 	}

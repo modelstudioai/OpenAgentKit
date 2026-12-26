@@ -2591,7 +2591,7 @@ export function ToolApprovalCard(props: ToolApprovalCardProps): JSX.Element;
 | `onDenyAndDraft` | 否 | `((approval: ChatToolApproval) => Promise<void>) \| undefined` |
 | `strings` | 否 | `Partial<ToolApprovalCardStrings> \| undefined` |
 
-<!-- source-sha256: edde9a7aefe0032f1a075dc009c09dab00165b420b60c29e40503fdd04ff5fe3; doc-sha256: 0ed0ea8507c3b049c5558fe45100f43d538921f59b59003e61972c174ca78237 -->
+<!-- source-sha256: 38cc65e526914470b9cc6931e37eea5e5fedda3374165e7b5b3b02b84f1663a1; doc-sha256: 0ed0ea8507c3b049c5558fe45100f43d538921f59b59003e61972c174ca78237 -->
 
 ## ClarificationCard
 
@@ -4030,7 +4030,7 @@ import type { ChatStrings } from "@openagentpack/kit-chat-ui";
 来自 `@openagentkit/sdk/chat`。
 
 ```ts
-export type ChatToolApproval = Omit<{ batch_id: string; call_id: string; request_event_id: string | null; name: string; arguments: unknown; tool_type: string; actionable: boolean; write_target?: { location: "local" | "cloud" | "none" | "confirm"; path?: string | undefined; source?: "inferred" | undefined; } | undefined; write_blocked?: boolean | undefined; write_block_reason?: "copy_mismatch" | "copy_unverified" | undefined; server_label?: string | undefined; session_thread_id?: string | undefined; status?: "pending" | "submitted" | "uncertain" | undefined; result?: "allow" | "deny" | undefined; }, "status"> & { status: "pending" | "submitting" | "submitted" | "uncertain" | "stale"; };
+export type ChatToolApproval = Omit<{ batch_id: string; call_id: string; request_event_id: string | null; name: string; arguments: unknown; tool_type: string; actionable: boolean; write_target?: { location: "local" | "cloud" | "none" | "confirm"; path?: string | undefined; source?: "inferred" | undefined; } | undefined; write_blocked?: boolean | undefined; server_label?: string | undefined; session_thread_id?: string | undefined; status?: "pending" | "submitted" | "uncertain" | undefined; result?: "allow" | "deny" | undefined; }, "status"> & { status: "pending" | "submitting" | "submitted" | "uncertain" | "stale"; };
 ```
 
 | 字段 | 必填 | 类型 |
@@ -4038,7 +4038,6 @@ export type ChatToolApproval = Omit<{ batch_id: string; call_id: string; request
 | `write_target` | 否 | `{ location: "local" \| "cloud" \| "none" \| "confirm"; path?: string \| undefined; source?: "inferred" \| undefined; } \| undefined` |
 | `batch_id` | 是 | `string` |
 | `write_blocked` | 否 | `boolean \| undefined` |
-| `write_block_reason` | 否 | `"copy_mismatch" \| "copy_unverified" \| undefined` |
 | `call_id` | 是 | `string` |
 | `request_event_id` | 是 | `string \| null` |
 | `name` | 是 | `string` |
@@ -5658,8 +5657,6 @@ import type { ToolApprovalCardStrings } from "@openagentpack/kit-chat-ui";
 | `cloudWrite` | 是 | `string` |
 | `pathUnknown` | 是 | `string` |
 | `blocked` | 是 | `string` |
-| `copy_mismatch` | 是 | `string` |
-| `copy_unverified` | 是 | `string` |
 | `denyAndDraft` | 是 | `string` |
 | `guard` | 是 | `{ local: string; cloud: string; none: string; confirm: string; }` |
 | `submitting` | 是 | `string` |

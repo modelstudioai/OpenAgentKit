@@ -159,8 +159,8 @@ const app = await createApp(config, [
 | `sessions.stream` | `GET /api/kit/sessions/:sessionId/stream` | 协议 3.0 实时 SSE，`?after=` 续传实时变更，失效后通过 `sessions.events.list` 加载历史。`KIT_SESSION_MESSAGE_SYNC_MODE=stream`（缺省）时，主会话实时 idle/failed 后封存代号并入队写 MongoDB | ✅ |
 | `webhooks.bailian` | `POST /api/kit/webhooks/bailian` | 公开回调。验签后终态入队立刻 200；未启用会话消息同步或无签名密钥时 404。仅 `KIT_SESSION_MESSAGE_SYNC_MODE=webhook` 且已登记时可用 | ✅ |
 | `sessions.tool-approvals.list` | `GET /api/kit/sessions/:sessionId/tool-approvals` | 当前 requires_action、批次、待办调用、请求详情及可选写入限制；归属检查，历史请求不自动激活 | ✅ |
-| `sessions.local-tools.list` | `GET /api/kit/sessions/:sessionId/local-tools` | 只读核验入口及待办，返回 `{data:{mode,pending,turn_event_id?,catalogs?,write_protection?,write_target?,write_blocked?,read_proof_supported?}}`。核验通过时为 `preset`，否则为 `unsupported` 且本机待办为空 | ✅ |
-| `sessions.local-tools.outputs` | `POST /api/kit/sessions/:sessionId/local-tools/outputs` | `{request_event_id,call_id,session_thread_id?,output,is_error,read_proof?}`。按待办的原线程回填，受理返回 202 和 `{data:{event_ids}}`。请求变化、结果未知或重复返回 409，成功回填与直调声明或受核验的写入限制冲突时返回 403 | ✅ |
+| `sessions.local-tools.list` | `GET /api/kit/sessions/:sessionId/local-tools` | 只读核验入口及待办，返回 `{data:{mode,pending,turn_event_id?,catalogs?,write_protection?,write_target?,write_blocked?}}`。核验通过时为 `preset`，否则为 `unsupported` 且本机待办为空 | ✅ |
+| `sessions.local-tools.outputs` | `POST /api/kit/sessions/:sessionId/local-tools/outputs` | `{request_event_id,call_id,session_thread_id?,output,is_error}`。按待办的原线程回填，受理返回 202 和 `{data:{event_ids}}`。请求变化、结果未知或重复返回 409，成功回填与直调声明或受核验的写入限制冲突时返回 403 | ✅ |
 | `sessions.clarifications.list` | `GET /api/kit/sessions/:sessionId/clarifications` | 当前等待本人回答的 `kit_ask_user` 调用，返回 `{data:{pending:[{request_event_id,call_id,session_thread_id?,questions}]}}`。声明缺失或没有待办时返回空列表，问题格式无效时 `questions=null` | ✅ |
 | `sessions.clarifications.respond` | `POST /api/kit/sessions/:sessionId/clarifications/responses` | `{request_event_id,call_id,status,answers,note?}`；`status` 为 `submitted` 或 `skipped`，答案包含 `questionId` 和适用的 `text`、`optionIds` 或 `other`。整组跳过发送空答案且省略补充。服务端核对当前待办并按原调用、原线程回填，返回 202 和 `{data:{event_ids}}`。无效答案 400，调用过期、重复或结果未知 409 | ✅ |
 | `sessions.tool-approvals.respond` | `POST /api/kit/sessions/:sessionId/tool-approvals` | `{ batch_id, call_id, result: allow/deny, deny_message? }`；单项决策，原因最多 200 字符；会话仅可读或尝试批准被写入限制阻止的请求时返回 403，过期或重复返回 409。本地成员 allow 还检查该轮开始月的限额，deny 不受额度阻止；执行结果由 Provider 事件确认 | ✅ |
@@ -185,8 +185,6 @@ SDK 按[本机 Function 调用协议](protocol.md#本机-function-调用)核对�
 `name: "kit_local_read"` 和 `arguments: {path:"note.md"}`。仅已授权扩展需要 `catalogs` 清单来源。
 所有请求均须通过[绑定、轮次与审批核验](protocol.md#固定工具直调)。回填不接收新工具名或参数。
 
-仅当前待办声明 `read_proof_supported: true` 且完整读取成功时，SDK 附带 `read_proof: { complete: true, bytes: number }`，字节数范围为 0 至 24576。该字段不进入 MA。原样复制的云写审批可附带 `write_block_reason`，`copy_mismatch` 表示正文不一致，`copy_unverified` 表示无法核实完整原文。两者均设置 `write_blocked: true`，允许决定仍由服务端在准入时复核。
-
 ### 写入位置
 
 员工发送消息时可传 `write_target: {location,path?,source?}`。省略整个字段走普通模式。SDK Chat 对应选项为 `writeTarget`，
@@ -203,6 +201,10 @@ SDK 按[本机 Function 调用协议](protocol.md#本机-function-调用)核对�
 | `cloud` | 仅云端，可选 `/mnt/session/outputs/` 或 `/mnt/session/workspace/` 下的绝对文件路径 |
 | `none` | 只读，不带路径 |
 | `confirm` | 待确认，不带路径 |
+
+`@openagentkit/sdk/protocol` 的 `matchesWriteTarget(target, location, path)` 只判断请求的端和文件路径是否符合本轮范围。
+`matchFileWrite(target, channel, request)` 按实际通道核对 MA 提议的工具、操作及路径，返回匹配的 `{ location, operation, path }`，不匹配时返回 `undefined`。
+手选 `confirm` 可将任一端的合法路径交给用户确认，自动推断的 `confirm` 须先澄清。匹配成功仍须核验绑定、路径锁及审批。
 
 路径长度 1 至 512 个字符，用 `/` 分隔。拒绝空段、`.`、`..`、段首尾空白、反斜杠、冒号和控制字符。
 目标无效、会话不支持或加入限制后消息超过 32000 字符时拒绝发送，服务端返回 `400 invalid_request`。

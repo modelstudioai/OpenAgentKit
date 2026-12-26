@@ -133,18 +133,12 @@ export class ToolApprovalService {
 		const current = restrictApprovals(approvals, events);
 		if (!deny && current.requests.some((request) => request.actionable && !request.write_blocked)) {
 			const live = this.buffers.get(sessionId)?.events ?? [];
-			const verified = await this.proof.verified(sessionId, current, events, live, latestStatus, async () => {
+			const verified = await this.proof.verifiedApproval(sessionId, current, events, live, latestStatus, async () => {
 				const policy = await this.gateway.getLocalTools(sessionId);
 				return policy.mode === "preset" && policy.writeProtection === "approval";
 			});
-			const trusted = verified && unchanged();
-			const reason = trusted ? this.proof.copyBlock(sessionId, current, events) : undefined;
-			if (!trusted || reason)
-				current.requests = current.requests.map((r) => ({
-					...r,
-					write_blocked: true,
-					...(reason && { write_block_reason: reason }),
-				}));
+			if (!verified || !unchanged())
+				current.requests = current.requests.map((request) => ({ ...request, write_blocked: true }));
 		}
 		this.clearInactive(sessionId, current);
 		for (const request of current.requests) {

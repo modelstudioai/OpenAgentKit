@@ -3,12 +3,13 @@ import { directInputMatches, directParameters } from "../protocol/direct-local-t
 import {
 	isDirectLocalTool,
 	isLocalExtension,
+	isLocalReadTool,
 	KitError,
 	type LocalToolCall,
 	LocalToolDefinitionSchema,
 	type LocalToolOutput,
-	LocalToolOutputSchema,
 	type LocalToolState,
+	matchFileWrite,
 	type WriteTarget,
 	WriteTargetSchema,
 } from "../protocol/index.ts";
@@ -72,7 +73,6 @@ interface LocalTurn {
 const execution = z.object({
 	output: z.string(),
 	is_error: z.boolean(),
-	read_proof: LocalToolOutputSchema.shape.read_proof,
 });
 
 export interface LocalToolsState extends z.infer<typeof catalog> {
@@ -162,18 +162,11 @@ function waitingForBinding(remote: LocalToolState, turn: LocalTurn | undefined, 
 	if (!turn?.eventId || turn.eventId !== remote.turn_event_id || turn.binding) return waiting("unbound");
 	return waiting(pending.every((item) => item.name === "kit_local_catalog") ? "catalog" : "unbound");
 }
-const reads = new Set(["kit_local_read", "kit_local_list", "kit_local_glob", "kit_local_grep"]);
 const writes = new Set(["kit_local_write", "kit_local_edit"]);
 
 function turnWrite(input?: WriteTarget): TurnWrite | undefined {
 	if (input === undefined) return;
-	const target = WriteTargetSchema.parse(input);
-	return { target, path: target.location === "local" ? target.path : undefined, blocked: false };
-}
-
-function allowsWrite(write: TurnWrite) {
-	const { location, source } = write.target;
-	return !write.blocked && (location === "local" || (location === "confirm" && source !== "inferred"));
+	return { target: WriteTargetSchema.parse(input), blocked: false };
 }
 
 /** 自动判断只能收紧当前授权，不能在缺少写入工具时先发送、再用新的本机绑定认领。 */
@@ -187,21 +180,16 @@ function checkInferredBinding(current?: Binding, write?: TurnWrite) {
 
 /** 清单可能来自同一绑定的旧轮次。每次执行仍按当前轮的写入位置核对实际工具和路径。 */
 function checkWrite(write: TurnWrite, call: LocalToolCall): Result | undefined {
-	if (reads.has(call.name)) return;
+	if (isLocalReadTool(call.name)) return;
 	if (!writes.has(call.name))
 		return { output: "本轮只允许使用本机文件工具。请停止，不要改用其他工具。", is_error: true };
-	const path = call.arguments.path;
-	if (
-		!allowsWrite(write) ||
-		typeof path !== "string" ||
-		!WriteTargetSchema.safeParse({ location: "local", path }).success ||
-		(write.path !== undefined && path !== write.path)
-	) {
+	const proposal = matchFileWrite(write.target, "local", call);
+	if (write.blocked || !proposal || (write.path !== undefined && proposal.path !== write.path)) {
 		write.blocked = true;
 		return { output: "本轮未授权写入此位置。请停止，不要改用其他工具、文件或云端。", is_error: true };
 	}
 	// 首次展示给用户的文件在本轮内固定。选过一次文件不等于授权后续的逐次写入。
-	write.path = path;
+	write.path = proposal.path;
 	// 新 ID 只回报上次执行事实，不能断言文件仍未改变。绝不沿用旧批准或再次执行。
 	if (typeof write.lastSaved === "string" && write.lastSaved === savedText(call)) {
 		return { output: "前次已保存，本次重复请求未执行。请勿重试，如需确认当前内容请只读核对。", is_error: false };
@@ -259,16 +247,15 @@ function resolveCall(call: LocalToolCall, current: Binding, write?: TurnWrite): 
 	return { ...call, ...args.data };
 }
 
-function withIdentity(call: LocalToolCall, value: Result, readProof = false) {
+function withIdentity(call: LocalToolCall, value: Result) {
 	const { call_id, request_event_id, session_thread_id } = call;
-	const { output, is_error, read_proof } = value;
+	const { output, is_error } = value;
 	return {
 		call_id,
 		request_event_id,
 		session_thread_id,
 		output,
 		is_error,
-		...(readProof && !is_error && read_proof ? { read_proof } : {}),
 	};
 }
 
@@ -515,14 +502,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 		handled.add(key(call));
 		retryResult = undefined;
 	}
-	async function execute(
-		id: string,
-		current: Binding,
-		call: LocalToolCall,
-		signal: AbortSignal,
-		decision?: Decision,
-		readProof = false,
-	) {
+	async function execute(id: string, current: Binding, call: LocalToolCall, signal: AbortSignal, decision?: Decision) {
 		const write = turn?.write;
 		if (write) guardedBinding = true;
 		const scope = guardedBinding ? { turnEventId: turn?.eventId, writeTarget: write?.target } : {};
@@ -546,7 +526,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 						);
 			signal.throwIfAborted();
 			if (write && writes.has(call.name) && value.is_error) write.blocked = true;
-			await submit(id, call, withIdentity(call, value, readProof), signal);
+			await submit(id, call, withIdentity(call, value), signal);
 		} finally {
 			if (runningCall === call) runningCall = undefined;
 		}
@@ -615,7 +595,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 		}
 		const target = resolveCall(raw, current, write);
 		if ("output" in target) return { call: raw, value: target };
-		return { call: target, readProof: target.name === "kit_local_read" && remote.read_proof_supported === true };
+		return { call: target };
 	}
 
 	async function reconcileResult(
@@ -696,7 +676,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 			return;
 		}
 		authorizeDecision(current, approval?.decision);
-		await execute(id, current, call, signal, approval?.decision, next.readProof);
+		await execute(id, current, call, signal, approval?.decision);
 	}
 
 	function afterCheck(signal: AbortSignal, submitted: boolean) {

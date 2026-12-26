@@ -97,8 +97,6 @@ export type LocalToolCall = z.infer<typeof LocalToolCallSchema>;
 
 /** 会话只读核验完整受管声明及待办，授权清单由本机通过 kit_local_catalog 返回。 */
 export const LocalToolStateSchema = z.strictObject({
-	/** 本次读取可向 Kit 回填完整性证明。旧服务端未声明时保留原格式。 */
-	read_proof_supported: z.literal(true).optional(),
 	write_target: WriteTargetSchema.optional(),
 	write_blocked: z.boolean().optional(),
 	write_protection: z.enum(["approval", "read_only"]).optional(),
@@ -124,16 +122,5 @@ export const LocalToolOutputSchema = z.strictObject({
 	...identity,
 	output: z.string().max(131072),
 	is_error: z.boolean(),
-	/** 仅供 Kit 核对完整原文，不进入 MA Function 输出。 */
-	read_proof: z
-		.strictObject({
-			complete: z.literal(true),
-			bytes: z
-				.number()
-				.int()
-				.min(0)
-				.max(24 * 1024),
-		})
-		.optional(),
 });
 export type LocalToolOutput = z.infer<typeof LocalToolOutputSchema>;
