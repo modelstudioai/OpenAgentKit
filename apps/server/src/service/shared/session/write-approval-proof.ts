@@ -95,7 +95,11 @@ function readKey(
 function copyIntent(user: SessionEvent) {
 	const text = textOf(user);
 	// 受保护主消息的第一行是 Kit 写入限制，只有后面的用户需求能声明原样复制。
-	return inferExactCopy(text.slice(text.indexOf("\n") + 1));
+	const target = writeScope([user])?.target;
+	return inferExactCopy(
+		text.slice(text.indexOf("\n") + 1),
+		target?.location === "cloud" && !target.source ? target.path : undefined,
+	);
 }
 
 function pastFirstLine(input: Record<string, unknown>) {

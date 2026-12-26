@@ -78,3 +78,135 @@ it.each([
 ])("拒绝由否定语句自动授权 %s", (text) => {
 	expect(inferWriteTarget(text)).toEqual({ location: "none", source: "inferred" });
 });
+
+const report = "/mnt/session/outputs/report.md";
+const inferred = { source: "inferred" } as const;
+const copy = { sourcePath: "notes.md", targetPath: report };
+
+it.each([
+	["用本机 README.md 的内容更新云端 /mnt/session/outputs/report.md", "cloud", report],
+	["对照本机 notes.md 修改云端文件", "cloud", undefined],
+	["请将本机 notes.md 作为参考更新云端文件", "cloud", undefined],
+	["对照云端 /mnt/session/outputs/report.md 修改本机文档", "local", undefined],
+	["用云端附件更新本机 README.md", "local", "README.md"],
+	["用本机 note.md 更新云端 report.md", "cloud", undefined],
+	["根据沙箱 /mnt/session/uploads/base.md 修改本机 docs/index.md 的标题", "local", "docs/index.md"],
+	["修改本机 README.md 的标题", "local", "README.md"],
+	["修改本机 README.md 的标题为“云端读写”", "local", "README.md"],
+	["请在本机编辑 README.md 里的 shell 示例", "local", "README.md"],
+	["编辑云端 /mnt/session/workspace/plan.md 的第二段", "cloud", "/mnt/session/workspace/plan.md"],
+	["把本机 README.md 的标题修改为“云端部署”", "local", "README.md"],
+	["将云端 /mnt/session/outputs/report.md 的标题改成本机版", "cloud", report],
+	["把本机 README.md 的内容替换为云端附件里的内容", "local", "README.md"],
+	["用本机 notes.md 替换云端 /mnt/session/outputs/report.md", "cloud", report],
+	["从云端 /mnt/session/uploads/a.md 复制到电脑上的 docs/b.md", "local", "docs/b.md"],
+	["把云端附件拷贝到本机项目 docs/draft.md", "local", "docs/draft.md"],
+	["复制本机 notes.md 到云端 /mnt/session/outputs/report.md", "cloud", report],
+	["请在本机项目根目录更新 ./docs/CHANGELOG.md", "local", "docs/CHANGELOG.md"],
+])("动作对象决定写入端与路径 %s", (text, location, path) => {
+	expect(inferWriteTarget(text)).toEqual({ ...inferred, location, ...(path && { path }) });
+});
+
+it.each([
+	"本机的 README.md 最后修改时间是什么时候？",
+	"查询本机 README.md 最近的修改",
+	"本机的 README.md 上次更新是几点",
+	"读取本机 README.md，告诉我怎么修改配置",
+	"本机项目执行 git status，把结果写入 status.txt",
+	"在本机运行 npm test，将输出保存到 test.txt。",
+	"请查看本机 README.md 的更新记录和修改历史。",
+	"检查本机项目有没有生成 report.md。",
+	"谁修改了本机 README.md？",
+	"请给出修改本机 README.md 的建议。",
+	"读取本机 README.md，解释如何更新云端 report.md。",
+	"把‘修改本机 README.md 的标题’翻译成英文。",
+	"请写一份更新日志的范例，只在聊天里回复。",
+])("查询、指令讨论和显式命令不误触文件保护 %s", (text) => {
+	expect(inferWriteTarget(text)).toBeUndefined();
+});
+
+it.each([
+	"更新本机 README.md 和云端 /mnt/session/outputs/report.md。",
+	"请修改本机 a.md，再编辑云端 b.md。",
+	"复制本机 notes.md 到本地或云端 report.md。",
+	"把本机 a.md 复制到云端 /mnt/session/uploads/b.md。",
+	"编辑本机 ../README.md。",
+	"根据本机 a.md 更新 b.md。",
+	"从本地 a.md 原样复制到这里的 /tmp/b.md。",
+])("混合多目标、缺目标端和不安全路径不自动确定 %s", (text) => {
+	expect(inferWriteTarget(text)).toEqual({ ...inferred, location: "confirm" });
+});
+
+it.each([
+	"原样复制本机 notes.md 到云端 /mnt/session/outputs/report.md",
+	"用本机 notes.md 的完整原文更新云端 /mnt/session/outputs/report.md",
+	"复制本机 notes.md 到云端 /mnt/session/outputs/report.md，要求内容完全一致",
+	"复制本机 notes.md 到云端 /mnt/session/outputs/report.md，保留完整原文",
+	"将本机 notes.md 逐字拷贝至沙箱 /mnt/session/outputs/report.md，不要添加行号。",
+	"读取本机 notes.md，将完整原文保存到云端 /mnt/session/outputs/report.md，不要总结或改写。",
+])("复制语序和否定转换不丢失原文意图 %s", (text) => {
+	expect(inferExactCopy(text)).toEqual(copy);
+});
+
+it.each([
+	"复制本机 notes.md 到云端 /mnt/session/outputs/report.md",
+	"复制本机 notes.md 到云端 /mnt/session/outputs/report.md，不需要保留完整原文。",
+	"把本机 notes.md 导出到云端 /mnt/session/outputs/report.md，不用逐字一致。",
+	"无需原样复制本机 notes.md 到云端 /mnt/session/outputs/report.md。",
+	"将本机 notes.md 原样复制到云端 /mnt/session/outputs/report.md，另外加上行号。",
+	"不要读取本机 notes.md，原样复制云端附件到 /mnt/session/outputs/report.md。",
+	"复制本机 a.md 和 notes.md 到云端 /mnt/session/outputs/report.md，保留完整原文。",
+])("普通复制、否定原样、转换和不明确源不声明逐字意图 %s", (text) => {
+	expect(inferExactCopy(text)).toBeUndefined();
+	expect(inferExactCopy(text, report)).toBeUndefined();
+});
+
+it("手选完整云路径只能补足目标，不能独自推断复制或读取授权", () => {
+	for (const text of [
+		"将本机 notes.md 原样复制到云端。",
+		"读取本机 notes.md，原样导出。",
+		"把本机 notes.md 逐字保存到云端 report.md。",
+	]) {
+		expect(inferExactCopy(text)).toBeUndefined();
+		expect(inferExactCopy(text, report)).toEqual(copy);
+		expect(inferExactCopy(text, "/mnt/session/uploads/report.md")).toBeUndefined();
+	}
+	expect(inferExactCopy("读取本机 notes.md，汇总保存到云端。", report)).toBeUndefined();
+	expect(inferExactCopy("把本机 notes.md 原样复制到本地 backup.md。", report)).toBeUndefined();
+	expect(inferExactCopy("把 notes.md 原样复制到云端。", report)).toBeUndefined();
+});
+
+it.each([
+	["向云端 /mnt/session/outputs/report.md 写入本机 notes.md 的完整原文", "cloud", report],
+	["在云端 /mnt/session/outputs/report.md 中写入本机 notes.md 的内容", "cloud", report],
+	["请往本机 README.md 写入云端文件内容", "local", "README.md"],
+	["把本机和云端的区别写入云端 /mnt/session/outputs/report.md", "cloud", report],
+	["在本机读取 notes.md 写入云端 /mnt/session/outputs/report.md", "cloud", report],
+])("写入目标可以由介词前置，读取范围不占用写入目标 %s", (text, location, path) => {
+	expect(inferWriteTarget(text)).toEqual({ ...inferred, location, path });
+});
+it.each([
+	"向云端 /mnt/session/outputs/report.md 写入本机 notes.md 的完整原文",
+	"用本机 notes.md 的内容更新云端 /mnt/session/outputs/report.md，完整保留原文。",
+])("目标前置和补充要求均保留逐字比较 %s", (text) => expect(inferExactCopy(text)).toEqual(copy));
+
+it.each(["如何部署", "提示词管理"])("新标题中的 %s 不改变编辑意图", (title) => {
+	expect(inferWriteTarget(`把本机 README.md 的标题改成“${title}”`)).toEqual({
+		...inferred,
+		location: "local",
+		path: "README.md",
+	});
+});
+it("写入后的核验问题不抹掉已声明的原样要求", () => {
+	const text = "请把本机 notes.md 原样复制到云端 /mnt/session/outputs/report.md 并检查是否成功";
+	expect(inferWriteTarget(text)).toEqual({ ...inferred, location: "cloud", path: report });
+	expect(inferExactCopy(text)).toEqual(copy);
+});
+
+it("新建文件的引号正文不改变动作或目标", () => {
+	expect(inferWriteTarget("请在本机创建 FAQ.md 内容是“如何部署，是否保存到云端？”")).toEqual({
+		...inferred,
+		location: "local",
+		path: "FAQ.md",
+	});
+});

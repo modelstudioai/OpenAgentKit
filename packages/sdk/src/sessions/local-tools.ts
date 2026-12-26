@@ -14,6 +14,7 @@ import {
 } from "../protocol/index.ts";
 import type { KitClient } from "../providers/kit/client.ts";
 import { createObservable } from "../state.ts";
+import { canonical, confirmedLocalReceipt, type SavedResult } from "./local-receipt.ts";
 
 const catalog = z.object({
 	workspace: z.string(),
@@ -94,7 +95,8 @@ export interface LocalToolsState extends z.infer<typeof catalog> {
 	errorCode?: keyof typeof localErrors;
 }
 
-type Client = Pick<KitClient, "supports" | "localTools" | "submitLocalToolOutput">;
+type Client = Pick<KitClient, "supports" | "localTools" | "submitLocalToolOutput"> &
+	Partial<Pick<KitClient, "listEvents">>;
 type Host = { request(input: unknown): Promise<unknown> };
 
 function empty(): LocalToolsState {
@@ -112,14 +114,6 @@ function empty(): LocalToolsState {
 	};
 }
 
-// JSON 对象键顺序在 Provider 往返后可能变化。确认时同时核对请求事件、参数和线程。
-function canonical(value: unknown): string {
-	return JSON.stringify(value, (_key, v: unknown) =>
-		v && typeof v === "object" && !Array.isArray(v)
-			? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
-			: v,
-	);
-}
 function key(c: Pick<LocalToolCall, "session_thread_id" | "request_event_id" | "call_id">) {
 	return JSON.stringify([c.session_thread_id, c.request_event_id, c.call_id]);
 }
@@ -302,7 +296,8 @@ export function createLocalToolsController(client: Client, host: Host) {
 	let waitingChecks = 0;
 	let approvalEpoch = 0;
 	let runningCall: LocalToolCall | undefined;
-	let retryResult: { turnEventId?: string; call: LocalToolCall; result: LocalToolOutput } | undefined;
+	let retryResult: SavedResult | undefined;
+	let snapshotFailures = 0;
 	const handled = new Set<string>();
 	let interruptedRequests = new Set<string>();
 
@@ -347,6 +342,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 		generation = new AbortController();
 		clearTimeout(timer);
 		reading = false;
+		snapshotFailures = 0;
 		waitingChecks = 0;
 	}
 	function revoke() {
@@ -509,8 +505,12 @@ export function createLocalToolsController(client: Client, host: Host) {
 		retryResult = { turnEventId: turn?.eventId, call, result };
 		const accepted = await client.submitLocalToolOutput(id, result, signal);
 		signal.throwIfAborted();
-		rememberWrite(write, call, result, accepted.event_ids);
-		if (accepted.event_ids.length !== 1 || !accepted.event_ids[0]) resetPermission();
+		acceptResult(call, result, accepted.event_ids, write);
+	}
+
+	function acceptResult(call: LocalToolCall, result: LocalToolOutput, ids: string[], write?: TurnWrite) {
+		rememberWrite(write, call, result, ids);
+		if (ids.length !== 1 || !ids[0]) resetPermission();
 		if (call.name === "kit_local_catalog" && !result.is_error) catalogs.add(key(call));
 		handled.add(key(call));
 		retryResult = undefined;
@@ -618,6 +618,23 @@ export function createLocalToolsController(client: Client, host: Host) {
 		return { call: target, readProof: target.name === "kit_local_read" && remote.read_proof_supported === true };
 	}
 
+	async function reconcileResult(
+		id: string,
+		current: Binding,
+		saved: SavedResult,
+		remote: LocalToolState,
+		signal: AbortSignal,
+	) {
+		const owner = turn;
+		if (!owner?.eventId || owner.eventId !== saved.turnEventId || owner.binding !== current)
+			throw new LocalToolError("receipt");
+		if (remote.pending.length) verifyTurn(remote, current);
+		const receipt = await confirmedLocalReceipt(client, id, saved, signal);
+		signal.throwIfAborted();
+		if (!receipt || owner !== turn || active !== current || saved !== retryResult) throw new LocalToolError("receipt");
+		acceptResult(saved.call, saved.result, [receipt], owner.write);
+		// 后续调用由下一次刷新重新取待办，不消费对账前的快照。
+	}
 	async function processNext(
 		id: string,
 		remote: LocalToolState,
@@ -627,17 +644,15 @@ export function createLocalToolsController(client: Client, host: Host) {
 	) {
 		const current = verifyBinding(remote);
 		if (!current) return;
-		if (retryResult) {
-			const saved = retryResult;
-			// 空待办也可能仅表示历史尚未追上。只重交原结果，不根据其他待办重跑。
-			const pending = remote.pending.find((item) => key(item) === key(saved.call));
-			if (!pending) throw new LocalToolError("receipt");
-			const next = nextCall({ ...remote, pending: [pending] }, current);
-			if (canonical(next?.call) !== canonical(saved.call)) throw new LocalToolError("stale");
-			if (retry) await submit(id, saved.call, saved.result, signal);
-			return;
-		}
-		await routeCall(id, current, nextCall(remote, current), signal, approval);
+		if (!retryResult) return routeCall(id, current, nextCall(remote, current), signal, approval);
+		if (!retry) throw new LocalToolError("receipt");
+		const saved = retryResult;
+		// 原调用已不在待办时先核对历史，不能据此重跑或假定成功。
+		const pending = remote.pending.find((item) => key(item) === key(saved.call));
+		if (!pending) return reconcileResult(id, current, saved, remote, signal);
+		const next = nextCall({ ...remote, pending: [pending] }, current);
+		if (canonical(next?.call) !== canonical(saved.call)) throw new LocalToolError("stale");
+		await submit(id, saved.call, saved.result, signal);
 	}
 
 	function verifyDecision(approval: Approval, call?: LocalToolCall) {
@@ -684,7 +699,8 @@ export function createLocalToolsController(client: Client, host: Host) {
 		await execute(id, current, call, signal, approval?.decision, next.readProof);
 	}
 
-	function afterCheck(submitted: boolean) {
+	function afterCheck(signal: AbortSignal, submitted: boolean) {
+		if (signal.aborted) return;
 		reading = false;
 		// 手动核对也可能被阶段变化打断。只要原结果还在，就保持暂停。
 		set({ busy: false, running: undefined, ...(retryResult ? failure(new LocalToolError("receipt")) : {}) });
@@ -718,11 +734,28 @@ export function createLocalToolsController(client: Client, host: Host) {
 		if (stopped || reading || state().busy || (state().error && !retry)) return;
 		return sessionId;
 	}
-	async function check(approval?: Approval, retry = false) {
-		const id = checkSession(retry);
+	function handleFailure(error: unknown) {
+		const transient =
+			active &&
+			!retryResult &&
+			!state().running &&
+			error instanceof KitError &&
+			error.retryable &&
+			["provider_error", "rate_limited"].includes(error.code);
+		failedCheck(error);
+		// 只补查只读快照，不重放批准或提交。故障后已降回每次确认。
+		if (!transient) return;
+		const delay = [1000, 3000, 8000][snapshotFailures++];
+		if (delay) timer = setTimeout(() => void check(undefined, "snapshot"), delay);
+	}
+	async function check(approval?: Approval, retry: boolean | "snapshot" = false) {
+		const id = checkSession(!!retry);
 		if (!id) return;
 		const { signal } = generation;
 		const epoch = approvalEpoch;
+		const owner = turn;
+		const current = () => epoch === approvalEpoch && turn === owner;
+		let processing = false;
 		reading = true;
 		const handledBefore = handled.size;
 		clearTimeout(timer);
@@ -730,12 +763,15 @@ export function createLocalToolsController(client: Client, host: Host) {
 		try {
 			const remote = await client.localTools(id, signal);
 			signal.throwIfAborted();
-			if (epoch !== approvalEpoch) return;
-			await processNext(id, remote, signal, approval, retry);
+			if (!current()) return;
+			processing = true;
+			snapshotFailures = 0;
+			await processNext(id, remote, signal, approval, retry === true);
 		} catch (error) {
-			if (!signal.aborted) failedCheck(error);
+			// 旧轮的只读查询不能撤销后续授权。已进入执行或提交阶段的错误必须保留。
+			if (!signal.aborted && (processing || current())) handleFailure(error);
 		} finally {
-			if (!signal.aborted) afterCheck(handled.size > handledBefore);
+			afterCheck(signal, handled.size > handledBefore);
 		}
 	}
 	function finishWaiting() {

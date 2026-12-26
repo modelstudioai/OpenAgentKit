@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+	type EventsPage,
+	KitError,
 	kitLocalFunctions,
 	type LocalToolCall,
 	type LocalToolOutput,
@@ -27,6 +29,7 @@ function setup(target?: WriteTarget, tools = all) {
 	const execute = vi.fn(async (_request: unknown) => ({ output: "已执行", is_error: false }));
 	const submit = vi.fn(async (_id: string, _result: LocalToolOutput) => ({ event_ids: ["ack"] }));
 	const client = {
+		listEvents: vi.fn(async (): Promise<EventsPage> => ({ data: [], next_page_token: null })),
 		supports: () => true,
 		localTools: vi.fn(async () => structuredClone(state)),
 		submitLocalToolOutput: submit,
@@ -462,5 +465,172 @@ describe("本机执行权限按已核实的授权和轮次生效", () => {
 		}
 		expect(c.getSnapshot()).toMatchObject({ permission: "ask", automatic: false });
 		c.dispose();
+	});
+});
+
+describe("短暂查询和提交故障的恢复边界", () => {
+	beforeEach(() => {
+		vi.useFakeTimers();
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+	it("版本暂不可读只补查快照，保留绑定并撤销自动权限和原批准", async () => {
+		const f = setup();
+		await f.start();
+		await f.dispatch(write());
+		f.client.localTools.mockRejectedValueOnce(new KitError("provider_error", "暂不可读", { retryable: true }));
+		await f.controller.decide("session", write());
+		expect(f.controller.getSnapshot()).toMatchObject({
+			connected: true,
+			enabled: true,
+			permission: "ask",
+			errorCode: "remote",
+		});
+		await vi.advanceTimersByTimeAsync(1001);
+		expect(f.controller.getSnapshot()).toMatchObject({ pending: write(), permission: "ask" });
+		expect(f.controller.getSnapshot().error).toBeUndefined();
+		expect(f.bindings).toHaveLength(1);
+		expect(f.execute).not.toHaveBeenCalled();
+		f.controller.dispose();
+	});
+	it("前一轮的版本查询迟到报错，不撤销下一轮刚确认的权限", async () => {
+		const f = setup();
+		await f.start();
+		let reject!: (e: Error) => void;
+		f.client.localTools.mockImplementationOnce(
+			() =>
+				new Promise<LocalToolState>((_, fail) => {
+					reject = fail;
+				}),
+		);
+		f.controller.refresh(true);
+		f.controller.finishTurn();
+		expect(f.controller.setPermission("turn")).toBe(true);
+		await f.nextTurn("turn-b");
+		reject(new KitError("provider_error", "暂不可读", { retryable: true }));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(f.controller.getSnapshot().errorCode).toBeUndefined();
+		expect(f.controller.getSnapshot().permission).toBe("turn");
+		await f.dispatch(write());
+		expect(f.execute).toHaveBeenCalledOnce();
+		f.controller.dispose();
+	});
+	it("持续查询失败仅有限退避，断开后不复活", async () => {
+		const f = setup();
+		await f.start(true);
+		f.client.localTools.mockClear().mockRejectedValue(new KitError("provider_error", "暂不可读", { retryable: true }));
+		f.controller.refresh();
+		await vi.advanceTimersByTimeAsync(60000);
+		expect(f.client.localTools).toHaveBeenCalledTimes(4);
+		expect(f.controller.getSnapshot()).toMatchObject({ enabled: true, permission: "ask", errorCode: "remote" });
+		f.controller.disconnect();
+		await vi.advanceTimersByTimeAsync(60000);
+		expect(f.client.localTools).toHaveBeenCalledTimes(4);
+	});
+	const a = read();
+	const b = action("kit_local_read", { path: "next.md" }, "second");
+	const user = { type: "message", role: "user", event_id: "turn" } as const;
+	const request = {
+		event_id: a.request_event_id,
+		type: "function_call",
+		role: "assistant",
+		metadata: { thread_id: a.session_thread_id },
+		content: [{ type: "data", data: { call_id: a.call_id, name: a.name, arguments: a.arguments } }],
+	} as const;
+	const reply = {
+		event_id: "result-a",
+		type: "function_call_output",
+		role: "tool",
+		metadata: { thread_id: a.session_thread_id },
+		content: [{ type: "data", data: { call_id: a.call_id, output: "已执行" } }],
+	} as const;
+	async function lost() {
+		const f = setup();
+		await f.start();
+		f.submit.mockRejectedValueOnce(new Error("回包丢失"));
+		await f.dispatch(a);
+		f.state.pending = [b];
+		expect(f.controller.getSnapshot().errorCode).toBe("receipt");
+		return f;
+	}
+	it("A 的 HTTP 回包丢失但原输出已入历史，人工核对分页后只执行 B", async () => {
+		const f = await lost();
+		f.client.listEvents
+			.mockResolvedValueOnce({
+				data: [{ ...user, event_id: "older" }, user, { ...request, content: [...request.content] }],
+				next_page_token: "p2",
+			})
+			.mockResolvedValueOnce({ data: [{ ...reply, content: [...reply.content] }], next_page_token: null });
+		await f.controller.retry();
+		expect(f.controller.getSnapshot().errorCode).toBeUndefined();
+		expect(f.client.listEvents.mock.calls).toMatchObject([
+			["session", { limit: 100 }],
+			["session", { pageToken: "p2" }],
+		]);
+		await vi.advanceTimersByTimeAsync(501);
+		expect(f.execute).toHaveBeenCalledTimes(2);
+		expect(f.submit.mock.calls.map(([, o]) => o.call_id)).toEqual([a.call_id, b.call_id]);
+		f.controller.dispose();
+	});
+	it.each([
+		"身份冲突",
+		"无效游标",
+		"缺原轮",
+		"缺失",
+		"其他线程",
+		"不同内容",
+		"不同参数",
+		"迟到",
+		"多条回执",
+		"下一轮",
+		"中断",
+		"游标重复",
+	])("回执%s时不推断成功，不再次执行或回填", async (reason) => {
+		const f = await lost();
+		const page: EventsPage = JSON.parse(JSON.stringify({ data: [request, reply], next_page_token: null }));
+		switch (reason) {
+			case "缺失":
+				page.data.pop();
+				break;
+			case "其他线程":
+				page.data[1]!.metadata = { thread_id: "thrd_other" };
+				break;
+			case "身份冲突":
+				page.data[1]!.metadata = { thread_id: a.session_thread_id, call_id: b.call_id };
+				break;
+			case "无效游标":
+				page.next_page_token = "";
+				break;
+			case "不同内容":
+				page.data[1]!.content = [{ type: "data", data: { call_id: a.call_id, output: "其他" } }];
+				break;
+			case "不同参数":
+				page.data[0]!.content = [{ type: "data", data: { call_id: a.call_id, name: a.name, arguments: b.arguments } }];
+				break;
+			case "迟到":
+				page.data.reverse();
+				break;
+			case "多条回执":
+				page.data.push({ ...page.data[1]!, event_id: "another" });
+				break;
+			case "下一轮":
+				page.data.push({ type: "message", role: "user", event_id: "next" });
+				break;
+			case "中断":
+				page.data.push({ type: "interrupt", role: "user", event_id: "stop" });
+				break;
+			case "游标重复":
+				page.next_page_token = "same";
+				break;
+		}
+		if (reason !== "缺原轮") page.data.unshift(user);
+		f.client.listEvents.mockResolvedValue(page);
+		await f.controller.retry();
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(f.controller.getSnapshot().errorCode).toBe("receipt");
+		expect(f.execute).toHaveBeenCalledTimes(1);
+		expect(f.submit).toHaveBeenCalledTimes(1);
+		f.controller.dispose();
 	});
 });

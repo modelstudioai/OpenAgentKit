@@ -8,7 +8,7 @@ const pattern = z.string().min(1).max(256);
 const definitions = {
 	kit_local_read: {
 		description:
-			"按工作区相对路径读取文本。起始行从 1 开始，返回文本不附加行号。原样复制保留已有数字、制表符和换行，不添加行号、缩进或代码围栏。读取不全或已脱敏时不要声称全文一致。",
+			"按工作区相对路径读取文本，起始行从 1 开始。用本机 A 更新云端 B 时只用此工具读取 A，写入目标是云端 B。原样复制须完整保留原编号、制表符与换行，勿附加行号或代码围栏。读取不全或已脱敏时停止原样复制并说明原因。",
 		input: z.strictObject({
 			path,
 			start_line: z.number().int().positive().optional(),
@@ -30,16 +30,17 @@ const definitions = {
 	},
 	kit_local_write: {
 		description:
-			"在工作区已有目录中新建文件或替换完整文件内容。保存成功后不要再次提交相同路径和正文。拒绝或结果不明时停止，不换调用重试。",
+			"仅在目标为本机时，在已有目录新建或整份替换文件。用 A 更新 B、复制 A 到 B 时只写 B，禁止覆盖来源 A。原样复制须逐字保留原文。成功后不重复保存，拒绝或结果不明时停止。",
 		input: z.strictObject({ path, content: z.string() }),
 	},
 	kit_local_edit: {
-		description: "将文件中唯一一处 old_text 替换为 new_text。",
+		description:
+			"只修改本机目标文件中唯一匹配的 old_text。用 A 更新 B 时只编辑 B。询问修改时间、历史或如何修改时只查询，不编辑。拒绝或结果不明时停止。",
 		input: z.strictObject({ path, old_text: z.string().min(1), new_text: z.string() }),
 	},
 	kit_local_shell: {
 		description:
-			"在本机工作区执行命令。Windows 使用 PowerShell，其他系统使用 /bin/sh。可访问工作区外内容。本轮文件写入保护启用时不可用。",
+			"在本机工作区执行命令，例如 git status 或查询文件修改时间。Windows 使用 PowerShell，其他系统使用 /bin/sh。可访问工作区外内容。受保护轮不可用，不用命令替代被拒绝的写入。",
 		input: z.strictObject({ command: z.string().min(1).max(8192) }),
 	},
 };

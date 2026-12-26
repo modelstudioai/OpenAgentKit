@@ -4,9 +4,10 @@ import {
 	isClarificationFunction,
 	isCurrentClarificationFunction,
 	isKitLocalToolSet,
+	KitError,
 	kitLocalFunctions,
 } from "@openagentkit/sdk/protocol";
-import { getRemoteAgent, type ProjectRuntimeContext } from "@openagentpack/sdk";
+import { ApiError, getRemoteAgent, type ProjectRuntimeContext } from "@openagentpack/sdk";
 import { type BuiltinPermission, hasOtherExecutors, protectedTools } from "../shared/write-protection.ts";
 import type { GatewayLocalTools } from "../types.ts";
 
@@ -122,7 +123,12 @@ function validVersion(version: unknown): version is number {
 
 async function readVersion(context: ProjectRuntimeContext, id: string, version?: number) {
 	if (!validId(id) || (version !== undefined && !validVersion(version))) return;
-	const pinned = await getRemoteAgent(context, id, { version }).catch(() => undefined);
+	const pinned = await getRemoteAgent(context, id, { version }).catch((error: unknown) => {
+		// 拒绝访问或版本消失应停止授权。暂不可读时仍禁止执行，但不能把有效绑定判成旧版。
+		if (ApiError.isNotFound(error) || (error instanceof ApiError && [401, 403, 410].includes(error.statusCode))) return;
+		const retryable = !(error instanceof ApiError) || error.statusCode >= 500 || [408, 429].includes(error.statusCode);
+		throw new KitError("provider_error", "暂时无法核实智能体版本，请稍后重查", { retryable });
+	});
 	if (
 		!pinned?.attributes ||
 		pinned.id !== id ||
@@ -154,6 +160,7 @@ export async function verifiedKitAgent(context: ProjectRuntimeContext, id?: stri
 
 /** 只在建会话时补充来源规则，不改变 Agent，也不提交整组 tools。 */
 export async function localSessionOverride(context: ProjectRuntimeContext, id: string, version?: number) {
+	// 在创建之前暴露暂时性读取失败，避免用户得到永久缺失来源规则的会话。
 	const pinned = await managedVersion(context, id, version);
 	// SDK 返回原文，可以包含字面量 [redacted]。缺少原文时保留普通引用，不覆盖指令。
 	if (!pinned || typeof pinned.original !== "string") return;

@@ -519,7 +519,7 @@ export function transformSessionEvent({ messages, event, identity }: MessageTran
 ```
 
 
-<!-- source-sha256: e8fc1220d701d2b34062b63e47e30b612c8ec7e5909b3566173181d8dc78c09f; doc-sha256: 2880ad06449f8ee03d21516df73b495847ca615bef06d20c50da0bdc296bace0 -->
+<!-- source-sha256: 5a09762323264b4a1ca84f94ffc23d309668870ea7d40222101bc913d7d55513; doc-sha256: 2880ad06449f8ee03d21516df73b495847ca615bef06d20c50da0bdc296bace0 -->
 
 ## MessageTransformer
 

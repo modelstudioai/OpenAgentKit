@@ -427,3 +427,19 @@ it("新服务实例从成员消息账本核对真实受理 ID 和摘要，不使
 	await f.allow();
 	expect(f.post).toHaveBeenCalledOnce();
 });
+
+it.each([
+	"原样复制本机 notes.md 到云端 /mnt/session/outputs/note.md",
+	"复制本机 notes.md 到云端 /mnt/session/outputs/note.md，保留完整原文",
+	"把本机 notes.md 原样保存到我选择的云端文件",
+])("手选云端文件时仍核对单文件原文，无法证明完整性不允许写入 %s", async (text) => {
+	const f = setup();
+	const prompt = composeWriteTarget(text, target);
+	f.history[0] = user(prompt);
+	await f.proof.send("s", prompt, true, async () => ({ event_ids: ["turn"] }));
+	f.buffers.replace("s", f.history);
+	expect(f.proof.needsReadProof(f.history)).toBe(true);
+	expect((await f.list()).requests[0]).toMatchObject({ write_blocked: true, write_block_reason: "copy_unverified" });
+	await expect(f.allow()).rejects.toMatchObject({ code: "forbidden" });
+	expect(f.post).not.toHaveBeenCalled();
+});

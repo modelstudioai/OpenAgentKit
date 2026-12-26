@@ -175,3 +175,13 @@ export function simpleHash(input: string): string {
 	}
 	return (h >>> 0).toString(36);
 }
+
+/** 两个来源均给出身份时必须一致。缺省的字段仍可由另一个来源补全。 */
+export function toolIdentityConflict(event: SessionEvent) {
+	const { call_id, session_thread_id, thread_id } = event.metadata ?? {};
+	const dataId = eventDataOf(event)?.call_id;
+	return (
+		(call_id != null && dataId != null && call_id !== dataId) ||
+		(session_thread_id != null && thread_id != null && session_thread_id !== thread_id)
+	);
+}

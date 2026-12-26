@@ -135,3 +135,24 @@ it.each([{ status: "archived" }, { config: { tools: kitLocalFunctions().slice(0,
 		expect(requests).toEqual([{ id: "agent_1", version: 3 }]);
 	},
 );
+
+it("版本暂不可读不创建缺少来源规则的会话，用户重试后只创建一次", async () => {
+	let down = true;
+	const tools = [...kitLocalFunctions(), clarificationFunction()];
+	setDefaultFetch(async () =>
+		down
+			? new Response(null, { status: 503 })
+			: Response.json({ id: "agent_1", version: 3, tools, system: "original" }),
+	);
+	const post = vi.fn(async () => Response.json({ id: "sesn_a" }));
+	vi.stubGlobal("fetch", post);
+	const g = createSdkGateway({ apiKey: "fixture", baseUrl: "https://provider.example.test/api/v1/agentstudio" });
+	await expect(g.createSession({ agentId: "agent_1" })).rejects.toMatchObject({
+		code: "provider_error",
+		retryable: true,
+	});
+	expect(post).not.toHaveBeenCalled();
+	down = false;
+	await g.createSession({ agentId: "agent_1" });
+	expect(post).toHaveBeenCalledOnce();
+});

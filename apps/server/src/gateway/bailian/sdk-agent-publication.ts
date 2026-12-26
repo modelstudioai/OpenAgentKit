@@ -63,7 +63,8 @@ export function installPublicationTransport(send: typeof fetch = (input, init) =
 
 async function verifyAgent(planned: ResourcePlanResult, result: ResourceActionResult): Promise<ResourceActionResult> {
 	const { remoteId, version } = result.resource ?? {};
-	const agent = await verifiedKitAgent(planned.executionContext, remoteId, version);
+	// 资源已创建，回读故障也要保留本批回执，交由发布对账处理。
+	const agent = await verifiedKitAgent(planned.executionContext, remoteId, version).catch(() => undefined);
 	if (!agent)
 		return unverified(
 			result,

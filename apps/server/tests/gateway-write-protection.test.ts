@@ -342,3 +342,18 @@ it("声明完整但缺少会话来源规则时拒绝启用本机，仍保留独�
 	const state = await session({ ...agent, system: "普通会话" }, agent).readState();
 	expect(state).toMatchObject({ mode: "unsupported", clarification: true });
 });
+
+it.each([429, 503, "network"] as const)("版本查询 %s 不误判为无授权，恢复后重新读相同版本", async (status) => {
+	let transient = true;
+	setDefaultFetch(async (input) => {
+		if (String(input).includes("/sessions/"))
+			return Response.json({ id: "sesn_1", status: "idle", agent: { ...agent, system: localSourceRule } });
+		if (!transient) return Response.json(agent);
+		if (status === "network") throw new Error("temporary");
+		return new Response(null, { status });
+	});
+	const gateway = sdk();
+	await expect(gateway.getLocalTools("sesn_1")).rejects.toMatchObject({ code: "provider_error", retryable: true });
+	transient = false;
+	await expect(gateway.getLocalTools("sesn_1")).resolves.toMatchObject({ mode: "preset", writeProtection: "approval" });
+});
