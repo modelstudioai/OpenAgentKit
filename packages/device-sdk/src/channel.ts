@@ -78,8 +78,31 @@ export interface DeviceChannelHost {
 	cancel(turn: DeviceTurnRef): Promise<undefined | "completed">;
 }
 
+/** 直派只能由已绑定的业务宿主发起。链标识用于同设备续接，不能充当 MA 会话。 */
+export interface DirectDeviceTask {
+	chain: string;
+	deviceId: string;
+	project: string;
+	agent: DeviceAgent;
+	objective: string;
+	path?: string;
+	write: boolean;
+	previousJobId?: string;
+	plan?: true;
+}
+
+/** 正文留在应用账本。读取时核对原任务，提交按原请求幂等保存，失败抛错等待设备重交。 */
+export interface DirectDeviceAuthority {
+	/** 同步检查当前业务轮次和取消标记。只有仍有效的任务才能入队或开工。 */
+	active(id: string): boolean;
+	read(id: string): DirectDeviceTask | undefined;
+	result(id: string): import("./protocol.js").DeviceResult | undefined;
+	save(id: string, result: import("./protocol.js").DeviceResult): void;
+}
+
 /** 绑定一个受信租户与成员的云业务。不能领取、授予开工或直接回填。 */
 export interface DeviceApplicationHost extends DeviceChannelHost {
+	bindDirect?(authority: DirectDeviceAuthority): (requestId: string, lookupOnly?: boolean) => Promise<DeviceTurnRef | undefined>;
 	/** 仅撤回未获许可的原作业。开工抢先落库时由 Kit 拒绝。 */
 	cancelUnstarted?(turn: DeviceTurnRef): Promise<undefined | "completed">;
 	/** 仅在原始成功回执中核对给定标记，不向宿主披露工具原文。 */

@@ -1,6 +1,6 @@
-import type { ChannelReview, DeviceApplicationHost, DeviceTurnRef } from "@openagentkit/device-sdk/channel";
+import type { ChannelReview, DeviceApplicationHost, DeviceTurnRef, DirectDeviceAuthority } from "@openagentkit/device-sdk/channel";
 import type { DeviceSubmission } from "@openagentkit/device-sdk/routing";
-import type { DeviceDispatchService, DeviceJob } from "@openagentkit/device-server";
+import { type DeviceDispatchService, type DeviceJob, isDirectSession } from "@openagentkit/device-server";
 import { eventDataOf, KitError, type SessionEvent, threadIdOf } from "@openagentkit/sdk/protocol";
 import type { ProviderGateway } from "../../gateway/types.ts";
 import type { SessionHistoryService } from "../shared/session/session-history.ts";
@@ -79,7 +79,7 @@ export class DeviceHost implements DeviceApplicationHost {
 		private readonly binding: Readonly<{ owner: string; workspace: string }>,
 		private readonly dispatch: Pick<
 			DeviceDispatchService,
-			"devices" | "locate" | "submit" | "jobForTurn" | "cancelTurn" | "recoverSubmission" | "acceptedHash"
+			"devices" | "locate" | "submit" | "jobForTurn" | "cancelTurn" | "recoverSubmission" | "acceptedHash" | "bindDirect" | "directResult"
 		>,
 		private readonly history: Pick<SessionHistoryService, "readSessionHistory">,
 		private readonly gateway: Pick<ProviderGateway, "getSession" | "getLocalTools">,
@@ -92,6 +92,18 @@ export class DeviceHost implements DeviceApplicationHost {
 		this.binding = Object.freeze({ owner: binding.owner, workspace: binding.workspace });
 	}
 
+	private directBound = false;
+	bindDirect(authority: DirectDeviceAuthority) {
+		const submit = this.dispatch.bindDirect(this.binding.owner, this.binding.workspace, authority);
+		this.directBound = true;
+		return submit;
+	}
+	private async requireTurn(turn: DeviceTurnRef) {
+		if (!isDirectSession(turn.sessionId)) return this.authorize(turn.sessionId);
+		allowed(this.directBound);
+		await this.sessions.requireActiveDeviceMember(this.binding.owner);
+		return this.binding;
+	}
 	async openSession(agentSlug: string) {
 		await this.sessions.requireActiveDeviceMember(this.binding.owner);
 		return (await this.sessions.create(this.binding.owner, { agent_slug: agentSlug })).session_id;
@@ -114,6 +126,8 @@ export class DeviceHost implements DeviceApplicationHost {
 			!valid(expected)
 		)
 			return false;
+		if (isDirectSession(turn.sessionId))
+			return this.dispatch.directResult(job, this.binding.workspace).text.includes(expected);
 		const events = await this.history.readSessionHistory(turn.sessionId);
 		const receipt = verifiedDeviceReceipt(events, job);
 		if (!receipt || receipt.event_id !== job.outputEventId || deviceOutcome(events, job) !== "done") return false;
@@ -152,12 +166,17 @@ export class DeviceHost implements DeviceApplicationHost {
 	}
 
 	private async job(turn: DeviceTurnRef) {
-		await this.authorize(turn.sessionId);
+		await this.requireTurn(turn);
 		return this.dispatch.jobForTurn(this.binding.owner, turn);
 	}
 
 	async preview(turn: DeviceTurnRef) {
 		const job = await this.job(turn);
+		if (isDirectSession(turn.sessionId)) {
+			if (!job || job.state !== "delivered") pending();
+			const result = this.dispatch.directResult(job, this.binding.workspace);
+			return { text: result.text, jobId: job.jobId, outcome: result.status };
+		}
 		const events = await this.history.readSessionHistory(turn.sessionId);
 		const status = await this.gateway.getSession(turn.sessionId);
 		const tools = await this.gateway.getLocalTools(turn.sessionId);
@@ -182,11 +201,11 @@ export class DeviceHost implements DeviceApplicationHost {
 		return this.stop(turn, false);
 	}
 	private async stop(turn: DeviceTurnRef, beforeStartOnly: boolean) {
-		const { owner } = await this.authorize(turn.sessionId);
+		const { owner } = await this.requireTurn(turn);
 		// 先在设备侧库撤销整个轮次。即使 MA 还没有回显用户消息，也不能再发现并派发该轮。
 		const outcome = this.dispatch.cancelTurn(owner, turn, beforeStartOnly);
 		if (outcome === "completed") return "completed" as const;
-		if (!outcome) return;
+		if (!outcome || isDirectSession(turn.sessionId)) return;
 		const events = await this.history.readSessionHistory(turn.sessionId);
 		const latest = events.findLast((e) => e.role === "user" && e.type === "message" && !threadIdOf(e));
 		if (!latest || latest.event_id !== turn.turnEventId) return;

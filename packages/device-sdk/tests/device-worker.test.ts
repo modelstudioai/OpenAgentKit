@@ -554,6 +554,19 @@ it("不可执行的已领作业在 ACK 前拒绝，只上报原因，后续合�
 	expect(f.execute.mock.calls[0]?.[0].jobId).toBe(f.job.jobId);
 });
 
+it.each([false, true])("隔离规划遵守本机目标限制且不进入普通执行器，允许=%s", async (allowed) => {
+	const f = fixture();
+	f.job.plan = true;
+	delete f.job.path;
+	const planner = vi.fn<Driver>(async () => ({ status: "done", text: "synthetic-choice" }));
+	const worker = await f.connect({ planner, acceptTarget: () => allowed });
+	await worker.poll();
+	expect(planner).toHaveBeenCalledTimes(allowed ? 1 : 0);
+	expect(f.execute).not.toHaveBeenCalled();
+	expect(f.calls.includes("ack")).toBe(allowed);
+	expect(f.calls.includes("start")).toBe(allowed);
+});
+
 it("程序化入口无驱动时拒绝初始化，不能退回示例执行器或消耗配对码", async () => {
 	const f = fixture();
 	await expect(f.connect({ drivers: undefined })).rejects.toThrow("drivers_required");

@@ -48,6 +48,8 @@ export interface DeviceWorkerOptions {
 	code?: string;
 	/** 宿主显式注册已就绪的只读驱动，只执行配对范围内与任务同名的驱动。 */
 	drivers: Partial<Record<DeviceAgent, Driver>>;
+	/** 隔离规划只允许无工具、无文件、无原生续接的驱动，同样受 acceptTarget 限制。 */
+	planner?: Driver;
 	/** 仅可收紧允许范围。ACK 前、开工前及执行前重复调用，不得读取正文或产生副作用。 */
 	acceptTarget?: (job: Readonly<DeviceAssignment>, context: { workspace: string }) => boolean;
 	/** 仅当所有注入的驱动均能核验并恢复指定原任务时开启。 */
@@ -217,12 +219,14 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 	const notify = (phase: WorkerPhase, entry: Entry, status?: DeviceResult["status"]) =>
 		onPhase?.(phase, { jobId: entry.jobId, agent: entry.agent, ...(status && { status }) });
 	let match: { id: string; found: boolean } | undefined;
+	let planningSupported = false;
 	async function heartbeat(signal: AbortSignal, ref?: DeviceRef) {
 		const reply = (await request(
 			"heartbeat",
 			{ ready, ref, ...(!ref && locate && { lookup: true, match }) },
 			signal,
-		)) as { cancelled: boolean; lookup?: { id: string; path: string } };
+		)) as { cancelled: boolean; supportsPlanning?: boolean; lookup?: { id: string; path: string } };
+		if (!ref) planningSupported = reply?.supportsPlanning === true;
 		if (!ref && locate) {
 			match = undefined;
 			const query = reply?.lookup;
@@ -274,7 +278,7 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 		const beatSignal = AbortSignal.any([running, complete.signal]);
 		const monitor = watchLease(beatSignal, heartbeatMs, cancel, () => heartbeat(beatSignal, ref));
 		try {
-			const driver = drivers[job.agent];
+			const driver = job.plan ? options.planner : drivers[job.agent];
 			ensure(driver, "no_driver");
 			journal.verifyWorkspace();
 			validateIdentity(job, device, ready);
@@ -325,12 +329,18 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 		journal.verifyWorkspace();
 		await heartbeat(signal);
 		if (!ready.length) return false;
-		const job = await request("claim", { waitMs, ...(supportsResume && { supportsResume }) }, signal);
+		const job = await request("claim", {
+			waitMs, ...(supportsResume && { supportsResume }), ...(options.planner && planningSupported && { supportsPlanning: true }),
+		}, signal);
 		if (job === null) return false;
 		validateIdentity(job, device, ready);
 		return handle(job, signal, continuous);
 	}
 	function eligible(job: DeviceAssignment) {
+		if (job.plan !== undefined) {
+			return job.plan === true && !!options.planner && !job.write &&
+				job.previousJobId === undefined && job.path === undefined && validTarget(job, journal.workspace, acceptTarget);
+		}
 		if (job.previousJobId && !supportsResume) return false;
 		if (!validTarget(job, journal.workspace, acceptTarget)) return false;
 		if (!job.write) return true;

@@ -27686,6 +27686,7 @@ export interface paths {
                         "application/json": {
                             data: {
                                 cancelled: boolean;
+                                supportsPlanning?: boolean;
                                 lookup?: {
                                     /** Format: uuid */
                                     id: string;
@@ -27800,6 +27801,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         supportsResume?: boolean;
+                        supportsPlanning?: boolean;
                         waitMs?: number;
                     };
                 };
@@ -27821,6 +27823,8 @@ export interface paths {
                                 objective: string;
                                 path?: string;
                                 write: boolean;
+                                /** @enum {boolean} */
+                                plan?: true;
                                 /** Format: uuid */
                                 previousJobId?: string;
                                 /** Format: uuid */

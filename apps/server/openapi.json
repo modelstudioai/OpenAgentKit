@@ -60645,6 +60645,9 @@
                         "cancelled": {
                           "type": "boolean"
                         },
+                        "supportsPlanning": {
+                          "type": "boolean"
+                        },
                         "lookup": {
                           "type": "object",
                           "properties": {
@@ -60773,6 +60776,9 @@
                   "supportsResume": {
                     "type": "boolean"
                   },
+                  "supportsPlanning": {
+                    "type": "boolean"
+                  },
                   "waitMs": {
                     "type": "integer",
                     "minimum": 0,
@@ -60826,6 +60832,12 @@
                         },
                         "write": {
                           "type": "boolean"
+                        },
+                        "plan": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
                         },
                         "previousJobId": {
                           "type": "string",

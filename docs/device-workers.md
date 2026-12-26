@@ -30,7 +30,7 @@
 
 ### 成员端接入
 
-使用版本锁定的 [`@openagentkit/device-sdk` 0.5.0](../packages/device-sdk/README.md)，通过离线包交接。
+使用版本锁定的 [`@openagentkit/device-sdk` 0.6.0](../packages/device-sdk/README.md)，通过离线包交接。
 成员客户端仅用于受信任的 Node 应用。宿主负责提供交互入口和保护登录信息，设备只接收一次性配对码。
 以下片段假定 `baseUrl`、成员账号与密码由宿主安全提供，`presentOnce` 只向本人显示配对信息，不记录日志。
 
@@ -54,6 +54,14 @@ try {
 每个新任务使用唯一的
 `clientMessageId`，提交成功只代表 MA 已受理该轮。通过 `listDeviceJobs(sessionId)` 核实设备和作业，
 通过 `sessionMessages(sessionId)` 核对会话答复。回执不确定时先查询，不能换 ID 重发。
+
+### 受信应用直派
+
+设备 SDK 0.6.0 和 device-server 0.2.0 支持应用在启动时按成员和工作空间调用 `host.bindDirect(authority)`。仅服务器持有该入口。应用先持久化请求，再用稳定的请求 ID 调用返回的提交函数。第二个参数传 `true` 只查询受理状态。设备和网页沿用配对、领取、审批、取消和回执接口。
+
+应用通过 `read` 提供冻结的任务，通过 `active` 同步核对原轮和取消状态。Kit 校验原配对、项目、执行器和写权限，队列只保存摘要。应用的 `save` 必须按请求 ID 幂等提交相同结果，`result` 负责回读。重启时重新绑定同一账本。标为 `direct_` 的会话键用于业务链归属，禁止调用 Provider 会话接口续接。
+
+只有双方均声明支持规划时才会分配规划任务。规划器与任务驱动独立，规划任务禁止写入、指定文件和续接。模型的建议仍需业务侧核对候选。设备端没有规划能力时拒绝该作业。
 
 ### 用 Codex 示例验证配对
 

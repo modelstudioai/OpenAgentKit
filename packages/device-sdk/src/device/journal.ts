@@ -112,6 +112,8 @@ export class Journal {
 					entry.expiresAt,
 					// 无续接时保持旧摘要，重领同任务不能更换父作业。
 					...(entry.previousJobId ? [entry.previousJobId] : []),
+					// 旧执行作业保持原摘要，重新领取的规划作业不能变成文件操作。
+					...(entry.plan ? [{ plan: true }] : []),
 				]),
 			)
 			.digest("hex");

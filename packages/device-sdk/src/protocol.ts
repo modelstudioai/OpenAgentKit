@@ -13,6 +13,8 @@ export interface DeviceRef {
 	lease: string;
 }
 export interface DeviceAssignment extends DeviceRef {
+	/** 仅使用宿主显式提供的无工具规划器。 */
+	plan?: true;
 	/** Kit 复核通过的原作业引用。原生线程身份只能由设备从私有记录中恢复。 */
 	previousJobId?: string;
 	deviceId: string;

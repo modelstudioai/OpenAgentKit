@@ -13,11 +13,16 @@ import { KIT_DEVICE_DISPATCH } from "../../utils/injection-tokens.ts";
 import { agentTask, empty, errors, invalidInput, jsonBody, project, reply, timestamp } from "./device-routes.ts";
 
 const paired = z.object({ deviceId: z.uuid(), token: DeviceSecretSchema, scope: DeviceScopeSchema });
-const heartbeat = z.object({ cancelled: z.boolean(), lookup: z.object({ id: z.uuid(), path: z.string() }).optional() });
+const heartbeat = z.object({
+	cancelled: z.boolean(),
+	supportsPlanning: z.boolean().optional(),
+	lookup: z.object({ id: z.uuid(), path: z.string() }).optional(),
+});
 const assignment = z
 	.object({
 		...DeviceRefSchema.shape,
 		...agentTask,
+		plan: z.literal(true).optional(),
 		previousJobId: z.uuid().optional(),
 		deviceId: z.uuid(),
 		expiresAt: timestamp,
@@ -62,7 +67,11 @@ const heartbeatRoute = workerRoute(
 );
 const claimRoute = workerRoute(
 	"/api/kit/device-worker/claim",
-	z.strictObject({ supportsResume: z.boolean().optional(), waitMs: z.number().int().min(0).max(15000).optional() }),
+	z.strictObject({
+		supportsResume: z.boolean().optional(),
+		supportsPlanning: z.boolean().optional(),
+		waitMs: z.number().int().min(0).max(15000).optional(),
+	}),
 	assignment,
 	"领取当前设备任务，暂无任务时返回 null",
 );

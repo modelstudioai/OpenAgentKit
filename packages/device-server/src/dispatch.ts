@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { localAgentTargets } from "@openagentkit/device-sdk";
-import type { DeviceTurnRef } from "@openagentkit/device-sdk/channel";
+import type { DirectDeviceAuthority, DeviceTurnRef } from "@openagentkit/device-sdk/channel";
+import { directDigest, DirectJobs, isDirectSession } from "./direct.js";
 import type {
 	DeviceRoutingDecision,
 	DeviceRoutingInput,
@@ -64,6 +65,21 @@ const promptDigest = (text: string) => createHash("sha256").update(text).digest(
  * 不从设备的长轮询凭据推导员工权限，也不接管普通聊天或页面本机工具的待办。
  */
 export class DeviceDispatchService {
+	private readonly direct = new DirectJobs();
+
+	bindDirect(owner: string, workspace: string, authority: DirectDeviceAuthority) {
+		this.direct.bind(owner, workspace, authority);
+		return async (requestId: string, lookupOnly = false) => {
+			await this.host.requireActive(owner);
+			return this.direct.submit(this.queue, owner, requestId, this.options.ttlMs ?? 86400000, lookupOnly);
+		};
+	}
+
+	directResult(job: DeviceJob, workspace: string) {
+		const saved = this.queue.job(job.owner, job.jobId);
+		if (saved.state !== "delivered" || !isDirectSession(saved.sessionId)) throw conflict();
+		return this.direct.result(saved, workspace);
+	}
 	private readonly lookups = new DeviceLookups();
 	private readonly work = new Map<string, Promise<void>>();
 	private readonly recheckAt = new Map<string, number>();
@@ -138,7 +154,7 @@ export class DeviceDispatchService {
 		await this.host.requireActive(d.owner);
 		const state = this.queue.heartbeat(d.deviceId, input.ready, input.ref);
 		const lookup = input.lookup && !input.ref ? this.lookups.poll(d.deviceId, input.match) : undefined;
-		return lookup ? { ...state, lookup } : state;
+		return { ...state, ...(!input.ref && { supportsPlanning: true }), ...(lookup && { lookup }) };
 	}
 	/** 可信宿主在启动时绑定一次。策略不能替换设备授权、写许可或用户审批。 */
 	bindRoutingPolicy(policy: DeviceRoutingPolicy) {
@@ -286,6 +302,7 @@ export class DeviceDispatchService {
 	}
 	async submit(owner: string, input: DeviceSubmission, onRejectedBeforeSend?: () => void) {
 		const { sessionId } = input;
+		if (isDirectSession(sessionId)) throw invalid();
 		let locked = false;
 		// 只有当前阶段能证明未发送时，才可释放接力账本。进入 Provider 后不再根据异常推断。
 		let rejection: (() => boolean) | undefined;
@@ -349,6 +366,7 @@ export class DeviceDispatchService {
 		return this.queue.cancelTurn(owner, ref, beforeStartOnly);
 	}
 	async recoverSubmission(owner: string, input: DeviceSubmission) {
+		if (isDirectSession(input.sessionId)) throw invalid();
 		const round = this.roundFor(owner, input);
 		return this.restore(
 			{ owner, round, sessionId: input.sessionId, clientMessageId: input.clientMessageId },
@@ -480,6 +498,11 @@ export class DeviceDispatchService {
 			return;
 		}
 		if (job?.state === "posting") {
+			if (isDirectSession(turn.sessionId)) {
+				await this.host.requireActive(owner);
+				this.direct.deliver(this.queue, job);
+				return;
+			}
 			await this.recover(job);
 			return;
 		}
@@ -497,7 +520,10 @@ export class DeviceDispatchService {
 			await this.current(job);
 			return;
 		}
-		await this.discover(turn);
+		if (isDirectSession(turn.sessionId)) {
+			await this.host.requireActive(owner);
+			this.direct.enqueue(this.queue, turn);
+		} else await this.discover(turn);
 	}
 	private async discover(turn: DeviceTurn) {
 		const q = this.queue;
@@ -534,6 +560,10 @@ export class DeviceDispatchService {
 		});
 	}
 	private async verifyOriginal(job: DeviceJob) {
+		if (isDirectSession(job.sessionId)) {
+			await this.host.requireActive(job.owner);
+			return { task: this.direct.read(job) };
+		}
 		await this.host.authorize(job.owner, job.sessionId);
 		const req = await this.host.verify(job);
 		if (!req) throw conflict();
@@ -552,7 +582,8 @@ export class DeviceDispatchService {
 	}
 	private async describe(job: DeviceJob) {
 		const { task } = await this.current(job);
-		return { agent: job.agent, project: job.project, objective: task.objective, path: task.path, write: job.write };
+		return { agent: job.agent, project: job.project, objective: task.objective, path: task.path, write: job.write,
+			...("plan" in task && task.plan && { plan: true as const }) };
 	}
 	async preview(owner: string, id: string) {
 		return this.describe(this.queue.job(owner, id));
@@ -564,7 +595,7 @@ export class DeviceDispatchService {
 	async cancel(owner: string, id: string) {
 		const previous = this.queue.job(owner, id);
 		const cancelled = this.queue.cancel(owner, id);
-		if (previous.state === "cancelled") return cancelled;
+		if (previous.state === "cancelled" || isDirectSession(previous.sessionId)) return cancelled;
 		// 先撤销设备许可，再核对并停止原 MA 轮；若已换轮或回执不明，不能误中断后续会话。
 		try {
 			await this.verifyOriginal(cancelled);
@@ -597,7 +628,7 @@ export class DeviceDispatchService {
 	}
 	async claim(
 		token: string,
-		input: { waitMs?: number; supportsResume?: boolean },
+		input: { waitMs?: number; supportsResume?: boolean; supportsPlanning?: boolean },
 		disconnect?: AbortSignal,
 	): Promise<DeviceAssignment | null> {
 		const q = this.queue,
@@ -611,7 +642,14 @@ export class DeviceDispatchService {
 			const until = Date.now() + Math.min(15000, input.waitMs ?? 0);
 			while (!signal.aborted) {
 				const ref = q.claim(device.deviceId, input.supportsResume);
-				if (ref) return await this.assignment(device.owner, token, ref, signal);
+				if (ref) {
+					const job = await this.assignment(device.owner, token, ref, signal);
+					if (job?.plan && !input.supportsPlanning) {
+						this.reject(token, { ...ref, reason: "invalid_target" });
+						return null;
+					}
+					return job;
+				}
 				const remaining = until - Date.now();
 				if (!(remaining > 0)) return null;
 				// 空领与监听注册之间不能有 await。跨连接更新由低频补查及截止前最后一次领取覆盖。
@@ -635,8 +673,7 @@ export class DeviceDispatchService {
 		const d = this.queue.authenticate(token);
 		const job = this.queue.job(d.owner, input.jobId);
 		if (job.deviceId !== d.deviceId) throw conflict();
-		const { output } = this.host.encode(job, this.refusal(job));
-		this.queue.reject(d.deviceId, input, digest(output));
+		this.queue.reject(d.deviceId, input, this.resultDigest(job, this.refusal(job)));
 		this.recheckAt.delete(job.round);
 		return { ok: true as const };
 	}
@@ -645,6 +682,7 @@ export class DeviceDispatchService {
 		const job = this.queue.job(d.owner, ref.jobId);
 		if (job.deviceId !== d.deviceId || job.state !== "acked") throw conflict();
 		await this.current(job);
+		if (isDirectSession(job.sessionId)) this.direct.read(job);
 		this.queue.start(d.deviceId, ref);
 		return { ok: true as const };
 	}
@@ -653,6 +691,11 @@ export class DeviceDispatchService {
 		if (eventId) this.queue.delivered(job.jobId, eventId);
 	}
 	private async postResult(job: DeviceJob, result: DeviceResult) {
+		if (isDirectSession(job.sessionId)) {
+			await this.current(job);
+			this.direct.deliver(this.queue, this.queue.job(job.owner, job.jobId), result);
+			return;
+		}
 		const { output, is_error } = this.host.encode(job, result);
 		const hash = digest(output);
 		if (job.resultDigest !== hash) throw conflict();
@@ -679,21 +722,23 @@ export class DeviceDispatchService {
 			return { receipt: job.receipt, state: current.state, settled: false };
 		}
 	}
+	private resultDigest(job: DeviceJob, result: DeviceResult) {
+		return isDirectSession(job.sessionId) ? directDigest(result) : digest(this.host.encode(job, result).output);
+	}
 	async result(token: string, input: DeviceRef & DeviceResult) {
 		const q = this.queue,
 			d = q.authenticate(token, true);
 		const { jobId, lease } = input;
 		const row = q.job(d.owner, jobId);
 		if (row.deviceId !== d.deviceId) throw conflict();
-		const { output } = this.host.encode(row, input);
-		const job = q.result(d.deviceId, { jobId, lease }, digest(output), input.status);
+		const job = q.result(d.deviceId, { jobId, lease }, this.resultDigest(row, input), input.status);
 		if (job.state === "result") {
 			const deferred = await this.tryPost(job, input);
 			if (deferred) return deferred;
 		}
 		const saved = q.job(d.owner, jobId);
 		// 受理通常先于历史可见。仅短暂补读，避免设备为等待历史反复上传正文。
-		if (saved.state === "posting") {
+		if (saved.state === "posting" && !isDirectSession(saved.sessionId)) {
 			await this.recover(saved);
 			if (q.job(d.owner, jobId).state === "posting") {
 				await wait(500);

@@ -8,6 +8,105 @@ import { type DeviceDispatchHost, type DeviceRequest, openDeviceServer } from ".
 const input = { sessionId: "session", text: "检查本轮任务", clientMessageId: "m1" };
 const owner = "member";
 
+test("成员检查期间取消直派，不会出现迟到的开工许可", async () => {
+	const { service, host } = fixture();
+	const device = service.devices(owner)[0]!;
+	let active = true;
+	const submit = service.bindDirect(owner, "test", {
+		active: () => active,
+		read: () => ({ chain:"chain", deviceId:device.deviceId, agent:"reader", project:"sample", objective:"核对", write:false }),
+		result: () => undefined,
+		save: () => { throw Error("不应开工"); },
+	});
+	let release!: () => void;
+	const gate = new Promise<void>((resolve) => { release = resolve; });
+	vi.spyOn(host,"requireActive").mockImplementationOnce(() => gate);
+	const late = submit("late");
+	active = false;
+	expect(await submit("late", true)).toBeUndefined();
+	release();
+	await expect(late).rejects.toMatchObject({code:"conflict"});
+	expect(await service.jobs(owner)).toEqual([]);
+});
+
+test("受信应用直派只使用原队列，重启、重复提交和续接均不触达 MA", async () => {
+	const h = fixture();
+	let service = h.service;
+	for (const method of ["authorize", "send", "readyToSend", "discover", "verify", "encode", "submitResult", "receipt", "interrupt"] as const)
+		vi.spyOn(h.host, method).mockImplementation(() => { throw new Error("unexpected provider call"); });
+	const device = service.devices(owner)[0]!;
+	const task = { chain: "first", deviceId: device.deviceId, project: "sample", agent: "reader", objective: "读取清单", write: false };
+	const values = new Map<string, { status: "done"; text: string }>();
+	const requests = new Map<string, typeof task & { previousJobId?: string; path?: string }>([["m1", task]]);
+	const authority = {
+		active: (id: string) => requests.has(id),
+		read: (id: string) => requests.get(id),
+		result: (id: string) => values.get(id),
+		save: (id: string, value: { status: "done"; text: string }) => { values.set(id, value); },
+	};
+	const submit = service.bindDirect(owner, "test", authority);
+	await service.heartbeat(h.token, { ready: ["reader"] });
+	const ref = (await submit("m1"))!;
+	expect(await submit("m1")).toEqual(ref);
+	expect(await service.jobs(owner)).toHaveLength(1);
+	await expect(service.submit(owner, { ...input, sessionId: ref.sessionId })).rejects.toMatchObject({ code: "invalid_request" });
+	service = await h.restart();
+	const resume = service.bindDirect(owner, "test", authority);
+	const job = (await service.claim(h.token, {}))!;
+	expect(job.objective).toBe(task.objective);
+	const lease = { jobId: job.jobId, lease: job.lease };
+	await service.ack(h.token, lease);
+	await service.start(h.token, lease);
+	const result = { ...lease, status: "done" as const, text: "合成回执" };
+	const receipt = await service.result(h.token, result);
+	expect(receipt.state).toBe("delivered");
+	expect(await service.result(h.token, result)).toEqual(receipt);
+	expect(values.get("m1")?.text).toBe(result.text);
+	requests.set("m2", { ...task, previousJobId: job.jobId });
+	await resume("m2");
+	const next = (await service.claim(h.token, { supportsResume: true }))!;
+	expect(next.previousJobId).toBe(job.jobId);
+	await service.cancel(owner, next.jobId);
+	await expect(service.ack(h.token, {jobId: next.jobId, lease: next.lease})).rejects.toThrow();
+	requests.set("m3", { ...task, write: true, path: "test.txt" });
+	await expect(resume("m3")).rejects.toMatchObject({ code: "forbidden" });
+});
+
+test("直派修改仍需批准，规划作业不降级成普通任务", async () => {
+	const { service } = fixture();
+	const device = service.pair(service.invite(owner, {
+		name: "writer", project: "sample", agents: ["reader"], defaultAgent: "reader", write: true,
+	}));
+	await service.heartbeat(device.token, { ready: ["reader"] });
+	const task = { chain: "write", deviceId: device.deviceId, project: "sample", agent: "reader", objective: "修改标题" };
+	let active = true;
+	const submit = service.bindDirect(owner, "test", {
+		active: () => active,
+		read: (id) => id === "write" ? { ...task, write: true, path: "demo.txt" } : { ...task, write: false, plan: true },
+		result: () => undefined,
+		save: () => { throw Error("未授权"); },
+	});
+	const turn = (await submit("write"))!;
+	const row = (await service.jobForTurn(owner, turn))!;
+	expect(row.state).toBe("awaiting_approval");
+	expect(await service.claim(device.token, {})).toBeNull();
+	expect((await service.preview(owner, row.jobId)).path).toBe("demo.txt");
+	await service.approve(owner, row.jobId);
+	const write = (await service.claim(device.token, {}))!;
+	const ref = { jobId: write.jobId, lease: write.lease };
+	await service.ack(device.token, ref);
+	active = false;
+	await expect(service.start(device.token, ref)).rejects.toMatchObject({ code: "conflict" });
+	await service.cancel(owner, write.jobId);
+	active = true;
+	await submit("plan");
+	const plan = await service.claim(device.token, { supportsPlanning: true });
+	expect(plan).toMatchObject({ plan: true, write: false });
+	await service.cancel(owner, plan!.jobId);
+	await submit("old-worker");
+	expect(await service.claim(device.token, {})).toBeNull();
+});
+
 function fixture() {
 	const directory = mkdtempSync(join(tmpdir(), "device-host-"));
 	let server = openDeviceServer({ directory });
