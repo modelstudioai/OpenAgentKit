@@ -4,6 +4,7 @@ import { createSessionStore } from "@openagentkit/sdk/chat";
 import { KitError } from "@openagentkit/sdk/protocol";
 import type { KitClient } from "@openagentkit/sdk/providers/kit";
 import { KitProvider } from "@openagentkit/sdk/providers/kit/react";
+import { createRequest } from "@openagentkit/sdk/request";
 import { useSessionDetails, useSessionInbox } from "@openagentkit/sdk/sessions/hooks";
 import type { QuotaExceededDetails } from "@openagentkit/sdk/usage";
 import i18n from "i18next";
@@ -13,6 +14,7 @@ import { initReactI18next } from "react-i18next";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import zh from "../../i18n/locales/zh-CN/chat.ts";
 import usage from "../../i18n/locales/zh-CN/usage.ts";
+import { createExampleClient } from "../../lib/backend.ts";
 import { useRefreshOnFocus } from "../../lib/use-refresh-on-focus.ts";
 import { QuotaBanner } from "../usage/quota-banner";
 import { ExperienceAddMenu } from "./experience-add-menu";
@@ -115,6 +117,78 @@ it("SSE 重连只恢复查询，保留投递锁和原回执，切换会话后隔
 		const ids = sendMessage.mock.calls.map(([, input]) => input.client_message_id);
 		expect(ids.every((id) => !!id && id.length <= 128)).toBe(true);
 		expect(new Set(ids).size).toBe(2);
+	} finally {
+		await act(async () => root.unmount());
+		node.remove();
+	}
+});
+
+it.each(["直接引导", "转引导"])("%s 已受理但轮次未核实，切轮和重读队列都不重复发送", async (mode) => {
+	const node = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(node);
+	const direct = mode === "直接引导";
+	const item = { text: "等待中", editable: true, event_id: "e", seq: 1, version: 0 };
+	const writes: string[] = [];
+	let failedRead = false;
+	const fetchImpl: typeof fetch = async (url, init) => {
+		if (init?.method === "POST") {
+			writes.push(new URL(String(url)).pathname);
+			const receipt = { accepted: true, turn_unconfirmed: true };
+			return Response.json({ data: direct ? { ...receipt, session_id: "s", event_ids: ["guide"] } : receipt });
+		}
+		if (writes.length && !failedRead) {
+			failedRead = true;
+			return new Response(null, { status: 503 });
+		}
+		return Response.json({ data: { items: writes.length || direct ? [] : [item] } });
+	};
+	const client = createExampleClient(createRequest({ baseUrl: "https://api.example.test", fetchImpl }));
+	function View({ running }: { running: boolean }) {
+		const [draft, setDraft] = useState("只给本轮的补充");
+		const queue = useSessionInbox(client, "s", running, {
+			expectedTurnId: "A",
+			expectedTurnBoundary: null,
+			expectedTurnInputId: "input-A",
+		});
+		async function send(text: string, delivery: "next_turn" | "steer") {
+			if (await queue.submit({ text, delivery })) setDraft("");
+		}
+		return (
+			<>
+				<InboxPanel queue={queue} steerEnabled />
+				{direct && (
+					<RunningInput
+						value={draft}
+						steer={{ enabled: true, forced: false, pending: false, onChange: vi.fn() }}
+						delivery={{ busy: queue.busy, send }}
+					/>
+				)}
+			</>
+		);
+	}
+	const click = (label: string) =>
+		act(async () =>
+			Array.from(node.querySelectorAll("button"))
+				.find((b) => b.textContent === label)!
+				.click(),
+		);
+	try {
+		await act(async () => root.render(<View running />));
+		expect(node.textContent).toContain(direct ? "只给本轮的补充" : item.text);
+		await click(zh.inbox.steer);
+		expect(node.textContent).not.toContain("只给本轮的补充");
+		expect(node.textContent).not.toContain(zh.inbox.sent);
+		expect(node.textContent).toContain(zh.inbox.turnUnconfirmed);
+		expect(node.textContent).toContain(zh.inbox.retry);
+		await click(zh.inbox.retry);
+		expect(node.textContent).not.toContain(item.text);
+		expect(node.textContent).not.toContain(zh.inbox.retry);
+		await act(async () => root.render(<View running={false} />));
+		const warning = Array.from(node.querySelectorAll('[role="status"]')).find(
+			(element) => element.textContent === zh.inbox.turnUnconfirmed,
+		);
+		expect(warning?.classList.contains("sr-only")).toBe(false);
+		expect(writes).toEqual([`/api/kit/sessions/s/${direct ? "messages" : "inbox"}`]);
 	} finally {
 		await act(async () => root.unmount());
 		node.remove();

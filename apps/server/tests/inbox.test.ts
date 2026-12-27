@@ -379,7 +379,10 @@ it("重放同一条引导只读回执，原轮的输入 ID 变化时不能复用
 	expect(send).toHaveBeenCalledOnce();
 });
 
-function reuseStatusIds(gateway: ProviderGateway, single: boolean, natural: boolean, firstPosition: boolean) {
+function reuseStatusIds(gateway: ProviderGateway, mode: string, reconnect: boolean) {
+	const full = mode === "保留三轮同 ID 快照";
+	const single = mode !== "运行和终态分别复用" && !full;
+	const natural = ["自然结束", "新输入迟到"].includes(mode);
 	const visible = (event: SessionEvent) => !natural || event.type !== "interrupt";
 	const normalize = (event: SessionEvent): SessionEvent => {
 		if (event.type !== "session_status") return event;
@@ -399,12 +402,14 @@ function reuseStatusIds(gateway: ProviderGateway, single: boolean, natural: bool
 	gateway.listEvents = async (...args) => {
 		const page = await list(...args);
 		const events = page.events.filter(visible).map(normalize);
-		// 两种同 ID 归并方式，按首次位置原位更新和只保留最后一条。
-		const retained = firstPosition
-			? [...new Map(events.map((e) => [e.event_id, e])).values()]
-			: events.filter((e, i) => events.findLastIndex((x) => x.event_id === e.event_id) === i);
+		if (full) return { ...page, events };
+		const retained =
+			single && reconnect
+				? [...new Map(events.map((e) => [e.event_id, e])).values()]
+				: events.filter((e, i) => events.findLastIndex((x) => x.event_id === e.event_id) === i);
 		return { ...page, events: retained };
 	};
+	return { single, unconfirmed: natural && reconnect };
 }
 
 function replayedInput(gateway: ProviderGateway, mode: string, input: string, prior?: string) {
@@ -427,6 +432,8 @@ it.each([
 	["新输入迟到", true],
 	["运行和终态分别复用", false],
 	["运行和终态分别复用", true],
+	["保留三轮同 ID 快照", false],
+	["保留三轮同 ID 快照", true],
 ] as const)("%s（重连 %s）旧输入不能调整当前轮，两种引导核实新输入后可用", async (mode, reconnect) => {
 	const { services } = await fixture();
 	const { catalog, kitSessions, gateway, buffers } = services;
@@ -435,11 +442,8 @@ it.each([
 		await catalog.setStatus("assistant", "listed");
 		const { session_id: id } = await kitSessions.create("owner", { agent_slug: "assistant" });
 		await kitSessions.setTextSteer("owner", id, true);
-		const single = mode !== "运行和终态分别复用";
-		const natural = ["自然结束", "新输入迟到"].includes(mode);
-		const unconfirmed = natural && reconnect;
+		const { single, unconfirmed } = reuseStatusIds(gateway, mode, reconnect);
 		const target = { expected_turn_id: "run", expected_turn_boundary: single ? null : "end" };
-		reuseStatusIds(gateway, single, natural, single && reconnect);
 		const store = createSessionStore(id);
 		async function replay() {
 			store.beginReplay();
@@ -479,7 +483,7 @@ it.each([
 			kitSessions.send("owner", id, { text: "调整", delivery: "steer", ...target, expected_turn_input_id });
 		const promote = (expected_turn_input_id?: string) =>
 			kitSessions.inbox("owner", id, { action: "steer", event_id: hint, ...target, expected_turn_input_id });
-		for (const stale of [undefined, prior, hint, ...(unconfirmed ? [current] : [])]) {
+		for (const stale of new Set([undefined, a, prior, hint, ...(unconfirmed ? [current] : [])])) {
 			await expect(direct(stale)).rejects.toMatchObject({ code: "conflict" });
 			await expect(promote(stale)).rejects.toMatchObject({ code: "conflict" });
 		}

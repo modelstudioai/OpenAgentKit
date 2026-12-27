@@ -72,6 +72,7 @@ export default {
 		queue: "排队",
 		attachment: "含附件的消息",
 		sent: "已提交引导，等待处理",
+		turnUnconfirmed: "云端已受理引导，暂时无法确认它属于哪一轮。请先核对会话，不要重复发送。",
 		queued: "已提交排队请求",
 		changed: "队列已更新",
 		error: "操作未确认，请核对会话和等待队列",

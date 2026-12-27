@@ -73,6 +73,7 @@ export default {
 		queue: "Queue",
 		attachment: "Message with attachments",
 		sent: "Guidance submitted, awaiting processing",
+		turnUnconfirmed: "Guidance accepted. We couldn't confirm which turn it reached. Check the chat and don't resend.",
 		queued: "Queue request submitted",
 		changed: "Queue updated",
 		error: "Action unconfirmed. Check the conversation and queue.",

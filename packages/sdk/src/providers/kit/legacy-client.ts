@@ -9,6 +9,7 @@ import type {
 	EventsPage,
 	Inbox,
 	InboxAction,
+	InboxUpdateResponse,
 	KitRuntimeConfig,
 	LocalToolOutput,
 	LocalToolState,
@@ -307,7 +308,7 @@ export function createLegacyKitClient(options: LegacyKitClientOptions) {
 				.then((r) => r.data),
 		updateInbox: (id: string, input: InboxAction) =>
 			transport
-				.request<{ data: { accepted: boolean } }>(`/api/kit/sessions/${encodeURIComponent(id)}/inbox`, {
+				.request<{ data: InboxUpdateResponse }>(`/api/kit/sessions/${encodeURIComponent(id)}/inbox`, {
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify(input),

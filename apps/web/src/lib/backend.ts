@@ -1,6 +1,7 @@
 import {
 	ClarificationStateSchema,
 	InboxSchema,
+	InboxUpdateResponseSchema,
 	KitError,
 	LocalToolStateSchema,
 	PROTOCOL_VERSION,
@@ -180,7 +181,7 @@ export function createExampleClient(request: RequestClient): KitClient {
 		},
 		updateInbox: {
 			buildRequest: ([id, input]) => ({ path: `${session(id)}/inbox`, init: body("POST", input) }),
-			mapResponse: data,
+			mapResponse: async (r) => InboxUpdateResponseSchema.parse(await data(r)),
 		},
 		localTools: {
 			buildRequest: ([id]) => ({ path: `${session(id)}/local-tools`, init: { headers } }),

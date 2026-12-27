@@ -783,12 +783,18 @@ export class UsageAccountingService {
 		});
 	}
 
-	async accepted(sessionId: string, key: string, eventIds: string[]) {
+	async accepted(sessionId: string, key: string, eventIds: string[], unconfirmedMarker?: string | null) {
+		const marker = unconfirmedMarker ? (JSON.parse(unconfirmedMarker) as unknown[]) : undefined;
+		if (marker) marker[7] = "turn_unconfirmed";
 		await this.db.write((manager) =>
 			manager.update(
 				KitUsageLimitRequestsEntity,
 				{ session_id: sessionId, request_key: key },
-				{ status: "accepted", event_ids: JSON.stringify(eventIds) },
+				{
+					status: "accepted",
+					event_ids: JSON.stringify(eventIds),
+					...(marker && { previous_status: JSON.stringify(marker) }),
+				},
 			),
 		);
 	}

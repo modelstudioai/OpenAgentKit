@@ -12,25 +12,28 @@ type Draft = Pick<Item, "event_id" | "text" | "version">;
 
 function Feedback({ queue }: { queue: Queue }) {
 	const { t } = useTranslation("chat");
-	if (queue.failed)
-		return (
-			<Button size="sm" variant="ghost" disabled={queue.busy} onClick={queue.refresh}>
-				<RefreshCw aria-hidden="true" />
-				{t("inbox.retry")}
-			</Button>
-		);
-	if (!queue.notice) return null;
-	const error = queue.notice === "error" || queue.notice === "turnRunning";
+	const retry = queue.failed && (
+		<Button size="sm" variant="ghost" disabled={queue.busy} onClick={queue.refresh}>
+			<RefreshCw aria-hidden="true" />
+			{t("inbox.retry")}
+		</Button>
+	);
+	const unconfirmed = queue.notice === "turnUnconfirmed";
+	if (!queue.notice || (queue.failed && !unconfirmed)) return retry;
+	const error = unconfirmed || queue.notice === "error" || queue.notice === "turnRunning";
 	return (
-		<div
-			role="status"
-			className={
-				error ? "flex items-center gap-2 p-2 text-[length:var(--kit-text-label)] text-[var(--kit-danger)]" : "sr-only"
-			}
-		>
-			{error && <CircleAlert aria-hidden="true" className="size-4 shrink-0" />}
-			{t(`inbox.${queue.notice}` as const)}
-		</div>
+		<>
+			<div
+				role="status"
+				className={
+					error ? "flex items-center gap-2 p-2 text-[length:var(--kit-text-label)] text-[var(--kit-danger)]" : "sr-only"
+				}
+			>
+				{error && <CircleAlert aria-hidden="true" className="size-4 shrink-0" />}
+				{t(`inbox.${queue.notice}` as const)}
+			</div>
+			{retry}
+		</>
 	);
 }
 

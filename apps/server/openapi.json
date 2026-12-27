@@ -1063,6 +1063,9 @@
                         "accepted": {
                           "type": "boolean"
                         },
+                        "turn_unconfirmed": {
+                          "type": "boolean"
+                        },
                         "event_ids": {
                           "type": "array",
                           "items": {
@@ -5465,6 +5468,9 @@
                           "type": "string"
                         },
                         "accepted": {
+                          "type": "boolean"
+                        },
+                        "turn_unconfirmed": {
                           "type": "boolean"
                         },
                         "event_ids": {
@@ -46741,6 +46747,9 @@
                         "accepted": {
                           "type": "boolean"
                         },
+                        "turn_unconfirmed": {
+                          "type": "boolean"
+                        },
                         "event_ids": {
                           "type": "array",
                           "items": {
@@ -48521,6 +48530,9 @@
                           "type": "string"
                         },
                         "accepted": {
+                          "type": "boolean"
+                        },
+                        "turn_unconfirmed": {
                           "type": "boolean"
                         },
                         "event_ids": {
@@ -62241,6 +62253,9 @@
                       "type": "object",
                       "properties": {
                         "accepted": {
+                          "type": "boolean"
+                        },
+                        "turn_unconfirmed": {
                           "type": "boolean"
                         }
                       },

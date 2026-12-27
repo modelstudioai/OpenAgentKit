@@ -54,7 +54,11 @@ interface Collection {
 	preview: Map<string, { values: UsageObservation; useLastKnown: boolean; queue?: QueueObservation }>;
 	unconfirmed: Set<string>;
 }
-type Accepted = { event_ids: string[] };
+type Accepted = { event_ids: string[]; turn_unconfirmed?: boolean };
+type DeliveryGuard = {
+	assertCurrent: () => void;
+	confirmed: (ids: string[]) => Promise<boolean>;
+};
 type DeliveryOrigin = {
 	expectedTurnId?: string;
 	expectedTurnBoundary?: string | null;
@@ -398,7 +402,10 @@ export class UsageLimitService {
 		authorize?: () => Promise<void>,
 		requestEventId?: string,
 	) {
-		if (decision.result === "deny") return this.submitAuthorized(send, authorize);
+		if (decision.result === "deny") {
+			await authorize?.();
+			return send();
+		}
 		// 旧调用方未携带请求事件时，仍按可核实的主轮隔离重复的批次与调用 ID。
 		const request = requestEventId ?? decision.request_event_id;
 		const identity = request ? ["request", request] : await this.approvalTurn(sessionId);
@@ -441,7 +448,7 @@ export class UsageLimitService {
 		}
 	}
 
-	private async bounded<T>(promise: Promise<T>): Promise<T> {
+	private async bounded<T>(promise: Promise<T>, timeout = this.timeoutMs): Promise<T> {
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		try {
 			return await Promise.race([
@@ -449,7 +456,7 @@ export class UsageLimitService {
 				new Promise<never>((_, reject) => {
 					timer = setTimeout(
 						() => reject(new KitError("provider_error", "用量查询超时，请稍后重试", { retryable: true })),
-						this.timeoutMs,
+						timeout,
 					);
 				}),
 			]);
@@ -861,12 +868,15 @@ export class UsageLimitService {
 		};
 	}
 
-	private async history(sessionId: string) {
+	private async history(sessionId: string, timeout = this.timeoutMs) {
 		const controller = new AbortController();
 		// 其他会话可能没有活跃 pump；一次性读取不得向共享注册表遗留空缓冲。
 		const registry = this.buffers.get(sessionId) ? this.buffers : createEventBufferRegistry();
 		try {
-			return await this.bounded(this.sessionHistory.readApprovalSnapshot(sessionId, registry, controller.signal));
+			return await this.bounded(
+				this.sessionHistory.readApprovalSnapshot(sessionId, registry, controller.signal),
+				timeout,
+			);
 		} finally {
 			controller.abort();
 		}
@@ -875,8 +885,13 @@ export class UsageLimitService {
 	private replay(previous: UsageLimitRequest | undefined, hash: string): Accepted | undefined {
 		if (!previous) return undefined;
 		if (previous.request_hash !== hash) throw new KitError("conflict", "请求标识已用于其他内容，请重新发送");
-		if (previous.event_ids && ["accepted", "settled"].includes(previous.status))
-			return { event_ids: JSON.parse(previous.event_ids) as string[] };
+		if (previous.event_ids && ["accepted", "settled"].includes(previous.status)) {
+			const marker = JSON.parse(previous.previous_status ?? "[]") as unknown[];
+			return {
+				event_ids: JSON.parse(previous.event_ids) as string[],
+				...(marker[7] === "turn_unconfirmed" && { turn_unconfirmed: true }),
+			};
+		}
 		throw this.uncertainSendError();
 	}
 
@@ -908,24 +923,38 @@ export class UsageLimitService {
 	}
 
 	private async submitAuthorized(
-		send: () => Promise<Accepted>,
-		authorize?: () => Promise<void>,
+		send: (guard?: DeliveryGuard) => Promise<Accepted>,
+		authorize: () => Promise<DeliveryGuard | undefined>,
 		rollback?: (() => Promise<void>) | void,
 	) {
+		let guard: DeliveryGuard | undefined;
 		try {
-			await authorize?.();
+			guard = await authorize();
+			// 这是最后一次本地核对。直到调用 Gateway 前不能再让出执行权。
+			guard?.assertCurrent();
 		} catch (error) {
 			// 尚未提交给 Provider，回滚本次受理记录并保留原鉴权错误。
 			await rollback?.();
 			throw error;
 		}
-		return send();
+		return send(guard);
 	}
 
-	private async finishSend(sessionId: string, key: string, send: () => Promise<Accepted>, reject: () => Promise<void>) {
+	private async acknowledge(result: Accepted, guard?: DeliveryGuard) {
+		return guard && !(await guard.confirmed(result.event_ids)) ? { ...result, turn_unconfirmed: true } : result;
+	}
+
+	private async finishSend(
+		sessionId: string,
+		key: string,
+		send: () => Promise<Accepted>,
+		reject: () => Promise<void>,
+		guard?: DeliveryGuard,
+		marker?: string | null,
+	) {
 		try {
-			const result = await this.bounded(send());
-			await this.accounting.accepted(sessionId, key, result.event_ids);
+			const result = await this.acknowledge(await this.bounded(send()), guard);
+			await this.accounting.accepted(sessionId, key, result.event_ids, result.turn_unconfirmed ? marker : undefined);
 			return result;
 		} catch (error) {
 			if (error instanceof GatewaySendRejectedError) {
@@ -983,17 +1012,20 @@ export class UsageLimitService {
 	) {
 		const conflict = () =>
 			new KitError("conflict", "当前回合已变化或无法确认，消息未发送，请核对后重试", { retryable: true });
-		const snapshot = async () => {
-			const { events, latestStatus } = await this.history(sessionId).catch(() => {
+		const snapshot = async (receipt?: string[]) => {
+			const timeout = receipt ? Math.min(this.timeoutMs, 1500) : this.timeoutMs;
+			const { events, latestStatus } = await this.history(sessionId, timeout).catch(() => {
 				throw conflict();
 			});
-			const pending = await this.bounded(this.sessionHistory.waitingInputs(sessionId, events)).catch(() => {
+			const pending = await this.bounded(this.sessionHistory.waitingInputs(sessionId, events), timeout).catch(() => {
 				throw conflict();
 			});
-			const delivered = pending?.size
+			// 对刚转为引导的原等待项，Provider 可能仍返回 next_turn。仅在核对原主输入时排除该回执。
+			const excluded = receipt ? new Set([...(pending ?? []), ...receipt]) : pending;
+			const delivered = excluded?.size
 				? events.filter(
 						(event) =>
-							event.type !== "message" || event.role !== "user" || !event.event_id || !pending.has(event.event_id),
+							event.type !== "message" || event.role !== "user" || !event.event_id || !excluded.has(event.event_id),
 					)
 				: events;
 			if (
@@ -1009,12 +1041,22 @@ export class UsageLimitService {
 				throw conflict();
 			return {
 				pending,
+				notDelivered:
+					receipt &&
+					events.some(
+						(event) =>
+							event.event_id &&
+							receipt.includes(event.event_id) &&
+							(event.metadata?.ma_delivery === "pending" || event.metadata?.ma_delivery === "canceled"),
+					),
 				boundary: this.runtime.deliveryBoundary(events),
 				ended: latestStatus && this.runtime.eventEnded(latestStatus),
 				marker: this.runtime.statusMarker(latestStatus, this.buffers.get(sessionId), delivered),
 			};
 		};
 		const before = await snapshot();
+		const unchanged = (pending?: ReadonlySet<string>) =>
+			(!origin || origin.unchanged(pending)) && !this.runtime.crossedTurn(cursor, this.buffers.get(sessionId));
 		return {
 			marker: before.marker,
 			check: async (active: boolean, authorize?: () => Promise<void>) => {
@@ -1025,11 +1067,33 @@ export class UsageLimitService {
 				if (after.ended === active || before.boundary !== after.boundary) throw conflict();
 				// 远端核对期间可能关掉引导或结束协作。最后一次权限读取后只同步检查本地轮次。
 				await authorize?.();
-				if (
-					(origin && !origin.unchanged(after.pending)) ||
-					this.runtime.crossedTurn(cursor, this.buffers.get(sessionId))
-				)
-					throw conflict();
+				return {
+					assertCurrent: () => {
+						if (!unchanged(after.pending)) throw conflict();
+					},
+					confirmed: async (ids: string[]) => {
+						if (!origin || !active) return true;
+						// POST 后只能核对，不能撤回、重投或把成功回执改报成“未发送”。
+						try {
+							if (!unchanged(after.pending)) return false;
+							// 注入回显可能晚于 202。额外核对远端详情，避免历史仍停在旧 running 时误认同轮。
+							const [seen, detail] = await Promise.all([
+								snapshot(ids),
+								this.bounded(this.gateway.getSession(sessionId), Math.min(this.timeoutMs, 1500)),
+							]);
+							return (
+								detail?.status === "running" &&
+								!seen.ended &&
+								!seen.notDelivered &&
+								seen.boundary === before.boundary &&
+								!ids.some((id) => seen.pending?.has(id)) &&
+								unchanged(after.pending)
+							);
+						} catch {
+							return false;
+						}
+					},
+				};
 			},
 		};
 	}
@@ -1046,7 +1110,7 @@ export class UsageLimitService {
 		const target = await this.deliveryTarget(sessionId, this.deliveryCursor(sessionId), origin);
 		const active = this.activeDelivery(await this.bounded(this.gateway.getSession(sessionId)));
 		await authorize();
-		await target.check(active, authorize);
+		return target.check(active, authorize);
 	}
 
 	/** 运行中引导续用原轮，排队预留新轮但不替换活动轮。无活动轮时两者都按新轮处理。 */
@@ -1064,8 +1128,7 @@ export class UsageLimitService {
 			send: () => input.send(!active),
 			beforePost: async () => {
 				await input.authorize?.();
-				// 授权复核也可能等待；最后核对准入目标。Provider 未提供带原轮前提的原子发送。
-				await target?.check(active, input.authorize);
+				return target?.check(active, input.authorize);
 			},
 		};
 	}
@@ -1081,7 +1144,7 @@ export class UsageLimitService {
 			const info = delivery ? await this.bounded(this.gateway.getSession(sessionId)) : undefined;
 			const { recordTurn, beforePost, send } = this.admission(input, target, info);
 			const rollbackTurn = await recordTurn?.();
-			return this.submitAuthorized(send, beforePost, rollbackTurn);
+			return this.submitAuthorized(async (guard) => this.acknowledge(await send(), guard), beforePost, rollbackTurn);
 		}
 		return this.locked(local.subject_id, async () => {
 			const existing = this.replay(await this.accounting.request(sessionId, key, legacyKey), hash);
@@ -1178,7 +1241,7 @@ export class UsageLimitService {
 				return { reject, rollbackTurn };
 			});
 			return this.submitAuthorized(
-				() => this.finishSend(sessionId, key, send, reject),
+				(guard) => this.finishSend(sessionId, key, send, reject, guard, previousStatus),
 				beforePost,
 				() =>
 					this.db.transaction(async () => {

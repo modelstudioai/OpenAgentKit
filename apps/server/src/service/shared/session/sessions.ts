@@ -132,6 +132,7 @@ export class SessionService {
 			return tracked;
 		};
 		this.streams = new SessionStreams(gateway, history, buffers, runtime, config.pingIntervalMs, {
+			endedInputs: sessionIndex,
 			// 状态回落（含订阅水合的历史终态）只同步 status：last_event_at 是侧栏「最近」排序依据，
 			// 点开回看不得推进它；归档是显式操作，事件回放/水合也不得把已归档行改回 idle。
 			onStatus: (sessionId, status, settled) => {
@@ -539,8 +540,7 @@ export class SessionService {
 	}
 
 	async closeStreams() {
-		this.streams.close();
-		await Promise.all([...this.pendingOps]);
+		await Promise.all([this.streams.close(), ...this.pendingOps]);
 	}
 
 	/**
@@ -640,13 +640,13 @@ export class SessionService {
 	 * 避免留下无消息对应的孤儿挂载。`bound` 是已随建会话挂载的附件：不重复挂载、失败
 	 * 不回滚（绑定制早于本条消息），但同样随消息落关联——新建会话首条消息的附件卡靠它。
 	 */
-	private async sendWithMounts(
+	private async sendWithMounts<T extends { event_ids: string[] }>(
 		sessionId: string,
 		mounts: AttachmentRef[],
-		run: () => Promise<{ event_ids: string[] }>,
+		run: () => Promise<T>,
 		bound: AttachmentRef[] = [],
 		authorize?: () => Promise<void>,
-	): Promise<{ event_ids: string[] }> {
+	): Promise<T> {
 		if (!mounts.length && !bound.length) return run();
 		const mounted: { resourceId: string; file: AttachmentRef }[] = [];
 		try {

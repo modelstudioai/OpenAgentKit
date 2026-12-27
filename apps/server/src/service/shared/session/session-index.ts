@@ -340,6 +340,28 @@ export class SessionIndexService {
 		);
 	}
 
+	/** 不从运行状态推测已结束输入。升级前的会话和没有体验索引的调试流都没有这项证据。 */
+	async lastEndedInputHash(sessionId: string) {
+		const row = await this.db.read((manager) =>
+			manager.findOne(KitSessionsEntity, {
+				where: { session_id: sessionId, purpose: "experience" },
+				select: { last_ended_input_hash: true },
+			}),
+		);
+		return row?.last_ended_input_hash ?? null;
+	}
+
+	/** 只推进本次观察基于的旧值，迟到的异步回写不能覆盖新连接已记下的终态。 */
+	async saveEndedInputHash(sessionId: string, previous: string | null, hash: string) {
+		await this.db.write((manager) =>
+			manager.update(
+				KitSessionsEntity,
+				{ session_id: sessionId, purpose: "experience", last_ended_input_hash: previous ?? IsNull() },
+				{ last_ended_input_hash: hash },
+			),
+		);
+	}
+
 	async replica(sessionId: string): Promise<SessionReplica | null> {
 		await this.ensureIdleEpoch();
 		const row = await this.db.read((manager) => manager.findOneBy(KitSessionsEntity, { session_id: sessionId }));

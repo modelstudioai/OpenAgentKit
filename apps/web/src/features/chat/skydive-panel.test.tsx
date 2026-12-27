@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { KitError, type SkydiveResult } from "@openagentkit/sdk/protocol";
+import { KitError, type SkydiveInput, type SkydiveResult } from "@openagentkit/sdk/protocol";
 import { createKitClient, type KitClient } from "@openagentkit/sdk/providers/kit";
 import i18n from "i18next";
 import { act, type ComponentProps } from "react";
@@ -41,14 +41,16 @@ async function desktopPanel(voice?: (context?: number) => Promise<SkydiveResult>
 		providerTurn: { status: "active", startEventId: "A", previousEndEventId: "previous", inputEventId: "input-A" },
 	};
 	const submit = vi.fn(async () => true);
+	const replies = new Map<string, string>();
 	const queue = { submit, steerReady: true };
 	const props = {
 		session: "s",
 		chat: cloud,
 		queue,
 		client: {
-			skydive: async (_: string, input: { op: string; audio?: string; image?: string; context_id?: number }) => {
+			skydive: async (_: string, input: SkydiveInput) => {
 				if (input.op === "infer") throw Error("核验失败");
+				if (input.op === "exchange") for (const result of input.results ?? []) replies.set(result.id, result.text);
 				if (input.op === "exchange" && input.audio && voice) return voice(input.context_id);
 				if (input.op === "exchange" && !input.audio && input.image) return screen(input.image);
 				return { channel: "share" };
@@ -74,7 +76,7 @@ async function desktopPanel(voice?: (context?: number) => Promise<SkydiveResult>
 		window.kitDesktop = previous;
 		node.remove();
 	};
-	return { node, state, send, button, input, type, request, screen, close, cloud, submit, queue };
+	return { node, state, send, button, input, type, request, screen, close, cloud, submit, queue, replies };
 }
 
 function stubAudio() {
@@ -284,6 +286,7 @@ it("跨任务切换后的语音回包不能恢复新桌面或调整后续云端�
 		// 只有乐观运行态时，语音也不能发送未指定轮次的引导。
 		p.queue.steerReady = false;
 		await act(async () => capture()());
+		expect(p.replies.get("s3")).toMatch(/已受理.*核对.*轮次.*不要重发/);
 		await act(async () => reply());
 		expect(p.submit).toHaveBeenCalledOnce();
 	} finally {

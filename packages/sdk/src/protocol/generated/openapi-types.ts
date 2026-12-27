@@ -341,6 +341,7 @@ export interface paths {
                             data: {
                                 session_id: string;
                                 accepted: boolean;
+                                turn_unconfirmed?: boolean;
                                 /** @default [] */
                                 event_ids: string[];
                             };
@@ -2329,6 +2330,7 @@ export interface paths {
                             data: {
                                 session_id: string;
                                 accepted: boolean;
+                                turn_unconfirmed?: boolean;
                                 /** @default [] */
                                 event_ids: string[];
                             };
@@ -21113,6 +21115,7 @@ export interface paths {
                             data: {
                                 session_id: string;
                                 accepted: boolean;
+                                turn_unconfirmed?: boolean;
                                 /** @default [] */
                                 event_ids: string[];
                             };
@@ -21958,6 +21961,7 @@ export interface paths {
                             data: {
                                 session_id: string;
                                 accepted: boolean;
+                                turn_unconfirmed?: boolean;
                                 /** @default [] */
                                 event_ids: string[];
                             };
@@ -28934,6 +28938,7 @@ export interface paths {
                         "application/json": {
                             data: {
                                 accepted: boolean;
+                                turn_unconfirmed?: boolean;
                             };
                         };
                     };

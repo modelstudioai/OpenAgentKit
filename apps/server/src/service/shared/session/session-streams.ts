@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createTurnInputTracker } from "@openagentkit/sdk/chat";
 import {
 	type Inbox,
@@ -14,13 +15,14 @@ import type { GatewaySessionInfo, ProviderGateway } from "../../../gateway/types
 import type { EventBufferRegistry, EventChange } from "../../../utils/event-buffer.ts";
 import { createLiveEventJournal } from "../../../utils/live-event-journal.ts";
 import type { SessionHistoryService } from "./session-history.ts";
+import type { SessionIndexService } from "./session-index.ts";
 import type { AcceptedTurn, SessionRuntimeService } from "./session-runtime.ts";
 
 function keepsLiveSource(status: string | undefined) {
 	return status === "running" || status === "requires_action";
 }
 
-const MAX_ENDED_INPUTS = 4096;
+const inputHash = (id: string) => createHash("sha256").update(id).digest("hex");
 const MAX_QUEUE_FRAMES = 1024;
 const MAX_QUEUE_BYTES = 8 * 1024 * 1024;
 const DETACHED_TIMEOUT_MS = 30 * 60_000;
@@ -127,6 +129,7 @@ class QueueHandoff {
 class SessionPump {
 	// 水合会替换历史缓冲区，但不会撤销此连接已经看见的主轮终态。
 	endedTurns = 0;
+	endedInputHash: string | null = null;
 	resuming = false;
 	readonly controller = new AbortController();
 	readonly connected = deferred();
@@ -243,7 +246,14 @@ class SessionSubscription {
 
 export type SettledTurn = string | { resumedTerminal: string };
 
+interface EndedInputWrite {
+	previous: string | null;
+	hash: string;
+	saving?: Promise<void>;
+}
+
 export interface SessionStreamsOptions {
+	endedInputs?: Pick<SessionIndexService, "lastEndedInputHash" | "saveEndedInputHash">;
 	/**
 	 * 非线程 session_status 归一后的回调（running/requires_action/failed/idle）。
 	 * live 事件逐条触发，水合后按历史终态触发一次。
@@ -260,8 +270,8 @@ export interface SessionStreamsOptions {
 export class SessionStreams {
 	private readonly pumps = new Map<string, SessionPump>();
 	private readonly turns = new Map<string, AcceptedTurn>();
-	// 上游可能原位复用状态 ID，且新轮回显晚于 running。跨连接只保存近期已结束输入的否定证据。
-	private readonly endedInputs = new Map<string, string>();
+	// 只跟踪尚未落库的会话。连接关闭或重建前等待同一笔写入。
+	private readonly pendingInputs = new Map<string, EndedInputWrite>();
 
 	constructor(
 		private readonly gateway: ProviderGateway,
@@ -272,9 +282,10 @@ export class SessionStreams {
 		private readonly options: SessionStreamsOptions = {},
 	) {}
 
-	close() {
+	async close() {
 		for (const pump of this.pumps.values()) this.stop(pump);
 		this.turns.clear();
+		await Promise.all([...this.pendingInputs.keys()].map((id) => this.flushEndedInput(id)));
 	}
 
 	/** 受理一笔新回合：pending turn 在 Provider 回显和终态证据到达前保持 running。 */
@@ -311,15 +322,45 @@ export class SessionStreams {
 		}
 	}
 
+	private flushEndedInput(sessionId: string) {
+		const write = this.pendingInputs.get(sessionId);
+		const index = this.options.endedInputs;
+		if (!write || !index) return;
+		// 连续切轮时按同会话顺序保存，不阻塞 SSE。写失败保留未确认值，重连或关停时再核对。
+		write.saving ??= (async () => {
+			try {
+				while (write.previous !== write.hash) {
+					const hash = write.hash;
+					await index.saveEndedInputHash(sessionId, write.previous, hash);
+					write.previous = hash;
+				}
+				this.pendingInputs.delete(sessionId);
+			} finally {
+				write.saving = undefined;
+			}
+		})();
+		return write.saving;
+	}
+
 	private rememberEndedInput(pump: SessionPump) {
 		const input = pump.inputs.current().inputEventId;
 		if (!input) return;
-		this.endedInputs.delete(pump.sessionId);
-		this.endedInputs.set(pump.sessionId, input);
-		if (this.endedInputs.size > MAX_ENDED_INPUTS) {
-			const oldest = this.endedInputs.keys().next().value;
-			if (oldest !== undefined) this.endedInputs.delete(oldest);
-		}
+		const { sessionId, endedInputHash: previous } = pump;
+		const hash = inputHash(input);
+		if (hash === previous) return;
+		pump.endedInputHash = hash;
+		if (!this.options.endedInputs) return;
+		const write = this.pendingInputs.get(sessionId);
+		if (write) write.hash = hash;
+		else this.pendingInputs.set(sessionId, { previous, hash });
+		void this.flushEndedInput(sessionId)?.catch(() => {
+			console.error("[kit-server] 保存已结束主轮的输入摘要失败");
+		});
+	}
+
+	private async restoreEndedInput(sessionId: string) {
+		await this.flushEndedInput(sessionId);
+		return (await this.options.endedInputs?.lastEndedInputHash(sessionId)) ?? null;
 	}
 
 	/** 水合时缺少投递标记的等待项可能早于主输入，也可能已撤回。仅排除已核实的等待项和撤回。 */
@@ -368,11 +409,11 @@ export class SessionStreams {
 				if (!pump || pump !== this.pumps.get(sessionId) || pump.controller.signal.aborted || pump.endedTurns !== ended)
 					return false;
 				const seen = pump.inputs.current();
-				const endedInput = this.endedInputs.get(sessionId);
-				if (endedInput && (expectedTurnInputId ?? seen.inputEventId) === endedInput) return false;
-				if (!expectedTurnInputId) return true;
-				if (seen.inputEventId) return seen.inputEventId === expectedTurnInputId;
-				return !!seen.latestInputId && this.recheckInput(sessionId, pending) === expectedTurnInputId;
+				const observed = seen.inputEventId ?? (seen.latestInputId && this.recheckInput(sessionId, pending));
+				const target = expectedTurnInputId ?? observed;
+				// 原位复用状态且新轮回显迟到时，历史与上一轮完全相同。摘要只能否定旧目标。
+				if (target && pump.endedInputHash === inputHash(target)) return false;
+				return !expectedTurnInputId || observed === expectedTurnInputId;
 			},
 		};
 	}
@@ -498,7 +539,7 @@ export class SessionStreams {
 		const change = this.buffers.append(pump.sessionId, event);
 		pump.journal.append(event);
 		if (change) {
-			const ended = this.runtime.eventEnded(change.event);
+			const ended = !threadIdOf(change.event) && this.runtime.eventEnded(change.event);
 			if (ended) {
 				pump.endedTurns++;
 				this.rememberEndedInput(pump);
@@ -536,7 +577,10 @@ export class SessionStreams {
 			if (!overflow) pending.push(change);
 		});
 		try {
-			const history = await this.history.readSessionHistory(sessionId, pump.controller.signal);
+			const [history, endedInputHash] = await Promise.all([
+				this.history.readSessionHistory(sessionId, pump.controller.signal),
+				this.restoreEndedInput(sessionId),
+			]);
 			if (pump.error) throw pump.error;
 			if (pump.terminal) throw new KitError("conflict", "会话已终止");
 			pump.controller.signal.throwIfAborted();
@@ -548,6 +592,7 @@ export class SessionStreams {
 			);
 			pump.queue.restore(this.buffers.ensure(sessionId).events, this.runtime, pump.lastStatus);
 			for (const { event } of snapshots) pump.inputs.observe(event);
+			pump.endedInputHash = endedInputHash;
 			pump.hydrated = true;
 			this.project(pump, this.buffers.get(sessionId)?.latestStatus !== undefined, false);
 		} finally {

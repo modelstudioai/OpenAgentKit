@@ -275,6 +275,69 @@ describe("审批刷新与实时快照交叉", () => {
 		},
 	);
 
+	const end: SessionEvent = {
+		event_id: "end",
+		type: "session_status",
+		metadata: { status: "idle", stop_reason: "end_turn" },
+		created_at: "2026-11-01T10:00:00Z",
+	};
+	const run = { ...status(null, "run"), created_at: end.created_at };
+	const next = { ...end, created_at: "2026-11-01T10:01:00Z" };
+
+	it("两次同 ID 终态之间有独立运行时，保留历史和当前线程的待办，不继承旧决定", async () => {
+		const gateway = createMockGateway();
+		const buffers = createEventBufferRegistry();
+		const events: SessionEvent[] = [
+			request("b"),
+			{
+				event_id: "denied",
+				type: "tool_approval_response",
+				content: [{ type: "data", data: { batch_id: "b", call_id: "call", result: "deny" } }],
+			},
+			end,
+			run,
+			next,
+			{ ...run, created_at: next.created_at },
+			{ ...request("b"), event_id: "current", metadata: { session_thread_id: "sthr_current" } },
+			status("b", "waiting"),
+		];
+		gateway.listEvents = async () => ({ events, next_page_token: null });
+		buffers.seed("s", events);
+		const history = new SessionHistoryService(gateway);
+		const snapshot = await history.readApprovalSnapshot("s", buffers);
+		expect(snapshot.events).toEqual(events);
+		expect(snapshot.approvals.requests).toMatchObject([
+			{ request_event_id: "current", session_thread_id: "sthr_current", actionable: true, status: "pending" },
+		]);
+	});
+
+	it.each([
+		["无运行", [end, next]],
+		[
+			"子线程运行",
+			[end, { ...run, type: "thread_status", metadata: { thread_id: "sthr_child", status: "running" } }, next],
+		],
+		["审批恢复", [end, status("b", "wait"), run, next]],
+		["审批请求", [end, run, request("b"), next]],
+		["重新调度", [end, { ...run, event_id: "pause", metadata: { status: "rescheduling" } }, run, next]],
+		["运行缺少身份", [end, { ...run, event_id: undefined }, next]],
+		["运行缺少时间", [end, status(null, "run"), next]],
+		["运行时间越界", [end, { ...run, created_at: "2026-11-01T10:02:00Z" }, next]],
+		["当前运行早于前轮终态", [end, run, next, { ...run, created_at: "2026-11-01T10:00:30Z" }]],
+		["终态时间倒退", [next, run, end]],
+		["终态内容冲突", [end, run, { ...next, metadata: { status: "idle", stop_reason: "interrupted" } }]],
+		["实时审批冲突", [end, run, next]],
+	] satisfies [string, SessionEvent[]][])("同 ID 终态无法核实时拒绝审批刷新（%s）", async (mode, events) => {
+		const gateway = createMockGateway();
+		const buffers = createEventBufferRegistry();
+		gateway.listEvents = async () => ({ events, next_page_token: null });
+		buffers.seed("s", events);
+		if (mode === "实时审批冲突") buffers.append("s", status("b", "end"));
+		await expect(new SessionHistoryService(gateway).readApprovalSnapshot("s", buffers)).rejects.toMatchObject({
+			code: "provider_error",
+		});
+	});
+
 	it("刷新保留查询前已知的同 ID 状态更新顺序，当前审批仍可提交", async () => {
 		const gateway = createMockGateway();
 		const buffers = createEventBufferRegistry();

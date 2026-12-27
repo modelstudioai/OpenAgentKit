@@ -184,6 +184,8 @@ export type SendMessageRequest = z.infer<typeof SendMessageRequestSchema>;
 export const SendMessageResponseSchema = z.object({
 	session_id: z.string(),
 	accepted: z.boolean(),
+	/** 已受理引导，但尚未核实归属轮次。只回读会话，不重发。 */
+	turn_unconfirmed: z.boolean().optional(),
 	event_ids: z.array(z.string()).default([]),
 });
 export type SendMessageResponse = z.infer<typeof SendMessageResponseSchema>;

@@ -11,6 +11,7 @@ import {
 	sameSnapshot,
 	sessionStatusOf,
 	snapshotConflict,
+	stopReasonOf,
 	threadIdOf,
 } from "@openagentkit/sdk/protocol";
 import type { ProviderGateway } from "../../../gateway/types.ts";
@@ -44,10 +45,11 @@ function latestApprovalStatus(
 }
 
 /** 审批可以先于 running 到达。按主用户消息划分不同轮次，相同批次和调用标识不得继承旧决定。 */
-function approvalTimeline(history: SessionEvent[], versions: Map<string, SessionEvent>) {
+function approvalTimeline(history: SessionEvent[], versions: Map<string, SessionEvent>, superseded: Set<number>) {
 	const ordered: SessionEvent[] = [];
-	for (const event of history) {
-		if (isMainUser(event)) ordered.push(event);
+	for (const [index, event] of history.entries()) {
+		// 旧快照只退出版本比较。审批仍要看到原有的轮次分界，最新值也不能前移到旧位置。
+		if (isMainUser(event) || superseded.has(index)) ordered.push(event);
 		else if (event.event_id && versions.has(event.event_id)) {
 			ordered.push(versions.get(event.event_id)!);
 			versions.delete(event.event_id);
@@ -56,32 +58,59 @@ function approvalTimeline(history: SessionEvent[], versions: Map<string, Session
 	return ordered.concat([...versions.values()]);
 }
 
-function laterRun(previous: SessionEvent, current: SessionEvent) {
-	return (
-		Date.parse(previous.created_at ?? "") < Date.parse(current.created_at ?? "") &&
-		isDeepStrictEqual({ ...previous, created_at: current.created_at }, current)
-	);
+function laterStatus(previous: SessionEvent, current: SessionEvent, between: string | undefined) {
+	const start = Date.parse(previous.created_at ?? "");
+	const end = Date.parse(current.created_at ?? "");
+	if (!(start < end)) return false;
+	// 旧历史的分界可能缺少时间；已有时间不能与两侧的快照矛盾。
+	if (between !== undefined) {
+		const time = Date.parse(between);
+		if (!(start <= time && time <= end)) return false;
+	}
+	return isDeepStrictEqual({ ...previous, created_at: current.created_at }, current);
 }
 
-/** 历史可以保留两轮同 ID 的 running，而实时缓存只存最新值。仅时间戳前进、其他内容完全
- * 一致且中间有独立主轮终态时才收束旧值。当前轮仍按原规则和实时快照逐项核对。 */
-function latestRunningSnapshots(history: SessionEvent[]) {
+/** 排队切轮时，idle 和下一次 running 可以落在同一毫秒。相邻终态时间必须严格前进，
+ * 其间只能有一个独立的主运行状态，不能把审批等待、恢复或重新调度当成切轮证据。 */
+function repeatedIdle(history: SessionEvent[], boundary: number, index: number) {
+	const previous = history[boundary];
+	const current = history[index]!;
+	if (!previous || previous.event_id !== current.event_id || sessionStatusOf(current) !== "idle") return false;
+	const [run, extra] = history.slice(boundary + 1, index).filter(isApprovalEvent);
+	if (
+		!run?.event_id ||
+		!run.created_at ||
+		extra ||
+		run.event_id === current.event_id ||
+		!isProviderRunning(sessionStatusOf(run)) ||
+		stopReasonOf(run)
+	)
+		return false;
+	return laterStatus(previous, current, run.created_at);
+}
+
+/** 历史可保留多轮同 ID 的状态，实时缓存只存最新值。只排除已核实跨轮且仅时间戳不同的旧版本。 */
+function supersededStatuses(history: SessionEvent[]) {
 	const starts = new Map<string, number>();
 	const superseded = new Set<number>();
 	let boundary = -1;
 	for (const [index, event] of history.entries()) {
 		const id = event.event_id;
 		if (!id || !isMainStatus(event)) continue;
-		if (isMainTurnEnd(event)) boundary = index;
+		if (isMainTurnEnd(event)) {
+			if (repeatedIdle(history, boundary, index)) superseded.add(boundary);
+			boundary = index;
+		}
 		if (!isProviderRunning(sessionStatusOf(event))) {
 			starts.delete(id);
 			continue;
 		}
 		const prior = starts.get(id);
-		if (prior !== undefined && prior < boundary && laterRun(history[prior]!, event)) superseded.add(prior);
+		if (prior !== undefined && prior < boundary && laterStatus(history[prior]!, event, history[boundary]?.created_at))
+			superseded.add(prior);
 		starts.set(id, index);
 	}
-	return superseded.size ? history.filter((_, index) => !superseded.has(index)) : history;
+	return superseded;
 }
 
 function reconcileApprovalHistory(
@@ -90,7 +119,8 @@ function reconcileApprovalHistory(
 	live: SessionEvent[],
 	latestBefore?: SessionEvent,
 ) {
-	const historyEvents = history.filter(isApprovalEvent);
+	const superseded = supersededStatuses(history);
+	const historyEvents = history.filter((event, index) => isApprovalEvent(event) && !superseded.has(index));
 	const historicalIds = new Set(historyEvents.map((event) => event.event_id));
 	if (before.some((event) => !event.event_id || !historicalIds.has(event.event_id))) throw snapshotConflict();
 	const versions = new Map<string, SessionEvent[]>();
@@ -112,7 +142,7 @@ function reconcileApprovalHistory(
 
 	const latest = latestApprovalStatus(historyEvents, before, live, latestBefore);
 	const latestStatus = latest?.event_id ? events.get(latest.event_id) : latest;
-	return { approvals: deriveApprovalState(approvalTimeline(history, events), latestStatus), latestStatus };
+	return { approvals: deriveApprovalState(approvalTimeline(history, events, superseded), latestStatus), latestStatus };
 }
 
 @Injectable()
@@ -215,7 +245,7 @@ export class SessionHistoryService {
 			if (signal?.aborted) throw new DOMException("已取消", "AbortError");
 			if (overflow) throw new KitError("provider_error", "审批刷新期间事件过多，请重新查询", { retryable: true });
 			return {
-				...reconcileApprovalHistory(latestRunningSnapshots(history), before, live, latestBefore),
+				...reconcileApprovalHistory(history, before, live, latestBefore),
 				events: history,
 			};
 		} finally {

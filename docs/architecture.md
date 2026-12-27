@@ -567,6 +567,7 @@ API 无取消信号，因此不能保证超时底层 HTTP 立即结束。按游�
 `service/shared/usage/usage-limits.ts` 在既有订阅就绪、工具审批与删除保护之后、Gateway 消息发送或
 允许工具执行之前检查真实本地成员的月度状态。限额服务维护默认和个人配置，共享计量服务 `service/shared/usage/usage-accounting.ts` 保存
 首次计量时间、逐会话累计基线、执行受理月、每月增量及请求指纹/结果 ID，不保存事件正文。
+体验会话的 `kit_sessions.last_ended_input_hash` 保存最近一次观察到的已结束主输入 ID 摘要。迁移 `051_session_ended_input` 对旧会话留空，不从运行状态反推输入。会话事件流按原值条件更新，水合前等待同一会话的在途写入。摘要仅用于拒绝过期引导，删除索引时一起清理。
 `service/shared/usage/quota.ts` 对本地成员仅记录 Turn 运营索引，匿名和外部 JWT 保留兼容 Credits 行为。
 
 读状态与发送共享成员级串行锁，未删除会话读取最新 Provider 数值后再判定。已删除会话使用本地快照；

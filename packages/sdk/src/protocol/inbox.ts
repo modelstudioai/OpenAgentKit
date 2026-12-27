@@ -30,3 +30,10 @@ export const InboxActionSchema = z.discriminatedUnion("action", [
 	z.object({ action: z.literal("withdraw"), event_id: eventId }),
 ]);
 export type InboxAction = z.infer<typeof InboxActionSchema>;
+
+export const InboxUpdateResponseSchema = z.object({
+	accepted: z.boolean(),
+	/** 已受理转引导，但尚未核实归属轮次。只回读会话，不重发。 */
+	turn_unconfirmed: z.boolean().optional(),
+});
+export type InboxUpdateResponse = z.infer<typeof InboxUpdateResponseSchema>;

@@ -64,6 +64,11 @@ function phaseLabel(phase: string) {
 	return phase === "completed" ? "sky.done" : "sky.stopped";
 }
 type Request = (cmd: SkyCommand) => Promise<unknown>;
+function cloudReceipt(accepted: boolean, steering: boolean) {
+	if (!accepted) return "投递未确认，请先核对会话，不要重发";
+	// submit 只确认云端受理。语音工具不能据此断言引导已作用于原轮次。
+	return steering ? "云端已受理请求，请先核对会话中的轮次和执行结果，不要重发" : "请求已投递，尚未确认执行";
+}
 async function cloudTask(p: Props, name: string, text: string) {
 	if (!text) return "任务为空";
 	if (p.chat.phase !== "running") {
@@ -76,7 +81,7 @@ async function cloudTask(p: Props, name: string, text: string) {
 	if (p.local.controller.getSnapshot().enabled && inferWriteTarget(text))
 		return "请先在输入框确认写入范围，不能在运行中调整写入位置";
 	const accepted = await p.queue.submit({ delivery: steering ? "steer" : "next_turn", text });
-	return accepted ? "请求已投递，尚未确认执行" : "投递未确认";
+	return cloudReceipt(accepted, steering);
 }
 async function voiceTool(event: Event, p: Props, s: SkyState, request: Request) {
 	const text = event.value.trim();

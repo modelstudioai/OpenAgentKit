@@ -262,20 +262,24 @@ export class KitSessionService {
 		const update = this.gateway.updateInbox?.bind(this.gateway);
 		if (!this.gateway.inbox || !update) throw new KitError("provider_error", "当前服务暂不支持等待队列");
 		if (!action) return this.sessions.readInbox(id);
-		await this.sessions.writeInbox(
+		const unconfirmed = await this.sessions.writeInbox(
 			id,
 			async () => {
-				if (action.action === "steer") await this.usageLimits.verifyQueuedSteer(id, authorize, origin);
-				else await authorize();
+				const guard =
+					action.action === "steer" ? await this.usageLimits.verifyQueuedSteer(id, authorize, origin) : undefined;
+				if (!guard) await authorize();
 				const change = action.action === "steer" ? { action: action.action, event_id: action.event_id } : action;
+				guard?.assertCurrent();
 				await update(id, change, authorize);
+				if (guard && !(await guard.confirmed([action.event_id]))) return true;
 				if (action.action === "withdraw") this.sessions.removeQueued(id, action.event_id);
 				if (action.action !== "edit")
 					await this.usageLimits.confirmInboxAction(subject, id, action.event_id, action.action);
+				return false;
 			},
 			origin,
 		);
-		return { items: [] };
+		return { items: [], ...(unconfirmed && { turn_unconfirmed: true }) };
 	}
 
 	async send(subject: string, sessionId: string, input: SendMessageRequest, onProviderSend?: () => void) {
@@ -330,7 +334,12 @@ export class KitSessionService {
 			onProviderSend,
 			origin,
 		);
-		return { session_id: row.session_id, accepted: true, event_ids: result.event_ids };
+		return {
+			session_id: row.session_id,
+			accepted: true,
+			event_ids: result.event_ids,
+			...(result.turn_unconfirmed && { turn_unconfirmed: true }),
+		};
 	}
 
 	async interrupt(subject: string, sessionId: string) {

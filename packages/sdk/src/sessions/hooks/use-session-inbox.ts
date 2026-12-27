@@ -4,6 +4,7 @@ import type { KitClient } from "../../providers/kit/client.ts";
 import { type QuotaExceededDetails, readQuotaExceeded } from "../../usage/quota.ts";
 
 type Delivery = InboxAction | { delivery: "next_turn" | "steer"; text: string; skills?: string[] };
+type DeliveryResult = "sent" | "queued" | "changed" | "turnUnconfirmed";
 type InboxOptions = {
 	/** 主轮初次 running 事件 ID。对同一输入的延迟回调保留提交时的目标。 */
 	expectedTurnId?: string;
@@ -42,7 +43,7 @@ function messageId() {
 	return `cm_${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
-async function deliver(client: KitClient, id: string, input: Delivery, options: InboxOptions) {
+async function deliver(client: KitClient, id: string, input: Delivery, options: InboxOptions): Promise<DeliveryResult> {
 	const target = {
 		expected_turn_id: options.expectedTurnId,
 		expected_turn_boundary: options.expectedTurnBoundary,
@@ -55,10 +56,13 @@ async function deliver(client: KitClient, id: string, input: Delivery, options: 
 			client_message_id: messageId(),
 		});
 		if (!reply.accepted || reply.session_id !== id || !reply.event_ids.length) throw new Error();
+		if (reply.turn_unconfirmed) return "turnUnconfirmed";
 		return input.delivery === "steer" ? "sent" : "queued";
 	}
 	const action = input.action === "steer" ? { ...input, ...target } : input;
-	if (!(await client.updateInbox(id, action)).accepted) throw new Error();
+	const reply = await client.updateInbox(id, action);
+	if (!reply.accepted) throw new Error();
+	if (reply.turn_unconfirmed) return "turnUnconfirmed";
 	return input.action === "steer" ? "sent" : "changed";
 }
 
@@ -75,7 +79,7 @@ export function useSessionInbox(client: KitClient, id: string | null, running: b
 		options.expectedTurnBoundary !== undefined &&
 		options.expectedTurnInputId !== null;
 	const scope = useRef<Scope | null>(null);
-	const [notice, setNotice] = useState<"sent" | "queued" | "error" | "changed" | null>(null);
+	const [notice, setNotice] = useState<DeliveryResult | "error" | null>(null);
 	// SSE 暂断仅暂停读取和新操作。已发出的 HTTP 写入仍由原身份、原会话核对回执。
 	useLayoutEffect(() => {
 		setBusy(false);
@@ -133,7 +137,8 @@ export function useSessionInbox(client: KitClient, id: string | null, running: b
 	}, [connected, running, items.length]);
 	// 成功提示只解释刚才的投递，不能在本轮收尾后继续显示“等待处理”。
 	useEffect(() => {
-		if (!notice || notice === "error") return;
+		// 轮次未核实可能发生在刚刚切轮时。保留提示，直到用户再次操作或切换会话。
+		if (!notice || notice === "error" || notice === "turnUnconfirmed") return;
 		if (!running) {
 			setNotice(null);
 			return;

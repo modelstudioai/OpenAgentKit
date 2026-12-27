@@ -1,5 +1,11 @@
 import { Controller, Inject } from "@nestjs/common";
-import { InboxActionSchema, InboxSchema, SkydiveInputSchema, SkydiveResultSchema } from "@openagentkit/sdk/protocol";
+import {
+	InboxActionSchema,
+	InboxSchema,
+	InboxUpdateResponseSchema,
+	SkydiveInputSchema,
+	SkydiveResultSchema,
+} from "@openagentkit/sdk/protocol";
 import { ProtocolVersionHeadersSchema } from "../../http/protocol-header.ts";
 import type { KitRequest } from "../../http/request.ts";
 import { defineRoute, KitInput, KitRoute } from "../../http/routes.ts";
@@ -36,7 +42,7 @@ const update = defineRoute({
 	responses: {
 		200: {
 			description: "队列操作已受理",
-			content: { "application/json": { schema: z.object({ data: z.object({ accepted: z.boolean() }) }) } },
+			content: { "application/json": { schema: z.object({ data: InboxUpdateResponseSchema }) } },
 		},
 		...errors,
 	},
@@ -71,7 +77,8 @@ export class InboxController {
 	}
 	@KitRoute(update)
 	async updateInbox(@KitInput() req: KitRequest<typeof update>) {
-		await this.sessions.inbox(req.identity.subjectId, req.pathParam("sessionId"), req.input);
-		return req.json({ data: { accepted: true } }, 200);
+		const result = await this.sessions.inbox(req.identity.subjectId, req.pathParam("sessionId"), req.input);
+		const unconfirmed = "turn_unconfirmed" in result && result.turn_unconfirmed === true;
+		return req.json({ data: { accepted: true, ...(unconfirmed && { turn_unconfirmed: true }) } }, 200);
 	}
 }
