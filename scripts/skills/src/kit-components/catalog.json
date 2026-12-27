@@ -245,6 +245,7 @@
 			"主回合是否结束以主会话为准，审批也只属于主 Agent。无待审批项时传 null。",
 			"默认输入仅在发送成功且草稿仍未改变时清理。",
 			"自定义 sender 插槽自行接入发送、停止、生成中和提交禁用状态。",
+			"workspace 用 renderDockAction 定制底部操作，scrollToApprovals 只定位。firstTurnNumber、historyHeader、historyCursor 与 renderMessageContent 透传列表。",
 			"更改 scrollKey 重置列表跟随状态，输入框保持挂载。",
 			"composerDisabled 禁用默认输入框但仍允许停止，canSend 只限制提交。"
 		]
@@ -583,7 +584,8 @@
 		"notes": [
 			"直接消费由核心层提供的 ChatMessage。Provider SSE 在上层解析。",
 			"仅组合相邻的文本或推理分片，保留工具及产物的顺序。",
-			"包含文本的已完成助手消息支持复制。"
+			"包含文本的已完成助手消息支持复制。",
+			"renderMessageContent 可替换正文。返回 undefined 使用默认分片。"
 		]
 	},
 	{
@@ -594,6 +596,7 @@
 		"example": "examples/content.tsx",
 		"notes": [
 			"autoScroll 默认 true，父容器需设置有界高度。",
+			"historyHeader 随首行测量，historyCursor 在翻页完成后更新。列表句柄支持 scrollToApprovals。",
 			"浏览较早消息时暂停跟随，回到底部时恢复。",
 			"切换 scrollKey 或清空消息会重置跟随状态，autoScroll=false 时始终禁止自动滚动。"
 		]

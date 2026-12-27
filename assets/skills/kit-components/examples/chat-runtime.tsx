@@ -18,6 +18,13 @@ export function SessionChat({ sessionId, skills }: { sessionId: string | null; s
 				skills={skills}
 				multiAgent={chat.multiAgent}
 				scrollKey={sessionId}
+				renderDockAction={({ atBottom, scrollToApprovals }) =>
+					!atBottom && chat.approvals.length ? (
+						<button type="button" onClick={scrollToApprovals}>
+							查看待确认项
+						</button>
+					) : undefined
+				}
 				turnRunning={chat.turnRunning}
 				canSend={chat.canSend}
 				onSend={async (text, selectedSkills) => {

@@ -55,6 +55,8 @@ export type MessageProps = {
 	mcpServers?: string[];
 	/** 助手消息头部（模型体验稿：头像 + 名称 + 时间）；省略时助手操作行回落显示时间。 */
 	header?: ReactNode;
+	/** 保留消息外壳，自定义正文。返回 undefined 时沿用内置分片渲染。 */
+	renderMessageContent?: (message: ChatMessage) => ReactNode;
 	/** 重新生成回调；提供时助手操作条出现重新生成按钮（模型体验稿渐进入口）。 */
 	onRegenerate?: () => void;
 	/** 反馈当前值（受控）；配合 onFeedbackChange 使用。 */
@@ -601,6 +603,7 @@ export function Message(props: MessageProps) {
 		showsStatus && !statusInSummary(message) ? (
 			<MessageStatus status={state} role={message.role} strings={strings} workspace={variant === "workspace"} />
 		) : null;
+	const customBody = props.renderMessageContent?.(message);
 	const shell = (
 		<MessageShell
 			role={message.role}
@@ -609,7 +612,7 @@ export function Message(props: MessageProps) {
 		>
 			{!user && header}
 			{!workspaceUser && status}
-			<MessageContent {...props} message={body} strings={strings} />
+			{customBody === undefined ? <MessageContent {...props} message={body} strings={strings} /> : customBody}
 		</MessageShell>
 	);
 	if (!workspaceUser || (!attachments.length && !showsStatus)) return shell;

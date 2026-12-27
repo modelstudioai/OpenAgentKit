@@ -751,11 +751,12 @@ export function SidebarCollapseHandle({ collapsed, onToggle, hideOnMobile, strin
 - 主回合是否结束以主会话为准，审批也只属于主 Agent。无待审批项时传 null。
 - 默认输入仅在发送成功且草稿仍未改变时清理。
 - 自定义 sender 插槽自行接入发送、停止、生成中和提交禁用状态。
+- workspace 用 renderDockAction 定制底部操作，scrollToApprovals 只定位。firstTurnNumber、historyHeader、historyCursor 与 renderMessageContent 透传列表。
 - 更改 scrollKey 重置列表跟随状态，输入框保持挂载。
 - composerDisabled 禁用默认输入框但仍允许停止，canSend 只限制提交。
 
 ```ts
-export function Chat({ messages, processDisplay, toolWaits, variant, turnRunning, sending, canSend, composerDisabled, approvals, onSend, onStop, onArtifactDownload, onArtifactOpen, onCopy, empty, scrollKey, sender, multiAgent, anchorRail, virtualize, skills, mcpServers, renderMessageHeader, onRegenerate, messageFeedback, onFeedbackChange, endorsement, strings: stringsOverride, }: { messages: ChatMessage[]; processDisplay?: "detailed" | "compact"; toolWaits?: ToolWaits; variant?: "default" | "workspace"; turnRunning?: boolean; sending?: boolean; canSend?: boolean; composerDisabled?: boolean; approvals?: ReactNode; multiAgent?: ChatMultiAgent; onSend?: (text: string, skills?: string[]) => void | Promise<void>; onStop?: () => void | Promise<void>; onArtifactDownload?: (fileId: string) => void; onArtifactOpen?: (fileId: string, contentType?: string) => void; onCopy?: (text: string) => void | Promise<void>; empty?: ReactNode; scrollKey?: string | null; sender?: ReactNode; skills?: SenderSkill[]; mcpServers?: SenderMcpServer[]; renderMessageHeader?: (message: ChatMessage) => ReactNode; onRegenerate?: (message: ChatMessage) => void; messageFeedback?: (message: ChatMessage) => ActionsFeedbackValue; onFeedbackChange?: (message: ChatMessage, value: ActionsFeedbackValue) => void; endorsement?: ReactNode; strings?: Partial<ChatStrings>; anchorRail?: boolean; virtualize?: boolean; }): JSX.Element;
+export function Chat({ messages, processDisplay, toolWaits, variant, turnRunning, sending, canSend, composerDisabled, approvals, historyHeader, historyCursor, renderMessageContent, renderDockAction, onSend, onStop, onArtifactDownload, onArtifactOpen, onCopy, empty, scrollKey, sender, multiAgent, anchorRail, firstTurnNumber, virtualize, skills, mcpServers, renderMessageHeader, onRegenerate, messageFeedback, onFeedbackChange, endorsement, strings: stringsOverride, }: { messages: ChatMessage[]; processDisplay?: "detailed" | "compact"; toolWaits?: ToolWaits; variant?: "default" | "workspace"; turnRunning?: boolean; sending?: boolean; canSend?: boolean; composerDisabled?: boolean; approvals?: ReactNode; historyHeader?: ReactNode; historyCursor?: string | null; renderMessageContent?: (message: ChatMessage) => ReactNode; renderDockAction?: (state: { atBottom: boolean; scrollToBottom: () => void; scrollToApprovals: () => void; }) => ReactNode; multiAgent?: ChatMultiAgent; onSend?: (text: string, skills?: string[]) => void | Promise<void>; onStop?: () => void | Promise<void>; onArtifactDownload?: (fileId: string) => void; onArtifactOpen?: (fileId: string, contentType?: string) => void; onCopy?: (text: string) => void | Promise<void>; empty?: ReactNode; scrollKey?: string | null; sender?: ReactNode; skills?: SenderSkill[]; mcpServers?: SenderMcpServer[]; renderMessageHeader?: (message: ChatMessage) => ReactNode; onRegenerate?: (message: ChatMessage) => void; messageFeedback?: (message: ChatMessage) => ActionsFeedbackValue; onFeedbackChange?: (message: ChatMessage, value: ActionsFeedbackValue) => void; endorsement?: ReactNode; strings?: Partial<ChatStrings>; anchorRail?: boolean; firstTurnNumber?: number; virtualize?: boolean; }): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
@@ -769,6 +770,10 @@ export function Chat({ messages, processDisplay, toolWaits, variant, turnRunning
 | `canSend` | 否 | `boolean \| undefined` |
 | `composerDisabled` | 否 | `boolean \| undefined` |
 | `approvals` | 否 | `ReactNode` |
+| `historyHeader` | 否 | `ReactNode` |
+| `historyCursor` | 否 | `string \| null \| undefined` |
+| `renderMessageContent` | 否 | `((message: ChatMessage) => ReactNode) \| undefined` |
+| `renderDockAction` | 否 | `((state: { atBottom: boolean; scrollToBottom: () => void; scrollToApprovals: () => void; }) => ReactNode) \| undefined` |
 | `multiAgent` | 否 | `ChatMultiAgent \| undefined` |
 | `onSend` | 否 | `((text: string, skills?: string[]) => void \| Promise<void>) \| undefined` |
 | `onStop` | 否 | `(() => void \| Promise<void>) \| undefined` |
@@ -787,9 +792,10 @@ export function Chat({ messages, processDisplay, toolWaits, variant, turnRunning
 | `endorsement` | 否 | `ReactNode` |
 | `strings` | 否 | `Partial<ChatStrings> \| undefined` |
 | `anchorRail` | 否 | `boolean \| undefined` |
+| `firstTurnNumber` | 否 | `number \| undefined` |
 | `virtualize` | 否 | `boolean \| undefined` |
 
-<!-- source-sha256: d6845676d44048b66593b18310a59cd9ef1884a48c1a92560b2993e174a2932c; doc-sha256: 749adf483cf79702ff73b6d03192dda17eef2b77ecb328d470d6b4b62fa3c3bd -->
+<!-- source-sha256: 9bf4e83d98150d5d1baf1164c5c90f5c1a18a9d2e8230b71f426af9f448501f9; doc-sha256: d37e449a7be7a1d229a0150d29e49d1f132848c4cddc9633f455567cbacfad3b -->
 
 ## AgentHeader
 
@@ -1520,6 +1526,7 @@ export function ArtifactCard({ filename, contentType, onOpen, onDownload, classN
 - 直接消费由核心层提供的 ChatMessage。Provider SSE 在上层解析。
 - 仅组合相邻的文本或推理分片，保留工具及产物的顺序。
 - 包含文本的已完成助手消息支持复制。
+- renderMessageContent 可替换正文。返回 undefined 使用默认分片。
 
 ```ts
 export function Message(props: MessageProps): JSX.Element;
@@ -1538,12 +1545,13 @@ export function Message(props: MessageProps): JSX.Element;
 | `skills` | 否 | `string[] \| undefined` |
 | `mcpServers` | 否 | `string[] \| undefined` |
 | `header` | 否 | `ReactNode` |
+| `renderMessageContent` | 否 | `((message: ChatMessage) => ReactNode) \| undefined` |
 | `onRegenerate` | 否 | `(() => void) \| undefined` |
 | `feedback` | 否 | `ActionsFeedbackValue \| undefined` |
 | `onFeedbackChange` | 否 | `((value: ActionsFeedbackValue) => void) \| undefined` |
 | `strings` | 否 | `Partial<MessageStrings> \| undefined` |
 
-<!-- source-sha256: 13212624baacc2f2e138d596a53d44c05fa904877acf750546709b91dbdbb58d; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
+<!-- source-sha256: 1c3b27ece920b08a5b883859c1a4476dcd4c2a0b8c69b0efc17c88b962c19abb; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
 
 ## MessageList
 
@@ -1555,6 +1563,7 @@ export function Message(props: MessageProps): JSX.Element;
 [可编译示例](../examples/content.tsx)
 
 - autoScroll 默认 true，父容器需设置有界高度。
+- historyHeader 随首行测量，historyCursor 在翻页完成后更新。列表句柄支持 scrollToApprovals。
 - 浏览较早消息时暂停跟随，回到底部时恢复。
 - 切换 scrollKey 或清空消息会重置跟随状态，autoScroll=false 时始终禁止自动滚动。
 
@@ -1581,11 +1590,14 @@ export function MessageList(props: MessageListProps & RefAttributes<MessageListR
 | `pendingLabel` | 否 | `string \| undefined` |
 | `approvals` | 否 | `ReactNode` |
 | `anchorRail` | 否 | `boolean \| undefined` |
+| `firstTurnNumber` | 否 | `number \| undefined` |
 | `multiAgent` | 否 | `ChatMultiAgent \| undefined` |
 | `virtualize` | 否 | `boolean \| undefined` |
 | `skills` | 否 | `string[] \| undefined` |
 | `mcpServers` | 否 | `string[] \| undefined` |
 | `renderMessageHeader` | 否 | `((message: ChatMessage) => ReactNode) \| undefined` |
+| `historyHeader` | 否 | `ReactNode` |
+| `renderMessageContent` | 否 | `((message: ChatMessage) => ReactNode) \| undefined` |
 | `onRegenerate` | 否 | `((message: ChatMessage) => void) \| undefined` |
 | `messageFeedback` | 否 | `((message: ChatMessage) => ActionsFeedbackValue) \| undefined` |
 | `onFeedbackChange` | 否 | `((message: ChatMessage, value: ActionsFeedbackValue) => void) \| undefined` |
@@ -1595,7 +1607,7 @@ export function MessageList(props: MessageListProps & RefAttributes<MessageListR
 | `onAtBottomChange` | 否 | `((atBottom: boolean) => void) \| undefined` |
 | `onScaleOnBlurChange` | 否 | `((scaleOnBlur: boolean) => void) \| undefined` |
 
-<!-- source-sha256: 3ad697629fd1b03cf016200ecb5436ea660cafef88f4ea8375f2d54c8c8d342b; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
+<!-- source-sha256: 7ec01845504cb899d8ee00a926d3e30159362b02ad58adf257403cad0cab6035; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
 
 ## MessageHeader
 
@@ -1636,19 +1648,20 @@ export function MessageHeader({ avatar, avatarUrl, name, time, className }: Mess
 - MessageList.anchorRail 派生回合，随滚动更新当前锚点。跳转只滚动自身容器。
 
 ```ts
-export function MessageAnchorRail({ items, activeIndex, activeIndexes, onSelect, className, strings: stringsOverride, }: { items: readonly MessageAnchorItem[]; activeIndex?: number; activeIndexes?: readonly number[]; onSelect?: (index: number) => void; className?: string; strings?: Partial<MessageAnchorRailStrings>; }): JSX.Element | null;
+export function MessageAnchorRail({ items, firstTurnNumber, activeIndex, activeIndexes, onSelect, className, strings: stringsOverride, }: { items: readonly MessageAnchorItem[]; firstTurnNumber?: number; activeIndex?: number; activeIndexes?: readonly number[]; onSelect?: (index: number) => void; className?: string; strings?: Partial<MessageAnchorRailStrings>; }): JSX.Element | null;
 ```
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `items` | 是 | `readonly MessageAnchorItem[]` |
+| `firstTurnNumber` | 否 | `number \| undefined` |
 | `activeIndex` | 否 | `number \| undefined` |
 | `activeIndexes` | 否 | `readonly number[] \| undefined` |
 | `onSelect` | 否 | `((index: number) => void) \| undefined` |
 | `className` | 否 | `string \| undefined` |
 | `strings` | 否 | `Partial<MessageAnchorRailStrings> \| undefined` |
 
-<!-- source-sha256: 17f6c575f7cf8c70f792481a0a51e665b5d0b90d5c76252fd7b95c4f60f82e53; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
+<!-- source-sha256: c6e1e3ab222b4a594182e5ea6ad149c735a09c55e79ad493b177ef8ebd506ca1; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
 
 ## MessageListSkeleton
 
@@ -4564,6 +4577,7 @@ import type { MessageListRef } from "@openagentpack/kit-chat-ui";
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `scrollToBottom` | 是 | `() => void` |
+| `scrollToApprovals` | 是 | `() => void` |
 | `dockResized` | 是 | `(delta: number) => void` |
 
 

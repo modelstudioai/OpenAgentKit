@@ -33,6 +33,10 @@ export function Chat({
 	canSend = true,
 	composerDisabled = false,
 	approvals,
+	historyHeader,
+	historyCursor,
+	renderMessageContent,
+	renderDockAction,
 	onSend,
 	onStop,
 	onArtifactDownload,
@@ -43,6 +47,7 @@ export function Chat({
 	sender,
 	multiAgent,
 	anchorRail = false,
+	firstTurnNumber,
 	virtualize = true,
 	skills,
 	mcpServers,
@@ -67,6 +72,17 @@ export function Chat({
 	composerDisabled?: boolean;
 	/** 主 Agent 当前待办审批卡；内嵌到消息流末尾，处理进度由卡片自身展示。 */
 	approvals?: ReactNode;
+	/** 分页入口与游标随实时消息一同传给列表。 */
+	historyHeader?: ReactNode;
+	historyCursor?: string | null;
+	/** 替换正文，保留消息外壳、稳定身份和行高测量。 */
+	renderMessageContent?: (message: ChatMessage) => ReactNode;
+	/** 自定义工作区输入栏上方的操作。返回 undefined 沿用回底按钮，null 隐藏。 */
+	renderDockAction?: (state: {
+		atBottom: boolean;
+		scrollToBottom: () => void;
+		scrollToApprovals: () => void;
+	}) => ReactNode;
 	/** useChat 返回的多 Agent 视图；子 Agent 以消息流内嵌卡呈现，卡片状态来自该快照。 */
 	multiAgent?: ChatMultiAgent;
 	onSend?: (text: string, skills?: string[]) => void | Promise<void>;
@@ -100,6 +116,8 @@ export function Chat({
 	strings?: Partial<ChatStrings>;
 	/** 在主会话消息区右缘显示回合锚点栏（Qoder 形态）。 */
 	anchorRail?: boolean;
+	/** 当前分页第一条用户消息的实际回合序号。 */
+	firstTurnNumber?: number;
 	/** 长列表分窗渲染开关，透传 MessageList；false 时长会话也整体渲染。 */
 	virtualize?: boolean;
 }) {
@@ -147,6 +165,14 @@ export function Chat({
 			})),
 		[skills],
 	);
+	const dockAction =
+		variant === "workspace"
+			? renderDockAction?.({
+					atBottom: dockAtBottom,
+					scrollToBottom: () => listRef.current?.scrollToBottom(),
+					scrollToApprovals: () => listRef.current?.scrollToApprovals(),
+				})
+			: undefined;
 	const defaultSender = (
 		<Suggestion
 			block
@@ -205,7 +231,11 @@ export function Chat({
 					pending={awaitingFirstFrame && !approvals}
 					pendingLabel={sending && !turnRunning ? strings.sending : undefined}
 					approvals={approvals}
+					historyHeader={historyHeader}
+					historyCursor={historyCursor}
+					renderMessageContent={renderMessageContent}
 					anchorRail={anchorRail}
+					firstTurnNumber={firstTurnNumber}
 					virtualize={virtualize}
 					multiAgent={multiAgent}
 					skills={skillNames}
@@ -243,7 +273,9 @@ export function Chat({
 									} flex-col items-center gap-2 pb-[max(var(--kit-space-2),env(safe-area-inset-bottom))] transition-[max-width] duration-[var(--kit-duration-scale)] ease-[var(--kit-ease-out)] motion-reduce:transition-none`}
 								>
 									<div className="flex h-[var(--kit-dock-slot)] w-full items-center justify-center">
-										{!dockAtBottom && messages.length > 0 ? (
+										{dockAction !== undefined ? (
+											dockAction
+										) : !dockAtBottom && messages.length > 0 ? (
 											<button
 												type="button"
 												aria-label={strings.backToBottom}
@@ -268,11 +300,9 @@ export function Chat({
 						</SenderScaledChangeContext.Provider>
 					</SenderScaleContext.Provider>
 				) : (
-					<>
-						<div className="shrink-0 border-t border-[var(--kit-border-subtle)] px-3 pb-[max(var(--kit-space-3),env(safe-area-inset-bottom))] pt-3">
-							<div className={contentWidth}>{sender ?? defaultSender}</div>
-						</div>
-					</>
+					<div className="shrink-0 border-t border-[var(--kit-border-subtle)] px-3 pb-[max(var(--kit-space-3),env(safe-area-inset-bottom))] pt-3">
+						<div className={contentWidth}>{sender ?? defaultSender}</div>
+					</div>
 				)}
 			</section>
 		</div>
