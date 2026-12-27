@@ -12,6 +12,8 @@
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- | --- |
+| `processDisplay` | `"detailed" \| "compact"` | 否 | `"detailed"` | 详细模式按生命周期展开执行组。简洁模式只显示一行摘要，手动展开查看耗时和步骤。 |
+| `pendingApprovalIds` | `readonly string[]` | 否 | — | 当前主对话待审批的调用 ID，仅用于匹配简洁摘要的等待状态，审批卡独立展示。 |
 | `messages` | `ChatMessage[]` | 是 | — | 必填，按展示顺序排列的消息；每条消息使用业务 `id` 作为 key |
 | `variant` | `"default" \| "workspace"` | 否 | `"default"` | 消息布局；工作区样式将阅读内容居中，并传给内部 Message |
 | `onArtifactDownload` | `((fileId: string) => void)` | 否 | — | 传给每个 `Message` 的文件下载回调 |

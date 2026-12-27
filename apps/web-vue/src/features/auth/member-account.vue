@@ -31,6 +31,7 @@ const displayName = computed(() => {
 	<div class="group relative flex min-h-10 min-w-0 items-center justify-end">
 		<button
 			type="button"
+			data-testid="sidebar-user-trigger"
 			:aria-label="member ? t('accountAria', { name: displayName }) : t('accountInfo')"
 			:aria-expanded="open"
 			class="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full border border-[var(--kit-border)] bg-[var(--kit-surface)] text-[var(--kit-fg-muted)] transition-colors hover:bg-[var(--kit-nav-active)] hover:text-[var(--kit-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)]"
@@ -69,6 +70,7 @@ const displayName = computed(() => {
 				<div v-if="$slots.language" class="border-t border-[var(--kit-border-subtle)] pt-2">
 					<slot name="language" />
 				</div>
+				<slot name="processDisplay" :close="() => (open = false)" />
 				<button
 					v-if="onSecurity"
 					type="button"

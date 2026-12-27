@@ -15,6 +15,7 @@ const failedOutput = [
 /** 相同消息和分片 id 的累计更新，不接 Provider 或工具服务。 */
 function ExecutionFixture() {
 	const [stage, setStage] = useState(0);
+	const compact = new URLSearchParams(location.search).has("compact");
 	const complete = stage >= 2;
 	const messages: ChatMessage[] = [
 		{
@@ -78,7 +79,12 @@ function ExecutionFixture() {
 					补充结论
 				</button>
 			</div>
-			<MessageList variant="workspace" messages={messages} autoScroll={false} />
+			<MessageList
+				processDisplay={compact ? "compact" : undefined}
+				variant="workspace"
+				messages={messages}
+				autoScroll={false}
+			/>
 		</main>
 	);
 }

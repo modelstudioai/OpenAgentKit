@@ -1,5 +1,24 @@
 import { expect, test } from "./fixtures.ts";
 
+test("简洁过程：运行中不自动展开，手动展开跨快照和结束帧保留", async ({ page }) => {
+	await page.goto("/e2e/fixtures/execution.html?compact");
+	const runs = page.getByRole("group", { name: "执行过程", exact: true });
+	await expect(runs).toHaveCount(3);
+	const thinking = runs.first().locator("> summary");
+	await expect(thinking).toHaveText("正在思考…");
+	await expect(runs.nth(1).locator("> summary")).toHaveText("正在处理…");
+	await expect(runs.last().locator("> summary")).toContainText("1 项失败");
+	await expect(page.locator('details[aria-label="执行过程"][open]')).toHaveCount(0);
+	await thinking.press("Enter");
+	await expect(runs.first().getByRole("group", { name: "思考过程" })).toBeVisible();
+	await page.getByText("继续流式更新").click();
+	await expect(page.getByText(/已确认结算单号有效/).last()).toBeVisible();
+	await page.getByText("完成执行").click();
+	await expect(thinking).toHaveText("查看思考");
+	await expect(page.getByText(/已整理可以确认的结果/).last()).toBeVisible();
+	await expect(runs.nth(1)).not.toHaveAttribute("open", "");
+});
+
 // 深度思考默认可读；执行组随生命周期开合，累计更新保留卡片的手动选择与原始结果。
 test("执行过程：思考生命周期、键盘切换与安全结果", async ({ page, isMobile }, testInfo) => {
 	if (isMobile) await page.setViewportSize({ width: 320, height: 844 });

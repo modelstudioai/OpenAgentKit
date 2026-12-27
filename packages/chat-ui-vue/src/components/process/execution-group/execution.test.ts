@@ -17,6 +17,31 @@ const parts: ProcessPart[] = [
 ];
 
 describe("ExecutionGroup（Vue）", () => {
+	it("简洁模式的手动展开跨步骤与结束帧保留，切回详细模式后恢复默认", async () => {
+		const wrapper = mount(ExecutionGroup, { props: { parts, processDisplay: "compact", messageStreaming: true } });
+		const group = wrapper.element as HTMLDetailsElement;
+		expect(group.open).toBe(false);
+		expect(wrapper.get("summary").text()).toBe("正在处理…");
+		group.open = true;
+		const tools = Array.from(
+			{ length: 20 },
+			(_, n): ProcessPart => ({
+				type: "tool",
+				id: `extra-${n}`,
+				toolId: `extra-${n}`,
+				name: "read_file",
+				status: "done",
+			}),
+		);
+		await wrapper.setProps({ parts: [...parts, ...tools] });
+		await wrapper.setProps({ messageStreaming: false });
+		expect(wrapper.get("summary").text()).toBe("查看过程");
+		expect(group.open).toBe(true);
+		await wrapper.setProps({ processDisplay: "detailed" });
+		expect(wrapper.get("summary").text()).toBe("已执行");
+		expect((wrapper.element as HTMLDetailsElement).open).toBe(false);
+	});
+
 	it("渲染头部状态与每一条过程（步数计数随设计稿 312:14842 移除）", async () => {
 		const wrapper = mount(ExecutionGroup, { props: { parts } });
 		expect(wrapper.text()).not.toContain("步");

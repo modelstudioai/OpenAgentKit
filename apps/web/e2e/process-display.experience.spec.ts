@@ -1,0 +1,60 @@
+import { expect, test } from "./fixtures.ts";
+import { openSessionList, seedListedAgent } from "./helpers.ts";
+
+test("执行过程偏好：历史即时切换、刷新、审批与草稿", async ({ page, request, isMobile }, info) => {
+	await seedListedAgent(request);
+	await page.goto("/chat/e2e-agent");
+	const sends: string[] = [];
+	page.on("request", (req) => {
+		if (req.method() === "POST" && /\/(messages|tool-approvals)$/.test(req.url()))
+			sends.push(new URL(req.url()).pathname.split("/").at(-1)!);
+	});
+	const selectMode = async (mode: "compact" | "detailed") => {
+		await openSessionList(page);
+		await page.getByTestId("sidebar-user-trigger").click();
+		const trigger = page.getByTestId("process-display");
+		const option = page.getByTestId(`process-display-${mode}`);
+		if (!(await option.isVisible())) await trigger.click();
+		await expect(option).toBeInViewport({ ratio: 0.99 });
+		if (mode === "compact") await page.screenshot({ path: info.outputPath("settings.png"), animations: "disabled" });
+		await option.click();
+		if (isMobile) await page.getByRole("button", { name: "关闭导航菜单", exact: true }).click();
+	};
+	const input = page.getByLabel("消息输入");
+	const send = page.getByRole("button", { name: "发送", exact: true });
+	await input.fill("写一份报告 artifact");
+	await send.click();
+	const runs = page.getByRole("group", { name: "执行过程", exact: true });
+	const last = runs.last().locator("> summary");
+	await expect(last).toContainText("已执行");
+	await expect(send).toBeVisible();
+	await input.fill("切换显示时保留草稿");
+	await expect(send).toBeEnabled();
+	await selectMode("compact");
+	await expect(input).toHaveText("切换显示时保留草稿");
+	await expect(runs.first().locator("> summary")).toContainText("查看思考");
+	await expect(last).toContainText("查看过程");
+	await expect(last).toContainText("云端");
+	await expect(last).not.toContainText("echo");
+	await expect(page.getByRole("button", { name: /mock-report\.md/ }).first()).toBeVisible();
+	await last.press("Enter");
+	await expect(page.getByText("echo", { exact: true }).first()).toBeVisible();
+	await page.reload();
+	await expect(last).toContainText("查看过程");
+	await expect(runs.last()).not.toHaveAttribute("open", "");
+	await page.screenshot({ path: info.outputPath("compact.png"), animations: "disabled" });
+	await input.fill("approval");
+	await send.click();
+	const read = page.getByRole("region", { name: "工具审批 read_file", exact: true });
+	await expect(read).toBeVisible();
+	await read.getByRole("button", { name: "允许", exact: true }).click();
+	const write = page.getByRole("region", { name: "工具审批 write_file", exact: true });
+	await expect(write).toBeVisible();
+	await input.fill("审批期间保留");
+	await selectMode("detailed");
+	await expect(input).toHaveText("审批期间保留");
+	await expect(runs.first().locator("> summary")).toContainText("已执行");
+	await write.getByRole("button", { name: "拒绝", exact: true }).click();
+	await expect(send).toBeEnabled();
+	expect(sends).toEqual(["messages", "messages", "tool-approvals", "tool-approvals"]);
+});

@@ -87,6 +87,8 @@ export const MessageList = defineComponent({
 		active: { type: Boolean, default: true },
 		historyCursor: { type: [String, null] as unknown as () => string | null, default: null },
 		pending: { type: Boolean, default: false },
+		processDisplay: { type: String as () => "detailed" | "compact", default: "detailed" },
+		pendingApprovalIds: { type: Array as () => readonly string[], default: undefined },
 		pendingLabel: { type: String, default: undefined },
 		anchorRail: { type: Boolean, default: false },
 		virtualize: { type: Boolean, default: true },
@@ -342,6 +344,8 @@ export const MessageList = defineComponent({
 						skills: props.skills,
 						mcpServers: props.mcpServers,
 						multiAgent: props.multiAgent,
+						processDisplay: props.processDisplay,
+						pendingApprovalIds: message === props.messages.at(-1) ? props.pendingApprovalIds : undefined,
 					},
 					{
 						attachment: slots.attachment,

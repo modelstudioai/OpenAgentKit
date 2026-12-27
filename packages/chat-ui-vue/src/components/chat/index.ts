@@ -16,6 +16,8 @@ export const Chat = defineComponent({
 	props: {
 		messages: { type: Array as () => ChatMessage[], required: true },
 		variant: { type: String as () => "default" | "workspace", default: "default" },
+		processDisplay: { type: String as () => "detailed" | "compact", default: "detailed" },
+		pendingApprovalIds: { type: Array as () => readonly string[], default: undefined },
 		turnRunning: { type: Boolean, default: false },
 		sending: { type: Boolean, default: false },
 		canSend: { type: Boolean, default: true },
@@ -90,6 +92,8 @@ export const Chat = defineComponent({
 						skills: skillNames.value,
 						mcpServers: mcpNames.value,
 						multiAgent: props.multiAgent,
+						processDisplay: props.processDisplay,
+						pendingApprovalIds: props.pendingApprovalIds,
 					},
 					{
 						empty: slots.empty,

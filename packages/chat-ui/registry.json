@@ -75,7 +75,7 @@
     "execution-group": {
       "file": "src/components/process/execution-group/index.tsx",
       "deps": ["kit-i18n", "icons", "reasoning-block", "tool-call-card", "tool-summary"],
-      "extraFiles": ["src/components/process/execution-group/strings.ts"]
+      "extraFiles": ["src/components/process/execution-group/strings.ts", "src/components/process/execution-group/compact.ts"]
     },
     "sub-agent-card": {
       "file": "src/components/process/sub-agent-card/index.tsx",

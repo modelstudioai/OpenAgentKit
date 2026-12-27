@@ -378,6 +378,8 @@ export const Message = defineComponent({
 		/** 当前正文可识别的 MCP 服务名；用户气泡按 `@name` 输入标记原位穿插还原 MCP chip（ADR-0016）。 */
 		mcpServers: { type: Array as () => string[], default: undefined },
 		strings: { type: Object as () => Partial<MessageStrings>, default: undefined },
+		processDisplay: { type: String as () => "detailed" | "compact", default: "detailed" },
+		pendingApprovalIds: { type: Array as () => readonly string[], default: undefined },
 		multiAgent: { type: Object, default: undefined },
 		onArtifactDownload: { type: Function as PropType<(fileId: string) => void>, default: undefined },
 		onArtifactOpen: {
@@ -417,6 +419,8 @@ export const Message = defineComponent({
 								parts: item.parts,
 								createdAt: message.createdAt,
 								messageStreaming: streaming,
+								processDisplay: props.processDisplay,
+								pendingApprovalIds: props.pendingApprovalIds,
 								ended: item.ended,
 							}),
 						);
@@ -455,7 +459,8 @@ export const Message = defineComponent({
 						multiAgent?.threads.some((thread) => thread.id === tail.threadId && isThreadRunning(thread.status))) ||
 					(tail?.type === "tool" && tail.status === "running") ||
 					(tail?.type === "reasoning" && tail.status === "streaming");
-				if (!executing || awaitingClarification)
+				const hasSummary = !slots.process && props.processDisplay === "compact" && tail && isProcessPart(tail);
+				if (!hasSummary && (!executing || awaitingClarification))
 					nodes.push(
 						h(ProcessingIndicator, {
 							className: "mt-1",

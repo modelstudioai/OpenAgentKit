@@ -61,6 +61,12 @@ import {
 	LocalToolsSendError,
 	localToolWaiting,
 } from "../../lib/local-tools.ts";
+import {
+	type ProcessDisplay,
+	pendingApprovalIds,
+	processDisplays,
+	processPreference,
+} from "../../lib/process-display.ts";
 import { createSessionArtifacts } from "../../lib/session-artifacts.ts";
 import { useRoute } from "../../lib/use-route.ts";
 import LanguageSwitcher from "../auth/language-switcher.vue";
@@ -79,6 +85,7 @@ import UsageView from "../usage/usage-view.vue";
 
 const props = defineProps<{
 	member: MemberView | null;
+	baseUrl?: string;
 	onSecurity?: () => void;
 	client: KitClient;
 	chatProvider: ChatProvider;
@@ -88,6 +95,16 @@ const props = defineProps<{
 const emit = defineEmits<{ logout: [] }>();
 const { t } = useTranslation(["workspace", "auth", "layout", "chat"]);
 const { t: tLayout } = useTranslation("layout");
+const preference = computed(() => processPreference(props.baseUrl ?? "", props.member?.member_id));
+const processDisplay = ref(preference.value.read());
+watch(preference, (current) => {
+	processDisplay.value = current.read();
+});
+
+function selectProcessDisplay(mode: ProcessDisplay) {
+	processDisplay.value = mode;
+	preference.value.write(mode);
+}
 
 /** 把 Layout 通过 header 插槽交给业务页头的 VNode 挂载到模板内。 */
 const VNodeHost = defineComponent({
@@ -979,6 +996,25 @@ function stopChat() {
 					<div class="flex shrink-0 items-center gap-1 border-t border-[var(--kit-border-subtle)] px-3 py-2">
 						<MemberAccount :on-security="onSecurity" :member="member" :on-logout="() => emit('logout')">
 							<template #language><LanguageSwitcher /></template>
+							<template #processDisplay="{ close }">
+								<details class="kit-collapse w-52 text-[length:var(--kit-text-label)]">
+									<summary data-testid="process-display" class="cursor-pointer rounded-[var(--kit-radius-sm)] p-2 hover:bg-[var(--kit-bg-subtle)]">{{ tLayout("processDisplay.label") }}</summary>
+									<button
+										v-for="mode in processDisplays"
+										:key="mode"
+										type="button"
+										:data-testid="`process-display-${mode}`"
+										:aria-pressed="processDisplay === mode"
+										class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--kit-radius-sm)] p-2 text-left hover:bg-[var(--kit-bg-subtle)]"
+										@click="selectProcessDisplay(mode); close()"
+									>
+										<span>{{ tLayout(`processDisplay.${mode}`) }}
+											<span class="block text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">{{ tLayout(`processDisplay.${mode}Hint`) }}</span>
+										</span>
+										<span v-if="processDisplay === mode" aria-hidden="true">✓</span>
+									</button>
+								</details>
+							</template>
 						</MemberAccount>
 						<span class="min-w-0 flex-1" />
 						<button
@@ -1092,6 +1128,8 @@ function stopChat() {
 			<Chat
 				v-else-if="currentAgent || sessionDetail"
 				:messages="chat.messages.value"
+				:process-display="processDisplay"
+				:pending-approval-ids="pendingApprovalIds(processDisplay, readOnly, chat.approvals.value, tools.pending)"
 				variant="workspace"
 				anchor-rail
 				:turn-running="chat.turnRunning.value"

@@ -12,6 +12,8 @@
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- | --- |
+| `processDisplay` | `"detailed" \| "compact"` | 否 | `"detailed"` | 详细模式按生命周期展开执行组。简洁模式只显示一行摘要，手动展开查看耗时和步骤。 |
+| `pendingApprovalIds` | `readonly string[]` | 否 | — | 当前主对话待审批的调用 ID，仅用于匹配简洁摘要的等待状态，审批卡独立展示。 |
 | `parts` | `ProcessPart[]` | 是 | — | 同一段连续执行过程中的 reasoning / tool 消息分片。 |
 | `createdAt` | `string` | 否 | — | 所属消息的创建时间；分片缺少 startedAt 时作为计时起点。 |
 | `messageStreaming` | `boolean` | 否 | `false` | 所属消息仍在流式输出：最后一组保持展开等待后续步骤，已结束的组照常收起。 |

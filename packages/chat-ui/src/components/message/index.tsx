@@ -36,6 +36,8 @@ function displayValue(value: unknown, fallback: string): string {
 }
 
 export type MessageProps = {
+	processDisplay?: "detailed" | "compact";
+	pendingApprovalIds?: readonly string[];
 	message: ChatMessage;
 	/** workspace 使用右侧用户气泡与无外框的助手正文；默认保留双气泡。 */
 	variant?: "default" | "workspace";
@@ -483,6 +485,8 @@ function StreamingStatus({
 
 function MessageContent({
 	message,
+	processDisplay,
+	pendingApprovalIds,
 	onArtifactDownload,
 	onArtifactOpen,
 	onCopy,
@@ -507,6 +511,8 @@ function MessageContent({
 					<Fragment key={item.parts[0]?.id ?? `run:${index}`}>
 						<ExecutionGroup
 							parts={item.parts}
+							processDisplay={processDisplay}
+							pendingApprovalIds={pendingApprovalIds}
 							createdAt={message.createdAt}
 							messageStreaming={streaming}
 							ended={item.ended}
@@ -535,7 +541,9 @@ function MessageContent({
 					</div>
 				),
 			)}
-			{message.role === "assistant" && (streaming || message.status === "pending") ? (
+			{message.role === "assistant" &&
+			(streaming || message.status === "pending") &&
+			!(processDisplay === "compact" && tail && isProcessPart(tail)) ? (
 				<StreamingStatus parts={parts} strings={strings} multiAgent={multiAgent} />
 			) : null}
 			{text.trim() ? (

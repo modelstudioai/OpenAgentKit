@@ -69,6 +69,8 @@ const SCALE_TOGGLE_LOCK_MS = 500;
  * 非分窗路径与整体渲染逐字节一致（Fragment 不产生额外 DOM），既有结构断言不受影响。 */
 function MessageRows({
 	messages,
+	processDisplay,
+	pendingApprovalIds,
 	virtual,
 	variant,
 	onArtifactDownload,
@@ -84,6 +86,8 @@ function MessageRows({
 }: {
 	messages: ChatMessage[];
 	virtual: VirtualRowsState;
+	processDisplay?: "detailed" | "compact";
+	pendingApprovalIds?: readonly string[];
 	variant: MessageProps["variant"];
 	onArtifactDownload?: (fileId: string) => void;
 	onArtifactOpen?: (fileId: string, contentType?: string) => void;
@@ -105,6 +109,8 @@ function MessageRows({
 				const row = (
 					<Message
 						message={message}
+						processDisplay={processDisplay}
+						pendingApprovalIds={message === messages.at(-1) ? pendingApprovalIds : undefined}
 						variant={variant}
 						onArtifactDownload={onArtifactDownload}
 						onArtifactOpen={onArtifactOpen}
@@ -218,6 +224,8 @@ function monotonicNow(): number {
 }
 
 interface MessageListProps {
+	processDisplay?: "detailed" | "compact";
+	pendingApprovalIds?: readonly string[];
 	messages: ChatMessage[];
 	/** workspace 将消息居中限制在阅读列内，并使用工作区消息样式。 */
 	variant?: MessageProps["variant"];
@@ -284,6 +292,8 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 		scrollKey,
 		active = true,
 		historyCursor,
+		processDisplay,
+		pendingApprovalIds,
 		pending = false,
 		pendingLabel,
 		approvals,
@@ -632,6 +642,8 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 							key={scrollKey}
 							messages={messages}
 							virtual={virtual}
+							processDisplay={processDisplay}
+							pendingApprovalIds={pendingApprovalIds}
 							variant={variant}
 							onArtifactDownload={onArtifactDownload}
 							onArtifactOpen={onArtifactOpen}

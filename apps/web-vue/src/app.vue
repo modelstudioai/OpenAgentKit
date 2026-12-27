@@ -10,6 +10,7 @@ import { canPreviewSessionArtifact } from "./lib/session-artifacts.ts";
 
 const props = defineProps<{
 	controller: MemberAuthController | null;
+	baseUrl?: string;
 	branding: Branding;
 	bootstrapError?: string | null;
 }>();
@@ -38,6 +39,7 @@ function reload() {
 				<WorkspaceShell
 					v-if="client && chatProvider"
 					:member="member"
+					:base-url="baseUrl"
 					:on-security="onSecurity"
 					:client="client"
 					:chat-provider="chatProvider"

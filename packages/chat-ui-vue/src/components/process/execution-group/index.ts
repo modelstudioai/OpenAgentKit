@@ -5,6 +5,7 @@ import { ReasoningBlock } from "../reasoning-block/index.ts";
 import { ProcessDots, stepChevron } from "../step/index.ts";
 import { ToolCallCard } from "../tool-call-card/index.ts";
 import { sourceSummary, toolSummaryStrings } from "../tool-summary/index.ts";
+import { compactArrow, compactDuration, compactSummary, compactTrigger, reasoningKey } from "./compact.ts";
 import executionGroupStrings, { type ExecutionGroupStrings } from "./strings.ts";
 
 export { type ExecutionGroupStrings, executionGroupStrings };
@@ -27,6 +28,8 @@ function formatDuration(ms: number): string {
 export const ExecutionGroup = defineComponent({
 	name: "ExecutionGroup",
 	props: {
+		processDisplay: { type: String as () => "detailed" | "compact", default: "detailed" },
+		pendingApprovalIds: { type: Array as () => readonly string[], default: undefined },
 		parts: { type: Array as () => ProcessPart[], required: true },
 		createdAt: { type: String, default: undefined },
 		messageStreaming: { type: Boolean, default: false },
@@ -36,6 +39,13 @@ export const ExecutionGroup = defineComponent({
 	},
 	setup(props) {
 		const now = ref(Date.now());
+		const expanded = ref(false);
+		watch(
+			() => props.processDisplay,
+			() => {
+				expanded.value = false;
+			},
+		);
 		const running = computed(() =>
 			props.parts.some(
 				(part) =>
@@ -51,11 +61,14 @@ export const ExecutionGroup = defineComponent({
 		);
 		let timer: ReturnType<typeof setInterval> | undefined;
 		watch(
-			running,
+			() => running.value && (props.processDisplay !== "compact" || expanded.value),
 			(on) => {
 				if (timer) clearInterval(timer);
 				timer = undefined;
-				if (on) timer = setInterval(() => (now.value = Date.now()), 1000);
+				if (on) {
+					now.value = Date.now();
+					timer = setInterval(() => (now.value = Date.now()), 1000);
+				}
 			},
 			{ immediate: true },
 		);
@@ -89,65 +102,84 @@ export const ExecutionGroup = defineComponent({
 					: interrupted
 						? strings.interrupted
 						: strings.done;
+			const brief =
+				props.processDisplay === "compact"
+					? compactSummary(props.parts, strings, props.messageStreaming && !props.ended, props.pendingApprovalIds)
+					: null;
 			const open = running.value || (props.messageStreaming && !props.ended);
 			return h(
 				"details",
 				{
-					open,
+					key: brief ? "compact" : "detailed",
+					open: brief ? undefined : open,
+					onToggle: brief
+						? (event: Event) => {
+								expanded.value = (event.currentTarget as HTMLDetailsElement).open;
+							}
+						: undefined,
 					"aria-label": strings.aria,
 					class: `kit-collapse group/exec min-w-0 text-[length:var(--kit-text-label)] animate-[var(--kit-animate-in)] ${props.className}`,
 				},
 				[
-					h(
-						"summary",
-						{
-							class:
-								"flex w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-[var(--kit-radius-sm)] bg-[var(--kit-thinking-bg)] -ml-1 py-1 pl-1 pr-2 text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] motion-reduce:transition-none select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden",
-						},
-						[
-							stepChevron("mx-1 group-open/exec:rotate-90"),
-							h(
-								"span",
+					brief
+						? h("summary", { class: compactTrigger }, [
+								h("span", { class: brief.failed ? "text-[var(--kit-danger)]" : undefined }, brief.label),
+								sources
+									? h("span", { "data-source-summary": "", class: "min-w-0 truncate group-open/exec:hidden" }, sources)
+									: null,
+								stepChevron(compactArrow),
+							])
+						: h(
+								"summary",
 								{
-									class: `inline-flex shrink-0 items-center gap-1 leading-[var(--kit-leading-label)] ${failed.value && !running.value ? "text-[var(--kit-danger)]" : ""}`,
+									class:
+										"flex w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-[var(--kit-radius-sm)] bg-[var(--kit-thinking-bg)] -ml-1 py-1 pl-1 pr-2 text-[var(--kit-fg-muted)] transition-colors duration-[var(--kit-duration-fast)] motion-reduce:transition-none select-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] [&::-webkit-details-marker]:hidden",
 								},
 								[
-									running.value ? h("span", { class: "kit-shimmer-text" }, label) : label,
-									running.value ? h(ProcessDots) : null,
+									stepChevron("mx-1 group-open/exec:rotate-90"),
+									h(
+										"span",
+										{
+											class: `inline-flex shrink-0 items-center gap-1 leading-[var(--kit-leading-label)] ${failed.value && !running.value ? "text-[var(--kit-danger)]" : ""}`,
+										},
+										[
+											running.value ? h("span", { class: "kit-shimmer-text" }, label) : label,
+											running.value ? h(ProcessDots) : null,
+										],
+									),
+									sources
+										? h(
+												"span",
+												{
+													"data-source-summary": "",
+													class:
+														"min-w-0 truncate text-[length:var(--kit-text-caption)] font-medium text-[var(--kit-fg)] group-open/exec:hidden",
+												},
+												sources,
+											)
+										: null,
+									elapsed.value
+										? h(
+												"span",
+												{
+													class: `shrink-0 text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] tabular-nums ${running.value ? "kit-shimmer-text" : ""}`,
+												},
+												elapsed.value,
+											)
+										: null,
 								],
 							),
-							sources
-								? h(
-										"span",
-										{
-											"data-source-summary": "",
-											class:
-												"min-w-0 truncate text-[length:var(--kit-text-caption)] font-medium text-[var(--kit-fg)] group-open/exec:hidden",
-										},
-										sources,
-									)
-								: null,
-							elapsed.value
-								? h(
-										"span",
-										{
-											class: `shrink-0 text-[length:var(--kit-text-caption)] leading-[var(--kit-leading-caption)] tabular-nums ${running.value ? "kit-shimmer-text" : ""}`,
-										},
-										elapsed.value,
-									)
-								: null,
-						],
-					),
 					// 时间线对齐展开箭头的中线。
 					h("div", { class: "my-1 ml-3 space-y-1 border-l border-[var(--kit-border)] pl-3" }, [
+						brief && elapsed.value ? h("span", { class: compactDuration }, elapsed.value) : null,
 						...props.parts.map((part, index) =>
 							part.type === "reasoning"
 								? h(ReasoningBlock, {
-										key: part.id ?? `reasoning:${index}`,
+										key: reasoningKey(part, props.parts[index - 1]),
 										text: part.text,
 										status: part.status,
 									})
-								: h(ToolCallCard, { key: part.id ?? `tool:${part.toolId}:${index}`, part }),
+								: h(ToolCallCard, { key: part.id ?? part.toolId, part }),
 						),
 					]),
 				],

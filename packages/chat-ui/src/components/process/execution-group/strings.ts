@@ -6,16 +6,58 @@ export interface ExecutionGroupStrings {
 	interrupted: string;
 	done: string;
 	aria: string;
+	thinking: string;
+	reading: string;
+	writing: string;
+	searching: string;
+	command: string;
+	processing: string;
+	answer: string;
+	confirm: string;
+	failureCount: string;
+	stopped: string;
+	viewProcess: string;
+	viewThinking: string;
 }
 
 const executionGroupStrings: KitStringTable<ExecutionGroupStrings> = {
-	"zh-CN": { running: "正在执行", failed: "执行出错", interrupted: "执行中断", done: "已执行", aria: "执行过程" },
+	"zh-CN": {
+		running: "正在执行",
+		failed: "执行出错",
+		interrupted: "执行中断",
+		done: "已执行",
+		aria: "执行过程",
+		thinking: "正在思考…",
+		reading: "正在读取文件…",
+		writing: "正在修改文件…",
+		searching: "正在搜索…",
+		command: "正在执行命令…",
+		processing: "正在处理…",
+		answer: "等待回答",
+		confirm: "等待确认",
+		failureCount: "{{count}} 项失败",
+		stopped: "已中断",
+		viewProcess: "查看过程",
+		viewThinking: "查看思考",
+	},
 	en: {
 		running: "Running",
 		failed: "Execution failed",
 		interrupted: "Interrupted",
 		done: "Executed",
 		aria: "Execution details",
+		thinking: "Thinking…",
+		reading: "Reading files…",
+		writing: "Updating files…",
+		searching: "Searching…",
+		command: "Running a command…",
+		processing: "Working…",
+		answer: "Waiting for your answer",
+		confirm: "Waiting for approval",
+		failureCount: "Failed: {{count}}",
+		stopped: "Interrupted",
+		viewProcess: "View activity",
+		viewThinking: "View thinking",
 	},
 };
 

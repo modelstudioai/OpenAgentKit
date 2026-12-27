@@ -755,12 +755,14 @@ export function SidebarCollapseHandle({ collapsed, onToggle, hideOnMobile, strin
 - composerDisabled 禁用默认输入框但仍允许停止，canSend 只限制提交。
 
 ```ts
-export function Chat({ messages, variant, turnRunning, sending, canSend, composerDisabled, approvals, onSend, onStop, onArtifactDownload, onArtifactOpen, onCopy, empty, scrollKey, sender, multiAgent, anchorRail, virtualize, skills, mcpServers, renderMessageHeader, onRegenerate, messageFeedback, onFeedbackChange, endorsement, strings: stringsOverride, }: { messages: ChatMessage[]; variant?: "default" | "workspace"; turnRunning?: boolean; sending?: boolean; canSend?: boolean; composerDisabled?: boolean; approvals?: ReactNode; multiAgent?: ChatMultiAgent; onSend?: (text: string, skills?: string[]) => void | Promise<void>; onStop?: () => void | Promise<void>; onArtifactDownload?: (fileId: string) => void; onArtifactOpen?: (fileId: string, contentType?: string) => void; onCopy?: (text: string) => void | Promise<void>; empty?: ReactNode; scrollKey?: string | null; sender?: ReactNode; skills?: SenderSkill[]; mcpServers?: SenderMcpServer[]; renderMessageHeader?: (message: ChatMessage) => ReactNode; onRegenerate?: (message: ChatMessage) => void; messageFeedback?: (message: ChatMessage) => ActionsFeedbackValue; onFeedbackChange?: (message: ChatMessage, value: ActionsFeedbackValue) => void; endorsement?: ReactNode; strings?: Partial<ChatStrings>; anchorRail?: boolean; virtualize?: boolean; }): JSX.Element;
+export function Chat({ messages, processDisplay, pendingApprovalIds, variant, turnRunning, sending, canSend, composerDisabled, approvals, onSend, onStop, onArtifactDownload, onArtifactOpen, onCopy, empty, scrollKey, sender, multiAgent, anchorRail, virtualize, skills, mcpServers, renderMessageHeader, onRegenerate, messageFeedback, onFeedbackChange, endorsement, strings: stringsOverride, }: { messages: ChatMessage[]; processDisplay?: "detailed" | "compact"; pendingApprovalIds?: readonly string[]; variant?: "default" | "workspace"; turnRunning?: boolean; sending?: boolean; canSend?: boolean; composerDisabled?: boolean; approvals?: ReactNode; multiAgent?: ChatMultiAgent; onSend?: (text: string, skills?: string[]) => void | Promise<void>; onStop?: () => void | Promise<void>; onArtifactDownload?: (fileId: string) => void; onArtifactOpen?: (fileId: string, contentType?: string) => void; onCopy?: (text: string) => void | Promise<void>; empty?: ReactNode; scrollKey?: string | null; sender?: ReactNode; skills?: SenderSkill[]; mcpServers?: SenderMcpServer[]; renderMessageHeader?: (message: ChatMessage) => ReactNode; onRegenerate?: (message: ChatMessage) => void; messageFeedback?: (message: ChatMessage) => ActionsFeedbackValue; onFeedbackChange?: (message: ChatMessage, value: ActionsFeedbackValue) => void; endorsement?: ReactNode; strings?: Partial<ChatStrings>; anchorRail?: boolean; virtualize?: boolean; }): JSX.Element;
 ```
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
 | `messages` | 是 | `ChatMessage[]` |
+| `processDisplay` | 否 | `"detailed" \| "compact" \| undefined` |
+| `pendingApprovalIds` | 否 | `readonly string[] \| undefined` |
 | `variant` | 否 | `"default" \| "workspace" \| undefined` |
 | `turnRunning` | 否 | `boolean \| undefined` |
 | `sending` | 否 | `boolean \| undefined` |
@@ -787,7 +789,7 @@ export function Chat({ messages, variant, turnRunning, sending, canSend, compose
 | `anchorRail` | 否 | `boolean \| undefined` |
 | `virtualize` | 否 | `boolean \| undefined` |
 
-<!-- source-sha256: 3ba5b17bc5e8eb01bbde023b7386de329dfe4dcd0be2f24e9f0f33a81dd2f1c1; doc-sha256: 749adf483cf79702ff73b6d03192dda17eef2b77ecb328d470d6b4b62fa3c3bd -->
+<!-- source-sha256: 63daef045cb047ae595c1f1d2e36b6ba285e9ac386e6f44f443eb757807d4a41; doc-sha256: 749adf483cf79702ff73b6d03192dda17eef2b77ecb328d470d6b4b62fa3c3bd -->
 
 ## AgentHeader
 
@@ -1525,6 +1527,8 @@ export function Message(props: MessageProps): JSX.Element;
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
+| `processDisplay` | 否 | `"detailed" \| "compact" \| undefined` |
+| `pendingApprovalIds` | 否 | `readonly string[] \| undefined` |
 | `message` | 是 | `ChatMessage` |
 | `variant` | 否 | `"default" \| "workspace" \| undefined` |
 | `onArtifactDownload` | 否 | `((fileId: string) => void) \| undefined` |
@@ -1539,7 +1543,7 @@ export function Message(props: MessageProps): JSX.Element;
 | `onFeedbackChange` | 否 | `((value: ActionsFeedbackValue) => void) \| undefined` |
 | `strings` | 否 | `Partial<MessageStrings> \| undefined` |
 
-<!-- source-sha256: 82bac85f7c28a2b4ea0f2558d9515a4a94fa1ab0817e1a4e1202e289f49f2879; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
+<!-- source-sha256: d1bf27cfaa5950ad6e65fa800f37aeb38730c3acd21744d8066bc3a5302fc96f; doc-sha256: 972f2ad588cb296298d92de703a27f50540d71b87177c53d273e489f0bf2ccbe -->
 
 ## MessageList
 
@@ -1560,6 +1564,8 @@ export function MessageList(props: MessageListProps & RefAttributes<MessageListR
 
 | 字段 | 必填 | 类型 |
 | --- | --- | --- |
+| `processDisplay` | 否 | `"detailed" \| "compact" \| undefined` |
+| `pendingApprovalIds` | 否 | `readonly string[] \| undefined` |
 | `messages` | 是 | `ChatMessage[]` |
 | `variant` | 否 | `"default" \| "workspace" \| undefined` |
 | `onArtifactDownload` | 否 | `((fileId: string) => void) \| undefined` |
@@ -1589,7 +1595,7 @@ export function MessageList(props: MessageListProps & RefAttributes<MessageListR
 | `onAtBottomChange` | 否 | `((atBottom: boolean) => void) \| undefined` |
 | `onScaleOnBlurChange` | 否 | `((scaleOnBlur: boolean) => void) \| undefined` |
 
-<!-- source-sha256: c3dd4dbc35310ab2b1e2918f31ca1f312751b3e59272a3df5af7f72767f4d51a; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
+<!-- source-sha256: 9207a402df1aca2b2b5d2f245bc2dad70ef0ccfe29075bf5b620a412dfef1c36; doc-sha256: 74d8530dbd801b60eedcdc6a1ef2e8c5c329c607a6f5c5bf04c7a1496246cba6 -->
 
 ## MessageHeader
 
@@ -4223,6 +4229,18 @@ import type { ExecutionGroupStrings } from "@openagentpack/kit-chat-ui";
 | `interrupted` | 是 | `string` |
 | `done` | 是 | `string` |
 | `aria` | 是 | `string` |
+| `thinking` | 是 | `string` |
+| `reading` | 是 | `string` |
+| `writing` | 是 | `string` |
+| `searching` | 是 | `string` |
+| `command` | 是 | `string` |
+| `processing` | 是 | `string` |
+| `answer` | 是 | `string` |
+| `confirm` | 是 | `string` |
+| `failureCount` | 是 | `string` |
+| `stopped` | 是 | `string` |
+| `viewProcess` | 是 | `string` |
+| `viewThinking` | 是 | `string` |
 
 
 ### FileCardProps

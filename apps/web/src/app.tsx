@@ -52,6 +52,7 @@ import { useConversationArtifacts } from "./features/chat/use-conversation-artif
 import { useDraftAttachments } from "./features/chat/use-draft-attachments.ts";
 import { WriteTargetButton } from "./features/chat/write-target-button.tsx";
 import { ExperienceLayout } from "./features/layout/experience-layout.tsx";
+import { ProcessDisplayProvider, useProcessDisplay } from "./features/layout/process-display.tsx";
 import { NewChatView } from "./features/new-chat/new-chat-view.tsx";
 import { PlazaView } from "./features/plaza/plaza-view.tsx";
 import { QuotaBanner } from "./features/usage/quota-banner.tsx";
@@ -74,6 +75,7 @@ import {
 	LocalToolsSendError,
 	type LocalWorkspace,
 } from "./lib/local-tools.ts";
+import { pendingApprovalIds } from "./lib/process-display.ts";
 import { canPreviewSessionArtifact } from "./lib/session-artifacts.ts";
 import { useRefreshOnFocus } from "./lib/use-refresh-on-focus.ts";
 import { type NavigateFn, useRoute } from "./lib/use-route.ts";
@@ -457,6 +459,7 @@ function ChatView({
 	branding: Branding;
 } & MemberExperienceProps) {
 	const client = useKitClient();
+	const { mode } = useProcessDisplay();
 	const { t } = useTranslation(["chat", "common", "layout"]);
 	const host = useMemo(resolveHostCapabilities, []);
 	const { sessions, reload: reloadSessions } = directory;
@@ -891,6 +894,8 @@ function ChatView({
 				>
 					<Chat
 						variant="workspace"
+						processDisplay={mode}
+						pendingApprovalIds={pendingApprovalIds(mode, readOnly, chat.approvals, tools.state.pending)}
 						messages={chat.messages}
 						multiAgent={chat.multiAgent}
 						turnRunning={chat.turnRunning}
@@ -1069,13 +1074,31 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 	);
 }
 
-export function App({ controller, branding }: { controller: MemberAuthController; branding: Branding }) {
+export function App({
+	controller,
+	branding,
+	baseUrl,
+}: {
+	baseUrl: string;
+	controller: MemberAuthController;
+	branding: Branding;
+}) {
 	useEffect(() => {
 		document.title = branding.productName.trim() || DEFAULT_BRAND_PRODUCT_NAME;
 	}, [branding.productName]);
 	return (
 		<ArtifactPreviewProvider canPreview={(filename, type) => canPreviewSessionArtifact(filename, type, true)}>
-			<MemberAuthGate controller={controller}>{(account) => <Shell branding={branding} {...account} />}</MemberAuthGate>
+			<MemberAuthGate controller={controller}>
+				{(account) => (
+					<ProcessDisplayProvider
+						key={JSON.stringify([baseUrl, account.member?.member_id])}
+						baseUrl={baseUrl}
+						memberId={account.member?.member_id}
+					>
+						<Shell branding={branding} {...account} />
+					</ProcessDisplayProvider>
+				)}
+			</MemberAuthGate>
 		</ArtifactPreviewProvider>
 	);
 }
