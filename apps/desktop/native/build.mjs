@@ -32,6 +32,8 @@ export function buildNative(run = spawnSync) {
 			"ApplicationServices",
 			"-framework",
 			"AppKit",
+			"-framework",
+			"Carbon",
 			"native/pixel-input.mm",
 			"-o",
 			output,

@@ -1,5 +1,6 @@
 import type { BrowserWindow } from "electron";
 import { afterEach, expect, test, vi } from "vitest";
+import { DesktopTools } from "./local-tools.ts";
 import { Skydive } from "./skydive.ts";
 import { FrameUnavailable } from "./skydive-screen.ts";
 
@@ -69,7 +70,7 @@ async function desktopTask() {
 		expect(state()).toMatchObject({ phase: outcome, summary: text });
 	};
 	const history = (slow: boolean) => JSON.stringify(last("infer", slow).payload.messages);
-	return { sky, state, history, report, settle };
+	return { sky, state, history, report, settle, latestInference: (slow: boolean) => last("infer", slow).id };
 }
 
 test("同一任务二次接管后，上一次的继续和调整指令不能恢复操作", async () => {
@@ -194,7 +195,11 @@ test("委派 A 被接管并调整后完成，手动任务 B 不覆盖 A，也不
 		const { id } = state();
 		screen.arm.mock.calls[0]![0]();
 		await vi.advanceTimersByTimeAsync(200);
-		await expect(pending).resolves.toMatchObject({ task_id: id, status: "paused" });
+		await expect(pending).resolves.toMatchObject({
+			task_id: id,
+			status: "paused",
+			summary: expect.stringContaining("接管"),
+		});
 		await sky.request("s", { op: "steer", id, text: "选 B" });
 		expect(approve).toHaveBeenCalledTimes(2);
 		await report("completed", "B 已选中");
@@ -282,6 +287,70 @@ test("远程桌面任务与手工任务使用同一授权，换目标后重新�
 		sky.stopRemote();
 		await expect(stale).rejects.toThrow("授权已变化");
 		expect(screen.arm).toHaveBeenCalledOnce();
+	} finally {
+		sky.close();
+	}
+});
+
+test("断开再连接 MA 委派后重新按任务确认，取消单个回合不撤销当前目标的自动授权", async () => {
+	const { sky, send } = await sharing();
+	const tools = new DesktopTools(
+		"https://example.invalid",
+		() => {
+			throw Error("此处不启动 Worker");
+		},
+		async () => undefined,
+		{
+			workspace: () => "",
+			run: (id, kind, text) => sky.remote(id, kind, text),
+			stop: (reason) => sky.stopRemote(reason),
+		},
+	);
+	const state = () => send.mock.calls.findLast(([, e]) => e.kind === "state")![1].state;
+	try {
+		await tools.request({ op: "skydive" });
+		await sky.request("s", { op: "automatic", value: true });
+		const enabled = state();
+		sky.stopRemote("cancel");
+		expect(state()).toEqual(enabled);
+		expect(enabled.automatic).toBe(true);
+		await tools.request({ op: "disconnect" });
+		expect(state()).toMatchObject({ automatic: false, source: screen.name });
+		expect(state().control).not.toBe(enabled.control);
+		await expect(sky.request("s", { op: "automatic", value: true, control: enabled.control })).rejects.toThrow(
+			"接管状态",
+		);
+		await tools.request({ op: "skydive" });
+		approve.mockResolvedValueOnce({ response: 0 });
+		await expect(sky.remote("s", "task", "查看报表")).resolves.toEqual({ phase: "declined" });
+		expect(approve).toHaveBeenCalledTimes(2);
+		expect(approve).toHaveBeenLastCalledWith(
+			expect.anything(),
+			expect.objectContaining({ detail: "共享窗口\n查看报表" }),
+		);
+		expect(screen.arm).not.toHaveBeenCalled();
+	} finally {
+		tools.close();
+		sky.close();
+	}
+});
+
+test("断开委派时仍未完成的自动授权确认不能在新绑定生效", async () => {
+	const { sky } = await sharing();
+	let allow!: () => void;
+	approve.mockReturnValueOnce(
+		new Promise((resolve) => {
+			allow = () => resolve({ response: 1 });
+		}),
+	);
+	try {
+		const old = sky.request("s", { op: "automatic", value: true });
+		sky.stopRemote("disconnect");
+		allow();
+		await expect(old).resolves.toMatchObject({ automatic: false });
+		approve.mockResolvedValueOnce({ response: 0 });
+		await expect(sky.request("s", { op: "task", text: "打开表格" })).resolves.toMatchObject({ phase: "declined" });
+		expect(screen.arm).not.toHaveBeenCalled();
 	} finally {
 		sky.close();
 	}
@@ -411,6 +480,44 @@ test("真实 Skydive 循环：接管丢弃迟到动作，明确恢复后重新�
 		await expect(sky.request("s", { op: "frame" })).rejects.toThrow();
 		expect(sky.active).toBe(false);
 		expect(screen.execute).not.toHaveBeenCalled();
+	} finally {
+		sky.close();
+	}
+});
+
+test("视觉模型无法解析时面板与 MA 保留失败阶段，不回显原始内容", async () => {
+	const { sky, state, settle, latestInference } = await desktopTask();
+	try {
+		const pending = sky.remote("s", "task", "只读天气");
+		await settle();
+		await sky.request("s", {
+			op: "answer",
+			id: latestInference(false),
+			value: { message: { content: "private-raw-data" } },
+		});
+		await vi.advanceTimersByTimeAsync(210);
+		expect(state().phase).toBe("failed");
+		expect(state().summary).toContain("格式无效");
+		expect(state().summary).not.toContain("private-raw-data");
+		await expect(pending).resolves.toMatchObject({ status: "failed", summary: state().summary });
+	} finally {
+		sky.close();
+	}
+});
+
+test("暂停时面板和 MA 状态查询都包含真实原因，恢复后不显示旧原因", async () => {
+	const { sky, state, settle } = await desktopTask();
+	try {
+		const work = sky.remote("s", "task", "查看天气");
+		await settle();
+		const id = state().id;
+		screen.arm.mock.calls[0]![0]("无法确认键盘焦点");
+		await vi.advanceTimersByTimeAsync(200);
+		expect(await work).toMatchObject({ status: "paused", summary: "无法确认键盘焦点" });
+		expect(await sky.remote("s", "status", id)).toMatchObject({ summary: "无法确认键盘焦点" });
+		await sky.request("s", { op: "resume", id });
+		await settle();
+		expect(state().summary).not.toContain("无法确认键盘焦点");
 	} finally {
 		sky.close();
 	}

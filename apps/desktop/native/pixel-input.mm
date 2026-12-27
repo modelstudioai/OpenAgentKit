@@ -1,7 +1,8 @@
 // Adapted from QwenAudio/qwen-audio-agent 399fda96, Apache-2.0.
-// Kit: track physical input independently of inference and validate the target before posting.
+// Kit: validate the selected target and keyboard focus before posting.
 #include <Foundation/Foundation.h>
 #include <AppKit/AppKit.h>
+#include <Carbon/Carbon.h>
 #include <ApplicationServices/ApplicationServices.h>
 #include <node_api.h>
 #include <vector>
@@ -48,41 +49,10 @@ static napi_value post(napi_env env, napi_callback_info info) {
       break;
   }
   if (!e) { napi_throw_error(env,nullptr,"Could not create input event"); return nullptr; }
-  CGEventSetIntegerValueField(e,kCGEventSourceUserData,0x4b495453);
   CGEventPost(kCGHIDEventTap,e);
   CFRelease(e);
   napi_get_undefined(env,&result);
   return result;
-}
-static CFMachPortRef tap=nullptr;
-static CFRunLoopSourceRef source=nullptr;
-static unsigned int generation=0;
-static CGEventRef monitor(CGEventTapProxy,CGEventType type,CGEventRef event,void*) {
-  if(type==kCGEventTapDisabledByTimeout || type==kCGEventTapDisabledByUserInput ||
-     !event || CGEventGetIntegerValueField(event,kCGEventSourceUserData)!=0x4b495453) ++generation;
-  return event;
-}
-static napi_value watch(napi_env env,napi_callback_info info){
-  size_t n=1; napi_value arg,r; bool on=false;
-  napi_get_cb_info(env,info,&n,&arg,nullptr,nullptr);
-  if(n) napi_get_value_bool(env,arg,&on);
-  if(tap && !on){
-    CFRunLoopRemoveSource(CFRunLoopGetMain(),source,kCFRunLoopCommonModes);
-    CFRelease(source);CFMachPortInvalidate(tap);CFRelease(tap);tap=nullptr;
-  }
-  if(!tap && on){
-    CGEventMask mask=0;
-    for(auto k:{kCGEventMouseMoved,kCGEventLeftMouseDown,kCGEventRightMouseDown,kCGEventOtherMouseDown,
-                kCGEventLeftMouseDragged,kCGEventRightMouseDragged,kCGEventKeyDown,kCGEventFlagsChanged,kCGEventScrollWheel})
-      mask|=CGEventMaskBit(k);
-    tap=CGEventTapCreate(kCGSessionEventTap,kCGHeadInsertEventTap,kCGEventTapOptionListenOnly,mask,monitor,nullptr);
-    if(tap){
-      source=CFMachPortCreateRunLoopSource(nullptr,tap,0);
-      CFRunLoopAddSource(CFRunLoopGetMain(),source,kCFRunLoopCommonModes);
-    }
-  }
-  napi_create_int64(env,tap && CGEventTapIsEnabled(tap)?(int64_t)generation:-1,&r);
-  return r;
 }
 // A composited layer can cover the display without accepting mouse events.
 // Require the system hit test to resolve to the very same focused window.
@@ -118,7 +88,40 @@ static napi_value windowExists(napi_env env, napi_callback_info info) {
   return result;
 }
 
-// Window numbers are public CGWindowIDs, not renderer-provided screen coordinates.
+// For keyboard input, a floating panel (e.g. a launcher) can
+// own the focused control without being the first layer-zero window.
+// Resolve the focused window, never the geometry of an unrelated window.
+static bool focusedWindow(pid_t front, CGRect *out, pid_t *owner) {
+  AXUIElementRef system=AXUIElementCreateSystemWide();
+  CFTypeRef field=nullptr,window=nullptr,position=nullptr,size=nullptr;
+  AXUIElementCopyAttributeValue(system,kAXFocusedUIElementAttribute,&field);
+  CFRelease(system);
+  pid_t fieldOwner=0;
+  if(field) {
+    AXUIElementGetPid((AXUIElementRef)field,&fieldOwner);
+    AXUIElementCopyAttributeValue((AXUIElementRef)field,kAXWindowAttribute,&window);
+    CFRelease(field);
+  }
+  if(!window && front>0 && (!fieldOwner || fieldOwner==front)) {
+    AXUIElementRef app=AXUIElementCreateApplication(front);
+    AXUIElementCopyAttributeValue(app,kAXFocusedWindowAttribute,&window);
+    CFRelease(app);
+  }
+  if(!window) return false;
+  AXUIElementRef win=(AXUIElementRef)window;
+  bool valid=AXUIElementGetPid(win,owner)==kAXErrorSuccess && *owner>0 &&
+      (!fieldOwner || fieldOwner==*owner) &&
+      AXUIElementCopyAttributeValue(win,kAXPositionAttribute,&position)==kAXErrorSuccess &&
+      AXUIElementCopyAttributeValue(win,kAXSizeAttribute,&size)==kAXErrorSuccess &&
+      CFGetTypeID(position)==AXValueGetTypeID() && CFGetTypeID(size)==AXValueGetTypeID() &&
+      AXValueGetValue((AXValueRef)position,kAXValueTypeCGPoint,&out->origin) &&
+      AXValueGetValue((AXValueRef)size,kAXValueTypeCGSize,&out->size) && !CGRectIsEmpty(*out);
+  if(position) CFRelease(position);
+  if(size) CFRelease(size);
+  CFRelease(window);
+  return valid;
+}
+
 static napi_value bounds(napi_env env,napi_callback_info info){
  @autoreleasepool {
   size_t n=3; napi_value args[3],r;
@@ -128,23 +131,41 @@ static napi_value bounds(napi_env env,napi_callback_info info){
   napi_get_null(env,&r);
   NSArray *list=CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly,kCGNullWindowID));
   pid_t front=NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
-  bool first=true;
+  const bool keyboard=n==2 && v[1]==0;
+  const bool displayKey=keyboard && v[0]==0;
+  CGRect focused=CGRectZero;
+  pid_t owner=0;
+  if(keyboard && !focusedWindow(front,&focused,&owner))return r;
+  std::vector<CGRect> above;
   for(NSDictionary *w in (NSArray*)list){
     CGRect b;
     if(!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)w[@"kCGWindowBounds"],&b) || [w[@"kCGWindowAlpha"] doubleValue]<=0)continue;
     int layer=[w[@"kCGWindowLayer"] intValue];
     if(layer<0)continue;
-    bool target=v[0]==0 ? (layer==0 && first) : [w[@"kCGWindowNumber"] intValue]==v[0];
+    if(displayKey && ([w[@"kCGWindowOwnerPID"] intValue]!=owner || !CGRectEqualToRect(b,focused)))continue;
+    bool target=displayKey || [w[@"kCGWindowNumber"] intValue]==v[0];
     if(n==2 && v[1]==1 && target){
       pid_t pid=[w[@"kCGWindowOwnerPID"] intValue];
       NSRunningApplication *app=[NSRunningApplication runningApplicationWithProcessIdentifier:pid];
       [app activateWithOptions:0];
       return r;
     }
-    if(!target){if(layer==0)first=false;continue;}
-    if(n>=2 && ([w[@"kCGWindowOwnerPID"] intValue]!=front || !first || layer!=0))return r;
+    if(!target){
+      if(n>=2 && layer==0)above.push_back(b);
+      continue;
+    }
+    if(!displayKey && n>=2){
+      if([w[@"kCGWindowOwnerPID"] intValue]!=front || layer!=0)return r;
+      if(keyboard && (owner!=front || !CGRectEqualToRect(b,focused)))return r;
+      // An unrelated panel may be the first layer-zero window. Only a
+      // covered click or a fully covered window fails the geometry check.
+      // Continue to require focused AX window identity and exact hit testing.
+      for(CGRect other:above){
+        if(CGRectContainsRect(other,b) || (n==3 && CGRectContainsPoint(other,CGPointMake(v[1],v[2]))))return r;
+      }
+    }
     if(n==3 && !CGRectContainsPoint(b,CGPointMake(v[1],v[2])))return r;
-    if(n>=2){
+    if(!displayKey && n>=2){
       AXUIElementRef app=AXUIElementCreateApplication(front);
       CFTypeRef win=nullptr,p=nullptr,s=nullptr; CGPoint pos;CGSize size;
       bool ok=AXUIElementCopyAttributeValue(app,kAXFocusedWindowAttribute,&win)==kAXErrorSuccess
@@ -166,14 +187,73 @@ static napi_value bounds(napi_env env,napi_callback_info info){
   return r;
  }
 }
+// A frame holds an opaque AX reference locally. Its non-enumerable ID is
+// only a deduplication hint. Never read the field's value or title.
+static void releaseKeyboardTarget(napi_env, void *field, void *) {
+  CFRelease(field);
+}
+
+static napi_value keyboardTarget(napi_env env, napi_callback_info info) {
+  size_t n=1;
+  napi_value expected;
+  napi_get_cb_info(env,info,&n,&expected,nullptr,nullptr);
+  AXUIElementRef system=AXUIElementCreateSystemWide();
+  CFTypeRef field=nullptr;
+  pid_t pid=0;
+  napi_value result;
+  napi_get_null(env,&result);
+  if(AXUIElementCopyAttributeValue(system,kAXFocusedUIElementAttribute,&field)==kAXErrorSuccess &&
+     field && AXUIElementGetPid((AXUIElementRef)field,&pid)==kAXErrorSuccess && pid>0) {
+    if (n) {
+      // Match the actual AX element, including when two controls share a hash.
+      void *observed=nullptr;
+      if (napi_unwrap(env,expected,&observed)==napi_ok && observed && CFEqual(field,observed))
+        result=expected;
+    } else {
+      std::string id=std::to_string(pid)+":"+std::to_string(CFHash(field));
+      napi_value token,hint;
+      if (napi_create_object(env,&token)==napi_ok &&
+          napi_create_string_utf8(env,id.c_str(),id.size(),&hint)==napi_ok) {
+        napi_property_descriptor property={"id",nullptr,nullptr,nullptr,nullptr,hint,napi_default,nullptr};
+        if (napi_define_properties(env,token,1,&property)==napi_ok &&
+            napi_wrap(env,token,const_cast<void *>(field),releaseKeyboardTarget,nullptr,nullptr)==napi_ok) {
+          result=token;
+          field=nullptr; // Released together with the last local reference.
+        }
+      }
+    }
+  }
+  if(field) CFRelease(field);
+  CFRelease(system);
+  return result;
+}
+
+// macOS accepts non-exclusive registrations even if another app has an
+// exclusive hotkey and will receive every press. Check on the main thread,
+// release immediately, then let Electron own the normal registration.
+static napi_value canRegisterTakeover(napi_env env, napi_callback_info) {
+  EventHotKeyRef probe=nullptr;
+  const EventHotKeyID id={'OAKT',1};
+  bool available=[NSThread isMainThread] &&
+      RegisterEventHotKey(kVK_Escape,cmdKey|shiftKey,id,GetApplicationEventTarget(),
+                          kEventHotKeyExclusive,&probe)==noErr &&
+      probe && UnregisterEventHotKey(probe)==noErr;
+  napi_value result;
+  napi_get_boolean(env,available,&result);
+  return result;
+}
+
 NAPI_MODULE_INIT() {
   napi_value fn;
   napi_create_function(env,"post",NAPI_AUTO_LENGTH,post,nullptr,&fn);
-  napi_value monitorFn,rectFn,existsFn;
-  napi_create_function(env,"watch",NAPI_AUTO_LENGTH,watch,nullptr,&monitorFn);
+  napi_value shortcut;
+  napi_create_function(env,"canRegisterTakeover",NAPI_AUTO_LENGTH,canRegisterTakeover,nullptr,&shortcut);
+  napi_set_named_property(env,fn,"canRegisterTakeover",shortcut);
+  napi_value rectFn,existsFn,focusFn;
+  napi_create_function(env,"keyboardTarget",NAPI_AUTO_LENGTH,keyboardTarget,nullptr,&focusFn);
+  napi_set_named_property(env,fn,"keyboardTarget",focusFn);
   napi_create_function(env,"bounds",NAPI_AUTO_LENGTH,bounds,nullptr,&rectFn);
   napi_create_function(env,"windowExists",NAPI_AUTO_LENGTH,windowExists,nullptr,&existsFn);
-  napi_set_named_property(env,fn,"watch",monitorFn);
   napi_set_named_property(env,fn,"bounds",rectFn);
   napi_set_named_property(env,fn,"windowExists",existsFn);
   return fn;

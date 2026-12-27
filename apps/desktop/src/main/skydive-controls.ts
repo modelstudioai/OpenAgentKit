@@ -2,7 +2,15 @@ import { BrowserWindow, screen } from "electron";
 
 type Action = "pause" | "resume" | "open" | "end";
 type Target = { id?: string; control: number };
-type Page = Target & { action: Action; mic: boolean; shared: boolean };
+type Page = Target & { button: ReturnType<typeof controlButton>; mic: boolean; shared: boolean };
+
+function controlButton(phase: string): { action?: Action; label: string; status: string } {
+	if (phase === "needs_input") return { action: "open", label: "回答问题", status: "" };
+	if (phase === "paused") return { action: "resume", label: "交给 Agent", status: "· 已暂停" };
+	if (phase && ["starting", "running", "observing", "checking"].includes(phase))
+		return { action: "pause", label: "我来接管", status: "· Agent 操作中" };
+	return { label: "", status: "" };
+}
 
 /** 本地静态控制条没有 preload、业务 Cookie 或脚本，按键只发给主进程。 */
 export class SkyControls {
@@ -12,8 +20,8 @@ export class SkyControls {
 	private click?: (url: string) => void;
 	constructor(private readonly act: (action: Action, target: Target) => void) {}
 	show({ phase, id, control }: Target & { phase: string }, mic: boolean, shared: boolean) {
-		const action = phase === "needs_input" ? "open" : phase === "paused" ? "resume" : "pause";
-		const mode = [action, mic, shared, id, control].join();
+		const button = controlButton(phase);
+		const mode = [button.action, mic, shared, id, control].join();
 		if (this.bar && !this.bar.isDestroyed() && mode === this.mode) return;
 		this.click = undefined;
 		this.mode = mode;
@@ -27,9 +35,9 @@ export class SkyControls {
 				alwaysOnTop: true,
 				resizable: false,
 				skipTaskbar: true,
-				width: 362,
-				height: 44,
-				x: area.x + Math.round((area.width - 362) / 2),
+				width: 418,
+				height: 52,
+				x: area.x + Math.round((area.width - 418) / 2),
 				y: area.y + 16,
 				webPreferences: {
 					sandbox: true,
@@ -48,26 +56,39 @@ export class SkyControls {
 				if (this.bar === bar && !bar.isDestroyed()) this.click?.(event.url);
 			});
 		}
-		this.render(this.bar, { action, id, control, mic, shared }, true);
+		this.render(this.bar, { button, id, control, mic, shared }, true);
 	}
 	private render(bar: BrowserWindow, page: Page, retry: boolean) {
-		const { action, id, control, mic, shared } = page;
+		const {
+			button: { action, label, status },
+			id,
+			control,
+			mic,
+			shared,
+		} = page;
 		// 同一浮栏会连续加载不同模式。被新页面替换的导航不能显示或销毁新页面。
 		const navigation = ++this.navigation;
 		const current = () => bar === this.bar && navigation === this.navigation && !bar.isDestroyed();
 		const href = (name: Action) => `kit-control://${name}/${navigation}`;
 		const html = `<!doctype html><meta charset=utf-8><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">
  <title>Skydive</title>
- <style>:root{color-scheme:light dark}body{font:menu;margin:0;height:44px;display:flex;align-items:center;justify-content:space-evenly;-webkit-app-region:drag}a{-webkit-app-region:no-drag;text-decoration:none;color:LinkText;padding:6px}</style>
- <a href="${href("open")}">Skydive</a><span>${mic ? "语音 " : ""}${shared ? "共享中" : ""}</span>
- <a href="${href(action)}">${action === "open" ? "回答" : action === "resume" ? "继续" : "暂停"}</a><a href="${href("end")}">结束</a>`;
+ <style>
+ :root{color-scheme:light dark}body{font:menu;margin:0;height:52px;display:flex;align-items:center;justify-content:space-evenly;-webkit-app-region:drag}
+ a{-webkit-app-region:no-drag;text-decoration:none;color:CanvasText;padding:6px}
+ .primary{font-weight:650;font-size:14px;padding:8px 14px;border-radius:9px;color:HighlightText;background:Highlight}
+ .brand{font-weight:650}span{font-size:12px}
+ </style>
+ <a class="brand" href="${href("open")}">Skydive</a>
+ <span>${mic ? "语音 " : ""}${shared ? "共享中 " : ""}${status}</span>
+ ${action ? `<a class="primary" href="${href(action)}">${label}</a>` : ""}
+ <a href="${href("end")}">结束</a>`;
 		void bar
 			.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
 			.then(() => {
 				if (!current()) return;
 				// 只接受已加载页面实际渲染的链接。任务和接管代次保留在主进程，不能在点击时补填。
 				this.click = (url) => {
-					const name = (["open", action, "end"] as const).find((item) => href(item) === url);
+					const name = (["open", action, "end"] as const).find((item) => item && href(item) === url);
 					if (name) this.act(name, { id, control });
 				};
 				bar.showInactive();

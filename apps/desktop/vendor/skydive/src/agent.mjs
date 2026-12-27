@@ -1,4 +1,5 @@
 import { ComputerConversation } from './session.mjs'
+import { keyboardEffect } from './input.mjs'
 import { randomUUID } from 'node:crypto'
 import { PixelStream } from './pixel-stream.mjs'
 
@@ -71,7 +72,7 @@ export class SkydiveAgent {
     Object.assign(this, { host, infer, publish, onError, logger, conversation, active })
     this.stream = new PixelStream(host, () => {}, error => {
       this.cancel('capture_error')
-      if (!this.closed && this.active()) this.publish({ phase: 'failed' })
+      if (!this.closed && this.active()) this.publish({ phase: 'failed', reason: 'capture_error' })
       onError(error)
     })
   }
@@ -99,6 +100,7 @@ export class SkydiveAgent {
       return false
     }
     this.rememberTurn(turnId)
+    this.conversation.resetInput()
     this.history.push({ turnId, user: content })
     input.turnId = turnId
     input.revision++
@@ -119,6 +121,7 @@ export class SkydiveAgent {
     }
     if (this.seenTurns.has(turnId)) return
     this.rememberTurn(turnId)
+    if (this.history.at(-1)?.user !== content) this.conversation.resetInput()
     this.history.push({ turnId, user: content })
     const controller = new AbortController()
     this.current = controller
@@ -130,7 +133,8 @@ export class SkydiveAgent {
     input.record({ runStart: true, user: content, turnId, revision: 0 })
     this.queue = this.queue.then(() => this.run(controller.signal, input)).catch(error => {
       if (!controller.signal.aborted) {
-        this.publish({ phase: 'failed', reason: failureCode(error, 'execution') })
+        // Kit: keep the stage recorded by the execution loop, never the raw error.
+        this.publish({ phase: 'failed', reason: this.conversation.lastExit?.reason ?? failureCode(error, 'execution') })
         this.onError(error)
       }
     }).finally(() => {
@@ -161,6 +165,7 @@ export class SkydiveAgent {
     let lastFastDecision = null
     let condition = null
     let intervention = null
+    let inputBarrier = 0
     let drawingRetries = 0
     const memory = { originalGoal: input.originalGoal, plan: null, progress: null }
     let pendingReview = null
@@ -223,6 +228,8 @@ export class SkydiveAgent {
         && revision === input.revision && !this.closed && this.active()
       void predict('slow', frame, revision, captureStart, monitorSignal, true).then(result => {
         if (!current()) return
+        // A review of the field before a native edit cannot direct the next edit.
+        if (frame.actionCount < inputBarrier && result?.op !== 'report') return
         if (result?.op === 'progress') {
           if (typeof result.summary === 'string' && result.summary.trim()) {
             input.fast.record({ progress: result.summary, observedAfter: frame.actionCount })
@@ -301,7 +308,7 @@ export class SkydiveAgent {
         let decision
         if (!intervention) {
           try {
-            decision = await predict(role, frame, revision, captureStart, roundSignal)
+            decision = await predict(role, observation, revision, captureStart, roundSignal)
           } catch (error) {
             if (signal.aborted || !interrupt.signal.aborted) throw error
           }
@@ -355,6 +362,18 @@ export class SkydiveAgent {
           reason = 'idle'
           return this.publish({ phase: 'idle' })
         }
+        // An old plan or an unchanged screenshot must not append the same
+        // draft again. Ask for a fresh verification before any further input.
+        const effect = keyboardEffect(decision)
+        const field = frame.keyboardTarget?.id ?? frame.keyboardTarget
+        const keyboard = this.conversation.keyboard
+        const last = keyboard.last
+        const same = last && (!last.field || !field || last.field === field)
+        if (same && ((effect === 'text' && decision.text === last.text)
+          || (effect === 'submit' && (last.submitted || last.pending)))) {
+          input.record({ duplicateInputSkipped: decision.op, actionCount, revision })
+          decision = { op: 'check' }
+        }
         if (['idle', 'check', 'ask'].includes(decision?.op)) {
           pendingReview = null
           input.monitor?.abort()
@@ -366,6 +385,15 @@ export class SkydiveAgent {
           continue
         }
         const action = validateAction(decision, frame)
+        // Let monitoring continue, but fence off stale corrections before native input.
+        if (effect) inputBarrier = actionCount + 1
+        // Reserve before calling the host. A handover may interrupt a text
+        // chunk or happen after key-down but before the promise settles.
+        const reserved = effect === 'text' || effect === 'submit' ? {
+          field, text: effect === 'text' ? action.text : same ? last.text : undefined,
+          submitted: effect === 'submit', pending: true,
+        } : null
+        if (reserved) keyboard.last = reserved
         stage = 'action'
         const actionStart = performance.now()
         let executed = false, receipt
@@ -378,7 +406,8 @@ export class SkydiveAgent {
         try {
           // Native input already sent cannot be taken back. Serialize those
           // actions, but cut short an interruptible model-requested wait.
-          const result = await this.stream.action(action, action.op === 'wait' ? roundSignal : signal)
+          const result = await this.stream.action(action, action.op === 'wait' ? roundSignal : signal,
+            { keyboardTarget: frame.keyboardTarget ?? null })
           if (overlayActions.has(action.op)) {
             if (result?.rendered !== true) throw Error('Missing overlay receipt')
             const { count, boxes, callouts, strokes } = result
@@ -386,9 +415,14 @@ export class SkydiveAgent {
             overlay.change = result.overlayChange
           }
           executed = true
+          if (reserved) reserved.pending = false
+          else if (keyboard.last === last && ((effect === 'edit' && same) || (action.op === 'click' && !last?.field))) {
+            keyboard.last = undefined
+          }
           drawingRetries = 0
           actionCount++
         } catch (error) {
+          if (reserved && error?.inputNotSent && keyboard.last === reserved) keyboard.last = last
           if (action.op === 'draw_screen' && !signal.aborted) {
             const code = drawingErrorCode(error)
             receipt = { rendered: false, errorCode: code || failureCode(error, 'drawing') }
@@ -422,6 +456,7 @@ export class SkydiveAgent {
       input.monitor?.abort()
       pendingReview = null
       input.record({ runEnd: reason, actionCount })
+      if (!signal.aborted && reason !== 'needs_input') this.conversation.resetInput()
       if (this.input === input) this.input = null
       if (this.stream.active) await this.stream.stop()
       this.conversation.lastExit = { runId, reason, at: performance.now() }

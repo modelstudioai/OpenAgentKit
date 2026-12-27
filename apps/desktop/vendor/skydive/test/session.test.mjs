@@ -46,3 +46,22 @@ test('long runs keep whole exchanges, original goal, corrections and recent imag
     assert.doesNotMatch(JSON.stringify(session.snapshot({})), /original goal|correction/)
   }
 })
+
+test('default histories keep five and ten images while fitting the Kit request', () => {
+  const memory = new ComputerConversation()
+  for (const [session, max] of [[memory.fast, 5], [memory.slow, 10]]) {
+    session.record({ user: 'retain my goal' })
+    for (let i = 1; i <= 12; ++i) {
+      session.observe({ data: 'YQ==', time: i })
+      session.reply({ op: 'wait', ms: 20 })
+    }
+    assert.equal(session.snapshot({}).frames.length, max)
+    const large = { data: 'x'.repeat(410000), time: 99 }
+    for (let i = 0; i < 4; ++i) session.observe(large)
+    const next = session.snapshot({})
+    assert.equal(next.frames.length, 2)
+    assert.equal(next.frames.at(-1), large)
+    assert.match(JSON.stringify(next.messages), /retain my goal/)
+    assert.ok(Buffer.byteLength(JSON.stringify(next.messages)) < 1024 * 1024)
+  }
+})

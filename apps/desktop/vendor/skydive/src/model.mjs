@@ -10,7 +10,7 @@ Keyboard: {"op":"press","key":"enter"}, {"op":"hotkey","keys":["cmd","space"]}, 
 Control: {"op":"wait","ms":250}, {"op":"check"}, {"op":"ask"}, {"op":"idle"}.
 If asked to draw on the screen, highlight an item or explain it visually, use check so the verifier can describe the item in words. Never use mouse input or open an editor as a substitute.
 Inspect the effect of prior actions. If the expected change is missing, try a different safe approach or request a check.
-Repeat an action when appropriate for the task. Use count:2 for a double click.
+When text has been dispatched, inspect the field before typing. Never append a duplicate draft or repeat an unconfirmed send. Use check if application feedback is delayed. Use count:2 for a double click.
 Follow the latest user goal and only a compatible plan. For ongoing work, continue while the stopping condition is unmet.
 One action only. Use the most recent instruction if corrected.`
 

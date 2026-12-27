@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  SkydiveAgent, DesktopConversationStore, createComputerModel, validateAction,
+  SkydiveAgent, ComputerConversation, DesktopConversationStore, createComputerModel, validateAction,
 } from '../src/index.mjs'
+import { createInput } from '../src/input.mjs'
 
 const completed = { op: 'report', outcome: 'completed', text: 'verified' }
 const click = { op: 'click', x: 3, y: 6 }
@@ -313,6 +314,211 @@ test('a pending monitor does not stall actions or replace the fast prediction on
   assert.equal(samples, 2)
   assert.equal(calls.filter(op => op === 'click').length, 10)
   assert.ok(deliveries.some(d => d.summary === 'ten processed'))
+})
+
+test('a review of the empty field cannot request duplicate typing after dispatch', { timeout: 1500 }, async t => {
+  const pending = Promise.withResolvers()
+  let monitor, fast = 0
+  const { c, calls, errors, deliveries } = withMonitor(t, async ({ periodic, role, signal }) => {
+    if (periodic) {
+      if (monitor) return { op: 'progress' }
+      monitor = signal
+      return pending.promise
+    }
+    if (role === 'slow') return completed
+    if (++fast === 2) {
+      assert.equal(monitor.aborted, false)
+      pending.resolve({ op: 'plan', text: 'empty, type again' })
+      await new Promise(resolve => setImmediate(resolve))
+    }
+    return fast > 2 ? { op: 'check' } : { op: 'text', text: 'weather report' }
+  })
+  await c.submit('draft once')
+  assert.deepEqual(errors, [])
+  assert.equal(calls.filter(op => op === 'text').length, 1)
+  assert.equal(deliveries.at(-1).phase, 'reported')
+})
+
+test('a review from before a submit chord cannot replace the current plan', { timeout: 1500 }, async t => {
+  const pending = Promise.withResolvers()
+  const { c, errors, calls } = withMonitor(t, async ({ periodic, role, signal, steps }) => {
+    if (periodic) return steps.length ? { op: 'progress' } : pending.promise
+    if (role === 'slow') return completed
+    if (!steps.length) return { op: 'hotkey', keys: 'command + return' }
+    pending.resolve({ op: 'plan', text: 'send again' })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(signal.aborted, false)
+    assert.deepEqual(steps.map(step => step.op), ['hotkey'])
+    return { op: 'check' }
+  })
+  await c.submit('send once')
+  assert.deepEqual(errors, [])
+  assert.equal(calls.filter(op => op === 'hotkey').length, 1)
+})
+
+test('an unchanged screen does not dispatch a second Enter after a send', async t => {
+  const enter = { op: 'press', key: 'enter' }
+  const actions = [enter, {op:'wait', ms:0}, enter, completed]
+  const { c, calls, errors } = setup(t, async () => actions.shift())
+  await c.submit('send once')
+  assert.deepEqual(errors, [])
+  assert.equal(calls.filter(op => op === 'press').length, 1)
+})
+
+test('a new field can receive the same value', async t => {
+  const text = { op: 'text', text: 'same' }
+  const actions = [text, click, text, { op: 'check' }, completed]
+  const { c, calls, errors } = setup(t, async () => actions.shift())
+  await c.submit('fill both fields')
+  assert.deepEqual(errors, [])
+  assert.equal(calls.filter(op => op === 'text').length, 2)
+})
+
+test('two Enter presses for different apps are distinct, refocusing the same editor cannot duplicate text', async t => {
+  const enter = {op:'press',key:'enter'}
+  const text = {op:'text',text:'weather report'}
+  const actions = [enter, enter, text, click, text, completed]
+  const { c, calls, errors } = setup(t, async () => actions.shift())
+  const original = c.host.call
+  c.host.call = async action => {
+    const result = await original(action)
+    if (action.op === 'frame') result.keyboardTarget = calls.includes('press') ? 'editor' : 'launcher'
+    return result
+  }
+  await c.submit('open an editor then send')
+  assert.deepEqual(errors, [])
+  assert.equal(calls.filter(op => op === 'press').length, 2)
+  assert.equal(calls.filter(op => op === 'text').length, 1)
+})
+
+// Recreate the agent and native input instance on each handover, as the Mac
+// host does. Continue after a verifier check to exercise both duplicate guards.
+function keyboardTask(t) {
+  const conversation = new ComputerConversation()
+  const down = [], calls = [], checks = []
+  let attempt = 0
+  async function run(script, { field = 'a', goal = 'send', beforeKey, afterAction } = {}) {
+    const errors = [], logs = [], requests = []
+    let focus
+    const input = createInput((op, key) => {
+      if (op === 0) return true
+      if (op === 6) {
+        beforeKey?.(agent, key)
+        down.push(key)
+      }
+    })
+    const agent = new SkydiveAgent({
+      conversation,
+      onError: error => errors.push(error),
+      logger: { info: (...args) => logs.push(args) },
+      infer: async request => {
+        requests.push(request)
+        if (request.periodic) return { op: 'progress' }
+        if (request.role === 'fast') return script.shift() ?? { op: 'check' }
+        checks.push(request.memory.actionCount)
+        return script.length ? { op: 'plan', text: 'continue' } : completed
+      },
+      host: { async call(action, signal, decision) {
+        if (action.op === 'frame') {
+          focus = { id: 'local-focus-' + field }
+          return { ...frame, keyboardTarget: focus }
+        }
+        if (action.op === 'release_inputs') return input.release()
+        if (['start', 'stop'].includes(action.op)) return
+        assert.equal(decision.keyboardTarget, focus)
+        calls.push(action.op)
+        await input.execute(action, { width: 10, height: 10, w: 10, h: 10 }, () => !signal.aborted)
+        await afterAction?.(agent, action)
+      } },
+    })
+    t.after(() => agent.close())
+    await agent.submit(goal, { turnId: String(++attempt) })
+    assert.deepEqual(errors, [])
+    assert.doesNotMatch(JSON.stringify([requests, logs, conversation]), /local-focus-/)
+  }
+  return { run, down, checks, calls, conversation }
+}
+
+const draft = { op: 'text', text: 'hello' }
+const submit = { op: 'press', key: 'enter' }
+const pauseAfterSend = (agent, action) => { if (action.op === 'press') agent.cancel('paused') }
+
+test('equivalent Enter keys and chords share a receipt across scroll, selection and navigation', async t => {
+  const { run, down, calls, checks } = keyboardTask(t)
+  await run([draft, { op: 'hotkey', keys: ['meta', ' Enter ', 'return'] },
+    { op: 'scroll', dy: -1 }, click, { op: 'press', key: 'ArrowRight' }, { op: 'hotkey', keys: 'Command+C' },
+    draft, { op: 'press', key: ' Return ' }, { op: 'hotkey', keys: ['enter'] },
+    { op: 'hotkey', keys: 'control+ RETURN ' }, { op: 'hotkey', keys: ['cmd', 'enter'] }])
+  assert.deepEqual(calls, ['text', 'hotkey', 'scroll', 'click', 'press', 'hotkey'])
+  assert.deepEqual(down, [0, 55, 36, 124, 55, 8])
+  assert.deepEqual(checks, [6, 6, 6, 6, 6])
+})
+
+test('a completed edit allows a new submission in the same field', async t => {
+  const { run, down } = keyboardTask(t)
+  await run([draft, submit, { op: 'text', text: 'another' }, submit,
+    { op: 'press', key: 'backspace' }, draft, submit, { op: 'hotkey', keys: ['cmd', 'v'] }, submit])
+  assert.deepEqual(down, [0, 36, 0, 36, 51, 0, 36, 55, 9, 36])
+})
+
+test('resume skips the typed draft but permits the first Enter and skips subsequent sends', async t => {
+  const { run, down, checks } = keyboardTask(t)
+  await run([draft], { afterAction(agent) { agent.cancel('paused') } })
+  await run([draft, submit], { afterAction: pauseAfterSend })
+  await run([draft, submit])
+  assert.deepEqual(down, [0, 36])
+  assert.deepEqual(checks, [0, 0, 0])
+})
+
+test('a paused send is not replayed before the first host promise settles', { timeout: 1500 }, async t => {
+  const { run, down, checks } = keyboardTask(t)
+  const sent = Promise.withResolvers(), release = Promise.withResolvers()
+  const first = run([draft, submit], { afterAction(agent, action) {
+    if (action.op !== 'press') return
+    void agent.close()
+    sent.resolve()
+    return release.promise
+  } })
+  await sent.promise
+  try {
+    await run([draft, submit])
+    assert.deepEqual(down, [0, 36])
+    assert.deepEqual(checks, [0, 0])
+  } finally {
+    release.resolve()
+    await first
+  }
+  // A finished task does not block a new instruction with the same wording.
+  await run([draft, submit])
+  assert.deepEqual(down, [0, 36, 0, 36])
+})
+
+test('focus changes, explicit corrections and live steering allow the same text again', async t => {
+  const { run, down, conversation } = keyboardTask(t)
+  await run([draft, submit], { afterAction: pauseAfterSend })
+  await run([draft, submit], { field: 'b', afterAction: pauseAfterSend })
+  conversation.resetInput()
+  await run([draft, submit], { field: 'b', afterAction: pauseAfterSend })
+  let revised = false
+  await run([draft, submit, draft, submit], { field: 'b', goal: 'repeat it', afterAction(agent, action) {
+    if (!revised && action.op === 'press') revised = agent.steer('repeat it', { turnId: 'correction' })
+  } })
+  assert.deepEqual(down, [0, 36, 0, 36, 0, 36, 0, 36, 0, 36])
+})
+
+test('resume can retry a rejected key but cannot resend or submit a partially typed draft', async t => {
+  const { run, down } = keyboardTask(t)
+  const reject = agent => {
+    agent.cancel('paused')
+    throw Error('focus changed')
+  }
+  await run([draft, submit], { beforeKey(agent, key) { if (key === 36) reject(agent) } })
+  await run([draft, submit])
+  assert.deepEqual(down, [0, 36])
+  const long = { op: 'text', text: 'a draft longer than one chunk' }
+  await run([long], { beforeKey(agent) { if (down.length === 3) reject(agent) } })
+  await run([long, submit])
+  assert.deepEqual(down, [0, 36, 0])
 })
 
 test('monitor correction preempts a pending fast action without executing it', { timeout: 1500 }, async t => {

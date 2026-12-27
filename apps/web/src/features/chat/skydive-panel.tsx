@@ -6,12 +6,12 @@ import { Badge, Button, Card, Input } from "@openagentpack/kit-chat-ui";
 import {
 	AudioLines,
 	ChevronDown,
+	Hand,
 	Info,
 	Link2,
 	Mic,
 	MicOff,
 	Monitor,
-	Pause,
 	Play,
 	ScreenShare,
 	ScreenShareOff,
@@ -52,6 +52,18 @@ function taskAction(phase: string) {
 	if (phase === "paused") return { op: "steer", label: "sky.adjustResume" } as const;
 	if (working(phase)) return { op: "steer", label: "sky.adjust" } as const;
 	return { op: "task", label: "sky.run" } as const;
+}
+
+function taskPrompt(phase: string) {
+	if (phase === "needs_input") return "sky.answer";
+	if (phase === "paused" || working(phase)) return "sky.adjustGoal";
+	return "sky.goal";
+}
+
+function privacyHint(shortcut?: boolean) {
+	if (shortcut === true) return "sky.privacy";
+	if (shortcut === false) return "sky.privacyNoShortcut";
+	return "sky.privacyButtonOnly";
 }
 
 function phaseLabel(phase: string) {
@@ -134,8 +146,12 @@ function SkyStatus({
 			)}
 			<div className="ml-auto flex items-center gap-1 empty:hidden">
 				{(busy || paused) && (
-					<Button size="xs" variant="outline" onClick={() => void command(paused ? "resume" : "pause")}>
-						{paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
+					<Button
+						size="sm"
+						className="shrink-0 font-semibold"
+						onClick={() => void command(paused ? "resume" : "pause")}
+					>
+						{paused ? <Play aria-hidden="true" /> : <Hand aria-hidden="true" />}
 						{t(paused ? "sky.resume" : "sky.pause")}
 					</Button>
 				)}
@@ -297,6 +313,8 @@ function usePanel(props: Props) {
 	const [visionIssue, setVisionIssue] = useState(false);
 	const [notice, setNotice] = useState("");
 	const [invitation, invite] = useState<string>();
+	const committing = useRef(false);
+	const [submitting, setSubmitting] = useState(false);
 	const [draft, setDraft] = useState<{ owner: string; text: string }>();
 	const owner = JSON.stringify([state.id, state.source, taskAction(state.phase).op]);
 	const goal = draft?.owner === owner ? draft.text : "";
@@ -355,8 +373,9 @@ function usePanel(props: Props) {
 		invite(undefined);
 		setNotice("");
 		setDraft(undefined);
-		current.current.state = initial;
-		update(initial);
+		const idle = { ...initial, takeoverShortcut: current.current.state.takeoverShortcut };
+		current.current.state = idle;
+		update(idle);
 		show(false);
 	}, [vision, media, delegation, show]);
 	const end = useCallback(() => {
@@ -417,11 +436,23 @@ function usePanel(props: Props) {
 					break;
 			}
 		});
-		void host.request(session, { op: "select" }).catch(() => fail(true));
+		async function select() {
+			const previous = current.current.state;
+			try {
+				const snapshot = (await request({ op: "select" })) as SkyState | undefined;
+				// 仅取主进程注册结果，不用迟到的连接回执覆盖任务进度或重新开启共享。
+				if (!closed && previous === current.current.state) {
+					sync({ ...previous, takeoverShortcut: snapshot?.takeoverShortcut });
+				}
+			} catch {
+				if (!closed) fail(true);
+			}
+		}
+		void select();
 		const online = () => {
 			if (!closed) return;
 			closed = false;
-			void host.request(session, { op: "select" }).catch(() => fail(true));
+			void select();
 		};
 		const offline = () => {
 			if (closed) return;
@@ -454,24 +485,39 @@ function usePanel(props: Props) {
 		setVoiceReady(false);
 		setActive(false);
 	}
+	async function sendCommand(op: string) {
+		if (op === "connect") {
+			await delegation.toggle();
+			return;
+		}
+		return (await request({
+			op,
+			id: state.id,
+			control: state.control,
+			text: goal,
+			value: !state.automatic,
+		})) as SkyState;
+	}
+	function beginGoal() {
+		if (committing.current || !goal.trim() || goal.length > 3000) return false;
+		committing.current = true;
+		setSubmitting(true);
+		return true;
+	}
 	async function command(op: string) {
+		const submitsGoal = op === "task" || op === "steer";
+		if (submitsGoal && !beginGoal()) return;
 		fail(false);
 		try {
-			if (op === "connect") {
-				await delegation.toggle();
-				return;
-			}
-			const value = (await request({
-				op,
-				id: state.id,
-				control: state.control,
-				text: goal,
-				value: !state.automatic,
-			})) as SkyState;
-			if ((op === "task" || op === "steer") && value.phase !== "declined")
-				setDraft((latest) => (latest === draft ? undefined : latest));
+			const value = await sendCommand(op);
+			if (submitsGoal && value?.phase !== "declined") setDraft((latest) => (latest === draft ? undefined : latest));
 		} catch {
 			if (current.current.state.id === state.id) fail(true);
+		} finally {
+			if (submitsGoal) {
+				committing.current = false;
+				setSubmitting(false);
+			}
 		}
 	}
 	return {
@@ -490,6 +536,7 @@ function usePanel(props: Props) {
 		visionIssue,
 		notice,
 		goal,
+		submitting,
 		setGoal,
 		restore: draft && !goal ? () => setGoal(draft.text) : undefined,
 		invitation,
@@ -534,6 +581,7 @@ export function SkydivePanel(props: Props) {
 		visionIssue,
 		notice,
 		goal,
+		submitting,
 		setGoal,
 		restore,
 		invitation,
@@ -546,11 +594,19 @@ export function SkydivePanel(props: Props) {
 	if (!host) return null;
 	const paused = state.phase === "paused";
 	const busy = working(state.phase);
-	const answering = state.phase === "needs_input";
+
 	const linked = isSkydiveWorkspace(localState);
-	const prompt = t(answering ? "sky.answer" : "sky.goal");
+	const prompt = t(taskPrompt(state.phase));
 	const action = taskAction(state.phase);
 	const tooLong = goal.length > 3000;
+	const disabled = submitting || !goal.trim() || tooLong;
+	function submitKey(event: React.KeyboardEvent<HTMLInputElement>) {
+		if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229) return;
+		event.preventDefault();
+		event.stopPropagation();
+		if (disabled || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+		void command(action.op);
+	}
 	return (
 		<section className="mb-1 w-full min-w-0 space-y-1 text-[length:var(--kit-text-label)]" aria-label="Skydive">
 			<div className="flex flex-wrap items-center gap-1.5">
@@ -580,7 +636,7 @@ export function SkydivePanel(props: Props) {
 					/>
 					<p className="flex items-start gap-1.5 text-[length:var(--kit-text-caption)] text-[var(--kit-fg-muted)]">
 						<Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-						{t("sky.privacy")}
+						{t(privacyHint(state.takeoverShortcut))}
 					</p>
 					{invitation !== undefined && (
 						<div className="flex flex-wrap items-center gap-1 rounded-[var(--kit-radius-sm)] bg-[var(--kit-bg-subtle)] p-2">
@@ -605,9 +661,10 @@ export function SkydivePanel(props: Props) {
 							placeholder={prompt}
 							value={goal}
 							aria-invalid={tooLong}
+							onKeyDown={submitKey}
 							onChange={(e) => setGoal(e.target.value)}
 						/>
-						<Button disabled={!goal.trim() || tooLong} onClick={() => void command(action.op)}>
+						<Button disabled={disabled} onClick={() => void command(action.op)}>
 							{t(action.label)}
 						</Button>
 						{action.op === "steer" && (

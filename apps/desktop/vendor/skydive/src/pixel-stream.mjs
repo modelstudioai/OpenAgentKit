@@ -23,9 +23,9 @@ export class PixelStream {
     this.pending = null
     await this.host.call({op:'stop'}).catch(()=>{})
   }
-  async action(a,signal) {
+  async action(a,signal,frame) {
     signal?.throwIfAborted()
-    if (a.op === 'clear_annotations') return this.host.call(a)
+    if (a.op === 'clear_annotations') return this.host.call(a,signal,frame)
     if (!this.active) throw Error('Desktop stream is not active')
     if (a.op === 'wait') {
       if (!Number.isInteger(a.ms) || a.ms<0 || a.ms>5000) throw Error('wait expects 0–5000 ms')
@@ -33,7 +33,7 @@ export class PixelStream {
       return
     }
     if (!['move','click','drag','scroll','press','hold','release','hotkey','text','annotate_screen','draw_screen','explain_screen'].includes(a.op)) throw Error('Invalid action')
-    return this.host.call(a)
+    return this.host.call(a,signal,frame)
   }
   async capture(reason) {
     if (!this.active) return

@@ -2,21 +2,26 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { desktopCapturer, Menu, screen, systemPreferences } from "electron";
-import type { Action } from "../../vendor/skydive/src/index.d.mts";
+import type { Action, DecisionFrame } from "../../vendor/skydive/src/index.d.mts";
 import { createInput } from "../../vendor/skydive/src/input.mjs";
 
 type Rect = [number, number, number, number];
 type Native = {
 	(op: number, ...args: (number | string)[]): unknown;
 	bounds(id: number, ...args: number[]): Rect | null;
+	keyboardTarget?(expected?: DecisionFrame["keyboardTarget"]): DecisionFrame["keyboardTarget"];
+	canRegisterTakeover?(): boolean;
 	windowExists(id: number): boolean;
-	watch(enabled: boolean): number;
 };
 export class FrameUnavailable extends Error {}
 export const supported = process.platform === "darwin" && process.arch === "arm64";
 function native(): Native {
 	if (!supported) throw Error("仅支持 Apple Silicon Mac");
 	return createRequire(import.meta.url)(join(import.meta.dirname, "../native/pixel-input.node"));
+}
+
+export function canRegisterTakeover() {
+	return native().canRegisterTakeover?.() === true;
 }
 
 export async function selectScreen() {
@@ -53,10 +58,9 @@ function containsWindow(area: Rect, focus: Rect | null) {
 export class MacScreen {
 	private readonly windowId: number;
 	private input?: ReturnType<typeof createInput>;
-	private generation = -1;
-	private timer?: NodeJS.Timeout;
-	private pause?: () => void;
-	private view?: { bounds: Rect; width: number; height: number; w: number; h: number };
+	private pause?: (reason: string) => void;
+	private view?: DecisionFrame & { bounds: Rect; width: number; height: number; w: number; h: number };
+	private executing?: DecisionFrame;
 	constructor(
 		private readonly source: string,
 		private readonly display: string,
@@ -124,42 +128,38 @@ export class MacScreen {
 	async observe() {
 		const input = this.input;
 		if (!input) throw new FrameUnavailable("操作已暂停");
+		const before = this.post.keyboardTarget?.();
 		const frame = await this.capture();
 		if (input !== this.input) throw new FrameUnavailable("观察已过期");
 		const { width, height, bounds } = frame;
 		if (this.view && this.view.bounds.join() !== bounds.join()) {
-			this.pause?.();
+			this.pause?.("共享画面的位置或尺寸已变化，请核对目标后再交给 Agent。");
 			throw new FrameUnavailable("共享目标已变化");
 		}
-		this.view = { width, height, bounds, w: bounds[2], h: bounds[3] };
-		return frame;
+		// 采集期间焦点变化的帧仍能用于定位和点击，不能用来派发键盘事件。
+		const keyboardTarget = before && this.post.keyboardTarget?.(before) === before ? before : null;
+		this.view = { width, height, bounds, w: bounds[2], h: bounds[3], keyboardTarget };
+		return { ...frame, keyboardTarget };
 	}
-	arm(pause: () => void) {
+	arm(pause: (reason: string) => void) {
 		if (this.input) this.stop();
 		if (!systemPreferences.isTrustedAccessibilityClient(true) || !this.post(-1)) throw Error("请启用辅助功能");
 		if (this.windowId) this.post.bounds(this.windowId, 1);
 		this.view = undefined;
-		this.generation = this.post.watch(true);
-		if (this.generation < 0) {
-			this.post.watch(false);
-			throw Error("无法监听用户接管");
-		}
-		// 物理输入计数在恢复时可能不变。每次监听独占按键和拖动状态，旧动作不能借用新监听。
+		// 每次接管都销毁当前输入实例，旧任务不能借用之后恢复的权限。
 		this.input = createInput((op, ...args) => this.send(op, args));
 		this.pause = pause;
-		this.timer = setInterval(() => this.checkControl(), 25);
-	}
-	private checkControl() {
-		if (!this.input) return false;
-		if (this.post.watch(true) === this.generation) return true;
-		// 分段输入可能先于定时器看到用户接管。先暂停，避免执行循环把它当作任务失败。
-		this.pause?.();
-		return false;
 	}
 	private checkFocus(bounds: Rect) {
 		if (!this.windowId && !containsWindow(bounds, this.post.bounds(0, 0))) {
-			this.pause?.();
+			this.pause?.("无法确认键盘焦点在共享屏幕内，请将目标窗口置于前台再交给 Agent。");
 			throw Error("输入焦点超出共享范围");
+		}
+		// 定时采集会刷新 view。每次按下及每段文字都与决策所用的帧核对。
+		const expected = this.executing?.keyboardTarget;
+		if (!expected || this.post.keyboardTarget?.(expected) !== expected) {
+			this.pause?.("输入焦点已变化或无法核实，请核对输入位置和已输入的内容后再交给 Agent。");
+			throw Error("输入焦点已变化或无法核实");
 		}
 	}
 	private send(op: number, args: (number | string)[]) {
@@ -176,24 +176,30 @@ export class MacScreen {
 		const { x, y } = pointer ? { x: Number(args[0]), y: Number(args[1]) } : screen.getCursorScreenPoint();
 		const mouse = pointer || op === 5;
 		const rect = this.windowId ? this.post.bounds(this.windowId, ...(mouse ? [x, y] : [0])) : this.rect();
-		if (op === 6) this.checkFocus(view.bounds);
-		if (!this.checkControl()) throw Error("操作已暂停");
+		if (!this.input) throw Error("操作已暂停");
 		if (!rect || rect.join() !== view.bounds.join() || (mouse && !inside(view.bounds, x, y))) {
-			this.pause?.();
+			this.pause?.("目标被遮挡、失去焦点或超出共享范围，请核对后再交给 Agent。");
 			throw Error("目标已变化");
 		}
+		if (op === 6) this.checkFocus(view.bounds);
 		return this.post(op, ...args);
 	}
-	async execute(action: Action) {
+	async execute(action: Action, frame: DecisionFrame | undefined = this.view) {
 		const input = this.input;
-		if (!input || !this.view || !this.checkControl()) throw Error("操作已暂停");
+		if (!input || !this.view) throw Error("操作已暂停");
+		if (this.executing) throw Error("上一个桌面动作尚未结束");
 		if (
 			this.windowId &&
 			(action.op === "hotkey" || action.op === "press") &&
-			String(action.keys ?? action.key).match(/cmd|meta|command|ctrl|control|⌘/i)
+			String(action.op === "press" ? action.key : action.keys).match(/cmd|meta|command|ctrl|control|⌘/i)
 		)
 			throw Error("窗口共享不允许系统快捷键");
-		return input.execute(action, this.view, () => this.input === input && this.checkControl());
+		this.executing = { keyboardTarget: frame?.keyboardTarget ?? null };
+		try {
+			return await input.execute(action, this.view, () => this.input === input);
+		} finally {
+			if (this.input === input) this.executing = undefined;
+		}
 	}
 	dispose() {
 		this.epoch++;
@@ -203,13 +209,12 @@ export class MacScreen {
 		const input = this.input;
 		if (!input) return;
 		this.input = undefined;
-		clearInterval(this.timer);
+		this.executing = undefined;
 		this.pause = undefined;
 		try {
 			input.release();
 		} finally {
 			this.view = undefined;
-			this.post.watch(false);
 		}
 	}
 }

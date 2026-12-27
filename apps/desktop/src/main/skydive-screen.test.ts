@@ -2,16 +2,20 @@ import { expect, test, vi } from "vitest";
 import { FrameUnavailable, MacScreen } from "./skydive-screen.ts";
 
 vi.mock("electron", () => ({
-	screen: { getCursorScreenPoint: () => ({ x: 10, y: 10 }) },
+	screen: {
+		getCursorScreenPoint: () => ({ x: 10, y: 10 }),
+		getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 100, height: 100 } }],
+	},
 	systemPreferences: { isTrustedAccessibilityClient: () => true },
 }));
 
-function windowTarget() {
+function windowTarget(source = "window:1:0") {
 	const bounds: [number, number, number, number] = [0, 0, 100, 100];
 	const frame = { width: 100, height: 100, data: "QUJD", time: 1, x: 10, y: 10, bounds };
 	const events: (string | number)[][] = [];
 	const hit = vi.fn((x: number) => x < 100);
-	let generation = 1;
+	const watch = vi.fn(() => 1);
+	const keyboardTarget = vi.fn<() => string | { readonly id: string } | null>(() => "编辑框");
 	const post = Object.assign(
 		(op: number, ...args: (string | number)[]) => {
 			if (op > 0) events.push([op, ...args]);
@@ -20,21 +24,19 @@ function windowTarget() {
 		{
 			bounds: (_id: number, ...point: number[]) => (point.length === 2 && !hit(point[0]!) ? null : bounds),
 			windowExists: () => true,
-			// 无物理输入时，停止并重新监听可能得到相同的计数。
-			watch: () => generation,
+			keyboardTarget,
+			watch,
 		},
 	);
-	const target = new MacScreen("window:1:0", "", "测试窗口", post);
+	const target = new MacScreen(source, "1", "测试窗口", post);
 	const capture = vi.spyOn(target, "capture").mockResolvedValue(frame);
 	const pause = vi.fn(() => target.stop());
 	async function start() {
 		target.arm(pause);
-		await target.observe();
+		return target.observe();
 	}
-	const takeOver = () => {
-		generation++;
-	};
-	return { target, start, events, hit, pause, capture, frame, takeOver };
+	const takeOver = () => pause();
+	return { target, start, events, hit, pause, capture, frame, takeOver, watch, keyboardTarget };
 }
 
 const drag = { op: "drag", x: 10, y: 10, to_x: 80, to_y: 10 };
@@ -69,7 +71,7 @@ test("拖动起点在按下前失效，不发送多余的抬起事件", async ()
 	}
 });
 
-test("立刻恢复监听后，旧文本输入不再继续，新的拖动不会被旧动作释放", async () => {
+test("立刻交还控制后，旧文本输入不再继续，新的拖动不会被旧动作释放", async () => {
 	const { target, start, events } = windowTarget();
 	try {
 		await start();
@@ -115,7 +117,7 @@ test("接管前的取帧结果不能覆盖恢复后的观察或暂停新任务",
 	}
 });
 
-test("分段输入比监听定时器更早发现接管时也通知暂停，允许继续", async () => {
+test("分段输入中显式接管立即中止，交还后不重放旧指令", async () => {
 	const { target, start, events, pause, takeOver } = windowTarget();
 	try {
 		await start();
@@ -130,5 +132,144 @@ test("分段输入比监听定时器更早发现接管时也通知暂停，允�
 		expect(events.filter(([op]) => op === 6).map((e) => e.at(-1))).toEqual(["12345678901234", "新指令"]);
 	} finally {
 		target.dispose();
+	}
+});
+
+test("不启用物理键鼠监听，普通输入和滚动不撤销本次控制", async () => {
+	const { target, start, pause, watch } = windowTarget();
+	try {
+		await start();
+		watch.mockReturnValue(42);
+		const typing = { op: "text", text: "123456789012345" };
+		await target.execute(typing);
+		const scrolling = { op: "scroll", dy: -20 };
+		await target.execute(scrolling);
+		expect(watch).not.toHaveBeenCalled();
+		expect(pause).not.toHaveBeenCalled();
+	} finally {
+		target.dispose();
+	}
+});
+
+test.each(["screen:1:0", "window:1:0"])("%s 定时采集了新的焦点，仍根据决策帧拦截旧输入和回车", async (source) => {
+	const { target, start, keyboardTarget, events, pause } = windowTarget(source);
+	try {
+		for (const action of [
+			{ op: "text", text: "草稿" },
+			{ op: "press", key: "Enter" },
+		]) {
+			// 两个原生对象即使给出去重用的同一提示，也必须核对实际控件身份。
+			keyboardTarget.mockReturnValue({ id: "相同提示" });
+			const decision = await start();
+			keyboardTarget.mockReturnValue({ id: "相同提示" });
+			await target.observe();
+			await expect(target.execute(action, decision)).rejects.toMatchObject({ inputNotSent: true });
+		}
+		expect(events).toEqual([]);
+		expect(pause).toHaveBeenCalledTimes(2);
+		expect(pause).toHaveBeenCalledWith(expect.stringContaining("输入焦点"));
+	} finally {
+		target.dispose();
+	}
+});
+
+test("焦点未知或在截图期间变化时允许鼠标定位，不能用新焦点补全旧指令", async () => {
+	const { target, start, keyboardTarget, events, pause } = windowTarget();
+	try {
+		for (const before of [null, "旧输入框"]) {
+			keyboardTarget.mockReturnValueOnce(before).mockReturnValue("新输入框");
+			const decision = await start();
+			await target.execute({ op: "click", x: 10, y: 10 }, decision);
+			await target.observe();
+			await expect(target.execute({ op: "press", key: "Enter" }, decision)).rejects.toThrow("输入焦点");
+		}
+		expect(events.map(([op]) => op)).toEqual([1, 2, 3, 1, 2, 3]);
+		expect(pause).toHaveBeenCalledTimes(2);
+	} finally {
+		target.dispose();
+	}
+});
+
+test.each(["screen:1:0", "window:1:0"])("%s 分段输入中焦点改变，保留已发段且不向新位置续写", async (source) => {
+	const { target, start, events, keyboardTarget, pause } = windowTarget(source);
+	try {
+		const decision = await start();
+		const text = { op: "text", text: "12345678901234第二段" };
+		const typing = target.execute(text, decision);
+		keyboardTarget.mockReturnValue("另一个控件");
+		await target.observe();
+		await expect(typing).rejects.toThrow("输入焦点");
+		expect(events).toEqual([
+			[6, 0, 0, 0, 0, "12345678901234"],
+			[7, 0, 0, 0, 0, "12345678901234"],
+		]);
+		expect(pause).toHaveBeenCalledOnce();
+	} finally {
+		target.dispose();
+	}
+});
+
+test("组合键的焦点中途失效，立即释放已按下的修饰键，未发送的回车也不发抬键", async () => {
+	const { target, start, events, keyboardTarget, pause } = windowTarget();
+	try {
+		const decision = await start();
+		keyboardTarget.mockReturnValueOnce("编辑框").mockReturnValue(null);
+		const chord = { op: "hotkey", keys: ["Shift", "Enter"] };
+		await expect(target.execute(chord, decision)).rejects.toMatchObject({ inputNotSent: true });
+		expect(events).toEqual([
+			[6, 56, 1 << 17],
+			[7, 56, 0],
+		]);
+		expect(pause).toHaveBeenCalledOnce();
+	} finally {
+		target.dispose();
+	}
+});
+
+test("单窗按实际按键字段检查系统快捷键，多余的字段不改变限制范围", async () => {
+	const { target, start, events } = windowTarget();
+	try {
+		const decision = await start();
+		const press = { op: "press", key: "Meta", keys: ["Shift"] };
+		const hotkey = { op: "hotkey", keys: ["control", "v"], key: "Shift" };
+		for (const action of [press, hotkey]) await expect(target.execute(action, decision)).rejects.toThrow("系统快捷键");
+		expect(events).toEqual([]);
+	} finally {
+		target.dispose();
+	}
+});
+
+test("整屏允许已核实的浮动焦点，焦点未知或跨屏时停止按键并给出原因", async () => {
+	const focus = vi.fn<() => [number, number, number, number] | null>(() => [10, 10, 65, 18]);
+	const input = vi.fn(() => true);
+	const post = Object.assign(input, { bounds: focus, windowExists: () => true, keyboardTarget: () => "浮窗" });
+	const display = new MacScreen("screen:1:0", "1", "主屏", post);
+	const pause = vi.fn(() => display.stop());
+	vi.spyOn(display, "capture").mockResolvedValue({
+		width: 100,
+		height: 100,
+		data: "YWJj",
+		time: 1,
+		x: 1,
+		y: 1,
+		bounds: [0, 0, 100, 100],
+	});
+	const key = { op: "text", text: "杭州" };
+	try {
+		display.arm(pause);
+		await display.observe();
+		await display.execute(key);
+		expect(input).toHaveBeenCalledWith(6, 0, 0, 0, 0, "杭州");
+		for (const bad of [null, [91, 0, 30, 18] as [number, number, number, number]]) {
+			display.arm(pause);
+			await display.observe();
+			focus.mockReturnValueOnce(bad);
+			input.mockClear();
+			await expect(display.execute(key)).rejects.toThrow("输入焦点");
+			expect(pause).toHaveBeenCalledWith(expect.stringContaining("焦点"));
+			expect(input).not.toHaveBeenCalledWith(6, 0, 0, 0, 0, "杭州");
+		}
+	} finally {
+		display.dispose();
 	}
 });

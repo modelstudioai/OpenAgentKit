@@ -7,7 +7,7 @@ import {
 	type State,
 } from "../../vendor/skydive/src/index.mjs";
 import { SkyControls } from "./skydive-controls.ts";
-import { FrameUnavailable, type MacScreen, selectScreen, supported } from "./skydive-screen.ts";
+import { canRegisterTakeover, FrameUnavailable, type MacScreen, selectScreen, supported } from "./skydive-screen.ts";
 
 type Task = {
 	id: string;
@@ -38,6 +38,27 @@ function phaseOf(s: State) {
 	if (s.phase === "paused") return s.reason === "needs_input" ? "needs_input" : "blocked";
 	return s.phase;
 }
+
+// 错误详情可能含有动作文本或模型响应，仅把可公开的阶段说明交给面板和 MA。
+function failureSummary(reason?: string) {
+	switch (reason) {
+		case "capture_error":
+		case "start_error":
+			return "未取得可用画面，请检查屏幕录制权限和共享窗口。";
+		case "invalid_decision":
+		case "validation_error":
+			return "视觉模型返回的操作或核验结果格式无效，已停止。";
+		case "inference_error":
+		case "inference_timeout":
+			return "视觉推理未成功，请检查视觉模型配置、网络或响应时间。";
+		case "input_permission_denied":
+			return "没有辅助功能权限，请在 macOS 设置中允许当前应用控制电脑。";
+		case "action_error":
+			return "键鼠操作未完成，请检查焦点和共享范围，核对实际结果后再试。";
+		default:
+			return "桌面任务执行失败，请核对当前画面和已完成的操作。";
+	}
+}
 export class Skydive {
 	private screen?: MacScreen;
 	private current?: Task;
@@ -54,6 +75,7 @@ export class Skydive {
 	private pending = new Map<string, (choice?: unknown) => void>();
 	private lastCapture = 0;
 	private microphone = false;
+	private takeoverShortcut = false;
 	private readonly bar = new SkyControls((action, { id, control }) => {
 		if (id !== this.current?.id || control !== this.control) return;
 		if (action === "pause") this.pause();
@@ -86,6 +108,7 @@ export class Skydive {
 			source: this.screen?.name ?? "",
 			control: this.control,
 			automatic: this.automatic,
+			takeoverShortcut: this.takeoverShortcut,
 		};
 	}
 	private notify() {
@@ -102,8 +125,17 @@ export class Skydive {
 	}
 	install() {
 		if (!supported) return;
-		globalShortcut.register("CommandOrControl+Shift+Space", () => this.focus());
-		globalShortcut.register("CommandOrControl+Shift+Escape", () => this.pause());
+		// 两个快捷键独立注册，唤起主窗失败时仍可尝试注册接管键。
+		function register(key: string, action: () => void, available?: () => boolean) {
+			try {
+				if (available && !available()) return false;
+				return globalShortcut.register(key, action);
+			} catch {
+				return false;
+			}
+		}
+		register("CommandOrControl+Shift+Space", () => this.focus());
+		this.takeoverShortcut = register("CommandOrControl+Shift+Escape", () => this.pause(), canRegisterTakeover);
 	}
 	close() {
 		++this.generation;
@@ -115,7 +147,15 @@ export class Skydive {
 	}
 	stopRemote(reason: "disconnect" | "cancel" = "disconnect") {
 		this.remoteEpoch++;
+		const revoke = reason === "disconnect" && this.automatic;
+		if (reason === "disconnect") {
+			// 撤销正在等待确认的授权，不能让旧弹窗在重新连接后打开自动执行。
+			this.approvalEpoch++;
+			this.automatic = false;
+			if (revoke) this.control++;
+		}
 		if (this.remoteTask && this.current?.id === this.remoteTask) this.cancel();
+		else if (revoke) this.notify();
 		// 停止单个云端回合不解除工具绑定，不清空无关的已完成任务。
 		if (reason === "disconnect") this.clearRemote();
 	}
@@ -161,10 +201,11 @@ export class Skydive {
 			if (this.remoteTask === task.id) this.finishRemote(task);
 		}
 	}
-	private pause() {
+	private pause(reason = "你已接管电脑。请点击「交给 Agent」或说「继续」恢复原任务。") {
 		const task = this.current;
 		if (!task?.agent || terminal.has(task.phase) || waiting(task.phase)) return;
 		task.phase = "paused";
+		task.summary = reason;
 		this.stopAgent(task);
 		this.notify();
 	}
@@ -248,28 +289,30 @@ export class Skydive {
 		if (!target || this.current !== task || task.agent || !this.checkTarget(target)) throw Error("请核对共享范围");
 		task.attempt++;
 		this.control++;
-		task.memory ??= new ComputerConversation({ fastFrames: 2, slowFrames: 2 });
+		task.memory ??= new ComputerConversation({ fastFrames: 5, slowFrames: 10 });
 		const alive = () => this.current === task && task.agent === agent && this.screen === target;
 		const publish = (s: State) => {
 			if (!alive()) return;
 			task.phase = phaseOf(s);
-			task.summary = summary(s.text || s.summary) || task.summary;
+			task.summary = task.phase === "failed" ? failureSummary(s.reason) : summary(s.text || s.summary) || task.summary;
 			// 等执行器记下退出原因、释放监听后，才让用户回答或开启下一项任务。
 			if (!terminal.has(task.phase) && !waiting(task.phase)) this.notify();
 		};
 		const agent: SkydiveAgent = new SkydiveAgent({
 			active: alive,
 			publish,
-			onError: () => publish({ phase: "failed" }),
+			onError: () => {
+				if (task.phase !== "failed") publish({ phase: "failed" });
+			},
 			conversation: task.memory,
 			infer: createComputerModel({ transport: (payload, signal) => this.infer(payload, signal) }),
 			host: {
-				call: async (a) => {
+				call: async (a, _signal, frame) => {
 					if (!alive()) throw Error("任务已结束");
 					if (a.op === "start" || a.op === "stop" || a.op === "clear_annotations") return;
 					if (a.op === "frame") return target.observe();
 					if (a.op === "release_inputs") return target.stop();
-					return target.execute(a);
+					return target.execute(a, frame ?? { keyboardTarget: null });
 				},
 			},
 		});
@@ -278,16 +321,16 @@ export class Skydive {
 		task.summary = "";
 		this.notify();
 		try {
-			target.arm(() => this.pause());
+			target.arm((reason) => this.pause(reason));
 		} catch (error) {
 			task.phase = "failed";
-			task.summary = "请检查辅助功能与输入监听权限";
+			task.summary = "请检查辅助功能权限和当前共享目标";
 			this.stopAgent(task);
 			this.notify();
 			throw error;
 		}
 		const timer = setTimeout(() => {
-			if (alive()) this.pause();
+			if (alive()) this.pause("本次连续操作已满 3 分钟，请核对进度后再交给 Agent。");
 		}, 180000);
 		void Promise.resolve(agent.submit(task.objective, { turnId: randomUUID() })).finally(() => {
 			clearTimeout(timer);
@@ -397,6 +440,7 @@ export class Skydive {
 		);
 		if (!approved || task !== this.current || task.attempt !== attempt || task.phase !== phase || !waiting(phase))
 			throw Error("调整未生效");
+		task.memory?.resetInput();
 		task.objective = text;
 		this.run(task);
 	}
@@ -418,13 +462,16 @@ export class Skydive {
 		const target = this.screen;
 		if (!enabled || !target) {
 			this.automatic = false;
+			this.control++;
 			return;
 		}
 		const approved = await this.approve(
 			"允许本次协作自动操作电脑？",
-			`${target.name}\n仅限当前共享目标。切换或关闭协作后失效。`,
+			`${target.name}\n仅限当前共享目标。断开委派、更换目标或结束协作后失效。`,
 		);
-		if (epoch === this.approvalEpoch && this.checkTarget(target)) this.automatic = approved;
+		if (epoch !== this.approvalEpoch || !this.checkTarget(target)) return;
+		this.automatic = approved;
+		this.control++;
 	}
 	private async executeControl(id: string, cmd: Command) {
 		switch (cmd.op) {
@@ -447,7 +494,6 @@ export class Skydive {
 				return;
 			case "automatic":
 				await this.setAutomatic(cmd.value === true);
-				this.control++;
 				break;
 			case "task":
 				return this.start(instruction(cmd.text));

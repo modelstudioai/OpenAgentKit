@@ -7,6 +7,7 @@ export type SkyState = {
 	source: string;
 	summary: string;
 	automatic: boolean;
+	takeoverShortcut?: boolean;
 };
 export type SkyEvent = {
 	session: string;

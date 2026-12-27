@@ -10,6 +10,11 @@ export function frameLimit(value, fallback) {
 export class ComputerConversation {
   history = []
   ids = { fastSessionId: randomUUID(), slowSessionId: randomUUID() }
+  // Kit: keep one local receipt across handovers, outside both model journals.
+  // A late host completion must not modify a replacement instruction's state.
+  #keyboard = {}
+  get keyboard() { return this.#keyboard }
+  resetInput() { this.#keyboard = {} }
 
   constructor({ reason = 'first_instruction', fastFrames, slowFrames } = {}) {
     this.reason = reason
@@ -42,6 +47,7 @@ export class DesktopConversationStore {
     this.current = null
     memory.fast.clear()
     memory.slow.clear()
+    memory.resetInput()
     memory.history.length = 0
     logger?.info('computer_use.session_reset', { ...memory.ids, reason })
   }
@@ -84,6 +90,20 @@ export class ComputerSession {
   }
 
   snapshot(request) {
+    // Kit: reserve space for the model instruction and transport fields under
+    // the default 1 MiB limit. Never drop the latest observation or user text.
+    const visible = new Map(this.#images)
+    const bytes = value => Buffer.byteLength(JSON.stringify(value))
+    const budget = 1024 * 1024 - 16384
+    for (;;) {
+      const result = this.buildSnapshot(request, visible)
+      if (bytes(result.messages) <= budget && result.messages.every(m => !Array.isArray(m.content) || m.content.length <= 20)) return result
+      if (visible.size <= 1) throw Error('Desktop context exceeds request budget')
+      visible.delete(visible.keys().next().value)
+    }
+  }
+
+  buildSnapshot(request, visible) {
     // Build an immutable request view. A slow request may still be reading
     // its images while more actions and observations arrive.
     const messages = []
@@ -95,11 +115,11 @@ export class ComputerSession {
       if (image) parts.push({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + image.data } })
     }
     for (const { records, reply } of this.#turns) {
-      for (const record of records) append(record.text, this.#images.get(record))
+      for (const record of records) append(record.text, visible.get(record))
       if (reply) messages.push({ role: 'assistant', content: reply })
     }
     append(JSON.stringify(request))
-    return { messages, frames: [...this.#images.values()] }
+    return { messages, frames: [...visible.values()] }
   }
 
   clear() {

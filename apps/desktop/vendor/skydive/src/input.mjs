@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 const codes = {
   a:0,s:1,d:2,f:3,h:4,g:5,z:6,x:7,c:8,v:9,b:11,q:12,w:13,e:14,r:15,y:16,t:17,
   1:18,2:19,3:20,4:21,6:22,5:23,'=':24,9:25,7:26,'-':27,8:28,0:29,']':30,o:31,u:32,
-  '[':33,i:34,p:35,enter:36,return:36,l:37,j:38,"'":39,k:40,';':41,'\\':42,',':43,
+  '[':33,i:34,p:35,enter:36,l:37,j:38,"'":39,k:40,';':41,'\\':42,',':43,
   '/':44,n:45,m:46,'.':47,tab:48,space:49,'`':50,backspace:51,escape:53,esc:53,
   cmd:55,shift:56,alt:58,ctrl:59,home:115,pageup:116,delete:117,end:119,pagedown:121,
   left:123,right:124,down:125,up:126,f1:122,f2:120,f3:99,f4:118,f5:96,f6:97,
@@ -13,17 +13,35 @@ const flags = { cmd:1<<20, shift:1<<17, alt:1<<19, ctrl:1<<18 }
 function keyName(value) {
   if (value === ' ') return 'space'
   if (typeof value !== 'string') throw Error('Expected a key name')
-  const name = String(value).trim().toLowerCase().replace(/^arrow/, '')
+  const name = String(value).trim().toLowerCase().replace(/^arrow/, '').replace(/^return$/, 'enter')
     .replace(/^(?:command|meta|commandorcontrol|⌘)$/, 'cmd').replace(/^option$/, 'alt').replace(/^control$/, 'ctrl')
   if (!Object.hasOwn(codes, name)) throw Error('Unknown key: ' + name)
   return name
 }
-function hotkeyKeys(value) {
+function actionKeys(action) {
+  if (action.op === 'press') return [keyName(action.key)]
+  const value = action.keys
   const names = typeof value === 'string' ? value.split('+') : value
   if (!Array.isArray(names) || !names.length || names.length > 6) throw Error('Expected 1–6 keys')
   // Validate the complete chord before pressing even the first modifier.
   return [...new Set(names.map(keyName))]
 }
+
+// Kit: classify exactly the keys that will be posted, including alias chords.
+// Navigation, selection, scrolling and copying do not create another draft.
+export function keyboardEffect(action) {
+  if (action?.op === 'text' && action.text) return 'text'
+  if (action?.op !== 'press' && action?.op !== 'hotkey') return
+  const keys = actionKeys(action)
+  if (keys.includes('enter')) return 'submit'
+  if (keys.includes('delete') || keys.includes('backspace')) return 'edit'
+  if (keys.includes('cmd') || keys.includes('ctrl')) {
+    if (keys.includes('cmd') && (keys.includes('x') || keys.includes('v'))) return 'edit'
+    return
+  }
+  if (keys.some(name => name.length === 1 || name === 'space')) return 'edit'
+}
+
 function integer(value, low, high) {
   if (!Number.isInteger(value) || value < low || value > high) throw Error('Invalid coordinate or input value')
   return value
@@ -37,9 +55,44 @@ export function createInput(post, draw = () => {}, cursor = () => null, owner = 
   const held = new Set()
   const mask = () => [...held].reduce((m,k) => m | (flags[k] || 0), 0)
   function key(name, down) {
-    if (down) held.add(name)
-    else held.delete(name)
-    post(down ? 6 : 7, codes[name], mask())
+    if (down) {
+      post(6, codes[name], mask() | (flags[name] || 0))
+      held.add(name)
+    } else {
+      held.delete(name)
+      post(7, codes[name], mask())
+    }
+  }
+  async function keyboard(a, check) {
+    let dispatched = false
+    try {
+      check()
+      if (a.op === 'text') {
+        if (typeof a.text !== 'string' || a.text.length > 4000) throw Error('Expected up to 4000 characters')
+        for (const [index, chunk] of (a.text.match(/.{1,14}/gsu) || []).entries()) {
+          if (index) {
+            await delay(4)
+            check()
+          }
+          post(6,0,0,0,0,chunk)
+          dispatched = true
+          post(7,0,0,0,0,chunk)
+        }
+        return
+      }
+      const added = actionKeys(a).filter(k=>!held.has(k))
+      try {
+        for (const k of added) {
+          key(k,true)
+          if (!flags[k]) dispatched = true
+        }
+      } finally { for (const k of added.reverse()) if (held.has(k)) key(k,false) }
+    } catch (error) {
+      // A rejected first key can be retried. A partial draft or a key-down
+      // followed by a failed key-up must remain protected on resume.
+      if (!dispatched) error.inputNotSent = true
+      throw error
+    }
   }
   let drag
   function release() {
@@ -59,6 +112,7 @@ export function createInput(post, draw = () => {}, cursor = () => null, owner = 
         throw error
       }
     }
+    if (['text','press','hotkey'].includes(a.op)) return keyboard(a, check)
     check()
     const point = (x,y) => [
       Math.floor(integer(x,0,view.width-1)*view.w/view.width),
@@ -100,25 +154,7 @@ export function createInput(post, draw = () => {}, cursor = () => null, owner = 
       case 'scroll':
         if (a.x != null || a.y != null) move(point(a.x,a.y))
         return post(5,integer(a.dx ?? 0,-5000,5000),integer(a.dy ?? 0,-5000,5000))
-      case 'text':
-        if (typeof a.text !== 'string' || a.text.length > 4000) throw Error('Expected up to 4000 characters')
-        for (const [index, chunk] of (a.text.match(/.{1,14}/gsu) || []).entries()) {
-          if (index) {
-            await delay(4)
-            check()
-          }
-          post(6,0,0,0,0,chunk)
-          post(7,0,0,0,0,chunk)
-        }
-        return
       case 'hold': return key(keyName(a.key),true)
-      case 'press': case 'hotkey': {
-        const keys = a.op === 'press' ? [keyName(a.key)] : hotkeyKeys(a.keys)
-        const added = keys.filter(k=>!held.has(k))
-        try { for (const k of added) key(k,true) }
-        finally { for (const k of added.reverse()) if (held.has(k)) key(k,false) }
-        return
-      }
       default: throw Error('Unknown desktop action')
     }
   }

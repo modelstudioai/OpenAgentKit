@@ -98,7 +98,7 @@ it("旧浮栏不能继续第二次接管或暂停新任务，当前页的按钮�
 		const bar = windows.bars.at(-1)!;
 		target.arm.mock.calls[0]![0]();
 		await bar.finish();
-		const oldResume = bar.link("继续");
+		const oldResume = bar.link("交给 Agent");
 		await sky.request("s", { op: "resume", id: state().id, control: state().control });
 		await vi.advanceTimersByTimeAsync(0);
 		target.arm.mock.calls[1]![0]();
@@ -108,18 +108,18 @@ it("旧浮栏不能继续第二次接管或暂停新任务，当前页的按钮�
 		await bar.finish();
 		bar.click(oldResume);
 		// 同一暂停任务只更新授权，按钮文案不变，也须更新控制代次。
-		const pausedResume = bar.link("继续");
+		const pausedResume = bar.link("交给 Agent");
 		await sky.request("s", { op: "automatic", value: true });
 		await bar.finish();
 		bar.click(pausedResume);
-		bar.click(bar.link("继续"));
+		bar.click(bar.link("交给 Agent"));
 		const { id, control } = state();
 		expect(resumes()).toEqual([{ kind: "resume", session: "s", id, control }]);
 		await sky.request("s", { op: "resume", id, control });
 		await vi.advanceTimersByTimeAsync(0);
 		expect(target.arm).toHaveBeenCalledTimes(3);
 		await bar.finish();
-		const oldPause = bar.link("暂停");
+		const oldPause = bar.link("我来接管");
 		const oldEnd = bar.link("结束");
 		await sky.request("s", { op: "cancel", id });
 		await sky.request("s", { op: "task", text: "查看另一份报表" });
@@ -130,7 +130,7 @@ it("旧浮栏不能继续第二次接管或暂停新任务，当前页的按钮�
 		bar.click(oldPause);
 		bar.click(oldEnd);
 		expect(state()).toEqual(next);
-		bar.click(bar.link("暂停"));
+		bar.click(bar.link("我来接管"));
 		expect(state()).toMatchObject({ id: next.id, phase: "paused" });
 	} finally {
 		sky.close();
@@ -166,10 +166,10 @@ it("同一接管更新麦克风时旧页失效，导航失败后可按原状态�
 	controls.show(paused, true, true);
 	const bar = windows.bars.at(-1)!;
 	await bar.finish();
-	const old = bar.link("继续");
+	const old = bar.link("交给 Agent");
 	controls.show(paused, false, true);
 	bar.click(old);
-	bar.click(bar.link("继续"));
+	bar.click(bar.link("交给 Agent"));
 	await bar.finish();
 	bar.click(old);
 	expect(act).not.toHaveBeenCalled();
@@ -180,9 +180,9 @@ it("同一接管更新麦克风时旧页失效，导航失败后可按原状态�
 	const current = windows.bars.at(-1)!;
 	expect(current).not.toBe(bar);
 	await current.finish();
-	bar.click(bar.link("继续"));
+	bar.click(bar.link("交给 Agent"));
 	current.click(old);
-	current.click(current.link("继续"));
+	current.click(current.link("交给 Agent"));
 	expect(act).toHaveBeenCalledExactlyOnceWith("resume", { id: "a", control: 2 });
 	controls.close();
 });
@@ -194,9 +194,9 @@ it("旧点击打断最新页面时只重载一次本地浮栏，重载前后的�
 	controls.show(paused, false, true);
 	const bar = windows.bars.at(-1)!;
 	await bar.finish();
-	const previous = bar.link("继续");
+	const previous = bar.link("交给 Agent");
 	controls.show({ ...paused, control: 7 }, false, true);
-	const interrupted = bar.link("继续");
+	const interrupted = bar.link("交给 Agent");
 	await bar.abort();
 	expect(bar.destroyed).toBe(false);
 	expect(bar.loads).toHaveLength(3);
@@ -204,7 +204,7 @@ it("旧点击打断最新页面时只重载一次本地浮栏，重载前后的�
 	await bar.finish();
 	bar.click(previous);
 	bar.click(interrupted);
-	bar.click(bar.link("继续"));
+	bar.click(bar.link("交给 Agent"));
 	expect(act).toHaveBeenCalledExactlyOnceWith("resume", { id: "a", control: 7 });
 	controls.show({ ...paused, control: 9 }, false, true);
 	await bar.abort();

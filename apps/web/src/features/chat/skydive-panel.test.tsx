@@ -17,15 +17,19 @@ import { useSteer } from "./use-steer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-async function desktopPanel(voice?: (context?: number) => Promise<SkydiveResult>) {
-	await i18n.use(initReactI18next).init({ lng: "zh-CN", resources: { "zh-CN": { chat: zh } } });
+async function desktopPanel(
+	voice?: (context?: number) => Promise<SkydiveResult>,
+	selection?: Promise<{ takeoverShortcut: boolean }>,
+) {
+	await i18n.use(initReactI18next).init({ lng: "zh-CN", resources: { "zh-CN": { chat: zh }, en: { chat: en } } });
 	const node = document.body.appendChild(document.createElement("div"));
 	const root = createRoot(node);
 	const previous = window.kitDesktop;
 	let receive!: (event: SkyEvent) => void;
-	const request = vi.fn(async (_: string, cmd: SkyCommand) =>
-		cmd.op === "frame" ? "QUJD" : { id: cmd.id, phase: "running" },
-	);
+	const request = vi.fn(async (_: string, cmd: SkyCommand) => {
+		if (cmd.op === "select") return selection;
+		return cmd.op === "frame" ? "QUJD" : { id: cmd.id, phase: "running" };
+	});
 	const screen = vi.fn(async (_image: string): Promise<SkydiveResult> => ({}));
 	window.kitDesktop = {
 		role: "main",
@@ -625,5 +629,90 @@ it("选助手后只展开一次，切换语言或折叠不会释放共享，桌�
 		await act(async () => root.unmount());
 		window.kitDesktop = previous;
 		node.remove();
+	}
+});
+
+it("桌面输入框 Enter 提交一次，中文选词、修饰键、长按不提交，接管与交还操作独立", async () => {
+	const p = await desktopPanel();
+	const enter = (init: KeyboardEventInit = {}) =>
+		p.input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init }));
+	try {
+		await p.state("completed");
+		await p.type("杭州天气");
+		await act(async () => {
+			enter({ isComposing: true });
+			enter({ keyCode: 229 });
+			enter({ shiftKey: true });
+			enter({ repeat: true });
+		});
+		expect(p.request.mock.calls.filter(([, cmd]) => cmd.op === "task")).toHaveLength(0);
+		await act(async () => {
+			enter();
+			enter();
+		});
+		const tasks = p.request.mock.calls.filter(([, cmd]) => cmd.op === "task");
+		expect(tasks).toHaveLength(1);
+		expect(tasks[0]?.[1]).toMatchObject({ text: "杭州天气" });
+		await p.state("running");
+		await act(async () => p.button(zh.sky.pause)!.click());
+		expect(p.request).toHaveBeenLastCalledWith("s", expect.objectContaining({ op: "pause" }));
+		await p.state("paused", "当前已接管");
+		await act(async () => p.button(zh.sky.resume)!.click());
+		expect(p.request).toHaveBeenLastCalledWith("s", expect.objectContaining({ op: "resume", id: "a" }));
+		await p.type("只读");
+		await act(async () => {
+			enter();
+		});
+		expect(p.request).toHaveBeenLastCalledWith("s", expect.objectContaining({ op: "steer", id: "a", text: "只读" }));
+	} finally {
+		await p.close();
+	}
+});
+
+it("首次选中会话仅在桌面明确注册成功后提示快捷键，旧客户端提示使用按钮", async () => {
+	const p = await desktopPanel(undefined, Promise.resolve({ takeoverShortcut: true }));
+	try {
+		await p.send({ kind: "open" });
+		expect(p.node.textContent).toContain(zh.sky.privacy);
+		expect(p.node.textContent).toContain("⌘⇧Esc");
+		await p.state("running");
+		expect(p.node.textContent).not.toContain("⌘⇧Esc");
+		expect(p.node.textContent).toContain(zh.sky.privacyButtonOnly);
+	} finally {
+		await p.close();
+	}
+});
+
+it("注册失败时迟到的连接回执不能覆盖接管提示，按钮和语音仍然可用", async () => {
+	const capture = stubAudio();
+	let finish!: () => void;
+	const p = await desktopPanel(
+		async (context_id) => ({ events: [{ type: "tool", id: "stop", context_id, value: "暂停", name: "pause" }] }),
+		new Promise((resolve) => {
+			finish = () => resolve({ takeoverShortcut: true });
+		}),
+	);
+	try {
+		await p.send({
+			kind: "state",
+			state: { id: "a", phase: "running", summary: "", source: "共享窗口", automatic: false, takeoverShortcut: false },
+		});
+		await act(async () => finish());
+		expect(p.node.textContent).not.toContain("⌘⇧Esc");
+		expect(p.node.textContent).toContain(zh.sky.privacyNoShortcut);
+		await act(async () => p.button(zh.sky.pause)!.click());
+		expect(p.request).toHaveBeenLastCalledWith("s", expect.objectContaining({ op: "pause", id: "a" }));
+		await act(async () => p.button(zh.sky.voice)!.click());
+		await act(async () => capture()());
+		expect(p.request.mock.calls.filter(([, cmd]) => cmd.op === "pause")).toHaveLength(2);
+		await act(async () => {
+			await i18n.changeLanguage("en");
+		});
+		expect(p.node.textContent).toContain(en.sky.privacyNoShortcut);
+		expect(p.node.textContent).not.toContain("⌘⇧Esc");
+		expect(p.button(en.sky.pause)).toBeDefined();
+	} finally {
+		await p.close();
+		vi.unstubAllGlobals();
 	}
 });
