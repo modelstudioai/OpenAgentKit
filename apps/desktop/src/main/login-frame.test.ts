@@ -25,6 +25,7 @@ test("核对来源时更换同源主框架或销毁窗口，旧请求均不能�
 		app: { isPackaged: true, on: vi.fn(), whenReady: async () => {} },
 		session: { fromPartition: () => ({ setPermissionRequestHandler: vi.fn() }) },
 		BrowserWindow: create,
+		globalShortcut: { register: vi.fn() },
 		ipcMain: { handle: handlers.set.bind(handlers), on: vi.fn() },
 	}));
 	vi.stubGlobal("__KIT_DESKTOP_SERVER_URL__", url);

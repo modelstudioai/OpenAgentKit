@@ -143,6 +143,8 @@ export const MessageFileAssociationSchema = z.object({
 export type MessageFileAssociation = z.infer<typeof MessageFileAssociationSchema>;
 
 export const SessionDetailSchema = SessionSummarySchema.extend({
+	/** 仅记录本会话的文本引导选择，Skydive 临时启用不写入。 */
+	text_steer_enabled: z.boolean().optional(),
 	usage: SessionUsageSchema.optional(),
 	stats: SessionStatsSchema.optional(),
 	remote_status: z.string().optional(),
@@ -162,6 +164,7 @@ export const CreateSessionRequestSchema = z.object({
 export type CreateSessionRequest = z.infer<typeof CreateSessionRequestSchema>;
 
 export const SendMessageRequestSchema = z.object({
+	delivery: z.enum(["next_turn", "steer"]).optional(),
 	write_target: WriteTargetSchema.optional(),
 	text: z.string().min(1).max(32000),
 	/** 技能 token 授权名单：从正文输入标记派生的技能名（ADR-0016）；服务端只转换名单内的标记。 */

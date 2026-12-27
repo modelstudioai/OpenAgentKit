@@ -267,6 +267,9 @@ export class SessionService {
 		return sendInput;
 	}
 
+	private inFlightMessage(sessionId: string, input: GatewaySendInput) {
+		return !!input.delivery && this.runtime.project(this.buffers.ensure(sessionId), undefined).status === "running";
+	}
 	/** 准入在订阅就绪与审批校验之后等待完成，发送前不得放过异步用量检查。 */
 	async send(
 		sessionId: string,
@@ -287,6 +290,7 @@ export class SessionService {
 				const sendInput = await this.prepareMessage(sessionId, rest, skills, writeTarget);
 				const buffer = this.buffers.ensure(sessionId);
 				const previousStatus = this.runtime.statusMarker(buffer.latestStatus, buffer);
+				const supplement = this.inFlightMessage(sessionId, input);
 				const knownUserIds = new Set(
 					buffer.events.filter((event) => event.role === "user").map((event) => event.event_id || stableEventId(event)),
 				);
@@ -303,11 +307,12 @@ export class SessionService {
 					requested.filter((f) => !boundIds.has(f.file_id)),
 				);
 				const track = !!writeTarget && (!session || !(await this.usageLimits.isMember(session.subject_id)));
-				const send = () =>
-					this.writeProof.send(sessionId, sendInput.text, track, () => {
-						onProviderSend?.();
-						return this.gateway.sendMessage(sessionId, sendInput);
-					});
+				const submit = () => {
+					onProviderSend?.();
+					return this.gateway.sendMessage(sessionId, sendInput);
+				};
+				// Inbox 的受理 ID 不能建立或替换本页主消息的本机授权。
+				const send = sendInput.delivery ? submit : () => this.writeProof.send(sessionId, sendInput.text, track, submit);
 				const result = await this.sendWithMounts(
 					sessionId,
 					mounts,
@@ -315,14 +320,15 @@ export class SessionService {
 					bound,
 					authorize,
 				);
-				this.streams.acceptTurn(sessionId, {
-					eventIds: result.event_ids,
-					previousStatus,
-					knownUserIds,
-					after,
-					sequence,
-					...(rest.clientMessageId ? { clientMessageId: rest.clientMessageId } : {}),
-				});
+				if (!supplement)
+					this.streams.acceptTurn(sessionId, {
+						eventIds: result.event_ids,
+						previousStatus,
+						knownUserIds,
+						after,
+						sequence,
+						clientMessageId: rest.clientMessageId,
+					});
 				await this.sessionIndex.touch(sessionId);
 				return result;
 			}),

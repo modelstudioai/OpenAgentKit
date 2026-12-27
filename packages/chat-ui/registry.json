@@ -51,6 +51,11 @@
     "cascade-menu": { "file": "src/components/cascade-menu/index.tsx", "deps": ["menu", "kit-portal"], "npmDependencies": ["@radix-ui/react-dropdown-menu"] },
     "icon-stack": { "file": "src/components/icon-stack/index.tsx", "deps": [] },
     "icons": { "file": "src/components/icons/index.tsx", "deps": [] },
+    "composer-controls": {
+      "file": "src/components/composer-controls/index.tsx",
+      "deps": [],
+      "npmDependencies": ["@radix-ui/react-slot", "class-variance-authority"]
+    },
     "pill-button": { "file": "src/components/pill-button/index.tsx", "deps": [] },
     "switch": { "file": "src/components/switch/index.tsx", "deps": [] },
     "message": {

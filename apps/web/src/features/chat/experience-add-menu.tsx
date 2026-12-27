@@ -1,4 +1,5 @@
 import {
+	Button,
 	Menu,
 	MenuContent,
 	MenuItem,
@@ -10,6 +11,7 @@ import {
 	type SenderMcpServer,
 	type SenderSkill,
 } from "@openagentpack/kit-chat-ui";
+import { ArrowUpToLine, Plus, ToggleLeft, ToggleRight } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -32,12 +34,6 @@ function Svg(props: { size?: number; stroke?: number; children: ReactNode }) {
 	);
 }
 
-const PlusIcon = () => (
-	<Svg stroke={1.5}>
-		<path d="M12 5v14M5 12h14" />
-	</Svg>
-);
-
 const PaperclipIcon = () => (
 	<Svg>
 		<path d="M21.4 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.2-9.19a4 4 0 0 1 5.65 5.66L9.4 17.4a2 2 0 0 1-2.83-2.83l8.49-8.48" />
@@ -56,10 +52,6 @@ const WrenchIcon = () => (
 		<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
 	</Svg>
 );
-
-// 触发钮：32×32 圆图标钮（composer 批次拍板「不做组件」，组合层复用同一 class 串）。
-const ROUND_BTN =
-	"grid size-8 cursor-pointer place-items-center rounded-full border border-[var(--kit-border)] bg-[var(--kit-surface)] text-[var(--kit-fg)] transition-colors duration-[var(--kit-duration-fast)] ease-[var(--kit-ease-out)] motion-reduce:transition-none hover:bg-[var(--kit-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-focus)] disabled:cursor-not-allowed disabled:opacity-50";
 
 /** 计算条目 tooltip 的定位：描述截断（scrollWidth 超出 client 区）才返回坐标，未截断或
  * 无描述由调用方先行短路。气泡挂在条目右侧、垂直居中于条目；右侧放不下时往左收进视口安全区。 */
@@ -123,12 +115,45 @@ interface TipState {
 	top: number;
 }
 
-/** Sender「+」添加菜单（设计稿 53-6699，组合与业务仓 solution-add-menu 同构）：一级两项
- * （添加文件/技能/MCP 二级）。数据由页面注入（当前 Agent 的 skills/mcpServers），没有就开
+export interface SteerControl {
+	enabled: boolean;
+	forced: boolean;
+	pending: boolean;
+	onChange: (enabled: boolean) => void;
+}
+
+/** 整行作为唯一的可交互菜单项，开关图标只展示状态。 */
+function SteerMenuItem({ enabled, forced, pending, onChange }: SteerControl) {
+	const { t } = useTranslation("chat");
+	const ToggleIcon = enabled ? ToggleRight : ToggleLeft;
+	return (
+		<MenuItem
+			icon={<ArrowUpToLine aria-hidden="true" className="size-4" />}
+			active={enabled}
+			disabled={forced || pending}
+			description={t(forced ? "inbox.steerForced" : "inbox.steerDescription")}
+			trailing={
+				<ToggleIcon
+					aria-hidden="true"
+					className={enabled ? "size-6 text-[var(--kit-accent)]" : "size-6 text-[var(--kit-fg-muted)]"}
+				/>
+			}
+			onSelect={(event) => {
+				event.preventDefault();
+				onChange(!enabled);
+			}}
+		>
+			{t("inbox.steerSession")}
+		</MenuItem>
+	);
+}
+
+/** Sender「+」添加菜单。数据由页面注入（当前 Agent 的 skills/mcpServers），没有就开
  * 空面板——触发项始终可点不灰显。技能条目单行：图标+名称在左，描述截断（fg-muted），hover
  * 截断条目弹深色 tooltip；选中态走 kit MenuItem 内置 accent 勾，由草稿 /name 标记派生。
  * MCP 条目为展示行（onSelect preventDefault 不关菜单），插入走「/」候选的 @ 意图标记。 */
 export function ExperienceAddMenu(props: {
+	steer?: SteerControl;
 	skills: SenderSkill[];
 	mcpServers: SenderMcpServer[];
 	draftSkills: string[];
@@ -141,9 +166,15 @@ export function ExperienceAddMenu(props: {
 	return (
 		<Menu>
 			<MenuTrigger asChild>
-				<button type="button" aria-label={t("sender.addMenu")} disabled={props.disabled} className={ROUND_BTN}>
-					<PlusIcon />
-				</button>
+				<Button
+					variant="outline"
+					size="icon-sm"
+					aria-label={t("sender.addMenu")}
+					disabled={props.disabled}
+					className="rounded-full!"
+				>
+					<Plus aria-hidden="true" strokeWidth={1.5} />
+				</Button>
 			</MenuTrigger>
 			<MenuContent side="top" onCloseAutoFocus={(event) => event.preventDefault()} className="w-60">
 				<MenuItem icon={<PaperclipIcon />} onSelect={props.onPickFile}>
@@ -227,6 +258,12 @@ export function ExperienceAddMenu(props: {
 						{tip ? <ItemTip name={tip.name} description={tip.description} left={tip.left} top={tip.top} /> : null}
 					</MenuSubContent>
 				</MenuSub>
+				{props.steer && (
+					<>
+						<MenuSeparator />
+						<SteerMenuItem {...props.steer} />
+					</>
+				)}
 			</MenuContent>
 		</Menu>
 	);

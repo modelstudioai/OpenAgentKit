@@ -15,6 +15,36 @@ describe("Provider 回合执行时长", () => {
 		};
 	}
 
+	it("真实 Inbox 回放中已撤回消息可晚于 end_turn，不重启输入锁或显示作废气泡", () => {
+		const store = createSessionStore("s");
+		store.setConnection("connected");
+		store.applyEvent(statusEvent("start", "running", 0));
+		store.applyEvent(ev({ event_id: "orig", role: "user", content: text("原任务") }));
+		store.applyEvent(
+			ev({
+				event_id: "A",
+				role: "user",
+				content: text("已引导"),
+				metadata: { kit_delivery: "next_turn", event_status: "completed" },
+			}),
+		);
+		store.applyEvent(statusEvent("done", "idle", 1200, "end_turn"));
+		store.applyEvent(
+			ev({
+				event_id: "B",
+				role: "user",
+				content: text("撤回项"),
+				metadata: { kit_delivery: "next_turn", ma_delivery: "canceled", event_status: "completed" },
+			}),
+		);
+		expect(store.getSnapshot()).toMatchObject({
+			phase: "idle",
+			turnRunning: false,
+			canSend: true,
+			providerTurn: { status: "completed" },
+		});
+		expect(store.getSnapshot().messages.map((m) => m.id)).toEqual(["orig", "A"]);
+	});
 	it("发送等待不提供运行证据，Provider 只执行一秒时记录一秒", () => {
 		const store = createSessionStore("s1");
 		const pending = store.beginTurn({ text: "hello" });

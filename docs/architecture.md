@@ -403,6 +403,11 @@ Turbopack 编译进程的临时监听端口；文档站自身的开发及默认�
 错误继续抛出，不当成发行包回退。
 数据目录与本地资源必须位于持久化磁盘，独立于可替换的代码产物，并避免并发启动多个写实例。
 
+## Apple Silicon Mac 实时协作
+
+可信员工主窗通过受限 IPC 请求共享与执行。无脚本的悬浮控制条没有 preload、业务分区或工具调用接口。主进程持有用户选定的目标、输入监控与执行生命周期。专用工具清单仍由 local-worker 的授权账本核验，不扫描工作区。远程委派和实时指令共用一个桌面执行器。固定版本的 Qwen 视觉循环及其测试隔离在 `apps/desktop/vendor/skydive`。
+服务端按成员与会话校验视觉推理、音频交换和工具结果。语音连接和共享状态仅保留在当前进程内，部署多副本时需要粘性路由。体验会话索引的 `runtime_json` 仅记录用户手动选择的 `text_steer_enabled` 布尔偏好。协作期间临时开启引导，结束后恢复该会话的选择。密钥只在服务端使用。音频、屏幕帧不写入数据库和日志。见[桌面部署](desktop-deployment.md)。
+
 ## Server 内部结构
 
 上游 SDK 使用 npm 正式发布的 `@openagentpack/sdk@0.11.0`，由精确版本与
@@ -427,7 +432,7 @@ apps/server/src/
   store/            异步数据库接口、SQLite / MySQL / PostgreSQL 驱动、共享结构与迁移生成
   gateway/
     types.ts        ProviderGateway 和批次资源接口
-    bailian/        百炼 SDK 与建会话的 REST 适配
+    bailian/        百炼 SDK 与建会话、消息 delivery 及 Inbox 查询、编辑、引导、撤回的 REST 适配
     mock/           离线会话、目录与模拟发布
     shared/         共用的结果转换、错误及 YAML 声明与计划适配
   module/           Nest 应用与 Controller 注册、数据库初始化与应用级实例管理

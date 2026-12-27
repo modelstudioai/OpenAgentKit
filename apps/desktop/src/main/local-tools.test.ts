@@ -154,6 +154,7 @@ test("主框架跳转时撤销未完成的原生选择，新页面不能沿用�
 	vi.doMock("electron", () => ({
 		app: { isPackaged: true, on: vi.fn(), whenReady: async () => {}, getLocale },
 		session: { fromPartition: () => ({ setPermissionRequestHandler: vi.fn() }) },
+		globalShortcut: { register: vi.fn() },
 		BrowserWindow: vi.fn(() => win),
 		ipcMain: { handle: handlers.set.bind(handlers), on: vi.fn() },
 		dialog: { showOpenDialog: choose },

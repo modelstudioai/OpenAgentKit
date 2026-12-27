@@ -1,9 +1,12 @@
 import {
 	ClarificationStateSchema,
+	InboxSchema,
 	KitError,
 	LocalToolStateSchema,
 	PROTOCOL_VERSION,
 	PROTOCOL_VERSION_HEADER,
+	SendMessageResponseSchema,
+	SkydiveResultSchema,
 } from "@openagentkit/sdk/protocol";
 import { type ClientOperations, createKitClient, type KitClient } from "@openagentkit/sdk/providers/kit";
 import type { RequestClient } from "@openagentkit/sdk/request";
@@ -163,6 +166,22 @@ export function createExampleClient(request: RequestClient): KitClient {
 			buildRequest: ([id, input]) => ({ path: `${session(id)}/clarifications/responses`, init: body("POST", input) }),
 			mapResponse: data,
 		},
+		sendMessage: {
+			buildRequest: ([id, input]) => ({ path: `${session(id)}/messages`, init: body("POST", input) }),
+			mapResponse: async (r) => SendMessageResponseSchema.parse(await data(r)),
+		},
+		skydive: {
+			buildRequest: ([id, input]) => ({ path: `${session(id)}/skydive`, init: body("POST", input) }),
+			mapResponse: async (r) => SkydiveResultSchema.parse(await data(r)),
+		},
+		inbox: {
+			buildRequest: ([id]) => ({ path: `${session(id)}/inbox`, init: { headers } }),
+			mapResponse: async (r) => InboxSchema.parse(await data(r)),
+		},
+		updateInbox: {
+			buildRequest: ([id, input]) => ({ path: `${session(id)}/inbox`, init: body("POST", input) }),
+			mapResponse: data,
+		},
 		localTools: {
 			buildRequest: ([id]) => ({ path: `${session(id)}/local-tools`, init: { headers } }),
 			mapResponse: async (response) => LocalToolStateSchema.parse(await data(response)),
@@ -180,6 +199,10 @@ export function createExampleClient(request: RequestClient): KitClient {
 		},
 		renameSession: {
 			buildRequest: ([id, title]) => ({ path: session(id), init: body("PATCH", { title }) }),
+			mapResponse: data,
+		},
+		setSessionSteer: {
+			buildRequest: ([id, enabled]) => ({ path: session(id), init: body("PATCH", { text_steer_enabled: enabled }) }),
 			mapResponse: data,
 		},
 		sessionPlan: {

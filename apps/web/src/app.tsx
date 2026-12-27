@@ -7,6 +7,7 @@ import type { AgentSummary, SessionDetail, SessionSummary, WriteTarget } from "@
 import { KitError } from "@openagentkit/sdk/protocol";
 import { useKitClient } from "@openagentkit/sdk/providers/kit/react";
 import { hasClarificationRequest, type PendingSessionAction } from "@openagentkit/sdk/sessions";
+import { useSessionInbox } from "@openagentkit/sdk/sessions/hooks";
 import { type QuotaExceededDetails, readQuotaExceeded } from "@openagentkit/sdk/usage";
 import {
 	ArtifactPreviewProvider,
@@ -45,11 +46,15 @@ import { stagedAttachmentItems } from "./features/chat/attachment-items.ts";
 import { Clarifications } from "./features/chat/clarifications.tsx";
 import { ExperienceSender } from "./features/chat/experience-sender.tsx";
 import { HtmlPreviewSlot } from "./features/chat/html-preview-panel.tsx";
+import { InboxPanel } from "./features/chat/inbox";
 import { LocalApproval, LocalToolsButton, useLocalChat } from "./features/chat/local-tools.tsx";
 import { PreviewSplit } from "./features/chat/preview-resize-handle.tsx";
+import { SkydivePanel } from "./features/chat/skydive-panel";
+import { SkySwitch } from "./features/chat/skydive-switch";
 import { isConversationAccessError, useConversationAccess } from "./features/chat/use-conversation-access.ts";
 import { useConversationArtifacts } from "./features/chat/use-conversation-artifacts.ts";
 import { useDraftAttachments } from "./features/chat/use-draft-attachments.ts";
+import { useSteer } from "./features/chat/use-steer.ts";
 import { WriteTargetButton } from "./features/chat/write-target-button.tsx";
 import { ExperienceLayout } from "./features/layout/experience-layout.tsx";
 import { NewChatView } from "./features/new-chat/new-chat-view.tsx";
@@ -406,6 +411,30 @@ function chatApprovalGroup(
 	);
 }
 
+function activeChatId(chat: UseChatResult, canExecute: boolean, id: string | null) {
+	return canExecute && chat.connection === "connected" ? id : null;
+}
+function draftEnabled(sessionId: string | null, canSend: boolean, updatingInbox: boolean) {
+	return !updatingInbox && (sessionId === null || canSend);
+}
+function queueEnabled(
+	chat: UseChatResult,
+	canExecute: boolean,
+	delivering: boolean,
+	attachments: number,
+	protectedDraft: boolean,
+	sessionId: string | null,
+) {
+	return (
+		canExecute &&
+		chat.phase === "running" &&
+		chat.connection === "connected" &&
+		!delivering &&
+		!attachments &&
+		!protectedDraft &&
+		!!sessionId
+	);
+}
 /** 对话视图：组合会话、附件、审批与配额状态；路由态、全局目录与目录动作由 Shell 注入。 */
 function ChatView({
 	local,
@@ -487,6 +516,7 @@ function ChatView({
 		revoked,
 		canExecute,
 		readableSessionId,
+		reloadDetails,
 		refreshAccess,
 	} = useConversationAccess({
 		client,
@@ -762,6 +792,11 @@ function ChatView({
 		branding,
 		...account,
 	};
+	const liveSession = activeChatId(chat, canExecute, readableSessionId);
+	const queue = useSessionInbox(client, liveSession, chat.turnRunning);
+	const { steer, onCollaboration } = useSteer(client, liveSession, sessionDetail, reloadDetails, () =>
+		push({ title: t("inbox.steerSaveFailed") }),
+	);
 	const gate = resolveChatGate({
 		waiting: waitingForAgent,
 		loading: catalogLoading,
@@ -811,33 +846,76 @@ function ChatView({
 	});
 
 	const { activeStatus, staleStatusId } = sidebarStatus(chat, sessionId, completedSessionId);
+	const canQueue = queueEnabled(chat, canExecute, delivering, attachmentItems.length, !!writeTarget, sessionId);
+	async function submitWhileRunning(text: string, delivery: "steer" | "next_turn", skills?: string[]) {
+		if (!text.trim() || draftWriteTarget(text, tools.state.enabled, writeTarget, retainProtection)) {
+			push({ title: t("writeTarget.unsupported") });
+			return;
+		}
+		if (await queue.submit({ delivery, text, ...(skills?.length ? { skills } : {}) }))
+			setDraft((current) => (current === text ? "" : current));
+	}
+	function delegateVoice(text: string) {
+		if (
+			stagedFiles.length ||
+			pendingFiles.length ||
+			failedFiles.length ||
+			scanningFiles ||
+			writeTarget ||
+			quotaError ||
+			delivering
+		)
+			return Promise.resolve(false);
+		return sendViaComposer(text);
+	}
+
 	function renderSender() {
-		return readOnly ? (
-			<p role="status" className="px-4 py-3 text-center text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]">
-				{t(historyOnly ? "access.historyOnly" : "access.readOnly")}
-			</p>
-		) : (
+		const toolsLocked = delivering || chat.turnRunning;
+		if (readOnly)
+			return (
+				<p
+					role="status"
+					className="px-4 py-3 text-center text-[length:var(--kit-text-label)] text-[var(--kit-fg-muted)]"
+				>
+					{t(historyOnly ? "access.historyOnly" : "access.readOnly")}
+				</p>
+			);
+		return (
 			<>
-				{canExecute &&
-					sessionId &&
-					chat.connection === "connected" &&
-					chat.phase === "requires_action" &&
-					hasClarificationRequest(chat.messages, chat.threads) && (
-						<Clarifications key={sessionId} client={client} sessionId={sessionId} />
-					)}
+				{liveSession && chat.phase === "requires_action" && hasClarificationRequest(chat.messages, chat.threads) && (
+					<Clarifications key={`clarifications:${liveSession}`} client={client} sessionId={liveSession} />
+				)}
+				{liveSession && (
+					<SkydivePanel
+						key={`skydive:${liveSession}`}
+						session={liveSession}
+						agent={agent?.display_name ?? agentSlug ?? ""}
+						client={client}
+						chat={chat}
+						local={local}
+						queue={queue}
+						delegate={delegateVoice}
+						onCollaboration={onCollaboration}
+					/>
+				)}
+				{sessionId && (
+					<InboxPanel key={`inbox:${sessionId}`} queue={queue} steerEnabled={steer?.enabled && !steer.pending} />
+				)}
 				<ExperienceSender
+					steer={steer}
+					delivery={canQueue ? { busy: queue.busy, send: submitWhileRunning } : undefined}
 					key={draftScope}
 					localTools={
 						<LocalToolsButton
 							workspace={local}
-							locked={delivering || chat.turnRunning}
+							locked={toolsLocked}
 							writeProtection={
 								<WriteTargetButton
 									key={draftScope}
 									value={writeTarget}
 									preview={draftWriteTarget(draft, tools.state.enabled, writeTarget, retainProtection)}
 									onChange={setWriteTarget}
-									locked={delivering || chat.turnRunning}
+									locked={toolsLocked}
 								/>
 							}
 						/>
@@ -847,7 +925,7 @@ function ChatView({
 					mcpServers={senderMcpServers}
 					turnRunning={chat.turnRunning}
 					sending={delivering}
-					canSend={sessionId === null || chat.canSend}
+					canSend={draftEnabled(sessionId, chat.canSend, queue.busy)}
 					disabled={!canExecute || (!agent && !sessionDetail) || pendingFiles.length > 0 || quotaError !== null}
 					processing={scanningFiles}
 					onPickFile={(accept) => void pickFiles(accept)}
@@ -963,12 +1041,15 @@ function Shell({ branding, ...account }: MemberExperienceProps & { branding: Bra
 		if (id === sessionId) navigate({ view: "chat", session: null }, { replace: true });
 	});
 	const sessionFeedback = (
-		<SessionActionDialog
-			busy={directory.actions.busy}
-			pending={directory.actions.pending}
-			onCancel={directory.actions.cancel}
-			onConfirm={() => void directory.actions.confirm()}
-		/>
+		<>
+			<SkySwitch agents={agents} navigate={navigate} />
+			<SessionActionDialog
+				busy={directory.actions.busy}
+				pending={directory.actions.pending}
+				onCancel={directory.actions.cancel}
+				onConfirm={() => void directory.actions.confirm()}
+			/>
+		</>
 	);
 	const [draft, setDraft] = useState("");
 	const [retainProtection, setRetainProtection] = useState(false);

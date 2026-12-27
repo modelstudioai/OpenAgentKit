@@ -1,0 +1,194 @@
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
+import { desktopCapturer, Menu, screen, systemPreferences } from "electron";
+import type { Action } from "../../vendor/skydive/src/index.d.mts";
+import { createInput } from "../../vendor/skydive/src/input.mjs";
+
+type Rect = [number, number, number, number];
+type Native = {
+	(op: number, ...args: (number | string)[]): unknown;
+	bounds(id: number, ...args: number[]): Rect | null;
+	watch(enabled: boolean): number;
+};
+export const supported = process.platform === "darwin" && process.arch === "arm64";
+function native(): Native {
+	if (!supported) throw Error("仅支持 Apple Silicon Mac");
+	return createRequire(import.meta.url)(join(import.meta.dirname, "../native/pixel-input.node"));
+}
+
+export async function selectScreen() {
+	const sources = await desktopCapturer.getSources({
+		types: ["window", "screen"],
+		thumbnailSize: { width: 0, height: 0 },
+	});
+	const candidates = sources.filter((s) =>
+		s.id.startsWith("screen:") ? !!s.display_id : !!s.name && !s.name.includes("OpenAgentKit"),
+	);
+	if (!candidates.length) throw Error("请先允许屏幕录制");
+	return new Promise<MacScreen | undefined>((resolve) => {
+		const menu = Menu.buildFromTemplate([
+			{ label: "所选画面将发送给模型服务", enabled: false },
+			{ type: "separator" },
+			...candidates.map((s) => ({
+				label: (s.id.startsWith("screen:") ? "整屏 · " : "窗口 · ") + s.name.slice(0, 72),
+				click: () => resolve(new MacScreen(s.id, s.display_id, s.name)),
+			})),
+		]);
+		menu.popup({ callback: () => setImmediate(() => resolve(undefined)) });
+	});
+}
+
+function inside([left, top, width, height]: Rect, x: number, y: number) {
+	return x >= left && x < left + width && y >= top && y < top + height;
+}
+function containsWindow(area: Rect, focus: Rect | null) {
+	const [x, y, w, h] = area;
+	return focus && focus[0] >= x && focus[1] >= y && focus[0] + focus[2] <= x + w && focus[1] + focus[3] <= y + h;
+}
+export class MacScreen {
+	private readonly post = native();
+	private readonly windowId: number;
+	private stopped = true;
+	private generation = -1;
+	private timer?: NodeJS.Timeout;
+	private pause?: () => void;
+	private view?: { bounds: Rect; width: number; height: number; w: number; h: number };
+	private readonly input = createInput((op, ...args) => this.send(op, args));
+	constructor(
+		private readonly source: string,
+		private readonly display: string,
+		readonly name: string,
+	) {
+		this.windowId = source.startsWith("window:") ? Number(source.split(":")[1]) : 0;
+		if (source.startsWith("window:") && !this.windowId) throw Error("无法识别共享窗口");
+	}
+	private rect(): Rect {
+		if (this.windowId) {
+			const b = this.post.bounds(this.windowId);
+			if (b) return b;
+		} else {
+			const d = screen.getAllDisplays().find((d) => String(d.id) === this.display);
+			if (d) return [d.bounds.x, d.bounds.y, d.bounds.width, d.bounds.height];
+		}
+		throw Error("共享目标已变化");
+	}
+	private epoch = 0;
+
+	// 首次枚举窗口时 Electron 可能给出空缩略图。只重新读取同一目标，不重试键鼠动作。
+	private async thumbnail(bounds: Rect) {
+		const epoch = this.epoch;
+		for (let n = 0; n < 3; n++) {
+			if (n) await wait(80);
+			if (epoch !== this.epoch || this.rect().join() !== bounds.join()) break;
+			const frames = await desktopCapturer.getSources({
+				types: [this.windowId ? "window" : "screen"],
+				thumbnailSize: { width: 1152, height: 864 },
+			});
+			if (epoch !== this.epoch || this.rect().join() !== bounds.join()) break;
+			const image = frames.find(
+				(s) => s.id === this.source && (this.windowId || s.display_id === this.display),
+			)?.thumbnail;
+			if (image && !image.isEmpty()) return image;
+		}
+		throw Error("共享目标不可见");
+	}
+
+	async capture() {
+		const b = this.rect();
+		const image = await this.thumbnail(b);
+		const { width, height } = image.getSize();
+		const [x, y, w, h] = b;
+		const cursor = screen.getCursorScreenPoint();
+		if (!w || !h || Math.abs(width / height / (w / h) - 1) > 0.05) throw Error("画面比例不匹配");
+		const data = image.toJPEG(64).toString("base64");
+		if (data.length > 450000) throw Error("当前画面过大");
+		return {
+			width,
+			height,
+			data,
+			time: Date.now(),
+			x: Math.round(((cursor.x - x) * width) / w),
+			y: Math.round(((cursor.y - y) * height) / h),
+			bounds: b,
+		};
+	}
+	async observe() {
+		const frame = await this.capture();
+		const { width, height, bounds } = frame;
+		if (this.view && this.view.bounds.join() !== bounds.join()) this.pause?.();
+		this.view = { width, height, bounds, w: bounds[2], h: bounds[3] };
+		return frame;
+	}
+	arm(pause: () => void) {
+		if (!systemPreferences.isTrustedAccessibilityClient(true) || !this.post(-1)) throw Error("请启用辅助功能");
+		if (this.windowId) this.post.bounds(this.windowId, 1);
+		this.view = undefined;
+		this.generation = this.post.watch(true);
+		if (this.generation < 0) {
+			this.post.watch(false);
+			throw Error("无法监听用户接管");
+		}
+		this.stopped = false;
+		this.pause = pause;
+		this.timer = setInterval(() => {
+			if (!this.valid()) pause();
+		}, 25);
+	}
+	private valid() {
+		return !this.stopped && this.generation >= 0 && this.post.watch(true) === this.generation;
+	}
+	private checkFocus(bounds: Rect) {
+		if (!this.windowId && !containsWindow(bounds, this.post.bounds(0, 0))) {
+			this.pause?.();
+			throw Error("输入焦点超出共享范围");
+		}
+	}
+	private send(op: number, args: (number | string)[]) {
+		const view = this.view;
+		if (!view) throw Error("尚未观察桌面");
+		const [ox, oy] = view.bounds;
+		const pointer = op >= 1 && op <= 4;
+		if (pointer) {
+			args[0] = Number(args[0]) + ox;
+			args[1] = Number(args[1]) + oy;
+		}
+		// 接管时仍需释放已按下的按键和鼠标，禁止继续移动、点击或输入。
+		if (op === 3 || op === 7) return this.post(op, ...args);
+		const cursor = screen.getCursorScreenPoint();
+		const x = pointer ? Number(args[0]) : cursor.x,
+			y = pointer ? Number(args[1]) : cursor.y;
+		const mouse = pointer || op === 5;
+		const rect = this.windowId ? this.post.bounds(this.windowId, ...(mouse ? [x, y] : [0])) : this.rect();
+		if (op === 6) this.checkFocus(view.bounds);
+		if (!this.valid() || !rect || rect.join() !== view.bounds.join() || (mouse && !inside(view.bounds, x, y))) {
+			this.pause?.();
+			throw Error("目标已变化");
+		}
+		return this.post(op, ...args);
+	}
+	async execute(action: Action) {
+		if (!this.view || !this.valid()) throw Error("操作已暂停");
+		if (
+			this.windowId &&
+			(action.op === "hotkey" || action.op === "press") &&
+			String(action.keys ?? action.key).match(/cmd|meta|command|ctrl|control|⌘/i)
+		)
+			throw Error("窗口共享不允许系统快捷键");
+		return this.input.execute(action, this.view, () => this.valid());
+	}
+	dispose() {
+		this.epoch++;
+		this.stop();
+	}
+	stop() {
+		this.stopped = true;
+		clearInterval(this.timer);
+		this.pause = undefined;
+		try {
+			this.input.release();
+		} finally {
+			this.post.watch(false);
+		}
+	}
+}

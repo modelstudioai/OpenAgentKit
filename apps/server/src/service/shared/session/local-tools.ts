@@ -138,7 +138,7 @@ function parseCall(event: SessionEvent): FunctionCall | undefined {
 
 const boundary = (event: SessionEvent) =>
 	(event.type === "interrupt" && !interruptThreadOf(event)) ||
-	(event.type === "message" && event.role === "user" && !threadIdOf(event));
+	(event.type === "message" && event.role === "user" && event.metadata?.kit_delivery !== "steer" && !threadIdOf(event));
 
 /** 实时已收到新用户轮、停止或回填，历史还未追上时不投递旧请求。 */
 function consistent(history: SessionEvent[], live: SessionEvent[]) {
@@ -427,6 +427,11 @@ export class LocalToolService {
 	}
 
 	private async readScope(id: string, turn: string, state: FunctionSnapshot, live?: SessionEvent[]) {
+		// 等待项即使已出现在完整历史，也不能借用原轮权限派发本机调用。
+		if (this.proof.ambiguousInbox(state.events) || this.proof.ambiguousInbox(live ?? [])) {
+			state.transient = "history_behind";
+			return;
+		}
 		state.scope = writeScope(state.events);
 		// SSE 可能只回放了尾部状态。只比对同一轮已收到的主消息，旧轮不能阻止新任务。
 		const original = live?.findLast((event) => event.event_id === turn);

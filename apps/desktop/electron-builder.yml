@@ -8,7 +8,16 @@ directories:
 files:
   - out/**
   - package.json
+asarUnpack:
+  - out/native/**
+extraResources:
+  - from: vendor/skydive
+    to: licenses/skydive
+    filter: [LICENSE, NOTICE, README.md]
 mac:
+  extendInfo:
+    NSMicrophoneUsageDescription: 仅在用户开启实时协作后采集语音。
+    NSScreenCaptureUsageDescription: 仅共享用户选定的窗口或显示器。
   # 当前不签名、不公证。接入苹果证书前保持 null，避免构建机在钥匙串里找身份。
   identity: null
   category: public.app-category.productivity

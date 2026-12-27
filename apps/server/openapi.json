@@ -3391,6 +3391,9 @@
                         "last_event_at": {
                           "type": "string"
                         },
+                        "text_steer_enabled": {
+                          "type": "boolean"
+                        },
                         "usage": {
                           "type": "object",
                           "properties": {
@@ -3825,6 +3828,9 @@
                         "last_event_at": {
                           "type": "string"
                         },
+                        "text_steer_enabled": {
+                          "type": "boolean"
+                        },
                         "usage": {
                           "type": "object",
                           "properties": {
@@ -4222,16 +4228,33 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "title": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 120
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      }
+                    },
+                    "required": [
+                      "title"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "text_steer_enabled": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "text_steer_enabled"
+                    ],
+                    "additionalProperties": false
                   }
-                },
-                "required": [
-                  "title"
                 ]
               }
             }
@@ -4239,7 +4262,7 @@
         },
         "responses": {
           "200": {
-            "description": "已改名",
+            "description": "会话设置已更新",
             "content": {
               "application/json": {
                 "schema": {
@@ -4275,6 +4298,9 @@
                         },
                         "last_event_at": {
                           "type": "string"
+                        },
+                        "text_steer_enabled": {
+                          "type": "boolean"
                         },
                         "usage": {
                           "type": "object",
@@ -5317,6 +5343,13 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "delivery": {
+                    "type": "string",
+                    "enum": [
+                      "next_turn",
+                      "steer"
+                    ]
+                  },
                   "write_target": {
                     "type": "object",
                     "properties": {
@@ -46590,6 +46623,13 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "delivery": {
+                    "type": "string",
+                    "enum": [
+                      "next_turn",
+                      "steer"
+                    ]
+                  },
                   "write_target": {
                     "type": "object",
                     "properties": {
@@ -61940,6 +61980,636 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/kit/sessions/{sessionId}/inbox": {
+      "get": {
+        "tags": [
+          "kit"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "sessionId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "3.0.0",
+              "description": "必填的 Kit 协议版本；当前要求 2.x，缺失或主版本不匹配返回 409。"
+            },
+            "required": true,
+            "description": "必填的 Kit 协议版本；当前要求 2.x，缺失或主版本不匹配返回 409。",
+            "name": "x-kit-protocol-version",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "当前等待队列",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "event_id": {
+                                "type": "string",
+                                "pattern": "^[a-zA-Z0-9_-]{1,160}$"
+                              },
+                              "version": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "seq": {
+                                "type": "integer"
+                              },
+                              "text": {
+                                "type": "string"
+                              },
+                              "editable": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "event_id",
+                              "version",
+                              "seq",
+                              "text",
+                              "editable"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "items"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求格式无效"
+          },
+          "401": {
+            "description": "未登录"
+          },
+          "403": {
+            "description": "不可使用"
+          },
+          "404": {
+            "description": "消息不存在"
+          },
+          "409": {
+            "description": "等待消息已变化"
+          },
+          "502": {
+            "description": "无法核实队列"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "kit"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "sessionId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "3.0.0",
+              "description": "必填的 Kit 协议版本；当前要求 2.x，缺失或主版本不匹配返回 409。"
+            },
+            "required": true,
+            "description": "必填的 Kit 协议版本；当前要求 2.x，缺失或主版本不匹配返回 409。",
+            "name": "x-kit-protocol-version",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "edit"
+                        ]
+                      },
+                      "event_id": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_-]{1,160}$"
+                      },
+                      "expected_version": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 32000
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "event_id",
+                      "expected_version",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "steer"
+                        ]
+                      },
+                      "event_id": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_-]{1,160}$"
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "event_id"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "withdraw"
+                        ]
+                      },
+                      "event_id": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_-]{1,160}$"
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "event_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "队列操作已受理",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "accepted": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "accepted"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求格式无效"
+          },
+          "401": {
+            "description": "未登录"
+          },
+          "403": {
+            "description": "不可使用"
+          },
+          "404": {
+            "description": "消息不存在"
+          },
+          "409": {
+            "description": "等待消息已变化"
+          },
+          "502": {
+            "description": "无法核实队列"
+          }
+        }
+      }
+    },
+    "/api/kit/sessions/{sessionId}/skydive": {
+      "post": {
+        "tags": [
+          "kit"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "sessionId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "3.0.0",
+              "description": "必填的 Kit 协议版本；当前要求 2.x，缺失或主版本不匹配返回 409。"
+            },
+            "required": true,
+            "description": "必填的 Kit 协议版本；当前要求 2.x，缺失或主版本不匹配返回 409。",
+            "name": "x-kit-protocol-version",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "type": "string",
+                        "enum": [
+                          "share_open"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "op"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "type": "string",
+                        "enum": [
+                          "share_renew"
+                        ]
+                      },
+                      "channel": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "required": [
+                      "op",
+                      "channel"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "type": "string",
+                        "enum": [
+                          "share_close"
+                        ]
+                      },
+                      "channel": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "required": [
+                      "op",
+                      "channel"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "type": "string",
+                        "enum": [
+                          "infer"
+                        ]
+                      },
+                      "messages": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "role": {
+                              "type": "string",
+                              "enum": [
+                                "user",
+                                "assistant",
+                                "system"
+                              ]
+                            },
+                            "content": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 64000
+                                },
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "type": {
+                                            "type": "string",
+                                            "enum": [
+                                              "text"
+                                            ]
+                                          },
+                                          "text": {
+                                            "type": "string",
+                                            "maxLength": 64000
+                                          }
+                                        },
+                                        "required": [
+                                          "type",
+                                          "text"
+                                        ]
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "type": {
+                                            "type": "string",
+                                            "enum": [
+                                              "image_url"
+                                            ]
+                                          },
+                                          "image_url": {
+                                            "type": "object",
+                                            "properties": {
+                                              "url": {
+                                                "type": "string",
+                                                "maxLength": 500032,
+                                                "pattern": "^data:image\\/jpeg;base64,[a-zA-Z0-9+/]+={0,2}$"
+                                              }
+                                            },
+                                            "required": [
+                                              "url"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "type",
+                                          "image_url"
+                                        ]
+                                      }
+                                    ]
+                                  },
+                                  "maxItems": 20
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "role",
+                            "content"
+                          ]
+                        },
+                        "minItems": 1,
+                        "maxItems": 256
+                      },
+                      "enable_thinking": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "op",
+                      "messages",
+                      "enable_thinking"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "type": "string",
+                        "enum": [
+                          "open"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "op"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "type": "string",
+                        "enum": [
+                          "close"
+                        ]
+                      },
+                      "channel": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "required": [
+                      "op",
+                      "channel"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "op": {
+                        "type": "string",
+                        "enum": [
+                          "exchange"
+                        ]
+                      },
+                      "channel": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "audio": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500000,
+                        "pattern": "^[a-zA-Z0-9+/]+={0,2}$"
+                      },
+                      "image": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500000,
+                        "pattern": "^[a-zA-Z0-9+/]+={0,2}$"
+                      },
+                      "results": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            },
+                            "text": {
+                              "type": "string",
+                              "maxLength": 4096
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "text"
+                          ]
+                        },
+                        "maxItems": 8
+                      }
+                    },
+                    "required": [
+                      "op",
+                      "channel"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "实时协作的模型结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "channel": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "choice": {
+                          "type": "object",
+                          "properties": {
+                            "finish_reason": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "message": {
+                              "type": "object",
+                              "properties": {
+                                "content": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "content"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "message"
+                          ]
+                        },
+                        "events": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "audio",
+                                  "interrupt",
+                                  "tool",
+                                  "text"
+                                ]
+                              },
+                              "value": {
+                                "type": "string"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "value"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求格式无效"
+          },
+          "401": {
+            "description": "未登录"
+          },
+          "403": {
+            "description": "不可使用"
+          },
+          "404": {
+            "description": "消息不存在"
+          },
+          "409": {
+            "description": "等待消息已变化"
+          },
+          "502": {
+            "description": "无法核实队列"
           }
         }
       }

@@ -83,6 +83,7 @@ export function useConversationAccess({
 		revoked,
 		canExecute,
 		readableSessionId,
+		reloadDetails,
 		refreshAccess,
 	};
 }

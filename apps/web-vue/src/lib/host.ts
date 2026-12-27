@@ -1,5 +1,21 @@
 import type { ArtifactHost, ArtifactPreviewTarget } from "@openagentkit/sdk/files";
 
+export type SkyState = { id?: string; phase: string; source: string; summary: string; automatic: boolean };
+export type SkyEvent = {
+	session: string;
+	kind: "state" | "open" | "invite" | "infer" | "end" | "resume";
+	state?: SkyState;
+	id?: string;
+	text?: string;
+	payload?: Record<string, unknown>;
+};
+export type SkyCommand = { op: string; id?: string; text?: string; value?: unknown };
+export function skydiveHost() {
+	const desktop = typeof window !== "undefined" ? window.kitDesktop : undefined;
+	if (desktop?.role !== "main" || !desktop.skydive || !desktop.onSkydive) return;
+	return { request: desktop.skydive, subscribe: desktop.onSkydive };
+}
+
 /** 只有桌面主窗口可以请求本机工具。登录页和旧壳没有此能力。 */
 export function desktopLocalTools() {
 	const desktop = typeof window !== "undefined" ? window.kitDesktop : undefined;

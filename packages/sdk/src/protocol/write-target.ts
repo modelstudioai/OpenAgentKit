@@ -152,10 +152,15 @@ function isLocalChange(event: SessionEvent) {
 
 /** 只采用主轮用户消息首行。模型输出、工具参数、澄清选项都不能改变限制。 */
 export function writeScope(events: readonly SessionEvent[]) {
-	const start = events.findLastIndex((e) => e.type === "message" && e.role === "user" && !threadIdOf(e));
+	const start = events.findLastIndex(
+		(e) => e.type === "message" && e.role === "user" && e.metadata?.kit_delivery !== "steer" && !threadIdOf(e),
+	);
 	if (start < 0) return;
 	const text = events[start]?.content?.map((b) => (b.type === "text" ? b.text : "")).join("") ?? "";
-	const target = parseDirective(text.split("\n", 1)[0] ?? "");
+	// 排队、撤回和转为引导的事件都可能保留 next_turn 和 completed，不能用其正文授权写入。
+	const target: WriteTarget | undefined = events[start]?.metadata?.kit_delivery
+		? { location: "none" }
+		: parseDirective(text.split("\n", 1)[0] ?? "");
 	if (!target) return;
 	const writes = new Set<string>();
 	const current = events.slice(start + 1);

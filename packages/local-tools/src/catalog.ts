@@ -6,6 +6,7 @@ import { discoverSkills } from "./skills.js";
 import type { DiscoveryIssue, Privacy, ReportIssue, Tool } from "./tools.js";
 
 interface CatalogOptions {
+	hostTools?: Tool[];
 	workspace: string;
 	mcpConfig?: string;
 	skillsDir?: string;
@@ -34,7 +35,7 @@ function uniqueTools(tools: Tool[], report: ReportIssue) {
 	return tools.filter((tool) => !conflicts.has(tool));
 }
 
-export function createCatalog({ workspace, mcpConfig, skillsDir, denied, privacy }: CatalogOptions) {
+export function createCatalog({ workspace, hostTools, mcpConfig, skillsDir, denied, privacy }: CatalogOptions) {
 	const mcp = new McpInventory();
 	const toolsById = new Map<string, Tool>();
 
@@ -53,19 +54,19 @@ export function createCatalog({ workspace, mcpConfig, skillsDir, denied, privacy
 			diagnostics.push(diagnostic);
 			issues.push(safeName ? { code, name: safeName } : { code });
 		};
-		const tools = [...fileTools(new Folder(workspace, denied)), shellTool(workspace)];
-		if (mcpConfig) {
+		const tools = hostTools ? [...hostTools] : [...fileTools(new Folder(workspace, denied)), shellTool(workspace)];
+		if (!hostTools && mcpConfig) {
 			try {
 				tools.push(...(await mcp.list(mcpConfig, workspace, privacy, report, signal)));
 			} catch {
 				report("mcpConfig", "无法导入 MCP 配置，请检查 JSON 或 TOML 文件。");
 			}
 		}
-		tools.push(...(await discoverSkills(workspace, skillsDir, denied, privacy, report)));
+		if (!hostTools) tools.push(...(await discoverSkills(workspace, skillsDir, denied, privacy, report)));
 		signal.throwIfAborted();
 		for (const tool of uniqueTools(tools, report)) toolsById.set(tool.id, tool);
 		return {
-			workspace: basename(workspace),
+			workspace: hostTools ? "Skydive" : basename(workspace),
 			diagnostics,
 			issues,
 			tools: [...toolsById.values()].map(({ actions, ...summary }) => ({

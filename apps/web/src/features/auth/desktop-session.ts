@@ -16,6 +16,8 @@ interface DesktopBase {
 }
 type Main = DesktopBase & {
 	role: "main";
+	skydive?(session: string, request: import("../../lib/host").SkyCommand): Promise<unknown>;
+	onSkydive?(callback: (message: import("../../lib/host").SkyEvent) => void): () => void;
 	localTools?(request: unknown): Promise<unknown>;
 	supportsAccountLink?: boolean;
 	supportsLoginSources?: boolean;

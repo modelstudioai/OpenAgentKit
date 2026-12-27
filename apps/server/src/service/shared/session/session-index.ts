@@ -79,9 +79,15 @@ function summary(row: Row) {
 	};
 }
 
+/** 体验会话只读取用户保存的偏好，实时协作状态不落库。 */
+function experienceSettings(row: Pick<Row, "runtime_json">): Record<string, unknown> {
+	return row.runtime_json ? JSON.parse(row.runtime_json) : {};
+}
+
 function experienceRow(row: Row & { agent_slug: string }) {
 	return {
 		...row,
+		textSteerEnabled: experienceSettings(row).text_steer_enabled === true,
 		summary: { ...summary(row), agent_slug: row.agent_slug } satisfies SessionSummary,
 		files: parseFiles(row),
 		messageFiles: parseMessageFiles(row),
@@ -439,6 +445,23 @@ export class SessionIndexService {
 
 	async setTitle(sessionId: string, title: string) {
 		await this.db.write((manager) => manager.update(KitSessionsEntity, { session_id: sessionId }, { title }));
+	}
+
+	async setTextSteer(row: Pick<Row, "session_id" | "subject_id" | "runtime_json">, enabled: boolean) {
+		const result = await this.db.write((manager) =>
+			manager.update(
+				KitSessionsEntity,
+				{
+					session_id: row.session_id,
+					subject_id: row.subject_id,
+					purpose: "experience",
+					status: Or(IsNull(), Not("archived")),
+					runtime_json: row.runtime_json ?? IsNull(),
+				},
+				{ runtime_json: JSON.stringify({ ...experienceSettings(row), text_steer_enabled: enabled }) },
+			),
+		);
+		if (!result.affected) throw new KitError("conflict", "会话设置已变化，请刷新后重试");
 	}
 
 	/** 运行时挂载成功后并入 files_json：provider 不回显运行时挂载，本地索引是唯一展示权威。 */

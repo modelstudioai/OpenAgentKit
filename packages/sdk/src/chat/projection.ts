@@ -103,6 +103,20 @@ function splitOverlays(entries: EventEntry[], overlays: OptimisticOverlay[]) {
 	}
 	return { pending, matchedFiles };
 }
+// 百炼可能在 end_turn 后返回已撤回的消息，并将它的 event_status 标为 completed。
+// 保留原事件用于回放去重，等待项由输入区展示，不把它们当作新的会话轮次。
+function inboxOnly(event: SessionEvent) {
+	const delivery = event.metadata?.ma_delivery;
+	return event.type === "message" && event.role === "user" && (delivery === "canceled" || delivery === "pending");
+}
+// 引导只补充当前轮，排队消息的执行由 session_status 驱动。
+function inboxDelivery(event: SessionEvent) {
+	const delivery = event.metadata?.kit_delivery;
+	return (
+		inboxOnly(event) ||
+		(event.type === "message" && event.role === "user" && (delivery === "steer" || delivery === "next_turn"))
+	);
+}
 function eventPhase(event: SessionEvent, previous: TurnPhase, interruptRequested: boolean): TurnPhase {
 	if (event.type === "message" || event.type === "reasoning") {
 		if (event.role !== "user" && event.metadata?.event_status === "completed") return previous;
@@ -133,7 +147,7 @@ function finalizeMessages(messages: ChatMessage[], phase: TurnPhase) {
 }
 function orderedObservations(entries: EventEntry[], overlays: OptimisticOverlay[]) {
 	const observations = entries
-		.filter((entry) => !threadIdOf(entry.event))
+		.filter((entry) => !threadIdOf(entry.event) && !inboxDelivery(entry.event))
 		.map((entry) => ({
 			sequence: entry.event.type === "session_status" ? entry.updated : entry.sequence,
 			transport: entry.event.type === "session_status" ? entry.transport : entry.firstTransport,
@@ -170,6 +184,11 @@ function phaseFromObservations(observations: ReturnType<typeof orderedObservatio
 export function projectPhase(entries: EventEntry[], overlays: OptimisticOverlay[]) {
 	return phaseFromObservations(orderedObservations(entries, overlays));
 }
+function renderThread(threads: Record<string, ChatMessage[]>, messages: ChatMessage[], event: SessionEvent) {
+	const thread = threadIdOf(event);
+	if (!thread || event.type === "thread_created") return { target: messages, thread: undefined };
+	return { target: threads[thread] ?? [], thread };
+}
 function mergeAttachments(target: { messages: ChatMessage[] }, files: AttachmentRef[], identity: string) {
 	if (!files.length) return;
 	const produced = target.messages.at(-1);
@@ -197,18 +216,17 @@ export function projectEvents(
 	}
 	for (const [position, { identity, event }] of entries.entries()) {
 		addPending(position);
-		const thread = threadIdOf(event);
+		if (event.event_id) lastEventId = event.event_id;
+		if (inboxOnly(event)) continue;
 		// thread_created 由主消息流渲染成子 Agent 卡；其余子线程归属事件进各自分组，不污染主流。
-		const toMain = !thread || event.type === "thread_created";
-		const target = toMain ? messages : (threads[thread] ?? []);
+		const { target, thread } = renderThread(threads, messages, event);
 		const result = transformMessage({ messages: target, event: structuredClone(event), identity });
-		if (toMain) messages = result.messages;
+		if (!thread) messages = result.messages;
 		else threads[thread] = result.messages;
 		// 附件展示不在 provider 事件里：回显替换时继承乐观分片，历史重建按本地关联索引补齐。
 		mergeAttachments(result, [...(matchedFiles.get(position) ?? []), ...(messageFiles?.get(identity) ?? [])], identity);
 		for (const artifact of result.artifacts ?? [])
 			artifacts.set(artifact.file_id, { ...artifacts.get(artifact.file_id), ...artifact });
-		if (event.event_id) lastEventId = event.event_id;
 	}
 	addPending(entries.length);
 	finalizeMessages(messages, execution.phase);

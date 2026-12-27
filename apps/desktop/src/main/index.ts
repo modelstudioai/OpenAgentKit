@@ -14,6 +14,7 @@ import {
 	mainNavigation,
 } from "./navigation.ts";
 import { devWebUrl, sitePartition } from "./paths.ts";
+import { Skydive } from "./skydive.ts";
 
 declare const __KIT_DESKTOP_SERVER_URL__: string;
 declare const __KIT_DESKTOP_DEV_API__: string;
@@ -27,6 +28,7 @@ const offline = development
 	? new URL(process.env.ELECTRON_RENDERER_URL as string).href
 	: pathToFileURL(join(import.meta.dirname, "../renderer/index.html")).href;
 const preload = join(import.meta.dirname, "../preload/index.cjs");
+const sky = new Skydive(() => main);
 const tools = new DesktopTools(
 	api,
 	() => utilityProcess.fork(join(import.meta.dirname, "local-worker.cjs"), [], { serviceName: "OpenAgentKit Tools" }),
@@ -50,6 +52,11 @@ const tools = new DesktopTools(
 			filters: file ? [{ name: "MCP", extensions: ["json", "toml"] }] : [],
 		});
 		return result.canceled ? undefined : result.filePaths[0];
+	},
+	{
+		workspace: () => app.getPath("userData"),
+		run: (id, kind, text) => sky.remote(id, kind, text),
+		stop: () => sky.stopRemote(),
 	},
 );
 
@@ -128,7 +135,10 @@ function createWindow(role: WindowRole, handoff?: LoginHandoff, provider?: Enter
 	let failed = false;
 	function fail() {
 		if (win.isDestroyed() || failed) return;
-		if (!login) tools.close();
+		if (!login) {
+			sky.close();
+			tools.close();
+		}
 		failed = true;
 		clearWatch(win);
 		if (!login) cancelLogin();
@@ -148,7 +158,10 @@ function createWindow(role: WindowRole, handoff?: LoginHandoff, provider?: Enter
 		void contents.loadURL(url.href).catch(fail);
 	}
 	win.on("closed", () => {
-		if (!login) tools.close();
+		if (!login) {
+			sky.close();
+			tools.close();
+		}
 		clearWatch(win);
 		if (!login || current?.win === win) cancelLogin();
 	});
@@ -160,7 +173,10 @@ function createWindow(role: WindowRole, handoff?: LoginHandoff, provider?: Enter
 		if (!event.isMainFrame || event.isSameDocument) return;
 		clearWatch(win);
 		readyWindows.delete(win);
-		if (!login) tools.close();
+		if (!login) {
+			sky.close();
+			tools.close();
+		}
 		if (!login) cancelLogin();
 		if (event.url !== offline && URL.canParse(event.url) && new URL(event.url).origin === origin)
 			watchdog.set(win, setTimeout(fail, 30000));
@@ -254,6 +270,14 @@ ipcMain.handle("kit:ready", (event, version) => {
 	win.show();
 	return 2;
 });
+ipcMain.handle("kit:sky", async (event, id, cmd) => {
+	const frame = event.senderFrame;
+	trusted(event, main);
+	const reply = await sky.request(id, cmd);
+	trusted(event, main);
+	if (frame !== main.webContents.mainFrame) throw Error("页面已切换");
+	return reply;
+});
 ipcMain.handle("kit:local-tools", async (event, request: unknown) => {
 	const frame = event.senderFrame;
 	trusted(event, main);
@@ -336,12 +360,20 @@ ipcMain.handle("kit:confirm", (event, id, actual) => {
 
 app.on("window-all-closed", () => app.quit());
 app.on("before-quit", cancelLogin);
-app.on("before-quit", () => tools.close());
+app.on("before-quit", () => {
+	sky.close();
+	tools.close();
+});
 app.whenReady().then(() => {
 	const siteSession = session.fromPartition(partition);
 	siteSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
 		callback(
-			permission === "notifications" &&
+			(permission === "notifications" ||
+				(permission === "media" &&
+					sky.micAllowed &&
+					"mediaTypes" in details &&
+					details.mediaTypes?.length === 1 &&
+					details.mediaTypes[0] === "audio")) &&
 				_contents === main?.webContents &&
 				details.isMainFrame &&
 				URL.canParse(details.requestingUrl) &&
@@ -349,4 +381,5 @@ app.whenReady().then(() => {
 		);
 	});
 	main = createWindow("main").win;
+	sky.install();
 });

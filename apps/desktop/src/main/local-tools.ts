@@ -1,7 +1,7 @@
 import type { UtilityProcess } from "electron";
 
 type Picker = "configure" | "mcpConfig" | "skillsDir";
-type Settings = { workspace: string; mcpConfig?: string; skillsDir?: string; serverOrigin: string };
+type Settings = { skydive?: boolean; workspace: string; mcpConfig?: string; skillsDir?: string; serverOrigin: string };
 type Pending = { resolve: (data: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout };
 type Child = Pick<UtilityProcess, "on" | "postMessage" | "kill">;
 
@@ -22,10 +22,16 @@ export class DesktopTools {
 		private readonly api: string,
 		private readonly fork: () => Child,
 		private readonly choose: (kind: Picker) => Promise<string | undefined>,
+		private readonly host?: {
+			workspace: () => string;
+			run: (id: string, kind: string, text: string) => Promise<unknown>;
+			stop: () => void;
+		},
 	) {}
 
 	close() {
 		this.generation++;
+		if (this.settings?.skydive) this.host?.stop();
 		this.settings = undefined;
 		const previous = this.child;
 		this.child = undefined;
@@ -65,7 +71,21 @@ export class DesktopTools {
 	private start() {
 		const child = this.fork();
 		this.child = child;
-		child.on("message", ({ id, data, error }) => {
+		child.on("message", ({ id, data, error, ticket, session, kind, text, abort }) => {
+			if (child !== this.child) return;
+			if (this.settings?.skydive && abort) {
+				this.host?.stop();
+				return;
+			}
+			if (this.settings?.skydive && ticket && this.host) {
+				void this.host
+					.run(session, kind, text)
+					.catch(() => undefined)
+					.then((result) => {
+						if (this.child === child) child.postMessage({ ticket, result });
+					});
+				return;
+			}
 			const call = this.calls.get(id);
 			if (!call || this.child !== child) return;
 			this.calls.delete(id);
@@ -86,6 +106,13 @@ export class DesktopTools {
 
 	async request(input: unknown) {
 		const op = operation(input);
+		if (op === "skydive" && this.host) {
+			this.close();
+			this.settings = { skydive: true, workspace: this.host.workspace(), serverOrigin: new URL(this.api).origin };
+			return true;
+		}
+		if (this.settings?.skydive && (op === "cancel" || op === "disconnect")) this.host?.stop();
+		if (this.settings?.skydive && (op === "skillsDir" || op === "mcpConfig")) throw Error("请先断开桌面协作");
 		if (op === "configure" || op === "mcpConfig" || op === "skillsDir") return this.select(op);
 		if (op === "disconnect") {
 			this.close();

@@ -85,7 +85,7 @@ export function createLocalToolsHost() {
 	let configured: number | undefined;
 	let choosing = false;
 
-	async function prepare(port: string, code: string, picker: DesktopPicker = "configure") {
+	async function prepare(port: string, code: string, picker: DesktopPicker | "skydive" = "configure") {
 		const turn = ++generation;
 		if (desktop) {
 			choosing = true;
@@ -220,7 +220,7 @@ export function createLocalWorkspace(client: KitClient) {
 			if (!received) acknowledge([]);
 		}
 	}
-	async function connect(port: string, code: string, picker?: DesktopPicker) {
+	async function connect(port: string, code: string, picker?: DesktopPicker | "skydive") {
 		const attempt = Symbol();
 		connecting = attempt;
 		try {

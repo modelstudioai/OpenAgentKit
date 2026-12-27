@@ -6,7 +6,9 @@ import {
 	functionThreadOf as evidenceThread,
 	interruptThreadOf,
 	isLocalReadTool,
+	isTerminalSessionStatus,
 	type SessionEvent,
+	sessionStatusOf,
 	stopReasonOf,
 	type ToolApprovalsResponse,
 	threadIdOf,
@@ -22,7 +24,8 @@ type Receipt = { hash: string; ids?: string[] };
 
 const protectedFunctions = new Set<unknown>(["kit_local_catalog", "kit_ask_user"]);
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
-const mainUser = (e: SessionEvent) => e.type === "message" && e.role === "user" && !threadIdOf(e);
+const userMessage = (e: SessionEvent) => e.type === "message" && e.role === "user" && !threadIdOf(e);
+const mainUser = (e: SessionEvent) => userMessage(e) && e.metadata?.kit_delivery !== "steer";
 const textOf = (e: SessionEvent) => e.content?.map((b) => (b.type === "text" ? b.text : "")).join("") ?? "";
 
 function failed(event: SessionEvent) {
@@ -154,6 +157,22 @@ export class WriteApprovalProof {
 
 	constructor(private readonly db?: StoreDatabase) {}
 
+	/** 只有同轮直接引导可保留原授权。排队项可能已撤回、转为引导或进入新轮。 */
+	ambiguousInbox(events: SessionEvent[]) {
+		const last = events.findLastIndex(userMessage);
+		const delivery = events[last]?.metadata?.kit_delivery;
+		if (!delivery) return false;
+		const start = events.findLastIndex(mainUser);
+		if (delivery !== "steer" || start < 0 || events[start]?.metadata?.kit_delivery) return true;
+		return events
+			.slice(start + 1, last)
+			.some(
+				(e) =>
+					(e.type === "interrupt" && !interruptThreadOf(e)) ||
+					(isTerminalSessionStatus(sessionStatusOf(e)) && stopReasonOf(e)?.type !== "requires_action"),
+			);
+	}
+
 	async send(id: string, text: string, track: boolean, send: () => Promise<{ event_ids: string[] }>) {
 		const previous = this.receipts.get(id);
 		if (!track && !previous) return send();
@@ -230,6 +249,7 @@ export class WriteApprovalProof {
 		status: SessionEvent | undefined,
 		verifyDirectTools: () => Promise<boolean>,
 	): Promise<boolean> {
+		if (this.ambiguousInbox(events) || this.ambiguousInbox(live)) return false;
 		const receipt = await this.latest(id);
 		const user = events.findLast(mainUser);
 		const original = live.findLast(mainUser);

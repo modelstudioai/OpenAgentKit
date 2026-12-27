@@ -1450,6 +1450,7 @@ export interface paths {
                                 status?: string;
                                 created_at: string;
                                 last_event_at?: string;
+                                text_steer_enabled?: boolean;
                                 usage?: {
                                     input_tokens?: number;
                                     output_tokens?: number;
@@ -1635,6 +1636,7 @@ export interface paths {
                                 status?: string;
                                 created_at: string;
                                 last_event_at?: string;
+                                text_steer_enabled?: boolean;
                                 usage?: {
                                     input_tokens?: number;
                                     output_tokens?: number;
@@ -1941,11 +1943,13 @@ export interface paths {
                 content: {
                     "application/json": {
                         title: string;
+                    } | {
+                        text_steer_enabled: boolean;
                     };
                 };
             };
             responses: {
-                /** @description 已改名 */
+                /** @description 会话设置已更新 */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -1962,6 +1966,7 @@ export interface paths {
                                 status?: string;
                                 created_at: string;
                                 last_event_at?: string;
+                                text_steer_enabled?: boolean;
                                 usage?: {
                                     input_tokens?: number;
                                     output_tokens?: number;
@@ -2288,6 +2293,8 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        /** @enum {string} */
+                        delivery?: "next_turn" | "steer";
                         write_target?: {
                             /** @enum {string} */
                             location: "local" | "cloud" | "none" | "confirm";
@@ -21072,6 +21079,8 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        /** @enum {string} */
+                        delivery?: "next_turn" | "steer";
                         write_target?: {
                             /** @enum {string} */
                             location: "local" | "cloud" | "none" | "confirm";
@@ -28782,6 +28791,341 @@ export interface paths {
                     content: {
                         "application/json": components["schemas"]["DeviceError"];
                     };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kit/sessions/{sessionId}/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description 必填的 Kit 协议版本；当前要求 2.x，缺失或主版本不匹配返回 409。 */
+                    "x-kit-protocol-version": string;
+                };
+                path: {
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 当前等待队列 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                items: {
+                                    event_id: string;
+                                    version: number;
+                                    seq: number;
+                                    text: string;
+                                    editable: boolean;
+                                }[];
+                            };
+                        };
+                    };
+                };
+                /** @description 请求格式无效 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 未登录 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 不可使用 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 消息不存在 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 等待消息已变化 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 无法核实队列 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description 必填的 Kit 协议版本；当前要求 2.x，缺失或主版本不匹配返回 409。 */
+                    "x-kit-protocol-version": string;
+                };
+                path: {
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        action: "edit";
+                        event_id: string;
+                        expected_version: number;
+                        text: string;
+                    } | {
+                        /** @enum {string} */
+                        action: "steer";
+                        event_id: string;
+                    } | {
+                        /** @enum {string} */
+                        action: "withdraw";
+                        event_id: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 队列操作已受理 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                accepted: boolean;
+                            };
+                        };
+                    };
+                };
+                /** @description 请求格式无效 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 未登录 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 不可使用 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 消息不存在 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 等待消息已变化 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 无法核实队列 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kit/sessions/{sessionId}/skydive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description 必填的 Kit 协议版本；当前要求 2.x，缺失或主版本不匹配返回 409。 */
+                    "x-kit-protocol-version": string;
+                };
+                path: {
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        op: "share_open";
+                    } | {
+                        /** @enum {string} */
+                        op: "share_renew";
+                        /** Format: uuid */
+                        channel: string;
+                    } | {
+                        /** @enum {string} */
+                        op: "share_close";
+                        /** Format: uuid */
+                        channel: string;
+                    } | {
+                        /** @enum {string} */
+                        op: "infer";
+                        messages: {
+                            /** @enum {string} */
+                            role: "user" | "assistant" | "system";
+                            content: string | ({
+                                /** @enum {string} */
+                                type: "text";
+                                text: string;
+                            } | {
+                                /** @enum {string} */
+                                type: "image_url";
+                                image_url: {
+                                    url: string;
+                                };
+                            })[];
+                        }[];
+                        enable_thinking: boolean;
+                    } | {
+                        /** @enum {string} */
+                        op: "open";
+                    } | {
+                        /** @enum {string} */
+                        op: "close";
+                        /** Format: uuid */
+                        channel: string;
+                    } | {
+                        /** @enum {string} */
+                        op: "exchange";
+                        /** Format: uuid */
+                        channel: string;
+                        audio?: string;
+                        image?: string;
+                        results?: {
+                            id: string;
+                            text: string;
+                        }[];
+                    };
+                };
+            };
+            responses: {
+                /** @description 实时协作的模型结果 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                /** Format: uuid */
+                                channel?: string;
+                                choice?: {
+                                    finish_reason?: string | null;
+                                    message: {
+                                        content: string;
+                                    };
+                                };
+                                events?: {
+                                    /** @enum {string} */
+                                    type: "audio" | "interrupt" | "tool" | "text";
+                                    value: string;
+                                    id?: string;
+                                    name?: string;
+                                }[];
+                            };
+                        };
+                    };
+                };
+                /** @description 请求格式无效 */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 未登录 */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 不可使用 */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 消息不存在 */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 等待消息已变化 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description 无法核实队列 */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
                 };
             };
         };

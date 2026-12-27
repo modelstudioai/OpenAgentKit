@@ -302,11 +302,23 @@ export class UsageLimitService {
 		send: () => Promise<Accepted>,
 		authorize?: () => Promise<void>,
 	) {
+		// Inbox 单独记账，不替换主消息的审批证明。同一客户端 ID 仍须跨两类发送查重。
+		const id = input.clientMessageId ?? randomUUID();
+		const message = `message:${id}`;
+		const inbox = `inbox:${id}`;
 		return this.execute(
 			sessionId,
-			`message:${input.clientMessageId ?? randomUUID()}`,
-			createHash("sha256").update(input.text).digest("hex"),
-			{ recordTurn, send, authorize },
+			input.delivery ? inbox : message,
+			createHash("sha256")
+				.update(input.delivery ? JSON.stringify([input.delivery, input.text]) : input.text)
+				.digest("hex"),
+			{
+				recordTurn,
+				send,
+				authorize,
+				continuation: input.delivery === "steer",
+				legacyKey: input.delivery ? message : inbox,
+			},
 		);
 	}
 

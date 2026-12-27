@@ -8,7 +8,7 @@ import { Ledger } from "./ledger.js";
 import { failure, LocalError, type LocalToolsOptions, message, Privacy } from "./tools.js";
 import { TurnWrites, writeTargetSchema } from "./write-target.js";
 
-export type { LocalToolsOptions } from "./tools.js";
+export type { LocalToolsOptions, Tool } from "./tools.js";
 
 const identifier = z.string().min(1).max(512);
 const requestSchema = z.discriminatedUnion("op", [
@@ -73,7 +73,14 @@ export async function createLocalTools(options: LocalToolsOptions): Promise<Loca
 	const denied = config ? [stateDir, config] : [stateDir];
 	const privacy = new Privacy([...denied, ...(manual ? [manual] : []), workspace, home]);
 	const ledger = new Ledger(stateDir, origin);
-	const catalog = createCatalog({ workspace, mcpConfig: config, skillsDir: manual, denied, privacy });
+	const catalog = createCatalog({
+		workspace,
+		hostTools: options.hostTools,
+		mcpConfig: config,
+		skillsDir: manual,
+		denied,
+		privacy,
+	});
 	let binding: Binding | undefined;
 	let writes = new TurnWrites();
 	let current: AbortController | undefined;
@@ -116,6 +123,7 @@ export async function createLocalTools(options: LocalToolsOptions): Promise<Loca
 		await catalog.close();
 	}
 
+	const timeout = options.hostTools ? 120000 : 60000;
 	async function request(raw: unknown) {
 		const input = parseRequest(raw);
 		if (input.op === "disconnect") {
@@ -135,7 +143,7 @@ export async function createLocalTools(options: LocalToolsOptions): Promise<Loca
 			return next.summary;
 		}
 		current = new AbortController();
-		const signal = AbortSignal.any([current.signal, AbortSignal.timeout(60000)]);
+		const signal = AbortSignal.any([current.signal, AbortSignal.timeout(timeout)]);
 		try {
 			if (input.op === "list") {
 				revoke();

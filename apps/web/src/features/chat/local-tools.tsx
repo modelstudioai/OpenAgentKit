@@ -619,7 +619,7 @@ export function LocalToolsButton({
 							)
 						}
 					>
-						<span className={status !== "title" ? "@max-sm/composer:sr-only" : undefined}>
+						<span className={status !== "title" ? "@max-sm/composer:sr-only" : "@max-xs/composer:sr-only"}>
 							{t("localTools.title")}
 							{directory && (
 								<>

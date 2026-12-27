@@ -61,6 +61,7 @@ export { ClarificationCard } from "./components/clarification-card/index.tsx";
 export type { ClarificationCardStrings } from "./components/clarification-card/strings.ts";
 export { CodeHighlighter, type CodeHighlighterProps } from "./components/code-highlighter/index.tsx";
 export { type CodeHighlighterStrings, codeHighlighterStrings } from "./components/code-highlighter/strings.ts";
+export { Badge, Button, ButtonGroup, Card, Input, Textarea } from "./components/composer-controls/index.tsx";
 export { type ConfirmDialogStrings, confirmDialogStrings } from "./components/confirm-dialog/strings.ts";
 export { DeployPromoCard, type DeployPromoCardProps } from "./components/deploy-promo/index.tsx";
 export { type ErrorStateStrings, errorStateStrings } from "./components/error-state/strings.ts";

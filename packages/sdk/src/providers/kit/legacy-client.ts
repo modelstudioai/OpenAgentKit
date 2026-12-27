@@ -7,6 +7,8 @@ import type {
 	ConfidentialOidcOnboardingRequest,
 	CookieMemberAuthView,
 	EventsPage,
+	Inbox,
+	InboxAction,
 	KitRuntimeConfig,
 	LocalToolOutput,
 	LocalToolState,
@@ -30,6 +32,8 @@ import type {
 	SessionDetail,
 	SessionSummary,
 	SessionThreadsResponse,
+	SkydiveInput,
+	SkydiveResult,
 	ToolApprovalDecision,
 	ToolApprovalsResponse,
 } from "../../protocol/index.ts";
@@ -256,6 +260,16 @@ export function createLegacyKitClient(options: LegacyKitClientOptions) {
 				})
 				.then((r) => r.data),
 
+		setSessionSteer: (id: string, enabled: boolean, signal?: AbortSignal) =>
+			transport
+				.request<{ data: SessionDetail }>(`/api/kit/sessions/${encodeURIComponent(id)}`, {
+					signal,
+					method: "PATCH",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ text_steer_enabled: enabled }),
+				})
+				.then((r) => r.data),
+
 		sendMessage: (sessionId: string, body: SendMessageRequest) =>
 			transport
 				.request<{ data: SendMessageResponse }>(`/api/kit/sessions/${encodeURIComponent(sessionId)}/messages`, {
@@ -278,6 +292,27 @@ export function createLegacyKitClient(options: LegacyKitClientOptions) {
 					{ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal },
 				)
 				.then((response) => response.data),
+		skydive: (id: string, input: SkydiveInput, signal?: AbortSignal) =>
+			transport
+				.request<{ data: SkydiveResult }>(`/api/kit/sessions/${encodeURIComponent(id)}/skydive`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(input),
+					signal,
+				})
+				.then((r) => r.data),
+		inbox: (id: string, signal?: AbortSignal) =>
+			transport
+				.request<{ data: Inbox }>(`/api/kit/sessions/${encodeURIComponent(id)}/inbox`, { signal })
+				.then((r) => r.data),
+		updateInbox: (id: string, input: InboxAction) =>
+			transport
+				.request<{ data: { accepted: boolean } }>(`/api/kit/sessions/${encodeURIComponent(id)}/inbox`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(input),
+				})
+				.then((r) => r.data),
 		localTools: (sessionId: string, signal?: AbortSignal) =>
 			transport
 				.request<{ data: LocalToolState }>(`/api/kit/sessions/${encodeURIComponent(sessionId)}/local-tools`, { signal })

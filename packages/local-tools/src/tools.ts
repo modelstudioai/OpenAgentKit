@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 export interface LocalToolsOptions {
+	/** 可信宿主的专用工具清单，与目录、命令及项目发现互斥。 */
+	hostTools?: Tool[];
 	workspace: string;
 	mcpConfig?: string;
 	skillsDir?: string;
