@@ -428,6 +428,21 @@ export class DeviceQueue implements DeviceStore {
 		this.db.prepare("UPDATE jobs SET state='cancelled',leaseUntil=NULL WHERE round=?").run(round);
 	}
 
+	private retireOnAcceptance(input: DeviceTurn, now: number, staged: boolean) {
+		try {
+			this.checkScope(input, now);
+			return false;
+		} catch (error) {
+			if (
+				staged &&
+				error instanceof DeviceError &&
+				["unauthorized", "forbidden", "conflict", "not_found"].includes(error.code)
+			)
+				return true;
+			throw error;
+		}
+	}
+
 	remember(turn: DeviceTurn) {
 		const input = checked(turnSchema, turn);
 		this.update((now) => {
@@ -438,7 +453,6 @@ export class DeviceQueue implements DeviceStore {
 				if (current.watching !== 1 || !isDeepStrictEqual(input, decodeTurn(current))) conflict();
 				return;
 			}
-			this.checkScope(input, now);
 			const [intent] = this.pending(input.round);
 			if (
 				intent &&
@@ -448,6 +462,8 @@ export class DeviceQueue implements DeviceStore {
 					!isDeepStrictEqual(intent.targets, input.targets))
 			)
 				conflict();
+			// 发题后撤权或过期仍需登记同一受理事件。关闭监视并禁止入队，恢复时不再重放旧候选。
+			const retired = this.retireOnAcceptance(input, now, !!intent);
 			this.db
 				.prepare("INSERT INTO turns(round,owner,sessionId,turnEventId,targets,expiresAt) VALUES(?,?,?,?,?,?)")
 				.run(
@@ -459,6 +475,7 @@ export class DeviceQueue implements DeviceStore {
 					input.expiresAt,
 				);
 			this.db.prepare("UPDATE submissions SET targets=NULL WHERE round=?").run(input.round);
+			if (retired) this.cancelRound(input.round);
 		});
 	}
 
@@ -757,6 +774,11 @@ export class DeviceQueue implements DeviceStore {
 
 	private expireDue(now: number, changed: Set<string>) {
 		this.db.prepare("DELETE FROM invitations WHERE expiresAt<=?").run(now);
+		// 已受理但尚无作业的轮次也需要一个可跨重启查询的终态。不能覆盖已结束的正常纯文本回复。
+		this.db
+			.prepare(`UPDATE turns SET cancelled=1,watching=0 WHERE expiresAt<=? AND watching=1
+			AND NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.round=turns.round)`)
+			.run(now);
 		// 已发起的 MA 请求可能晚于任务有效期获得回执，保留只读对账入口。
 		this.db
 			.prepare(`UPDATE turns SET watching=0 WHERE expiresAt<=? AND watching=1

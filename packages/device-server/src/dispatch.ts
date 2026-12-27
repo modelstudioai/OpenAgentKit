@@ -347,7 +347,7 @@ export class DeviceDispatchService {
 			if (!turnEventId) throw conflict();
 			const turn = { ...plan, turnEventId };
 			q.remember(turn);
-			this.kick(turn);
+			if (!this.isCancelled(owner, turn)) this.kick(turn);
 			return { round: turn.round, turnEventId };
 		} catch (error) {
 			if (onRejectedBeforeSend && rejection?.()) onRejectedBeforeSend();
@@ -365,9 +365,20 @@ export class DeviceDispatchService {
 	cancelTurn(owner: string, ref: DeviceTurnRef, beforeStartOnly = false) {
 		return this.queue.cancelTurn(owner, ref, beforeStartOnly);
 	}
-	async recoverSubmission(owner: string, input: DeviceSubmission) {
+	/** 仅按原受理三元组查询。无作业时供宿主区分已关闭轮次和仍等待模型的轮次。 */
+	isCancelled(owner: string, ref: DeviceTurnRef) {
+		const saved = this.queue.accepted(owner, ref.sessionId, ref.round);
+		return saved?.turnEventId === ref.turnEventId && saved.cancelled;
+	}
+	async recoverSubmission(owner: string, input: DeviceSubmission, includeClosed = false) {
 		if (isDirectSession(input.sessionId)) throw invalid();
 		const round = this.roundFor(owner, input);
+		const accepted = this.queue.accepted(owner, input.sessionId, round);
+		if (accepted?.cancelled) {
+			if (!includeClosed) return;
+			await this.host.authorize(owner, input.sessionId);
+			return { round, turnEventId: accepted.turnEventId };
+		}
 		return this.restore(
 			{ owner, round, sessionId: input.sessionId, clientMessageId: input.clientMessageId },
 			input.text.trim(),
@@ -393,7 +404,7 @@ export class DeviceDispatchService {
 			const turn = { owner, sessionId, round, turnEventId, targets: plan.targets, expiresAt: plan.expiresAt };
 			q.remember(turn);
 			this.recheckAt.delete(round);
-			this.kick(turn);
+			if (!this.isCancelled(owner, turn)) this.kick(turn);
 		}
 		return { round, turnEventId };
 	}
@@ -507,6 +518,7 @@ export class DeviceDispatchService {
 			return;
 		}
 		if (turn.expiresAt <= Date.now()) {
+			if (!job) return void q.cancelTurn(owner, turn);
 			this.retire(turn);
 			return;
 		}
@@ -533,10 +545,13 @@ export class DeviceDispatchService {
 		if (req === "ended") return this.retire(turn);
 		if (!req || req.task.round !== round) return;
 		const choice = turn.targets.find((c) => c.target === req.task.target);
-		if (!choice) return;
+		if (!choice || (req.task.write && !choice.writable)) {
+			q.cancelTurn(owner, turn);
+			return;
+		}
 		const device = q.devices(owner).find((d) => d.deviceId === choice.deviceId && !d.revoked);
 		if (!device) {
-			this.retire(turn);
+			q.cancelTurn(owner, turn);
 			return;
 		}
 		const write = !!req.task.write;
@@ -559,13 +574,13 @@ export class DeviceDispatchService {
 			approvalRequired: write,
 		});
 	}
-	private async verifyOriginal(job: DeviceJob) {
+	private async verifyOriginal(job: DeviceJob, cancellationHash?: string) {
 		if (isDirectSession(job.sessionId)) {
 			await this.host.requireActive(job.owner);
 			return { task: this.direct.read(job) };
 		}
 		await this.host.authorize(job.owner, job.sessionId);
-		const req = await this.host.verify(job);
+		const req = await this.host.verify(job, cancellationHash);
 		if (!req) throw conflict();
 		if (req === "ended" || digest(req) !== job.requestDigest) {
 			this.queue.expire(job.jobId);
@@ -600,12 +615,13 @@ export class DeviceDispatchService {
 	}
 	async cancel(owner: string, id: string) {
 		const previous = this.queue.job(owner, id);
+		const hash = this.queue.accepted(owner, previous.sessionId, previous.round)?.promptHash;
 		const cancelled = this.queue.cancel(owner, id);
 		if (previous.state === "cancelled" || isDirectSession(previous.sessionId)) return cancelled;
 		// 先撤销设备许可，再核对并停止原 MA 轮；若已换轮或回执不明，不能误中断后续会话。
 		try {
-			await this.verifyOriginal(cancelled);
-			await this.host.interrupt(owner, cancelled.sessionId);
+			await this.verifyOriginal(cancelled, hash);
+			await this.host.interrupt(owner, cancelled.sessionId, cancelled);
 		} catch (e) {
 			if (!(failure(e) && e.code === "conflict"))
 				throw new DeviceError("conflict", "设备已取消，MA 原轮停止状态待核对");

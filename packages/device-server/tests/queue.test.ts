@@ -192,6 +192,13 @@ it.each([1, 2, 3])("v%d 设备侧库原位升级，按外层通知编号去重�
 	expect(reopened.job(owner, job.jobId)).toEqual(job);
 });
 
+it("无作业轮次到期后停止监听且关闭回执可跨重启查询", () => {
+	const { q, time, turn, connect } = fixture();
+	time.value = turn.expiresAt;
+	expect(q.turns()).toHaveLength(0);
+	expect(connect().accepted(owner, turn.sessionId, turn.round)?.cancelled).toBe(true);
+});
+
 it("一次性限时配对、同名设备隔离、撤销后只能核对迟到回执", () => {
 	const { q, time, connect, invite, device, deviceId } = fixture();
 	const peer = connect();

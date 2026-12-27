@@ -254,6 +254,40 @@ test("同一实例不能启动两次，发出前可释放，回包丢失后仅�
 	expect(() => server.start(host)).toThrow("关闭");
 });
 
+test("发题期间撤权，恢复同一受理事件但不再派单", async () => {
+	const { service, host, queue, restart } = fixture();
+	const send = vi.spyOn(host, "send").mockImplementation(async (_owner, _id, _text, _key, begin) => {
+		begin();
+		service.revoke(owner, service.devices(owner)[0]!.deviceId);
+		return "accepted";
+	});
+	const accepted = await service.submit(owner, input);
+	const ref = { ...accepted, sessionId: input.sessionId };
+	expect(service.isCancelled(owner, ref)).toBe(true);
+	expect(queue.pending()).toHaveLength(0);
+	expect(queue.turns()).toHaveLength(0);
+	expect(queue.jobs(owner)).toHaveLength(0);
+	const resumed = await restart();
+	expect(await resumed.recoverSubmission(owner, input)).toBeUndefined();
+	expect(await resumed.recoverSubmission(owner, input, true)).toEqual(accepted);
+	expect(await resumed.submit(owner, input)).toEqual(accepted);
+	expect(send).toHaveBeenCalledOnce();
+});
+
+test("未授权目标终止轮次，不再等待下一次发现", async () => {
+	const { service, host, queue } = fixture();
+	vi.spyOn(host, "discover").mockImplementation(async ({ round }) => ({
+		requestEventId: "bad",
+		callId: "call",
+		task: { round, target: "not-authorized", objective: "test" },
+	}));
+	const ref = { ...(await service.submit(owner, input)), sessionId: input.sessionId };
+	await tick();
+	expect(service.isCancelled(owner, ref)).toBe(true);
+	expect(queue.jobs(owner)).toHaveLength(0);
+	expect(queue.turns()).toHaveLength(0);
+});
+
 test("ACK 后原待办暂缺时不开工，内容改变后旧许可作废", async () => {
 	const { service, host, queue, token, claimed } = fixture();
 	const ref = await claimed();
