@@ -1,4 +1,9 @@
-import type { ChannelReview, DeviceApplicationHost, DeviceTurnRef, DirectDeviceAuthority } from "@openagentkit/device-sdk/channel";
+import type {
+	ChannelReview,
+	DeviceApplicationHost,
+	DeviceTurnRef,
+	DirectDeviceAuthority,
+} from "@openagentkit/device-sdk/channel";
 import type { DeviceSubmission } from "@openagentkit/device-sdk/routing";
 import { type DeviceDispatchService, type DeviceJob, isDirectSession } from "@openagentkit/device-server";
 import { eventDataOf, KitError, type SessionEvent, threadIdOf } from "@openagentkit/sdk/protocol";
@@ -79,7 +84,15 @@ export class DeviceHost implements DeviceApplicationHost {
 		private readonly binding: Readonly<{ owner: string; workspace: string }>,
 		private readonly dispatch: Pick<
 			DeviceDispatchService,
-			"devices" | "locate" | "submit" | "jobForTurn" | "cancelTurn" | "recoverSubmission" | "acceptedHash" | "bindDirect" | "directResult"
+			| "devices"
+			| "locate"
+			| "submit"
+			| "jobForTurn"
+			| "cancelTurn"
+			| "recoverSubmission"
+			| "acceptedHash"
+			| "bindDirect"
+			| "directResult"
 		>,
 		private readonly history: Pick<SessionHistoryService, "readSessionHistory">,
 		private readonly gateway: Pick<ProviderGateway, "getSession" | "getLocalTools">,
@@ -173,7 +186,7 @@ export class DeviceHost implements DeviceApplicationHost {
 	async preview(turn: DeviceTurnRef) {
 		const job = await this.job(turn);
 		if (isDirectSession(turn.sessionId)) {
-			if (!job || job.state !== "delivered") pending();
+			if (job?.state !== "delivered") pending();
 			const result = this.dispatch.directResult(job, this.binding.workspace);
 			return { text: result.text, jobId: job.jobId, outcome: result.status };
 		}

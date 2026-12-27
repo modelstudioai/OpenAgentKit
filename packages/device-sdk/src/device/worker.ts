@@ -329,17 +329,29 @@ export async function createDeviceWorker(options: DeviceWorkerOptions) {
 		journal.verifyWorkspace();
 		await heartbeat(signal);
 		if (!ready.length) return false;
-		const job = await request("claim", {
-			waitMs, ...(supportsResume && { supportsResume }), ...(options.planner && planningSupported && { supportsPlanning: true }),
-		}, signal);
+		const job = await request(
+			"claim",
+			{
+				waitMs,
+				...(supportsResume && { supportsResume }),
+				...(options.planner && planningSupported && { supportsPlanning: true }),
+			},
+			signal,
+		);
 		if (job === null) return false;
 		validateIdentity(job, device, ready);
 		return handle(job, signal, continuous);
 	}
 	function eligible(job: DeviceAssignment) {
 		if (job.plan !== undefined) {
-			return job.plan === true && !!options.planner && !job.write &&
-				job.previousJobId === undefined && job.path === undefined && validTarget(job, journal.workspace, acceptTarget);
+			return (
+				job.plan === true &&
+				!!options.planner &&
+				!job.write &&
+				job.previousJobId === undefined &&
+				job.path === undefined &&
+				validTarget(job, journal.workspace, acceptTarget)
+			);
 		}
 		if (job.previousJobId && !supportsResume) return false;
 		if (!validTarget(job, journal.workspace, acceptTarget)) return false;

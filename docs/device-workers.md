@@ -86,7 +86,15 @@ node packages/device-sdk/examples/dist/device-worker-example.mjs --url https://k
 设备端从 `@openagentkit/device-sdk/worker` 导入 `createDeviceWorker`，显式注入受限的 `drivers`。
 未注册驱动会在配对前失败。Worker 只报告本机已注册且获准的执行器，不会自动安装、登录或替换执行器。
 执行器 ID 遵守 `^[a-z][a-z0-9_-]{0,63}$`，由宿主实现独立的登录和运行权限隔离。
-当前通用 Worker 只读，即使成员批准了写入，也会在 ACK 前拒绝写任务。
+默认只读。写入需配对范围允许、逐轮审批通过，并由宿主提供 `allowWrite` 回调逐次复核目标。缺任一条件都不能开工。
+
+### 独立进程嵌入调度
+
+宿主可以在本机用 `openDeviceServer({ directory })` 打开独占队列，调用 `start(host, policy)` 绑定受信会话适配器。
+将设备端的 POST 请求 `/api/kit/device-worker/<action>` 交给 `dispatchWorkerRequest(service, action, token, body, signal)`，
+首次配对传空令牌，其他操作传 Bearer 对应的设备令牌。成功返回值包装在 `{ data }` 中，失败按 `DeviceError.code` 映射。
+宿主负责证书、监听范围、请求大小和断线取消。跨机使用 HTTPS，明文只在回环地址开放。设备端接口不提供成员管理、
+审批、邀请或应用调用。调度机自身也可以使用独立配对主动领单。退出时先关闭监听并等待请求结束，再调用 `close()`。
 
 ## 如何确定目标
 

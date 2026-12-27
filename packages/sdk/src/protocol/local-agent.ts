@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { eventDataOf, functionEventCompleted, functionThreadOf, type SessionEvent, sessionStatusOf, stopReasonOf } from "./events.ts";
+import {
+	eventDataOf,
+	functionEventCompleted,
+	functionThreadOf,
+	type SessionEvent,
+	sessionStatusOf,
+	stopReasonOf,
+} from "./events.ts";
 
 const id = z.string().regex(/^[a-zA-Z0-9_:\-+=./]{1,220}$/u);
 const task = z.strictObject({

@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { localAgentTargets } from "@openagentkit/device-sdk";
-import type { DirectDeviceAuthority, DeviceTurnRef } from "@openagentkit/device-sdk/channel";
-import { directDigest, DirectJobs, isDirectSession } from "./direct.js";
+import type { DeviceTurnRef, DirectDeviceAuthority } from "@openagentkit/device-sdk/channel";
 import type {
 	DeviceRoutingDecision,
 	DeviceRoutingInput,
@@ -21,6 +20,7 @@ import type {
 	DeviceStore,
 	DeviceTurn,
 } from "./contract.js";
+import { DirectJobs, directDigest, isDirectSession } from "./direct.js";
 import { DeviceError } from "./errors.js";
 import type { DeviceDispatchHost, SubmissionKey } from "./host.js";
 import { DeviceLookups } from "./lookups.js";
@@ -582,8 +582,14 @@ export class DeviceDispatchService {
 	}
 	private async describe(job: DeviceJob) {
 		const { task } = await this.current(job);
-		return { agent: job.agent, project: job.project, objective: task.objective, path: task.path, write: job.write,
-			...("plan" in task && task.plan && { plan: true as const }) };
+		return {
+			agent: job.agent,
+			project: job.project,
+			objective: task.objective,
+			path: task.path,
+			write: job.write,
+			...("plan" in task && task.plan && { plan: true as const }),
+		};
 	}
 	async preview(owner: string, id: string) {
 		return this.describe(this.queue.job(owner, id));

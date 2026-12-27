@@ -34,7 +34,9 @@ const digest = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).di
 /** 仅核对已经存在的工具回执，不能用于派单或开工。 */
 export function verifiedDeviceReceipt(events: readonly SessionEvent[], job: DeviceJob) {
 	const outputs = events.filter(
-		(e) => e.type === "function_call_output" && (eventDataOf(e)?.call_id === job.callId || e.metadata?.call_id === job.callId),
+		(e) =>
+			e.type === "function_call_output" &&
+			(eventDataOf(e)?.call_id === job.callId || e.metadata?.call_id === job.callId),
 	);
 	const [receipt] = outputs;
 	if (outputs.length !== 1 || !receipt || !matchesOutput(receipt, job)) return;

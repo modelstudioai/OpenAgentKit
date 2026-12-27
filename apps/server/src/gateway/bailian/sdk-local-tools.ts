@@ -2,8 +2,8 @@ import { KitError } from "@openagentkit/sdk/protocol";
 import { ApiError, getSession, type ProjectRuntimeContext, sendRemoteSessionEvents } from "@openagentpack/sdk";
 import { withSendRejection } from "../shared/send-error.ts";
 import type { GatewayLocalTools, ProviderGateway } from "../types.ts";
-import { verifiedKitSession } from "./sdk-write-protection.ts";
 import { verifiedDeviceSession } from "./sdk-device-session.ts";
+import { verifiedKitSession } from "./sdk-write-protection.ts";
 
 const record = (value: unknown): value is Record<string, unknown> =>
 	!!value && typeof value === "object" && !Array.isArray(value);

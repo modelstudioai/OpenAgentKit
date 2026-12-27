@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { DirectDeviceAuthority, DirectDeviceTask, DeviceTurnRef } from "@openagentkit/device-sdk/channel";
+import type { DeviceTurnRef, DirectDeviceAuthority, DirectDeviceTask } from "@openagentkit/device-sdk/channel";
 import { z } from "zod";
 import type { DeviceJob, DeviceResult, DeviceStore, DeviceTurn } from "./contract.js";
 import { DeviceError } from "./errors.js";
@@ -38,7 +38,7 @@ export class DirectJobs {
 		const binding = this.bindings.get(owner);
 		if (!binding || !id.safeParse(requestId).success) conflict();
 		const task = taskSchema.safeParse(binding.authority.read(requestId)).data;
-		if (!task || !task.objective.trim() || (task.plan && (task.path || task.previousJobId || task.write))) conflict();
+		if (!task?.objective.trim() || (task.plan && (task.path || task.previousJobId || task.write))) conflict();
 		if (task.write && !task.path) conflict();
 		const key = [owner, binding.workspace];
 		const sessionId = "direct_" + digest([...key, task.chain]);
@@ -65,9 +65,19 @@ export class DirectJobs {
 			return ref;
 		}
 		const turn = {
-			...ref, owner, expiresAt: Date.now() + ttl,
-			targets: [{ target: hash, deviceId: task.deviceId, project: task.project, agent: task.agent,
-				writable: task.write, previousJobId: task.previousJobId }],
+			...ref,
+			owner,
+			expiresAt: Date.now() + ttl,
+			targets: [
+				{
+					target: hash,
+					deviceId: task.deviceId,
+					project: task.project,
+					agent: task.agent,
+					writable: task.write,
+					previousJobId: task.previousJobId,
+				},
+			],
 		};
 		q.remember(turn);
 		this.enqueue(q, turn);
@@ -76,13 +86,29 @@ export class DirectJobs {
 
 	enqueue(q: DeviceStore, turn: DeviceTurn) {
 		const { task, hash, sessionId, round, authority } = this.source(turn.owner, turn.turnEventId);
-		if (!authority.active(turn.turnEventId) || sessionId !== turn.sessionId || round !== turn.round || turn.targets[0]?.target !== hash)
+		if (
+			!authority.active(turn.turnEventId) ||
+			sessionId !== turn.sessionId ||
+			round !== turn.round ||
+			turn.targets[0]?.target !== hash
+		)
 			conflict();
 		q.enqueue({
-			owner: turn.owner, sessionId, round, turnEventId: turn.turnEventId, expiresAt: turn.expiresAt,
-			target: hash, deviceId: task.deviceId, project: task.project, agent: task.agent,
-			write: task.write, approvalRequired: task.write, previousJobId: task.previousJobId,
-			requestEventId: turn.turnEventId, callId: round, requestDigest: hash,
+			owner: turn.owner,
+			sessionId,
+			round,
+			turnEventId: turn.turnEventId,
+			expiresAt: turn.expiresAt,
+			target: hash,
+			deviceId: task.deviceId,
+			project: task.project,
+			agent: task.agent,
+			write: task.write,
+			approvalRequired: task.write,
+			previousJobId: task.previousJobId,
+			requestEventId: turn.turnEventId,
+			callId: round,
+			requestDigest: hash,
 		});
 	}
 
