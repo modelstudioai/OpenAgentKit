@@ -14,6 +14,10 @@ export interface ExecutionGroupStrings {
 	processing?: string;
 	answer?: string;
 	confirm?: string;
+	connect?: string;
+	resend?: string;
+	paused?: string;
+	checking?: string;
 	failureCount?: string;
 	stopped?: string;
 	viewProcess?: string;
@@ -35,6 +39,10 @@ const executionGroupStrings: KitStringTable<Required<ExecutionGroupStrings>> = {
 		processing: "正在处理…",
 		answer: "等待回答",
 		confirm: "等待确认",
+		connect: "等待本机授权",
+		resend: "需重新发送",
+		paused: "已暂停",
+		checking: "等待本机响应",
 		failureCount: "{{count}} 项失败",
 		stopped: "已中断",
 		viewProcess: "查看过程",
@@ -54,6 +62,10 @@ const executionGroupStrings: KitStringTable<Required<ExecutionGroupStrings>> = {
 		processing: "Working…",
 		answer: "Waiting for your answer",
 		confirm: "Waiting for approval",
+		connect: "Waiting for local access",
+		resend: "Resend required",
+		paused: "Paused",
+		checking: "Waiting for device",
 		failureCount: "Failed: {{count}}",
 		stopped: "Interrupted",
 		viewProcess: "View activity",

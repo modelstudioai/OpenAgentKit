@@ -90,6 +90,8 @@ export interface LocalToolsState extends z.infer<typeof catalog> {
 	automatic: boolean;
 	busy: boolean;
 	running?: string;
+	/** 仅用于匹配本机正在执行的请求，拒绝回填不代表执行。 */
+	executingRequestId?: string;
 	pending?: LocalToolCall;
 	error?: string;
 	/** 显示层按稳定标识翻译，不能把连接异常原文或工具参数用作界面文案。 */
@@ -515,12 +517,20 @@ export function createLocalToolsController(client: Client, host: Host) {
 		handled.add(key(call));
 		retryResult = undefined;
 	}
+	function beginCall(call: LocalToolCall, decision?: Decision) {
+		runningCall = call;
+		set({
+			busy: true,
+			running: call.name,
+			executingRequestId: decision === false ? undefined : call.request_event_id,
+			pending: undefined,
+		});
+	}
 	async function execute(id: string, current: Binding, call: LocalToolCall, signal: AbortSignal, decision?: Decision) {
 		const write = turn?.write;
 		if (write) guardedBinding = true;
 		const scope = guardedBinding ? { turnEventId: turn?.eventId, writeTarget: write?.target } : {};
-		runningCall = call;
-		set({ busy: true, running: call.name, pending: undefined });
+		beginCall(call, decision);
 		try {
 			signal.throwIfAborted();
 			const approved = !!decision || (authorized() && current.confirm.includes(call.name));
@@ -539,6 +549,9 @@ export function createLocalToolsController(client: Client, host: Host) {
 						);
 			signal.throwIfAborted();
 			if (write && writes.has(call.name) && value.is_error) write.blocked = true;
+			// 等待回填时不再显示正在操作文件。保留 running 供原有取消与对账逻辑使用。
+			set({ executingRequestId: undefined });
+			signal.throwIfAborted();
 			await submit(id, call, withIdentity(call, value), signal);
 		} finally {
 			if (runningCall === call) runningCall = undefined;
@@ -700,7 +713,12 @@ export function createLocalToolsController(client: Client, host: Host) {
 		if (signal.aborted) return;
 		reading = false;
 		// 手动核对也可能被阶段变化打断。只要原结果还在，就保持暂停。
-		set({ busy: false, running: undefined, ...(retryResult ? failure(new LocalToolError("receipt")) : {}) });
+		set({
+			busy: false,
+			running: undefined,
+			executingRequestId: undefined,
+			...(retryResult ? failure(new LocalToolError("receipt")) : {}),
+		});
 		if (state().pending || state().error) return;
 		scheduleCheck(submitted);
 	}
@@ -882,7 +900,7 @@ export function createLocalToolsController(client: Client, host: Host) {
 		resetPermission();
 		const { signal } = generation;
 		const running = state().running;
-		set({ busy: true });
+		set({ busy: true, executingRequestId: undefined });
 		// 先封住旧一轮的执行和回填。中断未确认前保留审批卡，禁止再次决策。
 		const { interrupted, canceled } = await interruptBoth(interrupt);
 		if (signal.aborted) return;

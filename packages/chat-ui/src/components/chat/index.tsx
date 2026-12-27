@@ -6,6 +6,7 @@ import type { ActionsFeedbackValue } from "../actions/index.tsx";
 import { ArrowDownIcon } from "../icons/index.tsx";
 import { resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import { MessageList, type MessageListRef, workspacePadding } from "../message-list/index.tsx";
+import type { ToolWaits } from "../process/execution-group/compact.ts";
 import {
 	Sender,
 	type SenderMcpServer,
@@ -25,7 +26,7 @@ import chatStrings, { type ChatStrings } from "./strings.ts";
 export function Chat({
 	messages,
 	processDisplay,
-	pendingApprovalIds,
+	toolWaits,
 	variant = "default",
 	turnRunning = false,
 	sending = false,
@@ -55,7 +56,7 @@ export function Chat({
 	messages: ChatMessage[];
 	/** 简洁模式下仅显示执行摘要，省略时保留默认时间线。 */
 	processDisplay?: "detailed" | "compact";
-	pendingApprovalIds?: readonly string[];
+	toolWaits?: ToolWaits;
 	/** workspace 将消息、输入与审批对齐到居中阅读列；默认保留原有布局。 */
 	variant?: "default" | "workspace";
 	turnRunning?: boolean;
@@ -194,7 +195,7 @@ export function Chat({
 				<MessageList
 					messages={messages}
 					processDisplay={processDisplay}
-					pendingApprovalIds={pendingApprovalIds}
+					toolWaits={toolWaits}
 					variant={variant}
 					onArtifactDownload={onArtifactDownload}
 					onArtifactOpen={onArtifactOpen}

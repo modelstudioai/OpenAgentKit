@@ -75,7 +75,7 @@ import {
 	LocalToolsSendError,
 	type LocalWorkspace,
 } from "./lib/local-tools.ts";
-import { pendingApprovalIds } from "./lib/process-display.ts";
+import { toolWaits } from "./lib/process-display.ts";
 import { canPreviewSessionArtifact } from "./lib/session-artifacts.ts";
 import { useRefreshOnFocus } from "./lib/use-refresh-on-focus.ts";
 import { type NavigateFn, useRoute } from "./lib/use-route.ts";
@@ -895,7 +895,7 @@ function ChatView({
 					<Chat
 						variant="workspace"
 						processDisplay={mode}
-						pendingApprovalIds={pendingApprovalIds(mode, readOnly, chat.approvals, tools.state.pending)}
+						toolWaits={toolWaits(mode, readOnly, chat.messages.at(-1), chat.approvals, tools.state)}
 						messages={chat.messages}
 						multiAgent={chat.multiAgent}
 						turnRunning={chat.turnRunning}

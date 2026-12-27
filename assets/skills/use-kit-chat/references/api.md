@@ -1029,7 +1029,7 @@ export function createLocalToolsController(client: Client, host: Host): { getSna
 ```
 
 
-<!-- source-sha256: eed0f6292efbb394872ad0415af211704e0588857acacad69ffd55869ecf6dc0; doc-sha256: c8a437ebedca9d68337de09d6fd743f349f961953e417b67210ff3456ed6c5df -->
+<!-- source-sha256: a6fdf480f1cb0430562517ea8bd9eb4f7011208d93f22cf928f44a53cd44ca4e; doc-sha256: c8a437ebedca9d68337de09d6fd743f349f961953e417b67210ff3456ed6c5df -->
 
 ## LocalToolsState
 
@@ -1056,6 +1056,7 @@ import type { LocalToolsState } from "@openagentkit/sdk/sessions";
 | `automatic` | 是 | `boolean` |
 | `busy` | 是 | `boolean` |
 | `running` | 否 | `string \| undefined` |
+| `executingRequestId` | 否 | `string \| undefined` |
 | `pending` | 否 | `{ name: string; arguments: Record<string, unknown>; request_event_id: string; call_id: string; session_thread_id?: string \| undefined; } \| undefined` |
 | `error` | 否 | `string \| undefined` |
 | `errorCode` | 否 | `"unsupported" \| "failed" \| "stale" \| "upgradeRequired" \| "remote" \| "targetChanged" \| "receipt" \| "execution" \| undefined` |
@@ -1064,7 +1065,7 @@ import type { LocalToolsState } from "@openagentkit/sdk/sessions";
 | `diagnostics` | 是 | `string[]` |
 | `issues` | 否 | `{ code: "mcpConfig" \| "mcpUnavailable" \| "skillDirectory" \| "skillUnreadable"; name?: string \| undefined; }[] \| undefined` |
 
-<!-- source-sha256: eed0f6292efbb394872ad0415af211704e0588857acacad69ffd55869ecf6dc0; doc-sha256: c8a437ebedca9d68337de09d6fd743f349f961953e417b67210ff3456ed6c5df -->
+<!-- source-sha256: a6fdf480f1cb0430562517ea8bd9eb4f7011208d93f22cf928f44a53cd44ca4e; doc-sha256: c8a437ebedca9d68337de09d6fd743f349f961953e417b67210ff3456ed6c5df -->
 
 ## LocalToolCall
 
@@ -2160,7 +2161,7 @@ export type MessageFileAssociation = { event_ids: string[]; files: { file_id: st
 来自 `@openagentkit/sdk/messages`。
 
 ```ts
-export type MessagePart = ({ type: "text"; text: string; } | { type: "reasoning"; text: string; status?: "streaming" | "done" | "failed" | "interrupted"; startedAt?: string; } | { type: "tool"; toolId: string; toolSource?: "local" | "cloud"; extensionLabel?: string; catalogThread?: string; name: string; status: "running" | "done" | "error"; input?: unknown; output?: unknown; startedAt?: string; endedAt?: string; } | { type: "artifact"; artifact: ArtifactDescriptor; } | { type: "attachment"; file: AttachmentRef; } | { type: "status"; text: string; } | { type: "sub-agent"; threadId: string; } | { type: "unknown"; label: string; value: unknown; }) & { id?: string; };
+export type MessagePart = ({ type: "text"; text: string; } | { type: "reasoning"; text: string; status?: "streaming" | "done" | "failed" | "interrupted"; startedAt?: string; } | { type: "tool"; toolId: string; toolRequest?: { kind: "function_call" | "tool_call" | "mcp_call"; threadId: string; eventId?: string; }; toolSource?: "local" | "cloud"; extensionLabel?: string; catalogThread?: string; name: string; status: "running" | "done" | "error"; input?: unknown; output?: unknown; startedAt?: string; endedAt?: string; } | { type: "artifact"; artifact: ArtifactDescriptor; } | { type: "attachment"; file: AttachmentRef; } | { type: "status"; text: string; } | { type: "sub-agent"; threadId: string; } | { type: "unknown"; label: string; value: unknown; }) & { id?: string; };
 ```
 
 | 字段 | 必填 | 类型 |

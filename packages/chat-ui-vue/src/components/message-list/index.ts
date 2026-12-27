@@ -10,6 +10,7 @@ import {
 	useAnchorRailSync,
 } from "../message-anchor-rail/index.ts";
 import messageAnchorRailStrings from "../message-anchor-rail/strings.ts";
+import type { ToolWaits } from "../process/execution-group/compact.ts";
 import { ProcessingIndicator } from "../processing-indicator/index.ts";
 import messageListStrings, { type MessageListStrings } from "./strings.ts";
 
@@ -88,7 +89,7 @@ export const MessageList = defineComponent({
 		historyCursor: { type: [String, null] as unknown as () => string | null, default: null },
 		pending: { type: Boolean, default: false },
 		processDisplay: { type: String as () => "detailed" | "compact", default: "detailed" },
-		pendingApprovalIds: { type: Array as () => readonly string[], default: undefined },
+		toolWaits: { type: Map as PropType<ToolWaits>, default: undefined },
 		pendingLabel: { type: String, default: undefined },
 		anchorRail: { type: Boolean, default: false },
 		virtualize: { type: Boolean, default: true },
@@ -345,7 +346,7 @@ export const MessageList = defineComponent({
 						mcpServers: props.mcpServers,
 						multiAgent: props.multiAgent,
 						processDisplay: props.processDisplay,
-						pendingApprovalIds: message === props.messages.at(-1) ? props.pendingApprovalIds : undefined,
+						toolWaits: message === props.messages.at(-1) ? props.toolWaits : undefined,
 					},
 					{
 						attachment: slots.attachment,

@@ -13,6 +13,7 @@ import { AttachmentFileCard } from "../attachments/index.ts";
 import { CircleXIcon, InfoIcon } from "../icons/index.ts";
 import { resolveStrings, useKitLocale, withIdentifierBreaks } from "../kit-i18n/index.ts";
 import { Markdown } from "../markdown/index.ts";
+import type { ToolWaits } from "../process/execution-group/compact.ts";
 import { ExecutionGroup, isProcessPart, type ProcessPart } from "../process/execution-group/index.ts";
 import { isThreadRunning, SubAgentCard } from "../process/sub-agent-card/index.ts";
 import { ProcessingIndicator } from "../processing-indicator/index.ts";
@@ -379,7 +380,7 @@ export const Message = defineComponent({
 		mcpServers: { type: Array as () => string[], default: undefined },
 		strings: { type: Object as () => Partial<MessageStrings>, default: undefined },
 		processDisplay: { type: String as () => "detailed" | "compact", default: "detailed" },
-		pendingApprovalIds: { type: Array as () => readonly string[], default: undefined },
+		toolWaits: { type: Map as PropType<ToolWaits>, default: undefined },
 		multiAgent: { type: Object, default: undefined },
 		onArtifactDownload: { type: Function as PropType<(fileId: string) => void>, default: undefined },
 		onArtifactOpen: {
@@ -420,7 +421,7 @@ export const Message = defineComponent({
 								createdAt: message.createdAt,
 								messageStreaming: streaming,
 								processDisplay: props.processDisplay,
-								pendingApprovalIds: props.pendingApprovalIds,
+								toolWaits: props.toolWaits,
 								ended: item.ended,
 							}),
 						);

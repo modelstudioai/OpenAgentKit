@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { seedListedAgent, seedPresetAgent } from "./helpers.ts";
+import { seedListedAgent, seedPresetAgent, selectProcessDisplay } from "./helpers.ts";
 
 // 连接码和本机令牌只在测试进程与临时浏览器上下文中传递。
 test.use({ trace: "off" });
@@ -193,10 +193,14 @@ test("本地工具审批：CLI 首发绑定、刷新暂停旧请求、允许和�
 		await expect(approval).toContainText("写入文件");
 		await checkApprovalButtons(approval, ["拒绝", "允许一次", "本轮允许", "会话允许"], "停止本轮");
 		expect(existsSync(target)).toBe(false);
+		await selectProcessDisplay(page, "compact");
+		const summary = page.getByRole("group", { name: "执行过程", exact: true }).last().locator("> summary");
+		await expect(summary).toContainText("等待确认");
 		// 页面关闭后必须使用新的一次性码。新绑定不认领刷新前的请求。
 		const outputsBeforeReload = requests.outputs;
 		await page.reload();
 		await expect(trigger).toContainText("需重发");
+		await expect(summary).toContainText("需重新发送");
 		await expect(trigger.getByTestId("local-tools-folder")).toHaveCount(0);
 		await expect(approval).toHaveCount(0);
 		await connect();
@@ -204,6 +208,8 @@ test("本地工具审批：CLI 首发绑定、刷新暂停旧请求、允许和�
 		await expect(paused).toContainText("本机工作目录或授权已变化，旧请求已暂停。请核对上次结果，停止本轮后重新发起。");
 		await expect(approval).toHaveCount(0);
 		await expect(trigger).toContainText("已暂停");
+		await expect(summary).toContainText("已暂停");
+		await selectProcessDisplay(page, "detailed");
 		await trigger.click();
 		const settings = page.getByRole("dialog", { name: "本地工具" });
 		await expect(settings.getByRole("alert")).toContainText("旧请求已暂停");

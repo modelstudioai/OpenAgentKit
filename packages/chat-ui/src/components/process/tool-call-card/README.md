@@ -11,7 +11,8 @@
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- | --- |
-| `part` | `{ type: "tool"; toolId: string; name: string; toolSource?: "local" \| "cloud"; extensionLabel?: string; catalogThread?: string; status: "running" \| "done" \| "error"; input?: unknown; output?: unknown; startedAt?: string; endedAt?: string; } & { id?: string; }` | 是 | — | 必填，工具分片；字段见 MessagePart |
+| `part` | `{ type: "tool"; toolId: string; toolRequest?: { kind: "function_call" \| "tool_call" \| "mcp_call"; threadId: string; eventId?: string }; name: string; toolSource?: "local" \| "cloud"; extensionLabel?: string; catalogThread?: string; status: "running" \| "done" \| "error"; input?: unknown; output?: unknown; startedAt?: string; endedAt?: string; } & { id?: string; }` | 是 | — | 必填，工具分片；字段见 MessagePart |
+| `waitingLabel` | `string` | 否 | — | 处于等待状态的工具显示对应文案和静态标记。 |
 | `className` | `string` | 否 | — | 同 ReasoningBlock |
 | `contentMaxHeight` | `string` | 否 | `"max-h-80"` | 同 ReasoningBlock |
 

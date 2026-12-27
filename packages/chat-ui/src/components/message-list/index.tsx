@@ -25,6 +25,7 @@ import {
 	useAnchorRailSync,
 } from "../message-anchor-rail/index.tsx";
 import messageAnchorRailStrings from "../message-anchor-rail/strings.ts";
+import type { ToolWaits } from "../process/execution-group/compact.ts";
 import { SubAgentCard } from "../process/sub-agent-card/index.tsx";
 import { ProcessingIndicator } from "../processing-indicator/index.tsx";
 import messageListStrings, { type MessageListStrings } from "./strings.ts";
@@ -70,7 +71,7 @@ const SCALE_TOGGLE_LOCK_MS = 500;
 function MessageRows({
 	messages,
 	processDisplay,
-	pendingApprovalIds,
+	toolWaits,
 	virtual,
 	variant,
 	onArtifactDownload,
@@ -87,7 +88,7 @@ function MessageRows({
 	messages: ChatMessage[];
 	virtual: VirtualRowsState;
 	processDisplay?: "detailed" | "compact";
-	pendingApprovalIds?: readonly string[];
+	toolWaits?: ToolWaits;
 	variant: MessageProps["variant"];
 	onArtifactDownload?: (fileId: string) => void;
 	onArtifactOpen?: (fileId: string, contentType?: string) => void;
@@ -110,7 +111,7 @@ function MessageRows({
 					<Message
 						message={message}
 						processDisplay={processDisplay}
-						pendingApprovalIds={message === messages.at(-1) ? pendingApprovalIds : undefined}
+						toolWaits={message === messages.at(-1) ? toolWaits : undefined}
 						variant={variant}
 						onArtifactDownload={onArtifactDownload}
 						onArtifactOpen={onArtifactOpen}
@@ -225,7 +226,7 @@ function monotonicNow(): number {
 
 interface MessageListProps {
 	processDisplay?: "detailed" | "compact";
-	pendingApprovalIds?: readonly string[];
+	toolWaits?: ToolWaits;
 	messages: ChatMessage[];
 	/** workspace 将消息居中限制在阅读列内，并使用工作区消息样式。 */
 	variant?: MessageProps["variant"];
@@ -293,7 +294,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 		active = true,
 		historyCursor,
 		processDisplay,
-		pendingApprovalIds,
+		toolWaits,
 		pending = false,
 		pendingLabel,
 		approvals,
@@ -643,7 +644,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(function
 							messages={messages}
 							virtual={virtual}
 							processDisplay={processDisplay}
-							pendingApprovalIds={pendingApprovalIds}
+							toolWaits={toolWaits}
 							variant={variant}
 							onArtifactDownload={onArtifactDownload}
 							onArtifactOpen={onArtifactOpen}

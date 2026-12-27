@@ -4,6 +4,7 @@ import { skillInputTokens } from "@openagentkit/sdk/protocol";
 import { computed, defineComponent, h, type PropType, ref } from "vue";
 import { resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import { MessageList, workspacePadding } from "../message-list/index.ts";
+import type { ToolWaits } from "../process/execution-group/compact.ts";
 import { Sender, type SenderSelection } from "../sender/index.ts";
 import { Suggestion, type SuggestionItem } from "../suggestion/index.ts";
 import chatStrings, { type ChatStrings } from "./strings.ts";
@@ -17,7 +18,7 @@ export const Chat = defineComponent({
 		messages: { type: Array as () => ChatMessage[], required: true },
 		variant: { type: String as () => "default" | "workspace", default: "default" },
 		processDisplay: { type: String as () => "detailed" | "compact", default: "detailed" },
-		pendingApprovalIds: { type: Array as () => readonly string[], default: undefined },
+		toolWaits: { type: Map as PropType<ToolWaits>, default: undefined },
 		turnRunning: { type: Boolean, default: false },
 		sending: { type: Boolean, default: false },
 		canSend: { type: Boolean, default: true },
@@ -93,7 +94,7 @@ export const Chat = defineComponent({
 						mcpServers: mcpNames.value,
 						multiAgent: props.multiAgent,
 						processDisplay: props.processDisplay,
-						pendingApprovalIds: props.pendingApprovalIds,
+						toolWaits: props.toolWaits,
 					},
 					{
 						empty: slots.empty,

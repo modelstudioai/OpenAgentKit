@@ -519,7 +519,7 @@ export function transformSessionEvent({ messages, event, identity }: MessageTran
 ```
 
 
-<!-- source-sha256: 48146f7153c8dda5d62275c751bfe0581da0bb60acb55dc375c2673a5c5b09db; doc-sha256: 2880ad06449f8ee03d21516df73b495847ca615bef06d20c50da0bdc296bace0 -->
+<!-- source-sha256: 3210a16e7d34a1405b6f9f966bfe9aa5fb25eb1cca96a4b4ba6c8f49dbf01f8c; doc-sha256: 2880ad06449f8ee03d21516df73b495847ca615bef06d20c50da0bdc296bace0 -->
 
 ## MessageTransformer
 
@@ -536,7 +536,7 @@ export type MessageTransformer = (input: MessageTransformInput) => MessageTransf
 ```
 
 
-<!-- source-sha256: 3a78168d3be0c09f2029745ed085df6841e69bbc464fda5251a01d2b7156ab41; doc-sha256: 2880ad06449f8ee03d21516df73b495847ca615bef06d20c50da0bdc296bace0 -->
+<!-- source-sha256: 02d2e44a60545f87c03c8ade1fac1504b976a57f44de4f98eacf52434d57faa1; doc-sha256: 2880ad06449f8ee03d21516df73b495847ca615bef06d20c50da0bdc296bace0 -->
 
 ## MessageTransformInput
 
@@ -559,7 +559,7 @@ import type { MessageTransformInput } from "@openagentkit/sdk/messages";
 | `event` | 是 | `{ type: string; event_id?: string \| undefined; role?: string \| undefined; created_at?: string \| undefined; content?: { [x: string]: unknown; type: string; text?: string \| undefined; data?: unknown; }[] \| undefined; metadata?: Record<string, unknown> \| undefined; is_error?: boolean \| null \| undefined; code?: string \| null \| undefined; message?: string \| null \| undefined; }` |
 | `identity` | 是 | `string` |
 
-<!-- source-sha256: 3a78168d3be0c09f2029745ed085df6841e69bbc464fda5251a01d2b7156ab41; doc-sha256: 2880ad06449f8ee03d21516df73b495847ca615bef06d20c50da0bdc296bace0 -->
+<!-- source-sha256: 02d2e44a60545f87c03c8ade1fac1504b976a57f44de4f98eacf52434d57faa1; doc-sha256: 2880ad06449f8ee03d21516df73b495847ca615bef06d20c50da0bdc296bace0 -->
 
 ## MessageTransformResult
 
@@ -581,7 +581,7 @@ import type { MessageTransformResult } from "@openagentkit/sdk/messages";
 | `messages` | 是 | `ChatMessage[]` |
 | `artifacts` | 否 | `ArtifactDescriptor[] \| undefined` |
 
-<!-- source-sha256: 3a78168d3be0c09f2029745ed085df6841e69bbc464fda5251a01d2b7156ab41; doc-sha256: 2880ad06449f8ee03d21516df73b495847ca615bef06d20c50da0bdc296bace0 -->
+<!-- source-sha256: 02d2e44a60545f87c03c8ade1fac1504b976a57f44de4f98eacf52434d57faa1; doc-sha256: 2880ad06449f8ee03d21516df73b495847ca615bef06d20c50da0bdc296bace0 -->
 
 ## createKitChatProvider
 
@@ -1602,7 +1602,7 @@ import type { MemberSessionStorage } from "@openagentkit/sdk/auth";
 来自 `@openagentkit/sdk/messages`。
 
 ```ts
-export type MessagePart = ({ type: "text"; text: string; } | { type: "reasoning"; text: string; status?: "streaming" | "done" | "failed" | "interrupted"; startedAt?: string; } | { type: "tool"; toolId: string; toolSource?: "local" | "cloud"; extensionLabel?: string; catalogThread?: string; name: string; status: "running" | "done" | "error"; input?: unknown; output?: unknown; startedAt?: string; endedAt?: string; } | { type: "artifact"; artifact: ArtifactDescriptor; } | { type: "attachment"; file: AttachmentRef; } | { type: "status"; text: string; } | { type: "sub-agent"; threadId: string; } | { type: "unknown"; label: string; value: unknown; }) & { id?: string; };
+export type MessagePart = ({ type: "text"; text: string; } | { type: "reasoning"; text: string; status?: "streaming" | "done" | "failed" | "interrupted"; startedAt?: string; } | { type: "tool"; toolId: string; toolRequest?: { kind: "function_call" | "tool_call" | "mcp_call"; threadId: string; eventId?: string; }; toolSource?: "local" | "cloud"; extensionLabel?: string; catalogThread?: string; name: string; status: "running" | "done" | "error"; input?: unknown; output?: unknown; startedAt?: string; endedAt?: string; } | { type: "artifact"; artifact: ArtifactDescriptor; } | { type: "attachment"; file: AttachmentRef; } | { type: "status"; text: string; } | { type: "sub-agent"; threadId: string; } | { type: "unknown"; label: string; value: unknown; }) & { id?: string; };
 ```
 
 | 字段 | 必填 | 类型 |

@@ -13,6 +13,8 @@ import {
 	compactSummary,
 	compactTrigger,
 	reasoningKey,
+	type ToolWaits,
+	waitLabel,
 } from "./compact.ts";
 import executionGroupStrings, { type ExecutionGroupStrings } from "./strings.ts";
 
@@ -69,6 +71,25 @@ function useGroupElapsed(parts: ProcessPart[], createdAt: string | undefined, ru
 	return useElapsed(start, running, end > 0 ? new Date(end).toISOString() : undefined);
 }
 
+function CompactSummary({ brief, sources }: { brief: ReturnType<typeof compactSummary>; sources: string }) {
+	return (
+		<summary className={compactTrigger}>
+			<span
+				data-source-summary={brief.includesSources ? "" : undefined}
+				className={brief.failed ? "text-[var(--kit-danger)]" : undefined}
+			>
+				{brief.label}
+			</span>
+			{!brief.includesSources && sources && (
+				<span data-source-summary="" className="min-w-0 truncate group-open/exec:hidden">
+					{sources}
+				</span>
+			)}
+			<ChevronRightIcon className={compactArrow} />
+		</summary>
+	);
+}
+
 function DetailedSummary({
 	state,
 	label,
@@ -116,7 +137,7 @@ function DetailedSummary({
 export function ExecutionGroup({
 	parts: inputParts,
 	processDisplay,
-	pendingApprovalIds,
+	toolWaits,
 	createdAt,
 	messageStreaming = false,
 	ended = false,
@@ -125,7 +146,7 @@ export function ExecutionGroup({
 }: {
 	parts: ProcessPart[];
 	processDisplay?: "detailed" | "compact";
-	pendingApprovalIds?: readonly string[];
+	toolWaits?: ToolWaits;
 	createdAt?: string;
 	/** 所属消息仍在流式输出：最后一组保持展开等待后续步骤，已结束的组照常收起。 */
 	messageStreaming?: boolean;
@@ -148,7 +169,7 @@ export function ExecutionGroup({
 	}, [processDisplay]);
 	const brief =
 		processDisplay === "compact"
-			? compactSummary(parts, strings, messageStreaming && !ended, pendingApprovalIds)
+			? compactSummary(parts, strings, messageStreaming && !ended, toolWaits, toolSummaryStrings[locale].source)
 			: null;
 	const elapsed = useGroupElapsed(parts, createdAt, running && (!brief || expanded));
 	const label = strings[state];
@@ -164,15 +185,7 @@ export function ExecutionGroup({
 			className={`kit-collapse group/exec min-w-0 text-[length:var(--kit-text-label)] animate-[var(--kit-animate-in)] ${className}`}
 		>
 			{brief ? (
-				<summary className={compactTrigger}>
-					<span className={brief.failed ? "text-[var(--kit-danger)]" : undefined}>{brief.label}</span>
-					{sources && (
-						<span data-source-summary="" className="min-w-0 truncate group-open/exec:hidden">
-							{sources}
-						</span>
-					)}
-					<ChevronRightIcon className={compactArrow} />
-				</summary>
+				<CompactSummary brief={brief} sources={sources} />
 			) : (
 				<DetailedSummary state={state} label={label} sources={sources} elapsed={elapsed} />
 			)}
@@ -183,7 +196,11 @@ export function ExecutionGroup({
 					part.type === "reasoning" ? (
 						<ReasoningBlock key={reasoningKey(part, parts[index - 1])} text={part.text} status={part.status} />
 					) : (
-						<ToolCallCard key={part.id ?? part.toolId} part={part} />
+						<ToolCallCard
+							key={part.id ?? part.toolId}
+							part={part}
+							waitingLabel={brief ? waitLabel(part, strings, toolWaits) : undefined}
+						/>
 					),
 				)}
 			</div>

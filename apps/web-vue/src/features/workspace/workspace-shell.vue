@@ -61,12 +61,7 @@ import {
 	LocalToolsSendError,
 	localToolWaiting,
 } from "../../lib/local-tools.ts";
-import {
-	type ProcessDisplay,
-	pendingApprovalIds,
-	processDisplays,
-	processPreference,
-} from "../../lib/process-display.ts";
+import { type ProcessDisplay, processDisplays, processPreference, toolWaits } from "../../lib/process-display.ts";
 import { createSessionArtifacts } from "../../lib/session-artifacts.ts";
 import { useRoute } from "../../lib/use-route.ts";
 import LanguageSwitcher from "../auth/language-switcher.vue";
@@ -1129,7 +1124,7 @@ function stopChat() {
 				v-else-if="currentAgent || sessionDetail"
 				:messages="chat.messages.value"
 				:process-display="processDisplay"
-				:pending-approval-ids="pendingApprovalIds(processDisplay, readOnly, chat.approvals.value, tools.pending)"
+				:tool-waits="toolWaits(processDisplay, readOnly, chat.messages.value.at(-1), chat.approvals.value, tools)"
 				variant="workspace"
 				anchor-rail
 				:turn-running="chat.turnRunning.value"

@@ -42,6 +42,25 @@ describe("ExecutionGroup（Vue）", () => {
 		expect((wrapper.element as HTMLDetailsElement).open).toBe(false);
 	});
 
+	it("同组同一调用 ID 的审批只标在匹配来源与步骤上", () => {
+		const cloud = {
+			id: "cloud",
+			type: "tool",
+			name: "read",
+			toolSource: "cloud",
+			toolId: "shared",
+			status: "running",
+		} as const;
+		const local = { ...cloud, id: "local", name: "kit_local_write", toolSource: "local" } as const;
+		const wrapper = mount(ExecutionGroup, {
+			props: { parts: [cloud, local], processDisplay: "compact", toolWaits: new Map([["local", "confirm" as const]]) },
+		});
+		const summaries = wrapper.findAll("summary");
+		expect(summaries[0]?.text()).toBe("云端 · 本机 (等待确认)");
+		expect(summaries[1]?.text()).toContain("执行中");
+		expect(summaries[2]?.text()).toContain("等待确认");
+	});
+
 	it("渲染头部状态与每一条过程（步数计数随设计稿 312:14842 移除）", async () => {
 		const wrapper = mount(ExecutionGroup, { props: { parts } });
 		expect(wrapper.text()).not.toContain("步");

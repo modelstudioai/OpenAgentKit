@@ -68,6 +68,7 @@ function ExecutionFixture() {
 	];
 	// 简洁用例先只收到思考，下一帧追加正文及工具，思考分片仍未收到独立结束帧。
 	if (compact && stage === 0) messages[0]!.parts = messages[0]!.parts.slice(0, 2);
+	if (compact && stage === 1) messages[0]!.parts.pop();
 	return (
 		<main className="flex min-h-full min-w-0 flex-col">
 			<div className="flex flex-wrap gap-3 border-b border-[var(--kit-border)] p-4">

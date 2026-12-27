@@ -13,9 +13,10 @@ test("简洁过程：运行中不自动展开，手动展开跨快照和结束�
 	await expect(runs).toHaveCount(3);
 	await expect(thinking).toHaveText("查看思考");
 	await expect(runs.nth(1).locator("> summary")).toHaveText("正在处理…");
-	await expect(runs.last().locator("> summary")).toContainText("1 项失败");
+	await expect(runs.last().locator("> summary")).toHaveText("正在处理… · 1 项失败");
 	await expect(page.getByText(/已确认结算单号有效/).last()).toBeVisible();
 	await page.getByText("完成执行").click();
+	await expect(runs.last().locator("> summary")).toHaveText("1 项失败");
 	await expect(thinking).toHaveText("查看思考");
 	await expect(page.getByText(/已整理可以确认的结果/).last()).toBeVisible();
 	await expect(runs.nth(1)).not.toHaveAttribute("open", "");

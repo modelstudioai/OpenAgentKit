@@ -13,7 +13,7 @@
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `processDisplay` | `"detailed" \| "compact"` | 否 | `"detailed"` | 详细模式按生命周期展开执行组。简洁模式只显示一行摘要，手动展开查看耗时和步骤。 |
-| `pendingApprovalIds` | `readonly string[]` | 否 | — | 当前主对话待审批的调用 ID，仅用于匹配简洁摘要的等待状态，审批卡独立展示。 |
+| `toolWaits` | `ReadonlyMap<string, "confirm" \| "connect" \| "resend" \| "paused" \| "checking">` | 否 | — | 简洁模式下以当前助手消息的工具分片 `id` 标记待确认、待授权、需重发、已暂停或等待响应。审批卡独立展示。 |
 | `message` | `ChatMessage` | 是 | — | 必填，单条消息的展示模型，见下表 |
 | `variant` | `"default" \| "workspace"` | 否 | `"default"` | 消息布局；工作区下用户为气泡，Agent 正文无外框 |
 | `onArtifactDownload` | `((fileId: string) => void)` | 否 | — | 交付文件下载，由调用方通过 Kit server 或自有后端完成 |

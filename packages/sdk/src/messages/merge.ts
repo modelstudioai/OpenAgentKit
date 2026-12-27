@@ -150,6 +150,14 @@ function beginCatalog(part: ToolPart, event: SessionEvent, thread: string) {
 	if (!failed) part.catalogThread = thread;
 }
 
+function toolRequest(event: SessionEvent): ToolPart["toolRequest"] {
+	const kind = event.type;
+	const threadId = functionThreadOf(event);
+	if (threadId && (kind === "function_call" || kind === "tool_call" || kind === "mcp_call")) {
+		return { kind, threadId, eventId: event.event_id ?? undefined };
+	}
+}
+
 function attachToolSource(messages: ChatMessage[], part: ToolPart, event: SessionEvent) {
 	if (event.type === "tool_call" || event.type === "mcp_call") {
 		part.toolSource = "cloud";
@@ -184,6 +192,7 @@ function applyToolEvent(
 		delete part.catalogThread;
 		delete part.extensionLabel;
 		delete part.toolSource;
+		part.toolRequest = toolRequest(event);
 		if (input !== undefined) part.input = structuredClone(input);
 		attachToolSource(messages, part, event);
 		return;

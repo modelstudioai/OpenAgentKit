@@ -1,7 +1,7 @@
 import { expect, test } from "./fixtures.ts";
-import { openSessionList, seedListedAgent } from "./helpers.ts";
+import { seedListedAgent, seedPresetAgent, selectProcessDisplay } from "./helpers.ts";
 
-test("执行过程偏好：历史即时切换、刷新、审批与草稿", async ({ page, request, isMobile }, info) => {
+test("执行过程偏好：历史即时切换、刷新、审批与草稿", async ({ page, request }, info) => {
 	await seedListedAgent(request);
 	await page.goto("/chat/e2e-agent");
 	const sends: string[] = [];
@@ -9,19 +9,6 @@ test("执行过程偏好：历史即时切换、刷新、审批与草稿", async
 		if (req.method() === "POST" && /\/(messages|tool-approvals)$/.test(req.url()))
 			sends.push(new URL(req.url()).pathname.split("/").at(-1)!);
 	});
-	const selectMode = async (mode: "compact" | "detailed") => {
-		await openSessionList(page);
-		await page.getByTestId("sidebar-user-trigger").click();
-		const trigger = page.getByTestId("process-display");
-		const option = page.getByTestId(`process-display-${mode}`);
-		if (!(await option.isVisible())) await trigger.click();
-		await expect(option).toBeInViewport({ ratio: 0.99 });
-		if (mode === "compact") await page.screenshot({ path: info.outputPath("settings.png"), animations: "disabled" });
-		await option.click();
-		await expect(trigger).toBeHidden();
-		await expect(page.getByTestId("sidebar-user-trigger")).toBeFocused();
-		if (isMobile) await page.getByRole("button", { name: "关闭导航菜单", exact: true }).click();
-	};
 	const input = page.getByLabel("消息输入");
 	const send = page.getByRole("button", { name: "发送", exact: true });
 	await input.fill("写一份报告 artifact");
@@ -32,7 +19,7 @@ test("执行过程偏好：历史即时切换、刷新、审批与草稿", async
 	await expect(send).toBeVisible();
 	await input.fill("切换显示时保留草稿");
 	await expect(send).toBeEnabled();
-	await selectMode("compact");
+	await selectProcessDisplay(page, "compact", info.outputPath("settings.png"));
 	await expect(input).toHaveText("切换显示时保留草稿");
 	await expect(runs.first().locator("> summary")).toContainText("查看思考");
 	await expect(last).toContainText("查看过程");
@@ -53,10 +40,27 @@ test("执行过程偏好：历史即时切换、刷新、审批与草稿", async
 	const write = page.getByRole("region", { name: "工具审批 write_file", exact: true });
 	await expect(write).toBeVisible();
 	await input.fill("审批期间保留");
-	await selectMode("detailed");
+	await selectProcessDisplay(page, "detailed");
 	await expect(input).toHaveText("审批期间保留");
 	await expect(runs.first().locator("> summary")).toContainText("已执行");
 	await write.getByRole("button", { name: "拒绝", exact: true }).click();
 	await expect(send).toBeEnabled();
 	expect(sends).toEqual(["messages", "messages", "tool-approvals", "tool-approvals"]);
+});
+
+test("执行过程偏好：未授权的本机写入显示需重发，展开也不宣称已执行", async ({ page, request }, info) => {
+	const slug = `display-${Date.now().toString(36)}-${info.project.name}`;
+	await seedPresetAgent(request, slug);
+	await page.goto(`/chat/${slug}`);
+	await selectProcessDisplay(page, "compact");
+	await page.getByLabel("消息输入").fill("请用本机工具写入测试文件");
+	await page.getByRole("button", { name: "发送", exact: true }).click();
+	await expect(page.getByRole("status").filter({ hasText: "文件和终端请求须在发送前授权" })).toBeVisible();
+	const run = page.getByRole("group", { name: "执行过程", exact: true }).last();
+	await expect(run.locator("> summary")).toContainText("需重新发送");
+	await run.locator("> summary").click();
+	await expect(run.locator("[data-tool-source=local]").locator("..")).toContainText("需重新发送");
+	await expect(run).not.toContainText("正在修改文件");
+	await page.getByRole("button", { name: "停止本轮", exact: true }).click();
+	await expect(run.locator("> summary")).not.toContainText("需重新发送");
 });

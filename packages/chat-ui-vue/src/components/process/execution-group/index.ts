@@ -1,5 +1,5 @@
 import type { MessagePart } from "@openagentkit/sdk/messages";
-import { computed, defineComponent, h, onScopeDispose, ref, watch } from "vue";
+import { computed, defineComponent, h, onScopeDispose, type PropType, ref, watch } from "vue";
 import { resolveStrings, useKitLocale } from "../../kit-i18n/index.ts";
 import { ReasoningBlock } from "../reasoning-block/index.ts";
 import { ProcessDots, stepChevron } from "../step/index.ts";
@@ -12,6 +12,8 @@ import {
 	compactSummary,
 	compactTrigger,
 	reasoningKey,
+	type ToolWaits,
+	waitLabel,
 } from "./compact.ts";
 import executionGroupStrings, { type ExecutionGroupStrings } from "./strings.ts";
 
@@ -36,7 +38,7 @@ export const ExecutionGroup = defineComponent({
 	name: "ExecutionGroup",
 	props: {
 		processDisplay: { type: String as () => "detailed" | "compact", default: "detailed" },
-		pendingApprovalIds: { type: Array as () => readonly string[], default: undefined },
+		toolWaits: { type: Map as PropType<ToolWaits>, default: undefined },
 		parts: { type: Array as () => ProcessPart[], required: true },
 		createdAt: { type: String, default: undefined },
 		messageStreaming: { type: Boolean, default: false },
@@ -114,7 +116,13 @@ export const ExecutionGroup = defineComponent({
 						: strings.done;
 			const brief =
 				props.processDisplay === "compact"
-					? compactSummary(steps.value, strings, props.messageStreaming && !props.ended, props.pendingApprovalIds)
+					? compactSummary(
+							steps.value,
+							strings,
+							props.messageStreaming && !props.ended,
+							props.toolWaits,
+							toolSummaryStrings[locale].source,
+						)
 					: null;
 			const open = running.value || (props.messageStreaming && !props.ended);
 			return h(
@@ -133,8 +141,15 @@ export const ExecutionGroup = defineComponent({
 				[
 					brief
 						? h("summary", { class: compactTrigger }, [
-								h("span", { class: brief.failed ? "text-[var(--kit-danger)]" : undefined }, brief.label),
-								sources
+								h(
+									"span",
+									{
+										"data-source-summary": brief.includesSources ? "" : undefined,
+										class: brief.failed ? "text-[var(--kit-danger)]" : undefined,
+									},
+									brief.label,
+								),
+								!brief.includesSources && sources
 									? h("span", { "data-source-summary": "", class: "min-w-0 truncate group-open/exec:hidden" }, sources)
 									: null,
 								stepChevron(compactArrow),
@@ -189,7 +204,11 @@ export const ExecutionGroup = defineComponent({
 										text: part.text,
 										status: part.status,
 									})
-								: h(ToolCallCard, { key: part.id ?? part.toolId, part }),
+								: h(ToolCallCard, {
+										key: part.id ?? part.toolId,
+										part,
+										waitingLabel: brief ? waitLabel(part, strings, props.toolWaits) : undefined,
+									}),
 						),
 					]),
 				],

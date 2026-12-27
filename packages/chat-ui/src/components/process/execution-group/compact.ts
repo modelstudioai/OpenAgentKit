@@ -1,5 +1,8 @@
 import type { MessagePart } from "@openagentkit/sdk/messages";
+import type { ToolSummaryStrings } from "../tool-summary/strings.ts";
 import type { ExecutionGroupStrings } from "./strings.ts";
+
+export type ToolWaits = ReadonlyMap<string, "confirm" | "connect" | "resend" | "paused" | "checking">;
 
 type Step = Extract<MessagePart, { type: "reasoning" | "tool" }>;
 
@@ -55,10 +58,44 @@ function activity(step: Step, strings: Required<ExecutionGroupStrings>) {
 	}
 }
 
-function activeLabel(active: Step[], strings: Required<ExecutionGroupStrings>, pendingApprovalIds?: readonly string[]) {
-	if (active.some((part) => part.type === "tool" && part.name === "kit_ask_user")) return strings.answer;
-	if (active.some((part) => part.type === "tool" && pendingApprovalIds?.includes(part.toolId))) return strings.confirm;
+function waitReason(step: Step, waits?: ToolWaits) {
+	if (step.type !== "tool" || step.status !== "running") return;
+	if (step.name === "kit_ask_user" && !step.toolSource) return "answer";
+	return step.id ? waits?.get(step.id) : undefined;
+}
+
+export function waitLabel(step: Step, strings: Required<ExecutionGroupStrings>, waits?: ToolWaits) {
+	const reason = waitReason(step, waits);
+	return reason && strings[reason];
+}
+
+function activeLabel(active: Step[], strings: Required<ExecutionGroupStrings>, waits?: ToolWaits) {
+	const reasons = active.map((step) => waitReason(step, waits));
+	for (const key of ["answer", "confirm", "paused", "resend", "connect", "checking"] as const) {
+		if (reasons.includes(key)) return strings[key];
+	}
 	return active.length === 1 ? activity(active[0]!, strings) : strings.processing;
+}
+
+// 同一组有两个来源时，把等待状态标在所属来源旁，避免将本机审批误读为云端审批。
+function mixedWaitLabel(
+	parts: Step[],
+	strings: Required<ExecutionGroupStrings>,
+	waits?: ToolWaits,
+	sources?: ToolSummaryStrings["source"],
+) {
+	if (!sources || !waits?.size || parts.some((part) => waitReason(part, waits) === "answer")) return;
+	const groups = new Map<"local" | "cloud", Step[]>();
+	for (const part of parts) {
+		if (part.type !== "tool" || !part.toolSource) continue;
+		const group = groups.get(part.toolSource) ?? [];
+		if (waitReason(part, waits)) group.push(part);
+		groups.set(part.toolSource, group);
+	}
+	if (groups.size < 2 || !Array.from(groups.values()).some((group) => group.length)) return;
+	return Array.from(groups, ([source, pending]) =>
+		pending.length ? `${sources[source]} (${activeLabel(pending, strings, waits)})` : sources[source],
+	).join(" · ");
 }
 
 /** 仅汇总当前执行组。步骤之间的短暂空档继续显示进度，失败和中断不被成功步骤覆盖。 */
@@ -66,7 +103,8 @@ export function compactSummary(
 	parts: Step[],
 	strings: Required<ExecutionGroupStrings>,
 	streamingTail: boolean,
-	pendingApprovalIds?: readonly string[],
+	toolWaits?: ToolWaits,
+	sources?: ToolSummaryStrings["source"],
 ) {
 	const active = parts.filter((part) => part.status === "running" || part.status === "streaming");
 	const failures = parts.filter((part) => part.status === "error" || part.status === "failed").length;
@@ -76,7 +114,13 @@ export function compactSummary(
 		: interrupted
 			? strings.stopped
 			: "";
-	const progress = active.length || (streamingTail && !issue) ? activeLabel(active, strings, pendingApprovalIds) : "";
+	const mixed = mixedWaitLabel(parts, strings, toolWaits, sources);
+	const progress =
+		mixed ?? (active.length || (streamingTail && !interrupted) ? activeLabel(active, strings, toolWaits) : "");
 	const fallback = parts.some((part) => part.type === "tool") ? strings.viewProcess : strings.viewThinking;
-	return { label: [progress, issue].filter(Boolean).join(" · ") || fallback, failed: failures > 0 };
+	return {
+		label: [progress, issue].filter(Boolean).join(" · ") || fallback,
+		failed: failures > 0,
+		includesSources: !!mixed,
+	};
 }
