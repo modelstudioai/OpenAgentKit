@@ -66,7 +66,7 @@ export function readToolApprovalRequest(event: SessionEvent): ToolApproval | und
 	};
 }
 
-function readApprovalResponse(event: SessionEvent): { key: string; result: "allow" | "deny" } | undefined {
+export function readApprovalResponse(event: SessionEvent): { key: string; result: "allow" | "deny" } | undefined {
 	if (event.type !== "tool_approval_response") return;
 	const data = eventDataOf(event);
 	if (!data || typeof data.batch_id !== "string" || typeof data.call_id !== "string") return;

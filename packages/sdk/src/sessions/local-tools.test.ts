@@ -1021,7 +1021,9 @@ describe("会话本机授权", () => {
 		remote.pending = [call];
 		await start(true);
 		expect(controller.getSnapshot().running).toBe(write.name);
+		expect(controller.getSnapshot().executingRequestId).toBe(call.request_event_id);
 		await controller.cancel();
+		expect(controller.getSnapshot().executingRequestId).toBeUndefined();
 		finish();
 		controller.refresh();
 		await vi.advanceTimersByTimeAsync(10000);

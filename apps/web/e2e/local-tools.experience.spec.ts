@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { seedListedAgent, seedPresetAgent } from "./helpers.ts";
+import { seedListedAgent, seedPresetAgent, selectProcessDisplay } from "./helpers.ts";
 
 // 连接码和本机令牌只在测试进程与临时浏览器上下文中传递。
 test.use({ trace: "off" });
@@ -193,10 +193,14 @@ test("本地工具审批：CLI 首发绑定、刷新暂停旧请求、允许和�
 		await expect(approval).toContainText("写入文件");
 		await checkApprovalButtons(approval, ["拒绝", "允许一次", "本轮允许", "会话允许"], "停止本轮");
 		expect(existsSync(target)).toBe(false);
+		await selectProcessDisplay(page, "compact");
+		const summary = page.getByRole("group", { name: "执行过程", exact: true }).last().locator("> summary");
+		await expect(summary).toContainText("等待确认");
 		// 页面关闭后必须使用新的一次性码。新绑定不认领刷新前的请求。
 		const outputsBeforeReload = requests.outputs;
 		await page.reload();
 		await expect(trigger).toContainText("需重发");
+		await expect(summary).toContainText("需重新发送");
 		await expect(trigger.getByTestId("local-tools-folder")).toHaveCount(0);
 		await expect(approval).toHaveCount(0);
 		await connect();
@@ -204,6 +208,8 @@ test("本地工具审批：CLI 首发绑定、刷新暂停旧请求、允许和�
 		await expect(paused).toContainText("本机工作目录或授权已变化，旧请求已暂停。请核对上次结果，停止本轮后重新发起。");
 		await expect(approval).toHaveCount(0);
 		await expect(trigger).toContainText("已暂停");
+		await expect(summary).toContainText("已暂停");
+		await selectProcessDisplay(page, "detailed");
 		await trigger.click();
 		const settings = page.getByRole("dialog", { name: "本地工具" });
 		await expect(settings.getByRole("alert")).toContainText("旧请求已暂停");
@@ -618,6 +624,41 @@ test("本地工具审批：另一页停止后取消正在运行的命令且不�
 		await expect.poll(() => requests.outputs).toBe(sentBeforeStop + 1);
 	} finally {
 		await other?.close();
+		await cli.close();
+	}
+});
+
+test("本地工具审批：执行中停止失败时提示结果未知，不自动重试或回填", async ({ page, request }, info) => {
+	const slug = `stop-unknown-${Date.now().toString(36)}-${info.project.name}`;
+	await seedPresetAgent(request, slug);
+	await page.goto(`/chat/${slug}`);
+	await selectProcessDisplay(page, "compact");
+	const cli = await startCli(page, info);
+	const counts = observeLocalTools(page);
+	try {
+		await writeFile(
+			join(cli.workspace, "wait.cjs"),
+			'require("node:fs").writeFileSync("started.txt","ready");setTimeout(()=>{},30000);',
+		);
+		await cli.connect();
+		await page.getByTestId("local-tools-enable").click();
+		await sendMessage(page, 'kit_local_shell {"command":"node wait.cjs"}');
+		await page.getByTestId("local-tools-allow").click();
+		await expect.poll(() => existsSync(join(cli.workspace, "started.txt"))).toBe(true);
+		const run = page.getByRole("group", { name: "执行过程", exact: true }).last();
+		const summary = run.locator("> summary");
+		await expect(summary).toContainText("正在执行命令");
+		await page.route("**/api/kit/sessions/*/interrupt", (route) =>
+			route.fulfill({ status: 503, json: { error: { code: "internal", message: "mock interrupt failure" } } }),
+		);
+		await page.getByRole("button", { name: "停止", exact: true }).click();
+		await expect(summary).toContainText("执行结果未知，请核对");
+		await summary.click();
+		await expect(run.locator("details > summary").last()).toContainText("执行结果未知，请核对");
+		await expect(run).not.toContainText("已暂停");
+		expect(counts.executions).toBe(1);
+		expect(counts.outputs).toBe(0);
+	} finally {
 		await cli.close();
 	}
 });

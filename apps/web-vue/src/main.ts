@@ -11,6 +11,7 @@ try {
 	const { controller, config, baseUrl } = await bootstrapClient();
 	createApp(App, {
 		controller,
+		baseUrl,
 		branding: brandingFromConfig(config.branding, baseUrl),
 	}).mount("#root");
 } catch (error) {

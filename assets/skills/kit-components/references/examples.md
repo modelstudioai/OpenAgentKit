@@ -929,7 +929,9 @@ export function GeneralComponents(props: GeneralComponentsProps) {
 					</aside>
 				)}
 			>
+				{/* 可选简洁模式，省略 processDisplay 时沿用详细时间线。 */}
 				<Chat
+					processDisplay="compact"
 					variant="workspace"
 					messages={props.messages}
 					multiAgent={props.multiAgent}

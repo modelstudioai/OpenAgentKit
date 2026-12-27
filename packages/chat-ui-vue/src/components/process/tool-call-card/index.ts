@@ -79,6 +79,7 @@ export const ToolCallCard = defineComponent({
 	name: "ToolCallCard",
 	props: {
 		part: { type: Object as () => ToolPart, required: true },
+		waitingLabel: { type: String, default: undefined },
 		className: { type: String, default: undefined },
 		contentMaxHeight: { type: String, default: undefined },
 		strings: { type: Object as () => Partial<ToolCallCardStrings>, default: undefined },
@@ -89,8 +90,8 @@ export const ToolCallCard = defineComponent({
 			const strings = resolveStrings(toolCallCardStrings, locale, props.strings);
 			const { name, status } = props.part;
 			const ariaLabel = format(strings.aria, { name });
-			const state = status === "running" ? "running" : status === "error" ? "failed" : "done";
-			if (name === "kit_ask_user") {
+			const state = status === "error" ? "failed" : status;
+			if (name === "kit_ask_user" && !props.part.toolSource) {
 				return h(ProcessStep, {
 					ariaLabel,
 					verb: strings.clarification,
@@ -108,8 +109,8 @@ export const ToolCallCard = defineComponent({
 					verb,
 					preview: badge,
 					source: kind ? { kind, label: toolSummaryStrings[locale].source[kind] } : undefined,
-					status: strings.status[status],
-					state,
+					status: props.waitingLabel ?? strings.status[status],
+					state: props.waitingLabel ? "idle" : state,
 					className: props.className,
 					contentMaxHeight: props.contentMaxHeight,
 				},

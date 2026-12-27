@@ -6,6 +6,7 @@ import type { ActionsFeedbackValue } from "../actions/index.tsx";
 import { ArrowDownIcon } from "../icons/index.tsx";
 import { resolveStrings, useKitLocale } from "../kit-i18n/index.ts";
 import { MessageList, type MessageListRef, workspacePadding } from "../message-list/index.tsx";
+import type { ToolWaits } from "../process/execution-group/compact.ts";
 import {
 	Sender,
 	type SenderMcpServer,
@@ -24,6 +25,8 @@ import chatStrings, { type ChatStrings } from "./strings.ts";
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: dock 组合的分支与视觉状态一一对应，拆分会打散渲染内聚
 export function Chat({
 	messages,
+	processDisplay,
+	toolWaits,
 	variant = "default",
 	turnRunning = false,
 	sending = false,
@@ -56,6 +59,9 @@ export function Chat({
 	strings: stringsOverride,
 }: {
 	messages: ChatMessage[];
+	/** 简洁模式下仅显示执行摘要，省略时保留默认时间线。 */
+	processDisplay?: "detailed" | "compact";
+	toolWaits?: ToolWaits;
 	/** workspace 将消息、输入与审批对齐到居中阅读列；默认保留原有布局。 */
 	variant?: "default" | "workspace";
 	turnRunning?: boolean;
@@ -214,6 +220,8 @@ export function Chat({
 			<section className="flex min-h-0 min-w-0 flex-1 flex-col">
 				<MessageList
 					messages={messages}
+					processDisplay={processDisplay}
+					toolWaits={toolWaits}
 					variant={variant}
 					onArtifactDownload={onArtifactDownload}
 					onArtifactOpen={onArtifactOpen}

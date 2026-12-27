@@ -93,7 +93,7 @@ export function ProcessStep({
 }) {
 	const [visited, setVisited] = useState(false);
 	const expandable = children != null;
-	const showStatus = !expandable || state === "running" || state === "failed";
+	const showStatus = !expandable || state !== "done";
 	const rootClass = `min-w-0 text-[length:var(--kit-text-label)] animate-[var(--kit-animate-in)] ${className}`;
 	// 长工具名可能换行，状态图标、状态文案与展开箭头始终以第一行的行高为准。
 	const rowClass =
