@@ -10,6 +10,7 @@ async function copySql(source: URL, target: URL) {
 export default defineConfig({
 	entry: { app: "src/app.ts", bin: "src/bin.ts" },
 	format: ["esm"],
+	splitting: true,
 	dts: true,
 	sourcemap: true,
 	clean: true,

@@ -28,6 +28,8 @@ Kit 对七项文件和终端工具分别注册独立 Function。已选 MCP、Ski
 
 [固定工具直调](../../docs/protocol.md#固定工具直调)沿用原绑定与审批，不需要先查清单。
 
+跨设备的 [`run_local_agent` 委派](../../docs/interfaces.md#独立宿主的本机-agent-委派)由独立宿主通过[设备 SDK](../device-sdk/README.md)处理，启用本包不会注册设备或自动接单。
+
 ## 对外接口
 
 | 接入方式 | 入口 | 调用方 |

@@ -73,6 +73,9 @@ export class SessionService {
 	private readonly approvals;
 	private readonly writeProof;
 	private readonly local;
+	// 独立设备会话只允许一个原始待办。中断先作废在途校验，再请求上游停止。
+	private readonly deviceOutputs = new Map<string, AbortController>();
+	private readonly stopping = new Map<string, number>();
 	private activeStreams;
 	private readonly pendingOps: Set<Promise<void>>;
 	private readonly fileScanTimeoutMs;
@@ -270,6 +273,7 @@ export class SessionService {
 		input: GatewaySendInput & { attachments?: AttachmentRef[]; skills?: string[]; writeTarget?: WriteTarget },
 		recordTurn?: RecordSendTurn,
 		authorize?: () => Promise<void>,
+		onProviderSend?: () => void,
 	) {
 		return this.mutations.run(sessionId, () =>
 			this.streams.use(sessionId, async () => {
@@ -300,7 +304,10 @@ export class SessionService {
 				);
 				const track = !!writeTarget && (!session || !(await this.usageLimits.isMember(session.subject_id)));
 				const send = () =>
-					this.writeProof.send(sessionId, sendInput.text, track, () => this.gateway.sendMessage(sessionId, sendInput));
+					this.writeProof.send(sessionId, sendInput.text, track, () => {
+						onProviderSend?.();
+						return this.gateway.sendMessage(sessionId, sendInput);
+					});
 				const result = await this.sendWithMounts(
 					sessionId,
 					mounts,
@@ -325,7 +332,15 @@ export class SessionService {
 	async interrupt(sessionId: string, authorize?: () => Promise<void>) {
 		await this.mutations.run(sessionId, async () => {
 			await authorize?.();
-			await this.local.interrupt(sessionId, () => this.gateway.interrupt(sessionId));
+			this.stopping.set(sessionId, (this.stopping.get(sessionId) ?? 0) + 1);
+			this.deviceOutputs.get(sessionId)?.abort();
+			try {
+				await this.local.interrupt(sessionId, () => this.gateway.interrupt(sessionId));
+			} finally {
+				const count = (this.stopping.get(sessionId) ?? 1) - 1;
+				if (count) this.stopping.set(sessionId, count);
+				else this.stopping.delete(sessionId);
+			}
 		});
 	}
 
@@ -392,6 +407,45 @@ export class SessionService {
 
 	submitLocalToolOutput(sessionId: string, output: LocalToolOutput, authorize: () => Promise<void>) {
 		return this.mutations.run(sessionId, () => this.local.submit(sessionId, output, authorize));
+	}
+
+	/** 此入口只由受信设备宿主调用，原始调用核验通过后才原子占用队列中的回填权。 */
+	submitDeviceResult(
+		sessionId: string,
+		output: LocalToolOutput,
+		authorize: () => Promise<void>,
+		reserve: () => boolean,
+	) {
+		return this.mutations.run(sessionId, async () => {
+			if (this.deviceOutputs.has(sessionId) || this.stopping.has(sessionId))
+				throw new KitError("conflict", "设备回填或中断正在进行");
+			const control = new AbortController();
+			this.deviceOutputs.set(sessionId, control);
+			const ensureActive = () => {
+				if (control.signal.aborted) throw new KitError("conflict", "设备回填已中断");
+			};
+			try {
+				return await this.streams.use(sessionId, async () => {
+					if (await this.usageLimits.functionSubmission(sessionId, output))
+						throw new KitError("conflict", "设备调用已提交，请核对原回执");
+					return this.usageLimits.runFunctionOutput(
+						sessionId,
+						output,
+						() => {
+							ensureActive();
+							if (!reserve()) throw new KitError("conflict", "设备回填已被占用或已失效");
+							return this.gateway.sendFunctionOutput(sessionId, output);
+						},
+						async () => {
+							await authorize();
+							ensureActive();
+						},
+					);
+				});
+			} finally {
+				this.deviceOutputs.delete(sessionId);
+			}
+		});
 	}
 
 	clarifications(sessionId: string) {

@@ -39,6 +39,8 @@
    MongoDB（一条消息一个文档）；关系库只留任务和会话同步编号。已配置 MongoDB 时，员工主会话历史读该副本；
    缺省 `stream` 入队，公网回调须显式 `webhook`。`KIT_MONGODB_URL=off` 时不回写正文，员工历史直接读 Provider。
    子线程、管理端调试、水合、对账和审批仍直接读 Provider。
+   ADR-0040 的后台设备服务由 `module/device-runtime.ts` 按需引入 `@openagentkit/device-server`，关闭不装配。设备服务只在独立侧库记录队列、许可、身份索引和摘要。只向可信服务端提供
+   `createDeviceHost`，不得接受页面或模型自行声明的成员归属。渠道策略与送达账本归业务宿主。
 4. 数据面按 `subjectId`，调试按 `subject + purpose` 校验归属；越权不泄露资源存在性。
    员工端使用 Kit 成员密码或已绑定的 Keycloak 企业账号登录。上传、挂载及下载同样校验成员身份与归属。
 5. `@KitRoute` 显式声明公开、成员或管理权限，全局 Nest Guard 按匹配的处理方法校验。
