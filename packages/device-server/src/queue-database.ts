@@ -2,9 +2,8 @@ import { closeSync, constants, lstatSync, mkdirSync, openSync } from "node:fs";
 import { dirname } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
-// 避免打包器把 Node 内置模块改写为第三方 sqlite。
-const sqlite = "node:sqlite";
-const { DatabaseSync: Connection } = (await import(sqlite)) as typeof import("node:sqlite");
+// 与设备账本使用同一内置模块入口，兼容 Electron 的 CommonJS 主进程打包。
+const { DatabaseSync: Connection } = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
 const queueApplicationId = 0x4b445751;
 
 // 仅保存声明、身份索引和摘要。执行正文从 MA 的当前待办读取，结果正文由设备供核对时重交。
