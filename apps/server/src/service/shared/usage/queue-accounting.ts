@@ -1,4 +1,4 @@
-import { isMainTurnEnd, isProviderRunning, type SessionEvent, threadIdOf } from "@openagentkit/sdk/protocol";
+import { isProviderRunning, type SessionEvent, threadIdOf } from "@openagentkit/sdk/protocol";
 import type { SessionRuntimeService } from "../session/session-runtime.ts";
 
 type Receipt = { request_key: string; event_ids: string | null; previous_status: string | null; created_at: string };
@@ -8,20 +8,18 @@ type History = {
 	end?: string;
 	delta: { tokenDelta: number; secondsDelta: number };
 };
-export type SampledBoundary = { end: string; tokens: boolean; active_seconds: boolean; noNewTurn?: boolean };
+export type SampledBoundary = { end: string; tokens: boolean; active_seconds: boolean; confirmedNoNewTurn?: boolean };
 
-/** 已撤回或确实随原轮完成的输入不触发换月。保留 next_turn 的引导还要核对主轮区间。 */
-function noNewTurn(input: SessionEvent | undefined, marker: unknown[], history: History) {
+/** 原位的 completed 可能只是等待快照，出队后仍须等新一轮历史或明确的同轮证据。 */
+function noNewTurn(input: SessionEvent | undefined, marker: unknown[]) {
 	if (!input?.event_id || threadIdOf(input)) return false;
 	if (input.metadata?.ma_delivery === "canceled") return true;
-	if (input.metadata?.ma_delivery === "pending" || typeof marker[1] !== "string" || !isProviderRunning(marker[1]))
-		return false;
-	if (input.metadata?.kit_delivery === "steer") return true;
-	if (input.metadata?.event_status !== "completed" || input.metadata?.kit_delivery !== "next_turn") return false;
-	const { events, progress } = history;
-	const start = events.findIndex((item) => item.event_id === marker[0]);
-	const index = progress.positions.get(input.event_id);
-	return start >= 0 && index !== undefined && index > start && !events.slice(start, index).some(isMainTurnEnd);
+	return (
+		input.metadata?.ma_delivery !== "pending" &&
+		input.metadata?.kit_delivery === "steer" &&
+		typeof marker[1] === "string" &&
+		isProviderRunning(marker[1])
+	);
 }
 
 /** 详情先返回下一轮累计，而历史仍停在已采样的旧 idle，不能覆盖原分界。 */
@@ -38,12 +36,44 @@ function unresolved(input: SessionEvent | undefined, beforeMissingTurn: boolean)
 
 /** 共享模版只读预览和成员入账使用相同分界。只保留终态标识和可用维度，不保留 Provider 事件。 */
 export class QueueObservation {
+	/** 第八项记录本机确认的投递方式。只在计量快照上补证，绝不改写历史和 SSE。 */
+	static deliveryEvents(
+		events: SessionEvent[],
+		requests: Pick<Receipt, "request_key" | "event_ids" | "previous_status">[],
+	) {
+		const actions = new Map<string, unknown>();
+		for (const request of requests) {
+			if (!request.request_key.startsWith("inbox:")) continue;
+			const [id] = JSON.parse(request.event_ids ?? "[]") as string[];
+			if (id) actions.set(id, JSON.parse(request.previous_status ?? "[]")[7]);
+		}
+		const accepted = new Set(actions.keys());
+		const delivered = events.map((event) => {
+			if (
+				!event.event_id ||
+				!accepted.has(event.event_id) ||
+				event.type !== "message" ||
+				event.role !== "user" ||
+				threadIdOf(event)
+			)
+				return event;
+			const action = actions.get(event.event_id);
+			const metadata = event.metadata;
+			if (metadata?.ma_delivery === "canceled" || metadata?.ma_delivery === "pending") return event;
+			if (action === "withdraw") return { ...event, metadata: { ...metadata, ma_delivery: "canceled" } };
+			if (action === "steer") return { ...event, metadata: { ...metadata, kit_delivery: "steer" } };
+			return event;
+		});
+		return { accepted, delivered };
+	}
+
 	/** settled 只表示执行结束。仅在已确认无新轮且已采齐两个维度时免去跨月核对。 */
 	static needsAccounting(request: Pick<Receipt, "previous_status" | "request_key"> & { status: string }) {
 		if (request.status !== "settled" || !request.request_key.startsWith("inbox:")) return true;
 		const marker = JSON.parse(request.previous_status ?? "[]") as unknown[];
 		const boundary = marker[4] as SampledBoundary | undefined;
-		return !boundary?.noNewTurn || !boundary.tokens || !boundary.active_seconds;
+		// 旧 noNewTurn 可能只按快照位置推断，必须重新核对。
+		return !boundary?.confirmedNoNewTurn || !boundary.tokens || !boundary.active_seconds;
 	}
 
 	readonly month?: string;
@@ -81,10 +111,14 @@ export class QueueObservation {
 					: previousAt === undefined ||
 						missingAfter > previousAt ||
 						(missingAfter === previousAt && (priorInput === undefined || priorInput < missingAfter)));
-			const needsInput = missing || advancedPastBoundary(history, boundary);
+			const advanced = advancedPastBoundary(history, boundary);
+			const needsInput = missing || advanced;
 			if (!ids.length) return needsInput;
 			return ids.some((id) => {
-				const waiting = unresolved(inputs.get(id), missing && (positions.get(id) ?? Infinity) < missingAfter);
+				const waiting = unresolved(
+					inputs.get(id),
+					advanced || (missing && (positions.get(id) ?? Infinity) < missingAfter),
+				);
 				return progress.awaitingRun.has(id) || (waiting && needsInput);
 			});
 		};
@@ -102,7 +136,7 @@ export class QueueObservation {
 			if (!started) {
 				this.unstarted.push({
 					...request,
-					noNewTurn: ids.length > 0 && ids.every((id) => noNewTurn(inputs.get(id), marker, history)),
+					noNewTurn: ids.length > 0 && ids.every((id) => noNewTurn(inputs.get(id), marker)),
 				});
 				this.incomplete ||= incomplete(ids, marker, boundary);
 				continue;

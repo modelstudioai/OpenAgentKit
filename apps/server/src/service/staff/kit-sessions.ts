@@ -270,6 +270,8 @@ export class KitSessionService {
 				const change = action.action === "steer" ? { action: action.action, event_id: action.event_id } : action;
 				await update(id, change, authorize);
 				if (action.action === "withdraw") this.sessions.removeQueued(id, action.event_id);
+				if (action.action !== "edit")
+					await this.usageLimits.confirmInboxAction(subject, id, action.event_id, action.action);
 			},
 			origin,
 		);

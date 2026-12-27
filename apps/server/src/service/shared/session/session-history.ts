@@ -121,9 +121,14 @@ export class SessionHistoryService {
 
 	/** 部分历史只保留 kit_delivery=next_turn，须用实际等待队列核对尚未投递的事件。 */
 	async waitingInputs(sessionId: string, events: SessionEvent[], accepted?: ReadonlySet<string>) {
-		const candidate = events.some(
-			(event) => unmarkedQueueInput(event) && !!event.event_id && (!accepted || accepted.has(event.event_id)),
-		);
+		const candidate = events.some((event) => {
+			if (!event.event_id || (accepted && !accepted.has(event.event_id))) return false;
+			// 只有本会话受理的 Inbox 事件可以在两种投递标记都丢失时触发核对。
+			return (
+				unmarkedQueueInput(event) ||
+				(accepted && isMainUser(event) && !event.metadata?.kit_delivery && event.metadata?.ma_delivery == null)
+			);
+		});
 		if (!candidate || !this.gateway.inbox) return;
 		const { items } = await this.gateway.inbox(sessionId);
 		return new Set(items.map((item) => item.event_id));

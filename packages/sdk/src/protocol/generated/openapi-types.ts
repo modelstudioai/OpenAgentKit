@@ -29048,6 +29048,7 @@ export interface paths {
                         /** @enum {string} */
                         op: "open";
                         screen_only?: boolean;
+                        defer_activation?: boolean;
                     } | {
                         /** @enum {string} */
                         op: "close";

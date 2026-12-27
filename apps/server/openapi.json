@@ -62478,6 +62478,9 @@
                       },
                       "screen_only": {
                         "type": "boolean"
+                      },
+                      "defer_activation": {
+                        "type": "boolean"
                       }
                     },
                     "required": [

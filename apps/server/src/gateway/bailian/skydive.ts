@@ -110,6 +110,7 @@ class VoiceLink {
 	private readonly answered = new Set<string>();
 	private readonly socket: WebSocket;
 	private ready = false;
+	private confirmed: boolean;
 	private timer?: NodeJS.Timeout;
 	private imageAt = 0;
 	constructor(
@@ -117,8 +118,9 @@ class VoiceLink {
 		config: SkydiveConfig,
 		workspace: string | undefined,
 		private readonly remove: () => void,
-		readonly screenOnly: boolean,
+		private readonly options: Extract<SkydiveInput, { op: "open" }>,
 	) {
+		this.confirmed = !options.defer_activation;
 		const host = modelHost(workspace);
 		this.socket = new WebSocket(
 			"wss://" + host + "/api-ws/v1/realtime?model=" + encodeURIComponent(config.realtimeModel),
@@ -230,6 +232,9 @@ class VoiceLink {
 	get active() {
 		return this.ready && !this.context.needsReconnect && this.socket.readyState === WebSocket.OPEN;
 	}
+	get voiceActive() {
+		return !this.options.screen_only && this.confirmed && this.active;
+	}
 	exchange(input: Extract<SkydiveInput, { op: "exchange" }>) {
 		if (this.context.needsReconnect) {
 			this.close();
@@ -237,7 +242,8 @@ class VoiceLink {
 				details: { reason: "voice_reconnect_required" },
 			});
 		}
-		if (!this.active || (this.screenOnly && input.audio) || this.socket.bufferedAmount > 2000000) throw unavailable();
+		if (!this.active || (this.options.screen_only && input.audio) || this.socket.bufferedAmount > 2000000)
+			throw unavailable();
 		this.keepAlive();
 		if (input.audio) {
 			this.context.append(input.audio, input.context_id);
@@ -260,6 +266,8 @@ class VoiceLink {
 			this.context.reply();
 			this.send("response.create");
 		}
+		// 客户端持有通道后才能确认。仅收到上游 session.updated 不证明开启回执已抵达。
+		this.confirmed = true;
 		return { events: this.events.splice(0) };
 	}
 	close() {
@@ -324,7 +332,13 @@ export function skydiveGateway(credentials: BailianCredentials) {
 			release();
 		}
 	}
-	function open(owner: string, session: string, config: SkydiveConfig, screenOnly: boolean, signal?: AbortSignal) {
+	function open(
+		owner: string,
+		session: string,
+		config: SkydiveConfig,
+		input: Extract<SkydiveInput, { op: "open" }>,
+		signal?: AbortSignal,
+	) {
 		links.get(owner)?.close();
 		const link = new VoiceLink(
 			session,
@@ -333,7 +347,7 @@ export function skydiveGateway(credentials: BailianCredentials) {
 			() => {
 				if (links.get(owner) === link) links.delete(owner);
 			},
-			screenOnly,
+			input,
 		);
 		links.set(owner, link);
 		return link.start(signal);
@@ -346,7 +360,7 @@ export function skydiveGateway(credentials: BailianCredentials) {
 		signal?: AbortSignal,
 	) {
 		const current = links.get(owner);
-		if (input.op === "open") return open(owner, session, config, input.screen_only === true, signal);
+		if (input.op === "open") return open(owner, session, config, input, signal);
 		if (current?.id !== input.channel) throw unavailable();
 		if (current.session !== session) throw unavailable();
 		if (input.op === "close") {
@@ -359,7 +373,7 @@ export function skydiveGateway(credentials: BailianCredentials) {
 		hasActiveVoice(owner: string, session: string) {
 			const link = links.get(owner);
 			// 关麦时的纯画面通道不提供第二份引导权限，只能由已确认的共享登记授权。
-			return link?.session === session && !link.screenOnly && link.active;
+			return link?.session === session && link.voiceActive;
 		},
 		closeSkydive() {
 			for (const link of links.values()) link.close();

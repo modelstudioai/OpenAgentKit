@@ -11,6 +11,7 @@ interface StreamOptions {
 	onEvent: (event: RealtimeEvent) => void;
 	onFailure: (reason?: "reconnect") => void;
 	onScreenError: () => void;
+	onScreenReady?: () => void;
 }
 
 // 每个工作线程消息是一个 PCM 块。只对合并后的字节流编码一次，避免分块的 Base64 填充符截断接收端。
@@ -53,7 +54,11 @@ export function createSkydiveStream(options: StreamOptions) {
 		if (channel) close(channel);
 	}
 	async function open(screenOnly: boolean) {
-		const data = await client.skydive(session, { op: "open", screen_only: screenOnly }, signal);
+		const data = await client.skydive(
+			session,
+			{ op: "open", screen_only: screenOnly, defer_activation: !screenOnly },
+			signal,
+		);
 		if (!data.channel) throw Error("实时连接不可用");
 		if (signal.aborted) close(data.channel);
 		signal.throwIfAborted();
@@ -88,6 +93,7 @@ export function createSkydiveStream(options: StreamOptions) {
 			signal.throwIfAborted();
 			if (!frame && !audio.length) return;
 			const image = frame;
+			const source = screen;
 			frame = undefined;
 			const chunk = takeAudio();
 			const response = await client.skydive(
@@ -95,6 +101,7 @@ export function createSkydiveStream(options: StreamOptions) {
 				{ op: "exchange", channel: key, ...chunk, image, results: results.splice(0, 8) },
 				signal,
 			);
+			if (image && source && !source.signal.aborted && !signal.aborted) options.onScreenReady?.();
 			receive(response, !!chunk.audio);
 		} catch (error) {
 			fail(exchangeFailure(error));
@@ -136,7 +143,10 @@ export function createSkydiveStream(options: StreamOptions) {
 		clearScreen,
 		stop,
 		async startAudio() {
-			await ready(false);
+			const key = await ready(false);
+			signal.throwIfAborted();
+			// 在打开麦克风的控制链之前确认通道。退出时即使确认回执未到也能按 ID 关闭。
+			await client.skydive(session, { op: "exchange", channel: key }, signal);
 			signal.throwIfAborted();
 			voice = true;
 		},

@@ -433,6 +433,26 @@ async function queueAfterRunning(options: {
 	return { ...f, prior, history: events, template, finish };
 }
 
+it.each(["tokens", "active_seconds"] as const)("隔月才采集的排队增量也受共享模版当天的 %s 限额约束", async (metric) => {
+	const f = await queueAfterRunning({ sample: true });
+	f.time("2026-12-01T00:01:00.000Z");
+	f.finish(echo, running);
+	const limits = metric === "tokens" ? { daily_tokens: 250 } : { daily_active_seconds: 2 };
+	await f.service.setTemplate(f.template, { ...unlimited, ...limits }, "admin");
+	await expect(f.run("blocked", "other")).rejects.toMatchObject({
+		code: "quota_exceeded",
+		details: { period: "day", scope: "template", used: metric === "tokens" ? 300 : 3 },
+	});
+	// 别人的准入预览不能提前改变原成员的结算基线。
+	expect((await f.store.session("s"))?.admission_month).toBe("2026-10");
+	const view = await f.service.member("member_a");
+	expect(view.day_state.tokens.used).toBe(300);
+	expect((await f.store.totals("member_a", "2026-11")).tokens).toBe(300);
+	expect((await f.store.totals("member_a", "2026-12")).tokens).toBe(0);
+	f.time("2026-12-02T00:01:00.000Z");
+	await expect(f.run("tomorrow", "other")).resolves.toHaveProperty("event_ids");
+});
+
 it.each(["保留两次", "仅保留后一次", "连续三次复用", "旧回执", "已采样"])(
 	"前轮终态 ID 复用，排队回显未到前不推进基线或允许删除（%s）",
 	async (mode) => {
@@ -507,42 +527,48 @@ it("原位终态在旧输入之前且新轮缺回显时，保留分界和删除�
 	await checkSplit(f);
 });
 
-it.each(["撤回", "直接引导", "保留排队标记的同轮引导"])("旧轮%s已结清，详情不可读不影响新月和当日账", async (mode) => {
-	const f = await setup();
-	const template = await listing(f.db);
-	await f.run("A");
-	f.time("2026-11-01T00:01:00.000Z");
-	const delivery = mode === "直接引导" ? "steer" : "next_turn";
-	await f.service.runSend("s", { text: "补充", delivery, clientMessageId: "B" }, undefined, async () => ({
-		event_ids: ["B"],
-	}));
-	f.events.get("s")!.push({
-		...echo,
-		metadata: {
-			kit_delivery: delivery,
-			event_status: "completed",
-			...(mode === "撤回" && { ma_delivery: "canceled" }),
-		},
-	});
-	f.complete();
-	await f.service.setPolicy({ ...unlimited, monthly_tokens: 1000 }, "admin");
-	await f.session("fresh");
-	await f.run("fresh", "fresh");
-	f.complete("fresh");
-	expect((await f.store.request("s", "inbox:B"))?.status).toBe("settled");
-	await f.service.member("member_a");
-	f.details.delete("s");
-	f.events.delete("s");
-	const reopened = await reopen(f);
-	const view = await reopened.member("member_a");
-	expect(view.tokens).toMatchObject({ status: "ok", used: 200 });
-	expect(view.day_state.tokens).toMatchObject({ status: "ok", used: 400 });
-	await f.service.setTemplate(template, { ...unlimited, monthly_tokens: 1000 }, "admin");
-	await f.member("member_b");
-	await f.session("other", "member_b");
-	await expect(f.run("other", "other")).resolves.toHaveProperty("event_ids");
-	await expect(f.run("fresh2", "fresh")).resolves.toHaveProperty("event_ids");
-});
+it.each(["撤回", "直接引导", "保留排队标记的同轮引导", "无标记撤回", "无标记转引导"])(
+	"旧轮%s已结清，详情不可读不影响新月和当日账",
+	async (mode) => {
+		const f = await setup();
+		const template = await listing(f.db);
+		await f.run("A");
+		f.time("2026-11-01T00:01:00.000Z");
+		const delivery = mode === "直接引导" ? "steer" : "next_turn";
+		await f.service.runSend("s", { text: "补充", delivery, clientMessageId: "B" }, undefined, async () => ({
+			event_ids: ["B"],
+		}));
+		if (mode === "保留排队标记的同轮引导" || mode === "无标记转引导")
+			await f.service.confirmInboxAction("member_a", "s", "B", "steer");
+		if (mode === "无标记撤回") await f.service.confirmInboxAction("member_a", "s", "B", "withdraw");
+		f.events.get("s")!.push({
+			...echo,
+			metadata: {
+				...(!mode.startsWith("无标记") && { kit_delivery: delivery }),
+				event_status: "completed",
+				...(mode === "撤回" && { ma_delivery: "canceled" }),
+			},
+		});
+		f.complete();
+		await f.service.setPolicy({ ...unlimited, monthly_tokens: 1000 }, "admin");
+		await f.session("fresh");
+		await f.run("fresh", "fresh");
+		f.complete("fresh");
+		expect((await f.store.request("s", "inbox:B"))?.status).toBe("settled");
+		await f.service.member("member_a");
+		f.details.delete("s");
+		f.events.delete("s");
+		const reopened = await reopen(f);
+		const view = await reopened.member("member_a");
+		expect(view.tokens).toMatchObject({ status: "ok", used: 200 });
+		expect(view.day_state.tokens).toMatchObject({ status: "ok", used: 400 });
+		await f.service.setTemplate(template, { ...unlimited, monthly_tokens: 1000 }, "admin");
+		await f.member("member_b");
+		await f.session("other", "member_b");
+		await expect(f.run("other", "other")).resolves.toHaveProperty("event_ids");
+		await expect(f.run("fresh2", "fresh")).resolves.toHaveProperty("event_ids");
+	},
+);
 
 it("旧版 settled 缺少明确的撤回或同轮证据，旧会话暂不可读仍要拒绝未核实的消费", async () => {
 	const f = await queueAfterRunning({ sample: true });
@@ -585,6 +611,56 @@ it.each(["追加终态", "原位终态"])("历史未标 pending，真实 Inbox �
 	});
 	const recovered = await reopen(f);
 	expect((await recovered.member("member_a")).day_state.tokens.used).toBe(500);
+	await checkSplit(f);
+});
+
+it.each([true, false])(
+	"已出队但仍在旧轮原位显示 completed，不能永久跳过迟到的新轮（保留排队标记 %s）",
+	async (tagged) => {
+		const f = await queueAfterRunning({});
+		const event = tagged ? completedQueueInput : { ...echo, metadata: { event_status: "completed" } };
+		f.history.splice(-1, 0, event);
+		const inbox = vi.fn(async () => ({ items: [waiting] }));
+		f.gateway.inbox = inbox;
+		await f.service.setPolicy({ ...unlimited, monthly_tokens: 250 }, "admin");
+		await expect(f.run("fresh", "fresh")).rejects.toMatchObject({ code: "conflict" });
+		expect(inbox).toHaveBeenCalledWith("s");
+		inbox.mockResolvedValue({ items: [] });
+		await expect(f.run("fresh", "fresh")).rejects.toMatchObject({ code: "conflict" });
+		expect((await f.store.request("s", "inbox:B"))?.status).toBe("accepted");
+		f.finish(running);
+		const deletion = deletionService(f, async () => {});
+		await expect(deletion.remove("s", Promise.resolve())).rejects.toMatchObject({ code: "conflict" });
+		expect(f.gateway.deleteSession).not.toHaveBeenCalled();
+		f.history.splice(f.history.indexOf(event), 1);
+		f.history.splice(-1, 0, event);
+		await expect(f.run("other", "other")).rejects.toMatchObject({
+			code: "quota_exceeded",
+			details: { scope: "template", used: 300 },
+		});
+		const reopened = await reopen(f);
+		expect((await reopened.member("member_a")).day_state.tokens.used).toBe(500);
+		await checkSplit(f);
+		await f.service.resetTemplate(f.template, "admin");
+		await expect(f.run("fresh", "fresh")).rejects.toMatchObject({ code: "quota_exceeded", details: { used: 300 } });
+	},
+);
+
+it("旧版仅凭位置标记 noNewTurn 的结清项，仍按后续新轮证据对账", async () => {
+	const f = await queueAfterRunning({ sample: true });
+	const receipt = await f.store.request("s", "inbox:B");
+	const marker = JSON.parse(receipt!.previous_status!);
+	marker[4].noNewTurn = true;
+	f.db
+		.prepare("UPDATE kit_usage_limit_requests SET previous_status = ?, status='settled' WHERE request_key = 'inbox:B'")
+		.run(JSON.stringify(marker));
+	f.finish(echo, running);
+	await expect(f.run("other", "other")).rejects.toMatchObject({
+		code: "quota_exceeded",
+		details: { scope: "template", used: 300 },
+	});
+	const reopened = await reopen(f);
+	await reopened.member("member_a");
 	await checkSplit(f);
 });
 

@@ -78,7 +78,8 @@ describe("会话回合投影", () => {
 				events.findLast((event) => event.type === "session_status"),
 				request,
 			);
-		expect(finished([running, queued, idle])).toBe(true);
+		expect(finished([running, queued, idle])).toBe(false);
+		expect(finished([running, { ...queued, metadata: { kit_delivery: "steer" } }, idle])).toBe(true);
 		expect(finished([running, idle, queued])).toBe(false);
 		expect(finished([running, idle, queued, status("idle", "duplicate")])).toBe(false);
 		expect(finished([running, idle, queued, status("running", "B-start"), status("idle", "B-end")])).toBe(true);

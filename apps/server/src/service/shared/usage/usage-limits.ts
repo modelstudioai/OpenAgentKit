@@ -509,11 +509,19 @@ export class UsageLimitService {
 	}
 
 	/** 部分历史把仍在 Inbox 的输入显示成 completed。结清与分月都必须排除实际等待项。 */
-	private async deliveredEvents(sessionId: string, events: SessionEvent[], accepted: ReadonlySet<string>) {
+	private async deliveredEvents(
+		sessionId: string,
+		history: SessionEvent[],
+		requests: Pick<UsageLimitRequest, "request_key" | "event_ids" | "previous_status">[],
+	) {
+		const { accepted, delivered: events } = QueueObservation.deliveryEvents(history, requests);
 		const waiting = await this.bounded(this.sessionHistory.waitingInputs(sessionId, events, accepted)).catch(() => {
 			throw new KitError("conflict", "无法确认排队任务是否已投递，请稍后重试", { retryable: true });
 		});
-		return waiting?.size ? events.filter((event) => !event.event_id || !waiting.has(event.event_id)) : events;
+		return {
+			accepted,
+			events: waiting?.size ? events.filter((event) => !event.event_id || !waiting.has(event.event_id)) : events,
+		};
 	}
 
 	private async queueObservation(row: UsageLimitSession, info: GatewaySessionInfo) {
@@ -523,8 +531,7 @@ export class UsageLimitService {
 		const { events: history, latestStatus } = await this.history(row.session_id);
 		const end =
 			this.runtime.detailEnded(info) && this.runtime.eventEnded(latestStatus) ? latestStatus?.event_id : undefined;
-		const accepted = new Set(requests.flatMap((request) => JSON.parse(request.event_ids ?? "[]") as string[]));
-		const events = await this.deliveredEvents(row.session_id, history, accepted);
+		const { events, accepted } = await this.deliveredEvents(row.session_id, history, requests);
 		const prior = new Map<string, string>();
 		for (const request of requests) {
 			const previous = await this.recoverQueueInput(row.session_id, events, request);
@@ -766,16 +773,12 @@ export class UsageLimitService {
 
 	/** 条目锁内的准入判断：先只读补采清单里尚未读取的会话，再按账本 + 未入账增量做共享限额检查。 */
 	private async admitTemplate(entryId: string, month: string, collected: Collection, override: UsageLimitConfig) {
-		const rows = await this.accounting.admissionSessions(month, { entryId });
+		const scope = { entryId, daily: override.daily_tokens !== null || override.daily_active_seconds !== null };
+		const rows = await this.accounting.admissionSessions(month, scope);
 		await this.previewTemplateSessions(rows, collected);
 		// 等待 Provider 期间另一成员可能已完成入账。基线与日月合计一起重读，避免重复叠加同一段增量。
 		const totals = await this.db.transaction(async () =>
-			this.templateAdmissionTotals(
-				entryId,
-				month,
-				await this.accounting.admissionSessions(month, { entryId }),
-				collected,
-			),
+			this.templateAdmissionTotals(entryId, month, await this.accounting.admissionSessions(month, scope), collected),
 		);
 		this.assertTemplateMetric(
 			"tokens",
@@ -883,11 +886,7 @@ export class UsageLimitService {
 			throw new KitError("conflict", "上一轮执行尚未结束，请等待或中断后重试", { retryable: true });
 		const { events: history, latestStatus } = await this.history(request.session_id);
 		const events = request.request_key.startsWith("inbox:")
-			? await this.deliveredEvents(
-					request.session_id,
-					history,
-					new Set(JSON.parse(request.event_ids ?? "[]") as string[]),
-				)
+			? (await this.deliveredEvents(request.session_id, history, [request])).events
 			: history;
 		await this.recoverQueueInput(request.session_id, events, request);
 		if (!this.runtime.requestFinished(events, latestStatus, request, this.buffers.get(request.session_id)))
@@ -1035,6 +1034,13 @@ export class UsageLimitService {
 		};
 	}
 
+	async confirmInboxAction(memberId: string, sessionId: string, eventId: string, action: "withdraw" | "steer") {
+		// 上游操作已成功，补证失败只保留原有的保守核对，不能让调用者误以为应重发。
+		await this.locked(memberId, () => this.accounting.confirmInboxAction(memberId, sessionId, eventId, action)).catch(
+			() => {},
+		);
+	}
+
 	/** 等待项已受理，转引导只复核原轮和权限，不重复预留 Turn 或计量。 */
 	async verifyQueuedSteer(sessionId: string, authorize: () => Promise<void>, origin?: DeliveryOrigin) {
 		const target = await this.deliveryTarget(sessionId, this.deliveryCursor(sessionId), origin);
@@ -1149,6 +1155,11 @@ export class UsageLimitService {
 			this.assertAvailable(await this.view(local.subject_id, started, collected, admittedMonth, sessionId));
 			await this.assertTemplateAdmission(local.catalog_entry_id, admittedMonth, collected);
 			await authorize?.();
+			if (delivery === "steer" && continuation && previousStatus) {
+				const marker = JSON.parse(previousStatus) as unknown[];
+				marker[7] = "steer";
+				previousStatus = JSON.stringify(marker);
+			}
 			const { reject, rollbackTurn } = await this.db.transaction(async () => {
 				const rollbackTurn = await recordTurn?.();
 				const reject = await this.accounting.begin({

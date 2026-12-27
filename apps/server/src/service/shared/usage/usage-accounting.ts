@@ -520,9 +520,13 @@ export class UsageAccountingService {
 		) as Promise<UsageLimitSession[]>;
 	}
 
-	/** 成员和共享模版均需补采本月受理、仍待分月的旧会话，包括已结清但未核对的旧回执。 */
-	admissionSessions(month: string, scope: { memberId: string } | { entryId: string }) {
+	/** 日账按采集日。模版启用日限时，尚未切月的等待项可能早于本月受理。 */
+	admissionSessions(month: string, scope: { memberId: string } | { entryId: string; daily: boolean }) {
 		return this.db.read(async (manager) => {
+			const window =
+				"entryId" in scope && scope.daily
+					? "(r.created_at >= :start OR (r.request_key LIKE 'inbox:%' AND SUBSTR(r.created_at, 1, 7) > s.admission_month))"
+					: "r.created_at >= :start";
 			const query = manager
 				.createQueryBuilder(KitUsageLimitSessionsEntity, "s")
 				.leftJoinAndMapMany(
@@ -531,7 +535,7 @@ export class UsageAccountingService {
 					"r",
 					"s.admission_month < :month AND r.session_id = s.session_id " +
 						"AND (r.request_key LIKE 'inbox:%' OR r.request_key LIKE 'message:%') " +
-						"AND r.status IN ('accepted', 'settled') AND r.created_at >= :start AND r.created_at < :end",
+						`AND r.status IN ('accepted', 'settled') AND ${window} AND r.created_at < :end`,
 					{ month, start: `${month}-01T00:00:00.000Z`, end: resetAtFor(month) },
 				)
 				.select(["s", "r.session_id", "r.request_key", "r.previous_status", "r.status"])
@@ -541,7 +545,7 @@ export class UsageAccountingService {
 				query
 					.leftJoin(KitSessionUsageEntity, "u", "u.session_id = s.session_id")
 					.leftJoin(KitSessionsEntity, "i", "i.session_id = s.session_id AND i.purpose = 'experience'")
-					.andWhere("COALESCE(u.catalog_entry_id, i.catalog_entry_id) = :entryId", scope);
+					.andWhere("COALESCE(u.catalog_entry_id, i.catalog_entry_id) = :entryId", { entryId: scope.entryId });
 			const rows = (await query.orderBy("s.session_id").getMany()) as (UsageLimitSession & {
 				receipts: KitUsageLimitRequestsEntity[];
 			})[];
@@ -593,7 +597,7 @@ export class UsageAccountingService {
 			sample.tokens ||= saved.tokens;
 			sample.active_seconds ||= saved.active_seconds;
 		}
-		if (request.noNewTurn) sample.noNewTurn = true;
+		if (request.noNewTurn) sample.confirmedNoNewTurn = true;
 		marker[4] = sample;
 		const previous_status = JSON.stringify(marker);
 		if (previous_status === request.previous_status) return;
@@ -692,6 +696,31 @@ export class UsageAccountingService {
 			}),
 		);
 		return rows.filter(QueueObservation.needsAccounting);
+	}
+
+	/** Inbox 投递合同只有一个用户事件。锁内按同成员、会话及完整事件 ID 匹配，不覆盖采样。 */
+	async confirmInboxAction(memberId: string, sessionId: string, eventId: string, action: "withdraw" | "steer") {
+		await this.db.transaction(async () => {
+			const match = {
+				member_id: memberId,
+				session_id: sessionId,
+				request_key: Like("inbox:%"),
+				event_ids: JSON.stringify([eventId]),
+				status: In(["accepted", "settled"]),
+			};
+			const rows = await this.db.read((manager) => manager.findBy(KitUsageLimitRequestsEntity, match));
+			const [row] = rows;
+			if (rows.length !== 1 || !row?.previous_status || row.event_ids !== match.event_ids) return;
+			const marker = JSON.parse(row.previous_status) as unknown[];
+			marker[7] = action;
+			await this.db.write((manager) =>
+				manager.update(
+					KitUsageLimitRequestsEntity,
+					{ ...match, request_key: row.request_key, previous_status: row.previous_status },
+					{ previous_status: JSON.stringify(marker) },
+				),
+			);
+		});
 	}
 
 	async request(sessionId: string, key: string, legacyKey?: string) {

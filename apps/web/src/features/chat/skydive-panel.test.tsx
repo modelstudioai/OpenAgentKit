@@ -144,7 +144,11 @@ it("语音连续无法对齐时明确提示重开，重开前不发控制，重�
 	}
 });
 
-it.each([4, 22])("积压 %i 块音频时保留独立看屏，折叠面板仍提示重开语音", async (count) => {
+it.each([
+	[4, false],
+	[22, false],
+	[22, true],
+] as const)("积压 %i 块音频时保留独立看屏，折叠面板仍提示重开语音（首帧失败 %s）", async (count, failed) => {
 	vi.useFakeTimers();
 	const capture = stubAudio();
 	let reject!: (error: Error) => void;
@@ -157,8 +161,10 @@ it.each([4, 22])("积压 %i 块音频时保留独立看屏，折叠面板仍提�
 	const p = await desktopPanel(voice);
 	const toggle = () => p.node.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
 	try {
+		if (failed) p.screen.mockRejectedValueOnce(Error("首次看屏失败"));
 		await p.state("running");
 		expect(p.screen).toHaveBeenCalledExactlyOnceWith("QUJD");
+		expect(p.node.textContent?.includes(zh.sky.shareUnavailable)).toBe(failed);
 		await act(async () => p.button(zh.sky.voice)!.click());
 		await act(async () => toggle().click());
 		for (let i = 0; i < count; i++) await act(async () => capture()());

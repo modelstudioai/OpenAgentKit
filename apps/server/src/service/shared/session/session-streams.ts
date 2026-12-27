@@ -20,6 +20,7 @@ function keepsLiveSource(status: string | undefined) {
 	return status === "running" || status === "requires_action";
 }
 
+const MAX_ENDED_INPUTS = 4096;
 const MAX_QUEUE_FRAMES = 1024;
 const MAX_QUEUE_BYTES = 8 * 1024 * 1024;
 const DETACHED_TIMEOUT_MS = 30 * 60_000;
@@ -259,6 +260,8 @@ export interface SessionStreamsOptions {
 export class SessionStreams {
 	private readonly pumps = new Map<string, SessionPump>();
 	private readonly turns = new Map<string, AcceptedTurn>();
+	// 上游可能原位复用状态 ID，且新轮回显晚于 running。跨连接只保存近期已结束输入的否定证据。
+	private readonly endedInputs = new Map<string, string>();
 
 	constructor(
 		private readonly gateway: ProviderGateway,
@@ -308,6 +311,37 @@ export class SessionStreams {
 		}
 	}
 
+	private rememberEndedInput(pump: SessionPump) {
+		const input = pump.inputs.current().inputEventId;
+		if (!input) return;
+		this.endedInputs.delete(pump.sessionId);
+		this.endedInputs.set(pump.sessionId, input);
+		if (this.endedInputs.size > MAX_ENDED_INPUTS) {
+			const oldest = this.endedInputs.keys().next().value;
+			if (oldest !== undefined) this.endedInputs.delete(oldest);
+		}
+	}
+
+	/** 水合时缺少投递标记的等待项可能早于主输入，也可能已撤回。仅排除已核实的等待项和撤回。 */
+	private recheckInput(sessionId: string, pending?: ReadonlySet<string>) {
+		const inputs = createTurnInputTracker();
+		let excluded = false;
+		for (const event of this.buffers.get(sessionId)?.events ?? []) {
+			if (
+				event.type === "message" &&
+				event.role === "user" &&
+				!threadIdOf(event) &&
+				event.event_id &&
+				(pending?.has(event.event_id) || event.metadata?.ma_delivery === "canceled")
+			) {
+				excluded = true;
+				continue;
+			}
+			inputs.observe(event);
+		}
+		return excluded ? inputs.current().inputEventId : undefined;
+	}
+
 	/** 请求入口同步记录，覆盖首次鉴权、等待订阅、水合及挂载附件期间的切轮。 */
 	watchTurn(
 		sessionId: string,
@@ -333,11 +367,12 @@ export class SessionStreams {
 			unchanged: (pending?: ReadonlySet<string>) => {
 				if (!pump || pump !== this.pumps.get(sessionId) || pump.controller.signal.aborted || pump.endedTurns !== ended)
 					return false;
-				if (!expectedTurnInputId) return true;
 				const seen = pump.inputs.current();
+				const endedInput = this.endedInputs.get(sessionId);
+				if (endedInput && (expectedTurnInputId ?? seen.inputEventId) === endedInput) return false;
+				if (!expectedTurnInputId) return true;
 				if (seen.inputEventId) return seen.inputEventId === expectedTurnInputId;
-				// 仅在末条候选经远端复核仍未出队时，允许用剔除等待项后的历史确认本轮。
-				return !!seen.latestInputId && !!pending?.has(seen.latestInputId);
+				return !!seen.latestInputId && this.recheckInput(sessionId, pending) === expectedTurnInputId;
 			},
 		};
 	}
@@ -464,7 +499,10 @@ export class SessionStreams {
 		pump.journal.append(event);
 		if (change) {
 			const ended = this.runtime.eventEnded(change.event);
-			if (ended) pump.endedTurns++;
+			if (ended) {
+				pump.endedTurns++;
+				this.rememberEndedInput(pump);
+			}
 			if (pump.hydrated) pump.inputs.observe(change.event, true);
 			pump.queue.observe(change.event, ended);
 		}

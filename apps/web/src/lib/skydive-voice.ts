@@ -13,6 +13,7 @@ interface Link {
 	onReady: () => void;
 	onFailure: (reason?: "reconnect") => void;
 	onScreenError: () => void;
+	onScreenReady?: () => void;
 }
 
 function microphone(link: Link, stream: ReturnType<typeof createSkydiveStream>, onFailure: () => void) {

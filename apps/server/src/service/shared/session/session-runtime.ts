@@ -243,43 +243,38 @@ export class SessionRuntimeService {
 		return Number.isSafeInteger(sequence) && sequence > 0 ? sequence : null;
 	}
 
-	private receiptDelivered(events: SessionEvent[], id: string, previous: unknown[] | null) {
+	private receiptDelivered(events: SessionEvent[], id: string, previous: unknown[] | null, inbox?: boolean) {
 		const index = events.findLastIndex((event) => event.event_id === id);
 		const event = events[index];
 		if (!event) return false;
 		if (event.type !== "message" || event.role !== "user") return true;
 		if (event.metadata?.ma_delivery === "pending") return false;
 		if (event.metadata?.ma_delivery === "canceled") return true;
-		if (
-			event.metadata?.kit_delivery !== "next_turn" ||
-			typeof previous?.[1] !== "string" ||
-			!isProviderRunning(previous[1])
-		)
+		const accepted = inbox ? new Set([id]) : undefined;
+		if (!this.queueInputId(event, accepted) || typeof previous?.[1] !== "string" || !isProviderRunning(previous[1]))
 			return true;
 		if (threadIdOf(event)) return false;
-		// 同轮注入可保留 next_turn，必须在原轮内完成投递。旧轮已结束后的首条回显要等新轮运行并结束。
+		// 已确认转引导的回执由计量服务补齐。仅出队且旧位置显示 completed 不能证明同轮注入。
 		const end = events.findIndex((item, i) => i > index && this.eventEnded(item));
 		if (end < 0) return false;
-		const start = events.findIndex((item) => item.event_id === previous[0]);
-		if (start >= 0 && start < index && !events.slice(start, index).some((item) => this.eventEnded(item)))
-			return event.metadata?.event_status === "completed";
 		const prior =
 			typeof previous[0] === "string" && typeof previous[6] === "string"
 				? new Map([[previous[0], previous[6]]])
 				: undefined;
-		return this.queueProgress(events.slice(0, end), false, undefined, prior).starts.has(id);
+		return this.queueProgress(events.slice(0, end), false, accepted, prior).starts.has(id);
 	}
 
 	requestFinished(
 		events: SessionEvent[],
 		status: SessionEvent | undefined,
-		request: { event_ids: string | null; previous_status: string | null },
+		request: { request_key?: string; event_ids: string | null; previous_status: string | null },
 		buffer?: EventBuffer,
 	) {
 		if (!status || !this.eventEnded(status)) return false;
 		const ids = JSON.parse(request.event_ids ?? "[]") as string[];
 		const previous = request.previous_status === null ? null : (JSON.parse(request.previous_status) as unknown[]);
-		if (!ids.every((id) => this.receiptDelivered(events, id, previous))) return false;
+		const inbox = request.request_key?.startsWith("inbox:");
+		if (!ids.every((id) => this.receiptDelivered(events, id, previous, inbox))) return false;
 		// 本轮状态快照可能创建在用户消息之前，再原位更新为结束；数组位置不是更新时间。
 		if (previous && JSON.stringify(previous.slice(0, 3)) !== this.statusValue(status)) return true;
 		// 旧请求缺少发送前摘要时，仅保留新事件创建顺序能证实的路径，不把旧状态的原位更新当新事件。

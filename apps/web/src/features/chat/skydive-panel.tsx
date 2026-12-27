@@ -327,6 +327,7 @@ function usePanel(props: Props) {
 					setActive(false);
 				},
 				onScreenError: () => setScreenError(true),
+				onScreenReady: () => setScreenError(false),
 			}),
 		[client, session, request, context],
 	);

@@ -318,6 +318,50 @@ it.each([true, false])("运行状态早于主输入，真实在队项缺失投�
 	}
 });
 
+it.each([true, false])("重连后审批恢复，缺标记的在队项撤回前后仍可引导原轮（在队项先回显 %s）", async (first) => {
+	const { services, id, hint } = await runningQueue();
+	const { gateway, kitSessions, sessions } = services;
+	try {
+		const { events } = await gateway.listEvents(id);
+		const start = events.find((event) => event.type === "session_status")!;
+		const user = events.find((event) => event.role === "user")!;
+		const pending: SessionEvent = {
+			type: "message",
+			role: "user",
+			event_id: hint,
+			metadata: { kit_delivery: "next_turn" },
+		};
+		const raw: SessionEvent[] = [
+			start,
+			...(first ? [pending, user] : [user, pending]),
+			{
+				type: "session_status",
+				event_id: "pause",
+				metadata: { status: "idle", stop_reason: { type: "requires_action" } },
+			},
+			{ type: "session_status", event_id: "resume", metadata: { status: "running" } },
+		];
+		vi.spyOn(gateway, "listEvents").mockResolvedValue({ events: raw, next_page_token: null });
+		await sessions.closeStreams();
+		const send = vi.spyOn(gateway, "sendMessage");
+		const steer = () =>
+			kitSessions.send("owner", id, {
+				text: "继续本轮",
+				delivery: "steer",
+				expected_turn_id: start.event_id,
+				expected_turn_boundary: null,
+				expected_turn_input_id: user.event_id,
+			});
+		await steer();
+		await kitSessions.inbox("owner", id, { action: "withdraw", event_id: hint });
+		raw[raw.indexOf(pending)] = { ...pending, metadata: { ...pending.metadata, ma_delivery: "canceled" } };
+		await steer();
+		expect(send).toHaveBeenCalledTimes(2);
+	} finally {
+		await services.close();
+	}
+});
+
 it("重放同一条引导只读回执，原轮的输入 ID 变化时不能复用上次结果", async () => {
 	const f = await usageFixture();
 	const [input] = (await f.run("first")).event_ids;
@@ -363,11 +407,24 @@ function reuseStatusIds(gateway: ProviderGateway, single: boolean, natural: bool
 	};
 }
 
+function replayedInput(gateway: ProviderGateway, mode: string, input: string, prior?: string) {
+	if (mode === "自然结束") return undefined;
+	if (mode !== "新输入迟到") return input;
+	// SSE 已见 A 结束、B 启动。历史中同 ID 状态原位更新，但 B 的输入尚未回显。
+	const list = gateway.listEvents.bind(gateway);
+	gateway.listEvents = async (...args) => {
+		const page = await list(...args);
+		return { ...page, events: page.events.filter((event) => event.event_id !== input) };
+	};
+	return prior;
+}
+
 it.each([
 	["单一状态", false],
 	["单一状态", true],
 	["自然结束", false],
 	["自然结束", true],
+	["新输入迟到", true],
 	["运行和终态分别复用", false],
 	["运行和终态分别复用", true],
 ] as const)("%s（重连 %s）旧输入不能调整当前轮，两种引导核实新输入后可用", async (mode, reconnect) => {
@@ -379,7 +436,7 @@ it.each([
 		const { session_id: id } = await kitSessions.create("owner", { agent_slug: "assistant" });
 		await kitSessions.setTextSteer("owner", id, true);
 		const single = mode !== "运行和终态分别复用";
-		const natural = mode === "自然结束";
+		const natural = ["自然结束", "新输入迟到"].includes(mode);
 		const unconfirmed = natural && reconnect;
 		const target = { expected_turn_id: "run", expected_turn_boundary: single ? null : "end" };
 		reuseStatusIds(gateway, single, natural, single && reconnect);
@@ -412,7 +469,7 @@ it.each([
 		await advance(c ?? b);
 		const current = c ?? b;
 		// 自然结束时冷回放已无任何分界。持续订阅的客户端仍可用新输入 ID 提交校验。
-		const replayed = natural ? undefined : current;
+		const replayed = replayedInput(gateway, mode, current, prior);
 		expect(await replay()).toBe(replayed);
 		if (reconnect) await services.sessions.closeStreams();
 

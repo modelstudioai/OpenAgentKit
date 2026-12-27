@@ -355,6 +355,31 @@ it("视觉推理取消后释放两个名额，可立即处理恢复时的新画�
 	}
 });
 
+it("语音开通回执未送达不授权，旧通道无法确认新连接", async () => {
+	const g = skydiveGateway({
+		apiKey: "test",
+		skydive: { apiKey: "test", visionModel: "vision", realtimeModel: "voice" },
+	});
+	const open = async () => {
+		const pending = g.skydive("u", "s", { op: "open", defer_activation: true });
+		socket.onmessage?.({ data: JSON.stringify({ type: "session.updated" }) });
+		return (await pending).channel!;
+	};
+	try {
+		const old = await open();
+		expect(g.hasActiveVoice("u", "s")).toBe(false);
+		const channel = await open();
+		await expect(g.skydive("u", "s", { op: "exchange", channel: old })).rejects.toThrow();
+		expect(g.hasActiveVoice("u", "s")).toBe(false);
+		await g.skydive("u", "s", { op: "exchange", channel });
+		expect(g.hasActiveVoice("u", "s")).toBe(true);
+		await g.skydive("u", "s", { op: "close", channel });
+		expect(g.hasActiveVoice("u", "s")).toBe(false);
+	} finally {
+		g.closeSkydive();
+	}
+});
+
 it("握手期间离开立即关闭，正常握手后关麦看屏只由服务端补静音", async () => {
 	const g = skydiveGateway({
 		apiKey: "test",

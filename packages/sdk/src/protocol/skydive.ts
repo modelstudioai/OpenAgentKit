@@ -39,7 +39,7 @@ export const SkydiveInputSchema = z.discriminatedUnion("op", [
 			.max(256),
 		enable_thinking: z.boolean(),
 	}),
-	z.object({ op: z.literal("open"), screen_only: z.boolean().optional() }),
+	z.object({ op: z.literal("open"), screen_only: z.boolean().optional(), defer_activation: z.boolean().optional() }),
 	z.object({ op: z.literal("close"), channel }),
 	z.object({
 		op: z.literal("exchange"),

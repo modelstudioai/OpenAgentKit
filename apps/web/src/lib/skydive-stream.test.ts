@@ -1,5 +1,5 @@
 import { type SkydiveInput, SkydiveInputSchema } from "@openagentkit/sdk/protocol";
-import type { KitClient } from "@openagentkit/sdk/providers/kit";
+import { createKitClient, type KitClient } from "@openagentkit/sdk/providers/kit";
 import { afterEach, expect, it, vi } from "vitest";
 import { createSkydiveStream } from "./skydive-stream";
 import { createSkydiveMedia } from "./skydive-voice";
@@ -15,6 +15,7 @@ function setup() {
 		const parsed = SkydiveInputSchema.parse(input);
 		if (parsed.op === "open") return { channel };
 		if (parsed.op === "exchange") {
+			if (!parsed.audio && !parsed.image) return {};
 			sent.push(parsed);
 			await new Promise((resolve) => setTimeout(resolve, 250));
 			return { events: [{ type: "tool", id: "action", value: "task", name: "desktop" }] };
@@ -129,6 +130,46 @@ it("独立共享低频发帧，不开启麦克风或执行语音工具，结束�
 	expect(skydive).toHaveBeenLastCalledWith("s", { op: "close", channel });
 });
 
+it.each(["open", "exchange"])("语音 %s 回执迟到时停止，未确认的通道不激活，已知通道单独关闭", async (waiting) => {
+	const { options } = setup();
+	let register!: () => void;
+	let release!: () => void;
+	const arrived = new Promise<void>((resolve) => {
+		register = resolve;
+	});
+	const receipt = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const calls: SkydiveInput[] = [];
+	const client = createKitClient({
+		baseUrl: "https://test.invalid",
+		fetchImpl: async (_url, init) => {
+			const input = SkydiveInputSchema.parse(JSON.parse(String(init?.body)));
+			calls.push(input);
+			if (input.op === waiting) {
+				register();
+				await receipt;
+			}
+			return Response.json({ data: input.op === "open" ? { channel } : {} });
+		},
+	});
+	const stream = createSkydiveStream({ ...options, client });
+	const opening = expect(stream.startAudio()).rejects.toMatchObject({ name: "AbortError" });
+	await arrived;
+	stream.stop();
+	release();
+	await opening;
+	expect(calls[0]).toMatchObject({ op: "open", defer_activation: true });
+	expect(calls.slice(1)).toEqual(
+		waiting === "open"
+			? []
+			: [
+					{ op: "exchange", channel },
+					{ op: "close", channel },
+				],
+	);
+});
+
 it("旧开通请求在结束后返回，只关闭通道，不发送旧图", async () => {
 	vi.useFakeTimers();
 	const { options, sent, skydive } = setup();
@@ -196,7 +237,16 @@ it("开麦换用新通道，画面阶段积压的工具事件不得由语音触�
 	audioPort.onmessage({ data: { pcm: new Int16Array(1600) } });
 	await vi.advanceTimersByTimeAsync(100);
 	expect(options.invoke).not.toHaveBeenCalled();
-	expect(skydive.mock.calls.map(([, input]) => input.op)).toEqual(["open", "exchange", "close", "open", "exchange"]);
-	expect(skydive.mock.calls[4]?.[1]).toMatchObject({ channel: voiceId, op: "exchange" });
+	expect(skydive.mock.calls.map(([, input]) => input.op)).toEqual([
+		"open",
+		"exchange",
+		"close",
+		"open",
+		"exchange",
+		"exchange",
+	]);
+	expect(skydive.mock.calls[3]?.[1]).toMatchObject({ op: "open", defer_activation: true });
+	expect(skydive.mock.calls[4]?.[1]).toEqual({ channel: voiceId, op: "exchange" });
+	expect(skydive.mock.calls[5]?.[1]).toMatchObject({ channel: voiceId, op: "exchange", audio: expect.any(String) });
 	media.stop();
 });
